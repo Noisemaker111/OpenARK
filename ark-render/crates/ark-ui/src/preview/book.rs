@@ -4,11 +4,12 @@
 //! so the page shows the glyph it falls back to. `OPENARK_SPELL_DINO=<n>` turns to the n-th sample dino.
 
 use crate::color::Color;
-use crate::draw_cmd::{DrawCmd, DrawList, TextAlign, TextStyle, TextureRef};
+use crate::draw_cmd::{BlendMode, DrawCmd, DrawList, TextAlign, TextStyle, TextureRef, TriVert};
 use crate::geom::FontKind;
 use crate::preview::ark;
 use crate::spell_book::glyph_draw::GroundPreviewProjector;
 use crate::spell_book::rune::{DEFAULT_STAGE_LEVELS, Rune, draw_rune};
+use crate::spell_book::motes::{Life, MoteStage, Motes, Symbol, draw_motes};
 use crate::spell_book::{BookModel, glyph_spec_for, pages, sample_book};
 use ark_mesh_preview::content::Content;
 use ark_mesh_preview::material::COLORS;
@@ -124,11 +125,14 @@ fn book_model(tier: u8) -> BookModel {
     let mut m = sample_book();
     m.book_tier = tier;
     m.max_capacity = if tier == 3 { 7 } else { 5 };
+    let said = ark_contracts::dino_books::lines(tier, &crate::spell_book::sample_facts());
     for e in &mut m.entries {
+        e.lines.clone_from(&said);
         for s in e.color_regions.iter_mut().flatten() {
             s.color = swatch_color(s.id);
         }
     }
+    pictures(&mut m);
     m.selected = std::env::var("OPENARK_SPELL_DINO").ok().and_then(|v| v.parse().ok()).unwrap_or(0).min(m.entries.len() - 1);
     m
 }
@@ -147,31 +151,29 @@ fn show(list: &mut DrawList, mut m: BookModel, act: BookAct) {
     let screen = |p: [f32; 3]| [w * 0.5 + p[1] / p[0] * w * 0.5, h * 0.5 - p[2] / p[0] * w * 0.5];
     m.turn = at.turn;
     pages::draw_pages(list, &m, [at.left.map(screen), at.right.map(screen)]);
-    paper_where_art_is_missing(list);
 }
 
-/// ARK's explorer-note art is stripped from the free server's files. Where it is not installed, the
-/// sheet is shown as flat paper so its lettering can still be judged.
-fn paper_where_art_is_missing(list: &mut DrawList) {
-    if Content::find().is_ok_and(|c| c.file("/Game/PrimalEarth/ExplorerNotes/Elimisha/T_ElimishaNote_D").is_ok_and(|f| f.metadata().is_ok_and(|m| m.len() > 10_000))) {
-        return;
-    }
-    let note = crate::tex::tex_ref(crate::tex::ArkUiTex::ExplorerNote);
-    for cmd in &mut list.cmds {
-        if let DrawCmd::Triangle { tex, tris, .. } = cmd
-            && *tex == note
-        {
-            *tex = TextureRef::White;
-            for t in tris {
-                let paper = Color::hex(0xD6C49C, 1.0);
-                for v in t {
-                    v.color = paper;
-                }
+/// The client pictures each dino with ARK's species icon, which the free server's files lack. The
+/// pictures here are ARK's own inked heads for the saddle slot, so the boxes can be judged; a species
+/// without one is named in its box, as the client does before its picture loads.
+fn pictures(m: &mut BookModel) {
+    let Ok(content) = Content::find() else { return };
+    for (i, e) in m.entries.iter().enumerate() {
+        let head = match e.species_name.as_str() {
+            "Rex" => "TRex",
+            "Sauropod" | "Brontosaurus" => "Brontosaurus",
+            "Argentavis" => "Argentavis",
+            other => other,
+        };
+        match ark_mesh_preview::ui::image(&content, &format!("/Game/PrimalEarth/UI/Empty_{head}Head_Icon")) {
+            Ok(image) => {
+                ark::set_portrait(20 + i, image);
+                m.icons.insert(e.spell_id, TextureRef::InspectRenderTarget { native_res: 20 + i });
             }
+            Err(e) => eprintln!("preview: {e}"),
         }
     }
 }
-
 const OPEN: BookAct = BookAct::Read { held_s: 9.0, turn: 1.0 };
 
 pub fn metal_scene(list: &mut DrawList) {
@@ -184,6 +186,16 @@ pub fn fab_scene(list: &mut DrawList) {
 
 pub fn tek_scene(list: &mut DrawList) {
     show(list, book_model(3), OPEN);
+}
+
+/// Every box of the first book taken.
+pub fn full_scene(list: &mut DrawList) {
+    let mut m = book_model(1);
+    for e in m.entries.iter_mut().take(m.max_capacity) {
+        e.in_book = true;
+    }
+    pictures(&mut m);
+    show(list, m, OPEN);
 }
 
 pub fn empty_scene(list: &mut DrawList) {
@@ -212,7 +224,6 @@ fn strip(list: &mut DrawList, m: &BookModel, acts: [(&str, BookAct); 4]) {
             let screen = |p: [f32; 3]| [w * 0.5 + p[1] / p[0] * w * 0.5, h * 0.5 - p[2] / p[0] * w * 0.5];
             model.turn = at.turn;
             pages::draw_pages(&mut frame, &model, [at.left.map(screen), at.right.map(screen)]);
-            paper_where_art_is_missing(&mut frame);
             pages::transform(&mut frame, |px, py| (x + px, y + py));
             list.cmds.extend(frame.cmds);
         }
@@ -230,6 +241,100 @@ pub fn turn_scene(list: &mut DrawList) {
     let mut m = book_model(1);
     m.selected = 1;
     strip(list, &m, [("turn 0.15", at(0.15)), ("turn 0.40", at(0.4)), ("turn 0.70", at(0.7)), ("flat", at(1.0))]);
+}
+
+/// Species as unlike each other as ARK has, with the head that stands for each
+/// offline, how ARK's flags say it lives, and a level.
+const LEARNERS: [(&str, &str, Life, u8); 6] = [
+    ("Rex_Character_BP_C", "TRex", Life::Hunts, 4),
+    ("Dodo_Character_BP_C", "Dodo", Life::Grazes, 1),
+    ("Sauropod_Character_BP_C", "Brontosaurus", Life::Grazes, 5),
+    ("Argent_Character_BP_C", "Argentavis", Life::Flies, 3),
+    ("Megalodon_Character_BP_C", "Megalodon", Life::Swims, 2),
+    ("Ankylo_Character_BP_C", "Ankylosaurus", Life::Grazes, 3),
+];
+
+/// The learner's symbol, its head loaded into preview slot `slot`.
+fn learner(slot: usize, (class, head, life, rank): (&str, &str, Life, u8)) -> Symbol {
+    let image = Content::find().map_err(|e| e.to_string()).and_then(|content| ark_mesh_preview::ui::image(&content, &format!("/Game/PrimalEarth/UI/Empty_{head}Head_Icon")));
+    let icon = match image {
+        Ok(image) => {
+            ark::set_portrait(40 + slot, image);
+            TextureRef::InspectRenderTarget { native_res: 40 + slot }
+        }
+        Err(e) => {
+            eprintln!("preview: {e}");
+            TextureRef::InspectRenderTarget { native_res: 0 }
+        }
+    };
+    Symbol { icon, species: glyph_spec_for(class, None).rune_seed, life, rank }
+}
+
+/// Six readings on one sheet, each a label, a stage and its clock. The dark egg stands in for the
+/// creature's body and hides what passes behind it, as the game's trace does.
+fn readings(list: &mut DrawList, stages: [(String, MoteStage, f32); 6]) {
+    const EYE: [f32; 3] = [0.0, 0.0, 200.0];
+    const BODY: [f32; 3] = [700.0, 0.0, 130.0];
+    const RADIUS: f32 = 110.0;
+    const HALF: f32 = 130.0;
+    let (w, h) = (list.clip_x / 3.0, list.clip_y * 0.5);
+    let behind = |p: [f32; 3]| {
+        // Where the ray from the eye first meets the body, as a share of the way to `p`.
+        let o: [f32; 3] = core::array::from_fn(|i| (EYE[i] - BODY[i]) / [RADIUS, RADIUS, HALF][i]);
+        let d: [f32; 3] = core::array::from_fn(|i| (p[i] - EYE[i]) / [RADIUS, RADIUS, HALF][i]);
+        let dot = |a: [f32; 3], b: [f32; 3]| a[0] * b[0] + a[1] * b[1] + a[2] * b[2];
+        let (a, b, c) = (dot(d, d), 2.0 * dot(o, d), dot(o, o) - 1.0);
+        let root = b * b - 4.0 * a * c;
+        root > 0.0 && (-b - root.sqrt()) / (2.0 * a) < 0.99
+    };
+    for (i, (label, stage, time_s)) in stages.into_iter().enumerate() {
+        let (x, y) = ((i % 3) as f32 * w, (i / 3) as f32 * h);
+        let mut frame = DrawList::new(w, h);
+        // Screen right is +Y and up is +Z, for a 90 degree eye looking along +X.
+        let aspect = w / h;
+        let vp = [[0.0, 0.0, 0.0, 1.0], [1.0, 0.0, 0.0, 0.0], [0.0, aspect, 0.0, 0.0], [0.0, -EYE[2] * aspect, 0.0, 0.0]];
+        let egg: Vec<[TriVert; 3]> = (0..48)
+            .map(|k| {
+                let rim = |k: usize| {
+                    let a = k as f32 / 48.0 * std::f32::consts::TAU;
+                    let at = [w * 0.5 + a.cos() * RADIUS / BODY[0] * w * 0.5, h * 0.5 - (BODY[2] - EYE[2] + a.sin() * HALF) / BODY[0] * w * 0.5];
+                    TriVert::new(at[0], at[1], 0.0, 0.0, Color::hex(0x1C3038, 1.0))
+                };
+                let mid = TriVert::new(w * 0.5, h * 0.5 - (BODY[2] - EYE[2]) / BODY[0] * w * 0.5, 0.0, 0.0, Color::hex(0x35525C, 1.0));
+                [mid, rim(k), rim(k + 1)]
+            })
+            .collect();
+        frame.cmds.push(DrawCmd::Triangle { tex: TextureRef::White, blend: BlendMode::Translucent, tris: egg });
+        let motes = Motes { stage, pos: BODY, radius_uu: RADIUS * 1.5, color: [1.0, 0.72, 0.36], seed: 7, time_s };
+        draw_motes(&mut frame, &motes, vp, &|p| !behind(p));
+        pages::transform(&mut frame, |px, py| (x + px, y + py));
+        list.cmds.extend(frame.cmds);
+        list.draw_styled_text(x + 24.0, y + 28.0, &label, TextStyle::HeaderGoBold, FontKind::Big, 1.0, Color::hex(0xFFFFFF, 1.0), TextAlign::Left, true);
+    }
+}
+
+/// Six very different species part way through being learned.
+pub fn learning_scene(list: &mut DrawList) {
+    let stages = core::array::from_fn(|i| {
+        let symbol = learner(i, LEARNERS[i]);
+        let label = format!("{}  -  level stage {}  -  {:?}", LEARNERS[i].1, symbol.rank, symbol.gait());
+        (label, MoteStage::Learn { progress: 0.75, height_uu: 130.0, symbol }, 3.3)
+    });
+    readings(list, stages);
+}
+
+/// One species from the first moment to learned, and the quick reading a ping gives.
+pub fn learning_steps_scene(list: &mut DrawList) {
+    let symbol = learner(0, LEARNERS[0]);
+    let learn = |progress| MoteStage::Learn { progress, height_uu: 130.0, symbol };
+    readings(list, [
+        ("progress 10%".into(), learn(0.1), 0.6),
+        ("progress 50%".into(), learn(0.5), 3.0),
+        ("progress 95%".into(), learn(0.95), 5.7),
+        ("learned, drawing together".into(), MoteStage::Learned { height_uu: 130.0, symbol }, 0.3),
+        ("learned".into(), MoteStage::Learned { height_uu: 130.0, symbol }, 0.7),
+        ("pinged when already known".into(), MoteStage::Scan { progress: 0.5, height_uu: 130.0, symbol }, 0.8),
+    ]);
 }
 
 /// One dino's rune at all five stages, and the shiny one, laid on the ground.

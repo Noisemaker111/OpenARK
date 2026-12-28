@@ -3,6 +3,8 @@
 
 #[cfg(target_os = "linux")]
 mod live;
+#[cfg(target_os = "linux")]
+mod study;
 #[cfg(any(target_os = "linux", test))]
 mod pack;
 #[cfg(target_os = "linux")]
@@ -12,9 +14,10 @@ mod vault;
 #[cfg(test)]
 mod sim;
 
+use ark_contracts::dino_books::{Facts, Study, lines};
 use ark_contracts::spell_book::{
     DinoSnapshot, FLAG_BABY, FLAG_FAVORITE, FLAG_FEMALE, FLAG_IN_BOOK, FLAG_SHINY, RulesSettings, SpellBookSettings, StoredItem,
-    WireSpellSummary, WireStats,
+    WireSpellSummary,
 };
 
 /// Context read off a candidate dino before capturing it into a Spell Book.
@@ -194,11 +197,36 @@ pub fn authorize_release(cfg: &SpellBookSettings, sender_alive: bool, chk: &Rele
     Ok(())
 }
 
-/// ARK status values shown as bars: health, stamina, torpor, oxygen, food, weight.
-const BARS: [usize; 6] = [0, 1, 2, 3, 4, 7];
+/// What a snapshot of a dino tells a book. ARK's status values are health 0, stamina 1, torpor 2,
+/// oxygen 3, food 4, weight 7, melee 8 and speed 9.
+pub fn facts_of(d: &DinoSnapshot) -> Facts {
+    let bar = |i: usize| (d.current_stats[i].max(0.0), d.max_stats[i].max(0.0));
+    Facts {
+        wild: u32::try_from(d.tribe_id).is_ok_and(|t| t < ark_server_abi::offsets::WILD_TEAM_MAX as u32),
+        health: bar(0),
+        stamina: bar(1),
+        torpor: bar(2),
+        food: bar(4),
+        oxygen: d.max_stats[3].max(0.0),
+        weight: d.max_stats[7].max(0.0),
+        melee_pct: d.max_stats[8].max(0.0) * 100.0,
+        speed_pct: d.max_stats[9].max(0.0) * 100.0,
+        imprint_pct: d.imprint_quality.clamp(0.0, 1.0) * 100.0,
+        ..Facts::default()
+    }
+}
 
-/// A dino as the book's pages show it, carried or only discovered.
-pub fn to_wire_summary(d: &DinoSnapshot, favorite: bool, in_book: bool, now_unix_s: u64) -> WireSpellSummary {
+/// Everything known of a dino: its save, and what was read off it alive.
+pub fn facts_with(d: &DinoSnapshot, study: Option<&Study>, own_shot: Option<f32>) -> Facts {
+    let mut facts = facts_of(d);
+    if let Some(study) = study {
+        facts.add_study(study, own_shot);
+    }
+    facts
+}
+
+/// A dino as the pages of book `tier` show it, carried or only learned.
+pub fn to_wire_summary(d: &DinoSnapshot, favorite: bool, in_book: bool, tier: u8, study: Option<&Study>, own_shot: Option<f32>) -> WireSpellSummary {
     let flags = [
         (d.is_female, FLAG_FEMALE),
         (d.is_baby, FLAG_BABY),
@@ -209,27 +237,22 @@ pub fn to_wire_summary(d: &DinoSnapshot, favorite: bool, in_book: bool, now_unix
     .into_iter()
     .filter(|&(on, _)| on)
     .fold(0, |all, (_, flag)| all | flag);
-    let mating_ready_secs = d.mating_ready_unix_s.saturating_sub(now_unix_s).min(u32::MAX as u64) as u32;
     WireSpellSummary {
         spell_id: d.dino_key(),
         species_class: d.species_class.clone(),
+        species_path: d.species_path.clone(),
         species_name: d.species_name.clone(),
         custom_name: d.tamed_name.clone(),
         level: d.total_level(),
         base_level: d.base_level,
         flags,
-        imprint_pct: (d.imprint_quality.clamp(0.0, 1.0) * 100.0).round() as u8,
-        mating_ready_secs,
-        melee_pct: (d.max_stats[8].max(0.0) * 100.0).round().min(u16::MAX as f32) as u16,
         color_ids: d.color_ids,
-        items_count: u16::try_from(d.items.len()).unwrap_or(u16::MAX),
-        stats: WireStats {
-            current: BARS.map(|i| d.current_stats[i].max(0.0).round() as u32),
-            max: BARS.map(|i| d.max_stats[i].max(0.0).round() as u32),
-            speed_pct: (d.max_stats[9].max(0.0) * 100.0).round().min(u16::MAX as f32) as u16,
-        },
+        lines: lines(tier, &facts_with(d, study, own_shot)),
     }
 }
+
+/// How long a ping with a book takes over a dino of a kind already known.
+pub const KNOWN_KIND_SECS: f32 = 1.0;
 
 /// Seconds the first discovery of one dino takes: longer for a higher level and a bigger body,
 /// with a little of its own, inside the settings' two ends.
@@ -257,14 +280,14 @@ impl Discovery {
         Self { dino, need_s, done_s: 0.0, held_s: 0.0, health }
     }
 
-    /// Moves on `dt` seconds and says whether it is paused: walking away holds it for as long as
-    /// that lasts, a hit for `hit_pause_s`. Nothing done is lost.
-    pub fn step(&mut self, dt: f32, near: bool, health: f32, hit_pause_s: f32) -> bool {
+    /// Moves on `dt` seconds and says whether it is paused: a hit holds it for `hit_pause_s`. Nothing
+    /// done is lost.
+    pub fn step(&mut self, dt: f32, health: f32, hit_pause_s: f32) -> bool {
         if health < self.health - 0.5 {
             self.held_s = hit_pause_s.max(0.0);
         }
         self.health = health;
-        let paused = !near || self.held_s > 0.0;
+        let paused = self.held_s > 0.0;
         self.held_s = (self.held_s - dt).max(0.0);
         if !paused {
             self.done_s = (self.done_s + dt.max(0.0)).min(self.need_s);
@@ -342,6 +365,15 @@ fn items_match(a: &StoredItem, b: &StoredItem) -> bool {
         && a.color_ids == b.color_ids
         && (a.armor - b.armor).abs() < 0.05
         && (a.durability - b.durability).abs() < 0.05
+}
+
+/// Unix time `ready` as `NextAllowedMatingTime` on a world whose clock says `world_now`: 0, ready, once
+/// it has passed.
+pub fn mating_time(ready_unix_s: u64, now_unix_s: u64, world_now: f64) -> f64 {
+    match ready_unix_s.saturating_sub(now_unix_s) {
+        0 => 0.0,
+        left => world_now + left as f64,
+    }
 }
 
 /// Applies passive progress to a snapshot and updates its mating timer against wall-clock `now`.
@@ -427,7 +459,7 @@ mod tests {
     }
 
     #[test]
-    fn a_discovery_takes_two_to_twelve_seconds_and_waits_out_walking_away_and_hits() {
+    fn a_discovery_takes_two_to_twelve_seconds_and_waits_out_hits() {
         let rules = RulesSettings::default();
         let dodo = discover_secs(7, 1, 30.0, &rules);
         let giga = discover_secs(8, 450, 400.0, &rules);
@@ -435,13 +467,12 @@ mod tests {
         assert_ne!(discover_secs(1, 100, 80.0, &rules), discover_secs(2, 100, 80.0, &rules), "every dino its own");
 
         let mut d = Discovery::new(1, 10.0, 100.0);
-        assert!(!d.step(4.0, true, 100.0, 3.0));
-        assert!(d.step(60.0, false, 100.0, 3.0), "walked away");
-        assert!(d.step(1.0, true, 80.0, 3.0), "hit");
-        assert!(d.step(2.0, true, 80.0, 3.0));
-        assert!(!d.step(2.0, true, 90.0, 3.0), "healing is not a hit");
+        assert!(!d.step(4.0, 100.0, 3.0));
+        assert!(d.step(1.0, 80.0, 3.0), "hit");
+        assert!(d.step(2.0, 80.0, 3.0));
+        assert!(!d.step(2.0, 90.0, 3.0), "healing is not a hit");
         assert!((d.progress() - 0.6).abs() < 1e-4 && !d.finished());
-        d.step(5.0, true, 90.0, 3.0);
+        d.step(5.0, 90.0, 3.0);
         assert!(d.finished() && d.progress() == 1.0);
     }
 
@@ -489,6 +520,8 @@ mod tests {
             max_stats: [7850.0, 3480.0, 2000.0, 500.0, 4000.0, 0.0, 0.0, 2910.0, 5.12, 1.0, 0.0, 0.0],
             color_ids: [1, 2, 3, 0, 5, 6],
             mating_ready_unix_s: 1_700_005_000,
+            tamed_unix_s: 0,
+            uploaded_from: String::new(),
             light_pet_charge: 0.0,
             sheep_wool: 0.0,
             behavior: DinoBehavior { aggression_level: 2, ignore_whistles: true, ..DinoBehavior::default() },
@@ -511,12 +544,12 @@ mod tests {
             captured_unix_s: 1_700_000_000,
         };
         assert!(diff_snapshots(&a, &a).is_empty());
-        let wire = to_wire_summary(&a, true, true, 1_700_000_000);
+        let wire = to_wire_summary(&a, true, true, 2, None, None);
         assert_eq!(wire.flags & FLAG_IN_BOOK, FLAG_IN_BOOK);
         assert_eq!(wire.flags & FLAG_SHINY, 0);
         let mut shiny = a.clone();
         shiny.is_shiny = true;
-        assert_eq!(to_wire_summary(&shiny, false, false, 1_700_000_000).flags & FLAG_SHINY, FLAG_SHINY);
+        assert_eq!(to_wire_summary(&shiny, false, false, 1, None, None).flags & FLAG_SHINY, FLAG_SHINY);
         let mut bad = a.clone();
         bad.color_ids[0] = 99;
         bad.items.clear();

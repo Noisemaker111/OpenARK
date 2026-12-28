@@ -1,0 +1,140 @@
+/// Puts a record that `restore_record` wrote into a world save, as things of that save. The save then
+/// loads like any other, so a record can be read back by a whole server without a running map.
+/// What the record holds and this file does not know is an error that names it.
+namespace blood_ark_server
+
+pub struct PlacedRecord {
+    /// The save object that is the creature.
+    pub root: u64
+    pub parts: u64
+}
+
+priv struct Placing {
+    idx: SavePatchIndex
+    /// The save object the record's first part becomes.
+    first: u64
+    parts: u64
+}
+
+priv fn text_at(mut r: SaveReader, data: [u8]) -> str fails { SaveError } { r.ark_str(data)?.to_string_lossy() }
+
+priv fn Placing.name(mut p: Placing, mut save: ArkSave, mut r: SaveReader, data: [u8]) -> NameRef fails { SaveError } {
+    ws_intern_name_idx(mut save, mut p.idx, text_at(mut r, data)?)
+}
+
+priv fn Placing.link(mut p: Placing, mut save: ArkSave, mut r: SaveReader, data: [u8], mut out: std.bytes.Bytes) fails { SaveError } {
+    let kind = r.i32(data)?
+    write_i32_le(mut out, kind)
+    if kind == 1i32 {
+        write_name_le(mut out, p.name(mut save, mut r, data)?)
+        return
+    }
+    if kind != 0i32 { fail serr("link of unknown kind $kind at ${r.pos}") }
+    let to = r.i32(data)?
+    if to >= 0i32 && to.to_u64() >= p.parts { fail serr("link to part $to of ${p.parts}") }
+    write_i32_le(mut out, if to < 0i32 { -1i32 } else { p.first.to_i32() + to })
+}
+
+priv fn Placing.properties(mut p: Placing, mut save: ArkSave, mut r: SaveReader, data: [u8]) -> Vec<SaveProperty> fails { SaveError } {
+    let out = Vec.new<SaveProperty>()
+    loop () {
+        let name = text_at(mut r, data)?
+        if name == "None" { return out }
+        let ty = text_at(mut r, data)?
+        let size = r.i32(data)?
+        let index = r.i32(data)?
+        if size < 0i32 { fail serr("$name: size $size") }
+        let sub = ""
+        let tag = if ty == "BoolProperty" {
+            PropertyTag.Bool { value: r.u8(data)? }
+        } else if ty == "ByteProperty" || ty == "StructProperty" || ty == "ArrayProperty" {
+            sub = text_at(mut r, data)?
+            let of = ws_intern_name_idx(mut save, mut p.idx, sub)
+            if ty == "ByteProperty" { PropertyTag.Byte { enum_name: of } } else if ty == "StructProperty" { PropertyTag.Struct { struct_name: of } } else { PropertyTag.Array { elem_type: of } }
+        } else {
+            PropertyTag.None
+        }
+        let end = r.pos + size.to_u64()
+        let v = std.bytes.Bytes.new()
+        if ty == "ObjectProperty" {
+            p.link(mut save, mut r, data, mut v)?
+        } else if ty == "NameProperty" || (ty == "ByteProperty" && size != 1i32) {
+            write_name_le(mut v, p.name(mut save, mut r, data)?)
+        } else if ty == "StructProperty" && is_one_of(sub, FIELD_STRUCTS) {
+            let fields = p.properties(mut save, mut r, data)?
+            write_tagged_properties(mut v, fields, ws_intern_name_idx(mut save, mut p.idx, "None"))
+        } else if ty == "ArrayProperty" && (sub == "ObjectProperty" || sub == "NameProperty" || sub == "StructProperty") {
+            let elem_count = r.count(data)?
+            write_i32_le(mut v, elem_count.to_i32())
+            for _ in 0..elem_count {
+                if sub == "ObjectProperty" {
+                    p.link(mut save, mut r, data, mut v)?
+                } else if sub == "NameProperty" {
+                    write_name_le(mut v, p.name(mut save, mut r, data)?)
+                } else {
+                    let fields = p.properties(mut save, mut r, data)?
+                    write_tagged_properties(mut v, fields, ws_intern_name_idx(mut save, mut p.idx, "None"))
+                }
+            }
+        } else {
+            let plain = is_one_of(ty, PLAIN_TYPES) || ty == "BoolProperty" || ty == "DoubleProperty"
+                || (ty == "StructProperty" && is_one_of(sub, PLAIN_STRUCTS)) || (ty == "ArrayProperty" && is_one_of(sub, PLAIN_TYPES))
+            if !plain { fail serr("$name: unknown property type $ty $sub") }
+            v.push_bytes(r.bytes(data, size.to_u64())?.view_of())
+        }
+        if r.pos != end { fail serr("$name: read to ${r.pos}, but it ends at $end") }
+        out.push(SaveProperty {
+            name: ws_intern_name_idx(mut save, mut p.idx, name),
+            ty: ws_intern_name_idx(mut save, mut p.idx, ty),
+            size: v.len().to_i32(),
+            index,
+            tag,
+            value: std.bytes.Bytes.into_vec(move v),
+        })
+        continue()
+    }
+}
+
+/// @derived ShooterGameServer.pdb WorldSerializedObject::SerializeHeaders, SerializeObjectData (version 5)
+pub fn place_record(mut save: ArkSave, record: [u8]) -> PlacedRecord fails { SaveError } {
+    let r = SaveReader.new(record.len())
+    let part_count = r.count(record)?
+    if part_count == 0u64 { fail serr("the record is empty") }
+    let first = save.objects.len()
+    let p = Placing { idx: SavePatchIndex.from_save(save), first, parts: part_count }
+    let taken = Set.new<str>()
+    for i in 0..first { if save.objects[i].names.len() == 1u64 { let _ = taken.insert(save.name_of(save.objects[i].names[0])) } }
+    let starts = Vec.new<u64>()
+    for _ in 0..part_count {
+        let guid = r.guid(record)?
+        let class_name = p.name(mut save, mut r, record)?
+        let is_item = r.i32(record)?
+        let names = Vec.new<NameRef>()
+        let name_count = r.count(record)?
+        for _ in 0..name_count { names.push(p.name(mut save, mut r, record)?) }
+        if names.len() == 1u64 && taken.contains(save.name_of(names[0])) { fail serr("the world already has a ${save.name_of(names[0])}") }
+        let from_data_file = r.i32(record)?
+        let data_file_index = r.i32(record)?
+        let location: Option<ActorTransform> = if r.i32(record)? != 0i32 {
+            .Some(ActorTransform { x: r.f32(record)?, y: r.f32(record)?, z: r.f32(record)?, pitch: r.f32(record)?, yaw: r.f32(record)?, roll: r.f32(record)? })
+        } else {
+            .None
+        }
+        starts.push(r.u32(record)?.to_u64())
+        let high = r.u32(record)?
+        if high != 0u32 { fail serr("a part starts past the end of the record") }
+        save.objects.push(SaveObject {
+            guid, class_name, is_item, names: move names, from_data_file, data_file_index, location,
+            properties_offset: 0i32, trailing: 0i32, properties: Vec.new<SaveProperty>(), extra: Vec.new<u8>(),
+        })
+    }
+    for i in 0..part_count {
+        if r.pos != starts[i] { fail serr("part $i starts at ${starts[i]}, but the one before it ends at ${r.pos}") }
+        let end = if i + 1u64 < part_count { starts[i + 1u64] } else { record.len() }
+        let props = p.properties(mut save, mut r, record)?
+        if end < r.pos { fail serr("part $i runs into the next one") }
+        save.objects[first + i].extra = r.bytes(record, end - r.pos)?
+        save.objects[first + i].properties = move props
+    }
+    PlacedRecord { root: first, parts: part_count }
+}

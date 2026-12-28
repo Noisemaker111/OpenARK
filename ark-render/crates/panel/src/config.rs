@@ -305,9 +305,88 @@ pub struct MapInfo {
     pub index: u16,
 }
 
+/// The cluster's two files: `server.json` says what the server is (the repo's file) and `private.json` holds the
+/// passwords, ports and people. The website writes both and splits an old `panel.json` into them (`server_file.blood`).
+struct ClusterFiles {
+    dir: PathBuf,
+    server: serde_json::Value,
+    private: serde_json::Value,
+}
+
+impl ClusterFiles {
+    /// The two files next to `config`, once the website has made them.
+    fn beside(config: &Path) -> Result<Option<ClusterFiles>, String> {
+        let dir = config.parent().unwrap_or(Path::new("")).to_path_buf();
+        if !dir.join("private.json").is_file() {
+            return Ok(None);
+        }
+        let read = |name: &str| -> Result<serde_json::Value, String> {
+            let path = dir.join(name);
+            // A fresh box has only the private file until the website first saves.
+            if name == "server.json" && !path.exists() {
+                return Ok(serde_json::json!({}));
+            }
+            let text = std::fs::read_to_string(&path).map_err(|e| format!("{}: {e}", path.display()))?;
+            serde_json::from_str(&text).map_err(|e| format!("{}: {e}", path.display()))
+        };
+        Ok(Some(ClusterFiles { server: read("server.json")?, private: read("private.json")?, dir }))
+    }
+
+    fn joined(&self) -> serde_json::Value {
+        fn lay(under: &mut serde_json::Value, over: &serde_json::Value) {
+            match (under, over) {
+                (serde_json::Value::Object(u), serde_json::Value::Object(o)) => {
+                    for (k, v) in o {
+                        lay(u.entry(k.clone()).or_insert(serde_json::Value::Null), v);
+                    }
+                }
+                (u, o) => *u = o.clone(),
+            }
+        }
+        let mut doc = self.private.clone();
+        lay(&mut doc, &self.server);
+        doc
+    }
+
+    /// Puts each value where it already lives; one neither file has goes to the private file.
+    fn take(&mut self, config: &serde_json::Value) {
+        fn put(all: &serde_json::Value, server: &mut serde_json::Value, private: &mut serde_json::Value, inside: bool) {
+            let (Some(all), Some(server)) = (all.as_object(), server.as_object_mut()) else { return };
+            if !private.is_object() {
+                *private = serde_json::json!({});
+            }
+            let private = private.as_object_mut().expect("made an object above");
+            for (k, v) in all {
+                match server.get_mut(k) {
+                    Some(there) if there.is_object() && v.is_object() => {
+                        put(v, there, private.entry(k.clone()).or_insert(serde_json::json!({})), true);
+                    }
+                    Some(there) => *there = v.clone(),
+                    None => drop(private.insert(k.clone(), v.clone())),
+                }
+            }
+            if inside {
+                server.retain(|k, _| all.contains_key(k));
+                private.retain(|k, _| all.contains_key(k));
+            }
+        }
+        put(config, &mut self.server, &mut self.private, false);
+    }
+
+    fn save(&self) -> Result<(), String> {
+        for (name, doc) in [("server.json", &self.server), ("private.json", &self.private)] {
+            ark_contracts::kv::atomic_write(&self.dir.join(name), &format!("{}\n", serde_json::to_string_pretty(doc).map_err(|e| e.to_string())?))?;
+        }
+        Ok(())
+    }
+}
+
 impl Config {
     pub fn load(path: &Path) -> Result<Config, String> {
-        let text = std::fs::read_to_string(path).map_err(|e| format!("{}: {e}", path.display()))?;
+        let text = match ClusterFiles::beside(path)? {
+            Some(files) => files.joined().to_string(),
+            None => std::fs::read_to_string(path).map_err(|e| format!("{}: {e}", path.display()))?,
+        };
         let mut c = Self::from_json(&text).map_err(|e| format!("{}: {e}", path.display()))?;
         let g = &mut c.game;
         let legacy: [(&str, Option<String>); 7] = [
@@ -327,7 +406,7 @@ impl Config {
         Ok(c)
     }
 
-    /// Parses panel.json, folding a per-map mod list from before the single list into
+    /// Parses the cluster document, folding a per-map mod list from before the single list into
     /// `mods` (after the cluster's, maps in name order).
     pub fn from_json(text: &str) -> Result<Config, String> {
         let mut v: serde_json::Value = serde_json::from_str(text).map_err(|e| e.to_string())?;
@@ -358,7 +437,13 @@ impl Config {
     }
 
     pub fn save(&self, path: &Path) -> Result<(), String> {
-        ark_contracts::kv::atomic_write(path, &serde_json::to_string_pretty(self).unwrap())
+        match ClusterFiles::beside(path)? {
+            Some(mut files) => {
+                files.take(&serde_json::to_value(self).map_err(|e| e.to_string())?);
+                files.save()
+            }
+            None => ark_contracts::kv::atomic_write(path, &serde_json::to_string_pretty(self).unwrap()),
+        }
     }
 
     /// The maps of the cluster, official ones in `MAPS` order, then custom ones.
@@ -804,14 +889,14 @@ pub fn start_script(c: &Config, m: &MapInfo) -> String {
     let ark_bin = c.ark_dir.join("bin/ark");
     let run_sh = c.run_server_script(&m.map);
     format!(
-        "#!/bin/sh\n# Written by ark-panel from panel.json; change settings in the panel, not here.\n\
+        "#!/bin/sh\n# Written from server.json; change settings on the website or in that file, not here.\n\
          if [ -x '{ark}' ]; then\n\
            export ARK_CONFIG='{cfg}'\n\
            exec '{ark}' supervise '{map}'\n\
          fi\n\
          exec '{run}'\n",
         ark = ark_bin.display(),
-        cfg = c.ark_dir.join("panel.json").display(),
+        cfg = c.ark_dir.join("private.json").display(),
         map = m.map,
         run = run_sh.display(),
     )
@@ -859,7 +944,7 @@ pub fn run_server_script(c: &Config, m: &MapInfo) -> String {
     }
     args.extend(g.extra_args.split_whitespace().map(String::from));
     format!(
-        "#!/bin/sh\n# Written by ark-panel from panel.json; change settings in the panel, not here.\n\
+        "#!/bin/sh\n# Written from server.json; change settings on the website or in that file, not here.\n\
          cd '{}' || exit 1\n\
          # Production safety gate + per-map isolated libraries (enables canary rollout & automatic rollback).\n\
          export ARKFIX_PROD=1\n\
@@ -921,7 +1006,7 @@ pub mod tests {
     #[test]
     fn every_map_runs_the_one_mod_list() {
         let mut v = serde_json::to_value(sample_config()).unwrap();
-        assert!(v.get("map_mods").is_none(), "panel.json grew a per-map mod list again: keep one `mods` list every map runs");
+        assert!(v.get("map_mods").is_none(), "the server file grew a per-map mod list again: keep one `mods` list every map runs");
         v["mods"] = serde_json::json!(["1404697612", "1967741708"]);
         v["map_mods"] = serde_json::json!({ "TheIsland": ["1404697612", "2863707757"], "Ragnarok": ["1428596566"] });
         let c = Config::from_json(&v.to_string()).unwrap();
@@ -930,6 +1015,34 @@ pub mod tests {
         for m in ["TheIsland", "Ragnarok", "Gen2"] {
             assert!(server_settings_url(&c, m).contains("?GameModIds=1404697612,1967741708,1428596566,2863707757"), "{m} doesn't run every mod");
         }
+    }
+
+    #[test]
+    fn a_mod_taken_out_after_a_crash_leaves_both_files_whole() {
+        let dir = std::env::temp_dir().join(format!("ark-two-files-{}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        let mut private = serde_json::to_value(sample_config()).unwrap();
+        for k in ["mods", "maps", "settings"] {
+            private.as_object_mut().unwrap().remove(k);
+        }
+        private["settings"] = serde_json::json!({ "GameUserSettings.ini|ServerSettings|SpectatorPassword": "eye" });
+        let hatch = "Game.ini|/script/shootergame.shootergamemode|EggHatchSpeedMultiplier";
+        let server = serde_json::json!({ "about": "x", "run": ["TheIsland"], "maps": ["TheIsland"], "mods": ["1", "2"], "settings": { hatch: "120.0" } });
+        std::fs::write(dir.join("private.json"), private.to_string()).unwrap();
+        std::fs::write(dir.join("server.json"), server.to_string()).unwrap();
+        // The map's own unit still names the old single file.
+        let old = dir.join("panel.json");
+        let mut c = Config::load(&old).unwrap();
+        assert_eq!((c.mods.len(), c.settings[hatch].as_str(), c.settings.len(), c.game.admin_password.as_str()), (2, "120.0", 2, "admin"));
+        c.mods.retain(|m| m != "2");
+        c.save(&old).unwrap();
+        let read = |n: &str| serde_json::from_str::<serde_json::Value>(&std::fs::read_to_string(dir.join(n)).unwrap()).unwrap();
+        let mut want = server.clone();
+        want["mods"] = serde_json::json!(["1"]);
+        assert_eq!(read("server.json"), want);
+        assert_eq!(read("private.json")["settings"].as_object().unwrap().len(), 1);
+        assert!(!old.exists() && read("private.json").get("mods").is_none());
+        std::fs::remove_dir_all(&dir).unwrap();
     }
 
     pub fn sample_config() -> Config {

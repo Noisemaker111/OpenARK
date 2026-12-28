@@ -75,7 +75,7 @@
         "docs/dino-books-motion.md"
       ],
       "reuseBeforeBuilding": [
-        "Check live mounted Workshop mods via `openark live --brief` and `cluster/wanted.json` before rebuilding a mod feature (ask 94 built `auto_engrams` while Workshop 1428596566 was still running on all 6 maps; it was later retired in `cluster/wanted.json`).",
+        "Check the server's mods in `server.json` before rebuilding a mod feature (ask 94 built `auto_engrams` while Workshop 1428596566 was still running on all 6 maps).",
         "Reuse `ark-ui` + `ui-raster` for 2D game UI (`openark mod ui`), `helpers/ark-modkit` for typed studio blocks/cost cards, `ark-mesh-preview` for offline creature models, and `dino-motion` for procedural casting/audio/fx timelines.",
         "Keep server rules pure in `ark-render/crates/livemods/src/<feature>/mod.rs` and game calls in `live.rs`."
       ]
@@ -187,7 +187,6 @@
         "openark check",
         "openark hygiene-check",
         "openark loop-budget",
-        "openark ship-artifacts",
         "openark ship",
         "openark app-release",
         "openark env",
@@ -219,16 +218,16 @@
     {
       "id": "server",
       "title": "Dedicated server, live cluster, panel & swaps",
-      "summary": "Live 6-map cluster ops, owner HTTPS API/MCP, live settings, panel web UI, 30 s sweep & live truth, testmaps, profiling, and backups.",
+      "summary": "Live 6-map cluster ops, owner HTTPS API/MCP, live settings, panel web UI, testmaps, profiling, and backups.",
       "keywords": [
-        "server", "cluster", "map", "maps", "vps", "live", "truth", "sweep", "deploy", "ship",
+        "server", "cluster", "map", "maps", "vps", "live", "plan", "apply", "deploy", "ship",
         "reload", "swap", "handover", "rollback", "stage", "promote", "panel", "site", "web",
         "people", "roles", "friends", "whitelist", "settings", "rcon", "backup", "restore",
         "testmap", "grind", "ram", "profile", "swarm", "bots", "events", "dino", "diag", "vigil", "chat"
       ],
       "startWith": [
-        "openark live",
-        "openark sweep",
+        "openark plan",
+        "openark apply",
         "openark server",
         "openark vps",
         "openark ship",
@@ -247,8 +246,8 @@
         "livemods"
       ],
       "paths": [
-        "cluster/wanted.json",
-        "docs/live-truth-and-rollout-audit.md",
+        "server.json",
+        "tools/server-file.ts",
         "ark-render/tools/vps.ts",
         "ark-render/tools/vps/help.ts",
         "tools/ship.ts",
@@ -256,9 +255,9 @@
         "tools/offsite-backup.ts"
       ],
       "reuseBeforeBuilding": [
-        "Read `openark live --brief` first for actual running maps/mods/versions — never trust stale prose docs or local ledgers.",
+        "`server.json` says what the server is; `openark plan` reads the running game and says what differs.",
         "Use `openark server <cmd>` or `openark vps <verb>` (never raw ssh); `openark vps` lists every verb from `ark-render/tools/vps/help.ts`.",
-        "Use `openark sweep` for 30 s in-place swaps across settings/maps/clients."
+        "Change a setting, mod or map in `server.json` or on the website, never on the box."
       ]
     }
   ],
@@ -299,17 +298,17 @@
       "id": "deploy-paths",
       "area": "server",
       "status": "overlapping",
-      "summary": "`openark ship` is the one way trunk reaches players; it runs `openark vps panel`, `openark vps live` and `openark app-release` itself. `openark dev`, `openark reload` and `openark sweep` (ask 104) swap builds on running games. See `docs/live-truth-and-rollout-audit.md`.",
-      "canonical": "openark live --brief (truth), openark sweep (30 s in-place swap), openark reload (post-land queue), openark ship (player release)",
+      "summary": "`openark ship` is the one way trunk reaches players; it runs `openark vps panel`, `openark vps live` and `openark app-release` itself. `openark dev` and `openark reload` swap builds on running games.",
+      "canonical": "openark plan (what differs from server.json), openark apply (settings, mods, maps), openark ship (player release)",
       "note": "Do not add another deploy script or local 'live state' JSON ledger."
     },
     {
       "id": "auto-engrams-workshop",
       "area": "making-mods",
       "status": "trap",
-      "summary": "Ask 94 built pure-Rust runtime auto-engrams (`livemods`) before discovering Workshop `Auto Engrams!` (1428596566) was still mounted on all 6 maps (later marked retired and replaced by `openark:auto_engrams` in `cluster/wanted.json`).",
-      "canonical": "openark live --brief",
-      "note": "Always check running maps and `cluster/wanted.json` before re-implementing a server mod feature."
+      "summary": "Ask 94 built pure-Rust runtime auto-engrams (`livemods`) before discovering Workshop `Auto Engrams!` (1428596566) was still mounted on all 6 maps.",
+      "canonical": "openark plan",
+      "note": "Always check `server.json` before re-implementing a server mod feature."
     },
     {
       "id": "parked-client-rewrites",
@@ -318,14 +317,6 @@
       "summary": "The client's biggest finished CPU rewrites (tick list, memory allocator, base-wall merger, terrain-light copy, dino bounds, function lookups) are built but only run with `-arkriskyfixes`: a safety audit on Dec 7 2026 found crashes in them. A full Vulkan renderer is archived under git tags and `-vulkan` stops at start.",
       "canonical": "README.md \"Client rewrites: on, off, archived, dropped\"",
       "note": "Before any client FPS, renderer, shader or allocator work, read that table: finish a parked rewrite instead of writing a new one."
-    },
-    {
-      "id": "same-basename-collisions",
-      "area": "openark",
-      "status": "naming-trap",
-      "summary": "Several unrelated tools share identical filenames: `tools/sweep.ts` (30 s rollout sweep) vs `tools/port-factory/sweep.ts` (batched difftest sweep).",
-      "canonical": "openark commands / openark have",
-      "note": "Invoke via `openark` commands rather than guessing script filenames."
     }
   ],
   "siblings": [

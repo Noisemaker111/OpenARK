@@ -1,60 +1,46 @@
 {
-  "schema_version": 1,
-  "description": "Single declared wanted state for the OpenARK ASE cluster. Public-safe: zero IPs, hostnames, emails, passwords, keys, or player details.",
+  "about": "What Jon's ARK server is. `openark plan` shows what the running game does not have; the website edits this same file. Public: no passwords.",
   "maps": [
-    { "map": "TheIsland", "title": "The Island", "engine": "cpp", "enabled": true },
-    { "map": "Ragnarok", "title": "Ragnarok", "engine": "cpp", "enabled": true },
-    { "map": "Aberration_P", "title": "Aberration", "engine": "cpp", "enabled": true },
-    { "map": "Extinction", "title": "Extinction", "engine": "cpp", "enabled": true },
-    { "map": "Genesis", "title": "Genesis Part 1", "engine": "cpp", "enabled": true },
-    { "map": "Gen2", "title": "Genesis Part 2", "engine": "cpp", "enabled": true }
+    "TheIsland",
+    "Ragnarok",
+    "Aberration_P",
+    "Extinction",
+    "Genesis",
+    "Gen2"
+  ],
+  "run": [
+    "TheIsland"
   ],
   "mods": [
-    { "id": "1404697612", "name": "Awesome SpyGlass!", "source": "workshop", "status": "active", "replaced_by": null },
-    { "id": "1967741708", "name": "Lethals Reusables", "source": "workshop", "status": "active", "replaced_by": null },
-    {
-      "id": "1428596566",
-      "name": "Auto Engrams!",
-      "source": "workshop",
-      "status": "retired",
-      "replaced_by": "openark:auto_engrams",
-      "note": "Replaced live across all 6 maps by OpenARK's runtime auto_engrams (ask 94, 2026-12-22). Flagged as drift if ever re-mounted."
-    },
-    { "id": "569786012", "name": "Meat Spoiler", "source": "workshop", "status": "active", "replaced_by": null },
-    { "id": "761535755", "name": "Ultra Stacks", "source": "workshop", "status": "active", "replaced_by": null },
-    { "id": "562231559", "name": "Bright Torches", "source": "workshop", "status": "active", "replaced_by": null },
-    { "id": "731604991", "name": "Structures Plus (S+)", "source": "workshop", "status": "active", "replaced_by": null },
-    { "id": "2016338122", "name": "Shiny! Dinos", "source": "workshop", "status": "active", "replaced_by": null },
-    { "id": "3416351002", "name": "Wireless Power Generator", "source": "workshop", "status": "active", "replaced_by": null }
+    "1404697612",
+    "1967741708",
+    "569786012",
+    "761535755",
+    "562231559",
+    "731604991",
+    "2016338122",
+    "3416351002"
   ],
-  "features": {
-    "auto_engrams": {
-      "side": "server",
-      "mode": "level",
-      "include_tek": false,
-      "replaces_workshop_id": "1428596566",
-      "note": "Active across all 6 maps replacing Workshop 1428596566."
-    },
-    "shrink_gate": { "side": "both", "mode": "on" },
-    "tame_call": { "side": "both", "mode": "on" },
-    "live_settings": { "side": "server", "mode": "on" },
-    "cooperative_mod_load": { "side": "server", "mode": "on" },
-    "phone": { "side": "client", "mode": "on" },
-    "weapon_wheel": { "side": "client", "mode": "on" },
-    "dino_ko_panel": { "side": "client", "mode": "on" },
-    "reload_card": { "side": "client", "mode": "on" },
-    "client_self_update": { "side": "client", "mode": "on" }
+  "mod_names": {
+    "1404697612": "Awesome SpyGlass!",
+    "1967741708": "Lethals Reusables",
+    "569786012": "Meat Spoiler",
+    "761535755": "Ultra Stacks",
+    "562231559": "Bright Torches",
+    "731604991": "Structures Plus (S+)",
+    "2016338122": "Shiny! Dinos",
+    "3416351002": "Wireless Power Generator"
   },
-  "engram_hiding": {
-    "hide_vanilla_reusable_engrams": true,
-    "hide_vanilla_splus_engrams": true
-  },
+  "auto_engrams": "level",
+  "auto_engrams_include_tek": false,
+  "hide_vanilla_reusable_engrams": true,
+  "hide_vanilla_splus_engrams": true,
   "settings": {
     "Game.ini|/script/shootergame.shootergamemode|BabyCuddleIntervalMultiplier": "0.02",
     "Game.ini|/script/shootergame.shootergamemode|BabyImprintAmountMultiplier": "2.0",
     "Game.ini|/script/shootergame.shootergamemode|BabyMatureSpeedMultiplier": "50.0",
     "Game.ini|/script/shootergame.shootergamemode|CropGrowthSpeedMultiplier": "3.0",
-    "Game.ini|/script/shootergame.shootergamemode|EggHatchSpeedMultiplier": "40.0",
+    "Game.ini|/script/shootergame.shootergamemode|EggHatchSpeedMultiplier": "120.0",
     "Game.ini|/script/shootergame.shootergamemode|GlobalSpoilingTimeMultiplier": "2.5",
     "Game.ini|/script/shootergame.shootergamemode|MatingIntervalMultiplier": "0.03",
     "Game.ini|/script/shootergame.shootergamemode|MatingSpeedMultiplier": "6.0",
@@ -98,20 +84,5 @@
     "GameUserSettings.ini|ServerSettings|TamingSpeedMultiplier": "15.0",
     "GameUserSettings.ini|ServerSettings|XPMultiplier": "3.0",
     "GameUserSettings.ini|ServerSettings|serverPVE": "True"
-  },
-  "compat": {
-    "arkmods_proto": 1,
-    "loader_abi": 1,
-    "min_client_payload_version": 1020,
-    "require_arkfix_hotswap": true,
-    "backward_compat_window": 1
-  },
-  "policy": {
-    "sweep_budget_s": 30,
-    "canary_watch_s": 4,
-    "post_sweep_watch_s": 300,
-    "allow_undeclared_workshop_mods": false,
-    "flag_replaced_workshop_mods": true,
-    "require_bin_sync": true
   }
 }

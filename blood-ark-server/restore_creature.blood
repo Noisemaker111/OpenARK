@@ -1,0 +1,205 @@
+/// Which creatures a save holds, what each one is, and whether one is still kept somewhere.
+namespace blood_ark_server
+
+pub struct CreatureSheet {
+    pub object: u64
+    pub id1: u32
+    pub id2: u32
+    pub class_name: str
+    pub name: str
+    pub female: bool
+    pub baby: bool
+    pub age: f32
+    pub level: i64
+    pub wild: Vec<i64>
+    pub tamed: Vec<i64>
+    pub colours: Vec<i64>
+    pub mutations_mother: i64
+    pub mutations_father: i64
+    pub imprint: f32
+    pub imprinter: str
+    pub experience: f32
+    pub health: f32
+    pub food: f32
+    pub team: i64
+    pub tribe: str
+}
+
+/// Order of ARK's status values, and so of the points spent on them.
+/// @derived ShooterGameServer.pdb EPrimalCharacterStatusValue
+const STAT_NAMES: [str; 12] = [
+    "health", "stamina", "torpor", "oxygen", "food", "water", "temperature", "weight", "melee",
+    "speed", "fortitude", "crafting",
+]
+const FOOD: u64 = 4u64
+const COLOUR_REGIONS: u64 = 6u64
+const FIRST_PLAYER_TEAM: i64 = 50_000i64
+
+fn indexed_values(save: ArkSave, o: SaveObject, name: str, count: u64) -> Vec<Option<PropValue>> {
+    let out = Vec.new<Option<PropValue>>()
+    for _ in 0..count { out.push(.None) }
+    for i in 0..o.properties.len() {
+        let p = o.properties[i]
+        if p.index >= 0i32 && p.index.to_u64() < count && save.name_is(p.name, name) {
+            out[p.index.to_u64()] = .Some(decode_property(save, p))
+        }
+    }
+    out
+}
+
+fn small_numbers(save: ArkSave, o: SaveObject, name: str, count: u64) -> Vec<i64> {
+    let vals = indexed_values(save, o, name, count)
+    let out = Vec.with_capacity<i64>(count)
+    for i in 0..count {
+        let n = match vals[i] {
+            .Some(.Byte { v }) => v.to_i64()
+            .Some(.Int { v }) => v
+            .Some(.UInt { v }) => v.to_i64()
+            _ => 0i64
+        }
+        out.push(n)
+    }
+    out
+}
+
+fn prop_is_true(v: Option<PropValue>) -> bool {
+    match v {
+        .Some(.Bool { v: b }) => b
+        _ => false
+    }
+}
+
+/// The sheet of the creature at `object`, or nothing when that object is not a creature.
+pub fn creature_sheet(save: ArkSave, object: u64) -> Option<CreatureSheet> {
+    let o = save.objects[object]
+    let .Some(id1) = prop_as_i64(find_prop_value(save, o, "DinoID1")) else { return .None }
+    let .Some(id2) = prop_as_i64(find_prop_value(save, o, "DinoID2")) else { return .None }
+    let .Some(.ObjIndex { index }) = find_prop_value(save, o, "MyCharacterStatusComponent") else { return .None }
+    if index < 0i32 || index.to_u64() >= save.objects.len() { return .None }
+    let st = save.objects[index.to_u64()]
+    let values = indexed_values(save, st, "CurrentStatusValues", STAT_NAMES.len())
+    let base = prop_as_i64(find_prop_value(save, st, "BaseCharacterLevel")) ?? 1i64
+    let extra = prop_as_i64(find_prop_value(save, st, "ExtraCharacterLevel")) ?? 0i64
+    .Some(CreatureSheet {
+        object,
+        id1: id1.to_u32(),
+        id2: id2.to_u32(),
+        class_name: save.name_of(o.class_name),
+        name: prop_as_str(find_prop_value(save, o, "TamedName")),
+        female: prop_is_true(find_prop_value(save, o, "bIsFemale")),
+        baby: prop_is_true(find_prop_value(save, o, "bIsBaby")),
+        age: prop_as_f32(find_prop_value(save, o, "BabyAge")) ?? 1.0f32,
+        level: base + extra,
+        wild: small_numbers(save, st, "NumberOfLevelUpPointsApplied", STAT_NAMES.len()),
+        tamed: small_numbers(save, st, "NumberOfLevelUpPointsAppliedTamed", STAT_NAMES.len()),
+        colours: small_numbers(save, o, "ColorSetIndices", COLOUR_REGIONS),
+        mutations_mother: prop_as_i64(find_prop_value(save, o, "RandomMutationsFemale")) ?? 0i64,
+        mutations_father: prop_as_i64(find_prop_value(save, o, "RandomMutationsMale")) ?? 0i64,
+        imprint: prop_as_f32(find_prop_value(save, st, "DinoImprintingQuality")) ?? 0.0f32,
+        imprinter: prop_as_str(find_prop_value(save, o, "ImprinterName")),
+        experience: prop_as_f32(find_prop_value(save, st, "ExperiencePoints")) ?? 0.0f32,
+        health: prop_as_f32(values[0].clone()) ?? 0.0f32,
+        food: prop_as_f32(values[FOOD].clone()) ?? 0.0f32,
+        team: prop_as_i64(find_prop_value(save, o, "TargetingTeam")) ?? 0i64,
+        tribe: prop_as_str(find_prop_value(save, o, "TribeName")),
+    })
+}
+
+/// "217315465:145994033" as the two halves of a creature's ID.
+pub fn parse_creature_id(s: str) -> Option<(u32, u32)> {
+    let parts = s.split(":")
+    if parts.len() != 2u64 { return .None }
+    let a = std.num.parse_u64(parts[0]) catch { _ => { return .None } }
+    let b = std.num.parse_u64(parts[1]) catch { _ => { return .None } }
+    if a > 0xFFFF_FFFFu64 || b > 0xFFFF_FFFFu64 { return .None }
+    .Some((a.to_u32(), b.to_u32()))
+}
+
+/// Tamed creatures called `want`: an ID, else the exact name, else a part of the name or the kind.
+pub fn find_creatures(save: ArkSave, want: str) -> Vec<CreatureSheet> {
+    let id = parse_creature_id(want)
+    let low = ascii_lower_str(want)
+    let exact = Vec.new<CreatureSheet>()
+    let near = Vec.new<CreatureSheet>()
+    for i in 0..save.objects.len() {
+        if save.objects[i].location.is_none() { continue }
+        let .Some(c) = creature_sheet(save, i) else { continue }
+        if id is .Some(both) {
+            if c.id1 == both.0 && c.id2 == both.1 { exact.push(move c) }
+            continue
+        }
+        if c.team < FIRST_PLAYER_TEAM { continue }
+        let name = ascii_lower_str(c.name)
+        if name == low {
+            exact.push(move c)
+        } else if name.contains(low) || ascii_lower_str(c.class_name).contains(low) {
+            near.push(move c)
+        }
+    }
+    if exact.is_empty() { near } else { exact }
+}
+
+fn points_line(points: Vec<i64>) -> str {
+    let out = ""
+    for i in 0..points.len() {
+        if points[i] == 0i64 { continue }
+        if !out.is_empty() { out.push(", ") }
+        out.push(STAT_NAMES[i])
+        out.push(" ${points[i]}")
+    }
+    if out.is_empty() { "none" } else { out }
+}
+
+/// "3.29" for 3.2876.
+fn two_places(v: f32) -> str {
+    let n = (v.to_f64() * 100.0 + 0.5).to_i64()
+    let cents = n % 100i64
+    let pad = if cents < 10i64 { "0" } else { "" }
+    "${n / 100i64}.$pad$cents"
+}
+
+pub fn CreatureSheet.describe(c: CreatureSheet) -> str {
+    let name = if c.name.is_empty() { "(no name)" } else { c.name.clone() }
+    let sex = if c.female { "female" } else { "male" }
+    let tribe = if c.tribe.is_empty() { "${c.team}" } else { c.tribe.clone() }
+    let out = "$name  ${c.class_name}  $sex  level ${c.level}"
+    if c.baby { out.push("  baby, ${two_places(c.age * 100.0f32)}% grown") }
+    out.push("\n    id ${c.id1}:${c.id2}  tribe $tribe")
+    out.push("\n    wild points: ${points_line(c.wild)}")
+    out.push("\n    tamed points: ${points_line(c.tamed)}; experience ${two_places(c.experience)}")
+    out.push("\n    colours:")
+    for i in 0..c.colours.len() { out.push(" ${c.colours[i]}") }
+    out.push("; mutations: ${c.mutations_mother} from the mother, ${c.mutations_father} from the father")
+    out.push("\n    imprint ${two_places(c.imprint * 100.0f32)}%")
+    if !c.imprinter.is_empty() { out.push(" by ${c.imprinter}") }
+    out.push("; health ${two_places(c.health)}, food ${two_places(c.food)}")
+    out
+}
+
+/// Whether `data` holds a stored copy of this creature: a cryopod, a cluster upload and a Dino Books
+/// record all keep ARK's record form, where the ID is spelled out under its name.
+/// @derived ShooterGameServer.pdb APrimalDinoCharacter::GetDinoData (UObjectSerializer::SerializeObject)
+pub fn holds_stored_copy(data: [u8], id1: u32, id2: u32) -> bool {
+    let first = stored_id_bytes("DinoID1", id1)
+    let second = stored_id_bytes("DinoID2", id2)
+    let from = 0u64
+    while from < data.len() {
+        let at = std.bytes.find(data, from, data.len(), first.view_of())
+        if at >= data.len() { return false }
+        // Both halves stand in one property list, a few entries apart.
+        let end = std.num.min(at + 4096u64, data.len())
+        if std.bytes.find(data, at, end, second.view_of()) < end { return true }
+        from = at + 1u64
+    }
+    false
+}
+
+fn stored_id_bytes(name: str, id: u32) -> Vec<u8> {
+    let b = std.bytes.Bytes.with_capacity(48u64)
+    write_ark_str_le(mut b, ArkStr.from_str(name))
+    write_ark_str_le(mut b, ArkStr.from_str("UInt32Property"))
+    b.push_u32_le(4u32)
+    b.push_u32_le(0u32)
+    b.push_u32_le(id)
+    std.bytes.Bytes.into_vec(move b)
+}

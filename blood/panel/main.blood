@@ -212,6 +212,17 @@ priv fn serve_panel_bound(
         }
     }
 
+    if !ark_dir.is_empty() && is_file_under(ark_dir, "panel.json") {
+        // The first start after the split: the old single file becomes the public one and the private one.
+        match (try load_cluster(ark_dir)) {
+            .Ok(c) => {
+                if (try save_cluster(c)) is .Err(e) {
+                    std.sys.Stdio.eprintln("could not split panel.json: ${e.message}")
+                }
+            }
+            .Err(e) => std.sys.Stdio.eprintln("could not read panel.json: ${e.message}"),
+        }
+    }
     provide { HostOpsLive, PanelEnvVars(bootstrap_env) } {
         seed_maps_from_config_or_default(false)
     }

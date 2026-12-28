@@ -84,7 +84,7 @@ describe("openark server", () => {
 
   test("help and token", () => {
     expect(helpText(TABLE)).toContain("openark server settings set <name> <value> [--map <map>] [--dry-run]");
-    expect(readToken({ OPENARK_SERVER_TOKEN: " abc " }, "/nonexistent")).toBe("abc");
-    expect(() => readToken({}, "/nonexistent")).toThrow("token-sync");
+    expect(readToken({ OPENARK_SERVER_TOKEN: " abc " }, "/nonexistent/openark-token")).toBe("abc");
+    expect(() => readToken({}, "/nonexistent/openark-token")).toThrow("token-sync");
   });
 });
