@@ -4,6 +4,15 @@ use super::*;
 use ::ark_ui::paper_map::{self, INK, INK_SOFT, RED_INK, marks};
 use crate::map::atlas::ResourceHotspot;
 
+const GLANCE_MARGIN: f32 = 14.0;
+
+/// The small sheet held up while M is down.
+pub(super) fn glance_sheet(clip: [f32; 2]) -> [f32; 4] {
+    let side = (clip[1] * 0.52).min(clip[0] * 0.48).clamp(300.0, 580.0);
+    let [x, y] = clip.map(|c| ((c - side) * 0.5).floor() - GLANCE_MARGIN);
+    [x, y, side + 2.0 * GLANCE_MARGIN, side + 2.0 * GLANCE_MARGIN]
+}
+
 impl MapUiState {
     #[allow(clippy::too_many_arguments)]
     pub(super) fn draw_minimap(
@@ -425,9 +434,8 @@ impl MapUiState {
         extras: &MapDrawExtras<'_>,
         is_friend: &dyn Fn(u64) -> bool,
     ) {
-        let side = (ctx.clip_y * 0.52).min(ctx.clip_x * 0.48).clamp(300.0, 580.0);
-        let map_x = ((ctx.clip_x - side) * 0.5).floor();
-        let map_y = ((ctx.clip_y - side) * 0.5).floor();
+        let sheet = glance_sheet([ctx.clip_x, ctx.clip_y]);
+        let [map_x, map_y, side] = [sheet[0] + GLANCE_MARGIN, sheet[1] + GLANCE_MARGIN, sheet[2] - 2.0 * GLANCE_MARGIN];
         self.last_panel_rect = [map_x, map_y, side, side];
         let [pu, pv] = snap.gps.world_to_uv(snap.player_pos[0], snap.player_pos[1]);
         let vp = FullMapViewport {
@@ -443,7 +451,7 @@ impl MapUiState {
 
         // Thinner paper than the open map: the player is still walking.
         let alpha = (cfg.fullmap.opacity * 0.88).clamp(0.40, 0.88);
-        paper_map::slip(ctx, [map_x - 14.0, map_y - 14.0, side + 28.0, side + 28.0], alpha);
+        paper_map::slip(ctx, sheet, alpha);
         let picture = [map_x, map_y, side, side];
         if let Some(tex) = extras.force_map_tile_tex {
             wash_with_strength(ctx, picture, [0.5; 2], [0.5; 2], 0.0, false, alpha, tex);

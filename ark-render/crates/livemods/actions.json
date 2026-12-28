@@ -6,6 +6,26 @@
    "text": "{\"enabled\":true}"
   }
  ],
+ "always": [
+  {
+   "change": "changed",
+   "thing": "creature",
+   "fields": [
+    "NetUpdateFrequency"
+   ],
+   "most": 0,
+   "because": "How often a thing is sent to players goes by how near and how busy it is."
+  },
+  {
+   "change": "changed",
+   "thing": "player",
+   "fields": [
+    "NetUpdateFrequency"
+   ],
+   "most": 0,
+   "because": "How often a thing is sent to players goes by how near and how busy it is."
+  }
+ ],
  "cases": [
   {
    "name": "Dino Books",
@@ -463,6 +483,459 @@
        "most": 2,
        "because": "The player has it."
       }
+     ]
+    }
+   ]
+  },
+  {
+   "name": "The map",
+   "starts": [],
+   "actions": [
+    {
+     "name": "Ask for beds",
+     "does": [
+      "say arkmods beds_req",
+      "wait 1"
+     ],
+     "answers": [
+      "mapbeds 1/1 508712034|"
+     ]
+    },
+    {
+     "name": "Set a waypoint",
+     "does": [
+      "say arkmods mapwp wp_01 tribe 1200.5 -4500 80 #FFB020 Metal Metal Mountain",
+      "wait 1"
+     ],
+     "answers": [
+      "mapwp_sync wp_01|tribe|"
+     ]
+    },
+    {
+     "name": "Take a waypoint away",
+     "does": [
+      "say arkmods mapwp_del wp_01",
+      "wait 1"
+     ],
+     "answers": [
+      "mapwp_del wp_01"
+     ]
+    },
+    {
+     "name": "Draw on the map",
+     "does": [
+      "say arkmods mapdraw route-1 friends 38bdf8 3.5 10.5,20;30,40.5;50,60",
+      "wait 1"
+     ],
+     "answers": [
+      "mapdraw_sync route-1|friends|"
+     ]
+    },
+    {
+     "name": "Take a drawing away",
+     "does": [
+      "say arkmods mapdraw_del route-1",
+      "wait 1"
+     ],
+     "answers": [
+      "mapdraw_del route-1"
+     ]
+    },
+    {
+     "name": "Ping a place",
+     "does": [
+      "say arkmods ping 1 2 3",
+      "wait 1"
+     ],
+     "answers": [
+      "pinged 1|1|2|3|"
+     ]
+    },
+    {
+     "name": "Ask who is on",
+     "does": [
+      "say arkmods players_req",
+      "wait 1"
+     ],
+     "answers": [
+      "mapmeta all|"
+     ]
+    },
+    {
+     "name": "Clear where you died",
+     "does": [
+      "say arkmods death_wp_clear",
+      "wait 1"
+     ],
+     "silent": "The server only forgets the mark on the map; the bag stays."
+    },
+    {
+     "name": "Look at the heat map",
+     "does": [
+      "say arkmods mapheat all",
+      "wait 1"
+     ],
+     "answers": [
+      "mapheat"
+     ]
+    }
+   ]
+  },
+  {
+   "name": "The map with a friend",
+   "starts": [
+    "join 3771",
+    "admin"
+   ],
+   "actions": [
+    {
+     "name": "Look at a player",
+     "does": [
+      "say arkmods inspect 76561198999000001",
+      "wait 1"
+     ],
+     "answers": [
+      "inspect_res {\"ok\":true"
+     ]
+    },
+    {
+     "name": "Bring a player",
+     "does": [
+      "say arkmods mapbring 76561198999000001",
+      "wait 1"
+     ],
+     "says": [
+      {
+       "change": "changed",
+       "thing": "player",
+       "fields": [
+        "Place RelativeLocation",
+        "Place RelativeRotation",
+        "Place ComponentToWorld"
+       ],
+       "most": 0,
+       "because": "The other player now stands beside you."
+      }
+     ],
+     "answers": [
+      "maptp_res ok|"
+     ]
+    }
+   ]
+  },
+  {
+   "name": "Go to a player",
+   "starts": [
+    "join 3771",
+    "admin"
+   ],
+   "actions": [
+    {
+     "name": "Go to a player",
+     "does": [
+      "say arkmods maptp 76561198999000001",
+      "wait 1"
+     ],
+     "says": [
+      {
+       "change": "changed",
+       "thing": "player",
+       "fields": [
+        "Place RelativeLocation",
+        "Place RelativeRotation",
+        "Place ComponentToWorld"
+       ],
+       "most": 0,
+       "because": "You now stand beside the other player."
+      }
+     ],
+     "answers": [
+      "maptp_res ok|"
+     ]
+    }
+   ]
+  },
+  {
+   "name": "Go to a place on the map",
+   "starts": [
+    "admin"
+   ],
+   "actions": [
+    {
+     "name": "Go to a place",
+     "does": [
+      "say arkmods maptp_xy 70000 230000",
+      "wait 1"
+     ],
+     "says": [
+      {
+       "change": "changed",
+       "thing": "player",
+       "fields": [
+        "Place RelativeLocation",
+        "Place RelativeRotation",
+        "Place ComponentToWorld"
+       ],
+       "most": 0,
+       "because": "You now stand there."
+      }
+     ],
+     "answers": [
+      "maptp_res ok|xy"
+     ]
+    }
+   ]
+  },
+  {
+   "name": "Someone who is no admin",
+   "starts": [
+    "join 3771"
+   ],
+   "actions": [
+    {
+     "name": "Try to go to a place",
+     "does": [
+      "say arkmods maptp_xy 70000 230000",
+      "wait 1"
+     ],
+     "answers": [
+      "maptp_res err|not_admin"
+     ]
+    },
+    {
+     "name": "Try to bring a player",
+     "does": [
+      "say arkmods mapbring 76561198999000001",
+      "wait 1"
+     ],
+     "answers": [
+      "maptp_res err|not_admin"
+     ]
+    }
+   ]
+  },
+  {
+   "name": "Travel to a bed",
+   "starts": [
+    "admin"
+   ],
+   "actions": [
+    {
+     "name": "Wake up in a bed",
+     "does": [
+      "say arkmods bed_travel 508712034",
+      "wait 1"
+     ],
+     "says": [
+      {
+       "change": "changed",
+       "thing": "player",
+       "fields": [
+        "Place RelativeLocation",
+        "Place RelativeRotation",
+        "Place ComponentToWorld"
+       ],
+       "most": 0,
+       "because": "You now stand at the bed."
+      },
+      {
+       "change": "changed",
+       "thing": "SimpleBed_C",
+       "fields": [
+        "NextAllowedUseTime"
+       ],
+       "because": "The bed has to rest before it is used again."
+      }
+     ],
+     "answers": [
+      "bedwake_res ok|508712034|teleport"
+     ]
+    }
+   ]
+  },
+  {
+   "name": "Travel to a bed, far from any",
+   "starts": [],
+   "actions": [
+    {
+     "name": "Try to wake up in a bed",
+     "does": [
+      "say arkmods bed_travel 508712034",
+      "wait 1"
+     ],
+     "answers": [
+      "bedwake_res err|508712034|need_nearby_bed"
+     ]
+    }
+   ]
+  },
+  {
+   "name": "Call a dino",
+   "starts": [
+    "build '/Game/PrimalEarth/Structures/StorageBox_TekTransmitter.StorageBox_TekTransmitter_C' 300 2821",
+    "wait 3"
+   ],
+   "actions": [
+    {
+     "name": "Ask what the phone can do",
+     "does": [
+      "say arkmods phonestate",
+      "wait 1"
+     ],
+     "answers": [
+      "phone_res state|tek|0|"
+     ]
+    },
+    {
+     "name": "Call a dino from the map",
+     "does": [
+      "say arkmods tamesummon {key 1594}",
+      "wait 1"
+     ],
+     "says": [
+      {
+       "change": "changed",
+       "thing": "creature",
+       "fields": [
+        "Place RelativeLocation",
+        "Place RelativeRotation",
+        "Place ComponentToWorld"
+       ],
+       "most": 0,
+       "because": "The dino now stands beside you."
+      }
+     ],
+     "answers": [
+      "tamesummon_res ok|"
+     ]
+    },
+    {
+     "name": "Call it again at once",
+     "does": [
+      "say arkmods phonesummon {key 1594}",
+      "wait 1"
+     ],
+     "says": [
+      {
+       "change": "changed",
+       "thing": "creature",
+       "fields": [
+        "Place RelativeLocation",
+        "Place RelativeRotation",
+        "Place ComponentToWorld"
+       ],
+       "most": 0,
+       "because": "It still stands where the first call put it."
+      }
+     ],
+     "answers": [
+      "phone_res err|cooldown"
+     ]
+    }
+   ]
+  },
+  {
+   "name": "Call a dino by phone",
+   "starts": [
+    "build '/Game/PrimalEarth/Structures/StorageBox_TekTransmitter.StorageBox_TekTransmitter_C' 300 2821",
+    "wait 3"
+   ],
+   "actions": [
+    {
+     "name": "Call a dino by phone",
+     "does": [
+      "say arkmods phonesummon {key 1594}",
+      "wait 1"
+     ],
+     "says": [
+      {
+       "change": "changed",
+       "thing": "creature",
+       "fields": [
+        "Place RelativeLocation",
+        "Place RelativeRotation",
+        "Place ComponentToWorld"
+       ],
+       "most": 0,
+       "because": "The dino now stands beside you."
+      }
+     ],
+     "answers": [
+      "phone_res ok|"
+     ]
+    }
+   ]
+  },
+  {
+   "name": "Call a dino with no tracker",
+   "starts": [],
+   "actions": [
+    {
+     "name": "Try to call a dino",
+     "does": [
+      "say arkmods tamesummon {key 1594}",
+      "wait 1"
+     ],
+     "answers": [
+      "tamesummon_res err|no_tracker"
+     ]
+    }
+   ]
+  },
+  {
+   "name": "Watching for cheaters",
+   "starts": [
+    "admin"
+   ],
+   "actions": [
+    {
+     "name": "Ask Vigil for help",
+     "does": [
+      "say arkmods vigil help",
+      "wait 1"
+     ],
+     "answers": [
+      "ClientMessage"
+     ]
+    }
+   ]
+  },
+  {
+   "name": "Suicide",
+   "starts": [],
+   "actions": [
+    {
+     "name": "Die by choice",
+     "does": [
+      "say arkmods suicide",
+      "wait 2"
+     ],
+     "says": [
+      {
+       "change": "changed",
+       "thing": "player",
+       "fields": [
+        "bIsDead",
+        "ReplicatedCurrentHealth",
+        "CurrentStatusValues"
+       ],
+       "most": 0,
+       "because": "You are dead. Your body keeps everything it had."
+      },
+      {
+       "change": "changed",
+       "thing": "player",
+       "fields": [
+        "CorpseDestructionTime",
+        "CorpseDestructionTimer",
+        "OriginalCorpseLifespan"
+       ],
+       "most": 0,
+       "because": "A body lies there for as long as ARK lets it."
+      }
+     ],
+     "answers": [
+      "suicide_res ok"
      ]
     }
    ]

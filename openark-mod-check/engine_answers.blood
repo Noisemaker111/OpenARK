@@ -146,12 +146,15 @@ pub fn Game.run(mut g: Game, object: u64, function: u64, block: u64) needs { std
         g.move_item(object, get64(g.param(c, "inventoryComp")), get64(g.param(c, "itemID")), g.number_told(c, "requestedQuantity"), name == "ServerTransferFromRemoteInventory")
     } else if name == "ServerRequestActorItems" || name == "ServerActorCloseRemoteInventory" {
         // The server sends what is inside, or stops sending it.
+    } else if name == "HurtMe" {
+        g.hurt(object, g.number_told(c, "HowMuch"))
     } else if name == "NetUpdateBoxName" {
         g.set_string(object, "BoxName", string_at(g.param(c, "NewName")))
     } else if name == "ClientRunLocalConsoleCommand" {
         g.sent.push(string_at(g.param(c, "Command")))
     } else if name.starts_with("Client") || name == "ForceNetUpdate" {
         // Runs in the player's own game, or only asks for the next update to be sent.
+        if name != "ForceNetUpdate" { g.sent.push("$name ${std.text.join(g.fields_text(block, key, 0), ",")}") }
     } else {
         g.note_unknown("the game's function $key")
     }
@@ -350,7 +353,7 @@ priv fn Game.spawn_saved_dino(mut g: Game, c: Call) needs { std.Unsafe } {
 }
 
 /// Six numbers: a spot's three, then a turn's three.
-priv fn place_at(spot: u64, turn: u64) -> Vec<f64> needs { std.Unsafe } {
+pub fn place_at(spot: u64, turn: u64) -> Vec<f64> needs { std.Unsafe } {
     [std.f32.from_bits(get32(if k < 3 { spot + k * 4 } else { turn + (k - 3) * 4 })).to_f64() for k in 0..6]
 }
 
