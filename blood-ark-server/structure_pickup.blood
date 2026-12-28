@@ -162,12 +162,14 @@ fn ArkServer.give_structure(mut srv: ArkServer, si: u64, team: i32, name: str) n
     srv.structures.structures[si].tribe_name = name.clone()
     srv.structures.rep_revision += 1u64
     let _ = srv.say_of_structure(si, "NetUpdateTeamAndOwnerName", [RepPropValue.Int32 { v: team }, .Str { v: name.clone() }])
+    srv.tell_new_owner(si)
 }
 
 /// Has everyone who sees container `si` told its new name.
 /// @derived ShooterGameServer.pdb APrimalStructureItemContainer::ProcessEditText, NetUpdateBoxName
 fn ArkServer.box_renamed(mut srv: ArkServer, si: u64) needs { std.sys.Fs } {
     let name = srv.structures.structures[si].given_name.clone()
+    srv.tell_renamed(si)
     srv.structures.rep_revision += 1u64
     let _ = srv.say_of_structure(si, "NetUpdateBoxName", [RepPropValue.Str { v: name }])
 }
@@ -268,11 +270,10 @@ fn ArkServer.pick_up_structure(mut srv: ArkServer, pi: u64, ai: u64, guid: Netwo
     let recent = srv.may_take_back(si)
     let id = srv.structures.structures[si].structure_id
     let taken = for k in 0..srv.turrets.seats.len() { if srv.turrets.seats[k].structure_id == id { break true } } else { false }
-    let t = TakeUp { recent, opens: srv.may_open_structure(si, ai), wakes: srv.wakes_in(pi, ai, si), in_use: srv.structures.structures[si].sprung || taken }
-    if !may_take_up(class, t) {
-        if class.on("bUseBPAllowPickupGiveItem") { srv.not_1to1("pickup-asks-blueprint:${srv.structure_package(kind)}", "its Blueprint decides whether it may be picked up and is not asked, so it may not") }
-        return
-    }
+    let t = TakeUp { recent, opens: srv.may_open_structure(si, ai), wakes: srv.wakes_in(pi, ai, si), in_use: srv.structures.structures[si].sprung || taken, script_allows: true }
+    if !may_take_up(class, t) { return }
+    // Its own script has the last word, on one that is not new.
+    if !recent && !class.is_a("PrimalStructureBed") && class.on("bUseBPAllowPickupGiveItem") && !srv.class_lets_take_up(pi, ai, si) { return }
     let item = taken_up_as(class, recent)
     let given = if !item.is_empty() { srv.load_item_class(class_name_of(item.clone())) } else if recent || srv.structures.mod_rules.allow_pickup { structure_spec(kind).item_kind } else { ITEM_NONE }
     if given == ITEM_NONE { return }
