@@ -42,6 +42,7 @@ priv struct OpenClass {
 /// Whether a class has a script that hears of something coming into it or going out.
 /// @derived UE4.5 UK2Node_ComponentBoundEvent CustomFunctionName; ShooterGameServer.pdb AActor::ReceiveActorBeginOverlap, ReceiveActorEndOverlap
 pub fn ArkNativeHost.class_feels(host: ArkNativeHost, class: str) -> bool {
+    if host.class_is_child_of(class, "MissionTrigger") { return true }
     let cur: Option<str> = .Some(ascii_lower(class))
     for _ in 0..64u64 {
         let .Some(c) = cur else { return false }
@@ -369,6 +370,13 @@ pub fn ClassParts.place(c: ClassParts, name: str, owner: Transform) -> Option<(T
 /// of one actor it holds, none for an actor made while the game runs.
 /// @derived UE4.5 UComponentDelegateBinding ComponentDelegateBindings: ComponentPropertyName, DelegatePropertyName, FunctionNameToBind
 pub fn touch_parts(files: Vec<Vec<u8>>, placed: Option<Vec<PlacedPart>>) -> TouchParts fails { LoaderError } {
+    actor_touch_parts(files, placed, false)?
+}
+
+/// ABaseBoxTrigger binds its component in native BeginPlay. Blueprint component
+/// delegates on the same box share the overlap pair with those bindings.
+/// @derived ShooterGameServer.pdb ABaseBoxTrigger::ABaseBoxTrigger, ABaseBoxTrigger::BeginPlay, AMissionTrigger::AMissionTrigger
+pub fn actor_touch_parts(files: Vec<Vec<u8>>, placed: Option<Vec<PlacedPart>>, mission: bool) -> TouchParts fails { LoaderError } {
     let out = TouchParts { parts: [], unread: [] }
     let line: Vec<OpenClass> = []
     let listens = false
@@ -377,6 +385,16 @@ pub fn touch_parts(files: Vec<Vec<u8>>, placed: Option<Vec<PlacedPart>>) -> Touc
         pkg.keeps_places = true
         if pkg.names.contains("ComponentDelegateBinding") { listens = true }
         line.push(OpenClass { pkg: move pkg, data: files[f].clone() })
+    }
+    if mission {
+        let parts = match placed { .Some(p) => p.clone(), .None => Vec.new<PlacedPart>() }
+        let set = match part_with(line, parts, "TriggerBox")? {
+            .Some(found) => found.set.clone()
+            .None => for k in 0..parts.len() { if parts[k].name == "TriggerBox" { break parts[k].set.clone() } } else { Vec.new<PropertyEntry>() }
+        }
+        let extent = match value_of(set, "BoxExtent") { .Vector(v) => v, _ => Vec3.new(100.0f32, 100.0f32, 100.0f32) }
+        out.parts.push(TouchPart { name: "TriggerBox", form: .Box, at: own_place(set), size: extent,
+            survivors: trigger_minds(set, "PlayerPawn"), creatures: trigger_minds(set, "DinoPawn"), begins: [], ends: [] })
     }
     if !listens { return out }
     let bound: Vec<(str, bool, str)> = []
@@ -479,9 +497,23 @@ pub fn TouchPart.holds(p: TouchPart, owner: Transform, body: Vec3, radius: f32, 
 /// @derived ShooterGameServer.pdb UPrimitiveComponent::BeginComponentOverlap (0x02644000), EndComponentOverlap (0x026442d0): the other actor, its part, which body of it; a begin also whether a move swept it there, and where
 pub fn ArkNativeHost.part_feels(mut host: ArkNativeHost, owner: ObjectId, part: TouchPart, who: ObjectId, comes: bool) {
     let its: Value = .Object(host.held(who, "CapsuleComponent").as_object())
+    if part.name == "TriggerBox" && host.is_a(owner, "MissionTrigger") { host.cross_mission_box(owner, who, its, comes) }
     let scripts = if comes { part.begins } else { part.ends }
     for i in 0..scripts.len() {
         if !host.is_valid_object(owner) { return }
         let _ = if comes { host.raise(owner, scripts[i], [.Object(.Some(who)), its.clone(), .Int(0i32), .Bool(false), empty_hit_result_value()]) } else { host.raise(owner, scripts[i], [.Object(.Some(who)), its.clone(), .Int(0i32)]) }
     }
+}
+
+/// OverlapOnlyPawns is the native profile before any per-channel override.
+priv fn trigger_minds(set: Vec<PropertyEntry>, channel: str) -> bool {
+    if value_of(set, "bGenerateOverlapEvents") is .Bool(false) { return false }
+    let body = value_of(set, "BodyInstance")
+    if body.get_struct_field("CollisionEnabled").as_str_value().ends_with("NoCollision") { return false }
+    if body.get_struct_field("CollisionResponses").get_struct_field("ResponseArray") is .Array(answers) {
+        for i in 0..answers.len() {
+            if answers[i].get_struct_field("Channel").as_str_value() == channel { return answers[i].get_struct_field("Response").as_str_value().ends_with("ECR_Overlap") }
+        }
+    }
+    true
 }

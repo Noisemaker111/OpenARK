@@ -3,7 +3,7 @@ namespace blood_ark_bpvm
 
 fn has_mission_native(lower: str) -> bool {
     match lower {
-        "getnearbymissiondispatchers" | "bpallowplayertoleavemission" | "isplayeronmission" | "addplayertomission" | "removeplayerfrommission" | "suspendmission" | "reactivatesuspendedmission" | "finalizemissionprep"
+        "onmissiontriggerbeginoverlap" | "onmissiontriggerendoverlap" | "getallmissiontriggerkeys" | "getnearbymissiondispatchers" | "bpallowplayertoleavemission" | "isplayeronmission" | "addplayertomission" | "removeplayerfrommission" | "suspendmission" | "reactivatesuspendedmission" | "finalizemissionprep"
         | "trychangemissionphase" | "trycompletephase" | "setphasecompleted" | "isphasecomplete" | "getcurrentmissionphasename" | "getcurrentmissionphaseindex" | "getallplayersonmission"
         | "gettargetingteamsofallplayersonmission" | "getallplayercontrollersinvolvedinmission" | "resetmissiontimer" | "setmissiondeactivationtimer"
         | "setreverseteleportreturnlocation" | "getreverseteleportreturnlocation" | "clearreverseteleportreturnlocation" | "reverseteleportcharacter" | "getmissionbuff" | "getmissiondataforcharacter"
@@ -24,11 +24,17 @@ priv fn note_fits(kind: str, held: Value) -> bool {
 
 /// The map's mission actors of a kind that go by `key`.
 /// @derived ShooterGameServer.pdb FindAllMissionActorsWithTriggerKey TriggerKey, APrimalWorldSettings MissionActorLists
-priv fn ArkNativeHost.keyed_actors(host: ArkNativeHost, class: str, key: str) -> Value {
+priv fn ArkNativeHost.keyed_actors(host: ArkNativeHost, class: str, key: str, ordered: bool, reverse: bool) -> Value {
     let out = Vec.new<Value>()
     if host.lists_nobody || key.is_empty() || eq_ignore_ascii_case(key, "None") { return .Array(move out) }
     let all = host.find_actors_by_class(class)
-    for i in 0..all.len() { if eq_ignore_ascii_case(host.held(all[i], "TriggerKey").as_str_value(), key) { out.push(.Object(.Some(all[i]))) } }
+    let found = Vec.new<(i32, ObjectId)>()
+    for i in 0..all.len() {
+        if !host.is_valid_object(all[i]) || !eq_ignore_ascii_case(host.held(all[i], "TriggerKey").as_str_value(), key) { continue }
+        found.push((host.held(all[i], "TriggerOrder").as_i32(), all[i]))
+    }
+    if ordered { found.sort_by { a, b => if a.0 == b.0 { .Equal } else if (a.0 < b.0) != reverse { .Less } else { .Greater } } }
+    for i in 0..found.len() { out.push(.Object(.Some(found[i].1))) }
     .Array(move out)
 }
 
@@ -109,6 +115,12 @@ fn ArkNativeHost.mission_native(mut host: ArkNativeHost, id: ObjectId, lower: st
         return .Some(.Some(.Bool(true)))
     }
     let answer: Option<Value> = match lower {
+        "onmissiontriggerbeginoverlap" | "onmissiontriggerendoverlap" => {
+            host.trigger_overlap(id, lower == "onmissiontriggerbeginoverlap", args)
+            .None
+        }
+        // @derived ShooterGameServer.pdb AMissionType::GetAllMissionTriggerKeys_Implementation
+        "getallmissiontriggerkeys" => .Some(match host.held(id, "TriggerKeys") { .Array(keys) => .Array(keys.clone()), _ => .Array([]) })
         // @derived ShooterGameServer.pdb AMissionType::BPAllowPlayerToLeaveMission_Implementation
         "bpallowplayertoleavemission" => .Some(.Bool(!host.held_flag(id, "bAbsoluteForcePreventLeavingMission")))
         // @derived ShooterGameServer.pdb AMissionType::IsPlayerOnMission
@@ -278,8 +290,8 @@ fn ArkNativeHost.mission_native(mut host: ArkNativeHost, id: ObjectId, lower: st
             .Some(.Object(.Some(made)))
         }
         // Asked of the class, with somebody who knows the world first.
-        "getallmissiontriggerswithkey" => { give_back(mut args, 2u64, host.keyed_actors("MissionTrigger", arg_at(args, 1).as_str_value())); .None }
-        "getallmissionserversidepointswithkey" => { give_back(mut args, 2u64, host.keyed_actors("MissionServerSidePoint", arg_at(args, 1).as_str_value())); .None }
+        "getallmissiontriggerswithkey" => { give_back(mut args, 2u64, host.keyed_actors("MissionTrigger", arg_at(args, 1).as_str_value(), arg_at(args, 3).as_bool(), arg_at(args, 4).as_bool())); .None }
+        "getallmissionserversidepointswithkey" => { give_back(mut args, 2u64, host.keyed_actors("MissionServerSidePoint", arg_at(args, 1).as_str_value(), arg_at(args, 3).as_bool(), arg_at(args, 4).as_bool())); .None }
         // @derived ShooterGameServer.pdb AMissionType::HasPlayerCompletedMissionByTag (0x0037b130)
         "hasplayercompletedmission" | "hasplayercompletedmissionbytag" => {
             let tag = if lower == "hasplayercompletedmission" { class_arg_name(first) } else { first.as_str_value() }

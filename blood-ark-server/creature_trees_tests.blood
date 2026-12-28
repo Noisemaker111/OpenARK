@@ -8,6 +8,8 @@ test "a calm wild Dodo walks where its own wander tree sends it" {
         let .Some(dodo) = srv.ensure_dino_species("Dodo_Character_BP_C") else { assert false; return }
         let ai = srv.spawn_wild_dino(dodo, Vec3.zero(), -1.0e9f32, 10i32, 0.0f32)
         assert srv.creature_trees.species.contains(srv.gameplay.species_id[ai].to_u64())
+        let .Some(loaded) = srv.creature_trees.species.get_view(dodo.to_u64()) else { assert false; return }
+        assert loaded.tree.nodes[loaded.tree.root].source_tree == "/Game/PrimalEarth/CoreAI/Dino_BT"
         let (x, y) = (srv.actors.px[ai], srv.actors.py[ai])
         let furthest = 0.0f32
         for _ in 0..900u64 {
@@ -19,6 +21,9 @@ test "a calm wild Dodo walks where its own wander tree sends it" {
             furthest = std.f32.max(furthest, dx * dx + dy * dy)
         }
         assert srv.creature_trees.walks > 0u64 && furthest > 10000.0f32
+        assert srv.gameplay.tree_finds_target[ai]
+        let .Some(active) = srv.creature_trees.runs.get_view(srv.script_key(ai)) else { assert false; return }
+        assert active.run.blocked.is_none()
         // Once something stirs it, the tree stops and lets the older brain act.
         srv.gameplay.ai_state[ai] = AI_STATE_FLEE
         srv.gameplay.ai_state_timer[ai] = 5.0f32

@@ -241,7 +241,10 @@ fn ArkNativeHost.deed_answer(mut host: ArkNativeHost, id: ObjectId, lower: str, 
             if !host.lists_nobody || !host.is_a(id, "Actor") { return .None }
             if host.held_flag(id, "bActorIsBeingDestroyed") { return .Some(.None) }
             host.keep(id, "bActorIsBeingDestroyed", .Bool(true))
+            if host.is_a(id, "PrimalBuff") { host.lose_buff(id); return .Some(.None) }
+            if host.is_a(id, "PrimalDinoCharacter") { let _ = host.raise(id, "BPDidClearCarriedCharacter", [.Object(.None)]) }
             let _ = host.raise(id, "ReceiveDestroyed", [])
+            let _ = host.pending_kill.insert(id.id)
             .None
         }
         // @derived ShooterGameServer.pdb APrimalDinoCharacter::SpawnDino, UVictoryCore::SpawnActorInWorld, UPrimalItem::AddNewItem: nothing comes of no class

@@ -16,11 +16,16 @@ fn read_map_actors(roots: ArkMapRoots) -> Vec<MapLevel> needs { std.sys.Fs } {
     let out = Vec.new<MapLevel>()
     let levels = discover_map_umaps(roots, 0u64)
     for l in 0..levels.len() {
-        let raw = std.sys.Fs.read(levels[l].0) catch { std.sys.IoError { .. } => continue }
-        let actors = try { blood_ark_bpvm.placed_actors(raw.view_of())? } catch { blood_ark_bpvm.LoaderError { .. } => continue }
-        if !actors.is_empty() { out.push(MapLevel { package: levels[l].1.clone(), file: levels[l].0.clone(), named: if holds_settings(actors) { imported_classes(raw) } else { Vec.new<str>() }, actors: move actors }) }
+        if read_map_level(levels[l].0, levels[l].1) is .Some(level) { out.push(move level) }
     }
     out
+}
+
+fn read_map_level(file: str, package: str) -> Option<MapLevel> needs { std.sys.Fs } {
+    let raw = std.sys.Fs.read(file) catch { std.sys.IoError { .. } => return .None }
+    let actors = try { blood_ark_bpvm.placed_actors(raw.view_of())? } catch { blood_ark_bpvm.LoaderError { .. } => return .None }
+    if actors.is_empty() { return .None }
+    .Some(MapLevel { package: package.clone(), file: file.clone(), named: if holds_settings(actors) { imported_classes(raw) } else { Vec.new<str>() }, actors: move actors })
 }
 
 /// Puts them in the world and starts them, those of the map before gone.
@@ -49,8 +54,9 @@ fn ArkServer.start_map_actors(mut srv: ArkServer, roots: ArkMapRoots, levels: Ve
         rt.host.begin_level(here)
         for i in 0..here.len() { if rt.host.is_valid_object(here[i]) { srv.creature_scripts.placed_actors.push(here[i]) } }
         for i in 0..level.len() {
-            if level[i].package.is_empty() || level[i].package == "." || !rt.host.class_feels(level[i].class) { continue }
-            for k in 0..here.len() { if rt.host.memory.objects.get_view(here[k].id) is .Some(o) { if o.name == level[i].name { srv.feel_with_placed(here[k], level[i].package, level[i].parts); break } } }
+            let trigger = rt.host.class_is_child_of(level[i].class, "MissionTrigger")
+            if !trigger && (level[i].package.is_empty() || level[i].package == "." || !rt.host.class_feels(level[i].class)) { continue }
+            for k in 0..here.len() { if rt.host.memory.objects.get_view(here[k].id) is .Some(o) { if o.name == level[i].name { srv.feel_with_placed(here[k], level[i].package, level[i].parts, trigger); break } } }
         }
     }
     srv.learn_missions(roots, mut rt, levels)

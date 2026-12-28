@@ -26,6 +26,7 @@ priv struct IslandClient {
     priv watching: bool
     priv other_joined: bool
     priv zone: i32
+    priv patch_package: Guid
     priv patch_actor: str
     priv patch_channel: u32
     priv patch_guid: NetworkGuid
@@ -50,7 +51,7 @@ priv fn IslandClient.new(zone: i32) -> IslandClient {
         body: build_shooter_character_layout().client_values(), parts: move parts,
         position: Vec3.zero(), velocity: Vec3.zero(), moves: 0u32, earned: false,
         initial_weapon: "", held: NetworkGuid.invalid(), weapon: build_shooter_weapon_layout().client_values(), got_items: false,
-        patch_actor: "", patch_channel: 0u32, patch_guid: NetworkGuid.invalid(), plants: Vec.new<SubobjectDecodeTarget>(),
+        patch_package: Guid.zero(), patch_actor: "", patch_channel: 0u32, patch_guid: NetworkGuid.invalid(), plants: Vec.new<SubobjectDecodeTarget>(),
         creation: false, possessed: false, watching: false, other_joined: false, zone, events: Vec.new<str>(),
     }
 }
@@ -258,6 +259,21 @@ priv fn IslandClient.receive(mut c: IslandClient, b: Bunch) fails { NetError } {
             let .Object { v: owner } = rpc.args[0] else { fail nerr("missing folder owner") }
             let .Array { items } = rpc.args[1] else { fail nerr("missing folders") }
             c.events.push("${rpc.function_name}\t${owner == c.parts[1].guid}\t${items.len()}")
+        } else if rpc.function_name == "NetSpawnActorAtLocation" {
+            if ch != CH_IDX_PLAYER_CONTROLLER || rpc.args.len() != 6u64 { fail nerr("wrong harvest effect channel or fields") }
+            let .Object { v: effect } = rpc.args[0] else { fail nerr("missing effect") }
+            let .Vector { v: at } = rpc.args[1] else { fail nerr("missing effect position") }
+            let .Struct { fields: turn } = rpc.args[2] else { fail nerr("missing effect rotation") }
+            let .Object { v: target } = rpc.args[3] else { fail nerr("missing attached component") }
+            let .Int32 { v: index } = rpc.args[4] else { fail nerr("missing instance") }
+            let .Name { v: .Hardcoded { index: 0u32 } } = rpc.args[5] else { fail nerr("unexpected effect socket") }
+            let .Some(path) = c.cache.full_path(effect) else { fail nerr("missing effect class") }
+            let .Some(plant) = c.cache.full_path(target) else { fail nerr("unknown plant") }
+            if turn.len() != 3u64 { fail nerr("incomplete rotation") }
+            for j in 0..turn.len() {
+                if !(turn[j] is .Int8 { v: 0i8 }) { fail nerr("unexpected effect rotation") }
+            }
+            c.events.push("effect\t$path\t$plant\t$index\t${at.x.to_i32()}\t${at.y.to_i32()}\t${at.z.to_i32()}")
         } else if rpc.function_name == "PlayUseHarvestAnimation" {
             if ch != CH_IDX_PLAYER_WEAPON || target_guid != c.held || !rpc.args.is_empty() { fail nerr("wrong gathering animation") }
             c.events.push("swing")
@@ -509,49 +525,61 @@ priv fn IslandClient.forage(mut c: IslandClient, mut srv: ArkServer, roots: ArkM
     let files = Vec.new<GameDataFile>()
     files.push(move data)
     let pk = Packages { files: move files, loaded: Map.new<str, u64>() }
-    let wanted = "/Game/PrimalEarth/CoreBlueprints/HarvestComponents/RockHarvestComponent"
     let instances = Vec.new<RawFoliageInstance>()
-    let last = NetworkGuid.invalid()
-    let target = ""
-    for i in 0..map.foliage_instances.len() {
-        let inst = map.foliage_instances[i]
-        if inst.harvest_scale <= 0.0f32 || inst.component_guid == last { continue }
-        last = inst.component_guid
-        let names = outer_names(ids, last)
-        if names.len() < 3u64 { continue }
-        let found = false
-        for j in 0..pk.files[0].pkg.exports.len() {
-            let exp = pk.files[0].pkg.exports[j]
-            if pk.files[0].pkg.name(exp.object_name) != names[0] || exp.outer <= 0i32 { continue }
-            if pk.files[0].pkg.name(pk.files[0].pkg.exports[(exp.outer - 1i32).to_u64()].object_name) != names[1] { continue }
-            found = attached_harvest_class(pk, j) == wanted
-            if found { break }
+    for kind in ["SeedHarvestComponent", "RockHarvestComponent"] {
+        let wanted = "/Game/PrimalEarth/CoreBlueprints/HarvestComponents/$kind"
+        let last = NetworkGuid.invalid()
+        let target = ""
+        for i in 0..map.foliage_instances.len() {
+            let inst = map.foliage_instances[i]
+            if inst.harvest_scale <= 0.0f32 || inst.component_guid == last { continue }
+            last = inst.component_guid
+            let names = outer_names(ids, last)
+            if names.len() < 3u64 { continue }
+            let found = false
+            for j in 0..pk.files[0].pkg.exports.len() {
+                let exp = pk.files[0].pkg.exports[j]
+                if pk.files[0].pkg.name(exp.object_name) != names[0] || exp.outer <= 0i32 { continue }
+                if pk.files[0].pkg.name(pk.files[0].pkg.exports[(exp.outer - 1i32).to_u64()].object_name) != names[1] { continue }
+                found = attached_harvest_class(pk, j) == wanted
+                if found { break }
+            }
+            if !found { continue }
+            target = ids.full_path(last) ?? ""
+            let .Some(component) = ids.get_cloned(last) else { fail nerr("missing component") }
+            let owner = ids.full_path(component.outer) ?? ""
+            if owner.is_empty() || !c.patch_actor.is_empty() && c.patch_actor != owner { fail nerr("expected a shared foliage actor") }
+            c.patch_actor = owner
+            let layout = build_instanced_mesh_layout()
+            let props = layout.default_values()
+            c.plants.push(SubobjectDecodeTarget { guid: NetworkGuid.invalid(), name_hint: names[0].clone(), layout: move layout, props: move props })
+            inst.component_guid = srv.guid_cache.register_static_path(target, map.package_guid)
+            inst.x = c.position.x + (if instances.is_empty() { 100.0f32 } else { 135.0f32 })
+            inst.y = c.position.y
+            inst.z = c.position.z - SURVIVOR_CAPSULE_HALF_HEIGHT - CHARACTER_FLOOR_DIST
+            c.events.push("resource\t$target\t${map.package_guid.to_ark_hex()}\t${inst.instance_index}\t${inst.harvest_scale.to_bits()}\t${inst.x.to_bits()}\t${inst.y.to_bits()}\t${inst.z.to_bits()}\t$seed")
+            instances.push(inst)
+            break
         }
-        if !found { continue }
-        target = ids.full_path(last) ?? ""
-        let .Some(component) = ids.get_cloned(last) else { fail nerr("missing component") }
-        c.patch_actor = ids.full_path(component.outer) ?? ""
-        let layout = build_instanced_mesh_layout()
-        let props = layout.default_values()
-        c.plants.push(SubobjectDecodeTarget { guid: NetworkGuid.invalid(), name_hint: names[0].clone(), layout: move layout, props: move props })
-        inst.component_guid = srv.guid_cache.register_static_path(target, map.package_guid)
-        inst.x = c.position.x + 100.0f32
-        inst.y = c.position.y
-        inst.z = c.position.z - SURVIVOR_CAPSULE_HALF_HEIGHT - CHARACTER_FLOOR_DIST
-        c.events.push("resource\t$target\t${map.package_guid.to_ark_hex()}\t${inst.instance_index}\t${inst.harvest_scale.to_bits()}\t${inst.x.to_bits()}\t${inst.y.to_bits()}\t${inst.z.to_bits()}\t$seed")
-        instances.push(inst)
-        break
+        if target.is_empty() { fail nerr("no $kind on the map") }
     }
-    if instances.is_empty() { fail nerr("no loose stone on the map") }
+    c.patch_package = map.package_guid
     srv.respawns.roots = roots.clone()
     srv.foliage = FoliageHarvestGrid.from_raw_instances(instances, FOLIAGE_DEFAULT_REGROW_SECS)
     srv.harvest.seed = seed
-    if srv.harvest_class(0u64) is .None { fail nerr("missing cooked harvest class") }
+    for i in 0..instances.len() {
+        if srv.harvest_class(i) is .None { fail nerr("missing cooked harvest class") }
+    }
     let calls = build_player_controller_net_cache()
     let pc = ActorChannel.new(CH_IDX_PLAYER_CONTROLLER, c.pc, build_player_controller_layout())
     let (level_call, _) = pc.build_client_rpc_bunch(calls, c.pc, "ServerUpdateLevelVisibility", encode_level_visibility_args(package), mut c.pm, c.cache)?
     c.payload("visible", level_call)
     c.conn.send_bunch(move level_call)?
+    c.pick_by_hand()?
+    c.stage = 9u8
+}
+
+priv fn IslandClient.pick_by_hand(mut c: IslandClient) fails { NetError } {
     // A hand-use entry with no ForComponent names the foliage actor.
     // The visibility updates that follow still name the individual mesh.
     let parts = c.patch_actor.split(".")
@@ -560,12 +588,11 @@ priv fn IslandClient.forage(mut c: IslandClient, mut srv: ArkServer, roots: ArkM
     for _ in 0..parts.len() { params.write_u32(1u32) }
     params.write_u32(0u32)
     params.write_fstring(parts[0])
-    params.write_guid(map.package_guid)
+    params.write_guid(c.patch_package)
     for i in 1..parts.len() { params.write_fstring(parts[i]) }
     params.write_bit(true)
     params.write_i32(9999i32)
     c.controller_request("ServerMultiUse", "gather", params)?
-    c.stage = 9u8
 }
 
 priv fn IslandClient.controller_request(mut c: IslandClient, name: str, label: str, params: BitWriter) fails { NetError } {
@@ -608,6 +635,10 @@ priv fn IslandClient.foliage(mut c: IslandClient, b: Bunch) fails { NetError } {
     for i in 0..dec.blocks.len() {
         if dec.blocks[i] is .Rpc { target_guid, rpc } {
             let .Int32 { v } = rpc.args[0] else { fail nerr("missing instance") }
+            if rpc.function_name == "MulticastHideInstance" {
+                let .Vector { v: direction } = rpc.args[1] else { fail nerr("missing hit direction") }
+                if direction != Vec3.zero() { fail nerr("unexpected hand hit direction") }
+            }
             let .Some(path) = c.cache.full_path(target_guid) else { fail nerr("unknown harvest target") }
             c.events.push("${rpc.function_name}\t$path\t$v")
         } else if dec.blocks[i] is .Properties { target_guid, changed_props } && !changed_props.is_empty() {
@@ -766,6 +797,7 @@ priv fn IslandClient.play(mut c: IslandClient) needs { std.sys.Net, std.sys.Fs, 
     let giving_choice = false
     let elapsed = 0u64
     let idle = 0u64
+    let picks = 0u32
     for turn in 1u64..=360u64 {
         let packets = c.conn.flush_net()
         for i in 0..packets.len() { let _ = std.sys.Net.send_to(fd, game, packets[i].bytes.view_of())? }
@@ -781,7 +813,7 @@ priv fn IslandClient.play(mut c: IslandClient) needs { std.sys.Net, std.sys.Fs, 
         let now = std.sys.Clock.wall().ns
         let utc = (now / 1_000_000_000i64).to_u32()
         // Advance idle time in seconds. No XP grants or inventory edits.
-        let frames = if c.stage == 7u8 || c.stage == 8u8 { 30u64 } else { 1u64 }
+        let frames = if c.stage == 7u8 || c.stage == 8u8 || c.stage == 10u8 { 30u64 } else { 1u64 }
         idle += frames - 1u64
         let ms = (turn + idle) * 1000u64 / 30u64
         if giving_choice {
@@ -822,7 +854,13 @@ priv fn IslandClient.play(mut c: IslandClient) needs { std.sys.Net, std.sys.Fs, 
         }
         if c.stage == 9u8 {
             c.experience("harvest")?
-            return
+            picks += 1u32
+            if picks == 4u32 { return }
+            c.stage = 10u8
+        } else if c.stage == 10u8 {
+            c.experience("between")?
+            c.pick_by_hand()?
+            c.stage = 9u8
         }
         if c.stage == 8u8 {
             c.after_level()?

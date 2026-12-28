@@ -1,0 +1,116 @@
+/// ARK's small rules (`stock-answers/rule_questions.py`), each answered by the server's own function for it: one line a function.
+namespace blood_ark_server
+
+/// What the questions about one thing are answered from, read once.
+struct AskedRules {
+    subject: str = ""
+    chain: Vec<ChainLink> = Vec.new<ChainLink>()
+    own: ClassSettings = ClassSettings.known_by([])
+    moves: ClassSettings = ClassSettings.known_by([])
+    teams: Vec<str> = Vec.new<str>()
+}
+
+const RULES_ASKED: [str; 26] = [
+    "APrimalDinoCharacter::GetDinoLevelUpAnimation_Implementation", "APrimalDinoCharacter::UpdateNextAllowedMatingTime", "APrimalDinoCharacter::ServerUpdateGestation", "APrimalDinoCharacter::ShouldReplicateRotPitch",
+    "APrimalCharacter::CanBeDragged", "APrimalCharacter::CanIgnoreImmobilizationTrap", "APrimalCharacter::GetWaterSubmergedDepthThreshold", "APrimalCharacter::IsValidForStatusRecovery", "APrimalCharacter::CanJumpInternal_Implementation",
+    "UCharacterMovementComponent::AddImpulse", "UCharacterMovementComponent::GetJumpZVelocity", "UCharacterMovementComponent::SetDefaultMovementMode",
+    "APrimalDinoAIController::UpdateAggro", "APrimalDinoAIController::GetAggroNotifyNeighborsRange_Implementation", "APrimalDinoAIController::RunBehaviorTree",
+    "UPrimalCharacterStatusComponent::OnJumped", "UProjectileMovementComponent::HandleImpact", "UProjectileMovementComponent::CalculateVelocity",
+    "UPrimalItem::CanDrop", "UPrimalItem::IsDeprecated", "UPrimalItem::IsBlueprintDeprecated", "UPrimalItem::EquippedTick",
+    "APrimalStructureItemContainer_SupplyCrate::CanOpen", "APrimalStructureItemContainer_SupplyCrate::LoseHealth", "APrimalStructureItemContainer_SupplyCrate::StartLosingHealth",
+    "UPrimalGameData::GetNamedTargetingTeamIndex",
+]
+/// @derived ShooterGameServer.pdb APrimalDinoAIController::UpdateAggro (0x005b37a0) four times a second
+const AGGRO_STEP: f32 = 0.25f32
+const DATA_RULES_ASKED: [str; 3] = ["UPrimalGameData::GetPlayerLevelEngramPoints", "UPrimalGameData::GetLevelExperienceRamp", "UPrimalGameData::GetItemQualityIndex"]
+const TRAPS_ASKED: [str; 3] = ["/Game/PrimalEarth/Structures/BaseBearTrap", "/Game/PrimalEarth/Structures/BearTrap", "/Game/PrimalEarth/Structures/BearTrapLarge"]
+/// @derived ShooterGameServer.pdb AWorldSettings::AWorldSettings DefaultGravityZ of an offline world
+const GRAVITY_ASKED: f32 = -980.0f32
+
+fn asks_a_rule(function: str) -> bool {
+    for f in RULES_ASKED { if function == f { return true } }
+    for f in DATA_RULES_ASKED { if function == f { return true } }
+    false
+}
+
+priv fn AskedContent.open_rules(mut c: AskedContent, subject: str) needs { std.sys.Fs } {
+    if c.ruled.subject == subject { return }
+    c.ruled.subject = subject.clone()
+    c.ruled.chain = Vec.new<ChainLink>()
+    push_class_chain(c.roots, subject.clone(), mut c.ruled.chain)
+    c.ruled.own = read_class_settings(c.roots, subject.clone())
+    c.ruled.moves = read_movement_settings(c.roots, subject)
+}
+
+priv fn listed_or(all: Vec<f32>, at: i32) -> f32 { if at.to_u64() < all.len() { all[at.to_u64()] } else { -1.0f32 } }
+
+fn AskedContent.answer_rules(mut c: AskedContent, function: str, q: StockAnswer) -> Vec<f32> needs { std.sys.Fs } {
+    if function.starts_with("UPrimalGameData::") {
+        if function == "UPrimalGameData::GetNamedTargetingTeamIndex" {
+            if c.ruled.teams.is_empty() { c.ruled.teams = load_named_teams(c.roots) }
+            return [for i in 0..c.ruled.teams.len() { if c.ruled.teams[i] == q.inputs[0] { break i.to_f32() } } else { 0.0f32 }]
+        }
+        if function == "UPrimalGameData::GetItemQualityIndex" { return [item_quality_index(answer_f32(q.inputs[0])).to_f32()] }
+        if function == "UPrimalGameData::GetPlayerLevelEngramPoints" {
+            let at = answer_int(q.inputs[0]).to_u64()
+            return [if at < c.engrams.book.level_points.len() { c.engrams.book.level_points[at].to_f32() } else { -1.0f32 }]
+        }
+        let kind = answer_int(q.inputs[0]).to_u64()
+        return [if kind < c.engrams.book.ramps.len() { listed_or(c.engrams.book.ramps[kind], answer_int(q.inputs[1]).to_i32()) } else { -1.0f32 }]
+    }
+    c.open_rules(q.subject)
+    if function.starts_with("UPrimalItem::") {
+        let kept = KeptItem.of(c.ruled.own)
+        if function == "UPrimalItem::CanDrop" { return [one_if(shows_and_leaves(c.ruled.own, c.ruled.own.on("bAllowRemovalFromInventory")))] }
+        if function == "UPrimalItem::IsDeprecated" { return [one_if(kept.retired)] }
+        if function == "UPrimalItem::IsBlueprintDeprecated" { return [one_if(kept.retired_blueprint)] }
+        return [c.ruled.own.wear_after(answer_f32(q.inputs[0]).to_f64()) ?? 0.0f32]
+    }
+    if function.starts_with("UProjectileMovementComponent::") {
+        let flight = read_shot_flight(c.roots, q.subject)
+        let speed = Vec3.new(answer_f32(q.inputs[0]), 0.0f32, answer_f32(q.inputs[1]))
+        let after = if function == "UProjectileMovementComponent::HandleImpact" { flight.off_surface(speed, Vec3.new(answer_f32(q.inputs[2]), 0.0f32, answer_f32(q.inputs[3]))) ?? Vec3.zero() }
+            else { flight.speed_after(speed, Vec3.new(0.0f32, 0.0f32, GRAVITY_ASKED * flight.gravity), answer_f32(q.inputs[2])) }
+        return [after.x, after.y, after.z]
+    }
+    if function.starts_with("APrimalStructureItemContainer_SupplyCrate::") {
+        let .Some(r) = read_crate_rules(c.roots, q.subject.clone()) else { return [-1.0f32] }
+        if function == "APrimalStructureItemContainer_SupplyCrate::CanOpen" { return [one_if(level_within(answer_int(q.inputs[0]).to_i32(), r.min_level, r.max_level))] }
+        if function == "APrimalStructureItemContainer_SupplyCrate::StartLosingHealth" { return [r.wear.every] }
+        // Its first loss, of a crate as strong as the question's.
+        return [CrateWear { first: 1.0f32, every: 1000.0f32, max_health: 100000.0f32, ..r.wear }.health(1.0f32)]
+    }
+    if function == "UPrimalCharacterStatusComponent::OnJumped" { return [BodyRules.of(c.ruled.own).jump] }
+    if function.starts_with("APrimalDinoAIController::") {
+        let t = Temper.of(c.ruled.chain)
+        if function == "APrimalDinoAIController::GetAggroNotifyNeighborsRange_Implementation" { return [t.calls_within] }
+        if function == "APrimalDinoAIController::RunBehaviorTree" { return [t.flees_again, t.flees_for] }
+        let list = AggroList.empty()
+        list.entries[0u64] = AggroEntry { who: 0i32, factor: answer_f32(q.inputs[0]), age: answer_f32(q.inputs[1]) - AGGRO_STEP }
+        if !t.keeps_none { list.fade(AGGRO_STEP, t.fade, t.grace) }
+        return [if list.entries[0u64].who < 0i32 { 0.0f32 } else { list.entries[0u64].factor }]
+    }
+    if function == "UCharacterMovementComponent::AddImpulse" { return [Heft.of(c.ruled.own, c.ruled.moves).pushed(answer_f32(q.inputs[0]), answer_f32(q.inputs[1]))] }
+    if function == "UCharacterMovementComponent::GetJumpZVelocity" { return [c.ruled.moves.number("JumpZVelocity")] }
+    if function == "UCharacterMovementComponent::SetDefaultMovementMode" { return [starts_moving(c.ruled.moves).to_f32()] }
+    if function == "APrimalCharacter::CanJumpInternal_Implementation" { return [one_if(born_to_jump(c.ruled.own, c.ruled.moves))] }
+    if function == "APrimalCharacter::CanIgnoreImmobilizationTrap" {
+        let trap = c.book.find(c.roots, TRAPS_ASKED[answer_int(q.inputs[0]).to_u64()])
+        let (shrugs, forces) = born_to_shrug_off(c.ruled.own, c.book.classes[trap])
+        return [one_if(shrugs), one_if(forces)]
+    }
+    if function == "APrimalCharacter::IsValidForStatusRecovery" {
+        let b = load_creature_body(c.ruled.chain)
+        return [one_if(recovers_in(mode_asked(q.inputs[0]), b.water_dino || b.amphibious || b.hunts_both || c.ruled.own.on("bCanLandOnWater")))]
+    }
+    if function == "APrimalDinoCharacter::UpdateNextAllowedMatingTime" { return [MatingRest.of(c.ruled.chain).rolled(answer_int(q.inputs[0]).to_f32() / 32767.0f32)] }
+    if function == "APrimalDinoCharacter::ServerUpdateGestation" { return [gestation_speed(c.ruled.chain) * answer_f32(q.inputs[0])] }
+    if function == "APrimalDinoCharacter::GetDinoLevelUpAnimation_Implementation" {
+        let montage = if read_dino_anims(c.roots, q.subject) is .Some(f) { f.cheer(q.inputs[0] == "1") } else { "" }
+        return [if montage.is_empty() { 0.0f32 } else { name_number(montage) }]
+    }
+    let .Some(ai) = load_dino_ai(c.roots, q.subject, Vec.new<TeamRule>()) else { return [-1.0f32] }
+    if function == "APrimalCharacter::CanBeDragged" { return [one_if(ai.draggable)] }
+    if function == "APrimalCharacter::GetWaterSubmergedDepthThreshold" { return [ai.water_submerged_depth] }
+    [one_if(ai.replicate_pitch_while_swimming)]
+}

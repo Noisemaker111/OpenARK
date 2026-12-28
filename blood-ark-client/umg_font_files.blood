@@ -1,14 +1,16 @@
 /// The font files ARK draws some texts with: every box to type in, and a text whose asset names no cooked font.
 namespace blood_ark_client
 
-/// How high a font's letters reach, in its own units.
+/// How high and how wide a font's letters are, in its own units.
 /// @derived FT_FaceRec_ (ShooterGame.pdb)
-@derive(Copy)
 pub struct UmgFontFile {
     units: f32
     ascender: f32
     descender: f32
     gap: f32
+    /// Each letter's width by its number, and how wide one is that the font does not have.
+    wide: Map<u32, f32>
+    unknown: f32
 }
 
 /// The font ARK draws with when there is no such file.
@@ -25,16 +27,67 @@ fn signed_bytes(data: [u8], at: u64) -> f32 {
 /// @derived OpenType tables `head` and `hhea` (Engine/Content/Slate/Fonts/Roboto-Bold.ttf)
 pub fn UmgFontFile.read(data: [u8]) -> Option<UmgFontFile> {
     if data.len() < 12u64 { return .None }
-    let (head, hhea) = (0u64, 0u64)
+    let (head, hhea, hmtx, cmap) = (0u64, 0u64, 0u64, 0u64)
     for i in 0u64..two_bytes(data, 4u64).to_u64() {
         let at = 12u64 + 16u64 * i
         if at + 16u64 > data.len() { return .None }
         let from = two_bytes(data, at + 8u64).to_u64() * 65536u64 + two_bytes(data, at + 10u64).to_u64()
         if data[at] == 104u8 && data[at + 1u64] == 101u8 && data[at + 2u64] == 97u8 && data[at + 3u64] == 100u8 { head = from }
         if data[at] == 104u8 && data[at + 1u64] == 104u8 && data[at + 2u64] == 101u8 && data[at + 3u64] == 97u8 { hhea = from }
+        if data[at] == 104u8 && data[at + 1u64] == 109u8 && data[at + 2u64] == 116u8 && data[at + 3u64] == 120u8 { hmtx = from }
+        if data[at] == 99u8 && data[at + 1u64] == 109u8 && data[at + 2u64] == 97u8 && data[at + 3u64] == 112u8 { cmap = from }
     }
-    if head == 0u64 || hhea == 0u64 || head + 20u64 > data.len() || hhea + 10u64 > data.len() { return .None }
-    .Some(UmgFontFile { units: two_bytes(data, head + 18u64).to_f32(), ascender: signed_bytes(data, hhea + 4u64), descender: signed_bytes(data, hhea + 6u64), gap: signed_bytes(data, hhea + 8u64) })
+    if head == 0u64 || hhea == 0u64 || head + 20u64 > data.len() || hhea + 36u64 > data.len() || hmtx == 0u64 || cmap == 0u64 { return .None }
+    let wide = letters_wide(data, cmap, hmtx, two_bytes(data, hhea + 34u64).to_u64())
+    .Some(UmgFontFile { units: two_bytes(data, head + 18u64).to_f32(), ascender: signed_bytes(data, hhea + 4u64), descender: signed_bytes(data, hhea + 6u64), gap: signed_bytes(data, hhea + 8u64), wide: move wide, unknown: two_bytes(data, hmtx).to_f32() })
+}
+
+/// How many letters are looked up: those of the alphabets that are written from left to right, one after the other.
+const LETTERS_KNOWN: u32 = 1424u32
+
+priv fn four_bytes(data: [u8], at: u64) -> u64 { two_bytes(data, at).to_u64() * 65536u64 + two_bytes(data, at + 2u64).to_u64() }
+
+priv fn letter_wide(mut out: Map<u32, f32>, data: [u8], hmtx: u64, widths: u64, code: u32, glyph: u64) {
+    if glyph != 0u64 { out.insert(code, two_bytes(data, hmtx + 4u64 * std.num.min(glyph, widths - 1u64)).to_f32()) }
+}
+
+/// The width of each letter a font has, by `cmap`'s ranges (format 4) or groups (format 12).
+/// @derived OpenType tables `cmap` and `hmtx` (Engine/Content/Slate/Fonts/DroidSansFallback.ttf)
+priv fn letters_wide(data: [u8], cmap: u64, hmtx: u64, widths: u64) -> Map<u32, f32> {
+    let out = Map.new<u32, f32>()
+    for i in 0u64..two_bytes(data, cmap + 2u64).to_u64() {
+        if two_bytes(data, cmap + 4u64 + 8u64 * i) != 3i32 { continue }
+        let t = cmap + four_bytes(data, cmap + 8u64 + 8u64 * i)
+        let kind = two_bytes(data, t)
+        if kind == 12i32 {
+            for g in 0u64..four_bytes(data, t + 12u64) {
+                let (first, last, glyph) = (four_bytes(data, t + 16u64 + 12u64 * g).to_u32(), four_bytes(data, t + 20u64 + 12u64 * g).to_u32(), four_bytes(data, t + 24u64 + 12u64 * g))
+                if first >= LETTERS_KNOWN { break }
+                for c in first..std.num.min(last + 1u32, LETTERS_KNOWN) { letter_wide(mut out, data, hmtx, widths, c, glyph + (c - first).to_u64()) }
+            }
+            return out
+        }
+        if kind == 4i32 {
+            let twice = two_bytes(data, t + 6u64).to_u64()
+            for g in 0u64..twice / 2u64 {
+                let last = two_bytes(data, t + 14u64 + 2u64 * g).to_u32()
+                let first = two_bytes(data, t + 16u64 + twice + 2u64 * g).to_u32()
+                if first >= LETTERS_KNOWN { break }
+                let shift = two_bytes(data, t + 16u64 + 2u64 * twice + 2u64 * g)
+                let place = t + 16u64 + 3u64 * twice + 2u64 * g
+                let away = two_bytes(data, place).to_u64()
+                for c in first..std.num.min(last + 1u32, LETTERS_KNOWN) {
+                    let glyph = if away == 0u64 { (c.to_i32() + shift) % 65536i32 } else {
+                        let found = two_bytes(data, place + away + 2u64 * (c - first).to_u64())
+                        if found == 0i32 { 0i32 } else { (found + shift) % 65536i32 }
+                    }
+                    letter_wide(mut out, data, hmtx, widths, c, glyph.to_u64())
+                }
+            }
+            return out
+        }
+    }
+    out
 }
 
 /// Reads what a font file says of its letters, and the fallback's when ARK has no such file.
@@ -47,6 +100,25 @@ pub fn UmgAssetBank.load_font_file(mut bank: UmgAssetBank, content_root: str, na
         let raw: Vec<u8> = try { std.sys.Fs.read(std.path.join(content_root, "../../Engine/Content/$file"))? } catch { std.sys.IoError { .. } => [] }
         if UmgFontFile.read(raw.view_of()) is .Some(f) { bank.file_fonts.insert(file.clone(), f); return }
     }
+}
+
+/// How many pixels a font's size is.
+/// @derived FT_Set_Char_Size (ShooterGame.pdb)
+priv fn font_pixels(info: UmgFontInfo, scale: f32) -> f32 {
+    let points = std.f32.trunc((info.size.to_f32() * scale * 64.0f32 * 96.0f32 + 36.0f32) / 72.0f32)
+    std.f32.floor((points + 32.0f32) / 64.0f32)
+}
+
+/// How wide a line is with the letters of a font file: each a whole number of pixels. ARK then fits a letter to the pixels
+/// (FreeType's own hinter), which moves the width of some by one; that is not here.
+/// @derived FSlateFontMeasure::Measure, FT_Load_Glyph (ShooterGame.pdb)
+pub fn UmgAssetBank.file_text_width(bank: UmgAssetBank, info: UmgFontInfo, text: str, scale: f32) -> f32 {
+    let f = bank.file_fonts.lookup(info.file) ?? bank.file_fonts.lookup(FALLBACK_FONT) ?? return 0.0f32
+    let pixels = font_pixels(info, scale)
+    let codes = slate_codes(text)
+    let sum = 0.0f32
+    for i in 0u64..codes.len() { sum += std.f32.floor((f.wide.lookup(codes[i]) ?? f.unknown) * pixels / f.units + 0.5f32) }
+    sum
 }
 
 /// How high a line of a font file is, in whole pixels.
