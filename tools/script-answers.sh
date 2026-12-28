@@ -27,7 +27,9 @@ if [ -z "${BPVM:-}" ]; then
 fi
 if ! command -v openark >/dev/null; then
   mkdir -p "$HOME/.local/bin"
-  (cd blood/cli && { blood pkg fetch >/dev/null 2>&1 || true; } && blood build --release -o "$HOME/.local/bin/openark" >&2)
+  # From the root: the workspace in blood/ is the panel's alone.
+  blood pkg fetch >/dev/null 2>&1 || true
+  blood build --release blood/cli -o "$HOME/.local/bin/openark" >&2
 fi
 if ! command -v binary-decompile >/dev/null; then
   git clone -q --depth 1 https://github.com/Noisemaker111/binary-decompile "$cache/binary-decompile"

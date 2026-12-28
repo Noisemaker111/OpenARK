@@ -29,7 +29,8 @@ jobs:
           git clone -q --depth 1 https://github.com/Noisemaker111/binary-decompile "$RUNNER_TEMP/binary-decompile"
           build() { (cd "$1" && { blood pkg fetch || true; } && blood build --release -o "$GITHUB_WORKSPACE/programs/$2"); }
           build blood-ark-bpvm bpvm
-          build blood/cli openark
+          # From the root: the workspace in blood/ is the panel's alone.
+          blood pkg fetch && blood build --release blood/cli -o "$PWD/programs/openark"
           build "$RUNNER_TEMP/binary-decompile" binary-decompile
       - uses: actions/upload-artifact@v4
         with:
