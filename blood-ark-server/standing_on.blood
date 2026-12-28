@@ -34,24 +34,30 @@ priv fn PhysHit.is_level(h: PhysHit, need: f32) -> bool { h.impact_normal.z >= n
 @budget(max_heap_allocs: 0)
 fn CollisionWorld.body_floor(w: CollisionWorld, center: Vec3, shape: CharacterCollisionShape, walkable: f32) -> Option<(PhysHit, bool)> {
     match w.body_floor_gap(center, shape, walkable) {
-        .Some((hit, mesh, _)) => .Some((hit, mesh))
+        .Some((hit, mesh, _, _)) => .Some((hit, mesh))
         .None => .None
     }
 }
 
-/// The same, with how far below the body the floor is: under 0 when it is sunk in it.
+/// The same, with how far below the body the floor is, and whether only the line down its middle found it.
 /// `bash tools/stock-answers.sh UCharacterMovementComponent::FindFloor` compares it with ARK's own.
 /// @derived ShooterGameServer.pdb UCharacterMovementComponent::ComputeFloorDist (0x024d0670) Hit.Time * TraceDist - ShrinkHeight
 @budget(max_heap_allocs: 0)
-fn CollisionWorld.body_floor_gap(w: CollisionWorld, center: Vec3, shape: CharacterCollisionShape, walkable: f32) -> Option<(PhysHit, bool, f32)> {
+fn CollisionWorld.body_floor_gap(w: CollisionWorld, center: Vec3, shape: CharacterCollisionShape, walkable: f32) -> Option<(PhysHit, bool, f32, bool)> {
     let reach = shape.step_height + FLOOR_REACH
     let barrel = f32_max(shape.half_height - shape.radius, 0.0f32)
     let radius = shape.radius
     let shrink = barrel * 0.1f32
+    // Whether any sweep met something; with nothing at all there, stock looks no further.
+    let met = false
+    // How far the last sweep got, which stock keeps as the floor's distance when the line finds it.
+    let swept = 0.0f32
     for turn in 0..2 {
         let down = Vec3.new(0.0f32, 0.0f32, -(reach + shrink))
         let segment = f32_max(shape.half_height - shrink - radius, 0.0f32)
         let .Some(hit) = w.sweep_capsule(center, down, radius, segment, 1.0f32) else { break }
+        met = true
+        swept = if hit.start_penetrating { 0.0f32 } else { f32_max(hit.t * (reach + shrink) - shrink, -shape.radius) }
         if hit.is_under(center, radius) {
             let limit = match hit.placed_solid() {
                 .Some(n) => if n.to_u64() < w.static_bvh.placed.solids.len() { w.static_bvh.placed.solids[n.to_u64()].limits.creature } else { 0.0f32 }
@@ -63,21 +69,43 @@ fn CollisionWorld.body_floor_gap(w: CollisionWorld, center: Vec3, shape: Charact
                 .Some(m) => m.face_index == hit.face_index && m.t == hit.t
                 .None => false
             }
-            return .Some((hit, mesh, f32_max(hit.t * (reach + shrink) - shrink, -shape.radius)))
+            return .Some((hit, mesh, swept, false))
         }
         if turn == 1 { break }
         radius = f32_max(radius - FLOOR_EDGE - 1.0e-4f32, 0.0f32)
         shrink = barrel * 0.9f32
     }
-    .None
+    if !met { return .None }
+    match w.floor_under_middle(center, shape, reach, walkable) {
+        .Some((hit, mesh)) => .Some((hit, mesh, swept, true))
+        .None => .None
+    }
 }
 
-/// The height a walking body at `z` is moved to when its floor is `gap` below it: a little off the floor.
+/// The floor a straight line down from the middle of the body finds, when the sweeps found none to
+/// stand on, as for a body sunk into the ground.
+/// @derived ShooterGameServer.pdb UCharacterMovementComponent::ComputeFloorDist (0x024d0670) LineDistance trace
+@budget(max_heap_allocs: 0)
+priv fn CollisionWorld.floor_under_middle(w: CollisionWorld, center: Vec3, shape: CharacterCollisionShape, reach: f32, walkable: f32) -> Option<(PhysHit, bool)> {
+    let length = reach + shape.half_height
+    let down = Vec3.new(0.0f32, 0.0f32, -length)
+    let .Some(hit) = w.raycast(center, down, 1.0f32) else { return .None }
+    let gap = hit.t * length - shape.half_height
+    if gap > reach || !hit.is_level(walkable) { return .None }
+    let mesh = match w.static_bvh.raycast(center, down, 1.0f32) {
+        .Some(m) => m.face_index == hit.face_index && m.t == hit.t
+        .None => false
+    }
+    .Some((hit, mesh))
+}
+
+/// The height a walking body at `z` is moved to when its floor is `gap` below it: a little off the floor. A floor
+/// that only the line found is left alone when it is that near.
 /// `bash tools/stock-answers.sh UCharacterMovementComponent::AdjustFloorHeight` compares it with ARK's own.
 /// @derived ShooterGameServer.pdb UCharacterMovementComponent::AdjustFloorHeight (0x024ccc90) MIN_FLOOR_DIST 1.9, MAX_FLOOR_DIST 2.4
 @budget(max_heap_allocs: 0)
-fn settled_height(z: f32, gap: f32) -> f32 {
-    if gap >= FLOOR_GAP_MIN && gap <= FLOOR_GAP_MAX { z } else { z + (CHARACTER_FLOOR_DIST - gap) }
+fn settled_height(z: f32, gap: f32, from_line: bool) -> f32 {
+    if (from_line && gap < FLOOR_GAP_MIN) || (gap >= FLOOR_GAP_MIN && gap <= FLOOR_GAP_MAX) { z } else { z + (CHARACTER_FLOOR_DIST - gap) }
 }
 
 /// @derived UE4.5 FPlane (test ground)
@@ -109,5 +137,7 @@ test "a body grazing the lip of a wall does not stand on the wall" {
     w.static_bvh = TriMeshBvh.build(move tris, 4u64, true)
     let shape = CharacterCollisionShape.native()
     let center = Vec3.new(0.0f32, 0.0f32, shape.half_height + 2.15f32)
-    assert w.body_floor(center, shape, shape.floor_z) is .None
+    // The line down its middle finds the ground under it, never the wall's lip.
+    let .Some((hit, _)) = w.body_floor(center, shape, shape.floor_z) else { assert false; return }
+    assert hit.impact_point.z < 1.0f32
 }
