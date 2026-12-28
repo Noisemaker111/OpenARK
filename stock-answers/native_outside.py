@@ -18,6 +18,7 @@ class Outside:
         self.ark = ark
         self.rows = {}
         self.transfers = {}
+        self.classifiers = {}
         self.reset()
         if not path.exists() and "GGameThreadId" not in ark.by_name:
             # A standalone library has no game thread or item world to record.
@@ -60,8 +61,15 @@ class Outside:
             value = a.uc.reg_read(XMM[i]) if i < 4 and t in ("float", "double") else a.arg(i)
             args.append(frame.describe(t, value & ((1 << (8 * frame.size(t))) - 1)))
         key = tuple(args)
+        if name in self.classifiers and key not in cases:
+            # Same emulated CRT as construction. Cache the classification by
+            # the full double bit pattern, including signed zero and NaN payloads.
+            cases[key] = [{"value": self.classifiers[name](a)}]
         replies = cases.get(key, ())
         index = self.used[name, key]
+        if name in self.classifiers or (name == "KERNEL32!GetCurrentThreadId" and not args
+                and "GGameThreadId" in a.by_name and replies == [{"value": a.u32(BASE + a.rva("GGameThreadId"))}]):
+            index = 0
         label = quoted(name) + "(" + ",".join(args) + ")"
         if index >= len(replies):
             raise Unanswered(f"no external reply {index+1} for {label}")
@@ -127,6 +135,9 @@ class Outside:
             if "!" not in name:
                 continue
             old = self.ark.handlers.get(name)
+            if old and name in ("MSVCR120!_isnan", "MSVCR120!_finite") and name not in self.rows:
+                self.rows[name] = (("double",), {})
+                self.classifiers[name] = old
 
             def run(a, name=name, old=old):
                 if frame.active:
