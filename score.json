@@ -2244,6 +2244,18 @@
   ],
   "missing": [
     {
+      "commit": "3697b2b15b3eb6f8ae666281de46eb2f68b02fad",
+      "pr": 542,
+      "ids": [
+        "tests: the Blood tests that read the game's files"
+      ],
+      "owes": false,
+      "lines": [
+        "LOST tests: the Blood tests that read the game's files: `test -d /srv/ark/server/ShooterGame/Content || exit 127; blood pkg fetch && { BLOOD_TEST_TIMEOUT_MS=120000 timeout 210 blood test --tag game-files || { code=$?; timeout 80 blood check; exit $code; }; }` fails:\n      fail cases=1: blood failure: assert failed in blood_ark_server:blood_ark_server.over UDP fortitude and a powered air conditioner hold off heat, a heavy turret fires and a cancelled craft queue keeps one unit#3ffe9f8d201a (blood-ark-server/survival_gap_wire_tests.blood:131)\n      rerun: blood test 'blood_ark_server.over UDP fortitude and a powered air conditioner hold off heat, a heavy turret fires and a cancelled craft queue keeps one unit' --engine native\n    listed=0 picked=96 executed=96 passed=95 failed=1 skipped=0 refused=0"
+      ],
+      "job": "game-files"
+    },
+    {
       "ids": [
         "state Carno_Character_BP_C/DinoCharacterStatus_BP_Carno_C1"
       ],
@@ -2263,18 +2275,33 @@
     },
     {
       "ids": [
+        "walks (building)"
+      ],
+      "tracing": true,
+      "from": "b6d55339b0db20dace7b617d9eacd344a03d82e5",
+      "to": "144a2668846bc587ea438c784dd4925aae1a0d82",
+      "by": "3299d5cd47e5",
+      "why": {},
+      "job": "server",
+      "blind": [
+        "a4fbc0ec98ddb57d7191acc26241963fb58ecb83",
+        "c2eb47c42292feb43c62e863890194bf8a96585a"
+      ],
+      "twice": false
+    },
+    {
+      "ids": [
         "every request reaches its target (save-after)",
         "joining PlayerControllerBlueprint_C.ClientFinishedReceivingActorItems",
         "shows PlayerPawn_Male_Merperson_C",
         "shows Sauropod_Character_BP_C",
         "shows no other thing stock never shows (save-after)",
         "state Sauropod_Character_BP_C",
-        "state Sauropod_Character_BP_C/DinoCharacterStatus_BP_Sauropod_C1",
-        "walks (building)"
+        "state Sauropod_Character_BP_C/DinoCharacterStatus_BP_Sauropod_C1"
       ],
       "tracing": true,
       "from": "e71cd557a15166fcbc0096d4cb7f52752ad4acb5",
-      "to": "144a2668846bc587ea438c784dd4925aae1a0d82",
+      "to": "b6d55339b0db20dace7b617d9eacd344a03d82e5",
       "by": "3299d5cd47e5",
       "why": {},
       "job": "server",
@@ -2313,18 +2340,6 @@
       "job": "server",
       "commit": "f89baffc05990e391eb3f13043b115a6f04497b7",
       "pr": 678
-    },
-    {
-      "commit": "3697b2b15b3eb6f8ae666281de46eb2f68b02fad",
-      "pr": 542,
-      "ids": [
-        "tests: the Blood tests that read the game's files"
-      ],
-      "owes": false,
-      "lines": [
-        "LOST tests: the Blood tests that read the game's files: `test -d /srv/ark/server/ShooterGame/Content || exit 127; blood pkg fetch && { BLOOD_TEST_TIMEOUT_MS=120000 timeout 210 blood test --tag game-files || { code=$?; timeout 80 blood check; exit $code; }; }` fails:\n      fail cases=1: blood failure: assert failed in blood_ark_server:blood_ark_server.over UDP fortitude and a powered air conditioner hold off heat, a heavy turret fires and a cancelled craft queue keeps one unit#3ffe9f8d201a (blood-ark-server/survival_gap_wire_tests.blood:131)\n      rerun: blood test 'blood_ark_server.over UDP fortitude and a powered air conditioner hold off heat, a heavy turret fires and a cancelled craft queue keeps one unit' --engine native\n    listed=0 picked=96 executed=96 passed=95 failed=1 skipped=0 refused=0"
-      ],
-      "job": "game-files"
     }
   ],
   "judged": {
@@ -2334,5 +2349,5 @@
     "game-files": "2fb7872e51f357c5026a78751f42ba80452b7b0c"
   },
   "commit": "e54d74a3efbeacf68f8fb7b375d4edaa346c1c0b",
-  "at": "2026-12-28T15:13:36.981Z"
+  "at": "2026-12-28T15:15:17.542Z"
 }
