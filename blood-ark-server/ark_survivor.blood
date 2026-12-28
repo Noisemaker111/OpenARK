@@ -43,7 +43,7 @@ pub fn add_ark_survivor_ps_rpcs(mut c: ClassNetCache) {
 /// @derived ShooterGameServer.pdb AShooterPlayerController::OnCurrentCharacterAndItemsUploaded (0x00e61d80) destroys the pawn
 pub fn ArkServer.retire_survivor(mut srv: ArkServer, pi: u64, ai: u64) needs { std.sys.Fs } {
     if srv.gameplay.mounted_dino_idx[ai] >= 0i32 {
-        let _ = request_dismount_dino(mut srv.actors, mut srv.gameplay, srv.collision, srv.structures, ai, 1i32)
+        let _ = srv.get_off(ai, 1i32)
     }
     srv.close_weapon(pi)
     srv.destroy_pawn(pi)

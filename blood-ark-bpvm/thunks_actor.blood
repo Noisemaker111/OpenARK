@@ -666,6 +666,9 @@ pub fn call_actor_thunk(
                 let nz = if z_ov { vel.z } else { mv.velocity.z + vel.z }
                 mv.velocity = Vec3.new(nx, ny, nz)
                 host.movement.insert(id.id, mv)
+                // @derived ShooterGameServer.pdb ACharacter::LaunchCharacter OnLaunched
+                // @runs ACharacter::OnLaunched
+                let _ = host.raise(id, "OnLaunched", [.Vector(vel), .Bool(xy_ov), .Bool(z_ov)])
             }
             .None
         }

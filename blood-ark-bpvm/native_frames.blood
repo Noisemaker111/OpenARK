@@ -224,6 +224,7 @@ pub fn native_answer(list_name: str, input: [f32]) -> Option<Vec<f32>> {
     // the native host, including the times the question actually supplied.
     host.lists_nobody = (host.held(id, "ObjectFlags").as_i32().to_u32() & RF_CLASS_DEFAULT_OBJECT) != 0u32
     if host.held(host.singleton_world, "TimeSeconds") is .Double(time) { host.world_time = time }
+    if host.held(host.singleton_world, "LoadedAtTimeSeconds") is .Double(time) { host.world_loaded_at = time }
     if host.held(host.singleton_world, "DeltaTimeSeconds") is .Float(dt) { host.last_delta_seconds = dt }
     if host.held(host.singleton_game_state, "NetworkTime") is .Double(time) { host.network_time_offset = time - host.world_time }
     let before = Vec.new<ObjectInstance>()

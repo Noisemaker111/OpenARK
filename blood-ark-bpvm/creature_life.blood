@@ -96,6 +96,8 @@ pub fn ArkNativeHost.creature_moves_anew(mut host: ArkNativeHost, who: ObjectId,
 /// @derived ShooterGameServer.pdb APrimalCharacter::Stasis bTriggerBPStasis, APrimalDinoCharacter::HandleUnstasised bTriggerBPUnstasis
 /// @runs APrimalCharacter::BPTriggerStasisEvent APrimalDinoCharacter::BPUnstasis
 pub fn ArkNativeHost.creature_rests(mut host: ArkNativeHost, who: ObjectId, rests: bool) {
+    host.keep(who, "bStasised", .Bool(rests))
+    if host.get_controller_of(who) is .Some(mind) { host.keep(mind, "bStasised", .Bool(rests)) }
     let _ = if rests { host.raise_if(who, "bTriggerBPStasis", "BPTriggerStasisEvent", []) } else { host.raise_if(who, "bTriggerBPUnstasis", "BPUnstasis", []) }
     host.buffs_rest(who, rests)
 }

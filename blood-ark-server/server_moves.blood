@@ -70,6 +70,11 @@ fn ArkServer.handle_server_move(mut srv: ArkServer, pi: u64, mv: ServerMoveArgs,
             feet.compressed_move_flags = 0u8
             feet.client_movement_mode = MODE_WALKING
         }
+        // @derived ShooterGameServer.pdb APrimalCharacter::CheckJumpInput, ACharacter::CanJump
+        // @runs ACharacter::CanJumpInternal except AShooterCharacter
+        if (feet.compressed_move_flags & FLAG_JUMP) != 0u8 && srv.class_says(di, "", "CanJumpInternal", []) is .Some(said) && !said.return_value.as_bool() {
+            feet.compressed_move_flags = feet.compressed_move_flags & ~FLAG_JUMP
+        }
         let mr = step_mounted_move(
             mut srv.actors,
             mut srv.gameplay,
