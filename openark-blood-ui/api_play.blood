@@ -240,7 +240,7 @@ pub fn api_local_game(map: str, mods: str) -> Result<str, str> {
 }
 
 /// The exact ShooterGame.exe arguments; a password never goes here.
-pub fn api_game_args(skip_intro: bool, origin: str, map: str, offline: bool, unattended: bool) -> Vec<str> {
+priv fn api_game_args(skip_intro: bool, origin: str, map: str, offline: bool, unattended: bool) -> Vec<str> {
     let args: Vec<str> = []
     if !map.is_empty() { args.push("${map}?listen") }
     if offline { args.push("-arkoffline") }
@@ -252,14 +252,23 @@ pub fn api_game_args(skip_intro: bool, origin: str, map: str, offline: bool, una
 }
 
 /// Explicit flags first, then the Tiny setting, then whatever is ready. True = Tiny.
-pub fn api_pick_tiny(tiny: bool, full: bool, preferred: bool, tiny_ready: bool, full_ready: bool, game_dir_valid: bool) -> Result<bool, str> {
-    if tiny && full { return .Err("Pick --tiny or --full, not both.") }
-    if tiny { return .Ok(true) }
-    if full { return .Ok(false) }
-    if preferred && tiny_ready { return .Ok(true) }
-    if full_ready { return .Ok(false) }
-    if tiny_ready { return .Ok(true) }
-    if game_dir_valid { return .Ok(false) }
+pub struct ApiTinyChoice {
+    pub tiny: bool = false
+    pub full: bool = false
+    pub preferred: bool = false
+    pub tiny_ready: bool = false
+    pub full_ready: bool = false
+    pub game_dir_valid: bool = false
+}
+
+pub fn api_pick_tiny(c: ApiTinyChoice) -> Result<bool, str> {
+    if c.tiny && c.full { return .Err("Pick --tiny or --full, not both.") }
+    if c.tiny { return .Ok(true) }
+    if c.full { return .Ok(false) }
+    if c.preferred && c.tiny_ready { return .Ok(true) }
+    if c.full_ready { return .Ok(false) }
+    if c.tiny_ready { return .Ok(true) }
+    if c.game_dir_valid { return .Ok(false) }
     .Err("Nothing to start: install OpenARK (`OpenARK.exe install --perf`) or Tiny (`OpenARK.exe tiny install`).")
 }
 
@@ -305,12 +314,12 @@ priv fn started_json(pid: u32, via: str, no_launch: bool, tiny: bool, exe: str, 
     w.finish()
 }
 
-priv fn start(ctx: ApiCtx, req: ApiStart) -> Result<str, str> needs { std.sys.Fs, std.sys.Env, std.sys.Stdio, std.sys.Clock, WinHostSys, WinApiSys } {
+priv fn start(ctx: ApiCtx, req: ApiStart) -> Result<str, str> needs { std.sys.Fs, std.sys.Env, std.sys.Clock, WinHostSys, WinApiSys } {
     if !req.desktop.is_empty() && !name_chars(req.desktop, '-') { return .Err("Bad desktop name '${req.desktop}' (example: openark-accept).") }
     let inst = api_installs(ctx)
     let tiny_ready = inst.tiny_installed && inst.tiny_dir is .Some(d) && readiness_gap(d).is_none()
     let full_ready = inst.perf_installed && inst.game_dir_valid
-    let tiny = match api_pick_tiny(req.tiny_flag, req.full_flag, api_tiny_preferred(ctx), tiny_ready, full_ready, inst.game_dir_valid) {
+    let tiny = match api_pick_tiny(ApiTinyChoice { tiny: req.tiny_flag, full: req.full_flag, preferred: api_tiny_preferred(ctx), tiny_ready, full_ready, game_dir_valid: inst.game_dir_valid }) {
         .Ok(t) => t
         .Err(e) => return .Err(e)
     }
@@ -342,7 +351,7 @@ priv fn start(ctx: ApiCtx, req: ApiStart) -> Result<str, str> needs { std.sys.Fs
         }
     }
     // Check, install or repair the patch before anything starts.
-    if ensure_launch_ready(api_fix_env(ctx), dir, inst.steam_root.clone()) is .Err(e) { return .Err(e) }
+    if ensure_launch_ready(api_fix_env(ctx), dir, inst.steam_root) is .Err(e) { return .Err(e) }
     let issues = api_issues(api_installs(ctx))
     if issues.len() > 0u64 {
         return .Err("Patch files changed (${issues[0u64].message}). Run `OpenARK.exe verify`, then `OpenARK.exe repair`.")
@@ -422,7 +431,7 @@ pub fn api_saved_password(s: ApiServer) -> str needs { std.sys.Fs, std.sys.Env, 
     map.lookup(server_key(parts[0u64], port.to_u16(), s.query)) ?? (map.lookup("${s.address}|${s.query}") ?? "")
 }
 
-pub fn api_stdin_line(ctx: ApiCtx, flag: str) -> Result<str, str> needs { std.sys.Stdio, WinHostSys } {
+pub fn api_stdin_line(ctx: ApiCtx, flag: str) -> Result<str, str> needs { WinHostSys } {
     if !ctx.stdin_free { return .Err("--${flag} is CLI only (MCP uses stdin for the protocol).") }
     .Ok(api_read_line() ?? "")
 }
@@ -433,7 +442,7 @@ pub fn api_check_password(pw: str) -> Result<(), str> {
 }
 
 pub fn api_join(ctx: ApiCtx, args: ApiArgs) -> Result<str, str>
-    needs { std.sys.Fs, std.sys.Env, std.sys.Stdio, std.sys.Clock, WinHostSys, WinDpapiSys, WinApiSys }
+    needs { std.sys.Fs, std.sys.Env, std.sys.Clock, WinHostSys, WinDpapiSys, WinApiSys }
 {
     let server = match api_resolve(ctx, args.str_or_empty("server")) {
         .Ok(s) => move s
@@ -453,7 +462,7 @@ pub fn api_join(ctx: ApiCtx, args: ApiArgs) -> Result<str, str>
 }
 
 pub fn api_launch(ctx: ApiCtx, args: ApiArgs) -> Result<str, str>
-    needs { std.sys.Fs, std.sys.Env, std.sys.Stdio, std.sys.Clock, WinHostSys, WinApiSys }
+    needs { std.sys.Fs, std.sys.Env, std.sys.Clock, WinHostSys, WinApiSys }
 {
     if args.flag("mods") && !args.flag("map") { return .Err("--mods needs --map (a local game).") }
     let local = ""

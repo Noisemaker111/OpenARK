@@ -106,8 +106,8 @@ pub fn api_response_json(reply: str, text: str) -> str {
 
 pub fn api_raw(c: std.json.Cursor) -> str {
     try { std.text.from_utf8_slice(c.raw()?)? } catch {
-        std.json.Bad { .. } => ""
-        std.Malformed { .. } => ""
+        std.json.Bad { .. } => "null"
+        std.Malformed { .. } => "null"
     }
 }
 
@@ -242,7 +242,7 @@ priv fn call(pid: u32, line: str, secs: u64) -> Result<str, str> needs { WinHost
     }
 }
 
-pub fn api_game_request(ctx: ApiCtx, name: str, args: ApiArgs) -> Result<str, str> needs { std.sys.Stdio, WinHostSys } {
+pub fn api_game_request(ctx: ApiCtx, name: str, args: ApiArgs) -> Result<str, str> needs { WinHostSys } {
     if name == "game fill" {
         let field = match non_empty("Field name", args.str_or_empty("field")) {
             .Ok(f) => f
@@ -388,7 +388,7 @@ pub fn api_game_wait(ctx: ApiCtx, args: ApiArgs) -> Result<str, str>
 // ---------- join in the running game ----------
 
 priv fn password_of(ctx: ApiCtx, args: ApiArgs, server: ApiServer) -> Result<str, str>
-    needs { std.sys.Fs, std.sys.Env, std.sys.Stdio, WinHostSys, WinDpapiSys }
+    needs { std.sys.Fs, std.sys.Env, WinHostSys, WinDpapiSys }
 {
     if args.flag("password_stdin") {
         return match api_stdin_line(ctx, "password-stdin") {
@@ -617,7 +617,7 @@ pub fn api_recent_events(win64: str, max: u64) -> Vec<str> needs { std.sys.Fs } 
 
 priv fn game_win64(ctx: ApiCtx, pid: u32) -> Result<str, str> needs { std.sys.Fs, WinHostSys, WinApiSys } {
     if api_exe_of(pid) is .Some(exe) && ascii_lower(exe).ends_with("\\shootergame.exe") && parent_dir_of(exe) is .Some(dir) { return .Ok(dir) }
-    api_pick_win64(ctx, false, false)
+    api_pick_win64(ctx, ApiArgs {})
 }
 
 /// Follows the diag log until an event matches `until`, the game ends or `secs` pass.

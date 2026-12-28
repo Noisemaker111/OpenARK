@@ -117,7 +117,7 @@ priv fn payload_of(dir: Option<str>) -> Option<u64> needs { std.sys.Fs } {
 }
 
 pub fn api_fix_env(ctx: ApiCtx) -> FixEnv needs { WinHostSys } {
-    live_fix_env(ctx.local_app_data.clone())
+    live_fix_env(ctx.local_app_data)
 }
 
 /// The payload files this exe ships or holds (`--payload-dir` overrides).
@@ -388,11 +388,11 @@ priv fn install_perf(ctx: ApiCtx, inst: ApiInstalls, mut r: ApiActionReport) -> 
     let .Some(dir) = inst.game_dir else { return .Err("ARK's Steam folder was not found. Pick it with --game-dir.") }
     let outcome: Result<PatchActionSummary, str> = if ctx.payload_dir_override.is_some() {
         match held_files(ctx) {
-            .Some(files) => apply_client_files(dir, inst.steam_root.clone(), move files)
+            .Some(files) => apply_client_files(dir, inst.steam_root, move files)
             .None => .Err("No signed payload in --payload-dir.")
         }
     } else {
-        install_latest_fixes(dir, inst.steam_root.clone(), ctx.local_app_data.clone())
+        install_latest_fixes(dir, inst.steam_root, ctx.local_app_data)
     }
     match outcome {
         .Ok(s) => {
@@ -406,7 +406,7 @@ priv fn install_perf(ctx: ApiCtx, inst: ApiInstalls, mut r: ApiActionReport) -> 
 }
 
 pub fn api_install(ctx: ApiCtx, args: ApiArgs) -> Result<str, str>
-    needs { std.tasks.Tasks, std.sys.Fs, std.sys.Env, std.sys.Stdio, std.sys.Clock, WinHostSys, WinApiSys }
+    needs { std.tasks.Tasks, std.sys.Fs, std.sys.Stdio, std.sys.Clock, WinHostSys, WinApiSys }
 {
     let (perf, stream) = match modules_of(args) {
         .Ok(m) => m
@@ -429,7 +429,7 @@ pub fn api_uninstall(ctx: ApiCtx, args: ApiArgs) -> Result<str, str> needs { std
     let inst = api_installs(ctx)
     let r = ApiActionReport { action: "uninstall" }
     if perf && inst.perf_installed && inst.game_dir is .Some(d) {
-        match uninstall_openark_patch(d, inst.steam_root.clone()) {
+        match uninstall_openark_patch(d, inst.steam_root) {
             .Ok(s) => {
                 r.files_removed += s.files_removed
                 r.files_restored += s.files_restored
@@ -440,7 +440,7 @@ pub fn api_uninstall(ctx: ApiCtx, args: ApiArgs) -> Result<str, str> needs { std
         }
     }
     if stream && inst.tiny_installed && inst.tiny_dir is .Some(d) {
-        if uninstall_tiny(d, inst.libraries, inst.game_dir ?? "", ctx.local_app_data.clone(), win_process_running("ShooterGame.exe")) is .Err(e) { return .Err(e) }
+        if uninstall_tiny(d, inst.libraries, inst.game_dir ?? "", ctx.local_app_data, win_process_running("ShooterGame.exe")) is .Err(e) { return .Err(e) }
         r.modules.push("stream")
     }
     .Ok(report_json(ctx, r))
@@ -460,11 +460,11 @@ pub fn api_repair(ctx: ApiCtx, args: ApiArgs) -> Result<str, str> needs { std.sy
     }
     if (args.flag("tiny") || both) && inst.tiny_installed && inst.tiny_dir is .Some(d) {
         match held_files(ctx) {
-            .Some(files) => match apply_client_files(d, inst.steam_root.clone(), move files) {
+            .Some(files) => match apply_client_files(d, inst.steam_root, move files) {
                 .Ok(s) => { written += s.files_written }
                 .Err(e) => return .Err(e)
             }
-            .None => match install_latest_fixes(d, inst.steam_root.clone(), ctx.local_app_data.clone()) {
+            .None => match install_latest_fixes(d, inst.steam_root, ctx.local_app_data) {
                 .Ok(s) => { written += s.files_written }
                 .Err(e) => return .Err(e)
             }
@@ -567,7 +567,7 @@ pub fn api_tiny_status(ctx: ApiCtx) -> Result<str, str> needs { std.sys.Fs, WinH
 }
 
 pub fn api_tiny_install(ctx: ApiCtx) -> Result<str, str>
-    needs { std.tasks.Tasks, std.sys.Fs, std.sys.Env, std.sys.Stdio, std.sys.Clock, WinHostSys, WinApiSys }
+    needs { std.tasks.Tasks, std.sys.Fs, std.sys.Stdio, std.sys.Clock, WinHostSys, WinApiSys }
 {
     if api_own_game_pids(ctx).len() > 0u64 { return .Err("Close ARK before installing Tiny (`OpenARK.exe stop`).") }
     let t = tiny_observe(ctx)
@@ -678,7 +678,7 @@ pub fn api_mods_status(ctx: ApiCtx, args: ApiArgs) -> Result<str, str> needs { s
 // ---------- update ----------
 
 priv fn latest_release(ctx: ApiCtx) -> Result<Option<ReleaseMeta>, str> needs { std.sys.Fs, WinHostSys } {
-    let .Some(meta) = fetch_latest_release_meta(ctx.local_app_data.clone()) else { return .Err("Update check unavailable.") }
+    let .Some(meta) = fetch_latest_release_meta(ctx.local_app_data) else { return .Err("Update check unavailable.") }
     if is_newer_release_tag(meta.tag, APP_VERSION) { .Ok(.Some(move meta)) } else { .Ok(.None) }
 }
 
@@ -725,7 +725,7 @@ pub fn api_update_install(ctx: ApiCtx) -> Result<str, str> needs { std.sys.Fs, s
             if m.asset_url.is_empty() {
                 // A signed game-fixes release: fetch it and bring the patched installs up to it.
                 let inst = api_installs(ctx)
-                match sync_fixes(api_fix_env(ctx), patched_installs(inst.game_dir.clone(), inst.tiny_dir.clone()), inst.steam_root.clone()) {
+                match sync_fixes(api_fix_env(ctx), patched_installs(inst.game_dir, inst.tiny_dir), inst.steam_root) {
                     .Ok(.Some(line)) => live.push(line)
                     .Ok(.None) => {}
                     .Err(e) => return .Err(e)
@@ -733,7 +733,7 @@ pub fn api_update_install(ctx: ApiCtx) -> Result<str, str> needs { std.sys.Fs, s
             } else {
                 if !is_valid_sha256_hex(m.asset_sha256) { return .Err("Latest release ${m.tag} has no SHA-256 pinned Windows asset.") }
                 let .Some(current) = win_current_exe_path() else { return .Err("Could not locate running executable path for self-update.") }
-                if download_probe_and_stage(SelfUpdate { url: m.asset_url.clone(), sha256: m.asset_sha256.clone(), current_exe: current, tag: m.tag.clone(), state_path: update_state_path(ctx.local_app_data.clone()) }) is .Err(e) { return .Err(e) }
+                if download_probe_and_stage(SelfUpdate { url: m.asset_url.clone(), sha256: m.asset_sha256.clone(), current_exe: current, tag: m.tag.clone(), state_path: update_state_path(ctx.local_app_data) }) is .Err(e) { return .Err(e) }
                 restart = true
             }
             installed = .Some(m.tag.clone())
@@ -752,13 +752,13 @@ pub fn api_update_install(ctx: ApiCtx) -> Result<str, str> needs { std.sys.Fs, s
     .Ok(w.finish())
 }
 
-pub fn api_update_live(ctx: ApiCtx) -> Result<str, str> needs { std.sys.Fs, std.sys.Clock, WinHostSys, WinApiSys } {
+pub fn api_update_live(ctx: ApiCtx) -> Result<str, str> needs { std.sys.Fs, WinHostSys, WinApiSys } {
     let .Some(files) = held_files(ctx) else { return .Err("This OpenARK holds no signed payload.") }
     let running = api_own_game_pids(ctx).len() > 0u64
     let lines: Vec<str> = []
     if running {
         let inst = api_installs(ctx)
-        for dir in patched_installs(inst.game_dir.clone(), inst.tiny_dir.clone()) {
+        for dir in patched_installs(inst.game_dir, inst.tiny_dir) {
             if !wants_live(api_win64(dir), files.code, files.sha256) {
                 lines.push("${dir}: already current")
                 continue
@@ -805,7 +805,7 @@ pub fn api_diagnostics(ctx: ApiCtx, name: str, args: ApiArgs) -> Result<str, str
     let inst = api_installs(ctx)
     let full: Option<str> = if inst.game_dir_valid { inst.game_dir.clone() } else { .None }
     let tiny: Option<str> = if inst.tiny_installed { inst.tiny_dir.clone() } else { .None }
-    let dctx = diag_context(dir, full, tiny, inst.steam_root.clone(), host_names())
+    let dctx = diag_context(dir, full, tiny, inst.steam_root, host_names())
     let url = diag_ingest_url()
     let st = load_diag_state(dir)
     let now = unix_now_ms() / 1000u64

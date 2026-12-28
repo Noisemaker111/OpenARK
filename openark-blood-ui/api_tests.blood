@@ -140,8 +140,8 @@ test "launch helpers, server names and times read as v0.1.x did" {
     assert api_local_game("The Island", "") is .Err(_)
     assert api_resolve_in(api_cluster(), "example.org:27015") is .Ok(s) && s.query == 27015u16
     assert api_resolve_in(api_cluster(), "nonsense") is .Err(_)
-    assert api_pick_tiny(true, true, false, true, true, true) is .Err(_)
-    assert api_pick_tiny(false, false, true, true, true, true) == .Ok(true)
+    assert api_pick_tiny(ApiTinyChoice { tiny: true, full: true }) is .Err(_)
+    assert api_pick_tiny(ApiTinyChoice { preferred: true, tiny_ready: true, full_ready: true }) == .Ok(true)
     assert api_iso_utc(0u64) == "1970-01-01T00:00:00.000Z"
     assert api_parse_when("1970-01-02T00:00:00Z", 0u64) == .Ok(86400000u64)
     assert api_parse_when("2m", 200000u64) == .Ok(80000u64)

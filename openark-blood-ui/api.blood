@@ -872,7 +872,7 @@ pub fn run_mcp(ctx: ApiCtx) -> u8
 
 /// One line from stdin without its newline; `.None` at the end. Reads a byte at a time so nothing
 /// past the line is consumed.
-pub fn api_read_line() -> Option<str> needs { std.sys.Stdio, WinHostSys } {
+pub fn api_read_line() -> Option<str> needs { WinHostSys } {
     let line = std.bytes.Bytes.new()
     let handle = WinHostSys.std_handle(0xFFFF_FFF6u32)
     let one = std.bytes.Bytes.zeroed(1u64)

@@ -12,7 +12,9 @@ priv fn mtime_ms(path: str) -> u64 needs { std.sys.Fs } {
 }
 
 /// `--tiny`/`--full`, else whichever install wrote a log or join state last.
-pub fn api_pick_win64(ctx: ApiCtx, tiny: bool, full: bool) -> Result<str, str> needs { std.sys.Fs, WinHostSys } {
+pub fn api_pick_win64(ctx: ApiCtx, args: ApiArgs) -> Result<str, str> needs { std.sys.Fs, WinHostSys } {
+    let tiny = args.flag("tiny")
+    let full = args.flag("full")
     if tiny && full { return .Err("Pick --tiny or --full, not both.") }
     let inst = api_installs(ctx)
     let t: Option<str> = .None
@@ -79,7 +81,7 @@ priv fn age_field(mut w: std.json.Writer, name: str, path: str, now_ms: u64) nee
 }
 
 pub fn api_logs(ctx: ApiCtx, args: ApiArgs) -> Result<str, str> needs { std.sys.Fs, std.sys.Clock, WinHostSys } {
-    let dir = match api_pick_win64(ctx, args.flag("tiny"), args.flag("full")) {
+    let dir = match api_pick_win64(ctx, args) {
         .Ok(d) => d
         .Err(e) => return .Err(e)
     }
@@ -121,7 +123,7 @@ pub fn api_latest_event(lines: Vec<str>, kind: str) -> Option<str> {
 }
 
 pub fn api_stream_stats(ctx: ApiCtx, args: ApiArgs) -> Result<str, str> needs { std.sys.Fs, std.sys.Clock, WinHostSys } {
-    let dir = match api_pick_win64(ctx, args.flag("tiny"), args.flag("full")) {
+    let dir = match api_pick_win64(ctx, args) {
         .Ok(d) => d
         .Err(e) => return .Err(e)
     }
@@ -150,10 +152,10 @@ pub fn api_stream_stats(ctx: ApiCtx, args: ApiArgs) -> Result<str, str> needs { 
 priv fn explicit_or_picked(ctx: ApiCtx, args: ApiArgs) -> Result<str, str> needs { std.sys.Fs, WinHostSys } {
     let w = args.str_or_empty("win64")
     if !w.trim().is_empty() { return .Ok(w.trim()) }
-    api_pick_win64(ctx, args.flag("tiny"), args.flag("full"))
+    api_pick_win64(ctx, args)
 }
 
-pub fn api_status_json(snap: JoinSnapshot, running: bool, typed: bool, line: str, title: str) -> str {
+priv fn api_status_json(snap: JoinSnapshot, running: bool, typed: bool, line: str, title: str) -> str {
     let w = std.json.Writer.with_capacity(128u64)
     w.object { mut w =>
         w.field_bool("typed", typed)
@@ -376,7 +378,7 @@ pub fn api_current_session(lines: Vec<str>, diag: bool, mut stamps: Vec<u64>, mu
 }
 
 pub fn api_game_log(ctx: ApiCtx, args: ApiArgs) -> Result<str, str> needs { std.sys.Fs, std.sys.Clock, WinHostSys } {
-    let dir = match api_pick_win64(ctx, args.flag("tiny"), args.flag("full")) {
+    let dir = match api_pick_win64(ctx, args) {
         .Ok(d) => d
         .Err(e) => return .Err(e)
     }
