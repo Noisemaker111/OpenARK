@@ -44,16 +44,16 @@ fn ServerBpRuntime.load_with_needs(mut rt: ServerBpRuntime, roots: ArkMapRoots, 
         let name = todo[at].clone()
         at += 1u64
         if !rt.asked_packages.insert(ascii_lower_str(name)) { continue }
-        rt.class_packages.insert(ascii_lower_str(class_name_of(name)), name.clone())
         let .Some(file) = resolve_game_uasset_path(roots, name) else { continue }
         let raw = std.sys.Fs.read(file) catch { std.sys.IoError { .. } => fail bperr("cannot read '$file'") }
-        let loaded = rt.host.load_package(raw.view_of()) catch { blood_ark_bpvm.LoaderError { detail } => fail bperr("load_package '$file': $detail") }
+        let loaded = rt.host.load_package_named(raw.view_of(), name) catch { blood_ark_bpvm.LoaderError { detail } => fail bperr("load_package '$file': $detail") }
+        rt.class_packages.insert(ascii_lower_str(rt.host.memory.class_of_package(name)), name.clone())
         if !rt.loaded_uassets.contains(file) { rt.loaded_uassets.push(file) }
         for i in 0..loaded.super_packages.len() { todo.push(loaded.super_packages[i].clone()) }
         for i in 0..loaded.dep_packages.len() { todo.push(loaded.dep_packages[i].clone()) }
     }
     // What a script makes of any of them starts with what the game's own constructors say.
-    for i in 0..todo.len() { rt.know_native_base(class_name_of(todo[i])) }
+    for i in 0..todo.len() { rt.know_native_base(rt.host.memory.class_of_package(todo[i])) }
 }
 
 /// The script object of row `i` as it is this tick, made when it has none yet.

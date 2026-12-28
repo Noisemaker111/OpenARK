@@ -1154,8 +1154,9 @@ priv fn compile_field(fields: Map<i32, DecodedField>, df: DecodedField, owner_na
 }
 
 /// Compiles the one function a package holds as export `idx`, as loading the whole package would have.
-priv fn compile_export(data: [u8], idx: i32) -> CompiledFunction fails { LoaderError } {
+priv fn compile_export(data: [u8], idx: i32, homes: Map<str, str>, package: str) -> CompiledFunction fails { LoaderError } {
     let pkg = parse_pkg_header(data)?
+    pkg.tell_classes_apart(homes, package)
     let e = pkg.exports[(idx - 1i32).to_u64()]
     let df = decode_field_export(pkg, data, e, LAYOUT_FUNCTION)?
     let fields: Map<i32, DecodedField> = Map.new()
@@ -1174,7 +1175,7 @@ priv fn compile_export(data: [u8], idx: i32) -> CompiledFunction fails { LoaderE
 /// Function `id` ready to run: a copy of the compiled one, or compiled now from its package when nobody called it before.
 pub fn MemoryHost.function_copy(host: MemoryHost, id: u64) -> CompiledFunction {
     if host.uncompiled.lookup(id) is .Some((source, idx)) {
-        let made: Result<CompiledFunction, str> = try { .Ok(compile_export(host.sources[source].view_of(), idx)?) } catch { LoaderError { detail } => .Err(detail) }
+        let made: Result<CompiledFunction, str> = try { .Ok(compile_export(host.sources[source].view_of(), idx, host.class_homes, host.source_packages[source])?) } catch { LoaderError { detail } => .Err(detail) }
         if made is .Ok(f) { return f }
     }
     host.functions[id].clone()
@@ -1197,10 +1198,76 @@ fn MemoryHost.compile_start(mut host: MemoryHost, class: str) {
 
 /// A class's name as its file has it.
 /// @derived UE4.5 UBlueprint GeneratedClass: the Blueprint's name, then _C
-priv fn class_stem(name: str) -> str { if name.ends_with("_C") { name[0u64..name.len() - 2u64].clone() } else { name.clone() } }
+priv fn class_stem(name: str) -> str {
+    let end = if name.ends_with("_C") { name.len() - 2u64 } else { name.len() }
+    for i in 0..end { if name.byte(i) == 64u8 { return name[0u64..i].clone() } }
+    name[0u64..end].clone()
+}
 
-pub fn load_package_bytes(data: [u8], mut host: MemoryHost) -> LoadedPackage fails { LoaderError } {
+/// What the class `name` of `package` goes by here. ARK knows a class by its whole path, and has two Buff_PoisonGrenade.
+/// @derived UE4.5 UObject::GetPathName, StaticFindObject
+priv fn name_apart(homes: Map<str, str>, name: str, package: str) -> str {
+    let .Some(home) = homes.get_view(ascii_lower(name)) else { return name.clone() }
+    if package.is_empty() || home == ascii_lower(package) { return name.clone() }
+    "${class_stem(name)}@${package.replace("/", "-")}_C"
+}
+
+/// What the class of `package`'s own Blueprint goes by here.
+pub fn MemoryHost.class_of_package(host: MemoryHost, package: str) -> str {
+    let start = package.len()
+    while start > 0u64 && package.byte(start - 1u64) != 47u8 { start -= 1u64 }
+    name_apart(host.class_homes, "${package[start..package.len()]}_C", package)
+}
+
+priv fn is_made_class(kind: str) -> bool {
+    eq_ignore_ascii_case(kind, "BlueprintGeneratedClass") || eq_ignore_ascii_case(kind, "AnimBlueprintGeneratedClass") || eq_ignore_ascii_case(kind, "WidgetBlueprintGeneratedClass")
+}
+
+/// The Blueprint classes a file holds or names: where in its exports (from 1) or imports (from -1), the name, and the package.
+priv fn made_classes(pkg: ParsedPkg, package: str) -> Vec<(i32, str, str)> {
+    let out: Vec<(i32, str, str)> = []
+    for i in 0..pkg.imports.len() {
+        let name = pkg_name(pkg, pkg.imports[i].object_name)
+        if !is_made_class(pkg_name(pkg, pkg.imports[i].class_name)) && !name.starts_with("Default__") { continue }
+        let at = -(i.to_i32() + 1i32)
+        if import_root_game_pkg(pkg, at) is .Some(home) { out.push((at, move name, move home)) }
+    }
+    if package.is_empty() { return out }
+    for i in 0..pkg.exports.len() {
+        let name = pkg_name(pkg, pkg.exports[i].object_name)
+        if is_made_class(pkg_class_of(pkg, pkg.exports[i])) || name.starts_with("Default__") { out.push((i.to_i32() + 1i32, move name, package.clone())) }
+    }
+    out
+}
+
+/// Gives every class the file holds or names what it goes by here.
+priv fn ParsedPkg.tell_classes_apart(mut pkg: ParsedPkg, homes: Map<str, str>, package: str) {
+    let made = made_classes(pkg, package)
+    for i in 0..made.len() {
+        let (at, name, home) = made[i].clone()
+        let first = if name.starts_with("Default__") { "Default__" } else { "" }
+        let bare = name[first.len()..name.len()].clone()
+        let apart = name_apart(homes, bare, home)
+        if apart == bare { continue }
+        let as_name = NameRef { index: pkg.names.len().to_i32(), instance: 0i32 }
+        pkg.names.push("$first$apart")
+        if at < 0i32 { pkg.imports[(-at - 1i32).to_u64()].object_name = as_name } else { pkg.exports[(at - 1i32).to_u64()].object_name = as_name }
+    }
+}
+
+pub fn load_package_bytes(data: [u8], mut host: MemoryHost) -> LoadedPackage fails { LoaderError } { load_classes_of(data, "", mut host)? }
+
+/// Loads the file of `package`, whose classes stay apart from those of the same name in others.
+/// @derived UE4.5 ULinkerLoad::CreateExport, CreateImport: a class is found by its package and its name
+pub fn load_classes_of(data: [u8], package: str, mut host: MemoryHost) -> LoadedPackage fails { LoaderError } {
     let pkg = parse_pkg_header(data)?
+    let made = made_classes(pkg, package)
+    for i in 0..made.len() {
+        if made[i].1.starts_with("Default__") { continue }
+        let name = ascii_lower(made[i].1)
+        if !host.class_homes.contains(name) { host.class_homes.insert(move name, ascii_lower(made[i].2)) }
+    }
+    pkg.tell_classes_apart(host.class_homes, package)
     if pkg.file_version_ue4 < VER_SCRIPT_LOADED || pkg.file_version_licensee < 0i32 {
         fail lerr("UE4 version ${pkg.file_version_ue4}/${pkg.file_version_licensee} too old for bytecode")
     }
@@ -1409,6 +1476,7 @@ pub fn load_package_bytes(data: [u8], mut host: MemoryHost) -> LoadedPackage fai
         let kept = std.bytes.Bytes.with_capacity(data.len())
         kept.push_bytes(data)
         host.sources.push(move kept)
+        host.source_packages.push(package.clone())
     }
     summary
 }
