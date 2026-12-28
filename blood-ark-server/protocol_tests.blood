@@ -90,7 +90,7 @@ fn probe_join(
                             }
                             .Welcome { .. } => {
                                 let ns = ControlMessage.Netspeed { net_speed: 60_000i32 }
-                                let jn = ControlMessage.Join { join_token: 7777u64 }
+                                let jn = ControlMessage.Join { join_token: 0u64 }
                                 let _ = try { conn.send_bunch(ns.to_bunch(false))?; conn.send_bunch(jn.to_bunch(false))?; true } catch { NetError { .. } => false }
                             }
                             _ => {}
@@ -629,6 +629,7 @@ test "stock Island join offers creation without a pawn, inventory or saved survi
             assert probe_has(seen.actors, "PlayerControllerBlueprint")
             assert !probe_has(seen.actors, "PlayerPawnTest")
             assert seen.creation.len() == 1u64 && !seen.creation[0]
+            assert probe_has(seen.hud_classes, "ShooterHudBP")
             assert seen.items.is_empty()
             assert srv.profiles.get_view(76561198000000111u64).is_none()
             assert srv.shortcuts.count_of("fixed-spawn-point") == 0u64

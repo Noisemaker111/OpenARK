@@ -68,7 +68,7 @@ priv fn IslandClient.receive(mut c: IslandClient, b: Bunch) fails { NetError } {
                     if c.stage != 1u8 { fail nerr("unexpected welcome") }
                     c.events.push("welcome\t$level_name\t$game_name")
                     c.control(.Netspeed { net_speed: 60_000i32 }, false)?
-                    c.control(.Join { join_token: 7777u64 }, false)?
+                    c.control(.Join { join_token: 0u64 }, false)?
                     c.stage = 2u8
                 }
                 _ => { fail nerr("unexpected control message ${messages[i].opcode()}") }
@@ -130,6 +130,13 @@ priv fn IslandClient.receive(mut c: IslandClient, b: Bunch) fails { NetError } {
             c.events.push("call\t${rpc.function_name}\t$v")
         } else if rpc.function_name == "ClientEnableNetworkVoice" {
             let .Bool { v } = rpc.args[0] else { fail nerr("missing voice setting") }
+            c.events.push("call\t${rpc.function_name}\t$v")
+        } else if rpc.function_name == "ClientSetSpectatorCamera" {
+            let .Vector { v: at } = rpc.args[0] else { fail nerr("missing spectator position") }
+            let .Rotator { v: rot } = rpc.args[1] else { fail nerr("missing spectator rotation") }
+            c.events.push("call\t${rpc.function_name}\t${at.x.to_bits()}\t${at.y.to_bits()}\t${at.z.to_bits()}\t${rot.pitch.to_bits()}\t${rot.yaw.to_bits()}\t${rot.roll.to_bits()}")
+        } else if rpc.function_name == "ClientLoginToVivox" {
+            let .Str { v } = rpc.args[0] else { fail nerr("missing voice account") }
             c.events.push("call\t${rpc.function_name}\t$v")
         } else if rpc.function_name == "ClientSetRotation" {
             let .Rotator { v: rot } = rpc.args[0] else { fail nerr("missing facing") }
