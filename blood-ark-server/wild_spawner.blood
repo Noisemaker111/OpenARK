@@ -491,7 +491,18 @@ pub fn ArkServer.spawn_wild_dino(mut srv: ArkServer, species: u16, at: Vec3, wat
     srv.metadata.push(ActorMetadata.wild(st.class_name))
     let points = srv.roll_wild_points(species, level)
     srv.apply_stat_points(new_idx, points)
+    srv.gameplay.is_female[new_idx] = srv.roll_sex(species)
     new_idx
+}
+
+/// 1 for female: a roll under the species' `PercentChanceFemale`, never for one without `bUsesGender`.
+/// @derived ShooterGameServer.pdb APrimalDinoCharacter::BeginPlay bUsesGender, rand() / 32767 < PercentChanceFemale
+priv fn ArkServer.roll_sex(mut srv: ArkServer, species: u16) -> u8 {
+    let slot = species.to_u64()
+    let chance = 0.5f32
+    if slot < srv.dino_rules.len() && srv.dino_rules[slot] is .Some(rules) { chance = rules.female_chance }
+    let roll = ((we_next_rand(mut srv.world_events.rng_state) >> 33u64) % 32768u64).to_f32() / 32767.0f32
+    if roll < chance { 1u8 } else { 0u8 }
 }
 
 /// The floor of a spawn volume below (x, y): a walkable surface or the landscape inside its height.
