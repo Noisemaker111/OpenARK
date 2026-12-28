@@ -534,14 +534,15 @@ struct PlayersEvent {
 /// @derived ShooterGameServer.exe: the one call of BPTimerNonDedicated (0x004ea2ea, in APrimalCharacter::Tick) is jumped over (0x004ea232) by what 0x004e3b13 asked; the one of BuffTickClient (in 0x004382d0, a lambda of APrimalBuff's tick) by what 0x0043831a asked. Both ask 0x001d15d0, which is `return 1`
 /// @derived ShooterGameServer.pdb: what is drawn hangs on an AShooterHUD, which APlayerController::SpawnDefaultHUD (0x0262a090) makes only for a ULocalPlayer, and a dedicated server has none. APrimalDinoCharacter::DrawDinoFloatingHUD, AShooterCharacter::DrawFloatingHUD, UPrimalCharacterStatusComponent::DrawLocalPlayerHUD and AShooterHUD::DrawCrosshair are the only callers; what GetHUDElements gathers only UHUDCustomStatusWidget reads
 /// @derived ShooterGameServer.exe: a player's camera chooses its place in AShooterPlayerCameraManager::UpdateViewTarget (0x00e08120), reached only from APlayerCameraManager::DoUpdateCamera; APlayerCameraManager::UpdateCamera (0x02626170) turns back before it for a player who is not local, as `bUseClientSideCameraUpdates` starts true
-/// @derived ShooterGameServer.exe: keys and buttons reach AShooterPlayerController::OnUsePress, OnUseItemSlot, OnReleaseItemSlot, EndArkGamepadLeftShoulder and EndArkGamepadRightShoulder, whose only callers are each other and the player's bound input; APrimalBuff::OnInputEvent (0x00440250) has no caller at all but scripts, and none names it
-/// @derived ShooterGameServer.exe: APrimalBuff_Companion::Tick (0x00443540), APrimalWeaponBow::HideArrow (0x00aaf910) and UnHideArrow (0x00aafe00), AShooterWeapon_Projectile::AnimNotifyCustomEvent (0x00fba300), AShooterWeapon_Instant::SpawnImpactEffects (0x00fa5d70) and AShooterCharacter::ClientsSpawnHexagonVFX_Implementation ask 0x001d15d0, `return 1`, before they raise theirs
+/// @derived ShooterGameServer.exe: keys and buttons reach AShooterPlayerController::OnUsePress, OnUseItemSlot, OnReleaseItemSlot, EndArkGamepadLeftShoulder and EndArkGamepadRightShoulder, whose only callers are each other and the player's bound input; APrimalBuff::OnInputEvent (0x00440250) has no caller at all but scripts, and none names it. MoveRight and TurnInput are called by AShooterPlayerController's bound input alone (MoveForward by scripts and by a locked blow too)
+/// @derived ShooterGameServer.exe: APrimalBuff_Companion::Tick (0x00443540), APrimalWeaponBow::HideArrow (0x00aaf910) and UnHideArrow (0x00aafe00), AShooterWeapon_Projectile::AnimNotifyCustomEvent (0x00fba300), AShooterWeapon_Instant::SpawnImpactEffects (0x00fa5d70) AMissionType::Tick (for its client tick) and AShooterCharacter::ClientsSpawnHexagonVFX_Implementation ask 0x001d15d0, `return 1`, before they raise theirs
 fn players_events() -> Vec<PlayersEvent> {
     let out = Vec.new<PlayersEvent>()
     for e in [
         ("BPTimerNonDedicated", "APrimalCharacter"), ("BuffTickClient", "APrimalBuff"),
         ("Tick_UpdateCompanionTransform", "APrimalBuff_Companion"), ("Tick_CompanionEvents", "APrimalBuff_Companion"), ("OnSpawnHexagons", "APrimalBuff_Companion"),
         ("OnHideProjectile", "AShooterWeapon_Projectile"), ("OnUnHideProjectile", "AShooterWeapon_Projectile"), ("BPSpawnImpactEffects", "AShooterWeapon_Instant"),
+        ("BeginMovingDirectlyToActor", "AHexagonVFXActor"), ("HoverThenAttract", "AHexagonVFXActor"), ("OnThrottledClientTick", "AMissionType"),
     ] { out.push(PlayersEvent { name: e.0.clone(), owner: e.1.clone(), why: UNRAISED.clone() }) }
     for e in [
         ("BPGetHUDElements", "APrimalBuff"), ("BPGetHUDElements", "APrimalCharacter"),
@@ -552,16 +553,18 @@ fn players_events() -> Vec<PlayersEvent> {
         ("PreventShowingDinoTooltip", "APrimalDinoCharacter"), ("BPDinoTooltipCustomTamingProgressBar", "APrimalDinoCharacter"), ("BPDinoTooltipCustomTorpidityProgressBar", "APrimalDinoCharacter"),
         ("HideBuffFromHUD", "APrimalBuff"), ("BPGetDinoNameColorOverride", "APrimalBuff"), ("BPForceDinoNameTargetingTeamOverride", "APrimalBuff"),
         ("BlueprintDrawHUD", "APrimalStructure"), ("BlueprintDrawPreviewHUD", "APrimalStructure"), ("DrawBasicFloatingHUD", "AActor"), ("ModifyHudMultiUseLoc", "AActor"),
+        ("BPGetCustomInventoryWidgetText", "UPrimalItem"), ("BPGetSkinnedCustomInventoryWidgetText", "UPrimalItem"), ("BPShowTamingPanel", "APrimalDinoCharacter"),
         ("BPDrawHud", "AShooterWeapon"), ("BPOnScoped", "AShooterWeapon"), ("Listener_LockOn_Update", "AShooterWeapon_Projectile"),
     ] { out.push(PlayersEvent { name: e.0.clone(), owner: e.1.clone(), why: DRAWN.clone() }) }
     for e in [
         ("BPOverrideCameraViewTarget", "APrimalBuff"), ("BPOverrideCameraViewTarget", "APrimalCharacter"), ("BPCameraRotationFinal", "APrimalCharacter"), ("BPCameraBaseOrientation", "APrimalCharacter"),
-        ("BP_OverrideRiderCameraCollisionSweep", "APrimalDinoCharacter"), ("ForceDisableCameraOverrides", "AShooterWeapon"), ("BPConstrainAspectRatio", "AShooterWeapon"),
+        ("BP_OverrideRiderCameraCollisionSweep", "APrimalDinoCharacter"), ("ForceDisableCameraOverrides", "AShooterWeapon"), ("BPConstrainAspectRatio", "AShooterWeapon"), ("BPGetOverrideCameraInterpSpeed", "APrimalCharacter"),
     ] { out.push(PlayersEvent { name: e.0.clone(), owner: e.1.clone(), why: PLAYERS_CAMERA.clone() }) }
     for e in [
         ("BPOnInputEvent", "APrimalBuff"), ("BPInterceptUseAction", "APrimalBuff"), ("BPHandleUseButtonPress", "APrimalDinoCharacter"),
         ("BPHandleLeftShoulderButton", "APrimalCharacter"), ("BPHandleRightShoulderButton", "APrimalCharacter"),
         ("BPOverrideUseItemSlot", "APrimalCharacter"), ("BPOverrideReleaseItemSlot", "APrimalCharacter"),
+        ("BP_InterceptMoveRight", "APrimalDinoCharacter"), ("BP_OverrideMoveRightInput", "APrimalBuff"), ("BPModifyRightDirectionInput", "APrimalCharacter"), ("BPShouldLimitRightDirection", "APrimalCharacter"), ("BP_InterceptTurnInput", "APrimalDinoCharacter"),
     ] { out.push(PlayersEvent { name: e.0.clone(), owner: e.1.clone(), why: PRESSED.clone() }) }
     out
 }
