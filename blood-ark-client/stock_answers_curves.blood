@@ -1,0 +1,31 @@
+namespace blood_ark_client
+
+fn answer_curves(function: str, n: Vec<f32>) -> Option<Vec<f32>> {
+    if function.contains("Curve") && function.ends_with("::Eval") { return curve_like_ark(function, n) }
+    .None
+}
+
+/// The value of a curve at `n[0]`, from the keys in the question.
+priv fn curve_like_ark(function: str, n: Vec<f32>) -> Option<Vec<f32>> {
+    if function == "FInterpCurve<FVector>::Eval" {
+        let keys = Vec.new<CurveKeyVec3>()
+        loop (i: u64 = 1) {
+            if i + 11u64 > n.len() { break }
+            keys.push(CurveKeyVec3 { t: n[i], x: n[i + 1u64], y: n[i + 2u64], z: n[i + 3u64], arrive: [n[i + 4u64], n[i + 5u64], n[i + 6u64]], leave: [n[i + 7u64], n[i + 8u64], n[i + 9u64]], mode: n[i + 10u64].to_u8() })
+            continue(i + 11u64)
+        }
+        let (x, y, z) = eval_curve_vec3(keys.view_of(), n[0]) ?? return .None
+        return .Some([x, y, z])
+    }
+    let scene = Vec.new<CurveKeyF32>()
+    let rich = Vec.new<RichKey>()
+    loop (i: u64 = 1) {
+        if i + 5u64 > n.len() { break }
+        scene.push(CurveKeyF32 { t: n[i], v: n[i + 1u64], arrive: n[i + 2u64], leave: n[i + 3u64], mode: n[i + 4u64].to_u8() })
+        rich.push(RichKey { t: n[i], v: n[i + 1u64], arrive: n[i + 2u64], leave: n[i + 3u64], mode: n[i + 4u64].to_u8() })
+        continue(i + 5u64)
+    }
+    if function == "FInterpCurve<float>::Eval" { return .Some([eval_curve_f32(scene.view_of(), n[0]) ?? return .None]) }
+    if function == "FRichCurve::Eval" { return .Some([eval_rich_curve(rich.view_of(), n[0]) ?? return .None]) }
+    .None
+}
