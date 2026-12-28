@@ -3178,6 +3178,11 @@ pub fn FGenericPlatformString.is_valid_char_wchar_t(arg0: u16) -> bool {
     true
 }
 
+/// @derived ShooterGame.exe FGenericPlatformTime::GetSecondsPerCycle
+pub fn FGenericPlatformTime.get_seconds_per_cycle(program: ArkProgram) -> f64 {
+    program.f_generic_platform_time_seconds_per_cycle
+}
+
 /// @derived ShooterGame.exe FGenericSaveGameSystem::GetSavedFiles
 pub fn FGenericSaveGameSystem.get_saved_files(this: FGenericSaveGameSystem, arg0: u64, arg1: i32) -> TArray_FString_TSizedDefaultAllocator_32 {
     TArray_FString_TSizedDefaultAllocator_32 { data: 0u64, count: 0i32, room: 0i32 }
@@ -6968,6 +6973,22 @@ pub fn UPrimalGlobals.get_day_cycle_manager(arg0: u64, every_a_day_cycle_manager
         heard.call(">FWeakObjectPtr::IsValid(${heard.thing(arg0_at.owning_game_instance.wrapping_add(500u64))},${(if true { "T" } else { "F" })},${(if false { "T" } else { "F" })})")
     }
     (if v1 { 0u64 } else { (if (((arg0_at_owning_game_instance.day_cycle_manager_object_serial_number == 0i32) || ((arg0_at_owning_game_instance.day_cycle_manager_object_index < 0i32) || (!v2 || (((every_fu_object_item.lookup(v5) ?? FUObjectItem {}).serial_number != arg0_at_owning_game_instance.day_cycle_manager_object_serial_number) || (((v3 & 0xffffu32).to_i32().wrapping_sub((if (arg0_at_owning_game_instance.day_cycle_manager_object_index < 0i32) { -1i16 } else { 0i16 }).to_u16().to_u32().to_i32()).to_i64().to_u64() << 4u64).wrapping_add(v4) == 0u64))))) || ((v6 != 0u64) && (((every_a_day_cycle_manager.lookup(v6) ?? ADayCycleManager {}).object_flags & 0x100u32) != 0u32))) { 0u64 } else { (if ((if (!v2 || (v7 == 0u64)) { v8 } else { (if v10 { v8 } else { (if (v10 || !(((every_a_day_cycle_manager.lookup(v9) ?? ADayCycleManager {}).object_flags & 0x4000u32) != 0u32)) { v8 } else { 0u64 }) }) }) == 0u64) { 0u64 } else { v9 }) }) })
+}
+
+/// @derived ShooterGame.exe UPrimalGlobals::GetSOTFNotificationManager
+pub fn UPrimalGlobals.get_sotf_notification_manager(arg0: u64, every_asotf_notification: Map<u64, ASOTFNotification>, every_fu_object_item: Map<u64, FUObjectItem>, arg0_at: UWorld, arg0_at_owning_game_instance: UShooterGameInstance, program: ArkProgram, mut heard: Heard) -> u64 {
+    let v1 = arg0_at_owning_game_instance.sotf_notification_manager_object_index < program.gu_object_array_obj_objects_num_elements
+    let v2 = arg0_at_owning_game_instance.sotf_notification_manager_object_index.to_u32().wrapping_add((if (arg0_at_owning_game_instance.sotf_notification_manager_object_index < 0i32) { -1i16 } else { 0i16 }).to_u16().to_u32())
+    let v3 = program.gu_object_array_obj_objects_objects.get_cloned((v2 >> 16u32).to_u16().to_i16().to_i64().to_u64()) ?? 0u64
+    let v4 = v3.wrapping_add(((v2 & 0xffffu32).to_i32().wrapping_sub((if (arg0_at_owning_game_instance.sotf_notification_manager_object_index < 0i32) { -1i16 } else { 0i16 }).to_u16().to_u32().to_i32()).to_i64().to_u64() << 4u64))
+    let v5 = (every_fu_object_item.lookup(v4) ?? FUObjectItem {}).object
+    let v6 = (program.gu_object_array_obj_objects_objects.get_cloned(((v2 >> 16u32).to_u16().to_u32() | ((if ((v2 & 0x80000000u32) != 0u32) { -1i8 } else { 0i8 }).to_u8().to_u32() << 16u32) | ((if ((v2 & 0x80000000u32) != 0u32) { -1i8 } else { 0i8 }).to_u8().to_u32() << 24u32)).to_i32().to_i64().to_u64()) ?? 0u64).wrapping_add(((v2 & 0xffffu32).to_i32().wrapping_sub((if (arg0_at_owning_game_instance.sotf_notification_manager_object_index < 0i32) { -1i16 } else { 0i16 }).to_u16().to_u32().to_i32()).to_i64().to_u64() << 4u64))
+    let v7 = if v1 { v6 } else { 0u64 }
+    let v8 = (every_fu_object_item.lookup(v6) ?? FUObjectItem {}).object
+    let v9 = v8 == 0u64
+    heard.call(">folded%5bUFoliageType_InstancedStaticMesh::GetStaticMesh/UWorld::GetGameInstance%5d(${heard.thing(arg0)})")
+    heard.call(">FWeakObjectPtr::IsValid(${heard.thing(arg0_at.owning_game_instance.wrapping_add(508u64))},${(if true { "T" } else { "F" })},${(if false { "T" } else { "F" })})")
+    (if (((arg0_at_owning_game_instance.sotf_notification_manager_object_serial_number == 0i32) || ((arg0_at_owning_game_instance.sotf_notification_manager_object_index < 0i32) || (!v1 || (((every_fu_object_item.lookup(v4) ?? FUObjectItem {}).serial_number != arg0_at_owning_game_instance.sotf_notification_manager_object_serial_number) || (((v2 & 0xffffu32).to_i32().wrapping_sub((if (arg0_at_owning_game_instance.sotf_notification_manager_object_index < 0i32) { -1i16 } else { 0i16 }).to_u16().to_u32().to_i32()).to_i64().to_u64() << 4u64).wrapping_add(v3) == 0u64))))) || ((v5 != 0u64) && (((every_asotf_notification.lookup(v5) ?? ASOTFNotification {}).object_flags & 0x100u32) != 0u32))) { 0u64 } else { (if ((if (!v1 || (v6 == 0u64)) { v7 } else { (if v9 { v7 } else { (if (v9 || !(((every_asotf_notification.lookup(v8) ?? ASOTFNotification {}).object_flags & 0x4000u32) != 0u32)) { v7 } else { 0u64 }) }) }) == 0u64) { 0u64 } else { v8 }) })
 }
 
 /// @derived ShooterGame.exe UPrimalItem_Radio::IsRadioActive

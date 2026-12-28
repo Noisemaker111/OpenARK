@@ -315,6 +315,11 @@ priv fn screen_tied_1(function: str, mut f: Frame) -> bool {
             let given = UDataListEntryEngramList.is_full(this)
             f.give(if given { "T" } else { "F" })
         }
+        "UDataListEntryWidget::AllowDragging" => {
+            let this = UDataListEntryWidget { my_data_list_button: f.thing(["this.MyDataListButton"]) }
+            let given = UDataListEntryWidget.allow_dragging(this, mut f.heard)
+            f.give(if given { "T" } else { "F" })
+        }
         "UDataListEntryWidget::DoesDataListPanelUseListWidgets" => {
             let this = UDataListEntryWidget { my_data_list_panel_object_index: f.number(["this.MyDataListPanel.ObjectIndex"]).to_i32(), my_data_list_panel_object_serial_number: f.number(["this.MyDataListPanel.ObjectSerialNumber"]).to_i32() }
             let every_fu_object_item: Map<u64, FUObjectItem> = Map.new()
@@ -455,11 +460,6 @@ priv fn screen_tied_1(function: str, mut f: Frame) -> bool {
             let given = UInventoryPanelWidget.get_crafting_data_list(this)
             f.give(f.heard.thing(given))
         }
-        "UInventoryPanelWidget::GetCreaturesTabButton" => {
-            let this = UInventoryPanelWidget { creatures_button: f.thing(["this.CreaturesButton"]) }
-            let given = UInventoryPanelWidget.get_creatures_tab_button(this)
-            f.give(f.heard.thing(given))
-        }
         _ => return false
     }
     true
@@ -467,6 +467,11 @@ priv fn screen_tied_1(function: str, mut f: Frame) -> bool {
 
 priv fn screen_tied_2(function: str, mut f: Frame) -> bool {
     match function {
+        "UInventoryPanelWidget::GetCreaturesTabButton" => {
+            let this = UInventoryPanelWidget { creatures_button: f.thing(["this.CreaturesButton"]) }
+            let given = UInventoryPanelWidget.get_creatures_tab_button(this)
+            f.give(f.heard.thing(given))
+        }
         "UInventoryPanelWidget::GetInventoryDataList" => {
             let this = UInventoryPanelWidget { inventory_data_list: f.thing(["this.InventoryDataList"]) }
             let given = UInventoryPanelWidget.get_inventory_data_list(this)
@@ -967,11 +972,6 @@ priv fn screen_tied_2(function: str, mut f: Frame) -> bool {
             let given = UUI_DyeItem.is_using_thick_stroke(this, this_preview_widget, mut f.heard)
             f.give(if given { "T" } else { "F" })
         }
-        "UUI_DyeItem::WasErasingLastFrame" => {
-            let this = UUI_DyeItem { b_cached_is_gamepad_active: f.bool(["this.bCachedIsGamepadActive"]), b_was_right_mouse_button_down_last_frame: f.bool(["this.bWasRightMouseButtonDownLastFrame"]), gamepad_was_erasing_last_frame: f.bool(["this.Gamepad_WasErasingLastFrame"]) }
-            let given = UUI_DyeItem.was_erasing_last_frame(this, mut f.heard)
-            f.give(if given { "T" } else { "F" })
-        }
         _ => return false
     }
     true
@@ -979,6 +979,11 @@ priv fn screen_tied_2(function: str, mut f: Frame) -> bool {
 
 priv fn screen_tied_3(function: str, mut f: Frame) -> bool {
     match function {
+        "UUI_DyeItem::WasErasingLastFrame" => {
+            let this = UUI_DyeItem { b_cached_is_gamepad_active: f.bool(["this.bCachedIsGamepadActive"]), b_was_right_mouse_button_down_last_frame: f.bool(["this.bWasRightMouseButtonDownLastFrame"]), gamepad_was_erasing_last_frame: f.bool(["this.Gamepad_WasErasingLastFrame"]) }
+            let given = UUI_DyeItem.was_erasing_last_frame(this, mut f.heard)
+            f.give(if given { "T" } else { "F" })
+        }
         "UUI_DyeItem::WasPaintingLastFrame" => {
             let this = UUI_DyeItem { b_cached_is_gamepad_active: f.bool(["this.bCachedIsGamepadActive"]), b_was_left_mouse_button_down_last_frame: f.bool(["this.bWasLeftMouseButtonDownLastFrame"]), gamepad_was_painting_last_frame: f.bool(["this.Gamepad_WasPaintingLastFrame"]) }
             let given = UUI_DyeItem.was_painting_last_frame(this, mut f.heard)
@@ -1895,6 +1900,13 @@ priv fn screen_tied_3(function: str, mut f: Frame) -> bool {
             let given = UUI_TribeManager.get_source_of_text_entry(this)
             f.give("${given}")
         }
+        _ => return false
+    }
+    true
+}
+
+priv fn screen_tied_4(function: str, mut f: Frame) -> bool {
+    match function {
         "UUI_TribeManager::IsPlayerOnline" => {
             let this = UUI_TribeManager {  }
             let row1: Vec<u64> = []

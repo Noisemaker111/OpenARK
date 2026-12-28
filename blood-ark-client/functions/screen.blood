@@ -392,6 +392,17 @@ pub fn UDataListEntryEngramList.is_full(this: UDataListEntryEngramList) -> bool 
     !(this.entry_count < this.widget_limit)
 }
 
+/// @derived ShooterGame.exe UDataListEntryWidget::AllowDragging
+/// Holds where a `UDataListEntryButton` is taken to be of that class itself: one of a class made from it may do something else.
+pub fn UDataListEntryWidget.allow_dragging(this: UDataListEntryWidget, mut heard: Heard) -> bool {
+    if this.my_data_list_button == 0u64 {
+        heard.call(">one of several functions with the same code()")
+    } else {
+        heard.call(">folded%5bAPrimalBuff::IsBuff/+759%5d(${heard.thing(this.my_data_list_button)})")
+    }
+    true
+}
+
 /// @derived ShooterGame.exe UDataListEntryWidget::DoesDataListPanelUseListWidgets
 pub fn UDataListEntryWidget.does_data_list_panel_use_list_widgets(this: UDataListEntryWidget, every_fu_object_item: Map<u64, FUObjectItem>, every_u_class: Map<u64, UClass>, every_u_data_list_panel: Map<u64, UDataListPanel>, program: ArkProgram, mut heard: Heard) -> bool {
     let x1: u64 = 0

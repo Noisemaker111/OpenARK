@@ -1077,6 +1077,19 @@ class Unread:
         self.read()
 
 
+def start_level(program):
+    """Use the question world's initialized globals when writing ArkProgram's defaults."""
+    from native_questions import Ask
+    from native_registry import Functions
+    from registry import text_functions
+
+    a = program.a
+    text_functions(a)
+    a.native_registry = Functions(a)
+    engine_calls.name_index(a, "None")
+    Ask(program)
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("families", nargs="+")
@@ -1112,6 +1125,8 @@ def main():
         for why, n in said.most_common(40):
             print(n, why)
     if not args.only:
+        # Registration installs hooks. Keep them out of symbolic reading and its workers.
+        start_level(made.reader.p)
         OUT.mkdir(exist_ok=True)
         for name, text in package(made, families).items():
             (OUT / name).write_text(text)
