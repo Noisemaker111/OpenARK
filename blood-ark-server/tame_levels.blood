@@ -139,7 +139,7 @@ fn ArkServer.cheer_level(mut srv: ArkServer, i: u64) {
     if srv.dino_anims.facts[species] is .Some(f) {
         let mode = srv.actors.mode[i]
         if mode != MODE_WALKING && !f.cheers_flying && !(f.swims && mode == MODE_FLYING) { return }
-        montage = if mode == MODE_SWIMMING && f.level_up_own.is_empty() && !f.cuddled_swimming.is_empty() { f.cuddled_swimming.clone() } else if f.level_up_own.is_empty() { f.cuddled.clone() } else { f.level_up_own.clone() }
+        montage = f.cheer(mode == MODE_SWIMMING)
     }
     srv.show_dino_anim(i, montage, true)
 }
