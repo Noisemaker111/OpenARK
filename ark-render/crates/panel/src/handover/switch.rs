@@ -343,14 +343,23 @@ pub fn run_blocking_with_engine(
 const WARM_LIMIT: Duration = Duration::from_secs(900);
 const LOCK_FILE: &str = "handover.lock";
 
-/// One handover per map at a time: an exclusive lock on `hdir/handover.lock`, released when the
-/// returned file drops (or the process dies). Genesis, Dec 14 2026: a second handover started
-/// while the first one's standby still waited for `go`, and both hung.
-pub fn lock_site(hdir: &Path, label: &str) -> Result<std::fs::File, String> {
+/// One handover per map at a time: an exclusive lock on `hdir/handover.lock`, held until this
+/// drops (or the process dies). Genesis, Dec 14 2026: a second handover started while the first
+/// one's standby still waited for `go`, and both hung.
+pub struct SiteLock(std::fs::File);
+
+impl Drop for SiteLock {
+    /// Closing the file is not enough: a program started meanwhile holds a copy of it for an instant.
+    fn drop(&mut self) {
+        let _ = self.0.unlock();
+    }
+}
+
+pub fn lock_site(hdir: &Path, label: &str) -> Result<SiteLock, String> {
     std::fs::create_dir_all(hdir).map_err(|e| e.to_string())?;
     let f = std::fs::File::create(hdir.join(LOCK_FILE)).map_err(|e| e.to_string())?;
     match f.try_lock() {
-        Ok(()) => Ok(f),
+        Ok(()) => Ok(SiteLock(f)),
         Err(std::fs::TryLockError::WouldBlock) => Err(format!("{label}: a handover is already running; try again when it ends")),
         Err(std::fs::TryLockError::Error(e)) => Err(format!("{label}: handover lock: {e}")),
     }
@@ -899,15 +908,30 @@ async fn check_players(site: &Site, before_ids: &[String], limit: Duration, tm: 
 #[cfg(test)]
 mod lock_tests {
     use super::*;
+    use std::sync::atomic::{AtomicBool, Ordering};
 
     #[test]
     fn one_handover_per_map_and_a_half_written_pid_is_not_a_dead_standby() {
         let dir = std::env::temp_dir().join(format!("ark-handover-lock-{}", std::process::id()));
         let first = lock_site(&dir, "Genesis").unwrap();
-        let second = lock_site(&dir, "Genesis").unwrap_err();
+        let second = lock_site(&dir, "Genesis").err().unwrap();
         assert!(second.contains("already running"), "{second}");
         drop(first);
         assert!(lock_site(&dir, "Genesis").is_ok(), "the lock goes with its handover");
+        // Programs start all the time beside a handover, and each holds this one's files for an instant.
+        let stop = AtomicBool::new(false);
+        std::thread::scope(|s| {
+            for _ in 0..4 {
+                s.spawn(|| {
+                    while !stop.load(Ordering::Relaxed) {
+                        let _ = std::process::Command::new("true").status();
+                    }
+                });
+            }
+            let refused = (0..2000).filter(|_| lock_site(&dir, "Genesis").is_err()).count();
+            stop.store(true, Ordering::Relaxed);
+            assert_eq!(refused, 0, "of 2000 handovers, one after another");
+        });
         assert_eq!(parse_standby_pid(Some("")), StandbyPid::None);
         assert_eq!(parse_standby_pid(None), StandbyPid::None);
         assert_eq!(parse_standby_pid(Some("719874\n")), StandbyPid::Pid(719874));
