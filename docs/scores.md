@@ -65,6 +65,8 @@ A family (`families.blood`) is what the functions the engine starts every frame 
 What only phones, headsets, the editor or a developer's view uses is left out, with its reason.
 An entry is present when a comment of shipped client code cites the stock function (`@derived Class::Function`) or shader, or the code names the call or value: cite what you port.
 Present is never proven: an entry is exact only when every answer ARK's own function gave equals ours (`bash tools/client-answers.sh`, then `match`).
+`bash tools/client-list.sh` does both and names only the entries your change moved against trunk: newly there, newly exact or lost.
+Trunk is marked after every merge (`server-list.yml`): the totals and the marks are on the `client-list` branch.
 `build` names every function our code cites that the list lacks: then the list is too short.
 
 ## Recording the real game
