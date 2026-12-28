@@ -27,7 +27,7 @@ NUMBERS = {"FloatProperty": ("float", 4), "IntProperty": ("int", 4), "DoubleProp
 # Kinds that are nothing when all their bytes are zero, but own memory.
 OWNERS = {"StrProperty": ("FString", 16), "ArrayProperty": ("TArray", 16), "DelegateProperty": ("FScriptDelegate", 16), "MulticastDelegateProperty": ("TArray", 16), "InterfaceProperty": ("FScriptInterface", 16)}
 MEMBER_KINDS = [(r"float\b", "FloatProperty"), (r"double\b", "DoubleProperty"), (r"bool\b", "BoolProperty"), (r"int\b", "IntProperty"), (r"unsigned int\b", "UInt32Property"),
-                (r"unsigned char\b|TEnumAsByte|enum ", "ByteProperty"), (r"unsigned short\b", "UInt16Property"), (r"unsigned __int64\b", "UInt64Property"), (r"FName\b", "NameProperty"), (r"FString\b", "StrProperty"),
+                (r"unsigned char\b|TEnumAsByte|enum ", "ByteProperty"), (r"unsigned short\b", "UInt16Property"), (r"short\b", "Int16Property"), (r"unsigned __int64\b", "UInt64Property"), (r"__int64\b", "Int64Property"), (r"FName\b", "NameProperty"), (r"FString\b", "StrProperty"), (r"FText\b", "TextProperty"), (r"TScriptInterface<", "InterfaceProperty"),
                 (r"TArray<", "ArrayProperty"), (r"TSubclassOf<", "ClassProperty"), (r"TWeakObjectPtr<", "WeakObjectProperty"), (r"TSubobjectPtr<", "ObjectProperty"), (r"(class |struct )?[UA]\w+ ?\*", "ObjectProperty"), (r"F\w+", "StructProperty")]
 
 
@@ -45,20 +45,34 @@ def reader():
     return at
 
 
-def member_kind(decl):
+def member_kind(decl, layouts=None):
     decl = decl.removeprefix("const ")
-    return next((kind for pattern, kind in MEMBER_KINDS if re.match(pattern, decl)), None)
+    kind = next((kind for pattern, kind in MEMBER_KINDS if re.match(pattern, decl)), None)
+    if layouts and (kind == "StructProperty" or not kind and re.match(r"E\w+(::\w+)?\b", decl)):
+        word = re.match(r"[\w:]+", decl)[0]
+        if not kind:
+            return "ByteProperty" if layouts.enum(word) else None
+        # What tells others is a kind of its own, though the program declares a struct for each.
+        while layouts.known(word) and (up := next((b for at, b in layouts.of(word)[2] if at == 0), None)):
+            if up.startswith(("TMulticastScriptDelegate<", "TScriptDelegate<")):
+                return "MulticastDelegateProperty" if up[1] == "M" else "DelegateProperty"
+            word = up
+    return kind
 
 
 class Package:
     def __init__(self, package, lines):
         """Paths inside the package are written with the package in front, like those outside it."""
         full = lambda path: path if path.startswith("/") or not path else f"{package}.{path}"
-        self.classes, self.functions, self.variables = {}, {}, {}
+        self.classes, self.functions, self.variables, self.structs, self.enums = {}, {}, {}, {}, {}
         for line in lines:
             what, *f = line.split("\t")
             if what == "class":
                 self.classes[full(f[0])] = full(f[1]), int(f[2]), [full(i) for i in f[3].split("|") if i]
+            elif what == "struct":
+                self.structs[full(f[0])] = int(f[2])
+            elif what == "enum":
+                self.enums[full(f[0])] = f[1].split("|") if f[1] else []
             elif what == "function":
                 places = [p.split(" ", 2) for p in f[5].split("|")] if f[5] else []
                 places = [(int(at), full(rest[0] if len(rest) == 1 else " ".join(rest))) if of == "object" else (int(at), (int(rest[0]), " ".join(rest[1:]))) for at, of, *rest in
@@ -74,6 +88,8 @@ class Blueprints:
     def __init__(self, w):
         self.w, self.a = w, w.ark
         self.packages, self.things, self.layouts_of = {}, {}, {}
+        # Members of C++ structs no Blueprint variable can be made of, with why.
+        self.left_out = {}
         self.reader = reader()
         self.a.find_function = self.find
         # ARK's start-up code that lists the interpreter's steps and casts.
@@ -147,6 +163,8 @@ class Blueprints:
                 return at
             if len(inside) == 1 and not self.is_class(inside[0]) and a.layouts.known("F" + inside[0]):
                 return self.named(f"/Script/CoreUObject.Object.{inside[0]}")
+            if len(inside) == 1 and not self.is_class(inside[0]) and (names := self.registered("UEnum", inside[0])):
+                return self.enum_object(path, names)
             if len(inside) == 1:
                 return class_of(a, self.native_class(inside[0]))
             *owner, name = inside
@@ -162,6 +180,10 @@ class Blueprints:
             return self.w.blueprint_class(package)
         if path in cooked.functions:
             return self.script(path)
+        if path in cooked.structs:
+            return self.made_struct(path)
+        if path in cooked.enums:
+            return self.enum_object(path, cooked.enums[path])
         owner, _, name = path.rpartition(".")
         if owner in cooked.classes or owner in cooked.functions:
             if owner in cooked.functions:
@@ -171,6 +193,82 @@ class Blueprints:
             if path in self.things:
                 return self.things[path]
         raise Unanswered("not loaded")
+
+    def registered(self, what, name):
+        """What ARK's own code calls the members of an enum or struct as it makes it known to Blueprints, in its order."""
+        a = self.a
+        if not hasattr(self, "makers"):
+            self.makers = {}
+            for made, places in a.by_name.items():
+                if m := re.fullmatch(r"Z_Construct_(UEnum|UScriptStruct)_\w+?_([EF]\w+)", made):
+                    # A name may have the line in it too, so every end of it is one it could be known by.
+                    parts = made.split("_")
+                    for k in range(3, len(parts)):
+                        self.makers.setdefault((m[1], "_".join(parts[k:])), places[0])
+        if (what, name) not in self.makers:
+            return []
+        import capstone
+        rva, size, *_ = self.makers[what, name]
+        said = []
+        for one in capstone.Cs(capstone.CS_ARCH_X86, capstone.CS_MODE_64).disasm(a.read(BASE + rva, size), BASE + rva):
+            if one.mnemonic == "lea" and (m := re.search(r"\[rip ([+-]) 0x([0-9a-f]+)\]", one.op_str)):
+                at = one.address + one.size + (int(m[2], 16) if m[1] == "+" else -int(m[2], 16))
+                raw = a.read(at, 2) if BASE < at < a.data_from else b""
+                if raw and re.fullmatch(rb"[A-Za-z_]\0", raw) and re.fullmatch(r"[\w:]+", text := a.wide(at)):
+                    said.append(text)
+        return list(dict.fromkeys(t for t in said if t != name and t != name[1:]))
+
+    def enum_object(self, path, names):
+        """A list of names as Blueprints ask about it. What it shows players for each is not made."""
+        a, kind = self.a, "UUserDefinedEnum" if path.startswith("/Game/") else "UEnum"
+        at = self.things[path] = a.alloc(a.layouts.size(kind), kind, note=f"enum {path}", zero=False, keep=True)
+        a.write(at, struct.pack("<Q", BASE + a.by_mangled[f"??_7{kind}@@6B@"]))
+        a.set(at, kind, "Class", class_of(a, kind))
+        a.set(at, kind, "Name", name_bytes(a, path.rsplit(".", 1)[1]))
+        a.set(at, kind, "ObjectFlags", 0)
+        a.set(at, kind, "Outer", 0)
+        memory = a.alloc(8 * max(len(names), 1), note=f"names of {path}", keep=True)
+        a.write(memory, b"".join(name_bytes(a, n) for n in names))
+        a.set(at, kind, "Names", struct.pack("<Qii", memory, len(names), len(names)))
+        if kind == "UUserDefinedEnum":
+            a.layouts.types["enum " + path.rsplit(".", 1)[1]] = {n.rsplit("::", 1)[-1]: k for k, n in enumerate(names)}
+        return at
+
+    def made_struct(self, path):
+        """A struct somebody made in the editor: its members in order, and nothing in them to start with."""
+        a, package = self.a, path.split(".")[0]
+        name = "F" + path.rsplit(".", 1)[1]
+        at = self.things[path] = a.alloc(a.layouts.size("UScriptStruct"), "UScriptStruct", note=f"struct {name}", keep=True)
+        a.write(at, struct.pack("<Q", BASE + a.by_mangled["??_7UUserDefinedStruct@@6B@"]))
+        a.set(at, "UScriptStruct", "Class", class_of(a, "UUserDefinedStruct"))
+        a.set(at, "UScriptStruct", "Name", name_bytes(a, name[1:]))
+        a.set(at, "UScriptStruct", "StructFlags", self.of(package).structs[path])
+        a.set(at, "UScriptStruct", "bPrepareCppStructOpsCompleted", 1)
+        end, most, chain, fields = 0, 1, [], {}
+        for each, kind, count, marks, holds in self.of(package).variables.get(path, ()):
+            prop = self.variable(path, each, kind, count, marks, holds)
+            align, size = self.alignment(kind, holds), a.get(prop, "UProperty", "ElementSize")
+            offset, most = (end + align - 1) & -align, max(most, align)
+            end = offset + count * size
+            a.set(prop, "UProperty", "Offset_Internal", offset)
+            fields[each] = offset, count * size, 0, 0, f"{self.decl(path, each, kind, holds)} {each}" + (f"[{count}]" if count > 1 else "")
+            chain.append(prop)
+        end = (end + most - 1) & -most
+        a.set(at, "UScriptStruct", "PropertiesSize", end)
+        a.set(at, "UScriptStruct", "MinAlignment", most)
+        self._link(at, chain)
+        # From here on it is a type like the program's own.
+        a.layouts.types[name] = end, fields, []
+        return at
+
+    def members(self, struct_at):
+        """The names of a struct's members, in the order a script lists them."""
+        a, out = self.a, []
+        prop = a.get(struct_at, "UStruct", "PropertyLink")
+        while prop:
+            out.append(a.name_of_index[a.i32(prop + a.layouts.field("UObject", "Name")[0])])
+            prop = a.get(prop, "UProperty", "PropertyLinkNext")
+        return out
 
     def is_class(self, name):
         return any(self.a.layouts.known(letter + name) for letter in "UA")
@@ -366,7 +464,7 @@ class Blueprints:
         if name not in fields:
             raise Unanswered(f"{kind} has no field or Blueprint function {name}")
         offset, size, bit, nbits, decl = fields[name]
-        what = "BoolProperty" if nbits else member_kind(decl)
+        what = "BoolProperty" if nbits else member_kind(decl, a.layouts)
         if not what:
             raise Unanswered(f"{path} is a {decl}")
         count = re.search(r"\[(\d+)\]$", decl)
@@ -374,8 +472,9 @@ class Blueprints:
         struct_of = lambda decl, what: "/Script/CoreUObject.Object." + re.match(r"F(\w+)", decl)[1] if what == "StructProperty" else ""
         at = self.things[path] = self.property(path, name, what, count, 0, struct_of(decl, what))
         of = element_type(decl) if what == "ArrayProperty" else None
-        if of and member_kind(of):
-            a.set(at, "UArrayProperty", "Inner", self.property(f"{path}[]", name, member_kind(of), 1, 0, struct_of(of, member_kind(of))))
+        inner = member_kind(of, a.layouts) if of else None
+        if inner:
+            a.set(at, "UArrayProperty", "Inner", self.property(f"{path}[]", name, inner, 1, 0, struct_of(of, inner)))
         # ARK keeps a flag by the very byte it is in: a script tests the first byte it is given and no other.
         a.set(at, "UProperty", "Offset_Internal", offset + bit // 8)
         if nbits:
@@ -413,12 +512,14 @@ class Blueprints:
         a.set(at, "UScriptStruct", "CppStructOps", ops)
         a.call("UScriptStruct::PrepareCppStructOps", at)
         # A script that writes a whole struct gives one value a member, in their order.
-        members = []
+        members, known = [], {field for up in self.native_chain(name) for field in self.registered("UScriptStruct", up)}
         for field in a.layouts.of(name)[1]:
+            if known and field not in known or field == "AlignmentDummy":
+                continue
             try:
                 members.append(self.member(name, field))
-            except Unanswered:
-                pass
+            except Unanswered as e:
+                self.left_out.setdefault(name, []).append(str(e))
         self._link(at, members)
         return at
 
@@ -476,20 +577,22 @@ class Blueprints:
                 for k in range(count):
                     if (name, k) in props:
                         try:
-                            a.write(obj + offset + size * k, _bytes(a, self.decl(p, name, kind, holds), props[name, k]["value"], size)[:size].ljust(size, b"\0"))
+                            a.write(obj + offset + size * k, _bytes(a, self.decl(self.class_path(p), name, kind, holds), props[name, k]["value"], size)[:size].ljust(size, b"\0"))
                         except (Unanswered, KeyError, TypeError, ValueError, AttributeError, struct.error) as e:
                             a.unreadable.setdefault(f"{p}.{name}", str(e))
                             a.unfill(obj + offset + size * k, size)
 
-    def decl(self, package, name, kind, holds):
-        """The C++ type a Blueprint variable would be."""
+    def decl(self, owner, name, kind, holds):
+        """The C++ type a variable of a Blueprint's class or struct would be."""
         if kind == "BoolProperty":
             return "bool"
+        if holds.startswith("/Game/"):
+            self.named(holds)  # which makes its type known
         if kind == "ByteProperty" and holds:
             return f"TEnumAsByte<enum {holds.rsplit('.', 1)[1]}>"
         if kind == "StructProperty":
             return "F" + holds.rsplit(".", 1)[1]
         if kind == "ArrayProperty":
-            _, inner, _, _, of = self.of(package).variables[f"{self.class_path(package)}.{name}"][0]
-            return f"TArray<{self.decl(package, name, inner, of)},TSizedDefaultAllocator<32> >"
+            _, inner, _, _, of = self.of(owner.split(".")[0]).variables[f"{owner}.{name}"][0]
+            return f"TArray<{self.decl(owner, name, inner, of)},TSizedDefaultAllocator<32> >"
         return {**NUMBERS, **OWNERS, "TextProperty": ("FText", 0)}[kind][0]

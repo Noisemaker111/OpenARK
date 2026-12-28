@@ -9,29 +9,23 @@ pub struct StatGrowth {
     /// The share of melee and speed one of level 1 already has above 1.
     pub first_melee: f32
     pub first_speed: f32
+    pub first_crafting: f32 = 0.0f32
     pub tame_add: [f32; 12]
     pub tame_share: [f32; 12]
     /// What a full imprint adds, as a part of the stat.
     pub imprint: [f32; 12]
     /// The part of its health and food a newborn can hold.
     pub newborn_share: f32
-    /// How much faster a newborn, a grown tame and one with young eat.
-    pub newborn_hunger: f32
-    pub grown_hunger: f32
-    pub carrying_hunger: f32
 }
 
 /// @derived ShooterGameServer.pdb UPrimalCharacterStatusComponent::UPrimalCharacterStatusComponent
 /// @derived cooked DinoCharacterStatusComponent_BP and each creature's own TamingMaxStatAdditions, TamingMaxStatMultipliers, DinoMaxStatAddMultiplierImprinting
 fn load_stat_growth(status: Vec<ChainLink>) -> StatGrowth {
     let g = StatGrowth {
-        first_melee: chain_f32(status, "MaxStatusValues", 8i32, 0.0f32), first_speed: chain_f32(status, "MaxStatusValues", 9i32, 0.0f32),
+        first_melee: chain_f32(status, "MaxStatusValues", 8i32, 0.0f32), first_speed: chain_f32(status, "MaxStatusValues", 9i32, 0.0f32), first_crafting: chain_f32(status, "MaxStatusValues", 11i32, 0.0f32),
         tame_add: [0.0f32; 12], tame_share: [0.0f32; 12],
         imprint: [0.2f32, 0.0f32, 0.2f32, 0.0f32, 0.2f32, 0.2f32, 0.0f32, 0.2f32, 0.2f32, 0.2f32, 0.0f32, 0.0f32],
         newborn_share: chain_f32(status, "BabyMaxHealthPercent", 0i32, 0.1f32),
-        newborn_hunger: chain_f32(status, "BabyDinoConsumingFoodRateMultiplier", 0i32, 25.5f32) * chain_f32(status, "ExtraBabyDinoConsumingFoodRateMultiplier", 0i32, 20.0f32),
-        grown_hunger: chain_f32(status, "DinoTamedAdultConsumingFoodRateMultiplier", 0i32, 1.0f32),
-        carrying_hunger: chain_f32(status, "BabyGestationConsumingFoodRateMultiplier", 0i32, 3.0f32),
     }
     for k in 0u64..12u64 {
         let at = k.to_i64().to_i32()
@@ -49,7 +43,7 @@ priv fn or_one(v: f32) -> f32 { if v == 0.0f32 { 1.0f32 } else { v } }
 /// The point slot that levels stat `stat`.
 /// @derived ShooterGameServer.pdb EPrimalCharacterStatusValue
 fn slot_of_stat(stat: u64) -> Option<u64> {
-    for k in 0u64..7u64 { if status_index(k).to_i64().to_u64() == stat { return .Some(k) } }
+    for k in 0u64..8u64 { if status_index(k).to_i64().to_u64() == stat { return .Some(k) } }
     .None
 }
 
@@ -63,13 +57,13 @@ struct TameMaximums {
 /// What a tame of base level `level` reaches, from its species' `start` and rules, the points it was `born` with and
 /// those `given` it, how well it was tamed (`effective`) and how well it was raised (`quality`).
 /// @derived ShooterGameServer.pdb UPrimalCharacterStatusComponent::RescaleMaxStat (0x0056d010), ApplyTamingStatModifiers (0x0057f600)
-fn tame_maximums(start: [f32; 12], rules: LevelRules, tamed: TameParams, grows: StatGrowth, mults: GameplayMultipliers, level: i32, born: [u16; 7], given: [u16; 7], effective: f32, quality: f32) -> TameMaximums {
+fn tame_maximums(start: [f32; 12], rules: LevelRules, tamed: TameParams, grows: StatGrowth, mults: GameplayMultipliers, level: i32, born: [u16; 8], given: [u16; 8], effective: f32, quality: f32) -> TameMaximums {
     let wild = rules.born_maximums(start, born)
     let out = TameMaximums { base: start, most: start }
-    for stat in 0u64..10u64 {
+    for stat in 0u64..12u64 {
         // Water has no levels here, and is kept as it is.
-        if stat == 5u64 || stat == 6u64 { continue }
-        let one = if stat >= 8u64 { 1.0f32 } else { 0.0f32 }
+        if stat == 5u64 || stat == 6u64 || stat == 10u64 { continue }
+        let one = over_one(stat)
         let v = wild[stat]
         if quality != 0.0f32 { v = (v + one) * (1.0f32 + quality * grows.imprint[stat]) - one }
         if stat == 2u64 { v += v * tamed.torpor_per_level * (level - 1i32).to_f32() }
@@ -103,7 +97,7 @@ fn ArkServer.grow_by_taming(mut srv: ArkServer, i: u64) {
     let gained = srv.gameplay.tame[i].levels_gained(srv.gameplay.base_level[i], srv.gameplay.taming_effectiveness[i])
     let new = srv.roll_wild_points(species, gained + 1i32)
     srv.gameplay.base_level[i] += gained
-    for k in 0u64..7u64 { srv.gameplay.wild_points[i][k] += new[k] }
+    for k in 0u64..8u64 { srv.gameplay.wild_points[i][k] += new[k] }
     let full = srv.level_rules(species).born_maximums(srv.level_one(species), srv.gameplay.wild_points[i])
     srv.work_out_maximums(i)
     if new[POINT_HEALTH] > 0u16 { srv.actors.health[i] = std.f32.min(full[0], srv.actors.max_health[i]) }
@@ -126,7 +120,7 @@ fn ArkServer.work_out_maximums(mut srv: ArkServer, i: u64) {
         srv.gameplay.wild_points[i], srv.metadata[i].tamed_points, effective, quality)
     let base = found.base
     let most = found.most
-    for stat in 0u64..10u64 { srv.metadata[i].base_max_status[stat] = base[stat] }
+    for stat in 0u64..12u64 { srv.metadata[i].base_max_status[stat] = base[stat] }
     srv.actors.max_health[i] = most[0]
     srv.actors.health[i] = std.f32.min(srv.actors.health[i], most[0])
     srv.actors.max_stamina[i] = most[1]
@@ -141,6 +135,7 @@ fn ArkServer.work_out_maximums(mut srv: ArkServer, i: u64) {
     if i < srv.inventories.len() { srv.inventories[i].max_weight = most[7] }
     srv.gameplay.melee_damage_mult[i] = 1.0f32 + most[8]
     srv.gameplay.speed_mult[i] = 1.0f32 + most[9]
+    srv.gameplay.crafting_skill_mult[i] = 1.0f32 + most[11]
     // `speed_mult` holds all of its speed, so its step is the species' own.
     let walks = srv.gameplay.ai[i].walk_speed
     srv.actors.max_walk_speed[i] = if walks > 0.0f32 { walks } else { srv.species_stats.get_stats(species).walk_speed }

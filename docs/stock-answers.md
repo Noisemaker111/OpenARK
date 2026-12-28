@@ -56,6 +56,11 @@ A spawn list (`ANPCZoneManager::SpawnFromEntries`) is asked for the entry it pic
 where, at what level, in which colours. The place is given to both sides, so how a zone looks for room is not covered, nor
 is the table that swaps creatures on every map.
 
+A buff (`APrimalBuff::BeginPlay`, family `buff_starts`) is put on a survivor and on a creature and asked for all it starts: how
+long it lasts, its two clocks at their shortest and longest wait, who moves it on, every change of a value in ARK's order, what
+it multiplies, and what it stops or ends. Its scripts do not run: only whether they are called is compared. Not asked: too many
+of one kind near each other, sounds, and what waits for a hit on the wearer's capsule or a key.
+
 Loot (`UPrimalInventoryComponent::GenerateCrateItems`) is asked for everything a crate that holds one set, or one list of
 sets, puts in itself. What a new item then rolls for itself is another function's answer. A hexagon offer
 (`AShooterCharacter::ServerRequestHexagonTrade_Implementation`) is asked for what the survivor is left with and given; one

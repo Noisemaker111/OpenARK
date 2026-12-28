@@ -15,7 +15,7 @@ test "a creature that tames awake is fed from the last hot bar slot until it is 
         while srv.dino_rules.len() <= SPECIES_DODO.to_u64() { srv.dino_rules.push(.None) }
         let params = TameParams.native()
         params.waking = true
-        srv.dino_rules[SPECIES_DODO.to_u64()] = .Some(DinoRules { params, tameable: true, required_affinity: 500.0f32, required_affinity_per_level: 0.0f32, food_drain_per_sec: 0.0f32, levels: LevelRules.native(), growth: GrowthRules.native(), stats: StatGrowth { first_melee: 0.0f32, first_speed: 0.0f32, tame_add: [0.0f32; 12], tame_share: [0.0f32; 12], imprint: [0.0f32; 12], newborn_share: 1.0f32, newborn_hunger: 1.0f32, grown_hunger: 1.0f32, carrying_hunger: 1.0f32 }, torpor_recovery: 0.0f32, torpor_increase_per_level: 0.0f32, foods: [DinoFood { kind: ITEM_MEJOBERRY, food: 10.0f32, affinity: 30.0f32, worth: 30.0f32, left_alone: false }].to_vec(), eats: Vec.new<EatenFood>(), status_component: "", waking_eats: "", strikes_back: 0.0f32, wears_striker: 0.0f32, strikes_with: "", female_chance: 2.0f32, colours: CreatureColours.none() })
+        srv.dino_rules[SPECIES_DODO.to_u64()] = .Some(DinoRules { params, tameable: true, required_affinity: 500.0f32, required_affinity_per_level: 0.0f32, food_drain_per_sec: 0.0f32, levels: LevelRules.native(), growth: GrowthRules.native(), stats: StatGrowth { first_melee: 0.0f32, first_speed: 0.0f32, tame_add: [0.0f32; 12], tame_share: [0.0f32; 12], imprint: [0.0f32; 12], newborn_share: 1.0f32 }, torpor_recovery: 0.0f32, torpor_increase_per_level: 0.0f32, foods: [DinoFood { kind: ITEM_MEJOBERRY, food: 10.0f32, affinity: 30.0f32, worth: 30.0f32, left_alone: false }].to_vec(), eats: Vec.new<EatenFood>(), status_component: "", waking_eats: "", strikes_back: 0.0f32, wears_striker: 0.0f32, strikes_with: "", female_chance: 2.0f32, colours: CreatureColours.none() })
         srv.gameplay.tame[0] = params
         srv.gameplay.required_tame_affinity[0] = 500.0f32
         srv.gameplay.max_food[0] = 100.0f32
@@ -80,7 +80,7 @@ test "the levels taming adds each raise a stat, and only those stats fill up" {
     let srv = ArkServer.new("TamedLevels", "TheIsland", 0u16, spawn_dino_herd(1u64))
     let level = 100i32
     srv.gameplay.base_level[0] = level
-    srv.apply_stat_points(0u64, [0u16; 7])
+    srv.apply_stat_points(0u64, [0u16; 8])
     srv.actors.health[0] = 1.0f32
     srv.gameplay.food[0] = 1.0f32
     srv.gameplay.taming_effectiveness[0] = 1.0f32
@@ -88,7 +88,7 @@ test "the levels taming adds each raise a stat, and only those stats fill up" {
     complete_tame(mut srv.actors, mut srv.gameplay, 0u64, mut cnt)
     srv.grow_by_taming(0u64)
     let points = 0u32
-    for k in 0u64..7u64 { points += srv.gameplay.wild_points[0][k].to_u32() }
+    for k in 0u64..8u64 { points += srv.gameplay.wild_points[0][k].to_u32() }
     assert srv.gameplay.base_level[0] == 150i32 && points == 50u32
     assert (srv.actors.health[0] > 1.0f32) == (srv.gameplay.wild_points[0][POINT_HEALTH] > 0u16)
     assert (srv.gameplay.food[0] > 1.0f32) == (srv.gameplay.wild_points[0][POINT_FOOD] > 0u16)

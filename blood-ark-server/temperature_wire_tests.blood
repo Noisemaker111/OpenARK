@@ -43,7 +43,7 @@ test "over UDP The Island's cooked climate chills a bare survivor, fur and a cam
             let t = srv.climate.temperature_at(mid, 0.0f32)
             if t < coldest && t > -10.0f32 { coldest = t; cold_at = mid }
         }
-        assert coldest < srv.environment.body.freezing_at - 3.0f32
+        assert coldest < srv.environment.body.first_low(6u64) - 3.0f32
         srv.actors.px[ai] = cold_at.x
         srv.actors.py[ai] = cold_at.y
         srv.actors.pz[ai] = cold_at.z
@@ -53,10 +53,10 @@ test "over UDP The Island's cooked climate chills a bare survivor, fur and a cam
         srv.step_body_temperature()
         srv.step_survivor_status(10.0f32)
         assert std.f32.abs(srv.gameplay.temperature[ai] - coldest) < 0.01f32
-        let below = srv.environment.body.freezing_at - coldest
+        let below = srv.environment.body.first_low(6u64) - coldest
         assert std.f32.abs(100.0f32 - srv.actors.health[ai] - (10.0f32 * 0.05f32 + 0.002f32 * below)) < 0.01f32
         // Cold makes hungry: twice as much, and a fifth more for each degree under 16.
-        assert std.f32.abs(food - srv.gameplay.food[ai] - 10.0f32 * 0.00575f32 * 0.67f32 * (2.0f32 + 0.2f32 * (srv.environment.body.cold_at - coldest))) < 0.01f32
+        assert std.f32.abs(food - srv.gameplay.food[ai] - 10.0f32 * 0.00575f32 * 0.67f32 * (2.0f32 + 0.2f32 * (srv.environment.body.cold_from - coldest))) < 0.01f32
 
         // A worn fur set and a lit campfire at the survivor's feet cover the cold.
         let (bare_cold, _) = srv.insulation(ai)
@@ -104,7 +104,7 @@ test "over UDP The Island's cooked climate chills a bare survivor, fur and a cam
         srv.step_shelter(5.0f32)
         let (warm_cold, _) = srv.insulation(ai)
         assert std.f32.abs(warm_cold - fur_cold - 100.0f32 * 1.125f32) < 0.5f32
-        assert coldest > srv.environment.body.freezing_at - 0.06f32 * warm_cold
+        assert coldest > srv.environment.body.first_low(6u64) - 0.06f32 * warm_cold
         let hp = srv.actors.health[ai]
         srv.step_body_temperature()
         srv.step_survivor_status(10.0f32)
@@ -125,16 +125,24 @@ test "over UDP The Island's cooked climate chills a bare survivor, fur and a cam
     }
 }
 
+/// The state of someone standing in air of `degrees` with this much insulation.
+priv fn state_in_air(r: BodyRules, degrees: f32, cold: f32, heat: f32) -> i8 {
+    let worn = r.dressed(cold, heat, false)
+    let b = Body.new(worn)
+    b.now[6u64] = degrees
+    b.state_of(worn, BodyOwner.plain(false), 6u64)
+}
+
 @tag("game-files")
 test "each degree of killing cold hurts by the tick, and cold air is told apart from freezing air" {
     provide { std.sys.Host } {
         let srv = lone_survivor("Frost")
         srv.load_survivor_body()
         let b = srv.environment.body
-        assert b.freezing_at == 7.0f32 && b.cold_at == 16.0f32 && b.hot_at == 26.0f32 && b.scorching_at == 37.0f32
+        assert b.first_low(6u64) == 7.0f32 && b.dressed(0.0f32, 0.0f32, false).cold_from == 16.0f32 && b.dressed(0.0f32, 0.0f32, false).hot_from == 26.0f32 && b.first_high(6u64) == 37.0f32
         // The first of a class's thresholds is state 1, or -1 on the cold side.
-        assert b.state_in_air(7.0f32, 0.0f32, 0.0f32) == -1i8 && b.state_in_air(16.0f32, 0.0f32, 0.0f32) == -2i8 && b.state_in_air(20.0f32, 0.0f32, 0.0f32) == 0i8
-        assert b.state_in_air(26.0f32, 0.0f32, 0.0f32) == 2i8 && b.state_in_air(37.0f32, 0.0f32, 0.0f32) == 1i8
-        assert b.state_in_air(7.0f32, 100.0f32, 0.0f32) == -2i8 && b.state_in_air(37.0f32, 0.0f32, 100.0f32) == 2i8
+        assert state_in_air(b, 7.0f32, 0.0f32, 0.0f32) == -1i8 && state_in_air(b, 16.0f32, 0.0f32, 0.0f32) == -2i8 && state_in_air(b, 20.0f32, 0.0f32, 0.0f32) == 0i8
+        assert state_in_air(b, 26.0f32, 0.0f32, 0.0f32) == 2i8 && state_in_air(b, 37.0f32, 0.0f32, 0.0f32) == 1i8
+        assert state_in_air(b, 7.0f32, 100.0f32, 0.0f32) == -2i8 && state_in_air(b, 37.0f32, 0.0f32, 100.0f32) == 2i8
     }
 }
