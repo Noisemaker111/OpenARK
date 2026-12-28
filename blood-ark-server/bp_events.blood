@@ -200,7 +200,7 @@ pub fn ArkServer.step_bp_events(mut srv: ArkServer) {
 }
 
 /// Settles the hits this tick held back for a Blueprint: runs `BPAdjustDamage`, takes what is left
-/// off the dino and credits a survivor (or their mount) for a kill.
+/// off the dino.
 /// @derived ShooterGameServer.pdb APrimalCharacter::TakeDamage calls AdjustDamage before health changes
 pub fn ArkServer.step_bp_damage(mut srv: ArkServer) {
     let n = if srv.actors.len() < srv.gameplay.len() { srv.actors.len() } else { srv.gameplay.len() }
@@ -213,12 +213,7 @@ pub fn ArkServer.step_bp_damage(mut srv: ArkServer) {
         let left = srv.bp_runtime.adjust_damage(srv.gameplay.species_id[i], srv.actors.actor_id[i], srv.gameplay.targeting_team[i], at, pending)
         let attacker = srv.gameplay.bp_attacker[i]
         srv.gameplay.bp_hooked[i] = 0u8
-        let hit = apply_final_damage(mut srv.actors, mut srv.gameplay, i, attacker, left, 0.0f32)
+        let _ = apply_final_damage(mut srv.actors, mut srv.gameplay, i, attacker, left, 0.0f32)
         srv.gameplay.bp_hooked[i] = 1u8
-        if hit.killed && attacker >= 0i32 && attacker.to_u64() < n {
-            let by = attacker.to_u64()
-            let rider = srv.gameplay.rider_actor_idx[by]
-            srv.credit_kill(if rider >= 0i32 { rider.to_u64() } else { by }, i)
-        }
     }
 }

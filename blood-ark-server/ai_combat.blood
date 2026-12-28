@@ -306,6 +306,9 @@ pub struct ActorGameplay {
     pub rest: Rest
     pub bp_pending: f32
     pub bp_attacker: i32
+    /// Who struck the blow that killed it, -1 when nobody did, and whether that was settled (`settle_kills`).
+    pub killed_by: i32
+    pub kill_settled: u8
     pub saddle_item_id1: u32
     pub saddle_item_id2: u32
     /// Cooked riding numbers of a class beyond the built-in mounts, and its saddle tag.
@@ -448,6 +451,8 @@ pub fn make_actor_gameplay_row(
         rest: Rest.none(),
         bp_pending: 0.0f32,
         bp_attacker: -1i32,
+        killed_by: -1i32,
+        kill_settled: 0u8,
         saddle_item_id1: 0u32,
         saddle_item_id2: 0u32,
         ride: MountProfile.unread(),
@@ -623,6 +628,8 @@ pub fn apply_final_damage(
         actors.ay[victim_idx] = 0.0f32
         actors.az[victim_idx] = 0.0f32
         gp.is_dead[victim_idx] = 1u8
+        gp.killed_by[victim_idx] = attacker_idx
+        gp.kill_settled[victim_idx] = 0u8
         gp.unconscious[victim_idx] = 0u8
         gp.ai_state[victim_idx] = AI_STATE_DEAD
         gp.target_actor_idx[victim_idx] = -1i32
@@ -931,8 +938,8 @@ pub fn step_ai_and_status_tick(
         // Conscious tamed dinos accumulate passive XP (`ExperienceAutomaticConsciousIncreaseSpeed` = 0.01,
         // scaled by `AddExperience`'s 4.0 * `XPMultiplier`). Clients hear of it with the other values (`share_now`).
         // @derived ShooterGameServer.pdb UPrimalCharacterStatusComponent::TickStatus (0x00562300), AddExperience (0x00580d10), ServerSyncReplicatedValues (0x0057b510)
-        if actors.kind[i] != KIND_PLAYER && gp.is_tamed[i] != 0u8 && gp.unconscious[i] == 0u8 && !played.is_empty() {
-            gp.xp[i] = gp.xp[i] + 0.01f32 * 4.0f32 * mults.xp_mult * status_dt
+        if actors.kind[i] != KIND_PLAYER && gp.is_tamed[i] != 0u8 && gp.unconscious[i] == 0u8 && gp.is_baby[i] == 0u8 && !played.is_empty() {
+            gp.xp[i] = gp.xp[i] + XP_PER_SECOND * 4.0f32 * mults.xp_mult * status_dt
         }
 
         // 1b. Torpor decay & unconscious / wakeup state machine
