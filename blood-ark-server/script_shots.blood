@@ -195,6 +195,7 @@ fn ArkServer.do_asked_blasts(mut srv: ArkServer) needs { std.sys.Fs } {
 /// Fires what creatures' scripts fired themselves: nothing leaves when something stands between the creature and where it was to start.
 /// @derived ShooterGameServer.pdb APrimalDinoCharacter::DinoFireProjectileEx_Implementation (0x00653e40) LineTraceSingle, FireProjectileLocal (0x00652970)
 fn ArkServer.do_asked_shots(mut srv: ArkServer) needs { std.sys.Fs } {
+    srv.launch_mission_shots()
     let .Some(rt) = std.mem.take(mut srv.creature_scripts.rt) else { return }
     let asked = std.mem.take(mut rt.host.shots_asked)
     let due = Vec.new<(u64, str)>()
@@ -333,4 +334,37 @@ fn ArkServer.step_shot_scripts(mut srv: ArkServer, dt: f32) {
     }
     srv.take_all_changes(mut rt)
     srv.creature_scripts.rt = .Some(move rt)
+}
+
+/// A mission projectile has already been constructed and registered by FireProjectiles.
+/// Keep that same object, including the bindings its class made, throughout the physical flight.
+/// @derived ShooterGameServer.pdb AMissionType_ModularMissionBase::FireProjectiles_Implementation, AShooterProjectile::Tick
+fn ArkServer.launch_mission_shots(mut srv: ArkServer) needs { std.sys.Fs } {
+    let .Some(rt) = std.mem.take(mut srv.creature_scripts.rt) else { return }
+    let due = std.mem.take(mut rt.host.mission_shots)
+    let flights = Vec.new<(blood_ark_bpvm.ObjectId, str, Vec3, Vec3)>()
+    for i in 0..due.len() {
+        let object = due[i]
+        if !rt.host.is_valid_object(object) { continue }
+        let class = rt.host.memory.get_class_name(object) ?? ""
+        let package = srv.script_package(rt, class)
+        if package.is_empty() { srv.not_1to1("mission-projectile:$class", "no package loaded"); continue }
+        let at = rt.host.get_actor_location(object)
+        let v = rt.host.shot_speed(object, rt.host.held(object, "Velocity").as_vector())
+        flights.push((object, package, Vec3.new(at.x, at.y, at.z), Vec3.new(v.x, v.y, v.z)))
+    }
+    srv.creature_scripts.rt = .Some(move rt)
+    for i in 0..flights.len() {
+        let (object, package, pos, vel) = flights[i].clone()
+        let profile = srv.scripted_profile(package, false, 1.0f32)
+        let class = class_name_of(package)
+        let (_, _, archetype) = srv.guid_cache.register_class_and_archetype(package, class.clone(), Guid.zero())
+        srv.ranged.launched += 1u64
+        let guid = srv.guid_cache.assign_dynamic(NetworkGuid.invalid(), "${class}_${srv.ranged.launched}")
+        let owner = std.u64.MAX
+        let left = srv.ranged.profiles[profile].stats.life_secs
+        let top = srv.ranged.profiles[profile].flight.max_speed
+        srv.ranged.projectiles.push(LiveProjectile { owner, profile, pos, vel, left, guid, archetype, from_structure: 0u32, top })
+        srv.shot_scripts.live.push(ShotScript { guid, object, over: false, owner, profile })
+    }
 }

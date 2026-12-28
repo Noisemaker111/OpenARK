@@ -321,6 +321,7 @@ fn ArkServer.body_of(srv: ArkServer, j: u64) -> (Vec3, CharacterCollisionShape) 
 /// @derived ShooterGameServer.pdb APrimalCharacter::TakeDamage rejects friendly fire on the same team
 fn ArkServer.can_be_shot(srv: ArkServer, ai: u64, j: u64) -> bool {
     if j == ai || j >= srv.gameplay.is_dead.len() || srv.gameplay.is_dead[j] != 0u8 || srv.actors.mode[j] == MODE_NONE { return false }
+    if ai == std.u64.MAX { return true }
     !(srv.gameplay.targeting_team[j] == srv.gameplay.targeting_team[ai] && (srv.gameplay.is_tamed[j] != 0u8 || srv.actors.kind[j] == KIND_PLAYER))
 }
 
@@ -328,6 +329,7 @@ fn ArkServer.can_be_shot(srv: ArkServer, ai: u64, j: u64) -> bool {
 /// the attack that throws it says so.
 /// @derived ShooterGameServer.pdb AShooterGameMode::PlayerDamageMultiplier, DinoDamageMultiplier; APrimalDinoCharacter::FireProjectileLocal (0x00652970) GetMeleeDamageModifier
 fn ArkServer.ranged_damage(mut srv: ArkServer, ai: u64, p: u64) -> f32 {
+    if ai == std.u64.MAX { return srv.ranged.profiles[p].stats.damage }
     let mults = eval_ini_multipliers(srv.bp_runtime, srv.multipliers)
     let power = if srv.ranged.profiles[p].grows_with_shooter && srv.actors.kind[ai] != KIND_PLAYER { srv.gameplay.melee_damage_mult[ai] } else { 1.0f32 }
     srv.ranged.profiles[p].stats.damage * power * (if srv.actors.kind[ai] == KIND_PLAYER { mults.player_damage_mult } else { mults.dino_damage_mult })
@@ -342,7 +344,7 @@ fn ArkServer.ranged_hit(mut srv: ArkServer, ai: u64, victim: u64, p: u64, damage
     let kind = if by.type_ancestry.is_empty() { "" } else { by.type_ancestry[0].clone() }
     srv.strike(Blow { victim, by: ai.to_i32(), asked: s.damage, dealt: hit.damage_dealt, kind, impulse: by.impulse, way: .Point, from, at, bone: bone.clone() })
     srv.total_weapon_hits += 1u64
-    if s.hit_marker { srv.show_hit_marker(ai, victim) }
+    if s.hit_marker && ai < srv.actors.len() { srv.show_hit_marker(ai, victim) }
 }
 
 /// Shows whoever dealt a hit the marker for it: red, or yellow on their own side.
@@ -662,12 +664,12 @@ priv fn ArkServer.pass_through(mut srv: ArkServer, shot: LiveProjectile, delta: 
     let radius = srv.ranged.profiles[shot.profile].pierce_radius
     for j in 0..srv.actors.len() {
         if !srv.can_be_shot(shot.owner, j) || srv.gameplay.is_dead[j] != 0u8 { continue }
-        if srv.actors.kind[shot.owner] != KIND_PLAYER && srv.gameplay.targeting_team[j] == srv.gameplay.targeting_team[shot.owner] { continue }
+        if shot.owner < srv.actors.len() && srv.actors.kind[shot.owner] != KIND_PLAYER && srv.gameplay.targeting_team[j] == srv.gameplay.targeting_team[shot.owner] { continue }
         let (center, shape) = srv.body_of(j)
         let .Some(t) = melee_capsule_contact(shot.pos, delta, center, shape, radius) else { continue }
         if t > reach || srv.ranged.struck.contains((shot.guid, j)) { continue }
         srv.ranged.struck.push((shot.guid, j))
-        let held = if srv.actors.kind[shot.owner] == KIND_PLAYER { 1.0f32 } else { dino_power(srv.gameplay, shot.owner) }
+        let held = if shot.owner >= srv.actors.len() || srv.actors.kind[shot.owner] == KIND_PLAYER { 1.0f32 } else { dino_power(srv.gameplay, shot.owner) }
         let raw = srv.ranged_damage(shot.owner, shot.profile) * held
         let dealt = armor_reduce(mut srv.gameplay, j, raw)
         srv.ranged_hit(shot.owner, j, shot.profile, dealt, shot.pos, shot.pos.add(delta.scale(t)), "")
@@ -695,7 +697,7 @@ pub fn ArkServer.step_ranged(mut srv: ArkServer, dt: f32) needs { std.sys.Fs } {
             // A grenade carries no impact damage and passes survivors and creatures.
             if s.bounciness > 0.0f32 || srv.ranged.profiles[shot.profile].pierce_radius > 0.0f32 || !srv.can_be_shot(shot.owner, j) || srv.shot_ignores(shot.guid, j) { continue }
             // A creature's spit passes its own side (cooked `IgnoreNonBlockingHitClasses`).
-            if shot.from_structure == 0u32 && srv.actors.kind[shot.owner] != KIND_PLAYER && srv.gameplay.targeting_team[j] == srv.gameplay.targeting_team[shot.owner] { continue }
+            if shot.from_structure == 0u32 && shot.owner < srv.actors.len() && srv.actors.kind[shot.owner] != KIND_PLAYER && srv.gameplay.targeting_team[j] == srv.gameplay.targeting_team[shot.owner] { continue }
             if srv.projectile_entry(j, shot.pos, delta, s.girth) is .Some(t) {
                 if t < best_t && !srv.passes_class(shot.profile, srv.actor_class(j)) { best_t = t; actor = .Some(j) }
             }
@@ -722,7 +724,11 @@ pub fn ArkServer.step_ranged(mut srv: ArkServer, dt: f32) needs { std.sys.Fs } {
             let dealt = armor_reduce(mut srv.gameplay, j, raw)
             srv.ranged_hit(shot.owner, j, shot.profile, dealt, shot.pos, shot.pos.add(delta.scale(best_t)), "")
         }
-        if structure is .Some(k) { srv.ranged_hit_structure(shot.owner, k, shot.profile) }
+        if structure is .Some(k) {
+            if shot.owner < srv.actors.len() { srv.ranged_hit_structure(shot.owner, k, shot.profile) } else {
+                let _ = srv.strike_structure(k, srv.ranged.profiles[shot.profile].structure.clone(), 1.0f32, .None, .Point { from: shot.pos, at: there })
+            }
+        }
         if bounces {
             shot.pos = off_at
             shot.vel = off_speed

@@ -21,6 +21,7 @@ priv fn handed_on(lower: str) -> Option<str> {
 fn has_modular_part(lower: str) -> bool {
     match lower {
         "bponmissionserversetup" | "setupmissionmodules" | "onthrottledservertick" | "bponmissiondeactivated" | "runmissionmodule" | "runsubmodulesatstart" | "runsubmodulesoncomplete" | "setouter"
+        | "multifireprojectiles" | "fireprojectiles" | "registerprojectile" | "bponmissionprojectileexpoloded"
         | "onouterdestroyed" | "triggerhandlemissionmodulebegin" | "getmodulerequirementsmessage" | "generatephaserequirements" | "getperplayerworldindicators" | "spawnactorformissionmodule" => true
         _ => handed_on(lower).is_some()
     }
@@ -60,6 +61,12 @@ fn ArkNativeHost.modular_part(mut host: ArkNativeHost, id: ObjectId, lower: str,
         return .Some(.None)
     }
     let answer: Option<Value> = match lower {
+        // @derived ShooterGameServer.pdb AMissionType_ModularMissionBase::MultiFireProjectiles_Implementation
+        // @runs AMissionType_ModularMissionBase::FireProjectiles
+        "multifireprojectiles" => { let _ = host.ask_mission(id, "FireProjectiles", args.clone()); .None }
+        "fireprojectiles" => .Some(.Object(host.fire_mission_shot(id, args)))
+        "registerprojectile" => { host.register_mission_shot(id, arg_at(args, 0)); .None }
+        "bponmissionprojectileexpoloded" => { host.mission_shot_exploded(id, arg_at(args, 0)); .None }
         // @derived ShooterGameServer.pdb AMissionType_ModularMissionBase::BPOnMissionServerSetup_Implementation, SetupMissionModules_Implementation DelayBeforeInitalModule
         // @runs AMissionType_ModularMissionBase::SetupMissionModules AMissionType_ModularMissionBase::ExecuteNextMissionModule
         "bponmissionserversetup" => host.ask_mission(id, "SetupMissionModules", [])

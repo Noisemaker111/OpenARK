@@ -597,6 +597,8 @@ pub struct ArkNativeHost {
     pub asked: Vec<AskedOfServer> = []
     /// Shots creatures' scripts fire themselves.
     pub shots_asked: Vec<AskedShot> = []
+    pub mission_shots: Vec<ObjectId> = []
+    pub projectile_flights: Map<str, Vec<PropertyEntry>> = Map.new<str, Vec<PropertyEntry>>()
     /// What each body was told to move by since it last moved.
     pub pushed: Vec<ObjectId> = []
     pub blasts: Vec<AskedBlast> = []

@@ -19,12 +19,12 @@ pub fn placer_weapon_net_cache() -> ClassNetCache {
 /// @derived ShooterGameServer.pdb AShooterProjectile::ApplyExplosionDamageAndVFX (0x00f22ff0), UGameplayStatics::ApplyRadialDamageIgnoreDamageActors (0x02543da0)
 fn ArkServer.blast(mut srv: ArkServer, ai: u64, at: Vec3, amount: f32, radius: f32, armor: ArmorFacts, structure: WeaponDamage, script: Option<blood_ark_bpvm.ObjectId>, rules: BlastRules, struck: ShotVictim) needs { std.sys.Fs } {
     let mults = eval_ini_multipliers(srv.bp_runtime, srv.multipliers)
-    let scale = if srv.actors.kind[ai] == KIND_PLAYER { mults.player_damage_mult } else { mults.dino_damage_mult }
+    let scale = if ai >= srv.actors.len() { 1.0f32 } else if srv.actors.kind[ai] == KIND_PLAYER { mults.player_damage_mult } else { mults.dino_damage_mult }
     for j in 0..srv.actors.len() {
         if j != ai && !srv.can_be_shot(ai, j) { continue }
         if (rules.spares_thrower && j == ai) || (rules.spares_struck && struck.actor == .Some(j)) { continue }
         // A creature's blast spares its own side, itself included (the Dragon and its flyers).
-        if srv.actors.kind[ai] != KIND_PLAYER && srv.gameplay.targeting_team[j] == srv.gameplay.targeting_team[ai] { continue }
+        if ai < srv.actors.len() && srv.actors.kind[ai] != KIND_PLAYER && srv.gameplay.targeting_team[j] == srv.gameplay.targeting_team[ai] { continue }
         if j >= srv.gameplay.is_dead.len() || srv.gameplay.is_dead[j] != 0u8 { continue }
         let (center, shape) = srv.body_of(j)
         let reach = radius + shape.radius
@@ -46,7 +46,7 @@ fn ArkServer.blast(mut srv: ArkServer, ai: u64, at: Vec3, amount: f32, radius: f
         if point.sub(at).len_sq() > radius * radius { continue }
         let spec = structure_spec(st.kind)
         let share = rules.share(blast_gap(at, point, Vec3.new(spec.half_x, spec.half_y, spec.half_z).len()), radius)
-        let _ = srv.strike_structure(k, structure, share, .Some(ai), .Radial { centre: at, radius, fades: !rules.full })
+        let _ = srv.strike_structure(k, structure, share, if ai < srv.actors.len() { .Some(ai) } else { .None }, .Radial { centre: at, radius, fades: !rules.full })
     }
 }
 

@@ -1,0 +1,49 @@
+namespace blood_ark_bpvm
+
+/// The mission is the owner and there is no pawn instigator. This path writes MovementComp.Velocity
+/// before FinishSpawning. It does not call the weapon's InitVelocity.
+/// @derived ShooterGameServer.pdb AMissionType_ModularMissionBase::FireProjectiles_Implementation
+fn ArkNativeHost.fire_mission_shot(mut host: ArkNativeHost, mission: ObjectId, args: Vec<Value>) -> Option<ObjectId> {
+    let class = class_arg_name(arg_at(args, 0))
+    if !host.class_is_child_of(class, "ShooterProjectile") { return .None }
+    let at = arg_at(args, 1).as_vector()
+    let way = arg_at(args, 2).as_vector()
+    let shot = host.spawn_actor_at(class, at, .Some(mission))
+    host.set_actor_rotation(shot, Rotator.new(degrees_of(way.z, std.f32.sqrt(way.x * way.x + way.y * way.y)), degrees_of(way.y, way.x), 0.0f32))
+    host.keep(shot, "MovementComp", .Object(.Some(shot)))
+    if host.projectile_flights.get_view(ascii_lower(class)) is .Some(known) {
+        let flight = known.clone()
+        for i in 0..flight.len() { host.keep(shot, flight[i].name, flight[i].val.clone()) }
+    }
+    host.keep(shot, "Instigator", .Object(.None))
+    host.show_shot(shot, at, plus(Vec3.zero(), way.normalized(0.0001f32), host.held_num(shot, "InitialSpeed")))
+    if !host.begin_life(shot) { return .None }
+    let _ = host.ask_mission(mission, "RegisterProjectile", [.Object(.Some(shot))])
+    host.mission_shots.push(shot)
+    .Some(shot)
+}
+
+/// @derived ShooterGameServer.pdb AMissionType_ModularMissionBase::RegisterProjectile_Implementation
+fn ArkNativeHost.register_mission_shot(mut host: ArkNativeHost, mission: ObjectId, shot: Value) {
+    let all: Vec<Value> = match host.held(mission, "MissionProjectiles") { .Array(list) => list.clone(), _ => [] }
+    for i in 0..all.len() { if all[i].as_object() == shot.as_object() { return } }
+    all.push(shot.clone())
+    host.keep(mission, "MissionProjectiles", .Array(move all))
+}
+
+/// The cooked mission binds its callback to the projectile's OnExplodeDelegate during registration.
+/// @derived ShooterGameServer.pdb AMissionType_ModularMissionBase::BPOnMissionProjectileExpoloded_Implementation
+fn ArkNativeHost.mission_shot_exploded(mut host: ArkNativeHost, mission: ObjectId, shot: Value) {
+    if host.held(mission, "Role").as_u8() != 3u8 { return }
+    let .Some(piece) = host.held(mission, "CurrentModule").as_object() else { return }
+    let _ = host.ask_mission(piece, "HandleMissionProjectileExploded", [shot.clone()])
+    let left = Vec.new<Value>()
+    if host.held(mission, "MissionProjectiles") is .Array(all) {
+        for i in 0..all.len() { if all[i].as_object() != shot.as_object() { left.push(all[i].clone()) } }
+    }
+    let last = left.is_empty()
+    host.keep(mission, "MissionProjectiles", .Array(move left))
+    if last && host.held(mission, "CurrentModule").as_object() is .Some(current) {
+        let _ = host.ask_mission(current, "HandleLastMissionProjectileExploded", [shot.clone()])
+    }
+}

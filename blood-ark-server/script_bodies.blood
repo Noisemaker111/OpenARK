@@ -72,7 +72,13 @@ fn ServerBpRuntime.load_with_needs(mut rt: ServerBpRuntime, roots: ArkMapRoots, 
     rt.load_rift_tiers(roots)?
     if rt.read_animations(roots) is .Some(detail) { fail bperr(detail) }
     // What a script makes of any of them starts with what the game's own constructors say.
-    for i in 0..todo.len() { rt.know_native_base(rt.host.memory.class_of_package(todo[i])) }
+    for i in 0..todo.len() {
+        let class = rt.host.memory.class_of_package(todo[i])
+        rt.know_native_base(class)
+        if rt.host.class_is_child_of(class, "ShooterProjectile") && !rt.host.projectile_flights.contains(ascii_lower_str(class)) {
+            rt.host.projectile_flights.insert(ascii_lower_str(class), read_shot_flight(roots, todo[i]).shown())
+        }
+    }
 }
 
 /// The script object of row `i` as it is this tick, made when it has none yet.
