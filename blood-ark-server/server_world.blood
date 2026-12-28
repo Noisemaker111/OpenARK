@@ -243,8 +243,9 @@ pub fn ArkServer.load_world_from_save_file(
                         .Some(wz) => if half > 0.0f32 { (wz - stood) > 2.0f32 * half * sub_thresh } else { srv.actors.pz[i] < wz },
                         .None => false,
                     }
+                    // Whatever floats at the surface has its water too, not only what is under it: a save says none.
+                    if water_opt is .Some(wz) { srv.actors.water_z[i] = wz }
                     if submerged {
-                        if water_opt is .Some(wz) { srv.actors.water_z[i] = wz }
                         srv.actors.mode[i] = if srv.actors.kind[i] == KIND_FLYER { MODE_FLYING } else { MODE_SWIMMING }
                     } else if srv.actors.kind[i] == KIND_FLYER && (i >= srv.gameplay.len() || srv.gameplay.is_tamed[i] == 0u8) && srv.actors.pz[i] > gz + half + 15.0f32 {
                         srv.actors.mode[i] = MODE_FLYING

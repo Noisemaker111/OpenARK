@@ -406,10 +406,8 @@ export const REGISTRY: Delegation[] = [
   // build & check
   { name: "dev-check", group: "build", blurb: "fast first check after ANY edit: auto-detects changed files and checks game API, hygiene, Windows client, Linux server + tests, and TS in parallel (all errors at once)", script: { ark: "../tools/dev-check.ts" }, ownsFlags: true },
   { name: "loop-budget", group: "build", blurb: "regression gate for fast ARK dev-loop latencies (lookup, mod ui, mod api) and multi-platform coverage (fails closed on slip)", script: { ark: "../tools/loop-budget.ts" }, ownsFlags: true },
-  { name: "ship-artifacts", group: "build", blurb: "content-addressed build-once-ship-unchanged artifact cache (`key|verify|show <win-client|linux-server|panel> [<rev>]`)", script: { ark: "../tools/ship-artifacts.ts" }, ownsFlags: true },
   { name: "check", group: "build", blurb: "the one test gate: every TS + Rust test in parallel, tsc, lints, 10 slowest tests", script: { ark: "../tools/check.ts" } },
-  { name: "ship", group: "package", blurb: "THE way trunk reaches players, on Jon's word: compares trunk with the live box and ships only what differs (mods, panel, server libraries, signed client payload), independent lanes at once, then running maps show new mod files in place, players on; `--dry-run` prints the plan, `--app` also publishes a new OpenARK.exe", script: { ark: "../tools/ship.ts" }, ownsFlags: true },
-  { name: "app-release", group: "package", blurb: "release to players: payload-only (no exe, no site) when app sources are unchanged, else payload + CI exe + verify + site", script: { ark: "../tools/app-release.ts" }, ownsFlags: true },
+  { name: "ship", group: "package", blurb: "THE release, on Jon's word: everything on main live at once under one version (server, settings, mods, website, players' files, OpenARK.exe), players staying on; it reads the running game back and puts everything back when a part fails. `--dry-run` lists what players would get and what was never tried in the real game; `vX.Y.Z` goes back to an older one", script: { ark: "../tools/ship.ts" }, ownsFlags: true },
   { name: "client-compile", group: "build", blurb: "the Windows client compile (payload, loader, installer for x86_64-pc-windows-msvc on a door runner, never this PC): `verify [<rev>]` exits 0 when that client tree passed, `ensure [<rev>]` compiles it now if not (reload requires it), `key [<rev>]`, `provision` (pinned ShooterGame.pdb + target on every runner, then warm every door slot at origin/main for the Windows and Linux door compiles); the door runs it before every client land", script: { ark: "../tools/gate/windows-client.ts" }, ownsFlags: true },
   { name: "installer-test", group: "build", blurb: "OpenARK.exe Rust tests with live log, heartbeat, timeout and game-launch guard", script: { ark: "../tools/installer-test.ts" } },
   // run & prove
@@ -421,8 +419,8 @@ export const REGISTRY: Delegation[] = [
   { name: "ps", group: "run", blurb: "rig slots (rig-1/rig-2), running ARK processes and VPS testmaps with lease owner, branch, age and expiry", script: { ark: "../tools/play/instances.ts" }, prefix: ["ps"], ownsFlags: true },
   { name: "sim", group: "run", blurb: "Tier-0 cooked-asset & formula simulator: inspect uassets, taming, sweeps, supply crates, live calibration (no game launch)", script: { ark: "../tools/sim/sim.ts" }, ownsFlags: true },
   // server & live
-  { name: "live", group: "server", blurb: "one truth read live from running maps, panel & clients vs cluster/wanted.json (`--brief`, `diff`, `check`, `watch`, `gaps`, `--json`)", script: { ark: "../tools/live-truth.ts" }, ownsFlags: true },
-  { name: "sweep", group: "server", blurb: "30 s in-place sweep across all servers, settings & connected clients (`plan`, `sim`, `rollback`, `status`, `--dry-run`, `--audience jon|all`)", script: { ark: "../tools/sweep.ts" }, ownsFlags: true },
+  { name: "plan", group: "server", blurb: "what the running game does not have as server.json says: settings read back from its memory, mods, maps (`--json`)", script: { ark: "../tools/server-file.ts" }, prefix: ["plan"], ownsFlags: true },
+  { name: "apply", group: "server", blurb: "make the running game what server.json says, changing only what differs, players staying on", script: { ark: "../tools/server-file.ts" }, prefix: ["apply"], ownsFlags: true },
   { name: "server", group: "server", blurb: "every server owner action over HTTPS, no SSH: `openark server <cmd>` (help lists them), `openark server mcp` (MCP stdio)", script: { ark: "../tools/server-mcp.ts" }, ownsFlags: true },
   { name: "vps", group: "server", blurb: "ASE cluster/host operations; no args lists every verb with an example (never raw ssh to the game host)", script: { ark: "tools/vps.ts" }, ownsFlags: true },
   { name: "ram", group: "server", blurb: "server RAM audit + heap profiles", script: { ark: "tools/ram-audit.ts" } },
@@ -430,7 +428,6 @@ export const REGISTRY: Delegation[] = [
   { name: "diag-reports", group: "server", blurb: "opt-in client diagnostics + server crash/restart reports (--since 24h|7d, --crash, --json, --file)", script: { ark: "../tools/diag-reports.ts" } },
   // package & install
   { name: "thin", group: "package", blurb: "ASE thin-client installer: pack/setup", script: { ark: "tools/install-ase-thin.ts" } },
-  { name: "publish-dll", group: "package", blurb: "sign + publish ASE client loader/payload DLLs", script: { ark: "tools/publish-client-dll.ts" } },
   { name: "seed", group: "package", blurb: "ASE thin seed (minimal Steam depot fetch)", script: { ark: "tools/ase-thin-seed.ts" } },
   // data & binaries
   { name: "lookup", group: "data", blurb: "instant (<150 ms) unified ARK engine lookup: client + server offsets, symbols, vtables, linux.rs, decompile signature (--src for pseudo-C), and existing OpenARK bindings", script: { ark: "../tools/lookup.ts" }, ownsFlags: true },
@@ -759,14 +756,6 @@ async function cmdPack(args: string[], root?: string): Promise<number> {
   console.log(`## artifacts (${hits.length})`);
   for (const h of hits) console.log(`${path.basename(h.file)}  ${humanSize(h.size)}  sha256:${h.sha256}  ${h.file}`);
   if (!hits.length) console.log(`(none built yet — openark verify ${pkg})`);
-  const briefPath = path.join(fileURLToPath(new URL("../", import.meta.url)), "target", "live-brief.txt");
-  if (existsSync(briefPath)) {
-    try {
-      const ageMs = Date.now() - statSync(briefPath).mtimeMs;
-      const text = (await Bun.file(briefPath).text()).trim();
-      if (text) console.log(`\n## live truth (${Math.round(ageMs / 1000)}s old — refresh: openark live --brief)\n${text}`);
-    } catch {}
-  }
   return 0;
 }
 

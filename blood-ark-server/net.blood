@@ -1860,6 +1860,9 @@ pub struct NetConnection {
     pub packets_received: u64
     pub bunches_retransmitted: u64
     pub current_net_speed: u32
+    /// Bytes sent beyond what the client's speed has carried so far; below zero there is room.
+    /// @derived ShooterGameServer.pdb UNetConnection::QueuedBytes
+    priv queued_bytes: i64
     priv pending_acks: Vec<i32>
     priv queued_bunches: Vec<Bunch>
     priv channels: Vec<ChannelState>
@@ -1882,6 +1885,7 @@ fn NetConnection.new(recv_ark_ack_hash: bool, send_ark_ack_hash: bool) -> NetCon
         packets_received: 0u64,
         bunches_retransmitted: 0u64,
         current_net_speed: 60_000u32,
+        queued_bytes: 0i64,
         pending_acks: Vec.new<i32>(),
         queued_bunches: Vec.new<Bunch>(),
         channels: move channels,
@@ -2127,6 +2131,29 @@ pub fn NetConnection.control_in_reliable(conn: NetConnection) -> i32 {
     0i32
 }
 
+/// What a packet costs on the wire beyond its own bytes.
+/// @derived ShooterGameServer.pdb UIpConnection::InitBase InPacketOverhead = 0x20
+const PACKET_OVERHEAD_BYTES: i64 = 32i64
+
+/// `dt` seconds carry off what the client's speed allows. An idle line saves up two ticks of it.
+/// @derived ShooterGameServer.pdb UNetConnection::Tick QueuedBytes -= CurrentNetSpeed * DeltaTime, floor -2x
+pub fn NetConnection.drain_line(mut conn: NetConnection, dt: f32) {
+    let carried = conn.current_net_speed.to_f32() * dt
+    conn.queued_bytes -= carried.to_i64()
+    let floor = (-2.0f32 * carried).to_i64()
+    if conn.queued_bytes < floor { conn.queued_bytes = floor }
+}
+
+/// Whether the line has room. While it has none, stock drops unreliable calls: after the burst of a
+/// join that lasts six seconds or more.
+/// @derived ShooterGameServer.pdb UNetConnection::IsNetReady, UNetDriver::InternalProcessRemoteFunction
+pub fn NetConnection.is_net_ready(conn: NetConnection) -> bool {
+    if conn.queued_bytes > 0i64 { return false }
+    let bits = 0u64
+    for i in 0..conn.queued_bunches.len() { bits += conn.queued_bunches[i].num_bits }
+    conn.queued_bytes + ((bits + 7u64) / 8u64).to_i64() < 1i64
+}
+
 /// @derived ShooterGameServer.pdb UNetConnection::FlushNet (0x025f4600)
 pub fn NetConnection.flush_net(mut conn: NetConnection) -> Vec<FramedPacket> {
     conn.flush_net_capped(0u64)
@@ -2228,6 +2255,7 @@ pub fn NetConnection.flush_net_capped(mut conn: NetConnection, max_packets: u64)
 
         let raw = w.finish_packet()
         conn.packets_sent += 1u64
+        conn.queued_bytes += raw.len().to_i64() + PACKET_OVERHEAD_BYTES
         packets.push(FramedPacket { packet_id: pid, bytes: move raw })
     }
 

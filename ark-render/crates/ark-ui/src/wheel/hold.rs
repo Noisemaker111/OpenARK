@@ -4,7 +4,7 @@
 /// Holding R this long opens the ammo wheel; a shorter press is a tap (reload).
 pub const HOLD_OPEN_MS: u64 = 200;
 /// Holding the ping key (middle mouse) this long opens the command wheel; a shorter press is a
-/// quick click (ping what you're looking at — dino with knockout panel or ground; never a
+/// quick click (ping what you're looking at — a dino or the ground; never a
 /// waypoint). Jon's own clicks run up to ~250 ms (his log: the wheel opened 15-46 ms past a 200 ms
 /// threshold and closed untouched), so 350 ms leaves a full 100 ms of margin and still opens
 /// before a deliberate hold feels slow.

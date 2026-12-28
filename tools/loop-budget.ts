@@ -49,7 +49,7 @@ export function checkStaticInvariants(): BudgetRow[] {
   const plan = planDevChecks([
     "ark-render/crates/ark-render/src/pings.rs",
     "ark-render/crates/livemods/src/auto_engrams/live.rs",
-    "tools/ship-artifacts.ts",
+    "tools/ship-inputs.ts",
   ]);
   const hasWin = plan.remoteTasks.some((t) => t.id === "win-client");
   const hasLinux = plan.remoteTasks.some((t) => t.id === "linux-server");

@@ -1,0 +1,330 @@
+/// One thing out of a world save, as the record ARK's own object loader reads
+/// (`UObjectSerializer::DeSerializeObject`): the actor, its components and every item it holds.
+/// Every saved property is carried over. What this file does not know how to carry is an error that
+/// names it, never a gap.
+namespace blood_ark_server
+
+pub struct RestoreRecord {
+    pub class_name: str
+    /// The actor's name in the save; its components are found under it.
+    pub name: str
+    pub bytes: Vec<u8>
+    /// Where in `bytes` each world-clock time stands. The map has run on since the save, so the
+    /// loader moves these by that long; otherwise the creature would owe all the missed hunger.
+    pub clocks: Vec<u64>
+    /// Links to things that are not part of this one, which come back empty.
+    pub severed: Vec<str>
+    pub components: u64
+    pub items: u64
+}
+
+/// Saved times on the world's clock. Every `DoubleProperty` ARK saves is one of these or a duration.
+const WORLD_CLOCKS: [str; 38] = [
+    "BabyNextCuddleTime", "BuffStartTime", "CreationTime", "DespawnTime", "DinoDownloadedAtTime",
+    "LastActivatedTime", "LastAutoDurabilityDecreaseTime", "LastBeaverDamSpawn", "LastCheckedFuelTime",
+    "LastCropRefreshTime", "LastDeactivatedTime", "LastEggSpawnChanceTime", "LastEnterStasisTime",
+    "LastInAllyRangeTime", "LastIncreaseNPCTime", "LastInventoryRefreshTime", "LastServerSaveTime",
+    "LastSpawnTime", "LastSpoilingTime", "LastTorchDurabilityLossTime", "LastUnstasisStructureTime",
+    "LastUpdatedBabyAgeAtTime", "LastUpdatedMatingAtTime", "LastUseTime", "NetworkTime",
+    "NextAllowedMatingTime", "NextCraftCompletionTime", "NextSpoilingTime", "NextTimeCheckPressure",
+    "OriginalCreationTime", "DiedAtTime", "SavedLastTimeHadController",
+    "ServerLastForceRespawnWildDinosTime", "SpawnTime", "TamedAtTime", "TamingLastFoodConsumptionTime",
+    "TimeOfLastFeeding", "TimeOfLastHarvest",
+]
+
+const DURATIONS: [str; 1] = ["CurrentFuelTimeCache"]
+
+/// Structs saved as plain bytes with no names inside.
+const PLAIN_STRUCTS: [str; 4] = ["Vector", "Rotator", "LinearColor", "UniqueNetIdRepl"]
+
+/// Structs saved as a list of named fields.
+const FIELD_STRUCTS: [str; 3] = ["ItemNetID", "CustomItemByteArrays", "CustomItemDoubles"]
+
+/// Values that hold no name and no link, so their bytes are the same in both forms.
+const PLAIN_TYPES: [str; 10] = [
+    "IntProperty", "FloatProperty", "UInt32Property", "UInt64Property", "UInt16Property",
+    "Int8Property", "Int16Property", "Int64Property", "StrProperty", "ByteProperty",
+]
+
+fn is_one_of(s: str, set: [str]) -> bool {
+    for i in 0..set.len() { if set[i] == s { return true } }
+    false
+}
+
+fn refuse(msg: str) -> SaveError { serr(msg) }
+
+priv struct Writing {
+    out: std.bytes.Bytes
+    clocks: Vec<u64>
+    severed: Vec<str>
+    /// Save object index -> index in the record.
+    place: Map<u64, u64>
+}
+
+priv fn Writing.text(mut w: Writing, s: str) { write_ark_str_le(mut w.out, ArkStr.from_str(s)) }
+
+priv fn Writing.patch_u32(mut w: Writing, at: u64, v: u32) {
+    let b = w.out.slice_mut(at, at + 4u64)
+    b[0] = (v & 0xFFu32).to_u8()
+    b[1] = ((v >> 8u32) & 0xFFu32).to_u8()
+    b[2] = ((v >> 16u32) & 0xFFu32).to_u8()
+    b[3] = ((v >> 24u32) & 0xFFu32).to_u8()
+}
+
+priv fn name_at(value: Vec<u8>, at: u64) -> NameRef fails { SaveError } {
+    if at + 8u64 > value.len() { fail refuse("a name runs past the end of its value") }
+    NameRef { index: std.bytes.load_i32_le(value.view_of(), at), instance: std.bytes.load_i32_le(value.view_of(), at + 4u64) }
+}
+
+/// One link: to a thing in the save by number, or to a class or asset by name.
+/// @derived ShooterGameServer.pdb FObjectReader::operator<<(UObject*&), FArkArchive object index
+priv fn Writing.link(mut w: Writing, save: ArkSave, value: Vec<u8>, at: u64, path: str) -> u64 fails { SaveError } {
+    if at + 8u64 > value.len() { fail refuse("$path: a link runs past the end of its value") }
+    let kind = std.bytes.load_i32_le(value.view_of(), at)
+    if kind == 1i32 {
+        w.out.push_u32_le(1u32)
+        w.text(save.name_of(name_at(value, at + 4u64)?))
+        return at + 12u64
+    }
+    if kind != 0i32 { fail refuse("$path: link of unknown kind $kind") }
+    let target = std.bytes.load_i32_le(value.view_of(), at + 4u64)
+    w.out.push_u32_le(0u32)
+    if target < 0i32 {
+        w.out.push_u32_le(0xFFFF_FFFFu32)
+    } else if w.place.lookup(target.to_u64()) is .Some(p) {
+        w.out.push_u32_le(p.to_u32())
+    } else {
+        if target.to_u64() >= save.objects.len() { fail refuse("$path: links to object $target, which is not in the save") }
+        let o = save.objects[target.to_u64()]
+        w.severed.push("$path -> ${if o.names.is_empty() { save.name_of(o.class_name) } else { save.name_of(o.names[0]) }}")
+        w.out.push_u32_le(0xFFFF_FFFFu32)
+    }
+    at + 8u64
+}
+
+priv fn Writing.array(mut w: Writing, save: ArkSave, value: Vec<u8>, elem: str, path: str) fails { SaveError } {
+    if value.len() < 4u64 { fail refuse("$path: array with no count") }
+    let count = std.bytes.load_i32_le(value.view_of(), 0u64)
+    if count < 0i32 { fail refuse("$path: array of $count") }
+    if elem == "StructProperty" {
+        let elements = decode_struct_array(save, value)?
+        w.out.push_u32_le(count.to_u32())
+        for i in 0..elements.len() { w.properties(save, elements[i], "$path[$i]")? }
+        return
+    }
+    if elem != "ObjectProperty" && elem != "NameProperty" {
+        if !is_one_of(elem, PLAIN_TYPES) { fail refuse("$path: array of unknown type $elem") }
+        w.out.push_bytes(value.view_of())
+        return
+    }
+    w.out.push_u32_le(count.to_u32())
+    let at = 4u64
+    for i in 0..count.to_u64() {
+        if elem == "ObjectProperty" {
+            at = w.link(save, value, at, "$path[$i]")?
+        } else {
+            w.text(save.name_of(name_at(value, at)?))
+            at += 8u64
+        }
+    }
+    if at != value.len() { fail refuse("$path: ${value.len() - at} bytes follow the last element") }
+}
+
+/// A tagged property list with every name spelled out, ending in "None".
+/// @derived ShooterGameServer.pdb UStruct::SerializeTaggedProperties, FObjectWriter::operator<<(FName&)
+priv fn Writing.properties(mut w: Writing, save: ArkSave, props: Vec<SaveProperty>, at_path: str) fails { SaveError } {
+    for i in 0..props.len() {
+        let p = props[i]
+        let name = save.name_of(p.name)
+        let ty = save.name_of(p.ty)
+        let path = if at_path.is_empty() { name.clone() } else { "$at_path.$name" }
+        w.text(name)
+        w.text(ty)
+        let size_at = w.out.len()
+        w.out.push_u32_le(p.size.to_u32())
+        w.out.push_u32_le(p.index.to_u32())
+        if ty == "BoolProperty" {
+            let .Bool { value } = p.tag else { fail refuse("$path: bool without a value") }
+            w.out.push_byte(value)
+            continue
+        }
+        match p.tag {
+            .Byte { enum_name } => w.text(save.name_of(enum_name))
+            .Struct { struct_name } => w.text(save.name_of(struct_name))
+            .Array { elem_type } => w.text(save.name_of(elem_type))
+            _ => {}
+        }
+        let from = w.out.len()
+        if ty == "ObjectProperty" {
+            if w.link(save, p.value, 0u64, path)? != p.value.len() { fail refuse("$path: link of ${p.value.len()} bytes") }
+        } else if ty == "NameProperty" {
+            if p.value.len() != 8u64 { fail refuse("$path: name of ${p.value.len()} bytes") }
+            w.text(save.name_of(name_at(p.value, 0u64)?))
+        } else if ty == "DoubleProperty" {
+            if p.value.len() != 8u64 { fail refuse("$path: double of ${p.value.len()} bytes") }
+            if is_one_of(name, WORLD_CLOCKS) {
+                // Zero is "never", at any time.
+                if std.bytes.load_u64_le(p.value.view_of(), 0u64) != 0u64 { w.clocks.push(from) }
+            } else if !is_one_of(name, DURATIONS) {
+                fail refuse("$path: a saved time this tool does not know; is it on the world clock?")
+            }
+            w.out.push_bytes(p.value.view_of())
+        } else if ty == "ByteProperty" && p.value.len() == 8u64 {
+            w.text(save.name_of(name_at(p.value, 0u64)?))
+        } else if ty == "StructProperty" {
+            let .Struct { struct_name } = p.tag else { fail refuse("$path: struct without a type") }
+            let kind = save.name_of(struct_name)
+            if is_one_of(kind, PLAIN_STRUCTS) {
+                w.out.push_bytes(p.value.view_of())
+            } else if is_one_of(kind, FIELD_STRUCTS) {
+                w.properties(save, decode_struct(save, p.value)?, path)?
+            } else {
+                fail refuse("$path: unknown struct $kind")
+            }
+        } else if ty == "ArrayProperty" {
+            let .Array { elem_type } = p.tag else { fail refuse("$path: array without a type") }
+            w.array(save, p.value, save.name_of(elem_type), path)?
+        } else if is_one_of(ty, PLAIN_TYPES) {
+            w.out.push_bytes(p.value.view_of())
+        } else {
+            fail refuse("$path: unknown property type $ty")
+        }
+        w.patch_u32(size_at, (w.out.len() - from).to_u32())
+    }
+    w.text("None")
+}
+
+/// The items a value links to.
+priv fn linked_items(save: ArkSave, props: Vec<SaveProperty>) -> Vec<u64> {
+    let out = Vec.new<u64>()
+    for i in 0..props.len() {
+        let p = props[i]
+        let ty = save.name_of(p.ty)
+        let step: Option<u64> = if ty == "ObjectProperty" { .Some(0u64) } else if ty == "ArrayProperty" {
+            match p.tag {
+                .Array { elem_type } => if save.name_of(elem_type) == "ObjectProperty" { .Some(4u64) } else { .None }
+                _ => .None
+            }
+        } else { .None }
+        let .Some(at) = step else { continue }
+        while at + 8u64 <= p.value.len() {
+            if std.bytes.load_i32_le(p.value.view_of(), at) == 0i32 {
+                let t = std.bytes.load_i32_le(p.value.view_of(), at + 4u64)
+                if t >= 0i32 && t.to_u64() < save.objects.len() && save.objects[t.to_u64()].is_item != 0i32 { out.push(t.to_u64()) }
+                at += 8u64
+            } else {
+                at += 12u64
+            }
+        }
+    }
+    out
+}
+
+/// Everything that is part of the thing at `root`: itself first, then what stands inside it, then
+/// the items those hold.
+fn parts_of(save: ArkSave, root: u64) -> Vec<u64> fails { SaveError } {
+    let owner = save.objects[root].names[0]
+    let parts = Vec.new<u64>()
+    let seen = Set.new<u64>()
+    parts.push(root)
+    let _ = seen.insert(root)
+    for i in 0..save.objects.len() {
+        let o = save.objects[i]
+        if o.is_item == 0i32 && find_prop_value(save, o, "SaddleDino") is .Some(.ObjIndex { index }) && index == root.to_i32() {
+            fail serr("it carries buildings on its saddle (${save.name_of(o.class_name)}), which this tool does not bring back yet")
+        }
+        let inside = for n in 1..o.names.len() { if o.names[n] == owner { break true } } else { false }
+        if inside && seen.insert(i) {
+            if o.location.is_some() { fail refuse("${save.name_of(o.names[0])} stands inside it as a thing of its own") }
+            parts.push(i)
+        }
+    }
+    let next = 0u64
+    while next < parts.len() {
+        let items = linked_items(save, save.objects[parts[next]].properties)
+        for i in 0..items.len() { if seen.insert(items[i]) { parts.push(items[i]) } }
+        next += 1u64
+    }
+    parts
+}
+
+/// What follows the properties: "no lazy-pointer guid", and for an actor its "map actor" word.
+/// @derived ShooterGameServer.pdb UObject::Serialize, AActor::Serialize
+priv fn known_ending(e: Vec<u8>) -> bool {
+    if e.len() != 4u64 && e.len() != 8u64 { return false }
+    for i in 0..e.len() {
+        let want = if i == 4u64 { 1u8 } else { 0u8 }
+        if e[i] != want { return false }
+    }
+    true
+}
+
+/// `first_item` starts the numbers the items are named with. ARK finds an item by its name among all
+/// items on the map, so each needs one that nothing alive has.
+/// @derived ShooterGameServer.pdb WorldSerializedObject::SerializeHeaders, SerializeObjectData (version 5)
+pub fn restore_record(save: ArkSave, root: u64, first_item: u32) -> RestoreRecord fails { SaveError } {
+    if root >= save.objects.len() || save.objects[root].names.is_empty() { fail refuse("object $root is not in the save") }
+    let parts = parts_of(save, root)?
+    let w = Writing {
+        out: std.bytes.Bytes.with_capacity(16_384u64),
+        clocks: Vec.new<u64>(),
+        severed: Vec.new<str>(),
+        place: Map.new<u64, u64>(),
+    }
+    for i in 0..parts.len() { w.place.insert(parts[i], i) }
+    let offsets_at = Vec.with_capacity<u64>(parts.len())
+    let items = 0u64
+    w.out.push_u32_le(parts.len().to_u32())
+    for i in 0..parts.len() {
+        let o = save.objects[parts[i]]
+        if o.from_data_file != 0i32 { fail refuse("${save.name_of(o.names[0])} is part of the map itself") }
+        w.out.push_u32_le(o.guid.a)
+        w.out.push_u32_le(o.guid.b)
+        w.out.push_u32_le(o.guid.c)
+        w.out.push_u32_le(o.guid.d)
+        w.text(save.name_of(o.class_name))
+        w.out.push_u32_le(o.is_item.to_u32())
+        w.out.push_u32_le(o.names.len().to_u32())
+        if o.is_item != 0i32 {
+            if o.names.len() != 1u64 { fail refuse("item ${save.name_of(o.names[0])} stands inside something") }
+            w.text("${save.name_of(o.class_name)}_${first_item.to_u64() + items}")
+            items += 1u64
+        } else {
+            for n in 0..o.names.len() { w.text(save.name_of(o.names[n])) }
+        }
+        w.out.push_u32_le(0u32)
+        w.out.push_u32_le(0u32)
+        match o.location {
+            .Some(at) => {
+                w.out.push_u32_le(1u32)
+                w.out.push_u32_le(at.x.to_bits())
+                w.out.push_u32_le(at.y.to_bits())
+                w.out.push_u32_le(at.z.to_bits())
+                w.out.push_u32_le(at.pitch.to_bits())
+                w.out.push_u32_le(at.yaw.to_bits())
+                w.out.push_u32_le(at.roll.to_bits())
+            }
+            .None => w.out.push_u32_le(0u32)
+        }
+        offsets_at.push(w.out.len())
+        w.out.push_u32_le(0u32)
+        w.out.push_u32_le(0u32)
+    }
+    for i in 0..parts.len() {
+        let o = save.objects[parts[i]]
+        w.patch_u32(offsets_at[i], w.out.len().to_u32())
+        w.properties(save, o.properties, "")?
+        if !known_ending(o.extra) { fail refuse("${save.name_of(o.names[0])}: ${o.extra.len()} unknown bytes after its properties") }
+        w.out.push_bytes(o.extra.view_of())
+    }
+    let root_object = save.objects[root]
+    RestoreRecord {
+        class_name: save.name_of(root_object.class_name),
+        name: save.name_of(root_object.names[0]),
+        bytes: std.bytes.Bytes.into_vec(move w.out),
+        clocks: move w.clocks,
+        severed: move w.severed,
+        components: parts.len() - items - 1u64,
+        items,
+    }
+}

@@ -34,6 +34,8 @@ priv fn adapters() -> Vec<Adapter> {
         adapter(http.Method.Post, "/api/workshop", "workshop info"),
         adapter(http.Method.Get, "/api/workshop/search", "workshop search"),
         adapter(http.Method.Get, "/api/mods/status", "mods status"),
+        adapter(http.Method.Get, "/api/plan", "plan"),
+        adapter(http.Method.Post, "/api/apply", "apply"),
         adapter(http.Method.Get, "/api/settings", "settings get"),
         adapter(http.Method.Put, "/api/settings", "settings put"),
         adapter(http.Method.Get, "/api/settings/history", "settings history"),
@@ -445,7 +447,7 @@ pub fn serve_reactor_command(req: http.Request, google_enabled: bool) -> http.Re
     }
 }
 
-/// Writes queued audit rows and, after a settings change, brings the database in step with panel.json.
+/// Writes queued audit rows and, after a settings change, brings the database in step with the server file.
 priv fn settle() needs { sql.Db, PanelPaths, std.sys.Fs, AuditTrail } {
     let rows = AuditTrail.drain()
     for i in 0u64..rows.len() {

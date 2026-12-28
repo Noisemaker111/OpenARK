@@ -52,27 +52,63 @@ What that means:
    What a book does not show is never sent to that player's client.
 6. **One thing instead of several.** The ping's old information and any spyglass view of ours are folded into this
    and deleted. Another mod's spyglass is left alone.
-7. **All ARK.** Its own fonts, frames, icons and sounds, from its files. Numbers for taming, food, torpor and stats
-   come from ARK's functions and data for that exact creature at this server's rates, never from a written list.
+7. **Ancient, and from ARK.** The book is an old object of the island, not a screen: worn leather and stained, uneven
+   paper, ink and hand drawing, as in ARK's own creature dossiers and explorer notes. Never the dark blue glass and
+   glowing lines of ARK's menus, on any of the three books, and nothing clean, thick-lined, bright or toy-like. The
+   tiers differ by binding, metal and wear. Paper, lettering and drawings start from ARK's cooked files. Numbers for
+   taming, food, torpor and stats come from ARK's functions and data for that exact creature at this server's rates,
+   never from a written list.
 
-Built: part 1. Parts 2 to 6 are not built yet, and the numbers of part 7 come with them.
+Jon on the first pictures, Dec 28:
+
+> i want to see stats in bars almsot always and i want to see the actual dino in that dino book and its standing
+> upright alittle bit with its symbol under it , the 3/5 instead it should be a picture/model of each dino so 5 slots
+> and selected the middle one all boxes down there, and the Right Click to Place, and bigger right there, and then
+> right there it should be a r above the slot with a arrow pointed to the right (when you press r it cycles next dino)
+> itll be nice and intuitive. and i want it more akr old paper vibe not deepblue backround and techy vibe, and also in
+> the book in the top left i need tabs (those tabs are another feature but where here) and thats gonna go to other
+> stuff. our book is way too cartoony or kidish and it needs ot feel natve and ancient. the dino glpys around has to be
+> its symbol and that animation needs to be unique and coo lfor all different dinos, and alittle different per level too
+
+What that means:
+
+- **Left page:** the real dino, its own model in its own colours, standing up off the page a little, its symbol on the
+  paper beneath it.
+- **Right page:** every stat as a bar, numbers on the bar.
+- **Along the bottom:** one box for each dino the book carries (5, or 7 in the Tek book), each with that dino's
+  picture. The selected one is the middle box; an empty slot is an empty box. This replaces "3 / 5 carried". Above the
+  boxes an R with an arrow to the right: pressing it moves the row on by one. "Right Click to Place" is large, there too.
+- **Top left:** tabs, like markers stuck in the book. What they open comes later; until then only the dinos tab shows.
+- **Learning:** what circles the dino is its own symbol, never general runes. Each species moves in its own way, and
+  the level changes it a little. Both come from the species' data, so every creature has one, modded ones included.
+
+Built, none of it seen in the real game: parts 1 to 6, the numbers of part 7, and on the pages the old paper (cut
+from `ExplorerNote_Helena_15`), the stat bars, the box per carried dino with R and "Right Click to Place", and the
+dinos tab; learning made of the dino's own symbol (see Learning); and the dino's model standing off the left page
+(`spell_book/stand.rs`, the preview ARK's inventory draws, `UPreviewImage`). A dino out in the world is copied as it
+is. One carried in the book has no body to copy, so its species' model is copied and painted in the dino's colours,
+as `RefreshColorization` paints a living one (`Color0` to `Color5`, from `GetColorForDefinition`). The model is drawn only by the game: offline
+pictures show the inked species icon in its place.
 
 ## Rules
 
 - Three books (metal, fabricator/electronic, Tek) carry 3, 5 or 7 dinos at once.
 - Only a tamed dino of the survivor's tribe, or their own, goes in (`own_dinos_only` narrows it).
-- The first left click on a dino starts its discovery: 2 to 12 seconds, longer for a higher level
-  and a bigger body. Walking away pauses it; a hit holds it for 0.6 seconds. Then it is remembered as
-  discovered, and moves into a free slot, or shows plain text with no background:
+- Taming a dino learns it: a left click on your own or your tribe's tame takes it in at once. Every tame's kind is
+  remembered for its tribe (gone over once a minute). With no free slot it says, with no background:
   "Clear a slot in your dino book".
+- Only a kind never seen is discovered, by pinging it with a book in hand: 2 to 12 seconds with the metal book,
+  longer for a higher level and a bigger body, and the `discover_time` share of that with the better books
+  (`dino_books.tsv`). A hit holds it for 0.6 seconds. Another dino of a known kind is learned in a second when
+  pinged (`learn_by_kind: false` in the rules makes every dino its own discovery).
 - A discovered dino is reclaimed with one click (760 ms cast sync with `dino_motion`). Deploying it
   (820 ms cast sync) frees the slot at once.
-- Book in hand: left click discovers or reclaims the aimed tribe/own tame, right click sets down the dino the
+- Book in hand: left click takes in the aimed tribe/own tame, right click sets down the dino the
   pages show (if the book carries it) onto the aimed ground rune, R turns to the next dino.
 - The rune on the ground is cut into the real terrain and lit from inside: a seal ring of five stages by level
   (cut-offs 50/100/200/300), one of twelve sigils in its middle picked by species, coloured by the species'
-  element (gold when Shiny), and a broken violet seal while a dino is being discovered. Nearby players see both
-  active casts and the holder's throttled aim rune.
+  element (gold when Shiny). A dino not yet learned gets no seal. Nearby players see both active casts and the
+  holder's throttled aim rune.
 - When `spell-book.json` enables Dino Books, Ask 114's `dino_motion` (procedural hands, safe
   camera, stereo magic audio, real ARK species `USoundCue`s, and `fx_timeline` ground emitters)
   turns on automatically (Ask 124 set `DinoMotionSettings::default().enabled = true`). While
@@ -110,6 +146,10 @@ else that takes a dino out of a world and puts it back needs the same calls
 | Give it back | `UPrimalItem::CreateFromBytes`, `UPrimalInventoryComponent::AddItemObjectEx(item, bEquipItem)` | A fresh spawn has the species' default items: remove those of a saved class first. |
 | Platform saddle | every `APrimalStructure` on it names the dino in `SaddleDino` | `SaddledStructures` is not reflected. A dino with anything built on it is not taken. |
 
+Placing runs `InitDownloadedTamedDino`, which starts a new mating wait and rewrites `UploadedFromServerName`, and the
+save bytes do not hold `TamedAtTime`. The book keeps all three and puts them back (`apply_after_spawn`): a dino ready
+to mate stays ready, another waits only what it had left. Mating and taming run on `UWorld::TimeSeconds`.
+
 The book takes no dino with a rider, a passenger, a carried creature, or while it is carried. If the
 bag cannot be made, or a saved saddle will not go back on, the dino stays where it was (world or book)
 and the player is told. A store that fails leaves its record as `refused/<dino id>.json`.
@@ -142,13 +182,14 @@ live objects: the whole update is refused, nothing is touched, and the answer na
 | Three held book items + engrams + recipes | `ark-render/tools/mod/spell-book/mod.json` + deterministic bundle in `dist/` (id `999000095`, `WeapCompass_C`) |
 | Held book models, textures, icons | `ark-render/tools/mod/spell-book/art/` (`books.py` builds, `cook.ts` cooks) |
 | Auto-staged built-in mod (`999000095.mod`) | `ark-render/crates/ark-render/src/modsync/builtin_mods.rs` (Tiny + full-Steam `FSteamWorkshop` hooks), `installer/src/builtin_mods.rs` |
-| New files shown in place, server and client | `helpers/game-toolkit/src/mod_reload.rs`, `ark-render/crates/livemods/src/mod_reload.rs`, `ark-render/crates/ark-render/src/modsync/builtin_reload.rs`, `ark-render/tools/vps/mod-reload.ts` |
-| Client clicks, held book, aim rune, ground rune, `dino_motion` bridge | `ark-render/crates/ark-render/src/spell_book/` (`mod.rs`, `held_mesh.rs`, `seals.rs`, `world_fx.rs`) |
+| New files shown in place, server and client | `helpers/game-toolkit/src/mod_reload.rs`, `ark-render/crates/livemods/src/mod_reload.rs`, `ark-render/crates/ark-render/src/modsync/builtin_reload.rs`, `blood/panel/follow.blood` |
+| Client clicks, held book, aim rune, ground rune, `dino_motion` bridge | `ark-render/crates/ark-render/src/spell_book/` (`mod.rs`, `held_mesh.rs`, `stand.rs`, `seals.rs`, `world_fx.rs`) |
 | Real-server proof scenario | `tools/sim/scenarios/dino-books.ts` |
 
 `openark mod ui dinobook` renders the held book offline: the cooked mesh posed by the game's own pose code, with its
-pages on it, for each tier, empty, waking and turning. It has no arms, and where ARK's explorer-note art is not
-installed (the free server strips it) the sheet is flat paper.
+pages on it, for each tier, full, empty, waking and turning. It has no arms. It needs ARK's files for the paper and
+the fonts, and pictures the sample dinos with ARK's saddle-slot heads (`UI/Empty_*Head_Icon`), because the species
+icons the game reads are not in the free server's files.
 
 ## Crafting and inventory art
 
@@ -196,10 +237,48 @@ Not yet seen in the real game: the engine loading these meshes, their place on s
 the paper while the survivor moves, how they read at night, the feel of waking and turning, and the third-person
 book's angle. Others see a holder's book because the server says once a second who holds which tier.
 
+## Learning
+
+A dino is learned from its own symbol, ARK's species icon (`GetDinoEntryIcon`, so modded species have one), each
+on a scrap of old paper in lamp light (`motes.rs` `circling`). How the species lives, from ARK's own
+class flags, picks how it moves: flyers (`bIsFlyerDino`) beat at its sides like wings, water creatures
+(`bIsWaterDino`) roll like a swimmer's back, meat eaters (`bIsCarnivore`) pounce in at the skin or coil up the body,
+and the rest stamp down or turn as tilted rings. Its seed sets which of the two, its pace and its direction; each symbol leaves the line it came by. The level (stages 1 to 5) adds symbols and longer
+lines, a small ring over the head from stage 4, and a larger symbol inking in above it. Progress brings more,
+faster and brighter. At the end they draw together into one above the dino, which flashes and lifts away
+(`learned`); a ping's quick reading is one band of five sweeping up. A pause dims it and says "Discovery paused".
+Nothing is put on the ground and there is no progress figure. `openark mod ui dinobook-learning` shows six
+species, `dinobook-learning-steps` one of them from start to finish.
+
+## Pinging and the three books
+
+A ping of a dino marks it for the tribe: brackets, who pinged and how far, nothing about the creature. With a book
+in hand it also learns it (see Rules; a known kind is a band of its symbol sweeping up, a new one the full
+reading) and writes it on its own page. A dino learned by anyone in the tribe (a survivor with no tribe keeps
+their own), and any of the tribe's tames, shows a panel beside it when pinged by someone carrying a book. The Tek
+book's ping reaches twice as far.
+
+Which book shows what is one table, `helpers/ark-contracts/src/dino_books.tsv`. The server writes each viewer's
+lines for their own book, so nothing a book does not show is sent to its player. `openark mod ui dinobook-card`
+renders the panel as each book fills it.
+
+## Where the numbers come from
+
+`livemods` `spell_book/study.rs` reads them off the living dino when it is learned, with the server's own rates, and
+keeps them in the vault's `study/` folder, so the pages can tell them when the dino is far away. Ping it again to
+read it afresh.
+
+- Taming: the species' food tables as `ConsumeInventoryFoodItem` uses them; the food named is the one that finishes
+  soonest. Narcotics are what keeps it asleep that long.
+- Arrows: its torpor over a crossbow's tranquilliser shot (157.5), less what the species resists. The Tek book adds
+  the count for the best bow, crossbow or longneck you carry, at that weapon's damage. Body shots.
+- Most health, stamina, weight and melee: every level still to give put into that one stat, after a tame at the
+  effectiveness above for a wild one. The random bonus levels of a tame are not counted.
+
 ## Motes, landing and weight
 
 `ark-ui/src/spell_book/motes.rs` draws the wisps, embers and sparks in stages: a path of motes from the
-book to the aimed seal; embers and wisps winding into a dino being learned; wisps gathering over a placing
+book to the aimed seal; wisps gathering over a placing
 seal; as the dino lands (820 ms), a shock front racing along the ground, sparks and stock's large
 ground-impact dust, a flare from the seal, cracks broken into the terrain (the `Impact` decal) and a jolt of
 the camera; on the holder's own book, script rising off the pages, what is being read drawn in from the dino,

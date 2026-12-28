@@ -39,6 +39,9 @@ pub const LIVE_MODS_TXT: &str = "live-mods.txt";
 pub const LIVE_MODS_JSON: &str = "live-mods.json";
 pub const LIVE_MOD_RELOAD_REQ: &str = "live-mod-reload.req";
 pub const LIVE_MOD_RELOAD_RES: &str = "live-mod-reload.res";
+/// One lost thing to load out of a world save (`ark restore`, `livemods/src/restore.rs`).
+pub const LIVE_RESTORE_REQ: &str = "live-restore.req";
+pub const LIVE_RESTORE_RES: &str = "live-restore.res";
 /// Which mod content a running map shows after an in-place reload: `pid=`, then `<mod id>=<content
 /// sha256>` and `<mod id>.at_ms=` per reloaded mod. Another `pid` means the map restarted since.
 pub const LIVE_MODS_SHOWN_KV: &str = "live-mods-shown.kv";

@@ -130,9 +130,9 @@ af_hash=$(sha256sum "$A/gate/staging/$sha/libarkfix.so" | awk '{print $1}')
 [ -f "$A/bin/libarkfix.so" ] || install -m 755 "$A/gate/staging/$sha/libarkfix.so" "$A/bin/libarkfix.so"
 [ -f "$A/bin/liblivemods.so" ] || install -m 755 "$A/gate/staging/$sha/liblivemods.so" "$A/bin/liblivemods.so"
 
-if [ ! -f "$A/panel.json" ]; then
+if [ ! -f "$A/private.json" ]; then
   umask 077
-  ARK_CONFIG="$A/panel.json" "$A/bin/ark" init "$A" "$(awk 'NR == 1 {print $1}' /etc/caddy/Caddyfile)" > "$A/first-passwords.txt"
+  ARK_CONFIG="$A/private.json" "$A/bin/ark" init "$A" "$(awk 'NR == 1 {print $1}' /etc/caddy/Caddyfile)" > "$A/first-passwords.txt"
   echo "first deploy: passwords are in $A/first-passwords.txt"
 fi
 
