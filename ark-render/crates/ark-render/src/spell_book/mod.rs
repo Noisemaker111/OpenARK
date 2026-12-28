@@ -69,6 +69,12 @@ fn to_ui_dir(d: VisualDirection) -> GlyphDirection {
     }
 }
 
+/// A linear colour as a page shows it.
+fn shown(linear: [f32; 4]) -> ::ark_ui::color::Color {
+    let srgb = |v: f32| if v <= 0.003_130_8 { v.max(0.0) * 12.92 } else { 1.055 * v.min(1.0).powf(1.0 / 2.4) - 0.055 };
+    ::ark_ui::color::Color::rgba(srgb(linear[0]), srgb(linear[1]), srgb(linear[2]), 1.0)
+}
+
 fn wire_to_entry(w: &WireSpellSummary) -> SpellEntry {
     SpellEntry {
         spell_id: w.spell_id,
@@ -83,7 +89,7 @@ fn wire_to_entry(w: &WireSpellSummary) -> SpellEntry {
         favorite: w.flags & FLAG_FAVORITE != 0,
         in_book: w.flags & FLAG_IN_BOOK != 0,
         is_shiny: w.flags & FLAG_SHINY != 0,
-        color_regions: w.color_ids.map(|id| (id != 0).then_some(Swatch { id, color: None })),
+        color_regions: w.color_ids.map(|id| (id != 0).then_some(Swatch { id, color: stand::color_of(id).map(shown) })),
         lines: w.lines.clone(),
     }
 }
@@ -693,7 +699,7 @@ fn draw_held_pages(st: &mut State, pc: *mut c_void, list: &mut DrawList, vp: &[[
         .filter(|(i, e)| e.in_book || *i == st.model.selected || (at.turn < 1.0 && n > 1 && *i == (st.model.selected + n - 1) % n))
         .filter_map(|(_, e)| Some((e.spell_id, resolve_entry_portrait(e, st.paths.get(&e.spell_id).map(String::as_str))?)))
         .collect();
-    st.model.stand = st.model.entries.get(st.model.selected).and_then(|e| st.stand.picture(pc, e.spell_id, st.paths.get(&e.spell_id)?));
+    st.model.stand = st.model.entries.get(st.model.selected).and_then(|e| st.stand.picture(pc, e.spell_id, st.paths.get(&e.spell_id)?, e.color_regions.map(|c| c.map_or(0, |c| c.id))));
     let start = list.cmds.len();
     draw_pages(list, &st.model, [left, right]);
     // The writing comes up as the covers part.
