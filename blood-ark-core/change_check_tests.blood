@@ -1,0 +1,81 @@
+namespace blood_ark_core
+
+priv fn fact(field: str, value: str) -> Fact { Fact { field: field.clone(), value: value.clone() } }
+
+priv fn argent() -> Thing {
+    Thing { id: "dino 96253518 136062440", kind: .Creature, name: "Argentavis", class_name: "Argent_Character_BP_C", holder: "", place: "",
+        facts: [fact("TamedName", "Birdie"), fact("bIsFemale", "true"), fact("CustomColors[2]", "14")] }
+}
+
+priv fn saddle(id: str) -> Thing {
+    Thing { id: "item $id", kind: .Item, name: "Argentavis Saddle", class_name: "PrimalItemArmor_ArgentavisSaddle_C", holder: argent().id, place: "worn",
+        facts: [fact("ItemID", id), fact("ItemRating", "3.5"), fact("ItemDurability", "0.75"), fact("ItemQualityIndex", "2")] }
+}
+
+priv fn says(change: str, thing: str, whose: str, field: str) -> Said {
+    Said { change: change.clone(), thing: thing.clone(), whose: whose.clone(), fields: if field.is_empty() { [] } else { [field.clone()] }, most: 1, because: "It says so.", back_with: "" }
+}
+
+test "a saddle that does not come back is told in plain words" {
+    let changes = changes_between(WorldView { things: [argent(), saddle("7")] }, WorldView { things: [argent()] })
+    let v = judge(changes, SaidAction { name: "Store and place a dino", says: [] })
+    assert v.report("Store and place a dino") == "Store and place a dino does 1 thing the mod does not say:\n  - Argentavis's Argentavis Saddle is gone. It was worn.\n"
+}
+
+test "a saddle made again under a new number is the same saddle, and any value it lost shows" {
+    let again = saddle("9")
+    again.facts[2] = fact("ItemDurability", "1")
+    let changes = changes_between(WorldView { things: [argent(), saddle("7")] }, WorldView { things: [argent(), move again] })
+    assert changes.len() == 2
+    assert changes[0].sentence() == "Argentavis's Argentavis Saddle: item id went from 7 to 9."
+    assert changes[1].sentence() == "Argentavis's Argentavis Saddle: item durability went from 0.75 to 1."
+}
+
+test "a copy is a copy, with the old number or a new one" {
+    let world = WorldView { things: [argent(), saddle("7")] }
+    let same = changes_between(world, WorldView { things: [argent(), saddle("7"), saddle("7")] })
+    assert same.len() == 1 && same[0].what == .Twice
+    let renumbered = Thing { id: "dino 1 2", ..argent() }
+    renumbered.facts.push(fact("a", "1"))
+    renumbered.facts.push(fact("b", "1"))
+    let first = argent()
+    first.facts.push(fact("a", "1"))
+    first.facts.push(fact("b", "1"))
+    let two = changes_between(WorldView { things: [first.clone()] }, WorldView { things: [move first, move renumbered] })
+    assert two.len() == 1 && two[0].what == .Twice
+}
+
+test "what the mod says covers that and nothing beside it" {
+    let world = WorldView { things: [argent(), saddle("7")] }
+    let after_ = WorldView { things: [argent(), saddle("7")] }
+    after_.things[1].holder = ""
+    after_.things[1].place = ""
+    after_.things[0].facts[2] = fact("CustomColors[2]", "0")
+    let changes = changes_between(world, after_)
+    assert changes.len() == 2
+    let one = judge(changes, SaidAction { name: "Drop", says: [says("moved", "item", "creature", "")] })
+    assert one.unsaid.len() == 1 && one.unsaid[0].sentence() == "Argentavis: custom colors 2 went from 14 to 0."
+    let both = judge(changes, SaidAction { name: "Drop", says: [says("moved", "item", "creature", ""), says("changed", "creature", "", "CustomColors"), says("gone", "tribe", "", "")] })
+    assert both.unsaid.is_empty() && both.unseen.len() == 1
+}
+
+test "words too wide to mean anything are refused" {
+    let out = faults_in([SaidAction { name: "Store", says: [says("changed", "creature", "", ""), Said { back_with: "Place", ..says("gone", "creature", "", "") }] }])
+    assert out.len() == 2
+    assert out[1] == "\"Store\" says something is gone until \"Place\", and the mod has no such action."
+}
+
+test "a promise about what is carried does not cover what is worn" {
+    let worn = Change { what: .Gone, kind: .Item, name: "Argentavis Saddle", class_name: "S_C", whose: "Argentavis", whose_kind: .Creature, field: "", before: "worn", after: "" }
+    let carried = Said { place: "carried", most: 0, ..says("gone", "item", "creature", "") }
+    assert judge([worn.clone()], SaidAction { name: "Store", says: [carried.clone()] }).unsaid.len() == 1
+    assert judge([Change { before: "carried", ..worn.clone() }], SaidAction { name: "Store", says: [carried.clone()] }).unsaid.is_empty()
+    assert faults_in([SaidAction { name: "Store", says: [Said { place: "", ..carried.clone() }] }]).len() == 1
+}
+
+test "a number that may move a little may not move a lot" {
+    let wait_ = Change { what: .Changed, kind: .Creature, name: "Rex", class_name: "Rex_C", whose: "", whose_kind: .Other, field: "NextAllowedMatingTime", before: "1000.0", after: "1001.5" }
+    let kept = Said { by: 2.0, ..says("changed", "creature", "", "NextAllowedMatingTime") }
+    assert judge([wait_.clone()], SaidAction { name: "Place", says: [kept.clone()] }).unsaid.is_empty()
+    assert judge([Change { after: "65800.0", ..wait_.clone() }], SaidAction { name: "Place", says: [kept.clone()] }).unsaid.len() == 1
+}

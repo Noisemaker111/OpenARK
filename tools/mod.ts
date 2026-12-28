@@ -28,6 +28,8 @@
 //          client/server `arkmods` verbs, checked against ShooterGame(Server).pdb.
 //       2. The pure Rust tests a mod's logic lives in: client UI (ark-ui) and server-side mod
 //          logic (livemods' pure halves). Incremental, unoptimized, no game. `--api`: step 1 only.
+//       3. Everything the server's mods can be asked to do, done in a small real world: fails when
+//          something is lost, changed or copied that the mod does not say (docs/mod-check.md).
 //   openark mod
 //       Print the loop: what each step proves and what still needs the real game.
 //
@@ -1285,9 +1287,13 @@ async function check(a: ModArgs): Promise<number> {
   const crossResult = dirtyCross.length
     ? await runDevCheck({ ...planDevChecks(dirtyCross, { filter: a.filter }), runApi: false, runHygiene: false, runPerf: false })
     : null;
-  const ok = b.ok && results.every((r) => r.ok) && apiReport.ok && (perfReport?.ok ?? true) && (crossResult?.ok ?? true);
+  // The server's library is a Linux one, and what it does is only known by running it.
+  const does = b.ok && crates.includes("livemods") && process.platform === "linux"
+    ? run("bash", [path.join(root, "tools/mod-check.sh")])
+    : null;
+  const ok = (does?.ok ?? true) && b.ok && results.every((r) => r.ok) && apiReport.ok && (perfReport?.ok ?? true) && (crossResult?.ok ?? true);
   const totalMs = Math.round(performance.now() - t0);
-  if (a.json) console.log(JSON.stringify({ ok, api: apiReport, ...(perfReport ? { perf: perfReport } : {}), build_ms: b.ms, total_ms: totalMs, results, ...(crossResult ? { cross: crossResult } : {}) }, null, 2));
+  if (a.json) console.log(JSON.stringify({ ok, api: apiReport, ...(perfReport ? { perf: perfReport } : {}), build_ms: b.ms, total_ms: totalMs, results, ...(does ? { does } : {}), ...(crossResult ? { cross: crossResult } : {}) }, null, 2));
   else {
     printApi(apiReport);
     if (perfReport) {
@@ -1299,6 +1305,7 @@ async function check(a: ModArgs): Promise<number> {
       console.log(`${r.ok ? "ok  " : "FAIL"} ${r.crate.padEnd(10)} ${r.passed} passed, ${r.failed} failed (${r.ms} ms)`);
       if (r.failures) console.log(r.failures);
     }
+    if (does) console.log(`${does.ok ? "ok  " : "FAIL"} what the mods do (${does.ms} ms)\n${does.out.trim()}`);
     if (crossResult) {
       for (const s of crossResult.steps) {
         const tag = s.ok ? "ok  " : "FAIL";
