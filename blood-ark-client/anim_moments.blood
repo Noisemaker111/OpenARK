@@ -72,6 +72,8 @@ pub struct AnimPicture {
     pub montage: bool = false
     /// It is added to what is shown without it.
     pub adds: bool = false
+    /// And turns the bones as the body sees them, not each on its parent.
+    pub adds_in_body: bool = false
     pub long: f32 = 0.0f32
     pub rate: f32 = 1.0f32
     pub moments: Vec<AnimMoment> = []
@@ -86,6 +88,8 @@ pub struct AnimPicture {
     pub stays: bool = false
     /// It moves the one who plays it.
     pub carries: bool = false
+    /// Where it holds the first bone of whoever it moves.
+    pub hold: AnimHold = AnimHold {}
 }
 
 /// ARK puts the moments and the branches in order when it loads them.
