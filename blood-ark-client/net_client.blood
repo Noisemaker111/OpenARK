@@ -810,7 +810,7 @@ priv fn read_inventory_subobject_props(
     decoded
 }
 
-@derive(Copy, Eq, Show)
+@derive(Eq, Show)
 priv struct CharacterVitalsUpdate {
     priv has_hp: bool
     priv hp: f32
@@ -834,21 +834,23 @@ priv struct CharacterVitalsUpdate {
     priv has_saddle: bool
     priv has_pitch: bool
     priv pitch_deg: f32
+    /// Starts as what was known of it.
+    priv who: CreatureWho
 }
 
 /// Empty RepLayout vitals accumulator for `AShooterCharacter` & `APrimalDinoCharacter` handles.
 /// @derived ShooterGameServer.pdb APrimalDinoCharacter::GetLifetimeReplicatedProps (handles 15, 18, 49, 52, 57-60, 77, 108, 110, 120)
-priv fn CharacterVitalsUpdate.empty() -> CharacterVitalsUpdate {
+fn CharacterVitalsUpdate.empty() -> CharacterVitalsUpdate {
     CharacterVitalsUpdate {
         has_hp: false, hp: 0.0f32, has_max_hp: false, max_hp: 0.0f32, has_dead: false, is_dead: false,
         has_sleep: false, is_sleeping: false, has_torpor: false, torpor: 0.0f32, has_max_torpor: false, max_torpor: 0.0f32,
         has_tame: false, tame_affinity: 0.0f32, has_req_tame: false, req_tame_affinity: 0.0f32,
         has_team: false, is_tamed: false, has_saddle_upd: false, has_saddle: false,
-        has_pitch: false, pitch_deg: 0.0f32,
+        has_pitch: false, pitch_deg: 0.0f32, who: CreatureWho {},
     }
 }
 
-priv fn read_character_actor_props(
+fn read_character_actor_props(
     mut r: ClientBitReader,
     buf: [u8],
     actor_id: u32,
@@ -886,7 +888,7 @@ priv fn read_character_actor_props(
             let _ = read_net_name_c(mut r, buf)?
         } else if h == 15u32 {
             let team = r.read_i32(buf)?
-            out_vitals.has_team = true; out_vitals.is_tamed = team >= 50000i32
+            out_vitals.has_team = true; out_vitals.is_tamed = team >= 50000i32; out_vitals.who.team = team
         } else if h == 18u32 {
             // @derived ShooterGameServer.pdb APawn::RemoteViewPitch (FRotator::DecompressAxisFromByte)
             let raw_p = r.read_u8(buf)?
@@ -928,7 +930,7 @@ priv fn read_character_actor_props(
             out_vitals.has_req_tame = true; out_vitals.req_tame_affinity = r.read_f32(buf)?
         } else if h == 110u32 {
             out_vitals.has_tame = true; out_vitals.tame_affinity = r.read_f32(buf)?
-        } else {
+        } else if is_player || !read_creature_prop(mut r, buf, h, mut out_vitals.who)? {
             break
         }
         decoded += 1u64
@@ -1153,15 +1155,10 @@ pub struct ClientBunch {
     pub has_must_be_mapped_guids: bool
     pub num_bits: u64
     pub data: Vec<u8>
-}
-
-priv struct ClientPartialAssembly {
-    priv ch_index: u32
-    priv ch_type: u32
-    priv open: bool
-    priv has_guids: bool
-    priv has_must_be_mapped_guids: bool
-    priv bits: ClientBitWriter
+    /// Closed because it fell asleep: what it carried stays.
+    pub dormant: bool = false
+    /// It carries names for later and nothing else.
+    pub names_only: bool = false
 }
 
 pub struct ClientNetConn {
@@ -1169,7 +1166,7 @@ pub struct ClientNetConn {
     pub out_reliable_seq: i32
     pub pending_acks: Vec<i32>
     priv out_channel_seq: Map<u32, i32>
-    priv partials: Map<u32, ClientPartialAssembly>
+    channels_in: ChannelsIn
 }
 
 pub fn ClientNetConn.new() -> ClientNetConn {
@@ -1178,7 +1175,7 @@ pub fn ClientNetConn.new() -> ClientNetConn {
         out_reliable_seq: 0i32,
         pending_acks: Vec.new<i32>(),
         out_channel_seq: Map.new<u32, i32>(),
-        partials: Map.new<u32, ClientPartialAssembly>(),
+        channels_in: ChannelsIn.new(),
     }
 }
 
@@ -1549,6 +1546,7 @@ pub fn decode_actor_channel_bunch_full_into(
 
     if b.has_guids {
         let _ = read_netguid_export_block_c(mut r, buf, mut guid_cache)?
+        if b.names_only { return (spawns, sub_props, dino_updates, struct_updates) }
     }
     if b.has_must_be_mapped_guids {
         let cnt = r.read_u16(buf)?.to_u64()
@@ -1558,7 +1556,7 @@ pub fn decode_actor_channel_bunch_full_into(
     }
 
     let actor_guid = channel_actors.lookup(b.ch_index) ?? 0u32
-    let is_structure_ch = structures.contains(actor_guid) || (!b.open && b.ch_index >= CLIENT_CH_FIRST_STRUCTURE && !actors.contains(actor_guid))
+    let is_structure_ch = structures.contains(actor_guid) || (!b.open && b.ch_index >= CLIENT_CH_FIRST_STRUCTURE && !channel_actors.contains(b.ch_index))
     if b.open {
         let ag = read_object_ref_depth_c(mut r, buf, 0u32)?
         actor_guid = ag
@@ -1732,9 +1730,11 @@ pub fn decode_actor_channel_bunch_full_into(
         } else if (actors.contains(actor_guid) || (b.ch_index >= CLIENT_CH_FIRST_DINO && b.ch_index < CLIENT_CH_FOLIAGE_MANAGER)) && is_actor {
             let mv: Option<ReplicatedActorState> = .None
             let vit = CharacterVitalsUpdate.empty()
+            if rpc_events.creatures.lookup(actor_guid) is .Some(known) { vit.who = known.clone() }
             let _ = read_character_actor_props(mut pr, pbuf, actor_guid, false, mut player_status, mut mv, mut vit) catch {
                 ClientNetError { .. } => 0u64
             }
+            rpc_events.creatures.insert(actor_guid, vit.who.clone())
             let any_vit = vit.has_hp || vit.has_max_hp || vit.has_dead || vit.has_sleep || vit.has_torpor || vit.has_max_torpor || vit.has_tame || vit.has_req_tame || vit.has_team || vit.has_saddle_upd || vit.has_pitch
             if mv.is_some() || any_vit {
                 let prev = actors.lookup(actor_guid) ?? ReplicatedActorState {
@@ -1765,6 +1765,12 @@ pub fn decode_actor_channel_bunch_full_into(
                 actors.insert(actor_guid, merged)
                 dino_channels.insert(actor_guid, b.ch_index)
                 dino_updates += 1u64
+            }
+        } else if actor_guid != 0u32 && actor_guid == rpc_events.held_weapon_guid && is_actor {
+            let item = read_weapon_item(mut pr, pbuf) catch { ClientNetError { .. } => .None }
+            if item is .Some((class, id1, id2)) {
+                rpc_events.held_item_class = guid_cache.full_path(class)
+                rpc_events.held_item = (id1, id2)
             }
         } else if b.ch_index == CLIENT_CH_GAME_STATE && is_actor {
             let _ = read_game_state_props(mut pr, pbuf, mut server_day_time_secs, mut rpc_events) catch {
@@ -1935,6 +1941,7 @@ pub fn LiveUdpSession.poll(mut sess: LiveUdpSession, max_packets: u64) -> u64 ne
                     sess.rep_updates_total += spawns + sub_props + dino_upd + struct_upd
                     applied += spawns + sub_props + dino_upd + struct_upd
                 }
+                if b.close { sess.channel_closed(b) }
             }
         }
     }

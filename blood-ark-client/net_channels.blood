@@ -1,0 +1,155 @@
+/// What a channel does with the bunches the server sends on it: each reliable one once and in order, split ones put back
+/// together, and what a closed channel carried gone from the world.
+namespace blood_ark_client
+
+/// A bunch as its packet carries it.
+pub struct RawBunch {
+    pub whole: ClientBunch
+    pub seq: i32
+    pub reliable: bool
+    pub partial: bool
+    pub partial_initial: bool
+    pub partial_final: bool
+}
+
+/// The parts of a split bunch so far.
+pub struct PartialBunch { priv whole: ClientBunch, priv bits: ClientBitWriter, priv seq: i32, priv reliable: bool }
+
+pub struct ChannelsIn {
+    /// The last reliable bunch taken from each channel.
+    priv reliable: Map<u32, i32>
+    /// Reliable bunches that came before one still missing.
+    priv waiting: Map<u32, Vec<RawBunch>>
+    priv partials: Map<u32, PartialBunch>
+}
+
+pub fn ChannelsIn.new() -> ChannelsIn {
+    ChannelsIn { reliable: Map.new<u32, i32>(), waiting: Map.new<u32, Vec<RawBunch>>(), partials: Map.new<u32, PartialBunch>() }
+}
+
+/// The names in a part of a split bunch, which are read at once and are no part of what it says.
+priv fn names_of(b: ClientBunch) -> ClientBunch {
+    ClientBunch { ch_index: b.ch_index, ch_type: b.ch_type, open: false, close: false, has_guids: true, has_must_be_mapped_guids: false, num_bits: b.num_bits, data: b.data.clone(), names_only: true }
+}
+
+/// Takes in one bunch; `out` gets what can be read now.
+/// @derived ShooterGame.pdb UNetConnection::ReceivedPacket, UChannel::ReceivedRawBunch
+pub fn ChannelsIn.take(mut c: ChannelsIn, move raw: RawBunch, mut out: Vec<ClientBunch>) {
+    let b = move raw
+    let ch = b.whole.ch_index
+    if b.reliable {
+        let last = c.reliable.lookup(ch) ?? 0i32
+        // The sequence number comes shortened: it is the nearest one to the last.
+        let half = (NET_MAX_CH_SEQ / 2u32).to_i32()
+        let whole = NET_MAX_CH_SEQ.to_i32()
+        b.seq = last + ((((b.seq - last + half) % whole) + whole) % whole) - half
+        if b.seq <= last { return }
+        if b.seq > last + 1i32 {
+            if b.whole.has_guids { out.push(names_of(b.whole)) }
+            let waiting = c.waiting.remove(ch) ?? Vec.new<RawBunch>()
+            let known = for i in 0..waiting.len() { if waiting[i].seq == b.seq { break true } } else { false }
+            if !known { waiting.push(move b) }
+            c.waiting.insert(ch, move waiting)
+            return
+        }
+    }
+    c.next(move b, mut out)
+    if c.waiting.remove(ch) is .Some(held) {
+        let waiting = move held
+        let more = true
+        while more {
+            let want = (c.reliable.lookup(ch) ?? 0i32) + 1i32
+            let left = Vec.new<RawBunch>()
+            let found = false
+            for i in 0..waiting.len() {
+                if waiting[i].seq == want { found = true; c.next(waiting[i].clone(), mut out) } else { left.push(waiting[i].clone()) }
+            }
+            waiting = move left
+            more = found && !waiting.is_empty()
+        }
+        if !waiting.is_empty() { c.waiting.insert(ch, move waiting) }
+    }
+}
+
+/// The next bunch of its channel, on its own or as a part of a split one.
+/// @derived ShooterGame.pdb UChannel::ReceivedNextBunch
+priv fn ChannelsIn.next(mut c: ChannelsIn, move raw: RawBunch, mut out: Vec<ClientBunch>) {
+    let b = move raw
+    let ch = b.whole.ch_index
+    if b.reliable { c.reliable.insert(ch, b.seq) }
+    if !b.partial { out.push(b.whole.clone()); return }
+    if b.whole.has_guids { out.push(names_of(b.whole)) }
+    let so_far = c.partials.remove(ch)
+    let part = if b.partial_initial {
+        if so_far is .Some(p) && p.reliable && !b.reliable { c.partials.insert(ch, p.clone()); return }
+        PartialBunch { whole: ClientBunch { ch_index: ch, ch_type: b.whole.ch_type, open: b.whole.open, close: false, has_guids: false, has_must_be_mapped_guids: false, num_bits: 0u64, data: Vec.new<u8>() }, bits: ClientBitWriter.new(), seq: b.seq, reliable: b.reliable }
+    } else {
+        let .Some(p) = so_far else { return }
+        if p.reliable && !b.reliable { c.partials.insert(ch, p.clone()); return }
+        if p.reliable != b.reliable || (p.seq + 1i32 - b.seq) % NET_MAX_CH_SEQ.to_i32() != 0i32 { return }
+        let grown = p.clone()
+        grown.seq = b.seq
+        grown
+    }
+    if !b.whole.has_guids { part.bits.write_bits(b.whole.data.view_of(), b.whole.num_bits) }
+    part.whole.has_must_be_mapped_guids = part.whole.has_must_be_mapped_guids || b.whole.has_must_be_mapped_guids
+    if !b.partial_final { c.partials.insert(ch, move part); return }
+    let whole = part.whole.clone()
+    whole.close = b.whole.close
+    whole.dormant = b.whole.dormant
+    whole.num_bits = part.bits.num_bits
+    whole.data = part.bits.buf.clone()
+    out.push(move whole)
+}
+
+/// The server closed a channel: what it carried is gone, unless it only fell asleep.
+/// @derived ShooterGame.pdb UActorChannel::CleanUp
+fn LiveUdpSession.channel_closed(mut sess: LiveUdpSession, b: ClientBunch) {
+    let .Some(guid) = sess.channel_actors.remove(b.ch_index) else { return }
+    if b.dormant || guid == 0u32 { return }
+    let _ = sess.actors.remove(guid)
+    let _ = sess.structures.remove(guid)
+    let _ = sess.dino_channels.remove(guid)
+    let _ = sess.rpc_events.creatures.remove(guid)
+    if guid == sess.rpc_events.held_weapon_guid {
+        sess.rpc_events.held_weapon_ch = 0u32
+        sess.rpc_events.held_weapon_guid = 0u32
+        sess.rpc_events.held_weapon_arch = ""
+        sess.rpc_events.held_item_class = ""
+        sess.rpc_events.held_item = (0u32, 0u32)
+    }
+}
+
+priv fn raw_of(seq: i32, byte: u8, part: bool, first: bool, last: bool, names: bool) -> RawBunch {
+    RawBunch {
+        whole: ClientBunch { ch_index: 9u32, ch_type: NET_CH_ACTOR, open: first, close: false, has_guids: names, has_must_be_mapped_guids: false, num_bits: 8u64, data: [byte].to_vec() },
+        seq, reliable: true, partial: part, partial_initial: part && first, partial_final: part && last,
+    }
+}
+
+test "reliable bunches come once and in order, however their packets came" {
+    let c = ChannelsIn.new()
+    let out = Vec.new<ClientBunch>()
+    for s in [2i32, 3i32, 1i32, 2i32, 4i32] { c.take(raw_of(s, s.to_u8(), false, false, true, false), mut out) }
+    assert out.len() == 4u64
+    for i in 0..out.len() { assert out[i].data[0].to_u64() == i + 1u64 }
+}
+
+test "a split bunch is whole again, with the names in any number of parts read on their own" {
+    let c = ChannelsIn.new()
+    let out = Vec.new<ClientBunch>()
+    c.take(raw_of(1i32, 11u8, true, true, false, true), mut out)
+    c.take(raw_of(3i32, 33u8, true, false, false, false), mut out)
+    c.take(raw_of(2i32, 22u8, true, false, false, true), mut out)
+    c.take(raw_of(4i32, 44u8, true, false, true, false), mut out)
+    let names = 0u64
+    let said = Vec.new<u8>()
+    let opened = false
+    for i in 0..out.len() {
+        if out[i].names_only { names += 1u64; continue }
+        opened = out[i].open
+        for k in 0..out[i].data.len() { said.push(out[i].data[k]) }
+    }
+    assert names == 2u64 && opened
+    assert said.len() == 2u64 && said[0] == 33u8 && said[1] == 44u8
+}

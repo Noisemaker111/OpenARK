@@ -1,0 +1,251 @@
+/// What the two open pages of a held book show: the dino on the left, its numbers on the right and a box along the bottom
+/// for each dino the book carries. All three books are old paper from ARK's explorer notes, written in ink.
+///
+/// Each page is laid out on `PAGE_W` by `PAGE_H` and is a list of marks, a line of text each, in the order they are laid
+/// on it. Whoever loaded the mod puts them on the paper of the book in the survivor's hands, so they lean and turn with it:
+///   wash x y w h rrggbb a rrggbb a down|across       a box, its colour running from one edge to the other
+///   picture x y w h u0 v0 u1 v1 rrggbb a <path>      a texture or the part of it, tinted; `icon:<class>` is a species' own
+///   text x y size rrggbb a left|middle|right title|label|value <words>    one line of ARK's lettering, its middle at y
+namespace dino_books
+
+pub const PAGE_W: f64 = 600.0
+pub const PAGE_H: f64 = 800.0
+
+/// A colour as sRGB, and how solid.
+@derive(Copy)
+priv struct Ink { rgb: u32, a: f64 }
+priv const INK: Ink = Ink { rgb: 0x2A1B10, a: 1.0 }
+priv const INK_SOFT: Ink = Ink { rgb: 0x55402A, a: 1.0 }
+priv const WHITE: Ink = Ink { rgb: 0xFFFFFF, a: 1.0 }
+priv fn ink(rgb: u32, a: f64) -> Ink { Ink { rgb, a } }
+
+/// The clean, aged part of the explorer note's paper.
+priv const PAPER: str = "/Game/PrimalEarth/CoreBlueprints/DinoEntries/Dossiers/ExplorerNote_Helena_15"
+priv const PAPER_UV: [f64; 4] = [0.715, 0.56, 0.875, 0.91]
+
+/// The least height a row reads at on its own, and the height of one of two to a row.
+priv const ROW: f64 = 44.0
+priv const CELL: f64 = 52.0
+/// A stat bar and the gap under it.
+priv const GAUGE: f64 = 36.0
+
+/// The dull ink a stat's bar is washed with, light enough to write over.
+priv const WASHES: [(str, u32); 7] = [
+    ("Health", 0xA8523C), ("Stamina", 0x5F8079), ("Food", 0xB08444), ("Torpor", 0x7D5E7A), ("Weight", 0x8A6E4B), ("Oxygen", 0x66819A), ("Melee", 0x94452F),
+]
+priv fn wash_of(label: str) -> Ink {
+    for (name, rgb) in WASHES { if name == label { return ink(rgb, 0.62) } }
+    ink(0x6F7F4E, 0.62)
+}
+
+priv struct Sheet { marks: Vec<str> }
+
+priv fn hex(v: u32) -> str {
+    let out = ""
+    for k in 0..6u32 {
+        let d = ((v >> (20 - k * 4)) & 15).to_u64()
+        out = "$out${"0123456789ABCDEF"[d..d + 1]}"
+    }
+    out
+}
+priv fn of(c: Ink) -> str { "${hex(c.rgb)} ${fixed(c.a, 2)}" }
+priv fn box_of(r: [f64; 4]) -> str { "${fixed(r[0], 1)} ${fixed(r[1], 1)} ${fixed(r[2], 1)} ${fixed(r[3], 1)}" }
+
+priv fn Sheet.wash(mut s: Sheet, r: [f64; 4], from: Ink, to: Ink, down: bool) { s.marks.push("wash ${box_of(r)} ${of(from)} ${of(to)} ${if down { "down" } else { "across" }}") }
+priv fn Sheet.fill(mut s: Sheet, r: [f64; 4], c: Ink) { s.wash(r, c, c, true) }
+priv fn Sheet.picture(mut s: Sheet, r: [f64; 4], uv: [f64; 4], tint: Ink, path: str) {
+    s.marks.push("picture ${box_of(r)} ${fixed(uv[0], 3)} ${fixed(uv[1], 3)} ${fixed(uv[2], 3)} ${fixed(uv[3], 3)} ${of(tint)} $path")
+}
+priv fn Sheet.text(mut s: Sheet, x: f64, y: f64, size: f64, c: Ink, side: str, letter: str, words: str) {
+    if !words.is_empty() { s.marks.push("text ${fixed(x, 1)} ${fixed(y, 1)} ${fixed(size, 1)} ${of(c)} $side $letter $words") }
+}
+/// An inked frame.
+priv fn Sheet.frame(mut s: Sheet, r: [f64; 4], t: f64, c: Ink) {
+    s.fill([r[0], r[1], r[2], t], c)
+    s.fill([r[0], r[1] + r[3] - t, r[2], t], c)
+    s.fill([r[0], r[1], t, r[3]], c)
+    s.fill([r[0] + r[2] - t, r[1], t, r[3]], c)
+}
+
+/// The paper itself: the better books' is paler.
+priv fn Sheet.new(tier: u8, left: bool) -> Sheet {
+    let s = Sheet { marks: Vec.new<str>() }
+    // The left page is the same paper turned over, so the two do not repeat each other.
+    let uv = if left { [PAPER_UV[2], PAPER_UV[1], PAPER_UV[0], PAPER_UV[3]] } else { PAPER_UV }
+    s.picture([0.0, 0.0, PAGE_W, PAGE_H], uv, ink(if tier <= 1 { 0xE4D2AE } else if tier == 2 { 0xEAE0C4 } else { 0xF2EADA }, 1.0), PAPER)
+    // Years of thumbs: the edges have browned.
+    let (dark, clear) = (ink(0x5A3B1C, 0.3), ink(0x5A3B1C, 0.0))
+    s.wash([0.0, 0.0, PAGE_W, 34.0], dark, clear, true)
+    s.wash([0.0, PAGE_H - 34.0, PAGE_W, 34.0], clear, dark, true)
+    // And the page dips into the spine.
+    let (near, far) = (ink(0, 0.38), ink(0, 0.0))
+    if left {
+        s.wash([0.0, 0.0, 34.0, PAGE_H], dark, clear, false)
+        s.wash([PAGE_W - 60.0, 0.0, 60.0, PAGE_H], far, near, false)
+    } else {
+        s.wash([PAGE_W - 34.0, 0.0, 34.0, PAGE_H], clear, dark, false)
+        s.wash([0.0, 0.0, 60.0, PAGE_H], near, far, false)
+    }
+    s
+}
+
+/// A stat as a bar ruled in ink and washed with colour, its name and number written on it.
+priv fn Sheet.bar(mut s: Sheet, r: [f64; 4], label: str, value: str, cur: f64, max: f64) {
+    s.fill(r, ink(0x6B5236, 0.14))
+    let part = if max > 0.0 { std.f64.clamp(cur / max, 0.0, 1.0) } else { 0.0 }
+    if part > 0.0 { s.fill([r[0], r[1], r[2] * part, r[3]], wash_of(label)) }
+    s.frame(r, 2.0, ink(0x2A1B10, 0.8))
+    let size = r[3] * 0.64
+    s.text(r[0] + 10.0, r[1] + r[3] * 0.5, size, INK, "left", "label", label)
+    s.text(r[0] + r[2] - 10.0, r[1] + r[3] * 0.5, size, INK, "right", "value", value)
+}
+
+/// Bars from `y` down, then the rest written as rows in the height down to `end`; a book that says more than fits a row
+/// each writes them two to a row.
+priv fn Sheet.lines(mut s: Sheet, from: f64, end: f64, lines: [Line]) {
+    let y = from
+    let rows = 0u64
+    for i in 0..lines.len() {
+        let .Some((cur, max)) = lines[i].gauge else { rows += 1; continue }
+        s.bar([48.0, y, PAGE_W - 96.0, GAUGE - 6.0], lines[i].label, lines[i].value, cur, max)
+        y += GAUGE
+    }
+    if rows == 0 { return }
+    y += 6.0
+    let room = end - y
+    let rule = ink(0x2A1B10, 0.25)
+    let single = room / rows.to_f64() >= ROW
+    let down = if single { rows } else { (rows + 1) / 2 }
+    let step = std.f64.min(room / down.to_f64(), if single { 54.0 } else { CELL })
+    let n = 0u64
+    for i in 0..lines.len() {
+        if lines[i].gauge.is_some() { continue }
+        let top = y + (n % down).to_f64() * step
+        if single {
+            let size = std.f64.min(step * 0.55, 26.0)
+            s.text(48.0, top + step * 0.45, size, INK_SOFT, "left", "label", lines[i].label)
+            s.text(PAGE_W - 48.0, top + step * 0.45, size, INK, "right", "value", lines[i].value)
+            s.fill([48.0, top + step - 3.0, PAGE_W - 96.0, 1.5], rule)
+        } else {
+            let x = 48.0 + (n / down).to_f64() * 260.0
+            s.text(x, top + step * 0.27, step * 0.38, INK_SOFT, "left", "label", lines[i].label)
+            s.text(x, top + step * 0.68, step * 0.46, INK, "left", "value", lines[i].value)
+            s.fill([x, top + step - 3.0, 244.0, 1.5], rule)
+        }
+        n += 1
+    }
+}
+
+/// The species' own picture, inked: its symbol.
+priv fn Sheet.symbol(mut s: Sheet, r: [f64; 4], p: Page, strength: f64) { s.picture(r, [0.0, 0.0, 1.0, 1.0], ink(0x2A1B10, strength), "icon:${if p.species_path.is_empty() { p.species_class } else { p.species_path }}") }
+
+/// One box for each dino the book carries, with its picture, the shown one in the middle; above them the key that moves
+/// the row on, and how to set the middle one down.
+priv fn Sheet.boxes(mut s: Sheet, pages: [Page], at: u64, slots: u64) {
+    let cap = std.num.max(slots, 1)
+    let carried = Vec.new<u64>()
+    for i in 0..pages.len() { if pages[i].carried() { carried.push(i) } }
+    // The shown dino's own box, or for one the book does not carry the box it would go in.
+    let focus = for k in 0..carried.len() { if carried[k] == at { break k } } else { std.num.min(carried.len(), cap - 1) }
+    let shown = at < pages.len()
+    let held = shown && pages[at].carried()
+    let mid = cap / 2
+    let step = (PAGE_W - 56.0) / cap.to_f64()
+    let side = step - 8.0
+    let top = 612.0
+    for slot in 0..cap {
+        let selected = slot == mid
+        let grow = if selected { 6.0 } else { 0.0 }
+        let r = [28.0 + slot.to_f64() * step + 4.0 - grow * 0.5, top - grow, side + grow, side + grow]
+        s.fill(r, ink(0x6B5236, if selected { 0.26 } else { 0.12 }))
+        s.frame(r, if selected { 4.0 } else { 2.0 }, ink(0x2A1B10, if selected { 1.0 } else { 0.65 }))
+        let which = (focus + slot + cap - mid) % cap
+        if which < carried.len() { s.symbol([r[0] + 6.0, r[1] + 6.0, r[2] - 12.0, r[3] - 12.0], pages[carried[which]], 0.95) }
+    }
+    if pages.len() > 1 {
+        // R, and an arrow to the right of it.
+        let y = top - 50.0
+        let x = PAGE_W * 0.5 - 46.0
+        s.frame([x, y, 39.0, 34.0], 3.0, INK)
+        s.text(x + 19.5, y + 17.0, 22.0, INK, "middle", "label", "R")
+        s.fill([x + 47.0, y + 14.0, 38.0, 6.0], INK)
+        for i in 0..12u64 {
+            let half = 13.0 - i.to_f64()
+            s.fill([x + 85.0 + i.to_f64() * 1.5, y + 17.0 - half, 1.5, half * 2.0], INK)
+        }
+    }
+    let say = if held { "Right Click to Place" } else if shown && carried.len() >= cap { "Clear a slot in your dino book" } else { "Left Click a tame to take it in" }
+    s.text(PAGE_W * 0.5, top + side + 46.0, if held { 40.0 } else { 30.0 }, INK, "middle", "title", say)
+}
+
+/// The left page: the dino at `at`, or that there is none yet.
+pub fn left_page(pages: [Page], at: u64, tier: u8) -> Vec<str> {
+    let s = Sheet.new(tier, true)
+    // Markers stuck in the top of the book. Only the dinos one has anything behind it yet.
+    let tab: [f64; 4] = [44.0, -34.0, 132.0, 50.0]
+    s.fill(tab, ink(0xB8925C, 1.0))
+    s.frame(tab, 2.0, ink(0x2A1B10, 0.8))
+    s.text(110.0, -12.0, 27.0, INK, "middle", "title", "DINOS")
+    if at >= pages.len() {
+        s.text(300.0, 340.0, 44.0, INK, "middle", "title", "NO DINOS YET")
+        return s.marks
+    }
+    let p = pages[at]
+    s.text(300.0, 66.0, 52.0, INK, "middle", "title", (if p.custom_name.trim().is_empty() { p.species_name } else { p.custom_name }).upper())
+    let sex = if p.flags & FLAG_FEMALE != 0 { "Female" } else { "Male" }
+    s.text(300.0, 116.0, 26.0, INK_SOFT, "middle", "label", "${p.species_name}  -  $sex  -  Level ${p.level}${if p.flags & FLAG_BABY != 0 { "  -  Baby" } else { "" }}")
+    s.fill([60.0, 142.0, 480.0, 2.0], ink(0x2A1B10, 0.5))
+    s.symbol([120.0, 180.0, 360.0, 360.0], p, 0.92)
+    // The six colour regions with their ARK colour numbers.
+    for i in 0..6u64 {
+        let x = 48.0 + i.to_f64() * 85.0
+        s.fill([x, 584.0, 79.0, 40.0], ink(0x2A1B10, 0.5))
+        if p.colors[i] == 0 { continue }
+        let digits = "00${p.colors[i]}"
+        s.text(x + 39.5, 604.0, 20.0, WHITE, "middle", "value", digits[digits.len() - 3..digits.len()])
+    }
+    s.text(300.0, 668.0, 27.0, INK, "middle", "label", if p.carried() { "Carried in this book" } else { "Learned" })
+    s.text(52.0, 748.0, 24.0, INK_SOFT, "left", "value", "${at + 1} / ${pages.len()}")
+    s.marks
+}
+
+/// The right page: what the holder's book says about it, and the boxes.
+pub fn right_page(pages: [Page], at: u64, tier: u8, slots: u64) -> Vec<str> {
+    let s = Sheet.new(tier, false)
+    if at < pages.len() { s.lines(26.0, 556.0, pages[at].lines) } else {
+        s.text(300.0, 250.0, 30.0, INK, "middle", "label", "Ping a creature with the book")
+        s.text(300.0, 296.0, 27.0, INK_SOFT, "middle", "label", "to learn it. Your tames")
+        s.text(300.0, 334.0, 27.0, INK_SOFT, "middle", "label", "are known already.")
+    }
+    s.boxes(pages, at, slots)
+    s.marks
+}
+
+/// How many of these marks write `words`.
+fn written(marks: [str], words: str) -> u64 {
+    let n = 0u64
+    for i in 0..marks.len() { if marks[i].starts_with("text ") && marks[i].ends_with(words) { n += 1 } }
+    n
+}
+
+test "the dino is on the left page and what its book says of it, and nothing else, on the right" {
+    let rex = Page { id: 7, species_class: "Rex_Character_BP_C", species_name: "Rex", custom_name: "Cinderjaw", level: 284, base_level: 254, flags: FLAG_IN_BOOK, colors: [22, 0, 0, 0, 0, 133], lines: decode_lines("Health=50 / 100=50,100~Eats=Prime Meat"), species_path: "" }
+    let left = left_page([rex.clone()], 0, 1)
+    assert written(left, " CINDERJAW") == 1 && written(left, " Rex  -  Male  -  Level 284") == 1 && written(left, " 022") == 1 && written(left, " 133") == 1
+    let right = right_page([rex], 0, 1, 3)
+    assert written(right, " Health") == 1 && written(right, " Prime Meat") == 1 && written(right, " Weight") == 0 && written(right, " Right Click to Place") == 1
+    assert right.contains("wash 48.0 26.0 252.0 30.0 A8523C 0.62 A8523C 0.62 down")
+    // One picture among three boxes, and no other dino to turn to.
+    let pictures = 0u64
+    for m in right { if m.contains("icon:") { pictures += 1 } }
+    assert pictures == 1 && written(right, " R") == 0
+}
+
+test "an empty book says how to fill it, and a full one that a slot must be cleared" {
+    assert written(left_page([], 0, 1), " NO DINOS YET") == 1 && written(right_page([], 0, 1, 3), " Left Click a tame to take it in") == 1
+    let one = Page { id: 1, species_class: "Dodo_Character_BP_C", species_name: "Dodo", custom_name: "", level: 5, base_level: 5, flags: FLAG_IN_BOOK, colors: [0, 0, 0, 0, 0, 0], lines: Vec.new<Line>(), species_path: "" }
+    let known = one.clone()
+    known.flags = 0
+    let right = right_page([one, known], 1, 1, 1)
+    assert written(right, " Clear a slot in your dino book") == 1 && written(right, " R") == 1
+}

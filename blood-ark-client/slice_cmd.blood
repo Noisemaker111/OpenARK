@@ -11,7 +11,6 @@ namespace blood_ark_client
 fn dispatch_slice_cmd(cmd: str, args: [str]) -> Option<u8> needs { std.sys.Env, std.sys.Fs, std.sys.Stdio, std.sys.Clock, std.sys.Net, ArkWgpuHost, WgpuFfi, ArkAudioHost } {
     if cmd == "slice" { return .Some(cmd_slice(parse_slice_args(args))) }
     if cmd == "slice-batch" { return .Some(cmd_slice_batch(args)) }
-    if cmd == "world" { return .Some(cmd_world(args)) }
     .None
 }
 

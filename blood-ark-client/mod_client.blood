@@ -1,0 +1,174 @@
+/// Mods inside this client: each one library, told of every line the server sends it, every key and click, and of time
+/// going by, asking back about what the survivor holds and sees (docs/blood-mods.md). A newer build saved over it takes
+/// its place at the next look.
+namespace blood_ark_client
+
+/// This program's own function, as an address a mod can call.
+pub extern service OwnCode {
+    @c_symbol("ark_client_mod_ask")
+    fn ask_at() -> std.ffi.CFn<ModAskCode>
+}
+@repr(C, nopad)
+@derive(Copy)
+pub struct ModAskCode { priv _b: u8 }
+
+/// The first thing where the survivor looks, and how far away it is.
+pub enum Aimed {
+    Creature { id: u64, away: f32 }
+    Ground { at: math.Vec3, up: math.Vec3, away: f32 }
+    Nothing
+}
+
+/// What a mod may ask about while it runs, and what it asked for.
+pub struct ModView {
+    /// The item in hand, by its class; empty for none.
+    pub hand: str
+    /// Looked up for a key or a click, not for every picture.
+    pub aimed: Aimed
+    pub feet: math.Vec3
+    pub yaw: f32
+    /// Lines for the server.
+    pub send: Vec<str>
+    /// What is on the pages in hand, and the remark under them.
+    pub shown: Vec<str>
+    pub book: str
+    pub sounds: Vec<str>
+    pub took: bool
+    /// What a mod asked for that this client has not got.
+    pub lacks: Vec<str>
+}
+
+pub fn ModView.new() -> ModView {
+    ModView {
+        hand: "", aimed: .Nothing, feet: math.Vec3.new(0.0f32, 0.0f32, 0.0f32), yaw: 0.0f32,
+        send: Vec.new<str>(), shown: Vec.new<str>(), book: "shut", sounds: Vec.new<str>(), took: false, lacks: Vec.new<str>(),
+    }
+}
+
+priv fn place_text(v: math.Vec3) -> str { "${v.x},${v.y},${v.z}" }
+
+/// A mod's question, answered; or why not.
+fn ModView.answer(mut v: ModView, q: [str]) -> Result<Vec<str>, str> {
+    if q.len() == 0u64 { return .Err("nothing was asked") }
+    let what = q[0]
+    if what == "hand" { return .Ok([v.hand.clone()].to_vec()) }
+    if what == "aim" && q.len() == 2u64 {
+        let reach = (std.num.parse_f64(q[1]) catch { std.Malformed { .. } => 0.0 }).to_f32()
+        return .Ok(match v.aimed {
+            .Creature { id, away } if away <= reach => ["creature", "$id"].to_vec()
+            .Ground { at, up, away } if away <= reach => ["ground", place_text(at), place_text(up), "${v.yaw}"].to_vec()
+            _ => ["nothing", place_text(v.feet), "0,0,1", "${v.yaw}"].to_vec()
+        })
+    }
+    if what == "send" && q.len() == 2u64 { v.send.push(q[1].clone()); return .Ok(Vec.new<str>()) }
+    if what == "show" { v.shown = q[1u64..q.len()].to_vec(); return .Ok(Vec.new<str>()) }
+    if what == "book" && q.len() == 3u64 { v.book = "${q[1]} ${q[2]}"; return .Ok(Vec.new<str>()) }
+    if what == "sound" && q.len() == 3u64 { v.sounds.push("${q[1]} ${q[2]}"); return .Ok(Vec.new<str>()) }
+    if what == "took" { v.took = true; return .Ok(Vec.new<str>()) }
+    if !v.lacks.contains(what) { v.lacks.push(what.clone()) }
+    .Err("this client does not know $what")
+}
+
+/// The view while a mod runs, and the last answer it was given.
+priv struct Asked { view: ModView, answer: std.bytes.Bytes }
+
+/// A mod's one way in: a question, answered into the room given. An empty question asks for the last answer again.
+@c_fn("ark_client_mod_ask")
+pub fn ark_client_mod_ask(host: u64, question: [u8], mut answer: [u8]) -> u64 {
+    provide { std.Unsafe } {
+        let a = std.hot.box_take<Asked>(host)
+        if question.len() > 0u64 {
+            let said = match a.view.answer(blood_mod_host.unpack_words(question) ?? Vec.new<str>()) {
+                .Ok(words) => { let all = ["ok"].to_vec(); for w in words { all.push(w.clone()) }; all }
+                .Err(why) => ["no", why.clone()].to_vec()
+            }
+            a.answer = blood_mod_host.pack_words(said)
+        }
+        let size = a.answer.len()
+        if size <= answer.len() { for i in 0u64..size { answer[i] = a.answer.view_of()[i] } }
+        std.hot.box_put<Asked>(host, move a)
+        size
+    }
+}
+
+priv struct ClientMod { library: blood_mod_host.ModLibrary, path: str, built: i64 }
+
+pub struct ClientMods { mods: Vec<ClientMod>, host: u64, ask: u64, looked: u64, heard: u64 }
+
+priv fn mod_built_at(path: str) -> i64 needs { std.sys.Fs } { try { std.sys.Fs.stat(path)?.modified.ns } catch { std.sys.IoError { .. } => 0i64 } }
+
+pub fn ClientMods.start(paths: Vec<str>) -> Result<ClientMods, str> needs { blood_mod_host.Libraries, blood_mod_host.ModCalls, OwnCode, std.sys.Fs, std.Unsafe } {
+    let r = ClientMods { mods: Vec.new<ClientMod>(), host: 0u64, ask: OwnCode.ask_at().raw(), looked: 0u64, heard: 0u64 }
+    if paths.is_empty() { return .Ok(move r) }
+    r.host = std.hot.box_new<Asked>(Asked { view: ModView.new(), answer: std.bytes.Bytes.new() })
+    for path in paths {
+        let library = blood_mod_host.ModLibrary.open(path, "client") catch { blood_mod_host.ModLoadError { why } => return .Err(why.clone()) }
+        r.mods.push(ClientMod { library, path: path.clone(), built: mod_built_at(path) })
+    }
+    .Ok(move r)
+}
+
+/// Goes on with any newer build.
+fn ClientMods.renew(mut r: ClientMods, now_ms: u64) needs { blood_mod_host.Libraries, blood_mod_host.ModCalls, std.sys.Fs, std.sys.Stdio } {
+    if now_ms < r.looked + 50u64 { return }
+    r.looked = now_ms
+    for m in mut r.mods {
+        let built = mod_built_at(m.path)
+        if built == 0i64 || built == m.built { continue }
+        m.built = built
+        m.library.swap() catch { blood_mod_host.ModLoadError { why } => { write_line("MOD-SWAP failed, the last build goes on: $why"); continue } }
+        write_line("MOD-SWAP ok: ${m.path}")
+    }
+}
+
+/// Tells every mod these events, in order, about `view`, which holds what they asked for afterwards.
+fn ClientMods.tell(r: ClientMods, mut view: ModView, events: [Vec<str>]) needs { blood_mod_host.ModCalls, std.Unsafe } {
+    r.trade(mut view)
+    for e in 0u64..events.len() { for m in r.mods { m.library.tell(r.ask, r.host, events[e]) } }
+    r.trade(mut view)
+}
+
+/// The box the mods ask gets the view, or gives it back.
+priv fn ClientMods.trade(r: ClientMods, mut view: ModView) needs { std.Unsafe } {
+    let a = std.hot.box_take<Asked>(r.host)
+    std.mem.swap(mut a.view, mut view)
+    std.hot.box_put<Asked>(r.host, move a)
+}
+
+/// Whether the line from `eye` along `way` (one long) enters a box around `at` turned by `yaw` degrees, and how far along.
+/// @derived ShooterGame.pdb FMath::LineExtentBoxIntersection
+fn ray_enters_box(eye: math.Vec3, way: math.Vec3, at: math.Vec3, yaw: f32, lo: math.Vec3, hi: math.Vec3) -> Option<f32> {
+    let r = -yaw * (std.f32.PI / 180.0f32)
+    let c = std.f32.cos(r); let s = std.f32.sin(r)
+    let (ex, ey, ez) = (eye.x - at.x, eye.y - at.y, eye.z - at.z)
+    let from: [f32; 3] = [ex * c - ey * s, ex * s + ey * c, ez]
+    let along: [f32; 3] = [way.x * c - way.y * s, way.x * s + way.y * c, way.z]
+    let low: [f32; 3] = [lo.x, lo.y, lo.z]
+    let high: [f32; 3] = [hi.x, hi.y, hi.z]
+    let near = 0.0f32
+    let far = 1.0e9f32
+    for i in 0u64..3u64 {
+        if std.f32.abs(along[i]) < 1.0e-6f32 {
+            if from[i] < low[i] || from[i] > high[i] { return .None }
+            continue
+        }
+        let a = (low[i] - from[i]) / along[i]
+        let b = (high[i] - from[i]) / along[i]
+        near = std.f32.max(near, std.f32.min(a, b))
+        far = std.f32.min(far, std.f32.max(a, b))
+    }
+    if near <= far { .Some(near) } else { .None }
+}
+
+test "a look meets the creature's box where it stands and turns, and misses beside it" {
+    let lo = math.Vec3.new(-100.0f32, -20.0f32, -50.0f32)
+    let hi = math.Vec3.new(100.0f32, 20.0f32, 50.0f32)
+    let eye = math.Vec3.new(0.0f32, 0.0f32, 0.0f32)
+    let east = math.Vec3.new(1.0f32, 0.0f32, 0.0f32)
+    let far = ray_enters_box(eye, east, math.Vec3.new(500.0f32, 0.0f32, 0.0f32), 0.0f32, lo, hi)
+    assert far is .Some(d) && std.f32.abs(d - 400.0f32) < 0.1f32
+    // Turned side on it is thinner this way, and wider across.
+    let side = ray_enters_box(eye, east, math.Vec3.new(500.0f32, 60.0f32, 0.0f32), 90.0f32, lo, hi)
+    assert side is .Some(d) && std.f32.abs(d - 480.0f32) < 0.1f32
+    assert ray_enters_box(eye, east, math.Vec3.new(500.0f32, 60.0f32, 0.0f32), 0.0f32, lo, hi) is .None
+}

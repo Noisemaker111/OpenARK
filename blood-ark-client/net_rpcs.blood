@@ -640,6 +640,11 @@ pub struct LiveRpcEvents {
     pub held_weapon_ch: u32
     pub held_weapon_guid: u32
     pub held_weapon_arch: str
+    /// The class and id of the item in hand; empty for bare hands.
+    pub held_item_class: str
+    pub held_item: (u32, u32)
+    /// Who each creature is, by its actor.
+    pub creatures: Map<u32, CreatureWho>
     pub weather_rain: f32
     pub weather_fog: f32
     pub pending_tribe_invite_name: str
@@ -679,6 +684,9 @@ pub fn LiveRpcEvents.empty() -> LiveRpcEvents {
         held_weapon_ch: 0u32,
         held_weapon_guid: 0u32,
         held_weapon_arch: "",
+        held_item_class: "",
+        held_item: (0u32, 0u32),
+        creatures: Map.new<u32, CreatureWho>(),
         weather_rain: 0.0f32,
         weather_fog: 0.0f32,
         pending_tribe_invite_name: "",
@@ -835,12 +843,11 @@ pub fn ClientNetConn.receive_server_packet(mut conn: ClientNetConn, raw: [u8]) -
             let control = r.read_bit(raw)?
             let open = false
             let close = false
+            let dormant = false
             if control {
                 open = r.read_bit(raw)?
                 close = r.read_bit(raw)?
-                if close {
-                    let _ = r.read_bit(raw)?
-                }
+                if close { dormant = r.read_bit(raw)? }
             }
             let reliable = r.read_bit(raw)?
             let ch_index = r.read_int_wrapped(raw, NET_MAX_CHANNELS)?
@@ -849,8 +856,9 @@ pub fn ClientNetConn.receive_server_packet(mut conn: ClientNetConn, raw: [u8]) -
             let partial = r.read_bit(raw)?
             let partial_initial = false
             let partial_final = false
+            let seq = 0i32
             if reliable || partial {
-                let _seq = r.read_int_wrapped(raw, NET_MAX_CH_SEQ)?
+                seq = r.read_int_wrapped(raw, NET_MAX_CH_SEQ)?.to_i32()
                 if partial {
                     partial_initial = r.read_bit(raw)?
                     partial_final = r.read_bit(raw)?
@@ -863,60 +871,10 @@ pub fn ClientNetConn.receive_server_packet(mut conn: ClientNetConn, raw: [u8]) -
             }
             let num_bits = r.read_int_wrapped(raw, max_pbits)?.to_u64()
             let data = r.read_bits(raw, num_bits)?
-            if !partial {
-                out.push(ClientBunch {
-                    ch_index,
-                    ch_type,
-                    open,
-                    close,
-                    has_guids,
-                    has_must_be_mapped_guids: has_must_map,
-                    num_bits,
-                    data: move data,
-                })
-            } else if partial_initial {
-                let bw = ClientBitWriter.new()
-                bw.write_bits(data.view_of(), num_bits)
-                if partial_final {
-                    out.push(ClientBunch {
-                        ch_index,
-                        ch_type,
-                        open,
-                        close,
-                        has_guids,
-                        has_must_be_mapped_guids: has_must_map,
-                        num_bits: bw.num_bits,
-                        data: move bw.buf,
-                    })
-                } else {
-                    conn.partials.insert(ch_index, ClientPartialAssembly {
-                        ch_index,
-                        ch_type,
-                        open,
-                        has_guids,
-                        has_must_be_mapped_guids: has_must_map,
-                        bits: move bw,
-                    })
-                }
-            } else {
-                if conn.partials.remove(ch_index) is .Some(asm) {
-                    asm.bits.write_bits(data.view_of(), num_bits)
-                    if partial_final {
-                        out.push(ClientBunch {
-                            ch_index: asm.ch_index,
-                            ch_type: asm.ch_type,
-                            open: asm.open,
-                            close,
-                            has_guids: asm.has_guids,
-                            has_must_be_mapped_guids: asm.has_must_be_mapped_guids,
-                            num_bits: asm.bits.num_bits,
-                            data: move asm.bits.buf,
-                        })
-                    } else {
-                        conn.partials.insert(ch_index, move asm)
-                    }
-                }
-            }
+            conn.channels_in.take(RawBunch {
+                whole: ClientBunch { ch_index, ch_type, open, close, has_guids, has_must_be_mapped_guids: has_must_map, num_bits, data: move data, dormant },
+                seq, reliable, partial, partial_initial, partial_final,
+            }, mut out)
         }
     }
     out
