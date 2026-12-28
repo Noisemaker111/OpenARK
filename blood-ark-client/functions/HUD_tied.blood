@@ -4,46 +4,11 @@ namespace blood_ark_functions
 
 priv fn HUD_tied_1(function: str, mut f: Frame) -> bool {
     match function {
-        "AActor::ModifyHudMultiUseLoc" => {
-            let this = AActor { object_flags: f.number(["this.ObjectFlags"]).to_u32() }
-            let arg0 = FVector2D { x: f.f32(["arg0.X"]), y: f.f32(["arg0.Y"]) }
-            let arg1 = f.thing(["arg1"])
-            let arg2 = f.number(["arg2"]).to_i32()
-            let program = ArkProgram {}
-            let this_outer = ULevel { object_flags: f.number(["this.Outer.ObjectFlags"]).to_u32(), owning_world: f.thing(["this.Outer.OwningWorld"]) }
-            let this_outer_owning_world = UWorld { persistent_level: f.thing(["this.Outer.OwningWorld.PersistentLevel"]), net_driver: f.thing(["this.Outer.OwningWorld.NetDriver"]), b_actors_initialized: f.bool(["this.Outer.OwningWorld.bActorsInitialized"]) }
-            let this_outer_owning_world_persistent_level = ULevel { actors_items_data_count: f.number(["this.Outer.OwningWorld.PersistentLevel.Actors.Items.Data#num"]).to_i32() }
-            AActor.modify_hud_multi_use_loc(this, arg0, arg1, arg2, program, this_outer, this_outer_owning_world, this_outer_owning_world_persistent_level, mut f.heard)
-            f.give("-")
-        }
-        "ACustomGameState::OnDrawHUD" => {
-            let this = ACustomGameState { object_flags: f.number(["this.ObjectFlags"]).to_u32() }
-            let arg0 = f.thing(["arg0"])
-            let program = ArkProgram {}
-            let this_outer = ULevel { object_flags: f.number(["this.Outer.ObjectFlags"]).to_u32(), owning_world: f.thing(["this.Outer.OwningWorld"]) }
-            let this_outer_owning_world = UWorld { persistent_level: f.thing(["this.Outer.OwningWorld.PersistentLevel"]), b_actors_initialized: f.bool(["this.Outer.OwningWorld.bActorsInitialized"]) }
-            let this_outer_owning_world_persistent_level = ULevel { actors_items_data_count: f.number(["this.Outer.OwningWorld.PersistentLevel.Actors.Items.Data#num"]).to_i32() }
-            let given = ACustomGameState.on_draw_hud(this, arg0, program, this_outer, this_outer_owning_world, this_outer_owning_world_persistent_level, mut f.heard)
-            f.give(if given { "T" } else { "F" })
-        }
         "AHUD::GetOwningPawn" => {
             let this = AHUD { player_owner: f.thing(["this.PlayerOwner"]) }
             let this_player_owner = APlayerController { pawn: f.thing(["this.PlayerOwner.Pawn"]) }
             let given = AHUD.get_owning_pawn(this, this_player_owner)
             f.give(f.heard.thing(given))
-        }
-        "AMissionType::BPOverrideMissionTimerColor" => {
-            let this = AMissionType { object_flags: f.number(["this.ObjectFlags"]).to_u32() }
-            let arg0 = f.thing(["arg0"])
-            let arg1 = FLinearColor { r: f.f32(["arg1.R"]), g: f.f32(["arg1.G"]), b: f.f32(["arg1.B"]), a: f.f32(["arg1.A"]) }
-            let arg2 = FLinearColor { r: f.f32(["arg2.R"]), g: f.f32(["arg2.G"]), b: f.f32(["arg2.B"]), a: f.f32(["arg2.A"]) }
-            let arg3 = FLinearColor { r: f.f32(["arg3.R"]), g: f.f32(["arg3.G"]), b: f.f32(["arg3.B"]), a: f.f32(["arg3.A"]) }
-            let program = ArkProgram {}
-            let this_outer = ULevel { object_flags: f.number(["this.Outer.ObjectFlags"]).to_u32(), owning_world: f.thing(["this.Outer.OwningWorld"]) }
-            let this_outer_owning_world = UWorld { persistent_level: f.thing(["this.Outer.OwningWorld.PersistentLevel"]), b_actors_initialized: f.bool(["this.Outer.OwningWorld.bActorsInitialized"]) }
-            let this_outer_owning_world_persistent_level = ULevel { actors_items_data_count: f.number(["this.Outer.OwningWorld.PersistentLevel.Actors.Items.Data#num"]).to_i32() }
-            let given = AMissionType.bp_override_mission_timer_color(this, arg0, arg1, arg2, arg3, program, this_outer, this_outer_owning_world, this_outer_owning_world_persistent_level, mut f.heard)
-            f.give(if given { "T" } else { "F" })
         }
         "APlayerController::ClearAudioListenerOverride" => {
             let this = APlayerController { b_override_audio_listener: f.bool(["this.bOverrideAudioListener"]), audio_listener_component_object_index: f.number(["this.AudioListenerComponent.ObjectIndex"]).to_i32(), audio_listener_component_object_serial_number: f.number(["this.AudioListenerComponent.ObjectSerialNumber"]).to_i32() }
@@ -51,185 +16,6 @@ priv fn HUD_tied_1(function: str, mut f: Frame) -> bool {
             f.put(["this.bOverrideAudioListener"], if this.b_override_audio_listener { "T" } else { "F" })
             f.put(["this.AudioListenerComponent.ObjectIndex"], "${this.audio_listener_component_object_index}")
             f.put(["this.AudioListenerComponent.ObjectSerialNumber"], "${this.audio_listener_component_object_serial_number}")
-            f.give("-")
-        }
-        "APlayerController::SetAudioListenerOverride" => {
-            let this = APlayerController { b_override_audio_listener: f.bool(["this.bOverrideAudioListener"]), audio_listener_component_object_index: f.number(["this.AudioListenerComponent.ObjectIndex"]).to_i32(), audio_listener_component_object_serial_number: f.number(["this.AudioListenerComponent.ObjectSerialNumber"]).to_i32(), audio_listener_location_override_x: f.f32(["this.AudioListenerLocationOverride.X"]), audio_listener_location_override_y: f.f32(["this.AudioListenerLocationOverride.Y"]), audio_listener_location_override_z: f.f32(["this.AudioListenerLocationOverride.Z"]), audio_listener_rotation_override_pitch: f.f32(["this.AudioListenerRotationOverride.Pitch"]), audio_listener_rotation_override_yaw: f.f32(["this.AudioListenerRotationOverride.Yaw"]), audio_listener_rotation_override_roll: f.f32(["this.AudioListenerRotationOverride.Roll"]) }
-            let arg0 = f.thing(["arg0"])
-            let arg1 = FVector { x: f.f32(["arg1.X"]), y: f.f32(["arg1.Y"]), z: f.f32(["arg1.Z"]) }
-            let arg2 = FRotator { pitch: f.f32(["arg2.Pitch"]), yaw: f.f32(["arg2.Yaw"]), roll: f.f32(["arg2.Roll"]) }
-            let every_fu_object_item: Map<u64, FUObjectItem> = Map.new()
-            for who in f.holders() {
-                every_fu_object_item.insert(f.holder(who), FUObjectItem { serial_number: f.number(["$who.SerialNumber"]).to_i32() })
-            }
-            let arg0_at = USceneComponent { internal_index: f.number(["arg0*.InternalIndex"]).to_i32() }
-            let program = ArkProgram {}
-            APlayerController.set_audio_listener_override(mut this, arg0, arg1, arg2, mut every_fu_object_item, arg0_at, mut program, mut f.heard)
-            f.put(["this.bOverrideAudioListener"], if this.b_override_audio_listener { "T" } else { "F" })
-            f.put(["this.AudioListenerComponent.ObjectIndex"], "${this.audio_listener_component_object_index}")
-            f.put(["this.AudioListenerComponent.ObjectSerialNumber"], "${this.audio_listener_component_object_serial_number}")
-            f.put(["this.AudioListenerLocationOverride.X"], f.heard.f32(this.audio_listener_location_override_x))
-            f.put(["this.AudioListenerLocationOverride.Y"], f.heard.f32(this.audio_listener_location_override_y))
-            f.put(["this.AudioListenerLocationOverride.Z"], f.heard.f32(this.audio_listener_location_override_z))
-            f.put(["this.AudioListenerRotationOverride.Pitch"], f.heard.f32(this.audio_listener_rotation_override_pitch))
-            f.put(["this.AudioListenerRotationOverride.Yaw"], f.heard.f32(this.audio_listener_rotation_override_yaw))
-            f.put(["this.AudioListenerRotationOverride.Roll"], f.heard.f32(this.audio_listener_rotation_override_roll))
-            for who in f.holders() {
-                if every_fu_object_item.lookup(f.holder(who)) is .Some(left) {
-                    f.put(["$who.SerialNumber"], "${left.serial_number}")
-                }
-            }
-            f.give("-")
-        }
-        "APrimalBuff::BPGetCrosshairColor" => {
-            let this = APrimalBuff { object_flags: f.number(["this.ObjectFlags"]).to_u32() }
-            let program = ArkProgram {}
-            let this_outer = ULevel { object_flags: f.number(["this.Outer.ObjectFlags"]).to_u32(), owning_world: f.thing(["this.Outer.OwningWorld"]) }
-            let this_outer_owning_world = UWorld { persistent_level: f.thing(["this.Outer.OwningWorld.PersistentLevel"]), b_actors_initialized: f.bool(["this.Outer.OwningWorld.bActorsInitialized"]) }
-            let this_outer_owning_world_persistent_level = ULevel { actors_items_data_count: f.number(["this.Outer.OwningWorld.PersistentLevel.Actors.Items.Data#num"]).to_i32() }
-            let given = APrimalBuff.bp_get_crosshair_color(this, program, this_outer, this_outer_owning_world, this_outer_owning_world_persistent_level, mut f.heard)
-            f.give("(Color B=${given.b},G=${given.g},R=${given.r},A=${given.a},AlignmentDummy=${(given.b.to_u32() | (given.g.to_u32() << 8u32) | (given.r.to_u32() << 16u32) | (given.a.to_u32() << 24u32))})")
-        }
-        "APrimalBuff::GetEnabledGestationMonitoringTargets" => {
-            let this = APrimalBuff { object_flags: f.number(["this.ObjectFlags"]).to_u32() }
-            let program = ArkProgram {}
-            let this_outer = ULevel { object_flags: f.number(["this.Outer.ObjectFlags"]).to_u32(), owning_world: f.thing(["this.Outer.OwningWorld"]) }
-            let this_outer_owning_world = UWorld { persistent_level: f.thing(["this.Outer.OwningWorld.PersistentLevel"]), b_actors_initialized: f.bool(["this.Outer.OwningWorld.bActorsInitialized"]) }
-            let this_outer_owning_world_persistent_level = ULevel { actors_items_data_count: f.number(["this.Outer.OwningWorld.PersistentLevel.Actors.Items.Data#num"]).to_i32() }
-            let given = APrimalBuff.get_enabled_gestation_monitoring_targets(this, program, this_outer, this_outer_owning_world, this_outer_owning_world_persistent_level, mut f.heard)
-            f.give("${f.empty(given.count, "[]")}")
-        }
-        "APrimalBuff::GetHUDProgressBarPercent" => {
-            let this = APrimalBuff { object_flags: f.number(["this.ObjectFlags"]).to_u32() }
-            let program = ArkProgram {}
-            let this_outer = ULevel { object_flags: f.number(["this.Outer.ObjectFlags"]).to_u32(), owning_world: f.thing(["this.Outer.OwningWorld"]) }
-            let this_outer_owning_world = UWorld { persistent_level: f.thing(["this.Outer.OwningWorld.PersistentLevel"]), net_driver: f.thing(["this.Outer.OwningWorld.NetDriver"]), b_actors_initialized: f.bool(["this.Outer.OwningWorld.bActorsInitialized"]) }
-            let this_outer_owning_world_persistent_level = ULevel { actors_items_data_count: f.number(["this.Outer.OwningWorld.PersistentLevel.Actors.Items.Data#num"]).to_i32() }
-            let given = APrimalBuff.get_hud_progress_bar_percent(this, program, this_outer, this_outer_owning_world, this_outer_owning_world_persistent_level, mut f.heard)
-            f.give(f.heard.f32(given))
-        }
-        "APrimalCharacter::BPGetHUDOverrideBuffProgressBarPercent" => {
-            let this = APrimalCharacter { object_flags: f.number(["this.ObjectFlags"]).to_u32() }
-            let program = ArkProgram {}
-            let this_outer = ULevel { object_flags: f.number(["this.Outer.ObjectFlags"]).to_u32(), owning_world: f.thing(["this.Outer.OwningWorld"]) }
-            let this_outer_owning_world = UWorld { persistent_level: f.thing(["this.Outer.OwningWorld.PersistentLevel"]), b_actors_initialized: f.bool(["this.Outer.OwningWorld.bActorsInitialized"]) }
-            let this_outer_owning_world_persistent_level = ULevel { actors_items_data_count: f.number(["this.Outer.OwningWorld.PersistentLevel.Actors.Items.Data#num"]).to_i32() }
-            let given = APrimalCharacter.bp_get_hud_override_buff_progress_bar_percent(this, program, this_outer, this_outer_owning_world, this_outer_owning_world_persistent_level, mut f.heard)
-            f.give(f.heard.f32(given))
-        }
-        "APrimalCharacter::BPNewDoorInteractionDrawHUD" => {
-            let this = APrimalCharacter { object_flags: f.number(["this.ObjectFlags"]).to_u32() }
-            let arg0 = f.thing(["arg0"])
-            let arg1 = FVector2D { x: f.f32(["arg1.X"]), y: f.f32(["arg1.Y"]) }
-            let program = ArkProgram {}
-            let this_outer = ULevel { object_flags: f.number(["this.Outer.ObjectFlags"]).to_u32(), owning_world: f.thing(["this.Outer.OwningWorld"]) }
-            let this_outer_owning_world = UWorld { persistent_level: f.thing(["this.Outer.OwningWorld.PersistentLevel"]), b_actors_initialized: f.bool(["this.Outer.OwningWorld.bActorsInitialized"]) }
-            let this_outer_owning_world_persistent_level = ULevel { actors_items_data_count: f.number(["this.Outer.OwningWorld.PersistentLevel.Actors.Items.Data#num"]).to_i32() }
-            APrimalCharacter.bp_new_door_interaction_draw_hud(this, arg0, arg1, program, this_outer, this_outer_owning_world, this_outer_owning_world_persistent_level, mut f.heard)
-            f.give("-")
-        }
-        "APrimalCharacter::BPNotifyToggleHUD" => {
-            let this = APrimalCharacter { object_flags: f.number(["this.ObjectFlags"]).to_u32() }
-            let arg0 = f.bool(["arg0"])
-            let program = ArkProgram {}
-            let this_outer = ULevel { object_flags: f.number(["this.Outer.ObjectFlags"]).to_u32(), owning_world: f.thing(["this.Outer.OwningWorld"]) }
-            let this_outer_owning_world = UWorld { persistent_level: f.thing(["this.Outer.OwningWorld.PersistentLevel"]), b_actors_initialized: f.bool(["this.Outer.OwningWorld.bActorsInitialized"]) }
-            let this_outer_owning_world_persistent_level = ULevel { actors_items_data_count: f.number(["this.Outer.OwningWorld.PersistentLevel.Actors.Items.Data#num"]).to_i32() }
-            APrimalCharacter.bp_notify_toggle_hud(this, arg0, program, this_outer, this_outer_owning_world, this_outer_owning_world_persistent_level, mut f.heard)
-            f.give("-")
-        }
-        "APrimalCharacter::BPOverrideHeldItemSlot" => {
-            let this = APrimalCharacter { object_flags: f.number(["this.ObjectFlags"]).to_u32() }
-            let arg0 = f.number(["arg0"]).to_i32()
-            let program = ArkProgram {}
-            let this_outer = ULevel { object_flags: f.number(["this.Outer.ObjectFlags"]).to_u32(), owning_world: f.thing(["this.Outer.OwningWorld"]) }
-            let this_outer_owning_world = UWorld { persistent_level: f.thing(["this.Outer.OwningWorld.PersistentLevel"]), b_actors_initialized: f.bool(["this.Outer.OwningWorld.bActorsInitialized"]) }
-            let this_outer_owning_world_persistent_level = ULevel { actors_items_data_count: f.number(["this.Outer.OwningWorld.PersistentLevel.Actors.Items.Data#num"]).to_i32() }
-            APrimalCharacter.bp_override_held_item_slot(this, arg0, program, this_outer, this_outer_owning_world, this_outer_owning_world_persistent_level, mut f.heard)
-            f.give("-")
-        }
-        "APrimalCharacter::GetWaterPressureMeterColorIndex" => {
-            let row1: Vec<u64> = []
-            for i in 0..f.count("this.Buffs") {
-                row1.push(f.thing(["this.Buffs.$i"]))
-            }
-            let this = APrimalCharacter { buffs: row1, buffs_count: f.number(["this.Buffs#num"]).to_i32(), water_pressure_sickness_zone_difference: f.number(["this.WaterPressureSicknessZoneDifference"]).to_i32(), current_water_pressure_acclimation: f.f32(["this.CurrentWaterPressureAcclimation"]), current_water_pressure_zone: f.number(["this.CurrentWaterPressureZone"]).to_i32() }
-            let this_buffs_each_at: Vec<APrimalBuff> = []
-            for i in 0..f.count("this.Buffs") {
-                this_buffs_each_at.push(APrimalBuff { b_deactivated: f.bool(["this.Buffs.$i*.bDeactivated"]), add_water_pressure_sickness_zone_difference: f.number(["this.Buffs.$i*.AddWaterPressureSicknessZoneDifference"]).to_i32() })
-            }
-            let given = APrimalCharacter.get_water_pressure_meter_color_index(this, this_buffs_each_at, mut f.heard)
-            f.give("${given}")
-        }
-        "APrimalDinoCharacter::BPDrawToRiderHUD" => {
-            let this = APrimalDinoCharacter { object_flags: f.number(["this.ObjectFlags"]).to_u32() }
-            let arg0 = f.thing(["arg0"])
-            let program = ArkProgram {}
-            let this_outer = ULevel { object_flags: f.number(["this.Outer.ObjectFlags"]).to_u32(), owning_world: f.thing(["this.Outer.OwningWorld"]) }
-            let this_outer_owning_world = UWorld { persistent_level: f.thing(["this.Outer.OwningWorld.PersistentLevel"]), b_actors_initialized: f.bool(["this.Outer.OwningWorld.bActorsInitialized"]) }
-            let this_outer_owning_world_persistent_level = ULevel { actors_items_data_count: f.number(["this.Outer.OwningWorld.PersistentLevel.Actors.Items.Data#num"]).to_i32() }
-            APrimalDinoCharacter.bp_draw_to_rider_hud(this, arg0, program, this_outer, this_outer_owning_world, this_outer_owning_world_persistent_level, mut f.heard)
-            f.give("-")
-        }
-        "APrimalDinoCharacter::BPGetCrosshairAlpha" => {
-            let this = APrimalDinoCharacter { object_flags: f.number(["this.ObjectFlags"]).to_u32() }
-            let program = ArkProgram {}
-            let this_outer = ULevel { object_flags: f.number(["this.Outer.ObjectFlags"]).to_u32(), owning_world: f.thing(["this.Outer.OwningWorld"]) }
-            let this_outer_owning_world = UWorld { persistent_level: f.thing(["this.Outer.OwningWorld.PersistentLevel"]), b_actors_initialized: f.bool(["this.Outer.OwningWorld.bActorsInitialized"]) }
-            let this_outer_owning_world_persistent_level = ULevel { actors_items_data_count: f.number(["this.Outer.OwningWorld.PersistentLevel.Actors.Items.Data#num"]).to_i32() }
-            let given = APrimalDinoCharacter.bp_get_crosshair_alpha(this, program, this_outer, this_outer_owning_world, this_outer_owning_world_persistent_level, mut f.heard)
-            f.give(f.heard.f32(given))
-        }
-        "APrimalDinoCharacter::BPGetCrosshairColor" => {
-            let this = APrimalDinoCharacter { object_flags: f.number(["this.ObjectFlags"]).to_u32() }
-            let program = ArkProgram {}
-            let this_outer = ULevel { object_flags: f.number(["this.Outer.ObjectFlags"]).to_u32(), owning_world: f.thing(["this.Outer.OwningWorld"]) }
-            let this_outer_owning_world = UWorld { persistent_level: f.thing(["this.Outer.OwningWorld.PersistentLevel"]), b_actors_initialized: f.bool(["this.Outer.OwningWorld.bActorsInitialized"]) }
-            let this_outer_owning_world_persistent_level = ULevel { actors_items_data_count: f.number(["this.Outer.OwningWorld.PersistentLevel.Actors.Items.Data#num"]).to_i32() }
-            let given = APrimalDinoCharacter.bp_get_crosshair_color(this, program, this_outer, this_outer_owning_world, this_outer_owning_world_persistent_level, mut f.heard)
-            f.give("(LinearColor R=${f.heard.f32(given.r)},G=${f.heard.f32(given.g)},B=${f.heard.f32(given.b)},A=${f.heard.f32(given.a)})")
-        }
-        "APrimalDinoCharacter::BPGetCrosshairLocation" => {
-            let this = APrimalDinoCharacter { object_flags: f.number(["this.ObjectFlags"]).to_u32() }
-            let arg0 = f.f32(["arg0"])
-            let arg1 = f.f32(["arg1"])
-            let arg2 = f.f32(["arg2"])
-            let arg3 = f.f32(["arg3"])
-            let program = ArkProgram {}
-            let this_outer = ULevel { object_flags: f.number(["this.Outer.ObjectFlags"]).to_u32(), owning_world: f.thing(["this.Outer.OwningWorld"]) }
-            let this_outer_owning_world = UWorld { persistent_level: f.thing(["this.Outer.OwningWorld.PersistentLevel"]), b_actors_initialized: f.bool(["this.Outer.OwningWorld.bActorsInitialized"]) }
-            let this_outer_owning_world_persistent_level = ULevel { actors_items_data_count: f.number(["this.Outer.OwningWorld.PersistentLevel.Actors.Items.Data#num"]).to_i32() }
-            APrimalDinoCharacter.bp_get_crosshair_location(this, arg0, arg1, arg2, arg3, program, this_outer, this_outer_owning_world, this_outer_owning_world_persistent_level, mut f.heard)
-            f.give("-")
-        }
-        "APrimalDinoCharacter::BPGetCrosshairSpread" => {
-            let this = APrimalDinoCharacter { object_flags: f.number(["this.ObjectFlags"]).to_u32() }
-            let program = ArkProgram {}
-            let this_outer = ULevel { object_flags: f.number(["this.Outer.ObjectFlags"]).to_u32(), owning_world: f.thing(["this.Outer.OwningWorld"]) }
-            let this_outer_owning_world = UWorld { persistent_level: f.thing(["this.Outer.OwningWorld.PersistentLevel"]), b_actors_initialized: f.bool(["this.Outer.OwningWorld.bActorsInitialized"]) }
-            let this_outer_owning_world_persistent_level = ULevel { actors_items_data_count: f.number(["this.Outer.OwningWorld.PersistentLevel.Actors.Items.Data#num"]).to_i32() }
-            let given = APrimalDinoCharacter.bp_get_crosshair_spread(this, program, this_outer, this_outer_owning_world, this_outer_owning_world_persistent_level, mut f.heard)
-            f.give(f.heard.f32(given))
-        }
-        "APrimalDinoCharacter::PreventShowingDinoTooltip" => {
-            let this = APrimalDinoCharacter { object_flags: f.number(["this.ObjectFlags"]).to_u32() }
-            let program = ArkProgram {}
-            let this_outer = ULevel { object_flags: f.number(["this.Outer.ObjectFlags"]).to_u32(), owning_world: f.thing(["this.Outer.OwningWorld"]) }
-            let this_outer_owning_world = UWorld { persistent_level: f.thing(["this.Outer.OwningWorld.PersistentLevel"]), net_driver: f.thing(["this.Outer.OwningWorld.NetDriver"]), b_actors_initialized: f.bool(["this.Outer.OwningWorld.bActorsInitialized"]) }
-            let this_outer_owning_world_persistent_level = ULevel { actors_items_data_count: f.number(["this.Outer.OwningWorld.PersistentLevel.Actors.Items.Data#num"]).to_i32() }
-            let given = APrimalDinoCharacter.prevent_showing_dino_tooltip(this, program, this_outer, this_outer_owning_world, this_outer_owning_world_persistent_level, mut f.heard)
-            f.give(if given { "T" } else { "F" })
-        }
-        "APrimalStructure::BlueprintDrawHUD" => {
-            let this = APrimalStructure { object_flags: f.number(["this.ObjectFlags"]).to_u32() }
-            let arg0 = f.thing(["arg0"])
-            let arg1 = f.f32(["arg1"])
-            let arg2 = f.f32(["arg2"])
-            let program = ArkProgram {}
-            let this_outer = ULevel { object_flags: f.number(["this.Outer.ObjectFlags"]).to_u32(), owning_world: f.thing(["this.Outer.OwningWorld"]) }
-            let this_outer_owning_world = UWorld { persistent_level: f.thing(["this.Outer.OwningWorld.PersistentLevel"]), b_actors_initialized: f.bool(["this.Outer.OwningWorld.bActorsInitialized"]) }
-            let this_outer_owning_world_persistent_level = ULevel { actors_items_data_count: f.number(["this.Outer.OwningWorld.PersistentLevel.Actors.Items.Data#num"]).to_i32() }
-            APrimalStructure.blueprint_draw_hud(this, arg0, arg1, arg2, program, this_outer, this_outer_owning_world, this_outer_owning_world_persistent_level, mut f.heard)
             f.give("-")
         }
         "AShooterCharacter::ForceCrosshair" => {
@@ -241,53 +27,11 @@ priv fn HUD_tied_1(function: str, mut f: Frame) -> bool {
             let given = AShooterCharacter.force_crosshair(this, this_buffs_each_at, mut f.heard)
             f.give(if given { "T" } else { "F" })
         }
-        "AShooterGameState::BPDrawGameStateHUD" => {
-            let this = AShooterGameState { object_flags: f.number(["this.ObjectFlags"]).to_u32() }
-            let arg0 = f.thing(["arg0"])
-            let program = ArkProgram {}
-            let this_outer = ULevel { object_flags: f.number(["this.Outer.ObjectFlags"]).to_u32(), owning_world: f.thing(["this.Outer.OwningWorld"]) }
-            let this_outer_owning_world = UWorld { persistent_level: f.thing(["this.Outer.OwningWorld.PersistentLevel"]), b_actors_initialized: f.bool(["this.Outer.OwningWorld.bActorsInitialized"]) }
-            let this_outer_owning_world_persistent_level = ULevel { actors_items_data_count: f.number(["this.Outer.OwningWorld.PersistentLevel.Actors.Items.Data#num"]).to_i32() }
-            AShooterGameState.bp_draw_game_state_hud(this, arg0, program, this_outer, this_outer_owning_world, this_outer_owning_world_persistent_level, mut f.heard)
-            f.give("-")
-        }
         "AShooterHUD::AddChatLine" => {
             let this = AShooterHUD {  }
             let arg0 = FString {  }
             let arg1 = f.bool(["arg1"])
             AShooterHUD.add_chat_line(this, arg0, arg1, mut f.heard)
-            f.give("-")
-        }
-        "AShooterHUD::DrawCrosshairOnScreen" => {
-            let this = AShooterHUD { canvas: f.thing(["this.Canvas"]), crosshair_0_texture: f.thing(["this.Crosshair.0.Texture"]), crosshair_0_u: f.f32(["this.Crosshair.0.U"]), crosshair_0_v: f.f32(["this.Crosshair.0.V"]), crosshair_0_ul: f.f32(["this.Crosshair.0.UL"]), crosshair_0_vl: f.f32(["this.Crosshair.0.VL"]), crosshair_1_texture: f.thing(["this.Crosshair.1.Texture"]), crosshair_1_u: f.f32(["this.Crosshair.1.U"]), crosshair_1_v: f.f32(["this.Crosshair.1.V"]), crosshair_1_ul: f.f32(["this.Crosshair.1.UL"]), crosshair_1_vl: f.f32(["this.Crosshair.1.VL"]), crosshair_2_texture: f.thing(["this.Crosshair.2.Texture"]), crosshair_2_u: f.f32(["this.Crosshair.2.U"]), crosshair_2_v: f.f32(["this.Crosshair.2.V"]), crosshair_2_ul: f.f32(["this.Crosshair.2.UL"]), crosshair_2_vl: f.f32(["this.Crosshair.2.VL"]), crosshair_3_texture: f.thing(["this.Crosshair.3.Texture"]), crosshair_3_u: f.f32(["this.Crosshair.3.U"]), crosshair_3_v: f.f32(["this.Crosshair.3.V"]), crosshair_3_ul: f.f32(["this.Crosshair.3.UL"]), crosshair_3_vl: f.f32(["this.Crosshair.3.VL"]), crosshair_4_texture: f.thing(["this.Crosshair.4.Texture"]), crosshair_4_u: f.f32(["this.Crosshair.4.U"]), crosshair_4_v: f.f32(["this.Crosshair.4.V"]), crosshair_4_ul: f.f32(["this.Crosshair.4.UL"]), crosshair_4_vl: f.f32(["this.Crosshair.4.VL"]), scale_ui: f.f32(["this.ScaleUI"]), current_crosshair_screen_location_x: f.f32(["this.CurrentCrosshairScreenLocation.X"]), current_crosshair_screen_location_y: f.f32(["this.CurrentCrosshairScreenLocation.Y"]) }
-            let arg0 = FVector2D { x: f.f32(["arg0.X"]), y: f.f32(["arg0.Y"]) }
-            let arg1 = f.f32(["arg1"])
-            let arg2 = FColor { b: f.number(["arg2.B"]).to_u8(), g: f.number(["arg2.G"]).to_u8(), r: f.number(["arg2.R"]).to_u8() }
-            let arg3 = f.f32(["arg3"])
-            let this_canvas = UCanvas { draw_color_b: f.number(["this.Canvas.DrawColor.B"]).to_u8(), draw_color_g: f.number(["this.Canvas.DrawColor.G"]).to_u8(), draw_color_r: f.number(["this.Canvas.DrawColor.R"]).to_u8(), draw_color_a: f.number(["this.Canvas.DrawColor.A"]).to_u8() }
-            AShooterHUD.draw_crosshair_on_screen(mut this, arg0, arg1, arg2, arg3, mut this_canvas, mut f.heard)
-            f.put(["this.CurrentCrosshairScreenLocation.X"], f.heard.f32(this.current_crosshair_screen_location_x))
-            f.put(["this.CurrentCrosshairScreenLocation.Y"], f.heard.f32(this.current_crosshair_screen_location_y))
-            f.put(["this.Canvas.DrawColor.B"], "${this_canvas.draw_color_b}")
-            f.put(["this.Canvas.DrawColor.G"], "${this_canvas.draw_color_g}")
-            f.put(["this.Canvas.DrawColor.R"], "${this_canvas.draw_color_r}")
-            f.put(["this.Canvas.DrawColor.A"], "${this_canvas.draw_color_a}")
-            f.put(["this.Canvas.DrawColor.AlignmentDummy"], "${(this_canvas.draw_color_b.to_u32() | (this_canvas.draw_color_g.to_u32() << 8u32) | (this_canvas.draw_color_r.to_u32() << 16u32) | (this_canvas.draw_color_a.to_u32() << 24u32))}")
-            f.give("-")
-        }
-        "AShooterHUD::DrawHitIndicator" => {
-            let this = AShooterHUD { object_flags: f.number(["this.ObjectFlags"]).to_u32(), canvas: f.thing(["this.Canvas"]), last_hit_time: f.f64(["this.LastHitTime"]), hit_notify_display_time: f.f32(["this.HitNotifyDisplayTime"]), hit_notify_icon_0_texture: f.thing(["this.HitNotifyIcon.0.Texture"]), hit_notify_icon_0_u: f.f32(["this.HitNotifyIcon.0.U"]), hit_notify_icon_0_v: f.f32(["this.HitNotifyIcon.0.V"]), hit_notify_icon_0_ul: f.f32(["this.HitNotifyIcon.0.UL"]), hit_notify_icon_0_vl: f.f32(["this.HitNotifyIcon.0.VL"]), hit_notify_icon_1_texture: f.thing(["this.HitNotifyIcon.1.Texture"]), hit_notify_icon_1_u: f.f32(["this.HitNotifyIcon.1.U"]), hit_notify_icon_1_v: f.f32(["this.HitNotifyIcon.1.V"]), hit_notify_icon_1_ul: f.f32(["this.HitNotifyIcon.1.UL"]), hit_notify_icon_1_vl: f.f32(["this.HitNotifyIcon.1.VL"]), hit_notify_icon_2_texture: f.thing(["this.HitNotifyIcon.2.Texture"]), hit_notify_icon_2_u: f.f32(["this.HitNotifyIcon.2.U"]), hit_notify_icon_2_v: f.f32(["this.HitNotifyIcon.2.V"]), hit_notify_icon_2_ul: f.f32(["this.HitNotifyIcon.2.UL"]), hit_notify_icon_2_vl: f.f32(["this.HitNotifyIcon.2.VL"]), hit_notify_icon_3_texture: f.thing(["this.HitNotifyIcon.3.Texture"]), hit_notify_icon_3_u: f.f32(["this.HitNotifyIcon.3.U"]), hit_notify_icon_3_v: f.f32(["this.HitNotifyIcon.3.V"]), hit_notify_icon_3_ul: f.f32(["this.HitNotifyIcon.3.UL"]), hit_notify_icon_3_vl: f.f32(["this.HitNotifyIcon.3.VL"]), hit_notify_icon_4_texture: f.thing(["this.HitNotifyIcon.4.Texture"]), hit_notify_icon_4_u: f.f32(["this.HitNotifyIcon.4.U"]), hit_notify_icon_4_v: f.f32(["this.HitNotifyIcon.4.V"]), hit_notify_icon_4_ul: f.f32(["this.HitNotifyIcon.4.UL"]), hit_notify_icon_4_vl: f.f32(["this.HitNotifyIcon.4.VL"]), hit_notify_icon_5_texture: f.thing(["this.HitNotifyIcon.5.Texture"]), hit_notify_icon_5_u: f.f32(["this.HitNotifyIcon.5.U"]), hit_notify_icon_5_v: f.f32(["this.HitNotifyIcon.5.V"]), hit_notify_icon_5_ul: f.f32(["this.HitNotifyIcon.5.UL"]), hit_notify_icon_5_vl: f.f32(["this.HitNotifyIcon.5.VL"]), hit_notify_icon_6_texture: f.thing(["this.HitNotifyIcon.6.Texture"]), hit_notify_icon_6_u: f.f32(["this.HitNotifyIcon.6.U"]), hit_notify_icon_6_v: f.f32(["this.HitNotifyIcon.6.V"]), hit_notify_icon_6_ul: f.f32(["this.HitNotifyIcon.6.UL"]), hit_notify_icon_6_vl: f.f32(["this.HitNotifyIcon.6.VL"]), hit_notify_icon_7_texture: f.thing(["this.HitNotifyIcon.7.Texture"]), hit_notify_icon_7_u: f.f32(["this.HitNotifyIcon.7.U"]), hit_notify_icon_7_v: f.f32(["this.HitNotifyIcon.7.V"]), hit_notify_icon_7_ul: f.f32(["this.HitNotifyIcon.7.UL"]), hit_notify_icon_7_vl: f.f32(["this.HitNotifyIcon.7.VL"]), scale_ui: f.f32(["this.ScaleUI"]), offsets_0_x: f.f32(["this.Offsets.0.X"]), offsets_0_y: f.f32(["this.Offsets.0.Y"]), offsets_1_x: f.f32(["this.Offsets.1.X"]), offsets_1_y: f.f32(["this.Offsets.1.Y"]), offsets_2_x: f.f32(["this.Offsets.2.X"]), offsets_2_y: f.f32(["this.Offsets.2.Y"]), offsets_3_x: f.f32(["this.Offsets.3.X"]), offsets_3_y: f.f32(["this.Offsets.3.Y"]), offsets_4_x: f.f32(["this.Offsets.4.X"]), offsets_4_y: f.f32(["this.Offsets.4.Y"]), offsets_5_x: f.f32(["this.Offsets.5.X"]), offsets_5_y: f.f32(["this.Offsets.5.Y"]), offsets_6_x: f.f32(["this.Offsets.6.X"]), offsets_6_y: f.f32(["this.Offsets.6.Y"]), offsets_7_x: f.f32(["this.Offsets.7.X"]), offsets_7_y: f.f32(["this.Offsets.7.Y"]), hit_notify_data_0_hit_time: f.f64(["this.HitNotifyData.0.HitTime"]), hit_notify_data_0_hit_percentage: f.f32(["this.HitNotifyData.0.HitPercentage"]), hit_notify_data_1_hit_time: f.f64(["this.HitNotifyData.1.HitTime"]), hit_notify_data_1_hit_percentage: f.f32(["this.HitNotifyData.1.HitPercentage"]), hit_notify_data_2_hit_time: f.f64(["this.HitNotifyData.2.HitTime"]), hit_notify_data_2_hit_percentage: f.f32(["this.HitNotifyData.2.HitPercentage"]), hit_notify_data_3_hit_time: f.f64(["this.HitNotifyData.3.HitTime"]), hit_notify_data_3_hit_percentage: f.f32(["this.HitNotifyData.3.HitPercentage"]), hit_notify_data_4_hit_time: f.f64(["this.HitNotifyData.4.HitTime"]), hit_notify_data_4_hit_percentage: f.f32(["this.HitNotifyData.4.HitPercentage"]), hit_notify_data_5_hit_time: f.f64(["this.HitNotifyData.5.HitTime"]), hit_notify_data_5_hit_percentage: f.f32(["this.HitNotifyData.5.HitPercentage"]), hit_notify_data_6_hit_time: f.f64(["this.HitNotifyData.6.HitTime"]), hit_notify_data_6_hit_percentage: f.f32(["this.HitNotifyData.6.HitPercentage"]), hit_notify_data_7_hit_time: f.f64(["this.HitNotifyData.7.HitTime"]), hit_notify_data_7_hit_percentage: f.f32(["this.HitNotifyData.7.HitPercentage"]) }
-            let this_canvas = UCanvas { clip_x: f.f32(["this.Canvas.ClipX"]), clip_y: f.f32(["this.Canvas.ClipY"]), draw_color_b: f.number(["this.Canvas.DrawColor.B"]).to_u8(), draw_color_g: f.number(["this.Canvas.DrawColor.G"]).to_u8(), draw_color_r: f.number(["this.Canvas.DrawColor.R"]).to_u8(), draw_color_a: f.number(["this.Canvas.DrawColor.A"]).to_u8() }
-            let this_hit_notify_texture = UTexture2D { platform_data: f.thing(["this.HitNotifyTexture.PlatformData"]) }
-            let this_hit_notify_texture_platform_data = FTexturePlatformData { size_x: f.number(["this.HitNotifyTexture.PlatformData.SizeX"]).to_i32(), size_y: f.number(["this.HitNotifyTexture.PlatformData.SizeY"]).to_i32() }
-            let this_outer = ULevel { object_flags: f.number(["this.Outer.ObjectFlags"]).to_u32(), owning_world: f.thing(["this.Outer.OwningWorld"]) }
-            let this_outer_owning_world = UWorld { time_seconds: f.f64(["this.Outer.OwningWorld.TimeSeconds"]) }
-            AShooterHUD.draw_hit_indicator(this, mut this_canvas, this_hit_notify_texture, this_hit_notify_texture_platform_data, this_outer, this_outer_owning_world, mut f.heard)
-            f.put(["this.Canvas.DrawColor.B"], "${this_canvas.draw_color_b}")
-            f.put(["this.Canvas.DrawColor.G"], "${this_canvas.draw_color_g}")
-            f.put(["this.Canvas.DrawColor.R"], "${this_canvas.draw_color_r}")
-            f.put(["this.Canvas.DrawColor.A"], "${this_canvas.draw_color_a}")
-            f.put(["this.Canvas.DrawColor.AlignmentDummy"], "${(this_canvas.draw_color_b.to_u32() | (this_canvas.draw_color_g.to_u32() << 8u32) | (this_canvas.draw_color_r.to_u32() << 16u32) | (this_canvas.draw_color_a.to_u32() << 24u32))}")
             f.give("-")
         }
         "AShooterHUD::EndEmoteRadialSelector" => {
@@ -300,14 +44,6 @@ priv fn HUD_tied_1(function: str, mut f: Frame) -> bool {
             let this = AShooterHUD { current_radial_selector: f.thing(["this.CurrentRadialSelector"]), inventory_radial_selector: f.thing(["this.InventoryRadialSelector"]) }
             AShooterHUD.end_inventory_radial_selector(mut this)
             f.put(["this.CurrentRadialSelector"], f.heard.thing(this.current_radial_selector))
-            f.give("-")
-        }
-        "AShooterHUD::EndMultiUseRadialSelector" => {
-            let this = AShooterHUD { player_owner: f.thing(["this.PlayerOwner"]), current_radial_selector: f.thing(["this.CurrentRadialSelector"]), multi_use_radial_selector: f.thing(["this.MultiUseRadialSelector"]) }
-            let this_player_owner = AShooterPlayerController { class: f.thing(["this.PlayerOwner.Class"]), viewing_wheel_category: f.number(["this.PlayerOwner.ViewingWheelCategory"]).to_i32() }
-            AShooterHUD.end_multi_use_radial_selector(mut this, mut this_player_owner, mut f.heard)
-            f.put(["this.CurrentRadialSelector"], f.heard.thing(this.current_radial_selector))
-            f.put(["this.PlayerOwner.ViewingWheelCategory"], "${this_player_owner.viewing_wheel_category}")
             f.give("-")
         }
         "AShooterHUD::EndPlayerActionRadialSelector" => {
@@ -341,12 +77,16 @@ priv fn HUD_tied_1(function: str, mut f: Frame) -> bool {
         "AShooterHUD::GetMultiUseRadialSelectorTargetActor" => {
             let this = AShooterHUD { multi_use_radial_selector: f.thing(["this.MultiUseRadialSelector"]) }
             let every_a_actor: Map<u64, AActor> = Map.new()
-            for who in f.holders() {
-                every_a_actor.insert(f.holder(who), AActor { object_flags: f.number(["$who.ObjectFlags"]).to_u32() })
+            every_a_actor.insert(ark_place(1u64, 0i64), AActor { object_flags: f.number(["this.ObjectFlags"]).to_u32() })
+            for n in 0..f.named.len() {
+                let who = f.named[n].clone()
+                every_a_actor.insert(f.thing(["$who"]), AActor { object_flags: f.number(["this.$who.ObjectFlags"]).to_u32() })
             }
             let every_fu_object_item: Map<u64, FUObjectItem> = Map.new()
-            for who in f.holders() {
-                every_fu_object_item.insert(f.holder(who), FUObjectItem { object: f.thing(["$who.Object"]), serial_number: f.number(["$who.SerialNumber"]).to_i32() })
+            every_fu_object_item.insert(ark_place(1u64, 0i64), FUObjectItem { object: f.thing(["this.Object"]), serial_number: f.number(["this.SerialNumber"]).to_i32() })
+            for n in 0..f.named.len() {
+                let who = f.named[n].clone()
+                every_fu_object_item.insert(f.thing(["$who"]), FUObjectItem { object: f.thing(["this.$who.Object"]), serial_number: f.number(["this.$who.SerialNumber"]).to_i32() })
             }
             let program = ArkProgram {}
             let this_multi_use_radial_selector = URadialSelectorHUD_MultiUse { target_actor_object_index: f.number(["this.MultiUseRadialSelector.TargetActor.ObjectIndex"]).to_i32(), target_actor_object_serial_number: f.number(["this.MultiUseRadialSelector.TargetActor.ObjectSerialNumber"]).to_i32() }
@@ -355,12 +95,18 @@ priv fn HUD_tied_1(function: str, mut f: Frame) -> bool {
         }
         "AShooterHUD::GetPlayerActionRadialSelection" => {
             let this = AShooterHUD { current_radial_selector: f.thing(["this.CurrentRadialSelector"]) }
+            let every_u_class: Map<u64, UClass> = Map.new()
+            every_u_class.insert(ark_place(1u64, 0i64), UClass { super_struct: f.thing(["this.SuperStruct"]) })
+            for n in 0..f.named.len() {
+                let who = f.named[n].clone()
+                every_u_class.insert(f.thing(["$who"]), UClass { super_struct: f.thing(["this.$who.SuperStruct"]) })
+            }
             let row1: Vec<i32> = []
             for i in 0..f.count("this.CurrentRadialSelector.IntActionBindings") {
                 row1.push(f.number(["this.CurrentRadialSelector.IntActionBindings.$i"]).to_i32())
             }
             let this_current_radial_selector = URadialSelectorHUD_PlayerAction { class: f.thing(["this.CurrentRadialSelector.Class"]), current_selection: f.number(["this.CurrentRadialSelector.CurrentSelection"]).to_i32(), int_action_bindings: row1, int_action_bindings_count: f.number(["this.CurrentRadialSelector.IntActionBindings#num"]).to_i32() }
-            let given = AShooterHUD.get_player_action_radial_selection(this, this_current_radial_selector, mut f.heard)
+            let given = AShooterHUD.get_player_action_radial_selection(this, every_u_class, this_current_radial_selector, mut f.heard)
             f.give("${given}")
         }
         "AShooterHUD::GetPlayerOwner" => {
@@ -380,8 +126,14 @@ priv fn HUD_tied_1(function: str, mut f: Frame) -> bool {
         }
         "AShooterHUD::IsUsingAnyPlayerActionRadialSelector" => {
             let this = AShooterHUD { current_radial_selector: f.thing(["this.CurrentRadialSelector"]) }
+            let every_u_class: Map<u64, UClass> = Map.new()
+            every_u_class.insert(ark_place(1u64, 0i64), UClass { super_struct: f.thing(["this.SuperStruct"]) })
+            for n in 0..f.named.len() {
+                let who = f.named[n].clone()
+                every_u_class.insert(f.thing(["$who"]), UClass { super_struct: f.thing(["this.$who.SuperStruct"]) })
+            }
             let this_current_radial_selector = URadialSelectorHUD { class: f.thing(["this.CurrentRadialSelector.Class"]) }
-            let given = AShooterHUD.is_using_any_player_action_radial_selector(this, this_current_radial_selector, mut f.heard)
+            let given = AShooterHUD.is_using_any_player_action_radial_selector(this, every_u_class, this_current_radial_selector, mut f.heard)
             f.give(if given { "T" } else { "F" })
         }
         "AShooterHUD::IsUsingCustomWheelRadialSelector" => {
@@ -500,169 +252,6 @@ priv fn HUD_tied_1(function: str, mut f: Frame) -> bool {
             f.put(["this.Scale"], f.heard.f32(this.scale))
             f.give("-")
         }
-        "TShaderMap<FGlobalShaderType>::GetShader<FSimpleElementAlphaOnlyPS>" => {
-            let row1: Vec<TSetElement_TPair_FShaderType_TRefCountPtr_FShader> = []
-            for i in 0..f.count("this.Shaders.Pairs.Elements.Data") {
-                row1.push(TSetElement_TPair_FShaderType_TRefCountPtr_FShader { value_key: f.thing(["this.Shaders.Pairs.Elements.Data.$i.Value.Key"]), value_value_reference: f.thing(["this.Shaders.Pairs.Elements.Data.$i.Value.Value.Reference"]), hash_next_id_index: f.number(["this.Shaders.Pairs.Elements.Data.$i.HashNextId.Index"]).to_i32() })
-            }
-            let row2: Vec<FSetElementId> = []
-            for i in 0..f.count("this.Shaders.Pairs.Hash.SecondaryData.Data") {
-                row2.push(FSetElementId { index: f.number(["this.Shaders.Pairs.Hash.SecondaryData.Data.$i.Index"]).to_i32() })
-            }
-            let this = TShaderMap_FGlobalShaderType { shaders_pairs_elements_data: row1, shaders_pairs_hash_inline_data_0: f.number(["this.Shaders.Pairs.Hash.InlineData.0"]).to_i32(), shaders_pairs_hash_secondary_data_data_: row2, shaders_pairs_hash_secondary_data_data: f.thing(["this.Shaders.Pairs.Hash.SecondaryData.Data"]), shaders_pairs_hash_size: f.number(["this.Shaders.Pairs.HashSize"]).to_i32() }
-            let given = TShaderMap_FGlobalShaderType.get_shader_f_simple_element_alpha_only_ps(this, mut f.heard)
-            f.give(f.heard.thing(given))
-        }
-        "TShaderMap<FGlobalShaderType>::GetShader<FSimpleElementColorChannelMaskPS>" => {
-            let row1: Vec<TSetElement_TPair_FShaderType_TRefCountPtr_FShader> = []
-            for i in 0..f.count("this.Shaders.Pairs.Elements.Data") {
-                row1.push(TSetElement_TPair_FShaderType_TRefCountPtr_FShader { value_key: f.thing(["this.Shaders.Pairs.Elements.Data.$i.Value.Key"]), value_value_reference: f.thing(["this.Shaders.Pairs.Elements.Data.$i.Value.Value.Reference"]), hash_next_id_index: f.number(["this.Shaders.Pairs.Elements.Data.$i.HashNextId.Index"]).to_i32() })
-            }
-            let row2: Vec<FSetElementId> = []
-            for i in 0..f.count("this.Shaders.Pairs.Hash.SecondaryData.Data") {
-                row2.push(FSetElementId { index: f.number(["this.Shaders.Pairs.Hash.SecondaryData.Data.$i.Index"]).to_i32() })
-            }
-            let this = TShaderMap_FGlobalShaderType { shaders_pairs_elements_data: row1, shaders_pairs_hash_inline_data_0: f.number(["this.Shaders.Pairs.Hash.InlineData.0"]).to_i32(), shaders_pairs_hash_secondary_data_data_: row2, shaders_pairs_hash_secondary_data_data: f.thing(["this.Shaders.Pairs.Hash.SecondaryData.Data"]), shaders_pairs_hash_size: f.number(["this.Shaders.Pairs.HashSize"]).to_i32() }
-            let given = TShaderMap_FGlobalShaderType.get_shader_f_simple_element_color_channel_mask_ps(this, mut f.heard)
-            f.give(f.heard.thing(given))
-        }
-        "TShaderMap<FGlobalShaderType>::GetShader<FSimpleElementDistanceFieldGammaOldPS>" => {
-            let row1: Vec<TSetElement_TPair_FShaderType_TRefCountPtr_FShader> = []
-            for i in 0..f.count("this.Shaders.Pairs.Elements.Data") {
-                row1.push(TSetElement_TPair_FShaderType_TRefCountPtr_FShader { value_key: f.thing(["this.Shaders.Pairs.Elements.Data.$i.Value.Key"]), value_value_reference: f.thing(["this.Shaders.Pairs.Elements.Data.$i.Value.Value.Reference"]), hash_next_id_index: f.number(["this.Shaders.Pairs.Elements.Data.$i.HashNextId.Index"]).to_i32() })
-            }
-            let row2: Vec<FSetElementId> = []
-            for i in 0..f.count("this.Shaders.Pairs.Hash.SecondaryData.Data") {
-                row2.push(FSetElementId { index: f.number(["this.Shaders.Pairs.Hash.SecondaryData.Data.$i.Index"]).to_i32() })
-            }
-            let this = TShaderMap_FGlobalShaderType { shaders_pairs_elements_data: row1, shaders_pairs_hash_inline_data_0: f.number(["this.Shaders.Pairs.Hash.InlineData.0"]).to_i32(), shaders_pairs_hash_secondary_data_data_: row2, shaders_pairs_hash_secondary_data_data: f.thing(["this.Shaders.Pairs.Hash.SecondaryData.Data"]), shaders_pairs_hash_size: f.number(["this.Shaders.Pairs.HashSize"]).to_i32() }
-            let given = TShaderMap_FGlobalShaderType.get_shader_f_simple_element_distance_field_gamma_old_ps(this, mut f.heard)
-            f.give(f.heard.thing(given))
-        }
-        _ => return false
-    }
-    true
-}
-
-priv fn HUD_tied_2(function: str, mut f: Frame) -> bool {
-    match function {
-        "TShaderMap<FGlobalShaderType>::GetShader<FSimpleElementDistanceFieldGammaPS>" => {
-            let row1: Vec<TSetElement_TPair_FShaderType_TRefCountPtr_FShader> = []
-            for i in 0..f.count("this.Shaders.Pairs.Elements.Data") {
-                row1.push(TSetElement_TPair_FShaderType_TRefCountPtr_FShader { value_key: f.thing(["this.Shaders.Pairs.Elements.Data.$i.Value.Key"]), value_value_reference: f.thing(["this.Shaders.Pairs.Elements.Data.$i.Value.Value.Reference"]), hash_next_id_index: f.number(["this.Shaders.Pairs.Elements.Data.$i.HashNextId.Index"]).to_i32() })
-            }
-            let row2: Vec<FSetElementId> = []
-            for i in 0..f.count("this.Shaders.Pairs.Hash.SecondaryData.Data") {
-                row2.push(FSetElementId { index: f.number(["this.Shaders.Pairs.Hash.SecondaryData.Data.$i.Index"]).to_i32() })
-            }
-            let this = TShaderMap_FGlobalShaderType { shaders_pairs_elements_data: row1, shaders_pairs_hash_inline_data_0: f.number(["this.Shaders.Pairs.Hash.InlineData.0"]).to_i32(), shaders_pairs_hash_secondary_data_data_: row2, shaders_pairs_hash_secondary_data_data: f.thing(["this.Shaders.Pairs.Hash.SecondaryData.Data"]), shaders_pairs_hash_size: f.number(["this.Shaders.Pairs.HashSize"]).to_i32() }
-            let given = TShaderMap_FGlobalShaderType.get_shader_f_simple_element_distance_field_gamma_ps(this, mut f.heard)
-            f.give(f.heard.thing(given))
-        }
-        "TShaderMap<FGlobalShaderType>::GetShader<FSimpleElementGammaAlphaOnlyPS>" => {
-            let row1: Vec<TSetElement_TPair_FShaderType_TRefCountPtr_FShader> = []
-            for i in 0..f.count("this.Shaders.Pairs.Elements.Data") {
-                row1.push(TSetElement_TPair_FShaderType_TRefCountPtr_FShader { value_key: f.thing(["this.Shaders.Pairs.Elements.Data.$i.Value.Key"]), value_value_reference: f.thing(["this.Shaders.Pairs.Elements.Data.$i.Value.Value.Reference"]), hash_next_id_index: f.number(["this.Shaders.Pairs.Elements.Data.$i.HashNextId.Index"]).to_i32() })
-            }
-            let row2: Vec<FSetElementId> = []
-            for i in 0..f.count("this.Shaders.Pairs.Hash.SecondaryData.Data") {
-                row2.push(FSetElementId { index: f.number(["this.Shaders.Pairs.Hash.SecondaryData.Data.$i.Index"]).to_i32() })
-            }
-            let this = TShaderMap_FGlobalShaderType { shaders_pairs_elements_data: row1, shaders_pairs_hash_inline_data_0: f.number(["this.Shaders.Pairs.Hash.InlineData.0"]).to_i32(), shaders_pairs_hash_secondary_data_data_: row2, shaders_pairs_hash_secondary_data_data: f.thing(["this.Shaders.Pairs.Hash.SecondaryData.Data"]), shaders_pairs_hash_size: f.number(["this.Shaders.Pairs.HashSize"]).to_i32() }
-            let given = TShaderMap_FGlobalShaderType.get_shader_f_simple_element_gamma_alpha_only_ps(this, mut f.heard)
-            f.give(f.heard.thing(given))
-        }
-        "TShaderMap<FGlobalShaderType>::GetShader<FSimpleElementGammaPS<0>_>" => {
-            let row1: Vec<TSetElement_TPair_FShaderType_TRefCountPtr_FShader> = []
-            for i in 0..f.count("this.Shaders.Pairs.Elements.Data") {
-                row1.push(TSetElement_TPair_FShaderType_TRefCountPtr_FShader { value_key: f.thing(["this.Shaders.Pairs.Elements.Data.$i.Value.Key"]), value_value_reference: f.thing(["this.Shaders.Pairs.Elements.Data.$i.Value.Value.Reference"]), hash_next_id_index: f.number(["this.Shaders.Pairs.Elements.Data.$i.HashNextId.Index"]).to_i32() })
-            }
-            let row2: Vec<FSetElementId> = []
-            for i in 0..f.count("this.Shaders.Pairs.Hash.SecondaryData.Data") {
-                row2.push(FSetElementId { index: f.number(["this.Shaders.Pairs.Hash.SecondaryData.Data.$i.Index"]).to_i32() })
-            }
-            let this = TShaderMap_FGlobalShaderType { shaders_pairs_elements_data: row1, shaders_pairs_hash_inline_data_0: f.number(["this.Shaders.Pairs.Hash.InlineData.0"]).to_i32(), shaders_pairs_hash_secondary_data_data_: row2, shaders_pairs_hash_secondary_data_data: f.thing(["this.Shaders.Pairs.Hash.SecondaryData.Data"]), shaders_pairs_hash_size: f.number(["this.Shaders.Pairs.HashSize"]).to_i32() }
-            let given = TShaderMap_FGlobalShaderType.get_shader_f_simple_element_gamma_ps_0(this, mut f.heard)
-            f.give(f.heard.thing(given))
-        }
-        "TShaderMap<FGlobalShaderType>::GetShader<FSimpleElementGammaPS<1>_>" => {
-            let row1: Vec<TSetElement_TPair_FShaderType_TRefCountPtr_FShader> = []
-            for i in 0..f.count("this.Shaders.Pairs.Elements.Data") {
-                row1.push(TSetElement_TPair_FShaderType_TRefCountPtr_FShader { value_key: f.thing(["this.Shaders.Pairs.Elements.Data.$i.Value.Key"]), value_value_reference: f.thing(["this.Shaders.Pairs.Elements.Data.$i.Value.Value.Reference"]), hash_next_id_index: f.number(["this.Shaders.Pairs.Elements.Data.$i.HashNextId.Index"]).to_i32() })
-            }
-            let row2: Vec<FSetElementId> = []
-            for i in 0..f.count("this.Shaders.Pairs.Hash.SecondaryData.Data") {
-                row2.push(FSetElementId { index: f.number(["this.Shaders.Pairs.Hash.SecondaryData.Data.$i.Index"]).to_i32() })
-            }
-            let this = TShaderMap_FGlobalShaderType { shaders_pairs_elements_data: row1, shaders_pairs_hash_inline_data_0: f.number(["this.Shaders.Pairs.Hash.InlineData.0"]).to_i32(), shaders_pairs_hash_secondary_data_data_: row2, shaders_pairs_hash_secondary_data_data: f.thing(["this.Shaders.Pairs.Hash.SecondaryData.Data"]), shaders_pairs_hash_size: f.number(["this.Shaders.Pairs.HashSize"]).to_i32() }
-            let given = TShaderMap_FGlobalShaderType.get_shader_f_simple_element_gamma_ps_1(this, mut f.heard)
-            f.give(f.heard.thing(given))
-        }
-        "TShaderMap<FGlobalShaderType>::GetShader<FSimpleElementHitProxyPS>" => {
-            let row1: Vec<TSetElement_TPair_FShaderType_TRefCountPtr_FShader> = []
-            for i in 0..f.count("this.Shaders.Pairs.Elements.Data") {
-                row1.push(TSetElement_TPair_FShaderType_TRefCountPtr_FShader { value_key: f.thing(["this.Shaders.Pairs.Elements.Data.$i.Value.Key"]), value_value_reference: f.thing(["this.Shaders.Pairs.Elements.Data.$i.Value.Value.Reference"]), hash_next_id_index: f.number(["this.Shaders.Pairs.Elements.Data.$i.HashNextId.Index"]).to_i32() })
-            }
-            let row2: Vec<FSetElementId> = []
-            for i in 0..f.count("this.Shaders.Pairs.Hash.SecondaryData.Data") {
-                row2.push(FSetElementId { index: f.number(["this.Shaders.Pairs.Hash.SecondaryData.Data.$i.Index"]).to_i32() })
-            }
-            let this = TShaderMap_FGlobalShaderType { shaders_pairs_elements_data: row1, shaders_pairs_hash_inline_data_0: f.number(["this.Shaders.Pairs.Hash.InlineData.0"]).to_i32(), shaders_pairs_hash_secondary_data_data_: row2, shaders_pairs_hash_secondary_data_data: f.thing(["this.Shaders.Pairs.Hash.SecondaryData.Data"]), shaders_pairs_hash_size: f.number(["this.Shaders.Pairs.HashSize"]).to_i32() }
-            let given = TShaderMap_FGlobalShaderType.get_shader_f_simple_element_hit_proxy_ps(this, mut f.heard)
-            f.give(f.heard.thing(given))
-        }
-        "TShaderMap<FGlobalShaderType>::GetShader<FSimpleElementMaskedGammaPS<0>_>" => {
-            let row1: Vec<TSetElement_TPair_FShaderType_TRefCountPtr_FShader> = []
-            for i in 0..f.count("this.Shaders.Pairs.Elements.Data") {
-                row1.push(TSetElement_TPair_FShaderType_TRefCountPtr_FShader { value_key: f.thing(["this.Shaders.Pairs.Elements.Data.$i.Value.Key"]), value_value_reference: f.thing(["this.Shaders.Pairs.Elements.Data.$i.Value.Value.Reference"]), hash_next_id_index: f.number(["this.Shaders.Pairs.Elements.Data.$i.HashNextId.Index"]).to_i32() })
-            }
-            let row2: Vec<FSetElementId> = []
-            for i in 0..f.count("this.Shaders.Pairs.Hash.SecondaryData.Data") {
-                row2.push(FSetElementId { index: f.number(["this.Shaders.Pairs.Hash.SecondaryData.Data.$i.Index"]).to_i32() })
-            }
-            let this = TShaderMap_FGlobalShaderType { shaders_pairs_elements_data: row1, shaders_pairs_hash_inline_data_0: f.number(["this.Shaders.Pairs.Hash.InlineData.0"]).to_i32(), shaders_pairs_hash_secondary_data_data_: row2, shaders_pairs_hash_secondary_data_data: f.thing(["this.Shaders.Pairs.Hash.SecondaryData.Data"]), shaders_pairs_hash_size: f.number(["this.Shaders.Pairs.HashSize"]).to_i32() }
-            let given = TShaderMap_FGlobalShaderType.get_shader_f_simple_element_masked_gamma_ps_0(this, mut f.heard)
-            f.give(f.heard.thing(given))
-        }
-        "TShaderMap<FGlobalShaderType>::GetShader<FSimpleElementMaskedGammaPS<1>_>" => {
-            let row1: Vec<TSetElement_TPair_FShaderType_TRefCountPtr_FShader> = []
-            for i in 0..f.count("this.Shaders.Pairs.Elements.Data") {
-                row1.push(TSetElement_TPair_FShaderType_TRefCountPtr_FShader { value_key: f.thing(["this.Shaders.Pairs.Elements.Data.$i.Value.Key"]), value_value_reference: f.thing(["this.Shaders.Pairs.Elements.Data.$i.Value.Value.Reference"]), hash_next_id_index: f.number(["this.Shaders.Pairs.Elements.Data.$i.HashNextId.Index"]).to_i32() })
-            }
-            let row2: Vec<FSetElementId> = []
-            for i in 0..f.count("this.Shaders.Pairs.Hash.SecondaryData.Data") {
-                row2.push(FSetElementId { index: f.number(["this.Shaders.Pairs.Hash.SecondaryData.Data.$i.Index"]).to_i32() })
-            }
-            let this = TShaderMap_FGlobalShaderType { shaders_pairs_elements_data: row1, shaders_pairs_hash_inline_data_0: f.number(["this.Shaders.Pairs.Hash.InlineData.0"]).to_i32(), shaders_pairs_hash_secondary_data_data_: row2, shaders_pairs_hash_secondary_data_data: f.thing(["this.Shaders.Pairs.Hash.SecondaryData.Data"]), shaders_pairs_hash_size: f.number(["this.Shaders.Pairs.HashSize"]).to_i32() }
-            let given = TShaderMap_FGlobalShaderType.get_shader_f_simple_element_masked_gamma_ps_1(this, mut f.heard)
-            f.give(f.heard.thing(given))
-        }
-        "TShaderMap<FGlobalShaderType>::GetShader<FSimpleElementPS>" => {
-            let row1: Vec<TSetElement_TPair_FShaderType_TRefCountPtr_FShader> = []
-            for i in 0..f.count("this.Shaders.Pairs.Elements.Data") {
-                row1.push(TSetElement_TPair_FShaderType_TRefCountPtr_FShader { value_key: f.thing(["this.Shaders.Pairs.Elements.Data.$i.Value.Key"]), value_value_reference: f.thing(["this.Shaders.Pairs.Elements.Data.$i.Value.Value.Reference"]), hash_next_id_index: f.number(["this.Shaders.Pairs.Elements.Data.$i.HashNextId.Index"]).to_i32() })
-            }
-            let row2: Vec<FSetElementId> = []
-            for i in 0..f.count("this.Shaders.Pairs.Hash.SecondaryData.Data") {
-                row2.push(FSetElementId { index: f.number(["this.Shaders.Pairs.Hash.SecondaryData.Data.$i.Index"]).to_i32() })
-            }
-            let this = TShaderMap_FGlobalShaderType { shaders_pairs_elements_data: row1, shaders_pairs_hash_inline_data_0: f.number(["this.Shaders.Pairs.Hash.InlineData.0"]).to_i32(), shaders_pairs_hash_secondary_data_data_: row2, shaders_pairs_hash_secondary_data_data: f.thing(["this.Shaders.Pairs.Hash.SecondaryData.Data"]), shaders_pairs_hash_size: f.number(["this.Shaders.Pairs.HashSize"]).to_i32() }
-            let given = TShaderMap_FGlobalShaderType.get_shader_f_simple_element_ps(this, mut f.heard)
-            f.give(f.heard.thing(given))
-        }
-        "TShaderMap<FGlobalShaderType>::GetShader<FSimpleElementVS>" => {
-            let row1: Vec<TSetElement_TPair_FShaderType_TRefCountPtr_FShader> = []
-            for i in 0..f.count("this.Shaders.Pairs.Elements.Data") {
-                row1.push(TSetElement_TPair_FShaderType_TRefCountPtr_FShader { value_key: f.thing(["this.Shaders.Pairs.Elements.Data.$i.Value.Key"]), value_value_reference: f.thing(["this.Shaders.Pairs.Elements.Data.$i.Value.Value.Reference"]), hash_next_id_index: f.number(["this.Shaders.Pairs.Elements.Data.$i.HashNextId.Index"]).to_i32() })
-            }
-            let row2: Vec<FSetElementId> = []
-            for i in 0..f.count("this.Shaders.Pairs.Hash.SecondaryData.Data") {
-                row2.push(FSetElementId { index: f.number(["this.Shaders.Pairs.Hash.SecondaryData.Data.$i.Index"]).to_i32() })
-            }
-            let this = TShaderMap_FGlobalShaderType { shaders_pairs_elements_data: row1, shaders_pairs_hash_inline_data_0: f.number(["this.Shaders.Pairs.Hash.InlineData.0"]).to_i32(), shaders_pairs_hash_secondary_data_data_: row2, shaders_pairs_hash_secondary_data_data: f.thing(["this.Shaders.Pairs.Hash.SecondaryData.Data"]), shaders_pairs_hash_size: f.number(["this.Shaders.Pairs.HashSize"]).to_i32() }
-            let given = TShaderMap_FGlobalShaderType.get_shader_f_simple_element_vs(this, mut f.heard)
-            f.give(f.heard.thing(given))
-        }
         "UCanvas::MakeIcon" => {
             let arg0 = f.thing(["arg0"])
             let arg1 = f.f32(["arg1"])
@@ -674,9 +263,14 @@ priv fn HUD_tied_2(function: str, mut f: Frame) -> bool {
         }
         "UHUDActiveMissionWidget::GetActiveMissionWidget" => {
             let arg0 = f.thing(["arg0"])
+            let every_u_class: Map<u64, UClass> = Map.new()
+            for n in 0..f.named.len() {
+                let who = f.named[n].clone()
+                every_u_class.insert(f.thing(["$who"]), UClass { super_struct: f.thing(["this.$who.SuperStruct"]) })
+            }
             let arg0_at = APlayerController { my_hud: f.thing(["arg0*.MyHUD"]) }
             let arg0_at_my_hud = AShooterHUD { class: f.thing(["arg0*.MyHUD.Class"]), my_player_active_mission_hud: f.thing(["arg0*.MyHUD.MyPlayerActiveMissionHUD"]) }
-            let given = UHUDActiveMissionWidget.get_active_mission_widget(arg0, arg0_at, arg0_at_my_hud, mut f.heard)
+            let given = UHUDActiveMissionWidget.get_active_mission_widget(arg0, every_u_class, arg0_at, arg0_at_my_hud, mut f.heard)
             f.give(f.heard.thing(given))
         }
         "UHUDActiveMissionWidget::HaveActiveMission" => {
@@ -687,50 +281,15 @@ priv fn HUD_tied_2(function: str, mut f: Frame) -> bool {
         }
         "UHUDCustomStatusWidget::GetHUDElementRootWidget" => {
             let arg0 = f.thing(["arg0"])
+            let every_u_class: Map<u64, UClass> = Map.new()
+            for n in 0..f.named.len() {
+                let who = f.named[n].clone()
+                every_u_class.insert(f.thing(["$who"]), UClass { super_struct: f.thing(["this.$who.SuperStruct"]) })
+            }
             let arg0_at = APlayerController { my_hud: f.thing(["arg0*.MyHUD"]) }
             let arg0_at_my_hud = AShooterHUD { class: f.thing(["arg0*.MyHUD.Class"]), my_player_custom_status_hud: f.thing(["arg0*.MyHUD.MyPlayerCustomStatusHUD"]) }
-            let given = UHUDCustomStatusWidget.get_hud_element_root_widget(arg0, arg0_at, arg0_at_my_hud, mut f.heard)
+            let given = UHUDCustomStatusWidget.get_hud_element_root_widget(arg0, every_u_class, arg0_at, arg0_at_my_hud, mut f.heard)
             f.give(f.heard.thing(given))
-        }
-        "UHUDCustomStatusWidget::SetHUDElementAnchor" => {
-            let arg0 = FHUDElement { anchor_minimum_x: f.f32(["arg0.Anchor.Minimum.X"]), anchor_minimum_y: f.f32(["arg0.Anchor.Minimum.Y"]), anchor_maximum_x: f.f32(["arg0.Anchor.Maximum.X"]), anchor_maximum_y: f.f32(["arg0.Anchor.Maximum.Y"]) }
-            let arg1 = FAnchors { minimum_x: f.f32(["arg1.Minimum.X"]), minimum_y: f.f32(["arg1.Minimum.Y"]), maximum_x: f.f32(["arg1.Maximum.X"]), maximum_y: f.f32(["arg1.Maximum.Y"]) }
-            UHUDCustomStatusWidget.set_hud_element_anchor(mut arg0, arg1)
-            f.put(["arg0.Anchor.Minimum.X"], f.heard.f32(arg0.anchor_minimum_x))
-            f.put(["arg0.Anchor.Minimum.Y"], f.heard.f32(arg0.anchor_minimum_y))
-            f.put(["arg0.Anchor.Maximum.X"], f.heard.f32(arg0.anchor_maximum_x))
-            f.put(["arg0.Anchor.Maximum.Y"], f.heard.f32(arg0.anchor_maximum_y))
-            f.give("-")
-        }
-        "UHUDCustomStatusWidget::SetHUDElementBackgroundImageColor" => {
-            let arg0 = FHUDElement { background_image_color_r: f.f32(["arg0.BackgroundImageColor.R"]), background_image_color_g: f.f32(["arg0.BackgroundImageColor.G"]), background_image_color_b: f.f32(["arg0.BackgroundImageColor.B"]), background_image_color_a: f.f32(["arg0.BackgroundImageColor.A"]) }
-            let arg1 = FLinearColor { r: f.f32(["arg1.R"]), g: f.f32(["arg1.G"]), b: f.f32(["arg1.B"]), a: f.f32(["arg1.A"]) }
-            UHUDCustomStatusWidget.set_hud_element_background_image_color(mut arg0, arg1)
-            f.put(["arg0.BackgroundImageColor.R"], f.heard.f32(arg0.background_image_color_r))
-            f.put(["arg0.BackgroundImageColor.G"], f.heard.f32(arg0.background_image_color_g))
-            f.put(["arg0.BackgroundImageColor.B"], f.heard.f32(arg0.background_image_color_b))
-            f.put(["arg0.BackgroundImageColor.A"], f.heard.f32(arg0.background_image_color_a))
-            f.give("-")
-        }
-        "UHUDCustomStatusWidget::SetHUDElementIconColor" => {
-            let arg0 = FHUDElement { icon_color_r: f.f32(["arg0.IconColor.R"]), icon_color_g: f.f32(["arg0.IconColor.G"]), icon_color_b: f.f32(["arg0.IconColor.B"]), icon_color_a: f.f32(["arg0.IconColor.A"]) }
-            let arg1 = FLinearColor { r: f.f32(["arg1.R"]), g: f.f32(["arg1.G"]), b: f.f32(["arg1.B"]), a: f.f32(["arg1.A"]) }
-            UHUDCustomStatusWidget.set_hud_element_icon_color(mut arg0, arg1)
-            f.put(["arg0.IconColor.R"], f.heard.f32(arg0.icon_color_r))
-            f.put(["arg0.IconColor.G"], f.heard.f32(arg0.icon_color_g))
-            f.put(["arg0.IconColor.B"], f.heard.f32(arg0.icon_color_b))
-            f.put(["arg0.IconColor.A"], f.heard.f32(arg0.icon_color_a))
-            f.give("-")
-        }
-        "UHUDCustomStatusWidget::SetHUDElementIconPadding" => {
-            let arg0 = FHUDElement { icon_padding_left: f.f32(["arg0.IconPadding.Left"]), icon_padding_top: f.f32(["arg0.IconPadding.Top"]), icon_padding_right: f.f32(["arg0.IconPadding.Right"]), icon_padding_bottom: f.f32(["arg0.IconPadding.Bottom"]) }
-            let arg1 = FMargin { left: f.f32(["arg1.Left"]), top: f.f32(["arg1.Top"]), right: f.f32(["arg1.Right"]), bottom: f.f32(["arg1.Bottom"]) }
-            UHUDCustomStatusWidget.set_hud_element_icon_padding(mut arg0, arg1)
-            f.put(["arg0.IconPadding.Left"], f.heard.f32(arg0.icon_padding_left))
-            f.put(["arg0.IconPadding.Top"], f.heard.f32(arg0.icon_padding_top))
-            f.put(["arg0.IconPadding.Right"], f.heard.f32(arg0.icon_padding_right))
-            f.put(["arg0.IconPadding.Bottom"], f.heard.f32(arg0.icon_padding_bottom))
-            f.give("-")
         }
         "UHUDCustomStatusWidget::SetHUDElementIconScale" => {
             let arg0 = FHUDElement { icon_scale_x: f.f32(["arg0.IconScale.X"]), icon_scale_y: f.f32(["arg0.IconScale.Y"]) }
@@ -767,32 +326,12 @@ priv fn HUD_tied_2(function: str, mut f: Frame) -> bool {
             f.put(["arg0.Progress"], f.heard.f32(arg0.progress))
             f.give("-")
         }
-        "UHUDCustomStatusWidget::SetHUDElementProgressBarPadding" => {
-            let arg0 = FHUDElement { progress_bar_padding_left: f.f32(["arg0.ProgressBarPadding.Left"]), progress_bar_padding_top: f.f32(["arg0.ProgressBarPadding.Top"]), progress_bar_padding_right: f.f32(["arg0.ProgressBarPadding.Right"]), progress_bar_padding_bottom: f.f32(["arg0.ProgressBarPadding.Bottom"]) }
-            let arg1 = FMargin { left: f.f32(["arg1.Left"]), top: f.f32(["arg1.Top"]), right: f.f32(["arg1.Right"]), bottom: f.f32(["arg1.Bottom"]) }
-            UHUDCustomStatusWidget.set_hud_element_progress_bar_padding(mut arg0, arg1)
-            f.put(["arg0.ProgressBarPadding.Left"], f.heard.f32(arg0.progress_bar_padding_left))
-            f.put(["arg0.ProgressBarPadding.Top"], f.heard.f32(arg0.progress_bar_padding_top))
-            f.put(["arg0.ProgressBarPadding.Right"], f.heard.f32(arg0.progress_bar_padding_right))
-            f.put(["arg0.ProgressBarPadding.Bottom"], f.heard.f32(arg0.progress_bar_padding_bottom))
-            f.give("-")
-        }
         "UHUDCustomStatusWidget::SetHUDElementProgressBarScale" => {
             let arg0 = FHUDElement { progress_bar_scale_x: f.f32(["arg0.ProgressBarScale.X"]), progress_bar_scale_y: f.f32(["arg0.ProgressBarScale.Y"]) }
             let arg1 = FVector2D { x: f.f32(["arg1.X"]), y: f.f32(["arg1.Y"]) }
             UHUDCustomStatusWidget.set_hud_element_progress_bar_scale(mut arg0, arg1)
             f.put(["arg0.ProgressBarScale.X"], f.heard.f32(arg0.progress_bar_scale_x))
             f.put(["arg0.ProgressBarScale.Y"], f.heard.f32(arg0.progress_bar_scale_y))
-            f.give("-")
-        }
-        "UHUDCustomStatusWidget::SetHUDElementProgressColor" => {
-            let arg0 = FHUDElement { progress_color_r: f.f32(["arg0.ProgressColor.R"]), progress_color_g: f.f32(["arg0.ProgressColor.G"]), progress_color_b: f.f32(["arg0.ProgressColor.B"]), progress_color_a: f.f32(["arg0.ProgressColor.A"]) }
-            let arg1 = FLinearColor { r: f.f32(["arg1.R"]), g: f.f32(["arg1.G"]), b: f.f32(["arg1.B"]), a: f.f32(["arg1.A"]) }
-            UHUDCustomStatusWidget.set_hud_element_progress_color(mut arg0, arg1)
-            f.put(["arg0.ProgressColor.R"], f.heard.f32(arg0.progress_color_r))
-            f.put(["arg0.ProgressColor.G"], f.heard.f32(arg0.progress_color_g))
-            f.put(["arg0.ProgressColor.B"], f.heard.f32(arg0.progress_color_b))
-            f.put(["arg0.ProgressColor.A"], f.heard.f32(arg0.progress_color_a))
             f.give("-")
         }
         "UHUDCustomStatusWidget::SetHUDElementScale" => {
@@ -809,26 +348,6 @@ priv fn HUD_tied_2(function: str, mut f: Frame) -> bool {
             UHUDCustomStatusWidget.set_hud_element_size(mut arg0, arg1)
             f.put(["arg0.Size.X"], f.heard.f32(arg0.size_x))
             f.put(["arg0.Size.Y"], f.heard.f32(arg0.size_y))
-            f.give("-")
-        }
-        "UHUDCustomStatusWidget::SetHUDElementTextColor" => {
-            let arg0 = FHUDElement { text_color_r: f.f32(["arg0.TextColor.R"]), text_color_g: f.f32(["arg0.TextColor.G"]), text_color_b: f.f32(["arg0.TextColor.B"]), text_color_a: f.f32(["arg0.TextColor.A"]) }
-            let arg1 = FLinearColor { r: f.f32(["arg1.R"]), g: f.f32(["arg1.G"]), b: f.f32(["arg1.B"]), a: f.f32(["arg1.A"]) }
-            UHUDCustomStatusWidget.set_hud_element_text_color(mut arg0, arg1)
-            f.put(["arg0.TextColor.R"], f.heard.f32(arg0.text_color_r))
-            f.put(["arg0.TextColor.G"], f.heard.f32(arg0.text_color_g))
-            f.put(["arg0.TextColor.B"], f.heard.f32(arg0.text_color_b))
-            f.put(["arg0.TextColor.A"], f.heard.f32(arg0.text_color_a))
-            f.give("-")
-        }
-        "UHUDCustomStatusWidget::SetHUDElementTextPadding" => {
-            let arg0 = FHUDElement { text_padding_left: f.f32(["arg0.TextPadding.Left"]), text_padding_top: f.f32(["arg0.TextPadding.Top"]), text_padding_right: f.f32(["arg0.TextPadding.Right"]), text_padding_bottom: f.f32(["arg0.TextPadding.Bottom"]) }
-            let arg1 = FMargin { left: f.f32(["arg1.Left"]), top: f.f32(["arg1.Top"]), right: f.f32(["arg1.Right"]), bottom: f.f32(["arg1.Bottom"]) }
-            UHUDCustomStatusWidget.set_hud_element_text_padding(mut arg0, arg1)
-            f.put(["arg0.TextPadding.Left"], f.heard.f32(arg0.text_padding_left))
-            f.put(["arg0.TextPadding.Top"], f.heard.f32(arg0.text_padding_top))
-            f.put(["arg0.TextPadding.Right"], f.heard.f32(arg0.text_padding_right))
-            f.put(["arg0.TextPadding.Bottom"], f.heard.f32(arg0.text_padding_bottom))
             f.give("-")
         }
         "UHUDCustomStatusWidget::SetHUDElementTextScale" => {
@@ -852,15 +371,29 @@ priv fn HUD_tied_2(function: str, mut f: Frame) -> bool {
             }
             let this = UHUDElementBarWidget { components: row1, components_count: f.number(["this.Components#num"]).to_i32(), helmet_bar_name: f.name(["this.HelmetBarName"]), shirt_bar_name: f.name(["this.ShirtBarName"]), gloves_bar_name: f.name(["this.GlovesBarName"]), pants_bar_name: f.name(["this.PantsBarName"]), boots_bar_name: f.name(["this.BootsBarName"]), boost_icon_name: f.name(["this.BoostIconName"]), shoulder_cannon_bar_name: f.name(["this.ShoulderCannonBarName"]), boost_icon_offset_x: f.f32(["this.boostIconOffset.X"]), boost_icon_offset_y: f.f32(["this.boostIconOffset.Y"]), helmet_bar: f.thing(["this.helmetBar"]), shirt_bar: f.thing(["this.shirtBar"]), gloves_bar: f.thing(["this.glovesBar"]), pants_bar: f.thing(["this.pantsBar"]), boots_bar: f.thing(["this.bootsBar"]), shoulder_cannon_bar: f.thing(["this.shoulderCannonBar"]), boost_icon: f.thing(["this.boostIcon"]), helmet_max_ammo: f.f32(["this.helmetMaxAmmo"]), shirt_max_ammo: f.f32(["this.shirtMaxAmmo"]), gloves_max_ammo: f.f32(["this.glovesMaxAmmo"]), pants_max_ammo: f.f32(["this.pantsMaxAmmo"]), boots_max_ammo: f.f32(["this.bootsMaxAmmo"]), shoulder_max_ammo: f.f32(["this.shoulderMaxAmmo"]) }
             let arg0 = f.thing(["arg0"])
-            let this_components_each_at: Vec<UWidget> = []
+            let every_u_class: Map<u64, UClass> = Map.new()
+            every_u_class.insert(ark_place(1u64, 0i64), UClass { super_struct: f.thing(["this.SuperStruct"]) })
+            for n in 0..f.named.len() {
+                let who = f.named[n].clone()
+                every_u_class.insert(f.thing(["$who"]), UClass { super_struct: f.thing(["this.$who.SuperStruct"]) })
+            }
+            let this_components_each_at: Vec<UProgressBarWidget> = []
             for i in 0..f.count("this.Components") {
-                this_components_each_at.push(UWidget { class: f.thing(["this.Components.$i*.Class"]), name: f.name(["this.Components.$i*.Name"]), slot: f.thing(["this.Components.$i*.Slot"]) })
+                this_components_each_at.push(UProgressBarWidget { class: f.thing(["this.Components.$i*.Class"]), name: f.name(["this.Components.$i*.Name"]), slot: f.thing(["this.Components.$i*.Slot"]) })
             }
             let this_components_each_at_slot_at: Vec<UCanvasPanelSlot> = []
             for i in 0..f.count("this.Components") {
                 this_components_each_at_slot_at.push(UCanvasPanelSlot { layout_data_offsets_left: f.f32(["this.Components.$i*.Slot*.LayoutData.Offsets.Left"]), layout_data_offsets_top: f.f32(["this.Components.$i*.Slot*.LayoutData.Offsets.Top"]) })
             }
-            UHUDElementBarWidget.initialize_me(mut this, arg0, this_components_each_at, this_components_each_at_slot_at, mut f.heard)
+            let this_components_each_at_u_image: Vec<UImage> = []
+            for i in 0..f.count("this.Components") {
+                this_components_each_at_u_image.push(UImage { slot: f.thing(["this.Components.$i*~UImage.Slot"]) })
+            }
+            let this_components_each_at_u_image_slot_at: Vec<UCanvasPanelSlot> = []
+            for i in 0..f.count("this.Components") {
+                this_components_each_at_u_image_slot_at.push(UCanvasPanelSlot { layout_data_offsets_left: f.f32(["this.Components.$i*~UImage.Slot*.LayoutData.Offsets.Left"]), layout_data_offsets_top: f.f32(["this.Components.$i*~UImage.Slot*.LayoutData.Offsets.Top"]) })
+            }
+            UHUDElementBarWidget.initialize_me(mut this, arg0, every_u_class, this_components_each_at, this_components_each_at_slot_at, this_components_each_at_u_image, this_components_each_at_u_image_slot_at, mut f.heard)
             f.put(["this.boostIconOffset.X"], f.heard.f32(this.boost_icon_offset_x))
             f.put(["this.boostIconOffset.Y"], f.heard.f32(this.boost_icon_offset_y))
             f.put(["this.helmetBar"], f.heard.thing(this.helmet_bar))
@@ -878,11 +411,6 @@ priv fn HUD_tied_2(function: str, mut f: Frame) -> bool {
             f.put(["this.shoulderMaxAmmo"], f.heard.f32(this.shoulder_max_ammo))
             f.give("-")
         }
-        "UHUDElementBarWidget::UpdateBoostIconVisibility" => {
-            let this = UHUDElementBarWidget {  }
-            UHUDElementBarWidget.update_boost_icon_visibility(this, mut f.heard)
-            f.give("-")
-        }
         "URadialSelectorHUD::GetCurrentSelectionIndex" => {
             let this = URadialSelectorHUD { current_selection: f.number(["this.CurrentSelection"]).to_i32() }
             let given = URadialSelectorHUD.get_current_selection_index(this)
@@ -893,38 +421,19 @@ priv fn HUD_tied_2(function: str, mut f: Frame) -> bool {
             let given = URadialSelectorHUD.get_num_division_scalar(this)
             f.give(f.heard.f32(given))
         }
-        "URadialSelectorHUD::SetDirection" => {
-            let this = URadialSelectorHUD { num_divisions: f.number(["this.NumDivisions"]).to_i32(), target_selection: f.number(["this.TargetSelection"]).to_i32(), selection_time: f.f32(["this.SelectionTime"]), last_force_activated_selection_time: f.f64(["this.LastForceActivatedSelectionTime"]) }
-            let arg0 = f.thing(["arg0"])
-            let arg1 = FVector2D { x: f.f32(["arg1.X"]), y: f.f32(["arg1.Y"]) }
-            let arg0_at = AShooterHUD { object_flags: f.number(["arg0*.ObjectFlags"]).to_u32() }
-            let arg0_at_outer = ULevel { object_flags: f.number(["arg0*.Outer.ObjectFlags"]).to_u32(), owning_world: f.thing(["arg0*.Outer.OwningWorld"]) }
-            let arg0_at_outer_owning_world = UWorld { time_seconds: f.f64(["arg0*.Outer.OwningWorld.TimeSeconds"]) }
-            URadialSelectorHUD.set_direction(mut this, arg0, arg1, arg0_at, arg0_at_outer, arg0_at_outer_owning_world, mut f.heard)
-            f.put(["this.TargetSelection"], "${this.target_selection}")
-            f.put(["this.SelectionTime"], f.heard.f32(this.selection_time))
-            f.give("-")
-        }
-        "URadialSelectorHUD::UpdateFromMousePosition" => {
-            let this = URadialSelectorHUD { num_divisions: f.number(["this.NumDivisions"]).to_i32(), inner_distance: f.f32(["this.InnerDistance"]), outer_distance: f.f32(["this.OuterDistance"]), outer_distance_scale_count_offset: f.f32(["this.OuterDistanceScaleCountOffset"]), current_selection: f.number(["this.CurrentSelection"]).to_i32(), target_selection: f.number(["this.TargetSelection"]).to_i32(), cached_ui_scaling_percentage: f.f32(["this.CachedUIScalingPercentage"]) }
-            let arg0 = f.f32(["arg0"])
-            let arg1 = f.f32(["arg1"])
-            let arg2 = f.f32(["arg2"])
-            let arg3 = f.f32(["arg3"])
-            URadialSelectorHUD.update_from_mouse_position(mut this, arg0, arg1, arg2, arg3, mut f.heard)
-            f.put(["this.CurrentSelection"], "${this.current_selection}")
-            f.put(["this.TargetSelection"], "${this.target_selection}")
-            f.give("-")
-        }
         "URadialSelectorHUD_MultiUse::GetTargetActor" => {
             let this = URadialSelectorHUD_MultiUse { target_actor_object_index: f.number(["this.TargetActor.ObjectIndex"]).to_i32(), target_actor_object_serial_number: f.number(["this.TargetActor.ObjectSerialNumber"]).to_i32() }
             let every_a_actor: Map<u64, AActor> = Map.new()
-            for who in f.holders() {
-                every_a_actor.insert(f.holder(who), AActor { object_flags: f.number(["$who.ObjectFlags"]).to_u32() })
+            every_a_actor.insert(ark_place(1u64, 0i64), AActor { object_flags: f.number(["this.ObjectFlags"]).to_u32() })
+            for n in 0..f.named.len() {
+                let who = f.named[n].clone()
+                every_a_actor.insert(f.thing(["$who"]), AActor { object_flags: f.number(["this.$who.ObjectFlags"]).to_u32() })
             }
             let every_fu_object_item: Map<u64, FUObjectItem> = Map.new()
-            for who in f.holders() {
-                every_fu_object_item.insert(f.holder(who), FUObjectItem { object: f.thing(["$who.Object"]), serial_number: f.number(["$who.SerialNumber"]).to_i32() })
+            every_fu_object_item.insert(ark_place(1u64, 0i64), FUObjectItem { object: f.thing(["this.Object"]), serial_number: f.number(["this.SerialNumber"]).to_i32() })
+            for n in 0..f.named.len() {
+                let who = f.named[n].clone()
+                every_fu_object_item.insert(f.thing(["$who"]), FUObjectItem { object: f.thing(["this.$who.Object"]), serial_number: f.number(["this.$who.SerialNumber"]).to_i32() })
             }
             let program = ArkProgram {}
             let given = URadialSelectorHUD_MultiUse.get_target_actor(this, every_a_actor, every_fu_object_item, program, mut f.heard)
@@ -941,8 +450,14 @@ priv fn HUD_tied_2(function: str, mut f: Frame) -> bool {
         }
         "UWorld::GetGameState<AShooterGameState>" => {
             let this = UWorld { game_state: f.thing(["this.GameState"]) }
+            let every_u_class: Map<u64, UClass> = Map.new()
+            every_u_class.insert(ark_place(1u64, 0i64), UClass { super_struct: f.thing(["this.SuperStruct"]) })
+            for n in 0..f.named.len() {
+                let who = f.named[n].clone()
+                every_u_class.insert(f.thing(["$who"]), UClass { super_struct: f.thing(["this.$who.SuperStruct"]) })
+            }
             let this_game_state = AGameState { class: f.thing(["this.GameState.Class"]) }
-            let given = UWorld.get_game_state_a_shooter_game_state(this, this_game_state, mut f.heard)
+            let given = UWorld.get_game_state_a_shooter_game_state(this, every_u_class, this_game_state, mut f.heard)
             f.give(f.heard.thing(given))
         }
         _ => return false

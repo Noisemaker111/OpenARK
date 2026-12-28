@@ -21,7 +21,7 @@ Run `bash tools/answer-families.sh` for the current table of families, functions
 2. Change the Blood function `answer_like_ark` (`blood-ark-client/stock_answers.blood`) calls for it.
 3. Run it again until no answers differ.
 
-`nothing of ours answers this yet` means the client has no function for that job: write it, then call it there. Never do
+`nothing of ours answers this yet` means the client has no function for that job. Do not write it by hand: ask the reader below why it left it out (`--why`), teach the reader that step, and run it over every function, so one fix answers hundreds. Write by hand only what draws or plays, where our own design has to differ from ARK's. Never do
 the work inside `answer_like_ark`: it may only ask the code the client itself runs. `answers/` is what ARK said: never edit it.
 
 ## Functions made from ARK's machine code

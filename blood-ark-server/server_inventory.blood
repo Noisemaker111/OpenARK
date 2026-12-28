@@ -186,7 +186,8 @@ priv fn ArkServer.replicate_item_changes(
 
 /// Spoils what is due in one inventory and starts timers on anything new in it.
 /// @derived ShooterGameServer.pdb UPrimalInventoryComponent::InventoryRefresh (0x007805a0)
-fn ArkServer.refresh_inventory(mut srv: ArkServer, at: InventoryRef, requester: Option<u64>) {
+fn ArkServer.refresh_inventory(mut srv: ArkServer, at: InventoryRef, requester: Option<u64>) needs { std.sys.Fs } {
+    srv.tell_bag_refreshed(at)
     let .Some(inv) = srv.copy_inventory(at) else { return }
     let held = inv.clone()
     if srv.refresh_copy(at, mut inv) {
@@ -259,7 +260,7 @@ fn ArkServer.transfer_item(
 }
 
 /// @derived ShooterGameServer.pdb UPrimalInventoryComponent::ServerSplitItemStack_Implementation (0x0077c600)
-fn ArkServer.split_item_stack(mut srv: ArkServer, pi: u64, ai: u64, item_id: ItemNetId, amount: i32) {
+fn ArkServer.split_item_stack(mut srv: ArkServer, pi: u64, ai: u64, item_id: ItemNetId, amount: i32) needs { std.sys.Fs } {
     let at: InventoryRef = .Actor { i: ai }
     srv.refresh_inventory(at, .Some(pi))
     let .Some(inv) = srv.copy_inventory(at) else { return }
@@ -267,7 +268,7 @@ fn ArkServer.split_item_stack(mut srv: ArkServer, pi: u64, ai: u64, item_id: Ite
 }
 
 /// @derived ShooterGameServer.pdb UPrimalInventoryComponent::ServerMergeItemStack_Implementation (0x0077cbf0), ServerForceMergeItemStack_Implementation (0x0077d0b0)
-fn ArkServer.merge_item_stacks(mut srv: ArkServer, pi: u64, ai: u64, target: ItemNetId, source: Option<ItemNetId>) {
+fn ArkServer.merge_item_stacks(mut srv: ArkServer, pi: u64, ai: u64, target: ItemNetId, source: Option<ItemNetId>) needs { std.sys.Fs } {
     let at: InventoryRef = .Actor { i: ai }
     srv.refresh_inventory(at, .Some(pi))
     let .Some(inv) = srv.copy_inventory(at) else { return }

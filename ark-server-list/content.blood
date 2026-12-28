@@ -598,6 +598,11 @@ fn players_events() -> Vec<PlayersEvent> {
         ("BPOverrideCameraViewTarget", "APrimalCharacter"), ("BPOverrideCameraViewTarget", "APrimalBuff"), ("BPCameraRotationFinal", "APrimalCharacter"), ("BPCameraBaseOrientation", "APrimalCharacter"),
         ("BPGetOverrideCameraInterpSpeed", "APrimalCharacter"), ("BP_OverrideRiderCameraCollisionSweep", "APrimalDinoCharacter"),
     ] { out.push(PlayersEvent { name: e.0.clone(), owner: e.1.clone(), why: LOOKED.clone() }) }
+    // @derived ShooterGameServer.exe: APrimalDinoCharacter::RefreshColorization does nothing on a dedicated server; APrimalCharacter::PlayHitEffect returns on one before its only call of PlayHurtAnim, and no script calls that
+    // APrimalCharacter::UpdateStencilValues works for GetFirstGamePlayer, which a dedicated server has not
+    for e in [("BPOnRefreshColorization", "APrimalDinoCharacter"), ("BPOverrideHurtAnim", "APrimalCharacter"), ("BPOverrideStencilAllianceForTarget", "APrimalDinoCharacter")] { out.push(PlayersEvent { name: e.0.clone(), owner: e.1.clone(), why: DRAWN.clone() }) }
+    // @derived ShooterGameServer.exe, only caller: AShooterPlayerController::UpdateRotation, from APlayerController::PlayerTick, which only a player at this machine has
+    out.push(PlayersEvent { name: "BPLimitPlayerRotation", owner: "APrimalCharacter", why: LOOKED.clone() })
     out
 }
 

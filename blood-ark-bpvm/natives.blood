@@ -920,7 +920,8 @@ priv fn call_string_native(f: str, mut args: Vec<Value>) -> Option<Value> {
             let use_case = if args.len() > 2 { args[2].as_bool() } else { false }
             let from_end = if args.len() > 3 { args[3].as_bool() } else { false }
             let start = if args.len() > 4 { args[4].as_i32() } else { -1i32 }
-            let pos = find_chars(hay, needle, use_case, from_end, start)
+            // @derived ShooterGameServer.pdb FString::Find: nothing is nowhere
+            let pos: Option<u64> = if needle.is_empty() { .None } else { find_chars(hay, needle, use_case, from_end, start) }
             .Int(match pos { .Some(p) => p.to_i32(), .None => -1i32 })
         }
         "startswith" => {

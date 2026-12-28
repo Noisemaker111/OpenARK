@@ -25,6 +25,31 @@ test "a node that rests comes back when ARK's own question first says yes" {
 }
 
 @tag("game-files")
+test "bush regrowth checks the played survivor's stasis bounds and the configured distance" {
+    provide { std.sys.Host } {
+        let srv = ArkServer.new("Nearby", "TheIsland", 0u16, WorldActor.SoA.with_capacity(0u64))
+        srv.dino_registry.roots = find_ark_content_roots("")
+        srv.load_survivor_body()
+        let .Some(rule) = load_harvest_respawn(srv.dino_registry.roots, "/Game/PrimalEarth/CoreBlueprints/HarvestComponents/SeedHarvestComponent") else { assert false; return }
+        let pi = srv.find_or_create_peer(std.sys.SocketAddr.V4 { ip: std.sys.Ipv4Addr.from_bits(0x7F00_0001u32), port: 9u16 })
+        srv.actors.push(WorldActor {
+            actor_id: 1u32, px: 0.0f32, py: 0.0f32, pz: 0.0f32, vx: 0.0f32, vy: 0.0f32, vz: 0.0f32,
+            ax: 0.0f32, ay: 0.0f32, az: 0.0f32, yaw: 0.0f32, stamina: 100.0f32, max_stamina: 100.0f32,
+            health: 100.0f32, max_health: 100.0f32, max_walk_speed: MAX_WALK_SPEED, floor_z: 0.0f32, water_z: -200.0f32,
+            ai_phase: 0u32, mode: MODE_WALKING, flags: FLAG_NONE, exhausted: 0u8, kind: KIND_PLAYER,
+        })
+        srv.peers[pi].player_actor_idx = .Some(0u64)
+        assert srv.respawn_is_crowded(rule, Vec3.new(10016.0f32, 0.0f32, 0.0f32))
+        assert !srv.respawn_is_crowded(rule, Vec3.new(10017.0f32, 0.0f32, 0.0f32))
+        srv.bp_runtime.host.runtime_ini_overrides.insert("/script/shootergame.shootergamemode\u{0000}resourcenoreplenishradiusplayers", "0.5")
+        assert srv.respawn_is_crowded(rule, Vec3.new(5016.0f32, 0.0f32, 0.0f32))
+        assert !srv.respawn_is_crowded(rule, Vec3.new(5017.0f32, 0.0f32, 0.0f32))
+        srv.peers[pi].player_actor_idx = .None
+        assert !srv.respawn_is_crowded(rule, Vec3.zero())
+    }
+}
+
+@tag("game-files")
 test "a bush's use sphere and priority, and how nodes tire, are read from their own classes" {
     provide { std.sys.Host } {
         let roots = find_ark_content_roots("")
