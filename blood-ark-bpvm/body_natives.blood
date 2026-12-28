@@ -16,7 +16,7 @@ fn has_body_thunk(lower_name: str) -> bool {
         | "getbuffstackcount" | "hasanybuffwithdisabledweapontag" | "updatehasbuffpreserialize" | "updatehasbuffpreventinguploading"
         | "docharacterdetachment" | "attachtoothercharacter" | "detachfromothercharacter" | "clearcarryingdino" | "clearmounteddino"
         | "getseatindexforpassenger" | "getcapsulebottomlocation" | "getshortname" | "getfloatinghudlocation"
-        | "enableik" | "setenableik" | "startforceskelupdate" | "clearcontrolinputvector" | "poop"
+        | "enablebptimerserver" | "hascryosickness" | "canclearrider" | "enableik" | "setenableik" | "startforceskelupdate" | "clearcontrolinputvector" | "poop"
         | "setpausewaterpressureacclimation" | "getwaterpressureacclimationpercent" | "haswaterpressureacclimation" | "toggleunderwaterwalking"
         | "setforcedisableclientgravitysim" | "setpreventsaving" | "forcesettamedaggressionlevel" | "getusescolorizationregion"
         | "getcolorsetinidcesasstring" | "getcolorsetnamesasarray" | "destroycontroller" | "oncryo" | "cancryo"
@@ -31,6 +31,13 @@ fn has_body_thunk(lower_name: str) -> bool {
 priv fn ArkNativeHost.tell_buffs(mut host: ArkNativeHost, who: ObjectId, flag: str, event: str, args: Vec<Value>) {
     let on = host.active_buff_actors(who)
     for i in 0..on.len() { let _ = host.raise_if(on[i], flag, event, args.clone()) }
+}
+
+/// Whether a buff on `who` has `flag`.
+priv fn ArkNativeHost.any_buff_has(host: ArkNativeHost, who: ObjectId, flag: str) -> bool {
+    let on = host.active_buff_actors(who)
+    for i in 0..on.len() { if host.held_flag(on[i], flag) { return true } }
+    false
 }
 
 /// The class's scripts hear of a button first.
@@ -194,6 +201,14 @@ fn call_body_thunk(mut host: ArkNativeHost, target: Option<ObjectId>, lower_name
                 }
             }
             .Some(.Int(count))
+        }
+        "enablebptimerserver" => { if target is .Some(who) { host.enable_creature_timer(who, arg_at(args, 0).as_bool()) }; .None }
+        // @derived ShooterGameServer.pdb APrimalCharacter::HasCryoSickness (0x00535890) bCausesCryoSickness
+        "hascryosickness" => .Some(.Bool(host.any_buff_has(id, "bCausesCryoSickness")))
+        // @derived ShooterGameServer.pdb APrimalDinoCharacter::CanClearRider (0x00627140) bIsClearingRider, bHasRider, bPreventDinoDismount
+        "canclearrider" => {
+            let rider = host.held(id, "Rider").as_object()
+            .Some(.Bool(!host.held_flag(id, "bIsClearingRider") && host.held_flag(id, "bHasRider") && rider is .Some(on) && !host.any_buff_has(on, "bPreventDinoDismount")))
         }
         // @derived ShooterGameServer.pdb APrimalCharacter::HasAnyBuffWithDisabledWeaponTag (0x0054e0f0)
         "hasanybuffwithdisabledweapontag" => {
