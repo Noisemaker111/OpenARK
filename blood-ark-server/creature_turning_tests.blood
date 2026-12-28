@@ -1,0 +1,126 @@
+namespace blood_ark_server
+
+/// Seconds to come round by `by` degrees, in ticks of a thirtieth.
+priv fn secs_to_turn(r: TurnRules, by: f32) -> f32 {
+    let (yaw, speed, ticks) = (0.0f32, 0.0f32, 0u64)
+    while std.f32.abs(way_round(yaw, by)) > 0.05f32 && ticks < 3000u64 {
+        let (y, s) = r.turned(r.rate, r.builds_up, 1.0f32, yaw, by, speed, FIXED_DT_30HZ)
+        yaw = y
+        speed = s
+        ticks += 1u64
+    }
+    ticks.to_f32() * FIXED_DT_30HZ
+}
+
+test "a creature turns the shorter way round at its rate, and one that builds it up takes longer" {
+    let plain = TurnRules { rate: 90.0f32, ..TurnRules.native() }
+    assert std.f32.abs(secs_to_turn(plain, 180.0f32) - 2.0f32) < 0.05f32
+    assert std.f32.abs(secs_to_turn(plain, 270.0f32) - 1.0f32) < 0.05f32
+    let (yaw, _) = plain.turned(90.0f32, false, 1.0f32, 10.0f32, 350.0f32, 0.0f32, 0.1f32)
+    assert std.f32.abs(yaw - 1.0f32) < 0.001f32
+    // A Rex: 60 degrees a second, gained at 22 a second each second.
+    let slow = TurnRules { rate: 60.0f32, builds_up: true, gain: 22.0f32, ..TurnRules.native() }
+    let (_, first) = slow.turned(60.0f32, true, 1.0f32, 0.0f32, 170.0f32, 0.0f32, 1.0f32)
+    assert first == 22.0f32
+    assert secs_to_turn(slow, 170.0f32) > 170.0f32 / 60.0f32 + 1.0f32
+    // Turned the other way it starts from nothing again.
+    let (_, back) = slow.turned(60.0f32, true, 1.0f32, 0.0f32, 200.0f32, 50.0f32, 1.0f32)
+    assert back == -22.0f32
+}
+
+test "a creature's turning follows its pace, the water, the air, running and a fight" {
+    let r = TurnRules { water: 2.0f32, water_tamed: 3.0f32, walking: 0.5f32, air: 4.0f32, running_wild: 5.0f32, fighting: 7.0f32, ..TurnRules.native() }
+    let s = TurnScene { mode: MODE_WALKING, tamed: false, runs: false, fights: false, pace: 1.0f32 }
+    assert r.modifier(s) == 0.5f32
+    assert r.modifier(TurnScene { runs: true, ..s }) == 2.5f32
+    assert r.modifier(TurnScene { fights: true, ..s }) == 3.5f32
+    assert r.modifier(TurnScene { mode: MODE_SWIMMING, tamed: true, ..s }) == 6.0f32
+    assert r.modifier(TurnScene { mode: MODE_FLYING, ..s }) == 4.0f32
+    assert std.f32.abs(r.modifier(TurnScene { pace: 2.0f32, ..s }) - 0.5f32 * 1.5157166f32) < 0.0001f32
+    let hovers = TurnRules { air_only: 0.5f32, ..r }
+    assert hovers.modifier(TurnScene { mode: MODE_FLYING, pace: 9.0f32, ..s }) == 2.0f32
+    let never = TurnRules { unscaled: true, ..r }
+    assert never.modifier(TurnScene { pace: 9.0f32, ..s }) == 1.0f32
+}
+
+test "an attack of no width begins only dead ahead, and one of 50 degrees well before" {
+    let actors = spawn_dino_herd(2u64)
+    actors.px[0u64] = 0.0f32
+    actors.py[0u64] = 0.0f32
+    actors.px[1u64] = 300.0f32
+    actors.py[1u64] = 400.0f32
+    let ahead = std.f32.atan2(400.0f32, 300.0f32) * (180.0f32 / std.f32.PI)
+    let exact = AttackSpec.none()
+    let wide = AttackSpec { turn_within: 50.0f32, ..AttackSpec.none() }
+    actors.yaw[0u64] = ahead
+    assert faces_for(actors, 0u64, 1u64, exact)
+    actors.yaw[0u64] = ahead + 45.0f32
+    assert !faces_for(actors, 0u64, 1u64, exact) && faces_for(actors, 0u64, 1u64, wide)
+    actors.yaw[0u64] = ahead - 55.0f32
+    assert !faces_for(actors, 0u64, 1u64, wide)
+}
+
+@tag("game-files")
+test "every creature's turning is read, and a Rex's is what its files say" {
+    provide { std.sys.Host } {
+        let srv = ArkServer.new("Every creature turns", "TheIsland", 0u16, WorldActor.SoA.with_capacity(0u64))
+        srv.load_cooked_content("")
+        let _ = srv.dino_registry.package_of("Nobody_Character_BP_C")
+        let known = srv.dino_registry.index.keys_view()
+        let classes = Vec.new<str>()
+        for i in 0..known.len() { classes.push(known[i].clone()) }
+        let (read, still, slow) = (0u64, 0u64, 0u64)
+        for i in 0..classes.len() {
+            let .Some(package) = srv.dino_registry.package_of(classes[i].clone()) else { continue }
+            if !classes[i].contains("char") || package.starts_with("/Game/Mods/") { continue }
+            let .Some(ai) = load_dino_ai(srv.dino_registry.roots, package.clone(), Vec.new<TeamRule>()) else { continue }
+            read += 1u64
+            assert std.f32.is_finite(ai.turning.rate)
+            if ai.turning.fixed { still += 1u64 }
+            if ai.turning.builds_up { slow += 1u64 }
+        }
+        std.sys.Stdio.eprintln("$read creatures: $still never turn by themselves, $slow build their turning up")
+        assert read > 0u64
+        let .Some(rex) = load_dino_ai(srv.dino_registry.roots, "/Game/PrimalEarth/Dinos/Rex/Rex_Character_BP", Vec.new<TeamRule>()) else { assert false; return }
+        assert rex.turning.rate == 60.0f32 && rex.turning.builds_up && rex.turning.gain == 22.0f32 && rex.turning.pushes_ahead && !rex.turning.fixed
+        assert rex.attacks[0].turn_within == 50.0f32 && rex.attacks[0].turn_rate == 120.0f32 && rex.attacks[0].turn_speed == 0.4f32
+    }
+}
+
+@tag("game-files")
+test "a Rex with a survivor behind it comes round before it bites" {
+    provide { std.sys.Host } {
+        let srv = ArkServer.new("Rex turns", "TheIsland", 0u16, spawn_dino_herd(1u64))
+        srv.on_fixture = true
+        srv.load_cooked_content("")
+        srv.actors.kind[0u64] = KIND_PLAYER
+        srv.gameplay.targeting_team[0u64] = 1_800_000_001i32
+        // A creature with no player near sleeps.
+        let peer = srv.find_or_create_peer(std.sys.SocketAddr.V4 { ip: std.sys.Ipv4Addr.from_bits(0x7F00_0001u32), port: 51398u16 })
+        srv.peers[peer].player_actor_idx = .Some(0u64)
+        srv.peers[peer].handshake.state = .Joined
+        let me = Vec3.new(srv.actors.px[0u64], srv.actors.py[0u64], srv.actors.pz[0u64])
+        let .Some(id) = srv.ensure_dino_species("Rex_Character_BP_C") else { assert false; return }
+        let rex = srv.spawn_wild_dino(id, Vec3.new(me.x + 450.0f32, me.y, me.z), -1.0e9f32, 20i32, 0.0f32)
+        srv.actors.yaw[rex] = 0.0f32
+        engage(mut srv.gameplay, rex, 0i32, 60.0f32)
+        let last = 0.0f32
+        let bit_at: Option<u64> = .None
+        for k in 0..240u64 {
+            srv.actors.health[0u64] = srv.actors.max_health[0u64]
+            srv.gameplay.is_dead[0u64] = 0u8
+            let _ = srv.step_simulation_tick(FIXED_DT_30HZ)
+            srv.tick_count += 1u64
+            let step = std.f32.abs(way_round(last, srv.actors.yaw[rex]))
+            // Never more than the attack's 120 degrees a second, at the pace of a Rex that runs.
+            assert step < 120.0f32 * FIXED_DT_30HZ * 3.0f32
+            last = srv.actors.yaw[rex]
+            if bit_at.is_none() && srv.gameplay.bite[rex].attack != 0u8 {
+                bit_at = .Some(k)
+                assert faces_for(srv.actors, rex, 0u64, srv.gameplay.ai[rex].attacks[srv.gameplay.bite[rex].attack.to_u64() - 1u64])
+            }
+        }
+        std.sys.Stdio.eprintln("first bite after $bit_at ticks")
+        assert bit_at is .Some(k) && k > 15u64
+    }
+}

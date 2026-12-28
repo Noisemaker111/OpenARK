@@ -1,0 +1,203 @@
+/// How a creature comes round to where it wants to go: at the rate of its class, slower or faster by its pace and by
+/// what it moves through, some of them building that rate up first. It pushes the way it faces, so it runs in arcs.
+namespace blood_ark_server
+
+/// @derived cooked CharMoveComp (UCharacterMovementComponent) and APrimalDinoCharacter::GetRotationRateModifier (0x0064db00)
+@derive(Copy, Eq, Show)
+pub struct TurnRules {
+    /// It has no way of turning by itself: `bUseControllerDesiredRotation` and `bOrientRotationToMovement` are both off.
+    pub fixed: bool
+    /// Degrees a second.
+    pub rate: f32
+    /// `RotationAcceleration`, used when `builds_up`.
+    pub builds_up: bool
+    pub gain: f32
+    pub braking: f32
+    /// `AngleToStartRotationBraking`: this near its goal it slows down again.
+    pub brakes_within: f32
+    pub at_once_in_water: bool
+    /// `bAccelerationFollowsRotation`: it pushes the way it faces.
+    pub pushes_ahead: bool
+    pub unscaled: bool
+    pub scale: f32
+    /// Its pace to this power is part of how fast it turns.
+    pub pace_power: f32
+    /// 0 for one without: its own whole scale in the air.
+    pub air_only: f32
+    pub air: f32
+    pub water: f32
+    pub water_wild: f32
+    pub water_tamed: f32
+    pub walking: f32
+    pub running_wild: f32
+    pub running_tamed: f32
+    pub fighting: f32
+}
+
+/// @derived ShooterGameServer.pdb UCharacterMovementComponent::UCharacterMovementComponent RotationRate 360, RotationAcceleration 1000, RotationBraking 2000, AngleToStartRotationBraking 30; APrimalDinoCharacter::APrimalDinoCharacter MovementSpeedScalingRotationRatePower 0.6
+pub fn TurnRules.native() -> TurnRules {
+    TurnRules { fixed: false, rate: 360.0f32, builds_up: false, gain: 1000.0f32, braking: 2000.0f32, brakes_within: 30.0f32, at_once_in_water: false, pushes_ahead: false, unscaled: false, scale: 1.0f32, pace_power: 0.6f32, air_only: 0.0f32, air: 1.0f32, water: 0.0f32, water_wild: 1.0f32, water_tamed: 1.0f32, walking: 0.0f32, running_wild: 1.0f32, running_tamed: 1.0f32, fighting: 1.0f32 }
+}
+
+/// A yes or no of a creature's movement component.
+priv fn move_mark(roots: ArkMapRoots, dino: str, prop: str, native: bool) -> bool needs { std.sys.Fs } {
+    let .Some(p) = read_cooked_subobject_property(roots, dino, "CharMoveComp", prop) else { return native }
+    if p.tag is .Bool { value } { value != 0u8 } else { native }
+}
+
+/// The yaw of a cooked rotator.
+/// @derived UE4.5 FRotator serialised as Pitch, Yaw, Roll
+fn cooked_yaw(v: blood_ark_core.PropertyValue) -> Option<f32> {
+    let .Some(r) = cooked_vec3(v) else { return .None }
+    .Some(r.y)
+}
+
+fn read_turning(roots: ArkMapRoots, dino: str, body: Vec<ChainLink>) -> TurnRules needs { std.sys.Fs } {
+    let native = TurnRules.native()
+    let rate = native.rate
+    if read_cooked_subobject_property(roots, dino, "CharMoveComp", "RotationRate") is .Some(p) { rate = cooked_yaw(p.value) ?? native.rate }
+    TurnRules {
+        fixed: !move_mark(roots, dino, "bUseControllerDesiredRotation", false) && !move_mark(roots, dino, "bOrientRotationToMovement", false),
+        rate,
+        builds_up: move_mark(roots, dino, "bUseRotationAcceleration", false),
+        gain: read_cooked_subobject_f32(roots, dino, "CharMoveComp", "RotationAcceleration") ?? native.gain,
+        braking: read_cooked_subobject_f32(roots, dino, "CharMoveComp", "RotationBraking") ?? native.braking,
+        brakes_within: read_cooked_subobject_f32(roots, dino, "CharMoveComp", "AngleToStartRotationBraking") ?? native.brakes_within,
+        at_once_in_water: move_mark(roots, dino, "bIgnoreRotationAccelerationWhenSwimming", false),
+        pushes_ahead: move_mark(roots, dino, "bAccelerationFollowsRotation", false),
+        unscaled: chain_mark(body, "bPreventRotationRateModifier", false),
+        scale: chain_f32(body, "NoRiderRotationModifier", 0i32, native.scale),
+        pace_power: chain_f32(body, "MovementSpeedScalingRotationRatePower", 0i32, native.pace_power),
+        air_only: chain_f32(body, "FlyingForceRotationRateModifier", 0i32, native.air_only),
+        air: chain_f32(body, "NoRiderFlyingRotationRateModifier", 0i32, native.air),
+        water: chain_f32(body, "SwimmingRotationRateModifier", 0i32, native.water),
+        water_wild: chain_f32(body, "WildSwimmingRotationRateModifier", 0i32, native.water_wild),
+        water_tamed: chain_f32(body, "TamedSwimmingRotationRateModifier", 0i32, native.water_tamed),
+        walking: chain_f32(body, "WalkingRotationRateModifier", 0i32, native.walking),
+        running_wild: chain_f32(body, "WildRunningRotationRateModifier", 0i32, native.running_wild),
+        running_tamed: chain_f32(body, "TamedRunningRotationRateModifier", 0i32, native.running_tamed),
+        fighting: chain_f32(body, "AICombatRotationRateModifier", 0i32, native.fighting),
+    }
+}
+
+/// How a creature is moving as it turns.
+@derive(Copy, Eq, Show)
+pub struct TurnScene {
+    pub mode: u8
+    pub tamed: bool
+    pub runs: bool
+    pub fights: bool
+    /// The most it can go now over its class's own speed.
+    pub pace: f32
+}
+
+/// What a creature without a rider makes of its turning rate.
+/// @derived ShooterGameServer.pdb APrimalDinoCharacter::GetRotationRateModifier (0x0064db00)
+@budget(max_heap_allocs: 0)
+pub fn TurnRules.modifier(r: TurnRules, s: TurnScene) -> f32 {
+    if r.unscaled { return 1.0f32 }
+    let fighting = if s.fights { r.fighting } else { 1.0f32 }
+    if r.air_only > 0.0f32 && s.mode == MODE_FLYING { return r.air_only * r.air * fighting }
+    let m = r.scale * std.f32.pow(std.f32.max(s.pace, 0.0f32), r.pace_power)
+    if r.water > 0.0f32 && s.mode == MODE_SWIMMING { m = m * r.water * (if s.tamed { r.water_tamed } else { r.water_wild }) }
+    if r.walking > 0.0f32 && s.mode == MODE_WALKING { m = m * r.walking }
+    if s.mode == MODE_FLYING { m = m * r.air }
+    if s.runs { m = m * (if s.tamed { r.running_tamed } else { r.running_wild }) }
+    m * fighting
+}
+
+/// Degrees off at which a turn is finished.
+/// @derived ShooterGameServer.pdb UCharacterMovementComponent::PhysicsRotation (0x024cd950) FRotator::Equals 0.01
+priv const DEAD_AHEAD: f32 = 0.01f32
+
+/// The way round from one heading to another, the shorter one: above 0 is towards higher headings.
+/// @derived ShooterGameServer.pdb FMath::FixedTurn
+@budget(max_heap_allocs: 0)
+fn way_round(from: f32, to: f32) -> f32 {
+    let off = std.f32.rem_euclid(to - from, 360.0f32)
+    if off > 180.0f32 { off - 360.0f32 } else { off }
+}
+
+/// The heading and the turning speed after `dt` seconds of coming round to `goal`.
+/// @derived ShooterGameServer.pdb UCharacterMovementComponent::PhysicsRotation (0x024cd950), GetDeltaRotation (0x024cd560), FMath::FixedTurn
+@budget(max_heap_allocs: 0)
+pub fn TurnRules.turned(r: TurnRules, rate: f32, builds_up: bool, modifier: f32, heading: f32, goal: f32, speed: f32, dt: f32) -> (f32, f32) {
+    let off = way_round(heading, goal)
+    if std.f32.abs(off) < DEAD_AHEAD { return (heading, 0.0f32) }
+    let top = std.f32.abs(rate * modifier)
+    let now = top
+    if builds_up {
+        let side = if off > 0.0f32 { 1.0f32 } else { -1.0f32 }
+        now = if speed * side > 0.0f32 { speed } else { 0.0f32 }
+        if r.brakes_within == 0.0f32 || std.f32.abs(off) >= r.brakes_within {
+            now = clamp_f32(now + modifier * side * r.gain * dt, 0.0f32 - top, top)
+        } else {
+            // Slower as it gets there, but never under a quarter of its rate.
+            let left = std.f32.abs(now) - r.braking * dt
+            now = side * clamp_f32(left, top * 0.25f32, top)
+        }
+    }
+    let step = std.f32.min(std.f32.abs(now) * dt, std.f32.abs(off))
+    let kept = if builds_up { now } else { 0.0f32 }
+    (std.f32.rem_euclid(heading + (if off > 0.0f32 { step } else { 0.0f32 - step }), 360.0f32), kept)
+}
+
+/// Whether creature `i` has settled on an attack and is coming round to its target for it.
+/// @derived cooked PrimalEarth/CoreAI/DinoAttack_BT.uasset BTComposite_Sequence_174 (RotateToTarget_SRV over Rotate To Target)
+@budget(max_heap_allocs: 0)
+fn takes_aim(gp: ActorGameplay.SoA, i: u64) -> Option<AttackSpec> {
+    if gp.ai_state[i] != AI_STATE_MELEE_ATTACK || gp.picked[i] == 0u8 { return .None }
+    .Some(gp.ai[i].attacks[gp.picked[i].to_u64() - 1u64])
+}
+
+/// Turns creature `i` towards `(dir_x, dir_y)` for one tick.
+/// @derived ShooterGameServer.pdb APrimalDinoAIController::SetAttackRotationRate (0x005c8dd0): an attack's own rate, never built up
+@budget(max_heap_allocs: 0)
+fn turn_toward(mut actors: WorldActor.SoA, mut gp: ActorGameplay.SoA, i: u64, dir_x: f32, dir_y: f32, dt: f32) {
+    let r = gp.ai[i].turning
+    if r.fixed || (dir_x == 0.0f32 && dir_y == 0.0f32) { return }
+    // @derived ShooterGameServer.pdb APrimalDinoCharacter::ShouldDisableControllerDesiredRotation (0x006d1710)
+    if gp.attack_cooldown[i] > 0.0f32 && gp.faces_held[i] != 0u8 { return }
+    let runs = (actors.flags[i] & FLAG_SPRINT) != 0u8 && (gp.held_back[i] & HOLDS_RUN) == 0u8
+    let running = if gp.ai[i].cooked { gp.ai[i].run_modifier } else { SPRINT_SPEED_MULT }
+    let tamed = gp.is_tamed[i] != 0u8
+    let (walk, run) = gp.ai[i].speeds.walk_and_run(running, tamed, gp.is_female[i] != 0u8, actors.mode[i] == MODE_SWIMMING)
+    let pace = gp.speed_mult[i] * gp.buff_speed[i] * gp.body_speed[i] * (if runs { run } else { walk })
+    let enemy = gp.target_actor_idx[i]
+    let fights = enemy >= 0i32 && enemy.to_u64() < gp.targeting_team.len() && gp.targeting_team[enemy.to_u64()] != gp.targeting_team[i]
+    let modifier = r.modifier(TurnScene { mode: actors.mode[i], tamed, runs: runs && is_under_way(actors, i), fights, pace })
+    let rate = r.rate
+    let builds_up = r.builds_up && !(r.at_once_in_water && actors.mode[i] == MODE_SWIMMING)
+    if takes_aim(gp, i) is .Some(a) && a.turn_rate > 0.0f32 {
+        rate = a.turn_rate
+        builds_up = false
+    }
+    let goal = std.f32.atan2(dir_y, dir_x) * (180.0f32 / std.f32.PI)
+    let (yaw, speed) = r.turned(rate, builds_up, modifier, actors.yaw[i], goal, gp.turn_speed[i], dt)
+    actors.yaw[i] = yaw
+    gp.turn_speed[i] = speed
+}
+
+/// The level direction creature `i` pushes in when it wants to go along `(dir_x, dir_y)`: ahead of itself, for nearly all.
+/// @derived ShooterGameServer.pdb UCharacterMovementComponent::ApplyRequestedMove (0x024bee90) bAccelerationFollowsRotation
+@budget(max_heap_allocs: 0)
+fn push_direction(actors: WorldActor.SoA, gp: ActorGameplay.SoA, i: u64, dir_x: f32, dir_y: f32) -> (f32, f32) {
+    if !gp.ai[i].turning.pushes_ahead { return (dir_x, dir_y) }
+    let far = std.f32.sqrt(dir_x * dir_x + dir_y * dir_y)
+    let yaw = actors.yaw[i] * (std.f32.PI / 180.0f32)
+    (std.f32.cos(yaw) * far, std.f32.sin(yaw) * far)
+}
+
+/// Whether creature `i` faces row `j` closely enough to begin attack `a`: within `AttackRotationRangeDegrees`, to either side.
+/// @derived ShooterGameServer.pdb UBTTask_RotateToFaceBBEntry::ExecuteTask (0x022787c0), TickTask (0x022794e0) PrecisionDot
+@budget(max_heap_allocs: 0)
+fn faces_for(actors: WorldActor.SoA, i: u64, j: u64, a: AttackSpec) -> bool {
+    let dx = actors.px[j] - actors.px[i]
+    let dy = actors.py[j] - actors.py[i]
+    if std.f32.abs(dx) < 3.0f32 && std.f32.abs(dy) < 3.0f32 { return true }
+    // An attack of no width wants its target dead ahead: turned as far as `TurnRules.turned` goes.
+    if std.f32.abs(way_round(actors.yaw[i], std.f32.atan2(dy, dx) * (180.0f32 / std.f32.PI))) < DEAD_AHEAD { return true }
+    let yaw = actors.yaw[i] * (std.f32.PI / 180.0f32)
+    let unit = ark_inverse_root(dx * dx + dy * dy)
+    std.f32.cos(yaw) * (dx * unit) + std.f32.sin(yaw) * (dy * unit) > std.f32.cos(a.turn_within * (std.f32.PI / 180.0f32))
+}
