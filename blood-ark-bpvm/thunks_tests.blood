@@ -792,6 +792,21 @@ test "a weapon says whether it can reload, and an item whether it may be dropped
     assert kept == .Some(.Bool(false))
 }
 
+test "a script reads an item's name with its kind of recipe in front" {
+    let host = ArkNativeHost.new()
+    let item = host.memory.spawn_object("Rifle", "PrimalItem")
+    host.keep(item, "DescriptiveNameBase", .Str("Tek Rifle"))
+    let (plain, _) = call_thunk(mut host, .Some(item), .Some("PrimalItem"), "GetItemShortName", [])?
+    assert plain == .Some(.Str("Tek Rifle"))
+    host.keep(item, "bIsBlueprint", .Bool(true))
+    let (drawing, _) = call_thunk(mut host, .Some(item), .Some("PrimalItem"), "GetItemShortName", [])?
+    assert drawing == .Some(.Str("Blueprint: Tek Rifle"))
+    host.keep(item, "bIsEngram", .Bool(true))
+    host.keep(item, "bTekItem", .Bool(true))
+    let (learnt, _) = call_thunk(mut host, .Some(item), .Some("PrimalItem"), "GetItemShortName", [])?
+    assert learnt == .Some(.Str("Tekgram: Tek Rifle"))
+}
+
 test "taking a change off a survivor ends it and what it said, and leaves the others" {
     let host = ArkNativeHost.new()
     let health = host.memory.spawn_object("Health", "PrimalCharacterStatusComponent")
