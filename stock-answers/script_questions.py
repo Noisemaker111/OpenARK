@@ -585,7 +585,7 @@ class Asker:
             if self.t.filled(to, a.layouts.size(native)):
                 self.tell_state(part, to, native, of if of[0] == "/" else "")
             else:
-                self.say("object", part, of)
+                self.say("object", part, of, "")
 
     # ---- one script ----
 
