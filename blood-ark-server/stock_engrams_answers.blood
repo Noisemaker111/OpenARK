@@ -1,0 +1,16 @@
+namespace blood_ark_server
+
+fn AskedContent.answer_engrams(mut c: AskedContent, q: StockAnswer) -> Vec<f32> needs { std.sys.Fs } {
+    let entry: Option<u64> = for i in 0..c.engrams.entries.len() { if c.engrams.entries[i].package == q.subject { break .Some(i) } } else { .None }
+    let .Some(e) = entry else { return [std.f32.NAN] }
+    let learned = Vec.new<u16>()
+    if q.inputs[3] != "nothing" {
+        let named = q.inputs[3].split(",")
+        for i in 0..named.len() {
+            let kind = c.roots.item_kind(named[i])
+            if kind != ITEM_NONE { learned.push(kind) }
+        }
+    }
+    c.engrams.map_groups = answer_int(q.inputs[2]).to_i32()
+    [if c.engrams.meets_requirements(e, answer_int(q.inputs[0]).to_i32(), answer_int(q.inputs[1]).to_i32(), learned) is .Ok(_) { 1.0f32 } else { 0.0f32 }]
+}

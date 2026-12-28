@@ -1,0 +1,6 @@
+namespace blood_ark_client
+
+fn PoseFiles.from_poses(mut poses: PoseFiles, function: str, subject: str, n: Vec<f32>) -> Option<Vec<f32>> needs { std.sys.Fs, std.sys.Stdio } fails { std.sys.IoError, std.Malformed } {
+    if !(function == "UAnimSequence::GetAnimationPose") || !std.sys.Fs.exists(POSE_FILES)? { return .None }
+    .Some(poses.like_ark(subject, n))
+}

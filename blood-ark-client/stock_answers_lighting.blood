@@ -1,0 +1,19 @@
+namespace blood_ark_client
+
+fn answer_lighting(function: str, n: Vec<f32>) -> Option<Vec<f32>> {
+    if function == "FDirectionalLightSceneProxy::GetShadowSplitBoundsDepthRange" {
+        let x = std.f32.tan(n[2] * 0.008726646f32)
+        let y = x * n[4] / n[3]
+        let (depth, radius) = gc_split_ball(n[0], n[1], x * x + y * y)
+        return .Some([depth, radius])
+    }
+    if function == "FDirectionalLightSceneProxy::ComputeAccumulatedScale" { return .Some([gc_accumulated_scale(n[0], n[1].to_u32(), n[2].to_u32())]) }
+    if function == "FRCPassPostProcessEyeAdaptation::ComputeExposureScaleValue" {
+        let settings = Vec.filled(80u64, 0.0f32)
+        settings[8] = n[0]
+        settings[9] = n[1]
+        settings[79] = n[2]
+        return .Some([exposure_scale_value(settings.view_of())])
+    }
+    .None
+}
