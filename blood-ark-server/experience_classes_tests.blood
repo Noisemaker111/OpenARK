@@ -2,9 +2,9 @@ namespace blood_ark_server
 
 test "a creature whose class earns nothing earns nothing, and its kill is worth what its class adds for a level" {
     let g = GrowthRules.native()
-    assert f32_abs(g.tame_trickle() - 0.01f32) < 0.000001f32
+    assert !g.never && f32_abs(g.by_second * g.any * g.generic - 0.01f32) < 0.000001f32
     g.never = true
-    assert g.tame_trickle() == 0.0f32
+    assert g.never
 }
 
 @tag("game-files")

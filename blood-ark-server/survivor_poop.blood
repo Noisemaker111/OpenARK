@@ -34,18 +34,6 @@ fn ArkServer.ready_to_poop(srv: ArkServer, ai: u64) -> bool {
     srv.gameplay.poop_in[ai] > 0.0f32 && srv.gameplay.poop_in[ai] <= least
 }
 
-/// Below nothing, a survivor is about to relieve themselves; at nothing their body is new.
-priv const RELIEF_DUE: f32 = -1.0f32
-
-/// `eaten` food went through survivor `ai`.
-/// @derived ShooterGameServer.pdb UPrimalCharacterStatusComponent::UpdatedCurrentStatusValue (0x0056ec70) PoopItemFoodConsumptionCache, PoopIntervalMultiplier
-fn ArkServer.digest(mut srv: ArkServer, ai: u64, eaten: f32) {
-    let every = srv.environment.body.relief_every
-    if srv.gameplay.poop_in[ai] <= 0.0f32 || every <= 0.0f32 { return }
-    let left = srv.gameplay.poop_in[ai] - eaten / every
-    srv.gameplay.poop_in[ai] = if left > 0.0f32 { left } else { RELIEF_DUE }
-}
-
 /// Survivor `ai` relieves themselves when it is time. A new body starts somewhere between the two spans.
 /// @derived ShooterGameServer.pdb UPrimalCharacterStatusComponent::UpdatedCurrentStatusValue (0x0056ec70) Poop
 fn ArkServer.pass_food(mut srv: ArkServer, ai: u64) needs { std.sys.Fs } {

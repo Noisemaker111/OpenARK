@@ -40,8 +40,9 @@ bash tools/native-answers.sh client /var/tmp/native/answers/batch.tsv --limit 15
 The client walks distinct function names on the player-facing list, excluding packages, wire records, shaders and the
 separate cloud library. Existing answer sheets win. The server uses its own list with the same command and server in
 place of client. Use --filter for part of a name. Add --program to search beyond the list and to include functions
-already covered by other sheets. A folded callee (several signatures sharing one address), a missing type or a value
-the emulator cannot read stops that input. The report groups failures by their first cause. The first functions are leaves with the most distinct direct callers.
+already covered by other sheets. Where several functions share an address, the receiver's type, base classes and embedded fields can
+identify the callee. A remaining ambiguity, an assertion in the game, a missing type or a value the emulator
+cannot read stops that input. The report groups failures by their first cause. The first functions are leaves with the most distinct direct callers.
 A %! line says exactly what stopped one. A %? line lists conditional edges no successful run took as offsets within
 the function, from the end of the jump to the next instruction. The two coverage counts here are entry plus edges.
 No coverage claim is made about untried inputs.
@@ -51,9 +52,11 @@ starts with its binding, then arguments and .field=value entries separated by |.
 notation, including the raw bits of a float. The output starts with the return (- for void), then changes in fields and
 reference arguments, then calls in execution order. Each >name(...) holds the callee's actual register and stack arguments,
 including this and any hidden return buffer. Pointer values name objects and offsets. Fields come from the PDB, and
-the constructor or the program's identity constant supplies initial values where available. Each input starts with the
-previous call's writes undone. Blood only
-receives the input. A PDB exec binding lets it ask the client's actual Blueprint native dispatcher by name and class.
+the constructor or the program's identity constant supplies initial values where available. If a native object
+cannot answer as an ordinary instance, the asker also tries its class default. The class points to it before
+ARK's constructor runs, with the public and class-default flags set from the PDB. This tests what an unplaced
+default can do. It does not establish what a spawned actor does in a level. A failed attempt on each receiver
+keeps both reasons. Each input starts with the previous call's writes undone. Blood only receives the input. A PDB exec binding lets it ask the client's actual Blueprint native dispatcher by name and class.
 Other methods are missing until a Blood implementation can be called by name. The same answer on every row is a
 match on those questions. A missing row is never a match. Keep raw symbols, game files and code local. Publish the
 numeric sheets in a separate answers change. Keep diagnostics local. For a new batch, remove the %! lines with
@@ -84,3 +87,17 @@ are about it. That compares one part of the file, not the file: `ark-client-list
 part there is for each kind (when an animation's moments come, how its bones move), with the functions that compare it, or none
 when nothing asks it yet. A file is exact only when all its parts were compared; until then the list says "compared in part",
 and under the totals how many files each part was compared for. Asking something new of a kind of file adds its function to the row there: kind, a second kind or `-`, the part, and the functions that prove it. The first kind that fits wins, in the order of the file names.
+
+### Outside calls
+
+During a question the import table is shared by every function on both lists. Its private file is
+`outside.json` in the stock answers cache. The first run saves the game's emulated thread ID and a sequence of
+dice from the existing item questions. These describe the offline world. There is no capture of a player's devices.
+An import with no observation, different arguments or an exhausted sequence stops that input and names the missing call.
+
+Each JSON row has a `name` (DLL!symbol), its argument `types`, `args` in frame notation and an ordered `replies`
+array. Each reply has an integer `value` (raw bits for an `xmm` result) and optionally `writes`, triples of argument
+index, offset and hex bytes written through the pointer. The cursor starts over for every question. A frame gives
+both sides the outside reply as an input starting with ! and checks which calls actually happened, in order.
+Blood consumes the recorded dice. Services it cannot consume are reported missing. Clock, Steam and graphics
+calls still need observations. Keep private observations and any data they may contain off GitHub.

@@ -123,7 +123,6 @@ pub fn ArkServer.step_script_buffs(mut srv: ArkServer, dt: f32) {
         }
         rt.host.tick_buffs_of(object, dt, rests)
         srv.take_body_changes(mut rt, at)
-        srv.change_hunger(rt, at, dt)
         if !has { let _ = rt.host.status_extras.remove(object.id) }
     }
     srv.take_all_changes(mut rt)
@@ -226,18 +225,6 @@ pub fn ArkServer.script_buff_packages(srv: ArkServer, ai: u64) -> Vec<str> {
 /// @derived ShooterGameServer.pdb UPrimalCharacterStatusComponent DefaultHypothermicInsulation (0x7cc), DefaultHyperthermicInsulation (0x7c8)
 pub fn ArkServer.buff_insulation(srv: ArkServer, ai: u64) -> (f32, f32) {
     (srv.buffed_value(ai, "DefaultHypothermicInsulation", 0.0f32), srv.buffed_value(ai, "DefaultHyperthermicInsulation", 0.0f32))
-}
-
-/// The food a thrifty buff saves a creature, or a hungry one takes, on top of the usual drain. A survivor's
-/// needs ask `buff_needs` themselves.
-/// @derived ShooterGameServer.pdb UPrimalCharacterStatusComponent ExtraFoodConsumptionMultiplier (0xb0c)
-priv fn ArkServer.change_hunger(mut srv: ArkServer, rt: ServerBpRuntime, at: u64, dt: f32) {
-    let (ai, object) = (srv.creature_scripts.bodies[at].row, srv.creature_scripts.bodies[at].object)
-    if srv.actors.kind[ai] == KIND_PLAYER { return }
-    let food = match body_value(rt, object, "ExtraFoodConsumptionMultiplier") { .Float(v) => v, _ => 1.0f32 }
-    if food == 1.0f32 { return }
-    let spared = srv.gameplay.food_drain_rate[ai] * srv.multipliers.food_drain_mult * dt * (1.0f32 - food)
-    srv.gameplay.food[ai] = std.f32.max(std.f32.min(srv.gameplay.food[ai] + spared, srv.gameplay.max_food[ai]), 0.0f32)
 }
 
 /// What the buffs on `ai` multiply hunger and thirst by.

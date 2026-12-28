@@ -1,5 +1,4 @@
-/// What this server says to the questions ARK's functions were asked about bodies and food (`stock_answers.blood`), from
-/// the same cooked numbers: what a second does to a creature, and what each food is worth to a tame.
+/// What this server says each food is worth to a tame, from the same cooked numbers as ARK's own function had.
 namespace blood_ark_server
 
 /// @derived stock-answers/status_questions.py
@@ -15,71 +14,7 @@ fn body_like_ark(function: str, q: StockAnswer, n: Vec<f32>, facts: Map<str, str
         let worth = if food_for(base, extra, item, false) is .Some(f) { f.affinity } else { 0.0f32 }
         return .Some([worth * GameplayMultipliers.stock().taming_speed_mult * 4.0f32])
     }
-    if function != "APrimalDinoCharacter::UpdateStatusComponent" { return .None }
-    let said = facts.lookup("body ${q.subject}") ?? ""
-    let one = SpeciesStatTable.stock().get_stats(SPECIES_REX)
-    let actors = spawn_dino_herd(1u64)
-    let gp = ActorGameplay.SoA.with_capacity(1u64)
-    gp.push(make_actor_gameplay_row(one, 0.0f32, 0.0f32, 0.0f32, n[5].to_i32(), false, 1u32))
-    let (asleep, tamed, starving, hurt) = (q.inputs[0] == "asleep", n[1] != 0.0f32, n[2] != 0.0f32, n[3] != 0.0f32)
-    let part = if hurt { 0.5f32 } else { 1.0f32 }
-    let rates = numbers_named(said, "RecoveryRateStatusValue")
-    let pauses = numbers_named(said, "TimeToRecoverAfterDecreaseStatusValue")
-    let b = CreatureBody.native()
-    b.heals = rates[0]
-    b.heals_after = pauses[0]
-    b.rests = rates[1]
-    b.rests_share = numbers_named(said, "RecoveryRateIsPercent")[1] != 0.0f32
-    b.rests_after = pauses[1]
-    b.rests_starving = numbers_named(said, "bNoStaminaRecoveryWhenStarving")[0] == 0.0f32
-    b.heal_food = numbers_named(said, "HealthRecoveryDecreaseFoodMultiplier")[0]
-    b.rest_food = numbers_named(said, "StaminaRecoveryDecreaseFoodMultiplier")[0]
-    b.hunger = -numbers_named(said, "BaseFoodConsumptionRate")[0]
-    b.asleep_hunger = numbers_named(said, "ProneWaterFoodConsumptionMultiplier")[0]
-    b.starves = -numbers_named(said, "StarvationHealthConsumptionRate")[0]
-    b.starving_sleep = numbers_named(said, "StarvationTorpidityIncreaseRate")[0] * numbers_named(said, "StarvationTorpidityMultuplier")[0]
-    b.newborn_starves = numbers_named(said, "BabyDinoStarvationHealthDecreaseRateMultiplier")[0]
-    b.newborn_share = numbers_named(said, "BabyMaxHealthPercent")[0]
-    b.waking_hunger = numbers_named(said, "WakingTameFoodConsumptionRateMultiplier")[0]
-    b.never_hungry = numbers_named(said, "bInfiniteFood")[0] != 0.0f32
-    b.can_be_torpid = numbers_named(said, "bCanBeTorpid")[0] != 0.0f32
-    b.lives_as_tame = numbers_named(said, "bAlwaysSetTamingTeamOnItemAdd")[0] != 0.0f32
-    b.untouched_by_time = numbers_named(said, "bTickStatusComponent")[0] == 0.0f32
-    gp.tame[0u64].body = b
-    gp.tame[0u64].waking = q.inputs[0] == "waking"
-    gp.taming_team_id[0u64] = 1i32
-    gp.tame[0u64].torpor_scale = 1.0f32 + (n[5] - 1.0f32) * numbers_named(said, "TheMaxTorporIncreasePerBaseLevel")[0]
-    gp.torpor_drain_rate[0u64] = -rates[2] * numbers_named(said, "KnockedOutTorpidityRecoveryRateMultiplier")[0]
-    let g = StatGrowth {
-        first_melee: 0.0f32, first_speed: 0.0f32, tame_add: [0.0f32; 12], tame_share: [0.0f32; 12], imprint: [0.0f32; 12], newborn_share: b.newborn_share,
-        newborn_hunger: numbers_named(said, "BabyDinoConsumingFoodRateMultiplier")[0] * numbers_named(said, "ExtraBabyDinoConsumingFoodRateMultiplier")[0],
-        grown_hunger: numbers_named(said, "DinoTamedAdultConsumingFoodRateMultiplier")[0], carrying_hunger: 1.0f32,
-    }
-    let age: Option<f32> = if n[4] < 1.0f32 { .Some(n[4]) } else { .None }
-    gp.appetite[0u64] = g.appetite(age, false, 1.0f32)
-    gp.is_baby[0u64] = if age.is_some() { 1u8 } else { 0u8 }
-    gp.baby_age[0u64] = n[4]
-    gp.is_tamed[0u64] = if tamed { 1u8 } else { 0u8 }
-    gp.unconscious[0u64] = if asleep { 1u8 } else { 0u8 }
-    actors.mode[0u64] = MODE_WALKING
-    actors.vx[0u64] = 0.0f32
-    actors.vy[0u64] = 0.0f32
-    actors.max_health[0u64] = n[6]
-    actors.health[0u64] = n[6] * part
-    actors.max_stamina[0u64] = n[7]
-    actors.stamina[0u64] = n[7] * part
-    gp.max_torpor[0u64] = n[8]
-    gp.torpor[0u64] = if hurt { n[8] * 0.5f32 } else { 0.0f32 }
-    gp.max_food[0u64] = n[9]
-    gp.food[0u64] = if starving { 0.0f32 } else { n[9] * 0.5f32 }
-    gp.health_was[0u64] = actors.health[0u64]
-    gp.stamina_was[0u64] = actors.stamina[0u64]
-    gp.unhurt[0u64] = 1.0e6f32
-    gp.untired[0u64] = 1.0e6f32
-    gp.since_dosed[0u64] = 1000.0f32
-    let (health, stamina, torpor, food) = (actors.health[0u64], actors.stamina[0u64], gp.torpor[0u64], gp.food[0u64])
-    live_on(mut actors, mut gp, 0u64, 1.0f32, 1.0f32, GameplayMultipliers.stock())
-    .Some([actors.health[0u64] - health, actors.stamina[0u64] - stamina, gp.torpor[0u64] - torpor, gp.food[0u64] - food])
+    .None
 }
 
 /// `<class or ->,<kinds>,<food>,<affinity>,<affinity instead>` for each rule.

@@ -270,10 +270,8 @@ class Follower:
 
     def fields(self, struct_path):
         """The members of a struct, in the order a script lists them."""
-        name = "F" + struct_path.rsplit(".", 1)[-1]
-        if struct_path.startswith("/Script/") and self.a.layouts.known(name):
-            return [k for k in self.a.layouts.of(name)[1] if k != "AlignmentDummy"]
-        return []
+        at = self.b.named(struct_path)
+        return self.b.members(at) if self.a.kind_of(at) == "UScriptStruct" else []
 
     def _about_a_list(self, n):
         """What a list function is told of its list's type: the compiler puts it there, not the script."""
@@ -992,6 +990,9 @@ def missing(classes):
             for _, _, places in b.of(package).functions.values():
                 near.update(what.split(".")[0] for _, what in places if isinstance(what, str) and what.startswith("/Game/") and (what.endswith("_C") or "/E_" in what))
             near.update(of[4].split(".")[0] for variables in b.of(package).variables.values() for of in variables if of[4].startswith("/Game/"))
+            # And the classes a class's own values name: what it spawns, wears and hits with.
+            near.update(class_package(r) for r in cooked.packages[package]["refs"] if re.match(r"\w*GeneratedClass'|UserDefined|Curve", r))
+    near.discard("")
     cooked.read(sorted(near))
     for package in sorted(near):
         here(package)
