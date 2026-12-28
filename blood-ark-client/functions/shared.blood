@@ -612,6 +612,21 @@ pub fn APrimalCharacter.has_buff_with_custom_tag(this: APrimalCharacter, arg0: u
     (way1 != 1u8)
 }
 
+/// @derived ShooterGame.exe APrimalCharacter::IsAttachedToSomething
+/// Holds where a `APrimalCharacter` is taken to be of that class itself: one of a class made from it may do something else.
+pub fn APrimalCharacter.is_attached_to_something(this: APrimalCharacter, mut heard: Heard) -> bool {
+    if !this.b_is_carried {
+        if !this.b_is_being_dragged {
+            if !this.b_is_mounted {
+                if !this.b_is_attached_other_character {
+                    heard.call(">one of several functions with the same code()")
+                }
+            }
+        }
+    }
+    (this.b_is_carried || (this.b_is_being_dragged || (this.b_is_mounted || this.b_is_attached_other_character)))
+}
+
 /// @derived ShooterGame.exe APrimalCharacter::IsDraggingCharacter
 pub fn APrimalCharacter.is_dragging_character(this: APrimalCharacter) -> bool {
     this.b_is_dragging
@@ -1793,6 +1808,13 @@ pub fn AShooterPlayerController.should_hide_gameplay_ui(this: AShooterPlayerCont
     ((this.controlling_dir_track_inst != 0u64) || this.b_force_hide_gameplay_ui)
 }
 
+/// @derived ShooterGame.exe FArchive::AtEnd
+/// Holds where a `FArchive` is taken to be of that class itself: one of a class made from it may do something else.
+pub fn FArchive.at_end(this: FArchive, mut heard: Heard) -> bool {
+    heard.call(">one of several functions with the same code()")
+    false
+}
+
 /// @derived ShooterGame.exe FArchive::Close
 pub fn FArchive.close(this: FArchive) -> bool {
     !this.ar_is_error
@@ -2022,6 +2044,12 @@ pub fn FBufferReader.tell(this: FBufferReader) -> i64 {
 /// @derived ShooterGame.exe FBufferReader::TotalSize
 pub fn FBufferReader.total_size(this: FBufferReader) -> i64 {
     this.reader_size
+}
+
+/// @derived ShooterGame.exe FByteBulkData::SerializeElement
+/// Holds where a `FArchive` is taken to be of that class itself: one of a class made from it may do something else.
+pub fn FByteBulkData.serialize_element(this: FByteBulkData, arg0: FArchive, arg1: u64, arg2: i32, mut heard: Heard) {
+    heard.call(">one of several functions with the same code()")
 }
 
 /// @derived ShooterGame.exe FCanvasItem::SetColor
@@ -4911,6 +4939,19 @@ pub fn UE4Function_Private_FFunctionStorage.get_bound_object(this: UE4Function_P
     (if v1 { 0u64 } else { (this.allocator_secondary_data_data | (ark_place(1, 0) & 0i32.wrapping_sub((if (this.allocator_secondary_data_data == 0u64) { 1u8 } else { 0u8 }).to_u32().to_i32()).to_i64().to_u64())) })
 }
 
+/// @derived ShooterGame.exe UEngine::GetNetMode
+/// Holds where a `UNetDriver` is taken to be of that class itself: one of a class made from it may do something else.
+pub fn UEngine.get_net_mode(this: UEngine, arg0: u64, arg0_at: UWorld, arg0_at_net_driver: UNetDriver, program: ArkProgram, mut heard: Heard) -> u32 {
+    let v1 = arg0 == 0u64
+    let v2 = arg0_at.net_driver == 0u64
+    if arg0 != 0u64 {
+        if arg0_at.net_driver != 0u64 {
+            heard.call(">UNetDriver::IsServer(${heard.thing(arg0_at.net_driver)})")
+        }
+    }
+    (if v1 { 0u32 } else { (if v2 { 0u32 } else { (if (arg0_at_net_driver.server_connection == 0u64) { (if program.g_is_client { 1u8 } else { 0u8 }).to_u32().wrapping_add(1u32) } else { 3u32 }) }) })
+}
+
 /// @derived ShooterGame.exe UGameInstance::GetFirstGamePlayer
 pub fn UGameInstance.get_first_game_player(this: UGameInstance) -> u64 {
     (if (0i32 < this.local_players_count) { (this.local_players.get_cloned(0u64) ?? 0u64) } else { 0u64 })
@@ -4937,6 +4978,20 @@ pub fn UGameUserSettings.set_to_defaults(mut this: UGameUserSettings) {
     this.window_pos_x = (-1i32)
     this.window_pos_y = (-1i32)
     this.fullscreen_mode = 2i32
+}
+
+/// @derived ShooterGame.exe UGameViewportClient::GetViewportSize
+/// Holds where a `FViewport` is taken to be of that class itself: one of a class made from it may do something else.
+pub fn UGameViewportClient.get_viewport_size(this: UGameViewportClient, mut arg0: FVector2D, this_viewport: FViewport, mut heard: Heard) {
+    let v1 = this.viewport == 0u64
+    if this.viewport != 0u64 {
+        heard.call(">FViewport::GetSizeXY(${heard.thing(this.viewport)},${"@stack65528;"})")
+        heard.call(">FViewport::GetSizeXY(${heard.thing(this.viewport)},${"@stack65528;"})")
+    }
+    if this.viewport != 0u64 {
+        arg0.x = this_viewport.size_x.to_i32().to_f32()
+        arg0.y = this_viewport.size_y.to_i32().to_f32()
+    }
 }
 
 /// @derived ShooterGame.exe UHUDPointOfInterestWidget::GetPointOfInterestData

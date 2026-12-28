@@ -258,6 +258,11 @@ priv fn shared_tied_1(function: str, mut f: Frame) -> bool {
             let given = APrimalCharacter.has_buff_with_custom_tag(this, arg0, this_buffs_each_at, mut f.heard)
             f.give(if given { "T" } else { "F" })
         }
+        "APrimalCharacter::IsAttachedToSomething" => {
+            let this = APrimalCharacter { b_is_being_dragged: f.bool(["this.bIsBeingDragged"]), b_is_carried: f.bool(["this.bIsCarried"]), b_is_mounted: f.bool(["this.bIsMounted"]), b_is_attached_other_character: f.bool(["this.bIsAttachedOtherCharacter"]) }
+            let given = APrimalCharacter.is_attached_to_something(this, mut f.heard)
+            f.give(if given { "T" } else { "F" })
+        }
         "APrimalCharacter::IsDraggingCharacter" => {
             let this = APrimalCharacter { b_is_dragging: f.bool(["this.bIsDragging"]) }
             let given = APrimalCharacter.is_dragging_character(this)
@@ -459,13 +464,6 @@ priv fn shared_tied_1(function: str, mut f: Frame) -> bool {
             let given = AShooterCharacter.can_equip_weapons(this)
             f.give(if given { "T" } else { "F" })
         }
-        "AShooterCharacter::ClearSpawnAnim" => {
-            let this = AShooterCharacter { b_play_spawn_anim: f.bool(["this.bPlaySpawnAnim"]), b_play_first_spawn_anim: f.bool(["this.bPlayFirstSpawnAnim"]) }
-            AShooterCharacter.clear_spawn_anim(mut this)
-            f.put(["this.bPlaySpawnAnim"], if this.b_play_spawn_anim { "T" } else { "F" })
-            f.put(["this.bPlayFirstSpawnAnim"], if this.b_play_first_spawn_anim { "T" } else { "F" })
-            f.give("-")
-        }
         _ => return false
     }
     true
@@ -473,6 +471,13 @@ priv fn shared_tied_1(function: str, mut f: Frame) -> bool {
 
 priv fn shared_tied_2(function: str, mut f: Frame) -> bool {
     match function {
+        "AShooterCharacter::ClearSpawnAnim" => {
+            let this = AShooterCharacter { b_play_spawn_anim: f.bool(["this.bPlaySpawnAnim"]), b_play_first_spawn_anim: f.bool(["this.bPlayFirstSpawnAnim"]) }
+            AShooterCharacter.clear_spawn_anim(mut this)
+            f.put(["this.bPlaySpawnAnim"], if this.b_play_spawn_anim { "T" } else { "F" })
+            f.put(["this.bPlayFirstSpawnAnim"], if this.b_play_first_spawn_anim { "T" } else { "F" })
+            f.give("-")
+        }
         "AShooterCharacter::GetActualTargetingFOV" => {
             let this = AShooterCharacter { current_weapon: f.thing(["this.CurrentWeapon"]) }
             let arg0 = f.f32(["arg0"])
@@ -726,6 +731,11 @@ priv fn shared_tied_2(function: str, mut f: Frame) -> bool {
             let given = AShooterPlayerController.should_hide_gameplay_ui(this)
             f.give(if given { "T" } else { "F" })
         }
+        "FArchive::AtEnd" => {
+            let this = FArchive {  }
+            let given = FArchive.at_end(this, mut f.heard)
+            f.give(if given { "T" } else { "F" })
+        }
         "FArchive::Close" => {
             let this = FArchive { ar_is_error: f.bool(["this.ArIsError"]) }
             let given = FArchive.close(this)
@@ -897,6 +907,13 @@ priv fn shared_tied_2(function: str, mut f: Frame) -> bool {
             let given = FBufferReader.at_end(this)
             f.give(if given { "T" } else { "F" })
         }
+        _ => return false
+    }
+    true
+}
+
+priv fn shared_tied_3(function: str, mut f: Frame) -> bool {
+    match function {
         "FBufferReader::Seek" => {
             let this = FBufferReader { reader_pos: f.number(["this.ReaderPos"]).to_i64() }
             let arg0 = f.number(["arg0"]).to_i64()
@@ -909,17 +926,18 @@ priv fn shared_tied_2(function: str, mut f: Frame) -> bool {
             let given = FBufferReader.tell(this)
             f.give("${given}")
         }
-        _ => return false
-    }
-    true
-}
-
-priv fn shared_tied_3(function: str, mut f: Frame) -> bool {
-    match function {
         "FBufferReader::TotalSize" => {
             let this = FBufferReader { reader_size: f.number(["this.ReaderSize"]).to_i64() }
             let given = FBufferReader.total_size(this)
             f.give("${given}")
+        }
+        "FByteBulkData::SerializeElement" => {
+            let this = FByteBulkData {  }
+            let arg0 = FArchive {  }
+            let arg1 = f.thing(["arg1"])
+            let arg2 = f.number(["arg2"]).to_i32()
+            FByteBulkData.serialize_element(this, arg0, arg1, arg2, mut f.heard)
+            f.give("-")
         }
         "FCanvasItem::SetColor" => {
             let this = FCanvasItem { color_r: f.f32(["this.Color.R"]), color_g: f.f32(["this.Color.G"]), color_b: f.f32(["this.Color.B"]), color_a: f.f32(["this.Color.A"]) }
@@ -1325,6 +1343,13 @@ priv fn shared_tied_3(function: str, mut f: Frame) -> bool {
             let given = FOnlineKeyValuePairs_FName_FOnlineSessionSetting.find_2(this, arg0, mut f.heard)
             f.give(f.heard.thing(given))
         }
+        _ => return false
+    }
+    true
+}
+
+priv fn shared_tied_4(function: str, mut f: Frame) -> bool {
+    match function {
         "FOnlineKeyValuePairs<FName,FVariantData>::Find" => {
             let row1: Vec<FOnlineKeyValuePairs_FName_FVariantData_FKeyValuePairInternal> = []
             for i in 0..f.count("this.KeyValuePairs") {
@@ -1345,13 +1370,6 @@ priv fn shared_tied_3(function: str, mut f: Frame) -> bool {
             let given = FOnlineVoiceImpl.get_num_local_talkers(this)
             f.give("${given}")
         }
-        _ => return false
-    }
-    true
-}
-
-priv fn shared_tied_4(function: str, mut f: Frame) -> bool {
-    match function {
         "FOutputDevice::CanBeUsedOnAnyThread" => {
             let this = FOutputDevice {  }
             let given = FOutputDevice.can_be_used_on_any_thread(this)
@@ -1731,6 +1749,13 @@ priv fn shared_tied_4(function: str, mut f: Frame) -> bool {
             let given = FUniqueNetIdUInt64.is_valid(this)
             f.give(if given { "T" } else { "F" })
         }
+        _ => return false
+    }
+    true
+}
+
+priv fn shared_tied_5(function: str, mut f: Frame) -> bool {
+    match function {
         "FVector::VectorPlaneProject" => {
             let arg0 = FVector { x: f.f32(["arg0.X"]), y: f.f32(["arg0.Y"]), z: f.f32(["arg0.Z"]) }
             let arg1 = FVector { x: f.f32(["arg1.X"]), y: f.f32(["arg1.Y"]), z: f.f32(["arg1.Z"]) }
@@ -1752,13 +1777,6 @@ priv fn shared_tied_4(function: str, mut f: Frame) -> bool {
             let given = FWeakObjectPtr.get_1(this, every_fu_object_item, every_u_object_base, program)
             f.give(f.heard.thing(given))
         }
-        _ => return false
-    }
-    true
-}
-
-priv fn shared_tied_5(function: str, mut f: Frame) -> bool {
-    match function {
         "FWeakObjectPtr::Get#2" => {
             let this = FWeakObjectPtr { object_index: f.number(["this.ObjectIndex"]).to_i32(), object_serial_number: f.number(["this.ObjectSerialNumber"]).to_i32() }
             let arg0 = f.bool(["arg0"])
@@ -2038,6 +2056,15 @@ priv fn shared_tied_5(function: str, mut f: Frame) -> bool {
             let given = UE4Function_Private_FFunctionStorage.get_bound_object(this, mut f.heard)
             f.give(f.heard.thing(given))
         }
+        "UEngine::GetNetMode" => {
+            let this = UEngine {  }
+            let arg0 = f.thing(["arg0"])
+            let arg0_at = UWorld { net_driver: f.thing(["arg0*.NetDriver"]) }
+            let arg0_at_net_driver = UNetDriver { server_connection: f.thing(["arg0*.NetDriver.ServerConnection"]) }
+            let program = ArkProgram {}
+            let given = UEngine.get_net_mode(this, arg0, arg0_at, arg0_at_net_driver, program, mut f.heard)
+            f.give("${given}")
+        }
         "UGameInstance::GetFirstGamePlayer" => {
             let row1: Vec<u64> = []
             for i in 0..f.count("this.LocalPlayers") {
@@ -2069,6 +2096,15 @@ priv fn shared_tied_5(function: str, mut f: Frame) -> bool {
             f.put(["this.WindowPosX"], "${this.window_pos_x}")
             f.put(["this.WindowPosY"], "${this.window_pos_y}")
             f.put(["this.FullscreenMode"], "${this.fullscreen_mode}")
+            f.give("-")
+        }
+        "UGameViewportClient::GetViewportSize" => {
+            let this = UGameViewportClient { viewport: f.thing(["this.Viewport"]) }
+            let arg0 = FVector2D { x: f.f32(["arg0.X"]), y: f.f32(["arg0.Y"]) }
+            let this_viewport = FViewport { size_x: f.number(["this.Viewport.SizeX"]).to_u32(), size_y: f.number(["this.Viewport.SizeY"]).to_u32() }
+            UGameViewportClient.get_viewport_size(this, mut arg0, this_viewport, mut f.heard)
+            f.put(["arg0.X"], f.heard.f32(arg0.x))
+            f.put(["arg0.Y"], f.heard.f32(arg0.y))
             f.give("-")
         }
         "UHUDPointOfInterestWidget::GetPointOfInterestData" => {
@@ -2170,6 +2206,13 @@ priv fn shared_tied_5(function: str, mut f: Frame) -> bool {
             let given = UPaintingTexture.get_size_y(this)
             f.give("${given}")
         }
+        _ => return false
+    }
+    true
+}
+
+priv fn shared_tied_6(function: str, mut f: Frame) -> bool {
+    match function {
         "UPanelWidget::GetChildIndex" => {
             let this = UPanelWidget { slots_count: f.number(["this.Slots#num"]).to_i32() }
             let arg0 = f.thing(["arg0"])
@@ -2214,13 +2257,6 @@ priv fn shared_tied_5(function: str, mut f: Frame) -> bool {
             let given = UPrimalGameData.get_dino_baby_setup(this, arg0, mut f.heard)
             f.give(f.heard.thing(given))
         }
-        _ => return false
-    }
-    true
-}
-
-priv fn shared_tied_6(function: str, mut f: Frame) -> bool {
-    match function {
         "UPrimalGameData::GetItemQualityIndex" => {
             let row1: Vec<FPrimalItemQuality> = []
             for i in 0..f.count("this.ItemQualityDefinitions") {

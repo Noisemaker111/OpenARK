@@ -827,7 +827,7 @@ class Reader:
         self.called_on.pop()
         return s
 
-    def call(self, to, s, last=None):
+    def call(self, to, s, last=None, slot=None):
         """Another function of the program, run here with what it is given. `None` where the program ends."""
         rva = to - BASE
         if rva not in self.p.names:
@@ -847,7 +847,12 @@ class Reader:
         if rva not in self.sizes or rva in self.p.diverted:
             raise NotPlain("calls " + name)
         try:
-            name, symbol = self.callee(rva, s)
+            try:
+                name, symbol = self.callee(rva, s)
+            except NotPlain:
+                if not (found := slot and self.p.virtual_target(*slot, rva)):
+                    raise
+                name, symbol = found
             sig = self.p.prototype(rva, name, symbol)
         except NotPlain:
             # Its names take different things. What it does is known all the same, and one that only copies has one thing it takes.
@@ -993,9 +998,9 @@ class Reader:
                 if insn.mnemonic.startswith("j") or insn.mnemonic == "ret":
                     break
                 if insn.mnemonic == "call":
-                    to = self.target(insn, s, "calls what a table says")
+                    to, slot = self.target(insn, s, "calls what a table says"), self.slot(insn, s)
                     s.regs["rsp"] = add(s.regs["rsp"], const(-8, 64))
-                    s = self.call(to, s, insn.address + insn.size)
+                    s = self.call(to, s, insn.address + insn.size, slot)
                     if s is None:
                         return {}
                     s.regs["rsp"] = add(s.regs["rsp"], const(8, 64))
@@ -1006,7 +1011,7 @@ class Reader:
             if insn.mnemonic == "int3":
                 return {}
             if not after:
-                s = self.call(self.target(insn, s, "a jump through a table"), s)
+                s = self.call(self.target(insn, s, "a jump through a table"), s, None, self.slot(insn, s))
                 return {None: (ONE, s)} if s else {}
             if len(after) == 1:
                 at = after[0]
@@ -1028,6 +1033,14 @@ class Reader:
                 rest = self.run(fn, meet, s, stops, inside)
                 return self.merge(c, rest, out)
             at = meet
+
+    def slot(self, insn, s):
+        """The class table a call goes through and the place in it."""
+        op = insn.operands[0]
+        if op.type != x86.X86_OP_MEM or not op.mem.base or op.mem.index or op.mem.disp < 0 or op.mem.disp % 8 or insn.reg_name(op.mem.base) in ("rsp", "rip"):
+            return None
+        table = self.reg(s, insn.reg_name(op.mem.base))
+        return (table.a[0] - BASE, op.mem.disp) if table.op == "const" and table.a[0] - BASE in self.a.names else None
 
     def target(self, insn, s, why):
         """Where a call goes. A virtual one goes to the version of the class the pointer names."""

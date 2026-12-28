@@ -323,6 +323,12 @@ priv fn reading_tied_1(function: str, mut f: Frame) -> bool {
             let given = FUniqueNetIdSteamOrEOS.is_stadia(this)
             f.give(if given { "T" } else { "F" })
         }
+        "FVoicePacket::Serialize" => {
+            let this = FVoicePacket {  }
+            let arg0 = FArchive {  }
+            FVoicePacket.serialize(this, arg0, mut f.heard)
+            f.give("-")
+        }
         "FWindowsApplication::IsMouseAttached" => {
             let this = FWindowsApplication { b_is_mouse_attached: f.bool(["this.bIsMouseAttached"]) }
             let given = FWindowsApplication.is_mouse_attached(this)
@@ -393,6 +399,13 @@ priv fn reading_tied_1(function: str, mut f: Frame) -> bool {
             let given = UObjectBaseUtility.get_typed_outer_u_class(this, every_u_class, every_u_object, mut f.heard)
             f.give(f.heard.thing(given))
         }
+        _ => return false
+    }
+    true
+}
+
+priv fn reading_tied_2(function: str, mut f: Frame) -> bool {
+    match function {
         "UScriptStruct::TCppStructOps<FRichCurveKey>::Construct" => {
             let this = UScriptStruct_TCppStructOps_FRichCurveKey {  }
             let arg0 = f.thing(["arg0"])
@@ -409,13 +422,6 @@ priv fn reading_tied_1(function: str, mut f: Frame) -> bool {
             f.put(["arg0*.LeaveTangentWeight"], f.heard.f32(arg0_at.leave_tangent_weight))
             f.give("-")
         }
-        _ => return false
-    }
-    true
-}
-
-priv fn reading_tied_2(function: str, mut f: Frame) -> bool {
-    match function {
         "UScriptStruct::TCppStructOps<FSessionServicePong>::Construct" => {
             let this = UScriptStruct_TCppStructOps_FSessionServicePong {  }
             let arg0 = f.thing(["arg0"])

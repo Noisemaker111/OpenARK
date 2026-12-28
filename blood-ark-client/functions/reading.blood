@@ -294,6 +294,12 @@ pub fn FUniqueNetIdSteamOrEOS.is_stadia(this: FUniqueNetIdSteamOrEOS) -> bool {
     this.b_is_stadia
 }
 
+/// @derived ShooterGame.exe FVoicePacket::Serialize
+/// Holds where a `FArchive` is taken to be of that class itself: one of a class made from it may do something else.
+pub fn FVoicePacket.serialize(this: FVoicePacket, arg0: FArchive, mut heard: Heard) {
+    heard.call(">one of several functions with the same code()")
+}
+
 /// @derived ShooterGame.exe FWindowsApplication::IsMouseAttached
 pub fn FWindowsApplication.is_mouse_attached(this: FWindowsApplication) -> bool {
     this.b_is_mouse_attached

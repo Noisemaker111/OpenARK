@@ -100,11 +100,15 @@ pub struct APrimalCharacter {
     pub buffs: Vec<u64> = []
     pub buffs_count: i32 = 0
     pub b_is_sleeping: bool = false
+    pub b_is_being_dragged: bool = false
     pub b_is_dragging: bool = false
+    pub b_is_carried: bool = false
     pub b_is_carried_as_passenger: bool = false
     pub b_is_dead: bool = false
     pub b_is_being_dragged_by_dino: bool = false
+    pub b_is_mounted: bool = false
     pub b_is_whistle_targeting_down: bool = false
+    pub b_is_attached_other_character: bool = false
     pub carrying_dino_object_index: i32 = 0
     pub carrying_dino_object_serial_number: i32 = 0
     pub my_biome_zone_volume: u64 = 0
@@ -239,6 +243,7 @@ pub struct ArkProgram {
     pub f_string_asset_reference_current_tag: i32 = 1
     pub actor_cross_thread_properties_active_sequences: Vec<u64> = []
     pub actor_cross_thread_properties_active_sequences_count: i32 = 0
+    pub g_is_client: bool = false
     pub gu_object_array_obj_objects_objects: Vec<u64> = []
     pub gu_object_array_obj_objects_num_elements: i32 = 32768
     pub u_collision_profile_custom_collision_profile_name: u64 = 0x80000007u64
@@ -650,6 +655,9 @@ pub struct FBufferReader {
     pub reader_pos: i64 = 0
     pub reader_size: i64 = 0
 }
+
+/// @derived ShooterGame.pdb FByteBulkData
+pub struct FByteBulkData {}
 
 /// @derived ShooterGame.pdb FCanvasItem
 pub struct FCanvasItem {
@@ -1716,6 +1724,15 @@ pub struct FVector2D {
 /// @derived ShooterGame.pdb FVectorFieldVisualizationVertexFactory
 pub struct FVectorFieldVisualizationVertexFactory {}
 
+/// @derived ShooterGame.pdb FViewport
+pub struct FViewport {
+    pub size_x: u32 = 0
+    pub size_y: u32 = 0
+}
+
+/// @derived ShooterGame.pdb FVoicePacket
+pub struct FVoicePacket {}
+
 /// @derived ShooterGame.pdb FWeakObjectPtr
 pub struct FWeakObjectPtr {
     pub object_index: i32 = 0
@@ -1958,6 +1975,9 @@ pub struct UE4Function_Private_FFunctionStorage {
     pub allocated_size: i32 = 0
 }
 
+/// @derived ShooterGame.pdb UEngine
+pub struct UEngine {}
+
 /// @derived ShooterGame.pdb UEnum
 pub struct UEnum {
     pub names: Vec<u64> = []
@@ -1997,6 +2017,11 @@ pub struct UGameUserSettings {
     pub window_pos_x: i32 = 0
     pub window_pos_y: i32 = 0
     pub fullscreen_mode: i32 = 0
+}
+
+/// @derived ShooterGame.pdb UGameViewportClient
+pub struct UGameViewportClient {
+    pub viewport: u64 = 0
 }
 
 /// @derived ShooterGame.pdb UHUDPointOfInterestWidget
@@ -2039,6 +2064,11 @@ pub struct UMovieScene {
 /// @derived ShooterGame.pdb UNavigationSystem
 pub struct UNavigationSystem {
     pub main_nav_data: u64 = 0
+}
+
+/// @derived ShooterGame.pdb UNetDriver
+pub struct UNetDriver {
+    pub server_connection: u64 = 0
 }
 
 /// @derived ShooterGame.pdb UObject
@@ -2280,6 +2310,7 @@ pub struct UVictoryCore {}
 
 /// @derived ShooterGame.pdb UWorld
 pub struct UWorld {
+    pub net_driver: u64 = 0
     pub scene: u64 = 0
     pub physics_scene: u64 = 0
     pub world_type: u8 = 0
