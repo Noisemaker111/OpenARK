@@ -1,0 +1,345 @@
+/// A creature's own body, turn by turn: it tires under a rider and gets its breath back, drowns, starves, and
+/// slows when it is spent, hurt or loaded, with every number read from the status component of its class.
+namespace blood_ark_server
+
+/// @derived cooked DinoCharacterStatusComponent_BP and each creature's own over UPrimalDinoStatusComponent and UPrimalCharacterStatusComponent
+@derive(Copy, Eq, Show)
+pub struct CreatureBody {
+    pub read: bool
+    pub running: f32
+    pub hovering: f32
+    pub stamina_back: f32
+    pub stamina_back_moving: f32
+    /// Of a creature with its head under water; 0 changes nothing.
+    pub stamina_back_sunk: f32
+    pub stamina_pause: f32
+    pub stamina_out_pause: f32
+    pub starving_never_rests: bool
+    pub spend_food: f32
+    pub rest_food: f32
+    pub heal_food: f32
+    /// What it eats each second before its age and the server's settings.
+    pub hunger: f32
+    pub starves: f32
+    pub newborn_starves: f32
+    pub starving_sleep: f32
+    pub air_back: f32
+    pub air_spent: f32
+    pub drowning: f32
+    pub breathes: bool
+    pub breathes_tamed: bool
+    pub only_gains_air: bool
+    /// Spent at none left, and until it has this much again.
+    pub rested_at: f32
+    pub loaded_at: f32
+    /// Health below which it is injured; under 0 for one that never is.
+    pub injured_at: f32
+    pub winded: f32
+    pub winded_afloat: f32
+    pub injured: f32
+    pub weight_power: f32
+    pub rider_weight: f32
+    pub land_swim_learned: f32
+    pub air_speed: f32
+    pub first_air: f32
+    pub never_slowed: bool
+    pub speed_stat_unused: bool
+    pub all_or_nothing: bool
+    pub swims_unslowed: bool
+    pub runs_unslowed: bool
+    /// Lives in water, or on both sides of its surface.
+    pub swimmer: bool
+    pub at_home_in_water: bool
+    /// A raft neither tires, eats nor grows.
+    pub raft: bool
+}
+
+/// @derived ShooterGameServer.pdb UPrimalCharacterStatusComponent::GetMovementSpeedModifier (0x0057ac90) bIgnoreStatusSpeedModifierIfSwimming
+const UNSLOWED_SWIM: f32 = 1.6f32
+/// @derived ShooterGameServer.pdb UPrimalCharacterStatusComponent::TickStatus (0x00562300) hovering, or afloat, against moving
+const HOVER_SHARE: f32 = 0.25f32
+
+/// The last number of the first pair a state is entered or left by.
+/// @derived ShooterGameServer.pdb FPrimalCharacterStatusStateThresholds
+priv fn threshold(s: ClassSettings, status: u64, side: str, at: u64, none: f32) -> f32 {
+    let .Some(row) = s.value(if status == 0u64 { "StatusStateThresholds" } else { "StatusStateThresholds[$status]" }) else { return none }
+    let values = row.field(side).as_list()
+    if at < values.len() { values[at].as_number() } else { none }
+}
+
+/// The health a class calls injured, when it does.
+/// @derived ShooterGameServer.pdb EPrimalCharacterStatusState::Injured in LowThresholdStatusStateType
+priv fn injured_below(s: ClassSettings) -> f32 {
+    let .Some(row) = s.value("StatusStateThresholds") else { return -1.0f32 }
+    let kinds = row.field("LowThresholdStatusStateType").as_list()
+    for k in 0..kinds.len() { if kinds[k].as_text().ends_with("Injured") { return threshold(s, 0u64, "LowThresholdStatusStateValues", k, -1.0f32) } }
+    -1.0f32
+}
+
+/// @derived cooked CharacterStatusComponent of the creature's class; ShooterGameServer.pdb UPrimalCharacterStatusComponent::InitializeComponent (0x00560470) DefaultMaxOxygen
+fn CreatureBody.of(s: ClassSettings, body: ClassSettings) -> CreatureBody {
+    let extra = s.number("StaminaRecoveryExtraResourceDecreaseMultiplier")
+    let swimmer = body.on("bIsWaterDino") || body.on("bIsAmphibious")
+    CreatureBody {
+        read: true,
+        running: s.number("RunningStaminaConsumptionRate"),
+        hovering: s.number("SwimmingOrFlyingStaminaConsumptionRate"),
+        stamina_back: s.number("RecoveryRateStatusValue[1]"),
+        stamina_back_moving: s.number("MovingStaminaRecoveryRateMultiplier"),
+        stamina_back_sunk: s.number("SwimmingStaminaRecoveryRateMultiplier"),
+        stamina_pause: s.number("TimeToRecoverAfterDecreaseStatusValue[1]"),
+        stamina_out_pause: s.number("TimeToRecoverAfterDepletionStatusValue[1]"),
+        starving_never_rests: s.on("bNoStaminaRecoveryWhenStarving"),
+        spend_food: extra * s.number("StaminaConsumptionDecreaseFoodMultiplier"),
+        rest_food: extra * s.number("StaminaRecoveryDecreaseFoodMultiplier"),
+        heal_food: s.number("HealthRecoveryDecreaseFoodMultiplier"),
+        hunger: s.number("BaseFoodConsumptionRate"),
+        starves: s.number("StarvationHealthConsumptionRate"),
+        newborn_starves: s.number("BabyDinoStarvationHealthDecreaseRateMultiplier"),
+        starving_sleep: s.number("StarvationTorpidityIncreaseRate") * s.number("StarvationTorpidityMultuplier"),
+        air_back: s.number("UnsubmergedOxygenIncreaseSpeed"),
+        air_spent: s.number("SubmergedOxygenDecreaseSpeed"),
+        drowning: s.number("SuffocationHealthPercentDecreaseSpeed"),
+        breathes: s.on("bCanSuffocate"),
+        breathes_tamed: s.on("bCanSuffocateIfTamed"),
+        only_gains_air: s.on("bForceGainOxygen"),
+        rested_at: threshold(s, 1u64, "HighThresholdStatusStateValues", 0u64, 0.0f32),
+        loaded_at: threshold(s, 7u64, "HighThresholdStatusStateValues", 0u64, 1.0f32),
+        injured_at: injured_below(s),
+        winded: s.number("WindedSpeedModifier"),
+        winded_afloat: s.number("WindedSpeedModifierSwimmingOrFlying"),
+        injured: s.number("InjuredSpeedModifier"),
+        weight_power: s.number("WeightSpeedDecreasePower"),
+        rider_weight: s.number("DinoRiderWeightMultiplier"),
+        land_swim_learned: s.number("TamedLandDinoSwimSpeedLevelUpEffectiveness"),
+        air_speed: s.number("ExtraOxygenSpeedStatMultiplier"),
+        first_air: s.number("MaxStatusValues[3]"),
+        never_slowed: s.on("bForceDefaultSpeed"),
+        speed_stat_unused: s.on("bDontUseSpeedMultipleAsSpeed"),
+        all_or_nothing: s.on("bStatusSpeedModifierOnlyFullOrNone"),
+        swims_unslowed: s.on("bIgnoreStatusSpeedModifierIfSwimming"),
+        runs_unslowed: s.on("bRunningUseDefaultSpeed"),
+        swimmer,
+        at_home_in_water: swimmer || body.on("bCanLandOnWater") || body.on("bUseAmphibiousTargeting"),
+        raft: body.native == "PrimalRaft",
+    }
+}
+
+/// The body of creature `i`, read once for its species; nothing without cooked content.
+/// @derived ShooterGameServer.pdb APrimalCharacter::GetCharacterStatusComponent
+fn ArkServer.creature_body(mut srv: ArkServer, i: u64) -> Option<CreatureBody> needs { std.sys.Fs } {
+    let species = srv.gameplay.species_id[i]
+    if srv.environment.creature_bodies.lookup(species) is .Some(known) { return if known.read { .Some(known) } else { .None } }
+    let body = srv.body_settings(i)
+    let status: Option<ClassSettings> = read_status_settings(srv.dino_registry.roots, body.package)
+    let b = if status is .Some(s) { CreatureBody.of(s, body) } else { CreatureBody.of(body, body) }
+    b.read = status.is_some()
+    if !b.read { srv.not_1to1("creature-body:$species", "no cooked status component was read for it: it does not tire, drown or starve") }
+    srv.environment.creature_bodies.insert(species, b)
+    if b.read { .Some(b) } else { .None }
+}
+
+/// What a creature carries of the most it can, its rider with it.
+/// @derived ShooterGameServer.pdb UPrimalCharacterStatusComponent::UpdateWeightStat (0x0057d1c0) DinoRiderWeightMultiplier
+@budget(max_heap_allocs: 0)
+fn load_share(gp: ActorGameplay.SoA, i: u64, b: CreatureBody) -> f32 {
+    if !(gp.max_weight[i] > 0.0f32) { return 0.0f32 }
+    let rider = if gp.rider_actor_idx[i] >= 0i32 { gp.weight[gp.rider_actor_idx[i].to_u64()] * b.rider_weight } else { 0.0f32 }
+    std.f32.max(gp.weight[i] + rider, 0.0f32) / gp.max_weight[i]
+}
+
+/// Whether creature `i` runs: asked to, moving, and neither spent, hurt nor loaded down.
+/// @derived ShooterGameServer.pdb APrimalCharacter::IsRunning (0x004de580) Encumbered, Winded, Injured, APrimalBuff::PreventRunning
+@budget(max_heap_allocs: 0)
+fn creature_runs(actors: WorldActor.SoA, gp: ActorGameplay.SoA, i: u64, b: CreatureBody) -> bool {
+    (actors.flags[i] & FLAG_SPRINT) != 0u8 && (gp.held_back[i] & HOLDS_RUN) == 0u8 && is_under_way(actors, i) && actors.exhausted[i] == 0u8
+        && actors.health[i] > b.injured_at && load_share(gp, i, b) < b.loaded_at
+}
+
+/// @derived ShooterGameServer.pdb APrimalCharacter::IsMoving (0x004df060) speed over 1
+@budget(max_heap_allocs: 0)
+fn is_under_way(actors: WorldActor.SoA, i: u64) -> bool {
+    let (x, y, z) = (actors.vx[i], actors.vy[i], actors.vz[i])
+    x * x + y * y + z * z > 1.0f32
+}
+
+/// What creature `i`'s body leaves of its speed, over what its own Movement Speed already makes of it.
+/// @derived ShooterGameServer.pdb UPrimalCharacterStatusComponent::GetMovementSpeedModifier (0x0057ac90), UVictoryCore::BPFLerpFast (0x01286a20)
+@budget(max_heap_allocs: 0)
+fn creature_pace(actors: WorldActor.SoA, gp: ActorGameplay.SoA, i: u64, b: CreatureBody, owned: bool, air_speed: f32) -> f32 {
+    let own = gp.speed_mult[i]
+    if !(own > 0.0f32) { return 1.0f32 }
+    if b.never_slowed { return 1.0f32 / own }
+    let swims = actors.mode[i] == MODE_SWIMMING
+    // A tamed land creature swims with only a part of its Movement Speed.
+    let out_of_its_depth = swims && owned && !b.swimmer
+    let stat = own - 1.0f32
+    let full = if b.speed_stat_unused { 1.0f32 } else if out_of_its_depth { (1.0f32 - b.land_swim_learned) + b.land_swim_learned * stat + 1.0f32 } else { own }
+    let pace = full
+    if owned || gp.weight[i] > 0.0f32 {
+        let load = load_share(gp, i, b)
+        let loaded = load >= b.loaded_at
+        if actors.exhausted[i] != 0u8 { pace = pace * (if actors.mode[i] == MODE_WALKING { b.winded } else { b.winded_afloat }) }
+        if actors.health[i] <= b.injured_at { pace = pace * b.injured }
+        pace = pace * weight_speed_modifier(load, 1.0f32, b.weight_power)
+        if pace < IMMOBILE_BELOW { pace = 0.0f32 }
+        if swims && b.breathes && b.first_air > 0.0f32 {
+            let gain = b.air_speed * air_speed * std.f32.max(gp.max_oxygen[i] / b.first_air - 1.0f32, 0.0f32) + 1.0f32
+            pace = pace * (if out_of_its_depth { (1.0f32 - b.land_swim_learned) + b.land_swim_learned * gain } else { gain })
+        }
+        if b.all_or_nothing { pace = if loaded { 0.0f32 } else if pace > 0.0f32 { full } else { 0.0f32 } }
+        if b.swims_unslowed && swims { return (if loaded { 0.0f32 } else { UNSLOWED_SWIM }) / own }
+    }
+    if b.runs_unslowed && creature_runs(actors, gp, i, b) { return 1.0f32 / own }
+    pace / own
+}
+
+/// Every creature lives on for the time its status component runs this tick. An awake wild one only breathes.
+/// @derived ShooterGameServer.pdb APrimalDinoCharacter::UpdateStatusComponent (0x006a5740), UPrimalCharacterStatusComponent::TickStatus (0x00562300), SetTameable (0x0057ee40) turns on running, walking, eating and slowing for one that is owned, asleep or being tamed
+fn ArkServer.step_creature_bodies(mut srv: ArkServer, dt: f32) needs { std.sys.Fs } {
+    if srv.dino_registry.roots.content_root.is_empty() || !(dt > 0.0f32) { return }
+    let n = std.num.min(srv.actors.len(), srv.gameplay.len())
+    for i in 0..n {
+        if srv.actors.kind[i] == KIND_PLAYER || srv.gameplay.is_dead[i] != 0u8 || srv.gameplay.stasis[i] != 0u8 || srv.actors.mode[i] == MODE_NONE { continue }
+        let owned = runs_status(srv.actors, srv.gameplay, i)
+        if !owned && srv.actors.mode[i] != MODE_SWIMMING && srv.gameplay.oxygen[i] >= srv.gameplay.max_oxygen[i] { continue }
+        let .Some(b) = srv.creature_body(i) else { continue }
+        if owned {
+            srv.note_spent(i, b)
+            let secs = srv.gameplay.shared[i].ran
+            if secs > 0.0f32 { srv.live_on(i, b, secs) }
+        } else if b.breathes || b.only_gains_air { srv.creature_breathes(i, b, dt) }
+        srv.gameplay.body_speed[i] = creature_pace(srv.actors, srv.gameplay, i, b, owned, 1.0f32)
+    }
+}
+
+/// Leaps, bites and charges spend stamina in their own places; here it is seen that they did, and whether the creature is spent.
+/// @derived ShooterGameServer.pdb UPrimalCharacterStatusComponent::ModifyCurrentStatusValue (0x0056be90) LastDecreasedStatusValuesTimes, UpdatedCurrentStatusValue (0x0056ec70) LastDepletedStatusValuesTimes, StatusStateThresholds[1] Winded
+priv fn ArkServer.note_spent(mut srv: ArkServer, i: u64, b: CreatureBody) {
+    let has = srv.actors.stamina[i]
+    if !(srv.actors.max_stamina[i] > 0.0f32) { return }
+    if has <= 0.0f32 { srv.actors.exhausted[i] = 1u8 } else if has > b.rested_at { srv.actors.exhausted[i] = 0u8 }
+    let .Some(clock) = srv.environment.clocks.lookup(i) else {
+        let fresh = srv.body_clock(i)
+        fresh.stamina_was = has
+        srv.environment.clocks.insert(i, fresh)
+        return
+    }
+    if clock.stamina_was == has { return }
+    if has < clock.stamina_was {
+        clock.spent_at = srv.world_time_secs()
+        if has <= 0.0f32 { clock.out_at = clock.spent_at }
+    }
+    clock.stamina_was = has
+    srv.environment.clocks.insert(i, clock)
+}
+
+/// @derived ShooterGameServer.pdb UPrimalCharacterStatusComponent::TickStatus (0x00562300) for a creature
+priv fn ArkServer.live_on(mut srv: ArkServer, i: u64, b: CreatureBody, secs: f32) needs { std.sys.Fs } {
+    let told = srv.gameplay.shared[i].wait
+    if srv.gameplay.shared[i].healed > 0.0f32 && !is_waking_tame(srv.gameplay, i) { srv.creature_eats_into(i, b, -srv.gameplay.shared[i].healed * b.heal_food) }
+    if !b.raft { srv.creature_rests(i, b, secs) }
+    if b.breathes || b.only_gains_air || (b.breathes_tamed && srv.gameplay.targeting_team[i] >= FIRST_OWNED_TEAM) { srv.creature_breathes(i, b, secs) }
+    if !b.raft && srv.gameplay.is_dead[i] == 0u8 {
+        srv.creature_tires(i, b, secs)
+        if !(srv.gameplay.food[i] > 0.0f32) && srv.gameplay.max_food[i] > 0.0f32 { srv.creature_starves(i, b, secs) }
+    }
+    if srv.gameplay.is_dead[i] != 0u8 { return }
+    // What the body did to itself is told with its next turn, not at once; if this was that turn, now.
+    if told == SHARE_CLOSE || told == SHARE_FAR { share_now(srv.actors, mut srv.gameplay, i) }
+    note_left(srv.actors, mut srv.gameplay, i)
+}
+
+/// Changes a creature's food by `amount` below nothing, as much more as its age, its young and the server's settings make it.
+/// @derived ShooterGameServer.pdb UPrimalCharacterStatusComponent::GetDinoFoodConsumptionRateMultiplier (0x0056b8b0)
+priv fn ArkServer.creature_eats_into(mut srv: ArkServer, i: u64, b: CreatureBody, amount: f32) {
+    if !(amount < 0.0f32) || b.hunger == 0.0f32 { return }
+    let more = -srv.gameplay.food_drain_rate[i] / b.hunger
+    srv.gameplay.food[i] = std.f32.max(srv.gameplay.food[i] + amount * more * srv.multipliers.food_drain_mult, 0.0f32)
+}
+
+/// @derived ShooterGameServer.pdb UPrimalCharacterStatusComponent::UpdateStatusValue (0x005649d0), GetStatusValueRecoveryRate (0x005704b0), APrimalCharacter::IsValidForStatusRecovery (0x00527df0)
+priv fn ArkServer.creature_rests(mut srv: ArkServer, i: u64, b: CreatureBody, secs: f32) {
+    let (has, most) = (srv.actors.stamina[i], srv.actors.max_stamina[i])
+    if !(has < most) || srv.gameplay.unconscious[i] != 0u8 || srv.actors.health[i] <= b.injured_at { return }
+    if b.starving_never_rests && !(srv.gameplay.food[i] > 0.0f32) { return }
+    let now = srv.world_time_secs()
+    let clock = srv.body_clock(i)
+    if !(now - clock.spent_at > b.stamina_pause.to_f64()) || !(now - clock.out_at > b.stamina_out_pause.to_f64()) { return }
+    let moving = is_under_way(srv.actors, i)
+    let mode = srv.actors.mode[i]
+    let floats = mode == MODE_SWIMMING && !moving && srv.buff_allows(i, "bAllowSwimmingStaminaRecovery")
+    if mode != MODE_WALKING && mode != MODE_FLYING && !b.at_home_in_water && !floats { return }
+    let sunk = if b.stamina_back_sunk != 0.0f32 && !floats && srv.is_sunk(i) { b.stamina_back_sunk } else { 1.0f32 }
+    let gain = std.f32.min(b.stamina_back * most * sunk * (if moving { b.stamina_back_moving } else { 1.0f32 }) * secs, most - has)
+    if !(gain > 0.0f32) { return }
+    srv.actors.stamina[i] = has + gain
+    srv.creature_eats_into(i, b, -gain * b.rest_food)
+    srv.note_spent(i, b)
+}
+
+/// Running, flying and swimming tire a ridden creature.
+/// @derived ShooterGameServer.pdb UPrimalCharacterStatusComponent::TickStatus (0x00562300) bRunningConsumesStamina, bWalkingConsumesStamina, bHasRider, AdjustStatusValueModification (0x0056a6b0) DinoCharacterStaminaDrainMultiplier, APrimalBuff::StaminaDrainMultiplier
+priv fn ArkServer.creature_tires(mut srv: ArkServer, i: u64, b: CreatureBody, secs: f32) {
+    if srv.gameplay.rider_actor_idx[i] < 0i32 || srv.actors.stamina[i] <= 0.0f32 { return }
+    let moving = is_under_way(srv.actors, i)
+    let mode = srv.actors.mode[i]
+    let rate = if creature_runs(srv.actors, srv.gameplay, i, b) { b.running }
+        else if mode == MODE_FLYING || (mode == MODE_SWIMMING && !b.swimmer && (moving || (b.breathes && !srv.buff_allows(i, "bAllowSwimmingStaminaRecovery")))) { b.hovering * (if moving { 1.0f32 } else { HOVER_SHARE }) }
+        else { 0.0f32 }
+    let amount = rate * secs
+    if !(amount < 0.0f32) { return }
+    if amount > SMALL_STAMINA_LOSS { amount = amount * srv.mode_number("DinoCharacterStaminaDrainMultiplier", 1.0f32) }
+    amount = amount * srv.buff_product(i, "StaminaDrainMultiplier")
+    let had = srv.actors.stamina[i]
+    srv.actors.stamina[i] = std.f32.max(had + amount, 0.0f32)
+    srv.creature_eats_into(i, b, (srv.actors.stamina[i] - had) * b.spend_food)
+    srv.note_spent(i, b)
+}
+
+/// Whether so much of a creature is under water that it cannot breathe.
+/// @derived ShooterGameServer.pdb APrimalCharacter::IsSubmerged (0x004d8870) WaterSubmergedDepthThreshold
+priv fn ArkServer.is_sunk(srv: ArkServer, i: u64) -> bool {
+    if srv.actors.mode[i] != MODE_SWIMMING { return false }
+    let tall = 2.0f32 * character_collision_shape(srv.character_shapes, srv.gameplay.species_id[i]).half_height
+    let mouth = srv.actors.pz[i] + srv.gameplay.ai[i].water_submerged_depth * tall
+    srv.collision.water_z_at(srv.actors.px[i], srv.actors.py[i], srv.actors.pz[i]) is .Some(surface) && surface > mouth
+}
+
+/// @derived ShooterGameServer.pdb UPrimalCharacterStatusComponent::TickStatus (0x00562300), APrimalDinoCharacter::UpdateStatusComponent (0x006a5740) bCanSuffocate, bForceGainOxygen, Suffocation
+fn ArkServer.creature_breathes(mut srv: ArkServer, i: u64, b: CreatureBody, secs: f32) {
+    let most = srv.gameplay.max_oxygen[i]
+    let sunk = srv.is_sunk(i)
+    let held = sunk && srv.buff_breath_factor(i) == 0.0f32
+    if sunk && b.only_gains_air { return }
+    let change = if sunk && !held { b.air_spent } else { b.air_back * most }
+    srv.gameplay.oxygen[i] = std.f32.max(std.f32.min(srv.gameplay.oxygen[i] + change * secs, most), 0.0f32)
+    if srv.gameplay.oxygen[i] > 0.0f32 || held || !(most > 0.0f32) { return }
+    srv.body_hurts(i, -b.drowning * srv.buff_product(i, "DrowningDamageMultiplier") * srv.actors.max_health[i] * secs)
+}
+
+/// Nothing left to live on: health goes, and one that is awake grows tired. A tame with food on it is only about to eat.
+/// @derived ShooterGameServer.pdb UPrimalCharacterStatusComponent::TickStatus (0x00562300) Starvation, GetBestInventoryFoodItem, BabyAge, "%s starved to death!"
+priv fn ArkServer.creature_starves(mut srv: ArkServer, i: u64, b: CreatureBody, secs: f32) needs { std.sys.Fs } {
+    let species = srv.gameplay.species_id[i].to_u64()
+    if species < srv.dino_rules.len() && srv.dino_rules[species] is .Some(rules) {
+        let eats = rules.eats.clone()
+        if srv.next_food([InventoryRef.Actor { i }].to_vec(), eats).is_some() { return }
+    }
+    let age = if srv.gameplay.is_baby[i] != 0u8 { srv.gameplay.baby_age[i] } else { 1.0f32 }
+    srv.body_hurts(i, -b.starves * ((1.0f32 - age) * b.newborn_starves + age) * secs)
+    if srv.gameplay.is_dead[i] != 0u8 {
+        let team = srv.gameplay.targeting_team[i]
+        if team > TEAM_OF_TRIBES { srv.add_tribe_log(team, "${srv.name_in_logs(i)} starved to death!") }
+        return
+    }
+    if srv.gameplay.unconscious[i] == 0u8 { let _ = apply_final_damage(mut srv.actors, mut srv.gameplay, i, -1i32, 0.0f32, b.starving_sleep * secs) }
+}
+
+/// Takes `amount` of a creature's health from inside: nobody hit it, so nothing it does about being hit follows.
+/// @derived ShooterGameServer.pdb UPrimalCharacterStatusComponent::ModifyCurrentStatusValue (0x0056be90), UpdatedCurrentStatusValue (0x0056ec70) an empty body dies
+priv fn ArkServer.body_hurts(mut srv: ArkServer, i: u64, amount: f32) {
+    if !(amount > 0.0f32) { return }
+    let left = srv.actors.health[i] - amount
+    if left > 0.0f32 { srv.actors.health[i] = left } else { let _ = apply_final_damage(mut srv.actors, mut srv.gameplay, i, -1i32, srv.actors.health[i], 0.0f32) }
+}

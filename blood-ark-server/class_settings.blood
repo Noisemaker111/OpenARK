@@ -278,6 +278,39 @@ fn read_part_settings(roots: ArkMapRoots, package: str, part: str) -> ClassSetti
     s
 }
 
+/// Reads the status component a body carries: the component's own class first, then what each Blueprint of the
+/// body in `owner`, from the oldest on, changes on it. Nothing when it carries none.
+/// @derived UE4.5 UBlueprintGeneratedClass component templates; ShooterGameServer.pdb APrimalCharacter::PreInitializeComponents (0x004b6ce0) CharacterStatusComponentPriority
+fn read_status_settings(roots: ArkMapRoots, owner: str) -> Option<ClassSettings> needs { std.sys.Fs } {
+    let links = blueprint_line(roots, owner)
+    let own = ClassSettings { package: "", native: "", line: Vec.new<str>(), values: Map.new() }
+    let best = 0.0f32
+    for k in 0..links.len() {
+        let from = links[links.len() - 1u64 - k]
+        let .Some((raw, pkg)) = open_cooked_package(roots, from) else { continue }
+        for i in 0..pkg.exports.len() {
+            let ci = pkg.exports[i].class_index
+            if ci >= 0i32 || pkg.exports[i].outer <= 0i32 || !import_object_name(pkg, ci).contains("CharacterStatusComponent") { continue }
+            let path = import_package_path(pkg, ci)
+            if !path.starts_with("/Game/") { continue }
+            let class = read_class_settings(roots, path)
+            let first = class.number("CharacterStatusComponentPriority")
+            // Of several, the one its class puts first counts.
+            if own.package != class.package {
+                if !own.package.is_empty() && first <= best { continue }
+                best = first
+                own = move class
+            }
+            let .Some(props) = cooked_export_props(pkg, raw.view_of(), i) else { continue }
+            for n in 0..props.props.len() {
+                let p = props.props[n]
+                own.write(setting_key(pkg.name(p.name), p.array_index), cooked_setting(pkg, from, p.tag, p.value))
+            }
+        }
+    }
+    if own.package.is_empty() { .None } else { .Some(own) }
+}
+
 /// The place in the book of the inventory that things of the class in `owner` carry.
 /// @derived ShooterGameServer.pdb AActor::MyInventoryComponent
 fn ClassBook.find_bag(mut b: ClassBook, roots: ArkMapRoots, owner: str) -> u64 needs { std.sys.Fs } {

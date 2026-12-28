@@ -288,7 +288,8 @@ pub struct MountedMoveResult {
 }
 
 /// Forwards a rider's `ServerMove` RPC onto their mounted dino's speed, stamina, jump, and fly
-/// physics grounded on real heightfields + SAH BVH + dynamic placed structures.
+/// physics grounded on real heightfields + SAH BVH + dynamic placed structures. Only a leap costs stamina
+/// here: running, flying and rest are the creature's own body's (`step_creature_bodies`).
 pub fn step_mounted_move(
     mut actors: WorldActor.SoA,
     mut gp: ActorGameplay.SoA,
@@ -311,7 +312,7 @@ pub fn step_mounted_move(
     let loaded = mount_overloaded(gp, rider_idx, dino_idx)
     let wants_sprint = !loaded && (flags & FLAG_SPRINT) != 0u8 && (gp.held_back[dino_idx] & HOLDS_RUN) == 0u8
     let wants_jump = !loaded && (flags & FLAG_JUMP) != 0u8
-    let can_sprint = wants_sprint && exhausted == 0u8 && stam > 0.5f32
+    let can_sprint = wants_sprint && exhausted == 0u8
     let took_off = false
     let landed = false
 
@@ -338,7 +339,7 @@ pub fn step_mounted_move(
     if swimming { mode = MODE_SWIMMING }
 
     // 2. Compute authoritative max speed & clamp single-frame request
-    let speed_mult = (if gp.speed_mult[dino_idx] > 0.2f32 { gp.speed_mult[dino_idx] } else { 1.0f32 }) * gp.buff_speed[dino_idx]
+    let speed_mult = (if gp.speed_mult[dino_idx] > 0.2f32 { gp.speed_mult[dino_idx] } else { 1.0f32 }) * gp.buff_speed[dino_idx] * gp.body_speed[dino_idx]
     let charging = prof.charge_speed > 0.0f32
     let max_spd = if charging && mode != MODE_FLYING {
         prof.charge_speed * speed_mult
@@ -358,31 +359,6 @@ pub fn step_mounted_move(
 
     let raw_delta = req.sub(from)
     let moving_xy = (raw_delta.x * raw_delta.x + raw_delta.y * raw_delta.y) > 4.0f32
-
-    // 3. Stamina drain & regeneration
-    if mode == MODE_FLYING {
-        let drain = prof.fly_stamina_per_sec * (if can_sprint { 1.45f32 } else { 1.0f32 })
-        stam = stam - drain * dt
-        if stam <= 0.0f32 {
-            stam = 0.0f32
-            exhausted = 1u8
-        }
-    } else if can_sprint && moving_xy {
-        stam = stam - prof.sprint_stamina_per_sec * dt
-        if stam <= 0.0f32 {
-            stam = 0.0f32
-            exhausted = 1u8
-        }
-    } else if !charging {
-        // A charge spends stamina on the server tick instead (`step_charges`).
-        stam = stam + STAMINA_REGEN_PER_SEC * 1.4f32 * dt
-        if stam > actors.max_stamina[dino_idx] {
-            stam = actors.max_stamina[dino_idx]
-        }
-        if exhausted != 0u8 && stam >= actors.max_stamina[dino_idx] * EXHAUSTED_RECOVERY_FRAC {
-            exhausted = 0u8
-        }
-    }
 
     let auth_pos = from
     let blocked = false

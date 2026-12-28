@@ -22,6 +22,9 @@ pub struct SharedStats {
     /// Seconds until its status component runs again, and since it last did.
     pub due: f32
     pub held: f32
+    /// The seconds its status component ran for this tick, and the health it got back in them.
+    ran: f32
+    healed: f32
     /// What the last tick left behind; anything else since then came from outside it.
     left_health: f32
     left_torpor: f32
@@ -33,7 +36,7 @@ pub struct SharedStats {
 /// @derived ShooterGameServer.pdb UPrimalCharacterStatusComponent::UPrimalCharacterStatusComponent all zero
 pub fn SharedStats.none() -> SharedStats {
     SharedStats {
-        known: 0u8, watched: 0u8, wait: 0.0f32, due: 0.0f32, held: 0.0f32, health: 0.0f32, stamina: 0.0f32, torpor: 0.0f32, oxygen: 0.0f32, food: 0.0f32,
+        known: 0u8, watched: 0u8, wait: 0.0f32, due: 0.0f32, held: 0.0f32, ran: 0.0f32, healed: 0.0f32, health: 0.0f32, stamina: 0.0f32, torpor: 0.0f32, oxygen: 0.0f32, food: 0.0f32,
         water: 0.0f32, temperature: 0.0f32, weight: 0.0f32, left_health: 0.0f32, left_torpor: 0.0f32, left_food: 0.0f32, left_water: 0.0f32, left: 0u8,
     }
 }
@@ -59,9 +62,9 @@ pub fn ArkServer.played_survivors(srv: ArkServer) -> Vec<u64> {
 }
 
 /// Whether the whole status component runs. An awake wild creature only heals and sheds torpor.
-/// @derived ShooterGameServer.pdb APrimalDinoCharacter::UpdateStatusComponent (0x006a5740) bIsSleeping, TargetingTeam
+/// @derived ShooterGameServer.pdb APrimalDinoCharacter::UpdateStatusComponent (0x006a5740) bIsSleeping, TargetingTeam, bIsWakingTame
 fn runs_status(actors: WorldActor.SoA, gp: ActorGameplay.SoA, i: u64) -> bool {
-    actors.kind[i] == KIND_PLAYER || gp.unconscious[i] != 0u8 || gp.is_tamed[i] != 0u8 || gp.targeting_team[i] >= FIRST_OWNED_TEAM
+    actors.kind[i] == KIND_PLAYER || gp.unconscious[i] != 0u8 || gp.is_tamed[i] != 0u8 || gp.targeting_team[i] >= FIRST_OWNED_TEAM || is_waking_tame(gp, i)
 }
 
 /// A creature's status component runs after 0.4 seconds, and a random part of 0.4 more.
@@ -77,11 +80,14 @@ fn status_seconds(actors: WorldActor.SoA, mut gp: ActorGameplay.SoA, i: u64, dt:
     let s = gp.shared[i]
     s.held = s.held + dt
     s.due = s.due - dt
+    s.ran = 0.0f32
+    s.healed = 0.0f32
     if s.due > 0.0f32 {
         gp.shared[i] = s
         return 0.0f32
     }
     let gone = s.held
+    s.ran = gone
     let roll = (actors.actor_id[i].to_u64() << 32u64) ^ gp.xp[i].to_bits().to_u64() ^ gp.food[i].to_bits().to_u64()
     let _ = we_next_rand(mut roll)
     s.held = 0.0f32

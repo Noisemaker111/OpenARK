@@ -487,8 +487,8 @@ priv fn ArkServer.set_hunger(mut srv: ArkServer, i: u64) {
     srv.gameplay.food_drain_rate[i] = rules.food_drain_per_sec * hunger * srv.mode_number("TamedDinoCharacterFoodDrainMultiplier", 1.0f32)
 }
 
-/// Babies eat far faster, starve if nobody fills their inventory, and grow up.
-/// @derived ShooterGameServer.pdb APrimalDinoCharacter::ServerUpdateBabyAge (0x006c7c70), UPrimalCharacterStatusComponent::TickStatus baby starvation
+/// Babies eat far faster, and grow up.
+/// @derived ShooterGameServer.pdb APrimalDinoCharacter::ServerUpdateBabyAge (0x006c7c70)
 fn ArkServer.step_growth(mut srv: ArkServer, dt: f32) needs { std.sys.Fs } {
     let n = if srv.actors.len() < srv.gameplay.len() { srv.actors.len() } else { srv.gameplay.len() }
     let feeding = srv.tick_count % 30u64 == 0u64
@@ -502,11 +502,6 @@ fn ArkServer.step_growth(mut srv: ArkServer, dt: f32) needs { std.sys.Fs } {
         }
         if srv.gameplay.is_baby[i] == 0u8 { continue }
         let species = srv.gameplay.species_id[i].to_u64()
-        if srv.gameplay.food[i] <= 0.0f32 && species < srv.dino_rules.len() && srv.dino_rules[species] is .Some(rules) {
-            let young = srv.gameplay.baby_age[i]
-            let faster = (1.0f32 - young) * rules.stats.newborn_starves + young
-            let _ = apply_final_damage(mut srv.actors, mut srv.gameplay, i, -1i32, rules.stats.starves * faster * dt, 0.0f32)
-        }
         let facts: Option<BreedingFacts> = if species < srv.breeding.len() { srv.breeding[species] } else { .None }
         let mature: Option<f32> = if facts is .Some(known) { .Some(known.mature_secs) } else { .None }
         let secs = srv.world_events.baby_maturation_secs ?? (mature ?? 0.0f32)
