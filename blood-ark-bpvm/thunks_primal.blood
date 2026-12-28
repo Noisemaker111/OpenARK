@@ -23,9 +23,9 @@ pub fn has_primal_thunk(lower_name: str) -> bool {
         | "getownercontroller" | "getplayercharacter" | "getshooterhud" | "getpawnowner"
         | "gettargetingteam" | "settargetingteam" | "getcharacterstatuscomponent" | "setmyinventorycomponent"
         | "getbasestatusvalue" | "bpforcereacheddestination" | "forcerefreshbones"
-        | "getallbuffs" | "hasbuffwithcustomtag" | "bpdeactivated" | "reducebufftime"
+        | "getallbuffs" | "hasbuffwithcustomtag"
         | "isprimalcharswimming" | "isprimalcharflying" | "isprimalcharfalling"
-        | "isprimalcharwalking" | "getprimalcharmovementmode" | "getrole" | "immobilize"
+        | "isprimalcharwalking" | "getprimalcharmovementmode" | "getrole"
         | "ismeshgameplayrelevant" | "getmybiomezonevolume" | "isunderwaterwalkingtoggledon"
         | "forceupdateaimedcharacters" | "applycustomfalldamage" | "getsnapshotcomponent"
         | "staticgetsnapshotposecount" | "getcolorizationdata" | "getdinocolor"
@@ -55,9 +55,9 @@ pub fn has_primal_thunk(lower_name: str) -> bool {
         | "getextracharacterlevel" | "canlevelup" | "rescalemaxstat"
         | "clearallleveluppoints" | "setleveluppoints"
         // PrimalBuff
-        | "staticaddbuff" | "getbuff" | "getbuffs" | "getbuffwithcustomtag" | "hasbuff"
-        | "bpdeactivate" | "deactivatebuffs" | "bpclienthandlenetexeccommand"
-        | "bpserverhandlenetexeccommand" | "getbuffpostprocessmaterial" | "extendbufftime"
+        | "getbuff" | "getbuffs" | "getbuffwithcustomtag" | "hasbuff"
+        | "bpclienthandlenetexeccommand"
+        | "bpserverhandlenetexeccommand" | "getbuffpostprocessmaterial"
         | "load server settings" | "refresh settings on client"
         // PrimalStructure & StructuresPlus
         | "getdoorstate" | "bpsetdoorstate" | "canpickupstructurefromrecentplacement"
@@ -632,27 +632,6 @@ pub fn call_primal_thunk(
         }
 
         // --- APrimalBuff ---
-        "staticaddbuff" => {
-            let cls = class_arg_name(arg_at(args, 0))
-            let for_char = arg_at(args, 1).as_object()
-            let causer_opt: Option<ObjectId> = match arg_at(args, 3).as_object() { .Some(o) => .Some(o), .None => arg_at(args, 2).as_object() }
-            let causer = match causer_opt { .Some(o) => o.id, .None => 0u64 }
-            let out_buff: Option<ObjectId> = if !cls.is_empty() && for_char is .Some(char_id) {
-                if host.is_valid_object(char_id) {
-                    let bc = match host.buffs.remove(char_id.id) { .Some(ex) => ex, .None => BuffContainerState.new() }
-                    let added = bc.add_buff(cls, causer)
-                    host.buffs.insert(char_id.id, move bc)
-                    if added {
-                        let buff_obj = host.spawn_actor_at(cls, host.get_actor_location(char_id), .Some(char_id))
-                        let list = match host.buff_actors.remove(char_id.id) { .Some(v) => v, .None => [] }
-                        list.push(buff_obj)
-                        host.buff_actors.insert(char_id.id, move list)
-                        .Some(buff_obj)
-                    } else { .None }
-                } else { .None }
-            } else { .None }
-            .Some(.Object(out_buff))
-        }
         "getbuff" => {
             let cls = class_arg_name(arg_at(args, 0))
             let found: Option<ObjectId> = if cls.is_empty() {
@@ -718,9 +697,8 @@ pub fn call_primal_thunk(
             let exact = if args.len() > 1 { args[1].as_bool() } else { false }
             let has_it = !cls.is_empty() && match target {
                 .Some(char_id) => {
-                    let in_c = !exact && match host.buffs.get_view(char_id.id) { .Some(bc) => bc.has_buff(cls), .None => false }
                     let bs = host.active_buff_actors(char_id)
-                    let in_a = for i in 0..bs.len() {
+                    for i in 0..bs.len() {
                         let matched = if exact {
                             match host.memory.get_class_name(bs[i]) { .Some(cn) => eq_ignore_ascii_case(cn, cls), .None => false }
                         } else {
@@ -728,58 +706,12 @@ pub fn call_primal_thunk(
                         }
                         if matched { break true }
                     } else { false }
-                    in_c || in_a
                 }
                 .None => false
             }
             .Some(.Bool(has_it))
         }
-        "bpdeactivate" => {
-            if target is .Some(buff_id) {
-                if host.get_owner(buff_id) is .Some(owner) {
-                    if host.buff_actors.remove(owner.id) is .Some(list) {
-                        let kept: Vec<ObjectId> = []
-                        for i in 0..list.len() { if list[i].id != buff_id.id { kept.push(list[i]) } }
-                        host.buff_actors.insert(owner.id, move kept)
-                    }
-                    if host.memory.get_class_name(buff_id) is .Some(cls) {
-                        if host.buffs.remove(owner.id) is .Some(bc) {
-                            bc.remove_buff(cls)
-                            host.buffs.insert(owner.id, move bc)
-                        }
-                    }
-                }
-                host.destroy_actor(buff_id)
-            }
-            .None
-        }
-        "deactivatebuffs" => {
-            let cls = class_arg_name(arg_at(args, 0))
-            let exact = if args.len() > 2 { args[2].as_bool() } else { false }
-            if target is .Some(char_id) {
-                if host.buffs.remove(char_id.id) is .Some(bc) {
-                    if cls.is_empty() { bc.active.clear() } else { bc.remove_buff(cls) }
-                    host.buffs.insert(char_id.id, move bc)
-                }
-                let bs = host.active_buff_actors(char_id)
-                let to_destroy: Vec<ObjectId> = []
-                for i in 0..bs.len() {
-                    let c = bs[i]
-                    let matched = cls.is_empty() || (if exact {
-                        match host.memory.get_class_name(c) { .Some(cn) => eq_ignore_ascii_case(cn, cls), .None => false }
-                    } else { host.is_a(c, cls) })
-                    if matched { to_destroy.push(c) }
-                }
-                if host.buff_actors.remove(char_id.id) is .Some(list) {
-                    let kept: Vec<ObjectId> = []
-                    for i in 0..list.len() { if !obj_in_vec(to_destroy, list[i]) { kept.push(list[i]) } }
-                    host.buff_actors.insert(char_id.id, move kept)
-                }
-                for i in 0..to_destroy.len() { host.destroy_actor(to_destroy[i]) }
-            }
-            .None
-        }
-        "bpdeactivated" | "reducebufftime" | "setmultiusewheelcategory"
+        "setmultiusewheelcategory"
         | "load server settings" | "refresh settings on client" => .None
         "bpclienthandlenetexeccommand" | "bpserverhandlenetexeccommand" => .Some(.Bool(true))
         "getbuffpostprocessmaterial" => {
@@ -789,14 +721,6 @@ pub fn call_primal_thunk(
             }
             .Some(.Object(mat))
         }
-        "extendbufftime" => {
-            if target is .Some(id) {
-                let cur = match host_get_prop_opt(host, id, "BuffTimeRemaining") { .Some(pv) => pv.as_f32(), .None => 0.0f32 }
-                host_set_prop_quiet(mut host, id, "BuffTimeRemaining", .Float(f32_max_val(cur + arg_at(args, 0).as_f32(), 0.0f32)))
-            }
-            .None
-        }
-
         // --- Notifications ---
         "clientservernotification" | "clientservernotificationsingle" | "sp_messageclient" => {
             let msg = for i in 0..args.len() {
@@ -1157,7 +1081,7 @@ pub fn call_primal_thunk(
             .None => MOVE_WALKING
         }))
         "getrole" => .Some(.Byte(if host.is_server { 3u8 } else { 2u8 }))
-        "immobilize" | "forceupdateaimedcharacters" | "applycustomfalldamage"
+        "forceupdateaimedcharacters" | "applycustomfalldamage"
         | "forceupdatecolorsets" | "assertcolornames" | "refreshcolorization"
         | "clearcarriedcharacter" | "clearpassengers" | "setstasiscomponentradius"
         | "bpresetclone" | "netsetoverridefacialhaircolor" | "netsetoverrideheadhaircolor"

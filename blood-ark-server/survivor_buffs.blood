@@ -77,7 +77,7 @@ priv fn ArkServer.buffs_of(srv: ArkServer, ai: u64, joined: bool) -> Vec<(str, b
     }
     let modded = if joined { srv.spawn_buffs } else { srv.resident_buffs }
     for b in 0..modded.len() { out.push((modded[b].clone(), false)) }
-    let eaten = srv.food_buff_packages(ai)
+    let eaten = srv.script_buff_packages(ai)
     for i in 0..eaten.len() { out.push((eaten[i].clone(), false)) }
     out
 }
