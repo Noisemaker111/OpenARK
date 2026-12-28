@@ -130,6 +130,13 @@ by the actual name so it is independent of registration order. Bounded, initiali
 both before and after the call. A reference to unknown memory is still a miss. Static numeric constants are
 initialized by the executable outside the argument arena before a question is retried.
 
+The client and server also share a standalone world with one persistent level and the server asker's clock.
+The level owns its actor array. Its first entry is the game's own world settings. ARK constructs those settings,
+the game state and the game instance. Ordinary actors have the level as their outer object. Class defaults
+remain unplaced. The frame names these objects, records the fields touched on each (for example
+.level.OwningWorld), and compares any writes. An unspecified world field fails the input. This covers the
+standalone case with no streaming levels or network driver. It does not exercise a loaded map.
+
 Heap calls go through the emulator's existing allocator. The PDB's FMalloc method declarations must agree
 with the live receiver and table slot before the asker records the arguments. An unsupported alignment
 or unknown allocation stops the input. If the call grows an array field, its contents, capacity and storage

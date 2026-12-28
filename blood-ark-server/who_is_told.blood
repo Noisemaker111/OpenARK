@@ -1,0 +1,133 @@
+/// Who is told of an actor and from how far, what the lookups find it by, and how exactly its moves are written: what
+/// any class says of it, read once.
+namespace blood_ark_server
+
+/// Which of ARK's three rules an actor goes by.
+@derive(Copy, Eq, Show)
+pub enum ToldLike { Thing, Pawn, Structure, Nobody }
+
+@derive(Copy, Eq, Show)
+pub struct ToldRules {
+    pub like: ToldLike = .Thing
+    /// Whether players are told of it at all.
+    pub replicates: bool = false
+    pub always: bool = false
+    pub owner_only: bool = false
+    /// Told of whenever its owner is.
+    pub as_owner: bool = false
+    pub hidden: bool = false
+    pub told_hidden: bool = false
+    /// Looked up by where it stands, not gone through one by one.
+    pub spatialized: bool = true
+    /// How far off it is told of, squared: as it is, and while the network lets it sleep.
+    pub within_sq: f32 = 529000000.0f32
+    pub within_sq_dormant: f32 = 650250000.0f32
+    /// 0 for a class that says nothing of it.
+    pub range: f32 = 0.0f32
+    /// `ENetDormancy`: awake below 2.
+    pub dormancy: i32 = 1i32
+    /// The sphere it is looked up by, negative for none.
+    pub sphere: f32 = -1.0f32
+    /// What it is looked up as, one bit each.
+    pub kinds: i32 = -1i32
+    pub moves: bool = true
+    pub turns_whole: bool = false
+    pub speed_whole: bool = false
+}
+
+/// How an actor is to the one who may be told of it.
+@derive(Copy)
+struct Onlooker {
+    far_sq: f32
+    /// They, or the player behind them, own it or whoever owns it.
+    own: bool = false
+    /// They set it loose.
+    set_loose: bool = false
+    /// Whether they are told of its owner, and of what it hangs on; nothing without one.
+    owner_told: Option<bool> = .None
+    carrier_told: Option<bool> = .None
+    /// Something can bump into it.
+    solid: bool = false
+    dormant: bool = false
+    /// Nobody was near enough to keep it living.
+    asleep: bool = false
+}
+
+/// The mark a lookup for creatures and structures in view goes by, and the one for those the network lets sleep.
+/// @derived ShooterGameServer.pdb AActor::PostInitializeComponents (0x02472af0) InternalOctreeMask
+const LOOKED_UP_AWAKE: i32 = 0x100i32
+const LOOKED_UP_DORMANT: i32 = 0x200i32
+/// The mark sleeping things are woken by.
+/// @derived ShooterGameServer.pdb AActor::PostInitializeComponents (0x02472af0) GUseStructureStasisGrid
+const LOOKED_UP_TO_WAKE: i32 = 2i32
+
+/// @derived ShooterGameServer.pdb AActor::PostInitProperties, AActor::PostInitializeComponents (0x02472af0), AActor::GetNetStasisAndRangeMultiplier (0x02476df0) 1.0 counts as none, AActor::GatherCurrentMovement (0x024b1960)
+fn ToldRules.of(s: ClassSettings, sphere: f32) -> ToldRules {
+    let r = ToldRules {}
+    r.like = if s.is_a("VRMainBoss_Character") { .Nobody } else if s.is_a("Pawn") { .Pawn } else if s.is_a("PrimalStructure") { .Structure } else { .Thing }
+    r.replicates = s.on("bReplicates")
+    r.always = s.on("bAlwaysRelevant")
+    r.owner_only = s.on("bOnlyRelevantToOwner")
+    r.as_owner = s.on("bNetUseOwnerRelevancy")
+    r.hidden = s.on("bHidden")
+    r.told_hidden = s.on("bForceHiddenReplication")
+    r.spatialized = s.on("bUseNetworkSpatialization")
+    r.within_sq = s.number("NetCullDistanceSquared")
+    r.within_sq_dormant = s.number("NetCullDistanceSquaredDormant")
+    let range = s.number("NetworkAndStasisRangeMultiplier")
+    r.range = if range == 1.0f32 { 0.0f32 } else { range }
+    r.dormancy = dormancy_of(s)
+    // A structure sleeps from the start.
+    if r.like == .Structure && r.dormancy == 1i32 { r.dormancy = 2i32 }
+    r.moves = s.on("bReplicateMovement")
+    r.turns_whole = s.on("bReplicateRotationHighQuality") || !s.is_a("Pawn")
+    r.speed_whole = s.on("bReplicateVelocityHighQuality")
+    let sleeps = s.on("bAutoStasis")
+    if sphere >= 0.0f32 && (sleeps || s.on("bForceNetworkSpatialization")) {
+        let own = s.number("OverrideStasisComponentRadius")
+        r.sphere = if own > 0.0f32 { own } else { sphere }
+        // One that never sleeps is not woken either.
+        let sought = if !r.spatialized { 0i32 } else if !sleeps || r.dormancy < 2i32 { LOOKED_UP_AWAKE } else { LOOKED_UP_DORMANT }
+        r.kinds = s.whole("DefaultStasisComponentOctreeFlags") | (if sleeps { LOOKED_UP_TO_WAKE } else { 0i32 }) | sought
+    }
+    r
+}
+
+/// @derived ShooterGameServer.pdb enum ENetDormancy
+priv fn dormancy_of(s: ClassSettings) -> i32 {
+    let said = s.text("NetDormancy")
+    if said.ends_with("DORM_Never") { 0i32 } else if said.ends_with("DORM_Awake") { 1i32 } else if said.ends_with("DORM_DormantAll") { 2i32 } else if said.ends_with("DORM_DormantPartial") { 3i32 } else if said.ends_with("DORM_Initial") { 4i32 } else { s.whole("NetDormancy") }
+}
+
+/// The same for the class in `package`.
+pub fn read_told_rules(roots: ArkMapRoots, package: str) -> ToldRules needs { std.sys.Fs } {
+    ToldRules.of(read_class_settings(roots, package), stasis_sphere_of(roots, package) ?? -1.0f32)
+}
+
+/// How far around it the lookups find it.
+fn ToldRules.size(r: ToldRules) -> f32 { std.f32.max(r.sphere, 0.0f32) }
+
+/// Whether the network goes through it one by one for every player.
+/// @derived ShooterGameServer.pdb UWorld::AddNetworkActor
+fn ToldRules.is_gone_through(r: ToldRules) -> bool { r.replicates && !r.spatialized && !r.owner_only }
+
+/// Whether it is told of to the one who stands to it like this.
+/// @derived ShooterGameServer.pdb AActor::IsNetRelevantFor (0x0247b570), APawn::IsNetRelevantFor (0x0261ef90), APrimalStructure::IsNetRelevantFor (0x0095a250), AVRMainBoss_Character::IsNetRelevantFor (0x012fcda0)
+fn ToldRules.tells(r: ToldRules, who: Onlooker) -> bool {
+    if r.like == .Nobody { return false }
+    if r.always || who.own || who.set_loose { return true }
+    if r.like == .Pawn {
+        // A pawn is carried by the ground it walks on alone. One that is hidden or its owner's is still told of while it can be bumped into.
+        if ((r.hidden && !r.told_hidden) || r.owner_only) && !who.solid { return false }
+        return who.far_sq < r.within_sq * r.reach_times()
+    }
+    if r.as_owner && who.owner_told is .Some(told) { return told }
+    if r.owner_only { return false }
+    if who.carrier_told is .Some(told) { return told }
+    if r.hidden && !r.told_hidden && !who.solid && !who.asleep { return false }
+    if r.like == .Structure { return who.far_sq < r.within_sq }
+    who.far_sq < (if who.dormant || r.dormancy >= 2i32 { r.within_sq_dormant } else { r.within_sq }) * r.reach_times()
+}
+
+/// @derived ShooterGameServer.pdb AActor::IsNetRelevantFor (0x0247b570) GetNetStasisAndRangeMultiplier squared, 1 for none
+priv fn ToldRules.reach_times(r: ToldRules) -> f32 { if r.range <= 0.0f32 { 1.0f32 } else { r.range * r.range } }
