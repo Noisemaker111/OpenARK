@@ -519,8 +519,19 @@ pub fn call_actor_thunk(
         "getvelocity" | "getcomponentvelocity" => {
             .Some(.Vector(match target { .Some(id) => host.get_actor_velocity(id), .None => Vec3.zero() }))
         }
+        // @derived ShooterGame.pdb AActor::EnableInput, AActor::DisableInput
+        "enableinput" | "disableinput" => {
+            if !host.is_server && target is .Some(actor) {
+                let pc = arg_at(args, 0).as_object()
+                if pc is .Some(_) || lower_name == "disableinput" {
+                    host.enabled_input = host.enabled_input.filter { row => row.1 != actor || pc is .Some(id) && id != row.0 }
+                }
+                if lower_name == "enableinput" && pc is .Some(controller) { host.enabled_input.push((controller, actor)) }
+            }
+            .None
+        }
         "receivebeginplay" | "receivetick" | "receivedestroyed" | "userconstructionscript"
-        | "enableinput" | "disableinput" | "reregistercomponent"
+        | "reregistercomponent"
         | "setrelativetransform" | "setattenuationradius"
         | "setcollisionprofilename" | "ignoreactorwhenmoving" | "setxscale" | "setyscale"
         | "setaniminstanceclass" | "clientplaycamerashake" | "drawtexture" | "setmovementtether" => .None

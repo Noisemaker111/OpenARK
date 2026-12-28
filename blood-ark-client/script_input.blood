@@ -1,0 +1,261 @@
+/// Keyboard and pointer bindings owned by the possessed pawn or explicitly pushed onto this controller.
+namespace blood_ark_client
+
+struct ScriptControl {
+    action: str
+    key: str
+    mask: u32
+    axis: bool
+    scale: f32
+}
+
+struct InputListener {
+    package: str
+    name: str
+    event: str
+    method: str
+    consumes: bool
+}
+
+struct ScriptControls {
+    loaded: bool = false
+    keys: Vec<ScriptControl> = []
+    listeners: Map<str, Vec<InputListener>> = Map.new()
+    previous: u32 = 0u32
+    held_back: u32 = 0u32
+}
+
+/// Only controls the window can report. In particular Q and Control share a bit and cannot be distinguished.
+fn key_mask_of(key: str) -> u32 {
+    match key {
+        "W" => WIN_KEY_W
+        "A" => WIN_KEY_A
+        "S" => WIN_KEY_S
+        "D" => WIN_KEY_D
+        "SpaceBar" => WIN_KEY_UP
+        "RightMouseButton" => WIN_KEY_RMB
+        "LeftMouseButton" => WIN_KEY_LMB
+        "One" => WIN_KEY_HOTBAR_1
+        "Two" => WIN_KEY_HOTBAR_2
+        "Three" => WIN_KEY_HOTBAR_3
+        "Four" => WIN_KEY_HOTBAR_4
+        "Five" => WIN_KEY_HOTBAR_5
+        "Six" => WIN_KEY_HOTBAR_6
+        "Seven" => WIN_KEY_HOTBAR_7
+        "Eight" => WIN_KEY_HOTBAR_8
+        "Nine" => WIN_KEY_HOTBAR_9
+        "Zero" => WIN_KEY_HOTBAR_0
+        "I" => WIN_KEY_I
+        "C" => WIN_KEY_C
+        "Tab" => WIN_KEY_TAB
+        "E" => WIN_KEY_E
+        "F" => WIN_KEY_F
+        "Enter" => WIN_KEY_ENTER
+        "T" => WIN_KEY_T
+        "O" => WIN_KEY_O
+        "J" => WIN_KEY_J
+        "U" => WIN_KEY_U
+        "Semicolon" => WIN_KEY_SEMI
+        "Hyphen" => WIN_KEY_MINUS
+        "M" => WIN_KEY_M
+        _ => 0u32
+    }
+}
+
+/// @derived ShooterGame.pdb UPlayerInput::ConditionalBuildKeyMappings, UInputSettings
+fn ScriptControls.configure(mut c: ScriptControls, text: str) {
+    let settings = false
+    for raw in text.lines() {
+        let line = raw.trim()
+        if line.starts_with("[") { settings = line.lower() == "[/script/engine.inputsettings]" || line.lower() == "[/script/engine.playerinput]"; continue }
+        if !settings || !line.ends_with(")") { continue }
+        let at = line.find("=(") catch { NotFound => continue }
+        let kind = line[0u64..at].clone()
+        let axis = kind.ends_with("AxisMappings")
+        if !axis && !kind.ends_with("ActionMappings") || kind.starts_with(";") { continue }
+        let name = ""
+        let key = ""
+        let scale = 1.0f32
+        let modified = false
+        for part in line[at + 2u64..line.len() - 1u64].clone().split(",") {
+            let pair = part.trim().split("=")
+            if pair.len() != 2u64 { continue }
+            let value = pair[1].trim().replace("\"", "")
+            match pair[0].trim() {
+                "ActionName" | "AxisName" => name = value.clone()
+                "Key" => key = value.clone()
+                "Scale" => scale = (std.num.parse_f64(value) catch { std.Malformed { .. } => continue }).to_f32()
+                "bShift" | "bCtrl" | "bAlt" | "bCmd" => if value.lower() == "true" { modified = true }
+                _ => {}
+            }
+        }
+        let mask = key_mask_of(key)
+        if modified || name.is_empty() || mask == 0u32 && !(axis && (key == "MouseX" || key == "MouseY")) { continue }
+        c.keys = c.keys.filter { k => k.key != key || k.action != name || k.axis != axis }
+        if !kind.starts_with("-") { c.keys.push(ScriptControl { action: name, key, mask, axis, scale }) }
+    }
+}
+
+fn ScriptControls.load(mut c: ScriptControls, root: str) needs { std.sys.Fs } {
+    if c.loaded { return }
+    c.loaded = true
+    for path in ["Config/DefaultInput.ini", "Saved/Config/WindowsNoEditor/Input.ini"] {
+        let text = std.sys.Fs.read_text("$root/../$path") catch { std.sys.IoError { .. } => continue, std.Malformed { .. } => continue }
+        c.configure(text)
+    }
+}
+
+/// @derived ShooterGame.pdb UInputDelegateBinding::BindInputDelegates, UInputActionDelegateBinding::BindToInputComponent,
+/// UInputAxisDelegateBinding::BindToInputComponent. Siblings do not override one another.
+fn actor_listeners(files: DropContent, package: str) -> Vec<InputListener> needs { std.sys.Fs } {
+    let out = Vec.new<InputListener>()
+    let at = package.clone()
+    let replaced: Set<str> = Set.new()
+    for _ in 0..24u64 {
+        if !mounted_blueprint(at) { break }
+        let .Ok(raw) = drop_read(files, at) else { break }
+        let pkg = parse_package(raw.view_of()) catch { Ue4Error { .. } => break }
+        let parent = ""
+        let hides = Vec.new<str>()
+        for ex in pkg.exports {
+            if !pkg.class_of(ex).ends_with("GeneratedClass") { continue }
+            if ex.super_index < 0i32 { parent = resolve_import_root_pkg(pkg, ex.super_index) }
+            if ex.serial_offset > raw.len() || ex.serial_size > raw.len() - ex.serial_offset { continue }
+            let r = Reader.at(ex.serial_offset, ex.serial_offset + ex.serial_size)
+            let props = drop_read_stream(pkg, raw.view_of(), mut r) catch { Ue4Error { .. } => continue }
+            for ref in drop_items(drop_prop(props, "DynamicBindingObjects")) {
+                let name = drop_ref_name(drop_ref(.Some(ref.clone())))
+                for item in pkg.exports {
+                    if item.object_name != name || pkg.resolve_object_name(item.outer) != ex.object_name { continue }
+                    let kind = pkg.class_of(item)
+                    if kind != "InputActionDelegateBinding" && kind != "InputAxisDelegateBinding" { continue }
+                    if item.serial_offset > raw.len() || item.serial_size > raw.len() - item.serial_offset { continue }
+                    let v = Reader.at(item.serial_offset, item.serial_offset + item.serial_size)
+                    let data = drop_read_stream(pkg, raw.view_of(), mut v) catch { Ue4Error { .. } => continue }
+                    let axis = kind == "InputAxisDelegateBinding"
+                    for value in drop_items(drop_prop(data, "${kind}s")) {
+                        let f = drop_inside(.Some(value.clone()))
+                        let action = drop_text(drop_prop(f, if axis { "InputAxisName" } else { "InputActionName" }))
+                        let method = drop_text(drop_prop(f, "FunctionNameToBind"))
+                        let event = if axis { "Axis" } else { drop_text(drop_prop(f, "InputKeyEvent")) }
+                        if action.is_empty() || method.is_empty() || event != "Axis" && event != "IE_Pressed" && event != "IE_Released" { continue }
+                        let key = "$action::$event"
+                        if replaced.contains(key) { continue }
+                        let overrides = drop_yes(f, "bOverrideParentBinding", true)
+                        if overrides { hides.push(key) }
+                        out.push(InputListener { package: at.clone(), name: action, event, method, consumes: drop_yes(f, "bConsumeInput", true) })
+                    }
+                }
+            }
+        }
+        for key in hides { let _ = replaced.insert(key.clone()) }
+        at = move parent
+    }
+    out
+}
+
+/// @derived ShooterGame.pdb UPlayerInput::ProcessInputStack, UPlayerInput::DetermineAxisValue
+fn ScriptControls.deliver(c: ScriptControls, mut host: blood_ark_bpvm.ArkNativeHost, actor: blood_ark_bpvm.ObjectId,
+                          listeners: Vec<InputListener>, frame: WindowPollState, consumed: u32) -> u32 {
+    let used = 0u32
+    for listener in listeners {
+        let axis = listener.event == "Axis"
+        let value = 0.0f32
+        let bound = false
+        for k in c.keys {
+            if listener.name != k.action || k.axis != axis || (k.mask & consumed) != 0u32 { continue }
+            bound = true
+            let down = (frame.key_mask & k.mask) != 0u32
+            if axis {
+                let v = if k.key == "MouseX" { frame.mouse_dx.to_f32() } else if k.key == "MouseY" { frame.mouse_dy.to_f32() }
+                    else if down { 1.0f32 } else { 0.0f32 }
+                value += v * k.scale
+            } else {
+                if down == ((c.previous & k.mask) != 0u32) || down != (listener.event == "IE_Pressed") { continue }
+                let key = blood_ark_bpvm.Value.Struct { type_name: "Key", fields: [
+                    blood_ark_bpvm.StructFieldEntry { name: "KeyName", val: .Name(k.key.clone()) },
+                ] }
+                let _ = host.raise(actor, listener.method, [move key])
+            }
+            if listener.consumes { used = used | k.mask }
+        }
+        if axis && bound { let _ = host.raise(actor, listener.method, [.Float(value)]) }
+    }
+    used
+}
+
+/// @derived ShooterGame.pdb APlayerController::BuildInputStack, AActor::EnableInput, APawn::PawnClientRestart
+/// @runs APawn::InputDelegateBinding
+fn ScriptControls.dispatch(mut c: ScriptControls, mut host: blood_ark_bpvm.ArkNativeHost, files: DropContent,
+                           pc: Option<blood_ark_bpvm.ObjectId>, pawn: Option<blood_ark_bpvm.ObjectId>, input: WindowPollState, blocked: bool) needs { std.sys.Fs } {
+    if blocked { c.previous = 0u32; c.held_back = input.key_mask; return }
+    c.held_back = c.held_back & input.key_mask
+    let frame = input
+    frame.key_mask = input.key_mask ^ c.held_back
+    let receivers = Vec.new<blood_ark_bpvm.ObjectId>()
+    for i in 0..host.enabled_input.len() {
+        let row = host.enabled_input[host.enabled_input.len() - 1u64 - i]
+        if pc == .Some(row.0) { receivers.push(row.1) }
+    }
+    if pc is .Some(controller) && !receivers.contains(controller) { receivers.push(controller) }
+    if pawn is .Some(body) && !receivers.contains(body) { receivers.push(body) }
+    let consumed = 0u32
+    for actor in receivers {
+        if !host.is_valid_object(actor) { continue }
+        let class = host.memory.get_class_name(actor) ?? continue
+        if !c.listeners.contains(class) {
+            let def = host.memory.classes.get_view(class.lower()) ?? continue
+            let path = def.path.split(".")[0].clone()
+            c.listeners.insert(class.clone(), actor_listeners(files, path))
+        }
+        let listeners = c.listeners.get_view(class) ?? continue
+        consumed = consumed | c.deliver(mut host, actor, listeners, frame, consumed)
+        if host.held(actor, "bBlockInput").as_bool() { break }
+    }
+    c.previous = frame.key_mask
+}
+
+fn LiveUdpSession.send_script_input(mut sess: LiveUdpSession, input: WindowPollState, blocked: bool) needs { std.sys.Fs } {
+    let .Some(files) = sess.files else { return }
+    let s = std.mem.replace(mut sess.scripts, .None) ?? return
+    let pc = s.actors.lookup(sess.channel_actors.lookup(CLIENT_CH_PLAYER_CONTROLLER) ?? 0u32)
+    let body = if sess.player_status.mounted_dino_guid != 0u32 { sess.player_status.mounted_dino_guid } else { sess.channel_actors.lookup(CLIENT_CH_SHOOTER_CHARACTER) ?? 0u32 }
+    let pawn = s.actors.lookup(body)
+    if pc is .Some(controller) && pawn is .Some(actor) && s.host.get_controlled_pawn(controller) != pawn {
+        if s.host.get_controlled_pawn(controller) is .Some(old) { let _ = s.host.controllers.remove(old.id) }
+        s.host.possess(controller, actor)
+    }
+    sess.controls.load(files.root)
+    if sess.controls.keys.is_empty() { let _ = s.faults.insert("no control mappings in ShooterGame/Config/DefaultInput.ini or the player's Input.ini") }
+    sess.controls.dispatch(mut s.host, files, pc, pawn, input, blocked)
+    sess.scripts = .Some(move s)
+}
+
+/// Static binding evidence from the game defaults, restricted to controls supplied by the gameplay window.
+fn cmd_script_inputs(args: Vec<str>) -> u8 needs { std.sys.Fs, std.sys.Stdio } {
+    if args.len() < 3u64 { write_line("script-inputs <packages> <Content>..."); return 2u8 }
+    let packages = std.sys.Fs.read_text(args[1]) catch { std.sys.IoError { .. } => return 1u8, std.Malformed { .. } => return 1u8 }
+    let config = std.sys.Fs.read_text("${args[2]}/../Config/DefaultInput.ini") catch {
+        std.sys.IoError { .. } => { std.sys.Stdio.eprintln("missing ShooterGame/Config/DefaultInput.ini"); return 1u8 }
+        std.Malformed { .. } => return 1u8
+    }
+    let c = ScriptControls {}
+    c.configure(config)
+    let rows = Vec.new<str>()
+    for i in 2u64..args.len() {
+        let files = drop_content(args[i])
+        for package in packages.lines() {
+            for listener in actor_listeners(files, package) {
+                if listener.package != package { continue }
+                for k in c.keys {
+                    if k.action == listener.name && k.axis == (listener.event == "Axis") {
+                        rows.push("$package\t${listener.name}\t${listener.event}\t${k.key}\t${listener.method}")
+                    }
+                }
+            }
+        }
+    }
+    rows.sort()
+    for row in rows { write_line(row) }
+    if rows.is_empty() { 1u8 } else { 0u8 }
+}

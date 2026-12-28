@@ -525,6 +525,8 @@ pub struct ArkNativeHost {
 
     // Object linkage & metadata
     pub owners: Map<u64, ObjectId>
+    /// Actors pushed onto a local controller's input stack, oldest first.
+    pub enabled_input: Vec<(ObjectId, ObjectId)> = []
     pub controllers: Map<u64, ObjectId>
     pub pawns: Map<u64, ObjectId>
     pub actor_tags: Map<u64, Vec<str>>
@@ -1065,6 +1067,7 @@ pub fn ArkNativeHost.spawn_actor_with_transform(
 }
 
 pub fn ArkNativeHost.destroy_actor(mut host: ArkNativeHost, id: ObjectId) {
+    if !host.enabled_input.is_empty() { host.enabled_input = host.enabled_input.filter { pair => pair.0 != id && pair.1 != id } }
     let _ = host.pending_kill.insert(id.id)
     host.clear_all_timers_for(id)
     let _ = host.latent_manager.remove_actions_for_object(id)
