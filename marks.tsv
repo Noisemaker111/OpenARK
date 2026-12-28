@@ -2007,6 +2007,7 @@ exact	drawing	UStaticMeshComponent::GetLightMapResolution
 exact	drawing	UStaticMeshComponent::GetNumMaterials
 exact	drawing	UStaticMeshComponent::GetShadowIndirectOnly
 exact	drawing	UStaticMeshComponent::HasAnySockets
+exact	drawing	UStaticMeshComponent::SetStaticMesh
 exact	drawing	UTexture2DDynamic::GetSurfaceHeight
 exact	drawing	UTexture2DDynamic::GetSurfaceWidth
 exact	drawing	UTextureRenderTarget2D::GetSurfaceHeight
@@ -2062,8 +2063,8 @@ exact	network	FRepLayout::SerializeProperties_DynamicArray_r
 there	network	FRepLayout::SerializeProperties_r
 there	network	FRepMovement::NetSerialize
 there	network	FRotator::SerializeCompressedShort
-exact	network	FRotator_NetQuantize::NetSerialize
-exact	network	FRotator_NetQuantizeSmartPitch::NetSerialize
+there	network	FRotator_NetQuantize::NetSerialize
+there	network	FRotator_NetQuantizeSmartPitch::NetSerialize
 there	network	FVector2D::NetSerialize
 there	network	FVector::NetSerialize
 there	network	UActorChannel::BeginContentBlock
@@ -2089,8 +2090,6 @@ exact	network	UPackageMapClient::InternalWriteObject
 there	network	UPendingNetGame::InitNetDriver
 exact	network	UScriptStruct::TCppStructOps<FItemNetInfo>::NetSerialize
 exact	network	UScriptStruct::TCppStructOps<FQuat>::NetSerialize
-exact	network	UScriptStruct::TCppStructOps<FRotator_NetQuantize>::NetSerialize
-exact	network	UScriptStruct::TCppStructOps<FRotator_NetQuantizeSmartPitch>::NetSerialize
 exact	network	UScriptStruct::TCppStructOps<FVector2D>::NetSerialize
 exact	network	UScriptStruct::TCppStructOps<FVector>::NetSerialize
 exact	network	UScriptStruct::TCppStructOps<FVector_NetQuantizeNormal>::NetSerialize
@@ -2804,6 +2803,7 @@ exact	screen	UMissionListEntryWidget::SetDistanceToDispatcher
 exact	screen	UMissionRequirementEntryWidget::SetCustomTag
 exact	screen	UMultiLineEditableTextBox::GetText
 exact	screen	UMultiLineEditableTextBox::SetForegroundColor
+exact	screen	UMultiLineEditableTextBox::SetText
 exact	screen	UPaintingTexture::MarkForSaving
 there	screen	UPanelWidget::RemoveChild
 exact	screen	UPrimalSubMenuUI::GetParentHub
@@ -3729,6 +3729,7 @@ exact	shared	FViewMatrices::GetViewProjMatrix
 there	shared	FWordWrapper::ProcessLine
 exact	shared	SBorder::Construct
 exact	shared	SBorder::FArguments::BorderImage<SMultiLineEditableTextBox>
+exact	shared	SBox::Construct
 exact	shared	SButton::Construct
 exact	shared	SButton::GetBorder
 exact	shared	SButton::GetCombinedPadding
@@ -3754,19 +3755,25 @@ exact	shared	SLeafWidget::GetChildren
 exact	shared	SListView<TSharedPtr<SWidget,0>_>::Private_HasSelectorFocus
 exact	shared	SMultiLineEditableText::OnHScrollBarMoved
 exact	shared	SMultiLineEditableText::OnVScrollBarMoved
+exact	shared	SMultiLineEditableText::RemoveCursorHighlight
 exact	shared	SMultiLineEditableText::SetEditableText
+exact	shared	SMultiLineEditableText::UpdateCursorHighlight
 exact	shared	SMultiLineEditableTextBox::GetBorderImage
 there	shared	SProgressBar::SetFillColorAndOpacity
 exact	shared	SRichTextBlock::FArguments::DecoratorStyleSet
 there	shared	SScrollBar::Construct
+there	shared	SScrollBar::GetThumbOpacity
 exact	shared	SScrollBar::ShouldBeVisible
 exact	shared	SScrollBarTrack::IsNeeded
+there	shared	SScrollBarTrack::SetSizes
 there	shared	SScrollBox::Construct
 there	shared	SScrollBox::ConstructScrollBar
 exact	shared	SScrollBox::ConstructVerticalLayout
+there	shared	SScrollBox::ScrollBy
 exact	shared	SThrobber::GetPieceBrush
 exact	shared	SWidget::CacheDesiredSize
 exact	shared	SWidget::Construct
+exact	shared	SWidget::FindChildGeometry
 exact	shared	SWidget::GetDesiredSize
 exact	shared	SWidget::GetTag
 exact	shared	SWidget::IsHovered
@@ -4640,7 +4647,7 @@ exact	value it takes in	UTimelineComponent::TheTimeline
 exact	value it takes in	UWheeledVehicleMovementComponent::ReplicatedState
 exact	widget	FButtonStyle::SetNormalPadding
 exact	widget	FButtonStyle::SetPressedPadding
-exact	widget	FCanvasSimpleBorderItem::Draw
+there	widget	FCanvasSimpleBorderItem::Draw
 exact	widget	FCheckBoxStyle::SetCheckBoxType
 there	widget	FCoreStyle::Create
 exact	widget	FCurlHttpResponse::GetContentLength
@@ -4655,10 +4662,13 @@ there	widget	FGeometry::MakeChild
 exact	widget	FHittestGrid::BeginFrame
 exact	widget	FHittestGrid::GetBubblePath
 exact	widget	FHittestGrid::InsertWidget
+exact	widget	FInputKeyManager::Get
+there	widget	FInputKeyManager::InitKeyMappings
 exact	widget	FKey::GetFName
 exact	widget	FPaintArgs::RecordHittestGeometry
 exact	widget	FPaintGeometry::AppendTransform
 exact	widget	FPointerEvent::GetCursorDelta
+exact	widget	FSlateApplication::ClearKeyboardFocus
 exact	widget	FSlateApplication::GetApplicationScale
 exact	widget	FSlateApplication::GetCursorPos
 exact	widget	FSlateApplication::GetDeltaTime
@@ -4666,10 +4676,16 @@ exact	widget	FSlateApplication::GetTickCount
 exact	widget	FSlateApplication::HasMouseCapture
 exact	widget	FSlateApplication::IsExternalUIOpened
 exact	widget	FSlateApplication::IsRedirectedControllerMouse
+exact	widget	FSlateApplication::OnKeyChar
+exact	widget	FSlateApplication::OnKeyDown
+exact	widget	FSlateApplication::OnMouseDoubleClick
 exact	widget	FSlateApplication::OnMouseDown
 exact	widget	FSlateApplication::OnMouseMove
 exact	widget	FSlateApplication::OnMouseUp
+exact	widget	FSlateApplication::OnMouseWheel
 exact	widget	FSlateApplication::OnVirtualDesktopSizeChanged
+exact	widget	FSlateApplication::ProcessKeyDownEvent
+exact	widget	FSlateApplication::ProcessMouseButtonDoubleClickEvent
 exact	widget	FSlateApplication::ProcessMouseButtonDownEvent
 exact	widget	FSlateApplication::ProcessMouseButtonUpEvent
 exact	widget	FSlateApplication::ProcessMouseMoveEvent
@@ -4704,10 +4720,12 @@ exact	widget	FSlateRect::IntersectionWith
 exact	widget	FSlateRect::IsEmpty
 exact	widget	FSlateTextLayout::OnPaint
 exact	widget	FSlateTextLayout::OnPaintHighlights
+exact	widget	FSlateTextRun::AppendTextTo
 there	widget	FSlateTextRun::GetBaseLine
 there	widget	FSlateTextRun::GetMaxHeight
 exact	widget	FSlateTextRun::GetTextRange
 there	widget	FSlateTextRun::Measure
+exact	widget	FSlateTextRun::Move
 exact	widget	FSlateTextRun::OnPaint
 exact	widget	FSlateTextRun::SetTextRange
 exact	widget	FSlateWidgetRun::GetChildren
@@ -4723,8 +4741,11 @@ exact	widget	FTextBlockStyle::SetFont
 exact	widget	FTextBlockStyle::SetHighlightColor
 exact	widget	FTextBlockStyle::SetShadowColorAndOpacity
 exact	widget	FTextBlockStyle::SetShadowOffset
+exact	widget	FTextEditHelper::OnKeyChar
+there	widget	FTextEditHelper::OnKeyDown
 exact	widget	FTextEditHelper::OnMouseButtonDown
 exact	widget	FTextLayout::AddLine
+exact	widget	FTextLayout::AddLineHighlight
 exact	widget	FTextLayout::CreateBreakCandidate
 there	widget	FTextLayout::CreateLineViewBlocks
 exact	widget	FTextLayout::CreateLineWrappingCache
@@ -4746,6 +4767,7 @@ exact	widget	FWindowsApplication::IsInputMessage
 there	widget	FWindowsApplication::ProcessMessage
 exact	widget	FWindowsWindow::IsVisible
 exact	widget	SAppIconWidget::GetWindowZoneOverride
+exact	widget	SBorder::ComputeDesiredSize
 exact	widget	SBorder::FArguments::BorderImage<SCustomButtonWidget>
 exact	widget	SBorder::FArguments::VAlign
 exact	widget	SBorder::OnPaint
@@ -4755,7 +4777,7 @@ exact	widget	SBox::OnPaint
 exact	widget	SBoxPanel::ComputeDesiredSize
 exact	widget	SBoxPanel::OnArrangeChildren
 there	widget	SButton::ComputeDesiredSize
-there	widget	SButton::OnMouseButtonDown
+exact	widget	SButton::OnMouseButtonDown
 there	widget	SButton::OnMouseButtonUp
 exact	widget	SButton::OnMouseEnter
 exact	widget	SButton::OnMouseLeave
@@ -4776,7 +4798,10 @@ exact	widget	SCustomCanvasWidget::OnMouseButtonDown
 exact	widget	SCustomCanvasWidget::OnPaint
 exact	widget	SCustomPaintWidget::ComputeDesiredSize
 exact	widget	SDockingCross::ComputeDesiredSize
+there	widget	SEditableText::OnKeyChar
+there	widget	SEditableText::OnKeyDown
 exact	widget	SEditableText::OnKeyboardFocusLost
+exact	widget	SEditableText::OnMouseButtonDown
 exact	widget	SEditableText::OnPaint
 exact	widget	SGridPanel::ComputeDesiredSize
 there	widget	SGridPanel::OnArrangeChildren
@@ -4784,6 +4809,8 @@ exact	widget	SGridPanel::OnPaint
 exact	widget	SImage::OnPaint
 exact	widget	SListView<UObject_*___ptr64>::GetNumItemsBeingObserved
 exact	widget	SMenuAnchor::OnPaint
+exact	widget	SMultiLineEditableText::FCursorLineHighlighter::OnPaint
+exact	widget	SMultiLineEditableText::OnKeyDown
 exact	widget	SMultiLineEditableText::OnPaint
 exact	widget	SObjectWidget::Construct
 exact	widget	SObjectWidget::OnCursorQuery
@@ -4801,6 +4828,8 @@ exact	widget	SRichTextBlock::OnPaint
 exact	widget	SScaleBox::OnArrangeChildren
 exact	widget	SScaleBox::OnPaint
 there	widget	SScrollBarTrack::ComputeDesiredSize
+there	widget	SScrollBarTrack::OnArrangeChildren
+there	widget	SScrollBox::OnMouseWheel
 exact	widget	SScrollBox::OnPaint
 there	widget	SScrollPanel::CalculateItemPosition
 exact	widget	SScrollPanel::CalculateWrappingAlignment
@@ -4808,6 +4837,7 @@ there	widget	SScrollPanel::ComputeDesiredSize
 there	widget	SScrollPanel::OnArrangeChildren
 exact	widget	SSeparator::ComputeDesiredSize
 there	widget	SSlider::ComputeDesiredSize
+there	widget	SSlider::OnMouseButtonDown
 there	widget	SSlider::OnPaint
 there	widget	SSlider::PositionToValue
 exact	widget	SSpinBox<float>::Fraction
@@ -4827,6 +4857,7 @@ exact	widget	SWidget::OnMouseLeave
 there	widget	SWidget::Paint
 exact	widget	SWidget::SetRenderTransform
 there	widget	SWidget::ShouldBeEnabled
+exact	widget	SWidget::TickWidgetsRecursively
 exact	widget	SWidgetSwitcher::FOneDynamicChild::Num
 there	widget	SWidgetSwitcher::OnArrangeChildren
 exact	widget	TShaderMap<FGlobalShaderType>::GetShader<FScreenPS>
@@ -4868,17 +4899,21 @@ exact	widget	UCustomCanvasWidget::TintColor
 exact	widget	UDataListEntryButton_PrimalItem::DrawItemPart_Background
 there	widget	UDataListEntryButton_PrimalItem::DrawItemPart_DisplayString
 exact	widget	UDataListEntryButton_PrimalItem::SynchronizeProperties
+exact	widget	UEditableText::HandleOnTextChanged
 exact	widget	UEditableText::HandleOnTextCommitted
 there	widget	UEditableText::SetHintText
 exact	widget	UEditableText::SetIsPassword
 exact	widget	UEditableText::SetText
 exact	widget	UEditableText::SynchronizeProperties
+exact	widget	UEditableTextBox::HandleOnTextChanged
+exact	widget	UEditableTextBox::HandleOnTextCommitted
 there	widget	UEditableTextBox::RebuildWidget
 exact	widget	UGridPanel::SynchronizeProperties
 exact	widget	UGridSlot::BuildSlot
 there	widget	UGridSlot::SynchronizeProperties
 exact	widget	UHorizontalBoxSlot::BuildSlot
 exact	widget	UImage::SynchronizeProperties
+exact	widget	UMultiLineEditableTextBox::HandleOnTextChanged
 exact	widget	UOverlaySlot::BuildSlot
 exact	widget	UPanelWidget::GetChildrenCount
 exact	widget	UProgressBar::SynchronizeProperties
@@ -4955,7 +4990,7 @@ there	widget	UWidgetTree::FindWidget
 11 there	material	of the content
 2791 there	mesh	of the content
 1 there	moving picture	of the content
-138 exact	cooked screen	proven of the content
+139 exact	cooked screen	proven of the content
 19532 exact	material	proven of the content
 489 exact	mesh	proven of the content
 15651 exact	moving picture	proven of the content
