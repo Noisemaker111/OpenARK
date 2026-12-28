@@ -1224,7 +1224,33 @@ priv fn close_opt_session(move opt: Option<LiveUdpSession>) needs { std.sys.Net 
     }
 }
 
-priv fn cmd_island(cfg_in: IslandConfig) -> u8 needs { std.sys.Env, std.sys.Fs, std.sys.Net, std.sys.Stdio, std.sys.Clock, ArkWgpuHost, WgpuFfi, ArkWin32Host, ArkAudioHost } {
+/// The window has its sounds played and read beside it; a picture has none.
+priv fn cmd_island(cfg: IslandConfig) -> u8 needs { std.sys.Env, std.sys.Fs, std.sys.Net, std.sys.Stdio, std.sys.Clock, std.tasks.Tasks, SoundOutSys, SoundOutCalls, ArkWgpuHost, WgpuFfi, ArkWin32Host, ArkAudioHost } {
+    let mixer = std.sync.Mutex.new(SoundMixer.of(48000u32, SoundCard {}))
+    let to_read = std.sync.Channel.new<SoundToRead>(0u64)
+    let over = std.sync.Atomic.new(false)
+    let done = 0u8
+    let content_root = match find_ark_game_dirs(cfg.ark_dir) { .Some(d) => d.content_root.clone(), .None => "" }
+    if cfg.interactive_window && !content_root.is_empty() {
+        scope {
+            let card = fork { play_sounds(mixer, over) }
+            let reader = fork { read_recordings(to_read, mixer, content_root) }
+            done = show_island(cfg, mixer, to_read)
+            over.store(true, .Release)
+            std.sync.Channel.close(to_read)
+            std.tasks.Task.join_ok(move card)
+            std.tasks.Task.join_ok(move reader)
+        }
+    } else {
+        done = show_island(cfg, mixer, to_read)
+    }
+    let _ = std.sync.Mutex.into_inner(move mixer)
+    std.sync.Channel.release(move to_read)
+    let _ = std.sync.Atomic.into_inner(move over)
+    done
+}
+
+priv fn show_island(cfg_in: IslandConfig, mixer: std.sync.Mutex<SoundMixer>, to_read: std.sync.Channel<SoundToRead>) -> u8 needs { std.sys.Env, std.sys.Fs, std.sys.Net, std.sys.Stdio, std.sys.Clock, ArkWgpuHost, WgpuFfi, ArkWin32Host, ArkAudioHost } {
     let cfg = cfg_in.clone()
     let .Some(dirs) = find_ark_game_dirs(cfg.ark_dir) else {
         write_line("error: could not locate real cooked ARK ShooterGame/Content install (pass --ark-dir or set ARK_DIR)")
@@ -1872,7 +1898,7 @@ priv fn cmd_island(cfg_in: IslandConfig) -> u8 needs { std.sys.Env, std.sys.Fs, 
         let respawn_region_idx = 0i32
         let prev_inv_count = 0u64
         let prev_move_adjusts = 0u64
-        let live_chat = LiveChatState.new(); let sound_bank = LiveSoundBank.load_default(dirs.content_root); let audio_step = LiveAudioStepper.new(); let toast_tracker = HudToastTracker.new(); let pause_menu = LivePauseMenu.new(); let last_dt = 0.016f32
+        let live_chat = LiveChatState.new(); let sounds = GameSounds.at(dirs.content_root); let toast_tracker = HudToastTracker.new(); let pause_menu = LivePauseMenu.new(); let last_dt = 0.016f32
         let _ = ArkWin32Host.set_cursor_mode(if inv_ui_on { 1i32 } else { 0i32 })
         write_line("window_ready: hwnd=$hw width=$cur_w height=$cur_h inv_ui=$inv_ui_on")
 
@@ -1888,14 +1914,14 @@ priv fn cmd_island(cfg_in: IslandConfig) -> u8 needs { std.sys.Env, std.sys.Fs, 
                 inv_ui_dirty = true
             }
             handle_hotbar_and_fire(
-                pst, surv, eye, cfg.underwater_cam, cfg.has_weapon_override, dirs, cfg.max_tex, inv_ui_on, sound_bank,
+                pst, surv, eye, cfg.underwater_cam, cfg.has_weapon_override, dirs, cfg.max_tex, inv_ui_on, mut sounds,
                 mut live_sess_opt, mut umg_inv, mut umg_hud, mut vm_bank_opt,
                 mut active_hb_slot, mut prev_hb_mask, mut inv_ui_dirty, mut prev_lmb_down, mut build,
             )
 
             handle_live_chat(pst, inv_ui_on, mut live_chat, mut live_sess_opt, mut umg_hud, mut inv_ui_dirty); sync_hud_combat_target(live_sess_opt, surv, eye, mut umg_hud, mut inv_ui_dirty); handle_live_whistles_and_map(pst, inv_ui_on, live_chat.open, surv, eye, mut live_sess_opt, mut umg_hud, mut prev_wm_mask, mut inv_ui_dirty); handle_pause_and_craft_progress(pst, live_chat.open, sim_t, last_dt, cfg.time_of_day, active_remote_struct_guid, build.kind != 0u16, mut surv, mut pause_menu, mut inv_ui_on, mut live_sess_opt, mut umg_hud, mut inv_ui_dirty); if pause_menu.want_disconnect { close_opt_session(std.mem.replace(mut live_sess_opt, .None)); break }
             handle_e_interact(
-                pst, eye, terrain, all_colliders.view_of(), mounted_argent_opt.is_some(), sound_bank,
+                pst, eye, terrain, all_colliders.view_of(), mounted_argent_opt.is_some(),
                 mut surv, mut flyer_ctrl, mut live_sess_opt, mut umg_hud,
                 mut inv_ui_on, mut inv_active_tab, mut active_remote_struct_guid,
                 mut inv_ui_dirty, mut prev_e_down, mut mounted_dino_guid,
@@ -1934,7 +1960,7 @@ priv fn cmd_island(cfg_in: IslandConfig) -> u8 needs { std.sys.Env, std.sys.Fs, 
                 umg_hud.hud_state.show_own_stats(base_hud_stats)
                 inv_ui_dirty = true
             } else {
-                surv.step(cam_pst, dt, terrain, all_colliders.view_of()); audio_step.step(surv, terrain, dt, sound_bank)
+                surv.step(cam_pst, dt, terrain, all_colliders.view_of())
                 umg_hud.hud_state.show_own_stats(surv.stats)
                 inv_ui_dirty = true
             }
@@ -2122,6 +2148,8 @@ priv fn cmd_island(cfg_in: IslandConfig) -> u8 needs { std.sys.Env, std.sys.Fs, 
             }
             let fsky = live_sky_from_server(map_sky, cfg.time_of_day, live_sess_opt, sim_t)
             let view_ue = camera_ue_position(cam, terrain)
+            sounds.listen(cam.head(view_ue), dt)
+            sounds.frame(mixer, to_read, dt, false)
             let view_key = post_volume_key(post_volumes.view_of(), view_ue)
             if view_key != post_volume_last {
                 post_volume_last = view_key
@@ -2297,7 +2325,8 @@ priv fn cmd_island(cfg_in: IslandConfig) -> u8 needs { std.sys.Env, std.sys.Fs, 
 
 /// @derived FEngineLoop::Init / UGameEngine::Init (ShooterGame.pdb)
 pub fn main() -> u8 {
-    provide { std.sys.Host, ArkWgpuHostBlood, WgpuFfi, ArkWin32Host, ArkAudioHost } {
+    // `std.Unsafe` is what calling Windows' sound objects takes (`sound_out.blood`).
+    provide { std.Unsafe } { provide { std.sys.Host, std.tasks.PoolTasks, ArkWgpuHostBlood, WgpuFfi, ArkWin32Host, ArkAudioHost, SoundOutSys, SoundOutCalls } {
         let args = std.os.args()
         if args.is_empty() {
             return cmd_self_check()
@@ -2699,5 +2728,5 @@ pub fn main() -> u8 {
         }
         write_line("usage: blood-ark-client [slice [out.png] ... | island [out.png] ... | render-umg ... | self-check | list-maps | inspect <file.uasset> | showcase <out.png> ... | join <ip:port> ... | live-rpc-check <ip:port> | live-gameplay-audit <ip:port>]")
         2u8
-    }
+    } }
 }

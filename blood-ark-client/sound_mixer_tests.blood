@@ -1,0 +1,118 @@
+/// The mixer: what each speaker plays of a wave, and when the wave is over.
+namespace blood_ark_client
+
+priv fn mixer_with(move samples: Vec<i16>, rate: u32) -> SoundMixer {
+    let m = SoundMixer.of(48000u32, SoundCard {})
+    m.put(0u64, SoundSamples { rate, channels: 1u64, samples: samples })
+    m
+}
+
+/// Its left speaker alone, at full strength.
+priv fn left_only(id: u64) -> SoundOrder {
+    let how = SoundVoice {}
+    how.dry[0] = 1.0f32
+    SoundOrder { id, wave: 0u64, how }
+}
+
+priv fn mixed(mut m: SoundMixer, moments: u64) -> Vec<f32> {
+    let out = Vec.filled(moments * m.speakers(), 0.0f32)
+    let n = out.len()
+    m.mix(mut out.items.slice_mut(0u64, n))
+    out
+}
+
+test "a wave goes to its speaker, between its samples in a straight line, and is over at its end" {
+    let m = mixer_with([0i16, 16384i16, 0i16, -16384i16], 24000u32)
+    m.follow([left_only(7u64)])
+    let out = mixed(mut m, 10u64)
+    let left = [0.0f32, 0.25f32, 0.5f32, 0.25f32, 0.0f32, -0.25f32, -0.5f32, -0.5f32, 0.0f32, 0.0f32]
+    for t in 0..10 {
+        assert out[t * 2u64] == left[t]
+        assert out[t * 2u64 + 1u64] == 0.0f32
+    }
+    assert m.ended == [7u64]
+    // Told again before the game knows that it is over, it does not begin anew.
+    m.follow([left_only(7u64)])
+    assert mixed(mut m, 4u64) == Vec.filled(8u64, 0.0f32)
+}
+
+test "a repeating wave goes round, a paused one waits, and one that is no longer told of is silent" {
+    let m = mixer_with([8192i16, 16384i16, 24576i16], 48000u32)
+    let o = left_only(1u64)
+    o.loops = true
+    m.follow([o])
+    let first = mixed(mut m, 4u64)
+    assert first[0] == 0.25f32 && first[4] == 0.75f32 && first[6] == 0.25f32
+    o.paused = true
+    m.follow([o])
+    assert mixed(mut m, 5u64) == Vec.filled(10u64, 0.0f32)
+    o.paused = false
+    m.follow([o])
+    assert mixed(mut m, 1u64)[0] == 0.5f32
+    m.follow([])
+    assert mixed(mut m, 1u64)[0] == 0.0f32
+    assert m.ended.is_empty()
+}
+
+test "a new loudness is reached evenly, and twice the pitch is over in half the time" {
+    let m = mixer_with(Vec.filled(8u64, 16384i16), 48000u32)
+    m.follow([left_only(1u64)])
+    let _ = mixed(mut m, 1u64)
+    let quiet = left_only(1u64)
+    quiet.how.dry[0] = 0.0f32
+    m.follow([quiet])
+    let down = mixed(mut m, 4u64)
+    assert down[0] == 0.5f32 && down[2] == 0.375f32 && down[4] == 0.25f32 && down[6] == 0.125f32
+    let quick = left_only(2u64)
+    quick.how.pitch = 2.0f32
+    m.follow([quick])
+    let out = mixed(mut m, 8u64)
+    assert out[6] == 0.5f32 && out[8] == 0.0f32
+    assert m.ended == [2u64]
+}
+
+test "a filtered wave loses its high sounds and keeps its low ones" {
+    let high: Vec<i16> = []
+    for i in 0..4800 { high.push(if i % 2 == 0 { 16384i16 } else { -16384i16 }) }
+    let m = mixer_with(high, 48000u32)
+    let o = left_only(1u64)
+    o.how.filter = 0.1f32
+    o.how.damping = 0.9f32
+    m.follow([o])
+    let out = mixed(mut m, 4800u64)
+    let most = 0.0f32
+    for t in 2400..4800 { most = std.f32.max(most, std.f32.abs(out[t * 2u64])) }
+    assert most < 0.01f32
+    m.put(0u64, SoundSamples { rate: 48000u32, channels: 1u64, samples: Vec.filled(4800u64, 16384i16) })
+    o.id = 2u64
+    m.follow([o])
+    assert std.f32.abs(mixed(mut m, 4799u64)[9000] - 0.5f32) < 0.001f32
+}
+
+test "a recording that is still being read is waited for" {
+    let m = SoundMixer.of(48000u32, SoundCard {})
+    m.follow([left_only(1u64)])
+    let _ = mixed(mut m, 100u64)
+    assert m.ended.is_empty()
+    m.put(0u64, SoundSamples { rate: 48000u32, channels: 1u64, samples: [16384i16, 16384i16] })
+    assert mixed(mut m, 1u64)[0] == 0.5f32
+}
+
+test "the card's own format is asked for with ARK's rate" {
+    let own = std.bytes.Bytes.new()
+    own.push_u16_le(0xfffeu16)
+    own.push_u16_le(6u16)
+    own.push_u32_le(96000u32)
+    own.push_u32_le(96000u32 * 24u32)
+    own.push_u16_le(24u16)
+    own.push_u16_le(32u16)
+    own.push_u16_le(22u16)
+    own.push_u16_le(32u16)
+    own.push_u32_le(0x3fu32)
+    for _ in 0..16 { own.push_byte(0u8) }
+    let (rate, card, format) = sound_out_format(own.view_of())
+    assert rate == 48000u32
+    assert card == SoundCard { channels: 6u32, speakers: 0x3fu32 }
+    assert format.len() == 40u64
+    assert std.bytes.load_u32_le(format.view_of(), 8u64) == 1152000u32
+}
