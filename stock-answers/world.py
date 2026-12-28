@@ -3,7 +3,7 @@ by its own C++ constructor and given its cooked values."""
 import re
 import struct
 
-from ark_image import Ark, Unanswered
+from ark_image import BASE, Ark, Unanswered
 from blueprints import Blueprints
 from cooked import CONTENT, Cooked, apply, class_package, put
 from engine_calls import class_of, construct, has_interfaces, register
@@ -37,8 +37,15 @@ class World:
         a.set_global("GEngine", struct.pack("<Q", engine))
         # A server nobody changed a setting of: the numbers the game mode's own constructor sets.
         self.mode = construct(a, "AShooterGameMode")
+        # Nor is there a line in its settings files, so whoever asks for one keeps what they had.
+        a.set_global("GConfig", struct.pack("<Q", a.alloc(8, note="the settings files")))
+        for kind in ("Float", "Int", "Bool", "String"):
+            a.answer(f"FConfigCacheIni::Get{kind}", lambda a: 0)
+        a.set_global("GIsOfficialServer", b"\0")
         self.world = a.alloc(a.layouts.size("UWorld"), "UWorld", zero=False)
         a.set(self.world, "UWorld", "AuthorityGameMode", self.mode)
+        a.set(self.world, "UWorld", "ObjectFlags", 0)
+        a.write(self.world, struct.pack("<Q", BASE + a.by_mangled["??_7UWorld@@6BUObject@@@"]))
         # The part of the map every actor is in.
         self.level = a.alloc(a.layouts.size("ULevel"), "ULevel", zero=False)
         a.set(self.level, "ULevel", "OwningWorld", self.world)
@@ -47,6 +54,8 @@ class World:
         a.set_global("GWorld", struct.pack("<Q", self.world))
         # The switch translators test a build with, off unless the server is started with it.
         a.set_global("GTestLocalization", b"\0\0\0\0")
+        # What translates is there before anybody asks, and has nothing to do: the server speaks English.
+        a.set(a.call("FTextLocalizationManager::Get"), "FTextLocalizationManager", "bIsEnglish", 1)
         self.state = construct(a, "AShooterGameState")
         a.set(self.world, "UWorld", "GameState", self.state)
         a.set(self.world, "UWorld", "Class", class_of(a, "UWorld"))

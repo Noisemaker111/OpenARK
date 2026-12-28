@@ -21,6 +21,7 @@ import damage_questions  # noqa: F401
 import item_made_questions  # noqa: F401
 import item_questions  # noqa: F401
 import item_rule_questions  # noqa: F401
+import item_use_questions  # noqa: F401
 import level_questions  # noqa: F401
 import mission_questions  # noqa: F401
 import place_questions  # noqa: F401 - each file adds its families

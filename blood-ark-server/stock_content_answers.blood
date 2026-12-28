@@ -20,7 +20,7 @@ fn AskedContent.open() -> AskedContent needs { std.sys.Host } {
     let out = AskedContent { roots: ArkMapRoots.empty(), colour_names: Vec.new<str>(), engrams: EngramBook.empty(), subject: "", colours: Vec.new<Vec<ColourChoice>>(), mission: .None, book: ClassBook.new(), list: .None }
     if !fs_path_exists(std.path.join(folder, "PrimalEarth/CoreBlueprints/PrimalGameData_BP.uasset")) { return out }
     out.roots.content_root = move folder
-    out.roots = out.roots.remembering()
+    out.roots = out.roots.with_mod_folders().remembering()
     out.colour_names = read_colour_names(out.roots)
     out.engrams = load_engram_book(out.roots)
     out
@@ -28,7 +28,7 @@ fn AskedContent.open() -> AskedContent needs { std.sys.Host } {
 
 fn asks_of_content(function: str) -> bool {
     function == "UPrimalColorSet::GetRandomColorDefinitionIndex" || function == "UPrimalEngramEntry::MeetsEngramRequirements"
-        || function == "UPrimalItem::InitializeItem" || function == "UPrimalItem::GetStructureToBuild" || function == "UPrimalItem::GetEngramRequirementLevel"
+        || function == "UPrimalItem::InitializeItem" || function == "UPrimalItem::CanUse" || function == "UPrimalItem::GetStructureToBuild" || function == "UPrimalItem::GetEngramRequirementLevel"
         || function == MISSION_REWARDS || asks_an_item_rule(function)
         || function == "ANPCZoneManager::SpawnFromEntries"
 }
@@ -103,6 +103,13 @@ fn AskedContent.answer(mut c: AskedContent, function: str, q: StockAnswer) -> Ve
         let first = if function == "UPrimalItem::CanBeArkTributeItem" && q.inputs[1] != "0" { c.book.first_listed_item(c.roots) } else { "" }
         return item_rule_answer(function, q, c.book.classes[class], first)
     }
+    if function == "UPrimalItem::CanUse" {
+        let class = c.book.find(c.roots, q.subject)
+        let s = c.book.classes[class].clone()
+        let weapon = c.book.find(c.roots, package_of_class_path(s.text("WeaponTemplate")))
+        let body = c.book.find(c.roots, "/Game/PrimalEarth/CoreBlueprints/PlayerPawnTest")
+        return [one_if(item_user(q.inputs[0], s).can_use(s, c.book.classes[weapon], c.book.classes[body]))]
+    }
     if function.starts_with("UPrimalItem::") {
         let class = c.book.find(c.roots, q.subject)
         // `on:<map>:<item>` is this skin on that item, `map:<map>:<item>` what that map makes of the item with this look.
@@ -136,9 +143,32 @@ fn AskedContent.answer(mut c: AskedContent, function: str, q: StockAnswer) -> Ve
     [if c.engrams.meets_requirements(e, answer_int(q.inputs[0]).to_i32(), answer_int(q.inputs[1]).to_i32(), learned) is .Ok(_) { 1.0f32 } else { 0.0f32 }]
 }
 
+/// The survivor a question about using an item of class `s` is about (`stock-answers/item_use_questions.py`).
+priv fn item_user(way: str, s: ClassSettings) -> ItemUser {
+    let u = ItemUser {}
+    let values = s.list("UseItemAddCharacterStatusValues")
+    for k in 0..values.len() { u.full.insert(status_name_of(values[k]), if way == "full" { 1.0f32 } else { 0.5f32 }) }
+    u.durability = 50.0f32
+    match way {
+        "swimming" => { u.mode = MODE_SWIMMING; u.wet = true }
+        "falling" => { u.mode = MODE_FALLING }
+        "asleep" => { u.asleep = true; u.conscious = false }
+        "nothing_left" => { u.durability = 0.0f32 }
+        "broken_mendable" => { u.durability = 0.0f32; u.can_mend = true }
+        "seated" => { u.seated = true; u.mode = MODE_NONE }
+        "logged_out" => { u.played = false }
+        "waiting" => { u.rested = false }
+        "script_says_no" => { u.script_allows = !s.on("bBPCanUse") }
+        "at_tame_limit" => { u.at_tame_limit = true }
+        _ => {}
+    }
+    if way.starts_with("knows:") { u.knows_emote = s.text("UseUnlocksEmoteName") == way[6u64..way.len()].clone() }
+    u
+}
+
 /// What the server answers about an item set up from class `c`.
 priv fn item_setup_answer(function: str, q: StockAnswer, c: ClassSettings, it: ItemSetup) -> Vec<f32> {
-    if function == "UPrimalItem::GetStructureToBuild" { return [text_number(it.structure)] }
+    if function == "UPrimalItem::GetStructureToBuild" { return [text_number(ascii_lower_str(it.structure))] }
     if function == "UPrimalItem::GetEngramRequirementLevel" {
         let asked = answer_int(q.inputs[0]).to_f32()
         return [if asked < 1.0f32 { it.sort_level.to_f32() } else { asked }]
@@ -149,7 +179,7 @@ priv fn item_setup_answer(function: str, q: StockAnswer, c: ClassSettings, it: I
         if it.coloured[i] { parts += bit }
         bit = bit * 2.0f32
     }
-    [text_number(it.name), text_number(it.description), text_number(std.text.join(it.folders, "|")), text_number(it.weapon), one_if(it.takes_colours), parts, one_if(it.slots), one_if(it.equips), it.spoils_in, one_if(it.never_ground), text_number(recipe_text(c))]
+    [text_number(it.name), text_number(it.description), text_number(std.text.join(it.folders, "|")), text_number(ascii_lower_str(it.weapon)), one_if(it.takes_colours), parts, one_if(it.slots), one_if(it.equips), it.spoils_in, one_if(it.never_ground), text_number(recipe_text(c))]
 }
 
 /// What the server answers about making an item of class `c`, or mending one.
@@ -219,7 +249,7 @@ priv fn recipe_text(c: ClassSettings) -> str {
     for i in 0..needs.len() {
         let of = needs[i].field("ResourceItemType").as_text()
         let asked = if of.is_empty() { 0i32 } else { std.num.max(std.f32.floor(needs[i].field("BaseResourceRequirement").as_number()).to_i32(), 1i32) }
-        out.push("$of*$asked")
+        out.push("${ascii_lower_str(of)}*$asked")
     }
     std.text.join(out, "|")
 }
