@@ -40,6 +40,12 @@ To regenerate the replies with the private server image and symbols, run this at
 cmp /var/tmp/replicated.tsv stock-answers/replicated.tsv
 ```
 
+## Tick inputs
+
+The offline level constructs both the timer manager and the world's latent action manager before a tick. A fresh manager can be described as empty only while every byte matches the constructor result. A tick that adds actions still needs their contents. Weak object lookups must use the emulator's registered chunk and an intact object and serial number for a known object.
+
+A tilde in a nested call can mean the caller supplied no such register argument. In a straight line from the caller's entry to its first direct call, the questioner checks the caller's signature and all writes to the integer and vector argument registers. Both scratch runs must still agree on the inputs, effects and execution path.
+
 ## Native tree calls
 
 `bash tools/native-answers.sh server /var/tmp/tree-native.tsv --program --filter UBT` asks the server image for the behaviour tree functions in its symbols. Keep that full working file private. Each function has a header, coverage and a contiguous batch of calls. The numbered cells carry the exact bytes of each argument or effect, two per cell. The shared decoder reads these without rounding.

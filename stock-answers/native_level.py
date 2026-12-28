@@ -51,6 +51,8 @@ class Level:
                         state: ("state", "AShooterGameState"), settings: ("settings", "APrimalWorldSettings"),
                         instance: ("instance", "UShooterGameInstance")}
         timers = make_timers(a, world)
+        offset, size, *_ = a.layouts.field("UWorld", "LatentActionManager")
+        self.empty_delays = a.read(world + offset, size)
         self.objects[timers] = "timers", "FTimerManager"
         mode = construct(a, "AShooterGameMode", before=place)
         a.set(world, "UWorld", "AuthorityGameMode", mode)
