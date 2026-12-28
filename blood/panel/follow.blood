@@ -1,7 +1,7 @@
 namespace openark_panel
 
 // The box takes releases. GitHub builds every merge into one signed archive (`tools/server-build.ts`): the website, the map
-// tool, `ark-restore`, the two server libraries, the built-in mods, the players' files and `server.json`. A release
+// tool, `ark-restore`, the two server libraries, the built-in mods, map pictures, the players' files and `server.json`. A release
 // (`openark ship`, on Jon's word) names one. `follow` looks every minute, fetches the build named, puts it on with everyone
 // playing, and reads the running game. A build that does not hold goes back to the one before it and is not tried again;
 // one the release itself takes back, because players could not get theirs, goes back the same way. Nothing is compiled here.
@@ -212,6 +212,17 @@ priv fn put_libraries_on(t: Taking, c: Cluster) needs { std.sys.Fs, std.sys.Proc
     }
 }
 
+/// The pictures of the in-game map. Those of other maps, and any the build before did not have, stay.
+priv fn put_pictures_on(t: Taking) needs { std.sys.Fs } fails { CmdFail } {
+    let pictures = files_under(std.path.join(t.dir, "maps-art"))
+    for i in 0u64..pictures.len() {
+        let (from, to) = (std.path.join(t.dir, "maps-art/${pictures[i]}"), std.path.join(t.ark_dir, "maps-art/${pictures[i]}"))
+        if file_hash(from) != file_hash(to) {
+            put_file(from, to)?
+        }
+    }
+}
+
 /// The built-in mods' files. Each mod's folder ends up exactly as the build has it; other mods are not touched.
 priv fn put_mods_on(t: Taking) needs { std.sys.Fs } fails { CmdFail } {
     let from = std.path.join(t.dir, "mods")
@@ -349,6 +360,7 @@ pub fn put_on(t: Taking) -> str needs { std.sys.Fs, std.sys.Process, std.sys.Clo
     put_libraries_on(t, c)?
     put_website_on(t)?
     put_mods_on(t)?
+    put_pictures_on(t)?
     put_players_files_on(t)?
     let said = put_settings_on(t)?
     let .Some(now) = read_cluster_file(t.ark_dir)? else { fail cmd_fail(500u16, "this box has no server file") }
@@ -413,6 +425,13 @@ priv fn keep_what_runs(ark_dir: str, c: Cluster, new: str) needs { std.sys.Fs, s
         put_file(std.path.join(from, LIBRARIES[i]), std.path.join(dir, "lib/${LIBRARIES[i]}"))?
     }
     let _ = put_tree(std.path.join(ark_dir, "panel-static/dist"), std.path.join(dir, "site"))?
+    let pictures = files_under(std.path.join(new, "maps-art"))
+    for i in 0u64..pictures.len() {
+        let had = std.path.join(ark_dir, "maps-art/${pictures[i]}")
+        if there(had) {
+            put_file(had, std.path.join(dir, "maps-art/${pictures[i]}"))?
+        }
+    }
     let content = std.path.join(ark_dir, "server/ShooterGame/Content/Mods")
     let mods = std.sys.Fs.list(std.path.join(new, "mods")) catch { std.sys.IoError { .. } => [] }
     for i in 0u64..mods.len() {
