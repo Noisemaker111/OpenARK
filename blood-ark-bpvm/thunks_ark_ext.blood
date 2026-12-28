@@ -33,7 +33,8 @@ pub fn has_ark_ext_thunk(lower_name: str) -> bool {
         | "getnumstructuresinrangestructuretypeflag" | "isplacingactive"
         // PrimalItem & AI
         | "getitemcoloridfromdyeitemid" | "overrideitemrating"
-        | "getattachedcomponent" | "clearaggroentries"
+        | "getattachedcomponent" | "clearaggroentries" | "getaggrodesirability"
+        | "countoverlappingdinocharactersofteamandclass"
         // KismetMathLibrary
         | "breakrotintoaxes" => true
         _ => has_ark_ext2_thunk(lower_name)
@@ -531,10 +532,45 @@ priv fn call_ark_ext_world_thunk(
             if target is .Some(id) {
                 if host.ai_controllers.remove(id.id) is .Some(ai) {
                     ai.target = .None
+                    ai.aggro = []
                     host.ai_controllers.insert(id.id, ai)
                 }
             }
             .None
+        }
+
+        // @derived ShooterGameServer.pdb APrimalDinoAIController::GetAggroDesirability (0x5baad0)
+        "getaggrodesirability" => {
+            let factor = 0.0f32
+            if target is .Some(id) && arg_at(args, 0).as_object() is .Some(who) && host.ai_controllers.get_view(id.id) is .Some(ai) {
+                for i in 0..ai.aggro.len() { if ai.aggro[i].0 == who.id { factor = ai.aggro[i].1; break } }
+            }
+            .Some(.Float(factor))
+        }
+
+        // --- AShooterGameMode::CountOverlappingDinoCharactersOfTeamAndClass(AtLocation, OverlapRange, DinoClass, DinoTeam, bExactClassMatch, bIgnoreClass) -> int ---
+        // The range is half the side of a box, not a radius.
+        // @derived ShooterGameServer.pdb AShooterGameMode::CountOverlappingDinoCharactersOfTeamAndClass (0xd2fbd0)
+        "countoverlappingdinocharactersofteamandclass" => {
+            let at = arg_at(args, 0).as_vector()
+            let half = arg_at(args, 1).as_f32()
+            let class = match arg_at(args, 2) { .Class(.Some(name)) => name.clone(), _ => "" }
+            let team = arg_at(args, 3).as_i32()
+            let (exact, any_class) = (arg_at(args, 4).as_bool(), arg_at(args, 5).as_bool())
+            let near = host.query_actors_in_radius(at, half * 1.7320508f32)
+            let n: i32 = 0i32
+            for i in 0..near.len() {
+                let p = host.get_actor_location(near[i])
+                if std.f32.abs(p.x - at.x) > half || std.f32.abs(p.y - at.y) > half || std.f32.abs(p.z - at.z) > half { continue }
+                if team >= 0i32 && actor_targeting_team(host, near[i]) != team { continue }
+                if !host.is_a(near[i], "PrimalDinoCharacter") { continue }
+                if !any_class {
+                    if class.is_empty() { continue }
+                    if exact { if !eq_ignore_ascii_case(host.memory.get_class_name(near[i]) ?? "", class) { continue } } else if !host.is_a(near[i], class) { continue }
+                }
+                n += 1i32
+            }
+            .Some(.Int(n))
         }
 
         // --- UKismetMathLibrary::BreakRotIntoAxes(InRot, out X, out Y, out Z) ---

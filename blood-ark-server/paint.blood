@@ -116,17 +116,13 @@ priv fn ArkServer.loaded_brush(srv: ArkServer, ai: u64, id: ItemNetId) -> Option
 
 /// Takes one painting off the brush; the paint runs out below its cooked threshold.
 /// @derived ShooterGameServer.pdb APrimalDinoCharacter::ServerRequestUseItemWithActor (0x00681080) min(UseDecreaseDurability, ItemDurability - UseDecreaseDurabilityMin), UPrimalItem::AddItemDurability ClearColorDurabilityThreshold
-priv fn ArkServer.wear_brush(mut srv: ArkServer, pi: u64, ai: u64, slot: u64) needs { std.sys.Fs } {
+priv fn ArkServer.wear_brush(mut srv: ArkServer, ai: u64, slot: u64) needs { std.sys.Fs } {
     let item = srv.inventories[ai].items[slot]
     let roots = srv.dino_registry.roots.clone()
     let package = package_of_class_path(item_spec(item.kind).blueprint_path)
     let step = read_cooked_class_f32(roots.clone(), package.clone(), "UseDecreaseDurability") ?? 0.0f32
-    let floor = read_cooked_class_f32(roots.clone(), package.clone(), "UseDecreaseDurabilityMin") ?? 0.0f32
-    let clears_at = read_cooked_class_f32(roots, package, "ClearColorDurabilityThreshold") ?? 0.0f32
-    let left = item.durability - std.f32.min(step, item.durability - floor)
-    srv.inventories[ai].items[slot].durability = left
-    if left < clears_at { srv.inventories[ai].items[slot].dyes = with_dye(item.dyes, 0i32, 0u32) }
-    srv.worn_changed(pi, ai, item.id)
+    let floor = read_cooked_class_f32(roots, package, "UseDecreaseDurabilityMin") ?? 0.0f32
+    let _ = srv.wear_item(ai, item.id, -std.f32.min(step, item.durability - floor))
 }
 
 /// Tames and buildings are painted by their own team; a PvP server also lets anyone else.
@@ -160,7 +156,7 @@ priv fn ArkServer.paint_dino(mut srv: ArkServer, pi: u64, ai: u64, di: u64, brus
         args.push(.Int32 { v: color.to_u32().to_i32() })
         let _ = srv.send_dino_rpc(q, di, "ForceUpdateColorSets", args)
     }
-    srv.wear_brush(pi, ai, brush)
+    srv.wear_brush(ai, brush)
 }
 
 /// @derived ShooterGameServer.pdb APrimalStructure::ServerRequestUseItemWithActor (0x00959e60) AllowStructureColorSets, LastColorizationTime
@@ -184,7 +180,7 @@ priv fn ArkServer.paint_structure(mut srv: ArkServer, pi: u64, ai: u64, si: u64,
     if !cooked_flag(srv.dino_registry.roots.clone(), spec.blueprint_path.clone(), "AllowStructureColorSets", part) { return }
     srv.paint.structure_painted_at.insert(st.structure_id, now)
     srv.structures.structures[si].dyes = with_dye(st.dyes, part, dye)
-    srv.wear_brush(pi, ai, brush)
+    srv.wear_brush(ai, brush)
 }
 
 /// The paint wheel's pick: `AdditionalData` is the region the loaded brush paints.

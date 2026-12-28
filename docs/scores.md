@@ -7,6 +7,7 @@ One sentence a line, so that two changes rarely meet.
 How much of the real server the Blood server matches: `bun truth/score.ts` plays a recording or two of what your change touches, in under half a minute, and says what that lost against the score the merge queue keeps of trunk;
 `--json` or `--base <commit>` is the full score, which replays 30 sessions of the real game on the real server (taming, building, crafting, storage, tribes, a boss, a mod's station and crafting at it, a four-minute stay, leaving and coming back, and coming back after the server saved and started again; played by our own rig from a script, as one survivor from saved worlds, all without our livemods add-on).
 The second half of a session that comes back (`<scene>-take1-after`, whose `after.txt` names the first) is played on the same server, or on a new one started from what this server saved.
+A player who closed their connection in the recording closes it here at the same moment, so the world goes on without them.
 As many worlds and sessions play at once as the machine has cores and memory for.
 `bun truth/record.ts stage <scene> ...` swaps a scene for its new recordings.
 A replayed player joins a world that has been up as long as the recorded one had, and takes as long to load the map.
@@ -53,6 +54,7 @@ After every merge `server-list.yml` adds the totals to the `whole-list` branch, 
 ## The client against the real one
 
 How much of the real client the Blood client matches: `bun truth-pack/score.ts` builds our client, asks it for its numbers (`truth-probe`) and compares them with what stock handed its graphics card in the recording with what ARK's own functions give, and, for all of ARK's screens (`truth-pack/screens.txt`), with every element and value in ARK's own files.
+Where every element of every screen goes was asked of ARK's own client program (`truth-pack/placed/record.ts`, about three minutes, no game started): its own constructors, `SlatePrepass` and `ArrangeChildren` run in the emulator of `stock-answers/`, on a glass of 1920 by 1080, with every text 100 by 20. `placed.<screen>.<panel>` compares what one kind of panel does with what it holds, from the panel's own corner.
 No game, window, graphics card or picture.
 It fetches the files it reads (`tools/client-score-files.txt`) from ARK's free dedicated server, and takes about a minute the first time in a T3 box.
 `--why <word>` shows both values, `--json` is for programs, and every score ends with what is not judged yet
@@ -66,6 +68,8 @@ The content families (`content.blood`) are every material, particle system, soun
 What only phones, headsets, the editor or a developer's view uses is left out, with its reason.
 An entry is present when a comment of shipped client code cites the stock function (`@derived Class::Function`) or shader, or the code names the call or value: cite what you port. A piece of content is present when the client's code names every kind of part in it.
 Present is never proven: an entry is exact only when every answer ARK's own function gave equals ours (`bash tools/client-answers.sh`, then `match`).
+`bash tools/client-list.sh` does both and names only the entries your change moved against trunk: newly there, newly exact or lost.
+Trunk is marked after every merge (`server-list.yml`): the totals and the marks are on the `client-list` branch.
 `build` names every function our code cites that the list lacks: then the list is too short.
 
 ## Recording the real game

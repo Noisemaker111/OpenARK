@@ -1,0 +1,77 @@
+/// Using an item and wearing it down, by what its class says.
+namespace blood_ark_server
+
+/// A server on the game's files with one survivor on dry land and nobody connected.
+priv fn lone_survivor(name: str) -> ArkServer needs { std.sys.Env, std.sys.Fs } {
+    let srv = ArkServer.new(name, "TheIsland", 17797u16, WorldActor.SoA.with_capacity(0u64))
+    srv.on_fixture = true
+    srv.load_cooked_content("")
+    let pst = srv.species_stats.get_stats(SPECIES_PLAYER)
+    srv.actors.push(WorldActor {
+        actor_id: 1u32, px: 500.0f32, py: 600.0f32, pz: 9000.0f32, vx: 0.0f32, vy: 0.0f32, vz: 0.0f32,
+        ax: 0.0f32, ay: 0.0f32, az: 0.0f32, yaw: 90.0f32, stamina: pst.max_stamina, max_stamina: pst.max_stamina,
+        health: pst.max_health, max_health: pst.max_health, max_walk_speed: MAX_WALK_SPEED, floor_z: 9000.0f32, water_z: -200.0f32,
+        ai_phase: 0u32, mode: MODE_WALKING, flags: FLAG_NONE, exhausted: 0u8, kind: KIND_PLAYER,
+    })
+    srv.gameplay.push(make_actor_gameplay_row(pst, 500.0f32, 600.0f32, 9000.0f32, 1i32, true, 1u32))
+    srv.inventories.push(ActorInventory.new(0u64, NetworkGuid.invalid(), pst.max_weight))
+    srv.metadata.push(ActorMetadata.player("User", 76561198000000043u64, "Tribe of User"))
+    srv
+}
+
+priv fn given(mut srv: ArkServer, kind: u16, count: u32) -> InventoryItem {
+    let (id, _, _) = srv.inventories[0].add_item(kind, count, -1i32)
+    srv.inventories[0].items[srv.inventories[0].find_by_id(id) ?? 0u64]
+}
+
+@tag("game-files")
+test "an item is used only where, when and by whom its class lets it be" {
+    provide { std.sys.Host } {
+        let srv = lone_survivor("Uses")
+        let meat = given(mut srv, ITEM_COOKED_MEAT, 5u32)
+        srv.gameplay.food[0] = srv.gameplay.max_food[0]
+        srv.actors.health[0] = srv.actors.max_health[0]
+        let room = srv.can_use_item(0u64, meat, false)
+        srv.gameplay.food[0] = srv.gameplay.max_food[0] * 0.5f32
+        assert srv.can_use_item(0u64, meat, false)
+        // Eating with nothing to fill is refused unless the class says it may go over.
+        let list = srv.item_settings(ITEM_COOKED_MEAT).list("UseItemAddCharacterStatusValues")
+        let over = for k in 0..list.len() { if list[k].field("bDontRequireLessThanMaxToUse").as_flag() { break true } } else { false }
+        assert room == over
+        // The wait between uses is the class's, and someone else's hand in the bag does not wait.
+        let s = srv.item_settings(ITEM_COOKED_MEAT)
+        assert s.number("MinimumUseInterval") > 0.0f32
+        srv.note_item_use(0u64, s)
+        assert !srv.can_use_item(0u64, meat, false) && srv.can_use_item(0u64, meat, true)
+        srv.tick_count += (s.number("MinimumUseInterval") * 30.0f32).to_u64() + 2u64
+        assert srv.can_use_item(0u64, meat, false)
+        srv.gameplay.is_dead[0] = 1u8
+        srv.actors.mode[0] = MODE_FALLING
+        let falling = srv.can_use_item(0u64, meat, false)
+        srv.gameplay.is_dead[0] = 0u8
+        assert falling && !srv.can_use_item(0u64, meat, false)
+    }
+}
+
+@tag("game-files")
+test "wear counts by the class, stops at nothing and breaks the thing once" {
+    provide { std.sys.Host } {
+        let srv = lone_survivor("Wear")
+        let pick = given(mut srv, ITEM_STONE_PICK, 1u32)
+        let full = pick.durability
+        assert full > 10.0f32
+        srv.inventories[0].equipped_item_id = .Some(pick.id)
+        assert srv.wear_item(0u64, pick.id, -10.0f32)
+        let share = srv.item_settings(ITEM_STONE_PICK).number("DurabilityDecreaseMultiplier")
+        assert std.f32.abs(srv.inventories[0].items[0].durability - (full - 10.0f32 * share)) < 0.01f32
+        assert srv.wear_item(0u64, pick.id, 100000.0f32)
+        assert srv.inventories[0].items[0].durability == srv.item_guids.full_durability(ITEM_STONE_PICK, pick.roll)
+        assert !srv.wear_item(0u64, pick.id, 1.0f32)
+        assert srv.wear_item(0u64, pick.id, -100000.0f32)
+        assert srv.inventories[0].items.len() == 1u64 && srv.inventories[0].items[0].durability == 0.0f32
+        assert srv.inventories[0].equipped_item_id == .None
+        // A stack of wood has no durability to lose.
+        let wood = given(mut srv, ITEM_WOOD, 10u32)
+        assert !srv.wear_item(0u64, wood.id, -1.0f32)
+    }
+}

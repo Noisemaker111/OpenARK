@@ -366,7 +366,7 @@ priv fn lerp_f32(a: f32, b: f32, t: f32) -> f32 {
 }
 
 /// Parses a UE 4.5 `UCurveLinearColor` `.uasset` (`FloatCurves[0..2].Keys[]` of `FRichCurveKey`, 28B each)
-/// and linearly evaluates `(r, g, b)` at parameter `t` (sun elevation `sin(elev)` in `[-1..1]`).
+/// and evaluates `(r, g, b)` at parameter `t` (sun elevation `sin(elev)` in `[-1..1]`).
 /// @derived UCurveLinearColor Engine/Content/EngineSky/C_Sky_Zenith_Color.uasset
 pub fn eval_curve_linear_color_uasset(raw: [u8], t: f32) -> Option<(f32, f32, f32)> {
     let .Ok(pkg) = try parse_package(raw) else { return .None }
@@ -402,8 +402,7 @@ pub fn eval_curve_linear_color_uasset(raw: [u8], t: f32) -> Option<(f32, f32, f3
             if str_eq_nocase(pname, "FloatCurves") && str_eq_nocase(kind, "StructProperty") && slot >= 0i32 && slot < 3i32 && psz >= 8i32 {
                 // Inside FRichCurve: find `Keys` ArrayProperty of RichCurveKey structs
                 let cr = Reader.at(p0, p0 + psz.to_u64())
-                let ts = Vec.new<f32>()
-                let vs = Vec.new<f32>()
+                let keys = Vec.new<RichKey>()
                 loop () {
                     if cr.remaining() < 8u64 { break }
                     let sni = cr.i32(d) catch { Ue4Error { .. } => break }
@@ -432,7 +431,7 @@ pub fn eval_curve_linear_color_uasset(raw: [u8], t: f32) -> Option<(f32, f32, f3
                             for _ in 0..kcnt {
                                 if kr.remaining() >= 8u64 {
                                     // Peek if tagged struct (name idx points to InterpMode/Time)
-                                    let kt = 0.0f32; let kv = 0.0f32
+                                    let key = RichKey { t: 0.0f32, v: 0.0f32 }
                                     let found_t = false; let found_v = false
                                     let is_tagged = false
                                     let save_pos = kr.pos
@@ -462,44 +461,37 @@ pub fn eval_curve_linear_color_uasset(raw: [u8], t: f32) -> Option<(f32, f32, f3
                                             let fp0 = kr.pos
                                             if fpsz > 0i32 { kr.skip(fpsz.to_u64()) catch { Ue4Error { .. } => break } }
                                             if str_eq_nocase(fpname, "Time") && fpsz >= 4i32 {
-                                                kt = std.f32.from_bits(std.bytes.load_u32_le(d, fp0)); found_t = true
+                                                key.t = std.f32.from_bits(std.bytes.load_u32_le(d, fp0)); found_t = true
                                             } else if str_eq_nocase(fpname, "Value") && fpsz >= 4i32 {
-                                                kv = std.f32.from_bits(std.bytes.load_u32_le(d, fp0)); found_v = true
+                                                key.v = std.f32.from_bits(std.bytes.load_u32_le(d, fp0)); found_v = true
+                                            } else if str_eq_nocase(fpname, "ArriveTangent") && fpsz >= 4i32 {
+                                                key.arrive = std.f32.from_bits(std.bytes.load_u32_le(d, fp0))
+                                            } else if str_eq_nocase(fpname, "LeaveTangent") && fpsz >= 4i32 {
+                                                key.leave = std.f32.from_bits(std.bytes.load_u32_le(d, fp0))
+                                            } else if str_eq_nocase(fpname, "InterpMode") && fpsz == 8i32 {
+                                                key.mode = rich_curve_mode(pkg.resolve_name(std.bytes.load_i32_le(d, fp0), std.bytes.load_i32_le(d, fp0 + 4u64)) catch { Ue4Error { .. } => "RCIM_Linear" })
                                             }
                                             continue()
                                         }
                                     } else if kr.remaining() >= 27u64 {
                                         // Raw packed UE4.5 FRichCurveKey (27B): u8 Interp, u8 TMode, u8 TWMode, f32 Time, f32 Value, 4xf32 tangents/weights
                                         let _ = save_pos
-                                        kt = std.f32.from_bits(std.bytes.load_u32_le(d, kr.pos + 3u64))
-                                        kv = std.f32.from_bits(std.bytes.load_u32_le(d, kr.pos + 7u64))
+                                        key.mode = d[kr.pos]
+                                        key.t = std.f32.from_bits(std.bytes.load_u32_le(d, kr.pos + 3u64))
+                                        key.v = std.f32.from_bits(std.bytes.load_u32_le(d, kr.pos + 7u64))
+                                        key.arrive = std.f32.from_bits(std.bytes.load_u32_le(d, kr.pos + 11u64))
+                                        key.leave = std.f32.from_bits(std.bytes.load_u32_le(d, kr.pos + 19u64))
                                         found_t = true; found_v = true
                                         kr.skip(27u64) catch { Ue4Error { .. } => break }
                                     }
-                                    if found_t && found_v { ts.push(kt); vs.push(kv) }
+                                    if found_t && found_v { keys.push(key) }
                                 }
                             }
                         }
                     }
                     continue()
                 }
-                if !ts.is_empty() {
-                    let v = if t <= ts[0] {
-                        vs[0]
-                    } else if t >= ts[ts.len() - 1u64] {
-                        vs[vs.len() - 1u64]
-                    } else {
-                        let out_v = vs[0]
-                        for ki in 0..(ts.len() - 1u64) {
-                            if t >= ts[ki] && t <= ts[ki + 1u64] {
-                                let dt = ts[ki + 1u64] - ts[ki]
-                                let u = if dt > 1.0e-5f32 { (t - ts[ki]) / dt } else { 0.0f32 }
-                                out_v = vs[ki] + (vs[ki + 1u64] - vs[ki]) * u
-                                break
-                            }
-                        }
-                        out_v
-                    }
+                if eval_rich_curve(keys.view_of(), t) is .Some(v) {
                     ch_vals[slot.to_u64()] = v
                     got_ch[slot.to_u64()] = true
                 }

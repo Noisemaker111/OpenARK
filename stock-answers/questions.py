@@ -69,3 +69,4 @@ class Rows:
                 self.missed.append(((self.subject, 0), f"! {name}\t{why}"))
             self.a.rolls[:] = []
             self.a.release(mark)
+            self.a.layouts.save()

@@ -69,11 +69,12 @@ fn native_net_fields(class: str) -> u32 {
 
 /// The three calls every client gets about a new piece. The class's field count sizes the index.
 /// @derived ShooterGameServer.pdb FClassNetCacheMgr::GetClassNetCache (0x01f87200) PrimalStructure ClientUpdateLinkedStructures 48, MultiSetPickupAllowedBeforeNetworkTime 54, NetDoSpawnEffects 55
-priv fn piece_net_cache(fields: u32) -> ClassNetCache {
+fn piece_net_cache(fields: u32) -> ClassNetCache {
     let c = ClassNetCache.new("PrimalStructure", 39u32, fields)
     c.add_rpc(48u32, "ClientUpdateLinkedStructures", 0x00024CC0u32, [RpcParamDef { name: "NewLinkedStructures", ty: .DynamicArray { elem: .UInt32 } }])
     c.add_rpc(54u32, "MultiSetPickupAllowedBeforeNetworkTime", 0x00024CC0u32, [RpcParamDef { name: "NewTime", ty: .Double }])
     c.add_rpc(55u32, "NetDoSpawnEffects", 0x00024CC0u32, Vec.new<RpcParamDef>())
+    c.add_rpc(93u32, "NetSetContainerActive", 0x00024CC0u32, [RpcParamDef { name: "bSetActive", ty: .Bool }, RpcParamDef { name: "NetReplicatedFuelItemClass", ty: .Object }, RpcParamDef { name: "NetReplicatedFuelItemColorIndex", ty: .Int16 }])
     c
 }
 
@@ -105,7 +106,7 @@ fn ArkServer.piece_built(mut srv: ArkServer, si: u64, snapped: bool) needs { std
     let id = srv.structures.structures[si].structure_id
     let package = srv.structure_package(srv.structures.structures[si].kind)
     if srv.structures.structures[si].inventory.is_some() {
-        if read_cooked_class_bool(roots.clone(), package.clone(), "bAutoActivateContainer") ?? false { srv.structures.structures[si].processor.active = true }
+        if read_cooked_class_bool(roots.clone(), package.clone(), "bAutoActivateContainer") ?? false { srv.set_container_active(si, true) }
         if srv.structure_scripts.locking.contains(srv.structures.structures[si].kind) { srv.structures.structures[si].locked = true }
     }
     if snapped {
@@ -154,7 +155,7 @@ fn ArkServer.piece_news(mut srv: ArkServer, id: u32, effects: bool, until: Optio
 
 /// The slot in which client `pi` has the piece `id`.
 /// @derived ShooterGameServer.pdb UNetConnection::ActorChannels
-priv fn ArkServer.piece_slot(srv: ArkServer, pi: u64, id: u32) -> Option<u64> {
+fn ArkServer.piece_slot(srv: ArkServer, pi: u64, id: u32) -> Option<u64> {
     for k in 0..srv.peers[pi].structure_indices.len() {
         let si = srv.peers[pi].structure_indices[k]
         if si != NO_ACTOR && si < srv.structures.structures.len() && srv.structures.structures[si].structure_id == id { return .Some(k) }
@@ -187,7 +188,7 @@ fn ArkServer.tell_piece_news(mut srv: ArkServer, pi: u64) {
 
 /// A piece's call goes out on its own channel; one asleep has none, so the player's controller carries it.
 /// @derived ShooterGameServer.pdb UIpNetDriver::ProcessRemoteFunction (0x02432970) DormantActors, PlayerController
-priv fn ArkServer.send_piece_rpc(mut srv: ArkServer, pi: u64, k: u64, calls: ClassNetCache, name: str, args: Vec<RepPropValue>) {
+fn ArkServer.send_piece_rpc(mut srv: ArkServer, pi: u64, k: u64, calls: ClassNetCache, name: str, args: Vec<RepPropValue>) {
     let guid = srv.peers[pi].structure_guids[k]
     let built: Option<(Bunch, Vec<NetworkGuid>)> = try {
         if srv.peers[pi].view.structure_sleep.asleep[k] {

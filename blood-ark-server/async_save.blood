@@ -223,6 +223,7 @@ priv fn clone_placed_structure(s: PlacedStructure) -> PlacedStructure {
         crop: s.crop,
         new_links: s.new_links.clone(),
         processor: s.processor,
+        carries: s.carries,
     }
 }
 
@@ -339,6 +340,8 @@ priv fn clone_actor_gameplay_soa(src: ActorGameplay.SoA) -> ActorGameplay.SoA {
             gave_items: src.gave_items[i],
             shared: src.shared[i],
             stasis: src.stasis[i],
+            still_for: src.still_for[i],
+            seat: src.seat[i],
             aggro_range: src.aggro_range[i],
             attack_range: src.attack_range[i],
             follow_stop_dist: src.follow_stop_dist[i],
@@ -353,6 +356,7 @@ priv fn clone_actor_gameplay_soa(src: ActorGameplay.SoA) -> ActorGameplay.SoA {
             startled: src.startled[i],
             poop_in: src.poop_in[i],
             stance: src.stance[i],
+            posture: src.posture[i],
             follow_level: src.follow_level[i],
             passive_flee: src.passive_flee[i],
             tame_flags: src.tame_flags[i],
@@ -373,8 +377,14 @@ priv fn clone_actor_gameplay_soa(src: ActorGameplay.SoA) -> ActorGameplay.SoA {
             ai_state_timer: src.ai_state_timer[i],
             attack_cooldown: src.attack_cooldown[i],
             alt_attack_cooldown: src.alt_attack_cooldown[i],
+            since_hurt: src.since_hurt[i],
             imprint_ride: src.imprint_ride[i],
             cast_slot: src.cast_slot[i],
+            picked: src.picked[i],
+            held_by_attack: src.held_by_attack[i],
+            health_was: src.health_was[i],
+            unhurt: src.unhurt[i],
+            bite: src.bite[i],
             cast_left: src.cast_left[i],
             fly_cap: src.fly_cap[i],
             flight: src.flight[i],
@@ -402,6 +412,8 @@ priv fn clone_actor_gameplay_soa(src: ActorGameplay.SoA) -> ActorGameplay.SoA {
             rest: src.rest[i],
             bp_pending: src.bp_pending[i],
             bp_attacker: src.bp_attacker[i],
+            killed_by: src.killed_by[i],
+            kill_settled: src.kill_settled[i],
             saddle_item_id1: src.saddle_item_id1[i],
             saddle_item_id2: src.saddle_item_id2[i],
             ride: src.ride[i],
@@ -428,6 +440,7 @@ fn ArkServer.actors_as_saved(srv: ArkServer) -> WorldActor.SoA {
         if i >= srv.gameplay.len() || actors.kind[i] == KIND_PLAYER { continue }
         if actors.mode[i] != MODE_WALKING && actors.mode[i] != MODE_FALLING { continue }
         actors.pz[i] += character_collision_shape(srv.character_shapes, srv.gameplay.species_id[i]).half_height
+        if actors.mode[i] == MODE_WALKING { actors.pz[i] += CHARACTER_FLOOR_DIST }
     }
     actors
 }
@@ -443,7 +456,7 @@ test "a save holds a walking creature at its capsule's centre and everything els
     srv.actors.mode[1] = MODE_SWIMMING
     let half = character_collision_shape(srv.character_shapes, srv.gameplay.species_id[0]).half_height
     let saved = srv.actors_as_saved()
-    assert half > 0.0f32 && saved.pz[0] == 100.0f32 + half && saved.pz[1] == 100.0f32 && srv.actors.pz[0] == 100.0f32
+    assert half > 0.0f32 && saved.pz[0] == 100.0f32 + half + CHARACTER_FLOOR_DIST && saved.pz[1] == 100.0f32 && srv.actors.pz[0] == 100.0f32
     }
 }
 

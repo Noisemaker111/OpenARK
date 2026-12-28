@@ -139,6 +139,12 @@ pub struct ArkServer {
     /// The largest `stasis_radius` any creature has been given.
     pub widest_stasis: f32
     pub consumption: Consumption
+    /// The settings of every class something asked about (`class_settings.blood`).
+    pub class_book: ClassBook
+    /// When each inventory last had an item of a class used, for the wait until the next (`item_use.blood`).
+    pub item_uses: Map<str, f64>
+    /// When each item that wears with time last lost some (`item_wear.blood`).
+    pub worn_at: Map<ItemNetId, f64>
     pub food_buffs: FoodBuffs
     pub admin: AdminState
     pub cryo: CryoWorld
@@ -183,6 +189,8 @@ pub struct ArkServer {
     pub game_facts: GameStateFacts
     pub game_rules: Vec<GameRule>
     pub shutdown_requested: bool
+    /// What survivors' games said to the mods since the last tick, by peer.
+    pub mod_lines: Vec<(u64, str)>
     pub dynamic_config_path: str
     pub world_save: Option<ArkSave>
     pub save_file_path: str
@@ -292,6 +300,8 @@ pub struct ArkServer {
     /// The owner's settings files, as the mods' scripts look options up in them.
     pub script_settings: blood_ark_bpvm.IniConfigState
     pub devices: Vec<DeviceSpec>
+    /// The least charge at which an item kind counts as a battery class, once asked (`container_switch.blood`).
+    pub battery_floors: Map<str, Option<f32>>
     /// Cooked `SpoilingTime`/`SpoilingItem` per item and the multipliers of each inventory owner.
     pub spoil_book: SpoilBook
     pub structure_spoil: Vec<SpoilProfile>
@@ -456,6 +466,9 @@ pub fn ArkServer.new(
         last_played: Vec.new<(u64, u64)>(),
         widest_stasis: 0.0f32,
         consumption: Consumption.empty(),
+        class_book: ClassBook.new(),
+        item_uses: Map.new(),
+        worn_at: Map.new(),
         food_buffs: FoodBuffs.empty(),
         admin: AdminState.empty(),
         cryo: CryoWorld.new(),
@@ -487,6 +500,7 @@ pub fn ArkServer.new(
         game_facts: GameStateFacts.empty(),
         game_rules: stock_game_rules(),
         shutdown_requested: false,
+        mod_lines: Vec.new<(u64, str)>(),
         dynamic_config_path: "",
         world_save: .None,
         save_file_path: "",
@@ -582,6 +596,7 @@ pub fn ArkServer.new(
         structure_scripts: StructureScripts.empty(),
         script_settings: blood_ark_bpvm.IniConfigState.new(),
         devices: Vec.new<DeviceSpec>(),
+        battery_floors: Map.new<str, Option<f32>>(),
         spoil_book: SpoilBook.empty(),
         structure_spoil: Vec.new<SpoilProfile>(),
         species_spoil: Vec.new<SpoilProfile>(),
@@ -999,8 +1014,10 @@ pub fn ArkServer.step_simulation_tick(mut srv: ArkServer, dt: f32) -> AiTickCoun
         }
     }
     srv.mark_watched_creatures()
+    srv.step_script_targets()
     let cnt = step_ai_and_status_tick(mut srv.actors, mut srv.gameplay, srv.collision, srv.character_shapes, dt, srv.tick_count, srv.multipliers, srv.played_survivors())
     srv.step_trampling(dt)
+    cnt.attacks_landed += srv.step_bites(dt, srv.tick_count)
     srv.drag_tick()
     srv.step_charges(dt)
     srv.step_corpses()
@@ -1024,6 +1041,7 @@ pub fn ArkServer.step_simulation_tick(mut srv: ArkServer, dt: f32) -> AiTickCoun
     srv.step_power_grid(dt)
     srv.step_farm_timer()
     srv.step_wild_spawner()
+    srv.seat_woken_creatures(dt)
     srv.step_craft_queues(dt.to_f64())
     srv.step_inventory_refresh()
     if srv.explorer_notes.player_progress.len() > 0u64 {
@@ -1067,29 +1085,19 @@ pub fn ArkServer.step_simulation_tick(mut srv: ArkServer, dt: f32) -> AiTickCoun
                 drain_consumed_tame_food_from_inv(mut srv.inventories[i], mut srv.gameplay, i, srv.dino_rules)
                 srv.sync_remote_inventory_quantities(i, before_ids)
             }
-            if srv.gameplay.is_tamed[i] != 0u8 && i < srv.metadata.len() && srv.metadata[i].tamer_string.is_empty() {
-                let owner_i = srv.gameplay.owner_actor_idx[i]
-                let tamer_nm = if owner_i >= 0i32 && owner_i.to_u64() < srv.metadata.len() && !srv.metadata[owner_i.to_u64()].player_name.is_empty() {
-                    srv.metadata[owner_i.to_u64()].player_name.clone()
-                } else {
-                    "Survivor"
-                }
-                let tribe_nm = if owner_i >= 0i32 && owner_i.to_u64() < srv.metadata.len() && !srv.metadata[owner_i.to_u64()].tribe_name.is_empty() {
-                    srv.metadata[owner_i.to_u64()].tribe_name.clone()
-                } else {
-                    "Tribe of $tamer_nm"
-                }
-                srv.metadata[i].tamer_string = move tamer_nm
-                srv.metadata[i].tribe_name = move tribe_nm
-            }
+            srv.name_tamer(i)
             if srv.gameplay.is_tamed[i] != 0u8 && srv.gameplay.taming_team_id[i] > 0i32 && cnt.tames_completed > 0u32 {
                 srv.tell_tamed(i)
+                srv.keep_base_maximums(i)
+                srv.tell_tame_maximums(i)
                 srv.gameplay.taming_team_id[i] = 0i32
             }
         }
         srv.total_tames_completed += cnt.tames_completed.to_u64()
     }
     srv.step_bp_damage()
+    srv.settle_kills()
+    srv.step_survivor_experience(dt)
     cnt
 }
 

@@ -350,7 +350,7 @@ priv fn rcon_split_first_word(s: str) -> (str, str) {
     (head, tail)
 }
 
-/// `GiveExpToPlayer <player id or SteamID> <amount>`: the experience goes to the survivor, no server multiplier.
+/// `GiveExpToPlayer <player id or SteamID> <amount> [from tribe] [keep to them]`: earned like any other experience, multipliers included.
 /// @derived ShooterGameServer.pdb UShooterCheatManager::GiveExpToPlayer (FindPlayerControllerFromPlayerID, AShooterPlayerController::AddExperience)
 priv fn ArkServer.rcon_give_exp(mut srv: ArkServer, rest: str) -> str {
     let tokens = Vec.new<str>()
@@ -369,8 +369,8 @@ priv fn ArkServer.rcon_give_exp(mut srv: ArkServer, rest: str) -> str {
         if srv.player_id(pi).to_u64() != id && srv.peers[pi].handshake.steam_id != id { continue }
         let .Some(ai) = srv.peers[pi].player_actor_idx else { break }
         if ai >= srv.gameplay.len() { break }
-        srv.gameplay.xp[ai] = srv.gameplay.xp[ai] + amount.to_f32()
-        srv.peers[pi].profile_xp = srv.gameplay.xp[ai]
+        let shared = for k in 2u64..std.num.min(tokens.len(), 4u64) { let w = ascii_lower_str(tokens[k]); if w == "1" || w == "true" { break false } } else { true }
+        let _ = srv.add_experience(ai, amount.to_f32(), shared, .Generic)
         srv.not_1to1("giveexp-no-direct-message", "stock also tells the player 'Server admin gave you N exp'")
         return "Admin gave $amount exp to $id"
     }
@@ -780,7 +780,28 @@ pub fn execute_rcon_command(
         return "Gave ${clamped_qty}x ${srv.item_guids.name_of(kind)} to $given_to player(s)"
     }
 
-    if verb == "summon" {
+    // Anything a mod may ask this server, asked by its admin: `ask get|creature:12|TamedName`.
+    if verb == "ask" {
+        // The newest creature whose class has `Raptor` in its name: `ask newest|Raptor`.
+        if rest.starts_with("newest|") {
+            let part = rest[7u64..rest.len()].lower()
+            for back in 0..srv.metadata.len() {
+                let i = srv.metadata.len() - 1u64 - back
+                if srv.is_creature(i) && srv.metadata[i].class_name.lower().contains(part) { return "${srv.dino_key(i)}" }
+            }
+            return "no: there is no $part here"
+        }
+        let said = match srv.answer_mod(ModPlace { boot: "", folder: "" }, rest.split("|")) {
+            .Ok(words) => std.text.join(words, " | ")
+            .Err(why) => "no: $why"
+        }
+        // An empty line is never sent, and a list of nothing is an answer.
+        if said.is_empty() { return "nothing" }
+        // One console line carries no more to a client.
+        return if said.len() > 30_000u64 { "no: the answer is ${said.len()} letters long; ask for less" } else { said }
+    }
+
+    if verb == "summon" || verb == "summontamed" {
         if rest.is_empty() {
             return "Usage: Summon <dino_class>"
         }
@@ -802,6 +823,7 @@ pub fn execute_rcon_command(
         let gz = srv.collision.ground_z_at(spawn_x, spawn_y, 50_000.0f32, 0.0f32)
         let level = srv.roll_wild_level(sp_id)
         let aid = srv.spawn_wild_dino(sp_id, Vec3.new(spawn_x, spawn_y, gz), -200.0f32, level, 0.0f32) + 1u64
+        if verb == "summontamed" { srv.summon_tamed(aid - 1u64) }
         return "Summoned ${st.class_name} (actor_id=$aid)"
     }
 

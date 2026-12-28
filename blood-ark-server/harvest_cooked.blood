@@ -903,7 +903,7 @@ pub fn ArkServer.take_harvest(mut srv: ArkServer, pi: u64, ai: u64, gain: Harves
     for i in 0..gain.items.len() {
         srv.grant_item(pi, ai, gain.items[i].0, gain.items[i].1, true)
     }
-    if gain.xp > 0.0f32 { let _ = srv.award_player_xp(pi, ai, gain.xp) }
+    if gain.xp > 0.0f32 { let _ = srv.add_experience(ai, gain.xp, true, .Harvest) }
     if gain.self_damage > 0.0f32 && ai < srv.actors.len() {
         let left = srv.actors.health[ai] - gain.self_damage
         srv.actors.health[ai] = if left < 1.0f32 { 1.0f32 } else { left }

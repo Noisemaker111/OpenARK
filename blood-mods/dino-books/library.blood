@@ -1,0 +1,53 @@
+/// Dino Books as the game loads it: opened, told what happens, and closed (docs/blood-mods.md).
+namespace dino_books
+
+/// This build speaks the first version of the words between a mod and its game.
+@export("mod_v1")
+pub fn mod_v1() -> u64 { 1 }
+
+/// Nothing of a run is worth handing to the next build: what matters is on disk, and a cast lasts under a second.
+@export("mod_open")
+pub fn mod_open(_kept: [u8]) -> u64 { provide { std.Unsafe } { std.hot.box_new<Server>(Server.new()) } }
+
+@export("mod_tell")
+pub fn mod_tell(me: u64, ask: u64, host: u64, event: [u8]) {
+    provide { std.sys.Host } { provide { std.Unsafe } { provide { blood_mod.Door } {
+        let g = blood_mod.Game.behind(ask, host)
+        let words = blood_mod.unpack_words(event) ?? Vec.new<str>()
+        let s = std.hot.box_take<Server>(me)
+        let place = place_of(mut s, g)
+        provide { FolderShelf(shelf_root(place.own, place.shared, s.settings)), GamePack(g) } { hear(mut s, g, place, words) }
+        std.hot.box_put<Server>(me, move s)
+    } } }
+}
+
+@export("mod_keep")
+pub fn mod_keep(_me: u64, mut _kept: [u8]) -> u64 { 0 }
+
+@export("mod_close")
+pub fn mod_close(me: u64) { provide { std.Unsafe } { let _ = std.hot.box_into_inner<Server>(me) } }
+
+/// Where this server is: its map, its process, its own folder and the one its cluster shares.
+priv struct Place { map: str, boot: str, own: str, shared: str }
+
+/// Asked on every event, for the settings may have been saved since. A game that does not say has no map.
+priv fn place_of(mut s: Server, g: blood_mod.Game) -> Place needs { blood_mod.Door, std.sys.Fs, std.sys.Stdio } {
+    try {
+        let said = g.ask(["place"])?
+        if said.len() != 4 { fail blood_mod.No { why: "the game does not say where it is" } }
+        s.reread(g, said[2])?
+        Place { map: said[0].clone(), boot: said[1].clone(), own: said[2].clone(), shared: said[3].clone() }
+    } catch { blood_mod.No { why } => {
+        std.sys.Stdio.eprintln("dino books: $why")
+        Place { map: "", boot: "", own: "", shared: "" }
+    } }
+}
+
+/// `tick`, or `say <player> <line>`: everything a server tells it.
+priv fn hear(mut s: Server, g: blood_mod.Game, place: Place, event: [str]) needs { blood_mod.Door, Pack, Shelf, std.sys.Stdio } {
+    if event.len() == 0 || place.map.is_empty() { return }
+    try {
+        if event[0] == "tick" { s.tick(g, place.map, place.boot)? }
+        else if event[0] == "say" && event.len() == 3 { s.said(g, whole(event[1]), event[2])? }
+    } catch { blood_mod.No { why } => std.sys.Stdio.eprintln("dino books: $why") }
+}

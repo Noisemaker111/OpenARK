@@ -377,6 +377,7 @@ fn ArkServer.step_structure_processors(mut srv: ArkServer, seconds: f64) needs {
             let guid = srv.structures.structures[si].inv_guid
             srv.refresh_container_viewers(guid, .None)
         }
+        srv.container_switched(si, was_active)
         if srv.structures.structures[si].processor.has_fuel != had_fuel { srv.multicast_structure_flag(si, "bHasFuel") }
     }
 }
@@ -434,7 +435,7 @@ fn ArkServer.harvest_beach_or_foliage_for_peer(
             srv.grant_player_item_and_replicate(pi, ai, ITEM_STONE, 2u32)
             srv.log_net("[net-harvest] pi=$pi beach_forage Narcoberryx3 Fiberx6 Stonex2")
         }
-        let _ = srv.award_player_xp(pi, ai, 3.0f32)
+        let _ = srv.add_experience(ai, 3.0f32, true, .Harvest)
     }
     let _ = srv.send_char_rpc(pi, "ClientPlayHarvestAnim", Vec.new<RepPropValue>())
     let _ = srv.send_weapon_rpc(pi, "PlayUseHarvestAnimation", Vec.new<RepPropValue>())

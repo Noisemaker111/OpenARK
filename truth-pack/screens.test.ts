@@ -1,5 +1,5 @@
 import { expect, test } from "bun:test";
-import { screenFeatures, type Element } from "./screens.ts";
+import { placeFeatures, screenFeatures, type Element, type Places } from "./screens.ts";
 
 const stock: Record<string, Element[]> = {
   "ShooterGame/Content/UI/Hud.uasset": [
@@ -31,4 +31,22 @@ test("one wrong value is its own miss, and a missing or moved element is the scr
   const extra = copy();
   Object.values(extra)[0]!.push({ name: "Ours", kind: "Image", parent: "Root", values: {} });
   expect(missed(extra)).toEqual(["screens.Hud"]);
+});
+
+const HUD = "ShooterGame/Content/UI/Hud.uasset";
+const held: Record<string, Element[]> = { [HUD]: [["Root", "CanvasPanel", ""], ["Row", "HorizontalBox", "Root"], ["Health", "TextBlock", "Row"], ["Hidden", "TextBlock", "Row"], ["Folded", "VerticalBox", "Root"], ["Line", "TextBlock", "Folded"]].map(([name, kind, parent]) => ({ name: name!, kind: kind!, parent: parent!, values: {} })) };
+const places: Record<string, Places> = { [HUD]: { Root: [0, 0, 1920, 1080], Row: [100, 50, 300, 20], Health: [110, 50, 100, 20], Hidden: null, Folded: null, Line: null } };
+const misplaced = (ours: Places) => placeFeatures({ [HUD]: ours }, places, held).filter((f) => !f.pass).map((f) => f.id);
+
+test("a client that says no place matches none, and a panel ARK leaves out is not asked about", () => {
+  expect(placeFeatures({}, places, held).map((f) => [f.id, f.pass])).toEqual([["placed.Hud.the glass", false], ["placed.Hud.CanvasPanel", false], ["placed.Hud.HorizontalBox", false]]);
+});
+
+test("ARK's own places match, and a panel in the wrong place is one miss with all it holds moved along", () => {
+  expect(misplaced(places[HUD]!)).toEqual([]);
+  expect(misplaced({ ...places[HUD]!, Row: [130, 50, 300, 20], Health: [140, 50, 100, 20] })).toEqual(["placed.Hud.CanvasPanel"]);
+});
+
+test("the wrong size, the wrong place in its row, and showing what ARK leaves out are the row's miss", () => {
+  for (const wrong of [{ Health: [110, 50, 101, 20] }, { Health: [111, 50, 100, 20] }, { Health: [Number.NaN, 50, 100, 20] }, { Hidden: [210, 50, 100, 20] }]) expect(misplaced({ ...places[HUD]!, ...wrong })).toEqual(["placed.Hud.HorizontalBox"]);
 });

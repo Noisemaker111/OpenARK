@@ -274,9 +274,7 @@ fn ArkServer.spend_round(mut srv: ArkServer, pi: u64, ai: u64) -> Option<u64> ne
     srv.inventories[ai].items[slot].clip.rounds = rounds
     let _ = srv.send_char_rpc(pi, "NetSimulatedForceUpdateAimedActors", [RepPropValue.Float { v: 0.0f32 }])
     if item_uses_stats(item.kind) {
-        let left = std.f32.max(item.durability - s.durability_per_shot, 0.0f32)
-        srv.inventories[ai].items[slot].durability = left
-        let _ = srv.send_pc_rpc(pi, "ClientUpdateItemDurability", [RepPropValue.Object { v: srv.peers[pi].inv_comp_guid }, item.id.to_prop_value(), .Float { v: left }])
+        let _ = srv.wear_item(ai, item.id, -s.durability_per_shot)
     }
     if s.consume_on_use { srv.take_ammo(pi, ai, s.ammo_kind, 1u32) }
     srv.send_clip(pi, rounds, true)
@@ -343,7 +341,7 @@ fn ArkServer.ranged_damage(mut srv: ArkServer, ai: u64, p: u64) -> f32 {
 /// @derived ShooterGameServer.pdb APrimalCharacter::TakeDamage (torpor follows the damage dealt)
 fn ArkServer.ranged_hit(mut srv: ArkServer, ai: u64, victim: u64, p: u64, damage: f32) {
     let s = srv.ranged.profiles[p].stats
-    let damage = damage * srv.creature_damage_factor(victim, srv.ranged.profiles[p].structure.type_ancestry)
+    let damage = damage * srv.creature_damage_factor(victim, srv.ranged.profiles[p].structure.type_ancestry, .None)
     let hit = apply_final_damage(mut srv.actors, mut srv.gameplay, victim, ai.to_i32(), damage, damage * s.torpor_now)
     srv.total_weapon_hits += 1u64
     if s.hit_marker { srv.show_hit_marker(ai, victim) }
@@ -351,7 +349,6 @@ fn ArkServer.ranged_hit(mut srv: ArkServer, ai: u64, victim: u64, p: u64, damage
         let total = damage * s.torpor_later
         srv.ranged.torpor.push(PendingTorpor { victim, attacker: ai, per_sec: total / s.torpor_secs, left: total })
     }
-    if hit.killed { srv.credit_kill(ai, victim) }
     if srv.ranged.profiles[p].victim_buff is .Some(buff) && !hit.killed { srv.give_buff(victim, buff) }
 }
 
@@ -373,17 +370,6 @@ fn ArkServer.show_hit_marker(mut srv: ArkServer, ai: u64, victim: u64) {
 /// @derived FClassNetCache ShooterPlayerController field 238 PlayHitMarkerCharacter(bHitFriendlyTarget, HitMarkerSettings)
 pub fn add_hit_marker_rpc(mut c: ClassNetCache) {
     c.add_rpc(238u32, "PlayHitMarkerCharacter", 0x01020CC0u32, [RpcParamDef { name: "bHitFriendlyTarget", ty: .Bool }, RpcParamDef { name: "HitMarkerSettings", ty: .Struct { kind: .HitMarkerSettings } }])
-}
-
-/// @derived ShooterGameServer.pdb APrimalCharacter::Die (GetKillXP, then AddExperience on whoever is responsible)
-fn ArkServer.credit_kill(mut srv: ArkServer, ai: u64, victim: u64) {
-    srv.gameplay.tame_food_count[victim] = 2u32
-    for pi in 0..srv.peers.len() {
-        if srv.peers[pi].player_actor_idx == .Some(ai) {
-            let _ = srv.award_player_xp(pi, ai, srv.kill_experience(victim))
-            break
-        }
-    }
 }
 
 /// @derived ShooterGameServer.pdb APrimalStructure::TakeDamage (0x00943bb0), APrimalTargetableActor::AdjustDamage (0x00a6aa10)

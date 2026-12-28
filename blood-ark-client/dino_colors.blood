@@ -4,8 +4,8 @@
 /// `SeekFreeContent/PrimalEarth/CoreBlueprints/primalgamedata_bp.uasset`.
 namespace blood_ark_client
 
-/// Converts one linear `[0..1]` color channel to sRGB `[0..1]` for `apply_ark_colorize_mask`.
-/// @derived FLinearColor::ToFColor @ 0x142232040 (ShooterGame.pdb)
+/// Converts one linear `[0..1]` color channel to sRGB `[0..1]` for `apply_ark_colorize_mask`, whose texels the GPU decodes with this same
+/// curve. ARK's `FLinearColor::ToFColor` is another one (a plain 2.2 power): `umg_linear_to_srgb`.
 @budget(max_heap_allocs: 0)
 fn linear_to_srgb_ch(c: f32) -> f32 {
     let x = if c < 0.0f32 { 0.0f32 } else if c > 1.0f32 { 1.0f32 } else { c }

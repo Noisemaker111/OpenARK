@@ -1,0 +1,189 @@
+/// The world as ARK's own scripts see it: one script object for every creature and survivor a script asks about, of its
+/// real Blueprint class, with the controller its class names. What the server knows of a row is put on its object before a
+/// script runs, so a script reads the same creature the server moves.
+namespace blood_ark_server
+
+/// A creature or survivor as a script object.
+pub struct ScriptBody {
+    /// Its row in the world, and who it was then.
+    pub row: u64
+    pub key: u64
+    pub object: blood_ark_bpvm.ObjectId
+    pub controller: blood_ark_bpvm.ObjectId
+    /// Whether its own start script has run.
+    pub started: bool
+    pub waited: f32
+    /// The tick whose facts it holds.
+    pub shown: u64
+}
+
+/// @derived ShooterGameServer.pdb APrimalDinoCharacter DinoID1, DinoID2; a survivor and an unsaved creature have none
+fn ArkServer.script_key(srv: ArkServer, i: u64) -> u64 {
+    if srv.actors.kind[i] == KIND_PLAYER { return (1u64 << 63u32) | srv.actors.actor_id[i].to_u64() }
+    let key = srv.dino_key(i)
+    if key != 0u64 { key } else { (1u64 << 62u32) | srv.actors.actor_id[i].to_u64() }
+}
+
+/// Loads a Blueprint and everything its scripts name, once each.
+/// @derived ULinkerLoad::CreateImport, UObject::StaticLoadObject
+fn ServerBpRuntime.load_with_needs(mut rt: ServerBpRuntime, roots: ArkMapRoots, package: str) needs { std.sys.Fs } fails { BpRuntimeError } {
+    let todo: Vec<str> = [package.clone()]
+    let at = 0u64
+    while at < todo.len() {
+        let name = todo[at].clone()
+        at += 1u64
+        if !rt.asked_packages.insert(ascii_lower_str(name)) { continue }
+        let .Some(file) = resolve_game_uasset_path(roots, name) else { continue }
+        let raw = std.sys.Fs.read(file) catch { std.sys.IoError { .. } => fail bperr("cannot read '$file'") }
+        let loaded = rt.host.load_package(raw.view_of()) catch { blood_ark_bpvm.LoaderError { detail } => fail bperr("load_package '$file': $detail") }
+        if !rt.loaded_uassets.contains(file) { rt.loaded_uassets.push(file) }
+        for i in 0..loaded.super_packages.len() { todo.push(loaded.super_packages[i].clone()) }
+        for i in 0..loaded.dep_packages.len() { todo.push(loaded.dep_packages[i].clone()) }
+    }
+}
+
+/// The script object of row `i` as it is this tick, made when it has none yet.
+fn ArkServer.script_body(mut srv: ArkServer, mut rt: ServerBpRuntime, i: u64) -> u64 {
+    let key = srv.script_key(i)
+    let at = match srv.creature_scripts.by_key.lookup(key) {
+        .Some(known) => known
+        .None => srv.make_script_body(mut rt, i, key)
+    }
+    if srv.creature_scripts.bodies[at].shown != srv.tick_count || srv.creature_scripts.bodies[at].row != i {
+        srv.creature_scripts.bodies[at].row = i
+        srv.creature_scripts.bodies[at].shown = srv.tick_count
+        srv.show_creature(mut rt, at)
+    }
+    at
+}
+
+/// @derived ShooterGameServer.pdb UWorld::SpawnActor, APawn::SpawnDefaultController (AIControllerClass)
+priv fn ArkServer.make_script_body(mut srv: ArkServer, mut rt: ServerBpRuntime, i: u64, key: u64) -> u64 {
+    let slot = srv.gameplay.species_id[i].to_u64()
+    let (class, mind) = if srv.actors.kind[i] == KIND_PLAYER {
+        (class_name_of(SURVIVOR_PAWN), "ShooterPlayerController")
+    } else {
+        match srv.creature_scripts.species.get_view(slot) { .Some(kind) => (kind.class.clone(), kind.controller.clone()), .None => ("PrimalDinoCharacter", "PrimalDinoAIController") }
+    }
+    let object = rt.spawn_bp_actor(class, srv.dino_replicated_pos(i), .None)
+    let controller = rt.host.memory.spawn_object("Controller_$key", mind)
+    rt.host.controllers.insert(object.id, controller)
+    rt.host.pawns.insert(controller.id, object)
+    let _ = rt.host.memory.try_set_property(object, "MyCharacterStatusComponent", .Object(.Some(object)))
+    if srv.creature_scripts.saved.remove(key) is .Some(saved) {
+        for k in 0..saved.len() { let _ = rt.host.memory.try_set_property(object, saved[k].0, saved[k].1.clone()) }
+    }
+    let at = srv.creature_scripts.bodies.len()
+    srv.creature_scripts.bodies.push(ScriptBody { row: i, key, object, controller, started: false, waited: 0.0f32, shown: std.u64.MAX })
+    srv.creature_scripts.by_key.insert(key, at)
+    at
+}
+
+/// Tells the script how its creature is: where, how healthy, whose, and whether it has a target or a rider.
+/// @derived ShooterGameServer.pdb APrimalDinoCharacter, UPrimalCharacterStatusComponent CurrentStatusValues, MaxStatusValues
+priv fn ArkServer.show_creature(srv: ArkServer, mut rt: ServerBpRuntime, at: u64) {
+    let (ai, object, controller) = (srv.creature_scripts.bodies[at].row, srv.creature_scripts.bodies[at].object, srv.creature_scripts.bodies[at].controller)
+    let gp = srv.gameplay
+    let here = srv.dino_replicated_pos(ai)
+    let base = srv.species_stats.get_stats(gp.species_id[ai])
+    rt.host.set_actor_location(object, blood_ark_bpvm.Vec3.new(here.x, here.y, here.z))
+    let st = rt.host.take_or_init_status(object)
+    st.current_values[blood_ark_bpvm.STAT_HEALTH] = srv.actors.health[ai]
+    st.max_values[blood_ark_bpvm.STAT_HEALTH] = srv.actors.max_health[ai]
+    st.base_values[blood_ark_bpvm.STAT_HEALTH] = base.max_health
+    st.current_values[blood_ark_bpvm.STAT_FOOD] = gp.food[ai]
+    st.max_values[blood_ark_bpvm.STAT_FOOD] = gp.max_food[ai]
+    st.base_values[blood_ark_bpvm.STAT_FOOD] = base.max_food
+    st.current_values[blood_ark_bpvm.STAT_TORPIDITY] = gp.torpor[ai]
+    st.max_values[blood_ark_bpvm.STAT_TORPIDITY] = gp.max_torpor[ai]
+    st.is_tamed = gp.is_tamed[ai] != 0u8
+    st.unconscious = gp.unconscious[ai] != 0u8
+    rt.host.statuses.insert(object.id, move st)
+    let mind = blood_ark_bpvm.AiControllerState.new()
+    let hunted = gp.target_actor_idx[ai]
+    // One with no script object of its own still counts as somebody.
+    if hunted >= 0i32 && hunted.to_u64() < srv.actors.len() { mind.target = .Some(srv.known_body(hunted.to_u64()) ?? controller) }
+    for k in 0..AGGRO_SLOTS {
+        let e = gp.aggro[ai].entries[k]
+        if e.who < 0i32 || e.who.to_u64() >= srv.actors.len() { continue }
+        if srv.known_body(e.who.to_u64()) is .Some(who) { mind.aggro.push((who.id, e.factor)) }
+    }
+    rt.host.ai_controllers.insert(controller.id, move mind)
+    let facts: [(str, blood_ark_bpvm.Value); 6] = [
+        ("TargetingTeam", .Int(gp.targeting_team[ai])),
+        ("bHasRider", .Bool(gp.rider_actor_idx[ai] >= 0i32)),
+        ("bIsBaby", .Bool(gp.is_baby[ai] != 0u8)),
+        ("bIsDead", .Bool(gp.is_dead[ai] != 0u8)),
+        ("LastTookDamageTime", .Double(rt.host.world_time - gp.since_hurt[ai].to_f64())),
+        ("CurrentTameAffinity", .Float(gp.taming_affinity[ai])),
+    ]
+    for k in 0..facts.len() { let _ = rt.host.memory.try_set_property(object, facts[k].0, facts[k].1.clone()) }
+    // Only taming tells a controller its creature's team; a wild one keeps what its class says.
+    // @derived ShooterGameServer.pdb APrimalDinoCharacter::ChangeActorTeam (0x00677c90)
+    if gp.is_tamed[ai] != 0u8 { let _ = rt.host.memory.try_set_property(controller, "TargetingTeam", .Int(gp.targeting_team[ai])) }
+}
+
+fn ArkServer.known_body(srv: ArkServer, i: u64) -> Option<blood_ark_bpvm.ObjectId> {
+    let .Some(at) = srv.creature_scripts.by_key.lookup(srv.script_key(i)) else { return .None }
+    .Some(srv.creature_scripts.bodies[at].object)
+}
+
+/// Puts everyone awake where they stand this tick, for scripts that look around, and tells the time of day.
+/// @derived ShooterGameServer.pdb UWorld::OverlapMultiInternalOctree, ADayCycleManager CurrentTime
+fn ArkServer.place_script_bodies(mut srv: ArkServer, mut rt: ServerBpRuntime) {
+    if srv.creature_scripts.placed == srv.tick_count { return }
+    srv.creature_scripts.placed = srv.tick_count
+    let clock = rt.host.singleton_day_cycle
+    let _ = rt.host.memory.try_set_property(clock, "CurrentTime", .Float(srv.day_time_secs))
+    let _ = rt.host.memory.try_set_property(clock, "DayTimeStart", .Float(srv.day_clock.day_start))
+    let _ = rt.host.memory.try_set_property(clock, "DayTimeEnd", .Float(srv.day_clock.day_end))
+    for i in 0..srv.actors.len() {
+        if i >= srv.gameplay.len() || srv.gameplay.stasis[i] != 0u8 { continue }
+        if srv.known_body(i) is .Some(object) {
+            let here = srv.dino_replicated_pos(i)
+            rt.host.set_actor_location(object, blood_ark_bpvm.Vec3.new(here.x, here.y, here.z))
+        } else {
+            let _ = srv.script_body(mut rt, i)
+        }
+    }
+}
+
+/// Runs one of ARK's events on a script object and gives what it answered; one that stops is reported and answers nothing.
+/// @derived ShooterGameServer.pdb UObject::ProcessEvent
+fn ArkServer.ask_script(mut srv: ArkServer, mut rt: ServerBpRuntime, object: blood_ark_bpvm.ObjectId, event: str, args: Vec<blood_ark_bpvm.Value>) -> Option<blood_ark_bpvm.Value> {
+    let ran: Result<blood_ark_bpvm.Value, str> = try { .Ok(rt.call_function(object, event, args)?.return_value) } catch { BpRuntimeError { detail } => .Err(detail) }
+    match ran {
+        .Ok(v) => .Some(v)
+        .Err(detail) => {
+            let class = rt.host.memory.get_class_name(object) ?? "?"
+            srv.not_1to1("bp:$class:$event", detail)
+            .None
+        }
+    }
+}
+
+/// Lets go of the script objects of those who have left the world.
+/// @derived ShooterGameServer.pdb UWorld::DestroyActor
+fn ArkServer.drop_script_bodies(mut srv: ArkServer, mut rt: ServerBpRuntime) {
+    let here = Map.new<u64, u64>()
+    for i in 0..srv.actors.len() { if i < srv.gameplay.len() { here.insert(srv.script_key(i), i) } }
+    let kept = Vec.new<ScriptBody>()
+    let by_key = Map.new<u64, u64>()
+    let old = std.mem.replace(mut srv.creature_scripts.bodies, Vec.new<ScriptBody>())
+    for k in 0..old.len() {
+        let b = old[k]
+        match here.lookup(b.key) {
+            .Some(row) => {
+                by_key.insert(b.key, kept.len())
+                kept.push(ScriptBody { row, key: b.key, object: b.object, controller: b.controller, started: b.started, waited: b.waited, shown: b.shown })
+            }
+            .None => {
+                rt.host.destroy_actor(b.object)
+                rt.host.destroy_actor(b.controller)
+            }
+        }
+    }
+    srv.creature_scripts.bodies = move kept
+    srv.creature_scripts.by_key = move by_key
+    let _ = rt.host.flush_pending_kill()
+}

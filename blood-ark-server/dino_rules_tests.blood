@@ -61,7 +61,14 @@ priv fn food_of(foods: Vec<DinoFood>, kind: u16) -> f32 {
 @tag("game-files")
 test "a level 1 Dodo tames on cooked berries, loses effectiveness when hit and forgets when it wakes" {
     provide { std.sys.Host } {
-        let srv = ArkServer.new("TameRules", "TheIsland", 0u16, spawn_dino_herd(1u64))
+        let srv = ArkServer.new("TameRules", "TheIsland", 0u16, spawn_dino_herd(2u64))
+        // A survivor beside it keeps it awake.
+        srv.actors.kind[1] = KIND_PLAYER
+        srv.actors.px[1] = srv.actors.px[0] + 500.0f32
+        srv.actors.py[1] = srv.actors.py[0]
+        srv.actors.pz[1] = srv.actors.pz[0]
+        let peer = srv.find_or_create_peer(std.sys.SocketAddr.V4 { ip: std.sys.Ipv4Addr.from_bits(0x7F00_0001u32), port: 51302u16 })
+        srv.peers[peer].player_actor_idx = .Some(1u64)
         srv.load_cooked_content("")
         assert srv.gameplay.species_id[0] == SPECIES_DODO
         let _ = srv.step_simulation_tick(FIXED_DT_30HZ)
@@ -207,8 +214,8 @@ test "killing a creature is worth its cooked KillXPBase raised by its level" {
         let srv = ArkServer.new("KillWorth", "TheIsland", 0u16, spawn_dino_herd(1u64))
         srv.load_cooked_content("")
         assert srv.gameplay.species_id[0] == SPECIES_DODO
-        // The Dodo cooks 0.5; ARK adds a tenth for each level over the first and pays 4 times that.
+        // The Dodo cooks 0.5; ARK adds a tenth for each level over the first.
         srv.gameplay.base_level[0] = 11i32
-        assert f32_abs(srv.kill_experience(0u64) - 0.5f32 * 2.0f32 * 4.0f32) < 0.001f32
+        assert f32_abs(srv.kill_experience(0u64) - 0.5f32 * 2.0f32) < 0.001f32
     }
 }

@@ -67,9 +67,7 @@ def brain_of(body, package):
     brain = class_package(w.cooked.defaults(package).get(("AIControllerClass", 0), {"value": ""})["value"])
     if not brain:
         raise Unanswered("no AIControllerClass in its Blueprint")
-    w.cooked.read([brain])
-    controller = w.made(CONTROLLER, w.cooked.defaults(brain))
-    a.set(controller, CONTROLLER, "Class", w.blueprint_class(brain))
+    controller = w.thing(CONTROLLER, brain)
     a.set(controller, CONTROLLER, "Pawn", body.who)
     a.set(body.who, DINO, "Controller", controller)
     return controller

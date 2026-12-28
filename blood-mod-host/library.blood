@@ -1,0 +1,107 @@
+/// A mod's library: loaded, told what happens in the game, and swapped in place for a newer build with its state kept.
+namespace blood_mod_host
+
+pub extern service Libraries {
+    @target(os = "linux")
+    fn dlopen(@ptr path: [u8], flags: i32) -> u64 = "dlopen"
+    @target(os = "linux")
+    fn dlsym(library: u64, name: std.ffi.CStr) -> u64 = "dlsym"
+    @target(os = "windows")
+    fn load_library(@ptr path: [u8]) -> u64 = "LoadLibraryA"
+    @target(os = "windows")
+    fn proc_address(library: u64, name: std.ffi.CStr) -> u64 = "GetProcAddress"
+}
+
+/// The four functions every mod has (docs/blood-mods.md).
+pub extern service ModCalls {
+    @indirect
+    fn open(at: u64, kept: [u8]) -> u64
+    @indirect
+    fn tell(at: u64, mod_: u64, ask: u64, host: u64, event: [u8])
+    @indirect
+    fn keep(at: u64, mod_: u64, mut kept: [u8]) -> u64
+    @indirect
+    fn close(at: u64, mod_: u64)
+}
+
+/// The version of the four functions and of the questions; a mod built against another is refused.
+pub const MOD_VERSION: str = "mod_v1"
+
+pub struct ModLibrary {
+    pub path: str
+    priv mod_: u64
+    priv tell_at: u64
+    priv keep_at: u64
+    priv close_at: u64
+    priv copies: u64
+}
+
+pub struct ModLoadError { pub why: str }
+
+/// `path` ends in a zero.
+priv fn open_library(path: [u8]) -> u64 needs { Libraries } {
+    match std.os.target() { .Windows => Libraries.load_library(path), _ => Libraries.dlopen(path, 2i32) }
+}
+priv fn find_in(library: u64, name: std.ffi.CStr) -> u64 needs { Libraries } {
+    match std.os.target() { .Windows => Libraries.proc_address(library, name), _ => Libraries.dlsym(library, name) }
+}
+
+priv fn load(path: str, kept: [u8]) -> ModLibrary needs { Libraries, ModCalls } fails { ModLoadError } {
+    let name = std.bytes.Bytes.with_capacity(path.len() + 1)
+    name.push_str(path)
+    name.push_byte(0)
+    let lib = open_library(name.view_of())
+    if lib == 0 { fail ModLoadError { why: "$path does not load" } }
+    if find_in(lib, c"mod_v1") == 0 { fail ModLoadError { why: "$path is no mod, or one built for another version of the game's side" } }
+    let open_at = find_in(lib, c"mod_open")
+    let tell_at = find_in(lib, c"mod_tell")
+    let keep_at = find_in(lib, c"mod_keep")
+    let close_at = find_in(lib, c"mod_close")
+    if open_at == 0 || tell_at == 0 || keep_at == 0 || close_at == 0 { fail ModLoadError { why: "$path lacks one of a mod's four functions" } }
+    ModLibrary { path: path.clone(), mod_: ModCalls.open(open_at, kept), tell_at, keep_at, close_at, copies: 0 }
+}
+
+/// Copies the build at `path` to its next name beside it. A library that is open must not be written over, and cannot be
+/// loaded again under its own name, so only copies are ever loaded.
+priv fn next_copy(path: str, copies: u64) -> str needs { std.sys.Fs } fails { ModLoadError } {
+    let named = "$path.$copies"
+    // One an earlier run left may still be open there: its file is let go of, never written over.
+    let _ = std.sys.Fs.remove_tree(named) catch { std.sys.IoError { .. } => {} }
+    let _ = std.sys.Fs.copy_file(path, named) catch { std.sys.IoError { .. } => fail ModLoadError { why: "$path cannot be copied to $named" } }
+    named
+}
+
+pub fn ModLibrary.open(path: str) -> ModLibrary needs { Libraries, ModCalls, std.sys.Fs } fails { ModLoadError } {
+    let m = load(next_copy(path, 0)?, [])?
+    m.path = path.clone()
+    m
+}
+
+/// Tells the mod something happened. While it runs it asks `ask`, the host's own function, about `host`.
+pub fn ModLibrary.tell(m: ModLibrary, ask: u64, host: u64, words: [str]) needs { ModCalls } {
+    let event = blood_mod.pack_words(words)
+    ModCalls.tell(m.tell_at, m.mod_, ask, host, event.view_of())
+}
+
+priv fn ModLibrary.state(m: ModLibrary) -> Vec<u8> needs { ModCalls } {
+    let none = Vec.new<u8>()
+    let size = ModCalls.keep(m.keep_at, m.mod_, mut none)
+    let kept = Vec.filled<u8>(size, 0u8)
+    if size > 0 { let _ = ModCalls.keep(m.keep_at, m.mod_, mut kept) }
+    kept
+}
+
+/// Goes on with the build that is at its path now, which is handed what this one held. When that does not load, this one stays.
+pub fn ModLibrary.swap(mut m: ModLibrary) needs { Libraries, ModCalls, std.sys.Fs } fails { ModLoadError } {
+    let copies = m.copies + 1
+    let path = m.path.clone()
+    let named = next_copy(path, copies)?
+    let kept = m.state()
+    let next = load(named, kept.view_of())?
+    ModCalls.close(m.close_at, m.mod_)
+    m = move next
+    m.path = path
+    m.copies = copies
+    // Windows keeps a file that is loaded; there it goes with the next run.
+    let _ = std.sys.Fs.remove_tree("${m.path}.${copies - 1}") catch { std.sys.IoError { .. } => {} }
+}

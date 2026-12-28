@@ -28,6 +28,15 @@ priv fn answer_number(cell: str) -> f32 {
 
 priv fn yes(b: bool) -> f32 { if b { 1.0f32 } else { 0.0f32 } }
 
+/// The bone whose ten numbers start at `at`.
+priv fn asked_bone(n: [f32], at: u64) -> SkelTransform {
+    SkelTransform {
+        rot_x: n[at], rot_y: n[at + 1u64], rot_z: n[at + 2u64], rot_w: n[at + 3u64],
+        pos_x: n[at + 4u64], pos_y: n[at + 5u64], pos_z: n[at + 6u64],
+        scale_x: n[at + 7u64], scale_y: n[at + 8u64], scale_z: n[at + 9u64],
+    }
+}
+
 /// What this client answers to a question ARK's `function` was asked: its outputs in the same order. `.None` when nothing
 /// of ours does the function's job.
 priv fn answer_like_ark(function: str, n: Vec<f32>) -> Option<Vec<f32>> {
@@ -47,13 +56,66 @@ priv fn answer_like_ark(function: str, n: Vec<f32>) -> Option<Vec<f32>> {
     }
     if function == "FLinearColor::ToFColor" {
         let out = Vec.new<f32>()
-        for i in 0..3u64 { out.push(std.f32.floor(linear_to_srgb_ch(n[i]) * 255.999f32)) }
+        for i in 0..3u64 { out.push(std.f32.floor(umg_linear_to_srgb(n[i]) * 255.999f32)) }
         return .Some(out)
     }
+    if function == "FAnimationRuntime::LerpBoneTransforms" {
+        let r = lerp_bone_transforms([asked_bone(n.view_of(), 0u64)], [asked_bone(n.view_of(), 10u64)], n[20])[0]
+        return .Some([r.rot_x, r.rot_y, r.rot_z, r.rot_w, r.pos_x, r.pos_y, r.pos_z, r.scale_x, r.scale_y, r.scale_z])
+    }
     if function == "URendererSettings::GetDPIScaleBasedOnSize" { return .Some([umg_dpi_scale_for_viewport(n[0].to_u32(), n[1].to_u32())]) }
+    if function.contains("Curve") && function.ends_with("::Eval") { return curve_like_ark(function, n) }
     // The size of a bone is decoded nowhere in the client yet.
+    if function == "FDirectionalLightSceneProxy::ComputeAccumulatedScale" { return .Some([gc_accumulated_scale(n[0], n[1].to_u32(), n[2].to_u32())]) }
+    if function == "FRCPassPostProcessEyeAdaptation::ComputeExposureScaleValue" {
+        let settings = Vec.filled(80u64, 0.0f32)
+        settings[8] = n[0]
+        settings[9] = n[1]
+        settings[79] = n[2]
+        return .Some([exposure_scale_value(settings.view_of())])
+    }
+    if function == "FMatrix::Inverse" { return .Some(gp_mat4_inv(n.view_of())) }
+    if function == "FMatrix::GetMaximumAxisScale" {
+        // An instance in our buffers has its axes as columns.
+        let b = std.bytes.Bytes.new()
+        for r in 0..4u64 { for c in 0..4u64 { b.push_u32_le(n[c * 4u64 + r].to_bits()) } }
+        return .Some([ge_instance_scale(b.view_of())])
+    }
+    if function == "ABiomeZoneVolume::GetBiomeTemperature" {
+        let z = BiomeZone {
+            hulls: [], priority: 0i64, pre_multiplier: n[1], pre_exponent: n[2], pre_add: n[3], above_threshold: n[4], above_multiplier: n[5], above_exponent: n[6],
+            below_threshold: n[7], below_multiplier: n[8], below_exponent: n[9], final_multiplier: n[10], final_exponent: n[11], final_add: n[12],
+            override_temperature: n[13], hottest: n[14], coldest: n[15], max_multiplier: n[16],
+        }
+        return .Some([z.adjust(n[0])])
+    }
     if function.starts_with("AEF") && !function.ends_with("Scale") { return .Some(bone_like_ark(function, n)) }
     sky_like_ark(function, n)
+}
+
+/// The value of a curve at `n[0]`, from the keys in the question.
+priv fn curve_like_ark(function: str, n: Vec<f32>) -> Option<Vec<f32>> {
+    if function == "FInterpCurve<FVector>::Eval" {
+        let keys = Vec.new<CurveKeyVec3>()
+        loop (i: u64 = 1) {
+            if i + 11u64 > n.len() { break }
+            keys.push(CurveKeyVec3 { t: n[i], x: n[i + 1u64], y: n[i + 2u64], z: n[i + 3u64], arrive: [n[i + 4u64], n[i + 5u64], n[i + 6u64]], leave: [n[i + 7u64], n[i + 8u64], n[i + 9u64]], mode: n[i + 10u64].to_u8() })
+            continue(i + 11u64)
+        }
+        let (x, y, z) = eval_curve_vec3(keys.view_of(), n[0]) ?? return .None
+        return .Some([x, y, z])
+    }
+    let scene = Vec.new<CurveKeyF32>()
+    let rich = Vec.new<RichKey>()
+    loop (i: u64 = 1) {
+        if i + 5u64 > n.len() { break }
+        scene.push(CurveKeyF32 { t: n[i], v: n[i + 1u64], arrive: n[i + 2u64], leave: n[i + 3u64], mode: n[i + 4u64].to_u8() })
+        rich.push(RichKey { t: n[i], v: n[i + 1u64], arrive: n[i + 2u64], leave: n[i + 3u64], mode: n[i + 4u64].to_u8() })
+        continue(i + 5u64)
+    }
+    if function == "FInterpCurve<float>::Eval" { return .Some([eval_curve_f32(scene.view_of(), n[0]) ?? return .None]) }
+    if function == "FRichCurve::Eval" { return .Some([eval_rich_curve(rich.view_of(), n[0]) ?? return .None]) }
+    .None
 }
 
 /// Where a bone is at a moment, from the track in the question. Not numbers at all when we cannot read the track.
@@ -151,10 +213,12 @@ pub fn cmd_stock_answers(args: Vec<str>) -> u8 needs { std.sys.Fs, std.sys.Stdio
 }
 
 /// Compares every answers file and prints each function's differences. Gives how many functions there were. Asked about
-/// all of them it also writes `verdicts.tsv` beside the answers, in the columns of `stock-answers/verdicts.tsv`.
+/// all of them it also writes `verdicts.tsv` beside the answers, in the columns of `stock-answers/verdicts.tsv`, and our own
+/// numbers as `ours.tsv` with the full lists: a line a question, in the order of the files, for the score to compare itself.
 priv fn compare_every(answers: str, lists: str, wanted: str) -> u64 needs { std.sys.Fs, std.sys.Stdio } fails { std.sys.IoError, std.Malformed } {
     let done = 0u64
     let verdicts = std.bytes.Bytes.new()
+    let numbers = std.bytes.Bytes.new()
     verdicts.push_str("function\tcolumn\tsame\tdiffer\tnot_asked\treason\tblocks_reached\tblocks_total\n")
     let files = std.sys.Fs.list(answers)?
     for f in 0..files.len() {
@@ -179,6 +243,7 @@ priv fn compare_every(answers: str, lists: str, wanted: str) -> u64 needs { std.
                 for k in 0..inputs.len() { n.push(answer_number(inputs[k])) }
                 let .Some(ours) = answer_like_ark(function, n) else { break }
                 s.compare(c[1], names, n, c[3].split(" "), ours)
+                numbers.push_str("$function\t${std.text.join(ours.map { x => "$x" }, " ")}\n")
                 asked += 1u64
             }
             let list = std.path.join(lists, "${function.replace("::", ".")}.tsv")
@@ -190,6 +255,7 @@ priv fn compare_every(answers: str, lists: str, wanted: str) -> u64 needs { std.
             done += 1u64
         }
     }
+    if wanted.is_empty() { std.sys.write_text(std.path.join(lists, "ours.tsv"), numbers.to_str()?)? }
     if wanted.is_empty() { std.sys.write_text(std.path.join(std.path.parent(answers) catch { NotFound { .. } => "." }, "verdicts.tsv"), verdicts.to_str()?)? }
     done
 }

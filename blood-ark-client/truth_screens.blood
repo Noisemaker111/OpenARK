@@ -144,6 +144,62 @@ priv fn sv_bar(mut v: ScreenValues, b: UmgBarStyle) {
     sv_yes(mut v, "bDisplayStringCenterY", b.text_center_y)
 }
 
+/// A colour of whole numbers, as `FColor` is written.
+/// @derived FColor (ShooterGame.pdb)
+priv fn sv_byte_colour(mut v: ScreenValues, name: str, c: UmgColor) {
+    sv_colour(mut v, name, UmgColor.rgba(std.f32.round(c.r * 255.0f32), std.f32.round(c.g * 255.0f32), std.f32.round(c.b * 255.0f32), std.f32.round(c.a * 255.0f32)))
+}
+
+/// @derived FFolderIconSet (ShooterGame.pdb)
+priv fn sv_folder_icons(mut v: ScreenValues, name: str, i: UmgFolderIcons) {
+    sv_object(mut v, "$name.Back", i.back.package, i.back.name)
+    sv_object(mut v, "$name.NormalFolder", i.normal.package, i.normal.name)
+    sv_object(mut v, "$name.CustomFolder", i.custom.package, i.custom.name)
+    sv_byte_colour(mut v, "$name.TextColor", i.text_color)
+}
+
+/// @derived UDataListEntryButton (ShooterGame.pdb)
+priv fn sv_entry(mut v: ScreenValues, kind: str, e: UmgEntryStyle) {
+    sv_object(mut v, "ItemIcon", e.icon.package, e.icon.name)
+    sv_yes(mut v, "bUseSelectedBackgroundColor", e.use_selected_background)
+    sv_colour(mut v, "SelectedBackgroundColor", e.selected_background)
+    sv_object(mut v, "AltHighlightBGTexture", e.highlight.package, e.highlight.name)
+    sv_object(mut v, "SelectedIcon", e.selected_icon.package, e.selected_icon.name)
+    sv_object(mut v, "OverrideDisabledIcon", e.disabled_icon.package, e.disabled_icon.name)
+    sv_yes(mut v, "bAllowExtraIcon", e.allow_extra_icon)
+    sv_colour(mut v, "DisabledColor", e.disabled_color)
+    sv_yes(mut v, "bOverrideTintColor", e.override_tint)
+    sv_colour(mut v, "TintColorOverride", e.tint_override)
+    sv_yes(mut v, "bIgnoreParentAlpha", e.ignore_parent_alpha)
+    sv_yes(mut v, "bUseDataProviderCustomColor", e.provider_color)
+    sv_yes(mut v, "bUseCustomTextColor", e.provider_text_color)
+    sv_yes(mut v, "bDataListAutomaticallyOverrideEnabled", e.provider_enabled)
+    sv_yes(mut v, "bDataListAutomaticallyOverrideText", e.provider_text)
+    sv_yes(mut v, "bUseDisplayString", e.use_text)
+    sv_text(mut v, "DisplayString", e.text)
+    sv_colour(mut v, "DisplayStringColor", e.text_color)
+    sv_colour(mut v, "DisplayStringSelectedColor", e.text_selected_color)
+    sv_object(mut v, "DisplayStringFont", e.text_font.package, e.text_font.name)
+    sv_pair(mut v, "DisplayStringOffset", e.text_x, e.text_y)
+    sv_pair(mut v, "DisplayStringScale", e.text_scale_x, e.text_scale_y)
+    sv_yes(mut v, "bDisplayStringCenterX", e.text_center_x)
+    sv_yes(mut v, "bDisplayStringCenterY", e.text_center_y)
+    sv_yes(mut v, "bWrapText", e.wrap_text)
+    sv_pair(mut v, "WrappedTextSpacingAdjust", e.wrap_x, e.wrap_y)
+    sv_yes(mut v, "bClickable", e.clickable)
+    sv_yes(mut v, "bAllowClickingWhenNoEntry", e.click_when_empty)
+    sv_yes(mut v, "bForceDraggingDisabled", e.never_dragged)
+    sv_num(mut v, "NameOffset", e.name_offset)
+    if kind != "DataListEntryButton_PrimalFolder" { return }
+    sv_yes(mut v, "bUseNewRenderingPath", e.folder_new_path)
+    sv_text(mut v, "TextLabelName", e.folder_label)
+    sv_text(mut v, "FolderName", e.folder_name)
+    sv_object(mut v, "FolderIcon", e.folder_icon.package, e.folder_icon.name)
+    sv_text(mut v, "FolderType", if e.folder_kind == UMG_FOLDER_NORMAL { "FWT_Folder" } else if e.folder_kind == UMG_FOLDER_CUSTOM { "FWT_CustomFolder" } else { "FWT_Back" })
+    sv_folder_icons(mut v, "IconsNormal", e.folder_normal)
+    sv_folder_icons(mut v, "IconsSelected", e.folder_selected)
+}
+
 /// @derived UWidget and its kinds (PrimalEarth/UI/CookingUI.uasset)
 priv fn sv_element(mut v: ScreenValues, n: UmgWidgetNode) {
     let k = n.class_name
@@ -174,7 +230,8 @@ priv fn sv_element(mut v: ScreenValues, n: UmgWidgetNode) {
             sv_yes(mut v, "UseWidgetPaddingAsMargin", n.data_list_use_pad_as_margin)
             sv_margin(mut v, "WidgetMargin", n.data_list_margin)
         }
-    } else if k == "Button" || k == "CustomButtonWidget" || k == "DataListEntryButton_PrimalItem" {
+    } else if k == "Button" || k == "CustomButtonWidget" || k == "DataListEntryButton_PrimalItem" || umg_is_entry(k) {
+        if n.entry is .Some(e) { sv_entry(mut v, k, e) }
         sv_brush(mut v, "WidgetStyle.Normal", n.brush)
         sv_brush(mut v, "WidgetStyle.Hovered", n.brush_hovered)
         sv_brush(mut v, "WidgetStyle.Pressed", n.brush_pressed)
@@ -247,12 +304,48 @@ priv fn sv_element(mut v: ScreenValues, n: UmgWidgetNode) {
     }
 }
 
-/// Every element of every asked screen, in the order it is drawn. `asked` names a file of the ARK install on each line.
+/// Where our layout puts each element on a glass of 1920 by 1080, as `"name": [left, top, width, height]`. ARK's own answers leave
+/// out what moves or hides an element once it is laid out, and give every text one size, so this does too. It draws nothing.
+/// @derived SWidget::ArrangeChildren (ShooterGame.pdb)
+fn umg_places(move doc: UmgDocument) -> str needs { std.sys.Fs } {
+    let .Some(root) = doc.root_id else { return "" }
+    for i in 0u64..doc.nodes.len() {
+        if doc.nodes[i].visibility == .Hidden { doc.nodes[i].visibility = .HitTestInvisible }
+        doc.nodes[i].render_opacity = 1.0f32
+        doc.nodes[i].render_tx = 0.0f32
+        doc.nodes[i].render_ty = 0.0f32
+        doc.nodes[i].render_sx = 1.0f32
+        doc.nodes[i].render_sy = 1.0f32
+        doc.nodes[i].render_angle = 0.0f32
+        doc.nodes[i].brush.present = false
+        doc.nodes[i].brush_hovered.present = false
+        doc.nodes[i].fill_brush.present = false
+        doc.nodes[i].text = ""
+        doc.nodes[i].hint_text = ""
+    }
+    let bank = UmgAssetBank.new()
+    bank.asked_text_size = .Some((100.0f32, 20.0f32))
+    let quads: Vec<UmgDrawQuad> = []
+    let hits: Vec<UmgHitEntry> = []
+    let rects = Map.new<str, UmgRect>()
+    umg_layout_and_emit_with_hits(doc, root, UmgRect.new(0.0f32, 0.0f32, 1920.0f32, 1080.0f32), UmgColor.white(), 0i32, 1.0f32, "", mut bank, mut quads, mut rects, mut hits, 0u32)
+    let out = std.bytes.Bytes.with_capacity(4096u64)
+    for i in 0u64..doc.nodes.len() {
+        let name = doc.nodes[i].name
+        if rects.lookup(umg_ascii_lower(name)) is .Some(r) {
+            out.push_str("${if out.is_empty() { "" } else { ", " }}${oa_tp_str(name)}: [${r.x}, ${r.y}, ${r.w}, ${r.h}]")
+        }
+    }
+    out.to_str() catch { std.Malformed { .. } => "" }
+}
+
+/// Every element of every asked screen, in the order it is drawn, and then where each is put. `asked` names a file of the ARK install on each line.
 /// A screen our decoder cannot read is said with no element.
 /// @derived UWidgetBlueprintGeneratedClass::WidgetTree (PrimalEarth/UI/CookingUI.uasset)
 pub fn emit_oa_screens(mut sb: std.bytes.Bytes, dirs: ArkGameDirs, asked: str) needs { std.sys.Fs } {
     let content = "ShooterGame/Content/"
     sb.push_str("  \"screens\": {")
+    let placed = std.bytes.Bytes.with_capacity(1u64 << 19u64)
     let first = true
     for line in asked.split("\n") {
         let file = line.trim().clone()
@@ -275,8 +368,9 @@ pub fn emit_oa_screens(mut sb: std.bytes.Bytes, dirs: ArkGameDirs, asked: str) n
                 sb.push_str(if i == 0u64 { "\n" } else { ",\n" })
                 sb.push_str("      {\"name\": ${oa_tp_str(n.name)}, \"kind\": ${oa_tp_str(n.class_name)}, \"parent\": ${oa_tp_str(parent)}, \"values\": {$values}}")
             }
+            placed.push_str("${if placed.is_empty() { "" } else { "," }}\n    ${oa_tp_str(file)}: {${umg_places(move d)}}")
         }
         sb.push_str("]")
     }
-    sb.push_str("\n  },\n")
+    sb.push_str("\n  },\n  \"placed\": {${placed.to_str() catch { std.Malformed { .. } => "" }}\n  },\n")
 }
