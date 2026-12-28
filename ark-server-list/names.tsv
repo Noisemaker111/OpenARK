@@ -21,7 +21,6 @@ AActor::ReplicatedComponents
 AActor::ReplicationIntervalMultiplier
 AActor::Tags
 AActor::TargetingTeam
-AActor::UniqueGuidId
 AActor::bActorEnableCollision
 AActor::bAlwaysCreatePhysicsState
 AActor::bAlwaysRelevant
@@ -48,7 +47,6 @@ AActor::bOnlyReplicateOnNetForcedUpdate
 AActor::bPreventActorStasis
 AActor::bPreventCharacterBasing
 AActor::bPreventCharacterBasingAllowSteppingUp
-AActor::bPreventLevelBoundsRelevant
 AActor::bPreventOnDedicatedServer
 AActor::bPreventSaving
 AActor::bReplicateMovement
@@ -62,7 +60,6 @@ AActor::bUseBPForceAllowsInventoryUse
 AActor::bUseBPGetBonesToHideOnAllocation
 AActor::bUseBPGetHUDDrawLocationOffset
 AActor::bUseBPGetMultiUseCenterText
-AActor::bUseBPGetShowDebugAnimationComponents
 AActor::bUseBPInventoryItemDropped
 AActor::bUseBPInventoryItemUsed
 AActor::bUseBPOverrideTargetingLocation
@@ -79,7 +76,6 @@ ABiomeZoneSettings::BelowTemperatureOffsetThreshold
 ABiomeZoneSettings::BiomeZoneName
 ABiomeZoneSettings::FinalTemperatureAddition
 ABiomeZoneSettings::PreOffsetTemperatureAddition
-ABrush::BrushType
 ACharacter::CrouchedEyeHeight
 ACharacter::ExtraFrictionModifier
 ACharacter::JumpMaxHoldTime
@@ -139,7 +135,6 @@ AGameMode::HUDClass
 AGameMode::PlayerControllerClass
 AHazardTrigger::Bounds
 AHazardTrigger_Slide::ActivationIncrement
-AHazardTrigger_Slide::FinalEmitter
 AHazardTrigger_Slide::ImpactEmitter
 AHazardTrigger_Slide::Impulse
 AHazardTrigger_Slide::MaxProjectileInterval
@@ -149,7 +144,6 @@ AHazardTrigger_Slide::MinTimeBetweenActivations
 AHazardTrigger_Slide::MinWarningInterval
 AHazardTrigger_Slide::ProjectileClass
 AHazardTrigger_Slide::SplineSeparation
-AHazardTrigger_Slide::WarningEmitter
 AHordeCrateManager::CrateDifficultyLevels
 AHordeCrateManager::ElementNodeDifficultyLevels
 AHordeCrateManager::MaxDelayBeforeInitialEvent
@@ -359,15 +353,12 @@ APrimalBuff::DeactivateAfterTime
 APrimalBuff::DeactivationLifespan
 APrimalBuff::DepleteInstigatorItemDurabilityPerSecond
 APrimalBuff::DinoColorizationInterpSpeed
-APrimalBuff::DinoColorizationPriority
 APrimalBuff::ForceNetworkSpatializationBuffMaxLimitNum
 APrimalBuff::ForceNetworkSpatializationBuffMaxLimitRange
 APrimalBuff::ForceNetworkSpatializationMaxLimitBuffType
 APrimalBuff::FrictionModifier
 APrimalBuff::HyperThermiaInsulation
 APrimalBuff::HypoThermiaInsulation
-APrimalBuff::InstigatorAttachmentSocket
-APrimalBuff::InstigatorAttachmentSocket_PlayerOverride
 APrimalBuff::InsulationRange
 APrimalBuff::MaxStatScalers
 APrimalBuff::Maximum2DVelocityForStaminaRecovery
@@ -377,7 +368,6 @@ APrimalBuff::OnlyForInstigatorSoundFadeInTime
 APrimalBuff::OverrideInventoryItemClassWeightMultipliers
 APrimalBuff::PostProcessInterpSpeedDown
 APrimalBuff::PostProcessInterpSpeedUp
-APrimalBuff::PostprocessMaterialAdjusters
 APrimalBuff::PreventActorClassesTargeting
 APrimalBuff::PreventActorClassesTargetingRanges
 APrimalBuff::PreventIfMovementMassGreaterThan
@@ -407,7 +397,6 @@ APrimalBuff::bAddReactivates
 APrimalBuff::bAddResetsBuffTime
 APrimalBuff::bAllowBuffStasis
 APrimalBuff::bAllowBuffWhenInstigatorDead
-APrimalBuff::bAlwaysShowBuffDescription
 APrimalBuff::bAoEApplyDamageAllTargetables
 APrimalBuff::bAoEBuffAllowIfAlreadyBuffed
 APrimalBuff::bAoEIgnoreDinosTargetingInstigator
@@ -450,7 +439,6 @@ APrimalBuff::bForcePlayerProne
 APrimalBuff::bForceSelfTick
 APrimalBuff::bForceUsePreventTargeting
 APrimalBuff::bHideBuffFromHUD
-APrimalBuff::bHideTimerFromHUD
 APrimalBuff::bImmobilizeTarget
 APrimalBuff::bIsBuffPersistent
 APrimalBuff::bIsDisease
@@ -461,13 +449,11 @@ APrimalBuff::bModifyMaxAcceleration
 APrimalBuff::bModifyMaxSpeed
 APrimalBuff::bModifyRotationRate
 APrimalBuff::bNetResetBuffStart
-APrimalBuff::bOnlyActivateSoundForInstigator
 APrimalBuff::bOnlyAddCharacterValuesUnderwater
 APrimalBuff::bOnlyTickIfPlayerCharacter
 APrimalBuff::bOnlyTickWhenPossessed
 APrimalBuff::bOnlyTickWhenVisible
 APrimalBuff::bOnlyUseInventoryWeightMultipliersUnderwater
-APrimalBuff::bOverrideBuffDescription
 APrimalBuff::bOverrideBuffType
 APrimalBuff::bOverrideCharacterLanding
 APrimalBuff::bOverrideInventoryWeightMultipliers
@@ -556,7 +542,6 @@ APrimalBuff_Grappled::SwingingVelocityDampingRate_OwnerInput
 APrimalBuff_Grappled::SwingingVelocityDampingRate_Pulling
 APrimalBuff_Grappled::SwingingVelocityDampingRate_Releasing
 APrimalBuff_Grappled::TetherAutoDetachUnderLength
-APrimalBuff_Grappled::TetherBreakLimit_GrappledActorAboveVelocity
 APrimalBuff_Grappled::TetherMaxLength
 APrimalBuff_Grappled::TetherMinLength
 APrimalBuff_Grappled::TetherPullAcceleration
@@ -689,7 +674,6 @@ APrimalCharacter::bDieIfLeftWater
 APrimalCharacter::bDontActuallyEmitPoop
 APrimalCharacter::bDraggedFromExtremitiesOnly
 APrimalCharacter::bEnableIK
-APrimalCharacter::bEnableMoveCollapsing
 APrimalCharacter::bFlyingOrWaterDinoPreventBackwardsRun
 APrimalCharacter::bForceAlwaysUpdateMesh
 APrimalCharacter::bForceIKOnDedicatedServer
@@ -750,7 +734,6 @@ APrimalCharacter::bUseBPModifyFOVInterpSpeed
 APrimalCharacter::bUseBPNotifyBumpedByPawn
 APrimalCharacter::bUseBPNotifyBumpedPawn
 APrimalCharacter::bUseBPOnAnimPlayedNotify
-APrimalCharacter::bUseBPOnAttachmentReplication
 APrimalCharacter::bUseBPOnLanded
 APrimalCharacter::bUseBPOnLethalDamage
 APrimalCharacter::bUseBPOnMassTeleportEvent
@@ -774,7 +757,6 @@ APrimalCharacter::bUseBPTimerServer
 APrimalCharacter::bUseBP_ForceAllowBuffClasses
 APrimalCharacter::bUseBP_ModifyInputAcceleration
 APrimalCharacter::bUseBP_ModifySavedMoveAcceleration_PostRep
-APrimalCharacter::bUseBP_ModifySavedMoveAcceleration_PreRep
 APrimalCharacter::bUseBP_OnSetRunningEvent
 APrimalCharacter::bUseBP_OverrideCameraTargetOriginLocation
 APrimalCharacter::bUseBP_OverrideTerminalVelocity
@@ -914,7 +896,6 @@ APrimalDinoCharacter::BabyAgeSpeed
 APrimalDinoCharacter::BabyCuddledAnimation
 APrimalDinoCharacter::BabyGestationSpeed
 APrimalDinoCharacter::BabyImprintingQualityTotalMaturationTime
-APrimalDinoCharacter::BabyPitchMultiplier
 APrimalDinoCharacter::BabyScale
 APrimalDinoCharacter::BabySpeedMultiplier
 APrimalDinoCharacter::BabySwimmingCuddledAnimation
@@ -1045,7 +1026,6 @@ APrimalDinoCharacter::OutsideOriginalNPCVolumeStasisDestroyInterval
 APrimalDinoCharacter::OverlayTooltipPadding
 APrimalDinoCharacter::OverlayTooltipScale
 APrimalDinoCharacter::OverrideApproachRadius
-APrimalDinoCharacter::OverrideDinoTameSoundIndex
 APrimalDinoCharacter::PassengerBoneNameOverride
 APrimalDinoCharacter::PassengerFPVCameraRootSocket
 APrimalDinoCharacter::PercentChanceFemale
@@ -1417,7 +1397,6 @@ APrimalEmitterSpawnable::CameraShakeScaleMultiplier
 APrimalEmitterSpawnable::DeactivateSoundFadeOutDuration
 APrimalEmitterSpawnable::ShallowEmitterOverrideSecondsBeforeInactive
 APrimalEmitterSpawnable::bForceNoRotation
-APrimalEmitterSpawnable::bHighPrioritySound
 APrimalEmitterSpawnable::bShallowEmitterSpawnable
 APrimalProjectileArrow::PercentChanceToBreakOnImpact
 APrimalProjectileArrow::PickUpQuantity
@@ -1492,7 +1471,6 @@ APrimalStructure::DemolishActivationTime
 APrimalStructure::DemolishGiveItemCraftingResourcePercentage
 APrimalStructure::ExcludeInStructuresRadius
 APrimalStructure::FastDecayLinkedStructureClasses
-APrimalStructure::FloatingHudLocTextOffset
 APrimalStructure::ItemsUseAlternateActorClassAttachment
 APrimalStructure::MaxSnapLocRange
 APrimalStructure::MaximumFoundationSupport2DBuildDistance
@@ -1524,12 +1502,8 @@ APrimalStructure::SnapFromStructureTypesToExclude
 APrimalStructure::SnapPoints
 APrimalStructure::SnapStructureClass
 APrimalStructure::SnapToStructureTypesToExclude
-APrimalStructure::SpawnEmitter
-APrimalStructure::SpawnEmitterLocationOffset
-APrimalStructure::SpawnEmitterRotationOffset
 APrimalStructure::StructureHarvestingComponent
 APrimalStructure::StructureRangeTypeFlag
-APrimalStructure::StructureTag
 APrimalStructure::TraceIgnoreStructuresWithTypeFlags
 APrimalStructure::UnstasisAutoDestroyAfterTime
 APrimalStructure::UseBPOverrideTargetLocation
@@ -1571,7 +1545,6 @@ APrimalStructure::bDontSetStructureCollisionChannels
 APrimalStructure::bForceAllowInPreventionVolumes
 APrimalStructure::bForceBlockIK
 APrimalStructure::bForceBlockStationaryTraces
-APrimalStructure::bForceCreateDynamicMaterials
 APrimalStructure::bForceFloorCollisionGroup
 APrimalStructure::bForceGroundForFoundation
 APrimalStructure::bForceIgnoreStationaryObjectTrace
@@ -1629,7 +1602,6 @@ APrimalStructure::bUseBPHandleStructureEnabled
 APrimalStructure::bUseBPIsAllowedToBuildEx
 APrimalStructure::bUseBPOnDemolish
 APrimalStructure::bUseBPOnStructurePickup
-APrimalStructure::bUseBPOnVariantSwitch
 APrimalStructure::bUseBPPostLoadedFromSaveGame
 APrimalStructure::bUseBPPreventCharacterBasing
 APrimalStructure::bUseBPPreventStasis
@@ -1640,7 +1612,6 @@ APrimalStructure::bUseFadeInEffect
 APrimalStructure::bUseFenceFoundation
 APrimalStructure::bUsesHealth
 APrimalStructure::bUsesPaintingComponent
-APrimalStructure::bUsesWorldSpaceMaterial
 APrimalStructureBearTrap::DamagedOnlyBy
 APrimalStructureBearTrap::DestroyAfterTime
 APrimalStructureBearTrap::ForceImmobilizeDinosWithCustomTag
@@ -1722,8 +1693,6 @@ APrimalStructureItemContainer::InsulationRange
 APrimalStructureItemContainer::JunctionCableBeamOffsetStart
 APrimalStructureItemContainer::MaxActivationDistance
 APrimalStructureItemContainer::OpenSceneActionName
-APrimalStructureItemContainer::OverrideAlternateParticleTemplateItemClasses
-APrimalStructureItemContainer::OverrideParticleTemplateItemClasses
 APrimalStructureItemContainer::PoweredBatteryDurabilityToDecreasePerSecond
 APrimalStructureItemContainer::PoweredNearbyStructureRange
 APrimalStructureItemContainer::PoweredNearbyStructureTemplate
@@ -1959,18 +1928,11 @@ APrimalStructureWaterPipe::bIsWaterPipe
 APrimalStructureWaterPipe::bUseBPOnWaterStateChange
 APrimalTargetableActor::DamageTypeAdjusters
 APrimalTargetableActor::DescriptiveName
-APrimalTargetableActor::DestroyedMesh
-APrimalTargetableActor::DestroyedMeshActorClass
-APrimalTargetableActor::DestructibleMeshDeathImpulseScale
-APrimalTargetableActor::DestructibleMeshLocationOffset
-APrimalTargetableActor::DestructibleMeshRotationOffset
-APrimalTargetableActor::DestructibleMeshScaleOverride
 APrimalTargetableActor::DestructionActorTemplate
 APrimalTargetableActor::Health
 APrimalTargetableActor::LifeSpanAfterDeath
 APrimalTargetableActor::PassiveDamageHealthReplicationPercentInterval
 APrimalTargetableActor::StructureSettingsClass
-APrimalTargetableActor::TargetableDamageFXDefaultPhysMaterial
 APrimalTargetableActor::bAllowDamageByFriendlyDinos
 APrimalTargetableActor::bDamageNotifyTeamAggroAI
 APrimalTargetableActor::bDestroyedMeshUseSkeletalMeshComponent
@@ -2005,12 +1967,7 @@ APrimalWeaponBow::bHideWeaponOnLaunch
 APrimalWeaponBow::bReloadOnEmptyClip
 APrimalWeaponBow::bUseArrowMesh1P
 APrimalWeaponBow::bUseBPCanStartFire
-APrimalWeaponElectronicBinoculars::CompSize
-APrimalWeaponElectronicBinoculars::DistanceSize
-APrimalWeaponElectronicBinoculars::DistanceX
-APrimalWeaponElectronicBinoculars::DistanceY
 APrimalWeaponElectronicBinoculars::NightVisionBuff
-APrimalWeaponElectronicBinoculars::YPosDistance
 APrimalWeaponGPS::AssetSM_MarkerMesh
 APrimalWeaponGPS::AssetSM_PlayerMarkerMesh
 APrimalWeaponGPS::CompassAttachPoint1P
@@ -2148,8 +2105,6 @@ AShooterGameMode::CheatClass
 AShooterGameMode::DynamicColorSet
 AShooterGame_Menu::ActiveEventMainMenuOverrides
 AShooterGame_Menu::MenuMusic
-AShooterImpactEffect::SurfaceImpactSpawnActors
-AShooterImpactEffect::bOverridePawnHitFX
 AShooterPlayerController::CreativeModeBuff
 AShooterPlayerController::DoFMenuUITemplate
 AShooterPlayerController::EnforcementColors
@@ -2306,7 +2261,6 @@ AShooterWeapon::MinItemDurabilityPercentageForShot
 AShooterWeapon::MuzzleAttachPoint
 AShooterWeapon::OverrideAttachPoint
 AShooterWeapon::OverrideJumpAnim
-AShooterWeapon::OverrideLandedAnim
 AShooterWeapon::OverridePawnTPVAnimBlueprint
 AShooterWeapon::OverrideRiderAnimSequenceFrom
 AShooterWeapon::OverrideRiderAnimSequenceTo
@@ -2330,9 +2284,7 @@ AShooterWeapon::TargetingDelayTime
 AShooterWeapon::TargetingFOVInterpSpeed
 AShooterWeapon::TargetingFireAnim
 AShooterWeapon::TargetingInfoToolTipWidget
-AShooterWeapon::TargetingInfoTooltipPadding
 AShooterWeapon::TargetingReloadAnim
-AShooterWeapon::TargetingTooltipCheckRange
 AShooterWeapon::TheMeleeSwingRadius
 AShooterWeapon::UnequipAnim
 AShooterWeapon::UnequipNoAmmoClipAnim
@@ -2363,8 +2315,6 @@ AShooterWeapon::bBPUseWeaponCanFire
 AShooterWeapon::bCanAltFire
 AShooterWeapon::bCanFire
 AShooterWeapon::bClientTriggersHandleFiring
-AShooterWeapon::bClipScopeInY
-AShooterWeapon::bColorCrosshairBasedOnTarget
 AShooterWeapon::bColorizeMuzzleFX
 AShooterWeapon::bConsumeAmmoItemOnReload
 AShooterWeapon::bConsumeAmmoOnUseAmmo
@@ -2422,14 +2372,12 @@ AShooterWeapon::bUseBPAdjustAmmoPerShot
 AShooterWeapon::bUseBPCanMeleeAttack
 AShooterWeapon::bUseBPCanToggleAccessory
 AShooterWeapon::bUseBPForceTPVTargetingAnimation
-AShooterWeapon::bUseBPGetActorForTargetingTooltip
 AShooterWeapon::bUseBPGetCrosshairColor
 AShooterWeapon::bUseBPGetSelectedMeleeAttackAnim
 AShooterWeapon::bUseBPGetTPVCameraOffset
 AShooterWeapon::bUseBPIsValidUnstasisActor
 AShooterWeapon::bUseBPOnBurstFinished
 AShooterWeapon::bUseBPOnBurstStarted
-AShooterWeapon::bUseBPOnScoped
 AShooterWeapon::bUseBPOnWeaponAnimPlayedNotify
 AShooterWeapon::bUseBPOverrideAimDirection
 AShooterWeapon::bUseBPOverrideRootRotationOffset
@@ -2445,12 +2393,10 @@ AShooterWeapon::bUseBurstFinishAnim
 AShooterWeapon::bUseBurstStartAnim
 AShooterWeapon::bUseCanAccessoryBeSetOn
 AShooterWeapon::bUseCustomSeatedAnim
-AShooterWeapon::bUseDinoRangeForTooltip
 AShooterWeapon::bUseEquipNoAmmoClipAnim
 AShooterWeapon::bUseFireCameraShakeScale
 AShooterWeapon::bUseMeleeNoAmmoClipAnim
 AShooterWeapon::bUsePostUpdateTickForFPVParticles
-AShooterWeapon::bUseScopeOverlay
 AShooterWeapon::bUseTPVWeaponMeshMeleeSockets
 AShooterWeapon::bUseTargetingFireAnim
 AShooterWeapon::bUseTargetingReloadAnim
@@ -2500,10 +2446,8 @@ AShooterWeapon_FlameThrower::bUseMuzzlePSCTickGroupOverride
 AShooterWeapon_Instant::NumTracesPerShot
 AShooterWeapon_Instant::TrailTargetParam
 AShooterWeapon_Instant::bAllowNativeWithSpawnedImpacts
-AShooterWeapon_Instant::bAttachTrailFXToFirstPersonMuzzle
 AShooterWeapon_Instant::bClampTrailToMaxWeaponRange
 AShooterWeapon_Instant::bExecSpread
-AShooterWeapon_Instant::bRotateTrailFXByFireDirection
 AShooterWeapon_Instant::bSpawnTrailToHit
 AShooterWeapon_Instant::bUseBPGetCurrentSpread
 AShooterWeapon_Instant::bUseBPKillImpactEffects
@@ -2542,10 +2486,6 @@ AShooterWeapon_Placer::bUseBPSecondaryAction
 AShooterWeapon_PlacerTransGPS::DeviceAttachPoint1P
 AShooterWeapon_PlacerTransGPS::FPVBoneNameToHide
 AShooterWeapon_PlacerTransGPS::ShowTranspondersCoolDown
-AShooterWeapon_Projectile::LockOnMaxTraceDistance
-AShooterWeapon_Projectile::LockOnTime
-AShooterWeapon_Projectile::LockOnTraceBoxExtent
-AShooterWeapon_Projectile::LockOnYScreenPercentage
 AShooterWeapon_Projectile::Mesh1PProjectileBoneName
 AShooterWeapon_Projectile::ProjectileAttachPoint3P
 AShooterWeapon_Projectile::ProjectileClass
@@ -2834,7 +2774,6 @@ AdjustVolume
 Advance Wave Index
 AdvanceAttackState
 AdvanceStage
-AdvancedAttackState__DelegateSignature
 Aerial Boost Drain
 AfterProjectileFired_ROS
 Aggressive Takeoff
@@ -2930,7 +2869,6 @@ AnimPlayEyeBeamMontage
 AnimPlayRotatingBeamMontage
 AnimUseAimOffset
 AnimateInHLNASubtitleIcon
-AnniversaryDLCSelected__DelegateSignature
 Announce Players
 AnyKaijuIsInFrontNearby
 AppliedDamageToTarget
@@ -3027,7 +2965,6 @@ AreVector2DsEqual
 AreVector2DsNearlyEqual
 AreVectorsNearlyEqual
 AreaAvoidanceTick
-ArenaShouldPreserveAtClose
 Array_Add
 Array_AddUnique
 Array_Append
@@ -3048,8 +2985,6 @@ ArriveAtBuddyCheck
 ArriveAtNest
 AsPercent_Float
 AsTimespan_Timespan
-Ascend1
-Ascend2
 AscendPlayer
 AscendPlayers
 AscensionToggle
@@ -3062,7 +2997,6 @@ AsyncAssetLoadedDelegate__ExplorerNoteAudio_Copy
 AsyncLoadAssetFromPath
 AsyncLoadExplorerNote
 AsyncUnloadAssetFromPath
-Atan2
 AtmoFogBlending
 Attach Cable To Hand
 Attach Climber to Surface
@@ -3199,7 +3133,6 @@ BPGetApproachRadius
 BPGetAttackOfPlayedAnimation
 BPGetBiomeTemperature
 BPGetCrosshairAlpha
-BPGetCrosshairColor
 BPGetCrosshairLocation
 BPGetCurrentAttackIndex
 BPGetCurrentStatusValue
@@ -3210,13 +3143,8 @@ BPGetExtraSpecialBlueprintInt
 BPGetFromID
 BPGetGameData
 BPGetGravityZScale
-BPGetHUDElements
-BPGetHUDElements_Module_FuelOrAmmo
-BPGetHUDElements_Module_FuelOrAmmo_ExtraBar
-BPGetHUDElements_Module_Struggle
 BPGetHUDRichTextOverlays
 BPGetIsBuried
-BPGetItemDurabilityPercentage
 BPGetItemID
 BPGetItemName
 BPGetItemOfTemplate
@@ -3466,7 +3394,6 @@ BindDayCycleManager
 BindEventForReactionVFX
 BindFollowerDied
 BindFollowersDamage
-BindFunctions
 BindMatineeUpdateFromDCM
 BindOnSpawnedOnStructureDestroyed
 BindPlayerEvents
@@ -3484,7 +3411,6 @@ Blend Fov Back To Normal After Big Spacebar Leap
 BlendSpiderVision_Play
 BlendSpiderVision_Reverse
 Blend_Visuals
-BlinkCooldownToString
 BlinkDamageNodeInterp
 BlockDinoBreeding
 BlockProgression
@@ -3492,7 +3418,6 @@ BloodRageAdded
 BlueprintAnimNotifyCustomEvent
 BlueprintCanAttack
 BlueprintCanRiderAttack
-BlueprintDrawFloatingHUD
 BlueprintDrawHUD
 BlueprintEquipped
 BlueprintOverrideWantsToRun
@@ -3625,7 +3550,6 @@ CalculateBuffTimeForGroup
 CalculateBuryMeshTransform
 CalculateChargeReceivedPerSecond
 CalculateComponentsBoundingBoxInLocalSpace
-CalculateCooldownPercentage
 CalculateCrystalQuality
 CalculateDamageMultiplier
 CalculateDamageTakenRequiredForBerzerk
@@ -3668,7 +3592,6 @@ CalculateYawDelta
 CalculateZiplineAcceleration
 CalculateZiplineMaxVelocity
 Call Event Kaiju Despawned
-CallDrawHUD
 CallElevator
 CallElevatorToEndOfTrack
 CallEvent_PlayKaijuSecondPhaseMusic
@@ -3676,7 +3599,6 @@ CallForAid
 CallFunc_StunKaiju
 CallGlobalLevelEvent
 CallShouldDoDamage
-Camera
 CameraControlDashTick
 CameraTick
 Can Actor Fit
@@ -3737,7 +3659,6 @@ CanActivateBackpack
 CanActivateBeamCamera
 CanActivateHarvester
 CanActorTeleport
-CanAddCamera
 CanAddFearCommonChecks
 CanAddFearOrCourage
 CanAdultCarryBaby
@@ -3785,7 +3706,6 @@ CanCollideWith
 CanConsumeFuel
 CanContinueUberpounce
 CanControllerUsePowerup
-CanCraft
 CanCryo
 CanCutNet
 CanCutSap
@@ -3863,7 +3783,6 @@ CanOrder
 CanOwnerGrappleSwing
 CanPhysicallyTekPunch
 CanPickupStructureFromRecentPlacement
-CanPlay
 CanPlayBuryAnim
 CanPlayCompanionReaction
 CanPlayCringeAnim
@@ -3974,7 +3893,6 @@ Cancel Cast Remove Buff And Reset Anim
 Cancel Request
 CancelAttack
 CancelBossTaunt
-CancelBossTaunt__DelegateSignature
 CancelChargeJump
 CancelCurrentAttack
 CancelImpregnateGrab
@@ -4008,9 +3926,7 @@ CastToPlayerController
 CategorizeDinos
 Caught Fish
 CaughtFish
-Cavity
 CenterCameraOnSelection
-CenterMouse
 CenterSphereTraceForSurfaceLocation
 Chainsaw Can Start
 ChainsawCanFire
@@ -4070,9 +3986,7 @@ ChargeVariableEvent_Int
 ChargeVariableEvent_Int_Multicast
 ChargeVariableEvent_Multicast
 ChargingMeleeTick
-Cheat
 CheatEndHordeMode
-Check Actor Release__DelegateSignature
 Check Arena for Players
 Check BatteriesAndUpdate
 Check Current Status of various things to react to
@@ -4294,7 +4208,6 @@ CheckWeightCondition
 CheckWildShouldRandomTransform
 CheckpointHitServerReaction
 CheckpointPulse
-Child Actor Release__DelegateSignature
 Child Is Too Far
 Choose Portals to Spawn BurstsAt
 ChooseIndices
@@ -4355,7 +4268,6 @@ Clear Local Shared Target
 Clear Radar Characters
 Clear Sliding
 Clear Trick Hint Text
-Clear in SPZ
 ClearActivateTimer
 ClearAggroAfterTime
 ClearAggroEntries
@@ -4485,9 +4397,7 @@ Client Tick Input Backward
 Client Tick Update Climber TPV_Camera Offset
 ClientAckHyperspaceJump
 ClientActivateAlertMode
-ClientActivateCamera
 ClientAddCamera
-ClientAddEnemyIndicators
 ClientAddFertilizedEgg
 ClientAudio
 ClientBeamEffect
@@ -4495,7 +4405,6 @@ ClientCameraActivated
 ClientCameraUnlinked
 ClientCancelHyperspaceJump
 ClientCheckClearExpiredDinoData
-ClientCheckShadow
 ClientCheckShadowResponse
 ClientCompleteActivation
 ClientCooldownMatinee
@@ -4508,18 +4417,11 @@ ClientDidPoop
 ClientDisplayGestationMonitorEffectAdded
 ClientDisplayIndex
 ClientDoDediStorageHarvestTransferMultiUse
-ClientDoPredatorVision
-ClientDrawDebugDirection
-ClientEchoLocations
 ClientEndFriendMode
-ClientEndTrackerBeamFX
 ClientEruptionMatinee
 ClientFalseStartMatinee
 ClientForceMeshRelevant
 ClientFullBodyGlitch
-ClientGen2IntroFinished
-ClientGen2IntroStart
-ClientGrabNotify
 ClientHUDNotificationTypeParams
 ClientHideDino
 ClientHideProjectile
@@ -4527,47 +4429,29 @@ ClientHitTerrain
 ClientInit
 ClientInitAttachedStructure
 ClientInitMinion
-ClientInitTrackerBeamFX
 ClientInitializeHazards
 ClientIsMegaMekTransformationAllowed
-ClientLowStamina
 ClientManageDrumBeat
 ClientMaterialUpdate
 ClientMjolnirSpawned
-ClientMovementAbilityInterrupted
 ClientMultiUse
-ClientNotEnoughStamina
 ClientNotifyAddedEgg
-ClientNotifyHealingHit
-ClientNotifyHit
 ClientNotifyRemovedEgg
-ClientNotifySelfDestruct
 ClientNotifyTamedDino
-ClientOnBlastAttack
-ClientOnRamEnded
 ClientOrderedAttackTarget
 ClientOutOfStamina
 ClientPermaAttachConfirmationDialog
 ClientPhaseEnded
 ClientPhaseStarted
-ClientPickupUpgrade
 ClientPlayAnimation
 ClientPlayBombVFX
 ClientPlayCameraShake
 ClientPlayDrumLoop
-ClientPlayFinishFX
 ClientPlayHailImpact
 ClientPlayLocalSound
-ClientPlayReloadAnim
 ClientPlaySuccessHitVFX
 ClientPlayWindImpact
-ClientPullOverlayOpen
-ClientPullResourceSearch
-ClientRanOutOfStamina
-ClientReceiveActorDescription
-ClientReceiveData
 ClientRechargeShield
-ClientReleaseCamera
 ClientRemoveCamera
 ClientRemoveFertilizedEgg
 ClientScoutDamaged
@@ -4584,13 +4468,7 @@ ClientSetGlidingState
 ClientSetHidden
 ClientSetLightningPulse
 ClientSetRotation
-ClientSetSelectionsEvent
-ClientSetUnderwaterBreathing
-ClientShowEmptyFuelNotification
-ClientShowErrorMessage
-ClientShowHUDNotification
 ClientSpawnFearEvolved
-ClientSpawnImpactVFX
 ClientSpawnLaserFireFX
 ClientSpawnMinigunFireFX
 ClientSpawnProjectile
@@ -4600,65 +4478,33 @@ ClientStartBlocking
 ClientStartHyperspaceJump
 ClientStopBlocking
 ClientStopCameraShake
-ClientStopMovementFreeze
 ClientSyncDesiredFallVelocity
-ClientTagDraftee
-ClientThrowNotify
 ClientTick
 ClientTickAlertMode
 ClientTickShieldDamageVFX
 ClientTick_Input_Forward
 ClientTick_NoInput
 ClientTick_UpdateClimberTarget FOV
-ClientTrackerMissed
-ClientUnhideActors
 ClientUnlockAchievement
 ClientUpdate
-ClientUpdateBestTime
-ClientUpdateBlinkCooldownTimes
 ClientUpdateCameraInfo
 ClientUpdateDrumRadius
 ClientUpdateFiringState
-ClientUpdateFlightStatus
-ClientUpdateFloatingAirControlValue
-ClientUpdateHUDInfo
-ClientUpdateInflationMultiplier
 ClientUpdateNodeStatus
-ClientUpdatePermissionCheck
-ClientUpdatePlace
 ClientUpdatePosition
-ClientUpdateSlotMeshes
-ClientUpdateSlots
 ClientUpdateVelocity
 ClientUpdatedWeaponClipAmmo
 ClientWarmUpMatinee
 ClientWindGust
 Client_CallServerMulticast_JumpFX
-Client_DamageBrokeWebs
-Client_DeactivateParticle
-Client_DidStruggle
-Client_DisplayRiderNotif
 Client_LaunchBounce
-Client_OnJumpDetach
-Client_OnMassTeleportEnded
-Client_OnMassTeleportEventReceived
-Client_OnMassTeleportStarted
-Client_PlayPickupNoise
-Client_PlayRockwellFaceAnim
 Client_PlayWarningFX
 Client_ReactToCraftedItem
 Client_ReplicateNodeStatusOnBegin
-Client_RevealTrackingItem
-Client_SetActorLocAndRot
 Client_SetClimbingState
-Client_SetIsGlideFallingFromDam
 Client_SetTekPunchState
 Client_SetThrusterState
 Client_SpawnSuccessBloddpackVFX
-Client_SyncGlidingVars
-Client_SyncRunModifier
-Client_UpdateCurrentCheckpointPowerUpTriggers
-Client_UpdateSinoStatVals
 Climber AI Restart Seeking After Delay
 Climber Check for ObstaclesInDir
 ClimberAI_UpdateHasTargetWhileClimbing
@@ -4715,7 +4561,6 @@ CloseCrate
 CloseDoor
 CloseDoorEvent
 CloseRetaliation
-CloseUI
 Cold Front
 CollectFertilizerFromInventory
 CollectItemFromGround
@@ -4833,7 +4678,6 @@ Conv_StringToInt
 Conv_StringToName
 Conv_StringToText
 Conv_TextToString
-Conv_TransformToString
 Conv_Vector2DToVector
 Conv_Vector2dToString
 Conv_VectorToLinearColor
@@ -4861,7 +4705,6 @@ ConvertTargetRelOffsetToWorld
 ConvertToCryoData
 ConvertTransformToRelative
 Cooldown Timer
-CooldownTimeRemaining
 Copy
 CopyDinoColorSetIndicies
 CopyDinoStatsFromDino
@@ -4906,7 +4749,6 @@ CreateDynamicMats
 CreateFishGrabEntry
 CreateFlock
 CreateFromBytes
-CreateGatewayUI
 CreateHitchUI_Selections
 CreateHotbarStructure
 CreateIceSpearTargetArray
@@ -4928,18 +4770,6 @@ CreateSnapshot
 CreateSubBoxVolumes
 CreateSunglassesComponent
 CreateTamedInventory
-CreateTurretUI
-CreateUI
-CreateUI_-_Blacklist
-CreateUI_-_Collect
-CreateUI_-_CollectBlacklist
-CreateUI_-_CollectDestroylist
-CreateUI_-_Distribute
-CreateUI_-_Options
-CreateUI_-_Overview
-CreateUI_-_Resources
-CreateUI_-_SelectList
-CreateUI_-_SimpleCollect
 CreateVFXArray
 CreateWater
 CreateWebGrappleTether
@@ -4949,7 +4779,6 @@ CreateWebVisually_Right
 CreateWildInventory
 CreateZiplineBuffAndStartRiding
 Cross_VectorVector
-Crouch
 CrouchTick
 CryoAllTamesAndPortOthers
 CtS_ExecuteAttackRoot
@@ -4958,7 +4787,6 @@ CtS_SetDoingRootAttack
 CtS_SetRiderControlFlockMode
 CtS_StartAttackRoot
 CullCooldowns
-Current Phase Complete and Returning Home__DelegateSignature
 Current Wave Dead
 CurrentTeleportCost
 CustomScriptCommand
@@ -4985,7 +4813,6 @@ DamagePlayersInFrontOfTentacle
 DamageRightLegNode
 DamageRightNode
 DamageRightShoulderNode
-DamageTarget
 DamageTick
 Dash
 Dash To Location State Loop
@@ -5024,7 +4851,6 @@ DeactivateMission
 DeactivateMissionForPlayerCharacter
 DeactivateOverTime
 DeactivatePowerUp
-DeactivatePowerUpEmitters
 DeactivateRift
 DeactivateRightDamageFX
 DeactivateShield
@@ -5199,8 +5025,6 @@ DestroyBeamForTarget
 DestroyBeamForTarget_Multicast
 DestroyBeamVisuals
 DestroyBlocker
-DestroyCameraHUD
-DestroyCameraHUDWidget
 DestroyCenterNode
 DestroyChargeBuff
 DestroyChargeBuff_Multicast
@@ -5249,7 +5073,6 @@ DestroyTarget
 DestroyTargetArcMulticast
 DestroyTree
 DestroyWebAnchors
-DestroyWidget
 DestroyedParticle
 Detach Climber from Surface
 DetachBalloon
@@ -5279,7 +5102,6 @@ Die_AllEffects
 Die_AshFireParticles
 Die_BodyFireParticles
 DigestionTick
-Dino
 Dino Is Compatible
 DinoEndOfPathBehaviour
 DinoFireProjectileEx
@@ -5383,7 +5205,6 @@ Divide_ByteByte
 Divide_DoubleFloat
 Divide_FloatFloat
 Divide_IntInt
-Divide_Vector2DFloat
 Divide_VectorFloat
 Divide_VectorVector
 DivingActions
@@ -5497,7 +5318,6 @@ DoSniffAbility
 DoSonar
 DoSpawnFX
 DoSpawnHairParticles
-DoSpawnPortalFX
 DoSpawnProjectile
 DoSpeedBoostVelocityUpdate
 DoSpiderJump
@@ -5557,12 +5377,8 @@ Dot_VectorVector
 Downgrade Laser Level
 DrainResinQuantity
 DrainStatusValue
-Draw Actor Selection Box
 Draw Crosshair While Riding Dino
-DrawActiveStateText
-DrawBuffFloatingHUD
 DrawCrosshairOnScreen
-DrawCursor
 DrawDebugArrow
 DrawDebugAvoidanceArea
 DrawDebugBox
@@ -5581,18 +5397,12 @@ DrawDebugPoint
 DrawDebugRotator
 DrawDebugSphere
 DrawDebugString
-DrawLine
-DrawMaterial
 DrawMaterialSimple
 DrawOnClient
 DrawRect
 DrawSniffedTargets
-DrawSonarPoints
 DrawStructurePreviewHUD
-DrawText
-DraweShit
 Drift Boosted Multicast
-Drop
 DropAfterDelay
 DropAllBabes
 DropAllInventoryOnGround
@@ -5636,7 +5446,6 @@ EmitterIsBuffOfType
 EmitterShouldUpdateChargeOnTimer
 EmitterUpdateChargeOnTimer
 EmotionCheck
-Enable
 Enable Burst
 EnableAltFireHandler
 EnableBPTimerNonDedicated
@@ -5646,12 +5455,10 @@ EnableCheckpoint
 EnableCheckpoint_NOW
 EnableChestBeamFX
 EnableClimbingAnimsAfterAttachDelay
-EnableEndBossArena
 EnableIK
 EnableIKAfterDelay
 EnableImprinting
 EnableInput
-EnableInputEvent
 EnableInputMulti
 EnableMeks
 EnableMinigunMode
@@ -5675,7 +5482,6 @@ EndAnimationState
 EndBeam VFX
 EndBoss Get Arena Difficulty
 EndBoss Movement Push
-EndBossDied
 EndBossDoorClose
 EndBossDoorOpen
 EndBossSetDissolvePercent
@@ -5692,7 +5498,6 @@ EndDragCharacter
 EndDriftTurn
 EndFishingEvent
 EndFriendMode
-EndGame
 EndGlide
 EndGrabAIState
 EndHordeMode
@@ -5710,7 +5515,6 @@ EndSurfaceCamera
 EndUberpounce
 EndVulnerabilityState
 EndWarp
-End_Volcano
 EndsWith
 EnsureBossIsVisible
 EnsureCharacterHasShieldBuff
@@ -5740,7 +5544,6 @@ EquipSaddle
 EquipSaddleBagsAfterDelay
 Equipped_TryToDecreaseElement
 Erosion
-Escape
 EscapeEventSetup
 EscapePhaseStarted
 EscortPhaseSetup
@@ -5803,7 +5606,6 @@ ExitBoundarySphere
 ExitNest
 ExitOuterBoundary
 ExomekAvailable
-Exp
 ExpireAnger
 ExpireAngryDinoTarget
 Explode
@@ -5851,7 +5653,6 @@ FadeInPulse
 FadeInPulse_Multicast
 FadeOut
 FadeOutDestroy
-FadeOutHUDString
 FadeOutLight
 FadeOutNet
 FadeOutPulse
@@ -5984,7 +5785,6 @@ FindViableBrainJumpTargetFromControlRot
 FindWanderAroundActor
 FindWanderTarget
 FindWorldActors
-Finish
 Finish Aerial Boost
 Finish Attack
 Finish Intro Anim
@@ -6006,7 +5806,6 @@ FinishLeapTamed
 FinishNormalJump
 FinishPowerUp
 FinishReload
-FinishShot6
 FinishSpawning
 FinishSpawningActor
 FinishState
@@ -6015,7 +5814,6 @@ Finished Arming
 Finished Playing Scan
 Finished Putting Sail Down
 Finished Reset
-Finished Scan Dispatcher__DelegateSignature
 FinishedAttaching
 FinishedAttackingTarget
 FinishedFullReload
@@ -6064,10 +5862,8 @@ FiredEvent
 FiringBeamLogic
 First Hint
 FirstHowl
-FishCaughtDispatcherSingle__DelegateSignature
 FishCaughtDispatcher_Net
 FishCaughtDispatcher_Rod
-FishCaughtDispatcher__DelegateSignature
 FishHasVit
 FishSnared
 FishStruggle
@@ -6077,7 +5873,6 @@ Flash
 Flash Target
 FlashBeam
 FlashThrusterDuringBoost
-FlashbangSetup
 FlattenDirectionVector
 FlattenDirectionVectorInLocalSpace
 FlattenVector
@@ -6146,7 +5941,6 @@ ForceTargets
 ForceTeleportAnyLeftoverCharacters
 ForceTickReqUpdate
 ForceToFlying
-ForceUnloadCine
 ForceUpdate
 ForceUpdateAimedCharacters
 ForceUpdateBaseEvent
@@ -6155,10 +5949,8 @@ ForceUpdateCharacter
 ForceUpdateClientAmmo
 ForceUpdateColorSets
 ForceUpdateImprintingEvent
-ForceUpdateWeaponEvent
 ForceUpdateWind
 ForceVisible
-Force_OwningClientDoneTeleporting
 ForcedTick
 FormDynamicFuelReqString
 Format
@@ -6166,7 +5958,6 @@ Format Coordinates
 FormatAsTime
 FormatReadableText
 FormatTextureAsRichText
-FormatTransferLog
 ForwardDash
 ForwardDashTick
 Fraction
@@ -6417,7 +6208,6 @@ Get Ref Owning PlayerMovement
 Get RefOwningPlayer Camera Manager
 Get Relevant GoggleAnim Instance Class
 Get RelevantGrenade Anim Instance Class
-Get Repair Mode Hud Message_PURE
 Get Replicated Control Rotation Public
 Get Required Mutagel Count
 Get Rock Drake Anim BP
@@ -6454,7 +6244,6 @@ Get Time Interval for Full Wool
 Get Trace Start + End
 Get Transform Key Name
 Get Transformation Lifetime Reduction PercentFrom Addiction
-Get Transformation Lifetime Reduction from Addiction
 Get Uberpounce Position Offset Curves
 Get Uberpounce Stamina Cost Over Time
 Get Uberpounce Transform Public
@@ -6487,17 +6276,14 @@ GetActiveMaterial
 GetActiveMission
 GetActiveScans
 GetActiveState
-GetActiveTameState
 GetActiveTargetedZipline
 GetActiveWidgetIndex
 GetActorBounds
-GetActorDescriptiveName
 GetActorEnableCollision
 GetActorForwardVector
 GetActorRelativeScale3D
 GetActorRightVector
 GetActorScale3D
-GetActorScreenLocation
 GetActorUpVector
 GetActorViewDirection
 GetActualRadius
@@ -6560,14 +6346,11 @@ GetAllowedPaintingColorRegion
 GetAltCheckpointsForOriginal
 GetAltMissionActors
 GetAlternateStandingAnim
-GetAmmoContainerIcon
 GetAmmoCountForAmmoType
 GetAmmoCountOfType
-GetAmmoInfo
 GetAmmoItemsToConsume
 GetAmmoMultiuseEntries
 GetAmountInInventory
-GetAnchorColor
 GetAngleBetween
 GetAngleBetweenVectors
 GetAngleBetweenVectorsPure
@@ -6578,11 +6361,9 @@ GetAnimBP
 GetAnimInstance
 GetAnimMoveVelocityAxes
 GetAoeAttackCooldownTime
-GetAppearanceDataFromWidgetValues
 GetApproachPoint
 GetAproxNonFullBatteriesToCharge
 GetAreAllPlayersBeingRemoved
-GetArrayIndicesSorted_Double
 GetArrayIndicesSorted_Float
 GetArrayIndicesSorted_Int
 GetAssaultFireRates
@@ -6658,7 +6439,6 @@ GetBlackboardValueAsVector
 GetBlendableFromMIC
 GetBlockingShieldOffsets
 GetBloodrageStacks
-GetBoneDataFromWidgetValues
 GetBoneIndex
 GetBoneName
 GetBoolOptionIni
@@ -6871,7 +6651,6 @@ GetCurrentDinoName
 GetCurrentDistanceOnLinePercent
 GetCurrentExhaleStaminaCost
 GetCurrentFloatingForceDirection
-GetCurrentFuelAmount
 GetCurrentGliderRotationRate
 GetCurrentGlidingRotationRateMult
 GetCurrentGrappleState
@@ -6879,7 +6658,6 @@ GetCurrentHoverFloorZ
 GetCurrentHuntStage
 GetCurrentIntervalType
 GetCurrentJumpMontage
-GetCurrentMaxCharges
 GetCurrentMissionPhaseIndex
 GetCurrentMissionPhaseName
 GetCurrentMode
@@ -6955,7 +6733,6 @@ GetDifficultyString
 GetDigestionFrequencyMultiplier
 GetDino
 GetDinoBasePoints
-GetDinoCharacterByID
 GetDinoClassNameMatchesListEntry
 GetDinoColor
 GetDinoColorizationData
@@ -6963,7 +6740,6 @@ GetDinoConfiguration
 GetDinoData
 GetDinoDeathTime
 GetDinoDescriptiveName
-GetDinoEntry
 GetDinoEssenceExtractionInfo
 GetDinoFoods
 GetDinoIDs
@@ -7144,7 +6920,6 @@ GetGrinderEngrams
 GetGroundLocation
 GetGrowthScale
 GetHUD
-GetHUDData
 GetHarvestMultiplier
 GetHarvestResources
 GetHarvestingComponentFromHitBodyIndex
@@ -7176,7 +6951,6 @@ GetHotspotIndicatorTag
 GetHotspotIndicatorVisibility
 GetHotspotPercentage
 GetHotspotState
-GetHudData
 GetHuntPerPlayerData
 GetIceBreathInterpSpeed
 GetIceBreathRange
@@ -7253,7 +7027,6 @@ GetJumpVelocity
 GetKaijuEnemyList
 GetKeepHanging_InterfaceCall
 GetKeyNameFromActionName
-GetKibbleHUDData
 GetKillXP
 GetKingKaijuCharStatusComponent
 GetLampLight
@@ -7285,7 +7058,6 @@ GetLightMultiplier
 GetLightSettings
 GetLightTargetIntensity
 GetLinearColorValue
-GetLinkedDediStorageFloatingHudTitle
 GetLinkedPlayerID
 GetLocalBounds
 GetLocalLocationAndTangentAtSplinePoint
@@ -7773,9 +7545,7 @@ GetTamedWalkingSpeedModifierForLaserLevel
 GetTamingBuff
 GetTamingFishIndex
 GetTamingFishInfo
-GetTamingHUDData
 GetTamingHUDInfo
-GetTamingHUDTimer
 GetTarget
 GetTargetAimAtLocation
 GetTargetFOV
@@ -7806,7 +7576,6 @@ GetTimeToRocketPunchTarget
 GetTimelineLength
 GetTopSwitch
 GetTotalEquippedItemStat
-GetTotalFuelUnits
 GetTotalHotspotProgress
 GetTotalHotspotProgressImpure
 GetTotalMinionCount
@@ -7891,7 +7660,6 @@ GetVolumeZAtPosition2D
 GetWallAttachImpulse
 GetWarmingLightForSlot
 GetWaterLineStartZ
-GetWaterPressureAcclimationPercent
 GetWeapon
 GetWeaponClipAmmo
 GetWeaponDamageMultiplier
@@ -7988,7 +7756,6 @@ HLNaMassTeleport_Start
 HLNaMassTeleport_Trigger
 HSVToRGB
 HSVToRGB_Vector
-Hacking Success__DelegateSignature
 Handle Hit Pawns
 Handle Out Of Bounds
 Handle Player Time Outs
@@ -8104,7 +7871,6 @@ HandleWhitelistAndTekUnlock
 HandleWingVFX
 HandleWingVisibility
 HandleWithdraw
-Handled
 HardSetThylacoRotationButInterpMeshLocation
 Harvest Multiplier Level Up
 HarvestCharge
@@ -8218,7 +7984,6 @@ HasUnlockedAllExplorerNotes
 HasValidAggroTarget
 HasValidAmmoAndMatchesItemChanged
 HasValidTarget
-HasWaterPressureAcclimation
 HasWebsAttached_Pure
 HasWholeSquadEnoughScorePoints
 HasWildDemands
@@ -8256,7 +8021,6 @@ HideInElement
 HideInHive
 HideItem
 HideKeypadMenuEntries
-HideLandscape
 HideLevelFlare
 HideMesh
 HideModeSelectWheel
@@ -8271,8 +8035,6 @@ HideTail
 HideTimer
 HideWeapon
 HideWebCables
-Hide_B1_Far_Foliage
-Hide_Landscape
 Highlight Latest Shared Target
 HitCollisionStarFoxMode
 HitValidForAttachment
@@ -8312,7 +8074,6 @@ Immobilize
 ImmobilizeTarget
 ImmobilizeWithDelay
 Impact PS
-Impregnate
 ImpregnateStart
 Improve HarvestingComponent for Dragged Character
 ImpulseTowardTarget
@@ -8362,10 +8123,6 @@ InitExpHeightFogValues
 InitFenir_Event
 InitFenrir
 InitFenrir_NextTick
-InitFromCamera
-InitFromGiantTurtle
-InitFromSkiff
-InitFromSpaceWhale
 InitFurRestDistance
 InitGlider
 InitGlowStick
@@ -8413,7 +8170,6 @@ InitThylaco_Now
 InitTower
 InitUI
 InitUnTransformEvents
-InitValues
 InitVars
 InitVines
 InitWeapon
@@ -8428,7 +8184,6 @@ InitialUpdateEvent
 InitialUpdateMaterial
 Initialize
 Initialize Charge Buff
-Initialize HUD Widget
 InitializeAOE
 InitializeAoE
 InitializeBeacon
@@ -8451,7 +8206,6 @@ InitializeForPlayerController
 InitializeGatewayUI
 InitializeGlyphs
 InitializeGun
-InitializeHUDWidget
 InitializeInventory
 InitializeLandingVariables
 InitializeManager
@@ -8477,7 +8231,6 @@ InitializeUI_-_Overview
 InitializeUI_-_Resources
 InitializeUI_-_SelectList
 InitializeUI_-_SimpleCollect
-InitializeWidget
 InitializeWings
 Initially add player to blue team
 Initially add player to red team
@@ -8528,7 +8281,6 @@ IntervalLightEvent
 InventoryCleaningCheck
 InventoryItemAdded__DelegateSignature_Event
 InventoryRefresh
-Inventory_-_CreateUI
 Inventory_-_InitializeUI
 Inventory_-_SavePreset
 Inventory_-_SetValues
@@ -8582,7 +8334,6 @@ Is Frozen From Hitstop
 Is Fur Material
 Is Harvest Cooldown Over
 Is HoveringStationary
-Is In Water
 Is Instigator Near Tek Forcefield
 Is Landing From Big Spacebar Leap
 Is Lerping While Jumping
@@ -8760,7 +8511,6 @@ IsClimberPlayingPreventInputAnim
 IsClimberSeeking
 IsClimberSwimming
 IsClimberSwimming_Pure
-IsClimbing
 IsClimbingHanging
 IsClimbingIndexEqualToCurrent
 IsClimbingTraceHitResultValid
@@ -8816,7 +8566,6 @@ IsEggItemAllowed
 IsElectricDamageType
 IsElectricalStormActive
 IsEmoteUnlocked
-IsEnabled
 IsEncounterPhaseComplete
 IsEngramClassHidden
 IsEngramCraftable
@@ -8861,7 +8610,6 @@ IsHudVisible
 IsImprintPlayer
 IsInAir
 IsInBossArena
-IsInCave
 IsInElement
 IsInFriendMode
 IsInGracePeriod
@@ -8900,7 +8648,6 @@ IsLinuxOrMacBuild
 IsListenServer
 IsLoadingSaveGame
 IsLobsterSubmerged
-IsLocal
 IsLocalCamera
 IsLocalController
 IsLocalControllerTagged
@@ -8914,7 +8661,6 @@ IsLocallyOwned
 IsLocationInLight
 IsLocomotionBlocked
 IsLogicPaused
-IsLooping
 IsLowMemPlatform
 IsLowMemoryMode
 IsLowServerFPS
@@ -8947,7 +8693,6 @@ IsOfficialServer
 IsOnOrNearGround
 IsOnSteepSlope
 IsOnWalkableFloor
-IsOpen
 IsOutOfStamina
 IsOutside
 IsOwnerAgainstValidSurface
@@ -9019,7 +8764,6 @@ IsPounceTarget
 IsPowerUpActive
 IsPowerUpActive_PURE
 IsPredatorVisionEnabled
-IsPressed
 IsPrimalCharFalling
 IsPrimalCharFlying
 IsPrimalCharFriendly
@@ -9271,7 +9015,6 @@ Keep Shared Targets Active
 Keep Visible
 KeepCheckingForSpawnedFish
 KeepPhysicsActiveForDuration
-Kill
 Kill All Occupants
 Kill Boid
 Kill Boids Based On Health
@@ -9295,12 +9038,9 @@ KillSmokeEvent
 KillTargetCharacterOrStructure
 KillTentacles
 KillThem
-KingKaijuDefeatMatinee
-KingKaijuSummonMatinee
 LFL Cloak Transition
 LandDelay
 LandingLocationFound_Event
-LandingLocationFound__DelegateSignature
 Latch
 LatchStartAnimation
 LatchToCeilingOnSpawn
@@ -9308,8 +9048,6 @@ Latched Jump Launched
 LatchedJump
 LatchedJumpAttached
 LatchedJumpStart
-LatchingEndEvent
-LatchingStartEvent
 LateDismountCatch
 Launch a little faster initially
 LaunchAbilityFinish
@@ -9328,7 +9066,6 @@ LaunchMountedDino
 LaunchPodDino
 LaunchToBuddyChar
 Lava Golem Proximity
-Lava Golem is Killed
 LavaDamage
 LeadTargetPosition
 LeapingTrace
@@ -9369,7 +9106,6 @@ LevelUpSonar
 Lfl Is Valid And Cloaked solo
 LightPulseEvent
 LightVis
-Light_-_CreateUI
 Light_-_HandleGun
 Light_-_InitializeUI
 Light_-_SetValues
@@ -9548,13 +9284,9 @@ MULTI_TargetDodgedUberPounce
 MULTI_WaveEnd
 Main PS
 MaintainFullSpeed
-Make Bee info
 Make Climbing Rotation fromSurfaceNormal
-Make Food List
 Make Inventory List
-Make Item List
 Make Multi Use Entry
-Make Widget
 MakeClimbingRotationFromForwardVector
 MakeColor
 MakeCompanionEventData
@@ -9646,7 +9378,6 @@ MeleeIncFreeze
 MeleeIncIgnite
 MemTestTP
 MergeObjectMaps
-Message
 MeteorCheck
 MigratePersistentData
 Min
@@ -9661,7 +9392,6 @@ Missile Launched
 Missile Possessed by Survivor
 Missile Possession Change Pending
 Missile Released Possessing Survivor
-Mission
 MissionAI_FindPathToTarget
 MissionAI_GetMissionFromController
 MissionAI_IsAtPathDestination
@@ -9672,14 +9402,10 @@ MissionClientDataUpdated_Event
 MissionCompleted
 MissionFindPathAsync
 MissionForceRetarget
-MissionPlayerAdded__DelegateSignature
 MissionPlayerLeftHotspot
 MissionPlayerNearHotspot
-MissionPlayerRemoved__DelegateSignature
 MissionStartSequence
 MissionTick
-Model_-_CreateUI
-Model_-_CreateVariantUI
 Model_-_HandleGun
 Model_-_InitializeUI
 Model_-_SetValues
@@ -9717,14 +9443,12 @@ MoveComponentTo
 MoveDuringUnlatching
 MoveForward
 MoveFwd
-MoveRight
 MoveToActor
 MoveToCurrentNest
 MoveToEgg
 MoveToNest
 MoveToNextSpawnLoc
 MoveToNextState
-MoveToUsingDirection
 MovementChangedEvent
 MovementTetherEvent__DelegateSignature_Event
 MultSpawnTakeBreathFX
@@ -9762,7 +9486,6 @@ MultiFinishAttachingToTree
 MultiFireProjectiles
 MultiHoverJetsDamagedTarget
 MultiHyperdriveEffect
-MultiImpactedTerrain
 MultiJump
 MultiMinionSpawned
 MultiMissionSpawnCosmetic
@@ -9871,7 +9594,6 @@ Multi_DestroyController
 Multi_DestroyExplosionFX
 Multi_DetachCable
 Multi_DisableFloor
-Multi_DisableInput
 Multi_Dismember
 Multi_DiveIn
 Multi_DiveOut
@@ -10108,7 +9830,6 @@ MulticastDrawDebugPoint
 MulticastDrawDebugSphere
 MulticastDrawDebugString
 MulticastEchoBuffSound
-MulticastForceCacheFuel
 MulticastIceCrashHit
 MulticastInvisibleSound
 MulticastOnAttack
@@ -10165,7 +9886,6 @@ Multicast_PlayDepositFX
 Multicast_PlayTaunt
 Multicast_RaiseShield
 Multicast_RefreshColors
-Multicast_ResetPendingAttachedStructure
 Multicast_Set VR Battle Stage
 Multicast_SetBeamEndLocation
 Multicast_SetInput
@@ -10220,8 +9940,6 @@ NetAddFloatingText
 NetBurst
 NetCapturedCreature
 NetClearTekCaveDifficulty
-NetClientAscend
-NetClientPreLoadAcension
 NetDisplaySonar
 NetDoPlayMeleeAttackSound
 NetDoTeleport
@@ -10270,7 +9988,6 @@ NetSetTekRunningState
 NetSetUseCamo
 NetSetUseSpines
 NetSpawnDinoEmitter
-NetSpawnedItemAtLoc
 NetSyncBuffLifetime
 NetSyncGrappleTethers
 NetSyncInputBitmask
@@ -10365,8 +10082,6 @@ Num Code Keys Required to Activate Kiosk
 NumLivingCharacters
 NumLivingDinos
 NumLivingPlayers
-OWNINGCLIENT_OnEquipNoScout
-OWNINGCLIENT_ScoutPossessedBySurvivor
 ObjectIsChildOf
 ObtainedAbyssalPearl
 OceanBiomeSkyTexturePassthrough
@@ -10430,10 +10145,6 @@ OnActorEnteredEmitterArea
 OnActorNearby
 OnAddedDelayedCheckpoint
 OnAddedFollower
-OnAltFirePressed
-OnAltFirePressed__DelegateSignature
-OnAmmoTypeSelected
-OnAmmoTypeUnloaded
 OnAnimCustomEvent_EncapsulateStart
 OnAnimCustomEvent_IceCrashStart
 OnAnimNotifyEvent
@@ -10469,8 +10180,6 @@ OnBioGrappledChar
 OnBioGrappledCharBreakWeb
 OnBlastAttack
 OnBola
-OnBossDeathMatineeFinished__DelegateSignature
-OnBossIsDying__DelegateSignature
 OnBossKilled
 OnBossStartDying
 OnBuffDeactivate
@@ -10500,7 +10209,6 @@ OnClearCarriedCharacter
 OnClearMountedDino_Event
 OnClearPassenger
 OnClearRider
-OnClientMjolnirSpawned__DelegateSignature
 OnClientReceiveStructuresPlacedOnFloor_Event
 OnClimberDetached
 OnClimberFinishedAttaching
@@ -10545,7 +10253,6 @@ OnDiveCrash
 OnDiveIn
 OnDiveOut
 OnDiveSwipe
-OnEarthquakeStarted
 OnEatFood
 OnElementBubbleExplode
 OnElevatorStartMove
@@ -10560,15 +10267,11 @@ OnExosuitChestBeamStateChange
 OnExosuitOnSetRegening
 OnExosuitSetRider
 OnExplode
-OnExplodeDelegate__DelegateSignature
 OnFakeDie
 OnFallAsleep
 OnFearAdded
-OnFertilizedEggAdded__DelegateSignature
-OnFertilizedEggRemoved__DelegateSignature
 OnFinishedApplyingBonus_Event
 OnFinishedRouting
-OnFinishedTeleporting__DelegateSignature
 OnFirstWaveStarted
 OnFishReleased
 OnFishSnared
@@ -10586,8 +10289,6 @@ OnGrappledCharDeath
 OnGrappledPrimalChar
 OnHairGrowthChanged_Event
 OnHairStyleAccepted__DelegateSignature_Event
-OnHitForEmitter__DelegateSignature
-OnHotspotStateChanged__DelegateSignature
 OnHotspotTimer
 OnIceBreathBegin
 OnIceBreathEnd
@@ -10596,7 +10297,6 @@ OnImpact
 OnInputsPrevented
 OnInstigatedAnyDamage_Event
 OnInstigatorDied
-OnInventoryItemAdded
 OnInventoryItemAdded_Event
 OnIsDaytime
 OnIsNighttime
@@ -10626,10 +10326,8 @@ OnMassTeleportTriggered
 OnMeleeAttack_Multicast
 OnMinionDied_Event
 OnMinionSpawned
-OnMissionBlockActivation__DelegateSignature
 OnMissionPhaseEnded
 OnMissionPhaseStarted
-OnMissionUnblockActivation__DelegateSignature
 OnMjolnirReturned
 OnModeEntered
 OnModeExited
@@ -10637,13 +10335,11 @@ OnMoveForwardReleased
 OnMovement Input
 OnMovementChanged
 OnMovementModeChanged
-OnNewActorAdded__DelegateSignature
 OnNewActorAffectedMulticast
 OnNewActorAffected_Multicast
 OnNewNestWave
 OnNewTarget
 OnNodeTakeDamage
-OnNodeTakeDamage__DelegateSignature
 OnNonInstanceJumpOffWallInput
 OnNormalJump
 OnNotifyClearRider_Event
@@ -10687,7 +10383,6 @@ OnPrepPhaseStarted
 OnPrimalItemEquipped
 OnProjectileDestroyed
 OnPulseEnd
-OnPulseEnded__DelegateSignature
 OnPurloviaSleeped
 OnRamEnded
 OnRamEndedEarly
@@ -10696,7 +10391,6 @@ OnReachedMaxStacks
 OnReactionPlayed_Delegate_Event
 OnReactionStopped_Delegate_Event
 OnReadyToSpawn_Event
-OnReadyToSpawn__DelegateSignature
 OnReceiveSkiff2dMovementInput
 OnReceivedCharge
 OnReleasedPrimalChar
@@ -11055,9 +10749,7 @@ OnRep_isBuried
 OnRep_isCharging
 OnRep_isMounted
 OnRep_isUnderground
-OnRequestSyncProjectile__DelegateSignature
 OnResultOverlappedCheckpointFX
-OnReturnedToPlayer__DelegateSignature
 OnRiderMountNotify
 OnRise
 OnRockwellDeath
@@ -11067,14 +10759,11 @@ OnScreamStart
 OnSeek Pressed
 OnSeek Released
 OnSemaphoreTaken_Event
-OnSetChestBeamState__DelegateSignature
 OnSetMountedDino_Event
-OnSetRegening__DelegateSignature
 OnSetRider
 OnSetupInventory
 OnShieldAttach
 OnShieldPieceDestroyed
-OnShieldReflected__DelegateSignature
 OnShipNotifyDamageHandler
 OnShootLavaBombs
 OnShooterCharacterSpawned_Event
@@ -11117,7 +10806,6 @@ OnStartLightningMulticast
 OnStartNighttime_Event
 OnStartOpeningBeam
 OnStartPlayAnimation
-OnStartReturnToPlayer__DelegateSignature
 OnStartRunning
 OnStartSeeking
 OnStateChanged
@@ -11131,9 +10819,7 @@ OnStopJump
 OnStopLightning
 OnStopLightningMulticast
 OnStopRunning
-OnStructureActivated__DelegateSignature
 OnStructureDestroyed
-OnStructurePlacedOnSaddle__DelegateSignature
 OnSuperPunch_Pressed
 OnSuperPunch_Released
 OnSuperTentacleDied
@@ -11152,7 +10838,6 @@ OnTargetSet
 OnTeleportAndLevelDestroyPhaseEnded
 OnTeleportAndLevelDestroyPhaseStarted
 OnTentacleDeath
-OnTentacleDied__DelegateSignature
 OnTentacle_Slap
 OnThrottledServerTick
 OnThrowMudEvent
@@ -11160,9 +10845,6 @@ OnTick
 OnTimerCheckTamed
 OnTimerUpdateAIController
 OnTogglePressed
-OnTowerActivated__DelegateSignature
-OnTowerGeneratorCharged__DelegateSignature
-OnTowerGeneratorDischarged__DelegateSignature
 OnTriedBeamGrab
 OnTryWebShootyBang
 OnUberpounceStateChanged
@@ -11195,7 +10877,6 @@ OpenChest
 OpenCrate
 OpenDoor
 OpenLeaderboardsForAllPlayers
-OpenMindWipeUI
 OpenSequence
 OpenUI
 Or_IntInt
@@ -11224,13 +10905,9 @@ OverrideTurnInPlaceSpeed
 OverrideVelocity
 OwnerKaijuCheck
 Owning Client Try FireLasers
-OwningClientDiveBombCameraShake
 OwningClientTryFireChargedLaser
 OwningClientTryFlakCannonFire
 OwningClient_DoneTeleporting
-OwningClient_StartTeleporting
-OwningClient_SyncAllowPouncing
-PLAY_STINGER
 PUBLIC: Add Aerial Boost Charge Percentage Amount
 Pack Flee for Duration
 PackInputAxesIntoVector2D
@@ -11275,7 +10952,6 @@ PickupCanoe
 PickupPoop
 PickupStructure
 PickupStructureAndDependingLinkedStructures
-Pillar_-_CreateUI
 Pillar_-_HandleGun
 Pillar_-_InitializeUI
 Pillar_-_SetValues
@@ -11313,7 +10989,6 @@ Play Scan Reactions
 Play Scanning SFX and VFX
 Play Sound for PlayersOnMission
 Play Start Digest Animation
-Play Thunder
 Play World Reaction
 Play movement sound
 PlayAIProtectSelfBriefly
@@ -11326,7 +11001,6 @@ PlayAnim_Server
 PlayAnimation
 PlayAnims
 PlayArmsAnim
-PlayAscensionMatinee
 PlayAttachAnimation
 PlayAttachDelayed
 PlayAttachParticleWhenCloseToSurface
@@ -11339,7 +11013,6 @@ PlayBossDeathMatinee
 PlayBossLine
 PlayBossSound
 PlayBossTauntSequence
-PlayBossTaunt__DelegateSignature
 PlayCameraShake
 PlayCombinedHolding
 PlayCompanionLine
@@ -11349,7 +11022,6 @@ PlayCompanionReactionByName
 PlayCompanionReactionForAllPlayers
 PlayCompanionReactionOnSolePlayer
 PlayCompanionReactionToPlayers
-PlayCredits
 PlayCringeAnim
 PlayDamageAbsorbFX
 PlayDeathwormVFX
@@ -11416,17 +11088,9 @@ PlayRandomTauntMontageFn
 PlayRaptorIdle
 PlayReactionForRoom
 PlayReloadParticle
-PlayRockwellGen2RevealMatinee
-PlayRockwellGen2RoarMatinee
 PlaySequence
 PlayShakeForPlayers
 PlayShieldSound
-PlayShot1
-PlayShot2
-PlayShot3
-PlayShot4
-PlayShot5
-PlayShot6
 PlaySleepingAnim
 PlaySlotAnimation
 PlaySound
@@ -11468,7 +11132,6 @@ PlayWeatherWarning_Superheat
 PlayWebDetachMontage
 PlayWeightedAttackAnimation
 PlayWindImpact
-PlayWoosh
 PlayWorldCameraShake
 PlayYawn
 Play_FadeCamo_Kathreptis
@@ -11493,7 +11156,6 @@ PopBubble
 PopDoors
 Populate
 PopulateAvailableTradeItems
-PopulateSelections
 PopulateSpawnPointWeights
 PopulateSpawnsOnStart
 Possess
@@ -11527,7 +11189,6 @@ PreDiveDownRotationActions
 PreDiveOut
 PreDiveUpActions
 PreInit_SwitchStance
-PreLoadAscension
 PreSetupForFirstWave
 PreZiplineTurn_Multicast
 PrecisionRound
@@ -11625,9 +11286,7 @@ Projectile net collided with fish
 ProjectileArcSweep
 ProjectileToFireAtDelay
 ProjectileTrySubtractFood
-Prone
 Protected From Despawn
-ProvidedAmmoQuantity
 Proxy_AltFire_HoldTimer
 Proxy_Fire_HoldTimer
 Proxy_Gamepad_Left_Trigger
@@ -11645,9 +11304,7 @@ Proxy_RefreshAttachments
 Proxy_RightTrigger_HoldTimer
 Proxy_Targeting_HoldTimer
 Prune Launched Actors
-Public Calculate Damage Multiplier
 PublicIsValidVineTarget
-PublicStopCompanionReaction
 PullForRepairAll
 PullOutNewGlowStick
 PullOverlayOpenWidget
@@ -11663,10 +11320,6 @@ PurchaseEngramPoint
 PureClassDefaultObject
 PureDefaultObject
 PurgeInvalidNonNativeDinos
-Push Bee To Client
-Push Character Stats To Client
-Push Food List to Client
-Push Item List To Client
 PushAllDinosOutward
 PushBack
 PushBackPawnNotInWater
@@ -11697,17 +11350,7 @@ RInterpTo_PerAxis
 RLerp
 ROC_ColorizeForHarvest
 ROC_DeactivateSmokePlume
-ROC_DisableProjectile
-ROC_EnableInput
-ROC_SendData
 ROC_StartInitiatedEmiiter
-ROC_StartUI
-ROOC_AddHealthScoreBonus
-ROOC_AddTimeBonus
-ROOC_SetPoisonHUDVisibility
-ROOC_StartPPTimeline
-ROOC_UpdatePoisonValue
-ROOC_UpdateSkillshotValues
 ROS_CancelBuff
 ROS_DispatchAltFire
 ROS_EjectItems
@@ -11762,7 +11405,6 @@ RateLimitedGenesisAbilityWarning
 RawDamageToInflationDamage
 Re initialize nocturnal dino
 ReEnterFleeState
-ReInit
 ReInitializeNocturnalDino
 ReachedTop Of Climb
 ReacquirePlayer
@@ -11779,20 +11421,17 @@ ReallySupportsShaderModel5
 RecalculateGasFXHeight
 RecallTamedFlocks
 RecaptureSky
-Receive Input
 ReceiveActivation
 ReceiveActorBeginOverlap
 ReceiveActorEndOverlap
 ReceiveAnyDamage
 ReceiveBeginPlay
 ReceiveDestroyed
-ReceiveDinoData
 ReceiveEndPlay
 ReceiveHit
 ReceiveOarInputAxes
 ReceivePointDamage
 ReceivePossessed
-ReceiveResultsEvent
 ReceiveSkiffVars
 ReceiveTick
 ReceiveUnpossessed
@@ -11829,7 +11468,6 @@ Refresh
 Refresh Contained Primal Character List
 Refresh Dead Dino Known Killed By Net or Rod
 Refresh Nearby Enemies List
-Refresh Settings On Client
 RefreshActor
 RefreshAggro
 RefreshAmargaSpikeType
@@ -11893,7 +11531,6 @@ RefreshWater
 RefreshWaterState
 RefreshWaterWalkState
 RefreshWildFollowPlayer
-Refresh_Volcano
 RegenSpeedBoost
 RegenSpike
 RegisterComponentBP
@@ -12011,7 +11648,6 @@ RemoveSnapShot
 RemoveSnapshot
 RemoveSpecialWorldIndicator
 RemoveSpike
-RemoveSpyGlassWidget
 RemoveStatusValueModifierByInstigator
 RemoveStopsWidgetEvent
 RemoveTetherFromDino
@@ -12049,8 +11685,6 @@ ReplicateCameraDataMinigunModeToServer
 ReplicateCameraLocationToServer
 ReplicateClientControlForward
 ReplicateClimbing Index
-ReplicateCrosshairTargetToServer
-ReplicateGestationData
 ReplicateInputVector
 ReplicatePlayerGrabAttackTargetLocation
 ReplicateRiderTPVRight
@@ -12096,7 +11730,6 @@ Reset Buck Taming Stats
 Reset Combo Count
 Reset Current Combo Melee Index
 Reset Delay Between Environmental Reactions
-Reset HUD Widget
 Reset Hold Forward
 Reset Hold Right
 Reset Lava Arena
@@ -12124,7 +11757,6 @@ ResetArrestMovement
 ResetAttackTimers
 ResetAttackTimes
 ResetAttackerPlayer
-ResetBeam
 ResetBoostWhenGrounded
 ResetBoss
 ResetBrainComponent
@@ -12146,14 +11778,11 @@ ResetDeath
 ResetDigestionTimer
 ResetDivingVars
 ResetEggSeeking
-ResetEndBoss
 ResetFOV
 ResetFlee
 ResetFlexPipeGlobalCooldown
 ResetFloor
 ResetGroundSpeed
-ResetHexTimer
-ResetHudWidget
 ResetInterference
 ResetInterp
 ResetInterval
@@ -12196,7 +11825,6 @@ ResetShieldHealth
 ResetShortDashType
 ResetShouldDrawCrosshair
 ResetSimCanoeVars
-ResetSkiffHudWidget
 ResetSkiffInputs
 ResetSpawnPointWeights
 ResetSpawnPriority
@@ -12206,16 +11834,13 @@ ResetTaming
 ResetTamingVars
 ResetTargetFOV
 ResetTimer
-ResetToStart
 ResetTurnState
 ResetUseOverlapCheck
 ResetValues
-ResetWarp
 ResetZiplineJumping_Multicast
 ResetZiplineJumping_RunOnServer
 ResetZiplineSpeedAndAcceleration
 Reset_Seq
-Reset_Volcano
 Resize
 ResizeAOE
 ResizeTentacle
@@ -12294,7 +11919,6 @@ RideMissionDino
 RideZipline
 RiderHasWeaponEquipped
 RidingTick
-Right
 RightChop
 RightLegNode Destroyed
 Rise
@@ -12353,7 +11977,6 @@ RunOnServer_UpdateInventory
 RunPressed
 RunSubmodulesAtStartWhaleBeingCarried
 RunSubmodulesWhileWhaleBeingCarried
-Running
 SERVER_EndIceBreathAttack
 SERVER_GrabAttackSpawnVines
 SERVER_RecallScout
@@ -12559,7 +12182,6 @@ SavePreset_-_Transfer
 SaveProfile
 SaveSettings
 SaveSkyboxInfo
-Scale
 Scale All Charge Values
 Scale Dino
 Scale Point Light
@@ -12581,10 +12203,8 @@ ScanForRocketFistTargets
 ScanForTeleportActors
 ScanForUniqueItemClasses
 ScanTargetDetectArea
-Scanner_-_CreateUI
 Scanner_-_GetResultsServerEvent
 Scanner_-_InitializeUI
-Scanner_-_SendResultsToClient
 ScheduleChecking Falling Latch
 ScheduleNextTrackerImpactVFXSpawn
 Score Goal
@@ -12604,7 +12224,6 @@ ScreamCameraShakePlayers
 ScreamStaminaCheck
 ScreamTeleport
 ScreamUpdateEyeWing
-ScriptCommand
 SearchForAllGrapplePoints
 SearchForPoop
 SearchInDirForValidGrapplePoint
@@ -12625,7 +12244,6 @@ SelectCurrentBeamAttackType
 SelectDestination
 SelectDinoForCloning
 SelectFloat
-SelectIcon
 SelectInt
 SelectModule
 SelectMudMesh
@@ -12672,7 +12290,6 @@ SendNotificationForObjective
 SendNotificationMessage
 SendNotificationToAllPlayers
 SendOarInputsToServer
-SendResourcesToClient
 SendServerNotification
 SendTamingHUDMessage
 SendTargetedMessage
@@ -12849,7 +12466,6 @@ ServerRequest_ToggleSize
 ServerRequest_TurnOffAllShowarea
 ServerSearchFoliage
 ServerSearchFoliageByResource
-ServerSelectImage
 ServerSendExecCommandToEveryone
 ServerSendExecCommandToPlayer
 ServerSendItemExecCommandToEveryone
@@ -12863,7 +12479,6 @@ ServerSetDinoSelected
 ServerSetFireMode
 ServerSetFlight
 ServerSetFlySpeed
-ServerSetIsCrosshairOverGround
 ServerSetIsHoldingCrouch
 ServerSetIsHoldingProne
 ServerSetItemBalloonLocation
@@ -13008,7 +12623,6 @@ Server_RequestChangeSinoMovementState
 Server_RequestChestBeamState
 Server_RequestJump
 Server_RequestLaunch
-Server_RequestPPVUpdate
 Server_RequestPlaceStructure
 Server_RequestPlacement
 Server_RequestSetJumpMovementMode
@@ -13118,7 +12732,6 @@ Set Backplate Mode
 Set Best Teleport Spot From Sorted Start Points
 Set Camera Offset Multipliers
 Set Camo Active
-Set Character Stats
 Set Character/MeshVisibility
 Set Charge Variable Interface
 Set Climber IK_Active
@@ -13145,7 +12758,6 @@ Set Fog Light Values
 Set Fog Parameters
 Set Frozen Value
 Set HLNA Visibility
-Set HUDElement Location and Scale from World Projection
 Set Hunt Per Player Data
 Set IK_Active
 Set Initial Velocity Multicast_InterfaceCall
@@ -13169,7 +12781,6 @@ Set Reeling On Projectile
 Set Return Teleport Locations
 Set Route to Pos
 Set Server Timer Tick Every Frame
-Set Settings Appearence
 Set Should Restore to Attached
 Set Skin Parameters
 Set Sky Material
@@ -13313,7 +12924,6 @@ SetBossRevealLocation
 SetBoundsScale
 SetBoxExtent
 SetBrightness
-SetBrushFromTexture
 SetBubbleActive
 SetBubbleVisibility
 SetBuffDeactivateTime
@@ -13428,7 +13038,6 @@ SetDynamicMaterialProperties
 SetDynamicMobility
 SetEffectRadius
 SetEffectiveRot
-SetElementBarBoostIconHidden
 SetElementPoolRaised
 SetElementToMax
 SetEmitterEnable
@@ -13487,8 +13096,6 @@ SetGroupsOnServerEvent
 SetHLNAVisibility
 SetHUDElementBackgroundImageColor
 SetHUDElementIconColor
-SetHUDElementIconRotation
-SetHUDElementIconScale
 SetHUDElementImage
 SetHUDElementLabel
 SetHUDElementLabelNumeric
@@ -13498,11 +13105,8 @@ SetHUDElementProgressColor
 SetHUDElementScale
 SetHUDElementSize
 SetHUDElementTextColor
-SetHUDElementTextScale
 SetHUDElementTitle
 SetHUDElementVisibility
-SetHUDString
-SetHUDText
 SetHair
 SetHairParams
 SetHandbrakeInput
@@ -13538,7 +13142,6 @@ SetImmuneToDamage
 SetImpendingLand
 SetImprintPlayer
 SetInAnimationStateActive
-SetInSPZ
 SetIncubatorCustomDatasForEgg
 SetIncubatorMaterialValues
 SetIndex
@@ -13677,7 +13280,6 @@ SetOnlyOwnerSee
 SetOuter
 SetOuterConeAngle
 SetOutfit
-SetOutputLog
 SetOwner
 SetOwnerNoSee
 SetOwningMissionChar
@@ -13715,9 +13317,7 @@ SetPortalMaterialParams
 SetPortalVisibility
 SetPosition
 SetPositionErrorTolerance
-SetPositionInViewport
 SetPounceState
-SetPounceTarget
 SetPowerUpEnabled
 SetPowerUpFX_Active
 SetPoweredOverrideCounter
@@ -13761,7 +13361,6 @@ SetRolledSettings
 SetRoomFloorColors
 SetRoomPulseColors
 SetRunningOnWater
-SetRunning_RunOnClient
 SetSaddleHidden
 SetSaddleVisibility
 SetScalarParameterValue
@@ -13943,7 +13542,6 @@ SetZiplineRunningSpeedAndAcceleration_Multicast
 SetZiplineRunningSpeedAndAcceleration_RunOnServer
 SetZiplineSliding
 SetZoneRadius
-Set_Ash
 Setup
 Setup Buck Taming Stats
 Setup Collision Volumes
@@ -14029,9 +13627,7 @@ ShakePlayers
 SharedCanAttack
 ShieldActive
 ShieldDamaged
-ShieldDropped__DelegateSignature
 ShieldHit
-ShieldRaised__DelegateSignature
 Shiny Get Float Option
 Shiny Get Int Option
 ShinyLoadConfiguration
@@ -14090,7 +13686,6 @@ ShouldEscapeFromDamage
 ShouldExecuteBatteriesLogic
 ShouldForceFlee
 ShouldForceOwnerIntoFallingState
-ShouldHail
 ShouldHarvestFoliage
 ShouldIgnoreAggression
 ShouldKillPawn
@@ -14138,12 +13733,10 @@ Show
 Show Artifact Force Field
 Show Bury MoundIfNeeded
 Show Entry Force Fields
-Show Hexagon Conversion Shop on Client
 Show Mound In Particles
 Show Mound Out Particles
 Show Or Hide Net
 Show Quick Teleport Indicator
-Show Settings
 Show Wall
 Show Walls
 Show X-Ray Enabled Message
@@ -14153,20 +13746,16 @@ ShowBag_Multicast
 ShowBladeFX
 ShowBuryMeshAfterDelay
 ShowColorNotification
-ShowDebug
 ShowDino
 ShowHUDNotification
 ShowHUDNotificationForPlayer_FromServer
 ShowInventory
-ShowLandscape
 ShowLevelFlare
-ShowListPanel
 ShowMissionAlert
 ShowMissionList
 ShowModeSelectWheel
 ShowMultiUse
 ShowMultiUseUIFor
-ShowNextSubtitle
 ShowOverlayTooltip
 ShowPinEntryUI
 ShowRaceBlinkTypeHUDMessage
@@ -14180,8 +13769,6 @@ ShowSpawnUI
 ShowTeleportSelectEvent
 ShowVariantNotification
 ShowWeapon
-Show_B1_Far_Foliage
-Show_Landscape
 ShrinkIceBreathVFX
 ShuffleAcidBallOrder
 SideDash
@@ -14193,7 +13780,6 @@ Simple Load Async Sound Wave
 Simple Play Localized Audio cue
 SimpleCurveEval
 SimpleCurveInterpClamped
-SimpleCurveInterpClampedLinearColor
 SimpleCurveInterpClampedVector
 SimpleFloatString
 SimulateFur
@@ -14212,7 +13798,6 @@ Skip loading
 SlamIfDoubleClicking
 SleepCheckTick
 SlidingUpdate
-Slomo
 SlopeModule
 SlowlyRotateZTo
 Snap to Spline
@@ -14294,7 +13879,6 @@ SpawnBreakEmitter_Multicast
 SpawnBubble
 SpawnBunchDino
 SpawnCable
-SpawnCameraHUD
 SpawnCharge_Emitter
 SpawnColoredPickupParticle
 SpawnCorruptionWave
@@ -14487,13 +14071,11 @@ Sqrt
 Square
 Sruggle
 StC_SetLastTimeRootAttack
-StackDecayProgress
 StaggeredRootTargets
 StaminaDrain
 StanceSwitch_Delay
 StandUp
 StandardTargetChecks
-Start
 Start Big Spacebar Leap
 Start Companion Hacking
 Start Earth Quake
@@ -14548,10 +14130,8 @@ StartCharging
 StartChargingBeams
 StartChargingForge
 StartChargingTargetedBeams_Event
-StartChargingTargetedBeams__DelegateSignature
 StartCheckingForFallingLatch
 StartCloneDino
-StartClosingWidget
 StartCloudVisualUpdate
 StartColorPulsingEvent
 StartCompanionEventForPlayer
@@ -14575,13 +14155,9 @@ StartFade
 StartFadeOut
 StartFire
 StartFiring
-StartFiringAoeAttack__DelegateSignature
 StartFiringEyebeams_Event
-StartFiringEyebeams__DelegateSignature
 StartFiringRotatingBeams
-StartFiringRotatingBeams__DelegateSignature
 StartFiringTargetedBeams_Event
-StartFiringTargetedBeams__DelegateSignature
 StartFishing
 StartFishingEventMulti
 StartFleeing
@@ -14635,7 +14211,6 @@ StartPulse
 StartPulseColors
 StartRaptorJump
 StartReelingGame
-StartReelingGameEvent
 StartReload
 StartRepair
 StartRetreating
@@ -14647,7 +14222,6 @@ StartRotationTimeline
 StartRoutingLogic
 StartSelfDestruct
 StartSelfDestructNow
-StartShellLoop
 StartShieldFlash
 StartSideDash
 StartSliding
@@ -14687,7 +14261,6 @@ StartWebSprintToggle
 StartZiplineJumping
 Start_AOEAttack
 Start_Rain
-Start_Volcano
 StartedBraking
 StartedJump
 StartsWith
@@ -14771,7 +14344,6 @@ StopHonk
 StopIdleSound
 StopInflating
 StopInvisibility
-StopKKMatinees
 StopLerpMountSockets
 StopMinigunFire
 StopMissionMusic
@@ -14791,7 +14363,6 @@ StopPulseColors
 StopRapidFiring
 StopRingsEvent
 StopRotationTimeline
-StopShellLoop
 StopSimulating
 StopSound
 StopSpiderJump
@@ -14806,7 +14377,6 @@ StopThrowOrReleaseGrab
 StopTrapping
 StopUberpounceTargeting
 StopUsingGlider
-StopVolcanoEruption
 StopWaitingForPlayer
 StopWander
 StopWeaponAnimation
@@ -14842,7 +14412,6 @@ Subtract_Vector2DVector2D
 Subtract_VectorVector
 Successfully Lands A Trick
 Suicide
-Summon
 SummonCorruptDinos
 SummonDroneMinions
 SummonElementProjectiles
@@ -14875,9 +14444,7 @@ SwitchStructureActivated
 SwitchStructureDetectStyle
 SwitchTPVCamView
 SwitchToRollingAnims
-Sync Crosshair Color
 Sync HUD Widget
-Sync Minigame Widget
 Sync Mission Complete Status
 Sync RiderLookDirection
 SyncAmmoInClipValue
@@ -14888,13 +14455,10 @@ SyncGrappleTetherLengths
 SyncGravityForBig Spacebar LeapFall
 SyncGravityForPounceFall
 SyncHUD
-SyncHUDElementSlots
-SyncHUDWidget
 SyncMovementMode
 SyncNewPlayer
 SyncSlingshotRatios
 SyncSlots
-SyncToOwningClient_ClimbingVelocity
 SyncToServer_RiderViewRotation
 SyphonHealthFromPrey
 TInterpTo
@@ -14933,7 +14497,6 @@ TargetIsFrozen
 TargetedBeamsStoppedFiringEvent
 TekArmorSkinApplied
 TekArmorSkinRemoved
-Teleport
 Teleport Back CharactersInArena
 Teleport Back to Home
 Teleport CharactersToArena
@@ -15015,7 +14578,6 @@ TickDiving
 TickFlock
 TickFlockGroup
 TickGrowth
-TickLandingFinish
 TickLaunchPreview
 TickLifeStealing
 TickLightningPulse
@@ -15241,12 +14803,10 @@ TransferAllItemsToInventory
 TransferAllItemsToInventoryWithWeightLimit
 TransferItem
 TransferItemToInventory
-Transfer_-_CreateUI
 Transfer_-_DoTransfer
 Transfer_-_InitializeUI
 Transfer_-_InitializeUI_FromStructure
 Transfer_-_SavePreset
-Transfer_-_SendLogToWidget
 Transform
 TransformDino
 TransformDinoEvent
@@ -15254,7 +14814,6 @@ TransformDirection
 TransformLocation
 TransitionLight
 Translation
-Transparency_-_CreateUI
 Transparency_-_HandleGun
 Transparency_-_InitializeUI
 Transparency_-_SetValues
@@ -15319,7 +14878,6 @@ Try Refill Gas
 Try Register Actor Launch
 Try Spawn Space Whale
 Try To Add  Resource from first trace
-Try Trigger Win
 Try to Spawn Drones
 TryAIBufferedUberpounce
 TryActivate
@@ -15431,7 +14989,6 @@ TryUnstickFromWall
 TryUpload
 TryUseAmmo
 TryUseBloodPack
-TryingToClearRider
 TugCableEvent
 TugFishingCable
 TumorAttackSetup
@@ -15455,7 +15012,6 @@ TurnOnGlowStick
 TurnOnLifeSteal
 Turret Check Hard Limit
 TurretCheckHardLimit
-Turret_-_CreateUI
 Turret_-_HandleGun
 Turret_-_InitializeUI
 Turret_-_SetValues
@@ -15471,7 +15027,6 @@ UActorComponent::bUseBPOnComponentDestroyed
 UActorComponent::bUseBPOnComponentTick
 UArrowComponent::ArrowColor
 UArrowComponent::ArrowSize
-UArrowComponent::bIsScreenSizeScaled
 UBTDecorator::FlowAbortMode
 UBTNode::NodeName
 UBTService::Interval
@@ -15485,7 +15040,6 @@ UBeamWeaponComponent::Length
 UBeamWeaponComponent::Offset
 UBeamWeaponComponent::WhenChargingWaitForCallToFire
 UBillboardComponent::ScreenSize
-UBillboardComponent::bIsScreenSizeScaled
 UBoxComponent::BoxExtent
 UCameraComponent::PostProcessSettings
 UCapsuleComponent::CapsuleHalfHeight
@@ -15600,7 +15154,6 @@ UInstancedStaticMeshComponent::bIgnoreVisibilityCheck
 UInstancedStaticMeshComponent::bReplicateThisComponent
 ULeaderboard::DefaultOrdering
 ULeaderboard::HeaderRow
-ULeaderboard::LeaderboardRowType
 UMissionMetaTagInfo::MetaTagInfo
 UMovementComponent::Velocity
 UMovementComponent::bAutoRegisterUpdatedComponent
@@ -15868,9 +15421,7 @@ UPrimalClimbingSettings::WallDistance
 UPrimalClimbingSettings::WallTraceDistance
 UPrimalClimbingSettings::WallTraceRadius
 UPrimalColorSet::ColorSetDefinitions
-UPrimalDinoEntry::DinoDescriptiveName
 UPrimalDinoEntry::DinoNameTag
-UPrimalDinoEntry::bRequiresKill
 UPrimalDinoSettings::BaseDamageTypeAdjusters
 UPrimalDinoSettings::ExtraDamageTypeAdjusters
 UPrimalDinoSettings::ExtraFoodEffectivenessMultipliers
@@ -15884,7 +15435,6 @@ UPrimalEngramEntry::RequiredCharacterLevel
 UPrimalEngramEntry::RequiredEngramPoints
 UPrimalEngramEntry::bCanBeManuallyUnlocked
 UPrimalEngramEntry::bForceIsTekEngram
-UPrimalEngramEntry::bIsSPlusEngram
 UPrimalGameData::AchievementIDs
 UPrimalGameData::AdditionalEngramBlueprintClasses
 UPrimalGameData::AdditionalStructureEngrams
@@ -15937,12 +15487,10 @@ UPrimalGlobals::CreditString
 UPrimalGlobals::GlobalGenericConfirmationDialog
 UPrimalGlobals::PrimalGameDataAsset
 UPrimalGlobals::PrimalGameDataAssetExtended
-UPrimalHarvestingComponent::AdditionalComponentAttachments
 UPrimalHarvestingComponent::BaseHarvestResourceEntries
 UPrimalHarvestingComponent::BaseMaxTimeAfterDepletionReplenishing
 UPrimalHarvestingComponent::BaseMinTimeAfterDepletionReplenishing
 UPrimalHarvestingComponent::DamageInstigatorAmount
-UPrimalHarvestingComponent::DescriptiveName
 UPrimalHarvestingComponent::DinoHarvestGiveHealthAmount
 UPrimalHarvestingComponent::DinoHarvestGiveHealthSpeed
 UPrimalHarvestingComponent::ExhaustedDepletionEffectScale
@@ -15958,11 +15506,9 @@ UPrimalHarvestingComponent::MinStructureDistanceReplenishing
 UPrimalHarvestingComponent::ReduceExhaustedDepletionSpeed
 UPrimalHarvestingComponent::ShouldReplenish
 UPrimalHarvestingComponent::TamedDinoHarvestGiveHealthMultiplier
-UPrimalHarvestingComponent::UnequipWeaponToUseHarvestString
 UPrimalHarvestingComponent::UsableHarvestSphereRadius
 UPrimalHarvestingComponent::UseHarvestDamageAmount
 UPrimalHarvestingComponent::UseHarvestDamageType
-UPrimalHarvestingComponent::UseHarvestString
 UPrimalHarvestingComponent::bAllowHarvestHealthScaling
 UPrimalHarvestingComponent::bClampResourceHarvestDamage
 UPrimalHarvestingComponent::bIsDefaultHarvestingComponent
@@ -15993,7 +15539,6 @@ UPrimalInventoryComponent::ForceDefaultInventoryRefreshVersion
 UPrimalInventoryComponent::GenerateItemSetsQualityMultiplierMax
 UPrimalInventoryComponent::GenerateItemSetsQualityMultiplierMin
 UPrimalInventoryComponent::GroundDropTraceLocationOffset
-UPrimalInventoryComponent::InventoryNameOverride
 UPrimalInventoryComponent::ItemClassWeightMultipliers
 UPrimalInventoryComponent::ItemCraftingConsumptionReplenishments
 UPrimalInventoryComponent::ItemSets
@@ -16012,7 +15557,6 @@ UPrimalInventoryComponent::NumSlots
 UPrimalInventoryComponent::OnlyAllowCraftingItemClasses
 UPrimalInventoryComponent::RemoteAddItemOnlyAllowItemClasses
 UPrimalInventoryComponent::RemoteAddItemPreventItemClasses
-UPrimalInventoryComponent::RemoteInventoryDescriptionString
 UPrimalInventoryComponent::TamedDinoForceConsiderFoodTypes
 UPrimalInventoryComponent::bAddMaxInventoryItemsToDefaultItems
 UPrimalInventoryComponent::bAllDefaultInventoryIsEngrams
@@ -16118,7 +15662,6 @@ UPrimalItem::CropPhasesData
 UPrimalItem::CustomColors
 UPrimalItem::CustomContextOptionData
 UPrimalItem::CustomContextSubMenus
-UPrimalItem::CustomFlags
 UPrimalItem::CustomItemDatas
 UPrimalItem::CustomItemName
 UPrimalItem::CustomResourceRequirements
@@ -16131,7 +15674,6 @@ UPrimalItem::DroppedMeshOverride
 UPrimalItem::DroppedMeshOverrideScale3D
 UPrimalItem::DurabilityDecreaseMultiplier
 UPrimalItem::DurabilityIncreaseMultiplier
-UPrimalItem::DurabilityString
 UPrimalItem::EggAlertDinosAggroAmount
 UPrimalItem::EggAlertDinosAggroRadius
 UPrimalItem::EggAlertDinosAggroTags
@@ -16154,13 +15696,10 @@ UPrimalItem::ExtraEggLoseDurabilityPerSecondMultiplier
 UPrimalItem::ExtraItemCategoryFlags
 UPrimalItem::GiveItemWhenUsed
 UPrimalItem::GlobalTameAffinityMultiplier
-UPrimalItem::HideAnimationFemale
-UPrimalItem::HideAnimationMale
 UPrimalItem::Ingredient_WeightIncreasePerQuantity
 UPrimalItem::ItemClassToUseAsInitialCustomData
 UPrimalItem::ItemDescription
 UPrimalItem::ItemQuantity
-UPrimalItem::ItemSkinAddItemAttachments
 UPrimalItem::ItemSkinPreventOnItemClasses
 UPrimalItem::ItemSkinUseOnItemClasses
 UPrimalItem::ItemStatInfos
@@ -16184,7 +15723,6 @@ UPrimalItem::OverrideRepairingRequirements
 UPrimalItem::PlayAnimationOnUse
 UPrimalItem::PreservingItemClass
 UPrimalItem::PreservingItemSpoilingTimeMultiplier
-UPrimalItem::PreviewCameraRotation
 UPrimalItem::PreviewMesh
 UPrimalItem::RandomChanceToBeBlueprint
 UPrimalItem::RandomColorSet
@@ -16345,7 +15883,6 @@ UPrimalItem::bUseBPAllowAddToInventory
 UPrimalItem::bUseBPCanUnequipSaddleWithStructures
 UPrimalItem::bUseBPCrafted
 UPrimalItem::bUseBPCustomAutoDecreaseDurabilityPerInterval
-UPrimalItem::bUseBPCustomInventoryWidgetText
 UPrimalItem::bUseBPForceAllowRemoteAddToInventory
 UPrimalItem::bUseBPGetItemDurabilityPercentage
 UPrimalItem::bUseBPGetItemIcon
@@ -16373,7 +15910,6 @@ UPrimalItem::bUseItemStats
 UPrimalItem::bUseOnItemSetIndexAsDestinationItemCustomData
 UPrimalItem::bUseOnItemWeaponRemoveClipAmmo
 UPrimalItem::bUseScaleStatEffectivenessByDurability
-UPrimalItem::bUseSkinnedBPCustomInventoryWidgetText
 UPrimalItem::bUseSpawnActor
 UPrimalItem::bUseSpawnActorRelativeLoc
 UPrimalItem::bUseSpawnActorTakeOwnerRotation
@@ -16381,7 +15917,6 @@ UPrimalItem::bUseSpawnActorWhenRiding
 UPrimalItem::bUsingRequiresStandingOnSolidGround
 UPrimalItem::bValidCraftingResource
 UPrimalItem_Dye::DyeColor
-UPrimalItem_Dye::DyeUISceneTemplate
 UPrimalPlayerData::BossEngramReferenceMap
 UPrimalShipAbilityComponent::DefaultAbilityAClass
 UPrimalShipAbilityComponent::DefaultAbilityBClass
@@ -16398,12 +15933,10 @@ UPrimalWorldBuffData::WorldBuffDefinitions
 UPrimalWorldSettingsEventOverrides::NPCRandomSpawnClassWeights
 UPrimitiveComponent::BodyInstance
 UPrimitiveComponent::BoundsScale
-UPrimitiveComponent::CachedMaxDrawDistance
 UPrimitiveComponent::CanCharacterStepUpOn
 UPrimitiveComponent::CastShadow
 UPrimitiveComponent::CustomDepthStencilValue
 UPrimitiveComponent::InternalOctreeMask
-UPrimitiveComponent::LDMaxDrawDistance
 UPrimitiveComponent::ObjectLayer
 UPrimitiveComponent::TranslucencySortPriority
 UPrimitiveComponent::bAffectDistanceFieldLighting
@@ -16429,7 +15962,6 @@ UPrimitiveComponent::bPreventCharacterBasing
 UPrimitiveComponent::bPreventDamage
 UPrimitiveComponent::bReceivesDecals
 UPrimitiveComponent::bRenderCustomDepth
-UPrimitiveComponent::bUseAbsoluteMaxDrawDisatance
 UPrimitiveComponent::bUseInternalOctree
 UPrimitiveComponent::bUseInternalOctreeOnClient
 UProjectileMovementComponent::BounceVelocityStopSimulatingThreshold
@@ -16483,8 +16015,6 @@ UShooterCharacterMovement::MaxSpeedMultiplier
 UShooterCharacterMovement::bWaterBaseOnly
 UShooterDamageType::BuffToGiveVictimCharacter
 UShooterDamageType::DamageCharacterStatusValueModifiers
-UShooterDamageType::HitTargetableActorImpactEffects
-UShooterDamageType::KillIcon
 UShooterDamageType::TargetClassDamageScalers
 UShooterDamageType::WildDinoForcedAggroDuration
 UShooterDamageType::bDamageImpulseOnly
@@ -16631,7 +16161,6 @@ UnCrouch
 UnHideArrow
 UnHideBoneByName
 UnHideGrenade
-UnHideLandscape
 UnLatch
 UnLatchMoveAndRotate
 UnLatchStartAnimation
@@ -16679,7 +16208,6 @@ UnstasisLogic
 UnstasisRegenSpikes
 UntameDino
 UpateBarrelRollFX
-Update
 Update Appearance
 Update Beam BoneRotation
 Update Beam Particles End Point
@@ -16693,7 +16221,6 @@ Update Bury Mesh Transform Variable
 Update Bury Mound
 Update Cable Component
 Update Camera 
-Update Camera HUD Info
 Update Charge Radius
 Update Charge on Timer
 Update ChargeAnimation
@@ -16813,7 +16340,6 @@ UpdateAoeAttack
 UpdateAppearance
 UpdateAppearanceEvent
 UpdateAreaBuff
-UpdateAreaBuffPlayerStatus__DelegateSignature
 UpdateAreaVisualsVisibility
 UpdateAreaVisualsVisibilityEvent
 UpdateArenaEnemiesArray
@@ -17007,7 +16533,6 @@ UpdateFromDaycycle
 UpdateFrozenMIC
 UpdateFuel
 UpdateFur
-UpdateGatewayWidget
 UpdateGauntletBuffDinos
 UpdateGauntletScoreForPlayer
 UpdateGliderByState_NonDedicated
@@ -17019,7 +16544,6 @@ UpdateGlidingFX
 UpdateGliding_Audio
 UpdateGlobalArrayDataEvent
 UpdateGrabAttackLocation
-UpdateGrabAttackTPVOffset
 UpdateGrabIdle
 UpdateGrappleBuffRef
 UpdateGrappledVars
@@ -17189,7 +16713,6 @@ UpdatePuppetteerStatus
 UpdateQuickTurn
 UpdateRandomLocation
 UpdateRangedMode
-UpdateRegions
 UpdateRemainingTime
 UpdateRequirements
 UpdateResinQuantity
@@ -17251,7 +16774,6 @@ UpdateSpinning
 UpdateSpline
 UpdateSplineMeshesEvent
 UpdateSplusEngrams
-UpdateSpyGlassWidget
 UpdateStackedValues
 UpdateStacks
 UpdateStance
@@ -17263,7 +16785,6 @@ UpdateStatusValues
 UpdateStencilValues
 UpdateStencilValuesWithStenilDepth
 UpdateStopsEvent
-UpdateStopsVisibility
 UpdateStrafeState
 UpdateStructureDetectBox
 UpdateStruggle
@@ -17331,7 +16852,6 @@ UpdateVFX
 UpdateVFXProgress
 UpdateValidCanoeOwnerRef
 UpdateValues
-UpdateValuesEvent
 UpdateVelocity
 UpdateVelocityForVFX
 UpdateVictims
@@ -17457,7 +16977,6 @@ VineGrabMissed
 VineRetracted
 VisualLog_LineSegment
 VisualLog_Location
-VolcanoErupted
 WaitForClient
 WaitForSublevelToFinishLoading
 Wake Up
@@ -17533,7 +17052,6 @@ all glitch missions appear to be finished
 amount of affinity gained as appropriate to the dino level
 attempt to set up natural armor
 auto deactivate
-awoken by other buff__DelegateSignature
 awoken from other buff added
 backup cancel timer
 backup timer has expired to bypass the wander distance if needed
@@ -17547,8 +17065,6 @@ begin wait event
 beginning logic
 bind item added
 bind sleeping buff dispatcher
-bossdied
-bossrevealed
 break if net is invalid during casted state
 break if net is too far
 break item
@@ -17764,8 +17280,6 @@ notify player that they cannot teleport rafts
 notify players that they exceed final boss tame count
 on Jump Input Released
 on delay before recharge aerial boost
-on hack hit miss__DelegateSignature
-on hack hit success__DelegateSignature
 on hacking hit fail
 on hacking hit success
 on hit something
@@ -17782,7 +17296,6 @@ play fire anim for FPV
 play fire anim for TPV
 play focused scan sfx and vfx
 play hexagon absorb anim
-play hurt sfx
 play reaction for explorer note index
 play reel anim
 play sleep during day anim
@@ -17801,9 +17314,7 @@ release right click
 remove character from max combo attacked characters array
 request full boost
 request release charge teleport
-reset
 reset variables on cancel reel
-resetboss
 respawn rare fish after timer
 restart dino clientside
 restrict movement while cooking
