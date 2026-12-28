@@ -198,6 +198,18 @@ priv fn cmd_slice(cfg: SliceConfig) -> u8 needs { std.sys.Env, std.sys.Fs, std.s
         write_line("error: map '${cfg.map_name}' not found under ${dirs.content_root}/Maps or ${dirs.seekfree_root}/Maps")
         return 2u8
     }
+    // Read the dropped asset before any GPU work, so a bad one fails at once.
+    let drop_model: Option<DropModel> = if cfg.drop_asset.is_empty() {
+        .None
+    } else {
+        match load_drop_model(dirs.content_root, cfg.drop_asset) {
+            .Ok(m) => .Some(m.clone())
+            .Err(e) => {
+                write_line("error: --drop-asset ${cfg.drop_asset}: $e")
+                return 11u8
+            }
+        }
+    }
     let .Ok(bk) = try GpuBookkeeper.new(cfg.width, cfg.height, 1u64) else {
         write_line("error: GpuBookkeeper init failed for ${cfg.width}x${cfg.height}")
         return 2u8
@@ -285,61 +297,31 @@ priv fn cmd_slice(cfg: SliceConfig) -> u8 needs { std.sys.Env, std.sys.Fs, std.s
         slice.world_scale, cfg.width, cfg.height, 2750.0f32,
     )
 
-    // Optional Mod Studio 1:1 asset drop directly onto real cooked terrain ahead of the camera
+    // Mod Studio asset drop: the asset's own meshes and materials, stood on the cooked terrain ahead of the camera.
     let t_drop0 = std.sys.Clock.now()
     let dropped_label = "none"
     let slot = slice.next_slot
-    if !cfg.drop_asset.is_empty() && slot < 3700u32 {
-        let mpath = resolve_asset_path(dirs.content_root, cfg.drop_asset)
-        let raw_opt: Option<Vec<u8>> = try { .Some(std.sys.Fs.read(mpath)?) } catch { std.sys.IoError { .. } => .None }
-        if raw_opt is .Some(raw_m) {
-            let fwd = cam.target.sub(cam.position)
-            let fx = fwd.x
-            let fz = fwd.z
-            let fl = std.f32.sqrt(fx * fx + fz * fz)
-            let dx = if fl > 1.0e-4f32 { fx / fl } else { 1.0f32 }
-            let dz = if fl > 1.0e-4f32 { fz / fl } else { 0.0f32 }
-            let px = cam.position.x + dx * cfg.drop_dist_m
-            let pz = cam.position.z + dz * cfg.drop_dist_m
-            let py = slice.sample_y_m(px, pz)
-            let yaw_rad = cfg.drop_yaw_deg * (std.f32.PI / 180.0f32)
-            let gbuf_opt: Option<GpuMeshBuffer> = .None
-            if (try decode_static_mesh(raw_m.view_of())) is .Ok(sm) {
-                dropped_label = "StaticMesh:${sm.object_name}"
-                gbuf_opt = .Some(pack_static_mesh_section_to_gpu(
-                    sm.lods[0], -1i32, px, py, pz, cfg.drop_scale, yaw_rad, true, 1.0f32, 1.0f32, 1.0f32,
-                ))
-            } else if (try decode_skeletal_mesh(raw_m.view_of())) is .Ok(sk) {
-                dropped_label = "SkeletalMesh:${sk.object_name}"
-                gbuf_opt = .Some(pack_skeletal_mesh_section_to_gpu(
-                    sk, -1i32, px, py, pz, cfg.drop_scale, yaw_rad, true, 1.0f32, 1.0f32, 1.0f32,
-                ))
-            }
-            if gbuf_opt is .Some(gb) {
-                if gb.index_count > 0u32 && upload_slot(slot, gb) {
-                    if !cfg.drop_diff.is_empty() {
-                        let dp = resolve_asset_path(dirs.content_root, cfg.drop_diff)
-                        let db_opt: Option<Vec<u8>> = try { .Some(std.sys.Fs.read(dp)?) } catch { std.sys.IoError { .. } => .None }
-                        if db_opt is .Some(db) {
-                            if (try decode_texture2d_raw(db.view_of(), cfg.max_tex)) is .Ok(dt) {
-                                let _ = upload_raw_texture_to_slot(slot, false, dt)
-                            }
-                        }
-                    }
-                    if !cfg.drop_norm.is_empty() {
-                        let np = resolve_asset_path(dirs.content_root, cfg.drop_norm)
-                        let nb_opt: Option<Vec<u8>> = try { .Some(std.sys.Fs.read(np)?) } catch { std.sys.IoError { .. } => .None }
-                        if nb_opt is .Some(nb) {
-                            if (try decode_texture2d_raw(nb.view_of(), cfg.max_tex)) is .Ok(nt) {
-                                let _ = upload_raw_texture_to_slot(slot, true, nt)
-                            }
-                        }
-                    }
-                    let _ = ArkWgpuHost.set_slot_material(slot, 0.0f32, 0.56f32, 0.36f32, 1.0f32, 0.0f32)
-                    slot += 1u32
-                }
-            }
+    if drop_model is .Some(model) {
+        let fwd = cam.target.sub(cam.position)
+        let fx = fwd.x
+        let fz = fwd.z
+        let fl = std.f32.sqrt(fx * fx + fz * fz)
+        let dx = if fl > 1.0e-4f32 { fx / fl } else { 1.0f32 }
+        let dz = if fl > 1.0e-4f32 { fz / fl } else { 0.0f32 }
+        // `--drop-dist` is the clear ground between the camera and the model, however large it is.
+        let dist = cfg.drop_dist_m + drop_radius(model) * cfg.drop_scale
+        let px = cam.position.x + dx * dist
+        let pz = cam.position.z + dz * dist
+        let py = slice.sample_y_m(px, pz)
+        let yaw_rad = cfg.drop_yaw_deg * (std.f32.PI / 180.0f32)
+        if upload_drop_model(
+            model, dirs.content_root, px, py, pz, cfg.drop_scale, yaw_rad, cfg.max_tex,
+            drop_object_path(cfg.drop_diff), drop_object_path(cfg.drop_norm), mut slot,
+        ) is .Err(e) {
+            write_line("error: --drop-asset ${cfg.drop_asset}: $e")
+            return 11u8
         }
+        dropped_label = model.label.clone()
     }
     let t_drop1 = std.sys.Clock.now()
 
