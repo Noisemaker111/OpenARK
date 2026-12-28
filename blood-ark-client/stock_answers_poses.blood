@@ -8,6 +8,7 @@ const POSE_FILES: str = "/var/tmp/openark-poses"
 struct PoseFiles {
     bones: AnimBones
     files: AnimFiles
+    spaces: Vec<AnimSpace> = []
 }
 
 fn PoseFiles.here() -> PoseFiles needs { std.sys.Fs } {
@@ -50,7 +51,7 @@ fn PoseFiles.montage_like_ark(mut f: PoseFiles, package: str, asked: Vec<f32>) -
     out
 }
 
-priv fn pose_sums(pose: Vec<SkelTransform>, mut out: Vec<f32>) {
+fn pose_sums(pose: Vec<SkelTransform>, mut out: Vec<f32>) {
     let sums = [0.0f64, 0.0f64, 0.0f64]
     let sizes = [0.0f64, 0.0f64, 0.0f64]
     let seed = 1u32

@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Puts the game's own files of all its animation sequences and montages and the skeletons they move in /var/tmp/openark-poses,
+# Puts the game's own files of all its animation sequences, montages and blend spaces and the skeletons they move in /var/tmp/openark-poses,
 # those that are not there yet: 0.9 GB from ARK's free server, whose files hold the same numbers as the game's. ARK and our
 # client both pose every one of them (`client-answers.sh UAnimSequence::GetAnimationPose`, `... SlotEvaluatePose`). Nothing of
 # ARK starts.
@@ -10,7 +10,7 @@ to=/var/tmp/openark-poses
 want=$(mktemp)
 trap 'rm -f "$want"' EXIT
 {
-  grep -P '^moving picture\t/' ark-client-list/stock.tsv | grep -wE 'AnimSequence|AnimMontage' | cut -f2 | sed 's/ (.*//'
+  grep -P '^moving picture\t/' ark-client-list/stock.tsv | grep -E '\b(AnimSequence|AnimMontage|(AimOffset)?BlendSpace(1D)?)\b' | cut -f2 | sed 's/ (.*//'
   # The skeletons they name, as `animation-files.sh` read them.
   cat client-answers/skeletons.txt
 } | sed -e 's#^/Game/#ShooterGame/Content/#' -e 's#^/Engine/#Engine/Content/#' -e 's#$#.uasset#' | sort -u | while read -r file; do [ -e "$to/$file" ] || echo "$file"; done >"$want"
