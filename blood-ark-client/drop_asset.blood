@@ -233,6 +233,21 @@ priv fn drop_num(v: Option<DropValue>, fallback: f32) -> f32 {
     try { std.num.parse_f64(s)?.to_f32() } catch { std.Malformed { .. } => fallback }
 }
 
+/// A setting that is on or off.
+priv fn drop_yes(props: Vec<DropProp>, name: str, fallback: bool) -> bool {
+    let v = drop_text(drop_prop(props, name))
+    if v.is_empty() { fallback } else { v == "true" || v == "1" }
+}
+
+/// The settings inside a setting; none when the file leaves it out.
+priv fn drop_inside(v: Option<DropValue>) -> Vec<DropProp> {
+    let .Some(x) = v else { return [] }
+    match x {
+        .Struct { fields } => fields.clone()
+        _ => []
+    }
+}
+
 /// @derived UArrayProperty::SerializeItem (ShooterGame.pdb)
 priv fn drop_items(v: Option<DropValue>) -> Vec<DropValue> {
     let out = Vec.new<DropValue>()

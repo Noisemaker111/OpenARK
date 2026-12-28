@@ -202,6 +202,8 @@ class Ark:
         uc.mem_write(THREAD + 0x58, struct.pack("<Q", THREAD + 0x1000))
         uc.mem_write(THREAD + 0x1000, struct.pack("<Q", THREAD + 0x2000))
         self.journal, self.began, self.rolls = None, 0, []
+        # Lists that handlers write down what ARK does in: taken back too when a call starts over.
+        self.notes = []
         self.handlers, self.first_bytes = {}, {}
         self.traps = []
         self.why = None
@@ -532,13 +534,15 @@ class Ark:
             flags, base = (self.filled, HEAP) if address < BASE else (self.set_globals, self.unset_from)
             self.journal[address, size] = bytes(self.uc.mem_read(address, size)), flags, address - base, bytes(flags[address - base:address - base + size])
 
-    def _start_over(self, mark, rolls):
+    def _start_over(self, mark, rolls, noted):
         for (address, _), (old, flags, at, was) in reversed(self.journal.items()):
             self.uc.mem_write(address, old)
             flags[at:at + len(was)] = was
         self.journal = None
         self.release(mark)
         self.rolls[:] = rolls
+        for notes, n in zip(self.notes, noted):
+            del notes[n:]
 
     def _write_global(self, uc, access, address, size, value, _):
         self._keep(address, size)
@@ -715,7 +719,7 @@ class Ark:
         too, while the function it answers waits: that one's registers, stack and record of changes stay its own."""
         address = target if isinstance(target, int) else BASE + self.rva(target)
         for _ in range(200):
-            start = (self.mark(), list(self.rolls))
+            start = (self.mark(), list(self.rolls), [len(n) for n in self.notes])
             waiting, self.journal = (self.journal, self.began), {}
             self.began = self.top
             try:
