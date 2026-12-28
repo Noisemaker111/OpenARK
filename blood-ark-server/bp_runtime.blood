@@ -197,6 +197,16 @@ pub fn ServerBpRuntime.close_aot(mut rt: ServerBpRuntime) needs { blood_ark_bpvm
     rt.aot_enabled = false
 }
 
+/// The package a file under a Content folder is; empty for one that is under none.
+/// @derived UE4.5 FPackageName::TryConvertFilenameToLongPackageName
+priv fn package_of_file(file: str) -> str {
+    let path = file.replace("\\", "/")
+    let at = path.rfind("/Content/") catch { std.NotFound { .. } => return "" }
+    let end = path.rfind(".") catch { std.NotFound { .. } => path.len() }
+    if end < at + 9u64 { return "" }
+    "/Game/${path[at + 9u64..end]}"
+}
+
 /// Loads a real read-only cooked `.uasset` Blueprint package into `ServerBpRuntime`.
 pub fn ServerBpRuntime.load_uasset_file(
     mut rt: ServerBpRuntime,
@@ -205,7 +215,7 @@ pub fn ServerBpRuntime.load_uasset_file(
     let raw = std.sys.Fs.read(uasset_path) catch {
         std.sys.IoError { .. } => fail bperr("cannot read Blueprint .uasset '$uasset_path'")
     }
-    let loaded = rt.host.load_package(raw.view_of()) catch {
+    let loaded = rt.host.load_package_named(raw.view_of(), package_of_file(uasset_path)) catch {
         blood_ark_bpvm.LoaderError { detail } => fail bperr("load_package '$uasset_path': $detail")
     }
     rt.loaded_uassets.push(uasset_path.clone())
@@ -229,7 +239,7 @@ pub fn ServerBpRuntime.load_uasset_file_aot(
     let raw = std.sys.Fs.read(uasset_path) catch {
         std.sys.IoError { .. } => fail bperr("cannot read Blueprint .uasset '$uasset_path'")
     }
-    let loaded = rt.host.load_package(raw.view_of()) catch {
+    let loaded = rt.host.load_package_named(raw.view_of(), package_of_file(uasset_path)) catch {
         blood_ark_bpvm.LoaderError { detail } => fail bperr("load_package '$uasset_path': $detail")
     }
     rt.loaded_uassets.push(uasset_path.clone())

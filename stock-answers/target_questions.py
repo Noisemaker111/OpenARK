@@ -1,5 +1,6 @@
 """Whom a creature wants to attack: how much ARK's own function says a wild creature wants each of a set of targets."""
 import math
+from itertools import product
 
 from ark_image import Unanswered
 from ground import Ground
@@ -48,17 +49,34 @@ def cast(w, ground, nearby, names):
     return out, a.keep(start)
 
 
+# How angry it is at the target, and whether its anger counts by itself, as in a creature a mission made
+# (`AMissionType` sets `bUseImprovedAggroFalloffBehavior`): without that it only adds to how far the target is.
+MOODS = [(0.4, 0), (3.0, 0), (0.4, 1), (3.0, 1)]
+FOES = [("Player", 600.0), ("Player", 2999.0), ("Player", 20000.0), ("Dodo", 600.0), ("Trike", 3000.0), ("Raptor", 150.0), ("Turtle", 600.0)]
+
+
 @family("targets", DESIRE)
 def targets(w, rows):
     """How much a wild creature at rest, angry at nobody, wants each target standing in front of it. Under nought is
     never. `teams_allow` is what ARK's own `CanTeamTarget` says of the two teams."""
+    wanted(w, rows, TARGETS, [])
+
+
+@family("angry_targets", DESIRE)
+def angry_targets(w, rows):
+    """The same of a creature someone has hurt: `anger` is what ARK's own `GetAggroDesirability` says of its target."""
+    wanted(w, rows, FOES, MOODS)
+
+
+def wanted(w, rows, places, moods):
     a = w.ark
     rows.head(DESIRE, ["target", "hunter_team", "target_team", "teams_allow", "distance", "desirability", "player_multiplier", *REACH, *(f"hunter.{m}" for m in HUNTER_MARKS),
-                       *(f"brain.{m}" for m in BRAIN_MARKS), *(f"target.{m}" for m in TARGET_MARKS)], ["desire"])
+                       *(f"brain.{m}" for m in BRAIN_MARKS), *(f"target.{m}" for m in TARGET_MARKS),
+                       *(["anger", "bUseImprovedAggroFalloffBehavior"] if moods else [])], ["desire"])
     ground = Ground(w)
     ground.lay((0.0, 0.0, 0.0, 0.0, 0.0))
     nearby = Nearby(w)
-    others, as_they_were = cast(w, ground, nearby, [name for name, _ in TARGETS if name != "itself"])
+    others, as_they_were = cast(w, ground, nearby, [name for name, _ in places if name != "itself"])
 
     def stands(body, x):
         body.moves_by("Flying" if body.kind == DINO and a.get(body.who, DINO, "bIsFlyerDino") else "Walking")
@@ -76,7 +94,7 @@ def targets(w, rows):
         nearby.clear()
         nearby.add(hunter, package)
         fresh = a.between_questions(start, as_they_were)
-        for name, away in TARGETS:
+        for (name, away), (anger, weighs) in product(places, moods or [(0.0, 0)]):
             fresh()
             if name == "itself":
                 target = Body(w, ground, DINO, package)
@@ -95,6 +113,10 @@ def targets(w, rows):
             asked = [float(team), float(its_team), float(allow), math.dist(hunter.at(), target.at()), a.get(target.who, kind, "LoggedOutTargetingDesirability" if name == "Asleep" else "BaseTargetingDesirability"),
                      a.get(hunter.who, DINO, "AttackPlayerDesirabilityMultiplier"),
                      *(a.get(brain, CONTROLLER, f) for f in REACH), *map(float, marks)]
+            if moods:
+                a.set(brain, CONTROLLER, "bUseImprovedAggroFalloffBehavior", weighs)
+                a.call("APrimalDinoAIController::AddToAggro", brain, target.who, anger, 0, 0, 0, 0)
+                asked += [a.call("APrimalDinoAIController::GetAggroDesirability", brain, target.who, returns="float"), float(weighs)]
             rows.add(DESIRE, package, [name, *asked], [a.call(DESIRE, brain, target.who, returns="float")])
             nearby.bodies.pop()
 

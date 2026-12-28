@@ -20,11 +20,13 @@ pub struct ScriptBuffs {
     pub given: Vec<(u16, Option<u64>)>
     /// Those a script gives are found by class name.
     packages: Map<str, str>
+    /// The ones nobody wears: clouds that lie where something burst.
+    clouds: Vec<blood_ark_bpvm.ObjectId>
 }
 
 /// @derived ShooterGameServer.pdb UWorld::UWorld: nobody has a buff
 pub fn ScriptBuffs.empty() -> ScriptBuffs {
-    ScriptBuffs { known: Vec.new<str>(), given: Vec.new<(u16, Option<u64>)>(), packages: Map.new<str, str>() }
+    ScriptBuffs { known: Vec.new<str>(), given: Vec.new<(u16, Option<u64>)>(), packages: Map.new<str, str>(), clouds: Vec.new<blood_ark_bpvm.ObjectId>() }
 }
 
 /// The buff class at `package`, loaded with all its scripts name the first time.
@@ -40,9 +42,10 @@ pub fn ArkServer.buff_of_class(mut srv: ArkServer, package: str) -> Option<u64> 
         rt.load_with_needs(roots, package)?
         .None
     } catch { BpRuntimeError { detail } => .Some(detail) }
+    let class = rt.host.memory.class_of_package(package)
     srv.creature_scripts.rt = .Some(move rt)
-    if failed is .Some(detail) { srv.not_1to1("bp:${class_name_of(package)}", detail); return .None }
-    srv.script_buffs.packages.insert(ascii_lower_str(class_name_of(package)), package.clone())
+    if failed is .Some(detail) { srv.not_1to1("bp:$class", detail); return .None }
+    srv.script_buffs.packages.insert(ascii_lower_str(class), package.clone())
     srv.script_buffs.known.push(package.clone())
     .Some(srv.script_buffs.known.len() - 1u64)
 }
@@ -78,16 +81,30 @@ pub fn ArkServer.give_buff(mut srv: ArkServer, ai: u64, buff: u64, causer: Optio
     let .Some(rt) = std.mem.take(mut srv.creature_scripts.rt) else { return }
     let at = srv.script_body(mut rt, ai)
     let by: Option<blood_ark_bpvm.ObjectId> = match causer { .Some(c) => { let k = srv.script_body(mut rt, c); .Some(srv.creature_scripts.bodies[k].object) }, .None => .None }
-    let _ = rt.host.add_buff(class_name_of(srv.script_buffs.known[buff]), srv.creature_scripts.bodies[at].object, .None, by)
+    let _ = rt.host.add_buff(rt.host.memory.class_of_package(srv.script_buffs.known[buff]), srv.creature_scripts.bodies[at].object, .None, by)
     srv.take_body_changes(mut rt, at)
     srv.tell_script_faults(mut rt)
     srv.creature_scripts.rt = .Some(move rt)
+}
+
+/// Lets every cloud work on whoever is in it, until it is spent.
+/// @derived ShooterGameServer.pdb APrimalBuff::Tick (0x00431540) AOEBuffRange, bUsesInstigator off
+priv fn ArkServer.step_clouds(mut srv: ArkServer, mut rt: ServerBpRuntime, dt: f32) {
+    if srv.script_buffs.clouds.is_empty() { return }
+    srv.place_script_bodies(mut rt)
+    let lie = std.mem.take(mut srv.script_buffs.clouds)
+    for i in 0..lie.len() {
+        if !rt.host.is_valid_object(lie[i]) { continue }
+        rt.host.tick_buff(lie[i], dt)
+        srv.script_buffs.clouds.push(lie[i])
+    }
 }
 
 /// Runs every buff in the world for `dt` seconds and does what they did.
 /// @derived ShooterGameServer.pdb APrimalCharacter::Tick bBuffTickByInstigator, APrimalBuff::Tick (0x00431540)
 pub fn ArkServer.step_script_buffs(mut srv: ArkServer, dt: f32) {
     let .Some(rt) = std.mem.take(mut srv.creature_scripts.rt) else { return }
+    srv.step_clouds(mut rt, dt)
     for at in 0..srv.creature_scripts.bodies.len() {
         let (row, object) = (srv.creature_scripts.bodies[at].row, srv.creature_scripts.bodies[at].object)
         let has = !rt.host.active_buff_actors(object).is_empty()

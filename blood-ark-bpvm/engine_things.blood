@@ -1,0 +1,430 @@
+/// Engine functions of one creature, weapon, mission or part that scripts call, each as ARK's own code does it. They are
+/// asked before every older answer.
+namespace blood_ark_bpvm
+
+fn has_thing_answer(lower: str) -> bool {
+    match lower {
+        "iswalking" | "isprimalcharwalking" | "getprimalcharmovementmode" | "getmaxspeed" | "getremainingtime" | "getcollisionprofilename" | "setcollisionobjecttype"
+        | "getweaponmesh" | "getdinoplatformcollisionignoreactors" | "getrunningspeedmodifier" | "makehitresult" | "clientsendnetexeccommandtoserver"
+        | "bpgetattackofplayedanimation" | "raceplayerdata_gettargetcheckpoint" | "isrotatorinfiniteornan" | "isinfiniteornan" | "rotatorfromaxisandangle"
+        | "setaccessoryenabled" | "toggleaccessory" | "setwalkablefloorangle" | "getcanmutatestat" | "setenvironmentindex" | "isfirstpersonmeshvisible"
+        | "getbeamweaponcomponents" | "addtoactorlist" | "getclosestactorarray" | "setcurrentattackindex" | "setignoremoveinput" | "multicastpropertytoplayer"
+        | "createdynamicmaterials" | "setupdynamicmeshmaterials" | "updatedhealth" | "stopmovement" | "stopmissionmusic" | "startfiring" | "startcharging" | "startchargingbeams"
+        | "setpainvolumeenabled" | "stopactorsound" | "drawdebugarrow" | "setcameramode" | "getcomponentsbyclass" | "getblackboard"
+        | "getobjectname" | "getdisplayname" | "doattack" | "setflight" | "istargetwithintether" | "getnummaterials" | "bpiswithinanystructurepreventionvolume"
+        | "allowtribegrouppermission" | "setphasestarteddelegate" | "setphaseendeddelegate" | "getmovestatus" => true
+        _ => false
+    }
+}
+
+/// The part that moves a body, when it is one's own or itself one.
+priv fn ArkNativeHost.mover_of(host: ArkNativeHost, id: ObjectId) -> Option<ObjectId> {
+    if host.is_a(id, "MovementComponent") { .Some(id) } else { host.held(id, "CharacterMovement").as_object() }
+}
+
+/// How something is moving: as its movement was last left, or as its movement part starts.
+/// @derived ShooterGameServer.pdb UCharacterMovementComponent MovementMode
+priv fn ArkNativeHost.way_of_moving(host: ArkNativeHost, id: ObjectId) -> u8 {
+    if host.movement.get_view(id.id) is .Some(m) { return m.movement_mode }
+    let part = host.mover_of(id)
+    if part is .Some(p) {
+        if host.movement.get_view(p.id) is .Some(m) { return m.movement_mode }
+        if host.lists_nobody { return host.held(p, "MovementMode").as_u8() }
+    }
+    if host.lists_nobody { MOVE_NONE } else { MOVE_WALKING }
+}
+
+/// @derived ShooterGameServer.pdb UCharacterMovementComponent::IsMovingOnGround CharacterOwner, UpdatedComponent
+priv fn ArkNativeHost.walks(host: ArkNativeHost, id: ObjectId) -> bool {
+    if host.way_of_moving(id) != MOVE_WALKING { return false }
+    if !host.lists_nobody { return true }
+    match host.mover_of(id) { .Some(p) => host.held(p, "CharacterOwner").as_object().is_some() && host.held(p, "UpdatedComponent").as_object().is_some(), .None => false }
+}
+
+/// A made-up object as the engine names one: its class and the first number.
+/// @derived ShooterGameServer.pdb MakeUniqueObjectName
+priv fn ArkNativeHost.engine_name(host: ArkNativeHost, id: ObjectId) -> str {
+    let name = host.memory.get_object_name(id) ?? ""
+    if !host.lists_nobody || !(name == "self" || name.starts_with("self.") || name.starts_with("other.")) { return name }
+    "${host.memory.get_class_name(id) ?? ""}_1"
+}
+
+/// Calls an engine function that may be nobody's.
+priv fn ArkNativeHost.try_native(mut host: ArkNativeHost, on: ObjectId, name: str, move args: Vec<Value>) -> Option<Value> {
+    let said: Result<Option<Value>, VmError> = try { .Ok(host.call_native(.Some(on), .None, name, mut args)?) } catch { e => .Err(e) }
+    if said is .Ok(v) { v } else { .None }
+}
+
+priv fn bad_number(x: f32) -> bool { x != x || std.f32.abs(x) > 3.4028235e38f32 }
+
+/// Puts another animation, sight and attachment on a weapon, or takes it off.
+/// @derived ShooterGameServer.pdb AShooterWeapon::ToggleAccessory, CanToggleAccessory bUseCanAccessoryBeSetOn, bHasToggleableAccessory
+/// @runs AShooterWeapon::BPCanToggleAccessory AShooterWeapon::BPToggleAccessory AShooterWeapon::BPToggleAccessoryFailed
+priv fn ArkNativeHost.toggle_accessory(mut host: ArkNativeHost, gun: ObjectId) {
+    let on = host.held_flag(gun, "bIsAccessoryActive")
+    let has = host.held_flag(gun, "bHasToggleableAccessory")
+    let can = if host.held_flag(gun, "bUseBPCanToggleAccessory") {
+        has && (host.raise(gun, "BPCanToggleAccessory", []) ?? .Bool(false)).as_bool()
+    } else { has && !(host.held_flag(gun, "bUseCanAccessoryBeSetOn") && !host.held_flag(gun, "bCanAccessoryBeSetOn") && !on) }
+    if !can { let _ = host.raise(gun, "BPToggleAccessoryFailed", []); return }
+    host.keep(gun, "bIsAccessoryActive", .Bool(!on))
+    let _ = host.raise(gun, "BPToggleAccessory", [])
+}
+
+/// Begins one of a creature's attacks, and says whether it did.
+/// @derived ShooterGameServer.pdb APrimalDinoCharacter::DoAttack (0x606030) bCancelAndDropIfCarriedCharacter, bDropCarriedCharacter
+/// @runs APrimalDinoCharacter::BPShouldCancelDoAttack APrimalDinoCharacter::BPDoAttack
+priv fn ArkNativeHost.begin_attack(mut host: ArkNativeHost, who: ObjectId, attack: i32, sets: bool) -> bool {
+    let list: Vec<Value> = match host.held(who, "AttackInfos") { .Array(l) => l, _ => if host.lists_nobody { return false } else { [] } }
+    // One whose attacks are not known does what it is told, as long as it lives.
+    let known = !list.is_empty()
+    if known && (attack < 0i32 || attack.to_u64() >= list.len()) { return false }
+    if host.lists_nobody && !known { return false }
+    let info: Value = if known { list[attack.to_u64()].clone() } else { .None }
+    let carries = host.held(who, "CarriedCharacter").as_object().is_some()
+    if carries && info.get_struct_field("bCancelAndDropIfCarriedCharacter").as_bool() {
+        let _ = host.try_native(who, "ClearCarriedCharacter", [.Bool(false), .Bool(false)])
+        return false
+    }
+    let may: Vec<Value> = [.Int(attack)]
+    let can = match call_ark_ext_thunk(mut host, .Some(who), "canattack", mut may) { .Some(.Some(v)) => v.as_bool(), _ => false }
+    if !can { return false }
+    if host.raise_if(who, "bUseBPShouldCancelDoAttack", "BPShouldCancelDoAttack", [.Int(attack)]) is .Some(v) { if v.as_bool() { return false } }
+    if sets { host.keep(who, "CurrentAttackIndex", .Byte(attack.to_u8())) }
+    if carries && info.get_struct_field("bDropCarriedCharacter").as_bool() { let _ = host.try_native(who, "ClearCarriedCharacter", [.Bool(false), .Bool(false)]) }
+    let now = host.world_time_seconds()
+    host.keep(who, "LastAttackedTime", .Double(now))
+    host.keep(who, "LastAttackTime", .Double(now))
+    let _ = host.raise_if(who, "bUseBPDoAttack", "BPDoAttack", [.Int(attack)])
+    true
+}
+
+/// @derived ShooterGameServer.pdb APrimalDinoCharacter::SetFlight (0x65bfc0) bUseBP_CanFly, bIsFlying
+/// @runs APrimalDinoCharacter::BP_CanFly APrimalDinoCharacter::BPOnSetFlight
+priv fn ArkNativeHost.set_flight(mut host: ArkNativeHost, who: ObjectId, fly: bool) {
+    if fly { if host.raise_if(who, "bUseBP_CanFly", "BP_CanFly", []) is .Some(v) { if !v.as_bool() { return } } }
+    let was = host.held_flag(who, "bIsFlying")
+    host.keep(who, "bIsFlying", .Bool(fly))
+    if was != fly { let _ = host.raise(who, "BPOnSetFlight", [.Bool(fly)]) }
+    if host.lists_nobody { return }
+    let mv = host.take_or_init_movement(who)
+    mv.movement_mode = if fly { MOVE_FLYING } else { MOVE_WALKING }
+    host.movement.insert(who.id, mv)
+}
+
+fn call_thing_answer(mut host: ArkNativeHost, target: Option<ObjectId>, lower: str, mut args: Vec<Value>) -> Option<Option<Value>> {
+    if !has_thing_answer(lower) { return .None }
+    let first = arg_at(args, 0)
+    let answer: Option<Value> = match lower {
+        // @derived ShooterGameServer.pdb UKismetMathLibrary::execIsRotatorInfiniteOrNaN
+        "isrotatorinfiniteornan" => { let r = first.as_rotator(); .Some(.Bool(bad_number(r.pitch) || bad_number(r.yaw) || bad_number(r.roll))) }
+        "isinfiniteornan" => { let v = first.as_vector(); .Some(.Bool(bad_number(v.x) || bad_number(v.y) || bad_number(v.z))) }
+        // @derived ShooterGameServer.pdb UKismetMathLibrary::RotatorFromAxisAndAngle, FQuat::FQuat(FVector, float)
+        "rotatorfromaxisandangle" => {
+            let k = first.as_vector().direction()
+            let half = arg_at(args, 1).as_f32() * 3.1415927f32 / 180.0f32 * 0.5f32
+            let (s, c) = (std.f32.sin(half), std.f32.cos(half))
+            .Some(.Rotator(quat_to_rotator(Quat.new(s * k.x, s * k.y, s * k.z, c))))
+        }
+        // @derived ShooterGameServer.pdb UVictoryCore::MakeHitResult
+        "makehitresult" => .Some(.Struct {
+            type_name: "HitResult",
+            fields: [
+                StructFieldEntry { name: "bBlockingHit", val: .Bool(arg_at(args, 7).as_bool()) },
+                StructFieldEntry { name: "Location", val: .Vector(first.as_vector()) },
+                StructFieldEntry { name: "ImpactPoint", val: .Vector(first.as_vector()) },
+                StructFieldEntry { name: "Normal", val: .Vector(arg_at(args, 1).as_vector()) },
+                StructFieldEntry { name: "ImpactNormal", val: .Vector(arg_at(args, 1).as_vector()) },
+                StructFieldEntry { name: "PhysMaterial", val: .Object(arg_at(args, 2).as_object()) },
+                StructFieldEntry { name: "Actor", val: .Object(arg_at(args, 3).as_object()) },
+                StructFieldEntry { name: "Component", val: .Object(arg_at(args, 4).as_object()) },
+                StructFieldEntry { name: "BoneName", val: .Name(arg_at(args, 5).as_str_value()) },
+                StructFieldEntry { name: "Item", val: .Int(arg_at(args, 6).as_i32()) },
+            ],
+        })
+        // @derived ShooterGameServer.pdb AMissionType::RacePlayerData_GetTargetCheckpoint
+        "raceplayerdata_gettargetcheckpoint" => {
+            let at = arg_at(args, 1).as_i32()
+            let none = Vec.new<Value>()
+            let rows = match first { .Array(l) => l, _ => move none }
+            .Some(.Int(if at < 0i32 || at.to_u64() >= rows.len() { -1i32 } else { rows[at.to_u64()].get_struct_field("TargetCheckpoint").as_i32() }))
+        }
+        // @derived ShooterGameServer.pdb UVictoryCore::AddToActorList AWorldSettings ActorLists
+        "addtoactorlist" => return .None
+        // The nearest of a list, or none of an empty one.
+        // @derived ShooterGameServer.pdb UVictoryCore::GetClosestActorArray (0x012a2b60)
+        "getclosestactorarray" => {
+            let to = first.as_vector()
+            let best: Option<ObjectId> = .None
+            let least = 0.0f32
+            if arg_at(args, 1) is .Array(list) {
+                for i in 0..list.len() {
+                    if list[i].as_object() is .Some(one) {
+                        let at = host.get_actor_location(one)
+                        let (x, y, z) = (at.x - to.x, at.y - to.y, at.z - to.z)
+                        let far = x * x + y * y + z * z
+                        if best.is_none() || far < least { best = .Some(one); least = far }
+                    }
+                }
+            }
+            .Some(.Object(best))
+        }
+        // Nothing of these is seen on a server.
+        // @derived ShooterGameServer.pdb APrimalStructure::CreateDynamicMaterials, UKismetSystemLibrary::DrawDebugArrow
+        "createdynamicmaterials" | "setupdynamicmeshmaterials" | "drawdebugarrow" | "stopactorsound" => .None
+        // Goes to one player over the net, and changes nothing here.
+        // @derived ShooterGameServer.pdb AActor::MulticastPropertyToPlayer
+        "multicastpropertytoplayer" => .None
+        // The server's copy of what the player's own game asks for.
+        // @derived ShooterGameServer.pdb APlayerController::execClientSendNetExecCommandToServer, ServerProcessNetExecCommand_Implementation
+        // @runs AActor::BPServerHandleNetExecCommand
+        "clientsendnetexeccommandtoserver" => {
+            if first.as_object() is .Some(of) {
+                let _ = host.raise(of, "BPServerHandleNetExecCommand", [.Object(target), arg_at(args, 1), arg_at(args, 2)])
+            }
+            .None
+        }
+        _ => {
+            // On nothing a call is never made.
+            let .Some(id) = target else { return .None }
+            return host.thing_answer(id, lower, mut args)
+        }
+    }
+    .Some(answer)
+}
+
+priv fn ArkNativeHost.thing_answer(mut host: ArkNativeHost, id: ObjectId, lower: str, mut args: Vec<Value>) -> Option<Option<Value>> {
+    let first = arg_at(args, 0)
+    let answer: Option<Value> = match lower {
+        // @derived ShooterGameServer.pdb APawn::IsWalking, APrimalCharacter::IsPrimalCharWalking
+        "iswalking" | "isprimalcharwalking" => .Some(.Bool(host.walks(id)))
+        "getprimalcharmovementmode" => .Some(.Byte(host.way_of_moving(id)))
+        // @derived ShooterGameServer.pdb UCharacterMovementComponent::GetMaxSpeed
+        "getmaxspeed" => {
+            if !host.lists_nobody || !host.is_a(id, "CharacterMovementComponent") { return .None }
+            .Some(.Float(match host.way_of_moving(id) {
+                1u8 => host.held_num(id, if host.held_flag(id, "bWantsToProne") { "MaxWalkSpeedProne" } else if host.held_flag(id, "bWantsToCrouch") { "MaxWalkSpeedCrouched" } else { "MaxWalkSpeed" })
+                2u8 => host.held_num(id, "MaxWalkSpeed")
+                3u8 => host.held_num(id, "MaxSwimSpeed")
+                4u8 => host.held_num(id, "MaxFlySpeed")
+                5u8 => host.held_num(id, "MaxCustomMovementSpeed")
+                _ => 1.0f32
+            }))
+        }
+        // @derived ShooterGameServer.pdb AMissionType::GetRemainingTime MissionMaxDurationSeconds, MissionStartNetworkTime
+        "getremainingtime" => {
+            if !host.is_a(id, "MissionType") { return .None }
+            let most = host.held_num(id, "MissionMaxDurationSeconds")
+            if most <= 0.0f32 { return .Some(.Some(.Float(-1.0f32))) }
+            let left = most - (host.network_time_seconds() - host.held_time(id, "MissionStartNetworkTime")).to_f32()
+            .Some(.Float(if left < 0.0f32 { 0.0f32 } else if left < most { left } else { most }))
+        }
+        // @derived ShooterGameServer.pdb UPrimitiveComponent::GetCollisionProfileName, SetCollisionObjectType BodyInstance
+        "getcollisionprofilename" => {
+            let name = host.held(id, "BodyInstance").get_struct_field("CollisionProfileName").as_str_value()
+            .Some(.Name(if name.is_empty() { "None" } else { name }))
+        }
+        "setcollisionobjecttype" => {
+            let body = host.held(id, "BodyInstance")
+            if body is .None { body = .Struct { type_name: "BodyInstance", fields: [] } }
+            host.keep(id, "BodyInstance", body.with_struct_field("CollisionProfileName", .Name("Custom")).with_struct_field("ObjectType", first))
+            .None
+        }
+        // @derived ShooterGameServer.pdb UStaticMeshComponent::GetNumMaterials, USkinnedMeshComponent::GetNumMaterials: as many as the mesh has
+        "getnummaterials" => {
+            if host.held(id, "StaticMesh").as_object().is_some() || host.held(id, "SkeletalMesh").as_object().is_some() { return .None }
+            .Some(.Int(if host.is_a(id, "DecalComponent") { 1i32 } else { 0i32 }))
+        }
+        // @derived ShooterGameServer.pdb AShooterWeapon::GetWeaponMesh MyPawn, Mesh1P, Mesh3P: nobody looks through their own eyes on a server
+        "getweaponmesh" => .Some(.Object(host.held(id, "Mesh3P").as_object()))
+        // @derived ShooterGameServer.pdb AShooterWeapon::IsFirstPersonMeshVisible: a server hides it
+        "isfirstpersonmeshvisible" => .Some(.Bool(false))
+        // @derived ShooterGameServer.pdb APrimalDinoCharacter::GetDinoPlatformCollisionIgnoreActors SaddledStructures
+        "getdinoplatformcollisionignoreactors" => {
+            let none = Vec.new<Value>()
+            let out = match host.held(id, "SaddledStructures") { .Array(l) => l, _ => move none }
+            out.push(.Object(.Some(id)))
+            .Some(.Array(move out))
+        }
+        // @derived ShooterGameServer.pdb APrimalDinoCharacter::GetRunningSpeedModifier
+        "getrunningspeedmodifier" => {
+            let own = host.held_num(id, "RunningSpeedModifier")
+            if !host.is_a(id, "PrimalDinoCharacter") { return .Some(.Some(.Float(own))) }
+            let plain = first.as_bool()
+            let tame = actor_targeting_team(host, id) >= 50_000i32
+            let by = own * (if plain || tame { 1.0f32 } else { host.held_num(id, "UntamedRunningSpeedModifier") }) * (if plain || !tame { 1.0f32 } else { host.held_num(id, "TamedRunningSpeedModifier") })
+            let flying = if host.held_flag(id, "bIsFlying") { host.held_num(id, "FlyingRunSpeedModifier") } else { 1.0f32 }
+            let swimming = if host.way_of_moving(id) == MOVE_SWIMMING { host.held_num(id, "SwimmingRunSpeedModifier") * (if host.held_flag(id, "bHasRider") { host.held_num(id, "RidingSwimmingRunSpeedModifier") } else { 1.0f32 }) } else { 1.0f32 }
+            .Some(.Float(by * flying * swimming))
+        }
+        // @derived ShooterGameServer.pdb APrimalDinoCharacter::BPGetAttackOfPlayedAnimation AttackInfos, AttackIndexOfPlayedAnimation
+        "bpgetattackofplayedanimation" => {
+            let at = host.held(id, "AttackIndexOfPlayedAnimation").as_i32()
+            let none = Vec.new<Value>()
+            let list = match host.held(id, "AttackInfos") { .Array(l) => l, _ => move none }
+            if at < 0i32 || at.to_u64() >= list.len() { return .Some(.Some(.Bool(false))) }
+            if !args.is_empty() { args[0] = list[at.to_u64()].clone() }
+            .Some(.Bool(true))
+        }
+        // @derived ShooterGameServer.pdb APrimalDinoCharacter::SetCurrentAttackIndex AttackStatusStarted, LastAttackTime
+        "setcurrentattackindex" => {
+            let at = first.as_i32()
+            let none = Vec.new<Value>()
+            let list = match host.held(id, "AttackInfos") { .Array(l) => l, _ => move none }
+            if at < 0i32 || at.to_u64() >= list.len() { return .Some(.None) }
+            host.keep(id, "CurrentAttackIndex", .Byte(at.to_u8()))
+            host.keep(id, "LastAttackIndex", .Byte(at.to_u8()))
+            list[at.to_u64()] = list[at.to_u64()].with_struct_field("LastAttackTime", .Double(host.world_time_seconds())).with_struct_field("AttackStatusStarted", .Bool(true))
+            host.keep(id, "AttackInfos", .Array(move list))
+            .None
+        }
+        // @derived ShooterGameServer.pdb APrimalDinoCharacter::GetCanMutateStat MyCharacterStatusComponent CanLevelUpValue, DontUseValue
+        "getcanmutatestat" => {
+            let stat = first.as_i32()
+            let can = match host.held(id, "MyCharacterStatusComponent").as_object() {
+                .Some(own) => stat >= 0i32 && stat <= 11i32 && host.held_at(own, "CanLevelUpValue", stat).as_i32() == 1i32 && host.held_at(own, "DontUseValue", stat).as_i32() == 0i32
+                .None => false
+            }
+            .Some(.Bool(can))
+        }
+        // @derived ShooterGameServer.pdb AShooterGameState::SetEnvironmentIndex
+        "setenvironmentindex" => { host.keep(id, "EnvironmentIndex", first); .None }
+        // @derived ShooterGameServer.pdb APlayerController::SetIgnoreMoveInput
+        "setignoremoveinput" => {
+            let n = host.held(id, "IgnoreMoveInput").as_i32() + (if first.as_bool() { 1i32 } else { -1i32 })
+            host.keep(id, "IgnoreMoveInput", .Byte((if n < 0i32 { 0i32 } else { n }).to_u8()))
+            .None
+        }
+        // @derived ShooterGameServer.pdb APlayerController::SetCameraMode PlayerCameraManager CameraStyle
+        "setcameramode" => {
+            if !host.is_a(id, "PlayerController") { return .None }
+            if host.held(id, "PlayerCameraManager").as_object() is .Some(eye) { host.keep(eye, "CameraStyle", first) }
+            .None
+        }
+        // @derived ShooterGameServer.pdb UCharacterMovementComponent::execSetWalkableFloorAngle
+        "setwalkablefloorangle" => {
+            let a = clamp_f32_safe(first.as_f32(), 0.0f32, 90.0f32)
+            host.keep(id, "WalkableFloorAngle", .Float(a))
+            host.keep(id, "WalkableFloorZ", .Float(std.f32.cos(a * 0.017453292f32)))
+            .None
+        }
+        // @derived ShooterGameServer.pdb APrimalTargetableActor::UpdatedHealth ReplicatedHealth, LastReplicatedHealth
+        "updatedhealth" => {
+            let health = host.held_num(id, "Health")
+            host.keep(id, "ReplicatedHealth", .Float(health))
+            if first.as_bool() && std.f32.abs(host.held_num(id, "LastReplicatedHealth") - health) > 1.0f32 { host.keep(id, "LastReplicatedHealth", .Float(health)) }
+            .None
+        }
+        // @derived ShooterGameServer.pdb AMissionType::StopMissionMusic, SetMissionMusic
+        "stopmissionmusic" => { host.keep(id, "MissionMusic", .Object(.None)); .None }
+        // @derived ShooterGameServer.pdb AController::StopMovement, AAIController::StopMovement
+        "stopmovement" => {
+            if host.pawns.lookup(id.id) is .Some(pawn) {
+                if host.movement.contains(pawn.id) { let mv = host.take_or_init_movement(pawn); mv.velocity = Vec3.zero(); host.movement.insert(pawn.id, mv) }
+            }
+            .None
+        }
+        // @derived ShooterGameServer.pdb AAIController::execGetMoveStatus
+        "getmovestatus" => .Some(.Byte(host.held(id, "Status").as_u8()))
+        // @derived ShooterGameServer.pdb AShooterWeapon::SetAccessoryEnabled bHasToggleableAccessory, bIsAccessoryActive
+        "setaccessoryenabled" => {
+            if host.held_flag(id, "bHasToggleableAccessory") && first.as_bool() != host.held_flag(id, "bIsAccessoryActive") { host.toggle_accessory(id) }
+            .None
+        }
+        "toggleaccessory" => { host.toggle_accessory(id); .None }
+        // @derived ShooterGameServer.pdb UBeamWeaponController::GetBeamWeaponComponents BeamWeapons, FComponentReference::GetComponent
+        "getbeamweaponcomponents" => {
+            let out = Vec.new<Value>()
+            let beams = host.beams_of(id)
+            for i in 0..beams.len() { out.push(.Object(.Some(beams[i]))) }
+            .Some(.Array(move out))
+        }
+        // @derived ShooterGameServer.pdb UBeamWeaponController::StartChargingBeams_Implementation, UBeamWeaponComponent::StartCharging_Implementation
+        "startchargingbeams" => {
+            let beams = host.beams_of(id)
+            let any = false
+            for i in 0..beams.len() {
+                if !host.held_flag(beams[i], "IsChargingUp") && !host.held_flag(beams[i], "IsFiring") { host.charge_beam(beams[i]); any = true }
+            }
+            .Some(.Bool(any))
+        }
+        "startcharging" => { if !host.is_a(id, "BeamWeaponComponent") { return .None }; host.charge_beam(id); .None }
+        "startfiring" => { if !host.is_a(id, "BeamWeaponComponent") { return .None }; host.fire_beam(id); .None }
+        // A volume that hurts goes on or off, after a while when its class says so.
+        // @derived ShooterGameServer.pdb ATogglePainVolume::SetPainVolumeEnabled DelayTogglePainActive, bIsTimerActive
+        "setpainvolumeenabled" => {
+            if first.as_bool() && host.held_num(id, "DelayTogglePainActive") > 0.0f32 && !host.lists_nobody { return .None }
+            host.keep(id, "bIsTimerActive", .Bool(false))
+            host.keep(id, "bEnabled", .Bool(first.as_bool()))
+            host.keep(id, "bActorEnableCollision", .Bool(first.as_bool()))
+            .None
+        }
+        // @derived ShooterGameServer.pdb AMissionType::SetPhaseStartedDelegate, SetPhaseEndedDelegate: the last one told for a phase is the one that hears of it
+        "setphasestarteddelegate" | "setphaseendeddelegate" => {
+            host.keep(id, "${if lower == "setphasestarteddelegate" { "MissionPhaseStarted" } else { "MissionPhaseEnded" }}:${ascii_lower(first.as_str_value())}", arg_at(args, 1))
+            .None
+        }
+        // A made-up body has no other parts, and no head of its own.
+        "getcomponentsbyclass" => if host.lists_nobody { .Some(.Array([])) } else { return .None }
+        "getblackboard" => if host.lists_nobody { .Some(.Object(.None)) } else { return .None }
+        "getobjectname" | "getdisplayname" => {
+            let .Some(of) = first.as_object() else { return .None }
+            .Some(.Str(host.engine_name(of)))
+        }
+        "doattack" => .Some(.Bool(host.begin_attack(id, first.as_i32(), arg_at(args, 1).as_bool())))
+        "setflight" => { host.set_flight(id, first.as_bool()); .None }
+        // @derived ShooterGameServer.pdb APawn::IsTargetWithinTether TetherActor, TetherRadius
+        "istargetwithintether" => {
+            let hold = host.held(id, "TetherActor").as_object()
+            let far = host.held_num(id, "TetherRadius")
+            let landing = host.is_a(id, "PrimalDinoCharacter") && host.held_flag(id, "bIsLanding")
+            let .Some(post) = hold else { return .Some(.Some(.Bool(true))) }
+            if landing || far < 0.0f32 { return .Some(.Some(.Bool(true))) }
+            return .None
+        }
+        // Where nobody may build: a point inside one needs its shape, which the island's own ground answers.
+        // @derived ShooterGameServer.pdb AStructurePreventionZoneVolume::BPIsWithinAnyStructurePreventionVolume
+        "bpiswithinanystructurepreventionvolume" => if host.lists_nobody { .Some(.Object(.None)) } else { return .None }
+        // One nobody plays has no tribe that lets it.
+        // @derived ShooterGameServer.pdb AShooterPlayerController::AllowTribeGroupPermission PlayerState
+        "allowtribegrouppermission" => {
+            if host.lists_nobody && host.is_a(id, "PlayerController") && host.held(id, "PlayerState").as_object().is_none() { .Some(.Bool(false)) } else { return .None }
+        }
+        _ => return .None
+    }
+    .Some(answer)
+}
+
+/// One place of a fixed list, as a struct of its places or a list holds it.
+priv fn ArkNativeHost.held_at(host: ArkNativeHost, id: ObjectId, prop: str, at: i32) -> Value {
+    match host.held(id, prop) {
+        .Array(l) => if at >= 0i32 && at.to_u64() < l.len() { l[at.to_u64()].clone() } else { .None }
+        one => if at == 0i32 { one } else { host.held(id, "$prop[$at]") }
+    }
+}
+
+priv fn ArkNativeHost.beams_of(host: ArkNativeHost, id: ObjectId) -> Vec<ObjectId> {
+    let out = Vec.new<ObjectId>()
+    let owner = host.held(id, "OwnerPrivate").as_object()
+    let of = if owner.is_some() { owner } else { host.get_owner(id) }
+    let .Some(body) = of else { return out }
+    if host.held(id, "BeamWeapons") is .Array(refs) {
+        for i in 0..refs.len() { if host.held(body, refs[i].get_struct_field("ComponentProperty").as_str_value()).as_object() is .Some(beam) { if host.is_a(beam, "BeamWeaponComponent") { out.push(beam) } } }
+    }
+    out
+}
+
+/// @derived ShooterGameServer.pdb UBeamWeaponComponent::StartCharging_Implementation ChargeupTime, WhenChargingWaitForCallToFire
+priv fn ArkNativeHost.charge_beam(mut host: ArkNativeHost, beam: ObjectId) {
+    if host.held_num(beam, "ChargeupTime") > 0.3f32 || host.held_flag(beam, "WhenChargingWaitForCallToFire") {
+        host.keep(beam, "ChargeStartTime", .Double(host.network_time_seconds()))
+        host.keep(beam, "IsChargingUp", .Bool(true))
+    } else { host.fire_beam(beam) }
+}
+
+/// @derived ShooterGameServer.pdb UBeamWeaponComponent::FireActualBeam
+priv fn ArkNativeHost.fire_beam(mut host: ArkNativeHost, beam: ObjectId) {
+    host.keep(beam, "IsChargingUp", .Bool(false))
+    host.keep(beam, "IsFiring", .Bool(true))
+    host.keep(beam, "StartTime", .Double(host.network_time_seconds()))
+}

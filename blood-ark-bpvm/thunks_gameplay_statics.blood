@@ -48,6 +48,13 @@ pub fn make_hit_result_value(hit: PhysicsHitResult, hit_actor: Option<ObjectId>)
     }
 }
 
+/// What a trace that met nothing leaves of the answer it was given: only where it went.
+/// @derived ShooterGameServer.pdb RaycastSingle, GeomSweepSingle OutHit TraceStart, TraceEnd
+fn Value.traced(was: Value, start: Vec3, end: Vec3) -> Value {
+    let hit: Value = match was { .Struct { .. } => was, _ => .Struct { type_name: "HitResult", fields: [] } }
+    hit.with_struct_field("TraceStart", .Vector(start)).with_struct_field("TraceEnd", .Vector(end))
+}
+
 pub fn empty_hit_result_value() -> Value {
     .Struct {
         type_name: "HitResult",

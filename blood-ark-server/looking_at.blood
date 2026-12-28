@@ -15,7 +15,14 @@ priv fn looks_along_its_way(mode: u8, st: u8) -> bool {
     mode == MODE_FLYING || mode == MODE_SWIMMING || (mode == MODE_FALLING && (st == AI_STATE_WANDER || st == AI_STATE_ORDERED_MOVE))
 }
 
-/// The control pitch of creature `ai`. On the ground it is level unless the creature is after
+/// Whether a creature on the ground is on its way to nobody: come within touch of whom it was after, its move is over.
+/// @derived ShooterGameServer.pdb AAIController::UpdateControlRotation (0x022576c0) CurrentGoal, set only while a move to an actor lasts
+@budget(max_heap_allocs: 0)
+priv fn arrived(actors: WorldActor.SoA, ai: u64) -> bool {
+    actors.mode[ai] == MODE_WALKING && actors.ax[ai] == 0.0f32 && actors.ay[ai] == 0.0f32
+}
+
+/// The control pitch of creature `ai`. On the ground it is level unless the creature is on its way to
 /// someone; in water, air or a fall on its way it points at the goal. With nowhere to go it keeps its own pitch.
 /// @derived ShooterGameServer.pdb AAIController::UpdateControlRotation (0x022576c0) CurrentGoal, IsMovingOnGround, AAIController::UpdateMoveFocus, AAIController::ClearFocus, AAIController::GetFocalPoint (0x02256830)
 fn ArkServer.look_pitch(srv: ArkServer, ai: u64) -> f32 {
@@ -24,7 +31,10 @@ fn ArkServer.look_pitch(srv: ArkServer, ai: u64) -> f32 {
     // Whoever is out cold or dead looks level.
     if srv.gameplay.is_dead[ai] != 0u8 || srv.gameplay.unconscious[ai] != 0u8 { return 0.0f32 }
     let st = srv.gameplay.ai_state[ai]
-    let after = if st == AI_STATE_AGGRO_CHASE || st == AI_STATE_MELEE_ATTACK {
+    let there = arrived(srv.actors, ai)
+    let after = if there {
+        -1i32
+    } else if st == AI_STATE_AGGRO_CHASE || st == AI_STATE_MELEE_ATTACK {
         srv.gameplay.target_actor_idx[ai]
     } else if st == AI_STATE_TAMED_FOLLOW {
         srv.gameplay.follow_target_idx[ai]
@@ -37,6 +47,7 @@ fn ArkServer.look_pitch(srv: ArkServer, ai: u64) -> f32 {
         return degrees_up(srv.dino_replicated_pos(ai), at)
     }
     let mode = srv.actors.mode[ai]
+    if there && mode == MODE_WALKING { return 0.0f32 }
     if !looks_along_its_way(mode, st) { return if st == AI_STATE_IDLE { own } else { 0.0f32 } }
     let feet = Vec3.new(srv.actors.px[ai], srv.actors.py[ai], srv.actors.pz[ai])
     let pitch = if st == AI_STATE_WANDER || st == AI_STATE_ORDERED_MOVE || srv.gameplay.flight[ai].landing {
