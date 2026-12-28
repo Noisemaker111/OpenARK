@@ -29,7 +29,7 @@ pub fn saddle_fits(kind: u16, species_id: u16, tag: str) -> bool {
 
 /// A Name default on a cooked Blueprint or its parents.
 /// @derived UBlueprintGeneratedClass class default object inheritance (ShooterGame/Content cooked packages)
-priv fn cooked_class_name(roots: ArkMapRoots, package_path: str, prop: str) -> Option<str> needs { std.sys.Fs } {
+fn cooked_class_name(roots: ArkMapRoots, package_path: str, prop: str) -> Option<str> needs { std.sys.Fs } {
     let cur = package_path.clone()
     for _ in 0..12 {
         if cur.is_empty() { break }

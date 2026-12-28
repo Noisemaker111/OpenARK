@@ -2,11 +2,11 @@
 puts it, by ARK's own map code, and a creature with that name tag is looked up."""
 import struct
 
+from ark_image import Unanswered
 from content_questions import default_object, listed, name_number
 from questions import family
 
 KIND, FINDS = "UPrimalDinoEntry", "UPrimalGameData::GetDinoEntry"
-MAP = r".*TMapBase<FName,TSubclassOf<UPrimalDinoEntry>.*::Emplace<.*"
 
 
 @family("entries", FINDS)
@@ -26,15 +26,17 @@ def entries(w, rows):
 
     def ask(package):
         creature = has.get(tag_of(package).lower())
+        if not creature:
+            raise Unanswered("no creature has its name tag")
         entry = default_object(w, KIND, package)
         value, told = a.alloc(8, note="its class"), a.alloc(8, note="what it is told")
         a.write(value, struct.pack("<Q", w.blueprint_class(package)))
-        w.default_dino(creature or "/Game/PrimalEarth/Dinos/Dodo/Dodo_Character_BP")
+        w.default_dino(creature)
         a.write(w.data + at, empty)
         with rows.reading(FINDS, package, entry, KIND):
             a.call(put_in, w.data + at, entry + tag_at, value)
-            a.call(FINDS, w.data, told, w.blueprint_class(creature or "/Game/PrimalEarth/Dinos/Dodo/Dodo_Character_BP"))
+            a.call(FINDS, w.data, told, w.blueprint_class(creature))
             found = a.u64(told)
-            rows.add(FINDS, package, [creature or "none"], [name_number(a.class_names[found]) if found else -1.0])
+            rows.add(FINDS, package, [creature], [name_number(a.class_names[found]) if found else -1.0])
 
     rows.each(everything, ask)
