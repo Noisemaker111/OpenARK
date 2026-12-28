@@ -72,6 +72,10 @@ pub struct CharacterStatusState {
     pub base_values: Vec<f32>
     /// What its level alone gives; what a buff that changes the most of a value goes by. Empty until one does.
     pub level_max: Vec<f32> = []
+    /// What a gain and a loss of each value are really worth to it: fortitude against torpor, hunger, how it lies, the server's settings.
+    /// Empty where each is worth what it says.
+    /// @derived ShooterGameServer.pdb UPrimalCharacterStatusComponent::AdjustStatusValueModification (0x0056a6b0)
+    pub felt: Vec<(f32, f32)> = []
     pub wild_points: Vec<u8>
     pub tamed_points: Vec<u8>
     pub is_tamed: bool

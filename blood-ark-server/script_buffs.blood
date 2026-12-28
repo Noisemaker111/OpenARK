@@ -38,6 +38,7 @@ pub fn ArkServer.buff_of_class(mut srv: ArkServer, package: str) -> Option<u64> 
     let rt = srv.script_runtime()
     rt.take_settings(srv.script_settings)
     let failed: Option<str> = try {
+        rt.know_game_data(roots)?
         rt.load_class_chain(roots, SURVIVOR_PAWN)?
         rt.load_with_needs(roots, package)?
         .None

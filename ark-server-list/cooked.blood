@@ -27,6 +27,31 @@ pub struct ClassFacts {
     pub scripts: Vec<ScriptFacts>
     /// The values of the class's own defaults that name something in another package: the value, and that package.
     pub objects: Vec<(str, str)> = []
+    /// It is an item that hangs pieces on who wears it, and none of them is marked for a dedicated server.
+    pub hangs_unseen: bool = false
+}
+
+/// Whether a piece in this value has a mark that lets a dedicated server hang it.
+/// @derived ShooterGameServer.pdb UPrimalItem::AddAttachments (0x007c3a40) FItemAttachmentInfo::bCanBuildStructuresOn, bForceDediAttachment
+fn has_server_piece(pkg: blood_ark_core.UassetPackage, v: blood_ark_core.PropertyValue) -> bool {
+    match v {
+        .Array { items } => { for i in 0..items.len() { if has_server_piece(pkg, items[i]) { return true } }; false }
+        .Struct { props } => {
+            for i in 0..props.props.len() {
+                let p = props.props[i]
+                let name = pkg.name(p.name)
+                if name == "bCanBuildStructuresOn" || name == "bForceDediAttachment" {
+                    if p.tag is .Bool { value } && value == 0u8 { continue }
+                    return true
+                }
+                if has_server_piece(pkg, p.value) { return true }
+            }
+            false
+        }
+        // Bytes nobody decoded could hold a mark; a place or a turn, which is written without names, cannot.
+        .Raw { .. } => true
+        _ => false
+    }
 }
 
 pub struct PackageFacts {
@@ -194,6 +219,7 @@ fn object_name(pkg: blood_ark_core.UassetPackage, index: i32) -> str {
 const RF_DEFAULTS: u32 = 0x10u32
 
 fn read_values(pkg: blood_ark_core.UassetPackage, data: [u8], mut c: ClassFacts) {
+    let (hangs, seen) = (false, false)
     for i in 0..pkg.exports.len() {
         let e = pkg.exports[i]
         let kind = pkg.class_of(e)
@@ -206,12 +232,21 @@ fn read_values(pkg: blood_ark_core.UassetPackage, data: [u8], mut c: ClassFacts)
         if body.props is .Some(list) {
             for k in 0..list.props.len() {
                 if own && list.props[k].value is .Object { index } && index < 0i32 { c.objects.push((pkg.name(list.props[k].name), outer_package(pkg, index))) }
-                let name = "$kind.${pkg.name(list.props[k].name)}"
+                let value = pkg.name(list.props[k].name)
+                if own && lists_pieces(value) {
+                    hangs = true
+                    if has_server_piece(pkg, list.props[k].value) { seen = true }
+                }
+                let name = "$kind.$value"
                 if !c.sets.contains(name) { c.sets.push(move name) }
             }
         }
     }
+    c.hangs_unseen = hangs && !seen
 }
+
+/// Whether this value of an item lists the pieces it hangs on who wears it.
+pub fn lists_pieces(value: str) -> bool { value == "ActorClassAttachmentInfos" || value == "ItemSkinAddItemAttachments" }
 
 fn read_package(f: ContentFile) -> PackageFacts needs { std.sys.Fs } {
     let out = PackageFacts { package: f.package.clone(), is_map: f.is_map, mod_name: f.mod_name.clone(), uses: [], classes: [], fault: "" }

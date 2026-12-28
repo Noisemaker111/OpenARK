@@ -388,8 +388,7 @@ priv fn call_ark_ext4_world_math_ui(
             let ang = arg_at(args, 0).as_f32()
             let lo = arg_at(args, 1).as_f32()
             let hi = arg_at(args, 2).as_f32()
-            let r = if ang < lo { lo } else if ang > hi { hi } else { ang }
-            .Some(.Float(r))
+            .Some(.Float(kept_between(ang, lo, hi)))
         }
         // @derived ShooterGameServer.pdb UKismetMathLibrary::execLinePlaneIntersection_OriginNormal (0x29be8b0)
         "lineplaneintersection_originnormal" => {

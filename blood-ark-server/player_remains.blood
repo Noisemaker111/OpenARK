@@ -586,7 +586,10 @@ priv fn ArkServer.possess_new_pawn(mut srv: ArkServer, pi: u64, ai: u64, pt: Vec
 
     srv.end_spectating_state(pi)
     let first = srv.creating.remove(ai)
-    srv.rise(ai, first)
+    // BeginPlay calls IsFirstPlayerSpawn with the new pawn's still-null Controller.
+    // The first-spawn notification below comes later, during possession.
+    // @derived ShooterGameServer.pdb AShooterCharacter::BeginPlay (0x00b08090 + 0x14ed)
+    srv.rise(ai, false)
     srv.spawn_own_pawn(pi, ai, srv.survivor_name(pi), first)
     // @derived ShooterGameServer.pdb AShooterPlayerController::SetPawn, AShooterPlayerState::ClearTribe
     if first {

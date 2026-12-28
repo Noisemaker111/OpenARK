@@ -426,7 +426,7 @@ fn ArkNativeHost.body_answer(mut host: ArkNativeHost, id: ObjectId, lower: str, 
         "isspectator" => .Some(.Bool(eq_ignore_ascii_case(host.held(id, "StateName").as_str_value(), "Spectating") && host.held(id, "PlayerState").as_object().is_some()))
         // Seen, felt or heard only by the player whose own game it is.
         // @derived ShooterGameServer.pdb APlayerController::ClientStopCameraShake, UUI_Subtitles::HideSubtitles, UAudioComponent::AdjustVolume, AShooterPlayerController::EndSurfaceCamera
-        "clientstopcamerashake" | "hidesubtitles" | "adjustvolume" | "endsurfacecamera" | "netforceupdateaimedcharacters" => .None
+        "clientstopcamerashake" | "adjustvolume" | "endsurfacecamera" | "netforceupdateaimedcharacters" => .None
         // @derived ShooterGameServer.pdb USkinnedMeshComponent::HideBoneByName, UnHideBoneByName, IsBoneHiddenByName BoneVisibilityStates
         "hidebonebyname" | "unhidebonebyname" => {
             let left = Vec.new<Value>()
@@ -449,9 +449,8 @@ fn ArkNativeHost.body_answer(mut host: ArkNativeHost, id: ObjectId, lower: str, 
         "spawndefaultcontroller" => {
             let class = class_arg_name(host.held(id, "AIControllerClass"))
             if host.held(id, "Controller").as_object().is_some() || class.is_empty() || eq_ignore_ascii_case(class, "None") { return .Some(.None) }
-            if host.lists_nobody { return .None }
             let mind = host.spawn_actor_at(class, host.get_actor_location(id), .None)
-            let _ = host.begin_life(mind)
+            if !host.lists_nobody { let _ = host.begin_life(mind) }
             let _ = host.try_native(mind, "Possess", [.Object(.Some(id))])
             .None
         }
