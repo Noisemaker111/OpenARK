@@ -275,6 +275,35 @@ class Ask:
         return args
 
     def run(self, args):
+        """Unused registers and stack space are not inputs to a C++ function."""
+        self.scratch(0)
+        first = self.observe(args)
+        self.scratch(0x51)
+        try:
+            second = self.observe(args)
+        except image.UnmadeDefault:
+            raise
+        except FAULTS as e:
+            raise Unanswered(f"changed scratch state: {e}") from e
+        for what, left, right in zip(("inputs", "effects", "path"), first, second):
+            if left != right:
+                raise Unanswered(f"{what} depend on unused registers or stack")
+        return first
+
+    def scratch(self, byte):
+        # Set only before entering from the top level. The x64 call path then
+        # writes all live arguments, the return address and the stack pointer.
+        uc, x = self.a.uc, image.X
+        for reg in (x.UC_X86_REG_RAX, x.UC_X86_REG_RBX, x.UC_X86_REG_RCX, x.UC_X86_REG_RDX,
+                    x.UC_X86_REG_RSI, x.UC_X86_REG_RDI, x.UC_X86_REG_RBP, x.UC_X86_REG_R8,
+                    x.UC_X86_REG_R9, x.UC_X86_REG_R10, x.UC_X86_REG_R11, x.UC_X86_REG_R12,
+                    x.UC_X86_REG_R13, x.UC_X86_REG_R14, x.UC_X86_REG_R15):
+            uc.reg_write(reg, byte * 0x0101010101010101)
+        for reg in XMM:
+            uc.reg_write(reg, byte * 0x01010101010101010101010101010101)
+        uc.mem_write(image.STACK + image.STACK_SIZE - 0x20000, bytes([byte]) * 0x10400)
+
+    def observe(self, args):
         a = self.a
         self.budget = 4096
         self.path, self.reads, self.last = set(), set(), 0
@@ -468,7 +497,9 @@ def main():
     parser.add_argument("side", choices=["client", "server"])
     parser.add_argument("output", type=Path)
     parser.add_argument("--limit", type=int)
-    parser.add_argument("--program", action="store_true", help="walk all named PDB functions, including those outside the player list")
+    scope = parser.add_mutually_exclusive_group()
+    scope.add_argument("--listed", action="store_true", help="recheck the entire player list, including names with previous answers")
+    scope.add_argument("--program", action="store_true", help="walk all named PDB functions, including those outside the player list")
     parser.add_argument("--filter", default="")
     args = parser.parse_args()
     start = time.monotonic()
@@ -493,7 +524,7 @@ def main():
                     known.add(line.split("\t")[0][2:])
                 elif line.startswith("%= "):
                     known.update(line.rstrip().split("\t")[-1].split())
-    wanted = sorted((n for n in names if args.filter in n and (args.program or n not in known)), key=p.order)
+    wanted = sorted((n for n in names if args.filter in n and (args.program or args.listed or n not in known)), key=p.order)
     reasons, count, complete = Counter(), 0, 0
     with args.output.open("w") as out:
         for name in wanted[:args.limit]:
