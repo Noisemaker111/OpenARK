@@ -5,8 +5,8 @@ import struct
 
 from ark_image import BASE, Ark, Unanswered
 from blueprints import Blueprints
-from cooked import CONTENT, Cooked, apply, class_package, put
-from engine_calls import class_of, construct, has_interfaces, register
+from cooked import CONTENT, Cooked, apply, class_package, package_file, put
+from engine_calls import class_of, construct, engine_settings, has_interfaces, register
 
 STATUS = "UPrimalCharacterStatusComponent"
 DINO = "APrimalDinoCharacter"
@@ -127,6 +127,11 @@ class World:
             a.answer(name, lambda a: self.settings)
         for name in ("AActor::ForceNetUpdate", "UPrimalCharacterStatusComponent::NetSyncMaxStatusValues", "UPrimalCharacterStatusComponent::ServerSyncReplicatedValues"):
             a.answer(name, lambda a: None)
+        a.answer("AActor::ForceReplicateNow", self._replicated)
+        a.answer("StaticLoadObject", self._load)
+        # What is shown to a player belongs to the one world there is.
+        a.answer("UUserWidget::GetWorld", lambda a: self.world)
+        engine_settings(a)
         # Nobody plays at the server itself.
         a.answer_all("UEngine::GetFirstGamePlayer", lambda m: lambda a: 0)
         a.answer("UShooterGameViewportClient::GetGameWorld", lambda a: self.world)
@@ -136,6 +141,33 @@ class World:
         a.answer("UObjectBaseUtility::GetName", self._name)
         # An item's number in the world decides nothing about it.
         a.answer("UPrimalItem::GenerateItemID", lambda a: None)
+
+    def _replicated(self, a):
+        """`ForceReplicateNow`: who is connected is told at once. Nobody is, so all that stays is when."""
+        this = a.arg(0)
+        if a.get(this, "AActor", "bReplicates"):
+            a.set(this, "AActor", "LastActorForceReplicationTime", 1000.0)
+
+    def _load(self, a):
+        """`StaticLoadObject(Class, Outer, Name, …)` of a Blueprint or its class by path. A server has its files, so one that is not on
+        this machine is an error, not nothing."""
+        wanted, path = a.class_names[a.arg(0)], a.wide(a.arg(2))
+        path = re.sub(r"^\w+'|'$", "", path)
+        if not path:
+            return 0
+        package, _, name = path.partition(".")
+        if wanted not in ("UBlueprint", "UClass", "UBlueprintGeneratedClass") or not package.startswith("/Game/") or not package_file(package).exists():
+            raise Unanswered(f"{path} is loaded by name")
+        whole = package.rsplit("/", 1)[-1]
+        if wanted != "UBlueprint":
+            return self.blueprint_class(package) if name.lower() == f"{whole}_C".lower() else 0
+        if name and name.lower() != whole.lower():
+            return 0
+        made = a.alloc(a.layouts.size("UBlueprint"), "UBlueprint", note=f"the Blueprint {package}", zero=False)
+        a.set(made, "UBlueprint", "Class", class_of(a, "UBlueprint"))
+        a.set(made, "UBlueprint", "ObjectFlags", 0)
+        a.set(made, "UBlueprint", "GeneratedClass", self.blueprint_class(package))
+        return made
 
     def _tree(self, field, k, of):
         a = self.ark
@@ -148,8 +180,14 @@ class World:
     def _name(self, a):
         """`GetName(Answer)`: the map's for the world, which some items look different on; a thing's begins with its class's."""
         obj = a.arg(0)
+        if obj in a.class_names:
+            name = a.class_names[obj]
+            return self._text(a, name.rsplit("/", 1)[-1] + "_C" if "/" in name else name[1:])
         cls = a.class_names.get(a.u64(obj + 0x10), "") if obj != self.world else ""
         text = self.map_name if obj == self.world else cls.rsplit("/", 1)[-1] + ("_C_1" if cls.startswith("/Game/") else "_1")
+        return self._text(a, text)
+
+    def _text(self, a, text):
         chars = a.alloc(2 * len(text) + 2, note="text")
         a.write(chars, text.encode("utf-16-le") + b"\0\0")
         a.write(a.arg(1), struct.pack("<Qii", chars, len(text) + 1, len(text) + 1))
@@ -255,6 +293,8 @@ class World:
     def made(self, kind, props):
         """An object as its constructor and then its cooked values leave it."""
         obj = construct(self.ark, kind)
+        if kind[0] == "A" and hasattr(self, "level"):
+            self.ark.set(obj, kind, "Outer", self.level)
         apply(self.ark, obj, kind, props)
         return obj
 

@@ -289,6 +289,8 @@ def _bytes(a, decl, value, size):
     bare = decl.split(" ")[0] if not decl.startswith("TArray") else decl
     if re.match(r"float\b", decl):
         return struct.pack("<f", value)
+    if re.match(r"double\b", decl):
+        return struct.pack("<d", value)
     if isinstance(value, bool):
         return bytes([value]) + bytes(size - 1)
     if isinstance(value, str) and (decl.startswith("TEnumAsByte") or decl.startswith("unsigned char")):
@@ -297,15 +299,22 @@ def _bytes(a, decl, value, size):
         return (int(value) & ((1 << 8 * size) - 1)).to_bytes(size, "little")
     if bare == "FName" or decl.startswith("FName "):
         return name_bytes(a, value)
-    if decl.startswith("FString"):
-        text = value.encode("utf-16-le") + b"\0\0"
-        chars = a.alloc(len(text), note="text")
-        a.write(chars, text)
-        return struct.pack("<Qii", chars, len(text) // 2, len(text) // 2) if value else bytes(16)
+    if isinstance(value, str) and bare in ("FString", "FStringAssetReference"):
+        return _string(a, value)
+    if isinstance(value, str) and bare.startswith(("TAssetPtr<", "TAssetSubclassOf<")):
+        # What the file says is where it is. Nobody has looked yet whether that is loaded.
+        return struct.pack("<iiii", -1, 0, 0, 0) + _string(a, value)
+    if isinstance(value, str) and bare == "FText":
+        out, said = a.alloc(size, "FText"), a.alloc(16, "FString", "a text")
+        a.write(said, _string(a, value))
+        a.call("FText::FromString", out, said)
+        return a.read(out, size)
     if element_type(decl):
         return _array(a, element_type(decl), value)
     if decl.startswith("TSubobjectPtr"):
         raise KeepPart()
+    if "TWeakObjectPtr<" in decl and value in (None, "", "None"):
+        return bytes(8)
     if "TSubclassOf<" in decl or "*" in decl:
         if value in (None, "", "None"):
             return bytes(8)
@@ -315,6 +324,15 @@ def _bytes(a, decl, value, size):
     if bare == "FGuid" and isinstance(value, str) and re.fullmatch(r"[0-9a-f]{32}", value):
         return bytes.fromhex(value)
     raise Unanswered(f"cooked value {value!r} for a {decl}")
+
+
+def _string(a, value):
+    text = value.encode("utf-16-le") + b"\0\0"
+    if len(text) == 2:
+        return bytes(16)
+    chars = a.alloc(len(text), note="text")
+    a.write(chars, text)
+    return struct.pack("<Qii", chars, len(text) // 2, len(text) // 2)
 
 
 def asset(a, reference):
@@ -361,7 +379,7 @@ def _struct(a, kind, value):
 def _array(a, kind, items):
     if not items:
         return bytes(16)
-    size = {"float": 4, "int": 4, "unsigned char": 1, "bool": 1, "FName": 8, "FString": 16}.get(kind) or (1 if kind.startswith("TEnumAsByte") else 8 if "*" in kind or "<" in kind and "TSubclassOf" in kind else a.layouts.size(kind))
+    size = {"float": 4, "double": 8, "int": 4, "unsigned char": 1, "bool": 1, "FName": 8, "FString": 16}.get(kind) or (1 if kind.startswith("TEnumAsByte") else 8 if "*" in kind or "<" in kind and "TSubclassOf" in kind else a.layouts.size(kind))
     data = b"".join(_bytes(a, kind, v, size) for v in items)
     at = a.alloc(len(data), note=f"array of {kind}")
     a.write(at, data)

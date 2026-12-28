@@ -11,7 +11,7 @@ fn has_thing_answer(lower: str) -> bool {
         | "getbeamweaponcomponents" | "addtoactorlist" | "getclosestactorarray" | "setcurrentattackindex" | "setignoremoveinput" | "multicastpropertytoplayer"
         | "createdynamicmaterials" | "setupdynamicmeshmaterials" | "updatedhealth" | "stopmovement" | "stopmissionmusic" | "startfiring" | "startcharging" | "startchargingbeams"
         | "setpainvolumeenabled" | "stopactorsound" | "drawdebugarrow" | "setcameramode" | "getcomponentsbyclass" | "getblackboard"
-        | "getobjectname" | "getdisplayname" | "doattack" | "setflight" | "istargetwithintether" | "getnummaterials" | "bpiswithinanystructurepreventionvolume"
+        | "getobjectname" | "getdisplayname" | "conv_objecttostring" | "buildstring_object" | "doattack" | "setflight" | "istargetwithintether" | "getnummaterials" | "bpiswithinanystructurepreventionvolume"
         | "verifypincode" | "flattendirectionvectorinlocalspace" | "getinterpolatedrotation"
         | "allowtribegrouppermission" | "setphasestarteddelegate" | "setphaseendeddelegate" | "getmovestatus" => true
         _ => has_seldom_answer(lower) || has_path_answer(lower) || has_list_answer(lower) || has_carry_answer(lower) || has_deed_answer(lower) || has_measure_answer(lower) || has_world_answer(lower) || has_body_answer(lower) || has_mission_answer(lower)
@@ -427,6 +427,13 @@ priv fn ArkNativeHost.thing_answer(mut host: ArkNativeHost, id: ObjectId, lower:
         // A made-up body has no other parts, and no head of its own.
         "getcomponentsbyclass" => if host.lists_nobody { .Some(.Array([])) } else { return .None }
         "getblackboard" => if host.lists_nobody { .Some(.Object(.None)) } else { return .None }
+        // @derived ShooterGameServer.pdb UKismetStringLibrary::Conv_ObjectToString, BuildString_Object
+        "conv_objecttostring" => .Some(.Str(match first.as_object() { .Some(o) => host.engine_name(o), .None => if first is .Class(.Some(_)) { return .None } else { "None" } }))
+        "buildstring_object" => {
+            let of = arg_at(args, 2)
+            let name = match of.as_object() { .Some(o) => host.engine_name(o), .None => if of is .Class(.Some(_)) { return .None } else { "None" } }
+            .Some(.Str("${first.as_str_value()}${arg_at(args, 1).as_str_value()}$name${arg_at(args, 3).as_str_value()}"))
+        }
         "getobjectname" | "getdisplayname" => {
             // Two libraries have one: ARK's own gives a name, the engine's a text.
             let as_name = lower == "getobjectname" && host.is_a(id, "VictoryCore")
