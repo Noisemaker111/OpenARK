@@ -2,7 +2,7 @@
 
 # OpenARK client: 1452 of 1857 recorded features match
 
-Written by the merge queue from the locked scorer's own output at [`ce829b60f`](https://github.com/Noisemaker111/OpenARK/commit/ce829b60fa574f45ce3279f56686f8a369e38f17), 2026-12-28 16:39 UTC. Run on a GitHub machine; not independently audited. Do not edit: the queue overwrites it.
+Written by the merge queue from the locked scorer's own output at [`ce829b60f`](https://github.com/Noisemaker111/OpenARK/commit/ce829b60fa574f45ce3279f56686f8a369e38f17), 2026-12-28 16:40 UTC. Run on a GitHub machine; not independently audited. Do not edit: the queue overwrites it.
 
 | Part | Matched |
 |---|---|
@@ -18,9 +18,9 @@ Written by the merge queue from the locked scorer's own output at [`ce829b60f`](
 
 Trunk is missing, and still expected to have:
 
-- tests: the Blood tests that read the game's files, since #542
 - walks (building), since a merge that is being looked for
 - every request reaches its target (save-after), joining PlayerControllerBlueprint_C.ClientFinishedReceivingActorItems, shows PlayerPawn_Male_Merperson_C, shows Sauropod_Character_BP_C, shows no other thing stock never shows (save-after), state Sauropod_Character_BP_C, state Sauropod_Character_BP_C/DinoCharacterStatus_BP_Sauropod_C1, since a merge that is being looked for
 - shows no other thing stock never shows (save), since #651
 - shows BionicRaptor_Character_BP_C, shows no other thing stock never shows (station), state BionicRaptor_Character_BP_C/DinoCharacterStatus_BP_Raptor_C1, state Oviraptor_Character_BP_C, since #678
 - answers ServerAddItemToSlot (building), answers ServerFireProjectile (building), answers ServerStartFire (building), answers ServerStartReload (building), answers ServerStopFire (building), every request reaches its target (boss), every request reaches its target (building), every request reaches its target (crafting), every request reaches its target (crossbow), every request reaches its target (mods) and 14 more, since a merge that is being looked for
+- tests: the Blood tests that read the game's files, since #542
