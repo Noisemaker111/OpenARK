@@ -37,6 +37,11 @@ pub struct DinoAi {
     /// Wild dinos of the same species within this range of one that is hit react with it.
     pub notify_range: f32
     pub flee_secs: f32
+    /// `MateBoostDamageGiveMultiplier` and `MateBoostDamageReceiveMultiplier`.
+    pub mate_gives: f32
+    pub mate_takes: f32
+    /// `FleeFromAttackCoolDownTime`: once it has run from being hurt it fights for this long before it runs again.
+    pub flee_rest: f32
     pub fear: FearRules
     /// Health fraction below which the dino runs instead of fighting; 0 means it never does.
     pub flee_health: f32
@@ -124,6 +129,9 @@ pub fn DinoAi.unread() -> DinoAi {
         impulse_only_melee: false,
         notify_range: 0.0f32,
         flee_secs: 6.0f32,
+        mate_gives: 1.33f32,
+        mate_takes: 0.67f32,
+        flee_rest: 60.0f32,
         fear: FearRules.native(),
         flee_health: 0.0f32,
         walk_speed: 0.0f32,
@@ -292,7 +300,10 @@ pub fn load_dino_ai(roots: ArkMapRoots, dino: str, teams: Vec<TeamRule>) -> Opti
     // @derived ShooterGameServer.pdb APrimalDinoAIController::GetTargetingDesire (0x005aabd0)
     let (hunts_players, hunts) = if read_cooked_class_bool(roots, dino.clone(), "bTargetEverything") ?? false { (true, std.u64.MAX) } else { team_targets(teams, team) }
 
-    let flee_on_critical = read_cooked_class_bool(roots, chain_object(body, "AIControllerClass"), "bFleeOnCriticalHealth") ?? false
+    // The tree that runs from an attacker is the controller's own; with none there is nothing to run.
+    // @derived cooked PrimalEarth/CoreAI/Dino_BT BTTask_RunBehavior_13 ControllerProperty FleeFromAttackTree
+    let flee_on_critical = (read_cooked_class_bool(roots, chain_object(body, "AIControllerClass"), "bFleeOnCriticalHealth") ?? false)
+        && !chain_object(controller, "FleeFromAttackTree").is_empty()
     let (reach, melee, impulse_only) = first_attack(roots, body)
     let (attacks, attack_count) = read_ai_attacks(roots, body)
     let poop_item = roots.item_kind(package_of_class_path(chain_object(body, "PoopItemClass")))
@@ -325,6 +336,9 @@ pub fn load_dino_ai(roots: ArkMapRoots, dino: str, teams: Vec<TeamRule>) -> Opti
         impulse_only_melee: impulse_only,
         notify_range: chain_f32(controller, "AggroNotifyNeighborsRange", 0i32, 3500.0f32),
         flee_secs: chain_f32(controller, "FleeFromAttackTimeLimit", 0i32, 30.0f32),
+        mate_gives: chain_f32(body, "MateBoostDamageGiveMultiplier", 0i32, 1.33f32),
+        mate_takes: chain_f32(body, "MateBoostDamageReceiveMultiplier", 0i32, 0.67f32),
+        flee_rest: chain_f32(controller, "FleeFromAttackCoolDownTime", 0i32, 60.0f32),
         fear: read_fear(controller),
         flee_health: if flee_on_critical { chain_f32(body, "FleeHealthPercentage", 0i32, 0.15f32) } else { 0.0f32 },
         walk_speed: read_cooked_subobject_f32(roots, dino, "CharMoveComp", "MaxWalkSpeed") ?? 0.0f32,
@@ -588,10 +602,19 @@ pub fn react_to_hit(mut actors: WorldActor.SoA, mut gp: ActorGameplay.SoA, victi
     }
 }
 
-/// @derived ShooterGameServer.pdb APrimalDinoAIController::NotifyTakeDamage (0x005bab30), APrimalDinoAIController::ShouldForceFlee (0x005c9d80)
+/// A hurt fighter runs for `FleeFromAttackTimeLimit`, and then not again until `FleeFromAttackCoolDownTime` has passed.
+/// @derived ShooterGameServer.pdb APrimalDinoAIController::NotifyTakeDamage (0x005bab30), APrimalDinoAIController::RunBehaviorTree (0x0058ebd0) FleeCoolDownTime, FleeTimeLimit; cooked Dino_BT BTDecorator_Cooldown_4, BTDecorator_TimeLimit_16
 priv fn start_reaction(actors: WorldActor.SoA, mut gp: ActorGameplay.SoA, i: u64, attacker: i32) {
     let hurt = gp.ai[i].flee_health > 0.0f32 && actors.health[i] < actors.max_health[i] * gp.ai[i].flee_health
-    if gp.temperament[i] == TEMPER_PASSIVE_FLEE || hurt {
+    let f = gp.fear[i]
+    let runner = gp.temperament[i] == TEMPER_PASSIVE_FLEE
+    // On such a run already, another hit changes nothing.
+    if !runner && f.fleeing_hurt && gp.ai_state[i] == AI_STATE_FLEE { return }
+    let rested = f.since_fled >= gp.ai[i].flee_secs + gp.ai[i].flee_rest
+    if runner || hurt && rested {
+        f.fleeing_hurt = !runner
+        if !runner { f.since_fled = 0.0f32 }
+        gp.fear[i] = f
         gp.ai_state[i] = AI_STATE_FLEE
         gp.target_actor_idx[i] = attacker
         gp.ai_state_timer[i] = gp.ai[i].flee_secs

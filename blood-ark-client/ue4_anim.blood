@@ -65,10 +65,11 @@ pub fn AnimQuat.rotate(q: AnimQuat, vx: f32, vy: f32, vz: f32) -> (f32, f32, f32
 pub fn AnimQuat.nlerp(a: AnimQuat, b: AnimQuat, t: f32) -> AnimQuat {
     let d = a.x * b.x + a.y * b.y + a.z * b.z + a.w * b.w
     let s = if d < 0.0f32 { -1.0f32 } else { 1.0f32 }
-    let qx = a.x + (b.x * s - a.x) * t
-    let qy = a.y + (b.y * s - a.y) * t
-    let qz = a.z + (b.z * s - a.z) * t
-    let qw = a.w + (b.w * s - a.w) * t
+    let (from, to) = (1.0f32 - t, t * s)
+    let qx = a.x * from + b.x * to
+    let qy = a.y * from + b.y * to
+    let qz = a.z * from + b.z * to
+    let qw = a.w * from + b.w * to
     let l = std.f32.sqrt(qx * qx + qy * qy + qz * qz + qw * qw)
     let inv = if l > 1.0e-7f32 { 1.0f32 / l } else { 1.0f32 }
     AnimQuat { x: qx * inv, y: qy * inv, z: qz * inv, w: qw * inv }
@@ -148,6 +149,28 @@ pub struct AnimTrack {
     pub rotations: Vec<AnimRotKey>
     /// Whether each track has a header of its own: then ARK makes even a lone turn exactly one long.
     pub has_header: bool
+    /// How large the bone is, when the sequence says so.
+    pub scales: Vec<AnimPosKey> = []
+    /// Where the bone's place comes from: the animation, the body's own rest, or the animation stretched to the body.
+    pub places: AnimPlaces = AnimPlaces.FromAnimation
+    /// How far from its parent the bone rests in the skeleton the animation was made on.
+    pub rest_long: f32 = 0.0f32
+}
+
+/// @derived ShooterGame.pdb EBoneTranslationRetargetingMode, UAnimSequence::RetargetBoneTransform
+@derive(Copy, Eq, Show)
+pub enum AnimPlaces { FromAnimation, FromBody, Stretched }
+
+/// What a sequence that is laid over another pose is the difference to.
+/// @derived ShooterGame.pdb UAnimSequence::GetAdditiveBasePose, UAnimSequence::IsValidAdditive
+@derive(Eq, Show)
+pub struct AnimAdds {
+    /// Whether turns are the difference in the body's space, not in the parent's.
+    pub in_body: bool = false
+    /// The sequence it is the difference to; empty for the body at rest.
+    pub over: str = ""
+    /// The frame of that sequence; `.None` for the same part of it as is played.
+    pub at: Option<f32> = .None
 }
 
 /// Decoded UE 4.5 / ARK `UAnimSequence` ready for per-frame pose evaluation.
@@ -159,6 +182,29 @@ pub struct DecodedAnimSequence {
     pub tracks: Vec<AnimTrack>
     /// How fast the sequence itself says it plays (`RateScale`).
     pub rate_scale: f32 = 1.0f32
+    /// Set when it is laid over another pose and is none by itself.
+    pub adds: Option<AnimAdds> = .None
+}
+
+/// What a `USkeleton` says of each bone, in `BoneTreeIndex` order.
+@derive(Eq, Show)
+pub struct AnimSkeleton {
+    pub bones: Vec<SkelBone>
+    pub places: Vec<AnimPlaces>
+}
+
+/// @derived ShooterGame.pdb USkeleton::Serialize, FBoneNode
+pub fn AnimSkeleton.read(data: [u8]) -> AnimSkeleton fails { Ue4Error } {
+    let pkg = parse_package(data)?
+    let .Some(at) = pkg.find_export_of_class("Skeleton") else { fail uerr("package has no Skeleton export") }
+    let bones = skeleton_bones(data)?
+    let out = AnimSkeleton { bones: move bones, places: [] }
+    let tree = drop_items(drop_prop(drop_dump_package(data)?.exports[at].props, "BoneTree"))
+    for k in 0..out.bones.len() {
+        let mode = if k < tree.len() { drop_text(drop_field(tree[k], "TranslationRetargetingMode")) } else { "" }
+        out.places.push(if mode.ends_with("::Skeleton") { AnimPlaces.FromBody } else if mode.ends_with("::AnimationScaled") { AnimPlaces.Stretched } else { AnimPlaces.FromAnimation })
+    }
+    out
 }
 
 /// Decoded `USkeleton` bone-name list (in `BoneTreeIndex` order).
@@ -197,6 +243,13 @@ priv struct AnimHeaderProps {
     priv scale_strip_size: u64
     priv scale_offsets: Vec<i64>
     priv skel_import_pkg: str
+    priv scale_format: str = ""
+    /// The curves of numbers that go with it, each of which leaves two bytes before the keys.
+    priv curves: u64 = 0u64
+    priv additive: str = ""
+    priv ref_type: str = ""
+    priv ref_seq: i32 = 0i32
+    priv ref_frame: i32 = 0i32
 }
 
 priv fn resolve_import_root_pkg(pkg: Ue4Package, obj_index: i32) -> str {
@@ -224,6 +277,27 @@ priv fn resolve_import_root_pkg(pkg: Ue4Package, obj_index: i32) -> str {
     pkg.imports[cur].object_name.clone()
 }
 
+/// How many `FloatCurves` an `FRawCurveTracks` holds.
+priv fn count_anim_curves(pkg: Ue4Package, data: [u8], mut r: Reader) -> u64 fails { Ue4Error } {
+    loop () {
+        if r.remaining() < 8u64 { return 0u64 }
+        let ni = r.i32(data)?
+        let nn = r.i32(data)?
+        let name = pkg.resolve_name(ni, nn)?
+        if str_eq_nocase(name, "None") { return 0u64 }
+        let ti = r.i32(data)?
+        let tn = r.i32(data)?
+        let kind = pkg.resolve_name(ti, tn)?
+        let size = r.i32(data)?
+        let _slot = r.i32(data)?
+        if kind != "ArrayProperty" || size < 4i32 { fail uerr("FRawCurveTracks says $name, a $kind") }
+        r.skip(8u64)?
+        if name == "FloatCurves" { return r.i32(data)?.to_u64() }
+        r.skip(size.to_u64())?
+        continue()
+    }
+}
+
 priv fn read_anim_properties(pkg: Ue4Package, data: [u8], ex: ExportItem) -> (AnimHeaderProps, u64) fails { Ue4Error } {
     if ex.serial_offset > data.len() || ex.serial_size > data.len() - ex.serial_offset {
         fail uerr("AnimSequence export runs past file end")
@@ -237,7 +311,7 @@ priv fn read_anim_properties(pkg: Ue4Package, data: [u8], ex: ExportItem) -> (An
         pos_format: "",
         offsets: [],
         bone_indices: [],
-        scale_strip_size: 1u64,
+        scale_strip_size: 2u64,
         scale_offsets: [],
         skel_import_pkg: "",
     }
@@ -294,6 +368,17 @@ priv fn read_anim_properties(pkg: Ue4Package, data: [u8], ex: ExportItem) -> (An
             let vi = pr.i32(data)?
             let vn = pr.i32(data)?
             out.pos_format = pkg.resolve_name(vi, vn)?
+        } else if kind == "ByteProperty" && size == 8u64 && (pname == "ScaleCompressionFormat" || pname == "AdditiveAnimType" || pname == "RefPoseType") {
+            let vi = pr.i32(data)?
+            let vn = pr.i32(data)?
+            let said = pkg.resolve_name(vi, vn)?
+            if pname == "ScaleCompressionFormat" { out.scale_format = said } else if pname == "AdditiveAnimType" { out.additive = said } else { out.ref_type = said }
+        } else if pname == "RefPoseSeq" && kind == "ObjectProperty" {
+            out.ref_seq = pr.i32(data)?
+        } else if pname == "RefFrameIndex" && kind == "IntProperty" {
+            out.ref_frame = pr.i32(data)?
+        } else if pname == "RawCurveData" && kind == "StructProperty" {
+            out.curves = count_anim_curves(pkg, data, mut pr)?
         } else if pname == "Skeleton" && kind == "ObjectProperty" {
             let oi = pr.i32(data)?
             out.skel_import_pkg = resolve_import_root_pkg(pkg, oi)
@@ -706,6 +791,17 @@ priv fn key_format(name: str, per_track: bool) -> u32 fails { Ue4Error } {
 
 /// Decodes a cooked UE 4.5 / ARK `UAnimSequence` `.uasset` given the target skeleton's bone names.
 pub fn decode_anim_sequence(data: [u8], skeleton_bone_names: [str]) -> DecodedAnimSequence fails { Ue4Error } {
+    let made_on = AnimSkeleton { bones: [], places: [] }
+    for i in 0..skeleton_bone_names.len() {
+        made_on.bones.push(SkelBone { name: skeleton_bone_names[i].clone(), parent: .None, local: SkelTransform.identity() })
+        made_on.places.push(AnimPlaces.FromAnimation)
+    }
+    decode_anim_made_on(data, made_on)?
+}
+
+/// Decodes a cooked `UAnimSequence` with what the skeleton it was made on says of its bones.
+/// @derived ShooterGame.pdb UAnimSequence::Serialize, FFloatCurve::Serialize, UAnimSequence::GetBonePose
+pub fn decode_anim_made_on(data: [u8], made_on: AnimSkeleton) -> DecodedAnimSequence fails { Ue4Error } {
     let pkg = parse_package(data)?
     let .Some(ex_idx) = pkg.find_export_of_class("AnimSequence") else {
         fail uerr("package has no AnimSequence export")
@@ -714,7 +810,8 @@ pub fn decode_anim_sequence(data: [u8], skeleton_bone_names: [str]) -> DecodedAn
     let (ap, native_pos) = read_anim_properties(pkg, data, ex)?
 
     let per_track = ap.key_encoding == "AKF_PerTrackCompression"
-    let timed = ap.key_encoding != "AKF_ConstantKeyLerp"
+    // A sequence that says nothing of its keys has them evenly spaced.
+    let timed = ap.key_encoding == "AKF_VariableKeyLerp"
     let rot_fmt = key_format(ap.rot_format, per_track)?
     let pos_fmt = key_format(ap.pos_format, per_track)?
 
@@ -724,8 +821,8 @@ pub fn decode_anim_sequence(data: [u8], skeleton_bone_names: [str]) -> DecodedAn
     }
 
     let r = Reader.at(native_pos, ex.serial_offset + ex.serial_size)
-    // UObject GUID flag (4B) + SkeletonGuid (16B) + FStripDataFlags (2B) = 22B
-    r.skip(22u64)?
+    // UObject GUID flag (4B) + SkeletonGuid (16B) + the number of each curve (2B) + FStripDataFlags (2B)
+    r.skip(22u64 + ap.curves * 2u64)?
     let stream_len = r.count(data, 1u64)?
     r.ensure(stream_len)?
     let stream_start = r.pos
@@ -748,9 +845,8 @@ pub fn decode_anim_sequence(data: [u8], skeleton_bone_names: [str]) -> DecodedAn
     let tracks = Vec.with_capacity<AnimTrack>(ap.bone_indices.len())
     for i in 0..ap.bone_indices.len() {
         let bone_idx = ap.bone_indices[i]
-        if bone_idx >= skeleton_bone_names.len() {
-            fail uerr("AnimSequence track bone index $bone_idx out of skeleton range (${skeleton_bone_names.len()})")
-        }
+        // A bone the skeleton no longer has is passed over.
+        if bone_idx >= made_on.bones.len() { continue }
         let o0 = ap.offsets[i * per_bone]
         let o1 = ap.offsets[i * per_bone + 1u64]
         let positions = if per_track {
@@ -765,11 +861,30 @@ pub fn decode_anim_sequence(data: [u8], skeleton_bone_names: [str]) -> DecodedAn
             let o3 = ap.offsets[i * per_bone + 3u64]
             read_unpacked_rot_track(sv, o2, o3, rot_fmt, ap.num_frames, timed)?
         }
+        let scales: Vec<AnimPosKey> = []
+        let sc = i * ap.scale_strip_size
+        if per_track && sc < ap.scale_offsets.len() {
+            scales = read_packed_pos_track(sv, ap.scale_offsets[sc], ap.num_frames)?
+        } else if !per_track && sc + 1u64 < ap.scale_offsets.len() {
+            scales = read_unpacked_pos_track(sv, ap.scale_offsets[sc], ap.scale_offsets[sc + 1u64], key_format(ap.scale_format, false)?, ap.num_frames, timed)?
+        }
+        let still = AnimPosKey { frame: 0.0f32, last: 1.0f32, x: 0.0f32, y: 0.0f32, z: 0.0f32 }
+        // A track with a header says by leaving out a part that the bone is not turned, or lies where its parent does.
+        if per_track && positions.is_empty() { positions.push(still) }
+        if per_track && rotations.is_empty() { rotations.push(AnimRotKey { frame: 0.0f32, last: 1.0f32, q: AnimQuat.identity() }) }
+        // The first bone is as large as the sequence says, and of size one when it says nothing, however the body rests.
+        if scales.is_empty() && ((i == 0u64 && bone_idx == 0u64) || (per_track && sc < ap.scale_offsets.len())) {
+            scales.push(AnimPosKey { frame: 0.0f32, last: 1.0f32, x: 1.0f32, y: 1.0f32, z: 1.0f32 })
+        }
+        let rest = made_on.bones[bone_idx].local
         tracks.push(AnimTrack {
-            bone_name: skeleton_bone_names[bone_idx].clone(),
+            bone_name: made_on.bones[bone_idx].name.clone(),
             positions: move positions,
             rotations: move rotations,
             has_header: per_track,
+            scales: move scales,
+            places: made_on.places[bone_idx],
+            rest_long: std.f32.sqrt(rest.pos_y * rest.pos_y + rest.pos_x * rest.pos_x + rest.pos_z * rest.pos_z),
         })
     }
 
@@ -779,7 +894,29 @@ pub fn decode_anim_sequence(data: [u8], skeleton_bone_names: [str]) -> DecodedAn
         rate_scale: ap.rate_scale,
         num_frames: ap.num_frames,
         tracks: move tracks,
+        adds: adds_of(pkg, ap),
     }
+}
+
+/// @derived ShooterGame.pdb UAnimSequence::IsValidAdditive, UAnimSequence::GetAdditiveBasePose
+priv fn adds_of(pkg: Ue4Package, ap: AnimHeaderProps) -> Option<AnimAdds> {
+    let in_body = ap.additive == "AAT_RotationOffsetMeshSpace"
+    if !in_body && ap.additive != "AAT_LocalSpaceBase" { return .None }
+    if ap.ref_type == "ABPT_RefPose" { return .Some(AnimAdds { in_body: in_body }) }
+    if ap.ref_seq >= 0i32 { return .None }
+    let over = resolve_import_root_pkg(pkg, ap.ref_seq)
+    if ap.ref_type == "ABPT_AnimScaled" { return .Some(AnimAdds { in_body: in_body, over: over }) }
+    // The frame, which `anim_added_at` turns into a part of that sequence.
+    if ap.ref_type == "ABPT_AnimFrame" && ap.ref_frame >= 0i32 { return .Some(AnimAdds { in_body: in_body, over: over, at: .Some(ap.ref_frame.to_f32()) }) }
+    .None
+}
+
+/// The file of the skeleton a sequence was made on.
+fn anim_skeleton_of(data: [u8]) -> str fails { Ue4Error } {
+    let pkg = parse_package(data)?
+    let .Some(at) = pkg.find_export_of_class("AnimSequence") else { fail uerr("package has no AnimSequence export") }
+    let (ap, _) = read_anim_properties(pkg, data, pkg.exports[at])?
+    ap.skel_import_pkg
 }
 
 /// Loads a cooked `UAnimSequence` `.uasset` file and automatically resolves its referenced
@@ -797,24 +934,15 @@ pub fn load_anim_sequence_file(
         fail uerr("$anim_path has no AnimSequence export")
     }
     let (ap, _) = read_anim_properties(pkg, raw.view_of(), pkg.exports[ex_idx])?
-    let skel_names: Option<Vec<str>> = if ap.skel_import_pkg.starts_with("/Game/") && !content_root.is_empty() {
+    let made_on: Option<AnimSkeleton> = if ap.skel_import_pkg.starts_with("/Game/") && !content_root.is_empty() {
         let rel = ap.skel_import_pkg[6u64..ap.skel_import_pkg.len()]
-        let skel_path = "$content_root/$rel.uasset"
-        let skel_bytes_opt: Option<Vec<u8>> = try {
-            .Some(std.sys.Fs.read(skel_path)?)
-        } catch {
-            std.sys.IoError { .. } => .None
-        }
-        if skel_bytes_opt is .Some(sb) {
-            try { .Some(decode_skeleton_bone_names(sb.view_of())?) } catch { Ue4Error { .. } => .None }
-        } else {
-            .None
-        }
+        let bytes: Option<Vec<u8>> = try { .Some(std.sys.Fs.read("$content_root/$rel.uasset")?) } catch { std.sys.IoError { .. } => .None }
+        if bytes is .Some(b) { try { .Some(AnimSkeleton.read(b.view_of())?) } catch { Ue4Error { .. } => .None } } else { .None }
     } else {
         .None
     }
-    match skel_names {
-        .Some(names) => decode_anim_sequence(raw.view_of(), names.view_of())?
+    match made_on {
+        .Some(k) => decode_anim_made_on(raw.view_of(), k)?
         .None => decode_anim_sequence(raw.view_of(), fallback_bone_names)?
     }
 }
@@ -889,28 +1017,86 @@ pub fn evaluate_anim_pose_local(bones: [SkelBone], anim: DecodedAnimSequence, ti
     } else {
         0.0f32
     }
+    anim_pose_at(bones, anim, at)
+}
+
+/// The pose at the part `at` of the sequence, 0 to 1: a bone without a track stays as the body rests.
+/// @derived ShooterGame.pdb UAnimSequence::GetBonePose, UAnimSequence::RetargetBoneTransform, UAnimSequence::GetAnimationPose
+pub fn anim_pose_at(bones: [SkelBone], anim: DecodedAnimSequence, at: f32) -> Vec<SkelTransform> {
     let out = Vec.with_capacity<SkelTransform>(bones.len())
     for i in 0..bones.len() {
         let local = bones[i].local
         for ti in 0..anim.tracks.len() {
-            if anim.tracks[ti].bone_name == bones[i].name {
-                if sample_anim_rot(anim.tracks[ti].rotations.view_of(), at, anim.tracks[ti].has_header) is .Some(rq) {
-                    local.rot_x = rq.x
-                    local.rot_y = rq.y
-                    local.rot_z = rq.z
-                    local.rot_w = rq.w
-                }
-                if sample_anim_pos(anim.tracks[ti].positions.view_of(), at) is .Some((px, py, pz)) {
-                    local.pos_x = px
-                    local.pos_y = py
-                    local.pos_z = pz
-                }
-                break
+            let t = anim.tracks[ti]
+            if t.bone_name != bones[i].name { continue }
+            if sample_anim_rot(t.rotations.view_of(), at, t.has_header) is .Some(rq) {
+                local.rot_x = rq.x
+                local.rot_y = rq.y
+                local.rot_z = rq.z
+                local.rot_w = rq.w
             }
+            if t.places != AnimPlaces.FromBody && sample_anim_pos(t.positions.view_of(), at) is .Some((px, py, pz)) {
+                let rest = bones[i].local
+                let stretch = if t.places == AnimPlaces.Stretched && t.rest_long > 0.0001f32 {
+                    std.f32.sqrt(rest.pos_y * rest.pos_y + rest.pos_x * rest.pos_x + rest.pos_z * rest.pos_z) / t.rest_long
+                } else {
+                    1.0f32
+                }
+                local.pos_x = px * stretch
+                local.pos_y = py * stretch
+                local.pos_z = pz * stretch
+            }
+            if sample_anim_pos(t.scales.view_of(), at) is .Some((sx, sy, sz)) {
+                local.scale_x = sx
+                local.scale_y = sy
+                local.scale_z = sz
+            }
+            break
         }
         out.push(local)
     }
     out
+}
+
+/// What a sequence that `adds` lays over another pose at the part `at` of it: how far every bone is from where it is in the
+/// pose `over`, the sequence it names or the body at rest.
+/// @derived ShooterGame.pdb UAnimSequence::GetBonePose_Additive, UAnimSequence::GetBonePose_AdditiveMeshRotationOnly, FAnimationRuntime::ConvertPoseToAdditive
+pub fn anim_added_at(bones: [SkelBone], anim: DecodedAnimSequence, adds: AnimAdds, over: Option<DecodedAnimSequence>, at: f32) -> Vec<SkelTransform> {
+    let to = anim_pose_at(bones, anim, at)
+    let from: Vec<SkelTransform> = []
+    if over is .Some(o) {
+        let part = match adds.at { .Some(frame) => if o.num_frames > 0u64 { std.num.clamp(frame / o.num_frames.to_f32(), 0.0f32, 1.0f32) } else { 0.0f32 }, .None => at }
+        from = anim_pose_at(bones, o, part)
+    } else {
+        for i in 0..bones.len() { from.push(bones[i].local) }
+    }
+    if adds.in_body {
+        turns_in_body(bones, mut to)
+        turns_in_body(bones, mut from)
+    }
+    for i in 0..to.len() {
+        let (a, b) = (to[i], from[i])
+        let q = AnimQuat.mul(a.to_quat(), AnimQuat { x: -b.rot_x, y: -b.rot_y, z: -b.rot_z, w: b.rot_w })
+        to[i] = SkelTransform {
+            rot_x: q.x, rot_y: q.y, rot_z: q.z, rot_w: q.w,
+            pos_x: a.pos_x - b.pos_x, pos_y: a.pos_y - b.pos_y, pos_z: a.pos_z - b.pos_z,
+            scale_x: a.scale_x / b.scale_x, scale_y: a.scale_y / b.scale_y, scale_z: a.scale_z / b.scale_z,
+        }.normalized()
+    }
+    to
+}
+
+/// Every bone's turn as the body sees it, its place and size as before.
+/// @derived ShooterGame.pdb FAnimationRuntime::ConvertPoseToMeshRotation
+priv fn turns_in_body(bones: [SkelBone], mut pose: Vec<SkelTransform>) {
+    for i in 1u64..pose.len() {
+        let .Some(up) = bones[i].parent else { continue }
+        let q = AnimQuat.mul(pose[up].to_quat(), pose[i].to_quat())
+        pose[i].rot_x = q.x
+        pose[i].rot_y = q.y
+        pose[i].rot_z = q.z
+        pose[i].rot_w = q.w
+    }
 }
 
 /// Evaluates a `MasterPose` child skeletal mesh's component-space bone transforms (`tRex_saddle_RIG`

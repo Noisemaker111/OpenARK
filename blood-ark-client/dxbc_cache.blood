@@ -484,7 +484,7 @@ pub fn dxbc_preload_legacy_shaders(skip_ui: bool) needs { std.sys.Env, std.sys.F
 
     // Sky-dome, Ocean, HeightFog & PointLight shaders are transpiled directly in Blood (gpu_sky/ocean/fog/point_light.blood)
 
-    // Landscape, World/Foliage/FX & CSM Shadow shaders are transpiled directly in Blood (gpu_land/world/shadow.blood)
+    // Landscape, World/Foliage/FX & CSM Shadow shaders are transpiled directly in Blood (land_draw, gpu_world, gpu_shadow)
 }
 
 /// Initializes the pure-Blood GPU renderer (`ArkWgpuHostBlood` + `gpu_post_vs` + `gpu_eye` + `gpu_atmo` + `gpu_slate`).

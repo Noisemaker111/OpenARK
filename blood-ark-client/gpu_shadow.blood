@@ -13,17 +13,13 @@ pub const SHADOW_DEPTH_UNPACK_FS: str =
 /// Pure-Blood GPU state for CSM shadow depth & unpack passes.
 pub struct GpuShadowState {
     pub ism_pipeline: u64
-    pub land_pipeline: u64
     pub msk_pipeline: u64
     pub res_pipeline: u64
     pub ism_cb0: u64
     pub ism_cb1: Vec<u64>
     pub ism_cb2: u64
-    pub land_cb0: Vec<u64>
-    pub land_cb1: u64
     pub msk_cb0: u64
     pub ism_bg: Vec<u64>
-    pub land_bg: Vec<u64>
     pub msk_vs_bg: Vec<u64>
     pub msk_cb_bg: u64
     pub res_bgl: u64
@@ -34,10 +30,10 @@ pub struct GpuShadowState {
 /// @derived ShooterGame/SeekFreeContent/Maps/TheIslandSubMaps/c3_near_wip.umap
 pub fn gpu_shadow_empty() -> GpuShadowState {
     GpuShadowState {
-        ism_pipeline: 0u64, land_pipeline: 0u64, msk_pipeline: 0u64, res_pipeline: 0u64,
+        ism_pipeline: 0u64, msk_pipeline: 0u64, res_pipeline: 0u64,
         ism_cb0: 0u64, ism_cb1: Vec.filled(4u64, 0u64), ism_cb2: 0u64,
-        land_cb0: Vec.filled(4u64, 0u64), land_cb1: 0u64, msk_cb0: 0u64,
-        ism_bg: Vec.filled(4u64, 0u64), land_bg: Vec.filled(4u64, 0u64),
+        msk_cb0: 0u64,
+        ism_bg: Vec.filled(4u64, 0u64),
         msk_vs_bg: Vec.filled(4u64, 0u64), msk_cb_bg: 0u64, res_bgl: 0u64, res_bg: 0u64,
     }
 }
@@ -53,11 +49,11 @@ priv fn sh_compile_dxbc(path: str, off: u64, len: u64, bm: DxbcBindMap) -> u64 n
 /// @derived ShooterGame/SeekFreeContent/Maps/TheIslandSubMaps/c3_near_wip.umap
 priv fn gpu_shadow_publish(st: GpuShadowState) needs { ArkWgpuHost } {
     let pkt = std.bytes.Bytes.with_capacity(19u64 * 8u64)
-    pkt.push_u64_le(st.ism_pipeline); pkt.push_u64_le(st.land_pipeline)
+    pkt.push_u64_le(st.ism_pipeline); pkt.push_u64_le(0u64)
     pkt.push_u64_le(st.msk_pipeline); pkt.push_u64_le(st.res_pipeline)
     pkt.push_u64_le(st.res_bg); pkt.push_u64_le(st.msk_cb_bg)
     for ci in 0u64..4u64 { pkt.push_u64_le(st.ism_bg[ci]) }
-    for ci in 0u64..4u64 { pkt.push_u64_le(st.land_bg[ci]) }
+    for _ in 0u64..4u64 { pkt.push_u64_le(0u64) }
     for ci in 0u64..4u64 { pkt.push_u64_le(st.msk_vs_bg[ci]) }
     pkt.push_u64_le(0u64)
     let _ = ArkWgpuHost.set_shadow_pass(pkt.view_of())
@@ -87,17 +83,12 @@ pub fn gpu_shadow_init() -> GpuShadowState needs { std.sys.Env, std.sys.Fs, Wgpu
         samp_group: 0u32, samp_binding_base: 16u32, entry_name: "vs_sh_ism_dxbc",
         use_explicit_bindings: true, preserve_cb_layout: true,
     })
-    let land_vs = sh_compile_dxbc(c3, 49217092u64, 908u64, DxbcBindMap {
-        cb_group: 0u32, cb_binding_base: 0u32, tex_group: 0u32, tex_binding_base: 32u32,
-        samp_group: 0u32, samp_binding_base: 16u32, entry_name: "vs_sh_land_dxbc",
-        use_explicit_bindings: true, preserve_cb_layout: true,
-    })
     let msk_ps = sh_compile_dxbc(bush, 68171u64, 584u64, DxbcBindMap {
         cb_group: 2u32, cb_binding_base: 0u32, tex_group: 0u32, tex_binding_base: 0u32,
         samp_group: 0u32, samp_binding_base: 2u32, entry_name: "fs_sh_msk_dxbc",
         use_explicit_bindings: true, preserve_cb_layout: true,
     })
-    if ism_vs == 0u64 || land_vs == 0u64 { return st }
+    if ism_vs == 0u64 { return st }
 
     let vb = std.bytes.Bytes.with_capacity(72u64)
     for i in 0u32..3u32 { wgpu_bgl_push_buf(mut vb, i, WGPU_STAGE_VERTEX) }
@@ -116,43 +107,24 @@ pub fn gpu_shadow_init() -> GpuShadowState needs { std.sys.Env, std.sys.Fs, Wgpu
     let ive = std.bytes.of_str("vs_sh_ism_dxbc"); let empty = std.bytes.of_str("")
     st.ism_pipeline = WgpuFfi.create_render_pipeline(vs_play, ism_vs, ive.view_of(), 0u64, empty.view_of(), idesc.view_of())
 
-    // 2. Landscape shadow depth pipeline (fragment = NULL)
-    let ldesc = std.bytes.Bytes.with_capacity(200u64)
-    wgpu_rpipe_push_hdr(mut ldesc, WGPU_TOPO_TRI_LIST, WGPU_FRONT_CCW, WGPU_CULL_BACK,
-        true, WGPU_FMT_DEPTH16_UNORM, true, WGPU_CMP_LESS_EQUAL, 2i32, 1.75f32, 1u32, 0u32, false)
-    // The shader names five values of the vertex and reads only its place, which is all `upload_mesh_slot` keeps.
-    ldesc.push_u32_le(12u32); ldesc.push_u32_le(WGPU_STEP_VERTEX); ldesc.push_u32_le(5u32)
-    for loc in 0u32..5u32 { ldesc.push_u32_le(WGPU_VTX_FLOAT32X3); ldesc.push_u32_le(0u32); ldesc.push_u32_le(loc) }
-    let lve = std.bytes.of_str("vs_sh_land_dxbc")
-    st.land_pipeline = WgpuFfi.create_render_pipeline(vs_play, land_vs, lve.view_of(), 0u64, empty.view_of(), ldesc.view_of())
-
     let cu = WGPU_BUF_UNIFORM | WGPU_BUF_COPY_DST
     st.ism_cb0 = WgpuFfi.create_buffer(14u64 * 16u64, cu)
     st.ism_cb2 = WgpuFfi.create_buffer(4u64 * 16u64, cu)
-    st.land_cb1 = WgpuFfi.create_buffer(51u64 * 16u64, cu)
     let cb0 = Vec.filled(56u64, 0.0f32); cb0[54u64] = 1.0f32; cb0[55u64] = 1.0f32
     let _ = wgpu_write_f32s(st.ism_cb0, cb0.view_of())
     let id4: Vec<f32> = [1.0f32,0.0f32,0.0f32,0.0f32, 0.0f32,1.0f32,0.0f32,0.0f32, 0.0f32,0.0f32,1.0f32,0.0f32, 0.0f32,0.0f32,0.0f32,1.0f32]
     let _ = wgpu_write_f32s(st.ism_cb2, id4.view_of())
-    let z51 = Vec.filled(204u64, 0.0f32)
-    let _ = wgpu_write_f32s(st.land_cb1, z51.view_of())
 
     for ci in 0u64..4u64 {
         st.ism_cb1[ci] = WgpuFfi.create_buffer(51u64 * 16u64, cu)
-        st.land_cb0[ci] = WgpuFfi.create_buffer(14u64 * 16u64, cu)
         let ig = std.bytes.Bytes.with_capacity(96u64)
         wgpu_bg_push_buf(mut ig, 0u32, st.ism_cb0, 0u64, 14u64 * 16u64)
         wgpu_bg_push_buf(mut ig, 1u32, st.ism_cb1[ci], 0u64, 51u64 * 16u64)
         wgpu_bg_push_buf(mut ig, 2u32, st.ism_cb2, 0u64, 4u64 * 16u64)
         st.ism_bg[ci] = WgpuFfi.create_bg(vs_bgl, ig.view_of())
-        let lg = std.bytes.Bytes.with_capacity(96u64)
-        wgpu_bg_push_buf(mut lg, 0u32, st.land_cb0[ci], 0u64, 14u64 * 16u64)
-        wgpu_bg_push_buf(mut lg, 1u32, st.land_cb1, 0u64, 51u64 * 16u64)
-        wgpu_bg_push_buf(mut lg, 2u32, st.ism_cb2, 0u64, 4u64 * 16u64)
-        st.land_bg[ci] = WgpuFfi.create_bg(vs_bgl, lg.view_of())
     }
 
-    // 3. Single-pass masked foliage shadow pipeline
+    // 2. Single-pass masked foliage shadow pipeline
     if msk_ps != 0u64 && world_ism_vs != 0u64 && world_ism_bgl != 0u64 && world_vs_cb1 != 0u64 && mat_bgl != 0u64 {
         let mb = std.bytes.Bytes.with_capacity(24u64); wgpu_bgl_push_buf(mut mb, 0u32, WGPU_STAGE_FRAGMENT)
         let mcb_bgl = WgpuFfi.create_bgl(mb.view_of())
@@ -184,7 +156,7 @@ pub fn gpu_shadow_init() -> GpuShadowState needs { std.sys.Env, std.sys.Fs, Wgpu
         }
     }
 
-    // 4. Hardware Depth32Float -> R32Float unpack pass driven by cooked FScreenVS
+    // 3. Hardware Depth32Float -> R32Float unpack pass driven by cooked FScreenVS
     if scr_vs != 0u64 && eye_vs_bgl != 0u64 {
         let rfs = wgpu_create_shader_str(SHADOW_DEPTH_UNPACK_FS)
         let rb = std.bytes.Bytes.with_capacity(24u64)
@@ -210,7 +182,7 @@ pub fn gpu_shadow_init() -> GpuShadowState needs { std.sys.Env, std.sys.Fs, Wgpu
     st
 }
 
-/// Uploads all four cascade shadow ViewProjection matrices into cooked ISM + Landscape shadow-depth CBs via `WgpuFfi`.
+/// Uploads all four cascade shadow ViewProjection matrices into cooked ISM shadow-depth CBs via `WgpuFfi`.
 /// @derived ShooterGame/SeekFreeContent/Maps/TheIslandSubMaps/c3_near_wip.umap
 pub fn gpu_shadow_update_cascades(st: GpuShadowState, uniforms: [u8], inv_vp: [f32], shadow_distance_m: f32) needs { WgpuFfi } {
     if uniforms.len() < 160u64 || inv_vp.len() < 16u64 { return }
@@ -229,12 +201,6 @@ pub fn gpu_shadow_update_cascades(st: GpuShadowState, uniforms: [u8], inv_vp: [f
             let cb1 = Vec.filled(204u64, 0.0f32)
             for i in 0u64..16u64 { cb1[i] = vp[i] }
             let _ = wgpu_write_f32s(st.ism_cb1[ci], cb1.view_of())
-        }
-        if st.land_cb0[ci] != 0u64 {
-            let cb0 = Vec.filled(56u64, 0.0f32)
-            for i in 0u64..16u64 { cb0[36u64 + i] = vp[i] }
-            cb0[52u64] = 1.0f32
-            let _ = wgpu_write_f32s(st.land_cb0[ci], cb0.view_of())
         }
     }
 }

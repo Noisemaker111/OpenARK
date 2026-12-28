@@ -25,6 +25,9 @@ pub struct ClassSettings {
     values: Map<str, Setting>
 }
 
+/// A class nothing is known of, or one of which only the line it descends in is.
+fn ClassSettings.known_by(move line: Vec<str>) -> ClassSettings { ClassSettings { package: "", native: "", line, values: Map.new() } }
+
 /// The classes read so far.
 pub struct ClassBook {
     by_package: Map<str, u64>
@@ -161,6 +164,13 @@ priv fn cooked_setting(pkg: blood_ark_core.UassetPackage, package: str, tag: blo
         .Str { v } => .Text { v: v.to_string_lossy() }
         .Object { index } => .Text { v: cooked_reference(pkg, package, index) }
         .Asset { path } => .Text { v: path.to_string_lossy() }
+        // What is tied to an event: the names of the functions.
+        .Delegate { binding } => .Text { v: pkg.name(binding.function_name) }
+        .Multicast { bindings } => {
+            let out = Vec.with_capacity<Setting>(bindings.len())
+            for i in 0..bindings.len() { out.push(.Text { v: pkg.name(bindings[i].function_name) }) }
+            .List { items: move out }
+        }
         .Struct { props } => {
             let fields = Vec.with_capacity<(str, Setting)>(props.props.len())
             for i in 0..props.props.len() {

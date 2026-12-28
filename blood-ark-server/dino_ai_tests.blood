@@ -301,3 +301,27 @@ test "one that is hit calls on its own class and what is made from it, or on the
     assert raptor.calls_on(5i32, true, rex, 6i32, true) && !raptor.calls_on(5i32, true, alpha, 5i32, true)
     assert !raptor.calls_on(5i32, true, rex, 6i32, false) && !raptor.calls_on(5i32, true, rex, 60000i32, true)
 }
+
+/// @derived cooked PrimalEarth/CoreAI/Dino_BT BTDecorator_Cooldown_4 (FleeCoolDownTime), BTDecorator_TimeLimit_16 (FleeTimeLimit)
+test "a hurt fighter runs once, and fights until its cooldown has passed" {
+    let (actors, gp) = herd(1u64)
+    gp.ai[1] = DinoAi.unread()
+    gp.ai[1].flee_health = 0.5f32
+    gp.ai[1].flee_secs = 15.0f32
+    gp.ai[1].flee_rest = 30.0f32
+    gp.temperament[1] = TEMPER_NEUTRAL
+    actors.health[1] = actors.max_health[1] * 0.2f32
+    react_to_hit(mut actors, mut gp, 1u64, 0i32, 1.0f32)
+    assert gp.ai_state[1] == AI_STATE_FLEE && gp.fear[1].fleeing_hurt
+    // Its run over, a hit inside the cooldown is answered with a fight.
+    gp.ai_state[1] = AI_STATE_IDLE
+    let f = gp.fear[1]
+    f.since_fled = 44.0f32
+    gp.fear[1] = f
+    react_to_hit(mut actors, mut gp, 1u64, 0i32, 1.0f32)
+    assert gp.ai_state[1] == AI_STATE_AGGRO_CHASE
+    f.since_fled = 45.0f32
+    gp.fear[1] = f
+    react_to_hit(mut actors, mut gp, 1u64, 0i32, 1.0f32)
+    assert gp.ai_state[1] == AI_STATE_FLEE
+}

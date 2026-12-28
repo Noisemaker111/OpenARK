@@ -100,6 +100,8 @@ fi
 free=$home/bundle/free
 wanted=$(
   cat <<'FILES'
+regex:(?i)^Engine[/\\]Content[/\\]Functions[/\\].*\.uasset$
+regex:(?i)^ShooterGame[/\\]Content[/\\]PrimalEarth[/\\]CoreMaterials[/\\]Functions[/\\].*\.uasset$
 regex:(?i)^Engine[/\\]Binaries[/\\]ThirdParty[/\\]Simul[/\\]Win64[/\\]shaderbin[/\\].*\.fxo$
 regex:(?i)^ShooterGame[/\\]Content[/\\]ReflectionCaptures[/\\]TheIsland[/\\].*\.uasset$
 regex:(?i)^ShooterGame[/\\]Content[/\\]Maps[/\\]TheIslandSubMaps[/\\]MasterIBL.*\.umap$

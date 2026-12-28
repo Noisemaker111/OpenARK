@@ -23,21 +23,15 @@ fn ArkServer.may_put_on(mut srv: ArkServer, owner: u64, it: InventoryItem) -> bo
     // Without the game's files nothing is known of the class, and nothing is refused.
     if s.native.is_empty() { return true }
     let survivor = srv.actors.kind[owner] == KIND_PLAYER
-    if s.on("bOnlyEquipWhenUnconscious") && survivor && srv.gameplay.unconscious[owner] == 0u8 { return false }
-    if survivor && !srv.knows_how_to_equip(owner, s) { return false }
-    if !s.on("bAllowEquppingItem") || s.text("MyItemType") != "Equipment" || s.is_broken(it) { return false }
+    if s.is_broken(it) || survivor && !srv.knows_how_to_equip(owner, s) { return false }
     let queue = srv.inventories[owner].craft_queue.clone()
     for j in 0..queue.len() { if queue[j].repair == .Some(it.id) { return false } }
-    // A saddle only goes on what it was made for.
-    if s.text("MyEquipmentType") != "DinoSaddle" { return true }
-    let .Some(asset) = srv.dino_asset(srv.gameplay.species_id[owner]) else { return false }
-    let wearer = srv.settings_of(asset.bp_package)
-    let kinds = s.list("EquipRequiresExplicitOwnerClasses")
-    for i in 0..kinds.len() { if wearer.is_a(kinds[i].as_text()) { return true } }
-    let tags = s.list("EquipRequiresExplicitOwnerTags")
-    let tag = wearer.text("CustomTag")
-    for i in 0..tags.len() { if ascii_lower_str(tags[i].as_text()) == ascii_lower_str(tag) { return true } }
-    false
+    let who = Wearer { survivor, awake: srv.gameplay.unconscious[owner] == 0u8, tag: "" }
+    if survivor { return can_be_worn(s, ClassSettings.known_by(Vec.new<str>()), who) }
+    let .Some(found) = srv.dino_asset(srv.gameplay.species_id[owner]) else { return can_be_worn(s, ClassSettings.known_by(Vec.new<str>()), who) }
+    let wearer = srv.settings_of(found.bp_package)
+    who.tag = wearer.text("CustomTag")
+    can_be_worn(s, wearer, who)
 }
 
 /// Whether a weapon comes to survivor `ai`'s hand: it asks for its engrams too.

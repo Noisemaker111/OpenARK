@@ -83,6 +83,7 @@ pub fn call_ark_ext3_thunk(
             if obj is .Some(id) {
                 let tf = arg_at(args, 1).as_transform()
                 host.set_actor_location(id, tf.translation)
+                let _ = host.begin_life(id)
             }
             .Some(.Object(obj))
         }

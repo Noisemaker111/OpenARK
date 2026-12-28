@@ -63,8 +63,19 @@ class World:
         a.answer("AActor::GetWorld", lambda a: self.world)
         a.answer("UEngine::GetWorldFromContextObject", lambda a: self.world)
         a.answer("UVictoryCore::RandInt", lambda a: a.rolls.pop(0))
+        a.answer("UObjectBaseUtility::GetName", self._name)
         # An item's number in the world decides nothing about it.
         a.answer("UPrimalItem::GenerateItemID", lambda a: None)
+
+    def _name(self, a):
+        """`GetName(Answer)`: the map's for the world, which some items look different on; a thing's begins with its class's."""
+        obj = a.arg(0)
+        cls = a.class_names.get(a.u64(obj + 0x10), "") if obj != self.world else ""
+        text = "TheIsland" if obj == self.world else cls.rsplit("/", 1)[-1] + ("_C_1" if cls.startswith("/Game/") else "_1")
+        chars = a.alloc(2 * len(text) + 2, note="text")
+        a.write(chars, text.encode("utf-16-le") + b"\0\0")
+        a.write(a.arg(1), struct.pack("<Qii", chars, len(text) + 1, len(text) + 1))
+        return a.arg(1)
 
     def creatures(self):
         """Every creature Blueprint in the content with a status component of its own."""

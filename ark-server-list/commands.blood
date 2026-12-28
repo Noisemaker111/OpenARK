@@ -19,7 +19,7 @@ pub fn run_command(args: Vec<str>) -> u8 needs { std.sys.Fs, std.sys.Stdio, std.
     }
     if args.len() == 3u64 && args[0] == "relist" { relist(args[1], args[2])?; return 0u8 }
     if args.len() > 0u64 && args[0] == "match" { show_match(args)?; return 0u8 }
-    say("usage: ark-server-list build <decompiled server folder> <decompiled client folder> <ShooterGameServer.exe> <its types> <its function tables> <ShooterGame folder> | relist <decompiled server folder> <its types> | match [--missing] [--families] [--rank <kind>] [--json <file>]")
+    say("usage: ark-server-list build <decompiled server folder> <decompiled client folder> <ShooterGameServer.exe> <its types> <its function tables> <ShooterGame folder> | relist <decompiled server folder> <its types> | match [--missing] [--families] [--starts] [--rank <kind>] [--json <file>]")
     2u8
 }
 
@@ -139,6 +139,12 @@ fn show_match(args: Vec<str>) needs { std.sys.Fs, std.sys.Stdio } fails { ReadFa
             if entries[i].left_out.is_empty() && state_of(entries[i], ours, exact) == .Missing { say("${entries[i].kind}\t${entries[i].key}") }
         }
         for i in 0..marks.len() { if kept.entries[i].left_out.is_empty() && marks[i] == .Missing { say("${kept.entries[i].kind}\t${kept.entries[i].key}") } }
+    }
+    if args.contains("--starts") {
+        let f = kept.starts(ours)
+        say("brings\tclasses\tevent")
+        for i in 0..f.len() { say("${f[i].brings}\t${f[i].classes}\t${f[i].event}") }
+        return
     }
     for i in 0..args.len() {
         if args[i] == "--rank" && i + 1u64 < args.len() {

@@ -16,7 +16,7 @@ fn ArkServer.wear_item(mut srv: ArkServer, owner: u64, id: ItemNetId, change: f3
     let s = srv.item_settings(it.kind)
     // Without the game's files the change counts as it is and nothing special happens to what breaks.
     let known = !s.native.is_empty()
-    if known && !s.on("bUseItemDurability") && !(s.on("bIsEgg") && !s.text("EggDinoClassToSpawn").is_empty()) { return false }
+    if known && !wears_out(s) { return false }
     if change > 0.0f32 {
         let full = srv.item_guids.full_durability(it.kind, it.roll)
         if full <= it.durability { return false }

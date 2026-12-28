@@ -1920,57 +1920,13 @@ pub fn load_seekfree_umap_props(
 // ============================================================================
 
 /// How far below each patch its edges hang, in metres.
-const LAND_SKIRT_M: f32 = 4.0f32
-
-/// The map's own settings for how finely its land is drawn: whether levels follow the root of the distance, how fast they come,
-/// and the coarsest allowed. What its asset leaves out is the constructor's.
-/// @derived ALandscapeProxy::ALandscapeProxy, FLandscapeComponentSceneProxy::FLandscapeComponentSceneProxy (ShooterGame.pdb)
-priv fn read_landscape_detail(fd: std.os.Fd, pkg: Ue4Package) -> (bool, f32, f32) needs { std.sys.Fs } {
-    for i in 0..pkg.exports.len() {
-        let ex = pkg.exports[i]
-        let cls = pkg.class_of(ex)
-        if cls != "Landscape" && cls != "LandscapeProxy" { continue }
-        let raw = std.sys.Fs.read_exact_at(fd, ex.serial_offset, ex.serial_size) catch { std.sys.IoError { .. } => continue }
-        let r = Reader.new(raw.len())
-        let p = umg_read_tagged(pkg, raw.view_of(), mut r, 0u32) catch { Ue4Error { .. } => continue }
-        let most = p.int_opt("MaxLODLevel") ?? -1i64
-        return (
-            umg_ascii_lower(p.text_opt("LODFalloff") ?? "").contains("squareroot"), p.float_opt("LODDistanceFactor") ?? 1.0f32,
-            if most >= 0i64 { most.to_f32() } else { std.f32.MAX },
-        )
-    }
-    (false, 1.0f32, std.f32.MAX)
-}
-
-/// One frustum-cullable real `ULandscapeComponent` terrain tile mesh at its chosen distance LOD.
-pub struct LandscapeTileBatch {
-    pub section_base_x: i32
-    pub section_base_y: i32
-    pub lod_level: u8
-    pub mesh: GpuMeshBuffer
-    pub min_x: f32
-    pub min_y: f32
-    pub min_z: f32
-    pub max_x: f32
-    pub max_y: f32
-    pub max_z: f32
-}
-
-/// Complete multi-tile (16-25+ tile) real `TheIsland` vista: per-tile LOD meshes with world AABBs,
-/// per-layer weight textures, 513x513 heightfield lookup, and full-vista ocean mesh.
+/// The island around a place: a 513x513 grid of its heights, how much of each layer lies where, and the sea over it.
 pub struct DecodedIslandVista {
     pub terrain: DecodedIslandTerrain
     pub splatmap_w: u32
     pub splatmap_h: u32
     pub splat1_rgba: Vec<u8>
     pub land_layers: Vec<str>
-    pub land_params: Vec<u8>
-    pub tile_batches: Vec<LandscapeTileBatch>
-    pub lod0_tiles: u64
-    pub lod1_tiles: u64
-    pub lod2_tiles: u64
-    pub total_tile_verts: u64
-    pub total_tile_tris: u64
 }
 
 priv fn sample_tile_hm_ue_z(
@@ -1992,10 +1948,8 @@ priv fn sample_tile_hm_ue_z(
     landscape_texel_to_ue_z(raw[p_off + 2u64], raw[p_off + 1u64], root_z, scale_z)
 }
 
-/// Streams a massive multi-tile (4x4 = 16 to 5x5 = 25+) real `TheIsland` vista directly from
-/// `landscapesublevel.umap`, building per-tile distance-LOD GPU meshes with anti-crack edge skirts,
-/// exact per-tile world AABBs for GPU frustum culling, per-layer weight textures
-/// from all tiles' real `WeightmapTextures`, a 513x513 heightfield lookup, and a full-vista ocean mesh.
+/// Reads the land around a place from its map: heights, layer weights, and the sea's mesh with the depth of water in it.
+/// @derived ULandscapeComponent (ShooterGame.pdb)
 pub fn load_island_multitile_vista(
     landscapesublevel_path: str,
     center_ue_x: f32,
@@ -2007,7 +1961,6 @@ pub fn load_island_multitile_vista(
     defer std.sys.Fs.close_quiet(move fd)
 
     let (root_x, root_y, root_z, scale_x, scale_y, scale_z) = read_landscape_root_transform(fd, pkg)
-    let (falloff_root, lod_factor, lod_deepest) = read_landscape_detail(fd, pkg)
     let want_min_qx = ((center_ue_x - radius_uu - root_x) / scale_x).to_i32()
     let want_max_qx = ((center_ue_x + radius_uu - root_x) / scale_x).to_i32()
     let want_min_qy = ((center_ue_y - radius_uu - root_y) / scale_y).to_i32()
@@ -2094,22 +2047,15 @@ pub fn load_island_multitile_vista(
     let sp_w = 1024u64
     let sp_h = 1024u64
     let splat = LandSplat.new(sp_w)
-    let near_maps = Vec.new<Vec<u8>>()
     // Camera focus in landscape quads; layer UVs and near-field coverage are measured from it.
     let near_quads = 15000.0f32 / scale_x
-    let tile_batches = Vec.with_capacity<LandscapeTileBatch>(metas.len())
     let loaded_comps = 0u64
     let weightmap_tex_count = 0u64
     let weightmap_layer_count = 0u64
-    let lod0_tiles = 0u64
-    let lod1_tiles = 0u64
-    let lod2_tiles = 0u64
-    let total_tile_verts = 0u64
-    let total_tile_tris = 0u64
     let min_ue_z = 1.0e9f32
     let max_ue_z = -1.0e9f32
 
-    // Pass 2: Stream one tile at a time -> build distance-LOD mesh with edge skirt + fill lookup & splatmap
+    // Pass 2: one tile at a time into the height and weight grids
     for mi in 0..metas.len() {
         let meta = metas[mi]
         let hm_ex = pkg.exports[meta.heightmap_export_idx]
@@ -2143,128 +2089,6 @@ pub fn load_island_multitile_vista(
         }
         weightmap_layer_count += meta.weightmap_allocs.len()
 
-        // Each patch of the component has a level of its own, as ARK draws them; all of them share one mesh.
-        let patches = meta.comp_quads / meta.sub_quads
-        let vb = std.bytes.Bytes.with_capacity(65536u64)
-        let ib = std.bytes.Bytes.with_capacity(65536u64)
-        let vcnt = 0u32
-        let idx_count = 0u32
-        let lod_lvl = 255u8
-        let b_min_x = 1.0e9f32; let b_min_y = 1.0e9f32; let b_min_z = 1.0e9f32
-        let b_max_x = -1.0e9f32; let b_max_y = -1.0e9f32; let b_max_z = -1.0e9f32
-        let quad_m = scale_x * world_scale
-        let half = meta.sub_quads.to_f32() * 0.5f32
-        for pi in 0..patches * patches {
-            let px = (pi % patches) * meta.sub_quads
-            let py = (pi / patches) * meta.sub_quads
-            let level = detail_level_land(
-                center_qx_f - (meta.section_base_x.to_f32() + px.to_f32() + half), center_qy_f - (meta.section_base_y.to_f32() + py.to_f32() + half),
-                meta.sub_quads.to_f32(), falloff_root, lod_factor, lod_deepest,
-            )
-            if level < lod_lvl.to_u64() { lod_lvl = level.to_u8() }
-            let qs = Vec.new<u64>()
-            let qv = 0u64
-            while qv < meta.sub_quads {
-                qs.push(qv)
-                qv += 1u64 << level
-            }
-            qs.push(meta.sub_quads)
-            let n_side = qs.len()
-            let base = vcnt
-            // The surface, and then its four edges again a little lower, so patches of two levels never show a crack between them.
-            for k in 0..n_side * n_side + 4u64 * n_side {
-                let edge = if k < n_side * n_side { 0u64 } else { 1u64 + (k - n_side * n_side) / n_side }
-                let along = if edge == 0u64 { 0u64 } else { qs[(k - n_side * n_side) % n_side] }
-                let last = meta.sub_quads
-                let (dx, dy) = match edge { 0u64 => (qs[k % n_side], qs[k / n_side]), 1u64 => (along, 0u64), 2u64 => (along, last), 3u64 => (0u64, along), _ => (last, along) }
-                let lx = px + dx
-                let ly = py + dy
-                let qx = meta.section_base_x + lx.to_i32()
-                let qy = meta.section_base_y + ly.to_i32()
-                let wx_m = (root_x + qx.to_f32() * scale_x - center_ue_x) * world_scale
-                let wz_m = (root_y + qy.to_f32() * scale_y - center_ue_y) * world_scale
-                let su = (qx - all_min_qx).to_f32() / total_qx_span
-                let sv = (qy - all_min_qy).to_f32() / total_qy_span
-                let ue_z = sample_tile_hm_ue_z(raw, tw, th, lx, ly, meta.sub_quads, root_z, scale_z)
-                let wy_m = (ue_z - origin_ue_z) * world_scale
-                if edge > 0u64 {
-                    push_gpu_vertex_full(mut vb, wx_m, wy_m - LAND_SKIRT_M, wz_m, 0.0f32, 1.0f32, 0.0f32, 1.0f32, 0.0f32, 0.0f32, 1.0f32, su, sv, 1.0f32, 1.0f32, 1.0f32, MAT_LANDSCAPE_SPLAT)
-                    continue
-                }
-                if ue_z < min_ue_z { min_ue_z = ue_z }
-                if ue_z > max_ue_z { max_ue_z = ue_z }
-                if wx_m < b_min_x { b_min_x = wx_m }
-                if wx_m > b_max_x { b_max_x = wx_m }
-                if wy_m < b_min_y { b_min_y = wy_m }
-                if wy_m > b_max_y { b_max_y = wy_m }
-                if wz_m < b_min_z { b_min_z = wz_m }
-                if wz_m > b_max_z { b_max_z = wz_m }
-                // The slope comes from the heights next to the point, whatever the level.
-                let lx_l = if lx > 0u64 { lx - 1u64 } else { 0u64 }
-                let lx_r = if lx < meta.comp_quads { lx + 1u64 } else { meta.comp_quads }
-                let ly_d = if ly > 0u64 { ly - 1u64 } else { 0u64 }
-                let ly_u = if ly < meta.comp_quads { ly + 1u64 } else { meta.comp_quads }
-                let h_l = sample_tile_hm_ue_z(raw, tw, th, lx_l, ly, meta.sub_quads, root_z, scale_z)
-                let h_r = sample_tile_hm_ue_z(raw, tw, th, lx_r, ly, meta.sub_quads, root_z, scale_z)
-                let h_d = sample_tile_hm_ue_z(raw, tw, th, lx, ly_d, meta.sub_quads, root_z, scale_z)
-                let h_u = sample_tile_hm_ue_z(raw, tw, th, lx, ly_u, meta.sub_quads, root_z, scale_z)
-                let slope_x = (h_r - h_l) * world_scale / ((lx_r - lx_l).to_f32() * quad_m)
-                let slope_z = (h_u - h_d) * world_scale / ((ly_u - ly_d).to_f32() * quad_m)
-                let (nx, ny, nz) = norm3_safe(-slope_x, 1.0f32, -slope_z, 0.0f32, 1.0f32, 0.0f32)
-                let (tx, ty, tz) = norm3_safe(1.0f32, slope_x, 0.0f32, 1.0f32, 0.0f32, 0.0f32)
-                push_gpu_vertex_full(mut vb, wx_m, wy_m, wz_m, nx, ny, nz, tx, ty, tz, 1.0f32, su, sv, 1.0f32, 1.0f32, 1.0f32, MAT_LANDSCAPE_SPLAT)
-            }
-            let side = n_side.to_u32()
-            for iy in 0u32..side - 1u32 {
-                for ix in 0u32..side - 1u32 {
-                    let i00 = base + iy * side + ix
-                    ib.push_u32_le(i00); ib.push_u32_le(i00 + side); ib.push_u32_le(i00 + 1u32)
-                    ib.push_u32_le(i00 + 1u32); ib.push_u32_le(i00 + side); ib.push_u32_le(i00 + side + 1u32)
-                }
-            }
-            // Where each edge begins on the surface, how far apart its points are there, and which way round it faces out.
-            let edges: [(u32, u32, bool); 4] = [(0u32, 1u32, true), ((side - 1u32) * side, 1u32, false), (0u32, side, false), (side - 1u32, side, true)]
-            for e in 0u64..4u64 {
-                let (first, step, front) = edges[e]
-                for k in 0u32..side - 1u32 {
-                    let a = base + first + k * step
-                    let b = a + step
-                    let c = base + side * side + e.to_u32() * side + k
-                    let d = c + 1u32
-                    if front {
-                        ib.push_u32_le(a); ib.push_u32_le(b); ib.push_u32_le(c)
-                        ib.push_u32_le(b); ib.push_u32_le(d); ib.push_u32_le(c)
-                    } else {
-                        ib.push_u32_le(a); ib.push_u32_le(c); ib.push_u32_le(b)
-                        ib.push_u32_le(b); ib.push_u32_le(c); ib.push_u32_le(d)
-                    }
-                }
-            }
-            vcnt += side * side + 4u32 * side
-            idx_count += (side - 1u32) * (side - 1u32) * 6u32 + 4u32 * (side - 1u32) * 6u32
-        }
-        if lod_lvl == 0u8 { lod0_tiles += 1u64 } else if lod_lvl == 1u8 { lod1_tiles += 1u64 } else { lod2_tiles += 1u64 }
-
-        total_tile_verts += vcnt.to_u64()
-        total_tile_tris += idx_count.to_u64() / 3u64
-        tile_batches.push(LandscapeTileBatch {
-            section_base_x: meta.section_base_x,
-            section_base_y: meta.section_base_y,
-            lod_level: lod_lvl,
-            mesh: GpuMeshBuffer {
-                vertex_bytes: std.bytes.Bytes.into_vec(move vb),
-                index_bytes: std.bytes.Bytes.into_vec(move ib),
-                vertex_count: vcnt,
-                index_count: idx_count,
-            },
-            min_x: b_min_x,
-            min_y: b_min_y - LAND_SKIRT_M,
-            min_z: b_min_z,
-            max_x: b_max_x,
-            max_y: b_max_y,
-            max_z: b_max_z,
-        })
-
         // Populate this tile's footprint in the unified 513x513 heightfield lookup grid
         let c_end_x = meta.section_base_x + meta.comp_quads.to_i32()
         let c_end_y = meta.section_base_y + meta.comp_quads.to_i32()
@@ -2288,18 +2112,16 @@ pub fn load_island_multitile_vista(
                 let lx = if lx_i < 0i32 { 0u64 } else if lx_i.to_u64() > meta.comp_quads { meta.comp_quads } else { lx_i.to_u64() }
                 let uz = sample_tile_hm_ue_z(raw, tw, th, lx, ly, meta.sub_quads, root_z, scale_z)
                 heights_m[gy * grid_w + gx] = (uz - origin_ue_z) * world_scale
+                if uz < min_ue_z { min_ue_z = uz }
+                if uz > max_ue_z { max_ue_z = uz }
             }
         }
 
-        let near = splat.add_component(
+        splat.add_component(
             meta.names.view_of(), meta.weightmap_allocs.view_of(), wm_textures.view_of(),
             meta.section_base_x, meta.section_base_y, meta.comp_quads, meta.sub_quads,
             all_min_qx, all_min_qy, total_qx_span, total_qy_span, center_qx_f, center_qy_f, near_quads,
         )
-        if near && meta.material_export_idx is .Some(mx) {
-            let map = landscape_shader_map(fd, pkg, mx)?
-            near_maps.push(move map)
-        }
     }
 
     if loaded_comps == 0u64 {
@@ -2309,10 +2131,6 @@ pub fn load_island_multitile_vista(
     let land_layers = splat.pick()
     let splat1_rgba = splat.rgba(land_layers.view_of(), 4u64)
     let splatmap_rgba = splat.rgba(land_layers.view_of(), 0u64)
-    let land_params = land_uniform(
-        fd, pkg, landscapesublevel_path, near_maps.view_of(), land_layers.view_of(), sea_y_m, scale_x, world_scale, center_qx_f, center_qy_f,
-    )?
-
     // Full-vista depth-aware Ocean mesh (257x257 interior + 4500m horizon ring)
     let oc_n = 257u64
     let oc_dx = (max_x_m - min_x_m) / (oc_n - 1u64).to_f32()
@@ -2404,12 +2222,5 @@ pub fn load_island_multitile_vista(
         splatmap_h: sp_h.to_u32(),
         splat1_rgba,
         land_layers,
-        land_params,
-        tile_batches: move tile_batches,
-        lod0_tiles,
-        lod1_tiles,
-        lod2_tiles,
-        total_tile_verts,
-        total_tile_tris,
     }
 }
