@@ -340,8 +340,8 @@ pub fn diff_snapshots(before: &DinoSnapshot, after: &DinoSnapshot) -> Vec<String
     if before.mating_ready_unix_s != after.mating_ready_unix_s {
         errs.push(format!("mating_ready: {} != {}", before.mating_ready_unix_s, after.mating_ready_unix_s));
     }
-    if before.kept != after.kept {
-        errs.push("orders, pregnancy or permissions mismatch".into());
+    if before.saved != after.saved {
+        errs.push("what a world save holds of it mismatch".into());
     }
     if before.buffs != after.buffs {
         errs.push(format!("buffs: {:?} != {:?}", before.buffs, after.buffs));
@@ -391,7 +391,7 @@ pub fn prepare_for_summon(dino: &mut DinoSnapshot, now_unix_s: u64, rules: &Rule
 #[cfg(test)]
 mod tests {
     use super::*;
-    use ark_contracts::spell_book::{ItemSlotKind, KeptValue};
+    use ark_contracts::spell_book::ItemSlotKind;
 
     fn enabled_cfg() -> SpellBookSettings {
         let mut c = SpellBookSettings::default();
@@ -527,7 +527,7 @@ mod tests {
             cuddle_food_class: String::new(),
             light_pet_charge: 0.0,
             sheep_wool: 0.0,
-            kept: vec![("bIgnoreAllWhistles".into(), KeptValue::Bool(true))],
+            saved: None,
             buffs: vec!["Buff_Custom_C".into()],
             items: vec![StoredItem {
                 class_path: "Saddle".into(),

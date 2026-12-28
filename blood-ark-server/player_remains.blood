@@ -1,5 +1,6 @@
 /// What a dead survivor leaves: the old pawn stays as a lootable corpse holding the inventory, the
-/// player gets a new pawn on respawn, and a decomposed corpse leaves `DeathItemCache_PlayerDeath`.
+/// player gets a new pawn on respawn, and a body cut to pieces leaves `DeathItemCache_PlayerDeath`.
+/// A body or cache nobody empties goes at the hour the body was due to, with all it holds.
 namespace blood_ark_server
 
 /// Cooked component name of the death cache's inventory (`SCS_Node.VariableName`).
@@ -25,7 +26,23 @@ pub struct DeathBag {
     pub consumed: bool
     pub save_object_index: i64
     pub inventory: ActorInventory
+    /// Whose body it came out of (`DeathCacheCharacterID`): their game shows them a beam over it. 0 for any other cache.
+    pub survivor: u64
+    /// `DeathCacheCreationTime`.
+    pub died_at: f64
 }
+
+/// A body worked empty lies this much longer.
+/// @derived ShooterGameServer.pdb APrimalCharacter::DeathHarvestingFadeOut_Implementation (0x005289d0) CorpseLifespan
+const EMPTIED_BODY_SECS: f32 = 1.5f32
+/// A body with less than this left takes its items with it.
+/// @derived ShooterGameServer.pdb APrimalCharacter::DeathHarvestingFadeOut_Implementation (0x005289d0) CorpseDestructionTime - TimeSeconds
+priv const CACHE_WORTH_SECS: f32 = 3.0f32
+/// No server code writes `LocalDiedAtTime`, so a survivor's cache carries what the class starts with.
+/// @derived ShooterGameServer.pdb AShooterCharacter::AShooterCharacter (0x00b03080) LocalDiedAtTime, UPrimalInventoryComponent::DropInventoryDeposit (0x00783b00) DeathCacheCreationTime
+const NEVER_DIED: f64 = -1000.0
+/// Bodies are kept beside creatures' in the harvest book, whose keys are actor rows.
+const BODY_KEY: u32 = 0x8000_0000u32
 
 /// One corpse or cache as one client knows it.
 pub struct SeenRemains {
@@ -105,6 +122,8 @@ pub fn StructureWorld.spawn_death_bag(
         consumed: false,
         save_object_index: -1i64,
         inventory: move bag_inv,
+        survivor: 0u64,
+        died_at: 0.0,
     })
     sw.rep_revision += 1u64
     .Some((bidx, actor_guid, inv_guid, moved_count))
@@ -166,17 +185,19 @@ pub fn ArkServer.leave_body(mut srv: ArkServer, ai: u64) -> Option<(NetworkGuid,
         owner_tribe_id: srv.gameplay.targeting_team[ai],
         owner_name: if ai < srv.metadata.len() { srv.metadata[ai].player_name.clone() } else { "Survivor" },
         remaining_lifetime: DEATH_BAG_LIFETIME_SECS,
-        body_secs: srv.corpse_lifespans.of(SPECIES_PLAYER, false),
+        body_secs: srv.body_span(SPECIES_PLAYER, false),
         consumed: false,
         save_object_index: -1i64,
         inventory: move body_inv,
+        survivor: if ai < srv.metadata.len() { srv.survivor_id(srv.metadata[ai].steam_id).to_u64() } else { 0u64 },
+        died_at: NEVER_DIED,
     })
     srv.structures.rep_revision += 1u64
     .Some((actor_guid, inv_guid, moved))
 }
 
-/// Gives every freshly dead survivor a corpse, and turns decomposed corpses into item caches.
-/// @derived ShooterGameServer.pdb APrimalCharacter::DeathHarvestingFadeOut_Implementation (0x005289d0) DeathDestructionDepositInventoryClass
+/// Gives every freshly dead survivor a corpse, and takes away those whose time is up, items and all.
+/// @derived ShooterGameServer.pdb APrimalCharacter::PlayDying (0x004c5600) CorpseDestructionTime, AActor::LifeSpanExpired Destroy
 pub fn ArkServer.step_remains(mut srv: ArkServer, dt: f32) {
     for pi in 0..srv.peers.len() {
         if srv.peers[pi].handshake.state != .Joined || !srv.survivor_is_dead(pi) { continue }
@@ -190,7 +211,9 @@ pub fn ArkServer.step_remains(mut srv: ArkServer, dt: f32) {
             srv.structures.death_bags[i].body_secs = left
             continue
         }
-        srv.decompose_body(i)
+        srv.structures.death_bags[i].body_secs = 0.0f32
+        srv.structures.death_bags[i].consumed = true
+        srv.structures.rep_revision += 1u64
     }
     srv.step_fallen_sleepers()
 }
@@ -247,23 +270,91 @@ priv fn ArkServer.hand_over_sleeper(mut srv: ArkServer, ai: u64, guid: NetworkGu
     }
 }
 
-/// @derived ShooterGameServer.pdb UPrimalInventoryComponent::DropInventoryDeposit (0x00783b00)
-priv fn ArkServer.decompose_body(mut srv: ArkServer, i: u64) {
-    srv.structures.death_bags[i].body_secs = 0.0f32
-    srv.structures.rep_revision += 1u64
-    if srv.structures.death_bags[i].inventory.items.is_empty() {
-        srv.structures.death_bags[i].consumed = true
-        return
+/// How long a body lies, by the owner's `GlobalCorpseDecompositionTimeMultiplier`; zero or less counts as one.
+/// @derived ShooterGameServer.pdb APrimalCharacter::PlayDying (0x004c5600) OriginalCorpseLifespan
+pub fn ArkServer.body_span(srv: ArkServer, species: u16, tamed: bool) -> f32 {
+    let scale = srv.rule_value("GlobalCorpseDecompositionTimeMultiplier")
+    srv.corpse_lifespans.of(species, tamed) * (if scale > 0.0f32 { scale } else { 1.0f32 })
+}
+
+/// A body worked empty drops what it held as an item cache that lasts as long as the body would
+/// have, then fades.
+/// @derived ShooterGameServer.pdb APrimalCharacter::DeathHarvestingFadeOut_Implementation (0x005289d0)
+fn ArkServer.body_worked_empty(mut srv: ArkServer, i: u64) {
+    let left = srv.structures.death_bags[i].body_secs
+    let body_guid = srv.structures.death_bags[i].actor_guid
+    if left > CACHE_WORTH_SECS {
+        let body_inv = srv.structures.death_bags[i].inv_guid
+        let watching = srv.inventory_watchers(body_inv, .None)
+        for k in 0..srv.structures.death_bags[i].inventory.items.len() {
+            let id = srv.structures.death_bags[i].inventory.items[k].id
+            for w in 0..watching.len() { let _ = srv.send_pc_rpc(watching[w], "ClientRemoveActorItem", encode_client_remove_actor_item_args(body_inv, id, false)) }
+        }
+        let empty = ActorInventory.new(srv.structures.death_bags[i].inventory.owner_actor_idx, body_inv, srv.structures.death_bags[i].inventory.max_weight)
+        let held = std.mem.replace(mut srv.structures.death_bags[i].inventory, move empty)
+        let pos = Vec3.new(srv.structures.death_bags[i].x, srv.structures.death_bags[i].y, srv.structures.death_bags[i].z)
+        let steam = srv.structures.death_bags[i].owner_steam_id
+        let team = srv.structures.death_bags[i].owner_tribe_id
+        let name = srv.structures.death_bags[i].owner_name.clone()
+        if srv.structures.spawn_death_bag(pos, srv.collision, steam, team, name, mut held, mut srv.guid_cache) is .Some((made, _, _, _)) {
+            srv.structures.death_bags[made].remaining_lifetime = left
+            srv.structures.death_bags[made].survivor = srv.structures.death_bags[i].survivor
+            srv.structures.death_bags[made].died_at = srv.structures.death_bags[i].died_at
+        }
     }
-    let bid = srv.structures.death_bags[i].bag_id
-    let actor_guid = srv.guid_cache.assign_dynamic(NetworkGuid.invalid(), "DeathItemCache_PlayerDeath_$bid")
-    let inv_guid = srv.guid_cache.get_or_assign_static(actor_guid, DEATH_CACHE_INVENTORY, .None)
-    let pos = Vec3.new(srv.structures.death_bags[i].x, srv.structures.death_bags[i].y, srv.structures.death_bags[i].z)
-    let z = srv.structures.cache_z(pos, srv.collision)
-    srv.structures.death_bags[i].actor_guid = actor_guid
-    srv.structures.death_bags[i].inv_guid = inv_guid
-    srv.structures.death_bags[i].inventory.inv_guid = inv_guid
-    srv.structures.death_bags[i].z = z
+    srv.structures.death_bags[i].body_secs = EMPTIED_BODY_SECS
+    srv.structures.rep_revision += 1u64
+    for pi in 0..srv.peers.len() {
+        for k in 0..srv.peers[pi].view.remains.len() {
+            if srv.peers[pi].view.remains[k].guid == body_guid { srv.send_corpse_delta(pi, k) }
+        }
+    }
+}
+
+/// The survivor's body the swing of `ai` meets first, unless the world is in the way. It lies along
+/// the ground, so anywhere it can reach from where it fell counts.
+/// @derived ShooterGameServer.pdb AShooterWeapon::DoMeleeAttack (0x00f47700), UWorld::LineTraceSingle and UWorld::SweepSingle
+fn ArkServer.body_struck(srv: ArkServer, ai: u64, pitch_deg: f32, weapon: u16) -> Option<u64> {
+    if srv.structures.death_bags.is_empty() { return .None }
+    let k = weapon.to_u64()
+    let trace = if k < srv.melee_traces.len() { srv.melee_traces[k] } else { MeleeTraceSpec.native() }
+    let start = Vec3.new(srv.actors.px[ai], srv.actors.py[ai], srv.actors.pz[ai] + 64.0f32)
+    let yaw = srv.actors.yaw[ai] * (std.f32.PI / 180.0f32)
+    let pitch = pitch_deg * (std.f32.PI / 180.0f32)
+    let cp = std.f32.cos(pitch)
+    let delta = Vec3.new(cp * std.f32.cos(yaw), cp * std.f32.sin(yaw), std.f32.sin(pitch)).scale(trace.range)
+    let tall = character_collision_shape(srv.character_shapes, SPECIES_PLAYER)
+    let lying = CharacterCollisionShape { radius: tall.half_height, ..tall }
+    for sweep in [0.0f32, trace.radius] {
+        let world_hit = if sweep == 0.0f32 { srv.collision.raycast(start, delta, 1.0f32) }
+            else { srv.collision.sweep_sphere(start, delta, sweep, 1.0f32) }
+        let best_t = match world_hit { .Some(hit) => hit.t, .None => 2.0f32 }
+        let best: Option<u64> = .None
+        for i in 0..srv.structures.death_bags.len() {
+            if srv.structures.death_bags[i].consumed || srv.structures.death_bags[i].body_secs <= EMPTIED_BODY_SECS { continue }
+            let at = Vec3.new(srv.structures.death_bags[i].x, srv.structures.death_bags[i].y, srv.structures.death_bags[i].z - tall.half_height)
+            if melee_capsule_contact(start, delta, at, lying, sweep) is .Some(t) {
+                if t < best_t { best_t = t; best = .Some(i) }
+            }
+        }
+        if best.is_some() { return best }
+    }
+    .None
+}
+
+/// A survivor's swing at a survivor's body: it yields what its class does, and when it is worked
+/// empty its cache is left. False when no body was struck.
+/// @derived ShooterGameServer.pdb APrimalCharacter::TakeDamage (0x004bc940) MyDeathHarvestingElement, APrimalCharacter::DeathHarvestingDepleted (0x004c4840)
+fn ArkServer.swing_at_body(mut srv: ArkServer, pi: u64, ai: u64, weapon: u16) -> bool needs { std.sys.Fs } {
+    let .Some(i) = srv.body_struck(ai, srv.peers[pi].view_pitch, weapon) else { return false }
+    let key = BODY_KEY | srv.structures.death_bags[i].bag_id
+    let .Some((gain, empty)) = srv.swing_at_remains(key, SPECIES_PLAYER, weapon, srv.work_factor(ai), srv.multipliers.harvest_mult) else { return false }
+    srv.take_harvest(pi, ai, gain)
+    if empty {
+        let _ = srv.harvest.corpses.remove(key)
+        srv.body_worked_empty(i)
+    }
+    true
 }
 
 /// Whether `guid` is a joined survivor's current pawn, which pawn replication carries.
@@ -298,6 +389,9 @@ priv fn ArkServer.open_remains(mut srv: ArkServer, pi: u64, i: u64) {
     } else {
         let _ = layout.set_by_name(mut vals, "OwnerName", .Str { v: move name })
         let _ = layout.set_by_name(mut vals, "CurrentItemCount", .Int32 { v: srv.structures.death_bags[i].inventory.held_count() })
+        let _ = layout.set_by_name(mut vals, "NetDestructionTime", .Double { v: srv.world_time_secs() + srv.structures.death_bags[i].remaining_lifetime.to_f64() })
+        let _ = layout.set_by_name(mut vals, "DeathCacheCharacterID", .UInt64 { v: srv.structures.death_bags[i].survivor })
+        let _ = layout.set_by_name(mut vals, "DeathCacheCreationTime", .Double { v: srv.structures.death_bags[i].died_at })
     }
     let bag_id = srv.structures.death_bags[i].bag_id
     let slept: Option<u64> = for f in 0..srv.fallen_sleepers.len() { if srv.fallen_sleepers[f].bag_id == bag_id { break Option.Some(srv.fallen_sleepers[f].actor) } } else { Option.None }
@@ -523,6 +617,7 @@ pub fn ArkServer.handle_travel_rpc(mut srv: ArkServer, pi: u64, rpc: DecodedRpc)
     let name = srv.metadata[ai].player_name.clone()
     if srv.structures.spawn_death_bag(here, srv.collision, steam_id, team, name, mut srv.inventories[ai], mut srv.guid_cache) is .Some(_) {
         srv.total_death_bags_dropped += 1u64
+        srv.structures.death_bags[srv.structures.death_bags.len() - 1u64].remaining_lifetime = srv.corpse_lifespans.of(SPECIES_PLAYER, false)
     }
     srv.close_weapon(pi)
     srv.destroy_pawn(pi)
@@ -599,6 +694,8 @@ pub fn sync_remains_into_save(mut save: ArkSave, mut idx: SavePatchIndex, mut de
         ws_set_f32(mut save, mut idx, obj_idx, "RemainingLifetime", 0i32, bag.remaining_lifetime)
         ws_set_f32(mut save, mut idx, obj_idx, "BodySecondsLeft", 0i32, bag.body_secs)
         ws_set_bool(mut save, mut idx, obj_idx, "bBagConsumed", 0i32, bag.consumed)
+        ws_set_u64(mut save, mut idx, obj_idx, "DeathCacheCharacterID", 0i32, bag.survivor)
+        ws_set_f64(mut save, mut idx, obj_idx, "DeathCacheCreationTime", bag.died_at)
         let item_refs = Vec.with_capacity<i32>(bag.inventory.items.len())
         for ki in 0..bag.inventory.items.len() {
             let item_obj_idx = upsert_item_save_object(mut save, mut idx, obj_idx.to_i32(), bag.inventory.items[ki])
@@ -639,6 +736,8 @@ pub fn hydrate_remains(mut sw: StructureWorld, save: ArkSave, oi: u64, bid: u32,
         consumed: false,
         save_object_index: oi.to_i64(),
         inventory: move inv,
+        survivor: ws_read_u64(save, obj, "DeathCacheCharacterID", 0i32) ?? 0u64,
+        died_at: ws_read_f64(save, obj, "DeathCacheCreationTime", 0i32) ?? 0.0,
     })
     loaded
 }

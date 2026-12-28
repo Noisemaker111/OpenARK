@@ -552,16 +552,15 @@ priv fn die_and_respawn(cfd: std.os.Fd, cfd2: std.os.Fd, mut w: WireClient, mut 
     wire_pc(cfd2, mut late, mut srv, qfd, gfd, "ServerTransferFromRemoteInventory", encode_server_transfer_from_remote_args(inv_guid, wood, 0i32, -1i32, false))?
     assert srv.inventories[second].count_kind(ITEM_WOOD) >= 40u32 && count_named(late.pc_rpcs, "ClientUpdateItemQuantity") == counts + 2u64
 
-    // Decomposing closes the corpse and opens the item cache with what is left.
+    // Cut to pieces, the corpse drops what is left as an item cache at once and is gone soon after.
     let (closes, opened) = (late.remains_closes, late.remains.len())
-    srv.structures.death_bags[0].body_secs = 0.05f32
+    let left = !srv.structures.death_bags[0].inventory.items.is_empty()
+    srv.body_worked_empty(0u64)
     wire_frames(cfd2, mut late, mut srv, qfd, gfd, 10u64)
+    assert late.remains_closes == closes
+    assert !left || (late.remains.len() == opened + 1u64 && late.remains[opened].contains("DeathItemCache_PlayerDeath"))
+    wire_frames(cfd2, mut late, mut srv, qfd, gfd, 50u64)
     assert late.remains_closes == closes + 1u64
-    if srv.structures.death_bags[0].inventory.items.is_empty() {
-        assert srv.structures.death_bags[0].consumed
-    } else {
-        assert late.remains.len() == opened + 1u64 && late.remains[opened].contains("DeathItemCache_PlayerDeath")
-    }
 }
 
 test "a tribe joiner brings their base, a leaver leaves it, and membership survives a restart" {
