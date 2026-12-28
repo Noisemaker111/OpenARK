@@ -135,21 +135,31 @@ pub fn Kept.marks(k: Kept, ours: OurCode, exact: Set<str>, proven: Proven) -> Ve
         }
         i = end
     }
-    for b in 0..k.entries.len() {
-        if out[b] != .Missing && !k.unrun_scripts(b, out).is_empty() { out[b] = .Missing }
-    }
+    let unrun = k.unrun_scripts(out)
+    let behaviours = unrun.keys_view()
+    for i in 0..behaviours.len() { out[behaviours[i].clone()] = .Missing }
     out
 }
 
-/// The scripts of behaviour `b` that `marks` has missing, as entry numbers; none for anything but a behaviour.
-pub fn Kept.unrun_scripts(k: Kept, b: u64, marks: Vec<State>) -> Vec<u64> {
-    let out = Vec.new<u64>()
-    let e = k.entries[b]
-    if e.kind != "creature behaviour" { return out }
-    let s = b + 1u64
-    while s < k.entries.len() && k.entries[s].kind == "script" && k.entries[s].package() == e.key {
-        if k.entries[s].left_out.is_empty() && marks[s] == .Missing { out.push(s) }
-        s += 1u64
+/// For each behaviour that has scripts `marks` has missing: its entry number, and theirs.
+pub fn Kept.unrun_scripts(k: Kept, marks: Vec<State>) -> Map<u64, Vec<u64>> {
+    let missing: Map<str, Vec<u64>> = Map.new()
+    for s in 0..k.entries.len() {
+        let e = k.entries[s]
+        if e.kind != "script" || !e.left_out.is_empty() || marks[s] != .Missing { continue }
+        let package = e.package()
+        let list = missing.remove(package) ?? Vec.new<u64>()
+        list.push(s)
+        missing.insert(move package, move list)
+    }
+    let out: Map<u64, Vec<u64>> = Map.new()
+    for b in 0..k.entries.len() {
+        if k.entries[b].kind != "creature behaviour" || !k.entries[b].left_out.is_empty() { continue }
+        if missing.get_view(k.entries[b].key) is .Some(scripts) {
+            let ids = Vec.with_capacity<u64>(scripts.len())
+            for i in 0..scripts.len() { ids.push(scripts[i]) }
+            out.insert(b, move ids)
+        }
     }
     out
 }

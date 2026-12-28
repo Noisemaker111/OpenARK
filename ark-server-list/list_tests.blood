@@ -71,13 +71,14 @@ test "a creature is there only when every value it sets is read, exact only when
 test "a behaviour whose script does not run is missing however many of its values are read" {
     let k = Kept { names: ["UBTNode::NodeName"], bases: Map.new(), left_out: [], entries: [
         KeptEntry { kind: "creature behaviour", key: "/Game/Deco", native: "UBTDecorator_BlueprintBase", from: "ARK", left_out: "", names: [0u64], is_event: false },
+        KeptEntry { kind: "other thing", key: "/Game/Between", native: "AActor", from: "ARK", left_out: "", names: [], is_event: false },
         KeptEntry { kind: "script", key: "/Game/Deco::PerformConditionCheck", native: "UBTDecorator_BlueprintBase", from: "ARK", left_out: "", names: [], is_event: true },
     ] }
     let ours = OurCode { answers: Map.new(), sends: Map.new(), fills: Map.new(), cites: Map.new(), runs: Set.new() }
     ours.sends.insert("NodeName", "here")
-    assert(k.marks(ours, exact_in(""), proven_in("")) == [State.Missing, State.Missing])
+    assert(k.marks(ours, exact_in(""), proven_in("")) == [State.Missing, State.Present, State.Missing])
     let _ = ours.runs.insert("UBTDecorator_BlueprintBase::PerformConditionCheck")
-    assert(k.marks(ours, exact_in(""), proven_in("")) == [State.Present, State.Present])
+    assert(k.marks(ours, exact_in(""), proven_in("")) == [State.Present, State.Present, State.Present])
 }
 
 test "a count in base 36 comes back as it was" {

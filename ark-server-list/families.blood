@@ -140,6 +140,7 @@ pub fn Kept.ranking(k: Kept, ours: OurCode, kind: str) -> Vec<str> {
     }
     // A behaviour's scripts that do not run are needed too, named apart from the values.
     let marks = k.marks(ours, exact_in(""), proven_in(""))
+    let unrun_by = k.unrun_scripts(marks)
     let scripts = Vec.new<str>()
     let script_ids: Map<str, u64> = Map.new()
     let need = Vec.new<u64>()
@@ -157,17 +158,18 @@ pub fn Kept.ranking(k: Kept, ours: OurCode, kind: str) -> Vec<str> {
             list.push(left.len())
             users.insert(v, move list)
         }
-        let unrun = k.unrun_scripts(i, marks)
-        for r in 0..unrun.len() {
-            let script = "script ${k.entries[unrun[r]].native}::${k.entries[unrun[r]].name()}"
-            let id = script_ids.lookup(script) ?? k.names.len() + scripts.len()
-            if id == k.names.len() + scripts.len() { script_ids.insert(script.clone(), id); scripts.push(move script) }
-            let list = users.remove(id) ?? Vec.new<u64>()
-            // Two scripts of one name are one need.
-            if !list.is_empty() && list[list.len() - 1u64] == left.len() { users.insert(id, move list); continue }
-            unread += 1u64
-            list.push(left.len())
-            users.insert(id, move list)
+        if unrun_by.get_view(i) is .Some(unrun) {
+            for r in 0..unrun.len() {
+                let script = "script ${k.entries[unrun[r]].native}::${k.entries[unrun[r]].name()}"
+                let id = script_ids.lookup(script) ?? k.names.len() + scripts.len()
+                if id == k.names.len() + scripts.len() { script_ids.insert(script.clone(), id); scripts.push(move script) }
+                let list = users.remove(id) ?? Vec.new<u64>()
+                // Two scripts of one name are one need.
+                if !list.is_empty() && list[list.len() - 1u64] == left.len() { users.insert(id, move list); continue }
+                unread += 1u64
+                list.push(left.len())
+                users.insert(id, move list)
+            }
         }
         if unread > 0u64 { need.push(e.names.len()); left.push(unread) }
     }
