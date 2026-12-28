@@ -52,6 +52,20 @@ The server loads a mission's cooked class and its parents, checks the class defa
 
 With the dedicated server files under `ARK_DIR`, run `blood test -k 'missions: one'` in the server package to exercise the startup, clock and cleanup paths. The test advances the interpreter with no running game. It does not exercise client networking or the whole map. The mission class count depends separately on the native comparisons for each setting, including endings, creature damage, rewards, time and text. Run `bash tools/stock-answers.sh AMissionType` for the mission functions and `bash tools/stock-answers.sh APrimalDinoCharacter::AdjustDamage` for damage.
 
+## Aggro updates
+
+Run `bash tools/stock-answers.sh UpdateAggro`. To regenerate, use the same environment and executable as for node names and both local tables from the tree loader and timer checks.
+
+```sh
+PYTHONHOME="$home" PYTHONPATH="$PWD/stock-answers:/var/tmp/stock-answers/venv/lib/python3.12/site-packages" \
+    /var/tmp/tree-questions "$home/lib/libpython3.12.so" --aggro /var/tmp/tree-inputs.tsv /var/tmp/tree-timers.tsv > /var/tmp/tree-aggro.tsv
+cmp /var/tmp/tree-aggro.tsv stock-answers/answers/tree-aggro.tsv
+```
+
+The caller constructs each controller in the emulator, reads its aggro settings and joins them to the service interval and deviation on each placement. Each distinct combination runs through both the controller and the tree service. Five registered attackers carry positive, negative and zero factors. The cases test the grace boundary, removal of all entries, stable order, the time when the list last held an entry and the next interval from the supplied draw. The caller checks that ARK updates the list before scheduling the service. The output uses the original attacker indices and both 16-bit halves of each factor and timer.
+
+This covers the controller with an attached tree component. It leaves the missing-component branch, target selection, lists beyond the server’s six slots and whole-tree execution open.
+
 ## Blackboard decisions
 
 Run `bash tools/stock-answers.sh Blackboard` to compare the six key types that the cooked creature boards use. To regenerate the questions, use the same environment and executable as for node names, replacing `ark-server-list/content.tsv` with `--keys`. Compare the resulting sheet to `stock-answers/answers/tree-keys.tsv`.

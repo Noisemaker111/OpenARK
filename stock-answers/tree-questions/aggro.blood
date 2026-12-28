@@ -1,0 +1,217 @@
+/// Exercise the controller's original aggro list in the emulated server.
+namespace tree_questions
+
+const AGGRO: str = "APrimalDinoAIController::UpdateAggro"
+const AGGRO_TICK: str = "UBTService_UpdateAggro::TickNode"
+const DINO_AI: str = "APrimalDinoAIController"
+
+fn Emulator.get(mut e: Emulator, ark: u64, object: u64, class: str, name: str) -> u64 needs { Runtime } fails { Unanswered } {
+    let kind = e.text(class)?
+    let field = e.text(name)?
+    e.method(ark, c"get", [object, kind, field])?
+}
+
+fn Emulator.array(mut e: Emulator, ark: u64, obj: u64, kind: str, field: str, entry: str, count: u64) -> (u64, u64) needs { Runtime, std.Unsafe } fails { Unanswered } {
+    let layouts = e.attr(ark, c"layouts")?
+    let struct_type = e.text(entry)?
+    let size = e.method(layouts, c"size", [struct_type])?
+    let width = e.uint(size)?
+    let capacity = e.number(count * width)?
+    let data = e.method(ark, c"alloc", [capacity])?
+    let packer = e.module("struct")?
+    let format = e.text("<Qii")?
+    let amount = e.number(count)?
+    let head = e.method(packer, c"pack", [format, data, amount, amount])?
+    e.set(ark, obj, kind, field, head)?
+    (e.uint(data)?, width)
+}
+
+/// One positive hit, a weak negative entry and an entry right at zero. A live weak
+/// reference has to survive moving down the array when an older entry goes away.
+fn aggro_case(mut e: Emulator, world: u64, ark: u64, owner: u64, brain: u64, service: u64, entries: Vec<f32>, age: f32, draw: u64, through_service: bool) -> str needs { Runtime, std.Unsafe } fails { Unanswered } {
+    let map = e.attr(world, c"world")?
+    let engine = e.module("engine_calls")?
+    let timestamp = e.get(ark, map, "UWorld", "TimeSeconds")?
+    let old = e.float_arg(-1000.0f32)?
+    e.set(ark, owner, DINO_AI, "LastHadAggroEntriesTime", old)?
+    let (start, width) = e.array(ark, owner, DINO_AI, "AggroEntries", "FAggroEntry", entries.len())?
+    let hits = Vec.new<u64>()
+    let since = e.float_arg(age)?
+    let at = e.method(timestamp, c"__sub__", [since])?
+    for i in 0..entries.len() {
+        let item = e.number(start + width * i)?
+        let factor = e.float_arg(entries[i])?
+        let who = e.make(world, "AActor")?
+        let pointer = e.method(engine, c"weak", [ark, who])?
+        e.set(ark, item, "FAggroEntry", "Attacker", pointer)?
+        e.set(ark, item, "FAggroEntry", "AggroFactor", factor)?
+        e.set(ark, item, "FAggroEntry", "LastAggroHitTime", at)?
+        let weak = e.method(ark, c"u64", [item])?
+        let identity = e.uint(weak)?
+        if identity == 0u64 || hits.contains(identity) { fail Unanswered { why: "attacker has no unique weak reference" } }
+        hits.push(identity)
+    }
+    let scheduled = 0u64
+    if through_service {
+        let target = e.text(AGGRO_TICK)?
+        let special = e.text("UBTAuxiliaryNode::GetSpecialMemorySize")?
+        let returned = e.method(ark, c"call", [special, service])?
+        let amount = e.uint(returned)? & 65535u64
+        if amount < 8u64 { fail Unanswered { why: "service has no interval memory" } }
+        let size = e.number(amount)?
+        let start = e.method(ark, c"alloc", [size])?
+        let memory = e.method(start, c"__add__", [size])?
+        let dt = e.float_arg(1.0f32 / 30.0f32)?
+        let dice = e.attr(ark, c"rolls")?
+        if Runtime.acquire(e.size, dice) != 0u64 { fail Unanswered { why: "unexpected draws before service tick" } }
+        let raw = e.number(draw)?
+        let _ = e.method(dice, c"append", [raw])?
+        let _ = e.method(ark, c"call", [target, service, brain, memory, dt])?
+        if Runtime.acquire(e.size, dice) != 0u64 { fail Unanswered { why: "missing service roll" } }
+        let offset = e.number(8u64)?
+        let due = e.method(memory, c"__sub__", [offset])?
+        let bits = e.method(ark, c"u32", [due])?
+        scheduled = e.uint(bits)?
+    } else {
+        let target = e.text(AGGRO)?
+        let _ = e.method(ark, c"call", [target, owner])?
+    }
+    let after = e.at(ark, owner, DINO_AI, "AggroEntries")?
+    let base = e.method(ark, c"u64", [after])?
+    let eight = e.number(8u64)?
+    let length = e.method(after, c"__add__", [eight])?
+    let size = e.method(ark, c"u32", [length])?
+    let count = e.uint(size)?
+    if count > entries.len() { fail Unanswered { why: "array grew after decay" } }
+    let last_time = e.get(ark, owner, DINO_AI, "LastHadAggroEntriesTime")?
+    let updated = e.method(last_time, c"__eq__", [timestamp])?
+    let stamp = e.method(updated, c"__int__", [])?
+    let last = e.uint(stamp)?
+    if last == 0u64 {
+        let same = e.method(last_time, c"__eq__", [old])?
+        let value = e.method(same, c"__int__", [])?
+        if e.uint(value)? != 1u64 { fail Unanswered { why: "unexpected aggro timestamp" } }
+    }
+    let words = Vec.new<str>()
+    words.push(word(std.f32.to_bits(count.to_f32())))
+    words.push(word(std.f32.to_bits(last.to_f32())))
+    let addr = e.uint(base)?
+    for i in 0..entries.len() {
+        let index = 0u64
+        let bits = 0u32
+        if i < count {
+            let place = e.number(addr + i * width)?
+            let ref_value = e.method(ark, c"u64", [place])?
+            let value = e.uint(ref_value)?
+            index = for k in 0..hits.len() { if hits[k] == value { break k + 1u64 } } else { fail Unanswered { why: "unknown attacker" } }
+            bits = std.f32.to_bits(e.raw_float(ark, place, "FAggroEntry", "AggroFactor")?)
+        }
+        words.push(word(std.f32.to_bits(index.to_f32())))
+        words.push(word(std.f32.to_bits((bits & 65535u32).to_f32())))
+        words.push(word(std.f32.to_bits((bits >> 16u32).to_f32())))
+    }
+    if through_service {
+        words.push(word(std.f32.to_bits((scheduled & 65535u64).to_f32())))
+        words.push(word(std.f32.to_bits((scheduled >> 16u64).to_f32())))
+    }
+    std.text.join(words, " ")
+}
+
+fn ask_aggro(mut e: Emulator, inputs: str, timings: str) -> u8 needs { Runtime, std.Unsafe, std.sys.Host } fails { Unanswered } {
+    let table = std.sys.Fs.read_text(inputs) catch { _ => fail Unanswered { why: "missing tree inputs" } }
+    let timers = std.sys.Fs.read_text(timings) catch { _ => fail Unanswered { why: "missing timers" } }
+    let world = e.world()?
+    let ark = e.attr(world, c"ark")?
+    let service = e.make(world, "UBTService_UpdateAggro")?
+    let ctor = e.raw_float(ark, service, "UBTService", "Interval")?
+    let deviation = e.raw_float(ark, service, "UBTService", "RandomDeviation")?
+    let times = Map.new<str, (f32, f32)>()
+    let lines = timers.lines()
+    for i in 0..lines.len() {
+        let c = lines[i].split("\t")
+        if c.len() != 7u64 || c[4] != "BTService_UpdateAggro" { continue }
+        let interval = if c[5] == "-" { ctor } else { timer_value(c[5])? }
+        let spread = if c[6] == "-" { deviation } else { timer_value(c[6])? }
+        times.insert("${c[1]}.${c[2]}", (interval, spread))
+    }
+    let kind = e.text(DINO_AI)?
+    let names: Vec<str> = [AGGRO, AGGRO_TICK]
+    let coverage = Vec.new<(u64, u64)>()
+    let answers: Vec<str> = ["", ""]
+    let zero = e.number(0u64)?
+    let one = e.number(1u64)?
+    for i in 0..names.len() {
+        let name = e.text(names[i])?
+        let watch = e.method(ark, c"watch", [name])?
+        let covered = e.method(watch, c"__getitem__", [zero])?
+        let blocks = e.method(watch, c"__getitem__", [one])?
+        coverage.push((covered, blocks))
+    }
+    let io = e.module("io")?
+    let log = e.method(io, c"StringIO", [])?
+    e.observe(ark, log, AGGRO, "update", 0u64)?
+    e.observe(ark, log, SERVICE_TICK, "schedule", 0u64)?
+    let seen = Set.new<str>()
+    let choices = Set.new<str>()
+    let mark = e.held.len()
+    let nodes = table.lines()
+    let controllers = Set.new<str>()
+    let placements = Set.new<str>()
+    for i in 0..nodes.len() {
+        let c = nodes[i].split("\t")
+        if c.len() != 6u64 || c[0] != "node" || c[4] != "/Script/ShooterGame.BTService_UpdateAggro" { continue }
+        let placement = "${c[2]}.${c[3]}"
+        let (interval, spread) = times.lookup(placement) ?? fail Unanswered { why: "missing timer $placement" }
+        if !seen.insert("${c[1]} $placement") { continue }
+        let _ = controllers.insert(c[1].clone())
+        let _ = placements.insert(placement.clone())
+        let path = e.text(c[1])?
+        let owner = e.method(world, c"thing", [kind, path]) catch { Unanswered { why } => fail Unanswered { why: "${c[1]} $why" } }
+        let speed = e.raw_float(ark, owner, DINO_AI, "AggroFactorDecreaseSpeed")?
+        let grace = e.raw_float(ark, owner, DINO_AI, "AggroFactorDecreaseGracePeriod")?
+        let active = e.get(ark, owner, DINO_AI, "bUseAggro")?
+        let on = e.uint(active)?
+        let signature = "$on ${word(std.f32.to_bits(speed))} ${word(std.f32.to_bits(grace))} ${word(std.f32.to_bits(interval))} ${word(std.f32.to_bits(spread))}"
+        if !choices.insert(signature.clone()) { e.drop_since(mark); continue }
+        let brain = e.component(world, ark, owner, "UBehaviorTreeComponent")?
+        let duration = e.float_arg(interval)?
+        let variance = e.float_arg(spread)?
+        e.set(ark, service, "UBTService", "Interval", duration)?
+        e.set(ark, service, "UBTService", "RandomDeviation", variance)?
+        let draws: Vec<u64> = [0u64, 1u64, 16383u64, 16384u64, 32766u64, 32767u64]
+        for j in 0..draws.len() {
+            let age = if j % 3u64 == 0u64 { grace - 1.0f32 } else if j % 3u64 == 1u64 { grace } else { grace + 1.0f32 }
+            let entries: Vec<f32> = if j == draws.len() - 1u64 {
+                [speed * 0.125f32, -speed * 0.125f32, 0.0f32, 0.0f32, 0.0f32]
+            } else { [speed * 0.25f32, -speed * 0.125f32, 0.0f32, speed, -speed] }
+            let factors = ""
+            for k in 0..entries.len() { factors.push(" ${word(std.f32.to_bits(entries[k]))}") }
+            for call in 0..names.len() {
+                let line = aggro_case(mut e, world, ark, owner, brain, service, entries, age, draws[j], call == 1u64)?
+                let calls = e.take_calls(log)?
+                if call == 1u64 {
+                    let order = calls.lines()
+                    if order.len() != 2u64 || !order[0].starts_with("update ") || !order[1].starts_with("schedule ") { fail Unanswered { why: "unexpected service calls $calls" } }
+                }
+                answers[call].push("${names[call]}\t${choices.len()}.$j\t$signature ${word(std.f32.to_bits(age))} ${draws[j]}$factors\t$line\n")
+            }
+        }
+        e.drop_since(mark)
+    }
+    if choices.is_empty() { fail Unanswered { why: "no controller settings" } }
+    std.sys.Stdio.eprintln("${controllers.len()} controllers, ${placements.len()} placements, ${seen.len()} combinations, ${choices.len()} distinct settings, native service defaults $ctor $deviation")
+    for i in 0..names.len() {
+        let (covered, blocks) = coverage[i]
+        let reached = Runtime.acquire(e.size, covered)
+        let total = Runtime.acquire(e.size, blocks)
+        if reached == 0u64 || reached > total || total == std.u64.MAX { fail Unanswered { why: "missing coverage" } }
+        let cols = "count touched"
+        for k in 1..=5u64 { cols.push(" who$k low$k high$k") }
+        if i == 1u64 { cols.push(" timerLow timerHigh") }
+        let head = "# ${names[i]}\tenabled speed grace interval deviation age draw f1 f2 f3 f4 f5\t$cols\n% ${names[i]}\t$reached\t$total\n"
+        std.sys.Stdio.write_out(std.bytes.of_str(head).view_of()) catch { _ => fail Unanswered { why: "write failed" } }
+        std.sys.Stdio.write_out(std.bytes.of_str(answers[i]).view_of()) catch { _ => fail Unanswered { why: "write failed" } }
+    }
+    e.drop_since(0u64)
+    0u8
+}
