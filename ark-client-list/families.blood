@@ -43,6 +43,8 @@ pub fn fits(name: str, pattern: str) -> bool {
 /// Why a player never meets a function, by what it belongs to; empty when they can.
 pub fn left_out_reason(name: str, owner: str) -> str {
     for w in ["ES2", "Mobile"] { if owner.contains(w) { return "only phones draw it" } }
+    // FSceneRenderer::CreateSceneRenderer takes this renderer only below shader model 4, and ShouldCache of its shaders only says yes to phones' platforms.
+    if name.contains("ForwardShading") { return "only phones draw it" }
     for w in ["Visualize", "Debug", "LogVisualizer", "TestImage", "Profiler", "GPUTask", "CheatManager", "Benchmark", "VisLog", "GameplayDebugging"] {
         if name.contains(w) { return "only a developer's view shows it" }
     }

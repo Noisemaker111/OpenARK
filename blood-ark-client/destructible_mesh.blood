@@ -99,11 +99,12 @@ priv fn apex_submesh(d: [u8], sub: u64, slot: u32, mut mesh: DecodedSkeletalMesh
         let (nx, ny, nz) = (apex_float(d, n), apex_float(d, n + 4), apex_float(d, n + 8))
         let (tx, ty, tz) = (apex_float(d, t), apex_float(d, t + 4), apex_float(d, t + 8))
         let det = (ny * tz - nz * ty) * apex_float(d, b) + (nz * tx - nx * tz) * apex_float(d, b + 4) + (nx * ty - ny * tx) * apex_float(d, b + 8)
-        // Chunk zero is bone one: bone zero is the parent of all chunks.
+        // Chunk zero is bone one: bone zero is the parent of all chunks. The physics library's world is ARK's in a mirror, and its
+        // pictures stand on their heads: ARK turns both back in the levels it draws from (the same 59 meshes read from both agree).
         mesh.vertices.push(SkelMeshVertex {
-            px: apex_float(d, p), py: apex_float(d, p + 4), pz: apex_float(d, p + 8),
-            nx, ny, nz, tx, ty, tz, tangent_sign: if det < 0.0f32 { -1.0f32 } else { 1.0f32 },
-            u: apex_float(d, uv + i * 8), v: apex_float(d, uv + i * 8 + 4),
+            px: apex_float(d, p), py: -apex_float(d, p + 4), pz: apex_float(d, p + 8),
+            nx, ny: -ny, nz, tx, ty: -ty, tz, tangent_sign: if det < 0.0f32 { 1.0f32 } else { -1.0f32 },
+            u: apex_float(d, uv + i * 8), v: 1.0f32 - apex_float(d, uv + i * 8 + 4),
             bone0: 1, bone1: 0, bone2: 0, bone3: 0,
             weight0: 1.0f32, weight1: 0.0f32, weight2: 0.0f32, weight3: 0.0f32,
         })

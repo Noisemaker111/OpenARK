@@ -1,0 +1,277 @@
+/// Made by `stock-answers/native_blood.py` from the machine code of ARK's own client: how the general comparer calls the functions of the part "HUD".
+/// Do not edit: change the reader and run it again.
+namespace blood_ark_functions
+
+priv fn HUD_tied_1(function: str, mut f: Frame) -> bool {
+    match function {
+        "AHUD::GetOwningPawn" => {
+            let this = AHUD { player_owner: f.thing(["this.PlayerOwner"]) }
+            let this_player_owner = APlayerController { pawn: f.thing(["this.PlayerOwner.Pawn"]) }
+            let given = AHUD.get_owning_pawn(this, this_player_owner)
+            f.give(f.heard.thing(given))
+        }
+        "APlayerController::ClearAudioListenerOverride" => {
+            let this = APlayerController { b_override_audio_listener: f.bool(["this.bOverrideAudioListener"]), audio_listener_component_object_index: f.number(["this.AudioListenerComponent.ObjectIndex"]).to_i32(), audio_listener_component_object_serial_number: f.number(["this.AudioListenerComponent.ObjectSerialNumber"]).to_i32() }
+            APlayerController.clear_audio_listener_override(mut this)
+            f.put(["this.bOverrideAudioListener"], if this.b_override_audio_listener { "T" } else { "F" })
+            f.put(["this.AudioListenerComponent.ObjectIndex"], "${this.audio_listener_component_object_index}")
+            f.put(["this.AudioListenerComponent.ObjectSerialNumber"], "${this.audio_listener_component_object_serial_number}")
+            f.give("-")
+        }
+        "AShooterHUD::AddChatLine" => {
+            let this = AShooterHUD {  }
+            let arg0 = FString {  }
+            let arg1 = f.bool(["arg1"])
+            AShooterHUD.add_chat_line(this, arg0, arg1, mut f.heard)
+            f.give("-")
+        }
+        "AShooterHUD::EndEmoteRadialSelector" => {
+            let this = AShooterHUD { current_radial_selector: f.thing(["this.CurrentRadialSelector"]), emote_radial_selector: f.thing(["this.EmoteRadialSelector"]) }
+            AShooterHUD.end_emote_radial_selector(mut this)
+            f.put(["this.CurrentRadialSelector"], f.heard.thing(this.current_radial_selector))
+            f.give("-")
+        }
+        "AShooterHUD::EndInventoryRadialSelector" => {
+            let this = AShooterHUD { current_radial_selector: f.thing(["this.CurrentRadialSelector"]), inventory_radial_selector: f.thing(["this.InventoryRadialSelector"]) }
+            AShooterHUD.end_inventory_radial_selector(mut this)
+            f.put(["this.CurrentRadialSelector"], f.heard.thing(this.current_radial_selector))
+            f.give("-")
+        }
+        "AShooterHUD::EndPlayerActionRadialSelector" => {
+            let this = AShooterHUD { current_radial_selector: f.thing(["this.CurrentRadialSelector"]), player_action_radial_selector: f.thing(["this.PlayerActionRadialSelector"]) }
+            AShooterHUD.end_player_action_radial_selector(mut this)
+            f.put(["this.CurrentRadialSelector"], f.heard.thing(this.current_radial_selector))
+            f.give("-")
+        }
+        "AShooterHUD::EndWhistleRadialSelector" => {
+            let this = AShooterHUD { current_radial_selector: f.thing(["this.CurrentRadialSelector"]), whistle_radial_selector: f.thing(["this.WhistleRadialSelector"]) }
+            AShooterHUD.end_whistle_radial_selector(mut this)
+            f.put(["this.CurrentRadialSelector"], f.heard.thing(this.current_radial_selector))
+            f.give("-")
+        }
+        "AShooterHUD::GetChatBoxWidget" => {
+            let this = AShooterHUD { chat_box_ui: f.thing(["this.ChatBoxUI"]) }
+            let given = AShooterHUD.get_chat_box_widget(this)
+            f.give(f.heard.thing(given))
+        }
+        "AShooterHUD::GetCurrentCrosshairScreenLocation" => {
+            let this = AShooterHUD { current_crosshair_screen_location_x: f.f32(["this.CurrentCrosshairScreenLocation.X"]), current_crosshair_screen_location_y: f.f32(["this.CurrentCrosshairScreenLocation.Y"]) }
+            let given = AShooterHUD.get_current_crosshair_screen_location(this)
+            f.give("(Vector2D X=${f.heard.f32(given.x)},Y=${f.heard.f32(given.y)})")
+        }
+        "AShooterHUD::GetPlayerOwner" => {
+            let this = AShooterHUD { player_owner: f.thing(["this.PlayerOwner"]) }
+            let given = AShooterHUD.get_player_owner(this)
+            f.give(f.heard.thing(given))
+        }
+        "AShooterHUD::GetSubtitlesWidget" => {
+            let this = AShooterHUD { my_subtitles_hud: f.thing(["this.MySubtitlesHUD"]) }
+            let given = AShooterHUD.get_subtitles_widget(this)
+            f.give(f.heard.thing(given))
+        }
+        "AShooterHUD::IsChatBoxVisible" => {
+            let this = AShooterHUD { b_chat_visible: f.bool(["this.bChatVisible"]) }
+            let given = AShooterHUD.is_chat_box_visible(this)
+            f.give(if given { "T" } else { "F" })
+        }
+        "AShooterHUD::IsUsingCustomWheelRadialSelector" => {
+            let this = AShooterHUD { current_radial_selector: f.thing(["this.CurrentRadialSelector"]), custom_radial_selector: f.thing(["this.CustomRadialSelector"]) }
+            let given = AShooterHUD.is_using_custom_wheel_radial_selector(this)
+            f.give(if given { "T" } else { "F" })
+        }
+        "AShooterHUD::IsUsingEmoteRadialSelector" => {
+            let this = AShooterHUD { current_radial_selector: f.thing(["this.CurrentRadialSelector"]), emote_radial_selector: f.thing(["this.EmoteRadialSelector"]) }
+            let given = AShooterHUD.is_using_emote_radial_selector(this)
+            f.give(if given { "T" } else { "F" })
+        }
+        "AShooterHUD::IsUsingInventoryRadialSelector" => {
+            let this = AShooterHUD { current_radial_selector: f.thing(["this.CurrentRadialSelector"]), inventory_radial_selector: f.thing(["this.InventoryRadialSelector"]) }
+            let given = AShooterHUD.is_using_inventory_radial_selector(this)
+            f.give(if given { "T" } else { "F" })
+        }
+        "AShooterHUD::IsUsingMultiUseRadialSelector" => {
+            let this = AShooterHUD { current_radial_selector: f.thing(["this.CurrentRadialSelector"]), multi_use_radial_selector: f.thing(["this.MultiUseRadialSelector"]) }
+            let given = AShooterHUD.is_using_multi_use_radial_selector(this)
+            f.give(if given { "T" } else { "F" })
+        }
+        "AShooterHUD::IsUsingPlayerActionRadialSelector" => {
+            let this = AShooterHUD { current_radial_selector: f.thing(["this.CurrentRadialSelector"]), player_action_radial_selector: f.thing(["this.PlayerActionRadialSelector"]) }
+            let given = AShooterHUD.is_using_player_action_radial_selector(this)
+            f.give(if given { "T" } else { "F" })
+        }
+        "AShooterHUD::IsUsingRadialSelector" => {
+            let this = AShooterHUD { current_radial_selector: f.thing(["this.CurrentRadialSelector"]) }
+            let given = AShooterHUD.is_using_radial_selector(this)
+            f.give(if given { "T" } else { "F" })
+        }
+        "AShooterHUD::IsUsingWhistleRadialSelector" => {
+            let this = AShooterHUD { current_radial_selector: f.thing(["this.CurrentRadialSelector"]), whistle_radial_selector: f.thing(["this.WhistleRadialSelector"]) }
+            let given = AShooterHUD.is_using_whistle_radial_selector(this)
+            f.give(if given { "T" } else { "F" })
+        }
+        "AShooterHUD::TryCreateChatWidget" => {
+            let this = AShooterHUD {  }
+            let given = AShooterHUD.try_create_chat_widget(this)
+            f.give(if given { "T" } else { "F" })
+        }
+        "FCanvas::SetAllowedModes" => {
+            let this = FCanvas { allowed_modes: f.number(["this.AllowedModes"]).to_u32() }
+            let arg0 = f.number(["arg0"]).to_u32()
+            FCanvas.set_allowed_modes(mut this, arg0)
+            f.put(["this.AllowedModes"], "${this.allowed_modes}")
+            f.give("-")
+        }
+        "FCanvas::SetRenderTargetRect" => {
+            let this = FCanvas { view_rect_min_x: f.number(["this.ViewRect.Min.X"]).to_i32(), view_rect_min_y: f.number(["this.ViewRect.Min.Y"]).to_i32(), view_rect_max_x: f.number(["this.ViewRect.Max.X"]).to_i32(), view_rect_max_y: f.number(["this.ViewRect.Max.Y"]).to_i32() }
+            let arg0 = FIntRect { min_x: f.number(["arg0.Min.X"]).to_i32(), min_y: f.number(["arg0.Min.Y"]).to_i32(), max_x: f.number(["arg0.Max.X"]).to_i32(), max_y: f.number(["arg0.Max.Y"]).to_i32() }
+            FCanvas.set_render_target_rect(mut this, arg0)
+            f.put(["this.ViewRect.Min.X"], "${this.view_rect_min_x}")
+            f.put(["this.ViewRect.Min.Y"], "${this.view_rect_min_y}")
+            f.put(["this.ViewRect.Max.X"], "${this.view_rect_max_x}")
+            f.put(["this.ViewRect.Max.Y"], "${this.view_rect_max_y}")
+            f.give("-")
+        }
+        "FCanvasTextItem::EnableShadow" => {
+            let this = FCanvasTextItem { shadow_color_r: f.f32(["this.ShadowColor.R"]), shadow_color_g: f.f32(["this.ShadowColor.G"]), shadow_color_b: f.f32(["this.ShadowColor.B"]), shadow_color_a: f.f32(["this.ShadowColor.A"]), shadow_offset_x: f.f32(["this.ShadowOffset.X"]), shadow_offset_y: f.f32(["this.ShadowOffset.Y"]) }
+            let arg0 = FLinearColor { r: f.f32(["arg0.R"]), g: f.f32(["arg0.G"]), b: f.f32(["arg0.B"]), a: f.f32(["arg0.A"]) }
+            let arg1 = FVector2D { x: f.f32(["arg1.X"]), y: f.f32(["arg1.Y"]) }
+            FCanvasTextItem.enable_shadow(mut this, arg0, arg1)
+            f.put(["this.ShadowColor.R"], f.heard.f32(this.shadow_color_r))
+            f.put(["this.ShadowColor.G"], f.heard.f32(this.shadow_color_g))
+            f.put(["this.ShadowColor.B"], f.heard.f32(this.shadow_color_b))
+            f.put(["this.ShadowColor.A"], f.heard.f32(this.shadow_color_a))
+            f.put(["this.ShadowOffset.X"], f.heard.f32(this.shadow_offset_x))
+            f.put(["this.ShadowOffset.Y"], f.heard.f32(this.shadow_offset_y))
+            f.give("-")
+        }
+        "FColor::WithAlpha" => {
+            let this = FColor { b: f.number(["this.B"]).to_u8(), g: f.number(["this.G"]).to_u8(), r: f.number(["this.R"]).to_u8() }
+            let arg0 = f.number(["arg0"]).to_u8()
+            let given = FColor.with_alpha(this, arg0)
+            f.give("(Color B=${given.b},G=${given.g},R=${given.r},A=${given.a},AlignmentDummy=${(given.b.to_u32() | (given.g.to_u32() << 8u32) | (given.r.to_u32() << 16u32) | (given.a.to_u32() << 24u32))})")
+        }
+        "FHUDRichTextOverlayData::SetHUDRichTextOverlayDefaultTextColor" => {
+            let this = FHUDRichTextOverlayData { default_text_color_r: f.f32(["this.DefaultTextColor.R"]), default_text_color_g: f.f32(["this.DefaultTextColor.G"]), default_text_color_b: f.f32(["this.DefaultTextColor.B"]), default_text_color_a: f.f32(["this.DefaultTextColor.A"]) }
+            let arg0 = FLinearColor { r: f.f32(["arg0.R"]), g: f.f32(["arg0.G"]), b: f.f32(["arg0.B"]), a: f.f32(["arg0.A"]) }
+            FHUDRichTextOverlayData.set_hud_rich_text_overlay_default_text_color(mut this, arg0)
+            f.put(["this.DefaultTextColor.R"], f.heard.f32(this.default_text_color_r))
+            f.put(["this.DefaultTextColor.G"], f.heard.f32(this.default_text_color_g))
+            f.put(["this.DefaultTextColor.B"], f.heard.f32(this.default_text_color_b))
+            f.put(["this.DefaultTextColor.A"], f.heard.f32(this.default_text_color_a))
+            f.give("-")
+        }
+        "FHUDRichTextOverlayData::SetHUDRichTextOverlayInstigator" => {
+            let this = FHUDRichTextOverlayData { instigator: f.thing(["this.Instigator"]) }
+            let arg0 = f.thing(["arg0"])
+            FHUDRichTextOverlayData.set_hud_rich_text_overlay_instigator(mut this, arg0)
+            f.put(["this.Instigator"], f.heard.thing(this.instigator))
+            f.give("-")
+        }
+        "FHUDRichTextOverlayData::SetHUDRichTextOverlayPosition" => {
+            let this = FHUDRichTextOverlayData { position_x: f.f32(["this.Position.X"]), position_y: f.f32(["this.Position.Y"]) }
+            let arg0 = FVector2D { x: f.f32(["arg0.X"]), y: f.f32(["arg0.Y"]) }
+            FHUDRichTextOverlayData.set_hud_rich_text_overlay_position(mut this, arg0)
+            f.put(["this.Position.X"], f.heard.f32(this.position_x))
+            f.put(["this.Position.Y"], f.heard.f32(this.position_y))
+            f.give("-")
+        }
+        "FHUDRichTextOverlayData::SetHUDRichTextOverlayScale" => {
+            let this = FHUDRichTextOverlayData { scale: f.f32(["this.Scale"]) }
+            let arg0 = f.f32(["arg0"])
+            FHUDRichTextOverlayData.set_hud_rich_text_overlay_scale(mut this, arg0)
+            f.put(["this.Scale"], f.heard.f32(this.scale))
+            f.give("-")
+        }
+        "UHUDActiveMissionWidget::HaveActiveMission" => {
+            let this = UHUDActiveMissionWidget { active_mission: f.thing(["this.ActiveMission"]) }
+            let this_active_mission = AMissionType { mission_state: f.number(["this.ActiveMission.MissionState"]).to_u8() }
+            let given = UHUDActiveMissionWidget.have_active_mission(this, this_active_mission)
+            f.give(if given { "T" } else { "F" })
+        }
+        "UHUDCustomStatusWidget::SetHUDElementIconScale" => {
+            let arg0 = FHUDElement { icon_scale_x: f.f32(["arg0.IconScale.X"]), icon_scale_y: f.f32(["arg0.IconScale.Y"]) }
+            let arg1 = FVector2D { x: f.f32(["arg1.X"]), y: f.f32(["arg1.Y"]) }
+            UHUDCustomStatusWidget.set_hud_element_icon_scale(mut arg0, arg1)
+            f.put(["arg0.IconScale.X"], f.heard.f32(arg0.icon_scale_x))
+            f.put(["arg0.IconScale.Y"], f.heard.f32(arg0.icon_scale_y))
+            f.give("-")
+        }
+        "UHUDCustomStatusWidget::SetHUDElementImage" => {
+            let arg0 = FHUDElement { background_image: f.thing(["arg0.BackgroundImage"]), progress_bar_fill_image: f.thing(["arg0.ProgressBarFillImage"]), icon: f.thing(["arg0.Icon"]) }
+            let arg1 = f.thing(["arg1"])
+            let arg2 = f.bool(["arg2"])
+            let arg3 = f.bool(["arg3"])
+            let arg4 = f.bool(["arg4"])
+            UHUDCustomStatusWidget.set_hud_element_image(mut arg0, arg1, arg2, arg3, arg4)
+            f.put(["arg0.BackgroundImage"], f.heard.thing(arg0.background_image))
+            f.put(["arg0.ProgressBarFillImage"], f.heard.thing(arg0.progress_bar_fill_image))
+            f.put(["arg0.Icon"], f.heard.thing(arg0.icon))
+            f.give("-")
+        }
+        "UHUDCustomStatusWidget::SetHUDElementLocation" => {
+            let arg0 = FHUDElement { location_x: f.f32(["arg0.Location.X"]), location_y: f.f32(["arg0.Location.Y"]) }
+            let arg1 = FVector2D { x: f.f32(["arg1.X"]), y: f.f32(["arg1.Y"]) }
+            UHUDCustomStatusWidget.set_hud_element_location(mut arg0, arg1)
+            f.put(["arg0.Location.X"], f.heard.f32(arg0.location_x))
+            f.put(["arg0.Location.Y"], f.heard.f32(arg0.location_y))
+            f.give("-")
+        }
+        "UHUDCustomStatusWidget::SetHUDElementProgress" => {
+            let arg0 = FHUDElement { progress: f.f32(["arg0.Progress"]) }
+            let arg1 = f.f32(["arg1"])
+            UHUDCustomStatusWidget.set_hud_element_progress(mut arg0, arg1)
+            f.put(["arg0.Progress"], f.heard.f32(arg0.progress))
+            f.give("-")
+        }
+        "UHUDCustomStatusWidget::SetHUDElementProgressBarScale" => {
+            let arg0 = FHUDElement { progress_bar_scale_x: f.f32(["arg0.ProgressBarScale.X"]), progress_bar_scale_y: f.f32(["arg0.ProgressBarScale.Y"]) }
+            let arg1 = FVector2D { x: f.f32(["arg1.X"]), y: f.f32(["arg1.Y"]) }
+            UHUDCustomStatusWidget.set_hud_element_progress_bar_scale(mut arg0, arg1)
+            f.put(["arg0.ProgressBarScale.X"], f.heard.f32(arg0.progress_bar_scale_x))
+            f.put(["arg0.ProgressBarScale.Y"], f.heard.f32(arg0.progress_bar_scale_y))
+            f.give("-")
+        }
+        "UHUDCustomStatusWidget::SetHUDElementScale" => {
+            let arg0 = FHUDElement { scale_x: f.f32(["arg0.Scale.X"]), scale_y: f.f32(["arg0.Scale.Y"]) }
+            let arg1 = FVector2D { x: f.f32(["arg1.X"]), y: f.f32(["arg1.Y"]) }
+            UHUDCustomStatusWidget.set_hud_element_scale(mut arg0, arg1)
+            f.put(["arg0.Scale.X"], f.heard.f32(arg0.scale_x))
+            f.put(["arg0.Scale.Y"], f.heard.f32(arg0.scale_y))
+            f.give("-")
+        }
+        "UHUDCustomStatusWidget::SetHUDElementSize" => {
+            let arg0 = FHUDElement { size_x: f.f32(["arg0.Size.X"]), size_y: f.f32(["arg0.Size.Y"]) }
+            let arg1 = FVector2D { x: f.f32(["arg1.X"]), y: f.f32(["arg1.Y"]) }
+            UHUDCustomStatusWidget.set_hud_element_size(mut arg0, arg1)
+            f.put(["arg0.Size.X"], f.heard.f32(arg0.size_x))
+            f.put(["arg0.Size.Y"], f.heard.f32(arg0.size_y))
+            f.give("-")
+        }
+        "UHUDCustomStatusWidget::SetHUDElementTextScale" => {
+            let arg0 = FHUDElement { text_scale: f.f32(["arg0.TextScale"]) }
+            let arg1 = f.f32(["arg1"])
+            UHUDCustomStatusWidget.set_hud_element_text_scale(mut arg0, arg1)
+            f.put(["arg0.TextScale"], f.heard.f32(arg0.text_scale))
+            f.give("-")
+        }
+        "UHUDCustomStatusWidget::SetHUDElementVisibility" => {
+            let arg0 = FHUDElement { b_is_visible: f.bool(["arg0.bIsVisible"]) }
+            let arg1 = f.bool(["arg1"])
+            UHUDCustomStatusWidget.set_hud_element_visibility(mut arg0, arg1)
+            f.put(["arg0.bIsVisible"], if arg0.b_is_visible { "T" } else { "F" })
+            f.give("-")
+        }
+        "URadialSelectorHUD::GetCurrentSelectionIndex" => {
+            let this = URadialSelectorHUD { current_selection: f.number(["this.CurrentSelection"]).to_i32() }
+            let given = URadialSelectorHUD.get_current_selection_index(this)
+            f.give("${given}")
+        }
+        "URadialSelectorHUD::GetNumDivisionScalar" => {
+            let this = URadialSelectorHUD { num_divisions: f.number(["this.NumDivisions"]).to_i32() }
+            let given = URadialSelectorHUD.get_num_division_scalar(this)
+            f.give(f.heard.f32(given))
+        }
+        _ => return false
+    }
+    true
+}

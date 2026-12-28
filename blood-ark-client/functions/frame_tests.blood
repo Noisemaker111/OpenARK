@@ -22,6 +22,8 @@ test "names, places and numbers are written as they are read" {
     f.values.insert("c", "-7")
     let name = f.name(["a"])
     assert f.heard.name(name) == "nRex_3;" && name >> 32u64 == 4u64
+    // A name and a thing nobody handed over are wrong answers, no crash.
+    assert f.heard.name(18u64) == "nnobody's 18;" && f.heard.thing(1099511627776u64 + 99u64) == "@nobody's;"
     let place = f.thing(["b"])
     assert f.heard.thing(place) == "@this+24;"
     assert f.number(["c"]).to_i32() == -7i32

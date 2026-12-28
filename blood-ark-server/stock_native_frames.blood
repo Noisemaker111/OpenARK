@@ -1,0 +1,86 @@
+/// The same native frames used by the client. The server compares the entire effect,
+/// including argument mutations and calls, in order. A missing answer leaves the sheet open.
+namespace blood_ark_server
+
+fn AnswerSheet.compare_frames(mut s: AnswerSheet, batch: Vec<str>) -> u64 {
+    let asked = 0u64
+    for i in 1..batch.len() {
+        let c = batch[i].split("\t")
+        if c[0] == "% ${s.function}" && c.len() == 3u64 {
+            if c[1] != c[2] { s.unanswered_frames += 1u64 }
+            continue
+        }
+        if c[0] != s.function { continue }
+        if c.len() != 4u64 { s.unanswered_frames += 1u64; continue }
+        let q = StockAnswer { function: c[0].clone(), subject: c[1].clone(), inputs: c[2].split(" "), outputs: c[3].split(" ") }
+        if s.compare_frame(q) { asked += 1u64 } else { s.unanswered_frames += 1u64 }
+    }
+    asked
+}
+
+fn stock_frame(cells: Vec<str>) -> Option<str> {
+    let words = Vec.new<f32>()
+    for i in 0..cells.len() {
+        let word = std.num.parse_u64(cells[i]) catch { _ => return .None }
+        if i != 0u64 && word > 65535u64 { return .None }
+        words.push(word.to_f32())
+    }
+    let frame = blood_ark_bpvm.native_text(words) ?? return .None
+    let canonical = blood_ark_bpvm.native_words(frame)
+    for i in 0..words.len() {
+        if words[i] != (if i < canonical.len() { canonical[i] } else { 0.0f32 }) { return .None }
+    }
+    .Some(frame)
+}
+
+fn AnswerSheet.compare_frame(mut s: AnswerSheet, q: StockAnswer) -> bool {
+    let frame = stock_frame(q.inputs) ?? return false
+    let expected = stock_frame(q.outputs) ?? return false
+    let own = answer_tree_frame(q.function, frame) ?? return false
+    if own == expected {
+        s.same[0] += 1u64
+    } else {
+        s.differ[0] += 1u64
+        s.lines.push("${q.subject}\t$frame\tARK $expected, ours $own")
+    }
+    true
+}
+
+/// UBTTask_Wait's instance data is a single float. The asker records unsigned char*
+/// arguments as a byte span relative to the pointer, including unmodified bytes.
+priv fn wait_bytes(value: f32) -> str {
+    let bits = std.f32.to_bits(value)
+    let data = Vec.new<str>()
+    for i in 0u32..4u32 { data.push("${(bits >> (8u32 * i)) & 255u32}") }
+    "(Bytes Offset=0,Data=[${std.text.join(data, ",")}])"
+}
+
+fn answer_tree_frame(function: str, frame: str) -> Option<str> {
+    let parts = frame.split("|")
+    if parts.is_empty() || parts[0] != "member" { return .None }
+    if function == "UBTComposite_SimpleParallel::CanPushSubtree" && parts.len() == 4u64 {
+        let child = std.num.parse_i64(parts[3]) catch { _ => return .None }
+        return .Some(if bt_can_push_subtree(.Parallel, child.to_u64()) { "T" } else { "F" })
+    }
+    if function == "UBTDecorator_ForceSuccess::OnNodeProcessed" && parts.len() == 3u64 {
+        let before = std.num.parse_u64(parts[2]) catch { _ => return .None }
+        if before > 255u64 { return .None }
+        let result = before.to_u8()
+        bt_force_success(mut result)
+        return .Some(if result.to_u64() == before { "-" } else { "-|arg1=$result" })
+    }
+    if function == "UBTTask_Wait::ExecuteTask" && parts.len() == 4u64 {
+        let prefix = ".WaitTime=f"
+        if !parts[3].starts_with(prefix) || parts[3].len() != prefix.len() + 8u64 { return .None }
+        let hex = parts[3][prefix.len()..parts[3].len()].clone()
+        for i in 0..hex.len() {
+            let b = hex.byte(i)
+            if !(b >= '0' && b <= '9') && !(b >= 'a' && b <= 'f') { return .None }
+        }
+        let memory = 0.0f32
+        let result = bt_begin_wait(answer_f32(hex), mut memory)
+        let data = wait_bytes(memory)
+        return .Some(if data == parts[2] { "$result" } else { "$result|arg1=$data" })
+    }
+    .None
+}

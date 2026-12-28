@@ -31,7 +31,7 @@ struct with the fields it touches. `stock-answers/native_meaning.py` reads one f
 every function it calls, and `stock-answers/native_blood.py` writes what it means as Blood:
 
 ```
-/var/tmp/stock-answers/venv/bin/python stock-answers/native_blood.py shared reading sky animation drawing camera player network answering movement particles --why
+/var/tmp/stock-answers/venv/bin/python stock-answers/native_blood.py shared reading sky animation drawing camera player network answering movement particles screen widget HUD --why
 ```
 
 The words are parts of `ark-client-list/stock.tsv`; one run writes the whole folder, so name every part that is in it. It takes
@@ -114,7 +114,9 @@ can identify the next method. This includes the allocator inside an array on the
 Private PDB signatures can also identify a single matching method when the public symbol is missing.
 The receiver may be a field of a surrounding object in the level. A conversion such as an enum wrapper
 is selected by the wrapper's type, including the namespace of the enum. Returning or reusing
-the stack slot discards that evidence. Folded names with the same argument layout share one trace entry marked folded. A leaf that only copies
+the stack slot discards that evidence. Folded names with the same argument layout share one trace entry marked folded.
+References to different types can share a slot because the trace records that storage identity.
+By-value types, pointer types and the return convention must still agree. A leaf that only copies
 its pointer input or a name's low word to the result records that single live input. A forwarding entry
 block that adjusts only the stack and receiver supplies no further register arguments beyond its own
 signature. The trace marks an omitted register with ~. Both scratch runs must still agree.
@@ -140,7 +142,9 @@ The client and server also share a standalone world with one persistent level an
 The level owns its actor array. Its first entry is the game's own world settings. ARK constructs those settings,
 the game state and the game instance. Ordinary actors have the level as their outer object. Class defaults
 remain unplaced. The frame names these objects, records the fields touched on each (for example
-.level.OwningWorld), and compares any writes. An unspecified world field fails the input. This covers the
+.level.OwningWorld), and compares any writes. Blood binds those names to its own world, game state, settings, game instance and level, assigns
+each object's starting fields and clocks, and checks each for writes after dispatch. It uses the class-default
+flag to keep defaults out of the level. An unspecified world field fails the emulator input. This covers the
 standalone case with no streaming levels, network driver, active save load or package write. It does not exercise a loaded map.
 
 Heap calls go through the emulator's existing allocator. The PDB's FMalloc method declarations must agree

@@ -23,6 +23,12 @@ Without a name it also writes two tables for other programs, next to `answers/` 
 - `stock-answers/verdicts-by-value.tsv`: `subject, value, function, same, differ, not_asked`, one line for each value of
   a thing that ARK's function read while it answered.
 
+## Native tree calls
+
+`bash tools/native-answers.sh server /var/tmp/tree-native.tsv --program --filter UBT` asks the server image for the behaviour tree functions in its symbols. Keep that full working file private. Each function has a header, coverage and a contiguous batch of calls. The numbered cells carry the exact bytes of each argument or effect, two per cell. The shared decoder reads these without rounding.
+
+`bash tools/stock-answers.sh UBT` checks the tree sheets, including the complete batches in `tree-native.tsv` for starting a wait, forcing success and allowing a subtree on a parallel branch. Each effect includes the result, changed memory and calls in order. A difference prints both effects. An unreadable frame, missing Blood answer or incomplete branch coverage leaves the batch unproven. Starting a wait does not prove its tick, and the parallel branch check alone does not prove the composite.
+
 ## What makes a thing of the content count
 
 `ark-server-list` counts a creature, item, engram and so on as exact when each value it sets that decides something was
@@ -73,6 +79,10 @@ there: a wearer too heavy for it, a server without diseases, who gave it, and th
 (`APrimalBuff::Tick`) moves each on by half a second, on land, under water, on a creature, with nobody driving, on the dead, on a
 mission and with its item carried, loose or worn as a skin: paces, all twelve values and their most, experience, and what ends.
 Not asked there: whom its area reaches, slowed falls, diseases where the server has none, and wear on its item.
+
+What a creature is by its class (family `creature_is`) is asked of every one: its name with and without a level, the mind it
+gets, what killing it is worth, its drag weight, how far away it is still sent, its capsule, whether it may be tamed asleep and
+awake, and whether torpor touches it. A name its script changes is not asked.
 
 Who is told of an actor, from how far, how its moves are written and what it is looked up by (`AActor::IsNetRelevantFor` and its
 start, family `told`) is asked for every actor class, the way each class really asks it: a pawn and a structure have rules of their

@@ -1,0 +1,161 @@
+/// Where a weapon points, how far a creature or survivor is from its next level, when an egg hatches and who takes turns to
+/// attack, each as ARK's own function works it out.
+namespace blood_ark_bpvm
+
+fn has_growth_answer(lower: str) -> bool {
+    match lower {
+        "getadjustedaim" | "getmuzzledirection" | "getexperiencerequiredforpreviouslevelup" | "getexperiencerequiredfornextlevelup" | "hasexperienceforlevelup"
+        | "isatmaxlevel" | "isatmaxexperience" | "getegghatchtimeremaining" | "addattacker" | "componentboundsencompassespoint" | "inventoryviewersplaylocalsound" => true
+        _ => false
+    }
+}
+
+fn call_growth_answer(mut host: ArkNativeHost, target: Option<ObjectId>, lower: str, args: Vec<Value>) -> Option<Option<Value>> {
+    if lower == "componentboundsencompassespoint" { return .Some(.Some(.Bool(host.bounds_hold(args)))) }
+    let id = target ?? return .None
+    let first = arg_at(args, 0)
+    if host.is_a(id, "PrimalCharacterStatusComponent") { return host.level_answer(id, lower) }
+    if host.is_a(id, "ShooterWeapon") {
+        if lower == "getadjustedaim" { return .Some(.Some(.Vector(host.weapon_aim(id)))) }
+        // @derived ShooterGame.pdb AShooterWeapon::GetMuzzleDirection GetWeaponMesh, MuzzleAttachPoint
+        if lower == "getmuzzledirection" {
+            let mesh = (host.try_native(id, "GetWeaponMesh", []) ?? return .None).as_object() ?? return .None
+            let turned = host.try_native(mesh, "GetSocketRotation", [host.held(id, "MuzzleAttachPoint")]) ?? return .None
+            return .Some(.Some(.Vector(rotator_axes(turned.as_rotator()).0)))
+        }
+    }
+    // @derived ShooterGame.pdb UPrimalItem::GetEggHatchTimeRemaining EggLoseDurabilityPerSecond, ExtraEggLoseDurabilityPerSecondMultiplier; AShooterGameState EggHatchSpeedMultiplier
+    if lower == "getegghatchtimeremaining" && (host.is_a(id, "PrimalItem") || host.item_object_links.contains(id.id)) {
+        if first.as_object().is_none() { return .Some(.Some(.Float(0.0f32))) }
+        let speed = host.held_or(host.singleton_game_state, "EggHatchSpeedMultiplier", 1.0f32)
+        let left = host.held_num(id, "ItemDurability") / (host.held_num(id, "EggLoseDurabilityPerSecond") * host.held_or(id, "ExtraEggLoseDurabilityPerSecondMultiplier", 1.0f32) * speed * arg_at(args, 1).as_f32())
+        return .Some(.Some(.Float(if left < 0.0f32 { 0.0f32 } else { left })))
+    }
+    // One who joins waits for its turn.
+    // @derived ShooterGame.pdb AAIAttackCoordinator::AddAttacker Attackers, APrimalDinoAIController::SetHasAttackPriority
+    if lower == "addattacker" && host.is_a(id, "AIAttackCoordinator") {
+        let mind = first.as_object() ?? return .Some(.None)
+        host.keep(mind, "HasAttackPriority", .Bool(false))
+        let on: Vec<Value> = match host.held(id, "Attackers") { .Array(l) => l.clone(), _ => [] }
+        on.push(.WeakObject(.Some(mind)))
+        host.keep(id, "Attackers", .Array(move on))
+        return .Some(.None)
+    }
+    // @derived ShooterGame.pdb UPrimalInventoryComponent::InventoryViewersPlayLocalSound RemoteViewingInventoryPlayerControllers
+    if lower == "inventoryviewersplaylocalsound" && host.is_a(id, "PrimalInventoryComponent") {
+        if first.as_object().is_none() { return .Some(.None) }
+        if (host.try_native(id, "GetOwnerController", []) ?? Value.None).as_object() is .Some(own) { let _ = host.try_native(own, "ClientPlayLocalSound", args.clone()) }
+        if host.held(id, "RemoteViewingInventoryPlayerControllers") is .Array(l) {
+            for i in 0..l.len() { if l[i].as_object() is .Some(who) { let _ = host.try_native(who, "ClientPlayLocalSound", args.clone()) } }
+        }
+        return .Some(.None)
+    }
+    .None
+}
+
+/// Where a shot goes: where its player looks, or its pawn faces; what is on the pawn can turn it, and the weapon's own script has the last word.
+/// @derived ShooterGame.pdb AShooterWeapon::GetAdjustedAim, AShooterWeapon_Projectile::GetAdjustedAim bForceBuffAimOverride, bUseForcedBuffAimOverride
+/// @runs APrimalBuff::GetForcedBuffAimOverride AShooterWeapon::BPOverrideAimDirection
+priv fn ArkNativeHost.weapon_aim(mut host: ArkNativeHost, id: ObjectId) -> Vec3 {
+    let aim = Vec3.zero()
+    let named = host.held(id, "Instigator").as_object()
+    if (if named.is_some() { named } else { host.held(id, "MyPawn").as_object() }) is .Some(who) {
+        let turned: Option<Rotator> = match host.held(who, "Controller").as_object() {
+            .Some(c) if host.is_a(c, "ShooterPlayerController") => {
+                let view: Vec<Value> = [.Vector(Vec3.zero()), .Rotator(Rotator.zero())]
+                let said: Result<Option<Value>, VmError> = try { .Ok(host.call_native(.Some(c), .None, "GetPlayerViewPoint", mut view)?) } catch { e => .Err(e) }
+                if said is .Ok(_) { .Some(view[1].as_rotator()) } else { .None }
+            }
+            _ => match host.try_native(who, "GetBaseAimRotation", []) { .Some(r) => .Some(r.as_rotator()), .None => .None }
+        }
+        if turned is .Some(r) { aim = rotator_axes(r).0 }
+    }
+    if host.held_flag(id, "bUseBPOverrideAimDirection") { return (host.raise(id, "BPOverrideAimDirection", [.Vector(aim)]) ?? .Vector(Vec3.zero())).as_vector() }
+    let pawn = host.held(id, "MyPawn").as_object() ?? return aim
+    if !host.held_flag(pawn, "bForceBuffAimOverride") { return aim }
+    let .Array(on) = host.held(pawn, "Buffs") else { return aim }
+    for i in 0..on.len() {
+        let buff = on[i].as_object() ?? continue
+        if host.held_flag(buff, "bUseForcedBuffAimOverride") { return rotator_axes((host.raise(buff, "GetForcedBuffAimOverride", [.Bool(true)]) ?? .Rotator(Rotator.zero())).as_rotator()).0 }
+    }
+    aim
+}
+
+/// What each level takes on one of the lists, where it has that list.
+priv fn steps_of(which: u64, lists: Value) -> Value {
+    if lists is .Array(l) && which < l.len() { l[which].get_struct_field("ExperiencePointsForLevel") } else { Value.None }
+}
+
+/// What the step into a level takes; past either end it is the last one there.
+priv fn step_at(steps: Vec<Value>, at: i32) -> f32 {
+    let last = steps.len().to_i32() - 1i32
+    steps[(if at < 0i32 { 0i32 } else if at > last { last } else { at }).to_u64()].as_f32()
+}
+
+/// The experience each level takes: this server's own, one player's own, or the game's.
+/// @derived ShooterGame.pdb UPrimalGameData::GetLevelExperienceRamp LevelExperienceRampOverrides, SinglePlayerLevelExperienceRamps, LevelExperienceRamps
+priv fn ArkNativeHost.level_steps(host: ArkNativeHost, status: ObjectId) -> Vec<Value> {
+    let which = host.held(status, "LevelExperienceRampType").as_u8().to_u64()
+    let state = host.singleton_game_state
+    if steps_of(which, host.held(state, "LevelExperienceRampOverrides")) is .Array(own) && !own.is_empty() { return own.clone() }
+    if host.held_flag(state, "bUseSingleplayerSettings") && steps_of(which, host.held(host.singleton_game_data, "SinglePlayerLevelExperienceRamps")) is .Array(alone) && !alone.is_empty() { return alone.clone() }
+    if steps_of(which, host.held(host.singleton_game_data, "LevelExperienceRamps")) is .Array(usual) { return usual.clone() }
+    []
+}
+
+/// @derived ShooterGame.pdb UPrimalCharacterStatusComponent::IsAtMaxLevel, HasExperienceForLevelUp, IsAtMaxExperience, CanGainLevel
+/// @derived ShooterGame.pdb UPrimalCharacterStatusComponent::GetExperienceRequiredForPreviousLevelUp, GetExperienceRequiredForNextLevelUp
+/// @runs UPrimalCharacterStatusComponent::BPModifyMaxLevel UPrimalCharacterStatusComponent::BPModifyMaxExperiencePoints
+priv fn ArkNativeHost.level_answer(mut host: ArkNativeHost, id: ObjectId, lower: str) -> Option<Option<Value>> {
+    let gained = host.held(id, "ExtraCharacterLevel").as_i32()
+    if lower == "getexperiencerequiredforpreviouslevelup" && gained == 0i32 { return .Some(.Some(.Float(0.0f32))) }
+    let levels = lower == "hasexperienceforlevelup" || lower == "isatmaxexperience"
+    if levels && !(host.held(id, "bAllowLevelUps") is .None) && !host.held_flag(id, "bAllowLevelUps") { return .Some(.Some(.Bool(lower == "isatmaxexperience"))) }
+    let steps = host.level_steps(id)
+    if steps.is_empty() { return .None }
+    let most = steps.len().to_i32()
+    if host.held_flag(id, "bUseBPModifyMaxLevel") { most = (host.raise(id, "BPModifyMaxLevel", [.Int(most)]) ?? .Int(0i32)).as_i32() }
+    let grown = most <= gained
+    let next = step_at(steps, if grown { most - 1i32 } else { gained })
+    let has = host.held_num(id, "ExperiencePoints")
+    let answer: Value = match lower {
+        "isatmaxlevel" => .Bool(grown)
+        "getexperiencerequiredforpreviouslevelup" => .Float(step_at(steps, gained - 1i32))
+        "getexperiencerequiredfornextlevelup" => .Float(next)
+        "hasexperienceforlevelup" => .Bool(!grown && next <= has && host.may_gain(id))
+        "isatmaxexperience" => {
+            if grown { return .Some(.Some(.Bool(true))) }
+            let who = (host.try_native(id, "GetOwner", []) ?? Value.None).as_object() ?? return .Some(.Some(.Bool(false)))
+            let top = steps[steps.len() - 1u64].as_f32()
+            if host.is_a(who, "PrimalDinoCharacter") { top = if host.held_num(who, "OverrideDinoMaxExperiencePoints") > 0.0f32 { host.held_num(who, "OverrideDinoMaxExperiencePoints") } else { host.held_num(id, "MaxExperiencePoints") } }
+            .Bool((host.raise(id, "BPModifyMaxExperiencePoints", [.Float(top)]) ?? .Float(top)).as_f32() <= has)
+        }
+        _ => return .None
+    }
+    .Some(.Some(answer))
+}
+
+/// A tame past the most this server lets live gains nothing more.
+/// @derived ShooterGame.pdb UPrimalCharacterStatusComponent::CanGainLevel DestroyTamesOverLevelClamp
+priv fn ArkNativeHost.may_gain(mut host: ArkNativeHost, id: ObjectId) -> bool {
+    let clamp = host.held(host.singleton_game_state, "DestroyTamesOverLevelClamp").as_i32()
+    if clamp <= 0i32 { return true }
+    let who = (host.try_native(id, "GetOwner", []) ?? Value.None).as_object() ?? return true
+    if !host.is_a(who, "PrimalDinoCharacter") || host.held(who, "TargetingTeam").as_i32() < 50000i32 { return true }
+    let level = (host.try_native(id, "GetCharacterLevel", []) ?? .Int(0i32)).as_i32()
+    level < clamp + host.held(who, "DestroyTamesOverLevelClampOffset").as_i32() || (host.try_native(who, "IsMissionDino", []) ?? .Bool(false)).as_bool()
+}
+
+/// Whether a part's bounds, so many times as large, hold a point: within its ball first, then within its box.
+/// @derived ShooterGame.pdb UVictoryCore::ComponentBoundsEncompassesPoint
+priv fn ArkNativeHost.bounds_hold(mut host: ArkNativeHost, args: Vec<Value>) -> bool {
+    if arg_at(args, 0).as_object().is_none() { return false }
+    let out: Vec<Value> = [arg_at(args, 0), .Vector(Vec3.zero()), .Vector(Vec3.zero()), .Float(0.0f32)]
+    let _ = host.call_native(.None, .None, "GetComponentBounds", mut out) catch { _ => return false }
+    let by = arg_at(args, 2).as_f32()
+    if std.f32.abs(by - 1.0f32) < 0.00000001f32 { by = 1.0f32 }
+    let (at, half, p) = (out[1].as_vector(), out[2].as_vector(), arg_at(args, 1).as_vector())
+    let (x, y, z) = (p.x - at.x, p.y - at.y, p.z - at.z)
+    if std.f32.sqrt(x * x + y * y + z * z) > out[3].as_f32() * by { return false }
+    std.f32.abs(x) <= half.x * by && std.f32.abs(y) <= half.y * by && std.f32.abs(z) <= half.z * by
+}

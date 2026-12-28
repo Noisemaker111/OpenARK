@@ -27,7 +27,8 @@ fn call_decision_answer(mut host: ArkNativeHost, target: Option<ObjectId>, lower
     // @derived ShooterGame.pdb APrimalBotAIController::TimeSinceGivenAttackPriority LastTimeGivenAttackPriority
     if lower == "timesincegivenattackpriority" && host.is_a(id, "PrimalBotAIController") {
         let world = host.engine_ask(id, "Actor", "GetWorld", [])
-        return .Some(.Some(host.engine_ask(id, "VictoryCore", "TimeSince_Network", [world, .Double(host.held_time(id, "LastTimeGivenAttackPriority"))])))
+        let since: Vec<Value> = [world, .Double(host.held_time(id, "LastTimeGivenAttackPriority"))]
+        return .Some(host.call_native(.None, .Some("VictoryCore"), "TimeSince_Network", mut since) catch { _ => return .None })
     }
     .None
 }
