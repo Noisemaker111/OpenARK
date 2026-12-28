@@ -105,7 +105,21 @@ fn AskedContent.answer(mut c: AskedContent, function: str, q: StockAnswer) -> Ve
     }
     if function.starts_with("UPrimalItem::") {
         let class = c.book.find(c.roots, q.subject)
-        return item_setup_answer(function, q, c.book.classes[class])
+        // `on:<map>:<item>` is this skin on that item, `map:<map>:<item>` what that map makes of the item with this look.
+        let how = q.inputs[0].split(":")
+        if how.len() == 3u64 {
+            let host = c.book.find(c.roots, how[2])
+            let it = set_up_item(c.book.classes[host], false)
+            let skin = if how[0] == "on" { q.subject.clone() } else { "" }
+            let under = c.book.classes[host].clone()
+            let there = c.roots.clone()
+            there.map_name = how[1].clone()
+            let worn = c.book.worn_on(there, how[2].clone(), skin)
+            worn.dress(mut it, under, "")
+            return item_setup_answer(function, q, worn.priced_by(under), it)
+        }
+        let it = set_up_item(c.book.classes[class], how[0] == "blueprint")
+        return item_setup_answer(function, q, c.book.classes[class], it)
     }
     if function == "ANPCZoneManager::SpawnFromEntries" { return c.spawned(q) }
     let entry: Option<u64> = for i in 0..c.engrams.entries.len() { if c.engrams.entries[i].package == q.subject { break .Some(i) } } else { .None }
@@ -123,8 +137,7 @@ fn AskedContent.answer(mut c: AskedContent, function: str, q: StockAnswer) -> Ve
 }
 
 /// What the server answers about an item set up from class `c`.
-priv fn item_setup_answer(function: str, q: StockAnswer, c: ClassSettings) -> Vec<f32> {
-    let it = set_up_item(c, q.inputs[0] == "blueprint")
+priv fn item_setup_answer(function: str, q: StockAnswer, c: ClassSettings, it: ItemSetup) -> Vec<f32> {
     if function == "UPrimalItem::GetStructureToBuild" { return [text_number(it.structure)] }
     if function == "UPrimalItem::GetEngramRequirementLevel" {
         let asked = answer_int(q.inputs[0]).to_f32()

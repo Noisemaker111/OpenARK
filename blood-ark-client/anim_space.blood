@@ -1,0 +1,370 @@
+/// Animations laid out over one or two directions: how fast somebody runs, which way, where they look. Those nearest to where
+/// somebody is are seen together, each by its share, all at the same part of their length.
+/// Checked against ARK's own functions: family `spaces` (`docs/client-answers.md`).
+namespace blood_ark_client
+
+/// How the numbers of a while are taken together.
+/// @derived ShooterGame.pdb EFilterInterpolationType
+@derive(Copy, Eq, Show)
+pub enum AnimSmooth { Average, Linear, Cubic }
+
+/// One direction of a space.
+/// @derived ShooterGame.pdb FBlendParameter, FInterpolationParameter
+@derive(Copy)
+pub struct AnimAxis {
+    pub low: f32 = 0.0f32
+    pub high: f32 = 100.0f32
+    pub parts: i64 = 4i64
+    pub offset: f32 = 0.0f32
+    /// Where somebody is on it follows where they should be over so many seconds.
+    pub over_s: f32 = 0.0f32
+    pub smooth: AnimSmooth = AnimSmooth.Average
+}
+
+/// A corner of the grid: up to three animations and how much each is seen there.
+/// @derived ShooterGame.pdb FEditorElement
+@derive(Copy)
+pub struct AnimCorner {
+    pub of: [i64; 3] = [-1i64; 3]
+    pub shares: [f32; 3] = [0.0f32; 3]
+}
+
+/// Which animations' moments come: of all that are seen, of the one that is seen most, or none.
+/// @derived ShooterGame.pdb ENotifyTriggerMode
+@derive(Copy, Eq, Show)
+pub enum AnimTells { All, MostSeen, Nobody }
+
+/// @derived ShooterGame.pdb UBlendSpaceBase, UBlendSpace, UBlendSpace1D
+pub struct AnimSpace {
+    pub path: str = ""
+    pub skeleton: str = ""
+    pub axes: Vec<AnimAxis> = [AnimAxis {}, AnimAxis {}, AnimAxis {}]
+    /// Only its first direction counts.
+    pub line: bool = false
+    /// Each animation's number in the book.
+    pub samples: Vec<Option<u64>> = []
+    pub corners: Vec<AnimCorner> = []
+    /// How much of its share an animation gains or loses in a second; none: at once.
+    pub slide: f32 = 0.0f32
+    pub tells: AnimTells = AnimTells.All
+}
+
+/// An animation of the space that is seen: how much, and at which second of it.
+/// @derived ShooterGame.pdb FBlendSampleData
+@derive(Copy)
+pub struct AnimShare {
+    pub sample: u64
+    pub share: f32
+    pub at: f32 = 0.0f32
+}
+
+/// A number that follows another a while later: a mean of what it was, the longest ago counting least.
+/// @derived ShooterGame.pdb FFIRFilterTimeBased
+pub struct AnimLater {
+    pub over_s: f32 = 0.0f32
+    pub smooth: AnimSmooth = AnimSmooth.Average
+    /// What it was, and when; a time of nothing is a free place.
+    priv was: Vec<(f32, f32)>
+    priv next: u64 = 0u64
+    priv now: f32 = 0.0f32
+}
+
+/// @derived ShooterGame.pdb FFIRFilterTimeBased::Initialize
+pub fn AnimLater.over(over_s: f32, smooth: AnimSmooth) -> AnimLater { AnimLater { over_s, smooth, was: Vec.filled(10u64, (0.0f32, 0.0f32)) } }
+
+/// @derived ShooterGame.pdb FFIRFilterTimeBased::GetFilteredData, FFIRFilterTimeBased::RefreshValidFilters, FFIRFilterTimeBased::GetSafeCurrentStackIndex
+pub fn AnimLater.follow(mut l: AnimLater, to: f32, dt: f32) -> f32 {
+    l.now += dt
+    if l.over_s <= 0.0f32 { return to }
+    for i in 0..l.was.len() {
+        let (v, at) = l.was[i]
+        if l.now - at > l.over_s { l.was[i] = (v, 0.0f32) }
+    }
+    let place = l.was.len()
+    for k in 0..l.was.len() {
+        let i = (l.next + k) % l.was.len()
+        let (_, at) = l.was[i]
+        if at <= 0.0f32 { place = i; break }
+    }
+    if place == l.was.len() { for _ in 0u64..5u64 { l.was.push((0.0f32, 0.0f32)) } }
+    l.was[place] = (to, l.now)
+    l.next = (place + 1u64) % l.was.len()
+    l.mean()
+}
+
+/// @derived ShooterGame.pdb FFIRFilterTimeBased::CalculateFilteredOutput
+@budget(max_heap_allocs: 0)
+priv fn AnimLater.mean(l: AnimLater) -> f32 {
+    let (sum, all) = (0.0f32, 0.0f32)
+    for i in 0..l.was.len() {
+        let (v, at) = l.was[i]
+        let ago = l.now - at
+        if at <= 0.0f32 || ago > l.over_s { continue }
+        let counts = match l.smooth {
+            .Average => 1.0f32
+            .Linear => 1.0f32 - ago / l.over_s
+            .Cubic => 1.0f32 - ago * ago * ago / l.over_s
+        }
+        if counts <= 0.0f32 { continue }
+        all += counts
+        sum += counts * v
+    }
+    sum / all
+}
+
+/// Where a place is on the grid, in corners.
+/// @derived ShooterGame.pdb UBlendSpaceBase::GetNormalizedBlendInput
+@budget(max_heap_allocs: 0)
+pub fn AnimAxis.on_grid(a: AnimAxis, v: f32) -> f32 {
+    let t = a.offset + v
+    let held = if t < a.low { a.low } else if t < a.high { t } else { a.high }
+    (held - a.low) / ((a.high - a.low) / a.parts.to_f32())
+}
+
+/// Which animations are seen at a place, the most seen first.
+/// @derived ShooterGame.pdb UBlendSpaceBase::GetSamplesFromBlendInput, UBlendSpace::GetGridSamplesFromBlendInput, UBlendSpace1D::GetRawSamplesFromBlendInput
+pub fn AnimSpace.near(s: AnimSpace, x: f32, y: f32) -> Vec<AnimShare> {
+    let gx = s.axes[0].on_grid(x)
+    let fx = gx - std.f32.trunc(gx)
+    let ix = std.f32.trunc(gx).to_i64()
+    let out: Vec<AnimShare> = []
+    if s.line {
+        s.corner(ix, 1.0f32 - fx, mut out)
+        s.corner(ix + 1i64, fx, mut out)
+    } else {
+        let gy = s.axes[1].on_grid(y)
+        let fy = gy - std.f32.trunc(gy)
+        let iy = std.f32.trunc(gy).to_i64()
+        let row = s.axes[1].parts + 1i64
+        s.corner(row * ix + iy, (1.0f32 - fy) * (1.0f32 - fx), mut out)
+        s.corner(row * (ix + 1i64) + iy, (1.0f32 - fy) * fx, mut out)
+        s.corner(row * ix + iy + 1i64, (1.0f32 - fx) * fy, mut out)
+        s.corner(row * (ix + 1i64) + iy + 1i64, fy * fx, mut out)
+    }
+    sort_as_ark(mut out) { a, b => b.share < a.share }
+    let all = 0.0f32
+    let kept = out.len()
+    for i in 0..out.len() {
+        if out[i].share < ANIM_WEIGHT_MIN { kept = i; break }
+        all += out[i].share
+    }
+    if kept < out.len() { out = out.slice(0u64, kept) }
+    for i in 0..out.len() { out[i].share = 1.0f32 / all * out[i].share }
+    out
+}
+
+/// @derived ShooterGame.pdb UBlendSpaceBase::GetGridSampleInternal
+priv fn AnimSpace.corner(s: AnimSpace, at: i64, share: f32, mut out: Vec<AnimShare>) {
+    if at < 0i64 || at.to_u64() >= s.corners.len() { return }
+    let c = s.corners[at.to_u64()]
+    for k in 0u64..3u64 { s.count(c.of[k], share * c.shares[k], mut out) }
+}
+
+priv fn AnimSpace.count(s: AnimSpace, of: i64, share: f32, mut out: Vec<AnimShare>) {
+    if of < 0i64 { return }
+    for i in 0..out.len() { if out[i].sample == of.to_u64() { out[i].share = share + out[i].share; return } }
+    out.push(AnimShare { sample: of.to_u64(), share: share + 0.0f32 })
+}
+
+priv fn anim_part(v: f32) -> f32 { if v < 0.0f32 { 0.0f32 } else if v < 1.0f32 { v } else { 1.0f32 } }
+
+/// How long all that is seen lasts together, each counted by its share.
+/// @derived ShooterGame.pdb UBlendSpaceBase::GetAnimationLengthFromSampleData
+pub fn AnimSpace.seconds(s: AnimSpace, book: AnimBook, seen: Vec<AnimShare>) -> f32 {
+    let out = 0.0f32
+    for i in 0..seen.len() {
+        if seen[i].sample >= s.samples.len() { continue }
+        let .Some(of) = s.samples[seen[i].sample] else { continue }
+        let rate = std.f32.abs(book.pictures[of].rate)
+        out += book.pictures[of].long / (if rate == 0.0f32 { 1.0f32 } else { rate }) * anim_part(seen[i].share)
+    }
+    out
+}
+
+/// `from` moved to `to` by no more than `most`.
+/// @derived ShooterGame.pdb FMath::FInterpConstantTo
+@budget(max_heap_allocs: 0)
+priv fn anim_towards(from: f32, to: f32, most: f32) -> f32 {
+    let gap = to - from
+    if gap * gap < 0.00000001f32 { return to }
+    let step = if gap < -most { -most } else if gap < most { gap } else { most }
+    step + from
+}
+
+/// The shares on their way from `old` to `new`; nothing when none of them is seen.
+/// @derived ShooterGame.pdb UBlendSpaceBase::InterpolateWeightOfSampleData
+pub fn AnimSpace.slid(s: AnimSpace, dt: f32, old: Vec<AnimShare>, new: Vec<AnimShare>, mut out: Vec<AnimShare>) -> bool {
+    let most = dt * s.slide
+    let all = 0.0f32
+    for i in 0..old.len() {
+        let to: Option<AnimShare> = .None
+        for k in 0..new.len() { if new[k].sample == old[i].sample { to = .Some(new[k]); break } }
+        let (share, at) = if to is .Some(t) { (anim_towards(old[i].share, t.share, most), t.at) } else { (anim_towards(old[i].share, 0.0f32, most), old[i].at) }
+        if to is .None && !(share > ANIM_WEIGHT_MIN) { continue }
+        out.push(AnimShare { sample: old[i].sample, share, at })
+        all += anim_part(share)
+    }
+    for i in 0..new.len() {
+        let there = false
+        for k in 0..out.len() { if out[k].sample == new[i].sample { there = true } }
+        if there { continue }
+        let share = anim_towards(0.0f32, new[i].share, most)
+        out.push(AnimShare { sample: new[i].sample, share, at: new[i].at })
+        all += anim_part(share)
+    }
+    all > ANIM_WEIGHT_MIN
+}
+
+/// Makes the shares one together.
+/// @derived ShooterGame.pdb UBlendSpaceBase::NormalizeSampleDataWeight
+pub fn AnimSpace.whole(s: AnimSpace, mut seen: Vec<AnimShare>) {
+    let all = 0.0f32
+    for i in 0..seen.len() { if seen[i].sample < s.samples.len() { all += anim_part(seen[i].share) } }
+    if !(all > ANIM_WEIGHT_MIN) || std.f32.abs(all - 1.0f32) <= ANIM_WEIGHT_MIN { return }
+    for i in 0..seen.len() { if seen[i].sample < s.samples.len() { seen[i].share /= all } }
+}
+
+/// Somebody who is moved by a space.
+/// @derived ShooterGame.pdb FAnimNode_BlendSpacePlayer
+pub struct PlayingSpace {
+    pub rate: f32 = 1.0f32
+    pub repeats: bool = true
+    pub seen: Vec<AnimShare> = []
+    /// How far through all is, of the whole.
+    pub at: f32 = 0.0f32
+    priv place: Vec<AnimLater> = []
+}
+
+/// @derived ShooterGame.pdb FAnimNode_BlendSpacePlayer::Initialize, UBlendSpaceBase::InitializeFilter
+pub fn PlayingSpace.of(s: AnimSpace, rate: f32, repeats: bool) -> PlayingSpace {
+    let place = s.axes.map { a => AnimLater.over(a.over_s, a.smooth) }
+    PlayingSpace { rate, repeats, at: if rate < 0.0f32 { 1.0f32 } else { 0.0f32 }, place }
+}
+
+/// `dt` seconds later, somebody being at `x`, `y`: gives the moments that came. `with`: another of its group leads, and is this far through.
+/// @derived ShooterGame.pdb UBlendSpaceBase::TickAssetPlayerInstance
+pub fn PlayingSpace.step(mut p: PlayingSpace, s: AnimSpace, book: AnimBook, dt: f32, x: f32, y: f32, with: Option<f32>) -> Vec<AnimHappens> {
+    let came: Vec<AnimHappens> = []
+    let step = dt * p.rate
+    let (px, py) = (p.place[0].follow(x, dt), p.place[1].follow(y, dt))
+    if !std.f32.is_finite(px) || !std.f32.is_finite(py) {
+        px = x
+        py = y
+    }
+    let old = p.seen.clone()
+    let new = s.near(px, py)
+    p.seen = []
+    if new.is_empty() { return came }
+    if s.slide <= 0.0f32 { p.seen = new } else {
+        let before = s.seconds(book, new)
+        let on_way: Vec<AnimShare> = []
+        if s.slid(dt, old, new, mut on_way) {
+            s.whole(mut on_way)
+            p.seen = on_way
+        } else { p.seen = new }
+        let long = s.seconds(book, p.seen)
+        if long > 0.0f32 { step *= before / long }
+    }
+    let long = s.seconds(book, p.seen)
+    let from = p.at
+    if with is .Some(t) { p.at = t } else {
+        let t = anim_time_after(from * long, step, long, p.repeats)
+        p.at = if long != 0.0f32 { t / long } else { 0.0f32 }
+    }
+    let (first, last) = (anim_part(from), anim_part(p.at))
+    let tells = with is .None && p.at != from && s.tells != AnimTells.Nobody
+    let most = 0u64
+    for i in 1..p.seen.len() { if anim_part(p.seen[most].share) < anim_part(p.seen[i].share) { most = i } }
+    for i in 0..p.seen.len() {
+        if !(p.seen[i].share > ANIM_WEIGHT_MIN) || p.seen[i].sample >= s.samples.len() { continue }
+        let .Some(of) = s.samples[p.seen[i].sample] else { continue }
+        let a = book.pictures[of]
+        let back = a.rate < 0.0f32
+        let then = a.long * (if back { 1.0f32 - first } else { first })
+        let now = a.long * (if back { 1.0f32 - last } else { last })
+        p.seen[i].at = now
+        if !tells || (s.tells == AnimTells.MostSeen && i != most) { continue }
+        let gone = now - then
+        let way = step * a.rate
+        if way * gone < 0.0f32 { gone += if way > 0.0f32 { a.long } else { -a.long } }
+        let met = a.moments_over(then, gone, p.repeats)
+        for k in 0..met.len() { came.push(AnimHappens { picture: of, moment: met[k] }) }
+    }
+    came
+}
+
+/// The pose of all that is seen.
+/// @derived ShooterGame.pdb FAnimationRuntime::GetPoseFromBlendSpace
+pub fn PlayingSpace.pose(p: PlayingSpace, s: AnimSpace, book: AnimBook, f: AnimBones, bones: [SkelBone]) -> Vec<SkelTransform> {
+    if p.seen.is_empty() { return bones_at_rest(bones) }
+    let poses: Vec<Vec<SkelTransform>> = []
+    for i in 0..p.seen.len() {
+        let of = if p.seen[i].sample < s.samples.len() { s.samples[p.seen[i].sample] } else { Option<u64>.None }
+        let .Some(k) = of else { poses.push(bones_at_rest(bones)); continue }
+        let a = book.pictures[k]
+        let time = if p.seen[i].at < 0.0f32 { 0.0f32 } else if p.seen[i].at < a.long { p.seen[i].at } else { a.long }
+        // Its animations were read with it.
+        assert f.by_path.contains(a.path)
+        poses.push(f.pose(bones, f.by_path.lookup(a.path) ?? 0u64, time, AnimHold {}))
+    }
+    let out = blend_poses(poses, p.seen.map { x => anim_part(x.share) })
+    for i in 0..out.len() { out[i] = out[i].normalized() }
+    out
+}
+
+/// The space at `path`, with all its animations.
+/// @derived ShooterGame.pdb UBlendSpaceBase::PostLoad
+pub fn AnimFiles.space(mut f: AnimFiles, path: str) -> Result<AnimSpace, str> needs { std.sys.Fs } {
+    let package = drop_object_path(path)
+    let d = match drop_dump(f.content, package) { .Ok(x) => x.clone(), .Err(e) => return .Err(e.clone()) }
+    for i in 0..d.exports.len() {
+        let kind = d.exports[i].class_name
+        let line = kind == "BlendSpace1D" || kind == "AimOffsetBlendSpace1D"
+        if !line && kind != "BlendSpace" && kind != "AimOffsetBlendSpace" { continue }
+        let props = d.exports[i].props.clone()
+        let tells = drop_text(drop_prop(props, "NotifyTriggerMode"))
+        let s = AnimSpace {
+            path: package.clone(), skeleton: drop_ref_package(drop_ref(drop_prop(props, "Skeleton"))), line,
+            slide: drop_num(drop_prop(props, "TargetWeightInterpolationSpeedPerSec"), 0.0f32),
+            tells: if tells.ends_with("HighestWeightedAnimation") { AnimTells.MostSeen } else if tells.ends_with("None") { AnimTells.Nobody } else { AnimTells.All },
+        }
+        for k in 0u64..3u64 {
+            let which = if k == 0u64 { "" } else { "[$k]" }
+            let (p, later) = (drop_inside(drop_prop(props, "BlendParameters$which")), drop_inside(drop_prop(props, "InterpolationParam$which")))
+            let how = drop_text(drop_prop(later, "InterpolationType"))
+            let plain = AnimAxis {}
+            s.axes[k] = AnimAxis {
+                low: drop_num(drop_prop(p, "Min"), plain.low), high: drop_num(drop_prop(p, "Max"), plain.high), offset: drop_num(drop_prop(p, "Offset"), plain.offset),
+                parts: drop_num(drop_prop(p, "GridNum"), 4.0f32).to_i64(), over_s: drop_num(drop_prop(later, "InterpolationTime"), 0.0f32),
+                smooth: if how == "BSIT_Linear" { AnimSmooth.Linear } else if how == "BSIT_Cubic" { AnimSmooth.Cubic } else { AnimSmooth.Average },
+            }
+        }
+        let samples = drop_items(drop_prop(props, "SampleData"))
+        for k in 0..samples.len() { s.samples.push(f.named(drop_ref(drop_prop(drop_inside(.Some(samples[k].clone())), "Animation")))) }
+        let corners = drop_items(drop_prop(props, "GridSamples"))
+        for k in 0..corners.len() {
+            let c = drop_inside(.Some(corners[k].clone()))
+            let corner = AnimCorner {}
+            for n in 0u64..3u64 {
+                let which = if n == 0u64 { "" } else { "[$n]" }
+                corner.of[n] = drop_num(drop_prop(c, "Indices$which"), -1.0f32).to_i64()
+                corner.shares[n] = drop_num(drop_prop(c, "Weights$which"), 0.0f32)
+            }
+            s.corners.push(corner)
+        }
+        return .Ok(s)
+    }
+    .Err("$package holds no blend space")
+}
+
+/// Reads how the bones of all its animations move, before it is played.
+pub fn AnimBones.space(mut f: AnimBones, book: AnimBook, s: AnimSpace) -> Result<u64, str> needs { std.sys.Fs } {
+    let n = 0u64
+    for i in 0..s.samples.len() {
+        let .Some(of) = s.samples[i] else { continue }
+        if f.sequence(book.pictures[of].path) is .Err(e) { return .Err(e.clone()) }
+        n += 1u64
+    }
+    if f.shape(s.skeleton) is .Err(e) { return .Err(e.clone()) }
+    .Ok(n)
+}

@@ -313,7 +313,7 @@ priv fn ArkServer.saved_sleeper_weapon(mut srv: ArkServer, save: ArkSave, index:
     let kind = if ws_read_obj_index(save, save.objects[row], "AssociatedPrimalItem").is_some() {
         let .Some(slot) = srv.held_slot(ai) else { return .None }
         let held = srv.inventories[ai].items[slot].kind
-        if srv.held_weapon(held) is .Some(i) { package = srv.held.weapons[i].package.clone() }
+        if srv.held_weapon(held, srv.inventories[ai].items[slot].skin) is .Some(i) { package = srv.held.weapons[i].package.clone() }
         held
     } else if save.name_is(save.objects[row].class_name, "WeapFists_C") { ITEM_NONE } else { return .None }
     let class = srv.metadata[ai].class_name.clone()
@@ -328,7 +328,7 @@ priv fn ArkServer.saved_sleeper_weapon(mut srv: ArkServer, save: ArkSave, index:
     let on_mesh = lay.back(Vec3.new(w.x, w.y, w.z).sub(spot))
     if lay.x.dot(stood.x) > UPRIGHT_COS && lay.z.dot(stood.z) > UPRIGHT_COS { on_mesh.z += PAWN_MESH_DROP }
     let turned = root.of_turn(grip)
-    let archetype = srv.ranged_archetype(ai, kind) ?? srv.held_archetype(kind) ?? srv.stock_guids.weapon_archetype_for_item_kind(kind)
+    let archetype = srv.skin_archetype(ai, kind) ?? srv.ranged_archetype(ai, kind) ?? srv.held_archetype(kind) ?? srv.stock_guids.weapon_archetype_for_item_kind(kind)
     let clip_shown = if srv.held_slot(ai) is .Some(slot) && srv.loaded_profile(ai, slot) is .Some(p) {
         read_cooked_class_bool(srv.dino_registry.roots, srv.ranged.profiles[p].weapon_package, "bReplicateCurrentAmmoInClipToNonOwners") ?? false
     } else { false }

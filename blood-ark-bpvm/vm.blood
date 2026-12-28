@@ -877,11 +877,27 @@ priv fn starts_with(host: MemoryHost, key: str) -> Vec<PropertyEntry> {
         idx -= 1
         if host.classes.get_view(chain[idx]) is .Some(def) {
             for j in 0..def.defaults.len() {
-                set_prop_in_vec(mut props, def.defaults[j].name, def.defaults[j].val.clone())
+                let d = def.defaults[j]
+                let over = match get_prop_in_vec(props, d.name) { .Some(under) => laid_over(under, d.val), .None => d.val.clone() }
+                set_prop_in_vec(mut props, d.name, move over)
             }
         }
     }
     props
+}
+
+/// What a class holds for a value its parent has too. A Blueprint writes only the fields of a struct it changes.
+/// @derived UE4.5 UStructProperty::SerializeItem with the parent's struct as its defaults
+priv fn laid_over(under: Value, own: Value) -> Value {
+    let .Struct { type_name: _, fields: had } = under else { return own.clone() }
+    let .Struct { type_name, fields: given } = own else { return own.clone() }
+    let out = had.clone()
+    for i in 0..given.len() {
+        let g = given[i]
+        let at: Option<u64> = for k in 0..out.len() { if eq_ignore_ascii_case(out[k].name, g.name) { break .Some(k) } } else { .None }
+        if at is .Some(k) { out[k].val = laid_over(had[k].val, g.val) } else { out.push(g.clone()) }
+    }
+    .Struct { type_name: type_name.clone(), fields: move out }
 }
 
 pub fn MemoryHost.spawn_object(mut host: MemoryHost, name: str, class_name: str) -> ObjectId {
@@ -970,6 +986,8 @@ pub fn MemoryHost.get_default_property(host: MemoryHost, obj: ObjectId, prop: st
     }
     let cur: Option<str> = .Some(ascii_lower(inst.class_name))
     let depth: u64 = 0
+    // The fields of a struct that a class leaves out are its parent's.
+    let own: Option<Value> = .None
     while cur is .Some(c) && depth < 64 {
         depth += 1
         let found: Option<Value> = if host.classes.get_view(c) is .Some(def) {
@@ -978,12 +996,13 @@ pub fn MemoryHost.get_default_property(host: MemoryHost, obj: ObjectId, prop: st
             break
         }
         if found is .Some(v) {
-            return v
+            own = .Some(match own { .Some(o) => laid_over(v, o), .None => v.clone() })
+            if !(v is .Struct { .. }) { break }
         }
         let next_c = class_super_lower(host, c)
         cur = move next_c
     }
-    .None
+    own ?? .None
 }
 
 pub fn MemoryHost.class_is_child_of(host: MemoryHost, class_name: str, parent_class: str) -> bool {

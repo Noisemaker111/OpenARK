@@ -42,8 +42,9 @@ fn WeaponScripts.none() -> WeaponScripts { WeaponScripts { live: Vec.new<WeaponS
 /// @derived ShooterGameServer.pdb UPrimalItem::WeaponTemplate, AmmoSupportDragOntoWeaponItemWeaponTemplate
 priv fn ArkServer.wielded_package(mut srv: ArkServer, ai: u64, slot: u64) -> str needs { std.sys.Fs } {
     let item = srv.inventories[ai].items[slot]
+    if srv.weapon_of_skin(item.kind, item.skin, item.clip.ammo_kind) is .Some(package) { return package }
     if is_ranged_kind(item.kind) && srv.ranged_profile(item.kind, item.clip.ammo_kind) is .Some(p) { return srv.ranged.profiles[p].weapon_package.clone() }
-    match srv.held_weapon(item.kind) { .Some(i) => srv.held.weapons[i].package.clone(), .None => "" }
+    match srv.held_weapon(item.kind, item.skin) { .Some(i) => srv.held.weapons[i].package.clone(), .None => "" }
 }
 
 /// Loads a weapon class's scripts once, and says what they have to say.

@@ -72,7 +72,7 @@ jobs:
           bash tools/mod-check.sh
   checks:
     runs-on: ubuntu-24.04
-    timeout-minutes: 3
+    timeout-minutes: 5 # a server change takes 2 to 3 minutes, most of it building
     steps:
       - id: changed
         # A change to none of these leaves the Blood tests as they came out on trunk. No answer, or more files than GitHub lists, runs them.

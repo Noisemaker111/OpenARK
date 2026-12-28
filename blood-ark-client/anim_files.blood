@@ -113,7 +113,7 @@ priv fn AnimFiles.montage_of(mut f: AnimFiles, mut p: AnimPicture, props: Vec<Dr
 }
 
 /// The animation a piece names; one that cannot be read is written down in `missing`.
-priv fn AnimFiles.named(mut f: AnimFiles, reference: str) -> Option<u64> needs { std.sys.Fs } {
+fn AnimFiles.named(mut f: AnimFiles, reference: str) -> Option<u64> needs { std.sys.Fs } {
     if reference.is_empty() || reference == "None" { return .None }
     let path = drop_ref_package(reference)
     match f.animation(path) {
