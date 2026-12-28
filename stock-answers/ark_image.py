@@ -963,7 +963,13 @@ class Ark:
         start = self.sorted[bisect.bisect_right(self.sorted, rva) - 1]
         name = self.names[start]
         guard = name.endswith("`local static guard'")
-        for at in () if guard else (e.address, BASE + start):
+        kind = next(((size, mangled) for r, size, k, mangled in self.by_name[name] if r == start and k == "data"), None)
+        # The nearest preceding symbol may belong to a different global.
+        # Only run its initializer if the read falls inside the PDB extent.
+        candidates = [e.address]
+        if kind and start < rva < start + kind[0]:
+            candidates.append(BASE + start)
+        for at in () if guard else candidates:
             waiting = [r for r in self.initialisers.get(at, []) if r not in self.initialised]
             if waiting:
                 self.initialised.update(waiting)
@@ -983,7 +989,6 @@ class Ark:
         if self._sets_it_alone(e.pc, rva):
             self.write(e.address, bytes(4 if rva % 4 == 0 else 1))
             return
-        kind = next(((size, mangled) for r, size, k, mangled in self.by_name[name] if r == start and k == "data"), None)
         if kind and rva < start + kind[0] and (name in STARTS_ZERO or kind[1].endswith("B") or re.fullmatch(r"\$S\d+", name)):
             self.write(BASE + start, bytes(kind[0]))
             return
@@ -1058,7 +1063,7 @@ class Ark:
             return True
         return bool(re.match(r"(mov (e\w+), dword ptr \[rip [^;]*; )?((?:mov|xorps|xor) [^;]*; )?(and e\w+, (\d|0x\d0) ; test e|test [^;]*, (1|2|4|8|0x\d0) ; jn?e )", text))
 
-    def _call(self, address, args, returns):
+    def _call(self, address, args, returns, *, require_return=False):
         uc = self.uc
         self.calls += 1
         if self.running:
@@ -1085,6 +1090,11 @@ class Ark:
         self.running += 1
         try:
             uc.emu_start(address, end, count=0)
+            # Some setup calls intentionally stop at a breakpoint. A completed
+            # x64 question must instead have popped its actual return address.
+            if require_return and not self.why and (uc.reg_read(X.UC_X86_REG_RIP) != end
+                                                    or uc.reg_read(X.UC_X86_REG_RSP) != rsp+8):
+                raise Unanswered("stopped before returning at " + self.where())
             single, value = uc.reg_read(XMM[0]) & 0xFFFFFFFF, uc.reg_read(X.UC_X86_REG_RAX)
         except U.UcError as e:
             self.why = self.why or Unanswered(f"{e} at {self.where()}")

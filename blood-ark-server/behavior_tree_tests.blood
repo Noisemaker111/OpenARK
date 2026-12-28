@@ -24,7 +24,7 @@ impl BtHost for Told {
         if notice is .Ends(result) { h.finished.push(result) }
     }
     fn roll(mut h: Told) -> f32 { 0.5f32 }
-    fn key_set(mut h: Told, key: str) -> bool { h.keys.contains(key) }
+    fn key_value(mut h: Told, key: str) -> Option<blood_ark_bpvm.Value> { .Some(.Bool(h.keys.contains(key))) }
     fn key_float(mut h: Told, key: str) -> f32 { (h.keys.lookup(key) ?? 0u64).to_u32().to_f32() }
     fn key_stamp(mut h: Told, key: str) -> u64 { h.keys.lookup(key) ?? std.u64.MAX }
     fn take_resets(mut h: Told, tree: BehaviorTree) -> Vec<u64> { [] }
@@ -188,4 +188,15 @@ test "nested parallel waits keep separate timers and reject a subtree as their m
     run.tick(tree, mut host, 0.25f32)
     assert(host.log.is_empty())
     assert(run.path.is_empty())
+}
+
+test "blackboard decorators use the selected type's comparison and invalid vector" {
+    assert(bt_compare_key(.Bool(false), 1u8, 0i32, 0.0f32))
+    assert(!bt_compare_key(.Object(.None), 0u8, 0i32, 0.0f32))
+    assert(bt_compare_key(.Byte(255u8), 4u8, 127i32, 0.0f32))
+    assert(bt_compare_key(.Int(16777217i32), 1u8, 16777216i32, 0.0f32))
+    assert(bt_compare_key(.Float(-2.5f32), 3u8, 0i32, -2.5f32))
+    assert(!bt_compare_key(.Float(0.1f32), 5u8, 0i32, 0.2f32))
+    assert(bt_compare_key(.Vector(blood_ark_bpvm.Vec3.zero()), 0u8, 0i32, 0.0f32))
+    assert(!bt_compare_key(.Vector(blood_ark_bpvm.invalid_ai_location()), 0u8, 0i32, 0.0f32))
 }
