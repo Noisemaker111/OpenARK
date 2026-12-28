@@ -138,10 +138,10 @@ class World:
         if not hasattr(self, "_creatures"):
             packages = sorted("/Game/" + str(p.relative_to(CONTENT))[:-7] for p in CONTENT.rglob("*_Character_BP*.uasset"))
             self.cooked.read(packages)
-            self.cooked.read([self.cooked.part(p, "CharacterStatusComponent")[0] for p in packages])
+            self.cooked.read([found for p in packages for found, _ in self.cooked.status_built(p)])
             names = {}
             for p in packages:
-                if self.cooked.native(p) == "PrimalDinoCharacter" and self.cooked.part(p, "CharacterStatusComponent")[0]:
+                if self.cooked.native(p) == "PrimalDinoCharacter" and self.cooked.status_part(p)[0]:
                     names.setdefault(p.rsplit("/", 1)[1], p)
             self._creatures = list(names.values())
         return self._creatures
@@ -284,7 +284,7 @@ class World:
     def give_status(self, dino, package):
         """Makes a creature's status component as its class cooks it, at level 1."""
         a = self.ark
-        part, props = self.cooked.part_defaults(package, "CharacterStatusComponent")
+        part, props = self.cooked.status_part(package)
         first = self.made("UPrimalDinoStatusComponent", props)
         status = self.copy(STATUS, first)
         if part:  # One no Blueprint makes keeps the class its constructor gave it.
