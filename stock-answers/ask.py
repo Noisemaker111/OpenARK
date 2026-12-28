@@ -42,7 +42,6 @@ def ask_share(wanted, some, share, shares):
         rows = Rows(w, some, share, shares)
         FAMILIES[name][0](w, rows)
         out[name] = (rows.heads, rows.answers, rows.unanswered, time.time() - start, rows.missed, rows.functions, rows.facts)
-    w.ark.layouts.save()
     return out, w.ark.unreadable
 
 

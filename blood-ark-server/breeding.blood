@@ -405,6 +405,9 @@ priv fn ArkServer.feed_tame(mut srv: ArkServer, i: u64, troughs: Vec<u64>) needs
         if !food.no_wait {
             let s = srv.item_settings(food.kind)
             srv.note_item_use(eater_key(at), s)
+            if srv.copy_inventory(at) is .Some(inv) {
+                for k in 0..inv.items.len() { if inv.items[k].kind == food.kind { srv.tell_item_used(at, s, inv.items[k].id); break } }
+            }
         }
         if !srv.eat_one(at, food.kind) { return }
         srv.gameplay.food[i] = std.f32.min(srv.gameplay.food[i] + food.food, most)

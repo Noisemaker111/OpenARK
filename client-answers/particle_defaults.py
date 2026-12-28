@@ -111,7 +111,6 @@ const PARTICLE_CHOICES: str = """
 """
 '''
     (HERE.parent / "blood-ark-client/particle_defaults.blood").write_text(text)
-    a.layouts.save()
 
 
 main()

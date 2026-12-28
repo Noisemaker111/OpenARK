@@ -1,0 +1,47 @@
+namespace blood_ark_server
+
+@tag("game-files")
+test "starts: the actors of a map's own files, with what each has set on it" {
+    provide { std.sys.Host } {
+        let srv = lone_survivor("MapActors")
+        let roots = resolve_ark_map_roots_for_map("${srv.dino_registry.roots.content_root}/Maps", "TheIsland")
+        let levels = Vec.new<MapLevel>()
+        let all = read_map_actors(roots)
+        for l in 0..all.len() { if all[l].file.ends_with("/TheIsland.umap") { levels.push(all[l].clone()) } }
+        assert levels.len() == 1u64
+        srv.start_map_actors(srv.dino_registry.roots.clone(), levels)
+        let .Some(rt) = srv.creature_scripts.rt else { assert false; return }
+        let here = srv.creature_scripts.placed_actors
+        // The arena's manager stands where the map has it, and names the actors of its own level.
+        let (managers, scripts, named) = (0u64, 0u64, 0u64)
+        for i in 0..here.len() {
+            let class = rt.host.memory.get_class_name(here[i]) ?? ""
+            if class == "TheIsland_C" { scripts += 1u64 }
+            if class != "BossArenaManager_Dragon_C" { continue }
+            managers += 1u64
+            assert rt.host.get_actor_location(here[i]).len_sq() > 1.0f32
+            if rt.host.memory.objects.get_view(here[i].id) is .Some(o) {
+                for k in 0..o.properties.len() { if o.properties[k].val is .Object(.Some(other)) { if here.contains(other) { named += 1u64 } } }
+            }
+        }
+        assert managers == 1u64 && scripts == 1u64 && named > 0u64
+    }
+}
+
+@tag("game-files")
+test "starts: a supply crate begins once and is let go of when it is gone" {
+    provide { std.sys.Host } {
+        let srv = lone_survivor("Crates")
+        let package = "/Game/PrimalEarth/Structures/SupplyCrate_Level03_Double"
+        srv.load_crate_rules(package.clone())
+        assert srv.spawn_cooked_crate(package, 10.0f32, 20.0f32, 30.0f32, -1i32).is_some()
+        srv.step_thing_scripts()
+        let id = srv.world_events.crates[0].actor_guid.val
+        let .Some(object) = srv.creature_scripts.things.lookup(id) else { assert false; return }
+        srv.step_thing_scripts()
+        assert srv.creature_scripts.things.lookup(id) == .Some(object)
+        srv.world_events.crates[0].state = SUPPLY_STATE_EXPIRED
+        srv.step_thing_scripts()
+        assert srv.creature_scripts.things.is_empty()
+    }
+}

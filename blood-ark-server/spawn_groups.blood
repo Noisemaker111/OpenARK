@@ -1,0 +1,78 @@
+/// The group a spawn zone brings: which entry of its list, who of it comes, where each stands, at what level and as what.
+namespace blood_ark_server
+
+/// One creature of a group, before the ground has its say.
+pub struct GroupMember {
+    /// Its place in the entry's `NPCsToSpawn`.
+    pub k: u64
+    /// Where it stands, from the place the zone found.
+    pub offset: Vec3
+    pub level: SpawnLevel
+    /// The entry's own row (`NPCRandomSpawnClassWeights`) that changes it, and which of that row's classes it becomes.
+    pub becomes: Option<(u64, u64)>
+}
+
+/// The entry to bring: one by weight, and another while a class of it already fills its share of the zone.
+/// `there` is how many of each limited class the zone counts.
+/// @derived ShooterGameServer.pdb ANPCZoneManager::SpawnFromEntries (0x003b2250) 50 tries, a refused entry's weight becomes 0; ANPCZoneManager::IsValidNPCEntry (0x003b0970) RoundToInt(UseDesiredNumberOfNPC * MaxPercentageOfDesiredNumToAllow), at least 1
+pub fn SpawnContainer.pick_entry(c: SpawnContainer, wanted: u32, there: Vec<u64>, mut w: WildSpawner) -> Option<u64> {
+    let weights = Vec.new<f32>()
+    for i in 0..c.entries.len() { weights.push(c.entries[i].weight) }
+    let pick: Option<u64> = .None
+    for _ in 0..50 {
+        pick = weighted_place(weights, w.rand().to_f32() * 3.051851e-5f32)
+        let .Some(e) = pick else { return .None }
+        let full = for l in 0..c.entries[e].limits.len() {
+            let limit = c.entries[e].limits[l]
+            let room = std.f32.floor(wanted.to_f32() * c.limits[limit].1 + 0.5f32)
+            if limit < there.len() && there[limit].to_f32() >= f32_max(room, 1.0f32) { break true }
+        } else { false }
+        if !full { return pick }
+        weights[e] = 0.0f32
+    }
+    pick
+}
+
+/// Who of entry `e` comes. The dice are thrown in ARK's order.
+/// @derived ShooterGameServer.pdb ANPCZoneManager::SpawnFromEntries (0x003b2250) (rand * 2 - 1) * 180, NPCsToSpawnPercentageChance (0.5 for one a list leaves out, no throw without a list), RandGroupSpawnOffsetZMin, RandGroupSpawnOffsetZMax, GroupSpawnOffset
+pub fn SpawnContainer.group(c: SpawnContainer, e: u64, zone_forced: i32, zone_scale: f32, difficulty: f32, mut w: WildSpawner) -> Vec<GroupMember> {
+    let out = Vec.new<GroupMember>()
+    let entry = c.entries[e]
+    let turn = (w.roll() * 2.0f32 - 1.0f32) * 180.0f32 * 0.017453292f32
+    let (cos, sin) = (std.f32.cos(turn), std.f32.sin(turn))
+    for k in 0..entry.classes.len() {
+        if !entry.chances.is_empty() {
+            let chance = if k < entry.chances.len() { entry.chances[k] } else { 0.5f32 }
+            if w.roll() >= chance { continue }
+        }
+        let level = entry.levels.for_member(mut w, k, zone_forced, zone_scale, difficulty)
+        let by = if k < entry.offsets.len() { entry.offsets[k] } else { Vec3.zero() }
+        let lift = entry.lift.0 + (entry.lift.1 - entry.lift.0) * w.roll()
+        let offset = Vec3.new(entry.offset.x + (by.x * cos - by.y * sin), entry.offset.y + (by.x * sin + by.y * cos), entry.offset.z + lift + by.z)
+        let becomes: Option<(u64, u64)> = .None
+        if k < entry.lines.len() && row_for(entry.swaps, entry.lines[k], .None) is .Some(r) {
+            if weighted_place(entry.swaps[r].weights, w.rand().to_f32() * 3.051851e-5f32) is .Some(to) { becomes = .Some((r, to)) }
+        }
+        out.push(GroupMember { k, offset, level, becomes })
+    }
+    out
+}
+
+/// The first row that is about a class: `line` is it and its parents, in small letters.
+/// @derived ShooterGameServer.pdb APrimalWorldSettings::GetNPCRandomSpawnClass (0x00addd30) FromClass, bExactMatch, ActiveEvent
+pub fn row_for(rows: Vec<SwapRow>, line: Vec<str>, season: Option<str>) -> Option<u64> {
+    for r in 0..rows.len() {
+        if season is .Some(now) { if rows[r].event != "None" && rows[r].event != now { continue } }
+        let from = ascii_lower_str(rows[r].from)
+        if !line.is_empty() && (line[0] == from || !rows[r].exact && line.contains(from)) { return .Some(r) }
+    }
+    .None
+}
+
+/// A creature class and its parents by name, in small letters.
+fn class_line(roots: ArkMapRoots, package: str) -> Vec<str> needs { std.sys.Fs } {
+    let out = Vec.new<str>()
+    let line = blueprint_line(roots, package)
+    for i in 0..line.len() { out.push(ascii_lower_str(class_name_of(line[i]))) }
+    out
+}

@@ -24,7 +24,7 @@ steam() { # <windows|linux> <folder>: the files $want lists, from the free serve
 content() { # what is asked about, by name in the answers, with the game's own data and what it is made from
   [ -z "${ARK_CONTENT:-}" ] || return 0
   grep -ohE '^& [^[:space:]]+[[:space:]]/Game/[^[:space:]]+' stock-answers/answers/*.tsv | sed -E 's#^.*[[:space:]]/Game/(.*)$#ShooterGame/Content/\1.uasset#' | sort -u >"$want"
-  printf '%s\n' ShooterGame/Content/PrimalEarth/CoreBlueprints/{BASE_,COREMEDIA_,}PrimalGameData_BP.uasset 'regex:^ShooterGame/Content/(?!Mods/).*/(Base)?(EngramEntry|DinoColorSet|PrimalItem)[^/]*\.uasset$' \
+  printf '%s\n' 'regex:^ShooterGame/Content/PrimalEarth/CoreBlueprints/[A-Z_]*PrimalGameData(_BP)?\.uasset$' 'regex:^ShooterGame/Content/(?!Mods/).*/(Base)?(EngramEntry|DinoColorSet|PrimalItem)[^/]*\.uasset$' 'regex:^ShooterGame/Content/.*(Character|Char_BP|SpawnEntries|ColorSet|Wyvern|Bear)[^/]*\.uasset$' 'regex:^ShooterGame/Content/Mods/[A-Za-z].*Dinos/.*\.uasset$' \
     'regex:^ShooterGame/Content/Genesis2?/(Missions|CoreBlueprints/LootSets)/(.*/)?[^/]*(Mission|Module|Loot)[^/]*\.uasset$' >>"$want"
   cmp -s "$want" "$cache/content/.asked" && return 0
   steam linux "$cache/content"
@@ -49,7 +49,7 @@ if [ "${1:-}" = ask ]; then
   fi
   if [ -z "${ARK_CONTENT:-}" ] && [ ! -e "$cache/content/.whole" ]; then
     printf '%s\n' 'regex:^ShooterGame/Content/(?!Mods/).*(Character_BP|Engram|ColorSet|SpawnEntries|TradeOption|DinoEntry|ItemSet|SupplyCrate|StatusComponent|PrimalItem|PrimalGameData|DmgType|Proj|Weap|Buff|GameMode|Inventory|Settings|Dino|AIController|AIState|Library|Hazard).*\.uasset$' \
-      'regex:^ShooterGame/Content/PrimalEarth/CoreBlueprints/.*\.uasset$' 'regex:.*/P_Chupa_unburrow_debris\.uasset$' >"$want"
+      'regex:^ShooterGame/Content/PrimalEarth/CoreBlueprints/.*\.uasset$' 'regex:^ShooterGame/Content/Mods/[A-Za-z].*(Character_BP|Dino|Spawn|Wyvern|Bear|PrimalItem|ColorSet).*\.uasset$' 'regex:.*/P_Chupa_unburrow_debris\.uasset$' >"$want"
     steam linux "$cache/content"
     # A structure's file is known by the item that builds it, and a parent's by its child.
     while "$venv/bin/python" stock-answers/missing.py >"$want" && grep -q . "$want" && ! cmp -s "$want" "$want.before"; do

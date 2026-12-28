@@ -374,6 +374,18 @@ priv fn cmd_in_memory(files: Vec<str>) -> u8 needs { std.sys.Fs, std.sys.Stdio }
     if failed { 1u8 } else { 0u8 }
 }
 
+/// A verdict a script, from each file of questions.
+priv fn cmd_script_answers(args: Vec<str>) -> u8 needs { std.sys.Fs, std.sys.Stdio } {
+    for i in 2..args.len() {
+        let lines = compare_scripts(args[1], args[i]) catch {
+            std.sys.IoError { .. } => { write_line("FAIL: could not read ${args[i]}"); return 1u8 }
+            std.Malformed { .. } => { write_line("FAIL: ${args[i]} is no text"); return 1u8 }
+        }
+        for k in 0..lines.len() { write_line(lines[k]) }
+    }
+    0u8
+}
+
 priv fn cmd_inspect(uasset: str) -> u8 needs { std.sys.Fs, std.sys.Stdio } {
     let raw = try {
         std.sys.Fs.read(uasset)?
@@ -1329,6 +1341,15 @@ pub fn main() -> u8 {
         }
         if sub == "in-memory" && args.len() >= 2 {
             return cmd_in_memory(args)
+        }
+        if sub == "script-answers" && args.len() >= 3 {
+            return cmd_script_answers(args)
+        }
+        if sub == "script-verdicts" && args.len() == 2 {
+            let text = std.sys.Fs.read_text(args[1]) catch { std.sys.IoError { .. } => "", std.Malformed { .. } => "" }
+            let lines = sum_of_verdicts(text)
+            for i in 0..lines.len() { write_line(lines[i]) }
+            return 0u8
         }
         if sub == "inspect" && args.len() >= 2 {
             return cmd_inspect(args[1])
