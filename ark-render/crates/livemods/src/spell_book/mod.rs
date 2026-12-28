@@ -240,6 +240,7 @@ pub fn to_wire_summary(d: &DinoSnapshot, favorite: bool, in_book: bool, tier: u8
     WireSpellSummary {
         spell_id: d.dino_key(),
         species_class: d.species_class.clone(),
+        species_path: d.species_path.clone(),
         species_name: d.species_name.clone(),
         custom_name: d.tamed_name.clone(),
         level: d.total_level(),

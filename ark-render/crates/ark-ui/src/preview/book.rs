@@ -209,7 +209,7 @@ pub fn empty_scene(list: &mut DrawList) {
 fn strip(list: &mut DrawList, m: &BookModel, acts: [(&str, BookAct); 4]) {
     let (w, h) = (list.clip_x * 0.5, list.clip_y * 0.5);
     for (i, (label, act)) in acts.into_iter().enumerate() {
-        let (x, y) = ((i % 3) as f32 * w, (i / 3) as f32 * h);
+        let (x, y) = ((i % 2) as f32 * w, (i / 2) as f32 * h);
         let mut frame = DrawList::new(list.clip_x, list.clip_y);
         let mut model = m.clone();
         model.anim_time_s += i as f32;
