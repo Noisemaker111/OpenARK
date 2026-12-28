@@ -62,7 +62,7 @@ pub fn silent_events(functions: Vec<StockFunction>, facts: FileFacts, program: P
 }
 
 /// Everything the server's own code does that has a name: the calls, the values, the timed updates and the settings.
-pub fn list_code(functions: Vec<StockFunction>, facts: FileFacts, program: ProgramFacts, senders: Senders, bases: Map<str, str>, cooked: Vec<ContentEntry>) -> Vec<Entry> {
+pub fn list_code(functions: Vec<StockFunction>, facts: FileFacts, program: ProgramFacts, senders: Senders, bases: Map<str, str>, cooked: Vec<ContentEntry>, runs: Set<str>, unrun: Set<str>) -> Vec<Entry> {
     let out = Vec.new<Entry>()
     let empty: Set<str> = Set.new()
     for i in 0..facts.empty.len() { let _ = empty.insert(facts.empty[i].clone()) }
@@ -93,7 +93,11 @@ pub fn list_code(functions: Vec<StockFunction>, facts: FileFacts, program: Progr
         if !is_engine_object(owner) { continue }
         if !is_tick(f.short()) && !program.timed.contains(f.address) { continue }
         if is_glue(f.short()) { continue }
-        if seen.insert(f.name.clone()) { out.push(Entry { kind: "timed", key: f.name.clone(), left_out: screen_reason(bases, owner) }) }
+        if seen.insert(f.name.clone()) { 
+            let why = screen_reason(bases, owner)
+            if why.is_empty() && !runs.contains(f.name) { why = "only a player's own game starts it: no code a server can run does" }
+            out.push(Entry { kind: "timed", key: f.name.clone(), left_out: move why })
+        }
     }
     let unnamed = program.unnamed.items_view()
     for i in 0..unnamed.len() { out.push(Entry { kind: "timed", key: "${unnamed[i]} (its timer)", left_out: "" }) }
@@ -102,6 +106,8 @@ pub fn list_code(functions: Vec<StockFunction>, facts: FileFacts, program: Progr
         if cooked[i].kind == "script" || !cooked[i].left_out.is_empty() { continue }
         for k in 0..cooked[i].names.len() { if settings.insert(cooked[i].names[k].clone()) { out.push(Entry { kind: "setting", key: cooked[i].names[k].clone(), left_out: "" }) } }
     }
+    let shown = unrun.items_view()
+    for i in 0..shown.len() { out.push(Entry { kind: "setting", key: shown[i].clone(), left_out: UNRUN.clone() }) }
     for i in 0..senders.console.len() { out.push(Entry { kind: "setting", key: senders.console[i].clone(), left_out: "only a PlayStation or Xbox build looks at it" }) }
     out.sort_by { a, b =>
         let x = a.order()

@@ -55,6 +55,7 @@ fn screen_classes() -> Vec<ScreenClass> {
         drawn("ULightComponent"), drawn("UReflectionCaptureComponent"), drawn("USkyLightComponent"), drawn("UWindDirectionalSourceComponent"),
         silent("UAudioComponent"), silent("AAmbientSound"), silent("ADayCycleAmbientSound"),
         ScreenClass { base: "AHUD", why: "the player's screen: made for a local player only", function: "APlayerController::SpawnDefaultHUD", proof: "Cast<ULocalPlayer>" },
+        ScreenClass { base: "UGameViewportClient", why: "the game's window: a program that is no client makes none", function: "UGameEngine::Init", proof: "if (GIsClient != false) {\n    if (this->_padding_ != 0) {" },
     ]
 }
 
@@ -249,6 +250,21 @@ fn named_by_scripts(c: Content) -> Set<str> {
     out
 }
 
+/// Every function something a server has can start by its name: a script of a thing it makes, or a player's call.
+fn started_by_name(c: Content, calls: Vec<Registered>) -> Set<str> {
+    let out: Set<str> = Set.new()
+    for i in 0..calls.len() { if (calls[i].flags & FUNC_NET_SERVER) != 0u32 { let _ = out.insert(calls[i].name.clone()) } }
+    for i in 0..c.classes.len() {
+        if !screen_reason(c.bases, c.native[i]).is_empty() { continue }
+        for k in 0..c.classes[i].scripts.len() {
+            let s = c.classes[i].scripts[k]
+            let _ = out.insert(s.name.clone())
+            for n in 0..s.names.len() { if !out.contains(s.names[n]) { let _ = out.insert(s.names[n].clone()) } }
+        }
+    }
+    out
+}
+
 fn script_reason(s: ScriptFacts, class_reason: str, native_names: Set<str>, silent: Set<str>, called: Set<str>) -> str {
     if !class_reason.is_empty() { return class_reason.clone() }
     if !s.does_something { return "its graph is empty" }
@@ -277,10 +293,15 @@ fn read_values_of(c: Content, code: Map<str, Vec<str>>, called: Set<str>, fields
     let dot = set.find(".") catch { NotFound => return .None }
     let name = set[dot + 1u64..set.len()].clone()
     if !code.contains(name) && !called.contains(name) { return .None }
-    let at = set[0u64..dot].clone()
+    field_of(c.bases, fields, set[0u64..dot].clone(), name)
+}
+
+/// `Class::Value` of the class that declares it, unless its type decides nothing on a server.
+fn field_of(bases: Map<str, str>, fields: Map<str, str>, class: str, name: str) -> Option<str> {
+    let at = class.clone()
     for _ in 0..64u64 {
         if fields.lookup("$at::$name") is .Some(ty) { return if type_reason(ty).is_empty() { .Some("$at::$name") } else { .None } }
-        at = c.bases.lookup(at) ?? return .None
+        at = bases.lookup(at) ?? return .None
     }
     .None
 }
@@ -298,7 +319,7 @@ pub fn value_names(c: Content) -> Set<str> {
     out
 }
 
-pub fn list_content(c: Content, deciders: Vec<str>, code: Map<str, Vec<str>>, fields: Map<str, str>, native_names: Set<str>, silent: Set<str>) -> Vec<ContentEntry> {
+pub fn list_content(c: Content, deciders: Vec<str>, code: Map<str, Vec<str>>, fields: Map<str, str>, native_names: Set<str>, silent: Set<str>, idle: Set<str>, mut unrun: Set<str>) -> Vec<ContentEntry> {
     let kinds = content_kinds()
     let called = named_by_scripts(c)
     let script_names: Set<str> = Set.new()
@@ -323,6 +344,10 @@ pub fn list_content(c: Content, deciders: Vec<str>, code: Map<str, Vec<str>>, fi
             let look = "$owner.${s[dot + 1u64..s.len()]}"
             let found = known.lookup(look) ?? {
                 let f = if screen_reason(c.bases, owner).is_empty() { read_values_of(c, code, called, fields, look) ?? "" } else { "" }
+                let short = s[dot + 1u64..s.len()].clone()
+                if f.is_empty() && why.is_empty() && idle.contains(short) && !called.contains(short) {
+                    if field_of(c.bases, fields, owner, short) is .Some(value) && screen_reason(c.bases, owner).is_empty() { let _ = unrun.insert(move value) }
+                }
                 known.insert(look.clone(), f.clone())
                 f
             }
