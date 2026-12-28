@@ -212,6 +212,7 @@ fn Cast.same(c: Cast, host: ArkNativeHost, t: Told, v: Value) -> Same {
         }
         .Text(s) => match v {
             .Str(x) => yes_if(x == s)
+            .Text(x) => yes_if(x.source == s)
             .None => yes_if(s.is_empty())
             _ => .No
         }
