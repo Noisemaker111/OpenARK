@@ -8,6 +8,7 @@
 //! - Renders the ground rune (`ark_ui::spell_book::rune`) under the holder's aim, relays it to
 //!   nearby players, and runs active cast/discover ground runes + `fx_timeline` emitters/sounds.
 
+mod held_mesh;
 pub mod world_fx;
 
 use self::world_fx::{ActiveCastFx, MAX_ACTIVE_CASTS, TriggeredCue, draw_active_casts, draw_aim_rune, play_spatial_sound, spawn_emitter_at_location};
@@ -200,6 +201,7 @@ fn wire_to_entry(w: &WireSpellSummary) -> SpellEntry {
 }
 
 struct State {
+    worn_book: held_mesh::Worn,
     enabled: bool,
     open: bool,
     cfg: SpellBookSettings,
@@ -231,6 +233,7 @@ impl Default for State {
     fn default() -> Self {
         Self {
             enabled: false,
+            worn_book: held_mesh::Worn::default(),
             open: false,
             cfg: SpellBookSettings::default(),
             local_override: None,
@@ -944,6 +947,9 @@ pub fn draw_on_hud(ctx: &CanvasCtx, pc: *mut c_void) {
             0
         };
         HELD_TIER.store(held_tier, Ordering::Release);
+        if held_tier > 0 {
+            held_mesh::apply(pc, &mut st.worn_book);
+        }
 
         if st.enabled {
             poll_test_rig_cmd(st, held_tier);

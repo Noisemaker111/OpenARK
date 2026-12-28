@@ -343,7 +343,7 @@ pub fn draw_aim_rune(list: &mut DrawList, aim: &WireAimRune, vp: [[f32; 4]; 4], 
     }
 }
 
-fn find_or_load_object(cls: *mut c_void, path: &str) -> *mut c_void {
+pub(super) fn find_or_load_object(cls: *mut c_void, path: &str) -> *mut c_void {
     type FindObjFn = unsafe extern "system" fn(*mut c_void, *mut c_void, *const u16, bool) -> *mut c_void;
     type LoadObjFn = unsafe extern "system" fn(
         *mut c_void,
