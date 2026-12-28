@@ -1979,6 +1979,29 @@ unsafe fn resolve_dino_weak_ptr(
     (weak[0] >= 0).then_some(weak)
 }
 
+/// Where dino `key` stands now: its middle, capsule radius and half height. `found` keeps the actor
+/// between frames so the world is searched once; `None` while this client does not have the dino.
+pub(crate) fn dino_body(pc: *mut c_void, key: u64, found: &mut Option<[i32; 2]>, hint: [f32; 3]) -> Option<([f32; 3], f32, f32)> {
+    let f = FNS.get()?;
+    let get = f.weak_get?;
+    GamePtr::<c_void>::from_ptr(pc)?;
+    if found.is_none() {
+        let world = unsafe { (f.get_world)(pc) };
+        if (world as usize) < 0x10000 {
+            return None;
+        }
+        *found = unsafe { resolve_dino_weak_ptr(f, world, (key >> 32) as u32, key as u32, hint) };
+    }
+    let mut weak = (*found)?;
+    let actor = unsafe { get(weak.as_mut_ptr().cast()) };
+    if (actor as usize) < 0x10000 {
+        return None;
+    }
+    let at = actor_location(actor).filter(|p| p.iter().all(|v| v.is_finite()))?;
+    let bounds = unsafe { read_actor_bounds(actor) };
+    Some((at, bounds.radius_uu, bounds.half_height_uu))
+}
+
 /// Reads the live fields of ONE tracked `APrimalDinoCharacter` actor in O(1) (~200 ns).
 unsafe fn refresh_single_creature_entry(
     entry: &mut LivePingEntry,

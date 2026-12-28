@@ -20,7 +20,7 @@ const SYM_DESTROY: &str = "?DestroyComponent@USceneComponent@@UEAAXXZ";
 const SYM_MOVE: &str = "?SetWorldLocationAndRotation@USceneComponent@@QEAAXVFVector@@VFRotator@@_N@Z";
 const SYM_FNAME_NEW: &str = "??0FName@@QEAA@PEB_WHW4EFindName@@@Z";
 
-const RINGS: [&str; 8] = ["Learning", "Stage1", "Stage2", "Stage3", "Stage4", "Stage5", "Impact", "Pool"];
+const RINGS: [&str; 7] = ["Stage1", "Stage2", "Stage3", "Stage4", "Stage5", "Impact", "Pool"];
 /// The `Seal::ring` of the cracks a landing leaves.
 pub const IMPACT: u8 = 6;
 /// The `Seal::ring` of the light a cast throws over the ground around it: light only, nothing cut.
@@ -38,7 +38,7 @@ const LIGHT: f32 = 4.0;
 pub struct Seal {
     /// What it belongs to; a seal keeps its decals while its key, ring, sigil and size hold.
     pub key: (u8, u64),
-    /// 0 for a dino still being learned, else the growth stage, or [`IMPACT`] or [`POOL`].
+    /// The growth stage from 1, or [`IMPACT`] or [`POOL`].
     pub ring: u8,
     pub sigil: Option<u8>,
     pub pos: [f32; 3],
@@ -170,14 +170,14 @@ impl Seals {
             keep
         });
         for seal in wanted {
-            let shape = (seal.ring.min(POOL), seal.sigil.map(|s| s % SIGILS), seal.radius_uu.round() as u32);
+            let shape = (seal.ring.clamp(1, POOL), seal.sigil.map(|s| s % SIGILS), seal.radius_uu.round() as u32);
             if self.live.get(&seal.key).is_some_and(|s| s.shape != shape)
                 && let Some(old) = self.live.remove(&seal.key)
             {
                 destroy(&old);
             }
             let spawned = self.live.entry(seal.key).or_insert_with(|| {
-                let ring = RINGS[usize::from(shape.0)];
+                let ring = RINGS[usize::from(shape.0 - 1)];
                 let mut parts = vec![(ring.to_string(), seal.radius_uu)];
                 if let Some(sigil) = shape.1 {
                     parts.push((format!("Sigil{sigil:02}"), seal.radius_uu * SIGIL_FILL));

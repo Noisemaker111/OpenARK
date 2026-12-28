@@ -332,12 +332,9 @@ pub fn on_message(arg: &str) {
                     st.discover_hud_text.clear();
                     st.discover_hud_until = None;
                 } else {
-                    st.discover_hud_text = if paused {
-                        "Discovery paused".into()
-                    } else {
-                        format!("Discovering {:.0}%", progress * 100.0)
-                    };
-                    st.discover_hud_until = Some(Instant::now() + Duration::from_secs(2));
+                    // How far along it is shows round the dino; only a stop needs words.
+                    st.discover_hud_text = if paused { "Discovery paused".into() } else { String::new() };
+                    st.discover_hud_until = paused.then(|| Instant::now() + Duration::from_secs(2));
                 }
             }
             SpellBookMsg::Fx(fx) => {
@@ -367,6 +364,7 @@ pub fn on_message(arg: &str) {
                     CastAction::DiscoverComplete => {
                         if let Some(c) = st.active_casts.iter_mut().find(|c| c.show.show_id == ev.show_id) {
                             c.show.action = CastAction::DiscoverComplete;
+                            c.paused = false;
                             c.started_ms = now;
                             c.show.duration_ms = ev.duration_ms.max(1_200);
                             c.discover_progress = None;
@@ -751,10 +749,15 @@ pub fn draw_on_hud(ctx: &CanvasCtx, pc: *mut c_void) {
         let time_s = now as f32 * 0.001;
         let mut wanted = Vec::new();
         if let Some(ref aim) = st.local_aim_rune {
-            wanted.push(aim_seal((1, 0), aim, time_s, 0.8));
+            wanted.extend(aim_seal((1, 0), aim, time_s, 0.8));
         }
         for (caster, (aim, _)) in &st.remote_aims {
-            wanted.push(aim_seal((2, *caster), aim, time_s, 0.6));
+            wanted.extend(aim_seal((2, *caster), aim, time_s, 0.6));
+        }
+        if has_pc {
+            for c in st.active_casts.iter_mut().filter(|c| matches!(c.show.action, CastAction::DiscoverStart | CastAction::DiscoverComplete)) {
+                c.body = crate::pings::dino_body(pc, c.show.dino_id, &mut c.follow, c.show.target_pos);
+            }
         }
         if !st.active_casts.is_empty() {
             let eff = st.local_override.as_ref().unwrap_or(&st.cfg);
@@ -781,9 +784,10 @@ pub fn draw_on_hud(ctx: &CanvasCtx, pc: *mut c_void) {
             let seen = |p: [f32; 3]| sight.as_ref().is_none_or(|sees| sees(p));
             // About where the held book is: ahead of and below the eye, a little right.
             let book = if has_pc { eye_basis(pc).map(|(eye, basis)| world_of(eye, basis, [34.0, 11.0, -9.0])) } else { None };
-            if let (Some(aim), Some(from)) = (&st.local_aim_rune, book) {
-                let seal = aim_seal((1, 0), aim, time_s, 1.0);
-                let color = if aim.unknown { [0.6, 0.5, 1.0] } else { seal.color.map(|v| v.powf(1.0 / 2.2)) };
+            if let (Some(aim), Some(from)) = (&st.local_aim_rune, book)
+                && let Some(seal) = aim_seal((1, 0), aim, time_s, 1.0)
+            {
+                let color = seal.color.map(|v| v.powf(1.0 / 2.2));
                 let stage = MoteStage::Aim { from };
                 draw_motes(&mut list, &Motes { stage, pos: aim.pos, radius_uu: seal.radius_uu, color, seed: 1, time_s }, vp, &seen);
             }

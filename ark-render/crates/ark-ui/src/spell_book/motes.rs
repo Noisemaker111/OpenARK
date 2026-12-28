@@ -13,8 +13,11 @@ use crate::draw_cmd::{BlendMode, DrawCmd, DrawList, TextureRef, TriVert};
 pub enum MoteStage {
     /// Waiting for the click: a slow drift off the seal and a path of motes from the book to it.
     Aim { from: [f32; 3] },
-    /// Reading a dino: embers off the seal and wisps winding into the creature, more as it goes.
-    Learn { progress: f32 },
+    /// Reading a dino: script circling its body (`pos` its middle, `height_uu` half its height),
+    /// more of it, faster and brighter the further it is.
+    Learn { progress: f32, height_uu: f32 },
+    /// Read: the script draws in, flashes and lifts away.
+    Learned { height_uu: f32 },
     /// A dino on its way: wisps wind up over the seal, then it lands (at [`LANDING_S`]).
     Arrive,
     /// A dino taken back: it comes apart into sparks that stream into the book.
@@ -121,9 +124,13 @@ impl Painter<'_> {
 
     /// Broad coloured light with no core, brightest in the middle.
     fn haze(&mut self, p: [f32; 3], size_uu: f32, color: [f32; 3], strength: f32) {
-        if !self.sees(p) {
-            return;
+        if self.sees(p) {
+            self.wash(p, size_uu, color, strength);
         }
+    }
+
+    /// [`Self::haze`] with no trace: for light that shines out of a body, which hides its own middle.
+    fn wash(&mut self, p: [f32; 3], size_uu: f32, color: [f32; 3], strength: f32) {
         let Some((s, px)) = self.project(p) else { return };
         let r = (size_uu * px).min(self.list.clip_y * MAX_SPRITE * 2.5);
         Self::disc(&mut self.light, s, r, Self::lit(color, strength), Color::rgba(0.0, 0.0, 0.0, 1.0));
@@ -225,6 +232,101 @@ impl Painter<'_> {
             let tris = self.light.into_iter().map(|t| t.map(|(at, color)| TriVert::new(at[0], at[1], 0.0, 0.0, color))).collect();
             self.list.cmds.push(DrawCmd::Triangle { tex: TextureRef::White, blend: BlendMode::Additive, tris });
         }
+    }
+}
+
+/// The strokes of eight marks of the book's script, each in a square from -1 to 1.
+const SCRIPT: [&[&[[f32; 2]]]; 8] = [
+    &[&[[-0.6, -1.0], [-0.6, 1.0], [0.7, 0.3], [-0.6, -0.2]]],
+    &[&[[0.0, -1.0], [0.0, 1.0]], &[[-0.7, 0.3], [0.0, 1.0], [0.7, 0.3]]],
+    &[&[[-0.7, 1.0], [0.7, -1.0]], &[[-0.7, -1.0], [0.7, 1.0]], &[[-0.5, 0.0], [0.5, 0.0]]],
+    &[&[[-0.6, 1.0], [0.6, 1.0], [-0.6, -1.0], [0.6, -1.0]]],
+    &[&[[0.0, 1.0], [0.7, 0.0], [0.0, -1.0], [-0.7, 0.0], [0.0, 1.0]], &[[0.0, 0.35], [0.0, -0.35]]],
+    &[&[[-0.6, -1.0], [0.0, 0.2], [0.6, -1.0]], &[[0.0, 0.2], [0.0, 1.0]]],
+    &[&[[-0.6, 0.8], [0.6, 0.8]], &[[0.0, 0.8], [-0.4, -1.0]], &[[0.0, 0.0], [0.6, -0.8]]],
+    &[&[[0.6, 1.0], [-0.6, 0.4], [0.6, -0.4], [-0.6, -1.0]]],
+];
+
+/// The most marks circling one dino.
+const MARKS: u64 = 48;
+
+/// Mark `i` standing on the round at angle `a`, `r` out from the middle and `z` above it, facing out.
+fn mark(p: &mut Painter<'_>, m: &Motes, i: u64, a: f32, r: f32, z: f32, size: f32, strength: f32) {
+    let out = [a.cos(), a.sin()];
+    let at = |[x, y]: [f32; 2]| add(m.pos, [out[0] * r - out[1] * x * size, out[1] * r + out[0] * x * size, z + y * size]);
+    let glyph = SCRIPT[(hash(m.seed, i, 61) * SCRIPT.len() as f32) as usize % SCRIPT.len()];
+    for stroke in glyph {
+        let points: Vec<_> = stroke.iter().map(|&v| at(v)).collect();
+        p.thread(&points, size * 0.12, m.color, strength);
+    }
+}
+
+/// Where mark `i` rides: its band's height and which way that band turns.
+fn band(m: &Motes, i: u64, height: f32) -> (f32, f32) {
+    let which = i % 3;
+    let z = (which as f32 - 1.0) * height * 0.6 + (hash(m.seed, i, 62) - 0.5) * height * 0.14;
+    (z, if which == 1 { -1.0 } else { 1.0 })
+}
+
+fn circling(p: &mut Painter<'_>, m: &Motes, k: f32, height: f32) {
+    let count = 6 + ((MARKS - 6) as f32 * k) as u64;
+    // Progress rises with the clock, so its square makes the round spin ever faster.
+    let spin = m.time_s * 0.5 + k * k * 11.0;
+    let size = m.radius_uu * (0.08 + 0.03 * k);
+    for i in 0..count {
+        let (z, way) = band(m, i, height);
+        // Each band fills evenly round, newcomers falling between those already there.
+        let a = (i / 3) as f32 * 2.399_963 + (i % 3) as f32 * 0.7 + way * spin;
+        let breathe = 0.85 + 0.15 * (m.time_s * 3.0 + i as f32).sin();
+        mark(p, m, i, a, m.radius_uu, z, size, (0.35 + 0.65 * k) * breathe);
+    }
+    // The bands themselves come up as the reading takes hold.
+    let lit = ease(0.25, 1.0, k);
+    for which in 0..3u64 {
+        let (z, way) = band(m, which, height);
+        for arc in 0..3 {
+            let from = way * spin * 1.4 + arc as f32 * TAU / 3.0;
+            let points: [[f32; 3]; 12] = core::array::from_fn(|n| {
+                let a = from + way * n as f32 / 11.0 * (0.4 + 1.4 * k);
+                add(m.pos, [a.cos() * m.radius_uu, a.sin() * m.radius_uu, z - size * 1.5])
+            });
+            p.thread(&points, size * 0.05, m.color, lit * 0.8);
+        }
+    }
+    if p.sees(add(m.pos, [0.0, 0.0, height * 1.3])) {
+        p.wash(m.pos, m.radius_uu * 0.9, m.color, 0.2 * k * k);
+    }
+}
+
+fn learned(p: &mut Painter<'_>, m: &Motes, height: f32) {
+    /// When the script has drawn into the creature.
+    const IN: f32 = 0.45;
+    let t = m.time_s;
+    let size = m.radius_uu * 0.11;
+    let drawn = ease(0.0, IN, t);
+    let gone = ease(IN, 1.2, t);
+    for i in 0..MARKS {
+        let (z, way) = band(m, i, height);
+        let a = (i / 3) as f32 * 2.399_963 + (i % 3) as f32 * 0.7 + way * (11.0 + t * 9.0);
+        // In to the skin, then thrown up and out.
+        let r = m.radius_uu * (1.0 - 0.3 * drawn + 0.9 * gone);
+        mark(p, m, i, a, r, z * (1.0 - 0.6 * drawn) + gone * height * 1.4, size * (1.0 - 0.3 * gone), 1.0 - gone);
+    }
+    let flash = ease(IN - 0.12, IN, t) * (1.0 - ease(IN, IN + 0.5, t));
+    if flash > 0.01 && p.sees(add(m.pos, [0.0, 0.0, height * 1.3])) {
+        p.wash(m.pos, m.radius_uu * 1.2, lerp(m.color, WHITE, 0.5), 0.9 * flash);
+    }
+    for i in 0..60u64 {
+        let age = (t - IN) / (0.5 + 0.5 * hash(m.seed, i, 63));
+        if !(0.0..1.0).contains(&age) {
+            continue;
+        }
+        let (a, rise) = (hash(m.seed, i, 64) * TAU, hash(m.seed, i, 65) * 2.0 - 0.6);
+        let at = |age: f32| {
+            let d = m.radius_uu * (0.3 + 1.6 * (1.0 - (1.0 - age) * (1.0 - age)));
+            add(m.pos, [a.cos() * d, a.sin() * d, rise * d * 0.7])
+        };
+        p.streak(at((age - 0.1).max(0.0)), at(age), 1.6, if i % 3 == 0 { WHITE } else { m.color }, 1.0 - age);
     }
 }
 
@@ -407,16 +509,8 @@ pub fn draw_motes(list: &mut DrawList, m: &Motes, vp: ViewProjection, seen: &dyn
                 p.streak(at((u - 0.04).max(0.0)), at(u), 1.4 + 2.4 * u * hash(m.seed, i, 10), m.color, fade);
             }
         }
-        MoteStage::Learn { progress } => {
-            let k = progress.clamp(0.0, 1.0);
-            embers(&mut p, m, 14 + (26.0 * k) as u64, 140.0, 0.4 + 0.5 * k);
-            let heart = add(m.pos, [0.0, 0.0, m.radius_uu * 0.45]);
-            for i in 0..(7 + (15.0 * k) as u64) {
-                let head = (t * (0.38 + 0.25 * k) + hash(m.seed, i, 21)).fract();
-                let fade = ease(0.0, 0.15, head) * (1.0 - ease(0.82, 1.0, head));
-                wisp(&mut p, |u| spiral(m, i, u, heart, 1.1, 120.0), head, 2.4, m.color, fade * (0.5 + 0.5 * k));
-            }
-        }
+        MoteStage::Learn { progress, height_uu } => circling(&mut p, m, progress.clamp(0.0, 1.0), height_uu),
+        MoteStage::Learned { height_uu } => learned(&mut p, m, height_uu),
         MoteStage::Arrive => {
             if t < LANDING_S {
                 // Gathering: ribbons wind in and up, faster and brighter until the instant of arrival.
@@ -522,8 +616,19 @@ mod tests {
     const HANDS: MoteStage = MoteStage::Hands { right: [0.0, 1.0, 0.0], up: [0.0, 0.0, 1.0], palm: [35.0, -11.0, 197.0], ahead: [1.0, 0.0, 0.0], open: 1.0, channel: 1.0, cast: 1.0, snap: Some(0.3), reading: Some([400.0, 0.0, 100.0]) };
 
     #[test]
+    fn learning_gathers_more_brighter_script_and_ends_in_nothing() {
+        let light = |stage, time_s| {
+            let list = motes(stage, time_s);
+            list.cmds.iter().map(|c| if let DrawCmd::Triangle { tris, .. } = c { tris.iter().flatten().map(|v| v.color.r + v.color.g + v.color.b).sum::<f32>() } else { 0.0 }).sum::<f32>()
+        };
+        let learn = |progress| light(MoteStage::Learn { progress, height_uu: 90.0 }, 1.0);
+        assert!(learn(0.1) * 2.0 < learn(0.5) && learn(0.5) * 1.5 < learn(1.0), "{} {} {}", learn(0.1), learn(0.5), learn(1.0));
+        assert!(light(MoteStage::Learned { height_uu: 90.0 }, 1.5) < 1.0);
+    }
+
+    #[test]
     fn every_stage_draws_and_a_seal_behind_the_eye_draws_nothing() {
-        for stage in [MoteStage::Aim { from: [60.0, 20.0, 160.0] }, MoteStage::Learn { progress: 0.5 }, MoteStage::Arrive, MoteStage::Store { into: [40.0, 0.0, 180.0] }, HANDS] {
+        for stage in [MoteStage::Aim { from: [60.0, 20.0, 160.0] }, MoteStage::Learn { progress: 0.5, height_uu: 90.0 }, MoteStage::Learned { height_uu: 90.0 }, MoteStage::Arrive, MoteStage::Store { into: [40.0, 0.0, 180.0] }, HANDS] {
             assert!(!motes(stage, 0.5).cmds.is_empty(), "{stage:?}");
         }
         let mut list = DrawList::new(1920.0, 1080.0);

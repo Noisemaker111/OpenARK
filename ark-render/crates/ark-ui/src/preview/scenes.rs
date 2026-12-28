@@ -38,6 +38,7 @@ pub const SCENES: &[Scene] = &[
     Scene { name: "dinobook-empty", about: "Dino Book with no dinos yet", w: 1920.0, h: 1080.0, build: crate::preview::book::empty_scene },
     Scene { name: "dinobook-wake", about: "Dino Book waking as it is taken in hand", w: 1920.0, h: 1080.0, build: crate::preview::book::wake_scene },
     Scene { name: "dinobook-turn", about: "Dino Book turning to the next dino", w: 1920.0, h: 1080.0, build: crate::preview::book::turn_scene },
+    Scene { name: "dinobook-learning", about: "the script circling a dino as it is learned, and the finish", w: 1920.0, h: 1080.0, build: crate::preview::book::learning_scene },
     Scene { name: "dinobook-runes", about: "Dino Book: one rune at all five stages and shiny, on the ground", w: 2400.0, h: 1600.0, build: crate::preview::book::rune_sheet },
     Scene { name: "spellbook-all-dinos", about: "All 160+ ARK dinos & variants with their Spell Book glyphs on one contact sheet", w: 1960.0, h: 1760.0, build: spellbook_all_dinos },
 ];
