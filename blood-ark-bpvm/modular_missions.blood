@@ -49,6 +49,7 @@ fn ArkNativeHost.modular_part(mut host: ArkNativeHost, id: ObjectId, lower: str,
         let .Some(p) = piece else { return .Some(.None) }
         // @runs UNewMissionModuleBase::HandleMissionDinoDied UNewMissionModuleBase::HandleMissionDinoDamaged UNewMissionModuleBase::HandleMissionStructureDestroyed UNewMissionModuleBase::HandleMissionStructureDamaged
         // @runs UNewMissionModuleBase::HandleMissionTriggerOverlapBegin UNewMissionModuleBase::HandleMissionTriggerOverlapEnd
+        // @runs UNewMissionModuleBase::HandleMissionDroppedItemPickedUp
         let _ = host.ask_mission(p, event, args.clone())
         // @derived ShooterGameServer.pdb UNewMissionModuleBase::HandleLastMissionDinoDied, HandleLastMissionStructureDestroyed, AMissionType_ModularMissionBase NumDestroyedMissionStructures
         // @runs UNewMissionModuleBase::HandleLastMissionDinoDied UNewMissionModuleBase::HandleLastMissionStructureDestroyed
