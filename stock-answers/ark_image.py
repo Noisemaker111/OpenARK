@@ -926,7 +926,9 @@ class Ark:
                 inner, (self.journal, self.began, self.kept_before) = self.journal or {}, waiting
                 if self.journal is not None:
                     for place, held in inner.items():
-                        self.journal.setdefault(place, held)
+                        # What the waiting one has seen made is not there for it to put back.
+                        if not self.began <= place[0] < self.kept_before:
+                            self.journal.setdefault(place, held)
         raise Unanswered(f"{target}: its globals never settle")
 
     def stretch(self, name, begin, end, holds):
