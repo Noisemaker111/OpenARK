@@ -51,6 +51,8 @@ pub struct StructureScripts {
     hearing: Map<u16, bool> = Map.new<u16, bool>()
     starting: Map<u16, bool> = Map.new<u16, bool>()
     begun: Set<u32> = Set.new<u32>()
+    /// Whether a kind has a script for an event, by both.
+    has: Map<str, bool> = Map.new<str, bool>()
 }
 
 /// @derived ShooterGameServer.pdb UClass::ClassReps
