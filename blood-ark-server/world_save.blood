@@ -187,6 +187,13 @@ fn ws_set_u32(mut save: ArkSave, mut idx: SavePatchIndex, obj_idx: u64, prop_nam
     ws_upsert_prop(mut save, mut idx, obj_idx, prop_name, "UInt32Property", arr_index, .None, ws_bytes_u32(v))
 }
 
+/// @derived UE4 UInt8Property tag
+fn ws_set_i8(mut save: ArkSave, mut idx: SavePatchIndex, obj_idx: u64, prop_name: str, v: i8) {
+    let value = Vec.with_capacity<u8>(1u64)
+    value.push(v.to_u8())
+    ws_upsert_prop(mut save, mut idx, obj_idx, prop_name, "Int8Property", 0i32, .None, move value)
+}
+
 /// @derived UE4 UByteProperty tag naming no enum
 fn ws_set_u8(mut save: ArkSave, mut idx: SavePatchIndex, obj_idx: u64, prop_name: str, v: u8) {
     ws_set_u8_at(mut save, mut idx, obj_idx, prop_name, 0i32, v)

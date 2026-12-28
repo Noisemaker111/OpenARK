@@ -95,6 +95,9 @@ fn ArkServer.say_of_structure(mut srv: ArkServer, si: u64, name: str, args: Vec<
     let told = 0u64
     let id = srv.structures.structures[si].structure_id
     let calls = structure_calls(fields)
+    // Other classes have a call of their own at this number.
+    // @derived ShooterGameServer.pdb APrimalStructureBearTrap::NetGotoTrapState
+    if name == "NetGotoTrapState" { calls.add_rpc(75u32, name, 0x00024CC0u32, stock_params("NewTrapState:Int8")) }
     for pi in 0..srv.peers.len() {
         if srv.peers[pi].blood_compat { continue }
         let .Some(k) = srv.piece_slot(pi, id) else { continue }
@@ -160,6 +163,7 @@ fn ArkServer.strike_structure(mut srv: ArkServer, si: u64, weapon: WeaponDamage,
     let by_creature = if by is .Some(a) { srv.actors.kind[a] != KIND_PLAYER } else { false }
     let s = srv.structure_settings(kind)
     let t = srv.settings_of(weapon.type_package)
+    if srv.trap_shrugs_off(si, s, weapon.type_package) { return 0.0f32 }
     if by.is_some() && !srv.may_hurt_structure(team, their_team, by_creature, s, t) { return 0.0f32 }
     let damage = 0.0f32
     if kind.to_u64() < srv.structure_profiles.len() && srv.structure_profiles[kind.to_u64()] is .Some(target) {

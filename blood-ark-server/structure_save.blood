@@ -10,7 +10,8 @@ pub fn sync_structures_into_save(
     mut sw: StructureWorld,
 ) -> (u64, u64) {
     let idx = SavePatchIndex.from_save(save)
-    sync_structures_into_save_indexed(mut save, mut idx, mut sw.structures, mut sw.death_bags)
+    let names = sw.loaded_names()
+    sync_structures_into_save_indexed(mut save, mut idx, mut sw.structures, mut sw.death_bags, names)
 }
 
 /// @derived ShooterGameServer.pdb AShooterGameMode::SaveWorld
@@ -19,6 +20,7 @@ pub fn sync_structures_into_save_indexed(
     mut idx: SavePatchIndex,
     mut structures: Vec<PlacedStructure>,
     mut death_bags: Vec<DeathBag>,
+    names: Map<u16, str>,
 ) -> (u64, u64) {
     let structs_synced = 0u64
     let items_synced = 0u64
@@ -33,7 +35,7 @@ pub fn sync_structures_into_save_indexed(
         let sz = structures[i].z - structures[i].lift
         let syaw = structures[i].yaw
         let spec = structure_spec(skind)
-        let cls_str = if spec.class_name.is_empty() { "PrimalStructure_C" } else { spec.class_name }
+        let cls_str = names.lookup(skind) ?? (if spec.class_name.is_empty() { "PrimalStructure_C" } else { spec.class_name })
         let obj_idx: u64 = if s_saved_idx >= 0i64 && s_saved_idx.to_u64() < save.objects.len() {
             s_saved_idx.to_u64()
         } else {
@@ -122,6 +124,8 @@ pub fn sync_structures_into_save_indexed(
         if is_pipe_class(s.kind) && (s.carries || ws_find_prop(save, save.objects[obj_idx], "bHasWater", 0i32).is_some()) {
             ws_set_bool(mut save, mut idx, obj_idx, "bHasWater", 0i32, s.carries)
         }
+        // @derived ShooterGameServer.pdb APrimalStructureBearTrap CurrentTrapState (CPF_SaveGame)
+        if s.sprung { ws_set_i8(mut save, mut idx, obj_idx, "CurrentTrapState", TRAP_CLOSED) }
         save_crop_state(mut save, mut idx, obj_idx, s.crop)
         if s.pin_code != 0i32 || ws_find_prop(save, save.objects[obj_idx], "CurrentPinCode", 0i32).is_some() {
             ws_set_i32(mut save, mut idx, obj_idx, "CurrentPinCode", 0i32, s.pin_code)
@@ -309,6 +313,7 @@ pub fn hydrate_structures_from_save(
             crop: load_crop_state(save, obj),
             new_links: Vec.new<u32>(),
             carries: ws_read_bool(save, obj, "bHasWater", 0i32) ?? false,
+            sprung: (ws_read_i64(save, obj, "CurrentTrapState", 0i32) ?? 0i64) != 0i64,
             processor: ContainerProcessState {
                 active: ws_read_bool(save, obj, "bContainerActivated", 0i32) ?? false,
                 has_fuel: ws_read_bool(save, obj, "bHasFuel", 0i32) ?? false,
