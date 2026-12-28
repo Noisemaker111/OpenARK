@@ -108,11 +108,11 @@ priv fn ArkNativeHost.turn_part(mut host: ArkNativeHost, part: ObjectId, own: Ro
 /// @derived ShooterGameServer.pdb FMatrix::Rotator
 priv fn rotator_of_axes(x: Vec3, z: Vec3) -> Rotator {
     let to = 57.295_776f32
-    let pitch = std.f32.atan2(x.z, std.f32.sqrt(x.x * x.x + x.y * x.y)) * to
-    let yaw = std.f32.atan2(x.y, x.x) * to
+    let pitch = radians_of(x.z, std.f32.sqrt(x.x * x.x + x.y * x.y)) * to
+    let yaw = radians_of(x.y, x.x) * to
     let side = rotate_vector_by_rotator(Vec3.new(0.0f32, 1.0f32, 0.0f32), Rotator.new(pitch, yaw, 0.0f32))
     let up = rotate_vector_by_rotator(Vec3.new(0.0f32, 0.0f32, 1.0f32), Rotator.new(pitch, yaw, 0.0f32))
-    Rotator.new(pitch, yaw, std.f32.atan2(z.dot(side), z.dot(up)) * to)
+    Rotator.new(pitch, yaw, radians_of(z.dot(side), z.dot(up)) * to)
 }
 
 /// `a` turned by `b` in its own frame.
@@ -244,7 +244,7 @@ priv fn ArkNativeHost.free_tool(mut host: ArkNativeHost, lower_name: str, mut ar
             let way = straight(arc.get_struct_field("StartDirection").as_vector())
             let lean = clamp_f32_safe(way.dot(straight(Vec3.new(way.x, way.y, 0.0f32))), -1.0f32, 1.0f32)
             let own = arc.get_struct_field("OverrideGravityZ").as_f32()
-            .Some(.Float(std.f32.abs(arc.get_struct_field("LaunchSpeed").as_f32() * std.f32.sin(std.f32.acos(lean)) / (if own == 0.0f32 { ARC_GRAVITY } else { own }))))
+            .Some(.Float(std.f32.abs(arc.get_struct_field("LaunchSpeed").as_f32() * single_sin(single_acos(lean)) / (if own == 0.0f32 { ARC_GRAVITY } else { own }))))
         }
         // @derived ShooterGameServer.pdb UVictoryCore::SortActorsByDistanceReturnNearest (0x0129ef00)
         "sortactorsbydistancereturnnearest" => {

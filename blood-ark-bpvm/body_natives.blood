@@ -404,7 +404,7 @@ fn call_body_thunk(mut host: ArkNativeHost, target: Option<ObjectId>, lower_name
         "setwalkablefloorz" => {
             let z = clamp_f32_safe(first.as_f32(), 0.0f32, 1.0f32)
             host.keep(id, "WalkableFloorZ", .Float(z))
-            host.keep(id, "WalkableFloorAngle", .Float(std.f32.acos(z) * 57.295_776f32))
+            host.keep(id, "WalkableFloorAngle", .Float(single_acos(z) * 57.295_776f32))
             .None
         }
         "k2_getwalkablefloorz" => .Some(.Float(host.held_num(id, "WalkableFloorZ")))

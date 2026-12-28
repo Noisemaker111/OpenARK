@@ -1111,7 +1111,9 @@ pub fn call_primal_thunk(
             .Some(.Bool(match seen { .Some(at) => host.world_time_seconds() - at.as_f64() < 6.0, .None => true }))
         }
         "getmybiomezonevolume" | "getsnapshotcomponent" | "getpassengerperseat"
-        | "gettamedfollowtarget" | "getweaponmesh" => .Some(.Object(.None))
+        | "getweaponmesh" => .Some(.Object(.None))
+        // @derived ShooterGameServer.pdb APrimalDinoCharacter::GetTamedFollowTarget TamedFollowTarget
+        "gettamedfollowtarget" => .Some(.Object(match target { .Some(id) => host.held(id, "TamedFollowTarget").as_object(), .None => .None }))
         // @derived ShooterGameServer.pdb APrimalDinoCharacter::GetTamedLandTarget TamedLandTarget
         "gettamedlandtarget" => .Some(.Object(match target { .Some(id) => host.held(id, "TamedLandTarget").as_object(), .None => .None }))
         // @derived ShooterGameServer.pdb AShooterCharacter::GetWeapon CurrentWeapon
@@ -1298,7 +1300,7 @@ pub fn call_primal_thunk(
                 let d2 = Vec3.new(d.x - origin.x, d.y - origin.y, d.z - origin.z).len_sq()
                 if d2 < best_d2 { best_d2 = d2; best = .Some(vols[i]) }
             }
-            .Some(.Object(match best { .Some(b) => .Some(b), .None => target }))
+            .Some(.Object(if host.lists_nobody { .None } else { best }))
         }
         "getoverlappingdinocharactersofteamandclass" => {
             let team = arg_at(args, 0).as_i32()

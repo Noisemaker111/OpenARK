@@ -45,7 +45,7 @@ priv fn ArkNativeHost.moves_by(host: ArkNativeHost, id: ObjectId, mode: u8) -> b
 }
 
 /// One of a creature's attacks, by its number.
-priv fn ArkNativeHost.attack_of(host: ArkNativeHost, who: ObjectId, at: i32) -> Option<Value> {
+fn ArkNativeHost.attack_of(host: ArkNativeHost, who: ObjectId, at: i32) -> Option<Value> {
     if at < 0i32 || at >= 255i32 { return .None }
     let .Array(l) = host.held(who, "AttackInfos") else { return .None }
     if at.to_u64() < l.len() { .Some(l[at.to_u64()].clone()) } else { .None }

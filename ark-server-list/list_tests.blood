@@ -161,6 +161,15 @@ test "a value a dedicated server passes by is no part of what a buff must do" {
     assert(!made[1].left_out.is_empty() && passed_reason("APrimalBuff::AOEBuffRange").is_empty())
 }
 
+test "a structure need not have what only players' games make of it: its pieces and its puff of dust" {
+    let made = [ContentEntry { kind: "structure", key: "/Game/A", native: "APrimalStructure", from: "ARK", left_out: "", names: ["APrimalTargetableActor::DestroyedMesh", "APrimalStructure::SpawnEmitter", "APrimalTargetableActor::Health"].to_vec(), is_event: false }].to_vec()
+    leave_out_passed(mut made)
+    assert(made[0].names == ["APrimalTargetableActor::Health"].to_vec() && made[0].left_out.is_empty())
+    // What a hit looks and sounds like; what a hit does to it stays.
+    assert(!passed_reason("APrimalTargetableActor::TargetableDamageFXDefaultPhysMaterial").is_empty())
+    assert(passed_reason("APrimalTargetableActor::DamageTypeAdjusters").is_empty())
+}
+
 test "which part is which decides nothing, alone or in a list" {
     assert(!type_reason("USCS_Node*").is_empty() && !type_reason("TArray<USCS_Node *,TSizedDefaultAllocator<32> >").is_empty())
     assert(type_reason("TArray<FName,TSizedDefaultAllocator<32> >").is_empty() && type_reason("float").is_empty())
