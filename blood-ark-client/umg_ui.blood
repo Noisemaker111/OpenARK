@@ -1363,8 +1363,12 @@ pub struct UmgWidgetNode {
     pub scroll: Option<UmgScrollStyle> = .None
     /// What the element asks for whatever is inside it.
     pub own_size: Option<(f32, f32)> = .None
+    /// Of a combo box: around its words and its arrow, inside its picture.
+    pub button_padding: UmgMargin = UmgMargin.zero()
     /// The package of an element that is another whole screen.
     pub screen_package: str = ""
+    /// Its asset has it in another panel too, before this one.
+    pub again: bool = false
 }
 
 /// Complete decoded cooked UMG `UWidgetBlueprint` document.
@@ -1898,6 +1902,7 @@ priv fn umg_build_widget_node_from_props(
     let entry: Option<UmgEntryStyle> = .None
     let scroll: Option<UmgScrollStyle> = .None
     let own_size: Option<(f32, f32)> = .None
+    let button_padding = UmgMargin.zero()
     let bar: Option<UmgBarStyle> = .None
     let color_and_opacity = UmgColor.white()
     let has_color_and_opacity = false
@@ -2165,6 +2170,8 @@ priv fn umg_build_widget_node_from_props(
             bar_border_pad_y = bpy
         }
     } else if cls == "ProgressBarWidget" {
+        // Its canvas is a button of the engine's own style, which asks for that button's picture.
+        own_size = .Some((UmgBrush.empty().image_w, UmgBrush.empty().image_h))
         // Exact ARK UProgressBarWidget properties (UProgressBarWidget::DrawWidget @ 0x140ceef80, ShooterGame.pdb)
         percent = props.float_opt("CurrentPercent") ?? 0.0f32
         has_shadow = props.bool_opt("bUseOutlineDropShadow") ?? true
@@ -2210,6 +2217,15 @@ priv fn umg_build_widget_node_from_props(
             color_and_opacity = sc
             has_color_and_opacity = true
         }
+    } else if cls == "ComboBoxString" {
+        text = props.text_opt("SelectedOption") ?? ""
+        content_padding = umg_margin_of(props, "ContentPadding", UmgMargin { left: 4.0f32, top: 2.0f32, right: 4.0f32, bottom: 2.0f32 })
+        let combo = umg_struct_of(umg_struct_of(props, "WidgetStyle"), "ComboButtonStyle")
+        fill_brush = umg_brush_of(combo, "DownArrowImage", umg_sized_brush(8.0f32, 8.0f32))
+        // `SComboButton` pads what is in its button by one more on the left and right.
+        button_padding = umg_margin_of(umg_struct_of(combo, "ButtonStyle"), "NormalPadding", UmgMargin.uniform(2.0f32))
+        button_padding.left += 1.0f32
+        button_padding.right += 1.0f32
     } else if cls == "CheckBox" {
         // As large as the picture of its state. The engine's own pictures are 16 by 16; one an asset writes brings its size.
         let ws = umg_struct_of(props, "WidgetStyle")
@@ -2240,10 +2256,9 @@ priv fn umg_build_widget_node_from_props(
             scale_stretch_dir = umg_parse_stretch_dir(sd)
         }
     } else if cls == "Spacer" {
-        if props.vec_opt("Size") is .Some((sx, sy, _)) {
-            spacer_w = sx
-            spacer_h = sy
-        }
+        let (sx, sy, _z) = props.vec_opt("Size") ?? (1.0f32, 1.0f32, 0.0f32)
+        spacer_w = sx
+        spacer_h = sy
     } else if cls == "WidgetSwitcher" {
         active_widget_index = (props.int_opt("ActiveWidgetIndex") ?? 0i64).to_i32()
     } else if cls == "UniformGridPanel" {
@@ -2423,6 +2438,7 @@ priv fn umg_build_widget_node_from_props(
         entry: move entry
         scroll: move scroll
         own_size
+        button_padding
     }
 }
 
@@ -2442,9 +2458,8 @@ priv fn umg_decode_widget_recursive(
     if depth > 48u32 || ex_idx >= pkg.exports.len() {
         return .None
     }
-    if !visited.insert(ex_idx) {
-        return .None
-    }
+    // An element left in a second panel's list stands in both, as ARK builds it.
+    let again = !visited.insert(ex_idx)
     let ex = pkg.exports[ex_idx]
     let cls = pkg.class_of(ex)
     let props_opt: Option<UmgProps> = try {
@@ -2472,6 +2487,7 @@ priv fn umg_decode_widget_recursive(
         props,
         mut doc.referenced_fonts,
     )
+    node.again = again
     if cls.ends_with("_C") {
         if umg_resolve_obj(pkg, ex.class_index) is .Some(c) { node.screen_package = c.package.clone() }
     }

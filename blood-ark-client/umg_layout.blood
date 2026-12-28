@@ -29,22 +29,17 @@ priv fn umg_compute_desired_size(
         return (n.brush.image_w * ui_scale, n.brush.image_h * ui_scale)
     }
     if cls == "TextBlock" || cls == "PrimalRichTextBlock" || cls == "EditableTextBox" || cls == "MultiLineEditableTextBox" {
-        if bank.asked_text_size is .Some((w, h)) {
-            let p = n.content_padding
-            return ((w + p.left + p.right) * ui_scale, (h + p.top + p.bottom) * ui_scale)
-        }
-        let key = umg_ascii_lower(n.font.font_path)
-        let sample = if !n.text.is_empty() { n.text } else { n.hint_text }
-        if bank.font_index.lookup(key) is .Some(fi) {
-            let f = bank.fonts[fi]
-            let sc = umg_compute_font_scale(f, n.font, ui_scale)
-            let w = umg_measure_text_line_px(f, sample, sc)
-            let h = f.native_line_height() * sc
-            let pad_w = (n.content_padding.left + n.content_padding.right) * ui_scale
-            let pad_h = (n.content_padding.top + n.content_padding.bottom) * ui_scale
-            return (w + pad_w, h + pad_h)
-        }
-        return (48.0f32 * ui_scale, 24.0f32 * ui_scale)
+        return umg_text_size(n, bank, ui_scale)
+    }
+    if cls == "ComboBoxString" {
+        // The chosen words beside the arrow, both in a button.
+        let (w, h) = umg_text_size(n, bank, ui_scale)
+        let arrow = 2.0f32 * UMG_COMBO_ARROW_EDGE
+        let b = n.button_padding
+        return (
+            w + (n.fill_brush.image_w + arrow + b.left + b.right) * ui_scale,
+            std.f32.max(h, (n.fill_brush.image_h + arrow) * ui_scale) + (b.top + b.bottom) * ui_scale,
+        )
     }
     if cls == "SizeBox" {
         // SBox::ComputeDesiredSize @ 0x1424cc5b0: if child is Collapsed, return (0, 0)
@@ -132,8 +127,8 @@ priv fn umg_compute_desired_size(
         let cn = doc.nodes[cid]
         if !cn.visibility.takes_layout_space() { return (0.0f32, 0.0f32) }
         let (cw, ch) = umg_compute_desired_size(doc, cid, bank, ui_scale, depth + 1u32)
-        let p = cn.slot.padding
-        return (cw + (p.left + p.right) * ui_scale, ch + (p.top + p.bottom) * ui_scale)
+        // ARK leaves the padding of the shown one's place out here, though it does set it that far in.
+        return (cw, ch)
     }
     if cls == "DataListPanel" { return umg_scroll_inside(doc, n, umg_child_sizes(doc, n, bank, ui_scale, depth), ui_scale) }
     if n.scroll is .Some(st) {
@@ -205,6 +200,31 @@ pub const UMG_EMPTY_BORDER_EDGE: f32 = 2.0f32
 /// @derived SButton::ComputeDesiredSize (ShooterGame.pdb)
 priv fn umg_inner_is_button(cls: str) -> bool {
     cls == "Button" || cls == "CustomButtonWidget" || cls == "DataListEntryButton_PrimalItem" || umg_is_entry(cls)
+}
+
+/// Around the arrow of a combo box.
+/// @derived SComboButton::Construct (ShooterGame.pdb)
+const UMG_COMBO_ARROW_EDGE: f32 = 2.0f32
+
+/// What an element's words ask for in its font, with its padding.
+/// @derived STextBlock::ComputeDesiredSize (ShooterGame.pdb)
+priv fn umg_text_size(n: UmgWidgetNode, bank: UmgAssetBank, ui_scale: f32) -> (f32, f32) {
+    if bank.asked_text_size is .Some((w, h)) {
+        let p = n.content_padding
+        return ((w + p.left + p.right) * ui_scale, (h + p.top + p.bottom) * ui_scale)
+    }
+    let key = umg_ascii_lower(n.font.font_path)
+    let sample = if !n.text.is_empty() { n.text } else { n.hint_text }
+    if bank.font_index.lookup(key) is .Some(fi) {
+        let f = bank.fonts[fi]
+        let sc = umg_compute_font_scale(f, n.font, ui_scale)
+        let w = umg_measure_text_line_px(f, sample, sc)
+        let h = f.native_line_height() * sc
+        let pad_w = (n.content_padding.left + n.content_padding.right) * ui_scale
+        let pad_h = (n.content_padding.top + n.content_padding.bottom) * ui_scale
+        return (w + pad_w, h + pad_h)
+    }
+    (48.0f32 * ui_scale, 24.0f32 * ui_scale)
 }
 
 /// What each child asks for, in order.
