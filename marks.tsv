@@ -39,6 +39,7 @@ there	animation	FAnimNode_BlendListBase::Initialize
 there	animation	FAnimNode_BlendListBase::Update
 there	animation	FAnimNode_SequencePlayer::Initialize
 there	animation	FAnimNode_SequencePlayer::Update
+there	animation	FAnimNode_Slot::Evaluate
 there	animation	FAnimNode_Slot::Update
 there	animation	FAnimNode_StateMachine::Evaluate
 there	animation	FAnimNode_StateMachine::EvaluateTransitionStandardBlend
@@ -49,14 +50,18 @@ there	animation	FAnimSegment::ConvertTrackPosToAnimPos
 there	animation	FAnimSegment::GetAnimNotifiesFromTrackPositions
 there	animation	FAnimSegment::GetLength
 there	animation	FAnimSegment::GetValidPlayRate
+there	animation	FAnimationRuntime::BlendAdditivePose
 there	animation	FAnimationRuntime::BlendPosesTogether
 there	animation	FAnimationRuntime::ConvertPoseToAdditive
 there	animation	FAnimationRuntime::ConvertPoseToMeshRotation
+there	animation	FAnimationRuntime::FillWithRefPose
+there	animation	FAnimationRuntime::GetPoseFromAnimTrack
 there	animation	FAnimationRuntime::NormalizeRotations
 exact	animation	FAnimationRuntime::TickBlendWeight
 there	animation	FQuatFloat32NoW::ToQuat
 there	animation	FQuatIntervalFixed32NoW::ToQuat
 there	animation	UAnimInstance::AddAnimNotifies
+there	animation	UAnimInstance::BlendRotationOffset
 there	animation	UAnimInstance::ClearSlotNodeWeights
 there	animation	UAnimInstance::GetSlotWeight
 there	animation	UAnimInstance::Montage_Advance
@@ -74,10 +79,12 @@ exact	animation	UAnimInstance::Montage_SetPlayRate
 exact	animation	UAnimInstance::Montage_SetPosition
 exact	animation	UAnimInstance::Montage_Stop
 there	animation	UAnimInstance::Montage_UpdateWeight
+exact	animation	UAnimInstance::SlotEvaluatePose
 exact	animation	UAnimInstance::StopAllMontages
 exact	animation	UAnimInstance::StopAllMontagesByGroupName
 there	animation	UAnimInstance::TriggerAnimNotifies
 there	animation	UAnimInstance::UpdateAnimation
+there	animation	UAnimInstance::UpdateMontageEvaluationData
 there	animation	UAnimInstance::UpdateSlotNodeWeight
 there	animation	UAnimMontage::FindFirstBranchingPoint
 there	animation	UAnimMontage::GetAnimCompositeSectionIndexFromPos
@@ -89,12 +96,14 @@ there	animation	UAnimMontage::HasValidSlotSetup
 there	animation	UAnimMontage::IsValidAdditive
 there	animation	UAnimMontage::IsValidSlot
 there	animation	UAnimMontage::IsWithinPos
+there	animation	UAnimSequence::ExtractRootTrack
 there	animation	UAnimSequence::GetAdditiveBasePose
 exact	animation	UAnimSequence::GetAnimationPose
 there	animation	UAnimSequence::GetBonePose
 there	animation	UAnimSequence::GetBonePose_Additive
 there	animation	UAnimSequence::GetBonePose_AdditiveMeshRotationOnly
 there	animation	UAnimSequence::IsValidAdditive
+there	animation	UAnimSequence::ResetRootBoneForRootMotion
 there	animation	UAnimSequence::RetargetBoneTransform
 there	animation	UAnimSequence::Serialize
 there	animation	USkeletalMeshComponent::RefreshBoneTransforms
@@ -881,8 +890,7 @@ there	widget	UWidgetTree::FindWidget
 16307 there	material	of the content
 14117 there	mesh	of the content
 1 there	moving picture	of the content
-10400 exact	moving picture	proven of the content
+15045 exact	moving picture	proven of the content
 5549 exact	sound	proven of the content
-4645 partly	moving picture	partly proven of the content
 1899 partly	particle system	partly proven of the content
 12952 partly	sound	partly proven of the content
