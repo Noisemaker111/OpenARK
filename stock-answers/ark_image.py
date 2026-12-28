@@ -396,6 +396,8 @@ class Ark:
                 entered.add(inside[first])
                 first += 1
         self.uc.hook_add(U.UC_HOOK_BLOCK, enter, begin=BASE + at, end=BASE + at + size - 1)
+        # What already ran is kept translated without this hook, and would not be counted.
+        self.uc.ctl_flush_tb()
         return entered, blocks
 
     # ---- answering calls ---------------------------------------------------------------------------------------------

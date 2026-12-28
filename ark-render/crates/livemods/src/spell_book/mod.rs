@@ -523,7 +523,10 @@ mod tests {
             mating_ready_unix_s: 1_700_005_000,
             tamed_unix_s: 0,
             uploaded_from: String::new(),
-            behavior: None,
+            behavior: ark_contracts::spell_book::DinoBehavior::default(),
+            cuddle_food_class: String::new(),
+            light_pet_charge: 0.0,
+            sheep_wool: 0.0,
             kept: vec![("bIgnoreAllWhistles".into(), KeptValue::Bool(true))],
             buffs: vec!["Buff_Custom_C".into()],
             items: vec![StoredItem {

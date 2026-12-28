@@ -73,7 +73,7 @@ priv fn on_slope(x: f32, y: f32, z: f32, rise_x: f32, rise_y: f32, dx: f32, dy: 
 }
 
 /// What this server answers to a question ARK's `function` was asked: its outputs in the same order.
-priv fn answer_like_ark(function: str, q: StockAnswer) -> Option<Vec<f32>> {
+priv fn answer_like_ark(function: str, q: StockAnswer, kinds: Map<str, u16>) -> Option<Vec<f32>> {
     let n = Vec.new<f32>()
     for i in 0..q.inputs.len() { n.push(if q.inputs[i].len() == 8u64 { answer_f32(q.inputs[i]) } else { answer_int(q.inputs[i]).to_f32() }) }
     let seed = answer_int(q.inputs[0])
@@ -132,27 +132,72 @@ priv fn answer_like_ark(function: str, q: StockAnswer) -> Option<Vec<f32>> {
         }
         return .Some([chosen])
     }
+    if function == "UPrimalItem::GetSpoilingTime" { return .None }
+    if function.starts_with("UPrimalItem::") {
+        // An item we do not have has no numbers.
+        let nothing = Vec.new<f32>()
+        for _ in 0..q.outputs.len() { nothing.push(std.f32.NAN) }
+        let .Some(kind) = kinds.lookup(q.subject) else { return .Some(nothing) }
+        return .Some(item_like_ark(function, q, kind, kinds, seed, n) ?? nothing)
+    }
     if function == "APrimalDinoCharacter::GetWiegthedAttack" {
         let target = q.inputs[1]
         let at_player = target == "Player" || target == "Asleep"
         // One `read_ai_attacks` leaves out is never used.
-        if n[8] != 0.0f32 || n[3] <= 0.0f32 || n[2] <= 0.0f32 { return .Some([0.0f32]) }
+        if n[8] != 0.0f32 || n[26] == 0.0f32 || n[3] < 0.0f32 || n[2] <= 0.0f32 { return .Some([0.0f32]) }
         let a = AttackSpec.none()
         a.weight = n[2]
         a.range = n[3]
         a.min_range = n[4]
         a.interval = n[5]
-        a.flags = trait_mark(n[9], ATTACK_SKIP_TAMED) | trait_mark(n[10], ATTACK_SKIP_UNTAMED) | trait_mark(n[11], ATTACK_SKIP_TAMED)
-            | trait_mark(n[12], ATTACK_PLAYERS_ONLY) | trait_mark(n[13], ATTACK_PLAYERS_ONLY) | trait_mark(n[14], ATTACK_SKIP_FLYERS)
+        a.facing_min = n[6]
+        a.facing_max = n[7]
+        a.flags = attack_mark(n[9], ATTACK_SKIP_TAMED) | attack_mark(n[10], ATTACK_SKIP_UNTAMED) | attack_mark(n[11], ATTACK_SKIP_TAMED)
+            | attack_mark(n[12], ATTACK_PLAYERS_ONLY | ATTACK_SPARES_SLEEPERS) | attack_mark(n[13], ATTACK_PLAYERS_ONLY | ATTACK_SPARES_SLEEPERS) | attack_mark(n[22], ATTACK_SPARES_SLEEPERS) | attack_mark(n[14], ATTACK_SKIP_FLYERS)
+            | attack_mark(n[17], ATTACK_NEEDS_WALKING) | attack_mark(n[18], ATTACK_NEEDS_SWIMMING) | attack_mark(n[19], ATTACK_NOT_SWIMMING) | attack_mark(n[24], ATTACK_CHECKS_FACING)
+            | attack_mark(n[20], ATTACK_HOLDS_STILL) | attack_mark(n[21], ATTACK_HOLDS_FALLING)
         let ai = DinoAi.unread()
         ai.attacks[0u64] = a
         ai.attack_count = 1u8
         let since = n[30]
         let ready_in: [f32; 8] = [0.0f32; 8]
         if since >= 0.0f32 { ready_in[0u64] = f32_max(a.interval - since, 0.0f32) }
-        if n[35] != 0.0f32 && (a.flags & ATTACK_SKIP_FLYERS) != 0u8 { ready_in[0u64] = 1.0f32 }
-        let picked = choose_attack(ai, ready_in, f32_abs(n[27] - n[28]), n[32] != 0.0f32, at_player, 0.0f32)
+        if n[35] != 0.0f32 && (a.flags & ATTACK_SKIP_FLYERS) != 0u32 { ready_in[0u64] = 1.0f32 }
+        let how = q.inputs[31]
+        let mode = if how == "Swimming" { MODE_SWIMMING } else if how == "Flying" { MODE_FLYING } else if how == "Falling" { MODE_FALLING } else { MODE_WALKING }
+        let picked = choose_attack(ai, ready_in, AttackScene { distance: f32_abs(n[27] - n[28]), mode, facing: n[29], tamed: n[32] != 0.0f32, at_player, at_sleeper: target == "Asleep" }, 0.0f32)
         return .Some([if picked.is_some() { 1.0f32 } else { 0.0f32 }])
+    }
+    .None
+}
+
+/// What this server answers about an item of `kind`.
+priv fn item_like_ark(function: str, q: StockAnswer, kind: u16, kinds: Map<str, u16>, seed: i64, n: Vec<f32>) -> Option<Vec<f32>> {
+    if function == "UPrimalItem::GetItemWeight" { return .Some([item_spec(kind).weight_each]) }
+    if function == "UPrimalItem::GetMaxItemQuantity" { return .Some([item_spec(kind).max_stack.to_f32()]) }
+    if function == "UPrimalItem::InitNewItem" {
+        let rolled = dice_of(seed, 8u64)
+        let dice: [f32; 8] = [0.0f32; 8]
+        let next = 0u64
+        for stat in 0u8..8u8 {
+            if cooked_item_stat(kind, stat).is_none() { continue }
+            dice[stat.to_u64()] = rolled[next].to_f32() / 32767.0f32
+            next += 1u64
+        }
+        let roll = item_from_dice(kind, n[1], n[2], dice)
+        let out: Vec<f32> = [roll.quality.to_f32(), roll.rating, item_rolled_durability(kind, roll)]
+        for stat in 0u64..8u64 { out.push(roll.stats[stat].to_f32()) }
+        for stat in 0u8..8u8 { out.push(if cooked_item_stat(kind, stat) is .Some(rule) { rule.modifier(roll.stats[stat.to_u64()]) } else { 1.0f32 }) }
+        return .Some(out)
+    }
+    if function == "UPrimalItem::calcResourceQuantityRequired" {
+        let .Some(ingredient) = kinds.lookup(q.inputs[0]) else { return .None }
+        let roll = ItemRoll.none()
+        roll.quality = n[2].to_u32().to_u8()
+        roll.rating = n[3]
+        let recipe = CookedRecipe { kind, ingredients: [CookedIngredient { kind: ingredient, class_name: "", qty: n[1].to_u32(), package_path: "", exact_class: false, subkinds: Vec.new<u16>() }], output_qty: 1u32, craft_xp: 0.0f32, auto_craft: false, seconds: 0.0f32, slots: false }
+        let cost = blueprint_cost(recipe, kind, roll)
+        return .Some([cost[0].1.to_f32()])
     }
     .None
 }
@@ -160,6 +205,7 @@ priv fn answer_like_ark(function: str, q: StockAnswer) -> Option<Vec<f32>> {
 /// The mark a question's column of 0 or 1 stands for.
 /// @derived stock-answers/target_questions.py HUNTER_MARKS, BRAIN_MARKS, TARGET_MARKS, attack_questions.py MARKS
 priv fn trait_mark(column: f32, mark: u8) -> u8 { if column != 0.0f32 { mark } else { 0u8 } }
+priv fn attack_mark(column: f32, mark: u32) -> u32 { if column != 0.0f32 { mark } else { 0u32 } }
 
 /// Whether an input is a word or a whole number, and not one of ARK's floats: those have eight digits.
 priv fn is_plain(column: str, cell: str) -> bool { cell.len() != 8u64 || column == "target" || column == "mode" || column.ends_with(".who") }
@@ -210,6 +256,11 @@ priv fn compare_every(answers: str, lists: str, wanted: str) -> u64 needs { std.
     let by_subject = std.bytes.Bytes.new()
     verdicts.push_str("function\tcolumn\tsame\tdiffer\tnot_asked\treason\tblocks_reached\tblocks_total\n")
     by_subject.push_str("subject\tfunction\tsame\tdiffer\tnot_asked\n")
+    let kinds = Map.new<str, u16>()
+    for k in 1u16..=MAX_ITEM_KIND {
+        let package = package_of_class_path(item_spec(k).blueprint_path)
+        if !package.is_empty() && !kinds.contains(package) { kinds.insert(package, k) }
+    }
     let files = std.sys.Fs.list(answers)?
     for f in 0..files.len() {
         if !files[f].name.ends_with(".tsv") { continue }
@@ -229,7 +280,7 @@ priv fn compare_every(answers: str, lists: str, wanted: str) -> u64 needs { std.
                 let cells = lines[i].split("\t")
                 if cells.len() != 4u64 || cells[0] != function { continue }
                 let q = StockAnswer { function: cells[0].clone(), subject: cells[1].clone(), inputs: cells[2].split(" "), outputs: cells[3].split(" ") }
-                let .Some(ours) = answer_like_ark(function, q) else { break }
+                let .Some(ours) = answer_like_ark(function, q, kinds) else { break }
                 sheet.compare(q, inputs, ours)
                 asked += 1u64
             }

@@ -140,6 +140,15 @@ pub struct CsmCascades {
     pub bias: Vec<f32>
 }
 
+/// How deep the middle of the ball around the view between two depths is, and its radius. `k2` is the view's half-diagonal
+/// at depth 1, squared.
+/// @derived FDirectionalLightSceneProxy::GetShadowSplitBoundsDepthRange (ShooterGame.pdb)
+fn gc_split_ball(near: f32, far: f32, k2: f32) -> (f32, f32) {
+    let mid = (near + far) * 0.5f32 * (1.0f32 + k2)
+    let depth = if mid > far { far } else if mid < near { near } else { mid }
+    (depth, std.f32.sqrt((far - depth) * (far - depth) + far * far * k2))
+}
+
 /// Splits the view the way stock does: `DynamicShadowDistanceMovableLight` (TheIsland's sun cooks
 /// 13500 UU) times Epic `r.Shadow.DistanceScale` 1.2, three cascades with distribution exponent 3
 /// (`UDirectionalLightComponent` defaults), each bounded by the sphere around its frustum slice.
@@ -183,9 +192,7 @@ pub fn gc_csm_cascades(camx: f32, camy: f32, camz: f32, sx: f32, sy: f32, sz: f3
         // Each map also covers the fade past its split: `CascadeTransitionFraction` 0.1 x Epic
         // `r.Shadow.CSM.TransitionScale` 0.8 of the slice.
         let reach = f + (f - n) * 0.08f32
-        let mid = (n + reach) * 0.5f32 * (1.0f32 + k2)
-        let cz = if mid > reach { reach } else if mid < n { n } else { mid }
-        let radius = std.f32.sqrt((reach - cz) * (reach - cz) + reach * reach * k2)
+        let (cz, radius) = gc_split_ball(n, reach, k2)
         let depth_span = 2.0f32 * radius + 600.0f32
         let along = cz / far
         out.vps.push(gc_build_ortho_light_vp(camx + dx * along, camy + dy * along, camz + dz * along, sx, sy, sz, radius, depth_span))

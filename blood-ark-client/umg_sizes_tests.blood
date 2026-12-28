@@ -1,0 +1,85 @@
+/// What panels ask for and how they share their room.
+namespace blood_ark_client
+
+/// @derived UWidgetTree (ShooterGame.pdb)
+priv fn us_doc(cls: str) -> UmgDocument {
+    let doc = UmgDocument { virtual_path: "UI/Outer.uasset", widget_tree_name: "", root_id: .Some(0u64), nodes: [], referenced_fonts: [], ue4_version: 0i32 }
+    uv_add(mut doc, "Top", cls, .None)
+    doc
+}
+
+/// @derived UPanelSlot (ShooterGame.pdb)
+priv fn us_cell(mut doc: UmgDocument, col: i32, span: i32, w: f32, h: f32) {
+    let id = doc.nodes.len()
+    uv_add(mut doc, "C$id", "Spacer", .Some(0u64))
+    doc.nodes[id].slot = UmgSlotData.default_panel(UMG_SLOT_GRID)
+    doc.nodes[id].slot.grid_col = col
+    doc.nodes[id].slot.grid_col_span = span
+    doc.nodes[id].spacer_w = w
+    doc.nodes[id].spacer_h = h
+}
+
+test "a child over several grid columns gives each its share" {
+    let doc = us_doc("GridPanel")
+    us_cell(mut doc, 0i32, 3i32, 90.0f32, 10.0f32)
+    us_cell(mut doc, 1i32, 1i32, 50.0f32, 20.0f32)
+    let (w, h) = umg_compute_desired_size(doc, 0u64, UmgAssetBank.new(), 1.0f32, 0u32)
+    assert w == 110.0f32 && h == 20.0f32
+    // The middle column has a share, so it takes what the others leave.
+    let cols = umg_grid_share([30.0f32, 50.0f32, 30.0f32], [0.0f32, 1.0f32], 200.0f32)
+    assert cols[0] == 30.0f32 && cols[1] == 140.0f32 && cols[2] == 30.0f32
+    let (from, long) = umg_grid_reach(cols, 1i32, 2i32)
+    assert from == 30.0f32 && long == 170.0f32
+}
+
+test "an even grid asks for its largest child in every cell" {
+    let doc = us_doc("UniformGridPanel")
+    us_cell(mut doc, 0i32, 1i32, 30.0f32, 10.0f32)
+    us_cell(mut doc, 3i32, 1i32, 50.0f32, 20.0f32)
+    doc.nodes[0].grid_slot_padding = UmgMargin.uniform(5.0f32)
+    let (w, h) = umg_compute_desired_size(doc, 0u64, UmgAssetBank.new(), 2.0f32, 0u32)
+    assert w == 480.0f32 && h == 60.0f32
+}
+
+test "an element with nothing inside asks for what ARK's does" {
+    let bank = UmgAssetBank.new()
+    let of: [(str, f32, f32)] = [("Border", 4.0f32, 4.0f32), ("MenuAnchor", 0.0f32, 0.0f32), ("CheckBox", 16.0f32, 16.0f32), ("ProgressBar", 20.0f32, 12.0f32), ("Slider", 16.0f32, 14.0f32), ("GridPanel", 0.0f32, 0.0f32)]
+    for i in 0..of.len() {
+        let (cls, w, h) = of[i]
+        let size = umg_compute_desired_size(us_doc(cls), 0u64, bank, 1.0f32, 0u32)
+        assert size.0 == w && size.1 == h
+    }
+}
+
+test "a scroll box is as high as its shadows, and its bar stands beside what is too long" {
+    let st = umg_scroll_style(UmgProps.empty())
+    let few = umg_scroll_size(st, (300.0f32, 2.0f32), 1.0f32)
+    assert few.0 == 300.0f32 && few.1 == 8.0f32
+    assert umg_scroll_size(st, (300.0f32, 20.0f32), 1.0f32).1 == 21.0f32
+    let rect = UmgRect.new(0.0f32, 0.0f32, 300.0f32, 100.0f32)
+    assert umg_scroll_parts(st, rect, (300.0f32, 99.0f32), 1.0f32).1.is_none()
+    let (seen, bar) = umg_scroll_parts(st, rect, (300.0f32, 500.0f32), 1.0f32)
+    let wide = umg_scroll_bar_width(st)
+    assert wide == 13.0f32 && seen.w == 287.0f32
+    if bar is .Some(b) { assert b.x == 287.0f32 && b.h == 100.0f32 } else { assert false }
+}
+
+test "a scale box heeds how its child is aligned and never its padding" {
+    let doc = us_doc("ScaleBox")
+    uv_add(mut doc, "Inside", "Spacer", .Some(0u64))
+    doc.nodes[1].slot = UmgSlotData.default_panel(UMG_SLOT_SCALEBOX)
+    doc.nodes[1].slot.padding = UmgMargin.uniform(10.0f32)
+    doc.nodes[1].spacer_w = 20.0f32
+    doc.nodes[1].spacer_h = 10.0f32
+    let size = umg_compute_desired_size(doc, 0u64, UmgAssetBank.new(), 1.0f32, 0u32)
+    assert size.0 == 20.0f32 && size.1 == 10.0f32
+}
+
+test "a screen that stands in itself is never opened again" {
+    let opened: [(str, u64, u32)] = [("outer_c", 0u64, 0u32), ("statspanel_c", 0u64, 1u32), ("statwidget_c", 1u64, 2u32)]
+    assert umg_nest_inside(opened, 2u64, "statspanel_c")
+    assert umg_nest_inside(opened, 2u64, "outer_c")
+    assert !umg_nest_inside(opened, 1u64, "statwidget_c")
+    assert umg_nest_class("ShooterGame/Content/UI/StatWidget.uasset") == "statwidget_c"
+    assert umg_nest_class("/Game/UI/StatWidget") == "statwidget_c"
+}
