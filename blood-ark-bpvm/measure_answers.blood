@@ -8,9 +8,9 @@ fn has_measure_answer(lower: str) -> bool {
         | "getunscaledcapsuleradius" | "getunscaledcapsulehalfheight" | "k2_getrootcomponent" | "setboxextent" | "setsphereradius" | "getlastmovementdesiredrotation"
         | "gethorizontaldotproductto" | "getdotproductto" | "bpgetapproachradius" | "ischaracterhardattached" | "clearcarriedcharacter"
         | "serverrequestattack" | "tamedprocessorder" | "bp_getmaxspeedmodifier" | "getcustomitemdata" | "gettaggedstring" | "updateworldindicators"
-        | "getcurrentammotype" | "getboneindex" | "doessocketexist" | "cancarrycharacter" | "getnumsplinepoints"
+        | "getcurrentammotype" | "getboneindex" | "doessocketexist" | "cancarrycharacter"
         | "isimprintplayer" | "isgameinputallowed" | "getscaledsphereradius" | "getmissiontag" | "getmaxinventoryitems" | "getallowedpaintingcolorregion"
-        | "getnumavailablepassengerseats" | "gettargetinglocation" | "getworldlocationatsplinepoint" | "getdinoids" | "isdeadordying"
+        | "getnumavailablepassengerseats" | "gettargetinglocation" | "getdinoids" | "isdeadordying"
         | "getplayerviewpoint" | "getactoreyesviewpoint" | "getpawnviewlocation" | "getcharacterviewlocationanddirection"
         | "setactorrotation" | "k2_setactorrotation" => true
         _ => false
@@ -288,12 +288,6 @@ fn ArkNativeHost.measure_answer(mut host: ArkNativeHost, id: ObjectId, lower: st
         }
         // @derived ShooterGameServer.pdb APrimalDinoCharacter::CanCarryCharacter CarriedCharacter
         "cancarrycharacter" => if host.held(id, "CarriedCharacter").as_object().is_some() || first.as_object().is_none() { .Some(.Bool(false)) } else { return .None }
-        // A path starts as two points.
-        // @derived ShooterGameServer.pdb USplineComponent::USplineComponent, USplineComponent::GetNumSplinePoints SplineInfo
-        "getnumsplinepoints" => {
-            let way = host.held(id, "SplineInfo").get_struct_field("Points")
-            .Some(.Int(match way { .Array(l) => l.len().to_i32(), _ => 2i32 }))
-        }
         "getplayerviewpoint" | "getactoreyesviewpoint" => {
             let (at, turned) = if host.is_a(id, "Controller") { host.looks_from(id) } else { host.eyes_of(id) }
             if args.len() > 0u64 { args[0] = .Vector(at) }
@@ -320,16 +314,6 @@ fn ArkNativeHost.measure_answer(mut host: ArkNativeHost, id: ObjectId, lower: st
             let (to, now) = (first.as_rotator(), host.get_actor_rotation(id))
             if !(no_turn(to.pitch - now.pitch) && no_turn(to.yaw - now.yaw) && no_turn(to.roll - now.roll)) { host.set_actor_rotation(id, to) }
             .Some(.Bool(true))
-        }
-        // @derived ShooterGameServer.pdb USplineComponent::GetWorldLocationAtSplinePoint SplineInfo Points OutVal
-        "getworldlocationatsplinepoint" => {
-            let at = first.as_i32()
-            let here = host.get_actor_transform(id)
-            let along: Vec3 = match host.held(id, "SplineInfo").get_struct_field("Points") {
-                .Array(l) => if at >= 0i32 && at.to_u64() < l.len() { l[at.to_u64()].get_struct_field("OutVal").as_vector() } else { return .Some(.Some(.Vector(Vec3.zero()))) }
-                _ => if at == 0i32 { Vec3.zero() } else if at == 1i32 { Vec3.new(100.0f32, 0.0f32, 0.0f32) } else { return .Some(.Some(.Vector(Vec3.zero()))) }
-            }
-            .Some(.Vector(here.transform_position(along)))
         }
         // @derived ShooterGameServer.pdb APrimalDinoCharacter::IsImprintPlayer LinkedPlayerDataID, ImprinterPlayerDataID
         "isimprintplayer" => .Some(.Bool(match first.as_object() { .Some(who) => host.held_time(who, "LinkedPlayerDataID") == host.held_time(id, "ImprinterPlayerDataID"), .None => false }))

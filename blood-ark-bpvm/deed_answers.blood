@@ -13,8 +13,8 @@ fn has_deed_answer(lower: str) -> bool {
         | "serversendexeccommandtoplayer" | "getstructurecolorvalue" | "getvelocity" | "getactorbounds" | "k2_destroyactor" | "spawndino" | "spawnactorinworld"
         | "addnewitem" | "getcapsulebottomlocation" | "getownercontroller"
         | "getdurabilitypercentage" | "getdefaultmovementspeed" | "getaffinityincreaseforfooditem" | "getmissionleaderboardrows"
-        | "hidesubtitles" | "getitemstatinfo" | "bpgetstructureid" | "getsplinelength" | "dinofireprojectileex" | "basegetallshootercontrollers"
-        | "getinputdirectionvector" | "allowstructureaccess" | "bpsetdoorstate" | "setturretmode" | "getsocketlocation" => true
+        | "hidesubtitles" | "getitemstatinfo" | "bpgetstructureid" | "dinofireprojectileex" | "basegetallshootercontrollers"
+        | "getinputdirectionvector" | "allowstructureaccess" | "bpsetdoorstate" | "setturretmode" | "getsocketlocation" | "missionfindpathasync" => true
         _ => false
     }
 }
@@ -290,13 +290,6 @@ fn ArkNativeHost.deed_answer(mut host: ArkNativeHost, id: ObjectId, lower: str, 
             if !host.lists_nobody { return .None }
             .Some(.Int(match who { .Some(w) => host.held(w, "StructureID").as_i32(), .None => 0i32 }))
         }
-        // A path starts as two points, a hundred apart.
-        // @derived ShooterGameServer.pdb USplineComponent::USplineComponent, USplineComponent::GetSplineLength SplineReparamTable
-        "getsplinelength" => {
-            if host.held(id, "SplineInfo").get_struct_field("Points") is .Array(l) { if l.len() != 2u64 { return .None } } 
-            let table = host.held(id, "SplineReparamTable").get_struct_field("Points")
-            .Some(.Float(match table { .Array(l) => if l.is_empty() { 0.0f32 } else { l[l.len() - 1u64].get_struct_field("InVal").as_f32() }, _ => 100.0f32 }))
-        }
         // @derived ShooterGameServer.pdb AShooterGameState::BaseGetAllShooterControllers ActorLists
         "basegetallshootercontrollers" => if host.lists_nobody { .Some(.Array([])) } else { return .None }
         // @derived ShooterGameServer.pdb APrimalCharacter::GetInputDirectionVector: nobody steers what no player leads
@@ -359,6 +352,9 @@ fn ArkNativeHost.deed_answer(mut host: ArkNativeHost, id: ObjectId, lower: str, 
             }
             .Some(.Bool(true))
         }
+        // Where nobody has laid out ways to walk there is no way to look for.
+        // @derived ShooterGameServer.pdb AMissionType::MissionFindPathAsync UWorld NavigationSystem
+        "missionfindpathasync" => if host.lists_nobody { .Some(.Int(-1i32)) } else { return .None }
         // @derived ShooterGameServer.pdb APrimalCharacter::GetSocketLocation Mesh
         "getsocketlocation" => {
             if !host.lists_nobody || !host.is_a(id, "Actor") { return .None }
