@@ -61,7 +61,9 @@ test "arrows, pages, Home, End and the wheel walk the server list; slash and Tab
         assert s.server_top == 2u64
         scene.input_with(mut s, .Key { key: .Char { ch: 47u32 } }, draw_app, update_state)
         assert s.search_focused
-        s.search_focused = false
+        let _ = scene.step_with(s, mut sh, text, draw_app)
+        scene.input_with(mut s, .Key { key: .Escape }, draw_app, update_state)
+        assert !s.search_focused
         let _ = scene.step_with(s, mut sh, text, draw_app)
         scene.input_with(mut s, .Key { key: .Tab }, draw_app, update_state)
         assert s.search_focused
