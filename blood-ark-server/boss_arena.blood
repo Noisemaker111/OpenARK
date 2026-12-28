@@ -544,16 +544,13 @@ pub fn ArkServer.craft_at_terminal(mut srv: ArkServer, pi: u64, ai: u64, t: u64,
             return
         }
     }
-    let spent = Vec.new<(ItemNetId, u32)>()
-    for i in 0..needs.len() {
-        let used = srv.bosses.terminals[t].inventory.consume_ingredient(needs[i], needs[i].qty)
-        for k in 0..used.len() { spent.push(used[k]) }
-    }
+    let used = UsedUp.nothing()
+    for i in 0..needs.len() { let _ = srv.bosses.terminals[t].inventory.take_for(needs[i], needs[i].qty, mut used) }
     // A terminal keeps no queue: the portal opens as soon as it is paid for.
     let at: InventoryRef = .Terminal { i: t }
     let job = CraftJob { kind, count: 1u16, remaining: 0.0, crafter: 0u64, repair: .None, multiplier: 0.0f32, blueprint: .None, paid: true }
     let first = Vec.new<CraftStep>()
-    first.push(.Started { job, spent: move spent, next: false })
+    first.push(.Started { job, used: move used, next: false })
     srv.tell_craft_steps(at, first)
     srv.queue_sound(at)
     let nothing = CraftResult { crafted_kind: kind, crafted_id: ItemNetId { item_id1: 0u32, item_id2: 0u32 }, crafted_qty: 0u32, was_new_stack: false, xp_gained: 0.0f32 }
