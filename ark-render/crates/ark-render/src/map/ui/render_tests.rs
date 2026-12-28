@@ -36,7 +36,7 @@ fn herds(selected: &str) -> HeatData {
     }
     HeatData {
         selected: selected.into(),
-        species: species.iter().map(|&(name, count)| SpeciesCount { name: name.into(), count }).collect(),
+        species: species.iter().map(|&(name, count)| SpeciesCount { name: name.into(), count, path: String::new() }).collect(),
         cells: cells.into_iter().map(|((iy, ix), count)| HeatCell { ix, iy, count }).collect(),
     }
 }

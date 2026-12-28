@@ -129,7 +129,7 @@ impl MapUiState {
         ];
         let tw = (iw - 12.0) / 5.0;
         for (i, (lbl, tab)) in tabs.iter().enumerate() {
-            self.draw_btn(
+            self.draw_tab(
                 ctx,
                 x + pad + i as f32 * (tw + 3.0),
                 cy,
@@ -503,30 +503,7 @@ impl MapUiState {
         on: bool,
         id: HitId,
     ) {
-        let label_avail = (w - 60.0).max(0.0);
-        let mut shown = label.to_string();
-        while shown.chars().count() > 3 && ctx.measure_text(&shown, FontKind::Small, 0.76).0 > label_avail {
-            shown = truncate_chars(&shown, shown.chars().count() - 1);
-        }
-        ctx.draw_text(
-            x,
-            y + ((row_h - 11.0) * 0.5).max(0.0),
-            &shown,
-            FontKind::Small,
-            0.76,
-            palette::TEXT_PRIMARY,
-        );
-        let btn_h = (row_h - 3.0).clamp(10.0, 18.0);
-        self.draw_btn(
-            ctx,
-            x + w - 54.0,
-            y + ((row_h - btn_h) * 0.5).max(0.0),
-            54.0,
-            btn_h,
-            if on { "On" } else { "Off" },
-            on,
-            id,
-        );
+        self.draw_check_row(ctx, x, y, w, row_h - 1.0, label, on, id);
     }
 
     fn draw_fps_cap_section(&mut self, ctx: &mut DrawList, x: f32, cy: &mut f32, w: f32, cfg: &MapSettings) {

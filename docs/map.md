@@ -7,7 +7,7 @@ The M map and minimap drawn by the client payload (`ark-render/crates/ark-render
 It shows the wild dinos alive on the server, counted by the server, never guessed spawn zones.
 
 - While counts are on screen the client sends `arkmods mapheat <species|*>` every 10 s.
-- The server walks its actors a slice per tick (wild only: no tame, dead or tribe-owned creature), caches the result for 10 s and answers in chunks: species totals plus counts per 100 m cell (`helpers/ark-contracts/src/map_heat.rs`).
+- The server walks its actors a slice per tick (wild only: no tame, dead or tribe-owned creature), caches the result for 10 s and answers in chunks: species totals (with each class path, for ARK's species icon) plus counts per 100 m cell (`helpers/ark-contracts/src/map_heat.rs`).
 - The colour of a spot is the number of the selected dinos within about 250 m of it. The legend gives the range, and hovering gives the number.
 - A server without this answer gets "This server sends no dino counts"; nothing else is drawn in its place.
 

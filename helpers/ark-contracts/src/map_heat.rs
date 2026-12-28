@@ -4,7 +4,7 @@
 //! - Client: `arkmods mapheat <species>`, or `*` for every species.
 //! - Server: `mapheat <seq> <part>/<parts> <chunk>`, each one RPC of at most `MAX_WIRE_LEN` bytes.
 //!
-//! The joined chunks are `<selected>|<name>:<count>,...|<iy>:<ix>*<n>,...;<iy>:...`: the species
+//! The joined chunks are `<selected>|<name>:<count>:<class path>,...|<iy>:<ix>*<n>,...;<iy>:...`: the species
 //! asked for, every wild species alive with its total, and how many of the selected ones stand in
 //! each `CELL_CM` square (`ix = floor(x / CELL_CM)`, `iy = floor(y / CELL_CM)`). Spaces travel as
 //! `~`, so no chunk ever starts or ends on whitespace.
@@ -23,6 +23,8 @@ const MAX_PARTS: usize = 128;
 pub struct SpeciesCount {
     pub name: String,
     pub count: u32,
+    /// Blueprint class path, for ARK's own species icon; empty when unknown.
+    pub path: String,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -62,6 +64,11 @@ pub fn clean_species(raw: &str) -> String {
     joined.chars().take(MAX_NAME_CHARS).collect::<String>().trim_end().to_string()
 }
 
+/// An object path holds none of the separators; anything that does is dropped rather than sent.
+fn clean_path(path: &str) -> &str {
+    if path.contains(|c: char| matches!(c, '|' | ';' | ':' | ',') || c.is_whitespace()) { "" } else { path }
+}
+
 fn pack(name: &str) -> String {
     name.replace(' ', "~")
 }
@@ -94,7 +101,7 @@ fn payload(data: &HeatData) -> String {
     let species = data
         .species
         .iter()
-        .map(|s| format!("{}:{}", pack(&s.name), s.count))
+        .map(|s| format!("{}:{}:{}", pack(&s.name), s.count, clean_path(&s.path)))
         .collect::<Vec<_>>()
         .join(",");
     let mut rows = String::new();
@@ -142,8 +149,9 @@ fn parse_payload(body: &str) -> Option<HeatData> {
         .split(',')
         .filter(|s| !s.is_empty())
         .map(|s| {
-            let (name, count) = s.rsplit_once(':')?;
-            Some(SpeciesCount { name: unpack(name), count: count.parse().ok()? })
+            let mut it = s.split(':');
+            let (name, count, path) = (it.next()?, it.next()?, it.next()?);
+            Some(SpeciesCount { name: unpack(name), count: count.parse().ok()?, path: path.to_string() })
         })
         .collect::<Option<Vec<_>>>()?;
     let mut cells = Vec::new();
@@ -204,8 +212,8 @@ mod tests {
         HeatData {
             selected: "Ankylosaurus".into(),
             species: vec![
-                SpeciesCount { name: "Alpha Raptor Ω".into(), count: 900 },
-                SpeciesCount { name: "Ankylosaurus".into(), count: total },
+                SpeciesCount { name: "Alpha Raptor Ω".into(), count: 900, path: "/Game/A.A_C".into() },
+                SpeciesCount { name: "Ankylosaurus".into(), count: total, path: "/Game/A.A_C".into() },
             ],
             cells,
         }

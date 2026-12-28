@@ -325,7 +325,7 @@ mod tests {
     fn draws_only_the_selected_species_once_its_answer_is_here() {
         let t0 = Instant::now();
         let mut v = HeatView { selection: Some(ALL.into()), ..Default::default() };
-        let data = HeatData { selected: ALL.into(), species: vec![SpeciesCount { name: "Dodo".into(), count: 2 }], cells: vec![cell(0, 0, 2)] };
+        let data = HeatData { selected: ALL.into(), species: vec![SpeciesCount { name: "Dodo".into(), count: 2, path: String::new() }], cells: vec![cell(0, 0, 2)] };
         for m in encode(1, &data) {
             v.on_message(m.strip_prefix("mapheat ").unwrap(), t0);
         }

@@ -5,13 +5,13 @@
 use ark_contracts::map_heat::{ALL, CELL_CM, HeatCell, HeatData, SpeciesCount};
 use std::collections::{BTreeMap, HashMap};
 
-/// Counts one walk's wild dinos: `dinos` are `(species index, x, y)`.
-pub fn aggregate(names: &[String], dinos: &[(u16, f32, f32)], selected: &str) -> HeatData {
-    let mut totals: HashMap<&str, u32> = HashMap::new();
+/// Counts one walk's wild dinos: `species` are `(name, class path)`, `dinos` `(species index, x, y)`.
+pub fn aggregate(kinds: &[(String, String)], dinos: &[(u16, f32, f32)], selected: &str) -> HeatData {
+    let mut totals: HashMap<&str, (u32, &str)> = HashMap::new();
     let mut cells: BTreeMap<(i16, i16), u32> = BTreeMap::new();
     for &(species, x, y) in dinos {
-        let Some(name) = names.get(usize::from(species)) else { continue };
-        *totals.entry(name).or_default() += 1;
+        let Some((name, path)) = kinds.get(usize::from(species)) else { continue };
+        totals.entry(name).or_insert((0, path)).0 += 1;
         if selected == ALL || selected == name {
             // `as` saturates, far beyond any ARK map's edge.
             let at = ((y / CELL_CM).floor() as i16, (x / CELL_CM).floor() as i16);
@@ -19,7 +19,7 @@ pub fn aggregate(names: &[String], dinos: &[(u16, f32, f32)], selected: &str) ->
         }
     }
     let mut species: Vec<SpeciesCount> =
-        totals.into_iter().map(|(name, count)| SpeciesCount { name: name.to_string(), count }).collect();
+        totals.into_iter().map(|(name, (count, path))| SpeciesCount { name: name.to_string(), count, path: path.to_string() }).collect();
     species.sort_by(|a, b| b.count.cmp(&a.count).then_with(|| a.name.cmp(&b.name)));
     HeatData {
         selected: selected.to_string(),
@@ -40,7 +40,7 @@ mod live {
     use ark_server_abi::offsets::WILD_TEAM_MAX;
     use ark_server_abi::reflect;
     use ark_server_abi::ue::{fstring_non_empty, is_valid_uobj};
-    use ark_server_abi::world::{actor_location_arr, actor_root_location, for_each_actor_slice, game_world, get_world_from_actor};
+    use ark_server_abi::world::{actor_location_arr, actor_root_location, for_each_actor_slice, game_world, get_world_from_actor, object_asset_path};
     use std::cell::RefCell;
     use std::collections::HashSet;
     use std::time::{Duration, Instant};
@@ -51,9 +51,9 @@ mod live {
 
     #[derive(Default)]
     struct Walk {
-        names: Vec<String>,
+        kinds: Vec<(String, String)>,
         dinos: Vec<(u16, f32, f32)>,
-        /// `UClass*` -> index into `names`.
+        /// `UClass*` -> index into `kinds`.
         classes: HashMap<usize, u16>,
     }
 
@@ -87,9 +87,9 @@ mod live {
                         .map(|s| clean_species(&s))
                         .filter(|s| !s.is_empty())
                         .unwrap_or_else(|| clean_species(&short_species_name(&reflect::class_name(a))));
-                    let i = self.names.iter().position(|n| *n == name).unwrap_or_else(|| {
-                        self.names.push(name);
-                        self.names.len() - 1
+                    let i = self.kinds.iter().position(|k| k.0 == name).unwrap_or_else(|| {
+                        self.kinds.push((name, object_asset_path(cls).unwrap_or_default()));
+                        self.kinds.len() - 1
                     }) as u16;
                     self.classes.insert(cls, i);
                     i
@@ -144,7 +144,7 @@ mod live {
             }
             for (p, selected) in std::mem::take(&mut l.waiting) {
                 l.seq = l.seq.wrapping_add(1);
-                let data = aggregate(&l.last.names, &l.last.dinos, &selected);
+                let data = aggregate(&l.last.kinds, &l.last.dinos, &selected);
                 for m in encode(l.seq, &data) {
                     players::send(p, &m);
                 }
@@ -159,7 +159,7 @@ mod tests {
 
     #[test]
     fn counts_real_dinos_per_square_for_the_species_asked() {
-        let names = vec!["Ankylosaurus".to_string(), "Dodo".to_string()];
+        let names = [("Ankylosaurus".to_string(), "/Game/A.A_C".to_string()), ("Dodo".to_string(), String::new())];
         let dinos = [
             (0, 100.0, 100.0),
             (0, 9_999.0, 50.0),
@@ -172,8 +172,8 @@ mod tests {
         assert_eq!(anky.selected_total(), 3);
         assert_eq!(anky.cells, vec![HeatCell { ix: -1, iy: 0, count: 1 }, HeatCell { ix: 0, iy: 0, count: 2 }]);
         // Every species stays listed with its total, most numerous first.
-        assert_eq!(anky.species[0], SpeciesCount { name: "Ankylosaurus".into(), count: 3 });
-        assert_eq!(anky.species[1], SpeciesCount { name: "Dodo".into(), count: 3 });
+        assert_eq!(anky.species[0], SpeciesCount { name: "Ankylosaurus".into(), count: 3, path: "/Game/A.A_C".into() });
+        assert_eq!(anky.species[1], SpeciesCount { name: "Dodo".into(), count: 3, path: String::new() });
         let all = aggregate(&names, &dinos, ALL);
         assert_eq!(all.cells.iter().map(|c| c.count).sum::<u32>(), 6);
         let gone = aggregate(&names, &dinos, "Rex");
