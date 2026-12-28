@@ -450,7 +450,13 @@ fn read_ingredients(roots: ArkMapRoots, pkg: blood_ark_core.UassetPackage, v: bl
 /// Reads one item Blueprint's effective crafting recipe. `.None` when the cooked asset is missing.
 /// @derived ShooterGameServer.pdb UPrimalItem::UPrimalItem (0x007a4cb0) cooked UPrimalItem::BaseCraftingResourceRequirements
 pub fn read_cooked_recipe(roots: ArkMapRoots, kind: u16) -> Option<CookedRecipe> needs { std.sys.Fs } {
-    let package_path = package_of_class_path(item_spec(kind).blueprint_path)
+    read_cooked_recipe_of(roots, kind, item_spec(kind).blueprint_path)
+}
+
+/// The same for a class outside the catalog, by its path.
+/// @derived ShooterGameServer.pdb UPrimalItem::UPrimalItem (0x007a4cb0) cooked UPrimalItem::BaseCraftingResourceRequirements
+pub fn read_cooked_recipe_of(roots: ArkMapRoots, kind: u16, class_path: str) -> Option<CookedRecipe> needs { std.sys.Fs } {
+    let package_path = package_of_class_path(class_path)
     let ingredients: Option<Vec<CookedIngredient>> = .None
     let output: Option<i32> = .None
     let xp: Option<f32> = .None
