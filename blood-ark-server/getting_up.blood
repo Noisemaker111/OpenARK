@@ -22,6 +22,15 @@ fn ArkServer.rise(mut srv: ArkServer, ai: u64, first: bool) {
     let _ = srv.rising.remove(ai)
     if srv.tick_count <= WORLD_SETTLED_TICKS || srv.rule_value("PreventSpawnAnimations") > 0.0f32 { return }
     let _ = srv.rising.insert(ai, Rising { until: srv.world_time_secs() + RISING_SECS, first })
+    // @derived ShooterGameServer.pdb AShooterCharacter::ClearSpawnAnim
+    for pi in 0..srv.peers.len() {
+        if srv.peers[pi].player_actor_idx == .Some(ai) && srv.peers[pi].char_guid.is_valid() {
+            let cg = srv.peers[pi].char_guid
+            srv.native_runtime.set_field(cg, if first { "bPlayFirstSpawnAnim" } else { "bPlaySpawnAnim" }, "T")
+            srv.schedule_native_timer(cg, "AShooterCharacter::ClearSpawnAnim", RISING_SECS)
+            break
+        }
+    }
 }
 
 /// @derived ShooterGameServer.pdb AShooterCharacter::GetLifetimeReplicatedProps bPlaySpawnAnim, bPlayFirstSpawnAnim

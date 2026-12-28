@@ -71,7 +71,10 @@ Run the shared reader against the private server executable and PDB. The target 
 
 ```sh
 /var/tmp/stock-answers/venv/bin/python stock-answers/server_blood.py --why /var/tmp/server-stops.tsv --frames /var/tmp/server-actions.tsv
+/var/tmp/stock-answers/venv/bin/python stock-answers/server_blood.py --write
 ```
+
+With `--write` this writes the generated typed Blood package `blood-ark-server/functions/` (`blood_ark_server_functions`), wired into `ArkServer`'s live RPC validation, dispatch, outbound RPC execution, and native timer paths (`blood-ark-server/native_functions.blood`) and compared against `stock-answers/answers/native-actions.tsv` via `blood-ark-server/stock_native_frames.blood`. Functions not on a wired server path stay unanswered.
 
 Without `--frames` this reports how many names the reader translates completely and what stopped it. A name with overloads needs every signature. The first total covers both directions of calls and the timers. The second also includes each value class's lifetime registration and the shared layout functions. A property name itself is never treated as a function.
 

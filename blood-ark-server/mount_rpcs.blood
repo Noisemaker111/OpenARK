@@ -136,6 +136,15 @@ fn ArkServer.toggle_flight(mut srv: ArkServer, pi: u64, ai: u64) {
     srv.actors.stamina[di] = srv.actors.stamina[di] - prof.jump_stamina_cost
     srv.actors.mode[di] = MODE_FLYING
     srv.actors.pz[di] = srv.actors.pz[di] + prof.capsule_half_height
+    // @derived ShooterGameServer.pdb APrimalDinoCharacter::ResetTakingOff
+    for slot in 0..srv.peers[pi].dino_actor_indices.len() {
+        if srv.peers[pi].dino_actor_indices[slot] == di && slot < srv.peers[pi].dino_guids.len() {
+            let dg = srv.peers[pi].dino_guids[slot]
+            srv.native_runtime.set_field(dg, "bTakingOff", "T")
+            srv.schedule_native_timer(dg, "APrimalDinoCharacter::ResetTakingOff", 1.0)
+            break
+        }
+    }
     srv.seat_rider(ai, di)
 }
 
@@ -240,6 +249,9 @@ fn ArkServer.handle_dino_rpc(mut srv: ArkServer, pi: u64, dino_guid: NetworkGuid
     if riding && srv.handle_mount_move(pi, di, rpc.clone()) { return }
     srv.log_net("[net-rpc] pi=$pi Dino::${rpc.function_name}")
     if !riding { return }
+    let dino_classes: Vec<str> = ["APrimalDinoCharacter", "APrimalCharacter", "AActor"]
+    if !srv.validate_native_rpc(dino_classes.clone(), dino_guid, rpc.clone()) { return }
+    let _ = srv.exec_native_rpc(dino_classes, dino_guid, rpc.clone())
     // Holstering from the saddle arrives here too, and puts the rider's weapon away.
     if srv.handle_pawn_pref_rpc(pi, rpc.clone()) { return }
     // A rider's whistles arrive on the mount's channel; the mount itself does not obey them.

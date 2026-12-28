@@ -147,8 +147,14 @@ pub fn ArkServer.reload_held_weapon(mut srv: ArkServer, pi: u64) needs { std.sys
     let state = srv.ranged.shooters.lookup(pi) ?? ShooterState.idle()
     if state.loaded_at >= 0.0 || state.away_at >= 0.0 || srv.rounds_to_load(ai, slot, p) == 0u32 { return }
     let took = srv.ranged.profiles[p].stats.reload_secs.to_f64() - RELOAD_EARLY
-    state.loaded_at = srv.world_time_secs() + (if took > RELOAD_FLOOR { took } else { RELOAD_FLOOR })
+    let delay = if took > RELOAD_FLOOR { took } else { RELOAD_FLOOR }
+    state.loaded_at = srv.world_time_secs() + delay
     srv.ranged.shooters.insert(pi, state)
+    // @derived ShooterGameServer.pdb AShooterWeapon::ClearClientReload
+    if srv.peers[pi].weapon_guid.is_valid() {
+        srv.native_runtime.set_field(srv.peers[pi].weapon_guid, "bClientAlreadyReloaded", "T")
+        srv.schedule_native_timer(srv.peers[pi].weapon_guid, "AShooterWeapon::ClearClientReload", delay)
+    }
     let _ = srv.send_weapon_rpc(pi, "ClientStartReload", Vec.new<RepPropValue>())
     let anim = srv.ranged.profiles[p].reload_anim_3p.clone()
     if !anim.is_empty() {

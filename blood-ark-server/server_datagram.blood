@@ -313,6 +313,11 @@ fn ArkServer.process_ue_datagram(
                     srv.report_skipped_rpcs("ShooterCharacter", dec.skipped)
                     for bk in 0..dec.blocks.len() {
                         if dec.blocks[bk] is .Rpc { rpc, .. } {
+                            let move_classes: Vec<str> = ["UCharacterMovementComponent"]
+                            if !srv.validate_native_rpc(move_classes, mg, rpc.clone()) { continue }
+                            let char_classes: Vec<str> = ["AShooterCharacter", "APrimalCharacter", "AActor"]
+                            if !srv.validate_native_rpc(char_classes.clone(), cg, rpc.clone()) { continue }
+                            let native_ran = srv.exec_native_rpc(char_classes, cg, rpc.clone())
                             let cur_loc = match srv.peers[pi].player_actor_idx {
                                 .Some(ai) => if ai < srv.actors.len() { Vec3.new(srv.actors.px[ai], srv.actors.py[ai], srv.actors.pz[ai]) } else { Vec3.zero() }
                                 .None => Vec3.zero()
@@ -373,7 +378,7 @@ fn ArkServer.process_ue_datagram(
                                 srv.log_net("[net-rpc] pi=$pi Char::ServerClearSwitchingWeapon")
                             } else if rpc.function_name == "ServerSetViewingInventory" {
                                 srv.handle_set_viewing_inventory(pi, rpc)
-                            } else {
+                            } else if !native_ran {
                                 srv.not_1to1("rpc-unported:ShooterCharacter::${rpc.function_name}", "received and ignored")
                             }
                         }
@@ -407,11 +412,22 @@ fn ArkServer.process_ue_datagram(
                         srv.report_skipped_rpcs("ShooterWeapon", dec.skipped)
                         for bk in 0..dec.blocks.len() {
                             if dec.blocks[bk] is .Rpc { rpc, .. } {
+                                let weap_classes: Vec<str> = [
+                                    "APrimalWeaponGPS",
+                                    "AShooterWeapon_InstantCharging",
+                                    "AShooterWeapon_Climb",
+                                    "AShooterWeapon_Placer",
+                                    "AShooterWeapon_PlacerTransGPS",
+                                    "AShooterWeapon",
+                                    "AActor",
+                                ]
+                                if !srv.validate_native_rpc(weap_classes.clone(), wg, rpc.clone()) { continue }
+                                let weap_native_ran = srv.exec_native_rpc(weap_classes, wg, rpc.clone())
                                 srv.total_gameplay_rpcs += 1u64
                                 srv.peers[pi].gameplay_rpcs_handled += 1u64
                                 srv.log_net("[net-rpc] pi=$pi Weap::${rpc.function_name}")
                                 if srv.handle_ranged_weapon_rpc(pi, rpc) { continue }
-                                if rpc.function_name != "ServerStartFire" && rpc.function_name != "ServerStartAltFire" && rpc.function_name != "ServerStopFire" && rpc.function_name != "ServerStopAltFire" {
+                                if !weap_native_ran && rpc.function_name != "ServerStartFire" && rpc.function_name != "ServerStartAltFire" && rpc.function_name != "ServerStopFire" && rpc.function_name != "ServerStopAltFire" {
                                     srv.not_1to1("rpc-unported:ShooterWeapon::${rpc.function_name}", "received and ignored")
                                 }
                                 if rpc.function_name == "ServerStartFire" || rpc.function_name == "ServerStartAltFire" {
