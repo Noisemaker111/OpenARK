@@ -25,7 +25,10 @@ test "what only the editor asks of a material's nodes and of a film's tracks is 
     assert(left_out_reason("UMaterialExpressionAdd::Compile", "UMaterialExpressionAdd") == "only the editor turns a material into a shader")
     assert(left_out_reason("UMaterialExpressionAdd::GetCaption", "UMaterialExpressionAdd") == "only the editor uses it")
     assert(left_out_reason("UInterpTrackMove::AddKeyframe", "UInterpTrackMove") == "only the editor uses it")
+    assert(left_out_reason("UInterpTrackFloatBase::EvalSub", "UInterpTrackFloatBase") == "only the editor uses it")
+    assert(left_out_reason("UStaticMeshComponent::AllocateStaticLightingMesh", "UStaticMeshComponent") == "only the editor bakes light")
     // The game asks these.
+    assert(left_out_reason("UMaterial::CacheResourceShadersForRendering", "UMaterial").is_empty())
     assert(left_out_reason("UMaterialExpressionTextureBase::GetReferencedTexture", "UMaterialExpressionTextureBase").is_empty())
     assert(left_out_reason("UInterpTrackMove::UpdateTrack", "UInterpTrackMove").is_empty())
     assert(left_out_reason("UMaterialInstance::GetMaterial", "UMaterialInstance").is_empty())
