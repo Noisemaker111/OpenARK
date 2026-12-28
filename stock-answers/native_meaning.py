@@ -69,6 +69,12 @@ def const(v, w):
     return node("const", w, v & ((1 << w) - 1))
 
 
+def unwritten(w, place, lo):
+    """What lies in memory nobody has written yet. Nothing is known of it but that it stays what it is: put over itself it is
+    gone, which is how one bit is set and the others are left alone."""
+    return node("unk", w, place, lo)
+
+
 ZERO, ONE = const(0, 1), const(1, 1)
 
 
@@ -94,8 +100,9 @@ def joined(parts):
             last = out[-1] if out else None
             if last is not None and last.op == q.op == "const":
                 out[-1] = const(last.a[0] | q.a[0] << last.w, last.w + q.w)
-            elif last is not None and last.op == q.op == "unk":
-                out[-1] = node("unk", last.w + q.w)
+            elif last is not None and last.op == q.op == "unk" and "xor" not in (last.a[:1] + q.a[:1]):
+                on = last.a and q.a and last.a[0] == q.a[0] and last.a[1] + last.w == q.a[1]
+                out[-1] = node("unk", last.w + q.w, *(last.a if on else ()))
             elif last is not None and last.op == q.op == "ext" and last.a[0] is q.a[0] and last.a[1] + last.w == q.a[1]:
                 out[-1] = ext(q.a[0], last.a[1], last.w + q.w)
             elif last is not None and last.op == q.op == "ite" and last.a[0] is q.a[0] and \
@@ -124,7 +131,9 @@ def ext(n, lo, w):
     if n.op == "const":
         return const(n.a[0] >> lo, w)
     if n.op == "unk":
-        return node("unk", w)
+        if n.a and n.a[0] == "xor":
+            return bitwise("xor", ext(n.a[1], lo, w), ext(n.a[2], lo, w))
+        return node("unk", w, *((n.a[0], n.a[1] + lo) if n.a else ()))
     if n.op == "cat":
         out, at = [], 0
         for p in n.a:
@@ -274,6 +283,16 @@ def bitwise(op, a, b):
             return b
         if w == 1:
             return no(b)
+    if op == "xor":
+        for x, y in ((a, b), (b, a)):
+            if x.op == "unk" and x.a:
+                if x is y:
+                    return const(0, w)
+                if x.a[0] == "xor" and y in x.a[1:] and (not y.hole or y.op == "unk" and y.a):
+                    return x.a[2] if x.a[1] is y else x.a[1]
+        for x, y in ((a, b), (b, a)):
+            if x.op == "unk" and x.a and x.a[0] != "xor" and (not y.hole or y.op == "unk" and y.a and y.a[0] != "xor"):
+                return node("unk", w, "xor", x, y)
     if "unk" in (a.op, b.op):
         return node("unk", w)
     if w == 1 and op != "xor":
@@ -306,6 +325,11 @@ def add(a, b):
             return ite(a.a[0], add(a.a[1], b), add(a.a[2], b))
     if "unk" in (a.op, b.op):
         return node("unk", a.w)
+    if a.w == 64 and "sub" in (a.op, b.op):
+        # How far one place is from another is a number, though neither place is.
+        (one, x), (two, y) = linear(a), linear(b)
+        if {k: -v for k, v in one.items()} == two:
+            return const(x + y, 64)
     return node("add", a.w, a, b)
 
 
@@ -475,6 +499,28 @@ class Places:
         if self.made[t] is None:
             raise NotPlain("a type inside itself: " + t)
         return self.made[t]
+
+    def rows(self, t, at=0, depth=0):
+        """The rows of a known length inside a type, outer ones first: `(where, how far apart, how many)`."""
+        if t in ("FString", "FName") or t in NUMBERS or t.endswith(("*", "&")) or t.startswith(("TArray<", "TEnumAsByte<", "enum ")) or depth > 12:
+            return
+        try:
+            _, fields, _ = self.layouts.of(t)
+        except Unanswered:
+            return
+        for name, (off, n, _, bits, decl) in fields.items():
+            if bits:
+                continue
+            each, count = re.sub(r"^(?:(?:const|volatile) )+", "", decl.removesuffix(name).strip()), 1
+            if row := re.fullmatch(r"(.+?) " + re.escape(name) + r"((?:\[\d+\])+)", decl.strip()):
+                each = re.sub(r"^(?:(?:const|volatile) )+", "", row[1])
+                for k in re.findall(r"\d+", row[2]):
+                    count *= int(k)
+                if not count or n % count:
+                    continue
+                yield at + off, n // count, count
+            for i in range(min(count, 64)):
+                yield from self.rows(each, at + off + i * (n // count), depth + 1)
 
     def merge(self, parts):
         parts.sort(key=lambda p: (p.at, p.width))
@@ -879,6 +925,10 @@ class Reader:
 
     def is_object(self, kind):
         return kind in self.a.class_flags or kind in self.a.class_pointers
+
+    def is_class(self, kind):
+        """Whether others are made from it, so that a pointer to it may be to one of those."""
+        return self.is_object(kind) or bool(self.p.below(kind))
 
     def stored(self, sig):
         t = sig.result
@@ -1300,7 +1350,7 @@ class Reader:
         if where == "round":
             return add(node("var", 64, key, "round", 0), const(1, 64))
         off, n = key
-        return cat(*(s.stack.get(off + i, node("unk", 8)) for i in range(n)))
+        return cat(*(s.stack.get(off + i) or unwritten(8, "stack", 8 * (off + i)) for i in range(n)))
 
     def named(self, loop, s):
         """The state at the head of a loop: what changes from round to round under a name."""
@@ -1352,6 +1402,18 @@ class Reader:
             done.update(range(off, off + n))
         for place in places:
             was, now = self.held(begin, place), self.held(back, place)
+            whole = (place, 0, 64)
+            if was.w == 64 and (whole in loop.steps or place not in loop.places):
+                # What moves on by one step is counted whole, before the bits a step of 8 never touches are told from the others.
+                step, begins = sub_const(now, was), self.held(s, place)
+                if step and whole not in loop.steps and (points(begins) or begins.op == "const"):
+                    loop.steps[whole] = step
+                    loop.pieces.add(whole)
+                    loop.places[place] = {0, 64}
+                    new = True
+                    continue
+                if step and step == loop.steps.get(whole):
+                    continue
             cuts = sorted(seams(was) | seams(now) | loop.places.get(place, set()))
             for lo, hi in zip(cuts, cuts[1:]):
                 a, b = ext(was, lo, hi - lo), ext(now, lo, hi - lo)
@@ -1384,7 +1446,7 @@ class Reader:
         s = State()
         s.regs = {r: ite(c, v, b.regs[r]) for r, v in a.regs.items()}
         s.mem = {k: ite(c, a.mem.get(k) or self.initial(*k), b.mem.get(k) or self.initial(*k)) for k in {**a.mem, **b.mem}}
-        s.stack = {k: ite(c, a.stack.get(k, node("unk", 8)), b.stack.get(k, node("unk", 8))) for k in {**a.stack, **b.stack}}
+        s.stack = {k: ite(c, a.stack.get(k) or unwritten(8, "stack", 8 * k), b.stack.get(k) or unwritten(8, "stack", 8 * k)) for k in {**a.stack, **b.stack}}
         s.flags = a.flags if a.flags == b.flags else ("one", (c, a.flags), b.flags) if a.flags and b.flags else None
         s.calls = both_calls(c, a.calls, b.calls)
         s.facts = a.facts & b.facts
@@ -1394,7 +1456,7 @@ class Reader:
 
     def initial(self, base, leaf):
         if base == "result":
-            return node("unk", leaf.width)
+            return unwritten(leaf.width, "result", leaf.at)
         return self.leaf(base, leaf)
 
     def leaf(self, base, leaf):
@@ -1419,7 +1481,7 @@ class Reader:
 
     def load(self, s, base, off, n):
         if base == "stack":
-            return cat(*(s.stack.get(off + i, node("unk", 8)) for i in range(n)))
+            return cat(*(s.stack.get(off + i) or unwritten(8, "stack", 8 * (off + i)) for i in range(n)))
         if isinstance(base, tuple):
             base, index = base
             out = []
@@ -1561,6 +1623,9 @@ class Reader:
                 if n.a[-1].to:
                     kinds.add(n.a[-1].to)
                 continue
+            if n.op == "var":
+                # What a loop carries is of the class it was when the loop began, and of what each round leaves.
+                todo.extend(x for x in (n.a[0].first.get(n), n.a[0].next.get(n)) if x is not None)
             todo.extend(x for x in n.a if isinstance(x, Node))
         return kinds.pop() if len(kinds) == 1 else None
 
@@ -1582,10 +1647,12 @@ class Reader:
         """A place past the end of a thing's class: the code takes it, unasked, for the one class below that has something there."""
         key = base[0] if isinstance(base, tuple) else base
         kind = self.kinds.get(key)
-        if key in ("stack", "program") or not kind or base not in self.pointers or not self.is_object(kind) or off < self.places.size(kind):
+        if key in ("stack", "program") or not kind or base not in self.pointers or not self.is_class(kind) or off < self.places.size(kind):
             return base, off
         some = [k for k in self.p.below(kind) if self.places.size(k) > off
                 and any(x.at < 8 * (off + n) and 8 * off < x.at + x.width for x in self.places.of(k))]
+        # What is read whole is a field of its own there, not the middle of another one.
+        some = [k for k in some if any((x.at, x.width) == (8 * off, 8 * n) or x.kind == "bool" and x.at == 8 * off and n == 1 for x in self.places.of(k))] or some
         top = [k for k in some if all(k in self.p.above(other) for other in some)]
         return (self.is_of(base, top[0], self.pointers[base]), off) if top else (base, off)
 
@@ -1594,7 +1661,7 @@ class Reader:
         fields of the lower one; what is taken for two that have nothing to do with each other is seen as each of them."""
         key, index = base if isinstance(base, tuple) else (base, None)
         was = self.kinds.get(key)
-        if was and was != kind and self.is_object(was):
+        if was and was != kind and self.is_class(was):
             if kind in self.p.above(was):
                 kind = was
             elif was not in self.p.above(kind):
@@ -1603,6 +1670,50 @@ class Reader:
         self.kinds[key] = kind
         self.pointers[base] = p
         return base
+
+    def picks(self, p, n, s=None):
+        """A place in a row of a known length that a number picks: `[(whether it is that one, its place)]`, else `None`."""
+        some, off = linear(p)
+        holders = [x for x, k in some.items() if k == 1 and (x.op == "ptr" or x.op in ("leaf", "elem") and x.a[-1].kind in ("obj", "data"))]
+        if len(holders) != 1 or len(some) < 2 or holders[0] is node("ptr", 64, "stack", 0):
+            return None
+        holder, = holders
+        kind = None if holder.op == "ptr" else holder.a[-1].to
+        size = 0
+        if kind:
+            try:
+                size = self.places.size(kind)
+            except NotPlain:
+                return None
+        elif holder.op != "ptr":
+            return None
+        inner, at = {}, add(holder, const(off, 64))
+        for x, k in sorted(some.items(), key=lambda t: t[0].n):
+            if x is holder:
+                continue
+            if size and k % size == 0:
+                at = add(at, mul(x, const(k, 64)))
+            else:
+                inner[x] = k
+        if not inner:
+            return None
+        base, off = self.reach(at, s)
+        kind = self.kinds.get(base[0] if isinstance(base, tuple) else base)
+        if not kind or base == "program":
+            return None
+        for start, step, count in self.places.rows(kind):
+            if start <= off < start + step * count and n <= step and not any(k % step for k in inner.values()):
+                break
+        else:
+            return None
+        if count > 64:
+            raise NotPlain("one of a long row")
+        first, more = divmod(off - start, step)
+        index = const(first, 64)
+        for x, k in inner.items():
+            index = add(mul(x, const(k // step, 64)), index)
+        self.assumed.add("a number that picks one of a row of a known length picks one that is there")
+        return [(same(index, const(i, 64)), add(at, const(start + i * step + more - off, 64))) for i in range(count)]
 
     def reach(self, p, s=None):
         """What a pointer points at: `(base, offset)`. A base is what was handed over, what a pointer in it points at, or one
@@ -1714,6 +1825,11 @@ class Reader:
             p, more = p.a
         if p.op == "ite" and not is_const(p.a[1], 0) and not is_const(p.a[2], 0):
             return ite(p.a[0], self.fetch(add(p.a[1], more), n, s), self.fetch(add(p.a[2], more), n, s))
+        if row := self.picks(add(p, more), n, s):
+            v = self.fetch(row[-1][1], n, s)
+            for c, one in reversed(row[:-1]):
+                v = ite(c, self.fetch(one, n, s), v)
+            return v
         base, off = self.deeper(*self.reach(add(p, more), s), n)
         return self.load(s, base, off, n)
 
@@ -1750,7 +1866,8 @@ class Reader:
             at = self.address(op.mem, insn, s)
             if at.op == "const":
                 raise NotPlain("writes the global " + re.sub(r"\+0x.*", "", self.a.name_of(at.a[0])))
-            self.store(s, *self.deeper(*self.reach(at, s), v.w // 8), v)
+            for c, one in self.picks(at, v.w // 8, s) or [(ONE, at)]:
+                self.store(s, *self.deeper(*self.reach(one, s), v.w // 8), v if c is ONE else ite(c, v, self.fetch(one, v.w // 8, s)))
 
     def condition(self, cc, s):
         if cc not in CONDITIONS:

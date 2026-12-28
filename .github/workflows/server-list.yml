@@ -44,6 +44,9 @@ jobs:
           # The same for scripts, from the last time every one was run in ARK's interpreter and in ours (scripts.yml).
           if git fetch -q origin script-verdicts; then
             git show FETCH_HEAD:verdicts.tsv >stock-answers/script-verdicts.tsv
+            if [ "$ANSWERS" = client-answers ] && git cat-file -e FETCH_HEAD:client-verdicts.tsv 2>/dev/null; then
+              git show FETCH_HEAD:client-verdicts.tsv >client-answers/script-verdicts.tsv
+            fi
             echo "Scripts: $(git show FETCH_HEAD:score.json)" | tee -a "$GITHUB_STEP_SUMMARY"
           fi
           [ -s $ANSWERS/verdicts.tsv ] || echo "No verdicts from ARK's own functions in this checkout: nothing can be exact." | tee -a "$GITHUB_STEP_SUMMARY"

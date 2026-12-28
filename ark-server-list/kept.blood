@@ -56,6 +56,15 @@ fn text_of(path: str) -> str needs { std.sys.Fs } fails { ReadFault } {
 /// `gone` are the scripts left out before, of which only the count is kept, and `known` the names a kept list has: they stay
 /// in their places, so that a rule changes only the lines it is about.
 pub fn write_content(dir: str, move entries: Vec<ContentEntry>, gone: Vec<LeftOut>, known: Vec<str>, bases: Map<str, str>) needs { std.sys.Fs } fails { ReadFault } {
+    write_cooked(dir, move entries, gone, known, bases, false)?
+}
+
+/// The client lists scripts independently of the server's settings and content.
+pub fn write_scripts(dir: str, move entries: Vec<ContentEntry>) needs { std.sys.Fs } fails { ReadFault } {
+    write_cooked(dir, move entries, [], [], Map.new(), true)?
+}
+
+fn write_cooked(dir: str, move entries: Vec<ContentEntry>, gone: Vec<LeftOut>, known: Vec<str>, bases: Map<str, str>, scripts_only: bool) needs { std.sys.Fs } fails { ReadFault } {
     entries.sort_by { a, b =>
         let x = "${a.from} ${a.native} ${a.key}"
         let y = "${b.from} ${b.native} ${b.key}"
@@ -115,9 +124,9 @@ pub fn write_content(dir: str, move entries: Vec<ContentEntry>, gone: Vec<LeftOu
         }
     }
     save("$dir/names.tsv", move table)?
-    save("$dir/content.tsv", move content)?
+    if !scripts_only { save("$dir/content.tsv", move content)? }
     save("$dir/scripts.tsv", move scripts)?
-    save("$dir/classes.tsv", move kinds)?
+    if !scripts_only { save("$dir/classes.tsv", move kinds)? }
 }
 
 fn ids_of(s: str) -> Vec<u64> {
@@ -140,6 +149,17 @@ pub fn read_content_list(dir: str) -> Kept needs { std.sys.Fs } fails { ReadFaul
         if c.len() < 6u64 || content[i].starts_with("#") { continue }
         out.entries.push(KeptEntry { kind: c[0].clone(), key: c[1].clone(), native: c[2].clone(), from: c[3].clone(), left_out: c[4].clone(), names: ids_of(c[5]), is_event: false })
     }
+    read_script_rows(dir, mut out)?
+    out
+}
+
+pub fn read_script_list(dir: str) -> Kept needs { std.sys.Fs } fails { ReadFault } {
+    let out = Kept { names: text_of("$dir/names.tsv")?.lines(), bases: Map.new(), entries: [], left_out: [] }
+    read_script_rows(dir, mut out)?
+    out
+}
+
+fn read_script_rows(dir: str, mut out: Kept) needs { std.sys.Fs } fails { ReadFault } {
     let scripts = text_of("$dir/scripts.tsv")?.split("\n")
     let (package, native, from) = ("", "", "")
     for i in 0..scripts.len() {
@@ -155,5 +175,4 @@ pub fn read_content_list(dir: str) -> Kept needs { std.sys.Fs } fails { ReadFaul
             out.entries.push(KeptEntry { kind: "script", key: "$package::${c[0]}", native: native.clone(), from: from.clone(), left_out: "", names: ids_of(c[1]), is_event: c.len() > 2u64 })
         }
     }
-    out
 }

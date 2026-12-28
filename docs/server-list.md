@@ -44,6 +44,21 @@ cmp /var/tmp/tree-names.tsv stock-answers/answers/tree-names.tsv
 
 The questioner uses the list's Blueprint classes and native parents. It constructs them in the same world as the script questions and calls the server binary's GetNodeName on each. A missing subject or failed call stops generation before the sheet is written. The coverage line describes the code the questions reached. For example, a class that sets a name does not exercise the empty-name branch.
 
+## Inputs for comparing settings
+
+After running the stock answers, run `blood run ark-server-list -- match --setting-inputs /var/tmp/setting-inputs.tsv` from the repository root. The table lists every cooked package that sets each open setting. It includes packages that already matched so a new reader can ask the same question of all classes. A script that names a setting does not set it.
+
+The first column is the setting's owner and name. The second says whether the list found a reader in the Blood server. The next two identify the package and its native class when known. A component's setting can belong to a different class than the package. The last column describes the evidence for that package.
+
+| Evidence | What the list found |
+| --- | --- |
+| matched | ARK read the setting and every recorded comparison for it passed. |
+| failed | A comparison differed, was incomplete or had no successful question. This takes precedence over a match. |
+| switched | The checked switch rules show why ARK passes over this setting on the package. |
+| unasked | Neither a comparison nor a checked switch covers this pair. |
+
+Missing local verdicts leave comparisons open. Exporting this table changes no scores.
+
 ## Mission events
 
 Run `blood run ark-server-list -- match --starts` with the current script verdicts. Filter the event column for `AMissionType` (including its modular subclass), `UNewMissionModuleBase` and `APrimalRift`. Each row asks what starting that event alone would add. Several events can call the same helper, so measure the change in proven scripts with the script total from `match` on both revisions using the same verdicts.
@@ -83,17 +98,16 @@ The list opens each asset once. The questioner collects each distinct wait time 
 
 Each wait row names the duration index and step. The input is the previous timer and frame delta. The output is the two 16-bit halves of the new timer and the task result. A service row names the interval pair and draw index. ARK consumes the given draw and writes the next interval into the auxiliary memory before the node. Comparing the two halves detects even a one-bit difference. The sheet tests native scheduling, leaving each service's own actions and the controller's choice of branch for separate comparisons.
 
-## Inputs for comparing settings
+## Aggro updates
 
-After running the stock answers, run `blood run ark-server-list -- match --setting-inputs /var/tmp/setting-inputs.tsv` from the repository root. The table lists every cooked package that sets each open setting. It includes packages that already matched so a new reader can ask the same question of all classes. A script that names a setting does not set it.
+Run `bash tools/stock-answers.sh UpdateAggro`. To regenerate, use the same environment and executable as for node names and both local tables from the tree loader and timer checks.
 
-The first column is the setting's owner and name. The second says whether the list found a reader in the Blood server. The next two identify the package and its native class when known. A component's setting can belong to a different class than the package. The last column describes the evidence for that package.
+```sh
+PYTHONHOME="$home" PYTHONPATH="$PWD/stock-answers:/var/tmp/stock-answers/venv/lib/python3.12/site-packages" \
+    /var/tmp/tree-questions "$home/lib/libpython3.12.so" --aggro /var/tmp/tree-inputs.tsv /var/tmp/tree-timers.tsv > /var/tmp/tree-aggro.tsv
+cmp /var/tmp/tree-aggro.tsv stock-answers/answers/tree-aggro.tsv
+```
 
-| Evidence | What the list found |
-| --- | --- |
-| matched | ARK read the setting and every recorded comparison for it passed. |
-| failed | A comparison differed, was incomplete or had no successful question. This takes precedence over a match. |
-| switched | The checked switch rules show why ARK passes over this setting on the package. |
-| unasked | Neither a comparison nor a checked switch covers this pair. |
+The caller constructs each controller in the emulator, reads its aggro settings and joins them to the service interval and deviation on each placement. Each distinct combination runs through both the controller and the tree service. Five registered attackers carry positive, negative and zero factors. The cases test the grace boundary, removal of all entries, stable order, the time when the list last held an entry and the next interval from the supplied draw. The caller checks that ARK updates the list before scheduling the service. The output uses the original attacker indices and both 16-bit halves of each factor and timer.
 
-Missing local verdicts leave comparisons open. Exporting this table changes no scores.
+This covers the controller with an attached tree component. It leaves the missing-component branch, target selection, lists beyond the server’s six slots and whole-tree execution open.
