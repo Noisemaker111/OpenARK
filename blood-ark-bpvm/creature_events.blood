@@ -8,7 +8,7 @@ const BLOW_EVENTS: [str; 3] = ["ReceiveAnyDamage", "ReceivePointDamage", "Receiv
 
 /// The scripts a creature or its controller can have that the server runs only when something happens to it, besides those of
 /// `creature_life.blood`.
-const CREATURE_EVENTS: [str; 66] = [
+const CREATURE_EVENTS: [str; 87] = [
     "ReceiveAnyDamage", "ReceivePointDamage", "ReceiveRadialDamage", "BPOnLethalDamage", "BPPlayDying", "BlueprintPlayDying", "BPKilledSomethingEvent",
     "BlueprintAdjustOutputDamage", "BPNotifyTargetSet", "BPOnFleeEvent", "ReceivePossessed", "OnPossess", "BPBecomeBaby", "BPBecomeAdult", "BPNotifyBabyAgeIncrement",
     "BP_OnSetRunning", "BPOnSetFlight", "OnLanded", "BPChangedActorTeam", "ReceiveTick", "RidingTick", "OverrideRandomWanderLocation", "BPAdjustDamage", "BPTimerServer",
@@ -19,6 +19,9 @@ const CREATURE_EVENTS: [str; 66] = [
     "BPNotifyLevelUp", "BPSentKilledNotification", "BPOnStaminaDrained", "BPUntamedConsumeFoodItem", "BPTamedConsumeFoodItem", "BPFedWakingTameEvent", "AllowWakingTame",
     "BSetupDinoTameable", "BPUnsetupDinoTameable", "BP_OnCryo", "BPGetTargetingDesirability", "BPSetupFindTarget", "BPUpdateBestTarget", "OnLosingTargetEvent",
     "BPGetGravityZScale", "BP_PreventMovementMode", "BPOverrideCharacterNewFallVelocity", "BPModifyFOV", "BPOverrideFlyingVelocity", "BPModifyFOVInterpSpeed", "BP_OverrideTerminalVelocity",
+    "BPModifyDesiredRotation", "BP_OverrideDinoName", "BPGetRiderUnboardLocation", "BPGetRiderUnboardDirection", "BPAdjustImpulseFromDamage", "BPDinoARKDownloadedBegin", "BPDinoARKDownloadedEnd", "BP_OnUncryo",
+    "BPPostLoadedFromSaveGame", "BPHandlePoop", "ChangedAITarget", "CanJumpInternal", "BP_OnStartLandingNotify", "PerformanceThrottledTick", "ThrottledTick", "OnLaunched",
+    "BPNotifyAddPassenger", "BPNotifyClearPassenger", "BPCanTakePassenger", "BPRemovedAsPassenger", "BPNotifyMateBoostChanged",
 ]
 
 /// Which of them a class has, and no others: what is not in here needs no script object.
@@ -105,8 +108,11 @@ pub fn ArkNativeHost.actor_falls_dead(mut host: ArkNativeHost, who: ObjectId, da
 
 /// Tells a controller whom its creature goes for now has changed.
 /// @derived ShooterGameServer.pdb APrimalDinoAIController::SetTarget (0x005afe70) bNotifyBPTargetSet
-/// @runs APrimalDinoAIController::BPNotifyTargetSet
-pub fn ArkNativeHost.controller_targets_anew(mut host: ArkNativeHost, mind: ObjectId) { let _ = host.raise_if(mind, "bNotifyBPTargetSet", "BPNotifyTargetSet", []) }
+/// @runs APrimalDinoAIController::BPNotifyTargetSet APrimalDinoAIController::ChangedAITarget
+pub fn ArkNativeHost.controller_targets_anew(mut host: ArkNativeHost, mind: ObjectId) {
+    let _ = host.raise(mind, "ChangedAITarget", [])
+    let _ = host.raise_if(mind, "bNotifyBPTargetSet", "BPNotifyTargetSet", [])
+}
 
 /// Tells a controller it has nobody to go for any more, before it forgets whom it had.
 /// @derived ShooterGameServer.pdb APrimalDinoAIController::SetTarget (0x005afe70) bCanUseAttackStateOnTargetChange, UPrimalAIState bShouldResetInLosingTarget

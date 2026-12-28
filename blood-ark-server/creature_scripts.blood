@@ -31,9 +31,10 @@ pub struct ScriptedSpecies {
     pub rings: bool
     /// It sends values of its own.
     pub sends: bool
-    /// It has a say in how fast it turns, in whether it runs, and in how it falls or which way it moves (`creature_says.blood`).
+    /// It has a say in how fast it turns, in whether it runs, in which way it turns, and in how it falls or which way it moves (`creature_says.blood`).
     pub says_turn: bool
     pub says_run: bool
+    pub says_way: bool
     pub says_fall: bool
     /// And in what it is worth to a hunter.
     pub says_worth: bool
@@ -71,6 +72,8 @@ pub struct CreatureScripts {
     placed: u64
     /// What the save holds for creatures that have not started yet.
     saved: Map<u64, Vec<(str, blood_ark_bpvm.Value)>>
+    /// Those out of the save that have still to be told they are back.
+    from_save: Set<u64> = Set.new<u64>()
     /// What scripts asked of the world this tick.
     asked: Vec<blood_ark_bpvm.AskedOfServer> = []
     /// The actors the map's files put in the world.
@@ -97,6 +100,7 @@ fn CreatureScripts.forget_world(mut s: CreatureScripts) {
     s.by_object.clear()
     s.states.clear()
     s.saved.clear()
+    s.from_save.clear()
 }
 
 /// Loads a species' Blueprint and its controller's, and notes which of their scripts the server runs. A creature starts and
@@ -149,7 +153,7 @@ fn ArkServer.load_creature_script(mut srv: ArkServer, roots: ArkMapRoots, specie
     let (ticks, mind_ticks, ticks_ridden) = (own.contains("ReceiveTick"), minds.contains("ReceiveTick"), own.contains("RidingTick"))
     let starts = moments || sends || !born_with.is_empty() || !tamed_with.is_empty() || rt.has_script(class, STARTS) || rt.host.class_starts(class) || rt.host.class_starts(controller) || !hears.is_empty()
     let rings = rt.has_script(class, "BPTimerServer")
-    let (says_turn, says_run) = (own.contains("BP_GetCustomModifier_RotationRate"), own.contains("BlueprintOverrideWantsToRun"))
+    let (says_turn, says_run, says_way) = (own.contains("BP_GetCustomModifier_RotationRate"), own.contains("BlueprintOverrideWantsToRun"), own.contains("BPModifyDesiredRotation"))
     let says_worth = own.contains("BPGetTargetingDesirability")
     let says_fall = own.contains("BPGetGravityZScale") || own.contains("BP_PreventMovementMode") || own.contains("BPOverrideCharacterNewFallVelocity") || own.contains("BP_OverrideTerminalVelocity") || own.contains("BPOverrideFlyingVelocity")
     let hurt = chain_mark(body, "bUseBPAdjustDamage", false) && rt.has_script(class, "BPAdjustDamage")
@@ -168,7 +172,7 @@ fn ArkServer.load_creature_script(mut srv: ArkServer, roots: ArkMapRoots, specie
     }
     // Read now, so that a taming finds them known.
     for k in 0..tamed_with.len() { let _ = srv.buff_of_class(tamed_with[k].clone()) }
-    srv.creature_scripts.species.insert(slot, ScriptedSpecies { class: move class, controller: move controller, starts, ticks, mind_ticks, ticks_ridden, hears: move hears, moments, rings, sends, says_turn, says_run, says_fall, says_worth, looks: move looks, hurt, attacks: move attacks, born_with: move born_with, tamed_with: move tamed_with })
+    srv.creature_scripts.species.insert(slot, ScriptedSpecies { class: move class, controller: move controller, starts, ticks, mind_ticks, ticks_ridden, hears: move hears, moments, rings, sends, says_turn, says_run, says_way, says_fall, says_worth, looks: move looks, hurt, attacks: move attacks, born_with: move born_with, tamed_with: move tamed_with })
 }
 
 /// A saved property as a script reads it; nothing for a kind no script value stands for.
@@ -214,11 +218,14 @@ fn CreatureScripts.keep_saved(mut s: CreatureScripts, key: u64, species: u64, sa
         if saved_script_value(save, obj.properties[p]) is .Some(v) { kept.push((save.name_of(obj.properties[p].name), v)) }
     }
     s.saved.insert(key, move kept)
+    let _ = s.from_save.insert(key)
 }
 
 /// Starts creature `ai`'s script, unless it has none or has started.
 /// @derived ShooterGameServer.pdb APrimalDinoCharacter::BeginPlay (0x00679a50) calls BPDinoPostBeginPlay
 /// @runs APrimalDinoCharacter::UserConstructionScript APrimalDinoCharacter::BPPostInitializeComponents APrimalDinoCharacter::ReceiveBeginPlay
+/// @derived ShooterGameServer.pdb APrimalCharacter::FinalLoadedFromSaveGame bUseBPPostLoadedFromSaveGame
+/// @runs APrimalCharacter::BPPostLoadedFromSaveGame except AShooterCharacter
 /// @runs APrimalDinoAIController::UserConstructionScript APrimalDinoAIController::BPPostInitializeComponents APrimalDinoAIController::ReceiveBeginPlay
 fn ArkServer.start_creature_script(mut srv: ArkServer, ai: u64) needs { std.sys.Fs } {
     let slot = srv.gameplay.species_id[ai].to_u64()
@@ -243,6 +250,7 @@ fn ArkServer.start_creature_script(mut srv: ArkServer, ai: u64) needs { std.sys.
         }
         srv.tell_script_faults(mut rt)
         if srv.gameplay.is_tamed[ai] != 0u8 { rt.host.creature_tamed(object, false) }
+        if srv.creature_scripts.from_save.remove(srv.script_key(ai)) { let _ = rt.host.raise_if(object, "bUseBPPostLoadedFromSaveGame", "BPPostLoadedFromSaveGame", []) }
         // Whoever this opens for reads it from the opening.
         let _ = srv.take_script_changes(rt, at)
     }
@@ -320,6 +328,7 @@ priv fn ArkServer.take_script_changes(mut srv: ArkServer, rt: ServerBpRuntime, a
 fn ArkServer.run_creature_scripts(mut srv: ArkServer, dt: f32) {
     let .Some(rt) = std.mem.take(mut srv.creature_scripts.rt) else { return }
     rt.host.tick_actors(dt)
+    rt.host.tick_slowly(dt)
     let timers: Option<str> = try { let _ = rt.vm.tick_world_events(mut rt.host, dt)?; .None } catch { e => .Some("$e") }
     srv.tell_script_faults(mut rt)
     if timers is .Some(detail) { srv.not_1to1("bp:creature-timers", detail) }

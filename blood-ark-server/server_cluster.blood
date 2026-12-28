@@ -15,8 +15,9 @@ pub fn ArkServer.upload_survivor_to_cluster(mut srv: ArkServer, pi: u64) -> Resu
         return .Err("player actor out of range")
     }
     if srv.gameplay.mounted_dino_idx[ai] >= 0i32 {
-        let _ = request_dismount_dino(mut srv.actors, mut srv.gameplay, srv.collision, srv.structures, ai, 1i32)
+        let _ = srv.get_off(ai, 1i32)
     }
+    srv.leave_back_seat(ai, false)
     let steam_id = if ai < srv.metadata.len() && srv.metadata[ai].steam_id != 0u64 {
         srv.metadata[ai].steam_id
     } else {
@@ -269,8 +270,9 @@ pub fn ArkServer.despawn_creature(mut srv: ArkServer, dino_idx: u64) {
 }
 
 /// Puts a traveled tame at `at` for survivor `ai`, with its stats, inventory and saddle.
-/// @derived ShooterGameServer.pdb FARKTributeDino::SpawnDino
-pub fn ArkServer.spawn_dino_record(mut srv: ArkServer, ai: u64, record: DinoTransferRecord, species_id: u16, cargo: Vec<TransferredItem>, at: Vec3, owner_steam_id: u64, utc: f64) -> u64 {
+/// @derived ShooterGameServer.pdb FARKTributeDino::SpawnDino, APrimalDinoCharacter::SpawnFromDinoDataEx, AShooterPlayerController::ServerDownloadDino
+/// @runs APrimalDinoCharacter::BPDinoARKDownloadedBegin APrimalDinoCharacter::BPDinoARKDownloadedEnd
+pub fn ArkServer.spawn_dino_record(mut srv: ArkServer, ai: u64, record: DinoTransferRecord, species_id: u16, cargo: Vec<TransferredItem>, at: Vec3, owner_steam_id: u64, utc: f64) -> u64 needs { std.sys.Fs } {
     let st = srv.species_stats.get_stats(species_id)
     let (sx, sy, gz) = (at.x, at.y, at.z)
     let new_idx = srv.actors.len()
@@ -382,6 +384,9 @@ pub fn ArkServer.spawn_dino_record(mut srv: ArkServer, ai: u64, record: DinoTran
         saved_targeting_team: 0i32,
         saved_player_id: 0u64,
     })
+    srv.start_creature_script(new_idx)
+    let _ = srv.class_says(new_idx, "", "BPDinoARKDownloadedBegin", [])
+    let _ = srv.class_says(new_idx, "", "BPDinoARKDownloadedEnd", [])
     new_idx
 }
 

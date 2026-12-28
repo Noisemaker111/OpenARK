@@ -181,10 +181,37 @@ priv fn ArkServer.land_bite(mut srv: ArkServer, i: u64, k: u64, target: i32) -> 
     // A survivor's own client moves its body.
     let gap = std.f32.sqrt(dx * dx + dy * dy)
     if push > 0.0f32 && gap > 1.0f32 && srv.gameplay.is_dead[t] == 0u8 && srv.gameplay.unconscious[t] == 0u8 && srv.actors.kind[t] != KIND_PLAYER {
-        srv.actors.vx[t] += dx / gap * push
-        srv.actors.vy[t] += dy / gap * push
+        let (vx, vy) = srv.class_takes_push(t, i, attack.slot.to_u64(), damage, dx / gap, dy / gap) ?? (dx / gap * push, dy / gap * push)
+        srv.actors.vx[t] += vx
+        srv.actors.vy[t] += vy
     }
     true
+}
+
+/// How fast the class of `t` lets itself be sent off by a bite along `(x, y)`, when it has a say in that.
+/// @derived ShooterGameServer.pdb APrimalCharacter::ApplyDamageMomentum (0x00529d50) bUseBPAdjustImpulseFromDamage
+/// @runs APrimalCharacter::BPAdjustImpulseFromDamage
+fn ArkServer.class_takes_push(mut srv: ArkServer, t: u64, by: u64, slot: u64, damage: f32, x: f32, y: f32) -> Option<(f32, f32)> {
+    if !srv.creature_hears(t, "BPAdjustImpulseFromDamage") { return .None }
+    let bite: Option<BiteFacts> = if srv.dino_registry.bites.get_view(srv.gameplay.species_id[by]) is .Some(own) && slot < own.attacks.len() { .Some(BiteFacts { clips: Vec.new<BiteClip>(), types: own.attacks[slot].types.clone(), impulse: own.attacks[slot].impulse, mass_power: own.attacks[slot].mass_power }) } else { .None }
+    let heft: Option<Heft> = if srv.dino_registry.bites.get_view(srv.gameplay.species_id[t]) is .Some(hide) { .Some(hide.heft) } else { .None }
+    let .Some(bite) = bite else { return .None }
+    let .Some(heft) = heft else { return .None }
+    let .Some(rt) = std.mem.take(mut srv.creature_scripts.rt) else { return .None }
+    let at = srv.script_body(mut rt, by)
+    let blow = blood_ark_bpvm.Blow { kind: if bite.types.is_empty() { "" } else { class_name_of(bite.types[0]) }, causer: .Some(srv.creature_scripts.bodies[at].object), from: blood_ark_bpvm.Vec3.new(srv.actors.px[by], srv.actors.py[by], srv.actors.pz[by]), blast: false, point: true }
+    let said = srv.class_says_in(mut rt, t, "bUseBPAdjustImpulseFromDamage", "BPAdjustImpulseFromDamage", [
+        .It { v: .Vector(blood_ark_bpvm.Vec3.new(x * bite.impulse, y * bite.impulse, 0.0f32)) }, .It { v: .Float(damage) }, .It { v: blow.event_value(damage) },
+        .Body { i: by }, .Body { i: by }, .It { v: .Bool(true) }, .It { v: blood_ark_bpvm.empty_hit_result_value() },
+    ])
+    srv.take_all_changes(mut rt)
+    srv.creature_scripts.rt = .Some(move rt)
+    let .Some(answer) = said else { return .None }
+    let v = answer.return_value.as_vector()
+    bite.impulse = std.f32.sqrt(v.x * v.x + v.y * v.y + v.z * v.z)
+    if bite.impulse < 0.0001f32 { return .Some((0.0f32, 0.0f32)) }
+    let speed = pushed_speed(bite, heft)
+    .Some((v.x / bite.impulse * speed, v.y / bite.impulse * speed))
 }
 
 /// How fast a hit sends a body off, before friction.

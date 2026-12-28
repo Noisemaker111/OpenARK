@@ -1,0 +1,31 @@
+/// Who sits beside or behind a creature's rider, as its scripts see them, and what those scripts hear of it.
+namespace blood_ark_bpvm
+
+/// `passenger` sat down in seat `seat` of the `seats` that `who` has, or left it.
+/// @derived ShooterGameServer.pdb APrimalDinoCharacter::AddPassenger, APrimalDinoCharacter::RemovePassenger PassengerPerSeat, PrevPassengerPerSeat, bIsCarryingPassenger; AShooterCharacter::SetRidingDinoAsPassenger CarryingDino, bIsCarriedAsPassenger; bUseBPRemovedAsPassenger
+/// @runs APrimalDinoCharacter::BPNotifyAddPassenger APrimalDinoCharacter::BPNotifyClearPassenger APrimalCharacter::BPRemovedAsPassenger
+pub fn ArkNativeHost.passenger_sits(mut host: ArkNativeHost, who: ObjectId, passenger: ObjectId, seat: u64, seats: u64, on: bool) {
+    let now: Vec<Value> = match host.held(who, "PassengerPerSeat") { .Array(l) => l.clone(), _ => [] }
+    while now.len() < seats || now.len() <= seat { now.push(.Object(.None)) }
+    now[seat] = .Object(if on { .Some(passenger) } else { .None })
+    let some = for i in 0..now.len() { if now[i].as_object().is_some() { break true } } else { false }
+    host.keep(who, "PassengerPerSeat", .Array(now.clone()))
+    host.keep(who, "PrevPassengerPerSeat", .Array(move now))
+    host.keep(who, "bIsCarryingPassenger", .Bool(some))
+    host.keep(passenger, "CarryingDino", .Object(if on { .Some(who) } else { .None }))
+    host.keep(passenger, "bIsCarried", .Bool(on))
+    host.keep(passenger, "bIsCarriedAsPassenger", .Bool(on))
+    let _ = host.raise(who, if on { "BPNotifyAddPassenger" } else { "BPNotifyClearPassenger" }, [.Object(.Some(passenger)), .Int(seat.to_i32())])
+    if !on { let _ = host.raise_if(passenger, "bUseBPRemovedAsPassenger", "BPRemovedAsPassenger", [.Object(.Some(who))]) }
+}
+
+/// Whether nothing `passenger` wears keeps it off a creature's seat, and the creature's class takes it there.
+/// @derived ShooterGameServer.pdb APrimalDinoCharacter::CanTakePassenger bPreventCarryOrPassenger, LastGrapHookPullingMe, bUseBPCanTakePassenger; APrimalCharacter::CanBeCarried
+/// @runs APrimalDinoCharacter::BPCanTakePassenger
+pub fn ArkNativeHost.creature_takes_passenger(mut host: ArkNativeHost, who: ObjectId, passenger: ObjectId, seat: u64) -> bool {
+    if host.any_buff_has(passenger, "bPreventCarryOrPassenger") || host.held(passenger, "LastGrapHookPullingMe").as_object().is_some() { return false }
+    let on = host.active_buff_actors(passenger)
+    for i in 0..on.len() { if host.is_a(on[i], "PrimalBuff_Grappled") { return false } }
+    if host.a_buff_forbids(passenger, who) { return false }
+    match host.raise_if(who, "bUseBPCanTakePassenger", "BPCanTakePassenger", [.Object(.Some(passenger)), .Int(seat.to_i32()), .Bool(false), .Bool(false)]) { .Some(v) => v.as_bool(), .None => true }
+}

@@ -1094,6 +1094,11 @@ pub fn call_primal_thunk(
             }
             .Some(.Bool(ok))
         }
+        // @derived ShooterGameServer.pdb APrimalDinoCharacter::ClearPassengers
+        "clearpassengers" => {
+            if target is .Some(id) { host.asked.push(AskedOfServer { what: "ClearPassengers", who: id }) }
+            .None
+        }
         "isprimalcharswimming" => .Some(.Bool(match target {
             .Some(id) => match host.movement.get_view(id.id) { .Some(m) => m.movement_mode == MOVE_SWIMMING, .None => false }
             .None => false
@@ -1120,7 +1125,7 @@ pub fn call_primal_thunk(
         "getrole" => .Some(.Byte(if host.is_server { 3u8 } else { 2u8 }))
         "forceupdateaimedcharacters" | "applycustomfalldamage"
         | "forceupdatecolorsets" | "assertcolornames" | "refreshcolorization"
-        | "clearcarriedcharacter" | "clearpassengers" | "setstasiscomponentradius"
+        | "clearcarriedcharacter" | "setstasiscomponentradius"
         | "bpresetclone" | "netsetoverridefacialhaircolor" | "netsetoverrideheadhaircolor"
         | "bpstartequippednotify" | "stopweaponanimation"
         | "releaseclimbinganchor" | "bpattachedrootcomponent" => .None

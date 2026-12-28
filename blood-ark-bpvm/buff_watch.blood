@@ -31,7 +31,7 @@ fn Blow.is_point(blow: Blow) -> bool { blow.point && !blow.blast && blow.causer.
 
 /// The damage event a script is given: of its fields a script reads the damage type.
 /// @derived ShooterGameServer.pdb FDamageEvent DamageTypeClass, OriginalDamage
-fn Blow.event_value(blow: Blow, damage: f32) -> Value {
+pub fn Blow.event_value(blow: Blow, damage: f32) -> Value {
     .Struct { type_name: "DamageEvent", fields: [StructFieldEntry { name: "DamageTypeClass", val: blow.type_value() }, StructFieldEntry { name: "OriginalDamage", val: .Float(damage) }] }
 }
 

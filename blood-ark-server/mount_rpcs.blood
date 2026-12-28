@@ -249,7 +249,7 @@ fn ArkServer.handle_dino_rpc(mut srv: ArkServer, pi: u64, dino_guid: NetworkGuid
     if rpc.function_name == "ServerClearRider" {
         let side = parse_server_clear_rider_args(rpc.args) ?? 1i32
         let _ = srv.landing.remove(di)
-        if !srv.held_in_saddle(ai) && request_dismount_dino(mut srv.actors, mut srv.gameplay, srv.collision, srv.structures, ai, side) is .Dismounted { .. } {
+        if !srv.held_in_saddle(ai) && srv.get_off(ai, side) is .Dismounted { .. } {
             let char_guid = srv.peers[pi].char_guid
             let _ = srv.send_pc_rpc(pi, "ClientSetViewTarget", encode_client_set_view_target_args(char_guid, ViewTargetTransitionParams.instant()))
         }
