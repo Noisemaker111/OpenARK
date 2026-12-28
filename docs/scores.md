@@ -54,6 +54,7 @@ After every merge `server-list.yml` adds the totals to the `whole-list` branch, 
 ## The client against the real one
 
 How much of the real client the Blood client matches: `bun truth-pack/score.ts` builds our client, asks it for its numbers (`truth-probe`) and compares them with what stock handed its graphics card in the recording with what ARK's own functions give, and, for all of ARK's screens (`truth-pack/screens.txt`), with every element and value in ARK's own files.
+Where every element of every screen goes was asked of ARK's own client program (`truth-pack/placed/record.ts`, about three minutes, no game started): its own constructors, `SlatePrepass` and `ArrangeChildren` run in the emulator of `stock-answers/`, on a glass of 1920 by 1080, with every text 100 by 20. `placed.<screen>.<panel>` compares what one kind of panel does with what it holds, from the panel's own corner.
 No game, window, graphics card or picture.
 It fetches the files it reads (`tools/client-score-files.txt`) from ARK's free dedicated server, and takes about a minute the first time in a T3 box.
 `--why <word>` shows both values, `--json` is for programs, and every score ends with what is not judged yet
