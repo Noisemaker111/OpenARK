@@ -6,7 +6,7 @@ namespace blood_ark_server
 /// Entries kept per dino. Stock's list is unbounded; the weakest entry makes room here.
 pub const AGGRO_SLOTS: u64 = 6
 /// `AttackInfos` kept per dino; every stock dino cooks fewer.
-pub const ATTACK_SLOTS: u64 = 8
+pub const ATTACK_SLOTS: u64 = 16
 
 /// @derived ShooterGameServer.pdb APrimalDinoAIController::APrimalDinoAIController (0x0058e310) MinAggroValue, AggroToAddUponRemovingTarget, AggroToAddUponAcquiringTarget
 pub const MIN_AGGRO: f32 = -1.0f32
@@ -303,12 +303,11 @@ fn throws_projectiles(roots: ArkMapRoots, body: Vec<ChainLink>, slot: u8, state_
     !chain_object(state, "SpawnProjectileClass").is_empty()
 }
 
-/// The attacks the AI may use: not `bSkipAI`, and doing damage or running a simulated attack
-/// state (roars and stance changes are not). Returns them with their number.
+/// The attacks the AI may use: all with a state that are not `bSkipAI`. Returns them with their number.
 /// @derived cooked APrimalDinoCharacter::AttackInfos (PrimalEarth/Dinos/Raptor/Raptor_Character_BP.uasset)
-pub fn read_ai_attacks(roots: ArkMapRoots, body: Vec<ChainLink>) -> ([AttackSpec; 8], u8) needs { std.sys.Fs } {
+pub fn read_ai_attacks(roots: ArkMapRoots, body: Vec<ChainLink>) -> ([AttackSpec; 16], u8) needs { std.sys.Fs } {
     let none = AttackSpec.none()
-    let out = [none, none, none, none, none, none, none, none]
+    let out = [none; 16]
     let count = 0u8
     let .Some((c, v)) = chain_value(body, "AttackInfos", 0i32) else { return (out, count) }
     let .Array { items } = v else { return (out, count) }
@@ -380,12 +379,13 @@ pub fn read_ai_attacks(roots: ArkMapRoots, body: Vec<ChainLink>) -> ([AttackSpec
         if has_state && !(read_cooked_class_bool(roots, state_class.clone(), "bCanAttackWhileFlying") ?? true) { a.flags = a.flags | ATTACK_NOT_FLYING }
         a.weighted = weights_listed > 0u64 && weights_listed == a.anims.to_u64()
         if a.special == SPECIAL_NONE && has_state && throws_projectiles(roots, body, a.slot, state_class) { a.special = SPECIAL_SPRAY }
-        if null_damage_type && a.special == SPECIAL_NONE {
+        // A roar is an attack like any other that hurts nobody.
+        if a.special == SPECIAL_NONE && (null_damage_type || a.damage <= 0.0f32) {
             a.damage = 0.0f32
-            if a.activate > 0.0f32 && a.anims > 0u8 { a.special = SPECIAL_TAUNT }
+            a.special = SPECIAL_TAUNT
         }
         // Only an attack with a state class is ever used; one of range 0 only when the target is at distance 0.
-        if skip_ai || !has_state || (a.damage <= 0.0f32 && a.special == SPECIAL_NONE) || a.range < 0.0f32 || a.weight <= 0.0f32 { continue }
+        if skip_ai || !has_state || a.range < 0.0f32 || a.weight < 0.0f32 { continue }
         a.start_within = if a.activate > 0.0f32 { a.activate } else { a.range + chain_f32(body, "DefaultActivateAttackRangeOffset", 0i32, 70.0f32) }
         out[count.to_u64()] = a
         count += 1u8
@@ -413,12 +413,12 @@ pub struct AttackScene {
 }
 
 /// Every attack weighs what its Blueprint says.
-pub const OWN_WEIGHTS: [f32; 8] = [-1.0f32, -1.0f32, -1.0f32, -1.0f32, -1.0f32, -1.0f32, -1.0f32, -1.0f32]
+pub const OWN_WEIGHTS: [f32; 16] = [-1.0f32; 16]
 
 /// The same attacks with the weights a script gave some of them.
 /// @derived ShooterGameServer.pdb APrimalDinoCharacter::GetWiegthedAttack, BPOverrideAttackWeight, BlueprintGetAttackWeight
 @budget(max_heap_allocs: 0)
-pub fn DinoAi.weighing(ai: DinoAi, weights: [f32; 8]) -> DinoAi {
+pub fn DinoAi.weighing(ai: DinoAi, weights: [f32; 16]) -> DinoAi {
     let out = ai
     for k in 0..ai.attack_count.to_u64() { if weights[k] >= 0.0f32 { out.attacks[k].weight = weights[k] } }
     out
@@ -428,7 +428,7 @@ pub fn DinoAi.weighing(ai: DinoAi, weights: [f32; 8]) -> DinoAi {
 /// against this target; `.None` when all of them must wait. `roll` is uniform in `[0, 1)`.
 /// @derived ShooterGameServer.pdb APrimalDinoCharacter::GetWiegthedAttack
 @budget(max_heap_allocs: 0)
-pub fn choose_attack(ai: DinoAi, ready_in: [f32; 8], scene: AttackScene, roll: f32) -> Option<u64> {
+pub fn choose_attack(ai: DinoAi, ready_in: [f32; 16], scene: AttackScene, roll: f32) -> Option<u64> {
     let total = 0.0f32
     let mask = 0u32
     for k in 0..ai.attack_count.to_u64() {
@@ -506,10 +506,11 @@ pub fn special_swing(actors: WorldActor.SoA, mut gp: ActorGameplay.SoA, i: u64, 
     }
     let ai = gp.ai[i]
     let any = false
+    // A bite in reach is weighed with them: picked, it is left for `melee_swing`.
     let ready = gp.attack_ready[i]
     for k in 0..ai.attack_count.to_u64() {
         if ai.attacks[k].special != SPECIAL_NONE { any = true }
-        if ai.attacks[k].special == SPECIAL_NONE || distance > ai.attacks[k].start_within || !may_choose(actors, gp, i, target, k) { ready[k] = 1.0f32 }
+        if distance > ai.attacks[k].start_within || !may_choose(actors, gp, i, target, k) { ready[k] = 1.0f32 }
     }
     if !any { return false }
     let roll = ai_hash_f32(tick_num.to_u32().wrapping_mul(2654435761u32) ^ i.to_u32())
