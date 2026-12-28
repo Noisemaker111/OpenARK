@@ -84,8 +84,11 @@ What that means:
 
 Built, none of it seen in the real game: parts 1 to 6, the numbers of part 7, and on the pages the old paper (cut
 from `ExplorerNote_Helena_15`), the stat bars, the box per carried dino with R and "Right Click to Place", and the
-dinos tab; and learning made of the dino's own symbol (see Learning). Not built: the dino's own model standing off
-the left page (its ARK species icon is inked there instead).
+dinos tab; learning made of the dino's own symbol (see Learning); and the dino's model standing off the left page
+(`spell_book/stand.rs`, the preview ARK's inventory draws, `UPreviewImage`). A dino out in the world is shown in its
+own colours. One carried in the book has no body to copy, so it is its species' model in the species' own colours,
+which is still short of the design; its colour IDs are under it. The model is drawn only by the game: offline
+pictures show the inked species icon in its place.
 
 ## Rules
 
@@ -176,7 +179,7 @@ live objects: the whole update is refused, nothing is touched, and the answer na
 | Held book models, textures, icons | `ark-render/tools/mod/spell-book/art/` (`books.py` builds, `cook.ts` cooks) |
 | Auto-staged built-in mod (`999000095.mod`) | `ark-render/crates/ark-render/src/modsync/builtin_mods.rs` (Tiny + full-Steam `FSteamWorkshop` hooks), `installer/src/builtin_mods.rs` |
 | New files shown in place, server and client | `helpers/game-toolkit/src/mod_reload.rs`, `ark-render/crates/livemods/src/mod_reload.rs`, `ark-render/crates/ark-render/src/modsync/builtin_reload.rs`, `blood/panel/follow.blood` |
-| Client clicks, held book, aim rune, ground rune, `dino_motion` bridge | `ark-render/crates/ark-render/src/spell_book/` (`mod.rs`, `held_mesh.rs`, `seals.rs`, `world_fx.rs`) |
+| Client clicks, held book, aim rune, ground rune, `dino_motion` bridge | `ark-render/crates/ark-render/src/spell_book/` (`mod.rs`, `held_mesh.rs`, `stand.rs`, `seals.rs`, `world_fx.rs`) |
 | Real-server proof scenario | `tools/sim/scenarios/dino-books.ts` |
 
 `openark mod ui dinobook` renders the held book offline: the cooked mesh posed by the game's own pose code, with its

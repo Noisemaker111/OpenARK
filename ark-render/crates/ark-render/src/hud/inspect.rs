@@ -12,6 +12,7 @@ use crate::hud::canvas::{Color, FontKind, palette};
 use crate::hud::draw_cmd::{DrawList, TextAlign, TextStyle, TextureRef};
 use crate::hud::modals::ModalRect;
 use crate::ue::sym;
+use game_toolkit::ptr::GamePtr;
 use core::ffi::c_void;
 use std::collections::BTreeMap;
 use std::sync::OnceLock;
@@ -1032,17 +1033,68 @@ impl Preview3DHost {
         zoom_dist: f32,
         dt_s: f32,
     ) -> usize {
-        let Some(f) = resolve_preview_fns() else {
+        let Some(f) = (unsafe { self.bind_and_tick(world, primary_mesh, extra_mesh, dt_s) }) else {
             return 0;
         };
-        if (world as usize) < 0x10000 || (primary_mesh as usize) < 0x10000 {
+        let cap = GamePtr::<u8>::new(self.preview_obj).and_then(|o| o.read_at::<usize>(UPreviewImage_CaptureComponent)).and_then(GamePtr::<u8>::new);
+        if let Some(cap) = cap {
+            let (loc, quat) = compute_orbit_camera(orbit_yaw_deg, orbit_pitch_deg, zoom_dist);
+            if let Some(set_loc) = f.set_world_loc {
+                unsafe { set_loc(cap.as_mut_ptr().cast(), &loc, false) };
+            }
+            if let Some(set_rot) = f.set_world_rot {
+                unsafe { set_rot(cap.as_mut_ptr().cast(), &quat, false) };
+            }
+        }
+
+        self.render_target_res()
+    }
+
+    /// Shows the whole of one mesh, however big its creature, and says where its picture is.
+    pub fn portrait(&mut self, world: GamePtr<c_void>, mesh: GamePtr<c_void>, dt_s: f32) -> usize {
+        /// A long lens, so a big animal is not bent out of shape.
+        const FOV_DEG: f32 = 30.0;
+        // SAFETY: a live world and mesh component, on the game thread's HUD draw.
+        let Some(f) = (unsafe { self.bind_and_tick(world.as_mut_ptr(), mesh.as_mut_ptr(), None, dt_s) }) else {
             return 0;
+        };
+        let part = |off: usize| GamePtr::<u8>::new(self.preview_obj).and_then(|o| o.read_at::<usize>(off)).and_then(GamePtr::<u8>::new);
+        if let (Some(shown), Some(cap)) = (part(UPreviewImage_PreviewMesh), part(UPreviewImage_CaptureComponent)) {
+            // FBoxSphereBounds: origin, box extent, sphere radius.
+            let bounds = shown.read_at::<[f32; 7]>(USceneComponent_Bounds).unwrap_or_default();
+            let (origin, radius) = ([bounds[0], bounds[1], bounds[2]], bounds[6]);
+            if radius.is_finite() && radius > 1.0 {
+                let distance = radius / (FOV_DEG.to_radians() * 0.5).sin();
+                let (orbit, quat) = compute_orbit_camera(35.0, 8.0, 100.0);
+                let around = [orbit[0], orbit[1], orbit[2] - 70.0];
+                let length = around.iter().map(|v| v * v).sum::<f32>().sqrt().max(1.0);
+                let loc: [f32; 3] = core::array::from_fn(|i| origin[i] + around[i] / length * distance);
+                cap.write_at(USceneCaptureComponent2D_FOVAngle, FOV_DEG);
+                if let (Some(set_loc), Some(set_rot)) = (f.set_world_loc, f.set_world_rot) {
+                    // SAFETY: the preview's own capture component.
+                    unsafe {
+                        set_loc(cap.as_mut_ptr().cast(), &loc, false);
+                        set_rot(cap.as_mut_ptr().cast(), &quat, false);
+                    }
+                }
+            }
+        }
+        self.render_target_res()
+    }
+
+    /// The preview with these meshes in it, its own little world moved on by `dt_s`.
+    unsafe fn bind_and_tick(&mut self, world: *mut c_void, primary_mesh: *mut c_void, extra_mesh: Option<*mut c_void>, dt_s: f32) -> Option<&'static Preview3DFns> {
+        let Some(f) = resolve_preview_fns() else {
+            return None;
+        };
+        if (world as usize) < 0x10000 || (primary_mesh as usize) < 0x10000 {
+            return None;
         }
         if self.preview_obj < 0x10000 {
             let cls = unsafe { (f.static_class)() };
             let outer = unsafe { (f.transient_pkg)() };
             if (cls as usize) < 0x10000 || (outer as usize) < 0x10000 {
-                return 0;
+                return None;
             }
             let obj = unsafe {
                 (f.construct_obj)(
@@ -1056,7 +1108,7 @@ impl Preview3DHost {
                 )
             };
             if (obj as usize) < 0x10000 {
-                return 0;
+                return None;
             }
             unsafe { (f.init)(obj, world) };
             self.preview_obj = obj as usize;
@@ -1086,18 +1138,7 @@ impl Preview3DHost {
             unsafe { (f.world_tick)(preview_world, LEVELTICK_ALL, dt_s.clamp(0.001, 0.05)) };
         }
 
-        let cap: *mut c_void = unsafe { crate::ue::read(obj, UPreviewImage_CaptureComponent) };
-        if (cap as usize) >= 0x10000 {
-            let (loc, quat) = compute_orbit_camera(orbit_yaw_deg, orbit_pitch_deg, zoom_dist);
-            if let Some(set_loc) = f.set_world_loc {
-                unsafe { set_loc(cap, &loc, false) };
-            }
-            if let Some(set_rot) = f.set_world_rot {
-                unsafe { set_rot(cap, &quat, false) };
-            }
-        }
-
-        self.render_target_res()
+        Some(f)
     }
 
     pub fn render_target_res(&self) -> usize {
