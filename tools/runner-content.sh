@@ -16,7 +16,7 @@ part=$server.part
 steam=${ARK_DOWNLOADER:-/opt/depotdownloader}
 mods=${ARK_MODS:-1404697612 1967741708 1428596566 569786012 761535755 562231559 731604991 2016338122}
 [ ! -e "$server" ] || [ -n "${ARK_REFRESH:-}" ] || exit 0
-mkdir -p "$steam"
+[ -w "$steam" ] || mkdir -p "$steam" 2>/dev/null || { sudo mkdir -p "$steam" && sudo chown "$(id -un)" "$steam"; }
 if [ ! -x "$steam/DepotDownloader" ]; then
   zip=$(mktemp)
   curl -fsSL "https://github.com/SteamRE/DepotDownloader/releases/download/DepotDownloader_$version/DepotDownloader-linux-x64.zip" -o "$zip"

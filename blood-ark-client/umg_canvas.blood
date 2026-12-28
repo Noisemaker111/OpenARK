@@ -13,23 +13,95 @@ pub struct UmgCanvas {
     pub clip: UmgRect
 }
 
-/// The canvas of a widget at `rect`: it starts on a whole pixel and is a whole number of units large.
-/// @derived SCustomCanvasWidget::OnPaint (ShooterGame.pdb)
-pub fn umg_canvas(rect: UmgRect, scale: f32, clip: UmgRect) -> UmgCanvas {
+/// The canvas of a widget at `rect`: it goes from one whole pixel to another, and is a whole number of units large. A widget
+/// its asset draws `shrunk` counts its units smaller, yet draws them as large as any other.
+/// @derived SCustomCanvasWidget::OnPaint, UCustomCanvasWidget::OnPaint (ShooterGame.pdb)
+pub fn umg_canvas(rect: UmgRect, scale: f32, clip: UmgRect, shrunk: f32 = 1.0f32) -> UmgCanvas {
+    let (x, y, unit) = (std.f32.trunc(rect.x), std.f32.trunc(rect.y), scale * shrunk)
     UmgCanvas {
-        x: std.f32.trunc(rect.x), y: std.f32.trunc(rect.y),
-        w: std.f32.trunc(rect.w / scale), h: std.f32.trunc(rect.h / scale), scale, clip,
+        x, y, scale, clip,
+        w: std.f32.trunc((std.f32.trunc(rect.x + rect.w) - x) / unit), h: std.f32.trunc((std.f32.trunc(rect.y + rect.h) - y) / unit),
     }
 }
 
-/// Draws a whole picture into a box of the canvas, with `color` as linear light.
-/// @derived FCanvas::DrawTile (ShooterGame.pdb)
-pub fn umg_canvas_tile(mut quads: Vec<UmgDrawQuad>, z: i32, c: UmgCanvas, slot: u32, x: f32, y: f32, w: f32, h: f32, color: UmgColor) {
-    let (x0, y0) = (c.x + x * c.scale, c.y + y * c.scale)
-    umg_push_quad_clipped(
-        mut quads, z, slot, 0u32, 0.5f32, 0.5f32, 0.0f32, 0.0f32, x0, y0, x0 + w * c.scale, y0 + h * c.scale,
-        0.0f32, 0.0f32, 1.0f32, 1.0f32, umg_color_linear_to_srgb(color), c.clip,
-    )
+/// One thing a widget puts on its canvas, with its colour as linear light.
+/// @derived FCanvas::DrawTile, UCanvas::DrawTextWrapped (ShooterGame.pdb)
+pub enum UmgCanvasPart {
+    /// The part `of` a picture, whole from 0 to 1, in the box `at`. A picture without a name is the engine's white one.
+    Tile { picture: str, at: UmgRect, of: UmgRect, color: UmgColor }
+    /// A text in the bank's font of that number.
+    Words { text: str, font: u64, at: UmgCanvasText, color: UmgColor }
+}
+
+/// A whole picture in a box of the canvas.
+fn umg_canvas_picture(picture: str, x: f32, y: f32, w: f32, h: f32, color: UmgColor) -> UmgCanvasPart {
+    UmgCanvasPart.Tile { picture: picture.clone(), at: UmgRect { x, y, w, h }, of: UmgRect { x: 0.0f32, y: 0.0f32, w: 1.0f32, h: 1.0f32 }, color }
+}
+
+/// A brush over the whole canvas: its inside, then its edge in eight pieces. The edge is as thick as that share of the picture,
+/// which is `pw` by `ph` pixels.
+/// @derived UCustomCanvasWidget::DrawTileFromBrush, UCustomCanvasWidget::DrawBoxTile, FCanvasSimpleBorderItem::Draw (ShooterGame.pdb)
+fn umg_canvas_brush(mut parts: Vec<UmgCanvasPart>, c: UmgCanvas, b: UmgBrush, pw: f32, ph: f32, color: UmgColor) {
+    if b.draw_as == .None || b.resource_path.is_empty() { return }
+    if b.draw_as == .Image {
+        parts.push(umg_canvas_picture(b.resource_path, 0.0f32, 0.0f32, c.w, c.h, color))
+        return
+    }
+    let m = b.margin
+    let (xs, ys) = ([0.0f32, m.left * pw, c.w - m.right * pw, c.w], [0.0f32, m.top * ph, c.h - m.bottom * ph, c.h])
+    let (us, vs) = ([0.0f32, m.left, 1.0f32 - m.right, 1.0f32], [0.0f32, m.top, 1.0f32 - m.bottom, 1.0f32])
+    for k in 0u64..9u64 {
+        // The inside comes first, and the edge row by row.
+        let i = if k == 0u64 { 4u64 } else if k <= 4u64 { k - 1u64 } else { k }
+        if i == 4u64 && b.draw_as == .Border { continue }
+        let (col, row) = (i % 3u64, i / 3u64)
+        parts.push(UmgCanvasPart.Tile {
+            picture: b.resource_path.clone(), color,
+            at: UmgRect { x: xs[col], y: ys[row], w: xs[col + 1u64] - xs[col], h: ys[row + 1u64] - ys[row] },
+            of: UmgRect { x: us[col], y: vs[row], w: us[col + 1u64] - us[col], h: vs[row + 1u64] - vs[row] },
+        })
+    }
+}
+
+/// What an element that draws by itself puts on its canvas. `tint` is what everything around it is coloured with.
+/// @derived UCustomCanvasWidget::DrawWidget (ShooterGame.pdb)
+pub fn umg_canvas_parts(n: UmgWidgetNode, c: UmgCanvas, tint: UmgColor, content_root: str, mut bank: UmgAssetBank) -> Vec<UmgCanvasPart> needs { std.sys.Fs } {
+    if n.class_name == "ProgressBarWidget" { return umg_bar_parts(n, c, tint, content_root, mut bank) }
+    if umg_is_entry(n.class_name) { return umg_entry_parts(n, c, tint, content_root, mut bank) }
+    let parts = Vec.new<UmgCanvasPart>()
+    if n.class_name == "DataListEntryButton_PrimalItem" {
+        let b = n.button_brush(!n.is_disabled)
+        let (pw, ph) = bank.picture_size(content_root, b.resource_path)
+        umg_canvas_brush(mut parts, c, b, pw, ph, UmgColor.mul(tint, if b.has_tint { b.tint } else { UmgColor.white() }))
+    }
+    parts
+}
+
+/// The picture of a button's state.
+/// @derived SButton::GetBorder, SCustomButtonWidget::GetBorder (ShooterGame.pdb)
+fn UmgWidgetNode.button_brush(n: UmgWidgetNode, enabled: bool) -> UmgBrush {
+    if !enabled { return n.brush_disabled.clone() }
+    if n.is_pressed || n.is_selected { return n.brush_pressed.clone() }
+    if n.is_hovered { n.brush_hovered.clone() } else { n.brush.clone() }
+}
+
+/// Turns what is on a canvas into what the graphics card draws, one over the other.
+/// @derived FCanvas::Flush_RenderThread (ShooterGame.pdb)
+pub fn umg_canvas_show(mut quads: Vec<UmgDrawQuad>, z: i32, c: UmgCanvas, parts: [UmgCanvasPart], content_root: str, mut bank: UmgAssetBank) needs { std.sys.Fs } {
+    for i in 0u64..parts.len() {
+        match parts[i] {
+            .Words { text, font, at, color } => umg_canvas_text(mut quads, z, c, text, bank.fonts[font], font, bank, at, color)
+            .Tile { picture, at, of, color } => {
+                let slot: Option<u32> = if picture.is_empty() { .Some(bank.white_tex_slot) } else { bank.get_or_load_texture(content_root, picture, false) }
+                let .Some(tex) = slot else { continue }
+                let (x0, y0) = (c.x + at.x * c.scale, c.y + at.y * c.scale)
+                umg_push_quad_clipped(
+                    mut quads, z, tex, 0u32, 0.5f32, 0.5f32, 0.0f32, 0.0f32, x0, y0, x0 + at.w * c.scale, y0 + at.h * c.scale,
+                    of.x, of.y, of.x + of.w, of.y + of.h, umg_color_linear_to_srgb(color), c.clip,
+                )
+            }
+        }
+    }
 }
 
 /// The font's picture of a character, or of the one it shows for a character it does not have.
@@ -42,7 +114,7 @@ priv fn umg_canvas_glyph(font: UmgFont, code: u32) -> Option<UmgFontChar> {
 }
 
 /// @derived FCanvasTextItem::DrawStringInternal_OfflineCache (iswspace, ShooterGame.pdb)
-priv fn umg_canvas_is_space(code: u32) -> bool { code == 32u32 || (code >= 9u32 && code <= 13u32) || code == 160u32 }
+fn umg_canvas_is_space(code: u32) -> bool { code == 32u32 || (code >= 9u32 && code <= 13u32) || code == 160u32 }
 
 /// How wide a line is: the font's kerning goes between two characters unless the second is a space.
 /// @derived UCanvas::MeasureStringInternal (ShooterGame.pdb)

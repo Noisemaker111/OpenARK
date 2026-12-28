@@ -1,0 +1,136 @@
+/// How ARK draws a material: whether it lets light through, which way it is shaded, on what kinds of thing it may be worn. A master
+/// says it, and an instance with shaders of its own may say otherwise.
+namespace blood_ark_client
+
+/// @derived EBlendMode (ShooterGame.pdb)
+const MAT_BLENDS: [str; 5] = ["BLEND_Opaque", "BLEND_Masked", "BLEND_Translucent", "BLEND_Additive", "BLEND_Modulate"]
+
+/// The number an enum's word stands for.
+priv fn worn_word(p: UmgProps, name: str, words: [str], other: u32) -> u32 {
+    let .Some(i) = p.get_idx(name) else { return other }
+    match p.entries[i].value {
+        .Name { v } => { for k in 0..words.len() { if words[k] == v { return k.to_u32() } }; other }
+        .Int { v } => v.to_u32()
+        _ => other
+    }
+}
+
+/// The instance whose shaders draw it, when it is not the master's own.
+/// @derived FMaterialResource::MaterialInstance (ShooterGame.pdb)
+pub fn WornMaterial.drawn_by(m: WornMaterial) -> Option<u64> {
+    for l in 0..m.layers.len() { if m.layers[l].compiled { return .Some(l) } }
+    .None
+}
+
+/// What the instance that draws it says in the master's place, or nothing.
+/// @derived UMaterialInstance::GetBlendModeOverride, UMaterialInstance::IsTwoSidedOverride (ShooterGame.pdb)
+priv fn WornMaterial.instead(m: WornMaterial, wanted: str) -> Option<UmgProps> {
+    let .Some(l) = m.drawn_by() else { return .None }
+    if !(m.layers[l].props.bool_opt("bOverrideBaseProperties") ?? false) { return .None }
+    let o = umg_struct_of(m.layers[l].props, "BasePropertyOverrides")
+    if o.bool_opt("bOverride_$wanted") ?? false { .Some(move o) } else { .None }
+}
+
+/// @derived FMaterialResource::GetMaterialDomain, UMaterial::PostLoad (ShooterGame.pdb)
+pub fn WornMaterial.domain(m: WornMaterial) -> u32 {
+    let p = m.master.props
+    if p.bool_opt("bUsedAsLightFunction_DEPRECATED") ?? false { return 2u32 }
+    if p.bool_opt("bUsedWithDeferredDecal_DEPRECATED") ?? false { return 1u32 }
+    worn_word(p, "MaterialDomain", ["MD_Surface", "MD_DeferredDecal", "MD_LightFunction", "MD_PostProcess"], 0u32)
+}
+
+/// @derived FMaterialResource::GetBlendMode (ShooterGame.pdb)
+pub fn WornMaterial.blend(m: WornMaterial) -> u32 {
+    if m.instead("BlendMode") is .Some(o) { return worn_word(o, "BlendMode", MAT_BLENDS, 0u32) }
+    worn_word(m.master.props, "BlendMode", MAT_BLENDS, 0u32)
+}
+
+/// @derived FMaterialResource::GetShadingModel, UMaterial::GetShadingModel_Internal (ShooterGame.pdb)
+pub fn WornMaterial.shading(m: WornMaterial) -> u32 {
+    let words = ["MSM_Unlit", "MSM_DefaultLit", "MSM_Subsurface", "MSM_PreintegratedSkin", "MSM_ClearCoat", "MSM_SubsurfaceProfile", "MSM_TwoSidedFoliage", "MSM_MAX"]
+    let said = if m.instead("ShadingModel") is .Some(o) { worn_word(o, "ShadingModel", words, 1u32) }
+        else if m.domain() >= 2u32 { return 0u32 }
+        else { worn_word(m.master.props, "ShadingModel", words, 1u32) }
+    // One a past ARK had.
+    if said == 7u32 { 1u32 } else { said }
+}
+
+/// @derived FMaterialResource::IsTwoSided (ShooterGame.pdb)
+pub fn WornMaterial.two_sided(m: WornMaterial) -> bool {
+    if m.instead("TwoSided") is .Some(o) { return o.bool_opt("TwoSided") ?? false }
+    m.master.props.bool_opt("TwoSided") ?? false
+}
+
+/// @derived FMaterialResource::IsMasked, UMaterialInstance::IsMaskedOverride (ShooterGame.pdb)
+pub fn WornMaterial.masked(m: WornMaterial) -> bool {
+    if m.drawn_by() is .Some(l) {
+        if m.layers[l].props.bool_opt("bOverrideBaseProperties") ?? false {
+            let b = worn_word(umg_struct_of(m.layers[l].props, "BasePropertyOverrides"), "BlendMode", MAT_BLENDS, 0u32)
+            if b != 0u32 { return b == 1u32 }
+        }
+    }
+    m.master.props.bool_opt("bIsMasked") ?? false
+}
+
+/// @derived FMaterialResource::GetOpacityMaskClipValue (ShooterGame.pdb)
+pub fn WornMaterial.clip(m: WornMaterial) -> f32 {
+    if m.instead("OpacityMaskClipValue") is .Some(o) { return o.float_opt("OpacityMaskClipValue") ?? 0.0f32 }
+    m.master.props.float_opt("OpacityMaskClipValue") ?? 0.3333f32
+}
+
+/// Whether it may be worn by such a thing (`SkeletalMesh`, `Landscape`, ...).
+/// @derived FMaterialResource::IsUsedWithSkeletalMesh (ShooterGame.pdb)
+pub fn WornMaterial.used_with(m: WornMaterial, thing: str) -> bool {
+    let name = "bUsedWith$thing"
+    let usual = thing == "StaticMesh"
+    if m.drawn_by() is .Some(l) {
+        if m.layers[l].props.bool_opt("bOverrideUsedWithFlags") ?? false {
+            return umg_struct_of(m.layers[l].props, "UsedWithOverrides").bool_opt(name) ?? usual
+        }
+    }
+    m.master.props.bool_opt(name) ?? usual
+}
+
+priv fn worn_one(b: bool) -> f32 { if b { 1.0f32 } else { 0.0f32 } }
+
+priv fn worn_says(p: UmgProps, name: str, usual: bool) -> f32 { worn_one(p.bool_opt(name) ?? usual) }
+
+priv fn worn_told(p: UmgProps, name: str, words: [str], usual: u32) -> f32 { worn_word(p, name, words, usual).to_f32() }
+
+/// Whether something is wired to an input of the master.
+priv fn worn_wired(p: UmgProps, input: str) -> bool { umg_struct_of(p, input).obj_opt("Expression") is .Some(_) }
+
+/// Every number ARK asks a material for before it draws it, in the order of `client-answers/material_questions.py`.
+/// @derived FMaterialResource (ShooterGame.pdb)
+pub fn WornMaterial.drawn(m: WornMaterial) -> Vec<f32> {
+    let p = m.master.props
+    let whole = p.bool_opt("bUseMaterialAttributes") ?? false
+    let sprites = m.used_with("ParticleSprites")
+    let trails = m.used_with("BeamTrails")
+    let decal = worn_word(p, "DecalBlendMode", ["DBM_Translucent", "DBM_Stain", "DBM_Normal", "DBM_Emissive", "DBM_DBuffer_ColorNormalRoughness", "DBM_DBuffer_Color", "DBM_DBuffer_ColorNormal", "DBM_DBuffer_ColorRoughness", "DBM_DBuffer_Normal", "DBM_DBuffer_NormalRoughness", "DBM_DBuffer_Roughness", "DBM_MAX"], 0u32)
+    [
+        m.domain().to_f32(), m.blend().to_f32(), m.shading().to_f32(), worn_one(m.two_sided()), worn_one(m.masked()), m.clip(),
+        worn_one((p.bool_opt("bTangentSpaceNormal") ?? true) || !worn_wired(p, "Normal")), worn_says(p, "bUseEmissiveForDynamicAreaLighting", false),
+        worn_says(p, "bGenerateSphericalParticleNormals", false), worn_says(p, "bDisableDepthTest", false), worn_says(p, "bEnableResponsiveAA", false), worn_says(p, "bScreenSpaceReflections", false),
+        worn_says(p, "bUsedWithTrueSkyScatter", true), worn_says(p, "Wireframe", false), worn_one(m.domain() == 2u32),
+        worn_says(p, "bUsedWithEditorCompositing", false), worn_one(m.domain() == 1u32), worn_says(p, "bUsedAsSpecialEngineMaterial", false),
+        worn_one(!whole && worn_wired(p, "WorldPositionOffset")), worn_one(!whole && worn_wired(p, "PixelDepthOffset")),
+        worn_one(whole && worn_wired(p, "MaterialAttributes")), worn_one(worn_wired(p, "Normal")),
+        worn_one(m.used_with("SkeletalMesh")), worn_one(m.used_with("Landscape")), worn_one(sprites), worn_one(trails),
+        worn_one(m.used_with("MeshParticles")), worn_one(m.used_with("InstancedStaticMeshes")), worn_one(m.used_with("GroundClutter")), worn_one(m.used_with("StaticMesh")),
+        worn_one(sprites || trails), worn_says(p, "bUsedWithStaticLighting", false),
+        worn_says(p, "bUsedWithMorphTargets", false), worn_says(p, "bUsedWithSplineMeshes", false), worn_says(p, "bAllowAdditionalSkyLightMultiplier", false), worn_says(p, "bUsedWithClothing", false), worn_says(p, "bUsedWithUI", false),
+        worn_told(p, "D3D11TessellationMode", ["MTM_NoTessellation", "MTM_FlatTessellation", "MTM_PNTriangles"], 0u32),
+        worn_says(p, "bEnableCrackFreeDisplacement", false), worn_says(p, "bEnableSeparateTranslucency", false), worn_says(p, "bEnableAdaptiveTessellation", true), worn_says(p, "bFullyRough", false),
+        worn_one(!worn_wired(p, "Metallic") && !worn_wired(p, "Specular")), worn_says(p, "bUseLightmapDirectionality", true),
+        worn_told(p, "TranslucencyLightingMode", ["TLM_VolumetricNonDirectional", "TLM_VolumetricDirectional", "TLM_Surface"], 0u32),
+        worn_says(p, "bOutputToSecondaryTarget", false), (p.int_opt("DownsampleFactor") ?? 1i64).to_f32(),
+        worn_one(if m.drawn_by() is .Some(l) { m.layers[l].props.bool_opt("bOptOutOfMaterialUsedWithFlagOptimizations") ?? false } else { p.bool_opt("bOptOutOfMaterialUsedWithFlagOptimizations") ?? false }),
+        worn_says(p, "bUsesDistortion", false), p.float_opt("TranslucencyDirectionalLightingIntensity") ?? 1.0f32,
+        p.float_opt("TranslucentShadowDensityScale") ?? 0.5f32, p.float_opt("TranslucentSelfShadowDensityScale") ?? 2.0f32, p.float_opt("TranslucentSelfShadowSecondDensityScale") ?? 10.0f32, p.float_opt("TranslucentSelfShadowSecondOpacity") ?? 0.0f32,
+        p.float_opt("TranslucentBackscatteringExponent") ?? 30.0f32, p.float_opt("TranslucentShadowStartOffset") ?? 100.0f32, p.float_opt("RefractionDepthBias") ?? 0.0f32, worn_says(p, "bUseTranslucencyVertexFog", true),
+        // The last is one a past ARK had.
+        if decal == 11u32 { 0.0f32 } else { decal.to_f32() },
+        worn_told(p, "MaterialDecalResponse", ["MDR_None", "MDR_ColorNormalRoughness", "MDR_Color", "MDR_ColorNormal", "MDR_ColorRoughness", "MDR_Normal", "MDR_NormalRoughness", "MDR_Roughness"], 1u32),
+    ]
+}
