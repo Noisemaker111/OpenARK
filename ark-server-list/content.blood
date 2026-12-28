@@ -274,6 +274,10 @@ fn passed_by() -> Vec<PassedBy> {
     let socket = "a dedicated server hangs a buff on the root of who wears it and never asks for a socket"
     // `IsActorTickAllowed` stands for `GetNetMode`: the compiler kept one of the two, which both give back 1, NM_DedicatedServer.
     let shown = [("AActor::IsActorTickAllowed", "return 1;"), ("APrimalBuff::SetupForInstigator", ROOT_ON_A_SERVER)].to_vec()
+    let node_parts = [("AActor::IsActorTickAllowed", "return 1;"), ("FAttachedInstancedHarvestingElement::SetAttachedTo", NO_PARTS_ON_A_SERVER)].to_vec()
+    // The one that reads them asks whether there are any, for how the extra parts of a node are turned. A dedicated server
+    // makes only `AdditionalComponentAttachmentsDedicated`, which no class sets.
+    let words = "words for the player's own screen: a server only asks whether there are any, to turn parts it never makes"
     [
         PassedBy {
             value: "APrimalBuff::bHideTimerFromHUD", why: "only the player's own screen looks at it, as it draws the buff's time",
@@ -281,9 +285,21 @@ fn passed_by() -> Vec<PassedBy> {
         },
         PassedBy { value: "APrimalBuff::InstigatorAttachmentSocket", why: socket.clone(), shown_by: shown.clone() },
         PassedBy { value: "APrimalBuff::InstigatorAttachmentSocket_PlayerOverride", why: socket.clone(), shown_by: move shown },
+        // A creature entry hands its name out by its list interface, whose callers are all lists, buttons and tooltips.
+        PassedBy {
+            value: "UPrimalDinoEntry::DinoDescriptiveName", why: "only the lists on the player's own screen show it",
+            shown_by: [("UDataListEntryButton::DrawWidget", "->_padding_ + 0x18))("), ("UPrimalGameData::GetEntryDefaultTextOverride", "->_padding_ + 0x18))(")].to_vec(),
+        },
+        PassedBy { value: "UPrimalDinoEntry::bRequiresKill", why: "only the player's own screen says how a creature is unlocked", shown_by: [("UPrimalGameData::GetEntryDefaultTextOverride", "->bRequiresKill == false")].to_vec() },
+        PassedBy { value: "UPrimalEngramEntry::bIsSPlusEngram", why: "only the player's own list of engrams leaves those out", shown_by: [("UDataListPanel::RefreshEngramList", "->bIsSPlusEngram == 0")].to_vec() },
+        PassedBy { value: "UPrimalHarvestingComponent::DescriptiveName", why: "only the tooltip on the player's own screen names it", shown_by: [("UTargetingInfoToolTipWidget::RefreshInfo", "->DescriptiveName).Data")].to_vec() },
+        PassedBy { value: "UPrimalHarvestingComponent::AdditionalComponentAttachments", why: "a dedicated server gives a node none of its extra parts", shown_by: node_parts.clone() },
+        PassedBy { value: "UPrimalHarvestingComponent::UseHarvestString", why: words.clone(), shown_by: [("UPrimalHarvestingComponent::WantsInstanceRotation", "(this->UseHarvestString).Data.ArrayNum < 1")].to_vec() },
+        PassedBy { value: "UPrimalHarvestingComponent::UnequipWeaponToUseHarvestString", why: words.clone(), shown_by: [("UPrimalHarvestingComponent::WantsInstanceRotation", "(this->UnequipWeaponToUseHarvestString).Data.ArrayNum < 1")].to_vec() },
     ].to_vec()
 }
 
+const NO_PARTS_ON_A_SERVER: str = "iVar3 = AActor::IsActorTickAllowed((AActor *)this->ParentHarvestingComponent), iVar3 != 1)) {"
 const ROOT_ON_A_SERVER: str = "USceneComponent::AttachTo(local_3e8,local_350,(FName)0x0,SnapToTarget,false);\n  }\n  else {"
 
 /// Why a dedicated server passes a value by, or empty.
@@ -359,13 +375,6 @@ fn players_events() -> Vec<PlayersEvent> {
 
 const UNRAISED: str = "only the player's own game raises it: a dedicated server's code jumps over the call"
 const DRAWN: str = "it draws on a player's screen, and a dedicated server has none"
-
-/// The values only a player's own game does anything with, whatever other class has one of the same name.
-/// @derived ShooterGameServer.pdb UPrimalHarvestingComponent: DescriptiveName is read by UTargetingInfoToolTipWidget::RefreshInfo alone. The two texts are read by WantsInstanceRotation (0x00751bc0) alone, for the turn FAttachedInstancedHarvestingElement::SetAttachedTo (0x00744250) gives the parts a node carries: it skips AdditionalComponentAttachments on a dedicated server, and no class sets AdditionalComponentAttachmentsDedicated
-fn is_players_value(name: str) -> bool {
-    for v in ["DescriptiveName", "UseHarvestString", "UnequipWeaponToUseHarvestString", "AdditionalComponentAttachments"] { if name == "UPrimalHarvestingComponent::$v" { return true } }
-    false
-}
 
 /// Leaves out the events a server never raises. A script may still call one itself, and then its class and every class
 /// below it keep theirs; so does a class whose parents are not all known.
@@ -481,7 +490,7 @@ fn read_values_of(c: Content, code: Map<str, Vec<str>>, called: Set<str>, fields
 fn field_of(bases: Map<str, str>, fields: Map<str, str>, class: str, name: str) -> Option<str> {
     let at = class.clone()
     for _ in 0..64u64 {
-        if fields.lookup("$at::$name") is .Some(ty) { return if type_reason(ty).is_empty() && !is_players_value("$at::$name") { .Some("$at::$name") } else { .None } }
+        if fields.lookup("$at::$name") is .Some(ty) { return if type_reason(ty).is_empty() { .Some("$at::$name") } else { .None } }
         at = bases.lookup(at) ?? return .None
     }
     .None
@@ -569,7 +578,6 @@ pub fn Kept.under_rules(k: Kept, bases: Map<str, str>, fields: Map<str, str>, de
         let names = Vec.new<str>()
         for n in 0..e.names.len() {
             let name = k.names[e.names[n]]
-            if is_players_value(name) { continue }
             if e.kind != "script" && fields.lookup(name) is .Some(ty) && !type_reason(ty).is_empty() { continue }
             names.push(name.clone())
         }
