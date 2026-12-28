@@ -39,7 +39,11 @@ test "every entry of the kept list is counted once and present is not exact" {
         for i in 0..t.len() { sum += t[i].total + t[i].left_out }
         assert(sum == entries.len())
         assert(t[0].present == 1u64 && t[0].exact == 0u64)
-        let proven = tally(entries, ours, exact_in("AShooterPlayerController::ServerRequestFastTravelToPoint_Implementation\tz\t5\t0\t0\t"))
+        let name = "AShooterPlayerController::ServerRequestFastTravelToPoint"
+        let effect = "${name}_Implementation\teffect\t5\t0\t0\t\t1\t1"
+        let exact = exact_in(effect)
+        note_exact_calls("$name\t${name}_Implementation", effect, mut exact)
+        let proven = tally(entries, ours, exact)
         assert(proven[0].present == 0u64 && proven[0].exact == 1u64)
     }
 }
@@ -405,4 +409,26 @@ test "tree inputs keep the placed asset, resolve inherited controller choices an
     let stopped = TreeInputs {}
     stopped.walk("/Game/Mind", [0u64, 1u64], classes, trees)
     assert(stopped.trees.is_empty())
+}
+
+test "a listed call needs every separate validator, implementation and sender effect" {
+    let ours = OurCode { answers: Map.new(), sends: Map.new(), fills: Map.new(), cites: Map.new(), runs: Set.new() }
+    ours.answers.insert("Receive", "here")
+    ours.sends.insert("Send", "here")
+    let incoming = Entry { kind: "client call", key: "A::Receive", left_out: "" }
+    let outgoing = Entry { kind: "server call", key: "A::Send", left_out: "" }
+    let parts = "A::Receive\tA::Receive_Validate A::Receive_Implementation\nA::Send\tA::Send_Implementation A::Send\n"
+    let bodies = "A::Receive_Implementation\teffect\t3\t0\t0\t\t2\t2\nA::Send_Implementation\teffect\t1\t0\t0\t\t1\t1\n"
+    let rest = "A::Receive_Validate\teffect\t3\t0\t0\t\t2\t2\nA::Send\teffect\t3\t0\t0\t\t1\t1\n"
+    for rows in [bodies.clone(), rest.clone(), "${bodies}A::Receive_Validate\teffect\t2\t1\t0\t\t2\t2\nA::Send\teffect\t3\t0\t1\t\t1\t1\n", "${bodies}A::Receive_Validate\teffect\t3\t0\t0\t\t1\t2\nA::Send\teffect\t0\t0\t0\t\t1\t1\n"] {
+        let exact = exact_in(rows)
+        note_exact_calls(parts, rows, mut exact)
+        assert state_of(incoming, ours, exact) == .Present
+        assert state_of(outgoing, ours, exact) == .Present
+    }
+    let all = "$bodies$rest"
+    let exact = exact_in(all)
+    note_exact_calls(parts, all, mut exact)
+    assert state_of(incoming, ours, exact) == .Exact
+    assert state_of(outgoing, ours, exact) == .Exact
 }
