@@ -1,0 +1,42 @@
+namespace blood_ark_server
+
+test "a blast fades to nothing at its edge, by how far the outside of a thing is, unless its class says otherwise" {
+    let r = BlastRules.native()
+    assert r.share(0.0f32, 300.0f32) == 1.0f32 && r.share(150.0f32, 300.0f32) == 0.5f32 && r.share(300.0f32, 300.0f32) == 0.0f32
+    r.full = true
+    assert r.share(299.0f32, 300.0f32) == 1.0f32
+    assert blast_gap(Vec3.zero(), Vec3.new(250.0f32, 0.0f32, 0.0f32), 100.0f32) == 150.0f32 && blast_gap(Vec3.zero(), Vec3.new(50.0f32, 0.0f32, 0.0f32), 100.0f32) == 0.0f32
+}
+
+/// What a blast of 100 over 1,000 units at (0, 600) takes from a dodo `away` units off, by `rules`.
+priv fn blast_takes(away: f32, rules: BlastRules, struck: bool) -> f32 needs { std.sys.Env, std.sys.Fs } {
+    let srv = lone_survivor("Blasts")
+    let dodo = srv.sturdy_dodo(away)
+    let (mid, _) = srv.body_of(dodo)
+    let bomb = WeaponDamage { amount: 100.0f32, type_package: "", type_ancestry: Vec.new<str>(), no_friendly: false, impulse: 0.0f32, target_scalers: Vec.new<(str, f32)>() }
+    srv.blast(0u64, Vec3.new(0.0f32, 600.0f32, mid.z), 100.0f32, 1000.0f32, ArmorFacts.native(), bomb, .None, rules, ShotVictim { actor: if struck { .Some(dodo) } else { .None }, structure: .None })
+    10000.0f32 - srv.actors.health[dodo]
+}
+
+@tag("game-files")
+test "a creature further from a blast loses less, and one the shot struck is spared when its class says so" {
+    provide { std.sys.Host } {
+        let r = BlastRules.native()
+        let (near, far) = (blast_takes(300.0f32, r, false), blast_takes(800.0f32, r, false))
+        assert near > far && far > 0.0f32
+        assert blast_takes(1400.0f32, r, false) == 0.0f32
+        r.full = true
+        assert blast_takes(300.0f32, r, false) == blast_takes(800.0f32, r, false)
+        r.spares_struck = true
+        assert blast_takes(300.0f32, r, true) == 0.0f32
+    }
+}
+
+@tag("game-files")
+test "what a projectile's class ties to its bounce, and whom its blast spares, are read from the class" {
+    provide { std.sys.Host } {
+        let roots = find_ark_content_roots("")
+        let trident = read_shot_rules(roots, "/Game/Abyss/CoreBlueprints/Weapons/ProjTekTrident")
+        assert trident.bounce_calls.len() == 1u64 && trident.bounce_calls[0] == "ProjectileBounced" && trident.blast.nudge == 1.0f32
+    }
+}

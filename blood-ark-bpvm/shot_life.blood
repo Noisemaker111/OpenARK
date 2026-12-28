@@ -80,12 +80,20 @@ pub fn ArkNativeHost.shot_passes(mut host: ArkNativeHost, shot: ObjectId, hit: P
     match host.raise_if(shot, "bUseBPIgnoreProjectileImpact", "BP_IgnoreProjectileImpact", [make_hit_result_value(hit, met)]) { .Some(v) => v.as_bool(), .None => false }
 }
 
-/// Tells the projectile's script it bounced, coming in at `speed`.
-/// @derived ShooterGameServer.pdb AShooterProjectile::ProjectileBounced bUseBPProjectileBounced, bAttachOnProjectileBounced
+/// Tells the projectile's script it bounced, coming in at `speed`. `calls` is what its class ties to a bounce; when it `stops`,
+/// or its class counts a bounce as an impact, that is told too.
+/// @derived ShooterGameServer.pdb UProjectileMovementComponent::HandleImpact (0x02658c10), AShooterProjectile::ProjectileBounced (0x00f2a7f0) bUseBPProjectileBounced, bAttachOnProjectileBounced
 /// @runs AShooterProjectile::BPProjectileBounced AShooterProjectile::BPAttachedRootComponent
-pub fn ArkNativeHost.shot_bounces(mut host: ArkNativeHost, shot: ObjectId, hit: PhysicsHitResult, met: Option<ObjectId>, speed: Vec3, rests: bool) {
-    let _ = host.raise_if(shot, "bUseBPProjectileBounced", "BPProjectileBounced", [make_hit_result_value(hit, met), .Vector(speed)])
-    if rests { host.fire_delegate(shot, "OnProjectileStop", [make_hit_result_value(hit, met)]) }
+pub fn ArkNativeHost.shot_bounces(mut host: ArkNativeHost, shot: ObjectId, hit: PhysicsHitResult, met: Option<ObjectId>, speed: Vec3, calls: Vec<str>, stops: bool) {
+    let told: Vec<Value> = [make_hit_result_value(hit, met), .Vector(speed)]
+    for i in 0..calls.len() { if calls[i] == "ProjectileBounced" { host.bounced_itself(shot, told.clone()) } else { let _ = host.raise(shot, calls[i], told.clone()) } }
+    host.fire_delegate(shot, "OnProjectileBounce", told)
+    if stops { host.fire_delegate(shot, "OnProjectileStop", [make_hit_result_value(hit, met)]) }
+}
+
+/// @derived ShooterGameServer.pdb AShooterProjectile::ProjectileBounced (0x00f2a7f0)
+priv fn ArkNativeHost.bounced_itself(mut host: ArkNativeHost, shot: ObjectId, move told: Vec<Value>) {
+    let _ = host.raise_if(shot, "bUseBPProjectileBounced", "BPProjectileBounced", move told)
     if host.held_flag(shot, "bAttachOnProjectileBounced") { let _ = host.raise(shot, "BPAttachedRootComponent", []) }
 }
 
