@@ -167,11 +167,11 @@ test "damage builds aggro that packmates share by distance and that fades; a Rap
         react_to_hit(mut actors, mut gp, 1u64, 3i32, actors.max_health[1] * 0.5f32)
         assert most_wanted(actors, gp, 1u64) == .Some(3i32) && gp.target_actor_idx[1] == 3i32
 
-        // Nine seconds of grace, then 0.1 a second.
+        // No change at the grace boundary. Each later service call subtracts 0.025.
         let list = gp.aggro[2]
-        list.fade(9.0f32, 0.1f32, 9.0f32)
+        list.update(9.0, true, 0.1f32, 9.0f32)
         assert list.of(0i32) > 0.28f32
-        list.fade(3.0f32, 0.1f32, 9.0f32)
+        for tick in 1..=12u64 { list.update(9.0 + tick.to_f64(), true, 0.1f32, 9.0f32) }
         assert list.of(0i32) == 0.0f32
     }
 }

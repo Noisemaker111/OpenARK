@@ -145,12 +145,15 @@ fn ArkServer.show_creature(mut srv: ArkServer, mut rt: ServerBpRuntime, at: u64)
     let mind = blood_ark_bpvm.AiControllerState.new()
     let hunted = gp.target_actor_idx[ai]
     mind.flees = gp.ai_state[ai] == AI_STATE_FLEE
-    // One with no script object of its own still counts as somebody.
-    if hunted >= 0i32 && hunted.to_u64() < srv.actors.len() { mind.target = .Some(srv.known_body(hunted.to_u64()) ?? controller) }
+    if hunted >= 0i32 && hunted.to_u64() < srv.actors.len() {
+        let prey = srv.script_body(mut rt, hunted.to_u64())
+        mind.target = .Some(srv.creature_scripts.bodies[prey].object)
+    }
     for k in 0..AGGRO_SLOTS {
         let e = gp.aggro[ai].entries[k]
         if e.who < 0i32 || e.who.to_u64() >= srv.actors.len() { continue }
-        if srv.known_body(e.who.to_u64()) is .Some(who) { mind.aggro.push((who.id, e.factor)) }
+        let attacker = srv.script_body(mut rt, e.who.to_u64())
+        mind.aggro.push((srv.creature_scripts.bodies[attacker].object.id, e.factor))
     }
     rt.host.ai_controllers.insert(controller.id, move mind)
     // Whom it follows, as a script asks it.

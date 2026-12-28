@@ -23,6 +23,13 @@ test "the dino tree loads with the trees its controller names in place" {
         // Fleeing is asked first once it has a target: the root's third child.
         assert dino.tree.nodes[dino.tree.root].children.len() == 5u64
         assert dino.tree.nodes[dino.tree.root].services.len() == 2u64
+        let aggro = dino.tree.nodes[dino.tree.nodes[dino.tree.root].services[0]]
+        let find = dino.tree.nodes[dino.tree.nodes[dino.tree.root].services[1]]
+        assert aggro.class == "BTService_UpdateAggro" && aggro.ticks && !aggro.unsupported
+        assert aggro.value == 2.0f32 && aggro.spread == 1.0f32
+        assert find.class == "BTService_FindTarget" && find.ticks && !find.unsupported
+        assert find.value == 1.0f32 && find.spread == 0.5f32
+        assert(find.keys == ["Target"])
         assert dino.tree.initial.lookup("shouldflee") == .Some(.Bool(false))
         // The engine's own decorators keep their kinds; only Blueprint ones are asked of a script.
         for i in 0..dino.tree.nodes.len() {
