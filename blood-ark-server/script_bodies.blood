@@ -22,6 +22,8 @@ pub struct ScriptBody {
     pub mode: u8
     pub asleep: bool
     pub dead: bool
+    /// How its own scripts last knew it.
+    mood: CreatureMood
 }
 
 /// @derived ShooterGameServer.pdb APrimalDinoCharacter DinoID1, DinoID2; a survivor and an unsaved creature have none
@@ -81,7 +83,7 @@ priv fn ArkServer.make_script_body(mut srv: ArkServer, mut rt: ServerBpRuntime, 
         for k in 0..saved.len() { let _ = rt.host.memory.try_set_property(object, saved[k].0, saved[k].1.clone()) }
     }
     let at = srv.creature_scripts.bodies.len()
-    srv.creature_scripts.bodies.push(ScriptBody { row: i, key, object, controller, started: false, waited: 0.0f32, shown: std.u64.MAX, told: Vec.new<f32>(), told_xp: 0.0f32, mode: srv.actors.mode[i], asleep: srv.gameplay.unconscious[i] != 0u8, dead: srv.gameplay.is_dead[i] != 0u8 })
+    srv.creature_scripts.bodies.push(ScriptBody { row: i, key, object, controller, started: false, waited: 0.0f32, shown: std.u64.MAX, told: Vec.new<f32>(), told_xp: 0.0f32, mode: srv.actors.mode[i], asleep: srv.gameplay.unconscious[i] != 0u8, dead: srv.gameplay.is_dead[i] != 0u8, mood: srv.mood_of(i) })
     srv.creature_scripts.by_key.insert(key, at)
     at
 }
@@ -213,12 +215,13 @@ fn ArkServer.drop_script_bodies(mut srv: ArkServer, mut rt: ServerBpRuntime) {
         match here.lookup(b.key) {
             .Some(row) => {
                 by_key.insert(b.key, kept.len())
-                kept.push(ScriptBody { row, key: b.key, object: b.object, controller: b.controller, started: b.started, waited: b.waited, shown: b.shown, told: b.told.clone(), told_xp: b.told_xp, mode: b.mode, asleep: b.asleep, dead: b.dead })
+                kept.push(ScriptBody { row, key: b.key, object: b.object, controller: b.controller, started: b.started, waited: b.waited, shown: b.shown, told: b.told.clone(), told_xp: b.told_xp, mode: b.mode, asleep: b.asleep, dead: b.dead, mood: b.mood })
             }
             .None => {
                 for slot in 0u64..256u64 {
                     if srv.creature_scripts.states.remove((b.object.id << 8u32) | slot) is .Some(state) { rt.host.destroy_actor(state) }
                 }
+                if b.started { rt.host.creature_gone(b.object) }
                 rt.host.destroy_actor(b.object)
                 rt.host.destroy_actor(b.controller)
             }

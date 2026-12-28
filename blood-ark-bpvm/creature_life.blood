@@ -1,0 +1,113 @@
+/// What becomes of a creature as its own class's scripts are told it: ridden, let go of, tamed, asleep, awake, moving another way,
+/// out of everyone's sight and back, dead, gone; the timer its class keeps; and what the class is asked before it is ridden,
+/// put in a cryopod or made to attack by its rider. In ARK's order.
+namespace blood_ark_bpvm
+
+/// The events a creature's script can have that its server raises here.
+const CREATURE_MOMENTS: [str; 16] = [
+    "BPTimerServer", "BP_OnSetDeath", "BPNotifySetRider", "BPNotifyClearRider", "BPSetupTamed", "BPCharacterSleeped", "BPCharacterUnsleeped",
+    "BPOnMovementModeChangedNotify", "K2_OnMovementModeChanged", "BPUnstasis", "BPTriggerStasisEvent", "ReceiveDestroyed",
+    "BlueprintCanRiderAttack", "BPDoAttack", "BPPreventRiding", "BPCanCryo",
+]
+
+/// Whether a creature of `class` has any of them.
+/// @derived ShooterGameServer.pdb UObject::FindFunctionChecked over the Blueprint classes
+pub fn ArkNativeHost.creature_has_moments(host: ArkNativeHost, class: str) -> bool {
+    for i in 0..CREATURE_MOMENTS.len() { if host.memory.resolve_function(.None, .Some(class.clone()), CREATURE_MOMENTS[i]) is .Some(.Blueprint(_)) { return true } }
+    false
+}
+
+/// When the class's own timer rings next.
+/// @derived ShooterGameServer.pdb APrimalCharacter::BeginPlay BPTimerServerMin, BPTimerServerMax, NextBPTimerServer
+priv fn ArkNativeHost.set_creature_timer(mut host: ArkNativeHost, who: ObjectId) {
+    let (least, most) = (host.held_num(who, "BPTimerServerMin"), host.held_num(who, "BPTimerServerMax"))
+    host.keep(who, "NextBPTimerServer", .Double(host.world_time + (least + (most - least) * host.rng.next_f32()).to_f64()))
+}
+
+/// @derived ShooterGameServer.pdb APrimalCharacter::EnableBPTimerServer (0x00541910)
+fn ArkNativeHost.enable_creature_timer(mut host: ArkNativeHost, who: ObjectId, on: bool) {
+    if host.held_flag(who, "bUseBPTimerServer") == on { return }
+    host.keep(who, "bUseBPTimerServer", .Bool(on))
+    if on { host.set_creature_timer(who) }
+}
+
+/// Whether the class's own timer rings now. The first call only sets it.
+/// @derived ShooterGameServer.pdb APrimalCharacter::BeginPlay, APrimalCharacter::Tick bUseBPTimerServer, NextBPTimerServer
+pub fn ArkNativeHost.creature_timer_due(mut host: ArkNativeHost, who: ObjectId) -> bool {
+    if !host.held_flag(who, "bUseBPTimerServer") { return false }
+    let next = host.held_time(who, "NextBPTimerServer")
+    if next <= 0.0 { host.set_creature_timer(who); return false }
+    host.world_time > next
+}
+
+/// Rings it and sets it anew.
+/// @derived ShooterGameServer.pdb APrimalCharacter::Tick NextBPTimerServer
+/// @runs APrimalCharacter::BPTimerServer
+pub fn ArkNativeHost.ring_creature_timer(mut host: ArkNativeHost, who: ObjectId) {
+    let _ = host.raise(who, "BPTimerServer", [])
+    host.set_creature_timer(who)
+}
+
+/// Someone got on, or off.
+/// @derived ShooterGameServer.pdb APrimalDinoCharacter::SetRider, APrimalDinoCharacter::ClearRider PreviousRider
+/// @runs APrimalDinoCharacter::BPNotifySetRider APrimalDinoCharacter::BPNotifyClearRider
+pub fn ArkNativeHost.creature_ridden(mut host: ArkNativeHost, who: ObjectId, rider: ObjectId, on: bool) {
+    host.keep(who, "Rider", .Object(if on { .Some(rider) } else { .None }))
+    host.keep(rider, "RidingDino", .Object(if on { .Some(who) } else { .None }))
+    if !on { host.keep(who, "PreviousRider", .Object(.Some(rider))) }
+    let _ = host.raise(who, if on { "BPNotifySetRider" } else { "BPNotifyClearRider" }, [.Object(.Some(rider))])
+}
+
+/// It has just been tamed, or stands in the world tamed as it starts.
+/// @derived ShooterGameServer.pdb APrimalDinoCharacter::SetupTamed
+/// @runs APrimalDinoCharacter::BPSetupTamed
+pub fn ArkNativeHost.creature_tamed(mut host: ArkNativeHost, who: ObjectId, just_now: bool) { let _ = host.raise(who, "BPSetupTamed", [.Bool(just_now)]) }
+
+/// @derived ShooterGameServer.pdb APrimalCharacter::OnPrimalCharacterSleeped (0x004f2a40), OnPrimalCharacterUnsleeped (0x004f2a60)
+/// @runs APrimalCharacter::BPCharacterSleeped APrimalCharacter::BPCharacterUnsleeped
+pub fn ArkNativeHost.creature_sleeps(mut host: ArkNativeHost, who: ObjectId, asleep: bool) { let _ = host.raise(who, if asleep { "BPCharacterSleeped" } else { "BPCharacterUnsleeped" }, []) }
+
+/// @derived ShooterGameServer.pdb ACharacter::OnMovementModeChanged (0x024aed00), APrimalCharacter::OnMovementModeChanged bUseBPOnMovementModeChangedNotify
+/// @runs ACharacter::K2_OnMovementModeChanged APrimalCharacter::BPOnMovementModeChangedNotify
+pub fn ArkNativeHost.creature_moves_anew(mut host: ArkNativeHost, who: ObjectId, was: u8, now: u8) {
+    let _ = host.raise(who, "K2_OnMovementModeChanged", [.Byte(was), .Byte(now), .Byte(0u8), .Byte(0u8)])
+    let _ = host.raise_if(who, "bUseBPOnMovementModeChangedNotify", "BPOnMovementModeChangedNotify", [.Byte(was), .Byte(0u8)])
+}
+
+/// Nobody is near it any more, or somebody is again.
+/// @derived ShooterGameServer.pdb APrimalCharacter::Stasis bTriggerBPStasis, APrimalDinoCharacter::HandleUnstasised bTriggerBPUnstasis
+/// @runs APrimalCharacter::BPTriggerStasisEvent APrimalDinoCharacter::BPUnstasis
+pub fn ArkNativeHost.creature_rests(mut host: ArkNativeHost, who: ObjectId, rests: bool) {
+    let _ = if rests { host.raise_if(who, "bTriggerBPStasis", "BPTriggerStasisEvent", []) } else { host.raise_if(who, "bTriggerBPUnstasis", "BPUnstasis", []) }
+}
+
+/// @derived ShooterGameServer.pdb APrimalCharacter::SetDeath
+/// @runs APrimalCharacter::BP_OnSetDeath
+pub fn ArkNativeHost.creature_dies(mut host: ArkNativeHost, who: ObjectId) { let _ = host.raise(who, "BP_OnSetDeath", []) }
+
+/// @derived ShooterGameServer.pdb AActor::Destroyed
+/// @runs APrimalDinoCharacter::ReceiveDestroyed
+pub fn ArkNativeHost.creature_gone(mut host: ArkNativeHost, who: ObjectId) { let _ = host.raise(who, "ReceiveDestroyed", []) }
+
+/// Whether its class lets `rider` on.
+/// @derived ShooterGameServer.pdb APrimalDinoCharacter::CanRide
+/// @runs APrimalDinoCharacter::BPPreventRiding
+pub fn ArkNativeHost.creature_takes_rider(mut host: ArkNativeHost, who: ObjectId, rider: ObjectId) -> bool { match host.raise(who, "BPPreventRiding", [.Object(.Some(rider)), .Bool(false)]) { .Some(v) => !v.as_bool(), .None => true } }
+
+/// Whether its class lets it into a cryopod.
+/// @derived ShooterGameServer.pdb APrimalDinoCharacter::CanCryo bUseBPCanCryo
+/// @runs APrimalDinoCharacter::BPCanCryo
+pub fn ArkNativeHost.creature_takes_cryo(mut host: ArkNativeHost, who: ObjectId, player: ObjectId) -> bool { match host.raise_if(who, "bUseBPCanCryo", "BPCanCryo", [.Object(.Some(player))]) { .Some(v) => v.as_bool(), .None => true } }
+
+/// Whether its class lets its rider make attack `attack` now.
+/// @derived ShooterGameServer.pdb APrimalDinoCharacter::ServerRequestAttack_Implementation (0x0063cb30) AttackInfos bUseBlueprintCanRiderAttack
+/// @runs APrimalDinoCharacter::BlueprintCanRiderAttack
+pub fn ArkNativeHost.rider_may_attack(mut host: ArkNativeHost, who: ObjectId, attack: i32) -> bool {
+    let .Array(attacks) = host.held(who, "AttackInfos") else { return true }
+    if attack < 0i32 || attack.to_u64() >= attacks.len() || !attacks[attack.to_u64()].get_struct_field("bUseBlueprintCanRiderAttack").as_bool() { return true }
+    match host.raise(who, "BlueprintCanRiderAttack", [.Int(attack)]) { .Some(v) => v.as_bool(), .None => true }
+}
+
+/// @derived ShooterGameServer.pdb APrimalDinoCharacter::DoAttack bUseBPDoAttack
+/// @runs APrimalDinoCharacter::BPDoAttack
+pub fn ArkNativeHost.creature_attacks(mut host: ArkNativeHost, who: ObjectId, attack: i32) { let _ = host.raise_if(who, "bUseBPDoAttack", "BPDoAttack", [.Int(attack)]) }

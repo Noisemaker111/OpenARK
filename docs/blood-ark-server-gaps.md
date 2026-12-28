@@ -349,6 +349,12 @@ explosions on creatures, survivors and structures. Guns, launchers, ammunition a
 `gear_items.blood` (rebuilt with `bun blood-ark-server/gen-gear.ts`). Ammunition goes on a weapon by
 the ammunition Blueprint's own item list.
 
+A creature whose class has scripts for what becomes of it is told (`creature_moments.blood`, `blood-ark-bpvm/creature_life.blood`):
+ridden and let go of, tamed, asleep and awake, moving another way, out of everyone's sight and back, making an attack, dead,
+gone; its own timer rings; and it is asked before someone rides it, puts it in a cryopod or makes it attack from the saddle.
+Missing: `ReceiveTick` for a class that sends no values of its own, a saddle a script gives (`GiveSaddle`), the mind a script
+gives back (`SpawnDefaultController`), passengers, orders, carried characters and what a script changes in a blow or a harvest.
+
 A held weapon whose class has scripts gets a script object while it is in hand (`script_weapons.blood`,
 `blood-ark-bpvm/weapon_life.blood`): its scripts let it fire or not, set the rounds a shot takes, swing it, settle whom it hurts
 and how much, act on its second button, aiming, reload and flashlight, wear and load it, and put it away. Missing: calls its

@@ -184,7 +184,7 @@ priv fn ArkServer.start_capture(mut srv: ArkServer, pi: u64, ai: u64, item: Item
         if srv.cryo.charging[k].ai == ai { return }
     }
     let .Some(target) = srv.capture_trace(pi, ai) else { return }
-    if !srv.can_cryo(ai, target) { return }
+    if !srv.can_cryo(ai, target) || !srv.creature_agrees(ai, target, .Cryo) { return }
     let now = srv.world_time_secs()
     let (species, class_guid) = srv.cooked_creature(srv.metadata[target].class_name.clone())
     srv.cryo.charging.push(CryoCharge { pi, ai, item, target, started: now, next_check: now + INGEST_DELAY, species: move species, class_guid })

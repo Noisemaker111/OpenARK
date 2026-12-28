@@ -7,7 +7,7 @@ namespace blood_ark_bpvm
 pub fn has_world_ops_thunk(lower_name: str) -> bool {
     match lower_name {
         // Network / Server role & environment
-        "isserver" | "isdedicatedserver" | "isrunningonserver" | "isclient" | "isstandalone"
+        "isserver" | "isdedicatedserver" | "islistenserver" | "isrunningonserver" | "isclient" | "isstandalone"
         | "canruncosmeticevents" | "switchnetworkmode" | "isloadingsavegame" | "isshipping"
         | "iseditor" | "ispveserver" | "getprimaryworld" | "bpgetprimarymapname"
         | "getshootergameusersettings"
@@ -218,6 +218,7 @@ pub fn call_world_ops_thunk(
         // --- Network / Server environment ---
         "isserver" => .Some(.Bool(host.is_server && has_valid_world_arg(args)))
         "isdedicatedserver" => .Some(.Bool(host.is_dedicated_server))
+        "islistenserver" => .Some(.Bool(host.is_server && !host.is_dedicated_server))
         "isrunningonserver" => {
             let on_server = host.is_server && has_valid_world_arg(args)
             let branch = if on_server { 0u8 } else { 1u8 }
