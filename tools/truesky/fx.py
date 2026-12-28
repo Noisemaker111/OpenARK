@@ -83,6 +83,9 @@ def parse_fx(d):
                 rd()
         elif obj == 7:
             for _i in range(n):
+                rd()
+        elif obj == 8:
+            for _i in range(n):
                 rd(), rd()
         elif obj in (22, 23, 24):  # 4.0-profile gs/vs/ps variants
             for _i in range(n):

@@ -116,6 +116,17 @@ priv fn dxbc_push_u32_lit(mut sb: std.bytes.Bytes, bits: u32) {
 priv fn dxbc_emit_vec_ctor_f(mut sb: std.bytes.Bytes, op: DxbcOp, dst_mask: u8, as_int: bool, as_uint: bool) {
     let nc = dxbc_mask_count(dst_mask)
     if as_int || as_uint {
+        // An integer operand's `-` is two's complement; dropping it turns `iadd a, -b` into a sum
+        // and `imax a, -a` (integer abs) into `a`.
+        if op.mod_bits == DXBC_MOD_NEG || op.mod_bits == DXBC_MOD_ABS_NEG {
+            let plain = op
+            plain.mod_bits = DXBC_MOD_NONE
+            let unsigned = if nc == 1u32 { "bitcast<u32>(-" } else { "bitcast<vec$nc<u32>>(-" }
+            sb.push_str(if as_int { "(-" } else { unsigned })
+            dxbc_emit_vec_ctor_f(mut sb, plain, dst_mask, true, false)
+            sb.push_str(")")
+            return
+        }
         let ct = if as_int { "i32" } else { "u32" }
         if op.ty == DXBC_OTY_IMM32 {
             if nc == 1u32 {
@@ -1040,6 +1051,10 @@ priv fn dxbc_emit_header(
                 sb.push_str("  @builtin(position) in${e.reg}: vec4<f32>,\n")
             } else if info.stage == 0u32 && e.sys_val == 9u32 {
                 sb.push_str("  @builtin(front_facing) in${e.reg}: bool,\n")
+            } else if info.stage == 1u32 && e.sys_val == 6u32 {
+                sb.push_str("  @builtin(vertex_index) in${e.reg}: u32,\n")
+            } else if info.stage == 1u32 && e.sys_val == 8u32 {
+                sb.push_str("  @builtin(instance_index) in${e.reg}: u32,\n")
             } else {
                 sb.push_str("  @location(${e.reg}) in${e.reg}: vec4<f32>,\n")
             }
@@ -1075,6 +1090,8 @@ priv fn dxbc_emit_header(
         }
         if info.stage == 0u32 && e.sys_val == 9u32 {
             sb.push_str("  var v_in${e.reg}: vec4<f32> = select(vec4<f32>(0.0), vec4<f32>(bitcast<f32>(0xffffffffu)), dx_in.in${e.reg});\n")
+        } else if info.stage == 1u32 && (e.sys_val == 6u32 || e.sys_val == 8u32) {
+            sb.push_str("  var v_in${e.reg}: vec4<f32> = vec4<f32>(bitcast<f32>(dx_in.in${e.reg}), 0.0, 0.0, 0.0);\n")
         } else {
             sb.push_str("  var v_in${e.reg}: vec4<f32> = dx_in.in${e.reg};\n")
         }

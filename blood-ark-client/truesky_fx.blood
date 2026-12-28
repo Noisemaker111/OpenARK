@@ -132,7 +132,14 @@ priv fn ts_skip_annotations(d: [u8], mut c: TsCursor) {
 }
 
 /// @derived Engine/Binaries/ThirdParty/Simul/Win64/shaderbin/*.fxo (fx_5_0 EffectBinaryFormat.h, DXBC RDEF)
-priv fn ts_object_init(d: [u8], mut c: TsCursor, obj: u32, count: u32, mut settings: Vec<TsSetting>) {
+priv fn ts_object_init(
+    d: [u8],
+    mut c: TsCursor,
+    obj: u32,
+    count: u32,
+    mut settings: Vec<TsSetting>,
+    mut shader: u64,
+) {
     for _i in 0..count {
         if c.bad { return }
         // EObjectType: state blocks carry assignment lists, shaders carry fixed records.
@@ -149,14 +156,19 @@ priv fn ts_object_init(d: [u8], mut c: TsCursor, obj: u32, count: u32, mut setti
                     settings.push(TsSetting { state, index, value: ts_u32(d, init + 8u64) })
                 }
             }
-        } else if obj == 1u32 || obj == 5u32 || obj == 6u32 {
+        } else if obj == 5u32 || obj == 6u32 {
+            shader = ts_next(d, mut c).to_u64()
+        } else if obj == 1u32 || obj == 7u32 {
+            // A string, or a geometry shader without stream output.
             ts_skip_words(d, mut c, 1u32)
-        } else if obj == 7u32 {
+        } else if obj == 8u32 {
+            // A stream-output geometry shader: its code and its output declaration.
             ts_skip_words(d, mut c, 2u32)
         } else if obj >= 22u32 && obj <= 24u32 {
             ts_skip_words(d, mut c, 1u32)
         } else if obj >= 25u32 && obj <= 30u32 {
-            ts_skip_words(d, mut c, 9u32)
+            shader = ts_next(d, mut c).to_u64()
+            ts_skip_words(d, mut c, 8u32)
         }
     }
 }
@@ -205,6 +217,8 @@ pub fn ts_fx_parse(file: str, d: [u8]) -> Option<TsEffects> {
         }
     }
     let states: Vec<TsState> = []
+    // Shaders declared once and set by several passes, by variable name.
+    let shared = Map.new<str, u64>()
     for _i in 0..objects {
         if c.bad { return .None }
         let name = ts_next(d, mut c)
@@ -212,7 +226,10 @@ pub fn ts_fx_parse(file: str, d: [u8]) -> Option<TsEffects> {
         ts_skip_words(d, mut c, 2u32)
         let elems = ts_u32(d, t + 8u64)
         let settings: Vec<TsSetting> = []
-        ts_object_init(d, mut c, ts_u32(d, t + 24u64), if elems > 1u32 { elems } else { 1u32 }, mut settings)
+        let shader = 0u64
+        let count = if elems > 1u32 { elems } else { 1u32 }
+        ts_object_init(d, mut c, ts_u32(d, t + 24u64), count, mut settings, mut shader)
+        if shader != 0u64 { shared.insert(ts_str(d, c.un + name.to_u64()), shader) }
         if !settings.is_empty() {
             let var_name = ts_str(d, c.un + name.to_u64())
             states.push(TsState { name: "$file/$var_name", settings })
@@ -251,16 +268,18 @@ pub fn ts_fx_parse(file: str, d: [u8]) -> Option<TsEffects> {
                     ts_skip_words(d, mut c, 1u32)
                     let kind = ts_next(d, mut c)
                     let init = ts_next(d, mut c)
+                    let shader = 0u64
                     if kind == 2u32 {
-                        // Pass-level SetDepthStencilState (0), SetRasterizerState (1),
-                        // SetBlendState (2) name a state block.
+                        // Pass-level SetDepthStencilState (0), SetRasterizerState (1) and
+                        // SetBlendState (2) name a state block; the rest name a shared shader.
                         let block = ts_str(d, c.un + init.to_u64())
                         if state == 0u32 { depth = "$file/$block" }
                         else if state == 1u32 { raster = "$file/$block" }
                         else if state == 2u32 { blend = "$file/$block" }
+                        else { shader = shared.lookup(block) ?? 0u64 }
+                    } else if kind == 7u32 {
+                        shader = ts_u32(d, c.un + init.to_u64()).to_u64()
                     }
-                    if kind != 7u32 { continue }
-                    let shader = ts_u32(d, c.un + init.to_u64()).to_u64()
                     if shader == 0u64 { continue }
                     let at = c.un + shader
                     let dx = ts_copy(d, at + 4u64, ts_u32(d, at).to_u64())
