@@ -91,13 +91,16 @@ the left page (its ARK species icon is inked there instead).
 
 - Three books (metal, fabricator/electronic, Tek) carry 3, 5 or 7 dinos at once.
 - Only a tamed dino of the survivor's tribe, or their own, goes in (`own_dinos_only` narrows it).
-- The first left click on a dino starts its discovery: 2 to 12 seconds, longer for a higher level
-  and a bigger body. Walking away pauses it; a hit holds it for 0.6 seconds. Then it is remembered as
-  discovered, and moves into a free slot, or shows plain text with no background:
+- Taming a dino learns it: a left click on your own or your tribe's tame takes it in at once. Every tame's kind is
+  remembered for its tribe (gone over once a minute). With no free slot it says, with no background:
   "Clear a slot in your dino book".
+- Only a kind never seen is discovered, by pinging it with a book in hand: 2 to 12 seconds with the metal book,
+  longer for a higher level and a bigger body, and the `discover_time` share of that with the better books
+  (`dino_books.tsv`). A hit holds it for 0.6 seconds. Another dino of a known kind is learned in a second when
+  pinged (`learn_by_kind: false` in the rules makes every dino its own discovery).
 - A discovered dino is reclaimed with one click (760 ms cast sync with `dino_motion`). Deploying it
   (820 ms cast sync) frees the slot at once.
-- Book in hand: left click discovers or reclaims the aimed tribe/own tame, right click sets down the dino the
+- Book in hand: left click takes in the aimed tribe/own tame, right click sets down the dino the
   pages show (if the book carries it) onto the aimed ground rune, R turns to the next dino.
 - The rune on the ground is cut into the real terrain and lit from inside: a seal ring of five stages by level
   (cut-offs 50/100/200/300), one of twelve sigils in its middle picked by species, coloured by the species'
@@ -242,9 +245,10 @@ species, `dinobook-learning-steps` one of them from start to finish.
 ## Pinging and the three books
 
 A ping of a dino marks it for the tribe: brackets, who pinged and how far, nothing about the creature. With a book
-in hand it also reads the dino (`motes.rs` `scan`: one band of script running up the body, 1.6 s, 0.6 s with the
-Tek book) and writes it on its own page. A dino learned by anyone in the tribe (a survivor with no tribe keeps
-their own) shows a panel beside it when pinged by someone carrying a book. The Tek book's ping reaches twice as far.
+in hand it also learns it (see Rules; a known kind is a band of its symbol sweeping up, a new one the full
+reading) and writes it on its own page. A dino learned by anyone in the tribe (a survivor with no tribe keeps
+their own), and any of the tribe's tames, shows a panel beside it when pinged by someone carrying a book. The Tek
+book's ping reaches twice as far.
 
 Which book shows what is one table, `helpers/ark-contracts/src/dino_books.tsv`. The server writes each viewer's
 lines for their own book, so nothing a book does not show is sent to its player. `openark mod ui dinobook-card`

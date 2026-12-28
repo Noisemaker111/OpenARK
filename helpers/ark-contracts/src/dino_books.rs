@@ -75,6 +75,12 @@ impl Feature {
     }
 }
 
+/// The share of the full discovery time book `tier` takes, from the table's `discover_time` row.
+pub fn discover_time(tier: u8) -> f32 {
+    let row = TABLE.lines().filter_map(|l| l.split_once('\t')).find(|(name, _)| *name == "discover_time");
+    row.and_then(|(_, times)| times.split('\t').nth(usize::from(tier.clamp(1, 3) - 1))?.trim().parse().ok()).unwrap_or(1.0)
+}
+
 /// One line of a page or a ping card.
 #[derive(Clone, Debug, PartialEq)]
 pub struct Line {
@@ -399,6 +405,11 @@ mod tests {
         let mut tamed = Facts::default();
         tamed.add_study(&study, None);
         assert!(tamed.taming.is_none() && tamed.knockout.is_none());
+    }
+
+    #[test]
+    fn each_better_book_discovers_faster() {
+        assert!(discover_time(1) > discover_time(2) && discover_time(2) > discover_time(3) && discover_time(3) > 0.0);
     }
 
     #[test]

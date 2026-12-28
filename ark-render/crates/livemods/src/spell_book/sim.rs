@@ -246,6 +246,11 @@ fn what_one_of_a_tribe_learns_all_of_it_knows_and_a_loner_keeps_to_themselves() 
     vault.learn(1, 1_000_000, &dino, 5).unwrap();
     assert!(vault.learned(2, 1_000_000, id).is_some(), "a tribe mate");
     assert!(vault.learned(3, 2_000_000, id).is_none(), "another tribe");
+    let class = &dino.species_class;
+    assert!(vault.kind_known(2, 1_000_000, class) && !vault.kind_known(3, 2_000_000, class), "the kind is the tribe's");
+    vault.keep_kind("t2000000", class).unwrap();
+    assert!(vault.kind_known(3, 2_000_000, class), "a kind the tribe has tamed");
+    assert!(!vault.kind_known(2, 1_000_000, "Unseen_Character_BP_C"));
     assert_eq!(vault.learned_all(2, 1_000_000).len(), 1);
     assert_eq!(vault.learned_all(1, 1_000_000).len(), 1, "their own is listed once");
     // Team 0 is no tribe at all.
