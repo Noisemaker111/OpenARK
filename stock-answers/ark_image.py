@@ -732,7 +732,7 @@ class Ark:
                 if self.class_names.get(cls := address - self.templates_at - within, "").startswith("/Game/"):
                     self._stop(UnmadeDefault(cls, f"read of {self.label(address)} by {self.where()}", self.make_templates))
                     return
-        self._stop(Unanswered(f"read of {self.label(address)}, which nothing filled, by {self.where()}"))
+        self._stop(Unfilled(address, size, f"read of {self.label(address)}, which nothing filled, by {self.where()}"))
 
     def _write_heap(self, uc, access, address, size, value, _):
         self._keep(address, size)
@@ -1103,6 +1103,14 @@ class Ark:
         if returns == "i32":
             return struct.unpack("<i", struct.pack("<I", value & 0xFFFFFFFF))[0]
         return value
+
+
+class Unfilled(Unanswered):
+    """A read of memory nobody gave a value: `size` bytes at `address`."""
+
+    def __init__(self, address, size, text):
+        super().__init__(text)
+        self.address, self.size = address, size
 
 
 class UnmadeDefault(Unanswered):

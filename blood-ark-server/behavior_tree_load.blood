@@ -224,6 +224,7 @@ pub fn ServerBpRuntime.load_behavior_tree(mut rt: ServerBpRuntime, roots: ArkMap
             node.abort = bt_abort(values, bt_abort_mode(abort))
         }
         if node.kind == .Service {
+            node.search_start = rt.has_script(class, "ReceiveSearchStart")
             node.value = bt_number(values, "Interval", rt.service_number(defaults, "Interval", 0.5f32))
             node.spread = bt_number(values, "RandomDeviation", rt.service_number(defaults, "RandomDeviation", 0.1f32))
         }
