@@ -28,6 +28,7 @@ exact	HUD	AShooterHUD::IsUsingRadialSelector
 exact	HUD	AShooterHUD::IsUsingWhistleRadialSelector
 exact	HUD	AShooterHUD::NotifyOutOfAmmo
 exact	HUD	AShooterHUD::TryCreateChatWidget
+exact	HUD	AShooterSpectatorPawn::GetOcclusionAlpha
 exact	HUD	FCanvas::DrawItem
 exact	HUD	FCanvas::DrawTile
 there	HUD	FCanvas::Flush_RenderThread
@@ -1299,6 +1300,7 @@ exact	drawing	ABiomeZoneVolume::EggOverrideChanceToSpawn
 exact	drawing	ABiomeZoneVolume::GetBiomeTemperature
 there	drawing	ADynamicCaptureManager::UpdateCaptures
 there	drawing	APostProcessVolume::EncompassesPoint
+exact	drawing	APrimalStingerShip::GetCurShipFuelInfo
 exact	drawing	FAnimationRuntime::LerpBoneTransforms
 there	drawing	FApplyLightShaftsPixelShader::SetParameters
 exact	drawing	FArrowSceneProxy::GetMemoryFootprint
@@ -2072,7 +2074,6 @@ exact	drawing	UMaterial::GetShadingModel_Internal
 there	drawing	UMaterial::GetStaticSwitchParameterValue
 exact	drawing	UMaterial::GetTerrainLayerWeightParameterValue
 there	drawing	UMaterial::GetTextureParameterValue
-there	drawing	UMaterial::GetTexturesInPropertyChain
 exact	drawing	UMaterial::GetUsageByFlag
 exact	drawing	UMaterial::GetUsedWithFlagOptimizationsOptOut_Internal
 exact	drawing	UMaterial::HasDuplicateDynamicParameters
@@ -2592,7 +2593,7 @@ exact	particles	UParticleSystemComponent::AdditionalStatObject
 exact	particles	UParticleSystemComponent::BeginTrails
 exact	particles	UParticleSystemComponent::CalcBounds
 there	particles	UParticleSystemComponent::ComputeTickComponent_Concurrent
-exact	particles	UParticleSystemComponent::CreateDynamicData
+there	particles	UParticleSystemComponent::CreateDynamicData
 there	particles	UParticleSystemComponent::DeactivateSystem
 there	particles	UParticleSystemComponent::DetermineLODLevelForLocation
 exact	particles	UParticleSystemComponent::EndTrails
@@ -2690,6 +2691,9 @@ there	player	AShooterPlayerController::SetupInputComponent
 exact	player	AShooterPlayerController::ToggleGun
 exact	player	AShooterPlayerController::UseTribeGroupRanks
 exact	player	AShooterPlayerController::UseWasPressedFromGamepad
+exact	player	AShooterSpectatorPawn::LookInput
+exact	player	AShooterSpectatorPawn::LookUpAtRate
+exact	player	AShooterSpectatorPawn::TurnAtRate
 exact	player	AShooterWeapon::AllowedToFire
 there	player	AShooterWeapon::AttachMeshToPawn
 exact	player	AShooterWeapon::CanFire
@@ -3205,6 +3209,7 @@ there	screen	UAllPaintingsEntryButton::DrawWidget
 there	screen	UAllPlayersEntryButton::DrawWidget
 exact	screen	UBorder::SetContentColorAndOpacity
 exact	screen	UBorder::SetHorizontalAlignment
+exact	screen	UButton::GetButtonRef
 exact	screen	UButton::GetButtonString
 exact	screen	UCanvasPanelSlot::GetAnchors
 exact	screen	UCharacterViewPanelWidget::GetPreviewWidget
@@ -3213,8 +3218,11 @@ exact	screen	UCheckBox::IsChecked
 exact	screen	UCheckBox::SetCheckedState
 exact	screen	UCheckBox::SetIsChecked
 exact	screen	UComboBoxString::GetOptionAtIndex
+exact	screen	UComboBoxString::GetOptionsCount
+exact	screen	UComboBoxString::GetSelectedIndex
 exact	screen	UContextMenu::GetActiveItem
 exact	screen	UContextMenu::InitializeMe
+exact	screen	UCustomButtonWidget::GetParentScrollBox
 there	screen	UDataListEntryButton::CanBeClicked
 there	screen	UDataListEntryButton::DrawWidget
 exact	screen	UDataListEntryButton::GetTintColor
@@ -3236,6 +3244,12 @@ exact	screen	UDataListEntryWidget::GetDataListButton
 exact	screen	UDataListEntryWidget::GetMyDataListPanelType
 exact	screen	UDataListEntryWidget::GetPC
 exact	screen	UDataListEntryWidget::UseCustomToolTip
+exact	screen	UDataListPanel::GetEngramListByLevel
+exact	screen	UDataListPanel::GetSelectedDataObject
+exact	screen	UDataListPanel::GetSelectedEntryButton
+exact	screen	UDataListPanel::GetSelectedEntryWidget
+exact	screen	UDataListPanel::GetSelectedIndex
+exact	screen	UDataListPanel::GetWidgetForObject
 there	screen	UDataListPanel::RefreshDataList
 exact	screen	UDinoListButtonWidget::GetButton
 exact	screen	UDinoListButtonWidget::GetDinoInfo
@@ -3302,6 +3316,7 @@ exact	screen	UScrollBox::GetScrollContentSize
 exact	screen	UScrollBox::GetScrollMax
 exact	screen	UScrollBox::GetScrollOffset
 exact	screen	UScrollBox::GetVisibleChildrenCount
+exact	screen	UScrollBox::GetVisibleChildrenOffset
 there	screen	UScrollBox::ScrollBy
 there	screen	UScrollBox::SetScrollOffset
 there	screen	UServerInfoInfoEntryButton::DrawWidget
@@ -4054,6 +4069,7 @@ exact	shared	APrimalCharacter::IsAttachedToSomething
 exact	shared	APrimalCharacter::IsDraggingCharacter
 exact	shared	APrimalCharacter::IsInStatusState
 exact	shared	APrimalCharacter::IsInputAllowed
+exact	shared	APrimalCharacter::IsMontagePlaying
 exact	shared	APrimalCharacter::IsOwningClient
 exact	shared	APrimalCharacter::IsSimulated
 exact	shared	APrimalCharacter::IsWildSlow
@@ -4154,7 +4170,9 @@ exact	shared	AShooterPlayerState::HasEngram
 exact	shared	AShooterPlayerState::IsDinoClassInOrderGroup
 there	shared	AShooterPlayerState::ServerRequestCreateNewTribe
 exact	shared	AShooterPlayerState::ServerUnlockEngram
+exact	shared	AShooterProjectile::ClearHomingTarget
 exact	shared	AShooterProjectile::Colorize
+exact	shared	AShooterSpectatorPawn::TurnInput
 there	shared	AVolume::EncompassesPoint
 exact	shared	FArchive::AtEnd
 exact	shared	FArchive::Close
@@ -4395,6 +4413,8 @@ exact	shared	SBorder::FArguments::BorderImage<SMultiLineEditableTextBox>
 exact	shared	SButton::Construct
 there	shared	SButton::GetBorder
 there	shared	SButton::GetCombinedPadding
+exact	shared	SButton::IsPressed
+exact	shared	SButton::SupportsKeyboardFocus
 exact	shared	SCheckBox::Construct
 exact	shared	SCheckBox::OnGetCheckImage
 exact	shared	SColorThemesViewer::OnCurrentThemeChanged
@@ -4423,7 +4443,8 @@ exact	shared	SMultiLineEditableTextBox::GetBorderImage
 there	shared	SProgressBar::SetFillColorAndOpacity
 exact	shared	SRichTextBlock::FArguments::DecoratorStyleSet
 there	shared	SScrollBar::Construct
-there	shared	SScrollBar::GetThumbOpacity
+exact	shared	SScrollBar::GetThumbOpacity
+exact	shared	SScrollBar::GetTrackOpacity
 exact	shared	SScrollBar::ShouldBeVisible
 exact	shared	SScrollBarTrack::IsNeeded
 there	shared	SScrollBarTrack::SetSizes
@@ -4445,7 +4466,9 @@ exact	shared	SWidget::GetTag
 exact	shared	SWidget::IsHovered
 exact	shared	SWidget::OnControllerAnalogValueChanged
 exact	shared	SWidget::SlatePrepass
+exact	shared	SWindow::GetClientRectInScreen
 exact	shared	SWindow::GetWindowGeometryInScreen
+exact	shared	SWindow::MoveWindowTo
 there	shared	TShaderMap<FGlobalShaderType>::SerializeInline
 exact	shared	UActorComponent::ComponentHasTag
 exact	shared	UActorComponent::ExecuteUnregisterEvents
@@ -4479,8 +4502,10 @@ there	shared	UCanvasPanelSlot::SetZOrder
 there	shared	UClass::GetDefaultObject
 exact	shared	UClass::GetSuperClass
 there	shared	UClass::Link
+exact	shared	UCollisionProfile::ReturnChannelNameFromContainerIndex
 exact	shared	UContentWidget::GetContentSlot
 exact	shared	UCustomButtonWidget::GetToggledState
+exact	shared	UCustomButtonWidget::SetParentScrollBox
 exact	shared	UCustomButtonWidget::SetToggledState
 exact	shared	UCustomCanvasWidget::OnPaint
 exact	shared	UDestructibleComponent::ApplyDamage
@@ -4506,6 +4531,7 @@ exact	shared	UMovementComponent::TwoWallAdjust
 exact	shared	UMovieScene::GetPossessableCount
 exact	shared	UNavigationComponent::GenerateSimplePath
 there	shared	UObject::GetArchetypeFromRequiredInfo
+exact	shared	UObject::GetExporterName
 exact	shared	UObject::IsAsset
 there	shared	UObject::SerializeScriptProperties
 exact	shared	UObjectBase::GetFName
@@ -5396,6 +5422,7 @@ exact	widget	FDefaultLayoutBlock::GetSize
 exact	widget	FDefaultLayoutBlock::SetLocationOffset
 exact	widget	FDockTabStyle::SetOverlapWidth
 exact	widget	FDockTabStyle::SetTabPadding
+exact	widget	FEditableTextBoxStyle::SetFont
 exact	widget	FGeometry::AppendTransform
 exact	widget	FGeometry::GetClippingRectWithRenderTransform
 there	widget	FGeometry::MakeChild
@@ -5531,7 +5558,8 @@ there	widget	SButton::ComputeDesiredSize
 exact	widget	SButton::OnMouseButtonDown
 there	widget	SButton::OnMouseButtonUp
 exact	widget	SButton::OnMouseEnter
-there	widget	SButton::OnMouseLeave
+exact	widget	SButton::OnMouseLeave
+exact	widget	SButton::OnMouseMove
 there	widget	SCheckBox::OnMouseButtonUp
 exact	widget	SCheckBox::OnMouseLeave
 exact	widget	SCircularThrobber::ComputeDesiredSize
@@ -5617,6 +5645,7 @@ there	widget	SWidget::ShouldBeEnabled
 exact	widget	SWidget::TickWidgetsRecursively
 exact	widget	SWidgetSwitcher::FOneDynamicChild::Num
 there	widget	SWidgetSwitcher::OnArrangeChildren
+exact	widget	SWindow::IsVisible
 exact	widget	TShaderMap<FGlobalShaderType>::GetShader<FScreenPS>
 exact	widget	TShaderMap<FGlobalShaderType>::GetShader<FSlateElementVS>
 exact	widget	TShaderMap<FGlobalShaderType>::GetShader<TSlateElementPS<0,0,0,0,0>_>
@@ -5643,6 +5672,7 @@ exact	widget	TShaderMap<FGlobalShaderType>::GetShader<TSlateElementPS<4,1,1,1,0>
 exact	widget	TShaderMap<FGlobalShaderType>::GetShader<TSlateElementPS<4,1,1,1,1>_>
 exact	widget	UBorder::SynchronizeProperties
 exact	widget	UBorderSlot::SetPadding
+exact	widget	UButton::IsPressed
 exact	widget	UButton::SynchronizeProperties
 exact	widget	UButtonSlot::SetPadding
 exact	widget	UCanvasPanel::SynchronizeProperties
@@ -5760,11 +5790,11 @@ there	widget	UWidgetTree::FindWidget
 139 exact	cooked screen	proven of the content
 19532 exact	material	proven of the content
 489 exact	mesh	proven of the content
-15670 exact	moving picture	proven of the content
+15686 exact	moving picture	proven of the content
 2814 exact	particle system	proven of the content
 10829 exact	sound	proven of the content
 30 partly	cooked screen	partly proven of the content
 10914 partly	mesh	partly proven of the content
-364 partly	moving picture	partly proven of the content
+348 partly	moving picture	partly proven of the content
 79 partly	particle system	partly proven of the content
 7672 partly	sound	partly proven of the content
