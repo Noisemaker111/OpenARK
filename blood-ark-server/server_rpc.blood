@@ -188,7 +188,7 @@ fn ArkServer.handle_pc_rpc(mut srv: ArkServer, pi: u64, rpc: DecodedRpc) needs {
                 owner_tribe_id: team,
                 owner_steam_id: steam_id,
             }
-            let outcome = srv.structures.place_structure(req, owner_nm, tribe_nm, srv.collision, mut srv.guid_cache)
+            let outcome = srv.build_piece(ai, req, owner_nm, tribe_nm)
             if outcome is .Rejected { reason } { srv.log_net("[net-place] pi=$pi skind=$skind refused: $reason") }
             if outcome is .Placed { snapped, .. } {
                 let _ = srv.stand_up(srv.structures.structures.len() - 1u64)
@@ -200,6 +200,7 @@ fn ArkServer.handle_pc_rpc(mut srv: ArkServer, pi: u64, rpc: DecodedRpc) needs {
                 srv.snap_wiring(srv.structures.structures.len() - 1u64)
                 srv.piece_built(srv.structures.structures.len() - 1u64, snapped)
                 srv.tell_piece_placed(srv.structures.structures.len() - 1u64, ai)
+                srv.structures.placing = PlacingNow.new()
                 if inv_item_opt.is_some() {
                     if srv.inventories[ai].remove_by_id(pargs.place_using_item_id, 1u32) is .Some((_, rem, _)) {
                         srv.weigh(ai)

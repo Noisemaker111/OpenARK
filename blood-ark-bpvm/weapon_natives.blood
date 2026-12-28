@@ -5,7 +5,7 @@ namespace blood_ark_bpvm
 fn has_weapon_native(lower_name: str) -> bool {
     match lower_name {
         "getowneractor" | "isfiring" | "getcurrentammoinclip" | "getcurrentammo" | "getmuzzlelocation" | "dohandlefiring" | "isbroken" | "forceupdateclientammo" | "bprequestreload"
-        | "domeleeattack" | "allowedtofire" | "canfire" | "bpsetweaponclipammo" | "playweaponsound" | "startunequip" | "playweaponanimationex" => true
+        | "domeleeattack" | "allowedtofire" | "canfire" | "bpsetweaponclipammo" | "playweaponsound" | "startunequip" | "playweaponanimationex" | "reloadweapon" | "hidearrow" | "unhidearrow" => true
         _ => false
     }
 }
@@ -64,6 +64,15 @@ fn call_weapon_native(mut host: ArkNativeHost, target: Option<ObjectId>, lower_n
         }
         // @derived ShooterGameServer.pdb AShooterWeapon::PlayWeaponSound (0x00f4e320): nothing on a server without speakers
         "playweaponsound" => .Some(.Object(.None))
+        "reloadweapon" => { host.fill_clip(id); .None }
+        // @derived ShooterGame.pdb APrimalWeaponBoomerang::IsValidBoomerangAirborn
+        "hidearrow" | "unhidearrow" => {
+            if !host.is_a(id, "PrimalWeaponBow") { return .None }
+            let hides = lower_name == "hidearrow"
+            let flies = !hides && host.is_a(id, "PrimalWeaponBoomerang") && match host.held(id, "MyPawn").as_object() { .Some(pawn) => host.held(pawn, "LastFiredBoomerang").as_object().is_some(), .None => false }
+            if !flies { host.show_arrow(id, !hides) }
+            .None
+        }
         // @derived ShooterGameServer.pdb AShooterWeapon::StartUnequip (0x013c64d0)
         "startunequip" => { host.weapon_put_away(id); .None }
         // The length of the animation is not known here, as for every other animation a script plays (`docs/blood-ark-server-gaps.md`).
@@ -75,4 +84,81 @@ fn call_weapon_native(mut host: ArkNativeHost, target: Option<ObjectId>, lower_n
         }
         _ => .None
     })
+}
+
+/// The clip is filled from what the holder has left, and the item and the player are told.
+/// @derived ShooterGame.pdb AShooterWeapon::ReloadWeapon, APrimalWeaponUncookGrenade::ReloadWeapon bDontTakeAmmoOnReload, bFullReloadFromSingleItem, bAllowFullClipReload, bConsumeAmmoItemOnReload
+priv fn ArkNativeHost.fill_clip(mut host: ArkNativeHost, id: ObjectId) {
+    host.keep(id, "bPendingReload", .Bool(false))
+    let role = host.held(id, "Role").as_u8()
+    if role < 3u8 { return }
+    // A grenade cooked in the hand has no clip to fill.
+    let has_clip = !host.is_a(id, "PrimalWeaponUncookGrenade")
+    let taken = 0i32
+    if has_clip {
+        let config = host.held(id, "WeaponConfig")
+        let (whole, left, clip) = (config.get_struct_field("AmmoPerClip").as_i32(), host.held(id, "CurrentAmmo").as_i32(), host.held(id, "CurrentAmmoInClip").as_i32())
+        let free = config.get_struct_field("bDontTakeAmmoOnReload").as_bool()
+        if host.held(id, "AssociatedMission").as_object() is .Some(m) && host.held_flag(m, "bMissionWeaponsHaveInfiniteAmmo") { free = true }
+        if free {
+            clip = whole
+        } else if config.get_struct_field("bFullReloadFromSingleItem").as_bool() {
+            if left > 0i32 && (host.held_flag(id, "bAllowFullClipReload") || clip < whole) {
+                taken = 1i32
+                clip = whole
+            }
+        } else {
+            taken = if whole - clip <= left { whole - clip } else { left }
+            clip += taken
+        }
+        host.keep(id, "CurrentAmmoInClip", .Int(clip))
+        host.keep(id, "CurrentAmmo", .Int(left - taken))
+    }
+    if host.held_flag(id, "bClientTriggersHandleFiring") { host.asked.push(AskedOfServer { what: "Clip", who: id }) }
+    if host.held(id, "AssociatedPrimalItem").as_object() is .Some(item) {
+        host.keep(item, "WeaponClipAmmo", host.held(id, "CurrentAmmoInClip"))
+        host.keep(item, "UploadEarliestValidTime", .Double(host.world_time_seconds()))
+    }
+    if has_clip && host.held_flag(id, "bConsumeAmmoItemOnReload") && role == 3u8 { let _ = host.try_native(id, "ConsumeAmmoItem", [.Int(taken)]) }
+    let _ = host.try_native(id, "ForceNetUpdate", [.Bool(false), .Bool(false), .Bool(false)])
+}
+
+/// The arrow on the string, and what hangs on the bow with it, seen or not; a server without a screen draws none.
+/// @derived ShooterGame.pdb APrimalWeaponBow::HideArrow, UnHideArrow bHiddenArrowFPV, bHiddenArrowTPV, bUseArrowMesh1P, bHideOriginalArrowBone1P, bHideWeaponOnLaunch, bIsLastArrow
+/// @runs AShooterWeapon_Projectile::OnHideProjectile
+/// @runs AShooterWeapon_Projectile::OnUnHideProjectile
+priv fn ArkNativeHost.show_arrow(mut host: ArkNativeHost, id: ObjectId, seen: bool) {
+    if host.is_dedicated_server { return }
+    let bone = host.held(id, "ArrowBoneName").as_str_value()
+    let near = host.held(id, "Mesh1P").as_object()
+    let first_person = if seen { host.held_flag(id, "bHiddenArrowFPV") } else { near.is_some() && !bone.is_empty() && !eq_ignore_ascii_case(bone, "None") }
+    if first_person {
+        host.keep(id, "bHiddenArrowFPV", .Bool(!seen))
+        if near is .Some(mesh) {
+            if !seen { let _ = host.try_native(mesh, "HideBoneByName", [.Name(bone), .Byte(0u8)]) }
+            else if !host.held_flag(id, "bHideOriginalArrowBone1P") { let _ = host.try_native(mesh, "UnHideBoneByName", [.Name(bone)]) }
+        }
+        host.show_on(id, "Mesh1P", "ArrowMesh1P", seen)
+        if host.held_flag(id, "bUseArrowMesh1P") { host.hide_part(id, "ArrowMesh1P", !seen) }
+    }
+    host.keep(id, "bHiddenArrowTPV", .Bool(!seen))
+    host.hide_part(id, "ArrowMesh3P", !seen)
+    host.show_on(id, "Mesh3P", "ArrowMesh3P", seen)
+    if host.held_flag(id, "bHideWeaponOnLaunch") { host.hide_part(id, "Mesh3P", !seen) }
+    if seen { host.keep(id, "bIsLastArrow", .Bool(host.held(id, "CurrentAmmo").as_i32() == 0i32 && host.held(id, "CurrentAmmoInClip").as_i32() == 1i32)) }
+    let _ = host.raise(id, if seen { "OnUnHideProjectile" } else { "OnHideProjectile" }, [])
+}
+
+priv fn ArkNativeHost.hide_part(mut host: ArkNativeHost, id: ObjectId, part: str, hidden: bool) {
+    if host.held(id, part).as_object() is .Some(mesh) { let _ = host.try_native(mesh, "SetHiddenInGame", [.Bool(hidden), .Bool(true)]) }
+}
+
+/// All that hangs on one of the bow's bodies but its own arrow.
+priv fn ArkNativeHost.show_on(mut host: ArkNativeHost, id: ObjectId, body: str, but: str, seen: bool) {
+    let .Some(mesh) = host.held(id, body).as_object() else { return }
+    let arrow = host.held(id, but).as_object()
+    let .Array(on) = host.held(mesh, "AttachChildren") else { return }
+    for i in 0..on.len() {
+        if on[i].as_object() is .Some(one) && arrow != .Some(one) { let _ = host.try_native(one, "SetVisibility", [.Bool(seen), .Bool(true)]) }
+    }
 }

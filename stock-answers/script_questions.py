@@ -16,6 +16,7 @@ from pathlib import Path
 from unicorn import UcError
 
 import script_code as S
+import text_library
 from ark_image import BASE, HEAP, HEAP_SIZE, Unanswered
 from blueprints import OUT, PARM, RETURNED, Blueprints, reader
 from cooked import ANIMATIONS, apply, asset, class_package, element_type, package_file, put
@@ -29,7 +30,7 @@ SEEN = Path(__file__).parent.parent / "ark-client-list/stock.tsv"
 # How many runs one script gets: each variable alone, then several at once while statements are left.
 ALONE, MIXED, TRIES, STEPS = 60, 30, 260, 3000
 KIND_DECL = {"BoolProperty": "bool", "FloatProperty": "float", "IntProperty": "int", "DoubleProperty": "double", "ByteProperty": "unsigned char", "UInt32Property": "unsigned int", "UInt16Property": "unsigned short",
-             "Int16Property": "short", "Int8Property": "signed char", "UInt64Property": "unsigned __int64", "Int64Property": "__int64", "NameProperty": "FName", "StrProperty": "FString", "ObjectProperty": "UObject *",
+             "Int16Property": "short", "Int8Property": "signed char", "UInt64Property": "unsigned __int64", "Int64Property": "__int64", "NameProperty": "FName", "StrProperty": "FString", "TextProperty": "FText", "ObjectProperty": "UObject *",
              "ClassProperty": "TSubclassOf<UObject>", "WeakObjectProperty": "TWeakObjectPtr<UObject>", "InterfaceProperty": "FScriptInterface", "DelegateProperty": "FScriptDelegate", "MulticastDelegateProperty": "TArray<FScriptDelegate"}
 WHOLE = {"int": "i", "unsigned int": "I", "short": "h", "unsigned short": "H", "char": "b", "signed char": "b", "unsigned char": "B", "__int64": "q", "unsigned __int64": "Q"}
 QUIET = "?"
@@ -139,6 +140,11 @@ class Teller:
         word = decl.split(" ")[0]
         if word == "FName":
             return f"n{quoted(self.name(raw[:8]))};"
+        if word == "FText":
+            # Its words as they are now, when it has any: with one language they never change.
+            said = struct.unpack("<Q", raw[0x18:0x20])[0]
+            data, n = struct.unpack("<Qi", a.read(said, 12)) if said else (0, 0)
+            return f"s{quoted(a.wide(data)) if n > 1 else ''};" if said else QUIET
         if word == "FString":
             data, n = struct.unpack("<Qi", raw[:12])
             return f"s{quoted(a.wide(data)) if n > 1 else ''};"
@@ -448,6 +454,8 @@ class Asker:
         self.a.make_default = self._default
         self.a.make_members = self.b.link_variables
         self.a.make_new, self.a.is_actor = self._new, self.w.is_actor
+        if text_library.here():
+            text_library.start(a)
         self.t = self.f.t
         self.f.met, self.t.tell = self.met, self.say
 
@@ -579,6 +587,7 @@ class Asker:
         a, at = self.a, cls + self.a.default_at
         name = a.class_names[cls]
         self.defaults.append(cls)
+        texts, a.texts = a.texts, False
         # Its own constructor may look at it too: then it is the very object being built, as in the engine.
         try:
             if name.startswith("/"):
@@ -589,6 +598,8 @@ class Asker:
         except BaseException:
             a.unfill(at, 8)
             raise
+        finally:
+            a.texts = texts
         a.set(cls, "UClass", "ClassDefaultObject", made)
         a.set(made, "UObject", "Outer", 0)  # the file it is from, which no script asks for
         self.t.names[made] = "default " + name
@@ -1070,7 +1081,7 @@ class Asker:
         a, f = self.a, self.f
         function = self.b.named(start)
         mark, noted, known = a.mark(), [len(n) for n in a.notes], len(self.defaults)
-        a.journal, a.began = {}, a.top
+        a.journal, a.began, a.kept_before, a.texts = {}, a.top, a.kept, True
         f.fresh()
         f.gifts = {(of, at): v for what, of, at, v in given if what == "g"}
         f.turns = {(of, at): v for what, of, at, v in given if what == "t"}
@@ -1106,6 +1117,7 @@ class Asker:
                     back.append(f"{'return' if marks & RETURNED else quoted(name)}={self.t.value(prop, parms + self.t.prop(prop)['offset'])}")
             return None, set(f.covered), list(f.steps), back
         finally:
+            a.texts = False
             journal = a.journal
             a.journal = {} if journal is None else journal
             # A default object made on the way went into this run's own memory: from here on it is there for every run.
@@ -1206,7 +1218,7 @@ def missing(classes):
     cooked.read(sorted(near))
     for package in sorted(near):
         here(package)
-    return sorted(f"ShooterGame/Content/{p[6:]}{'.umap' if p in levels else '.uasset'}" for p in lacks)
+    return sorted(f"ShooterGame/Content/{p[6:]}{'.umap' if p in levels else '.uasset'}" for p in lacks) + ([] if text_library.here() else [text_library.FILES])
 
 
 def main():

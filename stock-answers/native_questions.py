@@ -53,6 +53,8 @@ FAULTS = (KeyError, Unanswered, U.UcError, struct.error, ValueError)
 
 
 def width(t):
+    if t == "std::nullptr_t":
+        return 8
     if t.endswith(("*", "&")):
         return 8
     if t.startswith("enum "):
@@ -77,6 +79,8 @@ def scalar(t, v):
 
 
 def values(a, t, ints, floats):
+    if t == "std::nullptr_t":
+        return [0]
     if t == "bool":
         return [0, 1]
     if t.startswith("enum "):
@@ -225,7 +229,8 @@ class Ask:
             if len(sizes) != 1:
                 raise Unanswered("unknown or ambiguous enum width " + t)
             return sizes.pop()
-        if t.startswith("TArray<") and "TSizedDefaultAllocator<32>" in t:
+        # Inline allocators can contain a default allocator of their own.
+        if re.fullmatch(r"TArray<.+,TSizedDefaultAllocator<32> *>", t):
             return 16
         if t.startswith("TEnumAsByte<"):
             return 1
@@ -257,6 +262,10 @@ class Ask:
         return obj
 
     def describe(self, t, v):
+        if t == "std::nullptr_t":
+            if v:
+                raise Unanswered("non-null value in nullptr_t slot")
+            return "@;"
         if t == "FName":
             index, number = v & 0xffffffff, v >> 32
             label = self.a.name_of_index.get(index)
@@ -370,7 +379,16 @@ class Ask:
         self.roots = self.labels.copy()
         return args
 
-    def pointers(self, args):
+    def optional_default(self, cls):
+        """A failed extra pointer sample must not discard a null input or its startup request."""
+        try:
+            self.default(cls)
+        except Unanswered:
+            # default records the construction error. A required argument will still report it.
+            if cls not in self.default_errors:
+                raise
+
+    def pointers(self, args, *, optional=False):
         """Try a compatible receiver, its class, or independent typed storage."""
         a = self.a
         given = args.copy()
@@ -384,10 +402,13 @@ class Ask:
             slot = i + int(self.sig.member) + int(bool(self.ret))
             # Memory without a type, such as a tree node's own: as much as the function touches.
             extent = byte_range(self.p, self.start, self.end, slot) if kind in ("void", "unsigned char") else None
+            if not extent and kind in ("void", "unsigned char"):
+                extent = self.reach(given, i)
             if kind == "void" or extent and extent[1] > 1:
                 if extent:
                     offset, n = extent
-                    base = a.alloc(offset+n, note="pointer argument", zero=False)
+                    before = max(-offset, 0)
+                    base = a.alloc(before+max(offset+n, 1), note="pointer argument", zero=False) + before
                     a.write(base+offset, bytes(n))
                     self.offsets[i] = offset
                     self.buffers[i] = (base+offset, f"unsigned char data[{n}]", n)
@@ -397,7 +418,22 @@ class Ask:
                 given[i] = self.obj
             elif self.obj and kind == "UClass" and self.kind in a.classes:
                 given[i] = a.classes[self.kind]
-            elif kind not in a.class_flags and kind not in a.class_pointers and not kind.endswith(("*", "&")):
+            elif kind in a.class_flags or kind in a.class_pointers:
+                # Another object it works with, as that class's own constructor leaves one.
+                cls = engine_calls.class_of(a, kind)
+                if optional and cls in self.default_errors:
+                    continue
+                try:
+                    at = self.default(cls)
+                except image.UnmadeDefault as needed:
+                    if optional:
+                        needed.maker = self.optional_default
+                    raise
+                self.roots[at] = f"arg{i}"
+                if a.layouts.known(kind) and self.size(kind) > 256:
+                    self.buffers[i] = (at, kind, self.size(kind))
+                given[i] = at
+            elif not kind.endswith(("*", "&")):
                 try:
                     n = self.size(kind)
                     if not 0 < n <= 256:
@@ -412,6 +448,30 @@ class Ask:
                 self.roots[at] = f"arg{i}"
                 given[i] = at
         return given
+
+    def reach(self, args, i):
+        """Where in memory without a type the function reads or writes, found by letting it: each read of a byte nobody set says
+        where the next one is. A tree node that is due at a time keeps that time in front of its own memory."""
+        a = self.a
+        first = a.alloc(320, note="pointer argument", zero=False)
+        base, end = first+64, first+320
+        given, seen = [*args[:i], base, *args[i+1:]], set()
+        for _ in range(64):
+            try:
+                self.observe(given)
+            except (image.UnmadeDefault, image.UnsetGlobal):
+                raise
+            except image.Unfilled as e:
+                if not first <= e.address <= end-e.size:
+                    break
+                seen.update(range(e.address-base, e.address-base+e.size))
+                a.write(e.address, bytes(e.size))
+                continue
+            except FAULTS:
+                pass
+            seen.update(k-base for at, n in self.wrote for k in range(at, at+n) if first <= k < end)
+            break
+        return (min(seen), max(seen)-min(seen)+1) if seen else None
 
     def buffer(self, i):
         at, kind, n = self.buffers[i]
@@ -528,7 +588,7 @@ class Ask:
         a.journal, a.began = {}, HEAP+HEAP_SIZE
         self.active = True
         try:
-            raw = a._call(self.start, given, "int")
+            raw = a._call(self.start, given, "int", require_return=True)
             if self.trace.pending:
                 raise Unanswered(next(iter(self.trace.pending.values())))
             result = self.sig.result
@@ -561,6 +621,7 @@ class Ask:
                 after = self.aggregate("FString", a.read(self.obj, 16))
         finally:
             self.active = False
+            self.wrote = set(a.journal or ())
             a._start_over(mark, [], [])
             a.began = 0
         writes = [f"arg{i}={now}" for i, now in outputs.items() if now != before[i+1]]
@@ -733,7 +794,7 @@ class Ask:
                 a.release(mark)
             self.budget = 30000
             if isinstance(needed, image.UnmadeDefault):
-                self.default(needed.cls)
+                (needed.maker or self.default)(needed.cls)
             else:
                 a._initialise(needed)
         raise Unanswered("more than 32 class defaults or globals requested")
@@ -742,6 +803,7 @@ class Ask:
         """Keep the original question and also try data-bearing arguments, even if empty inputs failed."""
         a = self.a
         rows, reached, failed = {}, set(), []
+        startup = None
         receiver = self.obj and not building and self.kind in ("FString", "FName", "FTransform", "FQuat", "FVector")
         original = a.read(self.obj, self.size(self.kind)) if receiver else None
         variable = receiver or any(t.startswith(("FString", "FName", "FTransform", "FVector", "FQuat", "TArray<")) for t in self.sig.params)
@@ -778,6 +840,11 @@ class Ask:
             except image.UnsetGlobal as error:
                 if any(r not in a.initialised for r in a.initialisers.get(error.address, ())):
                     raise
+                # Let the emulator prove whether this read is of a startup
+                # constant, a local guard, or a variable set only by its reader.
+                # Do so after releasing the temporary allocations.
+                if startup is None:
+                    startup = error
                 failed.append(str(error))
                 continue
             except FAULTS as error:
@@ -793,6 +860,8 @@ class Ask:
             rows.update(more)
             reached.update(covered)
         if not rows:
+            if startup is not None and len(set(failed)) == 1:
+                raise startup
             raise Unanswered(" / sampled: ".join(dict.fromkeys(failed)))
         return rows, edges, reached
 
@@ -803,7 +872,9 @@ class Ask:
         except image.UnmadeDefault:
             raise
         except FAULTS as first_error:
-            backed = self.pointers(args)
+            # An unset global can be an event's guarded name, read before
+            # any argument. Preserve that retry if a supplementary object fails.
+            backed = self.pointers(args, optional=isinstance(first_error, image.UnsetGlobal))
             if backed == args:
                 raise
             try:
@@ -811,12 +882,18 @@ class Ask:
             except image.UnmadeDefault:
                 raise
             except FAULTS as second_error:
+                # Keep the original startup request intact even if a different
+                # argument reaches a different global. A string cannot retry it.
+                if isinstance(first_error, image.UnsetGlobal):
+                    raise first_error
+                if isinstance(second_error, image.UnsetGlobal):
+                    raise
                 if str(first_error) == str(second_error):
                     raise
                 raise Unanswered(f"{first_error} / typed pointers: {second_error}") from second_error
             args, backed = backed, args
         else:
-            backed = self.pointers(args)
+            backed = self.pointers(args, optional=True)
         edges, ints, floats = self.p.explore(r, size)
         choices = [values(a, t, ints, floats) if width(t) and not t.endswith(("*", "&")) else [] for t in sig.params]
         rows = {first: answer}

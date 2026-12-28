@@ -93,6 +93,7 @@ pub fn has_primal_thunk(lower_name: str) -> bool {
         | "getblackboardvalueasactor" | "getblackboardvalueasobject"
         | "getblackboardvalueasvector" | "getblackboardvalueasbool"
         | "getblackboardvalueasint" | "getblackboardvalueasfloat"
+        | "getblackboardvalueasenum" | "setblackboardvalueasenum" | "forcenotifyblackboardvalue"
         | "getblackboardvalueasstring" | "getblackboardvalueasname"
         | "setblackboardvalueasobject" | "setblackboardvalueasvector"
         | "setblackboardvalueasbool" | "setblackboardvalueasint"
@@ -134,7 +135,7 @@ priv fn no_board(host: ArkNativeHost, owner: ObjectId) -> bool {
 priv fn bb_set_val(mut host: ArkNativeHost, owner: ObjectId, key: str, move val: Value) {
     if no_board(host, owner) { return }
     let bb = match host.blackboards.remove(owner.id) { .Some(ex) => ex, .None => BlackboardState.new() }
-    bb.values.insert(ascii_lower(key), move val)
+    bb.write_key(key, move val)
     host.blackboards.insert(owner.id, move bb)
 }
 
@@ -1360,6 +1361,17 @@ pub fn call_primal_thunk(
             let b = match bb_get_val(host, owner, bb_key_name(arg_at(args, 1))) { .Some(val) => val.as_bool(), .None => false }
             .Some(.Bool(b))
         }
+        // @derived ShooterGameServer.pdb UBTFunctionLibrary::execGetBlackboardValueAsEnum, UBTFunctionLibrary::execSetBlackboardValueAsEnum
+        "getblackboardvalueasenum" => {
+            let owner = bb_owner(host, arg_at(args, 0), target)
+            let byte = match bb_get_val(host, owner, bb_key_name(arg_at(args, 1))) { .Some(.Byte(v)) => v, _ => 0u8 }
+            .Some(.Byte(byte))
+        }
+        "setblackboardvalueasenum" => {
+            let owner = bb_owner(host, arg_at(args, 0), target)
+            bb_set_val(mut host, owner, bb_key_name(arg_at(args, 1)), .Byte(arg_at(args, 2).as_u8()))
+            .None
+        }
         "getblackboardvalueasint" => {
             let owner = bb_owner(host, arg_at(args, 0), target)
             let iv = match bb_get_val(host, owner, bb_key_name(arg_at(args, 1))) { .Some(val) => val.as_i32(), .None => 0i32 }
@@ -1415,10 +1427,12 @@ pub fn call_primal_thunk(
             bb_set_val(mut host, owner, bb_key_name(arg_at(args, 1)), .Name(arg_at(args, 2).as_str_value()))
             .None
         }
-        "clearblackboardvalue" => {
+        // @derived ShooterGameServer.pdb UBTFunctionLibrary::execForceNotifyBlackboardValue
+        "forcenotifyblackboardvalue" | "clearblackboardvalue" => {
             let owner = bb_owner(host, arg_at(args, 0), target)
             if host.blackboards.remove(owner.id) is .Some(bb) {
-                let _ = bb.values.remove(ascii_lower(bb_key_name(arg_at(args, 1))))
+                let key = ascii_lower(bb_key_name(arg_at(args, 1)))
+                if lower_name == "forcenotifyblackboardvalue" { bb.notify(key) } else { bb.clear_key(key) }
                 host.blackboards.insert(owner.id, move bb)
             }
             .None

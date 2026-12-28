@@ -106,7 +106,7 @@ def _realloc(a, first=0):
         return 0
     new = a.alloc(size, note="memory ARK allocated", zero=False)
     if old:
-        had = next((s for start, s, *_ in reversed(a.objects) if start == old), 0)
+        had = next((s for held in (a.objects, a.lasting) for start, s, *_ in reversed(held) if start == old), 0)
         n = min(had, size)
         a.uc.mem_write(new, a.read(old, n))
         h = 0x20000000
@@ -577,6 +577,11 @@ def install(a):
     a.handlers[f"{c}!towupper"] = lambda a: (a.arg(0) & 0xFFFF) - (32 if 97 <= a.arg(0) & 0xFFFF <= 122 else 0)
     a.handlers[f"{c}!towlower"] = lambda a: (a.arg(0) & 0xFFFF) + (32 if 65 <= a.arg(0) & 0xFFFF <= 90 else 0)
     a.handlers[f"{c}!_wtoi"] = lambda a: _whole(a.wide(a.arg(0)), 10, 31)
+    a.handlers[f"{c}!_wtof"] = lambda a: Double(float((re.match(r"\s*([+-]?(?:\d+\.?\d*|\.\d+)(?:[eE][+-]?\d+)?)", a.wide(a.arg(0))) or [0, 0])[1]))
+    a.handlers[f"{c}!free"] = lambda a: None
+    # Who listens to a program's own notes, and how long something took: nobody here asks for either.
+    a.handlers["KERNEL32!OutputDebugStringW"] = lambda a: None
+    a.handlers["KERNEL32!QueryPerformanceCounter"] = lambda a: a.write(a.arg(0), struct.pack("<Q", 10**10)) or 1
     a.handlers[f"{c}!_wcstoi64"] = lambda a: _whole_and_rest(a, 63)
     a.handlers[f"{c}!_wcstoui64"] = lambda a: _whole_and_rest(a, 64)
     a.handlers[f"{c}!wcsstr"] = lambda a: a.arg(0) + 2 * at if (at := a.wide(a.arg(0)).find(a.wide(a.arg(1)))) >= 0 else 0
