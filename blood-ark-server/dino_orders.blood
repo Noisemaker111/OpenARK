@@ -54,6 +54,7 @@ fn calm(mut gp: ActorGameplay.SoA, i: u64) {
 /// One order to one tame. `target` is an actor row for attack orders.
 /// @derived ShooterGameServer.pdb APrimalDinoCharacter::TamedProcessOrder, APrimalDinoCharacter::ProcessOrderAttackTarget
 pub fn order_dino(mut actors: WorldActor.SoA, mut gp: ActorGameplay.SoA, i: u64, whistler: u64, order: u8, target: i32) {
+    if !gp.tame[i].orderable { return }
     if order == ORDER_PASSIVE || order == ORDER_NEUTRAL || order == ORDER_PASSIVE_FLEE {
         gp.stance[i] = if order == ORDER_NEUTRAL { STANCE_NEUTRAL } else { STANCE_PASSIVE }
         gp.passive_flee[i] = if order == ORDER_PASSIVE_FLEE { 1u8 } else { 0u8 }
@@ -99,6 +100,7 @@ priv fn halt(mut actors: WorldActor.SoA, i: u64) {
 /// Sends one tame to a spot; it stops following.
 /// @derived ShooterGameServer.pdb APrimalDinoCharacter::ProcessOrderMoveTo
 pub fn order_move(mut actors: WorldActor.SoA, mut gp: ActorGameplay.SoA, i: u64, to: Vec3) {
+    if !gp.tame[i].orderable { return }
     halt(mut actors, i)
     gp.follow_target_idx[i] = -1i32
     gp.target_actor_idx[i] = -1i32

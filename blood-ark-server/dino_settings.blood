@@ -249,7 +249,7 @@ fn ArkServer.may_unclaim(srv: ArkServer, pi: u64) -> bool {
 /// Gives the tame up: it stops following and anyone may claim it.
 /// @derived ShooterGameServer.pdb APrimalDinoCharacter::TryMultiUse case 0x79, APrimalDinoCharacter::UnclaimDino
 fn ArkServer.unclaim_tame(mut srv: ArkServer, pi: u64, di: u64) {
-    if !srv.may_unclaim(pi) { return }
+    if !srv.gameplay.tame[di].unclaimable || !srv.may_unclaim(pi) { return }
     if srv.my_tribe(pi) is .Some((tid, _)) && srv.peers[pi].player_actor_idx is .Some(me) && me < srv.metadata.len() {
         let who = srv.metadata[me].player_name.clone()
         let dino = srv.tame_log_name(di)
