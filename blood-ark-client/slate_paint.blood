@@ -44,6 +44,9 @@ fn SlateGeo.child(g: SlateGeo, n: UmgWidgetNode, x: f32, y: f32, w: f32, h: f32,
         tx: x * g.m00 + y * g.m10 + g.tx, ty: x * g.m01 + y * g.m11 + g.ty,
     }
     if n.render_sx == 1.0f32 && n.render_sy == 1.0f32 && n.render_angle == 0.0f32 && n.render_tx == 0.0f32 && n.render_ty == 0.0f32 { return out }
+    // One that is all zeroes, the size too, is none.
+    // @derived UWidget::UpdateRenderTransform (ShooterGame.pdb)
+    if n.render_sx == 0.0f32 && n.render_sy == 0.0f32 && n.render_angle == 0.0f32 && n.render_tx == 0.0f32 && n.render_ty == 0.0f32 { return out }
     let a = n.render_angle * std.f32.PI / 180.0f32
     let (c, i) = (std.f32.cos(a), std.f32.sin(a))
     let (px, py) = (w * n.render_pivot_x, h * n.render_pivot_y)
@@ -192,7 +195,7 @@ fn SlatePaint.wanted(p: SlatePaint, doc: UmgDocument, n: UmgWidgetNode, id: u64,
         let flow = slate_text(n, bank, 1.0f32, p.wide[id]) ?? return umg_text_size(n, bank, 1.0f32)
         return (flow.wide, flow.high)
     }
-    if (cls == "EditableTextBox" || cls == "EditableText") && bank.asked_text_size.is_none() {
+    if (cls == "EditableTextBox" || cls == "EditableText" || cls == "MultiLineEditableTextBox") && bank.asked_text_size.is_none() {
         // Room for the caret beside the text.
         let high = bank.file_font_height(n.font, 1.0f32)
         let (w, _) = umg_text_size(n, bank, 1.0f32)
@@ -249,7 +252,6 @@ fn SlatePaint.wanted(p: SlatePaint, doc: UmgDocument, n: UmgWidgetNode, id: u64,
 fn SlatePaint.wanted_list(p: SlatePaint, doc: UmgDocument, n: UmgWidgetNode, id: u64, bank: UmgAssetBank) -> (f32, f32) {
     let cls = n.class_name
     let sizes = p.sizes(n)
-    if cls == "DataListPanel" { return umg_scroll_inside(doc, n, sizes, 1.0f32) }
     if n.scroll is .Some(st) { return umg_scroll_size(st, umg_scroll_inside(doc, n, sizes, 1.0f32), 1.0f32) }
     if cls == "UniformGridPanel" { return umg_even_grid_size(doc, n, sizes, 1.0f32) }
     if cls == "GridPanel" {
@@ -294,7 +296,14 @@ fn slate_text(n: UmgWidgetNode, bank: UmgAssetBank, scale: f32, wide: f32) -> Op
     let codes = slate_codes(n.text)
     let room = if n.auto_wrap && wide > 0.0f32 { std.f32.max(wide * scale, 0.01f32) } else { 0.0f32 }
     let breaks = if room > 0.0f32 && bank.line_rules is .Some(r) { r.breaks(codes.view_of()) } else { [] }
-    .Some(umg_flow_text(font, codes.view_of(), breaks.view_of(), umg_compute_font_scale(font, n.font, scale), scale, room, umg_line_height(font, n.font, scale, n.shadow_off_y * scale) * n.line_height_pct, n.shadow_off_x * scale))
+    .Some(umg_flow_text(font, codes.view_of(), breaks.view_of(), umg_compute_font_scale(font, n.font, scale), scale, room, slate_line_height(n, font, scale), n.shadow_off_x * scale))
+}
+
+/// A shadow that falls up lifts the line's foot as well, and so counts twice.
+/// @derived FSlateTextRun::GetBaseLine, FTextLayout::CreateLineViewBlocks (ShooterGame.pdb)
+fn slate_line_height(n: UmgWidgetNode, font: UmgFont, scale: f32) -> f32 {
+    let shadow = n.shadow_off_y * scale
+    (umg_line_height(font, n.font, scale, shadow) + std.f32.trunc(std.f32.max(-shadow, 0.0f32))) * n.line_height_pct
 }
 
 fn slate_codes(text: str) -> Vec<u32> {
@@ -346,7 +355,7 @@ fn SlatePaint.element(mut p: SlatePaint, doc: UmgDocument, id: u64, g: SlateGeo,
     let style = SlateStyle { tint: UmgColor.rgba(around.tint.r, around.tint.g, around.tint.b, around.tint.a * n.render_opacity), foreground: around.foreground }
     if cls == "Image" {
         if n.brush.draw_as == .None { return layer }
-        p.add(id, layer, g, clip, n.brush, slate_pixel_color(UmgColor.mul(UmgColor.mul(slate_brush_color(n.brush, style), style.tint), n.color_and_opacity)), on)
+        p.add(id, layer, g, clip, n.brush, slate_pixel_color(UmgColor.mul(UmgColor.mul(slate_brush_color(n.brush, style), style.tint), n.color_and_opacity)), on || n.undimmed)
         return layer
     }
     if slate_is_text(cls) { return p.words(n, id, g, clip, layer, style, on, bank) }
@@ -354,7 +363,8 @@ fn SlatePaint.element(mut p: SlatePaint, doc: UmgDocument, id: u64, g: SlateGeo,
     if cls == "ProgressBar" { return p.bar(n, id, g, clip, layer, style, on) }
     if cls == "Slider" { return p.slider(n, id, g, clip, layer, style, on) }
     if cls == "ProgressBarWidget" || umg_is_entry(cls) || cls == "DataListEntryButton_PrimalItem" {
-        p.drawn.push(SlateDrawn { kind: .Canvas, layer: layer + 1i32, at: g, clip, tint: style.tint, disabled: !on, brush: UmgBrush.empty(), text: "", font: UmgFontInfo.default_ark(), unclipped: false, node: id, seen })
+        let inside = clip.both(g.clip(UmgMargin.zero()))
+        if !inside.is_nothing() || bank.asked_text_size.is_some() { p.drawn.push(SlateDrawn { kind: .Canvas, layer: layer + 1i32, at: g, clip, tint: style.tint, disabled: !on, brush: UmgBrush.empty(), text: "", font: UmgFontInfo.default_ark(), unclipped: false, node: id, seen }) }
         // The canvas takes a layer of its own even when nothing is over it.
         return std.num.max(layer + 2i32, p.only_child(doc, n, g, clip.both(g.clip(UmgMargin.zero())), seen.both(g.seen(UmgMargin.zero())), layer + 2i32, style, on, bank))
     }
@@ -365,7 +375,7 @@ fn SlatePaint.element(mut p: SlatePaint, doc: UmgDocument, id: u64, g: SlateGeo,
     if cls == "CheckBox" {
         // The picture stands in the middle of the row it shares with what the box may hold.
         let r = umg_align_rect_in_slot_padded(UmgRect.new(0.0f32, 0.0f32, g.w, g.h), n.brush.image_w, n.brush.image_h, UmgMargin.zero(), .Left, .Center)
-        let at = g.part(r.x, r.y, r.w, r.h)
+        let at = g.part(r.x, r.y, n.brush.image_w, r.h)
         let inside = if n.clip_children { clip.both(g.clip(UmgMargin.zero())) } else { clip }
         if inside.both(at.clip(UmgMargin.zero())).is_nothing() { return layer + 1i32 }
         p.add(id, layer + 1i32, at, inside.both(at.clip(UmgMargin.zero())), n.brush, slate_pixel_color(UmgColor.mul(slate_brush_color(n.brush, style), style.tint)), on)
@@ -380,7 +390,7 @@ fn SlatePaint.element(mut p: SlatePaint, doc: UmgDocument, id: u64, g: SlateGeo,
         let button = umg_inner_is_button(cls)
         let b = if button { n.button_brush(on) } else { n.brush.clone() }
         if b.draw_as != .None { p.add(id, layer, g, clip, b, UmgColor.mul(UmgColor.mul(slate_brush_color(b, style), style.tint), n.color_and_opacity), on || n.undimmed) }
-        let tint = if !button { n.child_tint } else if !on { n.disabled_child_tint } else if n.is_pressed || n.is_selected { n.pressed_child_tint } else if n.is_hovered { n.hover_child_tint } else { n.child_tint }
+        let tint = if !button { n.child_tint } else if !on { n.disabled_child_tint } else if n.is_down() { n.pressed_child_tint } else if n.is_hovered { n.hover_child_tint } else { n.child_tint }
         // A border colours what is inside it once itself and once more as every element with one child does.
         let inner = if button { SlateStyle { tint: UmgColor.mul(style.tint, n.inside_tint), foreground: tint } } else { SlateStyle { tint: UmgColor.mul(UmgColor.mul(style.tint, tint), tint), foreground: style.foreground } }
         return p.only_child(doc, n, g, clip.both(g.clip(UmgMargin.zero())), seen.both(g.seen(UmgMargin.zero())), layer, inner, on, bank)
@@ -409,7 +419,7 @@ fn SlatePaint.only_child_at(mut p: SlatePaint, doc: UmgDocument, n: UmgWidgetNod
     let pad = slate_child_padding(n, c)
     let (w, h) = p.want[id]
     let place = if n.class_name == "ScaleBox" { slate_scale_box(n, c, g, w, h) } else {
-        let r = umg_align_rect_in_slot_padded(UmgRect.new(0.0f32, 0.0f32, g.w, g.h), w, h, pad, c.slot.h_align, c.slot.v_align)
+        let r = umg_align_rect_in_slot_padded(UmgRect { x: 0.0f32, y: 0.0f32, w: g.w, h: g.h }, w, h, pad, c.slot.h_align, c.slot.v_align)
         g.child(c, r.x, r.y, r.w, r.h, 1.0f32)
     }
     let (inside, inside_seen) = if cuts { (clip.both(g.clip(pad)), seen.both(g.seen(pad))) } else { (clip, seen) }
@@ -534,7 +544,7 @@ fn SlatePaint.arrange_box(p: SlatePaint, doc: UmgDocument, n: UmgWidgetNode, g: 
         let m = c.slot.padding
         let own = if c.slot.size_rule == .Fill { if shares > 0.0f32 { left * c.slot.size_value / shares } else { 0.0f32 } } else if down { h } else { w }
         let span = own + (if down { m.top + m.bottom } else { m.left + m.right })
-        let room = if down { UmgRect.new(0.0f32, along, g.w, span) } else { UmgRect.new(along, 0.0f32, span, g.h) }
+        let room = if down { UmgRect { x: 0.0f32, y: along, w: g.w, h: span } } else { UmgRect { x: along, y: 0.0f32, w: span, h: g.h } }
         if c.visibility.is_drawn() { out.push((id, umg_align_rect_in_slot_padded(room, w, h, m, c.slot.h_align, c.slot.v_align))) }
         along += span
     }
@@ -546,6 +556,7 @@ fn SlatePaint.arrange_box(p: SlatePaint, doc: UmgDocument, n: UmgWidgetNode, g: 
 fn SlatePaint.scroll(mut p: SlatePaint, doc: UmgDocument, n: UmgWidgetNode, g: SlateGeo, clip: SlateClip, seen: SlateClip, layer: i32, style: SlateStyle, st: UmgScrollStyle, on: bool, bank: UmgAssetBank) -> i32 {
     let whole = UmgMargin.zero()
     let (inside, inside_seen) = if n.clip_children { (clip.both(g.clip(whole)), seen.both(g.seen(whole))) } else { (clip, seen) }
+    if inside.is_nothing() && bank.asked_text_size.is_none() { return layer }
     let under = if st.sideways { (UMG_SCROLL_UNDER, 0.0f32) } else { (0.0f32, UMG_SCROLL_UNDER) }
     let panel = g.part(0.0f32, 0.0f32, g.w - under.0, g.h - under.1)
     let (cut, cut_seen) = (inside.both(panel.clip(whole)), inside_seen.both(panel.seen(whole)))
@@ -615,8 +626,8 @@ fn SlatePaint.edit(mut p: SlatePaint, n: UmgWidgetNode, id: u64, g: SlateGeo, cl
         p.add(id, layer, g, clip, n.brush, UmgColor.mul(slate_brush_color(n.brush, style), style.tint), on)
         let m = n.content_padding
         let r = umg_align_rect_in_slot_padded(UmgRect.new(0.0f32, 0.0f32, g.w, g.h), 0.0f32, 0.0f32, m, .Fill, .Fill)
-        let inner = g.part(r.x, r.y, r.w, r.h)
-        (inner, clip.both(g.clip(m)), layer + 1i32)
+        let inner = g.part(r.x, r.y, r.w - n.error_room(), r.h)
+        (inner, clip.both(g.clip(UmgMargin { right: m.right + n.error_room(), ..m })), layer + 1i32)
     }
     if !bare && cut.is_nothing() { return up }
     if n.class_name == "MultiLineEditableTextBox" {
@@ -632,13 +643,19 @@ fn SlatePaint.edit(mut p: SlatePaint, n: UmgWidgetNode, id: u64, g: SlateGeo, cl
     }
     let hint = n.text.is_empty()
     let high = bank.file_font_height(n.font, at.scale)
-    let color = if hint { UmgColor.rgba(slate_whole_step(n.color_and_opacity.r), slate_whole_step(n.color_and_opacity.g), slate_whole_step(n.color_and_opacity.b), 0.35f32 * style.tint.a) } else if bare { slate_pixel_color(UmgColor.mul(n.color_and_opacity, style.tint)) } else { UmgColor.mul(n.color_and_opacity, style.tint) }
+    let color = if hint { UmgColor.rgba(slate_whole_step(n.color_and_opacity.r), slate_whole_step(n.color_and_opacity.g), slate_whole_step(n.color_and_opacity.b), 0.35f32 * style.tint.a) } else { slate_pixel_color(UmgColor.mul(n.color_and_opacity, style.tint)) }
     p.drawn.push(SlateDrawn {
         kind: .Text, layer: up + 1i32, at: at.part(0.0f32, (at.h * at.scale - high) * 0.5f32 / at.scale, at.w, at.h), clip: cut, tint: color, disabled: !on, brush: UmgBrush.empty(),
-        text: if hint { n.hint_text.clone() } else { n.text.clone() }, font: UmgFontInfo { has_font_obj: false, ..n.font.clone() }, unclipped: false, node: id, seen: cut,
+        text: if hint { n.hint_text.clone() } else if n.live.is_password { "*".repeat(codes_in(n.text)) } else { n.text.clone() }, font: UmgFontInfo { has_font_obj: false, ..n.font.clone() }, unclipped: false, node: id, seen: cut,
     })
-    up + 1i32
+    up + (if n.live.told_error { 2i32 } else { 1i32 })
 }
+
+/// The room a box to type in keeps beside its text once it was told of a mistake, or of there being none.
+/// @derived SEditableTextBox::SetError (ShooterGame.pdb)
+fn UmgWidgetNode.error_room(n: UmgWidgetNode) -> f32 { if n.live.told_error { 6.0f32 } else { 0.0f32 } }
+
+fn codes_in(text: str) -> u64 { slate_codes(text).len() }
 
 /// The lines of a text, each with its shadow under it.
 /// @derived STextBlock::OnPaint, FSlateTextLayout::OnPaint, FSlateTextRun::OnPaint, FTextLayout::JustifyLayout (ShooterGame.pdb)

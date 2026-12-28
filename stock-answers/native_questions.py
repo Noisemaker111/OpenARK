@@ -1,6 +1,7 @@
 """Ask whole lists of C++ functions. No function-specific questions. See docs/client-answers.md."""
 import argparse
 from collections import Counter
+from functools import lru_cache
 from pathlib import Path
 import re
 import struct
@@ -53,9 +54,16 @@ def values(a, t, ints, floats):
     if t.startswith("enum "):
         return list(dict.fromkeys(a.layouts.enum(t[5:]).values())) or [0]
     if t in ("float", "double"):
-        points = {0, image.bits(1), image.bits(-1)} | floats
-        choices = [x + d for x in sorted(points) for d in (0, -1, 1) if 0 <= x+d <= 0xffffffff and (x+d) & 0x7f800000 != 0x7f800000]
-        return choices if t == "float" else [int.from_bytes(struct.pack("<d", struct.unpack("<f", x.to_bytes(4, "little"))[0]), "little") for x in choices]
+        n = width(t)
+        fmt, exponent = ("<f", 0x7f800000) if n == 4 else ("<d", 0x7ff0000000000000)
+        points = {int.from_bytes(struct.pack(fmt, v), "little") for v in (0, 1, -1)} | floats[n]
+        # +/- the smallest subnormal straddle zero. At every other finite
+        # boundary the adjacent bit patterns are the two representable neighbours.
+        choices = [0, 1, (1 << (8*n-1)) + 1]
+        for x in sorted(points):
+            if x & exponent != exponent:
+                choices.extend(v for v in (x, x-1, x+1) if v >= 0 and v & exponent != exponent)
+        return list(dict.fromkeys(choices))
     mask = (1 << (width(t)*8)) - 1
     return list(dict.fromkeys((n+d) & mask for n in sorted(ints, key=lambda x: (abs(x), x)) for d in (0, 1, -1)))
 
@@ -143,7 +151,15 @@ class Ask:
                     t = "bool" if count == 1 else "unsigned int"
                 yield name, at, n, bit, count, t
 
+    @lru_cache(maxsize=4096)
     def size(self, t):
+        if t.endswith(("*", "&")):
+            return 8
+        if t.startswith("enum "):
+            sizes = {n for kind, n, *_ in self.a.layouts._read(t[5:]) if kind == "enum" and n}
+            if len(sizes) != 1:
+                raise Unanswered("unknown or ambiguous enum width " + t)
+            return sizes.pop()
         if t.startswith("TArray<") and "TSizedDefaultAllocator<32>" in t:
             return 16
         if t.startswith("TEnumAsByte<"):
@@ -182,6 +198,9 @@ class Ask:
         if t.startswith("TEnumAsByte<"):
             return str(v & 255)
         if not t.endswith(("*", "&")):
+            if t.startswith("enum "):
+                mask = (1 << (8*self.size(t))) - 1
+                return str(next((x for x in self.a.layouts.enum(t[5:]).values() if x & mask == v & mask), v & mask))
             return scalar(t, v) if width(t) else self.aggregate(t, v.to_bytes(self.size(t), "little"))
         if not v:
             return "@;"
@@ -274,6 +293,37 @@ class Ask:
         self.roots = self.labels.copy()
         return args
 
+    def pointers(self, args):
+        """Try a compatible receiver, its class, or independent typed storage."""
+        a = self.a
+        given = args.copy()
+        bases = {self.kind}
+        if self.obj:
+            bases.update(k for offset, k in a.layouts.of(self.kind)[2] if not offset)
+        for i, t in enumerate(self.sig.params):
+            if not t.endswith("*"):
+                continue
+            kind = t[:-1].strip()
+            if self.obj and kind in bases:
+                given[i] = self.obj
+            elif self.obj and kind == "UClass" and self.kind in a.classes:
+                given[i] = a.classes[self.kind]
+            elif kind not in a.class_flags and kind not in a.class_pointers and not kind.endswith(("*", "&")):
+                try:
+                    n = self.size(kind)
+                    if not 0 < n <= 256:
+                        continue
+                    at = self.make(kind)
+                    self.aggregate(kind, a.read(at, n))
+                except image.UnmadeDefault:
+                    raise
+                except FAULTS:
+                    continue
+                self.buffers[i] = (at, kind, n)
+                self.roots[at] = f"arg{i}"
+                given[i] = at
+        return given
+
     def run(self, args):
         a = self.a
         self.budget = 4096
@@ -282,11 +332,12 @@ class Ask:
         self.trace.reset()
         self.outside.reset()
         self.labels = self.roots.copy()
+        buffers = {i: b for i, b in self.buffers.items() if args[i] == b[0]}
         before, given = [self.binding], [self.obj] if self.obj else []
         if self.ret:
             given.append(self.ret)
         for i, (t, v) in enumerate(zip(self.sig.params, args)):
-            if i in self.buffers:
+            if i in buffers:
                 at, kind, n = self.buffers[i]
                 before.append(self.aggregate(kind, a.read(at, n)))
             else:
@@ -313,7 +364,7 @@ class Ask:
             calls = self.trace.heard
             written = set(a.journal)
             changes = {(at, size): a.read(at, size) for at, size in written}
-            outputs = {i: self.aggregate(t, a.read(at, n)) for i, (at, t, n) in self.buffers.items()}
+            outputs = {i: self.aggregate(t, a.read(at, n)) for i, (at, t, n) in buffers.items()}
         finally:
             self.active = False
             a._start_over(mark, [], [])
@@ -323,7 +374,7 @@ class Ask:
         for at, size in sorted(self.reads | written):
             if self.ret and self.ret <= at < self.ret + self.size(result):
                 continue
-            if any(p <= at and at+size <= p+n for p, _, n in self.buffers.values()):
+            if any(p <= at and at+size <= p+n for p, _, n in buffers.values()):
                 continue
             if not self.obj or not self.obj <= at < self.obj + a.layouts.size(self.kind):
                 if (at, size) in written and changes[at, size] != a.read(at, size):
@@ -407,7 +458,25 @@ class Ask:
 
     def questions(self, args, r, size):
         a, sig = self.a, self.sig
-        first, answer, path = self.run(args)
+        try:
+            first, answer, path = self.run(args)
+        except image.UnmadeDefault:
+            raise
+        except FAULTS as first_error:
+            backed = self.pointers(args)
+            if backed == args:
+                raise
+            try:
+                first, answer, path = self.run(backed)
+            except image.UnmadeDefault:
+                raise
+            except FAULTS as second_error:
+                if str(first_error) == str(second_error):
+                    raise
+                raise Unanswered(f"{first_error} / typed pointers: {second_error}") from second_error
+            args, backed = backed, args
+        else:
+            backed = self.pointers(args)
         edges, ints, floats = self.p.explore(r, size)
         choices = [values(a, t, ints, floats) if width(t) and not t.endswith(("*", "&")) else [] for t in sig.params]
         rows = {first: answer}
@@ -417,13 +486,41 @@ class Ask:
                 inputs, out, hit = self.run(given)
             except FAULTS:
                 return
+            if inputs in rows and rows[inputs] != out:
+                raise Unanswered("different effects for the same frame")
             if (edges & hit) - reached or out not in rows.values() or len(rows) < 2:
                 rows[inputs] = out
                 reached.update(edges & hit)
         vary = self.vary
+        if backed != args:
+            trial(backed)
+            for i, v in enumerate(backed):
+                if v != args[i]:
+                    trial(args[:i]+[v]+args[i+1:])
         for i, opts in enumerate(choices):
-            for v in opts[1:16]:
+            for v in opts[1:64]:
                 trial(args[:i]+[v]+args[i+1:])
+                if backed != args and reached != edges:
+                    trial(backed[:i]+[v]+backed[i+1:])
+        # Vary scalar references and numeric members of argument structures.
+        # Never edit container lengths, pointer representations or an object's identity.
+        for i, (loc, kind, n) in self.buffers.items():
+            given = args if args[i] == loc else backed
+            if width(kind) and not kind.endswith(("*", "&")) and not self.sig.params[i].endswith("*"):
+                fields = [(0, n, kind)]
+            elif a.layouts.known(kind) and not kind.startswith(("T", "FName", "FString")):
+                fields = [(at, size, t) for name, at, size, _, bits, t in self.fields(kind, 0, n)
+                          if not bits and t in ("float", "double", "bool") and width(t) == size]
+            else:
+                continue
+            for offset, size, t in fields[:12]:
+                original = a.read(loc+offset, size)
+                try:
+                    for v in values(a, t, ints, floats)[:16]:
+                        a.write(loc+offset, (v % (1 << (8*size))).to_bytes(size, "little"))
+                        trial(given)
+                finally:
+                    a.write(loc+offset, original)
         for name, t in vary[:12]:
             at, n, *_ = a.layouts.field(self.kind, name)
             original = a.read(self.obj+at, n)

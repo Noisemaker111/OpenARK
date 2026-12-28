@@ -35,20 +35,24 @@ pub struct GrowthRules {
     /// What each level over the first adds to what its death is worth, as a part of it.
     pub worth_per_level: f32 = 0.1f32
     /// `MaxLevelUpMultiplier` per point slot, 0 for no limit.
-    pub most_raised: [f32; 7]
+    pub most_raised: [f32; 8]
 }
 
 /// @derived cooked CoreBlueprints/DinoCharacterStatusComponent_BP.uasset
 pub fn GrowthRules.native() -> GrowthRules {
-    GrowthRules { ramp: 1u8, most_xp: 22_213_970.0f32, any: 1.0f32, generic: 1.0f32, kill: 0.25f32, harvest: 0.25f32, craft: 0.25f32, special: 0.25f32, most_raised: [0.0f32; 7] }
+    GrowthRules { ramp: 1u8, most_xp: 22_213_970.0f32, any: 1.0f32, generic: 1.0f32, kill: 0.25f32, harvest: 0.25f32, craft: 0.25f32, special: 0.25f32, most_raised: [0.0f32; 8] }
 }
+
+/// What the C++ class says, for a survivor whose cooked class was not read.
+/// @derived ShooterGameServer.pdb UPrimalCharacterStatusComponent::UPrimalCharacterStatusComponent
+pub fn GrowthRules.of_survivor() -> GrowthRules { load_growth_rules([], []) }
 
 /// @derived ShooterGameServer.pdb UPrimalCharacterStatusComponent::UPrimalCharacterStatusComponent defaults, ELevelExperienceRampType
 pub fn load_growth_rules(body: Vec<ChainLink>, status: Vec<ChainLink>) -> GrowthRules {
     let own = chain_f32(body, "OverrideDinoMaxExperiencePoints", 0i32, 0.0f32)
     let word = if chain_value(status, "LevelExperienceRampType", 0i32) is .Some((c, .Enum { v })) { status[c].pkg.name(v) } else { "" }
-    let most_raised: [f32; 7] = [0.0f32; 7]
-    for slot in 0u64..7u64 { most_raised[slot] = chain_f32(status, "MaxLevelUpMultiplier", status_index(slot), 0.0f32) }
+    let most_raised: [f32; 8] = [0.0f32; 8]
+    for slot in 0u64..8u64 { most_raised[slot] = chain_f32(status, "MaxLevelUpMultiplier", status_index(slot), 0.0f32) }
     GrowthRules {
         ramp: if word.ends_with("DinoEasy") { 1u8 } else if word.ends_with("DinoMedium") { 2u8 } else if word.ends_with("DinoHard") { 3u8 } else { 0u8 },
         most_xp: if own > 0.0f32 { own } else { chain_f32(status, "MaxExperiencePoints", 0i32, 100_000.0f32) },
@@ -67,9 +71,32 @@ pub fn load_growth_rules(body: Vec<ChainLink>, status: Vec<ChainLink>) -> Growth
     }
 }
 
-/// The growth rules of creature `i`.
+/// What one point of a deed is worth to one of this class, before the server's own settings.
+/// @derived ShooterGameServer.pdb UPrimalCharacterStatusComponent::AddExperience (0x00580d10) GenericXPMultiplier for every deed, and one of its own for each
+fn GrowthRules.takes(g: GrowthRules, from: XpFrom) -> f32 {
+    g.any * (match from { .Generic => g.generic, .Kill => g.kill, .Harvest => g.harvest, .Craft => g.craft, .Special => g.special })
+}
+
+/// What it holds after a deed: never more than `most`, and never less than it had.
+/// @derived ShooterGameServer.pdb UPrimalCharacterStatusComponent::AddExperience (0x00580d10)
+fn GrowthRules.earned(g: GrowthRules, has: f32, amount: f32, rate: f32, most: f32) -> f32 {
+    if g.never { has } else { std.f32.max(std.f32.min(has + amount * rate, most), has) }
+}
+
+/// How far the tribe of who plays it hears of what it earns, 0 for one that keeps it.
+/// @derived ShooterGameServer.pdb UPrimalCharacterStatusComponent::AddExperience (0x00580d10) bAllowSharingXPWithTribe, ShareXPWithTribeRange
+fn GrowthRules.heard_within(g: GrowthRules) -> f32 { if g.shares && !g.never { g.shares_within } else { 0.0f32 } }
+
+/// What the death of one of this class at `level` is worth, of a class worth `base`.
+/// @derived ShooterGameServer.pdb APrimalCharacter::GetKillXP (0x0051b260), UPrimalCharacterStatusComponent::KillXPMultiplierPerCharacterLevel
+fn GrowthRules.worth(g: GrowthRules, base: f32, level: i32) -> f32 {
+    base * (1.0f32 + g.worth_per_level * (if level > 1i32 { (level - 1i32).to_f32() } else { 0.0f32 }))
+}
+
+/// The growth rules of survivor or creature `i`.
 /// @derived ShooterGameServer.pdb UPrimalCharacterStatusComponent::GetDefaultCharacterStatusComponent
 fn ArkServer.growth_rules(srv: ArkServer, i: u64) -> GrowthRules {
+    if srv.actors.kind[i] == KIND_PLAYER { return srv.survivor_growth }
     let slot = srv.gameplay.species_id[i].to_u64()
     if slot < srv.dino_rules.len() && srv.dino_rules[slot] is .Some(r) { r.growth } else { GrowthRules.native() }
 }
@@ -94,12 +121,10 @@ fn ArkServer.experience_rate(srv: ArkServer, ai: u64, from: XpFrom) -> f32 {
     }
     let rate = eval_ini_multipliers(srv.bp_runtime, srv.multipliers).xp_mult * 4.0f32 * server * srv.buff_xp_mult(ai)
     if srv.actors.kind[ai] == KIND_PLAYER {
-        return rate * srv.explorer_notes.active_xp_mult(if ai < srv.metadata.len() { srv.metadata[ai].steam_id } else { 0u64 })
+        return rate * srv.growth_rules(ai).takes(from) * srv.explorer_notes.active_xp_mult(if ai < srv.metadata.len() { srv.metadata[ai].steam_id } else { 0u64 })
     }
     if srv.gameplay.is_baby[ai] != 0u8 { return 0.0f32 }
-    let g = srv.growth_rules(ai)
-    let own = match from { .Generic => g.generic, .Kill => g.kill, .Harvest => g.harvest, .Craft => g.craft, .Special => g.special }
-    rate * g.any * own
+    rate * srv.growth_rules(ai).takes(from)
 }
 
 /// The most experience `ai` can hold: what the owner set, else a creature's cooked limit, else the
@@ -142,11 +167,10 @@ pub fn ArkServer.add_experience(mut srv: ArkServer, ai: u64, amount: f32, share:
     let player = srv.actors.kind[ai] == KIND_PLAYER
     // A wild creature has no levels to buy (`bAllowLevelUps` comes with taming).
     if !player && srv.gameplay.is_tamed[ai] == 0u8 { return 0.0f32 }
-    if !player && srv.growth_rules(ai).never { return 0.0f32 }
+    if srv.growth_rules(ai).never { return 0.0f32 }
     let ready = srv.can_afford_level(ai)
     let before = srv.gameplay.xp[ai]
-    let after = std.f32.min(before + amount * srv.experience_rate(ai, from), srv.most_experience(ai))
-    if after > before { srv.gameplay.xp[ai] = after }
+    srv.gameplay.xp[ai] = srv.growth_rules(ai).earned(before, amount, srv.experience_rate(ai, from), srv.most_experience(ai))
     let gained = srv.gameplay.xp[ai] - before
     srv.tell_buffs_experience(ai, gained, amount * srv.experience_rate(ai, from), from)
     let other = if player { srv.gameplay.mounted_dino_idx[ai] } else { srv.gameplay.rider_actor_idx[ai] }
@@ -159,7 +183,7 @@ pub fn ArkServer.add_experience(mut srv: ArkServer, ai: u64, amount: f32, share:
         let _ = srv.add_experience(other.to_u64(), amount * 0.5f32, false, from)
     }
     if !ready && srv.can_afford_level(ai) && human is .Some(pi) { let _ = srv.send_ps_rpc(pi, "ClientNotifyLevelUpAvailable", Vec.new<RepPropValue>()) }
-    let within = if player { TRIBE_XP_RANGE } else { let g = srv.growth_rules(ai); if g.shares { g.shares_within } else { 0.0f32 } }
+    let within = srv.growth_rules(ai).heard_within()
     if share && within > 0.0f32 && human is .Some(pi) { srv.share_with_tribe(pi, ai, amount, within) }
     gained
 }
