@@ -87,8 +87,7 @@ fn ArkServer.load_creature_script(mut srv: ArkServer, roots: ArkMapRoots, specie
     if starts {
         let line = blueprint_line(roots, package)
         for k in 0..line.len() {
-            let .Some(raw) = read_cooked_package(roots, line[k]) else { continue }
-            let .Some(pkg) = parse_cooked_package(raw.view_of()) else { continue }
+            let .Some((raw, pkg)) = open_cooked_package(roots, line[k]) else { continue }
             let named = named_classes(raw, pkg)
             for i in 0..named.len() { note_class_package(mut srv.creature_scripts.packages, named[i]) }
         }
