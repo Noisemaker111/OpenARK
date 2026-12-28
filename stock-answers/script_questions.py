@@ -415,6 +415,7 @@ class Asker:
             self.furnish("self", made, native, package)
             self.stand("self", made, native, (1200.0, -3400.0, 560.0))
             self.tell_state("self", made, native, package)
+            self.move_someone(made, native)
             for name, *place in self.standing:
                 self.say("stands", name, *place)
         except FAULTS as e:
@@ -541,6 +542,17 @@ class Asker:
             owner = self.another(self.w.blueprint_class(DODO)) if name == "self" else 0
             for field, value in (("Outer", owner), ("CachedOwner", owner), ("bHasCachedOwner", 1), ("World", self.w.world)):
                 a.set(at, kind, field, value)
+
+    def move_someone(self, at, kind):
+        """What animates belongs to a body's mesh, and the body is whose it is."""
+        a = self.a
+        if "CurrentSkeleton" not in a.layouts.of(kind)[1]:
+            return
+        who = self.another(self.w.blueprint_class(DODO))
+        if who:
+            native = self.b.native_class(self.w.cooked.native(DODO))
+            a.set(at, kind, "Outer", a.get(who, native, "Mesh"))
+            self.say("set", "self", "Owner", f"@{self.t.names[who]};")
 
     def stand(self, name, at, kind, place):
         """Puts an actor somewhere: its first part with a place is there, turned a quarter right."""

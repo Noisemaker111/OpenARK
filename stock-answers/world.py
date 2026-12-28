@@ -35,6 +35,7 @@ class World:
         # A dedicated server shows no game and plays no sound.
         a.write(engine, struct.pack("<Q", BASE + a.by_mangled["??_7UShooterEngine@@6BUObject@@@"]))
         a.set(engine, "UEngine", "AudioDevice", 0)
+        a.set(engine, "UEngine", "bUseSound", 0)
         a.set(engine, "UEngine", "ActiveMatinee", bytes(8))
         a.set(engine, "UEngine", "GameViewport", 0)
         a.set_global("GEngine", struct.pack("<Q", engine))
