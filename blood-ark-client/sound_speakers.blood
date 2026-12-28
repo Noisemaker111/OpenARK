@@ -1,0 +1,309 @@
+/// How loud each speaker plays a wave that is heard, as ARK tells the sound card. ARK mixes for six speakers whatever the
+/// player has (front left and right, centre, bass, left and right behind), and brings those down to the ones there are at the end.
+/// Checked against ARK's own functions: family `speakers` (`docs/client-answers.md`).
+namespace blood_ark_client
+
+/// The speakers of the player's sound card.
+@derive(Copy, Eq, Show)
+pub struct SoundCard {
+    pub channels: u32 = 2u32
+    /// Which they are, a bit each as Windows numbers them: 1 and 2 front left and right, 4 centre, 8 bass, 16 and 32 behind,
+    /// 64 and 128 beside the centre, 256 right behind, 512 and 1024 at the sides.
+    pub speakers: u32 = 0x3u32
+}
+
+/// The listener's three directions, and where they are.
+@derive(Copy)
+pub struct SoundHead {
+    pub at: math.Vec3 = math.Vec3 { x: 0.0f32, y: 0.0f32, z: 0.0f32 }
+    pub ahead: math.Vec3 = math.Vec3 { x: 1.0f32, y: 0.0f32, z: 0.0f32 }
+    pub right: math.Vec3 = math.Vec3 { x: 0.0f32, y: 1.0f32, z: 0.0f32 }
+    pub up: math.Vec3 = math.Vec3 { x: 0.0f32, y: 0.0f32, z: 1.0f32 }
+}
+
+/// A listener who looks the way the quaternion turns them.
+pub fn SoundHead.turned(at: math.Vec3, q: SoundTurn) -> SoundHead {
+    let still = SoundHead {}
+    SoundHead { at: at, ahead: sound_turned(q, still.ahead), right: sound_turned(q, still.right), up: sound_turned(q, still.up) }
+}
+
+/// A voice of the mixer: what is done to one wave on its way to the speakers.
+@derive(Copy)
+pub struct SoundVoice {
+    /// How much faster it is played.
+    pub pitch: f32 = 1.0f32
+    /// The two numbers of its low-pass filter; a frequency of 1 lets everything through.
+    pub filter: f32 = 1.0f32
+    pub damping: f32 = 1.0f32
+    /// How loud each of the six speakers plays each channel of the wave: the first speaker's channels, then the next's.
+    pub dry: [f32; 36] = [0.0f32; 36]
+    /// The same for the echo, which has two channels, and for the radio.
+    pub echo: [f32; 4] = [0.0f32; 4]
+    pub radio: [f32; 12] = [0.0f32; 12]
+}
+
+/// What a wave's file says of its channels.
+@derive(Copy, Eq, Show)
+pub struct SoundChannels {
+    pub count: u64 = 1u64
+    /// Six channels in the order of an Ogg file: front left, centre, front right, behind left, behind right, bass.
+    pub ogg: bool = false
+}
+
+priv const SOUND_NEAR: f32 = 0.00000011920929f32
+priv const SOUND_HALF_TURN: f32 = 3.1415927f32
+
+/// Where the speakers of a card stand around the listener, the bass left out. Empty: a card nobody knows.
+/// @derived X3DAudio1_7.dll X3DAudioCalculate (its tables of angles)
+priv fn sound_speaker_angles(speakers: u32) -> Vec<f32> {
+    let (front, behind, side) = (0.7853982f32, 2.3561945f32, 1.5707964f32)
+    if speakers == 0x3u32 || speakers == 0xbu32 { return [-side, side] }
+    if speakers == 0x33u32 || speakers == 0x3bu32 { return [-front, front, -behind, behind] }
+    if speakers == 0x3fu32 { return [-front, front, 0.0f32, -behind, behind] }
+    if speakers == 0xffu32 { return [-front, front, 0.0f32, -behind, behind, -0.3926991f32, 0.3926991f32] }
+    if speakers == 0x107u32 { return [-front, front, 0.0f32, SOUND_HALF_TURN] }
+    if speakers == 0x60fu32 { return [-front, front, 0.0f32, -side, side] }
+    if speakers == 0x63fu32 { return [-front, front, 0.0f32, -behind, behind, -side, side] }
+    []
+}
+
+/// Shares `much` between the two speakers on either side of `angle`.
+/// @derived X3DAudio1_7.dll X3DAudioCalculate
+priv fn sound_pan(speakers: u32, much: f32, angle: f32, mut out: [f32; 8]) {
+    if speakers == 4u32 {
+        out[0] += much
+        return
+    }
+    let stand = sound_speaker_angles(speakers)
+    let (left, right) = (0u64, 0u64)
+    let (to_left, to_right) = (-4.0f32, 4.0f32)
+    let (some_left, some_right) = (false, false)
+    for i in 0..stand.len() {
+        let off = angle - stand[i]
+        if off > SOUND_HALF_TURN { off -= 6.2831855f32 } else if off < -SOUND_HALF_TURN { off += 6.2831855f32 }
+        if off <= 0.0f32 && off > to_left {
+            left = i
+            to_left = off
+            some_left = true
+        } else if off >= 0.0f32 && off < to_right {
+            right = i
+            to_right = off
+            some_right = true
+        }
+    }
+    if !some_left || !some_right {
+        left = 0u64
+        right = 0u64
+    }
+    // The bass has a place among the speakers, before which the list and the card count alike.
+    if speakers & 8u32 != 0u32 {
+        let before = if speakers & 4u32 == 0u32 { 1u64 } else { 2u64 }
+        if left > before { left += 1u64 }
+        if right > before { right += 1u64 }
+    }
+    to_left = std.f32.abs(to_left)
+    if to_left < SOUND_NEAR {
+        out[left] += much
+        return
+    }
+    if to_right < SOUND_NEAR {
+        out[right] += much
+        return
+    }
+    let more = std.f32.tan(to_left * 1.5707964f32 / (to_right + to_left))
+    let one = much / (more + 1.0f32)
+    out[left] += one
+    out[right] += more * one
+}
+
+/// How much each of the six speakers has of a sound that lies `right` and `ahead` of the listener, a unit away. One closer
+/// than `inner` comes from the other side too, and right at the listener from everywhere.
+/// @derived X3DAudio1_7.dll X3DAudioCalculate
+pub fn sound_shares(speakers: u32, right: f32, ahead: f32, inner: f32) -> [f32; 6] {
+    // A card of eight has two more than ARK mixes for: what falls on those is lost, in ARK too.
+    let all: [f32; 8] = [0.0f32; 8]
+    let bass = if speakers & 8u32 == 0u32 { 6u64 } else { (speakers & 1u32).to_u64() + (speakers >> 1u32 & 1u32).to_u64() + (speakers >> 2u32 & 1u32).to_u64() }
+    let even = 1.0f32 / (if bass == 6u64 { 6.0f32 } else { 5.0f32 })
+    let apart = std.f32.sqrt(ahead * ahead + right * right)
+    if apart > SOUND_NEAR {
+        let angle = std.f32.atan2(right, ahead)
+        if apart < inner {
+            let across = std.f32.tan((inner - apart) * 1.5707964f32 / (inner * 2.0f32))
+            let one = 1.0f32 / (across + 1.0f32)
+            sound_pan(speakers, one, angle, mut all)
+            sound_pan(speakers, one * across, angle + SOUND_HALF_TURN, mut all)
+        } else {
+            sound_pan(speakers, 1.0f32, angle, mut all)
+        }
+        let close = std.f32.max(inner * 0.5f32, 0.00000035762787f32)
+        if apart <= close {
+            let part = (apart - SOUND_NEAR) / close
+            for i in 0u64..6u64 { if i != bass { all[i] = all[i] * part + (1.0f32 - part) * even } }
+        }
+    } else {
+        for i in 0u64..6u64 { if i != bass { all[i] = even } }
+    }
+    [all[0], all[1], all[2], all[3], all[4], all[5]]
+}
+
+/// A heard wave of the sound `p` on its way to the player's speakers. `app` is the volume of the whole program.
+/// @derived ShooterGame.pdb FXAudio2SoundSource::Update, FXAudio2SoundSource::GetChannelVolumes
+pub fn sound_voice(h: HeardWave, at: math.Vec3, of: SoundChannels, head: SoundHead, card: SoundCard, echoes: bool, app: f32) -> SoundVoice {
+    let v = SoundVoice { pitch: std.f32.min(std.f32.max(h.pitch, 0.4f32), 2.0f32) }
+    let high = std.f32.min(std.f32.max(h.high, 0.126f32), 1.0f32)
+    if high < 0.9999f32 {
+        v.filter = std.f32.sin(high * 18849.557f32 * 0.000020833333f32) * 2.0f32
+        // `LowPassFilterResonance` of the engine's own settings, which ARK leaves as it is.
+        v.damping = 0.9f32
+    }
+    if app == 0.0f32 { return v }
+    let loud = h.volume * h.multiplier
+    let six = card.channels == 6u32
+    let echo = echoes && h.reverb && !h.music && of.count <= 2u64
+    // How loud each speaker is, and the echo and the radio after them.
+    let s: [f32; 8] = [0.0f32; 8]
+    if of.count == 1u64 || (of.count == 2u64 && h.spatial) {
+        let share = sound_side_shares(h, at, head, card)
+        for i in 0u64..6u64 { s[i] = loud * share[i] }
+        if echo { s[6] = loud * 0.5f32 }
+        if of.count == 1u64 { sound_one_channel(h, loud, six, mut s) } else { s[3] = if six { loud * h.bass_bleed * share[3] } else { 0.0f32 } }
+    } else if of.count == 2u64 {
+        s[0] = loud
+        s[1] = loud
+        if six {
+            s[4] = loud * h.stereo_bleed
+            s[5] = s[4]
+            s[3] = loud * h.bass_bleed * 0.5f32
+        }
+        if echo { s[6] = loud }
+        if h.radio { s[7] = h.radio_volume }
+    } else if of.count == 4u64 {
+        for i in [0u64, 1u64, 4u64, 5u64] { s[i] = loud }
+        if six { s[3] = loud * h.bass_bleed * 0.25f32 }
+    } else if of.count == 6u64 {
+        for i in 0u64..6u64 { s[i] = loud }
+    }
+    for i in 0u64..8u64 { s[i] = if std.f32.is_finite(s[i]) { std.f32.min(std.f32.max(app * s[i], 0.0f32), 4.0f32) } else { 0.0f32 } }
+    sound_routes(mut v, s, of, h.spatial)
+    v
+}
+
+/// The shares of a sound by where it is; one without a place is everywhere.
+priv fn sound_side_shares(h: HeardWave, at: math.Vec3, head: SoundHead, card: SoundCard) -> [f32; 6] {
+    if !h.spatial { return sound_shares(card.speakers, 0.0f32, 0.0f32, 0.0f32) }
+    let off = math.Vec3 { x: at.x - head.at.x, y: at.y - head.at.y, z: at.z - head.at.z }
+    let (right, ahead, up) = (off.dot(head.right), off.dot(head.ahead), off.dot(head.up))
+    let far2 = right * right + ahead * ahead + up * up
+    let one = if far2 >= 0.00000001f32 { 1.0f32 / std.f32.sqrt(far2) } else { 0.0f32 }
+    let omni = if far2 > 0.0f32 { h.omni_radius / std.f32.sqrt(far2) } else { 0.0f32 }
+    sound_shares(card.speakers, right * one, ahead * one, omni * omni)
+}
+
+/// What a wave of one channel has besides its direction: the bass, the centre and the radio.
+priv fn sound_one_channel(h: HeardWave, loud: f32, six: bool, mut s: [f32; 8]) {
+    if h.radio || h.centre_only {
+        for i in 0u64..8u64 { s[i] = 0.0f32 }
+        if h.radio { s[7] = h.radio_volume } else { s[2] = loud * h.centre_volume }
+        return
+    }
+    s[3] = if six { loud * h.bass_bleed } else { 0.0f32 }
+    if six {
+        if s[0] < s[2] { s[0] = (s[0] + s[2]) * 0.5f32 }
+        if s[1] < s[2] { s[1] = (s[1] + s[2]) * 0.5f32 }
+    }
+    s[2] = std.f32.max(s[2], loud * h.centre_volume)
+}
+
+/// Which channel of the wave goes to which speaker.
+/// @derived ShooterGame.pdb FXAudio2SoundSource::RouteDryToSpeakers, FXAudio2SoundSource::RouteToReverb, FXAudio2SoundSource::RouteToRadio
+@budget(max_heap_allocs: 0)
+priv fn sound_routes(mut v: SoundVoice, s: [f32; 8], of: SoundChannels, spatial: bool) {
+    let n = of.count
+    if n == 1u64 {
+        for i in 0u64..6u64 { v.dry[i] = s[i] }
+        v.echo[0] = s[6]
+        v.echo[1] = s[6]
+        v.radio[2] = s[7]
+    } else if n == 2u64 {
+        for i in 0u64..6u64 {
+            // Left goes to the left speakers and right to the right ones; a sound with a place goes to all.
+            if spatial || i == 3u64 || i % 4u64 == 0u64 { v.dry[i * 2u64] = s[i] }
+            if spatial || i == 3u64 || i % 4u64 == 1u64 { v.dry[i * 2u64 + 1u64] = s[i] }
+        }
+        v.echo[0] = s[6]
+        v.echo[3] = s[6]
+        v.radio[4] = s[7]
+        v.radio[5] = s[7]
+    } else if n == 4u64 {
+        v.dry[0] = s[0]
+        v.dry[5] = s[1]
+        for i in 12u64..16u64 { v.dry[i] = s[3] }
+        v.dry[18] = s[4]
+        v.dry[23] = s[5]
+    } else if n == 6u64 {
+        let from = if of.ogg { [0u64, 2u64, 1u64, 5u64, 3u64, 4u64] } else { [0u64, 1u64, 2u64, 3u64, 4u64, 5u64] }
+        for i in 0u64..6u64 { v.dry[i * 6u64 + from[i]] = s[i] }
+    }
+}
+
+/// How the six speakers ARK mixes for are brought to those of the card: six numbers for each speaker it has. A card ARK
+/// does not know is played as two.
+/// @derived ShooterGame.pdb FXAudio2Device::GetOutputMatrix, OutputMappings
+pub fn sound_card_mix(card: SoundCard) -> Vec<f32> {
+    let n = if sound_card_known(card) { card.channels.to_u64() } else { 2u64 }
+    let out = Vec.filled(n * 6u64, 0.0f32)
+    // Which of the six, onto which speaker, how loud.
+    let onto: Vec<(u64, u64, f32)> = []
+    if n == 1u64 {
+        for i in 0u64..6u64 { if i != 3u64 { onto.push((i, 0u64, if i < 2u64 { 0.7f32 } else { 0.5f32 })) } }
+    } else {
+        let front = if card.speakers == 0xffu32 { 0.7f32 } else { 1.0f32 }
+        onto.push((0u64, 0u64, front))
+        onto.push((1u64, 1u64, front))
+    }
+    if n == 2u64 || n == 3u64 {
+        onto.push((4u64, 0u64, 1.25f32))
+        onto.push((5u64, 1u64, 1.25f32))
+        if n == 3u64 { onto.push((3u64, 2u64, 1.0f32)) }
+    }
+    // Without a centre the two in front say what it says.
+    if n > 1u64 && card.speakers & 4u32 == 0u32 {
+        onto.push((2u64, 0u64, 0.7f32))
+        onto.push((2u64, 1u64, 0.7f32))
+    } else if n > 1u64 {
+        onto.push((2u64, 2u64, if card.speakers == 0xffu32 { 0.7f32 } else { 1.0f32 }))
+    }
+    if n == 4u64 && card.speakers == 0x107u32 {
+        onto.push((4u64, 3u64, 1.0f32))
+        onto.push((5u64, 3u64, 1.0f32))
+    } else if n >= 4u64 {
+        let behind = if n == 4u64 || (n == 5u64 && card.speakers & 8u32 == 0u32) { n - 2u64 } else if n == 5u64 { 3u64 } else { 4u64 }
+        if behind > 2u64 && card.speakers & 8u32 != 0u32 { onto.push((3u64, behind - 1u64, 1.0f32)) }
+        let much = if n == 7u64 { 0.8f32 } else if card.speakers == 0x63fu32 { 0.7f32 } else { 1.0f32 }
+        onto.push((4u64, behind, much))
+        onto.push((5u64, behind + 1u64, much))
+        if n == 7u64 {
+            onto.push((4u64, 6u64, 0.5f32))
+            onto.push((5u64, 6u64, 0.5f32))
+        } else if card.speakers == 0x63fu32 {
+            onto.push((4u64, 6u64, 0.7f32))
+            onto.push((5u64, 7u64, 0.7f32))
+        } else if n == 8u64 {
+            for i in 0u64..2u64 {
+                onto.push((i, 6u64 + i, 0.7f32))
+                onto.push((2u64, 6u64 + i, 0.5f32))
+            }
+        }
+    }
+    for i in 0..onto.len() {
+        let (from, to, much) = onto[i]
+        out[to * 6u64 + from] = much
+    }
+    out
+}
+
+priv fn sound_card_known(card: SoundCard) -> bool {
+    let known = [(1u32, 0x4u32), (2u32, 0x3u32), (3u32, 0xbu32), (4u32, 0x107u32), (4u32, 0x33u32), (5u32, 0x3bu32), (5u32, 0x607u32), (6u32, 0x3fu32), (6u32, 0x60fu32), (7u32, 0x70fu32), (8u32, 0xffu32), (8u32, 0x63fu32)]
+    for i in 0..known.len() { if known[i] == (card.channels, card.speakers) { return true } }
+    false
+}

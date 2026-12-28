@@ -44,11 +44,15 @@ class Rows:
         self.some, self.share, self.shares = some, share, shares
         self.w, self.a = w, w.ark
         self.heads, self.answers, self.unanswered = [], [], Counter()
-        self.functions, self.missed = {}, []
+        self.functions, self.missed, self.facts = {}, [], {}
 
     def head(self, function, inputs, outputs):
         self.functions[function] = self.a.watch(function)
         self.heads.append(f"# {function}\t{' '.join(inputs)}\t{' '.join(outputs)}")
+
+    def given(self, name, text):
+        """Something many questions share, written once: `@ <name>` and what ARK's cooked files say of it."""
+        self.facts[name] = text
 
     def add(self, function, subject, inputs, outputs):
         text = lambda v: hexed(v) if isinstance(v, float) else str(v)

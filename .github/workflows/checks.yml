@@ -47,6 +47,7 @@ jobs:
           persist-credentials: false
           sparse-checkout: |
             blood-ark-client
+            client-answers/answers
             tools
       - run: |
           bash tools/gpu-setup.sh & gpu=$!

@@ -171,7 +171,7 @@ fn ArkServer.can_use_item(mut srv: ArkServer, owner: u64, it: InventoryItem, rem
 
 /// How many living tamed creatures a team has.
 /// @derived ShooterGameServer.pdb AShooterPlayerController::IsAtPersonalTameLimit PersonalDinoTameCount
-priv fn ArkServer.tames_of_team(srv: ArkServer, team: i32) -> i32 {
+fn ArkServer.tames_of_team(srv: ArkServer, team: i32) -> i32 {
     let out = 0i32
     for i in 0..srv.gameplay.len() {
         if srv.actors.kind[i] != KIND_PLAYER && srv.gameplay.is_tamed[i] != 0u8 && srv.gameplay.is_dead[i] == 0u8 && srv.gameplay.targeting_team[i] == team { out += 1i32 }

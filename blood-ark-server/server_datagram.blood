@@ -206,6 +206,7 @@ fn ArkServer.process_ue_datagram(
                                 new_idx
                             }
                             srv.peers[pi].player_actor_idx = .Some(p_idx)
+                            srv.metadata[p_idx].saved_player_id = 0u64
                             srv.settle_arrival(pi, p_idx, existing_idx.is_none(), steam_id)
                             srv.not_1to1("handwritten-item-stats", "item weights, stacks and damage come from a hand-written catalog, not cooked PrimalItem defaults")
                             if srv.species_stats.uassets_loaded == 0u64 {
@@ -227,6 +228,7 @@ fn ArkServer.process_ue_datagram(
                             })
                             // Counted after `settle_arrival`, which ends an older session of the account.
                             cur_joined = srv.joined_count()
+                            if existing_idx.is_none() { srv.rise(p_idx, srv.profiles.get_view(steam_id).is_none()) }
                             srv.save_peer_profile(steam_id, player_name.clone(), srv.peers[pi].profile_xp)
                             srv.spawn_initial_channels(pi, p_idx, player_name, cur_joined, existing_idx.is_some())
                             srv.tell_death_reason(pi)

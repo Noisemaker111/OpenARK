@@ -134,6 +134,8 @@ pub struct ArkServer {
     pub turrets: GunnerSeats
     pub held: HeldItems
     pub player_calls: PlayerCallState
+    /// Survivors on a ladder, by actor row.
+    pub climbs: Map<u64, Climb>
     pub departed: Set<u64>
     pub bosses: BossWorld
     /// Survivors that keep creatures awake, each with the tick it was last played.
@@ -321,9 +323,13 @@ pub struct ArkServer {
     pub kill_worth: Vec<KillWorth>
     /// Who died while away, by account: what they are told when they are back, and when it was.
     pub death_reasons: Map<u64, (str, f64)>
+    /// The wild creatures that carry the name of whoever is taming them.
+    pub being_tamed: Vec<u64>
     pub ranged: RangedState
     pub paint: PaintState
     pub charges: ChargeState
+    /// Survivors who have just come into the world and are getting up.
+    pub rising: Map<u64, Rising>
     /// When each peer last asked for a creature's ancestors.
     pub ancestors_asked: Map<u64, f64>
     /// When each peer last had a placing item resent.
@@ -349,6 +355,7 @@ pub struct ArkServer {
     pub dino_anims: DinoAnims
     pub script_values: ScriptValues
     pub creature_scripts: CreatureScripts
+    pub shot_scripts: ShotScripts
     /// Cooked taming rules indexed by species; `.None` for players and unreadable classes.
     pub dino_rules: Vec<Option<DinoRules>>
     /// Cooked behaviour by species id.
@@ -472,6 +479,7 @@ pub fn ArkServer.new(
         turrets: GunnerSeats.new(),
         held: HeldItems.new(),
         player_calls: PlayerCallState.new(),
+        climbs: Map.new<u64, Climb>(),
         bosses: BossWorld.empty(),
         last_played: Vec.new<(u64, u64)>(),
         widest_stasis: 0.0f32,
@@ -617,9 +625,11 @@ pub fn ArkServer.new(
         creature_adjusters: Vec.new<Vec<CreatureAdjuster>>(),
         kill_worth: Vec.new<KillWorth>(),
         death_reasons: Map.new<u64, (str, f64)>(),
+        being_tamed: Vec.new<u64>(),
         ranged: RangedState.new(),
         paint: PaintState.new(),
         charges: ChargeState.new(),
+        rising: Map.new(),
         ancestors_asked: Map.new<u64, f64>(),
         placement_checked: Map.new<u64, f64>(),
         armor: ArmorRules.unread(),
@@ -639,6 +649,7 @@ pub fn ArkServer.new(
         dino_anims: DinoAnims.empty(),
         script_values: ScriptValues.empty(),
         creature_scripts: CreatureScripts.none(),
+        shot_scripts: ShotScripts.none(),
         dino_rules: Vec.new<Option<DinoRules>>(),
         dino_ai: Vec.new<Option<DinoAi>>(),
         player_spoil: SpoilProfile.none(),
@@ -1031,6 +1042,7 @@ pub fn ArkServer.step_simulation_tick(mut srv: ArkServer, dt: f32) -> AiTickCoun
     }
     srv.mark_watched_creatures()
     srv.step_script_targets()
+    srv.step_script_attacks()
     let cnt = step_ai_and_status_tick(mut srv.actors, mut srv.gameplay, srv.collision, srv.character_shapes, dt, srv.tick_count, srv.multipliers, srv.played_survivors())
     cnt.attacks_landed += srv.step_bites(dt, srv.tick_count)
     srv.drag_tick()
@@ -1041,13 +1053,14 @@ pub fn ArkServer.step_simulation_tick(mut srv: ArkServer, dt: f32) -> AiTickCoun
     let _ = srv.foliage.step_regrowth(dt)
     srv.step_structure_repairs(dt)
     srv.step_worn_armor()
-    srv.step_survivor_environment(dt)
     srv.step_weather(dt)
     srv.step_shelter(dt)
-    srv.step_body_temperature(dt)
+    srv.step_body_temperature()
+    srv.step_survivor_status(dt)
     srv.step_ranged(dt)
     srv.step_cryo()
     srv.step_turrets()
+    srv.step_ladders()
     srv.step_structure_ally_range()
     // Tick death bag decay timers & Cave Artifact respawn timers (0 allocs)
     srv.structures.step_decay(dt)
@@ -1089,6 +1102,7 @@ pub fn ArkServer.step_simulation_tick(mut srv: ArkServer, dt: f32) -> AiTickCoun
     srv.step_consumption(dt)
     srv.step_laying()
     // Drain any eaten taming food back out of dino inventories & stamp tribe/tamer metadata on new tames
+    srv.step_tamers()
     if cnt.tame_checks > 0u32 { srv.tell_taming_food() }
     if !srv.with_taming_food.is_empty() { srv.tell_woken_without_food() }
     if cnt.tame_bites_eaten > 0u32 || cnt.tames_completed > 0u32 {

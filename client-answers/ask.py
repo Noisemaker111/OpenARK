@@ -5,7 +5,9 @@
 
 It runs the functions of `ShooterGame.exe` and of the sky and cloud libraries that come with it (trueSKY) in the emulator of `stock-answers/` (no game, window or graphics card). Each family is a
 file of `answers/`, in the same form as the server's: a `#` line with a function's inputs and outputs, a `%` line with how
-many of its basic blocks the questions went through and how many it has, then one line a call. A number that is a float in
+many of its basic blocks the questions went through and how many it has, then one line a call. A `%=` line names the packages of
+the game that the answers about one subject prove as a whole. A last output `heard...` is written as `heard#1 heard#2 ...`, as
+many as the longest answer has; a shorter one ends in zeros, so that every answer of a function has as many numbers. A number that is a float in
 ARK is written as its 32 bits, so nothing is rounded.
 """
 import re
@@ -46,7 +48,7 @@ class Sheet:
     """The answers of one family."""
 
     def __init__(self, ark):
-        self.a, self.heads, self.lines, self.missed = ark, {}, [], []
+        self.a, self.heads, self.lines, self.missed, self.proofs = ark, {}, [], [], []
 
     def function(self, name, inputs, outputs, code=None):
         """`code` is the mangled name, when several functions share `name`; False for one of a library beside the program,
@@ -57,13 +59,24 @@ class Sheet:
         text = lambda v: f"{bits(v):08x}" if isinstance(v, float) else str(v)
         self.lines.append("\t".join((name, subject, " ".join(map(text, inputs)), " ".join(map(text, outputs)))))
 
+    def proves(self, function, subject, packages):
+        """The answers of `function` about `subject` say all there is to say of `packages`, the game's own files."""
+        self.proofs.append(f"%= {function}\t{subject}\t{' '.join(packages)}")
+
     def write(self, path):
         out = []
         for name, (inputs, outputs, reached) in self.heads.items():
+            if outputs.endswith("..."):
+                *first, last = outputs[:-3].split(" ")
+                mine = {k: line.count(" ", line.rindex("\t")) + 1 for k, line in enumerate(self.lines) if line.startswith(f"{name}\t")}
+                most = max(mine.values(), default=0)
+                for k, count in mine.items():
+                    self.lines[k] += " 0" * (most - count)
+                outputs = " ".join(first + [f"{last}#{k + 1}" for k in range(most - len(first))])
             out.append(f"# {name}\t{inputs}\t{outputs}")
             if reached:
                 out.append(f"% {name}\t{len(reached[0])}\t{len(reached[1])}")
-        path.write_text("\n".join(out + sorted(set(self.missed)) + self.lines) + "\n")
+        path.write_text("\n".join(out + sorted(set(self.missed)) + self.lines + self.proofs) + "\n")
 
     def each(self, subjects, ask):
         """Asks about every subject. One ARK's code cannot answer here is written down with the reason."""

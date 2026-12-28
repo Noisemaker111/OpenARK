@@ -28,7 +28,7 @@ pub fn has_world_ops_thunk(lower_name: str) -> bool {
         | "boxtracesingle" | "boxtracemultiforobjects"
         | "sphereoverlapactors_new" | "sphereoverlapactorssimple" | "boxoverlapactors_new"
         | "bpfasttrace" | "vtracesinglebp" | "vtracemultibp" | "capsuleoverlapfast"
-        | "getgroundlocation" | "serveroctreeoverlapactors" | "serveroctreeoverlapactorsclass"
+        | "getgroundlocation"
         | "getcomponentbounds"
         // Reflection, CDOs, interfaces & dynamic property mutation
         | "getclassdefaultobject" | "getdefaultobject" | "pureclassdefaultobject" | "ischildofclasses"
@@ -541,7 +541,12 @@ pub fn call_world_ops_thunk(
             let start = arg_at(args, 2).as_vector()
             let ignore: Vec<ObjectId> = []
             if arg_at(args, 3).as_object() is .Some(ig) { ignore.push(ig) }
-            let hit = perform_line_trace(host, start, end, ignore).is_some()
+            // It asks about the world alone: a creature in the way, or the one it starts from, does not stop it.
+            // @derived ShooterGameServer.pdb UVictoryCore::BPFastTrace (0x012812f0) ECC_GameTraceChannel11
+            let hit = match host.physics {
+                .Some(scene) => scene.line_trace_single(start, end, ignore_ids_to_u32(ignore)).is_some()
+                .None => perform_line_trace(host, start, end, ignore).is_some()
+            }
             .Some(.Bool(!hit))
         }
         "vtracesinglebp" => {
@@ -638,33 +643,6 @@ pub fn call_world_ops_thunk(
             let any = !found.is_empty()
             if args.len() > 6 { args[6] = .Array(move found) }
             .Some(.Bool(any))
-        }
-        "serveroctreeoverlapactors" => {
-            if !has_valid_world_arg(args) { return .Some(.Some(.Array([]))) }
-            let center = arg_at(args, 1).as_vector()
-            let radius = arg_at(args, 2).as_f32()
-            let ids = host.query_actors_in_radius(center, radius)
-            let found: Vec<Value> = []
-            for i in 0..ids.len() { found.push(.Object(.Some(ids[i]))) }
-            .Some(.Array(move found))
-        }
-        "serveroctreeoverlapactorsclass" => {
-            if !has_valid_world_arg(args) { return .Some(.Some(.Array([]))) }
-            let center = arg_at(args, 1).as_vector()
-            let radius = arg_at(args, 2).as_f32()
-            let filter_cls: Option<str> = match arg_at(args, 4) {
-                .Class(c) => match c { .Some(s) => if !s.is_empty() { .Some(s.clone()) } else { .None }, .None => .None }
-                .Str(s) => if !s.is_empty() { .Some(s.clone()) } else { .None }
-                _ => .None
-            }
-            let ids = host.query_actors_in_radius(center, radius)
-            let found: Vec<Value> = []
-            for i in 0..ids.len() {
-                let id = ids[i]
-                let ok_cls = match filter_cls { .Some(c) => host.is_a(id, c), .None => true }
-                if ok_cls { found.push(.Object(.Some(id))) }
-            }
-            .Some(.Array(move found))
         }
         "getcomponentbounds" => {
             let comp = arg_at(args, 0).as_object()

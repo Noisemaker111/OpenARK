@@ -138,22 +138,22 @@ pub fn item_stat_factor(kind: u16, roll: ItemRoll, stat: u8) -> f32 {
 /// What crafting from a blueprint with `roll` costs: each cooked ingredient grown by the rating and
 /// the tier's multiplier, floored, never under one.
 /// @derived ShooterGameServer.pdb UPrimalItem::calcResourceQuantityRequired (0x007f1490)
-pub fn blueprint_cost(recipe: CookedRecipe, kind: u16, roll: ItemRoll) -> Vec<(u16, u32)> { raised_cost(recipe.ingredients, kind, roll) }
+pub fn blueprint_cost(recipe: CookedRecipe, kind: u16, roll: ItemRoll) -> Vec<(CookedIngredient, u32)> { raised_cost(recipe.ingredients, kind, roll) }
 
 /// @derived ShooterGameServer.pdb UPrimalItem::calcResourceQuantityRequired (0x007f1490)
-priv fn raised_cost(asked: Vec<CookedIngredient>, kind: u16, roll: ItemRoll) -> Vec<(u16, u32)> {
+priv fn raised_cost(asked: Vec<CookedIngredient>, kind: u16, roll: ItemRoll) -> Vec<(CookedIngredient, u32)> {
     let steep = QUALITY_COSTS[std.num.min(roll.quality.to_u64(), QUALITY_COSTS.len() - 1u64)] * cooked_craft_scale(kind) * roll.rating
-    let out = Vec.new<(u16, u32)>()
+    let out = Vec.new<(CookedIngredient, u32)>()
     for i in 0..asked.len() {
         let factor = if roll.rating > 0.0f32 { std.f32.pow(1.0f32 + steep * asked[i].per_rating, asked[i].rating_power) } else { 1.0f32 }
-        out.push((asked[i].kind, std.num.max(std.f32.floor(asked[i].qty.to_f32() * factor).to_u32(), 1u32)))
+        out.push((asked[i].clone(), std.num.max(std.f32.floor(asked[i].qty.to_f32() * factor).to_u32(), 1u32)))
     }
     out
 }
 
 /// What mending an item whole takes at its `roll`: what making it does, or what its class asks for that instead.
 /// @derived ShooterGameServer.pdb UPrimalItem::RepairItem (0x0080f640), UPrimalItem::calcResourceQuantityRequired (0x007f1490) bOverrideRepairingRequirements, bScaleOverridenRepairingRequirements
-fn CookedRecipe.mending(r: CookedRecipe, roll: ItemRoll) -> Vec<(u16, u32)> {
+fn CookedRecipe.mending(r: CookedRecipe, roll: ItemRoll) -> Vec<(CookedIngredient, u32)> {
     let .Some(own) = r.repairs else { return raised_cost(r.ingredients, r.kind, roll) }
     raised_cost(own, r.kind, if r.repairs_scale { roll } else { ItemRoll.none() })
 }

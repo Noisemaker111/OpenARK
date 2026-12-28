@@ -34,19 +34,23 @@ fn ArkServer.ready_to_poop(srv: ArkServer, ai: u64) -> bool {
     srv.gameplay.poop_in[ai] > 0.0f32 && srv.gameplay.poop_in[ai] <= least
 }
 
-/// Food goes through survivor `ai` for `dt` seconds. A new body starts somewhere between the two spans.
+/// Below nothing, a survivor is about to relieve themselves; at nothing their body is new.
+priv const RELIEF_DUE: f32 = -1.0f32
+
+/// `eaten` food went through survivor `ai`.
 /// @derived ShooterGameServer.pdb UPrimalCharacterStatusComponent::UpdatedCurrentStatusValue (0x0056ec70) PoopItemFoodConsumptionCache, PoopIntervalMultiplier
-fn ArkServer.pass_food(mut srv: ArkServer, ai: u64, dt: f32) needs { std.sys.Fs } {
-    if srv.gameplay.is_dead[ai] != 0u8 { return }
-    if srv.gameplay.poop_in[ai] <= 0.0f32 {
-        srv.gameplay.poop_in[ai] = srv.next_poop_in(ai)
-        return
-    }
-    let every = srv.mode_number("PoopIntervalMultiplier", 1.0f32)
-    if every <= 0.0f32 { return }
-    let left = srv.gameplay.poop_in[ai] - srv.gameplay.food_drain_rate[ai] * srv.multipliers.food_drain_mult * dt / every
-    if left > 0.0f32 { srv.gameplay.poop_in[ai] = left; return }
-    srv.relieve(ai)
+fn ArkServer.digest(mut srv: ArkServer, ai: u64, eaten: f32) {
+    let every = srv.environment.body.relief_every
+    if srv.gameplay.poop_in[ai] <= 0.0f32 || every <= 0.0f32 { return }
+    let left = srv.gameplay.poop_in[ai] - eaten / every
+    srv.gameplay.poop_in[ai] = if left > 0.0f32 { left } else { RELIEF_DUE }
+}
+
+/// Survivor `ai` relieves themselves when it is time. A new body starts somewhere between the two spans.
+/// @derived ShooterGameServer.pdb UPrimalCharacterStatusComponent::UpdatedCurrentStatusValue (0x0056ec70) Poop
+fn ArkServer.pass_food(mut srv: ArkServer, ai: u64) needs { std.sys.Fs } {
+    if srv.gameplay.is_dead[ai] != 0u8 || srv.gameplay.poop_in[ai] > 0.0f32 { return }
+    if srv.gameplay.poop_in[ai] < 0.0f32 { srv.relieve(ai) } else { srv.gameplay.poop_in[ai] = srv.next_poop_in(ai) }
 }
 
 /// @derived ShooterGameServer.pdb APrimalCharacter::ServerTryPoop_Implementation PoopItemFoodConsumptionCache <= PoopItemMinFoodConsumptionInterval, ClientFailedPoop

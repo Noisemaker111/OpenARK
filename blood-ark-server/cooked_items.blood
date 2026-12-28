@@ -21,6 +21,8 @@ pub struct CookedIngredient {
     pub exact_class: bool
     /// Catalog items that are subclasses of the asked class (`RecipeBook::link_subclasses`).
     pub subkinds: Vec<u16>
+    /// What those set as conditions, for the ones that do.
+    pub terms: Vec<ResourceTerms>
     /// How much more of it a better item takes, per point of rating, and the power that is raised to.
     pub per_rating: f32
     pub rating_power: f32
@@ -29,7 +31,7 @@ pub struct CookedIngredient {
 /// `qty` of one item, asked for as a plain resource is.
 /// @derived ShooterGameServer.pdb UPrimalItem::UPrimalItem (0x007a4cb0) ResourceRequirementRatingIncreasePercentage, ResourceRequirementIncreaseRatingPower
 fn CookedIngredient.of(kind: u16, qty: u32) -> CookedIngredient {
-    CookedIngredient { kind, class_name: "", qty, package_path: "", exact_class: false, subkinds: Vec.new<u16>(), per_rating: 0.5f32, rating_power: 1.0f32 }
+    CookedIngredient { kind, class_name: "", qty, package_path: "", exact_class: false, subkinds: Vec.new<u16>(), terms: Vec.new<ResourceTerms>(), per_rating: 0.5f32, rating_power: 1.0f32 }
 }
 
 @derive(Eq, Show)
@@ -90,55 +92,183 @@ pub fn CookedIngredient.accepts(ing: CookedIngredient, kind: u16) -> bool {
 }
 
 /// Fills each requirement's subclasses from the catalog items' cooked parents, which the spoil
-/// book has already walked. A kibble's "extra small egg" is any egg of that size.
-/// @derived ShooterGameServer.pdb UPrimalItem::MeetBlueprintCraftingRequirements IsChildOf
-pub fn RecipeBook.link_subclasses(mut book: RecipeBook, spoil: SpoilBook) {
+/// book has already walked. A kibble's "extra small egg" is any egg of that size; where the exact class is asked for, only
+/// a subclass that says so itself (every raw meat) still counts.
+/// @derived ShooterGameServer.pdb UPrimalInventoryComponent::GetItemTemplateQuantity (0x00777e70) IsA, bOverrideExactClassCraftingRequirement
+pub fn RecipeBook.link_subclasses(mut book: RecipeBook, roots: ArkMapRoots, mut classes: ClassBook, spoil: SpoilBook) needs { std.sys.Fs } {
     // Few distinct classes are asked for, so each is looked up across the catalog once.
-    let asked = Vec.new<str>()
-    let found = Vec.new<Vec<u16>>()
+    let found = Map.new<str, (Vec<u16>, Vec<ResourceTerms>)>()
     for r in 0..book.recipes.len() {
-        for n in 0..book.recipes[r].ingredients.len() {
-            if book.recipes[r].ingredients[n].exact_class { continue }
-            let base = ascii_lower_str(book.recipes[r].ingredients[n].package_path)
-            let at: u64 = for a in 0..asked.len() { if asked[a] == base { break a } } else {
-                let kinds = Vec.new<u16>()
-                for kind in 1u16..=MAX_ITEM_KIND {
-                    if kind.to_u64() < spoil.rules.len() && spoil.rules[kind.to_u64()].ancestry.contains(base.clone()) { kinds.push(kind) }
-                }
-                asked.push(base.clone())
-                found.push(move kinds)
-                asked.len() - 1u64
-            }
-            book.recipes[r].ingredients[n].subkinds = found[at].clone()
+        for n in 0..book.recipes[r].ingredients.len() { link_ingredient(mut book.recipes[r].ingredients[n], roots, mut classes, spoil, mut found) }
+        if std.mem.take(mut book.recipes[r].repairs) is .Some(own) {
+            for n in 0..own.len() { link_ingredient(mut own[n], roots, mut classes, spoil, mut found) }
+            book.recipes[r].repairs = .Some(move own)
         }
     }
 }
 
+priv fn link_ingredient(mut ing: CookedIngredient, roots: ArkMapRoots, mut classes: ClassBook, spoil: SpoilBook, mut found: Map<str, (Vec<u16>, Vec<ResourceTerms>)>) needs { std.sys.Fs } {
+    let base = ascii_lower_str(ing.package_path)
+    let key = "$base${ing.exact_class}"
+    if found.lookup(key) is .None {
+        let kinds = Vec.new<u16>()
+        let terms = Vec.new<ResourceTerms>()
+        for kind in 1u16..=MAX_ITEM_KIND {
+            if kind.to_u64() >= spoil.rules.len() || !spoil.rules[kind.to_u64()].ancestry.contains(base.clone()) { continue }
+            let at = classes.find(roots, package_of_class_path(item_spec(kind).blueprint_path))
+            if ing.exact_class && kind != ing.kind && !classes.classes[at].on("bOverrideExactClassCraftingRequirement") { continue }
+            kinds.push(kind)
+            let own = ResourceTerms.of(kind, classes.classes[at])
+            if own != ResourceTerms.plain(kind) { terms.push(own) }
+        }
+        found.insert(key.clone(), (move kinds, move terms))
+    }
+    if found.lookup(key) is .Some((kinds, terms)) {
+        ing.subkinds = kinds.clone()
+        ing.terms = terms.clone()
+    }
+}
+
+/// When a thing counts as an ingredient, for the few classes that set conditions.
+@derive(Copy, Eq, Show)
+pub struct ResourceTerms {
+    pub kind: u16
+    /// It is one at all.
+    pub counts: bool
+    /// The share of its durability it must have left.
+    pub least: f32
+    /// Where an inventory looks at charge, a full one is kept.
+    pub kept_full: bool
+    /// How much durability making something takes from it, where it is not used up.
+    pub wear: f32
+}
+
+/// @derived ShooterGameServer.pdb UPrimalItem::UPrimalItem (0x007a4cb0) bValidCraftingResource
+fn ResourceTerms.plain(kind: u16) -> ResourceTerms { ResourceTerms { kind, counts: true, least: 0.0f32, kept_full: false, wear: 0.0f32 } }
+
+/// @derived ShooterGameServer.pdb UPrimalItem::IsValidForCrafting (0x0081d4b0) bValidCraftingResource, MinDurabilityForCraftingResource, bPreventCraftingResourceAtFullDurability, UPrimalItem::AddItemDurability (0x007a8b10) DurabilityDecreaseMultiplier
+fn ResourceTerms.of(kind: u16, s: ClassSettings) -> ResourceTerms {
+    ResourceTerms { kind, counts: s.on("bValidCraftingResource"), least: s.number("MinDurabilityForCraftingResource"), kept_full: s.on("bPreventCraftingResourceAtFullDurability"), wear: s.number("CraftingConsumesDurability") * s.number("DurabilityDecreaseMultiplier") }
+}
+
+/// Whether `it` is of the class asked for and lies in the bag; a blueprint, an engram or something worn is not.
+/// @derived ShooterGameServer.pdb UPrimalInventoryComponent::GetItemTemplateQuantity (0x00777e70) InventoryItems, bIsBlueprint
+priv fn CookedIngredient.is_met_by(ing: CookedIngredient, it: InventoryItem) -> bool {
+    ing.accepts(it.kind) && !it.is_blueprint && !it.is_engram && !it.in_equipped_list()
+}
+
+/// Whether `it` can be used up for this requirement: not broken, and charged as its class wants. `any_charge` is an
+/// inventory that takes them empty.
+/// @derived ShooterGameServer.pdb UPrimalItem::IsValidForCrafting (0x0081d4b0) IsBroken, GetDurabilityPercentage, bOverrideCraftingMinDurabilityRequirement
+fn CookedIngredient.can_use(ing: CookedIngredient, it: InventoryItem, any_charge: bool) -> bool {
+    if !ing.is_met_by(it) || it.is_spent() { return false }
+    for t in 0..ing.terms.len() {
+        let own = ing.terms[t]
+        if own.kind != it.kind { continue }
+        if !own.counts { return false }
+        let full = item_rolled_durability(it.kind, it.roll)
+        if full <= 0.0f32 { return true }
+        let left = it.durability / full
+        return if any_charge { !own.kept_full || left < 1.0f32 } else { left >= own.least }
+    }
+    true
+}
+
 /// @derived ShooterGameServer.pdb UPrimalInventoryComponent::GetItemTemplateQuantity
 pub fn ActorInventory.count_ingredient(inv: ActorInventory, ing: CookedIngredient) -> u32 {
+    let any_charge = if inv.bench is .Some(b) { b.any_charge } else { false }
     let total = 0u32
     for i in 0..inv.items.len() {
-        if ing.accepts(inv.items[i].kind) && !inv.items[i].is_blueprint { total = total.saturating_add(inv.items[i].quantity) }
+        if ing.can_use(inv.items[i], any_charge) { total = total.saturating_add(inv.items[i].quantity) }
     }
     total
 }
 
-/// Takes `qty` for one requirement, the asked class first and then its subclasses.
-/// @derived ShooterGameServer.pdb UPrimalInventoryComponent::IncrementItemTemplateQuantity
-pub fn ActorInventory.consume_ingredient(mut inv: ActorInventory, ing: CookedIngredient, qty: u32) -> Vec<(ItemNetId, u32)> {
+/// How many the bag holds of what is asked for, broken ones too: mending looks no closer than this.
+/// @derived ShooterGameServer.pdb UPrimalItem::MeetRepairingRequirements (0x007fb320) GetItemTemplateQuantity without IsValidForCrafting
+fn ActorInventory.count_any(inv: ActorInventory, ing: CookedIngredient) -> u32 {
+    let total = 0u32
+    for i in 0..inv.items.len() { if ing.is_met_by(inv.items[i]) { total = total.saturating_add(inv.items[i].quantity) } }
+    total
+}
+
+/// What making something did to the things it was made of.
+@derive(Eq, Show)
+pub struct UsedUp {
+    /// The stacks taken from, and how many each has left.
+    pub spent: Vec<(ItemNetId, u32)>
+    /// What stays but has lost its charge.
+    pub drained: Vec<ItemNetId>
+    /// What came back: a waterskin empty.
+    pub gave: Vec<ItemNetId>
+}
+
+/// @derived ShooterGameServer.pdb UPrimalInventoryComponent::IncrementItemTemplateQuantity (0x00775310)
+fn UsedUp.nothing() -> UsedUp { UsedUp { spent: Vec.new<(ItemNetId, u32)>(), drained: Vec.new<ItemNetId>(), gave: Vec.new<ItemNetId>() } }
+
+/// What an inventory puts back for an ingredient of `kind`, and the durability it starts with.
+@derive(Copy, Eq, Show)
+pub struct GiveBack {
+    pub kind: u16
+    pub back: u16
+    pub durability: f32
+}
+
+/// Takes `qty` for one requirement: from the hotbar first, then in the order things lie in the bag. One whose class wears
+/// in the making (a charge battery) stays and loses charge instead. Says what kind went last.
+/// @derived ShooterGameServer.pdb UPrimalInventoryComponent::IncrementItemTemplateQuantity (0x00775310) CraftingConsumesDurability, UPrimalInventoryComponent::GetItemOfTemplate (0x007760e0) bFavorSlotItems, bIsForCraftingConsumption
+fn ActorInventory.take_for(mut inv: ActorInventory, ing: CookedIngredient, qty: u32, mut used: UsedUp) -> u16 {
+    let any_charge = if inv.bench is .Some(b) { b.any_charge } else { false }
     let left = qty
-    let exact = std.num.min(inv.count_kind(ing.kind), left)
-    let deltas = if ing.kind != ITEM_NONE && exact > 0u32 { inv.consume_kind(ing.kind, exact) } else { Vec.new<(ItemNetId, u32)>() }
-    if ing.kind != ITEM_NONE { left -= exact }
-    for i in 0..ing.subkinds.len() {
-        if left == 0u32 { break }
-        let take = std.num.min(inv.count_kind(ing.subkinds[i]), left)
-        if take == 0u32 { continue }
-        let used = inv.consume_kind(ing.subkinds[i], take)
-        for k in 0..used.len() { deltas.push(used[k]) }
+    let last = ITEM_NONE
+    while left > 0u32 {
+        let next: Option<u64> = .None
+        for i in 0..inv.items.len() {
+            let slotted = inv.items[i].slot_index >= 0i32
+            if (!slotted && next.is_some()) || !ing.can_use(inv.items[i], any_charge) { continue }
+            next = .Some(i)
+            if slotted { break }
+        }
+        let .Some(i) = next else { break }
+        let (id, held) = (inv.items[i].id, inv.items[i].quantity)
+        let take = std.num.min(held, left)
+        if take == 0u32 { break }
+        last = inv.items[i].kind
         left -= take
+        let wear = for t in 0..ing.terms.len() { if ing.terms[t].kind == last { break ing.terms[t].wear } } else { 0.0f32 }
+        if wear > 0.0f32 {
+            inv.items[i].durability = std.f32.max(inv.items[i].durability - wear * take.to_f32(), 0.0f32)
+            used.drained.push(id)
+        } else {
+            let _ = inv.remove_by_id(id, take)
+            used.spent.push((id, held - take))
+        }
     }
-    deltas
+    last
+}
+
+/// Takes `qty` for one requirement and gives nothing back, as mending and tributes do.
+/// @derived ShooterGameServer.pdb UPrimalInventoryComponent::IncrementItemTemplateQuantity (0x00775310)
+pub fn ActorInventory.consume_ingredient(mut inv: ActorInventory, ing: CookedIngredient, qty: u32) -> Vec<(ItemNetId, u32)> {
+    let used = UsedUp.nothing()
+    let _ = inv.take_for(ing, qty, mut used)
+    used.spent
+}
+
+/// Takes `qty` for one requirement of something being made. The inventory puts back as many of what its class names for
+/// the kind that went.
+/// @derived ShooterGameServer.pdb UPrimalItem::CraftBlueprint (0x008017f0), UPrimalInventoryComponent::NotifyCraftingItemConsumption ItemCraftingConsumptionReplenishments
+fn ActorInventory.use_up(mut inv: ActorInventory, ing: CookedIngredient, qty: u32, gives: Vec<GiveBack>, mut used: UsedUp) {
+    let kind = inv.take_for(ing, qty, mut used)
+    if kind == ITEM_NONE { return }
+    for g in 0..gives.len() {
+        if gives[g].kind != kind { continue }
+        for _ in 0..qty {
+            let (id, _, _) = inv.add_item(gives[g].back, 1u32, -1i32)
+            if inv.find_by_id(id) is .Some(at) { inv.items[at].durability = gives[g].durability }
+            used.gave.push(id)
+        }
+    }
 }
 
 /// Every content root worth trying, in order: the `--map-dir` given to `serve`, `ARK_DIR`, then
@@ -195,12 +325,13 @@ priv fn lower_byte(b: u8) -> u8 {
 
 /// @derived UE4.5 cooked package import/export tables (PrimalEarth/CoreBlueprints/Weapons/PrimalItem_WeaponStonePick.uasset)
 fn read_cooked_package(roots: ArkMapRoots, package_path: str) -> Option<Vec<u8>> needs { std.sys.Fs } {
-    let .Some(disk) = resolve_game_uasset_path(roots, package_path) else { return .None }
-    try {
-        .Some(std.sys.Fs.read(disk)?)
-    } catch {
-        std.sys.IoError { .. } => .None
-    }
+    let known: Option<Option<Vec<u8>>> = std.hot.try_with_box<SeenPackages, Option<Option<Vec<u8>>>>(roots.seen) { all => all.files.lookup(package_path) } ?? .None
+    if known is .Some(held) { return held }
+    let bytes: Option<Vec<u8>> = if resolve_game_uasset_path(roots, package_path) is .Some(disk) {
+        try { .Some(std.sys.Fs.read(disk)?) } catch { std.sys.IoError { .. } => .None }
+    } else { .None }
+    let _ = std.hot.try_with_box_mut<SeenPackages, ()>(roots.seen) { mut all => all.files.insert(package_path.clone(), bytes.clone()) }
+    bytes
 }
 
 /// @derived UE4.5 cooked package import/export tables (PrimalEarth/CoreBlueprints/Weapons/PrimalItem_WeaponStonePick.uasset)
@@ -264,8 +395,7 @@ fn cooked_export_props(pkg: blood_ark_core.UassetPackage, raw: [u8], i: u64) -> 
 pub fn read_cooked_subobject_property(roots: ArkMapRoots, package_path: str, object_name: str, prop: str) -> Option<blood_ark_core.TaggedProperty> needs { std.sys.Fs } {
     let cur = package_path.clone()
     for _ in 0..12 {
-        let .Some(raw) = read_cooked_package(roots, cur) else { return .None }
-        let .Some(pkg) = parse_cooked_package(raw.view_of()) else { return .None }
+        let .Some((raw, pkg)) = open_cooked_package(roots, cur) else { return .None }
         for i in 0..pkg.exports.len() {
             if !pkg.name_is(pkg.exports[i].object_name, object_name) { continue }
             if cooked_export_props(pkg, raw.view_of(), i) is .Some(props) {
@@ -290,8 +420,7 @@ pub fn read_cooked_subobject_f32(roots: ArkMapRoots, package_path: str, object_n
 pub fn read_cooked_subobject_enum_name(roots: ArkMapRoots, package_path: str, object_name: str, prop: str) -> Option<str> needs { std.sys.Fs } {
     let cur = package_path.clone()
     for _ in 0..12 {
-        let .Some(raw) = read_cooked_package(roots, cur) else { return .None }
-        let .Some(pkg) = parse_cooked_package(raw.view_of()) else { return .None }
+        let .Some((raw, pkg)) = open_cooked_package(roots, cur) else { return .None }
         for i in 0..pkg.exports.len() {
             if !pkg.name_is(pkg.exports[i].object_name, object_name) { continue }
             if cooked_export_props(pkg, raw.view_of(), i) is .Some(props) {
@@ -315,8 +444,7 @@ pub fn read_cooked_subobject_enum_name(roots: ArkMapRoots, package_path: str, ob
 pub fn cooked_has_scs_variable(roots: ArkMapRoots, package_path: str, var_name: str) -> bool needs { std.sys.Fs } {
     let cur = package_of_class_path(package_path)
     for _ in 0..12 {
-        let .Some(raw) = read_cooked_package(roots, cur) else { return false }
-        let .Some(pkg) = parse_cooked_package(raw.view_of()) else { return false }
+        let .Some((raw, pkg)) = open_cooked_package(roots, cur) else { return false }
         for i in 0..pkg.exports.len() {
             if !pkg.name(pkg.exports[i].object_name).starts_with("SCS_Node") { continue }
             if cooked_export_props(pkg, raw.view_of(), i) is .Some(props) {
@@ -364,8 +492,7 @@ pub fn read_cooked_class_reference(roots: ArkMapRoots, package_path: str, prop: 
 fn cooked_inventory_template(roots: ArkMapRoots, class_path: str) -> Option<(blood_ark_core.UassetPackage, Option<blood_ark_core.PropertyList>, str)> needs { std.sys.Fs } {
     let cur = package_of_class_path(class_path)
     for _ in 0..12 {
-        let .Some(raw) = read_cooked_package(roots, cur) else { return .None }
-        let .Some(pkg) = parse_cooked_package(raw.view_of()) else { return .None }
+        let .Some((raw, pkg)) = open_cooked_package(roots, cur) else { return .None }
         for i in 0..pkg.exports.len() {
             let ci = pkg.exports[i].class_index
             if ci >= 0i32 || pkg.exports[i].outer <= 0i32 { continue }
@@ -383,15 +510,14 @@ fn cooked_inventory_template(roots: ArkMapRoots, class_path: str) -> Option<(blo
 
 /// The two native inventory classes a Blueprint can extend.
 /// @derived ShooterGameServer.pdb UPrimalInventoryComponent, UPrimalInventoryComponent_Static
-priv fn is_native_inventory(name: str) -> bool { name == "PrimalInventoryComponent" || name == "PrimalInventoryComponent_Static" }
+fn is_native_inventory(name: str) -> bool { name == "PrimalInventoryComponent" || name == "PrimalInventoryComponent_Static" }
 
 /// @derived ShooterGameServer.pdb APrimalStructureItemContainer::PreInitializeComponents (0x009aed70), UObjectBaseUtility::IsA on UPrimalInventoryComponent
-priv fn is_cooked_inventory_class(roots: ArkMapRoots, package_path: str) -> bool needs { std.sys.Fs } {
+fn is_cooked_inventory_class(roots: ArkMapRoots, package_path: str) -> bool needs { std.sys.Fs } {
     let cur = package_path.clone()
     for _ in 0..12 {
         if !cur.starts_with("/Game/") { break }
-        let .Some(raw) = read_cooked_package(roots, cur) else { break }
-        let .Some(pkg) = parse_cooked_package(raw.view_of()) else { break }
+        let .Some((raw, pkg)) = open_cooked_package(roots, cur) else { break }
         for i in 0..pkg.exports.len() {
             let ex = pkg.exports[i]
             if ex.super_index >= 0i32 || !pkg.name(ex.object_name).ends_with("_C") { continue }
@@ -449,7 +575,7 @@ fn asked_items(roots: ArkMapRoots, mut book: ClassBook, s: ClassSettings, name: 
         let at = book.find(roots, package)
         out.push(CookedIngredient {
             kind: roots.item_kind(package), class_name: after_last_dot(class), qty: std.f32.floor(amount + 0.5f32).to_u32(),
-            package_path: package, exact_class: rows[i].field("bCraftingRequireExactResourceType").as_flag(), subkinds: Vec.new<u16>(),
+            package_path: package, exact_class: rows[i].field("bCraftingRequireExactResourceType").as_flag(), subkinds: Vec.new<u16>(), terms: Vec.new<ResourceTerms>(),
             per_rating: book.classes[at].number("ResourceRequirementRatingIncreasePercentage"), rating_power: book.classes[at].number("ResourceRequirementIncreaseRatingPower"),
         })
     }
@@ -511,8 +637,7 @@ pub fn cooked_class_ancestry(roots: ArkMapRoots, package_path: str) -> Vec<str> 
             cur = class.parent.clone()
             continue
         }
-        let .Some(raw) = read_cooked_package(roots, cur) else { break }
-        let .Some(pkg) = parse_cooked_package(raw.view_of()) else { break }
+        let .Some((raw, pkg)) = open_cooked_package(roots, cur) else { break }
         cur = parent_blueprint_package(pkg)
     }
     out
@@ -539,8 +664,7 @@ pub fn read_cooked_spoil_profile(roots: ArkMapRoots, class_path: str) -> SpoilPr
     }
     for _ in 0..12 {
         if cur.is_empty() { break }
-        let .Some(raw) = read_cooked_package(roots, cur) else { break }
-        let .Some(cdo) = parse_cooked_package(raw.view_of()) else { break }
+        let .Some((raw, cdo)) = open_cooked_package(roots, cur) else { break }
         if default_object_props(cdo, raw.view_of()) is .Some(props) {
             if read_spoil_multipliers(cdo, props, mut out) { break }
         }
@@ -642,8 +766,7 @@ pub struct ContainerReplenishment {
 priv fn read_cooked_max_durability(roots: ArkMapRoots, package_path: str) -> f32 needs { std.sys.Fs } {
     let cur = package_path.clone()
     for _ in 0..12 {
-        let .Some(raw) = read_cooked_package(roots, cur) else { break }
-        let .Some(pkg) = parse_cooked_package(raw.view_of()) else { break }
+        let .Some((raw, pkg)) = open_cooked_package(roots, cur) else { break }
         if default_object_props(pkg, raw.view_of()) is .Some(p) {
             for i in 0..p.props.len() {
                 let stat = p.props[i]
@@ -671,8 +794,7 @@ priv fn read_container_replenishments(roots: ArkMapRoots, path: str) -> Vec<Cont
         let row: Option<(blood_ark_core.UassetPackage, Option<blood_ark_core.PropertyList>)> = if depth == 0 {
             .Some((tpl.clone(), tpl_props.clone()))
         } else {
-            let .Some(raw) = read_cooked_package(roots, cur) else { break }
-            let .Some(pkg) = parse_cooked_package(raw.view_of()) else { break }
+            let .Some((raw, pkg)) = open_cooked_package(roots, cur) else { break }
             cur = parent_blueprint_package(pkg)
             let props = default_object_props(pkg, raw.view_of())
             .Some((move pkg, move props))
@@ -701,8 +823,7 @@ priv fn read_container_replenishments(roots: ArkMapRoots, path: str) -> Vec<Cont
                         let base = c.clone()
                         for _ in 0..12 {
                             classes.push(base.clone())
-                            let .Some(base_raw) = read_cooked_package(roots, base) else { break }
-                            let .Some(base_pkg) = parse_cooked_package(base_raw.view_of()) else { break }
+                            let .Some((base_raw, base_pkg)) = open_cooked_package(roots, base) else { break }
                             base = parent_blueprint_package(base_pkg)
                             if base.is_empty() { break }
                         }
@@ -797,8 +918,7 @@ pub fn read_cooked_container_blueprints(roots: ArkMapRoots, class_path: str) -> 
         let row: Option<(blood_ark_core.UassetPackage, Option<blood_ark_core.PropertyList>)> = if depth == 0 {
             .Some((tpl.clone(), template_props.clone()))
         } else {
-            let .Some(raw) = read_cooked_package(roots, cur) else { break }
-            let .Some(pkg) = parse_cooked_package(raw.view_of()) else { break }
+            let .Some((raw, pkg)) = open_cooked_package(roots, cur) else { break }
             cur = parent_blueprint_package(pkg)
             let props = default_object_props(pkg, raw.view_of())
             .Some((move pkg, move props))
@@ -854,8 +974,7 @@ fn read_fuel_classes(roots: ArkMapRoots, package: str) -> Vec<str> needs { std.s
     let left = Vec.new<Option<str>>()
     let cur = package.clone()
     for _ in 0..12 {
-        let .Some(raw) = read_cooked_package(roots, cur) else { break }
-        let .Some(pkg) = parse_cooked_package(raw.view_of()) else { break }
+        let .Some((raw, pkg)) = open_cooked_package(roots, cur) else { break }
         if default_object_props(pkg, raw.view_of()) is .Some(props) {
             merge_cooked_item_refs(pkg, props, "ActiveRequiresFuelItems", mut refs)
             merge_cooked_item_refs(pkg, props, "FuelItemsConsumedGiveItems", mut left)
@@ -883,8 +1002,7 @@ pub fn read_container_processor(roots: ArkMapRoots, class_path: str, recipes: Re
     let auto: Option<bool> = .None
     let underwater: Option<bool> = .None
     for _ in 0..12 {
-        let .Some(raw) = read_cooked_package(roots, cur) else { break }
-        let .Some(pkg) = parse_cooked_package(raw.view_of()) else { break }
+        let .Some((raw, pkg)) = open_cooked_package(roots, cur) else { break }
         if default_object_props(pkg, raw.view_of()) is .Some(props) {
             merge_cooked_item_refs(pkg, props, "ActiveRequiresFuelItems", mut fuel_refs)
             merge_cooked_item_refs(pkg, props, "FuelItemsConsumedGiveItems", mut residue_refs)

@@ -130,12 +130,7 @@ pub fn Game.run(mut g: Game, object: u64, function: u64, block: u64) needs { std
     } else if name == "SetFlight" {
         g.set_flight(object, g.told(c, "bFly"))
     } else if name == "CopyPaintingComponentFrom" {
-        // APrimalCharacter::GetPaintingTexture makes the painting, UStructurePaintingComponent::InitializeComponent its number
-        if g.link_of(object, "PaintingComponent") == 0 {
-            let part = g.make("StructurePaintingComponent", "StructurePaintingComponent_${g.objects.len()}", object)
-            g.set(part, "UniquePaintingId", "${1_000_000 + g.objects.len()}")
-            g.set_link(object, "PaintingComponent", part)
-        }
+        let _ = g.painted(object)
         if get64(g.param(c, "Other")) != 0 { g.note_unknown("how a painting is copied to another dino") }
     } else if name == "RescaleAllStats" {
         g.rescale_all(object)
@@ -386,9 +381,20 @@ pub fn Game.dino_text(mut g: Game, dino: u64) -> str needs { std.Unsafe } {
 
 priv const DINO_PARTS: [str; 2] = ["MyCharacterStatusComponent", "MyInventoryComponent"]
 
+/// The painting of a creature, made when it has none: APrimalCharacter::GetPaintingTexture makes it, and
+/// UStructurePaintingComponent::InitializeComponent its number.
+pub fn Game.painted(mut g: Game, dino: u64) -> u64 needs { std.Unsafe } {
+    let there = g.link_of(dino, "PaintingComponent")
+    if there != 0 { return there }
+    let part = g.make("StructurePaintingComponent", "StructurePaintingComponent_${g.objects.len()}", dino)
+    g.set(part, "UniquePaintingId", "${1_000_000 + g.objects.len()}")
+    g.set_link(dino, "PaintingComponent", part)
+    part
+}
+
 /// APrimalDinoCharacter::SetTurretMode_Implementation. What SetTurretModeMovementRestrictions does to its speed and its walk
 /// is no field that is looked at, but for the speed.
-priv fn Game.stand_as_turret(mut g: Game, dino: u64, on: bool) -> bool needs { std.Unsafe } {
+pub fn Game.stand_as_turret(mut g: Game, dino: u64, on: bool) -> bool needs { std.Unsafe } {
     if !g.flag(dino, "bAllowsTurretMode") { return false }
     if !on { g.note_unknown("how a dino goes on after turret mode"); return false }
     if g.flag(dino, "bIsBaby") || g.flag(dino, "bIsDead") || g.flag(dino, "bIsSleeping") || g.whole(dino, "TargetingTeam") < 50_000 { return false }
@@ -398,7 +404,7 @@ priv fn Game.stand_as_turret(mut g: Game, dino: u64, on: bool) -> bool needs { s
 }
 
 /// APrimalDinoCharacter::SetFlight, for a body in the world with nothing on it that forbids flying.
-priv fn Game.set_flight(mut g: Game, dino: u64, on: bool) needs { std.Unsafe } {
+pub fn Game.set_flight(mut g: Game, dino: u64, on: bool) needs { std.Unsafe } {
     if on && g.flag(dino, "bIsBaby") { return }
     g.set(dino, "bIsFlying", if on { "true" } else { "false" })
 }

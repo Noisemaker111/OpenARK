@@ -1,0 +1,195 @@
+/// `saved_fields`, `put`, `call` and the paint questions of a mod (docs/blood-mods.md): what this server keeps of a creature
+/// that its own bytes of one leave out, by ARK's own names, each value saying what it is, and the same back onto one.
+namespace blood_ark_server
+
+priv struct SavedRow { name: str, value: str, start: str }
+
+priv fn row(name: str, value: str, start: str) -> SavedRow { SavedRow { name: name.clone(), value: value.clone(), start: start.clone() } }
+priv fn yes_row(name: str, on: bool) -> SavedRow { row(name, "{\"Bool\":$on}", "{\"Bool\":false}") }
+priv fn text_row(name: str, text: str) -> SavedRow { row(name, "{\"Text\":${json_text(text)}}", "{\"Text\":\"\"}") }
+/// 0 is a time that was never set.
+priv fn time_row(name: str, t: f64) -> SavedRow { row(name, if t == 0.0 { "{\"Real\":0}" } else { "{\"Moment\":$t}" }, "{\"Real\":0}") }
+
+/// The young a mother carries: it is no field of hers here, so it travels under this name.
+priv const YOUNG: str = "GestationEgg"
+priv const YOUNG_TAMING: str = "GestationEggTamedIneffectivenessModifier"
+priv const YOUNG_AGED: str = "LastUpdatedGestationAtTime"
+
+priv fn ArkServer.young_of(srv: ArkServer, i: u64) -> Option<u64> {
+    for e in 0..srv.world_events.eggs.len() {
+        let egg = srv.world_events.eggs[e]
+        if egg.gestating && !egg.hatched && !egg.spoiled && egg.mother_dino_id1 == srv.gameplay.dino_id1[i] { return .Some(e) }
+    }
+    .None
+}
+
+/// Whom the creature follows: whether that is a creature, and its number.
+pub fn ArkServer.follows_whom(srv: ArkServer, i: u64) -> Option<(bool, u64)> {
+    let to = srv.gameplay.follow_target_idx[i]
+    if to < 0i32 || to.to_u64() >= srv.actors.len() { return .None }
+    if srv.actors.kind[to.to_u64()] != KIND_PLAYER { return if srv.is_creature(to.to_u64()) { .Some((true, srv.dino_key(to.to_u64()))) } else { .None } }
+    for pi in 0..srv.peers.len() { if srv.peers[pi].player_actor_idx == .Some(to.to_u64()) { return .Some((false, srv.player_id(pi).to_u64())) } }
+    .None
+}
+
+/// `part, field, value, what it starts as` for each.
+pub fn ArkServer.saved_words(srv: ArkServer, i: u64) -> Vec<str> {
+    let g = srv.gameplay
+    let m = srv.metadata[i]
+    let rows = Vec.new<SavedRow>()
+    let bit = TAME_WANDERING
+    for _ in 0..6u8 {
+        rows.push(yes_row(tame_flag_property(bit), (g.tame_flags[i] & bit) != 0u8))
+        bit = bit * 2u8
+    }
+    rows.push(yes_row("bPassiveFlee", g.passive_flee[i] != 0u8))
+    rows.push(yes_row("bEnableTamedMating", g.mating_enabled[i] != 0u8))
+    rows.push(yes_row("bIsFlying", srv.actors.mode[i] == MODE_FLYING))
+    rows.push(row("TamedAggressionLevel", "{\"Int\":${g.stance[i]}}", ""))
+    rows.push(row("FollowStoppingDistance", "{\"UInt\":${g.follow_level[i]}}", ""))
+    rows.push(row("TamedAITargetingRange", "{\"UInt\":${g.targeting_range[i]}}", ""))
+    rows.push(row("MatingProgress", "{\"Real\":${g.mating_progress[i]}}", "{\"Real\":0}"))
+    for (name, value) in [("CurrentTameAffinity", g.taming_affinity[i]), ("RequiredTameAffinity", g.required_tame_affinity[i]), ("TameIneffectivenessModifier", g.tame_ineffectiveness[i])] { rows.push(row(name, "{\"Real\":$value}", "")) }
+    rows.push(time_row("NextAllowedMatingTime", g.next_allowed_mating_time[i].to_f64()))
+    rows.push(time_row("LastInAllyRangeTime", m.last_ally_secs))
+    rows.push(time_row("OriginalCreationTime", m.original_creation_time))
+    rows.push(time_row("BabyNextCuddleTime", m.care.next_cuddle))
+    rows.push(row("BabyCuddleWalkStartingLocation", "{\"Fields\":[[\"X\",{\"Real\":${m.care.walk_from.x}}],[\"Y\",{\"Real\":${m.care.walk_from.y}}],[\"Z\",{\"Real\":${m.care.walk_from.z}}]]}", ""))
+    rows.push(row("OwningPlayerID", "{\"Int\":${m.owning_player_id}}", "{\"Int\":0}"))
+    rows.push(text_row("OwningPlayerName", m.owning_player_name))
+    rows.push(text_row("UploadedFromServerName", m.uploaded_from_server_name))
+    rows.push(row("TamedFollowTarget", match srv.follows_whom(i) { .Some((true, id)) => "{\"Dino\":$id}", .Some((false, id)) => "{\"Survivor\":$id}", .None => "\"Nothing\"" }, "\"Nothing\""))
+    let young = std.bytes.Bytes.new()
+    if srv.young_of(i) is .Some(e) { push_egg_cargo(mut young, srv.world_events.eggs[e]) }
+    rows.push(text_row(YOUNG, std.enc.base64_str(young.view_of(), .Standard)))
+    rows.push(row(YOUNG_TAMING, "{\"Real\":${if srv.young_of(i) is .Some(e) { srv.world_events.eggs[e].inherited.ineffectiveness } else { 0.0f32 }}}", "{\"Real\":0}"))
+    rows.push(time_row(YOUNG_AGED, srv.world_time_secs()))
+    let out = Vec.with_capacity<str>(rows.len() * 4u64)
+    for r in 0..rows.len() {
+        out.push("")
+        out.push(rows[r].name.clone())
+        out.push(rows[r].value.clone())
+        out.push(rows[r].start.clone())
+    }
+    out
+}
+
+/// Writes what `saved_words` said back onto creature `i`. The answer is why it could not be.
+pub fn ArkServer.put_saved(mut srv: ArkServer, i: u64, name: str, value: str) -> Option<str> {
+    let v = std.json.Value.parse(value) catch { std.json.Bad { .. } => return .Some("$value is not JSON") }
+    let number = 0.0
+    for kind in ["Real", "Moment", "Int", "UInt"] { if v.get_view(kind) is .Some(n) { number = n.as_f64() ?? 0.0 } }
+    let on = if v.get_view("Bool") is .Some(b) { b.as_bool() ?? false } else { false }
+    let text = if v.get_view("Text") is .Some(t) { t.as_str() ?? "" } else { "" }
+    let bit = TAME_WANDERING
+    for _ in 0..6u8 {
+        if tame_flag_property(bit) == name {
+            srv.gameplay.tame_flags[i] = if on { srv.gameplay.tame_flags[i] | bit } else { srv.gameplay.tame_flags[i] & (255u8 - bit) }
+            return .None
+        }
+        bit = bit * 2u8
+    }
+    match name {
+        "bPassiveFlee" => { srv.gameplay.passive_flee[i] = if on { 1u8 } else { 0u8 } }
+        "bEnableTamedMating" => { srv.gameplay.mating_enabled[i] = if on { 1u8 } else { 0u8 } }
+        "TamedAggressionLevel" => { srv.gameplay.stance[i] = number.to_u8() }
+        "FollowStoppingDistance" => { srv.gameplay.follow_level[i] = number.to_u8() }
+        "TamedAITargetingRange" => { srv.gameplay.targeting_range[i] = number.to_u8() }
+        "MatingProgress" => { srv.gameplay.mating_progress[i] = number.to_f32() }
+        "CurrentTameAffinity" => { srv.gameplay.taming_affinity[i] = number.to_f32() }
+        "RequiredTameAffinity" => { srv.gameplay.required_tame_affinity[i] = number.to_f32() }
+        "TameIneffectivenessModifier" => { srv.gameplay.tame_ineffectiveness[i] = number.to_f32() }
+        "NextAllowedMatingTime" => { srv.gameplay.next_allowed_mating_time[i] = number.to_f32() }
+        "LastInAllyRangeTime" => { srv.metadata[i].last_ally_secs = number }
+        "OriginalCreationTime" => { srv.metadata[i].original_creation_time = number }
+        "BabyNextCuddleTime" => { srv.metadata[i].care.next_cuddle = number }
+        "OwningPlayerID" => { srv.metadata[i].owning_player_id = number.to_i32() }
+        "OwningPlayerName" => { srv.metadata[i].owning_player_name = text }
+        "UploadedFromServerName" => { srv.metadata[i].uploaded_from_server_name = text }
+        "BabyCuddleWalkStartingLocation" => {
+            let at: [f32; 3] = [0.0f32, 0.0f32, 0.0f32]
+            if v.get_view("Fields") is .Some(all) { for k in 0u64..3u64 { if all.at_view(k) is .Some(field) { if field.at_view(1) is .Some(held) { if held.get_view("Real") is .Some(x) { at[k] = (x.as_f64() ?? 0.0).to_f32() } } } } }
+            srv.metadata[i].care.walk_from = Vec3.new(at[0], at[1], at[2])
+        }
+        "TamedFollowTarget" => {
+            let to: Option<u64> = .None
+            if v.get_view("Dino") is .Some(id) { to = srv.creature_of(id.as_u64() ?? 0u64) } else if v.get_view("Survivor") is .Some(id) { if srv.player_of(id.as_u64() ?? 0u64) is .Some((_, ai)) { to = .Some(ai) } }
+            if to.is_none() && v.as_str().is_none() { return .Some("it is not in this world") }
+            srv.gameplay.follow_target_idx[i] = if to is .Some(t) { t.to_i32() } else { -1i32 }
+        }
+        _ => {
+            if name == YOUNG { return if text.is_empty() { .None } else { srv.give_young(i, text) } }
+            if name == YOUNG_TAMING { if srv.young_of(i) is .Some(e) { srv.world_events.eggs[e].inherited.ineffectiveness = number.to_f32() }; return .None }
+            if name == YOUNG_AGED {
+                // The game makes up for the time since it last looked.
+                if srv.young_of(i) is .Some(e) {
+                    let egg = srv.world_events.eggs[e]
+                    let more = (srv.world_time_secs() - number).to_f32() * srv.mode_number("EggHatchSpeedMultiplier", 1.0f32) / std.f32.max(egg.incubation_duration_secs, 1.0f32)
+                    srv.world_events.eggs[e].incubation_progress = std.f32.clamp(egg.incubation_progress + more, 0.0f32, 1.0f32)
+                }
+                return .None
+            }
+            srv.not_1to1("mod-put:creature.$name", "a mod put $name back, which this server does not keep")
+            return .Some("this server has no $name")
+        }
+    }
+    .None
+}
+
+/// @derived ShooterGameServer.pdb APrimalDinoCharacter GestationEgg fields
+priv fn ArkServer.give_young(mut srv: ArkServer, i: u64, text: str) -> Option<str> {
+    let raw = std.enc.base64_decode_vec(std.bytes.of_str(text), .Standard) catch { std.Malformed { .. } => return .Some("its young cannot be read") }
+    let pos = 0u64
+    let egg = read_egg_cargo(raw.view_of(), mut pos) catch { ClusterError { .. } => return .Some("its young cannot be read") }
+    if srv.young_of(i) is .Some(e) { srv.world_events.eggs[e].spoiled = true }
+    egg.egg_id = srv.world_events.next_egg_id
+    srv.world_events.next_egg_id += 1u32
+    egg.gestating = true
+    egg.carried = false
+    egg.save_object_index = -1i64
+    egg.species_id = srv.gameplay.species_id[i]
+    egg.mother_dino_id1 = srv.gameplay.dino_id1[i]
+    srv.world_events.eggs.push(move egg)
+    .None
+}
+
+/// Runs one of ARK's own functions on creature `i`. The answer is why it could not be.
+pub fn ArkServer.call_named(mut srv: ArkServer, i: u64, name: str, args: [str]) -> Option<str> {
+    let on = args.len() > 0u64 && args[0].ends_with("=true")
+    // Its stats here are not worked out from its points again: its own bytes hold them.
+    if name == "RescaleAllStats" { return .None }
+    if name == "SetFlight" {
+        if on && (srv.gameplay.is_baby[i] != 0u8 || srv.actors.kind[i] != KIND_FLYER) { return .None }
+        srv.actors.mode[i] = if on { MODE_FLYING } else { MODE_WALKING }
+        return .None
+    }
+    srv.not_1to1("mod-call:$name", "a mod called $name, which this server does not have")
+    .Some("this server has no $name")
+}
+
+test "what a creature's own bytes leave out comes back onto one just made" {
+    provide { std.sys.Host } {
+    let srv = ArkServer.new("Kept fields", "TheIsland", 7777u16, spawn_dino_herd(3u64))
+    for i in 0..3u64 { srv.gameplay.dino_id1[i] = i.to_u32() + 40u32; srv.gameplay.dino_id2[i] = 9u32; srv.gameplay.is_tamed[i] = 1u8 }
+    srv.gameplay.stance[0] = STANCE_NEUTRAL + 1u8
+    srv.gameplay.tame_flags[0] = TAME_IGNORE_WHISTLES | TAME_COLLECT_VICTIM_ITEMS
+    srv.gameplay.follow_level[0] = 3u8
+    srv.gameplay.follow_target_idx[0] = 2i32
+    srv.metadata[0].original_creation_time = 1234.5
+    srv.metadata[0].uploaded_from_server_name = "Ragnarok \"A\""
+    srv.metadata[0].care.walk_from = Vec3.new(1.5f32, -2.0f32, 3.0f32)
+    srv.world_events.eggs.push(FertilizedEggActor {
+        egg_id: 1u32, species_id: 0u16, species_class: "Direwolf_Character_BP_C", actor_guid: NetworkGuid.invalid(), x: 0.0f32, y: 0.0f32, z: 0.0f32, incubation_progress: 0.25f32, incubation_duration_secs: 1000.0f32,
+        egg_health: 1.0f32, min_temp_c: 0.0f32, max_temp_c: 1.0f32, inherited: InheritedDinoStats { points: [7u16; 7], mutations: 2u8, ineffectiveness: 0.4f32 }, mother_dino_id1: 40u32, father_dino_id1: 41u32,
+        family: Family.none(), colors: 77u64, owner_tribe_id: 5i32, owner_steam_id: 6u64, owner_name: "Bob", tribe_name: "", hatched: false, spoiled: false, gestating: true, carried: false, save_object_index: -1i64,
+    })
+    let was = srv.saved_words(0u64)
+    for r in 0..was.len() / 4u64 { if was[r * 4u64 + 1u64] != "bIsFlying" { assert srv.put_saved(1u64, was[r * 4u64 + 1u64], was[r * 4u64 + 2u64]) == .None } }
+    let now = srv.saved_words(1u64)
+    // The young names the mother that carries it, and is as far along as it was.
+    for r in 0..was.len() / 4u64 { if was[r * 4u64 + 1u64] != YOUNG { assert now[r * 4u64 + 2u64] == was[r * 4u64 + 2u64] } }
+    let .Some(young) = srv.young_of(1u64) else { assert false; return }
+    assert srv.world_events.eggs[young].inherited == srv.world_events.eggs[0].inherited && srv.world_events.eggs[young].incubation_progress == 0.25f32
+    assert srv.put_saved(1u64, "TamedFollowTarget", "{\"Dino\":5}") == .Some("it is not in this world")
+    }
+}

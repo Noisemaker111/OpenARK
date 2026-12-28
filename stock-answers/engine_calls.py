@@ -129,9 +129,18 @@ def class_of(a, name, parent=None):
             a.set(at, "UClass", "SuperStruct", above)
             if name in a.class_flags:
                 a.set(at, "UClass", "ClassCastFlags", a.class_flags[name][1] | (a.get(above, "UClass", "ClassCastFlags") if above else 0))
+            has_interfaces(a, at, [(class_of(a, "U" + b[1:]), offset, 0) for offset, b in a.layouts.of(name)[2] if offset and re.match("I[A-Z]", b) and a.layouts.known("U" + b[1:])])
     if parent and "/" in name:
         a.set(a.classes[name], "UClass", "SuperStruct", class_of(a, parent))
     return a.classes[name]
+
+
+def has_interfaces(a, cls, listed):
+    """Which interfaces a class has: each one's class, where in an object it starts, and whether a Blueprint gave it."""
+    memory = a.alloc(16 * len(listed), note="interfaces", keep=True) if listed else 0
+    for k, each in enumerate(listed):
+        a.write(memory + 16 * k, struct.pack("<Qii", *each))
+    a.set(cls, "UClass", "Interfaces", struct.pack("<Qii", memory, len(listed), len(listed)))
 
 
 def _static_class(m):

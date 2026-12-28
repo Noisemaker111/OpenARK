@@ -24,8 +24,7 @@ pub fn read_grinder_settings(roots: ArkMapRoots, package: str) -> Option<Grinder
     let cur = package.clone()
     for _ in 0..12 {
         if cur.is_empty() || (!from.is_empty() && !to.is_empty()) { break }
-        let .Some(raw) = read_cooked_package(roots, cur) else { break }
-        let .Some(pkg) = parse_cooked_package(raw.view_of()) else { break }
+        let .Some((raw, pkg)) = open_cooked_package(roots, cur) else { break }
         if default_object_props(pkg, raw.view_of()) is .Some(props) {
             if from.is_empty() { merge_cooked_item_refs(pkg, props, "GrindGiveItemFrom", mut from) }
             if to.is_empty() { merge_cooked_item_refs(pkg, props, "GrindGiveItemTo", mut to) }

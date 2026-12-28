@@ -1,0 +1,130 @@
+/// The life of a projectile as its own scripts see it: made and thrown, flying, passing or bouncing off what it meets,
+/// exploding, gone. Who is hit and how hard is the server's; what a class adds to that is asked here, in ARK's order.
+namespace blood_ark_bpvm
+
+/// The events a projectile's script can have that a server raises.
+const SHOT_EVENTS: [str; 12] = [
+    "UserConstructionScript", "BPPostInitializeComponents", "ReceiveBeginPlay", "BPInitializedVelocity", "ReceiveTick", "BP_IgnoreProjectileImpact",
+    "BPProjectileBounced", "BPAttachedRootComponent", "OnExplode", "BPIgnoreRadialDamageVictim", "ReceiveDestroyed", "ReceiveEndPlay",
+]
+
+/// Whether a projectile of `class` has any script a server runs.
+/// @derived ShooterGameServer.pdb UObject::FindFunctionChecked over the Blueprint classes
+pub fn ArkNativeHost.shot_has_scripts(host: ArkNativeHost, class: str) -> bool {
+    for i in 0..SHOT_EVENTS.len() { if host.memory.resolve_function(.None, .Some(class.clone()), SHOT_EVENTS[i]) is .Some(.Blueprint(_)) { return true } }
+    false
+}
+
+/// Puts a flying projectile where it is, going as fast as it is.
+/// @derived ShooterGameServer.pdb UProjectileMovementComponent Velocity (0x0e4), AShooterProjectile LastVelocity
+fn ArkNativeHost.show_shot(mut host: ArkNativeHost, shot: ObjectId, at: Vec3, speed: Vec3) {
+    host.set_actor_location(shot, at)
+    let moves = host.take_or_init_movement(shot)
+    moves.velocity = speed
+    host.movement.insert(shot.id, move moves)
+    host.keep(shot, "Velocity", .Vector(speed))
+    host.keep(shot, "LastVelocity", .Vector(speed))
+}
+
+/// Makes a projectile of `class` at `at`, thrown by `by` at `speed` and flying by `flight`, and lets its scripts start.
+/// @derived ShooterGameServer.pdb UWorld::SpawnActorDeferred, AActor::PostInitializeComponents bBPPostInitializeComponents, AActor::BeginPlay, AShooterProjectile::InitVelocity (0x00f18d60)
+/// @runs AShooterProjectile::UserConstructionScript AShooterProjectile::BPPostInitializeComponents AShooterProjectile::ReceiveBeginPlay AShooterProjectile::BPInitializedVelocity
+pub fn ArkNativeHost.throw_shot(mut host: ArkNativeHost, class: str, at: Vec3, speed: Vec3, by: Option<ObjectId>, lasts: f32, flight: Vec<PropertyEntry>) -> ObjectId {
+    let shot = host.spawn_actor_at(class, at, by)
+    // The flight is the projectile's own here, so what a script asks of the movement it asks of the projectile.
+    host.keep(shot, "MovementComp", .Object(.Some(shot)))
+    for i in 0..flight.len() { host.keep(shot, flight[i].name, flight[i].val.clone()) }
+    host.keep(shot, "Instigator", .Object(by))
+    host.keep(shot, "DamageCauser", .Object(by))
+    host.keep(shot, "Role", .Byte(3u8))
+    if by is .Some(thrower) { host.keep(shot, "TargetingTeam", host.held(thrower, "TargetingTeam")) }
+    host.show_shot(shot, at, speed)
+    let _ = host.raise(shot, "UserConstructionScript", [])
+    let _ = host.raise_if(shot, "bBPPostInitializeComponents", "BPPostInitializeComponents", [])
+    if lasts > 0.0f32 { let _ = host.set_named_timer(shot, "__lifespan_destroy", lasts + LIFE_MARGIN, false) }
+    let _ = host.raise(shot, "ReceiveBeginPlay", [])
+    let far = std.f32.sqrt(speed.len_sq())
+    let way = if far > 0.0f32 { Vec3.new(speed.x / far, speed.y / far, speed.z / far) } else { Vec3.zero() }
+    let _ = host.raise(shot, "BPInitializedVelocity", [.Vector(way), .Float(0.0f32)])
+    shot
+}
+
+/// The server ends a flight itself; the script object must outlast it.
+priv const LIFE_MARGIN: f32 = 1.0f32
+
+/// Lets a projectile's script act on the `dt` seconds it just flew. Gives where it is and how fast it goes after, or nothing
+/// when its script did away with it.
+/// @derived ShooterGameServer.pdb AShooterProjectile::Tick (0x00f190a0), AActor::Tick bAllowReceiveTickEventOnDedicatedServer
+/// @runs AShooterProjectile::ReceiveTick
+pub fn ArkNativeHost.fly_shot(mut host: ArkNativeHost, shot: ObjectId, at: Vec3, speed: Vec3, dt: f32) -> Option<(Vec3, Vec3)> {
+    if !host.is_valid_object(shot) { return .None }
+    host.show_shot(shot, at, speed)
+    let _ = host.raise_if(shot, "bAllowReceiveTickEventOnDedicatedServer", "ReceiveTick", [.Float(dt)])
+    if !host.is_valid_object(shot) { return .None }
+    .Some((host.get_actor_location(shot), host.shot_speed(shot, speed)))
+}
+
+/// How fast the projectile goes after its scripts, which knew it at `speed`: they may set either the movement's speed or the
+/// property that holds it.
+/// @derived ShooterGameServer.pdb UProjectileMovementComponent Velocity (0x0e4)
+pub fn ArkNativeHost.shot_speed(host: ArkNativeHost, shot: ObjectId, speed: Vec3) -> Vec3 {
+    let now = match host.movement.get_view(shot.id) { .Some(m) => m.velocity, .None => speed }
+    let kept = host.held(shot, "Velocity").as_vector()
+    if now == speed && kept != speed { kept } else { now }
+}
+
+/// Whether the projectile's script lets it fly on through what it met.
+/// @derived ShooterGameServer.pdb AShooterProjectile::OnImpact_Implementation (0x00f1dd70) bUseBPIgnoreProjectileImpact
+/// @runs AShooterProjectile::BP_IgnoreProjectileImpact
+pub fn ArkNativeHost.shot_passes(mut host: ArkNativeHost, shot: ObjectId, hit: PhysicsHitResult, met: Option<ObjectId>) -> bool {
+    match host.raise_if(shot, "bUseBPIgnoreProjectileImpact", "BP_IgnoreProjectileImpact", [make_hit_result_value(hit, met)]) { .Some(v) => v.as_bool(), .None => false }
+}
+
+/// Tells the projectile's script it bounced, coming in at `speed`.
+/// @derived ShooterGameServer.pdb AShooterProjectile::ProjectileBounced bUseBPProjectileBounced, bAttachOnProjectileBounced
+/// @runs AShooterProjectile::BPProjectileBounced AShooterProjectile::BPAttachedRootComponent
+pub fn ArkNativeHost.shot_bounces(mut host: ArkNativeHost, shot: ObjectId, hit: PhysicsHitResult, met: Option<ObjectId>, speed: Vec3, rests: bool) {
+    let _ = host.raise_if(shot, "bUseBPProjectileBounced", "BPProjectileBounced", [make_hit_result_value(hit, met), .Vector(speed)])
+    if rests { host.fire_delegate(shot, "OnProjectileStop", [make_hit_result_value(hit, met)]) }
+    if host.held_flag(shot, "bAttachOnProjectileBounced") { let _ = host.raise(shot, "BPAttachedRootComponent", []) }
+}
+
+/// Lets the projectile's script do its part as it explodes, before anyone is hurt.
+/// @derived ShooterGameServer.pdb AShooterProjectile::Explode_Implementation (0x00f283c0)
+/// @runs AShooterProjectile::OnExplode
+pub fn ArkNativeHost.shot_explodes(mut host: ArkNativeHost, shot: ObjectId, hit: PhysicsHitResult, met: Option<ObjectId>) {
+    if host.held_flag(shot, "bExploded") { return }
+    if host.held_flag(shot, "bStopOnExplode") { host.show_shot(shot, hit.location, Vec3.zero()) }
+    host.keep(shot, "ExplosionNetworkTime", .Double(host.world_time))
+    let _ = host.raise(shot, "OnExplode", [make_hit_result_value(hit, met)])
+    if host.held_flag(shot, "bStopOnExplode") { host.keep(shot, "bExploded", .Bool(true)) }
+}
+
+/// Whether the projectile's script keeps its blast from `victim`.
+/// @derived ShooterGameServer.pdb AShooterProjectile::ApplyExplosionDamageAndVFX (0x00f22ff0) bUseBPIgnoreRadialDamageVictim
+/// @runs AShooterProjectile::BPIgnoreRadialDamageVictim
+pub fn ArkNativeHost.shot_spares(mut host: ArkNativeHost, shot: ObjectId, victim: ObjectId) -> bool {
+    match host.raise_if(shot, "bUseBPIgnoreRadialDamageVictim", "BPIgnoreRadialDamageVictim", [.Object(.Some(victim))]) { .Some(v) => v.as_bool(), .None => false }
+}
+
+/// Whether the projectile is over once it has exploded. One that is not stays for its scripts until they or its time end it.
+/// @derived ShooterGameServer.pdb AShooterProjectile::ApplyExplosionDamageAndVFX (0x00f22ff0) bDestroyOnExplode, bStopOnExplode; AShooterProjectile::DisableAndDestroy (0x00f2a5c0) TornOffLifeSpan
+pub fn ArkNativeHost.shot_stays(mut host: ArkNativeHost, shot: ObjectId) -> bool {
+    if !host.is_valid_object(shot) { return false }
+    if !host.held_flag(shot, "bDestroyOnExplode") || !host.held_flag(shot, "bStopOnExplode") { return true }
+    let stays = host.held_num(shot, "TornOffLifeSpan")
+    if stays <= 0.0f32 { return false }
+    let _ = host.set_named_timer(shot, "__lifespan_destroy", stays, false)
+    true
+}
+
+/// The projectile is gone.
+/// @derived ShooterGameServer.pdb AActor::Destroyed, AActor::EndPlay EEndPlayReason::Destroyed
+/// @runs AShooterProjectile::ReceiveDestroyed AShooterProjectile::ReceiveEndPlay
+pub fn ArkNativeHost.end_shot(mut host: ArkNativeHost, shot: ObjectId) {
+    if host.memory.has_object(shot) {
+        let _ = host.raise(shot, "ReceiveDestroyed", [])
+        let _ = host.raise(shot, "ReceiveEndPlay", [.Byte(0u8)])
+    }
+    host.destroy_actor(shot)
+}
