@@ -197,7 +197,10 @@ priv fn ArkServer.find_bag_ears(mut srv: ArkServer, pieces: bool) needs { std.sy
     } else {
         for n in 0..srv.bag_scripts.ears.len() { if srv.bag_scripts.ears[n].1 is .Structure { i } && i < srv.structures.structures.len() && !srv.structures.structures[i].destroyed { ears.push(srv.bag_scripts.ears[n]) } }
     }
-    for i in 0..std.num.min(srv.inventories.len(), std.num.min(srv.actors.len(), srv.gameplay.is_dead.len())) { all.push(.Actor { i }) }
+    // A creature awake in the wild has no inventory component yet.
+    for i in 0..std.num.min(srv.inventories.len(), std.num.min(srv.actors.len(), srv.gameplay.is_dead.len())) {
+        if srv.actors.kind[i] == KIND_PLAYER || srv.gameplay.is_tamed[i] != 0u8 || srv.gameplay.unconscious[i] != 0u8 || srv.gameplay.is_dead[i] != 0u8 { all.push(.Actor { i }) }
+    }
     for i in 0..srv.structures.death_bags.len() { all.push(.Bag { i }) }
     for i in 0..srv.world_events.crates.len() { all.push(.Crate { i }) }
     for i in 0..srv.bosses.terminals.len() { all.push(.Terminal { i }) }
