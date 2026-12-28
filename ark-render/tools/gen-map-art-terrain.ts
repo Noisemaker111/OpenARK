@@ -9,8 +9,8 @@
  * `shade` needs only the grid, so the picture can be retuned without the game. Reads only.
  * The picture covers GPS 0..100, north up, like every map tile (`map/tiles.rs`).
  */
-import { readdirSync, readFileSync, writeFileSync } from "node:fs";
-import { join } from "node:path";
+import { existsSync, readdirSync, readFileSync, writeFileSync } from "node:fs";
+import { basename, join } from "node:path";
 import { gunzipSync, gzipSync } from "node:zlib";
 import {
   parsePackage,
@@ -220,8 +220,10 @@ interface TextureMip {
   data: Buffer;
 }
 
-/** The top mip of a cooked `PF_B8G8R8A8` texture export (`UTexture2D` platform data, as `checkCookedTexture` reads it). */
-function topMip(pkg: ParsedPackage, e: UassetExport, bulkStart: number): TextureMip {
+/** The top mip of a cooked `PF_B8G8R8A8` texture export (`UTexture2D` platform data, as `checkCookedTexture` reads it).
+ * A `SeekFreeContent` package keeps its pixels in the `Content` package of the same name: bulk flag
+ * 0x80, offset from the start of that file (`separate`). */
+function topMip(pkg: ParsedPackage, e: UassetExport, bulkStart: number, separate: () => Buffer): TextureMip {
   const buf = pkg.buffer;
   const format = pkg.names.indexOf("PF_B8G8R8A8");
   const end = e.serialOffset + e.serialSize;
@@ -238,20 +240,28 @@ function topMip(pkg: ParsedPackage, e: UassetExport, bulkStart: number): Texture
     const bytes = buf.readInt32LE(p + 8);
     const offset = Number(buf.readBigInt64LE(p + 12));
     p += 20;
-    const inline = (flags & 0x21) === 0;
-    const from = inline ? p : bulkStart + offset;
+    const elsewhere = (flags & 0x80) !== 0;
+    const inline = !elsewhere && (flags & 0x21) === 0;
+    const source = elsewhere ? separate() : buf;
+    const from = elsewhere ? offset : inline ? p : bulkStart + offset;
     if (inline) p += bytes;
     const [width, height] = [buf.readInt32LE(p), buf.readInt32LE(p + 4)];
-    if (bytes !== width * height * 4 || from + bytes > buf.length) throw new Error(`${e.objectName}: mip of ${bytes} bytes for ${width}x${height}`);
-    return { width, height, data: buf.subarray(from, from + bytes) };
+    if (bytes !== width * height * 4 || from + bytes > source.length) throw new Error(`${e.objectName}: mip of ${bytes} bytes for ${width}x${height}`);
+    return { width, height, data: source.subarray(from, from + bytes) };
   }
   throw new Error(`${e.objectName} has no PF_B8G8R8A8 pixels (the dedicated server's files are stripped of them: extract from the client's)`);
+}
+
+/** The client loads a package from `SeekFreeContent`, beside `Content`, before `Content` itself. */
+export function cooked(content: string, path: string): string {
+  const seekFree = join(content, "..", "SeekFreeContent", path);
+  return existsSync(seekFree) ? seekFree : join(content, path);
 }
 
 function layerColour(content: string, layer: string): [number, number, number] | null {
   const tex = LAYER_TEXTURES[layer];
   if (!tex) return null;
-  const { rgba } = extractTexture2DFromUasset(readFileSync(join(content, `${tex}.uasset`)));
+  const { rgba } = extractTexture2DFromUasset(readFileSync(cooked(content, `${tex}.uasset`)));
   const sum = [0, 0, 0];
   for (let i = 0; i < rgba.length; i += 4) for (let c = 0; c < 3; c++) sum[c] += rgba[i + c]!;
   return sum.map((v) => v / (rgba.length / 4)) as [number, number, number];
@@ -263,8 +273,10 @@ function readLandscape(content: string, file: string, g: Grid) {
   const bulkStart = pkg.exports.reduce((m, e) => Math.max(m, e.serialOffset + e.serialSize), 0);
   const size = g.size;
   const cell = SPAN / size;
+  let pixels: Buffer | undefined;
+  const separate = () => (pixels ??= readFileSync(join(content, "Maps", "TheIslandSubMaps", basename(file))));
   const textures = new Map<number, TextureMip>();
-  const mip = (e: UassetExport) => textures.get(e.index) ?? (textures.set(e.index, topMip(pkg, e, bulkStart)), textures.get(e.index)!);
+  const mip = (e: UassetExport) => textures.get(e.index) ?? (textures.set(e.index, topMip(pkg, e, bulkStart, separate)), textures.get(e.index)!);
   const colours = new Map<string, [number, number, number] | null>();
   const unknown = new Map<string, number>();
   let components = 0;
@@ -361,8 +373,9 @@ function readFoliage(pkg: ParsedPackage, size: number, out: number[]) {
 }
 
 export function extract(content: string, size: number): Grid {
-  const dir = join(content, "Maps", "TheIslandSubMaps");
-  const read = (name: string) => parsePackage(readFileSync(join(dir, name)), join(dir, name));
+  const maps = "Maps/TheIslandSubMaps";
+  const file = (name: string) => cooked(content, `${maps}/${name}`);
+  const read = (name: string) => parsePackage(readFileSync(file(name)), file(name));
   const g: Grid = {
     size,
     seaZ: NaN,
@@ -378,7 +391,7 @@ export function extract(content: string, size: number): Grid {
   const sea = island.exports.find((e) => e.objectName === "RenderMeshSurface");
   if (!sea) throw new Error("TheIsland.umap places no sea surface");
   g.seaZ = transformOf(parseExportProperties(island, sea)).t[2];
-  readLandscape(content, join(dir, "LandscapeSublevel.umap"), g);
+  readLandscape(content, file("LandscapeSublevel.umap"), g);
 
   const water = read("RiversAndLakesPhysics.umap");
   for (const e of water.exports) {
@@ -404,7 +417,11 @@ export function extract(content: string, size: number): Grid {
   }
 
   const trees: number[] = [];
-  for (const name of readdirSync(dir).filter((n) => /^[A-E][1-5]_(Near|Far).*\.umap$/i.test(n))) readFoliage(read(name), size, trees);
+  const levels = ["Content", "SeekFreeContent"]
+    .map((root) => join(content, "..", root, maps))
+    .flatMap((dir) => (existsSync(dir) ? readdirSync(dir) : []))
+    .map((name) => name.toLowerCase());
+  for (const name of [...new Set(levels)].filter((n) => /^[a-e][1-5]_(near|far).*\.umap$/.test(n)).sort()) readFoliage(read(name), size, trees);
   g.trees = new Float32Array(trees);
   console.log(`[terrain] sea ${g.seaZ.toFixed(0)}, ${g.biomes.length - 1} biomes (${g.biomes.slice(1).join(", ")}), ${trees.length / 4} trees and rocks`);
   return g;
