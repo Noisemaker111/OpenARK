@@ -300,6 +300,21 @@ fn ArkServer.eye_of(srv: ArkServer, ai: u64) -> Vec3 {
     Vec3.new(srv.actors.px[ai], srv.actors.py[ai], srv.actors.pz[ai] + 64.0f32)
 }
 
+/// Where a shot asked to leave from does leave from. A request farther than 1.5 times the weapon's
+/// allowed error is pulled in to that distance, and one with something solid between the eyes and it
+/// stops there. Stock measures the distance from the gun's muzzle, which Blood does not pose, so it is
+/// measured from the eyes here; a stock client asks for its muzzle, well inside either way.
+/// @derived ShooterGameServer.pdb AShooterWeapon_Projectile::ServerFireProjectile_Implementation (0x00fb6e40), UVictoryCore::ClampLocation (0x01270970)
+fn ArkServer.shot_origin(srv: ArkServer, ai: u64, asked: Vec3, error: f32) -> Vec3 {
+    let eye = srv.eye_of(ai)
+    let off = asked.sub(eye)
+    let far = std.f32.sqrt(off.len_sq())
+    let reach = error * 1.5f32
+    let held = if far <= reach { asked } else { eye.add(off.scale(reach / far)) }
+    let ray = held.sub(eye)
+    if srv.collision.raycast(eye, ray, 1.0f32) is .Some(hit) { eye.add(ray.scale(hit.t)) } else { held }
+}
+
 /// @derived ShooterGameServer.pdb APrimalCharacter capsule component, AShooterProjectile::OnImpact_Implementation (0x00f1dd70)
 fn ArkServer.body_of(srv: ArkServer, j: u64) -> (Vec3, CharacterCollisionShape) {
     if srv.actors.kind[j] == KIND_PLAYER {
@@ -400,13 +415,15 @@ priv fn ArkServer.fire_projectile(mut srv: ArkServer, pi: u64, args: Vec<RepProp
     if len <= 0.0f32 || !(speed >= 0.0f32) { return }
     let state = srv.ranged.shooters.lookup(pi) ?? ShooterState.idle()
     let .Some(p) = srv.spend_round(pi, ai) else { return }
-    srv.show_shot(pi, p, args)
+    let from = srv.shot_origin(ai, origin, srv.ranged.profiles[p].stats.origin_error)
+    // Everyone is told where it left from, not where the client asked.
+    let shown = args.clone()
+    shown[0] = .Vector { v: from }
+    srv.show_shot(pi, p, shown)
     srv.show_fire(pi, p)
     let s = srv.ranged.profiles[p].stats
     let drawn = if state.pulled_at < 0.0 || s.pull_secs <= 0.0f32 { 0.0f32 } else { std.f32.min((srv.world_time_secs() - state.pulled_at).to_f32() / s.pull_secs, 1.0f32) }
     let top = s.speed_min + (s.speed_max - s.speed_min) * std.f32.max(drawn, 0.0f32)
-    let eye = srv.eye_of(ai)
-    let from = if origin.sub(eye).len_sq() <= s.origin_error * s.origin_error { origin } else { eye }
     let package = srv.ranged.profiles[p].projectile_package.clone()
     let class = class_name_of(package.clone())
     let (_, _, archetype) = srv.guid_cache.register_class_and_archetype(package, class.clone(), Guid.zero())
