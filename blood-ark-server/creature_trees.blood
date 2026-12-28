@@ -26,13 +26,12 @@ pub struct CreatureTrees {
     controller: u64
     objects: Map<u64, blood_ark_bpvm.ObjectId>
     rt: Option<ServerBpRuntime>
-    rolls: u32
     /// Walks the trees have started.
     pub walks: u64
 }
 
 pub fn CreatureTrees.none() -> CreatureTrees {
-    CreatureTrees { species: Map.new<u64, LoadedTree>(), runs: Map.new<u64, CreatureTree>(), kind: 0u64, row: 0u64, controller: 0u64, objects: Map.new<u64, blood_ark_bpvm.ObjectId>(), rt: .None, rolls: 0u32, walks: 0u64 }
+    CreatureTrees { species: Map.new<u64, LoadedTree>(), runs: Map.new<u64, CreatureTree>(), kind: 0u64, row: 0u64, controller: 0u64, objects: Map.new<u64, blood_ark_bpvm.ObjectId>(), rt: .None, walks: 0u64 }
 }
 
 /// Reads the `NoEnemyTree` of the controller at `mind` for a species, once.
@@ -145,11 +144,17 @@ priv fn ArkServer.pick_wander_place(mut srv: ArkServer, tree: BehaviorTree, node
     // One told not to wander is given nowhere; a tame is given a place around itself whomever it follows, which
     // its tree then does not walk to (asked of ARK's own function with a follow target).
     if srv.gameplay.is_tamed[i] == 0u8 && (srv.gameplay.ai[i].dont_wander || srv.gameplay.dont_wander[i] != 0u8) { return BT_FAILED }
-    let rolls = [0.0f32; 12]
-    for k in 0..12u64 { rolls[k] = srv.tree_roll() }
     let half = character_collision_shape(srv.character_shapes, srv.gameplay.species_id[i]).half_height
     let at = Vec3.new(srv.actors.px[i], srv.actors.py[i], srv.actors.pz[i] + half + CHARACTER_FLOOR_DIST)
-    let .Some(goal) = srv.collision.wander_place(at, half, srv.gameplay.ai[i].wander_min, srv.gameplay.ai[i].wander_extra, rolls) else { return BT_FAILED }
+    let .Some(draws) = std.mem.take(mut srv.creature_trees.rt) else { srv.not_1to1("bt:wander", "no controller runtime"); return BT_FAILED }
+    let chosen = for _ in 0..WANDER_TRIES {
+        let rolls = [0.0f32; 3]
+        for k in 0..3u64 { rolls[k] = draws.host.roll() / 32767.0f32 }
+        let found = srv.collision.wander_attempt(at, half, srv.gameplay.ai[i].wander_min, srv.gameplay.ai[i].wander_extra, rolls)
+        if found.is_some() { break found }
+    } else { .None }
+    srv.creature_trees.rt = .Some(move draws)
+    let .Some(goal) = chosen else { return BT_FAILED }
     let to = blood_ark_bpvm.Vec3.new(goal.x, goal.y, goal.z)
     // Its class may send it elsewhere.
     if srv.creature_hears(i, "OverrideRandomWanderLocation") {
@@ -163,9 +168,11 @@ priv fn ArkServer.pick_wander_place(mut srv: ArkServer, tree: BehaviorTree, node
     BT_SUCCEEDED
 }
 
-priv fn ArkServer.tree_roll(mut srv: ArkServer) -> f32 {
-    srv.creature_trees.rolls = srv.creature_trees.rolls.wrapping_add(1u32)
-    ai_hash_f32(srv.creature_trees.rolls.wrapping_mul(2654435761u32) ^ srv.tick_count.to_u32())
+priv fn ArkServer.tree_roll(mut srv: ArkServer) -> Option<f32> {
+    let .Some(rt) = std.mem.take(mut srv.creature_trees.rt) else { srv.not_1to1("bt:rand", "no controller runtime"); return .None }
+    let roll = rt.host.chance()
+    srv.creature_trees.rt = .Some(move rt)
+    .Some(roll)
 }
 
 /// Starts or goes on with a walk to the vector on the blackboard.
@@ -315,11 +322,10 @@ impl BtHost for ArkServer {
         }
     }
 
-    fn roll(mut h: ArkServer) -> f32 { h.tree_roll() }
+    fn roll(mut h: ArkServer) -> Option<f32> { h.tree_roll() }
 
     fn key_value(mut h: ArkServer, key: str) -> Option<blood_ark_bpvm.Value> { h.tree_key(key) }
 
-    fn key_float(mut h: ArkServer, key: str) -> f32 { match h.tree_key(key) { .Some(v) => v.as_f32(), .None => 0.0f32 } }
 
     fn key_stamp(mut h: ArkServer, key: str) -> u64 {
         let .Some(rt) = std.mem.take(mut h.creature_trees.rt) else { return 0u64 }
@@ -330,12 +336,10 @@ impl BtHost for ArkServer {
         revision
     }
 
-    fn take_resets(mut h: ArkServer, tree: BehaviorTree) -> Vec<u64> {
-        let out = Vec.new<u64>()
-        let .Some(rt) = std.mem.take(mut h.creature_trees.rt) else { return out }
-        for i in 0..tree.nodes.len() {
-            if h.creature_trees.objects.lookup(i) is .Some(object) && rt.host.bt_resets.remove(object.id) { out.push(i) }
-        }
+    fn take_reset(mut h: ArkServer, node: u64) -> Option<f32> {
+        let object = h.creature_trees.objects.lookup(node) ?? return .None
+        let .Some(rt) = std.mem.take(mut h.creature_trees.rt) else { return .None }
+        let out = rt.host.bt_resets.remove(object.id)
         h.creature_trees.rt = .Some(move rt)
         out
     }

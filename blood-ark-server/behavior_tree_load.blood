@@ -99,7 +99,7 @@ priv fn Building.plain(mut b: Building, x: blood_ark_bpvm.PlacedExport) -> u64 {
         node.abort = bt_abort(v, 0u8)
     } else if x.class == "BTDecorator_TimeLimit" {
         node.kind = .TimeLimit
-        node.value = if bt_value(v, "TimeLimitKey") is .Some(k) && !bt_key(k).is_empty() && bt_key(k) != "None" { bt_number(v, "TimeLimit", 0.0f32) } else { bt_number(v, "TimeLimit", 5.0f32) }
+        node.value = bt_number(v, "TimeLimit", 5.0f32)
         node.keys = bt_keys(v)
     } else if x.class == "BTDecorator_Cooldown" {
         node.kind = .Cooldown
