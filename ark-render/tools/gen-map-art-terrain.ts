@@ -376,7 +376,7 @@ export function extract(content: string, map: string, size: number): Grid {
   if (!components) throw new Error(`${map} has no landscape`);
 
   // Water and trees are placed against the ground, so they come after all of it.
-  const zones: { name: string; priority: number; polys: [number, number][][] }[] = [];
+  const zones: { name: string; priority: number; volumes: ReturnType<typeof volume> }[] = [];
   const trees: number[] = [];
   for (const name of names) {
     const pkg = read(name);
@@ -393,14 +393,19 @@ export function extract(content: string, map: string, size: number): Grid {
         }
       } else {
         const zone = String(p.BiomeZoneName ?? "");
-        if (zone && !/underwater/i.test(zone)) zones.push({ name: zone, priority: num(p.BiomeZonePriority), polys: volume(pkg, p, frame, size).map((v) => v.poly) });
+        if (zone && !/underwater/i.test(zone)) zones.push({ name: zone, priority: num(p.BiomeZonePriority), volumes: volume(pkg, p, frame, size) });
       }
     }
     readFoliage(pkg, frame, g, trees);
   }
   for (const z of zones.sort((a, b) => a.priority - b.priority)) {
     if (!g.biomes.includes(z.name)) g.biomes.push(z.name);
-    for (const poly of z.polys) fillPolygon(size, poly, (i) => (g.biome[i] = g.biomes.indexOf(z.name)));
+    // A zone that ends under the ground is a cave's, and colours nothing seen from above.
+    for (const v of z.volumes) {
+      fillPolygon(size, v.poly, (i) => {
+        if (v.top > g.height[i]!) g.biome[i] = g.biomes.indexOf(z.name);
+      });
+    }
   }
   g.trees = new Float32Array(trees);
   console.log(`[terrain] ${map}: ${components} landscape components, sea ${sea ? g.seaZ.toFixed(0) : "none"}, ${g.biomes.length - 1} biomes, ${trees.length / 4} trees and rocks`);
