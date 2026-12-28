@@ -193,8 +193,8 @@ priv fn snapshot(g: blood_mod.Game, id: u64, t: Now) -> DinoSnapshot needs { blo
     let colors = Vec.new<u8>()
     for c in f.numbers("ColorSetIndices") { colors.push(std.f64.clamp(c, 0.0, 255.0).to_u8()) }
     while colors.len() < 6 { colors.push(0) }
-    let cuddle = f.number("BabyNextCuddleTime", 0.0) - t.network
-    // Mating and taming run on the world's clock, not the game state's.
+    // Mating, taming and cuddles run on the world's clock, not the game state's. A cuddle that is due stays due.
+    let cuddle = f.number("BabyNextCuddleTime", 0.0)
     let mating = f.number("NextAllowedMatingTime", 0.0) - t.world
     let tamed = f.number("TamedAtTime", 0.0)
     DinoSnapshot {
@@ -202,7 +202,7 @@ priv fn snapshot(g: blood_mod.Game, id: u64, t: Now) -> DinoSnapshot needs { blo
         species_name: if species.trim().is_empty() { short_name(class) } else { species.clone() },
         tamed_name: f.text("TamedName"), owner_name: f.text("OwningPlayerName"), tribe_id: f.whole("TargetingTeam").to_i32(), tribe_name: f.text("TribeName"),
         imprinter_name: f.text("ImprinterName"), imprinter_id: f.id("ImprinterPlayerDataID"), is_female: f.yes("bIsFemale"), is_neutered: f.yes("bNeutered"), is_baby: f.yes("bIsBaby"),
-        is_shiny: is_shiny(class, f.texts("Buffs.@class"), species), baby_age: f.number("BabyAge", 1.0), next_cuddle_secs: std.f64.max(cuddle, 0.0), cuddle_food_class: f.text("BabyCuddleFood.@path"),
+        is_shiny: is_shiny(class, f.texts("Buffs.@class"), species), baby_age: f.number("BabyAge", 1.0), next_cuddle_secs: if cuddle > 0.0 { cuddle - t.world } else { 0.0 }, cuddle_food_class: f.text("BabyCuddleFood.@path"),
         imprint_quality: f.number("MyCharacterStatusComponent.DinoImprintingQuality", 0.0), base_level: std.num.max(f.whole("MyCharacterStatusComponent.BaseCharacterLevel"), 1).to_u32(),
         extra_level: f.whole("MyCharacterStatusComponent.ExtraCharacterLevel").to_u32(), xp: f.number("MyCharacterStatusComponent.ExperiencePoints", 0.0),
         wild_points: points12(f, "NumberOfLevelUpPointsApplied"), tamed_points: points12(f, "NumberOfLevelUpPointsAppliedTamed"),
@@ -252,7 +252,7 @@ priv fn put_back(g: blood_mod.Game, id: u64, stored: DinoSnapshot, t: Now, map: 
 /// The same for a record from before `DinoSnapshot.saved`, which holds these few alone.
 priv fn before_saved(g: blood_mod.Game, id: u64, stored: DinoSnapshot, rest: DinoSnapshot, t: Now) needs { blood_mod.Door, std.sys.Stdio } fails { blood_mod.No } {
     put_back_orders(g, id, stored.behavior, t.world)?
-    if stored.is_baby && stored.next_cuddle_secs != 0.0 { put(g, id, "BabyNextCuddleTime", "${t.network + stored.next_cuddle_secs}") }
+    if stored.is_baby && stored.next_cuddle_secs != 0.0 { put(g, id, "BabyNextCuddleTime", "${t.world + stored.next_cuddle_secs}") }
     put(g, id, "NextAllowedMatingTime", "${mating_time(rest.mating_ready_unix_s, t.unix, t.world)}")
     // A world younger than the taming has it tamed as it began.
     if stored.tamed_unix_s != 0 { put(g, id, "TamedAtTime", "${std.f64.max(t.world - (t.unix - std.num.min(t.unix, stored.tamed_unix_s)).to_f64(), 1.0)}") }
@@ -575,8 +575,8 @@ priv fn Server.step_findings(mut s: Server, g: blood_mod.Game, t: Now) needs { b
 /// Taming a dino is learning its kind: every tame in the world is remembered for its tribe.
 priv fn learn_tamed_kinds(g: blood_mod.Game, v: Vault) needs { blood_mod.Door, Shelf, std.sys.Stdio } {
     try {
-        let all = g.each("creatures", ["TargetingTeam", "@class"])?
-        for i in 0..all.len() { if all[i].whole("TargetingTeam") >= WILD_TEAMS_END { v.keep_kind("t${all[i].whole("TargetingTeam")}", all[i].text("@class"))? } }
+        let all = g.each("tames", ["TargetingTeam", "@class"])?
+        for i in 0..all.len() { v.keep_kind("t${all[i].whole("TargetingTeam")}", all[i].text("@class"))? }
     } catch { blood_mod.No { why } => std.sys.Stdio.eprintln("dino books: $why") }
 }
 

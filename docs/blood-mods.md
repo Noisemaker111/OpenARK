@@ -40,7 +40,7 @@ server names it as not ARK yet.
 | Question | Answer |
 |---|---|
 | `get <object> <name>...` | One value for each name |
-| `each creatures` / `players` / `items <object>` `<name>...` | For each: the object, then its values |
+| `each creatures` / `tames` / `players` / `items <object>` `<name>...` | For each: the object, then its values. `tames` is every creature of a survivor or a tribe: ask for those where they will do, for a full map has twenty thousand wild ones |
 | `each bags @items @at @lasts` | The bags on the ground (our server only) |
 | `set <object> <name> <json>` | |
 | `clock`, `place`, `saved` | The times; the map, this run, its own folder, the cluster's; when the world was last saved |
