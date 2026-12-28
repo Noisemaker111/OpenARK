@@ -146,6 +146,10 @@ pub fn Game.run(mut g: Game, object: u64, function: u64, block: u64) needs { std
         g.move_item(object, get64(g.param(c, "inventoryComp")), get64(g.param(c, "itemID")), g.number_told(c, "requestedQuantity"), name == "ServerTransferFromRemoteInventory")
     } else if name == "ServerRequestActorItems" || name == "ServerActorCloseRemoteInventory" {
         // The server sends what is inside, or stops sending it.
+    } else if name == "UpdatedItem" {
+        // UPrimalItem::UpdatedItem: the rest only shows on something held or worn, or in a player's own game
+        if g.told(c, "ResetUploadTime") { g.set(object, "UploadEarliestValidTime", "${g.time}") }
+        if g.whole(object, "SlotIndex") >= 0 { g.note_unknown("what changes on something in a hotbar slot") }
     } else if name == "HurtMe" {
         g.hurt(object, g.number_told(c, "HowMuch"))
     } else if name == "NetUpdateBoxName" {

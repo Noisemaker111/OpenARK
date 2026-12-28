@@ -126,9 +126,26 @@ pub fn Game.load(mut g: Game, s: Scene) -> Map<u64, u64> needs { std.Unsafe } {
         g.add_class(c.name, parent, if c.path.is_empty() { "/Game/Unknown/${c.name}.${c.name}" } else { c.path.clone() }, move own)
     }
     let made: Map<u64, u64> = Map.new()
-    for c in s.classes {
-        let at = g.default_of(c.name)
-        for v in c.values { g.put_scene_value(at, c.name, v, made) }
+    // a class starts from what its parent ends up as, so parents go first, wherever they stand in the scene
+    let place: Map<str, u64> = Map.new()
+    for i in 0..s.classes.len() { place.insert(s.classes[i].name.clone(), i) }
+    let done: Set<u64> = Set.new()
+    for i in 0..s.classes.len() {
+        let line: Vec<u64> = [i]
+        loop {
+            let .Some(up) = place.lookup(class_in_path(s.classes[line[line.len() - 1]].parent)) else { break }
+            if line.contains(up) { break }
+            line.push(up)
+        }
+        for k in 0..line.len() {
+            let c = s.classes[line[line.len() - 1 - k]]
+            if !done.insert(line[line.len() - 1 - k]) { continue }
+            let at = g.default_of(c.name)
+            // another class may have named this one before its parent was filled in
+            let parent = class_in_path(c.parent)
+            if place.contains(parent) { let from = g.default_of(parent); g.copy_fields(at, from, parent) }
+            for v in c.values { g.put_scene_value(at, c.name, v, made) }
+        }
     }
     for o in s.objects {
         if !g.knows(o.class_name) { g.unknown.push("the class ${o.class_name}"); continue }
