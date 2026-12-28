@@ -14,11 +14,6 @@ CHOOSE = "APrimalDinoCharacter::GetWiegthedAttack"
 ATTACK = "FDinoAttackInfo"
 STATE = "UPrimalAIState"
 NONE = 255
-# What the chooser answers of one attack at a time: its numbers, and the marks that rule it out.
-NUMBERS = ["AttackWeight", "AttackRange", "MinAttackRange", "AttackInterval", "DotProductCheckMin", "DotProductCheckMax"]
-MARKS = ["bSkipAI", "bSkipTamed", "bSkipUntamed", "bOnlyOnWildDinos", "bOnlyUseWithPlayers", "bOnlyUseWithPlayersOrRiders", "bSkipOnFlyers", "bPreventOnFemale", "bPreventOnMale",
-         "bRequiresWalking", "bRequiresSwimming", "bPreventWhenSwimming", "bAttackStopsMovement", "bAttackStopsMovementAllowFalling", "bHighQualityAttack", "bTamedAISpecialAttack",
-         "bAIForceAttackDotProductCheck", "bUseBlueprintCanAttack"]
 # Whom it stands before, how much of the attack's range is between them, and what else differs from a wild creature on
 # its feet, facing its target, that has not used the attack yet.
 SCENES = [
@@ -26,8 +21,6 @@ SCENES = [
     ("Player", 0.5, {"behind": 1}), ("Player", 0.5, {"mode": "Falling"}), ("Player", 0.5, {"mode": "Swimming"}), ("Player", 0.5, {"mode": "Flying"}), ("Player", 0.5, {"other_sex": 1}),
     ("Asleep", 0.5, {}), ("Dodo", 0.5, {}), ("Dodo", 0.5, {"target_tamed": 1}), ("Ptero", 0.5, {}),
     ("Player", 0.5, {"tamed": 1}), ("Dodo", 0.5, {"tamed": 1}), ("Dodo", 0.5, {"tamed": 1, "since": 0.5})]
-# A high-quality attack with this is not used on a wild creature.
-SPARES_WILD = "bHighQualityAttackOnlyPlayerOrTamed"
 NOW = 1000.0
 # How it asks the attack's state and the creature itself whether, and how much, they want the attack.
 CAN = ["UPrimalAIState::BPCanAttack", "APrimalDinoCharacter::BlueprintCanAttack", "UPrimalAIState::OnCanUseStateEvent", "UPrimalAIState::ShouldSkipRangeCheckEvent", "UPrimalAIState::ShouldSkipIntervalCheckEvent"]
@@ -45,7 +38,7 @@ def attacks_of(w, hunter, package):
         attack = at + size * k
         state = class_package(listed[k].get("AttackStateTypeClass") or "")
         if state:
-            made = w.thing(STATE, state)
+            made = w.thing("U" + w.cooked.native(state), state)
             a.set(made, STATE, "Pawn", hunter.who)
             a.set(made, STATE, "Outer", hunter.who)
             a.set(attack, ATTACK, "AttackStateType", made)
@@ -61,8 +54,10 @@ def attacks(w, rows):
     the nearest of the target and `offset` what the target's own size takes off it. `since` is how long ago it last used
     the attack, -1 for never."""
     a = w.ark
-    rows.head(CHOOSE, ["attack", "target", *NUMBERS, *MARKS, "has_state", "distance", "offset", "ahead", "since", "mode", "tamed", "female", "target_tamed", "target_flies", SPARES_WILD, "state_can", "creature_can", "state_weighed", "state_weighs", "creature_weighed", "creature_weighs", "state_open", "skips_range", "skips_wait"], ["used"])
+    rows.head(CHOOSE, ["attack", "target", "distance", "offset", "ahead", "since", "mode", "tamed", "female", "target_tamed", "target_flies", "state_can", "creature_can", "state_weighed", "state_weighs", "creature_weighed", "creature_weighs", "state_open", "skips_range", "skips_wait"], ["used"])
     scripts = Scripts(a, CAN, WEIGHS)
+    # A script that swings already as it is asked only tells the players of it.
+    a.answer("APrimalDinoCharacter::ServerToClientsPlayAttackAnimation", lambda a: 0)
     ground = Ground(w)
     ground.lay((0.0, 0.0, -50000.0, 0.0, 0.0))
     nearby = Nearby(w)
@@ -84,12 +79,10 @@ def attacks(w, rows):
 
         def one_attack(k, attack):
             fresh()
-            numbers, marks = ([a.get(attack, ATTACK, f) for f in fields] for fields in (NUMBERS, MARKS))
-            spares_wild = a.get(attack, ATTACK, SPARES_WILD)
+            weight, reach, interval, skipped = (a.get(attack, ATTACK, f) for f in ("AttackWeight", "AttackRange", "AttackInterval", "bSkipAI"))
             has_state = int(a.get(attack, ATTACK, "AttackStateType") != 0)
-            reach, interval = numbers[1], numbers[3]
             # One no creature ever chooses by itself is asked about once.
-            for who, part, more in SCENES if has_state and numbers[0] > 0 and not marks[0] else SCENES[:1]:
+            for who, part, more in SCENES if has_state and weight > 0 and not skipped else SCENES[:1]:
                 fresh()
                 for other in its:
                     if other != attack:
@@ -111,12 +104,13 @@ def attacks(w, rows):
                 distance = offset + part * reach
                 ahead = -1.0 if more.get("behind") else 1.0
                 target.put(ahead * distance, 0.0, 0.0)
-                a.rolls[:] = [0]
+                a.rolls[:] = [0] * 20
                 scripts.fresh()
-                got = a.call(CHOOSE, hunter.who, distance, offset, target.who) & 0xFF
+                with rows.reading(CHOOSE, package, hunter.who, DINO):
+                    got = a.call(CHOOSE, hunter.who, distance, offset, target.who) & 0xFF
                 if got not in (k, NONE):
                     raise Unanswered(f"attack {got} when only {k} may be used")
-                rows.add(CHOOSE, package, [k, who, *numbers, *marks, has_state, distance, offset, ahead, since, mode, more.get("tamed", 0), sex, theirs, int(flyer), spares_wild, *map(scripts.yes, CAN[:2]), *(v for name, _ in WEIGHS for v in scripts.number(name)), *map(scripts.yes, CAN[2:])], [float(got == k)])
+                rows.add(CHOOSE, package, [k, who, distance, offset, ahead, since, mode, more.get("tamed", 0), sex, theirs, int(flyer), *map(scripts.yes, CAN[:2]), *(v for name, _ in WEIGHS for v in scripts.number(name)), *map(scripts.yes, CAN[2:])], [float(got == k)])
 
         for k, attack in enumerate(its):
             rows.part(f"attack {k}", lambda: one_attack(k, attack))

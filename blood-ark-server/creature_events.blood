@@ -118,11 +118,11 @@ fn ArkServer.step_ally_calls(mut srv: ArkServer) {
         let range = srv.gameplay.ai[i].notify_range
         let rules = srv.gameplay.ai[i].anger
         let team = srv.gameplay.targeting_team[i]
-        let meat = (srv.gameplay.ai[i].traits.marks & TRAIT_CARNIVORE) != 0u8
+        let meat = (srv.gameplay.ai[i].traits.marks & TRAIT_CARNIVORE) != 0u32
         for j in 0..srv.gameplay.is_dead.len() {
             if !may_hear_call(srv.actors, srv.gameplay, i, j, attacker.to_u64(), range) { continue }
             let theirs = srv.gameplay.ai[j].anger
-            let usual = rules.calls_on(team, meat, theirs, srv.gameplay.targeting_team[j], (srv.gameplay.ai[j].traits.marks & TRAIT_CARNIVORE) != 0u8)
+            let usual = rules.calls_on(team, meat, theirs, srv.gameplay.targeting_team[j], (srv.gameplay.ai[j].traits.marks & TRAIT_CARNIVORE) != 0u32)
             if !srv.mind_calls_on(i, j, rules.names(theirs), usual) { continue }
             hears_call(srv.actors, mut srv.gameplay, i, j, attacker, amount, range)
         }

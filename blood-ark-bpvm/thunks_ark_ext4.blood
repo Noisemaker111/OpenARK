@@ -37,7 +37,7 @@ pub fn has_ark_ext4_thunk(lower_name: str) -> bool {
         | "isplayineditor" | "bpprojectworldtoscreenpositionraw"
         // KismetMathLibrary / KismetTextLibrary
         | "getdirectionvector" | "getvectorarrayaverage" | "clampangle"
-        | "lineplaneintersection_originnormal" | "aspercent_float"
+        | "lineplaneintersection_originnormal"
         // Actor / Component / Audio / Anim / Json / UMG / HUD
         | "getallscenecomponents" | "setrelativelocationandrotation"
         | "setabsolute" | "getlocalbounds" | "setlightfalloffexponent"
@@ -412,10 +412,6 @@ priv fn call_ark_ext4_world_math_ui(
                 if args.len() > 5 { args[5] = .Vector(hit) }
                 .Some(.Bool(t >= 0.0f32 && t <= 1.0f32))
             }
-        }
-        "aspercent_float" => {
-            let pct = arg_at(args, 0).as_f32() * 100.0f32
-            .Some(.Text(FText { source: "${fmt_fixed2(pct.to_f64())}%", key: "", namespace_name: "" }))
         }
 
         // --- Actor / Component / Audio / Anim / Json / UMG / HUD ---

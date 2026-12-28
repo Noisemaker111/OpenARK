@@ -62,6 +62,7 @@ fn AskedContent.answer(mut c: AskedContent, function: str, q: StockAnswer, of_mi
     if asks_of_node(function) { return if c.available() { .Some(c.node.answer(c.roots, function, q)) } else { .None } }
     if of_settings { return if c.available() { .Some(c.settings.answer(c.roots, q, facts)) } else { .None } }
     if function == "ANPCZoneManager::SpawnFromEntries" { return if c.available() { .Some(c.spawned(q)) } else { .None } }
+    if function == TARGET_WISH || function == ATTACK_CHOICE { return if c.available() { .Some(c.hunters.answer(c.roots, function, q)) } else { .None } }
     if asks_what_a_creature_is(function) || function == "APrimalCharacter::GetKillXP" && q.inputs[1].len() == 8u64 { return if c.available() { .Some(c.creature_is(function, q)) } else { .None } }
     if asks_a_creature_class(function) { return if c.available() { .Some(c.answer_creature_class(function, q)) } else { .None } }
     if asks_of_speed(function) { return if c.available() { .Some(c.speeds.answer(c.roots, function, q)) } else { .None } }
