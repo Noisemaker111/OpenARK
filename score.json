@@ -3459,6 +3459,90 @@
   "missing": [
     {
       "ids": [
+        "truth-pack/score.ts: functions.UCanvasPanelSlot::GetPosition",
+        "truth-pack/score.ts: functions.UWidgetSwitcher::SetActiveWidgetIndex",
+        "truth-pack/score.ts: functions.UCanvasPanelSlot::SetPosition",
+        "truth-pack/score.ts: functions.UPanelWidget::ClearChildren",
+        "truth-pack/score.ts: functions.UWidgetSwitcher::GetActiveWidgetIndex",
+        "truth-pack/score.ts: functions.UWidget::RemoveFromParent",
+        "truth-pack/score.ts: functions.UCanvasPanelSlot::SetAlignment",
+        "truth-pack/score.ts: functions.UHorizontalBoxSlot::SetPadding",
+        "truth-pack/score.ts: functions.USpacer::SetSize",
+        "truth-pack/score.ts: functions.UOverlaySlot::SetPadding"
+      ],
+      "from": "927ffb0d45df32ae70402db5d1b3b30b71a35823",
+      "to": "81d580516c8ab89e5cde522d81a77f4077c815ce",
+      "by": "1e66b615c31b",
+      "why": {},
+      "job": "client",
+      "deaf": true
+    },
+    {
+      "ids": [
+        "truth-pack/score.ts: functions.AActor::ActorHasTag",
+        "truth-pack/score.ts: functions.UActorComponent::ComponentHasTag"
+      ],
+      "owes": false,
+      "lines": [
+        "LOST truth-pack/score.ts: functions.AActor::ActorHasTag",
+        "LOST truth-pack/score.ts: functions.UActorComponent::ComponentHasTag"
+      ],
+      "job": "client",
+      "commit": "361f0ca5a43f2f44f770962bca8ce3f041990d5d",
+      "pr": 868
+    },
+    {
+      "ids": [
+        "truth-pack/score.ts: functions.UPrimalItem::CanUseWithItemDestination"
+      ],
+      "owes": true,
+      "lines": [
+        "LOST truth-pack/score.ts: functions.UPrimalItem::CanUseWithItemDestination"
+      ],
+      "job": "client",
+      "commit": "10fefc3544dcef6435c5a683dce8fe8e21b67aa3",
+      "pr": 947
+    },
+    {
+      "ids": [
+        "truth-pack/score.ts: functions.UAnimInstance::ConsumeExtractedRootMotion",
+        "truth-pack/score.ts: functions.UPlaneReflectionCaptureComponent::GetInfluenceBoundingRadius",
+        "truth-pack/score.ts: functions.UBoxReflectionCaptureComponent::GetInfluenceBoundingRadius",
+        "truth-pack/score.ts: functions.UMaterialBillboardComponent::CalcBounds",
+        "truth-pack/score.ts: functions.UParticleSystemComponent::SetVectorParameter",
+        "truth-pack/score.ts: functions.UParticleSystemComponent::SetFloatParameter",
+        "truth-pack/score.ts: functions.UParticleSystemComponent::SetMaterialParameter",
+        "truth-pack/score.ts: functions.UParticleSystemComponent::SetActorParameter",
+        "truth-pack/score.ts: functions.AShooterWeapon::ForceTPVTargetingAnimation"
+      ],
+      "owes": false,
+      "lines": [
+        "LOST truth-pack/score.ts: functions.UAnimInstance::ConsumeExtractedRootMotion",
+        "LOST truth-pack/score.ts: functions.UPlaneReflectionCaptureComponent::GetInfluenceBoundingRadius",
+        "LOST truth-pack/score.ts: functions.UBoxReflectionCaptureComponent::GetInfluenceBoundingRadius",
+        "LOST truth-pack/score.ts: functions.UMaterialBillboardComponent::CalcBounds",
+        "LOST truth-pack/score.ts: functions.UParticleSystemComponent::SetVectorParameter",
+        "LOST truth-pack/score.ts: functions.UParticleSystemComponent::SetFloatParameter",
+        "LOST truth-pack/score.ts: functions.UParticleSystemComponent::SetMaterialParameter",
+        "LOST truth-pack/score.ts: functions.UParticleSystemComponent::SetActorParameter",
+        "LOST truth-pack/score.ts: functions.AShooterWeapon::ForceTPVTargetingAnimation"
+      ],
+      "job": "client"
+    },
+    {
+      "commit": "3697b2b15b3eb6f8ae666281de46eb2f68b02fad",
+      "pr": 542,
+      "ids": [
+        "tests: the Blood tests that read the game's files"
+      ],
+      "owes": false,
+      "lines": [
+        "LOST tests: the Blood tests that read the game's files: `test -d /srv/ark/server/ShooterGame/Content || exit 127; blood pkg fetch && { BLOOD_TEST_TIMEOUT_MS=120000 timeout 210 blood test --tag game-files || { code=$?; timeout 80 blood check; exit $code; }; }` fails:\n      fail cases=1: blood failure: assert failed in blood_ark_server:blood_ark_server.over UDP fortitude and a powered air conditioner hold off heat, a heavy turret fires and a cancelled craft queue keeps one unit#3ffe9f8d201a (blood-ark-server/survival_gap_wire_tests.blood:131)\n      rerun: blood test 'blood_ark_server.over UDP fortitude and a powered air conditioner hold off heat, a heavy turret fires and a cancelled craft queue keeps one unit' --engine native\n    listed=0 picked=96 executed=96 passed=95 failed=1 skipped=0 refused=0"
+      ],
+      "job": "game-files"
+    },
+    {
+      "ids": [
         "walks (building)"
       ],
       "tracing": true,
@@ -3577,88 +3661,15 @@
       "job": "server"
     },
     {
-      "ids": [
-        "truth-pack/score.ts: functions.UCanvasPanelSlot::GetPosition",
-        "truth-pack/score.ts: functions.UWidgetSwitcher::SetActiveWidgetIndex",
-        "truth-pack/score.ts: functions.UCanvasPanelSlot::SetPosition",
-        "truth-pack/score.ts: functions.UPanelWidget::ClearChildren",
-        "truth-pack/score.ts: functions.UWidgetSwitcher::GetActiveWidgetIndex",
-        "truth-pack/score.ts: functions.UWidget::RemoveFromParent",
-        "truth-pack/score.ts: functions.UCanvasPanelSlot::SetAlignment",
-        "truth-pack/score.ts: functions.UHorizontalBoxSlot::SetPadding",
-        "truth-pack/score.ts: functions.USpacer::SetSize",
-        "truth-pack/score.ts: functions.UOverlaySlot::SetPadding"
-      ],
-      "from": "927ffb0d45df32ae70402db5d1b3b30b71a35823",
-      "to": "81d580516c8ab89e5cde522d81a77f4077c815ce",
-      "by": "1e66b615c31b",
-      "why": {},
-      "job": "client",
-      "deaf": true
-    },
-    {
-      "ids": [
-        "truth-pack/score.ts: functions.AActor::ActorHasTag",
-        "truth-pack/score.ts: functions.UActorComponent::ComponentHasTag"
-      ],
-      "owes": false,
+      "broken": true,
+      "tracing": true,
+      "from": "16df60a289e1958b22be29c40aaa9c976ff350ce",
+      "to": "bef5e1ddf0fcfae96b1da9534ee77a040366d438",
+      "tip": "bef5e1ddf0fcfae96b1da9534ee77a040366d438",
       "lines": [
-        "LOST truth-pack/score.ts: functions.AActor::ActorHasTag",
-        "LOST truth-pack/score.ts: functions.UActorComponent::ComponentHasTag"
-      ],
-      "job": "client",
-      "commit": "361f0ca5a43f2f44f770962bca8ce3f041990d5d",
-      "pr": 868
-    },
-    {
-      "ids": [
-        "truth-pack/score.ts: functions.UPrimalItem::CanUseWithItemDestination"
-      ],
-      "owes": true,
-      "lines": [
-        "LOST truth-pack/score.ts: functions.UPrimalItem::CanUseWithItemDestination"
-      ],
-      "job": "client",
-      "commit": "10fefc3544dcef6435c5a683dce8fe8e21b67aa3",
-      "pr": 947
-    },
-    {
-      "ids": [
-        "truth-pack/score.ts: functions.UAnimInstance::ConsumeExtractedRootMotion",
-        "truth-pack/score.ts: functions.UPlaneReflectionCaptureComponent::GetInfluenceBoundingRadius",
-        "truth-pack/score.ts: functions.UBoxReflectionCaptureComponent::GetInfluenceBoundingRadius",
-        "truth-pack/score.ts: functions.UMaterialBillboardComponent::CalcBounds",
-        "truth-pack/score.ts: functions.UParticleSystemComponent::SetVectorParameter",
-        "truth-pack/score.ts: functions.UParticleSystemComponent::SetFloatParameter",
-        "truth-pack/score.ts: functions.UParticleSystemComponent::SetMaterialParameter",
-        "truth-pack/score.ts: functions.UParticleSystemComponent::SetActorParameter",
-        "truth-pack/score.ts: functions.AShooterWeapon::ForceTPVTargetingAnimation"
-      ],
-      "owes": false,
-      "lines": [
-        "LOST truth-pack/score.ts: functions.UAnimInstance::ConsumeExtractedRootMotion",
-        "LOST truth-pack/score.ts: functions.UPlaneReflectionCaptureComponent::GetInfluenceBoundingRadius",
-        "LOST truth-pack/score.ts: functions.UBoxReflectionCaptureComponent::GetInfluenceBoundingRadius",
-        "LOST truth-pack/score.ts: functions.UMaterialBillboardComponent::CalcBounds",
-        "LOST truth-pack/score.ts: functions.UParticleSystemComponent::SetVectorParameter",
-        "LOST truth-pack/score.ts: functions.UParticleSystemComponent::SetFloatParameter",
-        "LOST truth-pack/score.ts: functions.UParticleSystemComponent::SetMaterialParameter",
-        "LOST truth-pack/score.ts: functions.UParticleSystemComponent::SetActorParameter",
-        "LOST truth-pack/score.ts: functions.AShooterWeapon::ForceTPVTargetingAnimation"
+        "tool failure: the scorer was still going after 5 minutes"
       ],
       "job": "client"
-    },
-    {
-      "commit": "3697b2b15b3eb6f8ae666281de46eb2f68b02fad",
-      "pr": 542,
-      "ids": [
-        "tests: the Blood tests that read the game's files"
-      ],
-      "owes": false,
-      "lines": [
-        "LOST tests: the Blood tests that read the game's files: `test -d /srv/ark/server/ShooterGame/Content || exit 127; blood pkg fetch && { BLOOD_TEST_TIMEOUT_MS=120000 timeout 210 blood test --tag game-files || { code=$?; timeout 80 blood check; exit $code; }; }` fails:\n      fail cases=1: blood failure: assert failed in blood_ark_server:blood_ark_server.over UDP fortitude and a powered air conditioner hold off heat, a heavy turret fires and a cancelled craft queue keeps one unit#3ffe9f8d201a (blood-ark-server/survival_gap_wire_tests.blood:131)\n      rerun: blood test 'blood_ark_server.over UDP fortitude and a powered air conditioner hold off heat, a heavy turret fires and a cancelled craft queue keeps one unit' --engine native\n    listed=0 picked=96 executed=96 passed=95 failed=1 skipped=0 refused=0"
-      ],
-      "job": "game-files"
     }
   ],
   "judged": {
@@ -3668,5 +3679,5 @@
     "game-files": "601d678657146379cf83fb97c83b4c0b068b3494"
   },
   "commit": "16df60a289e1958b22be29c40aaa9c976ff350ce",
-  "at": "2026-12-28T21:16:24.963Z"
+  "at": "2026-12-28T21:24:50.988Z"
 }
