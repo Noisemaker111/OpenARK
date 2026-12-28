@@ -174,7 +174,7 @@ fn ArkServer.handle_server_move(mut srv: ArkServer, pi: u64, mv: ServerMoveArgs)
         auth_pos = rp
         blocked = blk
         if auth_pos.sub(from).len_sq() > 250_000.0f32 { srv.clear_fall(ai) }
-        srv.track_fall(ai, auth_pos.z, srv.actors.mode[ai])
+        if srv.track_fall(ai, auth_pos.z, srv.actors.mode[ai]) { srv.announce_landing(pi, ai) }
         auth_vel = auth_pos.sub(from).scale(30.0f32)
         let yaw = mv.yaw()
 
@@ -252,6 +252,7 @@ fn ArkServer.wire_movement_mode(srv: ArkServer, ai: u64) -> u8 {
 /// the movement component of whatever this client controls: its survivor or its mount.
 /// @derived ShooterGameServer.pdb UCharacterMovementComponent::SendClientAdjustment
 fn ArkServer.send_move_reply(mut srv: ArkServer, pi: u64, timestamp: f32, adjust: Option<ClientAdjustPositionArgs>) -> bool {
+    if !srv.peers[pi].conn.is_net_ready() { return false }
     let ch_idx = srv.peers[pi].char_channel.ch_index
     let actor = srv.peers[pi].char_guid
     let comp = srv.peers[pi].move_comp_guid

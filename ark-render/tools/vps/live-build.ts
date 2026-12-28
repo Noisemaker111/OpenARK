@@ -56,7 +56,7 @@ const pid = cp.spawnSync("systemctl", ["show", "-p", "MainPID", "--value", "ark-
 console.log(JSON.stringify({
   panel: json(A + "/releases/current.json"), libs: json(A + "/releases/live.json"),
   bins: { panel: sha(A + "/bin/openark-panel"), ark: sha(A + "/bin/ark"), running: sha("/proc/" + pid + "/exe") },
-  payload: json(A + "/client/payload-latest.json")?.version ?? 0, listed: (json(A + "/panel.json")?.mods ?? []).map(String), maps, mods,
+  payload: json(A + "/client/payload-latest.json")?.version ?? 0, listed: ((json(A + "/server.json") ?? json(A + "/panel.json"))?.mods ?? []).map(String), maps, mods,
 }));`;
 }
 

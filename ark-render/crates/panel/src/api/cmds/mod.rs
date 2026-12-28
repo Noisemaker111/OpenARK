@@ -95,6 +95,7 @@ pub static COMMANDS: &[Entry] = &[
     entry::<settings::GateState>(),
     sh("gate", "staging passes, blocked hashes and the live-change log (status, log [N], unblock <sha256>, reset-breaker <map>)", &[REST], shell::gate),
     sh("vigil", "Vigil read-only anti-cheat CLI (status, players, inspect, label, watch...)", &[REST], shell::vigil),
+    sh("restore creature", "a lost creature back beside its owner exactly as a save holds it, the map not rolled back (a name or id; [map]; --from <save>; --list only looks)", &[Arg::positional("name", "the creature's name, or its id from --list"), REST], shell::restore_creature),
     sh("save-census", "what a world save holds; with two saves, every class whose count differs", &[REST], shell::save_census),
     entry::<settings::AccessSet>(),
     entry::<settings::Password>(),

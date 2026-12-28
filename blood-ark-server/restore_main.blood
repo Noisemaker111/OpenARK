@@ -1,0 +1,264 @@
+/// `ark restore creature <name>`: finds a lost creature in the map's saves, shows what it was, and
+/// hands it to the running map to put back beside its owner. The map itself is never rolled back.
+namespace blood_ark_server
+
+const REQUEST_FILE: str = "live-restore.req"
+const ANSWER_FILE: str = "live-restore.res"
+/// First line of the request; the live library refuses any other form.
+const REQUEST_FORM: str = "restore 1"
+const ANSWER_WAIT_MS: u64 = 20_000u64
+/// Item numbers ARK hands out itself start at zero every boot and never come near this.
+const FIRST_ITEM_NUMBER: u64 = 1_000_000_000u64
+
+const RESTORE_USAGE: str = "usage: ark restore creature <name|id> [map] [--from <save file>] [--list]
+  Lists the creatures of that name in the map's saves and puts the one that is gone back beside its
+  owner, exactly as saved. With several matches it asks for the id. --list only looks."
+
+@derive(Eq, Show)
+priv struct RestoreError {
+    msg: str
+}
+
+priv struct RestoreArgs {
+    what: str
+    map: str
+    from: str
+    saves: str
+    map_dir: str
+    cluster: str
+    list_only: bool
+    dump: str
+}
+
+priv struct Candidate {
+    sheet: CreatureSheet
+    file: str
+    older: u64
+}
+
+priv fn give_up<T>(msg: str) -> T fails { RestoreError } { fail RestoreError { msg: msg.clone() } }
+
+priv fn read_restore_args(args: Vec<str>) -> RestoreArgs fails { RestoreError } {
+    let a = RestoreArgs { what: "", map: "", from: "", saves: "", map_dir: "", cluster: "", list_only: false, dump: "" }
+    let i = 0u64
+    while i < args.len() {
+        let w = args[i].clone()
+        i += 1u64
+        if w == "--list" {
+            a.list_only = true
+            continue
+        }
+        if !w.starts_with("--") {
+            if !a.what.is_empty() { give_up<()>("one creature at a time\n$RESTORE_USAGE")? }
+            a.what = w
+            continue
+        }
+        if i >= args.len() { give_up<()>("$w needs a value\n$RESTORE_USAGE")? }
+        let v = args[i].clone()
+        i += 1u64
+        if w == "--map" {
+            a.map = v
+        } else if w == "--from" {
+            a.from = v
+        } else if w == "--saves" {
+            a.saves = v
+        } else if w == "--map-dir" {
+            a.map_dir = v
+        } else if w == "--cluster" {
+            a.cluster = v
+        } else if w == "--record" {
+            a.dump = v
+        } else {
+            give_up<()>("unknown option $w\n$RESTORE_USAGE")?
+        }
+    }
+    if a.what.is_empty() || (a.from.is_empty() && (a.saves.is_empty() || a.map.is_empty())) { give_up<()>(RESTORE_USAGE)? }
+    a
+}
+
+priv fn read_save_file(path: str) -> Vec<u8> needs { std.sys.Fs } fails { RestoreError } {
+    let raw = std.sys.Fs.read(path) catch { std.sys.IoError { .. } => give_up<Vec<u8>>("cannot read $path")? }
+    if !path.ends_with(".gz") { return raw }
+    std.compress.gzip.decompress(raw.view_of(), 1_073_741_824u64) catch { _ => give_up<Vec<u8>>("$path is not a whole gzip file")? }
+}
+
+/// The map's saves, newest first.
+priv fn save_files(dir: str, map: str) -> Vec<str> needs { std.sys.Fs } fails { RestoreError } {
+    let entries = std.sys.Fs.list(dir) catch { std.sys.IoError { .. } => give_up<Vec<std.sys.DirEntry>>("cannot list $dir")? }
+    let found = Vec.new<(i64, str)>()
+    for i in 0..entries.len() {
+        let n = entries[i].name
+        let ours = n == "$map.ark" || (n.starts_with("${map}_") && (n.ends_with(".ark") || n.ends_with(".bak")))
+        if !ours { continue }
+        let path = std.path.join(dir, n)
+        let st = std.sys.Fs.stat(path) catch { std.sys.IoError { .. } => continue }
+        found.push((st.modified.ns, path))
+    }
+    found.sort_by { x, y => if x.0 > y.0 { Ordering.Less } else if x.0 < y.0 { Ordering.Greater } else { Ordering.Equal } }
+    let out = Vec.new<str>()
+    for i in 0..found.len() { out.push(found[i].1.clone()) }
+    out
+}
+
+/// Whether the text `want` stands anywhere in the raw save, in either letter case: most saves can be
+/// passed over without reading every object in them.
+priv fn may_hold(data: [u8], want: str) -> bool {
+    if parse_creature_id(want) is .Some(id) {
+        let b = std.bytes.Bytes.with_capacity(4u64)
+        b.push_u32_le(id.0)
+        return std.bytes.find(data, 0u64, data.len(), b.view_of()) < data.len()
+    }
+    let low = ascii_lower_str(want)
+    if low.is_empty() || data.len() < low.len() { return false }
+    let first = low.byte(0u64)
+    let upper = if first >= 97u8 && first <= 122u8 { first - 32u8 } else { first }
+    let at = 0u64
+    let last = data.len() - low.len()
+    while at <= last {
+        at = std.bytes.find_byte2(data, at, data.len(), first, upper)
+        if at > last { return false }
+        let same = for i in 1..low.len() { if ascii_lower_byte(data[at + i]) != low.byte(i) { break false } } else { true }
+        if same { return true }
+        at += 1u64
+    }
+    false
+}
+
+priv fn parse_file(path: str, data: Vec<u8>) -> ArkSave fails { RestoreError } {
+    parse_ark_save(data.view_of()) catch { SaveError { detail } => give_up<ArkSave>("$path: $detail")? }
+}
+
+/// Every creature called that, each with the newest save that still has it.
+priv fn look_through(files: Vec<str>, want: str) -> Vec<Candidate> needs { std.sys.Fs } fails { RestoreError } {
+    let out = Vec.new<Candidate>()
+    for f in 0..files.len() {
+        let data = read_save_file(files[f])?
+        if !may_hold(data.view_of(), want) { continue }
+        let found = find_creatures(parse_file(files[f], data)?, want)
+        for c in 0..found.len() {
+            let known = for k in 0..out.len() {
+                if out[k].sheet.id1 == found[c].id1 && out[k].sheet.id2 == found[c].id2 { break Option.Some(k) }
+            } else { Option.None }
+            if known is .Some(k) {
+                out[k].older += 1u64
+            } else {
+                out.push(Candidate { sheet: found[c].clone(), file: files[f].clone(), older: 0u64 })
+            }
+        }
+    }
+    out
+}
+
+/// Where a stored copy of the creature is kept, if one is. Bringing it back would make two.
+priv fn stored_copy(dir: str, id1: u32, id2: u32, depth: u64) -> Option<str> needs { std.sys.Fs } fails { RestoreError } {
+    let entries = std.sys.Fs.list(dir) catch { std.sys.IoError { .. } => give_up<Vec<std.sys.DirEntry>>("cannot list $dir")? }
+    for i in 0..entries.len() {
+        // Dino Books moves a record here once its creature is out again.
+        if entries[i].name == "released" { continue }
+        let path = std.path.join(dir, entries[i].name)
+        if entries[i].kind == .Dir {
+            if depth < 6u64 {
+                if stored_copy(path, id1, id2, depth + 1u64)? is .Some(p) { return .Some(p) }
+            }
+            continue
+        }
+        if entries[i].kind != .File { continue }
+        let data = std.sys.Fs.read(path) catch { std.sys.IoError { .. } => give_up<Vec<u8>>("cannot read $path")? }
+        if holds_stored_copy(data.view_of(), id1, id2) { return .Some(path) }
+    }
+    .None
+}
+
+/// The request the live library reads: lines of text, an empty line, then the record.
+pub fn restore_request(id: str, sheet: CreatureSheet, saved_at: f32, r: RestoreRecord) -> Vec<u8> {
+    let b = std.bytes.Bytes.with_capacity(r.bytes.len() + 1024u64)
+    b.push_str("$REQUEST_FORM\nid $id\nkind creature\nclass ${r.class_name}\nname ${r.name}\n")
+    b.push_str("creature ${sheet.id1} ${sheet.id2}\nteam ${sheet.team}\nsaved_at_bits ${saved_at.to_bits()}\nclocks")
+    for i in 0..r.clocks.len() { b.push_str(" ${r.clocks[i]}") }
+    b.push_str("\nlength ${r.bytes.len()}\n\n")
+    b.push_bytes(r.bytes.view_of())
+    std.bytes.Bytes.into_vec(move b)
+}
+
+priv fn ask_map(dir: str, id: str, request: Vec<u8>) -> str needs { std.sys.Fs, std.sys.Clock } fails { RestoreError } {
+    let req = std.path.join(dir, REQUEST_FILE)
+    let res = std.path.join(dir, ANSWER_FILE)
+    std.sys.Fs.write_atomic(req, request.view_of()) catch { std.sys.IoError { .. } => give_up<()>("cannot write $req")? }
+    let waited = 0u64
+    while waited < ANSWER_WAIT_MS {
+        std.sys.Clock.sleep(std.time.Duration { ns: 100_000_000i64 })
+        waited += 100u64
+        let text = std.sys.Fs.read_text(res) catch { _ => continue }
+        if text.starts_with("id $id\n") { return text[(id.len() + 4u64)..text.len()].clone() }
+    }
+    // An unread request must not run later, when nobody is waiting for it.
+    let unread = (try std.sys.Fs.remove(req)).is_ok()
+    if unread { give_up<()>("the map did not take the request: is it running, with the restore module loaded? Nothing was changed.")? }
+    fail RestoreError { msg: "the map took the request but has not answered; look in the game before trying again" }
+}
+
+fn say(s: str) needs { std.sys.Stdio } {
+    let _ = try std.sys.Stdio.write_out(std.bytes.of_str("$s\n"))
+}
+
+priv fn restore(args: Vec<str>) needs { std.sys.Fs, std.sys.Stdio, std.sys.Clock } fails { RestoreError } {
+    let a = read_restore_args(args)?
+    let files = if a.from.is_empty() { save_files(a.saves, a.map)? } else {
+        let one = Vec.new<str>()
+        one.push(a.from.clone())
+        one
+    }
+    if files.is_empty() { give_up<()>("no saves of ${a.map} in ${a.saves}")? }
+    let found = look_through(files, a.what)?
+    if found.is_empty() { give_up<()>("no tamed creature called \"${a.what}\" in ${files.len()} save(s)")? }
+    for i in 0..found.len() {
+        let c = found[i]
+        say(c.sheet.describe())
+        let when = std.sys.Fs.stat(c.file) catch { std.sys.IoError { .. } => give_up<std.sys.Stat>("cannot read ${c.file}")? }
+        say("    last seen in ${c.file}, written ${std.time.format_rfc3339(when.modified)}, and in ${c.older} older save(s)")
+    }
+    if a.list_only { return }
+    if found.len() > 1u64 { give_up<()>("${found.len()} creatures match; run it again with the id of the one you want")? }
+
+    let c = found[0]
+    let save = parse_file(c.file, read_save_file(c.file)?)?
+    let seed = (std.sys.Clock.wall().ns / 1_000_000_000i64).to_u64() % 1_000_000u64
+    let record = restore_record(save, c.sheet.object, (FIRST_ITEM_NUMBER + seed * 1000u64).to_u32()) catch {
+        SaveError { detail } => give_up<RestoreRecord>("this creature cannot be brought back whole: $detail")?
+    }
+    say("carrying ${record.components} component(s), ${record.items} item(s), ${record.clocks.len()} time(s), ${record.bytes.len()} bytes")
+    for i in 0..record.severed.len() { say("  link left empty, it is not part of the creature: ${record.severed[i]}") }
+    let id = "${c.sheet.id1}-${c.sheet.id2}-$seed"
+    let request = restore_request(id, c.sheet, save.game_time, record)
+    if !a.dump.is_empty() {
+        std.sys.Fs.write_atomic(a.dump, request.view_of()) catch { std.sys.IoError { .. } => give_up<()>("cannot write ${a.dump}")? }
+        say("wrote the request to ${a.dump}; the map was not asked")
+        return
+    }
+
+    if a.map_dir.is_empty() || a.saves.is_empty() || a.map.is_empty() || a.cluster.is_empty() { give_up<()>("--map, --map-dir, --saves and --cluster are needed to bring it back")? }
+    let current = save_files(a.saves, a.map)?
+    if current.is_empty() { give_up<()>("no saves of ${a.map} in ${a.saves}")? }
+    let newest = read_save_file(current[0])?
+    if holds_stored_copy(newest.view_of(), c.sheet.id1, c.sheet.id2) { give_up<()>("refused: it is stored in a cryopod on the map, so this would make a second one")? }
+    if stored_copy(a.cluster, c.sheet.id1, c.sheet.id2, 0u64)? is .Some(p) { give_up<()>("refused: it is stored in $p, so this would make a second one")? }
+
+    let answer = ask_map(a.map_dir, id, request)?
+    if !answer.starts_with("ok\n") { give_up<()>("the map refused: $answer")? }
+    say(answer[3u64..answer.len()])
+}
+
+/// The whole command; the exit status is 0 when the creature is back or was only listed.
+pub fn restore_command(args: Vec<str>) -> u8 needs { std.sys.Fs, std.sys.Stdio, std.sys.Clock } {
+    if args.is_empty() || args[0] != "creature" {
+        std.sys.Stdio.eprintln(RESTORE_USAGE)
+        return 2u8
+    }
+    try { restore(args.slice(1u64, args.len()))? } catch {
+        RestoreError { msg } => {
+            std.sys.Stdio.eprintln(msg)
+            return 1u8
+        }
+    }
+    0u8
+}

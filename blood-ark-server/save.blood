@@ -355,9 +355,9 @@ pub struct SavedDino {
 
 /// Bounds-checked little-endian binary reader cursor.
 @derive(Copy)
-priv struct SaveReader {
-    priv pos: u64
-    priv end: u64
+struct SaveReader {
+    pos: u64
+    end: u64
 }
 
 fn SaveReader.new(len: u64) -> SaveReader {
@@ -476,7 +476,7 @@ priv fn write_i16_le(mut b: std.bytes.Bytes, v: i16) {
     b.push_u16_le(v.to_u16())
 }
 
-priv fn write_i32_le(mut b: std.bytes.Bytes, v: i32) {
+fn write_i32_le(mut b: std.bytes.Bytes, v: i32) {
     b.push_u32_le(v.to_u32())
 }
 
@@ -491,12 +491,12 @@ priv fn write_guid_le(mut b: std.bytes.Bytes, g: Guid) {
     b.push_u32_le(g.d)
 }
 
-priv fn write_name_le(mut b: std.bytes.Bytes, n: NameRef) {
+fn write_name_le(mut b: std.bytes.Bytes, n: NameRef) {
     write_i32_le(mut b, n.index)
     write_i32_le(mut b, n.instance)
 }
 
-priv fn write_ark_str_le(mut b: std.bytes.Bytes, s: ArkStr) {
+fn write_ark_str_le(mut b: std.bytes.Bytes, s: ArkStr) {
     match s {
         .Empty => write_i32_le(mut b, 0i32)
         .Narrow { bytes } => {
@@ -880,6 +880,15 @@ pub fn decode_struct_array(save: ArkSave, value: Vec<u8>) -> Vec<Vec<SavePropert
     out
 }
 
+/// The fields of a `StructProperty` that is saved as a tagged list up to "None".
+/// @derived ShooterGameServer.pdb UStructProperty::SerializeItem over UStruct::SerializeTaggedProperties
+pub fn decode_struct(save: ArkSave, value: Vec<u8>) -> Vec<SaveProperty> fails { SaveError } {
+    let r = SaveReader.new(value.len())
+    let out = read_tagged_properties(mut r, value.view_of(), save.names, build_tag_kind_table(save.names))?
+    if r.remaining() != 0u64 { fail serr("${r.remaining()} bytes follow the last field") }
+    out
+}
+
 /// @derived ShooterGameServer.pdb UStrProperty::SerializeItem (a count, then each FString)
 pub fn decode_string_array(value: Vec<u8>) -> Vec<str> fails { SaveError } {
     let r = SaveReader.new(value.len())
@@ -889,7 +898,7 @@ pub fn decode_string_array(value: Vec<u8>) -> Vec<str> fails { SaveError } {
     out
 }
 
-priv fn write_tagged_properties(mut b: std.bytes.Bytes, props: Vec<SaveProperty>, end_name: NameRef) {
+fn write_tagged_properties(mut b: std.bytes.Bytes, props: Vec<SaveProperty>, end_name: NameRef) {
     for i in 0..props.len() {
         let p = props[i]
         write_name_le(mut b, p.name)
@@ -1136,7 +1145,7 @@ pub fn decode_property(save: ArkSave, p: SaveProperty) -> PropValue {
     .Raw { byte_len: v.len() }
 }
 
-priv fn find_prop_value(save: ArkSave, obj: SaveObject, prop_name: str) -> Option<PropValue> {
+fn find_prop_value(save: ArkSave, obj: SaveObject, prop_name: str) -> Option<PropValue> {
     for i in 0..obj.properties.len() {
         let p = obj.properties[i]
         if save.name_is(p.name, prop_name) {
@@ -1146,7 +1155,7 @@ priv fn find_prop_value(save: ArkSave, obj: SaveObject, prop_name: str) -> Optio
     .None
 }
 
-priv fn prop_as_i64(v: Option<PropValue>) -> Option<i64> {
+fn prop_as_i64(v: Option<PropValue>) -> Option<i64> {
     match v {
         .Some(.Int { v: x }) => .Some(x)
         .Some(.UInt { v: u }) => .Some(u.to_i64())
@@ -1154,14 +1163,14 @@ priv fn prop_as_i64(v: Option<PropValue>) -> Option<i64> {
     }
 }
 
-priv fn prop_as_f32(v: Option<PropValue>) -> Option<f32> {
+fn prop_as_f32(v: Option<PropValue>) -> Option<f32> {
     match v {
         .Some(.Float { v: x }) => .Some(x.to_f32())
         _ => .None
     }
 }
 
-priv fn prop_as_str(v: Option<PropValue>) -> str {
+fn prop_as_str(v: Option<PropValue>) -> str {
     match v {
         .Some(.Str { v: s }) => s.clone()
         .Some(.Name { v: s }) => s.clone()
@@ -1197,25 +1206,25 @@ pub fn extract_dinos(save: ArkSave) -> Vec<SavedDino> {
     out
 }
 
-priv fn make_fstring_bytes(s: str) -> Vec<u8> {
+fn make_fstring_bytes(s: str) -> Vec<u8> {
     let b = std.bytes.Bytes.with_capacity(s.len() + 5u64)
     write_ark_str_le(mut b, ArkStr.from_str(s))
     std.bytes.Bytes.into_vec(move b)
 }
 
-priv fn make_u32_bytes(v: u32) -> Vec<u8> {
+fn make_u32_bytes(v: u32) -> Vec<u8> {
     let b = std.bytes.Bytes.with_capacity(4u64)
     b.push_u32_le(v)
     std.bytes.Bytes.into_vec(move b)
 }
 
-priv fn make_i32_bytes(v: i32) -> Vec<u8> {
+fn make_i32_bytes(v: i32) -> Vec<u8> {
     let b = std.bytes.Bytes.with_capacity(4u64)
     write_i32_le(mut b, v)
     std.bytes.Bytes.into_vec(move b)
 }
 
-priv fn make_f32_bytes(v: f32) -> Vec<u8> {
+fn make_f32_bytes(v: f32) -> Vec<u8> {
     let b = std.bytes.Bytes.with_capacity(4u64)
     write_f32_le(mut b, v)
     std.bytes.Bytes.into_vec(move b)

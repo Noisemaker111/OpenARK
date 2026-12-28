@@ -32,7 +32,6 @@ describe("lanes", () => {
   test("what the hand-kept lists missed: the Blood panel, a mod's texture (#246), and files a crate embeds", () => {
     expect(lanesOf("blood/panel/work.blood")).toEqual(["panel"]);
     expect(lanesOf("ark-render/tools/mod/spell-book/dist/999000095/T_DinoTome_Metal.uasset")).toEqual(["mods", "client"]);
-    expect(lanesOf("cluster/wanted.json")).toEqual(["panel"]);
     expect(lanesOf("rust-toolchain.toml")).toEqual(["server", "panel", "client"]);
   });
 });

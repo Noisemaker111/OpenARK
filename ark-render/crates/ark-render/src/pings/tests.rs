@@ -183,9 +183,6 @@
                 cur_torpor: 0.0,
                 max_torpor: 0.0,
                 tameable: true,
-                cur_health: 0.0,
-                max_health: 0.0,
-                capture: None,
             })
         );
 
@@ -472,48 +469,21 @@
                 cur_torpor: 315.0,
                 max_torpor: 14_560.0,
                 tameable: true,
-                cur_health: 0.0,
-                max_health: 0.0,
-                capture: None,
             }),
             bounds: CreatureBounds { radius_uu: 180.0, half_height_uu: 220.0 },
         };
         let mut list = DrawList::new(1920.0, 1080.0);
         let cfg = crate::map::settings::PingSettings::default();
         let bracket = project_creature_bracket(rp.active.ping.pos, rp.bounds, &vp, 1920.0, 1080.0).unwrap();
-        let drawn = draw_render_pings_to_list(&mut list, &[rp], &vp, Some([0.0, 0.0, 0.0]), &cfg, &[]);
+        let drawn = draw_render_pings_to_list(&mut list, &[rp], &vp, Some([0.0, 0.0, 0.0]), &cfg);
         assert_eq!(drawn.len(), 1);
         let line_count = list.cmds.iter().filter(|c| matches!(c, DrawCmd::Line { .. })).count();
         assert_eq!(line_count, 16, "4 corner brackets = 8 shadow lines + 8 crisp accent lines");
-        assert!(
-            list.cmds.iter().any(|c| matches!(c, DrawCmd::Text { text, .. } if text == "Rex  Lv 145")),
-            "creature title must be drawn in taming card"
-        );
-        assert!(
-            list.cmds.iter().any(|c| matches!(c, DrawCmd::Text { text, .. } if text == "F")),
-            "female sex badge must be drawn"
-        );
-        // Live remaining tranq shots (14245 torpor left): 159 bow, 91 crossbow, 65 longneck, each
-        // after its weapon's icon.
-        for n in ["159", "91", "65"] {
-            assert!(list.cmds.iter().any(|c| matches!(c, DrawCmd::Text { text, .. } if text == n)), "shot count {n} drawn");
-        }
-        for icon in [ArkUiTex::ItemBow, ArkUiTex::ItemCrossbow, ArkUiTex::ItemLongneck] {
-            assert!(list.cmds.iter().any(|c| matches!(c, DrawCmd::TexturedQuad { tex, .. } if tex.ark_tex() == Some(icon))), "{icon:?} drawn");
-        }
-        for cmd in &list.cmds {
-            if let DrawCmd::Rect { x, y, w, h, .. } = cmd {
-                let outside_right = *x >= bracket.cx + bracket.half_w;
-                let outside_above = *y + *h <= bracket.cy - bracket.half_h;
-                assert!(
-                    outside_right || outside_above,
-                    "taming card rect ({x},{y},{w}x{h}) must NEVER overlap dino bracket"
-                );
-            }
-            if let DrawCmd::TexturedQuad { tex, .. } | DrawCmd::NineSlice { tex, .. } | DrawCmd::Triangle { tex, .. } = cmd {
-                assert_ne!(tex.ark_tex(), Some(ArkUiTex::CircleGlow), "CircleGlow must NEVER be emitted");
-            }
-        }
+        // Brackets, who pinged and how far: nothing about the creature itself.
+        let said: Vec<&str> = list.cmds.iter().filter_map(|c| if let DrawCmd::Text { text, .. } = c { Some(text.as_str()) } else { None }).collect();
+        assert!(said.iter().any(|t| t.starts_with("Jon")) && !said.iter().any(|t| t.contains("Rex")), "{said:?}");
+        assert!(bracket.half_w > 0.0);
+        assert!(!list.cmds.iter().any(|c| matches!(c, DrawCmd::TexturedQuad { tex, .. } if tex.ark_tex() == Some(ArkUiTex::CircleGlow))), "CircleGlow must NEVER be emitted");
     }
 
     #[test]
@@ -562,11 +532,6 @@
         assert_eq!(alpha_tag.max_torpor, 0.0);
         assert!(!alpha_tag.tameable);
 
-        // Layout shifts card neatly above bracket when near the right viewport edge.
-        let near_right = CreatureBracket { cx: 1860.0, cy: 500.0, half_w: 30.0, half_h: 40.0 };
-        let (ax, ay) = layout_taming_card(near_right, 220.0, 44.0, 1920.0, 1080.0);
-        assert!(ax + 220.0 <= 1908.5);
-        assert!(ay + 44.0 <= near_right.cy - near_right.half_h);
     }
 
     #[test]
@@ -614,8 +579,7 @@
     }
 
     #[test]
-    fn quick_middle_click_dino_ping_shows_knockout_panel_and_reaches_tribe_members() {
-        use crate::hud::ark_ui::ArkUiTex;
+    fn quick_middle_click_dino_ping_highlights_the_dino_for_tribe_members() {
         use crate::hud::draw_cmd::{DrawCmd, DrawList};
 
         // 1. Quick click resolves to Ping (both wheel ON and wheel OFF), never Waypoint.
@@ -651,7 +615,7 @@
         assert_eq!(tag.max_torpor, 14_560.0);
         assert!(tag.tameable);
 
-        // 4. Receiver renders the ping: brackets + knockout panel (bow 162, crossbow 93, longneck 66 at 0 torpor).
+        // 4. Receiver renders the ping: brackets and who pinged, nothing about the dino.
         let vp = [
             [0.0, 0.0, 0.0, 1.0],
             [1.0, 0.0, 0.0, 0.0],
@@ -670,21 +634,12 @@
             &vp,
             Some([0.0, 0.0, 0.0]),
             &crate::map::settings::PingSettings::default(),
-            &[],
         );
         assert_eq!(drawn.len(), 1);
-        for text in ["Rex  Lv 145", "F", "HOSTILE", "162", "93", "66"] {
-            assert!(
-                list.cmds.iter().any(|c| matches!(c, DrawCmd::Text { text: t, .. } if t == text)),
-                "tribe member knockout panel must display '{text}'"
-            );
-        }
-        for icon in [ArkUiTex::ItemBow, ArkUiTex::ItemCrossbow, ArkUiTex::ItemLongneck] {
-            assert!(
-                list.cmds.iter().any(|c| matches!(c, DrawCmd::TexturedQuad { tex, .. } if tex.ark_tex() == Some(icon))),
-                "tribe member knockout panel must draw {icon:?}"
-            );
-        }
+        // A tribe mate's ping only highlights the dino: nothing about it is written beside it.
+        let said: Vec<&str> = list.cmds.iter().filter_map(|c| if let DrawCmd::Text { text, .. } = c { Some(text.as_str()) } else { None }).collect();
+        assert!(said.iter().all(|t| !t.contains("Rex") && !t.contains("HOSTILE")), "{said:?}");
+        assert!(!list.cmds.iter().any(|c| matches!(c, DrawCmd::TexturedQuad { .. })), "no panel icons");
 
         // 5. Plain ground quick-click ping encodes & decodes cleanly without creature metadata.
         let ground_cmd = encode_send_cmd([1200.0, -3400.0, 50.0], "FFB020", 20);
@@ -838,15 +793,10 @@
             &vp,
             Some([0.0, 0.0, 0.0]),
             &crate::map::settings::PingSettings::default(),
-            &[],
         );
         assert_eq!(drawn.len(), MAX_VISIBLE_PINGS);
         let lowered = lower(&list, |_| true);
         let tris_batches = lowered.iter().filter(|l| matches!(l, Lowered::Tris { .. })).count();
         assert_eq!(tris_batches, 1, "all 32 ground pings must batch into 1 single FCanvas Tris draw call (got {tris_batches})");
 
-        assert!(should_show_full_card(0, 3, 500.0));
-        assert!(should_show_full_card(2, 10, 500.0));
-        assert!(should_show_full_card(9, 10, 80.0));
-        assert!(!should_show_full_card(5, 10, 250.0));
     }

@@ -4,11 +4,12 @@
 //! so the page shows the glyph it falls back to. `OPENARK_SPELL_DINO=<n>` turns to the n-th sample dino.
 
 use crate::color::Color;
-use crate::draw_cmd::{DrawCmd, DrawList, TextAlign, TextStyle, TextureRef};
+use crate::draw_cmd::{BlendMode, DrawCmd, DrawList, TextAlign, TextStyle, TextureRef, TriVert};
 use crate::geom::FontKind;
 use crate::preview::ark;
 use crate::spell_book::glyph_draw::GroundPreviewProjector;
 use crate::spell_book::rune::{DEFAULT_STAGE_LEVELS, Rune, draw_rune};
+use crate::spell_book::motes::{MoteStage, Motes, draw_motes};
 use crate::spell_book::{BookModel, glyph_spec_for, pages, sample_book};
 use ark_mesh_preview::content::Content;
 use ark_mesh_preview::material::COLORS;
@@ -124,7 +125,9 @@ fn book_model(tier: u8) -> BookModel {
     let mut m = sample_book();
     m.book_tier = tier;
     m.max_capacity = if tier == 3 { 7 } else { 5 };
+    let said = ark_contracts::dino_books::lines(tier, &crate::spell_book::sample_facts());
     for e in &mut m.entries {
+        e.lines.clone_from(&said);
         for s in e.color_regions.iter_mut().flatten() {
             s.color = swatch_color(s.id);
         }
@@ -197,7 +200,7 @@ pub fn empty_scene(list: &mut DrawList) {
 fn strip(list: &mut DrawList, m: &BookModel, acts: [(&str, BookAct); 4]) {
     let (w, h) = (list.clip_x * 0.5, list.clip_y * 0.5);
     for (i, (label, act)) in acts.into_iter().enumerate() {
-        let (x, y) = ((i % 2) as f32 * w, (i / 2) as f32 * h);
+        let (x, y) = ((i % 3) as f32 * w, (i / 3) as f32 * h);
         let mut frame = DrawList::new(list.clip_x, list.clip_y);
         let mut model = m.clone();
         model.anim_time_s += i as f32;
@@ -230,6 +233,57 @@ pub fn turn_scene(list: &mut DrawList) {
     let mut m = book_model(1);
     m.selected = 1;
     strip(list, &m, [("turn 0.15", at(0.15)), ("turn 0.40", at(0.4)), ("turn 0.70", at(0.7)), ("flat", at(1.0))]);
+}
+
+/// The script round a dino being learned, early to finished, seen from 7 m. The dark egg stands in
+/// for the creature's body and hides what passes behind it, as the game's trace does.
+pub fn learning_scene(list: &mut DrawList) {
+    const EYE: [f32; 3] = [0.0, 0.0, 200.0];
+    const BODY: [f32; 3] = [700.0, 0.0, 130.0];
+    const RADIUS: f32 = 110.0;
+    const HALF: f32 = 130.0;
+    let (w, h) = (list.clip_x / 3.0, list.clip_y * 0.5);
+    let stages = [
+        ("progress 10%", MoteStage::Learn { progress: 0.1, height_uu: HALF }, 0.6),
+        ("progress 50%", MoteStage::Learn { progress: 0.5, height_uu: HALF }, 3.0),
+        ("progress 95%", MoteStage::Learn { progress: 0.95, height_uu: HALF }, 5.7),
+        ("learned", MoteStage::Learned { height_uu: HALF }, 0.55),
+        ("pinged with the book", MoteStage::Scan { progress: 0.45, height_uu: HALF }, 0.7),
+        ("ping read", MoteStage::Scan { progress: 0.9, height_uu: HALF }, 1.45),
+    ];
+    let behind = |p: [f32; 3]| {
+        // Where the ray from the eye first meets the body, as a share of the way to `p`.
+        let o: [f32; 3] = core::array::from_fn(|i| (EYE[i] - BODY[i]) / [RADIUS, RADIUS, HALF][i]);
+        let d: [f32; 3] = core::array::from_fn(|i| (p[i] - EYE[i]) / [RADIUS, RADIUS, HALF][i]);
+        let dot = |a: [f32; 3], b: [f32; 3]| a[0] * b[0] + a[1] * b[1] + a[2] * b[2];
+        let (a, b, c) = (dot(d, d), 2.0 * dot(o, d), dot(o, o) - 1.0);
+        let root = b * b - 4.0 * a * c;
+        root > 0.0 && (-b - root.sqrt()) / (2.0 * a) < 0.99
+    };
+    for (i, (label, stage, time_s)) in stages.into_iter().enumerate() {
+        let (x, y) = ((i % 3) as f32 * w, (i / 3) as f32 * h);
+        let mut frame = DrawList::new(w, h);
+        // Screen right is +Y and up is +Z, for a 90 degree eye looking along +X.
+        let aspect = w / h;
+        let vp = [[0.0, 0.0, 0.0, 1.0], [1.0, 0.0, 0.0, 0.0], [0.0, aspect, 0.0, 0.0], [0.0, -EYE[2] * aspect, 0.0, 0.0]];
+        let egg: Vec<[TriVert; 3]> = (0..48)
+            .map(|k| {
+                let rim = |k: usize| {
+                    let a = k as f32 / 48.0 * std::f32::consts::TAU;
+                    let at = [w * 0.5 + a.cos() * RADIUS / BODY[0] * w * 0.5, h * 0.5 - (BODY[2] - EYE[2] + a.sin() * HALF) / BODY[0] * w * 0.5];
+                    TriVert::new(at[0], at[1], 0.0, 0.0, Color::hex(0x1C3038, 1.0))
+                };
+                let mid = TriVert::new(w * 0.5, h * 0.5 - (BODY[2] - EYE[2]) / BODY[0] * w * 0.5, 0.0, 0.0, Color::hex(0x35525C, 1.0));
+                [mid, rim(k), rim(k + 1)]
+            })
+            .collect();
+        frame.cmds.push(DrawCmd::Triangle { tex: TextureRef::White, blend: BlendMode::Translucent, tris: egg });
+        let motes = Motes { stage, pos: BODY, radius_uu: RADIUS * 1.5, color: [0.45, 0.8, 1.0], seed: 7, time_s };
+        draw_motes(&mut frame, &motes, vp, &|p| !behind(p));
+        pages::transform(&mut frame, |px, py| (x + px, y + py));
+        list.cmds.extend(frame.cmds);
+        list.draw_styled_text(x + 24.0, y + 28.0, label, TextStyle::HeaderGoBold, FontKind::Big, 1.0, Color::hex(0xFFFFFF, 1.0), TextAlign::Left, true);
+    }
 }
 
 /// One dino's rune at all five stages, and the shiny one, laid on the ground.
