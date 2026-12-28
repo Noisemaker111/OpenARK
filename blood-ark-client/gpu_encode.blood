@@ -249,7 +249,7 @@ priv fn ge_eye(u: [f32], width: u32, height: u32) -> GeEye {
 
 /// How much of the screen each instance of a slot covers, or less than nothing when the view cannot see it. Nothing farther from
 /// the eye than its map draws it is seen, nor does it cast a shadow.
-/// @derived ComputeLODForMeshes, FHierarchicalStaticMeshSceneProxy::GetDynamicMeshElements (ShooterGame.pdb)
+/// @derived ComputeLODForMeshes, FBoxSphereBounds::TransformBy, FHierarchicalStaticMeshSceneProxy::GetDynamicMeshElements (ShooterGame.pdb)
 priv fn ge_cover_instances(mut r: GpuRenderer, idx: u64, f: CFrustum, min_r: f32, eye: GeEye) {
     let n = r.meshes[idx].inst_count.to_u64()
     let lr = r.meshes[idx].local_radius

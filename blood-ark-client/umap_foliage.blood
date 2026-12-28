@@ -247,8 +247,8 @@ priv fn detail_level_drawable(lod: StaticMeshLod, mat_bboard: [bool]) -> bool {
 
 /// Streams real placed `StaticMeshActor`s and `HierarchicalInstancedStaticMeshComponent` trees/palms/rocks
 /// within `radius_uu` of `(center_ue_x, center_ue_y)` using **true GPU hardware instancing** (`mat4x3` 64B
-/// per instance, 1x vertex buffer per mesh!), real cooked multi-LOD StaticMesh selection (`lods[0/1/2]`),
-/// and 3x3 spatial clustering for tight camera & shadow frustum culling.
+/// per instance, 1x vertex buffer per mesh!), real cooked StaticMesh, every level of
+/// detail of it: which of them shows is chosen each frame, for the eye there is then.
 /// @derived ShooterGame.pdb UHierarchicalInstancedStaticMeshComponent::Serialize
 pub fn load_seekfree_umap_instanced_props(
     umap_path: str,
