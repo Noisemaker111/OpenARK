@@ -1,0 +1,299 @@
+/// The settings of every class the game has, read the way the game itself builds them: what the C++ constructor
+/// starts a value at, then what each Blueprint from the oldest parent down writes over it. Any setting is asked for by
+/// its own name; a class is read the first time something asks about it and kept.
+namespace blood_ark_server
+
+/// One value of a class. A reference to a class or object is the text `<package>.<name>`, or `<name>` for a native one.
+@derive(Eq, Show)
+pub enum Setting {
+    Flag { v: bool }
+    Number { v: f32 }
+    Whole { v: i32 }
+    Text { v: str }
+    List { items: Vec<Setting> }
+    Row { fields: Vec<(str, Setting)> }
+}
+
+/// Every value of one class that is not zero, empty or off.
+@derive(Eq, Show)
+pub struct ClassSettings {
+    /// The Blueprint's package, empty for a native class.
+    pub package: str
+    pub native: str
+    /// The class and all it descends from, lower case and without a Blueprint's `_C`.
+    pub line: Vec<str>
+    values: Map<str, Setting>
+}
+
+/// The classes read so far.
+pub struct ClassBook {
+    by_package: Map<str, u64>
+    pub classes: Vec<ClassSettings>
+}
+
+/// @derived ShooterGameServer.pdb UClass::GetDefaultObject: a class's default object is made when first asked for
+pub fn ClassBook.new() -> ClassBook { ClassBook { by_package: Map.new(), classes: Vec.new<ClassSettings>() } }
+
+/// The name one element of a fixed array is kept by; a plain value is element 0.
+fn setting_key(name: str, index: i32) -> str { if index == 0i32 { name.clone() } else { "$name[$index]" } }
+
+// ---- what the constructors set ----
+
+/// Reads one value of the constructor table from `at` on.
+priv fn native_value(text: str, mut at: u64) -> Setting {
+    if at >= text.len() { return .Text { v: "" } }
+    let c = text.byte(at)
+    if c == '{' {
+        at += 1u64
+        let fields = Vec.new<(str, Setting)>()
+        while at < text.len() && text.byte(at) != '}' {
+            let eq = text.find_from("=", at) catch { NotFound => { at = text.len(); break } }
+            let name = text[at..eq].clone()
+            at = eq + 1u64
+            fields.push((name, native_value(text, mut at)))
+            if at < text.len() && text.byte(at) == ',' { at += 1u64 }
+        }
+        at += 1u64
+        return .Row { fields: move fields }
+    }
+    if c == '[' {
+        at += 1u64
+        let items = Vec.new<Setting>()
+        while at < text.len() && text.byte(at) != ']' {
+            items.push(native_value(text, mut at))
+            if at < text.len() && text.byte(at) == ',' { at += 1u64 }
+        }
+        at += 1u64
+        return .List { items: move items }
+    }
+    if c == '"' {
+        let end = text.find_from("\"", at + 1u64) catch { NotFound => text.len() }
+        let word = text[at + 1u64..end].clone()
+        at = end + 1u64
+        return .Text { v: word }
+    }
+    let from = at
+    while at < text.len() && text.byte(at) != ',' && text.byte(at) != '}' && text.byte(at) != ']' { at += 1u64 }
+    let word = text[from..at].clone()
+    if word == "true" || word == "false" { return .Flag { v: word == "true" } }
+    if !word.contains(".") && !word.contains("e") {
+        let whole: Option<i64> = try { .Some(std.num.parse_i64(word)?) } catch { std.Malformed { .. } => .None, std.Overflow { .. } => .None }
+        if whole is .Some(n) { return .Whole { v: n.to_i32() } }
+    }
+    let number: Option<f64> = try { .Some(std.num.parse_f64(word)?) } catch { std.Malformed { .. } => .None }
+    if number is .Some(n) { .Number { v: n.to_f32() } } else { .Text { v: word } }
+}
+
+/// Puts a value over what the parent class has. A Blueprint writes only the fields of a struct it changes.
+/// @derived UE4.5 UStruct::SerializeTaggedProperties against the parent's default object
+priv fn ClassSettings.write(mut s: ClassSettings, key: str, move v: Setting) {
+    let old = s.values.lookup(key)
+    s.values.insert(key.clone(), if old is .Some(o) { laid_over(o, v) } else { v })
+}
+
+/// @derived UE4.5 UStructProperty::SerializeItem with the parent's struct as its defaults
+priv fn laid_over(old: Setting, new: Setting) -> Setting {
+    let .Row { fields: under } = old else { return new.clone() }
+    let .Row { fields: over } = new else { return new.clone() }
+    let out = under.clone()
+    for i in 0..over.len() {
+        let at: Option<u64> = for k in 0..out.len() { if out[k].0 == over[i].0 { break .Some(k) } } else { .None }
+        if at is .Some(k) { out[k] = (over[i].0.clone(), laid_over(under[k].1, over[i].1)) } else { out.push(over[i].clone()) }
+    }
+    .Row { fields: move out }
+}
+
+/// @derived ShooterGameServer.pdb each native class's constructor, its parent's first
+priv fn ClassSettings.add_native(mut s: ClassSettings, name: str) {
+    let line = Vec.new<(str, str)>()
+    let cur = name.clone()
+    while !cur.is_empty() {
+        let .Some((base, text)) = native_class(cur) else { break }
+        line.push((cur, text))
+        cur = base
+    }
+    for i in 0..line.len() { s.line.push(ascii_lower_str(line[i].0)) }
+    for i in 0..line.len() {
+        let rows = line[line.len() - 1u64 - i].1.lines()
+        for r in 0..rows.len() {
+            let row = rows[r]
+            let open = row.find("[") catch { NotFound => continue }
+            let close = row.find_from("] ", open) catch { NotFound => continue }
+            let value = row.find_from(" ", close + 2u64) catch { NotFound => continue }
+            let index = std.num.parse_i64(row[open + 1u64..close].clone()) catch { std.Malformed { .. } => 0i64, std.Overflow { .. } => 0i64 }
+            let at = value + 1u64
+            s.write(setting_key(row[0u64..open].clone(), index.to_i32()), native_value(row, mut at))
+        }
+    }
+}
+
+// ---- what the Blueprints set ----
+
+/// The class or object a cooked reference names.
+/// @derived UE4.5 FPackageIndex: below zero an import, above zero an export of the package itself
+priv fn cooked_reference(pkg: blood_ark_core.UassetPackage, package: str, index: i32) -> str {
+    if index > 0i32 {
+        let at = (index - 1i32).to_u64()
+        return if at < pkg.exports.len() { "$package.${pkg.name(pkg.exports[at].object_name)}" } else { "" }
+    }
+    let owner = import_package_path(pkg, index)
+    let name = import_object_name(pkg, index)
+    if owner.starts_with("/Script/") || owner.is_empty() { name } else { "$owner.$name" }
+}
+
+/// @derived UE4.5 FPropertyTag and each UProperty::SerializeItem
+priv fn cooked_setting(pkg: blood_ark_core.UassetPackage, package: str, tag: blood_ark_core.PropertyTagExtra, value: blood_ark_core.PropertyValue) -> Setting {
+    match value {
+        .Bool => .Flag { v: if tag is .Bool { value: on } { on != 0u8 } else { false } }
+        .BoolItem { v } => .Flag { v: v != 0u8 }
+        .Byte { v } => .Whole { v: v.to_i32() }
+        .Enum { v } => .Text { v: enum_word(pkg.name(v)) }
+        .I8 { v } => .Whole { v: v.to_i32() }
+        .I16 { v } => .Whole { v: v.to_i32() }
+        .I32 { v } => .Whole { v }
+        .I64 { v } => .Whole { v: v.to_i32() }
+        .U16 { v } => .Whole { v: v.to_i32() }
+        .U32 { v } => .Whole { v: v.to_i32() }
+        .U64 { v } => .Whole { v: v.to_i32() }
+        .F32Bits { bits } => .Number { v: std.f32.from_bits(bits) }
+        .F64Bits { bits } => .Number { v: f64.from_bits(bits).to_f32() }
+        .Name { v } => .Text { v: pkg.name(v) }
+        .Str { v } => .Text { v: v.to_string_lossy() }
+        .Object { index } => .Text { v: cooked_reference(pkg, package, index) }
+        .Asset { path } => .Text { v: path.to_string_lossy() }
+        .Struct { props } => {
+            let fields = Vec.with_capacity<(str, Setting)>(props.props.len())
+            for i in 0..props.props.len() {
+                let p = props.props[i]
+                fields.push((setting_key(pkg.name(p.name), p.array_index), cooked_setting(pkg, package, p.tag, p.value)))
+            }
+            .Row { fields: move fields }
+        }
+        .Array { items } => {
+            let out = Vec.with_capacity<Setting>(items.len())
+            for i in 0..items.len() { out.push(cooked_setting(pkg, package, .None, items[i])) }
+            .List { items: move out }
+        }
+        .Binary { bytes } => {
+            // A struct written whole, such as a vector: its numbers in order.
+            let out = Vec.new<Setting>()
+            if bytes.len() % 4u64 == 0u64 {
+                for i in 0..bytes.len() / 4u64 { out.push(.Number { v: std.f32.from_bits(std.bytes.load_u32_le(bytes.view_of(), i * 4u64)) }) }
+            }
+            .List { items: move out }
+        }
+        _ => .Text { v: "" }
+    }
+}
+
+/// `Weapon` of `EPrimalItemType::Weapon`.
+fn enum_word(name: str) -> str {
+    let at = name.find("::") catch { NotFound => return name.clone() }
+    name[at + 2u64..name.len()].clone()
+}
+
+/// Reads the class in `package`: the native class under it first, then each Blueprint from the oldest on.
+/// @derived UE4.5 UBlueprintGeneratedClass class default object inheritance; ShooterGameServer.pdb UObject constructors
+fn read_class_settings(roots: ArkMapRoots, package: str) -> ClassSettings needs { std.sys.Fs } {
+    let s = ClassSettings { package: package.clone(), native: "", line: Vec.new<str>(), values: Map.new() }
+    let links = blueprint_line(roots, package)
+    for i in 0..links.len() { s.line.push(ascii_lower_str(links[i])) }
+    s.native = native_class_of(roots, package)
+    s.add_native(s.native.clone())
+    for k in 0..links.len() {
+        let from = links[links.len() - 1u64 - k]
+        let .Some(class) = read_cooked_class(roots, from) else { continue }
+        let .Some(props) = class.defaults else { continue }
+        for i in 0..props.props.len() {
+            let p = props.props[i]
+            s.write(setting_key(class.pkg.name(p.name), p.array_index), cooked_setting(class.pkg, from, p.tag, p.value))
+        }
+    }
+    s
+}
+
+/// The place in the book of the class in `package`, read now if nothing asked before.
+/// @derived ShooterGameServer.pdb UClass::GetDefaultObject (a class is loaded once)
+fn ClassBook.find(mut b: ClassBook, roots: ArkMapRoots, package: str) -> u64 needs { std.sys.Fs } {
+    let key = ascii_lower_str(package)
+    if b.by_package.lookup(key) is .Some(i) { return i }
+    let i = b.classes.len()
+    b.classes.push(read_class_settings(roots, package))
+    b.by_package.insert(key, i)
+    i
+}
+
+// ---- asking ----
+
+/// What the class has of a setting; nothing is what the game's cleared memory holds: off, zero or empty.
+/// @derived UE4.5 StaticAllocateObject clears an object before its constructor runs
+fn ClassSettings.value(s: ClassSettings, name: str) -> Option<view Setting> { s.values.get_view(name) }
+
+fn ClassSettings.on(s: ClassSettings, name: str) -> bool { if s.values.get_view(name) is .Some(v) { v.as_flag() } else { false } }
+fn ClassSettings.number(s: ClassSettings, name: str) -> f32 { if s.values.get_view(name) is .Some(v) { v.as_number() } else { 0.0f32 } }
+fn ClassSettings.whole(s: ClassSettings, name: str) -> i32 { if s.values.get_view(name) is .Some(v) { v.as_whole() } else { 0i32 } }
+fn ClassSettings.text(s: ClassSettings, name: str) -> str { if s.values.get_view(name) is .Some(v) { v.as_text() } else { "" } }
+fn ClassSettings.list(s: ClassSettings, name: str) -> Vec<Setting> { if s.values.get_view(name) is .Some(v) { v.as_list() } else { Vec.new<Setting>() } }
+
+/// Whether the class is, or descends from, the one `reference` names (`<package>.<class>`, or a native class's name).
+/// @derived UE4.5 UStruct::IsChildOf
+fn ClassSettings.is_a(s: ClassSettings, reference: str) -> bool {
+    !reference.is_empty() && s.line.contains(ascii_lower_str(package_of_class_path(reference)))
+}
+
+fn Setting.as_flag(v: Setting) -> bool { if v is .Flag { v: on } { on } else { false } }
+fn Setting.as_number(v: Setting) -> f32 { match v { .Number { v: n } => n, .Whole { v: n } => n.to_f32(), _ => 0.0f32 } }
+fn Setting.as_whole(v: Setting) -> i32 { match v { .Whole { v: n } => n, .Number { v: n } => n.to_i32(), _ => 0i32 } }
+fn Setting.as_text(v: Setting) -> str { if v is .Text { v: t } { t.clone() } else { "" } }
+fn Setting.as_list(v: Setting) -> Vec<Setting> { if v is .List { items } { items.clone() } else { Vec.new<Setting>() } }
+
+/// One field of a struct; an empty text when it was never written.
+fn Setting.field(v: Setting, name: str) -> Setting {
+    if v is .Row { fields } {
+        for i in 0..fields.len() { if fields[i].0 == name { return fields[i].1.clone() } }
+    }
+    .Text { v: "" }
+}
+
+/// A vector or rotation: three numbers, written whole by a Blueprint and by name by a constructor.
+/// @derived UE4.5 FVector and FRotator serialization
+fn ClassSettings.vector(s: ClassSettings, name: str) -> Vec3 {
+    let .Some(v) = s.values.get_view(name) else { return Vec3.zero() }
+    if v is .List { items } { return if items.len() == 3u64 { Vec3.new(items[0].as_number(), items[1].as_number(), items[2].as_number()) } else { Vec3.zero() } }
+    let turned = v.field("Pitch").as_number() != 0.0f32 || v.field("Yaw").as_number() != 0.0f32 || v.field("Roll").as_number() != 0.0f32
+    if turned { Vec3.new(v.field("Pitch").as_number(), v.field("Yaw").as_number(), v.field("Roll").as_number()) } else { Vec3.new(v.field("X").as_number(), v.field("Y").as_number(), v.field("Z").as_number()) }
+}
+
+/// The place in the book of the class of item `kind`, one past the catalog included.
+/// @derived ShooterGameServer.pdb UObject::GetClass of an item
+fn ArkServer.item_class(mut srv: ArkServer, kind: u16) -> u64 needs { std.sys.Fs } {
+    let package = package_of_class_path(srv.item_guids.class_path_of(kind))
+    srv.class_book.find(srv.dino_registry.roots, package)
+}
+
+@tag("game-files")
+test "a class has what its constructor sets, its parents' Blueprints change and its own has the last word on" {
+    provide { std.sys.Host } {
+        let roots = find_ark_content_roots("")
+        let book = ClassBook.new()
+        let meat = book.find(roots, "/Game/PrimalEarth/CoreBlueprints/Items/Consumables/PrimalItemConsumable_CookedMeat")
+        let c = book.classes[meat]
+        // The constructor's.
+        assert c.on("bAllowRepair") && c.number("DurabilityDecreaseMultiplier") == 1.0f32 && c.native == "PrimalItem"
+        // Its own, one a parent sets, and one nobody does.
+        assert read_cooked_class_i32(roots, c.package, "MaxItemQuantity") == .Some(c.whole("MaxItemQuantity")) && c.whole("MaxItemQuantity") > 1i32 && c.on("bConsumeItemOnUse") && !c.on("bPreventUseByHumans")
+        assert c.is_a("/Game/PrimalEarth/CoreBlueprints/Items/Consumables/BaseBPs/PrimalItemConsumableBase.PrimalItemConsumableBase_C") || c.line.len() > 2u64
+        assert book.find(roots, "/Game/PrimalEarth/CoreBlueprints/Items/Consumables/PrimalItemConsumable_CookedMeat") == meat
+    }
+}
+
+test "a struct keeps the fields a child class does not write" {
+    let s = ClassSettings { package: "", native: "", line: Vec.new<str>(), values: Map.new() }
+    s.add_native("PrimalItem")
+    let .Some(stat) = s.value("ItemStatInfos[2]") else { assert false; return }
+    assert stat.field("InitialValueConstant").as_number() == 100.0f32
+    s.write("ItemStatInfos[2]", .Row { fields: [("InitialValueConstant", Setting.Number { v: 40.0f32 })].to_vec() })
+    let .Some(now) = s.value("ItemStatInfos[2]") else { assert false; return }
+    assert now.field("InitialValueConstant").as_number() == 40.0f32 && now.field("TheRandomizerPower").as_number() == 0.5f32
+    assert s.whole("SlotIndex") == -1i32 && s.is_a("PrimalItem") && !s.is_a("PrimalStructure")
+}

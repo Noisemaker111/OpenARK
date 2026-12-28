@@ -1,0 +1,109 @@
+/// The one place an item's durability changes: how much of a change counts, how low it may go, what is told to whom, and
+/// what happens to a thing that breaks.
+namespace blood_ark_server
+
+/// `EPrimalItemMessage::Broken`.
+/// @derived ShooterGameServer.pdb EPrimalItemMessage::Broken
+const ITEM_MESSAGE_BROKEN: u8 = 0u8
+
+/// Adds to an item's durability, or takes from it when `change` is below nothing. False when there is no such item, or it
+/// has no durability.
+/// @derived ShooterGameServer.pdb UPrimalItem::AddItemDurability (0x007a8b10)
+fn ArkServer.wear_item(mut srv: ArkServer, owner: u64, id: ItemNetId, change: f32) -> bool needs { std.sys.Fs } {
+    if owner >= srv.inventories.len() || change == 0.0f32 { return false }
+    let .Some(at) = srv.inventories[owner].find_by_id(id) else { return false }
+    let it = srv.inventories[owner].items[at]
+    let s = srv.item_settings(it.kind)
+    // Without the game's files the change counts as it is and nothing special happens to what breaks.
+    let known = !s.native.is_empty()
+    if known && !s.on("bUseItemDurability") && !(s.on("bIsEgg") && !s.text("EggDinoClassToSpawn").is_empty()) { return false }
+    if change > 0.0f32 {
+        let full = srv.item_guids.full_durability(it.kind, it.roll)
+        if full <= it.durability { return false }
+        srv.inventories[owner].items[at].durability = std.f32.min(it.durability + change * (if known { s.number("DurabilityIncreaseMultiplier") } else { 1.0f32 }), full)
+        srv.tell_durability(owner, id)
+        return true
+    }
+    let lost = change * (if known { s.number("DurabilityDecreaseMultiplier") } else { 1.0f32 })
+    let left = std.f32.max(it.durability + lost, s.number("MinItemDurability"))
+    srv.inventories[owner].items[at].durability = left
+    // Paint runs out with the brush it is on, and that has the item shown anew.
+    let faded = left < s.number("ClearColorDurabilityThreshold") && dye_at(it.dyes, 0i32) != 0u32
+    if faded { srv.inventories[owner].items[at].dyes = with_dye(it.dyes, 0i32, 0u32) }
+    if left == it.durability { return true }
+    if faded {
+        if srv.peer_of(owner) is .Some(pi) { srv.worn_changed(pi, owner, id) }
+    } else { srv.tell_durability(owner, id) }
+    if left <= 0.0f32 && it.durability > 0.0f32 && !s.on("bPreventNativeItemBroken") { srv.item_broke(owner, id, s) }
+    true
+}
+
+/// A thing with nothing left: its owner is told, gets what it leaves behind, and it goes back to the bag, or is gone when
+/// its class says a broken one is. A skin worn on it comes off first.
+/// @derived ShooterGameServer.pdb UPrimalItem::AddItemDurability (0x007a8b10) ClientItemMessageNotification, BrokenGiveItemClass, bDestroyBrokenItem, ServerRemoveItemSkinOnly, UnequipWeapon
+priv fn ArkServer.item_broke(mut srv: ArkServer, owner: u64, id: ItemNetId, s: ClassSettings) needs { std.sys.Fs } {
+    let peer = srv.peer_of(owner)
+    if peer is .Some(pi) {
+        let _ = srv.send_inv_rpc(pi, "ClientItemMessageNotification", [id.to_prop_value(), .Byte { v: ITEM_MESSAGE_BROKEN }].to_vec())
+        let left_over = s.text("BrokenGiveItemClass")
+        if !left_over.is_empty() {
+            let kind = srv.load_item_class(after_last_dot(left_over))
+            if kind != ITEM_NONE { srv.grant_item(pi, owner, kind, 1u32, false) }
+        }
+    }
+    let .Some(at) = srv.inventories[owner].find_by_id(id) else { return }
+    let it = srv.inventories[owner].items[at]
+    if s.on("bDestroyBrokenItem") {
+        if it.skin != ITEM_NONE && peer is .Some(pi) { srv.take_off_worn(pi, owner, id, true, false) }
+        let was_held = srv.inventories[owner].equipped_item_id == .Some(id)
+        let inv = srv.inventories[owner].clone()
+        if was_held { inv.equipped_item_id = .None }
+        let _ = inv.remove_by_id(id, it.quantity)
+        srv.commit_inventory(.Actor { i: owner }, move inv, .None, false)
+        if was_held && peer is .Some(pi) { srv.equip_stock_weapon_kind(pi, ITEM_NONE, .None) }
+        return
+    }
+    if !it.equipped && srv.inventories[owner].equipped_item_id != .Some(id) { return }
+    let held = srv.inventories[owner].equipped_item_id == .Some(id)
+    srv.inventories[owner].items[at].equipped = false
+    if held { srv.inventories[owner].equipped_item_id = .None }
+    let .Some(pi) = peer else { return }
+    if held {
+        srv.resend_item(pi, owner, at)
+        srv.equip_stock_weapon_kind(pi, ITEM_NONE, .None)
+    } else { srv.move_worn(pi, owner, at) }
+}
+
+/// @derived ShooterGameServer.pdb UPrimalInventoryComponent::NotifyClientsItemStatus (0x0075cdf0) bOnlyUpdateDurability: ClientUpdateItemDurability
+fn ArkServer.tell_durability(mut srv: ArkServer, owner: u64, id: ItemNetId) {
+    let .Some(at) = srv.inventories[owner].find_by_id(id) else { return }
+    let left = srv.inventories[owner].items[at].durability
+    let guid = srv.inventories[owner].inv_guid
+    let told = srv.inventory_watchers(guid, srv.peer_of(owner))
+    for n in 0..told.len() { let _ = srv.send_pc_rpc(told[n], "ClientUpdateItemDurability", [RepPropValue.Object { v: guid }, id.to_prop_value(), .Float { v: left }].to_vec()) }
+}
+
+/// Wears down what loses durability just by being carried, a whole interval at a time.
+/// @derived ShooterGameServer.pdb UPrimalItem::InventoryRefreshCheckItem (0x007b2a50) bAutoDecreaseDurabilityOverTime, LastAutoDurabilityDecreaseTime, RoundToInt(TimeSince / AutoDurabilityDecreaseInterval)
+fn ArkServer.wear_with_time(mut srv: ArkServer, owner: u64) needs { std.sys.Fs } {
+    let now = srv.world_time_secs()
+    let due = Vec.new<(ItemNetId, f32)>()
+    for i in 0..srv.inventories[owner].items.len() {
+        let it = srv.inventories[owner].items[i]
+        if it.is_blueprint || it.is_engram { continue }
+        let c = srv.item_class(it.kind)
+        // What a class works out by its own script is not known here (`drain_cryopods` runs the one ARK has a clock for).
+        if !srv.class_book.classes[c].on("bAutoDecreaseDurabilityOverTime") || it.kind == ITEM_CRYOPOD { continue }
+        let every = srv.class_book.classes[c].number("AutoDurabilityDecreaseInterval")
+        let each = srv.class_book.classes[c].number("AutoDecreaseDurabilityAmountPerInterval")
+        let least = srv.class_book.classes[c].number("AutoDecreaseMinDurability")
+        if every <= 0.0f32 || it.durability <= least && each > 0.0f32 { continue }
+        let last = std.f64.max(srv.worn_at.lookup(it.id) ?? it.created, it.created)
+        let passed = (now - last).to_f32()
+        if passed <= every { if !srv.worn_at.contains(it.id) { srv.worn_at.insert(it.id, last) }; continue }
+        let times = std.f32.floor(passed / every + 0.5f32)
+        srv.worn_at.insert(it.id, last + (times * every).to_f64())
+        due.push((it.id, -std.f32.min(it.durability - least, each * times)))
+    }
+    for i in 0..due.len() { let _ = srv.wear_item(owner, due[i].0, due[i].1) }
+}
