@@ -405,13 +405,8 @@ pub fn Value.zero_default(v: Value) -> Value {
         .Interface { interface_class, .. } => .Interface { object: .None, interface_class: interface_class.clone() }
         .Delegate(_) => .Delegate(DelegateRef.empty())
         .MulticastDelegate(_) => .MulticastDelegate([])
-        .Struct { type_name, fields } => {
-            let out = Vec.with_capacity<StructFieldEntry>(fields.len())
-            for i in 0..fields.len() {
-                out.push(StructFieldEntry { name: fields[i].name.clone(), val: fields[i].val.zero_default() })
-            }
-            .Struct { type_name: type_name.clone(), fields: move out }
-        }
+        // One made anew: a field that is not told holds what the struct's own constructor puts there (`struct_start`).
+        .Struct { type_name, .. } => .Struct { type_name: type_name.clone(), fields: [] }
         .Array(_) => .Array([])
         .Map(_) => .Map([])
         .Set(_) => .Set([])
@@ -627,7 +622,8 @@ pub fn Value.get_struct_field(v: Value, field: str) -> Value {
             else if eq_ignore_ascii_case(field, "Scale3D") { .Vector(t.scale3d) }
             else { .None }
         }
-        .Struct { fields, .. } => find_struct_field(fields, field) ?? .None
+        // One nobody set still holds what the struct's own constructor put there.
+        .Struct { type_name, fields } => match find_struct_field(fields, field) { .Some(own) => own, .None => struct_start(ascii_lower(type_name), ascii_lower(field)) ?? .None }
         _ => .None
     }
 }

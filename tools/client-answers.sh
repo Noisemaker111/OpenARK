@@ -31,7 +31,7 @@ if [ "${1:-}" = ask ]; then
     cabextract -q -d "$placing/cabs" -F Feb2010_X3DAudio_x64.cab "$placing/package/redist.exe"
     cabextract -q -d "$placing/files" "$placing/cabs/Feb2010_X3DAudio_x64.cab" 2>/dev/null
   fi
-  [[ " ${*:-effects} " != *" effects "* ]] || bash tools/effect-files.sh
+  [[ ! " ${*:-effects} " =~ " "(effects|drawn)" " ]] || bash tools/effect-files.sh
   [[ ! " ${*:-poses} " =~ " "(poses|slots|spaces|graphs)" " ]] || bash tools/pose-files.sh
   # The libraries the game reads its recordings with, from the free server's package, and a maker of recordings to ask with.
   voices=$HOME/.cache/openark/vorbis
@@ -50,7 +50,7 @@ out=${TMPDIR:-/var/tmp}/client-answers-lists
 mkdir -p "$out"
 # With the effects among the questions ours is built to be fast.
 how=--dev
-if [[ "UParticleSystemComponent::TickComponent FFXSystem::SimulateGPUParticles" == *"${1:-}"* ]]; then
+if [[ "UParticleSystemComponent::TickComponent FFXSystem::SimulateGPUParticles FParticleSystemSceneProxy::GetDynamicMeshElements FParticleSystemSceneProxy::GatherSimpleLights" == *"${1:-}"* ]]; then
   how=--release && bash tools/effect-files.sh
   # The card's particles are moved by the shaders in the game's own file, which GitHub may not have: there the numbers count that
   # this checkout's code gave on a T3 box, and none once that code is another.

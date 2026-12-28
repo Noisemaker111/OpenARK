@@ -336,6 +336,8 @@ pub struct ParticleEmitter {
     pub detail: u8
     pub first_count: i32
     pub quality_scale: f32
+    /// @derived ShooterGame.pdb EEmitterRenderMode
+    pub render: u8
     pub lods: Vec<ParticleLod>
     /// Made when the graphics card moves its particles.
     pub card: Option<ParticleCard>
@@ -677,14 +679,14 @@ pub fn ParticleEffect.read(k: ParticleKinds, data: [u8], mut seed: u32) -> Parti
     for item in particle_items(props, "Emitters") {
         let at = particle_export(.Some(item.clone()))
         if at == 0u64 {
-            emitters.push(ParticleEmitter { name: "", detail: 0u8, first_count: 0i32, quality_scale: 0.0f32, lods: [], card: .None })
+            emitters.push(ParticleEmitter { name: "", detail: 0u8, first_count: 0i32, quality_scale: 0.0f32, render: 0u8, lods: [], card: .None })
             continue
         }
         let ep = file.props[at - 1u64].clone()
         let kind = "ParticleSpriteEmitter"
         let e = ParticleEmitter {
             name: particle_text(ep, "EmitterName"), detail: k.number(kind, ep, "DetailMode").to_u8(), first_count: k.number(kind, ep, "InitialAllocationCount").to_i32()
-            quality_scale: std.f32.min(std.f32.max(k.number(kind, ep, "QualityLevelSpawnRateScale"), 0.0f32), 1.0f32), lods: [], card: .None
+            quality_scale: std.f32.min(std.f32.max(k.number(kind, ep, "QualityLevelSpawnRateScale"), 0.0f32), 1.0f32), render: k.number(kind, ep, "EmitterRenderMode").to_u8(), lods: [], card: .None
         }
         for level in particle_items(ep, "LODLevels") {
             let lat = particle_export(.Some(level.clone()))
