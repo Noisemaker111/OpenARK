@@ -143,7 +143,7 @@ priv fn draw_no_servers(s: AppState, mut v: ui.View<Msg>) {
     } else if s.only_favorites {
         draw_empty(mut v, "No favorites yet", "Press the star on a server to keep it here and in the sidebar.")
     } else if s.only_recent {
-        draw_empty(mut v, "Nothing played yet", "Servers you join show up here.")
+        draw_empty(mut v, "Nothing played so far", "Servers you join show up here.")
     } else {
         draw_empty(mut v, "No server matches", "Change the search or a filter, or add the server by its address.")
     }
