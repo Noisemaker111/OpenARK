@@ -72,8 +72,9 @@ before the first question. A class needing constructor arguments that the asker 
 A direct answer header owns a name. Seeing it called from a different subject
 does not replace its direct questions. The server uses its own list with the same command and server in
 place of client. Use --filter for part of a name. Use --listed to recheck the whole player list, including
-functions with earlier answers. Successful questions run twice with different contents in unused registers
-and the stack area around the call. The inputs, effects and path through the function must be identical.
+functions with earlier answers. Successful questions run twice with different contents in unused registers, arithmetic flags
+and the stack area around the call. Each emulator caches its two initial CPU contexts. Heap and global
+writes are still tracked and rolled back separately on every call. The inputs, effects and path through the function must be identical.
 A difference means the frame was incomplete. It cannot be published. Add --program to search beyond the list and to include functions
 already covered by other sheets. Where several functions share an address, the receiver's type, base classes and embedded fields can
 identify the callee. A remaining ambiguity, an assertion in the game, a missing type or a value the emulator
@@ -136,6 +137,11 @@ remain unplaced. The frame names these objects, records the fields touched on ea
 each object's starting fields and clocks, and checks each for writes after dispatch. It uses the class-default
 flag to keep defaults out of the level. An unspecified world field fails the emulator input. This covers the
 standalone case with no streaming levels, network driver, active save load or package write. It does not exercise a loaded map.
+
+ARK also constructs the engine, game mode, user settings and timer manager. Its own world-context
+creation and assignment routines connect the engine to this world and game instance. On the client,
+a constructed viewport client points to that same world. The server has no viewport. The comparer tracks
+the fields on each object separately. This supplies no renderer, graphics card or operating-system replies.
 
 Heap calls go through the emulator's existing allocator. The PDB's FMalloc method declarations must agree
 with the live receiver and table slot before the asker records the arguments. An unsupported alignment

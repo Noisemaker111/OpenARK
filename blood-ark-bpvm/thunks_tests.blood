@@ -950,6 +950,32 @@ test "health does not come back to one knocked out, and a blow grows with what i
     assert out_cold == .Some(.Float(0.0f32))
 }
 
+test "a shot spends its rounds, and a throw is followed as far as it goes" {
+    let host = ArkNativeHost.new()
+    let gun = host.memory.spawn_object("Gun", "ShooterWeapon")
+    let item = host.memory.spawn_object("GunItem", "PrimalItem")
+    host.keep(gun, "CurrentAmmoInClip", .Int(5i32))
+    host.keep(gun, "AssociatedPrimalItem", .Object(.Some(item)))
+    for (asked, left) in [(0i32, 4i32), (3i32, 1i32), (3i32, 0i32)] {
+        let _ = call_thunk(mut host, .Some(gun), .Some("ShooterWeapon"), "UseAmmo", [.Int(asked)])?
+        assert host.held(gun, "CurrentAmmoInClip").as_i32() == left
+        assert host.held(item, "WeaponClipAmmo").as_i32() == left
+    }
+
+    // Well clear of everything, then with somebody in the way.
+    let from = Vec3.new(10000.0f32, 0.0f32, 0.0f32)
+    for (blocked, x, at) in [(false, 10250.0f32, 0.25f32), (true, 10150.0f32, 0.15f32)] {
+        if blocked { let _ = host.spawn_actor_at("ShooterCharacter", Vec3.new(10150.0f32, 0.0f32, 0.0f32), .None) }
+        let arc: Vec<StructFieldEntry> = [StructFieldEntry { name: "StartLocation", val: .Vector(from) }, StructFieldEntry { name: "StartDirection", val: .Vector(Vec3.new(1.0f32, 0.0f32, 0.0f32)) },
+            StructFieldEntry { name: "LaunchSpeed", val: .Float(1000.0f32) }, StructFieldEntry { name: "WorldRotation", val: .Rotator(Rotator.zero()) }, StructFieldEntry { name: "OverrideGravityZ", val: .Float(-0.0001f32) }]
+        let (struck, out) = call_thunk(mut host, .None, .Some("VictoryCore"), "TraceProjectileArc", [.Object(.Some(host.singleton_world)), .Struct { type_name: "ProjectileArc", fields: move arc }, .None, .Vector(Vec3.zero()), .Float(0.0f32), .Vector(Vec3.zero()),
+            .Float(250.0f32), .Array([]), .Float(0.1f32), .Byte(0u8), .Bool(false), .Bool(false), .Float(0.0f32)])?
+        assert struck == .Some(.Bool(blocked))
+        assert std.f32.abs(out[3].as_vector().x - x) < 60.0f32
+        if !blocked { assert std.f32.abs(out[4].as_f32() - at) < 0.0001f32 }
+    }
+}
+
 test "FindService looks only in the active tree and takes its first matching service" {
     let host = ArkNativeHost.new()
     let controller = host.memory.spawn_object("controller", "Dino_AIController_BP_C")

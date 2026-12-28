@@ -4,7 +4,7 @@ namespace blood_ark_server
 /// @derived ShooterGameServer.pdb FClassNetCacheMgr::GetClassNetCache (0x01f87200) ShooterPlayerController ServerRepeatMultiUse 298, ShooterPlayerState ServerSetDefaultItemSlotClass 98, APrimalCharacter ServerGiveDefaultWeapon 119
 pub fn add_player_pref_rpcs(mut pc: ClassNetCache, mut ps: ClassNetCache, mut pawn: ClassNetCache) {
     let again = Vec.with_capacity<RpcParamDef>(2u64)
-    again.push(RpcParamDef { name: "ForObject", ty: .Object })
+    again.push(RpcParamDef { name: "ForObject", ty: .ClassRef })
     again.push(RpcParamDef { name: "UseIndex", ty: .Int32 })
     pc.add_rpc(298u32, "ServerRepeatMultiUse", 0x00220C40u32, move again)
     let slot = Vec.with_capacity<RpcParamDef>(3u64)
