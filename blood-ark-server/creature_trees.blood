@@ -8,12 +8,6 @@ priv const WANDER_TREE: str = "/Game/PrimalEarth/CoreAI/DinoSeek_BT"
 /// Server ticks between two steps of one creature's tree, which gets the whole time since the last.
 priv const TREE_TICKS: u64 = 4u64
 
-/// The tree a species wanders by.
-pub struct SpeciesTree {
-    pub tree: BehaviorTree
-    pub values: Vec<Vec<blood_ark_bpvm.PropertyEntry>>
-}
-
 /// One creature going through its tree, with its own object of every Blueprint node.
 pub struct CreatureTree {
     pub species: u64
@@ -23,7 +17,7 @@ pub struct CreatureTree {
 }
 
 pub struct CreatureTrees {
-    pub species: Map<u64, SpeciesTree>
+    pub species: Map<u64, LoadedTree>
     pub runs: Map<u64, CreatureTree>
     /// The one being stepped: what kind, its row, its controller and its node objects; and the scripts' runtime
     /// while it is. Taken out and put back, never looked into where they lie, which would copy them.
@@ -38,7 +32,7 @@ pub struct CreatureTrees {
 }
 
 pub fn CreatureTrees.none() -> CreatureTrees {
-    CreatureTrees { species: Map.new<u64, SpeciesTree>(), runs: Map.new<u64, CreatureTree>(), kind: 0u64, row: 0u64, controller: 0u64, objects: Map.new<u64, blood_ark_bpvm.ObjectId>(), rt: .None, rolls: 0u32, walks: 0u64 }
+    CreatureTrees { species: Map.new<u64, LoadedTree>(), runs: Map.new<u64, CreatureTree>(), kind: 0u64, row: 0u64, controller: 0u64, objects: Map.new<u64, blood_ark_bpvm.ObjectId>(), rt: .None, rolls: 0u32, walks: 0u64 }
 }
 
 /// Reads the `NoEnemyTree` of the controller at `mind` for a species, once.
@@ -48,37 +42,10 @@ fn ArkServer.load_species_tree(mut srv: ArkServer, roots: ArkMapRoots, mut rt: S
     push_class_chain(roots, mind, mut chain)
     let root = package_of_class_path(chain_object(chain, "NoEnemyTree"))
     if root != WANDER_TREE { return }
-    let .Some(loaded) = load_behavior_tree(roots, root, { property => package_of_class_path(chain_object(chain, property)) }, { package, class => .Some(BtClass { ticks: false, abort: 0u8, inverse: false }) }) else { return }
-    let tree = std.mem.replace(mut loaded.tree, BehaviorTree { nodes: Vec.new<BtNode>(), root: 0u64, unrun: Vec.new<str>() })
-    for i in 0..tree.nodes.len() {
-        let package = tree.nodes[i].package.clone()
-        if !package.starts_with("/Game/") { continue }
-        let class = tree.nodes[i].class.clone()
-        let failed: Option<str> = try { rt.load_with_needs(roots, package)?; .None } catch { BpRuntimeError { detail } => .Some(detail) }
-        if failed is .Some(detail) { srv.not_1to1("bt:$class", detail); continue }
-        rt.know_native_base(class)
-        tree.nodes[i].ticks = rt.has_script(class, "ReceiveTick")
-        // What the tree's file leaves unsaid, the node class's defaults say.
-        let made = rt.host.memory.spawn_object("Default_$class", class)
-        let inverse: Option<bool> = try { .Some(rt.host.memory.get_property(made, "bInverseCondition")?.as_bool()) } catch { _ => .None }
-        let abort: Option<str> = try { .Some("${rt.host.memory.get_property(made, "FlowAbortMode")?.as_str_value()}") } catch { _ => .None }
-        let said = loaded.values[i]
-        let (says_inverse, says_abort) = tree_node_says(said)
-        if !says_inverse && inverse is .Some(v) { tree.nodes[i].inverse = v }
-        if !says_abort && abort is .Some(text) {
-            tree.nodes[i].abort = if text.ends_with("Both") { BT_ABORT_SELF | BT_ABORT_LOWER } else if text.ends_with("Self") { BT_ABORT_SELF } else if text.ends_with("LowerPriority") { BT_ABORT_LOWER } else { 0u8 }
-        }
-    }
-    srv.creature_trees.species.insert(species, SpeciesTree { tree: move tree, values: std.mem.take(mut loaded.values) })
-}
-
-priv fn tree_node_says(values: Vec<blood_ark_bpvm.PropertyEntry>) -> (bool, bool) {
-    let (inverse, abort) = (false, false)
-    for i in 0..values.len() {
-        if values[i].name == "bInverseCondition" { inverse = true }
-        if values[i].name == "FlowAbortMode" { abort = true }
-    }
-    (inverse, abort)
+    let .Some(loaded) = rt.load_behavior_tree(roots, root, { property => package_of_class_path(chain_object(chain, property)) }) else { srv.not_1to1("bt:$root", "tree could not be loaded"); return }
+    for i in 0..loaded.tree.unrun.len() { srv.not_1to1("bt:$root", loaded.tree.unrun[i]) }
+    if !loaded.tree.unrun.is_empty() { return }
+    srv.creature_trees.species.insert(species, move loaded)
 }
 
 /// The value the tree's file gives a node under `name`.
@@ -110,21 +77,26 @@ priv fn ArkServer.set_tree_key(mut srv: ArkServer, key: str, move val: blood_ark
 /// The creature's own object of a Blueprint node, holding what the tree's file says of it.
 priv fn ArkServer.tree_object(mut srv: ArkServer, tree: BehaviorTree, node: u64) -> Option<blood_ark_bpvm.ObjectId> {
     if srv.creature_trees.objects.lookup(node) is .Some(made) { return .Some(made) }
+    let .Some(kind) = srv.creature_trees.species.get_view(srv.creature_trees.kind) else { return .None }
     let .Some(rt) = std.mem.take(mut srv.creature_trees.rt) else { return .None }
     let controller = blood_ark_bpvm.ObjectId { id: srv.creature_trees.controller }
-    let name = tree.nodes[node].name.clone()
-    let object = rt.host.memory.spawn_object("${name}_${controller.id}", tree.nodes[node].class.clone())
-    if srv.creature_trees.species.get_view(srv.creature_trees.kind) is .Some(kind) {
-        for i in 0..kind.values[node].len() {
-            // Objects in the file are its own exports; no script of these nodes reads one.
-            match kind.values[node][i].val { .Object(_) => {}, _ => { let _ = rt.host.memory.try_set_property(object, kind.values[node][i].name, kind.values[node][i].val.clone()) } }
-        }
-    }
-    let _ = rt.host.memory.try_set_property(object, "NodeName", .Name(name))
-    rt.host.bt_nodes.insert(object.id, controller)
+    let object = rt.make_tree_node(tree.nodes[node], kind.values[node], controller, node)
     srv.creature_trees.rt = .Some(move rt)
     srv.creature_trees.objects.insert(node, object)
     .Some(object)
+}
+
+/// The instance name identifies the object. FindService uses the separate NodeName supplied by its
+/// Blueprint or by this placement. An export number in the package is not a VM object id.
+/// @derived ShooterGameServer.pdb UBTNode::InitializeInSubtree, UBTNode::GetNodeName, UBehaviorTreeComponent::FindService
+fn ServerBpRuntime.make_tree_node(mut rt: ServerBpRuntime, node: BtNode, values: Vec<blood_ark_bpvm.PropertyEntry>, controller: blood_ark_bpvm.ObjectId, index: u64) -> blood_ark_bpvm.ObjectId {
+    let object = rt.host.memory.spawn_object("${node.name}_${controller.id}_$index", node.class.clone())
+    for i in 0..values.len() {
+        if values[i].val is .Object(_) { continue }
+        let _ = rt.host.memory.try_set_property(object, values[i].name, values[i].val.clone())
+    }
+    rt.host.bt_nodes.insert(object.id, controller)
+    object
 }
 
 /// Runs one of a node's events, when its class has a script for it, and gives what it finished with.
