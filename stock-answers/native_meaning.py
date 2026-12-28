@@ -1346,7 +1346,7 @@ class Reader:
         if where == "regs":
             return s.regs[key]
         if where == "mem":
-            return s.mem.get(key) or self.initial(*key)
+            return self.now(s, *key)
         if where == "round":
             return add(node("var", 64, key, "round", 0), const(1, 64))
         off, n = key
@@ -1445,7 +1445,7 @@ class Reader:
     def join(self, c, a, b):
         s = State()
         s.regs = {r: ite(c, v, b.regs[r]) for r, v in a.regs.items()}
-        s.mem = {k: ite(c, a.mem.get(k) or self.initial(*k), b.mem.get(k) or self.initial(*k)) for k in {**a.mem, **b.mem}}
+        s.mem = {k: ite(c, self.now(a, *k), self.now(b, *k)) for k in {**a.mem, **b.mem}}
         s.stack = {k: ite(c, a.stack.get(k) or unwritten(8, "stack", 8 * k), b.stack.get(k) or unwritten(8, "stack", 8 * k)) for k in {**a.stack, **b.stack}}
         s.flags = a.flags if a.flags == b.flags else ("one", (c, a.flags), b.flags) if a.flags and b.flags else None
         s.calls = both_calls(c, a.calls, b.calls)
@@ -1453,6 +1453,39 @@ class Reader:
         return s
 
     # -- memory
+
+    def one_thing(self, base, other):
+        """Whether two names are of one thing: `None` where they cannot be, else what says so."""
+        kinds = [self.kinds[x[0] if isinstance(x, tuple) else x] for x in (base, other)]
+        if kinds[0] != kinds[1] and kinds[0] not in self.p.above(kinds[1]) and kinds[1] not in self.p.above(kinds[0]):
+            return None
+        at = [node("ptr", 64, x, 0) if isinstance(x, str) and re.fullmatch(r"this|arg\d+", x) else self.pointers.get(x) for x in (base, other)]
+        if None in at:
+            raise NotPlain("may read what it has just written through another name")
+        c = same(*at)
+        if c.op == "unk" or c.hole:
+            raise NotPlain("may read what it has just written through another name")
+        return None if is_const(c, 0) else c
+
+    @staticmethod
+    def led_to(base):
+        """Whether some pointer leads to it, so that another name may be of the same thing."""
+        return isinstance(base, tuple) or "." in base or base.endswith("*") or base.startswith("*")
+
+    def now(self, s, base, leaf):
+        """What a place holds now. What was written through another name is there too, where both are of one thing."""
+        if (found := s.mem.get((base, leaf))) is not None:
+            return found
+        if isinstance(base, tuple):
+            v = node("elem", 1 if leaf.kind == "bool" else leaf.width, *base, leaf)
+            v = cat(v, const(0, 7)) if leaf.kind == "bool" and leaf.width == 8 else v
+        else:
+            v = self.initial(base, leaf)
+        if base not in ("result", "program") and self.led_to(base):
+            for (other, its), written in s.mem.items():
+                if its.paths == leaf.paths and other not in ("result", "program") and (c := self.one_thing(base, other)) is not None:
+                    v = ite(c, written, v)
+        return v
 
     def initial(self, base, leaf):
         if base == "result":
@@ -1489,25 +1522,17 @@ class Reader:
                 if leaf is None:
                     out.append(self.table(base) if (lo, hi) == (0, 64) else node("unk", hi - lo))
                     continue
-                if any(k[1].paths == leaf.paths for k in s.mem):
-                    raise NotPlain("may read what it has just written through another name")
                 self.reads[base, leaf] = True
-                v = node("elem", 1 if leaf.kind == "bool" else leaf.width, base, index, leaf)
-                out.append(ext(cat(v, const(0, 7)) if leaf.kind == "bool" and leaf.width == 8 else v, lo - leaf.at, hi - lo))
+                out.append(ext(self.now(s, (base, index), leaf), lo - leaf.at, hi - lo))
             return cat(*out)
         out = []
         for leaf, lo, hi in self.pieces(base, off, n):
             if leaf is None:
                 out.append(self.table(base) if (lo, hi) == (0, 64) and base != "result" else node("unk", hi - lo))
                 continue
-            now = s.mem.get((base, leaf))
-            if now is None:
-                now = self.initial(base, leaf)
-                if base != "result":
-                    self.reads[base, leaf] = True
-                if "." in base or base.endswith("*"):
-                    if any(k[1].paths == leaf.paths for k in s.mem):
-                        raise NotPlain("may read what it has just written through another name")
+            if base != "result" and (base, leaf) not in s.mem:
+                self.reads[base, leaf] = True
+            now = self.now(s, base, leaf)
             out.append(ext(now, lo - leaf.at, hi - lo))
         return cat(*out)
 
@@ -1550,9 +1575,14 @@ class Reader:
                 if piece.op == "unk" or base == "result":
                     continue
                 raise NotPlain(f"writes {self.kinds[base]}+{lo // 8:#x}, which no field names")
-            was = s.mem.get((base, leaf)) or self.initial(base, leaf)
-            s.mem[base, leaf] = cat(ext(was, 0, lo - leaf.at), piece, ext(was, hi - leaf.at, leaf.at + leaf.width - hi)) \
-                if hi - lo < leaf.width else piece
+            was = self.now(s, base, leaf) if hi - lo < leaf.width else None
+            new = s.mem[base, leaf] = cat(ext(was, 0, lo - leaf.at), piece, ext(was, hi - leaf.at, leaf.at + leaf.width - hi)) if was else piece
+            if base in ("result", "program"):
+                continue
+            for (other, its), old in list(s.mem.items()):
+                if other != base and its.paths == leaf.paths and other not in ("result", "program") and (self.led_to(base) or self.led_to(other)):
+                    if (c := self.one_thing(base, other)) is not None:
+                        s.mem[other, its] = ite(c, new, old)
 
     def push(self, s, off, v):
         self.store(s, "stack", off, v)
