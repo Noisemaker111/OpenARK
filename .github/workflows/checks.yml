@@ -40,6 +40,14 @@ jobs:
     runs-on: ubuntu-24.04
     timeout-minutes: 3
     steps:
+      - id: diff
+        # The desktop app is no member of the Blood workspace: a change to it alone cannot break the Blood tests here.
+        env:
+          GH_TOKEN: ${{ github.token }}
+          BASE: ${{ github.ref == 'refs/heads/main' && github.event.before || 'main' }}
+        run: |
+          files=$(gh api "repos/$GITHUB_REPOSITORY/compare/$BASE...$GITHUB_SHA" --jq '.files[].filename' || true)
+          if [ -n "$files" ] && ! grep -qvE '^(openark-blood-ui/|docs/|README\.md$)' <<<"$files"; then echo app-only=true >> "$GITHUB_OUTPUT"; fi
       - uses: actions/checkout@v5
         with:
           persist-credentials: false
@@ -50,7 +58,8 @@ jobs:
         # Blood keeps a test's result while the files it was built from keep their dates, and a checkout dates every file today.
         run: |
           git ls-files -sz | perl -0ne 'chomp; utime hex $1, hex $1, $2 if /^\d+ (\w{7})\w* 0\t(.*)/s'
-      - uses: actions/cache/restore@v4 # warm.yml saves it on trunk; one a branch saves is seen by no other branch
+      - if: steps.diff.outputs.app-only != 'true'
+        uses: actions/cache/restore@v4 # warm.yml saves it on trunk; one a branch saves is seen by no other branch
         with:
           path: |
             ~/.cache/blood
@@ -58,12 +67,19 @@ jobs:
           key: blood-for-${{ github.sha }}
           restore-keys: blood-for-
       - name: TypeScript and Blood tests
+        env:
+          APP_ONLY: ${{ steps.diff.outputs.app-only }}
         run: |
           (
             bun install --frozen-lockfile && (cd ark-render && bun install --frozen-lockfile) &&
             { command -v rg || curl -fsSL --retry 6 --retry-all-errors https://github.com/BurntSushi/ripgrep/releases/download/14.1.1/ripgrep-14.1.1-x86_64-unknown-linux-musl.tar.gz | sudo tar xz -C /usr/local/bin --strip-components=1 --wildcards "*/rg"; } &&
             bun tools/check.ts --no-rust
           ) > "$RUNNER_TEMP/ts.log" 2>&1 & ts=$!
+          if [ "$APP_ONLY" = true ]; then
+            code=0; wait $ts || code=$?
+            cat "$RUNNER_TEMP/ts.log"
+            exit $code
+          fi
           command -v ld.lld || sudo ln -s "$(ls /usr/bin/ld.lld-* | tail -1)" /usr/local/bin/ld.lld
           curl -fsSL --retry 6 --retry-all-errors https://raw.githubusercontent.com/anomalyco/blood/v0.0.19/tools/install/install.sh -o "$RUNNER_TEMP/blood.sh"
           sh "$RUNNER_TEMP/blood.sh" --version 0.0.19
