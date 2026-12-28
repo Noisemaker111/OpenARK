@@ -153,6 +153,24 @@ fn ArkServer.piece_news(mut srv: ArkServer, id: u32, effects: bool, until: Optio
     srv.structures.rep_revision += 1u64
 }
 
+/// Gives piece `si` to team `team` under `name`, and has everyone who sees it told: a client learns an
+/// owner's name only as the piece appears, or by this call.
+/// @derived ShooterGameServer.pdb APrimalStructure::ChangeActorTeam, NetUpdateTeamAndOwnerName
+fn ArkServer.give_structure(mut srv: ArkServer, si: u64, team: i32, name: str) needs { std.sys.Fs } {
+    srv.structures.structures[si].owner_tribe_id = team
+    srv.structures.structures[si].tribe_name = name.clone()
+    srv.structures.rep_revision += 1u64
+    let _ = srv.say_of_structure(si, "NetUpdateTeamAndOwnerName", [RepPropValue.Int32 { v: team }, .Str { v: name.clone() }])
+}
+
+/// Has everyone who sees container `si` told its new name.
+/// @derived ShooterGameServer.pdb APrimalStructureItemContainer::ProcessEditText, NetUpdateBoxName
+fn ArkServer.box_renamed(mut srv: ArkServer, si: u64) needs { std.sys.Fs } {
+    let name = srv.structures.structures[si].given_name.clone()
+    srv.structures.rep_revision += 1u64
+    let _ = srv.say_of_structure(si, "NetUpdateBoxName", [RepPropValue.Str { v: name }])
+}
+
 /// The slot in which client `pi` has the piece `id`.
 /// @derived ShooterGameServer.pdb UNetConnection::ActorChannels
 fn ArkServer.piece_slot(srv: ArkServer, pi: u64, id: u32) -> Option<u64> {
