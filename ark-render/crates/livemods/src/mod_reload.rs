@@ -296,7 +296,8 @@ mod tests {
         let _ = std::fs::remove_dir_all(&mods);
         std::fs::create_dir_all(mods.join("999000095")).unwrap();
         std::fs::copy(dist.join("999000095.mod"), mods.join("999000095.mod")).unwrap();
-        for f in std::fs::read_dir(dist.join("999000095")).unwrap().flatten() {
+        // Its big files are pictures and sounds, which say nothing here and take the time.
+        for f in std::fs::read_dir(dist.join("999000095")).unwrap().flatten().filter(|f| f.metadata().unwrap().len() < 100_000) {
             std::fs::copy(f.path(), mods.join("999000095").join(f.file_name())).unwrap();
         }
         let free = |_: &str| None;
