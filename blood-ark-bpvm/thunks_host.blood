@@ -70,6 +70,8 @@ pub struct CharacterStatusState {
     pub max_values: Vec<f32>
     /// The class's own maximums, before any level.
     pub base_values: Vec<f32>
+    /// What its level alone gives; what a buff that changes the most of a value goes by. Empty until one does.
+    pub level_max: Vec<f32> = []
     pub wild_points: Vec<u8>
     pub tamed_points: Vec<u8>
     pub is_tamed: bool
@@ -122,47 +124,6 @@ pub fn CharacterStatusState.rex() -> CharacterStatusState {
 
 pub fn CharacterStatusState.character_level(s: CharacterStatusState) -> i32 {
     s.base_character_level + s.extra_character_level.to_i32()
-}
-
-pub struct BuffEntry {
-    pub class_name: str
-    pub receive_damage_mult: f32
-    pub causer: u64
-}
-
-pub struct BuffContainerState {
-    pub active: Vec<BuffEntry>
-}
-
-pub fn BuffContainerState.new() -> BuffContainerState {
-    BuffContainerState { active: [] }
-}
-
-pub fn BuffContainerState.has_buff(bc: BuffContainerState, cls: str) -> bool {
-    for i in 0..bc.active.len() {
-        if eq_ignore_ascii_case(bc.active[i].class_name, cls) {
-            return true
-        }
-    }
-    false
-}
-
-pub fn BuffContainerState.add_buff(mut bc: BuffContainerState, cls: str, causer: u64) -> bool {
-    if bc.has_buff(cls) {
-        return false
-    }
-    bc.active.push(BuffEntry { class_name: cls.clone(), receive_damage_mult: 1.0f32, causer })
-    true
-}
-
-pub fn BuffContainerState.remove_buff(mut bc: BuffContainerState, cls: str) {
-    let next: Vec<BuffEntry> = []
-    for i in 0..bc.active.len() {
-        if !eq_ignore_ascii_case(bc.active[i].class_name, cls) {
-            next.push(bc.active[i].clone())
-        }
-    }
-    bc.active = move next
 }
 
 /// Splits 64-bit `PrimalItem::id` into UE 4.5 `FItemNetID { ItemID1, ItemID2 }` (matching `ark-gameplay`).
@@ -487,7 +448,6 @@ pub struct ArkNativeHost {
     pub movement: Map<u64, CharacterMovementState>
     pub statuses: Map<u64, CharacterStatusState>
     pub inventories: Map<u64, InventoryState>
-    pub buffs: Map<u64, BuffContainerState>
     pub buff_actors: Map<u64, Vec<ObjectId>>
     pub tribes: TribeRegistryState
     pub blackboards: Map<u64, BlackboardState>
@@ -544,6 +504,11 @@ pub struct ArkNativeHost {
     pub water_level_z: f32
     pub replication_events: Vec<str>
     pub remote_calls: Vec<RemoteCall> = []
+    /// Kept by `buff_life.blood`: changes under way in characters' values, the number of each buff class, and scripts that stopped.
+    pub status_extras: Map<u64, StatusExtras> = Map.new()
+    name_numbers: Map<str, i32> = Map.new()
+    pub script_faults: Vec<ScriptFault> = []
+    nested_scripts: u32 = 0u32
     /// What every call named so far leads to, and copies of the functions called, both kept by `call_cache.blood`.
     known_calls: Map<str, KnownCall> = Map.new()
     known_classes: u64 = 0u64
@@ -561,6 +526,7 @@ pub struct ArkNativeHost {
 pub fn ArkNativeHost.new() -> ArkNativeHost {
     let mem = MemoryHost.new()
     mem.fail_on_assert = false
+    mem.know_buff_classes()
     let tfs: Map<u64, Transform> = Map.new()
 
     let w_id = mem.spawn_object("PersistentLevel_World", "World")
@@ -587,7 +553,6 @@ pub fn ArkNativeHost.new() -> ArkNativeHost {
         movement: Map.new(),
         statuses: Map.new(),
         inventories: Map.new(),
-        buffs: Map.new(),
         buff_actors: Map.new(),
         tribes: TribeRegistryState.new(),
         blackboards: Map.new(),
@@ -652,7 +617,6 @@ pub fn ArkNativeHost.mem_only(move mem: MemoryHost) -> ArkNativeHost {
         movement: Map.new(),
         statuses: Map.new(),
         inventories: Map.new(),
-        buffs: Map.new(),
         buff_actors: Map.new(),
         tribes: TribeRegistryState.new(),
         blackboards: Map.new(),
@@ -766,7 +730,7 @@ pub fn native_super_class(lower_cls: str) -> Option<str> {
         "primalstructureitemcontainer" | "primalstructureturret"
         | "primalstructuredoor" | "primalstructureunderwaterbase" => .Some("primalstructure")
         "primalbuff" => .Some("actor")
-        "primalbuff_companion" => .Some("primalbuff")
+        "primalbuff_companion" | "primalbuff_grappled" | "primalbuff_missiondata" => .Some("primalbuff")
         "shooterweapon" => .Some("actor")
         "shooterweapon_climb" => .Some("shooterweapon")
         "primalprojectilearrow" | "shooterprojectile" => .Some("actor")
@@ -1051,7 +1015,7 @@ pub fn ArkNativeHost.flush_pending_kill(mut host: ArkNativeHost) -> u64 {
         let _ = host.movement.remove(id)
         let _ = host.statuses.remove(id)
         let _ = host.inventories.remove(id)
-        let _ = host.buffs.remove(id)
+        let _ = host.status_extras.remove(id)
         let _ = host.buff_actors.remove(id)
         let _ = host.blackboards.remove(id)
         let _ = host.ai_controllers.remove(id)
@@ -1271,7 +1235,21 @@ pub fn ArkNativeHost.lookup_item(host: ArkNativeHost, item_vm_id: ObjectId) -> O
     .None
 }
 
-/// Applies combat damage (armor divisor + buff receive mult) and updates `CharacterStatusState`.
+/// What `base_damage` comes to for `victim`, after what they wear and every buff on them.
+/// @derived ShooterGameServer.pdb APrimalCharacter::AdjustDamage
+pub fn ArkNativeHost.adjusted_damage(host: ArkNativeHost, victim: ObjectId, base_damage: f32) -> f32 {
+    let armor = match host.inventories.get_view(victim.id) { .Some(inv) => inv.total_equipped_armor(), .None => 0.0f32 }
+    let dmg = base_damage
+    let on = host.active_buff_actors(victim)
+    for i in 0..on.len() { dmg = dmg * host.held_num(on[i], "ReceiveDamageMultiplier") }
+    if armor > 0.0f32 {
+        let divisor = if host.is_dino(victim) { 4.0f32 } else { 1.0f32 }
+        dmg = dmg * (100.0f32 / (100.0f32 + divisor * armor))
+    }
+    dmg
+}
+
+/// Applies combat damage and updates `CharacterStatusState`.
 pub fn ArkNativeHost.apply_gameplay_damage(
     mut host: ArkNativeHost,
     victim: ObjectId,
@@ -1281,26 +1259,7 @@ pub fn ArkNativeHost.apply_gameplay_damage(
     if base_damage <= 0.0f32 || !host.memory.has_object(victim) {
         return 0.0f32
     }
-    let is_dino = host.is_a(victim, "PrimalDinoCharacter")
-    let armor = match host.inventories.get_view(victim.id) {
-        .Some(inv) => inv.total_equipped_armor()
-        .None => 0.0f32
-    }
-    let buff_mult = match host.buffs.get_view(victim.id) {
-        .Some(bc) => {
-            let acc = 1.0f32
-            for i in 0..bc.active.len() {
-                acc = acc * bc.active[i].receive_damage_mult
-            }
-            acc
-        }
-        .None => 1.0f32
-    }
-    let dmg = base_damage * buff_mult
-    if armor > 0.0f32 {
-        let divisor = if is_dino { 4.0f32 } else { 1.0f32 }
-        dmg = dmg * (100.0f32 / (100.0f32 + divisor * armor))
-    }
+    let dmg = host.adjusted_damage(victim, base_damage)
     let st = host.take_or_init_status(victim)
     let next_hp = st.current_values[STAT_HEALTH] - dmg
     st.current_values[STAT_HEALTH] = if next_hp < 0.0f32 { 0.0f32 } else { next_hp }
@@ -1329,28 +1288,6 @@ pub fn ArkNativeHost.children_of(host: ArkNativeHost, parent: ObjectId) -> Vec<O
     }
     out.sort_by { a, b =>
         if a.id < b.id { .Less } else if a.id > b.id { .Greater } else { .Equal }
-    }
-    out
-}
-
-pub fn ArkNativeHost.active_buff_actors(host: ArkNativeHost, character: ObjectId) -> Vec<ObjectId> {
-    let out: Vec<ObjectId> = []
-    if host.buff_actors.get_view(character.id) is .Some(list) {
-        for i in 0..list.len() {
-            if host.is_valid_object(list[i]) {
-                out.push(list[i])
-            }
-        }
-    }
-    let kids = host.children_of(character)
-    for i in 0..kids.len() {
-        let c = kids[i]
-        if host.is_a(c, "PrimalBuff") {
-            let exists = for j in 0..out.len() {
-                if out[j].id == c.id { break true }
-            } else { false }
-            if !exists { out.push(c) }
-        }
     }
     out
 }
@@ -1637,7 +1574,8 @@ pub fn ArkNativeHost.resolve_object(mut host: ArkNativeHost, path: str) -> Optio
 /// Returns true if `func_name` is implemented by `ark-bp-thunks` (in addition to core Kismet builtins).
 pub fn has_native_thunk(_class_hint: Option<str>, func_name: str) -> bool {
     let lower = ascii_lower(func_name)
-    has_math_ext_thunk(lower)
+    has_buff_thunk(lower)
+        || has_math_ext_thunk(lower)
         || has_gameplay_statics_thunk(lower)
         || has_world_ops_thunk(lower)
         || has_actor_thunk(lower)
@@ -1701,7 +1639,7 @@ fn ArkNativeHost.call_native_in(
 }
 
 /// The families of engine functions a call is looked for in, in this order.
-const ANSWERED_NOWHERE: u8 = 10u8
+const ANSWERED_NOWHERE: u8 = 11u8
 
 priv fn ArkNativeHost.ask_family(mut host: ArkNativeHost, family: u8, target: Option<ObjectId>, func_name: str, lower: str, mut args: Vec<Value>) -> Option<Option<Value>> {
     match family {
@@ -1711,15 +1649,16 @@ priv fn ArkNativeHost.ask_family(mut host: ArkNativeHost, family: u8, target: Op
             let ok = if args.is_empty() { false } else { match args[0].as_object() { .Some(id) => host.is_valid_object(id), .None => false } }
             .Some(.Some(.Bool(ok)))
         }
-        1u8 => if has_builtin_native(func_name) { dispatch_builtin_native(mut host.memory, func_name, mut args) } else { .None }
-        2u8 => call_math_ext_thunk(mut host, target, lower, mut args)
-        3u8 => call_gameplay_statics_thunk(mut host, target, lower, mut args)
-        4u8 => call_world_ops_thunk(mut host, target, lower, mut args)
-        5u8 => call_actor_thunk(mut host, target, lower, mut args)
-        6u8 => call_primal_thunk(mut host, target, lower, mut args)
-        7u8 => call_inventory_thunk(mut host, target, lower, mut args)
-        8u8 => call_ark_ext_thunk(mut host, target, lower, mut args)
-        9u8 => match unanswered_event(lower) { .Some(nothing) => .Some(.Some(nothing)), .None => .None }
+        1u8 => call_buff_thunk(mut host, target, lower, mut args)
+        2u8 => if has_builtin_native(func_name) { dispatch_builtin_native(mut host.memory, func_name, mut args) } else { .None }
+        3u8 => call_math_ext_thunk(mut host, target, lower, mut args)
+        4u8 => call_gameplay_statics_thunk(mut host, target, lower, mut args)
+        5u8 => call_world_ops_thunk(mut host, target, lower, mut args)
+        6u8 => call_actor_thunk(mut host, target, lower, mut args)
+        7u8 => call_primal_thunk(mut host, target, lower, mut args)
+        8u8 => call_inventory_thunk(mut host, target, lower, mut args)
+        9u8 => call_ark_ext_thunk(mut host, target, lower, mut args)
+        10u8 => match unanswered_event(lower) { .Some(nothing) => .Some(.Some(nothing)), .None => .None }
         _ => .None
     }
 }

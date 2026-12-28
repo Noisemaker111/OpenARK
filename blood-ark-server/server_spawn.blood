@@ -179,6 +179,8 @@ fn ArkServer.spawn_initial_channels(
             }
         }
     }
+    let wait = srv.respawn_wait(pi)
+    if wait.until > 0.0 { let _ = srv.layout_ps.set_by_name(mut ps_vals, "NextAllowedRespawnTime", .Double { v: wait.until }) }
     let ps_spawn = ActorSpawnHeader.dynamic(ps_guid, srv.stock_guids.shooter_player_state_archetype, Vec3.zero(), Rotator { pitch: 0.0f32, yaw: 0.0f32, roll: 0.0f32 })
     if (try {
         srv.peers[pi].ps_channel.replicate_properties(

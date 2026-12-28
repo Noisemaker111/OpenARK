@@ -528,19 +528,20 @@ pub fn ArkServer.grant_player_item_and_replicate(
     actor_idx: u64,
     kind: u16,
     qty: u32,
-) {
+) needs { std.sys.Fs } {
     srv.grant_item(pi, actor_idx, kind, qty, false)
 }
 
 /// Gives an item and tells its owner. A harvested stack is made empty and then counted.
 /// @derived ShooterGameServer.pdb UPrimalHarvestingComponent::GiveHarvestResource (UPrimalItem::AddNewItem, UPrimalItem::IncrementItemQuantity)
-fn ArkServer.grant_item(mut srv: ArkServer, pi: u64, actor_idx: u64, kind: u16, qty: u32, counted_after: bool) {
+fn ArkServer.grant_item(mut srv: ArkServer, pi: u64, actor_idx: u64, kind: u16, qty: u32, counted_after: bool) needs { std.sys.Fs } {
     if actor_idx >= srv.inventories.len() { return }
     let inv_guid = srv.peers[pi].inv_comp_guid
     let before_w = srv.inventories[actor_idx].total_weight_modded(srv.workshop_mods)
     let (iid, new_qty, is_new) = srv.inventories[actor_idx].add_item_modded(kind, qty, -1i32, srv.workshop_mods)
     srv.apply_weight_delta(actor_idx, before_w, srv.inventories[actor_idx].total_weight_modded(srv.workshop_mods))
     if is_new {
+        if srv.inventories[actor_idx].find_by_id(iid) is .Some(slot) { srv.inventories[actor_idx].items[slot].clip.rounds = srv.rounds_when_new(kind) }
         // Start the new stack's timer before it is sent.
         let (profile, book_now) = (srv.player_spoil.clone(), srv.world_time_secs())
         let inv = std.mem.replace(mut srv.inventories[actor_idx], ActorInventory.new(actor_idx, NetworkGuid.invalid(), 0.0f32))

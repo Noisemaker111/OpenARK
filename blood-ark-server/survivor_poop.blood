@@ -1,5 +1,5 @@
-/// A survivor relieving themselves: allowed once enough of the last meal has gone through, and it
-/// drops the cooked poop item on the ground.
+/// A survivor relieving themselves: allowed once enough food has gone through since the last
+/// time, and by itself when they wait for all of it. The cooked poop item drops on the ground.
 namespace blood_ark_server
 
 priv const POOP_ITEM_PACKAGE: str = "/Game/PrimalEarth/CoreBlueprints/Items/Consumables/PrimalItemConsumable_HumanPoop"
@@ -12,26 +12,69 @@ pub fn add_poop_rpcs(mut pawn: ClassNetCache) {
     pawn.add_rpc(62u32, "ClientFailedPoop", 0x01020CC0u32, Vec.new<RpcParamDef>())
 }
 
-/// A survivor's `poop_in` counts the food still to go through, past the cooked minimum.
-/// @derived ShooterGameServer.pdb APrimalCharacter::ServerTryPoop_Implementation PoopItemFoodConsumptionCache, APrimalCharacter::Poop (0x005270c0) ClientDidPoop, EmitPoop; cooked PlayerPawnTest PoopItemClass
+/// @derived cooked PlayerCharacterStatusComponent_BP PoopItemMinFoodConsumptionInterval, PoopItemMaxFoodConsumptionInterval
+priv fn ArkServer.poop_span(mut srv: ArkServer) -> (f32, f32) needs { std.sys.Fs } {
+    if srv.player_calls.poop_span is .Some(span) { return span }
+    let s = srv.settings_of(SURVIVOR_STATUS_PACKAGE)
+    let span = (s.number("PoopItemMinFoodConsumptionInterval"), s.number("PoopItemMaxFoodConsumptionInterval"))
+    srv.player_calls.poop_span = .Some(span)
+    span
+}
+
+/// The food to go through before the next relief is due.
+/// @derived ShooterGameServer.pdb UPrimalCharacterStatusComponent::InitializeComponent (0x00560470) PoopItemFoodConsumptionCache
+priv fn ArkServer.next_poop_in(mut srv: ArkServer, ai: u64) -> f32 needs { std.sys.Fs } {
+    let (least, most) = srv.poop_span()
+    least + (most - least) * ai_hash_f32(srv.tick_count.to_u32().wrapping_mul(2246822519u32) ^ ai.to_u32())
+}
+
+/// Whether survivor `ai` can relieve themselves now.
+/// @derived ShooterGameServer.pdb APrimalCharacter::UpdateStatusComponent (0x004df170) bReadyToPoop
+fn ArkServer.ready_to_poop(srv: ArkServer, ai: u64) -> bool {
+    let .Some((least, _)) = srv.player_calls.poop_span else { return false }
+    srv.gameplay.poop_in[ai] > 0.0f32 && srv.gameplay.poop_in[ai] <= least
+}
+
+/// Below nothing, a survivor is about to relieve themselves; at nothing their body is new.
+priv const RELIEF_DUE: f32 = -1.0f32
+
+/// `eaten` food went through survivor `ai`.
+/// @derived ShooterGameServer.pdb UPrimalCharacterStatusComponent::UpdatedCurrentStatusValue (0x0056ec70) PoopItemFoodConsumptionCache, PoopIntervalMultiplier
+fn ArkServer.digest(mut srv: ArkServer, ai: u64, eaten: f32) {
+    let every = srv.environment.body.relief_every
+    if srv.gameplay.poop_in[ai] <= 0.0f32 || every <= 0.0f32 { return }
+    let left = srv.gameplay.poop_in[ai] - eaten / every
+    srv.gameplay.poop_in[ai] = if left > 0.0f32 { left } else { RELIEF_DUE }
+}
+
+/// Survivor `ai` relieves themselves when it is time. A new body starts somewhere between the two spans.
+/// @derived ShooterGameServer.pdb UPrimalCharacterStatusComponent::UpdatedCurrentStatusValue (0x0056ec70) Poop
+fn ArkServer.pass_food(mut srv: ArkServer, ai: u64) needs { std.sys.Fs } {
+    if srv.gameplay.is_dead[ai] != 0u8 || srv.gameplay.poop_in[ai] > 0.0f32 { return }
+    if srv.gameplay.poop_in[ai] < 0.0f32 { srv.relieve(ai) } else { srv.gameplay.poop_in[ai] = srv.next_poop_in(ai) }
+}
+
+/// @derived ShooterGameServer.pdb APrimalCharacter::ServerTryPoop_Implementation PoopItemFoodConsumptionCache <= PoopItemMinFoodConsumptionInterval, ClientFailedPoop
 fn ArkServer.try_poop(mut srv: ArkServer, pi: u64) needs { std.sys.Fs } {
     let .Some(ai) = srv.peers[pi].player_actor_idx else { return }
     if ai >= srv.gameplay.len() || srv.gameplay.is_dead[ai] != 0u8 || srv.gameplay.unconscious[ai] != 0u8 { return }
-    if srv.gameplay.poop_in[ai] > 0.0f32 {
-        let _ = srv.send_char_rpc(pi, "ClientFailedPoop", Vec.new<RepPropValue>())
-        return
-    }
+    if srv.ready_to_poop(ai) { srv.relieve(ai) } else { let _ = srv.send_char_rpc(pi, "ClientFailedPoop", Vec.new<RepPropValue>()) }
+}
+
+/// Drops survivor `ai`'s dung, tells them, and starts the count again.
+/// @derived ShooterGameServer.pdb APrimalCharacter::Poop (0x005270c0) ClientDidPoop, EmitPoop; cooked PlayerPawnTest PoopItemClass
+priv fn ArkServer.relieve(mut srv: ArkServer, ai: u64) needs { std.sys.Fs } {
+    srv.gameplay.poop_in[ai] = srv.next_poop_in(ai)
     let roots = srv.dino_registry.roots.clone()
     let kind = item_kind_for_package(POOP_ITEM_PACKAGE)
     let holder = ActorInventory.new(ai, NetworkGuid.invalid(), 0.0f32)
     holder.next_item_seq = srv.structures.next_ground_id
     let _ = holder.add_item(kind, 1u32, -1i32)
     if kind == ITEM_NONE || holder.items.is_empty() { return }
-    let least = read_cooked_class_f32(roots.clone(), SURVIVOR_STATUS_PACKAGE, "PoopItemMinFoodConsumptionInterval") ?? 0.0f32
-    let most = read_cooked_class_f32(roots.clone(), SURVIVOR_STATUS_PACKAGE, "PoopItemMaxFoodConsumptionInterval") ?? least
-    srv.gameplay.poop_in[ai] = (most - least) * ai_hash_f32(srv.tick_count.to_u32().wrapping_mul(2246822519u32) ^ ai.to_u32())
     let pos = Vec3.new(srv.actors.px[ai], srv.actors.py[ai], srv.actors.pz[ai])
     let life = dropped_life_secs(roots, kind)
     srv.drop_on_ground(holder.items[0], pos, "", life)
-    let _ = srv.send_char_rpc(pi, "ClientDidPoop", Vec.new<RepPropValue>())
+    for pi in 0..srv.peers.len() {
+        if srv.peers[pi].player_actor_idx == .Some(ai) { let _ = srv.send_char_rpc(pi, "ClientDidPoop", Vec.new<RepPropValue>()) }
+    }
 }

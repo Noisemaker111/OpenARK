@@ -50,14 +50,15 @@ jobs:
             ~/.local/share/OpenARK-accept/truth/servers
             ~/.local/share/OpenARK-accept/truth/build
             ~/.local/share/OpenARK-accept/truth/build.index
-          key: server-for-${{ hashFiles('blood-ark-server/**', 'blood-ark-core/**', 'blood-ark-bpvm/**') }}
+            ~/.local/share/OpenARK-accept/truth/bin
+          key: server-for-${{ hashFiles('blood-ark-server/**', 'blood-ark-core/**', 'blood-ark-bpvm/**', 'truth/openark-server/**', 'games/evolved/**') }}
           restore-keys: server-for-
       - if: steps.server.outputs.cache-hit != 'true'
         uses: oven-sh/setup-bun@v2
         with:
           bun-version: 1.4.5
       - if: steps.server.outputs.cache-hit != 'true'
-        name: Trunk's server, so the queue compiles only the change
+        name: Trunk's server and what scores it, so the queue compiles only the change
         run: |
           command -v ld.lld || sudo ln -s "$(ls /usr/bin/ld.lld-* | tail -1)" /usr/local/bin/ld.lld
           if [ ! -x ~/.blood/bin/blood ]; then
@@ -70,7 +71,7 @@ jobs:
           sudo chmod +x /usr/local/bin/compute
           blood pkg fetch
           mkdir -p ~/.local/share/OpenARK-accept/truth/servers
-          bun -e 'import { serverHere } from "./truth/score.ts"; console.log(await serverHere())'
+          bun -e 'import { scorer, serverHere } from "./truth/score.ts"; console.log(scorer(), await serverHere())'
       - if: steps.server.outputs.cache-hit != 'true'
         uses: actions/cache/save@v4
         with:
@@ -78,6 +79,7 @@ jobs:
             ~/.local/share/OpenARK-accept/truth/servers
             ~/.local/share/OpenARK-accept/truth/build
             ~/.local/share/OpenARK-accept/truth/build.index
+            ~/.local/share/OpenARK-accept/truth/bin
           key: ${{ steps.server.outputs.cache-primary-key }}
       - id: rust
         uses: actions/cache/restore@v4

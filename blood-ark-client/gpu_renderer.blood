@@ -4,7 +4,9 @@
 /// @derived FDeferredShadingSceneRenderer::Render (ShooterGame.pdb)
 namespace blood_ark_client
 
-pub const MAX_GPU_MESH_SLOTS: u64 = 2048u64
+pub const MAX_GPU_MESH_SLOTS: u64 = 8192u64
+/// The slots land, rocks, trees and plants may fill; the rest are kept for what comes and goes: creatures, hands, buildings.
+pub const WORLD_SLOTS: u32 = 7680u32
 pub const MAX_GPU_TEX_POOL: u64 = 512u64
 
 pub struct GpuMeshSlot {
@@ -17,6 +19,8 @@ pub struct GpuMeshSlot {
     pub inst_count: u32
     pub inst_cap: u32
     pub local_radius: f32
+    /// How far from the eye its instances are still drawn, in metres.
+    pub cut_m: f32
     pub vis_inst_buf: u64
     pub vis_inst_count: u32
     pub has_inst_cpu: bool
@@ -243,7 +247,7 @@ priv fn gpu_mesh_slot_empty() -> GpuMeshSlot {
     GpuMeshSlot {
         active: false, vbo: 0u64, dxbc_vbo: 0u64, ibo: 0u64, index_count: 0u32,
         inst_buf: 0u64, inst_count: 0u32, inst_cap: 0u32,
-        local_radius: 1.0f32, vis_inst_buf: 0u64, vis_inst_count: 0u32, has_inst_cpu: false,
+        local_radius: 1.0f32, cut_m: std.f32.MAX, vis_inst_buf: 0u64, vis_inst_count: 0u32, has_inst_cpu: false,
         diff_tex: 0u64, diff_view: 0u64, diff_srgb_view: 0u64, norm_tex: 0u64, norm_view: 0u64,
         pool_diff_idx: -1i32, pool_norm_idx: -1i32,
         mat_buf: 0u64, mat_bg: 0u64, dxbc_cb3: 0u64, dxbc_bg: 0u64, fx_vs_cb2: 0u64, fx_vs_bg: 0u64, has_inst0: false, fx_vs_dirty: false,
@@ -706,6 +710,7 @@ pub layer ArkWgpuHostBlood: ArkWgpuHost needs { std.sys.Env, std.sys.Fs, std.sys
                 let d2 = vx * vx + vy * vy + vz * vz
                 if d2 > max_r2 { max_r2 = d2 }
             }
+            r.meshes[idx].cut_m = std.f32.MAX
             r.meshes[idx].local_radius = if max_r2 > 0.01f32 { std.f32.sqrt(max_r2) } else { 1.0f32 }
             r.meshes[idx].vbo = vb; r.meshes[idx].ibo = ib; r.meshes[idx].index_count = index_count
             r.meshes[idx].active = true; r.meshes[idx].mat_dirty = true; r.scene_gen += 1u64
@@ -813,6 +818,15 @@ pub layer ArkWgpuHostBlood: ArkWgpuHost needs { std.sys.Env, std.sys.Fs, std.sys
             r.meshes[idx].has_bounds = true
             r.meshes[idx].bmin_x = min_x; r.meshes[idx].bmin_y = min_y; r.meshes[idx].bmin_z = min_z
             r.meshes[idx].bmax_x = max_x; r.meshes[idx].bmax_y = max_y; r.meshes[idx].bmax_z = max_z
+            0i32
+        }
+    }
+    fn set_slot_cut(slot: u32, cut_m: f32) -> i32 {
+        state.with { mut r =>
+            let idx = slot.to_u64()
+            if idx >= MAX_GPU_MESH_SLOTS { return -1i32 }
+            r.meshes[idx].cut_m = cut_m
+            r.scene_gen += 1u64
             0i32
         }
     }

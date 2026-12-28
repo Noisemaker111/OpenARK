@@ -57,7 +57,7 @@ fn ArkServer.handle_server_move(mut srv: ArkServer, pi: u64, mv: ServerMoveArgs)
             let step_dt = if fell_below && gap_ms > 50u64 { 2.0f32 * FIXED_DT_30HZ } else { FIXED_DT_30HZ }
             let vz = srv.actors.vz[ai] - 980.0f32 * step_dt
             let nz = srv.actors.pz[ai] + 0.5f32 * (srv.actors.vz[ai] + vz) * step_dt
-            let min_z = srv.actors.floor_z[ai] + SURVIVOR_CAPSULE_HALF_HEIGHT + CHARACTER_FLOOR_DIST
+            let min_z = srv.actors.floor_z[ai] + half_height_in(srv.gameplay.posture[ai]) + CHARACTER_FLOOR_DIST
             if nz <= min_z { srv.actors.pz[ai] = min_z; srv.actors.vz[ai] = 0.0f32; srv.actors.mode[ai] = MODE_WALKING }
             else { srv.actors.pz[ai] = nz; srv.actors.vz[ai] = vz }
         }
@@ -86,18 +86,10 @@ fn ArkServer.handle_server_move(mut srv: ArkServer, pi: u64, mv: ServerMoveArgs)
         let moved = target
         let adjusted = false
         let swimming_wz: Option<f32> = .None
-        // Stock stance capsule half-heights: ProneHalfHeight=15 (PlayerPawnTest.uasset, flag 0x20),
-        // CrouchedHalfHeight=40 (UCharacterMovementComponent, flag 0x02), standing=SURVIVOR_CAPSULE_HALF_HEIGHT.
-        // @derived ShooterGameServer.pdb UCharacterMovementComponent::UpdateFromCompressedFlags (0x024de9a0)
-        let stance_half_height = if (mv.compressed_move_flags & 0x20u8) != 0u8 {
-            15.0f32
-        } else if (mv.compressed_move_flags & 0x02u8) != 0u8 {
-            40.0f32
-        } else {
-            SURVIVOR_CAPSULE_HALF_HEIGHT
-        }
+        // @derived ShooterGameServer.pdb UCharacterMovementComponent::UpdateFromCompressedFlags (0x024de9a0) 0x20 prone, 0x02 crouch
         let crouch_flag = if srv.peers[pi].blood_compat { FLAG_CROUCH } else { 0x02u8 }
         srv.gameplay.posture[ai] = if (mv.compressed_move_flags & 0x20u8) != 0u8 { POSTURE_PRONE } else if (mv.compressed_move_flags & crouch_flag) != 0u8 { POSTURE_CROUCHED } else { POSTURE_STANDING }
+        let stance_half_height = half_height_in(srv.gameplay.posture[ai])
         if has_geometry {
             let (auth_c, gz, swim_wz, adj) = srv.collision.resolve_stock_character_move(
                 from,
@@ -230,7 +222,7 @@ pub fn ArkServer.tick_forced_player_falls(mut srv: ArkServer, dt: f32) {
         let vz = srv.actors.vz[ai] - 980.0f32 * dt
         let nz = srv.actors.pz[ai] + vz * dt
         let gz = srv.collision.ground_z_at(srv.actors.px[ai], srv.actors.py[ai], srv.actors.pz[ai], srv.actors.floor_z[ai])
-        let min_z = gz + SURVIVOR_CAPSULE_HALF_HEIGHT + CHARACTER_FLOOR_DIST
+        let min_z = gz + half_height_in(srv.gameplay.posture[ai]) + CHARACTER_FLOOR_DIST
         if nz <= min_z {
             srv.actors.pz[ai] = min_z
             srv.actors.vz[ai] = 0.0f32

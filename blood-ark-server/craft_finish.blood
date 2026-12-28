@@ -1,0 +1,82 @@
+/// What making or mending a thing brings besides the thing itself: experience, what is given along with it, a question
+/// for a name, and one use less on a blueprint that has only so many.
+namespace blood_ark_server
+
+/// `EPrimalItemMessage::Repaired`.
+/// @derived ShooterGameServer.pdb EPrimalItemMessage::Repaired
+const ITEM_MESSAGE_REPAIRED: u8 = 1u8
+
+/// What one craft or repair is worth to who asked for it: more for a finer thing, and for a repair only the share that
+/// was missing.
+/// @derived ShooterGameServer.pdb UPrimalItem::FinishCraftingBlueprint (0x00803a20) BaseCraftingXP * CraftingXPMultiplier, UPrimalItem::FinishRepairing (0x00810d10) (1 - GetDurabilityPercentage) * BaseRepairingXP * RepairingXPMultiplier
+fn craft_worth(s: ClassSettings, repair: bool, tier: u8, made: f32) -> f32 {
+    let t = if s.on("bUseItemStats") { std.num.min(tier.to_u64(), QUALITY_CRAFT_XP.len() - 1u64) } else { 0u64 }
+    if repair { made * s.number("BaseRepairingXP") * QUALITY_REPAIR_XP[t] } else { made * QUALITY_CRAFT_XP[t] }
+}
+
+/// Everything that follows a unit made or mended in the inventory at `at`.
+/// @derived ShooterGameServer.pdb UPrimalItem::FinishCraftingBlueprint (0x00803a20), UPrimalItem::FinishRepairing (0x00810d10)
+fn ArkServer.finish_craft(mut srv: ArkServer, at: InventoryRef, job: CraftJob, made: CraftResult) needs { std.sys.Fs } {
+    let s = srv.item_settings(job.kind)
+    let crafter: Option<u64> = for p in 0..srv.peers.len() {
+        let .Some(ai) = srv.peers[p].player_actor_idx else { continue }
+        if ai < srv.metadata.len() && srv.metadata[ai].steam_id == job.crafter { break .Some(p) }
+    } else { .None }
+    let tier = if srv.copy_inventory(at) is .Some(inv) {
+        if inv.find_by_id(job.repair ?? (job.blueprint ?? made.crafted_id)) is .Some(i) { inv.items[i].roll.quality } else { 0u8 }
+    } else { 0u8 }
+    if crafter is .Some(pi) && srv.peers[pi].player_actor_idx is .Some(ai) {
+        let _ = srv.add_experience(ai, craft_worth(s, job.repair.is_some(), tier, made.xp_gained), true, .Craft)
+        let own: InventoryRef = .Actor { i: ai }
+        if job.repair is .Some(id) && at == own {
+            let _ = srv.send_inv_rpc(pi, "ClientItemMessageNotification", [id.to_prop_value(), .Byte { v: ITEM_MESSAGE_REPAIRED }].to_vec())
+        }
+    }
+    if job.repair.is_some() { return }
+    let along = s.list("CraftingAdditionalItemsToGive")
+    if !along.is_empty() && srv.copy_inventory(at) is .Some(inv) {
+        for i in 0..along.len() {
+            let kind = srv.load_item_class(after_last_dot(along[i].as_text()))
+            if kind != ITEM_NONE { let _ = inv.add_item_modded(kind, 1u32, -1i32, srv.workshop_mods) }
+        }
+        srv.commit_inventory(at, move inv, .None, true)
+    }
+    // A note is made blank, and its maker is asked what it says.
+    if s.on("bCraftedRequestCustomItemDescription") && made.crafted_id != ItemNetId.zero() && crafter is .Some(pi) {
+        let class: RepPropValue = .Object { v: srv.item_guids.guid_for(job.kind) }
+        let _ = srv.send_pc_rpc(pi, "ClientNotifyEditText", [class, .Int32 { v: made.crafted_id.item_id1.to_i32() }, .Int32 { v: made.crafted_id.item_id2.to_i32() }, .Object { v: srv.inventory_guid(at) }].to_vec())
+    }
+    if job.blueprint is .Some(id) && s.whole("BlueprintAllowMaxCraftings") > 0i32 { srv.spend_blueprint(at, id, s.whole("BlueprintAllowMaxCraftings")) }
+}
+
+/// Takes one use off a blueprint that allows `most`; the last one takes the blueprint with it. How many are left is kept
+/// in the item's own number, one less than it can still make.
+/// @derived ShooterGameServer.pdb UPrimalItem::FinishCraftingBlueprint (0x00803a20) CustomItemID, UPrimalItem::InitNewItem (0x007aaa10) CustomItemID = BlueprintAllowMaxCraftings - 1
+fn ArkServer.spend_blueprint(mut srv: ArkServer, at: InventoryRef, id: ItemNetId, most: i32) {
+    let .Some(inv) = srv.copy_inventory(at) else { return }
+    let .Some(slot) = inv.find_by_id(id) else { return }
+    let extras = srv.item_guids.extras.lookup(id) ?? ItemExtras { custom_id: most - 1i32, description: "", data: Vec.new<CustomRecord>(), craft_queue: 0u32, craft_done: 0.0 }
+    extras.custom_id -= 1i32
+    if extras.custom_id < 0i32 {
+        let _ = srv.item_guids.extras.remove(id)
+        let _ = inv.remove_by_id(id, inv.items[slot].quantity)
+        srv.commit_inventory(at, move inv, .None, false)
+        return
+    }
+    srv.item_guids.extras.insert(id, move extras)
+    srv.tell_item_anew(at, id)
+}
+
+/// Sends an item again as it is now to everyone looking: what changed about it travels only with the whole of it.
+/// @derived ShooterGameServer.pdb UPrimalInventoryComponent::NotifyClientsItemStatus (0x0075cdf0)
+fn ArkServer.tell_item_anew(mut srv: ArkServer, at: InventoryRef, id: ItemNetId) {
+    let guid = srv.inventory_guid(at)
+    let .Some(inv) = srv.copy_inventory(at) else { return }
+    let .Some(slot) = inv.find_by_id(id) else { return }
+    let viewers = srv.inventory_viewers(guid)
+    for n in 0..viewers.len() {
+        let _ = srv.send_pc_rpc(viewers[n], "ClientRemoveActorItem", encode_client_remove_actor_item_args(guid, id, false))
+        let args = srv.encode_client_add_item_for_peer(viewers[n], guid, inv, slot, ClientAddItemOptions { equip_item: false, show_hud: false })
+        let _ = srv.send_pc_rpc(viewers[n], "ClientAddActorItem", args)
+    }
+}

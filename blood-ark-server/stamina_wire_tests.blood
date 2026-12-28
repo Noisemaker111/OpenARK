@@ -118,6 +118,32 @@ test "sprinting drains cooked stamina, it recovers after the delay and a full lo
         srv.wear_weapon(0u64, ai, 1.0f32)
         assert srv.inventories[ai].items[slot].durability == 0.0f32 && srv.inventories[ai].equipped_item_id is .None
         assert srv.inventories[ai].equip_item(hatchet) is .None
+
+        // 50 torpor puts a survivor to sleep, half a point more for each of Fortitude; it wears off at 2 a second, and at nothing they wake.
+        srv.gameplay.fortitude[ai] = 2.0f32
+        srv.gameplay.torpor[ai] = 50.5f32
+        srv.step_survivor_status(0.01f32)
+        assert srv.gameplay.unconscious[ai] == 0u8
+        srv.gameplay.fortitude[ai] = 0.0f32
+        srv.step_survivor_status(0.01f32)
+        assert srv.gameplay.unconscious[ai] == 1u8
+        srv.world_time_offset += 2.0
+        srv.step_survivor_status(10.0f32)
+        assert std.f32.abs(srv.gameplay.torpor[ai] - 30.5f32) < 0.01f32 && srv.gameplay.unconscious[ai] == 1u8
+        srv.step_survivor_status(20.0f32)
+        assert srv.gameplay.torpor[ai] == 0.0f32 && srv.gameplay.unconscious[ai] == 0u8
+
+        // Starving takes a quarter of a point of health a second and makes drowsy; it kills.
+        srv.gameplay.food[ai] = 0.0f32
+        srv.gameplay.water[ai] = 100.0f32
+        srv.actors.health[ai] = 100.0f32
+        srv.step_survivor_status(4.0f32)
+        assert std.f32.abs(srv.actors.health[ai] - 99.0f32) < 0.01f32 && std.f32.abs(srv.gameplay.torpor[ai] - 0.32f32) < 0.01f32
+        let vals = srv.layout_player_status.default_values()
+        srv.set_status_states(mut vals, ai)
+        assert srv.layout_player_status.by_name(vals, "CurrentStatusStates[4]") is .Some(.Int8 { v: -1i8 })
+        srv.step_survivor_status(400.0f32)
+        assert srv.gameplay.is_dead[ai] != 0u8
         true
     } catch { std.sys.IoError { .. } => false }
     assert played

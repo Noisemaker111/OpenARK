@@ -58,6 +58,8 @@ pub struct SurvivorBody {
     pub server_water: f32
     pub server_stamina: f32
     pub server_health: f32
+    /// Food to go through between reliefs, against the usual.
+    pub relief_every: f32
 }
 
 /// When a survivor last spent stamina, ran out of it, and grew more torpid.
@@ -94,7 +96,7 @@ pub fn SurvivorBody.unread() -> SurvivorBody {
         crouched_needs: 0.0f32, prone_needs: 0.0f32, starving_health: 0.0f32, starving_sleep: 0.0f32, dry_health: 0.0f32, dry_sleep: 0.0f32,
         cold_hunger: 0.0f32, cold_hunger_degree: 0.0f32, hot_thirst: 0.0f32, hot_thirst_degree: 0.0f32, cold_health: 0.0f32,
         cold_health_degree: 0.0f32, hot_health: 0.0f32, hot_health_degree: 0.0f32, server_food: 1.0f32, server_water: 1.0f32,
-        server_stamina: 1.0f32, server_health: 1.0f32,
+        server_stamina: 1.0f32, server_health: 1.0f32, relief_every: 1.0f32,
     }
 }
 
@@ -161,6 +163,7 @@ pub fn ArkServer.load_survivor_body(mut srv: ArkServer) needs { std.sys.Fs } {
         server_water: srv.mode_number("PlayerCharacterWaterDrainMultiplier", 1.0f32),
         server_stamina: srv.mode_number("PlayerCharacterStaminaDrainMultiplier", 1.0f32),
         server_health: srv.mode_number("PlayerCharacterHealthRecoveryMultiplier", 1.0f32),
+        relief_every: srv.mode_number("PoopIntervalMultiplier", 1.0f32),
     }
 }
 
@@ -186,7 +189,7 @@ priv fn ArkServer.felt_change(srv: ArkServer, ai: u64, status: u8, amount: f32) 
     let b = srv.environment.body
     if status == STATUS_STAMINA && amount < 0.0f32 {
         let felt = amount * srv.stance_need(ai, b.crouched_stamina, b.prone_stamina, false)
-        return if felt > SMALL_STAMINA_LOSS { felt * b.server_stamina } else { felt }
+        return (if felt > SMALL_STAMINA_LOSS { felt * b.server_stamina } else { felt }) * srv.buff_product(ai, "StaminaDrainMultiplier")
     }
     if status == STATUS_TORPOR {
         if amount < 0.0f32 { return amount * (b.fortitude_wakes * srv.fortitude_of(ai) + 1.0f32) }
@@ -195,8 +198,7 @@ priv fn ArkServer.felt_change(srv: ArkServer, ai: u64, status: u8, amount: f32) 
     if (status != STATUS_FOOD && status != STATUS_WATER) || amount >= 0.0f32 { return amount }
     let (cold, heat) = srv.insulation(ai)
     let degrees = srv.gameplay.temperature[ai]
-    let known = !srv.climate.curve.is_empty()
-    let state = if known { temperature_status_state(degrees, cold, heat) } else { 0i8 }
+    let state = srv.weather_felt(ai)
     let (more_food, more_water) = srv.buff_needs(ai)
     let stance = srv.stance_need(ai, b.crouched_needs, b.prone_needs, true)
     if status == STATUS_FOOD {
@@ -261,7 +263,10 @@ pub fn ArkServer.change_body(mut srv: ArkServer, ai: u64, status: u8, amount: f3
         srv.change_body(ai, STATUS_WATER, if moved < 0.0f32 { moved * b.spend_water } else { -moved * b.recover_water })
     } else if status == STATUS_TORPOR { srv.gameplay.torpor[ai] = has }
     else if status == STATUS_OXYGEN { srv.gameplay.oxygen[ai] = has }
-    else if status == STATUS_FOOD { srv.gameplay.food[ai] = has }
+    else if status == STATUS_FOOD {
+        srv.gameplay.food[ai] = has
+        if moved < 0.0f32 { srv.digest(ai, -moved) }
+    }
     else { srv.gameplay.water[ai] = has }
 }
 
@@ -285,7 +290,7 @@ pub fn ArkServer.step_survivor_status(mut srv: ArkServer, dt: f32) {
         let .Some(ai) = srv.peers[pi].player_actor_idx else { continue }
         if ai >= srv.gameplay.len() || ai >= srv.actors.len() || srv.gameplay.is_dead[ai] != 0u8 { continue }
         srv.recover(ai, dt)
-        srv.feel_weather(ai, dt)
+        srv.hurt_by_weather(ai, dt)
         srv.draw_breath(pi, ai, dt)
         srv.tire_from_moving(ai, dt)
         srv.hunger_and_thirst(ai, dt)
@@ -310,7 +315,8 @@ priv fn ArkServer.recover(mut srv: ArkServer, ai: u64, dt: f32) {
     srv.environment.clocks.insert(ai, clock)
     let awake = srv.gameplay.unconscious[ai] == 0u8
     let mode = srv.actors.mode[ai]
-    let settled = srv.gameplay.mounted_dino_idx[ai] >= 0i32 || (mode != MODE_SWIMMING && mode != MODE_FALLING)
+    let floats = mode == MODE_SWIMMING && !srv.walks_or_swims(ai) && srv.buff_allows(ai, "bAllowSwimmingStaminaRecovery")
+    let settled = srv.gameplay.mounted_dino_idx[ai] >= 0i32 || floats || (mode != MODE_SWIMMING && mode != MODE_FALLING)
     let fed = srv.gameplay.food[ai] > 0.0f32
     let watered = srv.gameplay.water[ai] > 0.0f32
     if srv.gameplay.unhurt[ai] > b.health_pause && fed && awake && settled {
@@ -328,17 +334,26 @@ priv fn ArkServer.recover(mut srv: ArkServer, ai: u64, dt: f32) {
     }
 }
 
+/// How survivor `ai` stands the air: 1 hyperthermia, 2 hot, -1 cold, -2 hypothermia, 0 well. Some buffs make them stand all of it.
+/// @derived ShooterGameServer.pdb UPrimalCharacterStatusComponent::RefreshTemperature (0x0056e190) bIgnoreTemperatureStatusThresholds
+fn ArkServer.weather_felt(srv: ArkServer, ai: u64) -> i8 {
+    if srv.climate.curve.is_empty() || srv.buff_allows(ai, "bIgnoreTemperatureStatusThresholds") { return 0i8 }
+    let (cold, heat) = srv.insulation(ai)
+    temperature_status_state(srv.gameplay.temperature[ai], cold, heat)
+}
+
 /// Cold and heat past what a survivor's insulation covers hurt.
 /// @derived ShooterGameServer.pdb UPrimalCharacterStatusComponent::TickStatus (0x00562300) Hypothermia, Hyperthermia
-priv fn ArkServer.feel_weather(mut srv: ArkServer, ai: u64, dt: f32) {
-    if srv.climate.curve.is_empty() { return }
+priv fn ArkServer.hurt_by_weather(mut srv: ArkServer, ai: u64, dt: f32) {
+    let state = srv.weather_felt(ai)
+    if state == 0i8 { return }
     let b = srv.environment.body
     let (cold, heat) = srv.insulation(ai)
     let degrees = srv.gameplay.temperature[ai]
     let below = HYPOTHERMIA_DEGREES - INSULATION_DEGREES_PER_POINT * cold - degrees
     let above = degrees - HYPERTHERMIA_DEGREES - INSULATION_DEGREES_PER_POINT * heat
-    if below >= 0.0f32 { srv.change_body(ai, STATUS_HEALTH, -(b.cold_health + b.cold_health_degree * below) * dt) }
-    if above >= 0.0f32 { srv.change_body(ai, STATUS_HEALTH, -(b.hot_health + b.hot_health_degree * above) * dt) }
+    if state == -2i8 { srv.change_body(ai, STATUS_HEALTH, -(b.cold_health + b.cold_health_degree * below) * dt) }
+    if state == 1i8 { srv.change_body(ai, STATUS_HEALTH, -(b.hot_health + b.hot_health_degree * above) * dt) }
 }
 
 /// Breath runs out under water, then health; it comes back in the air. Water all around quenches thirst.
@@ -354,7 +369,7 @@ priv fn ArkServer.draw_breath(mut srv: ArkServer, pi: u64, ai: u64, dt: f32) {
         srv.change_body(ai, STATUS_OXYGEN, b.air_back * srv.gameplay.max_oxygen[ai] * dt)
     }
     if under { srv.change_body(ai, STATUS_WATER, b.drinking * dt) }
-    if !(srv.gameplay.oxygen[ai] > 0.0f32) { srv.change_body(ai, STATUS_HEALTH, b.drowning * srv.actors.max_health[ai] * dt) }
+    if !(srv.gameplay.oxygen[ai] > 0.0f32) { srv.change_body(ai, STATUS_HEALTH, b.drowning * srv.buff_product(ai, "DrowningDamageMultiplier") * srv.actors.max_health[ai] * dt) }
 }
 
 /// Running and swimming cost stamina by the second, a jump all at once.
@@ -372,7 +387,7 @@ priv fn ArkServer.tire_from_moving(mut srv: ArkServer, ai: u64, dt: f32) {
     let able = !encumbered && srv.actors.health[ai] > INJURED_HEALTH && srv.actors.stamina[ai] > 0.0f32
     if moving && able && (flags & FLAG_SPRINT) != 0u8 && srv.actors.mode[ai] == MODE_WALKING {
         srv.change_body(ai, STATUS_STAMINA, b.running * dt)
-    } else if srv.actors.mode[ai] == MODE_SWIMMING {
+    } else if srv.actors.mode[ai] == MODE_SWIMMING && (moving || !srv.buff_allows(ai, "bAllowSwimmingStaminaRecovery")) {
         srv.change_body(ai, STATUS_STAMINA, b.swimming * (if moving { 1.0f32 } else { TREADING_WATER }) * dt)
     }
 }
@@ -432,7 +447,7 @@ fn ArkServer.set_status_states(srv: ArkServer, mut vals: Vec<RepPropValue>, ai: 
         if srv.gameplay.oxygen[ai] <= 0.0f32 { -1i8 } else { 0i8 },
         if srv.gameplay.food[ai] <= 0.0f32 { -1i8 } else { 0i8 },
         if srv.gameplay.water[ai] <= 0.0f32 { -1i8 } else { 0i8 },
-        temperature_status_state(srv.gameplay.temperature[ai], cold, heat),
+        srv.weather_felt(ai),
         if encumbered { 1i8 } else { 0i8 },
     ]
     if cold != 0.0f32 { let _ = srv.layout_player_status.set_by_name(mut vals, "HypoCharacterInsulationValue", .Float { v: cold }) }

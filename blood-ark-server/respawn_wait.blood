@@ -1,0 +1,105 @@
+/// How long a survivor killed by another tribe waits to come back on a PvP server: a minute, and twice
+/// as long each time they die so again within five. It is kept in their saved data.
+namespace blood_ark_server
+
+/// A survivor's wait, as their saved data holds it.
+/// @derived ShooterGameServer.pdb FPrimalPlayerDataStruct::NextAllowedRespawnTime, LastTimeDiedToEnemyTeam, AllowedRespawnInterval
+@derive(Copy, Eq, Show)
+struct RespawnWait {
+    pub until: f64
+    pub last_death: f64
+    pub secs: f32
+}
+
+/// @derived ShooterGameServer.pdb AShooterGameMode::AShooterGameMode MaxAllowedRespawnInterval 1800, which no setting changes
+const LONGEST_RESPAWN_WAIT: f32 = 1800.0f32
+
+/// The wait after one more death to an enemy at `now`.
+/// @derived ShooterGameServer.pdb AShooterCharacter::PlayDying (0x00b55320, +0xa86) TimeSince(LastTimeDiedToEnemyTeam) < IncreasePvPRespawnIntervalCheckPeriod
+fn RespawnWait.after_death(w: RespawnWait, now: f64, base: f32, times: f32, within: f32) -> RespawnWait {
+    let again = w.last_death > 0.0 && now - w.last_death < within.to_f64()
+    let secs = f32_min(if again { w.secs * times } else { base }, LONGEST_RESPAWN_WAIT)
+    RespawnWait { until: now + secs.to_f64(), last_death: now, secs }
+}
+
+/// @derived ShooterGameServer.pdb UPrimalPlayerData::ApplyToPlayerState
+fn ArkServer.respawn_wait(srv: ArkServer, pi: u64) -> RespawnWait {
+    let none = RespawnWait { until: 0.0, last_death: 0.0, secs: 0.0f32 }
+    if !srv.enemy_deaths_wait() { return none }
+    let .Some(prof) = srv.profiles.get_view(srv.peers[pi].handshake.steam_id) else { return none }
+    let .Some(md) = prof.my_data() else { return none }
+    let until: f64 = if md.find_cloned("NextAllowedRespawnTime") is .Some(p) { p.as_f64() ?? 0.0 } else { 0.0 }
+    let last_death: f64 = if md.find_cloned("LastTimeDiedToEnemyTeam") is .Some(p) { p.as_f64() ?? 0.0 } else { 0.0 }
+    let secs: f32 = if md.find_cloned("AllowedRespawnInterval") is .Some(p) { p.as_f32() ?? 0.0f32 } else { 0.0f32 }
+    let latest = srv.world_time_secs() + LONGEST_RESPAWN_WAIT.to_f64()
+    RespawnWait { until: if until < latest { until } else { latest }, last_death, secs: f32_min(secs, LONGEST_RESPAWN_WAIT) }
+}
+
+/// @derived ShooterGameServer.pdb PrimalGameIni_GameModeInitValues bIncreasePvPRespawnInterval
+priv fn ArkServer.enemy_deaths_wait(srv: ArkServer) -> bool {
+    srv.mode_flag("/script/shootergame.shootergamemode", "bIncreasePvPRespawnInterval", true)
+}
+
+/// Survivor `ai` of client `pi` died to `by`: a wait starts when that was another tribe's doing.
+/// Wild creatures, their own tribe and its allies cost no wait.
+/// @derived ShooterGameServer.pdb AShooterCharacter::PlayDying (0x00b55320, +0x780) bServerPVE, TargetingTeam > 50000, AreTribesAllied; no cooked damage type sets bForceRespawnCooldown
+fn ArkServer.count_enemy_death(mut srv: ArkServer, pi: u64, ai: u64, by: i32) needs { std.sys.Fs } {
+    if by < 0i32 || by.to_u64() >= srv.gameplay.len() || srv.a2s_state.is_pve || !srv.enemy_deaths_wait() { return }
+    let (mine, theirs) = (srv.gameplay.targeting_team[ai], srv.gameplay.targeting_team[by.to_u64()])
+    if theirs == mine || theirs <= FIRST_OWNED_TEAM || srv.tribes_allied(mine, theirs) { return }
+    let next = srv.respawn_wait(pi).after_death(srv.world_time_secs(), srv.mode_number("IncreasePvPRespawnIntervalBaseAmount", 60.0f32),
+        srv.mode_number("IncreasePvPRespawnIntervalMultiplier", 2.0f32), srv.mode_number("IncreasePvPRespawnIntervalCheckPeriod", 300.0f32))
+    let steam_id = srv.peers[pi].handshake.steam_id
+    let name = srv.peers[pi].handshake.player_name.clone()
+    // A new survivor's profile is made by its first save.
+    if !srv.profiles.contains(steam_id) { srv.save_peer_profile(steam_id, name.clone(), srv.peers[pi].profile_xp) }
+    if srv.profiles.remove(steam_id) is .Some(prof) {
+        let kept = try { prof.set_respawn_wait(next)?; true } catch { SaveError { detail } => { srv.not_1to1("respawn-wait-not-kept", detail); false } }
+        srv.profiles.insert(steam_id, move prof)
+        if kept { srv.save_peer_profile(steam_id, name, srv.peers[pi].profile_xp) }
+    }
+    srv.send_state_value(pi, "NextAllowedRespawnTime", .Double { v: next.until })
+}
+
+/// Whether client `pi` may come back yet.
+/// @derived ShooterGameServer.pdb AShooterGameMode::PlayerCanRestart (0x00d2d950) bServerPVE, NextAllowedRespawnTime <= TimeSeconds
+fn ArkServer.may_respawn(srv: ArkServer, pi: u64) -> bool {
+    srv.a2s_state.is_pve || srv.respawn_wait(pi).until <= srv.world_time_secs()
+}
+
+/// @derived ShooterGameServer.pdb UPrimalPlayerData::SavePlayerData (0x00878d10) MyData
+priv fn ArkProfile.set_respawn_wait(mut p: ArkProfile, w: RespawnWait) fails { SaveError } {
+    let .Some(md) = p.my_data() else { fail serr("MyData struct not found") }
+    md.upsert(StrProperty.new_f64("NextAllowedRespawnTime", w.until))
+    md.upsert(StrProperty.new_f64("LastTimeDiedToEnemyTeam", w.last_death))
+    md.upsert(StrProperty.new_f32("AllowedRespawnInterval", w.secs))
+    p.container.objects[0].properties.replace_struct("MyData", md)?
+}
+
+/// Tells client `pi` one value of its own player state.
+/// @derived ShooterGameServer.pdb AActor::ForceNetUpdate of the AShooterPlayerState
+fn ArkServer.send_state_value(mut srv: ArkServer, pi: u64, name: str, move value: RepPropValue) {
+    let vals = srv.peers[pi].ps_channel.rep_state.values.clone()
+    let _ = srv.layout_ps.set_by_name(mut vals, name, move value)
+    let spawn = ActorSpawnHeader.dynamic(srv.peers[pi].ps_guid, srv.stock_guids.shooter_player_state_archetype, Vec3.zero(), Rotator { pitch: 0.0f32, yaw: 0.0f32, roll: 0.0f32 })
+    let flags = ReplicationFlags { net_initial: false, net_owner: true, net_simulated: false, rep_physics: false }
+    if (try {
+        srv.peers[pi].ps_channel.replicate_properties(
+            spawn, Vec.new<NetworkGuid>(), srv.layout_ps, vals, flags,
+            mut srv.peers[pi].package_map, srv.guid_cache,
+        )?
+    } catch { NetError { detail } => { srv.not_1to1("player-state-not-sent:$name", detail); .None } }) is .Some((b, ex)) {
+        let _ = srv.queue_peer_bunch(pi, move b, ex)
+    }
+}
+
+test "each death to an enemy within five minutes doubles the wait, up to half an hour" {
+    let first = RespawnWait { until: 0.0, last_death: 0.0, secs: 0.0f32 }.after_death(1000.0, 60.0f32, 2.0f32, 300.0f32)
+    assert first == RespawnWait { until: 1060.0, last_death: 1000.0, secs: 60.0f32 }
+    let second = first.after_death(1100.0, 60.0f32, 2.0f32, 300.0f32)
+    assert second == RespawnWait { until: 1220.0, last_death: 1100.0, secs: 120.0f32 }
+    assert second.after_death(1400.0, 60.0f32, 2.0f32, 300.0f32).secs == 60.0f32
+    let worst = second
+    for i in 0..8 { worst = worst.after_death(1200.0 + i.to_f64(), 60.0f32, 2.0f32, 300.0f32) }
+    assert worst.secs == LONGEST_RESPAWN_WAIT
+}

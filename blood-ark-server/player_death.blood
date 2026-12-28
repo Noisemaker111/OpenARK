@@ -33,7 +33,7 @@ fn ArkServer.survivor_is_dead(srv: ArkServer, pi: u64) -> bool {
 
 /// Tells a client once that its survivor died, however it happened.
 /// @derived ShooterGameServer.pdb AShooterCharacter::PlayDying (0x00b55320) calls ClientNotifyPlayerDeath
-pub fn ArkServer.notify_death(mut srv: ArkServer, pi: u64) {
+pub fn ArkServer.notify_death(mut srv: ArkServer, pi: u64) needs { std.sys.Fs } {
     if !srv.survivor_is_dead(pi) {
         srv.peers[pi].view.death_told = false
         return
@@ -43,6 +43,7 @@ pub fn ArkServer.notify_death(mut srv: ArkServer, pi: u64) {
     let by: i32 = if srv.peers[pi].player_actor_idx is .Some(ai) && ai < srv.gameplay.len() { srv.gameplay.killed_by[ai] } else { -1i32 }
     let killer = if by >= 0i32 && by.to_u64() < srv.gameplay.len() { srv.shown_guid(pi, by.to_u64()) } else { NetworkGuid.invalid() }
     let _ = srv.send_pc_rpc(pi, "ClientNotifyPlayerDeath", [RepPropValue.Object { v: killer }].to_vec())
+    if srv.peers[pi].player_actor_idx is .Some(ai) { srv.count_enemy_death(pi, ai, by) }
     srv.peers[pi].view.death_told = true
 }
 

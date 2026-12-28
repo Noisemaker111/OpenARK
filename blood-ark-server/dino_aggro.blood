@@ -99,6 +99,13 @@ pub fn AggroList.add(mut list: AggroList, who: i32, amount: f32) {
     list.entries[slot] = AggroEntry { who, factor: amount, age: 0.0f32 }
 }
 
+/// The same for one it is made to go after: that is not forgotten before `secs` are over.
+/// @derived ShooterGameServer.pdb APrimalDinoCharacter::SetForcedAggro (0x005ed960) ForcedAggroTimeCounter
+fn AggroList.add_for(mut list: AggroList, who: i32, amount: f32, secs: f32) {
+    list.add(who, amount)
+    for k in 0..AGGRO_SLOTS { if who >= 0i32 && list.entries[k].who == who { list.entries[k].age = -secs } }
+}
+
 /// After the grace period a factor drifts to zero at `speed` per second and is dropped there.
 /// @derived ShooterGameServer.pdb APrimalDinoAIController::UpdateAggro (0x005b37a0)
 @budget(max_heap_allocs: 0)

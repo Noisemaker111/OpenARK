@@ -32,7 +32,7 @@ fn ArkServer.load_recipe(mut srv: ArkServer, class: NetworkGuid) -> u16 needs { 
     let .Some(path) = srv.guid_cache.full_path(class) else { return known }
     let kind = srv.load_item_class(class_name_of(package_of_class_path(path.clone())))
     if kind == ITEM_NONE || srv.recipes.index_of(kind).is_some() { return kind }
-    if read_cooked_recipe_of(srv.dino_registry.roots.clone(), kind, path) is .Some(made) {
+    if read_cooked_recipe_of(srv.dino_registry.roots.clone(), mut srv.class_book, kind, path) is .Some(made) {
         if !made.ingredients.is_empty() { srv.recipes.recipes.push(made) }
     }
     kind

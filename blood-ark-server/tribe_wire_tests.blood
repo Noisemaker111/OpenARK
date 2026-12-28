@@ -141,9 +141,20 @@ priv fn play_governance(qfd: std.os.Fd, gfd: std.os.Fd, cfd_a: std.os.Fd, cfd_b:
     settings.values[RANK_RANK] = 200u8
     settings.values[RANK_PREVENT_DEMOLISH] = 1u8
     settings.values[RANK_ALLOW_INVITES] = 1u8
+    settings.values[RANK_NEW_ACTIVATION] = 6u8
     governance_send(cfd_a, mut a, mut srv, qfd, gfd, "ServerTribeRequestApplyRankGroupSettings", two_args(.Int32 { v: 1i32 }, settings.value()))
     governance_send(cfd_a, mut a, mut srv, qfd, gfd, "ServerRequestSetTribeMemberGroupRank", two_args(.Int32 { v: 1i32 }, .Int32 { v: 1i32 }))
     assert srv.may_invite(1u64) && !srv.rank_allows_demolish(1u64) && srv.rank_allows_demolish(0u64)
+    // What Bob builds asks for the rank theirs gives it, which only the admin may change.
+    let body = srv.peers[1].player_actor_idx ?? 0u64
+    assert srv.structures.place_structure(PlaceStructureRequest {
+        kind: STRUCT_THATCH_FOUNDATION, build_location: Vec3.new(srv.actors.px[body] + 250.0f32, srv.actors.py[body], srv.collision.ground_z_at(srv.actors.px[body] + 250.0f32, srv.actors.py[body], 50_000.0f32, 0.0f32)), build_yaw: 0.0f32,
+        parent_guid: none, snap_point_cycle: 0i32, want_snap: false, owner_tribe_id: srv.gameplay.targeting_team[body], owner_steam_id: srv.peers[1].handshake.steam_id,
+    }, "Bob", "", srv.collision, mut srv.guid_cache) is .Placed { .. }
+    let si = srv.structures.structures.len() - 1u64
+    srv.rank_new_structure(1u64, si)
+    assert srv.structures.structures[si].use_rank == 6u8 && srv.may_set_ranks(0u64) && !srv.may_set_ranks(1u64)
+    assert !srv.rank_allows_structure(1u64, si, false) && srv.rank_allows_structure(1u64, si, true) && srv.rank_allows_structure(0u64, si, false)
     // A ranked member who is not an admin changes nothing.
     governance_send(cfd_b, mut b, mut srv, qfd, gfd, "ServerTribeRequestAddRankGroup", one_arg(.Str { v: "Mine" }))
     governance_send(cfd_a, mut a, mut srv, qfd, gfd, "ServerRequestSetTribeGovernment", one_arg(government_value(1i32, 7i32, 2i32, 1i32, 1i32)))
