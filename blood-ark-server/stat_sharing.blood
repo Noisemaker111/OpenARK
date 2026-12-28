@@ -209,7 +209,7 @@ fn ArkServer.creature_status_values(srv: ArkServer, ai: u64, layout: RepLayout) 
     if srv.gameplay.is_tamed[ai] != 0u8 { let _ = layout.set_by_name(mut vals, "bAllowLevelUps", .Bool { v: true }) }
     let _ = layout.set_by_name(mut vals, "DinoImprintingQuality", .Float { v: srv.metadata[ai].care.quality })
     // The states a creature is in, by the thresholds of `DinoCharacterStatusComponent_BP`: winded and starving at
-    // nothing left, winded until it has some back, knocked out until it wakes, loaded down near all it can carry. Each goes out once it differs from the client's.
+    // nothing left, knocked out until it wakes, loaded down near all it can carry. Each goes out once it differs from the client's.
     // @derived cooked DinoCharacterStatusComponent_BP.uasset StatusStateThresholds[1,2,4,7]; ShooterGameServer.pdb UPrimalCharacterStatusComponent::UpdatedCurrentStatusValue (0x0056ec70)
     if srv.actors.max_stamina[ai] > 0.0f32 && (srv.actors.stamina[ai] <= 0.0f32 || srv.actors.exhausted[ai] != 0u8) {
         let _ = layout.set_by_name(mut vals, "CurrentStatusStates[1]", .Int8 { v: -1i8 })
