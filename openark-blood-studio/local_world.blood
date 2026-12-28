@@ -194,9 +194,11 @@ priv fn world_build(home: str, library: str, programs: [str]) -> Result<(), str>
         let stale = made == 0i64 || world_newer(name, made)
             || (name == "blood-ark-server" && (world_newer("blood-ark-core", made) || world_newer("blood-ark-bpvm", made)))
         if !stale { continue }
-        // Optimised: both programs start in half the time for a quarter more building.
-        let args = ["build", ".", "--dev", "--opt", "2", "-o", exe]
-        let .Some(kid) = world_spawn("blood", args.to_vec(), name, "$home/build-$name.log") else { return .Err("could not run `blood` to build $name") }
+        // A start waits for the client, which optimised takes half as long; the server is up long before and would only
+        // build twice as long.
+        let args = ["build", ".", "--dev", "-o", exe].to_vec()
+        if name == "blood-ark-client" { args.push("--opt"); args.push("2") }
+        let .Some(kid) = world_spawn("blood", args, name, "$home/build-$name.log") else { return .Err("could not run `blood` to build $name") }
         kids.push_linear(move kid)
         names.push(name.clone())
     }
