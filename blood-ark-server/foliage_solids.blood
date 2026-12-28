@@ -81,14 +81,14 @@ fn is_placeable(xf: PhysTransform) -> bool {
 /// on, which solid is its own. Returns how many were added.
 /// @derived ShooterGameServer.pdb UInstancedStaticMeshComponent::InstanceBodies (one body per PerInstanceSMData entry)
 fn place_instances(
-    mesh: u32, data: [u8], at: u64, count: u64, all_walked: bool, component: PhysTransform, limits: FloorLimits,
+    mesh: u32, data: [u8], at: u64, count: u64, all_walked: bool, component: PhysTransform, limits: FloorLimits, patch: MapPatch,
     mut solids: Vec<PlacedSolid>, mut placed: Vec<RawFoliageInstance>, from: u64,
 ) -> u64 {
     let before = solids.len()
     let next = from
     for i in 0..count {
         let xf = PhysTransform.from_ue_matrix_bytes(data, at + i * 80u64).compose(component)
-        if !is_placeable(xf) { continue }
+        if !is_placeable(xf) || !patch.holds(xf.translation) { continue }
         while next < placed.len() && placed[next].instance_index.to_u64() < i { next += 1u64 }
         if next < placed.len() && placed[next].instance_index.to_u64() == i {
             placed[next].solid = FoliageSolid { number: .Some(solids.len().to_u32()) }

@@ -1,0 +1,44 @@
+# Stock answers
+
+Our server checked against ARK's own functions. The real function is run on an input, its answer is written down, and
+the Blood function that does the same job is given the same input. No game, no server and no recording is involved.
+
+```
+bash tools/stock-answers.sh                                     # every function
+bash tools/stock-answers.sh APrimalCharacter::DoFindGoodSpot    # one, by its name or a part of it
+```
+
+It prints the inputs where ours differs from ARK, with both answers, and names the file with all of them. It needs no
+game files. The first run builds it (about 20 s); after that only what you changed is built.
+
+Without a name it also writes two tables for other programs, next to `answers/` and not in git:
+
+- `stock-answers/verdicts.tsv`: `function, column, same, differ, not_asked, reason, blocks_reached, blocks_total`. One
+  line for each number a function gives. `same` includes "same but for rounding". `not_asked` counts the subjects ARK's code could not be asked about here, and
+  `reason` says why. The blocks are how much of ARK's function the questions went through: with some missing, no
+  difference means exact on what was asked, and not that the function is right.
+- `stock-answers/verdicts-by-subject.tsv`: `subject, function, same, differ, not_asked`, one line for each creature.
+
+## To close a function
+
+1. Run the command with its name.
+2. Change the Blood function `answer_like_ark` (`blood-ark-server/stock_answers.blood`) calls for it.
+3. Run it again until no answers differ.
+
+`answers/` is what ARK said: never edit it.
+
+## To add a function
+
+`ask.py` loads the server program into an x64 emulator, builds the objects the function reads from the symbol file and
+the cooked values, and calls it. Add a `@family` to one of the `*_questions.py` files, run
+`bash tools/stock-answers.sh ask <family>`, and add the function to `answer_like_ark`. What the function asks of the
+engine is answered by a named handler (`engine_calls.py`, `ground.py`); a call or a value nobody filled in is an error
+with its name, never a guess. Asking needs the server program with its symbols and the cooked content: `ARK_DIR` and
+`ARK_CONTENT` say where they are. Those files never go in git.
+
+## What the answers stand on
+
+The ground is a plane given to both sides, so a difference is in what is done with the ground, not in the ground. Like
+ARK's landscape it is a surface: under it there is nothing. "Same but for rounding" is within a millionth of the largest
+number in the question. There is no water, so swimmers are not asked how they stand or wander, and neither are the
+creatures whose Blueprint decides it. Every answer is about one body alone on that plane: other bodies, trees and buildings are not asked about yet.

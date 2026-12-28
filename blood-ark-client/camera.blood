@@ -849,6 +849,214 @@ pub fn load_map_sky_settings(seekfree_root: str) -> MapSkySettings needs { std.s
     ms
 }
 
+const POST_PROCESS_DEFAULTS: str = "Default__Global_PostProcess_Blueprint_C"
+
+/// The package an imported class comes from, or nothing when `pkg` does not import it.
+/// @derived FLinkerLoad::CreateImport (ShooterGame.pdb)
+priv fn imported_package(pkg: Ue4Package, class_name: str) -> str {
+    for i in 0u64..pkg.imports.len() {
+        if str_eq_nocase(pkg.imports[i].object_name, class_name) { return pkg.resolve_object_name(pkg.imports[i].outer) }
+    }
+    ""
+}
+
+/// Reads the sky, light, fog and post-process settings among a package's objects into `out`.
+/// @derived UAtmosphericFogComponent / UDirectionalLightComponent / USkyLightComponent / APostProcessVolume
+priv fn read_sky_exports(mut out: MapSkySettings, fd: std.os.Fd, pkg: Ue4Package, file_size: u64) needs { std.sys.Fs } {
+    for ei in 0..pkg.exports.len() {
+        let ex = pkg.exports[ei]
+        let is_atmo = str_eq_nocase(ex.object_name, "AtmosphericFogComponent0")
+        let is_dir = str_eq_nocase(ex.object_name, "LightComponent0") && ex.outer != 0i32
+        let is_sky = str_eq_nocase(ex.object_name, "SkyLightComponent0")
+        let is_fog = str_eq_nocase(ex.object_name, "HeightFogComponent0")
+        let is_pp = str_eq_nocase(ex.object_name, POST_PROCESS_DEFAULTS)
+        let is_dcm = str_eq_nocase(ex.object_name, "DayCycleManager3")
+        let is_ts = str_eq_nocase(ex.object_name, "TrueSkySequenceActor_0")
+        if !is_atmo && !is_dir && !is_sky && !is_fog && !is_pp && !is_dcm && !is_ts { continue }
+        if is_dir {
+            let oi = ex.outer
+            let oname = if oi > 0i32 && (oi - 1i32).to_u64() < pkg.exports.len() {
+                pkg.exports[(oi - 1i32).to_u64()].object_name
+            } else { "" }
+            if !str_eq_nocase(oname, "DirectionalLight") { continue }
+        }
+        if is_fog {
+            let oi = ex.outer
+            let oname = if oi > 0i32 && (oi - 1i32).to_u64() < pkg.exports.len() {
+                pkg.exports[(oi - 1i32).to_u64()].object_name
+            } else { "" }
+            if !str_eq_nocase(oname, "WeatherGlobalOutdoorrFog") { continue }
+        }
+        if ex.serial_size == 0u64 || ex.serial_offset + ex.serial_size > file_size || ex.serial_size > 262_144u64 { continue }
+        let raw_opt: Option<Vec<u8>> = try {
+            .Some(std.sys.Fs.read_exact_at(fd, ex.serial_offset, ex.serial_size)?)
+        } catch {
+            std.sys.IoError { .. } => .None
+        }
+        let .Some(raw) = raw_opt else { continue }
+        let d = raw.view_of()
+        let r = Reader.new(d.len())
+        loop () {
+            if r.remaining() < 8u64 { break }
+            let ni = r.i32(d) catch { Ue4Error { .. } => break }
+            let nn = r.i32(d) catch { Ue4Error { .. } => break }
+            let pname = pkg.resolve_name(ni, nn) catch { Ue4Error { .. } => break }
+            if str_eq_nocase(pname, "None") { break }
+            let ti = r.i32(d) catch { Ue4Error { .. } => break }
+            let tn = r.i32(d) catch { Ue4Error { .. } => break }
+            let kind = pkg.resolve_name(ti, tn) catch { Ue4Error { .. } => break }
+            let psz = r.i32(d) catch { Ue4Error { .. } => break }
+            let _slot = r.i32(d) catch { Ue4Error { .. } => break }
+            if str_eq_nocase(kind, "BoolProperty") {
+                r.skip(1u64) catch { Ue4Error { .. } => break }
+                continue()
+            }
+            if str_eq_nocase(kind, "StructProperty") || str_eq_nocase(kind, "ByteProperty") || str_eq_nocase(kind, "ArrayProperty") {
+                r.skip(8u64) catch { Ue4Error { .. } => break }
+            }
+            let p0 = r.pos
+            if psz > 0i32 { r.skip(psz.to_u64()) catch { Ue4Error { .. } => break } }
+            if is_atmo && str_eq_nocase(pname, "LUT_TintScatter") && psz >= 16i32 {
+                out.scatter_r = std.f32.from_bits(std.bytes.load_u32_le(d, p0))
+                out.scatter_g = std.f32.from_bits(std.bytes.load_u32_le(d, p0 + 4u64))
+                out.scatter_b = std.f32.from_bits(std.bytes.load_u32_le(d, p0 + 8u64))
+                out.loaded = true
+            } else if is_atmo && str_eq_nocase(pname, "LUT_TintLoss") && psz >= 16i32 {
+                out.loss_r = std.f32.from_bits(std.bytes.load_u32_le(d, p0))
+                out.loss_g = std.f32.from_bits(std.bytes.load_u32_le(d, p0 + 4u64))
+                out.loss_b = std.f32.from_bits(std.bytes.load_u32_le(d, p0 + 8u64))
+                out.loaded = true
+            } else if is_atmo && str_eq_nocase(pname, "FogMultiplier") && psz >= 4i32 {
+                out.fog_multiplier = std.f32.from_bits(std.bytes.load_u32_le(d, p0))
+                out.loaded = true
+            } else if is_atmo && str_eq_nocase(pname, "DistanceScale") && psz >= 4i32 {
+                out.atmo_distance_scale = std.f32.from_bits(std.bytes.load_u32_le(d, p0))
+                out.loaded = true
+            } else if is_atmo && str_eq_nocase(pname, "StartDistance") && psz >= 4i32 {
+                out.atmo_start_distance = std.f32.from_bits(std.bytes.load_u32_le(d, p0))
+                out.loaded = true
+            } else if is_dir && str_eq_nocase(pname, "Intensity") && psz >= 4i32 {
+                out.sun_intensity = std.f32.from_bits(std.bytes.load_u32_le(d, p0))
+                out.loaded = true
+            } else if is_dir && str_eq_nocase(pname, "DynamicShadowDistanceMovableLight") && psz >= 4i32 {
+                out.shadow_distance_m = std.f32.from_bits(std.bytes.load_u32_le(d, p0)) * 0.01f32
+                out.loaded = true
+            } else if is_dir && str_eq_nocase(pname, "RelativeRotation") && psz >= 12i32 {
+                out.sun_ref_pitch_deg = std.f32.from_bits(std.bytes.load_u32_le(d, p0))
+                out.sun_ref_yaw_deg = std.f32.from_bits(std.bytes.load_u32_le(d, p0 + 4u64))
+                out.has_sun_ref_rot = true
+                out.loaded = true
+            } else if is_sky && str_eq_nocase(pname, "Intensity") && psz >= 4i32 {
+                out.skylight_intensity = std.f32.from_bits(std.bytes.load_u32_le(d, p0))
+                out.loaded = true
+            } else if is_fog && str_eq_nocase(pname, "FogMaxOpacity") && psz >= 4i32 {
+                out.fog_max_opacity = std.f32.from_bits(std.bytes.load_u32_le(d, p0))
+                out.loaded = true
+            } else if is_fog && str_eq_nocase(pname, "FogInscatteringColor") && psz >= 16i32 {
+                out.fog_inscatter_r = std.f32.from_bits(std.bytes.load_u32_le(d, p0))
+                out.fog_inscatter_g = std.f32.from_bits(std.bytes.load_u32_le(d, p0 + 4u64))
+                out.fog_inscatter_b = std.f32.from_bits(std.bytes.load_u32_le(d, p0 + 8u64))
+                out.loaded = true
+            } else if is_dcm && str_eq_nocase(pname, "SM4DirLightMult") && psz >= 4i32 {
+                out.dir_light_mult = std.f32.from_bits(std.bytes.load_u32_le(d, p0))
+                out.loaded = true
+            } else if is_dcm && str_eq_nocase(pname, "SM4SkyLightMult") && psz >= 4i32 {
+                out.sky_light_mult = std.f32.from_bits(std.bytes.load_u32_le(d, p0))
+                out.loaded = true
+            } else if is_dcm && str_eq_nocase(pname, "SkyIBLIntensityMultiplier") && psz >= 4i32 {
+                out.sky_ibl_mult = std.f32.from_bits(std.bytes.load_u32_le(d, p0))
+                out.loaded = true
+            } else if is_dcm && str_eq_nocase(pname, "GlobalTrueSkyColorMultiplier") && psz >= 12i32 {
+                out.truesky_mul_r = std.f32.from_bits(std.bytes.load_u32_le(d, p0))
+                out.truesky_mul_g = std.f32.from_bits(std.bytes.load_u32_le(d, p0 + 4u64))
+                out.truesky_mul_b = std.f32.from_bits(std.bytes.load_u32_le(d, p0 + 8u64))
+                out.loaded = true
+            } else if is_ts && str_eq_nocase(pname, "Brightness") && psz >= 4i32 {
+                out.truesky_brightness = std.f32.from_bits(std.bytes.load_u32_le(d, p0))
+                out.loaded = true
+            } else if is_pp && str_eq_nocase(pname, "Settings") && str_eq_nocase(kind, "StructProperty") && psz >= 16i32 {
+                // Parse nested FPostProcessSettings tagged properties, honoring bOverride_FilmShadowTint
+                let pr = Reader.at(p0, p0 + psz.to_u64())
+                let ov_shadow_tint = false
+                let has_shadow_tint = false
+                let sh_r = 1.0f32
+                let sh_g = 1.0f32
+                let sh_b = 1.0f32
+                loop () {
+                    if pr.remaining() < 8u64 { break }
+                    let pni = pr.i32(d) catch { Ue4Error { .. } => break }
+                    let pnn = pr.i32(d) catch { Ue4Error { .. } => break }
+                    let ppname = pkg.resolve_name(pni, pnn) catch { Ue4Error { .. } => break }
+                    if str_eq_nocase(ppname, "None") { break }
+                    let pti = pr.i32(d) catch { Ue4Error { .. } => break }
+                    let ptn = pr.i32(d) catch { Ue4Error { .. } => break }
+                    let pkind = pkg.resolve_name(pti, ptn) catch { Ue4Error { .. } => break }
+                    let ppsz = pr.i32(d) catch { Ue4Error { .. } => break }
+                    let _ppslot = pr.i32(d) catch { Ue4Error { .. } => break }
+                    if str_eq_nocase(pkind, "BoolProperty") {
+                        let bval = pr.u8(d) catch { Ue4Error { .. } => break }
+                        if str_eq_nocase(ppname, "bOverride_FilmShadowTint") && bval != 0u8 {
+                            ov_shadow_tint = true
+                        }
+                        continue()
+                    }
+                    if str_eq_nocase(pkind, "StructProperty") || str_eq_nocase(pkind, "ByteProperty") || str_eq_nocase(pkind, "ArrayProperty") {
+                        pr.skip(8u64) catch { Ue4Error { .. } => break }
+                    }
+                    let pp0 = pr.pos
+                    if ppsz > 0i32 { pr.skip(ppsz.to_u64()) catch { Ue4Error { .. } => break } }
+                    if str_eq_nocase(ppname, "FilmSaturation") && ppsz >= 4i32 {
+                        out.film_saturation = std.f32.from_bits(std.bytes.load_u32_le(d, pp0))
+                    } else if str_eq_nocase(ppname, "FilmContrast") && ppsz >= 4i32 {
+                        out.film_contrast = std.f32.from_bits(std.bytes.load_u32_le(d, pp0))
+                    } else if str_eq_nocase(ppname, "FilmShadowTintAmount") && ppsz >= 4i32 {
+                        out.shadow_tint_amount = std.f32.from_bits(std.bytes.load_u32_le(d, pp0))
+                    } else if str_eq_nocase(ppname, "FilmShadowTint") && ppsz >= 16i32 {
+                        sh_r = std.f32.from_bits(std.bytes.load_u32_le(d, pp0))
+                        sh_g = std.f32.from_bits(std.bytes.load_u32_le(d, pp0 + 4u64))
+                        sh_b = std.f32.from_bits(std.bytes.load_u32_le(d, pp0 + 8u64))
+                        has_shadow_tint = true
+                    } else if str_eq_nocase(ppname, "BloomIntensity") && ppsz >= 4i32 {
+                        out.bloom_intensity = std.f32.from_bits(std.bytes.load_u32_le(d, pp0))
+                    } else if str_eq_nocase(ppname, "BloomDirtMaskIntensity") && ppsz >= 4i32 {
+                        out.bloom_dirt_intensity = std.f32.from_bits(std.bytes.load_u32_le(d, pp0))
+                    } else if bloom_stage_index(ppname) is .Some((stage, is_tint)) {
+                        if is_tint && ppsz >= 16i32 {
+                            for c in 0u64..3u64 {
+                                out.bloom_stages[stage * 4u64 + 1u64 + c] = std.f32.from_bits(std.bytes.load_u32_le(d, pp0 + c * 4u64))
+                            }
+                        } else if !is_tint && ppsz >= 4i32 {
+                            out.bloom_stages[stage * 4u64] = std.f32.from_bits(std.bytes.load_u32_le(d, pp0))
+                        }
+                    } else if str_eq_nocase(ppname, "BloomThreshold") && ppsz >= 4i32 {
+                        out.bloom_threshold = std.f32.from_bits(std.bytes.load_u32_le(d, pp0))
+                    } else if str_eq_nocase(ppname, "AutoExposureMinBrightness") && ppsz >= 4i32 {
+                        out.auto_exposure_min = std.f32.from_bits(std.bytes.load_u32_le(d, pp0))
+                    } else if str_eq_nocase(ppname, "AutoExposureBias") && ppsz >= 4i32 {
+                        out.auto_exposure_bias = std.f32.from_bits(std.bytes.load_u32_le(d, pp0))
+                    } else if str_eq_nocase(ppname, "AutoExposureMaxBrightness") && ppsz >= 4i32 {
+                        out.auto_exposure_max = std.f32.from_bits(std.bytes.load_u32_le(d, pp0))
+                    } else if str_eq_nocase(ppname, "AmbientOcclusionIntensity") && ppsz >= 4i32 {
+                        out.ao_intensity = std.f32.from_bits(std.bytes.load_u32_le(d, pp0))
+                    } else if str_eq_nocase(ppname, "ColorGradingIntensity") && ppsz >= 4i32 {
+                        out.color_grading_intensity = std.f32.from_bits(std.bytes.load_u32_le(d, pp0))
+                    } else if str_eq_nocase(ppname, "VignetteIntensity") && ppsz >= 4i32 {
+                        out.vignette_intensity = std.f32.from_bits(std.bytes.load_u32_le(d, pp0))
+                    }
+                    continue()
+                }
+                if ov_shadow_tint && has_shadow_tint {
+                    out.shadow_tint_r = sh_r
+                    out.shadow_tint_g = sh_g
+                    out.shadow_tint_b = sh_b
+                }
+                out.loaded = true
+            }
+            continue()
+        }
+    }
+}
+
 /// Loads `MapSkySettings` AND samples day-cycle tracks for every unique TOD in `tods`
 /// while opening `theisland.umap` header ONCE (halves startup map IO in `slice-batch`).
 /// @derived UAtmosphericFogComponent / UDirectionalLightComponent / Matinee_MasterDayCycle (SeekFree theisland.umap)
@@ -871,196 +1079,19 @@ pub fn load_map_sky_and_day_cycles(
             for ti in 0u64..tods.len() {
                 dcs.push(sample_theisland_day_cycle_open(fd, pkg, file_size, tods[ti]))
             }
-            for ei in 0..pkg.exports.len() {
-                let ex = pkg.exports[ei]
-                let is_atmo = str_eq_nocase(ex.object_name, "AtmosphericFogComponent0")
-                let is_dir = str_eq_nocase(ex.object_name, "LightComponent0") && ex.outer != 0i32
-                let is_sky = str_eq_nocase(ex.object_name, "SkyLightComponent0")
-                let is_fog = str_eq_nocase(ex.object_name, "HeightFogComponent0")
-                let is_pp = str_eq_nocase(ex.object_name, "Default__Global_PostProcess_Blueprint_C")
-                let is_dcm = str_eq_nocase(ex.object_name, "DayCycleManager3")
-                let is_ts = str_eq_nocase(ex.object_name, "TrueSkySequenceActor_0")
-                if !is_atmo && !is_dir && !is_sky && !is_fog && !is_pp && !is_dcm && !is_ts { continue }
-                if is_dir {
-                    let oi = ex.outer
-                    let oname = if oi > 0i32 && (oi - 1i32).to_u64() < pkg.exports.len() {
-                        pkg.exports[(oi - 1i32).to_u64()].object_name
-                    } else { "" }
-                    if !str_eq_nocase(oname, "DirectionalLight") { continue }
-                }
-                if is_fog {
-                    let oi = ex.outer
-                    let oname = if oi > 0i32 && (oi - 1i32).to_u64() < pkg.exports.len() {
-                        pkg.exports[(oi - 1i32).to_u64()].object_name
-                    } else { "" }
-                    if !str_eq_nocase(oname, "WeatherGlobalOutdoorrFog") { continue }
-                }
-                if ex.serial_size == 0u64 || ex.serial_offset + ex.serial_size > file_size || ex.serial_size > 262_144u64 { continue }
-                let raw_opt: Option<Vec<u8>> = try {
-                    .Some(std.sys.Fs.read_exact_at(fd, ex.serial_offset, ex.serial_size)?)
-                } catch {
-                    std.sys.IoError { .. } => .None
-                }
-                let .Some(raw) = raw_opt else { continue }
-                let d = raw.view_of()
-                let r = Reader.new(d.len())
-                loop () {
-                    if r.remaining() < 8u64 { break }
-                    let ni = r.i32(d) catch { Ue4Error { .. } => break }
-                    let nn = r.i32(d) catch { Ue4Error { .. } => break }
-                    let pname = pkg.resolve_name(ni, nn) catch { Ue4Error { .. } => break }
-                    if str_eq_nocase(pname, "None") { break }
-                    let ti = r.i32(d) catch { Ue4Error { .. } => break }
-                    let tn = r.i32(d) catch { Ue4Error { .. } => break }
-                    let kind = pkg.resolve_name(ti, tn) catch { Ue4Error { .. } => break }
-                    let psz = r.i32(d) catch { Ue4Error { .. } => break }
-                    let _slot = r.i32(d) catch { Ue4Error { .. } => break }
-                    if str_eq_nocase(kind, "BoolProperty") {
-                        r.skip(1u64) catch { Ue4Error { .. } => break }
-                        continue()
+            read_sky_exports(mut out, fd, pkg, file_size)
+            // A client's map holds the post-process blueprint's defaults; the dedicated server's imports them from its package.
+            let package = imported_package(pkg, "Global_PostProcess_Blueprint_C")
+            if package.starts_with("/Game/") {
+                let game = std.path.parent(seekfree_root) catch { std.NotFound { .. } => "" }
+                let path = std.path.join(std.path.join(game, "Content"), "${package[6u64..package.len()]}.uasset")
+                let own: Option<(std.os.Fd, Ue4Package, u64)> = try { .Some(open_umap_header(path)?) } catch { Ue4Error { .. } => .None }
+                match move own {
+                    .Some((own_fd, own_pkg, own_size)) => {
+                        read_sky_exports(mut out, own_fd, own_pkg, own_size)
+                        std.sys.Fs.close_quiet(move own_fd)
                     }
-                    if str_eq_nocase(kind, "StructProperty") || str_eq_nocase(kind, "ByteProperty") || str_eq_nocase(kind, "ArrayProperty") {
-                        r.skip(8u64) catch { Ue4Error { .. } => break }
-                    }
-                    let p0 = r.pos
-                    if psz > 0i32 { r.skip(psz.to_u64()) catch { Ue4Error { .. } => break } }
-                    if is_atmo && str_eq_nocase(pname, "LUT_TintScatter") && psz >= 16i32 {
-                        out.scatter_r = std.f32.from_bits(std.bytes.load_u32_le(d, p0))
-                        out.scatter_g = std.f32.from_bits(std.bytes.load_u32_le(d, p0 + 4u64))
-                        out.scatter_b = std.f32.from_bits(std.bytes.load_u32_le(d, p0 + 8u64))
-                        out.loaded = true
-                    } else if is_atmo && str_eq_nocase(pname, "LUT_TintLoss") && psz >= 16i32 {
-                        out.loss_r = std.f32.from_bits(std.bytes.load_u32_le(d, p0))
-                        out.loss_g = std.f32.from_bits(std.bytes.load_u32_le(d, p0 + 4u64))
-                        out.loss_b = std.f32.from_bits(std.bytes.load_u32_le(d, p0 + 8u64))
-                        out.loaded = true
-                    } else if is_atmo && str_eq_nocase(pname, "FogMultiplier") && psz >= 4i32 {
-                        out.fog_multiplier = std.f32.from_bits(std.bytes.load_u32_le(d, p0))
-                        out.loaded = true
-                    } else if is_atmo && str_eq_nocase(pname, "DistanceScale") && psz >= 4i32 {
-                        out.atmo_distance_scale = std.f32.from_bits(std.bytes.load_u32_le(d, p0))
-                        out.loaded = true
-                    } else if is_atmo && str_eq_nocase(pname, "StartDistance") && psz >= 4i32 {
-                        out.atmo_start_distance = std.f32.from_bits(std.bytes.load_u32_le(d, p0))
-                        out.loaded = true
-                    } else if is_dir && str_eq_nocase(pname, "Intensity") && psz >= 4i32 {
-                        out.sun_intensity = std.f32.from_bits(std.bytes.load_u32_le(d, p0))
-                        out.loaded = true
-                    } else if is_dir && str_eq_nocase(pname, "DynamicShadowDistanceMovableLight") && psz >= 4i32 {
-                        out.shadow_distance_m = std.f32.from_bits(std.bytes.load_u32_le(d, p0)) * 0.01f32
-                        out.loaded = true
-                    } else if is_dir && str_eq_nocase(pname, "RelativeRotation") && psz >= 12i32 {
-                        out.sun_ref_pitch_deg = std.f32.from_bits(std.bytes.load_u32_le(d, p0))
-                        out.sun_ref_yaw_deg = std.f32.from_bits(std.bytes.load_u32_le(d, p0 + 4u64))
-                        out.has_sun_ref_rot = true
-                        out.loaded = true
-                    } else if is_sky && str_eq_nocase(pname, "Intensity") && psz >= 4i32 {
-                        out.skylight_intensity = std.f32.from_bits(std.bytes.load_u32_le(d, p0))
-                        out.loaded = true
-                    } else if is_fog && str_eq_nocase(pname, "FogMaxOpacity") && psz >= 4i32 {
-                        out.fog_max_opacity = std.f32.from_bits(std.bytes.load_u32_le(d, p0))
-                        out.loaded = true
-                    } else if is_fog && str_eq_nocase(pname, "FogInscatteringColor") && psz >= 16i32 {
-                        out.fog_inscatter_r = std.f32.from_bits(std.bytes.load_u32_le(d, p0))
-                        out.fog_inscatter_g = std.f32.from_bits(std.bytes.load_u32_le(d, p0 + 4u64))
-                        out.fog_inscatter_b = std.f32.from_bits(std.bytes.load_u32_le(d, p0 + 8u64))
-                        out.loaded = true
-                    } else if is_dcm && str_eq_nocase(pname, "SM4DirLightMult") && psz >= 4i32 {
-                        out.dir_light_mult = std.f32.from_bits(std.bytes.load_u32_le(d, p0))
-                        out.loaded = true
-                    } else if is_dcm && str_eq_nocase(pname, "SM4SkyLightMult") && psz >= 4i32 {
-                        out.sky_light_mult = std.f32.from_bits(std.bytes.load_u32_le(d, p0))
-                        out.loaded = true
-                    } else if is_dcm && str_eq_nocase(pname, "SkyIBLIntensityMultiplier") && psz >= 4i32 {
-                        out.sky_ibl_mult = std.f32.from_bits(std.bytes.load_u32_le(d, p0))
-                        out.loaded = true
-                    } else if is_dcm && str_eq_nocase(pname, "GlobalTrueSkyColorMultiplier") && psz >= 12i32 {
-                        out.truesky_mul_r = std.f32.from_bits(std.bytes.load_u32_le(d, p0))
-                        out.truesky_mul_g = std.f32.from_bits(std.bytes.load_u32_le(d, p0 + 4u64))
-                        out.truesky_mul_b = std.f32.from_bits(std.bytes.load_u32_le(d, p0 + 8u64))
-                        out.loaded = true
-                    } else if is_ts && str_eq_nocase(pname, "Brightness") && psz >= 4i32 {
-                        out.truesky_brightness = std.f32.from_bits(std.bytes.load_u32_le(d, p0))
-                        out.loaded = true
-                    } else if is_pp && str_eq_nocase(pname, "Settings") && str_eq_nocase(kind, "StructProperty") && psz >= 16i32 {
-                        // Parse nested FPostProcessSettings tagged properties, honoring bOverride_FilmShadowTint
-                        let pr = Reader.at(p0, p0 + psz.to_u64())
-                        let ov_shadow_tint = false
-                        let has_shadow_tint = false
-                        let sh_r = 1.0f32
-                        let sh_g = 1.0f32
-                        let sh_b = 1.0f32
-                        loop () {
-                            if pr.remaining() < 8u64 { break }
-                            let pni = pr.i32(d) catch { Ue4Error { .. } => break }
-                            let pnn = pr.i32(d) catch { Ue4Error { .. } => break }
-                            let ppname = pkg.resolve_name(pni, pnn) catch { Ue4Error { .. } => break }
-                            if str_eq_nocase(ppname, "None") { break }
-                            let pti = pr.i32(d) catch { Ue4Error { .. } => break }
-                            let ptn = pr.i32(d) catch { Ue4Error { .. } => break }
-                            let pkind = pkg.resolve_name(pti, ptn) catch { Ue4Error { .. } => break }
-                            let ppsz = pr.i32(d) catch { Ue4Error { .. } => break }
-                            let _ppslot = pr.i32(d) catch { Ue4Error { .. } => break }
-                            if str_eq_nocase(pkind, "BoolProperty") {
-                                let bval = pr.u8(d) catch { Ue4Error { .. } => break }
-                                if str_eq_nocase(ppname, "bOverride_FilmShadowTint") && bval != 0u8 {
-                                    ov_shadow_tint = true
-                                }
-                                continue()
-                            }
-                            if str_eq_nocase(pkind, "StructProperty") || str_eq_nocase(pkind, "ByteProperty") || str_eq_nocase(pkind, "ArrayProperty") {
-                                pr.skip(8u64) catch { Ue4Error { .. } => break }
-                            }
-                            let pp0 = pr.pos
-                            if ppsz > 0i32 { pr.skip(ppsz.to_u64()) catch { Ue4Error { .. } => break } }
-                            if str_eq_nocase(ppname, "FilmSaturation") && ppsz >= 4i32 {
-                                out.film_saturation = std.f32.from_bits(std.bytes.load_u32_le(d, pp0))
-                            } else if str_eq_nocase(ppname, "FilmContrast") && ppsz >= 4i32 {
-                                out.film_contrast = std.f32.from_bits(std.bytes.load_u32_le(d, pp0))
-                            } else if str_eq_nocase(ppname, "FilmShadowTintAmount") && ppsz >= 4i32 {
-                                out.shadow_tint_amount = std.f32.from_bits(std.bytes.load_u32_le(d, pp0))
-                            } else if str_eq_nocase(ppname, "FilmShadowTint") && ppsz >= 16i32 {
-                                sh_r = std.f32.from_bits(std.bytes.load_u32_le(d, pp0))
-                                sh_g = std.f32.from_bits(std.bytes.load_u32_le(d, pp0 + 4u64))
-                                sh_b = std.f32.from_bits(std.bytes.load_u32_le(d, pp0 + 8u64))
-                                has_shadow_tint = true
-                            } else if str_eq_nocase(ppname, "BloomIntensity") && ppsz >= 4i32 {
-                                out.bloom_intensity = std.f32.from_bits(std.bytes.load_u32_le(d, pp0))
-                            } else if str_eq_nocase(ppname, "BloomDirtMaskIntensity") && ppsz >= 4i32 {
-                                out.bloom_dirt_intensity = std.f32.from_bits(std.bytes.load_u32_le(d, pp0))
-                            } else if bloom_stage_index(ppname) is .Some((stage, is_tint)) {
-                                if is_tint && ppsz >= 16i32 {
-                                    for c in 0u64..3u64 {
-                                        out.bloom_stages[stage * 4u64 + 1u64 + c] = std.f32.from_bits(std.bytes.load_u32_le(d, pp0 + c * 4u64))
-                                    }
-                                } else if !is_tint && ppsz >= 4i32 {
-                                    out.bloom_stages[stage * 4u64] = std.f32.from_bits(std.bytes.load_u32_le(d, pp0))
-                                }
-                            } else if str_eq_nocase(ppname, "BloomThreshold") && ppsz >= 4i32 {
-                                out.bloom_threshold = std.f32.from_bits(std.bytes.load_u32_le(d, pp0))
-                            } else if str_eq_nocase(ppname, "AutoExposureMinBrightness") && ppsz >= 4i32 {
-                                out.auto_exposure_min = std.f32.from_bits(std.bytes.load_u32_le(d, pp0))
-                            } else if str_eq_nocase(ppname, "AutoExposureBias") && ppsz >= 4i32 {
-                                out.auto_exposure_bias = std.f32.from_bits(std.bytes.load_u32_le(d, pp0))
-                            } else if str_eq_nocase(ppname, "AutoExposureMaxBrightness") && ppsz >= 4i32 {
-                                out.auto_exposure_max = std.f32.from_bits(std.bytes.load_u32_le(d, pp0))
-                            } else if str_eq_nocase(ppname, "AmbientOcclusionIntensity") && ppsz >= 4i32 {
-                                out.ao_intensity = std.f32.from_bits(std.bytes.load_u32_le(d, pp0))
-                            } else if str_eq_nocase(ppname, "ColorGradingIntensity") && ppsz >= 4i32 {
-                                out.color_grading_intensity = std.f32.from_bits(std.bytes.load_u32_le(d, pp0))
-                            } else if str_eq_nocase(ppname, "VignetteIntensity") && ppsz >= 4i32 {
-                                out.vignette_intensity = std.f32.from_bits(std.bytes.load_u32_le(d, pp0))
-                            }
-                            continue()
-                        }
-                        if ov_shadow_tint && has_shadow_tint {
-                            out.shadow_tint_r = sh_r
-                            out.shadow_tint_g = sh_g
-                            out.shadow_tint_b = sh_b
-                        }
-                        out.loaded = true
-                    }
-                    continue()
+                    .None => {}
                 }
             }
         }
@@ -1075,9 +1106,9 @@ priv const FILM_GRAIN_OPTION: bool = false
 
 /// Packs the 80 f32 cooked PostProcess / DayCycleManager3 / TrueSky / AtmosphericFog + USkyLightData L0..L2 SH parameters.
 /// @derived Global_PostProcess_Blueprint_C / DayCycleManager3 / TrueSkySequenceActor_0 / USkyLightData
-priv fn pack_ark_post_process_params(ms: MapSkySettings) -> Vec<u8> {
-    let pp = Vec.filled(456u64, 0u8)
-    let ps = pp.items.slice_mut(0u64, 456u64)
+pub fn pack_ark_post_process_params(ms: MapSkySettings) -> Vec<u8> {
+    let pp = Vec.filled(472u64, 0u8)
+    let ps = pp.items.slice_mut(0u64, 472u64)
     write_f32_le(mut ps, 0u64,  ms.film_saturation)
     write_f32_le(mut ps, 4u64,  ms.film_contrast)
     write_f32_le(mut ps, 8u64,  ms.shadow_tint_r)
@@ -1112,8 +1143,12 @@ priv fn pack_ark_post_process_params(ms: MapSkySettings) -> Vec<u8> {
     for i in 0u64..28u64 { write_f32_le(mut ps, 320u64 + i * 4u64, ms.cooked_sky_sh_next[i]) }
     write_f32_le(mut ps, 312u64, ms.shadow_distance_m)
     write_f32_le(mut ps, 316u64, ms.auto_exposure_bias)
+    write_f32_le(mut ps, 432u64, ms.dir_color_r)
+    write_f32_le(mut ps, 436u64, ms.dir_color_g)
+    write_f32_le(mut ps, 440u64, ms.dir_color_b)
+    write_f32_le(mut ps, 444u64, ms.raw_sun_intensity)
     let tints: Vec<f32> = [ms.scene_tint.0, ms.scene_tint.1, ms.scene_tint.2, ms.white_point.0, ms.white_point.1, ms.white_point.2]
-    for i in 0u64..6u64 { write_f32_le(mut ps, 432u64 + i * 4u64, tints[i]) }
+    for i in 0u64..6u64 { write_f32_le(mut ps, 448u64 + i * 4u64, tints[i]) }
     pp
 }
 
@@ -1137,6 +1172,7 @@ pub fn upload_ark_post_process_and_clouds(
     ms: MapSkySettings,
     content_root: str,
     max_tex: u64,
+    reach: ReflReach,
 ) -> GpuWorldPasses needs { std.sys.Env, std.sys.Fs, ArkWgpuHost, WgpuFfi } {
     let pp = pack_ark_post_process_params(ms)
 
@@ -1173,7 +1209,7 @@ pub fn upload_ark_post_process_and_clouds(
         }
     }
 
-    let gpu_passes = gpu_passes_init(pp.view_of())
+    let gpu_passes = gpu_passes_init(pp.view_of(), reach)
     // Load real cooked Engine/Content/EngineSky/T_Sky_Clouds_M.uasset
     let cl_path = std.path.join(ark_root, "Engine/Content/EngineSky/T_Sky_Clouds_M.uasset")
     let cl_opt: Option<Vec<u8>> = try { .Some(std.sys.Fs.read(cl_path)?) } catch { std.sys.IoError { .. } => .None }

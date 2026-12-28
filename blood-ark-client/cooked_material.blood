@@ -1,0 +1,84 @@
+/// A cooked material's compiled shaders and the values its uniform expressions feed them.
+namespace blood_ark_client
+
+/// Bytes ahead of a compiled shader in which its own type's name lies.
+/// @derived FShaderResource / TShaderMap::Serialize (ShooterGame.pdb)
+priv const CM_NAME_REACH: u64 = 400u64
+
+/// @derived FName serialization (ShooterGame.pdb)
+priv fn cm_name_index(pkg: Ue4Package, name: str) -> Option<u32> {
+    for i in 0..pkg.names.len() {
+        if pkg.names[i] == name { return .Some(i.to_u32()) }
+    }
+    .None
+}
+
+/// @derived FName serialization (ShooterGame.pdb)
+priv fn cm_is_name(d: [u8], at: u64, index: u32) -> bool {
+    at + 8u64 <= d.len() && std.bytes.load_u32_le(d, at) == index && std.bytes.load_u32_le(d, at + 4u64) == 0u32
+}
+
+/// The compiled shader of type `type_name` in material export `d`: its place and size. Each shader
+/// follows its own type's name.
+/// @derived TShaderMap<FMeshMaterialShaderType>::Serialize (ShooterGame.pdb)
+pub fn cooked_material_shader(pkg: Ue4Package, d: [u8], type_name: str) -> Option<(u64, u64)> {
+    let .Some(want) = cm_name_index(pkg, type_name) else { return .None }
+    let i = 0u64
+    while i + 32u64 <= d.len() {
+        if d[i] != 68u8 { i += 1u64; continue }
+        let .Some(size) = dxbc_container_len_at(d, i) else { i += 1u64; continue }
+        let from = if i > CM_NAME_REACH { i - CM_NAME_REACH } else { 0u64 }
+        for at in from..i {
+            if cm_is_name(d, at, want) { return .Some((i, size)) }
+        }
+        i += size
+    }
+    .None
+}
+
+/// @derived UMaterialInstance::GetScalarParameterValue, GetVectorParameterValue (ShooterGame.pdb)
+priv fn cm_override(over: [MicParameter], name: str, vector: bool) -> Option<u64> {
+    for i in 0..over.len() {
+        if over[i].is_vector == vector && str_eq_nocase(over[i].name, name) { return .Some(i) }
+    }
+    .None
+}
+
+/// The rows of a material's own constant buffer: its vector expressions, then its scalar ones four
+/// to a row, each with an instance's value where `over` has one. Nothing when an expression is more
+/// than a parameter.
+/// @derived FUniformExpressionSet::FillUniformBuffer, FUniformExpressionSet::Serialize (ShooterGame.pdb)
+pub fn cooked_material_values(pkg: Ue4Package, d: [u8], over: [MicParameter]) -> Option<Vec<f32>> {
+    let .Some(vector) = cm_name_index(pkg, "FMaterialUniformExpressionVectorParameter") else { return .None }
+    let .Some(scalar) = cm_name_index(pkg, "FMaterialUniformExpressionScalarParameter") else { return .None }
+    let at = 4u64
+    while at + 8u64 <= d.len() && !cm_is_name(d, at, vector) { at += 1u64 }
+    if at + 8u64 > d.len() { return .None }
+    let out = Vec.new<f32>()
+    let vectors = std.bytes.load_u32_le(d, at - 4u64)
+    if vectors == 0u32 || vectors > 64u32 { return .None }
+    for _i in 0u32..vectors {
+        if !cm_is_name(d, at, vector) || at + 32u64 > d.len() { return .None }
+        let .Ok(name) = try pkg.resolve_name(std.bytes.load_i32_le(d, at + 8u64), std.bytes.load_i32_le(d, at + 12u64)) else { return .None }
+        if cm_override(over, name, true) is .Some(k) {
+            out.push(over[k].r); out.push(over[k].g); out.push(over[k].b); out.push(0.0f32)
+        } else {
+            for c in 0u64..4u64 { out.push(std.f32.from_bits(std.bytes.load_u32_le(d, at + 16u64 + c * 4u64))) }
+        }
+        at += 32u64
+    }
+    let scalars = std.bytes.load_u32_le(d, at)
+    at += 4u64
+    if scalars > 256u32 { return .None }
+    for _i in 0u32..scalars {
+        if !cm_is_name(d, at, scalar) || at + 20u64 > d.len() { return .None }
+        let .Ok(name) = try pkg.resolve_name(std.bytes.load_i32_le(d, at + 8u64), std.bytes.load_i32_le(d, at + 12u64)) else { return .None }
+        out.push(match cm_override(over, name, false) {
+            .Some(k) => over[k].r
+            .None => std.f32.from_bits(std.bytes.load_u32_le(d, at + 16u64))
+        })
+        at += 20u64
+    }
+    while out.len() % 4u64 != 0u64 { out.push(0.0f32) }
+    .Some(out)
+}

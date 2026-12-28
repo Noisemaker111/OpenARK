@@ -68,6 +68,8 @@ pub struct Change {
     pub field: str
     pub before: str
     pub after: str
+    /// How many more there are of it now, fewer below zero: a stack that is gone counts for all it held.
+    pub count: i64 = 0
 }
 
 /// Everything that is different after the action.
@@ -170,8 +172,19 @@ priv fn plain_change(what: ChangeKind, world: WorldView, t: Thing) -> Change {
         whose: if holder is .Some(h) { world.things[h].name.clone() } else { "" }
         whose_kind: if holder is .Some(h) { world.things[h].kind } else { .Other }
         field: "", before: t.place.clone(), after: ""
+        count: if what == .Gone { 0 - count_in(t) } else if what == .New || what == .Twice { count_in(t) } else { 0 }
     }
 }
+
+/// How many a stack holds; anything else is one.
+priv const STACK: str = "ItemQuantity"
+
+priv fn count_in(t: Thing) -> i64 {
+    for f in t.facts { if f.field == STACK { return whole(f.value) } }
+    1
+}
+
+priv fn whole(text: str) -> i64 { std.num.parse_i64(text) catch { std.Malformed { .. } => 0, std.Overflow => 0 } }
 
 priv fn compare(mut out: Vec<Change>, before: WorldView, i: u64, after: WorldView, j: u64) {
     let a = before.things[i]
@@ -198,6 +211,7 @@ priv fn value_change(world: WorldView, t: Thing, field: str, was: str, now: str)
     c.field = field.clone()
     c.before = was.clone()
     c.after = now.clone()
+    if field == STACK { c.count = whole(now) - whole(was) }
     c
 }
 
@@ -227,6 +241,8 @@ pub struct Said {
     pub because: str
     /// The action that brings it back, when what is gone is only put away. That action is checked too.
     pub back_with: str = ""
+    /// Changes of one name must come out even: as many appear as go. For what is moved, split or turned into another kind.
+    pub even: str = ""
 }
 
 @derive(Eq, Show, std.Json)
@@ -241,22 +257,26 @@ pub struct Verdict {
     pub unsaid: Vec<Change>
     /// Said, and not seen: the words are out of date, or the action did not do its job.
     pub unseen: Vec<Said>
+    /// Changes the mod says come out even, and by how many they do not.
+    pub uneven: Vec<(str, i64)>
 }
 
 pub fn judge(changes: Vec<Change>, action: SaidAction) -> Verdict {
     let used: Vec<u64> = [0u64 for _ in action.says]
     let unsaid: Vec<Change> = []
+    let sums: Map<str, i64> = Map.new()
     for c in changes {
         let told = false
         for i in 0..action.says.len() {
             let s = action.says[i]
             if told || !covers(s, c) || (s.most > 0 && used[i] >= s.most) { continue }
             used[i] += 1
+            if !s.even.is_empty() { sums.insert(s.even.clone(), (sums.lookup(s.even) ?? 0) + c.count) }
             told = true
         }
         if !told { unsaid.push(c.clone()) }
     }
-    Verdict { unsaid: move unsaid, unseen: [action.says[i].clone() for i in 0..action.says.len() if used[i] == 0] }
+    Verdict { unsaid: move unsaid, unseen: [action.says[i].clone() for i in 0..action.says.len() if used[i] == 0], uneven: [(name.clone(), sums.lookup(name) ?? 0) for name in sums.keys_view() if (sums.lookup(name) ?? 0) != 0] }
 }
 
 priv fn covers(s: Said, c: Change) -> bool {
@@ -307,7 +327,9 @@ priv fn has_action(actions: Vec<SaidAction>, name: str) -> bool {
 
 /// One change in words a player would use.
 pub fn Change.sentence(c: Change) -> str {
-    let its = if c.whose.is_empty() { c.name.clone() } else { "${c.whose}'s ${c.name}" }
+    let many = if c.count < 0 { 0 - c.count } else { c.count }
+    let what = if many > 1 && c.what != .Changed { "$many ${c.name}" } else { c.name.clone() }
+    let its = if c.whose.is_empty() { what } else { "${c.whose}'s $what" }
     match c.what {
         .Gone => if c.whose.is_empty() || c.before.is_empty() { "$its is gone." } else { "$its is gone. It was ${c.before}." }
         .New => "$its appeared out of nowhere."
@@ -340,14 +362,24 @@ pub fn words_of(field: str) -> str {
 
 priv fn is_upper(c: u8) -> bool { c >= 'A' && c <= 'Z' }
 
+/// Each thing nobody was told about, in words a player would use.
+pub fn Verdict.surprises(v: Verdict) -> Vec<str> {
+    let times: Map<str, u64> = Map.new()
+    for c in v.unsaid { let line = c.sentence(); times.insert(line.clone(), (times.lookup(line) ?? 0) + 1) }
+    let out: Vec<str> = [if (times.lookup(line) ?? 1) > 1 { "$line (${times.lookup(line) ?? 1} times)" } else { line.clone() } for line in times.keys_view()]
+    for (name, by) in v.uneven { out.push(if by < 0 { "${0 - by} of $name are lost." } else { "$by of $name are there that were not." }) }
+    out
+}
+
 /// The whole answer for one action, ready to show: one line when all is well, one sentence for each surprise.
 pub fn Verdict.report(v: Verdict, action: str) -> str {
     let out = ""
-    if v.unsaid.is_empty() {
+    let surprises = v.surprises()
+    if surprises.is_empty() {
         out.push("$action: nothing is lost, changed or copied that the mod does not say.\n")
     } else {
-        out.push("$action does ${v.unsaid.len()} ${if v.unsaid.len() == 1 { "thing" } else { "things" }} the mod does not say:\n")
-        for c in v.unsaid { out.push("  - ${c.sentence()}\n") }
+        out.push("$action does ${surprises.len()} ${if surprises.len() == 1 { "thing" } else { "things" }} the mod does not say:\n")
+        for line in surprises { out.push("  - $line\n") }
     }
     for s in v.unseen { out.push("  (It says: ${s.because} That did not happen.)\n") }
     out
