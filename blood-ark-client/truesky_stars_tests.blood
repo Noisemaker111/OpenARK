@@ -1,0 +1,45 @@
+/// The star field against the install's own library, and the turn of the heavens.
+/// @derived SimulSky_MD.dll simul::sky::default_stars, SiderealSky::SiderealToEarthMatrix
+namespace blood_ark_client
+
+/// @derived SimulSky_MD.dll simul::sky::default_stars (rva 0xe2320, 9110 entries)
+test "the install's library holds the whole star catalogue" {
+    provide { std.sys.Host } {
+        let .Some(root) = dxbc_find_ark_root() else { return }
+        let path = "$root/Engine/Binaries/ThirdParty/Simul/Win64/SimulSky_MD.dll"
+        let dll: Vec<u8> = try { std.sys.Fs.read(path)? } catch { std.sys.IoError { .. } => return }
+        let stars = ts_star_catalogue(dll.view_of())
+        assert stars.len() == 9110
+        assert std.f64.abs(stars[0].declination - 0.789398f64) < 1.0e-6f64
+        assert std.f64.abs(stars[0].ascension - 0.0225366f64) < 1.0e-6f64
+        assert ts_star_vertices(stars.view_of(), 9.0f32).len() == 9110 * 6 * 32
+    }
+}
+
+/// @derived SimulSky_MD.dll BaseSkyRenderer::BuildStarsBuffer
+test "a star is a square about its middle, as bright as its magnitude says" {
+    let stars: Vec<TsStar> = [
+        TsStar { declination: 0.3f64, ascension: 1.0f64, magnitude: 0.0f64 },
+        TsStar { declination: 0.3f64, ascension: 1.0f64, magnitude: 7.0f64 },
+    ]
+    let mesh = ts_star_vertices(stars.view_of(), 6.0f32)
+    assert mesh.len() == 192
+    let light = std.f32.from_bits(std.bytes.load_u32_le(mesh.view_of(), 28))
+    assert light == 1.0f32
+}
+
+/// @derived SimulSky_MD.dll SiderealSky::SiderealToEarthMatrix
+test "the heavens turn once in a sidereal day and stay rigid" {
+    let settings: Map<str, str> = Map.new()
+    settings.insert("LatitudeRadians", "-0.70999992")
+    settings.insert("LongitudeRadians", "-0.40840703")
+    let sky = TsKeyframer { settings, keys: [] }
+    let a = ts_sidereal(sky, 0.0f32)
+    let b = ts_sidereal(sky, 0.99726957f32)
+    for i in 0..16u64 { assert std.f32.abs(a[i] - b[i]) < 0.0001f32 }
+    let back = ts_mat_mul(a.view_of(), ts_transpose(a.view_of()).view_of())
+    for i in 0..16u64 {
+        let want = if i % 5 == 0 { 1.0f32 } else { 0.0f32 }
+        assert std.f32.abs(back[i] - want) < 0.00001f32
+    }
+}
