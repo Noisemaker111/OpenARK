@@ -1298,8 +1298,55 @@ class Reader:
         s.regs["xmm0"] = cat(v, node("unk", 128 - w))
         return s
 
-    OUTSIDE = {**dict.fromkeys(["MSVCR120!" + n for n in MATHS], maths), "KERNEL32!GetCurrentThreadId": thread, **{f"MSVCR120!{n}": f for n, f in dict(
-        memset=fills, memcpy=fills, memmove=fills, _isnan=odd_number, _finite=odd_number).items()}}
+    def counter(self, s, name):
+        """`QueryPerformanceCounter`: writes the offline clock sample and returns 1."""
+        to = self.reg(s, "rcx")
+        s.calls += ((">" + quoted(name), (("void *", to),)),)
+        self.assumed.add("the clock reads the offline sample")
+        sample = const(int.from_bytes(engine_calls.COUNTER_SAMPLE, "little"), 64)
+        self.store(s, *self.deeper(*self.reach(to, s), 8), sample)
+        self.forget(s)
+        s.regs["rax"] = const(1, 64)
+        return s
+
+    def lock(self, s, name):
+        """Critical section enter, try-enter and leave on the single game thread."""
+        at = self.reg(s, "rcx")
+        s.calls += ((">" + quoted(name), (("void *", at),)),)
+        self.forget(s)
+        if name.endswith("TryEnterCriticalSection"):
+            s.regs["rax"] = const(1, 64)
+        return s
+
+    def wchar_rule(self, s, name):
+        """C-locale wide character helpers (`towupper`, `towlower`, `iswspace`)."""
+        c = ext(self.reg(s, "rcx"), 0, 16)
+        s.calls += ((">" + quoted(name), (("wchar_t", c),)),)
+        op = name.split("!")[1]
+        if op == "towupper":
+            lo, hi = const(97, 16), const(122, 16)
+            v = ite(both(no(less("ult", c, lo)), no(less("ult", hi, c))), sub(c, const(32, 16)), c)
+        elif op == "towlower":
+            lo, hi = const(65, 16), const(90, 16)
+            v = ite(both(no(less("ult", c, lo)), no(less("ult", hi, c))), add(c, const(32, 16)), c)
+        else:
+            yes = ZERO
+            for code in (32, 9, 10, 11, 12, 13):
+                yes = either(yes, same(c, const(code, 16)))
+            v = zext(yes, 32)
+        self.forget(s)
+        s.regs["rax"] = zext(v, 64)
+        return s
+
+    OUTSIDE = {**dict.fromkeys(["MSVCR120!" + n for n in MATHS], maths),
+               "KERNEL32!GetCurrentThreadId": thread,
+               "KERNEL32!QueryPerformanceCounter": counter,
+               "KERNEL32!EnterCriticalSection": lock,
+               "KERNEL32!TryEnterCriticalSection": lock,
+               "KERNEL32!LeaveCriticalSection": lock,
+               **{f"MSVCR120!{n}": f for n, f in dict(
+                   memset=fills, memcpy=fills, memmove=fills, _isnan=odd_number, _finite=odd_number,
+                   towupper=wchar_rule, towlower=wchar_rule, iswspace=wchar_rule).items()}}
 
     def find_event(self, rva, s, last):
         """The engine looks for a script's function by name: in the class's own map, then in those above it."""
