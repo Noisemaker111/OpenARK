@@ -20,4 +20,3 @@ Trunk is missing, and still expected to have:
 
 - answers ServerActorCloseRemoteInventory (tame), answers ServerRequestInventoryUseItem (tame), answers ServerSetViewingInventory (tame), answers ServerStopAltFire (tame), answers ServerTransferToRemoteInventory (tame), sends nothing unreadable (rejoin), sends nothing unreadable (rejoin-after), sends nothing unreadable (save), sends nothing unreadable (tribe), shows Dilo_Character_BP_C and 8 more, since a merge that is being looked for
 - tests: the Blood tests that read the game's files, since #542
-- a build that plays, since a merge that is being looked for
