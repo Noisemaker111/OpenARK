@@ -141,7 +141,7 @@ test "sprinting drains cooked stamina, it recovers after the delay and a full lo
         assert std.f32.abs(srv.actors.health[ai] - 99.0f32) < 0.01f32 && std.f32.abs(srv.gameplay.torpor[ai] - 0.32f32) < 0.01f32
         let vals = srv.layout_player_status.default_values()
         srv.set_status_states(mut vals, ai)
-        assert srv.layout_player_status.by_name(vals, "CurrentStatusStates[4]") is .Some(.Int8 { v: -1i8 })
+        assert srv.layout_player_status.get_by_name(vals, "CurrentStatusStates[4]") is .Some(.Int8 { v: -1i8 })
         srv.step_survivor_status(400.0f32)
         assert srv.gameplay.is_dead[ai] != 0u8
         true
