@@ -2599,13 +2599,6 @@ answering	UWheeledVehicleMovementComponent::SetSteeringInput		0
 answering	UWorld::GetGameState<AGameState>		1
 answering	UWorld::OverlapNumInternalOctree		7
 answering	UWorld::RegisterAutoActivateCamera		3
-call it answers	::LoopingMusicTrack		1
-call it answers	::NewMissionStartNetworkTime		1
-call it answers	::NewPhaseName		1
-call it answers	::OverrideTimeDilation		1
-call it answers	::PaintingComponent		1
-call it answers	::bClearLocationsFirst		1
-call it answers	::bTreatStringsAsFnameTags		1
 call it answers	AActor::ActorPlaySound		1
 call it answers	AActor::ActorPlaySoundUnreliable		1
 call it answers	AActor::MulticastDrawDebugArrow	only a developer's view shows it	1
@@ -2641,12 +2634,21 @@ call it answers	AHUD::RemoveAllDebugStrings	only a developer's view shows it	1
 call it answers	AHUD::RemoveDebugText	only a developer's view shows it	1
 call it answers	AHazardTrigger::ClientActivation		1
 call it answers	AHazardTrigger_Slide::SpawnProjectile		1
+call it answers	AHazardTrigger_Slide::SpawnWarningFX		1
 call it answers	AMissionDispatcher::MultiActivateMissionActors		1
 call it answers	AMissionDispatcher::MultiDeactivateMissionActors		1
 call it answers	AMissionDispatcher::MultiSetParticleSystemActive		1
 call it answers	AMissionType::MultiMissionPhaseEnded		1
+call it answers	AMissionType::MultiMissionPhaseStarted		1
 call it answers	AMissionType::MultiMissionStateChange		1
+call it answers	AMissionType::MultiResetMissionTimer		1
+call it answers	AMissionType::SendMissionAlertToAllPlayers		1
+call it answers	AMissionType::SendMissionAlertToPlayer		1
+call it answers	AMissionType::SetMissionMusic		1
+call it answers	AMissionType_ModularMissionBase::MultiActivateWarmerColderHUD		1
+call it answers	AMissionType_ModularMissionBase::MultiDeactivateWarmerColderHUD		1
 call it answers	AMissionType_ModularMissionBase::MultiFireProjectiles		1
+call it answers	AMissionType_ModularMissionBase::MultiMissionSpawnCosmetic		1
 call it answers	AOnlineBeaconClient::ClientOnConnected		1
 call it answers	APartyBeaconClient::ClientReservationResponse		1
 call it answers	APlayerController::ClientAddTextureStreamingLoc		1
@@ -2709,6 +2711,7 @@ call it answers	APrimalBuff::ClientReceiveRelatedMissionData		1
 call it answers	APrimalBuff::Multi_SyncBuffLifetime		1
 call it answers	APrimalBuff::NetDeactivate		1
 call it answers	APrimalBuff::NetResetBuffStart		1
+call it answers	APrimalBuff_Companion::ClientAllowVRTeleport		1
 call it answers	APrimalBuff_Companion::ClientOutputAsyncLoadedFiles		1
 call it answers	APrimalBuff_Companion::ClientToggleForceMonologue		1
 call it answers	APrimalBuff_Companion::Client_AddCompanionReaction		1
@@ -3032,6 +3035,10 @@ call it answers	UCharacterMovementComponent::ClientVeryShortAdjustPosition		1
 call it answers	UInstancedStaticMeshComponent::MulticastHideInstance		1
 call it answers	UInstancedStaticMeshComponent::MulticastShowInstance		1
 call it answers	UInstancedStaticMeshComponent::MulticastShowInstances		1
+call it answers	UPaintingStreamingComponent::ClientBeginStreamingJob		1
+call it answers	UPaintingStreamingComponent::ClientCancelSteamingJob		1
+call it answers	UPaintingStreamingComponent::ClientEndStreamingJob		1
+call it answers	UPaintingStreamingComponent::ClientRecieveChunk		1
 call it answers	UPrimalCharacterStatusComponent::ClientSyncMaxStatusValues		1
 call it answers	UPrimalCharacterStatusComponent::NetSyncMaxStatusValues		1
 call it answers	UPrimalInventoryComponent::ClientItemMessageNotification		1
@@ -3044,7 +3051,6 @@ call it answers	UPrimalInventoryComponent::UpdateTribeGroupInventoryRank		1
 call it answers	UPrimalShipAbilityComponent::Multicast_UpdateAbilityState		1
 call it answers	UPrimalShipAbilityComponent::Mutlicast_SetDefaultAbility		1
 call it answers	UStructurePaintingComponent::ClientPaint		1
-call it sends	::PaintingComponent		1
 call it sends	ABasePlayerController::ServerCheat		1
 call it sends	APartyBeaconClient::ServerCancelReservationRequest		1
 call it sends	APartyBeaconClient::ServerReservationRequest		1
@@ -3373,6 +3379,8 @@ call it sends	UCharacterMovementComponent::ServerMoveOldWithRotation		1
 call it sends	UCharacterMovementComponent::ServerMoveOnlyRotation		1
 call it sends	UCharacterMovementComponent::ServerMoveWithRotation		1
 call it sends	UCheatManager::ServerToggleAILogging	only a developer's view shows it	1
+call it sends	UPaintingStreamingComponent::ServerCancelPaintingStream		1
+call it sends	UPaintingStreamingComponent::ServerRequestPaintingStream		1
 call it sends	UPaintingStreamingComponent::ServerSendNextChunk		1
 call it sends	UPrimalInventoryComponent::ServerAddItemToSlot		1
 call it sends	UPrimalInventoryComponent::ServerForceMergeItemStack		1
@@ -101000,7 +101008,6 @@ sound	USoundWave::PostInitProperties		3
 sound	USoundWave::RemoveAudioResource		1
 sound	USoundWave::Serialize		13
 sound	USoundWave::SerializeCookedPlatformData		5
-value it takes in	AActor::		1
 value it takes in	AActor::AttachmentReplication		1
 value it takes in	AActor::Instigator		1
 value it takes in	AActor::Owner		1
@@ -101010,14 +101017,15 @@ value it takes in	AActor::Role		1
 value it takes in	AActor::TargetingTeam		1
 value it takes in	AActor::bCanBeDamaged		1
 value it takes in	AActor::bHidden		1
+value it takes in	AActor::bReplicateMovement		1
 value it takes in	AActor::bTearOff		1
-value it takes in	ACharacter::		1
+value it takes in	ACharacter::JumpMaxHoldTime		1
 value it takes in	ACharacter::LastMovementDesiredRotation		1
+value it takes in	ACharacter::RepRootMotion		1
 value it takes in	ACharacter::ReplicatedBasedMovement		1
 value it takes in	ACharacter::ReplicatedMovementMode		1
 value it takes in	ACharacter::bIsCrouched		1
 value it takes in	ACharacter::bIsProne		1
-value it takes in	AController::		1
 value it takes in	AController::Pawn		1
 value it takes in	AController::PlayerState		1
 value it takes in	ADayCycleManager::bIsRaining		1
@@ -101034,20 +101042,15 @@ value it takes in	ADroppedItemEgg::bIsEggTooCold		1
 value it takes in	ADroppedItemEgg::bIsEggTooHot		1
 value it takes in	ADroppedItemMission::OwnerMission		1
 value it takes in	ADroppedItemTorch::FireIsOn		1
-value it takes in	AEmitter::		1
 value it takes in	AEmitter::bCurrentlyActive		1
-value it takes in	AExponentialHeightFog::		1
 value it takes in	AExponentialHeightFog::bEnabled		1
-value it takes in	AGameState::		1
 value it takes in	AGameState::ElapsedTime		1
 value it takes in	AGameState::GameModeClass		1
 value it takes in	AGameState::MatchState		1
 value it takes in	AGameState::SpectatorClass		1
 value it takes in	AGameState::bServerAllowsAnsel		1
 value it takes in	AHazardTrigger::LastActivationTime		1
-value it takes in	ALight::		1
 value it takes in	ALight::bEnabled		1
-value it takes in	AMatineeActor::		1
 value it takes in	AMatineeActor::GroupActorInfos		1
 value it takes in	AMatineeActor::InterpPosition		1
 value it takes in	AMatineeActor::PlayRate		1
@@ -101065,21 +101068,19 @@ value it takes in	AMissionType::PostSetupMissionStartNetworkTime		1
 value it takes in	AMissionType_ModularMissionBase::CurrRequirementsTitle		1
 value it takes in	AMissionType_ModularMissionBase::CurrentModuleStartTime		1
 value it takes in	AMissionType_ModularMissionBase::CurrentModuleTimeLimit		1
-value it takes in	APawn::		1
 value it takes in	APawn::Controller		1
 value it takes in	APawn::PlayerState		1
 value it takes in	APawn::RemoteViewPitch		1
 value it takes in	APawn::TetherActor		1
 value it takes in	APawn::TetherHeight		1
 value it takes in	APawn::TetherRadius		1
-value it takes in	APlayerController::		1
 value it takes in	APlayerController::TargetViewRotation		1
-value it takes in	APlayerState::		1
 value it takes in	APlayerState::Ping		1
 value it takes in	APlayerState::PlayerId		1
 value it takes in	APlayerState::PlayerName		1
+value it takes in	APlayerState::Score		1
 value it takes in	APlayerState::StartTime		1
-value it takes in	APlayerState::UniqueId		1
+value it takes in	APlayerState::UniqueID		1
 value it takes in	APlayerState::bFromPreviousLevel		1
 value it takes in	APlayerState::bIsABot		1
 value it takes in	APlayerState::bIsInactive		1
@@ -101094,8 +101095,10 @@ value it takes in	APrimalBuff::bHasRelatedMission		1
 value it takes in	APrimalBuff_Companion::CompanionState_Current		1
 value it takes in	APrimalBuff_Companion::CompanionState_Previous		1
 value it takes in	APrimalBuff_Grappled::GrappleState_Current		1
+value it takes in	APrimalBuff_Grappled::OwnerInput_CurrentSynced		1
 value it takes in	APrimalBuff_Grappled::ReplicatedGrappleTethers		1
 value it takes in	APrimalBuff_Grappled::bHasAnyGrappledChars		1
+value it takes in	APrimalBuff_Grappled::bHasAnyTethersAttachedToDynamicActors		1
 value it takes in	APrimalBuff_Grappled::bIsOwnerAgainstSurface		1
 value it takes in	APrimalBuff_Grappled::bLastIsOwnerSwinging		1
 value it takes in	APrimalBuff_MissionData::ActiveMissionIndex		1
@@ -101105,17 +101108,30 @@ value it takes in	APrimalBuff_MissionData::PendingMission		1
 value it takes in	APrimalCharacter::CorpseDestructionTime		1
 value it takes in	APrimalCharacter::CurrentWaterPressureAcclimation		1
 value it takes in	APrimalCharacter::CurrentWaterPressureZone		1
+value it takes in	APrimalCharacter::DraggedCharacter		1
 value it takes in	APrimalCharacter::DraggingCharacter		1
+value it takes in	APrimalCharacter::MountedDino		1
+value it takes in	APrimalCharacter::NetDynamicMusicSound		1
+value it takes in	APrimalCharacter::PaintingComponent		1
 value it takes in	APrimalCharacter::ReplicatedCurrentHealth		1
 value it takes in	APrimalCharacter::ReplicatedCurrentTorpor		1
 value it takes in	APrimalCharacter::ReplicatedMaxHealth		1
 value it takes in	APrimalCharacter::ReplicatedMaxTorpor		1
 value it takes in	APrimalCharacter::ReplicatedRagdollPositions		1
 value it takes in	APrimalCharacter::ReplicatedRagdollRotations		1
+value it takes in	APrimalCharacter::ServerTargetCarriedYaw		1
+value it takes in	APrimalCharacter::TribeGroupInventoryRank		1
+value it takes in	APrimalCharacter::TribeName		1
+value it takes in	APrimalCharacter::bCanIgnoreWater		1
+value it takes in	APrimalCharacter::bHasDynamicBase		1
+value it takes in	APrimalCharacter::bIsAtMaxInventoryItems		1
 value it takes in	APrimalCharacter::bIsBeingDragged		1
 value it takes in	APrimalCharacter::bIsDead		1
+value it takes in	APrimalCharacter::bIsDragging		1
+value it takes in	APrimalCharacter::bIsDraggingWithGrapHook		1
 value it takes in	APrimalCharacter::bIsImmobilized		1
 value it takes in	APrimalCharacter::bIsSleeping		1
+value it takes in	APrimalCharacter::bReadyToPoop		1
 value it takes in	APrimalCharacter::bRemoteRunning		1
 value it takes in	APrimalCharacter::bSleepingDisableRagdoll		1
 value it takes in	APrimalCharacter::bUnderwaterWalkingEnabled		1
@@ -101133,7 +101149,6 @@ value it takes in	APrimalDinoCharacter::CustomReplicatedData		1
 value it takes in	APrimalDinoCharacter::DinoDownloadedAtTime		1
 value it takes in	APrimalDinoCharacter::DinoID1		1
 value it takes in	APrimalDinoCharacter::DinoID2		1
-value it takes in	APrimalDinoCharacter::DraggedCharacter		1
 value it takes in	APrimalDinoCharacter::FollowStoppingDistance		1
 value it takes in	APrimalDinoCharacter::GangCount		1
 value it takes in	APrimalDinoCharacter::ImprinterName		1
@@ -101144,12 +101159,10 @@ value it takes in	APrimalDinoCharacter::LastMovementDesiredRotation_MountedWeapo
 value it takes in	APrimalDinoCharacter::MatingProgress		1
 value it takes in	APrimalDinoCharacter::MatingWithDino		1
 value it takes in	APrimalDinoCharacter::MutagenApplied		1
-value it takes in	APrimalDinoCharacter::NetDynamicMusicSound		1
 value it takes in	APrimalDinoCharacter::NextAllowedBedUseTime		1
 value it takes in	APrimalDinoCharacter::NextAllowedMatingTime		1
 value it takes in	APrimalDinoCharacter::OwningPlayerID		1
 value it takes in	APrimalDinoCharacter::OwningPlayerName		1
-value it takes in	APrimalDinoCharacter::PaintingComponent		1
 value it takes in	APrimalDinoCharacter::PassengerPerSeat		1
 value it takes in	APrimalDinoCharacter::RequiredTameAffinity		1
 value it takes in	APrimalDinoCharacter::Rider		1
@@ -101160,14 +101173,13 @@ value it takes in	APrimalDinoCharacter::TameIneffectivenessModifier		1
 value it takes in	APrimalDinoCharacter::TamedAITargetingRange		1
 value it takes in	APrimalDinoCharacter::TamedAggressionLevel		1
 value it takes in	APrimalDinoCharacter::TamedFollowTarget		1
+value it takes in	APrimalDinoCharacter::TamedLandTarget		1
 value it takes in	APrimalDinoCharacter::TamedName		1
 value it takes in	APrimalDinoCharacter::TamerString		1
 value it takes in	APrimalDinoCharacter::TamingTeamID		1
 value it takes in	APrimalDinoCharacter::Target		1
-value it takes in	APrimalDinoCharacter::TribeGroupInventoryRank		1
 value it takes in	APrimalDinoCharacter::TribeGroupPetOrderingRank		1
 value it takes in	APrimalDinoCharacter::TribeGroupPetRidingRank		1
-value it takes in	APrimalDinoCharacter::TribeName		1
 value it takes in	APrimalDinoCharacter::UploadEarliestValidTime		1
 value it takes in	APrimalDinoCharacter::UploadedFromServerName		1
 value it takes in	APrimalDinoCharacter::WildRandomScale		1
@@ -101181,15 +101193,12 @@ value it takes in	APrimalDinoCharacter::bEnableTamedMating		1
 value it takes in	APrimalDinoCharacter::bEnableTamedWandering		1
 value it takes in	APrimalDinoCharacter::bForceDisableClientGravitySim		1
 value it takes in	APrimalDinoCharacter::bForcePreventInventoryAccess		1
-value it takes in	APrimalDinoCharacter::bHasDynamicBase		1
 value it takes in	APrimalDinoCharacter::bHasPlayerController		1
 value it takes in	APrimalDinoCharacter::bIgnoreAllWhistles		1
 value it takes in	APrimalDinoCharacter::bIgnoreAllyLook		1
-value it takes in	APrimalDinoCharacter::bIsAtMaxInventoryItems		1
 value it takes in	APrimalDinoCharacter::bIsBaby		1
 value it takes in	APrimalDinoCharacter::bIsCharging		1
 value it takes in	APrimalDinoCharacter::bIsCloneDino		1
-value it takes in	APrimalDinoCharacter::bIsDragging		1
 value it takes in	APrimalDinoCharacter::bIsFemale		1
 value it takes in	APrimalDinoCharacter::bIsFlying		1
 value it takes in	APrimalDinoCharacter::bIsHeldJumpSlowFalling		1
@@ -101207,7 +101216,6 @@ value it takes in	APrimalDinoCharacter::bNeutered		1
 value it takes in	APrimalDinoCharacter::bOnlyTargetConscious		1
 value it takes in	APrimalDinoCharacter::bPassiveFlee		1
 value it takes in	APrimalDinoCharacter::bReachedMaxStructures		1
-value it takes in	APrimalDinoCharacter::bReadyToPoop		1
 value it takes in	APrimalDinoCharacter::bRotateToFaceLatchingObject		1
 value it takes in	APrimalDinoCharacter::bTamedAIAllowSpecialAttacks		1
 value it takes in	APrimalDinoCharacter::bTamingHasFood		1
@@ -101218,6 +101226,7 @@ value it takes in	APrimalRift::CurrentRiftTierColor		1
 value it takes in	APrimalShip::ActorsToIgnoreOnTrace		1
 value it takes in	APrimalShip::AttachedDriverSeat		1
 value it takes in	APrimalShip::AttachedDriverSeatInstance		1
+value it takes in	APrimalShip::CriticalShipStructures		1
 value it takes in	APrimalShip::CurFuelInfo		1
 value it takes in	APrimalShip::CurSpeed		1
 value it takes in	APrimalShip::CurrentGear		1
@@ -101236,6 +101245,8 @@ value it takes in	APrimalStingerShip::CurFuelInfo		1
 value it takes in	APrimalStingerShip::ForwardInputMagnitude		1
 value it takes in	APrimalStingerShip::StrafeInputMagnitude		1
 value it takes in	APrimalStingerShip::bCurLightState		1
+value it takes in	APrimalStingerShip::bIsFiring		1
+value it takes in	APrimalStingerShip::bIsShieldActive		1
 value it takes in	APrimalStructure::AttachedTo		1
 value it takes in	APrimalStructure::AttachedToDinoID1		1
 value it takes in	APrimalStructure::BedID		1
@@ -101245,11 +101256,13 @@ value it takes in	APrimalStructure::LinkedStructuresID		1
 value it takes in	APrimalStructure::OwnerName		1
 value it takes in	APrimalStructure::OwningPlayerID		1
 value it takes in	APrimalStructure::OwningPlayerName		1
+value it takes in	APrimalStructure::PlaceUsingItemID		1
 value it takes in	APrimalStructure::PlacedOnFloorStructure		1
 value it takes in	APrimalStructure::RuntimeMaxStructuresInRangeRadius		1
 value it takes in	APrimalStructure::StructureColors		1
 value it takes in	APrimalStructure::StructureID		1
 value it takes in	APrimalStructure::TribeGroupStructureRank		1
+value it takes in	APrimalStructure::UseBPOverrideTargetLocation		1
 value it takes in	APrimalStructure::bIsFoundation		1
 value it takes in	APrimalStructure::bIsRepairing		1
 value it takes in	APrimalStructure::bManualPlacementOnShip		1
@@ -101282,6 +101295,7 @@ value it takes in	APrimalStructureItemContainer::DeathCacheCreationTime		1
 value it takes in	APrimalStructureItemContainer::LastActivatedTime		1
 value it takes in	APrimalStructureItemContainer::LastDeactivatedTime		1
 value it takes in	APrimalStructureItemContainer::LinkedPowerJunctionStructureID		1
+value it takes in	APrimalStructureItemContainer::MapMarkerLocationInfo		1
 value it takes in	APrimalStructureItemContainer::MaxItemCount		1
 value it takes in	APrimalStructureItemContainer::NetDestructionTime		1
 value it takes in	APrimalStructureItemContainer::ReplicatedFuelItemClass		1
@@ -101296,6 +101310,7 @@ value it takes in	APrimalStructureItemContainer::bIsPowered		1
 value it takes in	APrimalStructureItemContainer::bIsUsingAlternateFuel		1
 value it takes in	APrimalStructureItemContainer::bPoweredHasBattery		1
 value it takes in	APrimalStructureItemContainer::bPoweredUsingBattery		1
+value it takes in	APrimalStructureItemContainer::bPoweredUsingSolar		1
 value it takes in	APrimalStructureItemContainer_CropPlot::CurrentCropPhase		1
 value it takes in	APrimalStructureItemContainer_CropPlot::FertilizerAmount		1
 value it takes in	APrimalStructureItemContainer_CropPlot::NumGreenHouseStructures		1
@@ -101313,6 +101328,7 @@ value it takes in	APrimalStructureLadder::bAllowPublicRetraction		1
 value it takes in	APrimalStructureLadder::bHasLowerLaddersRetracted		1
 value it takes in	APrimalStructureLadder::bIsRetracted		1
 value it takes in	APrimalStructureMovingContainer::FinalLocation		1
+value it takes in	APrimalStructureMovingContainer::ItemBalloonLocation		1
 value it takes in	APrimalStructureMovingContainer::LocationName		1
 value it takes in	APrimalStructureMovingContainer::bHasSetLocation		1
 value it takes in	APrimalStructurePortableLadder::bisDonePlacing		1
@@ -101353,20 +101369,15 @@ value it takes in	APrimalWeaponBoomerang::bClientHideBoomerang		1
 value it takes in	APrimalWeaponBow::bIsPullingString		1
 value it takes in	APrimalWeaponGPS::ItemBalloonLocation		1
 value it takes in	APrimalWeaponGPS::bUseCompassInsteadOfGPS		1
-value it takes in	AReverbVolume::		1
 value it takes in	AReverbVolume::bEnabled		1
 value it takes in	AShooterCharacter::BodyColors		1
 value it takes in	AShooterCharacter::CurrentVoiceModeAsUInt32		1
 value it takes in	AShooterCharacter::CurrentWeapon		1
-value it takes in	AShooterCharacter::DraggedCharacter		1
 value it takes in	AShooterCharacter::FacialHairIndex		1
 value it takes in	AShooterCharacter::HeadHairIndex		1
 value it takes in	AShooterCharacter::LinkedPlayerDataID		1
 value it takes in	AShooterCharacter::LocalDiedAtTime		1
 value it takes in	AShooterCharacter::MerpersonAttribute		1
-value it takes in	AShooterCharacter::MountedDino		1
-value it takes in	AShooterCharacter::NetDynamicMusicSound		1
-value it takes in	AShooterCharacter::PaintingComponent		1
 value it takes in	AShooterCharacter::PercentOfFullFacialHairGrowth		1
 value it takes in	AShooterCharacter::PercentOfFullHeadHairGrowth		1
 value it takes in	AShooterCharacter::PlatformProfileID		1
@@ -101378,22 +101389,15 @@ value it takes in	AShooterCharacter::RawBoneModifiers		1
 value it takes in	AShooterCharacter::ReplicatedWeight		1
 value it takes in	AShooterCharacter::ServerSeatedViewRotationPitch		1
 value it takes in	AShooterCharacter::ServerSeatedViewRotationYaw		1
-value it takes in	AShooterCharacter::ServerTargetCarriedYaw		1
-value it takes in	AShooterCharacter::TribeGroupInventoryRank		1
-value it takes in	AShooterCharacter::TribeName		1
 value it takes in	AShooterCharacter::UniqueNetIdTypeHash		1
 value it takes in	AShooterCharacter::UploadEarliestValidTime		1
 value it takes in	AShooterCharacter::VivoxUsername		1
 value it takes in	AShooterCharacter::VoiceModeForCullingTests		1
 value it takes in	AShooterCharacter::bForceBuffAimOverride		1
-value it takes in	AShooterCharacter::bHasDynamicBase		1
 value it takes in	AShooterCharacter::bHatHidden		1
-value it takes in	AShooterCharacter::bIsAtMaxInventoryItems		1
 value it takes in	AShooterCharacter::bIsClimbing		1
 value it takes in	AShooterCharacter::bIsConnected		1
 value it takes in	AShooterCharacter::bIsCrafting		1
-value it takes in	AShooterCharacter::bIsDragging		1
-value it takes in	AShooterCharacter::bIsDraggingWithGrapHook		1
 value it takes in	AShooterCharacter::bIsServerAdmin		1
 value it takes in	AShooterCharacter::bIsTargeting		1
 value it takes in	AShooterCharacter::bIsViewingInventory		1
@@ -101402,8 +101406,8 @@ value it takes in	AShooterCharacter::bNoPhysics		1
 value it takes in	AShooterCharacter::bPlayFirstSpawnAnim		1
 value it takes in	AShooterCharacter::bPlaySpawnAnim		1
 value it takes in	AShooterCharacter::bPreventAllWeapons		1
-value it takes in	AShooterCharacter::bReadyToPoop		1
 value it takes in	AShooterCharacter::bUseAlternateFallBlendspace		1
+value it takes in	AShooterGameState::ActiveEvent		1
 value it takes in	AShooterGameState::BaseHexagonRewardMultiplier		1
 value it takes in	AShooterGameState::ClusterId		1
 value it takes in	AShooterGameState::CustomRecipeEffectivenessMultiplier		1
@@ -101449,6 +101453,7 @@ value it takes in	AShooterGameState::MinimumTimebetweeninventoryRetrieval		1
 value it takes in	AShooterGameState::MinimumUniqueDownloadInterval		1
 value it takes in	AShooterGameState::NetworkTime		1
 value it takes in	AShooterGameState::NextEnvironmentIndex		1
+value it takes in	AShooterGameState::NextMutagenTime		1
 value it takes in	AShooterGameState::NightTimeSpeedScale		1
 value it takes in	AShooterGameState::NumActiveNPC		1
 value it takes in	AShooterGameState::NumDeadNPC		1
@@ -101464,6 +101469,7 @@ value it takes in	AShooterGameState::OverrideMaxExperiencePointsDino		1
 value it takes in	AShooterGameState::OverrideMaxExperiencePointsPlayer		1
 value it takes in	AShooterGameState::PGMapName		1
 value it takes in	AShooterGameState::PassiveTameIntervalMultiplier		1
+value it takes in	AShooterGameState::PerPlatformMaxStructuresMultiplier		1
 value it takes in	AShooterGameState::PlatformSaddleBuildAreaBoundsMultiplier		1
 value it takes in	AShooterGameState::PlayerListString		1
 value it takes in	AShooterGameState::PreventBreedingForClassNames		1
@@ -101488,6 +101494,7 @@ value it takes in	AShooterGameState::SupportedSpawnRegions		1
 value it takes in	AShooterGameState::TimeUTC		1
 value it takes in	AShooterGameState::TribeNameChangeCooldown		1
 value it takes in	AShooterGameState::TribeSlotReuseCooldown		1
+value it takes in	AShooterGameState::TurretCopySettingsCooldown		1
 value it takes in	AShooterGameState::UniqueDinos		1
 value it takes in	AShooterGameState::UniqueDownloads		1
 value it takes in	AShooterGameState::UseStructurePreventionVolumeTag		1
@@ -101592,6 +101599,7 @@ value it takes in	AShooterWeapon::AssociatedMission		1
 value it takes in	AShooterWeapon::CurrentAmmo		1
 value it takes in	AShooterWeapon::CurrentAmmoInClip		1
 value it takes in	AShooterWeapon::MyPawn		1
+value it takes in	AShooterWeapon::bCanAccessoryBeSetOn		1
 value it takes in	AShooterWeapon::bIsAccessoryActive		1
 value it takes in	AShooterWeapon::bNetLoopedSimulatingWeaponFire		1
 value it takes in	AShooterWeapon_Climb::ClimbingAnchorNormal		1
@@ -101601,44 +101609,36 @@ value it takes in	AShooterWeapon_Climb::ClimbingType		1
 value it takes in	AShooterWeapon_InstantCharging::ChargeStartTime		1
 value it takes in	AShooterWeapon_MeleeLock::LockValue		1
 value it takes in	AShooterWeapon_MeleeLock::bSteppingEnabled		1
-value it takes in	ASkeletalMeshActor::		1
 value it takes in	ASkeletalMeshActor::ReplicatedMaterial0		1
 value it takes in	ASkeletalMeshActor::ReplicatedMaterial1		1
 value it takes in	ASkeletalMeshActor::ReplicatedMesh		1
 value it takes in	ASkeletalMeshActor::ReplicatedPhysAsset		1
-value it takes in	ASkyLight::		1
 value it takes in	ASkyLight::bEnabled		1
 value it takes in	AWaterVolumeWithBuffs::bEnableBuffs		1
-value it takes in	AWorldSettings::		1
 value it takes in	AWorldSettings::MatineeTimeDilation		1
 value it takes in	AWorldSettings::Pauser		1
 value it takes in	AWorldSettings::TimeDilation		1
 value it takes in	AWorldSettings::WorldGravityZ		1
 value it takes in	AWorldSettings::bHighPriorityLoading		1
-value it takes in	UActorComponent::		1
 value it takes in	UActorComponent::bIsActive		1
 value it takes in	UActorComponent::bReplicates		1
-value it takes in	UInstancedStaticMeshComponent::		1
 value it takes in	UInstancedStaticMeshComponent::InstancesVisibility		1
 value it takes in	UPrimalCharacterStatusComponent::AdditionalStatusValues		1
 value it takes in	UPrimalCharacterStatusComponent::BaseCharacterLevel		1
 value it takes in	UPrimalCharacterStatusComponent::CurrentStatusStates		1
+value it takes in	UPrimalCharacterStatusComponent::DinoImprintingQuality		1
 value it takes in	UPrimalCharacterStatusComponent::ExtraCharacterLevel		1
+value it takes in	UPrimalCharacterStatusComponent::HyperCharacterInsulationValue		1
+value it takes in	UPrimalCharacterStatusComponent::HypoCharacterInsulationValue		1
+value it takes in	UPrimalCharacterStatusComponent::MaxStatusValues		1
+value it takes in	UPrimalCharacterStatusComponent::ReplicatedBaseLevelMaxStatusValues		1
+value it takes in	UPrimalCharacterStatusComponent::ReplicatedCurrentStatusValues		1
 value it takes in	UPrimalCharacterStatusComponent::ReplicatedExperiencePoints		1
+value it takes in	UPrimalCharacterStatusComponent::ReplicatedGlobalCurrentStatusValues		1
+value it takes in	UPrimalCharacterStatusComponent::ReplicatedGlobalMaxStatusValues		1
 value it takes in	UPrimalCharacterStatusComponent::StatusValueModifierDescriptionIndices		1
 value it takes in	UPrimalCharacterStatusComponent::bAllowLevelUps		1
-value it takes in	UPrimalDinoStatusComponent::DinoImprintingQuality		1
-value it takes in	UPrimalDinoStatusComponent::ReplicatedBaseLevelMaxStatusValues		1
-value it takes in	UPrimalDinoStatusComponent::ReplicatedGlobalCurrentStatusValues		1
-value it takes in	UPrimalDinoStatusComponent::ReplicatedGlobalMaxStatusValues		1
 value it takes in	UPrimalInventoryComponent::MaxInventoryWeight		1
-value it takes in	UPrimalPlayerStatusComponent::HyperCharacterInsulationValue		1
-value it takes in	UPrimalPlayerStatusComponent::HypoCharacterInsulationValue		1
-value it takes in	UPrimalPlayerStatusComponent::MaxStatusValues		1
-value it takes in	UPrimalPlayerStatusComponent::ReplicatedBaseLevelMaxStatusValues		1
-value it takes in	UPrimalPlayerStatusComponent::ReplicatedCurrentStatusValues		1
-value it takes in	UPrimalPlayerStatusComponent::ReplicatedGlobalCurrentStatusValues		1
-value it takes in	UPrimalPlayerStatusComponent::ReplicatedGlobalMaxStatusValues		1
 value it takes in	UPrimalShipAbilityComponent::CachedAbilityInfo		1
 value it takes in	UPrimalShipAbilityComponent::CooldownEntries		1
 value it takes in	UPrimalShipAbilityComponent::bAbilityAActive		1
@@ -101653,24 +101653,20 @@ value it takes in	UPrimalShipAbilityComponent::bAbilityCOnCooldown		1
 value it takes in	UPrimalShipAbilityComponent::bAbilityDActive		1
 value it takes in	UPrimalShipAbilityComponent::bAbilityDForceExited		1
 value it takes in	UPrimalShipAbilityComponent::bAbilityDOnCooldown		1
-value it takes in	USceneComponent::		1
 value it takes in	USceneComponent::AttachParent		1
-value it takes in	USceneComponent::AttachSocketName		1
 value it takes in	USceneComponent::RelativeLocation		1
 value it takes in	USceneComponent::RelativeRotation		1
 value it takes in	USceneComponent::RelativeScale3D		1
+value it takes in	USceneComponent::attachSocketName		1
 value it takes in	USceneComponent::bAbsoluteLocation		1
 value it takes in	USceneComponent::bAbsoluteRotation		1
 value it takes in	USceneComponent::bAbsoluteScale		1
 value it takes in	USceneComponent::bVisible		1
-value it takes in	UStaticMeshComponent::		1
 value it takes in	UStaticMeshComponent::StaticMesh		1
 value it takes in	UStructurePaintingComponent::PaintingRevision		1
 value it takes in	UStructurePaintingComponent::UniquePaintingId		1
 value it takes in	UTerrainComponent::ReplicatedTerrainInfo		1
-value it takes in	UTimelineComponent::		1
 value it takes in	UTimelineComponent::TheTimeline		1
-value it takes in	UWheeledVehicleMovementComponent::		1
 value it takes in	UWheeledVehicleMovementComponent::ReplicatedState		1
 widget	APlayerController::GetSplitscreenPlayerCount		4
 widget	FArrangedChildren::Append		3

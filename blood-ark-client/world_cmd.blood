@@ -175,13 +175,13 @@ priv fn LocalWorld.spend(mut w: LocalWorld, mut sess: LiveUdpSession, ns: u64) n
 /// @derived ShooterGame.pdb AShooterPlayerController::CheckCheatsPassword, APlayerController::ServerCheat
 priv fn LocalWorld.cheat(mut w: LocalWorld, mut sess: LiveUdpSession, line: str) -> Result<str, str> needs { std.sys.Net, std.sys.Clock } {
     if !w.is_admin {
-        if !sess.send_drive_rpc(CLIENT_CH_PLAYER_CONTROLLER, build_console_rpc_bunch(RPC_PC_CHECK_CHEATS_PASSWORD, w.password)) {
+        if !sess.send_drive_rpc(CLIENT_CH_PLAYER_CONTROLLER, build_console_rpc_bunch("CheckCheatsPassword", w.password)) {
             return .Err("the password was not sent")
         }
         w.is_admin = true
     }
     let before = sess.rpc_events.console_lines.len()
-    if !sess.send_drive_rpc(CLIENT_CH_PLAYER_CONTROLLER, build_console_rpc_bunch(RPC_PC_SERVER_CHEAT, line)) {
+    if !sess.send_drive_rpc(CLIENT_CH_PLAYER_CONTROLLER, build_console_rpc_bunch("ServerCheat", line)) {
         return .Err("the command was not sent")
     }
     let end = std.sys.Clock.now() + WORLD_ANSWER_NS
@@ -299,7 +299,7 @@ priv fn LocalWorld.put(mut w: LocalWorld, mut sess: LiveUdpSession, spec: str) -
 /// @derived ShooterGame.pdb APlayerController::ServerCheat
 priv fn LocalWorld.say(mut w: LocalWorld, mut sess: LiveUdpSession, line: str) -> Result<str, str> needs { std.sys.Net } {
     w.heard = sess.rpc_events.local_commands.len()
-    if !sess.send_drive_rpc(CLIENT_CH_PLAYER_CONTROLLER, build_console_rpc_bunch(RPC_PC_SERVER_CHEAT, "arkmods $line")) { return .Err("the line was not sent") }
+    if !sess.send_drive_rpc(CLIENT_CH_PLAYER_CONTROLLER, build_console_rpc_bunch("ServerCheat", "arkmods $line")) { return .Err("the line was not sent") }
     .Ok("")
 }
 
@@ -497,7 +497,7 @@ priv fn LocalWorld.run_mods(mut w: LocalWorld, mut sess: LiveUdpSession, events:
     say.push(["frame", "${now.to_f64() / 1000.0}"].to_vec())
     w.mods.tell(mut w.view, say)
     for line in std.mem.take(mut w.view.send) {
-        if !sess.send_drive_rpc(CLIENT_CH_PLAYER_CONTROLLER, build_console_rpc_bunch(RPC_PC_SERVER_CHEAT, line)) { w.gaps.record_and_print("mod", "a line a mod sends the server was not sent: $line") }
+        if !sess.send_drive_rpc(CLIENT_CH_PLAYER_CONTROLLER, build_console_rpc_bunch("ServerCheat", line)) { w.gaps.record_and_print("mod", "a line a mod sends the server was not sent: $line") }
     }
     for q in w.view.lacks { w.gaps.record_and_print("mod asked: $q", "a mod asked for $q, which this client does not have") }
 }
