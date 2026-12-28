@@ -58,6 +58,7 @@ fn AskedContent.answer(mut c: AskedContent, function: str, q: StockAnswer, of_mi
     if function == DEATH_BAG { return if c.available() { .Some(c.left_behind(q)) } else { .None } }
     if function == "UPrimalInventoryComponent::GenerateCrateItems" { return if c.available() { .Some(c.given(q)) } else { .None } }
     if of_mission || asks_mission(function) { return if c.available() { .Some(c.answer_missions(function, q)) } else { .None } }
+    if function == LEFT_BY_DEAD { return if c.available() { .Some(remains_of(c.roots, q)) } else { .None } }
     if function == HARVEST_HIT { return if c.available() { .Some(c.harvest.answer(c.roots, q)) } else { .None } }
     if asks_of_node(function) { return if c.available() { .Some(c.node.answer(c.roots, function, q)) } else { .None } }
     if of_settings { return if c.available() { .Some(c.settings.answer(c.roots, q, facts)) } else { .None } }

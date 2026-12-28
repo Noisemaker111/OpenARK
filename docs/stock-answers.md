@@ -111,6 +111,9 @@ reads with `load_dino_ai`. `hunted` asks each creature as the one looked at (`by
 hunter, as no water is laid. A creature whose own script says what it is worth (`bUseBPGetTargetingDesirability`) still differs:
 the server does not run that script.
 
+What a dead creature is harvested as and how much of it there is (`APrimalCharacter::Die`, family `remains`) is asked of every
+one at several sizes, ages and healths; how it falls and what it drops are not told there.
+
 Where parts stand (`USceneComponent::UpdateComponentToWorldWithParent`, family `parts`) is asked for every part that the files of
 every actor class of the list say something of: the actor is put somewhere and turned every way, and each part hangs on what C++
 or its Blueprint hangs it on. `Cooked.parts` is the one reader of a class's parts, and on our side `ClassParts`; ask what else a
