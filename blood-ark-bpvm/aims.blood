@@ -1,0 +1,102 @@
+/// Where a body looks from the way it stands: what its animation is told to turn its head, neck and root by.
+namespace blood_ark_bpvm
+
+/// No further than this to either side, and no further up or down.
+const LOOKS_ASIDE: f32 = 90.0f32
+
+fn looks_within(r: Rotator) -> Rotator { Rotator.new(clamp_f32_safe(r.pitch, -LOOKS_ASIDE, LOOKS_ASIDE), clamp_f32_safe(r.yaw, -LOOKS_ASIDE, LOOKS_ASIDE), 0.0f32) }
+
+/// From one way to another, each angle the short way round.
+fn turn_between(from: Rotator, to: Rotator) -> Rotator { Rotator.new(settled(to.pitch - from.pitch), settled(to.yaw - from.yaw), settled(to.roll - from.roll)) }
+
+fn is_level(r: Rotator) -> bool { r.pitch == 0.0f32 && r.yaw == 0.0f32 && r.roll == 0.0f32 }
+
+/// A moment of the world as a number: ARK counts its frames, and here the clock stands still within one.
+priv fn ArkNativeHost.moment(host: ArkNativeHost) -> i32 { (host.world_time_seconds() * 1000.0f64).to_i64().to_i32() + 1i32 }
+
+/// Turns `who` to `facing` for its animation, and where its body is. The way it faced is kept once a frame, however often it is asked.
+priv fn ArkNativeHost.faces_now(mut host: ArkNativeHost, who: ObjectId, facing: Rotator) -> (Rotator, Vec3) {
+    if host.held(who, "LastYawSpeedWorldFrameCounter").as_i32() < host.moment() {
+        let _ = host.memory.try_set_property(who, "PreviousAimRot", .Rotator(host.held(who, "CurrentAimRot").as_rotator()))
+    }
+    let _ = host.memory.try_set_property(who, "CurrentAimRot", .Rotator(facing))
+    let at = match host.object_prop(who, "Mesh") { .Some(body) => host.get_actor_transform(body).translation, .None => Vec3.zero() }
+    let _ = host.memory.try_set_property(who, "CurrentRootLoc", .Vector(at))
+    (host.held(who, "PreviousAimRot").as_rotator(), at)
+}
+
+/// The way from `who`'s head to what it is after.
+/// @derived ShooterGameServer.pdb APrimalDinoCharacter::GetAimOffsets LookOffsetSocket, BPGetLookOffsetSocketName, BPModifyAimOffsetTargetLocation
+priv fn ArkNativeHost.looks_at(mut host: ArkNativeHost, who: ObjectId, target: ObjectId, facing: Rotator) -> Rotator {
+    let goal = host.get_actor_location(target)
+    if host.raise_if(who, "bBPModifyAimOffsetTargetLocation", "BPModifyAimOffsetTargetLocation", [.Vector(goal)]) is .Some(v) { goal = v.as_vector() }
+    let socket: Value = host.raise_if(who, "bUseBPGetLookOffsetSocketName", "BPGetLookOffsetSocketName", [.Object(.None)]) ?? .Name("LookOffsetSocket")
+    let from = match call_actor_thunk(mut host, host.object_prop(who, "Mesh"), "getsocketlocation", mut [socket]) { .Some(.Some(v)) => v.as_vector(), _ => host.get_actor_location(who) }
+    turn_between(facing, vec_to_rotator(Vec3.new(goal.x - from.x, goal.y - from.y, goal.z - from.z)))
+}
+
+/// What is left of `offset` once the creature's script, its mount and its rider had their say. The server turns it there at once.
+priv fn ArkNativeHost.settles_look(mut host: ArkNativeHost, who: ObjectId, move offset: Rotator) -> Rotator {
+    if host.raise_if(who, "bBPModifyAimOffsetNoTarget", "BPModifyAimOffsetNoTarget", [.Rotator(offset)]) is .Some(v) { offset = v.as_rotator() }
+    if host.held_flag(who, "bIsMounted") { offset = Rotator.zero() }
+    let out = looks_within(offset)
+    let _ = host.memory.try_set_property(who, "DinoAimRotationOffset", .Rotator(out))
+    if host.held_flag(who, "bHasRider") && host.object_prop(who, "Rider") is .Some(rider) { let _ = host.memory.try_set_property(rider, "LastDinoAimRotationOffset", .Rotator(out)) }
+    out
+}
+
+/// `arg`: how long since the last time, how far its root is turned, how fast it turns, how far it may aim aside, where its body is.
+/// A creature on something that moves is not turned with it: nothing here says what a body stands on.
+/// @derived ShooterGameServer.pdb APrimalDinoCharacter::GetAimOffsetsTransform
+fn ArkNativeHost.aims_with_root(mut host: ArkNativeHost, who: ObjectId, mut args: Vec<Value>) -> Rotator {
+    let facing = host.get_actor_rotation(who)
+    if host.held_flag(who, "bFlyerForceNoPitch") { facing.pitch = 0.0f32 }
+    if host.held_flag(who, "bFlyerForceLimitPitch") { facing.pitch = clamp_f32_safe(facing.pitch, host.held_num(who, "FlyerForceLimitPitchMin"), host.held_num(who, "FlyerForceLimitPitchMax")) }
+    let (before, at) = host.faces_now(who, facing)
+    let turned = quat_mul(quat_by_axes(facing), turned_back(host.get_actor_transform(who).rotation))
+    if args.len() > 1 {
+        let root = args[1].as_transform()
+        root.rotation = turned
+        args[1] = .Transform(root)
+    }
+    if args.len() > 2 { args[2] = .Float(settled(facing.yaw - before.yaw) / args[0].as_f32()) }
+    if args.len() > 4 { args[4] = .Vector(at) }
+    let _ = host.memory.try_set_property(who, "LastYawSpeedWorldFrameCounter", .Int(host.moment()))
+    let offset = match host.object_prop(who, "Target") {
+        .Some(target) => host.looks_at(who, target, facing)
+        .None => turn_between(facing, host.held(who, "LastMovementDesiredRotation").as_rotator())
+    }
+    host.settles_look(who, offset)
+}
+
+/// The same for creatures whose root is only turned aside.
+/// @derived ShooterGameServer.pdb APrimalDinoCharacter::GetAimOffsets
+priv fn ArkNativeHost.creature_aims(mut host: ArkNativeHost, who: ObjectId, mut args: Vec<Value>) -> Rotator {
+    let facing = host.get_actor_rotation(who)
+    let (before, at) = host.faces_now(who, facing)
+    if args.len() > 1 {
+        let root = args[1].as_rotator()
+        root.yaw = 0.0f32
+        args[1] = .Rotator(root)
+    }
+    let passed = args[0].as_f32()
+    let speed = if passed <= 0.0f32 { host.held_num(who, "PreviousRootYawSpeed") } else { settled(facing.yaw - before.yaw) / passed }
+    if args.len() > 2 { args[2] = .Float(speed) }
+    let _ = host.memory.try_set_property(who, "PreviousRootYawSpeed", .Float(speed))
+    if args.len() > 4 { args[4] = .Vector(at) }
+    let _ = host.memory.try_set_property(who, "LastYawSpeedWorldFrameCounter", .Int(host.moment()))
+    let goes = host.held(who, "LastMovementDesiredRotation").as_rotator()
+    let offset = match host.object_prop(who, "Target") {
+        .Some(target) => host.looks_at(who, target, facing)
+        // One that was never told where to go looks straight ahead.
+        .None => if is_level(goes) { Rotator.zero() } else { turn_between(facing, goes) }
+    }
+    host.settles_look(who, offset)
+}
+
+/// Where a survivor aims (`AShooterCharacter::GetAimOffsets`) is not built: it has no answer.
+fn ArkNativeHost.aims(mut host: ArkNativeHost, who: ObjectId, mut args: Vec<Value>) -> Value {
+    if !args.is_empty() && host.is_a(who, "PrimalDinoCharacter") { return .Rotator(host.creature_aims(who, mut args)) }
+    if args.len() > 4 { args[4] = .Vector(Vec3.zero()) }
+    .None
+}

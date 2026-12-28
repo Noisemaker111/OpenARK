@@ -1,0 +1,73 @@
+/// What the scripts of a moving body ask of whoever it is: how fast they go by nature, what they play on a mount, how their
+/// shield is held.
+namespace blood_ark_bpvm
+
+const WALKS: u8 = 1u8
+const FALLS: u8 = 3u8
+const SWIMS: u8 = 4u8
+const FLIES: u8 = 5u8
+const ITS_OWN_WAY: u8 = 6u8
+const SHIELD: u8 = 8u8
+
+/// How fast what moves a body lets it go, by the way it moves.
+/// @derived ShooterGameServer.pdb UCharacterMovementComponent::GetMaxSpeed
+priv fn ArkNativeHost.part_speed(host: ArkNativeHost, who: ObjectId, part: ObjectId, mode: u8) -> f32 {
+    if mode == WALKS && host.held_flag(who, "bIsProned") { return host.held_num(part, "MaxWalkSpeedProne") }
+    if mode == WALKS && host.held_flag(who, "bIsCrouched") { return host.held_num(part, "MaxWalkSpeedCrouched") }
+    if mode == WALKS || mode == FALLS { return host.held_num(part, "MaxWalkSpeed") }
+    if mode == SWIMS { return host.held_num(part, "MaxSwimSpeed") }
+    if mode == FLIES { return host.held_num(part, "MaxFlySpeed") }
+    if mode == ITS_OWN_WAY { host.held_num(part, "MaxCustomMovementSpeed") } else { 1.0f32 }
+}
+
+/// How fast somebody goes by nature. Where the world itself keeps how they move, it is what the world says.
+/// @derived ShooterGameServer.pdb APrimalCharacter::GetDefaultMovementSpeed, UShooterCharacterMovement::GetDefaultMaxSpeed
+fn ArkNativeHost.speed_by_nature(mut host: ArkNativeHost, who: ObjectId) -> f32 {
+    if host.movement.get_view(who.id) is .Some(m) { return m.max_speed }
+    let .Some(part) = host.object_prop(who, "CharacterMovement") else { return 1.0f32 }
+    let mode = host.held(part, "MovementMode").as_u8()
+    let speed = host.part_speed(who, part, mode)
+    if host.is_a(who, "PrimalDinoCharacter") && host.held_flag(who, "bIsBaby") {
+        let age = host.held_num(who, "BabyAge")
+        speed = speed * ((1.0f32 - age) * host.held_num(who, "BabySpeedMultiplier") + age)
+    }
+    let runs = call_primal_thunk(mut host, .Some(who), "isrunning", mut [])
+    if runs is .Some(.Some(.Bool(true))) && host.held_flag(who, "bUsesRunningAnimation") && (mode == WALKS || !host.held_flag(who, "bOnlyHasRunningAnimationWhenWalking")) {
+        if call_ark_ext_thunk(mut host, .Some(who), "getrunningspeedmodifier", mut [.Bool(true)]) is .Some(.Some(by)) { speed = speed * by.as_f32() }
+    }
+    speed
+}
+
+/// What a survivor plays on what they ride: what it says while it hangs on a wall and they hold a weapon, what it says, or their
+/// own; then what the weapon in hand puts in its place.
+/// @derived ShooterGameServer.pdb AShooterCharacter::GetDinoRidingAnimation, AShooterCharacter::GetDinoRidingMoveAnimation
+fn ArkNativeHost.riding(host: ArkNativeHost, who: ObjectId, moves: bool) -> Option<ObjectId> {
+    let weapon = host.object_prop(who, "CurrentWeapon")
+    let shown: Option<ObjectId> = host.object_prop(who, if moves { "DefaultDinoRidingMoveAnimation" } else { "DefaultDinoRidingAnimation" })
+    if host.object_prop(who, "RidingDino") is .Some(mount) {
+        let latched = !moves && weapon is .Some(_) && host.held_flag(mount, "bIsLatched")
+        let hangs: Option<ObjectId> = if latched { host.object_prop(mount, "LatchedRiderAnimOverride") } else { .None }
+        let says = host.object_prop(mount, if moves { "RiderMoveAnimOverride" } else { "RiderAnimOverride" })
+        if hangs is .Some(_) { shown = hangs } else if says is .Some(_) { shown = says }
+    }
+    let .Some(w) = weapon else { return shown }
+    if host.held(w, "OverrideRiderAnimSequenceFrom") is .Array(from) && host.held(w, "OverrideRiderAnimSequenceTo") is .Array(to) {
+        for i in 0..from.len() { if from[i].as_object() == shown && i < to.len() { return to[i].as_object() } }
+    }
+    shown
+}
+
+/// The shield somebody wears.
+/// @derived ShooterGameServer.pdb AShooterCharacter::GetShieldItem, UPrimalInventoryComponent::GetEquippedItemOfType
+fn ArkNativeHost.shield_of(host: ArkNativeHost, who: ObjectId) -> Option<ObjectId> {
+    let .Some(bag) = host.object_prop(who, "MyInventoryComponent") else { return .None }
+    let .Array(worn) = host.held(bag, "EquippedItems") else { return .None }
+    for i in 0..worn.len() { if worn[i].as_object() is .Some(item) && host.held(item, "MyEquipmentType").as_u8() == SHIELD { return .Some(item) } }
+    .None
+}
+
+/// @derived ShooterGameServer.pdb AShooterWeapon::IsClimbing, AShooterWeapon_Climb::IsClimbing
+fn ArkNativeHost.holds_a_climber(host: ArkNativeHost, who: ObjectId) -> bool {
+    let .Some(weapon) = host.object_prop(who, "CurrentWeapon") else { return false }
+    host.is_a(weapon, "ShooterWeapon_Climb") && host.held(weapon, "ClimbingMode").as_i32() != 0i32
+}
