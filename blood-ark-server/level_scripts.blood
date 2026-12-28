@@ -30,7 +30,7 @@ fn server_only_level_scripts(roots: ArkMapRoots) -> Vec<str> needs { std.sys.Fs 
             let class = level.pkg.exports[(ex.class_index - 1i32).to_u64()]
             if import_object_name(level.pkg, class.super_index) != "LevelScriptActor" { continue }
             // A package names only the values its classes change.
-            let replicated = for n in 0..level.pkg.names.len() { if level.pkg.names[n].to_string_lossy() == "bEnableScriptReplication" { break true } } else { false }
+            let replicated = for n in 0..level.pkg.names.len() { if level.pkg.names.text(n) == "bEnableScriptReplication" { break true } } else { false }
             if !replicated { out.push("$package:PersistentLevel.${level.pkg.name(ex.object_name)}") }
         }
     }
