@@ -1659,6 +1659,9 @@ fn ArkNativeHost.call_native_in(
         }
         fail .FunctionNotFound { target, name: func_name.clone() }
     }
+    if has_player_answer(lower) {
+        if call_player_answer(mut host, target, lower, mut args) is .Some(res) { return (res, family) }
+    }
     // One that does no more than read a field or give a constant is ARK's own, read from its code.
     let plain = (family == ANSWERED_NOWHERE || family == PLAIN) && is_plain_native(lower)
     if plain && target is .Some(whose) {
