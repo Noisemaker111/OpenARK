@@ -338,7 +338,7 @@ priv fn ArkNativeHost.free_tool(mut host: ArkNativeHost, lower_name: str, mut ar
             let radius = arg_at(args, 4).as_f32()
             let hit = host.capsule_hits(arg_at(args, 1).as_vector(), arg_at(args, 2).as_vector(), radius, radius, ignore)
             let any = hit.is_some()
-            if args.len() > 3 { args[3] = hit ?? empty_hit_result_value() }
+            if args.len() > 3 { args[3] = hit ?? missed(arg_at(args, 1).as_vector(), arg_at(args, 2).as_vector()) }
             .Some(.Bool(any))
         }
         // @derived ShooterGameServer.pdb UKismetSystemLibrary::CapsuleTraceSingleForObjects, CapsuleTraceMultiForObjects
@@ -348,7 +348,7 @@ priv fn ArkNativeHost.free_tool(mut host: ArkNativeHost, lower_name: str, mut ar
             let hit = host.capsule_hits(arg_at(args, 1).as_vector(), arg_at(args, 2).as_vector(), arg_at(args, 3).as_f32(), arg_at(args, 4).as_f32(), ignore)
             let any = hit.is_some()
             if args.len() > 9 {
-                args[9] = if lower_name != "capsuletracemultiforobjects" { hit ?? empty_hit_result_value() } else { match hit { .Some(h) => .Array([move h]), .None => .Array([]) } }
+                args[9] = if lower_name != "capsuletracemultiforobjects" { hit ?? missed(arg_at(args, 1).as_vector(), arg_at(args, 2).as_vector()) } else { match hit { .Some(h) => .Array([move h]), .None => .Array([]) } }
             }
             .Some(.Bool(any))
         }
@@ -358,7 +358,7 @@ priv fn ArkNativeHost.free_tool(mut host: ArkNativeHost, lower_name: str, mut ar
             if arg_at(args, 10).as_object() is .Some(one) { ignore.push(one) }
             let hit = host.capsule_hits(arg_at(args, 2).as_vector(), arg_at(args, 3).as_vector(), arg_at(args, 5).as_f32(), arg_at(args, 6).as_f32(), ignore)
             let any = hit.is_some()
-            if args.len() > 1 { args[1] = hit ?? empty_hit_result_value() }
+            if args.len() > 1 { args[1] = hit ?? missed(arg_at(args, 2).as_vector(), arg_at(args, 3).as_vector()) }
             .Some(.Bool(any))
         }
         // @derived ShooterGameServer.pdb UKismetSystemLibrary::CapsuleOverlapActors_NEW

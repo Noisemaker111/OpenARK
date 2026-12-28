@@ -14,6 +14,7 @@ from ark_image import BASE, HEAP, HEAP_SIZE, XMM, Unanswered
 from engine_calls import construct
 import engine_calls
 from native_program import Program
+from native_ranges import byte_range
 from native_calls import Calls
 from native_outside import Outside
 from script_questions import WHOLE, quoted
@@ -267,6 +268,7 @@ class Ask:
         a, sig = self.a, self.sig
         self.labels = {self.obj: "this"} if self.obj else {}
         self.buffers = {}
+        self.offsets = {}
         self.ret = 0
         if sig.result != "void" and not width(sig.result):
             n = self.size(sig.result)
@@ -304,7 +306,18 @@ class Ask:
             if not t.endswith("*"):
                 continue
             kind = t[:-1].strip()
-            if self.obj and kind in bases:
+            if kind == "void":
+                slot = i + int(self.sig.member) + int(bool(self.ret))
+                extent = byte_range(self.p, self.start, self.end, slot)
+                if extent:
+                    offset, n = extent
+                    base = a.alloc(offset+n, note="pointer argument", zero=False)
+                    a.write(base+offset, bytes(n))
+                    self.offsets[i] = offset
+                    self.buffers[i] = (base+offset, f"unsigned char data[{n}]", n)
+                    self.roots[base] = f"arg{i}"
+                    given[i] = base
+            elif self.obj and kind in bases:
                 given[i] = self.obj
             elif self.obj and kind == "UClass" and self.kind in a.classes:
                 given[i] = a.classes[self.kind]
@@ -323,6 +336,13 @@ class Ask:
                 self.roots[at] = f"arg{i}"
                 given[i] = at
         return given
+
+    def buffer(self, i):
+        at, kind, n = self.buffers[i]
+        value = self.aggregate(kind, self.a.read(at, n))
+        if i in self.offsets:
+            return f"(Bytes Offset={self.offsets[i]},Data={value})"
+        return value
 
     def run(self, args):
         """Unused registers and stack space are not inputs to a C++ function."""
@@ -361,14 +381,18 @@ class Ask:
         self.trace.reset()
         self.outside.reset()
         self.labels = self.roots.copy()
-        buffers = {i: b for i, b in self.buffers.items() if args[i] == b[0]}
+        buffers = {i: b for i, b in self.buffers.items() if args[i] == b[0]-self.offsets.get(i, 0)}
+        # Large reference parameters, like the receiver, are described by the
+        # PDB fields actually observed. Keep the storage live for the whole call.
+        sparse = {i for i, (_, kind, n) in buffers.items() if n > 256 and a.layouts.known(kind)}
         before, given = [self.binding], [self.obj] if self.obj else []
         if self.ret:
             given.append(self.ret)
         for i, (t, v) in enumerate(zip(self.sig.params, args)):
-            if i in buffers:
-                at, kind, n = self.buffers[i]
-                before.append(self.aggregate(kind, a.read(at, n)))
+            if i in sparse:
+                before.append(None)
+            elif i in buffers:
+                before.append(self.buffer(i))
             else:
                 before.append(self.describe(t, v))
             if t in ("float", "double") and len(given) < 4:
@@ -393,17 +417,27 @@ class Ask:
             calls = self.trace.heard
             written = set(a.journal)
             changes = {(at, size): a.read(at, size) for at, size in written}
-            outputs = {i: self.aggregate(t, a.read(at, n)) for i, (at, t, n) in buffers.items()}
+            outputs = {i: self.buffer(i) for i in buffers if i not in sparse}
         finally:
             self.active = False
             a._start_over(mark, [], [])
             a.began = 0
         writes = [f"arg{i}={now}" for i, now in outputs.items() if now != before[i+1]]
         touched = set()
+        members = {i: set() for i in sparse}
         for at, size in sorted(self.reads | written):
             if self.ret and self.ret <= at < self.ret + self.size(result):
                 continue
-            if any(p <= at and at+size <= p+n for p, _, n in buffers.values()):
+            arg = next((i for i, (p, _, n) in buffers.items() if p <= at and at+size <= p+n), None)
+            if arg is not None:
+                if arg in sparse:
+                    p, kind, _ = buffers[arg]
+                    fields = list(self.fields(kind, at-p, size))
+                    if not fields:
+                        if at == p and size == 8 and (at, size) not in written and BASE <= a.u64(at) < image.TRAPS:
+                            continue
+                        raise Unanswered(f"no field at argument {arg} {kind}+{at-p:#x}")
+                    members[arg].update(fields)
                 continue
             if not self.obj or not self.obj <= at < self.obj + a.layouts.size(self.kind):
                 if (at, size) in written and changes[at, size] != a.read(at, size):
@@ -415,20 +449,22 @@ class Ask:
                     continue
                 raise Unanswered(f"no field at {self.kind}+{at-self.obj:#x}")
             touched.update(fields)
+        self.observed = members
+        for i in sorted(members):
+            p, kind, _ = buffers[i]
+            old, new = [], []
+            for field in sorted(members[i]):
+                was, now = self.field_change(p, field, changes)
+                old.append(f"{field[0]}={was}")
+                new.append(f"{field[0]}={now}")
+            label = kind.removeprefix("F").replace(" ", "_")
+            before[i+1] = "(" + label + " " + ",".join(old) + ")"
+            if old != new:
+                writes.append(f"arg{i}=(" + label + " " + ",".join(new) + ")")
         self.vary = []
-        for name, at, n, bit, count, t in sorted(touched):
-            place = self.obj + at
-            was = bytearray(a.read(place, n))
-            now = was.copy()
-            for (address, _), data in changes.items():
-                lo, hi = max(place, address), min(place+n, address+len(data))
-                if lo < hi:
-                    now[lo-place:hi-place] = data[lo-address:hi-address]
-            def show(data):
-                if count:
-                    return scalar(t, (int.from_bytes(data, "little") >> bit) & ((1 << count)-1))
-                return self.aggregate(t, data)
-            old, new = show(was), show(now)
+        for field in sorted(touched):
+            name, _, n, _, count, t = field
+            old, new = self.field_change(self.obj, field, changes)
             before.append(f".{name}={old}")
             if old != new:
                 writes.append(f".{name}={new}")
@@ -437,11 +473,28 @@ class Ask:
         before.extend(self.outside.inputs)
         return "|".join(before), "|".join([answer, *sorted(writes), *calls]), self.path
 
+    def field_change(self, obj, field, changes):
+        """Reconstruct one named field from every overlapping write after rollback."""
+        _, at, n, bit, count, t = field
+        place = obj + at
+        was = bytearray(self.a.read(place, n))
+        now = was.copy()
+        for (address, _), data in changes.items():
+            lo, hi = max(place, address), min(place+n, address+len(data))
+            if lo < hi:
+                now[lo-place:hi-place] = data[lo-address:hi-address]
+
+        def show(data):
+            if count:
+                return scalar(t, (int.from_bytes(data, "little") >> bit) & ((1 << count)-1))
+            return self.aggregate(t, data)
+        return show(was), show(now)
+
     def ask(self, name):
         a = self.a
         self.budget = 30000
         r, size, sig = self.p.body(name)
-        self.sig, self.kind = sig, name.rsplit("::", 1)[0]
+        self.sig, self.kind = sig, sig.owner or name.rsplit("::", 1)[0]
         if sig.member and not a.layouts.known(self.kind):
             self.kind = self.kind.replace("___ptr64", "").replace("_*", " *").replace("_>", " >")
         self.start, self.end = BASE+r, BASE+r+size
@@ -449,7 +502,7 @@ class Ask:
         self.binding = ("exec" if sig.member else "exec-static") if native else ("member" if sig.member else "static")
         # A constructor is asked on fresh storage. Ordinary methods need a constructed receiver.
         method = name.rsplit("::", 1)[-1]
-        building = sig.member and method == self.kind.rsplit("::", 1)[-1]
+        building = sig.member and (sig.constructor or method == self.kind.rsplit("::", 1)[-1])
         try:
             self.obj = self.instance(self.kind) if sig.member and not building else 0
             return self.batch(r, size, building)
@@ -520,7 +573,7 @@ class Ask:
             if (edges & hit) - reached or out not in rows.values() or len(rows) < 2:
                 rows[inputs] = out
                 reached.update(edges & hit)
-        vary = self.vary
+        vary, observed = self.vary, self.observed
         if backed != args:
             trial(backed)
             for i, v in enumerate(backed):
@@ -538,7 +591,8 @@ class Ask:
             if width(kind) and not kind.endswith(("*", "&")) and not self.sig.params[i].endswith("*"):
                 fields = [(0, n, kind)]
             elif a.layouts.known(kind) and not kind.startswith(("T", "FName", "FString")):
-                fields = [(at, size, t) for name, at, size, _, bits, t in self.fields(kind, 0, n)
+                candidates = sorted(observed[i]) if i in observed else self.fields(kind, 0, n)
+                fields = [(at, size, t) for name, at, size, _, bits, t in candidates
                           if not bits and t in ("float", "double", "bool") and width(t) == size]
             else:
                 continue

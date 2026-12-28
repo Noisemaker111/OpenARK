@@ -28,7 +28,9 @@ the work inside `answer_like_ark`: it may only ask the code the client itself ru
 
 With the executable and symbols in place (openark pdb client src FLinearColor::ToFColor), install LLVM's llvm-undname.
 The client and server use the same asker, emulator, PDB layouts and constructors. The first pass builds a local call graph
-and decodes the signatures. Later passes reuse both. Run from the repository root.
+and decodes the signatures. For a function without a usable decorated name, the asker reads the private
+procedure and type records in the PDB. Both the name and the address have to agree. Missing and ambiguous
+types are reported against the function that needs them. Later passes reuse both indexes. Run from the repository root.
 
 ```
 mkdir -p /var/tmp/native/answers /var/tmp/native/diffs
@@ -56,10 +58,17 @@ is part of the answer. It varies scalar references and numeric members too. A co
 gets neighbours of the same precision as the instruction. A missing enum width, a stale heap pointer in an
 integer call argument or conflicting results from the same input stop that sample.
 
+A void pointer can still have a fixed range of bytes. In a straight-line leaf the asker follows its argument
+register through copies and stack slots. If the function addresses one contiguous range at constant offsets,
+only that range is initialized. The frame holds its offset and byte values before and after. An indexed access
+or a call cannot supply a fixed range this way.
+
 The frame... column carries a length and pairs of bytes, low byte first, through the existing numeric sheet. An input
 starts with its binding, then arguments and .field=value entries separated by |. Values use the script comparer's
 notation, including the raw bits of a float. The output starts with the return (- for void), then changes in fields and
-reference arguments, then calls in execution order. Each >name(...) holds the callee's actual register and stack arguments,
+reference arguments, then calls in execution order. For a large structure passed by reference, the frame
+contains the named fields the emulator saw it read or write. A type with no fields in the frame means the
+function never touched the contents of that argument. A reference to a field with no layout stays unanswered. Each >name(...) holds the callee's actual register and stack arguments,
 including this and any hidden return buffer. Compiler stack checks run in the original image too. The stack probe
 takes its size in RAX. The cookie check must receive the image's own cookie, recorded by symbol only. These calls
 remain in the expected trace, so a matching return alone cannot pass. Pointer values name objects and offsets. Fields come from the PDB, and
