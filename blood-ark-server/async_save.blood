@@ -234,6 +234,7 @@ priv fn clone_placed_structure(s: PlacedStructure) -> PlacedStructure {
         processor: s.processor,
         carries: s.carries,
         sprung: s.sprung,
+        scripted: copy_scripted(s.scripted),
     }
 }
 
@@ -338,6 +339,7 @@ priv fn clone_actor_gameplay_soa(src: ActorGameplay.SoA) -> ActorGameplay.SoA {
             food: src.food[i],
             max_food: src.max_food[i],
             food_drain_rate: src.food_drain_rate[i],
+            appetite: src.appetite[i],
             water: src.water[i],
             max_water: src.max_water[i],
             oxygen: src.oxygen[i],
@@ -398,6 +400,8 @@ priv fn clone_actor_gameplay_soa(src: ActorGameplay.SoA) -> ActorGameplay.SoA {
             picked: src.picked[i],
             held_by_attack: src.held_by_attack[i],
             health_was: src.health_was[i],
+            stamina_was: src.stamina_was[i],
+            untired: src.untired[i],
             unhurt: src.unhurt[i],
             bite: src.bite[i],
             cast_left: src.cast_left[i],
@@ -531,7 +535,7 @@ pub fn capture_world_snapshot(
         death_bags: move bags,
         depleted_nodes: srv.foliage.depleted_nodes(),
         stood_foliage: srv.respawns.stood.clone(),
-        loaded_items: srv.item_guids.loaded_class_names(),
+        loaded_items: srv.item_guids.loaded_class_paths(),
         crates: move crates,
         eggs: move eggs,
         pods: srv.pod_texts(),

@@ -18,13 +18,9 @@ pub struct TameParams {
     pub health_multiplier: f32
     /// What each base level adds to max torpor, as a part of the level-1 max.
     pub torpor_per_level: f32
-    /// Food points per second lost while knocked out and wild; negative keeps the row's drain.
-    pub asleep_food_drain: f32
     /// Cooked max torpor at this level over the level-1 max.
     pub torpor_scale: f32
-    /// Health regained per second, and the seconds unhurt before it starts to come back.
-    pub heals: f32
-    pub heals_after: f32
+    pub body: CreatureBody
     /// Tames on its feet, fed by hand within `waking_reach` by a survivor of at least `waking_level`.
     pub waking: bool
     pub waking_reach: f32
@@ -41,6 +37,17 @@ pub struct TameParams {
     pub orderable: bool
     /// Experience by the second while tamed and awake.
     pub xp_by_second: f32 = 0.01f32
+    /// What its own class makes of its hits, wild and tamed.
+    pub wild_hits: f32 = 1.0f32
+    pub tame_hits: f32 = 1.0f32
+    /// Whether it needs air, how its breath comes back and runs out by the second, and the part of its health it then
+    /// loses. The last three are read as ARK holds them: what runs out is below 0.
+    pub breathes: bool = false
+    pub tame_breathes: bool = false
+    pub always_air: bool = false
+    pub air_back: f32 = 0.3f32
+    pub air_spent: f32 = -3.0f32
+    pub drowning: f32 = -0.08f32
     pub follows_when_tamed: bool
     pub unclaimable: bool
 }
@@ -58,10 +65,8 @@ pub fn TameParams.native() -> TameParams {
         tamed_level_multiplier: 0.5f32,
         health_multiplier: 1.0f32,
         torpor_per_level: 0.0f32,
-        asleep_food_drain: -1.0f32,
         torpor_scale: 1.0f32,
-        heals: 1.0f32,
-        heals_after: 5.0f32,
+        body: CreatureBody.native(),
         waking: false,
         waking_reach: 400.0f32,
         waking_level: 0i32,
@@ -132,58 +137,67 @@ fn push_class_chain(roots: ArkMapRoots, path: str, mut out: Vec<ChainLink>) need
     }
 }
 
-/// The dino's own status component: templates on the class chain first, then that component's class.
-/// @derived cooked CharacterStatusComponent template export on the class chain of PrimalEarth/Dinos/Dodo/Dodo_Character_BP.uasset
-fn status_chain(roots: ArkMapRoots, dino: str) -> Vec<ChainLink> needs { std.sys.Fs } {
-    let out = Vec.new<ChainLink>()
-    let cur = dino.clone()
-    let component = ""
-    for _ in 0..12 {
-        if cur.is_empty() || !component.is_empty() { break }
-        let .Some((raw, pkg)) = open_cooked_package(roots, cur) else { break }
+/// One status component a creature's Blueprints build on it, and the name its construction script gives it.
+struct StatusPart {
+    links: Vec<ChainLink>
+    name: str
+}
+
+/// The status component a creature uses: of all that its class and the classes above it build, the one of the highest
+/// priority, and of those the first built. A parent's are built before its child's.
+/// @derived ShooterGameServer.pdb APrimalCharacter::PreInitializeComponents (0x004b6ce0) CharacterStatusComponentPriority; cooked SCS_Node ComponentTemplate, VariableName
+priv fn status_part(roots: ArkMapRoots, dino: str) -> StatusPart needs { std.sys.Fs } {
+    let line = blueprint_line(roots, dino)
+    let best = StatusPart { links: Vec.new<ChainLink>(), name: "" }
+    let best_priority = 0.0f32
+    for k in 0..line.len() {
+        let .Some((raw, pkg)) = open_cooked_package(roots, line[line.len() - 1u64 - k]) else { continue }
         for i in 0..pkg.exports.len() {
             let class_index = pkg.exports[i].class_index
             if !import_object_name(pkg, class_index).contains("CharacterStatusComponent") { continue }
-            component = import_package_path(pkg, class_index)
-            if cooked_export_props(pkg, raw.view_of(), i) is .Some(props) {
-                let .Some(again) = parse_cooked_package(raw.view_of()) else { break }
-                out.push(ChainLink { pkg: move again, props })
-            }
-            break
+            let links = Vec.new<ChainLink>()
+            if cooked_export_props(pkg, raw.view_of(), i) is .Some(props) && parse_cooked_package(raw.view_of()) is .Some(again) { links.push(ChainLink { pkg: move again, props }) }
+            push_class_chain(roots, import_package_path(pkg, class_index), mut links)
+            let priority = chain_number(links, "CharacterStatusComponentPriority")
+            if !best.links.is_empty() && priority <= best_priority { continue }
+            best = StatusPart { links: move links, name: built_as(pkg, raw.view_of(), i) }
+            best_priority = priority
         }
-        cur = parent_blueprint_package(pkg)
     }
-    push_class_chain(roots, component, mut out)
-    out
+    best
 }
 
-/// The name a client's own copy of the dino gives its status component: `VariableName` of the
-/// construction script node holding it, most derived first.
+/// @derived UE4.5 a cooked number of any kind, 0 when nothing sets it
+priv fn chain_number(chain: Vec<ChainLink>, prop: str) -> f32 {
+    let .Some((_, v)) = chain_value(chain, prop, 0i32) else { return 0.0f32 }
+    match v { .I32 { v } => v.to_f32(), other => cooked_f32(other) ?? 0.0f32 }
+}
+
+/// The variable a construction script keeps template `export` in.
 /// @derived cooked SCS_Node of PrimalEarth/Dinos/Dodo/Dodo_Character_BP.uasset (ComponentTemplate, VariableName)
-fn status_component_name(roots: ArkMapRoots, dino: str) -> str needs { std.sys.Fs } {
-    let cur = dino.clone()
-    for _ in 0..12 {
-        if cur.is_empty() { break }
-        let .Some((raw, pkg)) = open_cooked_package(roots, cur) else { break }
-        for i in 0..pkg.exports.len() {
-            if import_object_name(pkg, pkg.exports[i].class_index) != "SCS_Node" { continue }
-            let .Some(node) = cooked_export_props(pkg, raw.view_of(), i) else { continue }
-            let template = 0i32
-            let name = ""
-            for k in 0..node.props.len() {
-                let p = node.props[k]
-                let field = pkg.name(p.name)
-                if field == "ComponentTemplate" && p.value is .Object { index } { template = index }
-                if field == "VariableName" && p.value is .Name { v } { name = pkg.name(v) }
-            }
-            if template <= 0i32 || (template - 1i32).to_u64() >= pkg.exports.len() { continue }
-            let class_index = pkg.exports[(template - 1i32).to_u64()].class_index
-            if import_object_name(pkg, class_index).contains("CharacterStatusComponent") { return name }
+priv fn built_as(pkg: blood_ark_core.UassetPackage, raw: [u8], export: u64) -> str {
+    for i in 0..pkg.exports.len() {
+        if import_object_name(pkg, pkg.exports[i].class_index) != "SCS_Node" { continue }
+        let .Some(node) = cooked_export_props(pkg, raw, i) else { continue }
+        let template = 0i32
+        let name = ""
+        for k in 0..node.props.len() {
+            let p = node.props[k]
+            if pkg.name_is(p.name, "ComponentTemplate") && p.value is .Object { index } { template = index }
+            if pkg.name_is(p.name, "VariableName") && p.value is .Name { v } { name = pkg.name(v) }
         }
-        cur = parent_blueprint_package(pkg)
+        if template > 0i32 && (template - 1i32).to_u64() == export { return name }
     }
     ""
 }
+
+/// The defaults of the status component a creature uses, its template first and then that component's class.
+/// @derived cooked CharacterStatusComponent template export on the class chain of PrimalEarth/Dinos/Dodo/Dodo_Character_BP.uasset
+fn status_chain(roots: ArkMapRoots, dino: str) -> Vec<ChainLink> needs { std.sys.Fs } { status_part(roots, dino).links }
+
+/// The name a client's own copy of the creature gives its status component.
+/// @derived cooked SCS_Node VariableName
+fn status_component_name(roots: ArkMapRoots, dino: str) -> str needs { std.sys.Fs } { status_part(roots, dino).name }
 
 /// @derived UE4.5 tagged property inheritance: the most derived class default wins, per ArrayIndex
 fn chain_value(chain: Vec<ChainLink>, prop: str, index: i32) -> Option<(u64, blood_ark_core.PropertyValue)> {
@@ -226,7 +240,7 @@ fn chain_object(chain: Vec<ChainLink>, prop: str) -> str {
 }
 
 /// One `FDinoFoodEffectivenessMultipliers` row.
-priv struct FoodRule {
+struct FoodRule {
     parent: str
     category: i32
     food_mult: f32
@@ -356,7 +370,7 @@ priv fn matching_rule(rules: Vec<FoodRule>, item: FoodItemFacts) -> Option<u64> 
 /// One unit's food and affinity: the base row decides whether the dino eats it at all, an extra row
 /// then scales it (or replaces the affinity when it carries an override).
 /// @derived ShooterGameServer.pdb APrimalDinoCharacter::ConsumeInventoryFoodItem, APrimalDinoCharacter::GetFoodItemEffectivenessMultipliersIndex (0x006370d0)
-priv fn food_for(base: Vec<FoodRule>, extra: Vec<FoodRule>, item: FoodItemFacts) -> Option<DinoFood> {
+fn food_for(base: Vec<FoodRule>, extra: Vec<FoodRule>, item: FoodItemFacts) -> Option<DinoFood> {
     let .Some(b) = matching_rule(base, item) else { return .None }
     let food = item.food_value * base[b].food_mult
     let affinity = if base[b].affinity_override == 0.0f32 { item.food_value * base[b].affinity_mult } else { base[b].affinity_override }
@@ -438,10 +452,8 @@ pub fn load_dino_rules(roots: ArkMapRoots, dino: str, items: Vec<FoodItemFacts>)
         tamed_level_multiplier: chain_f32(status, "MaxTamingEffectivenessBaseLevelMultiplier", 0i32, native.tamed_level_multiplier),
         health_multiplier: chain_f32(status, "TamedBaseHealthMultiplier", 0i32, 1.0f32) * chain_f32(body, "ExtraTamedBaseHealthMultiplier", 0i32, 1.0f32),
         torpor_per_level: chain_f32(status, "TheMaxTorporIncreasePerBaseLevel", 0i32, 0.06f32),
-        asleep_food_drain: food_rate * chain_f32(status, "ProneWaterFoodConsumptionMultiplier", 0i32, 1.0f32),
         torpor_scale: 1.0f32,
-        heals: chain_f32(status, "RecoveryRateStatusValue", 0i32, 100.0f32),
-        heals_after: chain_f32(status, "TimeToRecoverAfterDecreaseStatusValue", 0i32, native.heals_after),
+        body: load_creature_body(body, status),
         waking: chain_mark(body, "bSupportWakingTame", false) && !chain_mark(body, "bPreventWakingTameFeeding", false),
         waking_reach: chain_f32(body, "WakingTameMaxDistance", 0i32, native.waking_reach),
         waking_level: chain_count(body, "MinPlayerLevelForWakingTame", native.waking_level),
@@ -451,6 +463,14 @@ pub fn load_dino_rules(roots: ArkMapRoots, dino: str, items: Vec<FoodItemFacts>)
         waking_keeps_when_hurt: chain_mark(body, "bKeepAffinityOnDamageRecievedWakingTame", false),
         orderable: chain_mark(body, "bCanBeOrdered", true),
         xp_by_second: load_growth_rules(body, status).tame_trickle(),
+        wild_hits: chain_f32(status, "ExtraWildDinoDamageMultiplier", 0i32, 1.0f32),
+        tame_hits: chain_f32(status, "ExtraTamedDinoDamageMultiplier", 0i32, 1.0f32),
+        breathes: chain_mark(status, "bCanSuffocate", true) && !chain_mark(body, "bCanIgnoreWater", false),
+        tame_breathes: chain_mark(status, "bCanSuffocateIfTamed", false) && !chain_mark(body, "bCanIgnoreWater", false),
+        always_air: chain_mark(status, "bForceGainOxygen", false),
+        air_back: chain_f32(status, "UnsubmergedOxygenIncreaseSpeed", 0i32, native.air_back),
+        air_spent: chain_f32(status, "SubmergedOxygenDecreaseSpeed", 0i32, native.air_spent),
+        drowning: chain_f32(status, "SuffocationHealthPercentDecreaseSpeed", 0i32, native.drowning),
         follows_when_tamed: !chain_mark(body, "bDontFollowOnTamed", false),
         unclaimable: chain_mark(body, "bCanUnclaimTame", true),
         waking_stack: if chain_mark(body, "bWakingTameConsumeEntireStack", false) { std.num.max(chain_count(body, "WakingTameConsumeEntireStackMaxQuantity", 1i32), 1i32).to_u32() } else { 1u32 },
@@ -462,7 +482,7 @@ pub fn load_dino_rules(roots: ArkMapRoots, dino: str, items: Vec<FoodItemFacts>)
         required_affinity_per_level: chain_f32(body, "RequiredTameAffinityPerBaseLevel", 0i32, 5.0f32),
         food_drain_per_sec: food_rate,
         torpor_recovery: -chain_f32(status, "RecoveryRateStatusValue", 2i32, 0.0f32) * chain_f32(status, "KnockedOutTorpidityRecoveryRateMultiplier", 0i32, 3.0f32),
-        torpor_increase_per_level: chain_f32(status, "TheMaxTorporIncreasePerBaseLevel", 0i32, 0.0f32),
+        torpor_increase_per_level: chain_f32(status, "TheMaxTorporIncreasePerBaseLevel", 0i32, 0.06f32),
         foods: move foods,
         eats: move eats,
         levels: load_level_rules(body, status),

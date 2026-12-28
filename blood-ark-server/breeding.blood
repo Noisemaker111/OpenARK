@@ -477,18 +477,23 @@ priv fn ArkServer.set_hunger(mut srv: ArkServer, i: u64) {
     let species = srv.gameplay.species_id[i].to_u64()
     if species >= srv.dino_rules.len() { return }
     let .Some(rules) = srv.dino_rules[species] else { return }
-    let g = rules.stats
-    let hunger = if srv.gameplay.is_baby[i] != 0u8 {
-        let age = srv.gameplay.baby_age[i]
-        (1.0f32 - age) * g.newborn_hunger * srv.mode_number("BabyFoodConsumptionSpeedMultiplier", 1.0f32) + age
-    } else {
-        g.grown_hunger * (if srv.gestation_progress(i) > 0.0f32 { g.carrying_hunger } else { 1.0f32 })
-    }
-    srv.gameplay.food_drain_rate[i] = rules.food_drain_per_sec * hunger * srv.mode_number("TamedDinoCharacterFoodDrainMultiplier", 1.0f32)
+    let age: Option<f32> = if srv.gameplay.is_baby[i] != 0u8 { .Some(srv.gameplay.baby_age[i]) } else { .None }
+    let hunger = rules.stats.appetite(age, srv.gestation_progress(i) > 0.0f32, srv.mode_number("BabyFoodConsumptionSpeedMultiplier", 1.0f32))
+    srv.gameplay.appetite[i] = hunger * srv.mode_number("TamedDinoCharacterFoodDrainMultiplier", 1.0f32)
+    srv.gameplay.food_drain_rate[i] = rules.food_drain_per_sec * srv.gameplay.appetite[i]
 }
 
-/// Babies eat far faster, starve if nobody fills their inventory, and grow up.
-/// @derived ShooterGameServer.pdb APrimalDinoCharacter::ServerUpdateBabyAge (0x006c7c70), UPrimalCharacterStatusComponent::TickStatus baby starvation
+/// How many times its species' usual food one needs: a baby of `age` by how young it is, a grown one more with young.
+/// @derived ShooterGameServer.pdb UPrimalCharacterStatusComponent::GetDinoFoodConsumptionRateMultiplier (0x0056b8b0)
+fn StatGrowth.appetite(g: StatGrowth, age: Option<f32>, carrying: bool, baby_setting: f32) -> f32 {
+    match age {
+        .Some(young) => (1.0f32 - young) * g.newborn_hunger * baby_setting + young
+        .None => g.grown_hunger * (if carrying { g.carrying_hunger } else { 1.0f32 })
+    }
+}
+
+/// Tames eat, and babies grow up.
+/// @derived ShooterGameServer.pdb APrimalDinoCharacter::ServerUpdateBabyAge (0x006c7c70)
 fn ArkServer.step_growth(mut srv: ArkServer, dt: f32) needs { std.sys.Fs } {
     let n = if srv.actors.len() < srv.gameplay.is_dead.len() { srv.actors.len() } else { srv.gameplay.is_dead.len() }
     let feeding = srv.tick_count % 30u64 == 0u64
@@ -502,11 +507,6 @@ fn ArkServer.step_growth(mut srv: ArkServer, dt: f32) needs { std.sys.Fs } {
         }
         if srv.gameplay.is_baby[i] == 0u8 { continue }
         let species = srv.gameplay.species_id[i].to_u64()
-        if srv.gameplay.food[i] <= 0.0f32 && species < srv.dino_rules.len() && srv.dino_rules[species] is .Some(rules) {
-            let young = srv.gameplay.baby_age[i]
-            let faster = (1.0f32 - young) * rules.stats.newborn_starves + young
-            let _ = apply_final_damage(mut srv.actors, mut srv.gameplay, i, -1i32, rules.stats.starves * faster * dt, 0.0f32)
-        }
         let facts: Option<BreedingFacts> = if species < srv.breeding.len() { srv.breeding[species] } else { .None }
         let mature: Option<f32> = if facts is .Some(known) { .Some(known.mature_secs) } else { .None }
         let secs = srv.world_events.baby_maturation_secs ?? (mature ?? 0.0f32)

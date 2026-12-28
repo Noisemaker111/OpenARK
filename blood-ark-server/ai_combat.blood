@@ -210,6 +210,8 @@ pub struct ActorGameplay {
     pub food: f32
     pub max_food: f32
     pub food_drain_rate: f32
+    /// How many times its species' usual food a tame needs: its age, its young and the server's settings say.
+    pub appetite: f32
     pub water: f32
     pub max_water: f32
     pub oxygen: f32
@@ -334,6 +336,9 @@ pub struct ActorGameplay {
     pub held_by_attack: u8
     /// Its health at the last status tick, and the seconds since it last fell.
     pub health_was: f32
+    /// The same for stamina, and the seconds since any was spent.
+    pub stamina_was: f32
+    pub untired: f32
     pub unhurt: f32
     pub bite: Bite
     pub cast_left: f32
@@ -388,6 +393,7 @@ pub fn make_actor_gameplay_row(
         food: st.max_food,
         max_food: st.max_food,
         food_drain_rate: st.food_drain_per_sec,
+        appetite: 1.0f32,
         water: st.max_water,
         max_water: st.max_water,
         oxygen: st.max_oxygen,
@@ -477,6 +483,8 @@ pub fn make_actor_gameplay_row(
         picked: 0u8,
         held_by_attack: 0u8,
         health_was: 0.0f32,
+        stamina_was: 0.0f32,
+        untired: 0.0f32,
         unhurt: 1.0e6f32,
         bite: Bite.none(),
         cast_left: 0.0f32,
@@ -550,12 +558,18 @@ pub struct CombatHitOutcome {
     pub victim_new_state: u8
 }
 
+/// What row `i`'s own levels and class make of its hits.
+/// @derived ShooterGameServer.pdb UPrimalCharacterStatusComponent::GetMeleeDamageModifier (0x0057a740) TargetingTeam < 50000: ExtraWildDinoDamageMultiplier, else ExtraTamedDinoDamageMultiplier
+fn melee_power(gp: ActorGameplay.SoA, i: u64) -> f32 {
+    gp.melee_damage_mult[i] * (if gp.targeting_team[i] < FIRST_OWNED_TEAM { gp.tame[i].wild_hits } else { gp.tame[i].tame_hits })
+}
+
 /// What the attacker's own strength and the server's settings make of a hit.
 /// @derived ShooterGameServer.pdb AShooterGameMode::PlayerDamageMultiplier, DinoDamageMultiplier; UPrimalCharacterStatusComponent::GetMeleeDamageModifier (0x0057a740)
 fn attack_power(actors: WorldActor.SoA, gp: ActorGameplay.SoA, attacker_idx: i32, mults: GameplayMultipliers) -> f32 {
     if attacker_idx < 0i32 || attacker_idx.to_u64() >= actors.len() { return 1.0f32 }
     let ai = attacker_idx.to_u64()
-    (if actors.kind[ai] == KIND_PLAYER { mults.player_damage_mult } else { mults.dino_damage_mult }) * gp.melee_damage_mult[ai] * imprint_deals(gp, ai)
+    (if actors.kind[ai] == KIND_PLAYER { mults.player_damage_mult } else { mults.dino_damage_mult }) * melee_power(gp, ai) * imprint_deals(gp, ai)
 }
 
 /// Applies real melee/ranged damage and torpor to `victim_idx` from optional `attacker_idx`.
@@ -686,6 +700,8 @@ pub fn apply_final_damage(
     }
 
     let was_ko = gp.unconscious[victim_idx] != 0u8
+    // @derived ShooterGameServer.pdb UPrimalCharacterStatusComponent::ModifyCurrentStatusValue bCanBeTorpid
+    let torp = if gp.tame[victim_idx].body.can_be_torpid { torp } else { 0.0f32 }
     if torp > 0.0f32 { gp.since_dosed[victim_idx] = 0.0f32 }
     let felt = if actors.kind[victim_idx] == KIND_PLAYER { torp * torpor_felt(actors, gp, victim_idx, dmg > 0.0f32) } else { torp }
     let new_torp = gp.torpor[victim_idx] + felt
@@ -939,25 +955,14 @@ pub fn step_ai_and_status_tick(
         // @derived ShooterGameServer.pdb UPrimalCharacterStatusComponent::TickStatus (0x00562300), APrimalCharacter::IsValidForStatusUpdate (0x004fa9d0)
         if actors.kind[i] == KIND_PLAYER && !played.contains(i) { continue }
 
-        // 1a. Food, water, oxygen & health regeneration ticks
-        // @derived ShooterGameServer.pdb UPrimalCharacterStatusComponent::TickStatus ProneWaterFoodConsumptionMultiplier
-        let asleep = gp.unconscious[i] != 0u8 && gp.is_tamed[i] == 0u8 && gp.tame[i].asleep_food_drain >= 0.0f32
-        // A survivor's own body runs in `step_survivor_status`.
-        let drain_rate = if actors.kind[i] == KIND_PLAYER { 0.0f32 } else if asleep { gp.tame[i].asleep_food_drain } else if runs_status(actors, gp, i) { gp.food_drain_rate[i] } else { 0.0f32 }
+        // 1a. What its body does by itself. A survivor's own runs in `step_survivor_status`.
         let status_dt = status_seconds(actors, mut gp, i, dt)
-        let food = gp.food[i] - drain_rate * mults.food_drain_mult * status_dt
-        if food < 0.0f32 { food = 0.0f32 }
-        gp.food[i] = food
-
-        gp.unhurt[i] = if actors.health[i] < gp.health_was[i] { 0.0f32 } else { gp.unhurt[i] + dt }
-        if actors.kind[i] != KIND_PLAYER && gp.unconscious[i] == 0u8 && food > 0.0f32 && actors.health[i] < actors.max_health[i] && gp.unhurt[i] > gp.tame[i].heals_after
-            && gp.species_id[i] != SPECIES_BROODMOTHER && gp.species_id[i] != SPECIES_MEGAPITHECUS
-        {
-            // @derived ShooterGameServer.pdb UPrimalCharacterStatusComponent::UpdateStatusValue (0x005649d0) TimeToRecoverAfterDecreaseStatusValue, GetStatusValueRecoveryRate (0x005704b0)
-            let regen = actors.health[i] + gp.tame[i].heals * status_dt
-            actors.health[i] = if regen > actors.max_health[i] { actors.max_health[i] } else { regen }
+        let had_torpor = gp.torpor[i] > 0.0f32
+        if actors.kind[i] != KIND_PLAYER { live_on(mut actors, mut gp, i, dt, status_dt, mults) } else {
+            gp.unhurt[i] = if actors.health[i] < gp.health_was[i] { 0.0f32 } else { gp.unhurt[i] + dt }
+            gp.health_was[i] = actors.health[i]
         }
-        gp.health_was[i] = actors.health[i]
+        if gp.is_dead[i] != 0u8 { continue }
         // Conscious tamed dinos accumulate passive XP (its class's `ExperienceAutomaticConsciousIncreaseSpeed`,
         // scaled by `AddExperience`'s 4.0 * `XPMultiplier`). Clients hear of it with the other values (`share_now`).
         // @derived ShooterGameServer.pdb UPrimalCharacterStatusComponent::TickStatus (0x00562300), AddExperience (0x00580d10), ServerSyncReplicatedValues (0x0057b510)
@@ -965,34 +970,19 @@ pub fn step_ai_and_status_tick(
             gp.xp[i] = gp.xp[i] + gp.tame[i].xp_by_second * 4.0f32 * mults.xp_mult * status_dt
         }
 
-        // 1b. Torpor decay & unconscious / wakeup state machine
-        // It holds for a second after the last of it came, and an awake one that starves sheds none.
-        // @derived ShooterGameServer.pdb UPrimalCharacterStatusComponent::UpdateStatusValue (0x005649d0) TimeToRecoverAfterDecreaseStatusValue[2], at least 1
-        if gp.torpor[i] > 0.0f32 && actors.kind[i] != KIND_PLAYER && gp.since_dosed[i] > TORPOR_HOLDS && (gp.unconscious[i] != 0u8 || gp.food[i] > 0.0f32) {
-            // Stock slows the recovery of a higher max torpor less than linearly.
-            // @derived ShooterGameServer.pdb UPrimalCharacterStatusComponent::GetStatusValueRecoveryRate (0x005704b0)
-            let exponent = if gp.unconscious[i] == 0u8 { 0.625f32 } else if gp.is_tamed[i] == 0u8 { 0.525f32 } else { 1.0f32 }
-            let scale = if gp.tame[i].torpor_scale == 1.0f32 { 1.0f32 } else { std.f32.pow(gp.tame[i].torpor_scale, exponent) }
-            let t_drain = gp.torpor_drain_rate[i] * scale * mults.torpor_drain_mult * status_dt
-            let nt = gp.torpor[i] - t_drain
-            if nt <= 0.0f32 {
-                gp.torpor[i] = 0.0f32
-                if gp.unconscious[i] != 0u8 {
-                    gp.unconscious[i] = 0u8
-                    gp.ai_state[i] = if gp.is_tamed[i] != 0u8 { AI_STATE_TAMED_FOLLOW } else { AI_STATE_IDLE }
-                    gp.ai_state_timer[i] = 1.5f32
-                    counters.wakeups += 1u32
-                    // Waking up wild loses the whole tame.
-                    // @derived ShooterGameServer.pdb APrimalDinoCharacter::OnPrimalCharacterUnsleeped
-                    if gp.is_tamed[i] == 0u8 {
-                        gp.taming_affinity[i] = 0.0f32
-                        gp.taming_team_id[i] = 0i32
-                        gp.tame_ineffectiveness[i] = 0.0f32
-                        gp.taming_effectiveness[i] = 1.0f32
-                    }
-                }
-            } else {
-                gp.torpor[i] = nt
+        // 1b. One whose torpor is gone wakes up
+        if had_torpor && gp.torpor[i] <= 0.0f32 && actors.kind[i] != KIND_PLAYER && gp.unconscious[i] != 0u8 {
+            gp.unconscious[i] = 0u8
+            gp.ai_state[i] = if gp.is_tamed[i] != 0u8 { AI_STATE_TAMED_FOLLOW } else { AI_STATE_IDLE }
+            gp.ai_state_timer[i] = 1.5f32
+            counters.wakeups += 1u32
+            // Waking up wild loses the whole tame.
+            // @derived ShooterGameServer.pdb APrimalDinoCharacter::OnPrimalCharacterUnsleeped
+            if gp.is_tamed[i] == 0u8 {
+                gp.taming_affinity[i] = 0.0f32
+                gp.taming_team_id[i] = 0i32
+                gp.tame_ineffectiveness[i] = 0.0f32
+                gp.taming_effectiveness[i] = 1.0f32
             }
         }
 

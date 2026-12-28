@@ -155,7 +155,7 @@ fn ArkServer.show_creature(mut srv: ArkServer, mut rt: ServerBpRuntime, at: u64)
 
 /// How much of a body is under water: none, 0, to all of it, 1.
 /// @derived ShooterGameServer.pdb UCharacterMovementComponent::ImmersionDepth (0x024bce20)
-priv fn ArkServer.immersion(srv: ArkServer, i: u64) -> f32 {
+fn ArkServer.immersion(srv: ArkServer, i: u64) -> f32 {
     if !srv.stands_in_water(i) { return 0.0f32 }
     let half = if srv.actors.kind[i] == KIND_PLAYER { 88.0f32 } else { ride_of(srv.gameplay, i).capsule_half_height }
     let .Some(surface) = srv.collision.water_z_at(srv.actors.px[i], srv.actors.py[i], srv.actors.pz[i]) else { return 0.0f32 }

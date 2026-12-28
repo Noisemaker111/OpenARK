@@ -2,10 +2,9 @@
 /// what its samples are like; and writes samples as a WAV file.
 namespace blood_ark_client
 
-/// What the machine is asked for: its sound card, and how much memory we took (`c/sound_card.c`).
+/// How much memory we took (`c/memory_used.c`).
 pub extern service ArkAudioHost {
     fn peak_rss_bytes() -> u64 = "ark_process_peak_rss_bytes"
-    fn play_wav(wav: [u8]) -> i32 = "ark_audio_play_wav"
 }
 
 /// Parsed OggS container + Vorbis I identification header extracted from a `USoundWave`.
@@ -279,6 +278,22 @@ priv fn read_sound_wave(raw: [u8]) -> (DecodedSoundWave, SoundSamples) fails { U
             non_silent: loudest > 16 && frames > 0u64,
         },
     }, sound)
+}
+
+/// The samples of a cooked `USoundWave` file alone.
+pub fn read_sound_samples(raw: [u8]) -> SoundSamples fails { Ue4Error } {
+    let pkg = parse_package(raw)?
+    for i in 0..pkg.exports.len() {
+        let ex = pkg.exports[i]
+        if pkg.class_of(ex) != "SoundWave" { continue }
+        let .Some(at) = find_oggs_magic(raw, ex.serial_offset, raw.len()) else { fail uerr("it holds no recording") }
+        let ogg = parse_ogg_vorbis_stream(raw, at)?
+        match decode_vorbis(raw[ogg.ogg_offset..(ogg.ogg_offset + ogg.ogg_bytes)]) {
+            .Ok(x) => return x.clone()
+            .Err(e) => { fail uerr(e) }
+        }
+    }
+    fail uerr("it is no recording")
 }
 
 /// A sample more in the sum by which two sets of samples are compared (FNV-1a over their bytes).
