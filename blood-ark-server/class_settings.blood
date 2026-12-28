@@ -111,7 +111,7 @@ priv fn ClassSettings.add_native(mut s: ClassSettings, name: str) {
     let line = Vec.new<(str, str)>()
     let cur = name.clone()
     while !cur.is_empty() {
-        let .Some((base, text)) = native_class(cur) else { break }
+        let .Some((base, text)) = query_class(cur) else { break }
         line.push((cur, text))
         cur = base
     }

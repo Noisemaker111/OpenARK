@@ -127,7 +127,7 @@ priv fn place_named(v: Setting) -> i32 {
 /// Whether something worn at `place` can be put on from it. What must never be shown on a stand says so (`kept_off`).
 /// @derived ShooterGameServer.pdb UPrimalInventoryComponent::CanEquipItem (0x007543e0) bIsTaxidermyBase, bPreventEquipOnTaxidermyBase; CanEquipItems bCanEquipItems; AllowEquippingItemType EquippableItemTypes
 fn has_a_place(bag: ClassSettings, place: i32, kept_off: bool) -> bool {
-    if !bag.on("bCanEquipItems") || kept_off && bag.on("bIsTaxidermyBase") { return false }
+    if !bag.can_equip_items() || kept_off && bag.on("bIsTaxidermyBase") { return false }
     let places = bag.list("EquippableItemTypes")
     for i in 0..places.len() { if place_named(places[i]) == place { return true } }
     false

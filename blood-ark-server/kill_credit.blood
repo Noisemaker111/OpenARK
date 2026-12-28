@@ -24,7 +24,7 @@ fn read_kill_worth(roots: ArkMapRoots, package: str) -> KillWorth needs { std.sy
         base: if body.on("bNoKillXP") { 0.0f32 } else { body.number("KillXPBase") },
         quiet: body.on("bSuppressPlayerKillNotification"),
         unannounced: body.on("bSuppressDeathNotification"),
-        vehicle: body.on("bIsVehicle"),
+        vehicle: body.is_vehicle(),
         boss_range: if body.on("bDisplayKilledNotification") { body.number("DeathGiveItemRange") } else { 0.0f32 },
         called: body.text("DescriptiveName"),
     }

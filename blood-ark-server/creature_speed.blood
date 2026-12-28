@@ -105,7 +105,7 @@ fn CreatureSpeeds.of(body: ClassSettings, movement: ClassSettings) -> CreatureSp
         run_flying: body.number("FlyingRunSpeedModifier"), run_swimming: body.number("SwimmingRunSpeedModifier"), run_swimming_ridden: body.number("RidingSwimmingRunSpeedModifier"),
         ridden: body.number("RiderMaxSpeedModifier") * body.number("RiderExtraMaxSpeedModifier"), ridden_run: body.number("RiderMaxRunSpeedModifier"),
         charge: body.number("ChargeSpeedMultiplier"),
-        bombed: body.number("FlyerAttachedExplosiveSpeedMultiplier"), flies_bombed: body.on("bFlyerAllowFlyingWithExplosive") || body.on("bIsBossDino") || body.on("bPreventImmobilization"), flyer: body.on("bIsFlyerDino"),
+        bombed: body.number("FlyerAttachedExplosiveSpeedMultiplier"), flies_bombed: body.on("bFlyerAllowFlyingWithExplosive") || body.is_boss_dino() || body.on("bPreventImmobilization"), flyer: body.on("bIsFlyerDino"),
         can_run: body.on("bCanRun"), runs_only_flying: body.on("bOnlyAllowRunningWhileFlying"), never_runs_walking: body.on("bPreventRunningWhileWalking"),
         runs_afloat: body.on("bAllowRunningWhileSwimming"), runs_standing: body.on("bIsRunningCheckIgnoreVelocity"),
         runs_ahead_always: body.on("bFlyingOrWaterDinoPreventBackwardsRun"), runs_ahead_on_foot: !body.on("bIsWaterDino"), run_cone: body.number("RunMinVelocityRotDot"), run_turn: body.number("RunningMaxDesiredRotDelta"),

@@ -9,7 +9,7 @@ fn shows_and_leaves(c: ClassSettings, removable: bool) -> bool { removable && !c
 /// Whether it opens to somebody `away` from it. `farther` is how much more than its own reach they have.
 /// @derived ShooterGameServer.pdb UPrimalInventoryComponent::RemoteInventoryAllowViewing (0x00765650) bAllowRemoteInventory, bCanInventoryItems, bCanEquipItems, bRemoteInventoryOnlyAllowTribe, MaxInventoryAccessDistance
 fn opens_to(s: ClassSettings, of_tribe: bool, away: f32, farther: f32) -> bool {
-    if !s.on("bAllowRemoteInventory") || !(s.on("bCanInventoryItems") || s.on("bCanEquipItems")) { return false }
+    if !s.on("bAllowRemoteInventory") || !(s.on("bCanInventoryItems") || s.can_equip_items()) { return false }
     if !of_tribe && s.on("bRemoteInventoryOnlyAllowTribe") { return false }
     away <= s.number("MaxInventoryAccessDistance") + farther
 }
