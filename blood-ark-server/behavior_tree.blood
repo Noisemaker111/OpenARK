@@ -24,7 +24,7 @@ pub enum BtKind {
     Wait
     /// A task the host carries out, native or Blueprint.
     Task
-    /// `UBTDecorator_Blackboard`: a key is set, or with `inverse` it is not.
+    /// `UBTDecorator_Blackboard` dispatches the operation through the selected key type.
     Blackboard
     TimeLimit
     ForceSuccess
@@ -59,6 +59,8 @@ pub struct BtNode {
     /// The blackboard key it asks about, or the keys a Blueprint decorator watches.
     pub keys: Vec<str> = []
     pub inverse: bool = false
+    pub operation: u8 = 0u8
+    pub compare_int: i32 = 0i32
     pub abort: u8 = 0u8
     /// A Blueprint decorator whose own tick asks its condition again.
     pub ticks: bool = false
@@ -75,6 +77,7 @@ const MAIN_SUCCEEDED: u8 = 2u8
 const MAIN_FAILED: u8 = 3u8
 
 pub struct BehaviorTree {
+    pub initial: Map<str, blood_ark_bpvm.Value> = Map.new<str, blood_ark_bpvm.Value>()
     pub nodes: Vec<BtNode>
     pub root: u64
     /// The nodes nothing here can run, by class.
@@ -101,7 +104,7 @@ pub trait BtHost {
     fn tell(mut h: Self, tree: BehaviorTree, node: u64, notice: BtNotice)
     /// A number from 0 to 1.
     fn roll(mut h: Self) -> f32
-    fn key_set(mut h: Self, key: str) -> bool
+    fn key_value(mut h: Self, key: str) -> Option<blood_ark_bpvm.Value>
     fn key_float(mut h: Self, key: str) -> f32
     /// Differs when the value of `key` has changed.
     fn key_stamp(mut h: Self, key: str) -> u64
@@ -169,12 +172,44 @@ pub fn bt_next_child(kind: BtKind, children: u64, previous: Option<u64>, result:
     if goes_on && last + 1u64 < children { .Some(last + 1u64) } else { .None }
 }
 
+/// @node BTDecorator_Blackboard UBTDecorator_Blackboard::EvaluateOnBlackboard UBTDecorator_Blackboard::OnBlackboardChange
+/// @derived ShooterGameServer.pdb UBTDecorator_Blackboard::EvaluateOnBlackboard, UBlackboardKeyType_Bool::TestBasicOperation, UBlackboardKeyType_Vector::TestBasicOperation
+fn bt_compare_key(value: blood_ark_bpvm.Value, op: u8, integer: i32, number: f32) -> bool {
+    let set = match value {
+        .Bool(b) => b
+        .Object(id) => id.is_some()
+        .Vector(v) => v != blood_ark_bpvm.invalid_ai_location()
+        .Int(i) => return bt_arithmetic(i.to_f64(), op, integer.to_f64())
+        .Byte(i) => return bt_arithmetic(i.to_f64(), op, integer.to_f64())
+        .Float(f) => return bt_arithmetic(f.to_f64(), op, number.to_f64())
+        _ => return false
+    }
+    if op == 0u8 { set } else { !set }
+}
+
+/// Widening a float, byte or signed int to double preserves all the original comparisons.
+/// @derived ShooterGameServer.pdb UBlackboardKeyType_Int::TestArithmeticOperation, UBlackboardKeyType_Enum::TestArithmeticOperation, UBlackboardKeyType_Float::TestArithmeticOperation
+priv fn bt_arithmetic(value: f64, op: u8, other: f64) -> bool {
+    match op {
+        0u8 => value == other
+        1u8 => value != other
+        2u8 => value < other
+        3u8 => value <= other
+        4u8 => value > other
+        5u8 => value >= other
+        _ => false
+    }
+}
+
 /// What the decorator at `node` answers now.
 fn BtRun.allows<H: BtHost>(mut run: BtRun, tree: BehaviorTree, mut host: H, node: u64) -> bool {
     let d = tree.nodes[node].kind
     if d == .Blackboard {
-        let set = !tree.nodes[node].keys.is_empty() && host.key_set(tree.nodes[node].keys[0].clone())
-        return set != tree.nodes[node].inverse
+        let n = tree.nodes[node]
+        let result = if !n.keys.is_empty() && host.key_value(n.keys[0].clone()) is .Some(value) {
+            bt_compare_key(value, n.operation, n.compare_int, n.value)
+        } else { false }
+        return result != n.inverse
     }
     if d == .Cooldown {
         // @derived ShooterGameServer.pdb UBTDecorator_Cooldown::CalculateRawConditionValue (0x02273740)
