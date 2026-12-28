@@ -408,8 +408,9 @@ Also the Chemistry Bench, Industrial Forge, Grill and Cooker, Beer Barrel, firep
 trough, bookshelf, large storage box, tree tap, trophy bases, lamps, double doors and doorframes,
 giant trapdoors, wood cage, large walls, fence supports, spike walls, flags, table, gravestone,
 painting canvas, war map and tree platforms; every engram item and ingredient is in the catalog.
+Bear traps close on whoever steps in, hold them and wear out (`bear_traps.blood`).
 Tames eat from their tribe's or an ally's feeding trough (babies from a tenth grown).
-Missing: elevators, seats, war drums, Modern and Tek beds, bear traps, sea mine, cannon, water
+Missing: elevators, seats, war drums, Modern and Tek beds, sea mine, cannon, water
 tanks, flex pipes and wires; spikes do no damage, the tree tap
 and beer barrel make nothing, trophies and paintings show nothing, and tree platforms only stand.
 A survivor stands on every placed piece but doors at the height of the collision its own mesh cooks

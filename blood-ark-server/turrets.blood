@@ -414,6 +414,7 @@ priv fn add_turret_values(mut l: RepLayout) {
 fn ArkServer.extend_turret_layout(srv: ArkServer, kind: u16, mut l: RepLayout) {
     let k = kind.to_u64()
     if k < srv.devices.len() && srv.devices[k].turret.is_some() { add_turret_values(mut l) }
+    srv.add_trap_layout(kind, mut l)
 }
 
 /// Fills a turret's values; each only for a class that sends it.

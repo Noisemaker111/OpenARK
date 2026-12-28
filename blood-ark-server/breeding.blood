@@ -361,44 +361,86 @@ priv fn ArkServer.troughs(srv: ArkServer) -> Vec<u64> {
     let found = Vec.new<u64>()
     for s in 0..srv.structures.structures.len() {
         let st = srv.structures.structures[s]
-        if !st.destroyed && st.inventory.is_some() && structure_inventory_component_name(st.kind).contains("Trough") { found.push(s) }
+        if !st.destroyed && st.inventory.is_some() && srv.structures.inventory_component_of(st.kind).contains("Trough") { found.push(s) }
     }
     found
 }
 
-/// Eats one of the best food this tame accepts and has room for, from a trough of its own or an
-/// allied tribe in reach, else from its own inventory. Babies under a tenth grown and knocked-out
-/// tames cannot use a trough.
-/// @derived ShooterGameServer.pdb APrimalDinoCharacter::GetBestInventoryFoodItem (0x00633660), UPrimalInventoryComponent::CheckForAutoUseItem
-priv fn ArkServer.feed_tame(mut srv: ArkServer, i: u64, troughs: Vec<u64>) {
+/// Has tame `i` eat, once its class's wait since the last time is over: from a trough of its own or an allied tribe in
+/// reach, or its own inventory, whichever holds what it eats first. Babies under a tenth grown and knocked-out tames
+/// cannot use a trough. It eats when a bite fits, and when half empty one too big to ever fit.
+/// @derived ShooterGameServer.pdb APrimalDinoCharacter::ServerTamedTick TamingFoodConsumeInterval, APrimalDinoCharacter::CheckForTamedFoodConsumption (0x006da6e0), APrimalDinoCharacter::GetBestInventoryFoodItem (0x00633660)
+priv fn ArkServer.feed_tame(mut srv: ArkServer, i: u64, troughs: Vec<u64>) needs { std.sys.Fs } {
+    let wait = srv.gameplay.tame[i].consume_interval
+    if wait <= 0.0f32 || srv.gameplay.eat_cooldown[i] > 0.0f32 { return }
     let species = srv.gameplay.species_id[i].to_u64()
     if species >= srv.dino_rules.len() { return }
     let .Some(rules) = srv.dino_rules[species] else { return }
-    let reach = Vec.new<u64>()
-    if srv.gameplay.unconscious[i] == 0u8 && (srv.gameplay.is_baby[i] == 0u8 || srv.gameplay.baby_age[i] >= 0.1f32) {
+    srv.gameplay.eat_cooldown[i] = wait
+    let age = if srv.gameplay.is_baby[i] != 0u8 { srv.gameplay.baby_age[i] } else { 1.0f32 }
+    let most = srv.gameplay.max_food[i] * ((1.0f32 - age) * rules.stats.newborn_share + age)
+    if srv.gameplay.food[i] >= most - 2.0f32 { return }
+    let eats = rules.eats.clone()
+    let bags = Vec.new<InventoryRef>()
+    if srv.gameplay.unconscious[i] == 0u8 && age >= 0.1f32 {
         let team = srv.gameplay.targeting_team[i]
         let half = TROUGH_REACH + character_collision_shape(srv.character_shapes, srv.gameplay.species_id[i]).radius
         for t in 0..troughs.len() {
             let st = srv.structures.structures[troughs[t]]
             if st.owner_tribe_id != team && !srv.tribes_allied(st.owner_tribe_id, team) { continue }
             if std.f32.abs(st.x - srv.actors.px[i]) > half || std.f32.abs(st.y - srv.actors.py[i]) > half || std.f32.abs(st.z - srv.actors.pz[i]) > half { continue }
-            reach.push(troughs[t])
+            bags.push(.Structure { i: troughs[t] })
         }
     }
-    for f in 0..rules.foods.len() {
-        let food = rules.foods[f]
-        if food.food <= 0.0f32 || srv.gameplay.food[i] + food.food > srv.gameplay.max_food[i] { continue }
-        let ate = false
-        for t in 0..reach.len() {
-            if srv.eat_one(.Structure { i: reach[t] }, food.kind) {
-                ate = true
-                break
+    bags.push(.Actor { i })
+    // A wait shorter than the second between looks is made up for, three bites at most.
+    let bites = std.num.max(std.num.min(std.f32.floor(1.0f32 / wait + 0.5f32).to_u32(), 3u32), 1u32)
+    for _ in 0..bites {
+        let room = most - srv.gameplay.food[i]
+        if room <= 2.0f32 { return }
+        let .Some((at, food)) = srv.next_food(bags, eats) else { return }
+        if food.food > room && (food.food <= most || srv.gameplay.food[i] >= most * 0.5f32) { return }
+        if !food.no_wait {
+            let s = srv.item_settings(food.kind)
+            srv.note_item_use(eater_key(at), s)
+        }
+        if !srv.eat_one(at, food.kind) { return }
+        srv.gameplay.food[i] = std.f32.min(srv.gameplay.food[i] + food.food, most)
+        if food.health != 0.0f32 { srv.actors.health[i] = std.f32.max(std.f32.min(srv.actors.health[i] + food.health, srv.actors.max_health[i]), 1.0f32) }
+    }
+}
+
+/// The name an inventory's waits are kept under: a creature's own number, and a structure's past all of those.
+/// @derived ShooterGameServer.pdb UPrimalInventoryComponent::LastUsedItemTimes
+priv fn eater_key(at: InventoryRef) -> u64 {
+    match at { .Actor { i } => i, .Structure { i } => 0x1_0000_0000u64 + i, _ => 0x2_0000_0000u64 }
+}
+
+/// What is eaten first of all that lies in `bags`, and where; of equals, the one in the earlier bag.
+/// @derived ShooterGameServer.pdb APrimalDinoCharacter::GetBestInventoryFoodItem (0x00633660) IsCooldownReadyForUse
+fn ArkServer.next_food(mut srv: ArkServer, bags: Vec<InventoryRef>, eats: Vec<EatenFood>) -> Option<(InventoryRef, EatenFood)> needs { std.sys.Fs } {
+    let best: Option<(InventoryRef, EatenFood)> = .None
+    for b in 0..bags.len() {
+        let at = bags[b]
+        let own = at is .Actor { .. }
+        for f in 0..eats.len() {
+            let food = eats[f]
+            if own && food.left_alone { continue }
+            if best is .Some((_, first)) && food.order >= first.order { continue }
+            let held = match at {
+                .Actor { i } => i < srv.inventories.len() && srv.inventories[i].count_kind(food.kind) > 0u32
+                .Structure { i } => if srv.structures.structures[i].inventory is .Some(inv) { inv.count_kind(food.kind) > 0u32 } else { false }
+                _ => false
             }
+            if !held { continue }
+            if !food.no_wait {
+                let s = srv.item_settings(food.kind)
+                if !srv.cooldown_over(eater_key(at), s) { continue }
+            }
+            best = .Some((at, food))
         }
-        if !ate && !srv.eat_one(.Actor { i }, food.kind) { continue }
-        srv.gameplay.food[i] = srv.gameplay.food[i] + food.food
-        return
     }
+    best
 }
 
 /// Takes one item of `kind` out of an inventory and tells whoever has it open.
@@ -445,7 +487,7 @@ priv fn ArkServer.set_hunger(mut srv: ArkServer, i: u64) {
 
 /// Babies eat far faster, starve if nobody fills their inventory, and grow up.
 /// @derived ShooterGameServer.pdb APrimalDinoCharacter::ServerUpdateBabyAge (0x006c7c70), UPrimalCharacterStatusComponent::TickStatus baby starvation
-priv fn ArkServer.step_growth(mut srv: ArkServer, dt: f32) {
+fn ArkServer.step_growth(mut srv: ArkServer, dt: f32) needs { std.sys.Fs } {
     let n = if srv.actors.len() < srv.gameplay.len() { srv.actors.len() } else { srv.gameplay.len() }
     let feeding = srv.tick_count % 30u64 == 0u64
     let troughs = if feeding { srv.troughs() } else { Vec.new<u64>() }
@@ -480,7 +522,7 @@ priv fn ArkServer.step_growth(mut srv: ArkServer, dt: f32) {
 }
 
 /// @derived ShooterGameServer.pdb APrimalDinoCharacter::Tick breeding updates
-pub fn ArkServer.step_breeding(mut srv: ArkServer, dt: f32) {
+pub fn ArkServer.step_breeding(mut srv: ArkServer, dt: f32) needs { std.sys.Fs } {
     srv.step_mating(srv.world_time_secs().to_f32(), dt)
     srv.step_eggs(dt)
     srv.step_growth(dt)
