@@ -25,7 +25,6 @@ from ark_image import BASE, Unanswered  # noqa: E402
 
 image.PROGRAM = image.PROGRAM.with_name("ShooterGame.exe")
 GLASS = (1920.0, 1080.0)
-ALL_BUT_COLLAPSED = 0xFF
 TEXT_SIZE = (100.0, 20.0)
 RUNTIME = "MSVCR120"
 
@@ -391,7 +390,7 @@ class Screen:
         return ark.pictures[ref["ref"]]
 
 
-def place(ark, widget, geometry, found):
+def place(ark, widget, geometry, shown, found):
     """Walks what ARK arranged: every layout object, its place on the glass, and what it holds."""
     x, y = struct.unpack("<2f", geometry[12:20])
     w, h, scale = struct.unpack("<3f", geometry[:12])
@@ -399,12 +398,12 @@ def place(ark, widget, geometry, found):
     given = ark.alloc(0x34, "FGeometry")
     ark.write(given, geometry)
     out = ark.alloc(0x18, "FArrangedChildren")
-    ark.write(out, struct.pack("<I", ALL_BUT_COLLAPSED))
+    ark.write(out, struct.pack("<I", shown))
     ark.call("SWidget::ArrangeChildren", widget, given, out)
     data, n = ark.u64(out + 8), ark.u32(out + 16)
     for k in range(n):
         one = ark.read(data + 0x48 * k, 0x48)
-        place(ark, struct.unpack_from("<Q", one, 0x38)[0], one[:0x34], found)
+        place(ark, struct.unpack_from("<Q", one, 0x38)[0], one[:0x34], shown, found)
 
 
 def ask(ark, screen, classes, rubbish):
@@ -416,7 +415,11 @@ def ask(ark, screen, classes, rubbish):
     top = ark.u64(ret)
     ark.call("SWidget::SlatePrepass", top)
     found = {}
-    place(ark, top, struct.pack("<13f", *GLASS, 1, 0, 0, 0, 0, 1, 0, 0, 1, 0, 0), found)
+    # The pass before has used this value, so ARK's start-up code has set it.
+    collapsed = ark.u32(BASE + ark.rva("EVisibility::Collapsed"))
+    if bin(collapsed).count("1") != 1:
+        raise Unanswered(f"collapsed is {collapsed:#x}, not one bit")
+    place(ark, top, struct.pack("<13f", *GLASS, 1, 0, 0, 0, 0, 1, 0, 0, 1, 0, 0), 0xFF & ~collapsed, found)
     out = {}
     for at, obj in s.made.items():
         o = screen["objects"][str(at)]
