@@ -12,6 +12,7 @@ pub fn say(s: str) needs { std.sys.Stdio } {
 pub fn run_command(args: Vec<str>) -> u8 needs { std.sys.Fs, std.sys.Stdio, std.tasks.Tasks } fails { ReadFault } {
     if args.len() == 3u64 && args[0] == "build" { build(args[1], args[2])?; return 0u8 }
     if args.len() > 0u64 && args[0] == "match" { show_match(args)?; return 0u8 }
+    if args.len() == 3u64 && args[0] == "census" { census(args[1], args[2])?; return 0u8 }
     say("usage: ark-server-list build <decompiled server folder> <ShooterGameServer.exe> | match [--missing] [--json <file>]")
     2u8
 }
@@ -63,4 +64,22 @@ fn write_json(path: str, parts: Vec<Tally>, all: Tally) needs { std.sys.Fs } fai
     for k in 0..parts.len() { rows.push(parts[k].json()) }
     let text = "{\"product\": \"ARK server, whole list\", \"matched\": ${all.exact}, \"present\": ${all.present}, \"total\": ${all.total}, \"parts\": [${std.text.join(rows, ", ")}]}\n"
     std.sys.Fs.write(path, std.bytes.of_str(text)) catch { std.sys.IoError { .. } => fail ReadFault { what: "cannot write $path" } }
+}
+
+fn census(root: str, types: str) needs { std.sys.Fs, std.sys.Stdio, std.tasks.Tasks } fails { ReadFault } {
+    let bases = read_bases(types)?
+    let all = read_content(root)
+    say("P ${all.len()} packages, ${bases.len()} native classes")
+    let names = bases.keys_view()
+    for i in 0..names.len() { say("N\t${names[i]}\t${bases.lookup(names[i]) ?? ""}") }
+    for i in 0..all.len() {
+        let p = all[i]
+        if !p.fault.is_empty() { say("F\t${p.package}\t${p.fault}") }
+        say("U\t${p.package}\t${p.is_map}\t${std.text.join(p.uses, " ")}")
+        for k in 0..p.classes.len() {
+            let c = p.classes[k]
+            say("C\t${c.package}\t${c.name}\t${c.parent}\t${std.text.join(c.sets, " ")}")
+            for f in 0..c.scripts.len() { say("S\t${c.package}\t${c.name}\t${c.scripts[f].name}\t${c.scripts[f].flags}\t${c.scripts[f].does_something}\t${std.text.join(c.scripts[f].names, " ")}") }
+        }
+    }
 }

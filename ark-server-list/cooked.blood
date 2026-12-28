@@ -1,0 +1,210 @@
+/// Facts read from the cooked content: every Blueprint class with the values it sets and the functions it has, and
+/// which package refers to which.
+namespace ark_server_list
+
+pub struct ScriptFacts {
+    pub name: str
+    pub flags: u32
+    /// It has instructions of its own, past the ones every empty graph ends with.
+    pub does_something: bool
+    /// Every function, value and name its instructions mention.
+    pub names: Vec<str>
+}
+
+pub struct ClassFacts {
+    /// `/Game/...` without the class.
+    pub package: str
+    /// `Dodo_Character_BP_C`.
+    pub name: str
+    /// `Dino_Character_BP_C`, or a native class without its A or U.
+    pub parent: str
+    /// `Class.Value` of each value the class and its parts set.
+    pub sets: Vec<str>
+    pub scripts: Vec<ScriptFacts>
+}
+
+pub struct PackageFacts {
+    pub package: str
+    pub is_map: bool
+    /// The packages it refers to.
+    pub uses: Vec<str>
+    pub classes: Vec<ClassFacts>
+    /// Why its header or scripts could not be read; empty when they were.
+    pub fault: str
+}
+
+pub struct ContentFile {
+    pub path: str
+    pub package: str
+    pub is_map: bool
+}
+
+/// The `/Game` name a mod's folder is mounted under: the one its `mod.info` gives, or the folder's own.
+fn mounted_name(dir: str, folder: str) -> str needs { std.sys.Fs } {
+    let raw = std.sys.Fs.read(std.path.join(dir, "mod.info")) catch { std.sys.IoError { .. } => return folder.clone() }
+    let info = blood_ark_core.parse_mod_info(raw.view_of()) catch { blood_ark_core.UassetError { .. } => return folder.clone() }
+    let name = info.folder_name.clone()
+    if name.is_empty() { folder.clone() } else { name }
+}
+
+fn add_files(dir: str, game: str, mut out: Vec<ContentFile>) needs { std.sys.Fs } {
+    let here = std.sys.Fs.list(dir) catch { std.sys.IoError { .. } => return }
+    for i in 0..here.len() {
+        let name = here[i].name.clone()
+        let path = std.path.join(dir, name)
+        if here[i].kind == .Dir {
+            let shown = if game == "/Game/Mods" { mounted_name(path, name) } else { name.clone() }
+            add_files(path, "$game/$shown", mut out)
+        } else if name.ends_with(".uasset") {
+            out.push(ContentFile { path, package: "$game/${name[0u64..name.len() - 7u64]}", is_map: false })
+        } else if name.ends_with(".umap") {
+            out.push(ContentFile { path, package: "$game/${name[0u64..name.len() - 5u64]}", is_map: true })
+        }
+    }
+}
+
+pub fn content_files(root: str) -> Vec<ContentFile> needs { std.sys.Fs } {
+    let out = Vec.new<ContentFile>()
+    add_files(root, "/Game", mut out)
+    out
+}
+
+fn collect_names(e: blood_ark_bpvm.RawExpr, l: blood_ark_bpvm.ScriptListing, mut found: Set<str>, mut steps: u64) {
+    steps += 1u64
+    for i in 0..e.args.len() {
+        match e.args[i] {
+            .Name(n) => {
+                if n.index >= 0i32 && n.index.to_u64() < l.names.len() { let _ = found.insert(l.names[n.index.to_u64()].clone()) }
+            }
+            .Obj(o) => {
+                let full: Option<str> = if o < 0i32 { l.imports.get_cloned((-(o + 1i32)).to_u64()) } else if o > 0i32 { l.exports.get_cloned((o - 1i32).to_u64()) } else { .None }
+                if full is .Some(f) {
+                    let parts = f.split(".")
+                    let _ = found.insert(parts[parts.len() - 1u64].clone())
+                }
+            }
+            // Timers and events name their function in a string.
+            .CStr(b) => {
+                let n = b.len()
+                if n > 4u64 && n < 80u64 {
+                    let s = std.text.from_utf8_lossy(b.view_of()[0u64..n - 1u64])
+                    let word = for k in 0..s.len() { if !is_word(s.byte(k)) { break false } } else { true }
+                    if word { let _ = found.insert(move s) }
+                }
+            }
+            .Expr(sub) => { collect_names(sub.view(), l, mut found, mut steps) }
+            .Exprs(list) => { for k in 0..list.len() { collect_names(list[k], l, mut found, mut steps) } }
+            _ => {}
+        }
+    }
+}
+
+/// `return nothing` and the end marker: what a function with an empty graph still holds.
+const EMPTY_STEPS: u64 = 3u64
+
+fn read_scripts(data: [u8], mut classes: Vec<ClassFacts>) fails { blood_ark_bpvm.LoaderError } {
+    let l = blood_ark_bpvm.list_package_scripts(data)?
+    for i in 0..l.functions.len() {
+        let full = l.functions[i].0
+        let dot = full.find(".") catch { NotFound => continue }
+        let owner = full[0u64..dot]
+        let found: Set<str> = Set.new()
+        let steps = 0u64
+        let script = l.functions[i].2
+        for k in 0..script.exprs.len() { collect_names(script.exprs[k], l, mut found, mut steps) }
+        let names = Vec.new<str>()
+        let seen = found.items_view()
+        for k in 0..seen.len() { names.push(seen[k].clone()) }
+        let facts = ScriptFacts { name: full[dot + 1u64..full.len()].clone(), flags: l.functions[i].1, does_something: steps > EMPTY_STEPS, names: move names }
+        let at = for k in 0..classes.len() { if classes[k].name == owner { break k } } else { classes.len() }
+        if at < classes.len() { classes[at].scripts.push(move facts) }
+    }
+}
+
+/// The package an import lies in, for one from `/Game`.
+fn import_package(pkg: blood_ark_core.UassetPackage, i: u64) -> Option<str> {
+    if pkg.imports[i].outer != 0i32 { return .None }
+    let name = pkg.name(pkg.imports[i].object_name)
+    if name.starts_with("/Game/") { .Some(name) } else { .None }
+}
+
+fn object_name(pkg: blood_ark_core.UassetPackage, index: i32) -> str {
+    if index < 0i32 { return pkg.name(pkg.imports[(-(index + 1i32)).to_u64()].object_name) }
+    if index > 0i32 { return pkg.name(pkg.exports[(index - 1i32).to_u64()].object_name) }
+    ""
+}
+
+const RF_DEFAULTS: u32 = 0x10u32
+
+fn read_values(pkg: blood_ark_core.UassetPackage, data: [u8], mut c: ClassFacts) {
+    for i in 0..pkg.exports.len() {
+        let e = pkg.exports[i]
+        let kind = pkg.class_of(e)
+        let outer = object_name(pkg, e.outer)
+        let own = kind == c.name && (e.object_flags & RF_DEFAULTS) != 0u32
+        if !own && outer != c.name && outer != "Default__${c.name}" { continue }
+        if kind == "Function" || kind.ends_with("Property") { continue }
+        let from = e.serial_offset.to_u64()
+        let body = pkg.read_body(data[from..from + e.serial_size.to_u64()], e.class_index, e.object_flags) catch { blood_ark_core.UassetError { .. } => continue }
+        if body.props is .Some(list) {
+            for k in 0..list.props.len() {
+                let name = "$kind.${pkg.name(list.props[k].name)}"
+                if !c.sets.contains(name) { c.sets.push(move name) }
+            }
+        }
+    }
+}
+
+fn read_package(f: ContentFile) -> PackageFacts needs { std.sys.Fs } {
+    let out = PackageFacts { package: f.package.clone(), is_map: f.is_map, uses: [], classes: [], fault: "" }
+    let map = std.sys.Fs.mmap_ro_os(std.path.OsPath.from_str(f.path)) catch { std.sys.IoError { .. } => { out.fault = "cannot be opened"; return out } }
+    read_mapped(map.view_of(), mut out)
+    std.ReadMap.close(move map) catch { std.os.Errno { .. } => {} }
+    out
+}
+
+fn read_mapped(data: [u8], mut out: PackageFacts) {
+    let pkg = blood_ark_core.parse_uasset(data) catch { blood_ark_core.UassetError { detail } => { out.fault = detail.clone(); return } }
+    let uses: Set<str> = Set.new()
+    for i in 0..pkg.imports.len() { if import_package(pkg, i) is .Some(p) { let _ = uses.insert(p.clone()) } }
+    for i in 0..pkg.string_asset_refs.len() {
+        let s = pkg.string_asset_refs[i].to_string_lossy()
+        let dot = s.find(".") catch { NotFound => s.len() }
+        if s.starts_with("/Game/") { let _ = uses.insert(s[0u64..dot].clone()) }
+    }
+    let list = uses.items_view()
+    for i in 0..list.len() { out.uses.push(list[i].clone()) }
+    for i in 0..pkg.exports.len() {
+        let e = pkg.exports[i]
+        if !pkg.class_of(e).ends_with("GeneratedClass") { continue }
+        let c = ClassFacts { package: out.package.clone(), name: pkg.name(e.object_name), parent: object_name(pkg, e.super_index), sets: [], scripts: [] }
+        if !out.is_map { read_values(pkg, data, mut c) }
+        out.classes.push(move c)
+    }
+    if out.classes.is_empty() { return }
+    read_scripts(data, mut out.classes) catch { blood_ark_bpvm.LoaderError { detail } => { out.fault = "scripts: $detail" } }
+}
+
+pub fn read_content(root: str) -> Vec<PackageFacts> needs { std.sys.Fs, std.tasks.Tasks } {
+    std.tasks.par_map_dynamic(content_files(root), 64u64, { f => read_package(f) })
+}
+
+/// The base of each native class, from the symbol file's types as `binary-decompile struct` prints them.
+pub fn read_bases(types: str) -> Map<str, str> needs { std.sys.Fs } fails { ReadFault } {
+    let text = std.sys.Fs.read_text(types) catch {
+        std.sys.IoError { .. } => fail ReadFault { what: "cannot read $types" }
+        std.Malformed { .. } => fail ReadFault { what: "$types is not text" }
+    }
+    let out: Map<str, str> = Map.new()
+    let at = 0u64
+    loop {
+        let from = text.find_from("\n  // ", at) catch { NotFound => return out }
+        let end = text.find_from("\n", from + 1u64) catch { NotFound => text.len() }
+        let line = text[from + 6u64..end].clone()
+        at = end
+        let mid = line.find(" : base ") catch { NotFound => continue }
+        let stop = line.find_from(", at ", mid) catch { NotFound => continue }
+        let name = line[0u64..mid].clone()
+        if is_engine_object(name) && !out.contains(name) { out.insert(name, line[mid + 8u64..stop].clone()) }
+    }
+}

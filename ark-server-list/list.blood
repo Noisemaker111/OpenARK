@@ -17,7 +17,7 @@ pub fn Entry.name(e: Entry) -> str {
     e.key[at + 2u64..e.key.len()].clone()
 }
 
-priv fn is_engine_object(owner: str) -> bool {
+fn is_engine_object(owner: str) -> bool {
     owner.len() > 1u64 && (owner.byte(0u64) == 'A' || owner.byte(0u64) == 'U') && owner.byte(1u64) >= 'A' && owner.byte(1u64) <= 'Z'
 }
 
