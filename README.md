@@ -19,5 +19,5 @@ Written by the merge queue from the locked scorer's own output at [`5ba513d19`](
 Trunk is missing, and still expected to have:
 
 - answers ServerActorCloseRemoteInventory (tame), answers ServerActorViewRemoteInventory (tame), answers ServerAddItemToSlot (building), answers ServerFireProjectile (building), answers ServerGiveDefaultWeapon (tame), answers ServerMultiUse (tame), answers ServerRequestInventoryUseItem (tame), answers ServerSetViewingInventory (tame), answers ServerStartFire (building), answers ServerStartReload (building) and 29 more, since a merge that is being looked for
-- tests: the Blood tests that read the game's files, since #542
 - a build that plays, since #587
+- tests: the Blood tests that read the game's files, since #542

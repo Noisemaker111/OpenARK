@@ -2252,6 +2252,17 @@
       "job": "server"
     },
     {
+      "commit": "e89d58a34b8b701fd2a7227eed84be15b8d1e53d",
+      "pr": 587,
+      "broken": true,
+      "tip": "4647cc4ae713bc863cdccaecde0b0b4e59f022d6",
+      "lines": [
+        "tool failure: the scorer ended with exit 2",
+        "truth-pack: cues.tsv has a line of no function: FActiveSound::UpdateWaveInstances\t/Game/Aberration/Boss/Rockwell/Sounds/Rockwell"
+      ],
+      "job": "client"
+    },
+    {
       "commit": "3697b2b15b3eb6f8ae666281de46eb2f68b02fad",
       "pr": 542,
       "ids": [
@@ -2262,25 +2273,14 @@
         "LOST tests: the Blood tests that read the game's files: `test -d /srv/ark/server/ShooterGame/Content || exit 127; blood pkg fetch && { BLOOD_TEST_TIMEOUT_MS=120000 timeout 210 blood test --tag game-files || { code=$?; timeout 80 blood check; exit $code; }; }` fails:\n      fail cases=1: blood failure: assert failed in blood_ark_server:blood_ark_server.over UDP fortitude and a powered air conditioner hold off heat, a heavy turret fires and a cancelled craft queue keeps one unit#3ffe9f8d201a (blood-ark-server/survival_gap_wire_tests.blood:131)\n      rerun: blood test 'blood_ark_server.over UDP fortitude and a powered air conditioner hold off heat, a heavy turret fires and a cancelled craft queue keeps one unit' --engine native\n    listed=0 picked=96 executed=96 passed=95 failed=1 skipped=0 refused=0"
       ],
       "job": "game-files"
-    },
-    {
-      "commit": "e89d58a34b8b701fd2a7227eed84be15b8d1e53d",
-      "pr": 587,
-      "broken": true,
-      "tip": "4647cc4ae713bc863cdccaecde0b0b4e59f022d6",
-      "lines": [
-        "tool failure: the scorer ended with exit 2",
-        "truth-pack: cues.tsv has a line of no function: FActiveSound::UpdateWaveInstances\t/Game/Aberration/Boss/Rockwell/Sounds/Rockwell"
-      ],
-      "job": "client"
     }
   ],
   "judged": {
     "client": "30bee3f2858920e0fcdffc8dbd6c8afcb03ddf9c",
     "server": "19991acdc89d320895c17a921d7595bd75502276",
     "rust": "4647cc4ae713bc863cdccaecde0b0b4e59f022d6",
-    "game-files": "e89d58a34b8b701fd2a7227eed84be15b8d1e53d"
+    "game-files": "4647cc4ae713bc863cdccaecde0b0b4e59f022d6"
   },
   "commit": "5ba513d198e421eda2016ec899baa29074e84261",
-  "at": "2026-12-28T11:28:41.478Z"
+  "at": "2026-12-28T11:28:50.531Z"
 }
