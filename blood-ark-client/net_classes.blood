@@ -1,0 +1,112 @@
+/// Which of ARK's own classes a thing of the server is. The wire only names the Blueprint it is made from, and the game's own files
+/// say what that is a child of, so the values of every actor and part are taken in by the class that has them.
+namespace blood_ark_client
+
+/// Values that wait until the class of their object is known.
+pub struct WireWaiting {
+    pub guid: u32
+    /// What it is made from: `/Game/A/B.Default__B_C`, or one of its parts, `/Game/A/B.Default__B_C:Part`.
+    pub made: str
+    priv bits: u64
+    priv raw: Vec<u8>
+}
+
+/// ARK's class of that name with the letter C++ has before it, nothing for one that sends nothing.
+fn native_class_named(name: str) -> str {
+    for letter in ["A", "U"] {
+        let own = "$letter$name"
+        if !wire_class_lines(own).is_empty() || !wire_class_like(own).is_empty() { return own }
+    }
+    ""
+}
+
+/// The class of what is made from one of ARK's own: `/Script/ShooterGame.Default__ShooterGameState`.
+fn native_class_said(made: str) -> str {
+    if !made.starts_with("/Script/") || made.contains(":") { return "" }
+    let dots = made.split(".")
+    native_class_named(dots[dots.len() - 1u64].replace("Default__", ""))
+}
+
+/// The class behind an import: ARK's own, or a Blueprint's which is looked up in turn.
+priv fn native_class_import(c: DropContent, pkg: Ue4Package, index: i32, left: u32) -> str needs { std.sys.Fs } {
+    if left == 0u32 || index >= 0i32 { return "" }
+    let root = resolve_import_root_pkg(pkg, index)
+    if root.starts_with("/Script/") { return native_class_named(pkg.resolve_object_name(index)) }
+    native_class_of(c, root, "", left - 1u32)
+}
+
+/// The class of ARK's a Blueprint is a child of, or with `part` that of the part of that name it was given.
+/// @derived ShooterGame.pdb UStruct::GetSuperStruct, UObject::GetArchetypeFromRequiredInfo, USCS_Node::ExecuteNodeOnActor
+fn native_class_of(c: DropContent, package: str, part: str, left: u32) -> str needs { std.sys.Fs } {
+    let .Ok(raw) = drop_read(c, package) else { return "" }
+    let pkg = parse_package(raw.view_of()) catch { Ue4Error { .. } => return "" }
+    if !part.is_empty() {
+        // A part the Blueprint adds has the name of its variable, and what it is made from another.
+        let from = part.clone()
+        let whole = drop_dump_package(raw.view_of()) catch { Ue4Error { .. } => return "" }
+        for ex in whole.exports {
+            if ex.class_name == "SCS_Node" && drop_text(drop_prop(ex.props, "VariableName")) == part { from = drop_ref_name(drop_ref(drop_prop(ex.props, "ComponentTemplate"))) }
+        }
+        for ex in pkg.exports {
+            if ex.object_name == from && ex.class_index < 0i32 && !drop_is_type_export(pkg.class_of(ex)) { return native_class_import(c, pkg, ex.class_index, left) }
+        }
+    }
+    for ex in pkg.exports {
+        if !pkg.class_of(ex).ends_with("GeneratedClass") || ex.super_index >= 0i32 { continue }
+        let root = resolve_import_root_pkg(pkg, ex.super_index)
+        if part.is_empty() { return native_class_import(c, pkg, ex.super_index, left) }
+        return if root.starts_with("/Script/") || left == 0u32 { "" } else { native_class_of(c, root, part, left - 1u32) }
+    }
+    ""
+}
+
+/// Takes in values for an object made from `made`. `usual` is the class the client knows it to be a kind of before the files have
+/// said which, nothing where it knows none.
+fn ClientNetGuidCache.hear(mut c: ClientNetGuidCache, guid: u32, made: str, usual: str, mut r: ClientBitReader, buf: [u8], mut items: WireItems) -> Vec<WireNews> {
+    let own = native_class_said(made)
+    let class = if own.is_empty() { c.natives.lookup(made) ?? "" } else { own }
+    if class.is_empty() {
+        if !made.is_empty() && !c.natives.contains(made) {
+            let whole = r
+            let bits = r.bits_left()
+            let raw = whole.read_bits(buf, bits) catch { ClientNetError { .. } => return [] }
+            c.waiting.push(WireWaiting { guid, made: made.clone(), bits, raw })
+        }
+        if usual.is_empty() { return [] }
+        class = usual.clone()
+    }
+    c.said.hear(guid, class, mut r, buf, mut items) catch { ClientNetError { .. } => [] }
+}
+
+/// What is gone has nothing left to say.
+fn ClientNetGuidCache.forget(mut c: ClientNetGuidCache, guid: u32) {
+    c.said.forget(guid)
+    let _ = c.made.remove(guid)
+    c.waiting = c.waiting.filter { w => w.guid != guid }
+}
+
+/// Looks up one class the values of something wait for in the game's files, and takes those values in.
+pub fn LiveUdpSession.learn_class(mut sess: LiveUdpSession, content_root: str) needs { std.sys.Fs } {
+    if sess.guid_cache.waiting.is_empty() { return }
+    let made = sess.guid_cache.waiting[0].made.clone()
+    if sess.files is .None { sess.files = .Some(drop_content(content_root)) }
+    let .Some(files) = sess.files else { return }
+    let halves = made.split(":")
+    let class = native_class_of(files, halves[0].split(".")[0], if halves.len() > 1u64 { halves[1] } else { "" }, 24u32)
+    sess.guid_cache.natives.insert(made.clone(), class.clone())
+    let all = std.mem.take(mut sess.guid_cache.waiting)
+    for w in all {
+        if w.made != made {
+            sess.guid_cache.waiting.push(w.clone())
+            continue
+        }
+        if class.is_empty() { continue }
+        let r = ClientBitReader.new(w.bits)
+        let news = sess.guid_cache.said.hear(w.guid, class, mut r, w.raw.view_of(), mut sess.rpc_events.items_known) catch { ClientNetError { .. } => continue }
+        if sess.structures.remove(w.guid) is .Some(st) {
+            let told = st.clone()
+            told.hear(news)
+            sess.structures.insert(w.guid, told)
+        }
+    }
+}

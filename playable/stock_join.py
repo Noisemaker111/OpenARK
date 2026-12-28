@@ -115,6 +115,23 @@ def client_call(world, name, params):
     return ['call', name, *args]
 
 
+def capture_client_calls(world, calls, decode):
+    a = world.ark
+
+    def process(a):
+        obj, fn, params = (a.arg(i) for i in range(3))
+        name = next((key for key, ptr in a.functions.items() if ptr == fn), None)
+        if name is None:
+            name = a.name_of_index[a.u32(fn + a.layouts.field('UFunction', 'Name')[0])]
+        if name.startswith('Client'):
+            calls.append((obj, decode(world, name, params)))
+            return
+        return _event(a)
+
+    a.answer('AActor::ProcessEvent', process)
+    a.answer('UObject::ProcessEvent', process)
+
+
 def join(connection, message):
     world = connection.world
     a = world.ark
@@ -123,18 +140,7 @@ def join(connection, message):
     calls = []
     a.notes.append(calls)
 
-    def process(a):
-        obj, fn, params = (a.arg(i) for i in range(3))
-        name = next((key for key, ptr in a.functions.items() if ptr == fn), None)
-        if name is None:
-            name = a.name_of_index[a.u32(fn + a.layouts.field('UFunction', 'Name')[0])]
-        if name.startswith('Client'):
-            calls.append((obj, client_call(world, name, params)))
-            return
-        return _event(a)
-
-    a.answer('AActor::ProcessEvent', process)
-    a.answer('UObject::ProcessEvent', process)
+    capture_client_calls(world, calls, client_call)
     connection.receive(*message)
     pc = a.get(connection.conn, 'UNetConnection', 'PlayerController')
     if not pc or a.get(pc, 'AController', 'Pawn') or any(who != pc for who, _ in calls):

@@ -105,11 +105,11 @@ test "a file is exact only when every part of it was compared, and a part that d
 
 test "a call from the server is exact only once what it does is compared too" {
     let proofs = proofs_in("/AActor::ServerX\tFClassNetCacheMgr::GetClassNetCache\t1\t0\t0\n/AActor::ServerX\tFRepLayout::SendPropertiesForRPC\t1\t0\t0\n/AActor::ClientY\tFClassNetCacheMgr::GetClassNetCache\t1\t0\t0\n/AActor::ClientY\tFRepLayout::ReceivePropertiesForRPC\t0\t1\t0\n")
-    assert(compared(call_parts("AActor::ServerX", true), proofs.lookup("/AActor::ServerX") ?? []) == [true, true])
-    assert(compared(call_parts("AActor::ClientY", false), proofs.lookup("/AActor::ClientY") ?? []) == [true, false, false])
+    assert(compared(wire_parts("AActor::ServerX", "call it sends"), proofs.lookup("/AActor::ServerX") ?? []) == [true, true])
+    assert(compared(wire_parts("AActor::ClientY", "call it answers"), proofs.lookup("/AActor::ClientY") ?? []) == [true, false, false])
 }
 
 test "what crosses the wire is listed as ARK registers it" {
     let entries = list_wire(["call it sends\tAActor::ServerX", "value it takes in\tAActor::Role", ""])
-    assert(entries.len() == 2u64 && entries[0].is_call() && entries[1].key == "AActor::Role" && !entries[1].is_call())
+    assert(entries.len() == 2u64 && entries[0].on_wire() && entries[1].key == "AActor::Role" && entries[1].on_wire())
 }
