@@ -135,7 +135,7 @@ pub fn ArkServer.step_bites(mut srv: ArkServer, dt: f32, tick_num: u64) -> u32 {
                 clip = own.attacks[slot.to_u64()].clips[n]
             }
             srv.gameplay.attack_cooldown[i] = clip.lasts
-            srv.gameplay.held_by_attack[i] = if (srv.gameplay.ai[i].attacks[k].flags & ATTACK_HOLDS_STILL) != 0u8 { 1u8 } else { 0u8 }
+            srv.gameplay.held_by_attack[i] = if (srv.gameplay.ai[i].attacks[k].flags & ATTACK_HOLDS_STILL) != 0u32 { 1u8 } else { 0u8 }
             srv.gameplay.attack_ready[i][k] = clip.closes + srv.gameplay.ai[i].attacks[k].interval
             bite.lands_in = clip.opens
         } else {
