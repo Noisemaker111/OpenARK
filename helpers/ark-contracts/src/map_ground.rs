@@ -94,7 +94,9 @@ impl Ground {
             return None;
         }
         let heights = raw
-            .chunks_exact(3)
+            .as_chunks::<3>()
+            .0
+            .iter()
             .map(|c| {
                 let n = (digit(c[0])? << 12) | (digit(c[1])? << 6) | digit(c[2])?;
                 Some(if n == 0 { f32::NAN } else { n as f32 * STEP_Z - LOWEST })
