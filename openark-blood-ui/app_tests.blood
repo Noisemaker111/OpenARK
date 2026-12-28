@@ -290,7 +290,8 @@ test "launch uri builder, password redaction, join request json, and dry run wor
     assert plan.steam_uri == "steam://run/346110//-NoBattlEye%20-nosplash%20-arkjoin=203.0.113.11:7783%20-arkqport=27018"
     assert !plan.steam_uri.contains("hunter2")
     assert plan.uses_password
-    assert plan.join_request_json is .Some(jr) && jr.contains("\"join_id\":\"jid-1\"") && jr.contains("\"password\":\"hunter2!\"")
+    // The whole request: the game drops it, password and all, if any field is off contract.
+    assert plan.join_request_json is .Some(jr) && jr == r#"{"schema":1,"join_id":"jid-1","source":"app_button","server_label":"Fjordur","address":"203.0.113.11:7783","query_port":27018,"expected_map":"Fjordur","password":"hunter2!","started_unix_ms":1700000000000}"#
 
     let plan_no_splash = build_launch_plan(sv, LaunchConfig { skip_intro: false, patch_installed: true }, .None, 1u64, "jid-2")
     assert plan_no_splash.game_args.len() == 3u64
@@ -1228,11 +1229,7 @@ test "host server tab state transitions and mods tab inspect in studio action" {
     cmds = update_state(mut s, .InspectModInStudio(731604991u64), move cmds)
     assert s.page == .Studio && s.studio.selected_mod is .Some(smid) && smid == 731604991u64
     cmds = update_state(mut s, .Studio(.ValidateMod(731604991u64)), move cmds)
-    assert s.pending_studio_launch is .Some(splan) && splan.mod_id == 731604991u64 && splan.mode == .ValidateMod
-    s.pending_studio_launch = .None
-    s.studio_tool = DetectedTool {}
-    cmds = update_state(mut s, .Studio(.ValidateMod(731604991u64)), move cmds)
-    assert s.pending_studio_launch.is_none() && s.pending_clipboard_copy is .Some(cp) && cp.text.contains("validate-mod --mod-id 731604991")
+    assert s.studio.pending_validate_mod is .Some(vmid) && vmid == 731604991u64 && s.studio.validating_mod is .Some(_)
 
     let _ = move cmds
 }
@@ -1832,4 +1829,151 @@ test "the release feed's signed bundle is picked by highest version and its payl
     }
     assert parse_game_options("FPS fixes\nSkip splash screen\n")[0u64] == false
     assert encode_game_options("Live updates\n", [false, true, true, true, true, true, true, true, true]) == "Live updates\nFPS fixes\n"
+}
+
+test "a join request without a password or known map stays on contract" {
+    let sv = server_from_saved_config(SavedServerConfig { host: "203.0.113.9", game_port: 0u16, query_port: 27015u16, name: "Old haunt", map: "" })
+    let json = build_join_request_json(sv, .None, 5u64, "cli-join-5", true)
+    assert json == r#"{"schema":1,"join_id":"cli-join-5","source":"cli_join","server_label":"Old haunt","address":"203.0.113.9:0","query_port":27015,"expected_map":null,"started_unix_ms":5}"#
+}
+
+test "remembered passwords are sealed, shared with the v0.1.x file format, and forgettable" {
+    provide { std.sys.Host, WinHostSys, WinDpapiSys } {
+        let tmp = try { std.r#test.TempDir.with_prefix("openark-pw")? } catch { std.sys.IoError { .. } => { assert false; return } }
+        defer std.r#test.TempDir.close_quiet(move tmp)
+        let path = "${tmp.path()}\\store\\server-passwords.dpapi"
+        assert load_passwords_from(path).len() == 0u64
+
+        assert update_saved_password(path, "1.2.3.4:7777|27015", "hunter2-test")
+        assert update_saved_password(path, "5.6.7.8:0|27016", "other \"quoted\" test")
+        let saved = load_passwords_from(path)
+        assert saved.len() == 2u64
+        assert saved.lookup("1.2.3.4:7777|27015") is .Some(a) && a == "hunter2-test"
+        assert saved.lookup("5.6.7.8:0|27016") is .Some(b) && b == "other \"quoted\" test"
+        let raw = try { std.sys.Fs.read(path)? } catch { std.sys.IoError { .. } => { assert false; return } }
+        let text = std.bytes.Bytes.new()
+        text.push_bytes(raw.view_of())
+        let lossy = text.into_str_lossy()
+        assert !lossy.contains("hunter2-test") && !lossy.contains("5.6.7.8")
+
+        // What the v0.1.x app wrote (serde's compact map, sealed with the same entropy) reads back.
+        let old = std.bytes.of_str(r#"{"play.ark.noisemakerjon.com:7777|27015":"from-v0.1"}"#)
+        let .Some(sealed) = dpapi_transform(true, old.view_of()) else { assert false; return }
+        assert try { std.sys.Fs.write_atomic(path, sealed.view_of())?; true } catch { std.sys.IoError { .. } => false }
+        assert load_passwords_from(path).lookup("play.ark.noisemakerjon.com:7777|27015") is .Some(o) && o == "from-v0.1"
+
+        assert update_saved_password(path, "play.ark.noisemakerjon.com:7777|27015", "")
+        assert !(try { std.sys.Fs.exists(path)? } catch { std.sys.IoError { .. } => true })
+        assert try { std.sys.Fs.write_atomic(path, std.bytes.of_str("not a dpapi blob").view_of())?; true } catch { std.sys.IoError { .. } => false }
+        assert load_passwords_from(path).len() == 0u64
+    }
+}
+
+test "a refused password is forgotten and asked for again" {
+    assert join_verdict(r#"{"join_id":"j1","stage":"failed","failure":{"kind":"invalid_password"}}"#, "j1") is .WrongPassword
+    assert join_verdict(r#"{"join_id":"j0","stage":"failed","failure":{"kind":"invalid_password"}}"#, "j1") is .Waiting
+    assert join_verdict(r#"{"join_id":"j1","stage":"connect_server","failure":null}"#, "j1") is .Waiting
+    assert join_verdict(r#"{"join_id":"j1","stage":"in_world"}"#, "j1") is .Finished
+    assert join_verdict(r#"{"join_id":"j1","stage":"failed","failure":{"kind":"timeout"}}"#, "j1") is .Finished
+
+    provide { std.sys.Host } {
+        let tmp = try { std.r#test.TempDir.with_prefix("openark-watch")? } catch { std.sys.IoError { .. } => { assert false; return } }
+        defer std.r#test.TempDir.close_quiet(move tmp)
+        let win64 = tmp.path().clone()
+        let request = "${win64}\\${JOIN_REQUEST_FILENAME}"
+        assert try { std.sys.Fs.write(request, std.bytes.of_str("secret"))?; std.sys.Fs.write("${win64}\\${JOIN_STATE_FILENAME}", std.bytes.of_str(r#"{"join_id":"j1","stage":"failed","failure":{"kind":"invalid_password"}}"#))?; true } catch { std.sys.IoError { .. } => false }
+
+        let s = AppState {}
+        apply_backend_event(mut s, .PublicServersReady(sample_public_servers()))
+        let key = s.server_key_at(2u64)
+        s.session_passwords.insert(key.clone(), "stale")
+        s.remembered_keys.push(key.clone())
+        s.join_watch = .Some(JoinWatch { win64, join_id: "j1", server_key: key.clone(), started_ns: 0u64 })
+        assert poll_join_watch(mut s, 121_000_000_000u64)
+        assert s.pw_modal_open && s.pw_modal_server == 2u64 && !s.pw_error.is_empty()
+        assert s.known_password(2u64).is_none() && !s.has_remembered_password(2u64)
+        assert s.pending_password_forget.contains(key) && s.join_watch.is_none()
+        // A request the game never read does not keep a password on disk.
+        assert !(try { std.sys.Fs.exists(request)? } catch { std.sys.IoError { .. } => true })
+    }
+}
+
+test "a returning player sees Steam history, favourites, last joined and the cluster" {
+    let history = r#""Filters" { "favorites" { "1" { "name" "Starred" "address" "192.0.2.11:27015" "appid" "346110" } "2" { "name" "Other game" "address" "192.0.2.14:27018" "appid" "0" } } "history" { "1" { "name" "Played" "address" "192.0.2.13:27017" "appid" "346110" "LastPlayed" "99" } "2" { "name" "Never" "address" "192.0.2.15:27015" "appid" "346110" "LastPlayed" "0" } "3" { "address" "-bad" "appid" "346110" "LastPlayed" "119" } } }"#
+    provide { std.sys.Host } {
+        let tmp = try { std.r#test.TempDir.with_prefix("openark-hist")? } catch { std.sys.IoError { .. } => { assert false; return } }
+        defer std.r#test.TempDir.close_quiet(move tmp)
+        let steam = "${tmp.path()}\\steam"
+        let game = "${tmp.path()}\\ark"
+        let hist_dir = "${steam}\\userdata\\42\\7\\remote"
+        let ini_dir = "${game}\\ShooterGame\\Saved\\Config\\WindowsNoEditor"
+        assert try {
+            std.sys.Fs.make_dir_all(hist_dir)?
+            std.sys.Fs.make_dir_all(ini_dir)?
+            std.sys.Fs.write("${hist_dir}\\serverbrowser_hist.vdf", std.bytes.of_str(history))?
+            std.sys.Fs.write("${ini_dir}\\GameUserSettings.ini", std.bytes.of_str("[x]\r\nLastJoinedSessionPerCategory=\"Noisemakerjon - Ragnarok\"\r\n"))?
+            true
+        } catch { std.sys.IoError { .. } => false }
+
+        let rows = load_returning_servers(.Some(game.clone()), .Some(steam.clone()), .Some(76561197960265770u64))
+        assert rows.len() == 8u64
+        assert rows[0].host == "192.0.2.13" && rows[0].game_port == 0u16 && rows[0].query_port == 27017u16
+        assert rows[1].map == "Ragnarok" && rows[1].game_port == 7783u16
+        assert rows[2].host == "192.0.2.11"
+        assert rows[3].map == "The Island"
+        // No signed-in account known: every account's history counts.
+        assert load_returning_servers(.None, .Some(steam), .None).len() == 8u64
+
+        let s = AppState {}
+        add_returning_servers(mut s, cluster_servers())
+        add_returning_servers(mut s, move rows)
+        assert s.servers.len() == 8u64 && s.play_rail_indices().len() == 8u64
+        let first = s.play_rail_indices()[0]
+        assert s.servers[first].name == "Played" && !s.is_saved_server(first)
+        // The same server arriving from the public list is one row, and keeps its remembered password key.
+        let public = sample_public_servers()
+        public[0].host = "192.0.2.13"
+        public[0].query_port = 27017u16
+        apply_backend_event(mut s, .PublicServersReady(move public))
+        assert s.find_server_row("192.0.2.13", 7777u16, 27017u16) is .Some(i) && i == first
+        assert s.server_key_at(first) == "192.0.2.13:0|27017"
+    }
+}
+
+test "a join picked before Tiny setup carries on when Tiny is ready, and ARK launches without a server" {
+    let s = AppState {}
+    apply_backend_event(mut s, .PublicServersReady(sample_public_servers()))
+    s.steam.steam_root = .Some("C:\\Steam")
+    let cmds = ui.Cmds.new<Msg>()
+    cmds = update_state(mut s, .SelectServer(0u64), move cmds)
+    cmds = update_state(mut s, .JoinSelected, move cmds)
+    assert s.tiny.open && s.pending_launch.is_none() && s.pending_tiny_join.is_some()
+    assert !resume_pending_join(mut s)
+    s.tiny.step = .Ready
+    assert !resume_pending_join(mut s)
+    s.steam.ark_dir = .Some("C:\\Tiny")
+    assert resume_pending_join(mut s)
+    assert !s.tiny.open && s.pending_tiny_join.is_none()
+    assert s.pending_launch is .Some(pl) && pl.server_idx == 0u64
+
+    cmds = update_state(mut s, .LaunchArk, move cmds)
+    assert s.pending_ark_launch
+    assert menu_game_args(true).len() == 2u64 && menu_game_args(false)[0] == "-NoBattlEye"
+    provide { std.sys.Host, WinHostSys } {
+        assert execute_menu_launch("C:\\nowhere", LaunchConfig {}, true) is .Ok(m) && m.contains("-NoBattlEye -nosplash")
+    }
+    let _ = move cmds
+}
+
+test "the join request reaches ARK's folder, and a password that cannot is refused" {
+    provide { std.sys.Host, WinHostSys } {
+        let tmp = try { std.r#test.TempDir.with_prefix("openark-req")? } catch { std.sys.IoError { .. } => { assert false; return } }
+        defer std.r#test.TempDir.close_quiet(move tmp)
+        assert write_join_request(tmp.path(), "{\"schema\":1}")
+        let path = "${tmp.path()}\\ShooterGame\\Binaries\\Win64\\openark-join-request.json"
+        assert fs_try_read_text(path) is .Some(got) && got == "{\"schema\":1}"
+        let sv = server_from_public_record(sample_public_servers()[1], false)
+        let plan = build_launch_plan(sv, LaunchConfig { patch_installed: true }, .Some("pw"), 1u64, "j")
+        assert execute_launch_plan(plan, .None, false) is .Err(why) && why.contains("password")
+    }
 }

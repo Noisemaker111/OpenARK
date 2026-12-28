@@ -795,7 +795,7 @@ Everyday:
   openark pdb client src UPrimalItem::Use           # what stock does, decompiled (server code: pdb server src <name>)
   openark asset dump Raptor_Character_BP --inherit  # every cooked value, socket and bone: never type one by hand
   openark lookup APrimalDinoCharacter               # offsets, symbols, vtables, signatures, our bindings
-  openark check                                     # the shared offline check; Blood code: blood-t3 <pkg> -- test`;
+  openark check                                     # the shared offline check; Blood code: blood test`;
 
 const commandNames = (): string[] => [...Object.keys(INTERNAL), ...REGISTRY.map((e) => e.name)];
 

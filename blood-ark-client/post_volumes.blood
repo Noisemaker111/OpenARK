@@ -1,0 +1,455 @@
+/// Cooked `APostProcessVolume` blending: every volume placed in the map, its convex brush,
+/// priority, blend radius and overridden settings, applied to the camera position the way
+/// `FSceneView::OverridePostProcessSettings` does (biome colour grading, exposure and bloom).
+namespace blood_ark_client
+
+/// One placed post-process volume. A setting is applied only when its `bOverride_` flag is cooked.
+/// @derived APostProcessVolume / FPostProcessSettings (SeekFree theisland.umap)
+pub struct PostVolume {
+    pub name: str
+    pub verts: Vec<math.Vec3>
+    pub priority: f32
+    pub blend_radius: f32
+    pub blend_weight: f32
+    pub unbound: bool
+    pub enabled: bool
+    /// `(setting index, value)` for the numeric settings named in `pv_setting_index`.
+    pub values: Vec<(u32, f32)>
+    pub shadow_tint: Option<(f32, f32, f32)>
+    /// `/Game/...` package of the overridden `ColorGradingLUT`, or empty.
+    pub lut: str
+}
+
+/// @derived FSceneView::OverridePostProcessSettings (ShooterGame.exe rva 0x2c5ba00)
+priv fn pv_setting_index(name: str) -> Option<u32> {
+    if name == "AutoExposureMinBrightness" { return .Some(0u32) }
+    if name == "AutoExposureMaxBrightness" { return .Some(1u32) }
+    if name == "BloomIntensity" { return .Some(2u32) }
+    if name == "BloomThreshold" { return .Some(3u32) }
+    if name == "VignetteIntensity" { return .Some(4u32) }
+    if name == "AmbientOcclusionIntensity" { return .Some(5u32) }
+    if name == "FilmSaturation" { return .Some(6u32) }
+    if name == "FilmContrast" { return .Some(7u32) }
+    if name == "ColorGradingIntensity" { return .Some(8u32) }
+    if name == "FilmShadowTintAmount" { return .Some(9u32) }
+    if name == "AutoExposureBias" { return .Some(10u32) }
+    .None
+}
+
+/// One serialized property tag: name, type, and the byte range of its value.
+/// @derived FPropertyTag serialization (ShooterGame.exe), SeekFree theisland.umap
+priv struct PvTag {
+    name: str
+    kind: str
+    at: u64
+    size: u64
+    flag: bool
+}
+
+/// @derived FPropertyTag serialization (ShooterGame.exe), SeekFree theisland.umap
+priv fn pv_name(pkg: Ue4Package, d: [u8], at: u64) -> str {
+    if at + 8u64 > d.len() { return "" }
+    if (try pkg.resolve_name(std.bytes.load_i32_le(d, at), std.bytes.load_i32_le(d, at + 4u64))) is .Ok(n) { return n }
+    ""
+}
+
+/// Reads the tag at `at`; `.None` at the terminating "None" name or on a truncated record.
+/// @derived FPropertyTag serialization (ShooterGame.exe), SeekFree theisland.umap
+priv fn pv_tag(pkg: Ue4Package, d: [u8], at: u64) -> Option<PvTag> {
+    if at + 24u64 > d.len() { return .None }
+    let name = pv_name(pkg, d, at)
+    if name.is_empty() || name == "None" { return .None }
+    let kind = pv_name(pkg, d, at + 8u64)
+    let size = std.bytes.load_i32_le(d, at + 16u64)
+    if size < 0i32 { return .None }
+    let p = at + 24u64
+    let flag = false
+    if kind == "StructProperty" || kind == "ByteProperty" || kind == "ArrayProperty" {
+        p += 8u64
+    } else if kind == "BoolProperty" {
+        if p >= d.len() { return .None }
+        flag = d[p] != 0u8
+        p += 1u64
+    }
+    if p + size.to_u64() > d.len() { return .None }
+    .Some(PvTag { name: move name, kind: move kind, at: p, size: size.to_u64(), flag: flag })
+}
+
+/// All tags of the property list starting at `at`, plus the offset just past its "None".
+/// @derived FPropertyTag serialization (ShooterGame.exe), SeekFree theisland.umap
+priv fn pv_tags(pkg: Ue4Package, d: [u8], at: u64) -> (Vec<PvTag>, u64) {
+    let out = Vec.new<PvTag>()
+    let p = at
+    loop () {
+        let .Some(t) = pv_tag(pkg, d, p) else { break }
+        p = t.at + t.size
+        out.push(move t)
+    }
+    (out, p + 8u64)
+}
+
+/// @derived FPropertyTag serialization (ShooterGame.exe), SeekFree theisland.umap
+priv fn pv_f32(d: [u8], at: u64) -> f32 { std.f32.from_bits(std.bytes.load_u32_le(d, at)) }
+
+/// @derived FPropertyTag serialization (ShooterGame.exe), SeekFree theisland.umap
+priv fn pv_vec3(d: [u8], at: u64) -> math.Vec3 {
+    math.Vec3.new(pv_f32(d, at), pv_f32(d, at + 4u64), pv_f32(d, at + 8u64))
+}
+
+/// The `/Game/...` package of a referenced object: its outer, whether imported or (as in this
+/// seek-free map) force-exported into the package itself.
+/// @derived FPropertyTag serialization (ShooterGame.exe), SeekFree theisland.umap
+priv fn pv_object_package(pkg: Ue4Package, index: i32) -> str {
+    if index < 0i32 {
+        let i = (-index - 1i32).to_u64()
+        return if i < pkg.imports.len() { pkg.resolve_object_name(pkg.imports[i].outer) } else { "" }
+    }
+    let i = (index - 1i32).to_u64()
+    if index == 0i32 || i >= pkg.exports.len() { return "" }
+    pkg.resolve_object_name(pkg.exports[i].outer)
+}
+
+/// @derived FSceneView::OverridePostProcessSettings (ShooterGame.exe rva 0x2c5ba00)
+priv fn pv_read_settings(pkg: Ue4Package, d: [u8], at: u64, mut v: PostVolume) {
+    let (tags, _end) = pv_tags(pkg, d, at)
+    let on = Vec.new<str>()
+    for i in 0..tags.len() {
+        if tags[i].kind == "BoolProperty" && tags[i].flag { on.push(tags[i].name.clone()) }
+    }
+    for i in 0..tags.len() {
+        let t = tags[i]
+        let want = "bOverride_${t.name}"
+        let overridden = for k in 0..on.len() { if on[k] == want { break true } } else { false }
+        if !overridden { continue }
+        if pv_setting_index(t.name) is .Some(ix) && t.size >= 4u64 {
+            v.values.push((ix, pv_f32(d, t.at)))
+        } else if t.name == "FilmShadowTint" && t.size >= 12u64 {
+            v.shadow_tint = .Some((pv_f32(d, t.at), pv_f32(d, t.at + 4u64), pv_f32(d, t.at + 8u64)))
+        } else if t.name == "ColorGradingLUT" && t.size >= 4u64 {
+            v.lut = pv_object_package(pkg, std.bytes.load_i32_le(d, t.at))
+        }
+    }
+}
+
+/// `FKAggregateGeom::ConvexElems[].VertexData` of a brush's `UBodySetup`.
+/// @derived FKAggregateGeom::ConvexElems of the brush UBodySetup (SeekFree theisland.umap)
+priv fn pv_convex_verts(pkg: Ue4Package, d: [u8]) -> Vec<math.Vec3> {
+    let out = Vec.new<math.Vec3>()
+    let (tags, _end) = pv_tags(pkg, d, 0u64)
+    for i in 0..tags.len() {
+        if tags[i].name != "AggGeom" { continue }
+        let (geom, _ge) = pv_tags(pkg, d, tags[i].at)
+        for g in 0..geom.len() {
+            if geom[g].name != "ConvexElems" || geom[g].size < 4u64 { continue }
+            let count = std.bytes.load_u32_le(d, geom[g].at).to_u64()
+            let p = geom[g].at + 4u64
+            for _e in 0u64..count {
+                let (elem, next) = pv_tags(pkg, d, p)
+                for k in 0..elem.len() {
+                    if elem[k].name != "VertexData" || elem[k].size < 4u64 { continue }
+                    let n = std.bytes.load_u32_le(d, elem[k].at).to_u64()
+                    if 4u64 + n * 12u64 > elem[k].size { continue }
+                    for j in 0u64..n { out.push(pv_vec3(d, elem[k].at + 4u64 + j * 12u64)) }
+                }
+                p = next
+            }
+        }
+    }
+    out
+}
+
+/// `FRotationMatrix` then translation, after the component scale.
+/// @derived FRotationMatrix / USceneComponent::ComponentToWorld (ShooterGame.pdb)
+priv fn pv_to_world(v: math.Vec3, at: math.Vec3, rot: math.Vec3, scale: math.Vec3) -> math.Vec3 {
+    let rad = std.f32.PI / 180.0f32
+    let sp = std.f32.sin(rot.x * rad); let cp = std.f32.cos(rot.x * rad)
+    let sy = std.f32.sin(rot.y * rad); let cy = std.f32.cos(rot.y * rad)
+    let sr = std.f32.sin(rot.z * rad); let cr = std.f32.cos(rot.z * rad)
+    let x = v.x * scale.x; let y = v.y * scale.y; let z = v.z * scale.z
+    math.Vec3.new(
+        at.x + x * (cp * cy) + y * (sr * sp * cy - cr * sy) - z * (cr * sp * cy + sr * sy),
+        at.y + x * (cp * sy) + y * (sr * sp * sy + cr * cy) + z * (cy * sr - cr * sp * sy),
+        at.z + x * sp - y * (sr * cp) + z * (cr * cp),
+    )
+}
+
+/// @derived FPropertyTag serialization (ShooterGame.exe), SeekFree theisland.umap
+priv fn pv_export_bytes(fd: std.os.Fd, pkg: Ue4Package, file_size: u64, i: u64) -> Option<Vec<u8>> needs { std.sys.Fs } {
+    let off = pkg.exports[i].serial_offset
+    let size = pkg.exports[i].serial_size
+    if size == 0u64 || size > 262_144u64 || off + size > file_size { return .None }
+    try { .Some(std.sys.Fs.read_exact_at(fd, off, size)?) } catch { std.sys.IoError { .. } => .None }
+}
+
+/// First export of class `class_name` whose outer is export `parent`.
+/// @derived FPropertyTag serialization (ShooterGame.exe), SeekFree theisland.umap
+priv fn pv_child(pkg: Ue4Package, parent: u64, class_name: str) -> Option<u64> {
+    let want = (parent + 1u64).to_i32()
+    for i in 0..pkg.exports.len() {
+        if pkg.exports[i].outer == want && pkg.class_of(pkg.exports[i]) == class_name { return .Some(i) }
+    }
+    .None
+}
+
+/// Loads every `PostProcessVolume` of `theisland.umap`, lowest priority first.
+/// @derived APostProcessVolume / FPostProcessSettings (SeekFree theisland.umap)
+pub fn load_post_volumes(seekfree_root: str) -> Vec<PostVolume> needs { std.sys.Fs } {
+    let out = Vec.new<PostVolume>()
+    if seekfree_root.is_empty() { return out }
+    let map_path = std.path.join(std.path.join(seekfree_root, "Maps"), std.path.join("theislandsubmaps", "theisland.umap"))
+    let opened: Option<(std.os.Fd, Ue4Package, u64)> = try { .Some(open_umap_header(map_path)?) } catch { Ue4Error { .. } => .None }
+    let .Some((fd, pkg, file_size)) = opened else { return out }
+    defer std.sys.Fs.close_quiet(move fd)
+    for ei in 0..pkg.exports.len() {
+        if pkg.class_of(pkg.exports[ei]) != "PostProcessVolume" { continue }
+        let .Some(raw) = pv_export_bytes(fd, pkg, file_size, ei) else { continue }
+        let v = PostVolume {
+            name: pkg.exports[ei].object_name.clone(), verts: Vec.new<math.Vec3>(),
+            priority: 0.0f32, blend_radius: 100.0f32, blend_weight: 1.0f32, unbound: false, enabled: true,
+            values: Vec.new<(u32, f32)>(), shadow_tint: .None, lut: "",
+        }
+        let d = raw.view_of()
+        let (tags, _end) = pv_tags(pkg, d, 0u64)
+        for i in 0..tags.len() {
+            let t = tags[i]
+            if t.name == "Priority" && t.size >= 4u64 { v.priority = pv_f32(d, t.at) }
+            else if t.name == "BlendRadius" && t.size >= 4u64 { v.blend_radius = pv_f32(d, t.at) }
+            else if t.name == "BlendWeight" && t.size >= 4u64 { v.blend_weight = pv_f32(d, t.at) }
+            else if t.name == "bUnbound" { v.unbound = t.flag }
+            else if t.name == "bEnabled" { v.enabled = t.flag }
+            else if t.name == "Settings" { pv_read_settings(pkg, d, t.at, mut v) }
+        }
+        if !v.enabled || (v.values.len() == 0u64 && v.shadow_tint.is_none() && v.lut.is_empty()) { continue }
+        if pv_child(pkg, ei, "BrushComponent") is .Some(bc) {
+            let at = math.Vec3.new(0.0f32, 0.0f32, 0.0f32)
+            let rot = math.Vec3.new(0.0f32, 0.0f32, 0.0f32)
+            let scale = math.Vec3.new(1.0f32, 1.0f32, 1.0f32)
+            if pv_export_bytes(fd, pkg, file_size, bc) is .Some(cb) {
+                let c = cb.view_of()
+                let (ct, _ce) = pv_tags(pkg, c, 0u64)
+                for i in 0..ct.len() {
+                    if ct[i].size < 12u64 { continue }
+                    if ct[i].name == "RelativeLocation" { at = pv_vec3(c, ct[i].at) }
+                    else if ct[i].name == "RelativeRotation" { rot = pv_vec3(c, ct[i].at) }
+                    else if ct[i].name == "RelativeScale3D" { scale = pv_vec3(c, ct[i].at) }
+                }
+            }
+            if pv_child(pkg, bc, "BodySetup") is .Some(bs) {
+                if pv_export_bytes(fd, pkg, file_size, bs) is .Some(bb) {
+                    let local = pv_convex_verts(pkg, bb.view_of())
+                    for i in 0..local.len() { v.verts.push(pv_to_world(local[i], at, rot, scale)) }
+                }
+            }
+        }
+        let at_end = out.len()
+        out.push(move v)
+        let j = at_end
+        while j > 0u64 && out[j - 1u64].priority > out[j].priority {
+            out.swap(j - 1u64, j)
+            j -= 1u64
+        }
+    }
+    out
+}
+
+/// @derived APostProcessVolume::EncompassesPoint (ShooterGame.exe rva 0x2c14490), distance to the brush hull
+priv fn pv_segment_dist_sq(p: math.Vec3, a: math.Vec3, b: math.Vec3) -> f32 {
+    let ab = b.sub(a)
+    let len = ab.dot(ab)
+    let t = if len > 0.0f32 { std.f32.max(0.0f32, std.f32.min(1.0f32, p.sub(a).dot(ab) / len)) } else { 0.0f32 }
+    let d = p.sub(math.Vec3.new(a.x + ab.x * t, a.y + ab.y * t, a.z + ab.z * t))
+    d.dot(d)
+}
+
+/// Distance from `p` to the convex hull of `verts`; zero inside. Brush hulls have about ten
+/// vertices, so the faces are found by testing every vertex triple.
+/// @derived APostProcessVolume::EncompassesPoint (ShooterGame.exe rva 0x2c14490), distance to the brush hull
+pub fn hull_distance(verts: [math.Vec3], p: math.Vec3) -> f32 {
+    let n = verts.len()
+    let inside = true
+    let faces = 0u64
+    let best = 1.0e30f32
+    for i in 0u64..n {
+        for j in (i + 1u64)..n {
+            for k in (j + 1u64)..n {
+                let a = verts[i]; let b = verts[j]; let c = verts[k]
+                let cr = b.sub(a).cross(c.sub(a))
+                let len = std.f32.sqrt(cr.dot(cr))
+                if len < 1.0f32 { continue }
+                let nrm = math.Vec3.new(cr.x / len, cr.y / len, cr.z / len)
+                let above = false
+                let below = false
+                for m in 0u64..n {
+                    let s = verts[m].sub(a).dot(nrm)
+                    if s > 8.0f32 { above = true }
+                    if s < -8.0f32 { below = true }
+                }
+                if above == below { continue }
+                faces += 1u64
+                let h = p.sub(a).dot(nrm)
+                if (below && h > 0.0f32) || (above && h < 0.0f32) { inside = false }
+                // Point-triangle distance: the plane projection when it lands inside, else the edges.
+                let q = math.Vec3.new(p.x - nrm.x * h, p.y - nrm.y * h, p.z - nrm.z * h)
+                let s0 = b.sub(a).cross(q.sub(a)).dot(nrm)
+                let s1 = c.sub(b).cross(q.sub(b)).dot(nrm)
+                let s2 = a.sub(c).cross(q.sub(c)).dot(nrm)
+                let d2 = if s0 >= 0.0f32 && s1 >= 0.0f32 && s2 >= 0.0f32 {
+                    h * h
+                } else {
+                    std.f32.min(pv_segment_dist_sq(p, a, b), std.f32.min(pv_segment_dist_sq(p, b, c), pv_segment_dist_sq(p, c, a)))
+                }
+                if d2 < best { best = d2 }
+            }
+        }
+    }
+    if faces == 0u64 { return 1.0e15f32 }
+    if inside { 0.0f32 } else { std.f32.sqrt(best) }
+}
+
+/// The volume's `LocalWeight` at camera position `p` (UE units).
+/// @derived FSceneView::StartFinalPostprocessSettings (ShooterGame.exe rva 0x2c5de90)
+pub fn post_volume_weight(v: PostVolume, p: math.Vec3) -> f32 {
+    let w = std.f32.max(0.0f32, std.f32.min(1.0f32, v.blend_weight))
+    if v.unbound { return w }
+    let dist = hull_distance(v.verts.view_of(), p)
+    if dist <= 0.0f32 { return w }
+    if v.blend_radius < 1.0f32 || dist > v.blend_radius { return 0.0f32 }
+    w * (1.0f32 - dist / v.blend_radius)
+}
+
+/// @derived FSceneView::OverridePostProcessSettings (ShooterGame.exe rva 0x2c5ba00)
+priv fn pv_mix(a: f32, b: f32, w: f32) -> f32 { a + (b - a) * w }
+
+/// Blends every volume covering `p` into `ms` and returns the colour-grading LUTs in play as
+/// `(package, weight)`, starting from the global enhance LUT at full weight.
+/// @derived FFinalPostProcessSettings::LerpTo (ShooterGame.exe rva 0x2c69ae0) / FSceneView::OverridePostProcessSettings (ShooterGame.exe rva 0x2c5ba00)
+pub fn apply_post_volumes(mut ms: MapSkySettings, vols: [PostVolume], p: math.Vec3) -> Vec<(str, f32)> {
+    let luts = Vec.new<(str, f32)>()
+    luts.push(("/Game/PrimalEarth/Effects/PostProcess/t_colorenhance_lut", 1.0f32))
+    for i in 0u64..vols.len() {
+        let w = post_volume_weight(vols[i], p)
+        if w <= 0.0f32 { continue }
+        let intensity = 1.0f32
+        for k in 0..vols[i].values.len() {
+            let (ix, raw) = vols[i].values[k]
+            // Matinee_MasterDayCycle group "SnowPostProcecss" animates the snow biome's ceiling.
+            let val = if ix == 1u32 && vols[i].name == "PP_SnowBiomeVolume" && ms.has_snow_exposure_max { ms.snow_exposure_max } else { raw }
+            if ix == 0u32 { ms.auto_exposure_min = pv_mix(ms.auto_exposure_min, val, w) }
+            else if ix == 1u32 { ms.auto_exposure_max = pv_mix(ms.auto_exposure_max, val, w) }
+            else if ix == 2u32 { ms.bloom_intensity = pv_mix(ms.bloom_intensity, val, w) }
+            else if ix == 3u32 { ms.bloom_threshold = pv_mix(ms.bloom_threshold, val, w) }
+            else if ix == 4u32 { ms.vignette_intensity = pv_mix(ms.vignette_intensity, val, w) }
+            else if ix == 5u32 { ms.ao_intensity = pv_mix(ms.ao_intensity, val, w) }
+            else if ix == 6u32 { ms.film_saturation = pv_mix(ms.film_saturation, val, w) }
+            else if ix == 7u32 { ms.film_contrast = pv_mix(ms.film_contrast, val, w) }
+            else if ix == 10u32 { ms.auto_exposure_bias = pv_mix(ms.auto_exposure_bias, val, w) }
+            else if ix == 9u32 { ms.shadow_tint_amount = pv_mix(ms.shadow_tint_amount, val, w) }
+            else if ix == 8u32 { intensity = val }
+        }
+        if vols[i].shadow_tint is .Some((r, g, b)) {
+            ms.shadow_tint_r = pv_mix(ms.shadow_tint_r, r, w)
+            ms.shadow_tint_g = pv_mix(ms.shadow_tint_g, g, w)
+            ms.shadow_tint_b = pv_mix(ms.shadow_tint_b, b, w)
+        }
+        if !vols[i].lut.is_empty() {
+            // FFinalPostProcessSettings::ContributingLUTs.LerpTo
+            let lw = intensity * w
+            for k in 0..luts.len() {
+                luts[k].1 = luts[k].1 * (1.0f32 - lw)
+            }
+            luts.push((vols[i].lut.clone(), lw))
+        }
+    }
+    luts
+}
+
+/// Bakes the weighted LUT strips, the unused remainder staying neutral, into one 256x16 RGBA
+/// strip: the same sum `FLUTBlenderPS<N>` takes on the GPU.
+/// @derived FLUTBlenderPS<N> weighted sum (Engine/GlobalShaderCache-PCD3D_SM5.bin)
+pub fn bake_grade_strip(content_root: str, luts: [(str, f32)]) -> Vec<u8> needs { std.sys.Fs } {
+    let acc = Vec.filled(256u64 * 16u64 * 3u64, 0.0f32)
+    let used = 0.0f32
+    for i in 0u64..luts.len() {
+        let (package, weight) = luts[i]
+        if weight <= 0.001f32 || !package.starts_with("/Game/") { continue }
+        let rel = package[6u64..package.len()]
+        let path = std.path.join(content_root, "${rel}.uasset")
+        let bytes: Option<Vec<u8>> = try { .Some(std.sys.Fs.read(path)?) } catch { std.sys.IoError { .. } => .None }
+        let .Some(raw) = bytes else { continue }
+        let decoded = try decode_texture2d_raw(raw.view_of(), 512u64)
+        let .Ok(tex) = decoded else { continue }
+        if tex.top_mip.width != 256u64 || tex.top_mip.height != 16u64 { continue }
+        let px = decode_texture_pixels(tex.format, tex.top_mip.raw_bytes.view_of(), 256u64, 16u64)
+        if px.len() < 256u64 * 16u64 * 4u64 { continue }
+        for t in 0u64..4096u64 {
+            for c in 0u64..3u64 { acc[t * 3u64 + c] += px[t * 4u64 + c].to_f32() * weight }
+        }
+        used += weight
+    }
+    let neutral = std.f32.max(0.0f32, 1.0f32 - used)
+    let out = Vec.filled(256u64 * 16u64 * 4u64, 255u8)
+    for t in 0u64..4096u64 {
+        let x = t % 256u64
+        let identity = [(x % 16u64).to_f32() * 17.0f32, (t / 256u64).to_f32() * 17.0f32, (x / 16u64).to_f32() * 17.0f32]
+        for c in 0u64..3u64 {
+            let v = acc[t * 3u64 + c] + identity[c] * neutral
+            out[t * 4u64 + c] = std.f32.min(255.0f32, v + 0.5f32).to_u8()
+        }
+    }
+    out
+}
+
+/// Changes whenever a volume's weight at `p` moves by 1/32, so a moving camera re-uploads only then.
+/// @derived FSceneView::StartFinalPostprocessSettings (ShooterGame.exe rva 0x2c5de90)
+pub fn post_volume_key(vols: [PostVolume], p: math.Vec3) -> u64 {
+    let key = 1469598103934665603u64
+    for i in 0u64..vols.len() {
+        let step = (post_volume_weight(vols[i], p) * 32.0f32).to_u64()
+        if step != 0u64 { key = (key ^ (i * 64u64 + step)).wrapping_mul(1099511628211u64) }
+    }
+    key
+}
+
+/// Blends the volumes at camera position `p` into `ms`, then uploads the settings and the
+/// matching colour-grading strip.
+/// @derived FSceneView::StartFinalPostprocessSettings (ShooterGame.exe rva 0x2c5de90)
+pub fn update_post_process_at(
+    mut gpu_passes: GpuWorldPasses,
+    ms: MapSkySettings,
+    vols: [PostVolume],
+    content_root: str,
+    p: math.Vec3,
+) needs { std.sys.Fs, ArkWgpuHost, WgpuFfi } {
+    let here = ms
+    let luts = apply_post_volumes(mut here, vols, p)
+    update_ark_post_process_for_scene(mut gpu_passes, here)
+    gpu_passes.eye.exposure_scale = std.f32.pow(2.0f32, here.auto_exposure_bias)
+    let strip = bake_grade_strip(content_root, luts.view_of())
+    let empty = Vec.new<u8>()
+    let _ = ArkWgpuHost.set_post_process(strip.view_of(), 256u32, 16u32, empty.view_of())
+}
+
+/// The camera's UE world position (cm): the scene is metres from the terrain origin, Y up.
+/// @derived FSceneView::StartFinalPostprocessSettings (ShooterGame.exe rva 0x2c5de90), view location in UE units
+pub fn camera_ue_position(cam: Camera, terrain: DecodedIslandTerrain) -> math.Vec3 {
+    math.Vec3.new(
+        terrain.origin_ue_x + cam.position.x / terrain.world_scale,
+        terrain.origin_ue_y + cam.position.z / terrain.world_scale,
+        terrain.origin_ue_z + cam.position.y / terrain.world_scale,
+    )
+}
+
+test "hull_distance is zero inside a box and measures to the nearest face, edge and corner" {
+    let box = Vec.new<math.Vec3>()
+    for i in 0u32..8u32 {
+        box.push(math.Vec3.new(
+            if (i & 1u32) != 0u32 { 100.0f32 } else { -100.0f32 },
+            if (i & 2u32) != 0u32 { 100.0f32 } else { -100.0f32 },
+            if (i & 4u32) != 0u32 { 100.0f32 } else { -100.0f32 },
+        ))
+    }
+    assert hull_distance(box.view_of(), math.Vec3.new(10.0f32, -20.0f32, 30.0f32)) == 0.0f32
+    assert std.f32.abs(hull_distance(box.view_of(), math.Vec3.new(150.0f32, 0.0f32, 0.0f32)) - 50.0f32) < 0.1f32
+    assert std.f32.abs(hull_distance(box.view_of(), math.Vec3.new(130.0f32, 140.0f32, 0.0f32)) - 50.0f32) < 0.1f32
+    assert std.f32.abs(hull_distance(box.view_of(), math.Vec3.new(110.0f32, 120.0f32, 120.0f32)) - 30.0f32) < 0.1f32
+}

@@ -1278,6 +1278,8 @@ priv fn cmd_island(cfg_in: IslandConfig) -> u8 needs { std.sys.Env, std.sys.Fs, 
     let map_sky = load_map_sky_settings(dirs.seekfree_root); apply_day_cycle_into(mut map_sky, dirs.seekfree_root, cfg.time_of_day)
     load_ark_sky_curves_into(mut map_sky, dirs.content_root, cfg.time_of_day)
     let gpu_passes = upload_ark_post_process_and_clouds(map_sky, dirs.content_root, cfg.max_tex)
+    let post_volumes = load_post_volumes(dirs.seekfree_root)
+    let post_volume_last = 0u64
     if map_sky.loaded {
         write_line("map_sky: loaded real AtmosphericFog/DirectionalLight/SkyLight/HeightFog from theisland.umap curves=${map_sky.has_curves} zen=(${map_sky.curve_zenith_r},${map_sky.curve_zenith_g},${map_sky.curve_zenith_b}) hor=(${map_sky.curve_horizon_r},${map_sky.curve_horizon_g},${map_sky.curve_horizon_b})")
     } else {
@@ -2108,6 +2110,14 @@ priv fn cmd_island(cfg_in: IslandConfig) -> u8 needs { std.sys.Env, std.sys.Fs, 
                 vm_bank_opt = .Some(move bank)
             }
             let fsky = live_sky_from_server(map_sky, cfg.time_of_day, live_sess_opt, sim_t)
+            let view_ue = camera_ue_position(cam, terrain)
+            let view_key = post_volume_key(post_volumes.view_of(), view_ue)
+            if view_key != post_volume_last {
+                post_volume_last = view_key
+                let adapted = gpu_passes.eye.frames
+                update_post_process_at(mut gpu_passes, map_sky, post_volumes.view_of(), dirs.content_root, view_ue)
+                gpu_passes.eye.frames = adapted
+            }
             pack_frame_uniforms_with_fx_into(cam, fsky, env_fx, mut uni_buf.items.slice_mut(0u64, UNIFORM_BYTES))
             let _ = ArkWgpuHost.present_window(uni_buf.view_of())
             continue()
@@ -2182,6 +2192,7 @@ priv fn cmd_island(cfg_in: IslandConfig) -> u8 needs { std.sys.Env, std.sys.Fs, 
             "umg_inventory_overlay: widgets=${umg_stats.widget_count} quads=${umg_stats.quad_count} batches=${umg_stats.batch_count} hits=${umg_stats.hit_count} textures=${umg_stats.textures_cached} fonts=${umg_stats.fonts_loaded}",
         )
     }
+    update_post_process_at(mut gpu_passes, map_sky, post_volumes.view_of(), dirs.content_root, camera_ue_position(cam, terrain))
     pack_frame_uniforms_with_fx_into(cam, sky, env_fx, mut uni_buf.items.slice_mut(0u64, UNIFORM_BYTES))
 
     let aligned_bpr = bk.readback_layout.aligned_bpr()

@@ -1,0 +1,119 @@
+/// Lighting of `UUI_PreviewWidget`'s own preview world: `FPreviewScene`'s directional light plus the
+/// widget's `AmbientCubemap` sky light. The world's sun, sky and exposure never reach it.
+namespace blood_ark_client
+
+
+/// `AmbientCubemap` of the inventory's `UI_PreviewWidget`.
+pub const PREVIEW_AMBIENT_CUBE_REL: str = "OldAssets/Assets/Textures/T_Env_Cube.uasset"
+
+/// @derived FColor -> FLinearColor sRGB transfer (FLinearColor::FLinearColor(FColor), ShooterGame.pdb)
+priv fn preview_srgb_to_linear(v: u8) -> f32 {
+    let c = v.to_f32() / 255.0f32
+    if c <= 0.04045f32 { c / 12.92f32 } else { std.f32.pow((c + 0.055f32) / 1.055f32, 2.4f32) }
+}
+
+/// Offset of the top mip of a cooked `PF_DXT1` `UTextureCube` and its face size, or `.None`.
+/// @derived UTextureCube::Serialize (OldAssets/Assets/Textures/T_Env_Cube.uasset)
+priv fn preview_cube_top_mip(data: [u8]) -> Option<(u64, u64)> {
+    let tag = std.bytes.of_str("PF_DXT1")
+    let at = 0u64
+    // The name table holds the same string; the pixel block follows it with a zero `int` and a mip count.
+    while at + 40u64 < data.len() {
+        let hit = true
+        for k in 0u64..tag.len() { if data[at + k] != tag.view_of()[k] { hit = false; break } }
+        if hit && data[at + 7u64] == 0u8 && std.bytes.load_u32_le(data, at + 8u64) == 0u32 && std.bytes.load_u32_le(data, at + 16u64) == 1u32 {
+            let bytes = std.bytes.load_u32_le(data, at + 24u64).to_u64()
+            let side = std.bytes.load_u32_le(data, at - 16u64).to_u64()
+            if side > 0u64 && bytes == side * side / 2u64 * 6u64 && at + 40u64 + bytes <= data.len() { return .Some((at + 40u64, side)) }
+        }
+        at += 1u64
+    }
+    .None
+}
+
+/// `SkyIrradianceEnvironmentMap[0..6]` (28 floats) of a sRGB DXT1 cubemap with a black lower
+/// hemisphere, in the packing `SetupSkyIrradianceEnvironmentMapConstants` uploads.
+/// @derived FSkyLightSceneProxy / SetupSkyIrradianceEnvironmentMapConstants (ShooterGame.pdb)
+pub fn preview_cube_irradiance(data: [u8]) -> Option<Vec<f32>> {
+    let .Some((top, side)) = preview_cube_top_mip(data) else { return .None }
+    let face_bytes = side * side / 2u64
+    let sh = Vec.filled(27u64, 0.0f32)
+    let weight = 0.0f32
+    for face in 0u64..6u64 {
+        let start = top + face * face_bytes
+        let rgba = decode_texture_pixels(PixelFormat.Dxt1, data[start..start + face_bytes], side, side)
+        for y in 0u64..side {
+            for x in 0u64..side {
+                let u = (x.to_f32() + 0.5f32) * 2.0f32 / side.to_f32() - 1.0f32
+                let v = (y.to_f32() + 0.5f32) * 2.0f32 / side.to_f32() - 1.0f32
+                // D3D cube face order +X -X +Y -Y +Z -Z, sampled with a UE Z-up direction.
+                let (dx, dy, dz) = if face == 0u64 { (1.0f32, -v, -u) }
+                    else if face == 1u64 { (-1.0f32, -v, u) }
+                    else if face == 2u64 { (u, 1.0f32, v) }
+                    else if face == 3u64 { (u, -1.0f32, -v) }
+                    else if face == 4u64 { (u, -v, 1.0f32) }
+                    else { (-u, -v, -1.0f32) }
+                let r2 = dx * dx + dy * dy + dz * dz
+                let len = std.f32.sqrt(r2)
+                let w = 1.0f32 / (r2 * len)
+                weight += w
+                if dz < 0.0f32 { continue }
+                let nx = dx / len; let ny = dy / len; let nz = dz / len
+                let basis: [f32; 9] = [
+                    0.282095f32, -0.488603f32 * ny, 0.488603f32 * nz, -0.488603f32 * nx,
+                    0.546274f32 * nx * ny, -1.092548f32 * ny * nz, 0.315392f32 * (3.0f32 * nz * nz - 1.0f32),
+                    -1.092548f32 * nx * nz, 0.546274f32 * (nx * nx - ny * ny),
+                ]
+                let px = (y * side + x) * 4u64
+                for ch in 0u64..3u64 {
+                    let l = preview_srgb_to_linear(rgba[px + ch]) * w
+                    for i in 0u64..9u64 { sh[ch * 9u64 + i] += l * basis[i] }
+                }
+            }
+        }
+    }
+    let sp = std.f32.sqrt(std.f32.PI)
+    let norm = 4.0f32 * std.f32.PI / weight
+    let c0 = 1.0f32 / (2.0f32 * sp)
+    let c1 = std.f32.sqrt(3.0f32) / (3.0f32 * sp)
+    let c2 = std.f32.sqrt(15.0f32) / (8.0f32 * sp)
+    let c3 = std.f32.sqrt(5.0f32) / (16.0f32 * sp)
+    let out = Vec.filled(28u64, 0.0f32)
+    for ch in 0u64..3u64 {
+        let b = ch * 9u64
+        let l1 = ch * 4u64
+        out[l1] = -c1 * sh[b + 3u64] * norm
+        out[l1 + 1u64] = -c1 * sh[b + 1u64] * norm
+        out[l1 + 2u64] = c1 * sh[b + 2u64] * norm
+        out[l1 + 3u64] = (c0 * sh[b] - c3 * sh[b + 6u64]) * norm
+        let l2 = 12u64 + ch * 4u64
+        out[l2] = c2 * sh[b + 4u64] * norm
+        out[l2 + 1u64] = -c2 * sh[b + 5u64] * norm
+        out[l2 + 2u64] = 3.0f32 * c3 * sh[b + 6u64] * norm
+        out[l2 + 3u64] = -c2 * sh[b + 7u64] * norm
+        out[24u64 + ch] = 0.5f32 * c2 * sh[b + 8u64] * norm
+    }
+    out[27u64] = 1.0f32
+    .Some(out)
+}
+
+/// Uploads the preview world's lights: directional RGB, direction toward it in client axes (Y up,
+/// `+Z` toward the initial camera), sky light RGB, then the 28 irradiance floats.
+/// `FPreviewScene`'s default `LightRotation` is (Pitch -40, Yaw -67.5); the widget keeps the C++
+/// `DirectionalLightBrightness` 4.0 and white `DirectionalLightColor`, and cooks `AmbientBrightness` 4.0.
+/// @derived UUI_PreviewWidget::AddToViewport / FPreviewScene::ConstructionValues (ShooterGame.pdb)
+pub fn upload_preview_scene_lighting(content_root: str) needs { std.sys.Fs, ArkWgpuHost } {
+    let path = std.path.join(content_root, PREVIEW_AMBIENT_CUBE_REL)
+    let .Some(raw) = (try { .Some(std.sys.Fs.read(path)?) } catch { std.sys.IoError { .. } => .None }) else { return }
+    let .Some(sh) = preview_cube_irradiance(raw.view_of()) else { return }
+    let pitch = 40.0f32 * std.f32.PI / 180.0f32
+    let yaw = 67.5f32 * std.f32.PI / 180.0f32
+    let toward_camera = std.f32.cos(pitch) * std.f32.cos(yaw)
+    let right = std.f32.cos(pitch) * std.f32.sin(yaw)
+    let up = std.f32.sin(pitch)
+    let head: [f32; 9] = [4.0f32, 4.0f32, 4.0f32, right, up, toward_camera, 4.0f32, 4.0f32, 4.0f32]
+    let blob = std.bytes.Bytes.with_capacity(148u64)
+    for i in 0u64..9u64 { blob.push_u32_le(head[i].to_bits()) }
+    for i in 0u64..28u64 { blob.push_u32_le(sh[i].to_bits()) }
+    let _ = ArkWgpuHost.set_preview_lighting(blob.view_of())
+}

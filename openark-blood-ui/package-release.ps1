@@ -75,7 +75,8 @@ Write-Host "      OK: $($srcFiles.Count) source files clean."
 # 2. Configure Blood + LLVM + read-only MSVC/WinSDK headers & libs
 $bloodBin = Join-Path $env:LOCALAPPDATA "Programs\Blood\bin"
 $llvmBin = Join-Path $env:LOCALAPPDATA "Programs\LLVM\bin"
-if (Test-Path $bloodBin) { $env:PATH = "$bloodBin;$env:PATH" }
+# A blood already on PATH (CI's pinned download, or the version manager) wins over an old installed copy.
+if (-not (Get-Command blood -ErrorAction SilentlyContinue) -and (Test-Path $bloodBin)) { $env:PATH = "$bloodBin;$env:PATH" }
 if (Test-Path $llvmBin)  { $env:PATH = "$llvmBin;$env:PATH" }
 
 $clangExe = Join-Path $llvmBin "clang.exe"

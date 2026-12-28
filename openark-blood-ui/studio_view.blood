@@ -29,7 +29,7 @@ pub fn render_studio_screenshot_1080p(out_path: str) -> u8
     state.studio.asset_input = "PrimalEarth/Structures/Campfire/CampFire_SM.uasset"
     state.studio.last_result = .Some(WorldSliceResult {
         ok: true, live_window: false, map_id: "TheIsland",
-        out_path: "C:\\Users\\Player\\AppData\\Local\\OpenARK\\studio\\world-slice-TheIsland.png",
+        out_path: "C:\\OpenARK\\studio\\world-slice-TheIsland.png",
         elapsed_ms: 385u64, file_bytes: 612352u64,
         summary: "Rendered TheIsland world slice (598 KB · 385 ms)", error: "",
     })
@@ -74,19 +74,21 @@ pub fn draw_studio_page(s: AppState, mut v: ui.View<Msg>) {
         source: s.client_tool.source.clone()
     }
     let cmd_preview = match build_world_slice_launch_plan(
-        active_map_raw,
-        active_tod,
-        s.studio.asset_input,
-        active_dist,
-        active_yaw,
-        s.studio.show_hud,
-        s.studio.show_inventory,
-        active_weapon,
-        s.studio.live_window,
-        connect_opt,
-        "world-slice-${canonical_ark_map_id(active_map_raw)}.png",
+        WorldSliceRequest {
+            map: active_map_raw.clone()
+            tod: active_tod.clone()
+            drop_asset: s.studio.asset_input.clone()
+            drop_dist: active_dist.clone()
+            drop_yaw: active_yaw.clone()
+            show_hud: s.studio.show_hud
+            show_inventory: s.studio.show_inventory
+            weapon: active_weapon.clone()
+            live_window: s.studio.live_window
+            connect: connect_opt
+            out_path: "world-slice-${canonical_ark_map_id(active_map_raw)}.png"
+            ark_dir: .None
+        },
         safe_tool,
-        .None,
     ) {
         .Ok(plan) => plan.command_preview
         .Err(e) => "Validation error: ${e}"

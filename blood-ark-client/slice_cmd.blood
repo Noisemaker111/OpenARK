@@ -226,6 +226,8 @@ priv fn cmd_slice(cfg: SliceConfig) -> u8 needs { std.sys.Env, std.sys.Fs, std.s
     apply_day_cycle_into(mut map_sky, dirs.seekfree_root, cfg.time_of_day)
     load_ark_sky_curves_into(mut map_sky, dirs.content_root, cfg.time_of_day)
     let gpu_passes = upload_ark_post_process_and_clouds(map_sky, dirs.content_root, cfg.max_tex)
+    let post_volumes = load_post_volumes(dirs.seekfree_root)
+    update_post_process_at(mut gpu_passes, map_sky, post_volumes.view_of(), dirs.content_root, math.Vec3.new(cfg.ue_x, cfg.ue_y, cfg.ue_z + cfg.eye_offset_z))
     let t_sky1 = std.sys.Clock.now()
 
     // Select real covering near + coastal sublevels AND distant *_far_wip.umap horizon forest sublevels
@@ -1268,6 +1270,7 @@ priv fn cmd_slice_batch(args: [str]) -> u8 needs { std.sys.Env, std.sys.Fs, std.
     }
 
     let blobs = SliceBlobCache.new(cdir, true)
+    let post_volumes = load_post_volumes(dirs.seekfree_root)
     let tod_skies = Vec.with_capacity<MapSkySettings>(tod_keys.len())
     for ti in 0u64..tod_keys.len() {
         let ms = map_sky_base.clone()
@@ -1347,7 +1350,7 @@ priv fn cmd_slice_batch(args: [str]) -> u8 needs { std.sys.Env, std.sys.Fs, std.
             tod_skies.push(move ms)
         }
         let map_sky = tod_skies[sky_idx.to_u64()]
-        update_ark_post_process_for_scene(mut gpu_passes, map_sky)
+        update_post_process_at(mut gpu_passes, map_sky, post_volumes.view_of(), dirs.content_root, math.Vec3.new(job.ue_x, job.ue_y, job.ue_z + job.eye_z))
 
         let inv_quads = 0u64
         let inv_widgets = 0u64
