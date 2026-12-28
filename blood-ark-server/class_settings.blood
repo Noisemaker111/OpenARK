@@ -232,8 +232,7 @@ fn read_bag_settings(roots: ArkMapRoots, owner: str) -> Option<ClassSettings> ne
     let parts = Vec.new<(str, ClassSettings)>()
     for k in 0..links.len() {
         let from = links[links.len() - 1u64 - k]
-        let .Some(raw) = read_cooked_package(roots, from) else { continue }
-        let .Some(pkg) = parse_cooked_package(raw.view_of()) else { continue }
+        let .Some((raw, pkg)) = open_cooked_package(roots, from) else { continue }
         for i in 0..pkg.exports.len() {
             let ci = pkg.exports[i].class_index
             if ci >= 0i32 || pkg.exports[i].outer <= 0i32 { continue }

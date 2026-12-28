@@ -103,8 +103,7 @@ pub struct MontageFacts {
 /// @derived cooked UAnimMontage SequenceLength, RateScale, Notifies[NotifyName, DisplayTime, Duration]
 fn montage_facts(roots: ArkMapRoots, montage: str, event: str) -> MontageFacts needs { std.sys.Fs } {
     let out = MontageFacts { event_at: -1.0f32, event_lasts: 0.0f32, lasts: 0.0f32, rate: 1.0f32 }
-    let .Some(raw) = read_cooked_package(roots, montage) else { return out }
-    let .Some(pkg) = parse_cooked_package(raw.view_of()) else { return out }
+    let .Some((raw, pkg)) = open_cooked_package(roots, montage) else { return out }
     for i in 0..pkg.exports.len() {
         if import_object_name(pkg, pkg.exports[i].class_index) != "AnimMontage" { continue }
         let .Some(props) = cooked_export_props(pkg, raw.view_of(), i) else { continue }

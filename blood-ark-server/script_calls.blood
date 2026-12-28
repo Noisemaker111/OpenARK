@@ -102,8 +102,7 @@ fn wire_of(roots: ArkMapRoots, pkg: blood_ark_core.UassetPackage, raw: [u8], ind
 /// A struct a mod made in the editor, field by field.
 /// @derived ShooterGameServer.pdb UUserDefinedStruct cooked children
 priv fn struct_wire(roots: ArkMapRoots, package: str, name: str, depth: u32) -> Option<ScriptWire> needs { std.sys.Fs } {
-    let .Some(raw) = read_cooked_package(roots, package) else { return .None }
-    let .Some(pkg) = parse_cooked_package(raw.view_of()) else { return .None }
+    let .Some((raw, pkg)) = open_cooked_package(roots, package) else { return .None }
     for i in 0..pkg.exports.len() {
         if pkg.name(pkg.exports[i].object_name) != name { continue }
         let .Some(fields) = fields_of(roots, pkg, raw.view_of(), (i + 1u64).to_i32(), 0u64, depth) else { return .None }
@@ -176,8 +175,7 @@ pub fn read_script_calls(roots: ArkMapRoots, package: str) -> Option<ScriptCalls
     }
     let out = ScriptCalls { fields: native, calls: Vec.new<ScriptCall>() }
     for k in 0..packages.len() {
-        let .Some(raw) = read_cooked_package(roots, packages[packages.len() - 1u64 - k]) else { return .None }
-        let .Some(pkg) = parse_cooked_package(raw.view_of()) else { return .None }
+        let .Some((raw, pkg)) = open_cooked_package(roots, packages[packages.len() - 1u64 - k]) else { return .None }
         push_own_fields(roots, pkg, raw.view_of(), mut out)
     }
     .Some(move out)

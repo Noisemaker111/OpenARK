@@ -328,8 +328,7 @@ priv fn read_descent(roots: ArkMapRoots) -> (Vec<(f32, f32)>, f32) needs { std.s
     let rate = chain_f32(chain, "PlayRate", 0i32, 1.0f32)
     let data = chain_object(chain, "MatineeData")
     if data.is_empty() || rate <= 0.0f32 { return (move out, 1.0f32) }
-    let .Some(raw) = read_cooked_package(roots, data) else { return (move out, rate) }
-    let .Some(pkg) = parse_cooked_package(raw.view_of()) else { return (move out, rate) }
+    let .Some((raw, pkg)) = open_cooked_package(roots, data) else { return (move out, rate) }
     for i in 0..pkg.exports.len() {
         if pkg.class_of(pkg.exports[i]) != "InterpTrackMove" { continue }
         let .Some(props) = cooked_export_props(pkg, raw.view_of(), i) else { continue }
