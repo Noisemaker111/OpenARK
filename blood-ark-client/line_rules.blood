@@ -1,0 +1,135 @@
+/// The rule file ARK's text layout breaks long lines by: a table that is walked one character at a time.
+namespace blood_ark_client
+
+/// Where the rule file lies, from the game's own content folder.
+/// @derived FICUInternationalization::LoadDLLs, icu_53::BreakIterator::buildInstance (ShooterGame.pdb)
+pub const LINE_RULES_FILE: str = "../../Engine/Content/Localization/ICU/icudt53l/brkitr/line.brk"
+
+const RULES_MAGIC: u32 = 0xB1A0u32
+const KINDS_MAGIC: u32 = 0x54726965u32
+/// A state of the table is the numbers it says of itself, then the next state for every kind of character.
+const STATE_HEAD: u64 = 4u64
+/// What the walk is told before the first character and after the last.
+const KIND_START: u64 = 2u64
+const KIND_END: u64 = 1u64
+/// Set in the kind of a letter whose script writes no spaces: ARK looks those words up in a dictionary.
+const KIND_IN_DICTIONARY: u32 = 0x4000u32
+
+/// @derived icu_53::RBBIDataHeader, icu_53::RBBIStateTable, UTrie (ShooterGame.pdb)
+pub struct LineRules {
+    states: Vec<u16>
+    row: u64
+    /// Whether a rule that looks ahead ends the walk at once.
+    hard: bool
+    starts: bool
+    kinds: Vec<u16>
+    other: u64
+}
+
+/// Reads a rule file; `.None` when it is not one.
+/// @derived icu_53::RBBIDataWrapper::init, utrie_unserialize_53 (ShooterGame.pdb)
+pub fn LineRules.read(d: [u8]) -> Option<LineRules> {
+    if d.len() < 2u64 { return .None }
+    let head = std.bytes.load_u16_le(d, 0u64).to_u64()
+    if d.len() < head + 80u64 || std.bytes.load_u32_le(d, head) != RULES_MAGIC { return .None }
+    let table = head + std.bytes.load_u32_le(d, head + 16u64).to_u64()
+    let table_len = std.bytes.load_u32_le(d, head + 20u64).to_u64()
+    let kinds = head + std.bytes.load_u32_le(d, head + 48u64).to_u64()
+    if table_len < 16u64 || d.len() < table + table_len || d.len() < kinds + 16u64 || std.bytes.load_u32_le(d, kinds) != KINDS_MAGIC { return .None }
+    let row = std.bytes.load_u32_le(d, table + 4u64).to_u64() / 2u64
+    let flags = std.bytes.load_u32_le(d, table + 8u64)
+    let index = std.bytes.load_u32_le(d, kinds + 8u64).to_u64()
+    let all = index + std.bytes.load_u32_le(d, kinds + 12u64).to_u64()
+    if row <= STATE_HEAD || d.len() < kinds + 16u64 + all * 2u64 { return .None }
+    .Some(LineRules {
+        states: words_at(d, table + 16u64, (table_len - 16u64) / 2u64)
+        row, hard: flags & 1u32 != 0u32, starts: flags & 2u32 != 0u32
+        kinds: words_at(d, kinds + 16u64, all)
+        other: index
+    })
+}
+
+priv fn words_at(d: [u8], at: u64, count: u64) -> Vec<u16> {
+    let out = Vec.with_capacity<u16>(count)
+    for i in 0u64..count { out.push(std.bytes.load_u16_le(d, at + i * 2u64)) }
+    out
+}
+
+/// What kind of character `code` is to the rules.
+/// @derived icu_53::RuleBasedBreakIterator::handleNext (ShooterGame.pdb)
+priv fn LineRules.kind(r: LineRules, code: u32) -> u64 {
+    let block = if code < 0x10000u32 {
+        // The first half of a pair has a table apart when it stands alone.
+        (if code >= 0xD800u32 && code <= 0xDBFFu32 { 0x140u64 } else { 0u64 }) + (code >> 5u32).to_u64()
+    } else {
+        let lead = (code >> 10u32) + 0xD7C0u32
+        let fold = r.kinds[r.kinds[(lead >> 5u32).to_u64()].to_u64() * 4u64 + (lead & 31u32).to_u64()].to_u32()
+        if fold & 0x8000u32 == 0u32 || fold == 0x8000u32 { return r.kinds[r.other].to_u64() }
+        (fold & 0x7FFFu32).to_u64() + ((code & 0x3FFu32) >> 5u32).to_u64()
+    }
+    r.kinds[r.kinds[block].to_u64() * 4u64 + (code & 31u32).to_u64()].to_u64()
+}
+
+/// The first place after `start` where a line may break.
+/// @derived icu_53::RuleBasedBreakIterator::handleNext (ShooterGame.pdb)
+priv fn LineRules.next(r: LineRules, codes: [u32], start: u64, end: u64) -> u64 {
+    let state = r.row
+    let found = start
+    let at = start
+    let ahead = 0u32
+    let ahead_at = start
+    let begin = r.starts
+    let over = false
+    while true {
+        let kind = KIND_START
+        if !begin {
+            if at < end {
+                kind = r.kind(codes[at]) & (KIND_IN_DICTIONARY - 1u32).to_u64()
+                at += 1u64
+            } else if over {
+                if ahead_at > found { found = ahead_at }
+                break
+            } else {
+                over = true
+                kind = KIND_END
+            }
+        }
+        let next = r.states[state + STATE_HEAD + kind].to_u64()
+        state = next * r.row
+        let accepts = r.states[state].to_u32()
+        let looks = r.states[state + 1u64].to_u32()
+        if accepts == 0xFFFFu32 && !begin { found = at }
+        if looks == 0u32 {
+            if accepts != 0u32 { ahead = 0u32 }
+        } else if ahead == 0u32 || accepts != ahead {
+            ahead_at = at
+            ahead = looks
+        } else {
+            found = ahead_at
+            ahead = 0u32
+            if r.hard { break }
+        }
+        if next == 0u64 { break }
+        begin = false
+    }
+    if found == start { start + 1u64 } else { found }
+}
+
+/// Every place where a text may go on the next line, counted from its start: each of its own lines is walked by itself, and its end
+/// is one too. The words of Thai, Khmer, Lao, Burmese, Chinese and Japanese, which ARK looks up in dictionaries, are not.
+/// @derived FTextLayout::CreateLineWrappingCache, icu_53::RuleBasedBreakIterator::next (ShooterGame.pdb)
+pub fn LineRules.breaks(r: LineRules, codes: [u32]) -> Vec<u64> {
+    let out = Vec.new<u64>()
+    let start = 0u64
+    while start <= codes.len() {
+        let end = start
+        while end < codes.len() && codes[end] != 10u32 { end += 1u64 }
+        let at = start
+        while at < end {
+            at = r.next(codes, at, end)
+            out.push(at)
+        }
+        start = end + 1u64
+    }
+    out
+}

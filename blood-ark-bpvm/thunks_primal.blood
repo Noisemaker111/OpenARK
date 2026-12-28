@@ -33,7 +33,7 @@ pub fn has_primal_thunk(lower_name: str) -> bool {
         | "spawnfromdinodata" | "tamedino" | "setbabyage" | "getpassengerperseat"
         | "clearcarriedcharacter" | "clearpassengers" | "bpgetcurrentattackindex"
         | "iscurrentlyplayingattackanimation" | "gettamedfollowtarget" | "getdragweight"
-        | "hastarget" | "isfleeing" | "setstasiscomponentradius" | "bpisvalidunstasiscaster"
+        | "hastarget" | "isfleeing" | "shouldforceflee" | "setstasiscomponentradius" | "bpisvalidunstasiscaster"
         | "bpresetclone" | "getaffinityincreaseforfooditem" | "getaimoffsets"
         | "linkedplayeridstring" | "getfacialhairindex" | "getheadhairindex"
         | "getpercentageoffacialhairgrowth" | "getpercentageofheadhairgrowth"
@@ -1055,6 +1055,12 @@ pub fn call_primal_thunk(
             }
             .None
         }
+        // The creature's AI has decided it; a script asks what came of it.
+        // @derived ShooterGameServer.pdb APrimalDinoCharacter::ShouldForceFlee (0x006d1460), APrimalDinoAIController::ShouldForceFlee (0x005c9d80)
+        "isfleeing" | "shouldforceflee" => .Some(.Bool(match target {
+            .Some(id) => match host.ai_controllers.get_view(match host.get_controller_of(id) { .Some(mind) => mind.id, .None => id.id }) { .Some(ai) => ai.flees, .None => false }
+            .None => false
+        }))
         "getrawstatusvaluerecoveryrate" => .Some(.Float(0.0f32))
         "isatmaxlevel" => {
             let ok = match target {
@@ -1099,7 +1105,7 @@ pub fn call_primal_thunk(
         // @derived ShooterGameServer.pdb AShooterCharacter::GetWeapon CurrentWeapon
         "getweapon" => .Some(.Object(match target { .Some(id) => host.held(id, "CurrentWeapon").as_object(), .None => .None }))
         "isunderwaterwalkingtoggledon" | "iscurrentlyplayingattackanimation"
-        | "isfleeing" | "isfirstperson" | "isusingshield" | "isclimbinghanging" => .Some(.Bool(false))
+        | "isfirstperson" | "isusingshield" | "isclimbinghanging" => .Some(.Bool(false))
         "bpisvalidunstasiscaster" => .Some(.Bool(match target { .Some(id) => host.is_a(id, "ShooterCharacter"), .None => false }))
         "staticgetsnapshotposecount" | "getfacialhairindex" | "getheadhairindex" => .Some(.Int(0i32))
         "bpgetcurrentattackindex" => .Some(.Int(-1i32))

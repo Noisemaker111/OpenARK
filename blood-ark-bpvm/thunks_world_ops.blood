@@ -31,7 +31,7 @@ pub fn has_world_ops_thunk(lower_name: str) -> bool {
         | "getgroundlocation"
         | "getcomponentbounds"
         // Reflection, CDOs, interfaces & dynamic property mutation
-        | "getclassdefaultobject" | "getdefaultobject" | "pureclassdefaultobject" | "ischildofclasses"
+        | "getclassdefaultobject" | "getdefaultobject" | "pureclassdefaultobject" | "ischildofclasses" | "ischildofclassessoft"
         | "doesimplementinterface" | "stringreferencetoclass" | "classtostringreference"
         | "classreftoobjectref" | "bploadclass" | "getobjectpathname" | "getclasspathname"
         | "getclassstring" | "vnewobjectfromblueprint"
@@ -691,6 +691,17 @@ pub fn call_world_ops_thunk(
                 }
             }
             .Some(.Int(idx))
+        }
+        // The classes by their paths: which is the first loaded one this is a kind of, or -1.
+        // @derived ShooterGameServer.pdb UVictoryCore::IsChildOfClassesSoft (0x01292280)
+        "ischildofclassessoft" => {
+            let child = class_arg_name(arg_at(args, 0))
+            let paths: Vec<Value> = match arg_at(args, 1) { .Array(items) => items.clone(), _ => [] }
+            .Some(.Int(for i in 0..paths.len() {
+                let parts = paths[i].as_str_value().split(".")
+                let name = parts[parts.len() - 1u64]
+                if !child.is_empty() && !name.is_empty() && host.class_is_child_of(child, name) { break i.to_i32() }
+            } else { -1i32 }))
         }
         "doesimplementinterface" => {
             let obj = arg_at(args, 0).as_object()

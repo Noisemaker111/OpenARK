@@ -16,6 +16,23 @@ fn in_sight(actors: WorldActor.SoA, gp: ActorGameplay.SoA, collision: CollisionW
     collision.sweep_sphere(from, to.sub(from), 1.0f32, 1.0f32).is_none()
 }
 
+/// A land creature passes by whatever is in water deeper than it goes: more than a few of its capsule half-heights
+/// from the surface to the bottom under the target.
+/// @derived ShooterGameServer.pdb APrimalDinoAIController::GetTargetingDesire (0x005aabd0) LandDinoMaxWaterTargetDepthCapsuleMultiplier, LineTraceSingle to twice that below the target
+fn too_deep_for(actors: WorldActor.SoA, gp: ActorGameplay.SoA, collision: CollisionWorld, shapes: Vec<CharacterCollisionShape>, i: u64, j: u64) -> bool {
+    if actors.kind[i] == KIND_FLYER || is_aquatic_species(gp.species_id[i]) { return false }
+    let at = middle_of(actors, gp, shapes, j)
+    let .Some(surface) = collision.water_z_at(at.x, at.y, at.z) else { return false }
+    if at.z > surface { return false }
+    let deepest = gp.ai[i].water_depth_capsules * character_collision_shape(shapes, gp.species_id[i]).half_height
+    let below = Vec3.new(0.0f32, 0.0f32, -2.0f32 * deepest)
+    let bottom = match collision.raycast(at, below, 1.0f32) {
+        .Some(hit) => hit.impact_point.z
+        .None => at.z + below.z
+    }
+    surface - bottom > deepest
+}
+
 /// What a creature's Blueprint and its controller's say about choosing and being chosen.
 /// @derived ShooterGameServer.pdb APrimalDinoAIController::GetTargetingDesire (0x005aabd0)
 @derive(Copy, Eq, Show)
@@ -218,7 +235,7 @@ pub fn acquire_targets(actors: WorldActor.SoA, mut gp: ActorGameplay.SoA, collis
                 let near_y = actors.py[j] - my_y
                 if std.f32.abs(near_y) > range { continue }
                 let desire = prey_desire(actors, gp, i, j)
-                if desire > best_desire && in_sight(actors, gp, collision, shapes, i, j) {
+                if desire > best_desire && !too_deep_for(actors, gp, collision, shapes, i, j) && in_sight(actors, gp, collision, shapes, i, j) {
                     best_desire = desire
                     best_pi = j.to_i32()
                 }

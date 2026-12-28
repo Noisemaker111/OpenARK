@@ -81,7 +81,7 @@ priv fn ArkServer.pick_script_target(mut srv: ArkServer, mut rt: ServerBpRuntime
         let own = if wild { prey_desire(srv.actors, srv.gameplay, i, j) } else if tame_turns_on(srv.actors, srv.gameplay, i, j) { 1.0f32 / (1.0f32 + std.f32.sqrt(far)) } else { -1.0f32 }
         if own < 0.0f32 { continue }
         let desire = own * srv.script_desire(mut rt, i, j)
-        if desire <= best_desire || (wild && !in_sight(srv.actors, srv.gameplay, srv.collision, srv.character_shapes, i, j)) { continue }
+        if desire <= best_desire || (wild && (too_deep_for(srv.actors, srv.gameplay, srv.collision, srv.character_shapes, i, j) || !in_sight(srv.actors, srv.gameplay, srv.collision, srv.character_shapes, i, j))) { continue }
         best_desire = desire
         best = j.to_i32()
     }
