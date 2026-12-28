@@ -224,7 +224,12 @@ test "SteamCMD is signed in as anonymous and unpacked inside its own folder" {
             archive.put("steamcmd.exe", body.view_of(), .Deflated)?
             archive.put("public/steambootstrapper_english.txt", body.view_of(), .Stored)?
             true
-        } catch { _ => false }
+        } catch {
+            err => {
+                std.sys.Stdio.eprintln("Could not build the test zip: ${std.text.show(err)}")
+                false
+            }
+        }
         assert added
         let packed = archive.to_bytes()
         assert extract_steamcmd(packed.view_of(), dir).is_ok()
