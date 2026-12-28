@@ -1,0 +1,83 @@
+/// What a tamed creature takes from the body of whom it kills.
+namespace blood_ark_server
+
+/// How a creature's bag stands: what it carries and may carry, its stacks and how many it may have (none without a limit).
+struct BagLoad {
+    carries: f32
+    most: f32
+    stacks: i32
+    most_stacks: Option<i32>
+}
+
+/// Which of the things of a body it takes, by their places there: from the last one back, while it carries less than `share` of
+/// what it can, and never so much that it comes past half. Whether it has room for a stack is looked at once, before the first.
+/// @derived ShooterGameServer.pdb APrimalDinoCharacter::DinoKillerTransferItemsToInventory (0x006ab2c0) MaxDinoKillerTransferWeightPercent, bIgnoreMaxInventoryItems, MaxInventoryItems
+fn BagLoad.takes(bag: BagLoad, share: f32, weights: Vec<f32>) -> Vec<u64> {
+    let out = Vec.new<u64>()
+    if bag.most_stacks is .Some(most) { if most <= bag.stacks { return out } }
+    let carries = bag.carries
+    for k in 0..weights.len() {
+        let i = weights.len() - 1u64 - k
+        if carries / bag.most < share && carries + weights[i] <= bag.most * 0.5f32 {
+            carries = carries + weights[i]
+            out.push(i)
+        }
+    }
+    out
+}
+
+/// Whether a killer `gap` away reaches the body: `half_x` and `half_y` are half its own size, `wide` the radius of the body.
+/// @derived ShooterGameServer.pdb APrimalCharacter::PlayDying (0x004c4c40) GetActorBounds, 500
+fn reaches_body(gap: f32, half_x: f32, half_y: f32, wide: f32) -> bool {
+    gap - std.f32.sqrt(half_x * half_x + half_y * half_y) * 0.5f32 - wide < 500.0f32
+}
+
+/// Every tame that killed something this tick takes what it can carry from the body.
+/// @derived ShooterGameServer.pdb APrimalCharacter::PlayDying (0x004c4c40) DinoKillerTransferItemsToInventory
+fn ArkServer.tames_collect(mut srv: ArkServer) needs { std.sys.Fs } {
+    let n = std.num.min(srv.actors.len(), srv.gameplay.is_dead.len())
+    for k in 0..srv.blows.len() {
+        let (victim, by) = (srv.blows[k].victim, srv.blows[k].by)
+        if by < 0i32 || by.to_u64() >= n || victim >= n || by.to_u64() == victim { continue }
+        if srv.gameplay.is_dead[victim] == 0u8 || srv.gameplay.kill_settled[victim] != 0u8 || srv.gameplay.killed_by[victim] != by { continue }
+        // Only the last blow of the tick is the one that killed.
+        let later = for j in k + 1u64..srv.blows.len() { if srv.blows[j].victim == victim { break true } } else { false }
+        if !later { srv.collect_from_body(by.to_u64(), victim, srv.blows[k].kind.clone()) }
+    }
+}
+
+/// Lets the tame `by` take what it can carry from `victim`, whom it killed with a blow of `kind`.
+/// @derived ShooterGameServer.pdb APrimalCharacter::PlayDying bPreventDinoKillVictimItemCollection, APrimalDinoCharacter::DinoKillerTransferItemsToInventory bCollectVictimItems
+priv fn ArkServer.collect_from_body(mut srv: ArkServer, by: u64, victim: u64, kind: str) needs { std.sys.Fs } {
+    if srv.actors.kind[by] == KIND_PLAYER || srv.gameplay.targeting_team[by] < FIRST_OWNED_TEAM { return }
+    if (srv.gameplay.tame_flags[by] & TAME_COLLECT_VICTIM_ITEMS) == 0u8 || by >= srv.inventories.len() || victim >= srv.inventories.len() { return }
+    if !kind.is_empty() {
+        let own = srv.class_book.find(srv.dino_registry.roots, kind)
+        if srv.class_book.classes[own].on("bPreventDinoKillVictimItemCollection") { return }
+    }
+    let ((here, mine), (there, theirs)) = (srv.body_of(by), srv.body_of(victim))
+    if !reaches_body(here.sub(there).len(), mine.radius, mine.radius, theirs.radius) { return }
+    srv.roll_death_loot(victim)
+    // A survivor's body holds their things already.
+    let from = if srv.structures.find_death_bag_by_inv_guid(srv.inventories[victim].inv_guid) is .Some(i) { InventoryRef.Bag { i } } else { InventoryRef.Actor { i: victim } }
+    let to = InventoryRef.Actor { i: by }
+    let .Some(body) = srv.copy_inventory(from) else { return }
+    let .Some(bag) = srv.copy_inventory(to) else { return }
+    let ids = Vec.new<ItemNetId>()
+    let weights = Vec.new<f32>()
+    for i in 0..body.items.len() {
+        if body.items[i].equipped || !body.items[i].drops_on_death() { continue }
+        ids.push(body.items[i].id)
+        weights.push(srv.workshop_mods.effective_item_weight(body.items[i].kind) * body.items[i].quantity.to_f32())
+    }
+    if ids.is_empty() { return }
+    let settings = srv.bag_settings(to)
+    let load = BagLoad { carries: bag.total_weight(), most: bag.max_weight, stacks: bag.held_count(), most_stacks: srv.stacks_allowed(settings, to) }
+    let package = srv.actor_class(by)
+    let own = srv.class_book.find(srv.dino_registry.roots, package)
+    let taken = load.takes(srv.class_book.classes[own].number("MaxDinoKillerTransferWeightPercent"), weights)
+    if taken.is_empty() { return }
+    for k in 0..taken.len() { let _ = body.move_stack(mut bag, ids[taken[k]], 0u32, -1i32, srv.workshop_mods) }
+    srv.commit_inventory(from, move body, .None, true)
+    srv.commit_inventory(to, move bag, .None, true)
+}

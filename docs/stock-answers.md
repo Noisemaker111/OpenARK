@@ -192,6 +192,11 @@ What a tree, rock or bush holds at its size, how long it stays away once emptied
 (family `nodes`) is asked of three functions of the same class. What is near is told by the question, so how ARK finds
 players and structures is not covered; the server's multipliers for respawn and distance stay 1.
 
+What a tame takes from the body of what it killed is asked twice: whether it reaches the body and the kind of blow allows it
+(family `left_with_body`, part of `APrimalCharacter::PlayDying`, every kind of damage), and which stacks it takes until it carries half
+of what it can (family `collected`, every creature). On our server a killer's size is its capsule's, not its full bounds. What is worn
+stays in the body. Not asked: the note a survivor carries, which ARK hands over whatever it weighs.
+
 ## To close a function
 
 1. Run the command with its name.
