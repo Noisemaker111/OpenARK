@@ -1222,6 +1222,7 @@ pub fn call_primal_thunk(
             if !args.is_empty() { args[0] = .Struct { type_name: "DinoData", fields: move fields } }
             .None
         }
+        // @derived ShooterGameServer.pdb APrimalDinoCharacter::GetDinoDescriptiveName bUsesGender, bIsFemale, bCanBeTamed, bForceDisablingTaming
         "getdinodescriptivename" => {
             let raw = match target {
                 .Some(id) => match host_get_prop_opt(host, id, "DescriptiveName") {
@@ -1233,7 +1234,19 @@ pub fn call_primal_thunk(
             let end = raw.len()
             while end > 0 && raw.byte(end - 1) == '_' { end -= 1 }
             let trimmed: view str = raw[0..end]
-            .Some(.Str(trimmed.to_owned()))
+            let said: str = trimmed.to_owned()
+            let .Some(own) = target else { return .Some(.Some(.Str(move said))) }
+            if !host.is_a(own, "PrimalDinoCharacter") { return .Some(.Some(.Str(move said))) }
+            if host.held(own, "TargetingTeam").as_i32() < 50000i32 {
+                let low = ascii_lower(said)
+                let vowel = low.starts_with("a") || low.starts_with("e") || low.starts_with("i") || low.starts_with("o") || low.starts_with("u")
+                if !arg_at(args, 0).as_bool() { said = "${if vowel { "an " } else { "a " }}$said" }
+            } else { said = "$said (${host.held(own, "TribeName").as_str_value()})" }
+            if arg_at(args, 1).as_bool() {
+                let kind = if !host.held_flag(own, "bUsesGender") { "" } else if host.held_flag(own, "bIsFemale") { "Female " } else { "Male " }
+                said = "${if host.held_flag(own, "bCanBeTamed") && !host.held_flag(own, "bForceDisablingTaming") { "Wild " } else { "" }}$kind$said"
+            }
+            .Some(.Str(move said))
         }
         "hidegrenade" => {
             if target is .Some(id) { host_set_prop_quiet(mut host, id, "bHidden", .Bool(true)) }

@@ -290,7 +290,6 @@ fn ArkNativeHost.mission_native(mut host: ArkNativeHost, id: ObjectId, lower: st
         "spawnmissionstructure" => {
             let class = class_arg_name(first)
             if host.mission_is(id, MISSION_OVER) || class.is_empty() { return .Some(.Some(.Object(.None))) }
-            if host.lists_nobody { return .None }
             let made = host.spawn_actor_at(class, arg_at(args, 1).as_vector(), .None)
             host.set_actor_rotation(made, arg_at(args, 2).as_rotator())
             host.keep(made, "OwnerMission", .Object(.Some(id)))
@@ -298,7 +297,8 @@ fn ArkNativeHost.mission_native(mut host: ArkNativeHost, id: ObjectId, lower: st
             if team == 0i32 && arg_at(args, 3).as_object() is .Some(player) { if host.survivor_of(player) is .Some(w) { team = actor_targeting_team(host, w) } }
             host.keep(made, "TargetingTeam", .Int(team))
             host.made_for(id, "MissionStructures", made)
-            let _ = host.begin_life(made)
+            // It has ARK start it by hand, before it is put down.
+            let _ = if host.lists_nobody { host.raise(made, "ReceiveBeginPlay", []).is_some() } else { host.begin_life(made) }
             .Some(.Object(.Some(made)))
         }
         // Asked of the class, with somebody who knows the world first.

@@ -202,7 +202,7 @@ pub fn call_ark_ext3_thunk(
         "explodeatlocation" => {
             let .Some(id) = target else { return .Some(.None) }
             let (at, along) = (arg_at(args, 0).as_vector(), arg_at(args, 1).as_vector())
-            host.shot_explodes(id, PhysicsHitResult { blocking_hit: false, start_penetrating: false, time: 1.0f32, distance: 0.0f32, location: at, impact_point: at, normal: along, impact_normal: along, user_id: 0u32, face_index: -1i32 }, .None)
+            host.shot_explodes(id, PhysicsHitResult { blocking_hit: false, start_penetrating: false, time: 0.0f32, distance: 0.0f32, location: at, impact_point: at, normal: along, impact_normal: along, user_id: 0u32, face_index: -1i32 }, .None)
             .None
         }
         // @derived ShooterGameServer.pdb UPrimalInventoryComponent::IsAtMaxInventoryItems (0x7974f0)
