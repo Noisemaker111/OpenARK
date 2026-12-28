@@ -6,7 +6,7 @@ namespace blood_ark_server
 /// Entries kept per dino. Stock's list is unbounded; the weakest entry makes room here.
 pub const AGGRO_SLOTS: u64 = 6
 /// `AttackInfos` kept per dino; every stock dino cooks fewer.
-pub const ATTACK_SLOTS: u64 = 16
+pub const ATTACK_SLOTS: u64 = 20
 
 /// @derived ShooterGameServer.pdb APrimalDinoAIController::APrimalDinoAIController (0x0058e310) MinAggroValue, AggroToAddUponRemovingTarget, AggroToAddUponAcquiringTarget
 pub const MIN_AGGRO: f32 = -1.0f32
@@ -305,9 +305,9 @@ fn throws_projectiles(roots: ArkMapRoots, body: Vec<ChainLink>, slot: u8, state_
 
 /// The attacks the AI may use: all with a state that are not `bSkipAI`. Returns them with their number.
 /// @derived cooked APrimalDinoCharacter::AttackInfos (PrimalEarth/Dinos/Raptor/Raptor_Character_BP.uasset)
-pub fn read_ai_attacks(roots: ArkMapRoots, body: Vec<ChainLink>) -> ([AttackSpec; 16], u8) needs { std.sys.Fs } {
+pub fn read_ai_attacks(roots: ArkMapRoots, body: Vec<ChainLink>) -> ([AttackSpec; 20], u8) needs { std.sys.Fs } {
     let none = AttackSpec.none()
-    let out = [none; 16]
+    let out = [none; 20]
     let count = 0u8
     let .Some((c, v)) = chain_value(body, "AttackInfos", 0i32) else { return (out, count) }
     let .Array { items } = v else { return (out, count) }
@@ -413,12 +413,12 @@ pub struct AttackScene {
 }
 
 /// Every attack weighs what its Blueprint says.
-pub const OWN_WEIGHTS: [f32; 16] = [-1.0f32; 16]
+pub const OWN_WEIGHTS: [f32; 20] = [-1.0f32; 20]
 
 /// The same attacks with the weights a script gave some of them.
 /// @derived ShooterGameServer.pdb APrimalDinoCharacter::GetWiegthedAttack, BPOverrideAttackWeight, BlueprintGetAttackWeight
 @budget(max_heap_allocs: 0)
-pub fn DinoAi.weighing(ai: DinoAi, weights: [f32; 16]) -> DinoAi {
+pub fn DinoAi.weighing(ai: DinoAi, weights: [f32; 20]) -> DinoAi {
     let out = ai
     for k in 0..ai.attack_count.to_u64() { if weights[k] >= 0.0f32 { out.attacks[k].weight = weights[k] } }
     out
@@ -428,7 +428,7 @@ pub fn DinoAi.weighing(ai: DinoAi, weights: [f32; 16]) -> DinoAi {
 /// against this target; `.None` when all of them must wait. `roll` is uniform in `[0, 1)`.
 /// @derived ShooterGameServer.pdb APrimalDinoCharacter::GetWiegthedAttack
 @budget(max_heap_allocs: 0)
-pub fn choose_attack(ai: DinoAi, ready_in: [f32; 16], scene: AttackScene, roll: f32) -> Option<u64> {
+pub fn choose_attack(ai: DinoAi, ready_in: [f32; 20], scene: AttackScene, roll: f32) -> Option<u64> {
     let total = 0.0f32
     let mask = 0u32
     for k in 0..ai.attack_count.to_u64() {
@@ -499,7 +499,7 @@ pub fn special_swing(actors: WorldActor.SoA, mut gp: ActorGameplay.SoA, i: u64, 
     if gp.picked[i] != 0u8 {
         let k = gp.picked[i].to_u64() - 1u64
         let a = gp.ai[i].attacks[k]
-        if a.special == SPECIAL_NONE || held_from(gp, i, k) || !faces_for(actors, i, target, a) { return false }
+        if a.special == SPECIAL_NONE || distance >= a.start_within || held_from(gp, i, k) || !faces_for(actors, i, target, a) { return false }
         gp.picked[i] = 0u8
         start_special(mut gp, i, k, actors.mode[i], tick_num)
         return true
@@ -510,7 +510,7 @@ pub fn special_swing(actors: WorldActor.SoA, mut gp: ActorGameplay.SoA, i: u64, 
     let ready = gp.attack_ready[i]
     for k in 0..ai.attack_count.to_u64() {
         if ai.attacks[k].special != SPECIAL_NONE { any = true }
-        if distance > ai.attacks[k].start_within || !may_choose(actors, gp, i, target, k) { ready[k] = 1.0f32 }
+        if distance >= ai.attacks[k].start_within || !may_choose(actors, gp, i, target, k) { ready[k] = 1.0f32 }
     }
     if !any { return false }
     let roll = ai_hash_f32(tick_num.to_u32().wrapping_mul(2654435761u32) ^ i.to_u32())
@@ -575,23 +575,45 @@ pub fn mid_attack(gp: ActorGameplay.SoA, i: u64) -> bool {
     gp.bite[i].attack != 0u8 || gp.cast_left[i] > 0.0f32 || gp.attack_cooldown[i] > 0.0f32
 }
 
-/// How far row `i` is from having row `j` in reach: from its own middle to the nearest point of `j`'s capsule, less the
-/// `AttackRangeOffset` of `j`'s class. Every attack range is measured against this.
-/// @derived ShooterGameServer.pdb APrimalDinoAIController::IsWithinAttackRangeAndCalculateBestAttack (0x005b8ac0) UPrimitiveComponent::GetDistanceToCollision, APrimalDinoCharacter::GetWiegthedAttack (distance - offset)
+/// The point a creature at `from` measures its attacks to on a body whose middle is at `to`: towards it from there by the
+/// body's radius, and up or down by no more than its half height. A class with an `OverrideApproachRadius` has that instead,
+/// laid on past the middle as ARK does.
+/// @derived ShooterGameServer.pdb APrimalDinoAIController::IsWithinAttackRangeAndCalculateBestAttack (0x005b8ac0) CapsuleRadius, CapsuleHalfHeight, OverrideApproachRadius
+@budget(max_heap_allocs: 0)
+pub fn reached_at(from: Vec3, to: Vec3, radius: f32, half_height: f32, approach: f32) -> Vec3 {
+    let (dx, dy, dz) = (from.x - to.x, from.y - to.y, from.z - to.z)
+    let square = dx * dx + dy * dy + dz * dz
+    if approach >= 0.0f32 {
+        if approach < 0.0001f32 { return to }
+        let times = if square <= approach * approach { 1.0f32 } else { approach * ark_inverse_root(square) }
+        return Vec3.new(to.x - dx * times, to.y - dy * times, to.z - dz * times)
+    }
+    let unit = if square == 1.0f32 { 1.0f32 } else if square < 1.0e-8f32 { 0.0f32 } else { ark_inverse_root(square) }
+    let up = std.f32.min(half_height, std.f32.abs(dz))
+    Vec3.new(to.x + dx * unit * radius, to.y + dy * unit * radius, to.z + (if dz <= 0.0f32 { 0.0f32 - up } else { up }))
+}
+
+/// How far a creature at `from` is from having what it reaches at `near` in reach: less the `AttackRangeOffset` of the
+/// other's class. An attack may start strictly under its `start_within`.
+/// @derived ShooterGameServer.pdb APrimalDinoAIController::IsWithinAttackRangeAndCalculateBestAttack (0x005b8ac0), APrimalDinoCharacter::GetWiegthedAttack (distance - offset)
+@budget(max_heap_allocs: 0)
+pub fn reach_left(from: Vec3, near: Vec3, offset: f32) -> f32 {
+    let (dx, dy, dz) = (near.x - from.x, near.y - from.y, near.z - from.z)
+    std.f32.abs(std.f32.sqrt(dx * dx + dy * dy + dz * dz) - offset)
+}
+
+/// How far row `i` is from having row `j` in reach. Every attack range is measured against this.
+/// @derived ShooterGameServer.pdb APrimalDinoAIController::IsWithinAttackRangeAndCalculateBestAttack (0x005b8ac0)
 @budget(max_heap_allocs: 0)
 pub fn attack_distance(actors: WorldActor.SoA, gp: ActorGameplay.SoA, shapes: Vec<CharacterCollisionShape>, i: u64, j: u64) -> f32 {
     let body = character_collision_shape(shapes, gp.species_id[j])
     // A walking creature is kept at its feet, a survivor at their middle.
     let lift_i = if actors.kind[i] != KIND_PLAYER && actors.mode[i] == MODE_WALKING { character_collision_shape(shapes, gp.species_id[i]).half_height } else { 0.0f32 }
     let lift_j = if actors.kind[j] != KIND_PLAYER && actors.mode[j] == MODE_WALKING { body.half_height } else { 0.0f32 }
-    let dx = actors.px[i] - actors.px[j]
-    let dy = actors.py[i] - actors.py[j]
-    let dz = (actors.pz[i] + lift_i) - (actors.pz[j] + lift_j)
-    let axis = std.f32.max(body.half_height - body.radius, 0.0f32)
-    let over = dz - std.f32.max(std.f32.min(dz, axis), 0.0f32 - axis)
-    let nearest = std.f32.max(std.f32.sqrt(dx * dx + dy * dy + over * over) - body.radius, 0.0f32)
-    let offset = if actors.kind[j] != KIND_PLAYER && gp.ai[j].cooked { gp.ai[j].reach_offset } else { 0.0f32 }
-    std.f32.abs(nearest - offset)
+    let from = Vec3.new(actors.px[i], actors.py[i], actors.pz[i] + lift_i)
+    let to = Vec3.new(actors.px[j], actors.py[j], actors.pz[j] + lift_j)
+    let (offset, approach) = if actors.kind[j] != KIND_PLAYER && gp.ai[j].cooked { (gp.ai[j].reach_offset, gp.ai[j].approach_radius) } else { (0.0f32, -1.0f32) }
+    reach_left(from, reached_at(from, to, body.radius, body.half_height, approach), offset)
 }
 
 /// The cosine between the way row `i` faces and the way to row `j`.
@@ -643,7 +665,7 @@ pub fn melee_swing(mut actors: WorldActor.SoA, mut gp: ActorGameplay.SoA, i: u64
         return false
     }
     let k = gp.picked[i].to_u64() - 1u64
-    if held_from(gp, i, k) || !faces_for(actors, i, target, gp.ai[i].attacks[k]) { return false }
+    if distance >= gp.ai[i].attacks[k].start_within || held_from(gp, i, k) || !faces_for(actors, i, target, gp.ai[i].attacks[k]) { return false }
     gp.picked[i] = 0u8
     if gp.ai[i].attacks[k].special != SPECIAL_NONE {
         start_special(mut gp, i, k, actors.mode[i], tick_num)
