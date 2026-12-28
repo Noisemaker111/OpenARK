@@ -409,6 +409,11 @@ def number_of(name):
     return h % 9999991 or 1
 
 
+def number_text(v):
+    """A number as `answers/` has it."""
+    return f"{struct.unpack('<I', struct.pack('<f', v))[0]:08x}" if isinstance(v, float) else str(v)
+
+
 def package_of(ref):
     return ref.split(".")[0].lower() if ref else ""
 
