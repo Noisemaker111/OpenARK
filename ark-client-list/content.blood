@@ -46,7 +46,7 @@ pub fn content_parts(key: str) -> Vec<ContentPart> {
             ContentPart { name: "how their bones are laid together", by: ["FAnimationRuntime::GetPoseFromBlendSpace"] },
         ]
     }
-    if key.contains("ParticleSystem") { return [ContentPart { name: "how its particles are born, move and die", by: ["UParticleSystemComponent::TickComponent", "FFXSystem::SimulateGPUParticles"] }, ContentPart { name: "how they are drawn", by: [] }] }
+    if key.contains("ParticleSystem") { return [ContentPart { name: "how its particles are born, move and die", by: ["UParticleSystemComponent::TickComponent", "FFXSystem::SimulateGPUParticles"] }, ContentPart { name: "how they are drawn", by: ["FParticleSystemSceneProxy::GetDynamicMeshElements", "FParticleSystemSceneProxy::GatherSimpleLights"] }] }
     []
 }
 

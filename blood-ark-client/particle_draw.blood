@@ -1,0 +1,489 @@
+/// What an effect hands the graphics card for one picture: the corners of its sprites, the places of its meshes, what the
+/// shaders are told of each emitter, and the lights its particles are. Worked out step for step as ARK does it, so that ours can
+/// be held against the game's number for number.
+namespace blood_ark_client
+
+/// Where one looks from: the eye, the matrix that turns the world to face it, and that one with the lens behind it.
+/// @derived ShooterGame.pdb FSceneView, FViewMatrices
+@derive(Copy)
+pub struct ParticleView {
+    pub eye: ParticleVec
+    pub look: [[f32; 4]; 4]
+    pub both: [[f32; 4]; 4]
+}
+
+/// What a batch is made of.
+/// @derived ShooterGame.pdb EDynamicEmitterType, EEmitterRenderMode
+@derive(Copy, Eq, Show)
+pub enum ParticleBatchKind {
+    Sprites
+    Meshes
+    /// Sprites whose places the card knows itself.
+    Card
+    Points
+    Crosses
+}
+
+/// One thing to draw.
+/// @derived ShooterGame.pdb FMeshBatch
+pub struct ParticleBatch {
+    pub kind: ParticleBatchKind
+    pub emitter: u64
+    pub count: u64
+    /// Of a sprite `PARTICLE_SPRITE` numbers, of a mesh `PARTICLE_MESH`, of a mark its ends, its colour and its size.
+    pub corners: Vec<f32>
+    /// Four numbers of its own for the material of each, where the effect has them.
+    pub dynamics: Vec<f32>
+    /// What the shaders are told of the whole emitter.
+    pub told: Vec<f32>
+    /// Of the card's: whether the card sorts them, from which place in its sorted list they are read, and where each lies.
+    pub sorted: bool
+    pub offset: u32
+    pub spots: Vec<u32>
+}
+
+/// @derived ShooterGame.pdb FParticleSpriteVertex, FMeshParticleInstanceVertex
+pub const PARTICLE_SPRITE: u64 = 16u64
+pub const PARTICLE_MESH: u64 = 24u64
+
+/// @derived ShooterGame.pdb FSimpleLightEntry, FSimpleLightPerViewEntry
+@derive(Copy)
+pub struct ParticleLight {
+    pub color: ParticleVec
+    pub reach: f32
+    pub falloff: f32
+    pub through_glass: bool
+    pub place: ParticleVec
+}
+
+pub struct ParticleDrawing {
+    pub batches: Vec<ParticleBatch>
+    pub lights: Vec<ParticleLight>
+    /// What the shaders are told of every emitter of meshes, before anything is drawn.
+    pub meshes: Vec<[f32; 4]>
+    pub mesh_images: Vec<bool>
+}
+
+/// @derived ShooterGame.pdb EEmitterRenderMode
+const PARTICLE_AS_POINTS: u8 = 1u8
+const PARTICLE_AS_CROSSES: u8 = 2u8
+const PARTICLE_AS_LIGHTS: u8 = 3u8
+const PARTICLE_AS_NOTHING: u8 = 4u8
+
+/// @derived ShooterGame.pdb EParticleSortMode
+const PARTICLE_SORT_DEPTH: u8 = 1u8
+const PARTICLE_SORT_DISTANCE: u8 = 2u8
+const PARTICLE_SORT_OLDEST: u8 = 3u8
+const PARTICLE_SORT_NEWEST: u8 = 4u8
+
+/// What an emitter hands over that every kind of drawing reads.
+/// @derived ShooterGame.pdb FDynamicSpriteEmitterReplayDataBase
+@derive(Copy)
+struct ParticleSource {
+    r: ParticleRequired
+    /// The effect's own space, with its size.
+    world: ParticleFrame
+    size: ParticleVec
+    count: u64
+    /// Where in a particle these are, 0 for none.
+    orbit: u64
+    dynamic: u64
+    light: u64
+    lock: u8
+    pivot: [f32; 2]
+}
+
+@budget(max_heap_allocs: 0)
+priv fn ParticleView.depth(v: ParticleView, p: ParticleVec, k: u64) -> f32 { (v.both[3][k] + p.z * v.both[2][k]) + (p.y * v.both[1][k] + p.x * v.both[0][k]) }
+
+/// A way against each axis of the frame.
+@budget(max_heap_allocs: 0)
+fn ParticleFrame.against(f: ParticleFrame, v: ParticleVec) -> ParticleVec {
+    ParticleVec {
+        x: v.z * f.x.z + (v.y * f.x.y + v.x * f.x.x)
+        y: v.z * f.y.z + (v.y * f.y.y + v.x * f.y.x)
+        z: v.z * f.z.z + (v.y * f.z.y + v.x * f.z.x)
+    }
+}
+
+/// The way back, by the whole sum and not the short one of `back`.
+/// @derived ShooterGame.pdb FMatrix::Inverse
+@budget(max_heap_allocs: 0)
+fn ParticleFrame.inverse(m: ParticleFrame) -> ParticleFrame {
+    let a = m.y.y * m.z.z - m.z.y * m.y.z
+    let b = m.z.z * m.x.y - m.x.z * m.z.y
+    let c = m.x.y * m.y.z - m.y.y * m.x.z
+    let det = (a * m.x.x - b * m.y.x) + c * m.z.x
+    if det == 0.0f32 { return ParticleFrame.same() }
+    let one = 1.0f32 / det
+    let d = m.o.z * m.z.y - m.z.z * m.o.y
+    let g = m.y.y * m.o.z - m.o.y * m.y.z
+    let h = m.o.z * m.x.y - m.x.z * m.o.y
+    ParticleFrame {
+        x: ParticleVec { x: a * one, y: -(b * one), z: c * one }
+        y: ParticleVec { x: -((m.z.z * m.y.x - m.z.x * m.y.z) * one), y: (m.z.z * m.x.x - m.z.x * m.x.z) * one, z: -((m.x.x * m.y.z - m.y.x * m.x.z) * one) }
+        z: ParticleVec { x: (m.z.y * m.y.x - m.y.y * m.z.x) * one, y: -((m.x.x * m.z.y - m.x.y * m.z.x) * one), z: (m.x.x * m.y.y - m.x.y * m.y.x) * one }
+        o: ParticleVec {
+            x: -(((d * m.y.x - g * m.z.x) + a * m.o.x) * one)
+            y: ((m.x.x * d - h * m.z.x) + b * m.o.x) * one
+            z: -(((m.x.x * g - h * m.y.x) + c * m.o.x) * one)
+        }
+    }
+}
+
+/// Which way a sprite that keeps to an axis lies: its right side and its top.
+/// @derived ShooterGame.pdb ComputeLockedAxes, EParticleAxisLock, FMatrix::GetUnitAxis
+@budget(max_heap_allocs: 0)
+pub fn particle_locked_axes(lock: u8, f: ParticleFrame) -> ([f32; 4], [f32; 4]) {
+    let x = f.x.way()
+    let y = f.y.way()
+    let z = f.z.way()
+    let (right, up) = match lock {
+        1u8 => (y.turned_round(), z.turned_round())
+        2u8 => (x, z.turned_round())
+        3u8 => (y, x.turned_round())
+        4u8 => (y, z.turned_round())
+        5u8 => (x.turned_round(), z.turned_round())
+        6u8 => (y.turned_round(), x.turned_round())
+        7u8 => (x, PARTICLE_ZERO)
+        8u8 => (y, PARTICLE_ZERO)
+        9u8 => (z, PARTICLE_ZERO)
+        _ => { return ([0.0f32; 4], [0.0f32; 4]) }
+    }
+    ([right.x, right.y, right.z, 1.0f32], [up.x, up.y, up.z, 1.0f32])
+}
+
+@budget(max_heap_allocs: 0)
+priv fn ParticleVec.turned_round(v: ParticleVec) -> ParticleVec { ParticleVec { x: -v.x, y: -v.y, z: -v.z } }
+
+/// How far something is brought nearer to the eye, or taken further from it.
+/// @derived ShooterGame.pdb FDynamicSpriteEmitterData::GetVertexAndIndexData, GetCameraOffset
+@budget(max_heap_allocs: 0)
+fn particle_nearer(eye: ParticleVec, at: ParticleVec, by: f32) -> ParticleVec {
+    let d = eye.minus(at)
+    let square = d.square()
+    let away = d.lengthened().times(by)
+    if square <= by * by { away.times(393216.0f32) } else { away }
+}
+
+/// Puts the furthest first, by ARK's own sort: which of two as far goes first is as it falls there.
+/// @derived ShooterGame.pdb SortInternal<FParticleOrder>, FCompareParticleOrderZ, FCompareParticleOrderC
+fn particle_far_first(mut list: Vec<(u64, f64)>) {
+    if list.len() < 2u64 { return }
+    let left: Vec<(i64, i64)> = [(0i64, list.len().to_i64() - 1i64)]
+    while left.len() > 0u64 {
+        let (low, high) = try { left.pop()? } catch { NotFound => (0i64, 0i64) }
+        while true {
+            let count = high - low + 1i64
+            if count <= 8i64 {
+                while high > low {
+                    let last = low
+                    for i in low + 1i64..high + 1i64 { if list[last.to_u64()].1 > list[i.to_u64()].1 { last = i } }
+                    particle_swap(mut list, last, high)
+                    high -= 1i64
+                }
+                break
+            }
+            particle_swap(mut list, low + count / 2i64, low)
+            let far = list[low.to_u64()].1
+            let a = low
+            let b = high + 1i64
+            while true {
+                a += 1i64
+                while a <= high && !(far > list[a.to_u64()].1) { a += 1i64 }
+                b -= 1i64
+                while b > low && !(list[b.to_u64()].1 > far) { b -= 1i64 }
+                if a > b { break }
+                particle_swap(mut list, a, b)
+            }
+            particle_swap(mut list, low, b)
+            if b - 1i64 - low >= high - a {
+                if low + 1i64 < b { left.push((low, b - 1i64)) }
+                if high <= a { break }
+                low = a
+            } else {
+                if high > a { left.push((a, high)) }
+                if low + 1i64 >= b { break }
+                high = b - 1i64
+            }
+        }
+    }
+}
+
+@budget(max_heap_allocs: 0)
+priv fn particle_swap(mut list: Vec<(u64, f64)>, a: i64, b: i64) {
+    let kept = list[a.to_u64()]
+    list[a.to_u64()] = list[b.to_u64()]
+    list[b.to_u64()] = kept
+}
+
+/// The order an emitter's sprites are drawn in: places in `f.order`.
+/// @derived ShooterGame.pdb FDynamicSpriteEmitterDataBase::SortSpriteParticles, FParticleOrder
+priv fn ParticleFlow.drawn_order(f: ParticleFlow, s: ParticleSource, v: ParticleView) -> Vec<u64> {
+    let list = Vec.new<(u64, f64)>()
+    for i in 0u64..f.active {
+        let p = f.nth(i)
+        let at = f.vec(p + PARTICLE_PLACE)
+        if s.r.local && s.r.sort <= PARTICLE_SORT_DISTANCE { at = s.world.place(at) }
+        list.push((
+            i,
+            match s.r.sort {
+                PARTICLE_SORT_DEPTH => v.depth(at, 3u64).to_f64()
+                PARTICLE_SORT_DISTANCE => v.eye.minus(at).square().to_f64()
+                PARTICLE_SORT_OLDEST => (f.flags(p) & 0x3ffffffu32).to_f64()
+                PARTICLE_SORT_NEWEST => (~f.flags(p) & 0x3ffffffu32).to_f64()
+                _ => 0.0f64
+            },
+        ))
+    }
+    if s.r.sort >= PARTICLE_SORT_DEPTH && s.r.sort <= PARTICLE_SORT_NEWEST { particle_far_first(mut list) }
+    list.map { x => x.0 }
+}
+
+/// Everything there is to draw of the effect, seen from `v`, and its lights. The sprites of an emitter that asks for it are put in
+/// order as ARK does for a material that lets light through.
+/// @derived ShooterGame.pdb UParticleSystemComponent::CreateDynamicData, FParticleSystemSceneProxy::GetDynamicMeshElements, FParticleSystemSceneProxy::GatherSimpleLights
+pub fn ParticleShow.draw(mut w: ParticleShow, e: ParticleEffect, v: ParticleView) -> ParticleDrawing {
+    let out = ParticleDrawing { batches: [], lights: [], meshes: [], mesh_images: [] }
+    let any = w.drawn_empty
+    for f in w.flows { if f.runs && f.active > 0u64 { any = true } }
+    if !any { return out }
+    // How many particles the card has been asked to sort for this picture.
+    let sorted = 0u32
+    for i in 0u64..w.flows.len() {
+        if !w.flows[i].runs { continue }
+        if w.flows[i].kind == ParticleFlowKind.Card {
+            if w.flows[i].hand_over(e, mut w.stage) is .Some(h) {
+                if w.flows[i].drawn_card(h, mut sorted) is .Some(b) { out.batches.push(b) }
+            }
+            continue
+        }
+        let .Some(s) = w.flows[i].source(e, w.stage) else { continue }
+        let mode = e.emitters[i].render
+        let f = w.flows[i]
+        if f.kind == ParticleFlowKind.Mesh {
+            out.meshes.push([1.0f32 / s.r.images_across.to_f32(), 1.0f32 / s.r.images_down.to_f32(), 0.0f32, 0.0f32])
+            out.mesh_images.push(f.image_at > 0u64)
+        }
+        if mode == PARTICLE_AS_POINTS || mode == PARTICLE_AS_CROSSES {
+            out.batches.push(f.drawn_marks(s, v, mode == PARTICLE_AS_CROSSES))
+        } else if mode == 0u8 {
+            out.batches.push(if f.kind == ParticleFlowKind.Mesh { f.drawn_meshes(e, s, v) } else { f.drawn_sprites(e, w.stage, s, v) })
+        }
+        if s.light != 0u64 { f.lit(s, v, mut out.lights) }
+    }
+    out
+}
+
+/// What there is to say of an emitter before it is drawn; none when nothing of it is.
+/// @derived ShooterGame.pdb FParticleEmitterInstance::IsDynamicDataRequired, FParticleEmitterInstance::FillReplayData, FParticleMeshEmitterInstance::FillReplayData
+priv fn ParticleFlow.source(f: ParticleFlow, e: ParticleEffect, stage: ParticleStage) -> Option<ParticleSource> {
+    let lod = e.emitters[f.emitter].lods[f.level]
+    let r = lod.required
+    if f.active == 0u64 || !lod.on || e.emitters[f.emitter].render == PARTICLE_AS_NOTHING || (r.draw_limited && r.draw_limit == 0i32) { return .None }
+    let high = e.emitters[f.emitter].lods[0u64]
+    let s = ParticleSource {
+        r, world: stage.stand.frame_sized(), size: stage.stand.size, count: f.active, orbit: 0u64, dynamic: 0u64, light: 0u64, lock: 0u8, pivot: [-0.5f32, -0.5f32]
+    }
+    if r.draw_limited && r.draw_limit >= 0i32 { s.count = std.num.min(s.count, r.draw_limit.to_u64()) }
+    if f.kind == ParticleFlowKind.Mesh {
+        let .Some(t) = high.type_data else { return .None }
+        if e.modules[t].assets[0u64] == "" { return .None }
+        if r.local { s.size = particle_vec(1.0f32, 1.0f32, 1.0f32) }
+    }
+    if lod.orbits.len() > 0u64 { s.orbit = f.places[high.orbits[lod.orbits.len() - 1u64]] }
+    for i in 0u64..high.modules.len() {
+        let m = e.modules[high.modules[i]]
+        match m.kind {
+            .ParameterDynamic => { if s.dynamic == 0u64 { s.dynamic = f.places[i] } }
+            .Light => { if s.light == 0u64 { s.light = f.places[i] } }
+            .OrientationAxisLock => { s.lock = if m.on { m.num[0u64].to_u8() } else { 0u8 } }
+            .PivotOffset => { s.pivot = [s.pivot[0] + m.num[0u64], m.num[1u64] + s.pivot[1]] }
+            _ => {}
+        }
+    }
+    .Some(s)
+}
+
+/// @derived ShooterGame.pdb FDynamicSpriteEmitterData::GetVertexAndIndexData, FDynamicSpriteEmitterData::GetDynamicMeshElementsEmitter
+priv fn ParticleFlow.drawn_sprites(f: ParticleFlow, e: ParticleEffect, stage: ParticleStage, s: ParticleSource, v: ParticleView) -> ParticleBatch {
+    let order = f.drawn_order(s, v)
+    let eye = if s.r.local { s.world.back().place(v.eye) } else { v.eye }
+    // ARK makes room for every particle, also those past the most it draws.
+    let corners = Vec.with_capacity<f32>(f.active * PARTICLE_SPRITE)
+    let dynamics = Vec.new<f32>()
+    let image = 0.0f32
+    for n in 0u64..s.count {
+        let p = f.nth(order[n])
+        let wide = std.f32.abs(s.size.x * f.data[p + PARTICLE_SIZE])
+        let tall = std.f32.abs(s.size.y * f.data[p + PARTICLE_SIZE + 1u64])
+        if s.r.alignment < 2u8 { tall = wide }
+        let at = f.vec(p + PARTICLE_PLACE)
+        let old = f.vec(p + PARTICLE_OLD)
+        if s.orbit != 0u64 {
+            let away = f.vec(p + s.orbit + 3u64)
+            if !s.r.local { away = s.world.way(away) }
+            at = at.plus(away)
+            old = old.plus(f.vec(p + s.orbit + 15u64))
+        }
+        if f.camera_at != 0u64 {
+            let d = particle_nearer(eye, at, f.data[p + f.camera_at + 1u64])
+            at = at.plus(d)
+            old = old.plus(d)
+        }
+        if f.image_at > 0u64 { image = f.data[p + f.image_at] }
+        for x in [at.x, at.y, at.z, f.data[p + PARTICLE_AGE], old.x, old.y, old.z, (f.flags(p) & 0x3ffffffu32).to_f32() * 0.0001f32, wide, tall, f.data[p + PARTICLE_ROTATION], image] { corners.push(x) }
+        for k in 0u64..4u64 { corners.push(f.data[p + PARTICLE_COLOR + k]) }
+        if s.dynamic > 0u64 { for k in 0u64..4u64 { dynamics.push(f.data[p + s.dynamic + k]) } }
+    }
+    while corners.len() < f.active * PARTICLE_SPRITE { corners.push(0.0f32) }
+    if s.dynamic > 0u64 { while dynamics.len() < f.active * 4u64 { dynamics.push(0.0f32) } }
+    ParticleBatch {
+        kind: ParticleBatchKind.Sprites, emitter: f.emitter, count: s.count, corners: move corners, dynamics: move dynamics, told: f.told(e, stage, s, v), sorted: false, offset: 0u32, spots: []
+    }
+}
+
+/// What the shaders are told of an emitter of sprites.
+/// @derived ShooterGame.pdb FDynamicSpriteEmitterData::UpdateRenderThreadResourcesEmitter, FParticleSpriteUniformParameters
+priv fn ParticleFlow.told(f: ParticleFlow, e: ParticleEffect, stage: ParticleStage, s: ParticleSource, v: ParticleView) -> Vec<f32> {
+    let out = Vec.new<f32>()
+    let right = [0.0f32; 4]
+    let up = [0.0f32; 4]
+    let side = [0.0f32; 4]
+    let turns = 1.0f32
+    let turned = 0.0f32
+    if s.r.alignment == 3u8 {
+        turns = 0.0f32
+        side[1] = 1.0f32
+    } else if s.lock == 0u8 {
+        side[if s.r.alignment == 0u8 { 3u64 } else { 0u64 }] = 1.0f32
+    } else {
+        let axes = particle_locked_axes(s.lock, if s.r.local { s.world } else { ParticleFrame.same() })
+        right = axes.0
+        up = axes.1
+        side[if s.lock >= 7u8 { 2u64 } else { 0u64 }] = 1.0f32
+        if s.lock == 9u8 { turned = 1.5707964f32 }
+    }
+    for q in [right, up, side] { for x in q { out.push(x) } }
+    let middle = PARTICLE_ZERO
+    let axis = ParticleVec { x: 0.0f32, y: 0.0f32, z: 1.0f32 }
+    let axis_w = 1.0f32
+    if s.r.normals != 0u8 {
+        middle = s.world.place(s.r.normals_center)
+        if s.r.normals == 2u8 {
+            axis = s.world.way(s.r.normals_axis)
+            axis_w = 0.0f32
+        }
+    }
+    let across = s.r.images_across.to_f32()
+    let down = s.r.images_down.to_f32()
+    for x in [middle.x, middle.y, middle.z, 1.0f32, axis.x, axis.y, axis.z, axis_w, across, down, 1.0f32 / across, 1.0f32 / down] { out.push(x) }
+    for x in f.macro_uv(e, stage, s, v) { out.push(x) }
+    for x in [turns, turned, s.r.normals.to_f32(), if f.step <= 0.0001f32 { 0.0f32 } else { 1.0f32 / f.step }, s.pivot[0], s.pivot[1]] { out.push(x) }
+    out
+}
+
+/// Where the middle of the effect is on the screen and how large one of its circles is there, for pictures laid over all of it.
+/// @derived ShooterGame.pdb FParticleSystemSceneProxy::GetObjectPositionAndScale
+@budget(max_heap_allocs: 0)
+priv fn ParticleFlow.macro_uv(f: ParticleFlow, e: ParticleEffect, stage: ParticleStage, s: ParticleSource, v: ParticleView) -> [f32; 4] {
+    let at = stage.stand.place(e.macro_place)
+    let one = 1.0f32 / std.f32.max(v.depth(at, 3u64), 0.00001f32)
+    let x = v.depth(at, 0u64) * one
+    let y = v.depth(at, 1u64) * one
+    let reach = e.macro_radius
+    if s.r.own_macro {
+        at = s.world.way(s.r.macro_place)
+        reach = s.r.macro_radius
+    }
+    if reach <= 0.0f32 { return [x, y, 0.0f32, 0.0f32] }
+    let a = particle_vec(v.look[0][0] * reach + at.x, v.look[1][0] * reach + at.y, v.look[2][0] * reach + at.z)
+    let b = particle_vec(v.look[0][1] * reach + at.x, v.look[1][1] * reach + at.y, v.look[2][1] * reach + at.z)
+    [x, y, 1.0f32 / (v.depth(a, 0u64) / v.depth(a, 3u64) - x), -1.0f32 / (v.depth(b, 1u64) / v.depth(b, 3u64) - y)]
+}
+
+/// The particles as bare points, or as crosses of their size.
+/// @derived ShooterGame.pdb FDynamicSpriteEmitterDataBase::RenderDebug
+priv fn ParticleFlow.drawn_marks(f: ParticleFlow, s: ParticleSource, v: ParticleView, crosses: bool) -> ParticleBatch {
+    let world = if s.r.local { s.world } else { ParticleFrame.same() }
+    let l = v.look
+    let faced = ParticleFrame {
+        x: particle_vec(l[0][0], l[0][1], l[0][2]), y: particle_vec(l[1][0], l[1][1], l[1][2]), z: particle_vec(l[2][0], l[2][1], l[2][2]), o: particle_vec(l[3][0], l[3][1], l[3][2])
+    }.back()
+    let across = faced.x.plus(PARTICLE_ZERO)
+    let up = faced.y.plus(PARTICLE_ZERO)
+    let corners = Vec.new<f32>()
+    for i in 0u64..f.active {
+        let p = f.nth(i)
+        let at = world.place(f.vec(p + PARTICLE_PLACE))
+        if !crosses {
+            for x in [at.x, at.y, at.z, 1.0f32, 1.0f32, 0.0f32, 1.0f32, 2.0f32] { corners.push(x) }
+            continue
+        }
+        for (way, half) in [(across, f.data[p + PARTICLE_SIZE] * s.size.x * 0.5f32), (up, s.size.y * f.data[p + PARTICLE_SIZE + 1u64] * 0.5f32)] {
+            let d = way.times(half)
+            let a = at.minus(d)
+            let b = d.plus(at)
+            for x in [a.x, a.y, a.z, b.x, b.y, b.z, 1.0f32, 1.0f32, 0.0f32, 1.0f32] { corners.push(x) }
+        }
+    }
+    ParticleBatch {
+        kind: if crosses { ParticleBatchKind.Crosses } else { ParticleBatchKind.Points }, emitter: f.emitter, count: f.active, corners: move corners, dynamics: [], told: [], sorted: false, offset: 0u32, spots: []
+    }
+}
+
+/// The particles that are lights.
+/// @derived ShooterGame.pdb GatherParticleLightData
+priv fn ParticleFlow.lit(f: ParticleFlow, s: ParticleSource, v: ParticleView, mut out: Vec<ParticleLight>) {
+    for i in 0u64..s.count {
+        let p = f.nth(i)
+        let own = p + s.light
+        let flags = std.f32.to_bits(f.data[own + 5u64])
+        if (flags & 0xffu32) == 0u32 { continue }
+        let wide = std.f32.abs(f.data[p + PARTICLE_SIZE] * s.size.x)
+        let tall = std.f32.abs(f.data[p + PARTICLE_SIZE + 1u64] * s.size.y)
+        if s.r.alignment < 2u8 { tall = wide }
+        let c = p + PARTICLE_COLOR
+        let alpha = f.data[c + 3u64]
+        let color = ParticleVec { x: f.data[c] * alpha * f.data[own], y: f.data[c + 1u64] * alpha * f.data[own + 1u64], z: f.data[c + 2u64] * alpha * f.data[own + 2u64] }
+        let reach = (tall + wide) * f.data[own + 3u64] * 0.5f32
+        if reach <= 0.0001f32 && std.f32.max(std.f32.max(color.x, color.y), color.z) <= 0.0001f32 { continue }
+        let at = f.vec(p + PARTICLE_PLACE)
+        if s.orbit != 0u64 {
+            let away = f.vec(p + s.orbit + 3u64)
+            at = at.plus(if s.r.local { away } else { s.world.way(away) })
+        }
+        if s.r.local { at = s.world.place(at) }
+        if f.camera_at != 0u64 { at = at.plus(particle_nearer(v.eye, at, f.data[p + f.camera_at + 1u64])) }
+        out.push(ParticleLight { color, reach, falloff: f.data[own + 4u64], through_glass: (flags & 0xff00u32) != 0u32, place: at })
+    }
+}
+
+/// Sprites the card moves. It knows where they are; it is told how large and which way, and where in its memory to look.
+/// @derived ShooterGame.pdb FGPUSpriteDynamicEmitterData::GetDynamicMeshElementsEmitter, FFXSystem::AddSortedGPUSimulation, BuildParticleVertexBuffer
+priv fn ParticleFlow.drawn_card(f: ParticleFlow, h: ParticleHanded, mut sorted: u32) -> Option<ParticleBatch> {
+    if f.card.tiles.len() == 0u64 { return .None }
+    let told: Vec<f32> = [h.size[0u64], h.size[1u64]]
+    for q in [h.right, h.up, h.color] { for x in q { told.push(x) } }
+    let b = ParticleBatch {
+        kind: ParticleBatchKind.Card, emitter: f.emitter, count: f.card.tiles.len(), corners: [], dynamics: [], told: move told, sorted: h.sort == PARTICLE_SORT_DISTANCE, offset: 0u32, spots: []
+    }
+    if b.sorted {
+        b.offset = sorted
+        sorted += (f.card.tiles.len() * 16u64).to_u32()
+        return .Some(b)
+    }
+    for t in f.card.tiles {
+        let across = t.to_f32() * 0.00390625f32
+        let row = across.to_i32().to_f32()
+        let down = row * 0.00390625f32
+        for y in 0i32..4i32 {
+            let v = y.to_f32() * 0.0009765625f32 + (down - down.to_i32().to_f32()) + 0.00048828125f32
+            for x in 0i32..4i32 {
+                let u = x.to_f32() * 0.0009765625f32 + (across - row) + 0.00048828125f32
+                b.spots.push(encode_half_f16(u).to_u32() | encode_half_f16(v).to_u32() << 16u32)
+            }
+        }
+    }
+    .Some(b)
+}

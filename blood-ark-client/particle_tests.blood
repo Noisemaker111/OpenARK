@@ -33,7 +33,7 @@ priv fn made_up_effect() -> ParticleEffect {
     let lod = ParticleLod { on: true, peak: 5i32, required, material: "", spawn: 0u64, type_data: .None, events: .None, modules: [1u64, 2u64], spawning: [], at_spawn: [], at_update: [], orbits: [], receivers: [] }
     lod.sort(modules)
     ParticleEffect {
-        emitters: [ParticleEmitter { name: "", detail: 0u8, first_count: 0i32, quality_scale: 1.0f32, lods: [move lod], card: .None }]
+        emitters: [ParticleEmitter { name: "", detail: 0u8, first_count: 0i32, quality_scale: 1.0f32, render: 0u8, lods: [move lod], card: .None }]
         modules: move modules, lod_distances: [], lod_method: 0u8, lod_allowed: false, lod_check_seconds: 0.25f32, warmup: 0.0f32, warmup_step: 0.0f32, delay: 0.0f32
         delay_low: 0.0f32, delay_rolled: false, inactive_seconds: 0.0f32, dilation: 1.0f32, faces_camera: false, high_quality_only: false, farthest: 0.0f32
         macro_radius: 0.0f32, macro_place: PARTICLE_ZERO, box: .None, material_slots: [], unread: []
@@ -146,4 +146,36 @@ test "a field of forces is a box from 0 to 1 that stands where the field does" {
     assert(box.o.x == 90.0f32 && box.o.y == -10.0f32 && box.o.z == 0.0f32)
     assert(box.x.x == 20.0f32 && box.z.z == 40.0f32)
     assert(stand.unsized().x.x == 1.0f32 && stand.unsized().o.x == 0.0f32)
+}
+
+test "what is furthest is drawn first, however many there are" {
+    let list = Vec.new<(u64, f64)>()
+    for i in 0u64..50u64 { list.push((i, ((i * 37u64) % 50u64).to_f64())) }
+    particle_far_first(mut list)
+    for i in 1u64..list.len() { assert(list[i - 1u64].1 > list[i].1) }
+    // So many are counted one by one, past what a single number tells apart.
+    let ages: Vec<(u64, f64)> = [(0u64, 67108861.0f64), (1u64, 67108862.0f64), (2u64, 67108863.0f64)]
+    particle_far_first(mut ages)
+    assert(ages.map { x => x.0 } == [2u64, 1u64, 0u64])
+}
+
+test "each sprite is handed over where it is, as large as the effect makes it" {
+    let e = made_up_effect()
+    e.modules.push(made_up_module(ParticleModuleKind.Size, [], [made_up_value([4.0f32, 6.0f32, 1.0f32])]))
+    e.emitters[0u64].lods[0u64].modules.push(3u64)
+    e.emitters[0u64].lods[0u64].at_spawn.push(2u64)
+    let stand = ParticleStand { turn: ParticleTurn { x: 0.0f32, y: 0.0f32, z: 0.0f32, w: 1.0f32 }, at: particle_vec(10.0f32, 0.0f32, 0.0f32), size: particle_vec(2.0f32, 1.0f32, 1.0f32) }
+    let same = [[1.0f32, 0.0f32, 0.0f32, 0.0f32], [0.0f32, 1.0f32, 0.0f32, 0.0f32], [0.0f32, 0.0f32, 1.0f32, 0.0f32], [0.0f32, 0.0f32, 0.0f32, 1.0f32]]
+    let v = ParticleView { eye: PARTICLE_ZERO, look: same, both: same }
+    let w = ParticleShow.start(e, stand, 1u32, 1u32, PARTICLE_DETAIL_HIGH, 3i32)
+    assert(w.draw(e, v).batches.len() == 0u64)
+    w.tick(e, 0.05f32, PARTICLE_ZERO)
+    let d = w.draw(e, v)
+    assert(d.batches.len() == 1u64 && d.lights.len() == 0u64)
+    let b = d.batches[0u64]
+    assert(b.kind == ParticleBatchKind.Sprites && b.count == 5u64 && b.corners.len() == 5u64 * PARTICLE_SPRITE)
+    // A sprite that is as wide as tall goes by its width.
+    assert(b.corners[0u64] == 10.0f32 && b.corners[8u64] == 8.0f32 && b.corners[9u64] == 8.0f32)
+    e.emitters[0u64].render = PARTICLE_AS_LIGHTS
+    assert(w.draw(e, v).batches.len() == 0u64)
 }

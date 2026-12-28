@@ -98,6 +98,132 @@ priv fn effect_like_ark(k: ParticleKinds, path: str, n: Vec<f32>) -> Vec<f32> ne
     out
 }
 
+/// The ticks after which ARK drew the effect. One that shows nothing at any of them is drawn after every tick until it does, up
+/// to the last.
+/// @derived client-answers/draw_questions.py DRAWN, LAST
+const EFFECT_DRAWN: [u64; 3] = [3u64, 8u64, 22u64]
+const EFFECT_DRAWN_LAST: u64 = 120u64
+
+/// The one part ARK was told every mesh has: its triangles, and its last corner.
+/// @derived client-answers/particle_draw.py PART
+const EFFECT_MESH_TRIANGLES: u32 = 12u32
+const EFFECT_MESH_LAST: u32 = 23u32
+
+/// Someone who stands at `eye` and looks at `toward`, on a screen of 16 by 9, ninety degrees across.
+/// @derived client-answers/particle_draw.py Drawer.view
+@budget(max_heap_allocs: 0)
+priv fn ParticleView.toward(eye: ParticleVec, toward: ParticleVec) -> ParticleView {
+    let e = [eye.x.to_f64(), eye.y.to_f64(), eye.z.to_f64()]
+    let ahead = [toward.x.to_f64() - e[0], toward.y.to_f64() - e[1], toward.z.to_f64() - e[2]]
+    let long = std.f64.sqrt(ahead[0] * ahead[0] + ahead[1] * ahead[1] + ahead[2] * ahead[2])
+    ahead = [ahead[0] / long, ahead[1] / long, ahead[2] / long]
+    let flat = std.f64.sqrt(ahead[0] * ahead[0] + ahead[1] * ahead[1])
+    let right = if flat > 0.000001f64 { [-ahead[1] / flat, ahead[0] / flat, 0.0f64] } else { [0.0f64, 1.0f64, 0.0f64] }
+    let up = [ahead[1] * right[2] - ahead[2] * right[1], ahead[2] * right[0] - ahead[0] * right[2], ahead[0] * right[1] - ahead[1] * right[0]]
+    let v = ParticleView { eye, look: [[0.0f32; 4]; 4], both: [[0.0f32; 4]; 4] }
+    let tall = (1920.0f64 / 1080.0f64).to_f32().to_f64()
+    for (c, axis) in [(0u64, right), (1u64, up), (2u64, ahead)] {
+        for r in 0u64..3u64 { v.look[r][c] = axis[r].to_f32() }
+        v.look[3][c] = (-(e[0] * axis[0] + e[1] * axis[1] + e[2] * axis[2])).to_f32()
+    }
+    v.look[3][3] = 1.0f32
+    for r in 0u64..4u64 { v.both[r] = [v.look[r][0], (v.look[r][1].to_f64() * tall).to_f32(), (v.look[r][3].to_f64() * 10.0f64).to_f32(), v.look[r][2]] }
+    v
+}
+
+/// A batch, number for number as the card would be handed it.
+fn ParticleBatch.words(b: ParticleBatch) -> Vec<Vec<u32>> {
+    if b.kind == ParticleBatchKind.Points || b.kind == ParticleBatchKind.Crosses {
+        let each = if b.kind == ParticleBatchKind.Points { 8u64 } else { 10u64 }
+        let marks = Vec.new<Vec<u32>>()
+        for i in 0u64..b.corners.len() {
+            if i % each == 0u64 { marks.push([]) }
+            let last = marks.len() - 1u64
+            marks[last].push(std.f32.to_bits(b.corners[i]))
+            // How far to the front of everything it is drawn.
+            if i % each == each - 1u64 { marks[last].push(0u32) }
+        }
+        return marks
+    }
+    let count = b.count.to_u32()
+    let (triangles, last) = match b.kind {
+        .Sprites => (2u32, count * 4u32 - 1u32)
+        .Meshes => (EFFECT_MESH_TRIANGLES, EFFECT_MESH_LAST)
+        _ => (32u32, 3u32)
+    }
+    let out: Vec<u32> = [0u32, 0u32, 0u32, 0u32, 0u32, 0u32, triangles, count, 0u32, last]
+    for list in [b.corners.view_of(), b.dynamics.view_of()] {
+        if list.len() == 0u64 { continue }
+        out.push(list.len().to_u32() * 4u32)
+        for x in list { out.push(std.f32.to_bits(x)) }
+    }
+    for x in b.told { out.push(std.f32.to_bits(x)) }
+    if b.kind == ParticleBatchKind.Card {
+        for x in [if b.sorted { 1u32 } else { 0u32 }, b.offset, b.spots.len().to_u32() * 4u32] { out.push(x) }
+        for x in b.spots { out.push(x) }
+    }
+    [move out]
+}
+
+/// The effect drawn once: how many things there are to draw and a sum over all their numbers, and the same of its lights.
+fn EffectPlay.picture(mut p: EffectPlay, v: ParticleView) -> ([f32; 3], [f32; 3]) {
+    if p.show.over { return ([0.0f32, 33052.0f32, 40389.0f32], [0.0f32, 33052.0f32, 40389.0f32]) }
+    let d = p.show.draw(p.e, v)
+    let total = 0x811c9dc5u32
+    for i in 0u64..d.meshes.len() {
+        for x in d.meshes[i] { total = effect_sum(total, std.f32.to_bits(x)) }
+        total = effect_sum(total, if d.mesh_images[i] { 1u32 } else { 0u32 })
+        total = effect_sum(total, if d.mesh_images[i] { 0u32 } else { 1u32 })
+    }
+    let count = 0u64
+    for b in d.batches {
+        for words in b.words() {
+            count += 1u64
+            for w in words { total = effect_sum(total, w) }
+        }
+    }
+    let lit = 0x811c9dc5u32
+    let said = 0u64
+    for l in d.lights {
+        for x in [l.color.x, l.color.y, l.color.z, l.reach, l.falloff] { lit = effect_sum(lit, std.f32.to_bits(x)) }
+        lit = effect_sum(lit, if l.through_glass { 1u32 } else { 0u32 })
+        said += 6u64
+    }
+    for l in d.lights {
+        for x in [l.place.x, l.place.y, l.place.z] { lit = effect_sum(lit, std.f32.to_bits(x)) }
+        said += 3u64
+    }
+    ([count.to_f32(), (total >> 16u32).to_f32(), (total & 0xffffu32).to_f32()], [said.to_f32(), (lit >> 16u32).to_f32(), (lit & 0xffffu32).to_f32()])
+}
+
+/// What an effect has the card draw now and then, or the lights it makes.
+fn effect_drawn(k: ParticleKinds, path: str, n: Vec<f32>, lights: bool) -> Vec<f32> needs { std.sys.Fs, std.sys.Env } fails { std.sys.IoError } {
+    let .Some(p) = EffectPlay.start(k, path, n)? else { return [] }
+    let v = ParticleView.toward(p.eye, p.first)
+    let out = Vec.new<f32>()
+    let any = false
+    let late = [0.0f32; 4]
+    for t in 0u64..EFFECT_DRAWN_LAST {
+        p.tick(t)
+        let now = t + 1u64
+        let last = EFFECT_DRAWN[EFFECT_DRAWN.len() - 1u64]
+        let asked = false
+        for d in EFFECT_DRAWN { if d == now { asked = true } }
+        if !asked && now < last { continue }
+        let (things, lit) = p.picture(v)
+        if asked {
+            for x in if lights { lit } else { things } { out.push(x) }
+            if things[0] != 0.0f32 { any = true }
+            if now == last && any { break }
+        } else if things[0] != 0.0f32 || p.show.over {
+            if !p.show.over { late = [now.to_f32(), things[0], things[1], things[2]] }
+            break
+        }
+    }
+    if !lights { for x in late { out.push(x) } }
+    out
+}
+
 /// What the card moves its particles with: its memory, once it is up. A machine that may not have the game's shader file (GitHub's)
 /// takes the numbers a machine with it wrote down, for as long as the code that made them is the same.
 struct EffectCard {
