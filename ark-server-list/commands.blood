@@ -182,7 +182,8 @@ fn show_match(args: Vec<str>) needs { std.sys.Fs, std.sys.Stdio } fails { ReadFa
     }
     let show = args.contains("--missing")
     let scripts = exact_scripts(text_or_empty(SCRIPT_VERDICTS))
-    let marks = kept.marks(ours, scripts, proven)
+    let graph = read_script_graph(text_of("$FOLDER/script-targets.tsv")?)
+    let marks = kept.marks_in(ours, scripts, proven, graph)
     kept.mark_nodes(ours, exact, mut marks)
     if args.contains("--trees") { kept.show_trees(ours, marks, exact, scripts, proven, text_of("$FOLDER/tree-nodes.tsv")?); return }
     if show {
@@ -192,14 +193,14 @@ fn show_match(args: Vec<str>) needs { std.sys.Fs, std.sys.Stdio } fails { ReadFa
         for i in 0..marks.len() { if kept.entries[i].left_out.is_empty() && marks[i] == .Missing { say("${kept.entries[i].kind}\t${kept.entries[i].key}") } }
     }
     if args.contains("--starts") {
-        let f = kept.starts(ours, scripts)
+        let f = kept.starts_in(ours, scripts, graph)
         say("proven\tbrings\tclasses\tevent")
         for i in 0..f.len() { say("${f[i].exact}\t${f[i].brings}\t${f[i].classes}\t${f[i].event}") }
         return
     }
     for i in 0..args.len() {
         if args[i] == "--rank" && i + 1u64 < args.len() {
-            let lines = kept.ranking(ours, args[i + 1u64])
+            let lines = kept.ranking(ours, args[i + 1u64], graph)
             say("so far\talone here\tneed it\tvalue (${args[i + 1u64]})")
             for n in 0..lines.len() { say(lines[n]) }
             return
