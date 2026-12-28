@@ -1,0 +1,25 @@
+namespace blood_ark_server
+
+@tag("game-files")
+test "a following tame's script is told whom it follows" {
+    provide { std.sys.Host } {
+        let srv = ArkServer.new("Follow", "TheIsland", 7777u16, spawn_dino_herd(1u64))
+        srv.load_cooked_content("")
+        let .Some(dodo) = srv.ensure_dino_species("Dodo_Character_BP_C") else { assert false; return }
+        let leader = srv.spawn_wild_dino(dodo, Vec3.new(900.0f32, 0.0f32, 0.0f32), -1.0e9f32, 10i32, 0.0f32)
+        let ai = srv.spawn_wild_dino(dodo, Vec3.zero(), -1.0e9f32, 10i32, 0.0f32)
+        srv.gameplay.is_tamed[ai] = 1u8
+        srv.gameplay.ai_state[ai] = AI_STATE_TAMED_FOLLOW
+        srv.gameplay.follow_target_idx[ai] = leader.to_u32().to_i32()
+        srv.tick_count += 1u64
+        let .Some(rt) = std.mem.take(mut srv.creature_scripts.rt) else { assert false; return }
+        // Asked first, before its leader has a script object of its own.
+        let at = srv.script_body(mut rt, ai)
+        let led = srv.script_body(mut rt, leader)
+        let object = srv.creature_scripts.bodies[at].object
+        let leader_object = srv.creature_scripts.bodies[led].object
+        let said = srv.ask_script(mut rt, object, "GetTamedFollowTarget", Vec.new<blood_ark_bpvm.Value>())
+        assert said == .Some(.Object(.Some(leader_object)))
+        srv.creature_scripts.rt = .Some(move rt)
+    }
+}

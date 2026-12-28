@@ -1,45 +1,75 @@
-/// What a wild creature's body holds: its class's cooked `DeathInventoryTemplates` (a boss's
-/// Element, an apex creature's trophy), rolled the first time someone looks.
+/// What a wild creature's body holds: one of its class's cooked `DeathInventoryTemplates` (a boss's Element, an apex
+/// creature's trophy), rolled the first time someone looks.
 namespace blood_ark_server
 
-/// Species to (loot rules index, chance), and the bodies already rolled.
-/// @derived cooked APrimalDinoCharacter::DeathInventoryTemplates, DeathInventoryChanceToUse
+/// The inventories a class can leave when it dies, how likely each is, whether there is one at all, and how much better
+/// what is in it gets with each level the creature gained.
+/// @derived ShooterGameServer.pdb APrimalDinoCharacter::PlayDying (0x005f8c85) DeathInventoryTemplates, DeathInventoryChanceToUse, DeathInventoryQualityPerLevelMultiplier
+pub struct DeathBags {
+    pub templates: Vec<str>
+    pub weights: Vec<f32>
+    pub chance: f32
+    pub better_per_level: f32
+}
+
+/// @derived ShooterGameServer.pdb APrimalDinoCharacter::PlayDying (0x005f8c85); cooked class defaults
+fn read_death_bags(roots: ArkMapRoots, package: str) -> DeathBags needs { std.sys.Fs } {
+    let s = read_class_settings(roots, package)
+    let out = DeathBags { templates: Vec.new<str>(), weights: Vec.new<f32>(), chance: s.number("DeathInventoryChanceToUse"), better_per_level: s.number("DeathInventoryQualityPerLevelMultiplier") }
+    let .Some(all) = s.value("DeathInventoryTemplates") else { return out }
+    let bags = all.field("AssociatedObjects").as_list()
+    for i in 0..bags.len() { out.templates.push(package_of_class_path(bags[i].as_text())) }
+    let weights = all.field("Weights").as_list()
+    for i in 0..weights.len() { out.weights.push(weights[i].as_number()) }
+    out
+}
+
+/// Which of its inventories a creature that just died leaves, if any. More weights than inventories leave the last to the rest.
+/// @derived ShooterGameServer.pdb APrimalDinoCharacter::PlayDying (0x005f8c85) rand() / 32767 < DeathInventoryChanceToUse, FWeightedObjectList::GetRandomObject (0x006f60b0)
+fn DeathBags.pick(b: DeathBags, mut rng: u64) -> Option<u64> {
+    if crate_frand(mut rng) >= b.chance || b.templates.is_empty() { return .None }
+    let .Some(at) = crate_pick(b.weights, mut rng) else { return .None }
+    let at = std.num.min(at, b.templates.len() - 1u64)
+    if b.templates[at].is_empty() { .None } else { .Some(at) }
+}
+
+/// How good what is in it may be, at worst and at best: both are this.
+/// @derived ShooterGameServer.pdb APrimalDinoCharacter::PlayDying (0x005f8e38) ExtraCharacterLevel * DeathInventoryQualityPerLevelMultiplier + 1.0
+fn DeathBags.quality(b: DeathBags, levels_gained: u16) -> f32 { levels_gained.to_f32() * b.better_per_level + 1.0f32 }
+
+/// What each species leaves, and the bodies already rolled.
+/// @derived cooked APrimalDinoCharacter::DeathInventoryTemplates
 pub struct DeathLoot {
-    pub species: Map<u32, (u64, f32)>
+    pub species: Map<u32, DeathBags>
     pub rolled: Set<u64>
 }
 
 /// @derived cooked APrimalDinoCharacter::DeathInventoryTemplates
 pub fn DeathLoot.empty() -> DeathLoot {
-    DeathLoot { species: Map.new<u32, (u64, f32)>(), rolled: Set.new<u64>() }
+    DeathLoot { species: Map.new<u32, DeathBags>(), rolled: Set.new<u64>() }
 }
 
-/// @derived cooked APrimalDinoCharacter::DeathInventoryTemplates (first listed template)
+/// @derived cooked APrimalDinoCharacter::DeathInventoryTemplates
 pub fn ArkServer.load_death_loot(mut srv: ArkServer, roots: ArkMapRoots, species: u16, package: str) needs { std.sys.Fs } {
-    let chain = Vec.new<ChainLink>()
-    push_class_chain(roots, package, mut chain)
-    let .Some((c, v)) = chain_value(chain, "DeathInventoryTemplates", 0i32) else { return }
-    let .Struct { props } = v else { return }
-    let listed = array_of(prop_named(chain[c].pkg, props, "AssociatedObjects"))
-    if listed.is_empty() { return }
-    let .Object { index } = listed[0] else { return }
-    let template = import_package_path(chain[c].pkg, index)
-    srv.load_crate_rules(template.clone())
-    let .Some(ri) = srv.crate_rules(template) else { return }
-    srv.death_loot.species.insert(species.to_u32(), (ri, chain_f32(chain, "DeathInventoryChanceToUse", 0i32, 1.0f32)))
+    let bags = read_death_bags(roots, package)
+    if bags.templates.is_empty() || bags.weights.is_empty() || bags.chance <= 0.0f32 { return }
+    for i in 0..bags.templates.len() { if !bags.templates[i].is_empty() { srv.load_crate_rules(bags.templates[i].clone()) } }
+    srv.death_loot.species.insert(species.to_u32(), move bags)
 }
 
-/// @derived ShooterGameServer.pdb APrimalDinoCharacter::Die replaces the corpse inventory from its death template
+/// @derived ShooterGameServer.pdb APrimalDinoCharacter::PlayDying (0x005f8c85) makes the body's inventory and fills it
 pub fn ArkServer.roll_death_loot(mut srv: ArkServer, i: u64) needs { std.sys.Fs } {
     if i >= srv.gameplay.is_dead.len() || i >= srv.inventories.len() { return }
     if srv.gameplay.is_dead[i] == 0u8 || srv.gameplay.is_tamed[i] != 0u8 || srv.actors.kind[i] == KIND_PLAYER { return }
-    let .Some((ri, chance)) = srv.death_loot.species.lookup(srv.gameplay.species_id[i].to_u32()) else { return }
+    let .Some(bags) = srv.death_loot.species.lookup(srv.gameplay.species_id[i].to_u32()) else { return }
     if !srv.death_loot.rolled.insert(i) { return }
+    let quality = bags.quality(srv.gameplay.extra_level[i])
     let rng = srv.world_events.rng_state
-    let used = crate_frand(mut rng) < chance
+    let picked = bags.pick(mut rng)
     srv.world_events.rng_state = rng
-    if !used { return }
+    let .Some(at) = picked else { return }
+    let .Some(ri) = srv.crate_rules(bags.templates[at]) else { return }
     let inv = srv.inventories[i].clone()
-    srv.roll_crate_loot(ri, 1.0f32, mut inv)
+    srv.roll_bag_loot(ri, quality, quality, mut inv)
     srv.inventories[i] = move inv
 }

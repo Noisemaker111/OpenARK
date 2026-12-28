@@ -109,6 +109,7 @@ pub struct ArkServer {
     pub species_stats: SpeciesStatTable
     pub multipliers: GameplayMultipliers
     pub item_guids: SurvivalItemGuidRegistry
+    pub survivor_items: Option<Vec<SurvivorItem>>
     pub struct_guids: StructureGuidRegistry
     pub event_guids: WorldEventGuidRegistry
     pub foliage: FoliageHarvestGrid
@@ -181,6 +182,7 @@ pub struct ArkServer {
     pub sleeper_look: Map<u64, Vec<f32>>
     /// Cooked `Default__PlayerPawnTest_C` `BodyColors` (16 floats), read from `PlayerPawnTest.uasset`.
     pub pawn_cdo_colors: Vec<f32>
+    pub creation_colors: Vec<CreationColors>
     /// Saved team of the weapon each of them holds.
     pub held_weapon_team: Map<u64, i32>
     /// The `PlayerId` each account was first given while this server has run.
@@ -214,7 +216,7 @@ pub struct ArkServer {
     pub world_bounds: Aabb
     pub map_boot: Option<MapBootSummary>
     pub player_starts: Vec<PlayerStart>
-    pub survivor_ids: SurvivorIds
+    pub creation_random: CreationRandom
     /// Survivors stand on `CollisionWorld.build_island_beach_fixture()` around the origin (tests
     /// and benches) instead of at the real Island beach coordinates a client renders.
     pub on_fixture: bool
@@ -477,6 +479,7 @@ pub fn ArkServer.new(
         species_stats: move species_stats,
         multipliers: GameplayMultipliers.stock(),
         item_guids: move item_guids,
+        survivor_items: .None,
         struct_guids: move struct_guids,
         event_guids: move event_guids,
         foliage: FoliageHarvestGrid.empty(),
@@ -526,6 +529,7 @@ pub fn ArkServer.new(
         sleeper_look: Map.new<u64, Vec<f32>>(),
         sleeper_bodies: Map.new<u64, SavedBody>(),
         pawn_cdo_colors: Vec.new<f32>(),
+        creation_colors: Vec.new<CreationColors>(),
         held_weapon_team: Map.new<u64, i32>(),
         player_state_ids: Map.new<u64, i32>(),
         sleeper_rest: Map.new<u64, SleeperRest>(),
@@ -551,7 +555,7 @@ pub fn ArkServer.new(
         world_bounds: wb,
         map_boot: .None,
         player_starts: Vec.new<PlayerStart>(),
-        survivor_ids: SurvivorIds { state: 0u64, stream: 0u64 },
+        creation_random: CreationRandom { state: 0u64, stream: 0u64 },
         on_fixture: false,
         patch: MapPatch.whole(),
         bp_runtime: ServerBpRuntime.new(true),

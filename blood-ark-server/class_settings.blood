@@ -244,7 +244,7 @@ fn ClassBook.find(mut b: ClassBook, roots: ArkMapRoots, package: str) -> u64 nee
 /// Reads the inventory a class carries: its component's own class first, then what each Blueprint of
 /// the owner, from the oldest on, changes on that component. Nothing when it carries none. One marked
 /// as a second inventory is not the one the owner answers with.
-/// @derived UE4.5 UBlueprintGeneratedClass component templates; ShooterGameServer.pdb APrimalStructureItemContainer::PreInitializeComponents (0x009aed70), UPrimalInventoryComponent::OnRegister bIsSecondaryInventory, APrimalDinoCharacter::CreateInventory TamedInventoryComponentTemplate
+/// @derived UE4.5 UBlueprintGeneratedClass component templates; ShooterGameServer.pdb APrimalStructureItemContainer::PreInitializeComponents (0x009aed70), UPrimalInventoryComponent::OnRegister bIsSecondaryInventory
 fn read_bag_settings(roots: ArkMapRoots, owner: str) -> Option<ClassSettings> needs { std.sys.Fs } {
     let links = blueprint_line(roots, owner)
     let parts = Vec.new<(str, ClassSettings)>()
@@ -272,9 +272,7 @@ fn read_bag_settings(roots: ArkMapRoots, owner: str) -> Option<ClassSettings> ne
         }
     }
     for n in 0..parts.len() { if !parts[n].1.on("bIsSecondaryInventory") { return .Some(parts[n].1.clone()) } }
-    // A creature has none until it is tamed, and then one of the class it names.
-    let tamed = read_cooked_class_reference(roots, owner, "TamedInventoryComponentTemplate")
-    if tamed.is_empty() { .None } else { .Some(read_class_settings(roots, package_of_class_path(tamed))) }
+    .None
 }
 
 /// What each Blueprint of the class in `package`, from the oldest on, sets on its part called `part`.
@@ -326,12 +324,14 @@ fn read_status_settings(roots: ArkMapRoots, creature: str) -> Option<ClassSettin
 }
 
 /// The place in the book of the inventory that things of the class in `owner` carry.
-/// @derived ShooterGameServer.pdb AActor::MyInventoryComponent
+/// @derived ShooterGameServer.pdb AActor::MyInventoryComponent, APrimalDinoCharacter::TamedInventoryComponentTemplate
 fn ClassBook.find_bag(mut b: ClassBook, roots: ArkMapRoots, owner: str) -> u64 needs { std.sys.Fs } {
     let key = "${ascii_lower_str(owner)}#inventory"
     if b.by_package.lookup(key) is .Some(i) { return i }
     let i = b.classes.len()
-    let own: Option<ClassSettings> = read_bag_settings(roots, owner)
+    // A creature is given its inventory when it is tamed, by the class it names.
+    let tamed = read_cooked_class_reference(roots, owner, "TamedInventoryComponentTemplate")
+    let own: Option<ClassSettings> = if tamed.is_empty() { read_bag_settings(roots, owner) } else { .Some(read_class_settings(roots, package_of_class_path(tamed))) }
     if own is .Some(s) { b.classes.push(s.clone()) } else {
         let plain = ClassSettings { package: "", native: "PrimalInventoryComponent", line: Vec.new<str>(), values: Map.new() }
         plain.add_native(plain.native.clone())
@@ -365,13 +365,6 @@ fn ClassSettings.is_a(s: ClassSettings, reference: str) -> bool {
 /// @derived ShooterGameServer.pdb UObjectBaseUtility::IsA against each class of a TArray
 fn ClassSettings.is_listed(s: ClassSettings, classes: Vec<Setting>) -> bool {
     for i in 0..classes.len() { if s.is_a(classes[i].as_text()) { return true } }
-    false
-}
-
-/// Whether a list names the class itself, and not only one it descends from.
-/// @derived UE4.5 TArray::Find of a TSubclassOf
-fn ClassSettings.is_named_in(s: ClassSettings, classes: Vec<Setting>) -> bool {
-    for i in 0..classes.len() { if !s.line.is_empty() && ascii_lower_str(package_of_class_path(classes[i].as_text())) == s.line[0] { return true } }
     false
 }
 

@@ -25,6 +25,7 @@ pub struct WatchedStep {
 
 pub struct Watched {
     pub on: bool
+    native: bool
     pub steps: Vec<WatchedStep>
     /// Answers given from outside, by `function:place`: what a statement that found nothing goes on with, and which way a
     /// branch goes the first time it is reached.
@@ -32,7 +33,7 @@ pub struct Watched {
     pub turns: Map<str, bool>
 }
 
-pub fn Watched.new(on: bool) -> Watched { Watched { on, steps: Vec.new<WatchedStep>(), gifts: Map.new(), turns: Map.new() } }
+pub fn Watched.new(on: bool) -> Watched { Watched { on, native: false, steps: Vec.new<WatchedStep>(), gifts: Map.new(), turns: Map.new() } }
 
 fn place_key(function: str, at: u32) -> str { "${ascii_lower(function)}:$at" }
 
@@ -73,6 +74,29 @@ fn ArkNativeHost.watch_step(mut host: ArkNativeHost, mut frame: Frame, at: u32, 
         frame.step = host.watched.steps.len()
         host.watched.steps.push(empty_step(.Statement, "", at, node))
     }
+}
+
+/// A top-level native has no script step. Give it one private call list.
+fn ArkNativeHost.watch_native_frame(mut host: ArkNativeHost) {
+    host.watched = Watched.new(true)
+    host.watched.native = true
+    host.watched.steps.push(empty_step(.Enter, "", 0u32, 0u32))
+}
+
+fn ArkNativeHost.watch_native_entry(mut host: ArkNativeHost, target: Option<ObjectId>, hint: Option<str>, name: str, args: Vec<Value>) {
+    let owner = hint.clone()
+    let values = Vec.new<Value>()
+    if target is .Some(id) {
+        values.push(.Object(.Some(id)))
+        if owner.is_none() { owner = host.memory.get_class_name(id) }
+    }
+    let qualified = name.clone()
+    if owner is .Some(class) {
+        let prefix = if host.class_is_child_of(class, "Actor") { "A" } else { "U" }
+        qualified = "$prefix$class::$name"
+    }
+    for i in 0..args.len() { values.push(args[i].clone()) }
+    host.watch_call(0u64, qualified, values)
 }
 
 fn ArkNativeHost.watch_call(mut host: ArkNativeHost, step: u64, name: str, args: Vec<Value>) {

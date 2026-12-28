@@ -3,10 +3,10 @@
 namespace blood_ark_bpvm
 
 const WALKS: u8 = 1u8
-const FALLS: u8 = 3u8
-const SWIMS: u8 = 4u8
-const FLIES: u8 = 5u8
-const ITS_OWN_WAY: u8 = 6u8
+const FALLS: u8 = 2u8
+const SWIMS: u8 = 3u8
+const FLIES: u8 = 4u8
+const ITS_OWN_WAY: u8 = 5u8
 const SHIELD: u8 = 8u8
 
 /// How fast what moves a body lets it go, by the way it moves.
@@ -70,4 +70,25 @@ fn ArkNativeHost.shield_of(host: ArkNativeHost, who: ObjectId) -> Option<ObjectI
 fn ArkNativeHost.holds_a_climber(host: ArkNativeHost, who: ObjectId) -> bool {
     let .Some(weapon) = host.object_prop(who, "CurrentWeapon") else { return false }
     host.is_a(weapon, "ShooterWeapon_Climb") && host.held(weapon, "ClimbingMode").as_i32() != 0i32
+}
+
+/// How long the animation of that name in a cooked file lasts, or nothing when the file has none.
+/// @derived ShooterGameServer.pdb UAnimSequenceBase::GetMaxCurrentTime
+pub fn animation_length(data: [u8], name: str) -> Option<f32> fails { LoaderError } {
+    let all = placed_exports(data)?
+    for i in 0..all.len() {
+        if all[i].name != name || !(all[i].class == "AnimSequence" || all[i].class == "AnimMontage" || all[i].class == "AnimComposite") { continue }
+        for j in 0..all[i].values.len() { if all[i].values[j].name == "SequenceLength" { return .Some(all[i].values[j].val.as_f32()) } }
+        return .Some(0.0f32)
+    }
+    .None
+}
+
+/// How much of an animation is left at a time, in seconds or as a share of the whole. Nothing when nobody knows how long it lasts.
+/// @derived ShooterGameServer.pdb UAnimInstance::execGetAnimAssetPlayerTimeFromEnd, UAnimInstance::execGetAnimAssetPlayerTimeFromEndFraction
+fn ArkNativeHost.time_from_end(host: ArkNativeHost, animation: Option<ObjectId>, at: f32, share: bool) -> Option<f32> {
+    let .Some(id) = animation else { return .Some(0.0f32) }
+    let .Float(lasts) = host.held(id, "SequenceLength") else { return .None }
+    if !share { return .Some(lasts - at) }
+    .Some(if lasts <= 0.0f32 { 0.0f32 } else { (lasts - at) / lasts })
 }

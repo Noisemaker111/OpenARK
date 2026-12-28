@@ -15,6 +15,7 @@ from engine_calls import construct
 import engine_calls
 from native_program import Program
 from native_ranges import byte_range
+from native_shader_map import GlobalShaders
 from native_calls import Calls
 from native_outside import Outside
 from script_questions import WHOLE, quoted
@@ -74,6 +75,7 @@ class Ask:
         self.p, self.a = p, p.a
         self.active = False
         self.defaults = {}
+        self.shaders = None
         self.default_errors = {}
         self.temporary = False
         self.trace = Calls(p, self)
@@ -135,7 +137,12 @@ class Ask:
                 raise Unanswered(obj)
             return obj
         try:
-            obj = self.make(t)
+            if t == GlobalShaders.kind and image.PROGRAM.name == "ShooterGame.exe":
+                self.budget = 5000000
+                self.shaders = GlobalShaders(self.a)
+                obj = self.shaders.obj
+            else:
+                obj = self.make(t)
         except FAULTS as e:
             self.defaults[t] = f"constructor {t}: {e}"
             raise Unanswered(self.defaults[t]) from e
@@ -207,6 +214,8 @@ class Ask:
             return "@;"
         if v in self.labels:
             return "@" + self.labels[v] + ";"
+        if self.shaders and v in self.shaders.names:
+            return "@shader " + quoted(self.shaders.names[v]) + ";"
         if v in self.a.class_names:
             return "@class " + quoted(self.a.class_names[v]) + ";"
         if BASE <= v < image.TRAPS:
@@ -382,11 +391,16 @@ class Ask:
         self.outside.reset()
         self.labels = self.roots.copy()
         buffers = {i: b for i, b in self.buffers.items() if args[i] == b[0]-self.offsets.get(i, 0)}
+        # Large reference parameters, like the receiver, are described by the
+        # PDB fields actually observed. Keep the storage live for the whole call.
+        sparse = {i for i, (_, kind, n) in buffers.items() if n > 256 and a.layouts.known(kind)}
         before, given = [self.binding], [self.obj] if self.obj else []
         if self.ret:
             given.append(self.ret)
         for i, (t, v) in enumerate(zip(self.sig.params, args)):
-            if i in buffers:
+            if i in sparse:
+                before.append(None)
+            elif i in buffers:
                 before.append(self.buffer(i))
             else:
                 before.append(self.describe(t, v))
@@ -412,17 +426,33 @@ class Ask:
             calls = self.trace.heard
             written = set(a.journal)
             changes = {(at, size): a.read(at, size) for at, size in written}
-            outputs = {i: self.buffer(i) for i in buffers}
+            outputs = {i: self.buffer(i) for i in buffers if i not in sparse}
         finally:
             self.active = False
             a._start_over(mark, [], [])
             a.began = 0
         writes = [f"arg{i}={now}" for i, now in outputs.items() if now != before[i+1]]
         touched = set()
+        if self.shaders and self.obj == self.shaders.obj:
+            before.append(".Shaders=@asset " + quoted(self.shaders.cache.name) + ";")
+        members = {i: set() for i in sparse}
         for at, size in sorted(self.reads | written):
+            if self.shaders and self.obj == self.shaders.obj and self.shaders.contains(at, size):
+                if (at, size) in written and changes[at, size] != a.read(at, size):
+                    raise Unanswered("mutation of the loaded global shader map")
+                continue
             if self.ret and self.ret <= at < self.ret + self.size(result):
                 continue
-            if any(p <= at and at+size <= p+n for p, _, n in buffers.values()):
+            arg = next((i for i, (p, _, n) in buffers.items() if p <= at and at+size <= p+n), None)
+            if arg is not None:
+                if arg in sparse:
+                    p, kind, _ = buffers[arg]
+                    fields = list(self.fields(kind, at-p, size))
+                    if not fields:
+                        if at == p and size == 8 and (at, size) not in written and BASE <= a.u64(at) < image.TRAPS:
+                            continue
+                        raise Unanswered(f"no field at argument {arg} {kind}+{at-p:#x}")
+                    members[arg].update(fields)
                 continue
             if not self.obj or not self.obj <= at < self.obj + a.layouts.size(self.kind):
                 if (at, size) in written and changes[at, size] != a.read(at, size):
@@ -434,20 +464,22 @@ class Ask:
                     continue
                 raise Unanswered(f"no field at {self.kind}+{at-self.obj:#x}")
             touched.update(fields)
+        self.observed = members
+        for i in sorted(members):
+            p, kind, _ = buffers[i]
+            old, new = [], []
+            for field in sorted(members[i]):
+                was, now = self.field_change(p, field, changes)
+                old.append(f"{field[0]}={was}")
+                new.append(f"{field[0]}={now}")
+            label = kind.removeprefix("F").replace(" ", "_")
+            before[i+1] = "(" + label + " " + ",".join(old) + ")"
+            if old != new:
+                writes.append(f"arg{i}=(" + label + " " + ",".join(new) + ")")
         self.vary = []
-        for name, at, n, bit, count, t in sorted(touched):
-            place = self.obj + at
-            was = bytearray(a.read(place, n))
-            now = was.copy()
-            for (address, _), data in changes.items():
-                lo, hi = max(place, address), min(place+n, address+len(data))
-                if lo < hi:
-                    now[lo-place:hi-place] = data[lo-address:hi-address]
-            def show(data):
-                if count:
-                    return scalar(t, (int.from_bytes(data, "little") >> bit) & ((1 << count)-1))
-                return self.aggregate(t, data)
-            old, new = show(was), show(now)
+        for field in sorted(touched):
+            name, _, n, _, count, t = field
+            old, new = self.field_change(self.obj, field, changes)
             before.append(f".{name}={old}")
             if old != new:
                 writes.append(f".{name}={new}")
@@ -456,19 +488,39 @@ class Ask:
         before.extend(self.outside.inputs)
         return "|".join(before), "|".join([answer, *sorted(writes), *calls]), self.path
 
-    def ask(self, name):
+    def field_change(self, obj, field, changes):
+        """Reconstruct one named field from every overlapping write after rollback."""
+        _, at, n, bit, count, t = field
+        place = obj + at
+        was = bytearray(self.a.read(place, n))
+        now = was.copy()
+        for (address, _), data in changes.items():
+            lo, hi = max(place, address), min(place+n, address+len(data))
+            if lo < hi:
+                now[lo-place:hi-place] = data[lo-address:hi-address]
+
+        def show(data):
+            if count:
+                return scalar(t, (int.from_bytes(data, "little") >> bit) & ((1 << count)-1))
+            return self.aggregate(t, data)
+        return show(was), show(now)
+
+    def ask(self, name, variant=None):
         a = self.a
         self.budget = 30000
-        r, size, sig = self.p.body(name)
-        self.sig, self.kind = sig, name.rsplit("::", 1)[0]
+        r, size, sig = self.p.body(name, variant)
+        self.sig, self.kind = sig, sig.owner or name.rsplit("::", 1)[0]
         if sig.member and not a.layouts.known(self.kind):
             self.kind = self.kind.replace("___ptr64", "").replace("_*", " *").replace("_>", " >")
         self.start, self.end = BASE+r, BASE+r+size
         native = name.replace("::", "::exec") in a.by_name
         self.binding = ("exec" if sig.member else "exec-static") if native else ("member" if sig.member else "static")
+        if variant is not None:
+            # An exec thunk alone cannot identify which C++ overload it calls.
+            self.binding = ("member" if sig.member else "static") + f"|^{variant}"
         # A constructor is asked on fresh storage. Ordinary methods need a constructed receiver.
         method = name.rsplit("::", 1)[-1]
-        building = sig.member and method == self.kind.rsplit("::", 1)[-1]
+        building = sig.member and (sig.constructor or method == self.kind.rsplit("::", 1)[-1])
         try:
             self.obj = self.instance(self.kind) if sig.member and not building else 0
             return self.batch(r, size, building)
@@ -539,7 +591,7 @@ class Ask:
             if (edges & hit) - reached or out not in rows.values() or len(rows) < 2:
                 rows[inputs] = out
                 reached.update(edges & hit)
-        vary = self.vary
+        vary, observed = self.vary, self.observed
         if backed != args:
             trial(backed)
             for i, v in enumerate(backed):
@@ -557,7 +609,8 @@ class Ask:
             if width(kind) and not kind.endswith(("*", "&")) and not self.sig.params[i].endswith("*"):
                 fields = [(0, n, kind)]
             elif a.layouts.known(kind) and not kind.startswith(("T", "FName", "FString")):
-                fields = [(at, size, t) for name, at, size, _, bits, t in self.fields(kind, 0, n)
+                candidates = sorted(observed[i]) if i in observed else self.fields(kind, 0, n)
+                fields = [(at, size, t) for name, at, size, _, bits, t in candidates
                           if not bits and t in ("float", "double", "bool") and width(t) == size]
             else:
                 continue
@@ -584,8 +637,8 @@ class Ask:
         return rows, edges, reached
 
 
-def entries(side):
-    names = set()
+def families(side):
+    names = {}
     for line in (ROOT / f"ark-{side}-list/stock.tsv").read_text().splitlines():
         if line.startswith("#"):
             continue
@@ -593,16 +646,34 @@ def entries(side):
         if why or name.startswith("/") or family in ("clouds", "shader", "value it takes in", "call it answers", "call it sends"):
             continue
         if side == "client" or "::" in name:
-            names.add(name)
+            names.setdefault(name, family)
     return names
 
 
-def sheet(out, name, rows, edges, reached):
+def entries(side):
+    return set(families(side))
+
+
+def ranked(p, wanted, family):
+    """One turn per family. Within a family, high-fan-in leaves go first."""
+    queues = {}
+    for name in sorted(wanted, key=p.order):
+        queues.setdefault(family.get(name, ""), []).append(name)
+    for queue in queues.values():
+        queue.reverse()
+    while queues:
+        for key in list(queues):
+            yield queues[key].pop()
+            if not queues[key]:
+                del queues[key]
+
+
+def sheet(out, name, rows, total, covered):
     data = [(words(given), words(answer)) for given, answer in rows.items()]
     length = max(len(result) for _, result in data)
     cols = " ".join(f"effect#{i+1}" for i in range(length))
     print(f"# {name}\tframe...\t{cols}", file=out)
-    print(f"% {name}\t{1+len(reached)}\t{1+len(edges)}", file=out)
+    print(f"% {name}\t{covered}\t{total}", file=out)
     for i, (args, result) in enumerate(data):
         result.extend([0]*(length-len(result)))
         print(name, i, " ".join(map(str, args)), " ".join(map(str, result)), sep="\t", file=out)
@@ -617,6 +688,8 @@ def main():
     scope.add_argument("--listed", action="store_true", help="recheck the entire player list, including names with previous answers")
     scope.add_argument("--program", action="store_true", help="walk all named PDB functions, including those outside the player list")
     parser.add_argument("--filter", default="")
+    parser.add_argument("--family", action="append", help="limit a batch to these list families")
+    parser.add_argument("--overloads", action="store_true", help="only names with multiple bodies")
     args = parser.parse_args()
     start = time.monotonic()
     if args.side == "client":
@@ -628,7 +701,10 @@ def main():
     text_functions(p.a)
     ask = Ask(p)
     engine_calls.name_index(p.a, "None")
-    names = set(p.funcs) if args.program else entries(args.side)
+    family = families(args.side)
+    names = set(p.funcs) if args.program else set(family)
+    # A call observed while asking a different subject (%=) is not a
+    # direct question. Only a function header owns its name.
     folder = ROOT / ("client-answers" if args.side == "client" else "stock-answers") / "answers"
     known = set()
     for file in folder.glob("*.tsv"):
@@ -638,32 +714,49 @@ def main():
             for line in rows:
                 if line.startswith("# "):
                     known.add(line.split("\t")[0][2:])
-                elif line.startswith("%= "):
-                    known.update(line.rstrip().split("\t")[-1].split())
-    wanted = sorted((n for n in names if args.filter in n and (args.program or args.listed or n not in known)), key=p.order)
-    reasons, count, complete = Counter(), 0, 0
+    eligible = [n for n in names if args.filter in n and (args.program or args.listed or n not in known)
+                and (not args.family or family.get(n) in args.family)
+                and (not args.overloads or len(p.variants(n)) > 1)]
+    wanted = list(ranked(p, eligible, {} if args.program else family))[:args.limit]
+    reasons, count, complete, answered = Counter(), 0, 0, 0
     with args.output.open("w") as out:
-        for name in wanted[:args.limit]:
-            try:
-                rows, edges, reached = ask.ask(name)
-            except FAULTS as e:
-                why = str(e).split(" < ")[0].replace("\n", " ")
-                print(f"%! {name}\t{why}", file=out)
-                key = re.split(r" by | at |: | \(", why)[0]
-                if " by " in why and ("access of " in why or "which nothing" in why):
-                    key = why.split(" by ")[-1].split("+0x")[0] + ": " + key
-                if "::" in key and "read of global " in key:
-                    key = re.sub(r".+read of global .*::(\w+).*", r"unset global member \1", key)
-                reasons[re.sub("0x[0-9a-f]+", "address", key)] += 1
+        for name in wanted:
+            places = p.variants(name)
+            choices = list(range(1, len(places)+1)) if len(places) > 1 else [None]
+            if len(choices) > 1:
+                choices.sort(key=lambda i: (places[i-1][0] not in p.leaves, -p.callers[places[i-1][0]], i))
+            rows, missing, causes = {}, [], set()
+            total, covered = len(choices), 0
+            for variant in choices:
+                prefix = f"#{variant}:" if variant else ""
+                try:
+                    batch, edges, reached = ask.ask(name, variant)
+                except FAULTS as e:
+                    why = str(e).split(" < ")[0].replace("\n", " ")
+                    print(f"%! {name}{prefix.rstrip(':')}\t{why}", file=out)
+                    missing.append(prefix+"entry")
+                    key = re.split(r" by | at |: | \(", why)[0]
+                    if " by " in why and ("access of " in why or "which nothing" in why):
+                        key = why.split(" by ")[-1].split("+0x")[0] + ": " + key
+                    if "::" in key and "read of global " in key:
+                        key = re.sub(r".+read of global .*::(\w+).*", r"unset global member \1", key)
+                    causes.add(re.sub("0x[0-9a-f]+", "address", key))
+                    continue
+                rows.update(batch)
+                total += len(edges)
+                covered += 1 + len(reached)
+                answered += 1
+                missing.extend(f"{prefix}{a-ask.start:x}>{b-ask.start:x}" for a,b in sorted(edges-reached))
+            reasons.update(sorted(causes))
+            if not rows:
                 continue
-            sheet(out, name, rows, edges, reached)
-            if edges - reached:
-                missing = " ".join(f"{a-ask.start:x}>{b-ask.start:x}" for a,b in sorted(edges-reached))
-                print(f"%? {name}\t{missing}", file=out)
+            sheet(out, name, rows, total, covered)
+            if missing:
+                print(f"%? {name}\t{' '.join(missing)}", file=out)
             count += 1
-            complete += reached == edges
+            complete += not missing
     took = time.monotonic()-start
-    print(f"{count} of {len(names)} names, {complete} covered every conditional edge, {len(known & names)} already asked. {took:.2f}s, {count*60/took:.0f} functions/minute")
+    print(f"{count} of {len(names)} names ({answered} signatures, {len(wanted)} names tried), {complete} covered every conditional edge, {len(known & names)} already asked. {took:.2f}s, {count*60/took:.0f} functions/minute")
     for cause, n in reasons.most_common(15):
         print(n, cause)
 

@@ -122,10 +122,10 @@ pub struct Wearer {
     pub tag: str
 }
 
-/// Whether it can be worn in inventory `bag`, and by this one: a saddle, a costume and an augment go only on what they name, and what names
-/// its wearers goes on them or on any survivor.
-/// @derived ShooterGameServer.pdb UPrimalItem::AllowEquipItem (0x007ab510) bAllowEquppingItem, MyItemType, bOnlyEquipWhenUnconscious, bEquipRequiresDLC_ScorchedEarth, EquippingRequiresEngrams, EquippingCosmeticRequiresUnlockedEmoteName, EquipRequiresExplicitOwnerClasses, EquipRequiresExplicitOwnerTags, UPrimalInventoryComponent bIgnoreDLCEquipRestrictions, bIgnoreEngramEquipRestrictions, bEquipmentMustRequireExplicitOwnerClass, bEquipmentForceIgnoreExplicitOwnerClass, bEquipmentPlayerForceRequireExplicitOwnerClass
-fn can_be_worn(c: ClassSettings, bag: ClassSettings, class: ClassSettings, who: Wearer) -> bool {
+/// Whether it can be worn, and by this one: a saddle, a costume and an augment go only on what they name, and what names
+/// its wearers goes on them or on any survivor. `bag` is the wearer's inventory.
+/// @derived ShooterGameServer.pdb UPrimalItem::AllowEquipItem (0x007ab510) bAllowEquppingItem, MyItemType, bOnlyEquipWhenUnconscious, bEquipRequiresDLC_ScorchedEarth, EquippingRequiresEngrams, EquippingCosmeticRequiresUnlockedEmoteName, EquipRequiresExplicitOwnerClasses, EquipRequiresExplicitOwnerTags
+fn can_be_worn(c: ClassSettings, class: ClassSettings, who: Wearer, bag: ClassSettings) -> bool {
     if c.on("bOnlyEquipWhenUnconscious") && who.awake { return false }
     if !who.survivor {
         // Only a survivor owns an expansion, learns an engram or unlocks an emote.
@@ -137,12 +137,9 @@ fn can_be_worn(c: ClassSettings, bag: ClassSettings, class: ClassSettings, who: 
     let kinds = c.list("EquipRequiresExplicitOwnerClasses")
     let tags = c.list("EquipRequiresExplicitOwnerTags")
     let place = c.text("MyEquipmentType")
-    let ignored = bag.on("bEquipmentForceIgnoreExplicitOwnerClass")
-    let fitted = bag.on("bEquipmentMustRequireExplicitOwnerClass") || place == "DinoSaddle" && c.text("WeaponTemplate").is_empty() || place == "Costume" || place == "Augment"
-    if !fitted { return kinds.is_empty() && tags.is_empty() || ignored || who.survivor && !bag.on("bEquipmentPlayerForceRequireExplicitOwnerClass") }
-    if class.is_listed(kinds) { return true }
-    for i in 0..tags.len() { if ascii_lower_str(tags[i].as_text()) == ascii_lower_str(who.tag) { return true } }
-    false
+    let fitted = place == "DinoSaddle" && c.text("WeaponTemplate").is_empty() || place == "Costume" || place == "Augment"
+    let named = class.is_listed(kinds) || for i in 0..tags.len() { if ascii_lower_str(tags[i].as_text()) == ascii_lower_str(who.tag) { break true } } else { false }
+    names_enough(bag, fitted, !kinds.is_empty() || !tags.is_empty(), named, who.survivor)
 }
 
 /// @derived ShooterGameServer.pdb UPrimalItem::AllowEquipItem (0x007ab510)

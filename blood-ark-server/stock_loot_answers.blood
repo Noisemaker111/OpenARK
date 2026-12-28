@@ -5,35 +5,32 @@ priv fn unrolled() -> (str, Vec<LootPick>) { ("", Vec.new<LootPick>()) }
 struct AskedLoot {
     subject: str = ""
     rules: LootRules = LootRules.new()
-    /// What an inventory that fills itself says of that, for the questions that change none of it.
-    own: LootRules = LootRules.new()
+    /// The rules of an inventory of the list, and the inventories a creature of the list can leave.
+    own: Option<CrateRules> = .None
+    bags: Option<DeathBags> = .None
     /// Later questions can ask for other items of the same crate.
     rolled: (str, Vec<LootPick>) = unrolled()
 }
 
 /// Everything a crate that holds one set or list puts in itself, and item `nth` of it, as `stock-answers/content_questions.py` lists its numbers.
 fn AskedContent.given(mut c: AskedContent, q: StockAnswer) -> Vec<f32> needs { std.sys.Fs } {
+    // An inventory of the list rolls its own sets, as many as its class says.
+    let own = answer_int(q.inputs[1]) == 0i64
     if c.loot.subject != q.subject {
         c.loot.subject = q.subject.clone()
         let s = read_class_settings(c.roots, q.subject)
-        c.loot.own = LootRules.new()
-        if s.value("ItemSet") is .Some(one) { c.loot.rules.sets = [read_set(one)].to_vec() } else if is_native_inventory(s.native) {
-            if read_crate_rules(c.roots, q.subject.clone()) is .Some(all) { c.loot.own = all.loot.clone() }
-            c.loot.rules.sets = c.loot.own.sets.clone()
-        } else { c.loot.rules.sets = read_sets(c.roots, s.list("ItemSets")) }
+        c.loot.own = if own { read_crate_rules(c.roots, q.subject.clone()) } else { .None }
+        if !own { c.loot.rules.sets = if s.value("ItemSet") is .Some(one) { [read_set(one)].to_vec() } else { read_sets(c.roots, s.list("ItemSets")) } }
     }
     let asked = "${q.subject} ${q.inputs[0]}"
-    if c.loot.rolled.0 != asked {
-        c.loot.rules.min_sets = (if q.inputs[1] == "own" { 0i64 } else { answer_int(q.inputs[1]) }).to_f32()
+    if own && c.loot.own.is_none() { return [std.f32.NAN; 11].to_vec() }
+    if c.loot.rolled.0 != asked && own && c.loot.own is .Some(rules) {
+        let dice = answer_int(q.inputs[0]).to_u64()
+        c.loot.rolled = (move asked, rules.loot.roll_between(answer_f32(q.inputs[2]), answer_f32(q.inputs[3]), mut dice))
+    } else if c.loot.rolled.0 != asked {
+        c.loot.rules.min_sets = answer_int(q.inputs[1]).to_f32()
         c.loot.rules.max_sets = c.loot.rules.min_sets
         c.loot.rules.sets_without_replacement = answer_int(q.inputs[0]) % 2i64 == 1i64
-        c.loot.rules.sets_power = 1.0f32
-        if q.inputs[1] == "own" {
-            c.loot.rules.min_sets = c.loot.own.min_sets
-            c.loot.rules.max_sets = c.loot.own.max_sets
-            c.loot.rules.sets_power = c.loot.own.sets_power
-            c.loot.rules.sets_without_replacement = c.loot.own.sets_without_replacement
-        }
         c.loot.rules.min_quality = answer_f32(q.inputs[2])
         c.loot.rules.max_quality = answer_f32(q.inputs[3])
         c.loot.rules.amount = answer_f32(q.inputs[4])
@@ -63,4 +60,19 @@ fn bought(o: TradeOption, q: StockAnswer) -> Vec<f32> {
         .TooDear => [have.to_f32(), 0.0f32, 0.0f32, 0.0f32]
         .NoneLeft => [have.to_f32(), 0.0f32, 0.0f32, 1.0f32]
     }
+}
+
+const DEATH_BAG: str = "APrimalDinoCharacter::PlayDying"
+
+/// Which inventory a creature that dies leaves, and how good what is in it may be (`stock-answers/inventory_questions.py`).
+fn AskedContent.left_behind(mut c: AskedContent, q: StockAnswer) -> Vec<f32> needs { std.sys.Fs } {
+    if c.loot.subject != q.subject || c.loot.bags.is_none() {
+        c.loot.subject = q.subject.clone()
+        c.loot.bags = .Some(read_death_bags(c.roots, q.subject))
+    }
+    let .Some(bags) = c.loot.bags else { return [std.f32.NAN; 4].to_vec() }
+    let dice = answer_int(q.inputs[0]).to_u64()
+    let .Some(at) = bags.pick(mut dice) else { return [0.0f32; 4].to_vec() }
+    let quality = bags.quality(answer_int(q.inputs[1]).to_u64().to_u32().to_u16())
+    [1.0f32, name_number(bags.templates[at]), quality, quality].to_vec()
 }

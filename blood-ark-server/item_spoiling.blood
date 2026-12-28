@@ -40,16 +40,10 @@ pub struct SpoilMultiplier {
     pub multiplier: f32
 }
 
-/// Whether the entry's class is one of the `line` an item descends in; `PrimalItem` itself is every item's.
+/// Whether the entry's class is the item's or one it descends from; `PrimalItem` itself is every item's.
 /// @derived UE4.5 UObjectBaseUtility::IsA, UStruct::IsChildOf
-fn SpoilMultiplier.covers(m: SpoilMultiplier, line: Vec<str>) -> bool { m.item_package == "primalitem" || line.contains(m.item_package) }
-
-/// How many times as long an item keeps: all the entries it falls under, together.
-/// @derived ShooterGameServer.pdb UPrimalInventoryComponent::GetSpoilingTimeMultiplier (0x00780bf0)
-fn all_that_cover(list: Vec<SpoilMultiplier>, line: Vec<str>) -> f32 {
-    let out = 1.0f32
-    for i in 0..list.len() { if list[i].covers(line) { out *= list[i].multiplier } }
-    out
+fn SpoilMultiplier.covers(m: SpoilMultiplier, item: SpoilRule) -> bool {
+    m.item_package == "primalitem" || item.ancestry.contains(m.item_package)
 }
 
 /// What one kind of container, creature or survivor does to the items it holds.
@@ -115,10 +109,16 @@ fn SpoilBook.salted(book: SpoilBook, inv: ActorInventory, profile: SpoilProfile)
     out
 }
 
-/// @derived ShooterGameServer.pdb UPrimalInventoryComponent::GetSpoilingTimeMultiplier (0x00780bf0)
+/// @derived ShooterGameServer.pdb UPrimalInventoryComponent::GetSpoilingTimeMultiplier (0x00780bf0): product of every matching entry
 pub fn SpoilBook.multiplier(book: SpoilBook, kind: u16, profile: SpoilProfile, active: bool) -> f32 {
-    if kind.to_u64() >= book.rules.len() || (profile.only_when_active && !active) { return 1.0f32 }
-    all_that_cover(profile.multipliers, book.rules[kind.to_u64()].ancestry)
+    let out = 1.0f32
+    if kind.to_u64() >= book.rules.len() || (profile.only_when_active && !active) { return out }
+    for i in 0..profile.multipliers.len() {
+        if profile.multipliers[i].covers(book.rules[kind.to_u64()]) {
+            out = out * profile.multipliers[i].multiplier
+        }
+    }
+    out
 }
 
 /// The stacks with a unit due to spoil at `now`, last held first, as they are gone through.

@@ -13,6 +13,10 @@ test "what only phones, headsets or developers see is left out, and says so" {
     assert(!left_out_reason("FRCPassPostProcessTonemapES2::Process", "FRCPassPostProcessTonemapES2").is_empty())
     assert(!left_out_reason("FRCPassPostProcessHMD::Process", "FRCPassPostProcessHMD").is_empty())
     assert(left_out_reason("FRCPassPostProcessTonemap::Process", "FRCPassPostProcessTonemap").is_empty())
+    assert(!left_out_reason("UParticleModuleColor::Serialize", "UParticleModuleColor").is_empty())
+    assert(left_out_reason("UParticleSystemComponent::Serialize", "UParticleSystemComponent").is_empty())
+    assert(left_out_reason("UDistributionVectorConstant::PostInitProperties", "UDistributionVectorConstant").is_empty())
+    assert(left_out_reason("UParticleModuleColor::Spawn", "UParticleModuleColor").is_empty())
 }
 
 test "the sky library's functions go by the names our code cites" {

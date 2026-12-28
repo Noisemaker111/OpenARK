@@ -50,11 +50,6 @@ fn kind_named(name: str) -> u16 {
     STRUCT_NONE
 }
 
-/// The stacks the inventory of a structure takes besides its own list.
-priv fn room_of(roots: ArkMapRoots, class_path: str) -> Option<i32> needs { std.sys.Fs } {
-    if read_bag_settings(roots, package_of_class_path(class_path)) is .Some(s) { .Some(s.whole("MaxInventoryItems")) } else { .None }
-}
-
 @tag("game-files")
 test "cooked snap points join floors, walls, doors, ramps, gates, hatches, triangles and stairs" {
     provide { std.sys.Host } {
@@ -132,7 +127,7 @@ priv fn check_stock_container_counts() needs { std.sys.Env, std.sys.Fs } {
     for (kind, slots) in [(STRUCT_CAMPFIRE, 3i32), (STRUCT_STORAGE_BOX, 15i32)] {
         let sw = StructureWorld.new()
         let spec = structure_spec(kind)
-        let capacity = room_of(roots, spec.blueprint_path)
+        let capacity = read_cooked_container_capacity(roots, spec.blueprint_path)
         assert capacity == .Some(slots)
         let blueprints = read_cooked_container_blueprints(roots, spec.blueprint_path)
         if kind == STRUCT_CAMPFIRE {
@@ -167,13 +162,13 @@ test "cooked fuel burners load the station recipe set and process different reso
         let pot = structure_spec(STRUCT_COOKING_POT).blueprint_path
         let pot_defaults = read_cooked_container_blueprints(roots, pot)
         assert pot_defaults.len() > 0u64
-        let pot_capacity = room_of(roots, pot)
+        let pot_capacity = read_cooked_container_capacity(roots, pot)
         assert pot_capacity == .Some(12i32)
         assert read_container_processor(roots, pot, recipes, 12i32, pot_defaults).is_some()
         let raw = [(STRUCT_CAMPFIRE, ITEM_RAW_PRIME_MEAT, 1u32, ITEM_COOKED_PRIME_MEAT), (STRUCT_FORGE, ITEM_METAL, 2u32, ITEM_METAL_INGOT)]
         for (kind, ingredient, qty, expected) in raw {
             let path = structure_spec(kind).blueprint_path
-            let capacity = room_of(roots, path) ?? 0i32
+            let capacity = read_cooked_container_capacity(roots, path) ?? 0i32
             let defaults = read_cooked_container_blueprints(roots, path)
             let .Some(spec) = read_container_processor(roots, path, recipes, capacity, defaults) else { assert false; return }
             let .Some(ri) = recipes.index_of(expected) else { assert false; return }

@@ -11,6 +11,8 @@ pub struct Registered {
     pub owner: str
     pub name: str
     pub flags: u32
+    /// The kind of value it gives, as the engine's property class for it, or nothing.
+    pub gives: str
 }
 
 /// What one source file says.
@@ -96,6 +98,15 @@ priv fn registered_flags(body: str) -> Option<u32> {
     .Some(number_at(flags, 0u64))
 }
 
+/// The property class a registration makes for what the function gives.
+/// @derived ShooterGameServer.pdb Z_Construct_UFunction_* L"ReturnValue"
+priv fn registered_answer(body: str) -> str {
+    let at = body.find("L\"ReturnValue\"") catch { NotFound => return "" }
+    let end = body.find_from("Property", at) catch { NotFound => return "" }
+    let from = body[at..end].clone().rfind("U") catch { NotFound => return "" }
+    body[at + from..end + "Property".len()].clone()
+}
+
 priv fn does_nothing(body: str) -> bool {
     let open = body.find("\n{") catch { NotFound => return false }
     body[open + 2u64..body.len()].trim().starts_with("return;\n}")
@@ -134,7 +145,7 @@ priv fn read_file(dir: str, run: FileRun, functions: Vec<StockFunction>) -> File
             if wide_text(body, 0u64) is .Some(named) && registered_flags(body) is .Some(flags) {
                 let (name, _) = named
                 let owner = registered_owner(f.name, name)
-                out.calls.push(Registered { owner: move owner, name: name.clone(), flags })
+                out.calls.push(Registered { owner: move owner, name: name.clone(), flags, gives: registered_answer(body) })
             }
         } else if f.name.ends_with("::GetLifetimeReplicatedProps") {
             let owner = f.owner()
@@ -146,7 +157,7 @@ priv fn read_file(dir: str, run: FileRun, functions: Vec<StockFunction>) -> File
                 let known = for k in 0..out.values.len() {
                     if out.values[k].name == name && out.values[k].owner == owner { break true }
                 } else { false }
-                if !known { out.values.push(Registered { owner: owner.clone(), name: name.clone(), flags: 0u32 }) }
+                if !known { out.values.push(Registered { owner: owner.clone(), name: name.clone(), flags: 0u32, gives: "" }) }
             }
         } else if does_nothing(body) {
             out.empty.push(f.name[0u64..f.name.len() - "_Implementation".len()].clone())
@@ -165,11 +176,11 @@ pub fn read_registrations(dir: str, functions: Vec<StockFunction>) -> FileFacts 
     for i in 0..found.len() {
         for k in 0..found[i].calls.len() {
             let c = found[i].calls[k]
-            out.calls.push(Registered { owner: c.owner.clone(), name: c.name.clone(), flags: c.flags })
+            out.calls.push(Registered { owner: c.owner.clone(), name: c.name.clone(), flags: c.flags, gives: c.gives.clone() })
         }
         for k in 0..found[i].values.len() {
             let v = found[i].values[k]
-            out.values.push(Registered { owner: v.owner.clone(), name: v.name.clone(), flags: 0u32 })
+            out.values.push(Registered { owner: v.owner.clone(), name: v.name.clone(), flags: 0u32, gives: "" })
         }
         for k in 0..found[i].empty.len() { out.empty.push(found[i].empty[k].clone()) }
     }

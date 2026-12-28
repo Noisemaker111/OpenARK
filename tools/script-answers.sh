@@ -58,6 +58,19 @@ if [ -n "$ask" ]; then
       echo 'regex:(?i)^ShooterGame[/\\]Binaries[/\\]Win64[/\\]ShooterGameServer\.(exe|pdb)$' >"$want"
       steam windows "$ARK_DIR"
     fi
+    # The Workshop mods our server runs, as it installs them, when a class of theirs is asked about.
+    if "$venv/bin/python" stock-answers/script_questions.py files "$one" "$of" "$part" >"$want" && grep -q '^ShooterGame/Content/Mods/' "$want"; then
+      mods=$ARK_CONTENT/Mods waits=""
+      mkdir -p "$mods"
+      for id in $(sed -nE 's/.*ARK_MODS:-([0-9 ]+)\}.*/\1/p' tools/runner-content.sh); do
+        [ ! -e "$mods/$id/mod.info" ] || continue
+        { for try in 1 2 3; do (cd "$cache/steam" && ./DepotDownloader -app 346110 -pubfile "$id" -dir "$cache/mod-$id") >"$cache/mod-$id.log" 2>&1 && break; done
+          bun tools/workshop-unpack.ts "$cache/mod-$id" "$mods" "$id" || { tail -5 "$cache/mod-$id.log"; exit 1; }
+          rm -rf "$cache/mod-$id" "$cache/mod-$id.log"; } &
+        waits="$waits $!"
+      done
+      for each in $waits; do wait "$each"; done
+    fi
     # A class's file names its parents and the classes its scripts speak of, so each round asks for what the last one named.
     : >"$want.before"
     while "$venv/bin/python" stock-answers/script_questions.py files "$one" "$of" "$part" >"$want" && grep -q . "$want" && ! cmp -s "$want" "$want.before"; do

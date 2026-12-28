@@ -332,7 +332,7 @@ fn ArkServer.dino_species_from(mut srv: ArkServer, roots: ArkMapRoots, class_nam
     while srv.dino_ai.len() <= slot { srv.dino_ai.push(.None) }
     while srv.species_spoil.len() <= slot { srv.species_spoil.push(SpoilProfile.none()) }
     while srv.loads.carriers.len() <= slot { srv.loads.carriers.push(Vec.new<SpoilMultiplier>()) }
-    srv.loads.carriers[slot] = srv.lighter_for(roots, package.clone())
+    srv.loads.carriers[slot] = read_item_multipliers(roots, package.clone(), WEIGHT_MULTIPLIERS)
     while srv.character_shapes.len() <= slot { srv.character_shapes.push(CharacterCollisionShape.native()) }
     srv.load_colour_names()
     srv.dino_rules[slot] = .Some(dino_rules)

@@ -5,6 +5,9 @@ namespace blood_ark_server
 /// The list of an inventory component that makes items lighter or heavier to it.
 /// @derived ShooterGameServer.pdb UPrimalInventoryComponent::GetItemWeightMultiplier (0x007951c0)
 const WEIGHT_MULTIPLIERS: str = "ItemClassWeightMultipliers"
+/// The one that makes them keep longer or shorter.
+/// @derived ShooterGameServer.pdb UPrimalInventoryComponent::GetSpoilingTimeMultiplier (0x00780bf0)
+const SPOIL_MULTIPLIERS: str = "ItemSpoilingTimeMultipliers"
 /// `UPrimalItem::BlueprintWeight` of a class that sets none.
 /// @derived ShooterGameServer.pdb UPrimalItem::UPrimalItem (0x007a4cb0)
 const BLUEPRINT_WEIGHT: f32 = 0.05f32
@@ -34,20 +37,11 @@ fn LoadBook.note_item(mut book: LoadBook, kind: u16, weighs_when_worn: bool, wei
 /// What a carrier with `list` makes of the weight of item `kind`: the first entry its class falls under.
 /// @derived ShooterGameServer.pdb UPrimalInventoryComponent::GetItemWeightMultiplier (0x007951c0)
 fn SpoilBook.lightens(book: SpoilBook, list: Vec<SpoilMultiplier>, kind: u16) -> f32 {
-    if list.is_empty() || kind.to_u64() >= book.rules.len() { 1.0f32 } else { first_that_covers(list, book.rules[kind.to_u64()].ancestry) }
-}
-
-/// @derived ShooterGameServer.pdb UPrimalInventoryComponent::GetItemWeightMultiplier (0x007951c0)
-fn first_that_covers(list: Vec<SpoilMultiplier>, line: Vec<str>) -> f32 {
-    for i in 0..list.len() { if list[i].covers(line) { return list[i].multiplier } }
+    if list.is_empty() || kind.to_u64() >= book.rules.len() { return 1.0f32 }
+    for i in 0..list.len() {
+        if list[i].covers(book.rules[kind.to_u64()]) { return list[i].multiplier }
+    }
     1.0f32
-}
-
-/// What a creature of the class in `package` makes lighter to itself.
-/// @derived ShooterGameServer.pdb UPrimalInventoryComponent::ItemClassWeightMultipliers of the inventory a tame is given
-fn ArkServer.lighter_for(mut srv: ArkServer, roots: ArkMapRoots, package: str) -> Vec<SpoilMultiplier> needs { std.sys.Fs } {
-    let at = srv.class_book.find_bag(roots, package)
-    item_multipliers(srv.class_book.classes[at], WEIGHT_MULTIPLIERS)
 }
 
 /// What `inv` weighs to whoever holds it at `at`.

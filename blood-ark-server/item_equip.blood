@@ -16,7 +16,7 @@ fn ArkServer.knows_how_to_equip(mut srv: ArkServer, ai: u64, s: ClassSettings) -
 }
 
 /// Whether an item goes on survivor or creature `owner` now.
-/// @derived ShooterGameServer.pdb UPrimalItem::AllowEquipItem (0x007ab510) bAllowEquppingItem, MyItemType, bIsRepairing, IsBroken, bOnlyEquipWhenUnconscious, EquippingRequiresEngrams, EquipRequiresExplicitOwnerClasses, EquipRequiresExplicitOwnerTags
+/// @derived ShooterGameServer.pdb UPrimalInventoryComponent::CanEquipItem (0x007543e0); ShooterGameServer.pdb UPrimalItem::AllowEquipItem (0x007ab510) bAllowEquppingItem, MyItemType, bIsRepairing, IsBroken, bOnlyEquipWhenUnconscious, EquippingRequiresEngrams, EquipRequiresExplicitOwnerClasses, EquipRequiresExplicitOwnerTags
 fn ArkServer.may_put_on(mut srv: ArkServer, owner: u64, it: InventoryItem) -> bool needs { std.sys.Fs } {
     if owner >= srv.inventories.len() || owner >= srv.gameplay.is_dead.len() { return false }
     let s = srv.item_settings(it.kind)
@@ -28,12 +28,12 @@ fn ArkServer.may_put_on(mut srv: ArkServer, owner: u64, it: InventoryItem) -> bo
     for j in 0..queue.len() { if queue[j].repair == .Some(it.id) { return false } }
     let who = Wearer { survivor, awake: srv.gameplay.unconscious[owner] == 0u8, tag: "" }
     let bag = srv.bag_settings(.Actor { i: owner })
-    let weapon = if s.text("WeaponTemplate").is_empty() { ClassSettings.known_by(Vec.new<str>()) } else { srv.settings_of(package_of_class_path(s.text("WeaponTemplate"))) }
-    if survivor { return wears(bag, s, weapon, ClassSettings.known_by(Vec.new<str>()), who) }
-    let .Some(found) = srv.dino_asset(srv.gameplay.species_id[owner]) else { return wears(bag, s, weapon, ClassSettings.known_by(Vec.new<str>()), who) }
+    if !has_a_place(bag, equipment_place(s), s.on("bPreventEquipOnTaxidermyBase")) { return false }
+    if survivor { return can_be_worn(s, ClassSettings.known_by(Vec.new<str>()), who, bag) }
+    let .Some(found) = srv.dino_asset(srv.gameplay.species_id[owner]) else { return can_be_worn(s, ClassSettings.known_by(Vec.new<str>()), who, bag) }
     let wearer = srv.settings_of(found.bp_package)
     who.tag = wearer.text("CustomTag")
-    wears(bag, s, weapon, wearer, who)
+    can_be_worn(s, wearer, who, bag)
 }
 
 /// Whether a weapon comes to survivor `ai`'s hand: it asks for its engrams too.

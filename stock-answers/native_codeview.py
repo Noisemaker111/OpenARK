@@ -1,0 +1,147 @@
+"""MSF 7 / CodeView procedure types for private PDB names with no public C++ signature."""
+from array import array
+from functools import lru_cache
+from mmap import ACCESS_READ, mmap
+from struct import unpack_from
+
+import ark_image as image
+from ark_image import Unanswered
+
+# CodeView's built-in types use the high byte for the pointer mode.
+BASIC = {
+    0x03: "void", 0x10: "signed char", 0x20: "unsigned char", 0x70: "char", 0x71: "wchar_t",
+    0x11: "short", 0x21: "unsigned short", 0x72: "short", 0x73: "unsigned short",
+    0x12: "long", 0x22: "unsigned long", 0x74: "int", 0x75: "unsigned int",
+    0x13: "__int64", 0x23: "unsigned __int64", 0x76: "__int64", 0x77: "unsigned __int64",
+    0x30: "bool", 0x40: "float", 0x41: "double",
+}
+
+
+def streams(data):
+    if not data[:32].startswith(b"Microsoft C/C++ MSF 7.00"):
+        raise Unanswered("not an MSF 7 symbol file")
+    block, _, _, size, _, directory = unpack_from("<6I", data, 32)
+
+    def pages(n):
+        return (n+block-1)//block if n != 0xffffffff else 0
+
+    def read(table, at, length):
+        ids = unpack_from(f"<{pages(length)}I", table, at)
+        return b"".join(data[i*block:(i+1)*block] for i in ids)[:length]
+
+    root = read(data, directory*block, size)
+    count, = unpack_from("<I", root)
+    lengths = unpack_from(f"<{count}I", root, 4)
+    starts = [4+4*count]
+    for length in lengths:
+        starts.append(starts[-1]+4*pages(length))
+    return lambda i: read(root, starts[i], lengths[i])
+
+
+def procedures(stream, sections):
+    """DBI module records point to private S_LPROC32 and S_GPROC32 symbols."""
+    dbi = stream(3)
+    end = 64 + unpack_from("<I", dbi, 24)[0]
+    pos = 64
+    while pos < end:
+        index, length = unpack_from("<HI", dbi, pos+34)
+        # Fixed module header, module name, object name, four-byte alignment.
+        pos = (dbi.index(0, dbi.index(0, pos+64)+1)+4) & ~3
+        if index == 0xffff or length <= 4:
+            continue
+        data = stream(index)
+        at = 4
+        while at < length:
+            size, kind = unpack_from("<HH", data, at)
+            after = at+2+size
+            if kind in (0x110f, 0x1110):
+                tid, offset, section = unpack_from("<IIH", data, at+28)
+                if 1 <= section <= len(sections):
+                    name = data[at+39:after].split(b"\0", 1)[0].decode(errors="replace")
+                    yield sections[section-1][1]+offset, name.replace(" ", "_"), tid
+            at = after
+
+
+def decode(data):
+    """Index TPI once. Resolve only the records actually used by a procedure."""
+    _, at, low, high, length = unpack_from("<5I", data)
+    end = at+length
+    offsets = array("I", [0])*low
+    while at < end:
+        offsets.append(at)
+        at += 2 + unpack_from("<H", data, at)[0]
+    if len(offsets) != high or at != end:
+        raise Unanswered("inconsistent PDB type directory")
+
+    def record(tid):
+        if not low <= tid < high:
+            raise Unanswered(f"unknown CodeView type {tid:#x}")
+        at = offsets[tid]
+        return at, unpack_from("<H", data, at+2)[0]
+
+    @lru_cache(maxsize=65536)
+    def spelling(tid):
+        if tid < low:
+            if tid == 0:
+                raise Unanswered("variadic procedure")
+            if tid & 255 not in BASIC or tid >> 8 not in (0, 6):
+                raise Unanswered(f"unsupported CodeView primitive {tid:#x}")
+            return BASIC[tid & 255] + (" *" if tid >> 8 else "")
+        at, leaf = record(tid)
+        if leaf == 0x1001:  # LF_MODIFIER
+            return spelling(unpack_from("<I", data, at+4)[0])
+        if leaf == 0x1002:  # LF_POINTER
+            base, attributes = unpack_from("<II", data, at+4)
+            mode = (attributes >> 5) & 7
+            if mode not in (0, 1, 4) or attributes & 31 != 12:
+                raise Unanswered("non-x64 pointer or pointer to member")
+            return spelling(base) + (" *" if not mode else " &")
+        if leaf in (0x1504, 0x1505, 0x1506, 0x1507):  # class, structure, union, enum
+            start = at + (16 if leaf == 0x1507 else 12 if leaf == 0x1506 else 20)
+            if leaf != 0x1507:
+                size, = unpack_from("<H", data, start)
+                start += 2
+                if size >= 0x8000:
+                    skip = {0x8002: 2, 0x8004: 4, 0x800a: 8}.get(size)
+                    if not skip:
+                        raise Unanswered("unknown CodeView object size")
+                    start += skip
+            name = data[start:data.index(0, start)].decode(errors="replace")
+            return ("enum " if leaf == 0x1507 else "") + name
+        raise Unanswered(f"unsupported CodeView type record {leaf:#x}")
+
+    def procedure(tid):
+        at, leaf = record(tid)
+        if leaf == 0x1009:  # LF_MFUNCTION
+            result, cls, this, cc, flags, count, args = unpack_from("<IIIBBHI", data, at+4)
+            owner = spelling(cls) if this else ""
+        elif leaf == 0x1008:  # LF_PROCEDURE
+            result, cc, flags, count, args = unpack_from("<IBBHI", data, at+4)
+            owner = ""
+        else:
+            raise Unanswered(f"unknown CodeView procedure {leaf:#x}")
+        if cc != 0:
+            raise Unanswered(f"unsupported CodeView calling convention {cc}")
+        arg_at, kind = record(args)
+        if kind != 0x1201 or unpack_from("<I", data, arg_at+4)[0] != count:
+            raise Unanswered("variadic or incomplete argument list")
+        params = tuple(spelling(i) for i in unpack_from(f"<{count}I", data, arg_at+8))
+        return bool(owner), spelling(result), params, owner, bool(flags & 2)
+    return procedure
+
+
+def signatures(ark):
+    """Names may be overloaded and addresses may be folded. Require both to agree."""
+    with image.PROGRAM.with_suffix(".pdb").open("rb") as f, mmap(f.fileno(), 0, access=ACCESS_READ) as data:
+        stream = streams(data)
+        procedure = decode(stream(2))
+        out, types = {}, {}
+        for r, name, tid in procedures(stream, ark.sections):
+            if tid not in types:
+                try:
+                    types[tid] = procedure(tid)
+                except Unanswered as error:
+                    types[tid] = str(error)
+            if out.setdefault((r, name), types[tid]) != types[tid]:
+                out[r, name] = "ambiguous CodeView procedure"
+        return out
