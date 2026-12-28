@@ -16,8 +16,7 @@ concurrency:
   group: build-${{ github.ref }}
   cancel-in-progress: false # a newer merge's build waits, and holds this one's work too
 jobs:
-  plan: # seconds when nothing that ships has changed
-    if: github.event_name != 'workflow_run' || github.event.workflow_run.conclusion == 'success'
+  plan: # seconds when nothing that ships has changed. Never skipped: a skipped run would take the place of one that waits
     runs-on: ubuntu-24.04
     timeout-minutes: 5
     outputs:
