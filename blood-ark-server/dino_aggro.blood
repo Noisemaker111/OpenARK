@@ -42,6 +42,9 @@ pub const ATTACK_NOT_MALE: u32 = 8192
 /// @derived ShooterGameServer.pdb APrimalDinoCharacter::GetWiegthedAttack
 pub const ATTACK_SPARES_WILD: u32 = 16384
 /// `bAttackStopsRotation`.
+/// Its attack state is not used in flight.
+/// @derived ShooterGameServer.pdb UPrimalAIStateDinoMeleeState::CanUseState bCanAttackWhileFlying
+pub const ATTACK_NOT_FLYING: u32 = 131072u32
 pub const ATTACK_HOLDS_FACING: u32 = 65536
 
 /// Cooked `AttackStateTypeClass` families the server runs beside the plain swing.
@@ -362,6 +365,7 @@ pub fn read_ai_attacks(roots: ArkMapRoots, body: Vec<ChainLink>) -> ([AttackSpec
             else if name == "bHighQualityAttack" && on { a.flags = a.flags | ATTACK_SPARES_SLEEPERS }
             else if name == "bHighQualityAttackOnlyPlayerOrTamed" && on { a.flags = a.flags | ATTACK_SPARES_WILD }
         }
+        if has_state && !(read_cooked_class_bool(roots, state_class.clone(), "bCanAttackWhileFlying") ?? true) { a.flags = a.flags | ATTACK_NOT_FLYING }
         a.weighted = weights_listed > 0u64 && weights_listed == a.anims.to_u64()
         if a.special == SPECIAL_NONE && has_state && throws_projectiles(roots, body, a.slot, state_class) { a.special = SPECIAL_SPRAY }
         if null_damage_type && a.special == SPECIAL_NONE {
@@ -421,7 +425,7 @@ pub fn choose_attack(ai: DinoAi, ready_in: [f32; 8], scene: AttackScene, roll: f
         if (scene.tamed && (a.flags & ATTACK_SKIP_TAMED) != 0u32) || (!scene.tamed && (a.flags & ATTACK_SKIP_UNTAMED) != 0u32) { continue }
         if !scene.at_player && (a.flags & ATTACK_PLAYERS_ONLY) != 0u32 { continue }
         let swims = scene.mode == MODE_SWIMMING
-        if (scene.mode != MODE_WALKING && (a.flags & ATTACK_NEEDS_WALKING) != 0u32) || (!swims && (a.flags & ATTACK_NEEDS_SWIMMING) != 0u32) || (swims && (a.flags & ATTACK_NOT_SWIMMING) != 0u32) { continue }
+        if (scene.mode != MODE_WALKING && (a.flags & ATTACK_NEEDS_WALKING) != 0u32) || (!swims && (a.flags & ATTACK_NEEDS_SWIMMING) != 0u32) || (swims && (a.flags & ATTACK_NOT_SWIMMING) != 0u32) || (scene.mode == MODE_FLYING && (a.flags & ATTACK_NOT_FLYING) != 0u32) { continue }
         if !scene.at_wild && (a.flags & ATTACK_WILD_PREY_ONLY) != 0u32 { continue }
         if (scene.female && (a.flags & ATTACK_NOT_FEMALE) != 0u32) || (!scene.female && (a.flags & ATTACK_NOT_MALE) != 0u32) { continue }
         if scene.at_sleeper && (a.flags & ATTACK_SPARES_SLEEPERS) != 0u32 { continue }
