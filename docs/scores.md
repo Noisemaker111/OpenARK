@@ -36,7 +36,7 @@ The scorer is built from the checkout, from `truth/openark-server/` and the crat
 All of that and `truth/` is locked in `door.json`: it changes only in a pull request of its own, titled `Scorer change`, which the queue plays and nobody has to sign.
 The recorder also keeps recordings no builder is shown: `bun truth/record.ts held` says how many of those match and nothing else.
 `openark-server-truth show <stock.jsonl> [<net-layout.txt>]` (built into `OpenARK-accept/truth/bin/`) prints a recording in full, one message a line
-In a T3 box run `bash tools/server-box.sh` instead, with the same arguments: the first run fetches the recordings and the game files (`boxReads` in `package.json` lets it read the recordings), and it holds itself to the memory the box has.
+In a T3 box run `bash tools/server-box.sh` instead, with the same arguments: the first run fetches the recordings and the game files, and one after the recordings changed only what is missing or different (`boxReads` in `package.json` lets it read the recordings), and it holds itself to the memory the box has.
 
 ## Everything the real server does
 
