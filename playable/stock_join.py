@@ -115,7 +115,7 @@ def client_call(world, name, params):
     return ['call', name, *args]
 
 
-def capture_client_calls(world, calls, decode):
+def capture_client_calls(world, calls, decode, extra=()):
     a = world.ark
 
     def process(a):
@@ -123,7 +123,7 @@ def capture_client_calls(world, calls, decode):
         name = next((key for key, ptr in a.functions.items() if ptr == fn), None)
         if name is None:
             name = a.name_of_index[a.u32(fn + a.layouts.field('UFunction', 'Name')[0])]
-        if name.startswith('Client'):
+        if name.startswith('Client') or name in extra:
             calls.append((obj, decode(world, name, params)))
             return
         return _event(a)

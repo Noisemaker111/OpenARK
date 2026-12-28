@@ -3,11 +3,11 @@ namespace blood_ark_server
 
 /// How much of a step stays between a body and what it met.
 /// @derived ShooterGameServer.pdb UPrimitiveComponent::MoveComponentImpl PullBackHit
-priv const PULL_BACK: f32 = 0.02f32
+const PULL_BACK: f32 = 0.02f32
 
 /// The way of a wall in the plane one walks in.
 /// @derived ShooterGameServer.pdb UCharacterMovementComponent::SlideAlongSurface (0x024bbeb0)
-priv fn upright(normal: Vec3) -> Vec3 {
+fn upright(normal: Vec3) -> Vec3 {
     let flat = normal.x * normal.x + normal.y * normal.y
     if flat < 1.0e-8f32 { return Vec3.zero() }
     let by = 1.0f32 / std.f32.sqrt(flat)
@@ -15,7 +15,7 @@ priv fn upright(normal: Vec3) -> Vec3 {
 }
 
 /// @derived ShooterGameServer.pdb UMovementComponent::ComputeSlideVector
-priv fn along(step: Vec3, wall: Vec3) -> Vec3 { step.sub(wall.scale(step.dot(wall))) }
+fn along(step: Vec3, wall: Vec3) -> Vec3 { step.sub(wall.scale(step.dot(wall))) }
 
 /// What stops a body on its way; a wall it already leaves or runs beside does not.
 /// @derived ShooterGameServer.pdb UPrimitiveComponent::MoveComponentImpl bStartPenetrating

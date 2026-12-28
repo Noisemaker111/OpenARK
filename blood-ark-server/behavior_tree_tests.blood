@@ -102,6 +102,7 @@ test "a wait takes its time, a cooldown keeps a child out and a service ticks at
     let cool = node(.Cooldown, "cool")
     cool.value = 10.0f32
     let look = node(.Service, "look")
+    look.ticks = true
     look.value = 1.0f32
     let wait = node(.Wait, "wait")
     wait.value = 0.5f32
@@ -112,10 +113,10 @@ test "a wait takes its time, a cooldown keeps a child out and a service ticks at
     steps(mut run, tree, mut host, 1u32, 0.25f32)
     // The root is over, so the next search starts again, and the cooldown sends it on to the wait.
     steps(mut run, tree, mut host, 2u32, 0.25f32)
-    assert(host.log == ["once", "tick look"])
+    assert(host.log == ["tick look", "once", "tick look"])
     assert(run.task(tree) == .Some(2u64))
     steps(mut run, tree, mut host, 8u32, 0.25f32)
-    assert(host.log == ["once", "tick look", "tick look", "tick look"])
+    assert(host.log == ["tick look", "once", "tick look", "tick look", "tick look", "tick look"])
 }
 
 test "a parallel runs beside its task while the task lasts, and stops with it" {

@@ -1,0 +1,118 @@
+/// A round spent, a reload asked for, and where a thrown thing would land, as ARK's own functions have it.
+namespace blood_ark_bpvm
+
+fn has_round_answer(lower: str) -> bool {
+    match lower { "useammo" | "consumeammoitem" | "serverstartreload" | "traceprojectilearc" => true, _ => false }
+}
+
+fn call_round_answer(mut host: ArkNativeHost, target: Option<ObjectId>, lower: str, mut args: Vec<Value>) -> Option<Option<Value>> {
+    if lower == "traceprojectilearc" { return .Some(.Some(.Bool(host.follow_arc(mut args)))) }
+    let id = target ?? return .None
+    if !host.is_a(id, "ShooterWeapon") { return .None }
+    match lower {
+        // The server is asked, as for any reload.
+        // @derived ShooterGame.pdb AShooterWeapon::ServerStartReload, ServerStartReload_Implementation StartReload
+        "serverstartreload" => host.asked.push(AskedOfServer { what: "Reload", who: id })
+        "consumeammoitem" => host.take_from_bag(id, arg_at(args, 0).as_i32())
+        _ => {
+            // What this grenade spends it takes out of its fuse as well.
+            if host.is_a(id, "PrimalWeaponUncookGrenade") { return .None }
+            host.spend_rounds(id, arg_at(args, 0).as_i32())
+        }
+    }
+    .Some(.None)
+}
+
+/// @derived ShooterGame.pdb AShooterWeapon::UseAmmo bUseAmmoServerOnly, bConsumeAmmoOnUseAmmo, bUseAmmoSupportsAdjustedAmmoPerShot, bClientTriggersHandleFiring
+priv fn ArkNativeHost.spend_rounds(mut host: ArkNativeHost, id: ObjectId, asked: i32) {
+    let none: Vec<Value> = []
+    let free = host.call_native(.Some(id), .Some("ShooterWeapon"), "HasInfiniteAmmo", mut none) catch { _ => .None }
+    if (free ?? .Bool(false)).as_bool() || host.held_flag(id, "bUseAmmoServerOnly") && host.held(id, "Role").as_u8() != 3u8 { return }
+    let clip = host.held(id, "CurrentAmmoInClip").as_i32()
+    if host.held_flag(id, "bConsumeAmmoOnUseAmmo") && clip < 1i32 { clip = 1i32 }
+    let adjusts = host.held_flag(id, "bUseAmmoSupportsAdjustedAmmoPerShot")
+    let least = if asked < 1i32 { 1i32 } else { asked }
+    let takes = if adjusts { asked } else if least <= clip { least } else { clip }
+    clip -= if adjusts { 1i32 } else { takes }
+    if host.held(id, "CurrentAmmoInClip").as_i32() != clip { host.keep(id, "CurrentAmmoInClip", .Int(clip)) }
+    let mine = !host.held_flag(id, "bClientTriggersHandleFiring")
+    if host.held(id, "AssociatedPrimalItem").as_object() is .Some(item) && (mine || (host.try_native(id, "IsLocallyOwned", []) ?? .Bool(false)).as_bool()) {
+        host.keep(item, "WeaponClipAmmo", .Int(clip))
+        host.keep(item, "UploadEarliestValidTime", .Double(host.world_time_seconds()))
+    }
+    if host.held_flag(id, "bConsumeAmmoOnUseAmmo") {
+        let given: Vec<Value> = [.Int(takes)]
+        let _ = host.call_native(.Some(id), .Some("ShooterWeapon"), "ConsumeAmmoItem", mut given) catch { _ => return }
+    }
+    if mine {
+        let given: Vec<Value> = [.Bool(false), .Bool(false), .Bool(false)]
+        let _ = host.call_native(.Some(id), .Some("Actor"), "ForceNetUpdate", mut given) catch { _ => return }
+    }
+}
+
+/// The rounds come out of the holder's bag, or a mission's; nothing for one whom nothing tires, or on a mission that gives them freely.
+/// @derived ShooterGame.pdb AShooterWeapon::ConsumeAmmoItem bDontActuallyConsumeItemAmmo, bInfiniteStats, bMissionWeaponsHaveInfiniteAmmo, WeaponAmmoItemTemplate
+priv fn ArkNativeHost.take_from_bag(mut host: ArkNativeHost, id: ObjectId, many: i32) {
+    if host.held(id, "Role").as_u8() != 3u8 || host.held_flag(id, "bDontActuallyConsumeItemAmmo") { return }
+    if host.held(id, "Instigator").as_object() is .Some(who) && host.held(who, "MyCharacterStatusComponent").as_object() is .Some(status) && host.held_flag(status, "bInfiniteStats") { return }
+    let mission = host.held(id, "AssociatedMission").as_object()
+    if mission is .Some(m) && host.held_flag(m, "bMissionWeaponsHaveInfiniteAmmo") { return }
+    let bag: Option<ObjectId> = match mission {
+        .Some(m) => host.held(m, "MissionInventory").as_object()
+        .None => match host.held(id, "MyPawn").as_object() { .Some(pawn) => host.held(pawn, "MyInventoryComponent").as_object(), .None => .None }
+    }
+    if bag is .Some(b) { let _ = host.try_native(b, "BPIncrementItemTemplateQuantity", [host.held(id, "WeaponAmmoItemTemplate"), .Int(-many), .Bool(true), .Bool(false)]) }
+}
+
+/// Follows a throw step by step until it strikes something or has gone as far as asked.
+/// @derived ShooterGame.pdb UVictoryCore::TraceProjectileArc
+priv fn ArkNativeHost.follow_arc(mut host: ArkNativeHost, mut args: Vec<Value>) -> bool {
+    while args.len() < 13u64 { args.push(.None) }
+    let (ctx, arc) = (args[0].clone(), args[1].clone())
+    let far = args[6].as_f32()
+    let step = if args[8].as_f32() < 0.001f32 { 0.001f32 } else { args[8].as_f32() }
+    let start = arc.get_struct_field("StartLocation").as_vector()
+    let ahead = rotate_vector_by_rotator(arc.get_struct_field("StartDirection").as_vector(), arc.get_struct_field("WorldRotation").as_rotator())
+    let end = plus(start, ahead, far)
+    args[2] = empty_hit_result_value()
+    args[3] = .Vector(end)
+    args[4] = .Float(0.0f32)
+    args[5] = .Vector(if start.z <= end.z { end } else { start })
+    let peak: Vec<Value> = [ctx.clone(), arc.clone()]
+    let top = host.call_native(.None, .Some("VictoryCore"), "GetProjectileArcPeakTime", mut peak) catch { _ => return false }
+    args[5] = .Vector(host.on_arc(ctx, arc, (top ?? .Float(0.0f32)).as_f32()))
+    let (gone, t, from) = (0.0f32, 0.0f32, start)
+    while gone <= far {
+        let to = host.on_arc(ctx, arc, t)
+        let line: Vec<Value> = [ctx.clone(), .Vector(from), .Vector(to), args[9].clone(), .Bool(true), args[7].clone(), .Byte(0u8), .None, .Bool(false)]
+        let struck = host.call_native(.None, .Some("KismetSystemLibrary"), if args[10].as_bool() { "LineTraceSingleForObjects" } else { "LineTraceSingle_NEW" }, mut line) catch { _ => return false }
+        let long = minus(to, from).len()
+        if (struck ?? .Bool(false)).as_bool() {
+            let at = line[7].get_struct_field("ImpactPoint").as_vector()
+            args[2] = line[7].clone()
+            args[3] = .Vector(at)
+            args[4] = .Float((t - step) + minus(at, from).len() / long * step)
+            return true
+        }
+        if far < gone + long {
+            let share = f32_min_val((far - gone) / long, 1.0f32)
+            args[3] = .Vector(plus(from, minus(to, from), share))
+            args[4] = .Float((t - step) + share * step)
+            return false
+        }
+        gone += long
+        from = to
+        t += step
+        // One that neither moves nor falls gets nowhere.
+        if long == 0.0f32 && t > step * 2.0f32 { break }
+    }
+    args[4] = .Float(t)
+    false
+}
+
+/// @derived ShooterGame.pdb UVictoryCore::EvalProjectileArc
+priv fn ArkNativeHost.on_arc(mut host: ArkNativeHost, ctx: Value, arc: Value, t: f32) -> Vec3 {
+    let given: Vec<Value> = [ctx.clone(), arc.clone(), .Float(t)]
+    let at = host.call_native(.None, .Some("VictoryCore"), "EvalProjectileArc", mut given) catch { _ => return Vec3.zero() }
+    (at ?? .Vector(Vec3.zero())).as_vector()
+}
