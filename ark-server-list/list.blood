@@ -184,7 +184,8 @@ pub struct Tally {
 
 pub fn state_of(e: Entry, ours: OurCode, exact: Set<str>) -> State {
     if !(ours.place(e) is .Some(_)) { return .Missing }
-    if e.kind == "value" || e.kind == "setting" { return .Present }
+    if e.kind == "value" { return .Present }
+    if e.kind == "setting" { return if exact.contains(e.key) { .Exact } else { .Present } }
     if exact.contains(e.key) || exact.contains("${e.key}_Implementation") { .Exact } else { .Present }
 }
 

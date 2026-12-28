@@ -72,6 +72,8 @@ pub fn ArkServer.load_creature_swaps(mut srv: ArkServer) needs { std.sys.Fs } {
     let roots = srv.dino_registry.roots.clone()
     if roots.content_root.is_empty() { return }
     srv.swaps.map_rows.clear()
+    // Without the map's own settings nothing says which groups of engrams it has: none is held back.
+    srv.engrams.map_groups = 0i32
     srv.swaps.global_rows.clear()
     let map = srv.a2s_state.map_name.clone()
     let opened: Option<Vec<u8>> = try { .Some(std.sys.Fs.read("${roots.content_root}/Maps/TheIslandSubMaps/$map.umap")?) } catch { std.sys.IoError { .. } => .None }
@@ -81,6 +83,7 @@ pub fn ArkServer.load_creature_swaps(mut srv: ArkServer) needs { std.sys.Fs } {
                 if pkg.class_of(pkg.exports[i]) != "PrimalWorldSettings" { continue }
                 let .Some(props) = cooked_export_props(pkg, raw.view_of(), i) else { continue }
                 push_swap_rows(pkg, prop_named(pkg, props, "NPCRandomSpawnClassWeights"), mut srv.swaps.map_rows)
+                srv.engrams.map_groups = match prop_named(pkg, props, "ValidEngramGroupsBitMask") { .Some(v) => cooked_i32(v) ?? NATIVE_ENGRAM_GROUPS, .None => NATIVE_ENGRAM_GROUPS }
             }
         }
     }
@@ -192,7 +195,7 @@ priv fn CreatureSwaps.drawn(s: CreatureSwaps, rows: Vec<SwapRow>, species: u16, 
         if season is .Some(now) { if rows[r].event != "None" && rows[r].event != now { continue } }
         let from = ascii_lower_str(rows[r].from)
         if line[0] != from && (rows[r].exact || !line.contains(from)) { continue }
-        let .Some(pick) = weighted(rows[r].weights, roll) else { return .Some(species) }
+        let .Some(pick) = weighted_place(rows[r].weights, roll) else { return .Some(species) }
         return rows[r].species[pick]
     }
     .Some(species)

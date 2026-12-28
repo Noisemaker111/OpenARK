@@ -332,6 +332,9 @@ priv fn compare_every(answers: str, lists: str, wanted: str) -> u64 needs { std.
         let package = package_of_class_path(item_spec(k).blueprint_path)
         if !package.is_empty() && !kinds.contains(package) { kinds.insert(package, k) }
     }
+    let by_value = std.bytes.Bytes.new()
+    by_value.push_str("subject\tvalue\tfunction\tsame\tdiffer\tnot_asked\n")
+    let content = AskedContent.open()
     let files = std.sys.Fs.list(answers)?
     for f in 0..files.len() {
         if !files[f].name.ends_with(".tsv") { continue }
@@ -352,24 +355,30 @@ priv fn compare_every(answers: str, lists: str, wanted: str) -> u64 needs { std.
                 if lines[i].starts_with("@ ") && fact.len() == 2u64 { facts.insert(fact[0].replace("@ ", ""), fact[1].clone()) }
             }
             let asked = 0u64
+            let of_content = asks_of_content(function)
             for i in 0..lines.len() {
+                if of_content && content.roots.content_root.is_empty() { break }
                 let cells = lines[i].split("\t")
                 if cells.len() != 4u64 || cells[0] != function { continue }
                 let q = StockAnswer { function: cells[0].clone(), subject: cells[1].clone(), inputs: cells[2].split(" "), outputs: cells[3].split(" ") }
-                let .Some(ours) = answer_like_ark(function, q, kinds, facts) else { break }
+                let answered: Option<Vec<f32>> = if of_content { .Some(content.answer(function, q)) } else { answer_like_ark(function, q, kinds, facts) }
+                let .Some(ours) = answered else { break }
                 sheet.compare(q, inputs, ours)
                 asked += 1u64
             }
             let list = std.path.join(lists, "${function.replace("::", ".")}.tsv")
             std.sys.write_text(list, std.text.join(sheet.lines, "\n"))?
             std.sys.Stdio.write_out(sheet.report(asked, list))?
+            if of_content && asked == 0u64 { std.sys.Stdio.write_out(std.bytes.of_str("  it needs the cooked files: bash tools/stock-answers.sh files\n").view_of())? }
             sheet.verdict(asked, lines, mut verdicts, mut by_subject)
+            sheet.values(lines, mut by_value)
             done += 1u64
         }
     }
     if wanted.is_empty() {
         std.sys.write_text(std.path.join(std.path.parent(answers) catch { NotFound { .. } => "." }, "verdicts.tsv"), verdicts.to_str()?)?
         std.sys.write_text(std.path.join(std.path.parent(answers) catch { NotFound { .. } => "." }, "verdicts-by-subject.tsv"), by_subject.to_str()?)?
+        std.sys.write_text(std.path.join(std.path.parent(answers) catch { NotFound { .. } => "." }, "verdicts-by-value.tsv"), by_value.to_str()?)?
     }
     done
 }
@@ -399,6 +408,19 @@ priv fn AnswerSheet.verdict(s: AnswerSheet, asked: u64, lines: Vec<str>, mut ver
     }
     left_out.for_each { subject, n => if !s.subjects.contains(subject) { by_subject.push_str("$subject\t${s.function}\t0\t0\t$n\n") } }
     s.subjects.for_each { subject, n => by_subject.push_str("$subject\t${s.function}\t${n.0}\t${n.1}\t${left_out.lookup(subject) ?? 0u64}\n") }
+}
+
+/// For each value of a thing that ARK's function read while it answered, how those answers compare.
+priv fn AnswerSheet.values(s: AnswerSheet, lines: Vec<str>, mut out: std.bytes.Bytes) {
+    let left_out: Set<str> = Set.new()
+    for i in 0..lines.len() { if lines[i].starts_with("! ") { let _ = left_out.insert(lines[i].split("\t")[0].replace("! ", "")) } }
+    for i in 0..lines.len() {
+        let cells = lines[i].split("\t")
+        if cells.len() != 3u64 || cells[0] != "& ${s.function}" || cells[2].is_empty() { continue }
+        let (same, differ) = s.subjects.lookup(cells[1]) ?? (0u64, 0u64)
+        let values = cells[2].split(" ")
+        for v in 0..values.len() { out.push_str("${cells[1]}\t${values[v]}\t${s.function}\t$same\t$differ\t${if left_out.contains(cells[1]) { 1u64 } else { 0u64 }}\n") }
+    }
 }
 
 priv fn AnswerSheet.report(s: AnswerSheet, asked: u64, list: str) -> str {

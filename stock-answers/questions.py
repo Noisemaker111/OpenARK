@@ -2,6 +2,10 @@
 
 from collections import Counter
 
+from contextlib import contextmanager
+
+import unicorn as U
+
 from ark_image import Unanswered, bits
 from world import STATUS
 
@@ -82,6 +86,23 @@ class Rows:
         text = lambda v: hexed(v) if isinstance(v, float) else str(v)
         line = "\t".join((function, subject, " ".join(map(text, inputs)), " ".join(map(text, outputs))))
         self.answers.append(((self.subject, len(self.answers)), line))
+
+    @contextmanager
+    def reading(self, function, subject, obj, kind, marks=()):
+        """Notes which of a thing's own values ARK's code reads in the questions asked inside: `& <function> <subject> <values>`.
+        Yes-or-no values share a byte, so a read does not say which was meant: `marks` names those the function tests."""
+        read = set()
+        hook = self.a.uc.hook_add(U.UC_HOOK_MEM_READ, lambda uc, access, address, size, value, _: read.add(address - obj), begin=obj, end=obj + self.a.layouts.size(kind) - 1)
+        try:
+            yield
+        finally:
+            self.a.uc.hook_del(hook)
+        names = []
+        for name, (at, size, _, bits, _) in self.a.layouts.of(kind)[1].items():
+            if (not bits or name in marks) and any(at <= k < at + size for k in read):
+                names.append(name)
+        names.sort()
+        self.answers.append(((self.subject, len(self.answers)), f"& {function}\t{subject}\t{' '.join(names)}"))
 
     def _left_out(self, e, part=""):
         why = part + str(e).split(" < ")[0]
