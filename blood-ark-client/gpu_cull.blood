@@ -120,7 +120,7 @@ pub fn gc_build_ortho_light_vp(cx: f32, cy: f32, cz: f32, sx: f32, sy: f32, sz: 
 
 /// Fraction of the shadow distance covered by the cascades before `index`.
 /// @derived FDirectionalLightSceneProxy::ComputeAccumulatedScale (ShooterGame.pdb)
-priv fn gc_accumulated_scale(exponent: f32, index: u32, count: u32) -> f32 {
+fn gc_accumulated_scale(exponent: f32, index: u32, count: u32) -> f32 {
     let step = 1.0f32; let total = 0.0f32; let before = 0.0f32
     for i in 0u32..count {
         if i < index { before += step }
