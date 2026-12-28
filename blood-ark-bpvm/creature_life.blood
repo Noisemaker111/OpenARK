@@ -79,6 +79,7 @@ pub fn ArkNativeHost.creature_moves_anew(mut host: ArkNativeHost, who: ObjectId,
 /// @runs APrimalCharacter::BPTriggerStasisEvent APrimalDinoCharacter::BPUnstasis
 pub fn ArkNativeHost.creature_rests(mut host: ArkNativeHost, who: ObjectId, rests: bool) {
     let _ = if rests { host.raise_if(who, "bTriggerBPStasis", "BPTriggerStasisEvent", []) } else { host.raise_if(who, "bTriggerBPUnstasis", "BPUnstasis", []) }
+    host.buffs_rest(who, rests)
 }
 
 /// @derived ShooterGameServer.pdb APrimalCharacter::SetDeath
