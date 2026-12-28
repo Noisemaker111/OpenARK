@@ -28,7 +28,8 @@ jobs:
       - uses: ./.github/actions/app-blood
       - name: Compile the app and run its tests
         working-directory: openark-blood-ui
-        run: blood test
+        shell: bash
+        run: blood pkg fetch && blood test
   # The client's own checks never build it for Windows, where players run it.
   client:
     if: inputs.client
