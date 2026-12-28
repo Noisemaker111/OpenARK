@@ -1612,6 +1612,7 @@ priv fn draw_mods_page(s: AppState, mut v: ui.View<Msg>) {
     let p_end = if p_start + MODS_PER_PAGE < total_m { p_start + MODS_PER_PAGE } else { total_m }
 
     v.col("mods_page", ui.Box { w: .Fill, h: .Fill, gap: sec_gap, style: pad }) { mut v =>
+        draw_mod_install_strip(s, mut v)
         // Interactive Selected Server Mod Sync & Queue Summary Bar
         let sync_col = if sync.required == 0u64 {
             c_cyan()
@@ -1877,7 +1878,7 @@ priv fn draw_mod_card(mut v: ui.View<Msg>, m: ModEntry, idx: u64, on_selected: b
                 v.text("sz", sz_suffix, st_mono(mut v, if wide { 13.0 } else { 11.5 }, if is_missing_req { c_amber() } else { c_ink2() }))
                 if wide {
                     let sync_note = if is_missing_req {
-                        "Subscribe in the Steam Workshop before joining"
+                        "Downloads when you join, or use Install Missing"
                     } else if m.installed && studio_found {
                         "Ready to join"
                     } else if m.installed {
