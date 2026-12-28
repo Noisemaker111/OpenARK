@@ -1,0 +1,16 @@
+name: release-proof
+on:
+  push:
+    branches: ["app/release-gate-proof"]
+permissions:
+  contents: read
+jobs:
+  gate:
+    runs-on: windows-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v5
+        with: { persist-credentials: false }
+      - uses: ./.github/actions/app-blood
+      - shell: pwsh
+        run: ./openark-blood-ui/package-release.ps1 -BuildDir "$env:RUNNER_TEMP\b" -ReleaseDir "$env:RUNNER_TEMP\r"
