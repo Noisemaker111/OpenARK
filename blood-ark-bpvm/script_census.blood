@@ -21,7 +21,7 @@ pub fn ScriptShelf.new(content: str) -> ScriptShelf needs { std.sys.Fs } {
 }
 
 /// @derived FPackageName::LongPackageNameToFilename
-priv fn ScriptShelf.file_of(s: ScriptShelf, package: str) -> Option<str> needs { std.sys.Fs } {
+fn ScriptShelf.file_of(s: ScriptShelf, package: str) -> Option<str> needs { std.sys.Fs } {
     if !package.starts_with("/Game/") { return .None }
     let rel = package[6u64..package.len()].clone()
     for end in ["uasset", "umap"] {

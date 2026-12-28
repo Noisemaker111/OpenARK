@@ -3,6 +3,7 @@ Writes `blood-ark-bpvm/struct_starts.blood`.
 
     python stock-answers/struct_starts.py
 """
+import json
 import pathlib
 import re
 import struct
@@ -45,7 +46,20 @@ class Starts:
         if decl.startswith(("int ", "unsigned int ")):
             return f".Int({struct.unpack('<i', raw)[0]}i32)"
         kind = decl.split(" ")[0]
-        if "*" in decl or element_type(decl) or not kind.startswith("F") or kind in ("FName", "FString") or not a.layouts.known(kind):
+        if kind == "FString":
+            data, n = struct.unpack("<Qi", raw[:12])
+            return f'.Str({json.dumps(a.wide(data), ensure_ascii=False)})' if n > 1 else None
+        if kind == "FName":
+            name = a.name_of_index.get(struct.unpack("<i", raw[:4])[0])
+            return f'.Name({json.dumps(name)})' if name and name != "None" else None
+        if of := element_type(decl):
+            data, n = struct.unpack("<Qi", raw[:12])
+            each = a.layouts.size(of) if a.layouts.known(of) else {"bool": 1, "int": 4, "float": 4, "double": 8, "FName": 8, "FString": 16}.get(of) or (1 if of.startswith("TEnumAsByte<") else 0)
+            if not 0 < n <= 64 or not each:
+                return None
+            nothing = {"bool": ".Bool(false)", "int": ".Int(0i32)", "float": ".Float(0.0f32)", "double": ".Double(0.0)"}.get(of, ".None")
+            return ".Array([" + ", ".join(self.value(f"{of} x", data + each * k, each, 0, 0) or nothing for k in range(n)) + "])"
+        if "*" in decl or not kind.startswith("F") or kind in ("FName", "FString") or not a.layouts.known(kind):
             return None
         if kind in OWN_FORM:
             if kind == "FTransform":
@@ -87,6 +101,8 @@ def main():
         except Exception as e:  # noqa: BLE001 - said below
             left[kind] = str(e)[:120]
         a.release(mark)
+    # These two our values hold in a form of their own: nothing turned is a turn all the same.
+    made["Transform"] = [("Rotation", ".Quat(Quat.identity())"), ("Scale3D", ".Vector(Vec3.one())")]
     arms = []
     for kind, own in sorted(made.items()):
         inside = "\n".join(f'            "{name.lower()}" => .Some({text})' for name, text in own)

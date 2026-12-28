@@ -50,7 +50,7 @@ pub fn has_actor_thunk(lower_name: str) -> bool {
         | "k2_setrelativerotation" | "setrelativescale3d" | "k2_setrelativescale3d"
         | "setrelativetransform" | "getrelativetransform" | "reregistercomponent"
         | "getoverlappingactors" | "getscaledcapsulehalfheight" | "getscaledcapsuleradius"
-        | "setsphereradius" | "setboxextent" | "setattenuationradius"
+        | "setsphereradius" | "setattenuationradius"
         | "setcollisionprofilename" | "ignoreactorwhenmoving" | "setxscale" | "setyscale"
         | "getnumsplinepoints" | "getsplinelength" | "getworldlocationatdistancealongspline"
         | "getworldlocationatsplinepoint" | "k2_attachto" | "attachtocomponent"
@@ -117,11 +117,15 @@ pub fn call_actor_thunk(
         }
         "k2_setactorlocation" | "setactorlocation" | "setworldlocation" | "k2_setworldlocation" => {
             let loc = arg_at(args, 0).as_vector()
-            if target is .Some(id) { host.set_actor_location(id, loc) }
-            .Some(.Bool(target.is_some()))
+            // Without a first part there is nothing to move.
+            // @derived ShooterGameServer.pdb AActor::SetActorLocation RootComponent
+            let .Some(id) = target else { return .Some(.Some(.Bool(false))) }
+            if !host.stands(id) { return .Some(.Some(.Bool(false))) }
+            host.set_actor_location(id, loc)
+            .Some(.Bool(true))
         }
         "k2_getactorrotation" | "getactorrotation" | "k2_getcomponentrotation" | "getworldrotation" => {
-            let rot = match target { .Some(id) => host.get_actor_rotation(id), .None => Rotator.zero() }
+            let rot = match target { .Some(id) => if host.stands(id) { host.get_actor_rotation(id) } else { Rotator.zero() }, .None => Rotator.zero() }
             .Some(.Rotator(rot))
         }
         "setactorrotation" | "k2_setactorrotation" | "setworldrotation" | "k2_setworldrotation" => {
@@ -504,8 +508,8 @@ pub fn call_actor_thunk(
             .Some(.Vector(match target { .Some(id) => host.get_actor_velocity(id), .None => Vec3.zero() }))
         }
         "receivebeginplay" | "receivetick" | "receivedestroyed" | "userconstructionscript"
-        | "enableinput" | "disableinput" | "reregistercomponent" | "setsphereradius"
-        | "setrelativetransform" | "setboxextent" | "setattenuationradius"
+        | "enableinput" | "disableinput" | "reregistercomponent"
+        | "setrelativetransform" | "setattenuationradius"
         | "setcollisionprofilename" | "ignoreactorwhenmoving" | "setxscale" | "setyscale"
         | "setaniminstanceclass" | "clientplaycamerashake" | "drawtexture" | "setmovementtether" => .None
         "setworldtransform" | "k2_setworldtransform" => {
@@ -754,7 +758,8 @@ pub fn call_actor_thunk(
         "getowningcomponent" | "getparent" => {
             .Some(.Object(match target { .Some(id) => host.get_owner(id), .None => .None }))
         }
-        "getcurvevalue" | "getanimassetplayertimefromend" => .Some(.Float(0.0f32))
+        "getanimassetplayertimefromend" => return match host.time_from_end(arg_at(args, 0).as_object(), arg_at(args, 1).as_f32(), false) { .Some(t) => .Some(.Some(.Float(t))), .None => .None }
+        "getcurvevalue" => .Some(.Float(0.0f32))
         "isplaying" => .Some(.Bool(false))
 
         // --- Headless UMG Widget thunks ---

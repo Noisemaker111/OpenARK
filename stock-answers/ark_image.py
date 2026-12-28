@@ -854,16 +854,19 @@ class Ark:
 
     # ---- calling -----------------------------------------------------------------------------------------------------
 
-    def call(self, target, *args, returns="int", observe=None, fresh_stack=False):
+    def call(self, target, *args, returns="int", observe=None, fresh_stack=False, rewind=None):
         """Runs one ARK function. An int argument is a number or address, a float is a C++ float. A handler may call one
         too, while the function it answers waits: that one's registers, stack and record of changes stay its own.
         With observe, copy the result out of the successful attempt and undo that attempt exactly like a retry.
-        Objects and globals the loader had to initialize before it stay loaded for the next case."""
+        Objects and globals the loader had to initialize before it stay loaded for the next case.
+        A serializer can rewind its external input cursor before each attempt."""
         if fresh_stack and self.running:
             raise ValueError("cannot replace a caller's stack")
         stack = bytes(STACK_SIZE) if fresh_stack else None
         address = target if isinstance(target, int) else BASE + self.rva(target)
         for _ in range(200):
+            if rewind is not None:
+                rewind()
             # A new top-level request must not inherit locals from earlier attempts or questions.
             if stack is not None:
                 self.uc.mem_write(STACK, stack)
@@ -891,6 +894,23 @@ class Ark:
                     for place, held in inner.items():
                         self.journal.setdefault(place, held)
         raise Unanswered(f"{target}: its globals never settle")
+
+    def stretch(self, name, begin, end, holds):
+        """Runs the part of ARK function `name` from `begin` up to `end`, for one whose other parts need a whole world. `holds` is
+        what its stack has there: place from the stack pointer to number. The part has to leave the stack as deep as it was."""
+        at = BASE + self.rva(name)
+        size = max(n for rva, n, *_ in self.by_name[name] if BASE + rva == at)
+        if not at <= begin < end < at + size:
+            raise Unanswered(f"{name} does not hold {begin:x} to {end:x}")
+        if self.running:
+            raise Unanswered(f"{name}: a part is asked from outside only")
+        label = f"{name} up to {end:x}"
+        if label not in self.handlers:
+            # Whatever it called may have used the place a return address would be in.
+            self._divert(end - BASE, label, lambda a: GoOn(TRAPS + TRAPS_SIZE - 16))
+        for place, value in holds.items():
+            self.uc.mem_write(STACK + STACK_SIZE - 0x10000 + place, struct.pack("<Q", value))
+        self.call(begin)
 
     def _initialise(self, e):
         """Runs the start-up code that sets a global, once. A constant without any is the zeros the file gives it, and so

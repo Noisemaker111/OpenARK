@@ -3,7 +3,6 @@ from functools import lru_cache
 
 from iced_x86 import Decoder, FlowControl
 from ark_image import BASE, TRAPS, XMM, X, Unanswered
-from native_program import signature
 from script_questions import quoted
 from ark_image import HEAP, HEAP_SIZE
 
@@ -62,9 +61,9 @@ class Calls:
             # The assertion text is game code. Only its location belongs in a report.
             raise Unanswered("ARK assertion in " + self.a.name_of(last[0]))
         try:
-            sig = signature(self.p.signatures.get(symbol, ""))
-        except Unanswered:
-            raise Unanswered("no call signature for " + name) from None
+            sig = self.p.prototype(address-BASE, name, symbol)
+        except Unanswered as error:
+            raise Unanswered(f"no call signature for {name}: {error}") from None
         args = self.arguments(sig)
         self.heard.append(">" + quoted(name) + "(" + ",".join(args) + ")")
 

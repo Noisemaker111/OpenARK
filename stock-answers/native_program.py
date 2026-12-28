@@ -11,6 +11,7 @@ from capstone import x86
 from iced_x86 import Decoder, FlowControl, OpKind
 
 import ark_image as image
+import native_codeview
 from ark_image import BASE, Unanswered
 
 
@@ -44,6 +45,8 @@ class Signature:
     member: bool
     result: str
     params: tuple
+    owner: str = ""
+    constructor: bool = False
 
 
 def signature(text):
@@ -104,6 +107,7 @@ class Program:
         self.signatures = image.cached("native-signatures", lambda: demangle(
             sorted({m for places in self.funcs.values() for _, _, m in places if m.startswith("?")})))
         self.callers, self.leaves = image.cached("native-graph", lambda: graph(ark))
+        self.private = image.cached("native-codeview", lambda: native_codeview.signatures(ark))
         self.diverted = {r for r, _ in ark.first_bytes.values()}
         self.md = capstone.Cs(capstone.CS_ARCH_X86, capstone.CS_MODE_64)
         self.md.detail = True
@@ -154,20 +158,37 @@ class Program:
     def order(self, name):
         return min(((r not in self.leaves, -self.callers[r], n, name) for r, n, _ in self.funcs.get(name, ())), default=(True, 0, 1 << 32, name))
 
-    def body(self, name):
-        places = self.funcs.get(name)
+    def variants(self, name):
+        """Stable one-based selectors within this build, independent of caller ranking."""
+        return sorted(set(self.funcs.get(name, ())))
+
+    def body(self, name, variant=None):
+        places = self.variants(name)
         if not places:
             raise Unanswered("no body in this image")
-        if len(places) > 1:
-            raise Unanswered(f"overloaded name ({len(places)} signatures)")
-        r, size, m = places[0]
+        if len(places) > 1 and variant is None:
+            raise Unanswered(f"specify one of {len(places)} signatures")
+        if variant is not None and not 1 <= variant <= len(places):
+            raise Unanswered(f"no signature #{variant}")
+        r, size, m = places[(variant or 1)-1]
         if r in self.diverted:
             raise Unanswered("entry handled by emulator")
         if not m:
             typed = self.typed.get((r, name.replace("___ptr64", "")), ())
             if len(typed) == 1:
                 m, = typed
-        return r, size, signature(self.signatures.get(m, ""))
+        return r, size, self.prototype(r, name, m)
+
+    def prototype(self, r, name, symbol):
+        try:
+            return signature(self.signatures.get(symbol, ""))
+        except Unanswered:
+            private = self.private.get((r, name.replace(" ", "_")))
+            if private is None:
+                raise
+            if isinstance(private, str):
+                raise Unanswered(private) from None
+            return Signature(*private)
 
     def explore(self, r, size):
         """Both edges of each conditional jump. Read integer thresholds and floating constants from this image."""
