@@ -349,7 +349,7 @@ fn ArkServer.ranged_hit(mut srv: ArkServer, ai: u64, victim: u64, p: u64, damage
         let total = damage * s.torpor_later
         srv.ranged.torpor.push(PendingTorpor { victim, attacker: ai, per_sec: total / s.torpor_secs, left: total })
     }
-    if srv.ranged.profiles[p].victim_buff is .Some(buff) && !hit.killed { srv.give_buff(victim, buff) }
+    if srv.ranged.profiles[p].victim_buff is .Some(buff) && !hit.killed { srv.give_buff(victim, buff, .Some(ai)) }
 }
 
 /// Shows whoever dealt a hit the marker for it: red, or yellow on their own side.

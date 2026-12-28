@@ -671,37 +671,12 @@ priv fn fast_count_active_buff_actors(host: ArkNativeHost, oid: u64) -> i64 {
             if host.is_valid_object(list[i]) { cnt += 1i64 }
         }
     }
-    if !host.owners.is_empty() {
-        let okeys = host.owners.keys_view()
-        for i in 0..okeys.len() {
-            let child_id = okeys[i]
-            if host.owners.lookup(child_id) is .Some(own) {
-                if own.id == oid {
-                    let cid = ObjectId { id: child_id }
-                    if host.is_valid_object(cid) && host.is_a(cid, "PrimalBuff") {
-                        let dup = match host.buff_actors.get_view(oid) {
-                            .Some(list) => for j in 0..list.len() {
-                                if list[j].id == child_id { break true }
-                            } else { false }
-                            .None => false
-                        }
-                        if !dup { cnt += 1i64 }
-                    }
-                }
-            }
-        }
-    }
     cnt
 }
 
 /// Zero-alloc `PrimalCharacter::HasBuff` matching `thunks_primal.blood` semantics exactly.
 priv fn fast_has_buff_impl(host: ArkNativeHost, oid: u64, cls_low: str, exact: bool) -> i64 {
     if cls_low.is_empty() { return 0i64 }
-    if !exact {
-        if host.buffs.get_view(oid) is .Some(bc) {
-            if bc.has_buff(cls_low) { return 1i64 }
-        }
-    }
     if host.buff_actors.get_view(oid) is .Some(list) {
         for i in 0..list.len() {
             let b = list[i]
@@ -715,28 +690,6 @@ priv fn fast_has_buff_impl(host: ArkNativeHost, oid: u64, cls_low: str, exact: b
                 host.is_a(b, cls_low)
             }
             if matched { return 1i64 }
-        }
-    }
-    if !host.owners.is_empty() {
-        let okeys = host.owners.keys_view()
-        for i in 0..okeys.len() {
-            let child_id = okeys[i]
-            if host.owners.lookup(child_id) is .Some(own) {
-                if own.id == oid {
-                    let cid = ObjectId { id: child_id }
-                    if host.is_valid_object(cid) && host.is_a(cid, "PrimalBuff") {
-                        let matched = if exact {
-                            match host.memory.objects.get_view(child_id) {
-                                .Some(bi) => eq_ignore_ascii_case(bi.class_name, cls_low)
-                                .None => false
-                            }
-                        } else {
-                            host.is_a(cid, cls_low)
-                        }
-                        if matched { return 1i64 }
-                    }
-                }
-            }
         }
     }
     0i64
@@ -2122,11 +2075,11 @@ pub fn host_world_state_fingerprint(host: ArkNativeHost) -> str {
         }
     }
 
-    let bkeys = host.buffs.keys_view()
+    let bkeys = host.buff_actors.keys_view()
     for i in 0..bkeys.len() {
         let bid = bkeys[i]
-        if host.buffs.get_view(bid) is .Some(bf) {
-            b.push_str("B(${bid}:${bf.active.len()});")
+        if host.buff_actors.get_view(bid) is .Some(bf) {
+            b.push_str("B(${bid}:${bf.len()});")
         }
     }
 
