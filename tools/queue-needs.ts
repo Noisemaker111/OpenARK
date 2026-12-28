@@ -88,6 +88,8 @@ function newest(dir: string): void {
     const tip = git("rev-parse", "FETCH_HEAD");
     if (git("rev-parse", "HEAD") === tip) return;
     git("checkout", "-q", "--detach", tip);
+    // Main may have come to need a package the machine was set up without.
+    Bun.spawnSync(["blood", "pkg", "fetch"], { cwd: dir, stdout: "ignore", stderr: "inherit" });
     const made = Bun.spawnSync(["bun", "-e", 'import { scorer, serverHere } from "./truth/score.ts"; scorer(); await serverHere()'], { cwd: dir, stdout: "inherit", stderr: "inherit" });
     console.log(`main at ${tip.slice(0, 9)}: its server and scorer ${made.exitCode === 0 ? "are built" : "do not build"}`);
     if (made.exitCode !== 0) return;
