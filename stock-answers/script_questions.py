@@ -415,12 +415,8 @@ class Asker:
             nodes = {m[1] for p in chain for of in self.b.of(p).variables.values() for v in of if (m := re.match(r"AnimGraphNode_(\w+?)_[0-9A-F]{32}$", v[0]))}
             self.say("carries", len(scripts), "|".join(chain[1:]), " ".join(sorted(nodes & MEETS_WORLD)) or "touches nothing")
         try:
-<<<<<<< HEAD
-            self.standing, self.others, self.made_of = [], {}, set(self.w.cooked.chain(package))
+            self.standing, self.others, self.made_of, self.sits_on = [], {}, set(chain), ""
             self.f.paths.clear()
-=======
-            self.standing, self.others, self.made_of, self.sits_on = [], {}, set(), ""
->>>>>>> scripts/starts-1
             if native == "ALevelScriptActor":
                 placed = self.place(package)
             made = self.w.thing(native, package)
@@ -965,15 +961,15 @@ def reason(e):
     return re.sub(r"0x[0-9a-f]{6,}", lambda m: m[0] if os.environ.get("PLAIN") else "an address", first.replace("\t", " "))[:220]
 
 
-def scripts_by_class(origin="ARK"):
-    """`{(package, C++ class): [script]}`, as `ark-server-list` lists them. A moving body's blueprint has nothing in place of the
+def scripts_by_class():
+    """`{(package, C++ class): [script]}`, as `ark-server-list` lists them, ARK's and the mods' alike. A moving body's blueprint has nothing in place of the
     scripts: all it carries is asked (`carried`)."""
     out, at = {}, None
     for line in LIST.read_text().splitlines():
         if line[0] == "@":
-            package, native, of = line[1:].split("\t")
-            at = out.setdefault((package, native), []) if of == origin else None
-        elif line[0] not in "#-" and at is not None:
+            package, native, _ = line[1:].split("\t")
+            at = out.setdefault((package, native), [])
+        elif line[0] not in "#-":
             at.append(line.split("\t")[0])
     moving = {re.sub(r" \(.*", "", line.split("\t")[1]) for line in SEEN.read_text().splitlines() if line.startswith("moving picture\t/") and "AnimBlueprintGeneratedClass" in line}
     return {**{of: scripts for of, scripts in out.items() if of[0] not in moving}, **{(package, ""): None for package in moving}}
