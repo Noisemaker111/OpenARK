@@ -14,6 +14,9 @@ pub struct OurCode {
     /// `Class::Event` (or `/Game/Package::Event`) a `@runs` line says our code starts, `mods ` before one it starts
     /// only for a mod's classes.
     pub runs: Set<str>
+    /// A behaviour tree node class a `@node` line says we run, with the ARK functions it names; `Blueprint` for
+    /// the Blueprint nodes.
+    pub nodes: Map<str, Vec<str>> = Map.new<str, Vec<str>>()
 }
 
 /// Test and trial files prove things; they are not the server.
@@ -52,6 +55,7 @@ priv fn read_ours(path: str, shown: str, mut ours: OurCode) needs { std.sys.Fs }
         if line.starts_with("//") {
             if line.contains("@derived") { cite(line, at, mut ours) }
             if line.contains("@runs ") { note_runs(line, mut ours) }
+            if line.contains("@node ") { note_node(line, mut ours) }
             continue
         }
         if line.contains("HANDLE_") && !line.contains("const ") { note_handles(line, at, mut ours) }
@@ -114,6 +118,19 @@ pub fn OurCode.filled(ours: OurCode, name: str) -> Option<str> {
 pub fn OurCode.reads(ours: OurCode, name: str) -> Option<str> {
     if ours.answers.lookup(name) is .Some(at) { return .Some(at.clone()) }
     ours.sends.lookup(name)
+}
+
+fn note_node(line: str, mut ours: OurCode) {
+    let words = line.split(" ")
+    let class = ""
+    let functions = Vec.new<str>()
+    let on = false
+    for i in 0..words.len() {
+        if words[i] == "@node" { on = true; continue }
+        if !on || words[i].is_empty() { continue }
+        if class.is_empty() { class = words[i].clone() } else { functions.push(words[i].clone()) }
+    }
+    if !class.is_empty() { ours.nodes.insert(move class, move functions) }
 }
 
 fn note_runs(line: str, mut ours: OurCode) {

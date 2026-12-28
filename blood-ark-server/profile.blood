@@ -1306,6 +1306,16 @@ pub fn ArkProfile.set_player_name(mut p: ArkProfile, name: str) fails { SaveErro
     p.container.objects[0].properties.replace_struct("MyData", md)?
 }
 
+/// @derived ShooterGameServer.pdb FPrimalPlayerCharacterConfigStruct bIsFemale, PlayerSpawnRegionIndex
+fn ArkProfile.set_creation(mut p: ArkProfile, female: bool, zone: i32) fails { SaveError } {
+    let .Some(md) = p.my_data() else { fail serr("missing survivor data") }
+    let .Some(config) = p.char_config() else { fail serr("missing character config") }
+    config.upsert(StrProperty.new_bool("bIsFemale", female))
+    config.upsert(StrProperty.new_i32("PlayerSpawnRegionIndex", zone))
+    md.replace_struct("MyPlayerCharacterConfig", config)?
+    p.container.objects[0].properties.replace_struct("MyData", md)?
+}
+
 /// Updates character XP, level, unlocked engrams, and one stat point in place.
 /// @derived ShooterGameServer.pdb UPrimalPlayerData::LoadFromFile (0x00870bd0)
 pub fn ArkProfile.update_progress(

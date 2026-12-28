@@ -1,0 +1,108 @@
+/// Turns the elements of a painted screen (`slate_paint.blood`) into what the graphics card draws, and says what the mouse can hit.
+namespace blood_ark_client
+
+/// Farther than any screen reaches, in pixels.
+/// @derived FSlateRHIRenderingPolicy::GetTexturePixelShader (ShooterGame.pdb)
+priv const UMG_UNCLIPPED: f32 = 1000000.0f32
+
+/// An upright box in pixels, and how far it is turned around its own first corner.
+/// @derived FSlateRenderTransform (ShooterGame.pdb)
+fn SlateGeo.upright(g: SlateGeo) -> (UmgRect, f32) {
+    let wide = std.f32.sqrt(g.m00 * g.m00 + g.m01 * g.m01)
+    let high = std.f32.sqrt(g.m10 * g.m10 + g.m11 * g.m11)
+    if g.m01 == 0.0f32 && g.m10 == 0.0f32 {
+        // One that is mirrored covers the same place from its other corner.
+        return (UmgRect { x: g.tx + std.f32.min(g.w * g.m00, 0.0f32), y: g.ty + std.f32.min(g.h * g.m11, 0.0f32), w: g.w * wide, h: g.h * high }, 0.0f32)
+    }
+    (UmgRect { x: g.tx, y: g.ty, w: g.w * wide, h: g.h * high }, std.f32.atan2(g.m01, g.m00) * 180.0f32 / std.f32.PI)
+}
+
+/// The upright box around all of an element.
+/// @derived FGeometry::GetRenderBoundingRect (ShooterGame.pdb)
+fn SlateGeo.around(g: SlateGeo) -> UmgRect {
+    let (r, angle) = g.upright()
+    if angle == 0.0f32 { r } else { umg_turned_bounds(r, angle, g.tx, g.ty) }
+}
+
+/// The canvas of an element that draws by itself, seen through `clip`. What turns it only moves its corner.
+/// @derived UCustomCanvasWidget::OnPaint (ShooterGame.pdb)
+fn SlateDrawn.canvas(d: SlateDrawn, clip: UmgRect) -> UmgCanvas {
+    let (r, _) = d.at.upright()
+    umg_canvas(UmgRect { x: d.at.tx, y: d.at.ty, w: r.w, h: r.h }, d.at.scale, clip, if d.at.w > 0.0f32 { r.w / d.at.w / d.at.scale } else { 1.0f32 })
+}
+
+fn SlateClip.rect(c: SlateClip) -> UmgRect { UmgRect { x: c.left, y: c.top, w: std.f32.max(c.right - c.left, 0.0f32), h: std.f32.max(c.bottom - c.top, 0.0f32) } }
+
+/// Draws a screen in `rect_in`, from the layer `base_z` up, at `ui_scale` pixels to a unit. `out_rects` gets the place of every
+/// element by its name in small letters and by its path, `out_hits` what can be clicked.
+/// @derived SWidget::Paint, FSlateElementBatcher::AddElements, FHittestGrid::InsertGeometry (ShooterGame.pdb)
+pub fn umg_layout_and_emit_with_hits(
+    doc: UmgDocument, node_id: u64, rect_in: UmgRect, inherited_tint: UmgColor, base_z: i32, ui_scale: f32, content_root: str,
+    mut bank: UmgAssetBank, mut quads: Vec<UmgDrawQuad>, mut out_rects: Map<str, UmgRect>, mut out_hits: Vec<UmgHitEntry>,
+) needs { std.sys.Fs } {
+    if node_id >= doc.nodes.len() || !doc.nodes[node_id].visibility.is_drawn() { return }
+    if bank.asked_text_size.is_none() {
+        for i in 0u64..doc.nodes.len() {
+            let n = doc.nodes[i]
+            if !slate_is_text(n.class_name) && !n.class_name.contains("Editable") { continue }
+            if n.class_name.contains("Editable") || !n.font.has_font_obj { bank.load_font_file(content_root, n.font.file) }
+            let key = umg_ascii_lower(n.font.font_path)
+            if bank.font_index.lookup(key) is .Some(_) { continue }
+            if bank.get_or_load_font(content_root, n.font.font_path) is .Some(fi) { bank.font_index.insert(key, fi) }
+        }
+    }
+    let p = slate_paint(doc, node_id, rect_in, rect_in, ui_scale, inherited_tint, 0i32, bank)
+    for i in 0u64..doc.nodes.len() {
+        let .Some(g) = p.places[i] else { continue }
+        let n = doc.nodes[i]
+        let place = g.around()
+        out_rects.insert(umg_ascii_lower(n.name), place)
+        if !n.scope_path.is_empty() { out_rects.insert(n.scope_path.clone(), place) }
+        let answers = if n.entry is .Some(e) { umg_entry_can_click(e, n.entry_live.is_some()) } else { true }
+        if !n.is_interactive || !answers || n.visibility != .Visible { continue }
+        let hit = place.intersect(p.clips[i].rect())
+        if hit.w <= 0.5f32 || hit.h <= 0.5f32 { continue }
+        out_hits.push(UmgHitEntry { node_id: i, name: n.name.clone(), scope_path: n.scope_path.clone(), action_tag: n.action_tag.clone(), z_order: base_z + p.layers[i], seq: out_hits.len(), rect: hit })
+    }
+    for i in 0u64..p.drawn.len() { doc.show(p.drawn[i], base_z + p.drawn[i].layer, content_root, mut bank, mut quads) }
+}
+
+/// @derived FSlateElementBatcher::AddBoxElement, FSlateElementBatcher::AddTextElement, FSlateElementBatcher::AddCustomElement (ShooterGame.pdb)
+fn UmgDocument.show(doc: UmgDocument, d: SlateDrawn, z: i32, content_root: str, mut bank: UmgAssetBank, mut quads: Vec<UmgDrawQuad>) needs { std.sys.Fs } {
+    let from = quads.len()
+    let (r, angle) = d.at.upright()
+    let everywhere = UmgRect.new(-UMG_UNCLIPPED, -UMG_UNCLIPPED, 2.0f32 * UMG_UNCLIPPED, 2.0f32 * UMG_UNCLIPPED)
+    let own = if d.unclipped { everywhere } else { d.clip.rect() }
+    // What is turned is cut once it stands where it belongs.
+    let clip = if angle == 0.0f32 { own } else { everywhere }
+    match d.kind {
+        .Box => {
+            if umg_is_panel_bg_material(d.brush) {
+                umg_emit_brush_quads_clipped(mut quads, z, r, d.brush, bank.white_tex_slot, 1.0f32, 1.0f32, d.at.scale, d.tint, clip)
+            } else if umg_resolve_brush_slot(mut bank, content_root, d.brush) is .Some((slot, tw, th)) {
+                umg_emit_brush_quads_clipped(mut quads, z, r, d.brush, slot, tw, th, d.at.scale, d.tint, clip)
+            }
+        }
+        .Text => {
+            let info = doc.nodes[d.node].font
+            if bank.font_index.lookup(umg_ascii_lower(info.font_path)) is .Some(fi) {
+                let f = bank.fonts[fi]
+                let scale = umg_compute_font_scale(f, info, if d.at.w > 0.0f32 { r.w / d.at.w } else { d.at.scale })
+                // A text of a font file is drawn with the cooked font its asset also names, in the middle of the file's line.
+                let down = if d.font.has_font_obj { 0.0f32 } else { (bank.file_font_height(info, d.at.scale) - f.native_line_height() * scale) * 0.5f32 }
+                umg_emit_text_quads_clipped(
+                    mut quads, z, UmgRect { x: r.x, y: r.y + down, w: r.w, h: r.h }, d.text, f, fi, bank, scale, d.tint,
+                    UmgTextStyleOpts { justify: .Left, center_vertically: false, wrapped_line_h: .None, line_height_pct: 1.0f32, has_shadow: false, shadow_off_x: 0.0f32, shadow_off_y: 0.0f32, shadow_color: d.tint },
+                    clip,
+                )
+            }
+        }
+        .Canvas => {
+            let n = doc.nodes[d.node]
+            let c = d.canvas(if angle == 0.0f32 { d.seen.rect() } else { everywhere })
+            umg_canvas_show(mut quads, z, c, umg_canvas_parts(n, c, d.tint, content_root, mut bank).view_of(), content_root, mut bank)
+            if n.class_name == "DataListEntryButton_PrimalItem" { umg_emit_primal_item_slot_overlay(n, r, z, d.at.scale, d.tint, content_root, mut bank, mut quads, clip.intersect(r)) }
+        }
+    }
+    if angle != 0.0f32 { umg_turn_quads(mut quads, from, angle, d.at.tx, d.at.ty, own) }
+}

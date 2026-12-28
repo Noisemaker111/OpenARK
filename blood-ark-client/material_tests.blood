@@ -1,0 +1,42 @@
+/// The rules by which a material's parameters are found, on small materials made here (the game's own are all compared with ARK's
+/// answers: `bash tools/client-answers.sh UMaterialInstance::GetScalarParameterValue`).
+namespace blood_ark_client
+
+priv fn mt_number(name: str, v: f32, mark: u8) -> WornParameter {
+    let guid = Vec.new<u8>()
+    if mark != 0u8 { guid = Vec.filled(16u64, mark) }
+    WornParameter { kind: WornKind.Scalar, name: name.clone(), value: WornValue { numbers: [v, 0.0f32, 0.0f32, 0.0f32], object: .None, page: 0i32 }, guid: move guid }
+}
+
+priv fn mt_picture(name: str, of: str) -> WornParameter {
+    let o: Option<UmgObjRef> = if of.is_empty() { .None } else { .Some(UmgObjRef { name: of.clone(), package: "/Game/$of", class_name: "Texture2D", export_idx: 0u64 }) }
+    WornParameter { kind: WornKind.Texture, name: name.clone(), value: WornValue { numbers: [0.0f32, 0.0f32, 0.0f32, 0.0f32], object: move o, page: 0i32 }, guid: Vec.new<u8>() }
+}
+
+priv fn mt_layer(own: Vec<WornParameter>) -> WornLayer { WornLayer { file: 0u64, export: 1u64, props: UmgProps.empty(), own: own.clone(), compiled: false } }
+
+priv fn mt_material(layers: Vec<WornLayer>, steps: Vec<WornStep>) -> WornMaterial {
+    WornMaterial { name: "M", shaders_of: 1u64, shaders_file: 0u64, layers: layers.clone(), master: WornMaster { props: UmgProps.empty(), own: Vec.new<UmgObjRef>(), steps: steps.clone() } }
+}
+
+priv fn mt_found(w: WornFiles, m: WornMaterial, name: str) -> f32 { if w.value(m, WornKind.Scalar, name) is .Some(v) { v.numbers[0u64] } else { -1.0f32 } }
+
+test "the nearest instance decides, and one without a texture leaves it to the next" {
+    let w = WornFiles.none("", false)
+    let m = mt_material([mt_layer([mt_picture("Skin", "")]), mt_layer([mt_picture("skin", "Near"), mt_number("Tile", 3.0f32, 0u8)])], [.One { p: mt_number("Tile", 1.0f32, 0u8) }])
+    let skin = w.value(m, WornKind.Texture, "SKIN")
+    assert(skin is .Some(_))
+    if skin is .Some(v) { if v.object is .Some(o) { assert(o.name == "Near") } else { assert(false) } }
+    assert(mt_found(w, m, "tile") == 3.0f32)
+    assert(w.value(m, WornKind.Vector, "tile") is .None)
+}
+
+test "of functions the last one's first counts, unless a node of the material's own follows" {
+    let w = WornFiles.none("", false)
+    w.functions.insert((1u64, 1u64), [mt_number("Tile", 5.0f32, 0u8), mt_number("Tile", 6.0f32, 0u8)])
+    w.functions.insert((1u64, 2u64), [mt_number("Tile", 7.0f32, 0u8), mt_number("Tile", 8.0f32, 0u8)])
+    let calls = mt_material([], [.Call { functions: [(1u64, 1u64), (1u64, 2u64)] }])
+    let after = mt_material([], [.Call { functions: [(1u64, 1u64), (1u64, 2u64)] }, .One { p: mt_number("Tile", 9.0f32, 0u8) }])
+    assert(mt_found(w, calls, "Tile") == 7.0f32)
+    assert(mt_found(w, after, "Tile") == 9.0f32)
+}

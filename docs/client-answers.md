@@ -98,6 +98,28 @@ bash tools/client-answers.sh FStaticMeshLODResources::Serialize      # the shape
 bash tools/client-answers.sh ask meshes                              # asks ARK again, under a minute
 ```
 
+## Materials
+
+Family `materials` asks ARK about every material of the game, from the material's own cooked file and the parents and functions it
+names (`bash tools/material-files.sh`: 242 MB from the free server, once; those copies say all a material says and leave out only
+its compiled shaders). ARK's own code makes the material, loads it (`UMaterial::PostLoad`, `UMaterialInstance::PostLoad`) and then
+says whose shaders draw it, answers all 60 questions `FMaterialResource` has (how it blends, is shaded, on what it is worn), the
+value of each of its parameters (numbers, colours, textures, fonts, switches, masks) and the textures its shaders count. Many
+values come as one sum over their names and bits, so a material is the same in all of it or it differs. It is asked as players have
+it: shader model 5, high quality, the usual surfaces. What the compiled shaders paint is not in it: the list has the shaders and
+the drawing as entries of their own. Ours is `material_worn.blood` (the parameters) and `material_rules.blood` (how it is drawn),
+the same code the land is drawn with. The functions, collections and parents the materials name are listed in
+`client-answers/material-parts.txt`; a file missing from it is named as not found by the comparison and by `ask`: add it there.
+
+```
+bash tools/client-answers.sh UMaterialInstance::GetScalarParameterValue   # every material, about 15 seconds after the build
+bash tools/client-answers.sh ask materials                                # asks ARK again: a minute or two at a time, and the same
+                                                                          # command goes on until it says how many it asked
+```
+
+ARK's function `UMaterial::GetScalarParameterValue` walks hundreds of nodes for one name, and hundreds of instances ask one master
+the same. So ARK's own answer of a master is kept for the next instance that asks it (`Materials.listen`).
+
 ## Animations
 
 `bash tools/animation-files.sh` reads what every sequence and montage of the game says into `~/.cache/openark/animations`
@@ -226,6 +248,22 @@ speakers to `X3DAudio1_7.dll`, a library of Microsoft's; `ask` fetches that and 
 The kinds no cue uses (`Switch`, `Mature`, `GroupControl`, `SoundClass`, `WaveParam`, `DialoguePlayer`) are not played: a
 mod's cue with one is an error with its name.
 
+## Calls and values on the wire
+
+Family `wire` asks all 792 calls between a client and its server and all 660 values the server keeps in step. Nobody lists
+one: `registry.py` runs ARK's own registration code, as the game does when it starts, and that makes every class with its
+calls, values and words. Each call then gets made-up words; ARK writes them, reads them back and says which number the call
+has. Each value arrives in a bunch and ARK puts it into an object.
+
+The client has one way in and out for all of them (`blood-ark-client/wire_values.blood`), and what each is made of in
+`wire_tables.blood`, which `client-answers/wire_tables.py` writes from the same registration. Send a call with
+`wire_send("AShooterPlayerController", "ServerCraftItem", [...])` and read one with `wire_hear`: never number or write one by
+hand. The same command writes `ark-client-list/wire.tsv`, and `blood run ark-client-list -- wire` puts that on the list.
+
+A call we send is exact when its number and its words are. A call we answer has a third part, what it does, which is a
+function of its own (`..._Implementation`) and is asked like any other. The values are compared and right, but stay "present"
+on the list while the client still reads those it uses in its own older way.
+
 ## What a verdict says
 
 `client-answers/verdicts.tsv` (not in git) has a line for each number of each function: how many answers are the same,
@@ -246,3 +284,21 @@ ends (`blood-ark-client/umg_text_flow.blood`). Where a line may break at all is 
 rule file of its own (`line.brk`), and so do we (`line_rules.blood`; a test asks it for every one of those texts). The words
 of Thai, Khmer, Lao, Burmese, Chinese and Japanese, which ARK finds in dictionaries, are not looked up yet.
 The room a screen keeps for such a text is still that of one long line.
+
+## Screens
+
+Family `screens` has ARK lay out and paint every screen it has cooked, whole, on a glass of 1920 by 1080 (`screen_questions.py`):
+the tree is made from the cooked file with ARK's own constructors, `SynchronizeProperties` and `RebuildWidget`, and
+`SWidget::Paint` of its first element writes down what it draws. One answer is one thing drawn: its layer, place, size, turn,
+clip, colour, picture and how that is cut, or its text, font and size; for an element that draws by itself, each picture on its
+canvas. Ours is `slate_paint.blood`, which the client shows its screens with (`slate_show.blood`). A cooked screen is exact when
+everything on it is the same. Nothing of the game itself is on them: a list is empty and a text is the asset's own.
+
+`tools/client-answers.sh SWidget::Paint` compares them in under a minute; the files come from the free server
+(`tools/screen-files.sh`). Painting them all again takes ARK's code an hour, one screen a few seconds:
+`python client-answers/screen_questions.py <out.jsonl> <part of a screen's name>`.
+
+Eight still differ. Five have texts in a font *file*, whose letters ARK's FreeType makes a pixel wider or narrower than the
+file says (`CookingUI`, `SteamInventoryPopupUI`, `SubtitlesUI`, `SponsoredModsUI`, `AdminManagement`); two have texts with
+colours or pictures inside (`TutorialUI`, `PauseMenu`); and of `ToolTipWidgetPrimalDinoExtended` we also draw the texts on its
+bars, which the answers do not hold.

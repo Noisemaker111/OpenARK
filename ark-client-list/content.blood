@@ -36,6 +36,11 @@ pub struct ContentPart {
 pub fn content_parts(key: str) -> Vec<ContentPart> {
     let played = ContentPart { name: "how it is played", by: ["FActiveSound::UpdateWaveInstances"] }
     let moments = ContentPart { name: "when its moments come", by: ["UAnimSequenceBase::TickAssetPlayerInstance", "FAnimMontageInstance::Advance"] }
+    // The kinds in a screen are its elements, and one of them can be called like a kind of another family.
+    if key.contains("WidgetBlueprintGeneratedClass") {
+        let shown = ContentPart { name: "where each thing on it is as it opens, how large, in what colour and with what text", by: ["SWidget::Paint"] }
+        return if key.contains("MovieScene") { [shown, ContentPart { name: "how its animations move it", by: [] }] } else { [shown] }
+    }
     if key.contains("SoundCue") { return [played] }
     if key.contains("SoundWave") { return [played, ContentPart { name: "the samples of its recording", by: [] }] }
     if key.contains("AnimSequence") { return [moments, ContentPart { name: "how its bones move", by: ["UAnimSequence::GetAnimationPose"] }] }
@@ -62,7 +67,18 @@ pub fn content_parts(key: str) -> Vec<ContentPart> {
             ContentPart { name: "its points and triangles, which only a player's copy has", by: ["FStaticMeshLODResources::Serialize"] },
         ]
     }
+    // What its compiled shaders paint is not a material's own: the list has the shaders and the drawing apart.
+    if key.contains("(Material") { return [ContentPart { name: "its parameters and textures, how it blends and is shaded, and whose shaders draw it", by: ["UMaterialInstance::GetScalarParameterValue"] }] }
     []
+}
+
+pub fn Entry.is_call(e: Entry) -> bool { e.family == "call it sends" || e.family == "call it answers" }
+
+/// All there is to compare about a call. When one is sent is up to the functions that send it, which are on the list themselves.
+pub fn call_parts(key: str, sent: bool) -> Vec<ContentPart> {
+    let number = ContentPart { name: "which number it has", by: ["FClassNetCacheMgr::GetClassNetCache"] }
+    if sent { return [number, ContentPart { name: "how it is written", by: ["FRepLayout::SendPropertiesForRPC"] }] }
+    [number, ContentPart { name: "how it is read", by: ["FRepLayout::ReceivePropertiesForRPC"] }, ContentPart { name: "what it does", by: ["${key}_Implementation", key.clone()] }]
 }
 
 /// Which functions' answers say something of each of ARK's files, from the text of `verdicts.tsv`: `!` before those that differ.

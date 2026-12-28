@@ -1,0 +1,70 @@
+namespace blood_ark_server
+
+// The server's code names none of these classes: each listens because its own cooked files bind a script to one of its parts.
+
+priv fn ArkServer.touch_ticks(mut srv: ArkServer, ticks: u64) needs { std.sys.Fs } {
+    for _ in 0..ticks { srv.tick_count += 1u64; srv.step_touches(); srv.run_creature_scripts(1.0f32 / 30.0f32); srv.step_script_buffs(1.0f32 / 30.0f32) }
+}
+
+@tag("game-files")
+test "touches: whoever stands in a spike wall is told to its scripts and hurt by them, until they step out" {
+    provide { std.sys.Host } {
+        let srv = lone_survivor("Spikes")
+        let class = "SpikeWall_Wood_C"
+        let (comes, goes) = ("BndEvt__DamageBox_K2Node_ComponentBoundEvent_249_ComponentBeginOverlapSignature__DelegateSignature", "BndEvt__DamageBox_K2Node_ComponentBoundEvent_256_ComponentEndOverlapSignature__DelegateSignature")
+        let si = srv.sets_down(class)
+        srv.structures.structures[si].z = srv.actors.pz[0]
+        srv.structures.structures[si].x = srv.actors.px[0] + 1000.0f32
+        srv.feel_with_structure(si)
+        srv.touch_ticks(TOUCH_EVERY)
+        assert srv.touches.all.len() == 1u64 && !srv.piece_ran(class, comes)
+        srv.structures.structures[si].x = srv.actors.px[0]
+        srv.touch_ticks(TOUCH_EVERY)
+        assert srv.piece_ran(class, comes) && !srv.piece_ran(class, goes)
+        // The wall's own SpikeDamage is 16, once on stepping in and once each SpikeDamageInterval of a second.
+        assert srv.actors.health[0] == srv.actors.max_health[0] - 16.0f32
+        srv.touch_ticks(64u64)
+        assert srv.actors.health[0] == srv.actors.max_health[0] - 48.0f32
+        srv.structures.structures[si].x = srv.actors.px[0] + 1000.0f32
+        srv.touch_ticks(TOUCH_EVERY)
+        assert srv.piece_ran(class, goes)
+        srv.touch_ticks(60u64)
+        let left = srv.actors.health[0]
+        srv.touch_ticks(60u64)
+        assert srv.actors.health[0] == left
+    }
+}
+
+@tag("game-files")
+test "touches: an actor a script puts in the world hears who comes to it" {
+    provide { std.sys.Host } {
+        let srv = lone_survivor("Chest")
+        let class = "ExplorerChest_Base_C"
+        let comes = "BndEvt__TriggerSphere_K2Node_ComponentBoundEvent_133_ComponentBeginOverlapSignature__DelegateSignature"
+        let roots = srv.dino_registry.roots.clone()
+        let rt = srv.script_runtime()
+        rt.load_with_needs(roots, "/Game/PrimalEarth/CoreBlueprints/ExplorerChest/ExplorerChest_Base") catch { BpRuntimeError { .. } => { assert false; return } }
+        // Its trigger is a ball of 32 at two and a half times its size, 72 above its foot.
+        let far = rt.spawn_bp_actor(class, Vec3.new(srv.actors.px[0] + 200.0f32, srv.actors.py[0], srv.actors.pz[0]), .None)
+        assert rt.host.begin_life(far)
+        srv.creature_scripts.rt = .Some(move rt)
+        srv.touch_ticks(TOUCH_EVERY)
+        assert srv.touches.all.len() == 1u64 && !srv.piece_ran(class, comes)
+        srv.actors.px[0] += 110.0f32
+        srv.touch_ticks(TOUCH_EVERY)
+        assert srv.piece_ran(class, comes)
+    }
+}
+
+@tag("game-files")
+test "touches: a buff's scripts hear who comes near its wearer" {
+    provide { std.sys.Host } {
+        let srv = lone_survivor("Fever")
+        let .Some(buff) = srv.buff_of_class("/Game/PrimalEarth/CoreBlueprints/Buffs/Buff_SwampFever") else { assert false; return }
+        srv.give_buff(0u64, buff, .None)
+        let comes = "BndEvt__TriggerSphere_K2Node_ComponentBoundEvent_6_ComponentBeginOverlapSignature__DelegateSignature"
+        assert !srv.piece_ran("Buff_SwampFever_C", comes)
+        srv.touch_ticks(TOUCH_EVERY)
+        assert srv.piece_ran("Buff_SwampFever_C", comes)
+    }
+}

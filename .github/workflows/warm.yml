@@ -3,9 +3,8 @@ name: warm
 # source only: no game file, recording or secret comes near it. Not a check: nobody waits for it
 # and nothing reads its result.
 on:
-  push:
-    branches: [main]
-  workflow_dispatch: # the queue starts it after a merge: its merges start no push run, and a workflow_run may save no cache
+  schedule: # never per merge: a pull request's checks need the machines more
+    - cron: "51 * * * *"
 permissions:
   contents: read
 concurrency:
@@ -26,24 +25,41 @@ jobs:
         run: |
           git ls-files -sz | perl -0ne 'chomp; utime hex $1, hex $1, $2 if /^\d+ (\w{7})\w* 0\t(.*)/s'
       - id: kept
-        uses: actions/cache@v4
+        uses: actions/cache/restore@v4
         with:
           path: |
             ~/.cache/blood
             .blood
-          # Made from nothing each time: in a state carried on through many merges Blood stops keeping what it checked.
           key: blood-for-${{ hashFiles('.github/workflows/warm.yml', 'workspace.blood', 'package.lock', 'blood-ark-core/**', 'blood-ark-bpvm/**', 'blood-ark-server/**', 'openark-blood-studio/**', 'openark-mod-check/**', 'blood/cli/**') }}
+          restore-keys: blood-for-
       - if: steps.kept.outputs.cache-hit != 'true'
-        name: Blood
+        id: blood
+        name: Blood, once a check's first build with what is kept has become slow
         run: |
           command -v ld.lld || sudo ln -s "$(ls /usr/bin/ld.lld-* | tail -1)" /usr/local/bin/ld.lld
           curl -fsSL --retry 6 --retry-all-errors https://raw.githubusercontent.com/anomalyco/blood/v0.0.19/tools/install/install.sh -o "$RUNNER_TEMP/blood.sh"
           sh "$RUNNER_TEMP/blood.sh" --version 0.0.19
           export PATH="$HOME/.blood/bin:$PATH"
           blood pkg fetch
-          blood test --skip-tag game-files $(grep -o '"[^"]*"' workspace.blood | tr -d '"' | grep -vx blood-ark-client) # as checks.yml
-          (cd blood-ark-server && blood build --dev -o "$RUNNER_TEMP/server") # checks.yml builds it as well
+          # From here as checks.yml does: in its own folder Blood keeps what it knows there, and .blood here holds nothing of it.
+          server() { blood build --dev blood-ark-server -o "$RUNNER_TEMP/server"; }
+          server
+          echo "The first build with what is kept: $SECONDS s" | tee -a "$GITHUB_STEP_SUMMARY"
+          [ $SECONDS -gt 25 ] || exit 0
+          # Made from nothing each time: in a state carried on through many merges Blood stops keeping what it checked.
+          rm -rf .blood ~/.cache/blood
+          blood pkg fetch
+          blood test --skip-tag game-files $(grep -o '"[^"]*"' workspace.blood | tr -d '"' | grep -vx blood-ark-client)
+          server
           rm -rf ~/.cache/blood/objs # a second copy of what .blood holds
+          echo made=true >>"$GITHUB_OUTPUT"
+      - if: steps.blood.outputs.made
+        uses: actions/cache/save@v4
+        with:
+          path: |
+            ~/.cache/blood
+            .blood
+          key: ${{ steps.kept.outputs.cache-primary-key }}
       - id: server
         uses: actions/cache/restore@v4
         with:

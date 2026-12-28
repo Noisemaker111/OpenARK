@@ -1,11 +1,15 @@
-/// ARK's own interpreter against ours: `stock-answers/answers/targets.tsv` holds what ARK's `GetTargetingDesire` returned with
-/// each creature's own `BPGetTargetingDesire` run inside it, for thirteen targets a creature.
+/// ARK's own interpreter against ours: `targets.tsv` and `angry_targets.tsv` of `stock-answers/answers` hold what ARK's
+/// `GetTargetingDesire` returned with each creature's own `BPGetTargetingDesire` run inside it, calm and angry at its target.
 namespace blood_ark_server
+
+priv fn answers_of(name: str) -> str needs { std.sys.Fs } {
+    std.sys.Fs.read_text("stock-answers/answers/$name.tsv") catch { _ => std.sys.Fs.read_text("../stock-answers/answers/$name.tsv") catch { _ => "" } }
+}
 
 @tag("game-files")
 test "a creature's targeting script answers in our interpreter what it answers in ARK's" {
     provide { std.sys.Host } {
-        let text = std.sys.Fs.read_text("stock-answers/answers/targets.tsv") catch { _ => std.sys.Fs.read_text("../stock-answers/answers/targets.tsv") catch { _ => { assert false; return } } }
+        let text = "${answers_of("targets")}\n${answers_of("angry_targets")}"
         let srv = ArkServer.new("Answers", "TheIsland", 7777u16, spawn_dino_herd(1u64))
         srv.load_cooked_content("")
         let roots = srv.dino_registry.roots.clone()
@@ -56,13 +60,19 @@ test "a creature's targeting script answers in our interpreter what it answers i
             srv.tick_count += 1u64
             let .Some(rt) = std.mem.take(mut srv.creature_scripts.rt) else { assert false; return }
             rt.host.world_time = 1000.0
-            let native = target_desire((allowed || srv.gameplay.ai[i].hunts == std.u64.MAX) && who != "itself", away, srv.gameplay.ai[i].traits, traits_of(srv.actors, srv.gameplay, j), j == 0u64, false)
+            let hunter_now = srv.gameplay.ai[i].traits
+            let anger = if q.len() > 28u64 { answer_f32(q[27]) } else { 0.0f32 }
+            if q.len() > 28u64 { hunter_now.weighs_anger = answer_f32(q[28]) != 0.0f32 }
+            srv.gameplay.aggro[i] = AggroList.empty()
+            if anger > 0.0f32 { let list = srv.gameplay.aggro[i]; list.add(j.to_i32(), anger); srv.gameplay.aggro[i] = list }
+            let native = target_desire((allowed || srv.gameplay.ai[i].hunts == std.u64.MAX) && who != "itself", away, anger, hunter_now, traits_of(srv.actors, srv.gameplay, j), j == 0u64, false)
             let ours = if native < 0.0f32 { -1.0f32 } else { native * srv.script_desire(mut rt, i, j) }
             if ours < 0.0f32 { ours = -1.0f32 }
             srv.creature_scripts.rt = .Some(move rt)
             asked += 1u64
             if std.f32.abs(ours - ark) <= std.f32.abs(ark) * 0.0001f32 { same += 1u64 } else { std.sys.Stdio.eprintln("$package, $who at $away: ARK $ark, ours $ours") }
         }
+        std.sys.Stdio.eprintln("$asked asked, $same the same")
         assert asked > 900u64
         assert same == asked
     }

@@ -1,0 +1,1122 @@
+/// How every call and every value of ARK's own classes is written to the wire and read from it. What each is made of comes from
+/// ARK's own registration (`wire_tables.blood`), so this is the one way in and out for all of them.
+namespace blood_ark_client
+
+@derive(Copy, Eq)
+pub enum WireKind { Bit, Choice, I8, I16, U16, I32, U32, I64, U64, F32, F64, Text, Name, Said, Object, List, Group }
+
+/// What a word on the wire is.
+pub struct WireType {
+    pub kind: WireKind
+    /// A `Choice`: how many names ARK knows for it, nothing for any byte.
+    pub names: u32
+    /// A `Group`: its name in ARK, and whether it writes itself.
+    pub group: str
+    pub own: bool
+    /// It compares itself, and is never the same as nothing: who somebody is counts as something even when it is nobody.
+    pub compared: bool
+    /// The members of a group in the order they are kept, or what a list is of.
+    pub parts: Vec<WirePart>
+    /// The order in which a group's members cross the wire.
+    pub order: Vec<u64>
+}
+
+pub struct WirePart {
+    pub name: str
+    pub ty: WireType
+    /// Where ARK keeps it, which decides the order.
+    pub place: u32
+    /// Several of them under one name: which.
+    pub which: u32
+    /// ARK runs something when it changes.
+    pub told: bool
+}
+
+/// A value of any of those: a number in its bits, a text, or the values inside it. A name has its number beside its text, and an
+/// object is the number both sides know it by.
+pub struct WireValue {
+    pub n: u64
+    pub text: str
+    pub parts: Vec<WireValue>
+}
+
+/// What a new item of a class has, which an item on the wire is told against.
+@derive(Copy, Eq, Show)
+pub struct WireItem {
+    pub object: u32
+    pub rounds: u32
+    pub hardness: f32
+    pub scores: bool
+}
+
+/// Whether what is written or read may ask something of the classes of the items in it, and what they said.
+@derive(Eq, Show)
+pub struct WireItems { pub known: Vec<WireItem> }
+
+pub fn WireItems.none() -> WireItems { WireItems { known: [] } }
+
+fn WireItems.of(items: WireItems, object: u32) -> WireItem fails { ClientNetError } {
+    if object == 0u32 { return WireItem { object: 0u32, rounds: 0u32, hardness: 0.0f32, scores: false } }
+    for i in items.known { if i.object == object { return i } }
+    fail ClientNetError { detail: "the class of item $object is not known yet" }
+}
+
+fn wire_number(n: u64) -> WireValue { WireValue { n, text: "", parts: [] } }
+pub fn wire_float(x: f32) -> WireValue { wire_number(std.f32.to_bits(x).to_u64()) }
+pub fn wire_whole(x: i32) -> WireValue { wire_number(x.to_u32().to_u64()) }
+pub fn wire_bit(b: bool) -> WireValue { wire_number(if b { 1u64 } else { 0u64 }) }
+pub fn wire_object(guid: u32) -> WireValue { wire_number(guid.to_u64()) }
+/// An object the other side has not numbered yet, by its name inside another: a package is in nothing.
+/// @derived ShooterGame.pdb UPackageMapClient::InternalLoadObject
+pub fn wire_object_in(name: str, move outer: WireValue) -> WireValue { WireValue { n: 1u64, text: name.clone(), parts: [outer] } }
+pub fn wire_pair(a: u32, b: u32) -> WireValue { wire_group([wire_object(a), wire_object(b)]) }
+pub fn wire_text(s: str) -> WireValue { WireValue { n: 0u64, text: s.clone(), parts: [] } }
+/// A text made in the game, which no language changes.
+/// @derived ShooterGame.pdb FText::FromString
+pub fn wire_said(s: str) -> WireValue { WireValue { n: if s.is_empty() { 0u64 } else { 2u64 }, text: s.clone(), parts: [] } }
+pub fn wire_name(s: str) -> WireValue { WireValue { n: 0u64, text: s.clone(), parts: [] } }
+pub fn wire_group(move parts: Vec<WireValue>) -> WireValue { WireValue { n: 0u64, text: "", parts } }
+pub fn wire_vector(x: f32, y: f32, z: f32) -> WireValue { wire_group([wire_float(x), wire_float(y), wire_float(z)]) }
+
+pub fn WireValue.f32(v: WireValue) -> f32 { std.f32.from_bits(v.n.to_u32()) }
+fn WireValue.f64(v: WireValue) -> f64 { std.f64.from_bits(v.n) }
+fn WireValue.part_f32(v: WireValue, i: u64) -> f32 { std.f32.from_bits(v.parts[i].n.to_u32()) }
+
+// ---- what a word is ------------------------------------------------------------------------------------------------------
+
+fn wire_plain(kind: WireKind) -> WireType { WireType { kind, names: 0u32, group: "", own: false, compared: false, parts: [], order: [] } }
+
+fn wire_count(digits: str) -> u32 {
+    let n = 0u32
+    for i in 0u64..digits.len() { n = n * 10u32 + digits.byte(i).to_u32() - 48u32 }
+    n
+}
+
+pub fn wire_type(word: str) -> WireType {
+    if word.starts_with("[") {
+        let t = wire_plain(.List)
+        t.parts.push(WirePart { name: "", ty: wire_type(word[1u64..word.len() - 1u64].clone()), place: 0u32, which: 0u32, told: false })
+        return t
+    }
+    if word.starts_with("{") { return wire_group_type(word[1u64..word.len() - 1u64].clone()) }
+    if word.starts_with("e") {
+        let t = wire_plain(.Choice)
+        t.names = wire_count(word[1u64..word.len()])
+        return t
+    }
+    wire_plain(match word {
+        "b" => .Bit
+        "i8" => .I8
+        "i16" => .I16
+        "u16" => .U16
+        "i32" => .I32
+        "u32" => .U32
+        "i64" => .I64
+        "u64" => .U64
+        "f" => .F32
+        "d" => .F64
+        "s" => .Text
+        "N" => .Name
+        "t" => .Said
+        _ => .Object
+    })
+}
+
+fn wire_group_type(name: str) -> WireType {
+    let words = wire_struct_words(name)
+    let t = wire_plain(.Group)
+    t.group = name.clone()
+    t.own = words.starts_with("+")
+    t.compared = words.len() > 1u64 && words.byte(1u64) == 33u8
+    let from = if t.compared { 2u64 } else { 1u64 }
+    if words.len() > from { t.parts = wire_parts(words[from..words.len()].clone().split(" ")) }
+    t.order = wire_order(t.parts)
+    t
+}
+
+/// The members `name:kind*how many@place!` tell of, each of several by itself.
+fn wire_parts(words: Vec<str>) -> Vec<WirePart> {
+    let out = Vec.new<WirePart>()
+    for word in words {
+        let colon = word.find(":") catch { NotFound => 0u64 }
+        let at = word.find("@") catch { NotFound => word.len() }
+        let star = word.find("*") catch { NotFound => at }
+        let told = word.ends_with("!")
+        let place = wire_count(word[at + 1u64..if told { word.len() - 1u64 } else { word.len() }])
+        let many = if star < at { wire_count(word[star + 1u64..at]) } else { 1u32 }
+        for which in 0u32..many { out.push(WirePart { name: word[0u64..colon].clone(), ty: wire_type(word[colon + 1u64..star].clone()), place, which, told }) }
+    }
+    out
+}
+
+/// ARK puts what it sends in the order it keeps it in memory, with a sort that decides by itself between two in one place.
+/// @derived ShooterGame.pdb FRepLayout::InitFromProperty_r, UClass::SetUpRuntimeReplicationData
+fn wire_order(parts: Vec<WirePart>) -> Vec<u64> {
+    let list = Vec.new<(u64, f64)>()
+    for i in 0u64..parts.len() { if parts[i].which == 0u32 { list.push((i, 0.0f64 - parts[i].place.to_f64())) } }
+    particle_far_first(mut list)
+    let out = Vec.new<u64>()
+    for one in list {
+        let i = one.0
+        out.push(i)
+        i += 1u64
+        while i < parts.len() && parts[i].which > 0u32 {
+            out.push(i)
+            i += 1u64
+        }
+    }
+    out
+}
+
+/// Where a member of a group is among its values.
+pub fn WireType.at(t: WireType, name: str) -> u64 {
+    for i in 0u64..t.parts.len() { if t.parts[i].name == name { return i } }
+    t.parts.len()
+}
+
+/// The value of a new object: nothing at all.
+pub fn WireType.nothing(t: WireType) -> WireValue {
+    let v = wire_number(0u64)
+    if t.kind == WireKind.Name { v.text = "None" }
+    if t.kind == WireKind.Group { for p in t.parts { v.parts.push(p.ty.nothing()) } }
+    v
+}
+
+/// @derived ShooterGame.pdb UProperty::Identical
+fn WireType.same(t: WireType, a: WireValue, b: WireValue) -> bool {
+    match t.kind {
+        .F32 => a.f32() == b.f32()
+        .F64 => a.f64() == b.f64()
+        .Text => a.text == b.text
+        .Said => a.text == b.text
+        .Name => a.n == b.n && wire_same_name(a.text, b.text)
+        .List => {
+            if a.parts.len() != b.parts.len() { return false }
+            for i in 0u64..a.parts.len() { if !t.parts[0].ty.same(a.parts[i], b.parts[i]) { return false } }
+            true
+        }
+        .Group => {
+            if a.text != b.text { return false }
+            for i in 0u64..t.parts.len() { if !t.parts[i].ty.same(a.parts[i], b.parts[i]) { return false } }
+            true
+        }
+        _ => a.n == b.n
+    }
+}
+
+/// Whether a value is nothing at all.
+/// @derived ShooterGame.pdb UProperty::Identical, UStructProperty::Identical
+fn WireType.blank(t: WireType, v: WireValue) -> bool {
+    if t.compared { return false }
+    if t.kind != WireKind.Group { return t.same(v, t.nothing()) }
+    for i in 0u64..t.parts.len() { if !t.parts[i].ty.blank(v.parts[i]) { return false } }
+    true
+}
+
+fn wire_same_name(a: str, b: str) -> bool {
+    if a.len() != b.len() { return false }
+    for i in 0u64..a.len() {
+        let (x, y) = (a.byte(i), b.byte(i))
+        if x != y && (x ^ y != 32u8 || (x | 32u8) < 97u8 || (x | 32u8) > 122u8) { return false }
+    }
+    true
+}
+
+/// What counts as a change worth telling of: less for what crosses the wire rounded.
+/// @derived ShooterGame.pdb PropertiesAreIdentical, FRepLayout::AddPropertyCmd
+fn WireType.unchanged(t: WireType, a: WireValue, b: WireValue) -> bool {
+    match t.group {
+        "Vector_NetQuantize" | "Vector_NetQuantizeLow" => {
+            let (x, y, z) = (a.part_f32(0u64) - b.part_f32(0u64), a.part_f32(1u64) - b.part_f32(1u64), a.part_f32(2u64) - b.part_f32(2u64))
+            y * y + x * x + z * z < 1.0f32
+        }
+        "Rotator_NetQuantize" => wire_near(a, b, 0u64) && wire_near(a, b, 1u64) && wire_near(a, b, 2u64)
+        "Rotator_NetQuantizeSmartPitch" => wire_near(a, b, 0u64) && wire_near(a, b, 1u64)
+        _ => t.same(a, b)
+    }
+}
+
+fn wire_near(a: WireValue, b: WireValue, i: u64) -> bool { !(std.f32.abs(a.part_f32(i) - b.part_f32(i)) > 1.25f32) }
+
+// ---- writing -------------------------------------------------------------------------------------------------------------
+
+/// How many bits of a choice cross the wire.
+/// @derived ShooterGame.pdb UByteProperty::NetSerializeItem
+fn wire_choice_bits(names: u32) -> u64 {
+    if names == 0u32 { return 8u64 }
+    let bits = 0u64
+    while (1u32 << bits.to_u32()) < names - 1u32 { bits += 1u64 }
+    bits
+}
+
+/// @derived ShooterGame.pdb operator<<(FArchive&, FString&)
+pub fn ClientBitWriter.write_text(mut w: ClientBitWriter, s: str) {
+    if s.is_empty() {
+        w.write_u32(0u32)
+        return
+    }
+    let units = Vec.new<u32>()
+    let narrow = true
+    for c in s.chars() {
+        if c > 127u32 { narrow = false }
+        if c > 65535u32 {
+            units.push(55296u32 + (c - 65536u32 >> 10u32))
+            units.push(56320u32 + (c - 65536u32 & 1023u32))
+            continue
+        }
+        let unit: u32 = c
+        units.push(unit)
+    }
+    units.push(0u32)
+    let count = units.len().to_i32()
+    w.write_i32(if narrow { count } else { 0i32 - count })
+    for u in units { if narrow { w.write_u8(u.to_u8()) } else { w.write_u16(u.to_u16()) } }
+}
+
+/// A name both sides know by number goes as that, any other as its text.
+/// @derived ShooterGame.pdb UPackageMap::SerializeName, FNetBitWriter::operator<<(FName&)
+pub fn ClientBitWriter.write_name(mut w: ClientBitWriter, name: str, number: u32) {
+    let known = WIRE_NAMES.split(" ")
+    for i in 0u64..known.len() {
+        if wire_same_name(known[i], name) {
+            w.write_bit(true)
+            w.write_int_wrapped(i.to_u32(), known.len().to_u32())
+            return
+        }
+    }
+    w.write_bit(false)
+    w.write_text(name)
+    w.write_u32(number)
+}
+
+fn wire_int(x: f32) -> i32 {
+    let r = std.f32.round_ties_even(x)
+    if r >= -2147483648.0f32 && r < 2147483648.0f32 { r.to_i32() } else { -2147483648i32 }
+}
+
+fn wire_nearest(x: f32) -> i32 { wire_int(x * 2.0f32 + 0.5f32) >> 1i32 }
+
+/// Three fractions rounded to a step and written in as few bits as the largest needs.
+/// @derived ShooterGame.pdb WritePackedVector
+fn ClientBitWriter.write_packed(mut w: ClientBitWriter, v: WireValue, scale: f32, most: u32) {
+    let far = 0i64
+    let n = [0i64, 0i64, 0i64]
+    let good = true
+    for i in 0u64..3u64 { if !std.f32.is_finite(v.part_f32(i)) { good = false } }
+    for i in 0u64..3u64 {
+        n[i] = if good { wire_nearest(v.part_f32(i) * scale).to_i64() } else { 0i64 }
+        far = std.num.max(far, if n[i] < 0i64 { 0i64 - n[i] } else { n[i] })
+    }
+    let bits = 1u32
+    while bits < most && far >> bits.to_i64() > 0i64 { bits += 1u32 }
+    bits -= 1u32
+    w.write_int_wrapped(bits, most)
+    let half = 1i64 << (bits + 1u32).to_i64()
+    for i in 0u64..3u64 { w.write_int_wrapped(std.num.clamp(n[i] + half, 0i64, 2i64 * half - 1i64).to_u32(), (2i64 * half).to_u32()) }
+}
+
+/// An angle in a byte.
+/// @derived ShooterGame.pdb FRotator_NetQuantize::NetSerialize
+fn wire_angle(x: f32) -> u8 {
+    let a = x % 360.0f32
+    if a < 0.0f32 { a += 360.0f32 }
+    if a > 180.0f32 { a -= 360.0f32 }
+    (std.f32.trunc(a * 0.0055555557f32 * 127.0f32).to_i32() & 255i32).to_u8()
+}
+
+fn wire_from_angle(b: u8) -> f32 { (if b > 127u8 { b.to_i32() - 256i32 } else { b.to_i32() }).to_f32() * 0.007874016f32 * 180.0f32 }
+
+/// @derived ShooterGame.pdb FRotator::SerializeCompressedShort
+fn ClientBitWriter.write_turn(mut w: ClientBitWriter, v: WireValue) {
+    for i in 0u64..3u64 {
+        let n = (wire_nearest(v.part_f32(i) * 65536.0f32 * 0.0027777778f32) & 65535i32).to_u16()
+        w.write_bit(n != 0u16)
+        if n != 0u16 { w.write_u16(n) }
+    }
+}
+
+/// @derived ShooterGame.pdb UProperty::NetSerializeItem, FRepLayout::SerializeProperties_r, FRepLayout::SerializeProperties_DynamicArray_r
+pub fn WireType.write(t: WireType, mut w: ClientBitWriter, v: WireValue, items: WireItems) fails { ClientNetError } {
+    match t.kind {
+        .Bit => w.write_bit(v.n != 0u64)
+        .Choice => w.write_u64_bits(v.n, wire_choice_bits(t.names))
+        .I8 => w.write_u8((v.n & 255u64).to_u8())
+        .I16 => w.write_u16((v.n & 65535u64).to_u16())
+        .U16 => w.write_u16((v.n & 65535u64).to_u16())
+        .I64 => w.write_u64(v.n)
+        .U64 => w.write_u64(v.n)
+        .F64 => w.write_u64(v.n)
+        .Text => w.write_text(v.text)
+        .Name => w.write_name(v.text, v.n.to_u32())
+        .Said => {
+            w.write_u32(v.n.to_u32())
+            w.write_u8(0u8)
+            w.write_text("")
+            w.write_text("")
+            w.write_text(v.text)
+        }
+        .List => {
+            w.write_u16(v.parts.len().to_u16())
+            for p in v.parts { t.parts[0].ty.write(mut w, p, items)? }
+        }
+        .Group => {
+            if t.own {
+                t.write_own(mut w, v, items)?
+                return
+            }
+            for i in t.order { t.parts[i].ty.write(mut w, v.parts[i], items)? }
+        }
+        .Object => w.write_object(v)
+        _ => w.write_u32((v.n & 4294967295u64).to_u32())
+    }
+}
+
+fn ClientBitWriter.write_object(mut w: ClientBitWriter, v: WireValue) {
+    w.write_u32(v.n.to_u32())
+    if v.n != 1u64 || v.parts.is_empty() { return }
+    w.write_object(v.parts[0])
+    w.write_text(v.text)
+    // A package says which build it is of: any.
+    if v.parts[0].n == 0u64 { for _ in 0u64..2u64 { w.write_u64(0u64) } }
+}
+
+/// What ARK wrote a way of its own for.
+/// @derived ShooterGame.pdb FVector::NetSerialize, FVector2D::NetSerialize, FPlane::NetSerialize, FQuat::NetSerialize, FVector_NetQuantize::NetSerialize, FVector_NetQuantize10::NetSerialize, FVector_NetQuantize100::NetSerialize, FVector_NetQuantizeNormal::NetSerialize, FRotator_NetQuantizeSmartPitch::NetSerialize, FUniqueNetIdRepl::NetSerialize
+fn WireType.write_own(t: WireType, mut w: ClientBitWriter, v: WireValue, items: WireItems) fails { ClientNetError } {
+    match t.group {
+        "Vector_NetQuantize" => w.write_packed(v, 1.0f32, 20u32)
+        "Vector_NetQuantizeLow" => w.write_packed(v, 1.0f32, 11u32)
+        "Vector_NetQuantize10" => w.write_packed(v, 10.0f32, 24u32)
+        "Vector_NetQuantize100" => w.write_packed(v, 1000.0f32, 31u32)
+        "Vector_NetQuantizeNormal" => {
+            for i in 0u64..3u64 {
+                let n = wire_nearest(v.part_f32(i) * 32767.0f32).to_i64() + 32768i64
+                w.write_int_wrapped(std.num.clamp(n, 0i64, 65535i64).to_u32(), 65536u32)
+            }
+        }
+        "Rotator_NetQuantize" => { for i in 0u64..3u64 { w.write_u8(wire_angle(v.part_f32(i))) } }
+        "Rotator_NetQuantizeSmartPitch" => {
+            w.write_u8(wire_angle(v.part_f32(1u64)))
+            w.write_bit(v.part_f32(0u64) != 0.0f32)
+            if v.part_f32(0u64) != 0.0f32 { w.write_u8(wire_angle(v.part_f32(0u64))) }
+        }
+        "Vector" => { for p in v.parts { w.write_u32(p.n.to_u32()) } }
+        "Vector2D" => { for p in v.parts { w.write_u32(p.n.to_u32()) } }
+        "NetworkGUID" => w.write_u32(v.parts[0].n.to_u32())
+        "Rotator" => w.write_turn(v)
+        "Plane" => { for name in ["X", "Y", "Z", "W"] { w.write_u16((wire_nearest(v.part_f32(t.at(name))) & 65535i32).to_u16()) } }
+        "Quat" => {
+            let q = wire_whole_turn(v)
+            for i in 0u64..3u64 { w.write_f32(q[i]) }
+        }
+        "UniqueNetIdRepl" => {
+            w.write_i32(if v.text.is_empty() { 0i32 } else { 8i32 })
+            if !v.text.is_empty() { w.write_text(v.text) }
+        }
+        "RepMovement" => t.write_movement(mut w, v)
+        "CraftingResourceRequirement" => {
+            w.write_other_float(v.parts[0].f32(), 0.0f32)
+            w.write_other(v.parts[1].n, 0u64, 32u64)
+            w.write_u32(v.parts[2].n.to_u32())
+        }
+        "ItemNetInfo" => t.write_item(mut w, v, items)?
+        _ => fail ClientNetError { detail: "how ${t.group} is written is not known" }
+    }
+}
+
+/// One over the root as ARK has it: the processor's quick guess, bettered once.
+/// @derived ShooterGame.pdb FWindowsPlatformMath::InvSqrt
+fn wire_inverse_root(x: f32) -> f32 {
+    let r = 1.0f32 / std.f32.sqrt(x)
+    0.5f32 * r * (3.0f32 - x * r * r)
+}
+
+/// A turn made whole and with its last part positive, which then need not be sent.
+/// @derived ShooterGame.pdb FQuat::NetSerialize
+fn wire_whole_turn(v: WireValue) -> [f32; 3] {
+    let (x, y, z, w) = (v.part_f32(0u64), v.part_f32(1u64), v.part_f32(2u64), v.part_f32(3u64))
+    let long = x * x + y * y + z * z + w * w
+    if !(long > 0.00000001f32) { return [0.0f32, 0.0f32, 0.0f32] }
+    let r = wire_inverse_root(long)
+    if w * r < 0.0f32 { [x * r * -1.0f32, y * r * -1.0f32, z * r * -1.0f32] } else { [x * r, y * r, z * r] }
+}
+
+/// @derived ShooterGame.pdb DefaultPack
+fn ClientBitWriter.write_other(mut w: ClientBitWriter, n: u64, usual: u64, bits: u64) {
+    w.write_bit(n != usual)
+    if n != usual { w.write_u64_bits(n, bits) }
+}
+
+fn ClientBitWriter.write_other_float(mut w: ClientBitWriter, x: f32, usual: f32) {
+    w.write_bit(x != usual)
+    if x != usual { w.write_f32(x) }
+}
+
+fn ClientBitWriter.write_other_packed(mut w: ClientBitWriter, n: u32, usual: u32) {
+    w.write_bit(n != usual)
+    if n != usual { w.write_int_packed(n) }
+}
+
+/// A time in seconds, to the thirty-second part of one.
+/// @derived ShooterGame.pdb PackTime
+fn ClientBitWriter.write_time(mut w: ClientBitWriter, time: f64, from: f64) {
+    w.write_bit(time == 0.0f64)
+    if time == 0.0f64 { return }
+    let near = std.f64.abs(time - from) < time
+    w.write_bit(near)
+    let left = if near { time - from } else { time }
+    w.write_bit(left < 0.0f64)
+    let far = std.f64.abs(left)
+    let whole = std.f64.trunc(far)
+    // The program cuts what does not fit its thirty-two bits.
+    w.write_int_packed(if whole < 9223372036854775808.0f64 { (whole.to_u64() & 4294967295u64).to_u32() } else { 0u32 })
+    w.write_u64_bits(std.f64.trunc((far - whole) * 32.0f64).to_u64(), 5u64)
+}
+
+/// @derived ShooterGame.pdb FRepMovement::NetSerialize
+fn WireType.write_movement(t: WireType, mut w: ClientBitWriter, v: WireValue) {
+    let on = [false, false, false, false, false]
+    let flags = ["bRepCompressedRotation", "bRepCompressedRotationPitch", "bSimulatedPhysicSleep", "bRepPhysics", "bRepLinearVelocityHQ"]
+    for i in 0u64..5u64 { on[i] = v.parts[t.at(flags[i])].n != 0u64 }
+    w.write_bit(on[0])
+    if on[0] { w.write_bit(on[1]) } else {
+        w.write_bit(on[2])
+        w.write_bit(on[3])
+    }
+    w.write_packed(v.parts[t.at("Location")], 1.0f32, 20u32)
+    let turn = v.parts[t.at("Rotation")].clone()
+    if on[0] {
+        w.write_u8(wire_angle(turn.part_f32(1u64)))
+        if on[1] { w.write_u8(wire_angle(turn.part_f32(0u64))) }
+    } else { w.write_turn(turn) }
+    w.write_bit(on[4])
+    w.write_packed(v.parts[t.at("LinearVelocity")], 1.0f32, if on[4] { 20u32 } else { 11u32 })
+    if on[3] && !on[0] { w.write_packed(v.parts[t.at("AngularVelocity")], 1.0f32, 20u32) }
+}
+
+/// The eleven yes-or-noes of an item that go together.
+const WIRE_ITEM_FLAGS: str = "bIsBlueprint bIsEngram bIsCustomRecipe bIsFoodRecipe bIsRepairing bAllowRemovalFromInventory bHideFromInventoryDisplay bAllowRemovalFromSteamInventory bFromSteamInventory bIsFromAllClustersInventory bForcePreventGrinding"
+
+/// @derived ShooterGame.pdb FItemNetInfo::NetSerialize, ClassPack
+fn WireType.write_item(t: WireType, mut w: ClientBitWriter, v: WireValue, items: WireItems) fails { ClientNetError } {
+    let new = items.of(v.parts[0].n.to_u32())?
+    w.write_u32(v.parts[0].n.to_u32())
+    let id = v.parts[t.at("ItemID")].clone()
+    w.write_u32(id.parts[0].n.to_u32())
+    w.write_u32(id.parts[1].n.to_u32())
+    w.write_other_packed(v.parts[t.at("ItemQuantity")].n.to_u32(), 0u32)
+    w.write_other(v.parts[t.at("CustomItemID")].n, 0u64, 32u64)
+    w.write_other(v.parts[t.at("SlotIndex")].n, 0u64, 32u64)
+    let made = v.parts[t.at("CreationTime")].f64()
+    w.write_time(made, 0.0f64)
+    w.write_two_texts(v.parts[t.at("CustomItemName")].text, v.parts[t.at("CustomItemDescription")].text)
+    w.write_time(v.parts[t.at("UploadEarliestValidTime")].f64(), 0.0f64)
+    let steam = v.parts[t.at("SteamUserItemID")].parts.clone()
+    w.write_bit(steam.len() > 0u64)
+    if steam.len() > 0u64 {
+        w.write_i32(steam.len().to_i32())
+        for s in steam { w.write_u64(s.n) }
+    }
+    for f in WIRE_ITEM_FLAGS.split(" ") { w.write_bit(v.parts[t.at(f)].n != 0u64) }
+    let queue = v.parts[t.at("CraftQueue")].n.to_u32()
+    let next = v.parts[t.at("NextCraftCompletionTime")].f64()
+    let (skill, bonus) = (v.parts[t.at("CraftingSkill")].f32(), v.parts[t.at("CraftedSkillBonus")].f32())
+    let crafting = queue != 0u32 || next != 0.0f64 || skill != 0.0f32 || bonus != 0.0f32
+    w.write_bit(crafting)
+    if crafting {
+        w.write_other_packed(queue, 1u32)
+        w.write_time(next, 0.0f64)
+        w.write_other_float(skill, 0.0f32)
+        w.write_other_float(bonus, 0.0f32)
+    }
+    w.write_two_texts(v.parts[t.at("CrafterCharacterName")].text, v.parts[t.at("CrafterTribeName")].text)
+    w.write_other_packed(v.parts[t.at("WeaponClipAmmo")].n.to_u32(), new.rounds)
+    let (hardness, rating) = (v.parts[t.at("ItemDurability")].f32(), v.parts[t.at("ItemRating")].f32())
+    let (ends, quality, custom) = (v.parts[t.at("ExpirationTimeUTC")].n, v.parts[t.at("ItemQualityIndex")].n, v.parts[t.at("ItemCustomClass")].n)
+    let worn = hardness != 0.0f32 || rating != 0.0f32 || ends != 0u64 || quality != 0u64 || custom != 0u64
+    w.write_bit(worn)
+    if worn {
+        w.write_other_float(hardness, new.hardness)
+        w.write_other_float(rating, 0.0f32)
+        w.write_other_packed(ends.to_u32(), 0u32)
+        w.write_other(quality, 0u64, 8u64)
+        w.write_other(custom, 0u64, 32u64)
+    }
+    if new.scores {
+        let at = t.at("ItemStatValues")
+        for i in 0u64..8u64 { w.write_other(v.parts[at + i].n, 0u64, 16u64) }
+    }
+    let at = t.at("ItemColorID")
+    let skin = v.parts[t.at("ItemSkinTemplate")].n
+    let painted = skin != 0u64
+    for i in 0u64..6u64 { if v.parts[at + i].n != 0u64 { painted = true } }
+    w.write_bit(painted)
+    if painted {
+        for i in 0u64..6u64 { w.write_other(v.parts[at + i].n, 0u64, 16u64) }
+        w.write_other(skin, 0u64, 32u64)
+    }
+    let (datas, colors, needs_) = (t.at("CustomItemDatas"), t.at("CustomItemColors"), t.at("CustomResourceRequirements"))
+    let any = v.parts[datas].parts.len() + v.parts[colors].parts.len() + v.parts[needs_].parts.len() > 0u64
+    w.write_bit(any)
+    if any {
+        w.write_i32(v.parts[datas].parts.len().to_i32())
+        for d in v.parts[datas].parts { w.write_item_data(d) }
+        w.write_i32(v.parts[colors].parts.len().to_i32())
+        for c in v.parts[colors].parts { for i in 0u64..4u64 { w.write_u8(c.parts[i].n.to_u8()) } }
+        w.write_int_packed(v.parts[needs_].parts.len().to_u32())
+        for r in v.parts[needs_].parts { t.parts[needs_].ty.parts[0].ty.write_own(mut w, r, items)? }
+    }
+    let (spoils, spoiled) = (v.parts[t.at("NextSpoilingTime")].f64(), v.parts[t.at("LastSpoilingTime")].f64())
+    w.write_bit(spoils != 0.0f64 || spoiled != 0.0f64)
+    if spoils != 0.0f64 || spoiled != 0.0f64 {
+        w.write_time(spoils, made)
+        w.write_time(spoiled, made)
+    }
+}
+
+fn ClientBitWriter.write_two_texts(mut w: ClientBitWriter, a: str, b: str) {
+    let any = !a.is_empty() || !b.is_empty()
+    w.write_bit(any)
+    if any {
+        w.write_text(a)
+        w.write_text(b)
+    }
+}
+
+/// @derived ShooterGame.pdb operator<<(FArchive&, FCustomItemData&)
+fn ClientBitWriter.write_item_data(mut w: ClientBitWriter, v: WireValue) {
+    let named = v.parts[0].n != 0u64 || !wire_same_name(v.parts[0].text, "None")
+    w.write_bit(named)
+    for i in 1u64..7u64 { w.write_bit(wire_item_list(v, i).len() > 0u64) }
+    if named { w.write_name(v.parts[0].text, v.parts[0].n.to_u32()) }
+    for i in 1u64..7u64 {
+        let list = wire_item_list(v, i)
+        if list.is_empty() { continue }
+        w.write_i32(list.len().to_i32())
+        for one in list {
+            if i == 1u64 { w.write_text(one.text) }
+            else if i == 5u64 { w.write_name(one.text, one.n.to_u32()) }
+            else if i == 6u64 { w.write_u64(one.n) }
+            else { w.write_u32(one.n.to_u32()) }
+        }
+    }
+}
+
+/// The lists of what an item carries: texts, fractions, objects, classes, names, and fractions in full, which lie one deeper.
+fn wire_item_list(v: WireValue, i: u64) -> Vec<WireValue> { if i == 6u64 { v.parts[6].parts[0].parts.clone() } else { v.parts[i].parts.clone() } }
+
+// ---- reading -------------------------------------------------------------------------------------------------------------
+
+/// @derived ShooterGame.pdb operator<<(FArchive&, FString&)
+pub fn ClientBitReader.read_text(mut r: ClientBitReader, buf: [u8]) -> str fails { ClientNetError } {
+    let n = r.read_i32(buf)?.to_i64()
+    if n == 0i64 { return "" }
+    let count = (if n < 0i64 { 0i64 - n } else { n }).to_u64()
+    if count * (if n < 0i64 { 16u64 } else { 8u64 }) > r.bits_left() { fail ClientNetError { detail: "a text of $count letters does not fit what is left" } }
+    let out = std.bytes.Bytes.with_capacity(count)
+    let high = 0u32
+    let ended = false
+    for _ in 0u64..count {
+        let u = if n < 0i64 { r.read_u16(buf)?.to_u32() } else { r.read_u8(buf)?.to_u32() }
+        if u == 0u32 { ended = true }
+        if ended { continue }
+        if u >= 55296u32 && u < 56320u32 {
+            high = u
+            continue
+        }
+        let c = if u >= 56320u32 && u < 57344u32 { if high == 0u32 { 65533u32 } else { 65536u32 + (high - 55296u32 << 10u32) + u - 56320u32 } } else { u }
+        high = 0u32
+        wire_letter(mut out, c)
+    }
+    out.to_str() catch { std.Malformed { .. } => "" }
+}
+
+fn wire_letter(mut out: std.bytes.Bytes, c: u32) {
+    if c < 128u32 { out.push_byte(c.to_u8()) }
+    else if c < 2048u32 {
+        out.push_byte((192u32 | c >> 6u32).to_u8())
+        out.push_byte((128u32 | c & 63u32).to_u8())
+    } else if c < 65536u32 {
+        out.push_byte((224u32 | c >> 12u32).to_u8())
+        out.push_byte((128u32 | c >> 6u32 & 63u32).to_u8())
+        out.push_byte((128u32 | c & 63u32).to_u8())
+    } else {
+        out.push_byte((240u32 | c >> 18u32).to_u8())
+        out.push_byte((128u32 | c >> 12u32 & 63u32).to_u8())
+        out.push_byte((128u32 | c >> 6u32 & 63u32).to_u8())
+        out.push_byte((128u32 | c & 63u32).to_u8())
+    }
+}
+
+/// @derived ShooterGame.pdb UPackageMap::SerializeName
+pub fn ClientBitReader.read_name(mut r: ClientBitReader, buf: [u8]) -> WireValue fails { ClientNetError } {
+    if r.read_bit(buf)? {
+        let known = WIRE_NAMES.split(" ")
+        let i = r.read_int_wrapped(buf, known.len().to_u32())?.to_u64()
+        return wire_name(if i < known.len() { known[i] } else { "None" })
+    }
+    let v = wire_name(r.read_text(buf)?)
+    if v.text.is_empty() { v.text = "None" }
+    v.n = r.read_u32(buf)?.to_u64()
+    v
+}
+
+/// @derived ShooterGame.pdb ReadPackedVector
+fn ClientBitReader.read_packed(mut r: ClientBitReader, buf: [u8], step: f32, most: u32) -> WireValue fails { ClientNetError } {
+    let bits = r.read_int_wrapped(buf, most)?
+    let half = 1i64 << (bits + 1u32).to_i64()
+    let v = wire_group([])
+    for _ in 0u64..3u64 { v.parts.push(wire_float((r.read_int_wrapped(buf, (2i64 * half).to_u32())?.to_i64() - half).to_f32() * step)) }
+    v
+}
+
+fn ClientBitReader.read_floats(mut r: ClientBitReader, buf: [u8], count: u64) -> WireValue fails { ClientNetError } {
+    let v = wire_group([])
+    for _ in 0u64..count { v.parts.push(wire_float(r.read_f32(buf)?)) }
+    v
+}
+
+/// @derived ShooterGame.pdb FRotator::SerializeCompressedShort
+fn ClientBitReader.read_turn(mut r: ClientBitReader, buf: [u8]) -> WireValue fails { ClientNetError } {
+    let v = wire_group([])
+    for _ in 0u64..3u64 {
+        let n = if r.read_bit(buf)? { r.read_u16(buf)? } else { 0u16 }
+        v.parts.push(wire_float(n.to_f32() * 360.0f32 * 0.000015258789f32))
+    }
+    v
+}
+
+/// @derived ShooterGame.pdb UProperty::NetSerializeItem, FRepLayout::SerializeProperties_r, FRepLayout::SerializeProperties_DynamicArray_r
+pub fn WireType.read(t: WireType, mut r: ClientBitReader, buf: [u8], items: WireItems) -> WireValue fails { ClientNetError } {
+    match t.kind {
+        .Bit => wire_bit(r.read_bit(buf)?)
+        .Choice => wire_number(r.read_u64_bits(buf, wire_choice_bits(t.names))?)
+        .I8 => wire_number(r.read_u8(buf)?.to_u64())
+        .I16 => wire_number(r.read_u16(buf)?.to_u64())
+        .U16 => wire_number(r.read_u16(buf)?.to_u64())
+        .I64 => wire_number(r.read_u64_bits(buf, 64u64)?)
+        .U64 => wire_number(r.read_u64_bits(buf, 64u64)?)
+        .F64 => wire_number(r.read_u64_bits(buf, 64u64)?)
+        .Text => wire_text(r.read_text(buf)?)
+        .Name => r.read_name(buf)?
+        .Said => {
+            let flags = r.read_u32(buf)?
+            let _ = r.read_u8(buf)?
+            let _ = r.read_text(buf)?
+            let _ = r.read_text(buf)?
+            let v = wire_text(r.read_text(buf)?)
+            v.n = flags.to_u64()
+            v
+        }
+        .List => {
+            let count = r.read_u16(buf)?.to_u64()
+            if count > r.bits_left() { fail ClientNetError { detail: "a list of $count does not fit what is left" } }
+            let v = wire_group([])
+            for _ in 0u64..count { v.parts.push(t.parts[0].ty.read(mut r, buf, items)?) }
+            v
+        }
+        .Group => {
+            if t.own { return t.read_own(mut r, buf, items)? }
+            let v = t.nothing()
+            for i in t.order { v.parts[i] = t.parts[i].ty.read(mut r, buf, items)? }
+            v
+        }
+        .Object => r.read_object(buf, 0u32)?
+        _ => wire_number(r.read_u32(buf)?.to_u64())
+    }
+}
+
+fn ClientBitReader.read_object(mut r: ClientBitReader, buf: [u8], depth: u32) -> WireValue fails { ClientNetError } {
+    if depth > 16u32 { fail ClientNetError { detail: "an object in more than sixteen others" } }
+    let v = wire_number(r.read_u32(buf)?.to_u64())
+    if v.n != 1u64 { return v }
+    let outer = r.read_object(buf, depth + 1u32)?
+    v = wire_object_in(r.read_text(buf)?, outer.clone())
+    if outer.n == 0u64 { let _ = r.read_bits(buf, 128u64)? }
+    v
+}
+
+/// @derived ShooterGame.pdb FVector::NetSerialize, FVector2D::NetSerialize, FPlane::NetSerialize, FQuat::NetSerialize, FVector_NetQuantize::NetSerialize, FVector_NetQuantize10::NetSerialize, FVector_NetQuantize100::NetSerialize, FVector_NetQuantizeNormal::NetSerialize, FRotator_NetQuantizeSmartPitch::NetSerialize, FUniqueNetIdRepl::NetSerialize
+fn WireType.read_own(t: WireType, mut r: ClientBitReader, buf: [u8], items: WireItems) -> WireValue fails { ClientNetError } {
+    match t.group {
+        "Vector_NetQuantize" => r.read_packed(buf, 1.0f32, 20u32)?
+        "Vector_NetQuantizeLow" => r.read_packed(buf, 1.0f32, 11u32)?
+        "Vector_NetQuantize10" => r.read_packed(buf, 0.1f32, 24u32)?
+        "Vector_NetQuantize100" => r.read_packed(buf, 0.001f32, 31u32)?
+        "Vector_NetQuantizeNormal" => {
+            let v = wire_group([])
+            for _ in 0u64..3u64 { v.parts.push(wire_float((r.read_int_wrapped(buf, 65536u32)?.to_i64() - 32768i64).to_f32() * 0.00003051851f32)) }
+            v
+        }
+        "Rotator_NetQuantize" => {
+            let v = wire_group([])
+            for _ in 0u64..3u64 { v.parts.push(wire_float(wire_from_angle(r.read_u8(buf)?))) }
+            v
+        }
+        "Rotator_NetQuantizeSmartPitch" => {
+            let yaw = wire_from_angle(r.read_u8(buf)?)
+            let pitch = if r.read_bit(buf)? { wire_from_angle(r.read_u8(buf)?) } else { 0.0f32 }
+            wire_vector(pitch, yaw, 0.0f32)
+        }
+        "Vector" => r.read_floats(buf, 3u64)?
+        "Vector2D" => r.read_floats(buf, 2u64)?
+        "NetworkGUID" => wire_group([wire_number(r.read_u32(buf)?.to_u64())])
+        "Rotator" => r.read_turn(buf)?
+        "Plane" => {
+            let v = t.nothing()
+            for name in ["X", "Y", "Z", "W"] {
+                let n = r.read_u16(buf)?.to_i32()
+                v.parts[t.at(name)] = wire_float((if n > 32767i32 { n - 65536i32 } else { n }).to_f32())
+            }
+            v
+        }
+        "Quat" => {
+            let v = r.read_floats(buf, 3u64)?
+            let (x, y, z) = (v.part_f32(0u64), v.part_f32(1u64), v.part_f32(2u64))
+            let long = x * x + y * y + z * z
+            if 1.0f32 - long < 0.0f32 {
+                let s = wire_inverse_root(long)
+                return wire_group([wire_float(x * s), wire_float(y * s), wire_float(z * s), wire_float(0.0f32)])
+            }
+            v.parts.push(wire_float(std.f32.sqrt(1.0f32 - long)))
+            v
+        }
+        "UniqueNetIdRepl" => wire_text(if r.read_i32(buf)? > 0i32 { r.read_text(buf)? } else { "" })
+        "RepMovement" => t.read_movement(mut r, buf)?
+        "CraftingResourceRequirement" => {
+            let much = r.read_other_float(buf, 0.0f32)?
+            let of = r.read_other(buf, 0u64, 32u64)?
+            wire_group([wire_float(much), wire_number(of), wire_bit(r.read_u32(buf)? != 0u32)])
+        }
+        "ItemNetInfo" => t.read_item(mut r, buf, items)?
+        _ => fail ClientNetError { detail: "how ${t.group} is written is not known" }
+    }
+}
+
+/// @derived ShooterGame.pdb DefaultPack
+fn ClientBitReader.read_other(mut r: ClientBitReader, buf: [u8], usual: u64, bits: u64) -> u64 fails { ClientNetError } {
+    if r.read_bit(buf)? { r.read_u64_bits(buf, bits)? } else { usual }
+}
+
+fn ClientBitReader.read_other_float(mut r: ClientBitReader, buf: [u8], usual: f32) -> f32 fails { ClientNetError } {
+    if r.read_bit(buf)? { r.read_f32(buf)? } else { usual }
+}
+
+fn ClientBitReader.read_other_packed(mut r: ClientBitReader, buf: [u8], usual: u32) -> WireValue fails { ClientNetError } {
+    wire_number((if r.read_bit(buf)? { r.read_int_packed(buf)? } else { usual }).to_u64())
+}
+
+/// @derived ShooterGame.pdb PackTime
+fn ClientBitReader.read_time(mut r: ClientBitReader, buf: [u8], from: f64) -> f64 fails { ClientNetError } {
+    if r.read_bit(buf)? { return 0.0f64 }
+    let near = r.read_bit(buf)?
+    let before = r.read_bit(buf)?
+    let time = r.read_int_packed(buf)?.to_f64()
+    time += r.read_u64_bits(buf, 5u64)?.to_f64() / 32.0f64
+    if before { time = 0.0f64 - time }
+    if near { from + time } else { time }
+}
+
+/// @derived ShooterGame.pdb FRepMovement::NetSerialize
+fn WireType.read_movement(t: WireType, mut r: ClientBitReader, buf: [u8]) -> WireValue fails { ClientNetError } {
+    let v = t.nothing()
+    let short = r.read_bit(buf)?
+    let physics = false
+    let pitch = false
+    v.parts[t.at("bRepCompressedRotation")] = wire_bit(short)
+    if short {
+        pitch = r.read_bit(buf)?
+        v.parts[t.at("bRepCompressedRotationPitch")] = wire_bit(pitch)
+    } else {
+        v.parts[t.at("bSimulatedPhysicSleep")] = wire_bit(r.read_bit(buf)?)
+        physics = r.read_bit(buf)?
+        v.parts[t.at("bRepPhysics")] = wire_bit(physics)
+    }
+    v.parts[t.at("Location")] = r.read_packed(buf, 1.0f32, 20u32)?
+    if short {
+        let yaw = wire_from_angle(r.read_u8(buf)?)
+        v.parts[t.at("Rotation")] = wire_vector(if pitch { wire_from_angle(r.read_u8(buf)?) } else { 0.0f32 }, yaw, 0.0f32)
+    } else { v.parts[t.at("Rotation")] = r.read_turn(buf)? }
+    let fine = r.read_bit(buf)?
+    v.parts[t.at("bRepLinearVelocityHQ")] = wire_bit(fine)
+    v.parts[t.at("LinearVelocity")] = r.read_packed(buf, 1.0f32, if fine { 20u32 } else { 11u32 })?
+    if physics { v.parts[t.at("AngularVelocity")] = r.read_packed(buf, 1.0f32, 20u32)? }
+    v
+}
+
+/// How long a list says it is, which must fit in what is left.
+fn ClientBitReader.read_count(mut r: ClientBitReader, buf: [u8]) -> u64 fails { ClientNetError } {
+    let n = r.read_u32(buf)?.to_u64()
+    if n > r.bits_left() { fail ClientNetError { detail: "a list of $n does not fit what is left" } }
+    n
+}
+
+/// @derived ShooterGame.pdb FItemNetInfo::NetSerialize, ClassPack
+fn WireType.read_item(t: WireType, mut r: ClientBitReader, buf: [u8], items: WireItems) -> WireValue fails { ClientNetError } {
+    let v = t.nothing()
+    let kind = r.read_u32(buf)?
+    let new = items.of(kind)?
+    v.parts[0] = wire_object(kind)
+    let id = r.read_u32(buf)?
+    v.parts[t.at("ItemID")] = wire_group([wire_object(id), wire_object(r.read_u32(buf)?)])
+    v.parts[t.at("ItemQuantity")] = r.read_other_packed(buf, 0u32)?
+    v.parts[t.at("CustomItemID")] = wire_number(r.read_other(buf, 0u64, 32u64)?)
+    v.parts[t.at("SlotIndex")] = wire_number(r.read_other(buf, 0u64, 32u64)?)
+    let made = r.read_time(buf, 0.0f64)?
+    v.parts[t.at("CreationTime")] = wire_number(std.f64.to_bits(made))
+    if r.read_bit(buf)? {
+        v.parts[t.at("CustomItemName")] = wire_text(r.read_text(buf)?)
+        v.parts[t.at("CustomItemDescription")] = wire_text(r.read_text(buf)?)
+    }
+    v.parts[t.at("UploadEarliestValidTime")] = wire_number(std.f64.to_bits(r.read_time(buf, 0.0f64)?))
+    if r.read_bit(buf)? {
+        let list = wire_group([])
+        for _ in 0u64..r.read_count(buf)? { list.parts.push(wire_number(r.read_u64_bits(buf, 64u64)?)) }
+        v.parts[t.at("SteamUserItemID")] = list
+    }
+    for f in WIRE_ITEM_FLAGS.split(" ") { v.parts[t.at(f)] = wire_bit(r.read_bit(buf)?) }
+    if r.read_bit(buf)? {
+        v.parts[t.at("CraftQueue")] = r.read_other_packed(buf, 1u32)?
+        v.parts[t.at("NextCraftCompletionTime")] = wire_number(std.f64.to_bits(r.read_time(buf, 0.0f64)?))
+        v.parts[t.at("CraftingSkill")] = wire_float(r.read_other_float(buf, 0.0f32)?)
+        v.parts[t.at("CraftedSkillBonus")] = wire_float(r.read_other_float(buf, 0.0f32)?)
+    }
+    if r.read_bit(buf)? {
+        v.parts[t.at("CrafterCharacterName")] = wire_text(r.read_text(buf)?)
+        v.parts[t.at("CrafterTribeName")] = wire_text(r.read_text(buf)?)
+    }
+    v.parts[t.at("WeaponClipAmmo")] = r.read_other_packed(buf, new.rounds)?
+    if r.read_bit(buf)? {
+        v.parts[t.at("ItemDurability")] = wire_float(r.read_other_float(buf, new.hardness)?)
+        v.parts[t.at("ItemRating")] = wire_float(r.read_other_float(buf, 0.0f32)?)
+        v.parts[t.at("ExpirationTimeUTC")] = r.read_other_packed(buf, 0u32)?
+        v.parts[t.at("ItemQualityIndex")] = wire_number(r.read_other(buf, 0u64, 8u64)?)
+        v.parts[t.at("ItemCustomClass")] = wire_number(r.read_other(buf, 0u64, 32u64)?)
+    }
+    if new.scores {
+        let at = t.at("ItemStatValues")
+        for i in 0u64..8u64 { v.parts[at + i] = wire_number(r.read_other(buf, 0u64, 16u64)?) }
+    }
+    if r.read_bit(buf)? {
+        let at = t.at("ItemColorID")
+        for i in 0u64..6u64 { v.parts[at + i] = wire_number(r.read_other(buf, 0u64, 16u64)?) }
+        v.parts[t.at("ItemSkinTemplate")] = wire_number(r.read_other(buf, 0u64, 32u64)?)
+    }
+    if r.read_bit(buf)? {
+        let at = t.at("CustomItemDatas")
+        for _ in 0u64..r.read_count(buf)? { v.parts[at].parts.push(r.read_item_data(buf, t.parts[at].ty.parts[0].ty)?) }
+        at = t.at("CustomItemColors")
+        for _ in 0u64..r.read_count(buf)? {
+            let c = wire_group([])
+            for _ in 0u64..4u64 { c.parts.push(wire_number(r.read_u8(buf)?.to_u64())) }
+            v.parts[at].parts.push(c)
+        }
+        at = t.at("CustomResourceRequirements")
+        for _ in 0u64..r.read_int_packed(buf)?.to_u64() { v.parts[at].parts.push(t.parts[at].ty.parts[0].ty.read_own(mut r, buf, items)?) }
+    }
+    if r.read_bit(buf)? {
+        v.parts[t.at("NextSpoilingTime")] = wire_number(std.f64.to_bits(r.read_time(buf, made)?))
+        v.parts[t.at("LastSpoilingTime")] = wire_number(std.f64.to_bits(r.read_time(buf, made)?))
+    }
+    v
+}
+
+/// @derived ShooterGame.pdb operator<<(FArchive&, FCustomItemData&)
+fn ClientBitReader.read_item_data(mut r: ClientBitReader, buf: [u8], t: WireType) -> WireValue fails { ClientNetError } {
+    let v = t.nothing()
+    let has = r.read_u64_bits(buf, 7u64)?
+    if has & 1u64 != 0u64 { v.parts[0] = r.read_name(buf)? }
+    for i in 1u64..7u64 {
+        if has >> i & 1u64 == 0u64 { continue }
+        let list = wire_group([])
+        for _ in 0u64..r.read_count(buf)? {
+            list.parts.push(if i == 1u64 { wire_text(r.read_text(buf)?) } else if i == 5u64 { r.read_name(buf)? } else { wire_number(r.read_u64_bits(buf, if i == 6u64 { 64u64 } else { 32u64 })?) })
+        }
+        if i == 6u64 { v.parts[6] = wire_group([list]) } else { v.parts[i] = list }
+    }
+    v
+}
+
+// ---- calls and values ----------------------------------------------------------------------------------------------------
+
+pub struct WireCall {
+    pub name: str
+    pub to_server: bool
+    /// Its number among everything its class sends.
+    pub field: u32
+    /// What it carries, as `wire_tables.blood` has it, and read from that once it is asked for.
+    pub carries: str
+    pub words: Vec<WirePart>
+}
+
+/// Everything a class of ARK's sends and is sent, with what it has from the classes above it.
+pub struct WireClass {
+    pub calls: Vec<WireCall>
+    /// In the order the wire numbers them.
+    pub values: Vec<WirePart>
+    /// The number of each value among all the class sends.
+    pub numbers: Vec<u32>
+    /// How many that is, calls and values.
+    pub fields: u32
+}
+
+/// @derived ShooterGame.pdb UClass::Link, UClass::SetUpRuntimeReplicationData, FClassNetCacheMgr::GetClassNetCache
+pub fn wire_class(name: str) -> WireClass {
+    let c = WireClass { calls: [], values: [], numbers: [], fields: 0u32 }
+    let own = name.clone()
+    if wire_class_lines(own).is_empty() { own = wire_class_like(name) }
+    let line = Vec.new<str>()
+    while !own.is_empty() {
+        line.push(own.clone())
+        own = wire_class_lines(own).split("\n")[0].clone()
+    }
+    while line.len() > 0u64 { c.add(line.pop() catch { NotFound => "" }) }
+    c
+}
+
+fn WireClass.add(mut c: WireClass, name: str) {
+    let lines = wire_class_lines(name).split("\n")
+    let words = Vec.new<str>()
+    let names = Vec.new<str>()
+    for i in 1u64..lines.len() {
+        let line = lines[i][1u64..lines[i].len()].clone()
+        if lines[i].starts_with("=") {
+            names.push(line[0u64..line.find(":") catch { NotFound => line.len() }].clone())
+            words.push(line)
+            continue
+        }
+        let end = line.find(" ") catch { NotFound => line.len() }
+        let call = line[0u64..end].clone()
+        names.push(call.clone())
+        c.calls.push(WireCall { name: call, to_server: lines[i].starts_with(">"), field: 0u32, carries: line[std.num.min(end + 1u64, line.len())..line.len()].clone(), words: [] })
+    }
+    names.sort_by { a, b => wire_letters(a).cmp(wire_letters(b)) }
+    for call in mut c.calls { for i in 0u64..names.len() { if names[i] == call.name && call.field == 0u32 { call.field = c.fields + i.to_u32() } } }
+    let own = wire_parts(words)
+    for i in wire_order(own) {
+        c.values.push(own[i].clone())
+        for k in 0u64..names.len() { if names[k] == own[i].name { c.numbers.push(c.fields + k.to_u32()) } }
+    }
+    c.fields += names.len().to_u32()
+}
+
+/// ARK puts names in order without minding capitals.
+fn wire_letters(s: str) -> str {
+    let out = std.bytes.Bytes.with_capacity(s.len())
+    for i in 0u64..s.len() {
+        let b = s.byte(i)
+        out.push_byte(if b >= 65u8 && b <= 90u8 { b + 32u8 } else { b })
+    }
+    out.to_str() catch { std.Malformed { .. } => "" }
+}
+
+pub fn WireClass.call(c: WireClass, name: str) -> Option<WireCall> {
+    let found: Option<WireCall> = .None
+    // One of its own takes the place of one above it.
+    for call in c.calls { if call.name == name { found = .Some(call.with_words()) } }
+    found
+}
+
+/// The call a number on the wire is of.
+pub fn WireClass.numbered(c: WireClass, field: u32) -> Option<WireCall> {
+    for call in c.calls { if call.field == field { return .Some(call.with_words()) } }
+    .None
+}
+
+fn WireCall.with_words(c: WireCall) -> WireCall {
+    let out = c.clone()
+    if !c.carries.is_empty() { out.words = wire_parts(c.carries.split(" ")) }
+    out
+}
+
+/// Which of its words has that name.
+pub fn WireCall.at(c: WireCall, word: str) -> u64 { for i in 0u64..c.words.len() { if c.words[i].name == word { return i } }; c.words.len() }
+
+/// Every word of a call has a bit before it that says whether it is anything at all.
+/// @derived ShooterGame.pdb FRepLayout::SendPropertiesForRPC
+pub fn WireCall.write(c: WireCall, mut w: ClientBitWriter, words: Vec<WireValue>, items: WireItems) fails { ClientNetError } {
+    for i in 0u64..c.words.len() {
+        let t = c.words[i].ty.clone()
+        if t.kind != WireKind.Bit {
+            let any = !t.blank(words[i])
+            w.write_bit(any)
+            if !any { continue }
+        }
+        t.write(mut w, words[i], items)?
+    }
+}
+
+/// @derived ShooterGame.pdb FRepLayout::ReceivePropertiesForRPC
+pub fn WireCall.read(c: WireCall, mut r: ClientBitReader, buf: [u8], items: WireItems) -> Vec<WireValue> fails { ClientNetError } {
+    let out = Vec.new<WireValue>()
+    for word in c.words {
+        if word.ty.kind != WireKind.Bit && !r.read_bit(buf)? {
+            out.push(word.ty.nothing())
+            continue
+        }
+        out.push(word.ty.read(mut r, buf, items)?)
+    }
+    out
+}
+
+/// Where in the numbers of a bunch the reader is.
+struct WireHandles { waiting: u32, now: u32 }
+
+/// Takes what a bunch says of an object into `state`, one value for each of the class's, and gives back which of them ARK runs
+/// something for.
+/// @derived ShooterGame.pdb FRepLayout::ReceiveProperties, FRepLayout::ReceiveProperties_r, FRepLayout::ReadProperty
+pub fn WireClass.take(c: WireClass, mut state: Vec<WireValue>, mut r: ClientBitReader, buf: [u8], items: WireItems) -> Vec<u64> fails { ClientNetError } {
+    if r.read_bit(buf)? { fail ClientNetError { detail: "values with a check of each are never sent by a server for players" } }
+    let told = Vec.new<u64>()
+    let h = WireHandles { waiting: r.read_int_packed(buf)?, now: 0u32 }
+    for i in 0u64..c.values.len() {
+        if h.waiting == 0u32 { break }
+        let changed = false
+        c.values[i].ty.take(mut state[c.keeps(i)], mut h, mut r, buf, items, mut changed)?
+        // Several under one name are one to ARK.
+        let first = i - c.values[i].which.to_u64()
+        if changed && c.values[i].told && !told.contains(first) { told.push(first) }
+    }
+    if h.waiting != 0u32 { fail ClientNetError { detail: "no value has the number ${h.waiting}" } }
+    told
+}
+
+/// The two ends see each other's part: what the server sends as its own is the other's here.
+/// @derived ShooterGame.pdb FRepLayout::InitFromObjectClass
+pub fn WireClass.keeps(c: WireClass, i: u64) -> u64 {
+    let other = match c.values[i].name {
+        "Role" => "RemoteRole"
+        "RemoteRole" => "Role"
+        _ => return i
+    }
+    for k in 0u64..c.values.len() { if c.values[k].name == other { return k } }
+    i
+}
+
+/// @derived ShooterGame.pdb FRepLayout::ReceiveProperties_DynamicArray_r
+fn WireType.take(t: WireType, mut v: WireValue, mut h: WireHandles, mut r: ClientBitReader, buf: [u8], items: WireItems, mut changed: bool) fails { ClientNetError } {
+    if t.kind == WireKind.Group && !t.own {
+        for i in t.order { t.parts[i].ty.take(mut v.parts[i], mut h, mut r, buf, items, mut changed)? }
+        return
+    }
+    h.now += 1u32
+    if h.now != h.waiting { return }
+    if t.kind != WireKind.List {
+        let new = t.read(mut r, buf, items)?
+        if !t.unchanged(v, new) { changed = true }
+        v = new
+        h.waiting = r.read_int_packed(buf)?
+        return
+    }
+    let count = r.read_u16(buf)?.to_u64()
+    if v.parts.len() != count { changed = true }
+    while v.parts.len() > count { let _ = v.parts.pop() catch { NotFound => wire_number(0u64) } }
+    while v.parts.len() < count { v.parts.push(t.parts[0].ty.nothing()) }
+    let inside = WireHandles { waiting: r.read_int_packed(buf)?, now: 0u32 }
+    for i in 0u64..count {
+        if inside.waiting == 0u32 { break }
+        t.parts[0].ty.take(mut v.parts[i], mut inside, mut r, buf, items, mut changed)?
+    }
+    if inside.waiting != 0u32 { fail ClientNetError { detail: "nothing in the list has the number ${inside.waiting}" } }
+    h.waiting = r.read_int_packed(buf)?
+}

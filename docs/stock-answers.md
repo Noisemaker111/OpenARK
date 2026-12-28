@@ -35,8 +35,18 @@ Our side of those questions (`blood-ark-server/stock_content_answers.blood`) loa
 the loader the server uses. `bash tools/stock-answers.sh files` fetches those files (from the free server on
 Steam). It fetches the Workshop mods our server runs too, as `listed(..., mods=True)` asks about their things as well. Without them these functions are not compared and prove nothing; everything else still needs no game files.
 
+A creature's settings class (`UPrimalDinoSettings`, families `diets` and `hides`) is given to one and the same creature: what
+it gets from an item of every kind the settings tell apart, in which order it takes them out of its own bag, what is left of
+its trust when it goes hungry, and what each kind of damage does to it. Not asked: food from a trough, and items only a
+creature's own class allows (`ForceAllowFoodAsConsumableList`).
+
 A creature's entry (`UPrimalDinoEntry`, family `entries`) is put alone in ARK's map by ARK's own map code and looked up for
 a creature with its name tag. Of two entries with one tag the later counts, as that map replaces, but no question has two.
+
+An engram (`UPrimalEngramEntry`, family `engrams`) is asked whether a survivor may have it, what asking for it does, and
+what it costs when it is simply given. A mod's is asked about with that mod alone, since of two mods that replace the same
+engram only the first has its way. `bIsSPlusEngram` stays open: the only ARK code found by its name that reads it is a list on
+the screen (`UDataListPanel::RefreshEngramList`). An engram no game data lists cannot be learned, and is not asked about.
 
 A loader that starts to open another kind of file needs it in `content` in `tools/stock-answers.sh`, or the queue's marks
 lose what depends on it. To see it as the queue does, fetch into an empty folder (`STOCK_ANSWERS_CACHE=<folder>`), compare

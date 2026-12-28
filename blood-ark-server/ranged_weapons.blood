@@ -731,10 +731,12 @@ pub fn ArkServer.step_ranged(mut srv: ArkServer, dt: f32) needs { std.sys.Fs } {
         if best_t <= 1.0f32 || shot.left <= dt {
             let ended = if actor is .Some(j) { "actor $j (now hp=${srv.actors.health[j]} torpor=${srv.gameplay.torpor[j]})" } else if structure is .Some(k) { "structure $k" } else if best_t <= 1.0f32 { "world" } else { "expired" }
             srv.log_net("[net-shot] ended on $ended after x=${shot.pos.x} y=${shot.pos.y} z=${shot.pos.z}")
-            if s.blast_radius > 0.0f32 && (best_t <= 1.0f32 || s.explodes_on_expiry) {
+            if exploded {
                 let far = delta.len()
                 let off = if normal.len_sq() > 0.0f32 { normal } else if far > 0.0f32 { delta.scale(-1.0f32 / far) } else { Vec3.zero() }
-                srv.explode(shot.owner, shot.profile, there.add(off.scale(srv.ranged.profiles[shot.profile].rules.blast.nudge)), srv.shot_script(shot.guid), ShotVictim { actor, structure })
+                let (at, script) = (there.add(off.scale(srv.ranged.profiles[shot.profile].rules.blast.nudge)), srv.shot_script(shot.guid))
+                if s.blast_radius > 0.0f32 { srv.explode(shot.owner, shot.profile, at, script, ShotVictim { actor, structure }) }
+                srv.leave_after_blast(BlastEnd { owner: shot.owner, profile: shot.profile, script, always: false, at, normal: off, way: shot.vel })
             }
             if best_t <= 1.0f32 { srv.stick_arrow(srv.ranged.profiles[shot.profile].pickup, shot.pos.add(delta.scale(best_t)), actor, shot.left) }
             let _ = srv.ranged.projectiles.swap_remove(i) catch { std.NotFound { .. } => break }

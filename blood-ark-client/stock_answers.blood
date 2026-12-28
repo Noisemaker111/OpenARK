@@ -292,10 +292,13 @@ priv fn compare_every(answers: str, lists: str, wanted: str) -> u64 needs { std.
     // A sky's own light tables, made once as the client makes them.
     let tables = ts_light_tables(TsAtmosphere {})
     let kinds = ParticleKinds.read()
+    let screen = AskedScreen { package: "", rows: [] }
     let card = EffectCard.none()
     let poses = PoseFiles.here()
     let copies = MeshCopies.none()
     let home = std.sys.Env.var("HOME") ?? ""
+    let game = "${std.sys.Env.var("HOME") ?? ""}/$MATERIAL_FILES"
+    let materials = WornFiles.none(game, true)
     let files = std.sys.Fs.list(answers)?
     for f in 0..files.len() {
         if !files[f].name.ends_with(".tsv") { continue }
@@ -323,10 +326,18 @@ priv fn compare_every(answers: str, lists: str, wanted: str) -> u64 needs { std.
                 let ours = Vec.new<f32>()
                 if function == "UParticleSystemComponent::TickComponent" {
                     ours = effect_like_ark(kinds, c[1], n)?
+                } else if function == "SWidget::Paint" {
+                    // Too much to fetch for whoever only wants the other functions: then nothing answers it.
+                    if !screens_here()? { break }
+                    if screen.package != c[1] { screen = asked_screen(c[1])? }
+                    // A thing ARK draws and we do not is no number at all.
+                    if n[2].to_u64() < screen.rows.len() { ours = screen.rows[n[2].to_u64()].clone() }
                 } else if function == "FParticleSystemSceneProxy::GetDynamicMeshElements" || function == "FParticleSystemSceneProxy::GatherSimpleLights" {
                     ours = effect_drawn(kinds, c[1], n, function.ends_with("Lights"))?
                 } else if function == "FFXSystem::SimulateGPUParticles" {
                     ours = effect_on_card(kinds, mut card, c[1], n)?
+                } else if function.starts_with("FRepLayout::") || function == "FClassNetCacheMgr::GetClassNetCache" {
+                    ours = wire_like_ark(function, c[1], n)
                 } else if function == "UAnimSequence::GetAnimationPose" {
                     // Too much to fetch for whoever only wants the other functions: then nothing answers it.
                     if !std.sys.Fs.exists(POSE_FILES)? { break }
@@ -340,6 +351,9 @@ priv fn compare_every(answers: str, lists: str, wanted: str) -> u64 needs { std.
                 } else if asks_a_graph(function) {
                     if !std.sys.Fs.exists(POSE_FILES)? { break }
                     ours = poses.graph_like_ark(function, c[1], n[1].to_u32())
+                } else if function == "UMaterialInstance::GetScalarParameterValue" {
+                    if !std.sys.Fs.exists(game)? { break }
+                    ours = material_like_ark(mut materials, c[1])
                 } else if asks_nodes(function) {
                     if !std.sys.Fs.exists(POSE_FILES)? { break }
                     ours = poses.node_like_ark(function, c[1], n)

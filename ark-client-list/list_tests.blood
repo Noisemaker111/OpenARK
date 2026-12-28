@@ -77,12 +77,26 @@ test "content nothing leads to is left out, and content is there only when every
 }
 
 test "a file is exact only when every part of it was compared, and a part that differs is not" {
-    let text = "/Game/A\tUAnimSequenceBase::TickAssetPlayerInstance\t1\t0\t0\n/Game/B\tUAnimSequence::GetAnimationPose\t0\t1\t0\n/Game/C\tFActiveSound::UpdateWaveInstances\t1\t0\t0\n/Game/D\tUParticleSystemComponent::TickComponent\t1\t0\t0\n/Game/D\tFFXSystem::SimulateGPUParticles\t0\t1\t0\n/Game/D\tFParticleSystemSceneProxy::GetDynamicMeshElements\t1\t0\t0\n"
+    let text = "/Game/A\tUAnimSequenceBase::TickAssetPlayerInstance\t1\t0\t0\n/Game/B\tUAnimSequence::GetAnimationPose\t0\t1\t0\n/Game/C\tFActiveSound::UpdateWaveInstances\t1\t0\t0\n/Game/D\tUParticleSystemComponent::TickComponent\t1\t0\t0\n/Game/D\tFFXSystem::SimulateGPUParticles\t0\t1\t0\n/Game/D\tFParticleSystemSceneProxy::GetDynamicMeshElements\t1\t0\t0\n/Game/M\tUMaterialInstance::GetScalarParameterValue\t1\t0\t0\n"
     let proofs = proofs_in(text)
     assert(compared(content_parts("/Game/A (AnimSequence)"), proofs.lookup("/Game/A") ?? []) == [true, false])
     assert(compared(content_parts("/Game/B (AnimSequence)"), proofs.lookup("/Game/B") ?? []) == [false, false])
     assert(compared(content_parts("/Game/D (ParticleSystem)"), proofs.lookup("/Game/D") ?? []) == [false, true])
+    assert(compared(content_parts("/Game/E (WidgetBlueprintGeneratedClass Image)"), ["SWidget::Paint"]) == [true])
+    assert(compared(content_parts("/Game/E (WidgetBlueprintGeneratedClass Image MovieScene)"), ["SWidget::Paint"]) == [true, false])
     assert(compared(content_parts("/Game/C (SoundCue)"), proofs.lookup("/Game/C") ?? []) == [true])
+    assert(compared(content_parts("/Game/M (MaterialInstanceConstant)"), proofs.lookup("/Game/M") ?? []) == [true])
     assert(compared(content_parts("/Game/C (SoundWave)"), proofs.lookup("/Game/C") ?? []) == [true, false])
     assert(compared(content_parts("/Game/S (StaticMesh StaticMeshSocket)"), ["UStaticMesh::Serialize"]) == [true, false])
+}
+
+test "a call from the server is exact only once what it does is compared too" {
+    let proofs = proofs_in("/AActor::ServerX\tFClassNetCacheMgr::GetClassNetCache\t1\t0\t0\n/AActor::ServerX\tFRepLayout::SendPropertiesForRPC\t1\t0\t0\n/AActor::ClientY\tFClassNetCacheMgr::GetClassNetCache\t1\t0\t0\n/AActor::ClientY\tFRepLayout::ReceivePropertiesForRPC\t0\t1\t0\n")
+    assert(compared(call_parts("AActor::ServerX", true), proofs.lookup("/AActor::ServerX") ?? []) == [true, true])
+    assert(compared(call_parts("AActor::ClientY", false), proofs.lookup("/AActor::ClientY") ?? []) == [true, false, false])
+}
+
+test "what crosses the wire is listed as ARK registers it" {
+    let entries = list_wire(["call it sends\tAActor::ServerX", "value it takes in\tAActor::Role", ""])
+    assert(entries.len() == 2u64 && entries[0].is_call() && entries[1].key == "AActor::Role" && !entries[1].is_call())
 }

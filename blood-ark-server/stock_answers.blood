@@ -77,6 +77,12 @@ fn answer_like_ark(function: str, q: StockAnswer, kinds: Map<str, u16>, facts: M
     let n = Vec.new<f32>()
     for i in 0..q.inputs.len() { n.push(if q.inputs[i].len() == 8u64 { answer_f32(q.inputs[i]) } else { answer_int(q.inputs[i]).to_f32() }) }
     let seed = answer_int(q.inputs[0])
+    let selector = function == "UBTComposite_Selector::GetNextChildHandler"
+    if selector || function == "UBTComposite_Sequence::GetNextChildHandler" {
+        if n[1] < 0.0f32 { return .Some([0.0f32]) }
+        let next = bt_next_child(if selector { .Selector } else { .Sequence }, n[0].to_i64().to_u64(), n[1].to_i64().to_u64(), n[2].to_i64().to_u64().to_u8())
+        return .Some([match next { .Some(c) => c.to_u32().to_f32(), .None => -2.0f32 }])
+    }
     if function == "APrimalCharacter::DoFindGoodSpot" {
         let w = sloping_ground(n[3], n[4], n[6], n[7], n[8])
         let spot = w.good_spot(Vec3.new(n[3], n[4], n[5]), n[1], n[2], dice_of(seed, 2000u64))
@@ -110,13 +116,14 @@ fn answer_like_ark(function: str, q: StockAnswer, kinds: Map<str, u16>, facts: M
         let kind = q.inputs[0]
         let hunter = TargetTraits {
             desirability: 1.0f32, player_multiplier: n[6], range: n[7], linear: n[8], exponent: n[9], beyond: n[10], aggro_multiplier: n[11],
+            weighs_anger: n.len() > 28u64 && n[28] != 0.0f32,
             marks: trait_mark(n[13], TRAIT_SPARES_CARNIVORES) | trait_mark(n[14], TRAIT_IGNORES_WILD) | trait_mark(n[15], TRAIT_IGNORES_LIVE_UNRIDDEN)
                 | trait_mark(n[19], TRAIT_ONLY_PLAYERS_OR_TAMED) | trait_mark(n[20], TRAIT_ONLY_PLAYERS),
         }
-        let prey = TargetTraits { desirability: n[5], player_multiplier: 1.0f32, range: 0.0f32, linear: 1.0f32, exponent: 1.0f32, beyond: 0.0f32, aggro_multiplier: 0.0f32,
+        let prey = TargetTraits { desirability: n[5], player_multiplier: 1.0f32, range: 0.0f32, linear: 1.0f32, exponent: 1.0f32, beyond: 0.0f32, aggro_multiplier: 0.0f32, weighs_anger: false,
             marks: trait_mark(n[22], TRAIT_CARNIVORE) | trait_mark(n[23], TRAIT_IGNORED_BY_WILD) }
         let player = kind == "Player" || kind == "Asleep"
-        return .Some([target_desire(n[3] != 0.0f32 && kind != "itself", n[4], hunter, prey, player, false)])
+        return .Some([target_desire(n[3] != 0.0f32 && kind != "itself", n[4], if n.len() > 27u64 { n[27] } else { 0.0f32 }, hunter, prey, player, false)])
     }
     if function == "APrimalDinoAIController::FindTarget" {
         // One whose class does not search goes for nobody by itself, as `seeks_prey` has it.
@@ -197,7 +204,7 @@ fn answer_like_ark(function: str, q: StockAnswer, kinds: Map<str, u16>, facts: M
 /// Damage after the scripts had their say, which the question carries from `at` on: what the damage type's was given and
 /// said, then the same of whoever is hit, who is asked last. -1 is one that was not asked.
 /// @derived ShooterGameServer.pdb APrimalCharacter::AdjustDamage, APrimalTargetableActor::AdjustDamage call UShooterDamageType::BPAdjustDamage and APrimalCharacter::BPAdjustDamage
-priv fn scripts_change(damage: f32, n: Vec<f32>, at: u64) -> f32 {
+fn scripts_change(damage: f32, n: Vec<f32>, at: u64) -> f32 {
     let left = damage
     if n[at] > 0.0f32 { left = left * (n[at + 1u64] / n[at]) }
     if n[at + 2u64] == -1.0f32 { return left }
@@ -333,6 +340,7 @@ priv fn compare_every(answers: str, lists: str, wanted: str) -> u64 needs { std.
     by_value.push_str("subject\tvalue\tfunction\tsame\tdiffer\tnot_asked\n")
     let content = AskedContent.open()
     let buffs = AskedBuffs.new()
+    let settings = AskedSettings.new()
     let speeds = AskedSpeeds.new()
     let files = std.sys.Fs.list(answers)?
     for f in 0..files.len() {
@@ -357,19 +365,21 @@ priv fn compare_every(answers: str, lists: str, wanted: str) -> u64 needs { std.
             // One function may be asked about creatures in one file and about missions in another.
             let of_mission = function == MISSION_HURT && inputs.contains("without")
             let of_buff = function.starts_with("APrimalBuff::")
+            // `hurt.tsv` asks the same function about whole creatures, and gives their rows itself.
+            let of_settings = asks_of_settings(function) || files[f].name == "hides.tsv"
             let of_speed = asks_of_speed(function)
-            let of_content = of_buff || of_mission || of_speed || asks_of_content(function)
+            let of_content = of_buff || of_mission || of_speed || of_settings || asks_of_content(function)
             for i in 0..lines.len() {
                 if of_content && content.roots.content_root.is_empty() { break }
                 let cells = lines[i].split("\t")
                 if cells.len() != 4u64 || cells[0] != function { continue }
                 let q = StockAnswer { function: cells[0].clone(), subject: cells[1].clone(), inputs: cells[2].split(" "), outputs: cells[3].split(" ") }
-                let answered: Option<Vec<f32>> = if of_buff { .Some(buffs.answer(content.roots, q)) } else if of_speed { .Some(speeds.answer(content.roots, function, q)) } else if of_content { .Some(content.answer(function, q)) } else { answer_like_ark(function, q, kinds, facts) }
+                let answered: Option<Vec<f32>> = if of_buff { .Some(buffs.answer(content.roots, q)) } else if of_speed { .Some(speeds.answer(content.roots, function, q)) } else if of_settings { .Some(settings.answer(content.roots, q, facts)) } else if of_content { .Some(content.answer(function, q)) } else { answer_like_ark(function, q, kinds, facts) }
                 let .Some(ours) = answered else { break }
                 sheet.compare(q, inputs, ours)
                 asked += 1u64
             }
-            let list = std.path.join(lists, "${function.replace("::", ".")}${if of_mission { ".of_missions" } else { "" }}.tsv")
+            let list = std.path.join(lists, "${function.replace("::", ".")}${if of_settings { ".settings" } else if of_mission { ".of_missions" } else { "" }}.tsv")
             std.sys.write_text(list, std.text.join(sheet.lines, "\n"))?
             std.sys.Stdio.write_out(sheet.report(asked, list))?
             if of_content && asked == 0u64 { std.sys.Stdio.write_out(std.bytes.of_str("  it needs the cooked files: bash tools/stock-answers.sh files\n").view_of())? }
