@@ -2541,6 +2541,7 @@ pub enum ControlMessage {
         error_msg: str
     }
     Join {
+        // UWorld::NotifyControlMessage passes the transferring survivor ID. Zero joins normally.
         join_token: u64
     }
     JoinSplit {
