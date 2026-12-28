@@ -53,11 +53,78 @@ priv fn die_save_reload(path: str) needs { std.sys.Fs, std.sys.Env, std.sys.Cloc
     // The cache timer does not run while the corpse is still there.
     back.structures.step_decay(10.0f32)
     assert back.structures.death_bags[0].remaining_lifetime == DEATH_BAG_LIFETIME_SECS
+    // Nobody cut it up: when its time is up it goes with all it holds.
     back.step_remains(span)
-    assert back.structures.death_bags[0].body_secs == 0.0f32 && !back.structures.death_bags[0].consumed
-    assert back.structures.death_bags[0].actor_guid != body_guid
-    assert back.structures.death_bags[0].inventory.count_kind(ITEM_WOOD) == 30u32
-    back.structures.step_decay(DEATH_BAG_LIFETIME_SECS)
+    assert back.structures.death_bags.len() == 1u64 && back.structures.death_bags[0].consumed
+}
+
+@tag("game-files")
+test "a body cut to pieces leaves its owner's item cache for as long as the body had left" {
+    provide { std.sys.Host } {
+        let ran = try { cut_up_a_body()?; true } catch { std.sys.IoError { .. } => false }
+        assert ran
+    }
+}
+
+priv fn cut_up_a_body() needs { std.sys.Fs, std.sys.Env, std.sys.Clock } fails { std.sys.IoError } {
+    let tmp = std.r#test.TempDir.with_prefix("blood_ark_cache_")?
+    defer { let _ = try { std.r#test.TempDir.close(move tmp)?; true } catch { std.sys.IoError { .. } => false } }
+    cut_and_reload("${tmp.path()}/TheIsland.ark")?
+}
+
+priv fn cut_and_reload(path: str) needs { std.sys.Fs, std.sys.Env, std.sys.Clock } fails { std.sys.IoError } {
+    let srv = ArkServer.new("Cutter", "TheIsland", 17798u16, WorldActor.SoA.with_capacity(0u64))
+    srv.on_fixture = true
+    srv.load_cooked_content("")
+    srv.collision = CollisionWorld.empty()
+    srv.attach_world_save(path, .Some(create_empty_ark_save("TheIsland")), 0u64)
+    let pst = srv.species_stats.get_stats(SPECIES_PLAYER)
+    // The one who dies lies 100 in front of the one who cuts.
+    for n in 0u32..2u32 {
+        let x = 500.0f32 + 100.0f32 * n.to_f32()
+        srv.actors.push(WorldActor {
+            actor_id: n + 1u32, px: x, py: 600.0f32, pz: 100.0f32, vx: 0.0f32, vy: 0.0f32, vz: 0.0f32,
+            ax: 0.0f32, ay: 0.0f32, az: 0.0f32, yaw: 0.0f32, stamina: pst.max_stamina, max_stamina: pst.max_stamina,
+            health: pst.max_health, max_health: pst.max_health, max_walk_speed: MAX_WALK_SPEED, floor_z: 100.0f32, water_z: -2000.0f32,
+            ai_phase: 0u32, mode: MODE_WALKING, flags: FLAG_NONE, exhausted: 0u8, kind: KIND_PLAYER,
+        })
+        srv.gameplay.push(make_actor_gameplay_row(pst, x, 600.0f32, 100.0f32, 1i32, true, n + 1u32))
+        srv.inventories.push(ActorInventory.new(n.to_u64(), NetworkGuid.invalid(), pst.max_weight))
+        srv.metadata.push(ActorMetadata.player("Survivor$n", 76561198000000050u64 + n.to_u64(), "Tribe of Survivor$n"))
+    }
+    let _ = srv.inventories[1].add_item(ITEM_WOOD, 30u32, -1i32)
+    let _ = srv.kill_player_actor(1u64)
+    let span = srv.structures.death_bags[0].body_secs
+    srv.step_remains(100.0f32)
+    let hatchet = item_kind_for_package("/Game/PrimalEarth/CoreBlueprints/Weapons/PrimalItem_WeaponMetalHatchet")
+    assert span > 100.0f32 && srv.structures.death_bags[0].body_secs == span - 100.0f32
+    assert srv.body_struck(0u64, -60.0f32, hatchet) == .Some(0u64)
+    // Looking the other way strikes nothing.
+    srv.actors.yaw[0] = 180.0f32
+    assert srv.body_struck(0u64, -60.0f32, hatchet).is_none()
+    let given = 0u32
+    let cut = for _ in 0..64 {
+        let .Some((gain, empty)) = srv.swing_at_remains(BODY_KEY | srv.structures.death_bags[0].bag_id, SPECIES_PLAYER, hatchet, 1.0f32, 1.0f32) else { break false }
+        for i in 0..gain.items.len() { given += gain.items[i].1 }
+        if empty { break true }
+    } else { false }
+    assert cut && given > 0u32
+    srv.body_worked_empty(0u64)
+    assert srv.structures.death_bags.len() == 2u64 && srv.structures.death_bags[0].inventory.items.is_empty()
+    assert srv.structures.death_bags[0].body_secs == EMPTIED_BODY_SECS
+    assert srv.structures.death_bags[1].remaining_lifetime == span - 100.0f32 && srv.structures.death_bags[1].body_secs == 0.0f32
+    assert srv.structures.death_bags[1].survivor == srv.survivor_id(76561198000000051u64).to_u64()
+    assert srv.structures.death_bags[1].inventory.count_kind(ITEM_WOOD) == 30u32
+    srv.step_remains(2.0f32)
+    assert srv.structures.death_bags[0].consumed && !srv.structures.death_bags[1].consumed
+    assert srv.checkpoint_world_atomic()?.is_some()
+
+    let back = ArkServer.new("Restarted", "TheIsland", 17799u16, WorldActor.SoA.with_capacity(0u64))
+    back.on_fixture = true
+    let loaded = try { back.load_world_from_save_file(path, 0u64, 0u64)?.is_some() } catch { SaveError { .. } => false }
+    assert loaded && back.structures.death_bags.len() == 1u64
+    assert back.structures.death_bags[0].survivor == srv.structures.death_bags[1].survivor && back.structures.death_bags[0].died_at == NEVER_DIED
+    back.structures.step_decay(span)
     assert back.structures.death_bags[0].consumed
 }
 

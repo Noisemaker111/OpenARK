@@ -1,0 +1,40 @@
+/// A list of texts as bytes: the loader's end of what crosses to a mod and back. The mod's end is
+/// `blood-mods/mod/words.blood`, and both are held to the same bytes by their tests.
+namespace blood_mod_host
+
+/// The count, then each text's length and bytes, the numbers in four bytes, lowest first.
+pub fn pack_words(words: [str]) -> std.bytes.Bytes {
+    let b = std.bytes.Bytes.with_capacity(64)
+    b.push_u32_le(words.len().to_u32())
+    for i in 0..words.len() {
+        b.push_u32_le(words[i].len().to_u32())
+        b.push_str(words[i])
+    }
+    b
+}
+
+/// `.None` for bytes that are no such list.
+pub fn unpack_words(raw: [u8]) -> Option<Vec<str>> {
+    if raw.len() < 4 { return .None }
+    let count = std.bytes.load_u32_le(raw, 0).to_u64()
+    if count > raw.len() / 4 { return .None }
+    let out = Vec.with_capacity<str>(count)
+    let at = 4u64
+    for _ in 0..count {
+        if at + 4 > raw.len() { return .None }
+        let size = std.bytes.load_u32_le(raw, at).to_u64()
+        at += 4
+        if size > raw.len() - at { return .None }
+        out.push(std.text.from_utf8_slice(raw[at..at + size]) catch { std.Malformed { .. } => return .None })
+        at += size
+    }
+    if at == raw.len() { .Some(move out) } else { .None }
+}
+
+test "the bytes of a list are the ones a mod reads and writes" {
+    let raw = pack_words(["get", "", "é"])
+    assert raw.view_of() == [3u8, 0u8, 0u8, 0u8, 3u8, 0u8, 0u8, 0u8, 103u8, 101u8, 116u8, 0u8, 0u8, 0u8, 0u8, 2u8, 0u8, 0u8, 0u8, 195u8, 169u8]
+    assert unpack_words(raw.view_of()) == .Some(["get", "", "é"].to_vec())
+    assert unpack_words(raw.view_of()[0..raw.len() - 1]) == .None
+    assert unpack_words([255u8, 255u8, 255u8, 255u8]) == .None
+}

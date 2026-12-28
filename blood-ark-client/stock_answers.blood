@@ -110,6 +110,7 @@ priv fn answer_like_ark(function: str, tables: TsLightTables, n: Vec<f32>) -> Op
     if function.starts_with("AEF") && !function.ends_with("Scale") { return .Some(bone_like_ark(function, n)) }
     // A subject of its own has a file of its own: `.None` from one asks the next.
     if detail_like_ark(function, n) is .Some(v) { return .Some(v) }
+    if clouds_like_ark(function, n) is .Some(v) { return .Some(v) }
     sky_like_ark(function, tables, n)
 }
 

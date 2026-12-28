@@ -35,6 +35,8 @@ pub struct WeaponDamage {
     pub type_package: str
     pub type_ancestry: Vec<str>
     pub no_friendly: bool
+    /// How hard it throws a body.
+    pub impulse: f32
     /// Lowercased target class package and its multiplier (`TargetClassDamageScalers`).
     pub target_scalers: Vec<(str, f32)>
 }
@@ -121,7 +123,10 @@ pub fn load_weapon_damage(roots: ArkMapRoots, weapon_package: str) -> Option<Wea
         .None => 0.0f32
     }
     if type_package.is_empty() || amount <= 0.0f32 { return .None }
-    .Some(damage_of_type(roots, type_package, amount))
+    let out = damage_of_type(roots, type_package, amount)
+    let own = chain_f32(weapon, "MeleeDamageImpulse", 0i32, 0.0f32)
+    if own > 0.0f32 { out.impulse = own }
+    .Some(out)
 }
 
 /// `amount` of one cooked damage type, with what it multiplies against structures.
@@ -154,6 +159,7 @@ pub fn damage_of_type(roots: ArkMapRoots, type_package: str, amount: f32) -> Wea
         type_package: type_package.clone(),
         type_ancestry: cooked_class_ancestry(roots, type_package.clone()),
         no_friendly: read_cooked_class_bool(roots, type_package.clone(), "bNoFriendlyDamage") ?? false,
+        impulse: chain_f32(damage, "DefaultImpulse", 0i32, 0.0f32),
         target_scalers: move scalers,
     }
 }

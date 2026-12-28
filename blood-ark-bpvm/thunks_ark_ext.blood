@@ -13,7 +13,7 @@ pub fn has_ark_ext_thunk(lower_name: str) -> bool {
         | "getrunningspeedmodifier" | "cycleattackweightsforattackatindex"
         | "tamedprocessorder" | "netupdatedinonamestrings"
         | "adddinoreferenceinlatchingstructure" | "stopactivestate"
-        | "getmaxhealth" | "gethealthpercentage" | "issubmerged"
+        | "getmaxhealth" | "gethealthpercentage" | "issubmerged" | "getimmersiondepth"
         | "ismoving" | "isplayergrounded" | "ishostileto"
         | "getowningprimalcharacter" | "istargeting"
         | "getmaxspeed" | "stopmovementimmediately"
@@ -34,11 +34,17 @@ pub fn has_ark_ext_thunk(lower_name: str) -> bool {
         // PrimalItem & AI
         | "getitemcoloridfromdyeitemid" | "overrideitemrating"
         | "getattachedcomponent" | "clearaggroentries" | "getaggrodesirability"
-        | "countoverlappingdinocharactersofteamandclass"
+        | "countoverlappingdinocharactersofteamandclass" | "getbasedondino" | "ismissiondino" | "getaggroentriescount"
         // KismetMathLibrary
         | "breakrotintoaxes" => true
         _ => has_ark_ext2_thunk(lower_name)
     }
+}
+
+/// The object a variable of `id` holds.
+/// @derived UE4.5 UObjectPropertyBase::GetObjectPropertyValue
+fn ArkNativeHost.object_prop(host: ArkNativeHost, id: ObjectId, name: str) -> Option<ObjectId> {
+    match host_get_prop_opt(host, id, name) { .Some(v) => v.as_object(), .None => .None }
 }
 
 /// @derived APrimalCharacter::TargetingTeam property lookup
@@ -247,6 +253,12 @@ priv fn call_ark_ext_char_thunk(
             .Some(.Bool(sub))
         }
 
+        // @derived ShooterGameServer.pdb APrimalCharacter::GetImmersionDepth (0x00544ff0), UCharacterMovementComponent::ImmersionDepth (0x024bce20)
+        "getimmersiondepth" => .Some(.Float(match target {
+            .Some(id) => match host.movement.get_view(id.id) { .Some(m) => m.immersion, .None => 0.0f32 }
+            .None => 0.0f32
+        }))
+
         // --- APrimalCharacter::IsMoving() -> bool ---
         "ismoving" => {
             let moving = match target {
@@ -260,7 +272,7 @@ priv fn call_ark_ext_char_thunk(
         "isplayergrounded" => {
             let grounded = match target {
                 .Some(id) => match host.movement.get_view(id.id) {
-                    .Some(mv) => mv.movement_mode == MOVE_WALKING || mv.movement_mode == MOVE_NAV_WALKING
+                    .Some(mv) => mv.movement_mode == MOVE_WALKING
                     .None => true
                 }
                 .None => false
@@ -538,6 +550,23 @@ priv fn call_ark_ext_world_thunk(
             }
             .None
         }
+
+        // @derived ShooterGameServer.pdb APrimalDinoAIController::GetAggroEntriesCount (0x5cb240)
+        "getaggroentriescount" => .Some(.Int(match target { .Some(id) => match host.ai_controllers.get_view(id.id) { .Some(ai) => ai.aggro.len().to_i32(), .None => 0i32 }, .None => 0i32 }))
+
+        // The creature this one stands on, or whose saddle the structure it stands on is built.
+        // @derived ShooterGameServer.pdb APrimalCharacter::GetBasedOnDino (0x53f820)
+        "getbasedondino" => {
+            let base: Option<ObjectId> = match target { .Some(id) => host.object_prop(id, "MovementBase"), .None => .None }
+            let owner: Option<ObjectId> = match base {
+                .None => .None
+                .Some(b) => if host.is_a(b, "PrimalDinoCharacter") { .Some(b) } else if host.is_a(b, "PrimalStructure") { host.object_prop(b, "SaddleDino") } else { .None }
+            }
+            .Some(.Object(owner))
+        }
+
+        // @derived ShooterGameServer.pdb APrimalDinoCharacter::IsMissionDino (0x6d35e0)
+        "ismissiondino" => .Some(.Bool(match target { .Some(id) => host.object_prop(id, "OwnerMission").is_some(), .None => false }))
 
         // @derived ShooterGameServer.pdb APrimalDinoAIController::GetAggroDesirability (0x5baad0)
         "getaggrodesirability" => {

@@ -388,7 +388,7 @@ pub fn ArkServer.load_crate_rules(mut srv: ArkServer, package: str) needs { std.
 
 /// Fills a crate the way `GenerateCrateItems` walks its sets.
 /// @derived ShooterGameServer.pdb UPrimalInventoryComponent::GenerateCrateItems (0x00789ea0) disasm
-pub fn ArkServer.roll_crate_loot(mut srv: ArkServer, ri: u64, mut inv: ActorInventory) {
+pub fn ArkServer.roll_crate_loot(mut srv: ArkServer, ri: u64, mut inv: ActorInventory) needs { std.sys.Fs } {
     let rng = srv.world_events.rng_state
     let sets = Vec.new<u64>()
     for i in 0..srv.drops.rules[ri].sets.len() { sets.push(i) }
@@ -423,6 +423,7 @@ pub fn ArkServer.roll_crate_loot(mut srv: ArkServer, ri: u64, mut inv: ActorInve
         }
     }
     srv.world_events.rng_state = rng
+    srv.load_new_weapons(mut inv)
 }
 
 /// A crate's `MinQualityMultiplier` / `MaxQualityMultiplier`, its part above one scaled.
@@ -504,7 +505,7 @@ pub fn descent_speed(curve: Vec<(f32, f32)>, age: f32) -> f32 {
 
 /// Spawns one crate of `package` at a landing point, its loot already rolled.
 /// @derived ShooterGameServer.pdb ASupplyCrateSpawningVolume::CheckCrateSpawn, APrimalStructureItemContainer_SupplyCrate::BeginPlay
-pub fn ArkServer.spawn_cooked_crate(mut srv: ArkServer, move package: str, x: f32, y: f32, ground_z: f32, volume: i32) -> Option<u64> {
+pub fn ArkServer.spawn_cooked_crate(mut srv: ArkServer, move package: str, x: f32, y: f32, ground_z: f32, volume: i32) -> Option<u64> needs { std.sys.Fs } {
     let .Some(ri) = srv.crate_rules(package.clone()) else { return .None }
     let id = srv.world_events.next_crate_id
     srv.world_events.next_crate_id += 1u32
@@ -672,7 +673,7 @@ priv fn ArkServer.crate_point_free(srv: ArkServer, vi: u64, pi: u64) -> bool {
 
 /// One volume's `CheckCrateSpawn`.
 /// @derived ShooterGameServer.pdb ASupplyCrateSpawningVolume::CheckCrateSpawn
-priv fn ArkServer.check_crate_spawn(mut srv: ArkServer, vi: u64) {
+priv fn ArkServer.check_crate_spawn(mut srv: ArkServer, vi: u64) needs { std.sys.Fs } {
     let rng = srv.world_events.rng_state
     let open = Vec.new<u64>()
     let weights = Vec.new<f32>()
@@ -752,7 +753,7 @@ priv fn CrateVolume.drops_at(v: CrateVolume, class: str, x: f32, y: f32) -> bool
 
 /// One server tick: crates age, and each volume whose timer ran out tries to spawn.
 /// @derived ShooterGameServer.pdb ASupplyCrateSpawningVolume::RemoveCrate, CheckCrateSpawn
-pub fn ArkServer.step_supply_drops(mut srv: ArkServer, dt: f32) {
+pub fn ArkServer.step_supply_drops(mut srv: ArkServer, dt: f32) needs { std.sys.Fs } {
     srv.drops.clock += dt.to_f64()
     srv.step_crate_wear(dt)
     srv.world_events.step_supply_crates(srv.drops.descent, dt)

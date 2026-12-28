@@ -9815,6 +9815,22 @@ PrimalWeaponGrenade<ShooterWeapon_Projectile e78
  ProjectileOrigin Struct=Vector  @e58
  ProjectileShootDir Struct=Vector  @e64
 PrimalWeaponUncookGrenade<PrimalWeaponGrenade e78
+StructurePaintingComponent<ActorComponent 170
+ PaintingSizeX Int  @d8
+ PaintingSizeY Int  @dc
+ ColorTable *Struct=Color  @e0
+ PaintingTextureUVIndex Int  @f0
+ PaintingRevision Int g @f4
+ UniquePaintingId Int g @f8
+ PreviewCameraRotation Struct=Rotator  @fc
+ PreviewCameraPivotOffset Struct=Vector  @108
+ PreviewCameraDistanceScaleFactor Float  @114
+ PreviewCameraDefaultZoomMultiplier Float  @118
+ PreviewCameraMaxZoomMultiplier Float  @11c
+ bMultiplicativeBlending Bool  @120.0
+ bMirroredTexCoordU Bool  @120.1
+ bIsExtraDinoSaddleCanvas Bool  @120.2
+ OnPaintingTextureSet MulticastDelegate  @158
 struct SupplyCrateSpawnPointEntry 50
  LinkedSpawnPoint Object=Actor  @0
  LinkedEnemySpawnZoneManager Object=NPCZoneManager  @8
@@ -25891,6 +25907,14 @@ fn PrimalWeaponGrenade.HideGrenade
 fn PrimalWeaponGrenade.HidePin
 fn PrimalWeaponGrenade.UnHideGrenade
 fn PrimalWeaponGrenade.UnHidePin
+fn StructurePaintingComponent.ClientPaint
+ Painter Object=ShooterPlayerController 
+ Paints *Struct=PaintItem 
+fn StructurePaintingComponent.HasPaintingTexture
+ ReturnValue Bool or
+fn StructurePaintingComponent.OnPaintingTextureSet__DelegateSignature
+fn StructurePaintingComponent.TryPaintExtraPaintingComponent
+fn StructurePaintingComponent.UnloadExtraPaintingComponent
 fn SupplyCrateSpawningVolume.CheckCrateSpawn
 fn SupplyCrateSpawningVolume.CheckForSupplyCrateStart
 fn SupplyCrateSpawningVolume.SetSpawnEnabled
@@ -28771,4 +28795,3 @@ fn GameViewportClient.SetConsoleTarget
  PlayerIndex Int
 fn GameViewportClient.ShowTitleSafeArea
 fn GameViewportClient.SSSwapControllers
-

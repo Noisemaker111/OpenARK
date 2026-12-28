@@ -124,7 +124,7 @@ priv fn ArkServer.ram_ready(mut srv: ArkServer, target: u64) -> bool {
 
 /// Every creature outside the charger's team whose capsule its own touches.
 /// @derived ShooterGameServer.pdb APrimalDinoCharacter::NotifyBumpedPawn ChargeBumpDamage, ChargeBumpDamageType
-priv fn ArkServer.ram_characters(mut srv: ArkServer, di: u64, facts: ChargeFacts) {
+priv fn ArkServer.ram_characters(mut srv: ArkServer, di: u64, facts: ChargeFacts) needs { std.sys.Fs } {
     let (at, shape) = srv.body_of(di)
     let team = srv.gameplay.targeting_team[di]
     let mults = eval_ini_multipliers(srv.bp_runtime, srv.multipliers)
@@ -139,7 +139,10 @@ priv fn ArkServer.ram_characters(mut srv: ArkServer, di: u64, facts: ChargeFacts
         if !srv.ram_ready(j) { continue }
         let damage = facts.bump_damage * scale
         let dealt = if facts.armor_applies { armor_reduce(mut srv.gameplay, j, damage) } else { damage }
-        let _ = apply_final_damage(mut srv.actors, mut srv.gameplay, j, di.to_i32(), dealt, facts.bump_damage * scale * facts.torpor_mult)
+        let what = ("", 0.0f32)
+        if srv.charges.rams.get_view(di) is .Some(ram) && !ram.type_ancestry.is_empty() { what = (ram.type_ancestry[0].clone(), ram.impulse) }
+        let hit = srv.take_blow(j, di.to_i32(), dealt, 0.0f32, facts.bump_damage * scale * facts.torpor_mult, what.0.clone(), .None)
+        srv.strike(Blow { victim: j, by: di.to_i32(), asked: damage, dealt: hit.damage_dealt, kind: what.0, impulse: what.1, way: .Point, from: at, at: srv.meets_body(at, j), bone: "" })
         srv.total_weapon_hits += 1u64
     }
 }
