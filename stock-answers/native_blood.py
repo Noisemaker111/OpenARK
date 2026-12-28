@@ -816,6 +816,8 @@ class Function:
     def shown(self, w, t, v):
         if v.op == "function":
             return f'"@function {self.event(v)};"'
+        if v.op == "gmalloc":
+            return '"@GMalloc;"'
         if v.op == "property":
             of, at, i = v.a
             name, _, (_, props) = self.made.reader.events.classes[of][at]

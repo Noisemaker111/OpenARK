@@ -437,7 +437,7 @@ def same(a, b):
         return const(a.a[0] == b.a[0], 1)
     if a.op == "const":
         a, b = b, a
-    if a.op in ("class", "function", "property") and b.op in ("class", "function", "property", "const"):
+    if a.op in ("class", "function", "property", "gmalloc") and b.op in ("class", "function", "property", "gmalloc", "const"):
         return ZERO
     if a.op == "ptr" or b.op == "ptr":
         if is_const(b, 0):
@@ -1159,6 +1159,8 @@ class Reader:
 
     def call(self, to, s, last=None, slot=None):
         """Another function of the program, run here with what it is given. `None` where the program ends."""
+        if isinstance(to, tuple) and to[0] == "gmalloc":
+            return self.gmalloc_call(to[1], s)
         rva = to - BASE
         if (outside := self.outside(to)) in self.OUTSIDE:
             return self.OUTSIDE[outside](self, s, outside)
@@ -1184,6 +1186,18 @@ class Reader:
             return self.run_event(s)
         if name == "FFrame::StepExplicitProperty":
             return self.step_argument(s)
+        if name == "FMemory::Free":
+            s.calls += ((">FMalloc::Free", (("void *", node("gmalloc", 64)), ("void *", self.reg(s, "rcx")))),)
+            self.forget(s)
+            return s
+        if name == "FMemory::Realloc":
+            count = self.reg(s, "rdx")
+            if is_const(count, 0):
+                s.calls += ((">FMalloc::Realloc", (("void *", node("gmalloc", 64)), ("void *", self.reg(s, "rcx")), ("unsigned __int64", count), ("unsigned int", ext(self.reg(s, "r8"), 0, 32)))),)
+                self.forget(s)
+                s.regs["rax"] = const(0, 64)
+                return s
+            raise NotPlain("calls FMalloc::Realloc")
         if rva not in self.sizes or rva in self.p.diverted:
             raise NotPlain("calls " + name)
         try:
@@ -1246,6 +1260,30 @@ class Reader:
             if sig.member and rva not in self.p.folded and self.is_object(owner):
                 s.facts |= {node("isa", 1, self.solid(self.reg(s, "rcx"))[0], owner)}
         return self.whole(rva, s, self.reg(s, "rcx") if sig.member else None, last is None)
+
+    def gmalloc_call(self, slot, s):
+        """Calls through `GMalloc`'s virtual table (`QuantizeSize`, `Free`, `Realloc` to zero)."""
+        if slot == 0x10:
+            out = self.reg(s, "rdx")
+            s.calls += ((">FMalloc::QuantizeSize", (("void *", self.reg(s, "rcx")), ("unsigned __int64", out), ("unsigned int", ext(self.reg(s, "r8"), 0, 32)))),)
+            self.forget(s)
+            s.regs["rax"] = out
+            return s
+        if slot == engine_calls.FREE_AT:
+            s.calls += ((">FMalloc::Free", (("void *", self.reg(s, "rcx")), ("void *", self.reg(s, "rdx")))),)
+            self.forget(s)
+            return s
+        if slot == engine_calls.REALLOC_AT:
+            count = self.reg(s, "r8")
+            if is_const(count, 0):
+                s.calls += ((">FMalloc::Realloc", (("void *", self.reg(s, "rcx")), ("void *", self.reg(s, "rdx")), ("unsigned __int64", count), ("unsigned int", ext(self.reg(s, "r9"), 0, 32)))),)
+                self.forget(s)
+                s.regs["rax"] = const(0, 64)
+                return s
+            raise NotPlain("calls FMalloc::Realloc")
+        if slot == engine_calls.MALLOC_AT:
+            raise NotPlain("calls FMalloc::Malloc")
+        raise NotPlain(f"calls GMalloc+{slot:#x}")
 
     def outside(self, to):
         """The name of a function of the system or of the C library, which the program only borrows."""
@@ -1922,6 +1960,8 @@ class Reader:
         if op.type == x86.X86_OP_IMM:
             return op.imm
         v = self.value(op, insn, s, 64)
+        if v.op == "gmalloc_fn":
+            return ("gmalloc", v.a[0])
         if v.op != "const" or not v.a[0]:
             raise NotPlain(why)
         return v.a[0]
@@ -2551,6 +2591,9 @@ class Reader:
                     return node("class", 64, self.own_class[at])
                 if name == "__security_cookie":
                     return node("cookie", 64)
+                if name == "GMalloc" and n == 8:
+                    self.assumed.add("the allocator is initialized")
+                    return node("gmalloc", 64)
                 if name in self.fixed or re.fullmatch(r"[A-Z][A-Z0-9]*_\w+", name) and re.search(r"@@3VFName@@A$", self.a.by_name[name][0][3]):
                     # Generated code makes one name for each event of a module, and nothing changes one after the start.
                     if (own := self.own_name(at, n)) is not None:
@@ -2573,6 +2616,10 @@ class Reader:
             return self.events.field(next(iter(some)), off, n)
         if len(some) == 1 and next(iter(some)).op == "property":
             return self.events.property(next(iter(some)), off, n)
+        if len(some) == 1 and next(iter(some)).op == "gmalloc" and off == 0 and n == 8:
+            return node("gmalloc_vt", 64)
+        if len(some) == 1 and next(iter(some)).op == "gmalloc_vt" and n == 8:
+            return node("gmalloc_fn", 64, off)
         if row := self.picks(add(p, more), n, s):
             v = self.fetch(row[-1][1], n, s)
             for c, one in reversed(row[:-1]):
