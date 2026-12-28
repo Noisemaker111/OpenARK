@@ -347,17 +347,41 @@ pub fn PostJoinRpcState.set_level_visible(mut st: PostJoinRpcState, package: str
     st.visible_levels = move kept
 }
 
-/// Where a survivor without a bed starts: the middle of a loaded patch, else a spawn region.
-/// @derived ShooterGameServer.pdb AShooterGameMode::FindPlayerStart
-pub fn ArkServer.start_point(srv: ArkServer, spawn_point_id: i32, spawn_region_index: i32) -> Vec3 {
-    if srv.patch.radius <= 0.0f32 { return resolve_island_spawn_point(spawn_point_id, spawn_region_index, srv.collision) }
-    Vec3 { x: srv.patch.x, y: srv.patch.y, z: srv.collision.ground_z_at(srv.patch.x, srv.patch.y, 50_000.0f32, -14_150.0f32) }
+/// APlayerStart's SpawnPointRegion and its root component's world transform.
+@derive(Copy, Eq, Show)
+pub struct PlayerStart {
+    pub zone: i32
+    pub position: Vec3
+    pub yaw: f32
 }
 
-/// Resolves an Island beach spawn coordinate for `(spawn_point_id, spawn_region_index)`
-/// snapped to `CollisionWorld.ground_z_at`.
-/// @derived ShooterGameServer.pdb AShooterPlayerController::ServerRequestRespawnAtPoint_Implementation (0x00e6daa0)
-pub fn resolve_island_spawn_point(
+/// The zone filter runs before the draw. An unassigned start belongs to every zone.
+/// @derived ShooterGameServer.pdb AShooterGameMode::ChoosePlayerStart_Implementation (0x00ce3f40)
+fn PlayerStart.matches(p: PlayerStart, zone: i32) -> bool {
+    zone == -1i32 || p.zone == -1i32 || p.zone == zone
+}
+
+/// A bounded world can only offer starts inside its loaded patch.
+/// @derived ShooterGameServer.pdb AShooterGameMode::ChoosePlayerStart_Implementation rand / 32768
+pub fn ArkServer.start_point(mut srv: ArkServer, spawn_point_id: i32, zone: i32) -> Option<(Vec3, f32)> {
+    if srv.map_boot.is_none() && srv.on_fixture {
+        return .Some((resolve_fixture_spawn_point(spawn_point_id, zone, srv.collision), 0.0f32))
+    }
+    let count = 0u64
+    for i in 0..srv.player_starts.len() { if srv.player_starts[i].matches(zone) { count += 1u64 } }
+    if count == 0u64 { return .None }
+    let pick = (srv.wild.rand().to_f32() / 32768.0f32 * count.to_f32()).to_u64()
+    for i in 0..srv.player_starts.len() {
+        let start = srv.player_starts[i]
+        if !start.matches(zone) { continue }
+        if pick == 0u64 { return .Some((start.position, start.yaw)) }
+        pick -= 1u64
+    }
+    .None
+}
+
+/// Positions on the synthetic collision fixture used by the network tests.
+pub fn resolve_fixture_spawn_point(
     spawn_point_id: i32,
     spawn_region_index: i32,
     collision: CollisionWorld,

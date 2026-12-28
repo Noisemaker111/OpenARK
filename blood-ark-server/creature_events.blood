@@ -1,0 +1,80 @@
+/// Runs a creature's own scripts for what happens to it in the world: a blow, one that would kill it, a kill of its own, an
+/// attack it makes, a stroll it sets out on. Which of them a class has is read once from its cooked parents (`ScriptedSpecies.hears`),
+/// so one that has none costs nothing.
+namespace blood_ark_server
+
+/// Whether creature or survivor `i` has a script for `event`.
+/// @derived ShooterGameServer.pdb UObject::FindFunction
+fn ArkServer.creature_hears(srv: ArkServer, i: u64, event: str) -> bool {
+    if srv.actors.kind[i] == KIND_PLAYER { return srv.creature_scripts.survivor_hears.contains(event) }
+    match srv.creature_scripts.species.get_view(srv.gameplay.species_id[i].to_u64()) { .Some(kind) => kind.hears.contains(event), .None => false }
+}
+
+/// Whether a blow on `i` has to be told to its class.
+/// @derived ShooterGameServer.pdb AActor::TakeDamage, APrimalCharacter::Die (0x004c3490)
+fn ArkServer.hears_blows(srv: ArkServer, i: u64) -> bool {
+    srv.creature_hears(i, "ReceiveAnyDamage") || srv.creature_hears(i, "ReceivePointDamage") || srv.creature_hears(i, "ReceiveRadialDamage") || srv.creature_hears(i, "BPOnLethalDamage")
+        || srv.creature_hears(i, "BPPlayDying") || srv.creature_hears(i, "BlueprintPlayDying")
+}
+
+/// Whether the class of body `at` keeps it alive through a blow that takes all its health: its script is asked with nothing left,
+/// and gives back what it likes.
+/// @derived ShooterGameServer.pdb APrimalCharacter::TakeDamage (0x004bc940), APrimalCharacter::Die (0x004c3490) bPreventDeath
+fn ArkServer.lives_on(mut srv: ArkServer, mut rt: ServerBpRuntime, at: u64, damage: f32, blow: blood_ark_bpvm.Blow) -> bool {
+    let (i, object) = (srv.creature_scripts.bodies[at].row, srv.creature_scripts.bodies[at].object)
+    if !srv.creature_hears(i, "BPOnLethalDamage") { return false }
+    let health = srv.actors.health[i]
+    let st = rt.host.take_or_init_status(object)
+    st.current_values[blood_ark_bpvm.STAT_HEALTH] = 0.0f32
+    rt.host.statuses.insert(object.id, move st)
+    srv.actors.health[i] = 0.0f32
+    srv.creature_scripts.bodies[at].told[blood_ark_bpvm.STAT_HEALTH] = 0.0f32
+    if rt.host.creature_survives(object, damage, blow) { srv.take_body_changes(mut rt, at); srv.tell_script_faults(mut rt); return true }
+    srv.take_body_changes(mut rt, at)
+    srv.actors.health[i] = health
+    false
+}
+
+/// What creature `i`'s class makes of its attack in `slot` on `victim`: how much it does, and of what kind.
+/// @derived ShooterGameServer.pdb UPrimalAIStateDinoMeleeState::DoMeleeAttackTrace BlueprintAdjustOutputDamage
+fn ArkServer.creature_attack_harm(mut srv: ArkServer, i: u64, slot: u64, victim: u64, amount: f32, move kind: str) -> (f32, str) needs { std.sys.Fs } {
+    if !srv.creature_hears(i, "BlueprintAdjustOutputDamage") { return (amount, kind) }
+    let .Some(rt) = std.mem.take(mut srv.creature_scripts.rt) else { return (amount, kind) }
+    let (a, v) = (srv.script_body(mut rt, i), srv.script_body(mut rt, victim))
+    let class = if kind.is_empty() { "" } else { class_name_of(kind) }
+    let harm = rt.host.creature_adjusts_attack(srv.creature_scripts.bodies[a].object, slot.to_i32(), srv.creature_scripts.bodies[v].object, blood_ark_bpvm.AttackHarm { amount, kind: class.clone() })
+    srv.take_all_changes(mut rt)
+    let package = if harm.kind == class { kind } else { rt.class_packages.lookup(ascii_lower_str(harm.kind)) ?? srv.creature_scripts.package_named(ascii_lower_str(harm.kind)) ?? kind }
+    srv.creature_scripts.rt = .Some(move rt)
+    (harm.amount, package)
+}
+
+/// Tells creature `by` it killed `victim`.
+/// @derived ShooterGameServer.pdb APrimalCharacter::Die (0x004c3490)
+fn ArkServer.tell_creature_kill(mut srv: ArkServer, by: u64, victim: u64) {
+    if srv.actors.kind[by] == KIND_PLAYER || !srv.creature_hears(by, "BPKilledSomethingEvent") { return }
+    let .Some(rt) = std.mem.take(mut srv.creature_scripts.rt) else { return }
+    let (a, v) = (srv.script_body(mut rt, by), srv.script_body(mut rt, victim))
+    rt.host.creature_killed(srv.creature_scripts.bodies[a].object, srv.creature_scripts.bodies[v].object)
+    srv.take_all_changes(mut rt)
+    srv.creature_scripts.rt = .Some(move rt)
+}
+
+/// Lets the class of every creature that just set out on a stroll send it elsewhere.
+/// @derived ShooterGameServer.pdb APrimalDinoAIController::GetRandomWanderDestination (0x0058ed80)
+fn ArkServer.step_strolls(mut srv: ArkServer) {
+    if srv.creature_scripts.rt.is_none() { return }
+    for i in 0..srv.gameplay.is_dead.len() {
+        if srv.gameplay.ai_state[i] != AI_STATE_WANDER || srv.gameplay.ai_state_timer[i] != STROLL_SECS || srv.actors.kind[i] == KIND_PLAYER { continue }
+        if !srv.creature_hears(i, "OverrideRandomWanderLocation") { continue }
+        let .Some(rt) = std.mem.take(mut srv.creature_scripts.rt) else { return }
+        let at = srv.script_body(mut rt, i)
+        let goal = blood_ark_bpvm.Vec3.new(srv.gameplay.goal_x[i], srv.gameplay.goal_y[i], srv.gameplay.goal_z[i])
+        let to = rt.host.creature_strolls_to(srv.creature_scripts.bodies[at].object, goal)
+        srv.take_all_changes(mut rt)
+        srv.creature_scripts.rt = .Some(move rt)
+        srv.gameplay.goal_x[i] = to.x
+        srv.gameplay.goal_y[i] = to.y
+        srv.gameplay.goal_z[i] = to.z
+    }
+}

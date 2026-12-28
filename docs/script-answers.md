@@ -12,6 +12,12 @@ type, by the numbers and names the script itself mentions, and with objects of t
 reaches a statement no run before it did. An event's code sits in its class's event graph, so what counts is what can be
 reached there from that event, also what goes on after a delay.
 
+Some branches no input opens: the made-up world has no tamed dinosaur to find, no trace that hits. Those are opened by an
+answer given to both interpreters. First every call or cast that found nobody leaves an object instead (what ARK really gave
+is compared before that); then the branch itself goes the other way the first time it is reached. What follows is compared
+as always, so this proves the code behind the branch, not the native function whose answer was replaced: that one is
+compared as it came, and is an entry of its own.
+
 Written down for each run: every statement in order, what each left in the variable it sets, what every call was handed, and
 what came back.
 

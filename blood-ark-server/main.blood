@@ -1832,6 +1832,7 @@ pub fn main() -> u8 {
             return cmd_self_check()
         }
         let sub = args[0]
+        if sub == "island-evening" { return island_evening() }
         if sub == "inspect-save" && args.len() > 1u64 {
             return cmd_inspect_save(args[1])
         }

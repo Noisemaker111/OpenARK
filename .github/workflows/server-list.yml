@@ -28,6 +28,9 @@ jobs:
       - uses: actions/checkout@v5
         with:
           ref: main
+      - uses: oven-sh/setup-bun@v2 # unpacks the Workshop mods the questions are also about
+        with:
+          bun-version: 1.4.5
       - run: |
           command -v ld.lld || sudo ln -s "$(ls /usr/bin/ld.lld-* | tail -1)" /usr/local/bin/ld.lld
           curl -fsSL --retry 6 --retry-all-errors https://raw.githubusercontent.com/anomalyco/blood/v0.0.19/tools/install/install.sh -o "$RUNNER_TEMP/blood.sh"

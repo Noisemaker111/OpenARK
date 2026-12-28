@@ -167,7 +167,8 @@ priv fn ArkServer.land_bite(mut srv: ArkServer, i: u64, k: u64, target: i32) -> 
         push = pushed_speed(own.attacks[attack.slot.to_u64()], hide.heft)
     }
     srv.mates_before_blow(i)
-    let damage = attack.damage * dino_power(srv.gameplay, i)
+    let (amount, kind) = srv.creature_attack_harm(i, attack.slot.to_u64(), t, attack.damage, move kind)
+    let damage = amount * dino_power(srv.gameplay, i)
     let dealt = armor_reduce(mut srv.gameplay, t, damage * attack_power(srv.actors, srv.gameplay, i.to_i32(), srv.multipliers))
     let hit = srv.take_blow(t, i.to_i32(), dealt, 0.0f32, 0.0f32, kind.clone(), .None)
     let (before, after) = srv.share_of_hit(t, i.to_i32(), kind)
