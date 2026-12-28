@@ -11,8 +11,9 @@ test "an Arthropluera hurts whoever hits it with a melee weapon, and nobody else
         srv.actors.health[bug] = 1000.0f32
         srv.actors.health[0] = srv.actors.max_health[0]
         let full = srv.actors.health[0]
-        let _ = srv.take_blow(bug, 0i32, 50.0f32, 0.0f32, 0.0f32, "/Game/PrimalEarth/CoreBlueprints/DamageTypes/DmgType_Melee_Human", .None)
-        assert std.f32.abs(full - srv.actors.health[0] - 10.0f32) < 0.01f32
+        // It takes four fifths of what a survivor's hand deals, and gives a fifth of that back.
+        let hit = srv.take_blow(bug, 0i32, 50.0f32, 0.0f32, 0.0f32, "/Game/PrimalEarth/CoreBlueprints/DamageTypes/DmgType_Melee_Human", .None)
+        assert std.f32.abs(hit.damage_dealt - 40.0f32) < 0.01f32 && std.f32.abs(full - srv.actors.health[0] - 8.0f32) < 0.01f32
         let left = srv.actors.health[0]
         let _ = srv.take_blow(bug, 0i32, 50.0f32, 0.0f32, 0.0f32, "/Game/PrimalEarth/CoreBlueprints/DamageTypes/DmgType_Projectile", .None)
         assert srv.actors.health[0] == left

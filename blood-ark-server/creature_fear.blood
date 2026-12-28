@@ -1,0 +1,154 @@
+/// When a wild creature that has an enemy runs from it instead: hurt or drugged too far, long without landing an attack,
+/// stuck in one place, or with too few of its kind near. It runs for a while and then turns back to its enemy.
+namespace blood_ark_server
+
+/// What a creature's mind says of being afraid.
+/// @derived ShooterGameServer.pdb APrimalDinoAIController::APrimalDinoAIController (0x0058e310)
+@derive(Copy, Eq, Show)
+pub struct FearRules {
+    pub never: bool
+    /// How long it runs, and the least of that before an enemy in reach makes it turn round.
+    pub lasts: f32
+    /// Runs with less than this part of its health, when it was hurt that recently; 0 for one that does not mind.
+    pub health_under: f32
+    pub torpor_over: f32
+    /// Runs after this long without an attack.
+    pub idle: f32
+    /// How often it looks whether it still gets anywhere.
+    pub looks_every: f32
+    /// It fights only with this many of its own kind near, itself not counted.
+    pub needs_allies: i32
+}
+
+/// @derived ShooterGameServer.pdb APrimalDinoAIController::ShouldForceFlee (0x005c9d80)
+priv const RUNS_AT_LEAST: f32 = 4.6f32
+priv const STANDS_STILL: f32 = 6.0f32
+
+/// A creature's fear as it is now. The first three count up by the second.
+@derive(Copy, Eq, Show)
+pub struct Fear {
+    pub since_run: f32
+    pub since_attack: f32
+    pub since_look: f32
+    pub looked_x: f32
+    pub looked_y: f32
+    /// It runs because of this and goes back to its enemy after.
+    pub runs: bool
+}
+
+/// @derived ShooterGameServer.pdb APrimalDinoAIController::APrimalDinoAIController (0x0058e310) LastForcedFleeTime, LastExecutedAttackTime, LastFleeLocCheckTime -1000
+pub fn Fear.none() -> Fear { Fear { since_run: 1000.0f32, since_attack: 0.0f32, since_look: 1000.0f32, looked_x: 0.0f32, looked_y: 0.0f32, runs: false } }
+
+/// @derived ShooterGameServer.pdb APrimalDinoAIController::APrimalDinoAIController (0x0058e310) defaults
+pub fn FearRules.native() -> FearRules {
+    FearRules { never: false, lasts: 12.0f32, health_under: 0.0f32, torpor_over: 0.75f32, idle: 70.0f32, looks_every: 5.0f32, needs_allies: 0i32 }
+}
+
+fn read_fear(controller: Vec<ChainLink>) -> FearRules {
+    let native = FearRules.native()
+    FearRules {
+        never: chain_mark(controller, "bDisableForceFlee", false),
+        lasts: chain_f32(controller, "ForcedFleeDuration", 0i32, native.lasts),
+        health_under: chain_f32(controller, "ForceFleeUnderHealthPercentage", 0i32, native.health_under),
+        torpor_over: chain_f32(controller, "PercentageTorporForFleeing", 0i32, native.torpor_over),
+        idle: chain_f32(controller, "MinAttackIntervalForFleeing", 0i32, native.idle),
+        looks_every: chain_f32(controller, "MinLocChangeIntervalForFleeing", 0i32, native.looks_every),
+        needs_allies: chain_count(controller, "NumAlliesToAttack", native.needs_allies),
+    }
+}
+
+/// What the question is asked about.
+pub struct FearScene {
+    pub health: f32
+    pub since_hurt: f32
+    pub torpor: f32
+    pub in_reach: bool
+    pub allies: i32
+    pub x: f32
+    pub y: f32
+}
+
+/// Whether the creature runs now; `fear` takes note of what was found.
+/// @derived ShooterGameServer.pdb APrimalDinoAIController::ShouldForceFlee (0x005c9d80), in its order, for a wild creature
+pub fn FearRules.runs_now(rules: FearRules, mut fear: Fear, scene: FearScene) -> bool {
+    if rules.never { return false }
+    if fear.since_run < rules.lasts && (fear.since_run < RUNS_AT_LEAST || !scene.in_reach) {
+        fear.since_attack = 0.0f32
+        fear.since_look = 0.0f32
+        fear.looked_x = 0.0f32
+        fear.looked_y = 0.0f32
+        return true
+    }
+    if scene.health < rules.health_under && scene.since_hurt < rules.lasts || scene.torpor > rules.torpor_over {
+        fear.since_run = 0.0f32
+        return true
+    }
+    if fear.since_attack > rules.idle {
+        fear.since_attack = 0.0f32
+        fear.since_run = 0.0f32
+        return true
+    }
+    if rules.needs_allies > 0i32 {
+        if scene.allies >= rules.needs_allies { return false }
+        fear.since_attack = 0.0f32
+        fear.since_run = 0.0f32
+        return true
+    }
+    if fear.since_look <= rules.looks_every { return false }
+    if scene.in_reach {
+        fear.looked_x = 0.0f32
+        fear.looked_y = 0.0f32
+        return false
+    }
+    fear.since_look = 0.0f32
+    let (dx, dy) = (scene.x - fear.looked_x, scene.y - fear.looked_y)
+    if std.f32.sqrt(dx * dx + dy * dy) < STANDS_STILL {
+        fear.since_run = 0.0f32
+        return true
+    }
+    fear.looked_x = scene.x
+    fear.looked_y = scene.y
+    false
+}
+
+/// Asks wild creature `i`, which has an enemy, whether it runs. Gives the state it goes on in.
+/// @derived cooked CoreAI DinoAttack_BT ShouldForceFlee; ShooterGameServer.pdb APrimalDinoAIController::ShouldForceFlee (0x005c9d80) NumAlliesToAttack within AggroNotifyNeighborsRange
+@budget(max_heap_allocs: 0)
+fn take_fright(actors: WorldActor.SoA, mut gp: ActorGameplay.SoA, shapes: Vec<CharacterCollisionShape>, i: u64, dt: f32, st: u8) -> u8 {
+    let f = gp.fear[i]
+    f.since_run += dt
+    f.since_attack += dt
+    f.since_look += dt
+    let fights = st == AI_STATE_AGGRO_CHASE || st == AI_STATE_MELEE_ATTACK
+    let foe = gp.target_actor_idx[i]
+    let n = std.num.min(actors.len(), gp.is_dead.len())
+    if gp.is_tamed[i] != 0u8 || !gp.ai[i].cooked || !(fights || f.runs) || foe < 0i32 || foe.to_u64() >= n || gp.is_dead[foe.to_u64()] != 0u8 {
+        f.runs = false
+        gp.fear[i] = f
+        return st
+    }
+    let rules = gp.ai[i].fear
+    let allies = 0i32
+    if rules.needs_allies > 0i32 {
+        let range = gp.ai[i].notify_range
+        for j in 0..n {
+            if j == i || gp.species_id[j] != gp.species_id[i] || gp.is_dead[j] != 0u8 || gp.unconscious[j] != 0u8 || gp.is_tamed[j] != 0u8 || actors.kind[j] == KIND_PLAYER { continue }
+            if std.f32.abs(actors.px[j] - actors.px[i]) <= range && std.f32.abs(actors.py[j] - actors.py[i]) <= range && std.f32.abs(actors.pz[j] - actors.pz[i]) <= range { allies += 1i32 }
+        }
+    }
+    let scene = FearScene {
+        health: if actors.max_health[i] > 0.0f32 { actors.health[i] / actors.max_health[i] } else { 1.0f32 }, since_hurt: gp.since_hurt[i],
+        torpor: if gp.max_torpor[i] > 0.0f32 && gp.tame[i].body.can_be_torpid { gp.torpor[i] / gp.max_torpor[i] } else { 0.0f32 },
+        in_reach: attack_distance(actors, gp, shapes, i, foe.to_u64()) <= gp.attack_range[i], allies, x: actors.px[i], y: actors.py[i],
+    }
+    let runs = rules.runs_now(mut f, scene)
+    let next = if runs { AI_STATE_FLEE } else if f.runs { AI_STATE_AGGRO_CHASE } else { st }
+    f.runs = runs
+    gp.fear[i] = f
+    if next != st || runs {
+        gp.ai_state[i] = next
+        // It runs until it is told otherwise.
+        gp.ai_state_timer[i] = if runs { rules.lasts } else { 15.0f32 }
+    }
+    next
+}

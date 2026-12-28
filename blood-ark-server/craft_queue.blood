@@ -303,6 +303,7 @@ pub fn load_craft_queue(save: ArkSave, obj: SaveObject, mut inv: ActorInventory)
 /// @derived ShooterGameServer.pdb UPrimalInventoryComponent::ServerCraftItem (0x007798e0)
 fn ArkServer.queue_player_craft(mut srv: ArkServer, pi: u64, ai: u64, target_ai: u64, kind: u16, item: ItemNetId) needs { std.sys.Fs } {
     let crafter = if ai < srv.metadata.len() { srv.metadata[ai].steam_id } else { 0u64 }
+    if !srv.item_class_allows_craft(pi, ai, kind) { return }
     let at: InventoryRef = .Actor { i: target_ai }
     if !srv.may_make_for(ai, at, kind) { srv.log_net("[net-craft] pi=$pi refused ${item_name(kind)}: not made here"); return }
     if !srv.old_enough_for(ai, kind) { srv.log_net("[net-craft] pi=$pi refused ${item_name(kind)}: level too low"); return }
@@ -337,7 +338,7 @@ fn ArkServer.run_craft_queue(mut srv: ArkServer, at: InventoryRef, seconds: f64)
         _ => return false
     }
     if steps.is_empty() { return false }
-    if at is .Actor { i } && i < srv.gameplay.len() {
+    if at is .Actor { i } && i < srv.gameplay.is_dead.len() {
         srv.weigh(i)
         if srv.held_slot(i).is_some() {
             for pi in 0..srv.peers.len() {
@@ -353,7 +354,7 @@ fn ArkServer.run_craft_queue(mut srv: ArkServer, at: InventoryRef, seconds: f64)
 /// @derived ShooterGameServer.pdb UPrimalInventoryComponent::TickCraftQueue (0x0077b6e0), UPrimalItem::TickCraftingItem (0x0080b760)
 pub fn ArkServer.step_craft_queues(mut srv: ArkServer, seconds: f64) needs { std.sys.Fs } {
     // Asking a table of this many columns its length is slow, so it is asked once.
-    let rows = srv.gameplay.len()
+    let rows = srv.gameplay.is_dead.len()
     for ai in 0..srv.inventories.len() {
         // A creature in stasis does not tick, so neither does its inventory.
         if ai < rows && srv.gameplay.stasis[ai] != 0u8 { continue }

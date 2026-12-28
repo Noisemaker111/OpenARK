@@ -20,7 +20,7 @@ priv fn looks_along_its_way(mode: u8, st: u8) -> bool {
 /// @derived ShooterGameServer.pdb AAIController::UpdateControlRotation (0x022576c0) CurrentGoal, IsMovingOnGround, AAIController::UpdateMoveFocus, AAIController::ClearFocus, AAIController::GetFocalPoint (0x02256830)
 fn ArkServer.look_pitch(srv: ArkServer, ai: u64) -> f32 {
     let own = if ai < srv.metadata.len() { srv.metadata[ai].saved_pitch } else { 0.0f32 }
-    if ai >= srv.gameplay.len() { return own }
+    if ai >= srv.gameplay.is_dead.len() { return own }
     // Whoever is out cold or dead looks level.
     if srv.gameplay.is_dead[ai] != 0u8 || srv.gameplay.unconscious[ai] != 0u8 { return 0.0f32 }
     let st = srv.gameplay.ai_state[ai]
@@ -59,9 +59,9 @@ fn ArkServer.set_look_pitch(srv: ArkServer, ai: u64, mut d_vals: Vec<RepPropValu
     let pitch = srv.look_pitch(ai)
     let _ = srv.layout_dino.set_by_name(mut d_vals, "RemoteViewPitch", .Byte { v: pitch_byte(pitch) })
     // A creature nobody is near does not move, so its wanted turn stays unsaid.
-    if ai < srv.gameplay.len() && srv.gameplay.stasis[ai] != 0u8 { return }
+    if ai < srv.gameplay.is_dead.len() && srv.gameplay.stasis[ai] != 0u8 { return }
     let own = if ai < srv.metadata.len() { srv.metadata[ai].saved_pitch } else { 0.0f32 }
-    let limp = ai < srv.gameplay.len() && (srv.gameplay.is_dead[ai] != 0u8 || srv.gameplay.unconscious[ai] != 0u8)
+    let limp = ai < srv.gameplay.is_dead.len() && (srv.gameplay.is_dead[ai] != 0u8 || srv.gameplay.unconscious[ai] != 0u8)
     let mode = srv.actors.mode[ai]
     // Recorded stock walkers never say a turn that is not level; fallers do.
     let turn = if mode == MODE_WALKING { 0.0f32 } else if mode == MODE_FALLING || limp { own } else { pitch }

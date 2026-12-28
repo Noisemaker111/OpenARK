@@ -31,21 +31,23 @@ runs:
         export PATH="$HOME/.blood/bin:$PATH"
         blood pkg fetch
     - if: fromJSON(inputs.packs)[0] != null
-      uses: actions/checkout@v5
-      with:
-        repository: Noisemaker111/tokens-and-context
-        ssh-key: ${{ inputs.tools-key }} # reads that one repo, writes nothing
-        ref: ${{ fromJSON(inputs.packs)[0] }}
-        path: .pack-main
-        persist-credentials: false
-    - if: fromJSON(inputs.packs)[1] != null
-      uses: actions/checkout@v5
-      with:
-        repository: Noisemaker111/tokens-and-context
-        ssh-key: ${{ inputs.tools-key }}
-        ref: ${{ fromJSON(inputs.packs)[1] }}
-        path: .pack-new
-        persist-credentials: false
+      name: The recordings
+      shell: bash
+      env:
+        KEY: ${{ inputs.tools-key }} # reads that one repo, writes nothing
+        PACKS: ${{ inputs.packs }}
+      run: |
+        (umask 077; echo "$KEY" >"$RUNNER_TEMP/packs.key")
+        export GIT_SSH_COMMAND="ssh -i $RUNNER_TEMP/packs.key -o StrictHostKeyChecking=accept-new"
+        set -- .pack-main .pack-new
+        for ref in $(jq -r '.[]' <<<"$PACKS"); do
+          git init -q "$1"
+          # Two seconds when it goes well, and four minutes once when it did not.
+          for try in 1 2 3; do timeout 45 git -C "$1" fetch -q --depth 1 git@github.com:Noisemaker111/tokens-and-context.git "$ref" && break; done
+          git -C "$1" checkout -q FETCH_HEAD
+          shift
+        done
+        rm "$RUNNER_TEMP/packs.key"
     - if: fromJSON(inputs.packs)[0] != null
       name: The game's files, from Steam
       shell: bash

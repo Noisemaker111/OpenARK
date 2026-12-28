@@ -38,6 +38,8 @@ const PARTICLES_MOST: i32 = 1000i32
 pub enum ParticleFlowKind {
     Sprite
     Mesh
+    /// The graphics card moves its particles.
+    Card
     Other
 }
 
@@ -58,6 +60,7 @@ pub struct ParticleStage {
     /// How rich effects are set to be, 0 to 3.
     /// @derived ShooterGame.pdb Scalability::FQualityLevels::EffectsQuality
     pub quality: i32
+    pub tiles: ParticleTiles
 }
 
 /// A module's own dice, when it has them.
@@ -104,6 +107,7 @@ pub struct ParticleFlow {
     pub to_stage: ParticleFrame
     pub to_world: ParticleFrame
     pub fired: Vec<Vec<bool>>
+    pub card: ParticleCardFlow
     /// What its modules do that is not built yet.
     pub unplayed: Vec<str>
 }
@@ -117,7 +121,7 @@ pub fn particle_nearest(x: f32) -> i32 { std.f32.round_ties_even(x).to_i32() }
 priv fn particle_down(x: f32) -> i32 { particle_nearest(x * 2.0f32 - 0.5f32) >> 1i32 }
 
 @budget(max_heap_allocs: 0)
-priv fn particle_up(x: f32) -> i32 { -(particle_nearest(-0.5f32 - x * 2.0f32) >> 1i32) }
+fn particle_up(x: f32) -> i32 { -(particle_nearest(-0.5f32 - x * 2.0f32) >> 1i32) }
 
 @budget(max_heap_allocs: 0)
 pub fn ParticleFlow.vec(f: ParticleFlow, at: u64) -> ParticleVec { ParticleVec { x: f.data[at], y: f.data[at + 1u64], z: f.data[at + 2u64] } }
@@ -226,7 +230,7 @@ pub fn ParticleFlow.none(emitter: u64) -> ParticleFlow {
         runs: false, kind: ParticleFlowKind.Sprite, emitter, level: 0u64, data: [], order: [], active: 0u64, room: 0u64, stride: 0u64, places: [], dice: []
         travel: [], image_at: 0u64, camera_at: 0u64, mesh_at: 0u64, mesh_turns: false, mesh_seed: 0u32, counter: 0u32, loops: 0i32, age: 0.0f32
         time: 0.0f32, duration: 0.0f32, durations: [], delay: 0.0f32, left: 0.0f32, halted: false, place: PARTICLE_ZERO, old: PARTICLE_ZERO
-        to_stage: ParticleFrame.same(), to_world: ParticleFrame.same(), fired: [], unplayed: []
+        to_stage: ParticleFrame.same(), to_world: ParticleFrame.same(), fired: [], card: ParticleCardFlow.none(), unplayed: []
     }
 }
 
@@ -237,7 +241,7 @@ pub fn ParticleFlow.start(e: ParticleEffect, emitter: u64, mut s: ParticleStage)
     let kind = ParticleFlowKind.Sprite
     let unplayed = Vec.new<str>()
     if high.type_data is .Some(t) {
-        kind = if e.modules[t].kind == ParticleModuleKind.TypeDataMesh { ParticleFlowKind.Mesh } else { ParticleFlowKind.Other }
+        kind = if e.modules[t].kind == ParticleModuleKind.TypeDataMesh { ParticleFlowKind.Mesh } else if e.modules[t].kind == ParticleModuleKind.TypeDataGpu { ParticleFlowKind.Card } else { ParticleFlowKind.Other }
         if kind == ParticleFlowKind.Other { unplayed.push(std.text.show(e.modules[t].kind)) }
     }
     let f = ParticleFlow.none(emitter)
@@ -248,6 +252,7 @@ pub fn ParticleFlow.start(e: ParticleEffect, emitter: u64, mut s: ParticleStage)
     f.place = s.stand.at
     f.old = s.stand.at
     f.set_duration(e, mut s)
+    if kind == ParticleFlowKind.Card { f.set_duration(e, mut s) }
     let size = PARTICLE_OWN
     for i in 0u64..high.modules.len() {
         let m = e.modules[high.modules[i]]
@@ -277,6 +282,10 @@ pub fn ParticleFlow.start(e: ParticleEffect, emitter: u64, mut s: ParticleStage)
     if f.kind != ParticleFlowKind.Mesh { f.mesh_turns = false }
     f.stride = (size + 3u64) / 4u64 * 4u64
     f.turn_with(s, high.required)
+    if kind == ParticleFlowKind.Card {
+        f.deal(e, mut s)
+        return f
+    }
     if e.emitters[emitter].quality_scale > 0.0f32 {
         let first = e.emitters[emitter].first_count
         f.widen((if first > 0i32 { std.num.min(first, 100i32) } else if high.peak > 0i32 { std.num.min(high.peak, 100i32) } else { 10i32 }).to_u64())
@@ -322,6 +331,7 @@ priv fn ParticleFlow.turn_with(mut f: ParticleFlow, s: ParticleStage, r: Particl
 /// One tick of the emitter.
 /// @derived ShooterGame.pdb FParticleEmitterInstance::Tick, FParticleMeshEmitterInstance::Tick
 pub fn ParticleFlow.tick(mut f: ParticleFlow, e: ParticleEffect, mut s: ParticleStage, dt: f32) {
+    if f.kind == ParticleFlowKind.Card { return f.tick_card(e, mut s, dt) }
     let r = e.emitters[f.emitter].lods[f.level].required
     if f.kind == ParticleFlowKind.Mesh && f.mesh_turns { f.turn_meshes(e, r, dt) }
     let first = f.age <= 0.0f32
@@ -340,7 +350,7 @@ pub fn ParticleFlow.tick(mut f: ParticleFlow, e: ParticleEffect, mut s: Particle
 
 /// Moves the emitter's clock, and starts it over when its time is up. Answers how long it still waits.
 /// @derived ShooterGame.pdb FParticleEmitterInstance::Tick_EmitterTimeSetup
-priv fn ParticleFlow.go_on(mut f: ParticleFlow, e: ParticleEffect, mut s: ParticleStage, r: ParticleRequired, dt: f32) -> f32 {
+fn ParticleFlow.go_on(mut f: ParticleFlow, e: ParticleEffect, mut s: ParticleStage, r: ParticleRequired, dt: f32) -> f32 {
     f.old = if s.just_started { s.stand.at } else { f.place }
     f.place = s.stand.at
     f.turn_with(s, r)
@@ -444,6 +454,23 @@ priv fn ParticleFlow.move_on(mut f: ParticleFlow, dt: f32) {
     }
 }
 
+/// How many particles the bursts whose time has come make.
+/// @derived ShooterGame.pdb FParticleEmitterInstance::GetCurrentBurstRateOffset
+fn ParticleFlow.burst(mut f: ParticleFlow, e: ParticleEffect, mut s: ParticleStage, mut dt: f32) -> i32 {
+    let spawn = e.modules[e.emitters[f.emitter].lods[f.level].spawn]
+    let burst = 0i32
+    for b in 0u64..spawn.bursts.len() {
+        if f.fired[f.level][b] || !(spawn.bursts[b].time <= f.time) { continue }
+        if dt < 0.00001f32 { dt = 0.00001f32 }
+        let n = spawn.bursts[b].count
+        let low = spawn.bursts[b].low
+        if low >= 0i32 { n = (particle_nearest(s.roll() * (n - low).to_f32() * 2.0f32 + 0.5f32) >> 1i32) + low }
+        burst += particle_up(s.one(spawn.val[2u64], f.time) * n.to_f32())
+        f.fired[f.level][b] = true
+    }
+    burst
+}
+
 /// How many particles are born this tick, by the rate, by the distance gone and by the bursts whose time has come. Answers what
 /// is left over of one for the next tick.
 /// @derived ShooterGame.pdb FParticleEmitterInstance::Spawn
@@ -470,17 +497,7 @@ priv fn ParticleFlow.make(mut f: ParticleFlow, e: ParticleEffect, mut s: Particl
         let scale = s.one(spawn.val[1u64], f.time)
         rate = std.f32.max(rate + s.one(spawn.val[0u64], f.time) * scale, 0.0f32)
     }
-    if by_burst {
-        for b in 0u64..spawn.bursts.len() {
-            if f.fired[f.level][b] || !(spawn.bursts[b].time <= f.time) { continue }
-            if dt < 0.00001f32 { dt = 0.00001f32 }
-            let n = spawn.bursts[b].count
-            let low = spawn.bursts[b].low
-            if low >= 0i32 { n = (particle_nearest(s.roll() * (n - low).to_f32() * 2.0f32 + 0.5f32) >> 1i32) + low }
-            burst += particle_up(s.one(spawn.val[2u64], f.time) * n.to_f32())
-            f.fired[f.level][b] = true
-        }
-    }
+    if by_burst { burst = f.burst(e, mut s, mut dt) }
     let share = 1.0f32
     for k in s.quality..2i32 { share *= own }
     rate = std.f32.max(share * rate, 0.0f32)
@@ -508,7 +525,7 @@ priv fn ParticleFlow.make(mut f: ParticleFlow, e: ParticleEffect, mut s: Particl
 
 /// How many particles the way gone since the last tick makes, as a rate, and whether the emitter's own rate still counts.
 /// @derived ShooterGame.pdb UParticleModuleSpawnPerUnit::GetSpawnAmount
-priv fn ParticleFlow.by_distance(mut f: ParticleFlow, m: ParticleModule, i: u64, mut s: ParticleStage, dt: f32) -> (f32, bool) {
+fn ParticleFlow.by_distance(mut f: ParticleFlow, m: ParticleModule, i: u64, mut s: ParticleStage, dt: f32) -> (f32, bool) {
     let each = s.one(m.val[0u64], f.time) / m.num[2u64]
     let rate = 0.0f32
     let moves = false

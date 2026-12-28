@@ -1,0 +1,242 @@
+/// Whoever is moved by animations: the montages that play on them, which of their slots show how much of it, and what
+/// happens on the way. A frame is `begin`, then the slots and sequences that are shown, then `finish`.
+/// Checked against ARK's own functions: families `moments` and `montages` (`docs/client-answers.md`).
+namespace blood_ark_client
+
+/// A sequence that plays by itself.
+/// @derived ShooterGame.pdb FAnimTickRecord
+pub struct PlayingAnim {
+    pub of: u64
+    pub at: f32 = 0.0f32
+    pub rate: f32 = 1.0f32
+    pub repeats: bool = true
+}
+
+/// Those who wait for a montage are told that it begins to go, and that one is over: not which, as ARK has let go of it by then.
+@derive(Copy, Eq, Show)
+pub struct MontageTold {
+    pub picture: Option<u64> = .None
+    pub over: bool = false
+    pub interrupted: bool = false
+}
+
+/// @derived ShooterGame.pdb UAnimInstance
+pub struct AnimBody {
+    pub skeleton: str = ""
+    pub montages: Vec<PlayingMontage> = []
+    pub moments: AnimMoments = AnimMoments {}
+    /// What this frame's montages told, and the branches they passed: the picture, and which of its branches' names.
+    pub told: Vec<MontageTold> = []
+    pub branches: Vec<AnimHappens> = []
+    /// How much of each slot is seen this frame.
+    priv shown: Vec<(str, f32)> = []
+}
+
+/// @derived ShooterGame.pdb FAnimNode_SequencePlayer::Initialize
+pub fn PlayingAnim.of(book: AnimBook, of: u64, rate: f32, repeats: bool) -> PlayingAnim {
+    PlayingAnim { of, at: if book.pictures[of].rate * rate < 0.0f32 { book.pictures[of].long } else { 0.0f32 }, rate, repeats }
+}
+
+/// A frame of a sequence of which this much is seen.
+/// @derived ShooterGame.pdb UAnimSequenceBase::TickAssetPlayerInstance
+pub fn PlayingAnim.step(mut p: PlayingAnim, book: AnimBook, dt: f32, seen: f32, mut moments: AnimMoments) {
+    let a = book.pictures[p.of]
+    if a.long < p.at { p.at = a.long }
+    let (before, gone) = (p.at, p.rate * a.rate * dt)
+    if gone == 0.0f32 || gone != gone { return }
+    p.at = anim_time_after(before, gone, a.long, p.repeats)
+    let of = p.of
+    moments.add(book, a.moments_over(before, gone, p.repeats).map { i => AnimHappens { picture: of, moment: i } }, seen)
+}
+
+/// Whether what a montage shows is added to what is shown without it.
+/// @derived ShooterGame.pdb UAnimMontage::IsValidAdditive
+pub fn AnimBook.adds(book: AnimBook, of: u64) -> bool {
+    let a = book.pictures[of]
+    if !a.montage { return a.adds }
+    for i in 0..a.slots.len() {
+        if a.slots[i].pieces.is_empty() { return false }
+        let .Some(first) = a.slots[i].pieces[0].of else { return false }
+        if !book.pictures[first].adds { return false }
+    }
+    !a.slots.is_empty()
+}
+
+/// @derived ShooterGame.pdb UAnimMontage::IsValidSlot
+@budget(max_heap_allocs: 0)
+priv fn AnimPicture.shows_in(a: AnimPicture, slot: str) -> bool {
+    for i in 0..a.slots.len() { if str_eq_nocase(a.slots[i].name, slot) { return !a.slots[i].pieces.is_empty() } }
+    false
+}
+
+/// Its slots have names of their own and one group.
+/// @derived ShooterGame.pdb UAnimMontage::HasValidSlotSetup
+priv fn AnimPicture.slots_fit(a: AnimPicture) -> bool {
+    for i in 1u64..std.num.max(a.slots.len(), 1u64) {
+        if !str_eq_nocase(a.slots[i].group, a.slots[0].group) { return false }
+        for k in 0..i { if str_eq_nocase(a.slots[i].name, a.slots[k].name) { return false } }
+    }
+    true
+}
+
+/// @derived ShooterGame.pdb UAnimMontage::GetGroupName
+priv fn AnimPicture.group(a: AnimPicture) -> str { if a.slots.is_empty() { "DefaultGroup" } else { a.slots[0].group.clone() } }
+
+/// Plays a montage; those of its group go, and one that carries sends away the one that carries now. Gives how long it
+/// takes, 0 when it cannot be played.
+/// @derived ShooterGame.pdb UAnimInstance::Montage_Play_WithBlending
+pub fn AnimBody.play(mut b: AnimBody, book: AnimBook, of: u64, blend_in: f32, blend_out: f32, rate: f32, stays: bool) -> f32 {
+    let a = book.pictures[of]
+    if a.long <= 0.0f32 || !a.slots_fit() || !str_eq_nocase(a.skeleton, b.skeleton) { return 0.0f32 }
+    b.stop_group(book, a.group(), blend_in)
+    if a.carries {
+        for i in 0..b.montages.len() {
+            let .Some(other) = b.montages[i].of else { continue }
+            if b.montages[i].wish != 0.0f32 && book.pictures[other].carries { b.stop_one(i, blend_in) }
+        }
+    }
+    b.montages.push(PlayingMontage.of(book, of, rate, blend_in, blend_out, stays))
+    a.long / a.rate / rate
+}
+
+/// Plays it as it says itself.
+/// @derived ShooterGame.pdb UAnimInstance::Montage_Play
+pub fn AnimBody.play_as_made(mut b: AnimBody, book: AnimBook, of: u64, rate: f32, stays: bool) -> f32 {
+    b.play(book, of, book.pictures[of].blend_in, book.pictures[of].blend_out, rate, stays)
+}
+
+priv fn AnimBody.stop_one(mut b: AnimBody, i: u64, over: f32) {
+    if b.montages[i].stop(over, true) { if b.montages[i].of is .Some(picture) { b.told.push(MontageTold { picture: .Some(picture), interrupted: true }) } }
+}
+
+/// @derived ShooterGame.pdb UAnimInstance::StopAllMontagesByGroupName
+pub fn AnimBody.stop_group(mut b: AnimBody, book: AnimBook, group: str, over: f32) {
+    for k in 0..b.montages.len() {
+        let i = b.montages.len() - 1u64 - k
+        let .Some(of) = b.montages[i].of else { continue }
+        if b.montages[i].wish != 0.0f32 && str_eq_nocase(book.pictures[of].group(), group) { b.stop_one(i, over) }
+    }
+}
+
+/// ARK takes a quarter of a second, whatever it was asked for.
+/// @derived ShooterGame.pdb UAnimInstance::StopAllMontages
+pub fn AnimBody.stop_all(mut b: AnimBody) {
+    for k in 0..b.montages.len() { b.stop_one(b.montages.len() - 1u64 - k, 0.25f32) }
+}
+
+/// The places of the montages that play and are not going: the one of `which`, or all of them.
+pub fn AnimBody.playing(b: AnimBody, which: Option<u64>) -> Vec<u64> {
+    let out: Vec<u64> = []
+    for i in 0..b.montages.len() { if b.montages[i].wish != 0.0f32 && (which is .None || b.montages[i].of == which) { out.push(i) } }
+    out
+}
+
+/// @derived ShooterGame.pdb UAnimInstance::Montage_Stop
+pub fn AnimBody.stop(mut b: AnimBody, which: Option<u64>, over: f32) {
+    let all = b.playing(which)
+    for k in 0..all.len() { b.stop_one(all[k], over) }
+}
+
+/// Goes on from the first moment of a part, or from its last: which is which turns round when it plays backward.
+/// @derived ShooterGame.pdb UAnimInstance::Montage_JumpToSection, UAnimInstance::Montage_JumpToSectionsEnd
+pub fn AnimBody.jump(mut b: AnimBody, book: AnimBook, which: Option<u64>, name: str, to_end: bool) {
+    let all = b.playing(which)
+    for k in 0..all.len() {
+        let back = b.montages[all[k]].rate < 0.0f32
+        let _ = b.montages[all[k]].jump(book, name, to_end != back)
+    }
+}
+
+/// @derived ShooterGame.pdb UAnimInstance::Montage_SetNextSection
+pub fn AnimBody.follow(mut b: AnimBody, book: AnimBook, which: Option<u64>, after: str, next: str) {
+    let all = b.playing(which)
+    for k in 0..all.len() {
+        let .Some(of) = b.montages[all[k]].of else { continue }
+        let _ = b.montages[all[k]].follow(book.pictures[of].section(after), book.pictures[of].section(next))
+    }
+}
+
+/// @derived ShooterGame.pdb UAnimInstance::Montage_SetPosition
+pub fn AnimBody.set_at(mut b: AnimBody, which: Option<u64>, at: f32) {
+    let all = b.playing(which)
+    for k in 0..all.len() { b.montages[all[k]].at = at }
+}
+
+/// @derived ShooterGame.pdb UAnimInstance::Montage_SetPlayRate
+pub fn AnimBody.set_rate(mut b: AnimBody, which: Option<u64>, rate: f32) {
+    let all = b.playing(which)
+    for k in 0..all.len() { b.montages[all[k]].rate = rate }
+}
+
+/// Whether it plays, and for longer than `left` seconds from now; 0 does not ask how long.
+/// @derived ShooterGame.pdb UAnimInstance::Montage_IsPlaying
+pub fn AnimBody.plays(b: AnimBody, book: AnimBook, which: Option<u64>, left: f32) -> bool {
+    let all = b.playing(which)
+    for k in 0..all.len() {
+        let p = b.montages[all[k]]
+        let .Some(of) = p.of else { continue }
+        let rest = (book.pictures[of].long - p.at) / (p.rate * book.pictures[of].rate)
+        if p.plays && (which is .None || left == 0.0f32 || left < rest) { return true }
+    }
+    false
+}
+
+/// @derived ShooterGame.pdb UAnimInstance::UpdateAnimation, UAnimInstance::ClearSlotNodeWeights
+pub fn AnimBody.begin(mut b: AnimBody, dt: f32) {
+    b.moments.now.clear()
+    b.branches.clear()
+    for i in 0..b.shown.len() { b.shown[i].1 = 0.0f32 }
+    for i in 0..b.montages.len() { b.montages[i].blend(dt) }
+}
+
+/// How much a slot shows of its montages, and how much of what lies below it.
+/// @derived ShooterGame.pdb UAnimInstance::GetSlotWeight, FAnimNode_Slot::Update, UAnimInstance::UpdateSlotNodeWeight
+pub fn AnimBody.slot(mut b: AnimBody, book: AnimBook, name: str) -> (f32, f32) {
+    let (seen, covers) = (0.0f32, 0.0f32)
+    let its: Vec<u64> = []
+    for i in 0..b.montages.len() {
+        let .Some(of) = b.montages[i].of else { continue }
+        if !book.pictures[of].shows_in(name) { continue }
+        its.push(i)
+        seen += b.montages[i].seen
+        if !book.adds(of) { covers += b.montages[i].seen }
+    }
+    if seen > 1.00001f32 {
+        for k in 0..its.len() { b.montages[its[k]].seen /= seen }
+        covers /= seen
+        seen = 1.0f32
+    }
+    let known = false
+    for i in 0..b.shown.len() {
+        if str_eq_nocase(b.shown[i].0, name) {
+            b.shown[i].1 = seen
+            known = true
+        }
+    }
+    if !known { b.shown.push((name.clone(), seen)) }
+    (seen, 1.0f32 - covers)
+}
+
+/// The montages go on, and what this frame's moments do comes out in ARK's order.
+/// @derived ShooterGame.pdb UAnimInstance::Montage_Advance, FAnimMontageInstance::Terminate
+pub fn AnimBody.finish(mut b: AnimBody, book: AnimBook, dt: f32) -> Vec<(AnimTurn, AnimHappens)> {
+    let i = 0u64
+    while i < b.montages.len() {
+        let .Some(picture) = b.montages[i].of else {
+            i += 1u64
+            continue
+        }
+        let seen = b.montages[i].seen
+        let s = b.montages[i].step(book, dt, b.shown)
+        b.moments.add(book, s.met, seen)
+        for k in 0..s.branches.len() { b.branches.push(AnimHappens { picture, moment: s.branches[k] }) }
+        if s.leaves { b.told.push(MontageTold { picture: .Some(picture) }) }
+        if b.montages[i].of is .Some(_) {
+            i += 1u64
+            continue
+        }
+        b.told.push(MontageTold { over: true, interrupted: b.montages[i].interrupted })
+        let _ = try b.montages.remove(i)
+    }
+    b.moments.play(book, dt)
+}

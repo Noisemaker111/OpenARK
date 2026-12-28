@@ -33,7 +33,7 @@ priv fn made_up_effect() -> ParticleEffect {
     let lod = ParticleLod { on: true, peak: 5i32, required, material: "", spawn: 0u64, type_data: .None, events: .None, modules: [1u64, 2u64], spawning: [], at_spawn: [], at_update: [], orbits: [], receivers: [] }
     lod.sort(modules)
     ParticleEffect {
-        emitters: [ParticleEmitter { name: "", detail: 0u8, first_count: 0i32, quality_scale: 1.0f32, lods: [move lod] }]
+        emitters: [ParticleEmitter { name: "", detail: 0u8, first_count: 0i32, quality_scale: 1.0f32, lods: [move lod], card: .None }]
         modules: move modules, lod_distances: [], lod_method: 0u8, lod_allowed: false, lod_check_seconds: 0.25f32, warmup: 0.0f32, warmup_step: 0.0f32, delay: 0.0f32
         delay_low: 0.0f32, delay_rolled: false, inactive_seconds: 0.0f32, dilation: 1.0f32, faces_camera: false, high_quality_only: false, farthest: 0.0f32
         macro_radius: 0.0f32, macro_place: PARTICLE_ZERO, box: .None, material_slots: [], unread: []
@@ -89,4 +89,42 @@ test "a setting nothing reads is named" {
     particle_leftover("ParticleModuleLocationPrimitiveCylinder", props, ["v:StartRadius"], mut unread)
     assert(unread.len() == 1u64)
     assert(unread[0u64] == "ParticleModuleLocationPrimitiveCylinder.NewSetting")
+}
+
+test "a curve is baked in as few rows as say the same" {
+    let v = ParticleValue.none()
+    let key = ParticleKey { at: 0.0f32, mode: 0u8, low: particle_vec(0.0f32, 0.0f32, 0.0f32), high: PARTICLE_ZERO, arrive_low: PARTICLE_ZERO, arrive_high: PARTICLE_ZERO, leave_low: PARTICLE_ZERO, leave_high: PARTICLE_ZERO }
+    let end = key
+    end.at = 1.0f32
+    end.low = particle_vec(2.0f32, 0.0f32, 0.0f32)
+    v.rule.push(ParticleRule {
+        kind: ParticleRuleKind.Curve, name: "", low: PARTICLE_ZERO, high: PARTICLE_ZERO, keys: [key, end], extremes: false, locked: 0u8, locked_high: 0u8, mirror: [0u8, 0u8, 0u8]
+        modes: [0u8, 0u8, 0u8], from_low: PARTICLE_ZERO, from_high: PARTICLE_ZERO, to_low: PARTICLE_ZERO, to_high: PARTICLE_ZERO
+    })
+    let t = v.baked(false)
+    assert(t.entries == 128u64)
+    let few = t.thinned()
+    assert(few.entries == 2u64)
+    assert(std.f32.abs(few.low(0.25f32) - 0.5f32) < 0.0001f32)
+}
+
+test "the graphics card is handed new particles once, each in a spot of its own" {
+    let e = made_up_effect()
+    e.modules.push(made_up_module(ParticleModuleKind.TypeDataGpu, [0.0f32], []))
+    e.emitters[0u64].lods[0u64].type_data = .Some(3u64)
+    let seed = 1u32
+    e.ready_cards(mut seed)
+    let stand = ParticleStand { turn: ParticleTurn { x: 0.0f32, y: 0.0f32, z: 0.0f32, w: 1.0f32 }, at: particle_vec(10.0f32, 0.0f32, 0.0f32), size: particle_vec(1.0f32, 1.0f32, 1.0f32) }
+    let w = ParticleShow.start(e, stand, 1u32, 1u32, PARTICLE_DETAIL_HIGH, 3i32)
+    w.tick(e, 0.05f32, PARTICLE_ZERO)
+    let .Some(first) = w.flows[0u64].hand_over(e, mut w.stage) else { return assert(false) }
+    assert(first.born.len() == 5u64)
+    assert(first.wipe.len() == 1u64)
+    assert(first.born[4u64].spot[0u64] == 0.0f32 && first.born[4u64].spot[1u64] == 0.0009765625f32)
+    assert(first.born[0u64].place.x == 10.0f32 && first.born[0u64].velocity.z == 30.0f32)
+    w.tick(e, 0.05f32, PARTICLE_ZERO)
+    let .Some(second) = w.flows[0u64].hand_over(e, mut w.stage) else { return assert(false) }
+    assert(second.born.len() == 0u64)
+    for _ in 0u64..5u64 { w.tick(e, 0.05f32, PARTICLE_ZERO) }
+    assert(w.over)
 }

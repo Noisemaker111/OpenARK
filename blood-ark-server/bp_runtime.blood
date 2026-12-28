@@ -107,6 +107,8 @@ pub struct ServerBpRuntime {
     pub loaded_uassets: Vec<str>
     /// Every package `load_with_needs` has been asked for.
     asked_packages: Set<str>
+    /// The package of every class it loaded so, by the class's name in lower case.
+    class_packages: Map<str, str> = Map.new<str, str>()
     pub tick_hooks: Vec<BpTickHook>
     pub actor_bindings: Vec<BpActorBinding>
     pub aot_enabled: bool

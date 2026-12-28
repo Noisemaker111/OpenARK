@@ -83,7 +83,7 @@ priv fn herd(n: u64) -> (WorldActor.SoA, ActorGameplay.SoA) {
 
 test "hitting one of a herd turns its neighbours on the attacker, runners run instead" {
     let (actors, gp) = herd(3u64)
-    for i in 1..gp.len() {
+    for i in 1..gp.is_dead.len() {
         gp.ai[i] = DinoAi.unread()
         gp.ai[i].notify_range = 700.0f32
         gp.temperament[i] = TEMPER_NEUTRAL
@@ -95,7 +95,7 @@ test "hitting one of a herd turns its neighbours on the attacker, runners run in
     // The third is out of the first's alert range.
     assert gp.ai_state[3] == AI_STATE_WANDER
 
-    for i in 1..gp.len() { gp.temperament[i] = TEMPER_PASSIVE_FLEE }
+    for i in 1..gp.is_dead.len() { gp.temperament[i] = TEMPER_PASSIVE_FLEE }
     let _ = apply_damage_and_torpor(mut actors, mut gp, 3u64, 0i32, 5.0f32, 0.0f32, mults)
     assert gp.ai_state[3] == AI_STATE_FLEE
 }
@@ -144,7 +144,7 @@ test "damage builds aggro that packmates share by distance and that fades; a Rap
         assert choose_attack(raptor, ready, AttackScene { distance: 2000.0f32, mode: MODE_WALKING, facing: 1.0f32, tamed: false, at_player: true, at_sleeper: false, at_wild: false, female: false }, 0.5f32) == .None
 
         let (actors, gp) = herd(3u64)
-        for i in 1..gp.len() {
+        for i in 1..gp.is_dead.len() {
             gp.ai[i] = DinoAi.unread()
             gp.ai[i].notify_range = 2000.0f32
             gp.temperament[i] = TEMPER_NEUTRAL
@@ -172,7 +172,7 @@ test "damage builds aggro that packmates share by distance and that fades; a Rap
 
 test "hurting a survivor brings their nearby neutral tames down on the attacker, not passive or far ones" {
     let (actors, gp) = herd(6u64)
-    for i in 1..gp.len() { gp.targeting_team[i] = 77i32 }
+    for i in 1..gp.is_dead.len() { gp.targeting_team[i] = 77i32 }
     gp.targeting_team[0] = 77i32
     gp.targeting_team[6] = 1i32
     for i in 1..6u64 {
@@ -253,7 +253,7 @@ test "a hit animal starts and its packmates only when their controller cooks it;
         assert !beetle.won_awake.is_empty()
         // Row 0 is the survivor who hits the first of two neighbours.
         let (actors, gp) = herd(2u64)
-        for i in 1..gp.len() {
+        for i in 1..gp.is_dead.len() {
             gp.ai[i] = DinoAi.unread()
             gp.ai[i].notify_range = 700.0f32
             gp.temperament[i] = TEMPER_NEUTRAL
