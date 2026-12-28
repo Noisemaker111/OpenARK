@@ -7,6 +7,7 @@ namespace blood_ark_server
 /// @derived ShooterGameServer.pdb UActorChannel::ReplicateActor (0x02427310)
 fn ArkServer.equip_stock_fists(mut srv: ArkServer, pi: u64) needs { std.sys.Fs } {
     if srv.peers[pi].weapon_guid.is_valid() { return }
+    if srv.peers[pi].player_actor_idx is .Some(survivor) { srv.drop_map(survivor) }
     if srv.peers[pi].player_actor_idx is .Some(ai) && ai < srv.inventories.len() {
         // The client now holds fists, so a weapon still marked equipped from the last session must not
         // keep swinging server-side (a rejoined survivor's punches hit like their Stone Pick).
@@ -71,7 +72,7 @@ priv fn ArkServer.open_weapon_ordered(mut srv: ArkServer, pi: u64, weapon_item_k
     let px = srv.actors.px[actor_idx]
     let py = srv.actors.py[actor_idx]
     let pz = srv.actors.pz[actor_idx]
-    let w_arch = srv.ranged_archetype(actor_idx, weapon_item_kind) ?? srv.held_archetype(weapon_item_kind) ?? srv.stock_guids.weapon_archetype_for_item_kind(weapon_item_kind)
+    let w_arch = srv.map_archetype(actor_idx) ?? srv.ranged_archetype(actor_idx, weapon_item_kind) ?? srv.held_archetype(weapon_item_kind) ?? srv.stock_guids.weapon_archetype_for_item_kind(weapon_item_kind)
     srv.peers[pi].view.weapon_archetype = w_arch
     let w_label = if weapon_item_kind == ITEM_NONE { "WeapFists_C" } else { "Weap_${item_name(weapon_item_kind)}_C" }
     let wg = srv.guid_cache.assign_dynamic(NetworkGuid.invalid(), "${w_label}_${cid}_$swap_seq")

@@ -1,0 +1,100 @@
+/// Health, food, weight and the rest: how a creature's most is worked out from its levels, and what players are sent.
+namespace openark_mod_check
+
+priv const STATS: u64 = 12
+priv const HEALTH: u64 = 0
+priv const TORPIDITY: u64 = 2
+priv const WEIGHT: u64 = 7
+
+/// One of the twelve values of a stat field, or nothing.
+priv fn Game.stat(g: Game, of: u64, field: str, i: u64) -> f64 needs { std.Unsafe } {
+    let .Some(s) = g.slot(g.class_of(of), field) else { return 0.0 }
+    if i >= s.dim { return 0.0 }
+    std.num.parse_f64(number_text(of + s.at + i * s.size, s)) ?? 0.0
+}
+
+priv fn Game.set_stat(mut g: Game, of: u64, field: str, i: u64, value: f64) needs { std.Unsafe } {
+    if g.slot(g.class_of(of), field) is .Some(s) { put32(of + s.at + i * 4, std.f32.to_bits(value.to_f32())) }
+}
+
+/// A server's multiplier for one stat: none given is one.
+priv fn Game.times(g: Game, field: str, i: u64) -> f64 needs { std.Unsafe } {
+    let v = g.stat(g.game_mode, field, i)
+    if v == 0.0 { 1.0 } else { v }
+}
+
+/// Damage and speed count from nothing and are shown as so much more than all of it.
+priv fn is_share(i: u64) -> bool { i == 8 || i == 9 }
+
+/// UPrimalCharacterStatusComponent::RescaleMaxStat, all of the true value.
+priv fn Game.rescale(mut g: Game, stats: u64, i: u64) needs { std.Unsafe } {
+    let body = get64(stats + OBJECT_OUTER)
+    let dino = g.is_a(body, "PrimalDinoCharacter")
+    if !dino && !g.flag(stats, "bInitializedBaseLevelMaxStatusValues") { return }
+    let extra = if is_share(i) { 1.0 } else { 0.0 }
+    let by_share = g.stat(stats, "MaxGainedPerLevelUpValueIsPercent", i) != 0.0
+    let gain = g.stat(stats, "AmountMaxGainedPerLevelUpValue", i)
+    let points = g.stat(stats, "NumberOfLevelUpPointsApplied", i)
+    let max = 0.0f64
+    if !dino {
+        let base = g.stat(stats, "BaseLevelMaxStatusValues", i)
+        max = base + g.times("PerLevelStatsMultiplier_Player", i) * points * (if by_share { gain * (base + extra) } else { gain })
+    } else {
+        let base = g.stat(g.default_of(g.class_of(stats)), "MaxStatusValues", i)
+        max = base + g.times("PerLevelStatsMultiplier_DinoWild", i) * points * (if by_share { gain * (base + extra) } else { gain })
+        let imprint = g.real(stats, "DinoImprintingQuality") * g.stat(stats, "DinoMaxStatAddMultiplierImprinting", i) * g.real(g.game_mode, "BabyImprintingStatScaleMultiplier")
+        max = (max + extra) * (1.0 + imprint) - extra
+        if i == TORPIDITY { max += max * g.real(stats, "TheMaxTorporIncreasePerBaseLevel") * (g.real(stats, "BaseCharacterLevel") - 1.0) }
+        if g.flag(stats, "bReplicateGlobalStatusValues") && g.flag(stats, "bAllowLevelUps") {
+            if i == HEALTH { max = max * g.real(stats, "TamedBaseHealthMultiplier") * g.real(body, "ExtraTamedBaseHealthMultiplier") }
+            let added = g.stat(stats, "TamingMaxStatAdditions", i)
+            max += added * (if added > 0.0 { g.times("PerLevelStatsMultiplier_DinoTamed_Add", i) } else { 1.0 })
+            let more = g.stat(stats, "TamingMaxStatMultipliers", i)
+            if more > 0.0 {
+                let trust = 1.0 / (g.real(stats, "TamingIneffectivenessMultiplier") * g.real(stats, "TamedIneffectivenessModifier") + 1.0)
+                max += g.times("PerLevelStatsMultiplier_DinoTamed_Affinity", i) * (max + extra) * more * trust
+            }
+            g.set_stat(stats, "BaseLevelMaxStatusValues", i, max)
+            let tamed = g.stat(stats, "AmountMaxGainedPerLevelUpValueTamed", i) * (if i == HEALTH { g.real(stats, "ExtraTamedHealthMultiplier") } else { 1.0 })
+            max += g.times("PerLevelStatsMultiplier_DinoTamed", i) * g.stat(stats, "NumberOfLevelUpPointsAppliedTamed", i) * (if by_share { tamed * (max + extra) } else { tamed })
+        }
+    }
+    g.set_stat(stats, "MaxStatusValues", i, max)
+    if (g.stat(stats, "CurrentStatusValues", i) > g.stat(stats, "MaxStatusValues", i) || is_share(i)) && i != WEIGHT { g.set_stat(stats, "CurrentStatusValues", i, max) }
+}
+
+/// UPrimalCharacterStatusComponent::RescaleAllStats.
+pub fn Game.rescale_all(mut g: Game, stats: u64) needs { std.Unsafe } { for i in 0..STATS { g.rescale(stats, i) } }
+
+/// UPrimalCharacterStatusComponent::ServerSyncReplicatedValues: what players are sent of a creature's stats.
+pub fn Game.send_stats(mut g: Game, stats: u64) needs { std.Unsafe } {
+    let to_all = g.flag(stats, "bReplicateGlobalStatusValues")
+    let body = get64(stats + OBJECT_OUTER)
+    let player = g.is_a(stats, "PrimalPlayerStatusComponent")
+    // a player who is awake only tells themselves
+    let everything = to_all && !(player && !g.flag(body, "bIsSleeping"))
+    for i in 0..STATS {
+        let now = g.stat(stats, "CurrentStatusValues", i)
+        g.set_stat(stats, "ReplicatedCurrentStatusValues", i, now)
+        if !everything { continue }
+        g.set_stat(stats, "ReplicatedGlobalCurrentStatusValues", i, now)
+        g.set_stat(stats, "ReplicatedGlobalMaxStatusValues", i, g.stat(stats, "MaxStatusValues", i))
+        g.set_stat(stats, "ReplicatedBaseLevelMaxStatusValues", i, g.stat(stats, "BaseLevelMaxStatusValues", i))
+    }
+    g.set(stats, "ReplicatedExperiencePoints", g.value_in(stats, "ExperiencePoints"))
+}
+
+/// UPrimalCharacterStatusComponent::InitializeComponent and the rescale after it, for one that came out of a save: a
+/// save holds levels and what is left of each stat, never the most.
+pub fn Game.wake_stats(mut g: Game, stats: u64) needs { std.Unsafe } {
+    let player = g.is_a(stats, "PrimalPlayerStatusComponent")
+    let base = g.default_of(g.class_of(stats))
+    for i in 0..STATS {
+        let more = g.stat(g.game_mode, "PlayerBaseStatMultipliers", i)
+        let max = g.stat(base, "MaxStatusValues", i) * (if player && more > 0.0 { more } else { 1.0 })
+        g.set_stat(stats, "MaxStatusValues", i, max)
+        g.set_stat(stats, "BaseLevelMaxStatusValues", i, max)
+    }
+    g.rescale_all(stats)
+    g.send_stats(stats)
+}

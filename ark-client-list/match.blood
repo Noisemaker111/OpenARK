@@ -7,6 +7,8 @@ pub struct OurClient {
     pub cites: Map<str, str>
     /// Every other name in a comment or a text, and where: shaders are cited by theirs.
     pub names: Map<str, str>
+    /// Every name in a text of the code itself, and where: the classes it reads cooked objects by.
+    pub texts: Map<str, str>
     /// The names of the constants that number calls and values (`RPC_PC_CLIENT_NOTIFY_X`), where they are used, plain.
     pub numbers: Map<str, str>
 }
@@ -27,7 +29,8 @@ fn read_line(line: str, at: str, mut ours: OurClient) {
         if end < from + 4u64 { continue }
         let word = line[from..end].clone()
         if word.contains("::") { if comment { note(mut ours.cites, word, at) } }
-            else if comment || line.contains("\"") { note(mut ours.names, word, at) }
+            else if comment { note(mut ours.names, word, at) }
+            else if line.contains("\"") { note(mut ours.names, word, at); note(mut ours.texts, word, at) }
         if !comment && !line.contains("const ") && (word.starts_with("RPC_") || word.starts_with("HANDLE_")) {
             let parts = word.split("_")
             // With and without the owner's letters: `RPC_PC_CLIENT_X`, `RPC_CLIENT_X`.
@@ -37,7 +40,7 @@ fn read_line(line: str, at: str, mut ours: OurClient) {
 }
 
 pub fn read_client(repo: str) -> OurClient needs { std.sys.Fs } fails { ark_server_list.ReadFault } {
-    let ours = OurClient { cites: Map.new(), names: Map.new(), numbers: Map.new() }
+    let ours = OurClient { cites: Map.new(), names: Map.new(), texts: Map.new(), numbers: Map.new() }
     let dir = std.path.join(repo, "blood-ark-client")
     let files = std.sys.Fs.list(dir) catch { std.sys.IoError { .. } => fail ark_server_list.ReadFault { what: "cannot read $dir" } }
     for k in 0..files.len() {
@@ -54,6 +57,7 @@ pub fn read_client(repo: str) -> OurClient needs { std.sys.Fs } fails { ark_serv
 /// Where our code has an entry, or nothing.
 pub fn OurClient.place(ours: OurClient, e: Entry) -> Option<str> {
     if e.family == "shader" { return ours.names.lookup(e.key.split(" ")[0u64]) }
+    if e.key.starts_with("/") { return ours.reads(e.key) }
     if ours.cites.lookup(e.key) is .Some(at) { return .Some(at.clone()) }
     if ours.cites.lookup("${e.key}_Implementation") is .Some(at) { return .Some(at.clone()) }
     if e.family != "call it answers" && e.family != "call it sends" && e.family != "value it takes in" { return .None }
@@ -61,4 +65,13 @@ pub fn OurClient.place(ours: OurClient, e: Entry) -> Option<str> {
     let name = e.key[at + 2u64..e.key.len()].clone()
     if ours.names.lookup(name) is .Some(p) { return .Some(p.clone()) }
     ours.numbers.lookup(ark_server_list.plain_name(name))
+}
+
+/// A cooked package, `/Game/X (Material Texture2D)`, is there when our code reads every kind of thing in it.
+fn OurClient.reads(ours: OurClient, key: str) -> Option<str> {
+    let open = key.find(" (") catch { NotFound => return .None }
+    let kinds = key[open + 2u64..key.len() - 1u64].clone().split(" ")
+    let at: Option<str> = .None
+    for i in 0..kinds.len() { at = .Some((ours.texts.lookup(kinds[i]) ?? return .None).clone()) }
+    at
 }

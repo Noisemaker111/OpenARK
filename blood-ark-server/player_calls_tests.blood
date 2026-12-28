@@ -1,0 +1,210 @@
+/// The small calls a survivor's game sends, played over UDP by two headless stock-protocol clients.
+namespace blood_ark_server
+
+/// One headless client and what it needs to send and read calls.
+priv struct Caller {
+    pub conn: NetConnection
+    pub pm: PackageMapClient
+    pub cache: NetGuidCache
+    pub pc: NetworkGuid
+    pub pawn: NetworkGuid
+    pub controller: ActorChannel
+    pub body: ActorChannel
+    pub heard: Vec<(str, Vec<RepPropValue>)>
+}
+
+priv fn join_as(fd: std.os.Fd, mut srv: ArkServer, qfd: std.os.Fd, gfd: std.os.Fd, game: std.sys.SocketAddr, name: str, account: str) -> Caller needs { std.sys.Net, std.sys.Fs, std.sys.Clock } fails { std.sys.IoError } {
+    let (conn, pm, cache, pc, pawn, _) = connect_cluster_udp_client(fd, mut srv, qfd, gfd, game, name, account, false)?
+    Caller {
+        conn, pm, cache, pc, pawn, controller: ActorChannel.new(CH_IDX_PLAYER_CONTROLLER, pc, build_player_controller_layout()),
+        body: ActorChannel.new(CH_IDX_SHOOTER_CHARACTER, pawn, build_shooter_character_layout()), heard: Vec.new<(str, Vec<RepPropValue>)>(),
+    }
+}
+
+/// Keeps every call the server sent this client on its controller and its own pawn.
+priv fn Caller.listen(mut c: Caller, fd: std.os.Fd) needs { std.sys.Net } {
+    c.heard = Vec.new<(str, Vec<RepPropValue>)>()
+    let mv = build_character_movement_net_cache()
+    let rx = std.bytes.Bytes.with_capacity(4096u64)
+    loop () {
+        rx.clear()
+        let got: Option<std.sys.DatagramInfo> = try { .Some(std.sys.Net.recv_from(fd, mut rx, 4096u64)?) } catch { std.sys.IoError { .. } => .None }
+        if got.is_none() { break }
+        let parsed: Option<PacketReceiveResult> = try { .Some(c.conn.received_packet(rx.view_of())?) } catch { NetError { .. } => .None }
+        let .Some(pkt) = parsed else { continue }
+        for i in 0..pkt.delivered_bunches.len() {
+            let b = pkt.delivered_bunches[i].dup()
+            let on_controller = b.ch_index == CH_IDX_PLAYER_CONTROLLER
+            if !on_controller && b.ch_index != CH_IDX_SHOOTER_CHARACTER { continue }
+            let layout = if on_controller { build_player_controller_layout() } else { build_shooter_character_layout() }
+            let calls = if on_controller { build_player_controller_net_cache() } else { build_shooter_character_net_cache() }
+            if !on_controller { calls.max_field_index = PLAYER_PAWN_MAX_INDEX }
+            let props = layout.default_values()
+            let decoded: Option<DecodedActorBunch> = try {
+                .Some(process_actor_bunch(b, if on_controller { c.pc } else { c.pawn }, false, layout, calls, mv, mut props, mut c.pm, mut c.cache)?)
+            } catch { NetError { .. } => .None }
+            let .Some(dec) = decoded else { continue }
+            for j in 0..dec.blocks.len() { if dec.blocks[j] is .Rpc { rpc, .. } { c.heard.push((rpc.function_name.clone(), rpc.args.clone())) } }
+        }
+    }
+}
+
+priv fn Caller.last(c: Caller, name: str) -> Option<Vec<RepPropValue>> {
+    let found: Option<Vec<RepPropValue>> = .None
+    for i in 0..c.heard.len() { if c.heard[i].0 == name { found = .Some(c.heard[i].1.clone()) } }
+    found
+}
+
+priv fn Caller.on_controller(mut c: Caller, fd: std.os.Fd, game: std.sys.SocketAddr, name: str, args: Vec<RepPropValue>) needs { std.sys.Net } fails { std.sys.IoError } {
+    send_slice9_pc_rpc(fd, mut c.conn, game, mut c.controller, build_player_controller_net_cache(), c.pc, name, args, mut c.pm, c.cache)?
+}
+
+priv fn Caller.on_pawn(mut c: Caller, fd: std.os.Fd, game: std.sys.SocketAddr, name: str, args: Vec<RepPropValue>) needs { std.sys.Net } fails { std.sys.IoError } {
+    let calls = build_shooter_character_net_cache()
+    calls.max_field_index = PLAYER_PAWN_MAX_INDEX
+    send_slice9_pc_rpc(fd, mut c.conn, game, mut c.body, calls, c.pawn, name, args, mut c.pm, c.cache)?
+}
+
+/// The cooked asset a played animation names.
+priv fn played(srv: ArkServer, args: Option<Vec<RepPropValue>>) -> str {
+    let .Some(sent) = args else { return "" }
+    if sent[0] is .Object { v } { srv.guid_cache.full_path(v) ?? "" } else { "" }
+}
+
+@tag("game-files")
+test "over UDP a survivor emotes, hides the hat, talks, raises the map, mutes, shows a badge and asks what stands on a floor" {
+    provide { std.sys.Host } {
+    let ip = std.sys.Ipv4Addr.from_bits(0x7F00_0001u32)
+    let local = std.sys.SocketAddr.V4 { ip, port: 0u16 }
+    let done = try {
+        let qfd = std.sys.bind_udp(local)?
+        defer std.sys.Net.close_quiet(move qfd)
+        let gfd = std.sys.bind_udp(local)?
+        defer std.sys.Net.close_quiet(move gfd)
+        let one = std.sys.bind_udp(local)?
+        defer std.sys.Net.close_quiet(move one)
+        let two = std.sys.bind_udp(local)?
+        defer std.sys.Net.close_quiet(move two)
+        std.sys.Net.set_nonblocking(qfd, true)?
+        std.sys.Net.set_nonblocking(gfd, true)?
+        std.sys.Net.set_nonblocking(one, true)?
+        std.sys.Net.set_nonblocking(two, true)?
+        let game = std.sys.SocketAddr.V4 { ip, port: std.sys.Net.local_port(gfd)? }
+        let srv = ArkServer.new("Player calls", "TheIsland", std.sys.Net.local_port(gfd)?, WorldActor.SoA.with_capacity(0u64))
+        srv.on_fixture = true
+        srv.load_cooked_content("")
+        let callers = Vec.new<Caller>()
+        callers.push(join_as(one, mut srv, qfd, gfd, game, "Ember", "76561198000000780")?)
+        callers.push(join_as(two, mut srv, qfd, gfd, game, "Birch", "76561198000000781")?)
+        srv.peers[0].blood_compat = false
+        srv.peers[1].blood_compat = false
+        let ai = srv.peers[0].player_actor_idx ?? 0u64
+        let polls = 1u64
+
+        // The fourth emote of the class is the wave; asked again within a quarter second it does not play.
+        callers[0].on_pawn(one, game, "PlayEmoteAnimation", [RepPropValue.Byte { v: EMOTE_FIRST + 3u8 }].to_vec())?
+        polls += 1u64; srv.poll_udp(qfd, gfd, polls)
+        callers[0].listen(one)
+        assert played(srv, callers[0].last("ClientPlayAnimation")).ends_with("TPV_NoWeapon_Emote_Wave_Montage")
+        callers[0].on_pawn(one, game, "PlayEmoteAnimation", [RepPropValue.Byte { v: EMOTE_FIRST }].to_vec())?
+        polls += 1u64; srv.poll_udp(qfd, gfd, polls)
+        callers[0].listen(one)
+        assert callers[0].last("ClientPlayAnimation").is_none()
+
+        // The turkey dance has to be unlocked first.
+        srv.player_calls.emote_tried.clear()
+        callers[0].on_pawn(one, game, "PlayEmoteAnimation", [RepPropValue.Byte { v: EMOTE_FIRST_UNLOCKED }].to_vec())?
+        polls += 1u64; srv.poll_udp(qfd, gfd, polls)
+        callers[0].listen(one)
+        assert callers[0].last("ClientPlayAnimation").is_none()
+        srv.send_emotes(0u64, ["EmoteTurkey"].to_vec())
+        srv.player_calls.emote_tried.clear()
+        callers[0].on_pawn(one, game, "PlayEmoteAnimation", [RepPropValue.Byte { v: EMOTE_FIRST_UNLOCKED }].to_vec())?
+        polls += 1u64; srv.poll_udp(qfd, gfd, polls)
+        callers[0].listen(one)
+        assert played(srv, callers[0].last("ClientPlayAnimation")).ends_with("Emote_Chicken_Montage")
+
+        // The hat goes away for everyone, and for whoever comes later.
+        srv.player_calls.emote_tried.clear()
+        callers[0].on_pawn(one, game, "PlayEmoteAnimation", [RepPropValue.Byte { v: EMOTE_HAT }].to_vec())?
+        polls += 1u64; srv.poll_udp(qfd, gfd, polls)
+        callers[0].listen(one)
+        let hat = callers[0].last("PropertyServerToClients") ?? Vec.new<RepPropValue>()
+        assert hat.len() == 3u64 && hat[1] is .Name { v: .Dynamic { text, .. } } && text == "bHatHidden"
+        let looks = srv.build_char_props(ai, NetworkGuid.invalid(), "Ember")
+        assert srv.layout_char.get_by_name(looks, "bHatHidden") is .Some(.Bool { v: true })
+
+        // How far a voice carries is only shown while talking.
+        callers[0].on_pawn(one, game, "ServerUpdateCurrentVoiceModeAsUInt32", [RepPropValue.UInt32 { v: 4u32 }].to_vec())?
+        polls += 1u64; srv.poll_udp(qfd, gfd, polls)
+        assert srv.layout_char.get_by_name(srv.build_char_props(ai, NetworkGuid.invalid(), "Ember"), "CurrentVoiceModeAsUInt32") is .Some(.UInt32 { v: 0u32 })
+        callers[0].on_pawn(one, game, "ServerSetIsVoiceActive", [RepPropValue.Bool { v: true }].to_vec())?
+        polls += 1u64; srv.poll_udp(qfd, gfd, polls)
+        assert srv.layout_char.get_by_name(srv.build_char_props(ai, NetworkGuid.invalid(), "Ember"), "CurrentVoiceModeAsUInt32") is .Some(.UInt32 { v: 4u32 })
+
+        // The map key raises the map in place of the pick, and gives the pick back.
+        let (pick, _, _) = srv.inventories[ai].add_item(ITEM_STONE_PICK, 1u32, 0i32)
+        let _ = srv.inventories[ai].equip_item(pick)
+        for map_up in [true, false] {
+            callers[0].on_pawn(one, game, "ServerSwitchMap", Vec.new<RepPropValue>())?
+            polls += 1u64; srv.poll_udp(qfd, gfd, polls)
+            srv.tick_count += 60u64
+            srv.step_held_weapons()
+            let class = srv.guid_cache.full_path(srv.peers[0].view.weapon_archetype) ?? ""
+            assert class.contains("WeapMap") == map_up
+            assert (srv.inventories[ai].equipped_item_id == .Some(pick)) == !map_up
+            assert srv.holds_gps(ai) == map_up
+        }
+
+        // Muting silences both ways, and stays while the other player still mutes.
+        let first = [RepPropValue.UniqueNetId { v: .Some("76561198000000780") }].to_vec()
+        let second = [RepPropValue.UniqueNetId { v: .Some("76561198000000781") }].to_vec()
+        callers[0].on_controller(one, game, "ServerMutePlayer", second.clone())?
+        callers[1].on_controller(two, game, "ServerMutePlayer", first)?
+        polls += 1u64; srv.poll_udp(qfd, gfd, polls)
+        callers[0].listen(one); callers[1].listen(two)
+        assert callers[0].last("ClientMutePlayer") == .Some(second.clone()) && callers[1].last("ClientMutePlayer").is_some()
+        callers[0].on_controller(one, game, "ServerUnmutePlayer", second)?
+        polls += 1u64; srv.poll_udp(qfd, gfd, polls)
+        callers[0].listen(one)
+        assert callers[0].last("ClientUnmutePlayer").is_none()
+
+        // An admin's badge is hidden until they ask for it.
+        srv.admin.admins.push(0u64)
+        for shown in [false, true] {
+            if shown { callers[0].on_controller(one, game, "ServerSetSupressAdminIcon", [RepPropValue.Bool { v: false }].to_vec())? }
+            callers[0].on_controller(one, game, "ServerSendChatMessage", encode_server_send_chat_args("hello", CHAT_MODE_GLOBAL))?
+            polls += 1u64; srv.poll_udp(qfd, gfd, polls)
+            // Only the sender's own answers leave with the call; the other player's leave with the tick.
+            let _ = srv.flush_peer(1u64, gfd)
+            callers[1].listen(two)
+            let said = parse_client_chat_message_args(callers[1].last("ClientChatMessage") ?? Vec.new<RepPropValue>())
+            assert said is .Some(line) && line.sender_icon.is_valid() == shown
+        }
+        callers[0].on_controller(one, game, "ServerChangeName", [RepPropValue.Str { v: "Cinder" }].to_vec())?
+        callers[1].on_controller(two, game, "ServerChangeName", [RepPropValue.Str { v: "Not an admin" }].to_vec())?
+        polls += 1u64; srv.poll_udp(qfd, gfd, polls)
+        assert srv.layout_ps.get_by_name(srv.peers[0].ps_channel.rep_state.values, "PlayerName") is .Some(.Str { v }) && v == "Cinder"
+        assert srv.peers[1].handshake.player_name == "Birch"
+
+        // A box on a foundation is reported as standing on it.
+        let at = Vec3.new(srv.actors.px[ai] + 400.0f32, srv.actors.py[ai], srv.actors.pz[ai])
+        for kind in [STRUCT_THATCH_FOUNDATION, STRUCT_STORAGE_BOX] {
+            let req = PlaceStructureRequest {
+                kind, build_location: at, build_yaw: 0.0f32, parent_guid: NetworkGuid.invalid(), snap_point_cycle: 0i32, want_snap: false,
+                owner_tribe_id: srv.gameplay.targeting_team[ai], owner_steam_id: srv.metadata[ai].steam_id,
+            }
+            assert srv.structures.place_structure(req, "Ember", "", srv.collision, mut srv.guid_cache) is .Placed { .. }
+        }
+        let floor = srv.structures.structures[0].actor_guid
+        srv.structures.structures[1].placed_on_floor_guid = floor
+        callers[0].on_controller(one, game, "ServerRequestStructuresPlacedOnFloor", [RepPropValue.Array { items: [RepPropValue.Object { v: floor }].to_vec() }].to_vec())?
+        polls += 1u64; srv.poll_udp(qfd, gfd, polls)
+        callers[0].listen(one)
+        let told = callers[0].last("ClientReceiveStructuresPlacedOnFloor") ?? Vec.new<RepPropValue>()
+        assert told.len() == 1u64 && told[0] is .Array { items } && items.len() == 1u64 && items[0] is .Struct { fields } && fields[1] is .Array { items: standing } && standing.len() == 1u64
+        true
+    } catch { std.sys.IoError { .. } => false }
+    assert done
+    }
+}
