@@ -255,7 +255,7 @@ class World:
         capsule = self.made("UCapsuleComponent", self.cooked.part_defaults(package, "CapsuleComponent")[1])
         moves = a.get(who, kind, "CharacterMovement")
         moves_kind = a.class_names[a.u64(moves + 0x10)]
-        apply(a, moves, moves_kind, self.cooked.part_defaults(package, "Movement")[1])
+        apply(a, moves, moves_kind, self.cooked.part_defaults(package, "CharacterMovement")[1])
         for part in ("CapsuleComponent", "RootComponent"):
             a.set(who, kind, part, capsule)
         for field, value in (("UpdatedComponent", capsule), ("CharacterOwner", who), ("Outer", who)):
@@ -281,10 +281,11 @@ class World:
         a = self.ark
         part, props = self.cooked.part_defaults(package, "CharacterStatusComponent")
         first = self.made("UPrimalDinoStatusComponent", props)
-        kind = self.blueprint_class(part)
-        a.set(kind, "UClass", "ClassDefaultObject", first)
         status = self.copy(STATUS, first)
-        a.set(status, STATUS, "Class", kind)
+        if part:  # One no Blueprint makes keeps the class its constructor gave it.
+            kind = self.blueprint_class(part)
+            a.set(kind, "UClass", "ClassDefaultObject", first)
+            a.set(status, STATUS, "Class", kind)
         a.set(dino, DINO, "MyCharacterStatusComponent", status)
         for obj, k in ((status, STATUS),):
             a.set(obj, k, "CachedOwner", dino)
