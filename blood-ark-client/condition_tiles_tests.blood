@@ -1,0 +1,50 @@
+namespace blood_ark_client
+
+fn tile_rules() -> ConditionRules {
+    let states = Vec.new<ConditionTile>()
+    for i in 0u64..14u64 { states.push(ConditionTile { icon: "/Game/$i", buff_type: if i == 6u64 { 2u64 } else { 0u64 } }) }
+    // As PlayerCharacterStatusComponent_BP cooks them: 7 before 16 for the cold, 85% of the weight.
+    ConditionRules {
+        states: move states,
+        thresholds: [
+            ConditionThreshold { value: 6u64, at: 37.0f32, high: true, absolute: true, state: 7u64 },
+            ConditionThreshold { value: 6u64, at: 26.0f32, high: true, absolute: true, state: 12u64 },
+            ConditionThreshold { value: 6u64, at: 7.0f32, high: false, absolute: true, state: 6u64 },
+            ConditionThreshold { value: 6u64, at: 16.0f32, high: false, absolute: true, state: 11u64 },
+            ConditionThreshold { value: 7u64, at: 0.85f32, high: true, absolute: false, state: 5u64 },
+        ],
+        backgrounds: ["a", "b", "c"],
+    }
+}
+
+test "a cold survivor shows one icon, the worse of the two, and weight comes after it" {
+    let rules = tile_rules()
+    let s = ReplicatedPlayerStatus.default_empty()
+    assert rules.conditions(s, .Some(20.0f32)).is_empty()
+    assert rules.conditions(s, .None).is_empty()
+    assert rules.conditions(s, .Some(12.0f32))[0u64].icon == "/Game/11"
+    let freezing = rules.conditions(s, .Some(3.0f32))
+    assert freezing.len() == 1u64
+    assert freezing[0u64].buff_type == 2u64
+    s.current_weight = s.max_weight * 0.9f32
+    assert rules.conditions(s, .Some(3.0f32))[1u64].icon == "/Game/5"
+}
+
+test "a biome bends the day's temperature the way its volume says, and the higher priority wins" {
+    let box = Vec.new<math.Vec3>()
+    for i in 0u64..8u64 { box.push(math.Vec3.new(if i % 2u64 == 0u64 { -100.0f32 } else { 100.0f32 }, if (i / 2u64) % 2u64 == 0u64 { -100.0f32 } else { 100.0f32 }, if i < 4u64 { -100.0f32 } else { 100.0f32 })) }
+    let cold = BiomeZone {
+        hulls: [BiomeHull.around(box.clone())], priority: 2i64, override_temperature: -1000000.0f32, pre_add: -10.0f32,
+        above_threshold: 1000000.0f32, above_multiplier: 1.0f32, below_threshold: 10.0f32, below_multiplier: 1.4f32, final_add: -1.0f32,
+    }
+    let fixed = BiomeZone {
+        hulls: [BiomeHull.around(box.clone())], priority: 1i64, override_temperature: 50.0f32, pre_add: 0.0f32,
+        above_threshold: 1000000.0f32, above_multiplier: 1.0f32, below_threshold: -1000000.0f32, below_multiplier: 1.0f32, final_add: 0.0f32,
+    }
+    let c = BiomeClimate { base: [CurveKeyF32 { t: 0.0f32, v: 10.0f32 }, CurveKeyF32 { t: 100.0f32, v: 30.0f32 }], zones: [move cold, move fixed] }
+    let .Some(outside) = c.at(math.Vec3.new(500.0f32, 0.0f32, 0.0f32), 12.0f32) else { assert false; return }
+    assert std.f32.abs(outside - 20.0f32) < 0.01f32
+    // 10 at midnight, less 10 is 0: 10 below the threshold, stretched by 1.4 and 1 more taken off.
+    let .Some(inside) = c.at(math.Vec3.new(0.0f32, 0.0f32, 0.0f32), 0.0f32) else { assert false; return }
+    assert std.f32.abs(inside + 5.0f32) < 0.01f32
+}

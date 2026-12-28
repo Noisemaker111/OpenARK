@@ -194,7 +194,11 @@ pub fn plan_stack_chunks(quantity: i32, max_stack: i32) -> Vec<i32> {
     }
     let mut out = Vec::new();
     let mut rem = quantity;
-    while rem > 0 && out.len() < 64 {
+    while rem > 0 {
+        if out.len() == 64 {
+            // More new stacks than one old one is worth: it stays as it is, whole.
+            return Vec::new();
+        }
         let chunk = rem.min(max_stack);
         out.push(chunk);
         rem -= chunk;
@@ -206,9 +210,12 @@ pub fn plan_stack_chunks(quantity: i32, max_stack: i32) -> Vec<i32> {
 /// 1. Calls `add_chunk(chunk_qty)` for every chunk FIRST.
 /// 2. Only if EVERY chunk succeeds (returns `Some(new_item)`) does it call `remove_old()`.
 /// 3. If any chunk fails, `remove_old` is NEVER called so the player cannot lose items.
+/// 4. Nothing is added unless every chunk has a slot of its own (`free_slots`): one that did not fit after others did
+///    would leave those beside the untouched old stack, a copy.
 pub fn execute_zero_loss_conversion<FAdd, FRemove>(
     quantity: i32,
     max_stack: i32,
+    free_slots: usize,
     mut add_chunk: FAdd,
     remove_old: FRemove,
 ) -> Result<Vec<usize>, &'static str>
@@ -219,6 +226,9 @@ where
     let chunks = plan_stack_chunks(quantity, max_stack);
     if chunks.is_empty() {
         return Err("invalid quantity");
+    }
+    if chunks.len() > free_slots {
+        return Err("no room for every new stack; kept original stack intact");
     }
     let mut created = Vec::with_capacity(chunks.len());
     for chunk in chunks {
@@ -446,9 +456,13 @@ mod live {
             let incoming_spoil = compute_spoil_fraction(world_time, old_next_spoil, old_last_spoil);
             let max_stack = target_max_stack(to_cls);
 
+            let (_, held) = unsafe { read_tarray(inv + arr_off) };
+            let most = reflect::get::<i32>(inv, "AbsoluteMaxInventoryItems").map_or(usize::MAX, |n| n.max(0) as usize);
+
             let res = execute_zero_loss_conversion(
                 old_qty,
                 max_stack,
+                most.saturating_sub(held),
                 |chunk_qty| {
                     let added = add_new_item(to_cls, inv, chunk_qty, true, true);
                     (added != 0 && unsafe { is_valid_uobj(added) }).then_some(added)
@@ -733,6 +747,7 @@ mod tests {
         let err = execute_zero_loss_conversion(
             10,
             100,
+            1,
             |_qty| None,
             || {
                 removed.set(true);
@@ -747,6 +762,7 @@ mod tests {
         let res = execute_zero_loss_conversion(
             5,
             100,
+            1,
             |qty| {
                 assert_eq!(qty, 5);
                 events.borrow_mut().push("add");
@@ -759,6 +775,27 @@ mod tests {
         );
         assert_eq!(res, Ok(vec![0xBEEF]));
         assert_eq!(*events.borrow(), vec!["add", "remove"]);
+    }
+
+    #[test]
+    fn a_stack_that_cannot_go_over_whole_stays_whole() {
+        let touched = Cell::new(false);
+        for (quantity, free_slots) in [(250, 2), (6_500, 1_000)] {
+            let res = execute_zero_loss_conversion(
+                quantity,
+                100,
+                free_slots,
+                |_| {
+                    touched.set(true);
+                    Some(0xBEEF)
+                },
+                || {
+                    touched.set(true);
+                    true
+                },
+            );
+            assert!(res.is_err() && !touched.get(), "{quantity} with {free_slots} free slots");
+        }
     }
 
     #[test]
