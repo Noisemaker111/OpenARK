@@ -197,10 +197,20 @@ fn ArkServer.creature_status_values(srv: ArkServer, ai: u64, layout: RepLayout) 
     let _ = layout.set_by_name(mut vals, "ExtraCharacterLevel", .UInt16 { v: srv.gameplay.extra_level[ai] })
     if srv.gameplay.is_tamed[ai] != 0u8 { let _ = layout.set_by_name(mut vals, "bAllowLevelUps", .Bool { v: true }) }
     let _ = layout.set_by_name(mut vals, "DinoImprintingQuality", .Float { v: srv.metadata[ai].care.quality })
+    // The states a creature is in, by the thresholds of `DinoCharacterStatusComponent_BP`: winded and starving at
+    // nothing left, knocked out until it wakes. Each goes out once it differs from the client's.
+    // @derived cooked DinoCharacterStatusComponent_BP.uasset StatusStateThresholds[1,2,4]; ShooterGameServer.pdb UPrimalCharacterStatusComponent::UpdatedCurrentStatusValue (0x0056ec70)
+    if srv.actors.max_stamina[ai] > 0.0f32 && srv.actors.stamina[ai] <= 0.0f32 {
+        let _ = layout.set_by_name(mut vals, "CurrentStatusStates[1]", .Int8 { v: -1i8 })
+    }
+    if srv.gameplay.unconscious[ai] != 0u8 { let _ = layout.set_by_name(mut vals, "CurrentStatusStates[2]", .Int8 { v: 1i8 }) }
+    if srv.gameplay.max_food[ai] > 0.0f32 && srv.gameplay.food[ai] <= 0.0f32 {
+        let _ = layout.set_by_name(mut vals, "CurrentStatusStates[4]", .Int8 { v: -1i8 })
+    }
     let s = srv.gameplay.shared[ai]
     if s.known == 0u8 { return vals }
-    let xp = srv.gameplay.replicated_xp[ai]
-    let _ = layout.set_by_name(mut vals, "ReplicatedExperiencePoints", .Float { v: if xp > 0.0f32 { xp } else { srv.gameplay.xp[ai] } })
+    // Experience is what was last shared: nothing, for one just tamed, until its next turn.
+    let _ = layout.set_by_name(mut vals, "ReplicatedExperiencePoints", .Float { v: srv.gameplay.replicated_xp[ai] })
     // Melee and speed are kept as what they add to 1.
     let melee = srv.gameplay.melee_damage_mult[ai] - 1.0f32
     let speed = srv.gameplay.speed_mult[ai] - 1.0f32
