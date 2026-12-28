@@ -2,9 +2,11 @@
 
     shader_answers.py <our client> <ARK's shader file> <hash of the code> [part of a name]
 
-Without a part of a name the verdicts go to `client-answers/shader-verdicts.tsv`."""
+Without a part of a name the verdicts go to `client-answers/shader-verdicts.tsv`. Every answer is kept as it comes, so one that was
+cut off goes on from there while the code is the same."""
 import bisect
 import collections
+import hashlib
 import json
 import os
 import re
@@ -58,13 +60,13 @@ def listed():
     return out
 
 
-def run_all(folder, work):
+def run_all(folder, work, keep):
     """Every program's answer, from workers that are replaced when a program never ends."""
     said, lock, left = {}, threading.Lock(), sorted(work)
     env = {**os.environ, "LP_NUM_THREADS": "1", "VK_ICD_FILENAMES": "/usr/share/vulkan/icd.d/lvp_icd.json"}
 
-    def start():
-        return subprocess.Popen([sys.executable, HERE / "shader_run.py", folder], stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=subprocess.DEVNULL, text=True, env=env)
+    def start(*how):
+        return subprocess.Popen([sys.executable, HERE / "shader_run.py", folder, *how], stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=subprocess.DEVNULL, text=True, env=env)
 
     def worker():
         p = start()
@@ -75,20 +77,25 @@ def run_all(folder, work):
                     p.wait()
                     return
                 k = left.pop(0)
-            try:
-                p.stdin.write(f"{k} {work[k]}\n")
-                p.stdin.flush()
-                ready = select.select([p.stdout], [], [], LONGEST)[0]
-                line = p.stdout.readline() if ready else ""
-            except BrokenPipeError:
-                line = ""
-            if line:
-                said[k] = json.loads(line)
-            else:
+            # One that counts too far in its loops is asked again with small numbers only, by a worker of its own.
+            for how in ([], ["--calm"]):
+                try:
+                    p.stdin.write(f"{k} {work[k]}\n")
+                    p.stdin.flush()
+                    ready = select.select([p.stdout], [], [], LONGEST)[0]
+                    line = p.stdout.readline() if ready else ""
+                except BrokenPipeError:
+                    line = ""
+                if line and not how:
+                    break
                 p.kill()
                 p.wait()
-                p = start()
-                said[k] = {"why": f"it does not end within {LONGEST} seconds"}
+                p = start(*([] if how else ["--calm"]))
+                if line:
+                    break
+            said[k] = json.loads(line) if line else {"why": f"it does not end within {LONGEST} seconds"}
+            with lock:
+                keep(k, said[k])
 
     threads = [threading.Thread(target=worker) for _ in range(WORKERS)]
     for t in threads:
@@ -108,10 +115,11 @@ def verdict(answers):
             continue
         for k, (equal, near, off, told) in r["outputs"].items():
             differ += off
-            if told:
+            if told > 1:
                 same += equal + near
             else:
-                silent, why = 1, f"it writes nothing to {k} on {r['rounds']} different inputs"
+                # Once may be luck.
+                silent, why = 1, f"it writes {'only once' if told else 'nothing'} to {k} on {r['rounds']} different inputs"
         if not r["outputs"]:
             silent, why = 1, "it gives nothing"
         if r["worst"]:
@@ -124,16 +132,22 @@ def main():
     part = sys.argv[4] if len(sys.argv) > 4 else ""
     keys = listed()
     found = {n: p for n, p in programs(Path(file).read_bytes()).items() if n in keys and part in n}
-    folder = Path(os.environ.get("TMPDIR", "/var/tmp")) / "shader-answers"
-    shutil.rmtree(folder, ignore_errors=True)
-    folder.mkdir(parents=True)
+    home = Path(os.environ.get("TMPDIR", "/var/tmp")) / "shader-answers"
+    folder = home / code
+    for old in home.glob("*"):
+        if old != folder:
+            shutil.rmtree(old)
+    folder.mkdir(parents=True, exist_ok=True)
     number, work = {}, {}
     for blobs in found.values():
         for b in blobs:
             if b not in number:
-                number[b] = k = f"{len(number):04}"
+                number[b] = k = hashlib.sha256(b).hexdigest()[:16]
                 work[k] = stage(b)
                 (folder / f"{k}.dxbc").write_bytes(b)
+    kept = folder / "said.jsonl"
+    before = dict(map(json.loads, kept.read_text().splitlines())) if kept.exists() else {}
+    before = {k: v for k, v in before.items() if k in work}
     subprocess.run([client, "shader-texts", folder], check=True)
 
     def refer(k):
@@ -146,9 +160,14 @@ def main():
         return k, None
 
     with ThreadPoolExecutor(WORKERS) as pool:
-        lost = {k: {"why": why} for k, why in pool.map(refer, work) if why}
+        lost = {k: {"why": why} for k, why in pool.map(refer, [k for k in work if k not in before]) if why}
     lost |= {k: {"why": "WGSL knows no program for whole triangles"} for k, s in work.items() if s == "GS"}
-    said = lost | run_all(folder, {k: s for k, s in work.items() if k not in lost})
+    with kept.open("a") as file:
+        def keep(k, answer):
+            file.write(json.dumps([k, answer]) + "\n")
+            file.flush()
+
+        said = before | lost | run_all(folder, {k: s for k, s in work.items() if k not in lost and k not in before}, keep)
 
     lines, count = [f"# {code}"], collections.Counter()
     for name in sorted(found):

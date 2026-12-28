@@ -15,9 +15,9 @@ What ARK's bytecode does is told by Wine's `vkd3d-compiler`, an open reading of 
 nothing of ours in it (`client-answers/shader_reference.py`). `client-answers/shader_run.py` is the harness, `shader_answers.py`
 hands out the work.
 
-- Inputs: three rounds with constants, textures, lists and corners of different sizes and signs, the same for both. Constants ARK
-  reads as whole numbers get small whole numbers. A program that writes nothing on those is asked with others, up to 40 rounds.
-- Proven means: every output said something, and no number was further apart than rounding (0.2 % of itself). A program that
+- Inputs: at least three rounds with constants, textures, lists and corners of different sizes and signs, the same for both. Constants ARK
+  reads as whole numbers get small whole numbers. A program that writes nothing on those is asked with others, up to 120 rounds.
+- Proven means: every output said something in at least two rounds, and no number was further apart than rounding (0.2 % of itself). A program that
   writes nothing to one of its outputs on all rounds stays unproven, however equal the two are.
 - A program that says something we do not read is not translated at all (`DXBC_UNREAD`): there is no shader with a hole in it.
 - Triangle programs (three `...GS`) have no counterpart in WGSL, so they are not asked.

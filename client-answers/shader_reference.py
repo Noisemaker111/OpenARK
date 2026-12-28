@@ -119,10 +119,14 @@ def lists(text):
     variables = {v for v, p in re.findall(r"(%\d+) = OpVariable (%\d+)", text) if p in pointers}
     names = dict(re.findall(r'OpName (%\d+) "([tu]\d+)"', text))
     text = "".join(f"; list {names[v]} {''.join(images[next(iter(image_of(text, v, kinds)))][::2])}\n" for v in sorted(variables)) + text
-    head = [f"{bits} = OpTypeInt 32 0", f"%200001 = OpTypeRuntimeArray {bits}", "%200002 = OpTypeStruct %200001", "%200003 = OpTypePointer Uniform %200002", f"%200004 = OpTypePointer Uniform {bits}"]
+    head = [f"{bits} = OpTypeInt 32 0", f"%200001 = OpTypeRuntimeArray {bits}", "%200002 = OpTypeStruct %200001", "%200003 = OpTypePointer Uniform %200002", f"%200004 = OpTypePointer Uniform {bits}",
+            "%200005 = OpTypeStruct %200001", "%200006 = OpTypePointer Uniform %200005"]
     head += [f"%20001{k} = OpConstant {bits} {k}" for k in range(5)]
-    marks = ["OpDecorate %200001 ArrayStride 4", "OpMemberDecorate %200002 0 Offset 0", "OpDecorate %200002 BufferBlock"]
+    marks = ["OpDecorate %200001 ArrayStride 4", "OpMemberDecorate %200002 0 Offset 0", "OpDecorate %200002 BufferBlock",
+             # Those only read are said to be: a corner's program may not write to any.
+             "OpMemberDecorate %200005 0 Offset 0", "OpMemberDecorate %200005 0 NonWritable", "OpDecorate %200005 BufferBlock"]
     held, out = {}, []
+    first_named = re.search(r"OpName (%\d+)", text)[1]
     begun = False
 
     def places(var, at):
@@ -137,6 +141,9 @@ def lists(text):
 
     for line in text.splitlines():
         words = line.split()
+        if words[:2] == ["OpName", first_named]:
+            # By name alone wgpu keeps two types apart that are else the same, and with them which of them is written to.
+            out += ['OpName %200002 "written"', 'OpName %200005 "read"']
         if not begun and (len(words) > 2 and words[2].startswith("OpType")):
             out += marks
             begun = True
@@ -150,7 +157,7 @@ def lists(text):
         if words[:1] == ["OpDecorate"] and words[1] in variables and words[2] in ("NonReadable", "NonWritable", "Coherent"):
             continue
         if len(words) > 3 and words[2] == "OpVariable" and words[0] in variables:
-            out.append(f"{words[0]} = OpVariable %200003 Uniform")
+            out.append(f"{words[0]} = OpVariable {'%200006' if names[words[0]][0] == 't' else '%200003'} Uniform")
         elif len(words) > 3 and words[2] == "OpLoad" and words[4] in variables:
             held[words[0]] = words[4]
         elif len(words) > 4 and words[2] in ("OpImageFetch", "OpImageRead") and words[4] in held:

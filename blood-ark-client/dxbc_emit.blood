@@ -866,24 +866,30 @@ priv fn dxbc_emit_int_cmp_op(mut sb: std.bytes.Bytes, op: u32, ops: [DxbcOp], sa
     }
     if op == DXBC_OP_UDIV && nops >= 4u64 {
         // `udiv quot, rem, a, b`: read both sources before either write (they may alias).
-        for half in 0u32..2u32 {
-            let dst = ops[half.to_u64()]
-            if dst.ty == DXBC_OTY_NULL { continue }
-            let m = dxbc_dst_mask_of(dst)
-            let nc = dxbc_mask_count(m)
-            sb.push_str("{ let _a=")
-            dxbc_emit_vec_ctor_f(mut sb, ops[2u64], m, false, true)
-            sb.push_str("; let _b=")
-            dxbc_emit_vec_ctor_f(mut sb, ops[3u64], m, false, true)
-            sb.push_str("; ")
-            dxbc_emit_assign_open(mut sb, dst, false, m)
-            if nc == 1u32 { sb.push_str("bitcast<f32>(") } else { sb.push_str("bitcast<vec$nc<f32>>(") }
-            // By nought Direct3D gives all ones, WGSL what was divided.
-            let ones = if nc == 1u32 { "0xffffffffu, _b == 0u" } else { "vec$nc<u32>(0xffffffffu), _b == vec$nc<u32>(0u)" }
-            sb.push_str("select(_a ${if half == 0u32 { "/" } else { "%" }} _b, $ones))")
-            dxbc_emit_assign_close(mut sb, dst, false, m)
-            sb.push_str(" }\n")
+        sb.push_str("{ ")
+        for writes in [false, true] {
+            for half in 0u32..2u32 {
+                let dst = ops[half.to_u64()]
+                if dst.ty == DXBC_OTY_NULL { continue }
+                let m = dxbc_dst_mask_of(dst)
+                let nc = dxbc_mask_count(m)
+                if !writes {
+                    sb.push_str("let _a$half = ")
+                    dxbc_emit_vec_ctor_f(mut sb, ops[2u64], m, false, true)
+                    sb.push_str("; let _b$half = ")
+                    dxbc_emit_vec_ctor_f(mut sb, ops[3u64], m, false, true)
+                    sb.push_str("; ")
+                    continue
+                }
+                dxbc_emit_assign_open(mut sb, dst, false, m)
+                if nc == 1u32 { sb.push_str("bitcast<f32>(") } else { sb.push_str("bitcast<vec$nc<f32>>(") }
+                // By nought Direct3D gives all ones, WGSL what was divided.
+                let ones = if nc == 1u32 { "0xffffffffu, _b$half == 0u" } else { "vec$nc<u32>(0xffffffffu), _b$half == vec$nc<u32>(0u)" }
+                sb.push_str("select(_a$half ${if half == 0u32 { "/" } else { "%" }} _b$half, $ones))")
+                dxbc_emit_assign_close(mut sb, dst, false, m)
+            }
         }
+        sb.push_str("}\n")
         return true
     }
     if (op == DXBC_OP_IMAD || op == DXBC_OP_UMAD) && nops >= 4u64 {
@@ -1183,7 +1189,8 @@ priv fn dxbc_emit_header(
             } else if info.stage == 1u32 && e.sys_val == 8u32 {
                 sb.push_str("  @builtin(instance_index) in${e.reg}: u32,\n")
             } else {
-                let flat = info.stage == 0u32 && e.reg < 32u32 && reads.steady[e.reg.to_u64()]
+                // Whole numbers go between the two programs as they are, so they are steady whether or not it is said.
+                let flat = info.stage == 0u32 && e.reg < 32u32 && (reads.steady[e.reg.to_u64()] || e.comp_type == 1u32 || e.comp_type == 2u32)
                 sb.push_str("  @location(${e.reg})${if flat { " @interpolate(flat)" } else { "" }} in${e.reg}: vec4<f32>,\n")
             }
         }
@@ -1201,7 +1208,6 @@ priv fn dxbc_emit_header(
             } else if info.stage == 1u32 && e.sys_val == 1u32 {
                 sb.push_str("  @builtin(position) out${e.reg}: vec4<f32>,\n")
             } else {
-                // Whole numbers go between the two programs as they are; Direct3D wants them steady on the pixel's side.
                 let flat = info.stage == 1u32 && (e.comp_type == 1u32 || e.comp_type == 2u32)
                 sb.push_str("  @location(${e.reg})${if flat { " @interpolate(flat)" } else { "" }} out${e.reg}: vec4<f32>,\n")
             }

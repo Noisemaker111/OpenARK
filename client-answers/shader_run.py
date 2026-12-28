@@ -7,6 +7,7 @@ import json
 import re
 import struct
 import sys
+import time
 from pathlib import Path
 
 import numpy as np
@@ -15,11 +16,14 @@ import wgpu
 U, T, B, S = wgpu.ShaderStage, wgpu.TextureUsage, wgpu.BufferUsage, wgpu.TextureSampleType
 SIDE = 8  # pixels each way
 ROUNDS = 3  # different inputs each shader is asked with
-MOST = 40  # and how many at most, for one that writes nothing on those
+MOST = 120  # and how many at most, for one that writes little on those
+SPOKEN = 3  # in how many of them each thing it gives is to say something before no more are asked
+PATIENCE = 30  # seconds after which no further round is begun
 VERTICES = 24
 CLEAR = -77.25
 ENTRIES = 8192
 GROUPS = 2, 2, 1
+CALM = "--calm" in sys.argv  # only small whole numbers, for programs that count up to them again and again
 TARGETS = 7
 # How far two numbers may be apart and count as one but for rounding: the two take their sums in another order.
 NEAR = 2e-3
@@ -137,7 +141,7 @@ class Inputs:
             bits = x.view(np.uint32)
             for b, row, c in self.whole:
                 if b == k:
-                    bits[row, c] = self.rng.integers(0, 4) if self.round < ROUNDS else self.rng.choice([0, 1, 2, 4, 16, 64])
+                    bits[row, c] = self.rng.integers(0, 4) if self.round < ROUNDS else self.rng.choice([0, 1, 2, 4] if CALM else [0, 1, 2, 4, 16, 64])
             buf = self.dv.create_buffer_with_data(data=x.tobytes(), usage=B.UNIFORM)
             self.kept[k] = buf
         return self.kept[k]
@@ -164,7 +168,9 @@ class Inputs:
         else:
             for level in range(levels):
                 w, d = 16 >> level, size[2] >> level if dim == "3D" else size[2]
-                data = self.numbers(d, w, w, 4) if sampled == "Float" else self.rng.integers(0, 4, (d, w, w, 4), dtype=np.uint32)
+                # Most pictures hold what lies between nought and one.
+                plain = self.round >= ROUNDS and self.rng.random() < 0.5
+                data = self.rng.random((d, w, w, 4), dtype=np.float32) if plain and sampled == "Float" else self.numbers(d, w, w, 4) if sampled == "Float" else self.rng.integers(0, 4, (d, w, w, 4), dtype=np.uint32)
                 self.dv.queue.write_texture({"texture": t, "mip_level": level}, data.tobytes(), {"bytes_per_row": 16 * w, "rows_per_image": w}, (w, w, d))
         self.kept[key] = t.create_view(dimension={"2D": "2d", "2DArray": "2d-array", "3D": "3d", "Cube": "cube", "CubeArray": "cube-array", "1D": "1d"}[dim])
         return self.kept[key]
@@ -191,7 +197,10 @@ class Inputs:
         """A list's numbers, four an entry."""
         key = "l", k, sampled
         if key not in self.kept:
-            x = self.numbers(ENTRIES, 4) if sampled == "Float" else self.rng.integers(0, 4, (ENTRIES, 4), dtype=np.uint32)
+            # A list of fractions may carry whole numbers as their bits, and nothing in the program says so.
+            whole = sampled != "Float" or self.round >= ROUNDS and self.rng.random() < 0.5
+            most = 4 if self.round < ROUNDS or CALM else int(self.rng.choice([2, 4, 16, 64]))
+            x = self.rng.integers(0, most, (ENTRIES, 4), dtype=np.uint32) if whole else self.numbers(ENTRIES, 4)
             self.kept[key] = x.tobytes()
         return self.kept[key]
 
@@ -505,13 +514,14 @@ def ask_work(dv, spirv, text, wgsl):
 # ---- the judgement ----
 
 class Sheet:
-    """Each output's numbers: how many are the same to the bit, the same but for rounding, and not; and how many say anything."""
+    """Each output's numbers: how many are the same to the bit, the same but for rounding, and not; and in how many rounds it said anything."""
 
     def __init__(self):
-        self.out, self.worst, self.rounds = {}, [], 0
+        self.out, self.worst, self.rounds, self.begun = {}, [], 0, time.monotonic()
 
     def speaks(self):
-        return bool(self.out) and all(s[3] for s in self.out.values())
+        """Whether all has been said, or it takes too long."""
+        return bool(self.out) and all(s[3] >= SPOKEN for s in self.out.values()) or time.monotonic() - self.begun > PATIENCE
 
     def compare(self, a, b, wide):
         for k in a:
@@ -526,8 +536,9 @@ class Sheet:
             else:
                 near, said = same, new
             s = self.out.setdefault(k, [0, 0, 0, 0])
-            for i, those in enumerate((same, near & ~same, ~near & ~same, said)):
+            for i, those in enumerate((same, near & ~same, ~near & ~same)):
                 s[i] += int(those.sum())
+            s[3] += bool(said.any())
             if (~near & ~same).any() and len(self.worst) < 3:
                 i, c = np.argwhere(~near & ~same)[0]
                 self.worst.append(f"round {self.rounds}, {k}.{'xyzw'[c]} at {i}: ARK {x[i, c]!s}, ours {y[i, c]!s}")
