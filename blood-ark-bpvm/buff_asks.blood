@@ -131,6 +131,14 @@ pub fn ArkNativeHost.buffs_stop_mode(mut host: ArkNativeHost, who: ObjectId, mod
     host.any_buff_says(who, "bUseBPPreventInstigatorMovementMode", "BPPreventInstigatorMovementMode", [.Byte(mode), .Byte(0u8)])
 }
 
+/// Whether a buff or its own script keeps `who` from looking out of its own eyes.
+/// @derived ShooterGameServer.pdb APrimalCharacter::CharacterBuffsPreventFirstPerson (0x00547e60) bUseBPPreventFirstPerson
+/// @runs APrimalBuff::BPPreventFirstPerson
+fn ArkNativeHost.buffs_stop_first_person(mut host: ArkNativeHost, who: ObjectId) -> bool {
+    if host.any_buff_says(who, "bUseBPPreventFirstPerson", "BPPreventFirstPerson", []) { return true }
+    match host.raise(who, "BPPreventFirstPerson", []) { .Some(v) => v.as_bool(), .None => false }
+}
+
 /// Whether a buff or its own script keeps `who` from an input (`EPrimalCharacterInputType`).
 /// @derived ShooterGameServer.pdb APrimalCharacter::PreventInputType bCheckPreventInput, bBPPreventInputType
 /// @runs APrimalBuff::BPCheckPreventInput APrimalCharacter::BPPreventInputType

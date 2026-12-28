@@ -20,7 +20,7 @@ import script_code as S
 import text_library
 from ark_image import BASE, HEAP, HEAP_SIZE, Unanswered
 from blueprints import OUT, PARM, RETURNED, Blueprints, reader
-from cooked import ANIMATIONS, apply, asset, class_package, element_type, package_file, put
+from cooked import ANIMATIONS, FROM_FILE, NAMED_WITH, apply, asset, class_package, element_type, package_file, put
 from engine_calls import BUILT_PARTS, class_of, construct, name_bytes
 from questions import dice
 from world import GAME_DATA, World
@@ -30,6 +30,9 @@ LIST = Path(__file__).parent.parent / "ark-server-list/scripts.tsv"
 SEEN = Path(__file__).parent.parent / "ark-client-list/stock.tsv"
 # How many runs one script gets: each variable alone, then several at once while statements are left.
 ALONE, MIXED, TRIES, STEPS = 60, 30, 260, 3000
+OF_DATA = "/Script/ShooterGame.PrimalGameData."
+# Engine functions that look something up there.
+READS_DATA = {"GetItemColorIDFromDyeItemID": "MasterItemList"}
 # And how long: one that copies long lists at each of its steps would be asked for half an hour.
 SECONDS = 60
 KIND_DECL = {"BoolProperty": "bool", "FloatProperty": "float", "IntProperty": "int", "DoubleProperty": "double", "ByteProperty": "unsigned char", "UInt32Property": "unsigned int", "UInt16Property": "unsigned short",
@@ -238,6 +241,8 @@ class Follower:
         self.a.follow_scripts(self._read)
         # Told of every class one of whose scripts runs.
         self.met = lambda package: None
+        # And of every function that runs, by its full path.
+        self.looks = lambda path: None
         self.fresh()
 
     def fresh(self):
@@ -259,6 +264,7 @@ class Follower:
         if node not in self.paths:
             self.paths[node] = a.noted[node][9:]
             self.met(self.paths[node].split(".")[0])
+            self.looks(self.paths[node])
         path = self.paths[node]
         self.last = 0
         self.frames.append(Frame(path, frame, a.arg(0)))
@@ -398,7 +404,8 @@ class Follower:
         if n.op == S.NO_OBJECT:
             return "@;"
         if n.op == S.NAME:
-            return f"n{quoted(n.text[1])};"
+            number, word = n.text
+            return f"n{quoted(word + (f'_{number - 1}' if number else ''))};"
         if n.op in (S.STRING, S.WIDE):
             return f"s{quoted(n.text)};"
         if n.op == S.TRANSLATED:  # what it reads in the game's own language, and the number it goes by in others
@@ -456,11 +463,13 @@ class Asker:
         a.set_global("GDefaultMaterials", struct.pack("<4Q", *(asset(a, f"Material'/Engine/EngineMaterials/default {k}'") for k in range(4))))
         self.a.make_default = self._default
         self.a.make_members = self.b.link_variables
+        self.a.make_templates, self.a.make_copy = self._templates, self._from_template
+        self.a.load_asset = self.loaded
         self.a.make_new, self.a.is_actor = self._new, self.w.is_actor
         if text_library.here():
             text_library.start(a)
         self.t = self.f.t
-        self.f.met, self.t.tell = self.met, self.say
+        self.f.met, self.f.looks, self.t.tell = self.met, self.looks, self.say
 
     def animation(self, path):
         """An animation, with how long it lasts. Its other fields are not loaded, so a read of one is an error."""
@@ -470,7 +479,10 @@ class Asker:
             at = self.w.cooked.packages[package]
             e = next((e for e in at["exports"] if e["name"] == name and e["class"] in ANIMATIONS), None) if at else None
             made = self.collection(path) if at else 0
-            if e:
+            whole = self.loaded(e["class"], path, f"{e['class']}'{path}'") if e else 0
+            if whole:
+                made = whole
+            elif e:
                 a, kind = self.a, "U" + e["class"]
                 made = a.alloc(max(0x400, a.layouts.size(kind)), note=f"asset {e['class']}'{path}'", zero=False, keep=True)
                 a.write(made, struct.pack("<Q", BASE + a.table_of(kind)))
@@ -480,6 +492,39 @@ class Asker:
                 a.set(made, kind, "SequenceLength", next((p["value"] for p in e["props"] if p["name"] == "SequenceLength"), 0.0))
             self.animations[path] = made
         return self.animations[path]
+
+    def loaded(self, kind, path, reference):
+        """An asset as its class's constructor and then its own file leave it. What such a class keeps to itself, which no
+        property of the file says, nobody knows."""
+        a, package = self.a, path.split(".")[0]
+        if kind not in FROM_FILE or not package_file(package).exists():
+            return 0
+        self.w.cooked.read([package])
+        exports = {f"{e['name']} ({e['class']})": e for e in self.w.cooked.packages[package]["exports"]}
+        own = exports.get(f"{path.split('.')[-1]} ({kind})")
+        if not own:
+            return 0
+        before, keeping, made = dict(a.assets), a.keeping, {}
+        a.keeping = True
+        try:
+            # What the file is made of names its other things: each is there before any is filled.
+            for said, e in exports.items() if kind == "InterpData" else [(f"{own['name']} ({kind})", own)]:
+                made[said] = a.assets[said] = construct(a, self.b.native_class(e["class"]))
+            for said, at in made.items():
+                native = self.b.native_class(exports[said]["class"])
+                apply(a, at, native, {(p["name"], p["index"]): p for p in exports[said]["props"]})
+                known = {field for up in self.b.native_chain(native) if up != "UObject" for field in self.b.registered("UClass", up)}
+                for field, (place, size, bits, *_) in a.layouts.of(native)[1].items():
+                    if field not in known and place >= a.layouts.size("UObject") and size > 0 and not bits:
+                        a.unfill(at + place, size)
+        except (Unanswered, KeyError) as e:
+            a.why = repr(e)[:170]
+            return 0
+        finally:
+            a.keeping, a.assets = keeping, before
+        at = made[f"{own['name']} ({kind})"]
+        a.noted[at] = f"asset {reference}"
+        return at
 
     def collection(self, path):
         """The numbers and colours materials share, and what this world has made of them: so far what the file says."""
@@ -541,6 +586,7 @@ class Asker:
             self.thing, self.kind, self.package = made, native, package
             self.t.names[made] = "self"
             self.t.names[self.w.world] = "World"
+            self.t.names[self.w.data], self.of_data = "GameData", set()
             for called, at, of in (("GameState", self.w.state, "AShooterGameState"), ("GameMode", self.w.mode, "AShooterGameMode"), ("WorldSettings", self.w.settings, "APrimalWorldSettings")):
                 self.t.names[at] = called
                 self.tell_state(called, at, of)
@@ -587,6 +633,16 @@ class Asker:
             self.made_of.add(blueprint)
             self.say("makes", "|".join(self.w.cooked.chain(blueprint)))
 
+    def looks(self, path):
+        """Says what the game's own data holds in the variables a function names. All of it would be thousands of lines."""
+        for _, what in self.b.of(path.split(".")[0]).functions[path][2]:
+            field = what[len(OF_DATA):] if isinstance(what, str) and what.startswith(OF_DATA) else READS_DATA.get(str(what).rsplit(".", 1)[-1], "")
+            if field and field not in self.of_data and (f := self.a.layouts.of("UPrimalGameData")[1].get(field)):
+                if not self.of_data:
+                    self.say("object", "GameData", "UPrimalGameData", "")
+                self.of_data.add(field)
+                self.say("set", "GameData", field, self.t.field(self.w.data, f))
+
     def _default(self, cls):
         """Makes the default object of a class, when ARK's code first asks for it. It goes with the class now asked about."""
         a, at = self.a, cls + self.a.default_at
@@ -626,6 +682,35 @@ class Asker:
             self.met(blueprint)
         self.furnish("new", made, self.b.native_class(self.w.cooked.native(name)) if blueprint else name, blueprint)
         self.parts.pop(made, None)
+        return made
+
+    def _templates(self, cls):
+        """The parts a Blueprint's scripts can add, by name, for as long as this program runs. Only copies are looked into."""
+        a, made = self.a, []
+        package = a.class_names[cls]
+        self.w.cooked.read([package])
+        for e in self.w.cooked.packages[package]["templates"]:
+            one = a.alloc(a.layouts.size("UActorComponent"), "UActorComponent", note=f"part {e['name']} of {package}", zero=False, keep=True)
+            a.set(one, "UActorComponent", "Name", name_bytes(a, e["name"]))
+            a.templates[one] = package, e
+            made.append(one)
+        room = a.alloc(8 * len(made) or 8, note=f"parts of {package}", keep=True)
+        a.write(room, struct.pack(f"<{len(made)}Q", *made))
+        a.set(cls, "UBlueprintGeneratedClass", "ComponentTemplates", struct.pack("<Qii", room, len(made), len(made)))
+
+    def _from_template(self, template, outer):
+        a, (package, e) = self.a, self.a.templates[template]
+        refs = self.w.cooked.packages[package]["refs"]
+        blueprint = next((class_package(r) for r in refs if r.rstrip("'").endswith("." + e["class"]) and "/Game/" in r), "")
+        made = self._new(self.w.blueprint_class(blueprint) if blueprint else class_of(a, self.b.native_class(e["class"])))
+        kind = self.b.native_class(self.w.cooked.native(blueprint)) if blueprint else self.b.native_class(e["class"])
+        apply(a, made, kind, {(p["name"], p["index"]): p for p in e["props"]})
+        if blueprint:
+            self.b.fill(made, blueprint, {**self.w.cooked.defaults(blueprint), **{(p["name"], p["index"]): p for p in e["props"]}})
+        a.set(made, kind, "Outer", outer)
+        if "UActorComponent" in self.b.native_chain(kind):
+            a.set(made, "UActorComponent", "CachedOwner", outer)
+            a.set(made, "UActorComponent", "bHasCachedOwner", 1)
         return made
 
     def forget_defaults(self, since=0):
@@ -774,10 +859,22 @@ class Asker:
         root = a.get(at, kind, "RootComponent")
         if not root or not self.t.filled(root + a.layouts.field("USceneComponent", "ComponentToWorld")[0], 48):
             return
-        a.set(root, "USceneComponent", "ComponentToWorld", struct.pack("<12f", 0, 0, 0.5 ** 0.5, 0.5 ** 0.5, *place, 0, 1, 1, 1, 0))
+        given = a.alloc(32, note="which way it looks")
+        a.write(given, struct.pack("<3f", 0, 90, 0))
+        a.call("FRotator::Quaternion", given, given + 16)
+        a.set(root, "USceneComponent", "ComponentToWorld", a.read(given + 16, 16) + struct.pack("<8f", *place, 0, 1, 1, 1, 0))
         a.set(root, "USceneComponent", "RelativeLocation", struct.pack("<3f", *place))
         a.set(root, "USceneComponent", "RelativeRotation", struct.pack("<3f", 0, 90, 0))
         self.standing.append((name, *place))
+        # And what hangs on it is where that puts it, as it is once an actor is in the world.
+        for _, part in self.parts.get(at, ()):
+            of = a.class_names.get(a.u64(part + 0x10)) if self.t.filled(part, 24) else None
+            native = of if of and of[0] != "/" else self.b.native_class(self.w.cooked.native(of)) if of else ""
+            if native and "USceneComponent" in self.b.native_chain(native) and self.t.filled(part + a.layouts.field("USceneComponent", "AttachParent")[0], 8) and a.get(part, "USceneComponent", "AttachParent"):
+                try:
+                    a.call("USceneComponent::UpdateComponentToWorld", part, 0)
+                except FAULTS:
+                    continue
 
     def tell_state(self, name, at, kind, package=""):
         a = self.a
@@ -798,6 +895,8 @@ class Asker:
             text = self.t.field(at, f)
             if text not in (QUIET, "0", "F", "f00000000", "@;", "[]", "nNone;", "s;", "d0000000000000000"):
                 self.say("set", name, field, text)
+        if name == "self" and self.t.filled(at + a.layouts.field("UObject", "Outer")[0], 8) and (inside := a.get(at, "UObject", "Outer")) in self.t.names:
+            self.say("set", name, "Outer", self.t.thing(inside))
         for p in self.w.cooked.chain(package) if package else ():
             for offset, field, *_ in self.b.lay_out(p)[1]:
                 prop = self.b.things[f"{self.b.class_path(p)}.{field}"]
@@ -1222,7 +1321,7 @@ def missing(classes):
                 near.update(what.split(".")[0] for _, what in places if isinstance(what, str) and what.startswith("/Game/") and (what.endswith("_C") or "/E_" in what))
             near.update(of[4].split(".")[0] for variables in b.of(package).variables.values() for of in variables if of[4].startswith("/Game/"))
             # And the classes a class's own values name: what it spawns, wears and hits with.
-            near.update(class_package(r) for r in cooked.packages[package]["refs"] if re.match(r"\w*GeneratedClass'|UserDefined|Curve|MaterialParameterCollection", r))
+            near.update(class_package(r) for r in cooked.packages[package]["refs"] if NAMED_WITH.search(r.partition("'")[0]))
     near.update(path.split(".")[0] for package in moving if package_file(package).exists() for path in animations_named(b, cooked, package))
     near.discard("")
     cooked.read(sorted(near))

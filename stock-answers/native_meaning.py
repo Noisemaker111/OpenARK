@@ -1113,8 +1113,11 @@ class Reader:
                 s.calls += ((">folded-pointer", (("void *", self.reg(s, "rcx")),)),)
             elif ops == [("mov", "eax, ecx"), ("ret", "")] and low.op == "ext" and low.a[0].op in ("leaf", "elem") and low.a[0].a[-1].kind == "name":
                 s.calls += ((">folded-low32", (("FName", low.a[0]),)),)
+            elif len(ops) == 2 and ops[1] == ("ret", "") and re.fullmatch(r"mov (al|ax|eax|rax), (0x)?[0-9a-f]+", " ".join(ops[0])):
+                # It reads nothing it was handed, so it goes by the name of the whole group.
+                s.calls += ((">" + quoted(self.p.folded_name(rva)) + "()", ()),)
             else:
-                s.calls += ((">one of several functions with the same code()", ()),)
+                raise
             return self.whole(rva, s)
         except Unanswered as e:
             raise NotPlain(str(e)) from None
@@ -1486,6 +1489,9 @@ class Reader:
             raise NotPlain("hands an event what lies elsewhere")
         return ("this *", this), ("UFunction *", what), ("void *", given)
 
+    AT_HAND = ("UWorld", "ULevel", "AShooterGameState", "APrimalWorldSettings", "UShooterGameInstance", "AShooterGameMode", "UShooterEngine",
+               "UShooterGameUserSettings", "UShooterGameViewportClient")
+
     def callee(self, r, s):
         """Several names may share one body: the one that fits what it is called on, as the asker decides it."""
         if r not in self.p.folded:
@@ -1498,6 +1504,14 @@ class Reader:
         this, kinds = self.reg(s, "rcx"), set()
         if this.op == "ptr" and this.a[0] != "stack":
             kinds = self.p.receivers(self.kinds[this.a[0]], this.a[1])
+        if not kinds:
+            # The one world, its level, its mode and the engine every question is asked in are of the game's own classes.
+            some, off = linear(self.solid(this)[0])
+            if len(some) == 1 and (p := next(iter(some))).op in ("leaf", "elem") and p.a[-1].kind == "obj":
+                to = self.to_level(p, p.a[-1].to)
+                own = [k for k in self.AT_HAND if to in self.p.above(k)]
+                if len(own) == 1 and to not in ("UObject", "AActor") and 0 <= off < self.places.size(own[0]):
+                    kinds = self.p.receivers(own[0], off)
         if not kinds and (obj := self.called_on[-1]) is not None:
             # A part of the thing its caller was called on.
             at = 0 if this is obj else this.a[1] - obj.a[1] if this.op == obj.op == "ptr" and this.a[0] == obj.a[0] else \

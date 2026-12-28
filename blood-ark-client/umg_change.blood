@@ -281,16 +281,23 @@ pub struct UmgLive {
     pub told_error: bool
     /// How far a list is scrolled, in its own units.
     pub scrolled: f32
+    /// How far it has come there, and what is known of its bar once time has passed.
+    pub scrolled_seen: f32
+    pub bar: UmgScrollBar
     /// A button that is clicked as soon as it is pressed, not when it is let go.
     pub clicks_when_pressed: bool
     /// The box that is typed in now.
     pub typed_in: bool
+    /// How many bytes of its text stand before the caret.
+    pub typed_at: u64
     /// Where the place for the next letter has come to: it glides there.
     pub caret: UmgSpring
+    /// The line it stands in, in a box of several.
+    pub caret_line: u64
 }
 
 pub fn UmgLive.plain() -> UmgLive {
-    UmgLive { check: UmgCheck { state: 0u32, pictures: [] }, toggles: false, toggled: false, highlightable: true, leads_out: true, is_password: false, told_error: false, scrolled: 0.0f32, clicks_when_pressed: false, typed_in: false, caret: UmgSpring { at: 0.0f32, last_target: 0.0f32 } }
+    UmgLive { check: UmgCheck { state: 0u32, pictures: [] }, toggles: false, toggled: false, highlightable: true, leads_out: true, is_password: false, told_error: false, scrolled: 0.0f32, scrolled_seen: 0.0f32, bar: UmgScrollBar.whole(), clicks_when_pressed: false, typed_in: false, typed_at: 0u64, caret: UmgSpring { at: 0.0f32, last_target: 0.0f32 }, caret_line: 0u64 }
 }
 
 /// Whether a button is clicked as soon as it is pressed.
@@ -313,9 +320,13 @@ fn UmgLive.read(cls: str, props: UmgProps, move check: UmgCheck) -> UmgLive {
         is_password: props.bool_opt("IsPassword") ?? false
         told_error: false
         scrolled: 0.0f32
+        scrolled_seen: 0.0f32
+        bar: UmgScrollBar.whole()
         clicks_when_pressed: umg_clicks_when_pressed(cls, props)
         typed_in: false
+        typed_at: 0u64
         caret: UmgSpring { at: 0.0f32, last_target: 0.0f32 }
+        caret_line: 0u64
     }
 }
 

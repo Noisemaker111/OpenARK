@@ -464,7 +464,7 @@ priv fn widget_tied_2(function: str, mut f: Frame) -> bool {
     match function {
         "FUMGViewportClient::GetWorld" => {
             let this = FUMGViewportClient { preview_scene: f.thing(["this.PreviewScene"]) }
-            let program = ArkProgram {}
+            let program = ArkProgram { g_world_world: f.thing(["program.GWorld.World"]) }
             let this_preview_scene = FPreviewScene { preview_world: f.thing(["this.PreviewScene.PreviewWorld"]) }
             let given = FUMGViewportClient.get_world(this, program, this_preview_scene)
             f.give(f.heard.thing(given))

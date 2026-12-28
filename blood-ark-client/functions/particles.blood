@@ -812,7 +812,7 @@ pub fn FInterpCurve_FVector2D.eval(this: FInterpCurve_FVector2D, arg0: f32, arg1
 
 /// @derived ShooterGame.exe FMeshParticleVertexFactory::GetType
 pub fn FMeshParticleVertexFactory.get_type(this: FMeshParticleVertexFactory) -> u64 {
-    ark_place(3, 392)
+    ark_place(3, 48)
 }
 
 /// @derived ShooterGame.exe FParticleAnimTrailEmitterInstance::EndTrail
@@ -955,286 +955,9 @@ pub fn FParticleBeam2EmitterInstance.on_emitter_instance_killed(mut this: FParti
     }
 }
 
-/// @derived ShooterGame.exe FParticleBeam2EmitterInstance::ResolveSource
-pub fn FParticleBeam2EmitterInstance.resolve_source(mut this: FParticleBeam2EmitterInstance, this_beam_module_source: UParticleModuleBeamSource, this_component: UParticleSystemComponent, this_component_emitter_instances_each_at_sprite_template_at: Vec<UParticleSpriteEmitter>, mut heard: Heard) {
-    let was_source_actor = this.source_actor
-    let was_source_emitter = this.source_emitter
-    let round1: u64 = 0
-    let way1: u8 = 0
-    let round2: u64 = 0
-    let way2: u8 = 0
-    let round3: u64 = 0
-    let way3: u8 = 0
-    let round4: u64 = 0
-    let way4: u8 = 0
-    let v1 = this.beam_module_source == 0u64
-    let v2 = this_beam_module_source.source_name.to_u32() == 0u32
-    let v3 = (this_beam_module_source.source_name >> 32u64).to_u32() == 0u32
-    let v4 = this_beam_module_source.source_method.to_u32().to_i32() < 2i32
-    let v5 = 3i32 < this_beam_module_source.source_method.to_u32().to_i32()
-    let v6 = was_source_emitter == 0u64
-    let v7 = 0i32 < this_component.emitter_instances_count
-    let v8 = this_beam_module_source.source_method == 4u8
-    let v9 = 0i32 < this_component.instance_parameters_count
-    if this.beam_module_source != 0u64 {
-        if this_beam_module_source.source_name.to_u32() != 0u32 {
-            if !v4 {
-                if !v5 {
-                    if v6 {
-                        if v7 {
-                            round1 = 0u64
-                            loop {
-                                let v10 = this_component.emitter_instances.get_cloned(round1) ?? 0u64
-                                let v11 = v10 == 0u64
-                                let v12 = (this_component_emitter_instances_each_at_sprite_template_at.get_cloned(round1) ?? UParticleSpriteEmitter {}).emitter_name
-                                let v13 = v12.to_u32() == this_beam_module_source.source_name.to_u32()
-                                let v14 = (v12 >> 32u64).to_u32() == (this_beam_module_source.source_name >> 32u64).to_u32()
-                                way1 = if if v11 { !(round1.to_u32().to_i32().wrapping_add(1i32) < this_component.emitter_instances_count) } else { (if v13 { (((v12 >> 32u64).to_u32() != (this_beam_module_source.source_name >> 32u64).to_u32()) && !(round1.to_u32().to_i32().wrapping_add(1i32) < this_component.emitter_instances_count)) } else { !(round1.to_u32().to_i32().wrapping_add(1i32) < this_component.emitter_instances_count) }) } { 1u8 } else if (v10 != 0u64) && (v13 && v14) { 2u8 } else { 0u8 }
-                                if way1 != 0u8 { break }
-                                round1 = round1.wrapping_add(1u64)
-                            }
-                        }
-                    }
-                } else {
-                    if v8 {
-                        if v9 {
-                            round2 = 0u64
-                            loop {
-                                let v15 = (this_component.instance_parameters.get_cloned(round2) ?? FParticleSysParam {}).name
-                                let v16 = v15.to_u32() == this_beam_module_source.source_name.to_u32()
-                                let v17 = (v15 >> 32u64).to_u32() == (this_beam_module_source.source_name >> 32u64).to_u32()
-                                way2 = if if v16 { (((v15 >> 32u64).to_u32() != (this_beam_module_source.source_name >> 32u64).to_u32()) && !(round2.to_u32().to_i32().wrapping_add(1i32) < this_component.instance_parameters_count)) } else { !(round2.to_u32().to_i32().wrapping_add(1i32) < this_component.instance_parameters_count) } { 1u8 } else if v16 && v17 { 2u8 } else { 0u8 }
-                                if way2 != 0u8 { break }
-                                round2 = round2.wrapping_add(1u64)
-                            }
-                        }
-                    }
-                }
-            }
-        } else {
-            if (this_beam_module_source.source_name >> 32u64).to_u32() != 0u32 {
-                if !v4 {
-                    if !v5 {
-                        if v6 {
-                            if v7 {
-                                round3 = 0u64
-                                loop {
-                                    let v18 = this_component.emitter_instances.get_cloned(round3) ?? 0u64
-                                    let v19 = v18 == 0u64
-                                    let v20 = (this_component_emitter_instances_each_at_sprite_template_at.get_cloned(round3) ?? UParticleSpriteEmitter {}).emitter_name
-                                    let v21 = v20.to_u32() == this_beam_module_source.source_name.to_u32()
-                                    let v22 = (v20 >> 32u64).to_u32() == (this_beam_module_source.source_name >> 32u64).to_u32()
-                                    way3 = if if v19 { !(round3.to_u32().to_i32().wrapping_add(1i32) < this_component.emitter_instances_count) } else { (if v21 { (((v20 >> 32u64).to_u32() != (this_beam_module_source.source_name >> 32u64).to_u32()) && !(round3.to_u32().to_i32().wrapping_add(1i32) < this_component.emitter_instances_count)) } else { !(round3.to_u32().to_i32().wrapping_add(1i32) < this_component.emitter_instances_count) }) } { 1u8 } else if (v18 != 0u64) && (v21 && v22) { 2u8 } else { 0u8 }
-                                    if way3 != 0u8 { break }
-                                    round3 = round3.wrapping_add(1u64)
-                                }
-                            }
-                        }
-                    } else {
-                        if v8 {
-                            if v9 {
-                                round4 = 0u64
-                                loop {
-                                    let v23 = (this_component.instance_parameters.get_cloned(round4) ?? FParticleSysParam {}).name
-                                    let v24 = v23.to_u32() == this_beam_module_source.source_name.to_u32()
-                                    let v25 = (v23 >> 32u64).to_u32() == (this_beam_module_source.source_name >> 32u64).to_u32()
-                                    way4 = if if v24 { (((v23 >> 32u64).to_u32() != (this_beam_module_source.source_name >> 32u64).to_u32()) && !(round4.to_u32().to_i32().wrapping_add(1i32) < this_component.instance_parameters_count)) } else { !(round4.to_u32().to_i32().wrapping_add(1i32) < this_component.instance_parameters_count) } { 1u8 } else if v24 && v25 { 2u8 } else { 0u8 }
-                                    if way4 != 0u8 { break }
-                                    round4 = round4.wrapping_add(1u64)
-                                }
-                            }
-                        }
-                    }
-                }
-            }
-        }
-    }
-    let v26 = this_component.emitter_instances.get_cloned(round3) ?? 0u64
-    let v27 = this_component.emitter_instances.get_cloned(round1) ?? 0u64
-    if this.beam_module_source != 0u64 {
-        if v2 {
-            if (this_beam_module_source.source_name >> 32u64).to_u32() != 0u32 {
-                if !v4 {
-                    if v5 {
-                        if v8 {
-                            if v9 {
-                                if way4 != 1u8 {
-                                    this.source_actor = (this_component.instance_parameters.get_cloned(round4) ?? FParticleSysParam {}).actor
-                                }
-                            }
-                        }
-                    } else {
-                        if v6 {
-                            if v7 {
-                                if way3 != 1u8 {
-                                    this.source_emitter = v26
-                                }
-                            }
-                        }
-                    }
-                }
-            }
-        } else {
-            if !v4 {
-                if v5 {
-                    if v8 {
-                        if v9 {
-                            if way2 != 1u8 {
-                                this.source_actor = (this_component.instance_parameters.get_cloned(round2) ?? FParticleSysParam {}).actor
-                            }
-                        }
-                    }
-                } else {
-                    if v6 {
-                        if v7 {
-                            if way1 != 1u8 {
-                                this.source_emitter = v27
-                            }
-                        }
-                    }
-                }
-            }
-        }
-    }
-}
-
-/// @derived ShooterGame.exe FParticleBeam2EmitterInstance::ResolveTarget
-pub fn FParticleBeam2EmitterInstance.resolve_target(mut this: FParticleBeam2EmitterInstance, this_beam_module_target: UParticleModuleBeamTarget, this_component: UParticleSystemComponent, this_component_emitter_instances_each_at_sprite_template_at: Vec<UParticleSpriteEmitter>, mut heard: Heard) {
-    let was_target_actor = this.target_actor
-    let was_target_emitter = this.target_emitter
-    let round1: u64 = 0
-    let way1: u8 = 0
-    let round2: u64 = 0
-    let way2: u8 = 0
-    let round3: u64 = 0
-    let way3: u8 = 0
-    let round4: u64 = 0
-    let way4: u8 = 0
-    let v1 = this.beam_module_target == 0u64
-    let v2 = this_beam_module_target.target_name.to_u32() == 0u32
-    let v3 = (this_beam_module_target.target_name >> 32u64).to_u32() == 0u32
-    let v4 = this_beam_module_target.target_method == 2u8
-    let v5 = was_target_emitter == 0u64
-    let v6 = 0i32 < this_component.emitter_instances_count
-    let v7 = this_beam_module_target.target_method == 4u8
-    let v8 = 0i32 < this_component.instance_parameters_count
-    if this.beam_module_target != 0u64 {
-        if this_beam_module_target.target_name.to_u32() != 0u32 {
-            if v4 {
-                if v5 {
-                    if v6 {
-                        round1 = 0u64
-                        loop {
-                            let v9 = this_component.emitter_instances.get_cloned(round1) ?? 0u64
-                            let v10 = v9 == 0u64
-                            let v11 = (this_component_emitter_instances_each_at_sprite_template_at.get_cloned(round1) ?? UParticleSpriteEmitter {}).emitter_name
-                            let v12 = v11.to_u32() == this_beam_module_target.target_name.to_u32()
-                            let v13 = (v11 >> 32u64).to_u32() == (this_beam_module_target.target_name >> 32u64).to_u32()
-                            way1 = if if v10 { !(round1.to_u32().to_i32().wrapping_add(1i32) < this_component.emitter_instances_count) } else { (if v12 { (((v11 >> 32u64).to_u32() != (this_beam_module_target.target_name >> 32u64).to_u32()) && !(round1.to_u32().to_i32().wrapping_add(1i32) < this_component.emitter_instances_count)) } else { !(round1.to_u32().to_i32().wrapping_add(1i32) < this_component.emitter_instances_count) }) } { 1u8 } else if (v9 != 0u64) && (v12 && v13) { 2u8 } else { 0u8 }
-                            if way1 != 0u8 { break }
-                            round1 = round1.wrapping_add(1u64)
-                        }
-                    }
-                }
-            } else {
-                if v7 {
-                    if v8 {
-                        round2 = 0u64
-                        loop {
-                            let v14 = (this_component.instance_parameters.get_cloned(round2) ?? FParticleSysParam {}).name
-                            let v15 = v14.to_u32() == this_beam_module_target.target_name.to_u32()
-                            let v16 = (v14 >> 32u64).to_u32() == (this_beam_module_target.target_name >> 32u64).to_u32()
-                            way2 = if if v15 { (((v14 >> 32u64).to_u32() != (this_beam_module_target.target_name >> 32u64).to_u32()) && !(round2.to_u32().to_i32().wrapping_add(1i32) < this_component.instance_parameters_count)) } else { !(round2.to_u32().to_i32().wrapping_add(1i32) < this_component.instance_parameters_count) } { 1u8 } else if v15 && v16 { 2u8 } else { 0u8 }
-                            if way2 != 0u8 { break }
-                            round2 = round2.wrapping_add(1u64)
-                        }
-                    }
-                }
-            }
-        } else {
-            if (this_beam_module_target.target_name >> 32u64).to_u32() != 0u32 {
-                if v4 {
-                    if v5 {
-                        if v6 {
-                            round3 = 0u64
-                            loop {
-                                let v17 = this_component.emitter_instances.get_cloned(round3) ?? 0u64
-                                let v18 = v17 == 0u64
-                                let v19 = (this_component_emitter_instances_each_at_sprite_template_at.get_cloned(round3) ?? UParticleSpriteEmitter {}).emitter_name
-                                let v20 = v19.to_u32() == this_beam_module_target.target_name.to_u32()
-                                let v21 = (v19 >> 32u64).to_u32() == (this_beam_module_target.target_name >> 32u64).to_u32()
-                                way3 = if if v18 { !(round3.to_u32().to_i32().wrapping_add(1i32) < this_component.emitter_instances_count) } else { (if v20 { (((v19 >> 32u64).to_u32() != (this_beam_module_target.target_name >> 32u64).to_u32()) && !(round3.to_u32().to_i32().wrapping_add(1i32) < this_component.emitter_instances_count)) } else { !(round3.to_u32().to_i32().wrapping_add(1i32) < this_component.emitter_instances_count) }) } { 1u8 } else if (v17 != 0u64) && (v20 && v21) { 2u8 } else { 0u8 }
-                                if way3 != 0u8 { break }
-                                round3 = round3.wrapping_add(1u64)
-                            }
-                        }
-                    }
-                } else {
-                    if v7 {
-                        if v8 {
-                            round4 = 0u64
-                            loop {
-                                let v22 = (this_component.instance_parameters.get_cloned(round4) ?? FParticleSysParam {}).name
-                                let v23 = v22.to_u32() == this_beam_module_target.target_name.to_u32()
-                                let v24 = (v22 >> 32u64).to_u32() == (this_beam_module_target.target_name >> 32u64).to_u32()
-                                way4 = if if v23 { (((v22 >> 32u64).to_u32() != (this_beam_module_target.target_name >> 32u64).to_u32()) && !(round4.to_u32().to_i32().wrapping_add(1i32) < this_component.instance_parameters_count)) } else { !(round4.to_u32().to_i32().wrapping_add(1i32) < this_component.instance_parameters_count) } { 1u8 } else if v23 && v24 { 2u8 } else { 0u8 }
-                                if way4 != 0u8 { break }
-                                round4 = round4.wrapping_add(1u64)
-                            }
-                        }
-                    }
-                }
-            }
-        }
-    }
-    let v25 = this_component.emitter_instances.get_cloned(round3) ?? 0u64
-    let v26 = this_component.emitter_instances.get_cloned(round1) ?? 0u64
-    if this.beam_module_target != 0u64 {
-        if v2 {
-            if (this_beam_module_target.target_name >> 32u64).to_u32() != 0u32 {
-                if v4 {
-                    if v5 {
-                        if v6 {
-                            if way3 != 1u8 {
-                                this.target_emitter = v25
-                            }
-                        }
-                    }
-                } else {
-                    if v7 {
-                        if v8 {
-                            if way4 != 1u8 {
-                                this.target_actor = (this_component.instance_parameters.get_cloned(round4) ?? FParticleSysParam {}).actor
-                            }
-                        }
-                    }
-                }
-            }
-        } else {
-            if v4 {
-                if v5 {
-                    if v6 {
-                        if way1 != 1u8 {
-                            this.target_emitter = v26
-                        }
-                    }
-                }
-            } else {
-                if v7 {
-                    if v8 {
-                        if way2 != 1u8 {
-                            this.target_actor = (this_component.instance_parameters.get_cloned(round2) ?? FParticleSysParam {}).actor
-                        }
-                    }
-                }
-            }
-        }
-    }
-}
-
 /// @derived ShooterGame.exe FParticleBeamTrailVertexFactory::GetType
 pub fn FParticleBeamTrailVertexFactory.get_type(this: FParticleBeamTrailVertexFactory) -> u64 {
-    ark_place(3, 393)
+    ark_place(3, 49)
 }
 
 /// @derived ShooterGame.exe FParticleEmitterInstance::CalculateOrbitOffset
@@ -1429,61 +1152,6 @@ pub fn FParticleEmitterInstance.get_bounding_box(this: FParticleEmitterInstance)
     FBox { min_x: this.particle_bounding_box_min_x, min_y: this.particle_bounding_box_min_y, min_z: this.particle_bounding_box_min_z, max_x: this.particle_bounding_box_max_x, max_y: this.particle_bounding_box_max_y, max_z: this.particle_bounding_box_max_z, is_valid: this.particle_bounding_box_is_valid }
 }
 
-/// @derived ShooterGame.exe FParticleEmitterInstance::GetModuleInstanceData
-pub fn FParticleEmitterInstance.get_module_instance_data(this: FParticleEmitterInstance, arg0: u64, mut heard: Heard) -> u64 {
-    let x1: u32 = 0
-    let way1: u8 = 0
-    let v1 = this.instance_data == 0u64
-    let v2 = this.module_instance_offset_map_pairs_hash_size == 0i32
-    let v3 = 0x9e3779b9u32.wrapping_sub((arg0 >> 4u64).to_u32())
-    let v4 = ((arg0 >> 4u64).to_u32() & 0xffffffu32) ^ (v3 >> 8u32)
-    let v5 = 0u32.wrapping_sub(((v3 & 0xffu32) | (v4 << 8u32)).wrapping_add((arg0 >> 4u64).to_u32()))
-    let v6 = (v4 >> 5u32) ^ (v5 & 0x7ffffu32)
-    let v7 = (arg0 >> 4u64).to_u32().wrapping_sub(((v3 & 0xffu32) | (v4 << 8u32))).wrapping_sub((v6 | (v5 & 0xfff80000u32)))
-    let v8 = (v6 >> 12u32).to_u8() ^ (v7.to_u8() & 0x7fu8)
-    let v9 = (v5 >> 19u32).to_u16() ^ ((v7 >> 7u32).to_u16() & 0x1fffu16)
-    let v10 = ((v3 & 0xffu32) | (v4 << 8u32)).wrapping_sub((v8.to_u32() | (v9.to_u32() << 7u32) | (v7 & 0xfff00000u32))).wrapping_sub((v6 | (v5 & 0xfff80000u32)))
-    let v11 = v8 ^ ((v10 >> 16u32).to_u8() & 0x7fu8)
-    let v12 = (v9 & 0x1ffu16) ^ (v10 >> 23u32).to_u16()
-    let v13 = (v6 | (v5 & 0xfff80000u32)).wrapping_sub(((v10 & 0xffffu32) | (v11.to_u32() << 16u32) | (v12.to_u32() << 23u32))).wrapping_sub((v8.to_u32() | (v9.to_u32() << 7u32) | (v7 & 0xfff00000u32)))
-    let v14 = ((v10 >> 5u32).to_u16() & 0x7ffu16) ^ (v13.to_u16() & 0x7ffu16)
-    let v15 = v11 ^ ((v13 >> 11u32).to_u8() & 0x7fu8)
-    let v16 = v12 ^ ((v13 >> 18u32).to_u16() & 0x1ffu16)
-    let v17 = (v8.to_u32() | (v9.to_u32() << 7u32) | (v7 & 0xfff00000u32)).wrapping_sub(((v10 & 0xffffu32) | (v11.to_u32() << 16u32) | (v12.to_u32() << 23u32))).wrapping_sub((v14.to_u32() | (v15.to_u32() << 11u32) | (v16.to_u32() << 18u32) | (v13 & 0xf8000000u32)))
-    let v18 = (v14 >> 3u16).to_u8() ^ v17.to_u8()
-    let v19 = v15 ^ ((v17 >> 8u32).to_u8() & 0x7fu8)
-    let v20 = v16 ^ ((v17 >> 15u32).to_u16() & 0x1ffu16)
-    let v21 = ((v10 & 0xffffu32) | (v11.to_u32() << 16u32) | (v12.to_u32() << 23u32)).wrapping_sub((v18.to_u32() | (v19.to_u32() << 8u32) | (v20.to_u32() << 15u32) | (((v13 >> 27u32).to_u8() ^ ((v17 >> 24u32).to_u8() & 0x1fu8)).to_u32() << 24u32) | (v17 & 0xe0000000u32))).wrapping_sub((v14.to_u32() | (v15.to_u32() << 11u32) | (v16.to_u32() << 18u32) | (v13 & 0xf8000000u32)))
-    let v22 = v18 ^ (v21 >> 10u32).to_u8()
-    let v23 = v19 ^ ((v21 >> 18u32).to_u8() & 0x7fu8)
-    let v24 = (v20.to_u8() & 0x7fu8) ^ (v21 >> 25u32).to_u8()
-    let v25 = (v14.to_u32() | (v15.to_u32() << 11u32) | (v16.to_u32() << 18u32) | (v13 & 0xf8000000u32)).wrapping_sub(((v21 & 0x3ffu32) | (v22.to_u32() << 10u32) | (v23.to_u32() << 18u32) | (v24.to_u32() << 25u32))).wrapping_sub((v18.to_u32() | (v19.to_u32() << 8u32) | (v20.to_u32() << 15u32) | (((v13 >> 27u32).to_u8() ^ ((v17 >> 24u32).to_u8() & 0x1fu8)).to_u32() << 24u32) | (v17 & 0xe0000000u32)))
-    let v26 = this.module_instance_offset_map_pairs_hash_size.to_u32().wrapping_add(0xffffffffu32)
-    let v27 = if (this.module_instance_offset_map_pairs_hash_secondary_data_data == 0u64) { this.module_instance_offset_map_pairs_hash_inline_data_0.to_u32() } else { (this.module_instance_offset_map_pairs_hash_secondary_data_data_.get_cloned(((((v22 >> 5u8) ^ (v25.to_u8() & 0x7u8)) & (v26.to_u8() & 0x7u8)).to_u64() | (((v23 ^ ((v25 >> 3u32).to_u8() & 0x7fu8)) & ((v26 >> 3u32).to_u8() & 0x7fu8)).to_u64() << 3u64) | (((v24 ^ ((v25 >> 10u32).to_u8() & 0x7fu8)) & ((v26 >> 10u32).to_u8() & 0x7fu8)).to_u64() << 10u64) | ((((((v25 >> 17u32).to_u16() << 1u16).to_i16() >> 1i16).to_i64().to_u64() & (((v26 >> 17u32).to_u16() << 1u16).to_i16() >> 1i16).to_i64().to_u64()) & 0x1fffffffffffu64) << 17u64))) ?? FSetElementId {}).index.to_u32() }
-    let v28 = v27 == 0xffffffffu32
-    if this.instance_data != 0u64 {
-        heard.call(">TSet<TPair<UParticleModule *%2cunsigned int%3e%2cTDefaultMapKeyFuncs<UParticleModule *%2cunsigned int%2c0%3e%2cFDefaultSetAllocator%3e::FindId(${heard.thing(ark_place(1, 344))},${"@stack65528;"},${heard.thing(arg0)})")
-        if this.module_instance_offset_map_pairs_hash_size != 0i32 {
-            if v27 != 0xffffffffu32 {
-                x1 = v27
-                loop {
-                    let v29 = (this.module_instance_offset_map_pairs_elements_data.get_cloned(x1.to_i32().to_i64().to_u64()) ?? TSetElement_TPair_UParticleModule_unsigned_int {}).value_key == arg0
-                    let v30 = (this.module_instance_offset_map_pairs_elements_data.get_cloned(x1.to_i32().to_i64().to_u64()) ?? TSetElement_TPair_UParticleModule_unsigned_int {}).hash_next_id_index.to_u32()
-                    way1 = if v29 { 1u8 } else if ((this.module_instance_offset_map_pairs_elements_data.get_cloned(x1.to_i32().to_i64().to_u64()) ?? TSetElement_TPair_UParticleModule_unsigned_int {}).value_key != arg0) && (v30 == 0xffffffffu32) { 2u8 } else { 0u8 }
-                    if way1 != 0u8 { break }
-                    x1 = v30
-                }
-            }
-        }
-    }
-    let v31 = way1 == 1u8
-    let v32 = v28 || ((way1 != 1u8) || (x1 == 0xffffffffu32))
-    let v33 = if v2 { 0xffffffffu32 } else { (if v28 { 0xffffffffu32 } else { (if v31 { x1 } else { 0xffffffffu32 }) }) }
-    let v34 = this.module_instance_offset_map_pairs_elements_data_data.wrapping_add(((if v2 { (-1i32) } else { (if v28 { (-1i32) } else { (if v31 { x1.to_i32() } else { (-1i32) }) }) }).to_i64().to_u64().wrapping_add(((if v2 { (-1i32) } else { (if v28 { (-1i32) } else { (if v31 { x1.to_i32() } else { (-1i32) }) }) }).to_i64().to_u64() << 1u64)) << 3u64))
-    let v35 = (this.module_instance_offset_map_pairs_elements_data.get_cloned((if v2 { (-1i32) } else { (if v28 { (-1i32) } else { (if v31 { x1.to_i32() } else { (-1i32) }) }) }).to_i64().to_u64()) ?? TSetElement_TPair_UParticleModule_unsigned_int {}).value_value
-    (if v1 { 0u64 } else { (if (v2 || v32) { 0u64 } else { (if (v34 == 0u64) { 0u64 } else { (if (v34 == 0xfffffffffffffff8u64) { 0u64 } else { (if (v35 < this.instance_payload_size.to_u32()) { v35.to_u64().wrapping_add(this.instance_data) } else { 0u64 }) }) }) }) })
-}
-
 /// @derived ShooterGame.exe FParticleEmitterInstance::GetParticle
 pub fn FParticleEmitterInstance.get_particle(this: FParticleEmitterInstance, arg0: i32) -> u64 {
     (if (arg0 < this.active_particles) { (if (arg0 < 0i32) { 0u64 } else { (this.particle_indices.get_cloned(arg0.to_i64().to_u64()) ?? 0u16).to_u32().to_i32().wrapping_mul(this.particle_stride).to_i64().to_u64().wrapping_add(this.particle_data) }) } else { 0u64 })
@@ -1520,72 +1188,6 @@ pub fn FParticleEmitterInstance.particle_prefetch(this: FParticleEmitterInstance
 /// @derived ShooterGame.exe FParticleEmitterInstance::SetHaltSpawning
 pub fn FParticleEmitterInstance.set_halt_spawning(mut this: FParticleEmitterInstance, arg0: bool) {
     this.b_halt_spawning = arg0
-}
-
-/// @derived ShooterGame.exe FParticleEmitterInstance::Tick_MaterialOverrides
-pub fn FParticleEmitterInstance.tick_material_overrides(mut this: FParticleEmitterInstance, this_component: UParticleSystemComponent, this_component_template: UParticleSystem, this_current_lod_level: UParticleLODLevel, this_current_lod_level_required_module: UParticleModuleRequired, mut heard: Heard) -> bool {
-    let was_current_material = this.current_material
-    let round1: u64 = 0
-    let way1: u8 = 0
-    let v1 = this.current_lod_level == 0u64
-    let v2 = this_current_lod_level.required_module == 0u64
-    let v3 = this.component == 0u64
-    let v4 = this_component.template == 0u64
-    let v5 = 0i32 < this_current_lod_level_required_module.named_material_overrides_count
-    let v6 = (this_component_template.named_material_slots_count < 0i32) || (this_component_template.named_material_slots_count == 0i32)
-    let v7 = this_current_lod_level_required_module.named_material_overrides.get_cloned(0u64) ?? 0u64
-    if this.current_lod_level != 0u64 {
-        if this_current_lod_level.required_module != 0u64 {
-            if this.component != 0u64 {
-                if this_component.template != 0u64 {
-                    if v5 {
-                        if !v6 {
-                            round1 = 0u64
-                            loop {
-                                let v8 = (this_component_template.named_material_slots.get_cloned(round1) ?? FNamedEmitterMaterial {}).name
-                                let v9 = v7.to_u32() == v8.to_u32()
-                                let v10 = (v7 >> 32u64).to_u32() == (v8 >> 32u64).to_u32()
-                                way1 = if if v9 { (((v7 >> 32u64).to_u32() != (v8 >> 32u64).to_u32()) && !(round1.to_u32().to_i32().wrapping_add(1i32) < this_component_template.named_material_slots_count)) } else { !(round1.to_u32().to_i32().wrapping_add(1i32) < this_component_template.named_material_slots_count) } { 1u8 } else if v9 && v10 { 2u8 } else { 0u8 }
-                                if way1 != 0u8 { break }
-                                round1 = round1.wrapping_add(1u64)
-                            }
-                        }
-                    }
-                }
-            }
-        }
-    }
-    let v11 = way1 == 1u8
-    let v12 = (this_component_template.named_material_slots.get_cloned(round1.to_u32().to_i32().to_i64().to_u64()) ?? FNamedEmitterMaterial {}).material
-    let v13 = this_component.emitter_materials.get_cloned(round1.to_u32().to_i32().to_i64().to_u64()) ?? 0u64
-    if this.current_lod_level != 0u64 {
-        if this_current_lod_level.required_module != 0u64 {
-            if this.component != 0u64 {
-                if this_component.template != 0u64 {
-                    if v5 {
-                        if !v6 {
-                            if way1 != 1u8 {
-                                if (round1 & 0x80000000u64) != 0u64 {
-                                    this.current_material = v12
-                                } else {
-                                    if round1.to_u32().to_i32() < this_component.emitter_materials_count {
-                                        if v13 == 0u64 {
-                                            this.current_material = v12
-                                        } else {
-                                            this.current_material = v13
-                                        }
-                                    } else {
-                                        this.current_material = v12
-                                    }
-                                }
-                            }
-                        }
-                    }
-                }
-            }
-        }
-    }
-    ((if v1 { this.current_lod_level.to_u8() } else { (if v2 { 0u8 } else { (if v3 { 0u8 } else { (if v4 { 0u8 } else { (if v5 { (if v6 { 0u8 } else { (if v11 { 0u8 } else { 1u8 }) }) } else { 0u8 }) }) }) }) }) != 0u8)
 }
 
 /// @derived ShooterGame.exe FParticleMeshEmitterInstance::GetAllocatedSize
@@ -1639,22 +1241,12 @@ pub fn FParticleSpriteEmitterInstance.get_allocated_size(this: FParticleSpriteEm
 
 /// @derived ShooterGame.exe FParticleSpriteVertexFactory::GetType
 pub fn FParticleSpriteVertexFactory.get_type(this: FParticleSpriteVertexFactory) -> u64 {
-    ark_place(3, 394)
+    ark_place(3, 50)
 }
 
 /// @derived ShooterGame.exe FParticleSystemOcclusionSceneProxy::CanBeOccluded
 pub fn FParticleSystemOcclusionSceneProxy.can_be_occluded(this: FParticleSystemOcclusionSceneProxy) -> bool {
     !this.material_relevance_b_disable_depth_test
-}
-
-/// @derived ShooterGame.exe FParticleSystemOcclusionSceneProxy::GetCustomOcclusionBounds
-pub fn FParticleSystemOcclusionSceneProxy.get_custom_occlusion_bounds(this: FParticleSystemOcclusionSceneProxy, mut heard: Heard) -> FBoxSphereBounds {
-    let v1 = ((this.local_to_world_m_6 * this.local_to_world_m_6) + (this.local_to_world_m_2 * this.local_to_world_m_2)) + (this.local_to_world_m_10 * this.local_to_world_m_10)
-    let v2 = ((this.local_to_world_m_5 * this.local_to_world_m_5) + (this.local_to_world_m_1 * this.local_to_world_m_1)) + (this.local_to_world_m_9 * this.local_to_world_m_9)
-    let v3 = ((this.local_to_world_m_4 * this.local_to_world_m_4) + (this.local_to_world_m_0 * this.local_to_world_m_0)) + (this.local_to_world_m_8 * this.local_to_world_m_8)
-    let v4 = if (v2 < v3) { v3 } else { v2 }
-    heard.call(">FBoxSphereBounds::TransformBy(${heard.thing(ark_place(1, 924))},${heard.thing(ark_place(2, 0))},${heard.thing(ark_place(1, 96))})")
-    FBoxSphereBounds { origin_x: ((((this.occlusion_bounds_origin_y * this.local_to_world_m_4) + (this.occlusion_bounds_origin_x * this.local_to_world_m_0)) + (this.occlusion_bounds_origin_z * this.local_to_world_m_8)) + this.local_to_world_m_12), origin_y: ((((this.occlusion_bounds_origin_y * this.local_to_world_m_5) + (this.occlusion_bounds_origin_x * this.local_to_world_m_1)) + (this.occlusion_bounds_origin_z * this.local_to_world_m_9)) + this.local_to_world_m_13), origin_z: ((((this.occlusion_bounds_origin_y * this.local_to_world_m_6) + (this.occlusion_bounds_origin_x * this.local_to_world_m_2)) + (this.occlusion_bounds_origin_z * this.local_to_world_m_10)) + this.local_to_world_m_14), box_extent_x: ((std.f32.from_bits(std.f32.to_bits((this.occlusion_bounds_box_extent_y * this.local_to_world_m_4)) & 0x7fffffffu32) + std.f32.from_bits(std.f32.to_bits((this.occlusion_bounds_box_extent_x * this.local_to_world_m_0)) & 0x7fffffffu32)) + std.f32.from_bits(std.f32.to_bits((this.occlusion_bounds_box_extent_z * this.local_to_world_m_8)) & 0x7fffffffu32)), box_extent_y: ((std.f32.from_bits(std.f32.to_bits((this.occlusion_bounds_box_extent_y * this.local_to_world_m_5)) & 0x7fffffffu32) + std.f32.from_bits(std.f32.to_bits((this.occlusion_bounds_box_extent_x * this.local_to_world_m_1)) & 0x7fffffffu32)) + std.f32.from_bits(std.f32.to_bits((this.occlusion_bounds_box_extent_z * this.local_to_world_m_9)) & 0x7fffffffu32)), box_extent_z: ((std.f32.from_bits(std.f32.to_bits((this.occlusion_bounds_box_extent_y * this.local_to_world_m_6)) & 0x7fffffffu32) + std.f32.from_bits(std.f32.to_bits((this.occlusion_bounds_box_extent_x * this.local_to_world_m_2)) & 0x7fffffffu32)) + std.f32.from_bits(std.f32.to_bits((this.occlusion_bounds_box_extent_z * this.local_to_world_m_10)) & 0x7fffffffu32)), sphere_radius: (std.f32.sqrt((if (v1 < v4) { v4 } else { v1 })) * this.occlusion_bounds_sphere_radius) }
 }
 
 /// @derived ShooterGame.exe FParticleSystemOcclusionSceneProxy::HasCustomOcclusionBounds
@@ -1666,67 +1258,6 @@ pub fn FParticleSystemOcclusionSceneProxy.has_custom_occlusion_bounds(this: FPar
 pub fn FParticleSystemSceneProxy.get_memory_footprint(this: FParticleSystemSceneProxy, mut heard: Heard) -> u32 {
     heard.call(">TSizedHeapAllocator<32%2cFMemory%3e::ForAnyElementType::GetAllocatedSize(${heard.thing(ark_place(1, 232))},${"${this.owners_room}"},${"${8u64}"})")
     ((this.owners_room.to_u32() & 0x1fffffffu32) << 3u32).wrapping_add(928u32)
-}
-
-/// @derived ShooterGame.exe FParticleSystemSceneProxy::PreRenderView
-/// Holds where a `FDynamicEmitterDataBase` is taken to be of that class itself: one of a class made from it may do something else.
-pub fn FParticleSystemSceneProxy.pre_render_view(mut this: FParticleSystemSceneProxy, arg0: u64, arg1: u32, arg2: i32, mut this_dynamic_data: FParticleDynamicData, mut heard: Heard) {
-    let was_emitter_index = this_dynamic_data.emitter_index
-    let round1: u64 = 0
-    let emitter_index1: u32 = 0
-    let v1 = this.dynamic_data == 0u64
-    let v2 = 0i32 < this_dynamic_data.dynamic_emitter_data_array_count
-    if this.dynamic_data != 0u64 {
-        if v2 {
-            round1 = 0u64
-            emitter_index1 = was_emitter_index
-            loop {
-                let v3 = this_dynamic_data.dynamic_emitter_data_array.get_cloned(round1) ?? 0u64
-                let v4 = v3 == 0u64
-                let v5 = if v4 { emitter_index1 } else { round1.to_u32() }
-                if v3 != 0u64 {
-                    heard.call(">FDynamicEmitterDataBase::PreRenderView(${heard.thing(v3)},${heard.thing(ark_place(1, 0))},${heard.thing(arg0)},${"${arg1}"},${"${arg2}"})")
-                }
-                if !(round1.to_u32().to_i32().wrapping_add(1i32) < this_dynamic_data.dynamic_emitter_data_array_count) { break }
-                let next_round1 = round1.wrapping_add(1u64)
-                let next_emitter_index1 = v5
-                round1 = next_round1
-                emitter_index1 = next_emitter_index1
-            }
-        }
-    }
-    let v6 = this_dynamic_data.dynamic_emitter_data_array.get_cloned(round1) ?? 0u64
-    let v7 = v6 == 0u64
-    let v8 = if v7 { emitter_index1 } else { round1.to_u32() }
-    this.first_free_mesh_batch = 0i32
-    if this.dynamic_data != 0u64 {
-        if v2 {
-            if v7 {
-                this_dynamic_data.emitter_index = emitter_index1
-            } else {
-                this_dynamic_data.emitter_index = round1.to_u32()
-            }
-        }
-    }
-}
-
-/// @derived ShooterGame.exe FParticleSystemSceneProxy::ReleaseRenderThreadResourcesForEmitterData
-/// Holds where a `FDynamicEmitterDataBase` is taken to be of that class itself: one of a class made from it may do something else.
-pub fn FParticleSystemSceneProxy.release_render_thread_resources_for_emitter_data(this: FParticleSystemSceneProxy, this_dynamic_data: FParticleDynamicData, mut heard: Heard) {
-    let round1: u64 = 0
-    if this.dynamic_data != 0u64 {
-        if 0i32 < this_dynamic_data.dynamic_emitter_data_array_count {
-            round1 = 0u64
-            loop {
-                let v1 = this_dynamic_data.dynamic_emitter_data_array.get_cloned(round1) ?? 0u64
-                if v1 != 0u64 {
-                    heard.call(">FDynamicEmitterDataBase::ReleaseRenderThreadResources(${heard.thing(v1)},${heard.thing(ark_place(1, 0))})")
-                }
-                if !(round1.to_u32().to_i32().wrapping_add(1i32) < this_dynamic_data.dynamic_emitter_data_array_count) { break }
-                round1 = round1.wrapping_add(1u64)
-            }
-        }
-    }
 }
 
 /// @derived ShooterGame.exe FRawDistributionFloat::GetFastRawDistribution
@@ -1747,23 +1278,6 @@ pub fn UDistributionFloatParameterBase.get_value(this: UDistributionFloatParamet
     let v1 = if (this.param_mode == 1u8) { std.f32.from_bits(std.f32.to_bits(this.constant) & 0x7fffffffu32) } else { this.constant }
     heard.call(">UDistributionFloatParameterBase::GetParamValue(${heard.thing(ark_place(1, 0))},${heard.thing(arg1)},${heard.name(this.parameter_name)},${"@stack65528;"})")
     (if (this.param_mode == 2u8) { this.constant } else { ((((if (this.min_input <= v1) { (if (this.max_input <= v1) { this.max_input } else { v1 }) } else { this.min_input }) - this.min_input) * (if (this.min_input < this.max_input) { ((this.max_output - this.min_output) / (this.max_input - this.min_input)) } else { 0.0f32 })) + this.min_output) })
-}
-
-/// @derived ShooterGame.exe UDistributionFloatParticleParameter::GetParamValue
-/// Holds where a `UObject` is taken to be of that class itself: one of a class made from it may do something else.
-pub fn UDistributionFloatParticleParameter.get_param_value(this: UDistributionFloatParticleParameter, arg0: u64, arg1: u64, arg2: f32, arg0_at: UObject, mut heard: Heard) -> bool {
-    let v1 = arg0 == 0u64
-    let v2 = heard.is_a(arg0_at.class, "UParticleSystemComponent")
-    let v3 = v1 || (!v2 || v1)
-    heard.call(">Cast<UParticleSystemComponent%3e(${heard.thing(arg0)})")
-    if arg0 != 0u64 {
-        heard.call(">one of several functions with the same code()")
-        heard.call(">UObjectBaseUtility::IsA(${heard.thing(arg0)},${heard.thing(ark_place(5, 73))})")
-    }
-    if !v3 {
-        heard.call(">one of several functions with the same code()")
-    }
-    !(v3 && (v1 || (!v2 || (arg0.to_u8() == 0u8))))
 }
 
 /// @derived ShooterGame.exe UDistributionFloatUniformCurve::GetMinMaxValue
@@ -1853,30 +1367,56 @@ pub fn UDistributionVectorConstant.get_value(this: UDistributionVectorConstant, 
 }
 
 /// @derived ShooterGame.exe UDistributionVectorConstant::PostInitProperties
-pub fn UDistributionVectorConstant.post_init_properties(mut this: UDistributionVectorConstant, this_outer: UObject, mut heard: Heard) {
+pub fn UDistributionVectorConstant.post_init_properties(mut this: UDistributionVectorConstant, every_u_class: Map<u64, UClass>, this_outer: UObject, mut heard: Heard) {
+    let was_constant_x = this.constant_x
+    let was_constant_y = this.constant_y
+    let was_constant_z = this.constant_z
+    let x1: u64 = 0
+    let way1: u8 = 0
+    let x2: u64 = 0
+    let way2: u8 = 0
     let v1 = this_outer.class == 0u64
-    let v2 = heard.is_a(this_outer.class, "UParticleModule")
-    let v3 = heard.is_a(this_outer.class, "USoundNode")
     if (this.object_flags & 0x400u32) != 0u32 {
         if v1 {
             heard.call(">USoundNode::StaticClass()")
             heard.call(">USoundNode::GetPrivateStaticClass(${heard.thing(ark_place(3, 0))})")
         } else {
-            if !v2 {
+            x1 = this_outer.class
+            loop {
+                let v2 = x1 == ark_place(5, 31)
+                let v3 = (every_u_class.lookup(x1) ?? UClass {}).super_struct
+                way1 = if v2 { 1u8 } else if (x1 != ark_place(5, 31)) && (v3 == 0u64) { 2u8 } else { 0u8 }
+                if way1 != 0u8 { break }
+                x1 = v3
+            }
+            let v4 = way1 == 1u8
+            if way1 != 1u8 {
                 heard.call(">USoundNode::StaticClass()")
                 heard.call(">USoundNode::GetPrivateStaticClass(${heard.thing(ark_place(3, 0))})")
+                if this_outer.class != 0u64 {
+                    x2 = this_outer.class
+                    loop {
+                        let v5 = x2 == ark_place(5, 32)
+                        let v6 = (every_u_class.lookup(x2) ?? UClass {}).super_struct
+                        way2 = if v5 { 1u8 } else if (x2 != ark_place(5, 32)) && (v6 == 0u64) { 2u8 } else { 0u8 }
+                        if way2 != 0u8 { break }
+                        x2 = v6
+                    }
+                }
             }
         }
     }
+    let v7 = way1 == 1u8
+    let v8 = way2 == 1u8
     if (this.object_flags & 0x400u32) != 0u32 {
         if this_outer.class != 0u64 {
-            if v2 {
+            if v7 {
                 this.constant_x = 0.000000000000000000012345f32
                 this.constant_y = 0.000000000000000000012345f32
                 this.constant_z = 0.000000000000000000012345f32
             } else {
                 if this_outer.class != 0u64 {
-                    if v3 {
+                    if v8 {
                         this.constant_x = 0.000000000000000000012345f32
                         this.constant_y = 0.000000000000000000012345f32
                         this.constant_z = 0.000000000000000000012345f32
@@ -2214,20 +1754,25 @@ pub fn UParticleModuleSizeScaleBySpeed.compile_module(this: UParticleModuleSizeS
 pub fn UParticleModuleSpawn.get_maximum_burst_count(this: UParticleModuleSpawn, mut heard: Heard) -> i32 {
     let round1: u64 = 0
     let x1: u32 = 0
+    let x2: u32 = 0
     let v1 = 0i32 < this.burst_list_count
     if v1 {
         round1 = 0u64
         x1 = 0u32
+        x2 = 0u32
         loop {
             let v2 = x1.wrapping_add((this.burst_list.get_cloned(round1) ?? FParticleBurst {}).count.to_u32())
-            if !(round1.to_u32().to_i32().wrapping_add(1i32) < this.burst_list_count) { break }
+            let v3 = x2.wrapping_add(1u32)
+            if !(x2.to_i32().wrapping_add(1i32) < this.burst_list_count) { break }
             let next_round1 = round1.wrapping_add(1u64)
             let next_x1 = v2
+            let next_x2 = v3
             round1 = next_round1
             x1 = next_x1
+            x2 = next_x2
         }
     }
-    let v3 = x1.wrapping_add((this.burst_list.get_cloned(round1) ?? FParticleBurst {}).count.to_u32())
+    let v4 = x1.wrapping_add((this.burst_list.get_cloned(round1) ?? FParticleBurst {}).count.to_u32())
     (if v1 { x1.to_i32().wrapping_add((this.burst_list.get_cloned(round1) ?? FParticleBurst {}).count) } else { 0i32 })
 }
 
@@ -2251,62 +1796,6 @@ pub fn UParticleModuleSpawnPerUnit.compile_module(this: UParticleModuleSpawnPerU
 pub fn UParticleModuleVectorFieldGlobal.compile_module(this: UParticleModuleVectorFieldGlobal, mut arg0: FParticleEmitterBuildInfo) {
     arg0.global_vector_field_scale = this.global_vector_field_scale
     arg0.global_vector_field_tightness = this.global_vector_field_tightness
-}
-
-/// @derived ShooterGame.exe UParticleModuleVectorFieldLocal::CompileModule
-/// Holds where its statics are taken as set up, as they are from the second call on.
-pub fn UParticleModuleVectorFieldLocal.compile_module(this: UParticleModuleVectorFieldLocal, mut arg0: FParticleEmitterBuildInfo, mut heard: Heard) {
-    let v1 = 0.008726646f32 * this.relative_rotation_roll
-    let v2 = v1 * 0.15915494f32
-    let v3 = v1 - (ark_whole_32_32((if (0.0f32 <= v1) { (v2 + 0.5f32) } else { (v2 - 0.5f32) })).to_f32() * 6.2831855f32)
-    let v4 = 1.5707964f32 < v3
-    let v5 = (-1.5707964f32) <= v3
-    let v6 = if v4 { (3.1415927f32 - v3) } else { (if v5 { v3 } else { ((-3.1415927f32) - v3) }) }
-    let v7 = v6 * v6
-    let v8 = (((((((((0.000024760495f32 - (v7 * 0.00000026051615f32)) * v7) - 0.0013888378f32) * v7) + 0.041666638f32) * v7) - 0.5f32) * v7) + 1.0f32) * (if v4 { (-1.0f32) } else { (if v5 { 1.0f32 } else { (-1.0f32) }) })
-    let v9 = 0.008726646f32 * this.relative_rotation_pitch
-    let v10 = v9 * 0.15915494f32
-    let v11 = v9 - (ark_whole_32_32((if (0.0f32 <= v9) { (v10 + 0.5f32) } else { (v10 - 0.5f32) })).to_f32() * 6.2831855f32)
-    let v12 = 1.5707964f32 < v11
-    let v13 = (-1.5707964f32) <= v11
-    let v14 = if v12 { (3.1415927f32 - v11) } else { (if v13 { v11 } else { ((-3.1415927f32) - v11) }) }
-    let v15 = v14 * v14
-    let v16 = (((((((((0.0000027525562f32 - (v15 * 0.000000023889859f32)) * v15) - 0.00019840874f32) * v15) + 0.008333331f32) * v15) - 0.16666667f32) * v15) + 1.0f32) * v14
-    let v17 = v8 * v16
-    let v18 = 0.008726646f32 * this.relative_rotation_yaw
-    let v19 = v18 * 0.15915494f32
-    let v20 = v18 - (ark_whole_32_32((if (0.0f32 <= v18) { (v19 + 0.5f32) } else { (v19 - 0.5f32) })).to_f32() * 6.2831855f32)
-    let v21 = 1.5707964f32 < v20
-    let v22 = (-1.5707964f32) <= v20
-    let v23 = if v21 { (3.1415927f32 - v20) } else { (if v22 { v20 } else { ((-3.1415927f32) - v20) }) }
-    let v24 = v23 * v23
-    let v25 = (((((((((0.0000027525562f32 - (v24 * 0.000000023889859f32)) * v24) - 0.00019840874f32) * v24) + 0.008333331f32) * v24) - 0.16666667f32) * v24) + 1.0f32) * v23
-    let v26 = (((((((((0.0000027525562f32 - (v7 * 0.000000023889859f32)) * v7) - 0.00019840874f32) * v7) + 0.008333331f32) * v7) - 0.16666667f32) * v7) + 1.0f32) * v6
-    let v27 = (((((((((0.000024760495f32 - (v15 * 0.00000026051615f32)) * v15) - 0.0013888378f32) * v15) + 0.041666638f32) * v15) - 0.5f32) * v15) + 1.0f32) * (if v12 { (-1.0f32) } else { (if v13 { 1.0f32 } else { (-1.0f32) }) })
-    let v28 = v26 * v27
-    let v29 = (((((((((0.000024760495f32 - (v24 * 0.00000026051615f32)) * v24) - 0.0013888378f32) * v24) + 0.041666638f32) * v24) - 0.5f32) * v24) + 1.0f32) * (if v21 { (-1.0f32) } else { (if v22 { 1.0f32 } else { (-1.0f32) }) })
-    let v30 = v8 * v27
-    let v31 = v26 * v16
-    heard.call(">FRotator::Quaternion(${heard.thing(ark_place(1, 68))},${"@stack65560;"})")
-    arg0.local_vector_field = this.vector_field
-    arg0.local_vector_field_transform_rotation_x = ((v17 * v25) - (v28 * v29))
-    arg0.local_vector_field_transform_rotation_y = (std.f32.from_bits(std.f32.to_bits((v17 * v29)) ^ 0x80000000u32) - (v28 * v25))
-    arg0.local_vector_field_transform_rotation_z = ((v30 * v25) - (v31 * v29))
-    arg0.local_vector_field_transform_rotation_w = ((v30 * v29) + (v31 * v25))
-    arg0.local_vector_field_transform_translation_x = this.relative_translation_x
-    arg0.local_vector_field_transform_translation_y = this.relative_translation_y
-    arg0.local_vector_field_transform_translation_z = this.relative_translation_z
-    arg0.local_vector_field_transform_translation_w = 0.0f32
-    arg0.local_vector_field_transform_scale3_d_x = this.relative_scale3_d_x
-    arg0.local_vector_field_transform_scale3_d_y = this.relative_scale3_d_y
-    arg0.local_vector_field_transform_scale3_d_z = this.relative_scale3_d_z
-    arg0.local_vector_field_transform_scale3_d_w = 0.0f32
-    arg0.local_vector_field_intensity = this.intensity
-    arg0.local_vector_field_tightness = this.tightness
-    arg0.b_local_vector_field_ignore_component_transform = this.b_ignore_component_transform
-    arg0.b_local_vector_field_tile_x = this.b_tile_x
-    arg0.b_local_vector_field_tile_y = this.b_tile_y
-    arg0.b_local_vector_field_tile_z = this.b_tile_z
 }
 
 /// @derived ShooterGame.exe UParticleModuleVectorFieldRotation::CompileModule
@@ -2334,578 +1823,9 @@ pub fn UParticleSystemComponent.additional_stat_object(this: UParticleSystemComp
     this.template
 }
 
-/// @derived ShooterGame.exe UParticleSystemComponent::CalcBounds
-/// Holds where a `FParticleEmitterInstance` is taken to be of that class itself: one of a class made from it may do something else.
-pub fn UParticleSystemComponent.calc_bounds(this: UParticleSystemComponent, arg0: FTransform, program: ArkProgram, this_emitter_instances_each_at: Vec<FParticleEmitterInstance>, this_template: UParticleSystem, mut heard: Heard) -> FBoxSphereBounds {
-    let round1: u64 = 0
-    let x1: u8 = 0
-    let x2: f32 = 0.0
-    let x3: f32 = 0.0
-    let x4: f32 = 0.0
-    let x5: f32 = 0.0
-    let x6: f32 = 0.0
-    let x7: f32 = 0.0
-    let round2: u64 = 0
-    let x8: u8 = 0
-    let x9: f32 = 0.0
-    let x10: f32 = 0.0
-    let x11: f32 = 0.0
-    let x12: f32 = 0.0
-    let x13: f32 = 0.0
-    let x14: f32 = 0.0
-    let round3: u64 = 0
-    let x15: u8 = 0
-    let x16: f32 = 0.0
-    let x17: f32 = 0.0
-    let x18: f32 = 0.0
-    let x19: f32 = 0.0
-    let x20: f32 = 0.0
-    let x21: f32 = 0.0
-    let round4: u64 = 0
-    let x22: u8 = 0
-    let x23: f32 = 0.0
-    let x24: f32 = 0.0
-    let x25: f32 = 0.0
-    let x26: f32 = 0.0
-    let x27: f32 = 0.0
-    let x28: f32 = 0.0
-    let v1 = program.fx_console_variables_b_allow_culling == 0i32
-    let v2 = this.template == 0u64
-    let v3 = this.cached_bounding_box_is_valid == 0u8
-    let v4 = 0i32 < this.emitter_instances_count
-    let v5 = this_template.fixed_relative_bounding_box_is_valid == 0u8
-    let v6 = (this_template.fixed_relative_bounding_box_max_y - this_template.fixed_relative_bounding_box_min_y) * 0.5f32
-    let v7 = arg0.rotation_y + arg0.rotation_y
-    let v8 = arg0.rotation_x * v7
-    let v9 = arg0.rotation_z + arg0.rotation_z
-    let v10 = arg0.rotation_w * v9
-    let v11 = arg0.scale3_d_y * (v8 - v10)
-    let v12 = (this_template.fixed_relative_bounding_box_max_x - this_template.fixed_relative_bounding_box_min_x) * 0.5f32
-    let v13 = arg0.rotation_z * v9
-    let v14 = arg0.rotation_y * v7
-    let v15 = (1.0f32 - (v13 + v14)) * arg0.scale3_d_x
-    let v16 = (this_template.fixed_relative_bounding_box_max_z - this_template.fixed_relative_bounding_box_min_z) * 0.5f32
-    let v17 = arg0.rotation_w * v7
-    let v18 = arg0.rotation_x * v9
-    let v19 = (v17 + v18) * arg0.scale3_d_z
-    let v20 = (std.f32.from_bits(std.f32.to_bits((v6 * v11)) & 0x7fffffffu32) + std.f32.from_bits(std.f32.to_bits((v12 * v15)) & 0x7fffffffu32)) + std.f32.from_bits(std.f32.to_bits((v16 * v19)) & 0x7fffffffu32)
-    let v21 = (this_template.fixed_relative_bounding_box_max_y + this_template.fixed_relative_bounding_box_min_y) * 0.5f32
-    let v22 = (this_template.fixed_relative_bounding_box_max_x + this_template.fixed_relative_bounding_box_min_x) * 0.5f32
-    let v23 = (this_template.fixed_relative_bounding_box_max_z + this_template.fixed_relative_bounding_box_min_z) * 0.5f32
-    let v24 = (((v21 * v11) + (v22 * v15)) + (v23 * v19)) + arg0.translation_x
-    let v25 = arg0.rotation_x + arg0.rotation_x
-    let v26 = arg0.rotation_x * v25
-    let v27 = (1.0f32 - (v13 + v26)) * arg0.scale3_d_y
-    let v28 = (v10 + v8) * arg0.scale3_d_x
-    let v29 = arg0.rotation_y * v9
-    let v30 = arg0.rotation_w * v25
-    let v31 = arg0.scale3_d_z * (v29 - v30)
-    let v32 = (std.f32.from_bits(std.f32.to_bits((v6 * v27)) & 0x7fffffffu32) + std.f32.from_bits(std.f32.to_bits((v12 * v28)) & 0x7fffffffu32)) + std.f32.from_bits(std.f32.to_bits((v16 * v31)) & 0x7fffffffu32)
-    let v33 = (((v21 * v27) + (v22 * v28)) + (v23 * v31)) + arg0.translation_y
-    let v34 = (v30 + v29) * arg0.scale3_d_y
-    let v35 = arg0.scale3_d_x * (v18 - v17)
-    let v36 = (1.0f32 - (v14 + v26)) * arg0.scale3_d_z
-    let v37 = (std.f32.from_bits(std.f32.to_bits((v6 * v34)) & 0x7fffffffu32) + std.f32.from_bits(std.f32.to_bits((v12 * v35)) & 0x7fffffffu32)) + std.f32.from_bits(std.f32.to_bits((v16 * v36)) & 0x7fffffffu32)
-    let v38 = (((v21 * v34) + (v22 * v35)) + (v23 * v36)) + arg0.translation_z
-    let v39 = this.template.wrapping_add(164u64)
-    if program.fx_console_variables_b_allow_culling != 0i32 {
-        if v2 {
-            if !this.b_forced_in_active {
-                if v4 {
-                    round1 = 0u64
-                    x1 = 0u8
-                    x2 = 0.0f32
-                    x3 = 0.0f32
-                    x4 = 0.0f32
-                    x5 = 0.0f32
-                    x6 = 0.0f32
-                    x7 = 0.0f32
-                    loop {
-                        let v40 = this.emitter_instances_.get_cloned(round1) ?? 0u64
-                        let v41 = v40 == 0u64
-                        let v42 = 0i32 < (this_emitter_instances_each_at.get_cloned(round1) ?? FParticleEmitterInstance {}).active_particles
-                        let v43 = x1 == 0u8
-                        let v44 = (this_emitter_instances_each_at.get_cloned(round1) ?? FParticleEmitterInstance {}).particle_bounding_box_is_valid
-                        let v45 = v44 == 0u8
-                        let v46 = if v41 { x1 } else { (if v42 { (if v43 { (if v45 { x1 } else { v44 }) } else { x1 }) } else { x1 }) }
-                        let v47 = std.f32.to_bits((this_emitter_instances_each_at.get_cloned(round1) ?? FParticleEmitterInstance {}).particle_bounding_box_max_x)
-                        let v48 = if v41 { x5 } else { (if v42 { (if v43 { (if v45 { x5 } else { (this_emitter_instances_each_at.get_cloned(round1) ?? FParticleEmitterInstance {}).particle_bounding_box_max_x }) } else { (if v45 { x5 } else { (if ((this_emitter_instances_each_at.get_cloned(round1) ?? FParticleEmitterInstance {}).particle_bounding_box_max_x <= x5) { x5 } else { (this_emitter_instances_each_at.get_cloned(round1) ?? FParticleEmitterInstance {}).particle_bounding_box_max_x }) }) }) } else { x5 }) }
-                        let v49 = std.f32.to_bits((this_emitter_instances_each_at.get_cloned(round1) ?? FParticleEmitterInstance {}).particle_bounding_box_min_x)
-                        let v50 = if v41 { x3 } else { (if v42 { (if v43 { (if v45 { x3 } else { (this_emitter_instances_each_at.get_cloned(round1) ?? FParticleEmitterInstance {}).particle_bounding_box_min_x }) } else { (if v45 { x3 } else { (if ((this_emitter_instances_each_at.get_cloned(round1) ?? FParticleEmitterInstance {}).particle_bounding_box_min_x < x3) { (this_emitter_instances_each_at.get_cloned(round1) ?? FParticleEmitterInstance {}).particle_bounding_box_min_x } else { x3 }) }) }) } else { x3 }) }
-                        let v51 = std.f32.to_bits((this_emitter_instances_each_at.get_cloned(round1) ?? FParticleEmitterInstance {}).particle_bounding_box_max_y)
-                        let v52 = if v41 { x6 } else { (if v42 { (if v43 { (if v45 { x6 } else { (this_emitter_instances_each_at.get_cloned(round1) ?? FParticleEmitterInstance {}).particle_bounding_box_max_y }) } else { (if v45 { x6 } else { (if ((this_emitter_instances_each_at.get_cloned(round1) ?? FParticleEmitterInstance {}).particle_bounding_box_max_y <= x6) { x6 } else { (this_emitter_instances_each_at.get_cloned(round1) ?? FParticleEmitterInstance {}).particle_bounding_box_max_y }) }) }) } else { x6 }) }
-                        let v53 = std.f32.to_bits((this_emitter_instances_each_at.get_cloned(round1) ?? FParticleEmitterInstance {}).particle_bounding_box_min_y)
-                        let v54 = if v41 { x7 } else { (if v42 { (if v43 { (if v45 { x7 } else { (this_emitter_instances_each_at.get_cloned(round1) ?? FParticleEmitterInstance {}).particle_bounding_box_min_y }) } else { (if v45 { x7 } else { (if ((this_emitter_instances_each_at.get_cloned(round1) ?? FParticleEmitterInstance {}).particle_bounding_box_min_y < x7) { (this_emitter_instances_each_at.get_cloned(round1) ?? FParticleEmitterInstance {}).particle_bounding_box_min_y } else { x7 }) }) }) } else { x7 }) }
-                        let v55 = std.f32.to_bits((this_emitter_instances_each_at.get_cloned(round1) ?? FParticleEmitterInstance {}).particle_bounding_box_max_z)
-                        let v56 = if v41 { x2 } else { (if v42 { (if v43 { (if v45 { x2 } else { (this_emitter_instances_each_at.get_cloned(round1) ?? FParticleEmitterInstance {}).particle_bounding_box_max_z }) } else { (if v45 { x2 } else { (if ((this_emitter_instances_each_at.get_cloned(round1) ?? FParticleEmitterInstance {}).particle_bounding_box_max_z <= x2) { x2 } else { (this_emitter_instances_each_at.get_cloned(round1) ?? FParticleEmitterInstance {}).particle_bounding_box_max_z }) }) }) } else { x2 }) }
-                        let v57 = std.f32.to_bits((this_emitter_instances_each_at.get_cloned(round1) ?? FParticleEmitterInstance {}).particle_bounding_box_min_z)
-                        let v58 = if v41 { x4 } else { (if v42 { (if v43 { (if v45 { x4 } else { (this_emitter_instances_each_at.get_cloned(round1) ?? FParticleEmitterInstance {}).particle_bounding_box_min_z }) } else { (if v45 { x4 } else { (if ((this_emitter_instances_each_at.get_cloned(round1) ?? FParticleEmitterInstance {}).particle_bounding_box_min_z < x4) { (this_emitter_instances_each_at.get_cloned(round1) ?? FParticleEmitterInstance {}).particle_bounding_box_min_z } else { x4 }) }) }) } else { x4 }) }
-                        if v40 != 0u64 {
-                            if v42 {
-                                heard.call(">FParticleEmitterInstance::GetBoundingBox(${heard.thing(v40)},${"@stack65712;"})")
-                            }
-                        }
-                        if !(round1.to_u32().to_i32().wrapping_add(1i32) < this.emitter_instances_count) { break }
-                        let next_round1 = round1.wrapping_add(1u64)
-                        let next_x1 = v46
-                        let next_x2 = v56
-                        let next_x3 = v50
-                        let next_x4 = v58
-                        let next_x5 = v48
-                        let next_x6 = v52
-                        let next_x7 = v54
-                        round1 = next_round1
-                        x1 = next_x1
-                        x2 = next_x2
-                        x3 = next_x3
-                        x4 = next_x4
-                        x5 = next_x5
-                        x6 = next_x6
-                        x7 = next_x7
-                    }
-                }
-            } else {
-                if v3 {
-                    if v4 {
-                        round2 = 0u64
-                        x8 = 0u8
-                        x9 = 0.0f32
-                        x10 = 0.0f32
-                        x11 = 0.0f32
-                        x12 = 0.0f32
-                        x13 = 0.0f32
-                        x14 = 0.0f32
-                        loop {
-                            let v59 = this.emitter_instances_.get_cloned(round2) ?? 0u64
-                            let v60 = v59 == 0u64
-                            let v61 = 0i32 < (this_emitter_instances_each_at.get_cloned(round2) ?? FParticleEmitterInstance {}).active_particles
-                            let v62 = x8 == 0u8
-                            let v63 = (this_emitter_instances_each_at.get_cloned(round2) ?? FParticleEmitterInstance {}).particle_bounding_box_is_valid
-                            let v64 = v63 == 0u8
-                            let v65 = if v60 { x8 } else { (if v61 { (if v62 { (if v64 { x8 } else { v63 }) } else { x8 }) } else { x8 }) }
-                            let v66 = std.f32.to_bits((this_emitter_instances_each_at.get_cloned(round2) ?? FParticleEmitterInstance {}).particle_bounding_box_max_x)
-                            let v67 = if v60 { x12 } else { (if v61 { (if v62 { (if v64 { x12 } else { (this_emitter_instances_each_at.get_cloned(round2) ?? FParticleEmitterInstance {}).particle_bounding_box_max_x }) } else { (if v64 { x12 } else { (if ((this_emitter_instances_each_at.get_cloned(round2) ?? FParticleEmitterInstance {}).particle_bounding_box_max_x <= x12) { x12 } else { (this_emitter_instances_each_at.get_cloned(round2) ?? FParticleEmitterInstance {}).particle_bounding_box_max_x }) }) }) } else { x12 }) }
-                            let v68 = std.f32.to_bits((this_emitter_instances_each_at.get_cloned(round2) ?? FParticleEmitterInstance {}).particle_bounding_box_min_x)
-                            let v69 = if v60 { x10 } else { (if v61 { (if v62 { (if v64 { x10 } else { (this_emitter_instances_each_at.get_cloned(round2) ?? FParticleEmitterInstance {}).particle_bounding_box_min_x }) } else { (if v64 { x10 } else { (if ((this_emitter_instances_each_at.get_cloned(round2) ?? FParticleEmitterInstance {}).particle_bounding_box_min_x < x10) { (this_emitter_instances_each_at.get_cloned(round2) ?? FParticleEmitterInstance {}).particle_bounding_box_min_x } else { x10 }) }) }) } else { x10 }) }
-                            let v70 = std.f32.to_bits((this_emitter_instances_each_at.get_cloned(round2) ?? FParticleEmitterInstance {}).particle_bounding_box_max_y)
-                            let v71 = if v60 { x13 } else { (if v61 { (if v62 { (if v64 { x13 } else { (this_emitter_instances_each_at.get_cloned(round2) ?? FParticleEmitterInstance {}).particle_bounding_box_max_y }) } else { (if v64 { x13 } else { (if ((this_emitter_instances_each_at.get_cloned(round2) ?? FParticleEmitterInstance {}).particle_bounding_box_max_y <= x13) { x13 } else { (this_emitter_instances_each_at.get_cloned(round2) ?? FParticleEmitterInstance {}).particle_bounding_box_max_y }) }) }) } else { x13 }) }
-                            let v72 = std.f32.to_bits((this_emitter_instances_each_at.get_cloned(round2) ?? FParticleEmitterInstance {}).particle_bounding_box_min_y)
-                            let v73 = if v60 { x14 } else { (if v61 { (if v62 { (if v64 { x14 } else { (this_emitter_instances_each_at.get_cloned(round2) ?? FParticleEmitterInstance {}).particle_bounding_box_min_y }) } else { (if v64 { x14 } else { (if ((this_emitter_instances_each_at.get_cloned(round2) ?? FParticleEmitterInstance {}).particle_bounding_box_min_y < x14) { (this_emitter_instances_each_at.get_cloned(round2) ?? FParticleEmitterInstance {}).particle_bounding_box_min_y } else { x14 }) }) }) } else { x14 }) }
-                            let v74 = std.f32.to_bits((this_emitter_instances_each_at.get_cloned(round2) ?? FParticleEmitterInstance {}).particle_bounding_box_max_z)
-                            let v75 = if v60 { x9 } else { (if v61 { (if v62 { (if v64 { x9 } else { (this_emitter_instances_each_at.get_cloned(round2) ?? FParticleEmitterInstance {}).particle_bounding_box_max_z }) } else { (if v64 { x9 } else { (if ((this_emitter_instances_each_at.get_cloned(round2) ?? FParticleEmitterInstance {}).particle_bounding_box_max_z <= x9) { x9 } else { (this_emitter_instances_each_at.get_cloned(round2) ?? FParticleEmitterInstance {}).particle_bounding_box_max_z }) }) }) } else { x9 }) }
-                            let v76 = std.f32.to_bits((this_emitter_instances_each_at.get_cloned(round2) ?? FParticleEmitterInstance {}).particle_bounding_box_min_z)
-                            let v77 = if v60 { x11 } else { (if v61 { (if v62 { (if v64 { x11 } else { (this_emitter_instances_each_at.get_cloned(round2) ?? FParticleEmitterInstance {}).particle_bounding_box_min_z }) } else { (if v64 { x11 } else { (if ((this_emitter_instances_each_at.get_cloned(round2) ?? FParticleEmitterInstance {}).particle_bounding_box_min_z < x11) { (this_emitter_instances_each_at.get_cloned(round2) ?? FParticleEmitterInstance {}).particle_bounding_box_min_z } else { x11 }) }) }) } else { x11 }) }
-                            if v59 != 0u64 {
-                                if v61 {
-                                    heard.call(">FParticleEmitterInstance::GetBoundingBox(${heard.thing(v59)},${"@stack65712;"})")
-                                }
-                            }
-                            if !(round2.to_u32().to_i32().wrapping_add(1i32) < this.emitter_instances_count) { break }
-                            let next_round2 = round2.wrapping_add(1u64)
-                            let next_x8 = v65
-                            let next_x9 = v75
-                            let next_x10 = v69
-                            let next_x11 = v77
-                            let next_x12 = v67
-                            let next_x13 = v71
-                            let next_x14 = v73
-                            round2 = next_round2
-                            x8 = next_x8
-                            x9 = next_x9
-                            x10 = next_x10
-                            x11 = next_x11
-                            x12 = next_x12
-                            x13 = next_x13
-                            x14 = next_x14
-                        }
-                    }
-                }
-            }
-        } else {
-            if !this_template.b_use_fixed_relative_bounding_box {
-                if !this.b_forced_in_active {
-                    if v4 {
-                        round3 = 0u64
-                        x15 = 0u8
-                        x16 = 0.0f32
-                        x17 = 0.0f32
-                        x18 = 0.0f32
-                        x19 = 0.0f32
-                        x20 = 0.0f32
-                        x21 = 0.0f32
-                        loop {
-                            let v78 = this.emitter_instances_.get_cloned(round3) ?? 0u64
-                            let v79 = v78 == 0u64
-                            let v80 = 0i32 < (this_emitter_instances_each_at.get_cloned(round3) ?? FParticleEmitterInstance {}).active_particles
-                            let v81 = x15 == 0u8
-                            let v82 = (this_emitter_instances_each_at.get_cloned(round3) ?? FParticleEmitterInstance {}).particle_bounding_box_is_valid
-                            let v83 = v82 == 0u8
-                            let v84 = if v79 { x15 } else { (if v80 { (if v81 { (if v83 { x15 } else { v82 }) } else { x15 }) } else { x15 }) }
-                            let v85 = std.f32.to_bits((this_emitter_instances_each_at.get_cloned(round3) ?? FParticleEmitterInstance {}).particle_bounding_box_max_x)
-                            let v86 = if v79 { x19 } else { (if v80 { (if v81 { (if v83 { x19 } else { (this_emitter_instances_each_at.get_cloned(round3) ?? FParticleEmitterInstance {}).particle_bounding_box_max_x }) } else { (if v83 { x19 } else { (if ((this_emitter_instances_each_at.get_cloned(round3) ?? FParticleEmitterInstance {}).particle_bounding_box_max_x <= x19) { x19 } else { (this_emitter_instances_each_at.get_cloned(round3) ?? FParticleEmitterInstance {}).particle_bounding_box_max_x }) }) }) } else { x19 }) }
-                            let v87 = std.f32.to_bits((this_emitter_instances_each_at.get_cloned(round3) ?? FParticleEmitterInstance {}).particle_bounding_box_min_x)
-                            let v88 = if v79 { x17 } else { (if v80 { (if v81 { (if v83 { x17 } else { (this_emitter_instances_each_at.get_cloned(round3) ?? FParticleEmitterInstance {}).particle_bounding_box_min_x }) } else { (if v83 { x17 } else { (if ((this_emitter_instances_each_at.get_cloned(round3) ?? FParticleEmitterInstance {}).particle_bounding_box_min_x < x17) { (this_emitter_instances_each_at.get_cloned(round3) ?? FParticleEmitterInstance {}).particle_bounding_box_min_x } else { x17 }) }) }) } else { x17 }) }
-                            let v89 = std.f32.to_bits((this_emitter_instances_each_at.get_cloned(round3) ?? FParticleEmitterInstance {}).particle_bounding_box_max_y)
-                            let v90 = if v79 { x20 } else { (if v80 { (if v81 { (if v83 { x20 } else { (this_emitter_instances_each_at.get_cloned(round3) ?? FParticleEmitterInstance {}).particle_bounding_box_max_y }) } else { (if v83 { x20 } else { (if ((this_emitter_instances_each_at.get_cloned(round3) ?? FParticleEmitterInstance {}).particle_bounding_box_max_y <= x20) { x20 } else { (this_emitter_instances_each_at.get_cloned(round3) ?? FParticleEmitterInstance {}).particle_bounding_box_max_y }) }) }) } else { x20 }) }
-                            let v91 = std.f32.to_bits((this_emitter_instances_each_at.get_cloned(round3) ?? FParticleEmitterInstance {}).particle_bounding_box_min_y)
-                            let v92 = if v79 { x21 } else { (if v80 { (if v81 { (if v83 { x21 } else { (this_emitter_instances_each_at.get_cloned(round3) ?? FParticleEmitterInstance {}).particle_bounding_box_min_y }) } else { (if v83 { x21 } else { (if ((this_emitter_instances_each_at.get_cloned(round3) ?? FParticleEmitterInstance {}).particle_bounding_box_min_y < x21) { (this_emitter_instances_each_at.get_cloned(round3) ?? FParticleEmitterInstance {}).particle_bounding_box_min_y } else { x21 }) }) }) } else { x21 }) }
-                            let v93 = std.f32.to_bits((this_emitter_instances_each_at.get_cloned(round3) ?? FParticleEmitterInstance {}).particle_bounding_box_max_z)
-                            let v94 = if v79 { x16 } else { (if v80 { (if v81 { (if v83 { x16 } else { (this_emitter_instances_each_at.get_cloned(round3) ?? FParticleEmitterInstance {}).particle_bounding_box_max_z }) } else { (if v83 { x16 } else { (if ((this_emitter_instances_each_at.get_cloned(round3) ?? FParticleEmitterInstance {}).particle_bounding_box_max_z <= x16) { x16 } else { (this_emitter_instances_each_at.get_cloned(round3) ?? FParticleEmitterInstance {}).particle_bounding_box_max_z }) }) }) } else { x16 }) }
-                            let v95 = std.f32.to_bits((this_emitter_instances_each_at.get_cloned(round3) ?? FParticleEmitterInstance {}).particle_bounding_box_min_z)
-                            let v96 = if v79 { x18 } else { (if v80 { (if v81 { (if v83 { x18 } else { (this_emitter_instances_each_at.get_cloned(round3) ?? FParticleEmitterInstance {}).particle_bounding_box_min_z }) } else { (if v83 { x18 } else { (if ((this_emitter_instances_each_at.get_cloned(round3) ?? FParticleEmitterInstance {}).particle_bounding_box_min_z < x18) { (this_emitter_instances_each_at.get_cloned(round3) ?? FParticleEmitterInstance {}).particle_bounding_box_min_z } else { x18 }) }) }) } else { x18 }) }
-                            if v78 != 0u64 {
-                                if v80 {
-                                    heard.call(">FParticleEmitterInstance::GetBoundingBox(${heard.thing(v78)},${"@stack65712;"})")
-                                }
-                            }
-                            if !(round3.to_u32().to_i32().wrapping_add(1i32) < this.emitter_instances_count) { break }
-                            let next_round3 = round3.wrapping_add(1u64)
-                            let next_x15 = v84
-                            let next_x16 = v94
-                            let next_x17 = v88
-                            let next_x18 = v96
-                            let next_x19 = v86
-                            let next_x20 = v90
-                            let next_x21 = v92
-                            round3 = next_round3
-                            x15 = next_x15
-                            x16 = next_x16
-                            x17 = next_x17
-                            x18 = next_x18
-                            x19 = next_x19
-                            x20 = next_x20
-                            x21 = next_x21
-                        }
-                    }
-                } else {
-                    if v3 {
-                        if v4 {
-                            round4 = 0u64
-                            x22 = 0u8
-                            x23 = 0.0f32
-                            x24 = 0.0f32
-                            x25 = 0.0f32
-                            x26 = 0.0f32
-                            x27 = 0.0f32
-                            x28 = 0.0f32
-                            loop {
-                                let v97 = this.emitter_instances_.get_cloned(round4) ?? 0u64
-                                let v98 = v97 == 0u64
-                                let v99 = 0i32 < (this_emitter_instances_each_at.get_cloned(round4) ?? FParticleEmitterInstance {}).active_particles
-                                let v100 = x22 == 0u8
-                                let v101 = (this_emitter_instances_each_at.get_cloned(round4) ?? FParticleEmitterInstance {}).particle_bounding_box_is_valid
-                                let v102 = v101 == 0u8
-                                let v103 = if v98 { x22 } else { (if v99 { (if v100 { (if v102 { x22 } else { v101 }) } else { x22 }) } else { x22 }) }
-                                let v104 = std.f32.to_bits((this_emitter_instances_each_at.get_cloned(round4) ?? FParticleEmitterInstance {}).particle_bounding_box_max_x)
-                                let v105 = if v98 { x26 } else { (if v99 { (if v100 { (if v102 { x26 } else { (this_emitter_instances_each_at.get_cloned(round4) ?? FParticleEmitterInstance {}).particle_bounding_box_max_x }) } else { (if v102 { x26 } else { (if ((this_emitter_instances_each_at.get_cloned(round4) ?? FParticleEmitterInstance {}).particle_bounding_box_max_x <= x26) { x26 } else { (this_emitter_instances_each_at.get_cloned(round4) ?? FParticleEmitterInstance {}).particle_bounding_box_max_x }) }) }) } else { x26 }) }
-                                let v106 = std.f32.to_bits((this_emitter_instances_each_at.get_cloned(round4) ?? FParticleEmitterInstance {}).particle_bounding_box_min_x)
-                                let v107 = if v98 { x24 } else { (if v99 { (if v100 { (if v102 { x24 } else { (this_emitter_instances_each_at.get_cloned(round4) ?? FParticleEmitterInstance {}).particle_bounding_box_min_x }) } else { (if v102 { x24 } else { (if ((this_emitter_instances_each_at.get_cloned(round4) ?? FParticleEmitterInstance {}).particle_bounding_box_min_x < x24) { (this_emitter_instances_each_at.get_cloned(round4) ?? FParticleEmitterInstance {}).particle_bounding_box_min_x } else { x24 }) }) }) } else { x24 }) }
-                                let v108 = std.f32.to_bits((this_emitter_instances_each_at.get_cloned(round4) ?? FParticleEmitterInstance {}).particle_bounding_box_max_y)
-                                let v109 = if v98 { x27 } else { (if v99 { (if v100 { (if v102 { x27 } else { (this_emitter_instances_each_at.get_cloned(round4) ?? FParticleEmitterInstance {}).particle_bounding_box_max_y }) } else { (if v102 { x27 } else { (if ((this_emitter_instances_each_at.get_cloned(round4) ?? FParticleEmitterInstance {}).particle_bounding_box_max_y <= x27) { x27 } else { (this_emitter_instances_each_at.get_cloned(round4) ?? FParticleEmitterInstance {}).particle_bounding_box_max_y }) }) }) } else { x27 }) }
-                                let v110 = std.f32.to_bits((this_emitter_instances_each_at.get_cloned(round4) ?? FParticleEmitterInstance {}).particle_bounding_box_min_y)
-                                let v111 = if v98 { x28 } else { (if v99 { (if v100 { (if v102 { x28 } else { (this_emitter_instances_each_at.get_cloned(round4) ?? FParticleEmitterInstance {}).particle_bounding_box_min_y }) } else { (if v102 { x28 } else { (if ((this_emitter_instances_each_at.get_cloned(round4) ?? FParticleEmitterInstance {}).particle_bounding_box_min_y < x28) { (this_emitter_instances_each_at.get_cloned(round4) ?? FParticleEmitterInstance {}).particle_bounding_box_min_y } else { x28 }) }) }) } else { x28 }) }
-                                let v112 = std.f32.to_bits((this_emitter_instances_each_at.get_cloned(round4) ?? FParticleEmitterInstance {}).particle_bounding_box_max_z)
-                                let v113 = if v98 { x23 } else { (if v99 { (if v100 { (if v102 { x23 } else { (this_emitter_instances_each_at.get_cloned(round4) ?? FParticleEmitterInstance {}).particle_bounding_box_max_z }) } else { (if v102 { x23 } else { (if ((this_emitter_instances_each_at.get_cloned(round4) ?? FParticleEmitterInstance {}).particle_bounding_box_max_z <= x23) { x23 } else { (this_emitter_instances_each_at.get_cloned(round4) ?? FParticleEmitterInstance {}).particle_bounding_box_max_z }) }) }) } else { x23 }) }
-                                let v114 = std.f32.to_bits((this_emitter_instances_each_at.get_cloned(round4) ?? FParticleEmitterInstance {}).particle_bounding_box_min_z)
-                                let v115 = if v98 { x25 } else { (if v99 { (if v100 { (if v102 { x25 } else { (this_emitter_instances_each_at.get_cloned(round4) ?? FParticleEmitterInstance {}).particle_bounding_box_min_z }) } else { (if v102 { x25 } else { (if ((this_emitter_instances_each_at.get_cloned(round4) ?? FParticleEmitterInstance {}).particle_bounding_box_min_z < x25) { (this_emitter_instances_each_at.get_cloned(round4) ?? FParticleEmitterInstance {}).particle_bounding_box_min_z } else { x25 }) }) }) } else { x25 }) }
-                                if v97 != 0u64 {
-                                    if v99 {
-                                        heard.call(">FParticleEmitterInstance::GetBoundingBox(${heard.thing(v97)},${"@stack65712;"})")
-                                    }
-                                }
-                                if !(round4.to_u32().to_i32().wrapping_add(1i32) < this.emitter_instances_count) { break }
-                                let next_round4 = round4.wrapping_add(1u64)
-                                let next_x22 = v103
-                                let next_x23 = v113
-                                let next_x24 = v107
-                                let next_x25 = v115
-                                let next_x26 = v105
-                                let next_x27 = v109
-                                let next_x28 = v111
-                                round4 = next_round4
-                                x22 = next_x22
-                                x23 = next_x23
-                                x24 = next_x24
-                                x25 = next_x25
-                                x26 = next_x26
-                                x27 = next_x27
-                                x28 = next_x28
-                            }
-                        }
-                    }
-                }
-            } else {
-                heard.call(">FBox::TransformBy(${heard.thing(v39)},${"@stack65712;"},${heard.thing(ark_place(16, 0))})")
-                heard.call(">FBox::TransformBy(${heard.thing(v39)},${"@stack65712;"},${"@stack65912;"})")
-            }
-        }
-    }
-    let v116 = this.emitter_instances_.get_cloned(round2) ?? 0u64
-    let v117 = v116 == 0u64
-    let v118 = 0i32 < (this_emitter_instances_each_at.get_cloned(round2) ?? FParticleEmitterInstance {}).active_particles
-    let v119 = x8 == 0u8
-    let v120 = (this_emitter_instances_each_at.get_cloned(round2) ?? FParticleEmitterInstance {}).particle_bounding_box_is_valid
-    let v121 = v120 == 0u8
-    let v122 = if v117 { x8 } else { (if v118 { (if v119 { (if v121 { x8 } else { v120 }) } else { x8 }) } else { x8 }) }
-    let v123 = v122 == 0u8
-    let v124 = std.f32.to_bits((this_emitter_instances_each_at.get_cloned(round2) ?? FParticleEmitterInstance {}).particle_bounding_box_max_x)
-    let v125 = if v117 { x12 } else { (if v118 { (if v119 { (if v121 { x12 } else { (this_emitter_instances_each_at.get_cloned(round2) ?? FParticleEmitterInstance {}).particle_bounding_box_max_x }) } else { (if v121 { x12 } else { (if ((this_emitter_instances_each_at.get_cloned(round2) ?? FParticleEmitterInstance {}).particle_bounding_box_max_x <= x12) { x12 } else { (this_emitter_instances_each_at.get_cloned(round2) ?? FParticleEmitterInstance {}).particle_bounding_box_max_x }) }) }) } else { x12 }) }
-    let v126 = if v4 { (if v123 { arg0.translation_x } else { v125 }) } else { arg0.translation_x }
-    let v127 = std.f32.to_bits((this_emitter_instances_each_at.get_cloned(round2) ?? FParticleEmitterInstance {}).particle_bounding_box_min_x)
-    let v128 = if v117 { x10 } else { (if v118 { (if v119 { (if v121 { x10 } else { (this_emitter_instances_each_at.get_cloned(round2) ?? FParticleEmitterInstance {}).particle_bounding_box_min_x }) } else { (if v121 { x10 } else { (if ((this_emitter_instances_each_at.get_cloned(round2) ?? FParticleEmitterInstance {}).particle_bounding_box_min_x < x10) { (this_emitter_instances_each_at.get_cloned(round2) ?? FParticleEmitterInstance {}).particle_bounding_box_min_x } else { x10 }) }) }) } else { x10 }) }
-    let v129 = if v4 { (if v123 { arg0.translation_x } else { v128 }) } else { arg0.translation_x }
-    let v130 = ((v126 - v129) * 0.5f32) * 0.1f32
-    let v131 = this.emitter_instances_.get_cloned(round1) ?? 0u64
-    let v132 = v131 == 0u64
-    let v133 = 0i32 < (this_emitter_instances_each_at.get_cloned(round1) ?? FParticleEmitterInstance {}).active_particles
-    let v134 = x1 == 0u8
-    let v135 = (this_emitter_instances_each_at.get_cloned(round1) ?? FParticleEmitterInstance {}).particle_bounding_box_is_valid
-    let v136 = v135 == 0u8
-    let v137 = if v132 { x1 } else { (if v133 { (if v134 { (if v136 { x1 } else { v135 }) } else { x1 }) } else { x1 }) }
-    let v138 = v137 == 0u8
-    let v139 = std.f32.to_bits((this_emitter_instances_each_at.get_cloned(round1) ?? FParticleEmitterInstance {}).particle_bounding_box_max_x)
-    let v140 = if v132 { x5 } else { (if v133 { (if v134 { (if v136 { x5 } else { (this_emitter_instances_each_at.get_cloned(round1) ?? FParticleEmitterInstance {}).particle_bounding_box_max_x }) } else { (if v136 { x5 } else { (if ((this_emitter_instances_each_at.get_cloned(round1) ?? FParticleEmitterInstance {}).particle_bounding_box_max_x <= x5) { x5 } else { (this_emitter_instances_each_at.get_cloned(round1) ?? FParticleEmitterInstance {}).particle_bounding_box_max_x }) }) }) } else { x5 }) }
-    let v141 = if v4 { (if v138 { arg0.translation_x } else { v140 }) } else { arg0.translation_x }
-    let v142 = std.f32.to_bits((this_emitter_instances_each_at.get_cloned(round1) ?? FParticleEmitterInstance {}).particle_bounding_box_min_x)
-    let v143 = if v132 { x3 } else { (if v133 { (if v134 { (if v136 { x3 } else { (this_emitter_instances_each_at.get_cloned(round1) ?? FParticleEmitterInstance {}).particle_bounding_box_min_x }) } else { (if v136 { x3 } else { (if ((this_emitter_instances_each_at.get_cloned(round1) ?? FParticleEmitterInstance {}).particle_bounding_box_min_x < x3) { (this_emitter_instances_each_at.get_cloned(round1) ?? FParticleEmitterInstance {}).particle_bounding_box_min_x } else { x3 }) }) }) } else { x3 }) }
-    let v144 = if v4 { (if v138 { arg0.translation_x } else { v143 }) } else { arg0.translation_x }
-    let v145 = ((v141 - v144) * 0.5f32) * 0.1f32
-    let v146 = this.emitter_instances_.get_cloned(round4) ?? 0u64
-    let v147 = v146 == 0u64
-    let v148 = 0i32 < (this_emitter_instances_each_at.get_cloned(round4) ?? FParticleEmitterInstance {}).active_particles
-    let v149 = x22 == 0u8
-    let v150 = (this_emitter_instances_each_at.get_cloned(round4) ?? FParticleEmitterInstance {}).particle_bounding_box_is_valid
-    let v151 = v150 == 0u8
-    let v152 = if v147 { x22 } else { (if v148 { (if v149 { (if v151 { x22 } else { v150 }) } else { x22 }) } else { x22 }) }
-    let v153 = v152 == 0u8
-    let v154 = std.f32.to_bits((this_emitter_instances_each_at.get_cloned(round4) ?? FParticleEmitterInstance {}).particle_bounding_box_max_x)
-    let v155 = if v147 { x26 } else { (if v148 { (if v149 { (if v151 { x26 } else { (this_emitter_instances_each_at.get_cloned(round4) ?? FParticleEmitterInstance {}).particle_bounding_box_max_x }) } else { (if v151 { x26 } else { (if ((this_emitter_instances_each_at.get_cloned(round4) ?? FParticleEmitterInstance {}).particle_bounding_box_max_x <= x26) { x26 } else { (this_emitter_instances_each_at.get_cloned(round4) ?? FParticleEmitterInstance {}).particle_bounding_box_max_x }) }) }) } else { x26 }) }
-    let v156 = if v4 { (if v153 { arg0.translation_x } else { v155 }) } else { arg0.translation_x }
-    let v157 = std.f32.to_bits((this_emitter_instances_each_at.get_cloned(round4) ?? FParticleEmitterInstance {}).particle_bounding_box_min_x)
-    let v158 = if v147 { x24 } else { (if v148 { (if v149 { (if v151 { x24 } else { (this_emitter_instances_each_at.get_cloned(round4) ?? FParticleEmitterInstance {}).particle_bounding_box_min_x }) } else { (if v151 { x24 } else { (if ((this_emitter_instances_each_at.get_cloned(round4) ?? FParticleEmitterInstance {}).particle_bounding_box_min_x < x24) { (this_emitter_instances_each_at.get_cloned(round4) ?? FParticleEmitterInstance {}).particle_bounding_box_min_x } else { x24 }) }) }) } else { x24 }) }
-    let v159 = if v4 { (if v153 { arg0.translation_x } else { v158 }) } else { arg0.translation_x }
-    let v160 = ((v156 - v159) * 0.5f32) * 0.1f32
-    let v161 = this.emitter_instances_.get_cloned(round3) ?? 0u64
-    let v162 = v161 == 0u64
-    let v163 = 0i32 < (this_emitter_instances_each_at.get_cloned(round3) ?? FParticleEmitterInstance {}).active_particles
-    let v164 = x15 == 0u8
-    let v165 = (this_emitter_instances_each_at.get_cloned(round3) ?? FParticleEmitterInstance {}).particle_bounding_box_is_valid
-    let v166 = v165 == 0u8
-    let v167 = if v162 { x15 } else { (if v163 { (if v164 { (if v166 { x15 } else { v165 }) } else { x15 }) } else { x15 }) }
-    let v168 = v167 == 0u8
-    let v169 = std.f32.to_bits((this_emitter_instances_each_at.get_cloned(round3) ?? FParticleEmitterInstance {}).particle_bounding_box_max_x)
-    let v170 = if v162 { x19 } else { (if v163 { (if v164 { (if v166 { x19 } else { (this_emitter_instances_each_at.get_cloned(round3) ?? FParticleEmitterInstance {}).particle_bounding_box_max_x }) } else { (if v166 { x19 } else { (if ((this_emitter_instances_each_at.get_cloned(round3) ?? FParticleEmitterInstance {}).particle_bounding_box_max_x <= x19) { x19 } else { (this_emitter_instances_each_at.get_cloned(round3) ?? FParticleEmitterInstance {}).particle_bounding_box_max_x }) }) }) } else { x19 }) }
-    let v171 = if v4 { (if v168 { arg0.translation_x } else { v170 }) } else { arg0.translation_x }
-    let v172 = std.f32.to_bits((this_emitter_instances_each_at.get_cloned(round3) ?? FParticleEmitterInstance {}).particle_bounding_box_min_x)
-    let v173 = if v162 { x17 } else { (if v163 { (if v164 { (if v166 { x17 } else { (this_emitter_instances_each_at.get_cloned(round3) ?? FParticleEmitterInstance {}).particle_bounding_box_min_x }) } else { (if v166 { x17 } else { (if ((this_emitter_instances_each_at.get_cloned(round3) ?? FParticleEmitterInstance {}).particle_bounding_box_min_x < x17) { (this_emitter_instances_each_at.get_cloned(round3) ?? FParticleEmitterInstance {}).particle_bounding_box_min_x } else { x17 }) }) }) } else { x17 }) }
-    let v174 = if v4 { (if v168 { arg0.translation_x } else { v173 }) } else { arg0.translation_x }
-    let v175 = ((v171 - v174) * 0.5f32) * 0.1f32
-    let v176 = if v1 { (-393216.0f32) } else { (if v2 { (if this.b_forced_in_active { (if v3 { (v129 - v130) } else { this.cached_bounding_box_min_x }) } else { (v144 - v145) }) } else { (if this_template.b_use_fixed_relative_bounding_box { (if v5 { 0.0f32 } else { (v24 - v20) }) } else { (if this.b_forced_in_active { (if v3 { (v159 - v160) } else { this.cached_bounding_box_min_x }) } else { (v174 - v175) }) }) }) }
-    let v177 = ((if v1 { 393216.0f32 } else { (if v2 { (if this.b_forced_in_active { (if v3 { (v126 + v130) } else { this.cached_bounding_box_max_x }) } else { (v141 + v145) }) } else { (if this_template.b_use_fixed_relative_bounding_box { (if v5 { 0.0f32 } else { (v20 + v24) }) } else { (if this.b_forced_in_active { (if v3 { (v156 + v160) } else { this.cached_bounding_box_max_x }) } else { (v171 + v175) }) }) }) }) - v176) * 0.5f32
-    let v178 = std.f32.to_bits((this_emitter_instances_each_at.get_cloned(round2) ?? FParticleEmitterInstance {}).particle_bounding_box_max_y)
-    let v179 = if v117 { x13 } else { (if v118 { (if v119 { (if v121 { x13 } else { (this_emitter_instances_each_at.get_cloned(round2) ?? FParticleEmitterInstance {}).particle_bounding_box_max_y }) } else { (if v121 { x13 } else { (if ((this_emitter_instances_each_at.get_cloned(round2) ?? FParticleEmitterInstance {}).particle_bounding_box_max_y <= x13) { x13 } else { (this_emitter_instances_each_at.get_cloned(round2) ?? FParticleEmitterInstance {}).particle_bounding_box_max_y }) }) }) } else { x13 }) }
-    let v180 = if v4 { (if v123 { arg0.translation_y } else { v179 }) } else { arg0.translation_y }
-    let v181 = std.f32.to_bits((this_emitter_instances_each_at.get_cloned(round2) ?? FParticleEmitterInstance {}).particle_bounding_box_min_y)
-    let v182 = if v117 { x14 } else { (if v118 { (if v119 { (if v121 { x14 } else { (this_emitter_instances_each_at.get_cloned(round2) ?? FParticleEmitterInstance {}).particle_bounding_box_min_y }) } else { (if v121 { x14 } else { (if ((this_emitter_instances_each_at.get_cloned(round2) ?? FParticleEmitterInstance {}).particle_bounding_box_min_y < x14) { (this_emitter_instances_each_at.get_cloned(round2) ?? FParticleEmitterInstance {}).particle_bounding_box_min_y } else { x14 }) }) }) } else { x14 }) }
-    let v183 = if v4 { (if v123 { arg0.translation_y } else { v182 }) } else { arg0.translation_y }
-    let v184 = ((v180 - v183) * 0.5f32) * 0.1f32
-    let v185 = std.f32.to_bits((this_emitter_instances_each_at.get_cloned(round1) ?? FParticleEmitterInstance {}).particle_bounding_box_max_y)
-    let v186 = if v132 { x6 } else { (if v133 { (if v134 { (if v136 { x6 } else { (this_emitter_instances_each_at.get_cloned(round1) ?? FParticleEmitterInstance {}).particle_bounding_box_max_y }) } else { (if v136 { x6 } else { (if ((this_emitter_instances_each_at.get_cloned(round1) ?? FParticleEmitterInstance {}).particle_bounding_box_max_y <= x6) { x6 } else { (this_emitter_instances_each_at.get_cloned(round1) ?? FParticleEmitterInstance {}).particle_bounding_box_max_y }) }) }) } else { x6 }) }
-    let v187 = if v4 { (if v138 { arg0.translation_y } else { v186 }) } else { arg0.translation_y }
-    let v188 = std.f32.to_bits((this_emitter_instances_each_at.get_cloned(round1) ?? FParticleEmitterInstance {}).particle_bounding_box_min_y)
-    let v189 = if v132 { x7 } else { (if v133 { (if v134 { (if v136 { x7 } else { (this_emitter_instances_each_at.get_cloned(round1) ?? FParticleEmitterInstance {}).particle_bounding_box_min_y }) } else { (if v136 { x7 } else { (if ((this_emitter_instances_each_at.get_cloned(round1) ?? FParticleEmitterInstance {}).particle_bounding_box_min_y < x7) { (this_emitter_instances_each_at.get_cloned(round1) ?? FParticleEmitterInstance {}).particle_bounding_box_min_y } else { x7 }) }) }) } else { x7 }) }
-    let v190 = if v4 { (if v138 { arg0.translation_y } else { v189 }) } else { arg0.translation_y }
-    let v191 = ((v187 - v190) * 0.5f32) * 0.1f32
-    let v192 = std.f32.to_bits((this_emitter_instances_each_at.get_cloned(round4) ?? FParticleEmitterInstance {}).particle_bounding_box_max_y)
-    let v193 = if v147 { x27 } else { (if v148 { (if v149 { (if v151 { x27 } else { (this_emitter_instances_each_at.get_cloned(round4) ?? FParticleEmitterInstance {}).particle_bounding_box_max_y }) } else { (if v151 { x27 } else { (if ((this_emitter_instances_each_at.get_cloned(round4) ?? FParticleEmitterInstance {}).particle_bounding_box_max_y <= x27) { x27 } else { (this_emitter_instances_each_at.get_cloned(round4) ?? FParticleEmitterInstance {}).particle_bounding_box_max_y }) }) }) } else { x27 }) }
-    let v194 = if v4 { (if v153 { arg0.translation_y } else { v193 }) } else { arg0.translation_y }
-    let v195 = std.f32.to_bits((this_emitter_instances_each_at.get_cloned(round4) ?? FParticleEmitterInstance {}).particle_bounding_box_min_y)
-    let v196 = if v147 { x28 } else { (if v148 { (if v149 { (if v151 { x28 } else { (this_emitter_instances_each_at.get_cloned(round4) ?? FParticleEmitterInstance {}).particle_bounding_box_min_y }) } else { (if v151 { x28 } else { (if ((this_emitter_instances_each_at.get_cloned(round4) ?? FParticleEmitterInstance {}).particle_bounding_box_min_y < x28) { (this_emitter_instances_each_at.get_cloned(round4) ?? FParticleEmitterInstance {}).particle_bounding_box_min_y } else { x28 }) }) }) } else { x28 }) }
-    let v197 = if v4 { (if v153 { arg0.translation_y } else { v196 }) } else { arg0.translation_y }
-    let v198 = ((v194 - v197) * 0.5f32) * 0.1f32
-    let v199 = std.f32.to_bits((this_emitter_instances_each_at.get_cloned(round3) ?? FParticleEmitterInstance {}).particle_bounding_box_max_y)
-    let v200 = if v162 { x20 } else { (if v163 { (if v164 { (if v166 { x20 } else { (this_emitter_instances_each_at.get_cloned(round3) ?? FParticleEmitterInstance {}).particle_bounding_box_max_y }) } else { (if v166 { x20 } else { (if ((this_emitter_instances_each_at.get_cloned(round3) ?? FParticleEmitterInstance {}).particle_bounding_box_max_y <= x20) { x20 } else { (this_emitter_instances_each_at.get_cloned(round3) ?? FParticleEmitterInstance {}).particle_bounding_box_max_y }) }) }) } else { x20 }) }
-    let v201 = if v4 { (if v168 { arg0.translation_y } else { v200 }) } else { arg0.translation_y }
-    let v202 = std.f32.to_bits((this_emitter_instances_each_at.get_cloned(round3) ?? FParticleEmitterInstance {}).particle_bounding_box_min_y)
-    let v203 = if v162 { x21 } else { (if v163 { (if v164 { (if v166 { x21 } else { (this_emitter_instances_each_at.get_cloned(round3) ?? FParticleEmitterInstance {}).particle_bounding_box_min_y }) } else { (if v166 { x21 } else { (if ((this_emitter_instances_each_at.get_cloned(round3) ?? FParticleEmitterInstance {}).particle_bounding_box_min_y < x21) { (this_emitter_instances_each_at.get_cloned(round3) ?? FParticleEmitterInstance {}).particle_bounding_box_min_y } else { x21 }) }) }) } else { x21 }) }
-    let v204 = if v4 { (if v168 { arg0.translation_y } else { v203 }) } else { arg0.translation_y }
-    let v205 = ((v201 - v204) * 0.5f32) * 0.1f32
-    let v206 = if v1 { (-393216.0f32) } else { (if v2 { (if this.b_forced_in_active { (if v3 { (v183 - v184) } else { this.cached_bounding_box_min_y }) } else { (v190 - v191) }) } else { (if this_template.b_use_fixed_relative_bounding_box { (if v5 { 0.0f32 } else { (v33 - v32) }) } else { (if this.b_forced_in_active { (if v3 { (v197 - v198) } else { this.cached_bounding_box_min_y }) } else { (v204 - v205) }) }) }) }
-    let v207 = ((if v1 { 393216.0f32 } else { (if v2 { (if this.b_forced_in_active { (if v3 { (v180 + v184) } else { this.cached_bounding_box_max_y }) } else { (v187 + v191) }) } else { (if this_template.b_use_fixed_relative_bounding_box { (if v5 { 0.0f32 } else { (v32 + v33) }) } else { (if this.b_forced_in_active { (if v3 { (v194 + v198) } else { this.cached_bounding_box_max_y }) } else { (v201 + v205) }) }) }) }) - v206) * 0.5f32
-    let v208 = std.f32.to_bits((this_emitter_instances_each_at.get_cloned(round2) ?? FParticleEmitterInstance {}).particle_bounding_box_max_z)
-    let v209 = if v117 { x9 } else { (if v118 { (if v119 { (if v121 { x9 } else { (this_emitter_instances_each_at.get_cloned(round2) ?? FParticleEmitterInstance {}).particle_bounding_box_max_z }) } else { (if v121 { x9 } else { (if ((this_emitter_instances_each_at.get_cloned(round2) ?? FParticleEmitterInstance {}).particle_bounding_box_max_z <= x9) { x9 } else { (this_emitter_instances_each_at.get_cloned(round2) ?? FParticleEmitterInstance {}).particle_bounding_box_max_z }) }) }) } else { x9 }) }
-    let v210 = if v4 { (if v123 { arg0.translation_z } else { v209 }) } else { arg0.translation_z }
-    let v211 = std.f32.to_bits((this_emitter_instances_each_at.get_cloned(round2) ?? FParticleEmitterInstance {}).particle_bounding_box_min_z)
-    let v212 = if v117 { x11 } else { (if v118 { (if v119 { (if v121 { x11 } else { (this_emitter_instances_each_at.get_cloned(round2) ?? FParticleEmitterInstance {}).particle_bounding_box_min_z }) } else { (if v121 { x11 } else { (if ((this_emitter_instances_each_at.get_cloned(round2) ?? FParticleEmitterInstance {}).particle_bounding_box_min_z < x11) { (this_emitter_instances_each_at.get_cloned(round2) ?? FParticleEmitterInstance {}).particle_bounding_box_min_z } else { x11 }) }) }) } else { x11 }) }
-    let v213 = if v4 { (if v123 { arg0.translation_z } else { v212 }) } else { arg0.translation_z }
-    let v214 = ((v210 - v213) * 0.5f32) * 0.1f32
-    let v215 = std.f32.to_bits((this_emitter_instances_each_at.get_cloned(round1) ?? FParticleEmitterInstance {}).particle_bounding_box_max_z)
-    let v216 = if v132 { x2 } else { (if v133 { (if v134 { (if v136 { x2 } else { (this_emitter_instances_each_at.get_cloned(round1) ?? FParticleEmitterInstance {}).particle_bounding_box_max_z }) } else { (if v136 { x2 } else { (if ((this_emitter_instances_each_at.get_cloned(round1) ?? FParticleEmitterInstance {}).particle_bounding_box_max_z <= x2) { x2 } else { (this_emitter_instances_each_at.get_cloned(round1) ?? FParticleEmitterInstance {}).particle_bounding_box_max_z }) }) }) } else { x2 }) }
-    let v217 = if v4 { (if v138 { arg0.translation_z } else { v216 }) } else { arg0.translation_z }
-    let v218 = std.f32.to_bits((this_emitter_instances_each_at.get_cloned(round1) ?? FParticleEmitterInstance {}).particle_bounding_box_min_z)
-    let v219 = if v132 { x4 } else { (if v133 { (if v134 { (if v136 { x4 } else { (this_emitter_instances_each_at.get_cloned(round1) ?? FParticleEmitterInstance {}).particle_bounding_box_min_z }) } else { (if v136 { x4 } else { (if ((this_emitter_instances_each_at.get_cloned(round1) ?? FParticleEmitterInstance {}).particle_bounding_box_min_z < x4) { (this_emitter_instances_each_at.get_cloned(round1) ?? FParticleEmitterInstance {}).particle_bounding_box_min_z } else { x4 }) }) }) } else { x4 }) }
-    let v220 = if v4 { (if v138 { arg0.translation_z } else { v219 }) } else { arg0.translation_z }
-    let v221 = ((v217 - v220) * 0.5f32) * 0.1f32
-    let v222 = std.f32.to_bits((this_emitter_instances_each_at.get_cloned(round4) ?? FParticleEmitterInstance {}).particle_bounding_box_max_z)
-    let v223 = if v147 { x23 } else { (if v148 { (if v149 { (if v151 { x23 } else { (this_emitter_instances_each_at.get_cloned(round4) ?? FParticleEmitterInstance {}).particle_bounding_box_max_z }) } else { (if v151 { x23 } else { (if ((this_emitter_instances_each_at.get_cloned(round4) ?? FParticleEmitterInstance {}).particle_bounding_box_max_z <= x23) { x23 } else { (this_emitter_instances_each_at.get_cloned(round4) ?? FParticleEmitterInstance {}).particle_bounding_box_max_z }) }) }) } else { x23 }) }
-    let v224 = if v4 { (if v153 { arg0.translation_z } else { v223 }) } else { arg0.translation_z }
-    let v225 = std.f32.to_bits((this_emitter_instances_each_at.get_cloned(round4) ?? FParticleEmitterInstance {}).particle_bounding_box_min_z)
-    let v226 = if v147 { x25 } else { (if v148 { (if v149 { (if v151 { x25 } else { (this_emitter_instances_each_at.get_cloned(round4) ?? FParticleEmitterInstance {}).particle_bounding_box_min_z }) } else { (if v151 { x25 } else { (if ((this_emitter_instances_each_at.get_cloned(round4) ?? FParticleEmitterInstance {}).particle_bounding_box_min_z < x25) { (this_emitter_instances_each_at.get_cloned(round4) ?? FParticleEmitterInstance {}).particle_bounding_box_min_z } else { x25 }) }) }) } else { x25 }) }
-    let v227 = if v4 { (if v153 { arg0.translation_z } else { v226 }) } else { arg0.translation_z }
-    let v228 = ((v224 - v227) * 0.5f32) * 0.1f32
-    let v229 = std.f32.to_bits((this_emitter_instances_each_at.get_cloned(round3) ?? FParticleEmitterInstance {}).particle_bounding_box_max_z)
-    let v230 = if v162 { x16 } else { (if v163 { (if v164 { (if v166 { x16 } else { (this_emitter_instances_each_at.get_cloned(round3) ?? FParticleEmitterInstance {}).particle_bounding_box_max_z }) } else { (if v166 { x16 } else { (if ((this_emitter_instances_each_at.get_cloned(round3) ?? FParticleEmitterInstance {}).particle_bounding_box_max_z <= x16) { x16 } else { (this_emitter_instances_each_at.get_cloned(round3) ?? FParticleEmitterInstance {}).particle_bounding_box_max_z }) }) }) } else { x16 }) }
-    let v231 = if v4 { (if v168 { arg0.translation_z } else { v230 }) } else { arg0.translation_z }
-    let v232 = std.f32.to_bits((this_emitter_instances_each_at.get_cloned(round3) ?? FParticleEmitterInstance {}).particle_bounding_box_min_z)
-    let v233 = if v162 { x18 } else { (if v163 { (if v164 { (if v166 { x18 } else { (this_emitter_instances_each_at.get_cloned(round3) ?? FParticleEmitterInstance {}).particle_bounding_box_min_z }) } else { (if v166 { x18 } else { (if ((this_emitter_instances_each_at.get_cloned(round3) ?? FParticleEmitterInstance {}).particle_bounding_box_min_z < x18) { (this_emitter_instances_each_at.get_cloned(round3) ?? FParticleEmitterInstance {}).particle_bounding_box_min_z } else { x18 }) }) }) } else { x18 }) }
-    let v234 = if v4 { (if v168 { arg0.translation_z } else { v233 }) } else { arg0.translation_z }
-    let v235 = ((v231 - v234) * 0.5f32) * 0.1f32
-    let v236 = if v1 { (-393216.0f32) } else { (if v2 { (if this.b_forced_in_active { (if v3 { (v213 - v214) } else { this.cached_bounding_box_min_z }) } else { (v220 - v221) }) } else { (if this_template.b_use_fixed_relative_bounding_box { (if v5 { 0.0f32 } else { (v38 - v37) }) } else { (if this.b_forced_in_active { (if v3 { (v227 - v228) } else { this.cached_bounding_box_min_z }) } else { (v234 - v235) }) }) }) }
-    let v237 = ((if v1 { 393216.0f32 } else { (if v2 { (if this.b_forced_in_active { (if v3 { (v210 + v214) } else { this.cached_bounding_box_max_z }) } else { (v217 + v221) }) } else { (if this_template.b_use_fixed_relative_bounding_box { (if v5 { 0.0f32 } else { (v37 + v38) }) } else { (if this.b_forced_in_active { (if v3 { (v224 + v228) } else { this.cached_bounding_box_max_z }) } else { (v231 + v235) }) }) }) }) - v236) * 0.5f32
-    FBoxSphereBounds { origin_x: (v176 + v177), origin_y: (v206 + v207), origin_z: (v236 + v237), box_extent_x: v177, box_extent_y: v207, box_extent_z: v237, sphere_radius: std.f32.sqrt((((v177 * v177) + (v207 * v207)) + (v237 * v237))) }
-}
-
-/// @derived ShooterGame.exe UParticleSystemComponent::FindReplayClipForIDNumber
-pub fn UParticleSystemComponent.find_replay_clip_for_id_number(this: UParticleSystemComponent, arg0: i32, this_replay_clips_each_at: Vec<UParticleSystemReplay>, mut heard: Heard) -> u64 {
-    let round1: u64 = 0
-    let way1: u8 = 0
-    let v1 = 0i32 < this.replay_clips_count
-    if v1 {
-        round1 = 0u64
-        loop {
-            let v2 = this.replay_clips.get_cloned(round1) ?? 0u64
-            let v3 = v2 == 0u64
-            let v4 = (this_replay_clips_each_at.get_cloned(round1) ?? UParticleSystemReplay {}).clip_id_number == arg0
-            way1 = if if v3 { !(round1.to_u32().to_i32().wrapping_add(1i32) < this.replay_clips_count) } else { (((this_replay_clips_each_at.get_cloned(round1) ?? UParticleSystemReplay {}).clip_id_number != arg0) && !(round1.to_u32().to_i32().wrapping_add(1i32) < this.replay_clips_count)) } { 1u8 } else if (v2 != 0u64) && v4 { 2u8 } else { 0u8 }
-            if way1 != 0u8 { break }
-            round1 = round1.wrapping_add(1u64)
-        }
-    }
-    let v5 = this.replay_clips.get_cloned(round1) ?? 0u64
-    (if v1 { (if (way1 == 1u8) { 0u64 } else { v5 }) } else { 0u64 })
-}
-
-/// @derived ShooterGame.exe UParticleSystemComponent::GetActorParameter
-pub fn UParticleSystemComponent.get_actor_parameter(this: UParticleSystemComponent, arg0: u64, mut arg1: u64, mut heard: Heard) -> bool {
-    let was_arg1 = arg1
-    let round1: u64 = 0
-    let way1: u8 = 0
-    let round2: u64 = 0
-    let way2: u8 = 0
-    let v1 = arg0.to_u32() == 0u32
-    let v2 = (arg0 >> 32u64).to_u32() == 0u32
-    let v3 = 0i32 < this.instance_parameters_count
-    if arg0.to_u32() != 0u32 {
-        if v3 {
-            round1 = 0u64
-            loop {
-                let v4 = (this.instance_parameters_.get_cloned(round1) ?? FParticleSysParam {}).name
-                let v5 = v4.to_u32() == arg0.to_u32()
-                let v6 = (v4 >> 32u64).to_u32() == (arg0 >> 32u64).to_u32()
-                let v7 = (this.instance_parameters_.get_cloned(round1) ?? FParticleSysParam {}).param_type == 6u8
-                way1 = if if v5 { (if v6 { (((this.instance_parameters_.get_cloned(round1) ?? FParticleSysParam {}).param_type != 6u8) && !(round1.to_u32().to_i32().wrapping_add(1i32) < this.instance_parameters_count)) } else { !(round1.to_u32().to_i32().wrapping_add(1i32) < this.instance_parameters_count) }) } else { !(round1.to_u32().to_i32().wrapping_add(1i32) < this.instance_parameters_count) } { 1u8 } else if v5 && (v6 && v7) { 2u8 } else { 0u8 }
-                if way1 != 0u8 { break }
-                round1 = round1.wrapping_add(1u64)
-            }
-        }
-    } else {
-        if (arg0 >> 32u64).to_u32() != 0u32 {
-            if v3 {
-                round2 = 0u64
-                loop {
-                    let v8 = (this.instance_parameters_.get_cloned(round2) ?? FParticleSysParam {}).name
-                    let v9 = v8.to_u32() == arg0.to_u32()
-                    let v10 = (v8 >> 32u64).to_u32() == (arg0 >> 32u64).to_u32()
-                    let v11 = (this.instance_parameters_.get_cloned(round2) ?? FParticleSysParam {}).param_type == 6u8
-                    way2 = if if v9 { (if v10 { (((this.instance_parameters_.get_cloned(round2) ?? FParticleSysParam {}).param_type != 6u8) && !(round2.to_u32().to_i32().wrapping_add(1i32) < this.instance_parameters_count)) } else { !(round2.to_u32().to_i32().wrapping_add(1i32) < this.instance_parameters_count) }) } else { !(round2.to_u32().to_i32().wrapping_add(1i32) < this.instance_parameters_count) } { 1u8 } else if v9 && (v10 && v11) { 2u8 } else { 0u8 }
-                    if way2 != 0u8 { break }
-                    round2 = round2.wrapping_add(1u64)
-                }
-            }
-        }
-    }
-    let v12 = way2 == 1u8
-    let v13 = way1 == 1u8
-    if v1 {
-        if (arg0 >> 32u64).to_u32() != 0u32 {
-            if v3 {
-                if way2 != 1u8 {
-                    arg1 = (this.instance_parameters_.get_cloned(round2) ?? FParticleSysParam {}).actor
-                }
-            }
-        }
-    } else {
-        if v3 {
-            if way1 != 1u8 {
-                arg1 = (this.instance_parameters_.get_cloned(round1) ?? FParticleSysParam {}).actor
-            }
-        }
-    }
-    ((if v1 { (if v2 { (arg0 >> 32u64).to_u8() } else { (if v3 { (if v12 { 0u8 } else { 1u8 }) } else { 0u8 }) }) } else { (if v3 { (if v13 { 0u8 } else { 1u8 }) } else { 0u8 }) }) != 0u8)
-}
-
 /// @derived ShooterGame.exe UParticleSystemComponent::GetLODLevel
 pub fn UParticleSystemComponent.get_lod_level(this: UParticleSystemComponent) -> i32 {
     this.lod_level
-}
-
-/// @derived ShooterGame.exe UParticleSystemComponent::GetMaterialParameter
-pub fn UParticleSystemComponent.get_material_parameter(this: UParticleSystemComponent, arg0: u64, mut arg1: u64, mut heard: Heard) -> bool {
-    let was_arg1 = arg1
-    let round1: u64 = 0
-    let way1: u8 = 0
-    let round2: u64 = 0
-    let way2: u8 = 0
-    let v1 = arg0.to_u32() == 0u32
-    let v2 = (arg0 >> 32u64).to_u32() == 0u32
-    let v3 = 0i32 < this.instance_parameters_count
-    if arg0.to_u32() != 0u32 {
-        if v3 {
-            round1 = 0u64
-            loop {
-                let v4 = (this.instance_parameters_.get_cloned(round1) ?? FParticleSysParam {}).name
-                let v5 = v4.to_u32() == arg0.to_u32()
-                let v6 = (v4 >> 32u64).to_u32() == (arg0 >> 32u64).to_u32()
-                let v7 = (this.instance_parameters_.get_cloned(round1) ?? FParticleSysParam {}).param_type == 7u8
-                way1 = if if v5 { (if v6 { (((this.instance_parameters_.get_cloned(round1) ?? FParticleSysParam {}).param_type != 7u8) && !(round1.to_u32().to_i32().wrapping_add(1i32) < this.instance_parameters_count)) } else { !(round1.to_u32().to_i32().wrapping_add(1i32) < this.instance_parameters_count) }) } else { !(round1.to_u32().to_i32().wrapping_add(1i32) < this.instance_parameters_count) } { 1u8 } else if v5 && (v6 && v7) { 2u8 } else { 0u8 }
-                if way1 != 0u8 { break }
-                round1 = round1.wrapping_add(1u64)
-            }
-        }
-    } else {
-        if (arg0 >> 32u64).to_u32() != 0u32 {
-            if v3 {
-                round2 = 0u64
-                loop {
-                    let v8 = (this.instance_parameters_.get_cloned(round2) ?? FParticleSysParam {}).name
-                    let v9 = v8.to_u32() == arg0.to_u32()
-                    let v10 = (v8 >> 32u64).to_u32() == (arg0 >> 32u64).to_u32()
-                    let v11 = (this.instance_parameters_.get_cloned(round2) ?? FParticleSysParam {}).param_type == 7u8
-                    way2 = if if v9 { (if v10 { (((this.instance_parameters_.get_cloned(round2) ?? FParticleSysParam {}).param_type != 7u8) && !(round2.to_u32().to_i32().wrapping_add(1i32) < this.instance_parameters_count)) } else { !(round2.to_u32().to_i32().wrapping_add(1i32) < this.instance_parameters_count) }) } else { !(round2.to_u32().to_i32().wrapping_add(1i32) < this.instance_parameters_count) } { 1u8 } else if v9 && (v10 && v11) { 2u8 } else { 0u8 }
-                    if way2 != 0u8 { break }
-                    round2 = round2.wrapping_add(1u64)
-                }
-            }
-        }
-    }
-    let v12 = way2 == 1u8
-    let v13 = way1 == 1u8
-    if v1 {
-        if (arg0 >> 32u64).to_u32() != 0u32 {
-            if v3 {
-                if way2 != 1u8 {
-                    arg1 = (this.instance_parameters_.get_cloned(round2) ?? FParticleSysParam {}).material
-                }
-            }
-        }
-    } else {
-        if v3 {
-            if way1 != 1u8 {
-                arg1 = (this.instance_parameters_.get_cloned(round1) ?? FParticleSysParam {}).material
-            }
-        }
-    }
-    ((if v1 { (if v2 { (arg0 >> 32u64).to_u8() } else { (if v3 { (if v12 { 0u8 } else { 1u8 }) } else { 0u8 }) }) } else { (if v3 { (if v13 { 0u8 } else { 1u8 }) } else { 0u8 }) }) != 0u8)
 }
 
 /// @derived ShooterGame.exe UParticleSystemComponent::GetNumMaterials
@@ -2916,36 +1836,36 @@ pub fn UParticleSystemComponent.get_num_materials(this: UParticleSystemComponent
 /// @derived ShooterGame.exe UParticleSystemComponent::GetOwnedTrailEmitters
 /// Holds where a `FParticleEmitterInstance` is taken to be of that class itself: one of a class made from it may do something else.
 pub fn UParticleSystemComponent.get_owned_trail_emitters(this: UParticleSystemComponent, arg0: TArray_FParticleAnimTrailEmitterInstance_TSizedDefaultAllocator_32, arg1: u64, arg2: bool, mut heard: Heard) {
-    let round1: u64 = 0
-    round1 = 0u64
+    let x1: u32 = 0
+    x1 = 0u32
     loop {
-        let v1 = round1.to_u32().to_i32() == this.emitter_instances_count
-        let v2 = this.emitter_instances_.get_cloned(round1.to_u32().to_i32().to_i64().to_u64()) ?? 0u64
-        if round1.to_u32().to_i32() != this.emitter_instances_count {
+        let v1 = x1.to_i32() == this.emitter_instances_count
+        let v2 = this.emitter_instances.get_cloned(x1.to_i32().to_i64().to_u64()) ?? 0u64
+        if x1.to_i32() != this.emitter_instances_count {
             if v2 != 0u64 {
                 heard.call(">FParticleEmitterInstance::IsTrailEmitter(${heard.thing(v2)})")
             }
         }
         if v1 { break }
-        round1 = round1.wrapping_add(1u64)
+        x1 = x1.wrapping_add(1u32)
     }
 }
 
 /// @derived ShooterGame.exe UParticleSystemComponent::SetTrailSourceData
 /// Holds where a `FParticleEmitterInstance` is taken to be of that class itself: one of a class made from it may do something else.
 pub fn UParticleSystemComponent.set_trail_source_data(this: UParticleSystemComponent, arg0: u64, arg1: u64, arg2: u32, arg3: f32, mut heard: Heard) {
-    let round1: u64 = 0
-    round1 = 0u64
+    let x1: u32 = 0
+    x1 = 0u32
     loop {
-        let v1 = round1.to_u32().to_i32() == this.emitter_instances_count
-        let v2 = this.emitter_instances_.get_cloned(round1.to_u32().to_i32().to_i64().to_u64()) ?? 0u64
-        if round1.to_u32().to_i32() != this.emitter_instances_count {
+        let v1 = x1.to_i32() == this.emitter_instances_count
+        let v2 = this.emitter_instances.get_cloned(x1.to_i32().to_i64().to_u64()) ?? 0u64
+        if x1.to_i32() != this.emitter_instances_count {
             if v2 != 0u64 {
                 heard.call(">FParticleEmitterInstance::SetTrailSourceData(${heard.thing(v2)},${heard.name(arg0)},${heard.name(arg1)},${"${arg2}"},${heard.f32(arg3)})")
             }
         }
         if v1 { break }
-        round1 = round1.wrapping_add(1u64)
+        x1 = x1.wrapping_add(1u32)
     }
 }
 

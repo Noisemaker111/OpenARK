@@ -222,6 +222,14 @@ priv fn screen_tied_1(function: str, mut f: Frame) -> bool {
             f.put(["this.ConstrainedViewRect.Max.Y"], "${this.constrained_view_rect_max_y}")
             f.give("-")
         }
+        "FTribeWar::IsValidWar" => {
+            let this = FTribeWar { start_day_number: f.number(["this.StartDayNumber"]).to_i32(), end_day_number: f.number(["this.EndDayNumber"]).to_i32(), start_day_time: f.f32(["this.StartDayTime"]), end_day_time: f.f32(["this.EndDayTime"]), b_is_approved: f.bool(["this.bIsApproved"]) }
+            let arg0 = f.thing(["arg0"])
+            let arg0_at = UWorld { game_state: f.thing(["arg0*.GameState"]) }
+            let arg0_at_game_state = AShooterGameState { day_number: f.number(["arg0*.GameState.DayNumber"]).to_i32(), day_time: f.f32(["arg0*.GameState.DayTime"]) }
+            let given = FTribeWar.is_valid_war(this, arg0, arg0_at, arg0_at_game_state, mut f.heard)
+            f.give(if given { "T" } else { "F" })
+        }
         "SConstraintCanvas::GetCachedGeometry" => {
             let this = SConstraintCanvas { cached_geometry_size_x: f.f32(["this.CachedGeometry.Size.X"]), cached_geometry_size_y: f.f32(["this.CachedGeometry.Size.Y"]), cached_geometry_scale: f.f32(["this.CachedGeometry.Scale"]), cached_geometry_absolute_position_x: f.f32(["this.CachedGeometry.AbsolutePosition.X"]), cached_geometry_absolute_position_y: f.f32(["this.CachedGeometry.AbsolutePosition.Y"]), cached_geometry_position_x: f.f32(["this.CachedGeometry.Position.X"]), cached_geometry_position_y: f.f32(["this.CachedGeometry.Position.Y"]), cached_geometry_accumulated_render_transform_m_m_0: f.f32(["this.CachedGeometry.AccumulatedRenderTransform.M.M.0"]), cached_geometry_accumulated_render_transform_m_m_1: f.f32(["this.CachedGeometry.AccumulatedRenderTransform.M.M.1"]), cached_geometry_accumulated_render_transform_m_m_2: f.f32(["this.CachedGeometry.AccumulatedRenderTransform.M.M.2"]), cached_geometry_accumulated_render_transform_m_m_3: f.f32(["this.CachedGeometry.AccumulatedRenderTransform.M.M.3"]), cached_geometry_accumulated_render_transform_trans_x: f.f32(["this.CachedGeometry.AccumulatedRenderTransform.Trans.X"]), cached_geometry_accumulated_render_transform_trans_y: f.f32(["this.CachedGeometry.AccumulatedRenderTransform.Trans.Y"]) }
             let given = SConstraintCanvas.get_cached_geometry(this)
@@ -433,11 +441,6 @@ priv fn screen_tied_1(function: str, mut f: Frame) -> bool {
             let given = UInventoryPanelWidget.get_parent_primal_ui(this)
             f.give(f.heard.thing(given))
         }
-        "UInventoryPanelWidget::GetSearchTextBox" => {
-            let this = UInventoryPanelWidget { search_text_box: f.thing(["this.SearchTextBox"]) }
-            let given = UInventoryPanelWidget.get_search_text_box(this)
-            f.give(f.heard.thing(given))
-        }
         _ => return false
     }
     true
@@ -445,6 +448,11 @@ priv fn screen_tied_1(function: str, mut f: Frame) -> bool {
 
 priv fn screen_tied_2(function: str, mut f: Frame) -> bool {
     match function {
+        "UInventoryPanelWidget::GetSearchTextBox" => {
+            let this = UInventoryPanelWidget { search_text_box: f.thing(["this.SearchTextBox"]) }
+            let given = UInventoryPanelWidget.get_search_text_box(this)
+            f.give(f.heard.thing(given))
+        }
         "UInventoryPanelWidget::GetSortMenuButton" => {
             let this = UInventoryPanelWidget { sort_menu_button: f.thing(["this.SortMenuButton"]) }
             let given = UInventoryPanelWidget.get_sort_menu_button(this)
@@ -932,6 +940,13 @@ priv fn screen_tied_2(function: str, mut f: Frame) -> bool {
             UUI_Hub.notify_inventory_primal_ark_item_added(this, this_active_sub_menu, mut f.heard)
             f.give("-")
         }
+        _ => return false
+    }
+    true
+}
+
+priv fn screen_tied_3(function: str, mut f: Frame) -> bool {
+    match function {
         "UUI_Hub::NotifyInventoryPrimalItemAdded" => {
             let this = UUI_Hub { active_sub_menu: f.thing(["this.ActiveSubMenu"]) }
             let arg0 = f.thing(["arg0"])
@@ -941,13 +956,6 @@ priv fn screen_tied_2(function: str, mut f: Frame) -> bool {
             UUI_Hub.notify_inventory_primal_item_added(this, arg0, arg1, arg2, this_active_sub_menu, mut f.heard)
             f.give("-")
         }
-        _ => return false
-    }
-    true
-}
-
-priv fn screen_tied_3(function: str, mut f: Frame) -> bool {
-    match function {
         "UUI_Hub::NotifyInventoryPrimalItemRemoved" => {
             let this = UUI_Hub { active_sub_menu: f.thing(["this.ActiveSubMenu"]) }
             let arg0 = f.thing(["arg0"])

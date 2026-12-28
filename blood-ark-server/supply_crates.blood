@@ -429,10 +429,14 @@ pub fn WorldEventsState.find_crate_by_inv_guid(ev: WorldEventsState, inv_guid: N
     .None
 }
 
+/// Whether somebody of `level` may open a crate for `least` and up, and no more than `most` where that is not 0.
+/// @derived ShooterGameServer.pdb APrimalStructureItemContainer_SupplyCrate::CanOpen (0x009dc5a0) RequiredLevelToAccess, MaxLevelToAccess
+fn level_within(level: i32, least: i32, most: i32) -> bool { level >= least && (most == 0i32 || level <= most) }
+
 /// @derived ShooterGameServer.pdb APrimalStructureItemContainer_SupplyCrate::CanOpen
 pub fn WorldEventsState.can_access_crate(ev: WorldEventsState, ci: u64, player_level: i32) -> bool {
     if ci >= ev.crates.len() || ev.crates[ci].state != SUPPLY_STATE_LANDED { return false }
-    player_level >= ev.crates[ci].min_level && (ev.crates[ci].max_level == 0i32 || player_level <= ev.crates[ci].max_level)
+    level_within(player_level, ev.crates[ci].min_level, ev.crates[ci].max_level)
 }
 
 /// @derived ShooterGameServer.pdb APrimalStructureItemContainer_SupplyCrate live instances

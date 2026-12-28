@@ -164,6 +164,11 @@ fn ArkNativeHost.watch_call(mut host: ArkNativeHost, step: u64, name: str, args:
     if host.watched.on { if step < host.watched.steps.len() { host.watched.steps[step].calls.push(WatchedCall { name: name.clone(), args: args.clone() }) } }
 }
 
+/// Tells the comparer of a small function of the engine that a native calls and that has no native of its own here.
+fn ArkNativeHost.watch_native_helper(mut host: ArkNativeHost, name: str, args: Vec<Value>) {
+    if host.watched.native { host.watch_call(0u64, name, args) }
+}
+
 /// Where a statement that is only a call leaves its answer, where that is known: an entry taken from a list.
 priv fn answer_place(func: CompiledFunction, statement: ExprNode) -> Option<u32> {
     let node = statement.clone()

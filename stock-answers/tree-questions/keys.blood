@@ -1,7 +1,7 @@
 /// Ask the key types themselves, using the comparison operands of EvaluateOnBlackboard.
 namespace tree_questions
 
-priv fn word(bits: u32) -> str {
+fn word(bits: u32) -> str {
     let digits = "0123456789abcdef"
     let out = ""
     for i in 0u32..8u32 {
@@ -11,7 +11,7 @@ priv fn word(bits: u32) -> str {
     out
 }
 
-priv fn Emulator.uint(mut e: Emulator, value: u64) -> u64 needs { Runtime, std.Unsafe } fails { Unanswered } {
+fn Emulator.uint(mut e: Emulator, value: u64) -> u64 needs { Runtime, std.Unsafe } fails { Unanswered } {
     let s = e.method(value, c"__str__", [])?
     let text = e.read_string(s)?
     std.num.parse_u64(text) catch { _ => fail Unanswered { why: "expected unsigned result, got $text" } }

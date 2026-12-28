@@ -21,7 +21,7 @@ Run `bash tools/answer-families.sh` for the current table of families, functions
 2. Change the Blood function `answer_like_ark` (`blood-ark-client/stock_answers.blood`) calls for it.
 3. Run it again until no answers differ.
 
-`nothing of ours answers this yet` means the client has no function for that job: write it, then call it there. Never do
+`nothing of ours answers this yet` means the client has no function for that job. Do not write it by hand: ask the reader below why it left it out (`--why`), teach the reader that step, and run it over every function, so one fix answers hundreds. Write by hand only what draws or plays, where our own design has to differ from ARK's. Never do
 the work inside `answer_like_ark`: it may only ask the code the client itself runs. `answers/` is what ARK said: never edit it.
 
 ## Functions made from ARK's machine code
@@ -280,8 +280,18 @@ An import with no observation, different arguments or an exhausted sequence stop
 
 The import jump and a direct call to its target use the same table. Every query on the sole emulated
 game thread sees its recorded ID. This applies only to a single ID matching the live thread global.
-For _isnan and _finite the table records the existing emulator's classification once per double bit pattern.
-A supplied recording still takes precedence. The clock and random streams remain finite. For the deterministic memory operations
+For deterministic math, character case and classification the table records the existing emulator's
+reply once per argument tuple. Floating inputs and outputs are keyed by their bits, including the
+sign of zero. These are the emulator's runtime services. A measurement on another machine could
+produce different last bits. A supplied recording takes precedence.
+
+The construction clock and the unpaused world cover the same interval. The performance counter can
+replay that one offline observation per question. A different output pointer does not restart the clock.
+The random stream is finite too. On the sole game thread a critical section can be entered only if
+construction initialized it in the same live allocation. Releasing a lock that is not held, reusing
+its address after rollback or returning with the lock held stops the question.
+
+For the deterministic memory operations
 memcpy, memmove, memset and strncpy the table records the existing emulator runtime's output on first use in a batch.
 For strncpy the source must terminate inside the checked range and the bytes read must not overlap
 the destination. Padding after the terminator is irrelevant to the replay key.
