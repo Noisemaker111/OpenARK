@@ -8,5 +8,12 @@ fn particle_answer(function: str, kinds: ParticleKinds, mut card: EffectCard, su
     } else if function == "FFXSystem::SimulateGPUParticles" {
         return .Some(effect_on_card(kinds, mut card, subject, n)?)
     }
+    if asks_a_step(function) { return .Some(card.steps.like_ark(kinds, function, subject, n)?) }
     .None
+}
+
+/// Whether it is something ARK does inside a running effect: what a module does with a particle, or a step of an emitter's tick.
+priv fn asks_a_step(function: str) -> bool {
+    if function.starts_with("FParticleEmitterInstance::") || function.starts_with("FParticleMeshEmitterInstance::") { return true }
+    function.starts_with("UParticleModule") && (function.contains("::Spawn") || function.ends_with("Update"))
 }

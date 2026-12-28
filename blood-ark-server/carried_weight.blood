@@ -72,7 +72,7 @@ fn ArkServer.load_of(srv: ArkServer, at: InventoryRef, inv: ActorInventory) -> f
 priv fn ArkServer.others_on(srv: ArkServer, ai: u64) -> f32 {
     let total = 0.0f32
     let rider = srv.gameplay.rider_actor_idx[ai]
-    if rider >= 0i32 && rider.to_u64() < srv.gameplay.is_dead.len() && srv.environment.creature_strain.lookup(srv.gameplay.species_id[ai]) is .Some(b) {
+    if rider >= 0i32 && rider.to_u64() < srv.gameplay.is_dead.len() && srv.environment.creature_rules.lookup(srv.gameplay.species_id[ai]) is .Some(b) {
         total += b.rider_weight * srv.gameplay.weight[rider.to_u64()]
     }
     let held = srv.gameplay.dragging[ai]

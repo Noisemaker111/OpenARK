@@ -26,7 +26,8 @@ HEAP, HEAP_SIZE = 0x20000000, 0x8000000
 STACK, STACK_SIZE = 0x7F0000000, 0x200000
 TRAPS, TRAPS_SIZE = BASE + 0x8000000, 0x200000
 THREAD = 0x7D0000000
-MOVED = 0x7C0000000
+# Beside the program: what an instruction names by its distance has to stay within two gigabytes of it.
+MOVED, MOVED_SIZE, MOVED_EACH = TRAPS + TRAPS_SIZE, 0x8000, 48
 # Where the bytecode of scripts is, by itself: who follows a script watches only its reads.
 SCRIPTS, SCRIPTS_SIZE = 0x30000000, 0x8000000
 INT_ARGS = (X.UC_X86_REG_RCX, X.UC_X86_REG_RDX, X.UC_X86_REG_R8, X.UC_X86_REG_R9)
@@ -54,6 +55,8 @@ STARTS_ZERO = {
     "GIsConsoleServer": "raised on a games console",
     "DefaultCollisionChannel": "the first channel",
     "FURL::UrlConfig": "read from the server's settings files, of which there are none",
+    "GUseStructureStasisGrid": "official servers', or the command line's",
+    "GInExecuteMove": "raised only while a player's stored moves are carried out",
     "bIsOverriden": "quality settings put in place of the usual ones: nothing in the program sets it",
     "GIsUpdatingFastPathAnimations": "raised only while a body moves on, which is when its blueprint runs: `script_questions.py` raises it for those",
     "bManualModificationDontFlushReplication": "raised only while a console command edits a character's stats",
@@ -81,6 +84,30 @@ def cached(name, make):
     part.write_bytes(pickle.dumps(value))
     part.replace(path)
     return value
+
+
+def read_references():
+    """Every place in ARK's code that may name an address of its own data by how far away it is: (that address, less what is
+    left of the instruction, and where the distance stands), by address."""
+    from array import array
+    raw = PROGRAM.read_bytes()
+    pe = struct.unpack_from("<I", raw, 0x3C)[0]
+    table = pe + 24 + struct.unpack_from("<H", raw, pe + 20)[0]
+    parts = {}
+    for i in range(struct.unpack_from("<H", raw, pe + 6)[0]):
+        at = table + 40 * i
+        parts[raw[at:at + 8].rstrip(b"\0")] = struct.unpack_from("<4I", raw, at + 8)
+    size, first, _, off = parts[b".text"]
+    held, data = parts[b".data"][0], parts[b".data"][1]
+    code, out = raw[off:off + size], []
+    for shift in range(4):
+        at = first + shift
+        for far in memoryview(code)[shift:shift + (len(code) - shift) // 4 * 4].cast("i"):
+            if data <= at + far + 4 < data + held:
+                out.append((at + far, at))
+            at += 4
+    out.sort()
+    return array("q", [a for a, _ in out]), array("q", [b for _, b in out])
 
 
 def read_symbols():
@@ -198,6 +225,7 @@ class Ark:
                 self.by_mangled[mangled] = rva
             self.names.setdefault(rva, name)
         self.sorted = sorted(self.names)
+        self.starts = self.references = None
 
         uc = self.uc = U.Uc(U.UC_ARCH_X86, U.UC_MODE_64)
         uc.ctl_set_cpu_model(X.UC_CPU_X86_HASWELL)
@@ -206,7 +234,7 @@ class Ark:
         uc.mem_map(STACK, STACK_SIZE)
         uc.mem_map(TRAPS, TRAPS_SIZE)
         uc.mem_map(THREAD, 0x4000)
-        uc.mem_map(MOVED, 0x1000)
+        uc.mem_map(MOVED, MOVED_SIZE)
         uc.mem_map(SCRIPTS, SCRIPTS_SIZE)
         self.scripts_end = SCRIPTS
         self.moved = []
@@ -463,22 +491,31 @@ class Ark:
         """The address that runs an ARK function whose calls are answered here: its first instructions, then the rest of it."""
         import capstone
         rva, first = self.first_bytes[name]
-        size = 0
-        for op in capstone.Cs(capstone.CS_ARCH_X86, capstone.CS_MODE_64).disasm(first, BASE + rva):
-            if "rip" in op.op_str or op.mnemonic[0] == "j" or op.mnemonic == "call":
+        at = MOVED + MOVED_EACH * len(self.moved)
+        size, moved = 0, bytearray()
+        reader = capstone.Cs(capstone.CS_ARCH_X86, capstone.CS_MODE_64)
+        reader.detail = True
+        for op in reader.disasm(first, BASE + rva):
+            code = bytearray(op.bytes)
+            # What is told by its distance from the instruction is as far from where that is now.
+            far = op.disp_offset if "rip" in op.op_str else 1 if code[0] in (0xE8, 0xE9) else 2 if code[0] == 0x0F and code[1] >> 4 == 8 else 0
+            if far:
+                struct.pack_into("<i", code, far, struct.unpack_from("<i", code, far)[0] + BASE + rva - at)
+            elif op.mnemonic[0] == "j":
                 raise KeyError(f"{name} starts with an instruction that cannot be moved")
+            moved += code
             size += op.size
             if size >= 5:
                 break
-        at = MOVED + 32 * len(self.moved)
         self.moved.append(name)
-        self.uc.mem_write(at, first[:size] + b"\xff\x25\0\0\0\0" + struct.pack("<Q", BASE + rva + size))
+        self.uc.mem_write(at, bytes(moved) + b"\xff\x25\0\0\0\0" + struct.pack("<Q", BASE + rva + size))
         return at
 
     def hear(self, name, ask, heard):
         """Lets calls of an ARK function run as they are. `ask(ark)` reads what matters as one begins, and when it returns
         `heard(asked, number, word)` is told that and the answer, as a float and as a whole number."""
         waiting = []
+        self.notes.append(waiting)
 
         def began(a):
             rsp = self.uc.reg_read(X.UC_X86_REG_RSP)
@@ -494,7 +531,11 @@ class Ark:
         after = self._slot(f"{name} has answered")
         self.handlers[f"{name} has answered"] = ended
         self.answer(name, began)
-        run = self.original(name)
+        try:
+            run = self.original(name)
+        except KeyError:
+            self.put_back(len(self.replaced) - 1)
+            raise
 
     def put_back(self, since=0):
         """ARK's own functions again where calls have been answered here since `replaced` was that long."""
@@ -853,11 +894,43 @@ class Ark:
         if guard or self._is_guard(e.pc):
             self.write(e.address, bytes(4))
             return
+        if self._sets_it_alone(e.pc, rva):
+            self.write(e.address, bytes(4 if rva % 4 == 0 else 1))
+            return
         kind = next(((size, mangled) for r, size, k, mangled in self.by_name[name] if r == start and k == "data"), None)
         if kind and rva < start + kind[0] and (name in STARTS_ZERO or kind[1].endswith("B") or re.fullmatch(r"\$S\d+", name)):
             self.write(BASE + start, bytes(kind[0]))
             return
         raise Unanswered(str(e))
+
+    def _function_at(self, rva):
+        import bisect
+        if self.starts is None:
+            self.starts = sorted({r for places in self.by_name.values() for r, size, k, _ in places if k == "func" and size})
+        return self.starts[bisect.bisect_right(self.starts, rva) - 1]
+
+    def _sets_it_alone(self, pc, rva):
+        """Whether the function now reading a number is the only one of the whole program that ever sets it, or names it at
+        all: then it is as the program was loaded, which is zero."""
+        import bisect
+        import capstone
+        if self.references is None:
+            self.references = cached("references", read_references)
+        ends, places = self.references
+        reader, md, sets = self._function_at(pc - BASE), capstone.Cs(capstone.CS_ARCH_X86, capstone.CS_MODE_64), False
+        for left in (4, 5, 6, 8):
+            i = bisect.bisect_left(ends, rva - left)
+            while i < len(ends) and ends[i] == rva - left:
+                at, i = places[i], i + 1
+                for back in range(1, 8):
+                    one = next(md.disasm(self.read(BASE + at - back, back + left), BASE + at - back), None)
+                    if not one or one.size != back + left or "[rip" not in one.op_str:
+                        continue
+                    if self._function_at(at) != reader or one.mnemonic == "lea":
+                        return False
+                    sets = sets or one.op_str.split(",")[0].endswith("]") and one.mnemonic not in ("cmp", "test")
+                    break
+        return sets
 
     def trust_globals(self, addresses):
         """Stops watching the reads of globals of eight bytes that are set for good, such as each class's own: ARK reads some

@@ -29,10 +29,15 @@ pub const PARTICLE_DETAIL_HIGH: u8 = 2u8
 /// Starts an effect where it stands.
 /// @derived ShooterGame.pdb UParticleSystemComponent::InitializeSystem, UParticleSystemComponent::InitParticles
 pub fn ParticleShow.start(e: ParticleEffect, stand: ParticleStand, seed: u32, seed_c: u32, detail: u8, quality: i32) -> ParticleShow {
+    ParticleShow.start_heard(e, stand, seed, seed_c, detail, quality, false)
+}
+
+/// The same for who listens to every step it takes.
+fn ParticleShow.start_heard(e: ParticleEffect, stand: ParticleStand, seed: u32, seed_c: u32, detail: u8, quality: i32, heard: bool) -> ParticleShow {
     let c = seed_c
     let delay = if e.delay_rolled { (e.delay - e.delay_low) * particle_roll_c(mut c) * 0.00003051851f32 + e.delay_low } else { e.delay }
     let show = ParticleShow {
-        stage: ParticleStage { seed, seed_c: c, params: [], stand, old: PARTICLE_ZERO, velocity: PARTICLE_ZERO, delay, just_started: true, warming: false, quality, tiles: ParticleTiles.all() }
+        stage: ParticleStage { seed, seed_c: c, params: [], stand, old: PARTICLE_ZERO, velocity: PARTICLE_ZERO, delay, just_started: true, warming: false, quality, tiles: ParticleTiles.all(), heard: ParticleHeard { on: heard, sums: Map.new() } }
         flows: [], level: 0u64, looked: 0.0f32, drawn_empty: false, ending: false, over: false
     }
     for i in 0u64..e.emitters.len() {

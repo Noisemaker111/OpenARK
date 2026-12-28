@@ -1,0 +1,107 @@
+"""One reply table per emulated environment, independent of the ARK function under test.
+
+Keys are imported symbol and observed arguments. Each question replays each key's replies from the start.
+Never use a reply for a different key or repeat the last sample of a clock or random stream.
+"""
+from collections import Counter
+import json
+import os
+from pathlib import Path
+
+from ark_image import BASE, KEEP, STACK, STACK_SIZE, Unanswered, XMM
+from questions import dice
+from script_questions import quoted
+
+
+class Outside:
+    def __init__(self, ark, path=KEEP / "outside.json"):
+        self.ark = ark
+        self.rows = {}
+        self.reset()
+        if not path.exists():
+            # The existing item questions supply the roll seed for the shared world.
+            file = Path(__file__).parent / "answers" / "items.tsv"
+            with file.open() as lines:
+                header = next(line for line in lines if line.startswith("# ") and "seed" in line.split("\t")[1].split())
+                name, inputs, _ = header.split("\t")
+                column = inputs.split().index("seed")
+                seed = next(int(line.split("\t")[2].split()[column]) for line in lines if line.startswith(name[2:] + "\t"))
+            path.parent.mkdir(parents=True, exist_ok=True)
+            part = path.with_suffix(f".{os.getpid()}")
+            part.write_text(json.dumps(environment(ark, seed)))
+            part.replace(path)
+        for row in json.loads(path.read_text()):
+            self.add(row)
+
+    def add(self, row):
+        name = row["name"]
+        types, cases = self.rows.setdefault(name, (tuple(row["types"]), {}))
+        args = tuple(row["args"])
+        if types != tuple(row["types"]) or len(args) != len(types) or args in cases:
+            raise ValueError(f"inconsistent or duplicate environment key for {name}")
+        cases[args] = row["replies"]
+
+    def reset(self):
+        self.used = Counter()
+        self.inputs = []
+
+    def reply(self, frame, name):
+        """Match scalars exactly, floating point as bits, and pointers by frame identity."""
+        if name not in self.rows:
+            raise Unanswered("external " + name)
+        a = self.ark
+        types, cases = self.rows[name]
+        args = []
+        for i, t in enumerate(types):
+            value = a.uc.reg_read(XMM[i]) if i < 4 and t in ("float", "double") else a.arg(i)
+            args.append(frame.describe(t, value & ((1 << (8 * frame.size(t))) - 1)))
+        key = tuple(args)
+        replies = cases.get(key, ())
+        index = self.used[name, key]
+        label = quoted(name) + "(" + ",".join(args) + ")"
+        if index >= len(replies):
+            raise Unanswered(f"no external reply {index+1} for {label}")
+        self.used[name, key] += 1
+        reply = replies[index]
+        value = reply["value"]
+        supplied = [str(value)]
+        for i, offset, raw in reply.get("writes", ()):
+            if not 0 <= i < len(types) or not types[i].endswith(("*", "&")):
+                raise Unanswered("external write to a scalar for " + name)
+            at, data = a.arg(i) + offset, bytes.fromhex(raw)
+            if not STACK <= at <= STACK+STACK_SIZE-len(data):
+                if not any(start <= at and at + len(data) <= start + n for start, n, *_ in a.objects + a.lasting):
+                    raise Unanswered("external write outside objects or stack for " + name)
+            a.write(at, data)
+            supplied.append(f"{i}+{offset}={raw}")
+        self.inputs.append("!" + label + "=" + ",".join(supplied))
+        frame.trace.heard.append(">" + label)
+        if reply.get("xmm"):
+            a.uc.reg_write(XMM[0], value)
+            return None
+        return value
+
+    def install(self, frame):
+        # Constructors keep the world's own services. During an actual question every
+        # import goes through the table, even if a constructor has used it before.
+        for name in set(self.ark.traps):
+            if "!" not in name:
+                continue
+            old = self.ark.handlers.get(name)
+
+            def run(a, name=name, old=old):
+                if frame.active:
+                    return self.reply(frame, name)
+                if old is None:
+                    raise Unanswered("external during construction " + name)
+                return old(a)
+            self.ark.handlers[name] = run
+
+
+def environment(ark, seed):
+    """Record the established offline world's game thread and dice. No device or wall clock is invented."""
+    thread = ark.u32(BASE + ark.rva("GGameThreadId"))
+    return [
+        {"name": "KERNEL32!GetCurrentThreadId", "args": [], "types": [], "replies": [{"value": thread}]},
+        {"name": "MSVCR120!rand", "args": [], "types": [], "replies": [{"value": v} for v in dice(seed, 64)]},
+    ]

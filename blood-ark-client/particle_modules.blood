@@ -215,6 +215,7 @@ pub fn ParticleFlow.born(mut f: ParticleFlow, e: ParticleEffect, m: ParticleModu
         _ => {}
     }
     f.dice[i] = d
+    s.heard.born(m, f, p)
 }
 
 /// What every module that is on does on a tick, one after another.
@@ -223,7 +224,10 @@ pub fn ParticleFlow.change(mut f: ParticleFlow, e: ParticleEffect, mut s: Partic
     let lod = e.emitters[f.emitter].lods[f.level]
     for i in lod.at_update {
         let m = e.modules[lod.modules[i]]
-        if m.on && m.updates { f.changed(m, i, mut s, lod.required, dt) }
+        if m.on && m.updates {
+            f.changed(m, i, mut s, lod.required, dt)
+            if s.heard.on { s.heard.step("${m.class()}::Update", f) }
+        }
     }
 }
 
@@ -393,6 +397,7 @@ pub fn ParticleFlow.change_last(mut f: ParticleFlow, e: ParticleEffect, mut s: P
             if (f.flags(p) & PARTICLE_FROZEN) != 0u32 || !(dt * 2.0f32 * f.data[p + PARTICLE_ONE_OVER_LIFE] < age) { continue }
             f.add(p + PARTICLE_PLACE, s.three(m.val[0u64], age).by(gone))
         }
+        s.heard.step("UParticleModuleSourceMovement::FinalUpdate", f)
     }
 }
 

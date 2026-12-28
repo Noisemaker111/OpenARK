@@ -14,6 +14,8 @@ MALLOC_AT, REALLOC_AT, FREE_AT = 0x18, 0x20, 0x28
 
 # The flag FName::Init reads before it calls FName::StaticInit.
 NAMES_READY = 0x498A1B9
+# The flag every trace and overlap of a script reads before it calls UCollisionProfile::LoadProfileConfig.
+PROFILES_READY = 0x498E96D
 OBJECT_SLOTS = 32768
 
 
@@ -239,6 +241,15 @@ def _interface(a):
             return obj + at
         cls = a.get(cls, "UClass", "SuperStruct")
     return 0
+
+
+def _profiles(a):
+    """The collision profiles of a server without settings files. What a trace looks for goes to the physics scene alone, and
+    the made-up world has none, so which channel a number means changes no answer."""
+    at = a.alloc(0x400, note="the collision profiles", zero=False)
+    for field in ("ObjectTypeMapping", "TraceTypeMapping"):
+        a.set(at, "UCollisionProfile", field, bytes(16))
+    return at
 
 
 def constructor(name):
@@ -508,7 +519,7 @@ def install(a):
     a.answer("UObjectBaseUtility::MarkPackageDirty", lambda a: None)
     a.answer("FBodyInstance::SetCollisionProfileName", lambda a: None)
     a.answer_all(r"FCollisionResponse::(\w+Array|SetCollisionResponseContainer)", lambda m: lambda a: 1)
-    a.answer("UCollisionProfile::Get", lambda a: a.alloc(0x400, note="the collision profiles", zero=False))
+    a.answer("UCollisionProfile::Get", _profiles)
     a.answer_all(r"FPaths::(Game\w*Dir|EngineDir)", lambda m: _no_string)
     # A fresh server's folders are empty.
     a.answer_all(r"FFileHelper::LoadFileTo\w+", lambda m: lambda a: 0)
@@ -553,6 +564,7 @@ def install(a):
     a.answer("FName::InitInternal_FindOrAddNameEntry<wchar_t>", _name(True))
     a.answer("FName::InitInternal_FindOrAddNameEntry<char>", _name(False))
     a.write(BASE + NAMES_READY, b"\1")
+    a.write(BASE + PROFILES_READY, b"\1")
     a.parts = a.alloc(8 * 512, note="an engine part's functions")
     a.write(a.parts, struct.pack("<Q", a._slot("a virtual function of an engine part")) * 512)
     a.handlers["a virtual function of an engine part"] = _part_function

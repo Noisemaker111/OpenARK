@@ -63,7 +63,8 @@ test "a mount bears its rider, a survivor the body they drag, and a baby's bag h
         let .Some(kind) = srv.ensure_dino_species("Raptor_Character_BP_C") else { assert false; return }
         let i = srv.spawn_wild_dino(kind, Vec3.new(900.0f32, 600.0f32, 9000.0f32), -1.0e9f32, 1i32, 0.0f32)
         let ai = 0u64
-        let .Some(b) = srv.strain_of(i) else { assert false; return }
+        let b = srv.creature_rules(i)
+        assert b.read
         let _ = srv.inventories[ai].add_item(ITEM_STONE, 40u32, -1i32)
         srv.weigh(ai)
         srv.weigh(i)
