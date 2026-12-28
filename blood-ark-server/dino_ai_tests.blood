@@ -137,11 +137,11 @@ test "damage builds aggro that packmates share by distance and that fades; a Rap
         assert raptor.attack_count == 2u8 && raptor.attacks[0].damage == 15.0f32 && raptor.attacks[1].interval == 9.0f32 && raptor.attacks[0].anims > 0u8 && raptor.attacks[0].slot == 0u8
         let ready = [0.0f32, 0.0f32, 0.0f32, 0.0f32, 0.0f32, 0.0f32, 0.0f32, 0.0f32]
         // Pounce cooks `bSkipUntamed`: only a tame picks it, and not again inside its interval.
-        assert choose_attack(raptor, ready, 200.0f32, MODE_WALKING, false, true, 0.99f32) == .Some(0u64)
-        assert choose_attack(raptor, ready, 200.0f32, MODE_WALKING, true, false, 0.99f32) == .Some(1u64)
+        assert choose_attack(raptor, ready, AttackScene { distance: 200.0f32, mode: MODE_WALKING, facing: 1.0f32, tamed: false, at_player: true }, 0.99f32) == .Some(0u64)
+        assert choose_attack(raptor, ready, AttackScene { distance: 200.0f32, mode: MODE_WALKING, facing: 1.0f32, tamed: true, at_player: false }, 0.99f32) == .Some(1u64)
         ready[1] = 5.0f32
-        assert choose_attack(raptor, ready, 200.0f32, MODE_WALKING, true, false, 0.99f32) == .Some(0u64)
-        assert choose_attack(raptor, ready, 2000.0f32, MODE_WALKING, false, true, 0.5f32) == .None
+        assert choose_attack(raptor, ready, AttackScene { distance: 200.0f32, mode: MODE_WALKING, facing: 1.0f32, tamed: true, at_player: false }, 0.99f32) == .Some(0u64)
+        assert choose_attack(raptor, ready, AttackScene { distance: 2000.0f32, mode: MODE_WALKING, facing: 1.0f32, tamed: false, at_player: true }, 0.5f32) == .None
 
         let (actors, gp) = herd(3u64)
         for i in 1..gp.len() {
