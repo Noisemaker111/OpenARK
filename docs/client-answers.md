@@ -40,8 +40,9 @@ bash tools/native-answers.sh client /var/tmp/native/answers/batch.tsv --limit 15
 The client walks distinct function names on the player-facing list, excluding packages, wire records, shaders and the
 separate cloud library. Existing answer sheets win. The server uses its own list with the same command and server in
 place of client. Use --filter for part of a name. Add --program to search beyond the list and to include functions
-already covered by other sheets. A folded callee (several signatures sharing one address), a missing type or a value
-the emulator cannot read stops that input. The report groups failures by their first cause. The first functions are leaves with the most distinct direct callers.
+already covered by other sheets. Where several functions share an address, the receiver's type, base classes and embedded fields can
+identify the callee. A remaining ambiguity, an assertion in the game, a missing type or a value the emulator
+cannot read stops that input. The report groups failures by their first cause. The first functions are leaves with the most distinct direct callers.
 A %! line says exactly what stopped one. A %? line lists conditional edges no successful run took as offsets within
 the function, from the end of the jump to the next instruction. The two coverage counts here are entry plus edges.
 No coverage claim is made about untried inputs.
