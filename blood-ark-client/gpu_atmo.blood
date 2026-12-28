@@ -142,32 +142,6 @@ priv fn atmo_readback_rgba16f(tex: u64, w: u32, h: u32, d: u32) -> Option<Vec<u8
     .Some(move out)
 }
 
-/// Patches `@location(2) in2: vec4<f32>` to `@interpolate(flat)` for 3D slice precompute PS.
-/// @derived Engine/GlobalShaderCache-PCD3D_SM5.bin FWriteToSliceVS
-priv fn atmo_patch_flat_in2(wgsl: str) -> str {
-    let needle = "@location(2) in2: vec4<f32>"
-    let rep = "@location(2) @interpolate(flat) in2: vec4<f32>"
-    let wb = std.bytes.of_str(wgsl)
-    let nb = std.bytes.of_str(needle)
-    let wl = wb.len(); let nl = nb.len()
-    let hit_opt: Option<u64> = .None
-    let p = 0u64
-    while p + nl <= wl {
-        if wb[p] == nb[0u64] {
-            let ok = true
-            for j in 1u64..nl { if wb[p + j] != nb[j] { ok = false; break } }
-            if ok { hit_opt = .Some(p); break }
-        }
-        p += 1u64
-    }
-    let .Some(hit) = hit_opt else { return wgsl.clone() }
-    let out = std.bytes.Bytes.with_capacity(wl + 32u64)
-    for i in 0u64..hit { out.push_byte(wb[i]) }
-    out.push_str(rep)
-    for i in (hit + nl)..wl { out.push_byte(wb[i]) }
-    std.text.from_utf8_lossy(out.view_of())
-}
-
 /// Loads cached `ALUT0002` Bruneton Atmosphere LUTs or runs all 9 cooked UE 4.5 DXBC precompute shaders
 /// on GPU via `WgpuFfi`, caches them, and publishes the 3 LUT views to `ArkWgpuHost`.
 /// @derived Engine/GlobalShaderCache-PCD3D_SM5.bin FAtmosphereTransmittancePS, FAtmosphereIrradiance1PS, FAtmosphereInscatter1PS, FAtmosphereCopyInscatter1PS, FAtmosphereInscatterSPS, FAtmosphereIrradianceNPS, FAtmosphereInscatterNPS, FAtmosphereCopyIrradiancePS, FAtmosphereCopyInscatterNPS
@@ -242,7 +216,6 @@ pub fn gpu_atmo_init() -> GpuAtmoLuts needs { std.sys.Env, std.sys.Fs, WgpuFfi, 
         "FAtmosphereCopyInscatter1PS", "FAtmosphereInscatterSPS", "FAtmosphereIrradianceNPS",
         "FAtmosphereInscatterNPS", "FAtmosphereCopyIrradiancePS", "FAtmosphereCopyInscatterNPS",
     ]
-    let is3d: Vec<bool> = [false, false, true, true, true, false, true, false, true]
     let mods = Vec.filled(9u64, 0u64)
     for i in 0u64..9u64 {
         if dxbc_find_in_global_cache(gsc, names[i]) is .Some(dx) {
@@ -251,8 +224,7 @@ pub fn gpu_atmo_init() -> GpuAtmoLuts needs { std.sys.Env, std.sys.Fs, WgpuFfi, 
                 samp_group: 0u32, samp_binding_base: 16u32, entry_name: "fs_pre",
                 use_explicit_bindings: false, preserve_cb_layout: false,
             }
-            if dxbc_to_wgsl_cached(dx.view_of(), pbm) is .Some(ps0) {
-                let ps = if is3d[i] { atmo_patch_flat_in2(ps0) } else { ps0 }
+            if dxbc_to_wgsl_cached(dx.view_of(), pbm) is .Some(ps) {
                 mods[i] = wgpu_create_shader_str(ps)
             }
         }

@@ -185,6 +185,81 @@ pub fn ArkNativeHost.buff_as_it_ends(mut host: ArkNativeHost, class: str, on: As
     row
 }
 
+/// Half a second of a loaded buff on somebody who is as `how` says, wears the buffs `wears` as well and feels changes as `felt` says.
+/// @derived stock-answers/buff_life_questions.py TICKS
+pub fn ArkNativeHost.buff_as_it_ticks(mut host: ArkNativeHost, class: str, how: str, wears: Vec<str>, move felt: Vec<(f32, f32)>) -> Vec<f32> {
+    let who = host.spawn_actor_at(if how == "creature" { "PrimalDinoCharacter" } else { "ShooterCharacter" }, Vec3.zero(), .None)
+    let mind = host.memory.spawn_object("mind_${who.id}", if how == "creature" { "PrimalDinoAIController" } else { "ShooterPlayerController" })
+    if how != "unmanned" { host.controllers.insert(who.id, mind) }
+    if how == "dead" { host.keep(who, "bIsDead", .Bool(true)) }
+    let moves = host.take_or_init_movement(who)
+    if how == "under_water" { moves.movement_mode = MOVE_SWIMMING }
+    host.movement.insert(who.id, move moves)
+    let status = host.take_or_init_status(who)
+    for i in 0..STAT_COUNT { status.max_values[i] = 100.0f32 + 10.0f32 * i.to_f32(); status.current_values[i] = 50.0f32 + i.to_f32() }
+    status.experience_points = 0.0f32
+    status.felt = move felt
+    host.statuses.insert(who.id, move status)
+    let (map, busy) = (host.map_name.clone(), how == "on_mission")
+    if busy { host.map_name = "Gen2" }
+    let paces: [str; 4] = ["ExtraMaxSpeedModifier", "ExtraMaxAccelerationModifier", "ExtraRotationRateModifier", "ExtraFrictionModifier"]
+    for i in 0..paces.len() { host.keep(who, paces[i], .Float(0.5f32)) }
+    let before = host.nested_scripts
+    host.nested_scripts = 1000u32
+    host.world_time = 1000.0
+    let on: Vec<ObjectId> = [host.spawn_actor_at(class, Vec3.zero(), .Some(who))]
+    for i in 0..wears.len() { on.push(host.spawn_actor_at(wears[i], Vec3.zero(), .Some(who))) }
+    for i in 0..on.len() { host.keep(on[i], "Instigator", .Object(.Some(who))); host.keep(on[i], "Owner", .Object(.Some(who))) }
+    // What another that ends here gives back is that one's own answer.
+    let given: [str; 4] = ["bModifyMaxSpeed", "bModifyMaxAcceleration", "bModifyRotationRate", "bModifyFriction"]
+    for i in 1u64..on.len() { for k in 0..given.len() { host.keep(on[i], given[k], .Bool(false)) } }
+    let buff = on[0]
+    host.keep(buff, "NextBuffTickTimeServer", .Double(999.0))
+    // Whom its area reaches is asked by itself.
+    host.keep(buff, "TimeForNextAOECheck", .Double(1.0e9))
+    let item = host.memory.spawn_object("item_${who.id}", "PrimalItem")
+    let bag = host.memory.spawn_object("bag_${who.id}", "PrimalInventoryComponent")
+    if how == "skin" {
+        let under = host.memory.spawn_object("under_${who.id}", "PrimalItem")
+        host.keep(under, "OwnerInventory", .Object(.Some(bag)))
+        host.keep(item, "bIsItemSkin", .Bool(true))
+        host.keep(item, "SkinnedOntoItem", .Object(.Some(under)))
+    } else if how != "loose" { host.keep(item, "OwnerInventory", .Object(.Some(bag))) }
+    host.keep(buff, "InstigatorItem", .Object(if how == "no_item" { .None } else { .Some(item) }))
+    let all = on.clone()
+    if busy {
+        let data = host.spawn_actor_at("PrimalBuff_MissionData", Vec3.zero(), .Some(who))
+        host.keep(data, "ActiveMission", .Object(.Some(host.memory.spawn_object("mission_${who.id}", "MissionType"))))
+        all.push(data)
+    }
+    host.buff_actors.insert(who.id, move all)
+    host.script_faults = []
+    host.dice = [0u32, 0u32, 0u32, 0u32]
+    host.tick_buff(buff, 0.5f32)
+    host.map_name = move map
+    host.dice = []
+    host.nested_scripts = before
+    let row: Vec<f32> = []
+    let over = !host.is_valid_object(buff) || host.held_flag(buff, "bDeactivated")
+    // One that ends gives back what it took: that is told where it ends.
+    for i in 0..paces.len() { row.push(if over { 0.0f32 } else { host.held_num(who, paces[i]) }) }
+    let st = host.take_or_init_status(who)
+    for i in 0..STAT_COUNT { row.push(if over { 0.0f32 } else { st.current_values[i] }) }
+    for i in 0..STAT_COUNT { row.push(if over { 0.0f32 } else { st.max_values[i] }) }
+    row.push(host.held_num(buff, "XPtoAdd"))
+    row.push(st.experience_points)
+    host.statuses.insert(who.id, move st)
+    let ended = 0.0f32
+    for i in 1u64..on.len() { if !host.is_valid_object(on[i]) || host.held_flag(on[i], "bDeactivated") { ended += 1.0f32 } }
+    row.push(yes(over))
+    row.push(ended)
+    row.push(yes(host.held_flag(who, "bForceRefreshWeight")))
+    row.push(host.was_told("BPOverrideValuesToAddPerSecond"))
+    row.push(host.was_told("BuffTickServer"))
+    host.script_faults = []
+    row
+}
+
 /// How many times what it was a value of the wearer's is; one nobody has touched is 1.
 priv fn ArkNativeHost.times_held(host: ArkNativeHost, who: ObjectId, prop: str) -> f32 {
     match host_get_prop_opt(host, who, prop) { .Some(v) => v.as_f32(), .None => 1.0f32 }

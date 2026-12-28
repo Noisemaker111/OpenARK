@@ -82,6 +82,14 @@ def prepare_pawn(world):
     a.set(world.world, 'UWorld', 'DefaultPhysicsVolume', construct(a, 'ADefaultPhysicsVolume'))
     templates = {}
     assets = set()
+
+    def load_nodes(package):
+        for p in world.cooked.chain(package):
+            if p in templates:
+                continue
+            rows = exports(p)
+            templates[p] = {r['name'] + ' (' + r['class'] + ')': r for r in rows}
+
     at, size, *_ = a.layouts.field('UPrimalGameData', 'PlayerCharacterGenderDefinitions')
     kind = 'FPlayerCharacterGenderDefinition'
     for i in range(0, size, a.layouts.size(kind)):
@@ -91,11 +99,7 @@ def prepare_pawn(world):
         for (key, _), prop in world.cooked.defaults(package).items():
             if key == 'OverrideCheatInventoryDataAsset' and prop['value']:
                 assets.add(prop['value'])
-        for p in world.cooked.chain(package):
-            if p in templates:
-                continue
-            rows = exports(p)
-            templates[p] = {r['name'] + ' (' + r['class'] + ')': r for r in rows}
+        load_nodes(package)
     for ref in sorted(assets):
         load_data_asset(world, ref)
 
@@ -105,7 +109,9 @@ def prepare_pawn(world):
         if not package.startswith('/'):
             return
         if package not in templates:
-            raise Unanswered(f'construction of unexpected actor {package}')
+            world.cooked.read([package])
+            world.cooked.all_here(package)
+            load_nodes(package)
         for p in reversed(world.cooked.chain(package)):
             fields = {name: offset for offset, name, *args in world.blueprints.lay_out(p)[1]}
             for node in templates[p].values():
