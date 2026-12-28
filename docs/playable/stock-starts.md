@@ -1,0 +1,7 @@
+# Checking a first spawn
+
+The [stock chooser](../../playable/stock_starts.py) reads The Island's starts from the local map and runs the server's own selection code in memory. It gives each region one roll in every slot of its first draw. For every result it passes the position and rotation through ARK's own network writers and readers. The result is a set of allowed coordinates and headings per region, including network rounding.
+
+With the [stock answers environment](../stock-answers.md) and `ARK_CONTENT` set to the cooked Content directory, run `PYTHONPATH=stock-answers python3 playable/stock_starts.py` to see counts. No map values are saved. The comparison requires the client to receive creation, request a region, get a pawn at an allowed transform and receive possession, in that order, for all twelve regions.
+
+This question covers an empty first arrival. It has no other bodies, obstacles or previous start history. It cannot prove a later respawn, character configuration, a full join or the evening by itself.
