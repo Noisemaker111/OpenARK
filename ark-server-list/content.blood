@@ -355,6 +355,22 @@ fn passed_by() -> Vec<PassedBy> {
         PassedBy { value: "APrimalEmitterSpawnable::bHighPrioritySound", why: "a server starts with its sound off, and this only says how one is played", shown_by: [("APrimalEmitterSpawnable::TemplateAllowActorSpawn", ",0.0,(USoundAttenuation *)0x0,this->bHighPrioritySound);")].to_vec() },
         PassedBy { value: "AShooterImpactEffect::bOverridePawnHitFX", why: "a dedicated server turns back before it makes the effect of a hit", shown_by: [("AShooterImpactEffect::SpawnImpactEffects", NO_HIT_EFFECT_ON_A_SERVER.clone())].to_vec() },
         PassedBy { value: "AShooterImpactEffect::SurfaceImpactSpawnActors", why: "a dedicated server turns back before it makes the effect of a hit", shown_by: [("AShooterImpactEffect::SpawnImpactEffects", NO_HIT_EFFECT_ON_A_SERVER.clone())].to_vec() },
+        // The text names no reader of it, but the machine code of nine functions reaches its place (0x50) in a damage type: every
+        // one that handles such a type was gone through for it. Eight leave first on a server; the flame thrower's is a call to a
+        // player's game. `Andrewsarchus_Character_BP` alone names it in a script, for `StaticSpawnImpactEffects`.
+        PassedBy {
+            value: "UShooterDamageType::HitTargetableActorImpactEffects", why: "it only picks which effect of a hit is drawn and heard, and a dedicated server turns back before it makes one",
+            shown_by: [
+                ("AActor::IsActorTickAllowed", "return 1;"), ("AShooterImpactEffect::SpawnImpactEffects", NO_HIT_EFFECT_ON_A_SERVER.clone()),
+                ("APrimalCharacter::PlayHitEffect", "LinearLimitDamping);\n  if (iVar8 == 1) {\n    return;"), ("APrimalTargetableActor::PlayHitEffect", "_padding_);\n  if (iVar5 == 1) {\n    return;"),
+                ("APrimalStructureTurret::SpawnImpactEffects", LEAVES_ON_A_SERVER), ("APrimalStructureTurretBallista::SpawnImpactEffects", LEAVES_ON_A_SERVER), ("AShooterWeapon_Instant::SpawnImpactEffects", LEAVES_ON_A_SERVER),
+                ("APrimalStructureTurretBallista::DoFire", "iVar7 = AActor::IsActorTickAllowed((AActor *)this);\n  if (iVar7 == 1) {\n    return;\n  }\n  local_760 = &this->ShootingDamageType;"),
+                ("AShooterWeapon_Instant::NetSimulateForceShot_Implementation", "iVar5 = AActor::IsActorTickAllowed(this_00);\n  if (iVar5 == 1) {\n    return;"),
+                ("AShooterWeapon_Instant::SimulateInstantHit_Implementation", "iVar5 = AActor::IsActorTickAllowed((AActor *)this);\n  if (iVar5 == 1) {\n    return;"),
+            ].to_vec(),
+        },
+        // Nothing reaches its place (0x60) either; the scripts that say `KillIcon` mean the picture of that name.
+        PassedBy { value: "UShooterDamageType::KillIcon", why: "no code and no script looks at it", shown_by: Vec.new<(str, str)>() },
         PassedBy { value: "APrimalBuff::PostprocessMaterialAdjusters", why: "it only changes the picture on the player's own screen", shown_by: Vec.new<(str, str)>() },
     ].to_vec()
 }
@@ -363,6 +379,7 @@ const NO_PIECES_ON_A_SERVER: str = "if ((local_e88 == (UDestructibleMesh *)0x0) 
 const NO_PIECES_TO_COLLIDE: str = "            iVar2 = AActor::IsActorTickAllowed((AActor *)this);\n            if (iVar2 != 1) {"
 const NO_PUFF_ON_A_SERVER: str = "iVar3 = AActor::IsActorTickAllowed((AActor *)this);\n  if (iVar3 == 1) {\n    return;\n  }\n  this->bDidSpawnEffects = '\\x01';"
 const NO_HIT_EFFECT_ON_A_SERVER: str = "(iVar5 = AActor::IsActorTickAllowed((AActor *)param_1), iVar5 == 1)) {\n    return (UParticleSystemComponent *)0x0;"
+const LEAVES_ON_A_SERVER: str = "iVar2 = AActor::IsActorTickAllowed((AActor *)this);\n  if (iVar2 == 1) {\n    return;"
 const NO_PARTS_ON_A_SERVER: str = "iVar3 = AActor::IsActorTickAllowed((AActor *)this->ParentHarvestingComponent), iVar3 != 1)) {"
 const ROOT_ON_A_SERVER: str = "USceneComponent::AttachTo(local_3e8,local_350,(FName)0x0,SnapToTarget,false);\n  }\n  else {"
 
@@ -390,6 +407,8 @@ fn looked_at_only_by() -> Vec<(str, Vec<str>)> {
         ("APrimalEmitterSpawnable::bHighPrioritySound", ["APrimalEmitterSpawnable::TemplateAllowActorSpawn"].to_vec()),
         ("AShooterImpactEffect::bOverridePawnHitFX", ["AShooterImpactEffect::GetImpactFX"].to_vec()),
         ("AShooterImpactEffect::SurfaceImpactSpawnActors", ["AShooterImpactEffect::GetImpactActorClass"].to_vec()),
+        ("UShooterDamageType::HitTargetableActorImpactEffects", Vec.new<str>()),
+        ("UShooterDamageType::KillIcon", Vec.new<str>()),
         ("APrimalBuff::PostprocessMaterialAdjusters", ["APrimalBuff::PostProcessModifyBlendableMaterial"].to_vec()),
     ].to_vec()
 }

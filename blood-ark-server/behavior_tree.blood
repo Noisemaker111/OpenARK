@@ -62,6 +62,8 @@ pub struct BtNode {
     pub abort: u8 = 0u8
     /// A Blueprint decorator whose own tick asks its condition again.
     pub ticks: bool = false
+    /// A service with its own search callback receives it instead of the initial zero-time tick.
+    pub search_start: bool = false
     /// A parallel that lets what runs beside its task finish (`EBTParallelMode::WaitForBackground`).
     pub delayed: bool = false
 }
@@ -82,6 +84,7 @@ pub struct BehaviorTree {
 /// When a host hears of a service or a decorator.
 @derive(Copy, Show)
 pub enum BtNotice {
+    Search
     Begins
     Tick(f32)
     Ends(u8)
@@ -214,6 +217,15 @@ fn BtRun.remember<H: BtHost>(mut run: BtRun, tree: BehaviorTree, mut host: H, no
     run.held.insert(node, answer)
 }
 
+/// @derived ShooterGameServer.pdb UBTService::TickNode, UBTService_BlueprintBase::TickNode
+fn BtRun.service_tick<H: BtHost>(mut run: BtRun, tree: BehaviorTree, mut host: H, s: u64, dt: f32) {
+    let low = std.f32.max(tree.nodes[s].value - tree.nodes[s].spread, 0.0f32)
+    run.due.insert(s, low + host.roll() * (tree.nodes[s].value + tree.nodes[s].spread - low))
+    run.quiet.insert(s, 0.0f32)
+    host.tell(tree, s, .Tick(dt))
+}
+
+/// @derived ShooterGameServer.pdb UBTService_BlueprintBase::OnSearchStart, UBTService::OnSearchStart
 fn BtRun.enter_composite<H: BtHost>(mut run: BtRun, tree: BehaviorTree, mut host: H, node: u64) {
     if node == tree.root { host.push_instance(tree, node) }
     else if tree.nodes[node].kind == .Subtree && !tree.nodes[node].children.is_empty() {
@@ -223,9 +235,16 @@ fn BtRun.enter_composite<H: BtHost>(mut run: BtRun, tree: BehaviorTree, mut host
     run.path.push(BtStep { composite: node, child: first, entered: false, since: 0.0f32, loops: 0u32, again: false, main: MAIN_NONE })
     for k in 0..tree.nodes[node].services.len() {
         let s = tree.nodes[node].services[k]
-        // A service ticks as soon as it is in play, and then at its interval.
-        run.due.insert(s, 0.0f32)
-        run.quiet.insert(s, 0.0f32)
+        if tree.nodes[s].search_start {
+            run.due.insert(s, 0.0f32)
+            run.quiet.insert(s, 0.0f32)
+            host.tell(tree, s, .Search)
+        } else if tree.nodes[s].ticks {
+            run.service_tick(tree, mut host, s, 0.0f32)
+        }
+    }
+    for k in 0..tree.nodes[node].services.len() {
+        let s = tree.nodes[node].services[k]
         host.tell(tree, s, .Begins)
     }
 }
@@ -236,6 +255,7 @@ fn BtRun.leave_composite<H: BtHost>(mut run: BtRun, tree: BehaviorTree, mut host
     for k in 0..tree.nodes[step.composite].services.len() {
         let s = tree.nodes[step.composite].services[k]
         let _ = run.due.remove(s)
+        let _ = run.quiet.remove(s)
         host.tell(tree, s, .Deactivate)
     }
     let here = tree.nodes[step.composite]
@@ -502,6 +522,7 @@ pub fn BtRun.tick<H: BtHost>(mut run: BtRun, tree: BehaviorTree, mut host: H, dt
         let step = run.path[depth]
         for k in 0..tree.nodes[step.composite].services.len() {
             let s = tree.nodes[step.composite].services[k]
+            if !tree.nodes[s].ticks { continue }
             let left = (run.due.lookup(s) ?? 0.0f32) - dt
             let since = (run.quiet.lookup(s) ?? 0.0f32) + dt
             if left > 0.0f32 {
@@ -509,10 +530,7 @@ pub fn BtRun.tick<H: BtHost>(mut run: BtRun, tree: BehaviorTree, mut host: H, dt
                 run.quiet.insert(s, since)
                 continue
             }
-            let low = std.f32.max(tree.nodes[s].value - tree.nodes[s].spread, 0.0f32)
-            run.due.insert(s, low + host.roll() * (tree.nodes[s].value + tree.nodes[s].spread - low))
-            run.quiet.insert(s, 0.0f32)
-            host.tell(tree, s, .Tick(since))
+            run.service_tick(tree, mut host, s, since)
         }
         if !step.entered { continue }
         for k in 0..tree.nodes[step.composite].children[step.child].decorators.len() {
