@@ -19,6 +19,10 @@ pub enum BlendMode {
     Translucent,
     /// `SE_BLEND_Additive` (3)
     Additive,
+    /// `SE_BLEND_Modulate` (4): multiplies what is under it, as ink and wash do on paper.
+    /// @derived ShooterGame.pdb SetBlendState (0x029dbee0) case 4, `TStaticBlendState<7,0,8,0,...>`
+    /// (`DestColor`, `Zero`); vertex alpha is ignored.
+    Multiply,
 }
 
 impl BlendMode {
@@ -28,6 +32,7 @@ impl BlendMode {
             Self::Opaque => 0,
             Self::Translucent => 2,
             Self::Additive => 3,
+            Self::Multiply => 4,
         }
     }
 
