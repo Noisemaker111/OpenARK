@@ -11,6 +11,8 @@ from world import DINO, TRIBE_TEAM
 SURVIVOR = "AShooterCharacter"
 
 MOVES = "UShooterCharacterMovement"
+# The classes made of a creature's; none has speed code of its own.
+KINDS = (DINO, "APrimalBotCharacter", "APrimalRaft", "APrimalShip", "APrimalStingerShip", "AVRMainBoss_Character")
 FASTEST, RUNNING, TURNING, RUNS = (f"{DINO}::GetMaxSpeedModifier", f"{DINO}::GetRunningSpeedModifier", f"{DINO}::GetRotationRateModifier", "APrimalCharacter::IsRunning")
 OWN = f"{MOVES}::GetMaxSpeed"
 MODES = {"walks": 1, "falls": 2, "swims": 3, "flies": 4, "custom": 5}
@@ -87,8 +89,9 @@ def speed(w, rows):
     rider, enemy, mind = w.made(SURVIVOR, {}), w.made(SURVIVOR, {}), w.made("APrimalDinoAIController", {})
     a.set(enemy, SURVIVOR, "TargetingTeam", TRIBE_TEAM + 1)
 
-    def one(package):
-        who, _, moves, kind = w.standing(DINO, package)
+    def one(thing):
+        native, package = thing
+        who, _, moves, kind = w.standing(native, package)
         w.give_status(who, package)
         a.set(who, DINO, "Controller", mind)
         a.set(moves, kind, "PawnOwner", who)
@@ -130,4 +133,4 @@ def speed(w, rows):
                 moving(mode, wants, held, still, goes)
                 now["looks"] = float(looks)
                 rows.add(RUNS, package, [mode, wants, held, still, goes, looks], [float(a.call(RUNS, who, returns="bool"))])
-    rows.each(listed("creature", DINO), one)
+    rows.each([(native, package) for native in KINDS for package in listed("creature", native)], one)
