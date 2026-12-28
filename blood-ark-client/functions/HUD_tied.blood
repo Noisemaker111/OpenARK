@@ -18,6 +18,15 @@ priv fn HUD_tied_1(function: str, mut f: Frame) -> bool {
             f.put(["this.AudioListenerComponent.ObjectSerialNumber"], "${this.audio_listener_component_object_serial_number}")
             f.give("-")
         }
+        "AShooterCharacter::ForceCrosshair" => {
+            let this = AShooterCharacter { buffs_count: f.number(["this.Buffs#num"]).to_i32() }
+            let this_buffs_each_at: Vec<APrimalBuff> = []
+            for i in 0..f.count("this.Buffs") {
+                this_buffs_each_at.push(APrimalBuff { b_force_crosshair: f.bool(["this.Buffs.$i*.bForceCrosshair"]) })
+            }
+            let given = AShooterCharacter.force_crosshair(this, this_buffs_each_at, mut f.heard)
+            f.give(if given { "T" } else { "F" })
+        }
         "AShooterHUD::AddChatLine" => {
             let this = AShooterHUD {  }
             let arg0 = FString {  }
@@ -59,6 +68,31 @@ priv fn HUD_tied_1(function: str, mut f: Frame) -> bool {
             let given = AShooterHUD.get_current_crosshair_screen_location(this)
             f.give("(Vector2D X=${f.heard.f32(given.x)},Y=${f.heard.f32(given.y)})")
         }
+        "AShooterHUD::GetInventoryRadialSelection" => {
+            let this = AShooterHUD { inventory_radial_selector: f.thing(["this.InventoryRadialSelector"]) }
+            let this_inventory_radial_selector = URadialSelectorHUD_Inventory { current_selection: f.number(["this.InventoryRadialSelector.CurrentSelection"]).to_i32() }
+            let given = AShooterHUD.get_inventory_radial_selection(this, this_inventory_radial_selector, mut f.heard)
+            f.give("${given}")
+        }
+        "AShooterHUD::GetMultiUseRadialSelectorTargetActor" => {
+            let this = AShooterHUD { multi_use_radial_selector: f.thing(["this.MultiUseRadialSelector"]) }
+            let every_fu_object_item: Map<u64, FUObjectItem> = Map.new()
+            every_fu_object_item.insert(ark_place(1u64, 0i64), FUObjectItem { object: f.thing(["this.Object"]), serial_number: f.number(["this.SerialNumber"]).to_i32() })
+            for n in 0..f.named.len() {
+                let who = f.named[n].clone()
+                every_fu_object_item.insert(f.thing(["$who"]), FUObjectItem { object: f.thing(["this.$who.Object"]), serial_number: f.number(["this.$who.SerialNumber"]).to_i32() })
+            }
+            let every_u_object_base: Map<u64, UObjectBase> = Map.new()
+            every_u_object_base.insert(ark_place(1u64, 0i64), UObjectBase { object_flags: f.number(["this.ObjectFlags"]).to_u32() })
+            for n in 0..f.named.len() {
+                let who = f.named[n].clone()
+                every_u_object_base.insert(f.thing(["$who"]), UObjectBase { object_flags: f.number(["this.$who.ObjectFlags"]).to_u32() })
+            }
+            let program = ArkProgram {}
+            let this_multi_use_radial_selector = URadialSelectorHUD_MultiUse { target_actor_object_index: f.number(["this.MultiUseRadialSelector.TargetActor.ObjectIndex"]).to_i32(), target_actor_object_serial_number: f.number(["this.MultiUseRadialSelector.TargetActor.ObjectSerialNumber"]).to_i32() }
+            let given = AShooterHUD.get_multi_use_radial_selector_target_actor(this, every_fu_object_item, every_u_object_base, program, this_multi_use_radial_selector, mut f.heard)
+            f.give(f.heard.thing(given))
+        }
         "AShooterHUD::GetPlayerOwner" => {
             let this = AShooterHUD { player_owner: f.thing(["this.PlayerOwner"]) }
             let given = AShooterHUD.get_player_owner(this)
@@ -72,6 +106,18 @@ priv fn HUD_tied_1(function: str, mut f: Frame) -> bool {
         "AShooterHUD::IsChatBoxVisible" => {
             let this = AShooterHUD { b_chat_visible: f.bool(["this.bChatVisible"]) }
             let given = AShooterHUD.is_chat_box_visible(this)
+            f.give(if given { "T" } else { "F" })
+        }
+        "AShooterHUD::IsUsingAnyPlayerActionRadialSelector" => {
+            let this = AShooterHUD { current_radial_selector: f.thing(["this.CurrentRadialSelector"]) }
+            let every_u_class: Map<u64, UClass> = Map.new()
+            every_u_class.insert(ark_place(1u64, 0i64), UClass { super_struct: f.thing(["this.SuperStruct"]) })
+            for n in 0..f.named.len() {
+                let who = f.named[n].clone()
+                every_u_class.insert(f.thing(["$who"]), UClass { super_struct: f.thing(["this.$who.SuperStruct"]) })
+            }
+            let this_current_radial_selector = URadialSelectorHUD { class: f.thing(["this.CurrentRadialSelector.Class"]) }
+            let given = AShooterHUD.is_using_any_player_action_radial_selector(this, every_u_class, this_current_radial_selector, mut f.heard)
             f.give(if given { "T" } else { "F" })
         }
         "AShooterHUD::IsUsingCustomWheelRadialSelector" => {
@@ -108,6 +154,19 @@ priv fn HUD_tied_1(function: str, mut f: Frame) -> bool {
             let this = AShooterHUD { current_radial_selector: f.thing(["this.CurrentRadialSelector"]), whistle_radial_selector: f.thing(["this.WhistleRadialSelector"]) }
             let given = AShooterHUD.is_using_whistle_radial_selector(this)
             f.give(if given { "T" } else { "F" })
+        }
+        "AShooterHUD::NotifyOutOfAmmo" => {
+            let this = AShooterHUD { object_flags: f.number(["this.ObjectFlags"]).to_u32(), no_ammo_notify_time: f.f64(["this.NoAmmoNotifyTime"]) }
+            let every_u_world: Map<u64, UWorld> = Map.new()
+            every_u_world.insert(ark_place(1u64, 0i64), UWorld { time_seconds: f.f64(["this.TimeSeconds"]) })
+            for n in 0..f.named.len() {
+                let who = f.named[n].clone()
+                every_u_world.insert(f.thing(["$who"]), UWorld { time_seconds: f.f64(["this.$who.TimeSeconds"]) })
+            }
+            let this_outer = ULevel { object_flags: f.number(["this.Outer.ObjectFlags"]).to_u32(), owning_world: f.thing(["this.Outer.OwningWorld"]) }
+            AShooterHUD.notify_out_of_ammo(mut this, every_u_world, this_outer, mut f.heard)
+            f.put(["this.NoAmmoNotifyTime"], f.heard.f64(this.no_ammo_notify_time))
+            f.give("-")
         }
         "AShooterHUD::TryCreateChatWidget" => {
             let this = AShooterHUD {  }
@@ -270,6 +329,45 @@ priv fn HUD_tied_1(function: str, mut f: Frame) -> bool {
             let this = URadialSelectorHUD { num_divisions: f.number(["this.NumDivisions"]).to_i32() }
             let given = URadialSelectorHUD.get_num_division_scalar(this)
             f.give(f.heard.f32(given))
+        }
+        "URadialSelectorHUD_MultiUse::GetTargetActor" => {
+            let this = URadialSelectorHUD_MultiUse { target_actor_object_index: f.number(["this.TargetActor.ObjectIndex"]).to_i32(), target_actor_object_serial_number: f.number(["this.TargetActor.ObjectSerialNumber"]).to_i32() }
+            let every_fu_object_item: Map<u64, FUObjectItem> = Map.new()
+            every_fu_object_item.insert(ark_place(1u64, 0i64), FUObjectItem { object: f.thing(["this.Object"]), serial_number: f.number(["this.SerialNumber"]).to_i32() })
+            for n in 0..f.named.len() {
+                let who = f.named[n].clone()
+                every_fu_object_item.insert(f.thing(["$who"]), FUObjectItem { object: f.thing(["this.$who.Object"]), serial_number: f.number(["this.$who.SerialNumber"]).to_i32() })
+            }
+            let every_u_object_base: Map<u64, UObjectBase> = Map.new()
+            every_u_object_base.insert(ark_place(1u64, 0i64), UObjectBase { object_flags: f.number(["this.ObjectFlags"]).to_u32() })
+            for n in 0..f.named.len() {
+                let who = f.named[n].clone()
+                every_u_object_base.insert(f.thing(["$who"]), UObjectBase { object_flags: f.number(["this.$who.ObjectFlags"]).to_u32() })
+            }
+            let program = ArkProgram {}
+            let given = URadialSelectorHUD_MultiUse.get_target_actor(this, every_fu_object_item, every_u_object_base, program, mut f.heard)
+            f.give(f.heard.thing(given))
+        }
+        "URadialSelectorHUD_PlayerAction::GetSelectedAction" => {
+            let row1: Vec<i32> = []
+            for i in 0..f.count("this.IntActionBindings") {
+                row1.push(f.number(["this.IntActionBindings.$i"]).to_i32())
+            }
+            let this = URadialSelectorHUD_PlayerAction { current_selection: f.number(["this.CurrentSelection"]).to_i32(), int_action_bindings: row1, int_action_bindings_count: f.number(["this.IntActionBindings#num"]).to_i32() }
+            let given = URadialSelectorHUD_PlayerAction.get_selected_action(this)
+            f.give("${given}")
+        }
+        "UWorld::GetGameState<AShooterGameState>" => {
+            let this = UWorld { game_state: f.thing(["this.GameState"]) }
+            let every_u_class: Map<u64, UClass> = Map.new()
+            every_u_class.insert(ark_place(1u64, 0i64), UClass { super_struct: f.thing(["this.SuperStruct"]) })
+            for n in 0..f.named.len() {
+                let who = f.named[n].clone()
+                every_u_class.insert(f.thing(["$who"]), UClass { super_struct: f.thing(["this.$who.SuperStruct"]) })
+            }
+            let this_game_state = AGameState { class: f.thing(["this.GameState.Class"]) }
+            let given = UWorld.get_game_state_a_shooter_game_state(this, every_u_class, this_game_state, mut f.heard)
+            f.give(f.heard.thing(given))
         }
         _ => return false
     }

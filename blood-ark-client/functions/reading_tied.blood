@@ -28,6 +28,18 @@ priv fn reading_tied_1(function: str, mut f: Frame) -> bool {
             let given = FEngineVersion.is_compatible_with(this, arg0)
             f.give(if given { "T" } else { "F" })
         }
+        "FLightMap2D::FinalizeEncoding" => {
+            let this = FLightMap2D { coordinate_scale_x: f.f32(["this.CoordinateScale.X"]), coordinate_scale_y: f.f32(["this.CoordinateScale.Y"]), coordinate_bias_x: f.f32(["this.CoordinateBias.X"]), coordinate_bias_y: f.f32(["this.CoordinateBias.Y"]) }
+            let arg0 = FVector2D { x: f.f32(["arg0.X"]), y: f.f32(["arg0.Y"]) }
+            let arg1 = FVector2D { x: f.f32(["arg1.X"]), y: f.f32(["arg1.Y"]) }
+            let arg2 = f.thing(["arg2"])
+            FLightMap2D.finalize_encoding(mut this, arg0, arg1, arg2)
+            f.put(["this.CoordinateScale.X"], f.heard.f32(this.coordinate_scale_x))
+            f.put(["this.CoordinateScale.Y"], f.heard.f32(this.coordinate_scale_y))
+            f.put(["this.CoordinateBias.X"], f.heard.f32(this.coordinate_bias_x))
+            f.put(["this.CoordinateBias.Y"], f.heard.f32(this.coordinate_bias_y))
+            f.give("-")
+        }
         "FOutputDevice::VerbosityToString" => {
             let arg0 = f.number(["arg0"]).to_u32()
             let given = FOutputDevice.verbosity_to_string(arg0)
@@ -389,12 +401,6 @@ priv fn reading_tied_1(function: str, mut f: Frame) -> bool {
             let given = ULevelStreamingKismet.should_be_loaded(this, arg0)
             f.give(if given { "T" } else { "F" })
         }
-        "ULevelStreamingKismet::ShouldBeVisible" => {
-            let this = ULevelStreamingKismet { b_should_be_visible: f.bool(["this.bShouldBeVisible"]) }
-            let arg0 = FVector {  }
-            let given = ULevelStreamingKismet.should_be_visible(this, arg0)
-            f.give(if given { "T" } else { "F" })
-        }
         _ => return false
     }
     true
@@ -402,6 +408,12 @@ priv fn reading_tied_1(function: str, mut f: Frame) -> bool {
 
 priv fn reading_tied_2(function: str, mut f: Frame) -> bool {
     match function {
+        "ULevelStreamingKismet::ShouldBeVisible" => {
+            let this = ULevelStreamingKismet { b_should_be_visible: f.bool(["this.bShouldBeVisible"]) }
+            let arg0 = FVector {  }
+            let given = ULevelStreamingKismet.should_be_visible(this, arg0)
+            f.give(if given { "T" } else { "F" })
+        }
         "UObjectBaseUtility::GetTypedOuter<UClass>" => {
             let this = UObjectBaseUtility { outer: f.thing(["this.Outer"]) }
             let every_u_class: Map<u64, UClass> = Map.new()

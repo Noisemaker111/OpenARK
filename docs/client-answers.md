@@ -31,11 +31,12 @@ struct with the fields it touches. `stock-answers/native_meaning.py` reads one f
 every function it calls, and `stock-answers/native_blood.py` writes what it means as Blood:
 
 ```
-/var/tmp/stock-answers/venv/bin/python stock-answers/native_blood.py shared reading sky animation drawing camera player network answering movement particles screen widget HUD --why
+bash tools/client-functions.sh [PART...]
 ```
 
-The words are parts of `ark-client-list/stock.tsv`; one run writes the whole folder, so name every part that is in it. It takes
-the functions ARK has answered. `--why` counts what stopped the others and `--only TEXT` prints some without writing. A function
+It makes every part the folder has again, adds the ones named (parts of `ark-client-list/stock.tsv`), builds the client, asks it
+ARK's questions and says which functions do not answer as ARK and which of trunk's are gone. It takes the functions ARK has
+answered. `python stock-answers/native_blood.py --only TEXT PART` prints some without writing, `--why` counts what stopped the rest. A function
 it cannot read whole is left out, never guessed. A check that ends ARK when it fails is taken as held.
 
 What a function reads beyond its own fields comes in as arguments:

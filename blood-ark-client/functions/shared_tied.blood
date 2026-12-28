@@ -14,6 +14,40 @@ priv fn shared_tied_1(function: str, mut f: Frame) -> bool {
             let given = AActor.actor_has_tag(this, arg0, mut f.heard)
             f.give(if given { "T" } else { "F" })
         }
+        "AActor::FindComponentByClass" => {
+            let row1: Vec<u64> = []
+            for i in 0..f.count("this.OwnedComponents") {
+                row1.push(f.thing(["this.OwnedComponents.$i"]))
+            }
+            let this = AActor { owned_components: row1, owned_components_count: f.number(["this.OwnedComponents#num"]).to_i32() }
+            let arg0 = TSubclassOf_UActorComponent { class: f.thing(["arg0.Class"]) }
+            let every_u_class: Map<u64, UClass> = Map.new()
+            every_u_class.insert(ark_place(1u64, 0i64), UClass { super_struct: f.thing(["this.SuperStruct"]) })
+            for n in 0..f.named.len() {
+                let who = f.named[n].clone()
+                every_u_class.insert(f.thing(["$who"]), UClass { super_struct: f.thing(["this.$who.SuperStruct"]) })
+            }
+            let this_owned_components_each_at: Vec<UActorComponent> = []
+            for i in 0..f.count("this.OwnedComponents") {
+                this_owned_components_each_at.push(UActorComponent { class: f.thing(["this.OwnedComponents.$i*.Class"]) })
+            }
+            let given = AActor.find_component_by_class(this, arg0, every_u_class, this_owned_components_each_at, mut f.heard)
+            f.give(f.heard.thing(given))
+        }
+        "AActor::GetComponentByCustomTag" => {
+            let row1: Vec<u64> = []
+            for i in 0..f.count("this.OwnedComponents") {
+                row1.push(f.thing(["this.OwnedComponents.$i"]))
+            }
+            let this = AActor { owned_components: row1, owned_components_count: f.number(["this.OwnedComponents#num"]).to_i32() }
+            let arg0 = f.name(["arg0"])
+            let this_owned_components_each_at: Vec<UActorComponent> = []
+            for i in 0..f.count("this.OwnedComponents") {
+                this_owned_components_each_at.push(UActorComponent { custom_tag: f.name(["this.OwnedComponents.$i*.CustomTag"]) })
+            }
+            let given = AActor.get_component_by_custom_tag(this, arg0, this_owned_components_each_at, mut f.heard)
+            f.give(f.heard.thing(given))
+        }
         "AActor::GetGameInstance" => {
             let this = AActor { object_flags: f.number(["this.ObjectFlags"]).to_u32() }
             let every_u_world: Map<u64, UWorld> = Map.new()
@@ -515,6 +549,13 @@ priv fn shared_tied_1(function: str, mut f: Frame) -> bool {
             let given = APrimalStructureElevatorPlatform.has_reached_max_weight(this, mut f.heard)
             f.give(if given { "T" } else { "F" })
         }
+        _ => return false
+    }
+    true
+}
+
+priv fn shared_tied_2(function: str, mut f: Frame) -> bool {
+    match function {
         "APrimalStructureTurret::GetTargetAltAimSocket" => {
             let this = APrimalStructureTurret {  }
             let arg0 = f.thing(["arg0"])
@@ -526,13 +567,6 @@ priv fn shared_tied_1(function: str, mut f: Frame) -> bool {
             let given = APrimalStructureTurretBallista.get_current_ammo_type(this)
             f.give("(TSubclassOf<UPrimalItem> Class=${f.heard.thing(given.class)})")
         }
-        _ => return false
-    }
-    true
-}
-
-priv fn shared_tied_2(function: str, mut f: Frame) -> bool {
-    match function {
         "APrimalWorldSettings::GetItemGlobalSpoilingTimeMultiplier" => {
             let row1: Vec<FItemMultiplier> = []
             for i in 0..f.count("this.GlobalSpoilingTimeMultipliers") {
@@ -661,7 +695,7 @@ priv fn shared_tied_2(function: str, mut f: Frame) -> bool {
             for i in 0..f.count("this.MyInventoryComponent.EquippedItems") {
                 row1.push(f.thing(["this.MyInventoryComponent.EquippedItems.$i"]))
             }
-            let this_my_inventory_component = UPrimalInventoryComponent { equipped_items: row1, equipped_items_count: f.number(["this.MyInventoryComponent.EquippedItems#num"]).to_i32(), b_is_taxidermy_base: f.bool(["this.MyInventoryComponent.bIsTaxidermyBase"]) }
+            let this_my_inventory_component = UPrimalInventoryComponent { equipped_items_: row1, equipped_items_count: f.number(["this.MyInventoryComponent.EquippedItems#num"]).to_i32(), b_is_taxidermy_base: f.bool(["this.MyInventoryComponent.bIsTaxidermyBase"]) }
             let this_my_inventory_component_equipped_items_each_at: Vec<UPrimalItem> = []
             for i in 0..f.count("this.MyInventoryComponent.EquippedItems") {
                 this_my_inventory_component_equipped_items_each_at.push(UPrimalItem { my_equipment_type: f.number(["this.MyInventoryComponent.EquippedItems.$i*.MyEquipmentType"]).to_u8(), weapon_template_class: f.thing(["this.MyInventoryComponent.EquippedItems.$i*.WeaponTemplate.Class"]) })
@@ -716,46 +750,6 @@ priv fn shared_tied_2(function: str, mut f: Frame) -> bool {
         "AShooterCharacter::IsUsingClimbingPick" => {
             let this = AShooterCharacter { current_weapon: f.thing(["this.CurrentWeapon"]) }
             let given = AShooterCharacter.is_using_climbing_pick(this, mut f.heard)
-            f.give(if given { "T" } else { "F" })
-        }
-        "AShooterCharacter::IsUsingShield" => {
-            let this = AShooterCharacter { b_is_prone: f.bool(["this.bIsProne"]), my_inventory_component: f.thing(["this.MyInventoryComponent"]), b_is_riding: f.bool(["this.bIsRiding"]), current_weapon: f.thing(["this.CurrentWeapon"]), seating_structure_object_index: f.number(["this.SeatingStructure.ObjectIndex"]).to_i32(), seating_structure_object_serial_number: f.number(["this.SeatingStructure.ObjectSerialNumber"]).to_i32() }
-            let every_fu_object_item: Map<u64, FUObjectItem> = Map.new()
-            every_fu_object_item.insert(ark_place(1u64, 0i64), FUObjectItem { object: f.thing(["this.Object"]), serial_number: f.number(["this.SerialNumber"]).to_i32() })
-            for n in 0..f.named.len() {
-                let who = f.named[n].clone()
-                every_fu_object_item.insert(f.thing(["$who"]), FUObjectItem { object: f.thing(["this.$who.Object"]), serial_number: f.number(["this.$who.SerialNumber"]).to_i32() })
-            }
-            let every_u_class: Map<u64, UClass> = Map.new()
-            every_u_class.insert(ark_place(1u64, 0i64), UClass { super_struct: f.thing(["this.SuperStruct"]) })
-            for n in 0..f.named.len() {
-                let who = f.named[n].clone()
-                every_u_class.insert(f.thing(["$who"]), UClass { super_struct: f.thing(["this.$who.SuperStruct"]) })
-            }
-            let every_u_object_base: Map<u64, UObjectBase> = Map.new()
-            every_u_object_base.insert(ark_place(1u64, 0i64), UObjectBase { object_flags: f.number(["this.ObjectFlags"]).to_u32() })
-            for n in 0..f.named.len() {
-                let who = f.named[n].clone()
-                every_u_object_base.insert(f.thing(["$who"]), UObjectBase { object_flags: f.number(["this.$who.ObjectFlags"]).to_u32() })
-            }
-            let every_u_primal_item: Map<u64, UPrimalItem> = Map.new()
-            every_u_primal_item.insert(ark_place(1u64, 0i64), UPrimalItem { b_non_blocking_shield: f.bool(["this.bNonBlockingShield"]) })
-            for n in 0..f.named.len() {
-                let who = f.named[n].clone()
-                every_u_primal_item.insert(f.thing(["$who"]), UPrimalItem { b_non_blocking_shield: f.bool(["this.$who.bNonBlockingShield"]) })
-            }
-            let program = ArkProgram {}
-            let this_current_weapon = AShooterWeapon { b_is_default_weapon: f.bool(["this.CurrentWeapon.bIsDefaultWeapon"]), b_supports_offhand_shield: f.bool(["this.CurrentWeapon.bSupportsOffhandShield"]) }
-            let row1: Vec<u64> = []
-            for i in 0..f.count("this.MyInventoryComponent.EquippedItems") {
-                row1.push(f.thing(["this.MyInventoryComponent.EquippedItems.$i"]))
-            }
-            let this_my_inventory_component = UPrimalInventoryComponent { equipped_items: row1, equipped_items_count: f.number(["this.MyInventoryComponent.EquippedItems#num"]).to_i32(), b_is_taxidermy_base: f.bool(["this.MyInventoryComponent.bIsTaxidermyBase"]) }
-            let this_my_inventory_component_equipped_items_each_at: Vec<UPrimalItem> = []
-            for i in 0..f.count("this.MyInventoryComponent.EquippedItems") {
-                this_my_inventory_component_equipped_items_each_at.push(UPrimalItem { my_equipment_type: f.number(["this.MyInventoryComponent.EquippedItems.$i*.MyEquipmentType"]).to_u8(), weapon_template_class: f.thing(["this.MyInventoryComponent.EquippedItems.$i*.WeaponTemplate.Class"]) })
-            }
-            let given = AShooterCharacter.is_using_shield(this, every_fu_object_item, every_u_class, every_u_object_base, every_u_primal_item, program, this_current_weapon, this_my_inventory_component, this_my_inventory_component_equipped_items_each_at, mut f.heard)
             f.give(if given { "T" } else { "F" })
         }
         "AShooterCharacter::StructurePlacementUseAlternateOriginActor" => {
@@ -1052,11 +1046,6 @@ priv fn shared_tied_2(function: str, mut f: Frame) -> bool {
             let given = FBodyInstance.get_walkable_slope_override(this, every_fu_object_item, every_u_object_base, program, mut f.heard)
             f.give(f.heard.thing(given))
         }
-        "FBodyInstance::IsValidBodyInstance" => {
-            let this = FBodyInstance { rigid_actor_sync: f.thing(["this.RigidActorSync"]), rigid_actor_async: f.thing(["this.RigidActorAsync"]) }
-            let given = FBodyInstance.is_valid_body_instance(this)
-            f.give(if given { "T" } else { "F" })
-        }
         _ => return false
     }
     true
@@ -1064,6 +1053,11 @@ priv fn shared_tied_2(function: str, mut f: Frame) -> bool {
 
 priv fn shared_tied_3(function: str, mut f: Frame) -> bool {
     match function {
+        "FBodyInstance::IsValidBodyInstance" => {
+            let this = FBodyInstance { rigid_actor_sync: f.thing(["this.RigidActorSync"]), rigid_actor_async: f.thing(["this.RigidActorAsync"]) }
+            let given = FBodyInstance.is_valid_body_instance(this)
+            f.give(if given { "T" } else { "F" })
+        }
         "FBox2D::Init" => {
             let this = FBox2D { min_x: f.f32(["this.Min.X"]), min_y: f.f32(["this.Min.Y"]), max_x: f.f32(["this.Max.X"]), max_y: f.f32(["this.Max.Y"]), b_is_valid: f.bool(["this.bIsValid"]) }
             FBox2D.init(mut this)
@@ -1557,6 +1551,13 @@ priv fn shared_tied_3(function: str, mut f: Frame) -> bool {
             let given = FMath.v_interp_to(arg0, arg1, arg2, arg3)
             f.give("(Vector X=${f.heard.f32(given.x)},Y=${f.heard.f32(given.y)},Z=${f.heard.f32(given.z)})")
         }
+        _ => return false
+    }
+    true
+}
+
+priv fn shared_tied_4(function: str, mut f: Frame) -> bool {
+    match function {
         "FMath::Vector2DInterpTo" => {
             let arg0 = FVector2D { x: f.f32(["arg0.X"]), y: f.f32(["arg0.Y"]) }
             let arg1 = FVector2D { x: f.f32(["arg1.X"]), y: f.f32(["arg1.Y"]) }
@@ -1565,13 +1566,6 @@ priv fn shared_tied_3(function: str, mut f: Frame) -> bool {
             let given = FMath.vector2_d_interp_to(arg0, arg1, arg2, arg3)
             f.give("(Vector2D X=${f.heard.f32(given.x)},Y=${f.heard.f32(given.y)})")
         }
-        _ => return false
-    }
-    true
-}
-
-priv fn shared_tied_4(function: str, mut f: Frame) -> bool {
-    match function {
         "FMatrix2x2::GetScale" => {
             let this = FMatrix2x2 { m_0: f.f32(["this.M.0"]), m_1: f.f32(["this.M.1"]), m_2: f.f32(["this.M.2"]), m_3: f.f32(["this.M.3"]) }
             let given = FMatrix2x2.get_scale(this)
@@ -2003,11 +1997,6 @@ priv fn shared_tied_4(function: str, mut f: Frame) -> bool {
             let given = FStubRenderTarget.get_size_xy(this)
             f.give("(IntPoint X=${given.x},Y=${given.y})")
         }
-        "FTaskThreadBase::GetSingleThreadInterface" => {
-            let this = FTaskThreadBase {  }
-            let given = FTaskThreadBase.get_single_thread_interface(this)
-            f.give(f.heard.thing(given))
-        }
         _ => return false
     }
     true
@@ -2015,6 +2004,11 @@ priv fn shared_tied_4(function: str, mut f: Frame) -> bool {
 
 priv fn shared_tied_5(function: str, mut f: Frame) -> bool {
     match function {
+        "FTaskThreadBase::GetSingleThreadInterface" => {
+            let this = FTaskThreadBase {  }
+            let given = FTaskThreadBase.get_single_thread_interface(this)
+            f.give(f.heard.thing(given))
+        }
         "FTextBlockStyle::GetTypeName" => {
             let this = FTextBlockStyle {  }
             let given = FTextBlockStyle.get_type_name(this)
@@ -2471,6 +2465,23 @@ priv fn shared_tied_5(function: str, mut f: Frame) -> bool {
             let given = UBTCompositeNode.get_child_index(this, arg0, mut f.heard)
             f.give("${given}")
         }
+        "UBTDecorator_KeepInCone::GetInstanceMemorySize" => {
+            let this = UBTDecorator_KeepInCone {  }
+            let given = UBTDecorator_KeepInCone.get_instance_memory_size(this)
+            f.give("${given}")
+        }
+        _ => return false
+    }
+    true
+}
+
+priv fn shared_tied_6(function: str, mut f: Frame) -> bool {
+    match function {
+        "UBTService_DefaultFocus::GetInstanceMemorySize" => {
+            let this = UBTService_DefaultFocus {  }
+            let given = UBTService_DefaultFocus.get_instance_memory_size(this)
+            f.give("${given}")
+        }
         "UClass::GetSuperClass" => {
             let this = UClass { super_struct: f.thing(["this.SuperStruct"]) }
             let given = UClass.get_super_class(this)
@@ -2485,13 +2496,6 @@ priv fn shared_tied_5(function: str, mut f: Frame) -> bool {
             let given = UContentWidget.get_content_slot(this)
             f.give(f.heard.thing(given))
         }
-        _ => return false
-    }
-    true
-}
-
-priv fn shared_tied_6(function: str, mut f: Frame) -> bool {
-    match function {
         "UE4Function_Private::FFunctionStorage::GetBoundObject" => {
             let this = UE4Function_Private_FFunctionStorage { allocator_secondary_data_data: f.thing(["this.Allocator.SecondaryData.Data"]), allocated_size: f.number(["this.AllocatedSize"]).to_i32() }
             let given = UE4Function_Private_FFunctionStorage.get_bound_object(this, mut f.heard)
@@ -2513,6 +2517,19 @@ priv fn shared_tied_6(function: str, mut f: Frame) -> bool {
             }
             let this = UGameInstance { local_players: row1, local_players_count: f.number(["this.LocalPlayers#num"]).to_i32() }
             let given = UGameInstance.get_first_game_player(this)
+            f.give(f.heard.thing(given))
+        }
+        "UGameInstance::GetFirstLocalPlayerController" => {
+            let row1: Vec<u64> = []
+            for i in 0..f.count("this.LocalPlayers") {
+                row1.push(f.thing(["this.LocalPlayers.$i"]))
+            }
+            let this = UGameInstance { local_players: row1, local_players_count: f.number(["this.LocalPlayers#num"]).to_i32() }
+            let this_local_players_each_at: Vec<ULocalPlayer> = []
+            for i in 0..f.count("this.LocalPlayers") {
+                this_local_players_each_at.push(ULocalPlayer { player_controller: f.thing(["this.LocalPlayers.$i*.PlayerController"]) })
+            }
+            let given = UGameInstance.get_first_local_player_controller(this, this_local_players_each_at, mut f.heard)
             f.give(f.heard.thing(given))
         }
         "UGameUserSettings::SetToDefaults" => {
@@ -2681,6 +2698,11 @@ priv fn shared_tied_6(function: str, mut f: Frame) -> bool {
             let this = UPreviewImage { preview_world: f.thing(["this.PreviewWorld"]) }
             let given = UPreviewImage.get_preview_world(this)
             f.give(f.heard.thing(given))
+        }
+        "UPrimalAbility::GetCooldownDuration" => {
+            let this = UPrimalAbility { cooldown_duration: f.f32(["this.CooldownDuration"]) }
+            let given = UPrimalAbility.get_cooldown_duration(this)
+            f.give(f.heard.f32(given))
         }
         "UPrimalEngramEntry::GetEngramBitFlag" => {
             let row1: Vec<u8> = []
@@ -3035,6 +3057,13 @@ priv fn shared_tied_6(function: str, mut f: Frame) -> bool {
             let given = UStruct.get_prefix_cpp(this)
             f.give(f.heard.thing(given))
         }
+        _ => return false
+    }
+    true
+}
+
+priv fn shared_tied_7(function: str, mut f: Frame) -> bool {
+    match function {
         "UStruct::InstanceSubobjectTemplates" => {
             let this = UStruct { ref_link: f.thing(["this.RefLink"]) }
             let arg0 = f.thing(["arg0"])
@@ -3076,13 +3105,6 @@ priv fn shared_tied_6(function: str, mut f: Frame) -> bool {
             UVictoryCore.disable_gcm(arg0, mut f.heard)
             f.give("-")
         }
-        _ => return false
-    }
-    true
-}
-
-priv fn shared_tied_7(function: str, mut f: Frame) -> bool {
-    match function {
         "UVictoryCore::IsChildOfClasses" => {
             let arg0 = TSubclassOf_UObject { class: f.thing(["arg0.Class"]) }
             let row1: Vec<TSubclassOf_UObject> = []

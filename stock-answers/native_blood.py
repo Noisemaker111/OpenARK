@@ -8,7 +8,9 @@ that cannot be read whole is left out and named by `--why`: nothing here is gues
 """
 import argparse
 from collections import Counter, defaultdict
+import gc
 import json
+import multiprocessing
 from pathlib import Path
 import re
 import struct
@@ -17,7 +19,7 @@ import sys
 import ark_image as image
 import engine_calls
 from ark_image import BASE, STACK, STACK_SIZE, Unanswered
-from native_meaning import Leaf, NotPlain, Reader, const, no, node, same
+from native_meaning import Node, Leaf, NotPlain, Reader, const, no, node, same
 from native_program import Program
 from script_questions import quoted
 
@@ -1010,12 +1012,29 @@ def package(made, families):
     return out
 
 
+def stops(name):
+    """What stops the reader at a function, if anything does. Runs in a process of its own."""
+    try:
+        stops.reader.meaning(name)
+    except (NotPlain, Unanswered) as e:
+        return str(e)
+    finally:
+        # Nothing of one function is needed for the next.
+        Node.made.clear()
+        Node.made.update(stops.nodes)
+        if len(stops.reader.bodies) > 200:
+            stops.reader.bodies.clear()
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("families", nargs="+")
+    parser.add_argument("families", nargs="*", help="parts to add to those the folder already has")
     parser.add_argument("--only", default="")
     parser.add_argument("--why", action="store_true")
     args = parser.parse_args()
+    if not args.only:
+        # One run writes the whole folder: a part it has stays in it.
+        args.families = sorted({*args.families, *(f.name.removesuffix("_tied.blood") for f in OUT.glob("*_tied.blood"))})
     image.PROGRAM = image.PROGRAM.with_name("ShooterGame.exe")
     engine_calls.use_client()
     made = Made(Reader(Program(image.Ark())))
@@ -1023,14 +1042,23 @@ def main():
     for file in (ROOT / "client-answers" / "answers").glob("native-*.tsv"):
         with file.open() as lines:
             asked.update(line[2:].split("\t")[0] for line in lines if line.startswith("# "))
-    families, count = {}, 0
+    families, count, parts = {}, 0, {}
     for family in args.families:
         names = [c[1] for line in (ROOT / "ark-client-list" / "stock.tsv").read_text().splitlines()
                  if (c := line.split("\t"))[0] == family and not c[2] and c[1] in asked and args.only in c[1]]
+        parts[family] = names, [one for name in sorted(names) for many in [len(made.reader.p.variants(name))]
+                                for one in ([name] if many == 1 else [f"{name}#{i + 1}" for i in range(many)])]
+    # Most cannot be read yet, and finding that out is most of the work: every core does its share of it. The rest are then
+    # written one after another, since they share their types and names.
+    every = [one for _, ones in parts.values() for one in ones]
+    stops.reader, stops.nodes = made.reader, dict(Node.made)
+    gc.freeze()
+    with multiprocessing.get_context("fork").Pool() as pool:
+        made.why.update((one, why) for one, why in zip(every, pool.imap(stops, every, 16)) if why is not None)
+    for family, (names, ones) in parts.items():
         first = len(made.functions)
-        for name in sorted(names):
-            many = len(made.reader.p.variants(name))
-            for one in [name] if many == 1 else [f"{name}#{i + 1}" for i in range(many)]:
+        for one in ones:
+            if one not in made.why:
                 made.add(one)
         families[family] = made.functions[first:]
         count += len(names)

@@ -14,6 +14,20 @@ pub fn APlayerController.clear_audio_listener_override(mut this: APlayerControll
     this.audio_listener_component_object_serial_number = 0i32
 }
 
+/// @derived ShooterGame.exe AShooterCharacter::ForceCrosshair
+pub fn AShooterCharacter.force_crosshair(this: AShooterCharacter, this_buffs_each_at: Vec<APrimalBuff>, mut heard: Heard) -> bool {
+    let x1: u32 = 0
+    let way1: u8 = 0
+    x1 = 0u32
+    loop {
+        let v1 = x1.to_i32() < this.buffs_count
+        way1 = if !v1 { 1u8 } else if v1 && (this_buffs_each_at.get_cloned(x1.to_i32().to_i64().to_u64()) ?? APrimalBuff {}).b_force_crosshair { 2u8 } else { 0u8 }
+        if way1 != 0u8 { break }
+        x1 = x1.wrapping_add(1u32)
+    }
+    (way1 != 1u8)
+}
+
 /// @derived ShooterGame.exe AShooterHUD::AddChatLine
 pub fn AShooterHUD.add_chat_line(this: AShooterHUD, arg0: FString, arg1: bool, mut heard: Heard) {
     heard.call(">AShooterHUD::TryCreateChatWidget(${heard.thing(ark_place(1, 0))})")
@@ -21,28 +35,32 @@ pub fn AShooterHUD.add_chat_line(this: AShooterHUD, arg0: FString, arg1: bool, m
 
 /// @derived ShooterGame.exe AShooterHUD::EndEmoteRadialSelector
 pub fn AShooterHUD.end_emote_radial_selector(mut this: AShooterHUD) {
-    if this.current_radial_selector == this.emote_radial_selector {
+    let was_current_radial_selector = this.current_radial_selector
+    if was_current_radial_selector == this.emote_radial_selector {
         this.current_radial_selector = 0u64
     }
 }
 
 /// @derived ShooterGame.exe AShooterHUD::EndInventoryRadialSelector
 pub fn AShooterHUD.end_inventory_radial_selector(mut this: AShooterHUD) {
-    if this.current_radial_selector == this.inventory_radial_selector {
+    let was_current_radial_selector = this.current_radial_selector
+    if was_current_radial_selector == this.inventory_radial_selector {
         this.current_radial_selector = 0u64
     }
 }
 
 /// @derived ShooterGame.exe AShooterHUD::EndPlayerActionRadialSelector
 pub fn AShooterHUD.end_player_action_radial_selector(mut this: AShooterHUD) {
-    if this.current_radial_selector == this.player_action_radial_selector {
+    let was_current_radial_selector = this.current_radial_selector
+    if was_current_radial_selector == this.player_action_radial_selector {
         this.current_radial_selector = 0u64
     }
 }
 
 /// @derived ShooterGame.exe AShooterHUD::EndWhistleRadialSelector
 pub fn AShooterHUD.end_whistle_radial_selector(mut this: AShooterHUD) {
-    if this.current_radial_selector == this.whistle_radial_selector {
+    let was_current_radial_selector = this.current_radial_selector
+    if was_current_radial_selector == this.whistle_radial_selector {
         this.current_radial_selector = 0u64
     }
 }
@@ -55,6 +73,33 @@ pub fn AShooterHUD.get_chat_box_widget(this: AShooterHUD) -> u64 {
 /// @derived ShooterGame.exe AShooterHUD::GetCurrentCrosshairScreenLocation
 pub fn AShooterHUD.get_current_crosshair_screen_location(this: AShooterHUD) -> FVector2D {
     FVector2D { x: this.current_crosshair_screen_location_x, y: this.current_crosshair_screen_location_y }
+}
+
+/// @derived ShooterGame.exe AShooterHUD::GetInventoryRadialSelection
+pub fn AShooterHUD.get_inventory_radial_selection(this: AShooterHUD, this_inventory_radial_selector: URadialSelectorHUD_Inventory, mut heard: Heard) -> i32 {
+    let v1 = this.inventory_radial_selector == 0u64
+    if this.inventory_radial_selector != 0u64 {
+        heard.call(">one of several functions with the same code()")
+    }
+    (if v1 { (-1i32) } else { this_inventory_radial_selector.current_selection })
+}
+
+/// @derived ShooterGame.exe AShooterHUD::GetMultiUseRadialSelectorTargetActor
+pub fn AShooterHUD.get_multi_use_radial_selector_target_actor(this: AShooterHUD, every_fu_object_item: Map<u64, FUObjectItem>, every_u_object_base: Map<u64, UObjectBase>, program: ArkProgram, this_multi_use_radial_selector: URadialSelectorHUD_MultiUse, mut heard: Heard) -> u64 {
+    let v1 = this.multi_use_radial_selector == 0u64
+    let v2 = this_multi_use_radial_selector.target_actor_object_index < program.gu_object_array_obj_objects_num_elements
+    let v3 = this_multi_use_radial_selector.target_actor_object_index.to_u32().wrapping_add((if (this_multi_use_radial_selector.target_actor_object_index < 0i32) { -1i16 } else { 0i16 }).to_u16().to_u32())
+    let v4 = program.gu_object_array_obj_objects_objects.get_cloned((v3 >> 16u32).to_u16().to_i16().to_i64().to_u64()) ?? 0u64
+    let v5 = v4.wrapping_add(((v3 & 0xffffu32).to_i32().wrapping_sub((if (this_multi_use_radial_selector.target_actor_object_index < 0i32) { -1i16 } else { 0i16 }).to_u16().to_u32().to_i32()).to_i64().to_u64() << 4u64))
+    let v6 = ((v3 & 0xffffu32).to_i32().wrapping_sub((if (this_multi_use_radial_selector.target_actor_object_index < 0i32) { -1i16 } else { 0i16 }).to_u16().to_u32().to_i32()).to_i64().to_u64() << 4u64).wrapping_add(v4) == 0u64
+    let v7 = (every_fu_object_item.lookup(v5) ?? FUObjectItem {}).object
+    let v8 = v7 == 0u64
+    let v9 = (every_u_object_base.lookup(v7) ?? UObjectBase {}).object_flags
+    if this.multi_use_radial_selector != 0u64 {
+        heard.call(">URadialSelectorHUD_MultiUse::GetTargetActor(${heard.thing(this.multi_use_radial_selector)})")
+        heard.call(">FWeakObjectPtr::IsValid(${heard.thing(this.multi_use_radial_selector.wrapping_add(284u64))},${(if true { "T" } else { "F" })},${(if false { "T" } else { "F" })})")
+    }
+    (if v1 { 0u64 } else { (if (((this_multi_use_radial_selector.target_actor_object_serial_number == 0i32) || ((this_multi_use_radial_selector.target_actor_object_index < 0i32) || (!v2 || (((every_fu_object_item.lookup(v5) ?? FUObjectItem {}).serial_number != this_multi_use_radial_selector.target_actor_object_serial_number) || v6)))) || ((v7 != 0u64) && ((v9 & 0x100u32) != 0u32))) { 0u64 } else { (if v2 { (if v6 { 0u64 } else { (if v8 { v7 } else { (if ((v9 & 0x4000u32) != 0u32) { 0u64 } else { v7 }) }) }) } else { 0u64 }) }) })
 }
 
 /// @derived ShooterGame.exe AShooterHUD::GetPlayerOwner
@@ -70,6 +115,31 @@ pub fn AShooterHUD.get_subtitles_widget(this: AShooterHUD) -> u64 {
 /// @derived ShooterGame.exe AShooterHUD::IsChatBoxVisible
 pub fn AShooterHUD.is_chat_box_visible(this: AShooterHUD) -> bool {
     this.b_chat_visible
+}
+
+/// @derived ShooterGame.exe AShooterHUD::IsUsingAnyPlayerActionRadialSelector
+pub fn AShooterHUD.is_using_any_player_action_radial_selector(this: AShooterHUD, every_u_class: Map<u64, UClass>, this_current_radial_selector: URadialSelectorHUD, mut heard: Heard) -> bool {
+    let x1: u64 = 0
+    let way1: u8 = 0
+    let v1 = this.current_radial_selector == 0u64
+    let v2 = this_current_radial_selector.class == 0u64
+    heard.call(">Cast<URadialSelectorHUD_PlayerAction%3e(${heard.thing(this.current_radial_selector)})")
+    if this.current_radial_selector != 0u64 {
+        heard.call(">URadialSelectorHUD_PlayerAction::StaticClass()")
+        heard.call(">URadialSelectorHUD_PlayerAction::GetPrivateStaticClass(${heard.thing(ark_place(3, 0))})")
+        heard.call(">UObjectBaseUtility::IsA(${heard.thing(this.current_radial_selector)},${heard.thing(ark_place(5, 0))})")
+        if this_current_radial_selector.class != 0u64 {
+            x1 = this_current_radial_selector.class
+            loop {
+                let v3 = x1 == ark_place(5, 0)
+                let v4 = (every_u_class.lookup(x1) ?? UClass {}).super_struct
+                way1 = if v3 { 1u8 } else if (x1 != ark_place(5, 0)) && (v4 == 0u64) { 2u8 } else { 0u8 }
+                if way1 != 0u8 { break }
+                x1 = v4
+            }
+        }
+    }
+    !(v1 || ((v2 || (way1 != 1u8)) || v1))
 }
 
 /// @derived ShooterGame.exe AShooterHUD::IsUsingCustomWheelRadialSelector
@@ -105,6 +175,15 @@ pub fn AShooterHUD.is_using_radial_selector(this: AShooterHUD) -> bool {
 /// @derived ShooterGame.exe AShooterHUD::IsUsingWhistleRadialSelector
 pub fn AShooterHUD.is_using_whistle_radial_selector(this: AShooterHUD) -> bool {
     ((this.current_radial_selector != 0u64) && (this.current_radial_selector == this.whistle_radial_selector))
+}
+
+/// @derived ShooterGame.exe AShooterHUD::NotifyOutOfAmmo
+/// Holds where a `AShooterHUD` is taken to be of that class itself: one of a class made from it may do something else.
+pub fn AShooterHUD.notify_out_of_ammo(mut this: AShooterHUD, every_u_world: Map<u64, UWorld>, this_outer: ULevel, mut heard: Heard) {
+    let v1 = if ((this.object_flags & 0x10u32) != 0u32) { 0u64 } else { (if (((this_outer.object_flags & 0x100u32) != 0u32) || ((this_outer.object_flags & 0x8000u32) != 0u32)) { 0u64 } else { this_outer.owning_world }) }
+    heard.call(">AActor::GetWorld(${heard.thing(ark_place(1, 0))})")
+    heard.call(">UWorld::GetTimeSeconds(${heard.thing(v1)})")
+    this.no_ammo_notify_time = (every_u_world.lookup(v1) ?? UWorld {}).time_seconds
 }
 
 /// @derived ShooterGame.exe AShooterHUD::TryCreateChatWidget
@@ -234,8 +313,50 @@ pub fn URadialSelectorHUD.get_current_selection_index(this: URadialSelectorHUD) 
 
 /// @derived ShooterGame.exe URadialSelectorHUD::GetNumDivisionScalar
 pub fn URadialSelectorHUD.get_num_division_scalar(this: URadialSelectorHUD) -> f32 {
-    let v1 = ((this.num_divisions.to_f32() - 4.0f32) / 4.0f32)
-    let v2 = (0.75f32 <= v1)
-    let v3 = (1.0f32 <= v1)
-    std.f32.from_bits(((if v2 { (if v3 { 0u32 } else { (std.f32.to_bits(v1) & 0x3fffffu32) }) } else { 0u32 }) | ((if (!v2 || (!v3 && ((std.f32.to_bits(v1) & 0x400000u32) != 0u32))) { 1u8 } else { 0u8 }).to_u32() << 22u32) | ((if (v2 && (v3 || ((std.f32.to_bits(v1) & 0x800000u32) != 0u32))) { 1u8 } else { 0u8 }).to_u32() << 23u32) | ((if v2 { (if v3 { 63u8 } else { ((std.f32.to_bits(v1) >> 24u32).to_u8() & 0x3fu8) }) } else { 63u8 }).to_u32() << 24u32) | ((if v2 { (if v3 { 0u8 } else { (std.f32.to_bits(v1) >> 30u32).to_u8() }) } else { 0u8 }).to_u32() << 30u32)))
+    let v1 = (this.num_divisions.to_f32() - 4.0f32) / 4.0f32
+    (if (0.75f32 <= v1) { (if (1.0f32 <= v1) { 1.0f32 } else { v1 }) } else { 0.75f32 })
+}
+
+/// @derived ShooterGame.exe URadialSelectorHUD_MultiUse::GetTargetActor
+pub fn URadialSelectorHUD_MultiUse.get_target_actor(this: URadialSelectorHUD_MultiUse, every_fu_object_item: Map<u64, FUObjectItem>, every_u_object_base: Map<u64, UObjectBase>, program: ArkProgram, mut heard: Heard) -> u64 {
+    let v1 = this.target_actor_object_index < program.gu_object_array_obj_objects_num_elements
+    let v2 = this.target_actor_object_index.to_u32().wrapping_add((if (this.target_actor_object_index < 0i32) { -1i16 } else { 0i16 }).to_u16().to_u32())
+    let v3 = program.gu_object_array_obj_objects_objects.get_cloned((v2 >> 16u32).to_u16().to_i16().to_i64().to_u64()) ?? 0u64
+    let v4 = v3.wrapping_add(((v2 & 0xffffu32).to_i32().wrapping_sub((if (this.target_actor_object_index < 0i32) { -1i16 } else { 0i16 }).to_u16().to_u32().to_i32()).to_i64().to_u64() << 4u64))
+    let v5 = ((v2 & 0xffffu32).to_i32().wrapping_sub((if (this.target_actor_object_index < 0i32) { -1i16 } else { 0i16 }).to_u16().to_u32().to_i32()).to_i64().to_u64() << 4u64).wrapping_add(v3) == 0u64
+    let v6 = (every_fu_object_item.lookup(v4) ?? FUObjectItem {}).object
+    let v7 = v6 == 0u64
+    let v8 = (every_u_object_base.lookup(v6) ?? UObjectBase {}).object_flags
+    heard.call(">FWeakObjectPtr::IsValid(${heard.thing(ark_place(1, 284))},${(if true { "T" } else { "F" })},${(if false { "T" } else { "F" })})")
+    (if (((this.target_actor_object_serial_number == 0i32) || ((this.target_actor_object_index < 0i32) || (!v1 || (((every_fu_object_item.lookup(v4) ?? FUObjectItem {}).serial_number != this.target_actor_object_serial_number) || v5)))) || ((v6 != 0u64) && ((v8 & 0x100u32) != 0u32))) { 0u64 } else { (if v1 { (if v5 { 0u64 } else { (if v7 { v6 } else { (if ((v8 & 0x4000u32) != 0u32) { 0u64 } else { v6 }) }) }) } else { 0u64 }) })
+}
+
+/// @derived ShooterGame.exe URadialSelectorHUD_PlayerAction::GetSelectedAction
+pub fn URadialSelectorHUD_PlayerAction.get_selected_action(this: URadialSelectorHUD_PlayerAction) -> i32 {
+    (if (this.current_selection < 0i32) { 0i32 } else { (if (this.current_selection < this.int_action_bindings_count) { (this.int_action_bindings.get_cloned(this.current_selection.to_i64().to_u64()) ?? 0i32) } else { 0i32 }) })
+}
+
+/// @derived ShooterGame.exe UWorld::GetGameState<AShooterGameState>
+pub fn UWorld.get_game_state_a_shooter_game_state(this: UWorld, every_u_class: Map<u64, UClass>, this_game_state: AGameState, mut heard: Heard) -> u64 {
+    let x1: u64 = 0
+    let way1: u8 = 0
+    let v1 = this.game_state == 0u64
+    let v2 = this_game_state.class == 0u64
+    heard.call(">Cast<AShooterGameState%3e(${heard.thing(this.game_state)})")
+    if this.game_state != 0u64 {
+        heard.call(">AShooterGameState::StaticClass()")
+        heard.call(">AShooterGameState::GetPrivateStaticClass(${heard.thing(ark_place(3, 0))})")
+        heard.call(">UObjectBaseUtility::IsA(${heard.thing(this.game_state)},${heard.thing(ark_place(5, 2))})")
+        if this_game_state.class != 0u64 {
+            x1 = this_game_state.class
+            loop {
+                let v3 = x1 == ark_place(5, 2)
+                let v4 = (every_u_class.lookup(x1) ?? UClass {}).super_struct
+                way1 = if v3 { 1u8 } else if (x1 != ark_place(5, 2)) && (v4 == 0u64) { 2u8 } else { 0u8 }
+                if way1 != 0u8 { break }
+                x1 = v4
+            }
+        }
+    }
+    (if v1 { 0u64 } else { (if (v2 || (way1 != 1u8)) { 0u64 } else { this.game_state }) })
 }

@@ -812,7 +812,7 @@ pub fn FInterpCurve_FVector2D.eval(this: FInterpCurve_FVector2D, arg0: f32, arg1
 
 /// @derived ShooterGame.exe FMeshParticleVertexFactory::GetType
 pub fn FMeshParticleVertexFactory.get_type(this: FMeshParticleVertexFactory) -> u64 {
-    ark_place(3, 47)
+    ark_place(3, 17)
 }
 
 /// @derived ShooterGame.exe FParticleAnimTrailEmitterInstance::EndTrail
@@ -861,7 +861,7 @@ pub fn FParticleBeam2EmitterInstance.on_emitter_instance_killed(mut this: FParti
 
 /// @derived ShooterGame.exe FParticleBeamTrailVertexFactory::GetType
 pub fn FParticleBeamTrailVertexFactory.get_type(this: FParticleBeamTrailVertexFactory) -> u64 {
-    ark_place(3, 48)
+    ark_place(3, 18)
 }
 
 /// @derived ShooterGame.exe FParticleEmitterInstance::CalculateOrbitOffset
@@ -1145,7 +1145,7 @@ pub fn FParticleSpriteEmitterInstance.get_allocated_size(this: FParticleSpriteEm
 
 /// @derived ShooterGame.exe FParticleSpriteVertexFactory::GetType
 pub fn FParticleSpriteVertexFactory.get_type(this: FParticleSpriteVertexFactory) -> u64 {
-    ark_place(3, 49)
+    ark_place(3, 19)
 }
 
 /// @derived ShooterGame.exe FParticleSystemOcclusionSceneProxy::CanBeOccluded
@@ -1194,13 +1194,13 @@ pub fn UDistributionFloatParticleParameter.get_param_value(this: UDistributionFl
     heard.call(">Cast<UParticleSystemComponent%3e(${heard.thing(arg0)})")
     if arg0 != 0u64 {
         heard.call(">one of several functions with the same code()")
-        heard.call(">UObjectBaseUtility::IsA(${heard.thing(arg0)},${heard.thing(ark_place(5, 22))})")
+        heard.call(">UObjectBaseUtility::IsA(${heard.thing(arg0)},${heard.thing(ark_place(5, 8))})")
         if arg0_at.class != 0u64 {
             x1 = arg0_at.class
             loop {
-                let v3 = x1 == ark_place(5, 22)
+                let v3 = x1 == ark_place(5, 8)
                 let v4 = (every_u_class.lookup(x1) ?? UClass {}).super_struct
-                way1 = if v3 { 1u8 } else if (x1 != ark_place(5, 22)) && (v4 == 0u64) { 2u8 } else { 0u8 }
+                way1 = if v3 { 1u8 } else if (x1 != ark_place(5, 8)) && (v4 == 0u64) { 2u8 } else { 0u8 }
                 if way1 != 0u8 { break }
                 x1 = v4
             }
@@ -1317,9 +1317,9 @@ pub fn UDistributionVectorConstant.post_init_properties(mut this: UDistributionV
         } else {
             x1 = this_outer.class
             loop {
-                let v2 = x1 == ark_place(5, 23)
+                let v2 = x1 == ark_place(5, 9)
                 let v3 = (every_u_class.lookup(x1) ?? UClass {}).super_struct
-                way1 = if v2 { 1u8 } else if (x1 != ark_place(5, 23)) && (v3 == 0u64) { 2u8 } else { 0u8 }
+                way1 = if v2 { 1u8 } else if (x1 != ark_place(5, 9)) && (v3 == 0u64) { 2u8 } else { 0u8 }
                 if way1 != 0u8 { break }
                 x1 = v3
             }
@@ -1330,9 +1330,9 @@ pub fn UDistributionVectorConstant.post_init_properties(mut this: UDistributionV
                 if this_outer.class != 0u64 {
                     x2 = this_outer.class
                     loop {
-                        let v5 = x2 == ark_place(5, 24)
+                        let v5 = x2 == ark_place(5, 10)
                         let v6 = (every_u_class.lookup(x2) ?? UClass {}).super_struct
-                        way2 = if v5 { 1u8 } else if (x2 != ark_place(5, 24)) && (v6 == 0u64) { 2u8 } else { 0u8 }
+                        way2 = if v5 { 1u8 } else if (x2 != ark_place(5, 10)) && (v6 == 0u64) { 2u8 } else { 0u8 }
                         if way2 != 0u8 { break }
                         x2 = v6
                     }
