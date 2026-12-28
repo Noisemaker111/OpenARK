@@ -1682,7 +1682,26 @@ fn ArkNativeHost.call_native_in(
     family: u8,
     mut args: Vec<Value>,
 ) -> (Option<Value>, u8) fails { VmError } {
-    if host.watched.native { host.watch_native_entry(target, class_hint, func_name, args) }
+    if !host.watched.native { return host.dispatch_native_in(target, class_hint, func_name, lower, family, mut args)? }
+    let parent = host.watched.active_call
+    host.watch_native_entry(target, class_hint, func_name, args)
+    let result = host.dispatch_native_in(target, class_hint, func_name, lower, family, mut args) catch { e => {
+        host.watched.active_call = parent
+        fail e
+    } }
+    host.watched.active_call = parent
+    result
+}
+
+priv fn ArkNativeHost.dispatch_native_in(
+    mut host: ArkNativeHost,
+    target: Option<ObjectId>,
+    class_hint: Option<str>,
+    func_name: str,
+    lower: str,
+    family: u8,
+    mut args: Vec<Value>,
+) -> (Option<Value>, u8) fails { VmError } {
     if !host.thunks_enabled {
         if dispatch_builtin_native(mut host.memory, func_name, mut args) is .Some(rv) {
             return (rv, family)
