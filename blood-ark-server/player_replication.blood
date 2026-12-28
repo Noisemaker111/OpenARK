@@ -31,17 +31,19 @@ fn ArkServer.seen_pawn_props(srv: ArkServer, q: u64, actor: u64) -> Vec<RepPropV
 priv fn ArkServer.open_player_state(mut srv: ArkServer, pi: u64, q: u64, actor: u64) {
     let cid = srv.peers[q].handshake.client_id
     let name = srv.peers[q].handshake.player_name.clone()
-    let team = if actor < srv.gameplay.is_dead.len() { srv.gameplay.targeting_team[actor] } else { TEAM_PLAYER_BASE + cid }
+    let team = if srv.creating.contains(actor) { 0i32 } else if actor < srv.gameplay.is_dead.len() { srv.gameplay.targeting_team[actor] } else { TEAM_PLAYER_BASE + cid }
     let vals = srv.layout_ps.default_values()
     let _ = srv.layout_ps.set_by_name(mut vals, "Role", .Byte { v: 3u8 })
     let _ = srv.layout_ps.set_by_name(mut vals, "RemoteRole", .Byte { v: 1u8 })
     let _ = srv.layout_ps.set_by_name(mut vals, "TargetingTeam", .Int32 { v: team })
     let _ = srv.layout_ps.set_by_name(mut vals, "PlayerName", .Str { v: name.clone() })
     let _ = srv.layout_ps.set_by_name(mut vals, "PlayerId", .Int32 { v: srv.player_state_id(q) })
-    let _ = srv.layout_ps.set_by_name(mut vals, "MyPlayerDataStruct.PlayerDataID", .UInt64 { v: srv.player_id(q).to_u64() })
-    let _ = srv.layout_ps.set_by_name(mut vals, "MyPlayerDataStruct.PlayerName", .Str { v: name.clone() })
-    let _ = srv.layout_ps.set_by_name(mut vals, "MyPlayerDataStruct.PlayerCharacterName", .Str { v: srv.survivor_name(q) })
-    let _ = srv.layout_ps.set_by_name(mut vals, "MyPlayerDataStruct.TribeId", .Int32 { v: srv.tribes.tribe_id_for_player(srv.player_id(q)) ?? 0i32 })
+    if !srv.creating.contains(actor) {
+        let _ = srv.layout_ps.set_by_name(mut vals, "MyPlayerDataStruct.PlayerDataID", .UInt64 { v: srv.player_id(q).to_u64() })
+        let _ = srv.layout_ps.set_by_name(mut vals, "MyPlayerDataStruct.PlayerName", .Str { v: name.clone() })
+        let _ = srv.layout_ps.set_by_name(mut vals, "MyPlayerDataStruct.PlayerCharacterName", .Str { v: srv.survivor_name(q) })
+        let _ = srv.layout_ps.set_by_name(mut vals, "MyPlayerDataStruct.TribeId", .Int32 { v: srv.tribes.tribe_id_for_player(srv.player_id(q)) ?? 0i32 })
+    }
     let _ = srv.layout_ps.set_by_name(mut vals, "UniqueID", .UniqueNetId { v: .Some("${srv.peers[q].handshake.steam_id}") })
     let _ = srv.layout_ps.set_by_name(mut vals, "bIsSpectator", .Bool { v: srv.peers[q].view.watching.marked })
     let ch = ActorChannel.new(srv.take_channel(pi), srv.peers[q].ps_guid, srv.layout_ps)

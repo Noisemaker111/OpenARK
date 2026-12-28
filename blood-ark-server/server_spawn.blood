@@ -13,7 +13,9 @@ fn ArkServer.spawn_initial_channels(
     joined_now: u64,
     returning: bool,
 ) needs { std.sys.Fs } {
-    srv.assign_player_team(pi, actor_idx)
+    // A fresh controller has a login identity, but no survivor ID or personal team yet.
+    let awaiting_creation = srv.creating.contains(actor_idx)
+    if !awaiting_creation { srv.assign_player_team(pi, actor_idx) }
     let cid = srv.peers[pi].handshake.client_id
     let pc_guid = srv.guid_cache.assign_dynamic(NetworkGuid.invalid(), "ShooterPlayerController_$cid")
     let ps_guid = srv.guid_cache.assign_dynamic(NetworkGuid.invalid(), "ShooterPlayerState_$cid")
@@ -44,7 +46,7 @@ fn ArkServer.spawn_initial_channels(
     srv.replicate_world_singletons(pi, joined_now, false)
 
     // 4. ShooterPlayerController (ch 5)
-    let target_team = if actor_idx < srv.gameplay.is_dead.len() { srv.gameplay.targeting_team[actor_idx] } else { TEAM_PLAYER_BASE + cid }
+    let target_team = if awaiting_creation { 0i32 } else if actor_idx < srv.gameplay.is_dead.len() { srv.gameplay.targeting_team[actor_idx] } else { TEAM_PLAYER_BASE + cid }
     let pc_archetype = srv.stock_guids.bp_player_controller_archetype
 
     let px = srv.actors.px[actor_idx]
@@ -127,16 +129,18 @@ fn ArkServer.spawn_initial_channels(
     let _ = srv.layout_ps.set_by_name(mut ps_vals, "TargetingTeam", .Int32 { v: target_team })
     let _ = srv.layout_ps.set_by_name(mut ps_vals, "PlayerName", .Str { v: player_name.clone() })
     let _ = srv.layout_ps.set_by_name(mut ps_vals, "PlayerId", .Int32 { v: srv.player_state_id(pi) })
-    let _ = srv.layout_ps.set_by_name(mut ps_vals, "StartTime", .Int32 { v: 1i32 })
-    let _ = srv.layout_ps.set_by_name(mut ps_vals, "MyPlayerDataStruct.PlayerDataID", .UInt64 { v: srv.player_id(pi).to_u64() })
-    let _ = srv.layout_ps.set_by_name(mut ps_vals, "MyPlayerDataStruct.UniqueID", .UniqueNetId { v: .Some("$sid") })
-    let _ = srv.layout_ps.set_by_name(mut ps_vals, "MyPlayerDataStruct.PlayerName", .Str { v: ps_player_name.clone() })
-    let _ = srv.layout_ps.set_by_name(mut ps_vals, "MyPlayerDataStruct.PlayerCharacterName", .Str { v: ps_char_name.clone() })
-    let _ = srv.layout_ps.set_by_name(mut ps_vals, "MyPlayerDataStruct.bFirstSpawned", .Bool { v: !srv.creating.contains(actor_idx) })
-    let _ = srv.layout_ps.set_by_name(mut ps_vals, "MyPlayerDataStruct.TribeId", .Int32 { v: ps_tribe_id })
     let _ = srv.layout_ps.set_by_name(mut ps_vals, "UniqueID", .UniqueNetId { v: .Some("$sid") })
-    srv.set_engram_state(actor_idx, mut ps_vals)
-    srv.set_item_slot_props(pi, mut ps_vals)
+    if !awaiting_creation {
+        let _ = srv.layout_ps.set_by_name(mut ps_vals, "StartTime", .Int32 { v: 1i32 })
+        let _ = srv.layout_ps.set_by_name(mut ps_vals, "MyPlayerDataStruct.PlayerDataID", .UInt64 { v: srv.player_id(pi).to_u64() })
+        let _ = srv.layout_ps.set_by_name(mut ps_vals, "MyPlayerDataStruct.UniqueID", .UniqueNetId { v: .Some("$sid") })
+        let _ = srv.layout_ps.set_by_name(mut ps_vals, "MyPlayerDataStruct.PlayerName", .Str { v: ps_player_name.clone() })
+        let _ = srv.layout_ps.set_by_name(mut ps_vals, "MyPlayerDataStruct.PlayerCharacterName", .Str { v: ps_char_name.clone() })
+        let _ = srv.layout_ps.set_by_name(mut ps_vals, "MyPlayerDataStruct.bFirstSpawned", .Bool { v: true })
+        let _ = srv.layout_ps.set_by_name(mut ps_vals, "MyPlayerDataStruct.TribeId", .Int32 { v: ps_tribe_id })
+        srv.set_engram_state(actor_idx, mut ps_vals)
+        srv.set_item_slot_props(pi, mut ps_vals)
+    }
     if prof_opt is .Some(p) {
         if p.is_female() is .Some(fem) {
             let _ = srv.layout_ps.set_by_name(mut ps_vals, "MyPlayerDataStruct.bIsFemale", .Bool { v: fem })
@@ -209,7 +213,7 @@ fn ArkServer.spawn_initial_channels(
         if srv.queue_peer_bunch(pi, move b, ex) { srv.peers[pi].actor_spawns_sent += 1u64 }
     }
     // A returning tribe member gets the tribe back.
-    srv.replicate_tribe_state(pi)
+    if !awaiting_creation { srv.replicate_tribe_state(pi) }
 
     // 6. ShooterCharacter (ch 7)
     if !srv.has_no_body(actor_idx) {
@@ -238,6 +242,9 @@ fn ArkServer.restart_player(mut srv: ArkServer, pi: u64, actor_idx: u64) {
 /// @derived ShooterGameServer.pdb APlayerController::GetLifetimeReplicatedProps Pawn, UActorChannel::ReplicateActor (0x02427310)
 fn ArkServer.name_possessed_pawn(mut srv: ArkServer, pi: u64) {
     let vals = srv.peers[pi].pc_channel.rep_state.values.clone()
+    if srv.peers[pi].player_actor_idx is .Some(ai) && ai < srv.gameplay.targeting_team.len() {
+        let _ = srv.layout_pc.set_by_name(mut vals, "TargetingTeam", .Int32 { v: srv.gameplay.targeting_team[ai] })
+    }
     let _ = srv.layout_pc.set_by_name(mut vals, "Pawn", .Object { v: srv.peers[pi].char_guid })
     let flags = ReplicationFlags { net_initial: false, net_owner: true, net_simulated: false, rep_physics: false }
     let spawn = ActorSpawnHeader.stably_named(srv.peers[pi].pc_guid)
