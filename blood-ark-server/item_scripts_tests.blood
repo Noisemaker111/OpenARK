@@ -57,7 +57,7 @@ test "mutagen raises a tame once, for as much of it as its kind costs" {
         srv.gameplay.is_tamed[0] = 1u8
         srv.gameplay.targeting_team[0] = 1_000_001i32
         srv.gameplay.base_level[0] = 10i32
-        srv.apply_stat_points(0u64, [0u16; 7])
+        srv.apply_stat_points(0u64, [0u16; 8])
         let id = put_item(mut srv, 0u64, "PrimalItemConsumable_Mutagen_C", 100u32)
         let (health, melee) = (srv.actors.max_health[0], srv.gameplay.melee_damage_mult[0])
         let it = srv.inventories[0].items[srv.inventories[0].find_by_id(id) ?? 0u64]

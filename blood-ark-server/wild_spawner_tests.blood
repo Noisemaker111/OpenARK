@@ -30,7 +30,7 @@ priv fn spawn_drain(cfd: std.os.Fd, game: std.sys.SocketAddr, mut conn: NetConne
 priv fn spawn_levelled(srv: ArkServer, d: u64) -> bool {
     let points = srv.gameplay.wild_points[d]
     let spent = 0i32
-    for k in 0..7u64 { spent += points[k].to_u32().to_i32() }
+    for k in 0..8u64 { spent += points[k].to_u32().to_i32() }
     let base = srv.species_stats.get_stats(srv.gameplay.species_id[d]).max_health
     let health = base * (1.0f32 + 0.2f32 * points[0].to_u32().to_f32())
     let level = srv.gameplay.base_level[d]

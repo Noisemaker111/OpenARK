@@ -2,7 +2,7 @@
 namespace blood_ark_server
 
 /// Slots of a point list, in the order it is saved. The first five are what older saves hold.
-/// @derived ShooterGameServer.pdb EPrimalCharacterStatusValue Health, Stamina, Food, Weight, MeleeDamageMultiplier, Oxygen, SpeedMultiplier
+/// @derived ShooterGameServer.pdb EPrimalCharacterStatusValue Health, Stamina, Food, Weight, MeleeDamageMultiplier, Oxygen, SpeedMultiplier, CraftingSpeedMultiplier
 pub const POINT_HEALTH: u64 = 0u64
 /// @derived ShooterGameServer.pdb EPrimalCharacterStatusValue::Stamina
 pub const POINT_STAMINA: u64 = 1u64
@@ -16,6 +16,9 @@ pub const POINT_MELEE: u64 = 4u64
 pub const POINT_OXYGEN: u64 = 5u64
 /// @derived ShooterGameServer.pdb EPrimalCharacterStatusValue::SpeedMultiplier
 pub const POINT_SPEED: u64 = 6u64
+/// A Gacha's and a Scout's; no other creature levels it.
+/// @derived ShooterGameServer.pdb EPrimalCharacterStatusValue::CraftingSpeedMultiplier
+pub const POINT_CRAFTING: u64 = 7u64
 
 /// @derived cooked FDinoBaseLevelWeightEntry
 @derive(Copy, Eq, Show)
@@ -30,15 +33,15 @@ pub struct LevelEntry {
 @derive(Eq, Show)
 pub struct LevelRules {
     /// `AmountMaxGainedPerLevelUpValue` per slot.
-    pub gain: [f32; 7]
+    pub gain: [f32; 8]
     /// `AmountMaxGainedPerLevelUpValueTamed` per slot.
-    pub tamed_gain: [f32; 7]
+    pub tamed_gain: [f32; 8]
     /// `MaxGainedPerLevelUpValueIsPercent` per slot.
-    pub percent: [u8; 7]
+    pub percent: [u8; 8]
     /// `CanLevelUpValue` per slot.
-    pub levelled: [u8; 7]
+    pub levelled: [u8; 8]
     /// `DontUseValue` per slot: a stat the species has no use for, which its owner cannot raise.
-    pub unused: [u8; 7]
+    pub unused: [u8; 8]
     /// `ExtraTamedHealthMultiplier` (C++ default `1.35`).
     pub extra_tamed_health_mult: f32
     pub entries: Vec<LevelEntry>
@@ -50,7 +53,7 @@ pub struct LevelRules {
 
 /// @derived ShooterGameServer.pdb EPrimalCharacterStatusValue index of each point slot
 fn status_index(slot: u64) -> i32 {
-    let indices: [i32; 7] = [0i32, 1i32, 4i32, 7i32, 8i32, 3i32, 9i32]
+    let indices: [i32; 8] = [0i32, 1i32, 4i32, 7i32, 8i32, 3i32, 9i32, 11i32]
     indices[slot]
 }
 
@@ -63,11 +66,11 @@ pub fn LevelRules.native() -> LevelRules {
     entries.push(LevelEntry { weight: 0.5f32, min: 6.0f32, max: 12.0f32 })
     entries.push(LevelEntry { weight: 0.25f32, min: 13.0f32, max: 20.0f32 })
     entries.push(LevelEntry { weight: 0.1f32, min: 21.0f32, max: 30.0f32 })
-    let gain: [f32; 7] = [0.2f32, 0.1f32, 0.1f32, 0.02f32, 0.05f32, 0.1f32, 0.0f32]
-    let tamed_gain: [f32; 7] = [0.054f32, 0.1f32, 0.1f32, 0.04f32, 0.017f32, 0.1f32, 0.0f32]
-    let percent: [u8; 7] = [1u8; 7]
-    let levelled: [u8; 7] = [1u8; 7]
-    LevelRules { gain, tamed_gain, percent, levelled, unused: [0u8; 7], extra_tamed_health_mult: 1.35f32, entries, fixed: 0i32, final_scale: 1.0f32 }
+    let gain: [f32; 8] = [0.2f32, 0.1f32, 0.1f32, 0.02f32, 0.05f32, 0.1f32, 0.0f32, 0.0f32]
+    let tamed_gain: [f32; 8] = [0.054f32, 0.1f32, 0.1f32, 0.04f32, 0.017f32, 0.1f32, 0.0f32, 0.0f32]
+    let percent: [u8; 8] = [1u8; 8]
+    let levelled: [u8; 8] = [1u8, 1u8, 1u8, 1u8, 1u8, 1u8, 1u8, 0u8]
+    LevelRules { gain, tamed_gain, percent, levelled, unused: [0u8; 8], extra_tamed_health_mult: 1.35f32, entries, fixed: 0i32, final_scale: 1.0f32 }
 }
 
 /// @derived UE4.5 FByteProperty static array default
@@ -101,7 +104,7 @@ priv fn chain_entries(chain: Vec<ChainLink>) -> Vec<LevelEntry> {
 /// @derived ShooterGameServer.pdb UPrimalCharacterStatusComponent::SetBaseLevel (0x0057e250) reads the species' status component
 pub fn load_level_rules(body: Vec<ChainLink>, status: Vec<ChainLink>) -> LevelRules {
     let rules = LevelRules.native()
-    for slot in 0u64..7u64 {
+    for slot in 0u64..8u64 {
         let index = status_index(slot)
         rules.gain[slot] = chain_f32(status, "AmountMaxGainedPerLevelUpValue", index, 0.0f32)
         rules.tamed_gain[slot] = chain_f32(status, "AmountMaxGainedPerLevelUpValueTamed", index, rules.tamed_gain[slot])
@@ -117,11 +120,15 @@ pub fn load_level_rules(body: Vec<ChainLink>, status: Vec<ChainLink>) -> LevelRu
     rules
 }
 
+/// What a share counts from: melee, speed and crafting are kept as what they add to one.
+/// @derived cooked CoreBlueprints/COREMEDIA_PrimalGameData_BP.uasset StatusValueDefinitions, read by UPrimalCharacterStatusComponent::SetBaseLevel (0x0057e250)
+fn over_one(stat: u64) -> f32 { if stat == 8u64 || stat == 9u64 || stat == 11u64 { 1.0f32 } else { 0.0f32 } }
+
 /// What `points` in one slot add to a stat whose level-1 value is `base`. Melee and speed are kept
 /// as the share above 100 percent, so their percentage is of one more than that.
 /// @derived ShooterGameServer.pdb UPrimalCharacterStatusComponent::SetBaseLevel (0x0057e250) percent gains
-pub fn LevelRules.raise(r: LevelRules, slot: u64, base: f32, points: [u16; 7]) -> f32 {
-    let one = if slot == POINT_MELEE || slot == POINT_SPEED { 1.0f32 } else { 0.0f32 }
+pub fn LevelRules.raise(r: LevelRules, slot: u64, base: f32, points: [u16; 8]) -> f32 {
+    let one = over_one(status_index(slot).to_i64().to_u64())
     let each = if r.percent[slot] != 0u8 { r.gain[slot] * (base + one) } else { r.gain[slot] }
     each * points[slot].to_u32().to_f32()
 }
@@ -177,7 +184,7 @@ fn ArkServer.level_rules(srv: ArkServer, species: u16) -> LevelRules {
 /// Each gain by the server's multiplier for its stat.
 /// @derived ShooterGameServer.pdb AShooterGameMode PerLevelStatsMultiplier_DinoWild, PerLevelStatsMultiplier_DinoTamed
 fn LevelRules.scale(mut r: LevelRules, mults: GameplayMultipliers) {
-    for k in 0u64..7u64 {
+    for k in 0u64..8u64 {
         let stat = status_index(k).to_i64().to_u64()
         r.gain[k] = r.gain[k] * mults.wild_level[stat]
         r.tamed_gain[k] = r.tamed_gain[k] * mults.tamed_level[stat]
@@ -186,13 +193,13 @@ fn LevelRules.scale(mut r: LevelRules, mults: GameplayMultipliers) {
 
 /// Each level above the first puts one point in a random stat the species can level.
 /// @derived ShooterGameServer.pdb UPrimalCharacterStatusComponent::SetBaseLevel (0x0057e250) UVictoryCore::RandInt over CanLevelUpValue
-pub fn ArkServer.roll_wild_points(mut srv: ArkServer, species: u16, level: i32) -> [u16; 7] {
+pub fn ArkServer.roll_wild_points(mut srv: ArkServer, species: u16, level: i32) -> [u16; 8] {
     let rules = srv.level_rules(species)
     let open = Vec.with_capacity<u64>(7u64)
-    for slot in 0u64..7u64 {
+    for slot in 0u64..8u64 {
         if rules.levelled[slot] != 0u8 { open.push(slot) }
     }
-    let points: [u16; 7] = [0u16; 7]
+    let points: [u16; 8] = [0u16; 8]
     if open.is_empty() { return points }
     let gained = 1i32
     while gained < level {
@@ -217,6 +224,7 @@ fn ArkServer.level_one(srv: ArkServer, species: u16) -> [f32; 12] {
     if slot < srv.dino_rules.len() && srv.dino_rules[slot] is .Some(r) {
         start[8] = r.stats.first_melee
         start[9] = r.stats.first_speed
+        start[11] = r.stats.first_crafting
     }
     start
 }
@@ -229,12 +237,12 @@ fn SpeciesStats.torpor_at(st: SpeciesStats, level: i32) -> f32 {
 
 /// What `points` make of the level-1 maximums `start`. Torpor grows with the level instead (`torpor_at`).
 /// @derived ShooterGameServer.pdb UPrimalCharacterStatusComponent::SetBaseLevel (0x0057e250)
-fn LevelRules.born_maximums(r: LevelRules, start: [f32; 12], points: [u16; 7]) -> [f32; 12] {
+fn LevelRules.born_maximums(r: LevelRules, start: [f32; 12], points: [u16; 8]) -> [f32; 12] {
     let most = start
-    for slot in 0u64..7u64 {
+    for slot in 0u64..8u64 {
         let stat = status_index(slot).to_i64().to_u64()
         // One at a time, as ARK adds them: the sum rounds the same.
-        let one: [u16; 7] = [1u16; 7]
+        let one: [u16; 8] = [1u16; 8]
         let each = r.raise(slot, start[stat], one)
         for _ in 0u16..points[slot] { most[stat] += each }
     }
@@ -243,7 +251,7 @@ fn LevelRules.born_maximums(r: LevelRules, start: [f32; 12], points: [u16; 7]) -
 
 /// Sets actor `i`'s stats to its species' level-1 values raised by `points`, and fills them.
 /// @derived ShooterGameServer.pdb UPrimalCharacterStatusComponent::SetBaseLevel (0x0057e250) MaxStatusValues and CurrentStatusValues
-pub fn ArkServer.apply_stat_points(mut srv: ArkServer, i: u64, points: [u16; 7]) {
+pub fn ArkServer.apply_stat_points(mut srv: ArkServer, i: u64, points: [u16; 8]) {
     let species = srv.gameplay.species_id[i]
     let st = srv.species_stats.get_stats(species)
     let most = srv.level_rules(species).born_maximums(srv.level_one(species), points)
@@ -258,6 +266,7 @@ pub fn ArkServer.apply_stat_points(mut srv: ArkServer, i: u64, points: [u16; 7])
     srv.gameplay.max_oxygen[i] = most[3]
     srv.gameplay.max_weight[i] = most[7]
     srv.gameplay.melee_damage_mult[i] = 1.0f32 + most[8]
+    srv.gameplay.crafting_skill_mult[i] = 1.0f32 + most[11]
     srv.gameplay.wild_points[i] = points
     if i < srv.inventories.len() { srv.inventories[i].max_weight = most[7] }
 }
@@ -271,7 +280,7 @@ pub fn ArkServer.apply_hydrated_wild_stats(mut srv: ArkServer, save: ArkSave) {
         let is_tamed = srv.gameplay.is_tamed[i] != 0u8
         let points = srv.gameplay.wild_points[i]
         let any = is_tamed
-        for k in 0u64..7u64 { if points[k] > 0u16 { any = true } }
+        for k in 0u64..8u64 { if points[k] > 0u16 { any = true } }
         if !any { continue }
         let species = srv.gameplay.species_id[i]
         let st = srv.species_stats.get_stats(species)
@@ -301,10 +310,13 @@ pub fn ArkServer.apply_hydrated_wild_stats(mut srv: ArkServer, save: ArkSave) {
         let weight = st.max_weight + rules.raise(POINT_WEIGHT, st.max_weight, points)
         let melee_max = 1.0f32 + rules.raise(POINT_MELEE, 0.0f32, points)
         let speed_max = 1.0f32 + rules.raise(POINT_SPEED, 0.0f32, points)
+        let crafts = srv.level_one(species)[11]
+        let crafting = crafts + rules.raise(POINT_CRAFTING, crafts, points)
+        srv.gameplay.crafting_skill_mult[i] = 1.0f32 + crafting
         if i < srv.metadata.len() {
             srv.metadata[i].base_max_status = [
                 hp_max, stam_max, srv.gameplay.max_torpor[i], oxy_max, food_max,
-                srv.gameplay.max_water[i], 0.0f32, weight, melee_max - 1.0f32, speed_max - 1.0f32,
+                srv.gameplay.max_water[i], 0.0f32, weight, melee_max - 1.0f32, speed_max - 1.0f32, 0.0f32, crafting,
             ]
         }
         if wild_scale != 1.0f32 || hp_max > srv.actors.max_health[i] {
@@ -341,6 +353,27 @@ pub struct PlayerLevelRules {
     pub stat_mult: [f32; 12]
 }
 
+/// @derived cooked PrimalEarth/CoreBlueprints/PlayerCharacterStatusComponent_BP AmountMaxGainedPerLevelUpValue, MaxGainedPerLevelUpValueIsPercent, CanLevelUpValue
+fn PlayerLevelRules.of_body(status: Vec<ChainLink>) -> PlayerLevelRules {
+    let r = PlayerLevelRules { gain: [0.0f32; 12], percent: [0u8; 12], levelled: [0u8; 12], stat_mult: [1.0f32; 12] }
+    for stat in 0u64..12u64 {
+        let index = stat.to_u32().to_i32()
+        r.gain[stat] = chain_f32(status, "AmountMaxGainedPerLevelUpValue", index, 0.0f32)
+        r.percent[stat] = chain_level_flag(status, "MaxGainedPerLevelUpValueIsPercent", index)
+        r.levelled[stat] = chain_level_flag(status, "CanLevelUpValue", index)
+    }
+    r
+}
+
+/// What one more level adds to a survivor's stat `k`, of what they had at level 1. None for a stat that takes none.
+/// @derived ShooterGameServer.pdb UPrimalCharacterStatusComponent::CanLevelUp (0x0057b820), ServerApplyLevelUp (0x0057be10); cooked COREMEDIA_PrimalGameData_BP.uasset StatusValueDefinitions bDisplayAsPercent
+fn PlayerLevelRules.one_more(r: PlayerLevelRules, k: u64, start: [f32; 12]) -> Option<f32> {
+    if k >= 12u64 || r.levelled[k] == 0u8 { return .None }
+    let gain = r.gain[k] * r.stat_mult[k]
+    let whole = start[k] + over_one(k)
+    .Some(if r.percent[k] != 0u8 { gain * whole } else { gain })
+}
+
 const PLAYER_STATUS_BLUEPRINT: str = "/Game/PrimalEarth/CoreBlueprints/PlayerCharacterStatusComponent_BP"
 
 /// @derived ShooterGame/Content PrimalEarth/CoreBlueprints/PlayerCharacterStatusComponent_BP AmountMaxGainedPerLevelUpValue, CanLevelUpValue
@@ -348,20 +381,15 @@ pub fn ArkServer.load_player_level_rules(mut srv: ArkServer, roots: ArkMapRoots)
     if roots.content_root.is_empty() { return }
     let chain = Vec.new<ChainLink>()
     push_class_chain(roots, PLAYER_STATUS_BLUEPRINT, mut chain)
-    let rules = PlayerLevelRules { gain: [0.0f32; 12], percent: [0u8; 12], levelled: [0u8; 12], stat_mult: [1.0f32; 12] }
+    let rules = PlayerLevelRules.of_body(chain)
     let open = 0u64
-    for stat in 0u64..12u64 {
-        let index = stat.to_u32().to_i32()
-        rules.gain[stat] = chain_f32(chain, "AmountMaxGainedPerLevelUpValue", index, 0.0f32)
-        rules.percent[stat] = chain_level_flag(chain, "MaxGainedPerLevelUpValueIsPercent", index)
-        rules.levelled[stat] = chain_level_flag(chain, "CanLevelUpValue", index)
-        if rules.levelled[stat] != 0u8 { open += 1u64 }
-    }
+    for stat in 0u64..12u64 { if rules.levelled[stat] != 0u8 { open += 1u64 } }
     if open == 0u64 {
         srv.not_1to1("levelup-stats", "cooked PlayerCharacterStatusComponent_BP was not read: level-ups are refused")
         return
     }
     srv.player_levels = .Some(move rules)
+    srv.survivor_growth = load_growth_rules([], chain)
     // What the class starts with is not sent.
     for stat in 0u64..12u64 {
         let native = if stat < 6u64 { 100.0f32 } else { 0.0f32 }
@@ -381,20 +409,10 @@ fn status_value_name(array: str, stat: u64) -> str {
 /// @derived ShooterGameServer.pdb UPrimalCharacterStatusComponent::ServerApplyLevelUp (0x0057be10): the cooked amount, or that share of the level-1 value
 pub fn ArkServer.apply_player_level(mut srv: ArkServer, ai: u64, stat: u8) -> bool {
     let k = stat.to_u64()
-    let gain = 0.0f32
-    let percent = false
-    let open = false
-    if srv.player_levels is .Some(rules) {
-        if k < 12u64 {
-            gain = rules.gain[k] * rules.stat_mult[k]
-            percent = rules.percent[k] != 0u8
-            open = rules.levelled[k] != 0u8
-        }
-    }
-    if !open { return false }
+    let .Some(rules) = srv.player_levels else { return false }
     let st = srv.species_stats.get_stats(SPECIES_PLAYER)
-    let base = if k == 0u64 { st.max_health } else if k == 1u64 { st.max_stamina } else if k == 3u64 { st.max_oxygen } else if k == 4u64 { st.max_food } else if k == 5u64 { st.max_water } else if k == 7u64 { st.max_weight } else if k == 8u64 || k == 9u64 { 1.0f32 } else { 0.0f32 }
-    let add = if percent { gain * base } else { gain }
+    let start: [f32; 12] = [st.max_health, st.max_stamina, st.max_torpor, st.max_oxygen, st.max_food, st.max_water, 0.0f32, st.max_weight, 0.0f32, 0.0f32, 0.0f32, 0.0f32]
+    let .Some(add) = rules.one_more(k, start) else { return false }
     if k == 0u64 {
         srv.actors.max_health[ai] += add
     } else if k == 1u64 {
@@ -415,8 +433,7 @@ pub fn ArkServer.apply_player_level(mut srv: ArkServer, ai: u64, stat: u8) -> bo
     } else if k == 10u64 {
         srv.gameplay.fortitude[ai] += add
     } else {
-        // Crafting speed (11) has no server-side effect yet.
-        srv.not_1to1("levelup-stat:$k", "the point is spent but this stat is not simulated")
+        srv.gameplay.crafting_skill_mult[ai] += add
     }
     true
 }
