@@ -332,7 +332,7 @@ pub fn load_dino_ai(roots: ArkMapRoots, dino: str, teams: Vec<TeamRule>) -> Opti
         wander_extra: chain_f32(controller, "WanderRandomDistanceAmount", 0i32, 300.0f32),
         follow_stop: chain_f32(controller, "FollowStoppingDistance", 0i32, 250.0f32),
         drag_weight: chain_f32(body, "DragWeight", 0i32, SURVIVOR_DRAG_WEIGHT),
-        draggable: read_cooked_class_bool(roots, dino.clone(), "bCanBeDragged") ?? true,
+        draggable: look.on("bCanBeDragged"),
         reach_offset: chain_f32(body, "AttackRangeOffset", 0i32, 0.0f32),
         approach_radius: chain_f32(body, "OverrideApproachRadius", 0i32, -1.0f32),
         water_depth_capsules: chain_f32(controller, "LandDinoMaxWaterTargetDepthCapsuleMultiplier", 0i32, 3.0f32),
@@ -431,7 +431,7 @@ fn Temper.of(mind: Vec<ChainLink>) -> Temper {
 /// @derived ShooterGameServer.pdb UCharacterMovementComponent::SetDefaultMovementMode (0x024b3e90) DefaultLandMovementMode
 fn starts_moving(moves: ClassSettings) -> u8 {
     let named = moves.text("DefaultLandMovementMode")
-    for (name, mode) in [("MOVE_None", MODE_NONE), ("MOVE_Falling", MODE_FALLING), ("MOVE_Swimming", MODE_SWIMMING), ("MOVE_Flying", MODE_FLYING)] { if named == name { return mode } }
+    for (name, mode) in [("MOVE_None", MODE_NONE), ("MOVE_Falling", MODE_FALLING), ("MOVE_Swimming", MODE_SWIMMING), ("MOVE_Flying", MODE_FLYING), ("MOVE_Custom", MODE_OF_ITS_OWN)] { if named == name { return mode } }
     MODE_WALKING
 }
 
