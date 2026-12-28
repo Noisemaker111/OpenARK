@@ -33,6 +33,9 @@ Our side of those questions (`blood-ark-server/stock_content_answers.blood`) loa
 the loader the server uses. `bash tools/stock-answers.sh files` fetches those files (from the free server on
 Steam). It fetches the Workshop mods our server runs too, as `listed(..., mods=True)` asks about their things as well. Without them these functions are not compared and prove nothing; everything else still needs no game files.
 
+A creature's entry (`UPrimalDinoEntry`, family `entries`) is put alone in ARK's map by ARK's own map code and looked up for
+a creature with its name tag. Of two entries with one tag the later counts, as that map replaces, but no question has two.
+
 A loader that starts to open another kind of file needs it in `content` in `tools/stock-answers.sh`, or the queue's marks
 lose what depends on it. To see it as the queue does, fetch into an empty folder (`STOCK_ANSWERS_CACHE=<folder>`), compare
 with `ARK_CONTENT=<folder>/content/ShooterGame/Content`, and expect the same number of differences.
