@@ -1,8 +1,9 @@
 name: queue
-# Merges green pull requests. Everything waiting is put on trunk together, the recorded score runs once on that, and all of
-# it merges; when a feature is lost, only the change that lost it hears so, on its pull request. Draft ones are left alone.
-# The tests that read the game's files run here, once per batch, and never on a push: a change they cover merges only when
-# they pass. The game's files come from Steam each time and must never be cached or uploaded.
+# Merges a pull request once its own checks are green: the `merge` job, in seconds. Main is judged after, one `score` job for
+# however many merges: both scores, the Rust tests, and the tests that read the game's files, each only when a merge touched
+# what it reads. A merge that lost a feature or broke a test is found and its pull request told. Only a change of the
+# recordings or a scorer is judged first. Draft ones are left alone. The game's files come from Steam each time and must never
+# be cached or uploaded.
 on:
   workflow_run:
     workflows: [checks]
@@ -31,11 +32,41 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
           BASE: ${{ github.event.pull_request.base.ref }}
-  queue:
+  merge:
     if: >-
       github.event_name != 'pull_request' &&
       (github.event_name != 'workflow_run' || github.event.workflow_run.head_repository.full_name == github.repository)
     # On the job, not the workflow: a run whose job is skipped (a fork's) must not cancel the one that is waiting.
+    concurrency:
+      group: queue-merge
+      cancel-in-progress: false
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    outputs:
+      due: ${{ steps.merge.outputs.due }} # main has moved since it was judged, or a change is judged first
+    steps:
+      - uses: actions/checkout@v5
+        with:
+          ref: main
+          fetch-depth: 0
+          persist-credentials: false
+      - uses: actions/checkout@v5
+        with:
+          repository: Noisemaker111/tokens-and-context
+          ssh-key: ${{ secrets.QUEUE_TOOLS_KEY }} # reads that one repo, writes nothing
+          path: .queue-tools
+          sparse-checkout: tools
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+      - id: merge
+        run: node .queue-tools/tools/merge-queue.mjs main merge
+        env:
+          GH_TOKEN: ${{ github.token }}
+  score:
+    needs: merge
+    if: always() && needs.merge.outputs.due == 'true'
     concurrency:
       group: queue
       cancel-in-progress: false
@@ -64,7 +95,7 @@ jobs:
         with:
           bun-version: 1.4.5
       - id: needs
-        run: bun tools/queue-needs.ts list .queue-tools/tools
+        run: bun tools/queue-needs.ts list
         env:
           GH_TOKEN: ${{ github.token }}
       - if: steps.needs.outputs.blood == 'true'
@@ -89,8 +120,7 @@ jobs:
             ~/.local/share/OpenARK-accept/truth/build.index
           key: server-for-${{ github.sha }}
           restore-keys: server-for-
-      - if: steps.needs.outputs.any == 'true'
-        name: The checkout the queue judges in
+      - name: The checkout the queue judges in
         run: |
           git worktree add -q --detach ~/.queue/OpenARK HEAD
           [ ! -d .blood ] || mv .blood ~/.queue/OpenARK/
@@ -109,8 +139,7 @@ jobs:
         run: |
           rustup toolchain install
           cd ~/.queue/OpenARK && bash tools/rust-warm.sh use
-      - if: steps.needs.outputs.any == 'true'
-        run: node .queue-tools/tools/merge-queue.mjs main
+      - run: node .queue-tools/tools/merge-queue.mjs main
         env:
           GH_TOKEN: ${{ github.token }}
           BLOOD_TEST_TIMEOUT_MS: "120000"
