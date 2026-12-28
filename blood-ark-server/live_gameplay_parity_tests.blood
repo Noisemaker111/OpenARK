@@ -123,15 +123,21 @@ test "stock survivor Specimen Implant, starter engrams, FItemNetInfo wire parity
     provide { std.sys.Host } {
         let cache = NetGuidCache.new()
         let reg = SurvivalItemGuidRegistry.register_all(mut cache)
-        let inv = ActorInventory.new(1u64, NetworkGuid { val: 621u32 }, 100.0f32)
-        inv.seed_stock_survivor_defaults()
-
-        // Specimen Implant + the two engrams a fresh survivor already knows (StonePick, Torch)
-        assert inv.items.len() == 3u64
-        assert inv.items[0].kind == ITEM_SPECIMEN_IMPLANT
-        assert inv.items[0].quantity == 1u32
-        assert !inv.items[0].allow_removal
-        assert !inv.items[0].is_engram
+        let srv = ArkServer.new("Survivor", "TheIsland", 0u16, WorldActor.SoA.with_capacity(0u64))
+        srv.load_survivor_items(find_ark_content_roots(""))
+        srv.inventories.push(ActorInventory.new(0u64, NetworkGuid { val: 621u32 }, 100.0f32))
+        srv.give_survivor_items(0u64)
+        let initial = srv.inventories[0].items.clone()
+        srv.give_survivor_items(0u64)
+        let inv = srv.inventories[0].clone()
+        assert inv.items == initial
+        assert inv.items.len() == 4u64
+        assert inv.items[0].kind == ITEM_TORCH && inv.items[1].kind == ITEM_STONE_PICK
+        assert inv.items[2].kind == reg.kind_of_class("PrimalItem_Note_C")
+        for i in 0..3 { assert inv.items[i].is_blueprint && inv.items[i].is_engram && !inv.items[i].allow_removal }
+        assert inv.items[3].kind == ITEM_SPECIMEN_IMPLANT
+        assert inv.items[3].quantity == 1u32
+        assert !inv.items[3].allow_removal && !inv.items[3].is_engram
         assert inv.total_weight() == 0.01f32
 
         // Verify cooked bUseItemStats CDO table (Spear inherits PrimalItemWeaponGenericNoStats -> false)

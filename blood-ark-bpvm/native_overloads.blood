@@ -1,0 +1,26 @@
+/// The sheet key is the list's name. The dispatch key includes the overload.
+/// Strip the selector before handing the actual arguments to a native.
+namespace blood_ark_bpvm
+
+fn selected_native(function: str, parts: Vec<str>) -> Option<(str, Vec<str>)> {
+    if parts.len() < 2u64 || !parts[1].starts_with("^") { return .Some((function.clone(), parts.clone())) }
+    if parts[0] != "member" && parts[0] != "static" { return .None }
+    let suffix = parts[1][1u64..parts[1].len()].clone()
+    let index = std.num.parse_u64(suffix) catch { _ => return .None }
+    if index == 0u64 || "$index" != suffix { return .None }
+    let values = Vec.new<str>()
+    values.push(parts[0].clone())
+    for i in 2..parts.len() {
+        if parts[i].starts_with("^") { return .None }
+        values.push(parts[i].clone())
+    }
+    .Some(("${function}#$index", move values))
+}
+
+test "overload selection keeps the receiver and arguments separate" {
+    let (key, args) = selected_native("Type::Method", ["member", "^2", "F", ".Flag=T"]) ?? ("", [])
+    assert key == "Type::Method#2"
+    assert args == ["member", "F", ".Flag=T"]
+    assert selected_native("Type::Method", ["exec", "^2"]).is_none()
+    assert selected_native("Type::Method", ["member", "^0"]).is_none()
+}

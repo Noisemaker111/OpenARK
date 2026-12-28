@@ -52,7 +52,14 @@ class Starts:
         if kind == "FName":
             name = a.name_of_index.get(struct.unpack("<i", raw[:4])[0])
             return f'.Name({json.dumps(name)})' if name and name != "None" else None
-        if "*" in decl or element_type(decl) or not kind.startswith("F") or kind in ("FName", "FString") or not a.layouts.known(kind):
+        if of := element_type(decl):
+            data, n = struct.unpack("<Qi", raw[:12])
+            each = a.layouts.size(of) if a.layouts.known(of) else {"bool": 1, "int": 4, "float": 4, "double": 8, "FName": 8, "FString": 16}.get(of) or (1 if of.startswith("TEnumAsByte<") else 0)
+            if not 0 < n <= 64 or not each:
+                return None
+            nothing = {"bool": ".Bool(false)", "int": ".Int(0i32)", "float": ".Float(0.0f32)", "double": ".Double(0.0)"}.get(of, ".None")
+            return ".Array([" + ", ".join(self.value(f"{of} x", data + each * k, each, 0, 0) or nothing for k in range(n)) + "])"
+        if "*" in decl or not kind.startswith("F") or kind in ("FName", "FString") or not a.layouts.known(kind):
             return None
         if kind in OWN_FORM:
             if kind == "FTransform":

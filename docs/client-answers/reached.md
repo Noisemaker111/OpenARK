@@ -11,13 +11,13 @@ finds out which, for every kind of thing that is asked whole:
    effects, calls or values spread over all. It stops being proven when one of them differs.
 
 ```
-python client-answers/reached.py effects ran        # goes on where it stopped; 15 minutes in all, then `without`, 3 minutes
+python client-answers/reached.py effects ran        # goes on where it stopped; 15 minutes in all, then `without`, 3 minutes; `animations` takes 90 s and 40 s
 bash tools/client-answers.sh                        # the lines count once this has compared everything
 ```
 
 Run with the emulator's Python (`/var/tmp/stock-answers/venv/bin/python`), after a whole comparison: only what ours answers the
-same is taken. A new kind of thing is a class like `Effects`: its subjects, and what ARK says of one (`told`). Asking a family
-again keeps its lines; run the three steps again when what is asked changes.
+same is taken. A new kind of thing is a class like `Effects`: its subjects, and what ARK says of one (`told`). The generated sheets (`native-*.tsv`) are not touched: ARK's direct answer to a function
+stays asked, proven here or not. Asking a family again keeps its lines; run the three steps again when what is asked changes.
 
 A function no player can meet is named with its reason instead: `left_out_reason` (`ark-client-list/families.blood`), and
 `blood run ark-client-list -- reasons` puts a new reason on the list.

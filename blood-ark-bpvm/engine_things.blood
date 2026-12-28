@@ -13,7 +13,7 @@ fn has_thing_answer(lower: str) -> bool {
         | "setpainvolumeenabled" | "stopactorsound" | "drawdebugarrow" | "setcameramode" | "getcomponentsbyclass" | "getblackboard"
         | "getobjectname" | "getdisplayname" | "doattack" | "setflight" | "istargetwithintether" | "getnummaterials" | "bpiswithinanystructurepreventionvolume"
         | "allowtribegrouppermission" | "setphasestarteddelegate" | "setphaseendeddelegate" | "getmovestatus" => true
-        _ => has_measure_answer(lower) || has_world_answer(lower) || has_body_answer(lower) || has_mission_answer(lower)
+        _ => has_deed_answer(lower) || has_measure_answer(lower) || has_world_answer(lower) || has_body_answer(lower) || has_mission_answer(lower)
     }
 }
 
@@ -205,6 +205,10 @@ fn call_thing_answer(mut host: ArkNativeHost, target: Option<ObjectId>, lower: s
             if has_world_answer(lower) { return host.world_answer(target, lower, mut args) }
             // On nothing a call is never made.
             let .Some(id) = target else { return .None }
+            if has_deed_answer(lower) {
+                let said = host.deed_answer(id, lower, mut args)
+                if said is .Some(v) { return .Some(v) }
+            }
             if has_measure_answer(lower) { return host.measure_answer(id, lower, mut args) }
             if has_body_answer(lower) { return host.body_answer(id, lower, mut args) }
             if has_mission_answer(lower) { return host.mission_answer(id, lower, mut args) }

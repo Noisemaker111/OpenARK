@@ -908,6 +908,9 @@ fn struct_start(kind: str, field: str) -> Option<Value> {
             _ => .None
         }
         "escaperoom_roomsetup" => match field {
+            "roomunlockrequirements" => .Some(.Array([.Bool(false), .Bool(false), .Bool(false), .Bool(false)]))
+            "unlockhinttypes" => .Some(.Array([.Bool(false), .Bool(false), .Bool(false), .Bool(false)]))
+            "multiplierperreset" => .Some(.Array([.Float(1.0f32)]))
             "numdinostokill" => .Some(.Int(1i32))
             "itemsetup" => .Some(.Struct { type_name: "EscapeRoom_RoomItemSetup", fields: [StructFieldEntry { name: "NumItems", val: .Int(1i32) }, StructFieldEntry { name: "ScaleOverride", val: .Vector(Vec3.new(1.0f32, 1.0f32, 1.0f32)) }] })
             "numhintfloors" => .Some(.Int(10i32))
@@ -915,6 +918,7 @@ fn struct_start(kind: str, field: str) -> Option<Value> {
             "timetocomplete" => .Some(.Float(180.0f32))
             "numdinosperwave" => .Some(.Int(1i32))
             "waveinterval" => .Some(.Float(10.0f32))
+            "showindicatorsforunlockreqs" => .Some(.Array([.Bool(false), .Bool(false), .Bool(false), .Bool(false)]))
             "maxaggrodistance" => .Some(.Float(9000.0f32))
             _ => .None
         }
@@ -983,10 +987,10 @@ fn struct_start(kind: str, field: str) -> Option<Value> {
         }
         "gpuspriteemitterinfo" => match field {
             "localvectorfield" => .Some(.Struct { type_name: "GPUSpriteLocalVectorFieldInfo", fields: [StructFieldEntry { name: "Transform", val: .Transform(Transform.identity()) }] })
-            "vectorfieldscale" => .Some(.Struct { type_name: "FloatDistribution", fields: [StructFieldEntry { name: "LookupTable", val: .Struct { type_name: "DistributionLookupTable", fields: [StructFieldEntry { name: "Op", val: .Byte(1u8) }, StructFieldEntry { name: "EntryCount", val: .Byte(1u8) }, StructFieldEntry { name: "EntryStride", val: .Byte(1u8) }] } }] })
-            "dragcoefficient" => .Some(.Struct { type_name: "FloatDistribution", fields: [StructFieldEntry { name: "LookupTable", val: .Struct { type_name: "DistributionLookupTable", fields: [StructFieldEntry { name: "Op", val: .Byte(1u8) }, StructFieldEntry { name: "EntryCount", val: .Byte(1u8) }, StructFieldEntry { name: "EntryStride", val: .Byte(1u8) }] } }] })
-            "pointattractorstrength" => .Some(.Struct { type_name: "FloatDistribution", fields: [StructFieldEntry { name: "LookupTable", val: .Struct { type_name: "DistributionLookupTable", fields: [StructFieldEntry { name: "Op", val: .Byte(1u8) }, StructFieldEntry { name: "EntryCount", val: .Byte(1u8) }, StructFieldEntry { name: "EntryStride", val: .Byte(1u8) }] } }] })
-            "resilience" => .Some(.Struct { type_name: "FloatDistribution", fields: [StructFieldEntry { name: "LookupTable", val: .Struct { type_name: "DistributionLookupTable", fields: [StructFieldEntry { name: "Op", val: .Byte(1u8) }, StructFieldEntry { name: "EntryCount", val: .Byte(1u8) }, StructFieldEntry { name: "EntryStride", val: .Byte(1u8) }] } }] })
+            "vectorfieldscale" => .Some(.Struct { type_name: "FloatDistribution", fields: [StructFieldEntry { name: "LookupTable", val: .Struct { type_name: "DistributionLookupTable", fields: [StructFieldEntry { name: "Op", val: .Byte(1u8) }, StructFieldEntry { name: "EntryCount", val: .Byte(1u8) }, StructFieldEntry { name: "EntryStride", val: .Byte(1u8) }, StructFieldEntry { name: "Values", val: .Array([.Float(0.0f32)]) }] } }] })
+            "dragcoefficient" => .Some(.Struct { type_name: "FloatDistribution", fields: [StructFieldEntry { name: "LookupTable", val: .Struct { type_name: "DistributionLookupTable", fields: [StructFieldEntry { name: "Op", val: .Byte(1u8) }, StructFieldEntry { name: "EntryCount", val: .Byte(1u8) }, StructFieldEntry { name: "EntryStride", val: .Byte(1u8) }, StructFieldEntry { name: "Values", val: .Array([.Float(0.0f32)]) }] } }] })
+            "pointattractorstrength" => .Some(.Struct { type_name: "FloatDistribution", fields: [StructFieldEntry { name: "LookupTable", val: .Struct { type_name: "DistributionLookupTable", fields: [StructFieldEntry { name: "Op", val: .Byte(1u8) }, StructFieldEntry { name: "EntryCount", val: .Byte(1u8) }, StructFieldEntry { name: "EntryStride", val: .Byte(1u8) }, StructFieldEntry { name: "Values", val: .Array([.Float(0.0f32)]) }] } }] })
+            "resilience" => .Some(.Struct { type_name: "FloatDistribution", fields: [StructFieldEntry { name: "LookupTable", val: .Struct { type_name: "DistributionLookupTable", fields: [StructFieldEntry { name: "Op", val: .Byte(1u8) }, StructFieldEntry { name: "EntryCount", val: .Byte(1u8) }, StructFieldEntry { name: "EntryStride", val: .Byte(1u8) }, StructFieldEntry { name: "Values", val: .Array([.Float(0.0f32)]) }] } }] })
             _ => .None
         }
         "gpuspritelocalvectorfieldinfo" => match field {

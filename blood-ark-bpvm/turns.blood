@@ -272,6 +272,16 @@ pub fn rotator_from_zx(up: Vec3, ahead: Vec3) -> Rotator {
     axes_to_rotator(Vec3.new(y.y * z.z - y.z * z.y, y.z * z.x - y.x * z.z, y.x * z.y - y.y * z.x), y, z)
 }
 
+/// `FRotationMatrix::MakeFromZY`, as a rotation: `up` stays, `side` only leans.
+/// @derived ShooterGameServer.pdb FRotationMatrix::MakeFromZY
+fn rotator_from_zy(up: Vec3, side: Vec3) -> Rotator {
+    let (z, near) = (up.direction(), side.direction())
+    let lean = if std.f32.abs(std.f32.abs(near.x * z.x + near.y * z.y + near.z * z.z) - 1.0f32) >= 1.0e-8f32 { near }
+        else if std.f32.abs(z.z) >= 0.9999f32 { Vec3.new(1.0f32, 0.0f32, 0.0f32) } else { Vec3.new(0.0f32, 0.0f32, 1.0f32) }
+    let x = Vec3.new(lean.y * z.z - lean.z * z.y, lean.z * z.x - lean.x * z.z, lean.x * z.y - lean.y * z.x).direction()
+    axes_to_rotator(x, Vec3.new(z.y * x.z - z.z * x.y, z.z * x.x - z.x * x.z, z.x * x.y - z.y * x.x), z)
+}
+
 /// `FRotationMatrix::MakeFromXZ`, as a rotation: `ahead` stays, `up` only leans.
 /// @derived ShooterGameServer.pdb FRotationMatrix::MakeFromXZ
 pub fn rotator_from_xz(ahead: Vec3, up: Vec3) -> Rotator {

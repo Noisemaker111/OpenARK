@@ -151,6 +151,21 @@ test "a value only an idle script pays with counts no more, until something turn
     assert(made[0].names.contains(bonus) && made[2].left_out.is_empty())
 }
 
+test "an item loses the pieces only players' games hang, and one marked for the server keeps its own" {
+    let bases: Map<str, str> = Map.new()
+    bases.insert("USkinnedMeshComponent", "UActorComponent")
+    bases.insert("UPrimalItem", "UObject")
+    let boots = ContentEntry { kind: "item", key: "/Game/Boots", native: "UPrimalItem", from: "ARK", left_out: "", names: ["UPrimalItem::ActorClassAttachmentInfos", "USkinnedMeshComponent::SkeletalMesh", "UPrimalItem::BaseItemWeight"].to_vec(), is_event: false }
+    let saddle = boots.clone()
+    saddle.key = "/Game/PlatformSaddle"
+    let made = [move boots, move saddle].to_vec()
+    let unseen: Set<str> = Set.new()
+    let _ = unseen.insert("/Game/Boots")
+    leave_out_pieces(mut made, bases, unseen)
+    assert(made[0].names == ["UPrimalItem::BaseItemWeight"].to_vec() && made[0].left_out.is_empty())
+    assert(made[1].names.len() == 3u64)
+}
+
 test "a value a dedicated server passes by is no part of what a buff must do" {
     let made = [
         ContentEntry { kind: "buff", key: "/Game/A", native: "APrimalBuff", from: "ARK", left_out: "", names: ["APrimalBuff::bHideTimerFromHUD", "APrimalBuff::AOEBuffRange"].to_vec(), is_event: false },
@@ -165,8 +180,9 @@ test "a structure need not have what only players' games make of it: its pieces 
     let made = [ContentEntry { kind: "structure", key: "/Game/A", native: "APrimalStructure", from: "ARK", left_out: "", names: ["APrimalTargetableActor::DestroyedMesh", "APrimalStructure::SpawnEmitter", "APrimalTargetableActor::Health"].to_vec(), is_event: false }].to_vec()
     leave_out_passed(mut made)
     assert(made[0].names == ["APrimalTargetableActor::Health"].to_vec() && made[0].left_out.is_empty())
-    // The climbing pick asks a structure for this one with no look at whether it is on a server.
-    assert(passed_reason("APrimalTargetableActor::TargetableDamageFXDefaultPhysMaterial").is_empty())
+    // What a hit looks and sounds like; what a hit does to it stays.
+    assert(!passed_reason("APrimalTargetableActor::TargetableDamageFXDefaultPhysMaterial").is_empty())
+    assert(passed_reason("APrimalTargetableActor::DamageTypeAdjusters").is_empty())
 }
 
 test "which part is which decides nothing, alone or in a list" {
@@ -263,7 +279,7 @@ test "putting the kept list under the rules keeps a tree node, which has no valu
         KeptEntry { kind: "tree node", key: "/Game/A", native: "", from: "ARK", left_out: "", names: [], is_event: false },
         KeptEntry { kind: "buff", key: "/Game/B", native: "", from: "ARK", left_out: "", names: [], is_event: false },
     ] }
-    let out = k.under_rules(Map.new(), Map.new(), [], Map.new(), Set.new(), Map.new())
+    let out = k.under_rules(Map.new(), Map.new(), [], Map.new(), Set.new(), Map.new(), Set.new())
     assert(out[0].left_out.is_empty() && !out[1].left_out.is_empty())
 }
 
@@ -295,6 +311,6 @@ test "a volume's change of the picture starts nothing on a server, and a script 
     let _ = run.insert("ClientOnly")
     let calls: Map<str, Set<str>> = Map.new()
     calls.insert("/Game/A::Runs", move run)
-    let out = k.under_rules(Map.new(), Map.new(), [], Map.new(), natives, calls)
+    let out = k.under_rules(Map.new(), Map.new(), [], Map.new(), natives, calls, Set.new())
     assert(out[0].names == ["Native"].to_vec())
 }
