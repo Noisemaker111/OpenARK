@@ -1,0 +1,33 @@
+namespace blood_ark_client
+
+test "a weather sequence's keyframes are read without commas and interpolated" {
+    let q = "\""
+    let text = "${q}skyKeyframer${q}: { ${q}Rayleigh${q}: ${q}1,2,3${q} ${q}keyframes${q}: [ { ${q}Haze${q}: ${q}2${q} ${q}Mie${q}: ${q}1,1,1${q} ${q}daytime${q}: ${q}0.25${q} } { ${q}Haze${q}: ${q}4${q} ${q}Mie${q}: ${q}1,1,1${q} ${q}daytime${q}: ${q} 0.75${q} } ] } ${q}other${q}: { }"
+    let bytes = std.bytes.of_str(text)
+    let .Some(sky) = ts_keyframer(bytes.view_of(), "skyKeyframer") else { assert(false); return }
+    assert(sky.keys.len() == 2u64)
+    let .Some(noon) = ts_sky_at(sky, 0.5f32) else { assert(false); return }
+    assert(noon.haze_mie.0 == 3.0f32)
+    assert(noon.rayleigh.2 == 3.0f32)
+    let .Some(midnight) = ts_sky_at(sky, 0.0f32) else { assert(false); return }
+    assert(midnight.haze_mie.0 == 3.0f32)
+}
+
+/// @derived theisland.umap TheIsland_LessFog_Manual, stock snow frame GpuSkyConstants
+priv fn ts_near(a: f32, b: f32) -> bool { std.f32.abs(a - b) <= 0.000002f32 + std.f32.abs(b) * 0.0001f32 }
+
+test "the island's weather gives the sky constants stock's frame had" {
+    provide { std.sys.Host } {
+        let .Some(root) = dxbc_find_ark_root() else { return }
+        let text = ts_island_sequence("$root/ShooterGame/SeekFreeContent", "TheIsland_LessFog_Manual")
+        if text.is_empty() { return }
+        let .Some(sky) = ts_keyframer(text.view_of(), "skyKeyframer") else { assert(false); return }
+        // The captured frame was at 19:52:30.
+        let .Some(s) = ts_sky_at(sky, 0.828125f32) else { assert(false); return }
+        assert(ts_near(s.sun_dir.0, 0.0113284f32) && ts_near(s.sun_dir.1, -0.9750391f32) && ts_near(s.sun_dir.2, 0.2217443f32))
+        assert(ts_near(s.haze_mie.0, 0.0204654f32) && ts_near(s.haze_mie.1, 0.0273989f32) && ts_near(s.haze_mie.2, 0.0392097f32))
+        assert(ts_near(s.rayleigh.0, 0.0071273f32) && ts_near(s.rayleigh.2, 0.0273803f32))
+        assert(ts_near(s.haze_base_km, 0.112f32) && ts_near(s.haze_scale_km, 0.5f32))
+        assert(ts_near(ts_number(sky.settings, "MaxDistanceKm", 0.0f32), 341.525f32))
+    }
+}
