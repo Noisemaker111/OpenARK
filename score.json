@@ -2262,6 +2262,17 @@
         "LOST tests: the Blood tests that read the game's files: `test -d /srv/ark/server/ShooterGame/Content || exit 127; blood pkg fetch && { BLOOD_TEST_TIMEOUT_MS=120000 timeout 210 blood test --tag game-files || { code=$?; timeout 80 blood check; exit $code; }; }` fails:\n      fail cases=1: blood failure: assert failed in blood_ark_server:blood_ark_server.over UDP fortitude and a powered air conditioner hold off heat, a heavy turret fires and a cancelled craft queue keeps one unit#3ffe9f8d201a (blood-ark-server/survival_gap_wire_tests.blood:131)\n      rerun: blood test 'blood_ark_server.over UDP fortitude and a powered air conditioner hold off heat, a heavy turret fires and a cancelled craft queue keeps one unit' --engine native\n    listed=0 picked=96 executed=96 passed=95 failed=1 skipped=0 refused=0"
       ],
       "job": "game-files"
+    },
+    {
+      "commit": "e89d58a34b8b701fd2a7227eed84be15b8d1e53d",
+      "pr": 587,
+      "broken": true,
+      "tip": "e89d58a34b8b701fd2a7227eed84be15b8d1e53d",
+      "lines": [
+        "tool failure: the scorer ended with exit 2",
+        "truth-pack: cues.tsv has a line of no function: FActiveSound::UpdateWaveInstances\t/Game/Aberration/Boss/Rockwell/Sounds/Rockwell"
+      ],
+      "job": "client"
     }
   ],
   "judged": {
@@ -2271,5 +2282,5 @@
     "game-files": "e89d58a34b8b701fd2a7227eed84be15b8d1e53d"
   },
   "commit": "5ba513d198e421eda2016ec899baa29074e84261",
-  "at": "2026-12-28T11:22:10.180Z"
+  "at": "2026-12-28T11:22:52.174Z"
 }
