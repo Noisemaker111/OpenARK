@@ -930,6 +930,7 @@ class Reader:
         if stored:
             self.kinds["result"] = result
             given.append(node("ptr", 64, "result", 0))
+        self.raw_args = {f"arg{i}" for i, t in enumerate(sig.params) if t == "void *"}
         for i, t in enumerate(sig.params):
             base = f"arg{i}"
             if t.endswith("*"):
@@ -1125,7 +1126,10 @@ class Reader:
         this, kinds = self.reg(s, "rcx"), set()
         if this.op == "ptr" and this.a[0] != "stack":
             kinds = self.p.receivers(self.kinds[this.a[0]], this.a[1])
-        if not kinds and (obj := self.called_on[-1]) is not None:
+        # An output buffer passed as void* has no declared class. Constructing a
+        # member in it does not tell us which alias owns a shared method.
+        raw = this.op == "leaf" and this.a[0] in self.raw_args
+        if not kinds and not raw and (obj := self.called_on[-1]) is not None:
             # A part of the thing its caller was called on.
             at = 0 if this is obj else this.a[1] - obj.a[1] if this.op == obj.op == "ptr" and this.a[0] == obj.a[0] else \
                 this.a[1].a[0] if this.op == "add" and this.a[0] is obj and this.a[1].op == "const" else -1

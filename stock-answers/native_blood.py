@@ -833,6 +833,8 @@ class Made:
     def bind(self, fn):
         """How the comparer's frame becomes the arguments, and what the function leaves becomes the frame again."""
         m, lines = fn.m, []
+        # The native question describes untyped pointer storage by its byte range.
+        self.buffers = {f"arg{i}*" for i, t in enumerate(m.sig.params) if t == "void *"}
         self.rows = 0
         # A union's other faces change with the one that is written, and take all of it that lies under them.
         turned_too = defaultdict(list)
@@ -934,7 +936,23 @@ class Made:
         """The frame's name for a place. What a pointer points at is the argument itself, or `this` where it is `this`."""
         return base
 
+    def buffer_field(self, base, leaf):
+        if (base in self.buffers and leaf.width and leaf.width + leaf.at % 8 <= 64
+                and leaf.kind not in ("obj", "data", "name") and not leaf.kind.startswith("Vec<")):
+            shift = leaf.at % 8
+            return f'"{base[:-1]}", {leaf.at // 8}i64, {(shift + leaf.width + 7) // 8}u64, {shift}u64, {(1 << leaf.width) - 1:#x}u64'
+
     def get(self, base, leaf):
+        if field := self.buffer_field(base, leaf):
+            raw = f"f.buffer_number({field})"
+            if leaf.kind == "bool":
+                return raw + " != 0u64"
+            if leaf.kind.startswith("bits"):
+                return turned(raw, "u64", blood_kind(leaf))
+            raw = turned(raw, "u64", f"u{leaf.width}")
+            if leaf.kind in ("f32", "f64"):
+                return f"std.{leaf.kind}.from_bits({raw})"
+            return turned(raw, f"u{leaf.width}", blood_kind(leaf))
         k = leaf.kind
         how = {"obj": "thing", "data": "thing", "name": "name"}.get(k) or ("number" if k in SIGNED or k[0] == "u" or k.startswith("bits") else k)
         text = f'f.{how}([{", ".join(chr(34) + base + p + chr(34) for p in leaf.paths)}])'
@@ -942,6 +960,15 @@ class Made:
         return text + (f".to_{kind}()" if how == "number" and kind != "u64" else "")
 
     def put(self, base, leaf, value):
+        if field := self.buffer_field(base, leaf):
+            kind = blood_kind(leaf)
+            if kind == "bool":
+                bits = f"if {value} {{ 1u64 }} else {{ 0u64 }}"
+            elif kind in ("f32", "f64"):
+                bits = turned(f"std.{kind}.to_bits({value})", f"u{leaf.width}", "u64")
+            else:
+                bits = turned(value, kind, "u64")
+            return f"f.put_buffer_number({field}, {bits})"
         k = leaf.kind
         paths = ", ".join(chr(34) + base + p + chr(34) for p in leaf.paths)
         if k in ("obj", "data"):
@@ -999,6 +1026,33 @@ namespace blood_ark_functions
 """
 
 
+BUFFERS = """
+/// The frame gives a void pointer's touched byte range relative to the address it passes.
+fn Frame.buffer_number(mut f: Frame, arg: str, at: i64, width: u64, shift: u64, mask: u64) -> u64 {
+    let first = at - f.number(["$arg.Offset"]).to_i64()
+    let bits = 0u64
+    for i in 0..width {
+        let byte = f.number(["$arg.Data.${first + i.to_i64()}"])
+        bits = bits | (byte << (8u64 * i))
+    }
+    (bits >> shift) & mask
+}
+
+fn Frame.put_buffer_number(mut f: Frame, arg: str, at: i64, width: u64, shift: u64, mask: u64, bits: u64) {
+    let first = at - f.number(["$arg.Offset"]).to_i64()
+    for i in 0..width {
+        let path = "$arg.Data.${first + i.to_i64()}"
+        let part = (mask << shift) >> (8u64 * i)
+        let value = ((bits & mask) << shift) >> (8u64 * i)
+        let byte = ((f.number([path.clone()]) & (part ^ 255u64)) | value) & 255u64
+        f.put([path.clone()], "$byte")
+        // A later bit field can share the same byte.
+        f.values.insert(path, "$byte")
+    }
+}
+"""
+
+
 def package(made, families):
     """One file for the classes, and for each family one of functions and one that ties them to the comparer."""
     side = "server" if image.PROGRAM.name == "ShooterGameServer.exe" else "client"
@@ -1029,6 +1083,8 @@ def package(made, families):
             ties.append(f"{family}_tied_{i + 1}")
         out[f"{family}_tied.blood"] = header(f"how the general comparer calls the functions of the part \"{family}\"") + "\n" + "\n\n".join(text) + "\n"
     out["tied.blood"] = header("which function answers a frame") + "\npriv fn tied(function: str, mut f: Frame) -> bool {\n    " + "\n        || ".join(f"{t}(function, mut f)" for t in ties) + "\n}\n"
+    if any("f.put_buffer_number(" in t or "f.buffer_number(" in t for t in out.values()):
+        out["tied.blood"] += BUFFERS
     return out
 
 
