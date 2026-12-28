@@ -30,6 +30,15 @@ pub const ATTACK_NOT_SWIMMING: u32 = 128
 pub const ATTACK_CHECKS_FACING: u32 = 256
 /// @derived ShooterGameServer.pdb FDinoAttackInfo bAttackStopsMovementAllowFalling
 pub const ATTACK_HOLDS_FALLING: u32 = 512
+/// @derived ShooterGameServer.pdb FDinoAttackInfo bHighQualityAttack
+pub const ATTACK_SPARES_SLEEPERS: u32 = 1024
+/// @derived ShooterGameServer.pdb FDinoAttackInfo bOnlyOnWildDinos (about the target), bPreventOnFemale, bPreventOnMale
+pub const ATTACK_WILD_PREY_ONLY: u32 = 2048
+pub const ATTACK_NOT_FEMALE: u32 = 4096
+pub const ATTACK_NOT_MALE: u32 = 8192
+/// A high quality attack ARK keeps for players and tamed creatures.
+/// @derived ShooterGameServer.pdb APrimalDinoCharacter::GetWiegthedAttack
+pub const ATTACK_SPARES_WILD: u32 = 16384
 
 /// Cooked `AttackStateTypeClass` families the server runs beside the plain swing.
 /// @derived ShooterGameServer.pdb UPrimalAIStateDinoSpiderRangedWebState, UPrimalAIStateDinoSpiderRangedAcidState, UPrimalAIStateDinoSpiderMinions
@@ -235,14 +244,19 @@ pub fn read_ai_attacks(roots: ArkMapRoots, body: Vec<ChainLink>) -> ([AttackSpec
             else if name == "bAttackStopsMovement" && on { a.flags = a.flags | ATTACK_HOLDS_STILL }
             else if name == "bAttackStopsMovementAllowFalling" && on { a.flags = a.flags | ATTACK_HOLDS_FALLING }
             else if name == "bSkipUntamed" && on { a.flags = a.flags | ATTACK_SKIP_UNTAMED }
-            else if (name == "bSkipTamed" || name == "bOnlyOnWildDinos") && on { a.flags = a.flags | ATTACK_SKIP_TAMED }
+            else if (name == "bSkipTamed" || name == "bTamedAISpecialAttack") && on { a.flags = a.flags | ATTACK_SKIP_TAMED }
+            else if name == "bOnlyOnWildDinos" && on { a.flags = a.flags | ATTACK_WILD_PREY_ONLY }
+            else if name == "bPreventOnFemale" && on { a.flags = a.flags | ATTACK_NOT_FEMALE }
+            else if name == "bPreventOnMale" && on { a.flags = a.flags | ATTACK_NOT_MALE }
             else if name == "DotProductCheckMin" { a.facing_min = cooked_f32(p.value) ?? 0.0f32 }
             else if name == "DotProductCheckMax" { a.facing_max = cooked_f32(p.value) ?? 0.0f32 }
             else if name == "bAIForceAttackDotProductCheck" && on { a.flags = a.flags | ATTACK_CHECKS_FACING }
             else if name == "bRequiresWalking" && on { a.flags = a.flags | ATTACK_NEEDS_WALKING }
             else if name == "bRequiresSwimming" && on { a.flags = a.flags | ATTACK_NEEDS_SWIMMING }
             else if name == "bPreventWhenSwimming" && on { a.flags = a.flags | ATTACK_NOT_SWIMMING }
-            else if (name == "bOnlyUseWithPlayers" || name == "bOnlyUseWithPlayersOrRiders") && on { a.flags = a.flags | ATTACK_PLAYERS_ONLY }
+            else if (name == "bOnlyUseWithPlayers" || name == "bOnlyUseWithPlayersOrRiders") && on { a.flags = a.flags | ATTACK_PLAYERS_ONLY | ATTACK_SPARES_SLEEPERS }
+            else if name == "bHighQualityAttack" && on { a.flags = a.flags | ATTACK_SPARES_SLEEPERS }
+            else if name == "bHighQualityAttackOnlyPlayerOrTamed" && on { a.flags = a.flags | ATTACK_SPARES_WILD }
         }
         a.weighted = weights_listed > 0u64 && weights_listed == a.anims.to_u64()
         if null_damage_type && a.special == SPECIAL_NONE {
@@ -270,6 +284,11 @@ pub struct AttackScene {
     pub facing: f32
     pub tamed: bool
     pub at_player: bool
+    /// A survivor asleep, out cold or logged out.
+    pub at_sleeper: bool
+    /// The target is a wild creature.
+    pub at_wild: bool
+    pub female: bool
 }
 
 /// The weighted pick among the attacks that reach `distance`, are off their interval and allowed
@@ -286,6 +305,10 @@ pub fn choose_attack(ai: DinoAi, ready_in: [f32; 8], scene: AttackScene, roll: f
         if !scene.at_player && (a.flags & ATTACK_PLAYERS_ONLY) != 0u32 { continue }
         let swims = scene.mode == MODE_SWIMMING
         if (scene.mode != MODE_WALKING && (a.flags & ATTACK_NEEDS_WALKING) != 0u32) || (!swims && (a.flags & ATTACK_NEEDS_SWIMMING) != 0u32) || (swims && (a.flags & ATTACK_NOT_SWIMMING) != 0u32) { continue }
+        if !scene.at_wild && (a.flags & ATTACK_WILD_PREY_ONLY) != 0u32 { continue }
+        if (scene.female && (a.flags & ATTACK_NOT_FEMALE) != 0u32) || (!scene.female && (a.flags & ATTACK_NOT_MALE) != 0u32) { continue }
+        if scene.at_sleeper && (a.flags & ATTACK_SPARES_SLEEPERS) != 0u32 { continue }
+        if scene.at_wild && (a.flags & ATTACK_SPARES_WILD) != 0u32 { continue }
         // One that stops the creature is not begun in the air, unless its class allows that.
         if scene.mode == MODE_FALLING && (a.flags & ATTACK_HOLDS_STILL) != 0u32 && (a.flags & ATTACK_HOLDS_FALLING) == 0u32 { continue }
         if (a.flags & ATTACK_CHECKS_FACING) != 0u32 && !(scene.facing > a.facing_min && scene.facing < a.facing_max) { continue }
@@ -319,7 +342,7 @@ fn start_special(mut gp: ActorGameplay.SoA, i: u64, k: u64, mode: u8, tick_num: 
 /// weight.
 /// @derived ShooterGameServer.pdb APrimalDinoCharacter::GetWiegthedAttack, FDinoAttackInfo ActivateAttackRange
 @budget(max_heap_allocs: 0)
-pub fn special_swing(mut gp: ActorGameplay.SoA, i: u64, mode: u8, target_kind: u8, distance: f32, facing: f32, tick_num: u64) -> bool {
+pub fn special_swing(mut gp: ActorGameplay.SoA, i: u64, mode: u8, target_kind: u8, distance: f32, facing: f32, at_sleeper: bool, at_wild: bool, tick_num: u64) -> bool {
     let ai = gp.ai[i]
     let any = false
     for k in 0..ai.attack_count.to_u64() {
@@ -333,7 +356,7 @@ pub fn special_swing(mut gp: ActorGameplay.SoA, i: u64, mode: u8, target_kind: u
         if a.special == SPECIAL_NONE || distance > a.activate || flown { ready[k] = 1.0f32 }
     }
     let roll = ai_hash_f32(tick_num.to_u32().wrapping_mul(2654435761u32) ^ i.to_u32())
-    let .Some(k) = choose_attack(ai, ready, AttackScene { distance, mode, facing, tamed: gp.is_tamed[i] != 0u8, at_player: target_kind == KIND_PLAYER }, roll) else { return false }
+    let .Some(k) = choose_attack(ai, ready, AttackScene { distance, mode, facing, tamed: gp.is_tamed[i] != 0u8, at_player: target_kind == KIND_PLAYER, at_sleeper, at_wild, female: gp.is_female[i] != 0u8 }, roll) else { return false }
     start_special(mut gp, i, k, mode, tick_num)
     true
 }
@@ -413,7 +436,7 @@ pub fn facing_cos(actors: WorldActor.SoA, i: u64, j: u64) -> f32 {
     let dy = actors.py[j] - actors.py[i]
     let dz = actors.pz[j] - actors.pz[i]
     let far = std.f32.sqrt(dx * dx + dy * dy + dz * dz)
-    if !(far > 0.0f32) { return 1.0f32 }
+    if !(far > 0.0f32) { return 0.0f32 }
     let yaw = actors.yaw[i] * (std.f32.PI / 180.0f32)
     (std.f32.cos(yaw) * dx + std.f32.sin(yaw) * dy) / far
 }
@@ -440,7 +463,7 @@ pub fn melee_swing(mut actors: WorldActor.SoA, mut gp: ActorGameplay.SoA, i: u64
         for n in 0..gp.ai[i].attack_count.to_u64() {
             if actors.kind[target] == KIND_FLYER && (gp.ai[i].attacks[n].flags & ATTACK_SKIP_FLYERS) != 0u32 { ready[n] = 1.0f32 }
         }
-        let .Some(k) = choose_attack(gp.ai[i], ready, AttackScene { distance, mode: actors.mode[i], facing: facing_cos(actors, i, target), tamed: gp.is_tamed[i] != 0u8, at_player: actors.kind[target] == KIND_PLAYER }, roll) else { return false }
+        let .Some(k) = choose_attack(gp.ai[i], ready, AttackScene { distance, mode: actors.mode[i], facing: facing_cos(actors, i, target), tamed: gp.is_tamed[i] != 0u8, at_player: actors.kind[target] == KIND_PLAYER, at_sleeper: actors.kind[target] == KIND_PLAYER && gp.unconscious[target] != 0u8, at_wild: actors.kind[target] != KIND_PLAYER && gp.is_tamed[target] == 0u8, female: gp.is_female[i] != 0u8 }, roll) else { return false }
         if distance >= gp.ai[i].attacks[k].start_within { return false }
         gp.picked[i] = k.to_u8() + 1u8
         return false

@@ -1,0 +1,1085 @@
+/// The life of a buff as ARK's own code runs it: who may get one, what it changes on whoever wears it as it starts, what it
+/// does every tick, and how all of that is taken back as it ends. A buff keeps its state in the properties ARK keeps it
+/// in, so its own scripts read and change the same values this does.
+namespace blood_ark_bpvm
+
+/// A class's constructor values that are not zero; what a cooked buff leaves out is one of these.
+/// @derived ShooterGameServer.pdb APrimalBuff::APrimalBuff (0x00429a40)
+priv fn buff_constructor_values() -> Vec<PropertyEntry> {
+    let out: Vec<PropertyEntry> = []
+    let ones: [str; 13] = [
+        "TPVCameraSpeedInterpolationMultiplier", "CharacterMultiplier_ExtraWaterConsumptionMultiplier",
+        "CharacterMultiplier_SubmergedOxygenDecreaseSpeed", "CharacterMultiplier_ExtraFoodConsumptionMultiplier",
+        "CharacterMultiplier_DefaultExtraDamageMultiplier", "WeaponRecoilMultiplier", "ReceiveDamageMultiplier",
+        "MeleeDamageMultiplier", "XPEarningMultiplier", "StaminaDrainMultiplier", "DrowningDamageMultiplier",
+        "WaterPressureAcclimationRateMultiplier", "CustomTimeDilation",
+    ]
+    for i in 0..ones.len() { out.push(PropertyEntry { name: ones[i].clone(), val: .Float(1.0f32) }) }
+    let longs: [str; 3] = ["LastAoEApplyDamageTime", "TimeForNextAOECheck", "LastItemDurabilityDepletionTime"]
+    for i in 0..longs.len() { out.push(PropertyEntry { name: longs[i].clone(), val: .Double(-1000.0) }) }
+    let floats: [(str, f32); 6] = [
+        ("DeactivationLifespan", 0.6f32), ("RemoteForcedFleeDuration", -1.0f32), ("DinoColorizationInterpSpeed", 4.0f32),
+        ("MaximumVelocityZForSlowingFall", -100.0f32), ("PostProcessInterpSpeedUp", 4.0f32), ("PostProcessInterpSpeedDown", 4.0f32),
+    ]
+    for i in 0..floats.len() { out.push(PropertyEntry { name: floats[i].0.clone(), val: .Float(floats[i].1) }) }
+    let flags: [str; 7] = ["bUsesInstigator", "bAddResetsBuffTime", "bNetResetBuffStart", "bApplyStatModifierToPlayers", "bPreventInputDoesOffset", "bReplicates", "bAllowReceiveTickEventOnDedicatedServer"]
+    for i in 0..flags.len() { out.push(PropertyEntry { name: flags[i].clone(), val: .Bool(true) }) }
+    out.push(PropertyEntry { name: "DinoColorizationPriority", val: .Int(100i32) })
+    out.push(PropertyEntry { name: "BuffPersistentDataClass", val: .Class(.Some("PrimalBuffPersistentData")) })
+    out
+}
+
+/// Tells the host the native classes every cooked buff comes from.
+/// @derived ShooterGameServer.pdb APrimalBuff::StaticClass, APrimalBuff_Companion, APrimalBuff_Grappled, APrimalBuff_MissionData
+fn MemoryHost.know_buff_classes(mut host: MemoryHost) {
+    let base = ClassDef.new("PrimalBuff", .Some("Actor"))
+    base.defaults = buff_constructor_values()
+    host.register_class(move base)
+    let kinds: [str; 3] = ["PrimalBuff_Companion", "PrimalBuff_Grappled", "PrimalBuff_MissionData"]
+    for i in 0..kinds.len() { host.register_class(ClassDef.new(kinds[i], .Some("PrimalBuff"))) }
+}
+
+/// One change a buff or an item works into a character's value over time.
+/// @derived ShooterGameServer.pdb FPrimalCharacterStatusValueModifier
+pub struct StatusModifier {
+    pub stat: u64
+    /// Which value stops this one when it is nearly full; `STAT_COUNT` for none.
+    pub stops_at: u64
+    pub left: f32
+    pub amount: f32
+    pub speed: f32
+    pub goes_on_unchanged: bool
+    pub sets: bool
+    pub sets_additional: bool
+    pub description: i32
+    pub from: Option<ObjectId>
+}
+
+/// What a character's status holds besides its values: the changes under way, and what is added on top of each value.
+/// @derived ShooterGameServer.pdb UPrimalCharacterStatusComponent StatusValueModifiers, AdditionalStatusValues
+pub struct StatusExtras {
+    pub modifiers: Vec<StatusModifier>
+    pub additional: Vec<f32>
+}
+
+pub fn StatusExtras.none() -> StatusExtras {
+    StatusExtras { modifiers: [], additional: [0.0f32, 0.0f32, 0.0f32, 0.0f32, 0.0f32, 0.0f32, 0.0f32, 0.0f32, 0.0f32, 0.0f32, 0.0f32, 0.0f32] }
+}
+
+/// A script that stopped where nobody could be told: ARK logs it and goes on.
+pub struct ScriptFault {
+    pub script: str
+    pub detail: str
+}
+
+// --- Reading what an object holds ---
+
+fn ArkNativeHost.held(host: ArkNativeHost, id: ObjectId, prop: str) -> Value { host_get_prop_opt(host, id, prop) ?? .None }
+fn ArkNativeHost.held_flag(host: ArkNativeHost, id: ObjectId, prop: str) -> bool { host.held(id, prop).as_bool() }
+fn ArkNativeHost.held_num(host: ArkNativeHost, id: ObjectId, prop: str) -> f32 { host.held(id, prop).as_f32() }
+fn ArkNativeHost.held_time(host: ArkNativeHost, id: ObjectId, prop: str) -> f64 { host.held(id, prop).as_f64() }
+fn ArkNativeHost.keep(mut host: ArkNativeHost, id: ObjectId, prop: str, move val: Value) { host_set_prop_quiet(mut host, id, prop, move val) }
+
+/// The classes a list property names.
+fn ArkNativeHost.held_classes(host: ArkNativeHost, id: ObjectId, prop: str) -> Vec<str> {
+    let out: Vec<str> = []
+    if host.held(id, prop) is .Array(items) {
+        for i in 0..items.len() {
+            let name = class_arg_name(items[i])
+            if !name.is_empty() && !eq_ignore_ascii_case(name, "None") { out.push(name) }
+        }
+    }
+    out
+}
+
+fn ArkNativeHost.is_any_of(host: ArkNativeHost, id: ObjectId, classes: Vec<str>) -> bool {
+    for i in 0..classes.len() { if host.is_a(id, classes[i]) { return true } }
+    false
+}
+
+/// ARK's `rand()` between two ends.
+/// @derived ShooterGameServer.pdb APrimalBuff::BeginPlay: Min + (Max - Min) * (rand() / 32767)
+fn ArkNativeHost.between(mut host: ArkNativeHost, low: f32, high: f32) -> f32 { low + (high - low) * host.rng.next_f32() }
+
+/// The object that holds a class's own values, for the questions ARK asks a class before there is a buff.
+/// @derived ShooterGameServer.pdb UClass::GetDefaultObject
+pub fn ArkNativeHost.default_object(mut host: ArkNativeHost, class: str) -> ObjectId {
+    let name = "Default__$class"
+    if host.memory.named_objects.lookup(ascii_lower(name)) is .Some(known) { if host.memory.has_object(known) { return known } }
+    host.memory.spawn_object(name, class)
+}
+
+/// How many scripts engine functions may start inside one another; ARK's own runaway check is on calls, not on these.
+priv const NESTED_SCRIPTS: u32 = 24u32
+
+/// Runs one of an object's own scripts, if its class has it, and gives what it answered. One that stops is kept in
+/// `script_faults` and answers nothing: what ARK was doing goes on.
+/// @derived ShooterGameServer.pdb UObject::ProcessEvent
+pub fn ArkNativeHost.raise(mut host: ArkNativeHost, object: ObjectId, event: str, move args: Vec<Value>) -> Option<Value> {
+    let .Some(.Blueprint(_)) = host.memory.resolve_function(.Some(object), .None, event) else { return .None }
+    let class = host.memory.get_class_name(object) ?? "?"
+    if host.nested_scripts >= NESTED_SCRIPTS {
+        host.script_faults.push(ScriptFault { script: "$class::$event", detail: "scripts start one another without end" })
+        return .None
+    }
+    host.nested_scripts += 1u32
+    let ran: Result<Value, VmError> = try { .Ok(Vm.new().call_by_name_native(mut host, object, event, mut args)?.return_value) } catch { e => .Err(e) }
+    host.nested_scripts -= 1u32
+    match ran {
+        .Ok(v) => .Some(v)
+        .Err(e) => {
+            host.script_faults.push(ScriptFault { script: "$class::$event", detail: "$e" })
+            .None
+        }
+    }
+}
+
+/// As `raise`, for a script ARK only runs when the class says to.
+fn ArkNativeHost.raise_if(mut host: ArkNativeHost, object: ObjectId, flag: str, event: str, move args: Vec<Value>) -> Option<Value> {
+    if !host.held_flag(object, flag) { return .None }
+    host.raise(object, event, move args)
+}
+
+// --- Status values ---
+
+/// @derived ShooterGameServer.pdb EPrimalCharacterStatusValue
+pub fn stat_index_of(v: Value) -> u64 {
+    let name = match v { .Name(n) => n.clone(), .Str(s) => s.clone(), _ => return stat_index_from_u8(v.as_u8()) }
+    let names: [str; 12] = ["Health", "Stamina", "Torpidity", "Oxygen", "Food", "Water", "Temperature", "Weight", "MeleeDamageMultiplier", "SpeedMultiplier", "TemperatureFortitude", "CraftingSpeedMultiplier"]
+    for i in 0..names.len() { if eq_ignore_ascii_case(name, names[i]) || ascii_lower(name).ends_with(ascii_lower("::${names[i]}")) { return i } }
+    STAT_COUNT
+}
+
+/// @derived ShooterGameServer.pdb UPrimalCharacterStatusComponent::GetTotalStatusModifierDescriptionIndex (0x00560b20)
+pub fn StatusExtras.total_of(extras: StatusExtras, description: i32) -> f32 {
+    let sum = 0.0f32
+    for i in 0..extras.modifiers.len() { if extras.modifiers[i].description == description { sum += extras.modifiers[i].left } }
+    sum
+}
+
+/// Starts a change: over an old one of the same description when `resets`, and not at all past `limit`.
+/// @derived ShooterGameServer.pdb UPrimalCharacterStatusComponent::AddStatusValueModifier (0x00560f80)
+pub fn StatusExtras.start(mut extras: StatusExtras, move change: StatusModifier, resets: bool, limit: f32) {
+    if change.amount == 0.0f32 { return }
+    if limit > 0.0f32 && change.description >= 1i32 && extras.total_of(change.description) > limit { return }
+    if resets {
+        for i in 0..extras.modifiers.len() {
+            if extras.modifiers[i].description == change.description { extras.modifiers[i] = move change; return }
+        }
+    }
+    extras.modifiers.push(move change)
+}
+
+/// Whether ARK's game data fills this value on a level up; it also does as a change that set the value ends.
+/// @derived ShooterGameServer.pdb FPrimalCharacterStatusValueDefinition bLevelUpSetToMaxValue
+priv fn ArkNativeHost.fills_on_level_up(host: ArkNativeHost, stat: u64) -> bool {
+    host.stat_rule(stat, "bLevelUpSetToMaxValue")
+}
+
+/// What ARK's game data says of one of the twelve values.
+/// @derived ShooterGameServer.pdb UPrimalGameData StatusValueDefinitions
+fn ArkNativeHost.stat_rule(host: ArkNativeHost, stat: u64, rule: str) -> bool {
+    let .Array(kinds) = host.held(host.singleton_game_data, "StatusValueDefinitions") else { return false }
+    stat < kinds.len() && kinds[stat].get_struct_field(rule).as_bool()
+}
+
+/// How full the value a change watches may get before it stops.
+/// @derived ShooterGameServer.pdb UPrimalCharacterStatusComponent::ApplyStatusValueModifiers (0x00561470) 0.98
+priv const NEARLY_FULL: f32 = 0.98f32
+
+/// Works every change under way into its value for `dt` seconds. Two changes of one value take turns: the older goes first.
+/// @derived ShooterGameServer.pdb UPrimalCharacterStatusComponent::ApplyStatusValueModifiers (0x00561470), RemoveStatusValueModifierByIndex (0x00560c70)
+pub fn ArkNativeHost.apply_status_modifiers(mut host: ArkNativeHost, id: ObjectId, dt: f32) {
+    let .Some(extras) = host.status_extras.remove(id.id) else { return }
+    let st = host.take_or_init_status(id)
+    let done: Set<u64> = Set.new()
+    let i = 0u64
+    while i < extras.modifiers.len() {
+        let stat = extras.modifiers[i].stat
+        if stat >= STAT_COUNT || !done.insert(stat) { i += 1u64; continue }
+        let left = extras.modifiers[i].left
+        let step = if left <= 0.0f32 { f32_max_val(left, -extras.modifiers[i].speed * dt) } else { f32_min_val(left, extras.modifiers[i].speed * dt) }
+        extras.modifiers[i].left = left - step
+        let over = if left <= 0.0f32 { extras.modifiers[i].left >= 0.0f32 } else { extras.modifiers[i].left <= 0.0f32 }
+        if extras.modifiers[i].sets {
+            if extras.modifiers[i].sets_additional { extras.additional[stat] = extras.modifiers[i].amount } else { st.current_values[stat] = extras.modifiers[i].amount }
+        } else {
+            let was = st.current_values[stat] + extras.additional[stat]
+            st.current_values[stat] = clamp_f32_safe(st.current_values[stat] + step, 0.0f32, st.max_values[stat])
+            let now = st.current_values[stat] + extras.additional[stat]
+            let watched = extras.modifiers[i].stops_at
+            if !over && watched < STAT_COUNT && st.max_values[watched] > 0.0f32 && st.current_values[watched] / st.max_values[watched] > NEARLY_FULL { over = true }
+            if !over && !extras.modifiers[i].goes_on_unchanged { over = was == now || (step > 0.0f32 && (now >= st.max_values[stat] || now <= 0.0f32)) }
+        }
+        if !over && extras.modifiers[i].speed != 0.0f32 { i += 1u64; continue }
+        // One that set a value lets go of it as it ends.
+        if extras.modifiers[i].sets {
+            if extras.modifiers[i].sets_additional { extras.additional[stat] = 0.0f32 }
+            else if host.fills_on_level_up(stat) { st.current_values[stat] = st.max_values[stat] }
+        }
+        let _ = extras.modifiers.remove(i) catch { std.NotFound { .. } => break }
+    }
+    host.statuses.insert(id.id, move st)
+    host.status_extras.insert(id.id, move extras)
+}
+
+/// Which of two changes ARK works in first: one that goes on when its value stands still, then the faster, and a loss before a gain.
+/// @derived ShooterGameServer.pdb SortInternal over FSortStatusValueModifiers (0x005873b0)
+priv fn goes_first(a: StatusModifier, b: StatusModifier) -> bool {
+    (b.speed < a.speed && (a.goes_on_unchanged || !b.goes_on_unchanged))
+        || (a.speed < b.speed && a.goes_on_unchanged && !b.goes_on_unchanged)
+        || (a.amount < 0.0f32 && 0.0f32 < b.amount)
+}
+
+/// ARK's own sort for eight or fewer: the one that goes last is put at the end, over and over.
+priv fn StatusExtras.sort(mut extras: StatusExtras) {
+    let end = extras.modifiers.len()
+    while end > 1u64 {
+        end -= 1u64
+        let last = 0u64
+        for i in 1u64..end + 1u64 { if goes_first(extras.modifiers[last], extras.modifiers[i]) { last = i } }
+        let moved = extras.modifiers[last].clone()
+        extras.modifiers[last] = extras.modifiers[end].clone()
+        extras.modifiers[end] = move moved
+    }
+}
+
+// --- Whose buff it is ---
+
+/// The character that wears a buff.
+/// @derived ShooterGameServer.pdb APrimalBuff Instigator
+fn ArkNativeHost.wearer(host: ArkNativeHost, buff: ObjectId) -> Option<ObjectId> {
+    let .Some(who) = host.held(buff, "Instigator").as_object() else { return .None }
+    if host.is_valid_object(who) { .Some(who) } else { .None }
+}
+
+/// Every buff on a character, in the order they came.
+/// @derived ShooterGameServer.pdb APrimalCharacter::GetBuffs (0x0052e890) Buffs
+pub fn ArkNativeHost.active_buff_actors(host: ArkNativeHost, character: ObjectId) -> Vec<ObjectId> {
+    let out: Vec<ObjectId> = []
+    if host.buff_actors.get_view(character.id) is .Some(list) { for i in 0..list.len() { if host.is_valid_object(list[i]) { out.push(list[i]) } } }
+    out
+}
+
+fn ArkNativeHost.is_player(host: ArkNativeHost, id: ObjectId) -> bool { host.is_a(id, "ShooterCharacter") }
+fn ArkNativeHost.is_dino(host: ArkNativeHost, id: ObjectId) -> bool { host.is_a(id, "PrimalDinoCharacter") }
+
+/// @derived ShooterGameServer.pdb APrimalCharacter::IsDead bIsDead
+fn ArkNativeHost.is_dead(host: ArkNativeHost, id: ObjectId) -> bool {
+    if host.held_flag(id, "bIsDead") { return true }
+    match host.statuses.get_view(id.id) { .Some(st) => st.current_values[STAT_HEALTH] <= 0.0f32, .None => false }
+}
+
+/// @derived ShooterGameServer.pdb APrimalCharacter::IsSubmerged (0x004d8870)
+fn ArkNativeHost.is_under_water(host: ArkNativeHost, id: ObjectId) -> bool {
+    match host.movement.get_view(id.id) { .Some(m) => m.movement_mode == MOVE_SWIMMING, .None => false } || host.get_actor_location(id).z < host.water_level_z
+}
+
+/// A buff's timer that ends it, set for `seconds` from now.
+/// @derived ShooterGameServer.pdb FTimerManager::SetTimer APrimalBuff::Deactivate
+fn ArkNativeHost.end_buff_in(mut host: ArkNativeHost, buff: ObjectId, seconds: f32) {
+    if seconds > 0.0f32 { let _ = host.set_named_timer(buff, "Deactivate", seconds, false) } else { host.clear_named_timer(buff, "Deactivate") }
+}
+
+/// Seconds a buff still has.
+/// @derived ShooterGameServer.pdb APrimalBuff::GetRemainingTime (0x0043d5e0)
+pub fn ArkNativeHost.buff_time_left(host: ArkNativeHost, buff: ObjectId) -> f32 {
+    (host.held_num(buff, "DeactivateAfterTime").to_f64() - (host.network_time_seconds() - host.held_time(buff, "BuffStartTime"))).to_f32()
+}
+
+/// Tells the clients that have the buff.
+/// @derived ShooterGameServer.pdb APrimalBuff::NetDeactivate, NetResetBuffStart, Multi_SyncBuffLifetime: NetMulticast
+fn ArkNativeHost.tell_buff(mut host: ArkNativeHost, buff: ObjectId, call: str, move args: Vec<Value>) {
+    if host.is_server { host.remote_calls.push(RemoteCall { object: buff, function: call.clone(), everyone: true, args: move args }) }
+}
+
+// --- Getting one ---
+
+/// Whether ARK lets this buff on this character at all, before it looks at what is on them already.
+/// @derived ShooterGameServer.pdb APrimalBuff::AddBuff (0x0043a5c0)
+fn ArkNativeHost.may_have_buff(mut host: ArkNativeHost, class: str, own: ObjectId, who: ObjectId, causer: Option<ObjectId>) -> bool {
+    if host.held_flag(who, "bPreventAllBuffs") && !host.held_flag(own, "bForceAlwaysAllowBuff") {
+        let asked = host.raise_if(who, "bUseBP_ForceAllowBuffClasses", "BP_ForceAllowAddBuff", [.Class(.Some(class.clone()))])
+        let anyway = match asked { .Some(v) => v.as_bool(), .None => false }
+        if !anyway && !host.is_any_of(own, host.held_classes(host.singleton_game_data, "AlwaysAllowBuffClasses")) { return false }
+    }
+    let needs = host.held_classes(own, "BuffRequiresOwnerClass")
+    if !needs.is_empty() && !host.is_any_of(who, needs) { return false }
+    if host.is_any_of(who, host.held_classes(own, "BuffPreventsOwnerClass")) { return false }
+    if host.is_dino(who) {
+        // @derived APrimalBuff::AddBuff: a team under 50001 is a wild creature's
+        if host.held_flag(own, "bPreventOnWildDino") && host.held(who, "TargetingTeam").as_i32() < 50_001i32 { return false }
+        if host.held_flag(own, "bPreventOnDino") { return false }
+        if host.held_flag(own, "bPreventOnBigDino") && host.held_flag(who, "bIsBigDino") { return false }
+        if host.held_flag(own, "bPreventOnBossDino") && host.held_flag(who, "bIsBossDino") { return false }
+        if host.held_flag(own, "bPreventOnRobotDino") && host.held_flag(who, "bIsRobot") { return false }
+    }
+    let is_player = host.is_player(who)
+    if is_player && host.held_flag(own, "bPreventOnPlayer") { return false }
+    let heaviest = host.held_num(own, "PreventIfMovementMassGreaterThan")
+    if heaviest > 0.0f32 && heaviest < host.held_num(who, "Mass") { return false }
+    if host.held_flag(own, "bIsDisease") && host.held_flag(host.singleton_game_mode, "bPreventDiseases") { return false }
+    if host.is_any_of(own, host.held_classes(who, "PreventBuffClasses")) { return false }
+    if host.held(who, "PreventBuffClassesWithTag") is .Array(tags) {
+        for i in 0..tags.len() {
+            let tag = tags[i].as_str_value()
+            if tag.is_empty() || eq_ignore_ascii_case(tag, "None") { continue }
+            if eq_ignore_ascii_case(host.held(own, "CustomTag").as_str_value(), tag) || host.actor_has_tag(own, tag) { return false }
+        }
+    }
+    if host.raise_if(own, "bUseBPCustomAllowAddBuff", "BPCustomAllowAddBuff", [.Object(.Some(who)), .Object(causer)]) is .Some(says) { if !says.as_bool() { return false } }
+    if causer is .Some(by) {
+        if host.held_flag(own, "bUseBPInformDamageCauserOfBuffAdded") && host.is_a(by, "PrimalCharacter") {
+            let _ = host.raise_if(by, "bUseBPNotifyIsDamageCauserOfAddedBuff", "BPNotifyBPNotifyIsDamageCauserOfAddedBuff", [.Object(.Some(own))])
+        }
+    }
+    if host.held_flag(own, "bRequireController") && !host.held_flag(own, "bForceAllowAddingWithoutController") && host.get_controller_of(who).is_none() {
+        if !is_player || host.held(who, "LastController").as_object().is_none() || host.is_dead(who) { return false }
+    }
+    true
+}
+
+/// Puts a buff on a character, or does to the one they have what its class says a second one does. Gives the buff they
+/// end up with; nothing when they may not have it.
+/// @derived ShooterGameServer.pdb APrimalBuff::StaticAddBuff (0x0043c800), APrimalBuff::AddBuff (0x0043a5c0)
+pub fn ArkNativeHost.add_buff(mut host: ArkNativeHost, class: str, who: ObjectId, item: Option<ObjectId>, causer: Option<ObjectId>) -> Option<ObjectId> {
+    if class.is_empty() || !host.is_server || !host.is_valid_object(who) { return .None }
+    if !host.memory.classes.contains(ascii_lower(class)) {
+        host.script_faults.push(ScriptFault { script: "$class", detail: "a buff whose class is not loaded" })
+        return .None
+    }
+    if !host.class_is_child_of(class, "PrimalBuff") { return .None }
+    let banned = host.held_classes(host.singleton_day_cycle, "PreventBuffClassesInDayCycleLevel")
+    for i in 0..banned.len() { if eq_ignore_ascii_case(banned[i], class) { return .None } }
+    let own = host.default_object(class)
+    if !host.may_have_buff(class, own, who, causer) { return .None }
+    let on = host.active_buff_actors(who)
+    for i in 0..on.len() {
+        if host.raise_if(on[i], "bUseBPPreventAddingOtherBuff", "BPPreventAddingOtherBuff", [.Class(.Some(class.clone()))]) is .Some(no) { if no.as_bool() { return .None } }
+    }
+    let same = 0i32
+    for i in 0..on.len() {
+        let had = on[i]
+        let is_same = match host.memory.get_class_name(had) { .Some(c) => eq_ignore_ascii_case(c, class), .None => false }
+        if !is_same || host.held_flag(had, "bDeactivated") { continue }
+        same += 1i32
+        if host.held_flag(own, "bAddResetsBuffTime") && host.reset_buff_start(had) { return host.with_item(had, item) }
+        if host.held_flag(own, "bAddExtendBuffTime") {
+            let fixed = host.held_num(own, "ExtendBuffTimeOverride")
+            if host.extend_buff_time(had, if fixed == 0.0f32 { host.held_num(had, "DeactivateAfterTime") } else { fixed }) { return host.with_item(had, item) }
+        }
+        if host.held_flag(own, "bAddReactivates") {
+            if host.held_flag(own, "bReactivateWithNewDamageCauser") {
+                host.keep(had, "DamageCauser", .Object(causer))
+                let _ = host.raise(had, "BPReactivateWithDamageCauser", [.Object(.Some(who)), .Object(causer)])
+            } else {
+                let _ = host.raise(had, "BPActivated", [.Object(.Some(who))])
+            }
+            return host.with_item(had, item)
+        }
+    }
+    let most = host.held(own, "AddBuffMaxNumStacks").as_i32()
+    if most > 0i32 && most <= same { return .None }
+    let buff = host.spawn_actor_with_transform(class, host.get_actor_transform(who), .Some(who))
+    host.keep(buff, "DamageCauser", .Object(causer))
+    if causer is .Some(by) {
+        if host.is_a(by, "MissionType") {
+            host.keep(buff, "RelatedMission", .Object(.Some(by)))
+            host.keep(buff, "bHasRelatedMission", .Bool(true))
+        }
+    }
+    host.keep(buff, "Owner", .Object(.Some(who)))
+    host.keep(buff, "Instigator", .Object(.Some(who)))
+    host.begin_buff(buff)
+    if host.held_flag(buff, "bPreventInstigatorAttack") && host.is_dino(who) { host.keep(who, "CurrentAttackIndex", .Byte(255u8)) }
+    if host.held_flag(buff, "bPreventDinoRiding") && host.is_player(who) {
+        if host.held(who, "RidingDino").as_object() is .Some(mount) {
+            host.keep(who, "RidingDino", .Object(.None))
+            host.keep(mount, "Rider", .Object(.None))
+        }
+    }
+    if host.held_flag(own, "bUseBPActivated") { let _ = host.raise(buff, "BPActivated", [.Object(.Some(who))]) }
+    if host.is_valid_object(buff) { host.with_item(buff, item) } else { .None }
+}
+
+/// @derived ShooterGameServer.pdb APrimalBuff::StaticAddBuff (0x0043c800) bUseInstigatorItem
+fn ArkNativeHost.with_item(mut host: ArkNativeHost, buff: ObjectId, item: Option<ObjectId>) -> Option<ObjectId> {
+    if host.held_flag(buff, "bUseInstigatorItem") { host.keep(buff, "InstigatorItem", .Object(item)) }
+    .Some(buff)
+}
+
+/// A new buff's first moment: its construction and start scripts, then what it does to its wearer.
+/// @derived ShooterGameServer.pdb AActor::ExecuteConstruction, APrimalBuff::BeginPlay (0x0042c2d0)
+pub fn ArkNativeHost.begin_buff(mut host: ArkNativeHost, buff: ObjectId) {
+    let _ = host.raise(buff, "UserConstructionScript", [])
+    let _ = host.raise(buff, "ReceiveBeginPlay", [])
+    if host.held_flag(buff, "bIsBuffPersistent") && host.held(buff, "MyBuffPersistentData").as_object().is_none() {
+        let kind = class_arg_name(host.held(buff, "BuffPersistentDataClass"))
+        if !kind.is_empty() {
+            let class = host.memory.get_class_name(buff) ?? ""
+            let kept = host.memory.spawn_object("${kind}_${buff.id}", kind)
+            host.keep(kept, "ForPrimalBuffClass", .Class(.Some(class)))
+            host.keep(buff, "MyBuffPersistentData", .Object(.Some(kept)))
+        }
+    }
+    if !host.is_loading_save { host.keep(buff, "BuffStartTime", .Double(host.network_time_seconds())) }
+    host.keep(buff, "FNameInt", .Int(host.name_number(buff)))
+    host.set_up_buff(buff)
+    if !host.is_valid_object(buff) { return }
+    host.thin_out_buffs(buff)
+    if host.held_flag(buff, "bUseBuffTickServer") { host.plan_buff_tick(buff) }
+    let name = host.memory.get_object_name(buff) ?? ""
+    if ascii_lower(name).contains("buff_mission_shmup") { host.keep(buff, "bIsHighRiskMissionBuff", .Bool(true)) }
+}
+
+/// A number that is the same for every buff of a class, as ARK's name index is; what each of its changes is told apart by.
+/// @derived ShooterGameServer.pdb APrimalBuff::BeginPlay (0x0042c2d0) FNameInt = class FName ComparisonIndex
+priv fn ArkNativeHost.name_number(mut host: ArkNativeHost, buff: ObjectId) -> i32 {
+    let class = ascii_lower(host.memory.get_class_name(buff) ?? "")
+    if host.name_numbers.lookup(class) is .Some(known) { return known }
+    // Names are far apart, so that one buff's third change is never another's first.
+    let next = (host.name_numbers.len().to_i32() + 1i32) * 4096i32
+    host.name_numbers.insert(class, next)
+    next
+}
+
+/// Lets a buff go when too many of its kind are near.
+/// @derived ShooterGameServer.pdb APrimalBuff::BeginPlay (0x0042c2d0) ForceNetworkSpatializationBuffMaxLimitNum, ForceNetworkSpatializationBuffMaxLimitRange
+priv fn ArkNativeHost.thin_out_buffs(mut host: ArkNativeHost, buff: ObjectId) {
+    let kind = class_arg_name(host.held(buff, "ForceNetworkSpatializationMaxLimitBuffType"))
+    if kind.is_empty() || eq_ignore_ascii_case(kind, "None") { return }
+    let (range, most) = (host.held_num(buff, "ForceNetworkSpatializationBuffMaxLimitRange"), host.held(buff, "ForceNetworkSpatializationBuffMaxLimitNum").as_i32())
+    let here = host.get_actor_location(buff)
+    let near = 0i32
+    let all = host.find_actors_by_class(kind)
+    for i in 0..all.len() {
+        let there = host.get_actor_location(all[i])
+        if std.f32.abs(there.x - here.x) <= range && std.f32.abs(there.y - here.y) <= range && std.f32.abs(there.z - here.z) <= range { near += 1i32 }
+    }
+    if near > most { host.lose_buff(buff) }
+}
+
+/// @derived ShooterGameServer.pdb APrimalBuff::BeginPlay (0x0042c2d0) LastBuffTickTimeServer, NextBuffTickTimeServer
+fn ArkNativeHost.plan_buff_tick(mut host: ArkNativeHost, buff: ObjectId) {
+    let (low, high) = (host.held_num(buff, "BuffTickServerMinTime"), host.held_num(buff, "BuffTickServerMaxTime"))
+    let wait = host.between(low, high)
+    host.keep(buff, "LastBuffTickTimeServer", .Double(host.world_time))
+    host.keep(buff, "NextBuffTickTimeServer", .Double(host.world_time + wait.to_f64()))
+}
+
+/// Starts, or starts over, every change the buff's class works into its wearer's values.
+/// @derived ShooterGameServer.pdb APrimalBuff::SetupForInstigator (0x0042dc40), APrimalBuff::ResetBuffStart (0x00439ec0) CharacterStatusValueModifiers
+priv fn ArkNativeHost.start_buff_changes(mut host: ArkNativeHost, buff: ObjectId, who: ObjectId, over: bool) {
+    let .Array(list) = host.held(buff, "CharacterStatusValueModifiers") else { return }
+    let number = host.held(buff, "FNameInt").as_i32()
+    let extras = host.status_extras.remove(who.id) ?? StatusExtras.none()
+    let st = host.take_or_init_status(who)
+    for i in 0..list.len() {
+        let m = list[i]
+        let stat = stat_index_of(m.get_struct_field("ValueType"))
+        if stat >= STAT_COUNT { continue }
+        let amount = m.get_struct_field("DamageMultiplierAmountToAdd").as_f32()
+        if m.get_struct_field("bUsePercentualDamage").as_bool() { amount = m.get_struct_field("PercentualDamage").as_f32() * st.max_values[stat] }
+        let pace = m.get_struct_field("SpeedToAdd").as_f32()
+        let speed = if m.get_struct_field("bSpeedToAddInSeconds").as_bool() { std.f32.abs(amount) / pace } else { pace }
+        let known = m.get_struct_field("StatusValueModifierDescriptionIndex").as_i32()
+        let by = class_arg_name(m.get_struct_field("ScaleValueByCharacterDamageType"))
+        if !by.is_empty() && !eq_ignore_ascii_case(by, "None") { amount = host.adjusted_damage(who, amount) }
+        extras.start(StatusModifier {
+            stat, stops_at: STAT_COUNT, left: amount, amount, speed,
+            goes_on_unchanged: m.get_struct_field("bContinueOnUnchangedValue").as_bool(),
+            sets: m.get_struct_field("bSetValue").as_bool(),
+            sets_additional: m.get_struct_field("bSetAdditionalValue").as_bool(),
+            description: if known == 0i32 { number + i.to_i32() } else { known },
+            from: .Some(buff),
+        }, over || m.get_struct_field("bResetExistingModifierDescriptionIndex").as_bool(), m.get_struct_field("LimitExistingModifierDescriptionToMaxAmount").as_f32())
+    }
+    let sorted = !host.is_dino(who) || (host.held_flag(who, "bForceAllowStatusModifierSortingWhenTamed") && host.held(who, "TargetingTeam").as_i32() > 49_999i32)
+    if sorted { extras.sort() }
+    host.statuses.insert(who.id, move st)
+    host.status_extras.insert(who.id, move extras)
+}
+
+/// Multiplies a value the wearer holds; one nobody has touched is 1.
+priv fn ArkNativeHost.scale_held(mut host: ArkNativeHost, id: ObjectId, prop: str, by: f32) {
+    let now = match host_get_prop_opt(host, id, prop) { .Some(v) => v.as_f32(), .None => 1.0f32 }
+    host.keep(id, prop, .Float(now * by))
+}
+
+/// The multipliers and insulation a buff lends its wearer, given or taken back.
+/// @derived ShooterGameServer.pdb APrimalBuff::SetupForInstigator (0x0042dc40), APrimalBuff::Deactivate (0x0042a370)
+priv fn ArkNativeHost.lend_buff_values(mut host: ArkNativeHost, buff: ObjectId, who: ObjectId, back: bool) {
+    let scaled: [(str, str); 3] = [
+        ("CharacterMultiplier_SubmergedOxygenDecreaseSpeed", "SubmergedOxygenDecreaseSpeed"),
+        ("CharacterMultiplier_ExtraWaterConsumptionMultiplier", "ExtraWaterConsumptionMultiplier"),
+        ("CharacterMultiplier_ExtraFoodConsumptionMultiplier", "ExtraFoodConsumptionMultiplier"),
+    ]
+    for i in 0..scaled.len() {
+        let by = host.held_num(buff, scaled[i].0)
+        if by > 0.0f32 { host.scale_held(who, scaled[i].1, if back { 1.0f32 / by } else { by }) }
+    }
+    let added: [(str, str); 2] = [
+        ("CharacterAdd_DefaultHypothermicInsulation", "DefaultHypothermicInsulation"),
+        ("CharacterAdd_DefaultHyperthermicInsulation", "DefaultHyperthermicInsulation"),
+    ]
+    for i in 0..added.len() {
+        let by = host.held_num(buff, added[i].0)
+        host.keep(who, added[i].1, .Float(host.held_num(who, added[i].1) + (if back { -by } else { by })))
+    }
+    if host.is_player(who) {
+        let by = host.held_num(buff, "CharacterMultiplier_DefaultExtraDamageMultiplier")
+        host.scale_held(who, "BuffExtraDamageMultiplier", if back { 1.0f32 / by } else { by })
+    }
+}
+
+/// What a buff does to whoever wears it as it starts.
+/// @derived ShooterGameServer.pdb APrimalBuff::SetupForInstigator (0x0042dc40)
+fn ArkNativeHost.set_up_buff(mut host: ArkNativeHost, buff: ObjectId) {
+    let who = host.wearer(buff)
+    let given: Value = .Object(who)
+    if who is .Some(w) { host.keep(buff, "TargetingTeam", .Int(host.held(w, "TargetingTeam").as_i32())) }
+    let told = host.held_flag(buff, "bUseBPSetupForInstigator")
+    let lasts = host.held_num(buff, "DeactivateAfterTime")
+    if !host.held_flag(buff, "bUsesInstigator") {
+        if told { let _ = host.raise(buff, "BPPreSetupForInstigator", [given.clone()]) }
+        if lasts > 0.0f32 { host.end_buff_in(buff, host.buff_time_left(buff)) }
+        if told { let _ = host.raise(buff, "BPSetupForInstigator", [given.clone()]) }
+        return
+    }
+    let .Some(w) = who else { host.lose_buff(buff); return }
+    if told { let _ = host.raise(buff, "BPPreSetupForInstigator", [given.clone()]) }
+    if host.held_flag(buff, "bDoCharacterDetachment") && !host.is_loading_save {
+        if host.held_flag(buff, "bDoCharacterDetachmentIncludeRiding") {
+            if host.held(w, "RidingDino").as_object() is .Some(mount) { host.keep(w, "RidingDino", .Object(.None)); host.keep(mount, "Rider", .Object(.None)) }
+        }
+        if host.held_flag(buff, "bDoCharacterDetachmentIncludeCarrying") { host.keep(w, "CarryingDino", .Object(.None)) }
+    }
+    let list = host.buff_actors.remove(w.id) ?? []
+    if !obj_in_vec(list, buff) { list.push(buff) }
+    host.buff_actors.insert(w.id, move list)
+    if lasts > 0.0f32 { host.end_buff_in(buff, host.buff_time_left(buff)) }
+    let spared = match host.raise(buff, "BPPreventCharacterStatusValueModifiers", [given.clone()]) { .Some(v) => v.as_bool(), .None => false }
+    if !spared { host.start_buff_changes(buff, w, false) }
+    host.lend_buff_values(buff, w, false)
+    if host.held_flag(buff, "bImmobilizeTarget") {
+        if host.held_flag(buff, "bForcePlayerProne") && host.is_player(w) { host.keep(w, "bIsProned", .Bool(true)) }
+        host.immobilize(w, true, .Some(buff))
+    }
+    if host.held_flag(buff, "bOverrideInventoryWeightMultipliers") || host.held_flag(buff, "bUseInventoryWeightMultipliers") { host.keep(w, "bForceRefreshWeight", .Bool(true)) }
+    if host.held_flag(buff, "bPreventJump") { host.keep(w, "bPreventJump", .Bool(true)) }
+    if !host.is_loading_save { host.end_buffs_of(buff, w, "BuffClassesToCancelOnActivation") }
+    if told { let _ = host.raise(buff, "BPSetupForInstigator", [given.clone()]) }
+    if !host.held_flag(buff, "bDeactivated") {
+        let others = host.active_buff_actors(w)
+        for i in 0..others.len() { if others[i] != buff { let _ = host.raise_if(others[i], "bUseBPNotifyOtherBuffActivated", "BPNotifyOtherBuffActivated", [.Object(.Some(buff))]) } }
+    }
+    if host.held_flag(buff, "bEnableUnderwaterWalking") { host.walk_under_water(w, true) }
+}
+
+/// Ends the wearer's other buffs of the classes one of this buff's lists names.
+/// @derived ShooterGameServer.pdb APrimalBuff::SetupForInstigator BuffClassesToCancelOnActivation, APrimalBuff::Tick ActivePreventsBuffClasses
+priv fn ArkNativeHost.end_buffs_of(mut host: ArkNativeHost, buff: ObjectId, who: ObjectId, list: str) {
+    let classes = host.held_classes(buff, list)
+    if classes.is_empty() { return }
+    let others = host.active_buff_actors(who)
+    for i in 0..others.len() { if others[i] != buff && host.is_any_of(others[i], classes) { host.end_buff(others[i]) } }
+}
+
+/// Holds a character where they are, or lets them go unless another buff still holds them.
+/// @derived ShooterGameServer.pdb APrimalCharacter::Immobilize (0x004c4fc0)
+pub fn ArkNativeHost.immobilize(mut host: ArkNativeHost, who: ObjectId, hold: bool, by: Option<ObjectId>) {
+    if host.held_flag(who, "bPreventImmobilization") { return }
+    let (held, holder) = (hold, by)
+    if !hold {
+        let on = host.active_buff_actors(who)
+        for i in 0..on.len() { if host.held_flag(on[i], "bImmobilizeTarget") && !host.held_flag(on[i], "bDeactivated") { held = true; holder = .Some(on[i]) } }
+    }
+    host.keep(who, "bIsImmobilized", .Bool(held))
+    host.keep(who, "ImmobilizationActor", .Object(holder))
+}
+
+/// @derived ShooterGameServer.pdb APrimalCharacter::SetUnderwaterWalkingEnabled (0x0054e520)
+priv fn ArkNativeHost.walk_under_water(mut host: ArkNativeHost, who: ObjectId, on: bool) {
+    if host.held_flag(who, "bCanUnderwaterWalk") { host.keep(who, "bUnderwaterWalkingEnabled", .Bool(on)) }
+}
+
+// --- How long it lasts ---
+
+/// A buff given again starts over.
+/// @derived ShooterGameServer.pdb APrimalBuff::ResetBuffStart (0x00439ec0)
+pub fn ArkNativeHost.reset_buff_start(mut host: ArkNativeHost, buff: ObjectId) -> bool {
+    if host.held_flag(buff, "bDeactivated") { return false }
+    let lasts = host.held_num(buff, "DeactivateAfterTime")
+    if lasts > 0.0f32 {
+        host.clear_named_timer(buff, "Deactivate")
+        host.keep(buff, "bUseTickingDeactivation", .Bool(true))
+        host.keep(buff, "TickingDeactivationTime", .Double(host.world_time + lasts.to_f64()))
+    }
+    if host.wearer(buff) is .Some(who) { host.start_buff_changes(buff, who, true) }
+    host.keep(buff, "BuffStartTime", .Double(host.network_time_seconds()))
+    if host.held_flag(buff, "bNetResetBuffStart") && lasts > 0.0f32 { host.tell_buff(buff, "NetResetBuffStart", []) }
+    let _ = host.raise(buff, "BPResetBuffStart", [])
+    true
+}
+
+/// Moves a buff's end by `by` seconds.
+priv fn ArkNativeHost.move_buff_end(mut host: ArkNativeHost, buff: ObjectId, by: f32) {
+    let left = host.buff_time_left(buff) + by
+    if host.held_flag(buff, "bUseTickingDeactivation") {
+        host.keep(buff, "TickingDeactivationTime", .Double(host.world_time + left.to_f64()))
+    } else {
+        host.end_buff_in(buff, left)
+    }
+    host.keep(buff, "BuffStartTime", .Double(host.held_time(buff, "BuffStartTime") + by.to_f64()))
+}
+
+/// @derived ShooterGameServer.pdb APrimalBuff::ExtendBuffTime (0x0043df80)
+pub fn ArkNativeHost.extend_buff_time(mut host: ArkNativeHost, buff: ObjectId, by: f32) -> bool {
+    if by <= 0.0f32 || host.held_num(buff, "DeactivateAfterTime") <= 0.0f32 { return false }
+    host.move_buff_end(buff, by)
+    true
+}
+
+/// @derived ShooterGameServer.pdb APrimalBuff::ReduceBuffTime (0x0043e3e0)
+pub fn ArkNativeHost.reduce_buff_time(mut host: ArkNativeHost, buff: ObjectId, by: f32) -> bool {
+    if by <= 0.0f32 || host.held_num(buff, "DeactivateAfterTime") <= 0.0f32 { return false }
+    if host.buff_time_left(buff) - by > 0.0f32 { host.move_buff_end(buff, -by) } else { host.end_buff(buff) }
+    true
+}
+
+/// Gives a buff a new length: `lasts` from now when `whole`, else from when it started.
+/// @derived ShooterGameServer.pdb APrimalBuff::UpdateBuffLifetime (0x0043fbf0)
+pub fn ArkNativeHost.set_buff_lifetime(mut host: ArkNativeHost, buff: ObjectId, lasts: f32, whole: bool) {
+    if lasts <= 0.0f32 || lasts == host.held_num(buff, "DeactivateAfterTime") { return }
+    let now = if whole { lasts } else { (lasts.to_f64() - (host.network_time_seconds() - host.held_time(buff, "BuffStartTime"))).to_f32() }
+    if now <= 0.0f32 { return }
+    host.keep(buff, "DeactivateAfterTime", .Float(now))
+    let _ = host.reset_buff_start(buff)
+    host.tell_buff(buff, "Multi_SyncBuffLifetime", [.Float(now)])
+}
+
+/// @derived ShooterGameServer.pdb APrimalBuff::AddBuffLifetime (0x0043fd60)
+pub fn ArkNativeHost.add_buff_lifetime(mut host: ArkNativeHost, buff: ObjectId, more: f32) {
+    if more <= 0.0f32 { return }
+    let now = host.buff_time_left(buff) + more
+    host.keep(buff, "DeactivateAfterTime", .Float(now))
+    let _ = host.reset_buff_start(buff)
+    if now > 0.0f32 { host.tell_buff(buff, "Multi_SyncBuffLifetime", [.Float(now)]) }
+}
+
+// --- Ending ---
+
+/// Takes a buff off: its wearer gets back what it changed, and gets the buff it leaves behind, if any.
+/// @derived ShooterGameServer.pdb APrimalBuff::Deactivate (0x0042a370)
+pub fn ArkNativeHost.end_buff(mut host: ArkNativeHost, buff: ObjectId) {
+    if !host.memory.has_object(buff) || host.held_flag(buff, "bDeactivated") { return }
+    host.clear_named_timer(buff, "Deactivate")
+    if host.held_flag(buff, "bReplicates") { host.tell_buff(buff, "NetDeactivate", []) }
+    let who = host.wearer(buff)
+    if who is .Some(w) {
+        let others = host.active_buff_actors(w)
+        for i in 0..others.len() { if others[i] != buff { let _ = host.raise_if(others[i], "bUseBPNotifyOtherBuffDeactivated", "BPNotifyOtherBuffDeactivated", [.Object(.Some(buff))]) } }
+        host.forget_buff(w, buff)
+    }
+    host.keep(buff, "bDeactivated", .Bool(true))
+    if who is .Some(w) {
+        host.lend_buff_values(buff, w, true)
+        let paced: [(str, str); 4] = [
+            ("bModifyMaxSpeed", "ExtraMaxSpeedModifier"), ("bModifyMaxAcceleration", "ExtraMaxAccelerationModifier"),
+            ("bModifyRotationRate", "ExtraRotationRateModifier"), ("bModifyFriction", "ExtraFrictionModifier"),
+        ]
+        for i in 0..paced.len() { if host.held_flag(buff, paced[i].0) { host.keep(w, paced[i].1, .Float(1.0f32)) } }
+        if host.held_flag(buff, "bPreventJump") { host.keep(w, "bPreventJump", .Bool(false)) }
+        host.scale_most(buff, w, true)
+    }
+    if host.held(buff, "BuffedCharacters") is .Array(near) {
+        for i in 0..near.len() {
+            let .Some(one) = near[i].as_object() else { continue }
+            host.keep(one, "bIsBuffed", .Bool(false))
+            host.keep(one, "BuffedDamageMult", .Float(1.0f32))
+            host.keep(one, "BuffedResistanceMult", .Float(1.0f32))
+        }
+        host.keep(buff, "BuffedCharacters", .Array([]))
+    }
+    if who is .Some(w) {
+        let next = class_arg_name(if host.held_flag(buff, "bUseBPOverrideBuffToGiveOnDeactivation") {
+            host.raise(buff, "BPOverrideBuffToGiveOnDeactivation", []) ?? .None
+        } else {
+            host.held(buff, "BuffToGiveOnDeactivation")
+        })
+        if !next.is_empty() && !eq_ignore_ascii_case(next, "None") { let _ = host.add_buff(next, w, .None, .None) }
+    }
+    if host.held_flag(buff, "bUseBPDeactivated") { let _ = host.raise(buff, "BPDeactivated", [.Object(who)]) }
+    if who is .Some(w) {
+        if host.held_flag(buff, "bEnableUnderwaterWalking") {
+            let others = host.active_buff_actors(w)
+            let still = for i in 0..others.len() { if others[i] != buff && host.held_flag(others[i], "bEnableUnderwaterWalking") { break true } } else { false }
+            if !still { host.walk_under_water(w, false) }
+        }
+    }
+    let stays = host.held_num(buff, "DeactivationLifespan")
+    if stays <= 0.0f32 { host.destroy_actor(buff) } else { let _ = host.set_named_timer(buff, "__lifespan_destroy", stays, false) }
+}
+
+/// A buff's actor is destroyed outright; it still gives back what it changed.
+/// @derived ShooterGameServer.pdb APrimalBuff::Destroyed (0x00439be0) bWasDestroyed
+pub fn ArkNativeHost.lose_buff(mut host: ArkNativeHost, buff: ObjectId) {
+    if !host.memory.has_object(buff) || host.held_flag(buff, "bWasDestroyed") { return }
+    host.keep(buff, "bWasDestroyed", .Bool(true))
+    if host.held(buff, "Instigator").as_object() is .Some(w) { host.forget_buff(w, buff) }
+    host.end_buff(buff)
+    let _ = host.raise(buff, "ReceiveDestroyed", [])
+    host.destroy_actor(buff)
+}
+
+priv fn ArkNativeHost.forget_buff(mut host: ArkNativeHost, who: ObjectId, buff: ObjectId) {
+    let .Some(list) = host.buff_actors.remove(who.id) else { return }
+    let kept: Vec<ObjectId> = []
+    for i in 0..list.len() { if list[i] != buff { kept.push(list[i]) } }
+    host.buff_actors.insert(who.id, move kept)
+}
+
+// --- Every tick ---
+
+/// Changes the most a wearer can have of what a buff's `MaxStatScalers` name, or puts it back.
+/// @derived ShooterGameServer.pdb APrimalBuff::Tick (0x00431540), APrimalBuff::Deactivate (0x0042a370), UPrimalCharacterStatusComponent::RescaleMaxStat (0x0056d010)
+priv fn ArkNativeHost.scale_most(mut host: ArkNativeHost, buff: ObjectId, who: ObjectId, back: bool) {
+    let .Array(list) = host.held(buff, "MaxStatScalers") else { return }
+    let counts = (host.is_player(who) && host.held_flag(buff, "bApplyStatModifierToPlayers")) || (host.is_dino(who) && host.held_flag(buff, "bApplyStatModifierToDinos"))
+    if list.is_empty() || !counts { return }
+    for i in 0..list.len() {
+        let stat = stat_index_of(list[i].get_struct_field("LevelUpValueType"))
+        if back { host.rescale_most(who, stat, 1.0f32, true) } else { host.rescale_most(who, stat, list[i].get_struct_field("TargetValue").as_f32(), list[i].get_struct_field("TargetValueIsPercent").as_bool()) }
+    }
+}
+
+/// Sets the most of a value: to `to` itself, or to that share of what the wearer's level gives. Everything but weight is filled with it.
+/// @derived ShooterGameServer.pdb UPrimalCharacterStatusComponent::RescaleMaxStat (0x0056d010)
+pub fn ArkNativeHost.rescale_most(mut host: ArkNativeHost, who: ObjectId, stat: u64, to: f32, share: bool) {
+    if stat >= STAT_COUNT { return }
+    let shown_as_share = host.stat_rule(stat, "bDisplayAsPercent")
+    let st = host.take_or_init_status(who)
+    if st.level_max.is_empty() { st.level_max = st.max_values.clone() }
+    let level = st.level_max[stat]
+    st.max_values[stat] = if !share { to } else if shown_as_share { level + (to - 1.0f32) * (level + 1.0f32) } else { to * level }
+    if stat != STAT_WEIGHT { st.current_values[stat] = st.max_values[stat] }
+    host.statuses.insert(who.id, move st)
+}
+
+/// Whether a buff's area reaches `one`: whose side they are on, whether they hunt its wearer, and its own say.
+/// @derived ShooterGameServer.pdb APrimalBuff::Tick (0x00431540), APrimalBuff::ExcludeAoEActor (0x0043d6e0)
+priv fn ArkNativeHost.area_takes(mut host: ArkNativeHost, buff: ObjectId, one: ObjectId, sides: bool) -> bool {
+    let who = host.wearer(buff)
+    if who is .Some(w) { if w == one { return false } }
+    let (team, theirs) = (host.held(buff, "TargetingTeam").as_i32(), host.held(one, "TargetingTeam").as_i32())
+    if sides && host.held_flag(buff, "bAOEApplyOtherBuffIgnoreSameTeam") && theirs == team { return false }
+    if sides && host.held_flag(buff, "bAOEApplyOtherBuffRequireSameTeam") && theirs != team { return false }
+    if host.held_flag(buff, "bAOEOnlyApplyOtherBuffToWildDinos") && theirs > 50_000i32 { return false }
+    let dino = host.is_dino(one)
+    let hunts = dino && who.is_some() && host.held(one, "Target").as_object() == who
+    if host.held_flag(buff, "bAoEOnlyOnDinosTargetingInstigator") && !hunts { return false }
+    if host.held_flag(buff, "bAoEIgnoreDinosTargetingInstigator") && hunts { return false }
+    let only = host.held_classes(buff, "AoEClassesToInclude")
+    if !only.is_empty() { if !host.is_any_of(one, only) { return false } } else if host.is_any_of(one, host.held_classes(buff, "AoEClassesToExclude")) { return false }
+    match host.raise_if(buff, "bUseBPExcludeAoEActor", "BPExcludeAoEActor", [.Object(.Some(one))]) { .Some(no) => !no.as_bool(), .None => true }
+}
+
+/// Whether nothing stands between where the area is sent out from and `one`.
+/// @derived ShooterGameServer.pdb APrimalBuff::Tick (0x00431540) bAoETraceToTargets, ECC_GameTraceChannel11
+priv fn ArkNativeHost.area_sees(host: ArkNativeHost, buff: ObjectId, one: ObjectId) -> bool {
+    if !host.held_flag(buff, "bAoETraceToTargets") { return true }
+    let .Some(scene) = host.physics else { return true }
+    let (here, up) = (host.get_actor_location(buff), host.held(buff, "AoETraceToTargetsStartOffset").as_vector())
+    scene.line_trace_single(Vec3.new(here.x + up.x, here.y + up.y, here.z + up.z), host.get_actor_location(one), []).is_none()
+}
+
+/// What a buff does to everyone near it.
+/// @derived ShooterGameServer.pdb APrimalBuff::Tick (0x00431540) AOEBuffRange, AOEOtherBuffToApply, AoEApplyDamage, CharacterAOEBuffDamage; APrimalBuff::AOEBuffCanAffect (0x00439aa0)
+priv fn ArkNativeHost.spread_buff(mut host: ArkNativeHost, buff: ObjectId) {
+    let range = host.held_num(buff, "AOEBuffRange")
+    if range <= 0.0f32 || host.held_flag(buff, "bDeactivated") || host.held_time(buff, "TimeForNextAOECheck") >= host.world_time { return }
+    let (low, high) = (host.held_num(buff, "AOEBuffIntervalMin"), host.held_num(buff, "AOEBuffIntervalMax"))
+    let wait = host.between(low, high)
+    host.keep(buff, "TimeForNextAOECheck", .Double(host.world_time + wait.to_f64()))
+    let at = host.get_actor_location(buff)
+    let turned = rotate_vector_by_rotator(host.held(buff, "AoEBuffLocOffset").as_vector(), host.get_actor_rotation(buff))
+    let near = host.query_actors_in_radius(Vec3.new(at.x + turned.x, at.y + turned.y, at.z + turned.z), range)
+    let gives = class_arg_name(host.held(buff, "AOEOtherBuffToApply"))
+    let (players, dinos) = (host.held_flag(buff, "bAOEApplyOtherBuffOnPlayers"), host.held_flag(buff, "bAOEApplyOtherBuffOnDinos"))
+    if !gives.is_empty() && !eq_ignore_ascii_case(gives, "None") {
+        let team = host.held(buff, "TargetingTeam").as_i32()
+        for i in 0..near.len() {
+            let one = near[i]
+            if !(players && host.is_player(one)) && !(dinos && host.is_dino(one)) { continue }
+            let theirs = host.held(one, "TargetingTeam").as_i32()
+            // On a server without fighting it reaches nobody else's.
+            if host.is_pve_server() && theirs != team && team >= 50_000i32 && theirs >= 50_000i32 { continue }
+            if !host.held_flag(buff, "bAoEBuffAllowIfAlreadyBuffed") && host.is_any_buff(one, gives) { continue }
+            if host.area_takes(buff, one, true) && host.area_sees(buff, one) { let _ = host.add_buff(gives, one, .None, .None) }
+        }
+    }
+    let harm = host.held_num(buff, "AoEApplyDamage")
+    if harm > 0.0f32 && host.held_num(buff, "AoEApplyDamageInterval").to_f64() < host.world_time - host.held_time(buff, "LastAoEApplyDamageTime") {
+        host.keep(buff, "LastAoEApplyDamageTime", .Double(host.world_time))
+        for i in 0..near.len() {
+            let one = near[i]
+            if host.is_a(one, "PrimalBuff") || !(host.is_a(one, "PrimalCharacter") || host.held_flag(buff, "bAoEApplyDamageAllTargetables")) { continue }
+            if host.area_takes(buff, one, false) && host.area_sees(buff, one) { let _ = host.apply_gameplay_damage(one, harm, .Some(buff)) }
+        }
+    }
+    let (strength, hide) = (host.held_num(buff, "CharacterAOEBuffDamage"), host.held_num(buff, "CharacterAOEBuffResistance"))
+    if strength > 0.0f32 && hide > 0.0f32 {
+        let now: Vec<ObjectId> = []
+        for i in 0..near.len() { if host.is_dino(near[i]) && host.area_takes(buff, near[i], true) { now.push(near[i]) } }
+        if host.held(buff, "BuffedCharacters") is .Array(before) {
+            for i in 0..before.len() {
+                let .Some(one) = before[i].as_object() else { continue }
+                if obj_in_vec(now, one) { continue }
+                host.keep(one, "bIsBuffed", .Bool(false))
+                host.keep(one, "BuffedDamageMult", .Float(1.0f32))
+                host.keep(one, "BuffedResistanceMult", .Float(1.0f32))
+            }
+        }
+        let kept: Vec<Value> = []
+        for i in 0..now.len() {
+            host.keep(now[i], "bIsBuffed", .Bool(true))
+            host.keep(now[i], "BuffedDamageMult", .Float(strength))
+            host.keep(now[i], "BuffedResistanceMult", .Float(hide))
+            kept.push(.Object(.Some(now[i])))
+        }
+        host.keep(buff, "BuffedCharacters", .Array(move kept))
+    }
+}
+
+fn ArkNativeHost.is_any_buff(host: ArkNativeHost, who: ObjectId, class: str) -> bool {
+    let on = host.active_buff_actors(who)
+    for i in 0..on.len() { if host.is_a(on[i], class) { return true } }
+    false
+}
+
+/// Whether a buff that feeds or drains may do so now.
+/// @derived ShooterGameServer.pdb APrimalBuff::Tick (0x00431540) bOnlyAddCharacterValuesUnderwater, APrimalCharacter::ForceAddUnderwaterCharacterStatusValues
+priv fn ArkNativeHost.buff_flows(host: ArkNativeHost, buff: ObjectId, who: ObjectId) -> bool {
+    if !host.held_flag(buff, "bOnlyAddCharacterValuesUnderwater") || host.held_flag(buff, "bIsSubmerged") || host.held_flag(who, "LastCheckedSubmergedFull") { return true }
+    let on = host.active_buff_actors(who)
+    for i in 0..on.len() { if host.held_flag(on[i], "bForceAddUnderwaterCharacterStatusValues") { return true } }
+    false
+}
+
+/// Changes a wearer's value by `by`, as far as its ends, after every buff that has a say in it.
+/// @derived ShooterGameServer.pdb UPrimalCharacterStatusComponent::ModifyCurrentStatusValue (0x0056be90), APrimalCharacter::AdjustStatusValueModification bBPAdjustStatusValueModification
+pub fn ArkNativeHost.change_value(mut host: ArkNativeHost, who: ObjectId, stat: u64, by: f32, by_hand: bool) {
+    if stat >= STAT_COUNT || by == 0.0f32 || host.held_flag(who, "bFreezeStatusValues") { return }
+    if stat == STAT_FOOD && by < 0.0f32 && host.held_flag(who, "bInfiniteFood") { return }
+    let amount = by
+    let on = host.active_buff_actors(who)
+    for i in 0..on.len() {
+        let args: Vec<Value> = [.Byte(stat.to_u8()), .Float(amount), .Class(.None), .Bool(by_hand)]
+        if host.raise_if(on[i], "bBPAdjustStatusValueModification", "BPAdjustStatusValueModification", move args) is .Some(v) { amount = v.as_f32() }
+    }
+    let st = host.take_or_init_status(who)
+    st.current_values[stat] = clamp_f32_safe(st.current_values[stat] + amount, 0.0f32, st.max_values[stat])
+    host.statuses.insert(who.id, move st)
+}
+
+/// One tick of a buff, `dt` seconds after the last.
+/// @derived ShooterGameServer.pdb APrimalBuff::Tick (0x00431540)
+pub fn ArkNativeHost.tick_buff(mut host: ArkNativeHost, buff: ObjectId, dt: f32) {
+    if !host.is_valid_object(buff) { return }
+    // @derived ShooterGameServer.pdb AActor::Tick
+    if host.held_flag(buff, "bAllowReceiveTickEventOnDedicatedServer") || !host.is_dedicated_server { let _ = host.raise(buff, "ReceiveTick", [.Float(dt)]) }
+    if host.held_flag(buff, "bFollowTarget") {
+        match host.held(buff, "Target").as_object() {
+            .Some(t) => if host.is_valid_object(t) { let at = host.get_actor_location(t); host.set_actor_location(buff, at) } else { host.end_buff(buff) }
+            .None => host.end_buff(buff)
+        }
+    }
+    if host.held_flag(buff, "bUseTickingDeactivation") && host.held_time(buff, "TickingDeactivationTime") < host.world_time { host.end_buff(buff) }
+    let who = host.wearer(buff)
+    if host.held_flag(buff, "bDestroyWhenUnpossessed") {
+        let driven = match who { .Some(w) => host.get_controller_of(w).is_some(), .None => false }
+        if !driven { host.lose_buff(buff); return }
+    }
+    host.spread_buff(buff)
+    if !host.held_flag(buff, "bUsesInstigator") { host.tick_buff_script(buff); return }
+    let gone = match who {
+        .None => true
+        .Some(w) => {
+            let dead = host.is_dead(w)
+            (dead && !host.held_flag(buff, "bAllowBuffWhenInstigatorDead"))
+                || (host.held_flag(buff, "bRequireController") && host.get_controller_of(w).is_none() && (!host.is_player(w) || host.held(w, "LastController").as_object().is_none() || dead))
+        }
+    }
+    let .Some(w) = who else { gone = true; host.end_with_wearer(buff); return }
+    if gone { host.end_with_wearer(buff); return }
+    if host.held_flag(buff, "bDeactivated") {
+        if host.held_flag(buff, "bContinueTickingServerAfterDeactivate") { host.tick_buff_script(buff) }
+        return
+    }
+    let here = host.get_actor_location(w)
+    if !host.held_flag(buff, "bFollowTarget") { host.set_actor_location(buff, here) }
+    let under = host.is_under_water(w)
+    if host.held_flag(buff, "bSlowInstigatorFalling") {
+        let mv = host.take_or_init_movement(w)
+        if mv.movement_mode != MOVE_FALLING || under { host.end_buff(buff) }
+        let limit = host.held_num(buff, "MaximumVelocityZForSlowingFall")
+        let (damp, lift) = (host.held_num(buff, "SlowInstigatorFallingDampenZVelocity"), host.held_num(buff, "SlowInstigatorFallingAddZVelocity"))
+        if damp > 0.0f32 && mv.velocity.z < limit { mv.velocity.z = f32_min_val(mv.velocity.z + dt * std.f32.abs(mv.velocity.z) * damp, -100.0f32) }
+        if lift > 0.0f32 && mv.velocity.z < limit { mv.pending_impulse.z += dt * lift }
+        host.movement.insert(w.id, move mv)
+    }
+    let was_under = host.held_flag(buff, "bIsSubmerged")
+    host.keep(buff, "bIsSubmerged", .Bool(under))
+    let wades = under && !host.held_flag(w, "bUnderwaterWalkingToggledOn")
+    let paced: [(str, str, str); 3] = [
+        ("bModifyMaxSpeed", "MaxSpeedModifier", "ExtraMaxSpeedModifier"), ("bModifyMaxAcceleration", "MaxAccelerationModifier", "ExtraMaxAccelerationModifier"),
+        ("bModifyRotationRate", "RotationRateModifier", "ExtraRotationRateModifier"),
+    ]
+    for i in 0..paced.len() {
+        if !host.held_flag(buff, paced[i].0) { continue }
+        let by = host.held_num(buff, if wades { "Submerged${paced[i].1}" } else { "Unsubmerged${paced[i].1}" })
+        host.keep(w, paced[i].2, .Float(by))
+    }
+    if host.held_flag(buff, "bModifyFriction") { host.keep(w, "ExtraFrictionModifier", .Float(host.held_num(buff, "FrictionModifier"))) }
+    host.scale_most(buff, w, false)
+    let xp = host.held_num(buff, "XPtoAdd")
+    if xp > 0.0f32 {
+        let step = f32_min_val(xp, host.held_num(buff, "XPtoAddRate") * dt)
+        host.keep(buff, "XPtoAdd", .Float(xp - step))
+        let st = host.take_or_init_status(w)
+        st.experience_points += step * host.xp_multiplier
+        host.statuses.insert(w.id, move st)
+        xp -= step
+    }
+    if host.held_flag(buff, "bDeactivateAfterAddingXP") && xp <= 0.0f32 { host.end_buff(buff) }
+    if host.held_flag(buff, "bIsDisease") && host.held_flag(host.singleton_game_mode, "bPreventDiseases") { host.end_buff(buff) }
+    let item: Option<ObjectId> = host.held(buff, "InstigatorItem").as_object()
+    if host.held_flag(buff, "bUseInstigatorItem") {
+        let has = match item { .Some(it) => host.is_valid_object(it), .None => false }
+        if !has { host.end_buff(buff) }
+    }
+    if host.held_flag(buff, "bDisableIfCharacterUnderwater") && under { host.end_buff(buff) }
+    if host.held_flag(buff, "bAddCharacterValues") && host.buff_flows(buff, w) {
+        for stat in 0..STAT_COUNT {
+            let rate = host.held_row(buff, "ValuesToAddPerSecond", stat)
+            if rate == 0.0f32 || host.held_flag(buff, "bDeactivated") { continue }
+            let most = host.held_num(buff, "Maximum2DVelocityForStaminaRecovery")
+            if stat == STAT_STAMINA && most != 0.0f32 {
+                let v = host.get_actor_velocity(w)
+                if most <= std.f32.sqrt(v.x * v.x + v.y * v.y) { continue }
+            }
+            if host.raise_if(buff, "bUseBPOverrideValuesToAddPerSecond", "BPOverrideValuesToAddPerSecond", [.Byte(stat.to_u8()), .Float(rate)]) is .Some(v) { rate = v.as_f32() }
+            host.change_value(w, stat, rate * dt, false)
+        }
+    }
+    if was_under != under {
+        let weighs = (host.held_flag(buff, "bOverrideInventoryWeightMultipliers") && host.held_flag(buff, "bOnlyOverrideInventoryWeightMultipliersUnderwater"))
+            || (host.held_flag(buff, "bUseInventoryWeightMultipliers") && host.held_flag(buff, "bOnlyUseInventoryWeightMultipliersUnderwater"))
+        if weighs { host.keep(w, "bForceRefreshWeight", .Bool(true)) }
+    }
+    if host.held_flag(buff, "bDeactivated") { return }
+    let wears = host.held_num(buff, "DepleteInstigatorItemDurabilityPerSecond")
+    if wears != 0.0f32 && host.held_flag(buff, "bUseInstigatorItem") && host.world_time - host.held_time(buff, "LastItemDurabilityDepletionTime") > 1.0 && host.buff_flows(buff, w) {
+        host.keep(buff, "LastItemDurabilityDepletionTime", .Double(host.world_time))
+        if item is .Some(it) { host.keep(it, "ItemDurability", .Float(f32_max_val(host.held_num(it, "ItemDurability") - wears, 0.0f32))) }
+    }
+    host.end_buffs_of(buff, w, "ActivePreventsBuffClasses")
+    host.tick_buff_script(buff)
+}
+
+/// One of a property's fixed rows: `ValuesToAddPerSecond[4]`.
+fn ArkNativeHost.held_row(host: ArkNativeHost, id: ObjectId, prop: str, at: u64) -> f32 {
+    if host.held(id, prop) is .Array(rows) { return if at < rows.len() { rows[at].as_f32() } else { 0.0f32 } }
+    if at == 0u64 { host.held_num(id, prop) } else { host.held_num(id, "$prop[$at]") }
+}
+
+/// @derived ShooterGameServer.pdb APrimalBuff::Tick (0x00431540) InstigatorDie, bTriggeredInstigatorDie
+priv fn ArkNativeHost.end_with_wearer(mut host: ArkNativeHost, buff: ObjectId) {
+    if !host.held_flag(buff, "bTriggeredInstigatorDie") {
+        let _ = host.raise(buff, "InstigatorDie", [])
+        host.keep(buff, "bTriggeredInstigatorDie", .Bool(true))
+    }
+    host.lose_buff(buff)
+}
+
+/// @derived ShooterGameServer.pdb APrimalBuff::Tick (0x00431540) bUseBuffTickServer, NextBuffTickTimeServer
+priv fn ArkNativeHost.tick_buff_script(mut host: ArkNativeHost, buff: ObjectId) {
+    if !host.is_valid_object(buff) || !host.held_flag(buff, "bUseBuffTickServer") || host.held_time(buff, "NextBuffTickTimeServer") >= host.world_time { return }
+    let since = host.world_time - host.held_time(buff, "LastBuffTickTimeServer")
+    let _ = host.raise(buff, "BuffTickServer", [.Float(since.to_f32())])
+    host.plan_buff_tick(buff)
+}
+
+/// Every buff on `who`, then the changes they started.
+/// @derived ShooterGameServer.pdb APrimalCharacter::Tick bBuffTickByInstigator, UPrimalCharacterStatusComponent::TickStatus ApplyStatusValueModifiers
+pub fn ArkNativeHost.tick_buffs_of(mut host: ArkNativeHost, who: ObjectId, dt: f32) {
+    let on = host.active_buff_actors(who)
+    for i in 0..on.len() { host.tick_buff(on[i], dt) }
+    host.apply_status_modifiers(who, dt)
+}
+
+// --- What scripts ask of a buff ---
+
+pub fn has_buff_thunk(lower_name: str) -> bool {
+    match lower_name {
+        "staticaddbuff" | "bpdeactivate" | "deactivate" | "deactivatebuffs" | "bpdeactivated"
+        | "extendbufftime" | "reducebufftime" | "resetbuffstart" | "addbufflifetime" | "updatebufflifetime"
+        | "getremainingtime" | "getdeactivationtime" | "resetserverbufftick" | "getbufftickserverdeltatime"
+        | "immobilize" | "setunderwaterwalkingenabled" => true
+        _ => false
+    }
+}
+
+/// @derived ShooterGameServer.pdb APrimalBuff::exec* natives
+pub fn call_buff_thunk(mut host: ArkNativeHost, target: Option<ObjectId>, lower_name: str, mut args: Vec<Value>) -> Option<Option<Value>> {
+    if !has_buff_thunk(lower_name) { return .None }
+    if lower_name == "staticaddbuff" {
+        let given: Option<ObjectId> = match arg_at(args, 1).as_object() {
+            .Some(who) => host.add_buff(class_arg_name(arg_at(args, 0)), who, arg_at(args, 2).as_object(), arg_at(args, 3).as_object())
+            .None => .None
+        }
+        return .Some(.Some(.Object(given)))
+    }
+    let .Some(id) = target else { return .Some(.None) }
+    match lower_name {
+        "deactivatebuffs" => {
+            let class = class_arg_name(arg_at(args, 0))
+            let (of_item, exact) = (arg_at(args, 1).as_object(), arg_at(args, 2).as_bool())
+            let on = host.active_buff_actors(id)
+            for i in 0..on.len() {
+                // @derived APrimalCharacter::DeactivateBuffs (0x0053d740): with no class, the ones an item gave
+                let fits = if class.is_empty() { of_item.is_some() && host.held(on[i], "InstigatorItem").as_object() == of_item } else if exact { match host.memory.get_class_name(on[i]) { .Some(c) => eq_ignore_ascii_case(c, class), .None => false } } else { host.is_a(on[i], class) }
+                if fits { host.end_buff(on[i]) }
+            }
+            return .Some(.None)
+        }
+        "immobilize" => { host.immobilize(id, arg_at(args, 0).as_bool(), arg_at(args, 1).as_object()); return .Some(.None) }
+        "setunderwaterwalkingenabled" => { host.walk_under_water(id, arg_at(args, 0).as_bool()); return .Some(.None) }
+        _ => {}
+    }
+    // A component is switched off by the same name.
+    if !host.is_a(id, "PrimalBuff") { return .None }
+    .Some(match lower_name {
+        "bpdeactivate" | "deactivate" => { host.end_buff(id); .None }
+        "bpdeactivated" => .None
+        "extendbufftime" => .Some(.Bool(host.extend_buff_time(id, arg_at(args, 0).as_f32())))
+        "reducebufftime" => .Some(.Bool(host.reduce_buff_time(id, arg_at(args, 0).as_f32())))
+        "resetbuffstart" => .Some(.Bool(host.reset_buff_start(id)))
+        "addbufflifetime" => { host.add_buff_lifetime(id, arg_at(args, 0).as_f32()); .None }
+        "updatebufflifetime" => { host.set_buff_lifetime(id, arg_at(args, 0).as_f32(), arg_at(args, 1).as_bool()); .None }
+        "getremainingtime" => .Some(.Float(host.buff_time_left(id)))
+        "getdeactivationtime" => .Some(.Double(host.held_time(id, "TickingDeactivationTime")))
+        "resetserverbufftick" => {
+            if host.held_flag(id, "bUseBuffTickServer") {
+                let own = host.default_object(host.memory.get_class_name(id) ?? "PrimalBuff")
+                let (low, high) = (arg_at(args, 0).as_f32(), arg_at(args, 1).as_f32())
+                host.keep(id, "BuffTickServerMinTime", .Float(if low < 0.0f32 { host.held_num(own, "BuffTickServerMinTime") } else { low }))
+                host.keep(id, "BuffTickServerMaxTime", .Float(if high < 0.0f32 { host.held_num(own, "BuffTickServerMaxTime") } else { high }))
+                host.plan_buff_tick(id)
+            }
+            .None
+        }
+        "getbufftickserverdeltatime" => .Some(.Float(if host.held_flag(id, "bUseBuffTickServer") { (host.world_time - host.held_time(id, "LastBuffTickTimeServer")).to_f32() } else { host.last_delta_seconds }))
+        _ => .None
+    })
+}

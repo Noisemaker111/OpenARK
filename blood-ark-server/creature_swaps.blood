@@ -132,7 +132,7 @@ priv fn ArkServer.swap_target(mut srv: ArkServer, class_name: str) -> Option<u16
 }
 
 /// @derived UE4.5 FPackageName::GetLongPackageAssetName
-priv fn after_last_slash(path: str) -> str {
+fn after_last_slash(path: str) -> str {
     for i in 0u64..path.len() {
         let at = path.len() - i
         if path.byte(at - 1u64) == 47u8 { return path[at..path.len()].clone() }

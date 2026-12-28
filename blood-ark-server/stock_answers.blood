@@ -152,8 +152,9 @@ priv fn answer_like_ark(function: str, q: StockAnswer, kinds: Map<str, u16>) -> 
         a.interval = n[5]
         a.facing_min = n[6]
         a.facing_max = n[7]
-        a.flags = attack_mark(n[9], ATTACK_SKIP_TAMED) | attack_mark(n[10], ATTACK_SKIP_UNTAMED) | attack_mark(n[11], ATTACK_SKIP_TAMED)
-            | attack_mark(n[12], ATTACK_PLAYERS_ONLY) | attack_mark(n[13], ATTACK_PLAYERS_ONLY) | attack_mark(n[14], ATTACK_SKIP_FLYERS)
+        a.flags = attack_mark(n[9], ATTACK_SKIP_TAMED) | attack_mark(n[10], ATTACK_SKIP_UNTAMED) | attack_mark(n[11], ATTACK_WILD_PREY_ONLY)
+            | attack_mark(n[12], ATTACK_PLAYERS_ONLY | ATTACK_SPARES_SLEEPERS) | attack_mark(n[13], ATTACK_PLAYERS_ONLY | ATTACK_SPARES_SLEEPERS) | attack_mark(n[22], ATTACK_SPARES_SLEEPERS) | attack_mark(n[23], ATTACK_SKIP_TAMED)
+            | attack_mark(n[15], ATTACK_NOT_FEMALE) | attack_mark(n[16], ATTACK_NOT_MALE) | attack_mark(n[14], ATTACK_SKIP_FLYERS)
             | attack_mark(n[17], ATTACK_NEEDS_WALKING) | attack_mark(n[18], ATTACK_NEEDS_SWIMMING) | attack_mark(n[19], ATTACK_NOT_SWIMMING) | attack_mark(n[24], ATTACK_CHECKS_FACING)
             | attack_mark(n[20], ATTACK_HOLDS_STILL) | attack_mark(n[21], ATTACK_HOLDS_FALLING)
         let ai = DinoAi.unread()
@@ -165,7 +166,7 @@ priv fn answer_like_ark(function: str, q: StockAnswer, kinds: Map<str, u16>) -> 
         if n[35] != 0.0f32 && (a.flags & ATTACK_SKIP_FLYERS) != 0u32 { ready_in[0u64] = 1.0f32 }
         let how = q.inputs[31]
         let mode = if how == "Swimming" { MODE_SWIMMING } else if how == "Flying" { MODE_FLYING } else if how == "Falling" { MODE_FALLING } else { MODE_WALKING }
-        let picked = choose_attack(ai, ready_in, AttackScene { distance: f32_abs(n[27] - n[28]), mode, facing: n[29], tamed: n[32] != 0.0f32, at_player }, 0.0f32)
+        let picked = choose_attack(ai, ready_in, AttackScene { distance: f32_abs(n[27] - n[28]), mode, facing: if n[27] == 0.0f32 { 0.0f32 } else { n[29] }, tamed: n[32] != 0.0f32, at_player, at_sleeper: target == "Asleep", at_wild: !at_player && n[34] == 0.0f32, female: n[33] != 0.0f32 }, 0.0f32)
         return .Some([if picked.is_some() { 1.0f32 } else { 0.0f32 }])
     }
     .None
