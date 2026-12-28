@@ -82,6 +82,13 @@ STARTS_ZERO = {
 }
 
 
+# Things the program makes once while it starts and keeps for good, each with the function that makes it: by the first question
+# it is there. A place without a name of its own is told from the one before it.
+MADE_ONCE = {
+    "`FTaskGraphImplementation::FAtomicStateBitfield::CountBits'::`2'::Table+0x48": "FTextLocalizationManager::Get",
+}
+
+
 class Unanswered(Exception):
     """ARK's function asked for something this program has no true answer for."""
 
@@ -987,6 +994,10 @@ class Ark:
         # The text library sets up all it keeps when it is first asked, so none of that has start-up code.
         if re.match(r"icu_53::|CReg::|\w+_53\b", self.name_of(e.pc)) and "::`vftable'" not in name:
             self.write(e.address, bytes(8 if rva % 8 == 0 else 4 if rva % 4 == 0 else 1))
+            return
+        if (maker := MADE_ONCE.get(self.name_of(e.address))) in self.by_name:
+            self.write(e.address, bytes(8))
+            self.call(maker)
             return
         if self.name_of(e.address) in STARTS_ZERO and rva % 8 == 0:
             self.write(e.address, bytes(8))
