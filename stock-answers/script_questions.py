@@ -252,6 +252,13 @@ class Follower:
             on = self.t.thing(frame.thing) if not thing else self.said(frame, thing)
             self.steps[-1] += f"!{quoted(self.call)}({on}" + "".join("|" + ("!" if (self.call, k) in ANSWERS else self.said(frame, x)) for k, x in enumerate(x for x in call.subs if not self._about_a_list(x))) + ")"
 
+    def fields(self, struct_path):
+        """The members of a struct, in the order a script lists them."""
+        name = "F" + struct_path.rsplit(".", 1)[-1]
+        if struct_path.startswith("/Script/") and self.a.layouts.known(name):
+            return [k for k in self.a.layouts.of(name)[1] if k != "AlignmentDummy"]
+        return []
+
     def _about_a_list(self, n):
         """What a list function is told of its list's type: the compiler puts it there, not the script."""
         return n.op == S.OBJECT and self.a.kind_of(self.b.named(n.text)) == "UArrayProperty"
@@ -328,6 +335,11 @@ class Follower:
             return f"n{quoted(n.text[1])};"
         if n.op in (S.STRING, S.WIDE):
             return f"s{quoted(n.text)};"
+        if n.op == S.STRUCT:
+            fields = self.fields(n.text)
+            return f"({n.text.rsplit('.', 1)[-1]} " + ",".join(f"{k}={self.said(frame, x)}" for k, x in zip(fields, n.subs)) + ")" if len(fields) == len(n.subs) else QUIET
+        if n.op == S.SKIP_TO:
+            return str(n.number)
         if n.op in (S.VECTOR, S.ROTATION):
             kind, names = ("Vector", "XYZ") if n.op == S.VECTOR else ("Rotator", ("Pitch", "Yaw", "Roll"))
             return f"({kind} " + ",".join(f"{k}=f{struct.pack('>f', v).hex()}" for k, v in zip(names, n.text)) + ")"
@@ -362,6 +374,10 @@ class Asker:
             self.thing, self.kind, self.package = made, native, package
             self.t.names[made] = "self"
             self.standing, self.others = [], {}
+            self.t.names[self.w.world] = "World"
+            for called, at, of in (("GameState", self.w.state, "AShooterGameState"), ("GameMode", self.w.mode, "AShooterGameMode"), ("WorldSettings", self.w.settings, "APrimalWorldSettings")):
+                self.t.names[at] = called
+                self.tell_state(called, at, of)
             self.parts.clear()
             self.furnish("self", made, native, package)
             self.stand("self", made, native, (1200.0, -3400.0, 560.0))
@@ -382,25 +398,37 @@ class Asker:
                 self.ask_script(name)
             except FAULTS as e:
                 self.say("blocked", reason(e))
+        self.forget_defaults()
         self.t.names = before
-        for cls in self.defaults:
-            a.unfill(cls + a.layouts.field("UClass", "ClassDefaultObject")[0], 8)
-        self.defaults.clear()
         a.release(mark)
 
     def _default(self, cls):
         """Makes the default object of a class, when ARK's code first asks for it. It goes with the class now asked about."""
-        a = self.a
+        a, at = self.a, cls + self.a.default_at
         name = a.class_names[cls]
-        # Its own constructor may look at it too: then it is the very object being built, as in the engine.
-        if name.startswith("/"):
-            self.w.cooked.read([name])
-            made = self.w.thing(self.b.native_class(self.w.cooked.native(name)), name)
-        else:
-            made = construct(a, name, before=lambda made: a.set(cls, "UClass", "ClassDefaultObject", made))
-        a.set(cls, "UClass", "ClassDefaultObject", made)
         self.defaults.append(cls)
+        # Its own constructor may look at it too: then it is the very object being built, as in the engine.
+        try:
+            if name.startswith("/"):
+                self.w.cooked.read([name])
+                made = self.w.thing(self.b.native_class(self.w.cooked.native(name)), name)
+            else:
+                made = construct(a, name, before=lambda made: a.set(cls, "UClass", "ClassDefaultObject", made))
+        except BaseException:
+            a.unfill(at, 8)
+            raise
+        a.set(cls, "UClass", "ClassDefaultObject", made)
         self.t.names[made] = "default " + name
+
+    def forget_defaults(self, since=0):
+        """Takes back the default objects made after the first `since`, and says whose they were."""
+        made = self.defaults[since:]
+        for cls in made:
+            if self.t.filled(cls + self.a.default_at, 8):
+                self.t.names.pop(self.a.u64(cls + self.a.default_at), None)
+                self.a.unfill(cls + self.a.default_at, 8)
+        del self.defaults[since:]
+        return made
 
     def furnish(self, name, at, kind, package):
         """What the engine gives an object when it comes into the world: the parts its Blueprint lists, and for each part
@@ -679,7 +707,7 @@ class Asker:
         """One run: `(why it stopped, statements reached, steps, what came back)`, and everything as it was before."""
         a, f = self.a, self.f
         function = self.b.named(start)
-        mark, noted = a.mark(), [len(n) for n in a.notes]
+        mark, noted, known = a.mark(), [len(n) for n in a.notes], len(self.defaults)
         a.journal, a.began = {}, a.top
         f.fresh()
         try:
@@ -710,7 +738,15 @@ class Asker:
         finally:
             journal = a.journal
             a.journal = {} if journal is None else journal
+            # A default object made on the way went into this run's own memory: from here on it is there for every run.
+            made = self.forget_defaults(known)
             a._start_over(mark, [], noted)
+            for cls in made:
+                if not self.t.filled(cls + a.default_at, 8):
+                    try:
+                        self._default(cls)
+                    except FAULTS:
+                        self.forget_defaults(len(self.defaults) - 1)
 
 
 def reason(e):

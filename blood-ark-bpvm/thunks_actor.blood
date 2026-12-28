@@ -739,27 +739,18 @@ pub fn call_actor_thunk(
         | "bpdrawtextcentered" | "setdrawcolor" | "montage_stop" => .None
         "getmaterial" => .Some(.Object(match target { .Some(id) => host.material_at(id, arg_at(args, 0).as_i32()), .None => .None }))
         "getbasematerial" => .Some(.Object(target))
-        "getaniminstance" => {
-            let anim: Option<ObjectId> = match target {
-                .Some(id) => match host_get_prop_opt(host, id, "__AnimInstance") {
-                    .Some(pv) => match pv.as_object() {
-                        .Some(existing) => .Some(existing)
-                        .None => {
-                            let inst = host.spawn_actor_at("AnimInstance", Vec3.zero(), .Some(id))
-                            host_set_prop_quiet(mut host, id, "__AnimInstance", .Object(.Some(inst)))
-                            .Some(inst)
-                        }
-                    }
-                    .None => {
-                        let inst = host.spawn_actor_at("AnimInstance", Vec3.zero(), .Some(id))
-                        host_set_prop_quiet(mut host, id, "__AnimInstance", .Object(.Some(inst)))
-                        .Some(inst)
-                    }
+        // Its own where the part tells of one, and otherwise one made when first asked for.
+        "getaniminstance" => .Some(.Object(match target {
+            .Some(id) => match host.held(id, "AnimScriptInstance") {
+                .Object(own) => own
+                _ => {
+                    let made = host.spawn_actor_at("AnimInstance", Vec3.zero(), .Some(id))
+                    host_set_prop_quiet(mut host, id, "AnimScriptInstance", .Object(.Some(made)))
+                    .Some(made)
                 }
-                .None => .None
             }
-            .Some(.Object(anim))
-        }
+            .None => .None
+        }))
         "getowningactor" | "getowningcomponent" | "getparent" => {
             .Some(.Object(match target { .Some(id) => host.get_owner(id), .None => .None }))
         }

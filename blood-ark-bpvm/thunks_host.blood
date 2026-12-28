@@ -1136,7 +1136,7 @@ pub fn ArkNativeHost.get_actor_location(host: ArkNativeHost, id: ObjectId) -> Ve
     if prop_res is .Ok(v) {
         if !(v is .None) { return v.as_vector() }
     }
-    Vec3.zero()
+    host.get_actor_transform(id).translation
 }
 
 pub fn ArkNativeHost.set_actor_location(mut host: ArkNativeHost, id: ObjectId, loc: Vec3) {
@@ -1157,7 +1157,7 @@ pub fn ArkNativeHost.get_actor_rotation(host: ArkNativeHost, id: ObjectId) -> Ro
     if host.transforms.get_view(id.id) is .Some(tf) {
         return quat_to_rotator(tf.rotation)
     }
-    Rotator.zero()
+    quat_to_rotator(host.get_actor_transform(id).rotation)
 }
 
 pub fn ArkNativeHost.set_actor_rotation(mut host: ArkNativeHost, id: ObjectId, rot: Rotator) {
@@ -1176,7 +1176,12 @@ pub fn ArkNativeHost.set_actor_rotation(mut host: ArkNativeHost, id: ObjectId, r
 }
 
 pub fn ArkNativeHost.get_actor_transform(host: ArkNativeHost, id: ObjectId) -> Transform {
-    host.transforms.lookup(id.id) ?? Transform.identity()
+    if host.transforms.lookup(id.id) is .Some(at) { return at }
+    // A part nothing placed stands where the one it is part of does.
+    if host.memory.get_class_name(id) is .Some(class) {
+        if ascii_lower(class).contains("component") { if host.owners.lookup(id.id) is .Some(of) { if host.transforms.lookup(of.id) is .Some(at) { return at } } }
+    }
+    Transform.identity()
 }
 
 pub fn ArkNativeHost.set_actor_transform(mut host: ArkNativeHost, id: ObjectId, tf: Transform) {

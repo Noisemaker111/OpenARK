@@ -671,9 +671,9 @@ pub fn call_math_ext_thunk(
         }
 
         // --- Vector / Rotator / Transform extensions ---
-        "getforwardvector" => .Some(.Vector(rotator_axes(arg_at(args, 0).as_rotator()).0))
-        "getrightvector" => .Some(.Vector(rotator_axes(arg_at(args, 0).as_rotator()).1))
-        "getupvector" => .Some(.Vector(rotator_axes(arg_at(args, 0).as_rotator()).2))
+        "getforwardvector" => .Some(.Vector(if args.is_empty() { match target { .Some(id) => host.get_actor_transform(id).transform_direction(Vec3.new(1.0f32, 0.0f32, 0.0f32)), .None => Vec3.zero() } } else { rotator_axes(arg_at(args, 0).as_rotator()).0 }))
+        "getrightvector" => .Some(.Vector(if args.is_empty() { match target { .Some(id) => host.get_actor_transform(id).transform_direction(Vec3.new(0.0f32, 1.0f32, 0.0f32)), .None => Vec3.zero() } } else { rotator_axes(arg_at(args, 0).as_rotator()).1 }))
+        "getupvector" => .Some(.Vector(if args.is_empty() { match target { .Some(id) => host.get_actor_transform(id).transform_direction(Vec3.new(0.0f32, 0.0f32, 1.0f32)), .None => Vec3.zero() } } else { rotator_axes(arg_at(args, 0).as_rotator()).2 }))
         "getaxes" => {
             let (x, y, z) = rotator_axes(arg_at(args, 0).as_rotator())
             if args.len() > 1 { args[1] = .Vector(x) }

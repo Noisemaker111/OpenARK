@@ -114,6 +114,11 @@ fn told_in(s: str) -> Told {
 /// The objects of one question by the names both sides use.
 struct Cast { ids: Map<str, ObjectId>, names: Map<u64, str> }
 
+fn Cast.known(mut c: Cast, name: str, id: ObjectId) {
+    c.ids.insert(name.clone(), id)
+    c.names.insert(id.id, name.clone())
+}
+
 priv fn last_part(path: str) -> str {
     let s = ascii_lower(short_object_name(path))
     if s.ends_with("_c") { s[0u64..s.len() - 2u64].clone() } else { s }
@@ -142,8 +147,7 @@ fn Cast.value(mut c: Cast, mut host: ArkNativeHost, t: Told) -> Value {
             let path = if s.starts_with("asset ") { s[6u64..s.len()].clone() } else if s.starts_with("default ") { "Default__${class_text(s[8u64..s.len()].clone())}" } else { s.clone() }
             let id = host.memory.resolve_object(path) ?? host.memory.spawn_object(path, "Object")
             // The same thing every time it is named, also when it is spoken of before it is described.
-            c.ids.insert(s.clone(), id)
-            c.names.insert(id.id, s.clone())
+            c.known(s, id)
             .Object(.Some(id))
         }
         .Items(list) => {
@@ -325,8 +329,11 @@ struct AskedClass {
     start: Vec<ObjectInstance>
     /// Where each actor stands.
     places: Map<u64, Transform>
+    owners: Map<u64, ObjectId>
     loaded: str
     files: Set<str>
+    /// The first thing ARK's side could not show.
+    hidden: str
 }
 
 priv fn cells(line: str) -> Vec<str> { line.split("\t") }
@@ -368,6 +375,8 @@ fn AskedClass.fresh(mut k: AskedClass) {
     }
     let there = k.places.keys_view()
     for i in 0..there.len() { if k.places.lookup(there[i]) is .Some(at) { k.host.transforms.insert(there[i], at) } }
+    let had = k.owners.keys_view()
+    for i in 0..had.len() { if k.owners.lookup(had[i]) is .Some(by) { k.host.owners.insert(had[i], by) } }
 }
 
 /// Keeps the objects as they are now, to start every run from.
@@ -389,8 +398,7 @@ fn AskedClass.object(mut k: AskedClass, name: str, class: str) {
         }
         return
     }
-    k.cast.ids.insert(name.clone(), id)
-    k.cast.names.insert(id.id, name.clone())
+    k.cast.known(name, id)
 }
 
 /// One run: what differs first, or what stopped ours; `unseen` counts what ARK's side could not show.
@@ -434,7 +442,7 @@ fn AskedClass.run(mut k: AskedClass, asked: Vec<str>, did: Vec<str>, gave: Vec<s
                 let v = if name == "return" { r.return_value.clone() } else { out_named(r.out_params, unquoted(name)) }
                 match k.cast.same(k.host, t, v) {
                     .No => return .Some(("differs", "what it gives back", "$name: ARK ${gave[i][at + 1u64..gave[i].len()]}, ours ${k.cast.shown(k.host, v)}"))
-                    .Unseen => { unseen += 1u64 }
+                    .Unseen => { unseen += 1u64; k.hide("gives back ${gave[i]}") }
                     .Yes => {}
                 }
             }
@@ -450,7 +458,7 @@ priv fn out_named(outs: Map<str, Value>, name: str) -> Value {
 }
 
 /// Both lists of steps side by side: what differs first, as (`short` or `differs`, the native function there, both answers).
-fn AskedClass.compare(k: AskedClass, did: Vec<str>, ours: Vec<WatchedStep>, mut unseen: u64) -> Option<(str, str, str)> {
+fn AskedClass.compare(mut k: AskedClass, did: Vec<str>, ours: Vec<WatchedStep>, mut unseen: u64) -> Option<(str, str, str)> {
     let inside = Vec.new<str>()
     let last = "the first step"
     for i in 1..did.len() {
@@ -480,7 +488,8 @@ fn AskedClass.compare(k: AskedClass, did: Vec<str>, ours: Vec<WatchedStep>, mut 
             let name = unquoted(native_in(parts[p]))
             while next < o.calls.len() && !eq_ignore_ascii_case(o.calls[next].name, name) { next += 1u64 }
             // Our quick path for sums writes no call down: what the sum gives is compared right below.
-            if next >= o.calls.len() { next = 0u64; if !seen { unseen += 1u64 }; continue }
+            if next >= o.calls.len() && !on_a_library(parts[p]) && !never_called(parts[p]) { return .Some(("differs", name.clone(), "$where:${o.at}: ours does not call it on ${called_on(parts[p])}")) }
+            if next >= o.calls.len() { next = 0u64; if !seen { unseen += 1u64; k.hide("$where:${o.at} $name") }; continue }
             let bar = parts[p].find("|") catch { NotFound => { next += 1u64; continue } }
             let inner: str = parts[p][bar + 1u64..parts[p].len() - 1u64].clone()
             let told = inner.split("|")
@@ -489,7 +498,7 @@ fn AskedClass.compare(k: AskedClass, did: Vec<str>, ours: Vec<WatchedStep>, mut 
                 if a >= o.calls[next].args.len() || told[a] == "!" { continue }
                 match k.cast.same(k.host, told_in(told[a]), o.calls[next].args[a]) {
                     .No => return .Some(("differs", "handed to $name", "$where:${o.at} argument ${a + 1u64}: ARK ${told[a]}, ours ${k.cast.shown(k.host, o.calls[next].args[a])}"))
-                    .Unseen => { if !seen { unseen += 1u64 } }
+                    .Unseen => { if !seen { unseen += 1u64; k.hide("$where:${o.at} $name argument ${a + 1u64}: ${told[a]}") } }
                     .Yes => {}
                 }
             }
@@ -499,12 +508,30 @@ fn AskedClass.compare(k: AskedClass, did: Vec<str>, ours: Vec<WatchedStep>, mut 
             let text = parts[0][eq + 1u64..parts[0].len()].clone()
             match k.cast.same(k.host, told_in(text), o.left ?? .None) {
                 .No => return .Some(("differs", last, "$where:${o.at}: ARK $text, ours ${k.cast.shown(k.host, o.left ?? .None)}"))
-                .Unseen => { unseen += 1u64 }
+                .Unseen => { unseen += 1u64; k.hide("$where:${o.at} $last: $text") }
                 .Yes => {}
             }
         }
     }
     .None
+}
+
+fn AskedClass.hide(mut k: AskedClass, what: str) { if k.hidden.is_empty() { k.hidden = what.clone() } }
+
+/// What a call is made on, as ARK's side tells it.
+priv fn called_on(part: str) -> str {
+    let from = part.find("(") catch { NotFound => return "" }
+    let rest: str = part[from + 1u64..part.len()].clone()
+    let to = rest.find("|") catch { NotFound => if rest.is_empty() { 0u64 } else { rest.len() - 1u64 } }
+    rest[0u64..to].clone()
+}
+
+priv fn on_a_library(part: str) -> bool { called_on(part).starts_with("@default ") }
+
+/// Whether ARK's own interpreter ran the call at all: it does not on nothing, and what is not seen is not known.
+priv fn never_called(part: str) -> bool {
+    let on = called_on(part)
+    on == "-" || on == "@;" || on == "?" || on.is_empty()
 }
 
 priv fn native_in(part: str) -> str {
@@ -536,7 +563,7 @@ priv fn step_text(o: WatchedStep) -> str {
 pub fn compare_scripts(content: str, questions: str) -> Vec<str> needs { std.sys.Fs } fails { std.sys.IoError, std.Malformed } {
     let out = Vec.new<str>()
     let lines = std.sys.Fs.read_text(questions)?.split("\n")
-    let k = AskedClass { package: "", chain: [], host: ArkNativeHost.new(), cast: Cast { ids: Map.new(), names: Map.new() }, start: [], places: Map.new(), loaded: "", files: Set.new() }
+    let k = AskedClass { package: "", chain: [], host: ArkNativeHost.new(), cast: Cast { ids: Map.new(), names: Map.new() }, start: [], places: Map.new(), owners: Map.new(), loaded: "", files: Set.new(), hidden: "" }
     let script = ""
     let v = Verdict { state: "", asked: 0u64, need: 0u64, runs: 0u64, why: "", more: "", closed: "" }
     let unseen = 0u64
@@ -547,10 +574,15 @@ pub fn compare_scripts(content: str, questions: str) -> Vec<str> needs { std.sys
         let c = cells(lines[i])
         match c[0] {
             "package" => {
-                if !script.is_empty() { out.push(v.line(k.package, script, unseen)); script = "" }
+                if !script.is_empty() { out.push(v.line(k.package, script, unseen, k.hidden)); script = "" }
                 k.package = c[1].clone()
                 k.chain = c[3].split("|")
                 k.cast = Cast { ids: Map.new(), names: Map.new() }
+                k.cast.known("World", k.host.singleton_world)
+                k.cast.known("GameState", k.host.singleton_game_state)
+                k.cast.known("GameMode", k.host.singleton_game_mode)
+                k.cast.known("WorldSettings", k.host.singleton_world_settings)
+                k.owners = Map.new()
                 k.places = Map.new()
                 k.start.clear()
                 k.loaded = ""
@@ -558,11 +590,12 @@ pub fn compare_scripts(content: str, questions: str) -> Vec<str> needs { std.sys
                 dirty = true
             }
             "script" => {
-                if !script.is_empty() { out.push(v.line(k.package, script, unseen)) }
+                if !script.is_empty() { out.push(v.line(k.package, script, unseen, k.hidden)) }
                 script = c[1].clone()
                 v = Verdict { state: "", asked: 0u64, need: 0u64, runs: 0u64, why: k.loaded.clone(), more: "", closed: "" }
                 if !k.loaded.is_empty() { v.state = "differs" }
                 unseen = 0u64
+                k.hidden = ""
             }
             "object" => {
                 // What the last run changed is no start for the next.
@@ -577,6 +610,7 @@ pub fn compare_scripts(content: str, questions: str) -> Vec<str> needs { std.sys
             "set" => {
                 if k.cast.ids.lookup(c[1]) is .Some(id) {
                     let value = k.cast.value(mut k.host, told_in(c[3]))
+                    if c[2] == "CachedOwner" || c[2] == "Owner" { if value is .Object(.Some(by)) { k.owners.insert(id.id, by) } }
                     if c[2] == "ComponentToWorld" && value is .Transform(at) { k.places.insert(id.id, at) }
                     let _ = k.host.memory.try_set_property(id, c[2], move value)
                     dirty = true
@@ -601,17 +635,17 @@ pub fn compare_scripts(content: str, questions: str) -> Vec<str> needs { std.sys
             _ => {}
         }
     }
-    if !script.is_empty() { out.push(v.line(k.package, script, unseen)) }
+    if !script.is_empty() { out.push(v.line(k.package, script, unseen, k.hidden)) }
     out
 }
 
 priv fn place_of(s: str) -> f32 { (std.num.parse_f64(s) catch { std.Malformed { .. } => 0.0 }).to_f32() }
 
-fn Verdict.line(v: Verdict, package: str, script: str, unseen: u64) -> str {
+fn Verdict.line(v: Verdict, package: str, script: str, unseen: u64, hidden: str) -> str {
     let whole = v.need > 0u64 && v.asked == v.need
     let state = if !v.state.is_empty() { v.state.clone() } else if v.asked == 0u64 { "unasked" } else if whole && unseen == 0u64 { "exact" } else { "partly" }
     let why = if !v.why.is_empty() || state != "partly" { v.why.clone() } else if whole { "$unseen values ARK's side could not show" } else if v.closed.is_empty() { "no input reaches the rest" } else { v.closed.clone() }
-    "$package\t$script\t$state\t${v.asked}\t${v.need}\t${v.runs}\t$why\t${v.more}"
+    "$package\t$script\t$state\t${v.asked}\t${v.need}\t${v.runs}\t$why\t${if state == "partly" && whole { hidden.clone() } else { v.more.clone() }}"
 }
 
 /// How many scripts came to each state, and what holds the most of the others: the largest groups first, each by what it
