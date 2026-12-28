@@ -34,6 +34,8 @@ pub struct GpuSea {
     /// `water_n`, its noise, the flow map, both foams and the shore's soft edge.
     pub textures: Vec<u64>
     pub white_volume: u64
+    /// The empty cube stock reflects where no capture reaches.
+    pub no_capture: u64
     pub wrap: u64
     pub clamp: u64
     pub near: u64
@@ -49,7 +51,7 @@ pub fn gpu_sea_empty() -> GpuSea {
     GpuSea {
         pipe: 0u64, ps_bgl: 0u64, vs_bgl: 0u64, vs_bg: 0u64, ps_bg: 0u64, copy_pipe: 0u64, copy_bgl: 0u64, copy_bg: 0u64,
         copy_tex: 0u64, copy_view: 0u64, vs_cb: 0u64, ps_cb: 0u64, water_cb: 0u64, fixed_cbs: Vec.new<u64>(), material_bytes: 0u64,
-        vbo: 0u64, ibo: 0u64, indices: 0u32, textures: Vec.new<u64>(), white_volume: 0u64,
+        vbo: 0u64, ibo: 0u64, indices: 0u32, textures: Vec.new<u64>(), white_volume: 0u64, no_capture: 0u64,
         wrap: 0u64, clamp: 0u64, near: 0u64, height: 0.0f32, center: (0.0f32, 0.0f32), bound: Vec.new<u64>(),
     }
 }
@@ -331,6 +333,8 @@ priv fn sea_build(mut st: GpuSea, root: str, pvs_h: [u64]) -> str needs { std.sy
     let texel: [u8; 4] = [255u8, 255u8, 255u8, 255u8]
     let _ = WgpuFfi.write_texture(volume, 0u32, 0u32, 0u32, 0u32, 1u32, 1u32, 1u32, 4u32, 1u32, texel)
     st.white_volume = WgpuFfi.create_view(volume, WGPU_FMT_RGBA8_UNORM, WGPU_VDIM_3D, 0u32, 1u32, 0u32, 1u32, WGPU_ASPECT_ALL)
+    let empty = WgpuFfi.create_texture(1u32, 1u32, 6u32, 1u32, WGPU_DIM_2D, WGPU_FMT_RGBA16_FLOAT, WGPU_TEX_BINDING, 0u32)
+    st.no_capture = WgpuFfi.create_view(empty, WGPU_FMT_RGBA16_FLOAT, WGPU_VDIM_CUBE_ARRAY, 0u32, 1u32, 0u32, 6u32, WGPU_ASPECT_ALL)
     st.wrap = WgpuFfi.create_sampler(WGPU_ADDR_REPEAT, WGPU_ADDR_REPEAT, WGPU_ADDR_REPEAT, WGPU_FILTER_LINEAR, WGPU_FILTER_LINEAR, WGPU_FILTER_LINEAR, 1u32, 0u32)
     st.clamp = WgpuFfi.create_sampler(WGPU_ADDR_CLAMP, WGPU_ADDR_CLAMP, WGPU_ADDR_CLAMP, WGPU_FILTER_LINEAR, WGPU_FILTER_LINEAR, WGPU_FILTER_LINEAR, 1u32, 0u32)
     st.near = WgpuFfi.create_sampler(WGPU_ADDR_CLAMP, WGPU_ADDR_CLAMP, WGPU_ADDR_CLAMP, WGPU_FILTER_NEAREST, WGPU_FILTER_NEAREST, WGPU_FILTER_NEAREST, 1u32, 0u32)
@@ -354,19 +358,36 @@ pub fn gpu_sea_from_above(st: GpuSea, eye_y_m: f32, origin_z: f32) -> bool {
     st.pipe != 0u64 && eye_y_m * 100.0f32 + origin_z > st.height
 }
 
-/// The capture nearest the plane's middle, whose cubemap it reflects: its brightness and its cube.
-/// @derived FScene::FindClosestReflectionCapture (ShooterGame.pdb)
-priv fn sea_capture(records: [f32], x: f32, y: f32, z: f32) -> (f32, i32) {
-    let best = -1.0f32
-    let out = (0.0f32, 0i32)
-    let i = 0u64
-    while i + 24u64 <= records.len() {
-        let dx = records[i] - x; let dy = records[i + 1u64] - y; let dz = records[i + 2u64] - z
-        let far = dx * dx + dy * dy + dz * dz
-        if best < 0.0f32 || far < best { best = far; out = (records[i + 4u64], records[i + 5u64].to_i32()) }
-        i += 24u64
+/// The capture a translucent mesh reflects: of those whose influence reaches the mesh's middle, the
+/// nearest sphere, or else the nearest box around it. Its brightness and its cube, or none.
+/// @derived FScene::FindClosestReflectionCapture, FDeferredShadingSceneRenderer::InitViews (ShooterGame.pdb)
+pub fn sea_capture(records: [f32], x: f32, y: f32, z: f32) -> Option<(f32, i32)> {
+    for want in 0u64..2u64 {
+        let best = -1.0f32
+        let out = (0.0f32, 0i32)
+        let i = 0u64
+        while i + 24u64 <= records.len() {
+            let c = records[i..i + 24u64]
+            i += 24u64
+            if (c[6u64] > 0.5f32) != (want == 1u64) { continue }
+            let dx = x - c[0u64]; let dy = y - c[1u64]; let dz = z - c[2u64]
+            let far = dx * dx + dy * dy + dz * dz
+            if std.f32.sqrt(far) > c[3u64] || (best >= 0.0f32 && far >= best) { continue }
+            if want == 1u64 {
+                let inside = true
+                for a in 0u64..3u64 {
+                    let k = 12u64 + a * 4u64
+                    let at = (dx * c[k] + dy * c[k + 1u64] + dz * c[k + 2u64]) / c[8u64 + a]
+                    if at < -1.0f32 || at > 1.0f32 { inside = false }
+                }
+                if !inside { continue }
+            }
+            best = far
+            out = (c[4u64], c[5u64].to_i32())
+        }
+        if best >= 0.0f32 { return .Some(out) }
     }
-    out
+    .None
 }
 
 /// The frame's constants. `uf` is the renderer's uniform block, `pp` its packed post settings.
@@ -391,7 +412,8 @@ priv fn sea_update(st: GpuSea, env: GpuReflEnv, uf: [f32], pp: [f32], sky_bright
     // A sky light, and none of the blend stock uses while one is captured.
     p[33u64] = 1.0f32
     let (x, y) = st.center
-    let (brightness, cube) = sea_capture(env.records.view_of(), x, y, st.height)
+    // Without a capture stock binds an empty cube at full brightness: the sky light shows through it.
+    let (brightness, cube) = sea_capture(env.records.view_of(), x, y, st.height) ?? (1.0f32, 0i32)
     p[52u64] = std.f32.from_bits(cube.to_u32())
     p[53u64] = brightness
     let _ = wgpu_write_f32s(st.ps_cb, p.view_of())
@@ -437,10 +459,13 @@ priv fn sea_bind(mut st: GpuSea, env: GpuReflEnv, t: GpuTargets, loss: u64, scat
     wgpu_bg_push_buf(mut b, 4u32, st.water_cb, 0u64, 4u64 * 16u64)
     wgpu_bg_push_buf(mut b, 5u32, st.fixed_cbs[2u64], 0u64, st.material_bytes)
     for i in 0u32..14u32 { wgpu_bg_push_samp(mut b, 16u32 + i, if i < 3u32 { st.wrap } else if i == 4u32 { st.near } else { st.clamp }) }
+    let (x, y) = st.center
+    let found = sea_capture(env.records.view_of(), x, y, st.height).is_some()
     let views: [u64; 18] = [
         st.textures[0u64], st.textures[1u64], st.textures[2u64], scatter, st.textures[3u64], st.textures[4u64], loss, st.textures[5u64],
         t.gbuf_depth_view, st.copy_view, env.cube_views[0u64], env.cube_views[1u64],
-        st.white_volume, st.white_volume, st.white_volume, st.white_volume, env.cube_views[2u64], env.cube_views[3u64],
+        st.white_volume, st.white_volume, st.white_volume, st.white_volume,
+        if found { env.cube_views[2u64] } else { st.no_capture }, if found { env.cube_views[3u64] } else { st.no_capture },
     ]
     for i in 0u64..18u64 { wgpu_bg_push_view(mut b, 32u32 + i.to_u32(), views[i]) }
     st.ps_bg = WgpuFfi.create_bg(st.ps_bgl, b.view_of())
