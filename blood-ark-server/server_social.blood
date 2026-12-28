@@ -32,7 +32,7 @@ pub fn ArkServer.broadcast_server_chat(mut srv: ArkServer, msg: str, is_broadcas
 }
 
 /// Routes a player's `ServerSendChatMessage` across Global, Tribe-only, or Local radius recipients.
-pub fn ArkServer.handle_player_chat(mut srv: ArkServer, sender_pi: u64, msg: str, send_mode: u8) -> u64 {
+pub fn ArkServer.handle_player_chat(mut srv: ArkServer, sender_pi: u64, msg: str, send_mode: u8) -> u64 needs { std.sys.Fs } {
     if sender_pi >= srv.peers.len() { return 0u64 }
     let .Some(sender_ai) = srv.peers[sender_pi].player_actor_idx else { return 0u64 }
     if sender_ai >= srv.actors.len() || sender_ai >= srv.gameplay.len() { return 0u64 }
@@ -74,6 +74,7 @@ pub fn ArkServer.handle_player_chat(mut srv: ArkServer, sender_pi: u64, msg: str
         let rpos = Vec3.new(srv.actors.px[rai], srv.actors.py[rai], srv.actors.pz[rai])
         let rtribe = srv.gameplay.targeting_team[rai]
         if should_deliver_chat(send_mode, sender_pos, sender_tribe_id, rpos, rtribe) {
+            payload.sender_icon = srv.chat_badge(sender_pi, rpi)
             let args = encode_client_chat_message_args(payload)
             if srv.send_pc_rpc(rpi, "ClientChatMessage", args) {
                 delivered += 1u64

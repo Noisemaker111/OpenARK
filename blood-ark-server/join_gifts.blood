@@ -120,7 +120,7 @@ priv fn ArkServer.unlocked_by(mut srv: ArkServer, move package: str) -> str need
 }
 
 /// @derived ShooterGameServer.pdb FPrimalPersistentCharacterStatsStruct::EmoteUnlocks
-priv fn ArkServer.emotes_of(srv: ArkServer, pi: u64) -> Vec<str> {
+fn ArkServer.emotes_of(srv: ArkServer, pi: u64) -> Vec<str> {
     let out = Vec.new<str>()
     if srv.layout_ps.get_by_name(srv.peers[pi].ps_channel.rep_state.values, "MyPlayerDataStruct_1") is .Some(.Array { items }) {
         for i in 0..items.len() { if items[i] is .Name { v: .Dynamic { text, .. } } { out.push(text.clone()) } }
@@ -130,7 +130,7 @@ priv fn ArkServer.emotes_of(srv: ArkServer, pi: u64) -> Vec<str> {
 
 /// Tells the player which emotes and hair styles they have.
 /// @derived ShooterGameServer.pdb UPrimalPlayerData::GiveInitialItems (0x00874130) MyPlayerDataStruct = MyData, ForceNetUpdate
-priv fn ArkServer.send_emotes(mut srv: ArkServer, pi: u64, emotes: Vec<str>) {
+fn ArkServer.send_emotes(mut srv: ArkServer, pi: u64, emotes: Vec<str>) {
     let arr = Vec.with_capacity<RepPropValue>(emotes.len())
     for i in 0..emotes.len() { arr.push(.Name { v: .Dynamic { text: emotes[i].clone(), number: 0i32 } }) }
     let vals = srv.peers[pi].ps_channel.rep_state.values.clone()

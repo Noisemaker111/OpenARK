@@ -131,6 +131,7 @@ pub struct ArkServer {
     pub landing: Set<u64>
     pub turrets: GunnerSeats
     pub held: HeldItems
+    pub player_calls: PlayerCallState
     pub departed: Set<u64>
     pub bosses: BossWorld
     /// Survivors that keep creatures awake, each with the tick it was last played.
@@ -447,6 +448,7 @@ pub fn ArkServer.new(
         landing: Set.new<u64>(),
         turrets: GunnerSeats.new(),
         held: HeldItems.new(),
+        player_calls: PlayerCallState.new(),
         bosses: BossWorld.empty(),
         last_played: Vec.new<(u64, u64)>(),
         widest_stasis: 0.0f32,
