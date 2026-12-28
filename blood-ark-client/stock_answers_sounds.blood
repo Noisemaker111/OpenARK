@@ -155,6 +155,9 @@ fn sounds_like_ark(function: str, n: Vec<f32>) -> Option<Vec<f32>> {
     if function == "FVorbisAudioInfo::ExpandFile" { return .Some(recording_like_ark(n)) }
     if function == "FAudioDevice::Update" { return .Some(player_like_ark(n)) }
     for i in 0..SOUND_CALLS.len() { if SOUND_CALLS[i] == function { return .Some(calls_like_ark(n)) } }
+    if function == "FAudioDevice::SetListener" || function == "UWorld::GetAudioSettings" || function == "FAudioEffectsManager::SetReverbSettings" || function == "FAudioDevice::ActivateReverbEffect" || function == "FAudioDevice::DeactivateReverbEffect" {
+        return .Some(rooms_like_ark(n))
+    }
     if function != "FActiveSound::UpdateWaveInstances" { return .None }
     .Some(cue_like_ark(n, .None))
 }
@@ -487,6 +490,77 @@ priv fn AskedSound.call(mut a: AskedSound, mut p: SoundPlayer, cues: Vec<SoundCu
             p.let_go(id)
             held[n] = .None
         }
+}
+
+/// Somebody walks through the rooms of a map while scripts switch echoes: after each frame the room, what is left of three
+/// sounds, and what the sound card is told. The same as `rooms` of `client-answers/room_questions.py`.
+priv fn rooms_like_ark(n: Vec<f32>) -> Vec<f32> {
+    let a = AskedSound { n: n.clone() }
+    let r = SoundRooms {}
+    for _ in 0u64..4u64 {
+        let e = SoundEcho { density: a.one(), diffusion: a.one(), gain: a.one(), gain_high: a.one(), decay_s: a.one(), decay_high: a.one() }
+        e.reflections = a.one()
+        e.reflections_after_s = a.one()
+        e.late = a.one()
+        e.late_after_s = a.one()
+        e.rolloff = a.one()
+        r.echoes.push(e)
+    }
+    r.outside = a.room()
+    for _ in 0u64..4u64 {
+        let (rank, enabled) = (a.one(), a.yes())
+        let one = a.room()
+        one.rank = rank
+        one.enabled = enabled
+        r.rooms.push(one)
+    }
+    let near = SoundFalloff {}
+    let sounds = [PlayingSound { falloff: .Some(near) }, PlayingSound {}, PlayingSound { falloff: .Some(near) }]
+    let out: Vec<f32> = []
+    let frame = 0u64
+    while a.at < a.n.len() {
+        let time = 10.0f64 + a.one().to_f64()
+        let bits = a.one().to_u32()
+        let inside: Vec<u64> = []
+        for k in 0u64..4u64 { if (bits >> k.to_u32()) & 1u32 == 1u32 { inside.push(k) } }
+        let event = a.count()
+        if event == 1u64 {
+            let (slot, echo, rank, volume) = (a.count(), a.count(), a.one(), a.one())
+            r.switch_on("Echo $slot", SoundEchoAsk { echo: .Some(echo), volume: volume, fade_s: a.one() }, rank)
+        } else if event == 2u64 { r.switch_off("echo ${a.count()}") }
+        let by_script = a.yes()
+        let place = r.place(inside, false)
+        r.walk(place, time)
+        let asks = r.at(place).asks
+        let top = r.loudest_script()
+        if by_script { if top is .Some(one) { asks = one.asks } }
+        r.ask_echo(asks, time)
+        r.settle(time)
+        out.push(if place is .Room(k) { k.to_f32() } else { -1.0f32 })
+        out.push(if top is .Some(one) { one.rank } else { -1.0f32 })
+        for k in 0..(if frame < 6u64 { 2u64 } else { 3u64 }) {
+            sounds[k].hear_room(r.now)
+            out.push(0.75f32 * sounds[k].room_volume)
+            out.push(0.5f32 * sounds[k].room_high)
+        }
+        let told = r.echo.for_card()
+        for k in 0u64..22u64 { out.push(told[k]) }
+        frame += 1u64
+    }
+    out
+}
+
+priv fn AskedSound.room(mut a: AskedSound) -> SoundRoom {
+    let asks = SoundEchoAsk {}
+    let which = a.one()
+    if which >= 0.0f32 { asks.echo = .Some(which.to_u64()) }
+    asks.volume = a.one()
+    asks.fade_s = a.one()
+    asks.apply = a.yes()
+    let whole_map = a.yes()
+    // How loud it is inside is a number ARK keeps and never uses.
+    a.at += 1u64
+    SoundRoom { asks: asks, whole_map: whole_map, volume_s: a.one(), high: a.one(), high_s: a.one() }
 }
 
 /// The voices that have played their wave for as many frames as it has, one frame later than before.
