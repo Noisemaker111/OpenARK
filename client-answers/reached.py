@@ -213,6 +213,9 @@ def write():
         sheet = HERE / "answers" / file
         kept = [line for line in sheet.read_text().splitlines() if not (line.startswith("%= ") and "::" in line.split("\t")[2])]
         sheet.write_text("\n".join(kept + rows) + "\n")
+    sys.argv = ["ask"]
+    import ask
+    ask.leave_generated(HERE / "answers", set(runs))
     print(f"{len(by)} functions asked, {len(runs)} of them where ours answers the same")
 
 

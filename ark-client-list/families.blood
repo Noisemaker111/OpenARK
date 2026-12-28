@@ -50,6 +50,23 @@ pub fn left_out_reason(name: str, owner: str) -> str {
     for w in ["Editor", "Thumbnail", "LightMapDensit", "StationaryLightOverlap"] { if name.contains(w) { return "only the editor uses it" } }
     for w in ["FOpenGL", "FVulkan", "FMetal", "FNullDynamicRHI", "FEmptyDynamicRHI"] { if owner.starts_with(w) { return "another graphics card language than the one ARK uses" } }
     for w in ["HMD", "Stereo", "Oculus", "SteamVR"] { if name.contains(w) { return "only a headset shows it" } }
+    if owner.starts_with("UParticle") || owner.starts_with("FParticle") || owner.starts_with("UDistribution") { return effect_left_out(name[std.num.min(owner.len() + 2u64, name.len())..name.len()].clone(), owner) }
+    ""
+}
+
+/// The same of the parts of a particle effect. The game has them only from its files, all of them of file version 405.
+priv fn effect_left_out(short: str, owner: str) -> str {
+    if short == "Serialize" && owner.starts_with("UParticleModule") { return "only changes files older than any the game has" }
+    // Both look first whether the part comes from a file, and then do nothing. One value looks for something else.
+    if short == "InitializeDefaults" || short == "PostInitProperties" && owner != "UDistributionVectorConstant" { return "only fills parts made by hand in the editor" }
+    for w in ["PrintTrails", "PrintAllActiveParticles"] { if short == w { return "only a developer's view shows it" } }
+    // What hands the curves' window a curve has no caller in the game.
+    if owner.starts_with("UDistribution") {
+        for w in ["GetKey", "SetKey", "GetNumKeys", "GetNumSubCurves", "CreateNewKey", "DeleteKey", "GetSubCurveButtonColor", "GetTangents", "SetTangents", "EvalSub"] { if short.starts_with(w) { return "only the editor uses it" } }
+    }
+    for w in ["SetToSensibleDefaults", "GetCurveObjects", "GenerateLODModule", "GenerateLODModuleValues", "GenerateFromLODLevel", "SetLevelIndex", "IsIdentical_Deprecated", "PropertyIsRelevantForIsIdentical_Deprecated", "WillGeneratedModuleBeIdentical", "ConvertFloatDistribution", "ConvertVectorDistribution", "AutoPopulateInstanceProperties", "UpdateParameterNames", "GetParticleSysParamsUtilized", "GetParticleParametersUtilized", "IsUsedInLODLevel", "SetRandomSeedEntry"] {
+        if short == w { return "only the editor uses it" }
+    }
     ""
 }
 
