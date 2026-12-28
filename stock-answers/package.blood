@@ -1,0 +1,8 @@
+/// Compares the server with the answers ARK's own functions gave: `bash tools/stock-answers.sh`.
+Package {
+    name: "stock_answers"
+    entry: "stock_answers.main"
+    deps: [
+        Dep { name: "blood_ark_server", source: .Path { path: "../blood-ark-server" } }
+    ]
+}
