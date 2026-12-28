@@ -59,3 +59,17 @@ Run `bash tools/stock-answers.sh Blackboard` to compare the six key types that t
 The questioner constructs each key, a data asset with an array of entries, a component and a decorator in the emulator. ARK's InitializeBlackboard allocates and initializes the board. Each input goes to both the key's own operation and the decorator looking up the key by ID. Object inputs distinguish an empty reference from a registered object. The vector cases change one more coordinate at a time to the value returned by ARK's initializer. The numeric cases include values below, at and above thresholds and the operation outside the six arithmetic comparisons.
 
 The sheet keeps the key's words as hexadecimal bits, its operation and comparison operands, and each boolean result. The coverage lines show the blocks reached. These comparisons exercise the decision on a selected key. They leave changes to observed keys, execution requests and the order of tree steps open.
+
+## Native timers
+
+Run `bash tools/stock-answers.sh UBTTask_Wait` and `bash tools/stock-answers.sh UBTService::TickNode`. Regenerate the sheet from the private tree input table using the same environment as for node names.
+
+```sh
+PYTHONHOME="$home" PYTHONPATH="$PWD/stock-answers:/var/tmp/stock-answers/venv/lib/python3.12/site-packages" \
+    /var/tmp/tree-questions "$home/lib/libpython3.12.so" --ticks /var/tmp/tree-inputs.tsv "$ARK_CONTENT" > /var/tmp/tree-ticks.tsv
+cmp /var/tmp/tree-ticks.tsv stock-answers/answers/tree-ticks.tsv
+```
+
+The questioner opens each asset once. It collects each distinct wait time and each service interval and deviation pair, including class defaults and placement overrides. The emulator constructs a controller in the world and attaches a tree component. ARK supplies the memory sizes. The questioner follows Wait from ExecuteTask until OnTaskFinished, checking that FindTemplateNode resolves the task first. At step 1024 a wait still running gets exactly its remaining time. Some cooked waits are so long that a frame does not change their float.
+
+Each wait row names the duration index and step. The input is the previous timer and frame delta. The output is the two 16-bit halves of the new timer and the task result. A service row names the interval pair and draw index. ARK consumes the given draw and writes the next interval into the auxiliary memory before the node. Comparing the two halves detects even a one-bit difference. The sheet tests native scheduling, leaving each service's own actions and the controller's choice of branch for separate comparisons.

@@ -1,0 +1,151 @@
+/// Native task memory, elapsed time and completion on the server's own component.
+namespace tree_questions
+
+const WAIT_TICK: str = "UBTTask_Wait::TickTask"
+
+fn Emulator.float_arg(mut e: Emulator, value: f32) -> u64 needs { Runtime } fails { Unanswered } {
+    let packer = e.module("struct")?
+    let unsigned = e.text("<I")?
+    let float = e.text("<f")?
+    let bits = e.number(std.f32.to_bits(value).to_u64())?
+    let bytes = e.method(packer, c"pack", [unsigned, bits])?
+    let tuple = e.method(packer, c"unpack", [float, bytes])?
+    let zero = e.number(0u64)?
+    e.method(tuple, c"__getitem__", [zero])?
+}
+
+fn Emulator.component(mut e: Emulator, world: u64, ark: u64, owner: u64, kind: str) -> u64 needs { Runtime } fails { Unanswered } {
+    let component = e.make(world, kind)?
+    let map = e.attr(world, c"world")?
+    let one = e.number(1u64)?
+    e.set(ark, component, kind, "Outer", owner)?
+    e.set(ark, component, kind, "CachedOwner", owner)?
+    e.set(ark, component, kind, "bHasCachedOwner", one)?
+    e.set(ark, component, kind, "World", map)?
+    component
+}
+
+fn wait_times(table: str, root: str, mut e: Emulator, world: u64, ark: u64, mut services: ServiceTimes) -> Vec<f32> needs { Runtime, std.Unsafe, std.sys.Fs, std.sys.Stdio } fails { Unanswered } {
+    let raw = std.sys.Fs.read_text(table) catch { _ => fail Unanswered { why: "missing tree inputs" } }
+    let lines = raw.lines()
+    let trees = Set.new<str>()
+    let waits = Set.new<str>()
+    let found = Set.new<str>()
+    let times = Vec.new<f32>()
+    for i in 0..lines.len() {
+        let c = lines[i].split("\t")
+        if c.len() != 6u64 || c[0] != "node" { continue }
+        let path = c[2]
+        if !path.starts_with("/Game/") { fail Unanswered { why: "unknown tree path $path" } }
+        if trees.insert(path.clone()) {
+            let file = std.path.join(root, "${path[6u64..path.len()]}.uasset")
+            let bytes = std.sys.Fs.read(file) catch { _ => fail Unanswered { why: "cannot read $file" } }
+            let nodes = blood_ark_bpvm.placed_exports(bytes.view_of()) catch { _ => fail Unanswered { why: "cannot parse $file" } }
+            services.collect(mut e, world, ark, nodes)?
+            for j in 0..nodes.len() {
+                if nodes[j].class != "BTTask_Wait" { continue }
+                let _ = waits.insert(path.clone())
+                let _ = found.insert("$path.${nodes[j].number}")
+                for k in 0..nodes[j].values.len() {
+                    if nodes[j].values[k].name != "WaitTime" { continue }
+                    let .Float(t) = nodes[j].values[k].val else { fail Unanswered { why: "invalid WaitTime in $path" } }
+                    if !times.contains(t) { times.push(t) }
+                }
+            }
+        }
+        if c[4] == "/Script/AIModule.BTTask_Wait" && !found.contains("$path.${c[3]}") { fail Unanswered { why: "missing Wait in $path export ${c[3]}" } }
+    }
+    if found.is_empty() { fail Unanswered { why: "no task inputs" } }
+    std.sys.Stdio.eprintln("${found.len()} Wait tasks across ${waits.len()} of ${trees.len()} assets, ${times.len()} distinct overrides")
+    move times
+}
+
+fn ask_ticks(mut e: Emulator, table: str, root: str) -> u8 needs { Runtime, std.Unsafe, std.sys.Host } fails { Unanswered } {
+    let world = e.world()?
+    let ark = e.attr(world, c"ark")?
+    let services = ServiceTimes {}
+    let times = wait_times(table, root, mut e, world, ark, mut services)?
+    let owner = e.make(world, "APrimalDinoAIController")?
+    let level = e.attr(world, c"level")?
+    e.set(ark, owner, "APrimalDinoAIController", "Outer", level)?
+    let brain = e.component(world, ark, owner, "UBehaviorTreeComponent")?
+    let wait = e.make(world, "UBTTask_Wait")?
+    let size_method = e.text("UBTTask_Wait::GetInstanceMemorySize")?
+    let size = e.method(ark, c"call", [size_method, wait])?
+    let memory = e.method(ark, c"alloc", [size])?
+    let io = e.module("io")?
+    let log = e.method(io, c"StringIO", [])?
+    e.observe(ark, log, "UBehaviorTreeComponent::FindTemplateNode", "template", 1u64)?
+    e.observe(ark, log, "UBehaviorTreeComponent::OnTaskFinished", "finished", 2u64)?
+    let begin = e.text("UBTTask_Wait::ExecuteTask")?
+    let target = e.text(WAIT_TICK)?
+    let watch = e.method(ark, c"watch", [target])?
+    let zero = e.number(0u64)?
+    let one = e.number(1u64)?
+    let entered = e.method(watch, c"__getitem__", [zero])?
+    let all = e.method(watch, c"__getitem__", [one])?
+    let _ = e.method(ark, c"call", [begin, wait, brain, memory])?
+    let initial = e.method(ark, c"u32", [memory])?
+    let default_time = std.f32.from_bits(e.uint(initial)?.to_u32())
+    if !times.contains(default_time) { times.push(default_time) }
+    times.sort_by { a, b => std.f32.to_bits(a).cmp(std.f32.to_bits(b)) }
+    services.times.sort_by { a, b => if a.0 != b.0 { std.f32.to_bits(a.0).cmp(std.f32.to_bits(b.0)) } else { std.f32.to_bits(a.1).cmp(std.f32.to_bits(b.1)) } }
+    let task = e.uint(wait)?
+    let effects = std.bytes.Bytes.new()
+    let mark = e.held.len()
+    let asked = 0u64
+    for i in 0..times.len() {
+        let seconds = times[i]
+        let duration = e.float_arg(seconds)?
+        e.set(ark, wait, "UBTTask_Wait", "WaitTime", duration)?
+        let started = e.method(ark, c"call", [begin, wait, brain, memory])?
+        let running = e.uint(started)? & 255u64
+        let steps: Vec<f32> = [0.0f32, 1.0f32 / 30.0f32, 1.0f32 / 15.0f32, 1.0f32 / 60.0f32]
+        let keep = e.held.len()
+        let before = std.f32.to_bits(seconds)
+        let complete = false
+        // A cooked wait can exceed the point where a frame changes a float. Exercise ordinary
+        // deltas, then the exact remaining duration to include the boundary for such tasks.
+        for step in 0..=1024u64 {
+            let dt = if step == 1024u64 { std.f32.from_bits(before) } else if step == 0u64 { steps[0] } else { steps[1u64 + (step - 1u64) % (steps.len() - 1u64)] }
+            let delta = e.float_arg(dt)?
+            let _ = e.method(ark, c"call", [target, wait, brain, memory, delta])?
+            let raw = e.method(ark, c"u32", [memory])?
+            let after = e.uint(raw)?
+            let calls = e.take_calls(log)?
+            let result = running
+            if !calls.is_empty() {
+                let lines = calls.lines()
+                if lines.len() != 2u64 { fail Unanswered { why: "unexpected task calls $calls" } }
+                let lookup = lines[0].split(" ")
+                let finish = lines[1].split(" ")
+                if lookup.len() != 4u64 || lookup[0] != "template" || lookup[1] != "$task" || lookup[3] != "$task" || finish.len() != 4u64 || finish[0] != "finished" {
+                    fail Unanswered { why: "unexpected task completion $calls" }
+                }
+                let code = std.num.parse_u64(finish[1]) catch { _ => fail Unanswered { why: "unknown result" } }
+                result = code & 255u64
+                complete = true
+            }
+            let low = word(std.f32.to_bits((after & 65535u64).to_f32()))
+            let high = word(std.f32.to_bits((after >> 16u64).to_f32()))
+            let state = word(std.f32.to_bits(result.to_f32()))
+            effects.push_str("$WAIT_TICK\t$i.$step\t${word(before)} ${word(std.f32.to_bits(dt))}\t$low $high $state\n")
+            asked += 1u64
+            before = after.to_u32()
+            e.drop_since(keep)
+            if complete { break }
+        }
+        if !complete { fail Unanswered { why: "unfinished Wait $seconds" } }
+        e.drop_since(mark)
+    }
+    let reached = Runtime.acquire(e.size, entered)
+    let total = Runtime.acquire(e.size, all)
+    if reached == 0u64 || reached != total { fail Unanswered { why: "$WAIT_TICK reached $reached of $total blocks" } }
+    let head = "# $WAIT_TICK\tremaining delta\tlow high result\n% $WAIT_TICK\t$reached\t$total\n"
+    std.sys.Stdio.eprintln("$asked ticks on ${times.len()} wait durations, $reached of $total blocks")
+    effects.push_str(services.questions(mut e, world, ark, brain)?)
+    e.drop_since(0u64)
+    std.sys.Stdio.write_out(std.bytes.of_str(head).view_of()) catch { _ => fail Unanswered { why: "write failed" } }
+    std.sys.Stdio.write_out(effects.view_of()) catch { _ => fail Unanswered { why: "write failed" } }
+    0u8
+}
