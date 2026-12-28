@@ -21,6 +21,8 @@ pub struct WatchedStep {
     settled: bool
     /// What the variable it sets holds after it; nothing for a statement that sets none.
     pub left: Option<Value>
+    /// It set something of nothing: nobody holds what it worked out.
+    pub nowhere: bool
     pub calls: Vec<WatchedCall>
 }
 
@@ -84,7 +86,7 @@ fn turn_branch(vm: Vm, mut host: ArkNativeHost, mut frames: Vec<Frame>, mut step
 }
 
 priv fn empty_step(kind: StepKind, function: str, at: u32, node: u32) -> WatchedStep {
-    WatchedStep { kind, function: function.clone(), at, node, settled: false, left: .None, calls: Vec.new<WatchedCall>() }
+    WatchedStep { kind, function: function.clone(), at, node, settled: false, left: .None, nowhere: false, calls: Vec.new<WatchedCall>() }
 }
 
 fn ArkNativeHost.watch_enter(mut host: ArkNativeHost, function: str) {
@@ -178,15 +180,16 @@ priv fn answer_place(func: CompiledFunction, statement: ExprNode) -> Option<u32>
     if eq_ignore_ascii_case(sym.name, "Array_Get") { .Some(func.child_ids[node.list_start.to_u64() + 3u64]) } else { .None }
 }
 
-/// Reads what the statement before this one left in the variable it names first.
 /// What a step would have set on nothing: ARK works it out all the same.
 /// @derived ShooterGameServer.pdb UObject::execLet Crud
 fn ArkNativeHost.left_nowhere(mut host: ArkNativeHost, step: u64, value: Value) {
     if step >= host.watched.steps.len() || host.watched.steps[step].kind != StepKind.Statement { return }
     host.watched.steps[step].settled = true
     host.watched.steps[step].left = .Some(value.clone())
+    host.watched.steps[step].nowhere = true
 }
 
+/// Reads what the statement before this one left in the variable it names first.
 fn settle_step(vm: Vm, mut host: ArkNativeHost, mut frames: Vec<Frame>, mut steps: u64, depth: u64, object: ObjectId, func: CompiledFunction) {
     let step = frames[depth].step
     if step >= host.watched.steps.len() || host.watched.steps[step].settled || host.watched.steps[step].kind != StepKind.Statement { return }

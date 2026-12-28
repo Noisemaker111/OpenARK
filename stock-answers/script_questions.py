@@ -227,7 +227,7 @@ NOWHERE = (0, 0)
 
 class Frame:
     def __init__(self, function, at, thing):
-        self.function, self.at, self.thing, self.waiting = function, at, thing, None
+        self.function, self.at, self.thing, self.waiting, self.step = function, at, thing, None, 0
 
 
 class Follower:
@@ -294,6 +294,7 @@ class Follower:
         self.covered.add((frame.function, at))
         frame.waiting = n
         self.steps.append(str(at))
+        frame.step = len(self.steps) - 1
         key = (frame.function.rsplit(".", 1)[1].lower(), at)
         if key in self.turns and key not in self.turned:
             self.turned.append(key)
@@ -335,7 +336,7 @@ class Follower:
         if left is not None:
             place = self.place(frame, left, frame.thing)
             text = "-" if place == NOWHERE else QUIET if place is None else self.t.value(*place)
-            at = next(k for k in range(len(self.steps) - 1, -1, -1) if self.steps[k].split("!")[0] == str(n.at))
+            at = frame.step  # its own step: a script it called may have a statement at the same place
             head, mark, calls = self.steps[at].partition("!")
             self.steps[at] = f"{head}={text}{mark}{calls}"
             gift = self.gifts.get((frame.function.rsplit(".", 1)[1].lower(), n.at))

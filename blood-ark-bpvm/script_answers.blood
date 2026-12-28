@@ -586,7 +586,7 @@ fn AskedClass.compare(mut k: AskedClass, did: Vec<str>, ours: Vec<WatchedStep>, 
         }
         if seen {
             let text = parts[0][eq + 1u64..parts[0].len()].clone()
-            match k.cast.same(k.host, told_in(text), o.left ?? .None) {
+            match if text == "-" && o.nowhere { Same.Yes } else { k.cast.same(k.host, told_in(text), o.left ?? .None) } {
                 .No => return .Some(("differs", last, "$where:${o.at}: ${k.cast.where_differs(k.host, told_in(text), o.left ?? .None)}ARK $text, ours ${k.cast.shown(k.host, o.left ?? .None)}"))
                 .Unseen => { unseen += 1u64; k.hide("$where:${o.at} $last: $text") }
                 .Yes => {}
