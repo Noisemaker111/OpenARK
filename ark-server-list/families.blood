@@ -127,3 +127,70 @@ pub fn deciding_functions(entries: Vec<Entry>, cooked: Vec<ContentEntry>, reader
     out.sort_by { a, b => if a.1 > b.1 { .Less } else if a.1 < b.1 { .Greater } else if a.0 < b.0 { .Less } else if a.0 > b.0 { .Greater } else { .Equal } }
     out
 }
+
+/// The unread values that keep entries of one kind (`creature`, `creature mind`, ...) missing, in the order to build
+/// them: each the one that completes the most entries given those above it, else the one that brings the most closest.
+/// A line is `entries completed so far, completed by it, entries that need it, the value`.
+pub fn Kept.ranking(k: Kept, ours: OurCode, kind: str) -> Vec<str> {
+    let read = Vec.with_capacity<bool>(k.names.len())
+    for i in 0..k.names.len() {
+        let n = k.names[i]
+        let at = n.find("::") catch { NotFound => n.len() }
+        read.push(at < n.len() && ours.reads(n[at + 2u64..n.len()].clone()) is .Some(_))
+    }
+    let need = Vec.new<u64>()
+    let left = Vec.new<u64>()
+    let users: Map<u64, Vec<u64>> = Map.new()
+    for i in 0..k.entries.len() {
+        let e = k.entries[i]
+        if e.kind != kind || !e.left_out.is_empty() { continue }
+        let unread = 0u64
+        for n in 0..e.names.len() {
+            let v = e.names[n]
+            if read[v] { continue }
+            unread += 1u64
+            let list = users.remove(v) ?? Vec.new<u64>()
+            list.push(left.len())
+            users.insert(v, move list)
+        }
+        if unread > 0u64 { need.push(e.names.len()); left.push(unread) }
+    }
+    let todo = users.keys_view()
+    let values = Vec.with_capacity<u64>(todo.len())
+    for i in 0..todo.len() { values.push(todo[i].clone()) }
+    values.sort()
+    let taken = Vec.with_capacity<bool>(values.len())
+    for i in 0..values.len() { taken.push(false) }
+    let out = Vec.new<str>()
+    let done = 0u64
+    for _ in 0..values.len() {
+        let best = values.len()
+        let best_done = 0u64
+        let best_near = 0u64
+        for i in 0..values.len() {
+            if taken[i] { continue }
+            let completes = 0u64
+            let near = 0u64
+            if users.get_view(values[i]) is .Some(list) {
+                for u in 0..list.len() {
+                    if left[list[u]] == 1u64 { completes += 1u64 }
+                    near += 1000000u64 / left[list[u]]
+                }
+            }
+            if best == values.len() || completes > best_done || completes == best_done && near > best_near {
+                best = i
+                best_done = completes
+                best_near = near
+            }
+        }
+        taken[best] = true
+        done += best_done
+        let needed = 0u64
+        if users.get_view(values[best]) is .Some(list) {
+            needed = list.len()
+            for u in 0..list.len() { left[list[u]] -= 1u64 }
+        }
+        out.push("$done\t$best_done\t$needed\t${k.names[values[best]]}")
+    }
+    out
+}
