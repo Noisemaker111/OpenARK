@@ -1626,6 +1626,7 @@ pub struct MultiToolViewmodelBank {
     pub active_weapon_name: str
     pub weapon_slots: Vec<LoadedWeaponSlot>
     pub arms_rig: Option<FpvArmsRig>
+    pub bare_hands: Option<BareHands>
     pub flame_flipbook: Option<TorchFlameFlipbookAsset>
     pub flame_tex_uploaded: bool
     pub total_verts: u64
@@ -1717,6 +1718,7 @@ pub fn load_multi_tool_viewmodel_bank(
         weapon_slots.push(LoadedWeaponSlot { entry: move entry, tpv_asset: move tpv_opt, fpv_mesh: move fpv_opt })
     }
     let arms_rig = load_fpv_arms_rig(arms_slot, implant_slot, content_root, max_tex)
+    let bare_hands: Option<BareHands> = if arms_rig is .Some(rig) { load_bare_hands(content_root, rig) } else { .None }
     let flipbook_opt = load_torch_flame_flipbook_asset(content_root, max_tex)
     if arms_rig is .Some(ar) { tv += ar.mesh.vertices.len(); tt += ar.mesh.indices.len() / 3u64 }
 
@@ -1756,6 +1758,7 @@ pub fn load_multi_tool_viewmodel_bank(
         active_weapon_name: move active_w,
         weapon_slots: move weapon_slots,
         arms_rig: move arms_rig,
+        bare_hands: move bare_hands,
         flame_flipbook: move flipbook_opt,
         flame_tex_uploaded: flame_uploaded,
         total_verts: tv,
@@ -2078,6 +2081,7 @@ priv fn upload_active_fpv_arms_and_weapon(
     let off_u = entry.off_up_m - (if bank.reload_phase > 0.0f32 { std.f32.sin(bank.reload_phase * std.f32.PI) * 0.09f32 } else { 0.0f32 })
     let off_f = entry.off_fwd_m - bank.draw_hold * 0.065f32
     let two_handed = desc.is_horizontal
+    apply_fpv_implant_material(bank.implant_slot)
 
     // Upload real cooked Human_Male_FPV arms/hands (section 0) & wrist Specimen Implant (section 1)
     let garms = pack_fpv_skinned_section_to_gpu_ex(
@@ -2178,15 +2182,16 @@ pub fn MultiToolViewmodelBank.update_frame(
     bank: MultiToolViewmodelBank,
     cam: Camera,
     time_sec: f32,
-    _move_speed: f32,
 ) -> Option<(f32, f32, f32)> needs { ArkWgpuHost, WgpuFfi } {
     let wname = bank.active_weapon_name
     if wname.is_empty() {
         let _ = ArkWgpuHost.clear_mesh_slot(bank.vm_slot)
         let _ = ArkWgpuHost.clear_mesh_slot(bank.flame_core_slot)
         clear_torch_extra_slots(bank)
-        let _ = ArkWgpuHost.clear_mesh_slot(bank.arms_slot)
-        let _ = ArkWgpuHost.clear_mesh_slot(bank.implant_slot)
+        if bank.arms_rig is .Some(rig) && bank.bare_hands is .Some(hands) { hands.draw(rig, bank.arms_slot, bank.implant_slot, cam) } else {
+            let _ = ArkWgpuHost.clear_mesh_slot(bank.arms_slot)
+            let _ = ArkWgpuHost.clear_mesh_slot(bank.implant_slot)
+        }
         return .None
     }
     let desc = weapon_asset_descriptor(wname)
@@ -2208,33 +2213,61 @@ pub fn MultiToolViewmodelBank.update_frame(
     .None
 }
 
-/// What the fists' animation blueprint plays while the survivor holds nothing and is neither climbing, sprinting nor dragging a body.
-@derive(Copy)
-pub enum FistsPose { Idle, Move, Swim, Inventory }
-
-/// Picks the clip as the `Idle` state's three `BlendListByBool` nodes do: an open inventory first (`bIsViewingInventory`),
-/// then a speed above 20 (`bIsMoving`), which is the swimming clip in water and the moving one elsewhere.
-/// @derived FPVWeaponAnimBP_Base_Carrying_C::ExecuteUbergraph_FPVWeaponAnimBP_Base_Carrying PrimalEarth/CoreBlueprints/BaseAnimBlueprints/FPVWeaponAnimBP_Base_Carrying.uasset
-pub fn fists_pose(inventory_open: bool, speed_uu: f32, swimming: bool) -> FistsPose {
-    if inventory_open { return .Inventory }
-    if speed_uu <= 20.0f32 { return .Idle }
-    if swimming { .Swim } else { .Move }
+/// The empty hands' five clips. `.None` when one is missing.
+/// @derived WeaponFistsAnimBlueprint_C PrimalEarth/Human/Male/WeaponFistsAnimBlueprint.uasset
+priv fn load_hands_clips(content_root: str, rig: FpvArmsRig) -> Option<HandsClips> needs { std.sys.Fs } {
+    let names = Vec.with_capacity<str>(rig.mesh.bones.len())
+    for i in 0..rig.mesh.bones.len() { names.push(rig.mesh.bones[i].name.clone()) }
+    let .Some(idle) = load_fpv_anim_opt(content_root, "PrimalEarth/HumanMaleFPVHands/Animations/NoWeapon-Jump-Idle.uasset", names.view_of()) else { return .None }
+    let .Some(moving) = load_fpv_anim_opt(content_root, "PrimalEarth/HumanMaleFPVHands/Animations/FPV_NoWeapon_Move.uasset", names.view_of()) else { return .None }
+    let .Some(swim) = load_fpv_anim_opt(content_root, "PrimalEarth/HumanMaleFPVHands/Animations/FPV_NoWeapon_Swim.uasset", names.view_of()) else { return .None }
+    let .Some(inventory) = load_fpv_anim_opt(content_root, "PrimalEarth/HumanMaleFPVHands/Animations/FPV_Implant_Idle.uasset", names.view_of()) else { return .None }
+    let .Some(sprint) = load_fpv_anim_opt(content_root, "PrimalEarth/HumanMaleFPVHands/Animations/NoWeapon-Sprint.uasset", names.view_of()) else { return .None }
+    .Some(HandsClips { idle: move idle, moving: move moving, swim: move swim, inventory: move inventory, sprint: move sprint })
 }
 
-/// The sequence of each pose, and how far its `ModifyBone` moves the root up (cm): `DefaultTranslation` holds the arms lower while moving.
-/// @derived WeaponFistsAnimBlueprint_C PrimalEarth/Human/Male/WeaponFistsAnimBlueprint.uasset
-priv fn fists_clip(pose: FistsPose) -> (str, f32) {
-    match pose {
-        .Idle => ("NoWeapon-Jump-Idle", 0.0f32)
-        .Move => ("FPV_NoWeapon_Move", -9.5f32)
-        .Swim => ("FPV_NoWeapon_Swim", 0.0f32)
-        .Inventory => ("FPV_Implant_Idle", 0.0f32)
+/// The empty hands (`WeapFists_C`): their clips, where each stands, and where the weapon places the arms.
+pub struct BareHands {
+    priv clips: HandsClips
+    priv anim: HandsAnim
+    priv place: WeaponFpvBlueprintProps
+}
+
+/// @derived AShooterWeapon::AttachMeshToPawn PrimalEarth/CoreBlueprints/Weapons/WeapFists.uasset
+priv fn load_bare_hands(content_root: str, rig: FpvArmsRig) -> Option<BareHands> needs { std.sys.Fs } {
+    let .Some(clips) = load_hands_clips(content_root, rig) else { return .None }
+    .Some(BareHands { clips: move clips, anim: HandsAnim {}, place: load_weapon_fpv_blueprint(content_root, "PrimalEarth/CoreBlueprints/Weapons/WeapFists.uasset") })
+}
+
+/// Draws the arms with nothing in them, placed by the fists' own offset (UE X forward, Y right, Z up, cm).
+/// @derived AShooterCharacter::Mesh1P PrimalEarth/Human/Male/WeaponFistsAnimBlueprint.uasset
+priv fn BareHands.draw(hands: BareHands, rig: FpvArmsRig, arms_slot: u32, implant_slot: u32, cam: Camera) needs { ArkWgpuHost, WgpuFfi } {
+    let bones = rig.mesh.bones.view_of()
+    let posed = pose_to_cs(bones, hands.anim.pose(hands.clips, bones))
+    // The implant only glows while it is the thing being looked at; at rest it is lit like the arm around it.
+    apply_fpv_skin_material(implant_slot)
+    let sections: [u32; 2] = [arms_slot, implant_slot]
+    for si in 0u64..2u64 {
+        let g = pack_fpv_skinned_section_to_gpu(
+            rig.mesh, rig.bind_cs.view_of(), posed.view_of(), SkelTransform.identity(), si.to_i32(), cam,
+            hands.place.rel_loc_y_cm * UE4_CM_TO_M, hands.place.rel_loc_z_cm * UE4_CM_TO_M, hands.place.rel_loc_x_cm * UE4_CM_TO_M,
+        )
+        if g.index_count == 0u32 { continue }
+        let slot = sections[si]
+        let _ = gpu_upload_mesh_slot(slot, g.vertex_bytes.view_of(), g.index_bytes.view_of(), g.index_count)
+        let _ = ArkWgpuHost.mark_slot_kind(slot, SLOT_KIND_VIEWMODEL)
     }
 }
 
-/// Draws the empty-handed first-person arms (`WeapFists_C`): the cooked `Mesh1P` in `pose`, placed by the weapon's own offset.
-/// `time_sec` is the clip's own time. The moving clip runs at horizontal speed over walking speed, so a straight fall holds its first frame.
-/// @derived AShooterCharacter::Mesh1P PrimalEarth/Human/Male/WeaponFistsAnimBlueprint.uasset
+/// Moves the empty hands on by `dt`. A tool in them puts the fists away: they start afresh when it goes.
+pub fn MultiToolViewmodelBank.step_hands(mut bank: MultiToolViewmodelBank, motion: HandsMotion, dt: f32) {
+    if std.mem.replace(mut bank.bare_hands, .None) is .Some(hands) {
+        if bank.active_weapon_name.is_empty() { hands.anim.step(hands.clips, motion, dt) } else { hands.anim = HandsAnim {} }
+        bank.bare_hands = .Some(move hands)
+    }
+}
+
+/// The empty hands of a still, `time_sec` after the survivor began what `motion` says.
 pub fn upload_unarmed_viewmodel(
     arms_slot: u32,
     implant_slot: u32,
@@ -2242,35 +2275,16 @@ pub fn upload_unarmed_viewmodel(
     cam: Camera,
     time_sec: f32,
     max_tex: u64,
-    pose: FistsPose,
+    motion: HandsMotion,
 ) needs { std.sys.Fs, std.sys.Stdio, ArkWgpuHost, WgpuFfi } {
     let .Some(rig) = load_fpv_arms_rig(arms_slot, implant_slot, content_root, max_tex) else {
         std.sys.Stdio.eprintln("empty hands not drawn: ${HUMAN_FPV_MESH_REL} is missing or unreadable")
         return
     }
-    let bnames = Vec.with_capacity<str>(rig.mesh.bones.len())
-    for bi in 0..rig.mesh.bones.len() { bnames.push(rig.mesh.bones[bi].name.clone()) }
-    let (clip, root_up_cm) = fists_clip(pose)
-    let sequence = "PrimalEarth/HumanMaleFPVHands/Animations/${clip}.uasset"
-    let .Some(idle) = load_fpv_anim_opt(content_root, sequence, bnames.view_of()) else {
-        std.sys.Stdio.eprintln("empty hands not drawn: $sequence is missing or unreadable")
+    let .Some(hands) = load_bare_hands(content_root, rig) else {
+        std.sys.Stdio.eprintln("empty hands not drawn: a clip of PrimalEarth/HumanMaleFPVHands/Animations is missing or unreadable")
         return
     }
-    let posed = evaluate_anim_pose_cs(rig.mesh.bones.view_of(), idle, time_sec)
-    let cam_tf = SkelTransform.identity()
-    // The held weapon places `Mesh1P` (UE X forward, Y right, Z up, cm).
-    let place = load_weapon_fpv_blueprint(content_root, "PrimalEarth/CoreBlueprints/Weapons/WeapFists.uasset")
-    // The implant only glows while it is the thing being looked at; at rest it is lit like the arm around it.
-    apply_fpv_skin_material(implant_slot)
-    let sections: [u32; 2] = [arms_slot, implant_slot]
-    for si in 0u64..2u64 {
-        let g = pack_fpv_skinned_section_to_gpu(
-            rig.mesh, rig.bind_cs.view_of(), posed.view_of(), cam_tf, si.to_i32(), cam,
-            place.rel_loc_y_cm * UE4_CM_TO_M, (place.rel_loc_z_cm + root_up_cm) * UE4_CM_TO_M, place.rel_loc_x_cm * UE4_CM_TO_M,
-        )
-        if g.index_count == 0u32 { continue }
-        let slot = sections[si]
-        let _ = gpu_upload_mesh_slot(slot, g.vertex_bytes.view_of(), g.index_bytes.view_of(), g.index_count)
-        let _ = ArkWgpuHost.mark_slot_kind(slot, SLOT_KIND_VIEWMODEL)
-    }
+    hands.anim.step(hands.clips, motion, time_sec)
+    hands.draw(rig, arms_slot, implant_slot, cam)
 }
