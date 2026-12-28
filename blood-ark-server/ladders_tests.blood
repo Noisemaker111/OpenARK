@@ -77,7 +77,7 @@ test "over UDP a survivor climbs a ladder with the weapon away, and gets off at 
         let _ = srv.flush_peer(0u64, gfd)
         climber.listen(one)
         assert !srv.climbs.contains(ai) && srv.actors.mode[ai] != MODE_CLIMBING
-        assert std.f32.abs(srv.actors.pz[ai] - (foot + 184.0f32 + 3.0f32 * 88.0f32)) < 0.1f32
+        assert std.f32.abs(srv.actors.pz[ai] - (foot + 184.0f32 + 3.0f32 * half_height_in(POSTURE_STANDING))) < 0.1f32
         assert climber.last("DetachFromLadder").is_some() && climber.last("ClientNetEndClimbingLadder").is_some()
         assert srv.inventories[ai].equipped_item_id == held
 
