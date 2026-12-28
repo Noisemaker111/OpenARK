@@ -346,11 +346,12 @@ test "all 8 stock UCharacterMovementComponent ServerMove* RPCs and FItemNetInfo:
 }
 
 test "one bunch keeps every call around one the server cannot decode" {
-    let nc = build_player_controller_net_cache()
+    // A mod's controller may have a call its table does not say the parameters of: here only one call is known.
+    let nc = ClassNetCache.new("ShooterPlayerController", 117u32, 362u32)
+    nc.add_rpc(89u32, "ServerAcknowledgePossession", 0x80220CC0u32, [RpcParamDef { name: "P", ty: .Object }])
     let pm = PackageMapClient.new()
     let cache = NetGuidCache.new()
     let w = BitWriter.with_bit_capacity(256u64)
-    // `ClientWasKicked` carries a localised text, the one parameter type no table row has.
     w.write_int_wrapped(86u32, nc.max_index())
     w.write_int_packed(8u32)
     w.write_int_wrapped(0u32, 256u32)

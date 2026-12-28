@@ -99,7 +99,7 @@ fn ArkNativeHost.is_any_of(host: ArkNativeHost, id: ObjectId, classes: Vec<str>)
 
 /// ARK's `rand()` between two ends.
 /// @derived ShooterGameServer.pdb APrimalBuff::BeginPlay: Min + (Max - Min) * (rand() / 32767)
-fn ArkNativeHost.between(mut host: ArkNativeHost, low: f32, high: f32) -> f32 { low + (high - low) * host.rng.next_f32() }
+fn ArkNativeHost.between(mut host: ArkNativeHost, low: f32, high: f32) -> f32 { low + (high - low) * host.chance() }
 
 /// The object that holds a class's own values, for the questions ARK asks a class before there is a buff.
 /// @derived ShooterGameServer.pdb UClass::GetDefaultObject

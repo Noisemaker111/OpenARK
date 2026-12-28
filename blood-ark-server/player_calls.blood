@@ -389,9 +389,10 @@ priv fn ArkServer.grind_in_station(mut srv: ArkServer, pi: u64, ai: u64, args: V
 }
 
 /// The calls ARK itself answers with nothing on a dedicated server: `ServerStayAlive` has an empty
-/// body and `ServerPause` asks `SetPause`, which always says no.
-/// @derived ShooterGameServer.pdb AShooterPlayerController::ServerStayAlive_Implementation (0x0023db50), APlayerController::ServerPause_Implementation (0x0262bc20), APlayerController::SetPause (0x0262bb80)
-priv fn ark_answers_nothing(name: str) -> bool { name == "ServerStayAlive" || name == "ServerPause" }
+/// body, `ServerPause` asks `SetPause`, which always says no, and `ServerCamera` only names the
+/// server's own view of the player.
+/// @derived ShooterGameServer.pdb APlayerController::ServerCamera_Implementation, SetCameraMode CameraStyle, AShooterPlayerController::ServerStayAlive_Implementation (0x0023db50), APlayerController::ServerPause_Implementation (0x0262bc20), APlayerController::SetPause (0x0262bb80)
+priv fn ark_answers_nothing(name: str) -> bool { name == "ServerStayAlive" || name == "ServerPause" || name == "ServerCamera" }
 
 /// The cooked switch that must be on before ARK does anything for `name`.
 /// @derived ShooterGameServer.pdb AShooterPlayerController::Server_Ping_Implementation, Server_RespondToPing_Implementation bEnablePingSystem; ServerDPC_Implementation bAllowDPC

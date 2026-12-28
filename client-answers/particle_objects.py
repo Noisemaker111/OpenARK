@@ -246,10 +246,12 @@ def load(a, effect):
 
 
 def graphics_card(a):
-    """What runs the graphics card's particles, made by ARK's own constructor: which of its 65,536 tiles are free."""
+    """What runs the graphics card's particles, made by ARK's own constructor: which of its 65,536 tiles are free. And a function
+    that makes it new again, as making it takes longer than playing most effects."""
+    start = a.top
     at = a.alloc(a.layouts.size("FFXSystem"), "FFXSystem", zero=False)
     a.call("FFXSystem::FFXSystem", at, a.layouts.enum("ERHIFeatureLevel::Type")["SM5"])
-    return at
+    return at, a.keep(start)
 
 
 class World:
@@ -271,6 +273,7 @@ class World:
             a.set(self.at, "UWorld", field, bytes(16))
         # A game that is played, not one in the editor.
         a.set(self.at, "UWorld", "WorldType", a.layouts.enum("EWorldType::Type")["Game"])
+        self.card, self.new_card = graphics_card(a)
 
     def seconds(self, now):
         self.now = now
@@ -298,7 +301,8 @@ class World:
         for owner, field, value in (("UActorComponent", "World", self.at), ("UActorComponent", "bRegistered", 1), ("UActorComponent", "bIsActive", 1), ("UActorComponent", "bHasCachedOwner", 1), (kind, "bJustRegistered", 1), (kind, "bSkipUpdateDynamicDataDuringTick", 1)):
             a.set(c, owner, field, value)
         self.stand(c, *stand)
-        a.set(c, kind, "FXSystem", graphics_card(a))
+        self.new_card()
+        a.set(c, kind, "FXSystem", self.card)
         a.call(f"{kind}::InitializeSystem", c)
         return c
 
@@ -346,14 +350,16 @@ def built(a, emitter):
     return out
 
 
-def handed(a, emitter):
-    """What ARK hands the card for this tick: the particles just born, the tiles to wipe, and the numbers they are moved and drawn by."""
-    if not a.call(f"{GPU}::IsDynamicDataRequired", emitter, 0) & 0xFF:
-        return []
-    kind = "FGPUSpriteDynamicEmitterData"
-    d = a.call(f"{GPU}::GetDynamicData", emitter, 0)
+def hand_over(a, emitter):
+    """What ARK hands the card for this tick, once: 0 when there is nothing."""
+    return a.call(f"{GPU}::GetDynamicData", emitter, 0) if a.call(f"{GPU}::IsDynamicDataRequired", emitter, 0) & 0xFF else 0
+
+
+def handed(a, d):
+    """That as numbers: the particles just born, the tiles to wipe, and the numbers they are moved and drawn by."""
     if not d:
         return []
+    kind = "FGPUSpriteDynamicEmitterData"
     out = []
     for field, each in (("NewParticles", a.layouts.size("FNewParticle")), ("TilesToClear", 4)):
         at = d + a.layouts.field(kind, field)[0]

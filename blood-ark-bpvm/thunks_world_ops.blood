@@ -196,7 +196,7 @@ priv fn weighted_random_pick(mut host: ArkNativeHost, args: Vec<Value>, empty_se
     let force_val = if args.len() > 1 { args[1].as_f32() } else { 0.0f32 }
     let sum = 0.0f32
     for i in 0..weights.len() { sum = sum + weights[i] }
-    let r = if force_val <= 0.0f32 { host.rng.next_f32() } else { force_val }
+    let r = if force_val <= 0.0f32 { host.chance() } else { force_val }
     let target_w = r * sum
     let acc = 0.0f32
     for i in 0..weights.len() {
@@ -255,7 +255,8 @@ pub fn call_world_ops_thunk(
         "getshootergameusersettings" => .Some(.Object(.Some(host.singleton_user_settings)))
 
         // --- World & Network Time ---
-        "getgametimeinseconds" | "timeseconds" => .Some(.Float(host.world_time_seconds().to_f32()))
+        "getgametimeinseconds" => .Some(.Double(host.world_time_seconds()))
+        "timeseconds" => .Some(.Float(host.world_time_seconds().to_f32()))
         "getworldsettings" => .Some(.Object(.Some(host.singleton_world_settings)))
         "getnetworktimeinseconds" => {
             let t = if has_valid_world_arg(args) { host.network_time_seconds() } else { 0.0 }

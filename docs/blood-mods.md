@@ -6,8 +6,8 @@ second copy for a preview, so what works in Mod Studio's local world is the code
 
 | Who loads it | State |
 |---|---|
-| Our server (`--mod-library`, `--mod-folder`; `blood-ark-server/mod_host.blood`) | Runs Dino Books |
-| Our client (`--mod-library`; `blood-ark-client/mod_client.blood`) | Runs Dino Books' keys, clicks, messages and pages. It draws the pages where the book holds them, and says what is on them (`get:mod.shows`); the book itself, the hands and its sounds are not there yet |
+| Our server (`--mod-library`, `--mod-folder`; `blood-ark-server/mod_host.blood`) | Runs Dino Books and the map |
+| Our client (`--mod-library`; `blood-ark-client/mod_client.blood`) | Runs Dino Books' keys, clicks, messages and pages. It draws the pages where the book holds them, and says what is on them (`get:mod.shows`); the book itself, the hands and its sounds are not there yet. It runs the map the same way (`docs/map.md`). Several mods show at once, the first one's pages undermost; a key or a click goes to the first that takes it |
 | The stock server's add-on (`ark-render/crates/livemods/src/blood_mods/`) | Runs Dino Books. Its `build.rs` builds the library into the add-on, so the two are one file and go live together. An event that goes wrong is stopped, said in the log, and the mod starts over; five in a row switch it off until the next build |
 | The stock client's add-on (the payload) | Not yet: it still draws and clicks with the Rust Dino Books, and speaks the same lines |
 
@@ -46,6 +46,7 @@ server names it as not ARK yet.
 | `set <object> <name> <json>` | |
 | `clock`, `place`, `saved` | The times; the map, this run, its own folder, the cluster's; when the world was last saved |
 | `tell <player> <text>` | A line to that survivor's half of the mod |
+| `allied <team> <team>` | `true` or `false` |
 | `item_bytes <item>`, `item_take <item>`, `item_give <object> <bytes> worn` or `carried` | |
 | `drop_bag <object> <seconds>` | What it carries goes in a bag on the ground |
 | `capture <creature>`, `destroy <creature>`, `spawn <class> <x,y,z> <yaw> <player> <bytes> <name> <name in map>` | |
@@ -62,29 +63,34 @@ A saved value says what it is: `{"Bool":true}`, `Int`, `UInt`, `Real`, `Text`, `
 Objects: `creature:<id>`, `player:<id>`, `item:<owner>:<id>`, `class:<path>`, `rules` (the server's rates).
 `MyCharacterStatusComponent.` reaches into a creature's stats. In a class, `Name[2]` is one of a fixed list,
 `Name.Field` reaches into a struct, `#` counts a list and `@parents` lists what it comes from. Names that start with `@`
-are answers ARK keeps in no single property: `@id @class @path @at @yaw @team @worn @can_drop @built_on @weapon_damage`.
+are answers ARK keeps in no single property: `@id @class @path @at @yaw @team @worn @can_drop @built_on @weapon_damage`,
+and of a survivor `@steam @admin @riding`.
 
 On a client a mod asks other things:
 
 | Question | Answer |
 |---|---|
+| `here` | The map as ARK names it, the survivor's feet, the way they look and their team |
 | `hand` | The class of the item in the survivor's hand, or `nothing` |
 | `aim <reach>` | What they look at: `ground <place> <up> <yaw>`, `creature <id> <feet> 0,0,1 <yaw>`, or `nothing <feet> 0,0,1 <yaw>` |
 | `send <line>` | A line to the server's half |
 | `show <mark>...` | What is on its pages from now on |
 | `book open <tier>`, `book shut <tier>`, `sound <cue> <pitch>`, `took` | |
 
-A page is 600 by 800. Its marks, drawn in order, one per line: `page <corner> <corner> <corner> <corner>`
+A page is 600 by 800 unless it says otherwise. Its marks, drawn in order, one per line: `page <corner> <corner> <corner> <corner> [<wide> <tall>]`
 (where it is held: its corners as the reader sees them, top left first and clockwise, each `forward,right,up` of the eye in
 centimetres; what follows is on it),
 `wash x y w h rgb a rgb a down|across`, `picture x y w h u0 v0 u1 v1 rgb a <path>` (`icon:<class path>` is the species' own, as ARK's `GetDinoEntryIcon` finds it),
+`ink` with the same words (the picture multiplied onto what is under it), `shape over|ink|light rgb a <path or -> x,y,u,v...` (any
+outline that can be seen whole from its first point, cut out of a picture or of one colour, laid over, multiplied or added),
 `text x y size rgb a left|middle|right title|label|value <words>` and `notice <text>`.
 
 Try the server's on the running world: `bash tools/world.sh do "server:get|creature:{Raptor}|TamedName|@at"`.
 
 ## A mod in the local world
 
-Its `mod.json` names the package (`"library": "blood-mods/dino-books"`). The world builds it, starts the server with it
+Its `mod.json` names the package (`"library": "blood-mods/dino-books"`); a mod that is only code needs none and is called by its
+folder (`map`). Several run together with a + between: `bash tools/world.sh "dino books+map"`. The world builds it, starts the server with it
 and gives it the settings in its `actions.json`. Started without steps it stays up: save a file of the
 mod and the world runs it, about a second later (0.8 s of that is the build). A change that does not build is explained and
 the last build goes on. What the mod held in memory goes over through `mod_keep`. `bash blood-mods/dino-books/world_test.sh` is the example: it stores and

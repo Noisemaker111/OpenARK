@@ -1,0 +1,138 @@
+/// The server's half: tells each survivor whose game has the map where those are whom the server lets them see.
+namespace island_map
+
+/// How often places are looked at, and how often they are told again though nobody moved.
+priv const LOOK_MS: u64 = 100
+priv const AGAIN_MS: u64 = 5000
+
+/// One survivor whose game asked for the map, and what it was last told.
+priv struct Viewer { id: u64, told: Vec<Person>, told_at: u64, about: str }
+
+pub struct Server { viewers: Vec<Viewer>, rule: Seen, bed_wake: bool, looked_at: u64, read_at: u64 }
+
+pub fn Server.new() -> Server { Server { viewers: Vec.new<Viewer>(), rule: .Everyone, bed_wake: false, looked_at: 0, read_at: 0 } }
+
+/// `key=value` lines: the server's live settings, then this map's own, which win.
+pub fn Server.read_rules(mut s: Server, live: str, own: str) {
+    s.rule = .Everyone
+    s.bed_wake = false
+    for text in [live.clone(), own.clone()] {
+        for line in text.lines() {
+            let t = line.trim()
+            let cut = t.find("=") catch { std.NotFound { .. } => continue }
+            if t.starts_with("#") { continue }
+            let key = t[0..cut].trim().lower()
+            let value = t[cut + 1..t.len()].trim().lower()
+            if any_of(["players", "map_players_visible", "mapplayersvisible"], key) { if seen_of(value) is .Some(rule) { s.rule = rule } }
+            else if any_of(["bed_remote_wake", "bedremotewake", "map_bed_fast_travel", "mapbedfasttravel"], key) {
+                if any_of(["on", "true", "1", "teleport", "keep"], value) { s.bed_wake = true } else if any_of(["off", "false", "0", "vanilla"], value) { s.bed_wake = false }
+            }
+        }
+    }
+}
+
+priv const ASKED: [str; 12] = ["@id", "@steam", "@team", "@admin", "@at", "@yaw", "@riding", "bIsDead", "MountedDino", "PlayerState.PlayerName", "MyCharacterStatusComponent.CurrentStatusValues", "MyCharacterStatusComponent.MaxStatusValues"]
+
+priv fn person_of(f: blood_mod.Facts) -> Person {
+    let at = f.numbers("@at")
+    let alive = at.len() == 3 && !f.yes("bIsDead")
+    let now = f.numbers("MyCharacterStatusComponent.CurrentStatusValues")
+    let most = f.numbers("MyCharacterStatusComponent.MaxStatusValues")
+    let flags = 0u64
+    if alive {
+        flags = FLAG_ALIVE
+        if f.yes("@riding") { flags = flags | FLAG_RIDING }
+        if f.refers("MountedDino") { flags = flags | FLAG_SHOULDER_PET }
+    }
+    Person {
+        steam: f.id("@steam"), id: f.id("@id"), team: f.whole("@team"), at: if at.len() == 3 { [at[0], at[1], at[2]] } else { [0.0, 0.0, 0.0] }, yaw: f.number("@yaw", 0.0),
+        health: if alive && now.len() > 0 && most.len() > 0 && most[0] > 0.0 { std.f64.clamp(std.f64.round_ties_even(now[0] / most[0] * 100.0), 0.0, 100.0).to_u64() } else { 0 }, flags, name: f.text("PlayerState.PlayerName"),
+    }
+}
+
+/// `mapmeta <who is seen>|<admin>|<may wake at a far bed>`
+priv fn Server.about(s: Server, admin: bool) -> str { "mapmeta ${s.rule.text()}|${if admin { "1" } else { "0" }}|${if s.bed_wake || admin { "1" } else { "0" }}" }
+
+priv fn tell(g: blood_mod.Game, who: u64, line: str) needs { blood_mod.Door } { g.tell(["tell", "$who", "arkmods $line"]) }
+
+/// Whether two tribes are allied. A game that cannot say has none.
+priv fn allied(g: blood_mod.Game, a: i64, b: i64) -> bool needs { blood_mod.Door } {
+    if a == b || a < FIRST_TRIBE || b < FIRST_TRIBE { return false }
+    let said = g.ask(["allied", "$a", "$b"]) catch { blood_mod.No { .. } => return false }
+    said.len() == 1 && said[0] == "true"
+}
+
+/// Tells those who have the map what changed since they were last told; `all_again` tells them everything.
+priv fn Server.tell_all(mut s: Server, g: blood_mod.Game, now: u64, only: u64) needs { blood_mod.Door } fails { blood_mod.No } {
+    let here = g.each("players", ASKED)?
+    let people = Vec.with_capacity<Person>(here.len())
+    for i in 0..here.len() { people.push(person_of(here[i])) }
+    let left = Vec.new<Viewer>()
+    for k in 0..s.viewers.len() {
+        let v = Viewer { id: s.viewers[k].id, told: s.viewers[k].told.clone(), told_at: s.viewers[k].told_at, about: s.viewers[k].about.clone() }
+        let found = for i in 0..people.len() { if people[i].id == v.id { break Option<u64>.Some(i) } } else { Option<u64>.None }
+        let .Some(me) = found else { continue }
+        let anew = v.id == only
+        let about = s.about(here[me].yes("@admin"))
+        if anew || about != v.about { tell(g, v.id, about); v.about = about }
+        let seen = Vec.new<Person>()
+        for i in 0..people.len() {
+            let friends = allied(g, people[me].team, people[i].team)
+            if !sees(s.rule, people[me], people[i], friends) { continue }
+            let one = people[i].clone()
+            if friends { one.flags = one.flags | FLAG_ALLY }
+            seen.push(one)
+        }
+        let changed = anew || seen.len() != v.told.len() || (seen.len() > 0 && now >= v.told_at + AGAIN_MS)
+        for i in 0..seen.len() { changed = changed || seen[i].moved(v.told[i]) }
+        if changed {
+            for line in people_lines(seen) { tell(g, v.id, line) }
+            v.told = seen
+            v.told_at = now
+        }
+        left.push(move v)
+    }
+    s.viewers = left
+}
+
+priv fn now_of(g: blood_mod.Game) -> u64 needs { blood_mod.Door } fails { blood_mod.No } {
+    let said = g.ask(["clock"])?
+    if said.len() != 4 { fail blood_mod.No { why: "the game does not say what time it is" } }
+    std.num.parse_u64(said[3]) catch { std.Malformed { .. } => fail blood_mod.No { why: "the game's clock cannot be read" }, std.Overflow { .. } => fail blood_mod.No { why: "the game's clock cannot be read" } }
+}
+
+/// One step of the server's clock.
+pub fn Server.tick(mut s: Server, g: blood_mod.Game) needs { blood_mod.Door, std.sys.Fs } fails { blood_mod.No } {
+    if s.viewers.is_empty() { return }
+    let now = now_of(g)?
+    if now < s.looked_at + LOOK_MS { return }
+    s.looked_at = now
+    if s.read_at == 0 || now >= s.read_at + 1000 {
+        s.read_at = now
+        let place = g.ask(["place"])?
+        if place.len() == 4 { s.read_rules(file_text("${place[2]}/live-settings.kv"), file_text("${place[2]}/map-policy.txt")) }
+    }
+    s.tell_all(g, now, 0)?
+}
+
+priv fn any_of(words: [str], word: str) -> bool { for w in words { if w == word { return true } }; false }
+
+priv fn file_text(path: str) -> str needs { std.sys.Fs } { std.sys.Fs.read_text(path) catch { std.sys.IoError { .. } => "", std.Malformed { .. } => "" } }
+
+/// A line one survivor's game sent. `arkmods hello` as it joins and `arkmods players_req` ask for the map's lines.
+pub fn Server.said(mut s: Server, g: blood_mod.Game, player: u64, line: str) needs { blood_mod.Door } fails { blood_mod.No } {
+    if !line.starts_with("arkmods hello") && line.trim() != "arkmods players_req" { return }
+    let known = for v in s.viewers { if v.id == player { break true } } else { false }
+    if !known { s.viewers.push(Viewer { id: player, told: Vec.new<Person>(), told_at: 0, about: "" }) }
+    s.tell_all(g, now_of(g)?, player)?
+}
+
+test "a map's own rules win over the server's, and what neither says is as it starts" {
+    let s = Server.new()
+    s.read_rules("map_players_visible=tribe\nbed_remote_wake=true\n", "")
+    assert s.about(false) == "mapmeta tribe|0|1"
+    s.read_rules("map_players_visible=all\nbed_remote_wake=true\n", "# this map\nplayers=off\nbed_remote_wake=off\n")
+    assert s.about(false) == "mapmeta off|0|0" && s.about(true) == "mapmeta off|1|1"
+    s.read_rules("", "")
+    assert s.about(false) == "mapmeta all|0|0"
+}

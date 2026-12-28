@@ -58,6 +58,18 @@ fn ArkServer.note_item_use(mut srv: ArkServer, owner: u64, s: ClassSettings) {
     if s.number("MinimumUseInterval") > 0.0f32 { srv.item_uses.insert(cooldown_key(owner, s), srv.world_time_secs()) }
 }
 
+/// Tells everyone looking into `at` that its item `id` was used, so their screens start its wait.
+/// @derived ShooterGameServer.pdb UPrimalInventoryComponent::UsedItem (0x00780b10) MinimumUseInterval, NotifyClientsItemStatus ClientUsedActorItem
+fn ArkServer.tell_item_used(mut srv: ArkServer, at: InventoryRef, s: ClassSettings, id: ItemNetId) {
+    if !(s.number("MinimumUseInterval") > 0.0f32) { return }
+    let guid = srv.inventory_guid(at)
+    let viewers = srv.inventory_viewers(guid)
+    for n in 0..viewers.len() {
+        if srv.peers[viewers[n]].blood_compat { continue }
+        let _ = srv.send_pc_rpc(viewers[n], "ClientUsedActorItem", [RepPropValue.Object { v: guid }, id.to_prop_value()].to_vec())
+    }
+}
+
 /// Whether the durability of items of this class counts.
 /// @derived ShooterGameServer.pdb UPrimalItem::IsBroken (0x007a8000) UsesDurability, bPreventNativeItemBroken
 fn ClassSettings.is_broken(s: ClassSettings, it: InventoryItem) -> bool {
@@ -265,6 +277,7 @@ fn ArkServer.consume_item(mut srv: ArkServer, pi: u64, owner: u64, item_id: Item
     if !s.on("bAllowUseInInventory") || remote && !s.on("bAllowRemoteUseInInventory") { return }
     if !srv.can_use_item(owner, it, remote) { return }
     srv.note_item_use(owner, s)
+    srv.tell_item_used(.Actor { i: owner }, s, item_id)
     if s.on("bThrowOnHotKeyUse") && it.slot_index != -1i32 && !remote {
         srv.drop_pawn_item(pi, owner, item_id)
         return

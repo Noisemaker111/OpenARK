@@ -2,14 +2,14 @@
 /// in space by its four corners, and the marks on them, which lean and turn with it.
 namespace blood_ark_client
 
-/// A sheet is laid out on this many units, whatever its size in the hands.
+/// A sheet that does not say is laid out on this many units, whatever its size in the hands.
 const SHEET_W: f32 = 600.0f32
 const SHEET_H: f32 = 800.0f32
 
 /// The four corners of a sheet as its reader sees them, top left first and clockwise, each forward, right and up of the
-/// eye in centimetres.
+/// eye in centimetres, and how many units it is laid out on.
 @derive(Copy)
-pub struct Sheet { corners: [[f32; 3]; 4] }
+pub struct Sheet { corners: [[f32; 3]; 4], wide: f32, tall: f32 }
 
 /// How the eye sees: the middle of the picture and how far apart a thing one unit off and one unit ahead is drawn.
 @derive(Copy)
@@ -21,7 +21,7 @@ pub fn Eye.new(width: u32, height: u32, fov_deg: f32) -> Eye {
 
 /// Where a place on the sheet is in the picture; none when it is not ahead of the eye.
 pub fn Eye.sees(e: Eye, s: Sheet, x: f32, y: f32) -> Option<(f32, f32)> {
-    let (u, v) = (x / SHEET_W, y / SHEET_H)
+    let (u, v) = (x / s.wide, y / s.tall)
     let p: [f32; 3] = [0.0f32, 0.0f32, 0.0f32]
     for i in 0u64..3u64 {
         let top = s.corners[0][i] + (s.corners[1][i] - s.corners[0][i]) * u
@@ -36,8 +36,8 @@ pub fn Eye.sees(e: Eye, s: Sheet, x: f32, y: f32) -> Option<(f32, f32)> {
 fn lay_on_sheet(mut quads: Vec<UmgDrawQuad>, from: u64, e: Eye, s: Sheet, width: u32, height: u32) {
     for i in from..quads.len() {
         let q = quads[i]
-        let xs: [f32; 4] = [q.x0, q.x1, q.x1, q.x0]
-        let ys: [f32; 4] = [q.y0, q.y0, q.y1, q.y1]
+        let xs: [f32; 4] = if q.cut { q.turned_x } else { [q.x0, q.x1, q.x1, q.x0] }
+        let ys: [f32; 4] = if q.cut { q.turned_y } else { [q.y0, q.y0, q.y1, q.y1] }
         for k in 0u64..4u64 {
             let (x, y) = e.sees(s, xs[k], ys[k]) ?? (-10.0f32, -10.0f32)
             quads[i].turned_x[k] = x
@@ -80,6 +80,31 @@ priv fn words_from(line: str, n: u64) -> str {
 
 const SHEET_PARTS: u64 = 8u64
 
+/// How a mark is laid on what is under it: `over` it, multiplied onto it as `ink`, or added to it as `light`.
+priv fn laid(how: str) -> Option<u32> { if how == "over" { .Some(0u32) } else if how == "ink" { .Some(UMG_KIND_INK) } else if how == "light" { .Some(UMG_KIND_LIGHT) } else { .None } }
+
+/// A shape of any outline that can be seen whole from its first point, each point `x,y,u,v`: where it is on the sheet and
+/// in the picture.
+priv fn push_shape(mut quads: Vec<UmgDrawQuad>, z: i32, slot: u32, kind: u32, points: [str], tint: UmgColor, paper: UmgRect) {
+    let p = Vec.with_capacity<[f32; 4]>(points.len())
+    for i in 0u64..points.len() {
+        let n = points[i].split(",")
+        if n.len() == 4u64 { p.push([sheet_number(n[0]), sheet_number(n[1]), sheet_number(n[2]), sheet_number(n[3])]) }
+    }
+    for i in 2u64..p.len() {
+        let before = quads.len()
+        umg_push_quad_clipped(mut quads, z, slot, kind, 0.5f32, 0.5f32, 0.0f32, 0.0f32, 0.0f32, 0.0f32, 1.0f32, 1.0f32, 0.0f32, 0.0f32, 1.0f32, 1.0f32, tint, paper)
+        if quads.len() == before { return }
+        // Its last corner twice makes a quad a triangle.
+        let (a, b, c) = (p[0], p[i - 1u64], p[i])
+        quads[before].cut = true
+        quads[before].turned_x = [a[0], b[0], c[0], c[0]]
+        quads[before].turned_y = [a[1], b[1], c[1], c[1]]
+        quads[before].cut_u = [a[2], b[2], c[2], c[2]]
+        quads[before].cut_v = [a[3], b[3], c[3], c[3]]
+    }
+}
+
 /// Draws everything on the sheets over the picture. `lacks` gets what could not be drawn, by name.
 fn pages_submit(content_root: str, marks: [str], width: u32, height: u32, fov_deg: f32, mut bank: UmgAssetBank, mut icons: SpeciesIcons, mut lacks: Vec<str>) needs { std.sys.Fs, ArkWgpuHost } {
     let _ = ArkWgpuHost.umg_clear_batches()
@@ -92,8 +117,9 @@ fn pages_submit(content_root: str, marks: [str], width: u32, height: u32, fov_de
         let w = line.split(" ")
         let from = quads.len()
         let z = m.to_i32()
-        if w[0] == "page" && w.len() == 5u64 {
-            sheet = .Some(Sheet { corners: [sheet_place(w[1]), sheet_place(w[2]), sheet_place(w[3]), sheet_place(w[4])] })
+        if w[0] == "page" && (w.len() == 5u64 || w.len() == 7u64) {
+            let (wide, tall) = if w.len() == 7u64 { (std.f32.max(sheet_number(w[5]), 1.0f32), std.f32.max(sheet_number(w[6]), 1.0f32)) } else { (SHEET_W, SHEET_H) }
+            sheet = .Some(Sheet { corners: [sheet_place(w[1]), sheet_place(w[2]), sheet_place(w[3]), sheet_place(w[4])], wide, tall })
             continue
         }
         if w[0] == "notice" {
@@ -119,8 +145,16 @@ fn pages_submit(content_root: str, marks: [str], width: u32, height: u32, fov_de
                 let (x0, y0, x1, y1) = if w[9] == "down" { (x, y + tall * k, x + wide, y + tall * (k + step)) } else { (x + wide * k, y, x + wide * (k + step), y + tall) }
                 umg_push_quad_clipped(mut quads, z, bank.white_tex_slot, 0u32, 0.5f32, 0.5f32, 0.0f32, 0.0f32, x0, y0, x1, y1, 0.0f32, 0.0f32, 1.0f32, 1.0f32, c, paper)
             }
-        } else if w[0] == "picture" && w.len() >= 12u64 {
+        } else if w[0] == "shape" && w.len() >= 8u64 && laid(w[1]) is .Some(kind) {
+            let slot = if w[4] == "-" { Option<u32>.Some(bank.white_tex_slot) } else { bank.get_or_load_texture(content_root, w[4], false) }
+            let .Some(on_it) = slot else {
+                if !lacks.contains(w[4]) { lacks.push(w[4].clone()) }
+                continue
+            }
+            push_shape(mut quads, z, on_it, kind, w.view_of()[5u64..w.len()], ink_of(w[2], w[3]), paper)
+        } else if (w[0] == "picture" || w[0] == "ink") && w.len() >= 12u64 {
             let path = words_from(line, 11u64)
+            let kind = if w[0] == "ink" { UMG_KIND_INK } else { 0u32 }
             let why = ""
             if path.starts_with("icon:") {
                 match icons.of(content_root, path[5..path.len()].clone()) {
@@ -141,7 +175,7 @@ fn pages_submit(content_root: str, marks: [str], width: u32, height: u32, fov_de
                 let (a, b) = (i.to_f32() / SHEET_PARTS.to_f32(), k.to_f32() / SHEET_PARTS.to_f32())
                 let step = 1.0f32 / SHEET_PARTS.to_f32()
                 umg_push_quad_clipped(
-                    mut quads, z, slot, 0u32, 0.5f32, 0.5f32, 0.0f32, 0.0f32,
+                    mut quads, z, slot, kind, 0.5f32, 0.5f32, 0.0f32, 0.0f32,
                     x + wide * a, y + tall * b, x + wide * (a + step), y + tall * (b + step),
                     u0 + (u1 - u0) * a, v0 + (v1 - v0) * b, u0 + (u1 - u0) * (a + step), v0 + (v1 - v0) * (b + step), tint, paper,
                 )
@@ -176,12 +210,24 @@ fn pages_submit(content_root: str, marks: [str], width: u32, height: u32, fov_de
 
 test "a sheet straight ahead is drawn upright, and one leaning away is narrower at its top" {
     let e = Eye.new(1920u32, 1080u32, 90.0f32)
-    let flat = Sheet { corners: [[50.0f32, -10.0f32, 10.0f32], [50.0f32, 10.0f32, 10.0f32], [50.0f32, 10.0f32, -10.0f32], [50.0f32, -10.0f32, -10.0f32]] }
+    let flat = Sheet { corners: [[50.0f32, -10.0f32, 10.0f32], [50.0f32, 10.0f32, 10.0f32], [50.0f32, 10.0f32, -10.0f32], [50.0f32, -10.0f32, -10.0f32]], wide: SHEET_W, tall: SHEET_H }
     assert e.sees(flat, 300.0f32, 400.0f32) is .Some((x, y)) && std.f32.abs(x - 960.0f32) < 0.01f32 && std.f32.abs(y - 540.0f32) < 0.01f32
     assert e.sees(flat, 0.0f32, 0.0f32) is .Some((x, y)) && std.f32.abs(x - 768.0f32) < 0.01f32 && std.f32.abs(y - 348.0f32) < 0.01f32
-    let away = Sheet { corners: [[60.0f32, -10.0f32, 10.0f32], [60.0f32, 10.0f32, 10.0f32], [40.0f32, 10.0f32, -10.0f32], [40.0f32, -10.0f32, -10.0f32]] }
+    let away = Sheet { corners: [[60.0f32, -10.0f32, 10.0f32], [60.0f32, 10.0f32, 10.0f32], [40.0f32, 10.0f32, -10.0f32], [40.0f32, -10.0f32, -10.0f32]], wide: SHEET_W, tall: SHEET_H }
     let .Some((tl, _)) = e.sees(away, 0.0f32, 0.0f32) else { assert false; return }
     let .Some((bl, _)) = e.sees(away, 0.0f32, SHEET_H) else { assert false; return }
     assert tl > bl
     assert words_from("text 1 2 the rest of it", 3u64) == "the rest of it"
+}
+
+test "a sheet of its own size is drawn whole, and a shape's corners go where the sheet is" {
+    let e = Eye.new(1920u32, 1080u32, 90.0f32)
+    let s = Sheet { corners: [[50.0f32, -20.0f32, 10.0f32], [50.0f32, 20.0f32, 10.0f32], [50.0f32, 20.0f32, -10.0f32], [50.0f32, -20.0f32, -10.0f32]], wide: 1000.0f32, tall: 500.0f32 }
+    assert e.sees(s, 1000.0f32, 500.0f32) is .Some((x, y)) && std.f32.abs(x - 1344.0f32) < 0.01f32 && std.f32.abs(y - 732.0f32) < 0.01f32
+    let quads = Vec.new<UmgDrawQuad>()
+    push_shape(mut quads, 0i32, 0u32, UMG_KIND_INK, ["0,0,0,0", "1000,0,1,0", "1000,500,1,1", "0,500,0,1"], UmgColor.rgba(1.0f32, 1.0f32, 1.0f32, 1.0f32), UmgRect.new(-1000.0f32, -1000.0f32, 4000.0f32, 4000.0f32))
+    lay_on_sheet(mut quads, 0u64, e, s, 1920u32, 1080u32)
+    assert quads.len() == 2u64 && quads[1].shader_kind == UMG_KIND_INK
+    assert std.f32.abs(quads[1].turned_x[1] - 1344.0f32) < 0.01f32 && std.f32.abs(quads[1].turned_y[1] - 732.0f32) < 0.01f32
+    assert quads[1].cut_u[1] == 1.0f32 && quads[1].cut_v[1] == 1.0f32
 }

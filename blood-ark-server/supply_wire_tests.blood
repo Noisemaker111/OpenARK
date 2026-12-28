@@ -15,7 +15,7 @@ test "cooked spawning volumes drop a crate that descends, fills from its loot se
 
     let level3 = "/Game/PrimalEarth/Structures/SupplyCrate_Level03"
     let ri = srv.crate_rules(level3) ?? std.u64.MAX
-    assert srv.drops.rules[ri].min_level == 3i32 && srv.drops.rules[ri].sets_without_replacement
+    assert srv.drops.rules[ri].min_level == 3i32 && srv.drops.rules[ri].loot.sets_without_replacement
     assert std.f32.abs(srv.drops.rules[ri].lifetime_secs - 605.0f32) < 0.01f32
     assert std.f32.abs(srv.drops.rules[ri].descent_secs - 147.68f32) < 0.01f32
     assert srv.drops.rules[ri].always_relevant && srv.drops.rules[ri].wear.health(199.0f32) == 100.0f32 && std.f32.abs(srv.drops.rules[ri].wear.health(246.0f32) - 80.0f32) < 0.01f32
@@ -40,7 +40,7 @@ test "cooked spawning volumes drop a crate that descends, fills from its loot se
     for r in 0..srv.drops.rules.len() {
         for _ in 0..40 {
             let inv = ActorInventory.new(1u64, NetworkGuid.invalid(), 10_000.0f32)
-            srv.roll_crate_loot(r, mut inv)
+            srv.roll_crate_loot(r, 1.0f32, mut inv)
             if inv.items.is_empty() { empty += 1u64 }
         }
     }

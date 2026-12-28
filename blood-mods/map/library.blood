@@ -1,0 +1,41 @@
+/// The map as the game loads it: opened, told what happens, and closed (docs/blood-mods.md).
+namespace island_map
+
+/// This build speaks the first version of the words between a mod and its game.
+@export("mod_v1")
+pub fn mod_v1() -> u64 { 1 }
+
+/// Both halves; each game uses the one its events are for.
+priv struct Map { server: Server, reader: Reader }
+
+/// Nothing of a run is worth handing to the next build: both halves ask again for what they need.
+@export("mod_open")
+pub fn mod_open(_kept: [u8]) -> u64 { provide { std.Unsafe } { std.hot.box_new<Map>(Map { server: Server.new(), reader: Reader.new() }) } }
+
+@export("mod_tell")
+pub fn mod_tell(me: u64, ask: u64, host: u64, event: [u8]) {
+    provide { std.sys.Host } { provide { std.Unsafe } { provide { blood_mod.Door } {
+        let g = blood_mod.Game.behind(ask, host)
+        let words = blood_mod.unpack_words(event) ?? Vec.new<str>()
+        let m = std.hot.box_take<Map>(me)
+        m.hear(g, words) catch { blood_mod.No { why } => std.sys.Stdio.eprintln("map: $why") }
+        std.hot.box_put<Map>(me, move m)
+    } } }
+}
+
+@export("mod_keep")
+pub fn mod_keep(_me: u64, mut _kept: [u8]) -> u64 { 0 }
+
+@export("mod_close")
+pub fn mod_close(me: u64) { provide { std.Unsafe } { let _ = std.hot.box_into_inner<Map>(me) } }
+
+/// `tick` and `say <player> <line>` are a server's to tell; `frame <seconds>`, `hear <line>` and `press <key>` a
+/// survivor's own game's.
+priv fn Map.hear(mut m: Map, g: blood_mod.Game, event: [str]) needs { blood_mod.Door, std.sys.Fs } fails { blood_mod.No } {
+    if event.len() == 1 && event[0] == "tick" { m.server.tick(g)? }
+    else if event.len() == 3 && event[0] == "say" { m.server.said(g, std.num.parse_u64(event[1]) catch { std.Malformed { .. } => 0, std.Overflow { .. } => 0 }, event[2])? }
+    else if event.len() != 2 { return }
+    else if event[0] == "frame" { m.reader.frame(g, std.num.parse_f64(event[1]) catch { std.Malformed { .. } => 0.0 })? }
+    else if event[0] == "hear" { m.reader.hear(event[1]) }
+    else if event[0] == "press" && m.reader.press(g, event[1]) { g.tell(["took"]) }
+}
