@@ -253,12 +253,40 @@ fn Frame.name(mut f: Frame, paths: Vec<str>) -> u64 {
     (number << 32u64) | index
 }
 
+/// Resolves pointer hops (`this.Outer.OwningWorld.X` -> `this.world.X`) to the key stored in the frame.
+fn Frame.resolve(f: Frame, p: str) -> Option<str> {
+    if f.values.contains(p) { return .Some(p.clone()) }
+    let dot = p.len()
+    while dot > 0u64 {
+        dot -= 1u64
+        if p.byte(dot) != '.' { continue }
+        let holder = p[0u64..dot].clone().replace("*", "")
+        let held = f.values.lookup(holder) ?? continue
+        if held == "@this;" {
+            let next = "this${p[dot..p.len()]}"
+            if f.values.contains(next) { return .Some(next) }
+        }
+        if held.len() > 2u64 && f.named.contains(held[1u64..held.len() - 1u64].clone()) {
+            return f.resolve("this.${held[1u64..held.len() - 1u64]}${p[dot..p.len()]}")
+        }
+    }
+    if p.contains("*") {
+        let plain = p.replace("*", "")
+        if f.values.contains(plain) { return .Some(plain) }
+    }
+    .None
+}
+
 /// Puts a value back. One the frame never named may only be what it was: nothing.
 fn Frame.put(mut f: Frame, paths: Vec<str>, text: str) {
+    let resolved = Vec.with_capacity<str>(paths.len())
+    for k in 0..paths.len() {
+        resolved.push(f.resolve(paths[k]) ?? paths[k].clone())
+    }
     let there = false
     for p in 0..f.parts.len() {
         for i in 0..f.parts[p].pieces.len() {
-            if paths.contains(f.parts[p].pieces[i].path) {
+            if paths.contains(f.parts[p].pieces[i].path) || resolved.contains(f.parts[p].pieces[i].path) {
                 f.parts[p].pieces[i].text = text.clone()
                 there = true
             }

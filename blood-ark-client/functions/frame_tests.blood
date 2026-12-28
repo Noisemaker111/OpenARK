@@ -67,3 +67,13 @@ test "a struct handed over by pointer is the argument it is, and an address of n
     assert Heard {}.thing(7u64) == "@nobody's;"
     assert Heard {}.thing(ark_place(3u64, -1i64)) == "@nobody's;"
 }
+
+test "a write into a named object follows pointer hops in the frame" {
+    let f = Frame { heard: Heard { on: true }, parts: [], values: Map.new(), given: "", named: ["level", "world"], odd: false }
+    f.values.insert("this.Outer", "@level;")
+    f.values.insert("this.level.OwningWorld", "@world;")
+    f.values.insert("this.world.bFlag", "F")
+    f.parts.push(Part { label: ".world.bFlag=", pieces: [Piece { path: "this.world.bFlag", text: "F" }], was: ".world.bFlag=F" })
+    f.put(["this.Outer.OwningWorld.bFlag"], "T")
+    assert !f.odd && f.parts[0].written() == ".world.bFlag=T"
+}
