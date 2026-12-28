@@ -23,12 +23,18 @@ pub struct SoundInGame {
     pub id: u64
     pub cue: u64
     pub play: PlayingSound
+    /// Who holds it in the hand (`HeldSound`).
+    pub held: Option<u64> = .None
 }
 
 pub struct SoundPlayer {
     pub sounds: Vec<SoundInGame> = []
     pub voices: Vec<Option<SoundVoiceUse>> = []
     pub dice: SoundDice = SoundDice { stream: 0u32, crt: 1u32 }
+    pub held: Vec<HeldSound> = []
+    /// Those of the held sounds that are over since this was emptied last, for the scripts that want to know.
+    pub over: Vec<u64> = []
+    priv next_held: u64 = 0u64
     /// The voices nobody uses: the one given back last is taken first.
     priv free: Vec<u64> = []
     priv next_sound: u64 = 0u64
@@ -72,6 +78,7 @@ pub fn SoundPlayer.start(mut p: SoundPlayer, cues: Vec<SoundCue>, cue: u64, move
         p.end_sound(old)
     }
     p.next_sound += 1u64
+    sound.reverb = sound.spatial && sound.falloff is .Some(_) && !sound.ui && !sound.music
     p.sounds.push(SoundInGame { id: p.next_sound, cue: cue, play: sound })
     .Some(p.next_sound)
 }
@@ -122,10 +129,12 @@ pub fn SoundPlayer.stop_all(mut p: SoundPlayer, screens_too: bool) {
     }
 }
 
-priv fn SoundPlayer.end_sound(mut p: SoundPlayer, i: u64) {
+fn SoundPlayer.end_sound(mut p: SoundPlayer, i: u64) {
     let id = p.sounds[i].id
     for k in 0..p.sounds[i].play.waves.len() { if p.voice_of(id, k) is .Some(v) { p.give_back(v) } }
+    let held = p.sounds[i].held
     let _ = p.sounds.remove(i) catch { NotFound { .. } => return }
+    if held is .Some(h) { p.held_ended(h, true) }
 }
 
 priv fn SoundPlayer.voice_of(p: SoundPlayer, sound: u64, wave: u64) -> Option<u64> {
@@ -142,7 +151,7 @@ priv fn SoundPlayer.give_back(mut p: SoundPlayer, v: u64) {
 /// `ended` are the numbers of the voices that have played their wave to its end.
 /// @derived ShooterGame.pdb FAudioDevice::Update
 pub fn SoundPlayer.step(mut p: SoundPlayer, mut cues: Vec<SoundCue>, mut board: SoundBoard, ears: SoundEars, dt: f32, time: f64, paused: bool, ended: Vec<u64>) {
-    if paused == p.ran { p.hold(paused) }
+    if paused == p.ran { p.pause(paused) }
     p.ran = !paused
     board.step(time)
     for v in 0..p.voices.len() {
@@ -159,13 +168,19 @@ pub fn SoundPlayer.step(mut p: SoundPlayer, mut cues: Vec<SoundCue>, mut board: 
     for c in first..calls.len() {
         let .Some(i) = p.place(calls[c].sound) else { continue }
         let w = p.sounds[i].play.waves[calls[c].wave]
-        if cues[p.sounds[i].cue].class is .Some(k) { heard.push((k, w.volume * w.multiplier)) }
+        if p.class_of(cues, i) is .Some(k) { heard.push((k, w.volume * w.multiplier)) }
     }
     board.heard(heard)
 }
 
+/// The class sound `i` is in: its own, else its cue's.
+@budget(max_heap_allocs: 0)
+priv fn SoundPlayer.class_of(p: SoundPlayer, cues: Vec<SoundCue>, i: u64) -> Option<u64> {
+    if p.sounds[i].play.class is .Some(k) { .Some(k) } else { cues[p.sounds[i].cue].class }
+}
+
 /// @derived ShooterGame.pdb FAudioDevice::HandlePause
-priv fn SoundPlayer.hold(mut p: SoundPlayer, paused: bool) {
+priv fn SoundPlayer.pause(mut p: SoundPlayer, paused: bool) {
     for v in 0..p.voices.len() {
         let .Some(was) = p.voices[v] else { continue }
         let .Some(i) = p.place(was.sound) else { continue }
@@ -189,7 +204,7 @@ priv fn SoundPlayer.listen(mut p: SoundPlayer, mut cues: Vec<SoundCue>, board: S
             p.end_sound(i)
             continue
         }
-        if cues[cue].class is .Some(k) { p.sounds[i].play.group = .Some(board.now[k]) }
+        if p.class_of(cues, i) is .Some(k) { p.sounds[i].play.group = .Some(board.now[k]) }
         p.sounds[i].play.step(mut cues[cue], mut p.dice, ears, if paused && !p.sounds[i].play.ui { 0.0f32 } else { dt })
         if p.sounds[i].play.over {
             p.end_sound(i)

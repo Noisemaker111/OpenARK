@@ -36,6 +36,15 @@ fn ArkServer.mark_buff_hunters(mut srv: ArkServer) {
 /// @runs APrimalBuff::BuffAdjustDamage APrimalBuff::BPAdjustDamage_Ex APrimalBuff::BPAdjustRadialDamage APrimalBuff::BuffPostAdjustDamage APrimalBuff::NotifyDamage
 /// @runs UShooterDamageType::BPAdjustDamage APrimalCharacter::BPAdjustDamage
 fn ArkServer.take_blow(mut srv: ArkServer, victim: u64, attacker: i32, damage: f32, torpor_share: f32, torpor: f32, kind: str, blast: Option<Vec3>) -> CombatHitOutcome needs { std.sys.Fs } {
+    let hit = srv.land_blow(victim, attacker, damage, torpor_share, torpor, kind.clone(), blast)
+    // A creature whose own script settles its damage takes it at the end of the tick.
+    if !hit.killed { srv.leave_changes(victim, attacker, if srv.gameplay.bp_hooked[victim] != 0u8 { damage } else { hit.damage_dealt }, kind) }
+    hit
+}
+
+/// The blow itself.
+/// @derived ShooterGameServer.pdb APrimalCharacter::TakeDamage (0x004bc940)
+priv fn ArkServer.land_blow(mut srv: ArkServer, victim: u64, attacker: i32, damage: f32, torpor_share: f32, torpor: f32, kind: str, blast: Option<Vec3>) -> CombatHitOutcome needs { std.sys.Fs } {
     let speaks = if kind.is_empty() { false } else { let own = srv.class_book.find(srv.dino_registry.roots, kind); srv.class_book.classes[own].on("bUseBPAdjustDamage") }
     let scale = srv.type_scale(victim, attacker, kind)
     if damage <= 0.0f32 || srv.gameplay.is_dead[victim] != 0u8 || (!speaks && srv.gameplay.bp_hooked[victim] == 0u8 && srv.buffed_body(victim).is_none()) {

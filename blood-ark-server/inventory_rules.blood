@@ -140,7 +140,7 @@ fn ArkServer.may_put_in(mut srv: ArkServer, ai: u64, at: InventoryRef, it: Inven
         let onto = for i in 0..inv.items.len() { if inv.items[i].kind == it.kind && !inv.items[i].is_blueprint && inv.items[i].quantity < size { break true } } else { false }
         if !stacks || it.is_blueprint || size < 2u32 || !onto { return 0u32 }
     }
-    let carried = if at is .Actor { i } && i < srv.gameplay.len() { srv.gameplay.weight[i] } else { inv.total_weight_modded(srv.workshop_mods) }
+    let carried = if at is .Actor { i } && i < srv.gameplay.len() { srv.gameplay.weight[i] } else { srv.load_of(at, inv) }
     let each = if it.is_blueprint { srv.class_book.classes[c].number("BlueprintWeight") } else { srv.workshop_mods.effective_item_weight(it.kind) }
     let some = fits_under(srv.weight_allowed(s, at), carried, each, it.quantity, want)
     if some == 0u32 { return 0u32 }

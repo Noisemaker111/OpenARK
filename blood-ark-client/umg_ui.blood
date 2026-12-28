@@ -2762,6 +2762,8 @@ pub struct UmgLoadedTex {
     pub width: u32
     pub height: u32
     pub rgba: Vec<u8>
+    /// A picture too big to hold unpacked, as ARK packs it, until the renderer has it; `rgba` is empty then.
+    pub packed: Option<DecodedRawTexture>
     pub repeat_uv: bool
     pub gpu_slot: u32
     pub uploaded: bool
@@ -2790,6 +2792,7 @@ pub fn UmgAssetBank.new() -> UmgAssetBank {
         width: 1u32
         height: 1u32
         rgba: [255u8, 255u8, 255u8, 255u8]
+        packed: .None
         repeat_uv: false
         gpu_slot: 0u32
         uploaded: false
@@ -2899,10 +2902,16 @@ priv fn umg_load_loose_icon(content_root: str, vpath: str) -> Option<TextureMip>
     let raw: Vec<u8> = try { std.sys.Fs.read(disk)? } catch { std.sys.IoError { .. } => return .None }
     let .Ok(pkg) = try parse_package(raw.view_of()) else { return .None }
     if pkg.find_export_of_class("Texture2D").is_none() { return umg_resolve_material_texture(content_root, pkg, raw.view_of(), 2048u64) }
-    // A picture that comes in one size only is taken whole, however big it is.
-    let sized = try decode_texture2d(raw.view_of(), 2048u64)
-    let .Ok(dt) = (if sized.is_ok() { move sized } else { try decode_texture2d(raw.view_of(), 8192u64) }) else { return .None }
+    let .Ok(dt) = try decode_texture2d(raw.view_of(), 2048u64) else { return .None }
     if dt.mips.is_empty() { .None } else { .Some(dt.mips[0].clone()) }
+}
+
+/// A picture that comes in one size only, and that beyond 2048: book paper is 4000 by 2660. It stays packed.
+priv fn umg_load_big_picture(content_root: str, vpath: str) -> Option<DecodedRawTexture> needs { std.sys.Fs } {
+    let .Some(disk) = umg_resolve_vpath(content_root, vpath) else { return .None }
+    let raw: Vec<u8> = try { std.sys.Fs.read(disk)? } catch { std.sys.IoError { .. } => return .None }
+    let .Ok(t) = try decode_texture2d_raw(raw.view_of(), 8192u64) else { return .None }
+    .Some(move t)
 }
 
 /// Loads (or retrieves cached) cooked `UTexture2D` or `UMaterial` brush texture into the bank.
@@ -2924,7 +2933,12 @@ pub fn UmgAssetBank.get_or_load_texture(
         return .None
     }
     let loose = umg_load_loose_icon(content_root, vpath)
-    let .Some(mip) = (if loose.is_some() { move loose } else { load_container_icon(content_root, vpath, 2048u64) }) else { return .None }
+    let icon: Option<TextureMip> = if loose.is_some() { move loose } else { load_container_icon(content_root, vpath, 2048u64) }
+    let packed: Option<DecodedRawTexture> = if icon.is_some() { .None } else { umg_load_big_picture(content_root, vpath) }
+    let mip = if packed is .Some(t) { TextureMip { width: t.top_mip.width, height: t.top_mip.height, rgba: [] } } else {
+        let .Some(m) = icon else { return .None }
+        m.clone()
+    }
     let slot = bank.next_gpu_slot
     bank.next_gpu_slot += 1u32
     let idx = bank.textures.len()
@@ -2933,6 +2947,7 @@ pub fn UmgAssetBank.get_or_load_texture(
         width: mip.width.to_u32()
         height: mip.height.to_u32()
         rgba: move mip.rgba
+        packed: move packed
         repeat_uv
         gpu_slot: slot
         uploaded: false
@@ -3007,6 +3022,7 @@ pub fn UmgAssetBank.get_or_load_font(
             width: ptex.width.to_u32()
             height: ptex.height.to_u32()
             rgba: move prgba
+            packed: .None
             repeat_uv: false
             gpu_slot: slot
             uploaded: false
@@ -3045,6 +3061,7 @@ pub fn UmgAssetBank.register_decoded_texture(
         width: mip.width.to_u32()
         height: mip.height.to_u32()
         rgba: mip.rgba.clone()
+        packed: .None
         repeat_uv
         gpu_slot: slot
         uploaded: false
@@ -3547,15 +3564,24 @@ pub fn UmgAssetBank.sync_gpu_textures(mut bank: UmgAssetBank) -> u64 needs { Ark
     for i in 0..bank.textures.len() {
         if !bank.textures[i].uploaded {
             let t = bank.textures[i]
-            let rc = ArkWgpuHost.umg_upload_tex(
-                t.gpu_slot,
-                t.width,
-                t.height,
-                t.rgba.view_of(),
-                if t.repeat_uv { 1u32 } else { 0u32 },
-            )
+            let repeat = if t.repeat_uv { 1u32 } else { 0u32 }
+            let rc = if t.packed is .Some(p) {
+                let code = match p.format {
+                    .Dxt1 => GPU_TEX_BC1
+                    .Dxt5 => GPU_TEX_BC3
+                    _ => GPU_TEX_RGBA8
+                }
+                let took = if code == GPU_TEX_RGBA8 { -1i32 } else { ArkWgpuHost.umg_upload_packed_tex(t.gpu_slot, code, t.width, t.height, p.top_mip.raw_bytes.view_of(), repeat) }
+                if took == 0i32 { took } else {
+                    let rgba = decode_texture_pixels(p.format, p.top_mip.raw_bytes.view_of(), p.top_mip.width, p.top_mip.height)
+                    ArkWgpuHost.umg_upload_tex(t.gpu_slot, t.width, t.height, rgba.view_of(), repeat)
+                }
+            } else {
+                ArkWgpuHost.umg_upload_tex(t.gpu_slot, t.width, t.height, t.rgba.view_of(), repeat)
+            }
             if rc == 0i32 {
                 bank.textures[i].uploaded = true
+                bank.textures[i].packed = .None
                 newly_uploaded += 1u64
             }
         }

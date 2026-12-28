@@ -73,7 +73,7 @@ priv fn ls_build_pipe(
         samp_group: 0u32, samp_binding_base: 16u32, entry_name: entry.clone(),
         use_explicit_bindings: false, preserve_cb_layout: true,
     }
-    let .Some((wgsl0, _info)) = dxbc_to_wgsl(dx.view_of(), bm) else { return 0u64 }
+    let .Some(wgsl0) = dxbc_to_wgsl_cached(dx.view_of(), bm) else { return 0u64 }
     let wgsl = wgsl0.replace("  @location(1) in1: vec4<f32>,\n", "").replace("dx_in.in1", "vec4<f32>(0.0)")
     let mod_h = wgpu_create_shader_str(wgsl)
     if mod_h == 0u64 { return 0u64 }

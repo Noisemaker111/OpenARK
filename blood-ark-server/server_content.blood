@@ -34,6 +34,7 @@ pub fn ArkServer.load_cooked_content(mut srv: ArkServer, map_dir: str) needs { s
     let spoil_setting = srv.spoil_book.server
     srv.spoil_book = load_spoil_book(roots)
     srv.spoil_book.server = spoil_setting
+    srv.loads.read_items(roots)
     srv.recipes.link_subclasses(roots, mut srv.class_book, srv.spoil_book)
     srv.player_spoil = read_cooked_spoil_profile(roots, "/Game/PrimalEarth/CoreBlueprints/PlayerPawnTest.PlayerPawnTest_C")
     srv.pawn_cdo_colors = load_pawn_cdo_colors(roots)
@@ -59,6 +60,7 @@ pub fn ArkServer.load_cooked_content(mut srv: ArkServer, map_dir: str) needs { s
     srv.load_day_clock(roots)
     let _ = srv.explorer_notes.load_cooked(roots)
     srv.join_gifts.load_cooked(roots)
+    srv.load_hexagon_store(roots)
     srv.load_bp_events(roots)
     srv.load_player_level_rules(roots)
     srv.breeding.clear()
@@ -81,11 +83,14 @@ pub fn ArkServer.load_cooked_content(mut srv: ArkServer, map_dir: str) needs { s
     }
     for species in DINO_SPECIES_FIRST..=DINO_SPECIES_LAST { srv.load_attack_states(species, srv.dino_ai[species.to_u64()]) }
     srv.species_spoil.clear()
+    srv.loads.carriers.clear()
     for species in 0u16..=DINO_SPECIES_LAST {
         if species < DINO_SPECIES_FIRST {
             srv.species_spoil.push(SpoilProfile.none())
+            srv.loads.carriers.push(Vec.new<SpoilMultiplier>())
         } else {
             srv.species_spoil.push(read_cooked_spoil_profile(roots, species_asset(species).bp_package))
+            srv.loads.carriers.push(read_item_multipliers(roots, species_asset(species).bp_package, WEIGHT_MULTIPLIERS))
         }
     }
     srv.structure_spoil.clear()
@@ -147,6 +152,7 @@ fn ArkServer.push_container_facts(mut srv: ArkServer, roots: ArkMapRoots, kind: 
         read_cooked_container_capacity(roots, class_path) ?? 0i32
     } else { 0i32 }
     srv.container_capacities.push(cap)
+    srv.loads.containers.push(if structure_category_has_inventory(category) { read_item_multipliers(roots, class_path, WEIGHT_MULTIPLIERS) } else { Vec.new<SpoilMultiplier>() })
     srv.structure_spoil.push(if structure_category_has_inventory(category) {
         read_cooked_spoil_profile(roots, class_path)
     } else { SpoilProfile.none() })

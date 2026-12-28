@@ -1,0 +1,97 @@
+namespace blood_ark_server
+
+test "a set of engram points costs more the more one has bought, until no more are sold" {
+    let store = HexagonStore { options: Vec.new<TradeOption>(), engram_steps: [(100i32, 1000i32), (200i32, 1200i32), (300i32, 1600i32)].to_vec() }
+    assert store.engram_cost(0i32) == 1000i32 && store.engram_cost(99i32) == 1000i32
+    assert store.engram_cost(100i32) == 1200i32 && store.engram_cost(299i32) == 1600i32
+    assert store.engram_cost(300i32) == -1i32 && HexagonStore.new().engram_cost(5i32) == 0i32
+}
+
+/// The place of an offer in the store, by the end of its class.
+priv fn HexagonStore.place(store: HexagonStore, ending: str) -> i32 {
+    for i in 0..store.options.len() { if store.options[i].package.ends_with(ending) { return i.to_i32() } }
+    -1i32
+}
+
+priv fn ArkServer.carried(srv: ArkServer, ai: u64, class: str) -> u32 {
+    let n = 0u32
+    let kind = srv.item_guids.kind_of_class(class)
+    for i in 0..srv.inventories[ai].items.len() { if kind != ITEM_NONE && srv.inventories[ai].items[i].kind == kind { n += srv.inventories[ai].items[i].quantity } }
+    n
+}
+
+@tag("game-files")
+test "over UDP a survivor buys with hexagons what each offer's own class says, and no more than they can pay" {
+    provide { std.sys.Host } {
+    let ip = std.sys.Ipv4Addr.from_bits(0x7F00_0001u32)
+    let local = std.sys.SocketAddr.V4 { ip, port: 0u16 }
+    let done = try {
+        let qfd = std.sys.bind_udp(local)?
+        defer std.sys.Net.close_quiet(move qfd)
+        let gfd = std.sys.bind_udp(local)?
+        defer std.sys.Net.close_quiet(move gfd)
+        let fd = std.sys.bind_udp(local)?
+        defer std.sys.Net.close_quiet(move fd)
+        std.sys.Net.set_nonblocking(qfd, true)?
+        std.sys.Net.set_nonblocking(gfd, true)?
+        std.sys.Net.set_nonblocking(fd, true)?
+        let game = std.sys.SocketAddr.V4 { ip, port: std.sys.Net.local_port(gfd)? }
+        let srv = ArkServer.new("Hexagons", "TheIsland", std.sys.Net.local_port(gfd)?, WorldActor.SoA.with_capacity(0u64))
+        srv.on_fixture = true
+        srv.load_cooked_content("")
+        // The Island offers only what every map does.
+        assert !srv.hexagon_store.options.is_empty() && srv.hexagon_store.place("TradeOption_Bile") < 0i32
+        let roots = srv.dino_registry.roots.clone()
+        srv.hexagon_store = read_hexagon_store(roots, "/Game/Genesis/CoreBlueprints/Environment/DayCycleManager_Genesis")
+        let me = join_as(fd, mut srv, qfd, gfd, game, "Trader", "76561198000000791")?
+        srv.peers[0].blood_compat = false
+        srv.peers[0].package_map.use_stock_item_net_info = true
+        let ai = srv.peers[0].player_actor_idx ?? 0u64
+        srv.actors.mode[ai] = MODE_WALKING
+        let polls = 1u64
+        let bile = srv.hexagon_store.place("TradeOption_Bile")
+        assert bile >= 0i32 && srv.hexagon_store.options[bile.to_u64()].cost == 350i32
+
+        // Without hexagons nothing comes.
+        me.on_pawn(fd, game, "ServerRequestHexagonTrade", [RepPropValue.Int32 { v: bile }, .Int32 { v: 1i32 }].to_vec())?
+        polls += 1u64; srv.poll_udp(qfd, gfd, polls)
+        assert srv.peers[0].gameplay_rpcs_handled == 1u64 && srv.carried(ai, "PrimalItemResource_AmmoniteBlood_C") == 0u32
+
+        assert srv.set_hexagons(0u64, 1000i32)
+        me.on_pawn(fd, game, "ServerRequestHexagonTrade", [RepPropValue.Int32 { v: bile }, .Int32 { v: 2i32 }].to_vec())?
+        polls += 1u64; srv.poll_udp(qfd, gfd, polls)
+        assert srv.hexagons_of(0u64) == 300i32
+        assert srv.carried(ai, "PrimalItemResource_AmmoniteBlood_C") == 2u32
+        // Two more cost more than what is left.
+        me.on_pawn(fd, game, "ServerRequestHexagonTrade", [RepPropValue.Int32 { v: bile }, .Int32 { v: 2i32 }].to_vec())?
+        polls += 1u64; srv.poll_udp(qfd, gfd, polls)
+        assert srv.hexagons_of(0u64) == 300i32 && srv.carried(ai, "PrimalItemResource_AmmoniteBlood_C") == 2u32
+
+        // Engram points: the offer's own script asks what the next set costs, and grants 20.
+        srv.hexagon_store = read_hexagon_store(roots, "/Game/Genesis2/CoreBlueprints/Environment/DayCycleManager_Gen2")
+        let points = srv.hexagon_store.place("TradeOption_EngramPoints")
+        assert points >= 0i32
+        assert srv.set_hexagons(0u64, 1500i32)
+        srv.trade_hexagons(0u64, points, 1i32)
+        assert srv.hexagons_of(0u64) == 500i32 && srv.bought_engram_points(0u64) == 20i32
+        // One set at a time.
+        srv.trade_hexagons(0u64, points, 2i32)
+        assert srv.bought_engram_points(0u64) == 20i32
+        // A loot crate opens in the hands of whoever bought it, as its own script says.
+        let crate = srv.hexagon_store.place("TradeOption_LootCrate_lvl2")
+        assert crate >= 0i32
+        let had = srv.inventories[ai].items.len()
+        assert srv.set_hexagons(0u64, 20_500i32)
+        srv.trade_hexagons(0u64, crate, 1i32)
+        assert srv.hexagons_of(0u64) == 500i32 && srv.carried(ai, "PrimalItemConsumable_Lootcrate_lvl2_C") == 0u32
+        for i in 0..srv.net_log.len() { assert !srv.net_log[i].contains("rpc-not-sent") && !srv.net_log[i].contains("bp:TradeOption") }
+        assert srv.inventories[ai].items.len() > had
+        // Asleep one buys nothing.
+        srv.gameplay.unconscious[ai] = 1u8
+        srv.trade_hexagons(0u64, points, 1i32)
+        assert srv.hexagons_of(0u64) == 500i32
+        true
+    } catch { std.sys.IoError { .. } => false }
+    assert done
+    }
+}

@@ -6,6 +6,7 @@ namespace blood_ark_bpvm
 pub struct AskedOfServer {
     pub what: str
     pub who: ObjectId
+    pub amount: i32 = 0i32
 }
 
 fn has_body_thunk(lower_name: str) -> bool {
@@ -20,6 +21,7 @@ fn has_body_thunk(lower_name: str) -> bool {
         | "setforcedisableclientgravitysim" | "setpreventsaving" | "forcesettamedaggressionlevel" | "getusescolorizationregion"
         | "getcolorsetinidcesasstring" | "getcolorsetnamesasarray" | "destroycontroller" | "oncryo" | "cancryo"
         | "bpsetrecoveryratestatusvalue" | "setvaluetoaddpersecond" | "convertinttocharacterstatusenum" | "addstatusvaluemodifier" | "setmaxstatusvalue"
+        | "gethexcosttopurchasenextengrampoint" | "purchaseengrampoint" | "use"
         | "disablemovement" | "setwalkablefloorz" | "k2_getwalkablefloorz" | "contextmovereset" | "uncrouch" | "addforce" | "newfallvelocity" => true
         _ => false
     }
@@ -254,6 +256,13 @@ fn call_body_thunk(mut host: ArkNativeHost, target: Option<ObjectId>, lower_name
             let _ = host.raise(id, "BP_OnLandingInterruptedNotify", [])
             .None
         }
+        // --- Bought with hexagons ---
+        // @derived ShooterGameServer.pdb AShooterPlayerState::GetHexCostToPurchaseNextEngramPoint (0x00f0c620): the server knows what was bought before
+        "gethexcosttopurchasenextengrampoint" => .Some(.Int(host.held(id, "HexCostToPurchaseNextEngramPoint").as_i32()))
+        // @derived ShooterGameServer.pdb AShooterPlayerController::PurchaseEngramPoint (0x00ed8700)
+        "purchaseengrampoint" => { host.asked.push(AskedOfServer { what: "PurchaseEngramPoint", who: id, amount: first.as_i32() }); .None }
+        // @derived ShooterGameServer.pdb UPrimalItem::Use
+        "use" => { host.asked.push(AskedOfServer { what: "Use", who: id }); .None }
         // --- What only its picture shows ---
         // @derived ShooterGameServer.pdb APrimalCharacter::EnableIK: off on a server unless the class or the caller says so
         "enableik" => { host.keep(id, "bIKEnabled", .Bool(first.as_bool() && (arg_at(args, 1).as_bool() || host.held_flag(id, "bForceIKOnDedicatedServer")))); .None }

@@ -79,12 +79,11 @@ test "over UDP a dropped stack lies on the ground until used, and a compost bin 
         srv.gameplay.ai[wild].poop_item = dung
         srv.gameplay.ai[wild].poop_min = 100.0f32
         srv.gameplay.ai[wild].poop_max = 300.0f32
-        srv.gameplay.ai[wild].poop_life = dropped_life_secs(roots.clone(), dung)
-        assert srv.gameplay.ai[wild].poop_life == 60.0f32
         srv.step_dung(1.0f32)
         assert srv.structures.ground.is_empty()
         srv.step_dung(400.0f32)
         assert srv.structures.ground.len() == 1u64 && srv.structures.ground[0].item.kind == dung
+        assert srv.structures.ground[0].rules.life == 60.0f32
         // Stock reads stat values only for a class that cooks bUseItemStats. Dung has a durability and
         // no stats; sending them anyway made ShooterGame.exe drop the connection.
         assert srv.item_guids.load_cooked_stats(roots.clone()) == 0u64

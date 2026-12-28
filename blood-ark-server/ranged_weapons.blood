@@ -18,14 +18,6 @@ pub struct LiveProjectile {
     pub top: f32 = 0.0f32
 }
 
-@derive(Copy, Eq, Show)
-pub struct PendingTorpor {
-    pub victim: u64
-    pub attacker: u64
-    pub per_sec: f32
-    pub left: f32
-}
-
 /// One species' physics bodies, read when a shot first leaves near it.
 priv struct CreatureBodies {
     species: u16
@@ -40,7 +32,6 @@ pub struct RangedState {
     pub shooters: Map<u64, ShooterState>
     pub projectiles: Vec<LiveProjectile>
     pub stuck: Vec<StuckArrow>
-    pub torpor: Vec<PendingTorpor>
     /// Whom each piercing projectile in flight has already hit.
     pub struck: Vec<(NetworkGuid, u64)>
     pub launched: u64
@@ -57,7 +48,6 @@ pub fn RangedState.new() -> RangedState {
         shooters: Map.new<u64, ShooterState>(),
         projectiles: Vec.new<LiveProjectile>(),
         stuck: Vec.new<StuckArrow>(),
-        torpor: Vec.new<PendingTorpor>(),
         struck: Vec.new<(NetworkGuid, u64)>(),
         bodies: Vec.new<CreatureBodies>(),
         launched: 0u64,
@@ -240,7 +230,6 @@ fn ArkServer.resend_item(mut srv: ArkServer, pi: u64, ai: u64, slot: u64) {
 /// Takes `qty` of ammunition `kind` out of the survivor's stacks.
 /// @derived ShooterGameServer.pdb AShooterWeapon::ConsumeAmmoItem (0x00f4d6d0) bIsFromUseConsumption, ShowHUDNotification
 fn ArkServer.take_ammo(mut srv: ArkServer, pi: u64, ai: u64, kind: u16, qty: u32) {
-    let before_w = srv.inventories[ai].total_weight_modded(srv.workshop_mods)
     let spent = Vec.new<(ItemNetId, u32)>()
     let left = qty
     while left > 0u32 {
@@ -254,7 +243,7 @@ fn ArkServer.take_ammo(mut srv: ArkServer, pi: u64, ai: u64, kind: u16, qty: u32
         left = left - take
         spent.push((id, rem))
     }
-    srv.apply_weight_delta(ai, before_w, srv.inventories[ai].total_weight_modded(srv.workshop_mods))
+    srv.weigh(ai)
     srv.tell_spent(.Actor { i: ai }, spent, true)
 }
 
@@ -270,17 +259,20 @@ fn ArkServer.spend_round(mut srv: ArkServer, pi: u64, ai: u64) -> Option<u64> ne
     let state = srv.ranged.shooters.lookup(pi) ?? ShooterState.idle()
     if item.clip.rounds == 0u16 || now < state.ready_at || state.loaded_at >= 0.0 { return .None }
     if item_uses_stats(item.kind) && item.durability <= 0.0f32 { return .None }
+    let .Some(takes) = srv.weapon_grants_shot(pi, ai, s.per_shot) else { return .None }
+    if item.clip.rounds < takes { return .None }
     state.ready_at = now + s.time_between.to_f64()
     srv.ranged.shooters.insert(pi, state)
-    let rounds = item.clip.rounds - 1u16
+    let rounds = item.clip.rounds - takes
     srv.inventories[ai].items[slot].clip.rounds = rounds
     let _ = srv.send_char_rpc(pi, "NetSimulatedForceUpdateAimedActors", [RepPropValue.Float { v: 0.0f32 }])
     if item_uses_stats(item.kind) {
         let _ = srv.wear_item(ai, item.id, -s.durability_per_shot)
     }
-    if s.consume_on_use { srv.take_ammo(pi, ai, s.ammo_kind, 1u32) }
+    if s.consume_on_use { srv.take_ammo(pi, ai, s.ammo_kind, takes.to_u32()) }
     srv.send_clip(pi, rounds, true)
     srv.replicate_ammo(pi, ai)
+    srv.tell_weapon(pi, ai, .Fired)
     .Some(p)
 }
 
@@ -348,13 +340,8 @@ fn ArkServer.ranged_hit(mut srv: ArkServer, ai: u64, victim: u64, p: u64, damage
     let by = srv.ranged.profiles[p].structure
     let kind = if by.type_ancestry.is_empty() { "" } else { by.type_ancestry[0].clone() }
     srv.strike(Blow { victim, by: ai.to_i32(), asked: s.damage, dealt: hit.damage_dealt, kind, impulse: by.impulse, way: .Point, from, at, bone: bone.clone() })
-    let damage = hit.damage_dealt
     srv.total_weapon_hits += 1u64
     if s.hit_marker { srv.show_hit_marker(ai, victim) }
-    if !hit.killed && s.torpor_later > 0.0f32 && s.torpor_secs > 0.0f32 {
-        let total = damage * s.torpor_later
-        srv.ranged.torpor.push(PendingTorpor { victim, attacker: ai, per_sec: total / s.torpor_secs, left: total })
-    }
     if srv.ranged.profiles[p].victim_buff is .Some(buff) && !hit.killed { srv.give_buff(victim, buff, .Some(ai)) }
 }
 
@@ -493,12 +480,20 @@ fn ArkServer.confirm_hit(mut srv: ArkServer, ai: u64, p: u64, eye: Vec3, point: 
         found
     }
     let .Some(j) = victim else { return }
-    if j >= srv.actors.len() || !srv.can_be_shot(ai, j) { return }
+    if j >= srv.actors.len() || j == ai || srv.gameplay.is_dead[j] != 0u8 || srv.actors.mode[j] == MODE_NONE { return }
     let (center, shape) = srv.body_of(j)
     let reach = shape.half_height + shape.radius + s.leeway
     if point.sub(center).len_sq() > reach * reach { return }
     if srv.collision.raycast(eye, point.sub(eye), 0.98f32).is_some() { return }
-    let raw = srv.ranged_damage(ai, p) * srv.inventories[ai].held_damage_factor()
+    let by = srv.ranged.profiles[p].structure
+    let (by_type, by_impulse) = (by.type_package.clone(), by.impulse)
+    let .Some(raw) = srv.weapon_deals(ai, j, point, srv.ranged_damage(ai, p) * srv.inventories[ai].held_damage_factor(), by_type, by_impulse) else { return }
+    // Below nothing it heals, its own side too.
+    if raw < 0.0f32 {
+        srv.actors.health[j] = std.f32.min(srv.actors.health[j] - raw, srv.actors.max_health[j])
+        return
+    }
+    if !srv.can_be_shot(ai, j) { return }
     // A survivor's armor comes from the piece over the hit bone; a creature keeps its saddle.
     let armored = if srv.actors.kind[j] == KIND_PLAYER { raw } else { armor_reduce(mut srv.gameplay, j, raw) }
     let dealt = srv.armored_damage(j, armored, s.armor, bone, true)
@@ -528,6 +523,11 @@ pub fn ArkServer.handle_ranged_weapon_rpc(mut srv: ArkServer, pi: u64, rpc: Deco
     if srv.handle_cryopod_rpc(pi, ai, name, rpc.args) { return true }
     // A weapon being put away no longer fires.
     if srv.ranged.shooters.lookup(pi) is .Some(state) && state.away_at >= 0.0 { return true }
+    if name == "ServerStartSecondaryAction" {
+        srv.tell_weapon(pi, ai, .SecondAction)
+        return true
+    }
+    if name == "ServerStartFire" { srv.tell_weapon(pi, ai, .TriggerPulled) } else if name == "ServerStopFire" { srv.tell_weapon(pi, ai, .TriggerReleased) }
     if srv.held_slot(ai).is_none() { return false }
     if srv.handle_fuel_weapon_rpc(pi, ai, srv.held_kind(ai), name) { return true }
     if name == "ServerStartReload" {
@@ -753,21 +753,6 @@ pub fn ArkServer.step_ranged(mut srv: ArkServer, dt: f32) needs { std.sys.Fs } {
     srv.step_shot_scripts(dt)
     srv.do_asked_blasts()
     if srv.ranged.projectiles.is_empty() { srv.ranged.struck.clear() }
-    let k = 0u64
-    while k < srv.ranged.torpor.len() {
-        let owed = srv.ranged.torpor[k]
-        let pay = std.f32.min(owed.per_sec * dt, owed.left)
-        if owed.victim < srv.gameplay.len() && srv.gameplay.is_dead[owed.victim] == 0u8 {
-            let mults = eval_ini_multipliers(srv.bp_runtime, srv.multipliers)
-            let _ = apply_damage_and_torpor(mut srv.actors, mut srv.gameplay, owed.victim, owed.attacker.to_i32(), 0.0f32, pay, mults)
-        }
-        if owed.left - pay <= 0.0f32 || owed.victim >= srv.gameplay.len() || srv.gameplay.is_dead[owed.victim] != 0u8 {
-            let _ = srv.ranged.torpor.swap_remove(k) catch { std.NotFound { .. } => break }
-            continue
-        }
-        srv.ranged.torpor[k] = PendingTorpor { victim: owed.victim, attacker: owed.attacker, per_sec: owed.per_sec, left: owed.left - pay }
-        k = k + 1u64
-    }
 }
 
 /// @derived ShooterGameServer.pdb AShooterWeapon::AssociatedPrimalItem of the C4 remote

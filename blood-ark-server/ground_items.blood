@@ -7,19 +7,6 @@ namespace blood_ark_server
 /// @derived ShooterGameServer.pdb AShooterPlayerController::ServerRemovePawnItem_Implementation LastServerRemovePawnItemTime
 const REMOVE_PAWN_ITEM_COOLDOWN_SECS: f64 = 0.05
 
-/// `ADroppedItem::InitialLifeSpan`, unless the item cooks `DroppedItemLifeSpanOverride`.
-/// @derived ShooterGameServer.pdb ADroppedItem::ADroppedItem (0x00290700), ADroppedItem::SetupDroppedItemLifeSpan
-pub const DROPPED_ITEM_LIFE_SECS: f32 = 120.0f32
-/// `ADroppedItem::MaxPickUpDistance`.
-/// @derived ShooterGameServer.pdb ADroppedItem::ADroppedItem (0x00290700)
-pub const DROPPED_ITEM_REACH: f32 = 500.0f32
-/// The use index that puts a dropped item in the user's inventory.
-/// @derived ShooterGameServer.pdb ADroppedItem::TryMultiUse
-pub const MULTI_USE_PICK_UP: i32 = 100
-/// How far off a client is shown a dropped item, squared: 45 m.
-/// @derived ShooterGameServer.pdb ADroppedItem::ADroppedItem (0x002906e0) NetCullDistanceSquared = 2.025e+07
-const GROUND_ITEM_CULL_SQ: f32 = 20_250_000.0f32
-const DROPPED_ITEM_ARCHETYPE: str = "/Game/PrimalEarth/Test/DroppedItemGeneric.Default__DroppedItemGeneric_C"
 const COMPOST_ITEM_PACKAGE: str = "/Game/PrimalEarth/CoreBlueprints/Items/Consumables/PrimalItemConsumable_Fertilizer_Compost"
 
 /// @derived ShooterGameServer.pdb ADroppedItem::MyItemInfo, DroppedByName
@@ -30,46 +17,42 @@ pub struct GroundItem {
     pub y: f32
     pub z: f32
     pub seconds_left: f32
+    /// Seconds since it fell.
+    pub lain: f32
     pub dropped_by: str
+    /// The class of actor it is, and what that says.
+    pub package: str
+    pub rules: LyingRules
 }
 
-/// The cooked `DroppedItemLifeSpanOverride` of `kind`, else the dropped item's own life span.
-/// @derived cooked UPrimalItem::DroppedItemLifeSpanOverride (PrimalEarth/CoreBlueprints/Items/Consumables/BaseBPs/PrimalItemConsumablePoop.uasset)
-pub fn dropped_life_secs(roots: ArkMapRoots, kind: u16) -> f32 needs { std.sys.Fs } {
-    let package = package_of_class_path(item_spec(kind).blueprint_path)
-    let cooked = read_cooked_class_f32(roots, package, "DroppedItemLifeSpanOverride") ?? 0.0f32
-    if cooked > 0.0f32 { cooked } else { DROPPED_ITEM_LIFE_SECS }
-}
-
-/// Puts one stack on the ground at `at` for `seconds_left`.
-/// @derived ShooterGameServer.pdb UPrimalInventoryComponent::EjectItem (0x007577f0)
-pub fn ArkServer.drop_on_ground(mut srv: ArkServer, item: InventoryItem, at: Vec3, dropped_by: str, seconds_left: f32) {
+/// Puts one stack on the ground at `at`, as the actor its class names.
+/// @derived ShooterGameServer.pdb UPrimalInventoryComponent::EjectItem (0x007577f0), UPrimalInventoryComponent::StaticDropItem (0x00758220)
+pub fn ArkServer.drop_on_ground(mut srv: ArkServer, item: InventoryItem, at: Vec3, dropped_by: str) needs { std.sys.Fs } {
+    let (package, rules) = srv.lying_as(item.kind)
     let n = srv.structures.next_ground_id
     srv.structures.next_ground_id += 1u32
-    let actor_guid = srv.guid_cache.assign_dynamic(NetworkGuid.invalid(), "DroppedItemGeneric_$n")
+    let actor_guid = srv.guid_cache.assign_dynamic(NetworkGuid.invalid(), "${class_name_of(package)}_$n")
     let loose = item
     loose.equipped = false
     loose.slot_index = -1i32
     let z = srv.structures.cache_z(at, srv.collision)
     // A fertilized egg lies, warming or chilling, until it hatches or spoils.
-    let life = if item.egg != 0u32 && srv.set_egg_down(item.egg, Vec3.new(at.x, at.y, z)) { EGG_GROUND_SECS } else { seconds_left }
-    srv.structures.ground.push(GroundItem { actor_guid, item: loose, x: at.x, y: at.y, z, seconds_left: life, dropped_by: dropped_by.clone() })
+    let seconds_left = if item.egg != 0u32 && srv.set_egg_down(item.egg, Vec3.new(at.x, at.y, z)) { LIES_FOREVER } else { rules.life }
+    srv.structures.ground.push(GroundItem { actor_guid, item: loose, x: at.x, y: at.y, z, seconds_left, lain: 0.0f32, dropped_by: dropped_by.clone(), package, rules })
 }
 
 /// @derived ShooterGameServer.pdb AActor::LifeSpanExpired
 pub fn ArkServer.step_ground_items(mut srv: ArkServer, dt: f32) {
-    if srv.structures.ground.is_empty() { return }
-    let kept = Vec.new<GroundItem>()
-    let waiting = std.mem.take(mut srv.structures.ground)
-    for i in 0..waiting.len() {
-        if waiting[i].seconds_left <= dt { continue }
-        let g = GroundItem {
-            actor_guid: waiting[i].actor_guid, item: waiting[i].item, x: waiting[i].x, y: waiting[i].y, z: waiting[i].z,
-            seconds_left: waiting[i].seconds_left - dt, dropped_by: waiting[i].dropped_by.clone(),
+    let i = 0u64
+    while i < srv.structures.ground.len() {
+        if srv.structures.ground[i].seconds_left <= dt {
+            let _ = srv.structures.ground.remove(i) catch { std.NotFound { .. } => return }
+            continue
         }
-        kept.push(move g)
+        srv.structures.ground[i].seconds_left -= dt
+        srv.structures.ground[i].lain += dt
+        i += 1u64
     }
-    srv.structures.ground = move kept
 }
 
 /// @derived ShooterGameServer.pdb AActor replicated properties, ADroppedItem::MyItemInfo, DroppedByName, DroppedItemDestructionTime
@@ -82,6 +65,36 @@ pub fn build_dropped_item_layout() -> RepLayout {
     l
 }
 
+/// @derived ShooterGameServer.pdb ADroppedItemEgg::GetLifetimeReplicatedProps (0x0029e690), after ADroppedItem's nine (17 to 25)
+fn build_dropped_egg_layout() -> RepLayout {
+    let l = build_dropped_item_layout()
+    l.add(26u16, "bIsEggTooHot", .Bool, .None)
+    l.add(27u16, "bIsEggTooCold", .Bool, .None)
+    l
+}
+
+/// Puts how egg item `i` fares in what a client is sent.
+/// @derived ShooterGameServer.pdb ADroppedItemEgg::UpdateEgg (0x0029efc0)
+priv fn ArkServer.write_egg_weather(srv: ArkServer, i: u64, layout: RepLayout, mut vals: Vec<RepPropValue>) {
+    let w = srv.weather_of_egg(srv.structures.ground[i].item.egg)
+    let _ = layout.set_by_name(mut vals, "bIsEggTooHot", .Bool { v: w == .TooHot })
+    let _ = layout.set_by_name(mut vals, "bIsEggTooCold", .Bool { v: w == .TooCold })
+}
+
+/// Tells client `pi` when the egg it sees in `slot` gets too hot, too cold or fine again.
+/// @derived ShooterGameServer.pdb UActorChannel::ReplicateActor (0x024fc8d0)
+priv fn ArkServer.update_ground_egg(mut srv: ArkServer, pi: u64, slot: u64, i: u64) {
+    let layout = build_dropped_egg_layout()
+    let vals = srv.peers[pi].view.remains[slot].ch.rep_state.values.clone()
+    srv.write_egg_weather(i, layout, mut vals)
+    if vals == srv.peers[pi].view.remains[slot].ch.rep_state.values { return }
+    let spawn = ActorSpawnHeader.stably_named(srv.peers[pi].view.remains[slot].guid)
+    let flags = ReplicationFlags { net_initial: false, net_owner: false, net_simulated: true, rep_physics: false }
+    if (try {
+        srv.peers[pi].view.remains[slot].ch.replicate_properties(spawn, Vec.new<NetworkGuid>(), layout, vals, flags, mut srv.peers[pi].package_map, srv.guid_cache)?
+    } catch { NetError { .. } => .None }) is .Some((b, ex)) { let _ = srv.queue_peer_bunch(pi, move b, ex) }
+}
+
 /// Opens the channel that shows ground item `i` to client `pi`.
 /// @derived ShooterGameServer.pdb UActorChannel::ReplicateActor (0x024fc8d0)
 priv fn ArkServer.open_ground_item(mut srv: ArkServer, pi: u64, i: u64) {
@@ -89,14 +102,20 @@ priv fn ArkServer.open_ground_item(mut srv: ArkServer, pi: u64, i: u64) {
     let pos = Vec3.new(srv.structures.ground[i].x, srv.structures.ground[i].y, srv.structures.ground[i].z)
     let holder = ActorInventory.new(0u64, NetworkGuid.invalid(), 0.0f32)
     holder.items.push(srv.structures.ground[i].item)
-    let layout = build_dropped_item_layout()
+    let is_egg = srv.structures.ground[i].rules.is_egg
+    let layout = if is_egg { build_dropped_egg_layout() } else { build_dropped_item_layout() }
     let vals = layout.default_values()
+    if is_egg { srv.write_egg_weather(i, layout, mut vals) }
     let _ = layout.set_by_name(mut vals, "Role", .Byte { v: 3u8 })
     let _ = layout.set_by_name(mut vals, "RemoteRole", .Byte { v: 1u8 })
     let _ = layout.set_by_name(mut vals, "MyItemInfo", holder.to_stock_item_net_info_prop_for(0u64, srv.item_guids, ""))
     let _ = layout.set_by_name(mut vals, "DroppedByName", .Str { v: srv.structures.ground[i].dropped_by.clone() })
-    let _ = layout.set_by_name(mut vals, "DroppedItemDestructionTime", .Double { v: srv.world_time_secs() + srv.structures.ground[i].seconds_left.to_f64() })
-    let archetype = srv.guid_cache.register_static_path(DROPPED_ITEM_ARCHETYPE, Guid.zero())
+    // What lies for good has no time to count down to.
+    if srv.structures.ground[i].seconds_left < LIES_FOREVER {
+        let _ = layout.set_by_name(mut vals, "DroppedItemDestructionTime", .Double { v: srv.world_time_secs() + srv.structures.ground[i].seconds_left.to_f64() })
+    }
+    let package = srv.structures.ground[i].package.clone()
+    let archetype = srv.guid_cache.register_static_path("$package.Default__${class_name_of(package)}", Guid.zero())
     let ch = ActorChannel.new(srv.take_channel(pi), guid, layout)
     let spawn = ActorSpawnHeader.dynamic(guid, archetype, pos, Rotator { pitch: 0.0f32, yaw: 0.0f32, roll: 0.0f32 })
     let flags = ReplicationFlags { net_initial: true, net_owner: false, net_simulated: true, rep_physics: false }
@@ -116,10 +135,12 @@ priv fn ArkServer.open_ground_item(mut srv: ArkServer, pi: u64, i: u64) {
 pub fn ArkServer.replicate_ground_items(mut srv: ArkServer, pi: u64, viewer: u64) {
     for i in 0..srv.structures.ground.len() {
         let g_guid = srv.structures.ground[i].actor_guid
-        if !srv.in_net_range(viewer, srv.structures.ground[i].x, srv.structures.ground[i].y, srv.structures.ground[i].z, GROUND_ITEM_CULL_SQ) { continue }
+        if !srv.in_net_range(viewer, srv.structures.ground[i].x, srv.structures.ground[i].y, srv.structures.ground[i].z, srv.structures.ground[i].rules.seen_sq) { continue }
         let slot = 0u64
         while slot < srv.peers[pi].view.remains.len() && srv.peers[pi].view.remains[slot].guid != g_guid { slot += 1u64 }
-        if slot == srv.peers[pi].view.remains.len() { srv.open_ground_item(pi, i) } else { srv.peers[pi].view.remains[slot].seen = srv.tick_count }
+        if slot == srv.peers[pi].view.remains.len() { srv.open_ground_item(pi, i); continue }
+        srv.peers[pi].view.remains[slot].seen = srv.tick_count
+        if srv.structures.ground[i].rules.is_egg { srv.update_ground_egg(pi, slot, i) }
     }
 }
 
@@ -135,30 +156,29 @@ pub fn StructureWorld.ground_index(sw: StructureWorld, guid: NetworkGuid) -> Opt
 /// @derived ShooterGameServer.pdb ADroppedItem::TryMultiUse
 pub fn ArkServer.pick_up_ground_item(mut srv: ArkServer, pi: u64, ai: u64, target: NetworkGuid, use_idx: i32) -> bool needs { std.sys.Fs } {
     let .Some(i) = srv.structures.ground_index(target) else { return false }
-    if use_idx != MULTI_USE_PICK_UP || ai >= srv.inventories.len() || srv.gameplay.is_dead[ai] != 0u8 || srv.gameplay.unconscious[ai] != 0u8 { return true }
-    let g = srv.structures.ground[i].item
+    if (use_idx != MULTI_USE_PICK_UP && use_idx != MULTI_USE_PICK_UP_ALL) || ai >= srv.inventories.len() || srv.gameplay.is_dead[ai] != 0u8 || srv.gameplay.unconscious[ai] != 0u8 { return true }
+    if srv.structures.ground[i].rules.stuck { return true }
     let d = Vec3.new(srv.actors.px[ai] - srv.structures.ground[i].x, srv.actors.py[ai] - srv.structures.ground[i].y, srv.actors.pz[ai] - srv.structures.ground[i].z)
-    if d.len_sq() > DROPPED_ITEM_REACH * DROPPED_ITEM_REACH { return true }
+    if d.len_sq() > srv.structures.ground[i].rules.reach * srv.structures.ground[i].rules.reach { return true }
+    let others = if use_idx == MULTI_USE_PICK_UP_ALL { srv.lying_near(ai, i) } else { Vec.new<NetworkGuid>() }
+    for n in 0..others.len() { if srv.structures.ground_index(others[n]) is .Some(k) { srv.take_ground_item(pi, ai, k) } }
+    if srv.structures.ground_index(target) is .Some(k) { srv.take_ground_item(pi, ai, k) }
+    true
+}
+
+/// Puts ground item `i` in survivor `ai`'s inventory.
+/// @derived ShooterGameServer.pdb ADroppedItem::TryMultiUse (0x00295e80) UPrimalInventoryComponent::AddItem, Destroy
+priv fn ArkServer.take_ground_item(mut srv: ArkServer, pi: u64, ai: u64, i: u64) needs { std.sys.Fs } {
+    let g = srv.structures.ground[i].item
     let at: InventoryRef = .Actor { i: ai }
-    let .Some(inv) = srv.copy_inventory(at) else { return true }
+    let .Some(inv) = srv.copy_inventory(at) else { return }
     let (id, _, fresh) = inv.add_item_modded(g.kind, g.quantity, -1i32, srv.workshop_mods)
     if fresh && inv.find_by_id(id) is .Some(k) { inv.carry_over(k, g) }
     srv.commit_inventory(at, move inv, .Some(pi), true)
     if g.egg != 0u32 { srv.lift_egg(g.egg) }
     let from = Vec3.new(srv.structures.ground[i].x, srv.structures.ground[i].y, srv.structures.ground[i].z)
     srv.alert_egg_parents(ai, g.kind, from, srv.structures.ground[i].dropped_by.is_empty())
-    let gone = std.mem.take(mut srv.structures.ground)
-    let kept = Vec.new<GroundItem>()
-    for k in 0..gone.len() {
-        if k == i { continue }
-        let one = GroundItem {
-            actor_guid: gone[k].actor_guid, item: gone[k].item, x: gone[k].x, y: gone[k].y, z: gone[k].z,
-            seconds_left: gone[k].seconds_left, dropped_by: gone[k].dropped_by.clone(),
-        }
-        kept.push(move one)
-    }
-    srv.structures.ground = move kept
-    true
+    let _ = srv.structures.ground.remove(i) catch { std.NotFound { .. } => return }
 }
 
 /// `ServerDropFromRemoteInventory`: one stack out of an open container, onto the ground at the
@@ -177,8 +197,7 @@ pub fn ArkServer.drop_from_remote(mut srv: ArkServer, pi: u64, ai: u64, comp: Ne
     let _ = inv.remove_by_id(id, item.quantity)
     srv.commit_inventory(at, move inv, .Some(pi), false)
     let pos = Vec3.new(srv.actors.px[ai], srv.actors.py[ai], srv.actors.pz[ai])
-    let life = dropped_life_secs(srv.dino_registry.roots.clone(), item.kind)
-    srv.drop_on_ground(item, pos, srv.metadata[ai].player_name.clone(), life)
+    srv.drop_on_ground(item, pos, srv.metadata[ai].player_name.clone())
 }
 
 /// Throws one of the survivor's own stacks on the ground, at most once every 0.05 s.
@@ -195,8 +214,7 @@ pub fn ArkServer.drop_pawn_item(mut srv: ArkServer, pi: u64, ai: u64, id: ItemNe
     let _ = inv.remove_by_id(id, item.quantity)
     srv.commit_inventory(.Actor { i: ai }, move inv, .Some(pi), false)
     let pos = Vec3.new(srv.actors.px[ai], srv.actors.py[ai], srv.actors.pz[ai])
-    let life = dropped_life_secs(srv.dino_registry.roots.clone(), item.kind)
-    srv.drop_on_ground(item, pos, srv.metadata[ai].player_name.clone(), life)
+    srv.drop_on_ground(item, pos, srv.metadata[ai].player_name.clone())
 }
 
 /// Wild creatures drop their cooked dung on their cooked timer while anyone is near enough to
@@ -222,7 +240,7 @@ pub fn ArkServer.step_dung(mut srv: ArkServer, dt: f32) needs { std.sys.Fs } {
         srv.gameplay.poop_in[i] = srv.gameplay.ai[i].poop_min + (if span > 0.0f32 { span * roll } else { 0.0f32 })
         // The first pass only starts the clock.
         if left <= 0.0f32 { continue }
-        srv.drop_dung(i, kind, srv.gameplay.ai[i].poop_life)
+        srv.drop_dung(i, kind)
     }
 }
 

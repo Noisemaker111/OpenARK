@@ -1095,7 +1095,9 @@ pub fn call_primal_thunk(
         | "releaseclimbinganchor" | "bpattachedrootcomponent" => .None
         "ismeshgameplayrelevant" => .Some(.Bool(true))
         "getmybiomezonevolume" | "getsnapshotcomponent" | "getpassengerperseat"
-        | "gettamedfollowtarget" | "getweapon" | "getweaponmesh" => .Some(.Object(.None))
+        | "gettamedfollowtarget" | "getweaponmesh" => .Some(.Object(.None))
+        // @derived ShooterGameServer.pdb AShooterCharacter::GetWeapon CurrentWeapon
+        "getweapon" => .Some(.Object(match target { .Some(id) => host.held(id, "CurrentWeapon").as_object(), .None => .None }))
         "isunderwaterwalkingtoggledon" | "iscurrentlyplayingattackanimation"
         | "isfirstperson" | "isusingshield" | "isclimbinghanging" => .Some(.Bool(false))
         "bpisvalidunstasiscaster" => .Some(.Bool(match target { .Some(id) => host.is_a(id, "ShooterCharacter"), .None => false }))

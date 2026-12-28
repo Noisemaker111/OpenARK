@@ -53,7 +53,7 @@ priv fn ts_sky_upload(data: Vec<f32>, w: u32, h: u32) -> TsSkyTexture needs { Wg
 }
 
 /// @derived SimulSky_MD.dll BaseGpuSkyGenerator::MakeLossAndInscatterTextures
-pub fn ts_sky_shared(fx: TsEffects, key: TsSkyKey) -> Option<TsSkyShared> needs { WgpuFfi } {
+pub fn ts_sky_shared(fx: TsEffects, key: TsSkyKey) -> Option<TsSkyShared> needs { std.sys.Env, std.sys.Fs, WgpuFfi } {
     let a = key.air.atmosphere
     let kernels: Vec<TsKernel> = []
     let names = ["gpu_loss_compute", "gpu_insc_compute", "gpu_skyl_compute", "gpu_light_table_compute"]
@@ -72,7 +72,7 @@ pub fn ts_sky_shared(fx: TsEffects, key: TsSkyKey) -> Option<TsSkyShared> needs 
 }
 
 /// @derived SimulSky_MD.dll BaseGpuSkyGenerator::MakeLossAndInscatterTextures (simul_gpu_sky.fxo)
-priv fn ts_sky_kernel(fx: TsEffects, name: str) -> Option<TsKernel> needs { WgpuFfi } {
+priv fn ts_sky_kernel(fx: TsEffects, name: str) -> Option<TsKernel> needs { std.sys.Env, std.sys.Fs, WgpuFfi } {
     let formats: Vec<TsUavFormat> = [TsUavFormat { name: "targetTexture", wgsl: "rgba32float", format: 0x29u32 }]
     for i in 0..fx.passes.len() {
         if fx.passes[i].name == name { return ts_kernel_new(fx.passes[i], fx.states.view_of(), formats.view_of()) }

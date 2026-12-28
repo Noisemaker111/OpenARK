@@ -106,7 +106,7 @@ pub fn ArkServer.download_survivor_from_cluster(mut srv: ArkServer, pi: u64, ste
             srv.inventories[ai].unlocked_engrams = record.unlocked_engrams.clone()
             let cargo = srv.adopt_eggs(record.items)
             restore_inventory_from_cluster(mut srv.inventories[ai], cargo, srv.world_time_secs(), utc_now_secs())
-            srv.gameplay.weight[ai] = srv.inventories[ai].total_weight()
+            srv.weigh(ai)
             srv.peers[pi].profile_xp = record.xp
             if ai < srv.metadata.len() {
                 srv.metadata[ai].player_name = record.player_name.clone()
@@ -353,8 +353,8 @@ pub fn ArkServer.spawn_dino_record(mut srv: ArkServer, ai: u64, record: DinoTran
             }
         }
     }
-    srv.gameplay.weight[new_idx] = dinv.total_weight()
     srv.inventories.push(move dinv)
+    srv.weigh(new_idx)
     srv.metadata.push(ActorMetadata {
         class_name: record.class_name.clone(),
         player_name: "",

@@ -103,6 +103,10 @@ fn push_native_ancestry(chain: Vec<ChainLink>, mut out: Vec<str>) {
     }
 }
 
+/// The health of a piece whose class names none.
+/// @derived ShooterGameServer.pdb APrimalTargetableActor::APrimalTargetableActor Health 100
+const NATIVE_HEALTH: f32 = 100.0f32
+
 /// @derived ShooterGameServer.pdb APrimalTargetableActor::AdjustDamage (0x00a6aa10) UPrimalStructureSettings::BaseDamageTypeAdjusters, ExtraDamageTypeAdjusters
 pub fn load_structure_profile(roots: ArkMapRoots, class_path: str) -> Option<StructureProfile> needs { std.sys.Fs } {
     let package = package_of_class_path(class_path)
@@ -111,7 +115,7 @@ pub fn load_structure_profile(roots: ArkMapRoots, class_path: str) -> Option<Str
     if body.is_empty() { return .None }
     let out = StructureProfile.native()
     let cooked_max = chain_f32(body, "MaxHealth", 0i32, 0.0f32)
-    out.health = chain_f32(body, "Health", 0i32, cooked_max)
+    out.health = chain_f32(body, "Health", 0i32, if cooked_max > 0.0f32 { cooked_max } else { NATIVE_HEALTH })
     if out.health <= 0.0f32 { return .None }
     let settings = Vec.new<ChainLink>()
     push_class_chain(roots, chain_object(body, "StructureSettingsClass"), mut settings)

@@ -156,6 +156,7 @@ fn answer_like_ark(function: str, q: StockAnswer, kinds: Map<str, u16>, facts: M
         for i in 0..rows.len() { target.adjusters.push(DamageAdjuster { type_package: rows[i].type_package.clone(), multiplier: rows[i].multiplier }) }
         return .Some([structure_damage_of(weapon, target, n[2] != 0.0f32)])
     }
+    if function == "APrimalDinoCharacter::GetRandomBaseLevel" || function.starts_with("UPrimalCharacterStatusComponent::") { return level_like_ark(function, q, n, facts) }
     if function == "UPrimalItem::GetSpoilingTime" { return .None }
     if function.starts_with("UPrimalItem::") {
         // An item we do not have has no numbers.
