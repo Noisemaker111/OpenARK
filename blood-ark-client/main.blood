@@ -1277,7 +1277,7 @@ priv fn cmd_island(cfg_in: IslandConfig) -> u8 needs { std.sys.Env, std.sys.Fs, 
     }
     let map_sky = load_map_sky_settings(dirs.seekfree_root); apply_day_cycle_into(mut map_sky, dirs.seekfree_root, cfg.time_of_day)
     load_ark_sky_curves_into(mut map_sky, dirs.content_root, cfg.time_of_day)
-    let gpu_passes = upload_ark_post_process_and_clouds(map_sky, dirs.content_root, cfg.max_tex)
+    let gpu_passes = upload_ark_post_process_and_clouds(map_sky, dirs.content_root, cfg.max_tex, ReflReach { x: 0.0f32, y: 0.0f32, radius: 0.0f32 })
     let post_volumes = load_post_volumes(dirs.seekfree_root)
     let post_volume_last = 0u64
     if map_sky.loaded {
@@ -2045,6 +2045,15 @@ priv fn cmd_island(cfg_in: IslandConfig) -> u8 needs { std.sys.Env, std.sys.Fs, 
                 }
                 .None => {}
             }
+            // The minimap follows the survivor: the server's spawn anchors world units once joined.
+            let map_yaw = std.f32.atan2(std.f32.cos(surv.yaw_rad), -std.f32.sin(surv.yaw_rad)) * (180.0f32 / std.f32.PI)
+            let (map_x, map_y, map_day) = if live_sess_opt is .Some(ls) && ls.player_status.has_spawn_pos {
+                (ls.player_status.spawn_ue_x + (surv.x - eye.x) * 100.0f32, ls.player_status.spawn_ue_y + (surv.z - eye.z) * 100.0f32, ls.rpc_events.server_day_number.to_u32())
+            } else {
+                (terrain.origin_ue_x + surv.x * 100.0f32, terrain.origin_ue_y + surv.z * 100.0f32, 1u32)
+            }
+            umg_inv.minimap = .Some(MinimapPose { map_name: active_map_name.clone(), ue_x: map_x, ue_y: map_y, yaw_deg: map_yaw, hours: cfg.time_of_day, day: map_day })
+
             if inv_ui_dirty {
                 let ui_st = if live_sess_opt is .Some(ls) {
                     let base_ui = build_inventory_ui_state(

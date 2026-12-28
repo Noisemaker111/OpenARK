@@ -6,6 +6,11 @@ const FLOOR_EDGE: f32 = 0.15f32
 /// @derived ShooterGameServer.pdb UCharacterMovementComponent::FindFloor (0x024d1500) MAX_FLOOR_DIST + KINDA_SMALL_NUMBER
 const FLOOR_REACH: f32 = 2.4001f32
 
+/// A walking capsule floats this far off its floor; outside the band it is put in the middle.
+/// @derived UE4.5 UCharacterMovementComponent::AdjustFloorHeight MIN_FLOOR_DIST 1.9, MAX_FLOOR_DIST 2.4
+const FLOOR_GAP_MIN: f32 = 1.9f32
+const FLOOR_GAP_MAX: f32 = 2.4f32
+
 /// Whether a hit counts as floor beneath a body of `radius` at `center`.
 /// @derived ShooterGameServer.pdb UCharacterMovementComponent::ComputeFloorDist (0x024d0670) IsWithinEdgeTolerance
 @budget(max_heap_allocs: 0)
@@ -28,6 +33,17 @@ priv fn PhysHit.is_level(h: PhysHit, need: f32) -> bool { h.impact_normal.z >= n
 /// @derived ShooterGameServer.pdb UCharacterMovementComponent::ComputeFloorDist (0x024d0670)
 @budget(max_heap_allocs: 0)
 fn CollisionWorld.body_floor(w: CollisionWorld, center: Vec3, shape: CharacterCollisionShape, walkable: f32) -> Option<(PhysHit, bool)> {
+    match w.body_floor_gap(center, shape, walkable) {
+        .Some((hit, mesh, _)) => .Some((hit, mesh))
+        .None => .None
+    }
+}
+
+/// The same, with how far below the body the floor is: under 0 when it is sunk in it.
+/// `bash tools/stock-answers.sh UCharacterMovementComponent::FindFloor` compares it with ARK's own.
+/// @derived ShooterGameServer.pdb UCharacterMovementComponent::ComputeFloorDist (0x024d0670) Hit.Time * TraceDist - ShrinkHeight
+@budget(max_heap_allocs: 0)
+fn CollisionWorld.body_floor_gap(w: CollisionWorld, center: Vec3, shape: CharacterCollisionShape, walkable: f32) -> Option<(PhysHit, bool, f32)> {
     let reach = shape.step_height + FLOOR_REACH
     let barrel = f32_max(shape.half_height - shape.radius, 0.0f32)
     let radius = shape.radius
@@ -47,13 +63,21 @@ fn CollisionWorld.body_floor(w: CollisionWorld, center: Vec3, shape: CharacterCo
                 .Some(m) => m.face_index == hit.face_index && m.t == hit.t
                 .None => false
             }
-            return .Some((hit, mesh))
+            return .Some((hit, mesh, f32_max(hit.t * (reach + shrink) - shrink, -shape.radius)))
         }
         if turn == 1 { break }
         radius = f32_max(radius - FLOOR_EDGE - 1.0e-4f32, 0.0f32)
         shrink = barrel * 0.9f32
     }
     .None
+}
+
+/// The height a walking body at `z` is moved to when its floor is `gap` below it: a little off the floor.
+/// `bash tools/stock-answers.sh UCharacterMovementComponent::AdjustFloorHeight` compares it with ARK's own.
+/// @derived ShooterGameServer.pdb UCharacterMovementComponent::AdjustFloorHeight (0x024ccc90) MIN_FLOOR_DIST 1.9, MAX_FLOOR_DIST 2.4
+@budget(max_heap_allocs: 0)
+fn settled_height(z: f32, gap: f32) -> f32 {
+    if gap >= FLOOR_GAP_MIN && gap <= FLOOR_GAP_MAX { z } else { z + (CHARACTER_FLOOR_DIST - gap) }
 }
 
 /// @derived UE4.5 FPlane (test ground)

@@ -968,11 +968,9 @@ pub fn step_ai_and_status_tick(
             if gp.dont_wander[i] == 0u8 && gp.ai_state_timer[i] <= 0.0f32 {
                 // Pick a new wander destination around home (3D underwater volume for marine AI!)
                 let seed = (i.to_u32() + 1u32).wrapping_mul(1664525u32).wrapping_add(tick_num.to_u32().wrapping_mul(1013904223u32))
-                let ang = ai_hash_f32(seed) * 2.0f32 * std.f32.PI
-                // @derived ShooterGameServer.pdb APrimalDinoAIController::StaticGetRandomWanderDestination (0x0059f5d0)
-                let rad = gp.ai[i].wander_min + ai_hash_f32(seed ^ 0xA5A5u32) * gp.ai[i].wander_extra
-                let gx = gp.home_x[i] + std.f32.cos(ang) * rad
-                let gy = gp.home_y[i] + std.f32.sin(ang) * rad
+                let picked = wander_place(gp.home_x[i], gp.home_y[i], gp.ai[i].wander_min, gp.ai[i].wander_extra, ai_hash_f32(seed ^ 0xA5A5u32), ai_hash_f32(seed))
+                let gx = picked.x
+                let gy = picked.y
                 let gz = if is_aquatic {
                     let seabed = collision.ground_z_at(gx, gy, actors.water_z[i], actors.floor_z[i])
                     let lo_z = seabed + 60.0f32
@@ -1082,7 +1080,7 @@ pub fn step_ai_and_status_tick(
                     } else {
                         DEFAULT_LEASH_RANGE_CM
                     }
-                    if gp.cast_left[i] > 0.0f32 || (gp.attack_cooldown[i] <= 0.0f32 && special_swing(mut gp, i, actors.kind[tu], std.f32.sqrt(d2), tick_num)) {
+                    if gp.cast_left[i] > 0.0f32 || (gp.attack_cooldown[i] <= 0.0f32 && special_swing(mut gp, i, actors.mode[i], actors.kind[tu], std.f32.sqrt(d2), tick_num)) {
                         actors.ax[i] = 0.0f32
                         actors.ay[i] = 0.0f32
                         actors.az[i] = 0.0f32
