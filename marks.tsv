@@ -1,5 +1,6 @@
 there	HUD	AShooterHUD::DrawCrosshair
 there	HUD	FCanvas::DrawTile
+there	HUD	UCanvas::DrawTextCentered
 there	HUD	UCanvas::DrawTextWrapped
 there	HUD	UCanvas::MeasureStringInternal
 there	HUD	UCanvas::WrappedPrintReal
@@ -334,11 +335,22 @@ there	screen	AShooterPlayerController::ServerRequestLevelUp
 there	screen	AShooterPlayerController::ServerRequestRespawnAtPoint
 there	screen	AShooterPlayerController::ServerSendChatMessage
 there	screen	AShooterPlayerController::ServerTransferFromRemoteInventory
+there	screen	AShooterPlayerState::GetEngramEntryCostTextOverride
 there	screen	AShooterPlayerState::ServerRequestApplyEngramPoints
+there	screen	UAdminPlayerInfoEntryButton::DrawWidget
+there	screen	UAllPaintingsEntryButton::DrawWidget
+there	screen	UAllPlayersEntryButton::DrawWidget
+there	screen	UCheatFunctionInfoEntryButton::DrawWidget
+there	screen	UDataListEntryButton::CanBeClicked
+there	screen	UDataListEntryButton::DrawWidget
+there	screen	UDataListEntryButton::GetTintColor
+there	screen	UDataListEntryButton_PrimalFolder::DrawWidget_NewPath
+there	screen	UDataListEntryButton_PrimalFolder::DrawWidget_OldPath
 there	screen	UDataListEntryButton_PrimalItem::DrawWidget
 there	screen	UDataListPanel::RefreshDataList
 there	screen	UInventoryPanelWidget::Init
 exact	screen	URendererSettings::GetDPIScaleBasedOnSize
+there	screen	UServerInfoInfoEntryButton::DrawWidget
 there	screen	UShooterGameUserSettings::ApplySettings
 there	screen	UShooterGameUserSettings::SetToDefaults
 there	screen	UUI_Hub::AddToViewport
@@ -492,6 +504,7 @@ there	widget	SConstraintCanvas::ComputeDesiredSize
 there	widget	SConstraintCanvas::OnArrangeChildren
 there	widget	SConstraintCanvas::OnPaint
 there	widget	SCustomButtonWidget::GetBorder
+there	widget	SCustomCanvasWidget::OnPaint
 there	widget	SEditableText::OnPaint
 there	widget	SGridPanel::OnArrangeChildren
 there	widget	SGridPanel::OnPaint
@@ -508,6 +521,7 @@ there	widget	SUniformGridPanel::OnArrangeChildren
 there	widget	SWidget::ArrangeChildren
 there	widget	UBorder::SynchronizeProperties
 there	widget	UCustomCanvasWidget::DrawTileFromBrush
+there	widget	UCustomCanvasWidget::DrawWidget
 there	widget	UDataListEntryButton_PrimalItem::DrawItemPart_Background
 there	widget	UDataListEntryButton_PrimalItem::DrawItemPart_DisplayString
 there	widget	UGridSlot::BuildSlot
