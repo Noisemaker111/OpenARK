@@ -1,0 +1,57 @@
+/// A field of forces from its own cooked file: a box of arrows that pushes or carries the particles inside it.
+namespace blood_ark_client
+
+/// @derived ShooterGame.pdb UVectorFieldStatic, FVectorFieldStaticResource
+pub struct ParticleForces {
+    pub across: u32
+    pub deep: u32
+    pub high: u32
+    pub low: ParticleVec
+    pub span: ParticleVec
+    pub intensity: f32
+    /// Four half floats an arrow, x first, then y, then z.
+    pub arrows: Vec<u8>
+}
+
+/// Reads the field out of its file.
+/// @derived ShooterGame.pdb UVectorFieldStatic::Serialize, FUntypedBulkData::Serialize
+pub fn ParticleForces.read(k: ParticleKinds, data: [u8]) -> ParticleForces fails { Ue4Error } {
+    let class = "VectorFieldStatic"
+    let pkg = parse_package(data)?
+    let .Some(i) = pkg.find_export_of_class(class) else { fail Ue4Error { detail: "the file holds no field of forces" } }
+    let (props, at) = umg_read_export_properties(pkg, data, i)?
+    let r = Reader.at(at, data.len())
+    let flags = r.u32(data)?
+    let count = r.i32(data)?
+    let size = r.i32(data)?
+    let offset = r.i64(data)?
+    let low = k.vector(class, props, "Bounds.Min")
+    let (across, deep, high) = (k.number(class, props, "SizeX").to_u32(), k.number(class, props, "SizeY").to_u32(), k.number(class, props, "SizeZ").to_u32())
+    if count != size || size.to_i64() != (across * deep * high * 8u32).to_i64() { fail Ue4Error { detail: "a field of $across x $deep x $high arrows holds $size bytes" } }
+    let from = if (flags & BULKDATA_FORCE_INLINE_PAYLOAD) != 0u32 { r.pos.to_i64() } else { pkg.bulk_data_start.to_i64() + offset }
+    if from < 0i64 || from + size.to_i64() > data.len().to_i64() { fail Ue4Error { detail: "the arrows of a field lie outside its file" } }
+    let arrows = std.bytes.Bytes.with_capacity(size.to_u64())
+    arrows.push_bytes(data[from.to_u64()..from.to_u64() + size.to_u64()])
+    ParticleForces {
+        across, deep, high, low, span: k.vector(class, props, "Bounds.Max").minus(low), intensity: k.number(class, props, "Intensity")
+        arrows: std.bytes.Bytes.into_vec(move arrows)
+    }
+}
+
+/// Where the field's box stands in the world, all of it 0 to 1, given where the field itself stands.
+/// @derived ShooterGame.pdb FVectorFieldInstance::UpdateTransforms
+@budget(max_heap_allocs: 0)
+fn ParticleForces.box(f: ParticleForces, stand: ParticleFrame) -> ParticleFrame {
+    ParticleFrame { x: particle_vec(f.span.x, 0.0f32, 0.0f32), y: particle_vec(0.0f32, f.span.y, 0.0f32), z: particle_vec(0.0f32, 0.0f32, f.span.z), o: f.low }.then(stand)
+}
+
+/// The same axes, each as long as one, at no place.
+/// @derived ShooterGame.pdb FMatrix::RemoveScaling
+@budget(max_heap_allocs: 0)
+fn ParticleFrame.unsized(f: ParticleFrame) -> ParticleFrame { ParticleFrame { x: f.x.one_long(), y: f.y.one_long(), z: f.z.one_long(), o: PARTICLE_ZERO } }
+
+@budget(max_heap_allocs: 0)
+priv fn ParticleVec.one_long(v: ParticleVec) -> ParticleVec {
+    let square = v.square()
+    if square <= 0.00000001f32 { v } else { v.times(particle_inverse_root(square)) }
+}

@@ -619,6 +619,7 @@ priv fn CrateVolume.drops_at(v: CrateVolume, class: str, x: f32, y: f32) -> bool
 /// One server tick: crates age, and each volume whose timer ran out tries to spawn.
 /// @derived ShooterGameServer.pdb ASupplyCrateSpawningVolume::RemoveCrate, CheckCrateSpawn
 pub fn ArkServer.step_supply_drops(mut srv: ArkServer, dt: f32) needs { std.sys.Fs } {
+    srv.step_thing_scripts()
     srv.drops.clock += dt.to_f64()
     srv.step_crate_wear(dt)
     srv.world_events.step_supply_crates(srv.drops.descent, dt)

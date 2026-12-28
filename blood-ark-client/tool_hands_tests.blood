@@ -1,0 +1,49 @@
+/// The hands with each tool in them, from the game's own files.
+namespace blood_ark_client
+
+/// How far the bones of two poses are apart at most, in cm.
+priv fn farthest(a: Vec<SkelTransform>, b: Vec<SkelTransform>) -> f32 {
+    let far = 0.0f32
+    for i in 0..a.len() {
+        for d in [a[i].pos_x - b[i].pos_x, a[i].pos_y - b[i].pos_y, a[i].pos_z - b[i].pos_z] { far = std.num.max(far, std.f32.abs(d)) }
+    }
+    far
+}
+
+/// Every tool of the catalogue that is drawn with hands. Gives how many there are; prints what is wrong with one.
+priv fn tools_in_hands(content: str) -> u64 needs { std.sys.Fs, std.sys.Stdio } fails { Ue4Error } {
+    // The free server's meshes have no shape, and their skeletons have the same bones, that of the arms four more.
+    let raw = match drop_read(drop_content(content), "/Game/PrimalEarth/Human/Male/Human_Male_FPV_Skeleton") { .Ok(x) => x.clone(), .Err(e) => fail uerr(e) }
+    let arms = AnimSkeleton.read(raw.view_of())?.bones
+    let tools = default_weapon_catalog()
+    let right = 0u64
+    for i in 0..tools.len() {
+        let d = tools[i].desc
+        if tools[i].hotbar_slot.is_none() || d.fpv_mesh_rel.is_empty() { continue }
+        let h = match ToolHands.read(content, "/Game/${d.bp_rel.replace(".uasset", "")}") { .Ok(x) => x, .Err(e) => { std.sys.Stdio.eprintln("${d.key}: $e"); continue } }
+        let bones = h.skeleton()
+        let still = h.pose(bones.view_of())
+        let (_, follow) = evaluate_master_pose_cs(arms.view_of(), bones.view_of(), still.view_of())
+        h.take_out()
+        h.step(0.02f32)
+        let taken_out = farthest(still, h.pose(bones.view_of()))
+        let use_s = h.play(if tools[i].is_ranged { .Fires } else { .Strikes })
+        for _ in 0u64..8u64 { h.step(use_s / 16.0f32) }
+        let used = farthest(still, h.pose(bones.view_of()))
+        for _ in 0u64..60u64 { h.step(0.05f32) }
+        // Only the breath of the resting hands is left.
+        let after = farthest(still, h.pose(bones.view_of()))
+        if follow == 76u64 && taken_out > 1.0f32 && use_s > 0.1f32 && used > 0.5f32 && after < 4.0f32 { right += 1u64 } else {
+            std.sys.Stdio.eprintln("${d.key}: $follow of the 76 bones of the arms follow; taken out $taken_out cm away, used $used cm in $use_s s, afterwards $after cm")
+        }
+    }
+    right
+}
+
+@tag("game-files")
+test "every tool is taken out, used and at rest again, and the arms follow it" {
+    provide { std.sys.Host } {
+        let root = std.sys.Env.var("OPENARK_CONTENT") ?? "/srv/ark/server/ShooterGame/Content"
+        assert(tools_in_hands(root)? == 4u64)
+    }
+}
