@@ -8,7 +8,7 @@ priv fn parsed(name: str, tokens: Vec<str>) -> Result<ApiArgs, str> {
     api_parse_args(c, tokens)
 }
 
-priv fn put(path: str, text: str) -> bool needs { std.sys.Fs } {
+priv fn api_put(path: str, text: str) -> bool needs { std.sys.Fs } {
     try {
         if parent_dir_of(path) is .Some(dir) { std.sys.Fs.make_dir_all(dir)? }
         std.sys.Fs.write(path, std.bytes.of_str(text))?
@@ -88,9 +88,9 @@ test "commands about installs and logs answer from the folders they are pointed 
         let root = tmp.path()
         let ctx = temp_ctx(root)
         let win64 = api_win64("${root}\\ARK")
-        assert put("${win64}\\ShooterGame.exe", "x")
-        assert put("${win64}\\ark-render.log", "[+   10ms] old session\n[+    5ms] boot\n[+   20ms] mods ready\n")
-        assert put("${win64}\\ark-render-diag.jsonl", "{\"t_ms\":1,\"kind\":\"heartbeat\",\"n\":1}\n{\"t_ms\":2,\"kind\":\"stream_stats\",\"bytes\":7}\n")
+        assert api_put("${win64}\\ShooterGame.exe", "x")
+        assert api_put("${win64}\\ark-render.log", "[+   10ms] old session\n[+    5ms] boot\n[+   20ms] mods ready\n")
+        assert api_put("${win64}\\ark-render-diag.jsonl", "{\"t_ms\":1,\"kind\":\"heartbeat\",\"n\":1}\n{\"t_ms\":2,\"kind\":\"stream_stats\",\"bytes\":7}\n")
 
         let none = ApiArgs {}
         assert api_run(ctx, "status", none) is .Ok(j) && at(j, "game_dir_valid") == "yes" && at(j, "perf_installed") == "no" && at(j, "ready_to_join") == "no" && at(j, "app_version") == APP_VERSION
@@ -115,7 +115,7 @@ test "offline game settings edit the named ini and keep the other keys" {
         let tmp = try { std.r#test.TempDir.with_prefix("openark-ini")? } catch { std.sys.IoError { .. } => { assert false; return } }
         defer std.r#test.TempDir.close_quiet(move tmp)
         let ini = "${tmp.path()}\\GameUserSettings.ini"
-        assert put(ini, "[ScalabilityGroups]\nsg.ViewDistanceQuality=3\n[Other]\nKeep=1\n")
+        assert api_put(ini, "[ScalabilityGroups]\nsg.ViewDistanceQuality=3\n[Other]\nKeep=1\n")
         assert parsed("game settings", ["--ini", ini, "--set", "ScalabilityGroups.sg.ViewDistanceQuality=0"]) is .Ok(a)
         assert api_run(temp_ctx(tmp.path()), "game settings", a) is .Ok(j) && at(j, "source") == "ini"
         let after = fs_try_read_text(ini) ?? ""
