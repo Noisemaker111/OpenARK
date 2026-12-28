@@ -18,6 +18,8 @@ enum Told {
     Delegate { on: str, function: str }
     Fields { kind: str, names: Vec<str>, values: Vec<Told> }
     Items(Vec<Told>)
+    /// A list whose length its type fixes.
+    Row(Vec<Told>)
 }
 
 priv struct TextReader { at: u64 }
@@ -70,14 +72,15 @@ fn TextReader.told(mut r: TextReader, s: str) -> Told {
             r.at += 1u64
             .Delegate { on: move on, function: move function }
         }
-        '[' => {
+        '[' | '{' => {
+            let end = if c == '[' { ']' } else { '}' }
             let items = Vec.new<Told>()
-            while r.at < s.len() && s.byte(r.at) != ']' {
+            while r.at < s.len() && s.byte(r.at) != end {
                 items.push(r.told(s))
                 if r.at < s.len() && s.byte(r.at) == ',' { r.at += 1u64 }
             }
             r.at += 1u64
-            .Items(move items)
+            if c == '[' { .Items(move items) } else { .Row(move items) }
         }
         '(' => {
             let kind = r.until(s, ' ', ')')
@@ -150,7 +153,7 @@ fn Cast.value(mut c: Cast, mut host: ArkNativeHost, t: Told) -> Value {
             c.known(s, id)
             .Object(.Some(id))
         }
-        .Items(list) => {
+        .Items(list) | .Row(list) => {
             let out = Vec.with_capacity<Value>(list.len())
             for i in 0..list.len() { out.push(c.value(mut host, list[i])) }
             .Array(move out)
@@ -232,6 +235,12 @@ fn Cast.same(c: Cast, host: ArkNativeHost, t: Told, v: Value) -> Same {
             for i in 0..list.len() { all = both(all, c.same(host, list[i], ours[i])) }
             all
         }
+        // What nobody set of it is as it started.
+        .Row(list) => {
+            let all = Same.Yes
+            for i in 0..list.len() { all = both(all, c.same(host, list[i], match v { .Array(items) => if i < items.len() { items[i].clone() } else { .None }, one => if i == 0u64 { one.clone() } else { .None } })) }
+            all
+        }
         .Fields { kind, names, values } => {
             let all = Same.Yes
             for i in 0..names.len() { all = both(all, c.same(host, values[i], field_of(v, kind, names[i], i))) }
@@ -243,6 +252,7 @@ fn Cast.same(c: Cast, host: ArkNativeHost, t: Told, v: Value) -> Same {
 priv fn field_of(v: Value, kind: str, name: str, at: u64) -> Value {
     match v {
         // What an interface leads to is where its functions are, which is no object of its own.
+        .Object(.None) => field_of(.None, kind, name, at)
         .Object(_) | .WeakObject(_) | .Interface { .. } => if at == 0u64 { v.clone() } else { .None }
         .Vector(x) => .Float(if at == 0u64 { x.x } else if at == 1u64 { x.y } else { x.z })
         .Rotator(x) => .Float(if at == 0u64 { x.pitch } else if at == 1u64 { x.yaw } else { x.roll })
@@ -490,7 +500,7 @@ fn AskedClass.run(mut k: AskedClass, asked: Vec<str>, did: Vec<str>, gave: Vec<s
                 let at = gave[i].find("=") catch { NotFound => continue }
                 let name = gave[i][0u64..at].clone()
                 let t = told_in(gave[i][at + 1u64..gave[i].len()].clone())
-                let v = if name == "return" { r.return_value.clone() } else { out_named(r.out_params, unquoted(name)) }
+                let v = if name == "return" && !(r.return_value is .None) { r.return_value.clone() } else { out_named(r.out_params, unquoted(name)) }
                 match k.cast.same(k.host, t, v) {
                     .No => return .Some(("differs", "what it gives back", "$name: ARK ${gave[i][at + 1u64..gave[i].len()]}, ours ${k.cast.shown(k.host, v)}"))
                     .Unseen => { unseen += 1u64; k.hide("gives back ${gave[i]}") }

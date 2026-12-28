@@ -1300,7 +1300,7 @@ pub fn call_primal_thunk(
                 let d2 = Vec3.new(d.x - origin.x, d.y - origin.y, d.z - origin.z).len_sq()
                 if d2 < best_d2 { best_d2 = d2; best = .Some(vols[i]) }
             }
-            .Some(.Object(match best { .Some(b) => .Some(b), .None => target }))
+            .Some(.Object(if host.lists_nobody { .None } else { best }))
         }
         "getoverlappingdinocharactersofteamandclass" => {
             let team = arg_at(args, 0).as_i32()
