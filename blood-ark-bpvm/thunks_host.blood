@@ -455,6 +455,10 @@ pub struct ArkNativeHost {
     pub buff_actors: Map<u64, Vec<ObjectId>>
     pub tribes: TribeRegistryState
     pub blackboards: Map<u64, BlackboardState>
+    /// The controller each behaviour tree node object runs for.
+    pub bt_nodes: Map<u64, ObjectId> = Map.new<u64, ObjectId>()
+    /// The services a script asked to tick again at once.
+    pub bt_resets: Set<u64> = Set.new<u64>()
     pub ai_controllers: Map<u64, AiControllerState>
     pub ini: IniConfigState
     pub rng: DeterministicRng
@@ -1046,6 +1050,7 @@ pub fn ArkNativeHost.flush_pending_kill(mut host: ArkNativeHost) -> u64 {
         let _ = host.status_extras.remove(id)
         let _ = host.buff_actors.remove(id)
         let _ = host.blackboards.remove(id)
+        let _ = host.bt_nodes.remove(id)
         let _ = host.ai_controllers.remove(id)
         let _ = host.memory.objects.remove(id)
         // Remove destroyed buff actor from any owner's buff_actors list

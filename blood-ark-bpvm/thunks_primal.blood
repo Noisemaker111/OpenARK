@@ -32,7 +32,7 @@ pub fn has_primal_thunk(lower_name: str) -> bool {
         | "forceupdatecolorsets" | "assertcolornames" | "refreshcolorization"
         | "spawnfromdinodata" | "tamedino" | "setbabyage" | "getpassengerperseat"
         | "clearcarriedcharacter" | "clearpassengers" | "bpgetcurrentattackindex"
-        | "iscurrentlyplayingattackanimation" | "gettamedfollowtarget" | "getdragweight"
+        | "iscurrentlyplayingattackanimation" | "gettamedfollowtarget" | "gettamedlandtarget" | "getdragweight"
         | "hastarget" | "isfleeing" | "shouldforceflee" | "setstasiscomponentradius" | "bpisvalidunstasiscaster"
         | "bpresetclone" | "getaffinityincreaseforfooditem" | "getaimoffsets"
         | "linkedplayeridstring" | "getfacialhairindex" | "getheadhairindex"
@@ -120,6 +120,13 @@ priv fn bb_key_name(val: Value) -> str {
         }
         other => other.as_str_value()
     }
+}
+
+/// Whose blackboard a call means: a tree node's is the one of the controller that runs it.
+/// @derived ShooterGameServer.pdb UBTFunctionLibrary::GetOwnersBlackboard
+priv fn bb_owner(host: ArkNativeHost, asked: Value, target: Option<ObjectId>) -> ObjectId {
+    let object = asked.as_object() ?? target ?? host.singleton_world
+    host.bt_nodes.lookup(object.id) ?? object
 }
 
 priv fn bb_set_val(mut host: ArkNativeHost, owner: ObjectId, key: str, move val: Value) {
@@ -1106,6 +1113,8 @@ pub fn call_primal_thunk(
         "ismeshgameplayrelevant" => .Some(.Bool(true))
         "getmybiomezonevolume" | "getsnapshotcomponent" | "getpassengerperseat"
         | "gettamedfollowtarget" | "getweaponmesh" => .Some(.Object(.None))
+        // @derived ShooterGameServer.pdb APrimalDinoCharacter::GetTamedLandTarget TamedLandTarget
+        "gettamedlandtarget" => .Some(.Object(match target { .Some(id) => host.held(id, "TamedLandTarget").as_object(), .None => .None }))
         // @derived ShooterGameServer.pdb AShooterCharacter::GetWeapon CurrentWeapon
         "getweapon" => .Some(.Object(match target { .Some(id) => host.held(id, "CurrentWeapon").as_object(), .None => .None }))
         "isunderwaterwalkingtoggledon" | "iscurrentlyplayingattackanimation"
@@ -1327,7 +1336,7 @@ pub fn call_primal_thunk(
             .Some(.Object(.Some(actor)))
         }
         "getblackboardvalueasactor" | "getblackboardvalueasobject" => {
-            let owner = match arg_at(args, 0).as_object() { .Some(o) => o, .None => target ?? host.singleton_world }
+            let owner = bb_owner(host, arg_at(args, 0), target)
             let ov: Option<ObjectId> = match bb_get_val(host, owner, bb_key_name(arg_at(args, 1))) {
                 .Some(val) => val.as_object()
                 .None => .None
@@ -1335,7 +1344,7 @@ pub fn call_primal_thunk(
             .Some(.Object(ov))
         }
         "getblackboardvalueasvector" => {
-            let owner = match arg_at(args, 0).as_object() { .Some(o) => o, .None => target ?? host.singleton_world }
+            let owner = bb_owner(host, arg_at(args, 0), target)
             let vv = match bb_get_val(host, owner, bb_key_name(arg_at(args, 1))) {
                 .Some(val) => val.as_vector()
                 .None => Vec3.zero()
@@ -1343,67 +1352,67 @@ pub fn call_primal_thunk(
             .Some(.Vector(vv))
         }
         "getblackboardvalueasbool" => {
-            let owner = match arg_at(args, 0).as_object() { .Some(o) => o, .None => target ?? host.singleton_world }
+            let owner = bb_owner(host, arg_at(args, 0), target)
             let b = match bb_get_val(host, owner, bb_key_name(arg_at(args, 1))) { .Some(val) => val.as_bool(), .None => false }
             .Some(.Bool(b))
         }
         "getblackboardvalueasint" => {
-            let owner = match arg_at(args, 0).as_object() { .Some(o) => o, .None => target ?? host.singleton_world }
+            let owner = bb_owner(host, arg_at(args, 0), target)
             let iv = match bb_get_val(host, owner, bb_key_name(arg_at(args, 1))) { .Some(val) => val.as_i32(), .None => 0i32 }
             .Some(.Int(iv))
         }
         "getblackboardvalueasfloat" => {
-            let owner = match arg_at(args, 0).as_object() { .Some(o) => o, .None => target ?? host.singleton_world }
+            let owner = bb_owner(host, arg_at(args, 0), target)
             let fv = match bb_get_val(host, owner, bb_key_name(arg_at(args, 1))) { .Some(val) => val.as_f32(), .None => 0.0f32 }
             .Some(.Float(fv))
         }
         "getblackboardvalueasstring" => {
-            let owner = match arg_at(args, 0).as_object() { .Some(o) => o, .None => target ?? host.singleton_world }
+            let owner = bb_owner(host, arg_at(args, 0), target)
             let s = match bb_get_val(host, owner, bb_key_name(arg_at(args, 1))) { .Some(val) => val.as_str_value(), .None => "" }
             .Some(.Str(move s))
         }
         "getblackboardvalueasname" => {
-            let owner = match arg_at(args, 0).as_object() { .Some(o) => o, .None => target ?? host.singleton_world }
+            let owner = bb_owner(host, arg_at(args, 0), target)
             let s = match bb_get_val(host, owner, bb_key_name(arg_at(args, 1))) { .Some(val) => val.as_str_value(), .None => "None" }
             .Some(.Name(move s))
         }
         "setblackboardvalueasobject" => {
-            let owner = match arg_at(args, 0).as_object() { .Some(o) => o, .None => target ?? host.singleton_world }
+            let owner = bb_owner(host, arg_at(args, 0), target)
             bb_set_val(mut host, owner, bb_key_name(arg_at(args, 1)), .Object(arg_at(args, 2).as_object()))
             .None
         }
         "setblackboardvalueasvector" => {
-            let owner = match arg_at(args, 0).as_object() { .Some(o) => o, .None => target ?? host.singleton_world }
+            let owner = bb_owner(host, arg_at(args, 0), target)
             bb_set_val(mut host, owner, bb_key_name(arg_at(args, 1)), .Vector(arg_at(args, 2).as_vector()))
             .None
         }
         "setblackboardvalueasbool" => {
-            let owner = match arg_at(args, 0).as_object() { .Some(o) => o, .None => target ?? host.singleton_world }
+            let owner = bb_owner(host, arg_at(args, 0), target)
             bb_set_val(mut host, owner, bb_key_name(arg_at(args, 1)), .Bool(arg_at(args, 2).as_bool()))
             .None
         }
         "setblackboardvalueasint" => {
-            let owner = match arg_at(args, 0).as_object() { .Some(o) => o, .None => target ?? host.singleton_world }
+            let owner = bb_owner(host, arg_at(args, 0), target)
             bb_set_val(mut host, owner, bb_key_name(arg_at(args, 1)), .Int(arg_at(args, 2).as_i32()))
             .None
         }
         "setblackboardvalueasfloat" => {
-            let owner = match arg_at(args, 0).as_object() { .Some(o) => o, .None => target ?? host.singleton_world }
+            let owner = bb_owner(host, arg_at(args, 0), target)
             bb_set_val(mut host, owner, bb_key_name(arg_at(args, 1)), .Float(arg_at(args, 2).as_f32()))
             .None
         }
         "setblackboardvalueasstring" => {
-            let owner = match arg_at(args, 0).as_object() { .Some(o) => o, .None => target ?? host.singleton_world }
+            let owner = bb_owner(host, arg_at(args, 0), target)
             bb_set_val(mut host, owner, bb_key_name(arg_at(args, 1)), .Str(arg_at(args, 2).as_str_value()))
             .None
         }
         "setblackboardvalueasname" => {
-            let owner = match arg_at(args, 0).as_object() { .Some(o) => o, .None => target ?? host.singleton_world }
+            let owner = bb_owner(host, arg_at(args, 0), target)
             bb_set_val(mut host, owner, bb_key_name(arg_at(args, 1)), .Name(arg_at(args, 2).as_str_value()))
             .None
         }
         "clearblackboardvalue" => {
-            let owner = match arg_at(args, 0).as_object() { .Some(o) => o, .None => target ?? host.singleton_world }
+            let owner = bb_owner(host, arg_at(args, 0), target)
             if host.blackboards.remove(owner.id) is .Some(bb) {
                 let _ = bb.values.remove(ascii_lower(bb_key_name(arg_at(args, 1))))
                 host.blackboards.insert(owner.id, move bb)
