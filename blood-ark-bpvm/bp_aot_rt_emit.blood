@@ -1662,8 +1662,7 @@ pub fn rt_build_struct(struct_name: str, vals: Vec<AotVal>) -> AotVal {
             let in_b = aot_as_f32(a2)
             let out_a = if args.len() > 3 { aot_as_f32(args[3]) } else { 0.0f32 }
             let out_b = if args.len() > 4 { aot_as_f32(args[4]) } else { 1.0f32 }
-            let pct = if in_b == in_a { 0.0f32 } else { (v - in_a) / (in_b - in_a) }
-            .Float(aot_lerp(out_a, out_b, pct))
+            .Float(if in_b == in_a { out_a } else { (out_b - out_a) * (v - in_a) / (in_b - in_a) + out_a })
         }
         "not_prebool" => .Bool(!aot_as_bool(a0))
         "booleanand" => .Bool(aot_as_bool(a0) && aot_as_bool(a1))

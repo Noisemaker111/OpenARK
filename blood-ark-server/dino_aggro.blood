@@ -96,6 +96,8 @@ pub struct AngerRules {
     pub least: f32
     pub on_drop: f32
     pub on_take: f32
+    /// Its script has a say in whom it calls on (`step_ally_calls`).
+    pub asks: bool
     /// It calls its neighbours even when the hit took nothing off.
     pub calls_unhurt: bool
     /// The creature's own class and what it is made from; 0 past the end.
@@ -106,7 +108,7 @@ pub struct AngerRules {
 
 /// @derived ShooterGameServer.pdb APrimalDinoAIController::APrimalDinoAIController (0x0058e310)
 pub fn AngerRules.native() -> AngerRules {
-    AngerRules { keeps_none: false, least: MIN_AGGRO, on_drop: AGGRO_ON_DROPPING_TARGET, on_take: AGGRO_ON_TAKING_TARGET, calls_unhurt: false,
+    AngerRules { keeps_none: false, least: MIN_AGGRO, on_drop: AGGRO_ON_DROPPING_TARGET, on_take: AGGRO_ON_TAKING_TARGET, asks: false, calls_unhurt: false,
         line: [0u32, 0u32, 0u32, 0u32, 0u32, 0u32, 0u32, 0u32], named: [0u32, 0u32, 0u32, 0u32] }
 }
 
@@ -124,6 +126,14 @@ pub fn kin_number(path: str) -> u32 {
 @budget(max_heap_allocs: 0)
 fn AngerRules.is_a(a: AngerRules, class: u32) -> bool {
     for k in 0..KIN_SLOTS { if class != 0u32 && a.line[k] == class { return true } }
+    false
+}
+
+/// Whether `other` is of a class it names.
+/// @derived ShooterGameServer.pdb APrimalDinoAIController::AddToAggro (0x005b0bf0) AggroNotifyNeighborsClasses IsA
+@budget(max_heap_allocs: 0)
+fn AngerRules.names(mine: AngerRules, other: AngerRules) -> bool {
+    for k in 0..NAMED_KIN_SLOTS { if other.is_a(mine.named[k]) { return true } }
     false
 }
 

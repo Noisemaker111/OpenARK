@@ -300,7 +300,7 @@ priv fn ArkServer.empty_instances(mut srv: ArkServer, start: u64, visible: Vec<u
         let wait = std.f32.MAX
         if rule is .Some(r) {
             if r.replenishes {
-                wait = respawn_delay(r, node.node_id, srv.foliage.total_depletions) * 0.5f32
+                wait = respawn_delay(r, node.node_id, srv.foliage.total_depletions)
                 srv.respawns.holds.insert(node.node_id, r)
             }
         }

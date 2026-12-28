@@ -77,7 +77,7 @@ pub fn find_aimed_live_dino(
     best
 }
 
-/// Finds the closest non-destroyed replicated structure within 8 m inside the player's forward look cone.
+/// Finds the closest replicated structure within 8 m inside the player's forward look cone.
 /// @derived APrimalStructure::GetHUDText (ShooterGame.pdb)
 pub fn find_aimed_live_structure(
     structures: Map<u32, ReplicatedStructureState>,
@@ -91,7 +91,7 @@ pub fn find_aimed_live_structure(
     let keys = structures.keys_view()
     for i in 0..keys.len() {
         let .Some(st) = structures.lookup(keys[i]) else { continue }
-        if st.destroyed { continue }
+        if st.hidden { continue }
         let dx = st.px - p_ue_x; let dy = st.py - p_ue_y
         let d2 = dx * dx + dy * dy
         if d2 <= 1.0f32 || d2 >= best_d2 { continue }
@@ -255,7 +255,7 @@ pub fn step_live_death_respawn(
             let sks = sess.structures.keys_view()
             for si in 0..sks.len() {
                 let .Some(st) = sess.structures.lookup(sks[si]) else { continue }
-                if !st.destroyed && st.bed_id > 0i32 { bed_id = st.bed_id; break }
+                if !st.hidden && st.bed_id > 0i32 { bed_id = st.bed_id; break }
             }
             let spawn_reg = match manual_zone {
                 .Some(z) => if z < 6u32 { z.to_i32() } else { respawn_region_idx % 6i32 }

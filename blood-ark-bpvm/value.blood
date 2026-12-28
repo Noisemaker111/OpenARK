@@ -537,6 +537,18 @@ pub fn Value.as_rotator(v: Value) -> Rotator {
     }
 }
 
+/// ARK leaves a zero below nothing as such, and a zero it is multiplied by shows it.
+fn Value.is_minus_zero(v: Value) -> bool {
+    match v {
+        .Float(x) => below_zero(x)
+        .Rotator(r) => below_zero(r.pitch) || below_zero(r.yaw) || below_zero(r.roll)
+        .Vector(p) => below_zero(p.x) || below_zero(p.y) || below_zero(p.z)
+        _ => false
+    }
+}
+
+priv fn below_zero(x: f32) -> bool { x == 0.0f32 && x.to_bits() != 0u32 }
+
 pub fn Value.as_quat(v: Value) -> Quat {
     match v {
         .Quat(q) => q

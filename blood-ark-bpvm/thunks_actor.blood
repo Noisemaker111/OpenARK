@@ -751,7 +751,8 @@ pub fn call_actor_thunk(
             }
             .None => .None
         }))
-        "getowningactor" | "getowningcomponent" | "getparent" => {
+        "getowningactor" => .Some(.Object(match target { .Some(id) => somebody_with(host, id), .None => .None }))
+        "getowningcomponent" | "getparent" => {
             .Some(.Object(match target { .Some(id) => host.get_owner(id), .None => .None }))
         }
         "getcurvevalue" | "getanimassetplayertimefromend" | "montage_play" => .Some(.Float(0.0f32))
@@ -937,4 +938,16 @@ fn ArkNativeHost.set_material(mut host: ArkNativeHost, part: ObjectId, at: i32, 
     while all.len() <= at.to_u64() { all.push(.Object(.None)) }
     all[at.to_u64()] = .Object(material)
     host_set_prop_quiet(mut host, part, "Materials", .Array(move all))
+}
+
+/// Whose body something moves: it sits on a part, and the part on somebody.
+/// @derived ShooterGameServer.pdb UAnimInstance::GetOwningActor, UActorComponent::GetOwner
+fn somebody_with(host: ArkNativeHost, id: ObjectId) -> Option<ObjectId> {
+    let at = host.get_owner(id)
+    for _ in 0u64..4u64 {
+        let .Some(o) = at else { return .None }
+        if host.is_a(o, "Actor") { return at }
+        at = host.get_owner(o)
+    }
+    .None
 }
