@@ -433,7 +433,13 @@ pub fn ClientBitReader.read_fstring(mut r: ClientBitReader, buf: [u8]) -> str fa
         }
         return out.to_str() catch { std.Malformed { .. } => fail cerr("invalid UTF-8 narrow FString") }
     }
+    if n == -2147483648i32 {
+        fail cerr("wide FString length overflow")
+    }
     let units = (-n).to_u64()
+    if units > 65536u64 {
+        fail cerr("wide FString length $units too large")
+    }
     let out = std.bytes.Bytes.with_capacity(units)
     for _ in 0..units {
         let u = r.read_u16(buf)?
@@ -447,7 +453,7 @@ pub fn ClientBitReader.read_fstring(mut r: ClientBitReader, buf: [u8]) -> str fa
 priv fn read_packed_vec3_scaled(mut r: ClientBitReader, buf: [u8], max_bits: u32, scale: f32) -> (f32, f32, f32) fails { ClientNetError } {
     let raw_bits = r.read_int_wrapped(buf, max_bits)?
     let bits = raw_bits + 1u32
-    let max_val = ((1u64 << (raw_bits.to_u64() + 2u64)) & 0xFFFF_FFFFu64).to_u32()
+    let max_val = if raw_bits >= 30u32 { 0xFFFF_FFFFu32 } else { (1u64 << (raw_bits.to_u64() + 2u64)).to_u32() }
     let bias_bits = if bits < 30u32 { bits } else { 30u32 }
     let bias = 1i64 << bias_bits.to_i64()
     let ux = r.read_int_wrapped(buf, max_val)?.to_i64()

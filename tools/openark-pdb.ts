@@ -24,6 +24,7 @@ import { mainCheckout, resolveArkDir, resolvePdbscanPath } from "../ark-render/t
 import { shQuote, sshRun } from "../ark-render/tools/lib/ssh.ts";
 import { printSource } from "./decompile.ts";
 import { fastQuery, fastSource } from "./pdb-fast.ts";
+import { searchCode } from "./whole-code.ts";
 import { engineRepo } from "./map.ts";
 import { commandError, flag, wantsJson } from "./openark-shared.ts";
 
@@ -58,6 +59,7 @@ export const LINUX_VERBS: Record<string, { what: string; example: string }> = {
 export const PDB_USAGE = [
   "openark pdb <client|server|payload> <verb> <arg...> [--out <file>]",
   "  src      START HERE to learn what stock does: a whole function as readable pseudo-C (binary-decompile when installed, else Ghidra)\n           e.g. openark pdb server src UCharacterMovementComponent::ServerMoveHandleClientError",
+  "  code     every function of the whole game holding a pattern, by name\n           e.g. bun tools/pdb-fast.ts server code BabyDinoConsumingFoodRateMultiplier",
   ...Object.entries(PDB_VERBS).map(([v, m]) => `  ${v.padEnd(8)} ${m.what}\n           e.g. ${m.example}`),
   "  other    any pdbscan command passes through (cg, field, summary, ini, enum, linux, sdk, ...)",
   "openark pdb server-linux <verb> <arg...>   the Linux server (addresses and offsets differ from `server`)",
@@ -396,6 +398,14 @@ export async function cmdPdb(args: string[]): Promise<number> {
     return commandError(`pdb: first word is client, server, payload or server-linux (got "${target}")\n${PDB_USAGE}`, json);
   }
   if (target === "server-linux") return runLinux(rest, json);
+  if (rest[0] === "code" && (target === "client" || target === "server")) {
+    if (!rest[1]) {
+      console.error("usage: openark pdb <client|server> code <regex> [--limit n]");
+      return 2;
+    }
+    const at = rest.indexOf("--limit");
+    return searchCode(target, rest[1], at < 0 ? undefined : Number(rest[at + 1]) || undefined);
+  }
   if (rest[0] === "src") {
     if (target === "payload") return commandError("pdb payload src: only client and server are decompiled", json);
     if (rest.length < 2) return commandError(`pdb ${target} src: name a function\n${PDB_USAGE}`, json);

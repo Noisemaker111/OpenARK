@@ -32,6 +32,7 @@ pub fn BpEvents.new() -> BpEvents {
 /// Damage left after the dino's cooked `BPAdjustDamage`. A Blueprint that cannot run keeps the
 /// incoming damage and records why.
 /// @derived ShooterGameServer.pdb APrimalDinoCharacter::AdjustDamage calls BPAdjustDamage when bHasBPAdjustDamage
+/// @runs APrimalDinoCharacter::BPAdjustDamage
 pub fn ServerBpRuntime.adjust_damage(mut rt: ServerBpRuntime, species: u16, actor_id: u32, team: i32, at: Vec3, damage: f32) -> f32 {
     let class_name = match rt.events.damage_classes.get_view(species.to_u64()) {
         .Some(c) => c.to_owned()
@@ -175,6 +176,7 @@ pub fn ArkServer.load_damage_event(mut srv: ArkServer, roots: ArkMapRoots, speci
 /// Binds every standing Tek Generator that has no Blueprint instance yet to its cooked
 /// `BPGetFuelConsumptionMultiplier`, and reports whatever Blueprint runs failed since last tick.
 /// @derived ShooterGameServer.pdb APrimalStructureItemContainer::BPGetFuelConsumptionMultiplier
+/// @runs /Game/PrimalEarth/Structures/StorageBox_TekGenerator::BPGetFuelConsumptionMultiplier
 pub fn ArkServer.step_bp_events(mut srv: ArkServer) {
     if !srv.bp_runtime.events.tek_class.is_empty() && srv.bp_runtime.events.tek_seen_revision != srv.structures.rep_revision {
         srv.bp_runtime.events.tek_seen_revision = srv.structures.rep_revision

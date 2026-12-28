@@ -1,0 +1,86 @@
+/// What a player sees, hears and does is made by a few functions the engine starts every frame. A family is what those
+/// lead to. This is the table of them; everything else about the list is worked out from the program.
+namespace ark_client_list
+
+pub struct Family {
+    pub name: str
+    /// `Class::Function`, with `*` for any run of letters.
+    pub roots: Vec<str>
+}
+
+pub fn families() -> Vec<Family> {
+    [
+        Family { name: "camera", roots: ["*PlayerCameraManager::UpdateCamera", "*PlayerCameraManager::UpdateViewTarget", "*PlayerCameraManager::ProcessViewRotation", "*::CalcCamera", "UCameraModifier*::ModifyCamera", "UCameraAnimInst::*", "UCameraShake::*", "*::GetPlayerViewPoint", "ULocalPlayer::CalcSceneView", "FSceneView::*"] }
+        Family { name: "sky", roots: ["FTrueSkyPlugin::*", "ATrueSkySequenceActor::*", "ADayCycleManager::*", "AMatineeActor::Tick", "UMatineeInterface::*", "ASkyLight::*", "USkyLightComponent::*", "*AtmosphericFog*::*", "*ExponentialHeightFog*::*"] }
+        Family { name: "animation", roots: ["USkeletalMeshComponent::Tick*", "USkeletalMeshComponent::RefreshBoneTransforms", "USkinnedMeshComponent::Tick*", "USkinnedMeshComponent::RefreshBoneTransforms", "FAnimNode_*::Update", "FAnimNode_*::Evaluate*", "FAnimNode_*::Initialize", "FAnimNode_*::CacheBones", "UAnimInstance::*", "UAnimSingleNodeInstance::*", "FAnimMontageInstance::*", "UBlendSpace*::*", "UAnimMontage::*", "UAnimSequence::*", "UAnimNotify*::Notify*"] }
+        Family { name: "particles", roots: ["UParticleSystemComponent::*", "FParticle*Instance::*", "UParticleModule*::*", "FDynamic*Emitter*::*", "UParticleLODLevel::*"] }
+        Family { name: "sound", roots: ["FAudioDevice::*", "FXAudio2Device::*", "FActiveSound::*", "FSoundSource::*", "FXAudio2SoundSource::*", "FWaveInstance::*", "USoundNode*::*", "USoundCue::*", "UAudioComponent::*", "USoundWave::*", "AAudioVolume::*", "FAttenuationSettings::*"] }
+        Family { name: "HUD", roots: ["*::DrawHUD", "*::DrawFloatingHUD", "*HUD::PostRender", "UShooterGameViewportClient::PostRender", "AShooterHUD::*", "URadialSelectorHUD*::*", "UCanvas::*", "FCanvas::*"] }
+        Family { name: "widget", roots: ["S*::OnPaint", "S*::ComputeDesiredSize", "S*::OnArrangeChildren", "S*::ArrangeChildren", "S*::OnKey*", "S*::OnMouse*", "S*::OnFocus*", "FSlateApplication::*", "FSlateDrawElement::*", "FSlateElementBatcher::*", "FSlate*Run::*", "FTextLayout::*", "FSlateTextLayout::*", "FSlateRHIRender*::*", "*::SynchronizeProperties", "*::RebuildWidget", "UWidget*::*", "UUserWidget::*", "U*Widget::DrawWidget", "U*::DrawItemPart_*", "UTextBlock::*"] }
+        Family { name: "movement", roots: ["*MovementComponent::TickComponent", "UCharacterMovementComponent::*", "FSavedMove_*::*", "FNetworkPredictionData_Client*::*"] }
+        // Every function of a native screen's class counts, reached or not: a screen is started by its name, from content.
+        Family { name: "screen", roots: ["UPrimalUI::*", "UUI_*::*", "UDataList*::*", "UShooterGameUserSettings::*", "URendererSettings::*"] }
+        Family { name: "network", roots: ["UNetConnection::*", "UNetDriver::Tick*", "UIpNetDriver::*", "UPendingNetGame::*", "UChannel::*", "UActorChannel::*", "UControlChannel::*", "UVoiceChannel::*", "UPackageMapClient::*", "FObjectReplicator::*", "FRepLayout::*", "FClassNetCache*::*", "FRepMovement::*", "*::NetSerialize", "FNetGUIDCache::*"] }
+        Family { name: "reading", roots: ["ULinkerLoad::*", "FPackageName::*", "*::Serialize", "*::SerializeItem", "*::SerializeTaggedProperties", "*::SerializeTaggedProperty", "*::InitRHI", "UEngine::LoadMap", "UEngine::Browse", "UWorld::UpdateLevelStreaming", "UWorld::FlushLevelStreaming", "ULevelStreaming*::*", "FStreamingManager*::*", "FStreamingTexture*::*", "UFont::*"] }
+        Family { name: "answering", roots: ["*::OnRep_*", "*::Client*_Implementation", "*::Net*_Implementation", "*::Multicast*_Implementation", "A*::PostNet*", "A*::BeginPlay", "A*::PostInitializeComponents", "A*::TryMultiUse", "A*::ClientMultiUse", "A*::GetMultiUse*", "A*::Tick", "A*::TickActor", "U*Component::TickComponent", "U*Component::InitializeComponent", "A*::PlayDying", "A*::PlayHit*", "A*::Destroyed"] }
+        Family { name: "player", roots: ["AShooterPlayerController::On*", "AShooterPlayerController::Toggle*", "AShooterPlayerController::Use*", "AShooterPlayerController::PlayerTick", "AShooterPlayerController::SetupInputComponent", "AShooterPlayerController::TickPlayerInput", "UPlayerInput::*", "AShooterCharacter::SetupPlayerInputComponent", "AShooterCharacter::Tick", "APrimalCharacter::Tick", "APrimalDinoCharacter::Tick", "APrimalDinoCharacter::SetupPlayerInputComponent", "AShooterWeapon*::*", "APrimalWeapon*::*", "APrimalStructurePlacer::*", "APrimalStructure*::*Plac*", "APrimalStructure*::IsAllowedToBuild*", "AShooterCharacter::SetCurrentWeapon*", "UPrimalInventoryComponent::*", "UPrimalItem::*", "UPrimalCharacterStatusComponent::*"] }
+        // Last: what draws the world leads nearly everywhere, so what is as near to another family is that one's.
+        Family { name: "drawing", roots: ["FDeferredShadingSceneRenderer::Render", "FRendererModule::*", "FScene::*", "FSceneRenderTargets::*", "UMaterial*::*", "USceneComponent::*", "UMeshComponent::*", "USkinnedMeshComponent::*", "USkeletalMeshComponent::*", "UStaticMeshComponent::*", "UInterpTrack*::*", "ADynamicCaptureManager::*", "ABiomeZoneVolume::*", "APostProcessVolume::*", "*SceneProxy::GetDynamicMeshElements", "*SceneProxy::DrawStaticElements", "*SceneProxy::DrawDynamicElements", "*SceneProxy::GetViewRelevance", "*SceneProxy::CreateRenderThreadResources", "FCompositionLighting::*", "FPostProcessing::*", "UPrimitiveComponent::CreateRenderState*", "*Component::CreateSceneProxy"] }
+    ]
+}
+
+/// Whether `name` is `pattern`, where `*` stands for any run of characters.
+pub fn fits(name: str, pattern: str) -> bool {
+    let parts = pattern.split("*")
+    if parts.len() == 1u64 { return name == pattern }
+    if !name.starts_with(parts[0u64]) { return false }
+    let at = parts[0u64].len()
+    for i in 1..parts.len() - 1u64 { at = (name.find_from(parts[i], at) catch { NotFound => return false }) + parts[i].len() }
+    let last = parts[parts.len() - 1u64]
+    name.len() >= at + last.len() && name.ends_with(last)
+}
+
+/// Why a player never meets a function, by what it belongs to; empty when they can.
+pub fn left_out_reason(name: str, owner: str) -> str {
+    for w in ["ES2", "Mobile"] { if owner.contains(w) { return "only phones draw it" } }
+    for w in ["Visualize", "Debug", "LogVisualizer", "TestImage", "Profiler", "GPUTask", "CheatManager", "Benchmark", "VisLog", "GameplayDebugging"] {
+        if name.contains(w) { return "only a developer's view shows it" }
+    }
+    if name.contains("GetDesc") || name.contains("GetResourceSize") { return "only a developer's view shows it" }
+    for w in ["Editor", "Thumbnail", "LightMapDensit", "StationaryLightOverlap"] { if name.contains(w) { return "only the editor uses it" } }
+    for w in ["FOpenGL", "FVulkan", "FMetal", "FNullDynamicRHI", "FEmptyDynamicRHI"] { if owner.starts_with(w) { return "another graphics card language than the one ARK uses" } }
+    for w in ["HMD", "Stereo", "Oculus", "SteamVR"] { if name.contains(w) { return "only a headset shows it" } }
+    ""
+}
+
+/// The compiler's and the containers' functions: they carry values and decide nothing a player meets.
+pub fn is_plumbing(f: ark_server_list.StockFunction) -> bool {
+    let owner = f.owner()
+    let short = f.short()
+    if owner.is_empty() || f.name.contains("`") || f.name.starts_with("FUN_") || f.name.contains("::exec") || f.name.starts_with("Z_Construct") { return true }
+    if short.starts_with("~") || short.starts_with("operator") || short.starts_with("StaticRegister") || short.starts_with("StaticClass") || short.starts_with("GetPrivateStatic") || short.starts_with("StaticStruct") { return true }
+    if owner == short || owner.ends_with("::$short") || f.name.contains("__l") || f.name.contains("lambda") { return true }
+    // `TArray`, `TMap`, `TSharedPtr` ...: a template with a capital after the T, whoever it holds.
+    let bare = owner.split("<")[0u64].clone()
+    if bare != owner && bare.len() > 1u64 && bare.byte(0u64) == 'T' && bare.byte(1u64) >= 'A' && bare.byte(1u64) <= 'Z' && !bare.contains("Shader") && !bare.contains("DrawingPolicy") { return true }
+    if short == "AddReferencedObjects" || short == "GetLifetimeReplicatedProps" || short.starts_with("PostLoad") { return true }
+    // `F...`, `U...`, `A...`, `S...` are the engine's and the game's; the rest is Windows, PhysX, fonts and sound files.
+    let c = bare.byte(0u64)
+    !(c == 'F' || c == 'U' || c == 'A' || c == 'S' || c == 'T') || bare.len() < 3u64 || bare.byte(1u64) < 'A' || bare.byte(1u64) > 'Z'
+}
+
+/// trueSKY's own program files hold ARK's clouds and sky. Their names carry a namespace, which our code leaves off.
+pub fn sky_name(symbol: str) -> Option<str> {
+    for space in ["simul::sky::", "simul::clouds::"] {
+        if !symbol.starts_with(space) { continue }
+        let name = symbol[space.len()..symbol.len()].clone()
+        let parts = name.split("::")
+        if parts.len() != 2u64 || name.contains("`") || name.contains("operator") || name.contains("<") { return .None }
+        let short = parts[1u64].clone()
+        if parts[0u64] == short || short.starts_with("~") { return .None }
+        // `GetInfoForX`, `GetMinX`, `HasSetX` ... are made for every setting by one macro, for the sky's editor.
+        for w in ["GetInfoFor", "GetMinOf", "GetMaxOf", "HasProperty", "GetNumProperties", "GetPropertyName", "GetPropertyType", "GetPropertyInfo", "GetPropertyDescription"] { if short.starts_with(w) { return .None } }
+        return .Some(name)
+    }
+    .None
+}

@@ -20,7 +20,7 @@ test "every entry of the kept list is counted once and present is not exact" {
     provide { std.sys.Host } {
         let entries = read_list("stock.tsv") catch { ReadFault { .. } => read_list("ark-server-list/stock.tsv") catch { ReadFault { .. } => [] } }
         assert(entries.len() > 1000u64)
-        let ours = OurCode { answers: Map.new(), sends: Map.new(), fills: Map.new(), cites: Map.new() }
+        let ours = OurCode { answers: Map.new(), sends: Map.new(), fills: Map.new(), cites: Map.new(), runs: Set.new() }
         ours.answers.insert("ServerRequestFastTravelToPoint", "here")
         let t = tally(entries, ours, exact_in(""))
         let sum = 0u64
@@ -30,4 +30,63 @@ test "every entry of the kept list is counted once and present is not exact" {
         let proven = tally(entries, ours, exact_in("AShooterPlayerController::ServerRequestFastTravelToPoint_Implementation\tz\t5\t0\t0\t"))
         assert(proven[0].present == 0u64 && proven[0].exact == 1u64)
     }
+}
+
+test "a script is left out only for a reason its own flags, steps or callers give" {
+    let called: Set<str> = Set.new()
+    let _ = called.insert("HelpOut")
+    let native: Set<str> = Set.new()
+    let _ = native.insert("ReceiveTick")
+    let silent: Set<str> = Set.new()
+    let _ = silent.insert("BuffTickClient")
+    assert(!script_reason(ScriptFacts { name: "BuffTickClient", flags: 0u32, does_something: true, names: ["X1"] }, "", native, silent, called).is_empty())
+    let s = ScriptFacts { name: "ReceiveTick", flags: 0u32, does_something: true, names: ["K2_SetActorLocation"] }
+    assert(script_reason(s, "", native, silent, called) == "")
+    assert(script_reason(ScriptFacts { name: "HelpOut", ..s.clone() }, "", native, silent, called) == "")
+    assert(script_reason(ScriptFacts { name: "Forgotten", ..s.clone() }, "", native, silent, called) == "nothing calls it")
+    assert(script_reason(ScriptFacts { names: ["ReceiveTick"], ..s.clone() }, "", native, silent, called) == "it only calls its parent's")
+    assert(script_reason(ScriptFacts { does_something: false, ..s.clone() }, "", native, silent, called) == "its graph is empty")
+    assert(script_reason(ScriptFacts { flags: FUNC_NET | FUNC_NET_CLIENT, ..s.clone() }, "", native, silent, called) != "")
+}
+
+test "a creature is there only when every value it sets is read, exact only when its answers are ARK's" {
+    let k = Kept { names: ["APrimalDinoCharacter::A1", "APrimalDinoCharacter::B1"], bases: Map.new(), left_out: [], entries: [
+        KeptEntry { kind: "creature", key: "/Game/One", native: "APrimalDinoCharacter", from: "ARK", left_out: "", names: [0u64], is_event: false },
+        KeptEntry { kind: "creature", key: "/Game/Both", native: "APrimalDinoCharacter", from: "ARK", left_out: "", names: [0u64, 1u64], is_event: false },
+    ] }
+    let ours = OurCode { answers: Map.new(), sends: Map.new(), fills: Map.new(), cites: Map.new(), runs: Set.new() }
+    ours.sends.insert("A1", "here")
+    let all_good = subjects_in("/Game/One\tF\t5\t0\t0\n/Game/Both\tF\t5\t0\t0\n")
+    assert(k.marks(ours, exact_in(""), subjects_in("")) == [State.Present, State.Missing])
+    assert(k.marks(ours, exact_in(""), all_good) == [State.Exact, State.Missing])
+}
+
+test "a count in base 36 comes back as it was" {
+    for i in 0..3000u64 { assert(from_short(short_number(i)) == i) }
+}
+
+test "a part that is only drawn is found from the code, and one with a body is not" {
+    let bases: Map<str, str> = Map.new()
+    bases.insert("UPointLightComponent", "ULightComponent")
+    bases.insert("USkinnedMeshComponent", "UMeshComponent")
+    bases.insert("UMeshComponent", "UPrimitiveComponent")
+    let parts = Vec.new<StockFunction>()
+    let owners = ["UActorComponent", "UPrimitiveComponent", "USkinnedMeshComponent", "ULightComponent"]
+    for i in 0..owners.len() { parts.push(StockFunction { name: "${owners[i]}::CreateRenderState_Concurrent", address: 0u64, file: "", line: 1u64, lines: 1u64 }) }
+    let found = drawn_in_code(parts, bases)
+    assert(found == ["ULightComponent"])
+    assert(!screen_reason(bases, "UPointLightComponent").is_empty())
+    assert(screen_reason(bases, "USkinnedMeshComponent").is_empty())
+}
+
+test "a virtual timer's slot is read from its jump, and a class's main table is its engine base's" {
+    assert(slot_of([0x48u8, 0x8bu8, 0x01u8, 0xffu8, 0xa0u8, 0x50u8, 0x0au8, 0x00u8, 0x00u8]) == .Some(2640u64))
+    assert(slot_of([0x48u8, 0x89u8, 0x5cu8, 0x24u8, 0x08u8, 0x48u8, 0x89u8, 0x74u8, 0x24u8]) == .None)
+    let t = read_tables("0x00000010  0x0      data   APawn::`vftable'  ??_7APawn@@6BINavAgentInterface@@@\n0x00000020  0x0      data   APawn::`vftable'  ??_7APawn@@6BAActor@@@\n0x00000030  0x0      data   APawn::`vftable'  ??_7APawn@@6B@\n0x00000040  0x0      data   AInfo::`vftable'  ??_7AInfo@@6B@\n")
+    assert(t.lookup("APawn") == .Some(0x20u64) && t.lookup("AInfo") == .Some(0x40u64))
+}
+
+test "a value only a console's build looks at is told from one everybody reads" {
+    let body = "if (((this->bOffOnPS4 != 0 && (bVar2 = UVictoryCore::IsPS4Build(), bVar2)) || (this->bUsed != 0)) && (bVar3 = UVictoryCore::IsXboxOneBuild(), bVar3)"
+    assert(console_values(body) == ["bOffOnPS4"])
 }

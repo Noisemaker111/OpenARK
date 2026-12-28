@@ -9,7 +9,9 @@ bash tools/mod-check.sh                      # builds what changed and checks ou
 bash tools/mod-check.sh --library <file>     # one already built, of any version
 ```
 
-It ends with 0 only when every action is accounted for. The check itself takes under a second. Nobody has to ask for
+It ends with 0 only when every action is accounted for. The list of actions cannot fall behind the mod: every
+`arkmods` word in its sources and every function of the game it takes over as it runs must be asked for by a case, or
+stand under `not_asked` with the reason, which is printed each time. The check itself takes under a second. Nobody has to ask for
 it: every push that reaches a mod runs it (`checks.yml`, so a failing mod never gets to main, and only main is
 released), `openark mod check` ends with it, and `openark mod pack build` packs nothing while it fails.
 

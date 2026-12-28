@@ -1102,8 +1102,8 @@ priv const FILM_GRAIN_OPTION: bool = false
 /// Packs the 80 f32 cooked PostProcess / DayCycleManager3 / TrueSky / AtmosphericFog + USkyLightData L0..L2 SH parameters.
 /// @derived Global_PostProcess_Blueprint_C / DayCycleManager3 / TrueSkySequenceActor_0 / USkyLightData
 pub fn pack_ark_post_process_params(ms: MapSkySettings) -> Vec<u8> {
-    let pp = Vec.filled(432u64, 0u8)
-    let ps = pp.items.slice_mut(0u64, 432u64)
+    let pp = Vec.filled(448u64, 0u8)
+    let ps = pp.items.slice_mut(0u64, 448u64)
     write_f32_le(mut ps, 0u64,  ms.film_saturation)
     write_f32_le(mut ps, 4u64,  ms.film_contrast)
     write_f32_le(mut ps, 8u64,  ms.shadow_tint_r)
@@ -1138,6 +1138,10 @@ pub fn pack_ark_post_process_params(ms: MapSkySettings) -> Vec<u8> {
     for i in 0u64..28u64 { write_f32_le(mut ps, 320u64 + i * 4u64, ms.cooked_sky_sh_next[i]) }
     write_f32_le(mut ps, 312u64, ms.shadow_distance_m)
     write_f32_le(mut ps, 316u64, ms.auto_exposure_bias)
+    write_f32_le(mut ps, 432u64, ms.dir_color_r)
+    write_f32_le(mut ps, 436u64, ms.dir_color_g)
+    write_f32_le(mut ps, 440u64, ms.dir_color_b)
+    write_f32_le(mut ps, 444u64, ms.raw_sun_intensity)
     pp
 }
 
