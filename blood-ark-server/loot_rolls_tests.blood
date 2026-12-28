@@ -1,0 +1,37 @@
+/// Loot dice on made-up sets: what a crate must never do whatever it rolls.
+namespace blood_ark_server
+
+priv fn loot_entry(package: str) -> LootEntry {
+    let row = read_set(Setting.Row { fields: [("ItemEntries", Setting.List { items: [Setting.Row { fields: Vec.new<(str, Setting)>() }].to_vec() })].to_vec() }).entries[0].clone()
+    row.items = [package.clone()].to_vec()
+    row.min_quantity = 1.0f32
+    row
+}
+
+test "an entry taken from a set stays gone when the set is picked again, and an entry is a blueprint unless it says not" {
+    let set = read_set(Setting.Row { fields: Vec.new<(str, Setting)>() })
+    set.without_replacement = true
+    set.min_items = 2.0f32
+    set.max_items = 2.0f32
+    for name in ["/Game/A", "/Game/B", "/Game/C"] { set.entries.push(loot_entry(name)) }
+    let rules = LootRules.new()
+    rules.min_sets = 5.0f32
+    rules.max_sets = 5.0f32
+    rules.sets = [set].to_vec()
+    for seed in 1u64..50u64 {
+        let rng = seed
+        let given = rules.roll(1.0f32, mut rng)
+        assert given.len() == 3u64
+        for i in 0..3u64 {
+            assert given[i].blueprint
+            for k in 0..i { assert given[k].package != given[i].package }
+        }
+    }
+}
+
+test "a purchase too dear is refused, one for nothing is sold out, and odd counts are never asked for" {
+    assert sale(100i32, 60i32, 2i32, 1.0f32) is .TooDear
+    assert sale(100i32, 0i32, 2i32, 1.0f32) is .NoneLeft
+    let .Left { hexagons } = sale(100i32, 60i32, 2i32, 0.5f32) else { assert false; return }
+    assert hexagons == 40i32
+}

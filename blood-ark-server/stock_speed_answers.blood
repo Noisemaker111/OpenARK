@@ -1,0 +1,48 @@
+/// How fast the server has a creature go and turn (`stock-answers/speed_questions.py`), read from its cooked class.
+namespace blood_ark_server
+
+struct AskedSpeeds {
+    subject: str
+    speeds: CreatureSpeeds
+    turning: TurnRules
+}
+
+fn AskedSpeeds.new() -> AskedSpeeds { AskedSpeeds { subject: "", speeds: CreatureSpeeds.plain(), turning: TurnRules.native() } }
+
+fn asks_of_speed(function: str) -> bool {
+    function == "APrimalDinoCharacter::GetMaxSpeedModifier" || function == "APrimalDinoCharacter::GetRunningSpeedModifier" || function == "APrimalDinoCharacter::GetRotationRateModifier"
+        || function == "APrimalCharacter::IsRunning" || function == "UShooterCharacterMovement::GetMaxSpeed"
+}
+
+/// @derived stock-answers/speed_questions.py MODES
+priv fn mode_asked(word: str) -> u8 {
+    if word == "falls" { MODE_FALLING } else if word == "swims" { MODE_SWIMMING } else if word == "flies" { MODE_FLYING } else if word == "custom" { MODE_CLIMBING } else { MODE_WALKING }
+}
+
+/// Whether a yes-or-no input is yes.
+priv fn asked(q: StockAnswer, k: u64) -> bool { q.inputs[k] != "0" }
+
+fn AskedSpeeds.answer(mut a: AskedSpeeds, roots: ArkMapRoots, function: str, q: StockAnswer) -> Vec<f32> needs { std.sys.Fs } {
+    if a.subject != q.subject {
+        a.subject = q.subject.clone()
+        let (body, movement) = (read_class_settings(roots, q.subject), read_movement_settings(roots, q.subject))
+        a.speeds = CreatureSpeeds.of(body, movement)
+        a.turning = TurnRules.of(body, movement)
+    }
+    let mode = mode_asked(q.inputs[0])
+    if function == "APrimalCharacter::IsRunning" {
+        let way = answer_int(q.inputs[4]).to_f32() * (std.f32.PI / 180.0f32)
+        let runs = q.inputs[1] != "0" && q.inputs[2] == "0" && a.speeds.runs(mode, q.inputs[3] != "0", 300.0f32 * std.f32.cos(way), 300.0f32 * std.f32.sin(way), 0.0f32, answer_int(q.inputs[5]).to_f32())
+        return [if runs { 1.0f32 } else { 0.0f32 }]
+    }
+    let s = PaceScene {
+        mode, tamed: asked(q, 1u64), ridden: asked(q, 2u64), runs: asked(q, 3u64) && !asked(q, 9u64) && a.speeds.runs(mode, false, 1.0f32, 0.0f32, 0.0f32, 0.0f32), female: asked(q, 4u64), charges: asked(q, 5u64), bombed: asked(q, 6u64),
+        // The questions give both sides what is left of a tired body (`BODY`).
+        age: answer_f32(q.inputs[7]), body: 0.9f32, size: 0.0f32,
+    }
+    if function == "APrimalDinoCharacter::GetRunningSpeedModifier" { return [a.speeds.running_part(s, false)] }
+    if function == "APrimalDinoCharacter::GetMaxSpeedModifier" { return [a.speeds.modifier(s)] }
+    if function == "UShooterCharacterMovement::GetMaxSpeed" { return [a.speeds.own(mode, POSTURE_STANDING) * a.speeds.modifier(s) * a.speeds.top] }
+    let part = a.turning.modifier(TurnScene { mode, tamed: s.tamed, runs: s.runs, fights: asked(q, 8u64), ridden: s.ridden, charges: s.charges, held: asked(q, 9u64), pace: a.speeds.pace(s) })
+    [if std.f32.is_nan(part) { -1.0f32 } else { part }]
+}

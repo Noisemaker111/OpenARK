@@ -33,7 +33,7 @@ pub struct HexagonStore {
 pub fn HexagonStore.new() -> HexagonStore { HexagonStore { options: Vec.new<TradeOption>(), engram_steps: Vec.new<(i32, i32)>() } }
 
 /// @derived ShooterGameServer.pdb UHexagonTradableOption::UHexagonTradableOption (0x002d1d90) Quantity 1, MaxItemPurchaseTimes -1
-priv fn read_trade_option(roots: ArkMapRoots, package: str) -> TradeOption needs { std.sys.Fs } {
+fn read_trade_option(roots: ArkMapRoots, package: str) -> TradeOption needs { std.sys.Fs } {
     let links = Vec.new<ChainLink>()
     push_class_chain(roots, package, mut links)
     TradeOption {
@@ -261,10 +261,13 @@ priv fn ArkServer.give_bought(mut srv: ArkServer, pi: u64, ai: u64, class: str, 
     srv.grant_player_item_and_replicate(pi, ai, kind, many)
 }
 
+/// @derived ShooterGameServer.pdb UHexagonTradableOption::TradeAction (0x002d1ed0) Quantity * how many times
+pub fn TradeOption.gives(o: TradeOption, times: i32) -> i32 { if o.item.is_empty() { 0i32 } else { o.quantity.wrapping_mul(times) } }
+
 /// @derived ShooterGameServer.pdb UHexagonTradableOption::TradeAction (0x002d1ed0)
 priv fn ArkServer.hand_over(mut srv: ArkServer, pi: u64, ai: u64, option: TradeOption, times: i32) needs { std.sys.Fs } {
     if !option.acts_itself {
-        srv.give_bought(pi, ai, class_name_of(option.item), std.num.max(option.quantity * times, 0i32).to_u32())
+        srv.give_bought(pi, ai, class_name_of(option.item), std.num.max(option.gives(times), 0i32).to_u32())
         return
     }
     for _ in 0..times {
@@ -284,30 +287,54 @@ priv fn ArkServer.hand_over(mut srv: ArkServer, pi: u64, ai: u64, option: TradeO
     }
 }
 
+/// What a purchase comes to.
+pub enum Sale {
+    Left { hexagons: i32 }
+    TooDear
+    /// An offer that costs nothing is one nobody may have more of.
+    NoneLeft
+}
+
+/// Whether so many of an offer may be asked for at once.
+/// @derived ShooterGameServer.pdb AShooterCharacter::ServerRequestHexagonTrade_Implementation (0x00bb3770) Quantity, MaxItemPurchaseTimes, bHexStoreAllowOnlyEngramTradeOption
+pub fn TradeOption.may_be_asked(o: TradeOption, times: i32, only_engrams: bool) -> bool {
+    times >= 1i32 && times <= MOST_AT_ONCE && !(o.most > 0i32 && o.most < times) && (o.engrams || !only_engrams)
+}
+
+/// What one who has `have` hexagons is left with after `times` of an offer that costs `each`.
+/// @derived ShooterGameServer.pdb AShooterCharacter::ServerRequestHexagonTrade_Implementation (0x00bb3770) (float)(GetItemCost * Quantity) * HexagonCostMultiplier
+pub fn sale(have: i32, each: i32, times: i32, rate: f32) -> Sale {
+    let left = have.to_f32() - each.wrapping_mul(times).to_f32() * rate
+    if left < 0.0f32 { return .TooDear }
+    if each.to_f32() * rate <= 0.0f32 { return .NoneLeft }
+    // A float too big for a whole number becomes the lowest one, as on the machine ARK runs on.
+    .Left { hexagons: if left >= 2147483648.0f32 { std.i32.MIN } else { left.to_i32() } }
+}
+
 /// `ServerRequestHexagonTrade(RequestedTradableItemIndex, Quantity)`.
 /// @derived ShooterGameServer.pdb AShooterCharacter::ServerRequestHexagonTrade_Implementation (0x00bb3770)
 fn ArkServer.trade_hexagons(mut srv: ArkServer, pi: u64, index: i32, times: i32) needs { std.sys.Fs } {
     let .Some(ai) = srv.peers[pi].player_actor_idx else { return }
     if ai >= srv.gameplay.is_dead.len() || ai >= srv.inventories.len() { return }
     if srv.gameplay.unconscious[ai] != 0u8 || srv.gameplay.is_dead[ai] != 0u8 || srv.actors.mode[ai] != MODE_WALKING { return }
-    if times < 1i32 || times > MOST_AT_ONCE || index < 0i32 || index.to_u64() >= srv.hexagon_store.options.len() { return }
+    if index < 0i32 || index.to_u64() >= srv.hexagon_store.options.len() { return }
     let option = srv.hexagon_store.options[index.to_u64()].clone()
-    if option.most > 0i32 && option.most < times { return }
-    if srv.rule_value("bHexStoreAllowOnlyEngramTradeOption") != 0.0f32 && !option.engrams { return }
-    let each = srv.offer_cost(pi, ai, option).to_f32()
-    let rate = srv.rule_value("HexagonCostMultiplier")
-    let have = srv.hexagons_of(pi).to_f32()
-    let price = each * times.to_f32() * rate
-    if have - price < 0.0f32 { return }
-    if each * rate <= 0.0f32 {
-        srv.warn_in_red(pi, "You've already purchased the maximum amount of this item.")
-        return
+    if !option.may_be_asked(times, srv.rule_value("bHexStoreAllowOnlyEngramTradeOption") != 0.0f32) { return }
+    let left = match sale(srv.hexagons_of(pi), srv.offer_cost(pi, ai, option), times, srv.rule_value("HexagonCostMultiplier")) {
+        .Left { hexagons } => hexagons
+        .TooDear => return
+        .NoneLeft => {
+            srv.warn_in_red(pi, "You've already purchased the maximum amount of this item.")
+            return
+        }
     }
     if option.asks_allowed {
         let allowed = match srv.ask_offer(pi, ai, option, "BPAllowedToBePurchased") { .Some(said) => said.answer.as_bool(), .None => false }
         if !allowed { return }
     }
-    if !srv.set_hexagons(pi, (have - price).to_i32()) { return }
+    // ARK refuses to write down so odd a number, and hands the goods over all the same.
+    // @derived ShooterGameServer.pdb AShooterCharacter::SetPlayerHexagonCount (0x00bb3590) -99999999, 0x7ffffff7
+    if left >= -99999999i32 && left <= 0x7FFF_FFF7i32 && !srv.set_hexagons(pi, left) { return }
     srv.hand_over(pi, ai, option, times)
 }
 

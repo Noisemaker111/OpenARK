@@ -209,3 +209,24 @@ test "a value only a player's own game reads is dropped, one a server reads too 
     assert(idle.contains("bHideFloatingName") && idle.len() == 1u64)
     assert((by.lookup("bIsFlyerDino") ?? []) == ["APrimalDinoCharacter::Tick"] && !by.contains("bHideFloatingName"))
 }
+
+test "an event only a player's own game raises is left out, but not where the class or a parent calls it itself" {
+    let bases: Map<str, str> = Map.new()
+    bases.insert("APrimalDinoCharacter", "APrimalCharacter")
+    let parents: Map<str, str> = Map.new()
+    parents.insert("/Game/A", "")
+    parents.insert("/Game/B", "")
+    parents.insert("/Game/BelowB", "/Game/B")
+    parents.insert("/Game/C", "")
+    let one = ContentEntry { kind: "script", key: "/Game/A::BuffTickClient", native: "APrimalBuff", from: "ARK", left_out: "", names: Vec.new<str>(), is_event: true }
+    let all = Vec.new<ContentEntry>()
+    all.push(one.clone())
+    all.push(ContentEntry { key: "/Game/C::BPTimerNonDedicated", native: "APrimalDinoCharacter", ..one.clone() })
+    all.push(ContentEntry { key: "/Game/B::BuffTickClient", ..one.clone() })
+    all.push(ContentEntry { key: "/Game/B::ReceiveBeginPlay", names: ["BuffTickClient"].to_vec(), ..one.clone() })
+    all.push(ContentEntry { key: "/Game/BelowB::BuffTickClient", ..one.clone() })
+    all.push(ContentEntry { key: "/Game/Unread::BuffTickClient", ..one.clone() })
+    all.push(ContentEntry { key: "/Game/A::BuffTickServer", ..one.clone() })
+    leave_out_unraised(mut all, bases, parents)
+    for i in 0..all.len() { assert(all[i].left_out.is_empty() == (i > 1u64)) }
+}
