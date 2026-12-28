@@ -14,6 +14,20 @@ pub fn APlayerController.clear_audio_listener_override(mut this: APlayerControll
     this.audio_listener_component_object_serial_number = 0i32
 }
 
+/// @derived ShooterGame.exe AShooterCharacter::ForceCrosshair
+pub fn AShooterCharacter.force_crosshair(this: AShooterCharacter, this_buffs_each_at: Vec<APrimalBuff>, mut heard: Heard) -> bool {
+    let x1: u32 = 0
+    let way1: u8 = 0
+    x1 = 0u32
+    loop {
+        let v1 = x1.to_i32() < this.buffs_count
+        way1 = if !v1 { 1u8 } else if v1 && (this_buffs_each_at.get_cloned(x1.to_i32().to_i64().to_u64()) ?? APrimalBuff {}).b_force_crosshair { 2u8 } else { 0u8 }
+        if way1 != 0u8 { break }
+        x1 = x1.wrapping_add(1u32)
+    }
+    (way1 != 1u8)
+}
+
 /// @derived ShooterGame.exe AShooterHUD::AddChatLine
 pub fn AShooterHUD.add_chat_line(this: AShooterHUD, arg0: FString, arg1: bool, mut heard: Heard) {
     heard.call(">AShooterHUD::TryCreateChatWidget(${heard.thing(ark_place(1, 0))})")
@@ -21,28 +35,32 @@ pub fn AShooterHUD.add_chat_line(this: AShooterHUD, arg0: FString, arg1: bool, m
 
 /// @derived ShooterGame.exe AShooterHUD::EndEmoteRadialSelector
 pub fn AShooterHUD.end_emote_radial_selector(mut this: AShooterHUD) {
-    if this.current_radial_selector == this.emote_radial_selector {
+    let was_current_radial_selector = this.current_radial_selector
+    if was_current_radial_selector == this.emote_radial_selector {
         this.current_radial_selector = 0u64
     }
 }
 
 /// @derived ShooterGame.exe AShooterHUD::EndInventoryRadialSelector
 pub fn AShooterHUD.end_inventory_radial_selector(mut this: AShooterHUD) {
-    if this.current_radial_selector == this.inventory_radial_selector {
+    let was_current_radial_selector = this.current_radial_selector
+    if was_current_radial_selector == this.inventory_radial_selector {
         this.current_radial_selector = 0u64
     }
 }
 
 /// @derived ShooterGame.exe AShooterHUD::EndPlayerActionRadialSelector
 pub fn AShooterHUD.end_player_action_radial_selector(mut this: AShooterHUD) {
-    if this.current_radial_selector == this.player_action_radial_selector {
+    let was_current_radial_selector = this.current_radial_selector
+    if was_current_radial_selector == this.player_action_radial_selector {
         this.current_radial_selector = 0u64
     }
 }
 
 /// @derived ShooterGame.exe AShooterHUD::EndWhistleRadialSelector
 pub fn AShooterHUD.end_whistle_radial_selector(mut this: AShooterHUD) {
-    if this.current_radial_selector == this.whistle_radial_selector {
+    let was_current_radial_selector = this.current_radial_selector
+    if was_current_radial_selector == this.whistle_radial_selector {
         this.current_radial_selector = 0u64
     }
 }
@@ -55,6 +73,63 @@ pub fn AShooterHUD.get_chat_box_widget(this: AShooterHUD) -> u64 {
 /// @derived ShooterGame.exe AShooterHUD::GetCurrentCrosshairScreenLocation
 pub fn AShooterHUD.get_current_crosshair_screen_location(this: AShooterHUD) -> FVector2D {
     FVector2D { x: this.current_crosshair_screen_location_x, y: this.current_crosshair_screen_location_y }
+}
+
+/// @derived ShooterGame.exe AShooterHUD::GetInventoryRadialSelection
+pub fn AShooterHUD.get_inventory_radial_selection(this: AShooterHUD, this_inventory_radial_selector: URadialSelectorHUD_Inventory, mut heard: Heard) -> i32 {
+    let v1 = this.inventory_radial_selector == 0u64
+    if this.inventory_radial_selector != 0u64 {
+        heard.call(">one of several functions with the same code()")
+    }
+    (if v1 { (-1i32) } else { this_inventory_radial_selector.current_selection })
+}
+
+/// @derived ShooterGame.exe AShooterHUD::GetMultiUseRadialSelectorTargetActor
+pub fn AShooterHUD.get_multi_use_radial_selector_target_actor(this: AShooterHUD, every_a_actor: Map<u64, AActor>, every_fu_object_item: Map<u64, FUObjectItem>, program: ArkProgram, this_multi_use_radial_selector: URadialSelectorHUD_MultiUse, mut heard: Heard) -> u64 {
+    let v1 = this.multi_use_radial_selector == 0u64
+    let v2 = this_multi_use_radial_selector.target_actor_object_index < program.gu_object_array_obj_objects_num_elements
+    let v3 = this_multi_use_radial_selector.target_actor_object_index.to_u32().wrapping_add((if (this_multi_use_radial_selector.target_actor_object_index < 0i32) { -1i16 } else { 0i16 }).to_u16().to_u32())
+    let v4 = program.gu_object_array_obj_objects_objects.get_cloned((v3 >> 16u32).to_u16().to_i16().to_i64().to_u64()) ?? 0u64
+    let v5 = v4.wrapping_add(((v3 & 0xffffu32).to_i32().wrapping_sub((if (this_multi_use_radial_selector.target_actor_object_index < 0i32) { -1i16 } else { 0i16 }).to_u16().to_u32().to_i32()).to_i64().to_u64() << 4u64))
+    let v6 = ((v3 & 0xffffu32).to_i32().wrapping_sub((if (this_multi_use_radial_selector.target_actor_object_index < 0i32) { -1i16 } else { 0i16 }).to_u16().to_u32().to_i32()).to_i64().to_u64() << 4u64).wrapping_add(v4) == 0u64
+    let v7 = (every_fu_object_item.lookup(v5) ?? FUObjectItem {}).object
+    let v8 = v7 == 0u64
+    let v9 = (every_a_actor.lookup(v7) ?? AActor {}).object_flags
+    if this.multi_use_radial_selector != 0u64 {
+        heard.call(">URadialSelectorHUD_MultiUse::GetTargetActor(${heard.thing(this.multi_use_radial_selector)})")
+        heard.call(">FWeakObjectPtr::IsValid(${heard.thing(this.multi_use_radial_selector.wrapping_add(284u64))},${(if true { "T" } else { "F" })},${(if false { "T" } else { "F" })})")
+    }
+    (if v1 { 0u64 } else { (if (((this_multi_use_radial_selector.target_actor_object_serial_number == 0i32) || ((this_multi_use_radial_selector.target_actor_object_index < 0i32) || (!v2 || (((every_fu_object_item.lookup(v5) ?? FUObjectItem {}).serial_number != this_multi_use_radial_selector.target_actor_object_serial_number) || v6)))) || ((v7 != 0u64) && ((v9 & 0x100u32) != 0u32))) { 0u64 } else { (if v2 { (if v6 { 0u64 } else { (if v8 { v7 } else { (if ((v9 & 0x4000u32) != 0u32) { 0u64 } else { v7 }) }) }) } else { 0u64 }) }) })
+}
+
+/// @derived ShooterGame.exe AShooterHUD::GetPlayerActionRadialSelection
+pub fn AShooterHUD.get_player_action_radial_selection(this: AShooterHUD, every_u_class: Map<u64, UClass>, this_current_radial_selector: URadialSelectorHUD_PlayerAction, mut heard: Heard) -> i32 {
+    let x1: u64 = 0
+    let way1: u8 = 0
+    let v1 = this.current_radial_selector == 0u64
+    let v2 = this_current_radial_selector.class == 0u64
+    heard.call(">Cast<URadialSelectorHUD_PlayerAction%3e(${heard.thing(this.current_radial_selector)})")
+    if this.current_radial_selector != 0u64 {
+        heard.call(">URadialSelectorHUD_PlayerAction::StaticClass()")
+        heard.call(">URadialSelectorHUD_PlayerAction::GetPrivateStaticClass(${heard.thing(ark_place(3, 0))})")
+        heard.call(">UObjectBaseUtility::IsA(${heard.thing(this.current_radial_selector)},${heard.thing(ark_place(5, 39))})")
+        if this_current_radial_selector.class != 0u64 {
+            x1 = this_current_radial_selector.class
+            loop {
+                let v3 = x1 == ark_place(5, 39)
+                let v4 = (every_u_class.lookup(x1) ?? UClass {}).super_struct
+                way1 = if v3 { 1u8 } else if (x1 != ark_place(5, 39)) && (v4 == 0u64) { 2u8 } else { 0u8 }
+                if way1 != 0u8 { break }
+                x1 = v4
+            }
+        }
+    }
+    let v5 = v2 || (way1 != 1u8)
+    let v6 = v1 || (v5 || v1)
+    if !v6 {
+        heard.call(">URadialSelectorHUD_PlayerAction::GetSelectedAction(${heard.thing((if v1 { 0u64 } else { (if v5 { 0u64 } else { this.current_radial_selector }) }))})")
+    }
+    (if v6 { 0i32 } else { (if (this_current_radial_selector.current_selection < 0i32) { 0i32 } else { (if (this_current_radial_selector.current_selection < this_current_radial_selector.int_action_bindings_count) { (this_current_radial_selector.int_action_bindings.get_cloned(this_current_radial_selector.current_selection.to_i64().to_u64()) ?? 0i32) } else { 0i32 }) }) })
 }
 
 /// @derived ShooterGame.exe AShooterHUD::GetPlayerOwner
@@ -70,6 +145,31 @@ pub fn AShooterHUD.get_subtitles_widget(this: AShooterHUD) -> u64 {
 /// @derived ShooterGame.exe AShooterHUD::IsChatBoxVisible
 pub fn AShooterHUD.is_chat_box_visible(this: AShooterHUD) -> bool {
     this.b_chat_visible
+}
+
+/// @derived ShooterGame.exe AShooterHUD::IsUsingAnyPlayerActionRadialSelector
+pub fn AShooterHUD.is_using_any_player_action_radial_selector(this: AShooterHUD, every_u_class: Map<u64, UClass>, this_current_radial_selector: URadialSelectorHUD, mut heard: Heard) -> bool {
+    let x1: u64 = 0
+    let way1: u8 = 0
+    let v1 = this.current_radial_selector == 0u64
+    let v2 = this_current_radial_selector.class == 0u64
+    heard.call(">Cast<URadialSelectorHUD_PlayerAction%3e(${heard.thing(this.current_radial_selector)})")
+    if this.current_radial_selector != 0u64 {
+        heard.call(">URadialSelectorHUD_PlayerAction::StaticClass()")
+        heard.call(">URadialSelectorHUD_PlayerAction::GetPrivateStaticClass(${heard.thing(ark_place(3, 0))})")
+        heard.call(">UObjectBaseUtility::IsA(${heard.thing(this.current_radial_selector)},${heard.thing(ark_place(5, 39))})")
+        if this_current_radial_selector.class != 0u64 {
+            x1 = this_current_radial_selector.class
+            loop {
+                let v3 = x1 == ark_place(5, 39)
+                let v4 = (every_u_class.lookup(x1) ?? UClass {}).super_struct
+                way1 = if v3 { 1u8 } else if (x1 != ark_place(5, 39)) && (v4 == 0u64) { 2u8 } else { 0u8 }
+                if way1 != 0u8 { break }
+                x1 = v4
+            }
+        }
+    }
+    !(v1 || ((v2 || (way1 != 1u8)) || v1))
 }
 
 /// @derived ShooterGame.exe AShooterHUD::IsUsingCustomWheelRadialSelector
@@ -105,6 +205,14 @@ pub fn AShooterHUD.is_using_radial_selector(this: AShooterHUD) -> bool {
 /// @derived ShooterGame.exe AShooterHUD::IsUsingWhistleRadialSelector
 pub fn AShooterHUD.is_using_whistle_radial_selector(this: AShooterHUD) -> bool {
     ((this.current_radial_selector != 0u64) && (this.current_radial_selector == this.whistle_radial_selector))
+}
+
+/// @derived ShooterGame.exe AShooterHUD::NotifyOutOfAmmo
+/// Holds where a `AShooterHUD` is taken to be of that class itself: one of a class made from it may do something else.
+pub fn AShooterHUD.notify_out_of_ammo(mut this: AShooterHUD, this_outer: ULevel, this_outer_owning_world: UWorld, mut heard: Heard) {
+    heard.call(">AActor::GetWorld(${heard.thing(ark_place(1, 0))})")
+    heard.call(">UWorld::GetTimeSeconds(${heard.thing((if ((this.object_flags & 0x10u32) != 0u32) { 0u64 } else { (if (((this_outer.object_flags & 0x100u32) != 0u32) || ((this_outer.object_flags & 0x8000u32) != 0u32)) { 0u64 } else { this_outer.owning_world }) }))})")
+    this.no_ammo_notify_time = this_outer_owning_world.time_seconds
 }
 
 /// @derived ShooterGame.exe AShooterHUD::TryCreateChatWidget
@@ -164,9 +272,74 @@ pub fn FHUDRichTextOverlayData.set_hud_rich_text_overlay_scale(mut this: FHUDRic
     this.scale = arg0
 }
 
+/// @derived ShooterGame.exe UCanvas::MakeIcon
+/// Holds where a `UTexture` is taken to be of that class itself: one of a class made from it may do something else.
+pub fn UCanvas.make_icon(arg0: u64, arg1: f32, arg2: f32, arg3: f32, arg4: f32) -> FCanvasIcon {
+    let v1 = arg0 == 0u64
+    FCanvasIcon { texture: (if v1 { 0u64 } else { arg0 }), u: (if v1 { 0.0f32 } else { arg1 }), v: (if v1 { 0.0f32 } else { arg2 }), ul: (if v1 { 0.0f32 } else { arg3 }), vl: (if v1 { 0.0f32 } else { arg4 }) }
+}
+
+/// @derived ShooterGame.exe UHUDActiveMissionWidget::GetActiveMissionWidget
+pub fn UHUDActiveMissionWidget.get_active_mission_widget(arg0: u64, every_u_class: Map<u64, UClass>, arg0_at: APlayerController, arg0_at_my_hud: AShooterHUD, mut heard: Heard) -> u64 {
+    let x1: u64 = 0
+    let way1: u8 = 0
+    let v1 = arg0 == 0u64
+    let v2 = arg0_at.my_hud == 0u64
+    let v3 = arg0_at_my_hud.class == 0u64
+    if arg0 != 0u64 {
+        heard.call(">APlayerController::GetHUD(${heard.thing(arg0)})")
+        heard.call(">Cast<AShooterHUD%3e(${heard.thing(arg0_at.my_hud)})")
+        if arg0_at.my_hud != 0u64 {
+            heard.call(">AShooterHUD::StaticClass()")
+            heard.call(">AShooterHUD::GetPrivateStaticClass(${heard.thing(ark_place(3, 0))})")
+            heard.call(">UObjectBaseUtility::IsA(${heard.thing(arg0_at.my_hud)},${heard.thing(ark_place(5, 40))})")
+            if arg0_at_my_hud.class != 0u64 {
+                x1 = arg0_at_my_hud.class
+                loop {
+                    let v4 = x1 == ark_place(5, 40)
+                    let v5 = (every_u_class.lookup(x1) ?? UClass {}).super_struct
+                    way1 = if v4 { 1u8 } else if (x1 != ark_place(5, 40)) && (v5 == 0u64) { 2u8 } else { 0u8 }
+                    if way1 != 0u8 { break }
+                    x1 = v5
+                }
+            }
+        }
+    }
+    (if v1 { 0u64 } else { (if (v2 || ((v3 || (way1 != 1u8)) || v2)) { 0u64 } else { arg0_at_my_hud.my_player_active_mission_hud }) })
+}
+
 /// @derived ShooterGame.exe UHUDActiveMissionWidget::HaveActiveMission
 pub fn UHUDActiveMissionWidget.have_active_mission(this: UHUDActiveMissionWidget, this_active_mission: AMissionType) -> bool {
     ((this.active_mission != 0u64) && (this_active_mission.mission_state == 1u8))
+}
+
+/// @derived ShooterGame.exe UHUDCustomStatusWidget::GetHUDElementRootWidget
+pub fn UHUDCustomStatusWidget.get_hud_element_root_widget(arg0: u64, every_u_class: Map<u64, UClass>, arg0_at: APlayerController, arg0_at_my_hud: AShooterHUD, mut heard: Heard) -> u64 {
+    let x1: u64 = 0
+    let way1: u8 = 0
+    let v1 = arg0 == 0u64
+    let v2 = arg0_at.my_hud == 0u64
+    let v3 = arg0_at_my_hud.class == 0u64
+    if arg0 != 0u64 {
+        heard.call(">APlayerController::GetHUD(${heard.thing(arg0)})")
+        heard.call(">Cast<AShooterHUD%3e(${heard.thing(arg0_at.my_hud)})")
+        if arg0_at.my_hud != 0u64 {
+            heard.call(">AShooterHUD::StaticClass()")
+            heard.call(">AShooterHUD::GetPrivateStaticClass(${heard.thing(ark_place(3, 0))})")
+            heard.call(">UObjectBaseUtility::IsA(${heard.thing(arg0_at.my_hud)},${heard.thing(ark_place(5, 40))})")
+            if arg0_at_my_hud.class != 0u64 {
+                x1 = arg0_at_my_hud.class
+                loop {
+                    let v4 = x1 == ark_place(5, 40)
+                    let v5 = (every_u_class.lookup(x1) ?? UClass {}).super_struct
+                    way1 = if v4 { 1u8 } else if (x1 != ark_place(5, 40)) && (v5 == 0u64) { 2u8 } else { 0u8 }
+                    if way1 != 0u8 { break }
+                    x1 = v5
+                }
+            }
+        }
+    }
+    (if v1 { 0u64 } else { (if (v2 || ((v3 || (way1 != 1u8)) || v2)) { 0u64 } else { arg0_at_my_hud.my_player_custom_status_hud }) })
 }
 
 /// @derived ShooterGame.exe UHUDCustomStatusWidget::SetHUDElementIconScale
@@ -227,6 +400,383 @@ pub fn UHUDCustomStatusWidget.set_hud_element_visibility(mut arg0: FHUDElement, 
     arg0.b_is_visible = arg1
 }
 
+/// @derived ShooterGame.exe UHUDElementBarWidget::InitializeMe
+pub fn UHUDElementBarWidget.initialize_me(mut this: UHUDElementBarWidget, arg0: u64, every_u_class: Map<u64, UClass>, this_components_each_at: Vec<UProgressBarWidget>, this_components_each_at_slot_at: Vec<UCanvasPanelSlot>, this_components_each_at_u_image: Vec<UImage>, this_components_each_at_u_image_slot_at: Vec<UCanvasPanelSlot>, mut heard: Heard) {
+    let was_boost_icon_offset_x = this.boost_icon_offset_x
+    let was_boost_icon_offset_y = this.boost_icon_offset_y
+    let x1: u32 = 0
+    let way1: u8 = 0
+    let x2: u64 = 0
+    let way2: u8 = 0
+    let x3: u32 = 0
+    let way3: u8 = 0
+    let x4: u64 = 0
+    let way4: u8 = 0
+    let x5: u32 = 0
+    let way5: u8 = 0
+    let x6: u64 = 0
+    let way6: u8 = 0
+    let x7: u32 = 0
+    let way7: u8 = 0
+    let x8: u64 = 0
+    let way8: u8 = 0
+    let x9: u32 = 0
+    let way9: u8 = 0
+    let x10: u64 = 0
+    let way10: u8 = 0
+    let x11: u32 = 0
+    let way11: u8 = 0
+    let x12: u64 = 0
+    let way12: u8 = 0
+    let x13: u32 = 0
+    let way13: u8 = 0
+    let x14: u64 = 0
+    let way14: u8 = 0
+    heard.call(">UUserWidget::GetHandleFromFName(${heard.thing(ark_place(1, 0))},${heard.name(this.helmet_bar_name)})")
+    x1 = 0u32
+    loop {
+        let v1 = x1.to_i32() == this.components_count
+        let v2 = (this_components_each_at.get_cloned(x1.to_i32().to_i64().to_u64()) ?? UProgressBarWidget {}).name
+        way1 = if v1 { 1u8 } else if (x1.to_i32() != this.components_count) && ((v2.to_u32() == this.helmet_bar_name.to_u32()) && ((v2 >> 32u64).to_u32() == (this.helmet_bar_name >> 32u64).to_u32())) { 2u8 } else { 0u8 }
+        if way1 != 0u8 { break }
+        x1 = x1.wrapping_add(1u32)
+    }
+    let v3 = way1 == 1u8
+    let v4 = this.components.get_cloned(x1.to_i32().to_i64().to_u64()) ?? 0u64
+    let v5 = v3 || (v4 == 0u64)
+    let v6 = (this_components_each_at.get_cloned(x1.to_i32().to_i64().to_u64()) ?? UProgressBarWidget {}).class
+    let v7 = v6 == 0u64
+    let v8 = if v3 { 0u64 } else { v4 }
+    heard.call(">Cast<UProgressBarWidget%3e(${heard.thing(v8)})")
+    if !v5 {
+        heard.call(">UProgressBarWidget::StaticClass()")
+        heard.call(">UProgressBarWidget::GetPrivateStaticClass(${heard.thing(ark_place(3, 0))})")
+        heard.call(">UObjectBaseUtility::IsA(${heard.thing(v8)},${heard.thing(ark_place(5, 41))})")
+        if v6 != 0u64 {
+            x2 = v6
+            loop {
+                let v9 = x2 == ark_place(5, 41)
+                let v10 = (every_u_class.lookup(x2) ?? UClass {}).super_struct
+                way2 = if v9 { 1u8 } else if (x2 != ark_place(5, 41)) && (v10 == 0u64) { 2u8 } else { 0u8 }
+                if way2 != 0u8 { break }
+                x2 = v10
+            }
+        }
+    }
+    heard.call(">UUserWidget::GetHandleFromFName(${heard.thing(ark_place(1, 0))},${heard.name(this.shirt_bar_name)})")
+    x3 = 0u32
+    loop {
+        let v11 = x3.to_i32() == this.components_count
+        let v12 = (this_components_each_at.get_cloned(x3.to_i32().to_i64().to_u64()) ?? UProgressBarWidget {}).name
+        way3 = if v11 { 1u8 } else if (x3.to_i32() != this.components_count) && ((v12.to_u32() == this.shirt_bar_name.to_u32()) && ((v12 >> 32u64).to_u32() == (this.shirt_bar_name >> 32u64).to_u32())) { 2u8 } else { 0u8 }
+        if way3 != 0u8 { break }
+        x3 = x3.wrapping_add(1u32)
+    }
+    let v13 = way3 == 1u8
+    let v14 = this.components.get_cloned(x3.to_i32().to_i64().to_u64()) ?? 0u64
+    let v15 = v13 || (v14 == 0u64)
+    let v16 = (this_components_each_at.get_cloned(x3.to_i32().to_i64().to_u64()) ?? UProgressBarWidget {}).class
+    let v17 = v16 == 0u64
+    let v18 = if v13 { 0u64 } else { v14 }
+    let v19 = (this_components_each_at.get_cloned(x3.to_i32().to_i64().to_u64()) ?? UProgressBarWidget {}).slot
+    let v20 = v19 == 0u64
+    heard.call(">Cast<UProgressBarWidget%3e(${heard.thing(v18)})")
+    if !v15 {
+        heard.call(">UProgressBarWidget::StaticClass()")
+        heard.call(">UProgressBarWidget::GetPrivateStaticClass(${heard.thing(ark_place(3, 0))})")
+        heard.call(">UObjectBaseUtility::IsA(${heard.thing(v18)},${heard.thing(ark_place(5, 41))})")
+        if v16 != 0u64 {
+            x4 = v16
+            loop {
+                let v21 = x4 == ark_place(5, 41)
+                let v22 = (every_u_class.lookup(x4) ?? UClass {}).super_struct
+                way4 = if v21 { 1u8 } else if (x4 != ark_place(5, 41)) && (v22 == 0u64) { 2u8 } else { 0u8 }
+                if way4 != 0u8 { break }
+                x4 = v22
+            }
+        }
+    }
+    let v23 = v17 || (way4 != 1u8)
+    let v24 = v15 || (v23 || v15)
+    heard.call(">UUserWidget::GetHandleFromFName(${heard.thing(ark_place(1, 0))},${heard.name(this.gloves_bar_name)})")
+    x5 = 0u32
+    loop {
+        let v25 = x5.to_i32() == this.components_count
+        let v26 = (this_components_each_at.get_cloned(x5.to_i32().to_i64().to_u64()) ?? UProgressBarWidget {}).name
+        way5 = if v25 { 1u8 } else if (x5.to_i32() != this.components_count) && ((v26.to_u32() == this.gloves_bar_name.to_u32()) && ((v26 >> 32u64).to_u32() == (this.gloves_bar_name >> 32u64).to_u32())) { 2u8 } else { 0u8 }
+        if way5 != 0u8 { break }
+        x5 = x5.wrapping_add(1u32)
+    }
+    let v27 = way5 == 1u8
+    let v28 = this.components.get_cloned(x5.to_i32().to_i64().to_u64()) ?? 0u64
+    let v29 = v27 || (v28 == 0u64)
+    let v30 = (this_components_each_at.get_cloned(x5.to_i32().to_i64().to_u64()) ?? UProgressBarWidget {}).class
+    let v31 = v30 == 0u64
+    let v32 = if v27 { 0u64 } else { v28 }
+    heard.call(">Cast<UProgressBarWidget%3e(${heard.thing(v32)})")
+    if !v29 {
+        heard.call(">UProgressBarWidget::StaticClass()")
+        heard.call(">UProgressBarWidget::GetPrivateStaticClass(${heard.thing(ark_place(3, 0))})")
+        heard.call(">UObjectBaseUtility::IsA(${heard.thing(v32)},${heard.thing(ark_place(5, 41))})")
+        if v30 != 0u64 {
+            x6 = v30
+            loop {
+                let v33 = x6 == ark_place(5, 41)
+                let v34 = (every_u_class.lookup(x6) ?? UClass {}).super_struct
+                way6 = if v33 { 1u8 } else if (x6 != ark_place(5, 41)) && (v34 == 0u64) { 2u8 } else { 0u8 }
+                if way6 != 0u8 { break }
+                x6 = v34
+            }
+        }
+    }
+    heard.call(">UUserWidget::GetHandleFromFName(${heard.thing(ark_place(1, 0))},${heard.name(this.pants_bar_name)})")
+    x7 = 0u32
+    loop {
+        let v35 = x7.to_i32() == this.components_count
+        let v36 = (this_components_each_at.get_cloned(x7.to_i32().to_i64().to_u64()) ?? UProgressBarWidget {}).name
+        way7 = if v35 { 1u8 } else if (x7.to_i32() != this.components_count) && ((v36.to_u32() == this.pants_bar_name.to_u32()) && ((v36 >> 32u64).to_u32() == (this.pants_bar_name >> 32u64).to_u32())) { 2u8 } else { 0u8 }
+        if way7 != 0u8 { break }
+        x7 = x7.wrapping_add(1u32)
+    }
+    let v37 = way7 == 1u8
+    let v38 = this.components.get_cloned(x7.to_i32().to_i64().to_u64()) ?? 0u64
+    let v39 = v37 || (v38 == 0u64)
+    let v40 = (this_components_each_at.get_cloned(x7.to_i32().to_i64().to_u64()) ?? UProgressBarWidget {}).class
+    let v41 = v40 == 0u64
+    let v42 = if v37 { 0u64 } else { v38 }
+    heard.call(">Cast<UProgressBarWidget%3e(${heard.thing(v42)})")
+    if !v39 {
+        heard.call(">UProgressBarWidget::StaticClass()")
+        heard.call(">UProgressBarWidget::GetPrivateStaticClass(${heard.thing(ark_place(3, 0))})")
+        heard.call(">UObjectBaseUtility::IsA(${heard.thing(v42)},${heard.thing(ark_place(5, 41))})")
+        if v40 != 0u64 {
+            x8 = v40
+            loop {
+                let v43 = x8 == ark_place(5, 41)
+                let v44 = (every_u_class.lookup(x8) ?? UClass {}).super_struct
+                way8 = if v43 { 1u8 } else if (x8 != ark_place(5, 41)) && (v44 == 0u64) { 2u8 } else { 0u8 }
+                if way8 != 0u8 { break }
+                x8 = v44
+            }
+        }
+    }
+    heard.call(">UUserWidget::GetHandleFromFName(${heard.thing(ark_place(1, 0))},${heard.name(this.boots_bar_name)})")
+    x9 = 0u32
+    loop {
+        let v45 = x9.to_i32() == this.components_count
+        let v46 = (this_components_each_at.get_cloned(x9.to_i32().to_i64().to_u64()) ?? UProgressBarWidget {}).name
+        way9 = if v45 { 1u8 } else if (x9.to_i32() != this.components_count) && ((v46.to_u32() == this.boots_bar_name.to_u32()) && ((v46 >> 32u64).to_u32() == (this.boots_bar_name >> 32u64).to_u32())) { 2u8 } else { 0u8 }
+        if way9 != 0u8 { break }
+        x9 = x9.wrapping_add(1u32)
+    }
+    let v47 = way9 == 1u8
+    let v48 = this.components.get_cloned(x9.to_i32().to_i64().to_u64()) ?? 0u64
+    let v49 = v47 || (v48 == 0u64)
+    let v50 = (this_components_each_at.get_cloned(x9.to_i32().to_i64().to_u64()) ?? UProgressBarWidget {}).class
+    let v51 = v50 == 0u64
+    let v52 = if v47 { 0u64 } else { v48 }
+    heard.call(">Cast<UProgressBarWidget%3e(${heard.thing(v52)})")
+    if !v49 {
+        heard.call(">UProgressBarWidget::StaticClass()")
+        heard.call(">UProgressBarWidget::GetPrivateStaticClass(${heard.thing(ark_place(3, 0))})")
+        heard.call(">UObjectBaseUtility::IsA(${heard.thing(v52)},${heard.thing(ark_place(5, 41))})")
+        if v50 != 0u64 {
+            x10 = v50
+            loop {
+                let v53 = x10 == ark_place(5, 41)
+                let v54 = (every_u_class.lookup(x10) ?? UClass {}).super_struct
+                way10 = if v53 { 1u8 } else if (x10 != ark_place(5, 41)) && (v54 == 0u64) { 2u8 } else { 0u8 }
+                if way10 != 0u8 { break }
+                x10 = v54
+            }
+        }
+    }
+    heard.call(">UUserWidget::GetHandleFromFName(${heard.thing(ark_place(1, 0))},${heard.name(this.shoulder_cannon_bar_name)})")
+    x11 = 0u32
+    loop {
+        let v55 = x11.to_i32() == this.components_count
+        let v56 = (this_components_each_at.get_cloned(x11.to_i32().to_i64().to_u64()) ?? UProgressBarWidget {}).name
+        way11 = if v55 { 1u8 } else if (x11.to_i32() != this.components_count) && ((v56.to_u32() == this.shoulder_cannon_bar_name.to_u32()) && ((v56 >> 32u64).to_u32() == (this.shoulder_cannon_bar_name >> 32u64).to_u32())) { 2u8 } else { 0u8 }
+        if way11 != 0u8 { break }
+        x11 = x11.wrapping_add(1u32)
+    }
+    let v57 = way11 == 1u8
+    let v58 = this.components.get_cloned(x11.to_i32().to_i64().to_u64()) ?? 0u64
+    let v59 = v57 || (v58 == 0u64)
+    let v60 = (this_components_each_at.get_cloned(x11.to_i32().to_i64().to_u64()) ?? UProgressBarWidget {}).class
+    let v61 = v60 == 0u64
+    let v62 = if v57 { 0u64 } else { v58 }
+    heard.call(">Cast<UProgressBarWidget%3e(${heard.thing(v62)})")
+    if !v59 {
+        heard.call(">UProgressBarWidget::StaticClass()")
+        heard.call(">UProgressBarWidget::GetPrivateStaticClass(${heard.thing(ark_place(3, 0))})")
+        heard.call(">UObjectBaseUtility::IsA(${heard.thing(v62)},${heard.thing(ark_place(5, 41))})")
+        if v60 != 0u64 {
+            x12 = v60
+            loop {
+                let v63 = x12 == ark_place(5, 41)
+                let v64 = (every_u_class.lookup(x12) ?? UClass {}).super_struct
+                way12 = if v63 { 1u8 } else if (x12 != ark_place(5, 41)) && (v64 == 0u64) { 2u8 } else { 0u8 }
+                if way12 != 0u8 { break }
+                x12 = v64
+            }
+        }
+    }
+    heard.call(">UUserWidget::GetHandleFromFName(${heard.thing(ark_place(1, 0))},${heard.name(this.boost_icon_name)})")
+    x13 = 0u32
+    loop {
+        let v65 = x13.to_i32() == this.components_count
+        let v66 = (this_components_each_at.get_cloned(x13.to_i32().to_i64().to_u64()) ?? UProgressBarWidget {}).name
+        way13 = if v65 { 1u8 } else if (x13.to_i32() != this.components_count) && ((v66.to_u32() == this.boost_icon_name.to_u32()) && ((v66 >> 32u64).to_u32() == (this.boost_icon_name >> 32u64).to_u32())) { 2u8 } else { 0u8 }
+        if way13 != 0u8 { break }
+        x13 = x13.wrapping_add(1u32)
+    }
+    let v67 = way13 == 1u8
+    let v68 = this.components.get_cloned(x13.to_i32().to_i64().to_u64()) ?? 0u64
+    let v69 = v67 || (v68 == 0u64)
+    let v70 = (this_components_each_at.get_cloned(x13.to_i32().to_i64().to_u64()) ?? UProgressBarWidget {}).class
+    let v71 = v70 == 0u64
+    let v72 = if v67 { 0u64 } else { v68 }
+    let v73 = (this_components_each_at_u_image.get_cloned(x13.to_i32().to_i64().to_u64()) ?? UImage {}).slot
+    let v74 = v73 == 0u64
+    heard.call(">Cast<UImage%3e(${heard.thing(v72)})")
+    if !v69 {
+        heard.call(">one of several functions with the same code()")
+        heard.call(">UObjectBaseUtility::IsA(${heard.thing(v72)},${heard.thing(ark_place(5, 42))})")
+        if v70 != 0u64 {
+            x14 = v70
+            loop {
+                let v75 = x14 == ark_place(5, 42)
+                let v76 = (every_u_class.lookup(x14) ?? UClass {}).super_struct
+                way14 = if v75 { 1u8 } else if (x14 != ark_place(5, 42)) && (v76 == 0u64) { 2u8 } else { 0u8 }
+                if way14 != 0u8 { break }
+                x14 = v76
+            }
+        }
+    }
+    let v77 = v71 || (way14 != 1u8)
+    let v78 = v69 || (v77 || v69)
+    if !v78 {
+        if !v24 {
+            if v19 != 0u64 {
+                if v73 != 0u64 {
+                    heard.call(">UCanvasPanelSlot::GetPosition(${heard.thing(v73)},${"@stack65576;"})")
+                    heard.call(">UCanvasPanelSlot::GetPosition(${heard.thing(v19)},${"@stack65568;"})")
+                    heard.call(">UCanvasPanelSlot::GetPosition(${heard.thing(v73)},${"@stack65560;"})")
+                    heard.call(">UCanvasPanelSlot::GetPosition(${heard.thing(v19)},${"@stack65552;"})")
+                }
+            }
+        }
+    }
+    this.helmet_max_ammo = 100.0f32
+    this.shirt_max_ammo = 100.0f32
+    this.gloves_max_ammo = 100.0f32
+    this.pants_max_ammo = 100.0f32
+    this.boots_max_ammo = 100.0f32
+    this.shoulder_max_ammo = 200.0f32
+    if !v78 {
+        if !v24 {
+            if v19 != 0u64 {
+                if v73 != 0u64 {
+                    this.boost_icon_offset_x = ((this_components_each_at_u_image_slot_at.get_cloned(x13.to_i32().to_i64().to_u64()) ?? UCanvasPanelSlot {}).layout_data_offsets_left - (this_components_each_at_slot_at.get_cloned(x3.to_i32().to_i64().to_u64()) ?? UCanvasPanelSlot {}).layout_data_offsets_left)
+                    this.boost_icon_offset_y = ((this_components_each_at_u_image_slot_at.get_cloned(x13.to_i32().to_i64().to_u64()) ?? UCanvasPanelSlot {}).layout_data_offsets_top - (this_components_each_at_slot_at.get_cloned(x3.to_i32().to_i64().to_u64()) ?? UCanvasPanelSlot {}).layout_data_offsets_top)
+                }
+            }
+        }
+    }
+    if v5 {
+        this.helmet_bar = 0u64
+    } else {
+        if v7 || (way2 != 1u8) {
+            this.helmet_bar = 0u64
+        } else {
+            if v3 {
+                this.helmet_bar = 0u64
+            } else {
+                this.helmet_bar = v4
+            }
+        }
+    }
+    if v15 {
+        this.shirt_bar = 0u64
+    } else {
+        if v23 {
+            this.shirt_bar = 0u64
+        } else {
+            if v13 {
+                this.shirt_bar = 0u64
+            } else {
+                this.shirt_bar = v14
+            }
+        }
+    }
+    if v29 {
+        this.gloves_bar = 0u64
+    } else {
+        if v31 || (way6 != 1u8) {
+            this.gloves_bar = 0u64
+        } else {
+            if v27 {
+                this.gloves_bar = 0u64
+            } else {
+                this.gloves_bar = v28
+            }
+        }
+    }
+    if v39 {
+        this.pants_bar = 0u64
+    } else {
+        if v41 || (way8 != 1u8) {
+            this.pants_bar = 0u64
+        } else {
+            if v37 {
+                this.pants_bar = 0u64
+            } else {
+                this.pants_bar = v38
+            }
+        }
+    }
+    if v49 {
+        this.boots_bar = 0u64
+    } else {
+        if v51 || (way10 != 1u8) {
+            this.boots_bar = 0u64
+        } else {
+            if v47 {
+                this.boots_bar = 0u64
+            } else {
+                this.boots_bar = v48
+            }
+        }
+    }
+    if v59 {
+        this.shoulder_cannon_bar = 0u64
+    } else {
+        if v61 || (way12 != 1u8) {
+            this.shoulder_cannon_bar = 0u64
+        } else {
+            if v57 {
+                this.shoulder_cannon_bar = 0u64
+            } else {
+                this.shoulder_cannon_bar = v58
+            }
+        }
+    }
+    if v69 {
+        this.boost_icon = 0u64
+    } else {
+        if v77 {
+            this.boost_icon = 0u64
+        } else {
+            if v67 {
+                this.boost_icon = 0u64
+            } else {
+                this.boost_icon = v68
+            }
+        }
+    }
+}
+
 /// @derived ShooterGame.exe URadialSelectorHUD::GetCurrentSelectionIndex
 pub fn URadialSelectorHUD.get_current_selection_index(this: URadialSelectorHUD) -> i32 {
     this.current_selection
@@ -234,8 +784,50 @@ pub fn URadialSelectorHUD.get_current_selection_index(this: URadialSelectorHUD) 
 
 /// @derived ShooterGame.exe URadialSelectorHUD::GetNumDivisionScalar
 pub fn URadialSelectorHUD.get_num_division_scalar(this: URadialSelectorHUD) -> f32 {
-    let v1 = ((this.num_divisions.to_f32() - 4.0f32) / 4.0f32)
-    let v2 = (0.75f32 <= v1)
-    let v3 = (1.0f32 <= v1)
-    std.f32.from_bits(((if v2 { (if v3 { 0u32 } else { (std.f32.to_bits(v1) & 0x3fffffu32) }) } else { 0u32 }) | ((if (!v2 || (!v3 && ((std.f32.to_bits(v1) & 0x400000u32) != 0u32))) { 1u8 } else { 0u8 }).to_u32() << 22u32) | ((if (v2 && (v3 || ((std.f32.to_bits(v1) & 0x800000u32) != 0u32))) { 1u8 } else { 0u8 }).to_u32() << 23u32) | ((if v2 { (if v3 { 63u8 } else { ((std.f32.to_bits(v1) >> 24u32).to_u8() & 0x3fu8) }) } else { 63u8 }).to_u32() << 24u32) | ((if v2 { (if v3 { 0u8 } else { (std.f32.to_bits(v1) >> 30u32).to_u8() }) } else { 0u8 }).to_u32() << 30u32)))
+    let v1 = (this.num_divisions.to_f32() - 4.0f32) / 4.0f32
+    (if (0.75f32 <= v1) { (if (1.0f32 <= v1) { 1.0f32 } else { v1 }) } else { 0.75f32 })
+}
+
+/// @derived ShooterGame.exe URadialSelectorHUD_MultiUse::GetTargetActor
+pub fn URadialSelectorHUD_MultiUse.get_target_actor(this: URadialSelectorHUD_MultiUse, every_a_actor: Map<u64, AActor>, every_fu_object_item: Map<u64, FUObjectItem>, program: ArkProgram, mut heard: Heard) -> u64 {
+    let v1 = this.target_actor_object_index < program.gu_object_array_obj_objects_num_elements
+    let v2 = this.target_actor_object_index.to_u32().wrapping_add((if (this.target_actor_object_index < 0i32) { -1i16 } else { 0i16 }).to_u16().to_u32())
+    let v3 = program.gu_object_array_obj_objects_objects.get_cloned((v2 >> 16u32).to_u16().to_i16().to_i64().to_u64()) ?? 0u64
+    let v4 = v3.wrapping_add(((v2 & 0xffffu32).to_i32().wrapping_sub((if (this.target_actor_object_index < 0i32) { -1i16 } else { 0i16 }).to_u16().to_u32().to_i32()).to_i64().to_u64() << 4u64))
+    let v5 = ((v2 & 0xffffu32).to_i32().wrapping_sub((if (this.target_actor_object_index < 0i32) { -1i16 } else { 0i16 }).to_u16().to_u32().to_i32()).to_i64().to_u64() << 4u64).wrapping_add(v3) == 0u64
+    let v6 = (every_fu_object_item.lookup(v4) ?? FUObjectItem {}).object
+    let v7 = v6 == 0u64
+    let v8 = (every_a_actor.lookup(v6) ?? AActor {}).object_flags
+    heard.call(">FWeakObjectPtr::IsValid(${heard.thing(ark_place(1, 284))},${(if true { "T" } else { "F" })},${(if false { "T" } else { "F" })})")
+    (if (((this.target_actor_object_serial_number == 0i32) || ((this.target_actor_object_index < 0i32) || (!v1 || (((every_fu_object_item.lookup(v4) ?? FUObjectItem {}).serial_number != this.target_actor_object_serial_number) || v5)))) || ((v6 != 0u64) && ((v8 & 0x100u32) != 0u32))) { 0u64 } else { (if v1 { (if v5 { 0u64 } else { (if v7 { v6 } else { (if ((v8 & 0x4000u32) != 0u32) { 0u64 } else { v6 }) }) }) } else { 0u64 }) })
+}
+
+/// @derived ShooterGame.exe URadialSelectorHUD_PlayerAction::GetSelectedAction
+pub fn URadialSelectorHUD_PlayerAction.get_selected_action(this: URadialSelectorHUD_PlayerAction) -> i32 {
+    (if (this.current_selection < 0i32) { 0i32 } else { (if (this.current_selection < this.int_action_bindings_count) { (this.int_action_bindings_.get_cloned(this.current_selection.to_i64().to_u64()) ?? 0i32) } else { 0i32 }) })
+}
+
+/// @derived ShooterGame.exe UWorld::GetGameState<AShooterGameState>
+pub fn UWorld.get_game_state_a_shooter_game_state(this: UWorld, every_u_class: Map<u64, UClass>, this_game_state: AGameState, mut heard: Heard) -> u64 {
+    let x1: u64 = 0
+    let way1: u8 = 0
+    let v1 = this.game_state == 0u64
+    let v2 = this_game_state.class == 0u64
+    heard.call(">Cast<AShooterGameState%3e(${heard.thing(this.game_state)})")
+    if this.game_state != 0u64 {
+        heard.call(">AShooterGameState::StaticClass()")
+        heard.call(">AShooterGameState::GetPrivateStaticClass(${heard.thing(ark_place(3, 0))})")
+        heard.call(">UObjectBaseUtility::IsA(${heard.thing(this.game_state)},${heard.thing(ark_place(5, 1))})")
+        if this_game_state.class != 0u64 {
+            x1 = this_game_state.class
+            loop {
+                let v3 = x1 == ark_place(5, 1)
+                let v4 = (every_u_class.lookup(x1) ?? UClass {}).super_struct
+                way1 = if v3 { 1u8 } else if (x1 != ark_place(5, 1)) && (v4 == 0u64) { 2u8 } else { 0u8 }
+                if way1 != 0u8 { break }
+                x1 = v4
+            }
+        }
+    }
+    (if v1 { 0u64 } else { (if (v2 || (way1 != 1u8)) { 0u64 } else { this.game_state }) })
 }

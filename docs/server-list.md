@@ -50,7 +50,38 @@ Run `blood run ark-server-list -- match --starts` with the current script verdic
 
 The server loads a mission's cooked class and its parents, checks the class defaults, then creates the mission and adds its starting player. Its scripts can change phase or end it during setup. A modular mission schedules its next module on the world clock. The module receives its owner before its start script runs. Submodules share that owner and leave the current module in place.
 
+Only an authenticated in-game controller can run `ForceStartMission`, `Mission`, `LeaveMission` or `DeactivateMission`. The caller’s survivor starts the mission and serves as its dispatcher. Run `blood test -k 'missions: admin'` with the server files to check this over local UDP with two survivors.
+
 With the dedicated server files under `ARK_DIR`, run `blood test -k 'missions: one'` in the server package to exercise the startup, clock and cleanup paths. The test advances the interpreter with no running game. It does not exercise client networking or the whole map. The mission class count depends separately on the native comparisons for each setting, including endings, creature damage, rewards, time and text. Run `bash tools/stock-answers.sh AMissionType` for the mission functions and `bash tools/stock-answers.sh APrimalDinoCharacter::AdjustDamage` for damage.
+
+### Mission checkpoints
+
+Run `blood test -k 'missions: crossing'` in the server package with the dedicated server files. This loads the Bog gameplay level, starts a cooked retrieval mission, then moves a survivor from a different trigger into a matching checkpoint and back. The test checks the character's collision capsule, the absence of an early event and both overlap scripts.
+
+Mission triggers listen on the native box even when there are no Blueprint component bindings. The game mode broadcasts the trigger and key with the other actor, component and body index. A mission subscribes at BeginPlay when its class requests trigger events and unsubscribes at destruction. Only a matching key forwards the overlap to the mission and its current module.
+
+## Blackboard decisions
+
+Run `bash tools/stock-answers.sh Blackboard` to compare the six key types that the cooked creature boards use. To regenerate the questions, use the same environment and executable as for node names, replacing `ark-server-list/content.tsv` with `--keys`. Compare the resulting sheet to `stock-answers/answers/tree-keys.tsv`.
+
+The questioner constructs each key, a data asset with an array of entries, a component and a decorator in the emulator. ARK's InitializeBlackboard allocates and initializes the board. Each input goes to both the key's own operation and the decorator looking up the key by ID. Object inputs distinguish an empty reference from a registered object. The vector cases change one more coordinate at a time to the value returned by ARK's initializer. The numeric cases include values below, at and above thresholds and the operation outside the six arithmetic comparisons.
+
+The sheet keeps the key's words as hexadecimal bits, its operation and comparison operands, and each boolean result. The coverage lines show the blocks reached. These comparisons exercise the decision on a selected key. They leave changes to observed keys, execution requests and the order of tree steps open.
+
+## Native timers
+
+Run `bash tools/stock-answers.sh UBTTask_Wait` and `bash tools/stock-answers.sh UBTService::TickNode`. Regenerate the sheet from the private tree input table using the same environment as for node names.
+
+```sh
+blood run ark-server-list -- tree-timers /var/tmp/tree-inputs.tsv "$ARK_CONTENT" /var/tmp/tree-timers.tsv
+PYTHONHOME="$home" PYTHONPATH="$PWD/stock-answers:/var/tmp/stock-answers/venv/lib/python3.12/site-packages" \
+    /var/tmp/tree-questions "$home/lib/libpython3.12.so" --ticks /var/tmp/tree-timers.tsv > /var/tmp/tree-ticks.tsv
+cmp /var/tmp/tree-ticks.tsv stock-answers/answers/tree-ticks.tsv
+```
+
+The list opens each asset once. The questioner collects each distinct wait time and each service interval and deviation pair, including class defaults and placement overrides. The emulator constructs a controller in the world and attaches a tree component. ARK supplies the memory sizes. The questioner follows Wait from ExecuteTask until OnTaskFinished, checking that FindTemplateNode resolves the task first. At step 1024 a wait still running gets exactly its remaining time. Some cooked waits are so long that a frame does not change their float.
+
+Each wait row names the duration index and step. The input is the previous timer and frame delta. The output is the two 16-bit halves of the new timer and the task result. A service row names the interval pair and draw index. ARK consumes the given draw and writes the next interval into the auxiliary memory before the node. Comparing the two halves detects even a one-bit difference. The sheet tests native scheduling, leaving each service's own actions and the controller's choice of branch for separate comparisons.
 
 ## Aggro updates
 
@@ -65,17 +96,3 @@ cmp /var/tmp/tree-aggro.tsv stock-answers/answers/tree-aggro.tsv
 The caller constructs each controller in the emulator, reads its aggro settings and joins them to the service interval and deviation on each placement. Each distinct combination runs through both the controller and the tree service. Five registered attackers carry positive, negative and zero factors. The cases test the grace boundary, removal of all entries, stable order, the time when the list last held an entry and the next interval from the supplied draw. The caller checks that ARK updates the list before scheduling the service. The output uses the original attacker indices and both 16-bit halves of each factor and timer.
 
 This covers the controller with an attached tree component. It leaves the missing-component branch, target selection, lists beyond the server’s six slots and whole-tree execution open.
-
-## Blackboard decisions
-
-Run `bash tools/stock-answers.sh Blackboard` to compare the six key types that the cooked creature boards use. To regenerate the questions, use the same environment and executable as for node names, replacing `ark-server-list/content.tsv` with `--keys`. Compare the resulting sheet to `stock-answers/answers/tree-keys.tsv`.
-
-The questioner constructs each key, a data asset with an array of entries, a component and a decorator in the emulator. ARK's InitializeBlackboard allocates and initializes the board. Each input goes to both the key's own operation and the decorator looking up the key by ID. Object inputs distinguish an empty reference from a registered object. The vector cases change one more coordinate at a time to the value returned by ARK's initializer. The numeric cases include values below, at and above thresholds and the operation outside the six arithmetic comparisons.
-
-The sheet keeps the key's words as hexadecimal bits, its operation and comparison operands, and each boolean result. The coverage lines show the blocks reached. These comparisons exercise the decision on a selected key. They leave changes to observed keys, execution requests and the order of tree steps open.
-
-### Mission checkpoints
-
-Run `blood test -k 'missions: crossing'` in the server package with the dedicated server files. This loads the Bog gameplay level, starts a cooked retrieval mission, then moves a survivor from a different trigger into a matching checkpoint and back. The test checks the character's collision capsule, the absence of an early event and both overlap scripts.
-
-Mission triggers listen on the native box even when there are no Blueprint component bindings. The game mode broadcasts the trigger and key with the other actor, component and body index. A mission subscribes at BeginPlay when its class requests trigger events and unsubscribes at destruction. Only a matching key forwards the overlap to the mission and its current module.

@@ -39,7 +39,7 @@ fn ArkServer.bag_settings(mut srv: ArkServer, at: InventoryRef) -> ClassSettings
 
 /// Where the thing that carries it stands, and how much of that is its own body.
 /// @derived ShooterGameServer.pdb UPrimalInventoryComponent::RemoteInventoryAllowViewing (0x00765650) CapsuleRadius
-priv fn ArkServer.bag_place(srv: ArkServer, at: InventoryRef) -> (Vec3, f32) {
+fn ArkServer.bag_place(srv: ArkServer, at: InventoryRef) -> (Vec3, f32) {
     match at {
         .Actor { i } => { let (center, body) = srv.body_of(i); (center, body.radius) }
         .Structure { i } => { let s = srv.structures.structures[i]; (Vec3.new(s.x, s.y, s.z - s.lift), 0.0f32) }
@@ -71,7 +71,7 @@ priv fn ArkServer.may_look_from(mut srv: ArkServer, ai: u64, at: InventoryRef, m
     let (place, body) = srv.bag_place(at)
     let (me, _) = srv.body_of(ai)
     // Whether another tribe's opens at all was asked above.
-    opens_to(s, true, std.f32.sqrt(place.sub(me).len_sq()) - body, farther)
+    opens_to(s, true, std.f32.sqrt(place.sub(me).len_sq()) - body, farther) && srv.bag_lets_look(ai, at)
 }
 
 /// How far over the middle of what is looked into the look goes.
@@ -169,19 +169,22 @@ fn ArkServer.may_put_in(mut srv: ArkServer, ai: u64, at: InventoryRef, it: Inven
     if it.is_blueprint { now.room = false }
     let c = srv.item_class(it.kind)
     let each = if it.is_blueprint { weight_of_one(srv.class_book.classes[c], true) } else { srv.workshop_mods.effective_item_weight(it.kind) }
-    takes_in(s, srv.class_book.classes[c], Incoming { is_blueprint: it.is_blueprint, quantity: it.quantity, each }, now, srv.stacks_allowed(s, at), srv.weight_allowed(s, at), want) ?? 0u32
+    let .Some(room) = takes_in(s, srv.class_book.classes[c], Incoming { is_blueprint: it.is_blueprint, quantity: it.quantity, each }, now, srv.stacks_allowed(s, at), srv.weight_allowed(s, at), want) else { return 0u32 }
+    if srv.bag_takes(at, it, room) && srv.bag_takes_from(ai, at, it, room) { room } else { 0u32 }
 }
 
 /// How many of the `want` units of `it` survivor `ai` may take out of the inventory at `at` into their own.
 /// @derived ShooterGameServer.pdb UPrimalInventoryComponent::RemoteInventoryAllowRemoveItems (0x00767c30) bRemoteInventoryAllowRemoveItems, AllowAddInventoryItem (0x00754580)
 fn ArkServer.may_take_out(mut srv: ArkServer, ai: u64, at: InventoryRef, it: InventoryItem, want: u32) -> u32 needs { std.sys.Fs } {
+    if !srv.bag_parts_first(ai, at, it, want) { return 0u32 }
     let s = srv.bag_settings(at)
-    if !s.on("bRemoteInventoryAllowRemoveItems") || !srv.can_leave(it) || !srv.may_look_into(ai, at) { return 0u32 }
+    if !s.on("bRemoteInventoryAllowRemoveItems") || !srv.can_leave(it) || !srv.may_look_into(ai, at) || !srv.bag_parts_with(ai, at, it) { return 0u32 }
     let mine = own_bag(ai)
     let own = srv.bag_settings(mine)
     let inv = srv.inventories[ai].clone()
     let now = srv.bag_now(own, mine, inv, it.kind, inv.stacks_carried().to_i32())
-    bears_more(own, Incoming { is_blueprint: it.is_blueprint, quantity: it.quantity, each: srv.workshop_mods.effective_item_weight(it.kind) }, now, srv.weight_allowed(own, mine), want) ?? 0u32
+    let .Some(room) = bears_more(own, Incoming { is_blueprint: it.is_blueprint, quantity: it.quantity, each: srv.workshop_mods.effective_item_weight(it.kind) }, now, srv.weight_allowed(own, mine), want) else { return 0u32 }
+    if srv.bag_takes(mine, it, room) { room } else { 0u32 }
 }
 
 /// Whether the inventory at `at` can make item `kind`: it makes things, this one among them, and the item asks for no

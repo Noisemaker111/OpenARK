@@ -45,9 +45,9 @@ priv fn cooldown_key(owner: u64, s: ClassSettings) -> str {
     "$owner:${ascii_lower_str(if shared.is_empty() { s.package.clone() } else { package_of_class_path(shared) })}"
 }
 
+/// Whether `wait` seconds went by since the last use of an item of this class.
 /// @derived ShooterGameServer.pdb UPrimalItem::IsCooldownReadyForUse (0x007e4760), UPrimalInventoryComponent::OverrideItemMinimumUseInterval
-fn ArkServer.cooldown_over(srv: ArkServer, owner: u64, s: ClassSettings) -> bool {
-    let wait = s.number("MinimumUseInterval")
+fn ArkServer.cooldown_over(srv: ArkServer, owner: u64, s: ClassSettings, wait: f32) -> bool {
     if wait <= 0.0f32 { return true }
     wait.to_f64() <= srv.world_time_secs() - (srv.item_uses.lookup(cooldown_key(owner, s)) ?? NEVER_USED)
 }
@@ -208,7 +208,7 @@ fn ArkServer.can_use_item(mut srv: ArkServer, owner: u64, it: InventoryItem, rem
         mode: if srv.gameplay.mounted_dino_idx[owner] >= 0i32 || peer is .Some(p) && srv.seat_of(p).is_some() { MODE_NONE } else { srv.actors.mode[owner] },
         wet: srv.stands_in_water(owner),
         durability: it.durability,
-        rested: remote || srv.cooldown_over(owner, s),
+        rested: remote || srv.cooldown_over(owner, s, srv.bag_use_wait(.Actor { i: owner }, it, s.number("MinimumUseInterval"))),
         script_allows: srv.item_class_allows_use(owner, it, s, remote),
         described: srv.item_guids.extras_of(it.id, it.kind) is .Some(x) && !x.description.is_empty(),
     }
@@ -417,8 +417,9 @@ fn ArkServer.consume_item(mut srv: ArkServer, pi: u64, owner: u64, item_id: Item
     let s = srv.item_settings(it.kind)
     if s.native.is_empty() { srv.consume_catalog_item(owner, it); return }
     let remote = srv.peers[pi].player_actor_idx != .Some(owner)
-    if !usable_in_bag(s, srv.bag_settings(.Actor { i: owner }), remote) { return }
-    if !srv.can_use_item(owner, it, remote) { return }
+    let at: InventoryRef = .Actor { i: owner }
+    if !usable_in_bag(s, srv.bag_settings(at), remote) || !srv.bag_lets_use(srv.peers[pi].player_actor_idx, at, it, remote) { return }
+    if !srv.can_use_item(owner, it, remote) || srv.bag_uses_itself(at, it) { return }
     srv.note_item_use(owner, s)
     srv.tell_item_used(.Actor { i: owner }, s, item_id)
     if s.on("bThrowOnHotKeyUse") && it.slot_index != -1i32 && !remote {

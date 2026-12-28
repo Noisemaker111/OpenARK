@@ -157,6 +157,26 @@ class Program:
                         todo.append((child, delta-at))
         return found
 
+    @lru_cache(maxsize=None)
+    def above(self, kind):
+        """A class and those it is made from."""
+        return frozenset(self.receivers(kind, 0)) | {kind}
+
+    @lru_cache(maxsize=None)
+    def below(self, kind):
+        """The classes made from one."""
+        return [k for k in self.a.class_flags if k != kind and self.a.layouts.known(k) and kind in self.above(k)]
+
+    @cached_property
+    def class_of_bit(self):
+        """The class each bit of `EClassCastFlags` stands for: the one all others that have it are made from."""
+        out = {}
+        for bit in range(64):
+            some = [kind for kind, (_, cast) in self.a.class_flags.items() if cast >> bit & 1 and self.a.layouts.known(kind)]
+            if top := [k for k in some if all(k in self.above(other) for other in some)]:
+                out[bit] = top[0]
+        return out
+
     @cached_property
     def virtual_slots(self):
         return image.cached("native-virtual-slots", native_codeview.virtual_slots)

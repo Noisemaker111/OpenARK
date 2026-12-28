@@ -135,18 +135,13 @@ fn ask_aggro(mut e: Emulator, inputs: str, timings: str) -> u8 needs { Runtime, 
         times.insert("${c[1]}.${c[2]}", (interval, spread))
     }
     let kind = e.text(DINO_AI)?
-    let names: Vec<str> = [AGGRO, AGGRO_TICK]
-    let coverage = Vec.new<(u64, u64)>()
-    let answers: Vec<str> = ["", ""]
+    let answers = ""
     let zero = e.number(0u64)?
     let one = e.number(1u64)?
-    for i in 0..names.len() {
-        let name = e.text(names[i])?
-        let watch = e.method(ark, c"watch", [name])?
-        let covered = e.method(watch, c"__getitem__", [zero])?
-        let blocks = e.method(watch, c"__getitem__", [one])?
-        coverage.push((covered, blocks))
-    }
+    let name = e.text(AGGRO_TICK)?
+    let watch = e.method(ark, c"watch", [name])?
+    let covered = e.method(watch, c"__getitem__", [zero])?
+    let blocks = e.method(watch, c"__getitem__", [one])?
     let io = e.module("io")?
     let log = e.method(io, c"StringIO", [])?
     e.observe(ark, log, AGGRO, "update", 0u64)?
@@ -186,32 +181,30 @@ fn ask_aggro(mut e: Emulator, inputs: str, timings: str) -> u8 needs { Runtime, 
             } else { [speed * 0.25f32, -speed * 0.125f32, 0.0f32, speed, -speed] }
             let factors = ""
             for k in 0..entries.len() { factors.push(" ${word(std.f32.to_bits(entries[k]))}") }
-            for call in 0..names.len() {
-                let line = aggro_case(mut e, world, ark, owner, brain, service, entries, age, draws[j], call == 1u64)?
-                let calls = e.take_calls(log)?
-                if call == 1u64 {
-                    let order = calls.lines()
-                    if order.len() != 2u64 || !order[0].starts_with("update ") || !order[1].starts_with("schedule ") { fail Unanswered { why: "unexpected service calls $calls" } }
-                }
-                answers[call].push("${names[call]}\t${choices.len()}.$j\t$signature ${word(std.f32.to_bits(age))} ${draws[j]}$factors\t$line\n")
-            }
+            // The separate controller sheet already checks its class settings. Require the
+            // same list here when called by the service, then compare the service's timer too.
+            let direct = aggro_case(mut e, world, ark, owner, brain, service, entries, age, draws[j], false)?
+            let _ = e.take_calls(log)?
+            let line = aggro_case(mut e, world, ark, owner, brain, service, entries, age, draws[j], true)?
+            let calls = e.take_calls(log)?
+            let order = calls.lines()
+            if order.len() != 2u64 || !order[0].starts_with("update ") || !order[1].starts_with("schedule ") { fail Unanswered { why: "unexpected service calls $calls" } }
+            if !line.starts_with("$direct ") { fail Unanswered { why: "service and controller disagree at $placement draw $j" } }
+            answers.push("$AGGRO_TICK\t${choices.len()}.$j\t$signature ${word(std.f32.to_bits(age))} ${draws[j]}$factors\t$line\n")
         }
         e.drop_since(mark)
     }
     if choices.is_empty() { fail Unanswered { why: "no controller settings" } }
     std.sys.Stdio.eprintln("${controllers.len()} controllers, ${placements.len()} placements, ${seen.len()} combinations, ${choices.len()} distinct settings, native service defaults $ctor $deviation")
-    for i in 0..names.len() {
-        let (covered, blocks) = coverage[i]
-        let reached = Runtime.acquire(e.size, covered)
-        let total = Runtime.acquire(e.size, blocks)
-        if reached == 0u64 || reached > total || total == std.u64.MAX { fail Unanswered { why: "missing coverage" } }
-        let cols = "count touched"
-        for k in 1..=5u64 { cols.push(" who$k low$k high$k") }
-        if i == 1u64 { cols.push(" timerLow timerHigh") }
-        let head = "# ${names[i]}\tenabled speed grace interval deviation age draw f1 f2 f3 f4 f5\t$cols\n% ${names[i]}\t$reached\t$total\n"
-        std.sys.Stdio.write_out(std.bytes.of_str(head).view_of()) catch { _ => fail Unanswered { why: "write failed" } }
-        std.sys.Stdio.write_out(std.bytes.of_str(answers[i]).view_of()) catch { _ => fail Unanswered { why: "write failed" } }
-    }
+    let reached = Runtime.acquire(e.size, covered)
+    let total = Runtime.acquire(e.size, blocks)
+    if reached == 0u64 || reached > total || total == std.u64.MAX { fail Unanswered { why: "missing coverage" } }
+    let cols = "count touched"
+    for k in 1..=5u64 { cols.push(" who$k low$k high$k") }
+    cols.push(" timerLow timerHigh")
+    let head = "# $AGGRO_TICK\tenabled speed grace interval deviation age draw f1 f2 f3 f4 f5\t$cols\n% $AGGRO_TICK\t$reached\t$total\n"
+    std.sys.Stdio.write_out(std.bytes.of_str(head).view_of()) catch { _ => fail Unanswered { why: "write failed" } }
+    std.sys.Stdio.write_out(std.bytes.of_str(answers).view_of()) catch { _ => fail Unanswered { why: "write failed" } }
     e.drop_since(0u64)
     0u8
 }

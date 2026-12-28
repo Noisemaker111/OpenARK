@@ -23,6 +23,7 @@ pub fn ArkServer.load_survivor_body(mut srv: ArkServer) needs { std.sys.Fs } {
         return
     }
     srv.environment.body = BodyRules.of(s)
+    srv.respawns.player_radius = stasis_sphere_radius(srv.dino_registry.roots, SURVIVOR_PAWN)
 }
 
 /// The rules of survivor `ai` in what they wear and where they stand, and how they spend this moment.

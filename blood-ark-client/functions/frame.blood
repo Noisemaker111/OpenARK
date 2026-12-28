@@ -27,17 +27,26 @@ pub fn Heard.call(mut h: Heard, what: str) {
     if h.on { h.said.push(what.clone()) }
 }
 
-/// A place inside something the function was handed: 1 is `this`, 2 the result, 3 the program's own things, from 16 the arguments.
+/// A place inside something the function was handed: 1 is `this`, 2 the result, 3 the program's own things, 5 a class, from 16 the arguments.
 pub fn ark_place(who: u64, off: i64) -> u64 { (who << 32u64).wrapping_add(off.to_u64()) }
 
-priv const FIRST_THING: u64 = 1099511627776u64
+/// The places from here on are inside the things the frame names, in the order they were met.
+priv const FIRST_THING: u64 = 256u64
 
 pub fn Heard.thing(h: Heard, v: u64) -> str {
     if v == 0u64 { return "@;" }
-    if v >= FIRST_THING { return if v - FIRST_THING < h.things.len() { h.things[v - FIRST_THING].clone() } else { "@nobody's;" } }
     let who = (v + 0x80000000u64) >> 32u64
     let off = v.to_i64() - (who << 32u64).to_i64()
+    if who >= FIRST_THING {
+        if who - FIRST_THING >= h.things.len() { return "@nobody's;" }
+        let thing = h.things[who - FIRST_THING].clone()
+        return if off == 0i64 { move thing } else { "${thing[0u64..thing.len() - 1u64]}+$off;" }
+    }
+    // An address of nothing here is a wrong answer of that function, never the end of all the others.
+    let listed = if who == 3u64 { ark_symbols().len() } else if who == 5u64 { ark_classes().len() } else { 0u64 }
+    if who == 0u64 || who == 4u64 || who > 5u64 && who < 16u64 || listed > 0u64 && (off < 0i64 || off.to_u64() >= listed) { return "@nobody's;" }
     if who == 3u64 { return "@symbol ${ark_symbols()[off.to_u64()]};" }
+    if who == 5u64 { return "@class ${ark_classes()[off.to_u64()]};" }
     let name = if who == 1u64 { "this" } else if who == 2u64 { "result" } else { "arg${who - 16u64}" }
     if off == 0i64 { "@$name;" } else { "@$name+$off;" }
 }
@@ -45,9 +54,11 @@ pub fn Heard.thing(h: Heard, v: u64) -> str {
 pub fn Heard.name(h: Heard, v: u64) -> str {
     let number = v >> 32u64
     let at = v & 0xffffffffu64
+    let own = v & 0x80000000u64 != 0u64
+    let there = if own { v & 0x7fffffffu64 < ark_names().len() } else { at <= h.names.len() }
     // One nobody handed the function is a wrong answer of that function, never the end of all the others.
-    if at > h.names.len() { return "nnobody's $at;" }
-    let label = if at == 0u64 { "None" } else { h.names[at - 1u64].clone() }
+    if !there { return "nnobody's $at;" }
+    let label = if at == 0u64 { "None" } else if own { ark_names()[v & 0x7fffffffu64].clone() } else { h.names[at - 1u64].clone() }
     if number == 0u64 { "n$label;" } else { "n${label}_${number - 1u64};" }
 }
 
@@ -69,6 +80,8 @@ struct Frame {
     parts: Vec<Part>
     values: Map<str, str>
     given: str
+    /// The things beside `this` that the frame gives a name and says something of: `.Outer=@level;|.level.OwningWorld=@world;`.
+    named: Vec<str>
     /// Something the frame has no words for: then there is no answer.
     odd: bool
 }
@@ -150,9 +163,12 @@ fn Frame.find(mut f: Frame, paths: Vec<str>) -> Option<str> {
             if p.byte(dot) != '.' { continue }
             let holder = p[0u64..dot].clone().replace("*", "")
             let held = f.values.lookup(holder) ?? continue
+            // A class the frame gives by name has that name, without the letter of its kind.
+            if held.starts_with("@class ") && p[dot..p.len()] == ".Name" { return .Some("n${held[8u64..held.len()]}") }
             if held == "@this;" { return f.values.lookup("this${p[dot..p.len()]}") }
-            // The frame does not say what another object holds.
-            if held.starts_with("@") && held != "@;" { f.odd = true }
+            if held.len() > 2u64 && f.named.contains(held[1u64..held.len() - 1u64].clone()) {
+                return f.find(["this.${held[1u64..held.len() - 1u64]}${p[dot..p.len()]}"])
+            }
         }
         if p.contains("*") {
             if f.values.lookup(p.replace("*", "")) is .Some(v) { return .Some(v) }
@@ -189,10 +205,18 @@ fn known(mut list: Vec<str>, text: str) -> u64 {
     list.len() - 1u64
 }
 
+/// How many things a list holds.
+fn Frame.count(f: Frame, path: str) -> u64 {
+    std.num.parse_u64(f.values.lookup("$path#num") ?? "0") catch { _ => 0u64 }
+}
+
 fn Frame.thing(mut f: Frame, paths: Vec<str>) -> u64 {
     let text = f.find(paths) ?? {
         // A struct handed by pointer has no address in the frame, only what it holds.
-        for i in 0..f.parts.len() { if f.parts[i].label == "${paths[0]}=" { return ark_place(16u64, 0i64) } }
+        for i in 0..f.parts.len() { if f.parts[i].label == "${paths[0]}=" {
+            let which = if paths[0].starts_with("arg") { std.num.parse_u64(paths[0][3u64..paths[0].len()].clone()) catch { _ => { f.odd = true; 0u64 } } } else { 0u64 }
+            return ark_place(16u64 + which, 0i64)
+        } }
         return 0u64
     }
     if text == "@;" { return 0u64 }
@@ -200,7 +224,18 @@ fn Frame.thing(mut f: Frame, paths: Vec<str>) -> u64 {
     if text.starts_with("@this+") {
         return ark_place(1u64, std.num.parse_i64(text[6u64..text.len() - 1u64].clone()) catch { _ => { f.odd = true; 0i64 } })
     }
-    FIRST_THING + known(mut f.heard.things, text)
+    if text.starts_with("@class ") {
+        let classes = ark_classes()
+        for i in 0..classes.len() { if text == "@class ${classes[i]};" { return ark_place(5u64, i.to_i64()) } }
+    }
+    ark_place(FIRST_THING + known(mut f.heard.things, text), 0i64)
+}
+
+/// The number of a name the program makes itself. One name has one number, whoever says it first.
+priv fn ark_name(label: str) -> Option<u64> {
+    let names = ark_names()
+    for i in 0..names.len() { if names[i] == label { return .Some(0x80000000u64 | i) } }
+    .None
 }
 
 fn Frame.name(mut f: Frame, paths: Vec<str>) -> u64 {
@@ -214,7 +249,7 @@ fn Frame.name(mut f: Frame, paths: Vec<str>) -> u64 {
         number = (std.num.parse_u64(label[i..label.len()].clone()) catch { _ => { f.odd = true; 0u64 } }) + 1u64
         label = label[0u64..i - 1u64].clone()
     }
-    let index = if label == "None" { 0u64 } else { known(mut f.heard.names, label) + 1u64 }
+    let index = if label == "None" { 0u64 } else { ark_name(label) ?? known(mut f.heard.names, label) + 1u64 }
     (number << 32u64) | index
 }
 
@@ -254,7 +289,10 @@ pub fn answer(function: str, frame: str) -> Option<str> {
     // `^2` picks the second of several functions of one name.
     let picked = parts.len() > 1u64 && parts[1].starts_with("^")
     let name = if picked { "$function#${parts[1].replace("^", "")}" } else { function.clone() }
-    let f = Frame { heard: Heard { on: true }, parts: [], values: Map.new(), given: "", odd: false }
+    let f = Frame { heard: Heard { on: true }, parts: [], values: Map.new(), given: "", named: [], odd: false }
+    // Every question is asked in one level, whose engine and world the program has at hand.
+    f.values.insert("program.GEngine", "@engine;")
+    f.values.insert("program.GWorld.World", "@world;")
     let n = 0u64
     for i in 1..parts.len() {
         // The frame answers for the world outside the program: none of these functions asks it.
@@ -275,6 +313,18 @@ pub fn answer(function: str, frame: str) -> Option<str> {
         let part = Part { label: move label, pieces: move pieces, was: "" }
         part.was = part.written()
         f.parts.push(move part)
+    }
+    for i in 1..parts.len() {
+        if !parts[i].starts_with(".") { continue }
+        let who = parts[i].split("=")[0].split(".")
+        if who.len() < 3u64 || f.named.contains(who[1]) { continue }
+        for k in 0..f.parts.len() {
+            if f.parts[k].was.ends_with("=@${who[1]};") {
+                f.values.insert(who[1].clone(), "@${who[1]};")
+                f.named.push(who[1].clone())
+                break
+            }
+        }
     }
     if f.odd || !tied(name, mut f) || f.odd { return .None }
     let changed: Vec<str> = []

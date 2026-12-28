@@ -93,6 +93,8 @@ test "buffs are asked how their wearer moves, jumps, sees, rides and dies" {
         if srv.creature_scripts.rt is .Some(r) { if !r.host.has_run("Buff_StegoRider_C", "BPNotifyPreventDismounting") { missed = "$missed BPNotifyPreventDismounting" } }
         srv.gameplay.mounted_dino_idx[0] = -1i32
         for (path, event, mode) in [
+            // The first buff that says no is the last one asked, so this one comes before the brain slug's.
+            ("PrimalEarth/CoreBlueprints/Buffs/Buff_Freeze", "BPPreventFirstPerson", MODE_WALKING),
             ("Extinction/CoreBlueprints/Buffs/Buff_Encapsulated", "PreventJump", MODE_WALKING),
             ("Genesis/CoreBlueprints/Buffs/Buff_BubbleHazard", "BP_OverrideCharacterSwimmingVelocity", MODE_SWIMMING),
             ("Genesis/CoreBlueprints/Buffs/Buff_BubbleHazard", "BP_OverrideCharacterFlyingVelocity", MODE_FLYING),
@@ -110,6 +112,7 @@ test "buffs are asked how their wearer moves, jumps, sees, rides and dies" {
             let who = srv.known_body(0u64) ?? blood_ark_bpvm.ObjectId { id: 0u64 }
             let .Some(rt) = std.mem.take(mut srv.creature_scripts.rt) else { assert false; return }
             let _ = rt.host.camera_looks(who)
+            if rt.host.try_native(who, "IsFirstPerson", []) is .Some(v) { assert !v.as_bool() }
             if event == "HandleBuffAnimNotify" {
                 rt.load_with_needs(srv.dino_registry.roots, "/Game/PrimalEarth/CoreBlueprints/AnimNotify_BuffEvent")?
                 let mark = rt.host.memory.spawn_object("Mark", "AnimNotify_BuffEvent_C")

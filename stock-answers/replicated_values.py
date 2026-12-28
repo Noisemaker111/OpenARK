@@ -9,6 +9,7 @@ import struct
 import sys
 
 import engine_calls
+from world import make_level
 from ark_image import BASE, Unanswered
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -23,8 +24,76 @@ def array(addr, count):
     return struct.pack("<Qii", addr, count, count)
 
 
+class References:
+    """Give each reflected target a network ID in the server's own GUID cache.
+    The update is for a peer that already knows the object, so no export bunch.
+    """
+
+    def __init__(self, registry):
+        self.r, a = registry, registry.a
+        self.objects = {}
+        # Actor constructors can ask for their world as they become relevant.
+        world = a.alloc(a.layouts.size("UWorld"), "UWorld")
+        self.level = make_level(a, world)
+        for at, kind in ((world, "UWorld"), (self.level, "ULevel")):
+            a.write(at, struct.pack("<Q", BASE + a.table_of(kind)))
+            a.set(at, kind, "Class", a.call("Z_Construct_UClass_" + kind))
+            engine_calls.register(a, at)
+        a.set(world, "UWorld", "PersistentLevel", self.level)
+        a.classes["UNetDriver"] = a.call("Z_Construct_UClass_UNetDriver")
+        driver = engine_calls.construct(a, "UNetDriver")
+        a.set(driver, "UNetDriver", "World", world)
+        a.set(world, "UWorld", "NetDriver", driver)
+        self.cache = a.alloc(a.layouts.size("FNetGUIDCache"), "FNetGUIDCache")
+        a.call("FNetGUIDCache::FNetGUIDCache", self.cache, driver)
+        self.map = a.alloc(a.layouts.size("UPackageMapClient"), "UPackageMapClient")
+        a.write(self.map, struct.pack("<Q", BASE + a.rva("??_7UPackageMapClient@@6B@")))
+        a.set(self.map, "UPackageMapClient", "GuidCache", struct.pack("<QQ", self.cache, 0))
+        self.guid = a.alloc(a.layouts.size("FNetworkGUID"))
+
+    def resolve(self, p, kind):
+        a = self.r.a
+        is_class = kind == "Class"
+        cls = (a.get(p, "UClassProperty", "MetaClass") if is_class else
+               a.get(p, "UObjectPropertyBase", "PropertyClass"))
+        if (cls, is_class) not in self.objects:
+            # IsFullNameStableForNetworking dispatches on the registered outer.
+            outer = a.get(cls, "UObject", "Outer")
+            if outer not in self.r.packages.values():
+                raise Unanswered("unregistered class package")
+            if not a.u64(outer):
+                a.write(outer, struct.pack("<Q", BASE + a.table_of("UPackage")))
+            if is_class:
+                obj = cls
+            else:
+                names = [prefix + self.r.name(cls) for prefix in "AU"]
+                name, = [k for k in names if "Z_Construct_UClass_" + k in a.by_name
+                         and a.call("Z_Construct_UClass_" + k) == cls]
+                a.classes[name] = cls
+                # An actor belongs to the level. For a non-actor reference use
+                # the class default, constructed in its registered package.
+                def prepare(at):
+                    if name.startswith("A"):
+                        a.set(at, "UObject", "Outer", self.level)
+                    else:
+                        flags = a.layouts.enum("EObjectFlags")
+                        a.set(at, "UObject", "ObjectFlags", flags["RF_ClassDefaultObject"] | flags["RF_Public"])
+                        a.set(at, "UObject", "Outer", outer)
+                        a.set(cls, "UClass", "ClassDefaultObject", at)
+
+                obj = engine_calls.construct(a, name, before=prepare)
+            a.call("FNetGUIDCache::AssignNewNetGUID_Server", self.cache, self.guid, obj)
+            number = a.u32(self.guid)
+            a.call("FNetGUIDCache::GetOrAssignNetGUID", self.cache, self.guid, obj)
+            if number < 2 or a.u32(self.guid) != number:
+                raise Unanswered("unstable network ID for " + self.r.name(cls))
+            self.objects[cls, is_class] = obj, number
+        return self.objects[cls, is_class]
+
+
 class Replication:
-    def __init__(self, registry, name):
+    def __init__(self, registry, name, refs):
+        self.refs = refs
         self.r, a = registry, registry.a
         self.a = a
         self.cls = a.call("Z_Construct_UClass_" + name)
@@ -89,6 +158,7 @@ class Replication:
         writer = a.alloc(a.layouts.size("FNetBitWriter"))
         a.call("??0FBitWriter@@QEAA@_J_N@Z", writer, 16384, 1)
         a.write(writer, struct.pack("<Q", BASE + a.rva("??_7FNetBitWriter@@6B@")))
+        a.set(writer, "FNetBitWriter", "PackageMap", self.refs.map)
         a.call("FRepLayout::SendProperties", self.layout, self.state, self.flags, self.live,
                self.cls, 0, writer, self.list_of(handles + [0]), 0, 0)
         if a.get(writer, "FNetBitWriter", "ArIsError"):
@@ -113,6 +183,22 @@ class Replication:
             a.write(place, struct.pack("<" + NUMBERS[kind], 1))
         elif kind == "Str":
             a.write(place, array(self.r.wide(self.r.name(p)), len(self.r.name(p)) + 1))
+        elif kind in ("Class", "Object", "WeakObject"):
+            obj, number = self.refs.resolve(p, kind)
+            a.write(place, engine_calls.weak(a, obj) if kind == "WeakObject" else struct.pack("<Q", obj))
+            kind += "#" + str(number)
+        elif kind == "Name":
+            a.write(place, self.r.fname(self.r.name(p)))
+        elif kind == "Struct":
+            kind = self.r.name(a.get(p, "UStructProperty", "Struct"))
+            if kind in ("Vector", "Vector_NetQuantize100"):
+                a.write(place, struct.pack("<fff", 1, -2, 3))
+            elif kind == "Vector_NetQuantizeNormal":
+                a.write(place, struct.pack("<fff", 0, -1, 0))
+            elif kind in ("Rotator", "Rotator_NetQuantizeSmartPitch"):
+                a.write(place, struct.pack("<fff", 45, -90, 180))
+            else:
+                return
         else:
             return
         sub = a.get(parent, "FRepParentCmd", "ArrayIndex")
@@ -132,12 +218,16 @@ class Replication:
             yield owner, name, sub, dim, kind, handle, self.eligible[i], up[i], down[i]
 
     def direction(self, fields):
+        # NetSerialize can quantize a field in place (e.g. SmartPitch).
+        # Each recipient must start with the same input as the individual sends.
+        original = self.a.read(self.live, self.size)
         changes = self.changed(list(fields))
         results = {}
         for i, handles in changes.items():
             if handles != [fields[i][-1]]:
                 raise Unanswered(f"unexpected handles for {fields[i]}: {handles}")
             results[i] = self.send(handles)
+        sent = self.a.read(self.live, self.size)
         same = self.changed(list(fields))
         for i in fields:
             if same[i]:
@@ -149,10 +239,19 @@ class Replication:
             if not group:
                 continue
             self.a.set(self.flags, "FReplicationFlags", "Value", flags)
+            self.a.write(self.live, original)
             together = self.send([changes[i][0] for i in group])
             expected = "0" + "".join(results[i][1:-8] for i in group) + "00000000"
             if together != expected:
-                raise Unanswered(f"combined update differs for connection {flags}")
+                at = next((j for j, (x, y) in enumerate(zip(together, expected)) if x != y), min(len(together), len(expected)))
+                pos = 1
+                for i in group:
+                    pos += len(results[i]) - 9
+                    if at < pos:
+                        break
+                raise Unanswered(f"combined update differs for connection {flags}, bit {at} near {fields[i]} "
+                                 f"({len(together)} vs {len(expected)} bits)")
+        self.a.write(self.live, sent)
         return results
 
 
@@ -164,12 +263,13 @@ def main():
             owner, field = key.split("::")
             wanted[owner].add(field)
     registry = Registry()
+    refs = References(registry)
     print("# layout\tvalue\tindex\tcount\ttype\thandle\tconnections\tset\tclear")
     owners = {c[1:]: c for c in wanted}
     if len(owners) != len(wanted):
         raise Unanswered("ambiguous reflected owner")
     for name in sorted(wanted, key=lambda c: (-len(wanted[c]), c)):
-        result = list(Replication(registry, name).ask())
+        result = list(Replication(registry, name, refs).ask())
         found = set()
         for base, field, *data in result:
             owner = owners.get(base)
