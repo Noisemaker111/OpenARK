@@ -5,6 +5,7 @@ const LIST: str = "ark-client-list/stock.tsv"
 const WIRE: str = "ark-client-list/wire.tsv"
 /// What ARK's own answers say of ours, when `bash tools/client-answers.sh` has run in this checkout.
 const VERDICTS: str = "client-answers/verdicts.tsv"
+const SCRIPT_VERDICTS: str = "stock-answers/script-verdicts.tsv"
 
 pub fn run_command(args: Vec<str>) -> u8 needs { std.sys.Fs, std.sys.Stdio, std.tasks.Tasks } fails { ark_server_list.ReadFault } {
     if args.len() == 6u64 && args[0u64] == "build" { build(args[1u64], args[2u64], args[3u64], args[4u64], args[5u64])?; return 0u8 }
@@ -87,6 +88,7 @@ fn show_match(args: Vec<str>) needs { std.sys.Fs, std.sys.Stdio } fails { ark_se
     let verdicts = std.sys.Fs.read_text(VERDICTS) catch { std.sys.IoError { .. } => "", std.Malformed { .. } => "" }
     let exact = ark_server_list.exact_in(verdicts)
     let proofs = proofs_in(verdicts)
+    script_proofs_in(std.sys.Fs.read_text(SCRIPT_VERDICTS) catch { std.sys.IoError { .. } => "", std.Malformed { .. } => "" }, mut proofs)
     let rules = read_parts("ark-client-list/parts")?
     // Of each part of ARK's files, how many were compared and how many there are.
     let said: Vec<str> = []
@@ -107,10 +109,10 @@ fn show_match(args: Vec<str>) needs { std.sys.Fs, std.sys.Stdio } fails { ark_se
         if !e.left_out.is_empty() { t[k].left_out += 1u64; continue }
         t[k].total += 1u64
         if e.key.starts_with("/") || e.on_wire() {
-            let parts = if e.on_wire() { wire_parts(e.key, e.family) } else { content_parts(rules, e.key) }
             let by = proofs.lookup(if e.on_wire() { "/${e.key}" } else { e.key.split(" (")[0u64].clone() }) ?? []
             // What a call does is a function of its own, asked like any other.
             if e.on_wire() { for one in [e.key.clone(), "${e.key}_Implementation"] { if exact.contains(one) { by.push(one.clone()) } } }
+            let parts = if e.on_wire() { wire_parts(e.key, e.family) } else { parts_of(rules, e.key, by) }
             let yes = compared(parts, by)
             let count = 0u64
             for p in 0..parts.len() {

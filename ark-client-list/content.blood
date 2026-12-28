@@ -18,6 +18,8 @@ pub struct Package {
 pub struct ContentPart {
     pub name: str
     pub by: Vec<str>
+    /// What a verdict says of a file that has nothing of this part, which then is no part of it.
+    pub unless: str = ""
 }
 
 /// A package can contain kinds from several families. The first matching kind wins,
@@ -53,14 +55,16 @@ fn read_rows(dir: str, minimum: u64) -> Vec<Vec<str>> needs { std.sys.Fs } fails
     rows
 }
 
-/// The kind, an optional second kind, the part and the functions that prove it.
+/// The kind, an optional second kind, the part and what proves it: functions, or `its scripts`. `unless <this>` is what a verdict says of a
+/// file that has nothing of the part.
 fn read_parts(dir: str) -> Vec<PartRule> needs { std.sys.Fs } fails { ark_server_list.ReadFault } {
     let rows = read_rows(dir, 3u64)?
     let rules = Vec.new<PartRule>()
     for i in 0..rows.len() {
         let by = Vec.new<str>()
-        for k in 3u64..rows[i].len() { by.push(rows[i][k].clone()) }
-        rules.push(PartRule { kind: rows[i][0].clone(), also: rows[i][1].clone(), part: ContentPart { name: rows[i][2].clone(), by: move by } })
+        let unless = ""
+        for k in 3u64..rows[i].len() { if rows[i][k].starts_with("unless ") { unless = rows[i][k].replace("unless ", "") } else { by.push(rows[i][k].clone()) } }
+        rules.push(PartRule { kind: rows[i][0].clone(), also: rows[i][1].clone(), part: ContentPart { name: rows[i][2].clone(), by: move by, unless: move unless } })
     }
     rules
 }
@@ -99,6 +103,39 @@ pub fn proofs_in(text: str) -> Map<str, Vec<str>> {
         out.insert(c[0].clone(), by)
     }
     out
+}
+
+const SCRIPTS: str = "its scripts"
+const TOUCHES_NOTHING: str = "touches nothing"
+
+/// What the runs of the scripts in ARK's interpreter and in ours (`docs/script-answers.md`) say of each moving body's blueprint. Its
+/// scripts are the same only when every one is, its own and its parents'.
+pub fn script_proofs_in(text: str, mut out: Map<str, Vec<str>>) {
+    let differ: Set<str> = Set.new()
+    let bodies: Vec<Vec<str>> = []
+    let lines = text.lines()
+    for i in 0..lines.len() {
+        let c = lines[i].split("\t")
+        if c.len() < 8u64 { continue }
+        if c[1].is_empty() { bodies.push(c) } else if c[2] != "exact" { let _ = differ.insert(c[0].clone()) }
+    }
+    let asked: Set<str> = Set.new()
+    for i in 0..bodies.len() { let _ = asked.insert(bodies[i][0].clone()) }
+    for i in 0..bodies.len() {
+        let of = bodies[i][0].clone()
+        let by = out.lookup(of) ?? []
+        let same = !differ.contains(of)
+        let parents = bodies[i][6].split("|")
+        for k in 0..parents.len() { if !parents[k].is_empty() && (differ.contains(parents[k]) || !asked.contains(parents[k])) { same = false } }
+        by.push(if same { "$SCRIPTS" } else { "!$SCRIPTS" })
+        if bodies[i][7] == TOUCHES_NOTHING { by.push("$TOUCHES_NOTHING") }
+        out.insert(of, by)
+    }
+}
+
+/// The parts this very file has, by what is said of it.
+fn parts_of(rules: Vec<PartRule>, key: str, by: Vec<str>) -> Vec<ContentPart> {
+    content_parts(rules, key).filter { p => p.unless.is_empty() || !by.contains(p.unless) }
 }
 
 /// Which parts of a file those functions compared. Where two say something of one part, both have to be the same: an effect on the
