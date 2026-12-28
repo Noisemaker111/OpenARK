@@ -104,7 +104,9 @@ can identify the next method. This includes the allocator inside an array on the
 Private PDB signatures can also identify a single matching method when the public symbol is missing.
 The receiver may be a field of a surrounding object in the level. A conversion such as an enum wrapper
 is selected by the wrapper's type, including the namespace of the enum. Returning or reusing
-the stack slot discards that evidence. Folded names with the same argument layout share one trace entry marked folded. A leaf that only copies
+the stack slot discards that evidence. Folded names with the same argument layout share one trace entry marked folded.
+References to different types can share a slot because the trace records that storage identity.
+By-value types, pointer types and the return convention must still agree. A leaf that only copies
 its pointer input or a name's low word to the result records that single live input. A forwarding entry
 block that adjusts only the stack and receiver supplies no further register arguments beyond its own
 signature. The trace marks an omitted register with ~. Both scratch runs must still agree.
