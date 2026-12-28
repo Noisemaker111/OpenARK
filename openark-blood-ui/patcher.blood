@@ -464,7 +464,7 @@ pub fn atomic_write_verified(
 
     if path_parent_dir(dest) is .Some(dir) {
         let ok_dir = try { std.sys.Fs.make_dir_all(dir)?; true } catch { std.sys.IoError { .. } => false }
-        if !ok_dir { return .Err("Failed creating parent folder ${dir}") }
+        if !ok_dir { return .Err("Could not create ${dir}. The disk may be full, or Windows does not let OpenARK write there.") }
     }
 
     let tmp = "${dest}.arktmp"
@@ -472,7 +472,8 @@ pub fn atomic_write_verified(
     for i in 0..data.len() { bytes_vec.push(data[i]) }
     let wrote = try { std.sys.Fs.write(tmp, bytes_vec)?; true } catch { std.sys.IoError { .. } => false }
     if !wrote {
-        return .Err("Failed writing temporary file ${tmp}")
+        let _ = fs_try_remove(tmp)
+        return .Err("Could not write ${dest}. The disk may be full, or Windows does not let OpenARK write there.")
     }
 
     let disk_check = sha256_file_hex(tmp)
@@ -491,7 +492,7 @@ pub fn atomic_write_verified(
 
     if !win_move_replace(tmp, dest) {
         let _ = fs_try_remove(tmp)
-        return .Err("Atomic replace failed for ${dest} (file may be locked by a running game)")
+        return .Err("Could not replace ${dest}. Close ARK if it is running, and check that Windows lets OpenARK write there.")
     }
     .Ok(want_hash)
 }
@@ -934,6 +935,8 @@ pub fn install_openark_patch(
         expected_sha256: ""
     })
 
+    win_begin_writing()
+    defer { win_end_writing() }
     let rollback_log: Vec<TxRollbackItem> = []
     let files_written: u64 = 0u64
 
@@ -1124,6 +1127,8 @@ pub fn uninstall_openark_patch(
         }
         .Err(e) => return .Err(e)
     }
+    win_begin_writing()
+    defer { win_end_writing() }
 
     let files_removed: u64 = 0u64
     let files_restored: u64 = 0u64

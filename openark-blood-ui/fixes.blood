@@ -404,8 +404,8 @@ pub fn refresh_payload(env: FixEnv, floor: u64) -> Result<Option<u64>, str> need
     if env.feed_url.is_empty() { return .Ok(.None) }
     let headers = "Accept: application/vnd.github+json\r\n"
     let reply = win_https_request(HttpRequest { method: "GET", url: env.feed_url.clone(), headers, body: "", timeout_ms: 3000u32, max_bytes: 4194304u64 })
-    let .Some(r) = reply else { return .Err("Update check unavailable.") }
-    if r.status != 200u64 { return .Err("Update check unavailable (HTTP ${r.status}).") }
+    let .Some(r) = reply else { return .Err("Could not reach the OpenARK release feed. Check your internet connection.") }
+    if r.status != 200u64 { return .Err("The OpenARK release feed is busy (error ${r.status}). Try again in a moment.") }
     let .Some(release) = select_payload_release(r.body, env.origin, floor, APP_VERSION) else { return .Ok(.None) }
     let state = load_update_state(env.state_path)
     if release.code > state.last_payload {

@@ -107,8 +107,9 @@ pub fn win_folder_dialog(title: [u8], initial: [u8]) -> u64 needs { WinHostSys, 
     dialog
 }
 
+/// Shown over the app's window, which waits for it: it can be neither lost behind it nor outlive it.
 priv fn win_show_dialog(dialog: u64, mut out: [u8], mut out_len: u64) -> i32 needs { WinHostSys, WinComSys } {
-    let hr = WinComSys.show(win_com_method(dialog, DIALOG_SHOW), dialog, 0u64)
+    let hr = WinComSys.show(win_com_method(dialog, DIALOG_SHOW), dialog, win_app_window())
     // HRESULT_FROM_WIN32(ERROR_CANCELLED) is 0x800704C7.
     if hr == -2147023673i32 {
         return 1i32
@@ -130,7 +131,7 @@ priv fn win_browse_tree(title: [u8], mut out: [u8], mut out_len: u64) -> i32 nee
     let text = win_native_wide(wide_title.view_of())
     defer { win_free(text) }
     // BIF_RETURNONLYFSDIRS | BIF_NEWDIALOGSTYLE
-    let info = WinBrowseInfo { title: text, flags: 0x41u32 }
+    let info = WinBrowseInfo { owner: win_app_window(), title: text, flags: 0x41u32 }
     let list = WinHostSys.browse_for_folder(mut info)
     if list == 0u64 {
         return 1i32

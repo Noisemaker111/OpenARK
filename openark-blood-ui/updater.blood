@@ -10,6 +10,19 @@ pub struct VerifiedDownload {
     pub sha256: str
 }
 
+/// What a failed download means for the player; `code` is `win_download_stream`'s.
+priv fn download_problem(code: i32, dir: str) -> str {
+    match code {
+        -4i32 => "OpenARK only downloads over a secure connection."
+        -11i32 | -12i32 => "The download was cut off. Check your internet connection and try again."
+        -13i32 => "The download is larger than it should be, so OpenARK stopped it."
+        -14i32 => "Could not save the download in ${dir}. Check that the disk is not full and that Windows lets OpenARK write there."
+        -16i32 => "The disk with ${dir} is full. Free some space and try again."
+        WIN_HTTP_CLOSING => "OpenARK is closing."
+        _ => "Could not reach the download. Check your internet connection and try again."
+    }
+}
+
 /// Streams `url` to `<dest_path>.part` via native WinHTTP, verifies HTTP 200 + streaming SHA-256
 /// against `expected_sha256`, and atomically commits `.part` -> `dest_path`.
 /// On HTTP error, network error, or SHA-256 mismatch, deletes `.part` and leaves `dest_path` untouched.
@@ -29,7 +42,7 @@ pub fn download_verified_asset(
 
     if path_parent_dir(dest_path) is .Some(dir) {
         let _ = try { std.sys.Fs.make_dir_all(dir)? } catch {
-            std.sys.IoError { .. } => return .Err("Failed creating download directory ${dir}")
+            std.sys.IoError { .. } => return .Err(download_problem(-14i32, dir))
         }
     }
 
@@ -39,19 +52,13 @@ pub fn download_verified_asset(
         .Ok(r) => r
         .Err(code) => {
             let _ = fs_try_remove(part_path)
-            if code == -4i32 {
-                return .Err("Refused non-HTTPS download URL (only https:// or loopback 127.0.0.1 allowed).")
-            }
-            if code == -13i32 {
-                return .Err("Download exceeded maximum allowed size (${cap} bytes).")
-            }
-            return .Err("Download failed (WinHTTP error ${code}).")
+            return .Err(download_problem(code, path_parent_dir(dest_path) ?? dest_path))
         }
     }
 
     if raw.status != 200u64 {
         let _ = fs_try_remove(part_path)
-        return .Err("Download returned HTTP ${raw.status}.")
+        return .Err("That download is not available right now (error ${raw.status}). Try again later.")
     }
 
     let (actual_hash, disk_bytes) = match sha256_file_hex(part_path) {
@@ -64,12 +71,12 @@ pub fn download_verified_asset(
 
     if actual_hash != want {
         let _ = fs_try_remove(part_path)
-        return .Err("SHA-256 mismatch (expected ${want}, got ${actual_hash}); kept existing file untouched.")
+        return .Err("The download arrived cut off or damaged, so OpenARK threw it away. Try again.")
     }
 
     if !win_move_replace(part_path, dest_path) {
         let _ = fs_try_remove(part_path)
-        return .Err("Could not commit verified download to ${dest_path}.")
+        return .Err(download_problem(-14i32, path_parent_dir(dest_path) ?? dest_path))
     }
 
     .Ok(VerifiedDownload {
@@ -124,11 +131,13 @@ pub fn stage_self_update_swap(
         let _ = fs_try_remove(old_exe)
     }
 
+    win_begin_writing()
+    defer { win_end_writing() }
     let had_current = fs_path_exists(current_exe)
     if had_current {
         if !win_move_replace(current_exe, old_exe) {
             let _ = fs_try_remove(staged_new_exe)
-            return .Err("Could not move current executable aside to ${old_exe}. Check folder permissions.")
+            return .Err("Could not replace ${current_exe}. Check that Windows lets OpenARK write in its folder.")
         }
     }
 
@@ -137,7 +146,7 @@ pub fn stage_self_update_swap(
             let _ = win_move_replace(old_exe, current_exe)
         }
         let _ = fs_try_remove(staged_new_exe)
-        return .Err("Could not place updated executable at ${current_exe}; rolled back previous version.")
+        return .Err("Could not replace ${current_exe}, so your current version stays. Try again.")
     }
 
     .Ok("Update staged at ${current_exe}. Restart OpenARK to run the new version.")

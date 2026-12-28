@@ -20,6 +20,8 @@ pub shareable extern service WinHostSys {
     fn from_wide(codepage: u32, flags: u32, @ptr src: [u16], src_len: i32, @ptr mut dst: [u8], dst_len: i32, default_char: u64, used_default: u64) -> i32 = "WideCharToMultiByte"
     fn wide_compare_nocase(@ptr a: [u16], @ptr b: [u16]) -> i32 = "_wcsicmp"
 
+    fn exit_process(code: u32) = "ExitProcess"
+
     // kernel32: named objects that hold the process-wide handles
     fn current_process_id() -> u32 = "GetCurrentProcessId"
     fn create_mutex(security: u64, owned: i32, @ptr name: [u16]) -> u64 = "CreateMutexW"
@@ -84,6 +86,13 @@ pub shareable extern service WinHostSys {
     fn co_uninitialize() = "CoUninitialize"
     fn co_create(@ptr clsid: [u8], outer: u64, context: u32, @ptr iid: [u8], mut object: WinU64) -> i32 = "CoCreateInstance"
     fn co_free(address: u64) = "CoTaskMemFree"
+
+    // user32: the app's own window
+    fn window_named(@ptr class: [u16], @ptr title: [u16]) -> u64 = "FindWindowW"
+    fn window_shown(window: u64) -> i32 = "IsWindowVisible"
+    fn window_minimized(window: u64) -> i32 = "IsIconic"
+    fn show_window(window: u64, how: i32) -> i32 = "ShowWindow"
+    fn bring_forward(window: u64) -> i32 = "SetForegroundWindow"
 
     // user32 and the global heap: clipboard
     fn global_alloc(flags: u32, bytes: u64) -> u64 = "GlobalAlloc"
@@ -206,6 +215,8 @@ pub fn win_free(address: u64) needs { WinHostSys } {
 pub const WIN_SLOT_HTTP_SESSION: u64 = 0u64
 pub const WIN_SLOT_HOST_PIPE: u64 = 1u64
 pub const WIN_SLOT_HOST_JOB: u64 = 2u64
+pub const WIN_SLOT_CLOSING: u64 = 3u64
+pub const WIN_SLOT_WRITING: u64 = 4u64
 const WIN_STATE_BYTES: u64 = 64u64
 
 @derive(Copy)

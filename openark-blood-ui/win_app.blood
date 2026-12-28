@@ -1,0 +1,79 @@
+namespace openark_ui
+
+// One OpenARK window per player, and a close that never waits for the internet.
+
+const APP_WINDOW_CLASS: str = "BloodUiWindowClass"
+const APP_WINDOW_TITLE: str = "OpenARK"
+/// How long a closed app may take to finish what it is doing, and how long when it is changing files it must not
+/// leave half done.
+const CLOSE_WAIT_MS: u64 = 1500u64
+const CLOSE_WAIT_WRITING_MS: u64 = 30000u64
+
+priv fn win_slot_add(slot: u64, by: i64) needs { WinHostSys } {
+    if !(std.os.target() is .Windows) { return }
+    let state = win_state_lock()
+    win_state_set(state, slot, (win_state_get(state, slot).to_i64() + by).to_u64())
+    win_state_unlock(state)
+}
+
+priv fn win_slot(slot: u64) -> u64 needs { WinHostSys } {
+    if !(std.os.target() is .Windows) { return 0u64 }
+    let state = win_state_lock()
+    let value = win_state_get(state, slot)
+    win_state_unlock(state)
+    value
+}
+
+/// True once the player closed the window. Downloads look at it and stop.
+pub fn win_closing() -> bool needs { WinHostSys } { win_slot(WIN_SLOT_CLOSING) != 0u64 }
+
+/// Around work that must not be cut in half: replacing the game's files or this exe.
+pub fn win_begin_writing() needs { WinHostSys } { win_slot_add(WIN_SLOT_WRITING, 1i64) }
+pub fn win_end_writing() needs { WinHostSys } { win_slot_add(WIN_SLOT_WRITING, -1i64) }
+
+/// Tells downloads to stop; the workers then finish what they hold.
+pub fn win_start_closing() needs { WinHostSys } { win_slot_add(WIN_SLOT_CLOSING, 1i64) }
+
+/// Waits until no worker is `busy`. A worker still waiting for a server gets no such wait: the process ends here.
+pub fn win_wait_for_workers(busy: std.sync.Atomic<u64>) needs { WinHostSys } {
+    let waited = 0u64
+    while busy.load(std.sync.Ordering.Acquire) > 0u64 {
+        let limit = if win_slot(WIN_SLOT_WRITING) > 0u64 { CLOSE_WAIT_WRITING_MS } else { CLOSE_WAIT_MS }
+        if waited >= limit { WinHostSys.exit_process(0u32) }
+        WinHostSys.sleep(20u32)
+        waited += 20u64
+    }
+}
+
+/// The open app's window, or `0`.
+pub fn win_app_window() -> u64 needs { WinHostSys } {
+    let class_text = win_wide_str(APP_WINDOW_CLASS)
+    let title_text = win_wide_str(APP_WINDOW_TITLE)
+    WinHostSys.window_named(class_text.view_of(), title_text.view_of())
+}
+
+/// True when this process is the only OpenARK and may open its window. Otherwise the open window comes forward.
+/// `restarted` is a copy started by an update: it waits for the one it replaces. The claim ends with the process.
+pub fn win_claim_window(restarted: bool) -> bool needs { WinHostSys } {
+    if !(std.os.target() is .Windows) { return true }
+    let name = win_wide_str("Local\\OpenARK-window")
+    let claim = WinHostSys.create_mutex(0u64, 0i32, name.view_of())
+    let waited = 0u64
+    loop {
+        // WAIT_TIMEOUT is 258; an abandoned claim counts as won.
+        if WinHostSys.wait(claim, 100u32) != 258u32 { return true }
+        waited += 100u64
+        // The first copy may still be opening its window, or finishing after it was closed.
+        if !restarted {
+            let window = win_app_window()
+            if window != 0u64 && WinHostSys.window_shown(window) != 0i32 {
+                // SW_RESTORE
+                if WinHostSys.window_minimized(window) != 0i32 { let _ = WinHostSys.show_window(window, 9i32) }
+                let _ = WinHostSys.bring_forward(window)
+                return false
+            }
+        }
+        // A copy that hangs without a window must not keep the player out.
+        if waited >= CLOSE_WAIT_WRITING_MS + 5000u64 { return true }
+    }
+}

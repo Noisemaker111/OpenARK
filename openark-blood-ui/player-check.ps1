@@ -59,8 +59,8 @@ function Fault($match, $kind) { if ($match) { ConvertTo-Json @{ match = $match; 
 Offer $null
 $names = 'api.github.com', 'github.com', 'openark.noisemakerjon.com'
 $cert = New-SelfSignedCertificate -DnsName $names -CertStoreLocation Cert:\LocalMachine\My
-Export-PfxCertificate $cert -FilePath "$feed\feed.pfx" -Password (ConvertTo-SecureString feed -AsPlainText -Force) | Out-Null
-Export-Certificate $cert -FilePath "$feed\feed.cer" | Out-Null
+Export-PfxCertificate -Cert $cert -FilePath "$feed\feed.pfx" -Password (ConvertTo-SecureString feed -AsPlainText -Force) | Out-Null
+Export-Certificate -Cert $cert -FilePath "$feed\feed.cer" | Out-Null
 Import-Certificate "$feed\feed.cer" -CertStoreLocation Cert:\LocalMachine\Root | Out-Null
 $hosts = "$env:SystemRoot\System32\drivers\etc\hosts"; $hostsBefore = [IO.File]::ReadAllText($hosts)
 $names | ForEach-Object { Add-Content $hosts "127.0.0.1 $_" }

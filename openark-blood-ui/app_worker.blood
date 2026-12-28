@@ -1,7 +1,12 @@
 namespace openark_ui
 
-// The app's worker: everything a click asks for that reads a disk, a network or a process. It sleeps
-// until the window sends it a command.
+// The app's workers: everything a click asks for that reads a disk, a network or a process. Each lane is one
+// worker that sleeps until the window sends it a command; commands in one lane run in order, and no lane waits for
+// another, so a slow download never holds up a save or a join.
+
+priv fn could_not_save(what: str, path: str) -> str {
+    "Could not save ${what} in ${path}. Check that the disk is not full and that Windows lets OpenARK write there."
+}
 
 pub enum WorkerCmd {
     /// Startup and the sync button: check this PC's files and bring them up to date.
@@ -56,6 +61,39 @@ pub enum WorkerCmd {
     InstallPatch { ark_dir: str, steam_root: Option<str>, local_app_data: Option<str> }
     UninstallPatch { ark_dir: str, steam_root: Option<str>, local_app_data: Option<str>, custom_ark_dir: Option<str> }
     RunSelfUpdate { release: Option<ReleaseMeta> }
+}
+
+/// The lanes' command queues, as the window sees them.
+pub struct AppLanes {
+    pub quick: std.sync.Sink<WorkerCmd>
+    pub servers: std.sync.Sink<WorkerCmd>
+    pub game: std.sync.Sink<WorkerCmd>
+    pub downloads: std.sync.Sink<WorkerCmd>
+    pub picker: std.sync.Sink<WorkerCmd>
+}
+
+pub fn AppLanes.release(move lanes: AppLanes) {
+    let AppLanes { quick, servers, game, downloads, picker } = move lanes
+    std.sync.Sink.release<WorkerCmd>(move quick)
+    std.sync.Sink.release<WorkerCmd>(move servers)
+    std.sync.Sink.release<WorkerCmd>(move game)
+    std.sync.Sink.release<WorkerCmd>(move downloads)
+    std.sync.Sink.release<WorkerCmd>(move picker)
+}
+
+pub fn AppLanes.send(lanes: AppLanes, move cmd: WorkerCmd) {
+    let _ = match cmd {
+        // Anything that writes the game's folder, so an update and a join never touch it at once.
+        .SyncFixes { .. } | .LookForFixes { .. } | .SyncStatus { .. } | .ExecuteLaunch { .. } | .LaunchArkMenu { .. }
+        | .VerifyPatch { .. } | .InstallPatch { .. } | .UninstallPatch { .. } => lanes.game.try_send(move cmd)
+        .InitialLoad { .. } | .RefreshServers { .. } | .ProbeSingleServer { .. } | .ProbeServerBatch { .. }
+        | .ProbeAndAddServer { .. } | .CheckRelease | .SendRconCommand { .. } => lanes.servers.try_send(move cmd)
+        .RunSelfUpdate { .. } | .LaunchWorldSlice { .. } | .ExecuteBloodClientLaunch { .. } | .LoadHero { .. }
+        | .ScanStudioAssets { .. } | .ValidateWorkshopMod { .. } | .RunModPackAudit { .. } => lanes.downloads.try_send(move cmd)
+        // Open for as long as the player looks.
+        .BrowseArkFolder { .. } | .BrowseHostSaveDir { .. } => lanes.picker.try_send(move cmd)
+        _ => lanes.quick.try_send(move cmd)
+    }
 }
 
 pub fn run_app_worker(
@@ -234,22 +272,28 @@ pub fn run_app_worker(
             }
             .SaveLiveUpdates { path, on } => {
                 if !save_live_updates_to(path, on) {
-                    let _ = ev_sink.try_send(.ActionResult { text: "Could not save the Live updates setting.", is_error: true })
+                    let _ = ev_sink.try_send(.ActionResult { text: could_not_save("the Live updates setting", path), is_error: true })
                 }
             }
             .SaveConfig { path, cfg } => {
-                let _ = save_config_to(path, cfg)
+                if !save_config_to(path, cfg) {
+                    let _ = ev_sink.try_send(.ActionResult { text: could_not_save("your settings", path), is_error: true })
+                }
             }
             .SaveGameOptions { path, toggles } => {
                 if !save_game_options_to(path, toggles) {
-                    let _ = ev_sink.try_send(.ActionResult { text: "Could not save the in-game settings to ${path}.", is_error: true })
+                    let _ = ev_sink.try_send(.ActionResult { text: could_not_save("the in-game settings", path), is_error: true })
                 }
             }
             .SaveUserServers { path, store } => {
-                let _ = save_user_servers_to(path, store)
+                if !save_user_servers_to(path, store) {
+                    let _ = ev_sink.try_send(.ActionResult { text: could_not_save("your servers", path), is_error: true })
+                }
             }
             .SaveHosts { path, store } => {
-                let _ = save_hosts_to(path, store)
+                if !save_hosts_to(path, store) {
+                    let _ = ev_sink.try_send(.ActionResult { text: could_not_save("your server setups", path), is_error: true })
+                }
             }
             .BrowseHostSaveDir { initial_dir } => {
                 if win_pick_folder("Select World Save Directory for Blood ARK Server", initial_dir) is .Some(picked) {
