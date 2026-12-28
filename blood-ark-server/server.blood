@@ -980,6 +980,7 @@ pub fn ArkServer.step_simulation_tick(mut srv: ArkServer, dt: f32) -> AiTickCoun
     }
     srv.mark_watched_creatures()
     let cnt = step_ai_and_status_tick(mut srv.actors, mut srv.gameplay, srv.collision, srv.character_shapes, dt, srv.tick_count, srv.multipliers, srv.played_survivors())
+    cnt.attacks_landed += srv.step_bites(dt)
     srv.drag_tick()
     srv.step_charges(dt)
     srv.step_corpses()
