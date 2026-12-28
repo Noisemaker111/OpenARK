@@ -246,10 +246,23 @@ const FEW: usize = 6;
 fn at_once(worlds: usize) -> (usize, usize) {
     let cores = std::thread::available_parallelism().map_or(4, |n| n.get());
     let free = std::fs::read_to_string("/proc/meminfo").ok().and_then(|m| m.lines().find_map(|l| l.strip_prefix("MemAvailable:")?.trim().strip_suffix(" kB")?.parse::<u64>().ok()));
-    let Some(kib) = free else { return (worlds, cores) };
+    let group = std::fs::read_to_string("/proc/self/cgroup").ok().and_then(|g| room(Path::new("/sys/fs/cgroup"), g.lines().find_map(|l| l.strip_prefix("0::/"))?));
+    let Some(kib) = free.into_iter().chain(group).min() else { return (worlds, cores) };
     let servers = (kib.saturating_sub(SCORER_KIB) / SERVER_KIB) as usize;
     let open = (servers / 2).clamp(1, worlds);
     (open, servers.saturating_sub(open).clamp(1, cores))
+}
+
+/// The memory this process may still take before a limit set on it or on a group it is in is reached, KiB. A container's /proc/meminfo
+/// is its host's, and the kernel kills what goes over the container's own limit. File cache counts as free: it is given up when asked for.
+fn room(root: &Path, group: &str) -> Option<u64> {
+    let number = |f: PathBuf| std::fs::read_to_string(f).ok()?.trim().parse::<u64>().ok();
+    root.join(group).ancestors().take_while(|d| d.starts_with(root)).filter_map(|d| {
+        let (max, used) = (number(d.join("memory.max"))?, number(d.join("memory.current"))?);
+        let stat = std::fs::read_to_string(d.join("memory.stat")).unwrap_or_default();
+        let cache: u64 = stat.lines().filter_map(|l| l.split_once(' ')).filter(|(n, _)| ["active_file", "inactive_file"].contains(n)).filter_map(|(_, v)| v.parse::<u64>().ok()).sum();
+        Some(max.saturating_sub(used.saturating_sub(cache)) / 1024)
+    }).min()
 }
 
 /// Every recorded session, with one server for each world they started from: at once where there is memory for all of them.
@@ -337,6 +350,16 @@ type Said = (Vec<WireEvent>, Option<String>, String);
 /// A session played, with its recording.
 type Played = (String, Said, Vec<WireEvent>);
 
+/// A server that ended by itself is named, with how. Killed from outside, as by a machine out of memory, it says nothing of the build and
+/// nothing is scored; one that crashed has lost what its sessions had left to show.
+fn ended(up: &mut gameplay::clock::Server, of: &str) -> Res<()> {
+    use std::os::unix::process::ExitStatusExt;
+    let Some(how) = up.died() else { return Ok(()) };
+    if how.signal() == Some(9) { return Err(format!("not scored: the server of {of} was killed ({how}), most likely because this machine ran out of memory")) }
+    eprintln!("the server of {of} died: {how}");
+    Ok(())
+}
+
 /// The session after another whose server was started again: it is told to save (`save` on the clock socket, answered `[saved]` once
 /// `TheIsland.ark` and the survivor's files are in the session's folder), and a new one starts from that folder and nothing else.
 fn restarted(pack: &Path, name: &str, folder: &Path, at: gameplay::clock::Session, stock: &[WireEvent], server: &str, content: &str) -> Res<Said> {
@@ -355,8 +378,9 @@ fn restarted(pack: &Path, name: &str, folder: &Path, at: gameplay::clock::Sessio
     over(at);
     let work = PathBuf::from(format!("{}-{name}", folder.display()));
     let log = stage(pack, folder, &work, 1).map_err(|e| format!("{}: {e}", work.display()))?;
-    let (up, at) = gameplay::clock::Server::start(serve(pack, &work, 1, server, content)?, 1, log)?;
+    let (mut up, at) = gameplay::clock::Server::start(serve(pack, &work, 1, server, content)?, 1, log)?;
     let said = ours(pack, name, stock, at[0], None).map(|(said, _)| said);
+    ended(&mut up, name)?;
     drop(up);
     said
 }
@@ -374,7 +398,7 @@ fn play_in(pack: &Path, world: &Path, (k, time): (usize, usize), names: &[String
         let decode = |n: &str| { let n = n.to_string(); s.spawn(move || recorded(pack, &n)) };
         let stock: Vec<_> = names.iter().zip(&next).map(|(n, next)| (decode(n), next.as_ref().map(|(n, _)| decode(n)))).collect();
         let t = Instant::now();
-        let (up, at) = gameplay::clock::Server::start(c, names.len(), log)?;
+        let (mut up, at) = gameplay::clock::Server::start(c, names.len(), log)?;
         let boot = t.elapsed();
         let runs: Vec<_> = names.iter().zip(&next).zip(at).zip(stock).enumerate().map(|(k, (((n, next), at), (stock, then)))| {
             let folder = work.join("save").join(format!("session-{k}"));
@@ -395,6 +419,7 @@ fn play_in(pack: &Path, world: &Path, (k, time): (usize, usize), names: &[String
             })
         }).collect();
         let played: Vec<_> = runs.into_iter().map(|r| r.join().map_err(|_| "a replay crashed".to_string())?).collect::<Res<_>>()?;
+        ended(&mut up, &format!("{} ({})", world.file_name().unwrap_or_default().to_string_lossy(), names.join(", ")))?;
         drop(up);
         eprintln!("server start {:.1} s", boot.as_secs_f64());
         let (played, lost): (Vec<_>, Vec<_>) = names.iter().zip(played).partition(|(_, of)| !of.iter().any(|(_, (_, unsent, _), _)| unsent.as_ref().is_some_and(|e| e.contains(gameplay::LOST_PACKETS))));
@@ -586,4 +611,27 @@ fn cut(from: &str, secs: &str, to: &str) -> Res<()> {
         .filter(|l| l.contains("\"kind\":\"datagram\"") && at(l).is_some_and(|t| t <= first + secs * 1000))
         .collect();
     std::fs::write(to, kept.join("\n") + "\n").map_err(|e| format!("{to}: {e}"))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn the_tightest_limit_around_this_process_is_the_one_that_counts() {
+        let root = std::env::temp_dir().join(format!("openark-truth-room-{}", std::process::id()));
+        let at = |dir: &str, max: &str, used: &str, cache: &str| {
+            let d = root.join(dir);
+            std::fs::create_dir_all(&d).unwrap();
+            for (f, v) in [("memory.max", max), ("memory.current", used), ("memory.stat", cache)] { std::fs::write(d.join(f), v).unwrap(); }
+        };
+        at("box/job", "max\n", "1048576\n", "");
+        assert_eq!(room(&root, "box/job"), None, "no limit anywhere");
+        at("box", "8589934592\n", "3221225472\n", "anon 1073741824\nfile 2147483648\ninactive_file 1073741824\nactive_file 1073741824\nshmem 0\n");
+        assert_eq!(room(&root, "box/job"), Some(7 * 1024 * 1024));
+        // In a container the group is the root itself.
+        at("", "2147483648\n", "1073741824\n", "");
+        assert_eq!((room(&root, ""), room(&root, "box/job")), (Some(1024 * 1024), Some(1024 * 1024)));
+        std::fs::remove_dir_all(&root).unwrap();
+    }
 }
