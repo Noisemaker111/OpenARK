@@ -67,12 +67,12 @@ jobs:
         run: bun tools/queue-needs.ts list .queue-tools/tools
         env:
           GH_TOKEN: ${{ github.token }}
-      - if: steps.needs.outputs.heavy == 'true'
+      - if: steps.needs.outputs.blood == 'true'
         uses: ./.github/actions/queue-machine
         with:
           tools-key: ${{ secrets.QUEUE_TOOLS_KEY }}
           packs: ${{ steps.needs.outputs.packs }}
-      - if: steps.needs.outputs.heavy == 'true'
+      - if: steps.needs.outputs.blood == 'true'
         uses: actions/cache/restore@v4 # warm.yml saves it on trunk
         with:
           path: |
