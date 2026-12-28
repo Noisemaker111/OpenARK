@@ -1556,7 +1556,7 @@ pub fn decode_actor_channel_bunch_full_into(
     }
 
     let actor_guid = channel_actors.lookup(b.ch_index) ?? 0u32
-    let is_structure_ch = structures.contains(actor_guid) || (!b.open && b.ch_index >= CLIENT_CH_FIRST_STRUCTURE && !channel_actors.contains(b.ch_index))
+    let is_structure_ch = structures.contains(actor_guid) || (!b.open && b.ch_index >= CLIENT_CH_FIRST_STRUCTURE && !actors.contains(actor_guid) && !rpc_events.unread_actors.contains(actor_guid))
     if b.open {
         let ag = read_object_ref_depth_c(mut r, buf, 0u32)?
         actor_guid = ag
@@ -1611,8 +1611,10 @@ pub fn decode_actor_channel_bunch_full_into(
                     tribe_name: "",
                 })
                 struct_updates += 1u64
-            } else if b.ch_index >= CLIENT_CH_FIRST_DINO && !arch_path.is_empty() && !rpc_events.unread_classes.contains(arch_path) {
-                rpc_events.unread_classes.push(arch_path.clone())
+            } else if b.ch_index >= CLIENT_CH_FIRST_DINO {
+                is_structure_ch = false
+                let _ = rpc_events.unread_actors.insert(ag)
+                if !arch_path.is_empty() && !rpc_events.unread_classes.contains(arch_path) { rpc_events.unread_classes.push(arch_path.clone()) }
             }
         }
     }

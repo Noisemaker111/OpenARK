@@ -635,6 +635,8 @@ pub struct LiveRpcEvents {
     pub local_commands: Vec<str>
     /// Classes of actors the server opened that this client keeps no state of.
     pub unread_classes: Vec<str>
+    /// Those of them that are in the world now.
+    pub unread_actors: Set<u32>
     /// `ClientNotifyUnlockedEngram` notices.
     pub engrams_unlocked: u64
     pub held_weapon_ch: u32
@@ -680,6 +682,7 @@ pub fn LiveRpcEvents.empty() -> LiveRpcEvents {
         console_lines: Vec.new<str>(),
         local_commands: Vec.new<str>(),
         unread_classes: Vec.new<str>(),
+        unread_actors: Set.new<u32>(),
         engrams_unlocked: 0u64,
         held_weapon_ch: 0u32,
         held_weapon_guid: 0u32,

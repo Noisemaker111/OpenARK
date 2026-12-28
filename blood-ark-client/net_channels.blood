@@ -111,6 +111,7 @@ fn LiveUdpSession.channel_closed(mut sess: LiveUdpSession, b: ClientBunch) {
     let _ = sess.structures.remove(guid)
     let _ = sess.dino_channels.remove(guid)
     let _ = sess.rpc_events.creatures.remove(guid)
+    let _ = sess.rpc_events.unread_actors.remove(guid)
     if guid == sess.rpc_events.held_weapon_guid {
         sess.rpc_events.held_weapon_ch = 0u32
         sess.rpc_events.held_weapon_guid = 0u32
