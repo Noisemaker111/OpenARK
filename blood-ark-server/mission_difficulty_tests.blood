@@ -1,0 +1,33 @@
+namespace blood_ark_server
+
+@tag("game-files")
+test "missions: difficulty reads the class's own tags and the world's enum map" {
+    provide { std.sys.Host } {
+        let roots = find_ark_content_roots("")
+        let rt = ServerBpRuntime.new(true)
+        let info = "/Game/Genesis/Missions/MissionMetaTagInfo"
+        rt.load_class_chain(roots, info)?
+        rt.load_class_chain(roots, "/Game/PrimalEarth/CoreBlueprints/PrimalGlobalsBlueprint")?
+        rt.host.keep(rt.host.singleton_world_settings, "MetaTagInfoClass", .Class(.Some(class_name_of(info))))
+        let names = ["ALPHA", "BETA", "GAMMA"]
+        let gather = ["Hard", "Medium", "Easy"]
+        let life = ["Alpha", "Beta", "Gamma"]
+        for i in 0..3u64 {
+            for package in ["/Game/Genesis/Missions/GatherNodes/MissionType_Gather_Nodes_Bog_${gather[i]}", "/Game/Genesis2/Missions/ModularMission/LifeSupport/MissionType_ModularMission_LifeSupport_${life[i]}"] {
+                rt.load_with_needs(roots, package)?
+                let class = rt.host.memory.class_of_package(package)
+                let mission = rt.host.default_object(class)
+                let args: Vec<blood_ark_bpvm.Value> = [.Object(.None), .Str(""), .None]
+                assert rt.host.call_native(.Some(mission), .None, "GetDifficultyString", mut args)? is .Some(.Bool(false))
+                args[0] = .Object(.Some(rt.host.singleton_world))
+                let result = rt.host.call_native(.Some(mission), .None, "GetDifficultyString", mut args)?
+                std.sys.Stdio.eprintln("$class: ${args[1].as_str_value()}")
+                assert rt.host.has_run(class, "BPGetMetaTagsAsInts")
+                assert result is .Some(.Bool(true))
+                assert args[1].as_str_value() == names[i]
+                assert args[2].get_struct_field("A").as_f32() == 1.0f32
+                assert rt.host.script_faults.is_empty()
+            }
+        }
+    }
+}

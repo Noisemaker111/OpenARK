@@ -71,6 +71,18 @@ priv fn widget_tied_1(function: str, mut f: Frame) -> bool {
             f.put(["this.TabPadding.Bottom"], f.heard.f32(this.tab_padding_bottom))
             f.give(f.heard.thing(given))
         }
+        "FEditableTextBoxStyle::SetFont" => {
+            let this = FEditableTextBoxStyle { font_font_object: f.thing(["this.Font.FontObject"]), font_font_draw_scalar: f.f32(["this.Font.FontDrawScalar"]), font_enable_outline_and_glow_in_shader: f.bool(["this.Font.EnableOutlineAndGlowInShader"]), font_font_name: f.name(["this.Font.FontName"]), font_size: f.number(["this.Font.Size"]).to_i32(), font_hinting: f.number(["this.Font.Hinting"]).to_u8() }
+            let arg0 = FSlateFontInfo { font_object: f.thing(["arg0.FontObject"]), font_draw_scalar: f.f32(["arg0.FontDrawScalar"]), enable_outline_and_glow_in_shader: f.bool(["arg0.EnableOutlineAndGlowInShader"]), font_name: f.name(["arg0.FontName"]), size: f.number(["arg0.Size"]).to_i32(), hinting: f.number(["arg0.Hinting"]).to_u8() }
+            let given = FEditableTextBoxStyle.set_font(mut this, arg0)
+            f.put(["this.Font.FontObject"], f.heard.thing(this.font_font_object))
+            f.put(["this.Font.FontDrawScalar"], f.heard.f32(this.font_font_draw_scalar))
+            f.put(["this.Font.EnableOutlineAndGlowInShader"], if this.font_enable_outline_and_glow_in_shader { "T" } else { "F" })
+            f.put(["this.Font.FontName"], f.heard.name(this.font_font_name))
+            f.put(["this.Font.Size"], "${this.font_size}")
+            f.put(["this.Font.Hinting"], "${this.font_hinting}")
+            f.give(f.heard.thing(given))
+        }
         "FGeometry::AppendTransform" => {
             let this = FGeometry { scale: f.f32(["this.Scale"]), absolute_position_x: f.f32(["this.AbsolutePosition.X"]), absolute_position_y: f.f32(["this.AbsolutePosition.Y"]), accumulated_render_transform_m_m_0: f.f32(["this.AccumulatedRenderTransform.M.M.0"]), accumulated_render_transform_m_m_1: f.f32(["this.AccumulatedRenderTransform.M.M.1"]), accumulated_render_transform_m_m_2: f.f32(["this.AccumulatedRenderTransform.M.M.2"]), accumulated_render_transform_m_m_3: f.f32(["this.AccumulatedRenderTransform.M.M.3"]), accumulated_render_transform_trans_x: f.f32(["this.AccumulatedRenderTransform.Trans.X"]), accumulated_render_transform_trans_y: f.f32(["this.AccumulatedRenderTransform.Trans.Y"]) }
             let arg0 = FSlateLayoutTransform { scale: f.f32(["arg0.Scale"]), translation_x: f.f32(["arg0.Translation.X"]), translation_y: f.f32(["arg0.Translation.Y"]) }
@@ -445,6 +457,13 @@ priv fn widget_tied_1(function: str, mut f: Frame) -> bool {
             let given = FTextStoreACP.get_embedded(this, arg0, arg1, arg2, arg3)
             f.give("${given}")
         }
+        _ => return false
+    }
+    true
+}
+
+priv fn widget_tied_2(function: str, mut f: Frame) -> bool {
+    match function {
         "FTextStoreACP::InsertEmbedded" => {
             let this = FTextStoreACP { lock_manager_lock_type: f.number(["this.LockManager.LockType"]).to_u32() }
             let arg0 = f.number(["arg0"]).to_u32()
@@ -455,13 +474,6 @@ priv fn widget_tied_1(function: str, mut f: Frame) -> bool {
             let given = FTextStoreACP.insert_embedded(this, arg0, arg1, arg2, arg3, arg4)
             f.give("${given}")
         }
-        _ => return false
-    }
-    true
-}
-
-priv fn widget_tied_2(function: str, mut f: Frame) -> bool {
-    match function {
         "FUMGViewportClient::GetWorld" => {
             let this = FUMGViewportClient { preview_scene: f.thing(["this.PreviewScene"]) }
             let program = ArkProgram { g_world_world: f.thing(["program.GWorld.World"]) }
@@ -527,6 +539,24 @@ priv fn widget_tied_2(function: str, mut f: Frame) -> bool {
             let given = SBorder_FArguments.v_align(mut this, arg0, mut f.heard)
             f.put(["this._VAlign"], "${this.v_align}")
             f.give(f.heard.thing(given))
+        }
+        "SButton::OnMouseLeave" => {
+            let this = SButton { b_is_hovered: f.bool(["this.bIsHovered"]), b_force_handle_mouse_down: f.bool(["this.bForceHandleMouseDown"]), click_method: f.number(["this.ClickMethod"]).to_u32(), b_is_pressed: f.bool(["this.bIsPressed"]), b_is_secondary_pressed: f.bool(["this.bIsSecondaryPressed"]), touch_method: f.number(["this.TouchMethod"]).to_u32() }
+            let arg0 = FPointerEvent { b_is_touch_event: f.bool(["arg0.bIsTouchEvent"]) }
+            SButton.on_mouse_leave(mut this, arg0)
+            f.put(["this.bIsHovered"], if this.b_is_hovered { "T" } else { "F" })
+            f.put(["this.bIsPressed"], if this.b_is_pressed { "T" } else { "F" })
+            f.put(["this.bIsSecondaryPressed"], if this.b_is_secondary_pressed { "T" } else { "F" })
+            f.give("-")
+        }
+        "SButton::OnMouseMove" => {
+            let this = SButton { b_is_pressed: f.bool(["this.bIsPressed"]), b_is_secondary_pressed: f.bool(["this.bIsSecondaryPressed"]), touch_method: f.number(["this.TouchMethod"]).to_u32() }
+            let arg0 = FGeometry {  }
+            let arg1 = FPointerEvent { cursor_delta_x: f.f32(["arg1.CursorDelta.X"]), cursor_delta_y: f.f32(["arg1.CursorDelta.Y"]), b_is_touch_event: f.bool(["arg1.bIsTouchEvent"]) }
+            let given = SButton.on_mouse_move(mut this, arg0, arg1)
+            f.put(["this.bIsPressed"], if this.b_is_pressed { "T" } else { "F" })
+            f.put(["this.bIsSecondaryPressed"], if this.b_is_secondary_pressed { "T" } else { "F" })
+            f.give("(Reply RequestedMousePos=(TOptional<FIntPoint> bIsSet=${if given.requested_mouse_pos_b_is_set { "T" } else { "F" }},Value=(TTypeCompatibleBytes<FIntPoint> Padding=(TAlignedBytes<8,4>::TPadding Pad=[${given.requested_mouse_pos_value_padding_pad_0},${given.requested_mouse_pos_value_padding_pad_1},${given.requested_mouse_pos_value_padding_pad_2},${given.requested_mouse_pos_value_padding_pad_3},${given.requested_mouse_pos_value_padding_pad_4},${given.requested_mouse_pos_value_padding_pad_5},${given.requested_mouse_pos_value_padding_pad_6},${given.requested_mouse_pos_value_padding_pad_7}]))),EventHandler=${f.heard.thing(given.event_handler_object)},MouseCaptor=${f.heard.thing(given.mouse_captor_object)},JoystickCaptor=${f.heard.thing(given.joystick_captor_object)},FocusRecipient=${f.heard.thing(given.focus_recipient_object)},MouseLockWidget=${f.heard.thing(given.mouse_lock_widget_object)},DetectDragForWidget=${f.heard.thing(given.detect_drag_for_widget_object)},DetectDragForMouseButton=(Key KeyName=${f.heard.name(given.detect_drag_for_mouse_button_key_name)},KeyDetails=${f.heard.thing(given.detect_drag_for_mouse_button_key_details_object)}),DragDropContent=${f.heard.thing(given.drag_drop_content_object)},FocusChangeReason=${given.focus_change_reason},bIsHandled=${if given.b_is_handled { "T" } else { "F" }},bReleaseMouseCapture=${if given.b_release_mouse_capture { "T" } else { "F" }},bReleaseJoystickCapture=${if given.b_release_joystick_capture { "T" } else { "F" }},bAllJoysticks=${if given.b_all_joysticks { "T" } else { "F" }},bShouldReleaseMouseLock=${if given.b_should_release_mouse_lock { "T" } else { "F" }},bUseHighPrecisionMouse=${if given.b_use_high_precision_mouse { "T" } else { "F" }},bPreventThrottling=${if given.b_prevent_throttling { "T" } else { "F" }},bEndDragDrop=${if given.b_end_drag_drop { "T" } else { "F" }})")
         }
         "SCheckBox::OnMouseLeave" => {
             let this = SCheckBox { b_is_hovered: f.bool(["this.bIsHovered"]), b_is_pressed: f.bool(["this.bIsPressed"]), click_method: f.number(["this.ClickMethod"]).to_u32() }
@@ -711,6 +741,17 @@ priv fn widget_tied_2(function: str, mut f: Frame) -> bool {
             SWidget.on_mouse_leave(mut this, arg0)
             f.put(["this.bIsHovered"], if this.b_is_hovered { "T" } else { "F" })
             f.give("-")
+        }
+        "SWindow::IsVisible" => {
+            let this = SWindow { native_window_object: f.thing(["this.NativeWindow.Object"]) }
+            let given = SWindow.is_visible(this, mut f.heard)
+            f.give(if given { "T" } else { "F" })
+        }
+        "UButton::IsPressed" => {
+            let this = UButton { my_button_object: f.thing(["this.MyButton.Object"]) }
+            let this_my_button_object = SButton { b_is_pressed: f.bool(["this.MyButton.Object.bIsPressed"]) }
+            let given = UButton.is_pressed(this, this_my_button_object, mut f.heard)
+            f.give(if given { "T" } else { "F" })
         }
         "UEngine::GetSmallFont" => {
             let program_g_engine = UEngine { small_font: f.thing(["program.GEngine.SmallFont"]) }

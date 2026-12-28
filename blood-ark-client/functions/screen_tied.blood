@@ -259,10 +259,29 @@ priv fn screen_tied_1(function: str, mut f: Frame) -> bool {
             UActorComponent.invalidate_lighting_cache(this, mut f.heard)
             f.give("-")
         }
+        "UButton::GetButtonRef" => {
+            let this = UButton { my_button_object: f.thing(["this.MyButton.Object"]) }
+            let given = UButton.get_button_ref(this)
+            f.give(f.heard.thing(given))
+        }
         "UCharacterViewPanelWidget::GetPreviewWidget" => {
             let this = UCharacterViewPanelWidget { preview_widget: f.thing(["this.PreviewWidget"]) }
             let given = UCharacterViewPanelWidget.get_preview_widget(this)
             f.give(f.heard.thing(given))
+        }
+        "UComboBoxString::GetOptionsCount" => {
+            let this = UComboBoxString { options_count: f.number(["this.Options#num"]).to_i32() }
+            let given = UComboBoxString.get_options_count(this)
+            f.give("${given}")
+        }
+        "UComboBoxString::GetSelectedIndex" => {
+            let row1: Vec<TSharedPtr_FString_0> = []
+            for i in 0..f.count("this.Options") {
+                row1.push(TSharedPtr_FString_0 { object: f.thing(["this.Options.$i.Object"]) })
+            }
+            let this = UComboBoxString { options: row1, options_data: f.thing(["this.Options#data"]), options_count: f.number(["this.Options#num"]).to_i32(), current_option_ptr_object: f.thing(["this.CurrentOptionPtr.Object"]) }
+            let given = UComboBoxString.get_selected_index(this, mut f.heard)
+            f.give("${given}")
         }
         "UContextMenu::GetActiveItem" => {
             let this = UContextMenu { active_item: f.thing(["this.ActiveItem"]) }
@@ -279,6 +298,11 @@ priv fn screen_tied_1(function: str, mut f: Frame) -> bool {
             f.put(["this.ParentContextWidget"], f.heard.thing(this.parent_context_widget))
             f.put(["this.ParentContextMenu"], f.heard.thing(this.parent_context_menu))
             f.give("-")
+        }
+        "UCustomButtonWidget::GetParentScrollBox" => {
+            let this = UCustomButtonWidget { parent_scroll_box: f.thing(["this.ParentScrollBox"]) }
+            let given = UCustomButtonWidget.get_parent_scroll_box(this)
+            f.give(f.heard.thing(given))
         }
         "UDataListEntryButton_HostSession::GetButton" => {
             let this = UDataListEntryButton_HostSession { button: f.thing(["this.Button"]) }
@@ -386,6 +410,152 @@ priv fn screen_tied_1(function: str, mut f: Frame) -> bool {
             let given = UDataListEntryWidget.use_custom_tool_tip(this, arg0, every_fu_object_item, every_u_object, program, mut f.heard)
             f.give(if given { "T" } else { "F" })
         }
+        "UDataListPanel::GetCustomFolderBlueprint" => {
+            let this = UDataListPanel { custom_folder_blueprint_class: f.thing(["this.CustomFolderBlueprint.Class"]) }
+            let given = UDataListPanel.get_custom_folder_blueprint(this)
+            f.give("(TSubclassOf<UUserWidget> Class=${f.heard.thing(given.class)})")
+        }
+        "UDataListPanel::GetEngramListByLevel" => {
+            let row1: Vec<u64> = []
+            for i in 0..f.count("this.ListWidgets") {
+                row1.push(f.thing(["this.ListWidgets.$i"]))
+            }
+            let this = UDataListPanel { list_widgets: row1, list_widgets_count: f.number(["this.ListWidgets#num"]).to_i32() }
+            let arg0 = f.number(["arg0"]).to_i32()
+            let this_list_widgets_each_at: Vec<UDataListEntryEngramList> = []
+            for i in 0..f.count("this.ListWidgets") {
+                this_list_widgets_each_at.push(UDataListEntryEngramList { widget_limit: f.number(["this.ListWidgets.$i*.WidgetLimit"]).to_i32(), engram_level: f.number(["this.ListWidgets.$i*.EngramLevel"]).to_i32(), entry_count: f.number(["this.ListWidgets.$i*.EntryCount"]).to_i32() })
+            }
+            let given = UDataListPanel.get_engram_list_by_level(this, arg0, this_list_widgets_each_at, mut f.heard)
+            f.give(f.heard.thing(given))
+        }
+        "UDataListPanel::GetSelectedDataObject" => {
+            let row1: Vec<u64> = []
+            for i in 0..f.count("this.EntryWidgets") {
+                row1.push(f.thing(["this.EntryWidgets.$i"]))
+            }
+            let this = UDataListPanel { entry_widgets: row1, entry_widgets_count: f.number(["this.EntryWidgets#num"]).to_i32(), selected_entry_widget: f.number(["this.SelectedEntryWidget"]).to_i32() }
+            let every_fu_object_item: Map<u64, FUObjectItem> = Map.new()
+            every_fu_object_item.insert(ark_place(1u64, 0i64), FUObjectItem { object: f.thing(["this.Object"]), serial_number: f.number(["this.SerialNumber"]).to_i32() })
+            for n in 0..f.named.len() {
+                let who = f.named[n].clone()
+                every_fu_object_item.insert(f.thing(["$who"]), FUObjectItem { object: f.thing(["this.$who.Object"]), serial_number: f.number(["this.$who.SerialNumber"]).to_i32() })
+            }
+            let every_u_object: Map<u64, UObject> = Map.new()
+            every_u_object.insert(ark_place(1u64, 0i64), UObject { object_flags: f.number(["this.ObjectFlags"]).to_u32() })
+            for n in 0..f.named.len() {
+                let who = f.named[n].clone()
+                every_u_object.insert(f.thing(["$who"]), UObject { object_flags: f.number(["this.$who.ObjectFlags"]).to_u32() })
+            }
+            let program = ArkProgram {}
+            let this_entry_widgets_each_at: Vec<UDataListEntryWidget> = []
+            for i in 0..f.count("this.EntryWidgets") {
+                this_entry_widgets_each_at.push(UDataListEntryWidget { my_data_list_button: f.thing(["this.EntryWidgets.$i*.MyDataListButton"]), my_data_list_entry_object_object_index: f.number(["this.EntryWidgets.$i*.MyDataListEntryObject.ObjectIndex"]).to_i32(), my_data_list_entry_object_object_serial_number: f.number(["this.EntryWidgets.$i*.MyDataListEntryObject.ObjectSerialNumber"]).to_i32() })
+            }
+            let this_entry_widgets_each_at_my_data_list_button_at: Vec<UDataListEntryButton> = []
+            for i in 0..f.count("this.EntryWidgets") {
+                this_entry_widgets_each_at_my_data_list_button_at.push(UDataListEntryButton { b_selected: f.bool(["this.EntryWidgets.$i*.MyDataListButton*.bSelected"]) })
+            }
+            let given = UDataListPanel.get_selected_data_object(mut this, every_fu_object_item, every_u_object, program, this_entry_widgets_each_at, this_entry_widgets_each_at_my_data_list_button_at, mut f.heard)
+            f.put(["this.SelectedEntryWidget"], "${this.selected_entry_widget}")
+            f.give(f.heard.thing(given))
+        }
+        "UDataListPanel::GetSelectedEntryButton" => {
+            let row1: Vec<u64> = []
+            for i in 0..f.count("this.EntryWidgets") {
+                row1.push(f.thing(["this.EntryWidgets.$i"]))
+            }
+            let this = UDataListPanel { entry_widgets: row1, entry_widgets_count: f.number(["this.EntryWidgets#num"]).to_i32(), selected_entry_widget: f.number(["this.SelectedEntryWidget"]).to_i32() }
+            let this_entry_widgets_each_at: Vec<UDataListEntryWidget> = []
+            for i in 0..f.count("this.EntryWidgets") {
+                this_entry_widgets_each_at.push(UDataListEntryWidget { my_data_list_button: f.thing(["this.EntryWidgets.$i*.MyDataListButton"]) })
+            }
+            let this_entry_widgets_each_at_my_data_list_button_at: Vec<UDataListEntryButton> = []
+            for i in 0..f.count("this.EntryWidgets") {
+                this_entry_widgets_each_at_my_data_list_button_at.push(UDataListEntryButton { b_selected: f.bool(["this.EntryWidgets.$i*.MyDataListButton*.bSelected"]) })
+            }
+            let given = UDataListPanel.get_selected_entry_button(mut this, this_entry_widgets_each_at, this_entry_widgets_each_at_my_data_list_button_at, mut f.heard)
+            f.put(["this.SelectedEntryWidget"], "${this.selected_entry_widget}")
+            f.give(f.heard.thing(given))
+        }
+        "UDataListPanel::GetSelectedEntryWidget" => {
+            let row1: Vec<u64> = []
+            for i in 0..f.count("this.EntryWidgets") {
+                row1.push(f.thing(["this.EntryWidgets.$i"]))
+            }
+            let this = UDataListPanel { entry_widgets: row1, entry_widgets_count: f.number(["this.EntryWidgets#num"]).to_i32(), selected_entry_widget: f.number(["this.SelectedEntryWidget"]).to_i32() }
+            let this_entry_widgets_each_at: Vec<UDataListEntryWidget> = []
+            for i in 0..f.count("this.EntryWidgets") {
+                this_entry_widgets_each_at.push(UDataListEntryWidget { my_data_list_button: f.thing(["this.EntryWidgets.$i*.MyDataListButton"]) })
+            }
+            let this_entry_widgets_each_at_my_data_list_button_at: Vec<UDataListEntryButton> = []
+            for i in 0..f.count("this.EntryWidgets") {
+                this_entry_widgets_each_at_my_data_list_button_at.push(UDataListEntryButton { b_selected: f.bool(["this.EntryWidgets.$i*.MyDataListButton*.bSelected"]) })
+            }
+            let given = UDataListPanel.get_selected_entry_widget(mut this, this_entry_widgets_each_at, this_entry_widgets_each_at_my_data_list_button_at, mut f.heard)
+            f.put(["this.SelectedEntryWidget"], "${this.selected_entry_widget}")
+            f.give(f.heard.thing(given))
+        }
+        "UDataListPanel::GetSelectedIndex" => {
+            let row1: Vec<u64> = []
+            for i in 0..f.count("this.EntryWidgets") {
+                row1.push(f.thing(["this.EntryWidgets.$i"]))
+            }
+            let this = UDataListPanel { entry_widgets: row1, entry_widgets_count: f.number(["this.EntryWidgets#num"]).to_i32(), selected_entry_widget: f.number(["this.SelectedEntryWidget"]).to_i32() }
+            let this_entry_widgets_each_at: Vec<UDataListEntryWidget> = []
+            for i in 0..f.count("this.EntryWidgets") {
+                this_entry_widgets_each_at.push(UDataListEntryWidget { my_data_list_button: f.thing(["this.EntryWidgets.$i*.MyDataListButton"]) })
+            }
+            let this_entry_widgets_each_at_my_data_list_button_at: Vec<UDataListEntryButton> = []
+            for i in 0..f.count("this.EntryWidgets") {
+                this_entry_widgets_each_at_my_data_list_button_at.push(UDataListEntryButton { b_selected: f.bool(["this.EntryWidgets.$i*.MyDataListButton*.bSelected"]) })
+            }
+            let given = UDataListPanel.get_selected_index(mut this, this_entry_widgets_each_at, this_entry_widgets_each_at_my_data_list_button_at, mut f.heard)
+            f.put(["this.SelectedEntryWidget"], "${this.selected_entry_widget}")
+            f.give("${given}")
+        }
+        _ => return false
+    }
+    true
+}
+
+priv fn screen_tied_2(function: str, mut f: Frame) -> bool {
+    match function {
+        "UDataListPanel::GetWidgetForObject" => {
+            let row1: Vec<u64> = []
+            for i in 0..f.count("this.EntryWidgets") {
+                row1.push(f.thing(["this.EntryWidgets.$i"]))
+            }
+            let this = UDataListPanel { entry_widgets: row1, entry_widgets_count: f.number(["this.EntryWidgets#num"]).to_i32() }
+            let arg0 = f.thing(["arg0"])
+            let every_fu_object_item: Map<u64, FUObjectItem> = Map.new()
+            every_fu_object_item.insert(ark_place(1u64, 0i64), FUObjectItem { object: f.thing(["this.Object"]), serial_number: f.number(["this.SerialNumber"]).to_i32() })
+            for n in 0..f.named.len() {
+                let who = f.named[n].clone()
+                every_fu_object_item.insert(f.thing(["$who"]), FUObjectItem { object: f.thing(["this.$who.Object"]), serial_number: f.number(["this.$who.SerialNumber"]).to_i32() })
+            }
+            let every_u_object: Map<u64, UObject> = Map.new()
+            every_u_object.insert(ark_place(1u64, 0i64), UObject { object_flags: f.number(["this.ObjectFlags"]).to_u32() })
+            for n in 0..f.named.len() {
+                let who = f.named[n].clone()
+                every_u_object.insert(f.thing(["$who"]), UObject { object_flags: f.number(["this.$who.ObjectFlags"]).to_u32() })
+            }
+            let program = ArkProgram {}
+            let this_entry_widgets_each_at: Vec<UDataListEntryWidget> = []
+            for i in 0..f.count("this.EntryWidgets") {
+                this_entry_widgets_each_at.push(UDataListEntryWidget { my_data_list_button: f.thing(["this.EntryWidgets.$i*.MyDataListButton"]) })
+            }
+            let this_entry_widgets_each_at_my_data_list_button_at: Vec<UDataListEntryButton> = []
+            for i in 0..f.count("this.EntryWidgets") {
+                this_entry_widgets_each_at_my_data_list_button_at.push(UDataListEntryButton { my_data_list_entry_widget: f.thing(["this.EntryWidgets.$i*.MyDataListButton*.MyDataListEntryWidget"]) })
+            }
+            let this_entry_widgets_each_at_my_data_list_button_at_my_data_list_entry_widget_at: Vec<UDataListEntryWidget> = []
+            for i in 0..f.count("this.EntryWidgets") {
+                this_entry_widgets_each_at_my_data_list_button_at_my_data_list_entry_widget_at.push(UDataListEntryWidget { my_data_list_entry_object_object_index: f.number(["this.EntryWidgets.$i*.MyDataListButton*.MyDataListEntryWidget*.MyDataListEntryObject.ObjectIndex"]).to_i32(), my_data_list_entry_object_object_serial_number: f.number(["this.EntryWidgets.$i*.MyDataListButton*.MyDataListEntryWidget*.MyDataListEntryObject.ObjectSerialNumber"]).to_i32() })
+            }
+            let given = UDataListPanel.get_widget_for_object(this, arg0, every_fu_object_item, every_u_object, program, this_entry_widgets_each_at, this_entry_widgets_each_at_my_data_list_button_at, this_entry_widgets_each_at_my_data_list_button_at_my_data_list_entry_widget_at, mut f.heard)
+            f.give(f.heard.thing(given))
+        }
         "UDinoListButtonWidget::GetButton" => {
             let this = UDinoListButtonWidget { button: f.thing(["this.Button"]) }
             let given = UDinoListButtonWidget.get_button(this)
@@ -460,13 +630,6 @@ priv fn screen_tied_1(function: str, mut f: Frame) -> bool {
             let given = UInventoryPanelWidget.get_crafting_data_list(this)
             f.give(f.heard.thing(given))
         }
-        _ => return false
-    }
-    true
-}
-
-priv fn screen_tied_2(function: str, mut f: Frame) -> bool {
-    match function {
         "UInventoryPanelWidget::GetCreaturesTabButton" => {
             let this = UInventoryPanelWidget { creatures_button: f.thing(["this.CreaturesButton"]) }
             let given = UInventoryPanelWidget.get_creatures_tab_button(this)
@@ -695,6 +858,12 @@ priv fn screen_tied_2(function: str, mut f: Frame) -> bool {
             f.put(["this.bIsHoldingSelectButton"], if this.b_is_holding_select_button { "T" } else { "F" })
             f.give("-")
         }
+        "UScrollBox::GetVisibleChildrenOffset" => {
+            let this = UScrollBox { my_scroll_box_object: f.thing(["this.MyScrollBox.Object"]) }
+            let this_my_scroll_box_object_scroll_panel_object = SScrollPanel { visible_children_offset: f.number(["this.MyScrollBox.Object.ScrollPanel.Object.VisibleChildren.Offset"]).to_i32() }
+            let given = UScrollBox.get_visible_children_offset(this, this_my_scroll_box_object_scroll_panel_object)
+            f.give("${given}")
+        }
         "UShooterGameUserSettings::BPGetScreenResolution" => {
             let this = UShooterGameUserSettings { resolution_size_x: f.number(["this.ResolutionSizeX"]).to_u32(), resolution_size_y: f.number(["this.ResolutionSizeY"]).to_u32() }
             let given = UShooterGameUserSettings.bp_get_screen_resolution(this, mut f.heard)
@@ -811,6 +980,13 @@ priv fn screen_tied_2(function: str, mut f: Frame) -> bool {
             let given = UUI_AdminMangment.get_selected_slot_button_index_connected_players(this, this_entry_widgets_connedted_players_each_at_my_data_list_button_at, mut f.heard)
             f.give("${given}")
         }
+        _ => return false
+    }
+    true
+}
+
+priv fn screen_tied_3(function: str, mut f: Frame) -> bool {
+    match function {
         "UUI_AdminMangment::GetSelectedSlotButtonIndexWhiteListedPlayers" => {
             let this = UUI_AdminMangment { entry_widgets_white_listed_players_count: f.number(["this.EntryWidgetsWhiteListedPlayers#num"]).to_i32() }
             let this_entry_widgets_white_listed_players_each_at_my_data_list_button_at: Vec<UDataListEntryButton> = []
@@ -972,13 +1148,6 @@ priv fn screen_tied_2(function: str, mut f: Frame) -> bool {
             let given = UUI_DyeItem.is_using_thick_stroke(this, this_preview_widget, mut f.heard)
             f.give(if given { "T" } else { "F" })
         }
-        _ => return false
-    }
-    true
-}
-
-priv fn screen_tied_3(function: str, mut f: Frame) -> bool {
-    match function {
         "UUI_DyeItem::WasErasingLastFrame" => {
             let this = UUI_DyeItem { b_cached_is_gamepad_active: f.bool(["this.bCachedIsGamepadActive"]), b_was_right_mouse_button_down_last_frame: f.bool(["this.bWasRightMouseButtonDownLastFrame"]), gamepad_was_erasing_last_frame: f.bool(["this.Gamepad_WasErasingLastFrame"]) }
             let given = UUI_DyeItem.was_erasing_last_frame(this, mut f.heard)
@@ -1405,7 +1574,7 @@ priv fn screen_tied_3(function: str, mut f: Frame) -> bool {
             for i in 0..f.count("this.MapComboBox.Options") {
                 row2.push(TSharedPtr_FString_0 { object: f.thing(["this.MapComboBox.Options.$i.Object"]) })
             }
-            let this_map_combo_box = UComboBoxString { options: row2, options_data: f.thing(["this.MapComboBox.Options#data"]), options_count: f.number(["this.MapComboBox.Options#num"]).to_i32(), current_option_ptr_object: f.thing(["this.MapComboBox.CurrentOptionPtr.Object"]) }
+            let this_map_combo_box = UComboBoxString { options_: row2, options_data: f.thing(["this.MapComboBox.Options#data"]), options_count: f.number(["this.MapComboBox.Options#num"]).to_i32(), current_option_ptr_object: f.thing(["this.MapComboBox.CurrentOptionPtr.Object"]) }
             let given = UUI_ListSessions.get_current_dlc_search_type(this, this_map_combo_box, mut f.heard)
             f.give("${given}")
         }
@@ -1419,7 +1588,7 @@ priv fn screen_tied_3(function: str, mut f: Frame) -> bool {
             for i in 0..f.count("this.GameModeComboBox.Options") {
                 row2.push(TSharedPtr_FString_0 { object: f.thing(["this.GameModeComboBox.Options.$i.Object"]) })
             }
-            let this_game_mode_combo_box = UComboBoxString { options_: row2, options_data: f.thing(["this.GameModeComboBox.Options#data"]), options_count: f.number(["this.GameModeComboBox.Options#num"]).to_i32(), current_option_ptr_object: f.thing(["this.GameModeComboBox.CurrentOptionPtr.Object"]) }
+            let this_game_mode_combo_box = UComboBoxString { options__: row2, options_data: f.thing(["this.GameModeComboBox.Options#data"]), options_count: f.number(["this.GameModeComboBox.Options#num"]).to_i32(), current_option_ptr_object: f.thing(["this.GameModeComboBox.CurrentOptionPtr.Object"]) }
             let given = UUI_ListSessions.get_selected_game_mode_type(this, this_game_mode_combo_box, mut f.heard)
             f.give("${given}")
         }
@@ -1433,7 +1602,7 @@ priv fn screen_tied_3(function: str, mut f: Frame) -> bool {
             for i in 0..f.count("this.MapComboBox.Options") {
                 row2.push(TSharedPtr_FString_0 { object: f.thing(["this.MapComboBox.Options.$i.Object"]) })
             }
-            let this_map_combo_box = UComboBoxString { options: row2, options_data: f.thing(["this.MapComboBox.Options#data"]), options_count: f.number(["this.MapComboBox.Options#num"]).to_i32(), current_option_ptr_object: f.thing(["this.MapComboBox.CurrentOptionPtr.Object"]) }
+            let this_map_combo_box = UComboBoxString { options_: row2, options_data: f.thing(["this.MapComboBox.Options#data"]), options_count: f.number(["this.MapComboBox.Options#num"]).to_i32(), current_option_ptr_object: f.thing(["this.MapComboBox.CurrentOptionPtr.Object"]) }
             let given = UUI_ListSessions.get_selected_map_type(this, this_map_combo_box, mut f.heard)
             f.give("${given}")
         }
@@ -1468,7 +1637,7 @@ priv fn screen_tied_3(function: str, mut f: Frame) -> bool {
             for i in 0..f.count("this.SortComboBox.Options") {
                 row2.push(TSharedPtr_FString_0 { object: f.thing(["this.SortComboBox.Options.$i.Object"]) })
             }
-            let this_sort_combo_box = UComboBoxString { options__: row2, options_data: f.thing(["this.SortComboBox.Options#data"]), options_count: f.number(["this.SortComboBox.Options#num"]).to_i32(), current_option_ptr_object: f.thing(["this.SortComboBox.CurrentOptionPtr.Object"]) }
+            let this_sort_combo_box = UComboBoxString { options___: row2, options_data: f.thing(["this.SortComboBox.Options#data"]), options_count: f.number(["this.SortComboBox.Options#num"]).to_i32(), current_option_ptr_object: f.thing(["this.SortComboBox.CurrentOptionPtr.Object"]) }
             let given = UUI_ListSessions.get_selected_sort_type(this, this_sort_combo_box, mut f.heard)
             f.give("${given}")
         }
@@ -1641,7 +1810,7 @@ priv fn screen_tied_3(function: str, mut f: Frame) -> bool {
             for i in 0..f.count("this.ExplorerNotesPanel0.EntryWidgets") {
                 row1.push(f.thing(["this.ExplorerNotesPanel0.EntryWidgets.$i"]))
             }
-            let this_explorer_notes_panel0 = UDataListPanel { entry_widgets______: row1, entry_widgets_count: f.number(["this.ExplorerNotesPanel0.EntryWidgets#num"]).to_i32() }
+            let this_explorer_notes_panel0 = UDataListPanel { entry_widgets_______: row1, entry_widgets_count: f.number(["this.ExplorerNotesPanel0.EntryWidgets#num"]).to_i32() }
             let this_explorer_notes_panel0_entry_widgets_each_at: Vec<UDataListEntryWidget> = []
             for i in 0..f.count("this.ExplorerNotesPanel0.EntryWidgets") {
                 this_explorer_notes_panel0_entry_widgets_each_at.push(UDataListEntryWidget { my_data_list_entry_object_object_index: f.number(["this.ExplorerNotesPanel0.EntryWidgets.$i*.MyDataListEntryObject.ObjectIndex"]).to_i32(), my_data_list_entry_object_object_serial_number: f.number(["this.ExplorerNotesPanel0.EntryWidgets.$i*.MyDataListEntryObject.ObjectSerialNumber"]).to_i32() })
@@ -1650,7 +1819,7 @@ priv fn screen_tied_3(function: str, mut f: Frame) -> bool {
             for i in 0..f.count("this.ExplorerNotesPanel1.EntryWidgets") {
                 row2.push(f.thing(["this.ExplorerNotesPanel1.EntryWidgets.$i"]))
             }
-            let this_explorer_notes_panel1 = UDataListPanel { entry_widgets_______: row2, entry_widgets_count: f.number(["this.ExplorerNotesPanel1.EntryWidgets#num"]).to_i32() }
+            let this_explorer_notes_panel1 = UDataListPanel { entry_widgets________: row2, entry_widgets_count: f.number(["this.ExplorerNotesPanel1.EntryWidgets#num"]).to_i32() }
             let this_explorer_notes_panel1_entry_widgets_each_at: Vec<UDataListEntryWidget> = []
             for i in 0..f.count("this.ExplorerNotesPanel1.EntryWidgets") {
                 this_explorer_notes_panel1_entry_widgets_each_at.push(UDataListEntryWidget { my_data_list_entry_object_object_index: f.number(["this.ExplorerNotesPanel1.EntryWidgets.$i*.MyDataListEntryObject.ObjectIndex"]).to_i32(), my_data_list_entry_object_object_serial_number: f.number(["this.ExplorerNotesPanel1.EntryWidgets.$i*.MyDataListEntryObject.ObjectSerialNumber"]).to_i32() })
@@ -1659,7 +1828,7 @@ priv fn screen_tied_3(function: str, mut f: Frame) -> bool {
             for i in 0..f.count("this.ExplorerNotesPanel2.EntryWidgets") {
                 row3.push(f.thing(["this.ExplorerNotesPanel2.EntryWidgets.$i"]))
             }
-            let this_explorer_notes_panel2 = UDataListPanel { entry_widgets________: row3, entry_widgets_count: f.number(["this.ExplorerNotesPanel2.EntryWidgets#num"]).to_i32() }
+            let this_explorer_notes_panel2 = UDataListPanel { entry_widgets_________: row3, entry_widgets_count: f.number(["this.ExplorerNotesPanel2.EntryWidgets#num"]).to_i32() }
             let this_explorer_notes_panel2_entry_widgets_each_at: Vec<UDataListEntryWidget> = []
             for i in 0..f.count("this.ExplorerNotesPanel2.EntryWidgets") {
                 this_explorer_notes_panel2_entry_widgets_each_at.push(UDataListEntryWidget { my_data_list_entry_object_object_index: f.number(["this.ExplorerNotesPanel2.EntryWidgets.$i*.MyDataListEntryObject.ObjectIndex"]).to_i32(), my_data_list_entry_object_object_serial_number: f.number(["this.ExplorerNotesPanel2.EntryWidgets.$i*.MyDataListEntryObject.ObjectSerialNumber"]).to_i32() })
@@ -1668,7 +1837,7 @@ priv fn screen_tied_3(function: str, mut f: Frame) -> bool {
             for i in 0..f.count("this.ExplorerNotesPanel3.EntryWidgets") {
                 row4.push(f.thing(["this.ExplorerNotesPanel3.EntryWidgets.$i"]))
             }
-            let this_explorer_notes_panel3 = UDataListPanel { entry_widgets_________: row4, entry_widgets_count: f.number(["this.ExplorerNotesPanel3.EntryWidgets#num"]).to_i32() }
+            let this_explorer_notes_panel3 = UDataListPanel { entry_widgets__________: row4, entry_widgets_count: f.number(["this.ExplorerNotesPanel3.EntryWidgets#num"]).to_i32() }
             let this_explorer_notes_panel3_entry_widgets_each_at: Vec<UDataListEntryWidget> = []
             for i in 0..f.count("this.ExplorerNotesPanel3.EntryWidgets") {
                 this_explorer_notes_panel3_entry_widgets_each_at.push(UDataListEntryWidget { my_data_list_entry_object_object_index: f.number(["this.ExplorerNotesPanel3.EntryWidgets.$i*.MyDataListEntryObject.ObjectIndex"]).to_i32(), my_data_list_entry_object_object_serial_number: f.number(["this.ExplorerNotesPanel3.EntryWidgets.$i*.MyDataListEntryObject.ObjectSerialNumber"]).to_i32() })
@@ -1677,7 +1846,7 @@ priv fn screen_tied_3(function: str, mut f: Frame) -> bool {
             for i in 0..f.count("this.ExplorerNotesPanelHalf0.EntryWidgets") {
                 row5.push(f.thing(["this.ExplorerNotesPanelHalf0.EntryWidgets.$i"]))
             }
-            let this_explorer_notes_panel_half0 = UDataListPanel { entry_widgets_: row5, entry_widgets_count: f.number(["this.ExplorerNotesPanelHalf0.EntryWidgets#num"]).to_i32() }
+            let this_explorer_notes_panel_half0 = UDataListPanel { entry_widgets__: row5, entry_widgets_count: f.number(["this.ExplorerNotesPanelHalf0.EntryWidgets#num"]).to_i32() }
             let this_explorer_notes_panel_half0_entry_widgets_each_at: Vec<UDataListEntryWidget> = []
             for i in 0..f.count("this.ExplorerNotesPanelHalf0.EntryWidgets") {
                 this_explorer_notes_panel_half0_entry_widgets_each_at.push(UDataListEntryWidget { my_data_list_entry_object_object_index: f.number(["this.ExplorerNotesPanelHalf0.EntryWidgets.$i*.MyDataListEntryObject.ObjectIndex"]).to_i32(), my_data_list_entry_object_object_serial_number: f.number(["this.ExplorerNotesPanelHalf0.EntryWidgets.$i*.MyDataListEntryObject.ObjectSerialNumber"]).to_i32() })
@@ -1686,7 +1855,7 @@ priv fn screen_tied_3(function: str, mut f: Frame) -> bool {
             for i in 0..f.count("this.ExplorerNotesPanelHalf1.EntryWidgets") {
                 row6.push(f.thing(["this.ExplorerNotesPanelHalf1.EntryWidgets.$i"]))
             }
-            let this_explorer_notes_panel_half1 = UDataListPanel { entry_widgets__: row6, entry_widgets_count: f.number(["this.ExplorerNotesPanelHalf1.EntryWidgets#num"]).to_i32() }
+            let this_explorer_notes_panel_half1 = UDataListPanel { entry_widgets___: row6, entry_widgets_count: f.number(["this.ExplorerNotesPanelHalf1.EntryWidgets#num"]).to_i32() }
             let this_explorer_notes_panel_half1_entry_widgets_each_at: Vec<UDataListEntryWidget> = []
             for i in 0..f.count("this.ExplorerNotesPanelHalf1.EntryWidgets") {
                 this_explorer_notes_panel_half1_entry_widgets_each_at.push(UDataListEntryWidget { my_data_list_entry_object_object_index: f.number(["this.ExplorerNotesPanelHalf1.EntryWidgets.$i*.MyDataListEntryObject.ObjectIndex"]).to_i32(), my_data_list_entry_object_object_serial_number: f.number(["this.ExplorerNotesPanelHalf1.EntryWidgets.$i*.MyDataListEntryObject.ObjectSerialNumber"]).to_i32() })
@@ -1695,7 +1864,7 @@ priv fn screen_tied_3(function: str, mut f: Frame) -> bool {
             for i in 0..f.count("this.ExplorerNotesPanelThird0.EntryWidgets") {
                 row7.push(f.thing(["this.ExplorerNotesPanelThird0.EntryWidgets.$i"]))
             }
-            let this_explorer_notes_panel_third0 = UDataListPanel { entry_widgets___: row7, entry_widgets_count: f.number(["this.ExplorerNotesPanelThird0.EntryWidgets#num"]).to_i32() }
+            let this_explorer_notes_panel_third0 = UDataListPanel { entry_widgets____: row7, entry_widgets_count: f.number(["this.ExplorerNotesPanelThird0.EntryWidgets#num"]).to_i32() }
             let this_explorer_notes_panel_third0_entry_widgets_each_at: Vec<UDataListEntryWidget> = []
             for i in 0..f.count("this.ExplorerNotesPanelThird0.EntryWidgets") {
                 this_explorer_notes_panel_third0_entry_widgets_each_at.push(UDataListEntryWidget { my_data_list_entry_object_object_index: f.number(["this.ExplorerNotesPanelThird0.EntryWidgets.$i*.MyDataListEntryObject.ObjectIndex"]).to_i32(), my_data_list_entry_object_object_serial_number: f.number(["this.ExplorerNotesPanelThird0.EntryWidgets.$i*.MyDataListEntryObject.ObjectSerialNumber"]).to_i32() })
@@ -1704,7 +1873,7 @@ priv fn screen_tied_3(function: str, mut f: Frame) -> bool {
             for i in 0..f.count("this.ExplorerNotesPanelThird1.EntryWidgets") {
                 row8.push(f.thing(["this.ExplorerNotesPanelThird1.EntryWidgets.$i"]))
             }
-            let this_explorer_notes_panel_third1 = UDataListPanel { entry_widgets____: row8, entry_widgets_count: f.number(["this.ExplorerNotesPanelThird1.EntryWidgets#num"]).to_i32() }
+            let this_explorer_notes_panel_third1 = UDataListPanel { entry_widgets_____: row8, entry_widgets_count: f.number(["this.ExplorerNotesPanelThird1.EntryWidgets#num"]).to_i32() }
             let this_explorer_notes_panel_third1_entry_widgets_each_at: Vec<UDataListEntryWidget> = []
             for i in 0..f.count("this.ExplorerNotesPanelThird1.EntryWidgets") {
                 this_explorer_notes_panel_third1_entry_widgets_each_at.push(UDataListEntryWidget { my_data_list_entry_object_object_index: f.number(["this.ExplorerNotesPanelThird1.EntryWidgets.$i*.MyDataListEntryObject.ObjectIndex"]).to_i32(), my_data_list_entry_object_object_serial_number: f.number(["this.ExplorerNotesPanelThird1.EntryWidgets.$i*.MyDataListEntryObject.ObjectSerialNumber"]).to_i32() })
@@ -1713,7 +1882,7 @@ priv fn screen_tied_3(function: str, mut f: Frame) -> bool {
             for i in 0..f.count("this.ExplorerNotesPanelThird2.EntryWidgets") {
                 row9.push(f.thing(["this.ExplorerNotesPanelThird2.EntryWidgets.$i"]))
             }
-            let this_explorer_notes_panel_third2 = UDataListPanel { entry_widgets_____: row9, entry_widgets_count: f.number(["this.ExplorerNotesPanelThird2.EntryWidgets#num"]).to_i32() }
+            let this_explorer_notes_panel_third2 = UDataListPanel { entry_widgets______: row9, entry_widgets_count: f.number(["this.ExplorerNotesPanelThird2.EntryWidgets#num"]).to_i32() }
             let this_explorer_notes_panel_third2_entry_widgets_each_at: Vec<UDataListEntryWidget> = []
             for i in 0..f.count("this.ExplorerNotesPanelThird2.EntryWidgets") {
                 this_explorer_notes_panel_third2_entry_widgets_each_at.push(UDataListEntryWidget { my_data_list_entry_object_object_index: f.number(["this.ExplorerNotesPanelThird2.EntryWidgets.$i*.MyDataListEntryObject.ObjectIndex"]).to_i32(), my_data_list_entry_object_object_serial_number: f.number(["this.ExplorerNotesPanelThird2.EntryWidgets.$i*.MyDataListEntryObject.ObjectSerialNumber"]).to_i32() })
@@ -1722,7 +1891,7 @@ priv fn screen_tied_3(function: str, mut f: Frame) -> bool {
             for i in 0..f.count("this.ExplorerNotesSinglePanel.EntryWidgets") {
                 row10.push(f.thing(["this.ExplorerNotesSinglePanel.EntryWidgets.$i"]))
             }
-            let this_explorer_notes_single_panel = UDataListPanel { entry_widgets: row10, entry_widgets_count: f.number(["this.ExplorerNotesSinglePanel.EntryWidgets#num"]).to_i32() }
+            let this_explorer_notes_single_panel = UDataListPanel { entry_widgets_: row10, entry_widgets_count: f.number(["this.ExplorerNotesSinglePanel.EntryWidgets#num"]).to_i32() }
             let this_explorer_notes_single_panel_entry_widgets_each_at: Vec<UDataListEntryWidget> = []
             for i in 0..f.count("this.ExplorerNotesSinglePanel.EntryWidgets") {
                 this_explorer_notes_single_panel_entry_widgets_each_at.push(UDataListEntryWidget { my_data_list_entry_object_object_index: f.number(["this.ExplorerNotesSinglePanel.EntryWidgets.$i*.MyDataListEntryObject.ObjectIndex"]).to_i32(), my_data_list_entry_object_object_serial_number: f.number(["this.ExplorerNotesSinglePanel.EntryWidgets.$i*.MyDataListEntryObject.ObjectSerialNumber"]).to_i32() })
@@ -1730,6 +1899,13 @@ priv fn screen_tied_3(function: str, mut f: Frame) -> bool {
             let given = UUI_SurvivorProfile.get_selected_entry_widget(this, every_fu_object_item, every_u_class, every_u_generic_data_list_entry, every_u_object, program, this_explorer_notes_panel0, this_explorer_notes_panel0_entry_widgets_each_at, this_explorer_notes_panel1, this_explorer_notes_panel1_entry_widgets_each_at, this_explorer_notes_panel2, this_explorer_notes_panel2_entry_widgets_each_at, this_explorer_notes_panel3, this_explorer_notes_panel3_entry_widgets_each_at, this_explorer_notes_panel_half0, this_explorer_notes_panel_half0_entry_widgets_each_at, this_explorer_notes_panel_half1, this_explorer_notes_panel_half1_entry_widgets_each_at, this_explorer_notes_panel_third0, this_explorer_notes_panel_third0_entry_widgets_each_at, this_explorer_notes_panel_third1, this_explorer_notes_panel_third1_entry_widgets_each_at, this_explorer_notes_panel_third2, this_explorer_notes_panel_third2_entry_widgets_each_at, this_explorer_notes_single_panel, this_explorer_notes_single_panel_entry_widgets_each_at, mut f.heard)
             f.give(f.heard.thing(given))
         }
+        _ => return false
+    }
+    true
+}
+
+priv fn screen_tied_4(function: str, mut f: Frame) -> bool {
+    match function {
         "UUI_SurvivorProfile::IsDisplayFull" => {
             let this = UUI_SurvivorProfile { panel_slots_0: f.number(["this.PanelSlots.0"]).to_i32(), panel_slots_1: f.number(["this.PanelSlots.1"]).to_i32(), panel_slots_2: f.number(["this.PanelSlots.2"]).to_i32(), panel_slots_3: f.number(["this.PanelSlots.3"]).to_i32() }
             let given = UUI_SurvivorProfile.is_display_full(this)
@@ -1900,13 +2076,6 @@ priv fn screen_tied_3(function: str, mut f: Frame) -> bool {
             let given = UUI_TribeManager.get_source_of_text_entry(this)
             f.give("${given}")
         }
-        _ => return false
-    }
-    true
-}
-
-priv fn screen_tied_4(function: str, mut f: Frame) -> bool {
-    match function {
         "UUI_TribeManager::IsPlayerOnline" => {
             let this = UUI_TribeManager {  }
             let row1: Vec<u64> = []

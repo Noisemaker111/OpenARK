@@ -1,0 +1,141 @@
+/// A race sorts indices into the player data so the mission can compare a tied pair itself.
+namespace blood_ark_bpvm
+
+priv fn race_swap(mut order: Vec<i32>, a: u64, b: u64) {
+    let old = order[a]
+    order[a] = order[b]
+    order[b] = old
+}
+
+/// @derived ShooterGameServer.pdb AMissionType::RacePlayerData_GetAllPlayerRankings SortInternal<int> (0x003a0260)
+fn ArkNativeHost.race_order(mut host: ArkNativeHost, rows: Vec<Value>, start: Vec3, gates: Value) -> Vec<i32> {
+    let order = Vec.new<i32>()
+    for i in 0..rows.len() { order.push(i.to_i32()) }
+    if rows.len() < 2u64 { return order }
+    let todo: Vec<(u64, u64)> = [(0u64, rows.len() - 1u64)]
+    while !todo.is_empty() {
+        let (lo, hi) = todo.pop() catch { std.NotFound { .. } => break }
+        let count = hi - lo + 1u64
+        if count <= 8u64 {
+            while lo < hi {
+                let last = lo
+                for i in lo + 1u64..=hi {
+                    if host.race_ahead(rows, start, gates, order[last], order[i]) { last = i }
+                }
+                race_swap(mut order, last, hi)
+                hi -= 1u64
+            }
+            continue
+        }
+        race_swap(mut order, lo, lo + count / 2u64)
+        let (left, right) = (lo, hi + 1u64)
+        loop {
+            left += 1u64
+            while left <= hi && !host.race_ahead(rows, start, gates, order[lo], order[left]) { left += 1u64 }
+            right -= 1u64
+            while right > lo && !host.race_ahead(rows, start, gates, order[right], order[lo]) { right -= 1u64 }
+            if left > right { break }
+            race_swap(mut order, left, right)
+        }
+        race_swap(mut order, lo, right)
+        let smaller_left = right.to_i64() - lo.to_i64() - 1i64 < hi.to_i64() - left.to_i64()
+        if smaller_left && left < hi { todo.push((left, hi)) }
+        if lo + 1u64 < right { todo.push((lo, right - 1u64)) }
+        if !smaller_left && left < hi { todo.push((left, hi)) }
+    }
+    order
+}
+
+/// @derived ShooterGameServer.pdb AMissionType::RacePlayerData_GetAllPlayerRankings comparator at 0x00390650
+/// @runs AMissionType::RaceClosestPlayerToCheckpoint
+priv fn ArkNativeHost.race_ahead(mut host: ArkNativeHost, rows: Vec<Value>, start: Vec3, gates: Value, a: i32, b: i32) -> bool {
+    let one = rows[a.to_u64()]
+    let two = rows[b.to_u64()]
+    let next = one.get_struct_field("TargetCheckpoint").as_i32()
+    let other = two.get_struct_field("TargetCheckpoint").as_i32()
+    if next != other { return next > other }
+    let count = match gates { .Array(all) => all.len().to_i32(), _ => 0i32 }
+    if next == count && count > 0i32 {
+        let last = (count - 1i32).to_u64()
+        if one.get_struct_field("CheckpointTimes") is .Array(first) && two.get_struct_field("CheckpointTimes") is .Array(second) && last < first.len() && last < second.len() {
+            return first[last].as_f32() < second[last].as_f32()
+        }
+    } else if next >= 0i32 && next < count {
+        if one.get_struct_field("Character").as_object() is .Some(player) && host.mission_book(player, false) is .Some(book) && host.held(book, "ActiveMission").as_object() is .Some(mission) {
+            let answer = host.ask_mission(mission, "RaceClosestPlayerToCheckpoint", [.Array(rows.clone()), .Vector(start), gates.clone(), .Int(a), .Int(b)])
+            if answer is .Some(v) { return v.as_bool() }
+        }
+    }
+    a > b
+}
+
+/// @derived ShooterGameServer.pdb AMissionType::RaceClosestPlayerToCheckpoint_Implementation Pawn, FMath::ClosestPointOnSegment
+priv fn ArkNativeHost.race_position(host: ArkNativeHost, row: Value) -> Option<Vec3> {
+    let .Some(pc) = row.get_struct_field("Controller").as_object() else { return .None }
+    let .Some(pawn) = host.pawns.lookup(pc.id) else { return .None }
+    let p = host.get_actor_location(pawn)
+    if std.f32.abs(p.x) < 0.0001f32 && std.f32.abs(p.y) < 0.0001f32 && std.f32.abs(p.z) < 0.0001f32 { return .None }
+    .Some(p)
+}
+
+priv fn race_remaining(pos: Vec3, from: Vec3, to: Vec3) -> f32 {
+    let line = plus(to, from, -1.0f32)
+    let along = plus(pos, from, -1.0f32).dot(line)
+    if along <= 0.0f32 { return line.len_sq() }
+    if along >= line.len_sq() { return 0.0f32 }
+    plus(to, plus(from, line, along / line.len_sq()), -1.0f32).len_sq()
+}
+
+fn ArkNativeHost.closer_to_checkpoint(host: ArkNativeHost, args: Vec<Value>) -> bool {
+    let (a, b) = (arg_at(args, 3).as_i32(), arg_at(args, 4).as_i32())
+    let .Array(rows) = arg_at(args, 0) else { return a > b }
+    if a < 0i32 || b < 0i32 || a.to_u64() >= rows.len() || b.to_u64() >= rows.len() { return a > b }
+    let .Some(one) = host.race_position(rows[a.to_u64()]) else { return a > b }
+    let .Some(two) = host.race_position(rows[b.to_u64()]) else { return a > b }
+    let gate = rows[a.to_u64()].get_struct_field("TargetCheckpoint").as_i32()
+    let .Array(all) = arg_at(args, 2) else { return a > b }
+    if gate < 0i32 || gate.to_u64() >= all.len() { return a > b }
+    let .Some(target) = all[gate.to_u64()].as_object() else { return a > b }
+    let from = if gate == 0i32 { arg_at(args, 1).as_vector() } else {
+        let .Some(previous) = all[gate.to_u64() - 1u64].as_object() else { return a > b }
+        host.get_actor_location(previous)
+    }
+    let to = host.get_actor_location(target)
+    race_remaining(one, from, to) < race_remaining(two, from, to)
+}
+
+/// @derived ShooterGameServer.pdb AMissionType::RacePlayerData_FixupControllers
+fn ArkNativeHost.fix_racers(host: ArkNativeHost, mut args: Vec<Value>) -> bool {
+    let .Array(rows) = arg_at(args, 0) else { return false }
+    let missing = false
+    for i in 0..rows.len() {
+        let who = rows[i].get_struct_field("Character").as_object()
+        let pc = rows[i].get_struct_field("Controller").as_object()
+        if who.is_none() && pc is .Some(mind) {
+            who = host.survivor_of(mind)
+            rows[i] = rows[i].clone().with_struct_field("Character", .Object(who))
+        }
+        if pc.is_none() && who is .Some(body) {
+            if host.get_controller_of(body) is .Some(mind) && host.is_a(mind, "ShooterPlayerController") {
+                pc = .Some(mind)
+                rows[i] = rows[i].clone().with_struct_field("Controller", .Object(pc))
+            }
+        }
+        if who.is_none() || pc.is_none() { missing = true }
+    }
+    args[0] = .Array(move rows)
+    missing
+}
+
+/// @derived ShooterGameServer.pdb AMissionType::RacePlayerData_GetCheckpointData
+fn read_checkpoint(mut args: Vec<Value>) {
+    if args.len() < 5u64 { return }
+    args[3] = .Bool(false)
+    args[4] = .Float(0.0f32)
+    let .Array(rows) = arg_at(args, 0) else { return }
+    let (who, gate) = (args[1].as_i32(), args[2].as_i32())
+    if who < 0i32 || who.to_u64() >= rows.len() || gate < 0i32 { return }
+    let row = rows[who.to_u64()]
+    if row.get_struct_field("CheckpointsHit") is .Array(hit) && gate.to_u64() < hit.len() { args[3] = hit[gate.to_u64()].clone() }
+    if row.get_struct_field("CheckpointTimes") is .Array(times) && gate.to_u64() < times.len() { args[4] = times[gate.to_u64()].clone() }
+}

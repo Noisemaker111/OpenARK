@@ -67,6 +67,18 @@ priv fn movement_tied_1(function: str, mut f: Frame) -> bool {
             let given = UCharacterMovementComponent.compute_analog_input_modifier(this, this_character_owner, mut f.heard)
             f.give(f.heard.f32(given))
         }
+        "UCharacterMovementComponent::ComputeSlideVector" => {
+            let this = UCharacterMovementComponent { updated_component: f.thing(["this.UpdatedComponent"]), character_owner: f.thing(["this.CharacterOwner"]), movement_mode: f.number(["this.MovementMode"]).to_u8(), upper_impact_normal_scale: f.f32(["this.UpperImpactNormalScale"]) }
+            let arg0 = FVector { x: f.f32(["arg0.X"]), y: f.f32(["arg0.Y"]), z: f.f32(["arg0.Z"]) }
+            let arg1 = f.f32(["arg1"])
+            let arg2 = FVector { x: f.f32(["arg2.X"]), y: f.f32(["arg2.Y"]), z: f.f32(["arg2.Z"]) }
+            let arg3 = FHitResult { location_x: f.f32(["arg3.Location.X"]), location_y: f.f32(["arg3.Location.Y"]), normal_z: f.f32(["arg3.Normal.Z"]), impact_point_x: f.f32(["arg3.ImpactPoint.X"]), impact_point_y: f.f32(["arg3.ImpactPoint.Y"]), impact_point_z: f.f32(["arg3.ImpactPoint.Z"]), impact_normal_z: f.f32(["arg3.ImpactNormal.Z"]) }
+            let program = ArkProgram {}
+            let this_character_owner_capsule_component_object = UCapsuleComponent { component_to_world_scale3_d_x: f.f32(["this.CharacterOwner.CapsuleComponent.Object.ComponentToWorld.Scale3D.X"]), component_to_world_scale3_d_y: f.f32(["this.CharacterOwner.CapsuleComponent.Object.ComponentToWorld.Scale3D.Y"]), component_to_world_scale3_d_z: f.f32(["this.CharacterOwner.CapsuleComponent.Object.ComponentToWorld.Scale3D.Z"]), capsule_half_height: f.f32(["this.CharacterOwner.CapsuleComponent.Object.CapsuleHalfHeight"]), capsule_radius: f.f32(["this.CharacterOwner.CapsuleComponent.Object.CapsuleRadius"]) }
+            let this_updated_component = UPrimitiveComponent { component_to_world_translation_z: f.f32(["this.UpdatedComponent.ComponentToWorld.Translation.Z"]) }
+            let given = UCharacterMovementComponent.compute_slide_vector(this, arg0, arg1, arg2, arg3, program, this_character_owner_capsule_component_object, this_updated_component, mut f.heard)
+            f.give("(Vector X=${f.heard.f32(given.x)},Y=${f.heard.f32(given.y)},Z=${f.heard.f32(given.z)})")
+        }
         "UCharacterMovementComponent::ContextMoveReset" => {
             let this = UCharacterMovementComponent { last_time_stamp: f.f32(["this.LastTimeStamp"]), last_move_at_time: f.f64(["this.LastMoveAtTime"]) }
             UCharacterMovementComponent.context_move_reset(mut this)
@@ -100,6 +112,13 @@ priv fn movement_tied_1(function: str, mut f: Frame) -> bool {
         "UCharacterMovementComponent::GetPerchRadiusThreshold" => {
             let this = UCharacterMovementComponent { perch_radius_threshold: f.f32(["this.PerchRadiusThreshold"]) }
             let given = UCharacterMovementComponent.get_perch_radius_threshold(this)
+            f.give(f.heard.f32(given))
+        }
+        "UCharacterMovementComponent::GetValidPerchRadius" => {
+            let this = UCharacterMovementComponent { character_owner: f.thing(["this.CharacterOwner"]), perch_radius_threshold: f.f32(["this.PerchRadiusThreshold"]) }
+            let program = ArkProgram {}
+            let this_character_owner_capsule_component_object = UCapsuleComponent { component_to_world_scale3_d_x: f.f32(["this.CharacterOwner.CapsuleComponent.Object.ComponentToWorld.Scale3D.X"]), component_to_world_scale3_d_y: f.f32(["this.CharacterOwner.CapsuleComponent.Object.ComponentToWorld.Scale3D.Y"]), component_to_world_scale3_d_z: f.f32(["this.CharacterOwner.CapsuleComponent.Object.ComponentToWorld.Scale3D.Z"]), capsule_radius: f.f32(["this.CharacterOwner.CapsuleComponent.Object.CapsuleRadius"]) }
+            let given = UCharacterMovementComponent.get_valid_perch_radius(this, program, this_character_owner_capsule_component_object)
             f.give(f.heard.f32(given))
         }
         "UCharacterMovementComponent::HandleSlopeBoosting" => {
@@ -235,6 +254,15 @@ priv fn movement_tied_1(function: str, mut f: Frame) -> bool {
             let this_character_owner = ACharacter { extra_max_acceleration_modifier: f.f32(["this.CharacterOwner.ExtraMaxAccelerationModifier"]) }
             let given = UCharacterMovementComponent.scale_input_acceleration(this, arg0, this_character_owner, mut f.heard)
             f.give("(Vector X=${f.heard.f32(given.x)},Y=${f.heard.f32(given.y)},Z=${f.heard.f32(given.z)})")
+        }
+        "UCharacterMovementComponent::ShouldComputePerchResult" => {
+            let this = UCharacterMovementComponent { character_owner: f.thing(["this.CharacterOwner"]), perch_radius_threshold: f.f32(["this.PerchRadiusThreshold"]) }
+            let arg0 = FHitResult { b_blocking_hit: f.bool(["arg0.bBlockingHit"]), b_start_penetrating: f.bool(["arg0.bStartPenetrating"]), location_x: f.f32(["arg0.Location.X"]), location_y: f.f32(["arg0.Location.Y"]), impact_point_x: f.f32(["arg0.ImpactPoint.X"]), impact_point_y: f.f32(["arg0.ImpactPoint.Y"]) }
+            let arg1 = f.bool(["arg1"])
+            let program = ArkProgram {}
+            let this_character_owner_capsule_component_object = UCapsuleComponent { component_to_world_scale3_d_x: f.f32(["this.CharacterOwner.CapsuleComponent.Object.ComponentToWorld.Scale3D.X"]), component_to_world_scale3_d_y: f.f32(["this.CharacterOwner.CapsuleComponent.Object.ComponentToWorld.Scale3D.Y"]), component_to_world_scale3_d_z: f.f32(["this.CharacterOwner.CapsuleComponent.Object.ComponentToWorld.Scale3D.Z"]), capsule_radius: f.f32(["this.CharacterOwner.CapsuleComponent.Object.CapsuleRadius"]) }
+            let given = UCharacterMovementComponent.should_compute_perch_result(this, arg0, arg1, program, this_character_owner_capsule_component_object, mut f.heard)
+            f.give(if given { "T" } else { "F" })
         }
         "UCharacterMovementComponent::ShouldForceDedicatedTickEveryFrame" => {
             let this = UCharacterMovementComponent { b_dedicated_force_ticking_every_frame: f.bool(["this.bDedicatedForceTickingEveryFrame"]), character_owner: f.thing(["this.CharacterOwner"]) }
