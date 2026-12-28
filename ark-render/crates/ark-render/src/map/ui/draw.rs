@@ -939,7 +939,7 @@ impl MapUiState {
         // Dynamic toggleable Region & Landmark Labels (horizontal, crisp shadowed ARK typography,
         // drawn beneath interactive beds/players/waypoints so clickable pins stay unobstructed)
         if layers.show_regions {
-            let placed = regions::layout_fullmap_regions(
+            let mut placed = regions::layout_fullmap_regions(
                 &snap.map_name,
                 snap.gps,
                 vp.x,
@@ -950,6 +950,20 @@ impl MapUiState {
                 vp.center_v,
                 vp.zoom,
             );
+            let pins: Vec<[f32; 2]> = atlas
+                .landmarks
+                .iter()
+                .filter(|lm| match lm.kind {
+                    LandmarkKind::Obelisk => layers.obelisks,
+                    LandmarkKind::Cave => layers.caves,
+                })
+                .map(|lm| {
+                    let (wx, wy) = snap.gps.lat_lon_to_world(lm.lat, lm.lon);
+                    let [u, v] = snap.gps.world_to_uv(wx, wy);
+                    uv_to_fullmap_screen(u, v, vp)
+                })
+                .collect();
+            regions::clear_of_pins(&mut placed, &pins, 10.0);
             regions::draw_region_labels(ctx, &placed);
         }
 
@@ -1570,12 +1584,14 @@ impl MapUiState {
         let slot = h - 2.0;
         ctx.draw_nine_slice(x + 2.0, y + 1.0, slot, slot, 3.0, Color::rgba(1.0, 1.0, 1.0, 0.95), tex_ref(ArkUiTex::ItemNormalBox));
         let (ix, iy, side) = (x + 4.0, y + 3.0, slot - 4.0);
+        // ARK's silhouettes are dark art: they read on a lit tile.
+        ctx.fill_rect(ix, iy, side, side, palette::ARK_HIGHLIGHT.with_alpha(0.30));
         if row.share.is_none() {
             ctx.draw_ui_icon(ix, iy, side, side, palette::ARK_HEADER_TEXT, ArkUiTex::DinoPteroHead);
         } else {
             match species_icon::texture(row.path) {
                 // Still loading, or a species with no dossier entry.
-                TextureRef::ItemIcon { native_res: 0, .. } => ctx.draw_ui_icon(ix, iy, side, side, palette::ARK_MUTED_TEXT, ArkUiTex::DinoPteroHead),
+                TextureRef::ItemIcon { native_res: 0, .. } => ctx.draw_ui_icon(ix, iy, side, side, palette::ARK_HEADER_TEXT, ArkUiTex::DinoPteroHead),
                 icon => ctx.draw_textured_rect(ix, iy, side, side, 0.5, 0.5, 0.5, 0.5, 0.0, Color::rgba(1.0, 1.0, 1.0, 1.0), icon),
             }
         }
