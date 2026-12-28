@@ -154,8 +154,8 @@ test "an attack's scripts allow in our interpreter what they allow in ARK's" {
             // Long after the question before: a thief's script waits once it has stolen, and ARK's are all asked afresh.
             rt.host.world_time = 1000.0 + asked.to_f64() * 1000.0
             if rt.host.physics.is_none() { rt.host.set_physics_scene(blood_ark_bpvm.PhysicsScene.new()) }
-            // ARK rolled nothing but noughts for every question.
-            rt.host.take_dice([0u32; 20].to_vec())
+            // ARK rolled a nought for every question, which is what follows this state.
+            rt.host.rng = blood_ark_bpvm.DeterministicRng.new(0x61C8_8646_80B5_83EBu64)
             let ours = srv.script_attack_weight(mut rt, i, attack, j, answer_f32(q[2]), answer_f32(q[3])) > 0.0f32
             srv.creature_scripts.rt = .Some(move rt)
             let ark = answer_f32(cells[3]) != 0.0f32
