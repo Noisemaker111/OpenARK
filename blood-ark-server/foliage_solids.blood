@@ -167,8 +167,8 @@ struct Mover {
     half_height: f32
     /// Floors this flat are not met.
     walkable_floor_z: Option<f32>
-    /// A swing meets every tree and rock, a body only those that are walked on.
-    is_swing: bool
+    /// Survivor contact checks and swings see every tree and rock, including those outside the creature sweep.
+    all_instances: bool
 }
 
 /// The first solid `m` meets, if it comes before `found` and `t_max_in`.
@@ -193,7 +193,7 @@ fn PlacedSolids.meet(p: PlacedSolids, m: Mover, t_max_in: f32, found: Option<Phy
         let first = node.left_or_first.to_u64()
         for i in first..(first + node.count.to_u64()) {
             let number = p.order[i]
-            if p.solids[number.to_u64()].hidden || !(m.is_swing || p.solids[number.to_u64()].walked) { continue }
+            if p.solids[number.to_u64()].hidden || !(m.all_instances || p.solids[number.to_u64()].walked) { continue }
             best = p.meet_one(number, m, t_max, best)
             if best is .Some(h) { t_max = h.t }
         }
@@ -274,7 +274,7 @@ priv fn Vec3.times(a: Vec3, b: Vec3) -> Vec3 { Vec3.new(a.x * b.x, a.y * b.y, a.
 @budget(max_heap_allocs: 0)
 pub fn TriMeshBvh.raycast(bvh: TriMeshBvh, origin: Vec3, delta: Vec3, t_max_in: f32) -> Option<PhysHit> {
     let still = bvh.raycast_tris(origin, delta, t_max_in)
-    bvh.placed.meet(Mover { start: origin, delta, is_ray: true, radius: 0.0f32, half_height: 0.0f32, walkable_floor_z: .None, is_swing: false }, t_max_in, still)
+    bvh.placed.meet(Mover { start: origin, delta, is_ray: true, radius: 0.0f32, half_height: 0.0f32, walkable_floor_z: .None, all_instances: false }, t_max_in, still)
 }
 
 /// @derived ShooterGameServer.pdb UCharacterMovementComponent::MoveAlongFloor (0x024c7ed0), UPrimitiveComponent::MoveComponentImpl
@@ -284,7 +284,7 @@ fn TriMeshBvh.sweep_capsule_filtered(
     walkable_floor_z: Option<f32>,
 ) -> Option<PhysHit> {
     let still = bvh.sweep_tris(start, delta, radius, half_height, t_max_in, walkable_floor_z)
-    bvh.placed.meet(Mover { start, delta, is_ray: false, radius, half_height, walkable_floor_z, is_swing: false }, t_max_in, still)
+    bvh.placed.meet(Mover { start, delta, is_ray: false, radius, half_height, walkable_floor_z, all_instances: false }, t_max_in, still)
 }
 
 /// The first thing a swing from `start` along `delta` meets, the ground included. No `radius` is a look.
@@ -292,7 +292,7 @@ fn TriMeshBvh.sweep_capsule_filtered(
 fn CollisionWorld.meet_swing(w: CollisionWorld, start: Vec3, delta: Vec3, radius: f32) -> Option<PhysHit> {
     let look = radius == 0.0f32
     let still = if look { w.raycast(start, delta, 1.0f32) } else { w.sweep_sphere(start, delta, radius, 1.0f32) }
-    w.static_bvh.placed.meet(Mover { start, delta, is_ray: look, radius, half_height: 0.0f32, walkable_floor_z: .None, is_swing: true }, 1.0f32, still)
+    w.static_bvh.placed.meet(Mover { start, delta, is_ray: look, radius, half_height: 0.0f32, walkable_floor_z: .None, all_instances: true }, 1.0f32, still)
 }
 
 /// The tree or rock that was hit, by its number.
@@ -308,4 +308,38 @@ pub fn ArkServer.set_node_solid(mut srv: ArkServer, node: u64, solid: bool) {
         srv.collision.static_bvh.placed.solids[n.to_u64()].hidden = !solid
         srv.collision.static_bvh.placed.changed = srv.collision.static_bvh.placed.changed.wrapping_add(1u32)
     }
+}
+
+/// Check the whole capsule against the placed bodies, including those beyond
+/// the creature movement budget. The ground can change by a step on a slope.
+/// @derived ShooterGameServer.pdb UCharacterMovementComponent::MoveAlongFloor, StepUp, FindFloor
+fn CollisionWorld.on_instance(w: CollisionWorld, at: Vec3, delta: Vec3) -> bool {
+    let probe = Mover {
+        start: at, delta, radius: SURVIVOR_CAPSULE_RADIUS, half_height: SURVIVOR_CAPSULE_HALF_HEIGHT - SURVIVOR_CAPSULE_RADIUS,
+        is_ray: false, walkable_floor_z: .None, all_instances: true,
+    }
+    if w.static_bvh.placed.meet(probe, 1.0f32, .None).is_some() { return true }
+    probe.start.z += SURVIVOR_MAX_STEP_HEIGHT
+    probe.delta = Vec3.new(0.0f32, 0.0f32, -2.0f32 * SURVIVOR_MAX_STEP_HEIGHT)
+    w.static_bvh.placed.meet(probe, 1.0f32, .None).is_some()
+}
+
+test "a survivor meets a rock outside the creature sweep until the rock is harvested" {
+    let tris = Vec.new<WorldTri>()
+    tris.push(WorldTri.new(Vec3.new(-100.0f32, -100.0f32, 0.0f32), Vec3.new(100.0f32, -100.0f32, 0.0f32), Vec3.new(0.0f32, 100.0f32, 0.0f32), 0u32, 0u16))
+    let meshes = Vec.new<BvhBranch>()
+    meshes.push(build_branch(move tris, 4u64))
+    let solids = Vec.new<PlacedSolid>()
+    solids.push(PlacedSolid {
+        mesh: 0u32, hidden: false, walked: false, at: PhysTransform.identity(),
+        limits: FloorLimits { player: 0.0f32, creature: 0.0f32 },
+    })
+    let world = CollisionWorld.empty()
+    world.static_bvh.placed = PlacedSolids.build(move meshes, move solids, Vec.new<(u32, str)>())
+    let at = Vec3.new(0.0f32, 0.0f32, SURVIVOR_CAPSULE_HALF_HEIGHT + CHARACTER_FLOOR_DIST)
+    let step = Vec3.new(5.0f32, 0.0f32, 0.0f32)
+    assert world.on_instance(at, step)
+    assert !world.on_instance(Vec3.new(400.0f32, 0.0f32, at.z), step)
+    world.static_bvh.placed.solids[0].hidden = true
+    assert !world.on_instance(at, step)
 }

@@ -10,6 +10,8 @@ struct Told {
 }
 
 impl BtHost for Told {
+    fn push_instance(mut h: Told, tree: BehaviorTree, root: u64) {}
+    fn pop_instance(mut h: Told) {}
     fn condition(mut h: Told, tree: BehaviorTree, node: u64) -> bool { h.keys.contains(tree.nodes[node].name) }
     fn execute(mut h: Told, tree: BehaviorTree, node: u64) -> u8 {
         h.log.push(tree.nodes[node].name.clone())

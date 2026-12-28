@@ -83,8 +83,9 @@ before the first question. A class needing constructor arguments that the asker 
 A direct answer header owns a name. Seeing it called from a different subject
 does not replace its direct questions. The server uses its own list with the same command and server in
 place of client. Use --filter for part of a name. Use --listed to recheck the whole player list, including
-functions with earlier answers. Successful questions run twice with different contents in unused registers
-and the stack area around the call. The inputs, effects and path through the function must be identical.
+functions with earlier answers. Successful questions run twice with different contents in unused registers, arithmetic flags
+and the stack area around the call. Each emulator caches its two initial CPU contexts. Heap and global
+writes are still tracked and rolled back separately on every call. The inputs, effects and path through the function must be identical.
 A difference means the frame was incomplete. It cannot be published. Add --program to search beyond the list and to include functions
 already covered by other sheets. Where several functions share an address, the receiver's type, base classes and embedded fields can
 identify the callee. A remaining ambiguity, an assertion in the game, a missing type or a value the emulator
@@ -148,10 +149,21 @@ each object's starting fields and clocks, and checks each for writes after dispa
 flag to keep defaults out of the level. An unspecified world field fails the emulator input. This covers the
 standalone case with no streaming levels, network driver, active save load or package write. It does not exercise a loaded map.
 
+ARK also constructs the engine, game mode, user settings and timer manager. Its own world-context
+creation and assignment routines connect the engine to this world and game instance. On the client,
+a constructed viewport client points to that same world. The server has no viewport. The comparer tracks
+the fields on each object separately. This supplies no renderer, graphics card or operating-system replies.
+
 Heap calls go through the emulator's existing allocator. The PDB's FMalloc method declarations must agree
 with the live receiver and table slot before the asker records the arguments. An unsupported alignment
 or unknown allocation stops the input. If the call grows an array field, its contents, capacity and storage
 identity are read while the allocation is still live and compared with the field after rollback.
+
+When a Blood native forwards a reference, use host.native_arg_ref(args, source, slot) or
+host.native_field_ref(id, field, offset, slot) while preparing the next call. Both return the actual value.
+The source index and destination slot start at zero and exclude the receiver. The offset comes from the
+field's PDB layout. The watcher carries the source through nested calls and checks the value at dispatch.
+Equal copies alone never establish an alias. A changed value or a missing source invalidates the trace.
 
 A void pointer can still have a fixed range of bytes. In a straight-line leaf the asker follows its argument
 register through copies and stack slots. If the function addresses one contiguous range at constant offsets,

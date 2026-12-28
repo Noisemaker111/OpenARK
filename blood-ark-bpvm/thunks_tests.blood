@@ -792,6 +792,21 @@ test "a weapon says whether it can reload, and an item whether it may be dropped
     assert kept == .Some(.Bool(false))
 }
 
+test "a script reads an item's name with its kind of recipe in front" {
+    let host = ArkNativeHost.new()
+    let item = host.memory.spawn_object("Rifle", "PrimalItem")
+    host.keep(item, "DescriptiveNameBase", .Str("Tek Rifle"))
+    let (plain, _) = call_thunk(mut host, .Some(item), .Some("PrimalItem"), "GetItemShortName", [])?
+    assert plain == .Some(.Str("Tek Rifle"))
+    host.keep(item, "bIsBlueprint", .Bool(true))
+    let (drawing, _) = call_thunk(mut host, .Some(item), .Some("PrimalItem"), "GetItemShortName", [])?
+    assert drawing == .Some(.Str("Blueprint: Tek Rifle"))
+    host.keep(item, "bIsEngram", .Bool(true))
+    host.keep(item, "bTekItem", .Bool(true))
+    let (learnt, _) = call_thunk(mut host, .Some(item), .Some("PrimalItem"), "GetItemShortName", [])?
+    assert learnt == .Some(.Str("Tekgram: Tek Rifle"))
+}
+
 test "taking a change off a survivor ends it and what it said, and leaves the others" {
     let host = ArkNativeHost.new()
     let health = host.memory.spawn_object("Health", "PrimalCharacterStatusComponent")
@@ -933,4 +948,47 @@ test "health does not come back to one knocked out, and a blow grows with what i
     host.keep(status, "CurrentStatusStates", .Array(move states))
     let (out_cold, _) = call_thunk(mut host, .Some(status), .Some("PrimalCharacterStatusComponent"), "GetStatusValueRecoveryRate", [.Byte(0u8)])?
     assert out_cold == .Some(.Float(0.0f32))
+}
+
+test "a shot spends its rounds, and a throw is followed as far as it goes" {
+    let host = ArkNativeHost.new()
+    let gun = host.memory.spawn_object("Gun", "ShooterWeapon")
+    let item = host.memory.spawn_object("GunItem", "PrimalItem")
+    host.keep(gun, "CurrentAmmoInClip", .Int(5i32))
+    host.keep(gun, "AssociatedPrimalItem", .Object(.Some(item)))
+    for (asked, left) in [(0i32, 4i32), (3i32, 1i32), (3i32, 0i32)] {
+        let _ = call_thunk(mut host, .Some(gun), .Some("ShooterWeapon"), "UseAmmo", [.Int(asked)])?
+        assert host.held(gun, "CurrentAmmoInClip").as_i32() == left
+        assert host.held(item, "WeaponClipAmmo").as_i32() == left
+    }
+
+    // Well clear of everything, then with somebody in the way.
+    let from = Vec3.new(10000.0f32, 0.0f32, 0.0f32)
+    for (blocked, x, at) in [(false, 10250.0f32, 0.25f32), (true, 10150.0f32, 0.15f32)] {
+        if blocked { let _ = host.spawn_actor_at("ShooterCharacter", Vec3.new(10150.0f32, 0.0f32, 0.0f32), .None) }
+        let arc: Vec<StructFieldEntry> = [StructFieldEntry { name: "StartLocation", val: .Vector(from) }, StructFieldEntry { name: "StartDirection", val: .Vector(Vec3.new(1.0f32, 0.0f32, 0.0f32)) },
+            StructFieldEntry { name: "LaunchSpeed", val: .Float(1000.0f32) }, StructFieldEntry { name: "WorldRotation", val: .Rotator(Rotator.zero()) }, StructFieldEntry { name: "OverrideGravityZ", val: .Float(-0.0001f32) }]
+        let (struck, out) = call_thunk(mut host, .None, .Some("VictoryCore"), "TraceProjectileArc", [.Object(.Some(host.singleton_world)), .Struct { type_name: "ProjectileArc", fields: move arc }, .None, .Vector(Vec3.zero()), .Float(0.0f32), .Vector(Vec3.zero()),
+            .Float(250.0f32), .Array([]), .Float(0.1f32), .Byte(0u8), .Bool(false), .Bool(false), .Float(0.0f32)])?
+        assert struck == .Some(.Bool(blocked))
+        assert std.f32.abs(out[3].as_vector().x - x) < 60.0f32
+        if !blocked { assert std.f32.abs(out[4].as_f32() - at) < 0.0001f32 }
+    }
+}
+
+test "FindService looks only in the active tree and takes its first matching service" {
+    let host = ArkNativeHost.new()
+    let controller = host.memory.spawn_object("controller", "Dino_AIController_BP_C")
+    let first = host.memory.spawn_object("First_2", "Look_C")
+    let second = host.memory.spawn_object("Second_3", "Check_C")
+    let nested = host.memory.spawn_object("Inner_4", "Seek@-Game-Other-Seek_C")
+    let _ = host.memory.try_set_property(first, "NodeName", .Str("Watch"))
+    let _ = host.memory.try_set_property(second, "NodeName", .Str("watch"))
+    let _ = host.memory.try_set_property(nested, "NodeName", .Str(""))
+    host.bt_services.insert(controller.id, [[first, second]])
+    assert host.tree_node_named(.Some(controller), [.Str("WATCH")]) == .Some(first)
+    host.bt_services.insert(controller.id, [[first, second], [nested]])
+    assert host.tree_node_named(.Some(controller), [.Str("WATCH")]).is_none()
+    assert host.tree_node_named(.Some(controller), [.Str("seek_C")]) == .Some(nested)
+    assert host.tree_node_named(.Some(controller), [.Str("Inner_4")]).is_none()
 }

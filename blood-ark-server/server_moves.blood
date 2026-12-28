@@ -5,10 +5,43 @@ namespace blood_ark_server
 /// @derived ShooterGameServer.pdb AGameNetworkManager::AGameNetworkManager MAXPOSITIONERRORSQUARED = 9.0, UCharacterMovementComponent::ServerMoveHandleClientError (0x024d9e20)
 const MAX_POSITION_ERROR_SQ: f32 = 9.0f32
 
+/// ARK limits the horizontal distance of a combined move and raycasts between
+/// the two centres. Keep those bounds on contact moves even on a slow tick.
+/// @derived ShooterGameServer.pdb UCharacterMovementComponent::ExecuteStoredMoves +0x194, +0x399..+0x483
+const COMBINED_SPEED_FACTOR: f32 = 1.2f32
+
+/// @derived ShooterGameServer.pdb UCharacterMovementComponent::UpdateFromCompressedFlags, PhysWalking
+fn ArkServer.standing_walk(srv: ArkServer, pi: u64, ai: u64, mv: ServerMoveArgs) -> bool {
+    srv.actors.mode[ai] == MODE_WALKING && mv.client_movement_mode == MODE_WALKING &&
+        !srv.peers[pi].blood_compat && srv.map_boot.is_some() && srv.environment.stamina.walk_speed > 0.0f32 &&
+        !srv.climbs.contains(ai) && (mv.compressed_move_flags & 0x23u8) == 0u8
+}
+
+/// On clear ground integrate from acceleration. At a tree or rock keep the
+/// complete packet for the position and collision resolver. A timestamp in
+/// the middle does not carry a position where the body met the obstacle.
+/// @derived ShooterGameServer.pdb UCharacterMovementComponent::MoveAutonomous, PhysWalking
+fn ArkServer.predicts_walk(srv: ArkServer, pi: u64, ai: u64, mv: ServerMoveArgs, dt: f32) -> bool {
+    if !srv.standing_walk(pi, ai, mv) { return false }
+    let at = Vec3.new(srv.actors.px[ai], srv.actors.py[ai], srv.actors.pz[ai])
+    let diff = mv.client_loc.sub(at)
+    let rules = srv.environment.stamina
+    let running = srv.peers[pi].wants_to_run && srv.survivor_body(ai).can_run()
+    let base = if running { rules.walk_speed * rules.running_modifier } else { rules.walk_speed }
+    let speed = base * srv.survivor_speed_modifier(ai)
+    let cap = speed * dt * COMBINED_SPEED_FACTOR
+    if diff.x * diff.x + diff.y * diff.y > cap * cap || f32_abs(diff.z) > SURVIVOR_MAX_STEP_HEIGHT { return true }
+    let probe = if mv.in_accel.len_sq() > 0.0f32 { mv.in_accel.scale(cap / mv.in_accel.len()) } else { diff }
+    if !srv.collision.on_instance(at, probe) { return true }
+    let foot = mv.client_loc.z - SURVIVOR_CAPSULE_HALF_HEIGHT - CHARACTER_FLOOR_DIST
+    let floor = srv.collision.ground_z_at(mv.client_loc.x, mv.client_loc.y, foot, srv.actors.floor_z[ai])
+    f32_abs(foot - floor) > SURVIVOR_MAX_STEP_HEIGHT || srv.collision.meet_swing(at, diff, 0.0f32).is_some()
+}
+
 /// Processes an incoming Client -> Server `ServerMove` RPC with authoritative collision &
 /// ground-snap (or mounted dino speed/stamina/jump/fly physics when riding!), replying with
 /// `ClientAdjustPosition` or `ClientAckGoodMove`.
-fn ArkServer.handle_server_move(mut srv: ArkServer, pi: u64, mv: ServerMoveArgs, dt: f32) needs { std.sys.Fs } {
+fn ArkServer.handle_server_move(mut srv: ArkServer, pi: u64, mv: ServerMoveArgs, dt: f32, has_prediction: bool) needs { std.sys.Fs } {
     let .Some(ai) = srv.peers[pi].player_actor_idx else { return }
     // A seated gunner stays on the turret.
     if srv.seat_of(pi) is .Some(_) { return }
@@ -108,10 +141,9 @@ fn ArkServer.handle_server_move(mut srv: ArkServer, pi: u64, mv: ServerMoveArgs,
         // grounded motion from the authoritative position, then check its prediction.
         // @derived ShooterGameServer.pdb UCharacterMovementComponent::ServerMove_Implementation + 0x3f7
         let rules = srv.environment.stamina
-        let walking = !teleport_landed && stood && mv.client_movement_mode == MODE_WALKING &&
-            !srv.peers[pi].blood_compat && srv.map_boot.is_some() && rules.walk_speed > 0.0f32 &&
-            !srv.climbs.contains(ai) && (mv.compressed_move_flags & 0x21u8) == 0u8 && !is_crouching
+        let walking = !teleport_landed && (!has_prediction || srv.predicts_walk(pi, ai, mv, dt))
         let req = mv.client_loc
+        let walk_speed = 0.0f32
         if walking {
             if dt < MIN_TICK_TIME || !std.f32.is_finite(dt) { return }
             let runs = is_sprinting && srv.survivor_body(ai).can_run()
@@ -120,7 +152,8 @@ fn ArkServer.handle_server_move(mut srv: ArkServer, pi: u64, mv: ServerMoveArgs,
             if accel.len_sq() > MAX_ACCELERATION * MAX_ACCELERATION {
                 accel = accel.scale(MAX_ACCELERATION / accel.len())
             }
-            let (vx, vy) = walking_velocity(srv.actors.vx[ai], srv.actors.vy[ai], accel.x, accel.y, speed * srv.survivor_speed_modifier(ai), dt)
+            walk_speed = speed * srv.survivor_speed_modifier(ai)
+            let (vx, vy) = walking_velocity(srv.actors.vx[ai], srv.actors.vy[ai], accel.x, accel.y, walk_speed, dt)
             req = Vec3.new(from.x + vx * dt, from.y + vy * dt, from.z)
         }
         // Clamp step length to reasonable single-frame displacement (max 300 cm/frame; allow falling/landing drops after arena teleport)
@@ -156,9 +189,15 @@ fn ArkServer.handle_server_move(mut srv: ArkServer, pi: u64, mv: ServerMoveArgs,
             srv.actors.floor_z[ai] = gz
             moved = auth_c
             if walking && swim_wz.is_none() {
-                let standing_z = gz + stance_half_height + CHARACTER_FLOOR_DIST
-                if f32_abs(standing_z - from.z) <= SURVIVOR_MAX_STEP_HEIGHT {
-                    moved = Vec3.new(auth_c.x, auth_c.y, standing_z)
+                // The round end touches a slope to the side of its centre.
+                // A vertical ray alone puts the survivor inside a hillside.
+                let shape = CharacterCollisionShape {
+                    radius: SURVIVOR_CAPSULE_RADIUS, half_height: stance_half_height, step_height: SURVIVOR_MAX_STEP_HEIGHT,
+                    floor_z: SURVIVOR_WALKABLE_FLOOR_Z, tamed_floor_z: SURVIVOR_WALKABLE_FLOOR_Z,
+                }
+                if srv.collision.body_floor(auth_c, shape, shape.floor_z) is .Some(floor) {
+                    moved.z = settled_height(auth_c.z, floor.gap, floor.from_line)
+                    srv.actors.floor_z[ai] = auth_c.z - floor.gap - stance_half_height
                 }
             }
             adjusted = adj
@@ -208,13 +247,26 @@ fn ArkServer.handle_server_move(mut srv: ArkServer, pi: u64, mv: ServerMoveArgs,
             }
             srv.actors.mode[ai] = if mv.client_movement_mode == MODE_NONE { MODE_WALKING } else if mv.client_movement_mode >= MODE_CLIMBING { MODE_FALLING } else { mv.client_movement_mode }
         }
+        // Against a placed piece two valid slide tangents can differ by
+        // rounding. Sweep the predicted tangent too, within the same error
+        // bound. Never take the client's height or cross the blocking face.
+        if walking && has_prediction && adjusted && swimming_wz.is_none() &&
+            moved.sub(mv.client_loc).len_sq() <= MAX_POSITION_ERROR_SQ {
+            let diff = mv.client_loc.sub(from)
+            let cap = walk_speed * dt * COMBINED_SPEED_FACTOR
+            if diff.x * diff.x + diff.y * diff.y <= cap * cap && srv.collision.raycast(from, diff, 1.0f32).is_none() {
+                let (slide, _) = srv.structures.sweep_walls(from, mv.client_loc, stance_half_height)
+                moved.x = slide.x
+                moved.y = slide.y
+            }
+        }
         let (rp, blk) = (moved, adjusted)
         auth_pos = rp
         blocked = blk
         if auth_pos.sub(from).len_sq() > 250_000.0f32 { srv.clear_fall(ai) }
         if srv.track_fall(ai, auth_pos.z, srv.actors.mode[ai]) { srv.announce_landing(pi, ai) }
         // PhysWalking measures travel after collision and keeps walking velocity horizontal.
-        if walking {
+        if !teleport_landed && stood && srv.standing_walk(pi, ai, mv) && dt >= MIN_TICK_TIME {
             auth_vel = Vec3.new(auth_pos.x - from.x, auth_pos.y - from.y, 0.0f32).scale(1.0f32 / dt)
         } else {
             auth_vel = auth_pos.sub(from).scale(30.0f32)
@@ -231,6 +283,7 @@ fn ArkServer.handle_server_move(mut srv: ArkServer, pi: u64, mv: ServerMoveArgs,
         srv.actors.flags[ai] = eff_flags
     }
 
+    if !has_prediction { return }
     srv.peers[pi].server_moves_handled += 1u64
     srv.total_server_moves += 1u64
 

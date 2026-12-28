@@ -41,7 +41,42 @@ fn ArkServer.take_client_move(mut srv: ArkServer, pi: u64, body: u64, call: str,
     let previous = srv.peers[pi].view.move_clock
     if !srv.peers[pi].view.move_clock.accepts(body, mv.timestamp) { return }
     if call.starts_with("ServerMoveOld") { return }
-    srv.handle_server_move(pi, mv, previous.seconds(body, mv.timestamp))
+    srv.handle_server_move(pi, mv, previous.seconds(body, mv.timestamp), true)
+}
+
+/// A dual move carries two sets of input. Its first location is the engine's
+/// "no correction" marker. Only the second move comes with a prediction.
+/// @derived ShooterGameServer.pdb UCharacterMovementComponent::ServerMoveDual_Implementation +0xa2 and +0x125
+fn pending_walk(call: str, args: Vec<RepPropValue>, last: ServerMoveArgs) -> Option<ServerMoveArgs> {
+    if call != "ServerMoveDual" && call != "ServerMoveDualWithRotation" { return .None }
+    if args.len() < 4u64 { return .None }
+    let .Float { v: stamp } = args[0] else { return .None }
+    let .Vector { v: accel } = args[1] else { return .None }
+    let .Byte { v: flags } = args[2] else { return .None }
+    let .UInt32 { v: view } = args[3] else { return .None }
+    let first = last
+    first.timestamp = stamp
+    first.in_accel = accel
+    first.compressed_move_flags = flags
+    first.view = view
+    .Some(first)
+}
+
+/// Apply the unsent position only where the server can compute it from input.
+/// @derived ShooterGameServer.pdb UCharacterMovementComponent::ServerMoveHandleClientError +0x56
+fn ArkServer.take_survivor_moves(mut srv: ArkServer, pi: u64, ai: u64, rpc: DecodedRpc, last: ServerMoveArgs) needs { std.sys.Fs } {
+    let previous = srv.peers[pi].view.move_clock
+    if pending_walk(rpc.function_name, rpc.args, last) is .Some(first) &&
+        (first.compressed_move_flags & 0x23u8) == 0u8 && srv.gameplay.mounted_dino_idx[ai] < 0i32 &&
+        srv.predicts_walk(pi, ai, last, previous.seconds(ai, last.timestamp)) &&
+        !srv.peers[pi].view.teleport_resync && srv.peers[pi].view.resync_moves == 0u32 {
+        let clock = previous
+        if clock.accepts(ai, first.timestamp) && clock.accepts(ai, last.timestamp) {
+            let _ = srv.peers[pi].view.move_clock.accepts(ai, first.timestamp)
+            srv.handle_server_move(pi, first, previous.seconds(ai, first.timestamp), false)
+        }
+    }
+    srv.take_client_move(pi, ai, rpc.function_name, last)
 }
 
 /// Where the player faces, in degrees: the upper half of the packed view.

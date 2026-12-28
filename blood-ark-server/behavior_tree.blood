@@ -89,6 +89,8 @@ pub enum BtNotice {
 }
 
 pub trait BtHost {
+    fn push_instance(mut h: Self, tree: BehaviorTree, root: u64)
+    fn pop_instance(mut h: Self)
     fn condition(mut h: Self, tree: BehaviorTree, node: u64) -> bool
     fn execute(mut h: Self, tree: BehaviorTree, node: u64) -> u8
     fn tick_task(mut h: Self, tree: BehaviorTree, node: u64, dt: f32) -> u8
@@ -213,6 +215,10 @@ fn BtRun.remember<H: BtHost>(mut run: BtRun, tree: BehaviorTree, mut host: H, no
 }
 
 fn BtRun.enter_composite<H: BtHost>(mut run: BtRun, tree: BehaviorTree, mut host: H, node: u64) {
+    if node == tree.root { host.push_instance(tree, node) }
+    else if tree.nodes[node].kind == .Subtree && !tree.nodes[node].children.is_empty() {
+        host.push_instance(tree, tree.nodes[node].children[0].node)
+    }
     let first = bt_next_child(tree.nodes[node].kind, tree.nodes[node].children.len(), .None, BT_RUNNING) ?? return
     run.path.push(BtStep { composite: node, child: first, entered: false, since: 0.0f32, loops: 0u32, again: false, main: MAIN_NONE })
     for k in 0..tree.nodes[node].services.len() {
@@ -232,6 +238,8 @@ fn BtRun.leave_composite<H: BtHost>(mut run: BtRun, tree: BehaviorTree, mut host
         let _ = run.due.remove(s)
         host.tell(tree, s, .Deactivate)
     }
+    let here = tree.nodes[step.composite]
+    if step.composite == tree.root || here.kind == .Subtree && !here.children.is_empty() { host.pop_instance() }
 }
 
 fn BtRun.stop_task<H: BtHost>(mut run: BtRun, tree: BehaviorTree, mut host: H, task: u64) {

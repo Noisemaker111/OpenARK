@@ -111,10 +111,18 @@ Every item is let go of (family `item_dropped`): whether it lands or is gone, as
 mesh it falls with at what size, and how long it lies, with the owner's setting at one and at two. Not asked: how it tumbles, a map that
 gives an item another actor, and what a death or a broken container drops.
 
+What a kind of damage leaves on whom it hits (family `blows`) is asked of the part of `APrimalCharacter::TakeDamage` that decides it:
+the buff it gives and what it goes on doing, on a survivor, a wild creature and a tamed one. The 13 whose own script picks the buff are
+not asked, and stay open.
+
 Every item is used on what its class names and on a stone (family `item_used_onto`): whether one is spent, whose colours
 show, whether the weapon's rounds come out, what it is loaded with from then on, and whether the old attachment comes back.
 And every item is loaded out of a save (family `item_kept`), old, new, a blueprint, on the hotbar and worn, to see which ones
 ARK throws away. Not asked: official servers, an event that brings items back, and custom recipes.
+
+What an item is called (family `item_says`: three of one, a fine one, its blueprint, its engram and a coloured one, by the long
+and the short name), whether it may be used where it lies, and whom taking an egg angers are asked for every item too. Not
+asked: a name with what the weapon is loaded with in it, and whether an item is broken.
 
 Harvesting (`FAttachedInstancedHarvestingElement::ReceiveComponentDamage`, family `harvest`) is asked for what is given, how
 much, at what quality and for how much experience, and what is left of the node, when each component is hit by a fist, a

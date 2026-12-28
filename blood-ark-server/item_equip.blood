@@ -103,15 +103,39 @@ fn ArkServer.wear_while_worn(mut srv: ArkServer, owner: u64) needs { std.sys.Fs 
     for i in 0..due.len() { let _ = srv.wear_item(owner, due[i].0, due[i].1) }
 }
 
+/// Whom taking an egg angers: every wild creature within `reach` that carries one of the names it calls out.
+struct EggAlarm {
+    reach: f32
+    amount: f32
+    lasts: f32
+}
+
+/// The alarm of taking one of class `s` that was laid `away` from here, or was not laid at all.
+/// @derived ShooterGameServer.pdb UPrimalItem::PickupAlertDinos (0x0081def0) bPickupEggForceAggro, OriginalItemDropLocation, EggMaximumDistanceFromOriginalDropToAlertDinos, EggAlertDinosAggroRadius
+fn egg_alarm(s: ClassSettings, away: Option<f32>) -> Option<EggAlarm> {
+    if !s.on("bPickupEggForceAggro") {
+        let far = away?
+        if far > s.number("EggMaximumDistanceFromOriginalDropToAlertDinos") { return .None }
+    }
+    .Some(EggAlarm { reach: s.number("EggAlertDinosAggroRadius"), amount: s.number("EggAlertDinosAggroAmount"), lasts: s.number("EggAlertDinosForcedAggroTime") })
+}
+
+/// Whether a creature of this name comes when the egg calls.
+/// @derived ShooterGameServer.pdb UPrimalItem::PickupAlertDinos (0x0081def0) EggAlertDinosAggroTags, APrimalCharacter::CustomTag
+fn egg_calls(s: ClassSettings, tag: str) -> bool {
+    let tags = s.list("EggAlertDinosAggroTags")
+    for t in 0..tags.len() { if ascii_lower_str(tags[t].as_text()) == ascii_lower_str(tag) { return true } }
+    false
+}
+
 /// The parents of an egg just taken off the ground at `from` turn on who took it.
-/// @derived ShooterGameServer.pdb UPrimalItem::PickupAlertDinos (0x0081def0), APrimalDinoCharacter::SetForcedAggro (0x005ed960)
+/// @derived ShooterGameServer.pdb UPrimalItem::AddedToInventory (0x007e9e30) bPickupEggAlertsDinos, UPrimalItem::PickupAlertDinos (0x0081def0), APrimalDinoCharacter::SetForcedAggro (0x005ed960)
 fn ArkServer.alert_egg_parents(mut srv: ArkServer, ai: u64, kind: u16, from: Vec3, laid: bool) needs { std.sys.Fs } {
     let s = srv.item_settings(kind)
-    if !s.on("bPickupEggAlertsDinos") || !laid && !s.on("bPickupEggForceAggro") { return }
+    if !s.on("bPickupEggAlertsDinos") { return }
     let here = Vec3.new(srv.actors.px[ai], srv.actors.py[ai], srv.actors.pz[ai])
-    if std.f32.sqrt(here.sub(from).len_sq()) > s.number("EggMaximumDistanceFromOriginalDropToAlertDinos") { return }
-    let reach = s.number("EggAlertDinosAggroRadius")
-    let tags = s.list("EggAlertDinosAggroTags")
+    let .Some(alarm) = egg_alarm(s, if laid { .Some(std.f32.sqrt(here.sub(from).len_sq())) } else { .None }) else { return }
+    let reach = alarm.reach
     for i in 0..srv.gameplay.is_dead.len() {
         // Only the wild mind; a tame's team is past every wild one.
         if srv.actors.kind[i] == KIND_PLAYER || srv.gameplay.is_tamed[i] != 0u8 || srv.gameplay.is_dead[i] != 0u8 { continue }
@@ -119,10 +143,9 @@ fn ArkServer.alert_egg_parents(mut srv: ArkServer, ai: u64, kind: u16, from: Vec
         let .Some(asset) = srv.dino_asset(srv.gameplay.species_id[i]) else { continue }
         let c = srv.class_book.find(srv.dino_registry.roots, asset.bp_package)
         let tag = srv.class_book.classes[c].text("CustomTag")
-        let minds = for t in 0..tags.len() { if ascii_lower_str(tags[t].as_text()) == ascii_lower_str(tag) { break true } } else { false }
-        if !minds { continue }
+        if !egg_calls(s, tag) { continue }
         let list = srv.gameplay.aggro[i]
-        list.add_for(ai.to_i32(), s.number("EggAlertDinosAggroAmount"), s.number("EggAlertDinosForcedAggroTime"))
+        list.add_for(ai.to_i32(), alarm.amount, alarm.lasts)
         srv.gameplay.aggro[i] = list
     }
 }

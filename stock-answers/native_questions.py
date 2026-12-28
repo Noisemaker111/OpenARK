@@ -102,6 +102,7 @@ class Ask:
         self.active = False
         self.defaults = {}
         self.places = {}
+        self.scratch_states = {}
         self.samples = Samples(skeleton)
         self.payloads = None
         self.shaders = None
@@ -125,8 +126,9 @@ class Ask:
         self.level = None
         if self.registry:
             from native_level import Level
+            self.budget = 500000
             self.level = Level(self.a)
-            self.defaults.update(UWorld=self.level.world, ULevel=self.level.level)
+            self.defaults.update({kind: p for p, (_, kind) in self.level.objects.items()})
 
     def block(self, uc, address, length, _):
         self.budget -= 1
@@ -287,6 +289,8 @@ class Ask:
         if HEAP <= v < HEAP + HEAP_SIZE:
             for start, n, kind, note in reversed(self.a.objects):
                 if start <= v < start+n:
+                    if self.level and start in self.level.objects and start not in self.labels:
+                        return f"@{self.level.objects[start][0]}+{v-start};"
                     return "@" + self.labels.setdefault(start, "object" + str(len(self.labels))) + (f"+{v-start}" if v != start else "") + ";"
         raise Unanswered(f"pointer outside arguments ({t})")
 
@@ -433,6 +437,15 @@ class Ask:
         return first
 
     def scratch(self, byte):
+        # A CPU context holds registers only. Never restore the heap, image,
+        # hooks or arguments from a different question or a different emulator.
+        if byte not in self.scratch_states:
+            self.scratch_states[byte] = self.scratch_image(byte)
+        registers, stack = self.scratch_states[byte]
+        self.a.uc.context_restore(registers)
+        self.a.uc.mem_write(image.STACK + image.STACK_SIZE - 0x20000, stack)
+
+    def scratch_image(self, byte):
         # Set only before entering from the top level. The x64 call path then
         # writes all live arguments, the return address and the stack pointer.
         uc, x = self.a.uc, image.X
@@ -443,7 +456,11 @@ class Ask:
             uc.reg_write(reg, byte * 0x0101010101010101)
         for reg in XMM:
             uc.reg_write(reg, byte * 0x01010101010101010101010101010101)
-        uc.mem_write(image.STACK + image.STACK_SIZE - 0x20000, bytes([byte]) * 0x10400)
+        # Vary the arithmetic flags as well, keeping the ABI direction flag clear.
+        arithmetic = 0x8d5  # OF, SF, ZF, AF, PF, CF
+        flags = uc.reg_read(x.UC_X86_REG_EFLAGS) & ~arithmetic
+        uc.reg_write(x.UC_X86_REG_EFLAGS, flags | (arithmetic if byte else 0))
+        return uc.context_save(), bytes([byte]) * 0x10400
 
     def container_fields(self, targets, accesses):
         """Read named array payloads before rollback releases their storage."""
@@ -452,11 +469,15 @@ class Ask:
             for address, size in accesses:
                 if p <= address < p+extent:
                     for _, offset, n, _, _, t in self.fields(kind, address-p, size):
-                        if (n == 16 and (t == "FString" or t.startswith("TArray<"))) or t.startswith("TTransArray<"):
+                        if (n == 16 and (t == "FString" or t.startswith("TArray<"))) or t.startswith(("TTransArray<", "TIndirectArray<")):
                             fields.add((p+offset, t))
         return fields
 
     def container_value(self, address, kind):
+        if kind.startswith("TIndirectArray<"):
+            offset, _, _, _, decl = self.a.layouts.field(kind, "Array")
+            value = self.container_value(address+offset, decl.removesuffix(" Array"))
+            return f"(IndirectArray Array={value})"
         if kind.startswith("TTransArray<"):
             bases = [t for offset, t in self.a.layouts.of(kind)[2] if offset == 0 and t.startswith("TArray<")]
             if len(bases) != 1:
@@ -532,8 +553,9 @@ class Ask:
                 targets.extend((p, t, n) for p, n, _, t in self.level.regions if p != self.obj)
             fields = self.container_fields(targets, written) if written else set()
             if self.level:
-                # A level's Actors array can be traversed without writing its header.
-                fields.update(self.container_fields([(self.level.level, "ULevel", self.size("ULevel"))], self.reads))
+                # The context and actor lists can be traversed without writing their headers.
+                lists = [(p, t, n) for p, n, _, t in self.level.regions if t in ("ULevel", "UShooterEngine")]
+                fields.update(self.container_fields(lists, self.reads))
             containers = {field: self.container_value(*field) for field in sorted(fields)}
             if string:
                 after = self.aggregate("FString", a.read(self.obj, 16))
