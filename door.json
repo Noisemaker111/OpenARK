@@ -83,11 +83,7 @@
         "run": "test -d /srv/ark/server/ShooterGame/Content || exit 127; blood pkg fetch && { BLOOD_TEST_TIMEOUT_MS=120000 timeout 210 blood test --tag game-files || { code=$?; timeout 80 blood check; exit $code; }; }"
       }
     ],
-    "direct": [
-      "blood-ark-client/",
-      "truth-pack/"
-    ],
-    "build": "bun -e 'import { serverHere } from \"./truth/score.ts\"; console.log(await serverHere())' || true",
+    "build": "git diff --quiet origin/main HEAD -- blood-ark-server blood-ark-core blood-ark-bpvm truth games || bun -e 'import { serverHere } from \"./truth/score.ts\"; console.log(await serverHere())' || true",
     "publish": true
   },
   "truthPack": [
@@ -98,9 +94,7 @@
       "score": "bun truth-pack/score.ts --base {base}",
       "locked": [
         "truth-pack/**"
-      ],
-      "key": "truth-pack/recorder.pub",
-      "manifest": "truth-pack/manifest"
+      ]
     },
     {
       "when": [

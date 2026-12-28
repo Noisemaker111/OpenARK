@@ -1,0 +1,235 @@
+namespace openark_ui
+
+// What the player asked for since the last frame. `update_state` only marks it in the state; this hands it to the
+// lane that does it.
+
+/// Where this player's choices are kept; `.None` when Windows names no folder for them.
+pub struct SavedFiles {
+    pub config: Option<str>
+    pub options: Option<str>
+    pub user_servers: Option<str>
+    pub hosts: Option<str>
+    pub passwords: Option<str>
+}
+
+pub fn saved_files() -> SavedFiles needs { std.sys.Env } {
+    SavedFiles {
+        config: resolve_config_path()
+        options: resolve_game_options_path()
+        user_servers: resolve_user_servers_path()
+        hosts: resolve_hosts_path()
+        passwords: resolve_password_store_path()
+    }
+}
+
+/// Reads everything kept from the last run into the state.
+pub fn load_saved(mut s: AppState, files: SavedFiles) needs { std.sys.Fs, WinHostSys, WinDpapiSys } {
+    if files.config is .Some(cp) {
+        let loaded = load_config_from(cp)
+        apply_loaded_config(mut s, move loaded)
+    }
+    // The game's own settings drawer writes this file too, so it wins over config.json.
+    if files.options is .Some(op) {
+        if fs_try_read_text(op) is .Some(raw) {
+            s.toggles = parse_game_options(raw)
+            s.config.toggles = s.toggles
+            s.live_updates = parse_live_updates(raw)
+        }
+    }
+    if files.user_servers is .Some(usp) {
+        let loaded_servers = load_user_servers_from(usp)
+        apply_loaded_user_servers(mut s, move loaded_servers)
+    }
+    if files.hosts is .Some(hp) {
+        let loaded_hosts = load_hosts_from(hp)
+        apply_loaded_hosts(mut s, move loaded_hosts)
+    }
+    if files.passwords is .Some(pp) {
+        let saved = load_passwords_from(pp)
+        for key in saved.keys_view() {
+            if saved.lookup(key) is .Some(pw) {
+                s.remembered_keys.push(key.clone())
+                s.session_passwords.insert(key.clone(), move pw)
+            }
+        }
+    }
+}
+
+priv fn copy_release(release: Option<ReleaseMeta>) -> Option<ReleaseMeta> {
+    let .Some(r) = release else { return .None }
+    .Some(ReleaseMeta {
+        tag: r.tag.clone()
+        asset_name: r.asset_name.clone()
+        asset_url: r.asset_url.clone()
+        asset_size: r.asset_size
+        asset_sha256: r.asset_sha256.clone()
+        payload_asset: r.payload_asset.clone()
+        payload_url: r.payload_url.clone()
+        payload_size: r.payload_size
+        payload_sha256: r.payload_sha256.clone()
+        source: r.source.clone()
+    })
+}
+
+/// Play on a server: watches the game's status from this moment and sends the join.
+priv fn send_join(mut s: AppState, lanes: AppLanes, ask: PendingLaunch, passwords: Option<str>, dry_run: bool) needs { std.sys.Clock } {
+    if ask.server_idx >= s.servers.len() { return }
+    let server = s.servers[ask.server_idx].clone_info()
+    let key = s.server_key_at(ask.server_idx)
+    let started_unix_ms = std.time.wall_ns().to_u64() / 1_000_000u64
+    let join_id = "app-${started_unix_ms}"
+    let save: Option<PasswordSave> = match std.mem.replace(mut s.pending_password_save, .None) {
+        .Some(p) => if p.key == key { .Some(move p) } else { .None }
+        .None => .None
+    }
+    if save is .Some(p) {
+        if !p.password.is_empty() && !s.remembered_keys.contains(key) { s.remembered_keys.push(key.clone()) }
+    }
+    if !dry_run && s.steam.ark_dir is .Some(adir) {
+        let win64 = "${adir}\\ShooterGame\\Binaries\\Win64"
+        s.game = .Some(new_game_watch(win64, join_id, started_unix_ms, server.name, server.map, s.steam.ark_kind == "tiny"))
+        if s.steam.d3d11_installed {
+            s.join_watch = .Some(JoinWatch { win64, join_id: join_id.clone(), server_key: key, started_ns: std.sys.Clock.now(), secret: ask.password.is_some() })
+        }
+    }
+    lanes.send(.ExecuteLaunch {
+        server
+        skip_intro: s.toggles[7u64]
+        patch_installed: s.steam.d3d11_installed
+        password: ask.password.clone()
+        ark_dir: s.steam.ark_dir.clone()
+        dry_run
+        join_id
+        started_unix_ms
+        save
+        store_path: passwords.clone()
+    })
+}
+
+/// Every choice changed since the last call. Also called as the window closes, so the last click is kept.
+pub fn send_saves(mut s: AppState, lanes: AppLanes, files: SavedFiles) {
+    if std.mem.replace(mut s.pending_live_updates, .None) is .Some(on) {
+        if files.options is .Some(op) { lanes.send(.SaveLiveUpdates { path: op.clone(), on }) }
+    }
+    if std.mem.replace(mut s.game_options_dirty, false) {
+        if files.options is .Some(op) {
+            lanes.send(.SaveGameOptions { path: op.clone(), toggles: s.toggles })
+        }
+    }
+    if std.mem.replace(mut s.config_dirty, false) {
+        if files.config is .Some(cp) {
+            lanes.send(.SaveConfig { path: cp.clone(), cfg: s.config.clone_cfg() })
+        }
+    }
+    if std.mem.replace(mut s.user_servers_dirty, false) {
+        if files.user_servers is .Some(usp) {
+            lanes.send(.SaveUserServers { path: usp.clone(), store: s.user_servers.clone_store() })
+        }
+    }
+    if std.mem.replace(mut s.hosts_dirty, false) {
+        if files.hosts is .Some(hp) {
+            lanes.send(.SaveHosts { path: hp.clone(), store: s.hosts_store.clone_store() })
+        }
+    }
+}
+
+/// Everything else the player asked for.
+pub fn send_asked(mut s: AppState, lanes: AppLanes, files: SavedFiles, local_app_data: Option<str>, dry_run: bool)
+    needs { std.sys.Clock, std.sys.Fs, WinHostSys, WinDpapiSys }
+{
+    for key in std.mem.replace(mut s.pending_password_forget, []) {
+        if files.passwords is .Some(pp) { let _ = update_saved_password(pp, key, "") }
+    }
+    if std.mem.replace(mut s.pending_ark_launch, false) {
+        if s.steam.ark_dir is .Some(adir) {
+            if !dry_run {
+                let now_ms = unix_now_ms()
+                s.game = .Some(new_game_watch("${adir}\\ShooterGame\\Binaries\\Win64", "menu-${now_ms}", now_ms, "ARK", "", s.steam.ark_kind == "tiny"))
+            }
+            lanes.send(.LaunchArkMenu { ark_dir: adir.clone(), skip_intro: s.toggles[7u64], dry_run })
+        }
+    }
+    if std.mem.replace(mut s.pending_launch, .None) is .Some(ask) { send_join(mut s, lanes, ask, files.passwords, dry_run) }
+    if std.mem.replace(mut s.pending_blood_client_launch, .None) is .Some(plan) {
+        lanes.send(.ExecuteBloodClientLaunch { plan, dry_run })
+    }
+    if std.mem.replace(mut s.pending_clipboard_copy, .None) is .Some(req) {
+        lanes.send(.CopyClipboardText { text: req.text, confirm_banner: req.confirm_banner })
+    }
+    if std.mem.replace(mut s.pending_open_url, .None) is .Some(url) {
+        lanes.send(.OpenUrl { url, dry_run })
+    }
+    if std.mem.replace(mut s.pending_add_probe, .None) is .Some(req) {
+        lanes.send(.ProbeAndAddServer { addr: req.addr, join_after_probe: req.join_after_probe })
+    }
+    if std.mem.replace(mut s.pending_probe_server, .None) is .Some(target) {
+        lanes.send(.ProbeSingleServer { target })
+    }
+    if s.pending_probe_batch.len() > 0u64 {
+        let batch = std.mem.replace(mut s.pending_probe_batch, [])
+        lanes.send(.ProbeServerBatch { targets: move batch })
+    }
+    if std.mem.replace(mut s.browse_host_save_dir_requested, false) {
+        lanes.send(.BrowseHostSaveDir { initial_dir: s.host_save_dir_input.clone() })
+    }
+    let pending_hs: Option<HostLaunchPlan> = std.mem.replace(mut s.pending_host_start, .None)
+    let pending_hs_pw: Option<str> = std.mem.replace(mut s.pending_host_start_rcon_pw, .None)
+    if pending_hs is .Some(plan) {
+        lanes.send(.StartHostServer { plan, rcon_password: pending_hs_pw, dry_run })
+    }
+    if std.mem.replace(mut s.pending_host_restart, .None) is .Some(req) { lanes.send(.RestartHostServer { old_pid: req.old_pid, plan: req.plan, rcon_password: req.rcon_password, dry_run }) }
+    if std.mem.replace(mut s.pending_host_stop_pid, .None) is .Some(pid) { lanes.send(.StopHostServer { pid }) }
+    if std.mem.replace(mut s.pending_host_status_pid, .None) is .Some(pid) { lanes.send(.CheckHostServerStatus { pid }) }
+    if std.mem.replace(mut s.pending_rcon_exec, .None) is .Some(req) {
+        lanes.send(.SendRconCommand { host: req.host, port: req.port, password: req.password, command: req.command, timeout_ms: 3500u64 })
+    }
+    if std.mem.replace(mut s.studio.pending_slice, .None) is .Some(plan) { lanes.send(.LaunchWorldSlice { plan, local_app_data: local_app_data.clone(), dry_run }) }
+    if std.mem.replace(mut s.studio.pending_open_slice, .None) is .Some(png_path) { if !dry_run { let _ = win_shell_open_uri(png_path) } }
+    if std.mem.replace(mut s.studio.pending_validate_mod, .None) is .Some(mod_id) { lanes.send(.ValidateWorkshopMod { ark_dir: s.steam.ark_dir.clone(), steam_root: s.steam.steam_root.clone(), mod_id }) }
+    if s.studio.scan_requested {
+        s.studio.scan_requested = false
+        lanes.send(.ScanStudioAssets { ark_dir: s.steam.ark_dir.clone(), steam_root: s.steam.steam_root.clone() })
+    }
+    if std.mem.replace(mut s.pending_mod_audit, .None) is .Some(plan) { lanes.send(.RunModPackAudit { plan, ark_dir: s.steam.ark_dir.clone(), steam_root: s.steam.steam_root.clone() }) }
+    if std.mem.replace(mut s.browse_folder_requested, false) {
+        let init_dir = s.steam.ark_dir.clone() ?? ""
+        lanes.send(.BrowseArkFolder { initial_dir: init_dir, local_app_data: local_app_data.clone() })
+    }
+    if std.mem.replace(mut s.sync_requested, false) {
+        lanes.send(.SyncFixes { custom_ark_dir: s.config.custom_ark_dir.clone(), local_app_data: local_app_data.clone() })
+        s.sync_wanted = true
+    }
+    if std.mem.replace(mut s.sync_wanted, false) {
+        lanes.send(.SyncStatus { custom_ark_dir: s.config.custom_ark_dir.clone(), local_app_data: local_app_data.clone() })
+    }
+    if std.mem.replace(mut s.patch_verify_requested, false) {
+        let adir = s.steam.ark_dir.clone() ?? ""
+        lanes.send(.VerifyPatch { ark_dir: adir })
+    }
+    if std.mem.replace(mut s.patch_install_requested, false) {
+        let adir = s.steam.ark_dir.clone() ?? ""
+        lanes.send(.InstallPatch {
+            ark_dir: adir
+            steam_root: s.steam.steam_root.clone()
+            local_app_data: local_app_data.clone()
+        })
+    }
+    if std.mem.replace(mut s.patch_uninstall_requested, false) {
+        let adir = s.steam.ark_dir.clone() ?? ""
+        lanes.send(.UninstallPatch {
+            ark_dir: adir
+            steam_root: s.steam.steam_root.clone()
+            local_app_data: local_app_data.clone()
+            custom_ark_dir: s.config.custom_ark_dir.clone()
+        })
+    }
+    if std.mem.replace(mut s.self_update_requested, false) {
+        lanes.send(.RunSelfUpdate { release: copy_release(s.release) })
+    }
+    if std.mem.replace(mut s.refresh_requested, false) {
+        lanes.send(.RefreshServers {
+            custom_ark_dir: s.config.custom_ark_dir.clone()
+            saved: s.collect_personal_saved_configs()
+        })
+    }
+}

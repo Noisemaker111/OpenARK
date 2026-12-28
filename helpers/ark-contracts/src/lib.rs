@@ -14,6 +14,7 @@ pub mod handover;
 pub mod join;
 pub mod kv;
 pub mod log_sink;
+pub mod map_ground;
 pub mod map_heat;
 pub mod map_social;
 pub mod map_tames;

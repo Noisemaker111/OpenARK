@@ -637,6 +637,8 @@ pub fn install_tiny(
         .Err(e) => return .Err(e)
     }
     if dir != req.tiny_dir { return .Err("Pick a plain folder path for Tiny Install.") }
+    win_begin_writing()
+    defer { win_end_writing() }
     let fresh = !exists_at("${dir}\\${TINY_RECEIPT}")
     if copy_tiny_manifests(req.steam_root, dir) is .Err(e) { return .Err(e) }
     if !exists_at("${dir}\\${TINY_MANIFEST_DIR}\\${ASE_DEPOT_ID}_${req.gid}.manifest") { return .Err(TINY_FILE_LIST_MISSING) }

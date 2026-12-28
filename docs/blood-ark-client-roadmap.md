@@ -24,7 +24,7 @@ Package `blood_ark_client` `0.2.0`: 78 `.blood` files (tests included) with `0` 
 | `join <ip:port>` / `live-rpc-check <ip:port>` / `live-gameplay-audit <ip:port>` | UDP join and end-to-end checks against a running server |
 | `inspect <file.uasset>` / `list-maps` / `audio-check` / `self-check` | Asset and install checks |
 
-Run tests with `blood test` in `blood-ark-client/`, and the score with `bash tools/client-box.sh`.
+Run tests with `blood test` in `blood-ark-client/`, and the score with `bun truth-pack/score.ts`.
 
 ## What Is Still Missing
 
@@ -33,6 +33,6 @@ Run tests with `blood test` in `blood-ark-client/`, and the score with `bash too
 - **Whole-map world composition and streaming** while moving.
 - **Interactive window off Windows:** `--window` is Win32 only; Linux renders to PNG.
 - **Stock and official servers:** no recorded proof of joining one. BattlEye-enabled servers block third-party clients, and Steam auth tickets are not implemented.
-- **Parity proof:** `bun truth-pack/score.ts` scores `blood-ark-client` offline against locked pure-stock `ShooterGame.exe` RenderDoc captures (`serial=12` verified; live score in [README.md](../README.md)). Interactive Windows GPU frame-rate benchmarks are tracked separately.
+- **Parity proof:** `bun truth-pack/score.ts` compares the numbers `blood-ark-client` works out with those recorded from stock `ShooterGame.exe` (score in [README.md](../README.md)). Interactive Windows GPU frame-rate benchmarks are tracked separately.
 
 The original Slice 1 proof and its benchmarks against `ark-render/` are in this file's git history.

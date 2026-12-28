@@ -1,0 +1,33 @@
+namespace ark_server_list
+
+test "a registration's flags are read from the constructor and from the inlined field" {
+    assert(registered_flags("x = UFunction::UFunction(this,p,(UFunction *)0x0,0x220cc0,0xffff,8);") == .Some(0x22_0cc0u32))
+    assert(registered_flags("pUVar5->FunctionFlags = 0x4020400;\n") == .Some(0x402_0400u32))
+    assert(registered_flags("return;") == .None)
+}
+
+test "a function is exact only when every column of it is" {
+    let e = exact_in("# function\nA::F\tz\t10\t0\t0\t\nA::F\tx\t9\t1\t0\t\nA::G\tz\t10\t0\t0\t\nA::H\tz\t10\t0\t3\t\nA::I\tz\t0\t0\t0\t\n")
+    assert(e.contains("A::G"))
+    assert(!e.contains("A::F") && !e.contains("A::H") && !e.contains("A::I"))
+}
+
+test "a handle constant names its value" {
+    assert(plain_name("DAY_TIME") == plain_name("DayTime"))
+}
+
+test "every entry of the kept list is counted once and present is not exact" {
+    provide { std.sys.Host } {
+        let entries = read_list("stock.tsv") catch { ReadFault { .. } => read_list("ark-server-list/stock.tsv") catch { ReadFault { .. } => [] } }
+        assert(entries.len() > 1000u64)
+        let ours = OurCode { answers: Map.new(), sends: Map.new(), fills: Map.new(), cites: Map.new() }
+        ours.answers.insert("ServerRequestFastTravelToPoint", "here")
+        let t = tally(entries, ours, exact_in(""))
+        let sum = 0u64
+        for i in 0..t.len() { sum += t[i].total + t[i].left_out }
+        assert(sum == entries.len())
+        assert(t[0].present == 1u64 && t[0].exact == 0u64)
+        let proven = tally(entries, ours, exact_in("AShooterPlayerController::ServerRequestFastTravelToPoint_Implementation\tz\t5\t0\t0\t"))
+        assert(proven[0].present == 0u64 && proven[0].exact == 1u64)
+    }
+}

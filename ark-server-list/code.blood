@@ -1,0 +1,232 @@
+/// Facts read from the decompiled code: every call registered for the network with its flags, every value a class
+/// keeps in step with clients, and which functions name a given word.
+namespace ark_server_list
+
+pub const FUNC_NET: u32 = 0x40u32
+pub const FUNC_NET_MULTICAST: u32 = 0x4000u32
+pub const FUNC_NET_SERVER: u32 = 0x20_0000u32
+
+/// A function a class registers with the engine, or a value it replicates.
+pub struct Registered {
+    pub owner: str
+    pub name: str
+    pub flags: u32
+}
+
+/// What one source file says.
+pub struct FileFacts {
+    pub calls: Vec<Registered>
+    pub values: Vec<Registered>
+    /// `X` of each `X::F_Implementation` whose body does nothing, as `X::F`.
+    pub empty: Vec<str>
+}
+
+/// One word a function names.
+@derive(Eq, Show)
+pub struct Mention {
+    pub word: str
+    pub function: str
+}
+
+priv struct FileRun {
+    file: str
+    from: u64
+    to: u64
+}
+
+/// The runs of consecutive index rows that lie in one file.
+priv fn file_runs(functions: Vec<StockFunction>) -> Vec<FileRun> {
+    let out = Vec.new<FileRun>()
+    let start = 0u64
+    for i in 1..functions.len() + 1u64 {
+        if i == functions.len() || functions[i].file != functions[start].file {
+            out.push(FileRun { file: functions[start].file.clone(), from: start, to: i })
+            start = i
+        }
+    }
+    out
+}
+
+/// Where each line of `text` begins.
+priv fn line_starts(text: str) -> Vec<u64> {
+    let out: Vec<u64> = [0u64]
+    for i in 0..text.len() { if text.byte(i) == '\n' { out.push(i + 1u64) } }
+    out.push(text.len())
+    out
+}
+
+priv fn body_of(text: str, starts: Vec<u64>, f: StockFunction) -> (u64, u64) {
+    let last = starts.len() - 1u64
+    if f.line == 0u64 || f.line > last { return (0u64, 0u64) }
+    let to = std.num.min(f.line - 1u64 + f.lines, last)
+    (starts[f.line - 1u64], starts[to])
+}
+
+pub fn is_word(c: u8) -> bool {
+    c >= 'a' && c <= 'z' || c >= 'A' && c <= 'Z' || c >= '0' && c <= '9' || c == '_'
+}
+
+/// The text between the first `L"` at or after `at` and its closing quote, and where it ended.
+priv fn wide_text(body: str, at: u64) -> Option<(str, u64)> {
+    let from = body.find_from("L\"", at) catch { NotFound => return .None }
+    let to = body.find_from("\"", from + 2u64) catch { NotFound => return .None }
+    .Some((body[from + 2u64..to].clone(), to + 1u64))
+}
+
+priv fn number_at(body: str, at: u64) -> u32 {
+    if body[at..body.len()].starts_with("0x") { return hex_of(body[at + 2u64..std.num.min(at + 12u64, body.len())]).to_u32() }
+    let v = 0u32
+    for i in at..body.len() {
+        let c = body.byte(i)
+        if c < '0' || c > '9' { break }
+        v = v * 10u32 + (c - '0').to_u32()
+    }
+    v
+}
+
+/// The flags a registration gives its function: the constructor's argument, or the field it is inlined into.
+priv fn registered_flags(body: str) -> Option<u32> {
+    let inlined = body.find("->FunctionFlags = ") catch { NotFound => body.len() }
+    if inlined < body.len() { return .Some(number_at(body, inlined + 18u64)) }
+    let call = body.find("UFunction::UFunction") catch { NotFound => return .None }
+    let end = body.find_from(");", call) catch { NotFound => return .None }
+    let args = body[call..end].clone().split(",")
+    if args.len() < 6u64 { return .None }
+    let flags = args[args.len() - 3u64].trim()
+    .Some(number_at(flags, 0u64))
+}
+
+priv fn does_nothing(body: str) -> bool {
+    let open = body.find("\n{") catch { NotFound => return false }
+    body[open + 2u64..body.len()].trim().starts_with("return;\n}")
+}
+
+/// The class a registration function belongs to: the longest class name its symbol starts with.
+priv fn registered_owner(symbol: str, name: str) -> str {
+    let rest = symbol["Z_Construct_UFunction_".len()..symbol.len()]
+    if rest.len() > name.len() + 1u64 && rest.ends_with(name) { return rest[0u64..rest.len() - name.len() - 1u64].clone() }
+    ""
+}
+
+priv fn read_file(dir: str, run: FileRun, functions: Vec<StockFunction>) -> FileFacts needs { std.sys.Fs } {
+    let out = FileFacts { calls: [], values: [], empty: [] }
+    let wanted = for i in run.from..run.to {
+        if is_registration(functions[i].name) { break true }
+    } else { false }
+    if !wanted { return out }
+    let text = std.sys.Fs.read_text(std.path.join(dir, run.file)) catch {
+        std.sys.IoError { .. } => return out
+        std.Malformed { .. } => return out
+    }
+    let starts = line_starts(text)
+    for i in run.from..run.to {
+        let f = functions[i]
+        if !is_registration(f.name) { continue }
+        let (a, z) = body_of(text, starts, f)
+        let body = text[a..z]
+        if f.name.starts_with("Z_Construct_UFunction_") {
+            if wide_text(body, 0u64) is .Some(named) && registered_flags(body) is .Some(flags) {
+                let (name, _) = named
+                let owner = registered_owner(f.name, name)
+                out.calls.push(Registered { owner: move owner, name: name.clone(), flags })
+            }
+        } else if f.name.ends_with("::GetLifetimeReplicatedProps") {
+            let owner = f.owner()
+            let at = 0u64
+            while wide_text(body, at) is .Some(found) {
+                let (name, next) = found
+                at = next
+                let known = for k in 0..out.values.len() {
+                    if out.values[k].name == name && out.values[k].owner == owner { break true }
+                } else { false }
+                if !known { out.values.push(Registered { owner: owner.clone(), name: name.clone(), flags: 0u32 }) }
+            }
+        } else if does_nothing(body) {
+            out.empty.push(f.name[0u64..f.name.len() - "_Implementation".len()].clone())
+        }
+    }
+    out
+}
+
+priv fn is_registration(name: str) -> bool {
+    name.starts_with("Z_Construct_UFunction_") || name.ends_with("::GetLifetimeReplicatedProps") || name.ends_with("_Implementation")
+}
+
+pub fn read_registrations(dir: str, functions: Vec<StockFunction>) -> FileFacts needs { std.sys.Fs, std.tasks.Tasks } {
+    let found = std.tasks.par_map_dynamic(file_runs(functions), 4u64, { r => read_file(dir, r, functions) })
+    let out = FileFacts { calls: [], values: [], empty: [] }
+    for i in 0..found.len() {
+        for k in 0..found[i].calls.len() {
+            let c = found[i].calls[k]
+            out.calls.push(Registered { owner: c.owner.clone(), name: c.name.clone(), flags: c.flags })
+        }
+        for k in 0..found[i].values.len() {
+            let v = found[i].values[k]
+            out.values.push(Registered { owner: v.owner.clone(), name: v.name.clone(), flags: 0u32 })
+        }
+        for k in 0..found[i].empty.len() { out.empty.push(found[i].empty[k].clone()) }
+    }
+    out
+}
+
+/// Whether a function only declares names (registration, start-up constants, the script glue) and uses none.
+priv fn only_declares(name: str) -> bool {
+    name.starts_with("Z_Construct") || name.starts_with("`") || name.contains("::exec") || name.contains("StaticRegisterNatives")
+        || name.ends_with("::GetLifetimeReplicatedProps")
+}
+
+/// The name behind one of the constants a module keeps for the calls it sends (`SHOOTERGAME_ServerX`).
+pub fn sent_name(word: str) -> str {
+    let modules = ["SHOOTERGAME_", "ENGINE_", "ONLINESUBSYSTEMUTILS_"]
+    for i in 0..modules.len() { if word.starts_with(modules[i]) { return word[modules[i].len()..word.len()].clone() } }
+    word.clone()
+}
+
+priv fn mentions_in(dir: str, run: FileRun, functions: Vec<StockFunction>, words: Set<str>) -> Vec<Mention> needs { std.sys.Fs } {
+    let out = Vec.new<Mention>()
+    let text = std.sys.Fs.read_text(std.path.join(dir, run.file)) catch {
+        std.sys.IoError { .. } => return out
+        std.Malformed { .. } => return out
+    }
+    let starts = line_starts(text)
+    for i in run.from..run.to {
+        let f = functions[i]
+        if only_declares(f.name) { continue }
+        let short = f.short()
+        let (_, z) = body_of(text, starts, f)
+        // The two heading lines repeat the function's own name.
+        let at = std.num.min(starts[std.num.min(f.line + 1u64, starts.len() - 1u64)], z)
+        let first = out.len()
+        while at < z {
+            if !is_word(text.byte(at)) { at += 1u64; continue }
+            let from = at
+            while at < z && is_word(text.byte(at)) { at += 1u64 }
+            if at - from < 4u64 || text.byte(from) >= '0' && text.byte(from) <= '9' { continue }
+            let word = text[from..at].clone()
+            let name = if words.contains(word) { word.clone() } else if text.byte(from) == 'S' || text.byte(from) == 'E' || text.byte(from) == 'O' {
+                let sent = sent_name(word)
+                if sent.len() == word.len() || !words.contains(sent) { continue }
+                sent
+            } else { continue }
+            if name == short { continue }
+            let known = for k in first..out.len() { if out[k].word == name { break true } } else { false }
+            if !known { out.push(Mention { word: move name, function: f.name.clone() }) }
+        }
+    }
+    out
+}
+
+/// Which functions name each of `words`, a function naming itself left out.
+pub fn read_mentions(dir: str, functions: Vec<StockFunction>, words: Set<str>) -> Map<str, Vec<str>> needs { std.sys.Fs, std.tasks.Tasks } {
+    let found = std.tasks.par_map_dynamic(file_runs(functions), 4u64, { r => mentions_in(dir, r, functions, words) })
+    let out: Map<str, Vec<str>> = Map.new()
+    for i in 0..found.len() {
+        for k in 0..found[i].len() {
+            let m = found[i][k]
+            let by = out.remove(m.word) ?? Vec.new<str>()
+            by.push(m.function.clone())
+            out.insert(m.word.clone(), move by)
+        }
+    }
+    out
+}
