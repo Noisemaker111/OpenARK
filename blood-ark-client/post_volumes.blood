@@ -191,6 +191,30 @@ priv fn pv_child(pkg: Ue4Package, parent: u64, class_name: str) -> Option<u64> {
     .None
 }
 
+/// The materials `Global_PostProcess_Blueprint` adds after the engine's own post-process, as packages.
+/// @derived FPostProcessSettings::Blendables of Default__Global_PostProcess_Blueprint_C (SeekFree theisland.umap)
+pub fn load_global_blendables(seekfree_root: str) -> Vec<str> needs { std.sys.Fs } {
+    let out = Vec.new<str>()
+    let map_path = std.path.join(std.path.join(seekfree_root, "Maps"), std.path.join("theislandsubmaps", "theisland.umap"))
+    let opened: Option<(std.os.Fd, Ue4Package, u64)> = try { .Some(open_umap_header(map_path)?) } catch { Ue4Error { .. } => .None }
+    let .Some((fd, pkg, file_size)) = opened else { return out }
+    defer std.sys.Fs.close_quiet(move fd)
+    for ei in 0..pkg.exports.len() {
+        if !str_eq_nocase(pkg.exports[ei].object_name, "Default__Global_PostProcess_Blueprint_C") { continue }
+        let .Some(raw) = pv_export_bytes(fd, pkg, file_size, ei) else { continue }
+        let r = Reader.new(raw.len())
+        let .Ok(props) = try umg_read_tagged(pkg, raw.view_of(), mut r, 0u32) else { continue }
+        let .Some(si) = props.get_idx("Settings") else { continue }
+        let .Struct { props: settings } = props.entries[si].value else { continue }
+        let .Some(bi) = settings.get_idx("Blendables") else { continue }
+        let .Array { items } = settings.entries[bi].value else { continue }
+        for i in 0..items.len() {
+            if items[i] is .Obj { v } { if v is .Some(o) { out.push(o.package.clone()) } }
+        }
+    }
+    out
+}
+
 /// Loads every `PostProcessVolume` of `theisland.umap`, lowest priority first.
 /// @derived APostProcessVolume / FPostProcessSettings (SeekFree theisland.umap)
 pub fn load_post_volumes(seekfree_root: str) -> Vec<PostVolume> needs { std.sys.Fs } {
@@ -321,11 +345,14 @@ pub fn post_volume_weight(v: PostVolume, p: math.Vec3) -> f32 {
 priv fn pv_mix(a: f32, b: f32, w: f32) -> f32 { a + (b - a) * w }
 
 /// Blends every volume covering `p` into `ms` and returns the colour-grading LUTs in play as
-/// `(package, weight)`, starting from the global enhance LUT at full weight.
+/// `(package, weight)`, starting from the global enhance LUT at the intensity the global volume gives it.
 /// @derived FFinalPostProcessSettings::LerpTo (ShooterGame.exe rva 0x2c69ae0) / FSceneView::OverridePostProcessSettings (ShooterGame.exe rva 0x2c5ba00)
 pub fn apply_post_volumes(mut ms: MapSkySettings, vols: [PostVolume], p: math.Vec3) -> Vec<(str, f32)> {
     let luts = Vec.new<(str, f32)>()
-    luts.push(("/Game/PrimalEarth/Effects/PostProcess/t_colorenhance_lut", 1.0f32))
+    // `Global_PostProcess_Blueprint_C` cooks `ColorGradingIntensity` 0: outside a biome's volume nothing is graded.
+    if ms.color_grading_intensity > 0.0f32 {
+        luts.push(("/Game/PrimalEarth/Effects/PostProcess/t_colorenhance_lut", ms.color_grading_intensity))
+    }
     for i in 0u64..vols.len() {
         let w = post_volume_weight(vols[i], p)
         if w <= 0.0f32 { continue }
@@ -366,7 +393,7 @@ pub fn apply_post_volumes(mut ms: MapSkySettings, vols: [PostVolume], p: math.Ve
 /// Bakes the weighted LUT strips, the unused remainder staying neutral, into one 256x16 RGBA
 /// strip: the same sum `FLUTBlenderPS<N>` takes on the GPU.
 /// @derived FLUTBlenderPS<N> weighted sum (Engine/GlobalShaderCache-PCD3D_SM5.bin)
-pub fn bake_grade_strip(content_root: str, luts: [(str, f32)]) -> Vec<u8> needs { std.sys.Fs } {
+pub fn bake_grade_strip(content_root: str, luts: [(str, f32)]) -> Vec<u8> needs { std.sys.Fs, std.sys.Stdio } {
     let acc = Vec.filled(256u64 * 16u64 * 3u64, 0.0f32)
     let used = 0.0f32
     for i in 0u64..luts.len() {
@@ -375,9 +402,15 @@ pub fn bake_grade_strip(content_root: str, luts: [(str, f32)]) -> Vec<u8> needs 
         let rel = package[6u64..package.len()]
         let path = std.path.join(content_root, "${rel}.uasset")
         let bytes: Option<Vec<u8>> = try { .Some(std.sys.Fs.read(path)?) } catch { std.sys.IoError { .. } => .None }
-        let .Some(raw) = bytes else { continue }
+        let .Some(raw) = bytes else {
+            std.sys.Stdio.eprintln("colour grading table not found: $path")
+            continue
+        }
         let decoded = try decode_texture2d_raw(raw.view_of(), 512u64)
-        let .Ok(tex) = decoded else { continue }
+        let .Ok(tex) = decoded else {
+            std.sys.Stdio.eprintln("colour grading table not readable: $path")
+            continue
+        }
         if tex.top_mip.width != 256u64 || tex.top_mip.height != 16u64 { continue }
         let px = decode_texture_pixels(tex.format, tex.top_mip.raw_bytes.view_of(), 256u64, 16u64)
         if px.len() < 256u64 * 16u64 * 4u64 { continue }
@@ -419,7 +452,7 @@ pub fn update_post_process_at(
     vols: [PostVolume],
     content_root: str,
     p: math.Vec3,
-) needs { std.sys.Fs, ArkWgpuHost, WgpuFfi } {
+) needs { std.sys.Fs, std.sys.Stdio, ArkWgpuHost, WgpuFfi } {
     let here = ms
     let luts = apply_post_volumes(mut here, vols, p)
     update_ark_post_process_for_scene(mut gpu_passes, here)

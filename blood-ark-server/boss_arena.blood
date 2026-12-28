@@ -487,7 +487,7 @@ priv fn ArkServer.survivor_level(srv: ArkServer, ai: u64) -> i32 {
 /// `ServerCraftItem` at a terminal: a tribute craft takes the cooked artifacts and trophies from the
 /// terminal and opens the portal.
 /// @derived ShooterGameServer.pdb UPrimalInventoryComponent::ServerCraftItem (0x007798e0); cooked PrimalItem_BossTribute1
-pub fn ArkServer.craft_at_terminal(mut srv: ArkServer, pi: u64, ai: u64, t: u64, item: ItemNetId) {
+pub fn ArkServer.craft_at_terminal(mut srv: ArkServer, pi: u64, ai: u64, t: u64, item: ItemNetId) needs { std.sys.Fs } {
     if !srv.terminal_access(ai, t) || ai >= srv.gameplay.len() { return }
     // A terminal's listed entries count what it makes itself, then its own tributes: portals at an
     // obelisk, entrances at the cave.
@@ -583,7 +583,7 @@ pub fn ArkServer.craft_at_terminal(mut srv: ArkServer, pi: u64, ai: u64, t: u64,
 
 /// Makes one of the items a terminal's own class lists, from what lies in the terminal.
 /// @derived cooked PrimalInventoryBP_TributeTerminal_Base OnlyAllowCraftingItemClasses; ShooterGameServer.pdb UPrimalInventoryComponent::ServerCraftItem (0x007798e0)
-priv fn ArkServer.make_at_terminal(mut srv: ArkServer, pi: u64, ai: u64, t: u64, kind: u16) {
+priv fn ArkServer.make_at_terminal(mut srv: ArkServer, pi: u64, ai: u64, t: u64, kind: u16) needs { std.sys.Fs } {
     if ai >= srv.inventories.len() || kind == ITEM_NONE || !srv.inventories[ai].has_engram(kind) {
         srv.log_net("[net-craft] pi=$pi refused ${item_name(kind)}: engram not learned")
         return

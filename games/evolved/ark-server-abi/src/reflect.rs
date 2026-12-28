@@ -438,22 +438,77 @@ pub fn read_prop_string(obj: usize, field: &str) -> Option<String> {
     }
 }
 
-/// Applies matching scalar UProperties (`Float`/`Bool`/`Int`/`Byte`/`Double`, including fixed
+/// One value to write: the property's lower-case name, its index in a fixed array, the text, and the setting it comes from.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Setting {
+    pub prop: String,
+    pub index: Option<usize>,
+    pub value: String,
+    pub from: String,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Scalar {
+    Float,
+    Double,
+    Int,
+    Byte,
+    /// The bit this flag has in its byte.
+    Bool(u8),
+}
+
+/// Where [`apply_scalar_uprops`] wrote a setting, so it can be read back later.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Written {
+    pub from: String,
+    /// The property as the engine spells it, with its index in a fixed array.
+    pub label: String,
+    pub addr: usize,
+    pub kind: Scalar,
+    pub want: String,
+    /// The engine accepted the text.
+    pub taken: bool,
+}
+
+impl Written {
+    /// What memory holds now when it is not what was asked for.
+    ///
+    /// # Safety
+    /// `addr` still points into the live object it was written on.
+    pub unsafe fn differs(&self) -> Option<String> {
+        let number = self.want.trim().parse::<f64>();
+        let near = |got: f64| number.as_ref().is_ok_and(|w| (got - w).abs() <= 1e-4 * w.abs().max(1.0));
+        let rounded = |got: f64| number.as_ref().is_ok_and(|w| got == w.round());
+        let (same, got) = unsafe {
+            match self.kind {
+                Scalar::Float => { let v = *(self.addr as *const f32); (near(f64::from(v)), v.to_string()) }
+                Scalar::Double => { let v = *(self.addr as *const f64); (near(v), v.to_string()) }
+                Scalar::Int => { let v = *(self.addr as *const i32); (rounded(f64::from(v)), v.to_string()) }
+                Scalar::Byte => { let v = *(self.addr as *const u8); (rounded(f64::from(v)), v.to_string()) }
+                Scalar::Bool(mask) => {
+                    let v = *(self.addr as *const u8) & mask != 0;
+                    let want = self.want.trim();
+                    (v == (want.eq_ignore_ascii_case("true") || want == "1"), if v { "True".into() } else { "False".into() })
+                }
+            }
+        };
+        (!same).then_some(got)
+    }
+}
+
+/// Writes matching scalar UProperties (`Float`/`Bool`/`Int`/`Byte`/`Double`, including fixed
 /// arrays) onto `obj` via UE4's virtual `UProperty::ImportText_Internal` (`vtable +0x278`).
 ///
 /// # Safety
 /// Must run on the game thread with a valid `UObject*`.
-pub unsafe fn apply_scalar_uprops(
-    obj: usize,
-    kv: &[(String, Option<usize>, String)],
-    applied: &mut Vec<String>,
-) {
+pub unsafe fn apply_scalar_uprops(obj: usize, settings: &[Setting]) -> Vec<Written> {
+    let mut written = Vec::new();
     if !unsafe { is_valid_uobj(obj) } {
-        return;
+        return written;
     }
     let cls = obj_class(obj);
     if cls < 0x10000 {
-        return;
+        return written;
     }
     let gwarn = unsafe { *(GWARN as *const usize) };
     let mut prop = unsafe { *((cls + STRUCT_PROPERTY_LINK) as *const usize) };
@@ -462,62 +517,58 @@ pub unsafe fn apply_scalar_uprops(
         steps += 1;
         let next = unsafe { *((prop + PROP_LINK_NEXT) as *const usize) };
         let pcls = obj_class(prop);
-        if pcls >= 0x10000 {
-            let pcls_name = name(unsafe { *((pcls + FIELD_NAME) as *const i32) });
-            let is_int = matches!(pcls_name.as_deref(), Some("IntProperty" | "ByteProperty"));
-            let is_scalar = is_int || matches!(pcls_name.as_deref(), Some("FloatProperty" | "BoolProperty" | "DoubleProperty"));
-            if is_scalar
-                && let Some(pname) = name(unsafe { *((prop + FIELD_NAME) as *const i32) })
-            {
-                let pname_l = pname.to_ascii_lowercase();
-                let pname_nob = pname_l.strip_prefix('b').unwrap_or(&pname_l);
-                let array_dim = unsafe { *((prop + PROP_ARRAY_DIM) as *const i32) }.max(1) as usize;
-                let elem_size = unsafe { *((prop + PROP_ELEM_SIZE) as *const i32) }.max(0) as usize;
-                let off = unsafe { *((prop + PROP_OFFSET) as *const i32) };
-                if off >= 0 && elem_size > 0 {
-                    let vt = unsafe { *(prop as *const *const usize) };
-                    let import_fn: extern "C" fn(usize, *const u32, usize, i32, usize, usize) -> *const u32 =
-                        unsafe { std::mem::transmute(*vt.byte_add(PROP_IMPORT_TEXT_VTABLE)) };
-                    for (k_lower, idx_opt, val) in kv {
-                        let matched = k_lower == &pname_l
-                            || k_lower == pname_nob
-                            || (k_lower.starts_with('b') && &k_lower[1..] == pname_nob);
-                        if !matched {
-                            continue;
-                        }
-                        let idx = idx_opt.unwrap_or(0);
-                        if idx >= array_dim {
-                            continue;
-                        }
-                        let formatted: String;
-                        let use_val = if is_int && val.contains('.') {
-                            if let Ok(fv) = val.parse::<f64>() {
-                                formatted = format!("{}", fv.round() as i64);
-                                formatted.as_str()
-                            } else {
-                                val.as_str()
-                            }
-                        } else {
-                            val.as_str()
-                        };
-                        let data_ptr = obj + (off as usize) + idx * elem_size;
-                        let wide: Vec<u32> = use_val.chars().map(|c| c as u32).chain([0]).collect();
-                        let res = import_fn(prop, wide.as_ptr(), data_ptr, 0, obj, gwarn);
-                        if !res.is_null() {
-                            let label = match idx_opt {
-                                Some(i) => format!("{pname}[{i}]"),
-                                None => pname.clone(),
-                            };
-                            if !applied.contains(&label) {
-                                applied.push(label);
-                            }
-                        }
+        let class = if pcls >= 0x10000 { name(unsafe { *((pcls + FIELD_NAME) as *const i32) }) } else { None };
+        let kind = match class.as_deref() {
+            Some("FloatProperty") => Some(Scalar::Float),
+            Some("DoubleProperty") => Some(Scalar::Double),
+            Some("IntProperty") => Some(Scalar::Int),
+            Some("ByteProperty") => Some(Scalar::Byte),
+            Some("BoolProperty") => Some(Scalar::Bool(unsafe { *((prop + BOOL_BYTE_MASK) as *const u8) })),
+            _ => None,
+        };
+        if let Some(kind) = kind
+            && let Some(pname) = name(unsafe { *((prop + FIELD_NAME) as *const i32) })
+        {
+            let pname_l = pname.to_ascii_lowercase();
+            let pname_nob = pname_l.strip_prefix('b').unwrap_or(&pname_l);
+            let array_dim = unsafe { *((prop + PROP_ARRAY_DIM) as *const i32) }.max(1) as usize;
+            let elem_size = unsafe { *((prop + PROP_ELEM_SIZE) as *const i32) }.max(0) as usize;
+            let off = unsafe { *((prop + PROP_OFFSET) as *const i32) };
+            if off >= 0 && elem_size > 0 {
+                let vt = unsafe { *(prop as *const *const usize) };
+                let import_fn: extern "C" fn(usize, *const u32, usize, i32, usize, usize) -> *const u32 =
+                    unsafe { std::mem::transmute(*vt.byte_add(PROP_IMPORT_TEXT_VTABLE)) };
+                for s in settings {
+                    let matched = s.prop == pname_l
+                        || s.prop == pname_nob
+                        || (s.prop.starts_with('b') && &s.prop[1..] == pname_nob);
+                    let idx = s.index.unwrap_or(0);
+                    if !matched || idx >= array_dim {
+                        continue;
                     }
+                    let whole = matches!(kind, Scalar::Int | Scalar::Byte) && s.value.contains('.');
+                    let text = match s.value.parse::<f64>() {
+                        Ok(v) if whole => format!("{}", v.round() as i64),
+                        _ => s.value.clone(),
+                    };
+                    let data_ptr = obj + (off as usize) + idx * elem_size;
+                    let wide: Vec<u32> = text.chars().map(|c| c as u32).chain([0]).collect();
+                    let res = import_fn(prop, wide.as_ptr(), data_ptr, 0, obj, gwarn);
+                    let bit = if matches!(kind, Scalar::Bool(_)) { usize::from(unsafe { *((prop + BOOL_BYTE_OFFSET) as *const u8) }) } else { 0 };
+                    written.push(Written {
+                        from: s.from.clone(),
+                        label: s.index.map_or_else(|| pname.clone(), |i| format!("{pname}[{i}]")),
+                        addr: data_ptr + bit,
+                        kind,
+                        want: s.value.clone(),
+                        taken: !res.is_null(),
+                    });
                 }
             }
         }
         prop = next;
     }
+    written
 }
 
 #[cfg(test)]

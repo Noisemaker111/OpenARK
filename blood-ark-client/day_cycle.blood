@@ -188,7 +188,7 @@ pub fn eval_sun_dir_from_euler_track(keys: [CurveKeyVec3], t: f32) -> Option<(ma
 
 /// Parses `FInterpCurveFloat` points from a tagged `StructProperty` payload (`Points` `ArrayProperty`).
 /// @derived UInterpTrackFloatBase (SeekFree theisland.umap)
-priv fn parse_interp_curve_float(pkg: Ue4Package, d: [u8], p0: u64, plen: u64) -> Vec<CurveKeyF32> {
+pub fn parse_interp_curve_float(pkg: Ue4Package, d: [u8], p0: u64, plen: u64) -> Vec<CurveKeyF32> {
     let out = Vec.new<CurveKeyF32>()
     let r = Reader.at(p0, p0 + plen)
     loop () {
@@ -325,7 +325,7 @@ priv fn parse_interp_curve_vec3(pkg: Ue4Package, d: [u8], p0: u64, plen: u64) ->
 
 /// Checks if an export's outer chain passes through `target_name`.
 /// @derived UObject::GetOuter (ShooterGame.pdb)
-priv fn export_under_outer(pkg: Ue4Package, outer_idx: i32, target_name: str) -> bool {
+pub fn export_under_outer(pkg: Ue4Package, outer_idx: i32, target_name: str) -> bool {
     let cur = outer_idx
     for _ in 0u64..8u64 {
         if cur <= 0i32 || (cur - 1i32).to_u64() >= pkg.exports.len() { return false }

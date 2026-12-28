@@ -15,7 +15,7 @@ cd "$(dirname "$0")/.."
 gateway=$(git config --get-urlmatch http.proxy https://github.com/ || true)
 [ -n "$gateway" ] || { echo "only a T3 box has the gateway this reads from" >&2; exit 1; }
 from=${gateway%/}/files/noisemaker111/openark
-home=$HOME/.cache/openark-client-box
+home=/var/tmp/openark-client-box
 mkdir -p "$home"
 
 packages=""
@@ -38,37 +38,96 @@ if [ ! -e "$library/lib/libwgpu_native.so" ]; then
   python3 -m zipfile -e "$home/wgpu.zip" "$library"
 fi
 
-size=$(curl -fsSI "$from/client.tar.zst" | tr -d '\r' | awk 'tolower($1) == "content-length:" { print $2 }')
+# The server is a quarter of a second away, so one stream crawls; sixteen pieces at once do not.
+export piece=16777216
+length() { curl -fsSI "$from/$1" | tr -d '\r' | awk 'tolower($1) == "content-length:" { print $2 }'; }
+pieces() { # <file> <its size>: the whole file on standard output
+  rm -rf "$home/pieces"
+  mkdir -p "$home/pieces"
+  export url=$from/$1 home
+  seq -w 0 1 999 | head -n $((($2 + piece - 1) / piece)) | xargs -P16 -I{} bash -c \
+    'n=$((10#{})); curl -fsS --retry 5 --retry-all-errors -r $((n * piece))-$((n * piece + piece - 1)) -o "$home/pieces/{}" "$url"'
+  for part in "$home"/pieces/*; do
+    cat "$part"
+    rm "$part"
+  done
+}
+
+size=$(length client.tar.zst)
 mkdir -p "$HOME/.cache/openark" "$HOME/.openark/truth-captures/pure-stock-v1-heldout"
 if [ "$(cat "$home/bundle/size" 2>/dev/null)" != "$size" ]; then
-  # The server is a quarter of a second away, so one stream crawls; sixteen pieces at once do not.
-  piece=16777216
-  rm -rf "$home/pieces" "$home/bundle.part" "$home/bundle"
-  mkdir -p "$home/pieces" "$home/bundle.part"
-  export from piece home
-  seq -w 0 1 999 | head -n $(((size + piece - 1) / piece)) | xargs -P16 -I{} bash -c \
-    'n=$((10#{})); curl -fsS --retry 5 --retry-all-errors -r $((n * piece))-$((n * piece + piece - 1)) -o "$home/pieces/{}" "$from/client.tar.zst"'
-  cat "$home"/pieces/* | tar --zstd -xf - -C "$home/bundle.part"
-  rm -rf "$home/pieces"
+  rm -rf "$home/bundle.part" "$home/bundle"
+  mkdir -p "$home/bundle.part"
+  pieces client.tar.zst "$size" | tar --zstd -xf - -C "$home/bundle.part"
   cp -r "$home/bundle.part/slice-cache" "$HOME/.cache/openark/"
   rm -rf "$home/bundle.part/slice-cache"
   echo "$size" >"$home/bundle.part/size"
   mv "$home/bundle.part" "$home/bundle"
 fi
 cp "$home"/bundle/heldout_stock_*.json "$HOME/.openark/truth-captures/pure-stock-v1-heldout/"
+# The client looks through all of this one for the landscape's shaders, so it is here whole.
+land=shootergame/content/maps/theislandsubmaps/landscapesublevel.umap
+if [ ! -e "$home/bundle/files/$land" ]; then
+  mkdir -p "$home/bundle/files/$(dirname "$land")"
+  pieces "ark-client-maps/$land" "$(length "ark-client-maps/$land")" >"$home/land.part"
+  mv "$home/land.part" "$home/bundle/files/$land"
+fi
 
-# ARK's files name each other without minding capitals, as Windows allows. The mount does the same. It lasts as long as this run.
+# What the bundle lacks and ARK's free dedicated server has: the sky's shaders, the cubemaps baked for reflections, the
+# maps that place the island-wide ones and the graph of ARK's colour enhancer. Steam gives that server to anyone, so these come from there.
+free=$home/bundle/free
+wanted=$(
+  cat <<'FILES'
+regex:(?i)^Engine[/\\]Binaries[/\\]ThirdParty[/\\]Simul[/\\]Win64[/\\]shaderbin[/\\].*\.fxo$
+regex:(?i)^ShooterGame[/\\]Content[/\\]ReflectionCaptures[/\\]TheIsland[/\\].*\.uasset$
+regex:(?i)^ShooterGame[/\\]Content[/\\]Maps[/\\]TheIslandSubMaps[/\\]MasterIBL.*\.umap$
+regex:(?i)^ShooterGame[/\\]Content[/\\]PrimalEarth[/\\]CoreBlueprints[/\\]ARK_PostProcess(_MIC)?\.uasset$
+FILES
+)
+if [ "$(cat "$free/done" 2>/dev/null)" != "$wanted" ]; then
+  rm -rf "$home/steam" "$free"
+  mkdir -p "$home/steam/tool" "$free"
+  curl -fsSL -o "$home/steam/tool.zip" https://github.com/SteamRE/DepotDownloader/releases/download/DepotDownloader_3.4.0/DepotDownloader-linux-x64.zip
+  echo "a999dec66b4850fc961bd50366696d23c2d0fad7b18790e6a5647b2f19097a53  $home/steam/tool.zip" | sha256sum -c --quiet -
+  python3 -m zipfile -e "$home/steam/tool.zip" "$home/steam/tool"
+  chmod +x "$home/steam/tool/DepotDownloader"
+  echo "$wanted" >"$home/steam/files"
+  "$home/steam/tool/DepotDownloader" -app 376030 -depot 376031 -os windows -filelist "$home/steam/files" -dir "$home/steam/out" -max-downloads 24 >"$home/steam.log" || { tail -5 "$home/steam.log"; exit 1; }
+  (
+    cd "$home/steam/out"
+    find Engine ShooterGame -type f | while read -r file; do
+      to=${file,,}
+      to=$free/${to/shootergame\/content\/maps/shootergame\/seekfreecontent\/maps}
+      mkdir -p "$(dirname "$to")"
+      mv -f "$file" "$to"
+    done
+  )
+  rm -rf "$home/steam"
+  echo "$wanted" >"$free/done"
+fi
+
+# ARK's files name each other without minding capitals, as Windows allows. The mount does the same. It lasts as long as this run,
+# but the pieces of the maps it read stay on disk: a client opens every map's header, and the server is far for that.
 ark=$home/ark
+far=$home/far
 fusermount3 -uz "$ark" 2>/dev/null || true
-mkdir -p "$ark"
-RCLONE_CONFIG_MAPS_TYPE=http RCLONE_CONFIG_MAPS_URL=$from/ark-client-maps/ RCLONE_CONFIG_ARK_TYPE=union \
-  RCLONE_CONFIG_ARK_UPSTREAMS="$home/bundle/files:ro maps::ro" \
-  rclone mount ark: "$ark" --read-only --vfs-case-insensitive --dir-cache-time 24h --attr-timeout 1h \
-  --log-file "$home/mount.log" &
-mount=$!
-trap 'fusermount3 -uz "$ark" 2>/dev/null || true; kill $mount 2>/dev/null || true' EXIT
+fusermount3 -uz "$far" 2>/dev/null || true
+mkdir -p "$ark" "$far"
+export RCLONE_CONFIG_MAPS_TYPE=http RCLONE_CONFIG_MAPS_URL=$from/ark-client-maps/ RCLONE_CONFIG_ARK_TYPE=union
+export RCLONE_CONFIG_ARK_UPSTREAMS="$home/bundle/files:ro $free:ro $far:ro"
+mounts=()
+trap 'fusermount3 -uz "$ark" 2>/dev/null || true; fusermount3 -uz "$far" 2>/dev/null || true; kill "${mounts[@]}" 2>/dev/null || true' EXIT
+rclone mount maps: "$far" --read-only --dir-cache-time 24h --attr-timeout 1h --log-file "$home/mount.log" \
+  --cache-dir "$HOME/.cache/openark-client-box" --vfs-cache-mode full --vfs-cache-max-age 720h --vfs-cache-max-size 3G --vfs-fast-fingerprint \
+  --vfs-read-chunk-size 4M --vfs-read-chunk-size-limit 64M --vfs-read-ahead 32M --buffer-size 4M &
+mounts+=($!)
+for _ in $(seq 100); do [ ! -d "$far/shootergame" ] || break; sleep 0.2; done
+rclone mount ark: "$ark" --read-only --vfs-case-insensitive --dir-cache-time 24h --attr-timeout 1h --log-file "$home/mount.log" &
+mounts+=($!)
 for _ in $(seq 100); do [ ! -d "$ark/engine" ] || break; sleep 0.2; done
 [ -d "$ark/engine" ] || { grep -v "Config file" "$home/mount.log" | tail -3 | sed 's#//[^@/ ]*@#//#g'; exit 1; }
+lacking=$(grep -v '^#' tools/client-files-wanted.txt | grep . | while read -r file; do [ -s "$ark/$file" ] || echo "  $file"; done)
+[ -z "$lacking" ] || printf 'The store lacks these files of an ARK client, so what they draw is missing here (tools/client-files-wanted.txt):\n%s\n' "$lacking" >&2
 # score.ts builds from its own copy of the tree, which needs its packages beside it.
 build=$HOME/.cache/openark-client-truth/source/blood-ark-client
 mkdir -p "$build"

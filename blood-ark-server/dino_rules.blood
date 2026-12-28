@@ -397,7 +397,8 @@ pub fn step_sleeping_tame(mut actors: WorldActor.SoA, mut gp: ActorGameplay.SoA,
                 gp.unconscious[i] = 0u8
                 gp.torpor[i] = 0.0f32
                 gp.taming_affinity[i] = gp.required_tame_affinity[i]
-                gp.extra_level[i] = gp.extra_level[i] + (gp.base_level[i].to_f32() * p.tamed_level_multiplier * eff).to_u16()
+                // The levels taming adds are base levels, as if the creature had been born with them.
+                gp.base_level[i] = gp.base_level[i] + (gp.base_level[i].to_f32() * p.tamed_level_multiplier * eff).to_i32()
                 let hp = actors.max_health[i] * p.health_multiplier + p.health_add
                 actors.max_health[i] = if p.health_taming_multiplier > 0.0f32 { hp * (1.0f32 + p.health_taming_multiplier * eff) } else { hp }
                 actors.health[i] = actors.max_health[i]

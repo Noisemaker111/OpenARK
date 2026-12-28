@@ -546,10 +546,11 @@ priv fn difficulty_changed(old: Cluster, new: Cluster) -> bool {
     false
 }
 
-priv fn player_count(c: Cluster, map: str) -> u64 needs { RconExec } {
+/// Players on a map; none while it does not answer yet.
+priv fn players_on(c: Cluster, map: str) -> Option<u64> needs { RconExec } {
     match (try map_rcon(c, map, "ListPlayers")) {
-        .Ok(reply) => rcon_parse_players(reply).len(),
-        .Err(_) => 0u64,
+        .Ok(reply) => .Some(rcon_parse_players(reply).len()),
+        .Err(_) => .None,
     }
 }
 
@@ -571,91 +572,178 @@ priv fn record_live_change(c: Cluster, who: str, map: str, kind: str, what: str,
     append_line(std.path.join(c.ark_dir, "audit.log"), "$stamp\t$who\tgate\t[$map] $what -> $result ($detail)")
 }
 
-priv fn applied_count(path: str, before: str) -> Option<u64> needs { std.sys.Fs } {
-    let .Some(now) = read_opt_text(path) else { return .None }
-    if now == before {
-        return .None
-    }
-    let v = jparse(now)
-    if !v.is_object() {
-        return .None
-    }
-    .Some(vu64(v, "count") ?? 0u64)
+/// How long a map gets to apply a new `live-settings.kv` and read every value back from its memory (`livemods` waits
+/// three seconds in between, so anything that writes over them shows).
+const READ_BACK_WAIT_S: i64 = 12i64
+
+/// What one running map holds after an apply, from its `live-readback.json`.
+pub struct MapTook {
+    pub read: u64 = 0u64,
+    /// One sentence per setting the game does not hold as asked.
+    pub wrong: Vec<str> = [],
 }
 
-/// Writes `live-settings.kv` on each running map (empty maps first, saving populated ones) and
-/// asks it to reload; waits up to 2 s for the map to report what it applied.
-priv fn apply_live(c: Cluster, by: str, move reasons: Vec<str>, difficulty: bool) -> std.json.Value needs { std.sys.Fs, std.sys.Process, std.sys.Clock, RconExec } {
+/// A setting as the catalog spells it; `livemods` reports lower-case names.
+priv fn spelled(name: str) -> str {
+    let all = catalog_items()
+    for i in 0u64..all.len() {
+        let n = vstr(all[i], "name") ?? ""
+        if eq_ignore_ascii_case(n, name) {
+            return n
+        }
+    }
+    name.clone()
+}
+
+/// Judges a map's read-back. `set` are the settings someone gave a value (lower case), `changed` the ones this apply is for.
+pub fn judge_read_back(report: std.json.Value, set: std.Set<str>, changed: Vec<str>) -> MapTook {
+    let out = MapTook { read: vu64(report, "read") ?? 0u64 }
+    let differ = vitems(vget(report, "differ"))
+    let seen: std.Set<str> = Set.new()
+    for i in 0u64..differ.len() {
+        let name = vstr(differ[i], "setting") ?? ""
+        let got = vstr(differ[i], "got") ?? "?"
+        if seen.insert("$name=$got") {
+            out.wrong.push("${spelled(name)} is $got in the game, not ${vstr(differ[i], "want") ?? "?"}")
+        }
+    }
+    let overridden = vitems(vget(report, "overridden"))
+    for i in 0u64..overridden.len() {
+        let name = vstr(overridden[i], "setting") ?? ""
+        // An unset default losing to a value someone chose is how it should be.
+        if set.contains(name) && seen.insert(name.clone()) {
+            out.wrong.push("${spelled(name)} is ${vstr(overridden[i], "got") ?? "?"} in the game, not ${vstr(overridden[i], "want") ?? "?"}: ${spelled(vstr(overridden[i], "by") ?? "")} decides it")
+        }
+    }
+    let nowhere = vstr_items(vget(report, "nowhere"))
+    for i in 0u64..changed.len() {
+        let name = lower_ascii(changed[i])
+        if nowhere.contains(name) && set.contains(name) {
+            out.wrong.push("${spelled(name)} can not change in a running game: it starts with the map")
+        }
+    }
+    out
+}
+
+/// The map's read-back of the settings file written at `written_ns` or later; none when it does not come in time.
+priv fn wait_read_back(path: str, written_ns: i64, until_s: i64) -> Option<std.json.Value> needs { std.sys.Fs, std.sys.Clock } {
+    loop (_n: u64 = 0u64) {
+        let v = jparse(read_opt_text(path) ?? "")
+        let s = vget(v, "mtime_s").as_i64() ?? 0i64
+        let ns = vget(v, "mtime_ns").as_i64() ?? 0i64
+        let whole = written_ns / 1_000_000_000i64
+        if v.is_object() && (s > whole || (s == whole && ns >= written_ns % 1_000_000_000i64)) {
+            break Option.Some(v)
+        }
+        if now_unix_s() >= until_s {
+            break Option<std.json.Value>.None
+        }
+        std.sys.Clock.sleep(std.time.Duration { ns: 100_000_000i64 })
+        continue(_n + 1u64)
+    }
+}
+
+priv fn written_ns(path: str) -> i64 needs { std.sys.Fs } {
+    match (try std.sys.Fs.stat(path)) {
+        .Ok(st) => st.modified.ns,
+        .Err(_) => 0i64,
+    }
+}
+
+/// Writes `live-settings.kv` on each running map (empty maps first, saving populated ones), then waits for each to read
+/// every value back from the game's memory. `ok` is false when a map did not take one, and `note` says which.
+priv fn apply_live(c: Cluster, by: str, move reasons: Vec<str>, difficulty: bool, diffs: Vec<(str, str, str, str)>) -> std.json.Value needs { std.sys.Fs, std.sys.Process, std.sys.Clock, RconExec } {
     let active = running_maps(c)
-    let order: Vec<(str, u64)> = []
+    let order: Vec<(str, Option<u64>)> = []
+    let populated: Vec<(str, Option<u64>)> = []
     for i in 0u64..active.len() {
-        if player_count(c, active[i]) == 0u64 {
-            order.push((active[i].clone(), 0u64))
-        }
-    }
-    for i in 0u64..active.len() {
-        let n = player_count(c, active[i])
-        if n > 0u64 {
+        let n = players_on(c, active[i])
+        if (n ?? 0u64) == 0u64 {
             order.push((active[i].clone(), n))
+        } else {
+            populated.push((active[i].clone(), n))
         }
     }
-    let results: Vec<std.json.Value> = []
-    let hot = 0u64
+    for i in 0u64..populated.len() {
+        order.push(populated[i].clone())
+    }
+    let failed: Vec<str> = []
+    let starting: Vec<str> = []
+    // Every map gets its file first, so they all read back at the same time.
+    let sent: Vec<(str, str, i64, i64)> = []
     for i in 0u64..order.len() {
         let (map, players) = order[i]
         let title = cl_title(c, map)
         let save_note: str = "empty"
-        if players > 0u64 {
+        if (players ?? 0u64) > 0u64 {
             match (try map_rcon(c, map, "SaveWorld")) {
-                .Ok(_) => save_note = "saved (${std.text.show(players)} on)",
+                .Ok(_) => save_note = "saved (${std.text.show(players ?? 0u64)} on)",
                 .Err(e) => {
                     record_live_change(c, by, map, "live_settings", "apply live settings", "refused", e.message)
-                    results.push(jobj([("map", jstr(map)), ("title", jstr(title)), ("live_applied", juint(0u64)), ("hot_reload_active", jbool(false))]))
+                    failed.push("$title: the world could not be saved first, so nothing was changed (${e.message})")
                     continue
                 }
             }
         }
-        let dir = cl_map_dir(c, map)
-        let retro = std.path.join(dir, "live-retro.json")
-        let applied = std.path.join(dir, "live-applied.json")
-        let retro_before = read_opt_text(retro) ?? ""
-        let applied_before = read_opt_text(applied) ?? ""
-        if (try write_text_atomic(std.path.join(dir, "live-settings.kv"), live_settings_text(c, map))) is .Err(_) {
+        let kv = std.path.join(cl_map_dir(c, map), "live-settings.kv")
+        if (try write_text_atomic(kv, live_settings_text(c, map))) is .Err(_) {
             record_live_change(c, by, map, "live_settings", "apply live settings", "refused", "could not write live-settings.kv")
-            results.push(jobj([("map", jstr(map)), ("title", jstr(title)), ("live_applied", juint(0u64)), ("hot_reload_active", jbool(false))]))
+            failed.push("$title: its settings file could not be written")
             continue
         }
-        let count = loop (k: u64 = 0u64) {
-            let found = match applied_count(retro, retro_before) {
-                .Some(n) => Option.Some(n),
-                .None => applied_count(applied, applied_before),
-            }
-            if found.is_some() || k >= 20u64 {
-                break found
-            }
-            std.sys.Clock.sleep(std.time.Duration { ns: 100_000_000i64 })
-            continue(k + 1u64)
+        if players.is_none() {
+            starting.push(title)
+            record_live_change(c, by, map, "live_settings", "apply live settings", "starting", "not checked: the map is still starting")
+            continue
         }
-        if count.is_some() {
-            hot += 1u64
-        }
-        let n = count ?? 0u64
-        record_live_change(c, by, map, "live_settings", "apply live settings", if players > 0u64 { "saved_and_applied" } else { "applied" }, "$save_note; live_applied=${std.text.show(n)}, hot_reload=${if count.is_some() { "true" } else { "false" }}")
-        results.push(jobj([("map", jstr(map)), ("title", jstr(title)), ("live_applied", juint(n)), ("hot_reload_active", jbool(count.is_some()))]))
+        sent.push((map.clone(), save_note, written_ns(kv), now_unix_s() + READ_BACK_WAIT_S))
     }
-    let note = if results.is_empty() {
-        "Saved. Maps will use these settings when started."
-    } else if !reasons.is_empty() {
+    let results: Vec<std.json.Value> = []
+    let read = 0u64
+    for i in 0u64..sent.len() {
+        let (map, save_note, at_ns, until_s) = sent[i]
+        let title = cl_title(c, map)
+        let set: std.Set<str> = Set.new()
+        let eff = effective_settings(c, map)
+        for k in 0u64..eff.len() {
+            let (key, _) = eff[k]
+            let _ = set.insert(lower_ascii(setting_name_of(key)))
+        }
+        let changed: Vec<str> = []
+        for k in 0u64..diffs.len() {
+            let (key, scope, _, _) = diffs[k]
+            if scope == "cluster" || scope == map {
+                changed.push(setting_name_of(key))
+            }
+        }
+        let took = match wait_read_back(std.path.join(cl_map_dir(c, map), "live-readback.json"), at_ns, until_s) {
+            .Some(report) => judge_read_back(report, set, changed),
+            .None => MapTook { wrong: ["it did not report what the game holds, so nothing is known to have changed"] },
+        }
+        read += took.read
+        let ok = took.wrong.is_empty()
+        for k in 0u64..took.wrong.len() {
+            failed.push("$title: ${took.wrong[k]}")
+        }
+        record_live_change(c, by, map, "live_settings", "apply live settings", if ok { "applied" } else { "not_taken" }, "$save_note; ${if ok { "the game holds all ${std.text.show(took.read)} settings" } else { std.text.join(took.wrong, "; ") }}")
+        results.push(jobj([("map", jstr(map)), ("title", jstr(title)), ("settings_read", juint(took.read)), ("not_taken", jstrs(took.wrong)), ("ok", jbool(ok))]))
+    }
+    let note = if !failed.is_empty() {
+        "Saved, but not everything is live. ${std.text.join(failed, ". ")}."
+    } else if !reasons.is_empty() && !order.is_empty() {
         "Saved. Restart running maps to apply: ${std.text.join(reasons, ", ")}."
-    } else if hot > 0u64 {
-        "Applied live on ${std.text.show(results.len())} running map(s) — no restart needed."
+    } else if !starting.is_empty() {
+        "Saved. Not checked yet, still starting: ${std.text.join(starting, ", ")}."
+    } else if results.is_empty() {
+        "Saved. Maps will use these settings when started."
     } else {
-        "Saved. Running maps will pick up changes after one handover (to load live hot-reload)."
+        "Live on ${std.text.show(results.len())} running map(s): the game holds every setting (${std.text.show(read)} read back)."
     }
     jobj([
+        ("ok", jbool(failed.is_empty())),
         ("live", jobj([("maps", jlist(results)), ("restart_reasons", jstrs(reasons)), ("difficulty_changed", jbool(difficulty))])),
         ("note", jstr(note)),
-        ("maps", jlist(results)),
+        ("maps", jstrs(active)),
     ])
 }
 
@@ -779,14 +867,13 @@ priv fn apply_settings(c: Cluster, patch: std.json.Value, dry_run: bool, who: Wh
     AuditTrail.record(who, "changed ${std.text.join(changes, "; ")}")
     write_feature_toggles(new, setting_diffs(c, new))?
     write_live_mods_files(c, new)?
-    let applied = apply_live(new, who.name, reasons, difficulty)
+    let applied = apply_live(new, who.name, reasons, difficulty, setting_diffs(c, new))
     let note = vstr(applied, "note") ?? ""
-    let maps: Vec<str> = []
-    let rows = vitems(vget(applied, "maps"))
-    for i in 0u64..rows.len() {
-        maps.push(vstr(rows[i], "map") ?? "")
+    let history = record_history(new, who.name, vstr_items(vget(applied, "maps")), setting_diffs(c, new), note)
+    // An error, not a flag in a success: the page, the commands and the AI tools all stop on it.
+    if vbool(applied, "ok") != .Some(true) {
+        fail cmd_fail(502u16, note)
     }
-    let history = record_history(new, who.name, maps, setting_diffs(c, new), note)
     jobj([("ok", jbool(true)), ("changes", jstrs(changes)), ("note", jstr(note)), ("live", vget(applied, "live")), ("history_id", jopt(history))])
 }
 
@@ -866,11 +953,16 @@ priv fn settings_undo(c: Cluster, args: std.json.Value, who: Who) -> std.json.Va
     }
     let patch = jobj([("settings", cluster), ("map_settings", by_map)])
     let dry = vbool(args, "dry_run") ?? false
-    let out = apply_settings(c, patch, dry, who)?
-    if !dry {
+    let out = try apply_settings(c, patch, dry, who)
+    // Saved, though a map did not take it: the change is undone all the same.
+    let saved = match out {
+        .Ok(_) => true,
+        .Err(e) => e.status == 502u16,
+    }
+    if saved && !dry {
         append_line(history_path(c), jobj([("undo_of", jstr(id)), ("undone_at", jint(now_unix_s())), ("undone_by", jstr(who.name))]).encode())
     }
-    vset(out, "undone_id", jstr(id))
+    vset(out?, "undone_id", jstr(id))
 }
 
 priv fn edit_mods(c: Cluster, args: std.json.Value, who: Who, add: bool) -> std.json.Value needs { std.sys.Fs, std.sys.Process, std.sys.Clock, std.sys.Random, RconExec, AuditTrail } fails { CmdFail } {

@@ -1064,6 +1064,10 @@ pub fn load_map_sky_and_day_cycles(
     (out, dcs)
 }
 
+/// ARK's "Film Grain" video option, off as shipped: it alone lets the lens dirt mask show in the bloom.
+/// @derived UShooterGameUserSettings::SetToDefaults, UShooterGameUserSettings::ApplySettings (GAllowPostProcessDirtMask, ShooterGame.pdb)
+priv const FILM_GRAIN_OPTION: bool = false
+
 /// Packs the 80 f32 cooked PostProcess / DayCycleManager3 / TrueSky / AtmosphericFog + USkyLightData L0..L2 SH parameters.
 /// @derived Global_PostProcess_Blueprint_C / DayCycleManager3 / TrueSkySequenceActor_0 / USkyLightData
 priv fn pack_ark_post_process_params(ms: MapSkySettings) -> Vec<u8> {
@@ -1094,7 +1098,7 @@ priv fn pack_ark_post_process_params(ms: MapSkySettings) -> Vec<u8> {
     write_f32_le(mut ps, 88u64, ms.scatter_g)
     write_f32_le(mut ps, 92u64, ms.scatter_b)
     for i in 0u64..20u64 { write_f32_le(mut ps, 96u64 + i * 4u64, ms.bloom_stages[i]) }
-    write_f32_le(mut ps, 176u64, ms.bloom_dirt_intensity * ms.bloom_dirt_tint_r)
+    write_f32_le(mut ps, 176u64, if FILM_GRAIN_OPTION { ms.bloom_dirt_intensity * ms.bloom_dirt_tint_r } else { 0.0f32 })
     write_f32_le(mut ps, 180u64, if ms.atmo_visible { 1.0f32 } else { 0.0f32 })
     write_f32_le(mut ps, 184u64, ms.truesky_haze)
     write_f32_le(mut ps, 188u64, ms.vignette_intensity)
@@ -1102,13 +1106,14 @@ priv fn pack_ark_post_process_params(ms: MapSkySettings) -> Vec<u8> {
     for i in 0u64..28u64 { write_f32_le(mut ps, 196u64 + i * 4u64, ms.cooked_sky_sh[i]) }
     for i in 0u64..28u64 { write_f32_le(mut ps, 320u64 + i * 4u64, ms.cooked_sky_sh_next[i]) }
     write_f32_le(mut ps, 312u64, ms.shadow_distance_m)
+    write_f32_le(mut ps, 316u64, ms.auto_exposure_bias)
     pp
 }
 
 /// Updates the cooked post-process uniforms on `ArkWgpuHost` AND all pure-Blood `GpuWorldPasses`
 /// sub-passes (`ehf`, `env`, `eye`, `sky`), keeping LUT/dirt/cloud textures resident across scenes in `slice-batch`.
 /// @derived Global_PostProcess_Blueprint_C / DayCycleManager3
-pub fn update_ark_post_process_for_scene(mut gpu_passes: GpuWorldPasses, ms: MapSkySettings) needs { ArkWgpuHost, WgpuFfi } {
+pub fn update_ark_post_process_for_scene(mut gpu_passes: GpuWorldPasses, ms: MapSkySettings) needs { std.sys.Fs, ArkWgpuHost, WgpuFfi } {
     let pp = pack_ark_post_process_params(ms)
     let empty = Vec.new<u8>()
     let _ = ArkWgpuHost.set_post_process(empty.view_of(), 0u32, 0u32, pp.view_of())

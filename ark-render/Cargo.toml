@@ -47,3 +47,11 @@ opt-level = 2
 lto = false
 codegen-units = 16
 incremental = true
+
+# What our own crates call to hash, unpack and draw, also where the queue compiles the rest unoptimized: two tests spent
+# 111 s in it.
+[profile.fast.package."*"]
+opt-level = 2
+
+[profile.fast.package.ui-raster]
+opt-level = 2

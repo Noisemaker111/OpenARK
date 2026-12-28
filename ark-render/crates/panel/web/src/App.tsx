@@ -776,8 +776,7 @@ export function App() {
           void track(
             `Applying ${p.name}…`,
             async () => {
-              const r = await putSettings<{ note: string }>({ settings: p.values });
-              await refreshSettings();
+              const r = await putSettings<{ note: string }>({ settings: p.values }).finally(refreshSettings);
               return r;
             },
             (r) => ({ title: `Applied ${p.name}`, description: r.note }),

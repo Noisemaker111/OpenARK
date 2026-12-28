@@ -35,7 +35,8 @@ export async function track<T>(
     });
     return r;
   } catch (e) {
-    toast.error(e instanceof Error ? e.message : String(e), { id, duration: 7000 });
+    const why = e instanceof Error ? e.message : String(e);
+    toast.error(why, { id, duration: Math.max(7000, why.length * 90) });
     return undefined;
   }
 }

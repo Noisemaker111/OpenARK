@@ -113,18 +113,25 @@ pub fn ts_camera(
     TsCamera { view, proj }
 }
 
+/// TrueSKY metres in one of the client's metres: the actor's `MetresPerUnit` is 0.1 per UE unit
+/// (the constructor's; the island cooks none), so every distance it is handed is ten times the
+/// world's. The captured `viewPosition` and near plane read the same.
+/// @derived ATrueSkySequenceActor::ATrueSkySequenceActor (MetresPerUnit), stock ShooterGame.exe RenderDoc frame
+pub const TS_PER_CLIENT_METRE: f32 = 10.0f32
+
 /// The client's Y-up metre camera in TrueSKY's space. The client's world is `(UE X, UE Z,
-/// UE Y)` around `origin_ue` (cm); stock hands TrueSKY `(UE Y, UE X, UE Z) / 100`. The depth
+/// UE Y)` around `origin_ue` (cm); stock hands TrueSKY `(UE Y, UE X, UE Z)` in its own metres. The depth
 /// terms are those of the client's `perspective_rh_zo`, so the depth buffer it drew linearizes.
-/// @derived ShooterGame.exe AdaptViewMatrix (metresPerUnit 0.01, flipx, flapz, yaw 90)
+/// @derived ShooterGame.exe AdaptViewMatrix (flipx, flapz, yaw 90)
 pub fn ts_camera_from_client(cam: Camera, origin_ue: (f32, f32, f32)) -> TsCamera {
     let f = ts_normalize((cam.target.x - cam.position.x, cam.target.y - cam.position.y, cam.target.z - cam.position.z))
     let r = ts_normalize(ts_cross(f, (0.0f32, 1.0f32, 0.0f32)))
     let u = ts_cross(r, f)
-    let eye = (cam.position.z + origin_ue.1 * 0.01f32, cam.position.x + origin_ue.0 * 0.01f32, cam.position.y + origin_ue.2 * 0.01f32)
+    let s = TS_PER_CLIENT_METRE
+    let eye = ((cam.position.z + origin_ue.1 * 0.01f32) * s, (cam.position.x + origin_ue.0 * 0.01f32) * s, (cam.position.y + origin_ue.2 * 0.01f32) * s)
     let sy = 1.0f32 / std.f32.tan(cam.fov_y_rad * 0.5f32)
     let m22 = cam.z_far / (cam.z_near - cam.z_far)
-    ts_camera(eye, (r.2, r.0, r.1), (u.2, u.0, u.1), (f.2, f.0, f.1), sy / cam.aspect, sy, m22, m22 * cam.z_near)
+    ts_camera(eye, (r.2, r.0, r.1), (u.2, u.0, u.1), (f.2, f.0, f.1), sy / cam.aspect, sy, m22, m22 * cam.z_near * s)
 }
 
 /// @derived SimulCrossPlatform_MD.dll simul::crossplatform::GetCameraPosVector

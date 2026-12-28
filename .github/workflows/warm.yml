@@ -10,7 +10,7 @@ permissions:
   contents: read
 concurrency:
   group: warm
-  cancel-in-progress: true
+  cancel-in-progress: false # one cut off keeps nothing: 28 of a day's 73 were, and the next made it all again
 jobs:
   warm:
     runs-on: ubuntu-24.04
@@ -22,7 +22,6 @@ jobs:
         with:
           ref: main
           persist-credentials: false
-      - run: echo "trunk=$(git rev-parse HEAD)" >> "$GITHUB_ENV"
       - name: Date each file by its content
         run: |
           git ls-files -sz | perl -0ne 'chomp; utime hex $1, hex $1, $2 if /^\d+ (\w{7})\w* 0\t(.*)/s'
@@ -33,7 +32,7 @@ jobs:
             ~/.cache/blood
             .blood
           # Made from nothing each time: in a state carried on through many merges Blood stops keeping what it checked.
-          key: blood-for-${{ env.trunk }}
+          key: blood-for-${{ hashFiles('workspace.blood', 'package.lock', 'blood-ark-core/**', 'blood-ark-bpvm/**', 'blood-ark-server/**', 'openark-blood-studio/**', 'blood/cli/**') }}
       - if: steps.kept.outputs.cache-hit != 'true'
         name: Blood
         run: |

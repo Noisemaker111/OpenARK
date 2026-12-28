@@ -1,26 +1,13 @@
-/// Pure-Blood TrueSky Volumetric Day-Cycle Cloud Blend (`FAtmosphereDayCycleBlendPS` + sky composite)
-/// and Temporal AA (`PostProcessTemporalAA` YCoCg neighborhood variance clamp + previous-frame history ping-pong).
-/// Every pass writes real non-zero constant buffers and feeds its output directly into the presented frame.
-/// @derived Engine/GlobalShaderCache-PCD3D_SM5.bin FAtmosphereDayCycleBlendPS, FPostProcessTemporalAAPS<0,0>
+/// The frame's TrueSKY sky and clouds (`truesky_frame.blood`) and Temporal AA (`PostProcessTemporalAA`
+/// YCoCg neighborhood variance clamp + previous-frame history ping-pong).
+/// @derived FTrueSkyPlugin::RenderFrame; Engine/GlobalShaderCache-PCD3D_SM5.bin FPostProcessTemporalAAPS<0,0>
 namespace blood_ark_client
 
-/// Opaque `WgpuFfi` handles for real TrueSky volumetric clouds and Temporal AA history ping-pong.
+/// The TrueSKY view and the Temporal AA history ping-pong.
+/// @derived FTrueSkyPlugin::RenderFrame, FPostProcessTemporalAAPS<0,0>
 pub struct GpuVolTaaState {
-    // TrueSky / DayCycle half-res 2-MRT RGBA16Float volumetric cloud blend + sky composite
-    pub ts_ps_mod: u64
-    pub ts_bgl: u64
-    pub ts_pipe: u64
-    pub ts_cb0: u64
-    pub ts_bg: u64
-    pub ts_rt0_tex: u64
-    pub ts_rt0_view: u64
-    pub ts_rt1_tex: u64
-    pub ts_rt1_view: u64
-    pub ts_comp_mod: u64
-    pub ts_comp_bgl: u64
-    pub ts_comp_pipe: u64
-    pub ts_comp_cb0: u64
-    pub ts_comp_bg: u64
+    /// Empty until the install's effects and weather have loaded.
+    pub sky: Vec<TsFrame>
     // Temporal AA with previous-frame RGBA16Float history ping-pong
     pub taa_mod: u64
     pub taa_bgl: u64
@@ -36,12 +23,10 @@ pub struct GpuVolTaaState {
 }
 
 /// Returns an empty `GpuVolTaaState`.
-/// @derived Engine/GlobalShaderCache-PCD3D_SM5.bin FAtmosphereDayCycleBlendPS, FPostProcessTemporalAAPS<0,0>
+/// @derived FTrueSkyPlugin::RenderFrame, FPostProcessTemporalAAPS<0,0>
 pub fn gpu_vol_taa_empty() -> GpuVolTaaState {
     GpuVolTaaState {
-        ts_ps_mod: 0u64, ts_bgl: 0u64, ts_pipe: 0u64, ts_cb0: 0u64, ts_bg: 0u64,
-        ts_rt0_tex: 0u64, ts_rt0_view: 0u64, ts_rt1_tex: 0u64, ts_rt1_view: 0u64,
-        ts_comp_mod: 0u64, ts_comp_bgl: 0u64, ts_comp_pipe: 0u64, ts_comp_cb0: 0u64, ts_comp_bg: 0u64,
+        sky: [],
         taa_mod: 0u64, taa_bgl: 0u64, taa_pipe: 0u64, taa_cb0: 0u64,
         taa_hist_tex: Vec.filled(2u64, 0u64), taa_hist_view: Vec.filled(2u64, 0u64),
         taa_bg: Vec.filled(2u64, 0u64),
@@ -64,10 +49,6 @@ priv fn vt_rel(h: u64) -> u64 needs { WgpuFfi } {
 /// Releases RT-sized textures and bind groups owned by `GpuVolTaaState`.
 /// @derived FSceneRenderTargets::ReleaseDynamicRHI (ShooterGame.pdb)
 pub fn gpu_vol_taa_release_rts(mut st: GpuVolTaaState) needs { WgpuFfi } {
-    st.ts_bg = vt_rel(st.ts_bg)
-    st.ts_comp_bg = vt_rel(st.ts_comp_bg)
-    st.ts_rt0_view = vt_rel(st.ts_rt0_view); st.ts_rt0_tex = vt_rel(st.ts_rt0_tex)
-    st.ts_rt1_view = vt_rel(st.ts_rt1_view); st.ts_rt1_tex = vt_rel(st.ts_rt1_tex)
     for i in 0u64..2u64 {
         st.taa_bg[i] = vt_rel(st.taa_bg[i])
         st.taa_hist_view[i] = vt_rel(st.taa_hist_view[i])
@@ -77,8 +58,8 @@ pub fn gpu_vol_taa_release_rts(mut st: GpuVolTaaState) needs { WgpuFfi } {
     st.taa_ping = 0u32
 }
 
-/// Initializes pipelines and uniform buffers for `FAtmosphereDayCycleBlendPS`, volumetric sky composite, and Temporal AA.
-/// @derived Engine/GlobalShaderCache-PCD3D_SM5.bin FAtmosphereDayCycleBlendPS, FPostProcessTemporalAAPS<0,0>
+/// Loads the TrueSKY frame and initializes the Temporal AA pipeline.
+/// @derived FTrueSkyPlugin::RenderFrame; Engine/GlobalShaderCache-PCD3D_SM5.bin FPostProcessTemporalAAPS<0,0>
 pub fn gpu_vol_taa_init(mut st: GpuVolTaaState, pvs_h: [u64]) needs { std.sys.Env, std.sys.Fs, WgpuFfi } {
     if pvs_h.len() < 34u64 { return }
     let pp_vs = pvs_h[5u64]
@@ -86,80 +67,11 @@ pub fn gpu_vol_taa_init(mut st: GpuVolTaaState, pvs_h: [u64]) needs { std.sys.En
     if pp_vs == 0u64 || vs_bgl == 0u64 { return }
     let cu = WGPU_BUF_UNIFORM | WGPU_BUF_COPY_DST
 
-    // 1. Cooked FAtmosphereDayCycleBlendPS (half-res 2-MRT RGBA16Float scatter + loss)
-    if st.ts_pipe == 0u64 {
-        if dxbc_find_ark_root() is .Some(root) {
-            let gsc = "$root/Engine/GlobalShaderCache-PCD3D_SM5.bin"
-            if dxbc_find_in_global_cache(gsc, "FAtmosphereDayCycleBlendPS") is .Some(pdx) {
-                let pbm = DxbcBindMap {
-                    cb_group: 0u32, cb_binding_base: 0u32, tex_group: 0u32, tex_binding_base: 32u32,
-                    samp_group: 0u32, samp_binding_base: 16u32, entry_name: "fs_ts_blend_dxbc",
-                    use_explicit_bindings: false, preserve_cb_layout: true,
-                }
-                if dxbc_to_wgsl(pdx.view_of(), pbm) is .Some((pwgsl, _pi)) {
-                    st.ts_ps_mod = wgpu_create_shader_str(pwgsl)
-                }
-            }
-        }
-        if st.ts_ps_mod != 0u64 {
-            let b = std.bytes.Bytes.with_capacity(9u64 * 24u64)
-            wgpu_bgl_push_buf(mut b, 0u32, WGPU_STAGE_FRAGMENT)
-            for i in 0u32..4u32 { wgpu_bgl_push_samp(mut b, 16u32 + i, WGPU_STAGE_FRAGMENT, true) }
-            for i in 0u32..4u32 { wgpu_bgl_push_tex(mut b, 32u32 + i, WGPU_STAGE_FRAGMENT, WGPU_BGL_TEX_FLOAT, WGPU_VDIM_2D) }
-            st.ts_bgl = WgpuFfi.create_bgl(b.view_of())
-            let pl = wgpu_create_pipeline_layout_2(st.ts_bgl, vs_bgl)
-            let d = std.bytes.Bytes.with_capacity(224u64)
-            wgpu_rpipe_push_hdr(mut d, WGPU_TOPO_TRI_LIST, WGPU_FRONT_CCW, WGPU_CULL_NONE,
-                false, 0u32, false, 0u32, 0i32, 0.0f32, 1u32, 2u32, true)
-            d.push_u32_le(32u32); d.push_u32_le(WGPU_STEP_VERTEX); d.push_u32_le(2u32)
-            d.push_u32_le(WGPU_VTX_FLOAT32X4); d.push_u32_le(0u32); d.push_u32_le(0u32)
-            d.push_u32_le(WGPU_VTX_FLOAT32X4); d.push_u32_le(16u32); d.push_u32_le(1u32)
-            wgpu_rpipe_push_target(mut d, WGPU_FMT_RGBA16_FLOAT, WGPU_WRITE_ALL, false, 0u32, 0u32, 0u32, 0u32, 0u32, 0u32)
-            wgpu_rpipe_push_target(mut d, WGPU_FMT_RGBA16_FLOAT, WGPU_WRITE_ALL, false, 0u32, 0u32, 0u32, 0u32, 0u32, 0u32)
-            let ve = std.bytes.of_str("vs_pp_dxbc"); let fe = std.bytes.of_str("fs_ts_blend_dxbc")
-            st.ts_pipe = WgpuFfi.create_render_pipeline(pl, pp_vs, ve.view_of(), st.ts_ps_mod, fe.view_of(), d.view_of())
-            let _ = WgpuFfi.release(pl)
-            st.ts_cb0 = WgpuFfi.create_buffer(4u64 * 16u64, cu)
-        }
+    if st.sky.is_empty() {
+        if ts_frame_load() is .Some(frame) { st.sky.push(frame) }
     }
 
-    // 2. Volumetric Sky Composite pass (reads half-res ts_rt0 scatter + ts_rt1 loss + full-res SceneDepth -> SceneColor)
-    if st.ts_comp_pipe == 0u64 {
-        let cb = std.bytes.Bytes.with_capacity(768u64)
-        cb.push_str("struct CompCb { params: vec4<f32>, };\n")
-        cb.push_str("@group(0) @binding(0) var<uniform> cb0: CompCb;\n")
-        cb.push_str("@group(0) @binding(16) var s_lin: sampler;\n")
-        cb.push_str("@group(0) @binding(32) var t_scatter: texture_2d<f32>;\n")
-        cb.push_str("@group(0) @binding(33) var t_loss: texture_2d<f32>;\n")
-        cb.push_str("@group(0) @binding(34) var t_depth: texture_2d<f32>;\n")
-        cb.push_str("@fragment fn fs_ts_comp(@builtin(position) pos: vec4<f32>, @location(0) uv0: vec4<f32>) -> @location(0) vec4<f32> {\n")
-        cb.push_str("  let d = textureLoad(t_depth, vec2<i32>(pos.xy), 0).x;\n")
-        cb.push_str("  let sky_mask = select(0.0, 1.0, d >= 0.99999) * cb0.params.w;\n")
-        cb.push_str("  let sc = max(textureSample(t_scatter, s_lin, uv0.xy).rgb, vec3<f32>(0.0));\n")
-        cb.push_str("  let ls = clamp(textureSample(t_loss, s_lin, uv0.xy).rgb, vec3<f32>(0.0), vec3<f32>(1.0));\n")
-        cb.push_str("  let trans = mix(1.0, clamp(dot(ls, vec3<f32>(0.333333)), 0.94, 1.0), sky_mask * cb0.params.y);\n")
-        cb.push_str("  return vec4<f32>(sc * cb0.params.x * sky_mask, trans);\n")
-        cb.push_str("}\n")
-        let comp_wgsl = std.text.from_utf8_lossy(cb.view_of())
-        st.ts_comp_mod = wgpu_create_shader_str(comp_wgsl)
-        if st.ts_comp_mod != 0u64 {
-            let b = std.bytes.Bytes.with_capacity(5u64 * 24u64)
-            wgpu_bgl_push_buf(mut b, 0u32, WGPU_STAGE_FRAGMENT)
-            wgpu_bgl_push_samp(mut b, 16u32, WGPU_STAGE_FRAGMENT, true)
-            wgpu_bgl_push_tex(mut b, 32u32, WGPU_STAGE_FRAGMENT, WGPU_BGL_TEX_FLOAT, WGPU_VDIM_2D)
-            wgpu_bgl_push_tex(mut b, 33u32, WGPU_STAGE_FRAGMENT, WGPU_BGL_TEX_FLOAT, WGPU_VDIM_2D)
-            wgpu_bgl_push_tex(mut b, 34u32, WGPU_STAGE_FRAGMENT, WGPU_BGL_TEX_UNFILTERABLE_FLOAT, WGPU_VDIM_2D)
-            st.ts_comp_bgl = WgpuFfi.create_bgl(b.view_of())
-            let pl = wgpu_create_pipeline_layout_2(st.ts_comp_bgl, vs_bgl)
-            st.ts_comp_pipe = pv_make_fs_pipe(pl, pp_vs, "vs_pp_dxbc", st.ts_comp_mod, "fs_ts_comp",
-                32u32, 2u32, WGPU_FMT_RGBA16_FLOAT, WGPU_WRITE_ALL, true,
-                WGPU_BLEND_ADD, WGPU_BF_ONE, WGPU_BF_SRC_ALPHA, WGPU_BLEND_ADD, WGPU_BF_ZERO, WGPU_BF_ONE)
-            let _ = WgpuFfi.release(pl)
-            st.ts_comp_cb0 = WgpuFfi.create_buffer(16u64, cu)
-        }
-    }
-
-    // 3. Real Temporal AA (UE4 PostProcessTemporalAA: ClipToPrevClip reprojection + 3x3 YCoCg variance clamp + history ping-pong)
+    // Temporal AA (UE4 PostProcessTemporalAA: ClipToPrevClip reprojection + 3x3 YCoCg variance clamp + history ping-pong)
     if st.taa_pipe == 0u64 {
         let tb = std.bytes.Bytes.with_capacity(2048u64)
         tb.push_str("struct TaaCb {\n")
@@ -227,47 +139,20 @@ pub fn gpu_vol_taa_init(mut st: GpuVolTaaState, pvs_h: [u64]) needs { std.sys.En
     }
 }
 
-/// Rebuilds RT-sized textures and bind groups for TrueSky volumetric clouds and Temporal AA history ping-pong.
+/// Rebuilds the Temporal AA history ping-pong for a new target size. The TrueSKY view sizes its
+/// own targets as it draws.
 /// @derived FSceneRenderTargets::Allocate (ShooterGame.pdb)
 pub fn gpu_vol_taa_rebuild_rts(
     mut st: GpuVolTaaState,
     t: GpuTargets,
     clamp_samp: u64,
-    sky_clouds_view: u64,
-    atmo_irrad_view: u64,
-    atmo_trans_view: u64,
-    def_wht_view: u64,
+    _sky_clouds_view: u64,
+    _atmo_irrad_view: u64,
+    _atmo_trans_view: u64,
+    _def_wht_view: u64,
 ) needs { WgpuFfi } {
     gpu_vol_taa_release_rts(mut st)
     if t.width == 0u32 || t.height == 0u32 || clamp_samp == 0u64 || t.gbuf_dir_view == 0u64 || t.gbuf_depth_view == 0u64 { return }
-    let hw = if t.width > 1u32 { t.width / 2u32 } else { 1u32 }
-    let hh = if t.height > 1u32 { t.height / 2u32 } else { 1u32 }
-    let rtu = WGPU_TEX_RENDER_ATTACHMENT | WGPU_TEX_BINDING
-
-    // TrueSky half-res 2-MRT RGBA16Float targets (scatter + loss) using real cloud + Bruneton atmosphere LUTs
-    if st.ts_bgl != 0u64 && st.ts_cb0 != 0u64 && sky_clouds_view != 0u64 && atmo_irrad_view != 0u64 && atmo_trans_view != 0u64 && def_wht_view != 0u64 {
-        st.ts_rt0_tex = WgpuFfi.create_texture(hw, hh, 1u32, 1u32, WGPU_DIM_2D, WGPU_FMT_RGBA16_FLOAT, rtu, 0u32)
-        st.ts_rt0_view = if st.ts_rt0_tex != 0u64 { WgpuFfi.create_view(st.ts_rt0_tex, 0u32, 0u32, 0u32, 0u32, 0u32, 0u32, 0u32) } else { 0u64 }
-        st.ts_rt1_tex = WgpuFfi.create_texture(hw, hh, 1u32, 1u32, WGPU_DIM_2D, WGPU_FMT_RGBA16_FLOAT, rtu, 0u32)
-        st.ts_rt1_view = if st.ts_rt1_tex != 0u64 { WgpuFfi.create_view(st.ts_rt1_tex, 0u32, 0u32, 0u32, 0u32, 0u32, 0u32, 0u32) } else { 0u64 }
-        let g = std.bytes.Bytes.with_capacity(9u64 * 32u64)
-        wgpu_bg_push_buf(mut g, 0u32, st.ts_cb0, 0u64, 4u64 * 16u64)
-        for i in 0u32..4u32 { wgpu_bg_push_samp(mut g, 16u32 + i, clamp_samp) }
-        wgpu_bg_push_view(mut g, 32u32, sky_clouds_view)
-        wgpu_bg_push_view(mut g, 33u32, atmo_irrad_view)
-        wgpu_bg_push_view(mut g, 34u32, atmo_trans_view)
-        wgpu_bg_push_view(mut g, 35u32, def_wht_view)
-        st.ts_bg = WgpuFfi.create_bg(st.ts_bgl, g.view_of())
-    }
-    if st.ts_comp_bgl != 0u64 && st.ts_comp_cb0 != 0u64 && st.ts_rt0_view != 0u64 && st.ts_rt1_view != 0u64 {
-        let g = std.bytes.Bytes.with_capacity(5u64 * 32u64)
-        wgpu_bg_push_buf(mut g, 0u32, st.ts_comp_cb0, 0u64, 16u64)
-        wgpu_bg_push_samp(mut g, 16u32, clamp_samp)
-        wgpu_bg_push_view(mut g, 32u32, st.ts_rt0_view)
-        wgpu_bg_push_view(mut g, 33u32, st.ts_rt1_view)
-        wgpu_bg_push_view(mut g, 34u32, t.gbuf_depth_view)
-        st.ts_comp_bg = WgpuFfi.create_bg(st.ts_comp_bgl, g.view_of())
-    }
 
     // Temporal AA previous-frame history ping-pong pair (full-res RGBA16Float)
     if st.taa_bgl != 0u64 && st.taa_cb0 != 0u64 {
@@ -312,32 +197,6 @@ priv fn vt_mat4_identity() -> Vec<f32> {
     m
 }
 
-/// Writes `FAtmosphereDayCycleBlendPS` constant buffer directly from cooked
-/// `theisland.umap` `DirectionalLight` sun chromaticity (`uf[64..66]`).
-/// @derived FAtmosphereDayCycleBlendPS::SetParameters (ShooterGame.pdb)
-priv fn gpu_truesky_update_cb(st: GpuVolTaaState, uf: [f32]) needs { WgpuFfi } {
-    let uw = if uf[73u64] < 0.0f32 { 0.0f32 } else if uf[73u64] > 1.0f32 { 1.0f32 } else { uf[73u64] }
-    let s0 = uf[64u64]; let s1 = uf[65u64]; let s2 = uf[66u64]
-    let sun_max = if s0 > s1 { if s0 > s2 { s0 } else { s2 } } else { if s1 > s2 { s1 } else { s2 } }
-    let day_f = if sun_max >= 5.0f32 { 1.0f32 } else { let t = sun_max / 30.0f32; let t2 = t * t; if t2 < 0.02f32 { 0.02f32 } else { t2 } }
-
-    if st.ts_cb0 != 0u64 {
-        let cb = Vec.filled(16u64, 0.0f32)
-        // Exact FAtmosphereDayCycleBlendPS DXBC cb0 layout:
-        // cb0[1].x = TextureLerpValue, cb0[2] = TextureTintScatter, cb0[3] = TextureTintLoss
-        let norm = if sun_max > 0.001f32 { day_f / sun_max } else { 0.0f32 }
-        cb[4u64] = 0.5f32 * day_f
-        cb[8u64] = s0 * norm; cb[9u64] = s1 * norm; cb[10u64] = s2 * norm; cb[11u64] = 1.0f32
-        cb[12u64] = 1.0f32; cb[13u64] = 1.0f32; cb[14u64] = 1.0f32; cb[15u64] = 1.0f32
-        let _ = wgpu_write_f32s(st.ts_cb0, cb.view_of())
-    }
-    if st.ts_comp_cb0 != 0u64 {
-        let ccb = Vec.filled(4u64, 0.0f32)
-        ccb[0u64] = 0.035f32 * day_f; ccb[1u64] = 0.25f32; ccb[2u64] = 0.99999f32; ccb[3u64] = 1.0f32 - uw
-        let _ = wgpu_write_f32s(st.ts_comp_cb0, ccb.view_of())
-    }
-}
-
 /// Writes `FPostProcessTemporalAAPS` reprojection matrix and blend weights.
 /// @derived FPostProcessTemporalAAPS<0,0>::SetParameters (ShooterGame.pdb)
 priv fn gpu_taa_update_cb(mut st: GpuVolTaaState, uf: [f32], w: u32, h: u32) needs { WgpuFfi } {
@@ -356,10 +215,20 @@ priv fn gpu_taa_update_cb(mut st: GpuVolTaaState, uf: [f32], w: u32, h: u32) nee
     for i in 0u64..16u64 { st.taa_prev_vp[i] = cur_vp[i] }
 }
 
-/// Writes per-frame constant buffers for TrueSky volumetric clouds and Temporal AA.
-/// @derived FAtmosphereDayCycleBlendPS::SetParameters, FPostProcessTemporalAAPS<0,0>::SetParameters
+/// Writes the Temporal AA constants of the frame.
+/// @derived FPostProcessTemporalAAPS<0,0>::SetParameters
 pub fn gpu_vol_taa_update_cbs(mut st: GpuVolTaaState, uf: [f32], w: u32, h: u32) needs { WgpuFfi } {
     if uf.len() < 74u64 || w == 0u32 || h == 0u32 { return }
-    gpu_truesky_update_cb(st, uf)
     gpu_taa_update_cb(mut st, uf, w, h)
+}
+
+/// Records TrueSKY's sky and clouds over the scene colour, from the frame uniforms (camera,
+/// time of day and running time) and the world origin the client's metres are counted from.
+/// Returns the draws it made (three 2D fades and the ten view passes): zero without a loaded frame.
+/// @derived FTrueSkyPlugin::RenderFrame (after the base pass and lighting)
+pub fn gpu_truesky_encode(enc: u64, mut st: GpuVolTaaState, t: GpuTargets, uf: [f32], origin_ue: (f32, f32, f32)) -> u32 needs { WgpuFfi } {
+    if st.sky.is_empty() || uf.len() < 74u64 || t.gbuf_depth_view == 0u64 || t.gbuf_dir_view == 0u64 { return 0u32 }
+    let cam = ts_camera_from_frame(uf, origin_ue)
+    let ran = ts_frame_record(mut st.sky[0u64], enc, cam, uf[68u64], uf[39u64], t.gbuf_depth_view, t.gbuf_dir_view, t.width, t.height)
+    if ran { 13u32 } else { 0u32 }
 }

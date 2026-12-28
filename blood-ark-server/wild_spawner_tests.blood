@@ -2,7 +2,7 @@
 /// `.ark` restart.
 namespace blood_ark_server
 
-priv fn spawn_run(mut srv: ArkServer, secs: u64) {
+priv fn spawn_run(mut srv: ArkServer, secs: u64) needs { std.sys.Fs } {
     for _ in 0u64..secs * 30u64 {
         srv.tick_count += 1u64
         let _ = srv.step_simulation_tick(FIXED_DT_30HZ)
