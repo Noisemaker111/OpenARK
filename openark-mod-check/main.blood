@@ -2,7 +2,7 @@ namespace openark_mod_check
 
 fn say(s: str) needs { std.sys.Stdio } { std.sys.Stdio.write_out("$s\n") catch { std.sys.IoError { .. } => {} } }
 
-/// `mod` checks a mod; the rest make the check's own files. `README.md` has each.
+/// `mod` checks a mod; the rest make the check's own files. `docs/mod-check.md` has each.
 pub fn main() -> u8 {
     provide { std.sys.Host } {
         let args = std.os.args()
