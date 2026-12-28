@@ -1,0 +1,78 @@
+/// The short words a server has for one player, heard over UDP by a headless stock-protocol client.
+namespace blood_ark_server
+
+test "over UDP a player hears what a plant's menu answers, that their item's wait began, that they are at the top level, and why they were kicked" {
+    provide { std.sys.Host } {
+    let ip = std.sys.Ipv4Addr.from_bits(0x7F00_0001u32)
+    let local = std.sys.SocketAddr.V4 { ip, port: 0u16 }
+    let done = try {
+        let qfd = std.sys.bind_udp(local)?
+        defer std.sys.Net.close_quiet(move qfd)
+        let gfd = std.sys.bind_udp(local)?
+        defer std.sys.Net.close_quiet(move gfd)
+        let one = std.sys.bind_udp(local)?
+        defer std.sys.Net.close_quiet(move one)
+        std.sys.Net.set_nonblocking(qfd, true)?
+        std.sys.Net.set_nonblocking(gfd, true)?
+        std.sys.Net.set_nonblocking(one, true)?
+        let game = std.sys.SocketAddr.V4 { ip, port: std.sys.Net.local_port(gfd)? }
+        let srv = ArkServer.new("Notices", "TheIsland", std.sys.Net.local_port(gfd)?, WorldActor.SoA.with_capacity(0u64))
+        srv.on_fixture = true
+        let ember = join_as(one, mut srv, qfd, gfd, game, "Ember", "76561198000000830")?
+        srv.peers[0].blood_compat = false
+        let ai = srv.peers[0].player_actor_idx ?? 0u64
+
+        // A plant beside them that nobody can pick by hand.
+        let plant = NetworkGuid.from_u32(40_001u32)
+        let _ = srv.foliage.insert_raw(RawFoliageInstance { component_guid: plant, instance_index: 0u32, x: srv.actors.px[ai] + 100.0f32, y: srv.actors.py[ai], z: srv.actors.pz[ai], scale: 1.0f32, harvest_scale: 1.0f32, kind: 0u8, blocking: 0u8, solid: FoliageSolid.none() }, 60.0f32)
+        srv.harvest.components.insert(plant.val, 0i32)
+        srv.harvest.classes.push(HarvestClass {
+            package: "/Game/Thorns", chain: Vec.new<str>(), health: 100.0f32, scales_with_size: false, interval: 25.0f32, xp_multiplier: 1.0f32,
+            single_unit: false, clamp: false, give_min: 1i32, give_max: 1i32, self_damage: 1.0f32, usable: false, use_damage: 0.0f32, use_type: "",
+            use_sphere: 0.0f32, priority: 1.0f32, forced_types: Vec.new<str>(), entries: Vec.new<HarvestEntry>(), rules: Vec.new<HarvestRule>(),
+        })
+        let polls = 1u64
+        let answers = [(9995i32, "ClientNotifyHitHarvest"), (9997i32, "ClientNotifyCantHitHarvest"), (0i32, "ClientNotifyCantHarvest")]
+        for k in 0..answers.len() {
+            srv.tick_count += 60u64
+            ember.on_controller(one, game, "ServerMultiUse", encode_server_multi_use_args(plant, answers[k].0))?
+            polls += 1u64; srv.poll_udp(qfd, gfd, polls)
+            ember.listen(one)
+            for j in 0..answers.len() { assert ember.last(answers[j].1).is_some() == (j == k) }
+            assert ember.last("ClientPlayHarvestAnim").is_none()
+        }
+
+        // A thing with a wait between uses starts it on the player's own screen; one without says nothing.
+        let s = ClassSettings { package: "", native: "", line: Vec.new<str>(), values: Map.new() }
+        let id = ItemNetId { item_id1: 71u32, item_id2: 72u32 }
+        srv.tell_item_used(.Actor { i: ai }, s, id)
+        let _ = srv.flush_peer(0u64, gfd)
+        ember.listen(one)
+        assert ember.last("ClientUsedActorItem").is_none()
+        s.values.insert("MinimumUseInterval", .Number { v: 5.0f32 })
+        srv.tell_item_used(.Actor { i: ai }, s, id)
+        let _ = srv.flush_peer(0u64, gfd)
+        ember.listen(one)
+        let used = ember.last("ClientUsedActorItem") ?? Vec.new<RepPropValue>()
+        assert used.len() == 2u64 && used[1] == id.to_prop_value()
+
+        // The last level there is, and not the one before it.
+        srv.engrams.level_xp = [10.0f32, 20.0f32].to_vec()
+        srv.gameplay.xp[ai] = 50.0f32
+        for level in 1u16..3u16 {
+            ember.on_controller(one, game, "ServerRequestLevelUp", encode_server_request_level_up_args(srv.peers[0].status_comp_guid, 0u8))?
+            polls += 1u64; srv.poll_udp(qfd, gfd, polls)
+            assert srv.gameplay.extra_level[ai] == level
+            ember.listen(one)
+            assert ember.last("ClientUnlockAchievement") == (if level == 2u16 { Option<Vec<RepPropValue>>.Some([RepPropValue.Str { v: "ACHIEVEMENT_11" }].to_vec()) } else { .None })
+        }
+
+        let _ = srv.remove_player("Ember", "", false)
+        let _ = srv.flush_peer(0u64, gfd)
+        ember.listen(one)
+        assert ember.last("ClientWasKicked") == .Some([plain_text("You have been kicked.")].to_vec())
+        true
+    } catch { std.sys.IoError { .. } => false }
+    assert done
+    }
+}
