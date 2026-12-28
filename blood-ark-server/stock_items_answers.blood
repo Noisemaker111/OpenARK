@@ -1,0 +1,44 @@
+namespace blood_ark_server
+
+fn answer_items(function: str, q: StockAnswer, n: Vec<f32>, seed: i64, kinds: Map<str, u16>) -> Option<Vec<f32>> {
+    if function.starts_with("UPrimalItem::") {
+        // An item we do not have has no numbers.
+        let nothing = Vec.new<f32>()
+        for _ in 0..q.outputs.len() { nothing.push(std.f32.NAN) }
+        let .Some(kind) = kinds.lookup(q.subject) else { return .Some(nothing) }
+        return .Some(item_like_ark(function, q, kind, kinds, seed, n) ?? nothing)
+    }
+    .None
+}
+
+/// What this server answers about an item of `kind`.
+priv fn item_like_ark(function: str, q: StockAnswer, kind: u16, kinds: Map<str, u16>, seed: i64, n: Vec<f32>) -> Option<Vec<f32>> {
+    if function == "UPrimalItem::InitNewItem" {
+        let rolled = dice_of(seed, 8u64)
+        let dice: [f32; 8] = [0.0f32; 8]
+        let next = 0u64
+        for stat in 0u8..8u8 {
+            if cooked_item_stat(kind, stat).is_none() { continue }
+            dice[stat.to_u64()] = rolled[next].to_f32() / 32767.0f32
+            next += 1u64
+        }
+        let roll = item_from_dice(kind, n[1], n[2], dice)
+        let out: Vec<f32> = [roll.quality.to_f32(), roll.rating, item_rolled_durability(kind, roll)]
+        for stat in 0u64..8u64 { out.push(roll.stats[stat].to_f32()) }
+        for stat in 0u8..8u8 { out.push(item_stat_value(kind, roll, stat)) }
+        return .Some(out)
+    }
+    if function == "UPrimalItem::calcResourceQuantityRequired" {
+        let .Some(ingredient) = kinds.lookup(q.inputs[0]) else { return .None }
+        let roll = ItemRoll.none()
+        roll.quality = n[2].to_u32().to_u8()
+        roll.rating = n[3]
+        let asked = CookedIngredient.of(ingredient, n[1].to_u32())
+        asked.per_rating = n[5]
+        asked.rating_power = n[6]
+        let recipe = CookedRecipe.of(kind, [asked].to_vec())
+        let cost = blueprint_cost(recipe, kind, roll)
+        return .Some([cost[0].1.to_f32()])
+    }
+    .None
+}

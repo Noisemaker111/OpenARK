@@ -23,7 +23,7 @@ fn ServerBpRuntime.know_native_base(mut rt: ServerBpRuntime, class: str) {
 
 /// One `name[index] type value` line as a script reads it.
 /// @derived UE4.5 UProperty subclasses
-priv fn constructor_value(row: str) -> Option<blood_ark_bpvm.PropertyEntry> {
+fn constructor_value(row: str) -> Option<blood_ark_bpvm.PropertyEntry> {
     let open = row.find("[") catch { NotFound => return .None }
     let close = row.find_from("] ", open) catch { NotFound => return .None }
     let space = row.find_from(" ", close + 2u64) catch { NotFound => return .None }

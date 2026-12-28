@@ -34,28 +34,24 @@ pub struct ContentPart {
 
 /// All there is to compare about a file of this kind. A file is exact only when every part of it is.
 pub fn content_parts(key: str) -> Vec<ContentPart> {
-    let played = ContentPart { name: "how it is played", by: ["FActiveSound::UpdateWaveInstances"] }
-    let moments = ContentPart { name: "when its moments come", by: ["UAnimSequenceBase::TickAssetPlayerInstance", "FAnimMontageInstance::Advance"] }
-    if key.contains("SoundCue") { return [played] }
-    if key.contains("SoundWave") { return [played, ContentPart { name: "the samples of its recording", by: [] }] }
-    if key.contains("AnimSequence") { return [moments, ContentPart { name: "how its bones move", by: ["UAnimSequence::GetAnimationPose"] }] }
-    if key.contains("AnimMontage") { return [moments, ContentPart { name: "how the bones of its sequences are laid together", by: ["UAnimInstance::SlotEvaluatePose"] }] }
-    if key.contains("BlendSpace") {
-        return [
-            ContentPart { name: "which of its animations are seen, how far on, and when their moments come", by: ["UBlendSpaceBase::TickAssetPlayerInstance"] },
-            ContentPart { name: "how their bones are laid together", by: ["FAnimationRuntime::GetPoseFromBlendSpace"] },
-        ]
-    }
-    if key.contains("AnimBlueprint") {
-        return [
-            ContentPart { name: "which animations its graph shows, how much, how far on, and when their moments come, whatever its script sets", by: ["UAnimInstance::UpdateAnimation"] },
-            ContentPart { name: "how the graph lays their bones together and bends single ones", by: ["UAnimInstance::EvaluateAnimation"] },
-            ContentPart { name: "what its script sets", by: [] },
-            ContentPart { name: "what the ground and wheels do to its bones", by: [] },
-        ]
-    }
-    if key.contains("ParticleSystem") { return [ContentPart { name: "how its particles are born, move and die", by: ["UParticleSystemComponent::TickComponent", "FFXSystem::SimulateGPUParticles"] }, ContentPart { name: "how they are drawn", by: ["FParticleSystemSceneProxy::GetDynamicMeshElements", "FParticleSystemSceneProxy::GatherSimpleLights"] }] }
+    // The kinds in a screen are its elements, and one of them can be called like a kind of another family.
+    if screen_parts(key) is .Some(parts) { return parts }
+    if acoustic_parts(key) is .Some(parts) { return parts }
+    if animation_parts(key) is .Some(parts) { return parts }
+    if blend_space_parts(key) is .Some(parts) { return parts }
+    if blueprint_parts(key) is .Some(parts) { return parts }
+    if particle_parts(key) is .Some(parts) { return parts }
+    if material_parts(key) is .Some(parts) { return parts }
     []
+}
+
+pub fn Entry.is_call(e: Entry) -> bool { e.family == "call it sends" || e.family == "call it answers" }
+
+/// All there is to compare about a call. When one is sent is up to the functions that send it, which are on the list themselves.
+pub fn call_parts(key: str, sent: bool) -> Vec<ContentPart> {
+    let number = ContentPart { name: "which number it has", by: ["FClassNetCacheMgr::GetClassNetCache"] }
+    if sent { return [number, ContentPart { name: "how it is written", by: ["FRepLayout::SendPropertiesForRPC"] }] }
+    [number, ContentPart { name: "how it is read", by: ["FRepLayout::ReceivePropertiesForRPC"] }, ContentPart { name: "what it does", by: ["${key}_Implementation", key.clone()] }]
 }
 
 /// Which functions' answers say something of each of ARK's files, from the text of `verdicts.tsv`: `!` before those that differ.

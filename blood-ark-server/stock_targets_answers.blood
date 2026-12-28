@@ -1,0 +1,41 @@
+namespace blood_ark_server
+
+fn answer_targets(function: str, q: StockAnswer, n: Vec<f32>) -> Option<Vec<f32>> {
+    if function == "APrimalDinoAIController::GetTargetingDesire" {
+        // Its own kind it never attacks; the teams say the rest.
+        let kind = q.inputs[0]
+        let hunter = TargetTraits {
+            desirability: 1.0f32, player_multiplier: n[6], range: n[7], linear: n[8], exponent: n[9], beyond: n[10], aggro_multiplier: n[11],
+            weighs_anger: n.len() > 28u64 && n[28] != 0.0f32,
+            marks: trait_mark(n[13], TRAIT_SPARES_CARNIVORES) | trait_mark(n[14], TRAIT_IGNORES_WILD) | trait_mark(n[15], TRAIT_IGNORES_LIVE_UNRIDDEN)
+                | trait_mark(n[19], TRAIT_ONLY_PLAYERS_OR_TAMED) | trait_mark(n[20], TRAIT_ONLY_PLAYERS),
+        }
+        let prey = TargetTraits { desirability: n[5], player_multiplier: 1.0f32, range: 0.0f32, linear: 1.0f32, exponent: 1.0f32, beyond: 0.0f32, aggro_multiplier: 0.0f32, weighs_anger: false,
+            marks: trait_mark(n[22], TRAIT_CARNIVORE) | trait_mark(n[23], TRAIT_IGNORED_BY_WILD) }
+        let player = kind == "Player" || kind == "Asleep"
+        return .Some([target_desire(n[3] != 0.0f32 && kind != "itself", n[4], if n.len() > 27u64 { n[27] } else { 0.0f32 }, hunter, prey, player, false)])
+    }
+    if function == "APrimalDinoAIController::FindTarget" {
+        // One whose class does not search goes for nobody by itself, as `seeks_prey` has it.
+        if n[4] == 0.0f32 || n[6] != 0.0f32 || n[7] != 0.0f32 { return .Some([0.0f32]) }
+        // Whoever it notices and wants most, by ARK's own number for how much.
+        let chosen = 0.0f32
+        let most = -1.0f32
+        for k in 0..2u64 {
+            let at = 13u64 + 5u64 * k
+            let who = q.inputs[at]
+            let is_wild = who != "Player" && who != "Crouched" && who != "Prone" && who != "Asleep"
+            if who == "nobody" || n[at + 4u64] <= most { continue }
+            let posture = if who == "Crouched" { POSTURE_CROUCHED } else if who == "Prone" { POSTURE_PRONE } else { POSTURE_STANDING }
+            if !notices(n[0], seen_part(who == "Asleep", posture), n[1], n[2], n[3], is_wild, n[11] == 0.0f32 && n[12] == 0.0f32, Vec3.new(n[at + 1u64], n[at + 2u64], n[at + 3u64])) { continue }
+            most = n[at + 4u64]
+            chosen = k.to_f32() + 1.0f32
+        }
+        return .Some([chosen])
+    }
+    .None
+}
+
+/// The mark a question's column of 0 or 1 stands for.
+/// @derived stock-answers/target_questions.py HUNTER_MARKS, BRAIN_MARKS, TARGET_MARKS, attack_questions.py MARKS
+priv fn trait_mark(column: f32, mark: u8) -> u8 { if column != 0.0f32 { mark } else { 0u8 } }

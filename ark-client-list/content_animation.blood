@@ -1,0 +1,8 @@
+namespace ark_client_list
+
+fn animation_parts(key: str) -> Option<Vec<ContentPart>> {
+    let moments = ContentPart { name: "when its moments come", by: ["UAnimSequenceBase::TickAssetPlayerInstance", "FAnimMontageInstance::Advance"] }
+    if key.contains("AnimSequence") { return .Some([moments, ContentPart { name: "how its bones move", by: ["UAnimSequence::GetAnimationPose"] }]) }
+    if key.contains("AnimMontage") { return .Some([moments, ContentPart { name: "how the bones of its sequences are laid together", by: ["UAnimInstance::SlotEvaluatePose"] }]) }
+    .None
+}

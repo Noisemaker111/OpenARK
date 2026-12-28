@@ -418,31 +418,32 @@ priv fn eater_key(at: InventoryRef) -> u64 {
     match at { .Actor { i } => i, .Structure { i } => 0x1_0000_0000u64 + i, _ => 0x2_0000_0000u64 }
 }
 
-/// What is eaten first of all that lies in `bags`, and where; of equals, the one in the earlier bag.
+/// What is eaten first of all that lies in `bags`, and where; of equals, the one that comes first.
 /// @derived ShooterGameServer.pdb APrimalDinoCharacter::GetBestInventoryFoodItem (0x00633660) IsCooldownReadyForUse
 fn ArkServer.next_food(mut srv: ArkServer, bags: Vec<InventoryRef>, eats: Vec<EatenFood>) -> Option<(InventoryRef, EatenFood)> needs { std.sys.Fs } {
-    let best: Option<(InventoryRef, EatenFood)> = .None
+    let lies = Vec.new<(InventoryRef, EatenFood)>()
     for b in 0..bags.len() {
         let at = bags[b]
         let own = at is .Actor { .. }
-        for f in 0..eats.len() {
-            let food = eats[f]
+        let held = Vec.new<u16>()
+        match at {
+            .Actor { i } => { if i < srv.inventories.len() { for k in 0..srv.inventories[i].items.len() { held.push(srv.inventories[i].items[k].kind) } } }
+            .Structure { i } => { if srv.structures.structures[i].inventory is .Some(inv) { for k in 0..inv.items.len() { held.push(inv.items[k].kind) } } }
+            _ => {}
+        }
+        for k in 0..held.len() {
+            let food: EatenFood = for f in 0..eats.len() { if eats[f].kind == held[k] { break eats[f] } } else { continue }
             if !food.by_itself || own && food.left_alone { continue }
-            if best is .Some((_, first)) && food.order >= first.order { continue }
-            let held = match at {
-                .Actor { i } => i < srv.inventories.len() && srv.inventories[i].count_kind(food.kind) > 0u32
-                .Structure { i } => if srv.structures.structures[i].inventory is .Some(inv) { inv.count_kind(food.kind) > 0u32 } else { false }
-                _ => false
-            }
-            if !held { continue }
             if !food.no_wait {
                 let s = srv.item_settings(food.kind)
                 if !srv.cooldown_over(eater_key(at), s) { continue }
             }
-            best = .Some((at, food))
+            lies.push((at, food))
         }
     }
-    best
+    let foods = Vec.new<Option<EatenFood>>()
+    for i in 0..lies.len() { foods.push(.Some(lies[i].1)) }
+    if eaten_next(foods) is .Some(i) { .Some(lies[i]) } else { .None }
 }
 
 /// Takes one item of `kind` out of an inventory and tells whoever has it open.

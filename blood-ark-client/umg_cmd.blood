@@ -172,7 +172,7 @@ priv fn cmd_render_umg(
         if doc.root_id is .Some(rid) {
             umg_layout_and_emit_with_hits(
                 doc, rid, vp, UmgColor.white(), 0i32, ui_scale,
-                dirs.content_root, mut bank, mut quads, mut rects, mut hits, 0u32,
+                dirs.content_root, mut bank, mut quads, mut rects, mut hits,
             )
         }
         widget_count = doc.nodes.len()

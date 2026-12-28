@@ -124,3 +124,42 @@ test "a Rex with a survivor behind it comes round before it bites" {
         assert bit_at is .Some(k) && k > 15u64
     }
 }
+
+@tag("game-files")
+test "a Dilo comes round before it spits, and one that has arrived looks level" {
+    provide { std.sys.Host } {
+        let srv = ArkServer.new("Dilo turns", "TheIsland", 0u16, spawn_dino_herd(1u64))
+        srv.on_fixture = true
+        srv.load_cooked_content("")
+        srv.actors.kind[0u64] = KIND_PLAYER
+        srv.gameplay.targeting_team[0u64] = 1_800_000_001i32
+        let peer = srv.find_or_create_peer(std.sys.SocketAddr.V4 { ip: std.sys.Ipv4Addr.from_bits(0x7F00_0001u32), port: 51399u16 })
+        srv.peers[peer].player_actor_idx = .Some(0u64)
+        srv.peers[peer].handshake.state = .Joined
+        let me = Vec3.new(srv.actors.px[0u64], srv.actors.py[0u64], srv.actors.pz[0u64])
+        let .Some(id) = srv.ensure_dino_species("Dilo_Character_BP_C") else { assert false; return }
+        let dilo = srv.spawn_wild_dino(id, Vec3.new(me.x + 450.0f32, me.y, me.z), -1.0e9f32, 20i32, 0.0f32)
+        srv.actors.yaw[dilo] = 0.0f32
+        engage(mut srv.gameplay, dilo, 0i32, 60.0f32)
+        let spat = false
+        let level = false
+        for k in 0..240u64 {
+            srv.actors.health[0u64] = srv.actors.max_health[0u64]
+            srv.gameplay.is_dead[0u64] = 0u8
+            let picked = srv.gameplay.picked[dilo]
+            let waited = srv.gameplay.attack_ready[dilo]
+            let _ = srv.step_simulation_tick(FIXED_DT_30HZ)
+            srv.tick_count += 1u64
+            // An attack that starts has its whole wait before it again.
+            if picked != 0u8 && srv.gameplay.ai[dilo].attacks[picked.to_u64() - 1u64].special != SPECIAL_NONE && srv.gameplay.attack_ready[dilo][picked.to_u64() - 1u64] > waited[picked.to_u64() - 1u64] {
+                spat = true
+                assert k > 5u64 && faces_for(srv.actors, dilo, 0u64, srv.gameplay.ai[dilo].attacks[picked.to_u64() - 1u64])
+            }
+            if srv.gameplay.ai_state[dilo] == AI_STATE_MELEE_ATTACK && srv.actors.mode[dilo] == MODE_WALKING && srv.actors.ax[dilo] == 0.0f32 && srv.actors.ay[dilo] == 0.0f32 {
+                level = true
+                assert srv.look_pitch(dilo) == 0.0f32
+            }
+        }
+        assert spat && level
+    }
+}

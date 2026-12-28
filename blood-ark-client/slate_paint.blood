@@ -1,0 +1,748 @@
+/// What a screen draws, element by element and in ARK's own order: every picture and every line of text, with its place, its size,
+/// how it is turned, its clip, its colour and its layer. It is the port of Slate's own walk: first every element says how large it
+/// wants to be, from the inside out, then each is given its place and draws itself from the outside in.
+/// `slate_show.blood` turns the elements into what the graphics card draws.
+namespace blood_ark_client
+
+/// Where an element is: its size in its own units, how large one of those is in pixels and where its corner is, and the same with
+/// everything that turns, moves or stretches it on the way.
+/// @derived FGeometry (ShooterGame.pdb)
+@derive(Copy)
+pub struct SlateGeo {
+    pub w: f32
+    pub h: f32
+    pub scale: f32
+    pub x: f32
+    pub y: f32
+    pub m00: f32
+    pub m01: f32
+    pub m10: f32
+    pub m11: f32
+    pub tx: f32
+    pub ty: f32
+}
+
+/// The whole of a glass, or of a part of it, `scale` pixels to a unit.
+/// @derived FGeometry::MakeRoot (ShooterGame.pdb)
+pub fn SlateGeo.root(rect: UmgRect, scale: f32) -> SlateGeo {
+    SlateGeo { w: rect.w / scale, h: rect.h / scale, scale, x: rect.x, y: rect.y, m00: scale, m01: 0.0f32, m10: 0.0f32, m11: scale, tx: rect.x, ty: rect.y }
+}
+
+/// @derived FGeometry::ToPaintGeometry (ShooterGame.pdb)
+fn SlateGeo.part(g: SlateGeo, x: f32, y: f32, w: f32, h: f32) -> SlateGeo {
+    SlateGeo {
+        w, h, scale: g.scale, x: x * g.scale + g.x, y: y * g.scale + g.y, m00: g.m00, m01: g.m01, m10: g.m10, m11: g.m11,
+        tx: x * g.m00 + y * g.m10 + g.tx, ty: x * g.m01 + y * g.m11 + g.ty,
+    }
+}
+
+/// The place of a child: `s` of its units to one of its parent's, and turned and moved around its pivot as its own asset says.
+/// @derived FGeometry::MakeChild, UWidget::UpdateRenderTransform (ShooterGame.pdb)
+fn SlateGeo.child(g: SlateGeo, n: UmgWidgetNode, x: f32, y: f32, w: f32, h: f32, s: f32) -> SlateGeo {
+    let out = SlateGeo {
+        w, h, scale: s * g.scale, x: x * g.scale + g.x, y: y * g.scale + g.y, m00: s * g.m00, m01: s * g.m01, m10: s * g.m10, m11: s * g.m11,
+        tx: x * g.m00 + y * g.m10 + g.tx, ty: x * g.m01 + y * g.m11 + g.ty,
+    }
+    if n.render_sx == 1.0f32 && n.render_sy == 1.0f32 && n.render_angle == 0.0f32 && n.render_tx == 0.0f32 && n.render_ty == 0.0f32 { return out }
+    let a = n.render_angle * std.f32.PI / 180.0f32
+    let (c, i) = (std.f32.cos(a), std.f32.sin(a))
+    let (px, py) = (w * n.render_pivot_x, h * n.render_pivot_y)
+    // Around the pivot: back to it, stretched, turned, moved, and out again.
+    let (r00, r01, r10, r11) = (n.render_sx * c, n.render_sx * i, -(n.render_sy * i), n.render_sy * c)
+    let mx = -px * r00 + -py * r10 + n.render_tx + px
+    let my = -px * r01 + -py * r11 + n.render_ty + py
+    SlateGeo {
+        w, h, scale: out.scale, x: out.x, y: out.y,
+        m00: r00 * out.m00 + r01 * out.m10, m01: r00 * out.m01 + r01 * out.m11, m10: r10 * out.m00 + r11 * out.m10, m11: r10 * out.m01 + r11 * out.m11,
+        tx: mx * out.m00 + my * out.m10 + out.tx, ty: mx * out.m01 + my * out.m11 + out.ty,
+    }
+}
+
+/// The four edges of a clip, in pixels.
+/// @derived FSlateRect (ShooterGame.pdb)
+@derive(Copy)
+pub struct SlateClip {
+    pub left: f32
+    pub top: f32
+    pub right: f32
+    pub bottom: f32
+}
+
+/// Nothing of it shows. A row, a column, a switcher and a list leave out such a child; a canvas, an overlay and a grid draw it all the same.
+/// @derived SPanel::PaintArrangedChildren (ShooterGame.pdb)
+fn SlateClip.is_nothing(c: SlateClip) -> bool { c.right == c.left && c.bottom == c.top }
+
+/// What two clips share, and nothing at all at the glass's corner when they share nothing.
+/// @derived FSlateRect::IntersectionWith (ShooterGame.pdb)
+fn SlateClip.both(a: SlateClip, b: SlateClip) -> SlateClip {
+    let c = SlateClip { left: std.f32.max(a.left, b.left), top: std.f32.max(a.top, b.top), right: std.f32.min(a.right, b.right), bottom: std.f32.min(a.bottom, b.bottom) }
+    if c.bottom < c.top || c.right < c.left { return SlateClip { left: 0.0f32, top: 0.0f32, right: 0.0f32, bottom: 0.0f32 } }
+    c
+}
+
+/// Where an element would be if nothing turned it, cut in by its padding.
+/// @derived FGeometry::GetClippingRect, FSlateRect::InsetBy (ShooterGame.pdb)
+fn SlateGeo.clip(g: SlateGeo, pad: UmgMargin) -> SlateClip {
+    let (x1, y1) = (g.x + g.scale * g.w, g.y + g.scale * g.h)
+    SlateClip {
+        left: std.f32.min(g.x, x1) + pad.left * g.scale, top: std.f32.min(g.y, y1) + pad.top * g.scale,
+        right: std.f32.max(g.x, x1) - pad.right * g.scale, bottom: std.f32.max(g.y, y1) - pad.bottom * g.scale,
+    }
+}
+
+/// The same with all that moves it: its first and its last corner.
+/// @derived FGeometry::GetClippingRectWithRenderTransform (ShooterGame.pdb)
+fn SlateGeo.seen(g: SlateGeo, pad: UmgMargin) -> SlateClip {
+    SlateClip {
+        left: g.tx + pad.left * g.scale, top: g.ty + pad.top * g.scale,
+        right: g.h * g.m10 + g.w * g.m00 + g.tx - pad.right * g.scale, bottom: g.h * g.m11 + g.w * g.m01 + g.ty - pad.bottom * g.scale,
+    }
+}
+
+/// The colours an element hands to what is inside it.
+/// @derived FWidgetStyle (ShooterGame.pdb)
+@derive(Copy)
+pub struct SlateStyle {
+    pub tint: UmgColor
+    pub foreground: UmgColor
+}
+
+/// One thing drawn.
+/// @derived FSlateDrawElement (ShooterGame.pdb)
+pub struct SlateDrawn {
+    pub kind: SlateKind
+    pub layer: i32
+    pub at: SlateGeo
+    pub clip: SlateClip
+    pub tint: UmgColor
+    /// The dimmed look of what cannot be used.
+    pub disabled: bool
+    /// Of a picture.
+    pub brush: UmgBrush
+    /// Of a text: one line of it, its font, and whether it may leave its clip.
+    pub text: str
+    pub font: UmgFontInfo
+    pub unclipped: bool
+    /// The element of the screen that drew it.
+    pub node: u64
+    /// Of what draws on a canvas of its own: the clip with all that moves the element.
+    pub seen: SlateClip
+}
+
+/// @derived FSlateDrawElement::EElementType (ShooterGame.pdb)
+@derive(Copy, Eq, Show)
+pub enum SlateKind {
+    Box
+    Text
+    /// What draws by itself: a status bar, a list's button.
+    Canvas
+}
+
+/// A screen being drawn.
+pub struct SlatePaint {
+    pub drawn: Vec<SlateDrawn>
+    /// Where each element is; `.None` for one that is not shown.
+    pub places: Vec<Option<SlateGeo>>
+    /// The clip each element was drawn with.
+    pub clips: Vec<SlateClip>
+    /// The layer each element started on.
+    pub layers: Vec<i32>
+    /// How large each wants to be, in its own units.
+    want: Vec<(f32, f32)>
+    /// How wide each text was drawn last: a text that wraps goes by that.
+    wide: Vec<f32>
+}
+
+/// Draws a screen. A text that wraps knows its width only once it was drawn, so a screen with one is drawn twice, as ARK's second
+/// frame leaves it.
+/// @derived SWidget::SlatePrepass, SWidget::Paint (ShooterGame.pdb)
+pub fn slate_paint(doc: UmgDocument, root: u64, rect: UmgRect, clip: UmgRect, scale: f32, tint: UmgColor, layer: i32, bank: UmgAssetBank) -> SlatePaint {
+    let count = doc.nodes.len()
+    let p = SlatePaint { drawn: [], places: [], clips: [], layers: [], want: Vec.filled(count, (0.0f32, 0.0f32)), wide: Vec.filled(count, 0.0f32) }
+    let wraps = false
+    for i in 0u64..count { if doc.nodes[i].auto_wrap { wraps = true; break } }
+    let everything = SlateClip { left: clip.x, top: clip.y, right: clip.x + clip.w, bottom: clip.y + clip.h }
+    for _ in 0..(if wraps { 2u64 } else { 1u64 }) {
+        p.drawn = []
+        p.places = Vec.filled(count, .None)
+        p.clips = Vec.filled(count, everything)
+        p.layers = Vec.filled(count, 0i32)
+        p.measure(doc, root, bank)
+        let geo = SlateGeo.root(rect, scale)
+        let _ = p.element(doc, root, geo, everything, everything, layer, SlateStyle { tint, foreground: UmgColor.white() }, true, bank)
+    }
+    p
+}
+
+/// How large an element wants to be, once everything inside it has said so.
+/// @derived SWidget::SlatePrepass, SWidget::CacheDesiredSize (ShooterGame.pdb)
+fn SlatePaint.measure(mut p: SlatePaint, doc: UmgDocument, id: u64, bank: UmgAssetBank) {
+    let n = doc.nodes[id]
+    if n.visibility == .Collapsed { p.want[id] = (0.0f32, 0.0f32); return }
+    for i in 0u64..n.children.len() { p.measure(doc, n.children[i], bank) }
+    p.want[id] = p.wanted(doc, n, id, bank)
+}
+
+/// @derived SBox::ComputeDesiredSize, SBoxPanel::ComputeDesiredSize, SOverlay::ComputeDesiredSize, SConstraintCanvas::ComputeDesiredSize, SCompoundWidget::ComputeDesiredSize (ShooterGame.pdb)
+fn SlatePaint.wanted(p: SlatePaint, doc: UmgDocument, n: UmgWidgetNode, id: u64, bank: UmgAssetBank) -> (f32, f32) {
+    let cls = n.class_name
+    if cls == "Spacer" { return (n.spacer_w, n.spacer_h) }
+    if cls == "Image" { return (n.brush.image_w, n.brush.image_h) }
+    if slate_is_text(cls) {
+        let flow = slate_text(n, bank, 1.0f32, p.wide[id]) ?? return umg_text_size(n, bank, 1.0f32)
+        return (flow.wide, flow.high)
+    }
+    if (cls == "EditableTextBox" || cls == "EditableText") && bank.asked_text_size.is_none() {
+        // Room for the caret beside the text.
+        let high = bank.file_font_height(n.font, 1.0f32)
+        let (w, _) = umg_text_size(n, bank, 1.0f32)
+        return (w + std.f32.max(1.0f32, high * 0.08f32), high + n.content_padding.top + n.content_padding.bottom)
+    }
+    if cls.contains("Editable") || cls == "ComboBoxString" { return umg_compute_desired_size(doc, id, bank, 1.0f32, 0u32) }
+    if n.children.is_empty() || cls == "DataListPanel" || n.scroll.is_some() || cls == "UniformGridPanel" || cls == "GridPanel" { return p.wanted_list(doc, n, id, bank) }
+    if cls == "SizeBox" {
+        let c = doc.nodes[n.children[0]]
+        if !c.visibility.takes_layout_space() { return (0.0f32, 0.0f32) }
+        let (cw, ch) = p.want[n.children[0]]
+        let pad = c.slot.padding
+        let (w, h) = (cw + (pad.left + pad.right), ch + (pad.top + pad.bottom))
+        if n.min_desired_w is .Some(v) { w = std.f32.max(w, v) }
+        if n.max_desired_w is .Some(v) { w = std.f32.min(w, v) }
+        if n.min_desired_h is .Some(v) { h = std.f32.max(h, v) }
+        if n.max_desired_h is .Some(v) { h = std.f32.min(h, v) }
+        return (n.width_override ?? w, n.height_override ?? h)
+    }
+    if cls == "WidgetSwitcher" {
+        let c = n.shown_child()
+        return if doc.nodes[c].visibility.takes_layout_space() { p.want[c] } else { (0.0f32, 0.0f32) }
+    }
+    if n.own_size is .Some(v) { return v }
+    let many = cls == "CanvasPanel" || cls == "Overlay" || cls == "VerticalBox" || cls == "HorizontalBox"
+    if !many {
+        let c = doc.nodes[n.children[0]]
+        if !c.visibility.takes_layout_space() { return (0.0f32, 0.0f32) }
+        let (cw, ch) = p.want[n.children[0]]
+        let pad = slate_child_padding(n, c)
+        return (cw + (pad.left + pad.right), ch + (pad.top + pad.bottom))
+    }
+    let (w, h) = (0.0f32, 0.0f32)
+    for i in 0u64..n.children.len() {
+        let c = doc.nodes[n.children[i]]
+        if !c.visibility.takes_layout_space() { continue }
+        let (cw, ch) = p.want[n.children[i]]
+        let s = c.slot
+        if cls == "CanvasPanel" {
+            // A child as far in as its first anchor needs that much more.
+            if s.anchor_min_x < 1.0f32 { w = std.f32.max(w, cw / (1.0f32 - s.anchor_min_x)) }
+            if s.anchor_min_y < 1.0f32 { h = std.f32.max(h, ch / (1.0f32 - s.anchor_min_y)) }
+            continue
+        }
+        let (fw, fh) = (cw + (s.padding.left + s.padding.right), ch + (s.padding.top + s.padding.bottom))
+        w = if cls == "HorizontalBox" { w + fw } else { std.f32.max(w, fw) }
+        h = if cls == "VerticalBox" { h + fh } else { std.f32.max(h, fh) }
+    }
+    (w, h)
+}
+
+/// The same for grids, lists and what holds nothing.
+/// @derived SGridPanel::ComputeDesiredSize, SUniformGridPanel::ComputeDesiredSize, SScrollPanel::ComputeDesiredSize (ShooterGame.pdb)
+fn SlatePaint.wanted_list(p: SlatePaint, doc: UmgDocument, n: UmgWidgetNode, id: u64, bank: UmgAssetBank) -> (f32, f32) {
+    let cls = n.class_name
+    let sizes = p.sizes(n)
+    if cls == "DataListPanel" { return umg_scroll_inside(doc, n, sizes, 1.0f32) }
+    if n.scroll is .Some(st) { return umg_scroll_size(st, umg_scroll_inside(doc, n, sizes, 1.0f32), 1.0f32) }
+    if cls == "UniformGridPanel" { return umg_even_grid_size(doc, n, sizes, 1.0f32) }
+    if cls == "GridPanel" {
+        let cells = umg_grid_cells(doc, n, sizes, 1.0f32)
+        return (umg_grid_reach(cells.cols, 0i32, cells.cols.len().to_i32()).1, umg_grid_reach(cells.rows, 0i32, cells.rows.len().to_i32()).1)
+    }
+    umg_compute_desired_size(doc, id, bank, 1.0f32, 0u32)
+}
+
+fn SlatePaint.sizes(p: SlatePaint, n: UmgWidgetNode) -> Vec<(f32, f32)> {
+    let out = Vec.with_capacity<(f32, f32)>(n.children.len())
+    for i in 0u64..n.children.len() { out.push(p.want[n.children[i]]) }
+    out
+}
+
+/// Which of a switcher's children is up.
+/// @derived SWidgetSwitcher::GetActiveWidget (ShooterGame.pdb)
+fn UmgWidgetNode.shown_child(n: UmgWidgetNode) -> u64 {
+    let k = n.active_widget_index
+    n.children[if k >= 0i32 && k.to_u64() < n.children.len() { k.to_u64() } else { 0u64 }]
+}
+
+fn slate_is_text(cls: str) -> bool { cls == "TextBlock" || cls == "PrimalRichTextBlock" }
+
+/// All that keeps an only child away from the edges: what its parent keeps free and what its own place does.
+/// @derived SButton::GetCombinedPadding, UBorderSlot::BuildSlot (ShooterGame.pdb)
+fn slate_child_padding(n: UmgWidgetNode, child: UmgWidgetNode) -> UmgMargin {
+    let (a, b) = (umg_inner_padding(n), umg_slot_padding(n, child))
+    UmgMargin { left: a.left + b.left, top: a.top + b.top, right: a.right + b.right, bottom: a.bottom + b.bottom }
+}
+
+/// The lines of a text at a scale, `wide` units of room for one that wraps.
+/// @derived FTextBlockLayout::ComputeDesiredSize, FTextLayout::FlowLayout (ShooterGame.pdb)
+fn slate_text(n: UmgWidgetNode, bank: UmgAssetBank, scale: f32, wide: f32) -> Option<UmgTextFlow> {
+    if bank.asked_text_size is .Some((w, h)) { return .Some(UmgTextFlow { wide: w * scale, high: h * scale, lines: [], wides: [] }) }
+    if !n.font.has_font_obj && n.text.is_empty() {
+        let high = bank.file_font_height(n.font, scale) + std.f32.trunc(std.f32.abs(n.shadow_off_y * scale))
+        return .Some(UmgTextFlow { wide: std.f32.abs(n.shadow_off_x * scale), high: high * n.line_height_pct, lines: [(0u64, 0u64)], wides: [0.0f32] })
+    }
+    let fi = bank.font_index.lookup(umg_ascii_lower(n.font.font_path)) ?? return .None
+    let font = bank.fonts[fi]
+    let codes = slate_codes(n.text)
+    let room = if n.auto_wrap && wide > 0.0f32 { std.f32.max(wide * scale, 0.01f32) } else { 0.0f32 }
+    let breaks = if room > 0.0f32 && bank.line_rules is .Some(r) { r.breaks(codes.view_of()) } else { [] }
+    .Some(umg_flow_text(font, codes.view_of(), breaks.view_of(), umg_compute_font_scale(font, n.font, scale), scale, room, umg_line_height(font, n.font, scale, n.shadow_off_y * scale) * n.line_height_pct, n.shadow_off_x * scale))
+}
+
+fn slate_codes(text: str) -> Vec<u32> {
+    let codes = Vec.new<u32>()
+    for code in text.replace("\r\n", "\n").chars() {
+        let c: u32 = code
+        codes.push(c)
+    }
+    codes
+}
+
+/// The dimmed look, unless the element or something around it cannot be used.
+/// @derived SWidget::ShouldBeEnabled (ShooterGame.pdb)
+fn slate_enabled(n: UmgWidgetNode, around: bool) -> bool { around && !n.is_disabled }
+
+fn SlatePaint.add(mut p: SlatePaint, node: u64, layer: i32, at: SlateGeo, clip: SlateClip, brush: UmgBrush, tint: UmgColor, enabled: bool) {
+    p.drawn.push(SlateDrawn { kind: .Box, layer, at, clip, tint, disabled: !enabled, brush: brush.clone(), text: "", font: UmgFontInfo.default_ark(), unclipped: false, node, seen: clip })
+}
+
+/// The colour of a brush: its own, or that of what is around it.
+/// @derived FSlateColor::GetColor (ShooterGame.pdb)
+fn slate_brush_color(b: UmgBrush, style: SlateStyle) -> UmgColor {
+    if b.use_foreground { style.foreground } else if b.has_tint { b.tint } else { UmgColor.white() }
+}
+
+/// A colour as an image has it: in steps of a 255th, as if it had been a pixel.
+/// @derived FColor::FColor, FLinearColor::PowOneOver255Table (ShooterGame.pdb)
+fn slate_pixel_color(c: UmgColor) -> UmgColor {
+    UmgColor.rgba(slate_pixel_step(c.r), slate_pixel_step(c.g), slate_pixel_step(c.b), std.f32.clamp(std.f32.trunc(c.a * 255.0f32), 0.0f32, 255.0f32) * 0.003921569f32)
+}
+
+fn slate_pixel_step(v: f32) -> f32 {
+    std.f32.pow(std.f32.clamp(std.f32.trunc(std.f32.pow(std.f32.max(v, 0.0f32), 0.45454544f32) * 255.0f32), 0.0f32, 255.0f32) / 255.0f32, 2.2f32)
+}
+
+/// A part of a colour as a pixel's whole number. ARK takes the ones of a hint for parts of 1 and so draws it as bright as it can.
+/// @derived SEditableText::OnPaint, FLinearColor::ToFColor (ShooterGame.pdb)
+fn slate_whole_step(v: f32) -> f32 { std.f32.clamp(std.f32.trunc(std.f32.pow(std.f32.clamp(v, 0.0f32, 1.0f32), 0.45454544f32) * 255.0f32), 0.0f32, 255.0f32) }
+
+/// Draws an element with all it holds, and gives the highest layer that took.
+/// @derived SWidget::Paint (ShooterGame.pdb)
+fn SlatePaint.element(mut p: SlatePaint, doc: UmgDocument, id: u64, g: SlateGeo, clip: SlateClip, seen: SlateClip, layer: i32, around: SlateStyle, enabled: bool, bank: UmgAssetBank) -> i32 {
+    let n = doc.nodes[id]
+    let cls = n.class_name
+    p.places[id] = .Some(g)
+    p.clips[id] = clip
+    p.layers[id] = layer
+    let on = slate_enabled(n, enabled)
+    let style = SlateStyle { tint: UmgColor.rgba(around.tint.r, around.tint.g, around.tint.b, around.tint.a * n.render_opacity), foreground: around.foreground }
+    if cls == "Image" {
+        if n.brush.draw_as == .None { return layer }
+        p.add(id, layer, g, clip, n.brush, slate_pixel_color(UmgColor.mul(UmgColor.mul(slate_brush_color(n.brush, style), style.tint), n.color_and_opacity)), on)
+        return layer
+    }
+    if slate_is_text(cls) { return p.words(n, id, g, clip, layer, style, on, bank) }
+    if umg_is_many(cls) { return p.panel(doc, n, g, clip, seen, layer, style, on, bank) }
+    if cls == "ProgressBar" { return p.bar(n, id, g, clip, layer, style, on) }
+    if cls == "Slider" { return p.slider(n, id, g, clip, layer, style, on) }
+    if cls == "ProgressBarWidget" || umg_is_entry(cls) || cls == "DataListEntryButton_PrimalItem" {
+        p.drawn.push(SlateDrawn { kind: .Canvas, layer: layer + 1i32, at: g, clip, tint: style.tint, disabled: !on, brush: UmgBrush.empty(), text: "", font: UmgFontInfo.default_ark(), unclipped: false, node: id, seen })
+        // The canvas takes a layer of its own even when nothing is over it.
+        return std.num.max(layer + 2i32, p.only_child(doc, n, g, clip.both(g.clip(UmgMargin.zero())), seen.both(g.seen(UmgMargin.zero())), layer + 2i32, style, on, bank))
+    }
+    // The canvas a model is shown on: what is on it is the world's.
+    if cls == "UI_PreviewWidget" || cls == "SpawnMapWidget" || cls == "HUDOVerlayWidget" { return layer + 2i32 }
+    if cls == "ComboBoxString" { return p.combo(n, id, g, clip, layer, style, on) }
+    if n.scroll is .Some(st) { return p.scroll(doc, n, g, clip, seen, layer, style, st, on, bank) }
+    if cls == "CheckBox" {
+        // The picture stands in the middle of the row it shares with what the box may hold.
+        let r = umg_align_rect_in_slot_padded(UmgRect.new(0.0f32, 0.0f32, g.w, g.h), n.brush.image_w, n.brush.image_h, UmgMargin.zero(), .Left, .Center)
+        let at = g.part(r.x, r.y, r.w, r.h)
+        let inside = if n.clip_children { clip.both(g.clip(UmgMargin.zero())) } else { clip }
+        if inside.both(at.clip(UmgMargin.zero())).is_nothing() { return layer + 1i32 }
+        p.add(id, layer + 1i32, at, inside.both(at.clip(UmgMargin.zero())), n.brush, slate_pixel_color(UmgColor.mul(slate_brush_color(n.brush, style), style.tint)), on)
+        return layer + 1i32
+    }
+    if cls == "EditableTextBox" || cls == "MultiLineEditableTextBox" || cls == "EditableText" { return p.edit(n, id, g, clip, layer, style, on, bank) }
+    if cls == "SizeBox" {
+        // The child of a size box is on the box's own layer.
+        return p.only_child_at(doc, n, g, clip, seen, layer, style, on, true, bank)
+    }
+    if cls == "Border" || cls == "InventoryPanelContainerWidget" || umg_inner_is_button(cls) {
+        let button = umg_inner_is_button(cls)
+        let b = if button { n.button_brush(on) } else { n.brush.clone() }
+        if b.draw_as != .None { p.add(id, layer, g, clip, b, UmgColor.mul(UmgColor.mul(slate_brush_color(b, style), style.tint), n.color_and_opacity), on || n.undimmed) }
+        let tint = if !button { n.child_tint } else if !on { n.disabled_child_tint } else if n.is_pressed || n.is_selected { n.pressed_child_tint } else if n.is_hovered { n.hover_child_tint } else { n.child_tint }
+        // A border colours what is inside it once itself and once more as every element with one child does.
+        let inner = if button { SlateStyle { tint: UmgColor.mul(style.tint, n.inside_tint), foreground: tint } } else { SlateStyle { tint: UmgColor.mul(UmgColor.mul(style.tint, tint), tint), foreground: style.foreground } }
+        return p.only_child(doc, n, g, clip.both(g.clip(UmgMargin.zero())), seen.both(g.seen(UmgMargin.zero())), layer, inner, on, bank)
+    }
+    p.only_child(doc, n, g, clip, seen, layer, SlateStyle { tint: UmgColor.mul(style.tint, n.child_tint), foreground: style.foreground }, on, bank)
+}
+
+fn umg_is_many(cls: str) -> bool {
+    cls == "CanvasPanel" || cls == "VerticalBox" || cls == "HorizontalBox" || cls == "GridPanel" || cls == "UniformGridPanel" || cls == "WidgetSwitcher" || cls == "Overlay"
+}
+
+/// @derived SCompoundWidget::OnPaint (ShooterGame.pdb)
+fn SlatePaint.only_child(mut p: SlatePaint, doc: UmgDocument, n: UmgWidgetNode, g: SlateGeo, clip: SlateClip, seen: SlateClip, layer: i32, style: SlateStyle, on: bool, bank: UmgAssetBank) -> i32 {
+    p.only_child_at(doc, n, g, clip, seen, layer + 1i32, style, on, n.clip_children, bank)
+}
+
+/// The one child of an element, in the room its padding leaves.
+/// @derived ArrangeSingleChild, SBox::OnPaint, SScaleBox::OnArrangeChildren (ShooterGame.pdb)
+fn SlatePaint.only_child_at(mut p: SlatePaint, doc: UmgDocument, n: UmgWidgetNode, g: SlateGeo, clip: SlateClip, seen: SlateClip, layer: i32, style: SlateStyle, on: bool, cuts: bool, bank: UmgAssetBank) -> i32 {
+    // What draws nothing took no layer.
+    let own = if n.class_name == "SizeBox" { layer } else { layer - 1i32 }
+    if n.children.is_empty() { return own }
+    let id = n.children[0]
+    let c = doc.nodes[id]
+    if !c.visibility.is_drawn() { return own }
+    let pad = slate_child_padding(n, c)
+    let (w, h) = p.want[id]
+    let place = if n.class_name == "ScaleBox" { slate_scale_box(n, c, g, w, h) } else {
+        let r = umg_align_rect_in_slot_padded(UmgRect.new(0.0f32, 0.0f32, g.w, g.h), w, h, pad, c.slot.h_align, c.slot.v_align)
+        g.child(c, r.x, r.y, r.w, r.h, 1.0f32)
+    }
+    let (inside, inside_seen) = if cuts { (clip.both(g.clip(pad)), seen.both(g.seen(pad))) } else { (clip, seen) }
+    p.element(doc, id, place, inside, inside_seen, layer, style, on, bank)
+}
+
+/// The child of a scale box keeps the size it wants and is stretched as one picture.
+/// @derived SScaleBox::OnArrangeChildren (ShooterGame.pdb)
+fn slate_scale_box(n: UmgWidgetNode, c: UmgWidgetNode, g: SlateGeo, w: f32, h: f32) -> SlateGeo {
+    if n.scale_stretch == UMG_STRETCH_FILL { return g.child(c, 0.0f32, 0.0f32, g.w, g.h, 1.0f32) }
+    let s = 1.0f32
+    if w != 0.0f32 && h != 0.0f32 {
+        if n.scale_stretch == UMG_STRETCH_SCALE_TO_FIT { s = std.f32.min(g.w / w, g.h / h) } else if n.scale_stretch == UMG_STRETCH_SCALE_TO_FILL { s = std.f32.max(g.w / w, g.h / h) }
+        if n.scale_stretch_dir == UMG_STRETCH_DIR_DOWN_ONLY { s = std.f32.min(s, 1.0f32) } else if n.scale_stretch_dir == UMG_STRETCH_DIR_UP_ONLY { s = std.f32.max(s, 1.0f32) }
+    }
+    let (sw, sh) = (w * s, h * s)
+    let x = match c.slot.h_align { .Left | .Fill => 0.0f32, .Center => (g.w - sw) * 0.5f32, .Right => g.w - sw }
+    let y = match c.slot.v_align { .Top | .Fill => 0.0f32, .Center => (g.h - sh) * 0.5f32, .Bottom => g.h - sh }
+    g.child(c, x, y, w, h, s)
+}
+
+/// Everything in a panel. In a canvas and an overlay each child is drawn over the ones before it; in a row or a column none
+/// covers another, so all start on one layer. A grid does so too: its slots are made without the layer their asset gives them.
+/// @derived SConstraintCanvas::OnPaint, SOverlay::OnPaint, SGridPanel::OnPaint, UGridSlot::BuildSlot, SPanel::PaintArrangedChildren (ShooterGame.pdb)
+fn SlatePaint.panel(mut p: SlatePaint, doc: UmgDocument, n: UmgWidgetNode, g: SlateGeo, clip: SlateClip, seen: SlateClip, layer: i32, around: SlateStyle, on: bool, bank: UmgAssetBank) -> i32 {
+    let cls = n.class_name
+    let style = SlateStyle { tint: UmgColor.mul(around.tint, n.child_tint), foreground: around.foreground }
+    let placed = p.arrange(doc, n, g)
+    let top = layer
+    let over = cls == "CanvasPanel" || cls == "Overlay"
+    for i in 0u64..placed.len() {
+        let (id, r) = placed[i]
+        let c = doc.nodes[id]
+        let at = g.child(c, r.x, r.y, r.w, r.h, 1.0f32)
+        let whole = UmgMargin.zero()
+        let (cut, cut_seen) = if n.clip_children || cls == "Overlay" { (clip.both(at.clip(whole)), seen.both(at.seen(whole))) } else { (at.clip(whole), at.seen(whole)) }
+        if !over && cls != "GridPanel" && cut.is_nothing() && bank.asked_text_size.is_none() { continue }
+        let got = p.element(doc, id, at, cut, cut_seen, if over { top + 1i32 } else { layer }, style, on, bank)
+        top = std.num.max(top, got)
+    }
+    top
+}
+
+/// Where a panel puts each child it shows, in its own units and in the order they are drawn.
+/// @derived SConstraintCanvas::OnArrangeChildren, SOverlay::OnArrangeChildren, SGridPanel::OnArrangeChildren, SUniformGridPanel::OnArrangeChildren, SWidgetSwitcher::OnArrangeChildren (ShooterGame.pdb)
+fn SlatePaint.arrange(p: SlatePaint, doc: UmgDocument, n: UmgWidgetNode, g: SlateGeo) -> Vec<(u64, UmgRect)> {
+    let cls = n.class_name
+    let whole = UmgRect.new(0.0f32, 0.0f32, g.w, g.h)
+    let out = Vec.new<(u64, UmgRect)>()
+    if n.children.is_empty() { return out }
+    if cls == "VerticalBox" || cls == "HorizontalBox" { return p.arrange_box(doc, n, g, cls == "VerticalBox") }
+    if cls == "CanvasPanel" {
+        let order = Vec.with_capacity<(i32, u64)>(n.children.len())
+        for i in 0u64..n.children.len() { order.push((doc.nodes[n.children[i]].slot.z_order, i)) }
+        // Two on one height may change places: that is seen, so they are sorted as ARK sorts them.
+        sort_as_ark(mut order) { a, b => a.0 < b.0 }
+        for i in 0u64..order.len() {
+            let id = n.children[order[i].1]
+            if !doc.nodes[id].visibility.is_drawn() { continue }
+            let (w, h) = p.want[id]
+            out.push((id, umg_compute_canvas_slot_rect(whole, doc.nodes[id].slot, w, h)))
+        }
+        return out
+    }
+    if cls == "WidgetSwitcher" {
+        let id = n.shown_child()
+        let s = doc.nodes[id].slot
+        let (w, h) = p.want[id]
+        if doc.nodes[id].visibility.is_drawn() { out.push((id, umg_align_rect_in_slot_padded(whole, w, h, s.padding, s.h_align, s.v_align))) }
+        return out
+    }
+    let sizes = p.sizes(n)
+    let cells = UmgGridCells { cols: [], rows: [] }
+    if cls == "GridPanel" { cells = umg_grid_cells(doc, n, sizes, 1.0f32) }
+    let cols = umg_grid_share(cells.cols, n.grid_col_fill, g.w)
+    let rows = umg_grid_share(cells.rows, n.grid_row_fill, g.h)
+    let (most_col, most_row) = (0i32, 0i32)
+    for i in 0u64..n.children.len() {
+        let s = doc.nodes[n.children[i]].slot
+        most_col = std.num.max(most_col, s.grid_col)
+        most_row = std.num.max(most_row, s.grid_row)
+    }
+    let (cell_w, cell_h) = (g.w / (most_col + 1i32).to_f32(), g.h / (most_row + 1i32).to_f32())
+    for i in 0u64..n.children.len() {
+        let id = n.children[i]
+        let s = doc.nodes[id].slot
+        if !doc.nodes[id].visibility.is_drawn() { continue }
+        let (w, h) = sizes[i]
+        if cls == "Overlay" {
+            out.push((id, umg_align_rect_in_slot_padded(whole, w, h, s.padding, s.h_align, s.v_align)))
+        } else if cls == "UniformGridPanel" {
+            out.push((id, umg_align_rect_in_slot_padded(UmgRect.new(cell_w * s.grid_col.to_f32(), cell_h * s.grid_row.to_f32(), cell_w, cell_h), w, h, n.grid_slot_padding, s.h_align, s.v_align)))
+        } else if cls == "GridPanel" {
+            let (x, cw) = umg_grid_reach(cols, s.grid_col, s.grid_col_span)
+            let (y, ch) = umg_grid_reach(rows, s.grid_row, s.grid_row_span)
+            out.push((id, umg_align_rect_in_slot_padded(UmgRect.new(x, y, cw, ch), w, h, s.padding, s.h_align, s.v_align)))
+        }
+    }
+    out
+}
+
+/// A row or a column: each child gets what it wants, and those that fill share what is left.
+/// @derived SBoxPanel::OnArrangeChildren (ShooterGame.pdb)
+fn SlatePaint.arrange_box(p: SlatePaint, doc: UmgDocument, n: UmgWidgetNode, g: SlateGeo, down: bool) -> Vec<(u64, UmgRect)> {
+    let out = Vec.new<(u64, UmgRect)>()
+    let (fixed, shares) = (0.0f32, 0.0f32)
+    for i in 0u64..n.children.len() {
+        let c = doc.nodes[n.children[i]]
+        if !c.visibility.takes_layout_space() { continue }
+        let m = c.slot.padding
+        fixed += if down { m.top + m.bottom } else { m.left + m.right }
+        let (w, h) = p.want[n.children[i]]
+        if c.slot.size_rule == .Fill { shares += c.slot.size_value } else { fixed += if down { h } else { w } }
+    }
+    let left = std.f32.max(0.0f32, (if down { g.h } else { g.w }) - fixed)
+    let along = 0.0f32
+    for i in 0u64..n.children.len() {
+        let id = n.children[i]
+        let c = doc.nodes[id]
+        if !c.visibility.takes_layout_space() { continue }
+        let (w, h) = p.want[id]
+        let m = c.slot.padding
+        let own = if c.slot.size_rule == .Fill { if shares > 0.0f32 { left * c.slot.size_value / shares } else { 0.0f32 } } else if down { h } else { w }
+        let span = own + (if down { m.top + m.bottom } else { m.left + m.right })
+        let room = if down { UmgRect.new(0.0f32, along, g.w, span) } else { UmgRect.new(along, 0.0f32, span, g.h) }
+        if c.visibility.is_drawn() { out.push((id, umg_align_rect_in_slot_padded(room, w, h, m, c.slot.h_align, c.slot.v_align))) }
+        along += span
+    }
+    out
+}
+
+/// What scrolls, with a shadow over its start and one over its end. They are clear until the box has moved.
+/// @derived SScrollBox::Construct, SScrollBox::OnPaint, SScrollPanel::OnArrangeChildren (ShooterGame.pdb)
+fn SlatePaint.scroll(mut p: SlatePaint, doc: UmgDocument, n: UmgWidgetNode, g: SlateGeo, clip: SlateClip, seen: SlateClip, layer: i32, style: SlateStyle, st: UmgScrollStyle, on: bool, bank: UmgAssetBank) -> i32 {
+    let whole = UmgMargin.zero()
+    let (inside, inside_seen) = if n.clip_children { (clip.both(g.clip(whole)), seen.both(g.seen(whole))) } else { (clip, seen) }
+    let under = if st.sideways { (UMG_SCROLL_UNDER, 0.0f32) } else { (0.0f32, UMG_SCROLL_UNDER) }
+    let panel = g.part(0.0f32, 0.0f32, g.w - under.0, g.h - under.1)
+    let (cut, cut_seen) = (inside.both(panel.clip(whole)), inside_seen.both(panel.seen(whole)))
+    let top = layer + 2i32
+    let placed = p.arrange_scrolled(doc, n, panel)
+    for i in 0u64..placed.len() {
+        let (id, r) = placed[i]
+        let at = panel.child(doc.nodes[id], r.x, r.y, r.w, r.h, 1.0f32)
+        if cut.both(at.clip(whole)).is_nothing() && bank.asked_text_size.is_none() { continue }
+        top = std.num.max(top, p.element(doc, id, at, cut.both(at.clip(whole)), cut_seen.both(at.seen(whole)), layer + 2i32, style, on, bank))
+    }
+    for end in [false, true] {
+        let b = if end { st.end_shadow } else { st.start_shadow }
+        let at = if st.sideways { g.part(if end { g.w - b.image_w } else { 0.0f32 }, 0.0f32, b.image_w, g.h) } else { g.part(0.0f32, if end { g.h - b.image_h } else { 0.0f32 }, g.w, b.image_h) }
+        top += 1i32
+        let clear = UmgColor.rgba(1.0f32, 1.0f32, 1.0f32, 0.0f32)
+        p.add(n.id, top, at, inside.both(at.clip(whole)), b, slate_pixel_color(UmgColor.mul(UmgColor.mul(slate_brush_color(b, style), style.tint), clear)), on)
+    }
+    top
+}
+
+/// Where what scrolls is: one after the other, or in lines of so many of one size.
+/// @derived SScrollPanel::OnArrangeChildren, SScrollPanel::CalculateWrappingAlignment, SScrollPanel::CalculateItemPosition (ShooterGame.pdb)
+fn SlatePaint.arrange_scrolled(p: SlatePaint, doc: UmgDocument, n: UmgWidgetNode, g: SlateGeo) -> Vec<(u64, UmgRect)> {
+    let out = Vec.new<(u64, UmgRect)>()
+    let shown = Vec.new<u64>()
+    for i in 0u64..n.children.len() { if doc.nodes[n.children[i]].visibility.takes_layout_space() { shown.push(n.children[i]) } }
+    let sideways = n.data_list_horizontal
+    let cols = n.data_list_cols.to_u64()
+    let along = 0.0f32
+    let (w, h, px, py) = (n.data_list_item_w, n.data_list_item_h, n.data_list_pad_x, n.data_list_pad_y)
+    let m = if n.data_list_use_pad_as_margin { UmgMargin { left: px, top: py, right: px, bottom: py } } else { n.data_list_margin }
+    let across = std.num.min(shown.len(), cols).to_f32()
+    let (left, down) = (0.0f32, 0.0f32)
+    if !sideways {
+        let rest = g.w - (across * w + m.left + m.right + std.f32.max(across - 1.0f32, 0.0f32) * px)
+        if rest > 0.0f32 { left = match n.data_list_h_align { .Fill | .Center => rest * 0.5f32, .Right => rest, .Left => 0.0f32 } }
+    } else {
+        let rest = g.h - (across * h + m.top + m.bottom + std.f32.max(across - 1.0f32, 0.0f32) * py)
+        if rest > 0.0f32 { down = match n.data_list_v_align { .Fill | .Center => rest * 0.5f32, .Bottom => rest, .Top => 0.0f32 } }
+    }
+    for i in 0u64..shown.len() {
+        let id = shown[i]
+        let c = doc.nodes[id]
+        let r = if cols == 0u64 {
+            let (cw, ch) = p.want[id]
+            let s = c.slot.padding
+            let long = if sideways { s.left + s.right + cw } else { s.top + s.bottom + ch }
+            let cell = if sideways { UmgRect.new(along, 0.0f32, long, g.h) } else { UmgRect.new(0.0f32, along, g.w, long) }
+            along += long
+            umg_align_rect_in_slot_padded(cell, cw, ch, s, c.slot.h_align, c.slot.v_align)
+        } else {
+            let (first, second) = ((i % cols).to_f32(), (i / cols).to_f32())
+            let (col, row) = if sideways { (second, first) } else { (first, second) }
+            UmgRect { x: m.left + left + (px + w) * col, y: m.top + down + (py + h) * row, w, h }
+        }
+        if c.visibility.is_drawn() { out.push((id, r)) }
+    }
+    out
+}
+
+/// A box to type in: its frame, and its text or the hint in its place, in the middle of its height.
+/// @derived SEditableTextBox::Construct, SBorder::OnPaint, SEditableText::OnPaint (ShooterGame.pdb)
+fn SlatePaint.edit(mut p: SlatePaint, n: UmgWidgetNode, id: u64, g: SlateGeo, clip: SlateClip, layer: i32, style: SlateStyle, on: bool, bank: UmgAssetBank) -> i32 {
+    let bare = n.class_name == "EditableText"
+    let (at, cut, up) = if bare { (g, clip, layer) } else {
+        p.add(id, layer, g, clip, n.brush, UmgColor.mul(slate_brush_color(n.brush, style), style.tint), on)
+        let m = n.content_padding
+        let r = umg_align_rect_in_slot_padded(UmgRect.new(0.0f32, 0.0f32, g.w, g.h), 0.0f32, 0.0f32, m, .Fill, .Fill)
+        let inner = g.part(r.x, r.y, r.w, r.h)
+        (inner, clip.both(g.clip(m)), layer + 1i32)
+    }
+    if !bare && cut.is_nothing() { return up }
+    if n.class_name == "MultiLineEditableTextBox" {
+        // Its lines hang from the top, and it shows no hint.
+        // @derived SMultiLineEditableText::OnPaint, FSlateTextLayout::OnPaint (ShooterGame.pdb)
+        let (wide, _) = umg_text_size(n, bank, at.scale)
+        let line = bank.file_font_height(n.font, at.scale)
+        p.drawn.push(SlateDrawn {
+            kind: .Text, layer: up + 2i32, at: at.part(0.0f32, 0.0f32, if n.text.is_empty() { 0.0f32 } else { wide }, line / at.scale), clip: cut, tint: UmgColor.mul(n.color_and_opacity, style.tint), disabled: !on, brush: UmgBrush.empty(),
+            text: n.text.clone(), font: UmgFontInfo { has_font_obj: false, ..n.font.clone() }, unclipped: false, node: id, seen: cut,
+        })
+        return up + 2i32
+    }
+    let hint = n.text.is_empty()
+    let high = bank.file_font_height(n.font, at.scale)
+    let color = if hint { UmgColor.rgba(slate_whole_step(n.color_and_opacity.r), slate_whole_step(n.color_and_opacity.g), slate_whole_step(n.color_and_opacity.b), 0.35f32 * style.tint.a) } else if bare { slate_pixel_color(UmgColor.mul(n.color_and_opacity, style.tint)) } else { UmgColor.mul(n.color_and_opacity, style.tint) }
+    p.drawn.push(SlateDrawn {
+        kind: .Text, layer: up + 1i32, at: at.part(0.0f32, (at.h * at.scale - high) * 0.5f32 / at.scale, at.w, at.h), clip: cut, tint: color, disabled: !on, brush: UmgBrush.empty(),
+        text: if hint { n.hint_text.clone() } else { n.text.clone() }, font: UmgFontInfo { has_font_obj: false, ..n.font.clone() }, unclipped: false, node: id, seen: cut,
+    })
+    up + 1i32
+}
+
+/// The lines of a text, each with its shadow under it.
+/// @derived STextBlock::OnPaint, FSlateTextLayout::OnPaint, FSlateTextRun::OnPaint, FTextLayout::JustifyLayout (ShooterGame.pdb)
+fn SlatePaint.words(mut p: SlatePaint, n: UmgWidgetNode, id: u64, g: SlateGeo, clip: SlateClip, layer: i32, style: SlateStyle, on: bool, bank: UmgAssetBank) -> i32 {
+    p.wide[id] = g.w
+    let flow = slate_text(n, bank, g.scale, g.w) ?? return layer
+    if flow.lines.is_empty() { return layer }
+    let codes = slate_codes(n.text)
+    let whole = UmgMargin.zero()
+    let inside = clip.both(g.clip(whole))
+    let back = 1.0f32 / g.scale
+    let room = std.f32.max(flow.wide, g.scale * g.w)
+    let line_h = if flow.lines.is_empty() { 0.0f32 } else { flow.high / flow.lines.len().to_f32() }
+    // A line is as high as the font at the screen's scale, cut to whole pixels at every step; what is drawn in it is cut once, with
+    // the shadow left as it falls, and hangs from the line's foot.
+    let font = bank.fonts[bank.font_index.lookup(umg_ascii_lower(n.font.font_path)) ?? 0u64]
+    let own_high = if n.font.has_font_obj { 0.0f32 } else { bank.file_font_height(n.font, g.scale) }
+    let glyph_h = if own_high > 0.0f32 { own_high } else { std.f32.trunc(font.native_line_height() * umg_compute_font_scale(font, n.font, g.scale)) } + std.f32.abs(n.shadow_off_y * g.scale)
+    let hangs = if own_high > 0.0f32 { 0.0f32 } else { std.f32.trunc(umg_line_height(font, n.font, g.scale, n.shadow_off_y * g.scale) - glyph_h) }
+    let y = if n.center_vertically { (std.f32.max(flow.high, g.scale * g.h) - flow.high) / 2.0f32 } else { 0.0f32 }
+    let shadowed = n.shadow_off_x != 0.0f32 || n.shadow_off_y != 0.0f32
+    let (right, below) = (n.shadow_off_x * g.scale, n.shadow_off_y * g.scale)
+    let color = if n.use_foreground_color { style.foreground } else { n.color_and_opacity }
+    let top = layer
+    for i in 0u64..flow.lines.len() {
+        let (from, to) = flow.lines[i]
+        let x = (room - flow.wides[i]) * (match n.justify { .Left => 0.0f32, .Center => 0.5f32, .Right => 1.0f32 })
+        let line_y = y + i.to_f32() * line_h + hangs
+        // A line that is wholly outside is not drawn, and takes no layer.
+        let own = inside.both(SlateClip { left: x + g.x, top: g.y + line_y, right: g.x + x + flow.wides[i], bottom: g.y + line_y + glyph_h })
+        if own.right == own.left && own.bottom == own.top { continue }
+        let words = ""
+        for k in from..to { words.push_char(std.text.Char(codes[k])) }
+        let at = layer + 1i32
+        for shadow in 0u64..2u64 {
+            if shadow == 0u64 && !shadowed { continue }
+            // A shadow up or to the left moves the text itself, so that both stay inside.
+            let (ox, oy) = if shadow == 0u64 { (std.f32.max(right, 0.0f32), std.f32.max(below, 0.0f32)) } else { (std.f32.max(-right, 0.0f32), std.f32.max(-below, 0.0f32)) }
+            let part = g.part((ox + x) * back, (oy + line_y) * back, flow.wides[i] * back, glyph_h * back)
+            at += 1i32
+            p.drawn.push(SlateDrawn {
+                kind: .Text, layer: at, at: part, clip: inside, tint: UmgColor.mul(if shadow == 0u64 { n.shadow_color } else { color }, style.tint), disabled: !on,
+                brush: UmgBrush.empty(), text: words.clone(), font: n.font.clone(), unclipped: n.text_unclipped, node: id, seen: clip,
+            })
+        }
+        top = std.num.max(top, at)
+    }
+    top
+}
+
+/// The nearest whole pixel, as the processor rounds: from the middle to the even one of twice the number.
+/// @derived FMath::RoundToInt (ShooterGame.pdb)
+fn slate_whole(v: f32) -> f32 {
+    let d = v * 2.0f32 + 0.5f32
+    let r = std.f32.floor(d + 0.5f32)
+    if r == d + 0.5f32 && std.f32.floor(r * 0.5f32) * 2.0f32 != r { r -= 1.0f32 }
+    std.f32.floor(r * 0.5f32)
+}
+
+/// @derived SProgressBar::OnPaint (ShooterGame.pdb)
+fn SlatePaint.bar(mut p: SlatePaint, n: UmgWidgetNode, id: u64, g: SlateGeo, clip: SlateClip, layer: i32, style: SlateStyle, on: bool) -> i32 {
+    let c = SlateClip { left: slate_whole(clip.left), top: slate_whole(clip.top), right: slate_whole(clip.right), bottom: slate_whole(clip.bottom) }
+    p.add(id, layer, g, c, n.brush, UmgColor.mul(slate_brush_color(n.brush, style), style.tint), on)
+    let own = g.clip(UmgMargin.zero())
+    let full = std.f32.clamp(n.percent, 0.0f32, 1.0f32)
+    let (across, down) = (own.right - own.left, own.bottom - own.top)
+    let filled = match n.bar_fill {
+        .LeftToRight => SlateClip { left: own.left, top: own.top, right: own.left + across * full, bottom: own.bottom }
+        .RightToLeft => SlateClip { left: own.right - across * full, top: own.top, right: own.right, bottom: own.bottom }
+        .TopToBottom => SlateClip { left: own.left, top: own.top, right: own.right, bottom: own.top + down * full }
+        .BottomToTop => SlateClip { left: own.left, top: own.bottom - down * full, right: own.right, bottom: own.bottom }
+        .FillFromCenter => own
+    }
+    // One that fills from its middle is smaller itself.
+    let at = if n.bar_fill == .FillFromCenter { g.part(g.w * 0.5f32 - g.w * full * 0.5f32, 0.0f32, g.w * full, g.h) } else { g }
+    let edge = SlateClip { left: c.left + n.bar_border_pad_x, top: c.top + n.bar_border_pad_y, right: c.right - n.bar_border_pad_x, bottom: c.bottom - n.bar_border_pad_y }
+    p.add(id, layer + 1i32, at, edge.both(filled), n.fill_brush, slate_pixel_color(UmgColor.mul(UmgColor.mul(slate_brush_color(n.fill_brush, style), n.color_and_opacity), style.tint)), on)
+    layer + 1i32
+}
+
+/// A box to choose from: its frame, and the arrow at its right end.
+/// @derived SComboButton::Construct, UComboBoxString::RebuildWidget (ShooterGame.pdb)
+fn SlatePaint.combo(mut p: SlatePaint, n: UmgWidgetNode, id: u64, g: SlateGeo, clip: SlateClip, layer: i32, style: SlateStyle, on: bool) -> i32 {
+    let b = n.button_brush(on)
+    p.add(id, layer + 1i32, g, clip, b, UmgColor.mul(slate_brush_color(b, style), style.tint), on)
+    let (pad, own) = (n.content_padding, n.button_padding)
+    // The button's own padding has the one more in it that its text keeps free.
+    let edges = UmgMargin { left: pad.left + own.left - 1.0f32, top: pad.top + own.top, right: pad.right + own.right - 1.0f32 + UMG_COMBO_ARROW_EDGE, bottom: pad.bottom + own.bottom }
+    let r = umg_align_rect_in_slot_padded(UmgRect.new(0.0f32, 0.0f32, g.w, g.h), n.fill_brush.image_w, n.fill_brush.image_h, edges, .Right, .Center)
+    let at = g.part(r.x, r.y, r.w, r.h)
+    if clip.both(at.clip(UmgMargin.zero())).is_nothing() { return layer + 2i32 }
+    p.add(id, layer + 2i32, at, clip.both(at.clip(UmgMargin.zero())), n.fill_brush, slate_pixel_color(UmgColor.mul(UmgColor.mul(slate_brush_color(n.fill_brush, style), style.tint), n.child_tint)), on)
+    layer + 2i32
+}
+
+/// The line of a slider with its handle over it.
+/// @derived SSlider::OnPaint (ShooterGame.pdb)
+fn SlatePaint.slider(mut p: SlatePaint, n: UmgWidgetNode, id: u64, g: SlateGeo, clip: SlateClip, layer: i32, style: SlateStyle, on: bool) -> i32 {
+    let (hw, hh) = (n.fill_brush.image_w, n.fill_brush.image_h)
+    let half = hw * 0.5f32
+    let middle = g.h * 0.5f32
+    // The handle stays inside at both ends.
+    let x = ((g.w - hw) * n.percent - half) + hw * 0.5f32
+    p.add(id, layer, g.part(half, middle - 1.0f32, (g.w - half) - half, 4.0f32), clip, n.brush, UmgColor.mul(style.tint, n.color_and_opacity), on)
+    p.add(id, layer + 1i32, g.part(x, middle - hh * 0.5f32, hw, hh), clip, n.fill_brush, style.tint, on)
+    layer + 1i32
+}

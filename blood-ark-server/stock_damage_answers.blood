@@ -1,0 +1,64 @@
+namespace blood_ark_server
+
+fn answer_damage(function: str, q: StockAnswer, n: Vec<f32>, facts: Map<str, str>) -> Option<Vec<f32>> {
+    if function == "APrimalDinoCharacter::AdjustDamage" {
+        let rows = adjusters_given(facts.lookup("damage ${q.subject}") ?? "")
+        let always = facts.lookup("always ${q.subject}") ?? ""
+        let hide = Hide { rows: move rows, own: Vec.new<CreatureAdjuster>(), extra: 1.0f32, always: numbers_named(always.replace(",", "="), "SinglePlayerIncomingDamageModifier")[0] * numbers_named(always.replace(",", "="), "ExtraReceiveDamageMultiplier")[0], line: ascii_lower_str(facts.lookup("class ${q.subject}") ?? "").split(" ") }
+        let by_dino: Option<bool> = if q.inputs[1] == "Rex" { .Some(n[2] != 0.0f32) } else { .None }
+        return .Some([scripts_change(n[4] * hide.share(damage_given(facts.lookup("type ${q.inputs[0]}") ?? "", n[4]), by_dino, n[3] != 0.0f32, n[5] != 0.0f32), n, 6u64)])
+    }
+    if function == "APrimalTargetableActor::AdjustDamage" {
+        let weapon = damage_given(facts.lookup("type ${q.inputs[0]}") ?? "", n[3])
+        let target = StructureProfile.native()
+        target.ancestry = ascii_lower_str(facts.lookup("class ${q.subject}") ?? "").split(" ")
+        let rows = adjusters_given(facts.lookup("damage ${q.subject}") ?? "")
+        for i in 0..rows.len() { target.adjusters.push(DamageAdjuster { type_package: rows[i].type_package.clone(), multiplier: rows[i].multiplier }) }
+        return .Some([scripts_change(structure_damage_of(weapon, target, n[2] != 0.0f32), n, 4u64)])
+    }
+    .None
+}
+
+/// Damage after the scripts had their say, which the question carries from `at` on: what the damage type's was given and
+/// said, then the same of whoever is hit, who is asked last. -1 is one that was not asked.
+/// @derived ShooterGameServer.pdb APrimalCharacter::AdjustDamage, APrimalTargetableActor::AdjustDamage call UShooterDamageType::BPAdjustDamage and APrimalCharacter::BPAdjustDamage
+fn scripts_change(damage: f32, n: Vec<f32>, at: u64) -> f32 {
+    let left = damage
+    if n[at] > 0.0f32 { left = left * (n[at + 1u64] / n[at]) }
+    if n[at + 2u64] == -1.0f32 { return left }
+    // One given another number than ours would be has nothing to say of ours.
+    if std.f32.abs(left - n[at + 2u64]) <= 0.00001f32 * std.f32.max(std.f32.abs(left), 1.0f32) { n[at + 3u64] } else { left }
+}
+
+/// A creature's cooked rows, as an answers file gives them: `type,multiplier` and whose hits each is for.
+/// @derived stock-answers/damage_questions.py adjusters
+priv fn adjusters_given(text: str) -> Vec<CreatureAdjuster> {
+    let rows = Vec.new<CreatureAdjuster>()
+    if text.is_empty() { return rows }
+    let each = text.split(" ")
+    for i in 0..each.len() {
+        let parts = each[i].split(",")
+        let package = ascii_lower_str(parts[0])
+        if package.is_empty() { continue }
+        rows.push(CreatureAdjuster {
+            type_package: if package.starts_with("/script/") { "" } else { package },
+            multiplier: std.num.parse_f64(parts[1]).to_f32() catch { std.Malformed { .. } => std.f32.NAN },
+            tamed_only: parts.contains("if_tamed"), not_from_wild: parts.contains("not_wild"), not_from_tamed: parts.contains("not_tamed"),
+            only_from_wild: parts.contains("only_wild"), only_from_tamed: parts.contains("only_tamed"),
+        })
+    }
+    rows
+}
+
+/// `amount` of a damage type as an answers file gives it: itself and its parents, whom it hurts more or less, its marks.
+/// @derived stock-answers/damage_questions.py kinds_of_damage
+priv fn damage_given(text: str, amount: f32) -> WeaponDamage {
+    let parts = text.split(" ")
+    let scalers = Vec.new<(str, f32)>()
+    for i in 1..parts.len() {
+        let of = parts[i].split(",")
+        if of.len() == 2u64 { scalers.push((ascii_lower_str(of[0]), std.num.parse_f64(of[1]).to_f32() catch { std.Malformed { .. } => std.f32.NAN })) }
+    }
+    let types = ascii_lower_str(parts[0]).split(",")
+    WeaponDamage { amount, type_package: types[0].clone(), type_ancestry: types.clone(), no_friendly: parts.contains("no_friendly"), target_scalers: move scalers, impulse: 0.0f32 }
+}

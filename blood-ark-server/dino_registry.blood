@@ -30,6 +30,8 @@ pub struct DinoRegistry {
     pub named_teams: Vec<str>
     /// How each species bites and what it takes from each damage type.
     pub bites: Map<u16, SpeciesBites>
+    /// The entry of each creature's name tag, which holds its picture for a list (`load_dino_entries`).
+    pub entries: Map<str, str>
 }
 
 /// @derived UE4.5 cooked package tree (ShooterGame/Content/PrimalEarth/Dinos/Dodo/Dodo_Character_BP.uasset)
@@ -44,6 +46,7 @@ pub fn DinoRegistry.empty() -> DinoRegistry {
         teams: Vec.new<TeamRule>(),
         named_teams: Vec.new<str>(),
         bites: Map.new<u16, SpeciesBites>(),
+        entries: Map.new<str, str>(),
     }
 }
 

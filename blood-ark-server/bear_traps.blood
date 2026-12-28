@@ -88,7 +88,7 @@ priv fn ArkServer.shrugs_off_trap(mut srv: ArkServer, ai: u64, body: ClassSettin
     let forces = body.on("bForceTriggerIgnoredTraps")
     if body.on("bIgnoreAllImmobilizationTraps") || body.on("bPreventImmobilization") || trap.is_listed(body.list("ImmobilizationTrapsToIgnore")) { return (true, forces) }
     if srv.actors.kind[ai] == KIND_PLAYER { return (false, forces) }
-    let rt = match std.mem.take(mut srv.creature_scripts.rt) { .Some(r) => r, .None => ServerBpRuntime.new(srv.a2s_state.is_pve) }
+    let rt = srv.script_runtime()
     let at = srv.script_body(mut rt, ai)
     let object = srv.creature_scripts.bodies[at].object
     let class = rt.host.memory.get_class_name(object) ?? ""
