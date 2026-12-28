@@ -1,0 +1,84 @@
+/// The recordings of a player's copy, decoded by us as ARK's own libraries decoded them (`docs/client-answers/recordings.md`).
+namespace blood_ark_client
+
+/// Where `tools/player-files.sh` puts that copy.
+const PLAYER_COPY: str = "/var/tmp/openark-player-copy/files/ShooterGame/Content"
+
+/// What our decoder made of each recording. The recordings may not be on GitHub: there, and where a copy lacks one, the numbers count
+/// that a machine which had it wrote down, for as long as the code that made them is the same.
+struct RecordingCopies {
+    tried: bool = false
+    here: bool = false
+    kept: Map<str, str> = Map.new()
+    heard: bool = false
+}
+
+/// The file of those numbers, and the mark of the code that makes them: `tools/client-answers.sh` gives both.
+priv fn RecordingCopies.file() -> (str, str) needs { std.sys.Env } { (std.sys.Env.var("RECORDINGS_KEPT") ?? "", std.sys.Env.var("RECORDINGS_CODE") ?? "") }
+
+priv fn RecordingCopies.start(mut c: RecordingCopies) needs { std.sys.Fs, std.sys.Env } fails { std.sys.IoError } {
+    if c.tried { return }
+    c.tried = true
+    c.here = std.sys.Fs.exists(PLAYER_COPY)?
+    let (file, code) = RecordingCopies.file()
+    if code == "" || !std.sys.Fs.exists(file)? { return }
+    let lines = (std.sys.Fs.read_text(file) catch { std.Malformed { .. } => "", _ => ? }).lines()
+    if lines.len() == 0u64 || lines[0u64] != "# $code" { return }
+    for i in 1u64..lines.len() {
+        let l = lines[i].split("\t")
+        if l.len() == 2u64 { c.kept.insert(l[0u64].clone(), l[1u64].clone()) }
+    }
+}
+
+/// Writes down what the recordings came to, in order of name.
+fn RecordingCopies.keep(c: RecordingCopies) needs { std.sys.Fs, std.sys.Env } fails { std.sys.IoError } {
+    let (file, code) = RecordingCopies.file()
+    if !c.heard || code == "" { return }
+    let names = c.kept.keys()
+    names.sort()
+    let out = std.bytes.Bytes.new()
+    out.push_str("# $code\n")
+    for i in 0..names.len() { out.push_str("${names[i]}\t${c.kept.lookup(names[i]) ?? ""}\n") }
+    std.sys.write_text(file, out.to_str() catch { std.Malformed { .. } => "" })?
+}
+
+/// The first `count` times 16 bits of a sum over all of it.
+priv fn first_of_sum(mut out: Vec<f32>, data: [u8], count: u64) {
+    let sum = std.crypto.sha256(data)
+    for k in 0..count { out.push((sum[2u64 * k].to_u32() * 256u32 + sum[2u64 * k + 1u64].to_u32()).to_f32()) }
+}
+
+/// A recording as the game plays it: which stream, its rate, channels and size, and a sum over every sample.
+fn recording_says(raw: [u8]) -> Vec<f32> fails { Ue4Error } {
+    let stream = sound_stream(raw)?
+    let sound = match decode_vorbis(raw[stream.0..stream.1]) { .Ok(x) => x.clone(), .Err(e) => { fail uerr(e) } }
+    let out = Vec.new<f32>()
+    first_of_sum(mut out, raw[stream.0..stream.1], 4u64)
+    let size = sound.samples.len() * 2u64
+    out.push((sound.rate & 0xffffu32).to_f32())
+    out.push((sound.rate >> 16u32).to_f32())
+    out.push(sound.channels.to_f32())
+    out.push((size >> 16u64).to_f32())
+    out.push((size & 0xffffu64).to_f32())
+    let bytes = std.bytes.Bytes.with_capacity(size)
+    for i in 0..sound.samples.len() { bytes.push_u16_le(sound.samples[i].to_u16()) }
+    first_of_sum(mut out, bytes.view_of(), 8u64)
+    out
+}
+
+/// Ours to one question about a recording. Nothing answers it where neither the recording nor our numbers of it are.
+fn RecordingCopies.answer(mut c: RecordingCopies, function: str, about: str) -> Option<Vec<f32>> needs { std.sys.Fs, std.sys.Env } fails { std.sys.IoError } {
+    if function != "FAsyncAudioDecompressWorker::DoWork" { return .None }
+    c.start()?
+    let path = about.replace("/Game/", "$PLAYER_COPY/")
+    if c.here && std.sys.Fs.exists("$path.uasset")? {
+        let map = std.sys.Fs.mmap_ro_os(std.path.OsPath.from_str("$path.uasset"))?
+        let out: Vec<f32> = recording_says(map.view_of()) catch { Ue4Error { .. } => [] }
+        std.ReadMap.close(move map) catch { std.os.Errno { .. } => {} }
+        c.kept.insert(about.clone(), std.text.join(out.map { x => answer_cell(x) }, " "))
+        c.heard = true
+        return .Some(out)
+    }
+    let .Some(kept) = c.kept.lookup(about) else { return if c.kept.is_empty() { .None } else { .Some([]) } }
+    .Some(kept.split(" ").map { x => answer_number(x) })
+}

@@ -78,37 +78,36 @@ fn ArkServer.can_leave(mut srv: ArkServer, it: InventoryItem) -> bool needs { st
     !srv.class_book.classes[c].on("bHideFromInventoryDisplay") && !srv.class_book.classes[c].on("bHideFromRemoteInventoryDisplay")
 }
 
-/// How many of a class a list allows, when it names the class of item `kind`: what it may hold and what it holds.
-/// @derived ShooterGameServer.pdb UPrimalInventoryComponent::MaxItemTemplateQuantities, GetItemTemplateQuantity
-priv fn ArkServer.most_of_class(mut srv: ArkServer, s: ClassSettings, inv: ActorInventory, kind: u16) -> Option<(u32, u32)> needs { std.sys.Fs } {
-    let limits = s.list("MaxItemTemplateQuantities")
+/// What the inventory at `at` holds now, as far as the rules of `s`, its class, ask about item `kind` coming in.
+/// @derived ShooterGameServer.pdb UPrimalInventoryComponent::GetItemTemplateQuantity (0x00777e70), GetItemOfTemplate (0x00776090), GetInventoryWeight (0x0077c3f0)
+priv fn ArkServer.bag_now(mut srv: ArkServer, s: ClassSettings, at: InventoryRef, inv: ActorInventory, kind: u16, stacks: i32) -> BagNow needs { std.sys.Fs } {
+    let size = srv.workshop_mods.effective_max_stack(kind)
+    let room = size > 1u32 && for i in 0..inv.items.len() { if inv.items[i].kind == kind && !inv.items[i].is_blueprint && inv.items[i].quantity < size { break true } } else { false }
+    let now = BagNow { stacks, room, load: srv.load_of(at, inv), counted: Vec.new<(i32, i32)>() }
     let c = srv.item_class(kind)
+    let limits = limits_naming(s, srv.class_book.classes[c])
     for n in 0..limits.len() {
-        let named = limits[n].field("ItemClass").as_text()
-        if !srv.class_book.classes[c].is_a(named) { continue }
         let held = 0u32
         for i in 0..inv.items.len() {
             if inv.items[i].is_blueprint { continue }
             let own = srv.item_class(inv.items[i].kind)
-            if srv.class_book.classes[own].is_a(named) { held += inv.items[i].quantity }
+            if srv.class_book.classes[own].is_a(limits[n].0) { held += inv.items[i].quantity }
         }
-        return .Some((limits[n].field("ItemMultiplier").as_number().to_u32(), held))
+        now.counted.push((limits[n].1, held.to_i32()))
     }
-    .None
+    now
 }
 
-/// How many stacks the inventory at `at` takes besides what it was made with; nothing when it has no limit. Its own list
-/// takes room too, unless its class adds that on top.
-/// @derived ShooterGameServer.pdb UPrimalInventoryComponent::GetMaxInventoryItems (0x0077bec0) MaxInventoryItems, bIgnoreMaxInventoryItems, bAddMaxInventoryItemsToDefaultItems
+/// How many stacks the inventory at `at` takes besides what it was made with; nothing when it has no limit.
+/// @derived ShooterGameServer.pdb UPrimalInventoryComponent::GetMaxInventoryItems (0x0077bec0)
 fn ArkServer.stacks_allowed(srv: ArkServer, s: ClassSettings, at: InventoryRef) -> Option<i32> {
-    let most = s.whole("MaxInventoryItems")
+    let sized: Option<i32> = .None
     // A station's script may have sized it anew.
     if at is .Structure { i } {
         let kind = srv.structures.structures[i].kind.to_u64()
-        if kind < srv.container_capacities.len() && srv.container_capacities[kind] > 0i32 { most = srv.container_capacities[kind] }
+        if kind < srv.container_capacities.len() && srv.container_capacities[kind] > 0i32 { sized = .Some(srv.container_capacities[kind]) }
     }
-    if most <= 0i32 || s.on("bIgnoreMaxInventoryItems") { return .None }
-    .Some(if s.on("bAddMaxInventoryItemsToDefaultItems") { most } else { std.num.max(most - srv.listed_recipes(at).len().to_i32(), 0i32) })
+    if stack_limit(s, own_list_len(s), sized) > 0i32 { .Some(stack_limit(s, 0i32, sized)) } else { .None }
 }
 
 /// The most the inventory at `at` may weigh, for one that has a limit.
@@ -118,53 +117,30 @@ priv fn ArkServer.weight_allowed(srv: ArkServer, s: ClassSettings, at: Inventory
     s.number("MaxInventoryWeight")
 }
 
-/// How many of `want` units still fit under a weight of `most`; a single thing fits whole or not at all.
-/// @derived ShooterGameServer.pdb UPrimalInventoryComponent::RemoteInventoryAllowAddItems (0x00766f80), AllowAddInventoryItem (0x00754580)
-priv fn fits_under(most: f32, carried: f32, each: f32, held: u32, want: u32) -> u32 {
-    if most <= 0.0f32 || carried + each * held.to_f32() <= most { return want }
-    if held < 2u32 || each <= 0.0f32 { return 0u32 }
-    std.num.min(std.f32.max(std.f32.floor((most - carried) / each), 0.0f32).to_u32(), want)
-}
-
 /// How many of the `want` units of `it` survivor `ai` may put into the inventory at `at`; 0 when it takes none.
-/// @derived ShooterGameServer.pdb UPrimalInventoryComponent::RemoteInventoryAllowAddItems (0x00766f80) bRemoteInventoryAllowAddItems, bCanInventoryItems, bAllowItemStacking, ForceAllowItemStackings, RemoteAddItemOnlyAllowItemClasses, bRemoteOnlyAllowBlueprintsOrItemClasses, RemoteAddItemPreventItemClasses
+/// @derived ShooterGameServer.pdb UPrimalInventoryComponent::RemoteInventoryAllowAddItems (0x00766f80)
 fn ArkServer.may_put_in(mut srv: ArkServer, ai: u64, at: InventoryRef, it: InventoryItem, want: u32) -> u32 needs { std.sys.Fs } {
+    if !srv.can_leave(it) || !srv.may_look_into(ai, at) { return 0u32 }
     let s = srv.bag_settings(at)
-    if !s.on("bRemoteInventoryAllowAddItems") || !s.on("bCanInventoryItems") || !srv.can_leave(it) || !srv.may_look_into(ai, at) { return 0u32 }
     let .Some(inv) = srv.copy_inventory(at) else { return 0u32 }
+    // Its own list takes no room here, and what it holds is counted without it.
+    let now = srv.bag_now(s, at, inv, it.kind, inv.held_count())
+    if it.is_blueprint { now.room = false }
     let c = srv.item_class(it.kind)
-    if srv.stacks_allowed(s, at) is .Some(most) && inv.held_count() >= most {
-        // Full: only onto a stack that has room.
-        let stacks = s.on("bAllowItemStacking") || srv.class_book.classes[c].is_listed(s.list("ForceAllowItemStackings"))
-        let size = srv.workshop_mods.effective_max_stack(it.kind)
-        let onto = for i in 0..inv.items.len() { if inv.items[i].kind == it.kind && !inv.items[i].is_blueprint && inv.items[i].quantity < size { break true } } else { false }
-        if !stacks || it.is_blueprint || size < 2u32 || !onto { return 0u32 }
-    }
-    let carried = srv.load_of(at, inv)
     let each = if it.is_blueprint { weight_of_one(srv.class_book.classes[c], true) } else { srv.workshop_mods.effective_item_weight(it.kind) }
-    let some = fits_under(srv.weight_allowed(s, at), carried, each, it.quantity, want)
-    if some == 0u32 { return 0u32 }
-    let only = s.list("RemoteAddItemOnlyAllowItemClasses")
-    if !only.is_empty() {
-        let named = !it.is_blueprint && srv.class_book.classes[c].is_listed(only)
-        if !named && !(it.is_blueprint && s.on("bRemoteOnlyAllowBlueprintsOrItemClasses")) { return 0u32 }
-    }
-    if srv.class_book.classes[c].is_listed(s.list("RemoteAddItemPreventItemClasses")) { return 0u32 }
-    if srv.most_of_class(s, inv, it.kind) is .Some((most, held)) { return if held >= most { 0u32 } else { std.num.min(some, most - held) } }
-    some
+    takes_in(s, srv.class_book.classes[c], Incoming { is_blueprint: it.is_blueprint, quantity: it.quantity, each }, now, srv.stacks_allowed(s, at), srv.weight_allowed(s, at), want) ?? 0u32
 }
 
 /// How many of the `want` units of `it` survivor `ai` may take out of the inventory at `at` into their own.
-/// @derived ShooterGameServer.pdb UPrimalInventoryComponent::RemoteInventoryAllowRemoveItems (0x00767c30) bRemoteInventoryAllowRemoveItems, AllowAddInventoryItem (0x00754580) AbsoluteMaxInventoryItems
+/// @derived ShooterGameServer.pdb UPrimalInventoryComponent::RemoteInventoryAllowRemoveItems (0x00767c30) bRemoteInventoryAllowRemoveItems, AllowAddInventoryItem (0x00754580)
 fn ArkServer.may_take_out(mut srv: ArkServer, ai: u64, at: InventoryRef, it: InventoryItem, want: u32) -> u32 needs { std.sys.Fs } {
     let s = srv.bag_settings(at)
     if !s.on("bRemoteInventoryAllowRemoveItems") || !srv.can_leave(it) || !srv.may_look_into(ai, at) { return 0u32 }
-    let own = srv.bag_settings(.Actor { i: ai })
+    let mine = own_bag(ai)
+    let own = srv.bag_settings(mine)
     let inv = srv.inventories[ai].clone()
-    if own.whole("AbsoluteMaxInventoryItems") <= inv.stacks_carried().to_i32() { return 0u32 }
-    if !it.is_blueprint && srv.most_of_class(own, inv, it.kind) is .Some((most, held)) && held >= most { return 0u32 }
-    let each = srv.workshop_mods.effective_item_weight(it.kind)
-    fits_under(srv.weight_allowed(own, .Actor { i: ai }) * 2.0f32, srv.load_of(.Actor { i: ai }, inv), each, it.quantity, want)
+    let now = srv.bag_now(own, mine, inv, it.kind, inv.stacks_carried().to_i32())
+    bears_more(own, Incoming { is_blueprint: it.is_blueprint, quantity: it.quantity, each: srv.workshop_mods.effective_item_weight(it.kind) }, now, srv.weight_allowed(own, mine), want) ?? 0u32
 }
 
 /// Whether the inventory at `at` can make item `kind`: it makes things, this one among them, and the item asks for no
@@ -175,13 +151,8 @@ fn ArkServer.can_make_at(mut srv: ArkServer, at: InventoryRef, kind: u16, repair
     // What is switched on makes things while it runs, whatever its class starts it as.
     let runs = if at is .Structure { i } { srv.station_switched_on(i) } else { false }
     let extended = s.on("bUseExtendedCharacterCraftingFunctionality") && at is .Actor { .. }
-    if repair { if !runs && !s.on("bRepairingEnabled") && !extended { return false } } else if !runs && !s.on("bCraftingEnabled") { return false }
-    let only = s.list("OnlyAllowCraftingItemClasses")
     let item = srv.item_settings(kind)
-    if !repair && !only.is_empty() {
-        let named = for i in 0..only.len() { if ascii_lower_str(package_of_class_path(only[i].as_text())) == item.line[0] { break true } } else { false }
-        if !named { return false }
-    }
+    if repair { if !works_for(s, true, true, runs, extended) { return false } } else if !makes_here(s, item, runs) { return false }
     // A bench stands in for those it names, and so do a survivor's hands; a creature's do not.
     let survivor = if at is .Actor { i } { srv.actors.kind[i] == KIND_PLAYER } else { false }
     bench_will_do(item, s, !extended || survivor, s.list("ForceAllowCraftingForInventoryComponents"))

@@ -1320,7 +1320,8 @@ priv fn run_frame(
         step: 0u64,
         nobody: false,
     })
-    host.watch_enter(func.name)
+    // A function with an empty body is not run at all.
+    if !func.stmts.is_empty() { host.watch_enter(func.name) }
 
     let return_value: Value = .None
     let err_opt: Option<VmError> = .None
@@ -1452,7 +1453,7 @@ priv fn run_frame(
     if err_opt is .Some(e) {
         fail e
     }
-    host.watch_leave()
+    if !func.stmts.is_empty() { host.watch_leave() }
 
     // Collect out parameters & write back into `args` for top-level callers.
     let out_params: Map<str, Value> = Map.new()

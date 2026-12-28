@@ -10,6 +10,8 @@ pub struct ScriptFacts {
     pub does_something: bool
     /// Every function, value and name its instructions mention.
     pub names: Vec<str>
+    /// The functions among them that it calls: by a call, a delegate it binds or a timer it sets.
+    pub calls: Vec<str> = []
 }
 
 @derive(Eq, Show)
@@ -111,6 +113,50 @@ fn collect_names(e: blood_ark_bpvm.RawExpr, l: blood_ark_bpvm.ScriptListing, mut
     }
 }
 
+const VIRTUAL_CALL: u8 = 0x1bu8
+const FINAL_CALL: u8 = 0x1cu8
+const INSTANCE_DELEGATE: u8 = 0x4bu8
+const BIND_DELEGATE: u8 = 0x61u8
+
+/// Only what an instruction runs. A name or a variable that is called like some function calls nothing.
+fn collect_calls(e: blood_ark_bpvm.RawExpr, l: blood_ark_bpvm.ScriptListing, mut found: Set<str>) {
+    let to = ""
+    if (e.token == VIRTUAL_CALL || e.token == FINAL_CALL || e.token == INSTANCE_DELEGATE || e.token == BIND_DELEGATE) && !e.args.is_empty() {
+        let one: Set<str> = Set.new()
+        let steps = 0u64
+        collect_names(blood_ark_bpvm.RawExpr { token: e.token, args: [e.args[0].clone()] }, l, mut one, mut steps)
+        let named = one.items_view()
+        if !named.is_empty() { to = named[0].clone(); let _ = found.insert(to.clone()) }
+    }
+    let sets_timer = to.contains("Timer")
+    for i in 0..e.args.len() {
+        match e.args[i] {
+            .Expr(sub) => { collect_calls(sub.view(), l, mut found) }
+            .Exprs(list) => { for k in 0..list.len() {
+                collect_calls(list[k], l, mut found)
+                // A timer names what it calls in a string.
+                if sets_timer { for n in 0..list[k].args.len() { if list[k].args[n] is .CStr(b) && b.len() > 1u64 { let _ = found.insert(std.text.from_utf8_lossy(b.view_of()[0u64..b.len() - 1u64])) } } }
+            } }
+            _ => {}
+        }
+    }
+}
+
+/// The names found, one of another package (`^Name`) only when the class has no function of that name itself.
+fn plain_names(found: Set<str>, full: str, l: blood_ark_bpvm.ScriptListing) -> Vec<str> {
+    let dot = full.find(".") catch { NotFound => return [] }
+    let owner = full[0u64..dot]
+    let names = Vec.new<str>()
+    let seen = found.items_view()
+    for k in 0..seen.len() {
+        if !seen[k].starts_with("^") { names.push(seen[k].clone()); continue }
+        let name = seen[k][1u64..seen[k].len()].clone()
+        let own = name != full[dot + 1u64..full.len()] && for n in 0..l.functions.len() { if l.functions[n].0 == "$owner.$name" { break true } } else { false }
+        if !own && !found.contains(name) { names.push(move name) }
+    }
+    names
+}
+
 /// `return nothing` and the end marker: what a function with an empty graph still holds.
 const EMPTY_STEPS: u64 = 3u64
 
@@ -124,15 +170,9 @@ fn read_scripts(data: [u8], mut classes: Vec<ClassFacts>) fails { blood_ark_bpvm
         let steps = 0u64
         let script = l.functions[i].2
         for k in 0..script.exprs.len() { collect_names(script.exprs[k], l, mut found, mut steps) }
-        let names = Vec.new<str>()
-        let seen = found.items_view()
-        for k in 0..seen.len() {
-            if !seen[k].starts_with("^") { names.push(seen[k].clone()); continue }
-            let name = seen[k][1u64..seen[k].len()].clone()
-            let own = name != full[dot + 1u64..full.len()] && for n in 0..l.functions.len() { if l.functions[n].0 == "$owner.$name" { break true } } else { false }
-            if !own && !found.contains(name) { names.push(move name) }
-        }
-        let facts = ScriptFacts { name: full[dot + 1u64..full.len()].clone(), flags: l.functions[i].1, does_something: steps > EMPTY_STEPS, names: move names }
+        let called: Set<str> = Set.new()
+        for k in 0..script.exprs.len() { collect_calls(script.exprs[k], l, mut called) }
+        let facts = ScriptFacts { name: full[dot + 1u64..full.len()].clone(), flags: l.functions[i].1, does_something: steps > EMPTY_STEPS, names: plain_names(found, full, l), calls: plain_names(called, full, l) }
         let at = for k in 0..classes.len() { if classes[k].name == owner { break k } } else { classes.len() }
         if at < classes.len() { classes[at].scripts.push(move facts) }
     }

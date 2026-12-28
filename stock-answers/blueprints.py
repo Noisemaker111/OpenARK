@@ -173,6 +173,8 @@ class Blueprints:
                 return self.named(f"/Script/CoreUObject.Object.{name}") if owner != ["Object"] or not package.endswith("/CoreUObject") else self.struct_object(path)
             kind = "F" + owner[-1] if owner[-1] != "Object" and a.layouts.known("F" + owner[-1]) and not self.is_class(owner[-1]) or len(owner) == 2 else self.native_class(owner[-1])
             return self.native_function(kind, name) or self.event_without_body(kind, name) or self.member(kind, name)
+        if made := getattr(a, "animation", lambda _: 0)(path):
+            return made
         cooked = self.of(package)
         if path in cooked.classes:
             return self.w.blueprint_class(package)

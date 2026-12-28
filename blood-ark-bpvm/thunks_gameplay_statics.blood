@@ -390,7 +390,7 @@ pub fn call_gameplay_statics_thunk(
                 let dmg = if dist <= inner_r || falloff <= 0.0f32 || (outer_r - inner_r) <= 1.0e-4f32 {
                     base_dmg
                 } else {
-                    let pct = std.f32.pow(1.0f32 - clamp_f32_safe((dist - inner_r) / (outer_r - inner_r), 0.0f32, 1.0f32), falloff)
+                    let pct = single_pow(1.0f32 - clamp_f32_safe((dist - inner_r) / (outer_r - inner_r), 0.0f32, 1.0f32), falloff)
                     min_dmg + (base_dmg - min_dmg) * pct
                 }
                 if dmg > 0.0f32 && host.deal_blow(vid, dmg, Blow { kind: class_arg_name(arg_at(args, 7)), causer, from: origin, blast: true }) > 0.0f32 {
