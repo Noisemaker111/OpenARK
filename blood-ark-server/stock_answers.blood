@@ -144,7 +144,7 @@ priv fn answer_like_ark(function: str, q: StockAnswer, kinds: Map<str, u16>) -> 
         let target = q.inputs[1]
         let at_player = target == "Player" || target == "Asleep"
         // One `read_ai_attacks` leaves out is never used.
-        if n[8] != 0.0f32 || n[3] <= 0.0f32 || n[2] <= 0.0f32 { return .Some([0.0f32]) }
+        if n[8] != 0.0f32 || n[26] == 0.0f32 || n[3] < 0.0f32 || n[2] <= 0.0f32 { return .Some([0.0f32]) }
         let a = AttackSpec.none()
         a.weight = n[2]
         a.range = n[3]
