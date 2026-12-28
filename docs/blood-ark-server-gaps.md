@@ -98,7 +98,8 @@ bunches wait stands in), per-actor net priority beyond distance, and viewers oth
    Any buff class runs on survivors and creatures by its own script and settings, on ARK's own order of
    events (`blood-ark-bpvm/buff_life.blood`, wired by `script_buffs.blood`): who may have it, stacking,
    time, changes to health, stamina, food, water, breath, torpor, melee and speed, areas that spread it,
-   and what follows when it ends. Foods give theirs, and the buff actor goes to a survivor's client. Missing: a buff's speed and crafting-speed raise, damage reduction and recoil on
+   and what follows when it ends. Its scripts change blows, hear of sleep, death and experience, stop running and flight,
+   hide its wearer from hunters and weigh prey (`script_strikes.blood`); not yet for tek turrets and mounted attacks. Foods give theirs, and the buff actor goes to a survivor's client. Missing: a buff's speed and crafting-speed raise and recoil on
    the server side, special effects (water walking, shields, shock immunity, repelling creatures),
    buffs through a restart, the minimum time between uses, and no stock client.
    Stamina and weight (`survivor_stamina.blood`): sprinting and swimming drain cooked stamina, a jump

@@ -309,7 +309,7 @@ pub fn step_mounted_move(
     let exhausted = actors.exhausted[dino_idx]
 
     let loaded = mount_overloaded(gp, rider_idx, dino_idx)
-    let wants_sprint = !loaded && (flags & FLAG_SPRINT) != 0u8
+    let wants_sprint = !loaded && (flags & FLAG_SPRINT) != 0u8 && (gp.held_back[dino_idx] & HOLDS_RUN) == 0u8
     let wants_jump = !loaded && (flags & FLAG_JUMP) != 0u8
     let can_sprint = wants_sprint && exhausted == 0u8 && stam > 0.5f32
     let took_off = false
@@ -317,7 +317,7 @@ pub fn step_mounted_move(
 
     // 1. Flight takeoff / landing transitions for flyers (`SPECIES_PTERO`)
     if prof.can_fly {
-        if mode != MODE_FLYING && (wants_jump || (!loaded && mv.client_movement_mode == MODE_FLYING)) && exhausted == 0u8 && stam > 8.0f32 {
+        if mode != MODE_FLYING && (gp.held_back[dino_idx] & HOLDS_FLIGHT) == 0u8 && (wants_jump || (!loaded && mv.client_movement_mode == MODE_FLYING)) && exhausted == 0u8 && stam > 8.0f32 {
             mode = MODE_FLYING
             stam = stam - prof.jump_stamina_cost
             if stam < 0.0f32 { stam = 0.0f32 }
@@ -338,7 +338,7 @@ pub fn step_mounted_move(
     if swimming { mode = MODE_SWIMMING }
 
     // 2. Compute authoritative max speed & clamp single-frame request
-    let speed_mult = if gp.speed_mult[dino_idx] > 0.2f32 { gp.speed_mult[dino_idx] } else { 1.0f32 }
+    let speed_mult = (if gp.speed_mult[dino_idx] > 0.2f32 { gp.speed_mult[dino_idx] } else { 1.0f32 }) * gp.buff_speed[dino_idx]
     let charging = prof.charge_speed > 0.0f32
     let max_spd = if charging && mode != MODE_FLYING {
         prof.charge_speed * speed_mult
