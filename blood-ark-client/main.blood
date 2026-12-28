@@ -2147,6 +2147,7 @@ priv fn cmd_island(cfg_in: IslandConfig) -> u8 needs { std.sys.Env, std.sys.Fs, 
         umg_hud.hud_state.stats = base_hud_stats
         env_fx.caustic_strength = 2.25f32
         env_fx.apply_underwater_extinction(uw_ext, cam.position.y)
+        let _ = ArkWgpuHost.set_world_origin(terrain.origin_ue_x, terrain.origin_ue_y, terrain.origin_ue_z)
     }
     // Headless still of the placement preview a held structure item shows (needs `--ue-pos`).
     if !cfg.build_preview.is_empty() && build.hold(.Some(ReplicatedInventoryItem {

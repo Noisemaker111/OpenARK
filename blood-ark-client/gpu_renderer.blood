@@ -212,6 +212,7 @@ pub struct GpuRenderer {
     pub vol_taa: GpuVolTaaState
     pub light_shafts: GpuLightShaftsState
     pub uw_pp: GpuUnderwaterPpState
+    pub light_fn: GpuLightFn
     pub tiled_light: GpuTiledLightState
     pub distortion: GpuDistortionState
     pub motion_blur: GpuMotionBlurState
@@ -310,6 +311,7 @@ pub fn gpu_renderer_empty() -> GpuRenderer {
         vol_taa: gpu_vol_taa_empty(),
         light_shafts: gpu_ls_empty(),
         uw_pp: gpu_uw_pp_empty(),
+        light_fn: gpu_light_fn_empty(),
         tiled_light: gpu_tl_empty(),
         distortion: gpu_dist_empty(),
         motion_blur: gpu_mb_empty(),
@@ -429,6 +431,7 @@ pub fn gpu_renderer_rebuild_rt_bgs(mut r: GpuRenderer) needs { WgpuFfi } {
     gpu_vol_taa_rebuild_rts(mut r.vol_taa, r.targets, r.clamp_samp, r.sky_clouds_view, r.atmo_irrad_view, r.atmo_trans_view, r.def_wht_view)
     gpu_ls_rebuild_rts(mut r.light_shafts, r.targets, r.clamp_samp, r.near_samp)
     gpu_uw_pp_rebuild_rts(mut r.uw_pp, r.targets, r.clamp_samp, r.near_samp)
+    gpu_light_fn_rebind(mut r.light_fn, r.targets.gbuf_depth_view, r.near_samp)
     gpu_tl_rebuild_rts(mut r.tiled_light, r.targets, r.clamp_samp, r.def_wht_view)
     gpu_dist_rebuild_rts(mut r.distortion, r.targets, r.clamp_samp, r.lin_samp, r.near_samp)
     gpu_mb_rebuild_rts(mut r.motion_blur, r.targets, r.clamp_samp, r.near_samp, r.def_blk_view)
@@ -821,6 +824,19 @@ pub layer ArkWgpuHostBlood: ArkWgpuHost needs { std.sys.Env, std.sys.Fs, std.sys
             if t == 0u64 { return -2i32 }
             if kind == 1u32 { r.ocean_nrm_tex = t; r.ocean_nrm_view = v }
             else if kind == 3u32 { r.wat_noise_tex = t; r.wat_noise_view = v }
+            0i32
+        }
+    }
+    fn set_light_function(handles: [u8]) -> i32 {
+        state.with { mut r =>
+            let rc = gpu_light_fn_set(mut r.light_fn, handles)
+            gpu_light_fn_rebind(mut r.light_fn, r.targets.gbuf_depth_view, r.near_samp)
+            rc
+        }
+    }
+    fn set_world_origin(x: f32, y: f32, z: f32) -> i32 {
+        state.with { mut r =>
+            r.light_fn.origin_x = x; r.light_fn.origin_y = y; r.light_fn.origin_z = z
             0i32
         }
     }

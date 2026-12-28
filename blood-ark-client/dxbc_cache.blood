@@ -480,6 +480,7 @@ pub fn init_gpu_renderer(width: u32, height: u32, flags: u32) -> i32 needs { std
         let pvs = gpu_post_vs_init()
         let _ = gpu_eye_init(pvs)
         let _ = gpu_atmo_init()
+        gpu_light_fn_init()
         if !skip_ui {
             let sl = slate_dxbc_init_gpu()
             if sl.vs_mod != 0u64 && sl.vs_bgl != 0u64 && sl.vs_bg != 0u64 {
