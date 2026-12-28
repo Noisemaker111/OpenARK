@@ -12,7 +12,7 @@ writes our numbers to `client-answers/mesh-shapes.tsv`, which goes in git and co
 Family `skinned_meshes` (`client-answers/skinned_questions.py`) runs ARK's own `USkeletalMesh::Serialize` on every skinned and every breakable mesh
 whose player's file is here, in the maps or in the player's copy: size, slots, bones and how they rest, and of every level the sections, bone lists,
 points, tangents, weights, texture places, colours, corners and cloth. A breakable mesh begins with the same reader and goes on with NVIDIA's physics
-data; ARK draws from the levels, so those are compared, and where they end (`left`). Not compared: how the physics library reads its data and breaks the mesh. A mesh with cloth of its
+data; ARK draws from the levels, so those are compared, and where they end (`left`). Not compared, and a part of its own on the list: the pieces it breaks into, which the physics library reads, so a breakable mesh is never exact by this alone. A mesh with cloth of its
 own is named and not asked, because NVIDIA's library reads it. The free server's copies have no levels; from those our client takes a breakable mesh's
 unbroken piece out of the physics data, which is ARK's in a mirror and with its pictures upside down (`destructible_mesh.blood`).
 Not compared of the static ones: the index lists for depth, wire frames and tessellation, and the 1,460 bytes of a SpeedTree's wind, which ours passes over.
