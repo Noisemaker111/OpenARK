@@ -24,7 +24,7 @@ test "over UDP a player hears what a plant's menu answers, that their item's wai
 
         // A plant beside them that nobody can pick by hand.
         let plant = NetworkGuid.from_u32(40_001u32)
-        let _ = srv.foliage.insert_raw(RawFoliageInstance { component_guid: plant, instance_index: 0u32, x: srv.actors.px[ai] + 100.0f32, y: srv.actors.py[ai], z: srv.actors.pz[ai], scale: 1.0f32, harvest_scale: 1.0f32, kind: 0u8, blocking: 0u8, solid: FoliageSolid.none() }, 60.0f32)
+        let _ = srv.foliage.insert_raw(RawFoliageInstance { component_guid: plant, instance_index: 0u32, x: srv.actors.px[ai] + 100.0f32, y: srv.actors.py[ai], z: srv.actors.pz[ai], scale: 1.0f32, harvest_scale: 1.0f32, kind: FOLIAGE_BUSH, blocking: 0u8, solid: FoliageSolid.none() }, 60.0f32)
         srv.harvest.components.insert(plant.val, 0i32)
         srv.harvest.classes.push(HarvestClass {
             package: "/Game/Thorns", chain: Vec.new<str>(), health: 100.0f32, scales_with_size: false, interval: 25.0f32, xp_multiplier: 1.0f32,
