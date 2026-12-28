@@ -515,6 +515,7 @@ priv fn call_ark_ext2_game_ai_ui(
         // --- AIController / BehaviorTree / PrimalDinoAIController / AnimInstance ---
         "k2_clearfocus" => {
             if target is .Some(id) {
+                let _ = host.focus.remove(id.id)
                 if host.ai_controllers.remove(id.id) is .Some(ai) {
                     ai.target = .None
                     host.ai_controllers.insert(id.id, ai)
