@@ -65,6 +65,8 @@ class Ask:
         self.p, self.a = p, p.a
         self.active = False
         self.defaults = {}
+        self.default_errors = {}
+        self.temporary = False
         self.trace = Calls(p, self)
         self.outside = Outside(self.a)
         self.outside.install(self)
@@ -95,11 +97,26 @@ class Ask:
     def default(self, cls):
         """Publish a default object before its own constructor asks for it."""
         a = self.a
+        kind = a.class_names[cls]
+        if cls in self.default_errors:
+            raise Unanswered(self.default_errors[cls])
+        if a.filled[cls + a.default_at - HEAP]:
+            return a.get(cls, "UClass", "ClassDefaultObject")
+        if self.temporary:
+            raise image.UnmadeDefault(cls, f"default requested while preparing {kind}")
+        flags = a.layouts.enum("EObjectFlags")
+
+        def publish(obj):
+            a.set(obj, kind, "ObjectFlags", flags["RF_ClassDefaultObject"] | flags["RF_Public"])
+            a.set(obj, kind, "Outer", a.get(cls, "UClass", "Outer"))
+            a.set(cls, "UClass", "ClassDefaultObject", obj)
+
         try:
-            construct(a, a.class_names[cls], before=lambda made: a.set(cls, "UClass", "ClassDefaultObject", made))
-        except BaseException:
+            return construct(a, kind, before=publish)
+        except FAULTS as e:
             a.unfill(cls + a.default_at, 8)
-            raise
+            self.default_errors[cls] = f"default {kind}: {e}"
+            raise Unanswered(self.default_errors[cls]) from e
 
     def instance(self, t):
         """Native UObjects start as the engine constructs them. Keep them between runs, undo each question's writes."""
@@ -353,14 +370,40 @@ class Ask:
         # A constructor is asked on fresh storage. Ordinary methods need a constructed receiver.
         method = name.rsplit("::", 1)[-1]
         building = sig.member and method == self.kind.rsplit("::", 1)[-1]
-        self.obj = self.instance(self.kind) if sig.member and not building else 0
-        mark = a.mark()
         try:
-            if building:
-                self.obj = a.alloc(a.layouts.size(self.kind), self.kind)
-            return self.questions(self.prepare(), r, size)
-        finally:
-            a.release(mark)
+            self.obj = self.instance(self.kind) if sig.member and not building else 0
+            return self.batch(r, size, building)
+        except FAULTS as first:
+            if building or not sig.member or self.kind not in a.class_flags and self.kind not in a.class_pointers:
+                raise
+            # A class default is a valid receiver even when an ordinary actor needs a level.
+            # Allocate it outside the argument arena so UClass never points into released memory.
+            self.budget = 30000
+            try:
+                self.obj = self.default(engine_calls.class_of(a, self.kind))
+                return self.batch(r, size, False)
+            except FAULTS as second:
+                if str(first) == str(second):
+                    raise
+                raise Unanswered(f"{first} / class default: {second}") from second
+
+    def batch(self, r, size, building):
+        a = self.a
+        for _ in range(32):
+            mark = a.mark()
+            self.temporary = True
+            try:
+                if building:
+                    self.obj = a.alloc(a.layouts.size(self.kind), self.kind)
+                return self.questions(self.prepare(), r, size)
+            except image.UnmadeDefault as e:
+                cls = e.cls
+            finally:
+                self.temporary = False
+                a.release(mark)
+            self.budget = 30000
+            self.default(cls)
+        raise Unanswered("more than 32 class defaults requested")
 
     def questions(self, args, r, size):
         a, sig = self.a, self.sig
