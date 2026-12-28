@@ -1,0 +1,454 @@
+"""Blueprints' own functions, run by ARK's own interpreter.
+
+A Blueprint's script and variables come from its cooked file (`blood-ark-bpvm in-memory`), laid out as the running game
+holds them: `UFunction` and `UProperty` objects with ARK's own virtual functions, and scripts whose places for objects and
+names are filled in. `UObject::ProcessEvent` of the program then runs them, and what they call is ARK's own code. What a
+script names and nobody could make is a thing whose every read stops the call with its name.
+"""
+import hashlib
+import os
+import pickle
+import re
+import struct
+import subprocess
+from pathlib import Path
+
+from ark_image import BASE, KEEP, Unanswered
+from cooked import _bytes, package_file
+from engine_calls import class_of, name_bytes, register
+
+BPVM = Path(__file__).parent.parent / "blood-ark-bpvm"
+NATIVE, OUT_PARMS = 0x400, 0x400000
+PARM, OUT, ZEROED, RETURNED, PLAIN, NOTHING_TO_FREE = 0x80, 0x100, 0x200, 0x400, 0x40000000, 0x1000000000
+NUMBERS = {"FloatProperty": ("float", 4), "IntProperty": ("int", 4), "DoubleProperty": ("double", 8), "ByteProperty": ("unsigned char", 1), "UInt32Property": ("unsigned int", 4),
+           "UInt16Property": ("unsigned short", 2), "Int16Property": ("short", 2), "Int8Property": ("signed char", 1), "UInt64Property": ("unsigned __int64", 8), "Int64Property": ("__int64", 8),
+           "NameProperty": ("FName", 8), "ObjectProperty": ("UObject *", 8), "ClassProperty": ("TSubclassOf<UObject>", 8), "WeakObjectProperty": ("TWeakObjectPtr<UObject>", 8)}
+# Kinds that are nothing when all their bytes are zero, but own memory.
+OWNERS = {"StrProperty": ("FString", 16), "ArrayProperty": ("TArray", 16), "DelegateProperty": ("FScriptDelegate", 16), "MulticastDelegateProperty": ("TArray", 16), "InterfaceProperty": ("FScriptInterface", 16)}
+MEMBER_KINDS = [(r"float\b", "FloatProperty"), (r"double\b", "DoubleProperty"), (r"bool\b", "BoolProperty"), (r"int\b", "IntProperty"), (r"unsigned int\b", "UInt32Property"),
+                (r"unsigned char\b|TEnumAsByte|enum ", "ByteProperty"), (r"unsigned short\b", "UInt16Property"), (r"unsigned __int64\b", "UInt64Property"), (r"FName\b", "NameProperty"), (r"FString\b", "StrProperty"),
+                (r"TArray<", "ArrayProperty"), (r"TSubclassOf<", "ClassProperty"), (r"TWeakObjectPtr<", "WeakObjectProperty"), (r"(class |struct )?[UA]\w+ ?\*", "ObjectProperty"), (r"F\w+", "StructProperty")]
+
+
+def reader():
+    """The program that reads scripts out of cooked files, built when its source changed."""
+    code = hashlib.sha256(b"".join(p.read_bytes() for p in sorted(BPVM.glob("[!.]*.blood")))).hexdigest()[:16]
+    at = KEEP / f"bpvm-{code}"
+    if not at.exists():
+        KEEP.mkdir(parents=True, exist_ok=True)
+        part = at.with_suffix(f".{os.getpid()}")
+        subprocess.run(["blood", "build", "--dev", "-o", str(part)], cwd=BPVM, check=True, stdout=subprocess.DEVNULL)
+        part.replace(at)
+    return at
+
+
+def member_kind(decl):
+    decl = decl.removeprefix("const ")
+    return next((kind for pattern, kind in MEMBER_KINDS if re.match(pattern, decl)), None)
+
+
+class Package:
+    def __init__(self, package, lines):
+        """Paths inside the package are written with the package in front, like those outside it."""
+        full = lambda path: path if path.startswith("/") or not path else f"{package}.{path}"
+        self.classes, self.functions, self.variables = {}, {}, {}
+        for line in lines:
+            what, *f = line.split("\t")
+            if what == "class":
+                self.classes[full(f[0])] = full(f[1]), int(f[2])
+            elif what == "function":
+                places = [p.split(" ", 2) for p in f[5].split("|")] if f[5] else []
+                places = [(int(at), full(rest[0] if len(rest) == 1 else " ".join(rest))) if of == "object" else (int(at), (int(rest[0]), " ".join(rest[1:]))) for at, of, *rest in
+                          ((p[0], p[1], *p[2].split(" ", 1)) for p in places)]
+                self.functions[full(f[0])] = int(f[1]), bytes.fromhex(f[4]), places
+            elif what == "variable":
+                self.variables.setdefault(full(f[0]), []).append((f[1], f[2], int(f[3]), int(f[4]), full(f[5])))
+            elif what == "error":
+                raise Unanswered(f"the script reader on {package}: {f[0]}")
+
+
+class Blueprints:
+    def __init__(self, w):
+        self.w, self.a = w, w.ark
+        self.packages, self.things, self.layouts_of = {}, {}, {}
+        self.reader = reader()
+        self.a.find_function = self.find
+        # ARK's start-up code that lists the interpreter's steps and casts.
+        for name, places in self.a.by_name.items():
+            if re.match(r"`dynamic initializer for 'UObjectexec\w+Temp''", name):
+                self.a.call(BASE + places[0][0])
+        self.native = {}
+        for name, places in self.a.by_name.items():
+            kind, _, function = name.rpartition("::exec")
+            if kind and function:
+                self.native[kind, function.lower()] = places[0][0]
+
+    # ---- cooked files ------------------------------------------------------------------------------------------------
+
+    def of(self, package):
+        if package not in self.packages:
+            f = package_file(package)
+            if not f.exists():
+                raise Unanswered(f"no file of {package} in the cooked content here")
+            stamp = f.stat()
+            at = KEEP / "scripts" / hashlib.sha256(f"{f} {stamp.st_size} {stamp.st_mtime_ns} {self.reader.name}".encode()).hexdigest()
+            if at.exists():
+                lines = pickle.loads(at.read_bytes())
+            else:
+                lines = subprocess.run([str(self.reader), "in-memory", str(f)], capture_output=True, text=True).stdout.splitlines()[1:]
+                at.parent.mkdir(parents=True, exist_ok=True)
+                part = at.with_suffix(f".{os.getpid()}")
+                part.write_bytes(pickle.dumps(lines))
+                part.replace(at)
+            self.packages[package] = Package(package, lines)
+        return self.packages[package]
+
+    def class_path(self, package):
+        classes = list(self.of(package).classes)
+        if len(classes) != 1:
+            raise Unanswered(f"{package} has {len(classes)} classes")
+        return classes[0]
+
+    def class_flags(self, package):
+        return self.of(package).classes[self.class_path(package)][1]
+
+    # ---- what a script names -----------------------------------------------------------------------------------------
+
+    def named(self, path):
+        """The object a script means by a path."""
+        if path not in self.things:
+            try:
+                self.things[path] = self._make(path)
+            except Unanswered as e:
+                self.things[path] = self.unknown(f"{path} ({e})")
+        return self.things[path]
+
+    def unknown(self, what):
+        return self.a.alloc(0x400, note=what, zero=False, keep=True)
+
+    def _make(self, path):
+        a = self.a
+        package, *inside = path.split(".")
+        if package.startswith("/Script/"):
+            if inside[0].startswith("Default__"):
+                # What a C++ class's static functions are called on: they never look at it.
+                kind = self.native_class(inside[0][9:])
+                at = a.alloc(a.layouts.size("UObject"), "UObject", note=f"the default {kind}", zero=False, keep=True)
+                a.write(at, struct.pack("<Q", BASE + a.by_mangled[f"??_7{kind}@@6B@"]))
+                a.set(at, "UObject", "ObjectFlags", 0)
+                a.set(at, "UObject", "Class", class_of(a, kind))
+                return at
+            if len(inside) == 1:
+                return class_of(a, self.native_class(inside[0]))
+            *owner, name = inside
+            if owner == ["Object"] and a.layouts.known("F" + name):
+                return self.struct_object(path)
+            kind = "F" + owner[-1] if owner[-1] != "Object" and a.layouts.known("F" + owner[-1]) and not self.is_class(owner[-1]) or len(owner) == 2 else self.native_class(owner[-1])
+            return self.native_function(kind, name) or self.member(kind, name)
+        cooked = self.of(package)
+        if path in cooked.classes:
+            return self.w.blueprint_class(package)
+        if path in cooked.functions:
+            return self.script(path)
+        owner, _, name = path.rpartition(".")
+        if owner in cooked.classes or owner in cooked.functions:
+            if owner in cooked.functions:
+                self.script(owner)
+            else:
+                self.lay_out(package)
+            if path in self.things:
+                return self.things[path]
+        raise Unanswered("not loaded")
+
+    def is_class(self, name):
+        return any(self.a.layouts.known(letter + name) for letter in "UA")
+
+    def native_class(self, name):
+        kind = next((letter + name for letter in "UA" if self.a.layouts.known(letter + name)), None)
+        if not kind:
+            raise Unanswered(f"no C++ class {name}")
+        return kind
+
+    def native_chain(self, kind):
+        while kind:
+            yield kind
+            kind = next((b for at, b in self.a.layouts.of(kind)[2] if at == 0), None)
+
+    # ---- functions ---------------------------------------------------------------------------------------------------
+
+    def find(self, cls, name):
+        """`FindFunctionByName`: the most derived class that has it."""
+        a = self.a
+        while cls:
+            kind = a.class_names[cls]
+            if kind.startswith("/"):
+                path = f"{self.class_path(kind)}.{name}".lower()
+                found = next((p for p in self.of(kind).functions if p.lower() == path), None)
+                if found:
+                    return self.named(found)
+                cls = a.get(cls, "UClass", "SuperStruct")
+            else:
+                return self.native_function(kind, name)
+        return 0
+
+    def native_function(self, kind, name):
+        """A C++ function Blueprints can call. Its script-side start (`exec...`) reads the arguments itself."""
+        a = self.a
+        kind = next((k for k in self.native_chain(kind) if (k, name.lower()) in self.native), None)
+        if not kind:
+            return 0
+        key = f"{kind}::exec{name.lower()}"
+        if key not in self.things:
+            at = self.things[key] = self._function(name, class_of(a, kind), f"function {kind}::{name}")
+            a.set(at, "UFunction", "FunctionFlags", NATIVE)
+            a.set(at, "UFunction", "Func", BASE + self.native[kind, name.lower()])
+            self._native_parameters(at, kind, name)
+        return self.things[key]
+
+    def _native_parameters(self, at, kind, name):
+        """What C++ code hands to an event of its own: a struct with every parameter in order."""
+        a = self.a
+        parms = f"{kind[1:]}_event{name}_Parms"
+        if not a.layouts.known(parms):
+            return
+        size, fields, _ = a.layouts.of(parms)
+        chain = []
+        for field, (offset, each, _, _, decl) in fields.items():
+            prop = self.member(parms, field)
+            flags = a.get(prop, "UProperty", "PropertyFlags") | PARM | (OUT | RETURNED if field == "ReturnValue" else 0)
+            a.set(prop, "UProperty", "PropertyFlags", flags)
+            chain.append(prop)
+            if field == "ReturnValue":
+                a.set(at, "UFunction", "ReturnValueOffset", offset)
+        a.set(at, "UFunction", "ParmsSize", size)
+        a.set(at, "UFunction", "PropertiesSize", size)
+        self._link(at, chain)
+
+    def _function(self, name, owner, note):
+        a = self.a
+        at = a.alloc(a.layouts.size("UFunction"), "UFunction", note=note, keep=True)
+        a.write(at, struct.pack("<Q", BASE + a.by_mangled["??_7UFunction@@6B@"]))
+        a.set(at, "UFunction", "Class", class_of(a, "UFunction"))
+        a.set(at, "UFunction", "Name", name_bytes(a, name))
+        a.set(at, "UFunction", "Outer", owner)
+        a.set(at, "UFunction", "ReturnValueOffset", 0xFFFF)
+        return at
+
+    def script(self, path):
+        """A Blueprint's function: its script, parameters and variables."""
+        a = self.a
+        if path in self.things:
+            return self.things[path]
+        package = path.split(".")[0]
+        flags, code, places = self.of(package).functions[path]
+        at = self.things[path] = self._function(path.rsplit(".", 1)[1], self.w.blueprint_class(package), f"function {path}")
+        a.set(at, "UFunction", "Func", BASE + a.rva("UObject::ProcessInternal"))
+        chain, size, parms = [], 0, 0
+        for name, kind, count, marks, holds in self.of(package).variables.get(path, ()):
+            prop = self.variable(path, name, kind, count, marks, holds)
+            align = self.alignment(kind, holds)
+            offset = (size + align - 1) & -align
+            size = offset + count * a.get(prop, "UProperty", "ElementSize")
+            a.set(prop, "UProperty", "Offset_Internal", offset)
+            if marks & PARM:
+                parms = size
+                if marks & RETURNED:
+                    a.set(at, "UFunction", "ReturnValueOffset", offset)
+                if marks & OUT:
+                    flags |= OUT_PARMS
+            elif not a.get(at, "UFunction", "FirstPropertyToInit") and not a.get(prop, "UProperty", "PropertyFlags") & ZEROED:
+                a.set(at, "UFunction", "FirstPropertyToInit", prop)
+            chain.append(prop)
+        for field, value in (("FunctionFlags", flags), ("ParmsSize", parms), ("PropertiesSize", (size + 15) & -16), ("NumParms", sum(bool(v[3] & PARM) for v in self.of(package).variables.get(path, ())))):
+            a.set(at, "UFunction", field, value)
+        self._link(at, chain)
+        code = bytearray(code)
+        for where, what in places:
+            if isinstance(what, str):
+                code[where:where + 8] = struct.pack("<Q", self.named(what))
+            else:
+                index = struct.unpack("<i", name_bytes(a, what[1], split=False)[:4])[0]
+                code[where:where + 12] = struct.pack("<iiI", index, index, what[0])
+        if code:
+            memory = a.alloc(len(code), note=f"script of {path}", keep=True)
+            a.write(memory, code)
+            a.set(at, "UFunction", "Script", struct.pack("<Qii", memory, len(code), len(code)))
+        return at
+
+    def _link(self, owner, chain):
+        a = self.a
+        for first, after, some in (("Children", "Next", chain), ("PropertyLink", "PropertyLinkNext", chain),
+                                   ("DestructorLink", "DestructorLinkNext", [p for p in chain if not a.get(p, "UProperty", "PropertyFlags") & NOTHING_TO_FREE])):
+            a.set(owner, "UStruct", first, some[0] if some else 0)
+            for prop, following in zip(some, [*some[1:], 0]):
+                a.set(prop, "UProperty", after, following)
+
+    # ---- variables ---------------------------------------------------------------------------------------------------
+
+    def variable(self, owner, name, kind, count, marks, holds):
+        path = f"{owner}.{name}"
+        if path not in self.things:
+            self.things[path] = self.property(path, name, kind, count, marks, holds)
+        return self.things[path]
+
+    def property(self, path, name, kind, count, marks, holds):
+        a = self.a
+        c = "U" + kind
+        at = a.alloc(a.layouts.size(c), c, note=f"variable {path}", keep=True)
+        a.write(at, struct.pack("<Q", BASE + a.by_mangled[f"??_7{c}@@6B@"]))
+        a.set(at, c, "Class", class_of(a, c))
+        a.set(at, c, "Name", name_bytes(a, name))
+        a.set(at, c, "ArrayDim", count)
+        if kind == "BoolProperty":
+            size, more = 1, ZEROED | PLAIN | NOTHING_TO_FREE
+            for field, value in (("FieldSize", 1), ("ByteOffset", 0), ("ByteMask", 1), ("FieldMask", 255)):
+                a.set(at, c, field, value)
+        elif kind in NUMBERS:
+            size, more = NUMBERS[kind][1], ZEROED | PLAIN | NOTHING_TO_FREE
+        elif kind in OWNERS:
+            size, more = OWNERS[kind][1], ZEROED
+        elif kind == "TextProperty":
+            size, more = a.layouts.size("FText"), 0
+        elif kind == "StructProperty":
+            struct_at = self.named(holds)
+            if a.kind_of(struct_at) != "UScriptStruct":
+                raise Unanswered(f"variable {path} of an unknown struct")
+            size, flags, names = a.get(struct_at, "UStruct", "PropertiesSize"), a.get(struct_at, "UScriptStruct", "StructFlags"), a.layouts.enum("EStructFlags")
+            more = sum(mark for word, mark in (("STRUCT_ZeroConstructor", ZEROED), ("STRUCT_IsPlainOldData", PLAIN), ("STRUCT_NoDestructor", NOTHING_TO_FREE)) if flags & names[word])
+            a.set(at, c, "Struct", struct_at)
+        else:
+            raise Unanswered(f"variable {path} is a {kind}")
+        if kind == "ObjectProperty" and holds:
+            a.set(at, c, "PropertyClass", self.named(holds))
+        if kind == "ArrayProperty":
+            inner = next(iter(self.of(path.split(".")[0]).variables.get(path, ())), None) if path.startswith("/Game/") else None
+            a.set(at, c, "Inner", self.variable(path, *inner) if inner else self.unknown(f"what {path} holds"))
+        a.set(at, c, "ElementSize", size)
+        a.set(at, c, "PropertyFlags", marks | more)
+        return at
+
+    def member(self, kind, name):
+        """A C++ field, as Blueprints see it."""
+        a = self.a
+        path = f"{kind}.{name}"
+        if path in self.things:
+            return self.things[path]
+        fields = a.layouts.of(kind)[1]
+        if name not in fields:
+            raise Unanswered(f"{kind} has no field or Blueprint function {name}")
+        offset, size, bit, nbits, decl = fields[name]
+        what = "BoolProperty" if nbits else member_kind(decl)
+        if not what:
+            raise Unanswered(f"{path} is a {decl}")
+        count = re.search(r"\[(\d+)\]$", decl)
+        count = int(count[1]) if count else 1
+        holds = "/Script/CoreUObject.Object." + re.match(r"F(\w+)", decl)[1] if what == "StructProperty" else ""
+        at = self.things[path] = self.property(path, name, what, count, 0, holds)
+        a.set(at, "UProperty", "Offset_Internal", offset)
+        if nbits:
+            for field, value in (("ByteOffset", bit // 8), ("ByteMask", 1 << bit % 8), ("FieldMask", 1 << bit % 8)):
+                a.set(at, "UBoolProperty", field, value)
+            # Its byte holds other flags too, so it may not be copied whole.
+            a.set(at, "UProperty", "PropertyFlags", a.get(at, "UProperty", "PropertyFlags") & ~PLAIN)
+        elif a.get(at, "UProperty", "ElementSize") * count != size:
+            raise Unanswered(f"{path} is {size} bytes and not {count} times a {what}")
+        return at
+
+    def alignment(self, kind, holds):
+        if kind == "BoolProperty":
+            return 1
+        if kind in NUMBERS:
+            return 4 if kind in ("NameProperty", "WeakObjectProperty") else NUMBERS[kind][1]
+        return self.a.get(self.named(holds), "UStruct", "MinAlignment") if kind == "StructProperty" else 8
+
+    def struct_object(self, path):
+        """A C++ struct as Blueprints know it, with ARK's own code to copy and clear one."""
+        a = self.a
+        name = "F" + path.rsplit(".", 1)[1]
+        at = self.things[path] = a.alloc(a.layouts.size("UScriptStruct"), "UScriptStruct", note=f"struct {name}", keep=True)
+        a.write(at, struct.pack("<Q", BASE + a.by_mangled["??_7UScriptStruct@@6B@"]))
+        a.set(at, "UScriptStruct", "Class", class_of(a, "UScriptStruct"))
+        a.set(at, "UScriptStruct", "Name", name_bytes(a, name[1:]))
+        a.set(at, "UScriptStruct", "PropertiesSize", a.layouts.size(name))
+        align = self.struct_alignment(name)
+        a.set(at, "UScriptStruct", "MinAlignment", align)
+        table = next((rva for rva, *_ in a.by_name.get(f"UScriptStruct::TCppStructOps<{name}>::`vftable'", ())), None)
+        if table is None:
+            raise Unanswered(f"no code to copy a {name}")
+        ops = a.alloc(16, note=f"code of {name}", keep=True)
+        a.write(ops, struct.pack("<Qii", BASE + table, a.layouts.size(name), align))
+        a.set(at, "UScriptStruct", "CppStructOps", ops)
+        a.call("UScriptStruct::PrepareCppStructOps", at)
+        return at
+
+    def struct_alignment(self, name):
+        layouts, most = self.a.layouts, 1
+        for _, size, _, _, decl in layouts.of(name)[1].values():
+            if "*" in decl or decl.startswith(("T", "FString", "FText")) and not decl.startswith("TEnumAsByte"):
+                most = max(most, 8)
+            elif re.match(r"F\w+", decl) and decl.split(" ")[0] != "FName" and layouts.known(decl.split(" ")[0]):
+                most = max(most, self.struct_alignment(decl.split(" ")[0]))
+            else:
+                count = re.search(r"\[(\d+)\]$", decl)
+                most = max(most, min(8, size // int(count[1]) if count else size) if decl.split(" ")[0] != "FName" else 4)
+        return most
+
+    # ---- a Blueprint class's own variables ---------------------------------------------------------------------------
+
+    def lay_out(self, package):
+        """`(end, [(offset, name, kind, count, holds)])` of a class: its variables come after those of its parent."""
+        if package in self.layouts_of:
+            return self.layouts_of[package]
+        a, cooked = self.a, self.w.cooked
+        parent = cooked.parent(package)
+        end = self.lay_out(parent)[0] if parent else a.layouts.size(self.native_class(cooked.native(package)))
+        path, out = self.class_path(package), []
+        for name, kind, count, marks, holds in self.of(package).variables.get(path, ()):
+            try:
+                prop = self.variable(path, name, kind, count, marks, holds)
+            except Unanswered as e:
+                self.things[f"{path}.{name}"] = self.unknown(f"{path}.{name} ({e})")
+                continue
+            align = self.alignment(kind, holds)
+            offset = (end + align - 1) & -align
+            end = offset + count * a.get(prop, "UProperty", "ElementSize")
+            a.set(prop, "UProperty", "Offset_Internal", offset)
+            out.append((offset, name, kind, count, holds))
+        self.layouts_of[package] = end, out
+        a.set(self.w.blueprint_class(package), "UClass", "PropertiesSize", end)
+        return self.layouts_of[package]
+
+    def more(self, package):
+        """How many bytes of its own variables an object of the class has behind its C++ part."""
+        return self.lay_out(package)[0] - self.a.layouts.size(self.native_class(self.w.cooked.native(package)))
+
+    def fill(self, obj, package, props):
+        """Gives a new object's Blueprint variables what its class sets. The parts the engine makes from the Blueprint's
+        list of parts are not made here: reading one is an error."""
+        a, cooked = self.a, self.w.cooked
+        parts = {e["props"][k]["value"] for p in cooked.chain(package) for e in cooked.packages[p]["exports"] if e["class"] == "SCS_Node" for k in range(len(e["props"])) if e["props"][k]["name"] == "VariableName"}
+        for p in cooked.chain(package):
+            for offset, name, kind, count, holds in self.lay_out(p)[1]:
+                size = a.get(self.things[f"{self.class_path(p)}.{name}"], "UProperty", "ElementSize")
+                if name in parts:
+                    a.unfill(obj + offset, size)
+                for k in range(count):
+                    if (name, k) in props:
+                        try:
+                            a.write(obj + offset + size * k, _bytes(a, self.decl(p, name, kind, holds), props[name, k]["value"], size)[:size].ljust(size, b"\0"))
+                        except (Unanswered, KeyError, TypeError, ValueError, AttributeError, struct.error) as e:
+                            a.unreadable.setdefault(f"{p}.{name}", str(e))
+                            a.unfill(obj + offset + size * k, size)
+
+    def decl(self, package, name, kind, holds):
+        """The C++ type a Blueprint variable would be."""
+        if kind == "BoolProperty":
+            return "bool"
+        if kind == "ByteProperty" and holds:
+            return f"TEnumAsByte<enum {holds.rsplit('.', 1)[1]}>"
+        if kind == "StructProperty":
+            return "F" + holds.rsplit(".", 1)[1]
+        if kind == "ArrayProperty":
+            _, inner, _, _, of = self.of(package).variables[f"{self.class_path(package)}.{name}"][0]
+            return f"TArray<{self.decl(package, name, inner, of)},TSizedDefaultAllocator<32> >"
+        return {**NUMBERS, **OWNERS, "TextProperty": ("FText", 0)}[kind][0]

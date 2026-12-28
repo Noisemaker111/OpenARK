@@ -49,12 +49,7 @@ def _memcmp(a):
 
 def _strncpy(a):
     to, source, n = a.arg(0), a.arg(1), a.arg(2)
-    text = b""
-    while len(text) < n and b"\0" not in text:
-        # Up to the page's end: what follows the text may not be there to read.
-        at = source + len(text)
-        text += a.read(at, min(n - len(text), 0x1000 - at % 0x1000))
-    a.write(to, text.split(b"\0")[0].ljust(n, b"\0"))
+    a.write(to, a.text(source)[:n].ljust(n, b"\0"))
     return to
 
 
@@ -124,12 +119,16 @@ def class_of(a, name, parent=None):
         _list_object(a, at, OBJECT_SLOTS - len(a.classes))
         # A loaded class: none of the marks of one being destroyed.
         a.set(at, "UClass", "ObjectFlags", 0)
+        if name in a.class_flags:
+            a.set(at, "UClass", "ClassFlags", a.class_flags[name][0])
         if name[0] in "UA" and "/" not in name:
-            bases = [b for offset, b in a.layouts.of(name)[2] if offset == 0]
+            # C++ helpers between two classes are no classes of the engine's.
+            bases = [b for offset, b in a.layouts.of(name)[2] if offset == 0 and b in a.class_flags]
             parent = bases[0] if bases else None
-            if parent in ("UObjectBaseUtility", "UObjectBase"):
-                parent = None
-            a.set(at, "UClass", "SuperStruct", class_of(a, parent) if parent else 0)
+            above = class_of(a, parent) if parent else 0
+            a.set(at, "UClass", "SuperStruct", above)
+            if name in a.class_flags:
+                a.set(at, "UClass", "ClassCastFlags", a.class_flags[name][1] | (a.get(above, "UClass", "ClassCastFlags") if above else 0))
     if parent and "/" in name:
         a.set(a.classes[name], "UClass", "SuperStruct", class_of(a, parent))
     return a.classes[name]
@@ -230,10 +229,11 @@ def _object_list(a):
     a.set(at, kind, "MaxElements", OBJECT_SLOTS)
 
 
-def construct(a, kind):
-    """A new object of a native class, as its own C++ constructor leaves it."""
+def construct(a, kind, more=0):
+    """A new object of a native class, as its own C++ constructor leaves it, with room behind it for `more` bytes of
+    Blueprint variables."""
     a.subobject_classes, a.sealed = {}, []
-    obj = a.alloc(a.layouts.size(kind), kind)
+    obj = a.alloc(a.layouts.size(kind) + more, kind)
     a.set(obj, kind, "Class", class_of(a, kind))
     register(a, obj)
     # What the engine hands a constructor: the object it is for, and lists it keeps for afterwards.
@@ -287,22 +287,29 @@ def _asset(m):
     return lambda a: a.alloc(0x400, note=f"asset {m[1]}", zero=m[1] == "UBlueprint")
 
 
-def _find_function(a):
-    """`FindFunctionChecked(Name)` and `FindFunctionByName(Name)`: something to hand to ProcessEvent below."""
-    number = a.arg(1) & 0xFFFFFFFF
-    if number not in a.functions:
-        a.functions[number] = a.alloc(0x100, note=f"function {a.name_of_index[number]}", zero=False, keep=True)
-        a.function_names[a.functions[number]] = a.name_of_index[number]
-    return a.functions[number]
+def _find_function(of_class):
+    """`FindFunctionByName(Name)` of a class and `FindFunctionChecked(Name)` of an object: the Blueprint's own function or
+    ARK's (`blueprints.py`). A name neither has code for is something to hand to `_event`, which then does nothing."""
+    def find(a):
+        kind = a.arg(0) if of_class else a.u64(a.arg(0) + 0x10)
+        index, number = struct.unpack("<iI", struct.pack("<Q", a.arg(1)))
+        name = a.name_of_index[index] + (f"_{number - 1}" if number else "")
+        found = a.find_function(kind, name)
+        if found:
+            return found
+        if name not in a.functions:
+            a.functions[name] = a.alloc(0x100, note=f"function {name}", zero=False, keep=True)
+            a.no_code.add(a.functions[name])
+        return a.functions[name]
+    return find
 
 
 def _event(a):
-    """`ProcessEvent(Function, Parameters)`. An event no Blueprint of the class has code for does nothing. One that some
-    Blueprint does is that Blueprint's answer, not ARK's program's, so the call stops there."""
-    kind = a.class_names.get(a.u64(a.arg(0) + 0x10), "?")
-    event = a.function_names[a.arg(1)]
-    if a.has_event(kind, event):
-        raise Unanswered(f"Blueprint event {event}")
+    """`ProcessEvent(Function, Parameters)`: ARK's own, which runs a Blueprint's script with ARK's own interpreter. An event
+    nobody has code for does nothing."""
+    if a.arg(1) in a.no_code:
+        return None
+    return GoOn(a.process_event)
 
 
 def _no_text(a):
@@ -322,12 +329,13 @@ def _new_year(a):
 
 def install(a):
     a.classes, a.class_names, a.subobject_classes = {}, {}, {}
-    a.functions, a.function_names = {}, {}
-    a.has_event = lambda kind, event: False
+    a.functions, a.no_code = {}, set()
+    a.find_function = lambda kind, name: 0
     a.blueprint_class = lambda package: class_of(a, package)
-    a.answer("UObject::FindFunctionChecked", _find_function)
-    a.answer("UClass::FindFunctionByName", _find_function)
+    a.answer("UObject::FindFunctionChecked", _find_function(False))
+    a.answer("UClass::FindFunctionByName", _find_function(True))
     a.answer("UObject::ProcessEvent", _event)
+    a.process_event = a.original("UObject::ProcessEvent")
     a.answer("AActor::ProcessEvent", _event)
     a.answer_all(r"GetPrivateStaticClassBody<(\w+)>", _static_class)
     a.answer("UObjectBaseUtility::GetInterfaceAddress", _interface)
@@ -363,7 +371,7 @@ def install(a):
         a.handlers[f"{c}!{n}"] = _double(n, 2)
     a.handlers[f"{c}!memcpy"] = a.handlers[f"{c}!memmove"] = _memcpy
     a.handlers[f"{c}!strncpy"] = _strncpy
-    a.handlers[f"{c}!strlen"] = lambda a: next(k for k in range(1 << 20) if a.read(a.arg(0) + k, 1) == b"\0")
+    a.handlers[f"{c}!strlen"] = lambda a: len(a.text(a.arg(0)))
     a.handlers[f"{c}!wcslen"] = lambda a: len(a.wide(a.arg(0)))
     a.handlers[f"{c}!memset"] = _memset
     a.handlers[f"{c}!memcmp"] = _memcmp
@@ -371,6 +379,9 @@ def install(a):
     a.handlers[f"{c}!_isnan"] = lambda a: int(math.isnan(a.darg(0)))
     a.handlers[f"{c}!_finite"] = lambda a: int(math.isfinite(a.darg(0)))
     a.handlers["KERNEL32!GetCurrentThreadId"] = lambda a: 1
+    # Everything here runs on the game's own thread, as in a server.
+    a.set_global("GGameThreadId", struct.pack("<I", 1))
+    a.set_global("GIsGameThreadIdInitialized", b"\1")
     for n in ("InitializeCriticalSection", "SetCriticalSectionSpinCount", "DeleteCriticalSection", "EnterCriticalSection", "LeaveCriticalSection"):
         a.handlers[f"KERNEL32!{n}"] = lambda a: None
     a.handlers["KERNEL32!InitializeCriticalSectionAndSpinCount"] = lambda a: 1

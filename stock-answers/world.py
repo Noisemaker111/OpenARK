@@ -2,7 +2,8 @@
 by its own C++ constructor and given its cooked values."""
 import struct
 
-from ark_image import Ark
+from ark_image import Ark, Unanswered
+from blueprints import Blueprints
 from cooked import CONTENT, Cooked, apply
 from engine_calls import class_of, construct, register
 
@@ -19,8 +20,8 @@ class World:
     def __init__(self):
         a = self.ark = Ark()
         self.cooked, self.linked = Cooked(), set()
-        a.has_event = self.cooked.implements
         a.blueprint_class = self.blueprint_class
+        self.blueprints = Blueprints(self)
         self.cooked.read([GAME_DATA])
         self.data = construct(a, "UPrimalGameData")
         apply(a, self.data, "UPrimalGameData", self.cooked.defaults(GAME_DATA))
@@ -36,6 +37,10 @@ class World:
         self.mode = construct(a, "AShooterGameMode")
         self.world = a.alloc(a.layouts.size("UWorld"), "UWorld", zero=False)
         a.set(self.world, "UWorld", "AuthorityGameMode", self.mode)
+        # The part of the map every actor is in.
+        self.level = a.alloc(a.layouts.size("ULevel"), "ULevel", zero=False)
+        a.set(self.level, "ULevel", "OwningWorld", self.world)
+        a.set_global("GWorld", struct.pack("<Q", self.world))
         self.state = construct(a, "AShooterGameState")
         a.set(self.world, "UWorld", "GameState", self.state)
         a.set(self.world, "UWorld", "Class", class_of(a, "UWorld"))
@@ -45,7 +50,8 @@ class World:
             a.set(self.world, "UWorld", field, value)
         # The settings a map starts from. A map's own changes to them are not in any class.
         self.settings = construct(a, "APrimalWorldSettings")
-        a.answer("UWorld::GetWorldSettings", lambda a: self.settings)
+        for name in ("UWorld::GetWorldSettings", "AActor::GetWorldSettings"):
+            a.answer(name, lambda a: self.settings)
         for name in ("AActor::ForceNetUpdate", "UPrimalCharacterStatusComponent::NetSyncMaxStatusValues", "UPrimalCharacterStatusComponent::ServerSyncReplicatedValues"):
             a.answer(name, lambda a: None)
         a.answer("UShooterGameViewportClient::GetGameWorld", lambda a: self.world)
@@ -101,6 +107,10 @@ class World:
         self.cooked.read([package])
         parent = self.cooked.parent(package)
         at = class_of(a, package)
+        try:
+            a.set(at, "UClass", "ClassFlags", self.blueprints.class_flags(package))
+        except Unanswered:
+            pass  # Reading them is then the error.
         if parent:
             a.set(at, "UClass", "SuperStruct", self.blueprint_class(parent))
         elif native := self.cooked.native(package):
@@ -113,6 +123,18 @@ class World:
         """An object as its constructor and then its cooked values leave it."""
         obj = construct(self.ark, kind)
         apply(self.ark, obj, kind, props)
+        return obj
+
+    def thing(self, kind, package):
+        """An object of a Blueprint class: its C++ part, its own variables, and what the class sets of both."""
+        props = self.cooked.defaults(package)
+        cls = self.blueprint_class(package)
+        obj = construct(self.ark, kind, self.blueprints.more(package))
+        apply(self.ark, obj, kind, props)
+        self.ark.set(obj, kind, "Class", cls)
+        if kind[0] == "A":
+            self.ark.set(obj, kind, "Outer", self.level)
+        self.blueprints.fill(obj, package, props)
         return obj
 
     def copy(self, kind, source):
@@ -128,8 +150,7 @@ class World:
     def standing(self, kind, package):
         """A survivor or creature with a capsule and the part that moves it, which the ground is asked about."""
         a = self.ark
-        who = self.made(kind, self.cooked.defaults(package))
-        a.set(who, kind, "Class", self.blueprint_class(package))
+        who = self.thing(kind, package)
         capsule = self.made("UCapsuleComponent", self.cooked.part_defaults(package, "CapsuleComponent")[1])
         moves = a.get(who, kind, "CharacterMovement")
         moves_kind = a.class_names[a.u64(moves + 0x10)]
