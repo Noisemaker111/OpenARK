@@ -37,10 +37,11 @@ class World:
         a.set_global("GEngine", struct.pack("<Q", engine))
         # A server nobody changed a setting of: the numbers the game mode's own constructor sets.
         self.mode = construct(a, "AShooterGameMode")
-        self.world = a.alloc(a.layouts.size("UWorld"), "UWorld", zero=False)
+        # As the engine hands out memory for one, all zeros, and what a map's start sets set below. Nothing solid is in it.
+        self.world = a.alloc(a.layouts.size("UWorld"), "UWorld")
         a.set(self.world, "UWorld", "AuthorityGameMode", self.mode)
         # The part of the map every actor is in.
-        self.level = a.alloc(a.layouts.size("ULevel"), "ULevel", zero=False)
+        self.level = a.alloc(a.layouts.size("ULevel"), "ULevel")
         a.set(self.level, "ULevel", "OwningWorld", self.world)
         a.set(self.level, "ULevel", "ObjectFlags", 0)
         a.set(self.level, "ULevel", "Outer", self.world)
@@ -59,8 +60,18 @@ class World:
         a.set(self.world, "UWorld", "FrameCounter", 30000)
         a.set_global("GFrameCounter", struct.pack("<Q", 30000))
         a.set(self.world, "UWorld", "ParameterCollectionInstances", bytes(16))
-        a.set(self.level, "ULevel", "Actors", bytes(16))
+        for field, value in (("Outer", 0), ("ObjectFlags", 0), ("bIsRunningConstructionScript", 0), ("bStartup", 0), ("OnActorSpawned", bytes(a.layouts.field("UWorld", "OnActorSpawned")[1]))):
+            a.set(self.world, "UWorld", field, value)
+        # The game around the map, before a day has begun in it.
+        a.set(self.world, "UWorld", "OwningGameInstance", construct(a, "UShooterGameInstance"))
         a.set(self.world, "UWorld", "PersistentLevel", self.level)
+        a.set(self.world, "UWorld", "CurrentLevel", self.level)
+        a.set(self.world, "UWorld", "WorldType", 1)  # a game's
+        # The trees everything is looked up in by where it stands, empty.
+        for field, of in (("InternalPrimitiveOctree", "UPrimitiveComponent *,FInternalPrimitiveOctreeSemantics"), ("InternalActorComponentOctree", "UActorComponent *,FInternalActorCompOctreeSemantics")):
+            self._tree(field, 0, of)
+        for k in range(19):
+            self._tree("InternalSpecializedPrimitiveOctree", k, "UPrimitiveComponent *,FInternalPrimitiveOctreeSemantics")
         # What waits: timers and the scripts' own delays, none so far.
         timers = a.alloc(a.layouts.size("FTimerManager"), "FTimerManager")
         a.call("??0FTimerManager@@QEAA@XZ", timers)
@@ -70,6 +81,12 @@ class World:
         a.call("??0FLatentActionManager@@QEAA@XZ", delays)
         # The settings a map starts from. A map's own changes to them are not in any class.
         self.settings = construct(a, "APrimalWorldSettings")
+        # A level's first actor is its settings.
+        first = a.alloc(8, note="the actors of the level")
+        a.write(first, struct.pack("<Q", self.settings))
+        a.set(self.level, "ULevel", "Actors", struct.pack("<Qii", first, 1, 1))
+        # What the server tells players the time is: its own.
+        a.set(self.state, "AShooterGameState", "NetworkTime", 1000.0)
         for name in ("UWorld::GetWorldSettings", "AActor::GetWorldSettings"):
             a.answer(name, lambda a: self.settings)
         for name in ("AActor::ForceNetUpdate", "UPrimalCharacterStatusComponent::NetSyncMaxStatusValues", "UPrimalCharacterStatusComponent::ServerSyncReplicatedValues"):
@@ -81,6 +98,14 @@ class World:
         a.answer("UObjectBaseUtility::GetName", self._name)
         # An item's number in the world decides nothing about it.
         a.answer("UPrimalItem::GenerateItemID", lambda a: None)
+
+    def _tree(self, field, k, of):
+        a = self.ark
+        tree = a.alloc(a.layouts.size(f"TOctree<{of}>"), f"TOctree<{of}>")
+        middle = a.alloc(12, note="the middle of the world")
+        a.write(middle, bytes(12))
+        a.call(f"TOctree<{of}>::TOctree<{of}>", tree, middle, 2097152.0)
+        a.write(self.world + a.layouts.field("UWorld", field)[0] + 8 * k, struct.pack("<Q", tree))
 
     def _name(self, a):
         """`GetName(Answer)`: the map's for the world, which some items look different on; a thing's begins with its class's."""

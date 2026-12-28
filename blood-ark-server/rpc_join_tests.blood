@@ -237,7 +237,7 @@ test "dispatch_post_join_pc_rpc drives complete post-join lifecycle and Island s
     })
     assert a6 == .RespawnPlayer { spawn_point_id: 3i32, spawn_region_index: 0i32 }
 
-    let pt = resolve_island_spawn_point(3i32, 0i32, col)
+    let pt = resolve_fixture_spawn_point(3i32, 0i32, col)
     // Region 0 (x=300, y=0) lands on the stone foundation deck at z=180!
     assert pt.z > 179.0f32 && pt.z < 181.0f32
 }

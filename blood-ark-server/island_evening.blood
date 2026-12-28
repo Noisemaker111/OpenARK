@@ -1,0 +1,210 @@
+/// The Island client for the evening comparison. Only UDP messages supply client state.
+namespace blood_ark_server
+
+priv struct IslandClient {
+    priv conn: NetConnection
+    priv pm: PackageMapClient
+    priv cache: NetGuidCache
+    priv stage: u8
+    priv pc: NetworkGuid
+    priv ps: NetworkGuid
+    priv pawn: NetworkGuid
+    priv controller: Vec<RepPropValue>
+    priv state: Vec<RepPropValue>
+    priv body: Vec<RepPropValue>
+    priv parts: Vec<SubobjectDecodeTarget>
+    priv creation: bool
+    priv possessed: bool
+    priv zone: i32
+    priv events: Vec<str>
+}
+
+priv fn IslandClient.new(zone: i32) -> IslandClient {
+    let pm = PackageMapClient.new()
+    pm.use_stock_item_net_info = true
+    let parts = Vec.new<SubobjectDecodeTarget>()
+    for name in ["PlayerCharacterStatus", "PrimalInventory1", "CharMoveComp"] {
+        let layout = if name == "PlayerCharacterStatus" { build_player_status_component_layout() }
+            else if name == "PrimalInventory1" { build_inventory_component_layout() } else { build_character_movement_layout() }
+        let props = layout.default_values()
+        parts.push(SubobjectDecodeTarget { guid: NetworkGuid.invalid(), name_hint: name.clone(), layout: move layout, props: move props })
+    }
+    IslandClient {
+        conn: NetConnection.new_ark_client(), pm: move pm, cache: NetGuidCache.new(), stage: 0u8,
+        pc: NetworkGuid.invalid(), ps: NetworkGuid.invalid(), pawn: NetworkGuid.invalid(),
+        controller: build_player_controller_layout().default_values(), state: build_player_state_layout().default_values(),
+        body: build_shooter_character_layout().default_values(), parts: move parts,
+        creation: false, possessed: false, zone, events: Vec.new<str>(),
+    }
+}
+
+/// Preserve control payloads for the stock function, without coupling the two decoders.
+priv fn IslandClient.control(mut c: IslandClient, move msg: ControlMessage, open: bool) fails { NetError } {
+    let bunch = msg.to_bunch(open)
+    let bytes = Vec.new<str>()
+    for i in 0..bunch.data.len() { bytes.push("${bunch.data[i]}") }
+    c.events.push("sent\t${bunch.num_bits}\t${std.text.join(bytes, ",")}")
+    c.conn.send_bunch(move bunch)?
+}
+
+priv fn IslandClient.receive(mut c: IslandClient, b: Bunch) fails { NetError } {
+    if b.ch_index == CONTROL_CHANNEL_INDEX {
+        let messages = decode_control_bunch(b)?
+        for i in 0..messages.len() {
+            match messages[i] {
+                .Challenge { negotiated_ver, challenge } => {
+                    if c.stage != 0u8 { fail nerr("unexpected challenge") }
+                    c.events.push("challenge\t$negotiated_ver\t$challenge")
+                    c.control(.Login { client_response: "OK", request_url: "TheIsland?Name=Ember", unique_id: .Some("76561198000000111"), flags: 0u8 }, false)?
+                    c.stage = 1u8
+                }
+                .ActiveEvent { event_name } => { c.events.push("event\t$event_name") }
+                .Welcome { level_name, game_name } => {
+                    if c.stage != 1u8 { fail nerr("unexpected welcome") }
+                    c.events.push("welcome\t$level_name\t$game_name")
+                    c.control(.Netspeed { net_speed: 60_000i32 }, false)?
+                    c.control(.Join { join_token: 7777u64 }, false)?
+                    c.stage = 2u8
+                }
+                _ => { fail nerr("unexpected control message ${messages[i].opcode()}") }
+            }
+        }
+        return
+    }
+    let ch = b.ch_index
+    let mv = build_character_movement_net_cache()
+    let dec = if ch == CH_IDX_PLAYER_CONTROLLER {
+        let calls = build_player_controller_net_cache()
+        add_ark_survivor_rpcs(mut calls)
+        process_actor_bunch(b, c.pc, false, build_player_controller_layout(), calls, mv, mut c.controller, mut c.pm, mut c.cache)?
+    } else if ch == CH_IDX_PLAYER_STATE {
+        process_actor_bunch(b, c.ps, false, build_player_state_layout(), build_player_state_net_cache(), mv, mut c.state, mut c.pm, mut c.cache)?
+    } else if ch == CH_IDX_SHOOTER_CHARACTER {
+        let calls = build_shooter_character_net_cache()
+        calls.max_field_index = PLAYER_PAWN_MAX_INDEX
+        let movement = c.parts[2].guid
+        let inventory = c.parts[1].guid
+        process_character_channel_bunch(b, c.pawn, movement, inventory, false, build_shooter_character_layout(),
+            calls, mv, build_inventory_component_net_cache(), mut c.body, mut c.parts, mut c.pm, mut c.cache)?
+    } else { return }
+    if !dec.skipped.is_empty() { fail nerr("channel $ch: ${dec.skipped[0]}") }
+    if dec.spawn is .Some(sp) {
+        let class = c.cache.full_path(sp.archetype_guid) ?? ""
+        if ch == CH_IDX_PLAYER_CONTROLLER {
+            c.pc = sp.actor_guid
+            c.events.push("controller\t$class")
+        } else if ch == CH_IDX_PLAYER_STATE {
+            c.ps = sp.actor_guid
+            let layout = build_player_state_layout()
+            let .Some(.Str { v: name }) = layout.get_by_name(c.state, "PlayerName") else { fail nerr("missing player name") }
+            let .Some(.Object { v: owner }) = layout.get_by_name(c.state, "Owner") else { fail nerr("missing player state owner") }
+            let .Some(.Object { v: state }) = build_player_controller_layout().get_by_name(c.controller, "PlayerState") else { fail nerr("missing player state") }
+            c.events.push("state\t$class\t$name\t${owner == c.pc}\t${state == c.ps}")
+        } else {
+            c.pawn = sp.actor_guid
+            let .Some(at) = sp.location else { fail nerr("missing pawn position") }
+            let yaw = if sp.rotation is .Some(rot) { rot.yaw } else { 0.0f32 }
+            c.events.push("pawn\t$class\t${at.x.to_bits()}\t${at.y.to_bits()}\t${at.z.to_bits()}\t${yaw.to_bits()}")
+        }
+    }
+    for i in 0..dec.blocks.len() {
+        let .Rpc { rpc, .. } = dec.blocks[i] else { continue }
+        if rpc.function_name == "ClientShowCharacterCreationUI" {
+            let .Bool { v } = rpc.args[0] else { fail nerr("missing creation option") }
+            c.events.push("creation\t$v")
+            c.creation = true
+        } else if rpc.function_name == "ClientRestart" {
+            let .Object { v } = rpc.args[0] else { fail nerr("missing possession target") }
+            c.possessed = v == c.pawn && v.is_valid()
+            c.events.push("restart\t${c.possessed}")
+        } else { c.events.push("call\t${rpc.function_name}") }
+    }
+}
+
+priv fn IslandClient.create(mut c: IslandClient) fails { NetError } {
+    let args = Vec.new<RepPropValue>()
+    args.push(.Bool { v: false })
+    for _ in 0..16u8 { args.push(.Float { v: 0.0f32 }) }
+    args.push(.Str { v: "Ember" })
+    for _ in 0..22u8 { args.push(.Float { v: 0.0f32 }) }
+    args.push(.Int32 { v: c.zone })
+    args.push(.Float { v: 0.0f32 })
+    let calls = build_player_state_net_cache()
+    add_ark_survivor_ps_rpcs(mut calls)
+    let ps = ActorChannel.new(CH_IDX_PLAYER_STATE, c.ps, build_player_state_layout())
+    let (b, _) = ps.build_client_rpc_bunch(calls, c.ps, "ServerRequestCreateNewPlayer", [RepPropValue.Struct { fields: move args }], mut c.pm, c.cache)?
+    c.conn.send_bunch(move b)?
+    c.events.push("choose\t${c.zone}")
+    c.stage = 3u8
+}
+
+priv fn IslandClient.play(mut c: IslandClient) needs { std.sys.Net, std.sys.Fs, std.sys.Clock, std.sys.Env, std.tasks.Tasks } fails { std.sys.IoError, NetError, UmapError } {
+    let ip = std.sys.Ipv4Addr.from_bits(0x7f000001u32)
+    let local = std.sys.SocketAddr.V4 { ip, port: 0u16 }
+    let qfd = std.sys.bind_udp(local)?
+    defer std.sys.Net.close_quiet(move qfd)
+    let gfd = std.sys.bind_udp(local)?
+    defer std.sys.Net.close_quiet(move gfd)
+    let fd = std.sys.bind_udp(local)?
+    defer std.sys.Net.close_quiet(move fd)
+    std.sys.Net.set_nonblocking(qfd, true)?
+    std.sys.Net.set_nonblocking(gfd, true)?
+    std.sys.Net.set_nonblocking(fd, true)?
+    let port = std.sys.Net.local_port(gfd)?
+    let game = std.sys.SocketAddr.V4 { ip, port }
+    let srv = ArkServer.new("Evening", "TheIsland", port, WorldActor.SoA.with_capacity(0u64))
+    let roots = find_ark_content_roots("")
+    if roots.content_root.is_empty() { fail nerr("ARK_DIR must contain the cooked Island") }
+    let _ = srv.boot_from_map_dir_named("${roots.content_root}/Maps", "TheIsland", 1u64, 1u64)?
+    let pre = build_ark_preconnect(ARK_BUILD_ID)
+    // The same silent, stock-layout classification as the other no-Steam loopback tests.
+    pre[0x54u64] = 1u8
+    let _ = std.sys.Net.send_to(fd, game, pre.view_of())?
+    c.control(.Hello { is_little_endian: 1u8, client_info: "", remote_min_version: ARK_ENGINE_MIN_NET_VERSION,
+        remote_net_version: ARK_ENGINE_NET_VERSION_WIN, project_id: ark_project_id(), ark_build_id: ARK_BUILD_ID }, true)?
+    let rx = std.bytes.Bytes.with_capacity(4096u64)
+    for turn in 1u64..=60u64 {
+        let packets = c.conn.flush_net()
+        for i in 0..packets.len() { let _ = std.sys.Net.send_to(fd, game, packets[i].bytes.view_of())? }
+        srv.poll_udp(qfd, gfd, turn)
+        srv.replicate_tick(gfd)
+        loop () {
+            rx.clear()
+            let got = std.sys.Net.recv_from(fd, mut rx, 4096u64) catch { std.sys.IoError { .. } => break }
+            if got.len == 0u64 { break }
+            let packet = c.conn.received_packet(rx.view_of())?
+            for i in 0..packet.delivered_bunches.len() { c.receive(packet.delivered_bunches[i])? }
+        }
+        if c.pawn.is_valid() && c.possessed && c.stage == 3u8 { return }
+        if c.stage == 2u8 && c.pc.is_valid() && c.ps.is_valid() && c.creation { c.create()? }
+    }
+    fail nerr("no possessed pawn after 60 network turns")
+}
+
+fn island_evening() -> u8 needs { std.sys.Net, std.sys.Fs, std.sys.Clock, std.sys.Env, std.sys.Stdio, std.tasks.Tasks } {
+    for zone in 0i32..12i32 {
+        let client = IslandClient.new(zone)
+        let error = try { client.play()?; "" } catch {
+            std.sys.IoError { .. } => "local socket or file error"
+            NetError { detail } => detail
+            UmapError { detail } => detail
+        }
+        for i in 0..client.events.len() { write_line("island\t$zone\t${client.events[i]}") }
+        if !error.is_empty() { write_line("island\t$zone\terror\t$error"); return 1u8 }
+    }
+    0u8
+}
+
+test "the Island client reads a real control reply and refuses a second challenge" {
+    let client = IslandClient.new(0i32)
+    let server = HandshakeDriver.new(1i32, 1u32)
+    let answer = server.on_message(.Hello { is_little_endian: 1u8, client_info: "", remote_min_version: ARK_ENGINE_MIN_NET_VERSION,
+        remote_net_version: ARK_ENGINE_NET_VERSION_WIN, project_id: ark_project_id(), ark_build_id: ARK_BUILD_ID }, HandshakeConfig.stock_ark(), 0u64)
+    assert answer.len() == 1u64
+    let .SendControl { msg } = answer[0] else { assert false; return }
+    let reply = msg.to_bunch(false)
+    let first = try { client.receive(reply)?; true } catch { NetError { .. } => false }
+    assert first && client.stage == 1u8 && client.events.len() == 2u64
+    let repeated = try { client.receive(reply)?; true } catch { NetError { .. } => false }
+    assert !repeated && client.events.len() == 2u64
+}

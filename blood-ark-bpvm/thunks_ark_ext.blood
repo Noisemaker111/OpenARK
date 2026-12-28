@@ -116,18 +116,6 @@ priv fn attack_is_open(host: ArkNativeHost, id: ObjectId, index: i32) -> bool {
     last == 0.0 || host.world_time_seconds() > last + attack.get_struct_field("RiderAttackInterval").as_f32().to_f64()
 }
 
-/// Computes UE4 `FRotationMatrix(rot).GetAxes(X, Y, Z)` matching `UKismetMathLibrary::BreakRotIntoAxes`.
-/// @derived ShooterGameServer.pdb UKismetMathLibrary::execBreakRotIntoAxes
-priv fn rot_into_axes(r: Rotator) -> (Vec3, Vec3, Vec3) {
-    let (sp, cp) = std.f32.sin_cos(deg_to_rad(r.pitch))
-    let (sy, cy) = std.f32.sin_cos(deg_to_rad(r.yaw))
-    let (sr, cr) = std.f32.sin_cos(deg_to_rad(r.roll))
-    let x = Vec3.new(cp * cy, cp * sy, sp)
-    let y = Vec3.new(sr * sp * cy - cr * sy, sr * sp * sy + cr * cy, -sr * cp)
-    let z = Vec3.new(-(cr * sp * cy + sr * sy), cy * sr - cr * sp * sy, cr * cp)
-    (x, y, z)
-}
-
 /// @derived APrimalDinoCharacter::CanAttack / UVictoryCore::ServerOctreeOverlapActorsBitMask thunk dispatch
 pub fn call_ark_ext_thunk(
     mut host: ArkNativeHost,
@@ -257,7 +245,7 @@ priv fn call_ark_ext_char_thunk(
             let max_hp = match target {
                 .Some(id) => match host.statuses.get_view(id.id) {
                     .Some(st) => st.max_values[STAT_HEALTH]
-                    .None => 100.0f32
+                    .None => if host.has_no_status(id) { 0.0f32 } else { 100.0f32 }
                 }
                 .None => 0.0f32
             }
@@ -273,7 +261,7 @@ priv fn call_ark_ext_char_thunk(
                         let mx = st.max_values[STAT_HEALTH]
                         if mx > 0.0f32 { st.current_values[STAT_HEALTH] / mx } else { 0.0f32 }
                     }
-                    .None => 1.0f32
+                    .None => if host.has_no_status(id) { 0.0f32 } else { 1.0f32 }
                 }
                 .None => 0.0f32
             }
@@ -630,7 +618,7 @@ priv fn call_ark_ext_world_thunk(
         // --- UKismetMathLibrary::BreakRotIntoAxes(InRot, out X, out Y, out Z) ---
         // @derived ShooterGameServer.pdb UKismetMathLibrary::execBreakRotIntoAxes (0x29cb550)
         "breakrotintoaxes" => {
-            let (ax, ay, az) = rot_into_axes(arg_at(args, 0).as_rotator())
+            let (ax, ay, az) = rotator_axes(arg_at(args, 0).as_rotator())
             if args.len() > 1 { args[1] = .Vector(ax) }
             if args.len() > 2 { args[2] = .Vector(ay) }
             if args.len() > 3 { args[3] = .Vector(az) }
@@ -641,3 +629,6 @@ priv fn call_ark_ext_world_thunk(
     }
     .Some(move v)
 }
+
+/// Whether a creature is known to be without the part its health is kept in.
+fn ArkNativeHost.has_no_status(host: ArkNativeHost, id: ObjectId) -> bool { host_get_prop_opt(host, id, "MyCharacterStatusComponent") is .Some(.Object(.None)) }
