@@ -31,18 +31,6 @@ fn LoadBook.note_item(mut book: LoadBook, kind: u16, weighs_when_worn: bool, wei
     if blueprint != BLUEPRINT_WEIGHT { book.blueprints.insert(kind, blueprint) }
 }
 
-fn LoadBook.read_items(mut book: LoadBook, roots: ArkMapRoots) needs { std.sys.Fs } {
-    for kind in 1u16..=MAX_ITEM_KIND {
-        let package = package_of_class_path(item_spec(kind).blueprint_path)
-        book.note_item(
-            kind,
-            read_cooked_class_bool(roots, package, "bSkinAddWeightToSkinnedItem") ?? false,
-            item_spec(kind).weight_each,
-            read_cooked_class_f32(roots, package, "BlueprintWeight") ?? BLUEPRINT_WEIGHT,
-        )
-    }
-}
-
 /// What a carrier with `list` makes of the weight of item `kind`: the first entry its class falls under.
 /// @derived ShooterGameServer.pdb UPrimalInventoryComponent::GetItemWeightMultiplier (0x007951c0)
 fn SpoilBook.lightens(book: SpoilBook, list: Vec<SpoilMultiplier>, kind: u16) -> f32 {
