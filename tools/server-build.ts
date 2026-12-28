@@ -1,5 +1,5 @@
 #!/usr/bin/env bun
-// GitHub makes every merge into one signed build, under one version, of everything the server and its players run: server
+// GitHub makes main into one signed build, daily and at a release, under one version, of everything the server and its players run: server
 // libraries, website, map tool, built-in mods, server.json, the players' files and OpenARK.exe. Making one shows it to nobody:
 // `openark ship` releases it (tools/release.ts). Only .github/workflows/build.yml runs this.
 //

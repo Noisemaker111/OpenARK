@@ -3,6 +3,7 @@
 //!
 //! Plain data in, a `DrawList` out: nothing here knows the game or the map's state.
 
+pub mod held;
 pub mod marks;
 
 use crate::color::Color;

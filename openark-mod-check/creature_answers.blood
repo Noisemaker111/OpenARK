@@ -1,0 +1,57 @@
+/// What the game does with bodies: dying, and being put somewhere else. Each is the stock function it names.
+namespace openark_mod_check
+
+/// APrimalCharacter::Die with PlayDying, for one that nothing shields: the body stays where it fell with everything it
+/// had on it and with it, until its time is up.
+pub fn Game.die(mut g: Game, body: u64) needs { std.Unsafe } {
+    if body == 0 || g.flag(body, "bIsDead") { return }
+    if g.flag(body, "bUseBPOnLethalDamage") { g.note_unknown("the creature's own rule for a deadly blow") }
+    let status = g.get_pointer(body, "MyCharacterStatusComponent")
+    if status != 0 && g.slot(g.class_of(status), "CurrentStatusValues") is .Some(s) { put32(status + s.at, 0) }
+    g.set(body, "ReplicatedCurrentHealth", "0.0")
+    g.set(body, "bIsDead", "true")
+    let stays = g.real(body, "CorpseLifespan") * g.real(g.game_mode, "UseCorpseLifeSpanMultiplier")
+    g.set(body, "OriginalCorpseLifespan", "$stays")
+    g.set(body, "CorpseDestructionTime", "${g.time + stays}")
+    g.set(body, "CorpseDestructionTimer", "$stays")
+}
+
+/// APrimalCharacter::HurtMe. Only a blow nothing survives: what a lighter one does is up to armour and luck.
+pub fn Game.hurt(mut g: Game, body: u64, amount: i64) needs { std.Unsafe } {
+    if amount >= 1_000_000 { g.die(body) } else { g.note_unknown("what a blow of $amount does") }
+}
+
+/// AActor::TeleportTo. Nothing stands in the way in the small world.
+pub fn Game.move_to(mut g: Game, actor: u64, spot: u64, turn: u64) -> bool needs { std.Unsafe } {
+    if g.get_pointer(actor, "RootComponent") == 0 { return false }
+    g.put_place(actor, place_at(spot, turn))
+    true
+}
+
+/// UWorld::LineTraceSingle straight down. The small world's ground is as high as what stands nearest.
+pub fn Game.ground_under(g: Game, from: u64, to: u64) -> Option<f64> needs { std.Unsafe } {
+    let line = place_at(from, to)
+    let nearest = 1.0e18
+    let ground = 0.0f64
+    for actor in g.every("Actor") {
+        if g.get_pointer(actor, "RootComponent") == 0 { continue }
+        let at = g.spot_of(actor)
+        let far = (at[0] - line[0]) * (at[0] - line[0]) + (at[1] - line[1]) * (at[1] - line[1])
+        if far < nearest { nearest = far; ground = at[2] }
+    }
+    if nearest < 1.0e18 && ground <= line[2] && ground >= line[5] { .Some(ground) } else { .None }
+}
+
+/// APrimalStructureBed::BeginPlay: a bed is one of the world's list of beds.
+pub fn Game.list_bed(mut g: Game, bed: u64) needs { std.Unsafe } {
+    let settings = g.every("PrimalWorldSettings")
+    if settings.is_empty() { return }
+    let list = settings[0] + ACTOR_LISTS + BEDS * 16
+    let beds: Vec<u64> = [get64(get64(list) + i * 8) for i in 0..get32(list + 8).to_u64()]
+    beds.push(bed)
+    g.put_list(list, beds)
+}
+
+/// AWorldSettings::ActorLists, and which of them holds beds.
+priv const ACTOR_LISTS: u64 = 0x570
+priv const BEDS: u64 = 9
