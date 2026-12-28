@@ -74,6 +74,9 @@ def functions(ark):
     names = sorted({r.split("\t")[1] for r in (q.ROOT / "ark-client-list/stock.tsv").read_text().splitlines() if r.split("\t")[0] in ("screen", "widget", "HUD", "shared") and "\tU" in r})
     for name in names:
         kind, _, what = name.partition("::")
+        # What any object of the engine has says nothing of a screen.
+        if kind.startswith("UObject"):
+            continue
         # What runs by itself while a screen is made and thrown away is asked by the screens.
         if re.match(r"(U\w+|SynchronizeProperties|ReleaseSlateResources|PostInitProperties|PostLoad|BeginDestroy|Modify)$", what):
             continue
@@ -99,6 +102,10 @@ def give(ark, kind, value):
         return text
     if kind == "UFVector2D@@":
         return struct.unpack("<Q", struct.pack("<2f", *value))[0]
+    if "TEnumAsByte" in kind:
+        at = ark.alloc(1, note="a value")
+        ark.write(at, bytes(value))
+        return at
     if len(value) == 1:
         return value[0]
     raw = struct.pack(f"<{len(value)}f", *value)
@@ -133,16 +140,44 @@ def taken(ark, gives, at, obj, args):
 def one(job):
     """`(function, screen, element, inputs)`"""
     name, rva, takes, gives, package, element, inputs = job
-    ark, said, began = q.ARK, [], time.time()
+    ark, said, after, began = q.ARK, [], [], time.time()
 
     def change(s):
         obj = s.made[int(element.split("#")[1])]
         said.extend(taken(ark, gives, rva, obj, [give(ark, k, v) for k, v in zip(takes, inputs)]))
+        after.extend((f, *rest) for f, _, _, *rest in says(s, package, element))
     try:
         found, _ = q.drawn(ark, q.PLACED, SCREENS[package], q.CLASSES, b"\x5a", change)
-        return job, {"drawn": found, "said": said}, time.time() - began
+        return job, {"drawn": found, "said": said, "after": after}, time.time() - began
     except Exception as e:  # noqa: BLE001 - written down with its reason
         return job, {"stopped": str(e)[:300]}, time.time() - began
+
+
+def says(s, package, only=None):
+    """What every function that only answers says of the elements of a screen: `(function, screen, element, answer)`."""
+    ark, out = q.ARK, []
+    for element, kind in elements(ark, SCREENS[package]):
+        if only and element != only:
+            continue
+        for owner in parents(ark, kind):
+            for name, rva, takes, gives in KNOWN.get(owner, ()):
+                if takes or gives == "X":
+                    continue
+                try:
+                    said = taken(ark, gives, rva, s.made[int(element.split("#")[1])], [])
+                except Exception as e:  # noqa: BLE001 - written down with its reason
+                    said = str(e)[:200]
+                out.append((name, package, element, said))
+    return out
+
+
+def all_said(package):
+    out, began = [], time.time()
+    try:
+        q.drawn(q.ARK, q.PLACED, SCREENS[package], q.CLASSES, b"\x5a", lambda s: out.extend(says(s, package)))
+    except Exception as e:  # noqa: BLE001
+        out.append((None, package, None, str(e)[:200]))
+    return package, out, time.time() - began
 
 
 def elements(ark, screen):
@@ -172,7 +207,7 @@ def cross(kinds):
 
 def questions(ark, rows):
     """Each function on elements of two screens; `rows` is how many things each screen that ours draws the same has on it."""
-    known, asked = functions(ark), {}
+    known, asked = {k: [f for f in v if f[2] or f[3] == "X"] for k, v in KNOWN.items()}, {}
     for package in sorted(rows, key=lambda p: (rows[p], p)):
         for element, kind in elements(ark, SCREENS[package]):
             for owner in parents(ark, kind):
@@ -194,6 +229,21 @@ if __name__ == "__main__":
     q.CLASSES = {p.rsplit("/", 1)[1] + "_C": s for p, s in SCREENS.items()}
     q.ARK = q.prepare(q.PLACED, SCREENS)
     good, told = reached.same_screens(), reached.answers()
+    KNOWN = functions(q.ARK)
+    if len(sys.argv) > 2 and sys.argv[2] == "say":
+        left, some, seen = {p for p in good if 4 <= len(told[p]) <= 60}, [], {}
+        # The screens with the most kinds of elements seen on fewer than three before.
+        while left and len(some) < 24:
+            kinds = {p: {k for _, k in elements(q.ARK, SCREENS[p])} for p in left}
+            best = max(sorted(left), key=lambda p: (sum(seen.get(k, 0) < 3 for k in kinds[p]), -len(told[p])))
+            left.discard(best)
+            some.append(best)
+            for k in kinds[best]:
+                seen[k] = seen.get(k, 0) + 1
+        with multiprocessing.get_context("fork").Pool(2, maxtasksperchild=1) as pool, out.open("w") as f:
+            for r in pool.imap_unordered(all_said, some):
+                print(json.dumps(r), file=f, flush=True)
+        sys.exit()
     jobs = questions(q.ARK, {p: len(told[p]) for p in good if 4 <= len(told[p]) <= 40})
     jobs = [j for j in jobs if len(sys.argv) < 3 or re.search(sys.argv[2], j[0])]
     done = {json.dumps(json.loads(line)[0]) for line in out.read_text().splitlines()} if out.exists() else set()

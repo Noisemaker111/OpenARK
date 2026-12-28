@@ -1,0 +1,258 @@
+/// What the game changes on a screen that stands, and what it asks of its elements. Each does to our element what ARK's own does to
+/// its; what is drawn next (`slate_paint.blood`) shows it.
+namespace blood_ark_client
+
+/// @derived ESlateVisibility::Type (ShooterGame.pdb)
+pub fn UmgVisibility.of_number(k: u32) -> UmgVisibility {
+    match k { 1u32 => .Collapsed, 2u32 => .Hidden, 3u32 => .HitTestInvisible, 4u32 => .SelfHitTestInvisible, _ => .Visible }
+}
+
+/// @derived ESlateVisibility::Type (ShooterGame.pdb)
+pub fn UmgVisibility.number(v: UmgVisibility) -> u32 {
+    match v { .Visible => 0u32, .Collapsed => 1u32, .Hidden => 2u32, .HitTestInvisible => 3u32, .SelfHitTestInvisible => 4u32 }
+}
+
+/// @derived EHorizontalAlignment (ShooterGame.pdb)
+pub fn UmgHAlign.of_number(k: u32) -> UmgHAlign { match k { 1u32 => .Left, 2u32 => .Center, 3u32 => .Right, _ => .Fill } }
+
+/// @derived EVerticalAlignment (ShooterGame.pdb)
+pub fn UmgVAlign.of_number(k: u32) -> UmgVAlign { match k { 1u32 => .Top, 2u32 => .Center, 3u32 => .Bottom, _ => .Fill } }
+
+// ---- any element -------------------------------------------------------------------------------------------------------
+
+/// @derived UWidget::SetVisibility, SWidget::SetVisibility (ShooterGame.pdb)
+pub fn UmgDocument.set_visibility(mut doc: UmgDocument, id: u64, v: UmgVisibility) { doc.nodes[id].visibility = v }
+
+/// One that is not shown keeps its place.
+/// @derived UWidget::SetVisible (ShooterGame.pdb)
+pub fn UmgDocument.set_visible(mut doc: UmgDocument, id: u64, yes: bool) { doc.nodes[id].visibility = if yes { .Visible } else { .Hidden } }
+
+/// @derived UWidget::GetVisibility (ShooterGame.pdb)
+pub fn UmgDocument.visibility_of(doc: UmgDocument, id: u64) -> UmgVisibility { doc.nodes[id].visibility }
+
+/// One that takes no room counts as visible: ARK only asks whether it is hidden.
+/// @derived UWidget::IsVisible (ShooterGame.pdb)
+pub fn UmgDocument.is_visible(doc: UmgDocument, id: u64) -> bool { doc.nodes[id].visibility != .Hidden }
+
+/// @derived UWidget::IsVisibleRecursive (ShooterGame.pdb)
+pub fn UmgDocument.is_visible_with_all_around(doc: UmgDocument, id: u64) -> bool {
+    let at = id
+    loop {
+        if !doc.is_visible(at) { return false }
+        let .Some(up) = doc.nodes[at].parent_id else { return true }
+        at = up
+    }
+}
+
+/// @derived UWidget::SetIsEnabled (ShooterGame.pdb)
+pub fn UmgDocument.set_enabled(mut doc: UmgDocument, id: u64, yes: bool) { doc.nodes[id].is_disabled = !yes }
+
+/// @derived UWidget::GetIsEnabled (ShooterGame.pdb)
+pub fn UmgDocument.is_enabled(doc: UmgDocument, id: u64) -> bool { !doc.nodes[id].is_disabled }
+
+/// @derived UWidget::GetIsThisAndParentsEnabled (ShooterGame.pdb)
+pub fn UmgDocument.is_enabled_with_all_around(doc: UmgDocument, id: u64) -> bool {
+    let at = id
+    loop {
+        if !doc.is_enabled(at) { return false }
+        let .Some(up) = doc.nodes[at].parent_id else { return true }
+        at = up
+    }
+}
+
+/// Degrees, clockwise.
+/// @derived UWidget::SetRenderAngle, UWidget::UpdateRenderTransform, SWidget::SetRenderTransform (ShooterGame.pdb)
+pub fn UmgDocument.set_render_angle(mut doc: UmgDocument, id: u64, angle: f32) { doc.nodes[id].render_angle = angle }
+
+/// @derived UWidget::SetRenderScale, UWidget::UpdateRenderTransform (ShooterGame.pdb)
+pub fn UmgDocument.set_render_scale(mut doc: UmgDocument, id: u64, x: f32, y: f32) {
+    doc.nodes[id].render_sx = x
+    doc.nodes[id].render_sy = y
+}
+
+/// @derived UWidget::SetRenderTranslation, UWidget::UpdateRenderTransform (ShooterGame.pdb)
+pub fn UmgDocument.set_render_translation(mut doc: UmgDocument, id: u64, x: f32, y: f32) {
+    doc.nodes[id].render_tx = x
+    doc.nodes[id].render_ty = y
+}
+
+/// From 0 to 1 across the element.
+/// @derived UWidget::SetRenderTransformPivot, SWidget::SetRenderTransformPivot (ShooterGame.pdb)
+pub fn UmgDocument.set_render_pivot(mut doc: UmgDocument, id: u64, x: f32, y: f32) {
+    doc.nodes[id].render_pivot_x = x
+    doc.nodes[id].render_pivot_y = y
+}
+
+/// @derived UWidget::SetClipChildren (ShooterGame.pdb)
+pub fn UmgDocument.set_clip_children(mut doc: UmgDocument, id: u64, yes: bool) { doc.nodes[id].clip_children = yes }
+
+/// @derived UPanelWidget::GetChildrenCount, UWidgetSwitcher::GetNumWidgets (ShooterGame.pdb)
+pub fn UmgDocument.children_count(doc: UmgDocument, id: u64) -> i32 { doc.nodes[id].children.len().to_i32() }
+
+/// Takes the child at that place out of its panel, and says whether there was one.
+/// @derived UPanelWidget::RemoveChildAt, UPanelWidget::RemoveChild (ShooterGame.pdb)
+pub fn UmgDocument.remove_child_at(mut doc: UmgDocument, id: u64, at: u64) -> bool {
+    if at >= doc.nodes[id].children.len() { return false }
+    let child = doc.nodes[id].children.remove(at)
+    doc.nodes[child].parent_id = .None
+    true
+}
+
+/// @derived UPanelWidget::ClearChildren (ShooterGame.pdb)
+pub fn UmgDocument.clear_children(mut doc: UmgDocument, id: u64) {
+    while !doc.nodes[id].children.is_empty() { let _ = doc.remove_child_at(id, 0u64) }
+}
+
+/// @derived UWidget::RemoveFromParent, UPanelWidget::GetChildIndex (ShooterGame.pdb)
+pub fn UmgDocument.remove_from_parent(mut doc: UmgDocument, id: u64) {
+    let .Some(up) = doc.nodes[id].parent_id else { return }
+    for i in 0u64..doc.nodes[up].children.len() {
+        if doc.nodes[up].children[i] == id { let _ = doc.remove_child_at(up, i); return }
+    }
+}
+
+// ---- the places of children --------------------------------------------------------------------------------------------
+
+/// A place without room to share: a button's, a border's, an overlay's or a row's.
+/// @derived UBorderSlot::SetPadding, UButtonSlot::SetPadding, UHorizontalBoxSlot::SetPadding, UOverlaySlot::SetPadding (ShooterGame.pdb)
+pub fn UmgDocument.set_slot_padding(mut doc: UmgDocument, child: u64, m: UmgMargin) { doc.nodes[child].slot.padding = m }
+
+/// @derived UHorizontalBoxSlot::SetHorizontalAlignment, UOverlaySlot::SetHorizontalAlignment (ShooterGame.pdb)
+pub fn UmgDocument.set_slot_h_align(mut doc: UmgDocument, child: u64, a: UmgHAlign) { doc.nodes[child].slot.h_align = a }
+
+/// @derived UHorizontalBoxSlot::SetVerticalAlignment, UOverlaySlot::SetVerticalAlignment (ShooterGame.pdb)
+pub fn UmgDocument.set_slot_v_align(mut doc: UmgDocument, child: u64, a: UmgVAlign) { doc.nodes[child].slot.v_align = a }
+
+/// @derived UCanvasPanelSlot::SetPosition (ShooterGame.pdb)
+pub fn UmgDocument.set_position(mut doc: UmgDocument, child: u64, x: f32, y: f32) {
+    doc.nodes[child].slot.off_left = x
+    doc.nodes[child].slot.off_top = y
+}
+
+/// @derived UCanvasPanelSlot::GetPosition (ShooterGame.pdb)
+pub fn UmgDocument.position_of(doc: UmgDocument, child: u64) -> (f32, f32) { (doc.nodes[child].slot.off_left, doc.nodes[child].slot.off_top) }
+
+/// @derived UCanvasPanelSlot::SetSize (ShooterGame.pdb)
+pub fn UmgDocument.set_size(mut doc: UmgDocument, child: u64, w: f32, h: f32) {
+    doc.nodes[child].slot.off_right = w
+    doc.nodes[child].slot.off_bottom = h
+}
+
+/// @derived UCanvasPanelSlot::GetSize (ShooterGame.pdb)
+pub fn UmgDocument.size_of(doc: UmgDocument, child: u64) -> (f32, f32) { (doc.nodes[child].slot.off_right, doc.nodes[child].slot.off_bottom) }
+
+/// Where the four sides are held, from 0 to 1 across the canvas.
+/// @derived UCanvasPanelSlot::SetAnchors (ShooterGame.pdb)
+pub fn UmgDocument.set_anchors(mut doc: UmgDocument, child: u64, left: f32, top: f32, right: f32, bottom: f32) {
+    doc.nodes[child].slot.anchor_min_x = left
+    doc.nodes[child].slot.anchor_min_y = top
+    doc.nodes[child].slot.anchor_max_x = right
+    doc.nodes[child].slot.anchor_max_y = bottom
+}
+
+/// @derived UCanvasPanelSlot::SetAlignment (ShooterGame.pdb)
+pub fn UmgDocument.set_alignment(mut doc: UmgDocument, child: u64, x: f32, y: f32) {
+    doc.nodes[child].slot.align_x = x
+    doc.nodes[child].slot.align_y = y
+}
+
+/// @derived UCanvasPanelSlot::SetAutoSize (ShooterGame.pdb)
+pub fn UmgDocument.set_auto_size(mut doc: UmgDocument, child: u64, yes: bool) { doc.nodes[child].slot.auto_size = yes }
+
+/// @derived UCanvasPanelSlot::SetZOrder (ShooterGame.pdb)
+pub fn UmgDocument.set_z_order(mut doc: UmgDocument, child: u64, z: i32) { doc.nodes[child].slot.z_order = z }
+
+// ---- one kind of element -----------------------------------------------------------------------------------------------
+
+/// The sizes a size box can be held to.
+/// @derived USizeBox (ShooterGame.pdb)
+@derive(Copy)
+pub enum UmgSizeKind {
+    Width
+    Height
+    MinWidth
+    MinHeight
+    MaxWidth
+    MaxHeight
+}
+
+/// Holds a size box to that size, or no longer when there is none.
+/// @derived USizeBox::SetWidthOverride, USizeBox::SetHeightOverride, USizeBox::SetMinDesiredWidth, USizeBox::SetMinDesiredHeight, USizeBox::SetMaxDesiredWidth, USizeBox::SetMaxDesiredHeight (ShooterGame.pdb)
+/// @derived USizeBox::ClearWidthOverride, USizeBox::ClearHeightOverride, USizeBox::ClearMinDesiredWidth, USizeBox::ClearMinDesiredHeight, USizeBox::ClearMaxDesiredWidth, USizeBox::ClearMaxDesiredHeight (ShooterGame.pdb)
+pub fn UmgDocument.hold_size(mut doc: UmgDocument, id: u64, kind: UmgSizeKind, size: Option<f32>) {
+    match kind {
+        .Width => doc.nodes[id].width_override = size
+        .Height => doc.nodes[id].height_override = size
+        .MinWidth => doc.nodes[id].min_desired_w = size
+        .MinHeight => doc.nodes[id].min_desired_h = size
+        .MaxWidth => doc.nodes[id].max_desired_w = size
+        .MaxHeight => doc.nodes[id].max_desired_h = size
+    }
+}
+
+/// @derived USpacer::SetSize (ShooterGame.pdb)
+pub fn UmgDocument.set_spacer(mut doc: UmgDocument, id: u64, w: f32, h: f32) {
+    doc.nodes[id].spacer_w = w
+    doc.nodes[id].spacer_h = h
+}
+
+/// @derived UTextBlock::SetText, UTextBlock::SetString, UEditableText::SetText, UEditableTextBox::SetText (ShooterGame.pdb)
+pub fn UmgDocument.set_text(mut doc: UmgDocument, id: u64, text: str) { doc.nodes[id].text = text.clone() }
+
+/// @derived UTextBlock::GetText (ShooterGame.pdb)
+pub fn UmgDocument.text_of(doc: UmgDocument, id: u64) -> str { doc.nodes[id].text.clone() }
+
+/// @derived UEditableText::SetHintText (ShooterGame.pdb)
+pub fn UmgDocument.set_hint(mut doc: UmgDocument, id: u64, text: str) { doc.nodes[id].hint_text = text.clone() }
+
+/// The text on a button: that of what is in it, when that is a text.
+/// @derived UButton::GetButtonString (ShooterGame.pdb)
+pub fn UmgDocument.button_text(doc: UmgDocument, id: u64) -> str {
+    if doc.nodes[id].children.is_empty() { return "" }
+    let inside = doc.nodes[id].children[0u64]
+    if doc.nodes[inside].class_name == "TextBlock" { doc.text_of(inside) } else { "" }
+}
+
+/// A text's or a picture's own colour, or what everything on a panel is coloured with.
+/// @derived UTextBlock::SetColorAndOpacity, UImage::SetColorAndOpacity (ShooterGame.pdb)
+pub fn UmgDocument.set_color(mut doc: UmgDocument, id: u64, c: UmgColor) {
+    doc.nodes[id].color_and_opacity = c
+    doc.nodes[id].has_color_and_opacity = true
+    doc.nodes[id].use_foreground_color = false
+}
+
+/// @derived UBorder::SetContentColorAndOpacity, UCanvasPanel::SetColorAndOpacity (ShooterGame.pdb)
+pub fn UmgDocument.set_content_color(mut doc: UmgDocument, id: u64, c: UmgColor) { doc.nodes[id].child_tint = c }
+
+/// How large a text's letters are drawn, as a part of its font's.
+/// @derived UTextBlock::SetFontDrawScalar (ShooterGame.pdb)
+pub fn UmgDocument.set_font_scalar(mut doc: UmgDocument, id: u64, v: f32) {
+    doc.nodes[id].font.draw_scalar = v
+    doc.nodes[id].font.has_draw_scalar = true
+}
+
+/// @derived UTextBlock::SetShadowOffset (ShooterGame.pdb)
+pub fn UmgDocument.set_shadow_offset(mut doc: UmgDocument, id: u64, x: f32, y: f32) {
+    doc.nodes[id].shadow_off_x = x
+    doc.nodes[id].shadow_off_y = y
+    doc.nodes[id].has_shadow = x != 0.0f32 || y != 0.0f32
+}
+
+/// @derived UTextBlock::SetJustification (ShooterGame.pdb)
+pub fn UmgDocument.set_justify(mut doc: UmgDocument, id: u64, j: UmgTextJustify) { doc.nodes[id].justify = j }
+
+/// How full a bar is.
+/// @derived UProgressBar::SetPercent (ShooterGame.pdb)
+pub fn UmgDocument.set_percent(mut doc: UmgDocument, id: u64, v: f32) { doc.nodes[id].percent = v }
+
+/// @derived UProgressBar::SetFillColorAndOpacity, SProgressBar::SetFillColorAndOpacity (ShooterGame.pdb)
+pub fn UmgDocument.set_fill_color(mut doc: UmgDocument, id: u64, c: UmgColor) { doc.nodes[id].color_and_opacity = c }
+
+/// @derived USlider::GetValue (ShooterGame.pdb)
+pub fn UmgDocument.slider_value(doc: UmgDocument, id: u64) -> f32 { doc.nodes[id].percent }
+
+/// @derived UWidgetSwitcher::SetActiveWidgetIndex (ShooterGame.pdb)
+pub fn UmgDocument.set_active_child(mut doc: UmgDocument, id: u64, k: i32) { doc.nodes[id].active_widget_index = k }
+
+/// @derived UWidgetSwitcher::GetActiveWidgetIndex (ShooterGame.pdb)
+pub fn UmgDocument.active_child(doc: UmgDocument, id: u64) -> i32 { doc.nodes[id].active_widget_index }
