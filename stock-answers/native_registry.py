@@ -1,6 +1,8 @@
 """Read the native class function tables by running the game's own registration code."""
 from bisect import bisect_right
+from pathlib import Path
 import struct
+import sys
 
 import ark_image as image
 import engine_calls
@@ -30,6 +32,7 @@ def properties(registry, function):
 
 
 def registrations():
+    sys.path.append(str(Path(__file__).resolve().parents[1] / "client-answers"))
     from registry import Registry
     registry = Registry()
     a = registry.a
