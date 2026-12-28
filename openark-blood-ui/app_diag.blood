@@ -226,9 +226,17 @@ pub fn run_diagnostics_cli(verb: str) -> u8 needs { std.sys.Fs, std.sys.Env, std
 
 /// The join/game strip under the top bar: title, progress and the next thing to do.
 pub fn draw_game_status(s: AppState, mut v: ui.View<Msg>) {
+    if s.pending_tiny_join is .Some(key) && (s.tiny.open || s.tiny.installing) {
+        let target = match s.find_server_by_key(key) { .Some(i) => s.servers[i].name.clone(), .None => "" }
+        draw_join_strip(tiny_join_snapshot(s.tiny, target, ""), false, mut v)
+        return
+    }
     let .Some(watch) = s.game else { return }
     if watch.dismissed || watch.snap.stage == "idle" { return }
-    let snap = watch.snap
+    draw_join_strip(watch.snap, true, mut v)
+}
+
+priv fn draw_join_strip(snap: JoinSnapshot, dismiss: bool, mut v: ui.View<Msg>) {
     let bad = snap.stage == "failed" || snap.stage == "crashed" || snap.stuck.is_some()
     let accent = if bad { c_bad() } else if snap.stage == "in_world" { c_good() } else { c_amber() }
     let bg = v.style(ui.Style {
@@ -247,10 +255,10 @@ pub fn draw_game_status(s: AppState, mut v: ui.View<Msg>) {
                     v.text("step_${i}", JOIN_STEPS[i], st_body(mut v, 11.0, if i == step { ui.FACE_SEMIBOLD } else { ui.FACE_REGULAR }, col))
                 }
             }
-            v.row("game_dismiss", ui.Box { w: .Hug, h: .Hug, style: v.style(ui.Style { pad: ui.Insets.xy(8.0, 2.0), radius: 2.0 }) }) { mut v =>
+            if dismiss { v.row("game_dismiss", ui.Box { w: .Hug, h: .Hug, style: v.style(ui.Style { pad: ui.Insets.xy(8.0, 2.0), radius: 2.0 }) }) { mut v =>
                 v.on_click(.DismissGameStatus)
                 v.text("x", "Dismiss", st_body(mut v, 11.5, ui.FACE_MEDIUM, c_ink2()))
-            }
+            } }
         }
         if join_percent(snap) is .Some(pct) {
             if snap.stage != "in_world" {

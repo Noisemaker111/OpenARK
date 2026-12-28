@@ -34,10 +34,9 @@ pub fn draw_app(s: AppState, mut v: ui.View<Msg>) {
                 v.key(ui.KeyIn.Char { ch: 54u32 }, ui.Mods {}, .OpenPage(.Settings))
                 if s.selected_feature is .Some(_) {
                     v.key(ui.KeyIn.Escape, ui.Mods {}, .CloseFeature)
-                } else {
-                    v.key(ui.KeyIn.Escape, ui.Mods {}, .Quit)
                 }
             }
+            bind_list_keys(s, mut v)
 
             draw_top_bar(s, mut v)
 
@@ -69,6 +68,28 @@ pub fn draw_app(s: AppState, mut v: ui.View<Msg>) {
         } else if s.panel_modal_open {
             draw_panel_url_modal(s, mut v)
         }
+    }
+}
+
+/// The keys of the server list and the mod grid, live whenever no dialog is up.
+priv fn bind_list_keys(s: AppState, mut v: ui.View<Msg>) {
+    if s.page != .Servers && s.page != .Mods { return }
+    if s.tiny.open || s.battleye_join.is_some() || s.pw_modal_open || s.add_modal_open || s.cluster_modal_open || s.panel_modal_open { return }
+    v.key(ui.KeyIn.Up, ui.Mods {}, .ListKey(.Up))
+    v.key(ui.KeyIn.Down, ui.Mods {}, .ListKey(.Down))
+    v.key(ui.KeyIn.Left, ui.Mods {}, .ListKey(.Left))
+    v.key(ui.KeyIn.Right, ui.Mods {}, .ListKey(.Right))
+    v.key(ui.KeyIn.PageUp, ui.Mods {}, .ListKey(.PageUp))
+    v.key(ui.KeyIn.PageDown, ui.Mods {}, .ListKey(.PageDown))
+    v.key(ui.KeyIn.Home, ui.Mods {}, .ListKey(.Home))
+    v.key(ui.KeyIn.End, ui.Mods {}, .ListKey(.End))
+    if s.has_text_modal_or_focus() { return }
+    if s.page == .Servers {
+        v.key(ui.KeyIn.Tab, ui.Mods {}, .SearchFocus)
+        v.key(ui.KeyIn.Char { ch: 47u32 }, ui.Mods {}, .SearchFocus)
+    } else {
+        v.key(ui.KeyIn.Tab, ui.Mods {}, .ModSearchFocus)
+        v.key(ui.KeyIn.Enter, ui.Mods {}, .ModListEnter)
     }
 }
 
@@ -340,6 +361,7 @@ priv fn draw_password_modal(s: AppState, mut v: ui.View<Msg>) {
         v.key(ui.KeyIn.Backspace, ui.Mods {}, .PasswordBackspace)
         v.key(ui.KeyIn.Space, ui.Mods {}, .PasswordChar(32u32))
         v.key(ui.KeyIn.Char { ch: 118u32 }, ui.Mods { ctrl: true }, .PasswordPaste)
+        v.key(ui.KeyIn.Char { ch: 97u32 }, ui.Mods { ctrl: true }, .PasswordSelectAll)
         for ch in 33..127u32 {
             v.key(ui.KeyIn.Char { ch }, ui.Mods {}, .PasswordChar(ch))
             v.key(ui.KeyIn.Char { ch }, ui.Mods { shift: true }, .PasswordChar(ch))
@@ -381,7 +403,10 @@ priv fn draw_password_modal(s: AppState, mut v: ui.View<Msg>) {
                         v.text("ph", "Type server password…", st_body(mut v, 13.5, ui.FACE_REGULAR, c_ink3()))
                     } else {
                         let shown = if s.pw_reveal { s.pw_input.clone() } else { masked_bullets(s.pw_input.len()) }
-                        v.text("val", shown, st_mono(mut v, 14.0, c_ink()))
+                        let sel_st = v.style(ui.Style { bg: .Some(if s.pw_selected { c_cyan_dim() } else { ui.Color.clear() }) })
+                        v.row("val_sel", ui.Box { w: .Hug, h: .Hug, style: sel_st }) { mut v =>
+                            v.text("val", shown, st_mono(mut v, 14.0, c_ink()))
+                        }
                     }
                     v.rect("caret", ui.Box { w: .Fixed(2.0), h: .Fixed(18.0), style: v.style(ui.Style { bg: .Some(c_amber()) }) })
                     v.space()
@@ -789,6 +814,11 @@ priv fn draw_play_page(s: AppState, mut v: ui.View<Msg>) {
                 v.canvas_static("backdrop", ui.Size { w: hero_w, h: hero_h }) { mut c =>
                     paint_ark_backdrop(mut c, hero_w, hero_h, accent, 0.76)
                 }
+                // Steam's picture of ARK, darkened so the server's text stays readable.
+                if s.hero is .Some(art) {
+                    v.image("hero_art", ui.Size { w: hero_w, h: hero_h }, art)
+                    v.rect("hero_shade", ui.Box { w: .Fill, h: .Fill, style: v.style(ui.Style { bg: .Some(ui.Color.from_rgb(0x07090Bu32, 0.62)) }) })
+                }
 
                 let hero_pad = if wide {
                     ui.Insets { left: 48.0, top: 64.0, right: 48.0, bottom: 36.0 }
@@ -867,6 +897,7 @@ priv fn draw_play_page(s: AppState, mut v: ui.View<Msg>) {
                             draw_outline_btn(mut v, "btn_launch_ark", "Launch ARK", .LaunchArk)
                             if s.has_remembered_password(sel_i) { draw_outline_btn(mut v, "btn_forget_pw", "Forget password", .ForgetPassword) }
                         }
+                        draw_sync_strip(s, mut v)
 
                     } else {
                         // Clean loading / offline first-run state
@@ -911,7 +942,7 @@ priv fn draw_play_page(s: AppState, mut v: ui.View<Msg>) {
                     let row_sv = s.servers[i]
                     let is_sel = has_servers && sel_i == i
                     let is_fav = s.is_favorite(i)
-                    let is_rec = s.is_recent_server(i)
+                    let played = s.played_label(i)
                     let row_st = v.style(ui.Style {
                         bg: .Some(if is_sel { c_raised() } else { ui.Color.clear() })
                         hover_bg: .Some(c_panel_hover())
@@ -930,8 +961,8 @@ priv fn draw_play_page(s: AppState, mut v: ui.View<Msg>) {
                                 if is_fav {
                                     v.text("fstar", "★", st_body(mut v, 11.0, ui.FACE_BOLD, c_amber()))
                                 }
-                                if is_rec {
-                                    v.text("rtag", "Recent", st_body(mut v, 9.5, ui.FACE_SEMIBOLD, c_cyan()))
+                                if played is .Some(when) {
+                                    v.text("rtag", when, st_body(mut v, 9.5, ui.FACE_SEMIBOLD, c_cyan()))
                                 }
                             }
                             let mode_s = if row_sv.is_pvp { "PvP" } else { "PvE" }
@@ -1125,8 +1156,9 @@ priv fn draw_servers_page(s: AppState, mut v: ui.View<Msg>) {
     let total_matches = matches.len()
     let per_page = s.servers_per_page()
     let max_page = if total_matches == 0u64 { 0u64 } else { (total_matches - 1u64) / per_page }
-    let cur_page = if s.server_page > max_page { max_page } else { s.server_page }
-    let start_pos = cur_page * per_page
+    let last_top = if total_matches > per_page { total_matches - per_page } else { 0u64 }
+    let start_pos = std.num.min<u64>(s.server_top, last_top)
+    let cur_page = (start_pos + per_page - 1u64) / per_page
     let end_pos = if start_pos + per_page < total_matches { start_pos + per_page } else { total_matches }
 
     let a2s_verified_cnt: u64 = 0u64
@@ -1149,6 +1181,7 @@ priv fn draw_servers_page(s: AppState, mut v: ui.View<Msg>) {
             v.key(ui.KeyIn.Enter, ui.Mods {}, .SearchBlur)
             v.key(ui.KeyIn.Backspace, ui.Mods {}, .SearchBackspace)
             v.key(ui.KeyIn.Space, ui.Mods {}, .SearchChar(32u32))
+            v.key(ui.KeyIn.Char { ch: 118u32 }, ui.Mods { ctrl: true }, .SearchPaste)
             for ch in 33..127u32 {
                 v.key(ui.KeyIn.Char { ch }, ui.Mods {}, .SearchChar(ch))
                 v.key(ui.KeyIn.Char { ch }, ui.Mods { shift: true }, .SearchChar(ch))
@@ -1292,8 +1325,8 @@ priv fn draw_servers_page(s: AppState, mut v: ui.View<Msg>) {
                             if sv.runs_openark {
                                 v.text("oa", "OA", st_body(mut v, 10.5, ui.FACE_BOLD, c_amber()))
                             }
-                            if s.is_recent_server(i) {
-                                v.text("rec", "Recent", st_body(mut v, 10.5, ui.FACE_SEMIBOLD, c_cyan()))
+                            if s.played_label(i) is .Some(when) {
+                                v.text("rec", when, st_body(mut v, 10.5, ui.FACE_SEMIBOLD, c_cyan()))
                             }
                         }
                         v.text_box("mp", trunc_label(sv.map, if wide { 18u64 } else { 14u64 }), .Fixed(col_map_w), .Hug, st_body(mut v, if wide { 12.5 } else { 12.0 }, ui.FACE_REGULAR, c_ink2()))
@@ -1304,6 +1337,10 @@ priv fn draw_servers_page(s: AppState, mut v: ui.View<Msg>) {
                         v.text_box("md", if sv.is_pvp { "PvP" } else { "PvE" }, .Fixed(col_mode_w), .Hug, st_body(mut v, if wide { 12.0 } else { 11.5 }, ui.FACE_REGULAR, c_ink2()))
                         v.text_box("ac", server_access_text(sv), .Fixed(col_acc_w), .Hug, st_body(mut v, if wide { 12.0 } else { 11.5 }, ui.FACE_REGULAR, c_ink3()))
                     }
+                    v.on_input(|move e| {
+                        if e.kind is .Down { clicks: n, .. } && n >= 2u32 { return .Send(Msg.JoinRow(i)) }
+                        .Pass
+                    })
                 }
                 if total_matches == 0u64 {
                     v.col("empty", ui.Box { w: .Fill, h: .Hug, gap: 8.0, style: v.style(ui.Style { pad: ui.Insets.all(24.0) }) }) { mut v =>
@@ -1320,6 +1357,11 @@ priv fn draw_servers_page(s: AppState, mut v: ui.View<Msg>) {
                     }
                 }
             }
+
+            v.on_input(|move e| {
+                if e.kind is .Wheel { dy: turn, .. } && turn != 0.0 { return .Send(Msg.ListWheel(turn > 0.0)) }
+                .Pass
+            })
 
             // Pagination footer
             v.row("pager", ui.Box { w: .Fill, h: .Fixed(if wide { 34.0 } else { 28.0 }), gap: 10.0, align: .Center }) { mut v =>

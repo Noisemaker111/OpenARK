@@ -674,6 +674,8 @@ pub fn render_all_pages(out_dir: str, offline: bool) -> u8
 }
 
 priv enum WorkerCmd {
+    SyncStatus { custom_ark_dir: Option<str>, local_app_data: Option<str> }
+    LoadHero { steam_root: str }
     InitialLoad { custom_ark_dir: Option<str>, saved: Vec<SavedServerConfig> }
     RefreshServers { custom_ark_dir: Option<str>, saved: Vec<SavedServerConfig> }
     ProbeSingleServer { target: ServerTarget }
@@ -759,7 +761,7 @@ pub fn run_app(start_page: Page, dry_run_launch: bool) -> u8
     let app_dir = app_data_dir()
     let crashed_last_time = if app_dir is .Some(d) {
         collect_previous_crash(d, APP_VERSION)
-        let _ = arm_crash_capture(d)
+        if arm_crash_capture(d) && !dry_run_launch { start_crash_watch() }
         app_log_note(d, "start ${APP_VERSION}")
         fs_try_read_text("${d}\\app-crash.json").is_some()
     } else {
@@ -808,6 +810,13 @@ pub fn run_app(start_page: Page, dry_run_launch: bool) -> u8
         }
     }
     if app_dir is .Some(d) { state.diag_on = load_diag_state(d).enabled }
+    state.now_ms = unix_now_ms()
+    if find_flag_value(std.os.args(), "--updated-to") is .Some(tag) {
+        let (text, is_error) = updated_notice(tag, "OpenARK ${APP_VERSION}")
+        state.banner_text = text
+        state.banner_is_error = is_error
+        state.status_kind = 10u64
+    }
     if crashed_last_time {
         state.banner_text = if state.diag_on { "OpenARK closed because of a bug last time. The report is sent automatically." } else { "OpenARK closed because of a bug last time. Turn on Send diagnostics in Settings to send the report." }
         state.banner_is_error = true
@@ -986,6 +995,17 @@ pub fn run_app(start_page: Page, dry_run_launch: bool) -> u8
                         }
                         finish_ticket(inbox, tk, INBOX_TAG_ACTION, 11u64)
                     }
+                    .SyncStatus { custom_ark_dir, local_app_data } => {
+                        let tk = reserve_ticket(inbox, ep)
+                        let det = detect_steam_install_with_override(local_app_data, custom_ark_dir)
+                        let _ = ev_sink.try_send(.SyncStatus(read_sync_info(live_fix_env(local_app_data), det.ark_dir)))
+                        finish_ticket(inbox, tk, INBOX_TAG_ACTION, 14u64)
+                    }
+                    .LoadHero { steam_root } => {
+                        let tk = reserve_ticket(inbox, ep)
+                        if load_hero_art(steam_root) is .Some(ev) { let _ = ev_sink.try_send(move ev) }
+                        finish_ticket(inbox, tk, INBOX_TAG_ACTION, 15u64)
+                    }
                     .CheckRelease => {
                         let tk = reserve_ticket(inbox, ep)
                         let rel = fetch_latest_release_meta(local_app_data.clone())
@@ -995,13 +1015,13 @@ pub fn run_app(start_page: Page, dry_run_launch: bool) -> u8
                     .ExecuteLaunch { server, skip_intro, patch_installed, password, ark_dir, dry_run, join_id, started_unix_ms, save, store_path } => {
                         let tk = reserve_ticket(inbox, ep)
                         // Check, install or repair the patch before anything starts.
-                        let ready: Result<str, str> = if dry_run { .Ok("") } else { preflight_join(ark_dir, local_app_data.clone()) }
+                        let ready: Result<LaunchReady, str> = if dry_run { .Ok(LaunchReady { note: "", offline: false }) } else { preflight_join(ark_dir, local_app_data.clone()) }
                         match ready {
                             .Err(err) => {
                                 let _ = ev_sink.try_send(.LaunchFailed { join_id, text: err.clone() })
                                 let _ = ev_sink.try_send(.ActionResult { text: err, is_error: true })
                             }
-                            .Ok(_) => {
+                            .Ok(checked) => {
                                 let asked_id = join_id.clone()
                                 if !dry_run {
                                     if ark_dir is .Some(adir) {
@@ -1013,7 +1033,7 @@ pub fn run_app(start_page: Page, dry_run_launch: bool) -> u8
                                 }
                                 let plan = build_launch_plan(
                                     server,
-                                    LaunchConfig { skip_intro, patch_installed: patch_installed || !dry_run },
+                                    LaunchConfig { skip_intro, patch_installed: patch_installed || !dry_run, offline: checked.offline },
                                     password,
                                     started_unix_ms,
                                     join_id,
@@ -1028,7 +1048,9 @@ pub fn run_app(start_page: Page, dry_run_launch: bool) -> u8
                                             }
                                             .None => true
                                         }
-                                        let text = if saved { msg } else { "Joining, but the password could not be remembered." }
+                                        let text = if !saved { "Joining, but the password could not be remembered." }
+                                            else if checked.note.contains("Restart Steam") { "${msg} ${checked.note}" }
+                                            else { msg }
                                         let _ = ev_sink.try_send(.ActionResult { text, is_error: !saved })
                                     }
                                     .Err(err) => {
@@ -1042,9 +1064,9 @@ pub fn run_app(start_page: Page, dry_run_launch: bool) -> u8
                     }
                     .LaunchArkMenu { ark_dir, skip_intro, dry_run } => {
                         let tk = reserve_ticket(inbox, ep)
-                        let ready: Result<str, str> = if dry_run { .Ok("") } else { preflight_join(.Some(ark_dir.clone()), local_app_data.clone()) }
+                        let ready: Result<LaunchReady, str> = if dry_run { .Ok(LaunchReady { note: "", offline: false }) } else { preflight_join(.Some(ark_dir.clone()), local_app_data.clone()) }
                         let launched: Result<str, str> = match ready {
-                            .Ok(_) => execute_menu_launch(ark_dir, LaunchConfig { skip_intro }, dry_run)
+                            .Ok(checked) => execute_menu_launch(ark_dir, LaunchConfig { skip_intro, offline: checked.offline }, dry_run)
                             .Err(e) => .Err(e)
                         }
                         match launched {
@@ -1308,7 +1330,7 @@ pub fn run_app(start_page: Page, dry_run_launch: bool) -> u8
                     }
                     .InstallPatch { ark_dir, steam_root, local_app_data } => {
                         let tk = reserve_ticket(inbox, ep)
-                        match install_latest_fixes(ark_dir, steam_root, local_app_data) {
+                        match install_latest_fixes(ark_dir, steam_root, local_app_data, win_process_running("ShooterGame.exe")) {
                             .Ok(sum) => {
                                 let det = detect_steam_install_with_override(local_app_data, .Some(ark_dir))
                                 let _ = ev_sink.try_send(.PatchUpdated { text: sum.message, is_error: false, steam: move det })
@@ -1319,7 +1341,7 @@ pub fn run_app(start_page: Page, dry_run_launch: bool) -> u8
                     }
                     .UninstallPatch { ark_dir, steam_root, local_app_data, custom_ark_dir } => {
                         let tk = reserve_ticket(inbox, ep)
-                        match uninstall_openark_patch(ark_dir, steam_root) {
+                        match uninstall_fixes(ark_dir, steam_root, win_process_running("ShooterGame.exe")) {
                             .Ok(sum) => {
                                 let det = detect_steam_install_with_override(local_app_data, custom_ark_dir)
                                 let _ = ev_sink.try_send(.PatchUpdated { text: sum.message, is_error: false, steam: move det })
@@ -1364,12 +1386,14 @@ pub fn run_app(start_page: Page, dry_run_launch: bool) -> u8
         let last_host_log_poll_ns: u64 = 0u64
         let last_update_check_ns = std.sys.Clock.now()
         let relaunch_tried = false
+        let hero_asked = false
         let proc_hold = ProcHold {}
         let trail_memory = TrailMemory {}
         let diag_paths = ""
         let game_checked_ns = 0u64
         loop {
             beat_ms.store(std.sys.Clock.now() / 1000000u64, std.sync.Ordering.Relaxed)
+            state.now_ms = unix_now_ms()
             drained_tickets.clear()
             let _ = std.sync.Shared.with_mutex<ui.inbox.TicketTable, u32>(inbox, |mut t: ui.inbox.TicketTable| {
                 t.drain(mut drained_tickets, 32u32)
@@ -1404,7 +1428,11 @@ pub fn run_app(start_page: Page, dry_run_launch: bool) -> u8
 
             if !state.returning_loaded && state.steam.steam_root.is_some() {
                 state.returning_loaded = true
-                let rows = load_returning_servers(state.steam.ark_dir.clone(), state.steam.steam_root.clone(), state.steam.active_steam_id64)
+                let played: Vec<(str, u64)> = []
+                let rows = load_returning_servers(state.steam.ark_dir.clone(), state.steam.steam_root.clone(), state.steam.active_steam_id64, mut played)
+                for entry in played {
+                    if state.played.lookup(entry.0).is_none() { state.played.insert(entry.0.clone(), entry.1) }
+                }
                 add_returning_servers(mut state, move rows)
                 got_backend = true
             }
@@ -1591,6 +1619,19 @@ pub fn run_app(start_page: Page, dry_run_launch: bool) -> u8
                 let init_dir = state.steam.ark_dir.clone() ?? ""
                 let _ = cmd_sink.try_send(.BrowseArkFolder { initial_dir: init_dir, local_app_data: local_app_data.clone() })
             }
+            if !hero_asked {
+                if state.steam.steam_root is .Some(root) {
+                    hero_asked = true
+                    let _ = cmd_sink.try_send(.LoadHero { steam_root: root.clone() })
+                }
+            }
+            if std.mem.replace(mut state.sync_requested, false) {
+                let _ = cmd_sink.try_send(.SyncFixes { custom_ark_dir: state.config.custom_ark_dir.clone(), local_app_data: local_app_data.clone() })
+                state.sync_wanted = true
+            }
+            if std.mem.replace(mut state.sync_wanted, false) {
+                let _ = cmd_sink.try_send(.SyncStatus { custom_ark_dir: state.config.custom_ark_dir.clone(), local_app_data: local_app_data.clone() })
+            }
             if state.patch_verify_requested {
                 state.patch_verify_requested = false
                 let adir = state.steam.ark_dir.clone() ?? ""
@@ -1647,7 +1688,7 @@ pub fn run_app(start_page: Page, dry_run_launch: bool) -> u8
             // A staged OpenARK.exe takes over at once, unless this app is hosting a server.
             if state.update_staged_tag.is_some() && !relaunch_tried && !dry_run_launch && !state.host_running {
                 relaunch_tried = true
-                match relaunch_self(std.os.args()) {
+                match relaunch_self(relaunch_args(std.os.args(), state.update_staged_tag.clone() ?? "")) {
                     .Ok(_) => break
                     .Err(e) => {
                         state.banner_text = e
@@ -1722,6 +1763,7 @@ pub fn main() -> u8 {
     provide { std.Unsafe } { provide { ui.WindowHost, std.sys.Host, std.tasks.PoolTasks, WinHostSys, WinDpapiSys, WinComSys } {
         win_attach_parent_console()
         let args = std.os.args()
+        if find_flag_value(args, "--crash-watch") is .Some(pid) { return run_crash_watch(pid) }
         if args.len() > 0u64 && args[0u64] == "diagnostics" {
             return run_diagnostics_cli(if args.len() > 1u64 { args[1u64].clone() } else { "status" })
         }

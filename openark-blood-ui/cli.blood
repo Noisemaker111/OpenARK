@@ -610,13 +610,13 @@ pub fn run_join_uri_cli(uri: str, args: Vec<str>, dry_run: bool) -> u8
         }
     }
 
-    let ready: Result<str, str> = if dry_run { .Ok("") } else { preflight_join(det.ark_dir, std.sys.Env.var("LOCALAPPDATA")) }
+    let ready: Result<LaunchReady, str> = if dry_run { .Ok(LaunchReady { note: "", offline: false }) } else { preflight_join(det.ark_dir, std.sys.Env.var("LOCALAPPDATA")) }
     let exec_res: Result<str, str> = match ready {
         .Err(e) => .Err(e)
-        .Ok(_) => {
+        .Ok(checked) => {
             if !dry_run {
                 // The check above just made sure the patch is in place.
-                plan = build_launch_plan(sv, LaunchConfig { skip_intro: cfg.toggles[7u64], patch_installed: true, from_cli: true }, retry_pw, now_ms, "cli-join-${now_ms}")
+                plan = build_launch_plan(sv, LaunchConfig { skip_intro: cfg.toggles[7u64], patch_installed: true, from_cli: true, offline: checked.offline }, retry_pw, now_ms, "cli-join-${now_ms}")
             }
             execute_launch_plan(plan, det.ark_dir, dry_run)
         }
@@ -690,12 +690,12 @@ pub fn run_fixes_cli(args: Vec<str>) -> u8
         }
     }
     let outcome: Result<str, str> = if has_flag(args, "--install-fixes") {
-        match install_latest_fixes(ark_dir, steam_root, local_app_data) {
+        match install_latest_fixes(ark_dir, steam_root, local_app_data, win_process_running("ShooterGame.exe")) {
             .Ok(sum) => .Ok(sum.message)
             .Err(e) => .Err(e)
         }
     } else if has_flag(args, "--uninstall-fixes") {
-        match uninstall_openark_patch(ark_dir, steam_root) {
+        match uninstall_fixes(ark_dir, steam_root, win_process_running("ShooterGame.exe")) {
             .Ok(sum) => .Ok(sum.message)
             .Err(e) => .Err(e)
         }
@@ -734,7 +734,7 @@ pub fn find_unknown_command(args: Vec<str>) -> Option<str> {
     let i: u64 = 0u64
     while i < args.len() {
         let a = args[i]
-        if a == "--page" || a == "--steam-root" || a == "--game-dir" || a == "--stream-dir" || a == "--payload-dir" || a == "--tiny-dir" {
+        if a == "--page" || a == "--steam-root" || a == "--game-dir" || a == "--stream-dir" || a == "--payload-dir" || a == "--tiny-dir" || a == "--updated-to" {
             i += 2u64
             continue
         }

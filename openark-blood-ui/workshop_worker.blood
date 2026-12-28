@@ -167,6 +167,10 @@ pub fn apply_app_event(mut s: AppState, mut sh: ui.Window, move ev: BackendEvent
             let image_id = sh.upload_image(rgba.view_of(), w, h)
             if !image_id.is_none() { s.workshop.thumbs.insert(id, image_id) }
         }
+        .HeroArt { rgba, w, h } => {
+            let image_id = sh.upload_image(rgba.view_of(), w, h)
+            if !image_id.is_none() { s.hero = .Some(image_id) }
+        }
         other => apply_backend_event(mut s, move other)
     }
 }

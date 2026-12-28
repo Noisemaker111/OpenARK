@@ -64,6 +64,9 @@ pub enum BackendEvent {
     ModInstall(ModInstallEvent)
     /// Steam's facts for items on this PC.
     WorkshopKnown(Vec<WorkshopMod>)
+    SyncStatus(SyncInfo)
+    /// Steam's library picture of ARK, decoded.
+    HeroArt { rgba: Vec<u8>, w: u64, h: u64 }
     /// A decoded preview, ready to upload.
     WorkshopThumb { id: u64, rgba: Vec<u8>, w: u64, h: u64 }
 }
