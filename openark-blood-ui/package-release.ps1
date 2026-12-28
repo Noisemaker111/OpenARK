@@ -46,6 +46,21 @@ function Assert-ZeroPersonalLeaks {
     }
 }
 
+# A desktop app, not a console program: double-clicking OpenARK.exe must not open a terminal window.
+# Blood's manifest refuses linker flags, so set the PE subsystem (2 = Windows GUI) on the linked exe.
+function Set-GuiSubsystem {
+    param([string]$Path)
+    $bytes = [System.IO.File]::ReadAllBytes($Path)
+    $pe = [System.BitConverter]::ToInt32($bytes, 0x3C)
+    # "PE\0\0" (4) + COFF header (20) + offset of Subsystem in the optional header (68).
+    $at = $pe + 92
+    if ([System.BitConverter]::ToUInt32($bytes, $pe) -ne 0x4550 -or $bytes[$at] -notin 2, 3) {
+        throw "Not a Windows executable: $Path"
+    }
+    $bytes[$at] = 2
+    [System.IO.File]::WriteAllBytes($Path, $bytes)
+}
+
 if (-not $SourceDir) { $SourceDir = $PSScriptRoot }
 $SourceDir = (Resolve-Path $SourceDir).Path
 if ($Bundle) { $Bundle = (Resolve-Path $Bundle).Path }
@@ -178,6 +193,7 @@ try {
     if ($LASTEXITCODE -ne 0 -or -not (Test-Path $builtExe)) {
         throw "blood build --release failed (exit=$LASTEXITCODE)"
     }
+    Set-GuiSubsystem -Path $builtExe
 
     # Verify --version, --help, --dry-run-launch, and --dry-run-host CLI gates
     $gotVersion = (& $builtExe --version | Out-String).Trim()

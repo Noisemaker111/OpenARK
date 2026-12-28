@@ -750,7 +750,7 @@ priv fn finish_ticket(
 
 /// Interactive desktop GUI with non-blocking `PoolTasks` + `ui.inbox` background worker.
 pub fn run_app(start_page: Page, dry_run_launch: bool) -> u8
-    needs { ui.WindowHost, std.tasks.Tasks, std.sys.Net, std.sys.Dns, std.sys.Poll, std.sys.Clock, std.sys.Fs, std.sys.Env, std.sys.Stdio, WinHostSys, WinDpapiSys }
+    needs { ui.WindowHost, std.tasks.Tasks, std.sys.Net, std.sys.Dns, std.sys.Poll, std.sys.Clock, std.sys.Fs, std.sys.Env, std.sys.Stdio, WinHostSys, WinDpapiSys, WinComSys }
 {
     cleanup_stale_old_exe()
 
@@ -1590,7 +1590,9 @@ pub fn run_app(start_page: Page, dry_run_launch: bool) -> u8
 }
 
 pub fn main() -> u8 {
-    provide { ui.WindowHost, std.sys.Host, std.tasks.PoolTasks, WinHostSys, WinDpapiSys } {
+    // `std.Unsafe` is what wiring the folder picker's COM calls (`WinComSys`) takes.
+    provide { std.Unsafe } { provide { ui.WindowHost, std.sys.Host, std.tasks.PoolTasks, WinHostSys, WinDpapiSys, WinComSys } {
+        win_attach_parent_console()
         let args = std.os.args()
         if has_flag(args, "--version") || has_flag(args, "-V") { return run_version_cli() }
         if has_flag(args, "--help") || has_flag(args, "-h") { return run_help_cli() }
@@ -1633,5 +1635,5 @@ pub fn main() -> u8 {
         }
         let start_page = parse_start_page(args)
         run_app(start_page, has_flag(args, "--dry-run"))
-    }
+    } }
 }

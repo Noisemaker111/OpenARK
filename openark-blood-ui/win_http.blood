@@ -1,0 +1,313 @@
+namespace openark_ui
+
+// HTTPS requests and streaming downloads over `winhttp.dll` (Schannel TLS and the OS cert store).
+// Plain `http://` is allowed to `127.0.0.1` only.
+
+/// `URL_COMPONENTS`. A `NULL` pointer with a non-zero length makes `WinHttpCrackUrl` point into the
+/// URL it was given.
+@repr(C)
+pub struct WinUrlParts {
+    pub size: u32 = 104u32
+    pub scheme_ptr: u64 = 0u64
+    pub scheme_len: u32 = 0u32
+    pub scheme: i32 = 0i32
+    pub host_ptr: u64 = 0u64
+    pub host_len: u32 = 1u32
+    pub port: u16 = 0u16
+    pub user_ptr: u64 = 0u64
+    pub user_len: u32 = 0u32
+    pub password_ptr: u64 = 0u64
+    pub password_len: u32 = 0u32
+    pub path_ptr: u64 = 0u64
+    pub path_len: u32 = 1u32
+    pub extra_ptr: u64 = 0u64
+    pub extra_len: u32 = 0u32
+}
+
+priv struct WinUrl {
+    host: Vec<u16>
+    path: Vec<u16>
+    port: u16
+    secure: bool
+}
+
+priv const WIN_AGENT: str = "OpenARK-launcher/0.4"
+
+priv fn win_wide_range(wide: [u16], start: u64, len: u64) -> Vec<u16> {
+    let out: Vec<u16> = Vec.with_capacity(len + 1u64)
+    for i in start..(start + len) {
+        out.push(wide[i])
+    }
+    out.push(0u16)
+    out
+}
+
+/// `-3` when the URL does not parse, `-4` when its scheme and host are not allowed.
+priv fn win_parse_url(url: [u8]) -> Result<WinUrl, i32> needs { WinHostSys } {
+    let wide = win_wide(url)
+    let base = win_native_wide(wide.view_of())
+    if base == 0u64 {
+        return .Err(-2i32)
+    }
+    let parts = WinUrlParts {}
+    let ok = WinHostSys.http_crack_url(base, 0u32, 0u32, mut parts)
+    win_free(base)
+    if ok == 0i32 || parts.host_len.to_u64() >= 256u64 || parts.path_len.to_u64() >= 2048u64 {
+        return .Err(-3i32)
+    }
+    let host_at = if parts.host_len == 0u32 { 0u64 } else { (parts.host_ptr - base) / 2u64 }
+    let host = win_wide_range(wide.view_of(), host_at, parts.host_len.to_u64())
+    let path = if parts.path_len == 0u32 {
+        win_wide_str("/")
+    } else {
+        win_wide_range(wide.view_of(), (parts.path_ptr - base) / 2u64, parts.path_len.to_u64())
+    }
+    let secure = parts.scheme == 2i32
+    let loopback_name = win_wide_str("127.0.0.1")
+    let loopback = parts.scheme == 1i32 && WinHostSys.wide_compare_nocase(host.view_of(), loopback_name.view_of()) == 0i32
+    if !secure && !loopback {
+        return .Err(-4i32)
+    }
+    .Ok(WinUrl { host, path, port: parts.port, secure })
+}
+
+priv fn win_new_session() -> u64 needs { WinHostSys } {
+    let agent = win_wide_str(WIN_AGENT)
+    WinHostSys.http_open(agent.view_of(), 4u32, 0u64, 0u64, 0u32)
+}
+
+/// Kept for the life of the process so keep-alive connections are reused across requests.
+priv fn win_shared_session() -> u64 needs { WinHostSys } {
+    let state = win_state_lock()
+    let session = win_state_get(state, WIN_SLOT_HTTP_SESSION)
+    let used = if session == 0u64 { win_new_session() } else { session }
+    if session == 0u64 {
+        win_state_set(state, WIN_SLOT_HTTP_SESSION, used)
+    }
+    win_state_unlock(state)
+    used
+}
+
+priv fn win_open_request(connection: u64, verb: [u8], url: WinUrl) -> u64 needs { WinHostSys } {
+    let wide_verb = win_wide(verb)
+    let flags: u32 = if url.secure { 0x0080_0000u32 } else { 0u32 }
+    WinHostSys.http_open_request(connection, wide_verb.view_of(), url.path.view_of(), 0u64, 0u64, 0u64, flags)
+}
+
+/// Sends, receives the response head and returns its status, or the step that failed.
+priv fn win_send(request: u64, headers: [u8], body: [u8]) -> Result<u32, i32> needs { WinHostSys } {
+    if headers.len() > 0u64 {
+        let wide = win_wide(headers)
+        // ADD | REPLACE
+        let _ = WinHostSys.http_add_headers(request, wide.view_of(), 0xFFFF_FFFFu32, 0xA000_0000u32)
+    }
+    let n = body.len().to_u32()
+    if WinHostSys.http_send(request, 0u64, 0u32, body, n, n, 0u64) == 0i32 {
+        return .Err(-8i32)
+    }
+    if WinHostSys.http_receive(request, 0u64) == 0i32 {
+        return .Err(-9i32)
+    }
+    let raw = std.bytes.Bytes.zeroed(4u64)
+    let size = WinU32 { value: 4u32 }
+    // STATUS_CODE | FLAG_NUMBER
+    if WinHostSys.http_query_headers(request, 0x2000_0013u32, 0u64, mut raw.slice_mut(0u64, 4u64), mut size, 0u64) == 0i32 {
+        return .Err(-10i32)
+    }
+    let b = raw.view_of()
+    .Ok(b[0u64].to_u32() | (b[1u64].to_u32() << 8u32) | (b[2u64].to_u32() << 16u32) | (b[3u64].to_u32() << 24u32))
+}
+
+priv fn win_content_length(request: u64) -> u64 needs { WinHostSys } {
+    let raw = std.bytes.Bytes.zeroed(128u64)
+    let size = WinU32 { value: 126u32 }
+    if WinHostSys.http_query_headers(request, 5u32, 0u64, mut raw.slice_mut(0u64, 128u64), mut size, 0u64) == 0i32 {
+        return 0u64
+    }
+    let bytes = raw.view_of()
+    let total: u64 = 0u64
+    for i in 0u64..63u64 {
+        let digit = bytes[i * 2u64]
+        if digit < '0' || digit > '9' || total > 1_000_000_000_000_000u64 {
+            break
+        }
+        total = total * 10u64 + (digit - '0').to_u64()
+    }
+    total
+}
+
+/// Reads the body into `out`, stopping when it is full.
+priv fn win_read_body(request: u64, mut out: [u8], mut out_len: u64) -> i32 needs { WinHostSys } {
+    let cap = out.len()
+    let total: u64 = 0u64
+    while total < cap {
+        let available = WinU32 {}
+        if WinHostSys.http_available(request, mut available) == 0i32 {
+            return -11i32
+        }
+        if available.value == 0u32 {
+            break
+        }
+        let room = cap - total
+        let want = if available.value.to_u64() > room { room } else { available.value.to_u64() }
+        let got = WinU32 {}
+        if WinHostSys.http_read(request, mut out[total..total + want], want.to_u32(), mut got) == 0i32 {
+            return -12i32
+        }
+        if got.value == 0u32 {
+            break
+        }
+        total += got.value.to_u64()
+    }
+    out_len = total
+    0i32
+}
+
+/// `0` when an HTTP exchange completed (`out_status` holds the status), else a negative step code.
+pub fn win_https_exchange(
+    method: [u8],
+    url: [u8],
+    headers: [u8],
+    body: [u8],
+    timeout_ms: u32,
+    mut out: [u8],
+    mut out_len: u64,
+    mut out_status: u32,
+) -> i32 needs { WinHostSys } {
+    out_len = 0u64
+    out_status = 0u32
+    if url.len() == 0u64 || method.len() == 0u64 {
+        return -1i32
+    }
+    let target = match win_parse_url(url) {
+        .Ok(parsed) => parsed,
+        .Err(code) => return code,
+    }
+    let session = win_shared_session()
+    if session == 0u64 {
+        return -5i32
+    }
+    let connection = WinHostSys.http_connect(session, target.host.view_of(), target.port, 0u32)
+    if connection == 0u64 {
+        return -6i32
+    }
+    defer { let _ = WinHostSys.http_close(connection) }
+    let request = win_open_request(connection, method, target)
+    if request == 0u64 {
+        return -7i32
+    }
+    defer { let _ = WinHostSys.http_close(request) }
+    let t = if timeout_ms == 0u32 { 5000i32 } else { timeout_ms.to_i32() }
+    let _ = WinHostSys.http_set_timeouts(request, t, t, t, t)
+    match win_send(request, headers, body) {
+        .Ok(status) => {
+            out_status = status
+        }
+        .Err(code) => return code,
+    }
+    win_read_body(request, mut out, mut out_len)
+}
+
+/// Streams a 200 response to `dest_path` in 64 KiB chunks, never past `max_bytes`, flushed before
+/// close; a failed transfer leaves no file. Other statuses complete without writing.
+pub fn win_download_stream(
+    url: [u8],
+    headers: [u8],
+    dest_path: [u8],
+    timeout_ms: u32,
+    max_bytes: u64,
+    mut out_bytes: u64,
+    mut out_total: u64,
+    mut out_status: u32,
+) -> i32 needs { WinHostSys } {
+    out_bytes = 0u64
+    out_total = 0u64
+    out_status = 0u32
+    if url.len() == 0u64 || dest_path.len() == 0u64 {
+        return -1i32
+    }
+    let target = match win_parse_url(url) {
+        .Ok(parsed) => parsed,
+        .Err(code) => return code,
+    }
+    let session = win_new_session()
+    if session == 0u64 {
+        return -5i32
+    }
+    defer { let _ = WinHostSys.http_close(session) }
+    let t = if timeout_ms == 0u32 { 30000i32 } else { timeout_ms.to_i32() }
+    let _ = WinHostSys.http_set_timeouts(session, t, t, t, t)
+    let connection = WinHostSys.http_connect(session, target.host.view_of(), target.port, 0u32)
+    if connection == 0u64 {
+        return -6i32
+    }
+    defer { let _ = WinHostSys.http_close(connection) }
+    let get = std.bytes.of_str("GET")
+    let request = win_open_request(connection, get.view_of(), target)
+    if request == 0u64 {
+        return -7i32
+    }
+    defer { let _ = WinHostSys.http_close(request) }
+    let none = std.bytes.Bytes.new()
+    match win_send(request, headers, none.view_of()) {
+        .Ok(status) => {
+            out_status = status
+        }
+        .Err(code) => return code,
+    }
+    out_total = win_content_length(request)
+    if out_status != 200u32 {
+        return 0i32
+    }
+    let cap = if max_bytes == 0u64 { 67_108_864u64 } else { max_bytes }
+    if out_total > cap {
+        return -13i32
+    }
+    let dest = win_wide(dest_path)
+    // GENERIC_WRITE, CREATE_ALWAYS, FILE_ATTRIBUTE_NORMAL
+    let file = WinHostSys.create_file(dest.view_of(), 0x4000_0000u32, 0u32, .None, 2u32, 0x80u32, 0u64)
+    if file == WIN_INVALID_HANDLE {
+        return -14i32
+    }
+    let written: u64 = 0u64
+    let rc = win_copy_body(request, file, cap, mut written)
+    if rc == 0i32 {
+        let _ = WinHostSys.flush_file(file)
+    }
+    let _ = WinHostSys.close_handle(file)
+    if rc != 0i32 {
+        let _ = WinHostSys.delete_file(dest.view_of())
+        return rc
+    }
+    out_bytes = written
+    0i32
+}
+
+priv fn win_copy_body(request: u64, file: u64, cap: u64, mut total: u64) -> i32 needs { WinHostSys } {
+    let chunk = std.bytes.Bytes.zeroed(65536u64)
+    loop {
+        let available = WinU32 {}
+        if WinHostSys.http_available(request, mut available) == 0i32 {
+            return -11i32
+        }
+        if available.value == 0u32 {
+            return 0i32
+        }
+        let want = if available.value > 65536u32 { 65536u32 } else { available.value }
+        let got = WinU32 {}
+        if WinHostSys.http_read(request, mut chunk.slice_mut(0u64, want.to_u64()), want, mut got) == 0i32 {
+            return -12i32
+        }
+        if got.value == 0u32 {
+            return 0i32
+        }
+        if total + got.value.to_u64() > cap {
+            return -13i32
+        }
+        let done = WinU32 {}
+        if WinHostSys.write_file(file, chunk.view_of()[0u64..got.value.to_u64()], got.value, mut done, 0u64) == 0i32 || done.value != got.value {
+            return -16i32
+        }
+        total += done.value.to_u64()
+    }
+}
