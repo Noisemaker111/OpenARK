@@ -102,6 +102,7 @@ class Ask:
         self.active = False
         self.defaults = {}
         self.places = {}
+        self.scratch_states = {}
         self.samples = Samples(skeleton)
         self.payloads = None
         self.shaders = None
@@ -433,6 +434,15 @@ class Ask:
         return first
 
     def scratch(self, byte):
+        # A CPU context holds registers only. Never restore the heap, image,
+        # hooks or arguments from a different question or a different emulator.
+        if byte not in self.scratch_states:
+            self.scratch_states[byte] = self.scratch_image(byte)
+        registers, stack = self.scratch_states[byte]
+        self.a.uc.context_restore(registers)
+        self.a.uc.mem_write(image.STACK + image.STACK_SIZE - 0x20000, stack)
+
+    def scratch_image(self, byte):
         # Set only before entering from the top level. The x64 call path then
         # writes all live arguments, the return address and the stack pointer.
         uc, x = self.a.uc, image.X
@@ -443,7 +453,11 @@ class Ask:
             uc.reg_write(reg, byte * 0x0101010101010101)
         for reg in XMM:
             uc.reg_write(reg, byte * 0x01010101010101010101010101010101)
-        uc.mem_write(image.STACK + image.STACK_SIZE - 0x20000, bytes([byte]) * 0x10400)
+        # Vary the arithmetic flags as well, keeping the ABI direction flag clear.
+        arithmetic = 0x8d5  # OF, SF, ZF, AF, PF, CF
+        flags = uc.reg_read(x.UC_X86_REG_EFLAGS) & ~arithmetic
+        uc.reg_write(x.UC_X86_REG_EFLAGS, flags | (arithmetic if byte else 0))
+        return uc.context_save(), bytes([byte]) * 0x10400
 
     def container_fields(self, targets, accesses):
         """Read named array payloads before rollback releases their storage."""
