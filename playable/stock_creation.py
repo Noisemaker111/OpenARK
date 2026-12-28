@@ -52,10 +52,8 @@ def read_request(a, row):
     return config
 
 
-def validate(world, rows):
-    """Use each transmitted configuration, including its region, as input to the game mode."""
+def creation_rules(world):
     a = world.ark
-    kind = 'FPrimalPlayerCharacterConfigStruct'
     # The small world permits selection. The map's start actors determine available regions.
     a.set(world.state, 'AShooterGameState', 'bAllowSpawnPointSelection', 1)
     # The shared world routes RandInt to an explicit list of rolls. Character validation
@@ -69,6 +67,13 @@ def validate(world, rows):
     a.handlers['MSVCR120!_time64'] = timestamp
     rva, original = a.first_bytes['UVictoryCore::RandInt']
     a.uc.mem_write(BASE + rva, original[:5])
+
+
+def validate(world, rows):
+    """Use each transmitted configuration, including its region, as input to the game mode."""
+    a = world.ark
+    kind = 'FPrimalPlayerCharacterConfigStruct'
+    creation_rules(world)
     results = {}
     for region, events in rows.items():
         requests = [r for r in events if r[0] == 'request']
