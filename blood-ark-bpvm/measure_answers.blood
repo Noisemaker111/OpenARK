@@ -8,7 +8,7 @@ fn has_measure_answer(lower: str) -> bool {
         | "getunscaledcapsuleradius" | "getunscaledcapsulehalfheight" | "k2_getrootcomponent" | "setboxextent" | "setsphereradius" | "getlastmovementdesiredrotation"
         | "gethorizontaldotproductto" | "getdotproductto" | "bpgetapproachradius" | "ischaracterhardattached" | "clearcarriedcharacter"
         | "serverrequestattack" | "tamedprocessorder" | "bp_getmaxspeedmodifier" | "getcustomitemdata" | "gettaggedstring" | "updateworldindicators"
-        | "getcurrentammotype" | "getboneindex" | "doessocketexist" | "cancarrycharacter"
+        | "getcurrentammotype" | "getboneindex" | "doessocketexist"
         | "isimprintplayer" | "isgameinputallowed" | "getscaledsphereradius" | "getmissiontag" | "getmaxinventoryitems" | "getallowedpaintingcolorregion"
         | "getnumavailablepassengerseats" | "gettargetinglocation" | "getdinoids" | "isdeadordying"
         | "getplayerviewpoint" | "getactoreyesviewpoint" | "getpawnviewlocation" | "getcharacterviewlocationanddirection"
@@ -286,8 +286,6 @@ fn ArkNativeHost.measure_answer(mut host: ArkNativeHost, id: ObjectId, lower: st
             let shape = if host.is_a(id, "StaticMeshComponent") { "StaticMesh" } else { "SkeletalMesh" }
             if host.held(id, shape).as_object().is_none() && (host.lists_nobody || !host.is_a(id, "PrimitiveComponent")) { .Some(.Bool(false)) } else { return .None }
         }
-        // @derived ShooterGameServer.pdb APrimalDinoCharacter::CanCarryCharacter CarriedCharacter
-        "cancarrycharacter" => if host.held(id, "CarriedCharacter").as_object().is_some() || first.as_object().is_none() { .Some(.Bool(false)) } else { return .None }
         "getplayerviewpoint" | "getactoreyesviewpoint" => {
             let (at, turned) = if host.is_a(id, "Controller") { host.looks_from(id) } else { host.eyes_of(id) }
             if args.len() > 0u64 { args[0] = .Vector(at) }

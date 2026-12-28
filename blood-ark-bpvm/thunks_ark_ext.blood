@@ -32,7 +32,7 @@ pub fn has_ark_ext_thunk(lower_name: str) -> bool {
         | "setcontaineractive" | "iscontaineractive"
         | "getnumstructuresinrangestructuretypeflag" | "isplacingactive"
         // PrimalItem & AI
-        | "getitemcoloridfromdyeitemid" | "overrideitemrating"
+        | "overrideitemrating"
         | "getattachedcomponent" | "clearaggroentries" | "getaggrodesirability"
         | "countoverlappingdinocharactersofteamandclass" | "getbasedondino" | "ismissiondino" | "getaggroentriescount"
         // KismetMathLibrary
@@ -555,9 +555,7 @@ priv fn call_ark_ext_world_thunk(
         // --- APrimalStructurePlacer::IsPlacingActive() -> bool ---
         "isplacingactive" => .Some(.Bool(false))
 
-        // --- UPrimalItem::GetItemColorIDFromDyeItemID(int MasterItemListIndex) -> int ---
         // @derived ShooterGameServer.pdb UPrimalItem::GetItemColorIDFromDyeItemID (0x7f2d30)
-        "getitemcoloridfromdyeitemid" => .Some(.Int(0i32))
 
         // --- UPrimalItem::OverrideItemRating(float rating) ---
         // @derived ShooterGameServer.pdb UPrimalItem::OverrideItemRating (0x7f6f20)

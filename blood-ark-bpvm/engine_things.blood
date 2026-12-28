@@ -13,7 +13,7 @@ fn has_thing_answer(lower: str) -> bool {
         | "setpainvolumeenabled" | "stopactorsound" | "drawdebugarrow" | "setcameramode" | "getcomponentsbyclass" | "getblackboard"
         | "getobjectname" | "getdisplayname" | "doattack" | "setflight" | "istargetwithintether" | "getnummaterials" | "bpiswithinanystructurepreventionvolume"
         | "allowtribegrouppermission" | "setphasestarteddelegate" | "setphaseendeddelegate" | "getmovestatus" => true
-        _ => has_path_answer(lower) || has_deed_answer(lower) || has_measure_answer(lower) || has_world_answer(lower) || has_body_answer(lower) || has_mission_answer(lower)
+        _ => has_path_answer(lower) || has_carry_answer(lower) || has_deed_answer(lower) || has_measure_answer(lower) || has_world_answer(lower) || has_body_answer(lower) || has_mission_answer(lower)
     }
 }
 
@@ -207,6 +207,10 @@ fn call_thing_answer(mut host: ArkNativeHost, target: Option<ObjectId>, lower: s
             let .Some(id) = target else { return .None }
             if has_path_answer(lower) {
                 let said = host.path_answer(id, lower, mut args)
+                if said is .Some(v) { return .Some(v) }
+            }
+            if has_carry_answer(lower) {
+                let said = host.carry_answer(id, lower, mut args)
                 if said is .Some(v) { return .Some(v) }
             }
             if has_deed_answer(lower) {

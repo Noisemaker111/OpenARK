@@ -324,6 +324,9 @@ pub fn call_actor_thunk(
         }
         "getowner" => {
             let owner: Option<ObjectId> = match target { .Some(id) => host.get_owner(id), .None => .None }
+            // A part's owner is the actor it is on, however deep it hangs.
+            // @derived ShooterGameServer.pdb UActorComponent::GetOwner
+            while owner is .Some(o) && host.is_a(o, "ActorComponent") { owner = host.get_owner(o) }
             .Some(.Object(owner))
         }
         "setowner" => {
