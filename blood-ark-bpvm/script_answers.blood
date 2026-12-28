@@ -385,6 +385,14 @@ fn AskedClass.load_files(mut k: AskedClass, chain: Vec<str>) needs { std.sys.Fs 
     }
 }
 
+fn AskedClass.load_animation(mut k: AskedClass, content: str, path: str, id: ObjectId) needs { std.sys.Fs } {
+    let package = path.split(".")[0u64].clone()
+    if package.len() < 6u64 { return }
+    let raw = std.sys.Fs.read("$content/${package[6u64..package.len()]}.uasset") catch { std.sys.IoError { .. } => { k.loaded = "no file $package"; return } }
+    let lasts = animation_length(raw.view_of(), short_object_name(path)) catch { LoaderError { detail } => { k.loaded = "reading $package: $detail"; return } }
+    if lasts is .Some(t) { let _ = k.host.memory.try_set_property(id, "SequenceLength", .Float(t)) }
+}
+
 /// A host with nothing of the last run in it but the classes.
 fn AskedClass.fresh(mut k: AskedClass) {
     let old = std.mem.replace(mut k.host, ArkNativeHost.new())
@@ -646,6 +654,11 @@ pub fn compare_scripts(content: str, questions: str) -> Vec<str> needs { std.sys
                 if !dirty { k.fresh(); dirty = true }
                 k.load_files(c[3].split("|"))
                 k.object(c[1], c[2])
+            }
+            // An animation it speaks of: how long it lasts is read from its own file.
+            "animation" => {
+                let of = k.cast.value(mut k.host, .Thing("asset ${c[1]}"))
+                if of is .Object(.Some(id)) { k.load_animation(content, c[1], id); dirty = true }
             }
             // Classes a script makes something of.
             "makes" => k.load_files(c[1].split("|"))
