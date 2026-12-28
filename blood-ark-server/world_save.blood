@@ -468,8 +468,11 @@ fn upsert_item_save_object(
     }
     if held is .Some(oi) {
         if oi < save.objects.len() {
-            // A recipe never changes.
-            if it.is_engram { return oi.to_i32() }
+            // A recipe changes nothing but its place on the hotbar.
+            if it.is_engram {
+                ws_set_i32(mut save, mut idx, oi, "SlotIndex", 0i32, it.slot_index)
+                return oi.to_i32()
+            }
             if it.kind <= MAX_ITEM_KIND { ws_set_u16(mut save, mut idx, oi, "ItemKind", 0i32, it.kind) }
             ws_set_u32(mut save, mut idx, oi, "ItemQuantity", 0i32, it.quantity)
             ws_set_i32(mut save, mut idx, oi, "SlotIndex", 0i32, it.slot_index)
@@ -1327,4 +1330,17 @@ priv fn renumbered(moved: Vec<(u32, u32)>, pod: u32) -> u32 {
         if moved[k].0 == pod { return moved[k].1 }
     }
     0u32
+}
+
+test "a recipe moved off the hotbar is off it after a restart" {
+    let save = create_empty_ark_save("TheIsland")
+    let inv = ActorInventory.new(6u64, NetworkGuid.invalid(), 100.0f32)
+    let _ = inv.ensure_engram_item(ITEM_STONE_PICK)
+    inv.items[0].slot_index = 9i32
+    let idx = SavePatchIndex.from_save(save)
+    let at = upsert_item_save_object(mut save, mut idx, 7i32, inv.items[0]).to_u32().to_u64()
+    inv.items[0].slot_index = -1i32
+    let again = upsert_item_save_object(mut save, mut idx, 7i32, inv.items[0]).to_u32().to_u64()
+    assert at == again
+    assert ws_read_i64(save, save.objects[at], "SlotIndex", 0i32) == .Some(-1i64)
 }
