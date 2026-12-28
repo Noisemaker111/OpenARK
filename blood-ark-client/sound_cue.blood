@@ -754,7 +754,8 @@ priv fn PlayingSound.start_again(mut p: PlayingSound, cue: SoundCue, node: u64, 
         let kid = cue.nodes[node].kids[k]
         if kid < 0i64 { continue }
         let under = sound_place(place, kid.to_u64(), k)
-        if p.memos.lookup(under) is .Some(m) {
+        if p.memos.lookup(under) is .Some(was) {
+            let m = was
             m.fresh = true
             p.memos.insert(under, m)
         }
