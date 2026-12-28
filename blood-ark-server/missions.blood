@@ -1,0 +1,163 @@
+/// Missions: what each pays whoever finishes it, by its own class.
+namespace blood_ark_server
+
+/// How far outside a mission's levels its experience keeps falling, and what is then left of it.
+/// @derived ShooterGameServer.pdb AMissionType::CalculateMissionExperienceForPlayer (0x003820d0)
+priv const LEVELS_BEYOND: i32 = 10i32
+priv const LEFT_BELOW: f32 = 0.15f32
+priv const LEFT_ABOVE: f32 = 0.5f32
+
+/// What a mission pays, as its class cooks it.
+/// @derived ShooterGameServer.pdb AMissionType HexagonsOnCompletion, RewardXPRatio, TargetPlayerLevel, CustomItemSets, RewardLootTable
+pub struct MissionPay {
+    pub hexagons: i32
+    pub gives_experience: bool
+    pub experience_share: f32
+    pub target_level: i32
+    pub min_level: i32
+    pub max_level: i32
+    pub gives_loot: bool
+    pub loot: LootRules
+    /// Everyone gets the same loot, rolled once.
+    pub same_for_all: bool
+    pub gives_table: bool
+    pub table_rolls: i32
+    pub table: Vec<TableRow>
+    /// Its script pays instead. No mission of ARK's own has one.
+    pub script_pays: bool
+}
+
+/// One row of a loot table: the items it may be, how many and how good.
+/// @derived ShooterGameServer.pdb FLootTableEntry
+pub struct TableRow {
+    pub weight: f32
+    pub items: Vec<str>
+    pub min_quantity: i32
+    pub max_quantity: i32
+    pub quantity_curve: str
+    pub quality: (f32, f32)
+    pub quality_curve: str
+}
+
+/// What one survivor gets.
+pub struct MissionReward {
+    pub hexagons: i32
+    pub experience: f32
+    pub loot: Vec<LootPick>
+}
+
+/// How far along `x` an easing curve is, both from 0 to 1.
+/// @derived ShooterGameServer.pdb UVictoryCore::SimpleCurveEval (0x0127cf70), SimpleCurveInterpClamped
+fn eased(curve: str, x: f32) -> f32 {
+    let far = std.f32.clamp(1.0f32 - x, 0.0f32, 0.9999999f32)
+    let turned = far * 3.1415927f32 / 2.0f32
+    let cut = curve.rfind("_") catch { NotFound => return 1.0f32 - far }
+    let half = if curve.ends_with("_5") { 0.5f32 } else { 0.0f32 }
+    let power = (curve.byte(cut - 1u64) - '0').to_u32().to_f32() + half
+    if curve.starts_with("PowMinCos") { return std.f32.pow(std.f32.min(std.f32.cos(turned), 1.0f32 - far), power) }
+    if curve.starts_with("PowMax") { return 1.0f32 - std.f32.pow(std.f32.max(far * 2.0f32 - 1.0f32, 0.0f32), power) }
+    if curve.starts_with("PowCos") { return std.f32.pow(std.f32.cos(turned), power) }
+    if curve.starts_with("PowSin") { return 1.0f32 - std.f32.pow(std.f32.sin(turned), power) }
+    1.0f32 - std.f32.pow(far, power)
+}
+
+/// The part of a mission's experience a survivor of `level` gets.
+/// @derived ShooterGameServer.pdb AMissionType::CalculateMissionExperienceForPlayer (0x003820d0) ESimpleCurve PowSin3_0
+priv fn MissionPay.part_at(m: MissionPay, level: i32) -> f32 {
+    let beyond = LEVELS_BEYOND.to_f32()
+    if level < m.min_level {
+        let along = std.f32.clamp((level - (m.min_level - LEVELS_BEYOND)).to_f32() / beyond, 0.0f32, 1.0f32)
+        return LEFT_BELOW + (1.0f32 - LEFT_BELOW) * eased("PowSin3_0", along)
+    }
+    if level > m.max_level {
+        let along = std.f32.clamp((level - m.max_level).to_f32() / beyond, 0.0f32, 1.0f32)
+        return 1.0f32 + (LEFT_ABOVE - 1.0f32) * eased("PowSin3_0", along)
+    }
+    1.0f32
+}
+
+/// The experience of finishing it, by the game's own ramp for survivors.
+/// @derived ShooterGameServer.pdb AMissionType::CalcXPRatio (0x003762f0), CalculateMissionExperienceForPlayer (0x003820d0)
+pub fn MissionPay.experience_at(m: MissionPay, ramp: Vec<f32>, level: i32) -> f32 {
+    if m.target_level < 0i32 || m.target_level.to_u64() >= ramp.len() { return 0.0f32 }
+    ramp[m.target_level.to_u64()] * m.experience_share * m.part_at(level)
+}
+
+/// One roll of the loot table. A row of no items, such as one of hexagons, gives nothing.
+/// @derived ShooterGameServer.pdb UVictoryCore::GenerateRandomLootItemFromLootTable (0x012b9d30), AMissionType::GivePlayerLoot (0x00376440)
+priv fn MissionPay.roll_table(m: MissionPay, mut rng: u64, mut out: Vec<LootPick>) {
+    let weights = Vec.new<f32>()
+    for i in 0..m.table.len() { weights.push(m.table[i].weight) }
+    let .Some(r) = crate_pick(weights, mut rng) else { return }
+    let row = m.table[r]
+    let quality = std.f32.clamp(row.quality.0 + (row.quality.1 - row.quality.0) * eased(row.quality_curve, crate_frand(mut rng)), 0.0f32, 75.0f32)
+    let least = row.min_quantity.to_f32()
+    let count = std.f32.round(least + (row.max_quantity.to_f32() - least) * eased(row.quantity_curve, crate_frand(mut rng)))
+    if row.items.is_empty() { return }
+    let at = std.num.min((crate_frand(mut rng) * row.items.len().to_f32()).to_u64(), row.items.len() - 1u64)
+    for _ in 0..count.to_u32() {
+        out.push(LootPick { package: row.items[at].clone(), quality, min_random_quality: 0.0f32, blueprint: false, stat_clamps: 0.0f32, never_ground: false })
+    }
+}
+
+/// What a survivor of `level` who finished it gets: `sets` rolls of its loot and their `hexagons` of it.
+/// @derived ShooterGameServer.pdb AMissionType::GenerateMissionRewardsForPlayer (0x00381770)
+pub fn MissionPay.reward(m: MissionPay, ramp: Vec<f32>, level: i32, sets: i32, hexagons: i32, hexagon_rate: f32, loot_rate: f32, mut rng: u64) -> MissionReward {
+    let out = MissionReward { hexagons: 0i32, experience: 0.0f32, loot: Vec.new<LootPick>() }
+    if m.script_pays { return out }
+    if m.hexagons != 0i32 && hexagons != 0i32 { out.hexagons = (hexagons.to_f32() * hexagon_rate).to_i32() }
+    if m.gives_experience { out.experience = m.experience_at(ramp, level) }
+    if m.gives_table && !m.table.is_empty() { for _ in 0..m.table_rolls { m.roll_table(mut rng, mut out.loot) } }
+    if m.gives_loot && !m.same_for_all && !m.loot.sets.is_empty() {
+        for _ in 0..sets {
+            let more = m.loot.roll(loot_rate * CUSTOM_LOOT_QUALITY, mut rng)
+            for i in 0..more.len() { out.loot.push(more[i].clone()) }
+        }
+    }
+    out
+}
+
+/// Reads what the mission in `package` pays; what no Blueprint of it says is what ARK's constructor does.
+/// @derived ShooterGameServer.pdb AMissionType::AMissionType (0x0035ffc0)
+pub fn read_mission_pay(roots: ArkMapRoots, package: str) -> MissionPay needs { std.sys.Fs } {
+    let s = read_class_settings(roots, package)
+    let sets = read_sets(roots, s.list("CustomItemSets"))
+    let table = Vec.new<TableRow>()
+    let rows = s.list("RewardLootTable")
+    for i in 0..rows.len() {
+        let items = rows[i].packages_in("LootItemClasses")
+        let range = rows[i].field("QualityRange")
+        table.push(TableRow {
+            weight: rows[i].field("Weight").as_number(),
+            items,
+            min_quantity: rows[i].field("MinQuantity").as_whole(),
+            max_quantity: rows[i].field("MaxQuantity").as_whole(),
+            quantity_curve: rows[i].field("QuantityCurve").as_text(),
+            quality: (range.field("X").as_number(), range.field("Y").as_number()),
+            quality_curve: rows[i].field("QualityCurve").as_text(),
+        })
+    }
+    MissionPay {
+        hexagons: s.whole("HexagonsOnCompletion"),
+        gives_experience: s.on("bAutoRewardXPOnMissionComplete"),
+        experience_share: s.number("RewardXPRatio"),
+        target_level: s.whole("TargetPlayerLevel"),
+        min_level: s.whole("MinPlayerLevel"),
+        max_level: s.whole("MaxPlayerLevel"),
+        gives_loot: s.on("bAutoRewardFromCustomItemSets"),
+        loot: LootRules {
+            min_sets: s.number("MinItemSets"),
+            max_sets: s.number("MaxItemSets"),
+            sets_power: s.number("NumItemSetsPower"),
+            sets_without_replacement: s.on("bSetsRandomWithoutReplacement"),
+            min_quality: s.number("GenerateItemSetsQualityMultiplierMin"),
+            max_quality: s.number("GenerateItemSetsQualityMultiplierMax"),
+            sets,
+        },
+        same_for_all: s.on("bEqualRewardsToAllParticipants"),
+        gives_table: s.on("bAutoRewardLootOnMissionComplete"),
+        table_rolls: s.whole("RewardItemCount"),
+        table,
+        script_pays: s.on("bUseBPGenerateMissionRewards"),
+    }
+}

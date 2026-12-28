@@ -40,6 +40,6 @@ pub fn ArkServer.roll_death_loot(mut srv: ArkServer, i: u64) needs { std.sys.Fs 
     srv.world_events.rng_state = rng
     if !used { return }
     let inv = srv.inventories[i].clone()
-    srv.roll_crate_loot(ri, mut inv)
+    srv.roll_crate_loot(ri, 1.0f32, mut inv)
     srv.inventories[i] = move inv
 }
