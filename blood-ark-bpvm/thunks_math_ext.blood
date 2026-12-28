@@ -1001,10 +1001,10 @@ pub fn call_math_ext_thunk(
 
         // --- Additional trig / date-time / misc ---
         "not_preint" => .Some(.Int(arg_at(args, 0).as_i32() ^ -1i32))
-        "degasin" => .Some(.Float(rad_to_deg(std.f32.asin(clamp_f32_safe(arg_at(args, 0).as_f32(), -1.0f32, 1.0f32)))))
-        "degacos" => .Some(.Float(rad_to_deg(std.f32.acos(clamp_f32_safe(arg_at(args, 0).as_f32(), -1.0f32, 1.0f32)))))
-        "degatan" => .Some(.Float(rad_to_deg(std.f32.atan(arg_at(args, 0).as_f32()))))
-        "degatan2" => .Some(.Float(rad_to_deg(std.f32.atan2(arg_at(args, 0).as_f32(), arg_at(args, 1).as_f32()))))
+        "degasin" => .Some(.Float(rad_to_deg(single_asin(clamp_f32_safe(arg_at(args, 0).as_f32(), -1.0f32, 1.0f32)))))
+        "degacos" => .Some(.Float(rad_to_deg(single_acos(clamp_f32_safe(arg_at(args, 0).as_f32(), -1.0f32, 1.0f32)))))
+        "degatan" => .Some(.Float(rad_to_deg(single_atan(arg_at(args, 0).as_f32()))))
+        "degatan2" => .Some(.Float(rad_to_deg(radians_of(arg_at(args, 0).as_f32(), arg_at(args, 1).as_f32()))))
         "hypot" => .Some(.Float(std.f32.hypot(arg_at(args, 0).as_f32(), arg_at(args, 1).as_f32())))
         "utcnow" | "now" => {
             let ticks = (host.world_time_seconds() * 10_000_000.0).to_i64()

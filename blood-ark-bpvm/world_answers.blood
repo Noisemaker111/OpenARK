@@ -243,7 +243,7 @@ fn ArkNativeHost.world_answer(mut host: ArkNativeHost, target: Option<ObjectId>,
             let long = arg_at(args, 3).as_f32()
             let (x, y, z) = (p.x - tip.x, p.y - tip.y, p.z - tip.z)
             let along = x * way.x + y * way.y + z * way.z
-            let wide = along / long * (std.f32.tan(arg_at(args, 4).as_f32() * 0.017453292f32) * long)
+            let wide = along / long * (single_tan(arg_at(args, 4).as_f32() * 0.017453292f32) * long)
             let (ox, oy, oz) = (x - way.x * along, y - way.y * along, z - way.z * along)
             .Some(.Bool(std.f32.sqrt(ox * ox + oy * oy + oz * oz) < wide))
         }

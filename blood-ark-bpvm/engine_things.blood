@@ -90,7 +90,7 @@ priv fn ArkNativeHost.begin_attack(mut host: ArkNativeHost, who: ObjectId, attac
         return false
     }
     // @derived ShooterGameServer.pdb APrimalDinoCharacter::CanAttack bAllowWhenAnimationPreventsInput
-    if host.lists_nobody && !info.get_struct_field("bAllowWhenAnimationPreventsInput").as_bool() && host.buffs_stop_input(who, 0u8) { return false }
+    if host.lists_nobody && !info.get_struct_field("bAllowWhenAnimationPreventsInput").as_bool() && host.buffs_stop_input(who, 9u8) { return false }
     let may: Vec<Value> = [.Int(attack)]
     let can = match call_ark_ext_thunk(mut host, .Some(who), "canattack", mut may) { .Some(.Some(v)) => v.as_bool(), _ => false }
     if !can { return false }
@@ -128,7 +128,7 @@ fn call_thing_answer(mut host: ArkNativeHost, target: Option<ObjectId>, lower: s
         "rotatorfromaxisandangle" => {
             let k = first.as_vector().direction()
             let half = arg_at(args, 1).as_f32() * 3.1415927f32 / 180.0f32 * 0.5f32
-            let (s, c) = (std.f32.sin(half), std.f32.cos(half))
+            let (s, c) = (single_sin(half), single_cos(half))
             .Some(.Rotator(quat_to_rotator(Quat.new(s * k.x, s * k.y, s * k.z, c))))
         }
         // @derived ShooterGameServer.pdb UVictoryCore::MakeHitResult
@@ -326,7 +326,7 @@ priv fn ArkNativeHost.thing_answer(mut host: ArkNativeHost, id: ObjectId, lower:
         "setwalkablefloorangle" => {
             let a = clamp_f32_safe(first.as_f32(), 0.0f32, 90.0f32)
             host.keep(id, "WalkableFloorAngle", .Float(a))
-            host.keep(id, "WalkableFloorZ", .Float(std.f32.cos(a * 0.017453292f32)))
+            host.keep(id, "WalkableFloorZ", .Float(single_cos(a * 0.017453292f32)))
             .None
         }
         // @derived ShooterGameServer.pdb APrimalTargetableActor::UpdatedHealth ReplicatedHealth, LastReplicatedHealth

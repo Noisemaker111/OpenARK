@@ -101,21 +101,21 @@ priv fn simple_curve_eval(x: f32, curve_type: u8) -> f32 {
     if curve_type == 0u8 {
         1.0f32 - ax
     } else if curve_type <= 7u8 {
-        1.0f32 - std.f32.pow(ax, 0.5f32 * curve_type.to_f32())
+        1.0f32 - single_pow(ax, 0.5f32 * curve_type.to_f32())
     } else if curve_type <= 14u8 {
-        let c = std.f32.cos(half_pi_x)
+        let c = single_cos(half_pi_x)
         let mc = if c < 0.0f32 { 0.0f32 } else { c }
-        std.f32.pow(mc, 0.5f32 * (curve_type - 7u8).to_f32())
+        single_pow(mc, 0.5f32 * (curve_type - 7u8).to_f32())
     } else if curve_type <= 21u8 {
-        1.0f32 - std.f32.pow(std.f32.abs(std.f32.sin(half_pi_x)), 0.5f32 * (curve_type - 14u8).to_f32())
+        1.0f32 - single_pow(std.f32.abs(single_sin(half_pi_x)), 0.5f32 * (curve_type - 14u8).to_f32())
     } else if curve_type <= 28u8 {
-        let m0 = f32_min_val(1.0f32 - ax, std.f32.cos(half_pi_x))
+        let m0 = f32_min_val(1.0f32 - ax, single_cos(half_pi_x))
         let m = if m0 < 0.0f32 { 0.0f32 } else { m0 }
-        std.f32.pow(m, 0.5f32 * (curve_type - 21u8).to_f32())
+        single_pow(m, 0.5f32 * (curve_type - 21u8).to_f32())
     } else if curve_type <= 35u8 {
         let m0 = ax * 2.0f32 - 1.0f32
         let m = if m0 < 0.0f32 { 0.0f32 } else { m0 }
-        1.0f32 - std.f32.pow(m, 0.5f32 * (curve_type - 28u8).to_f32())
+        1.0f32 - single_pow(m, 0.5f32 * (curve_type - 28u8).to_f32())
     } else {
         1.0f32 - ax
     }
@@ -953,7 +953,7 @@ pub fn call_world_ops_thunk(
             let u = if as_is { arg_at(args, 0).as_vector() } else { arg_at(args, 0).as_vector().direction() }
             let w = if as_is { arg_at(args, 1).as_vector() } else { arg_at(args, 1).as_vector().direction() }
             let up = if as_is { arg_at(args, 2).as_vector() } else { arg_at(args, 2).as_vector().direction() }
-            let deg = std.f32.acos(clamp_f32_safe(u.x * w.x + u.y * w.y + u.z * w.z, -1.0f32, 1.0f32)) * 57.295776f32
+            let deg = single_acos(clamp_f32_safe(u.x * w.x + u.y * w.y + u.z * w.z, -1.0f32, 1.0f32)) * 57.295776f32
             let side = (u.y * w.z - u.z * w.y) * up.x + (u.z * w.x - u.x * w.z) * up.y + (u.x * w.y - u.y * w.x) * up.z
             .Some(.Float(if side < 0.0f32 { deg * -1.0f32 } else { deg }))
         }

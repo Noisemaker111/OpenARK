@@ -10,7 +10,9 @@ fn has_measure_answer(lower: str) -> bool {
         | "serverrequestattack" | "tamedprocessorder" | "bp_getmaxspeedmodifier" | "getcustomitemdata" | "gettaggedstring" | "updateworldindicators"
         | "setturretmode" | "getcurrentammotype" | "getboneindex" | "doessocketexist" | "cancarrycharacter" | "getnumsplinepoints"
         | "isimprintplayer" | "isgameinputallowed" | "getscaledsphereradius" | "getmissiontag" | "getmaxinventoryitems" | "getallowedpaintingcolorregion"
-        | "getnumavailablepassengerseats" | "gettargetinglocation" | "getworldlocationatsplinepoint" | "getdinoids" | "isdeadordying" => true
+        | "getnumavailablepassengerseats" | "gettargetinglocation" | "getworldlocationatsplinepoint" | "getdinoids" | "isdeadordying"
+        | "getplayerviewpoint" | "getactoreyesviewpoint" | "getpawnviewlocation" | "getcharacterviewlocationanddirection"
+        | "setactorrotation" | "k2_setactorrotation" => true
         _ => false
     }
 }
@@ -47,6 +49,8 @@ priv fn ArkNativeHost.socket_place(host: ArkNativeHost, id: ObjectId, from: u8) 
     if from == 2u8 { return Transform.identity() }
     own
 }
+
+priv fn no_turn(degrees: f32) -> bool { std.f32.abs(settled(degrees)) <= 0.0001f32 }
 
 /// The smallest of a part's three scales, which is how a ball or a capsule grows.
 /// @derived ShooterGameServer.pdb UCapsuleComponent::GetShapeScale
@@ -95,6 +99,35 @@ priv fn ArkNativeHost.pace_of(mut host: ArkNativeHost, id: ObjectId) -> f32 {
     if host.raise_if(id, "bUseBP_CustomModifier_MaxSpeed", "BP_GetCustomModifier_MaxSpeed", []) is .Some(v) { own = own * v.as_f32() }
     let wild = host.held_or(id, "WildRandomScale", 1.0f32)
     if wild == 0.0f32 { own } else { own * wild }
+}
+
+/// Where a body looks from, and which way.
+/// @derived ShooterGameServer.pdb APawn::GetActorEyesViewPoint, APawn::GetPawnViewLocation, APawn::GetViewRotation BaseEyeHeight, ControlRotation
+fn ArkNativeHost.eyes_of(host: ArkNativeHost, id: ObjectId) -> (Vec3, Rotator) {
+    let at = host.get_actor_location(id)
+    let own = if host.stands(id) { host.get_actor_rotation(id) } else { Rotator.zero() }
+    if !host.is_a(id, "Pawn") { return (at, own) }
+    let turned = match host.held(id, "Controller").as_object() {
+        .Some(mind) => { let to = host.held(mind, "ControlRotation"); if to is .None && !host.lists_nobody { own } else { to.as_rotator() } }
+        .None => own
+    }
+    (Vec3.new(at.x, at.y, at.z + host.held_num(id, "BaseEyeHeight")), turned)
+}
+
+/// Where a player's picture is taken from: by the camera, else by the eyes of the body played, else far off where nobody is.
+/// @derived ShooterGameServer.pdb APlayerController::GetPlayerViewPoint, AController::GetPlayerViewPoint PlayerCameraManager CameraCache
+fn ArkNativeHost.looks_from(host: ArkNativeHost, pc: ObjectId) -> (Vec3, Rotator) {
+    if host.held(pc, "PlayerCameraManager").as_object() is .Some(camera) {
+        let shot = host.held(camera, "CameraCache")
+        if !(shot is .None) || host.lists_nobody {
+            let pov = shot.get_struct_field("POV")
+            return (pov.get_struct_field("Location").as_vector(), pov.get_struct_field("Rotation").as_rotator())
+        }
+    }
+    if host.get_controlled_pawn(pc) is .Some(body) { return host.eyes_of(body) }
+    if host.held(pc, "Pawn").as_object() is .Some(body) { return host.eyes_of(body) }
+    if host.lists_nobody && host.is_a(pc, "PlayerController") { return (Vec3.new(400000.0f32, 400000.0f32, 400000.0f32), Rotator.zero()) }
+    host.eyes_of(pc)
 }
 
 fn ArkNativeHost.measure_answer(mut host: ArkNativeHost, id: ObjectId, lower: str, mut args: Vec<Value>) -> Option<Option<Value>> {
@@ -264,6 +297,33 @@ fn ArkNativeHost.measure_answer(mut host: ArkNativeHost, id: ObjectId, lower: st
             let way = host.held(id, "SplineInfo").get_struct_field("Points")
             .Some(.Int(match way { .Array(l) => l.len().to_i32(), _ => 2i32 }))
         }
+        "getplayerviewpoint" | "getactoreyesviewpoint" => {
+            let (at, turned) = if host.is_a(id, "Controller") { host.looks_from(id) } else { host.eyes_of(id) }
+            if args.len() > 0u64 { args[0] = .Vector(at) }
+            if args.len() > 1u64 { args[1] = .Rotator(turned) }
+            .None
+        }
+        "getpawnviewlocation" => .Some(.Vector(host.eyes_of(id).0))
+        // On a server nobody's screen has a crosshair: it is the way the eyes look, tilted up by so many degrees, to 55 at most.
+        // @derived ShooterGameServer.pdb APrimalCharacter::GetCharacterViewLocationAndDirection, UVictoryCore::ViewDirectionAngleOffset
+        "getcharacterviewlocationanddirection" => {
+            let (at, turned) = host.eyes_of(id)
+            let ahead = rotator_axes(turned).0
+            let side = host.get_actor_transform(id).transform_direction(Vec3.new(0.0f32, 1.0f32, 0.0f32))
+            let lift = f32_min_val(arg_at(args, 3).as_f32(), f32_max_val(55.0f32 - vec_to_rotator(ahead).pitch, 0.0f32))
+            if args.len() > 0u64 { args[0] = .Vector(at) }
+            if args.len() > 1u64 { args[1] = .Vector(turned_about(ahead, -lift, side)) }
+            if args.len() > 2u64 { args[2] = .Bool(false) }
+            .None
+        }
+        // Turning something to where it already faces, near enough, moves nothing.
+        // @derived ShooterGameServer.pdb AActor::SetActorRotation, UPrimitiveComponent::MoveComponent FRotator::Equals
+        "setactorrotation" | "k2_setactorrotation" => {
+            if !host.stands(id) { return .Some(.Some(.Bool(false))) }
+            let (to, now) = (first.as_rotator(), host.get_actor_rotation(id))
+            if !(no_turn(to.pitch - now.pitch) && no_turn(to.yaw - now.yaw) && no_turn(to.roll - now.roll)) { host.set_actor_rotation(id, to) }
+            .Some(.Bool(true))
+        }
         // @derived ShooterGameServer.pdb USplineComponent::GetWorldLocationAtSplinePoint SplineInfo Points OutVal
         "getworldlocationatsplinepoint" => {
             let at = first.as_i32()
@@ -277,7 +337,7 @@ fn ArkNativeHost.measure_answer(mut host: ArkNativeHost, id: ObjectId, lower: st
         // @derived ShooterGameServer.pdb APrimalDinoCharacter::IsImprintPlayer LinkedPlayerDataID, ImprinterPlayerDataID
         "isimprintplayer" => .Some(.Bool(match first.as_object() { .Some(who) => host.held_time(who, "LinkedPlayerDataID") == host.held_time(id, "ImprinterPlayerDataID"), .None => false }))
         // @derived ShooterGameServer.pdb AShooterCharacter::IsGameInputAllowed, ABasePlayerController::IsGameInputAllowed
-        "isgameinputallowed" => if host.is_a(id, "ShooterCharacter") { .Some(.Bool(!host.buffs_stop_input(id, 0u8))) } else { .Some(.Bool(true)) }
+        "isgameinputallowed" => if host.is_a(id, "ShooterCharacter") { .Some(.Bool(!host.buffs_stop_input(id, 9u8))) } else { .Some(.Bool(true)) }
         "getscaledsphereradius" => .Some(.Float(host.shape_scale(id) * host.held_or(id, "SphereRadius", 32.0f32)))
         // @derived ShooterGameServer.pdb AMissionType::GetMissionTag CachedMissionTag
         "getmissiontag" => {
