@@ -90,3 +90,10 @@ test "a value only a console's build looks at is told from one everybody reads" 
     let body = "if (((this->bOffOnPS4 != 0 && (bVar2 = UVictoryCore::IsPS4Build(), bVar2)) || (this->bUsed != 0)) && (bVar3 = UVictoryCore::IsXboxOneBuild(), bVar3)"
     assert(console_values(body) == ["bOffOnPS4"])
 }
+
+test "a class looked up beside a value is no value, and a value filled by a held name is found" {
+    assert(names_a_class("x = GetPrivateStaticClassBody<APawn>(L\"/Script/Engine\",L\"Pawn\""))
+    assert(!names_a_class("GetPrivateStaticClassBody<APawn>(L\"/Script/Engine\",L\"Pawn\",a,b);\n pwVar6 = L\"PlayerState\""))
+    assert(fills_by_held_name("let _ = layout.set_by_name(mut vals, rules[i].prop, move out)"))
+    assert(!fills_by_held_name("let _ = layout.set_by_name(mut vals, \"bHidden\", v)"))
+}
