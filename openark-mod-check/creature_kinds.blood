@@ -1,0 +1,100 @@
+/// Every kind of creature the game has, from its Blueprint files: what it is made from, the status and inventory it gets,
+/// and the fields its own files add that a world save or a stored creature's own bytes hold.
+///
+///   kind Name 'its path' 'its parent' 'its status' 'its inventory'
+///    Field kind[=of][xN] flags
+///
+/// A field no save holds is left out: storing a creature cannot lose what nobody keeps.
+/// @derived UE4.5 UProperty::Serialize (ArrayDim, PropertyFlags) in cooked class packages
+namespace openark_mod_check
+
+pub struct CreatureKind {
+    pub name: str
+    pub path: str
+    pub parent: str
+    pub status: str
+    pub inventory: str
+    pub fields: Vec<GameField>
+}
+
+priv const SAVED: u64 = 0x10_0000_0100_0000
+/// Not written to any save, whatever else the field is marked for.
+priv const PASSING: u64 = 0x2000
+
+/// The rows `ark-server-list/content.tsv` has for creatures, their status and their inventories, read from `content`.
+pub fn read_creature_kinds(content: str, rows: str) -> (Vec<CreatureKind>, Vec<str>) needs { std.sys.Fs } {
+    let out: Vec<CreatureKind> = []
+    let unread: Vec<str> = []
+    for row in rows.lines() {
+        let w = row.split("\t")
+        if w.len() < 3 || !(w[0] == "creature" || w[0] == "creature stats" || w[0] == "inventory") || !w[1].starts_with("/Game/") { continue }
+        let path = w[1].clone()
+        let raw = std.sys.Fs.read("$content${path[5..path.len()]}.uasset") catch { std.sys.IoError { .. } => { unread.push(path); continue } }
+        let pkg = blood_ark_core.parse_uasset(raw.view_of()) catch { blood_ark_core.UassetError { .. } => { unread.push(path); continue } }
+        let dump = blood_ark_core.dump_asset(raw.view_of()) catch { blood_ark_core.UassetError { .. } => { unread.push(path); continue } }
+        let name = "${path[last_slash(path) + 1..path.len()]}_C"
+        let k = CreatureKind { name: name.clone(), path: "$path.$name", parent: class_in_path(dump.parent_class), status: "", inventory: "", fields: saved_fields(pkg, raw.view_of()) }
+        for e in dump.exports {
+            if e.class_name.contains("CharacterStatusComponent") && !e.is_default { k.status = e.class_name.clone() }
+            if !e.is_default { continue }
+            for p in e.props { if p.name == "TamedInventoryComponentTemplate" && p.value is .Ref { v } { k.inventory = class_in_path(v.replace("'", "")) } }
+        }
+        out.push(move k)
+    }
+    (move out, move unread)
+}
+
+priv fn last_slash(s: str) -> u64 {
+    let i = s.len()
+    while i > 0 && s.byte(i - 1) != '/' { i -= 1 }
+    if i == 0 { 0 } else { i - 1 }
+}
+
+/// The name of whatever a package's object number means: one of its own, or one it takes from elsewhere.
+priv fn named(pkg: blood_ark_core.UassetPackage, index: i32) -> str {
+    if index > 0 && index.to_u64() <= pkg.exports.len() { return pkg.name(pkg.exports[index.to_u64() - 1].object_name) }
+    if index < 0 && (-index).to_u64() <= pkg.imports.len() { return pkg.name(pkg.imports[(-index).to_u64() - 1].object_name) }
+    ""
+}
+
+/// After an object's (no) tagged values and its missing GUID: next field, how many, flags, notify name, then what it refers to.
+priv fn saved_fields(pkg: blood_ark_core.UassetPackage, raw: [u8]) -> Vec<GameField> {
+    let out: Vec<GameField> = []
+    let owner: Option<u64> = for i in 0..pkg.exports.len() { if pkg.class_of(pkg.exports[i]) == "BlueprintGeneratedClass" { break .Some(i) } } else { .None }
+    let .Some(own) = owner else { return out }
+    for back in 0..pkg.exports.len() {
+        let e = pkg.exports[pkg.exports.len() - 1 - back]
+        let kind = pkg.class_of(e)
+        if e.outer != (own + 1).to_i32() || !kind.ends_with("Property") { continue }
+        let at = e.serial_offset.to_u64()
+        if at + 36 > raw.len() || e.serial_size < 36 { continue }
+        let flags = std.bytes.load_u64_le(raw, at + 20)
+        if flags & SAVED == 0 || flags & PASSING != 0 { continue }
+        let f = GameField { flags, dim: std.bytes.load_u32_le(raw, at + 16), ..plain_field(pkg.name(e.object_name), kind[0..kind.len() - 8].clone()) }
+        let refers = if e.serial_size >= 40 && at + 40 <= raw.len() { std.bytes.load_i32_le(raw, at + 36) } else { 0 }
+        if kind == "ArrayProperty" && refers > 0 && refers.to_u64() <= pkg.exports.len() {
+            let inner = pkg.exports[refers.to_u64() - 1]
+            let what = pkg.class_of(inner)
+            f.is_array = true
+            f.kind = what[0..what.len() - 8].clone()
+            let there = inner.serial_offset.to_u64()
+            f.of = if inner.serial_size >= 40 && there + 40 <= raw.len() && f.kind != "Bool" { named(pkg, std.bytes.load_i32_le(raw, there + 36)) } else { "" }
+        } else if kind != "BoolProperty" { f.of = named(pkg, refers) }
+        out.push(move f)
+    }
+    out
+}
+
+pub fn show_creature_kinds(kinds: Vec<CreatureKind>) -> str {
+    let out = std.bytes.Bytes.new()
+    for k in kinds {
+        out.push_str("kind ${k.name} '${k.path}' '${k.parent}' '${k.status}' '${k.inventory}'\n")
+        for f in k.fields {
+            let of = if f.of.is_empty() { "" } else { "=${f.of.replace(" ", "_")}" }
+            let g = if (f.flags >> 24) & 1 == 1 { "g" } else { "" }
+            let d = if (f.flags >> 52) & 1 == 1 { "d" } else { "" }
+            out.push_str(" ${f.name.replace(" ", "\u{a0}")} ${if f.is_array { "*" } else { "" }}${f.kind}$of${if f.dim > 1 { "x${f.dim}" } else { "" }} $g$d\n")
+        }
+    }
+    out.to_str() ?? ""
+}
