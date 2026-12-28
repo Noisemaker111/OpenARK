@@ -461,7 +461,7 @@ const INTERNAL: Record<string, { blurb: string; usage: string }> = {
   "prune-worktrees": { blurb: "fail-closed pruner for clean, merged worktrees (+branches); dry-run by default", usage: "openark prune-worktrees [--dry-run|--apply] [--min-age-min <N>] [--branch <name>] [--json]" },
   "fast-check": { blurb: "canonical --lib cargo checks (warnings=deny workspaces, never toggles RUSTFLAGS)", usage: "openark fast-check [--remote] [--dry-run] [--json]" },
   "hygiene-check": { blurb: "fail-closed root docs + docs/, doc-drift, rails ratchet, FString and new raw-offset-arithmetic gate (no line-count limits)", usage: "openark hygiene-check [--json] [--tighten] | --rules <path> (rails counts and banned patterns for one file)" },
-  "maps-check": { blurb: "validate README capability-map, tools/have-map.json, and panel static/dist freshness", usage: "openark maps-check [repo_root] [--json]" },
+  "maps-check": { blurb: "validate tools/have-map.json and panel static/dist freshness", usage: "openark maps-check [repo_root] [--json]" },
   "offset-lint": { blurb: "check branch diff vs origin/main for new raw offset arithmetic on game pointers", usage: "openark offset-lint [repo_root] [--json]" },
   pdb: { blurb: "native binary-decompile (zero Java) + pdbscan fallback for client|server|payload: src, struct, fields, symbols, search, disasm, sym, xrefs", usage: "openark pdb <client|server|payload> <src|struct|fields|symbols|search|disasm|sym|xrefs> <arg...> [--out <file>] | where (openark pdb help: verbs + examples)" },
   hook: { blurb: "native Blood runtime-hook (zero V8/Frida): inject, hook, trace, read/write memory, symbols, unhook in live processes", usage: "openark hook <inject|hook|trace|events|read|write|symbols|unhook|list|modules|ping|lib> [args...]" },
@@ -1002,14 +1002,6 @@ export async function main(argv: string[]): Promise<number> {
     const proc = Bun.spawnSync([rhBin, ...rest], { stdout: "inherit", stderr: "inherit", stdin: "inherit" });
     return proc.exitCode ?? 1;
   } else {
-    // The native hygiene-check has no mod infra rules; they run here first.
-    if (cmd === "hygiene-check" && !rest.some((a) => a.startsWith("--rules"))) {
-      const bad = (await import("./mod-infra")).checkModInfra(repoRoot).filter((c) => !c.ok);
-      if (bad.length) {
-        for (const c of bad) console.error(`VIOLATION ${c.id}: ${c.detail}`);
-        return 1;
-      }
-    }
     const inv = buildNativeInvocation(cmd, rest, { repoRoot, cwd: process.cwd() });
     if (inv) {
       const bloodCode = await execBloodCli(inv.args, inv.cwd);

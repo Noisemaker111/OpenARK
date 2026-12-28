@@ -99,8 +99,23 @@ pub struct HudUiState {
     pub pause_sens: f32
     pub pause_fov: f32
     pub craft_banner: str
-    pub ext_hud_open: bool
-    pub ext_hud_text: str
+    /// The key for more information is held: numbers on the bars, the name, the day and the time.
+    /// @derived APlayerController::bShowExtendedInfoKey (ShooterGame.pdb)
+    pub more_info: bool
+    /// The values themselves and the most each can be.
+    pub values: SurvivorStats
+    pub most: SurvivorStats
+    pub torpor: f32
+    pub max_torpor: f32
+    pub xp: f32
+    pub xp_next: f32
+    /// The server has told us our values: what we work out ourselves no longer shows.
+    pub from_server: bool
+    /// Seconds since midnight, and the day; none until the server tells them.
+    pub day_time_s: Option<f32>
+    pub day: Option<i32>
+    /// `Name - Lvl 12`.
+    pub player_label: str
     pub diag_open: bool
     pub diag_text: str
     pub combat_fb: CombatFeedbackState
@@ -131,12 +146,49 @@ pub fn HudUiState.new(stats: SurvivorStats, show_status_bars: bool, show_hotbar:
         pause_sens: 1.0f32
         pause_fov: 0.78f32
         craft_banner: ""
-        ext_hud_open: false
-        ext_hud_text: ""
+        more_info: false
+        values: stats.times(hud_new_survivor_most())
+        most: hud_new_survivor_most()
+        torpor: 0.0f32
+        max_torpor: ReplicatedPlayerStatus.default_empty().max_torpor
+        xp: 0.0f32
+        xp_next: 0.0f32
+        from_server: false
+        day_time_s: .None
+        day: .None
+        player_label: ""
         diag_open: false
         diag_text: ""
         combat_fb: CombatFeedbackState.new()
     }
+}
+
+/// The most of every value a new survivor has.
+/// @derived UPrimalCharacterStatusComponent::UPrimalCharacterStatusComponent (MaxStatusValues, ShooterGame.pdb)
+priv fn hud_new_survivor_most() -> SurvivorStats { ReplicatedPlayerStatus.default_empty().most() }
+
+/// Shows values this client works out itself, until a server tells the real ones.
+/// @derived UPlayerHUDStatusBarsWidget::Tick_Implementation (ShooterGame.pdb)
+pub fn HudUiState.show_own_stats(mut st: HudUiState, stats: SurvivorStats) {
+    if st.from_server { return }
+    st.stats = stats
+    st.values = stats.times(st.most)
+}
+
+/// The day, the time and the player's name, as the server tells them.
+/// @derived UPlayerHUDUI::Tick_Implementation, AShooterCharacter::GetDescriptiveName (ShooterGame.pdb)
+pub fn HudUiState.show_session(mut st: HudUiState, ls: LiveUdpSession) {
+    st.day_time_s = ls.server_day_time_secs
+    st.day = .Some(ls.rpc_events.server_day_number)
+    st.player_label = "${ls.player_name} - Lvl ${ls.player_status.base_level + ls.player_status.extra_level.to_i32()}"
+}
+
+/// `08:05`, from the seconds since midnight.
+/// @derived UVictoryCore::FormatAsTime (ShooterGame.pdb)
+pub fn hud_clock_text(seconds: f32) -> str {
+    let minutes = seconds.to_i64() / 60i64
+    let (h, m) = (minutes / 60i64, minutes % 60i64)
+    "${if h < 10i64 { "0" } else { "" }}$h:${if m < 10i64 { "0" } else { "" }}$m"
 }
 
 /// Sets a single hotbar slot (`0..9`) to display a real cooked `ItemIcon` virtual path.
@@ -164,10 +216,18 @@ pub fn sync_hud_from_live_session(
     inv_items: [ReplicatedInventoryItem],
 ) -> u32 {
     if status.received_subobject {
+        hud.hud_state.from_server = true
         hud.hud_state.stats = status.to_hud_stats()
+        hud.hud_state.values = status.values()
+        hud.hud_state.most = status.most()
+        hud.hud_state.torpor = status.current_torpor
+        hud.hud_state.max_torpor = status.max_torpor
+        hud.hud_state.torpor_pct = if status.max_torpor > 0.0f32 { status.current_torpor / status.max_torpor } else { 0.0f32 }
         let total_lvl = status.base_level + status.extra_level.to_i32()
         let lvl = if total_lvl > 0i32 { total_lvl.to_f32() } else { 1.0f32 }
         let xp_next = 10.0f32 * lvl * lvl
+        hud.hud_state.xp = status.experience_points
+        hud.hud_state.xp_next = xp_next
         hud.hud_state.xp_pct = if xp_next > 0.0f32 { std.f32.clamp(status.experience_points / xp_next, 0.0f32, 1.0f32) } else { 0.0f32 }
     }
     for slot_ref in mut hud.hud_state.hotbar_slots {
@@ -196,6 +256,67 @@ pub struct UmgHudUi {
     pub base_doc: Option<UmgDocument>
     pub hud_state: HudUiState
     pub dirty: bool
+    pub bars: Vec<HudBar> = []
+}
+
+/// One of the player's bars and how it stands.
+/// @derived UPlayerHUDStatusBarsWidget (ShooterGame.pdb)
+pub struct HudBar {
+    pub suffix: str
+    pub style: UmgBarStyle
+    pub live: UmgBarLive
+}
+
+/// What one bar is told every frame.
+/// @derived UPlayerHUDStatusBarsWidget::Tick_Implementation (ShooterGame.pdb)
+struct HudBarFeed {
+    pub suffix: str
+    pub percent: f32
+    pub value: f32
+    pub most: f32
+    pub shown: bool
+}
+
+/// Oxygen shows once some is gone, torpidity once there is any; the others always.
+/// @derived UPlayerHUDStatusBarsWidget::Tick_Implementation (ShooterGame.pdb)
+priv fn hud_bar_feeds(st: HudUiState) -> Vec<HudBarFeed> {
+    let (s, v, m) = (st.stats, st.values, st.most)
+    [
+        HudBarFeed { suffix: "primarystatusbars/healthbar", percent: s.health, value: v.health, most: m.health, shown: true },
+        HudBarFeed { suffix: "primarystatusbars/staminabar", percent: s.stamina, value: v.stamina, most: m.stamina, shown: true },
+        HudBarFeed { suffix: "primarystatusbars/foodbar", percent: s.food, value: v.food, most: m.food, shown: true },
+        HudBarFeed { suffix: "primarystatusbars/waterbar", percent: s.water, value: v.water, most: m.water, shown: true },
+        HudBarFeed { suffix: "primarystatusbars/weightbar", percent: s.weight, value: v.weight, most: m.weight, shown: true },
+        HudBarFeed { suffix: "primarystatusbars/xpbar", percent: st.xp_pct, value: st.xp, most: st.xp_next, shown: true },
+        HudBarFeed { suffix: "primarystatusbars/oxygenbar", percent: s.oxygen, value: v.oxygen, most: m.oxygen, shown: s.oxygen < 1.0f32 },
+        HudBarFeed { suffix: "primarystatusbars/torpbar", percent: st.torpor_pct, value: st.torpor, most: st.max_torpor, shown: st.torpor_pct > 0.0f32 },
+    ]
+}
+
+/// Whose values the player's bars show. Only the player's own reach them.
+const HUD_BAR_KEY: i64 = 1i64
+
+/// One frame of the player's bars: what they are told, how far they get and whether they flash.
+/// A bar out of sight is told nothing, except torpidity.
+/// @derived UPlayerHUDStatusBarsWidget::Tick_Implementation, UProgressBarWidget::DrawWidget (ShooterGame.pdb)
+pub fn UmgHudUi.step(mut hud: UmgHudUi, now: f32, dt: f32) {
+    let feeds = hud_bar_feeds(hud.hud_state)
+    if hud.bars.is_empty() && hud.base_doc is .Some(doc) {
+        for i in 0..feeds.len() {
+            let .Some(id) = doc.find_node_by_suffix(feeds[i].suffix) else { continue }
+            let .Some(style) = doc.nodes[id].bar else { continue }
+            hud.bars.push(HudBar { suffix: feeds[i].suffix.clone(), style: style.clone(), live: UmgBarLive.new() })
+        }
+    }
+    for bar in mut hud.bars {
+        let style = bar.style.clone()
+        for i in 0..feeds.len() {
+            let f = feeds[i]
+            if f.suffix != bar.suffix { continue }
+            if f.shown || f.suffix.ends_with("torpbar") { bar.live.set_percent(style, f.percent, HUD_BAR_KEY, f.value, f.most, now) }
+            if f.shown { bar.live.step(style, now, dt) }
+        }
+    }
 }
 
 /// Loads Wildcard's real cooked `PlayerHUDNew_C` + `PlayerHUDStatusBarsWidget_C` widget tree
@@ -235,14 +356,31 @@ priv fn hud_set_vis(mut doc: UmgDocument, suffix: str, vis: UmgVisibility) {
     }
 }
 
-/// Binds one real cooked `PlayerHUDStatusBarsWidget_C` `UProgressBarWidget` (`healthbar`, `staminabar`, etc.)
-/// to live percent & visibility (`UProgressBarWidget::DrawWidget @ 0x140ceef80`).
-/// @derived UPlayerHUDStatusBarsWidget, UProgressBarWidget::DrawWidget @ 0x140ceef80 (ShooterGame.pdb)
-priv fn hud_bind_status_bar(mut doc: UmgDocument, bar_suffix: str, pct: f32, visible: bool) {
-    if doc.find_node_by_suffix(bar_suffix) is .Some(id) {
-        doc.nodes[id].percent = std.f32.clamp(pct, 0.0f32, 1.0f32)
-        doc.nodes[id].visibility = if visible { .Visible } else { .Collapsed }
+/// Shows a text of the HUD's own, or hides its element.
+/// @derived UTextBlock::SetString, UWidget::SetVisible (ShooterGame.pdb)
+priv fn hud_set_label(mut doc: UmgDocument, suffix: str, text: str) {
+    if doc.find_node_by_suffix(suffix) is .Some(id) {
+        doc.nodes[id].text = text.clone()
+        doc.nodes[id].visibility = if text.is_empty() { .Hidden } else { .Visible }
     }
+}
+
+/// Puts a bar as it stands into the tree. One no frame has moved yet is at once where it has to be.
+/// @derived UPlayerHUDStatusBarsWidget::Tick_Implementation (ShooterGame.pdb)
+priv fn hud_bind_status_bar(mut doc: UmgDocument, feed: HudBarFeed, bars: [HudBar], more_info: bool) {
+    let .Some(id) = doc.find_node_by_suffix(feed.suffix) else { return }
+    doc.nodes[id].visibility = if feed.shown { .Visible } else { .Collapsed }
+    doc.nodes[id].bar_shows_numbers = more_info
+    for i in 0..bars.len() {
+        if bars[i].suffix == feed.suffix {
+            doc.nodes[id].bar_live = .Some(bars[i].live.clone())
+            return
+        }
+    }
+    let .Some(style) = doc.nodes[id].bar.clone() else { return }
+    let live = UmgBarLive.new()
+    live.set_percent(style, feed.percent, HUD_BAR_KEY, feed.value, feed.most, 0.0f32)
+    doc.nodes[id].bar_live = .Some(move live)
 }
 
 /// Appends one real cooked `DataListEntryButton_PrimalItem` hotbar tile (`1..9, 0`) into
@@ -307,7 +445,7 @@ priv fn hud_append_hotbar_tile(
         is_disabled: false
         is_interactive: true
         action_tag: "hotbar_slot:$slot_idx"
-        content_padding: UmgMargin.zero()
+        content_padding: UmgMargin.zero(), pressed_padding: UmgMargin.zero(), content_h_align: .Fill, content_v_align: .Fill, size_values: UmgSizeValues.none(), render_angle: 0.0f32, own_font: UmgFontInfo.default_ark(), style_font: UmgFontInfo.default_ark()
         text: ""
         hint_text: ""
         font: UmgFontInfo.default_ark()
@@ -369,7 +507,7 @@ priv fn hud_append_hotbar_tile(
 /// Binds live `HudUiState` onto Wildcard's real cooked `PlayerHUDNew_C` + `PlayerHUDStatusBarsWidget_C` tree.
 /// Hides console/gamepad prompts, unmounted dino bars, Tek element bars, Aquatica pressure bar, and inactive overlays.
 /// @derived UPlayerHUDUI::AddToViewport @ 0x1403af5e0, UPlayerHUDUI::UpdateQuickBarScaling @ 0x1403b4750, UProgressBarWidget::DrawWidget @ 0x140ceef80 (ShooterGame.pdb)
-pub fn bind_real_ark_hud_tree(base_doc: UmgDocument, st: HudUiState) -> UmgDocument {
+pub fn bind_real_ark_hud_tree(base_doc: UmgDocument, st: HudUiState, bars: [HudBar]) -> UmgDocument {
     let doc = base_doc.clone()
 
     // Hide PC-inactive / console / DLC / unmounted-dino overlays in PlayerHUDNew_C
@@ -382,11 +520,19 @@ pub fn bind_real_ark_hud_tree(base_doc: UmgDocument, st: HudUiState) -> UmgDocum
     hud_set_vis(mut doc, "secondarystatusbars", .Collapsed)
     hud_set_vis(mut doc, "elementbar", .Collapsed)
     hud_set_vis(mut doc, "pressurestatusbar", .Collapsed)
-    hud_set_vis(mut doc, "leftsideanchor", .Collapsed)
+    // The time, the day and the name while the key is held. What ARK also puts there and this client
+    // does not know yet stays away: the zone with its temperature, the place a GPS gives, the upload timer.
+    let clock = if st.more_info && st.day_time_s is .Some(t) { hud_clock_text(t) } else { "" }
+    hud_set_label(mut doc, "currenttimelabel", clock)
+    let day = if st.more_info && st.day is .Some(d) { "Day: $d" } else { "" }
+    hud_set_label(mut doc, "currentdaylabel", day)
+    hud_set_label(mut doc, "playernamelabel", if st.more_info { st.player_label.clone() } else { "" })
+    hud_set_label(mut doc, "currenttemperaturelabel", "")
+    hud_set_label(mut doc, "currentlocationlabel", "")
+    hud_set_label(mut doc, "currentuploadtimerlabel", "")
     hud_set_vis(mut doc, "primarystatusbars/indoorsicon", .Collapsed)
     hud_set_vis(mut doc, "primarystatusbars/harvesticon", .Collapsed)
     hud_set_vis(mut doc, "primarystatusbars/buffprogressbar", .Collapsed)
-    hud_set_vis(mut doc, "primarystatusbars/characterlabel", .Collapsed)
 
     // Exact UPlayerHUDUI::AddToViewport @ 0x1403af5e0:
     // Copy RightSideBottomAnchorMarker's position & anchors onto RightSideBottomAnchor!
@@ -419,15 +565,9 @@ pub fn bind_real_ark_hud_tree(base_doc: UmgDocument, st: HudUiState) -> UmgDocum
     if !st.show_status_bars {
         hud_set_vis(mut doc, "primarystatusbars", .Collapsed)
     } else {
-        let s = st.stats
-        hud_bind_status_bar(mut doc, "primarystatusbars/healthbar", s.health, true)
-        hud_bind_status_bar(mut doc, "primarystatusbars/staminabar", s.stamina, true)
-        hud_bind_status_bar(mut doc, "primarystatusbars/foodbar", s.food, true)
-        hud_bind_status_bar(mut doc, "primarystatusbars/waterbar", s.water, true)
-        hud_bind_status_bar(mut doc, "primarystatusbars/weightbar", s.weight, true)
-        hud_bind_status_bar(mut doc, "primarystatusbars/xpbar", st.xp_pct, true)
-        hud_bind_status_bar(mut doc, "primarystatusbars/oxygenbar", s.oxygen, s.oxygen < 0.99f32)
-        hud_bind_status_bar(mut doc, "primarystatusbars/torpbar", st.torpor_pct, st.torpor_pct > 0.01f32)
+        let feeds = hud_bar_feeds(st)
+        for i in 0..feeds.len() { hud_bind_status_bar(mut doc, feeds[i], bars, st.more_info) }
+        hud_set_label(mut doc, "primarystatusbars/characterlabel", if st.more_info { st.player_label.clone() } else { "" })
     }
 
     // Bind PlayerHUDNew_C::ItemSlotDataList (10-slot bottom hotbar)
@@ -460,7 +600,7 @@ pub fn bind_real_ark_hud_tree(base_doc: UmgDocument, st: HudUiState) -> UmgDocum
     if !st.toasts.is_empty() && doc.root_id is .Some(rid) {
         hud_append_toast_overlay(mut doc, rid, st.toasts.view_of())
     }
-    if (st.pause_open || !st.craft_banner.is_empty() || st.ext_hud_open || st.diag_open) && doc.root_id is .Some(rid) {
+    if (st.pause_open || !st.craft_banner.is_empty() || st.diag_open) && doc.root_id is .Some(rid) {
         hud_append_pause_and_craft_overlay(mut doc, rid, st)
     }
     if (st.combat_fb.hitmarker_s > 0.0f32 || st.combat_fb.damage_flash_s > 0.0f32) && doc.root_id is .Some(rid) {
@@ -488,7 +628,7 @@ pub fn UmgHudUi.emit_quads_and_hits(
     let .Some(base_doc) = hud.base_doc else {
         return 0u64
     }
-    let doc = bind_real_ark_hud_tree(base_doc, hud.hud_state)
+    let doc = bind_real_ark_hud_tree(base_doc, hud.hud_state, hud.bars.view_of())
     let widget_count = doc.nodes.len()
     let ui_scale = umg_dpi_scale_for_viewport(width, height)
     let viewport = UmgRect.new(0.0f32, 0.0f32, width.to_f32(), height.to_f32())

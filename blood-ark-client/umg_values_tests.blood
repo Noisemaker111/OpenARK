@@ -65,3 +65,57 @@ test "every widget clips its children unless the asset says not to" {
     assert umg_inside_clip(uv_node("SizeBox", off), false, screen, place, inside).w == 10.0f32
     assert umg_inside_clip(uv_node("ScaleBox", off), false, screen, place, inside).w == 100.0f32
 }
+
+test "a place an asset says nothing about is where its panel's constructor puts it" {
+    let overlay = UmgSlotData.default_panel(UMG_SLOT_OVERLAY)
+    assert overlay.h_align == .Left && overlay.v_align == .Top
+    let scale = UmgSlotData.default_panel(UMG_SLOT_SCALEBOX)
+    assert scale.h_align == .Center && scale.v_align == .Center
+    let border = UmgSlotData.default_panel(UMG_SLOT_BORDER)
+    assert border.h_align == .Fill && border.padding.left == 4.0f32 && border.padding.top == 2.0f32
+    // Of a padding only the top is written: the other three stay the constructor's.
+    let top = UmgProps { entries: [UmgPropEntry { name: "Top", slot: 0u32, value: UmgPropVal.Float { v: -1.0f32 } }] }
+    let some = UmgProps { entries: [UmgPropEntry { name: "Padding", slot: 0u32, value: UmgPropVal.Struct { props: top } }] }
+    let (button, _) = umg_decode_slot_props("ButtonSlot", some)
+    assert button.padding.left == 4.0f32 && button.padding.top == -1.0f32 && button.padding.bottom == 2.0f32
+    assert button.h_align == .Center
+}
+
+test "a border keeps nothing free of its own, a button what it is told for up and for down" {
+    let ten = UmgProps { entries: [UmgPropEntry { name: "Left", slot: 0u32, value: UmgPropVal.Float { v: 10.0f32 } }] }
+    let padded: [(str, UmgPropVal)] = [("Padding", UmgPropVal.Struct { props: ten.clone() })]
+    let border = uv_node("Border", padded)
+    assert border.content_padding.left == 10.0f32 && umg_inner_padding(border).left == 0.0f32
+    let style = UmgProps { entries: [UmgPropEntry { name: "NormalPadding", slot: 0u32, value: UmgPropVal.Struct { props: ten } }] }
+    let styled: [(str, UmgPropVal)] = [("WidgetStyle", UmgPropVal.Struct { props: style })]
+    let button = uv_node("Button", styled)
+    assert umg_inner_padding(button).left == 10.0f32 && umg_inner_padding(button).top == 2.0f32
+    button.is_pressed = true
+    assert umg_inner_padding(button).left == 2.0f32 && umg_inner_padding(button).top == 3.0f32
+}
+
+test "a brush keeps what its asset leaves out" {
+    let nothing: [(str, UmgPropVal)] = []
+    let plain = uv_node("Image", nothing).brush
+    assert plain.present && plain.draw_as == .Image && plain.resource_path.is_empty() && plain.tint.a == 1.0f32
+    let button = uv_node("Button", nothing)
+    assert button.brush.draw_as == .Box && button.brush.margin.left == 0.25f32 && button.brush.tint.a == 0.5f32
+    assert button.brush_hovered.tint.a == 0.7f32 && button.brush_pressed.tint.a == 0.85f32
+    let none = UmgProps { entries: [UmgPropEntry { name: "DrawAs", slot: 0u32, value: UmgPropVal.Name { v: "ESlateBrushDrawType::NoDrawType" } }] }
+    let hidden: [(str, UmgPropVal)] = [("Brush", UmgPropVal.Struct { props: none })]
+    assert uv_node("Image", hidden).brush.draw_as == .None
+    assert uv_node("ProgressBar", nothing).percent == 0.0f32
+}
+
+test "a turned picture turns around its pivot and is cut to what is around it" {
+    let quads = Vec.new<UmgDrawQuad>()
+    let screen = UmgRect.new(0.0f32, 0.0f32, 200.0f32, 200.0f32)
+    umg_push_quad_clipped(mut quads, 0i32, 0u32, 0u32, 0.0f32, 0.0f32, 0.0f32, 0.0f32, 50.0f32, 60.0f32, 90.0f32, 80.0f32, 0.0f32, 0.0f32, 1.0f32, 1.0f32, UmgColor.white(), screen)
+    umg_turn_quads(mut quads, 0u64, 90.0f32, 70.0f32, 70.0f32, screen)
+    // The top left goes to the top right: a quarter turn clockwise.
+    assert std.f32.abs(quads[0].turned_x[0] - 80.0f32) < 0.01f32 && std.f32.abs(quads[0].turned_y[0] - 50.0f32) < 0.01f32
+    assert std.f32.abs(quads[0].turned_x[2] - 60.0f32) < 0.01f32 && std.f32.abs(quads[0].turned_y[2] - 90.0f32) < 0.01f32
+    assert quads[0].clip_x0 >= 0.0f32 && quads[0].clip_x1 <= 200.0f32
+    let bounds = umg_turned_bounds(UmgRect.new(50.0f32, 60.0f32, 40.0f32, 20.0f32), 90.0f32, 70.0f32, 70.0f32)
+    assert std.f32.abs(bounds.x - 60.0f32) < 0.01f32 && std.f32.abs(bounds.h - 40.0f32) < 0.01f32
+}

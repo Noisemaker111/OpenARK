@@ -518,6 +518,8 @@ pub struct ReplicatedPlayerStatus {
     pub current_stamina: f32
     pub max_oxygen: f32
     pub current_oxygen: f32
+    pub max_torpor: f32 = 100.0f32
+    pub current_torpor: f32 = 0.0f32
     pub max_food: f32
     pub current_food: f32
     pub max_water: f32
@@ -571,6 +573,25 @@ priv fn norm_ratio(cur: f32, mx: f32, fallback: f32) -> f32 {
     if mx <= 1.0e-4f32 { return fallback }
     let r = cur / mx
     if r < 0.0f32 { 0.0f32 } else if r > 1.0f32 { 1.0f32 } else { r }
+}
+
+/// The values themselves.
+/// @derived APrimalCharacter::GetCurrentStatusValue (ShooterGame.pdb)
+pub fn ReplicatedPlayerStatus.values(st: ReplicatedPlayerStatus) -> SurvivorStats {
+    SurvivorStats {
+        health: st.current_health, stamina: st.current_stamina, oxygen: st.current_oxygen,
+        food: st.current_food, water: st.current_water, weight: st.current_weight,
+    }
+}
+
+/// The most each value can be.
+/// @derived APrimalCharacter::GetMaxStatusValue (ShooterGame.pdb)
+pub fn ReplicatedPlayerStatus.most(st: ReplicatedPlayerStatus) -> SurvivorStats {
+    SurvivorStats {
+        health: st.max_health, stamina: st.max_stamina, oxygen: st.max_oxygen,
+        food: st.max_food, water: st.max_water,
+        weight: if st.max_inventory_weight > 1.0f32 { st.max_inventory_weight } else { st.max_weight },
+    }
 }
 
 /// Converts live server-replicated `PrimalCharacterStatusComponent` values into normalized `[0..1]` HUD gauges.
@@ -705,6 +726,7 @@ priv fn read_status_subobject_props(
             let v = r.read_f32(buf)?
             if h == 3u32 { status.max_health = v }
             else if h == 4u32 { status.max_stamina = v }
+            else if h == 5u32 { status.max_torpor = v }
             else if h == 6u32 { status.max_oxygen = v }
             else if h == 7u32 { status.max_food = v }
             else if h == 8u32 { status.max_water = v }
@@ -736,6 +758,7 @@ priv fn read_status_subobject_props(
             let v = r.read_f32(buf)?
             if h == 34u32 { status.current_health = v }
             else if h == 35u32 { status.current_stamina = v }
+            else if h == 36u32 { status.current_torpor = v }
             else if h == 37u32 { status.current_oxygen = v }
             else if h == 38u32 { status.current_food = v }
             else if h == 39u32 { status.current_water = v }

@@ -1,0 +1,37 @@
+# Client answers
+
+Our client checked against ARK's own functions. The real function of `ShooterGame.exe` is run on an input in an emulator,
+its answer is written down, and the Blood function that does the same job is given the same input. No game, window,
+graphics card or recording is involved.
+
+```
+bash tools/client-answers.sh                                   # every function
+bash tools/client-answers.sh FLinearColor::ToFColor            # one, by its name or a part of it
+```
+
+It prints the inputs where ours differs from ARK, with both answers, and names the file with all of them. It needs no game
+files. After the first build only what you changed is built.
+
+## To close a function
+
+1. Run the command with its name.
+2. Change the Blood function `answer_like_ark` (`blood-ark-client/stock_answers.blood`) calls for it.
+3. Run it again until no answers differ.
+
+`nothing of ours answers this yet` means the client has no function for that job: write it, then call it there. Never do
+the work inside `answer_like_ark`: it may only ask the code the client itself runs. `answers/` is what ARK said: never edit it.
+
+## To add a function
+
+Add a `@family` to `client-answers/client_questions.py`, run `bash tools/client-answers.sh ask <family>`, and add the
+function to `answer_like_ark`. The emulator is the server's (`stock-answers/`, `docs/stock-answers.md`): a call or a value
+nobody filled in is an error with its name, never a guess. Asking fetches nothing: it needs the client program and its
+symbols, which `openark pdb client src <any function>` puts in place. The sky and clouds are a library of their own
+(trueSKY, `SimulSky_MD.dll`): its families are in `sky_questions.py`, `ask sky [family]` asks it, and
+`bash tools/ark-client-list.sh` puts it in place; the game's own sky sequences it is asked with are fetched the first time. Those files never go in git.
+
+## What a verdict says
+
+`client-answers/verdicts.tsv` (not in git) has a line for each number of each function: how many answers are the same,
+differ or could not be asked, and how many of the function's basic blocks the questions went through. A function without
+differences is exact on what was asked and no more. `blood run ark-client-list -- match` counts it as exact.

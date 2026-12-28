@@ -106,7 +106,16 @@ priv fn answer_like_ark(function: str, q: StockAnswer) -> Option<Vec<f32>> {
     }
     if function == "APrimalDinoAIController::GetTargetingDesire" {
         // Its own kind it never attacks; the teams say the rest.
-        return .Some([target_desire(n[3] != 0.0f32 && q.inputs[0] != "itself", n[4])])
+        let kind = q.inputs[0]
+        let hunter = TargetTraits {
+            desirability: 1.0f32, player_multiplier: n[6], range: n[7], linear: n[8], exponent: n[9], beyond: n[10], aggro_multiplier: n[11],
+            marks: trait_mark(n[13], TRAIT_SPARES_CARNIVORES) | trait_mark(n[14], TRAIT_IGNORES_WILD) | trait_mark(n[15], TRAIT_IGNORES_LIVE_UNRIDDEN)
+                | trait_mark(n[19], TRAIT_ONLY_PLAYERS_OR_TAMED) | trait_mark(n[20], TRAIT_ONLY_PLAYERS),
+        }
+        let prey = TargetTraits { desirability: n[5], player_multiplier: 1.0f32, range: 0.0f32, linear: 1.0f32, exponent: 1.0f32, beyond: 0.0f32, aggro_multiplier: 0.0f32,
+            marks: trait_mark(n[22], TRAIT_CARNIVORE) | trait_mark(n[23], TRAIT_IGNORED_BY_WILD) }
+        let player = kind == "Player" || kind == "Asleep"
+        return .Some([target_desire(n[3] != 0.0f32 && kind != "itself", n[4], hunter, prey, player, false)])
     }
     if function == "APrimalDinoAIController::FindTarget" {
         // Whoever it notices and wants most, by ARK's own number for how much.
@@ -117,7 +126,9 @@ priv fn answer_like_ark(function: str, q: StockAnswer) -> Option<Vec<f32>> {
             let who = q.inputs[at]
             let is_wild = who != "Player" && who != "Crouched" && who != "Prone" && who != "Asleep"
             if who == "nobody" || n[at + 4u64] <= most { continue }
-            if !notices(n[0], n[1], n[2], n[3], is_wild, true, Vec3.new(n[at + 1u64], n[at + 2u64], n[at + 3u64])) { continue }
+            // Our server knows who sleeps, and not who crouches or lies down.
+            let seen = if who == "Asleep" { 1.0f32 - LYING_RANGE_LOSS } else { 1.0f32 }
+            if !notices(n[0], seen, n[1], n[2], n[3], is_wild, true, Vec3.new(n[at + 1u64], n[at + 2u64], n[at + 3u64])) { continue }
             most = n[at + 4u64]
             chosen = k.to_f32() + 1.0f32
         }
@@ -125,6 +136,10 @@ priv fn answer_like_ark(function: str, q: StockAnswer) -> Option<Vec<f32>> {
     }
     .None
 }
+
+/// The mark a question's column of 0 or 1 stands for.
+/// @derived stock-answers/target_questions.py HUNTER_MARKS, BRAIN_MARKS, TARGET_MARKS
+priv fn trait_mark(column: f32, mark: u8) -> u8 { if column != 0.0f32 { mark } else { 0u8 } }
 
 /// Whether a column is a word or a whole number and not one of ARK's floats.
 priv fn is_plain(column: str) -> bool { column == "seed" || column == "target" || column.ends_with(".who") }

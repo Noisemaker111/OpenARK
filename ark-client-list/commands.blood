@@ -2,6 +2,8 @@
 namespace ark_client_list
 
 const LIST: str = "ark-client-list/stock.tsv"
+/// What ARK's own answers say of ours, when `bash tools/client-answers.sh` has run in this checkout.
+const VERDICTS: str = "client-answers/verdicts.tsv"
 
 pub fn run_command(args: Vec<str>) -> u8 needs { std.sys.Fs, std.sys.Stdio, std.tasks.Tasks } fails { ark_server_list.ReadFault } {
     if args.len() == 5u64 && args[0u64] == "build" { build(args[1u64], args[2u64], args[3u64], args[4u64])?; return 0u8 }
@@ -51,12 +53,15 @@ struct Tally {
     family: str
     total: u64
     present: u64
+    exact: u64
     left_out: u64
 }
 
 fn show_match(args: Vec<str>) needs { std.sys.Fs, std.sys.Stdio } fails { ark_server_list.ReadFault } {
     let entries = read_list(LIST)?
     let ours = read_client(".")?
+    // No verdicts here means nothing is proven here: every match stays "present but unproven".
+    let exact = ark_server_list.exact_in(std.sys.Fs.read_text(VERDICTS) catch { std.sys.IoError { .. } => "", std.Malformed { .. } => "" })
     let t = Vec.new<Tally>()
     let only = ""
     let missing = false
@@ -64,29 +69,32 @@ fn show_match(args: Vec<str>) needs { std.sys.Fs, std.sys.Stdio } fails { ark_se
     let lines = std.bytes.Bytes.new()
     for i in 0..entries.len() {
         let e = entries[i]
-        let k = for n in 0..t.len() { if t[n].family == e.family { break n } } else { t.push(Tally { family: e.family.clone(), total: 0u64, present: 0u64, left_out: 0u64 }); t.len() - 1u64 }
+        let k = for n in 0..t.len() { if t[n].family == e.family { break n } } else { t.push(Tally { family: e.family.clone(), total: 0u64, present: 0u64, exact: 0u64, left_out: 0u64 }); t.len() - 1u64 }
         if !e.left_out.is_empty() { t[k].left_out += 1u64; continue }
         t[k].total += 1u64
+        // An exact answer proves it is there, cited or not.
+        if exact.contains(e.key) { t[k].exact += 1u64; continue }
         if ours.place(e) is .Some(_) { t[k].present += 1u64 } else if missing && (only.is_empty() || only == e.family) { lines.push_str("${e.family}\t${e.key}\n") }
     }
     if missing { std.sys.Stdio.write_out(lines.view_of()) catch { std.sys.IoError { .. } => {} } }
-    let all = Tally { family: "all", total: 0u64, present: 0u64, left_out: 0u64 }
+    let all = Tally { family: "all", total: 0u64, present: 0u64, exact: 0u64, left_out: 0u64 }
     let rows = Vec.new<str>()
     for k in 0..t.len() {
         ark_server_list.say(t[k].line())
         rows.push(t[k].json())
         all.total += t[k].total
         all.present += t[k].present
+        all.exact += t[k].exact
         all.left_out += t[k].left_out
     }
     ark_server_list.say(all.line())
     for i in 0..args.len() {
         if args[i] != "--json" || i + 1u64 >= args.len() { continue }
-        let text = "{\"product\": \"ARK client, whole list\", \"matched\": 0, \"present\": ${all.present}, \"total\": ${all.total}, \"parts\": [${std.text.join(rows, ", ")}]}\n"
+        let text = "{\"product\": \"ARK client, whole list\", \"matched\": ${all.exact}, \"present\": ${all.present}, \"total\": ${all.total}, \"parts\": [${std.text.join(rows, ", ")}]}\n"
         std.sys.Fs.write(args[i + 1u64], std.bytes.of_str(text)) catch { std.sys.IoError { .. } => fail ark_server_list.ReadFault { what: "cannot write ${args[i + 1u64]}" } }
     }
 }
 
-fn Tally.line(t: Tally) -> str { "${t.family}: ${t.present} present but unproven, ${t.total - t.present} missing, of ${t.total} (${t.left_out} left out)" }
+fn Tally.line(t: Tally) -> str { "${t.family}: ${t.exact} exact, ${t.present} present but unproven, ${t.total - t.exact - t.present} missing, of ${t.total} (${t.left_out} left out)" }
 
-fn Tally.json(t: Tally) -> str { "{\"name\": \"${t.family}\", \"matched\": 0, \"present\": ${t.present}, \"total\": ${t.total}, \"leftOut\": ${t.left_out}}" }
+fn Tally.json(t: Tally) -> str { "{\"name\": \"${t.family}\", \"matched\": ${t.exact}, \"present\": ${t.present}, \"total\": ${t.total}, \"leftOut\": ${t.left_out}}" }

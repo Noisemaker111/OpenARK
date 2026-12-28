@@ -40,6 +40,13 @@ fn ArkServer.disconnect_peer(mut srv: ArkServer, pi: u64) needs { std.sys.Fs } {
     srv.reset_peer_session(pi)
 }
 
+/// Tells the client its connection is over. A client that leaves closes channel 0 itself, and stock answers with the same.
+/// @derived ShooterGameServer.pdb UNetConnection::Close (0x025f3a60), UChannel::CleanUp (0x024f82a0) ChIndex 0
+fn ArkServer.close_control_channel(mut srv: ArkServer, pi: u64, game_fd: std.os.Fd) needs { std.sys.Net } {
+    let _ = try { srv.peers[pi].conn.close_channel(CONTROL_CHANNEL_INDEX, false)?; true } catch { NetError { .. } => false }
+    let _ = srv.flush_peer(pi, game_fd)
+}
+
 /// A survivor told at login that their tribe is gone leaves no tribe in their saved data.
 /// @derived inferred from the recorded real server, not decompiled: AShooterGameMode::Logout, UPrimalPlayerData::SavePlayerData MyData.TribeID
 fn ArkServer.forget_gone_tribe(mut srv: ArkServer, pi: u64) {
@@ -93,5 +100,35 @@ test "an account that joins again gets the player id it had" {
     let other = srv.find_or_create_peer(std.sys.SocketAddr.V4 { ip, port: 50003u16 })
     srv.peers[other].handshake.steam_id = 76561198000000002u64
     assert srv.player_state_id(other) != had
+    }
+}
+
+test "a client that closes channel 0 has left, and nobody plays its survivor" {
+    provide { std.sys.Host } {
+    let ip = std.sys.Ipv4Addr.from_bits(0x7F00_0001u32)
+    let local = std.sys.SocketAddr.V4 { ip, port: 0u16 }
+    let left = try {
+        let qfd = std.sys.bind_udp(local)?
+        defer std.sys.Net.close_quiet(move qfd)
+        let gfd = std.sys.bind_udp(local)?
+        defer std.sys.Net.close_quiet(move gfd)
+        let cfd = std.sys.bind_udp(local)?
+        defer std.sys.Net.close_quiet(move cfd)
+        std.sys.Net.set_nonblocking(qfd, true)?
+        std.sys.Net.set_nonblocking(gfd, true)?
+        std.sys.Net.set_nonblocking(cfd, true)?
+        let port = std.sys.Net.local_port(gfd)?
+        let game = std.sys.SocketAddr.V4 { ip, port }
+        let srv = ArkServer.new("Goodbye", "TheIsland", port, spawn_dino_herd(1u64))
+        srv.on_fixture = true
+        let (conn, _, _, _, _, _) = connect_cluster_udp_client(cfd, mut srv, qfd, gfd, game, "Ember", "76561198000000783", false)?
+        assert srv.played_survivors().len() == 1u64 && srv.joined_count() == 1u64
+        let _ = try { conn.close_channel(CONTROL_CHANNEL_INDEX, false)?; true } catch { NetError { .. } => false }
+        let packets = conn.flush_net()
+        for i in 0..packets.len() { let _ = std.sys.Net.send_to(cfd, game, packets[i].bytes.view_of())? }
+        srv.poll_udp(qfd, gfd, 1u64)
+        srv.played_survivors().is_empty() && srv.joined_count() == 0u64
+    } catch { std.sys.IoError { .. } => false }
+    assert left
     }
 }
