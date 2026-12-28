@@ -3,7 +3,7 @@
 //! once (lazily, when the Performance tab first draws or toggles); rendering
 //! never reads the options file, and toggling merges with the launcher before saving.
 
-use super::{HitBox, HitId, MapUiState, SettingsTab, point_in_rect, truncate_chars};
+use super::{HitBox, HitId, MapUiState, SettingsTab, point_in_rect};
 use crate::hud::ark_ui::{draw_ark_box, draw_ark_divider};
 use crate::hud::canvas::{FontKind, palette};
 use crate::hud::draw_cmd::{DrawList, TextAlign, TextStyle};
