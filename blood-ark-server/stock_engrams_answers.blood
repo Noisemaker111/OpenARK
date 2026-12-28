@@ -1,0 +1,69 @@
+namespace blood_ark_server
+
+fn AskedContent.answer_engrams(mut c: AskedContent, function: str, q: StockAnswer) -> Vec<f32> needs { std.sys.Fs } {
+    if c.engrams.entry_of(q.subject) is .Some(e) { return engram_answer(function, c.roots, mut c.engrams, e, q) }
+    let of = q.subject.split("/")
+    if of.len() > 3u64 && of[2] == "Mods" && c.mod_engrams.0 != of[3] { c.read_mod(of[3]) }
+    let .Some(e) = c.mod_engrams.1.entry_of(q.subject) else { return if function == ENGRAM_ASKED_FOR { [std.f32.NAN; 3].to_vec() } else { [std.f32.NAN].to_vec() } }
+    engram_answer(function, c.roots, mut c.mod_engrams.1, e, q)
+}
+
+/// @derived stock-answers/content_questions.py `engrams`
+const ENGRAM_ASKED_FOR: str = "AShooterPlayerState::ServerRequestApplyEngramPoints_Implementation"
+
+const ENGRAM_GIVEN: str = "AShooterPlayerState::ServerUnlockEngram"
+
+priv fn EngramBook.entry_of(book: EngramBook, package: str) -> Option<u64> {
+    for i in 0..book.entries.len() { if book.entries[i].package == package { return .Some(i) } }
+    .None
+}
+
+/// Reads a mod's engrams as the server does. Each mod by itself: of two that replace the same engram only the first has its way.
+priv fn AskedContent.read_mod(mut c: AskedContent, name: str) needs { std.sys.Fs } {
+    let folder = std.path.join(c.roots.content_root, "Mods")
+    let ids = Vec.new<u64>()
+    let there = std.sys.Fs.list(folder) catch { std.sys.IoError { .. } => return }
+    for i in 0..there.len() {
+        if there[i].kind != .Dir { continue }
+        let id = parse_mod_ids_csv(there[i].name)
+        if id.len() == 1u64 { ids.push(id[0]) }
+    }
+    let mods = WorkshopModState.empty()
+    let _ = mods.load_mods_list(folder, ids)
+    let game_data = Vec.new<str>()
+    for m in 0..mods.mods.len() { if mods.mods[m].primal_game_data_virtual.starts_with("/Game/Mods/$name/") { game_data.push(mods.mods[m].primal_game_data_virtual.clone()) } }
+    let brought = read_mod_engrams(c.roots, game_data)
+    c.mod_engrams = (name.clone(), c.with_engrams(c.engrams.clone(), move brought))
+}
+
+/// `book` with the engrams of `sheet`, once each item they teach has a number.
+fn AskedContent.with_engrams(mut c: AskedContent, move book: EngramBook, move sheet: EngramSheet) -> EngramBook needs { std.sys.Fs } {
+    let items = sheet.items()
+    for i in 0..items.len() {
+        if c.roots.item_kind(items[i]) == ITEM_NONE { c.roots.added_items.insert(ascii_lower_str(items[i]), MAX_ITEM_KIND + 1u16 + c.roots.added_items.len().to_u32().to_u16()) }
+    }
+    book.add_engrams(c.roots, mut sheet)
+    move book
+}
+
+/// Whether a survivor may learn an engram; when it asks for it, also the points it then has left and whether it is handed the
+/// craftable entry.
+priv fn engram_answer(function: str, roots: ArkMapRoots, mut book: EngramBook, e: u64, q: StockAnswer) -> Vec<f32> {
+    // What a survivor has left is worked out anew from all it learned: here one with no level of its own, and `free` points bought.
+    if function == ENGRAM_GIVEN { return [book.free_points(0u16, [book.entries[e].kind].to_vec(), answer_int(q.inputs[0]).to_i32()).to_f32()].to_vec() }
+    let learned = Vec.new<u16>()
+    if q.inputs[3] != "nothing" {
+        let named = q.inputs[3].split(",")
+        for i in 0..named.len() {
+            let kind = roots.item_kind(named[i])
+            if kind != ITEM_NONE { learned.push(kind) }
+        }
+    }
+    book.map_groups = answer_int(q.inputs[2]).to_i32()
+    let (level, free) = (answer_int(q.inputs[0]).to_i32(), answer_int(q.inputs[1]).to_i32())
+    if function != ENGRAM_ASKED_FOR { return [if book.meets_requirements(e, level, free, learned) is .Ok(_) { 1.0f32 } else { 0.0f32 }].to_vec() }
+    match book.unlocks(e, level, free, learned) {
+        .Ok(cost) => [1.0f32, (free - cost).to_f32(), if book.entries[e].gives_blueprint { 1.0f32 } else { 0.0f32 }].to_vec()
+        .Err(_) => [0.0f32, free.to_f32(), 0.0f32].to_vec()
+    }
+}

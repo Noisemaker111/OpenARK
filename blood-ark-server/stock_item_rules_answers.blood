@@ -1,0 +1,79 @@
+namespace blood_ark_server
+
+fn AskedContent.answer_item_rules(mut c: AskedContent, function: str, q: StockAnswer) -> Vec<f32> needs { std.sys.Fs } {
+    let class = c.book.find(c.roots, q.subject)
+    if function.starts_with("UPrimalItem::Finish") {
+        let path = "${q.subject}.${class_name_of(q.subject)}"
+        let recipe = read_cooked_recipe_of(c.roots, mut c.book, ITEM_NONE, path) ?? CookedRecipe.of(ITEM_NONE, Vec.new<CookedIngredient>())
+        return item_made_answer(function, q, c.book.classes[class], recipe)
+    }
+    let first = if function == "UPrimalItem::CanBeArkTributeItem" && q.inputs[1] != "0" { c.book.first_listed_item(c.roots) } else { "" }
+    return item_rule_answer(function, q, c.book.classes[class], first)
+}
+
+/// @derived stock-answers/item_rule_questions.py FUNCTIONS, item_made_questions.py
+const ITEM_RULES_ASKED: [str; 14] = ["UPrimalItem::FinishCraftingBlueprint", "UPrimalItem::FinishRepairing", "UPrimalItem::GetItemWeight", "UPrimalItem::GetMaxItemQuantity", "UPrimalItem::GetSpoilingTime", "UPrimalItem::CanSpoil", "UPrimalItem::GetTimeToCraftBlueprint", "UPrimalItem::GetItemStatModifier", "UPrimalItem::UsesDurability",
+    "UPrimalItem::CanBeArkTributeItem", "UPrimalItem::CanCraftInInventory", "UPrimalItem::AllowEquipItem", "UPrimalInventoryComponent::GetItemTemplateQuantity", "UVictoryCore::IsValidItemForGrinding"]
+
+fn asks_an_item_rule(function: str) -> bool {
+    for i in 0..ITEM_RULES_ASKED.len() { if ITEM_RULES_ASKED[i] == function { return true } }
+    false
+}
+
+/// What the server answers about making an item of class `c`, or mending one.
+priv fn item_made_answer(function: str, q: StockAnswer, c: ClassSettings, recipe: CookedRecipe) -> Vec<f32> {
+    let roll = ItemRoll.none()
+    roll.quality = answer_int(q.inputs[0]).to_u32().to_u8()
+    if function == "UPrimalItem::FinishRepairing" {
+        let left = answer_f32(q.inputs[1])
+        let full = whole_durability(c, stat_rule_of(c, ITEM_STAT_DURABILITY).modifier(0u16))
+        let kept = if c.on("bUseBPGetItemDurabilityPercentage") { left } else { durability_kept(stat_rule_of(c, ITEM_STAT_DURABILITY).modifier(0u16) * left, full) }
+        let cost = item_repair_cost(recipe, roll, c.number("RepairResourceRequirementMultiplier"), kept)
+        return [craft_worth(c, true, roll.quality, 1.0f32 - kept), text_number(cost_text(cost))]
+    }
+    let made = made_of(c)
+    // Only a tribute's portal is stood up by the server.
+    let stands = if c.text("BossArenaManagerClass").is_empty() { "" } else { package_of_class_path(made.stands) }
+    let along = Vec.new<str>()
+    let listed = c.list("CraftingAdditionalItemsToGive")
+    for i in 0..listed.len() { along.push(package_of_class_path(listed[i].as_text())) }
+    [craft_worth(c, false, roll.quality, recipe.craft_xp), made.times.to_f32(), made.each.to_f32(), text_number(stands), text_number(std.text.join(along, "|")), text_number(cost_text(blueprint_cost(recipe, ITEM_NONE, roll)))]
+}
+
+/// A cost as the question writes it: `<class>*<how many>` each.
+priv fn cost_text(cost: Vec<(CookedIngredient, u32)>) -> str {
+    let out = Vec.new<str>()
+    for i in 0..cost.len() { out.push("${cost[i].0.package_path}*${cost[i].1}") }
+    std.text.join(out, "|")
+}
+
+/// What the server answers about the rules of an item of class `c`.
+priv fn item_rule_answer(function: str, q: StockAnswer, c: ClassSettings, first: str) -> Vec<f32> {
+    let how = q.inputs[0]
+    let blueprint = how == "blueprint"
+    if function == "UPrimalItem::GetItemStatModifier" {
+        let out = Vec.new<f32>()
+        for stat in 0u8..8u8 { out.push(stat_rule_of(c, stat).modifier(answer_int(how).to_u32().to_u16())) }
+        return out
+    }
+    [match function {
+        "UPrimalItem::GetItemWeight" => if how == "engram" { 0.0f32 } else if how == "as_skin" { weight_with_skin(c, c) } else { weight_of_one(c, blueprint) },
+        "UPrimalItem::GetMaxItemQuantity" => stack_of(c.whole("MaxItemQuantity"), answer_f32(how)).to_f32(),
+        "UPrimalItem::GetSpoilingTime" => set_up_item(c, false).spoils_in,
+        "UPrimalItem::CanSpoil" => one_if(can_spoil(c, blueprint)),
+        "UPrimalItem::GetTimeToCraftBlueprint" => time_to_make(c.number("BlueprintTimeToCraft"), least_time_to_make(c), answer_f32(how)),
+        "UPrimalItem::UsesDurability" => one_if(wears_out(c)),
+        "UPrimalItem::CanBeArkTributeItem" => one_if(may_go_up(c, first)),
+        "UPrimalItem::CanCraftInInventory" => {
+            let named = if q.inputs[2] == "none" { Vec.new<Setting>() } else { [Setting.Text { v: "${q.inputs[2]}.${class_name_of(q.inputs[2])}" }].to_vec() }
+            one_if(q.inputs[1] != "0" && bench_will_do(c, line_given(how), q.inputs[3] != "creature", named))
+        }
+        "UPrimalItem::AllowEquipItem" => one_if(can_be_worn(c, line_given(how), Wearer { survivor: false, awake: true, tag: q.inputs[1].replace("_", " ") })),
+        "UPrimalInventoryComponent::GetItemTemplateQuantity" => if counts_as(c, how, q.inputs[1] != "0") { c.whole("ItemQuantity").to_f32() } else { 0.0f32 },
+        "UVictoryCore::IsValidItemForGrinding" => one_if(can_be_ground(c, blueprint)),
+        _ => std.f32.NAN,
+    }]
+}
+
+/// A class a question names by all it descends from, itself first.
+priv fn line_given(text: str) -> ClassSettings { ClassSettings.known_by(if text == "none" { Vec.new<str>() } else { ascii_lower_str(text).split(",") }) }

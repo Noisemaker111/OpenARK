@@ -171,7 +171,7 @@ priv fn listens_on(rt: ServerBpRuntime, class: str) -> bool {
 /// Runs structure `si`'s own script for `event`, when its class has one and sets `flag` (empty for an event without one), and
 /// brings what it did to the world. What it answered; none when it did not run to its end.
 /// @derived ShooterGameServer.pdb UObject::ProcessEvent
-priv fn ArkServer.tell_structure(mut srv: ArkServer, si: u64, flag: str, event: str, move args: Vec<blood_ark_bpvm.Value>) -> Option<blood_ark_bpvm.Value> needs { std.sys.Fs } {
+fn ArkServer.tell_structure(mut srv: ArkServer, si: u64, flag: str, event: str, move args: Vec<blood_ark_bpvm.Value>) -> Option<blood_ark_bpvm.Value> needs { std.sys.Fs } {
     let kind = srv.structures.structures[si].kind
     if !srv.structure_has(kind, event) { return .None }
     let .Some(rt) = std.mem.take(mut srv.creature_scripts.rt) else { return .None }
@@ -331,6 +331,7 @@ fn ArkServer.structure_body(mut srv: ArkServer, mut rt: ServerBpRuntime, si: u64
 
 /// Forgets the script object of body `k`; the next use makes it anew from the world.
 priv fn ArkServer.drop_structure_body(mut srv: ArkServer, mut rt: ServerBpRuntime, k: u64) {
+    srv.script_tells.gone.push((srv.structure_scripts.bodies[k].object.id, srv.structure_scripts.bodies[k].id))
     rt.host.destroy_actor(srv.structure_scripts.bodies[k].object)
     rt.host.forget_items_of(srv.structure_scripts.bodies[k].bag, .None)
     rt.host.destroy_actor(srv.structure_scripts.bodies[k].bag)
@@ -397,6 +398,7 @@ fn ArkServer.settle_structure(mut srv: ArkServer, mut rt: ServerBpRuntime, k: u6
     if stopped || undone.is_some() {
         if undone is .Some(why) { srv.not_1to1("structure-script:${srv.structure_package(srv.structures.structures[si].kind)}", "$why, which does not reach the world yet, so nothing it did does") }
         rt.host.replication_events.clear()
+        rt.host.unsay(srv.structure_scripts.bodies[k].object)
         srv.drop_structure_body(mut rt, k)
         return false
     }
@@ -447,6 +449,7 @@ fn ArkServer.structure_multi_use(mut srv: ArkServer, pi: u64, ai: u64, si: u64, 
         if offered && bag_counts(rt, body) != carried {
             srv.not_1to1("structure-script:${srv.structure_package(srv.structures.structures[si].kind)}", "its script moves the survivor's items, which does not reach the world yet, so nothing it did does")
             rt.host.replication_events.clear()
+            rt.host.unsay(srv.structure_scripts.bodies[k].object)
             srv.drop_structure_body(mut rt, k)
             goes_on = false
         } else if !srv.settle_structure(mut rt, k, si) { goes_on = false }
@@ -499,7 +502,7 @@ fn ArkServer.structure_script_object(srv: ArkServer, si: u64) -> Option<blood_ar
 priv fn ArkServer.forget_structure_script(mut srv: ArkServer, mut rt: ServerBpRuntime, si: u64) {
     rt.host.replication_events.clear()
     let id = srv.structures.structures[si].structure_id
-    for k in 0..srv.structure_scripts.bodies.len() { if srv.structure_scripts.bodies[k].id == id { srv.drop_structure_body(mut rt, k); return } }
+    for k in 0..srv.structure_scripts.bodies.len() { if srv.structure_scripts.bodies[k].id == id { rt.host.unsay(srv.structure_scripts.bodies[k].object); srv.drop_structure_body(mut rt, k); return } }
 }
 
 /// Writes down what scripts made of a structure.

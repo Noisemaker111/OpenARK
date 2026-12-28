@@ -35,6 +35,8 @@ pub struct ScriptCall {
 }
 
 pub struct ScriptCalls {
+    /// The class of ARK's own code it comes from.
+    pub native: str
     pub fields: u32
     pub calls: Vec<ScriptCall>
 }
@@ -164,7 +166,8 @@ priv fn push_own_fields(roots: ArkMapRoots, pkg: blood_ark_core.UassetPackage, r
 /// Nothing when how many those are is not known.
 /// @derived ShooterGameServer.pdb FClassNetCacheMgr::GetClassNetCache (0x01f87200)
 pub fn read_script_calls(roots: ArkMapRoots, package: str) -> Option<ScriptCalls> needs { std.sys.Fs } {
-    let native = native_net_fields(native_class_of(roots, package))
+    let class = native_class_of(roots, package)
+    let native = native_fields_of(class)
     if native == 0u32 { return .None }
     let packages = Vec.new<str>()
     let cur = package.clone()
@@ -173,12 +176,31 @@ pub fn read_script_calls(roots: ArkMapRoots, package: str) -> Option<ScriptCalls
         let .Some(class) = read_cooked_class(roots, cur) else { return .None }
         cur = class.parent.clone()
     }
-    let out = ScriptCalls { fields: native, calls: Vec.new<ScriptCall>() }
+    let out = ScriptCalls { native: class, fields: native, calls: Vec.new<ScriptCall>() }
     for k in 0..packages.len() {
         let .Some((raw, pkg)) = open_cooked_package(roots, packages[packages.len() - 1u64 - k]) else { return .None }
         push_own_fields(roots, pkg, raw.view_of(), mut out)
     }
     .Some(move out)
+}
+
+/// How many net fields a class of ARK's own code has; 0 when that is not known.
+/// @derived ShooterGameServer.pdb FClassNetCacheMgr::GetClassNetCache (0x01f87200)
+fn native_fields_of(class: str) -> u32 {
+    let counted = native_net_fields(class)
+    if counted != 0u32 { return counted }
+    match listed_field_range(class) { .Some((_, end)) => end, .None => 0u32 }
+}
+
+/// The calls it has from ARK's own code, numbered for this class.
+/// @derived ShooterGameServer.pdb FClassNetCacheMgr::GetClassNetCache (0x01f87200)
+fn ScriptCalls.stock_cache(c: ScriptCalls) -> ClassNetCache {
+    let out = ClassNetCache.new(c.native, native_fields_of(c.native), c.fields)
+    if c.native.starts_with("PrimalStructure") {
+        add_listed_calls(mut out, "PrimalStructure")
+        if native_fields_of(c.native) >= 101u32 { add_primal_structure_item_container_calls(mut out) }
+    } else if c.native == "PrimalBuff" { add_actor_calls(mut out); add_primal_buff_calls(mut out) } else { add_listed_calls(mut out, c.native) }
+    out
 }
 
 /// @derived ShooterGameServer.pdb FClassNetCache::GetFromField
@@ -252,6 +274,23 @@ priv fn read_script_value(mut r: BitReader, buf: [u8], wire: ScriptWire, pm: Pac
 /// One call on actor `guid`, ready to send on its channel.
 /// @derived ShooterGameServer.pdb UNetDriver::InternalProcessRemoteFunction, FRepLayout::SendPropertiesForRPC
 fn ScriptCalls.bunch(c: ScriptCalls, call: u64, ch_index: u32, guid: NetworkGuid, args: Vec<RepPropValue>, mut pm: PackageMapClient, cache: NetGuidCache) -> (Bunch, Vec<NetworkGuid>) fails { NetError } {
+    let (reliable, field) = c.write_call(call, args, mut pm, cache)?
+    call_bunch(ch_index, guid, false, reliable, field, mut pm, cache)?
+}
+
+/// A written call on actor `guid`; `carried` when the channel is another actor's.
+/// @derived ShooterGameServer.pdb UActorChannel::BeginContentBlock (0x024fd9d0)
+fn call_bunch(ch_index: u32, guid: NetworkGuid, carried: bool, reliable: bool, field: BitWriter, mut pm: PackageMapClient, cache: NetGuidCache) -> (Bunch, Vec<NetworkGuid>) fails { NetError } {
+    let body = BitWriter.with_bit_capacity(64u64 + field.num_bits)
+    if carried { ContentBlockHeader.stable_subobject(false, guid, true).write_to(mut body, mut pm, cache) } else { ContentBlockHeader.actor(false, guid).write_to(mut body, mut pm, cache) }
+    body.write_int_packed(field.num_bits.to_u32())
+    body.write_bitwriter(field)
+    finalize_actor_bunch(ch_index, reliable, false, Vec.new<NetworkGuid>(), move body, mut pm, cache)
+}
+
+/// The bits of one call, and whether it must arrive.
+/// @derived ShooterGameServer.pdb UNetDriver::InternalProcessRemoteFunction, FRepLayout::SendPropertiesForRPC
+fn ScriptCalls.write_call(c: ScriptCalls, call: u64, args: Vec<RepPropValue>, mut pm: PackageMapClient, cache: NetGuidCache) -> (bool, BitWriter) fails { NetError } {
     let name = c.calls[call].name.clone()
     let .Some(params) = c.calls[call].params else { fail nerr("$name has a parameter this server cannot write") }
     if args.len() != params.len() { fail nerr("$name takes ${params.len()} parameters, got ${args.len()}") }
@@ -268,12 +307,7 @@ fn ScriptCalls.bunch(c: ScriptCalls, call: u64, ch_index: u32, guid: NetworkGuid
     field.write_int_wrapped(c.calls[call].index, c.fields + 1u32)
     field.write_int_packed(bits.num_bits.to_u32())
     field.write_bitwriter(bits)
-    let body = BitWriter.with_bit_capacity(64u64 + field.num_bits)
-    ContentBlockHeader.actor(false, guid).write_to(mut body, mut pm, cache)
-    body.write_int_packed(field.num_bits.to_u32())
-    body.write_bitwriter(field)
-    let reliable = (c.calls[call].flags & FUNC_NET_RELIABLE) != 0u32
-    finalize_actor_bunch(ch_index, reliable, false, Vec.new<NetworkGuid>(), move body, mut pm, cache)
+    ((c.calls[call].flags & FUNC_NET_RELIABLE) != 0u32, move field)
 }
 
 /// Every call a client's bunch makes on the actor: its place in `calls` and its arguments.
