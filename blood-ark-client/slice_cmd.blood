@@ -239,6 +239,7 @@ priv fn cmd_slice(cfg: SliceConfig) -> u8 needs { std.sys.Env, std.sys.Fs, std.s
     load_ark_sky_curves_into(mut map_sky, dirs.content_root, cfg.time_of_day)
     let gpu_passes = upload_ark_post_process_and_clouds(map_sky, dirs.content_root, cfg.max_tex)
     let post_volumes = load_post_volumes(dirs.seekfree_root)
+    let still_conditions = load_still_conditions(dirs)
     update_post_process_at(mut gpu_passes, map_sky, post_volumes.view_of(), dirs.content_root, math.Vec3.new(cfg.ue_x, cfg.ue_y, cfg.ue_z + cfg.eye_offset_z))
     let t_sky1 = std.sys.Clock.now()
 
@@ -413,6 +414,7 @@ priv fn cmd_slice(cfg: SliceConfig) -> u8 needs { std.sys.Env, std.sys.Fs, std.s
     }
 
     if live_remote_snap.is_none() && cfg.connect_str.is_empty() && cfg.show_hud && cfg.weapon_name.is_empty() {
+        if still_conditions is .Some(sc) { sc.submit(dirs.content_root, math.Vec3.new(cfg.ue_x, cfg.ue_y, cfg.ue_z + cfg.eye_offset_z), cfg.time_of_day, cfg.width, cfg.height) }
         upload_unarmed_viewmodel(2040u32, 2041u32, dirs.content_root, cam, cfg.anim_time, cfg.max_tex, fists_pose(cfg.show_inventory, still_survivor_speed(slice, cam), false))
     }
     env_fx.apply_underwater_extinction(uw_ext, cam.position.y)
@@ -984,6 +986,39 @@ priv fn still_survivor_speed(slice: LoadedWorldSlice, cam: Camera) -> f32 {
     if eye < 1.52f32 || eye > 4.0f32 { 4000.0f32 } else { 0.0f32 }
 }
 
+/// What the condition icons of a still need, read once. The recordings' survivor was given creative mode, which learns every
+/// engram and puts its helper buff on them, so a still shows that survivor.
+/// @derived UShooterCheatManager::SetCreativeModeOnPawn (ShooterGame.exe rva 0xe21c80)
+priv struct StillConditions {
+    priv rules: ConditionRules
+    priv climate: BiomeClimate
+    priv creative: ConditionTile
+}
+
+/// @derived UShooterCheatManager::SetCreativeModeOnPawn (ShooterGame.exe rva 0xe21c80)
+priv fn load_still_conditions(dirs: ArkGameDirs) -> Option<StillConditions> needs { std.sys.Fs, std.sys.Stdio } {
+    let rules = load_condition_rules(dirs.content_root)
+    let creative = load_buff_tile(dirs.content_root, "PrimalEarth/CoreBlueprints/Buffs/Buff_CreativeModeHelper.uasset")
+    let .Some(r) = move rules else {
+        std.sys.Stdio.eprintln("condition icons not drawn: the cooked game data or status component is missing or unreadable")
+        return .None
+    }
+    let .Some(c) = move creative else {
+        std.sys.Stdio.eprintln("condition icons not drawn: the creative buff's blueprint is missing or unreadable")
+        return .None
+    }
+    let climate = load_biome_climate(dirs.seekfree_root)
+    if climate.base.is_empty() || climate.zones.is_empty() { std.sys.Stdio.eprintln("no temperature: the day cycle's or the biomes' map is missing or unreadable") }
+    .Some(StillConditions { rules: move r, climate: move climate, creative: move c })
+}
+
+/// @derived UPrimalCharacterStatusComponent::DrawLocalPlayerHUD (ShooterGame.exe rva 0x5b3b60)
+priv fn StillConditions.submit(c: StillConditions, content_root: str, at: math.Vec3, hours: f32, width: u32, height: u32) needs { std.sys.Fs, std.sys.Stdio, ArkWgpuHost } {
+    let tiles = c.rules.conditions(ReplicatedPlayerStatus.default_empty(), c.climate.at(at, hours))
+    tiles.push(ConditionTile { icon: c.creative.icon.clone(), buff_type: c.creative.buff_type })
+    condition_tiles_submit(content_root, c.rules, tiles.view_of(), width, height)
+}
+
 /// @derived draw_minimap (ark-render/crates/ark-render/src/map/ui/draw.rs)
 priv fn slice_minimap_pose(map_name: str, ue_x: f32, ue_y: f32, yaw_deg: f32, hours: f32) -> MinimapPose {
     MinimapPose { map_name: map_name.clone(), ue_x, ue_y, yaw_deg, hours, day: 1u32 }
@@ -1280,6 +1315,7 @@ priv fn cmd_slice_batch(args: [str]) -> u8 needs { std.sys.Env, std.sys.Fs, std.
 
     let blobs = SliceBlobCache.new(cdir, true)
     let post_volumes = load_post_volumes(dirs.seekfree_root)
+    let still_conditions = load_still_conditions(dirs)
     let tod_skies = Vec.with_capacity<MapSkySettings>(tod_keys.len())
     for ti in 0u64..tod_keys.len() {
         let ms = map_sky_base.clone()
@@ -1394,6 +1430,7 @@ priv fn cmd_slice_batch(args: [str]) -> u8 needs { std.sys.Env, std.sys.Fs, std.
             slice.world_scale, job.width, job.height, 2750.0f32,
         )
         if job.show_hud || job.show_inv {
+            if still_conditions is .Some(sc) { sc.submit(dirs.content_root, math.Vec3.new(job.ue_x, job.ue_y, job.ue_z + job.eye_z), job.tod, job.width, job.height) }
             upload_unarmed_viewmodel(2040u32, 2041u32, dirs.content_root, cam, 0.0f32, job.max_tex, fists_pose(job.show_inv, still_survivor_speed(slice, cam), false))
         } else {
             let _ = ArkWgpuHost.clear_mesh_slot(2040u32)
