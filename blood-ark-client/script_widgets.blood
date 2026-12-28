@@ -35,7 +35,7 @@ struct ScreenTree {
 fn viewport_classes(hud: bool) -> Vec<ScreenStart> {
     if hud { return [ScreenStart { package: "/Game/PrimalEarth/UI/PlayerHUDNew", scope: "playerhudnew_c", parent: "", field: "" }] }
     [ScreenStart { package: "/Game/PrimalEarth/UI/Hub", scope: "hub_c", parent: "", field: "" },
-     ScreenStart { package: "/Game/PrimalEarth/UI/Inventory/InventoryMenu2", scope: "hub_c/submenuswitcher/inventorymenu2_c", parent: "", field: "" },
+     ScreenStart { package: "/Game/PrimalEarth/UI/Inventory/InventoryMenu2", scope: "inventorymenu2_c", parent: "", field: "" },
      ScreenStart { package: "/Game/PrimalEarth/UI/Inventory/StructureStatsPanel", scope: "structurestatspanel", parent: "", field: "" }]
 }
 
@@ -44,7 +44,7 @@ fn screen_scope(doc: UmgDocument, name: str) -> str {
     for n in doc.nodes {
         let end = n.scope_path.rfind("/") catch { NotFound => continue }
         let owner = n.scope_path[0u64..end].clone()
-        if owner == name || owner.ends_with("/$name") { return owner }
+        if owner == name || !name.contains("/") && owner.ends_with("/$name") { return owner }
     }
     ""
 }
@@ -172,4 +172,30 @@ fn LiveUdpSession.screen_frame(mut sess: LiveUdpSession, ui: UmgInventoryUi, hud
         sess.menu_scripts.pointer(mut s.host, input, ui.last_hits.view_of())
     } else { sess.menu_scripts.close(mut s.host) }
     sess.scripts = .Some(move s)
+}
+
+/// Walk the same mounted roots and typed child imports as the viewport, without constructing any object.
+fn cmd_script_widgets(args: Vec<str>) -> u8 needs { std.sys.Fs, std.sys.Stdio } {
+    if args.len() < 2u64 { write_line("script-widgets <Content>..."); return 2u8 }
+    let out = Vec.new<str>()
+    for at in 1u64..args.len() {
+        let files = drop_content(args[at])
+        let s = ClientScripts.new("")
+        for hud in [true, false] {
+            for row in screen_classes(files, hud, .None) {
+                let class = s.load_class(files, row.package) ?? continue
+                let .Some(.Blueprint(index)) = s.host.memory.resolve_function(.None, .Some(class), "Construct") else { continue }
+                let body = s.host.memory.functions[index]
+                let def = s.host.memory.classes.get_view(body.owner_class.lower()) ?? continue
+                let owner = def.path.split(".")[0].clone()
+                if mounted_blueprint(owner) {
+                    let place = if hud { "hud" } else { "inventory" }
+                    out.push("$place\t${row.scope}\t${row.package}\t$owner::${body.name}")
+                }
+            }
+        }
+    }
+    out.sort()
+    for line in out { write_line(line) }
+    if out.is_empty() { 1u8 } else { 0u8 }
 }

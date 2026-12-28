@@ -106,6 +106,18 @@ The local world's `gaps` command reports script faults and outgoing script calls
 A call aimed at the server cannot run the server body in the client. A network actor opening does not
 start level scripts, and an unloaded class cannot dispatch an event.
 
+## HUD and inventory script objects
+
+The connection opens the player HUD and inventory script objects only when the window mounts those
+screens. It follows each nested widget's imported class and matches its scope in the live document.
+Each instance gets the local controller, its own named controls and references to its children.
+Children construct before their parents. A click reaches the named component's bound handler on
+release inside the same button. Closing a screen releases its instances and their timers.
+
+`blood run blood-ark-client -- script-widgets <Content>...` lists the scopes and implementing
+constructors for the HUD, inventory and mounted panels. It reads cooked packages without opening
+a window. It does not claim that all other menus open or that every visual property has been applied.
+
 ## Replicated properties
 
 A cooked class extends its native wire layout in parent-first order. Each property can name a function

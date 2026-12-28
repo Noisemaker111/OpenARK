@@ -19,3 +19,28 @@ test "widget scripts construct the actual Player HUD and release it with its con
         assert(!tree.opened && !s.host.is_valid_object(root_id) && !s.host.is_valid_object(element))
     }
 }
+
+test "widget scripts deliver a click to the bound screen only on release inside the button" {
+    let s = ClientScripts.new("")
+    copy_on(mut s, "Clicked", "Seen")
+    let owner = s.host.memory.spawn_object("Dialog", "Parent")
+    let button = s.host.memory.spawn_object("PlayButton", "Button")
+    s.host.keep(owner, "Seen", .Bool(true))
+    s.host.keep(button, "bIsEnabled", .Bool(true))
+    let tree = ScreenTree {}
+    tree.slots.push(ScreenSlot { id: button, node: 1u64, owner })
+    tree.clicks.insert(1u64, "Clicked")
+    let hits = [UmgHitEntry { node_id: 1u64, name: "PlayButton", scope_path: "hub_c/dialog/playbutton", action_tag: "",
+        z_order: 0i32, seq: 0u64, rect: UmgRect.new(10.0f32, 20.0f32, 80.0f32, 40.0f32) }]
+    let input = input_frame(WIN_KEY_LMB)
+    input.mouse_x = 40i32
+    input.mouse_y = 30i32
+    tree.pointer(mut s.host, input, hits)
+    assert(!s.host.held(owner, "Clicked").as_bool())
+    tree.pointer(mut s.host, input_frame(0u32), hits)
+    assert(!s.host.held(owner, "Clicked").as_bool())
+    tree.pointer(mut s.host, input, hits)
+    input.key_mask = 0u32
+    tree.pointer(mut s.host, input, hits)
+    assert(s.host.held(owner, "Clicked").as_bool())
+}
