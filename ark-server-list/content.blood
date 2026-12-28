@@ -48,8 +48,30 @@ struct ScreenClass {
 fn screen_classes() -> Vec<ScreenClass> {
     [
         ScreenClass { base: "UVisual", why: "a menu: only a game window shows one", function: "UUserWidget::AddToViewport", proof: "UGameViewportClient" },
+        ScreenClass { base: "UCameraShake", why: "a shake of the player's view: the server only tells the player's game to play it", function: "APlayerController::ClientPlayCameraShake", proof: "ENGINE_ClientPlayCameraShake" },
+        drawn("UAtmosphericFogComponent"), drawn("UDecalComponent"), drawn("UEQSRenderingComponent"), drawn("UExponentialHeightFogComponent"),
+        drawn("ULightComponent"), drawn("UReflectionCaptureComponent"), drawn("USkyLightComponent"), drawn("UWindDirectionalSourceComponent"),
         ScreenClass { base: "AHUD", why: "the player's screen: made for a local player only", function: "APlayerController::SpawnDefaultHUD", proof: "Cast<ULocalPlayer>" },
     ]
+}
+
+/// A part that is only drawn: all it does is give itself to the world's scene, and a server's scene is an empty one.
+fn drawn(base: str) -> ScreenClass {
+    ScreenClass { base: base.clone(), why: "light, fog or the like: it is only drawn, and a server has nothing to draw with", function: "FRendererModule::AllocateScene", proof: "FNULLSceneInterface" }
+}
+
+const DRAWS: str = "::CreateRenderState_Concurrent"
+
+/// The parts that give themselves to the scene. Those with a body (`UPrimitiveComponent`) are walked into and hit too.
+fn drawn_in_code(functions: Vec<StockFunction>, bases: Map<str, str>) -> Vec<str> {
+    let out = Vec.new<str>()
+    for i in 0..functions.len() {
+        let name = functions[i].name
+        if !name.ends_with(DRAWS) { continue }
+        let owner = name[0u64..name.len() - DRAWS.len()].clone()
+        if owner != "UActorComponent" && !descends(bases, owner, "UPrimitiveComponent") { out.push(move owner) }
+    }
+    out
 }
 
 pub struct Content {
@@ -151,13 +173,15 @@ pub fn screen_reason(bases: Map<str, str>, native: str) -> str {
     ""
 }
 
-/// Fails when a stock function no longer shows what a rule rests on.
-pub fn check_screen_rules(dir: str, functions: Vec<StockFunction>) needs { std.sys.Fs } fails { ReadFault } {
+/// Fails when a stock function no longer shows what a rule rests on, or draws something no rule names.
+pub fn check_screen_rules(dir: str, functions: Vec<StockFunction>, bases: Map<str, str>) needs { std.sys.Fs } fails { ReadFault } {
     let all = screen_classes()
     for i in 0..all.len() {
         let body = body_named(dir, functions, all[i].function)?
         if !body.contains(all[i].proof) { fail ReadFault { what: "${all[i].function} does not hold ${all[i].proof}: the rule for ${all[i].base} has no ground" } }
     }
+    let parts = drawn_in_code(functions, bases)
+    for i in 0..parts.len() { if screen_reason(bases, parts[i]).is_empty() { fail ReadFault { what: "${parts[i]} is only drawn and no rule names it" } } }
 }
 
 const FUNC_COSMETIC: u32 = 0x8u32
@@ -246,7 +270,7 @@ pub fn list_content(c: Content, code: Map<str, Vec<str>>, fields: Map<str, str>,
             let owner = if part == cl.name { native.clone() } else { full.lookup(part) ?? continue }
             let look = "$owner.${s[dot + 1u64..s.len()]}"
             let found = known.lookup(look) ?? {
-                let f = read_values_of(c, code, called, fields, look) ?? ""
+                let f = if screen_reason(c.bases, owner).is_empty() { read_values_of(c, code, called, fields, look) ?? "" } else { "" }
                 known.insert(look.clone(), f.clone())
                 f
             }

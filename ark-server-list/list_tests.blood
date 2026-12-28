@@ -64,3 +64,24 @@ test "a creature is there only when every value it sets is read, exact only when
 test "a count in base 36 comes back as it was" {
     for i in 0..3000u64 { assert(from_short(short_number(i)) == i) }
 }
+
+test "a part that is only drawn is found from the code, and one with a body is not" {
+    let bases: Map<str, str> = Map.new()
+    bases.insert("UPointLightComponent", "ULightComponent")
+    bases.insert("USkinnedMeshComponent", "UMeshComponent")
+    bases.insert("UMeshComponent", "UPrimitiveComponent")
+    let parts = Vec.new<StockFunction>()
+    let owners = ["UActorComponent", "UPrimitiveComponent", "USkinnedMeshComponent", "ULightComponent"]
+    for i in 0..owners.len() { parts.push(StockFunction { name: "${owners[i]}::CreateRenderState_Concurrent", address: 0u64, file: "", line: 1u64, lines: 1u64 }) }
+    let found = drawn_in_code(parts, bases)
+    assert(found == ["ULightComponent"])
+    assert(!screen_reason(bases, "UPointLightComponent").is_empty())
+    assert(screen_reason(bases, "USkinnedMeshComponent").is_empty())
+}
+
+test "a virtual timer's slot is read from its jump, and a class's main table is its engine base's" {
+    assert(slot_of([0x48u8, 0x8bu8, 0x01u8, 0xffu8, 0xa0u8, 0x50u8, 0x0au8, 0x00u8, 0x00u8]) == .Some(2640u64))
+    assert(slot_of([0x48u8, 0x89u8, 0x5cu8, 0x24u8, 0x08u8, 0x48u8, 0x89u8, 0x74u8, 0x24u8]) == .None)
+    let t = read_tables("0x00000010  0x0      data   APawn::`vftable'  ??_7APawn@@6BINavAgentInterface@@@\n0x00000020  0x0      data   APawn::`vftable'  ??_7APawn@@6BAActor@@@\n0x00000030  0x0      data   APawn::`vftable'  ??_7APawn@@6B@\n0x00000040  0x0      data   AInfo::`vftable'  ??_7AInfo@@6B@\n")
+    assert(t.lookup("APawn") == .Some(0x20u64) && t.lookup("AInfo") == .Some(0x40u64))
+}

@@ -22,4 +22,6 @@ if [ ! -e "$game/.whole" ]; then
 fi
 types=$cache/server-types.txt
 [ -s "$types" ] || { binary-decompile struct "$engine/ShooterGameServer.pdb" >"$types.part" && mv "$types.part" "$types"; }
-blood run ark-server-list -- build "$cache/decompiled/server" "$cache/decompiled/client" "$engine/ShooterGameServer.exe" "$types" "$game/ShooterGame"
+tables=$cache/server-tables.txt
+[ -s "$tables" ] || { binary-decompile symbols "$engine/ShooterGameServer.exe" --pdb "$engine/ShooterGameServer.pdb" --filter vftable --limit 10000000 >"$tables.part" && mv "$tables.part" "$tables"; }
+blood run ark-server-list -- build "$cache/decompiled/server" "$cache/decompiled/client" "$engine/ShooterGameServer.exe" "$types" "$tables" "$game/ShooterGame"

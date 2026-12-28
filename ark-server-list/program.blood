@@ -77,6 +77,10 @@ pub struct ProgramFacts {
     pub called: Set<u64>
     /// Addresses of the functions a timer fires.
     pub timed: Set<u64>
+    /// The function given to each timer, and the function that sets the timer.
+    pub timers: Vec<(u64, u64)>
+    /// Functions that set a timer whose target the machine code does not name.
+    pub unnamed: Set<str>
 }
 
 priv fn u32_at(b: [u8], at: u64) -> u32 {
@@ -95,7 +99,7 @@ const IMAGE_BASE: u64 = 0x1_4000_0000u64
 /// A timer's delegate is built just before it is set.
 const DELEGATE_REACH: u64 = 600u64
 
-pub fn read_program(exe: str, functions: Vec<StockFunction>, gaps: Set<u64>) -> ProgramFacts needs { std.sys.Fs } fails { ReadFault } {
+pub fn read_program(exe: str, functions: Vec<StockFunction>, gaps: Set<u64>, tables: Map<str, u64>, bases: Map<str, str>) -> ProgramFacts needs { std.sys.Fs } fails { ReadFault } {
     let bytes = std.sys.Fs.read(exe) catch { std.sys.IoError { .. } => fail ReadFault { what: "cannot read $exe" } }
     let b = bytes.view_of()
     let starts: Set<u64> = Set.new()
@@ -110,7 +114,7 @@ pub fn read_program(exe: str, functions: Vec<StockFunction>, gaps: Set<u64>) -> 
     let pe = u32_at(b, 0x3cu64).to_u64()
     let count = b[pe + 6u64].to_u64()
     let table = pe + 24u64 + b[pe + 20u64].to_u64() + b[pe + 21u64].to_u64() * 256u64
-    let facts = ProgramFacts { pointed: Set.new(), called: Set.new(), timed: Set.new() }
+    let facts = ProgramFacts { pointed: Set.new(), called: Set.new(), timed: Set.new(), timers: [], unnamed: Set.new() }
     for s in 0..count {
         let at = table + 40u64 * s
         let va = u32_at(b, at + 12u64).to_u64()
@@ -120,7 +124,78 @@ pub fn read_program(exe: str, functions: Vec<StockFunction>, gaps: Set<u64>) -> 
         let part = b[raw..raw + size]
         if code { read_code(part, va, order, starts, setters, mut facts) } else { read_pointers(part, starts, mut facts) }
     }
+    name_timers(b, functions, tables, bases, mut facts)
     facts
+}
+
+/// Where the bytes of a loaded address are in the file.
+priv fn file_offset(b: [u8], address: u64) -> Option<u64> {
+    if address < IMAGE_BASE { return .None }
+    let va = address - IMAGE_BASE
+    let pe = u32_at(b, 0x3cu64).to_u64()
+    let table = pe + 24u64 + b[pe + 20u64].to_u64() + b[pe + 21u64].to_u64() * 256u64
+    for s in 0..b[pe + 6u64].to_u64() {
+        let at = table + 40u64 * s
+        let from = u32_at(b, at + 12u64).to_u64()
+        if va >= from && va + 8u64 <= from + u32_at(b, at + 16u64).to_u64() { return .Some(u32_at(b, at + 20u64).to_u64() + va - from) }
+    }
+    .None
+}
+
+/// The slot of the function table that `mov rax, [rcx]; jmp [rax + slot]` goes to.
+pub fn slot_of(code: [u8]) -> Option<u64> {
+    if code.len() < 9u64 || code[0] != 0x48u8 || code[1] != 0x8bu8 || code[2] != 0x01u8 || code[3] != 0xffu8 { return .None }
+    if code[4] == 0xa0u8 { return .Some(u32_at(code, 5u64).to_u64()) }
+    if code[4] == 0x60u8 { return .Some(code[5].to_u64()) }
+    .None
+}
+
+/// A timer given a virtual function gets only its slot, and the linker folds equal slots of every class into one name.
+/// The class that sets the timer says whose table to look in. A function that is not that class's own or inherited is
+/// a folded one, and says nothing; so does one of UObject's own, which no timer fires: that timer is another object's.
+priv fn name_timers(b: [u8], functions: Vec<StockFunction>, tables: Map<str, u64>, bases: Map<str, str>, mut facts: ProgramFacts) {
+    let at_address: Map<u64, u64> = Map.new()
+    for i in 0..functions.len() { at_address.insert(functions[i].address, i) }
+    for i in 0..facts.timers.len() {
+        let target = functions[at_address.lookup(facts.timers[i].0) ?? continue]
+        let setter = functions[at_address.lookup(facts.timers[i].1) ?? continue]
+        if !is_glue(target.short()) { let _ = facts.timed.insert(target.address); continue }
+        let found = virtual_target(b, target.address, setter.owner(), functions, at_address, tables, bases)
+        if found is .Some(f) { let _ = facts.timed.insert(f) } else { let _ = facts.unnamed.insert(setter.name.clone()) }
+    }
+}
+
+priv fn virtual_target(b: [u8], thunk: u64, owner: str, functions: Vec<StockFunction>, at_address: Map<u64, u64>, tables: Map<str, u64>, bases: Map<str, str>) -> Option<u64> {
+    let code = file_offset(b, thunk) ?? return .None
+    let slot = slot_of(b[code..code + 9u64]) ?? return .None
+    let table = tables.lookup(owner) ?? return .None
+    let at = file_offset(b, IMAGE_BASE + table + slot) ?? return .None
+    let to = u32_at(b, at).to_u64() + u32_at(b, at + 4u64).to_u64() * 0x1_0000_0000u64
+    let f = functions[at_address.lookup(to) ?? return .None]
+    if f.owner() != "UObject" && descends(bases, owner, f.owner()) { .Some(to) } else { .None }
+}
+
+/// The address of each class's main function table, from the lines `binary-decompile symbols --filter vftable` prints.
+/// A class with several has its own under its engine base's name, the others under an interface's.
+pub fn read_tables(symbols: str) -> Map<str, u64> {
+    let out: Map<str, u64> = Map.new()
+    let sure: Set<str> = Set.new()
+    let from = 0u64
+    while from < symbols.len() {
+        let end = symbols.find_from("\n", from) catch { NotFound => symbols.len() }
+        let line = symbols[from..end].clone()
+        from = end + 1u64
+        let mark = line.find("  ??_7") catch { NotFound => continue }
+        let stop = line.find_from("@@6B", mark) catch { NotFound => continue }
+        let class = line[mark + 6u64..stop].clone()
+        if !is_engine_object(class) { continue }
+        let base = line[stop + 4u64..line.len()].clone()
+        let main = base.starts_with("AActor@") || base.starts_with("UObject@")
+        if out.contains(class) && !main && (sure.contains(class) || !base.starts_with("@")) { continue }
+        if main { let _ = sure.insert(class.clone()) }
+        out.insert(move class, hex_of(line[2u64..10u64].clone()))
+    }
+    out
 }
 
 priv fn read_pointers(part: [u8], starts: Set<u64>, mut facts: ProgramFacts) {
@@ -155,7 +230,7 @@ priv fn read_code(part: [u8], va: u64, order: Vec<(u64, bool)>, starts: Set<u64>
             let to = relative(part, at + 1u64, va)
             if order[inside].1 && starts.contains(to) { let _ = facts.called.insert(to) }
             if last_function != 0u64 && at - last_at < DELEGATE_REACH && setters.contains(to) {
-                let _ = facts.timed.insert(last_function)
+                facts.timers.push((last_function, order[inside].0))
                 last_function = 0u64
             }
         }

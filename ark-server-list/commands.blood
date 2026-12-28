@@ -13,12 +13,12 @@ pub fn say(s: str) needs { std.sys.Stdio } {
 }
 
 pub fn run_command(args: Vec<str>) -> u8 needs { std.sys.Fs, std.sys.Stdio, std.tasks.Tasks } fails { ReadFault } {
-    if args.len() == 6u64 && args[0] == "build" {
-        build(Sources { server_code: args[1].clone(), client_code: args[2].clone(), exe: args[3].clone(), types: args[4].clone(), game: args[5].clone() })?
+    if args.len() == 7u64 && args[0] == "build" {
+        build(Sources { server_code: args[1].clone(), client_code: args[2].clone(), exe: args[3].clone(), types: args[4].clone(), tables: args[5].clone(), game: args[6].clone() })?
         return 0u8
     }
     if args.len() > 0u64 && args[0] == "match" { show_match(args)?; return 0u8 }
-    say("usage: ark-server-list build <decompiled server folder> <decompiled client folder> <ShooterGameServer.exe> <its types> <ShooterGame folder> | match [--missing] [--families] [--json <file>]")
+    say("usage: ark-server-list build <decompiled server folder> <decompiled client folder> <ShooterGameServer.exe> <its types> <its function tables> <ShooterGame folder> | match [--missing] [--families] [--json <file>]")
     2u8
 }
 
@@ -28,6 +28,8 @@ struct Sources {
     client_code: str
     exe: str
     types: str
+    /// Where each class's table of virtual functions is.
+    tables: str
     /// `ShooterGame`, with `Content` and `Config` in it.
     game: str
 }
@@ -36,11 +38,13 @@ fn text_or_empty(path: str) -> str needs { std.sys.Fs } { std.sys.Fs.read_text(p
 
 fn build(from: Sources) needs { std.sys.Fs, std.sys.Stdio, std.tasks.Tasks } fails { ReadFault } {
     let functions = read_index(from.server_code)?
-    check_screen_rules(from.server_code, functions)?
     let gaps = read_gaps(from.server_code, functions)
-    let program = read_program(from.exe, functions, gaps)?
     let facts = read_registrations(from.server_code, functions)
     let types = read_types(from.types)?
+    check_screen_rules(from.server_code, functions, types.bases)?
+    let tables = read_tables(text_or_empty(from.tables))
+    if tables.is_empty() { fail ReadFault { what: "no function tables in ${from.tables}" } }
+    let program = read_program(from.exe, functions, gaps, tables, types.bases)?
     let packages = read_content("${from.game}/Content")
     if packages.is_empty() { fail ReadFault { what: "no cooked content in ${from.game}/Content" } }
     let settings = "${text_or_empty("${from.game}/Config/DefaultGame.ini")}${text_or_empty("${from.game}/Config/DefaultEngine.ini")}"
@@ -65,9 +69,7 @@ fn build(from: Sources) needs { std.sys.Fs, std.sys.Stdio, std.tasks.Tasks } fai
     for i in 0..order.len() { lines.push_str("${order[i].0}\t${order[i].1}\n") }
     save("$FOLDER/functions.tsv", move lines)?
     write_content(FOLDER, move cooked, types.bases)?
-    let unnamed = 0u64
-    for i in 0..functions.len() { if program.timed.contains(functions[i].address) && is_glue(functions[i].short()) { unnamed += 1u64 } }
-    say("the list is made; ${gaps.len()} functions have no text and are read from the machine code; $unnamed timers fire a function whose name the machine code does not give, and are not in it")
+    say("the list is made; ${gaps.len()} functions have no text and are read from the machine code; ${program.unnamed.len()} timers fire a function the machine code does not name: each is listed by the function that sets it")
 }
 
 fn show_match(args: Vec<str>) needs { std.sys.Fs, std.sys.Stdio } fails { ReadFault } {

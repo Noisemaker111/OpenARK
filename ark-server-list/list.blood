@@ -93,6 +93,8 @@ pub fn list_code(functions: Vec<StockFunction>, facts: FileFacts, program: Progr
         if is_glue(f.short()) { continue }
         if seen.insert(f.name.clone()) { out.push(Entry { kind: "timed", key: f.name.clone(), left_out: screen_reason(bases, owner) }) }
     }
+    let unnamed = program.unnamed.items_view()
+    for i in 0..unnamed.len() { out.push(Entry { kind: "timed", key: "${unnamed[i]} (its timer)", left_out: "" }) }
     let settings: Set<str> = Set.new()
     for i in 0..cooked.len() {
         if cooked[i].kind == "script" || !cooked[i].left_out.is_empty() { continue }
