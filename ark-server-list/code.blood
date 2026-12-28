@@ -110,7 +110,7 @@ priv fn registered_owner(symbol: str, name: str) -> str {
 
 /// Whether the text ends inside the call that looks a class up: its words are the class's package and name, not a value's.
 fn names_a_class(before: str) -> bool {
-    let call = before.rfind("GetPrivateStaticClassBody<") catch { NotFound => return false }
+    let call = before.rfind("GetPrivateStaticClass") catch { NotFound => return false }
     !before[call..before.len()].contains(";")
 }
 
