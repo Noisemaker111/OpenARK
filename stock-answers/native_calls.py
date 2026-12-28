@@ -175,6 +175,9 @@ class Calls:
         try:
             sig = self.p.prototype(address-BASE, name, symbol)
         except Unanswered as error:
+            if self.sets_aside(address, length):
+                self.heard.append(">" + quoted(name) + "()")
+                return
             raise Unanswered(f"no call signature for {name}: {error}") from None
         self.entered.append((stack, address-BASE, self.a.arg(0) if sig.member else None))
         args = self.arguments(sig, self.forwarded(*last), watched=True)
@@ -210,6 +213,13 @@ class Calls:
         if table-BASE not in self.a.names or not obj or self.a.u64(obj) != table:
             return None
         return self.p.virtual_target(table-BASE, offset, address-BASE)
+
+    @lru_cache(maxsize=8192)
+    def sets_aside(self, address, length):
+        """`f(...) {}`: any number of arguments, put where the caller left room for them and never looked at."""
+        ops = [f"{op.mnemonic} {op.op_str}".strip() for op in self.p.md.disasm(self.a.read(address, length), address)]
+        return ops == ["mov qword ptr [rsp + 8], rcx", "mov qword ptr [rsp + 0x10], rdx", "mov qword ptr [rsp + 0x18], r8",
+                       "mov qword ptr [rsp + 0x20], r9", "ret"]
 
     def simple_leaf(self, address, length):
         """A single move and return proves which inputs are live even when PDB aliases disagree."""
