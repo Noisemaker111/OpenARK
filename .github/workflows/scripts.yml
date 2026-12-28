@@ -9,8 +9,10 @@ on:
 permissions:
   contents: write
   actions: write # has the list marked anew
-concurrency: # one at a time, whoever starts it
-  group: scripts
+# Main's run is one at a time. A branch waits in a line of its own: a line keeps only the newest who waits, so a push to a
+# branch would throw out main's run, and nothing would be published.
+concurrency:
+  group: scripts-${{ github.ref_name == 'main' && 'main' || 'branches' }}
   cancel-in-progress: false
 env:
   CACHE: /home/runner/stock-answers

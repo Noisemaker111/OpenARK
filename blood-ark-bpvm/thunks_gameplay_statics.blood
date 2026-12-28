@@ -159,7 +159,8 @@ pub fn call_gameplay_statics_thunk(
             .Some(.Bool(true))
         }
         "getcurrentlevelname" => .Some(.Str(host.map_name.clone()))
-        "getplatformname" => .Some(.Str("Linux"))
+        // @derived ShooterGameServer.pdb UGameplayStatics::GetPlatformName: the server ARK ships runs on Windows
+        "getplatformname" => .Some(.Str("Windows"))
         "doesgameexist" | "doessavegameexist" => .Some(.Bool(false))
         "createsavegameobject" => {
             let cls = match arg_at(args, 0) {
@@ -180,7 +181,7 @@ pub fn call_gameplay_statics_thunk(
 
         // --- Singletons & Players ---
         "getgamemode" => .Some(.Object(.Some(host.singleton_game_mode)))
-        "getgamestate" => .Some(.Object(.Some(host.singleton_game_state)))
+        "getgamestate" => .Some(.Object(if host.lists_nobody && arg_at(args, 0).as_object().is_none() { .None } else { .Some(host.singleton_game_state) }))
         "getgameinstance" => .Some(.Object(.Some(host.singleton_game_instance)))
         "getplayercontroller" => {
             let raw_idx = if args.len() > 1 { args[1].as_i32() } else { 0i32 }
@@ -390,7 +391,7 @@ pub fn call_gameplay_statics_thunk(
                 let dmg = if dist <= inner_r || falloff <= 0.0f32 || (outer_r - inner_r) <= 1.0e-4f32 {
                     base_dmg
                 } else {
-                    let pct = std.f32.pow(1.0f32 - clamp_f32_safe((dist - inner_r) / (outer_r - inner_r), 0.0f32, 1.0f32), falloff)
+                    let pct = single_pow(1.0f32 - clamp_f32_safe((dist - inner_r) / (outer_r - inner_r), 0.0f32, 1.0f32), falloff)
                     min_dmg + (base_dmg - min_dmg) * pct
                 }
                 if dmg > 0.0f32 && host.deal_blow(vid, dmg, Blow { kind: class_arg_name(arg_at(args, 7)), causer, from: origin, blast: true }) > 0.0f32 {

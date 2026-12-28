@@ -1,0 +1,25 @@
+namespace blood_ark_server
+
+@tag("game-files")
+test "a creature's body holds what its class leaves, as good as ARK makes it, and nothing where ARK leaves nothing" {
+    provide { std.sys.Host } {
+        let srv = ArkServer.new("Bodies", "TheIsland", 17799u16, spawn_dino_herd(1u64))
+        srv.on_fixture = true
+        let roots = find_ark_content_roots("")
+        srv.dino_registry.roots = roots.clone()
+        srv.inventories[0].items.clear()
+        srv.gameplay.is_dead[0] = 1u8
+        // It names an inventory, but no chance of leaving it: ARK's own start is none.
+        srv.load_death_loot(roots, srv.gameplay.species_id[0], "/Game/Abyss/Dinos/Tridacna/Tridacna_Character_BP")
+        srv.roll_death_loot(0u64)
+        assert srv.inventories[0].items.is_empty()
+        srv.death_loot.rolled.clear()
+        srv.load_death_loot(roots, srv.gameplay.species_id[0], "/Game/Aberration/Dinos/Basilisk/Basilisk_Character_BP")
+        srv.roll_death_loot(0u64)
+        let held = srv.inventories[0].items.len()
+        assert held > 0u64
+        // Looking again does not fill it again.
+        srv.roll_death_loot(0u64)
+        assert srv.inventories[0].items.len() == held
+    }
+}

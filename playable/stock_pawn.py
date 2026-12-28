@@ -64,7 +64,7 @@ def component(world, actor, name, template, owner):
     if kind == 'UPrimalInventoryComponent':
         a.call('UPrimalInventoryComponent::OnComponentCreated', ptr)
         a.call('UPrimalInventoryComponent::OnRegister', ptr)
-    elif kind == 'UPrimalCharacterStatusComponent':
+    elif kind in ('UPrimalCharacterStatusComponent', 'UPrimalPlayerStatusComponent'):
         a.call('UActorComponent::OnRegister', ptr)
     return ptr
 
@@ -82,6 +82,14 @@ def prepare_pawn(world):
     a.set(world.world, 'UWorld', 'DefaultPhysicsVolume', construct(a, 'ADefaultPhysicsVolume'))
     templates = {}
     assets = set()
+
+    def load_nodes(package):
+        for p in world.cooked.chain(package):
+            if p in templates:
+                continue
+            rows = exports(p)
+            templates[p] = {r['name'] + ' (' + r['class'] + ')': r for r in rows}
+
     at, size, *_ = a.layouts.field('UPrimalGameData', 'PlayerCharacterGenderDefinitions')
     kind = 'FPlayerCharacterGenderDefinition'
     for i in range(0, size, a.layouts.size(kind)):
@@ -91,11 +99,7 @@ def prepare_pawn(world):
         for (key, _), prop in world.cooked.defaults(package).items():
             if key == 'OverrideCheatInventoryDataAsset' and prop['value']:
                 assets.add(prop['value'])
-        for p in world.cooked.chain(package):
-            if p in templates:
-                continue
-            rows = exports(p)
-            templates[p] = {r['name'] + ' (' + r['class'] + ')': r for r in rows}
+        load_nodes(package)
     for ref in sorted(assets):
         load_data_asset(world, ref)
 
@@ -105,7 +109,9 @@ def prepare_pawn(world):
         if not package.startswith('/'):
             return
         if package not in templates:
-            raise Unanswered(f'construction of unexpected actor {package}')
+            world.cooked.read([package])
+            world.cooked.all_here(package)
+            load_nodes(package)
         for p in reversed(world.cooked.chain(package)):
             fields = {name: offset for offset, name, *args in world.blueprints.lay_out(p)[1]}
             for node in templates[p].values():
@@ -155,8 +161,10 @@ def inventory_and_replication(world):
         return obj
 
     a.answer('StaticConstructObject', register)
-    rva, original = a.first_bytes['UPrimalItem::GenerateItemID']
-    a.uc.mem_write(BASE + rva, original[:5])
+    for name in ('UPrimalItem::GenerateItemID', 'UPrimalCharacterStatusComponent::ServerSyncReplicatedValues',
+                 'UPrimalCharacterStatusComponent::NetSyncMaxStatusValues'):
+        rva, original = a.first_bytes[name]
+        a.uc.mem_write(BASE + rva, original[:5])
 
     # GeneratePropertySerializeBlock+0x15 checks whether its PreLoadMap delegate is bound.
     a.write(BASE + 0x498e82c, bytes(1))
@@ -241,6 +249,9 @@ def possession(a, pc, ps, writes, calls):
     for field in ('MyInventoryComponent', 'MyCharacterStatusComponent', 'RootComponent'):
         if not a.get(pawn, 'AShooterCharacter', field):
             raise Unanswered(f'missing {field} on the new pawn')
+    status = a.get(pawn, 'AShooterCharacter', 'MyCharacterStatusComponent')
+    if not all(a.get(status, 'UActorComponent', key) for key in ('bRegistered', 'bHasBeenInitialized')):
+        raise Unanswered('stock survivor status did not initialize')
     replies = []
     for obj, row in calls:
         target = {'group': ps, 'clear': pawn}.get(row[0], pc)

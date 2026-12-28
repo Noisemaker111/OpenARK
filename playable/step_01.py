@@ -61,6 +61,7 @@ def compare_join(session, sessions):
                 raise Unanswered('stock did not request character creation')
             starts[signature] = (conn, pc, ps, controls(packets, answers), calls, state)
         conn, pc, ps, control, calls, state = starts[signature]
+        session.setdefault('joined', {})[region] = (conn, pc, ps)
         if region == 0:
             session.update(connection=conn, pc=pc, ps=ps)
         packets = [(int(r[1]), bytes(map(int, r[2].split(',')))) for r in before if r[0] == 'received']

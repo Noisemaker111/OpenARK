@@ -14,7 +14,7 @@ fn has_script_tool(lower_name: str) -> bool {
         | "evalprojectilearc" | "getprojectilearcpeaktime" | "sortactorsbydistancereturnnearest" | "getallplayerstarts" | "findnearbycharactersofclass"
         | "addactortocustomactorlist" | "removeactorfromcustomactorlist" | "constructobjectbp" | "iscryopodnerfenabled" | "killtargetcharacterorstructure"
         | "vtracespherebp_ignoreactorsarray" | "capsuletracesingleforobjects" | "capsuletracemultiforobjects" | "capsulesweepfast" | "capsuleoverlapactors_new" | "componentoverlapactors_new"
-        | "getmaxelement" | "vsizesquared2d" | "projectonto" | "wrapangle" | "randomintegerinrangefromstream" | "setrandomstreamseed"
+        | "getmaxelement" | "vsizesquared2d" | "projectonto" | "wrapangle" | "randomintegerinrangefromstream" | "randomunitvectorfromstream" | "pointonsphere" | "arevectorsnearlyequal" | "changesaturation" | "setrandomstreamseed"
         | "randompointinboundingbox" | "vinterpto_constant_snapwithindist" | "bppointplaneproject"
         | "getlifespan" | "clientmultiuse" | "forcedestroy" | "bpgetactoreyesviewpoint" | "settickfunctionenabled" | "addactorlocalrotation" | "getviewtarget"
         | "componenthastag" | "k2_getcomponentscale" | "addworldoffset" | "addrelativelocation" | "addrelativerotation" | "addlocalrotation" | "setworldlocationandrotation" | "togglevisibility"
@@ -108,11 +108,11 @@ priv fn ArkNativeHost.turn_part(mut host: ArkNativeHost, part: ObjectId, own: Ro
 /// @derived ShooterGameServer.pdb FMatrix::Rotator
 priv fn rotator_of_axes(x: Vec3, z: Vec3) -> Rotator {
     let to = 57.295_776f32
-    let pitch = std.f32.atan2(x.z, std.f32.sqrt(x.x * x.x + x.y * x.y)) * to
-    let yaw = std.f32.atan2(x.y, x.x) * to
+    let pitch = radians_of(x.z, std.f32.sqrt(x.x * x.x + x.y * x.y)) * to
+    let yaw = radians_of(x.y, x.x) * to
     let side = rotate_vector_by_rotator(Vec3.new(0.0f32, 1.0f32, 0.0f32), Rotator.new(pitch, yaw, 0.0f32))
     let up = rotate_vector_by_rotator(Vec3.new(0.0f32, 0.0f32, 1.0f32), Rotator.new(pitch, yaw, 0.0f32))
-    Rotator.new(pitch, yaw, std.f32.atan2(z.dot(side), z.dot(up)) * to)
+    Rotator.new(pitch, yaw, radians_of(z.dot(side), z.dot(up)) * to)
 }
 
 /// `a` turned by `b` in its own frame.
@@ -244,7 +244,7 @@ priv fn ArkNativeHost.free_tool(mut host: ArkNativeHost, lower_name: str, mut ar
             let way = straight(arc.get_struct_field("StartDirection").as_vector())
             let lean = clamp_f32_safe(way.dot(straight(Vec3.new(way.x, way.y, 0.0f32))), -1.0f32, 1.0f32)
             let own = arc.get_struct_field("OverrideGravityZ").as_f32()
-            .Some(.Float(std.f32.abs(arc.get_struct_field("LaunchSpeed").as_f32() * std.f32.sin(std.f32.acos(lean)) / (if own == 0.0f32 { ARC_GRAVITY } else { own }))))
+            .Some(.Float(std.f32.abs(arc.get_struct_field("LaunchSpeed").as_f32() * single_sin(single_acos(lean)) / (if own == 0.0f32 { ARC_GRAVITY } else { own }))))
         }
         // @derived ShooterGameServer.pdb UVictoryCore::SortActorsByDistanceReturnNearest (0x0129ef00)
         "sortactorsbydistancereturnnearest" => {
@@ -400,8 +400,49 @@ priv fn ArkNativeHost.free_tool(mut host: ArkNativeHost, lower_name: str, mut ar
             if span < 1i32 { return .Some(.Some(.Int(low))) }
             let seed = next_seed(bits_of(stream.get_struct_field("Seed").as_i32()))
             if args.len() > 2 { args[2] = stream.with_struct_field("Seed", .Int(int_of(seed))) }
-            let share = std.f32.from_bits((seed >> 9u32) | 0x3f80_0000u32) - 1.0f32
+            let share = std.f32.from_bits((seed & 0x7f_ffffu32) | 0x3f80_0000u32) - 1.0f32
             .Some(.Int((share * (span.to_f32() - 0.000_01f32)).to_i32() + low))
+        }
+        // @derived ShooterGameServer.pdb FRandomStream::GetUnitVector: three rolls at a time, until they lie within the ball
+        "randomunitvectorfromstream" => {
+            let seed = bits_of(first.get_struct_field("Seed").as_i32())
+            let way = Vec3.zero()
+            loop {
+                let rolls = [0.0f32; 3]
+                for i in 0..3u64 {
+                    seed = next_seed(seed)
+                    let share = std.f32.from_bits((seed & 0x7f_ffffu32) | 0x3f80_0000u32) - 1.0f32
+                    rolls[i] = share * 2.0f32 - 1.0f32
+                }
+                let far = rolls[1] * rolls[1] + rolls[0] * rolls[0] + rolls[2] * rolls[2]
+                if far > 1.0f32 || far < 0.0001f32 { continue }
+                let by = inverse_root(far)
+                way = Vec3.new(by * rolls[0], by * rolls[1], by * rolls[2])
+                break
+            }
+            if !args.is_empty() { args[0] = first.with_struct_field("Seed", .Int(int_of(seed))) }
+            .Some(.Vector(way))
+        }
+        // @derived ShooterGameServer.pdb UVictoryCore::PointOnSphere
+        "pointonsphere" => {
+            let (far, around, down) = (first.as_f32(), arg_at(args, 1).as_f32() * 0.017453292f32, arg_at(args, 2).as_f32() * 0.017453292f32)
+            .Some(.Vector(Vec3.new(far * single_cos(around) * single_sin(down), far * single_sin(around) * single_sin(down), far * single_cos(down))))
+        }
+        // @derived ShooterGameServer.pdb UVictoryCore::AreVectorsNearlyEqual
+        "arevectorsnearlyequal" => {
+            let (a, b, within) = (first.as_vector(), arg_at(args, 1).as_vector(), arg_at(args, 2).as_f32())
+            .Some(.Bool(std.f32.abs(a.x - b.x) < within && std.f32.abs(a.y - b.y) < within && std.f32.abs(a.z - b.z) < within))
+        }
+        // @derived ShooterGameServer.pdb UVictoryCore::ChangeSaturation, adjustSaturation
+        "changesaturation" => {
+            let (r, g, b) = (first.get_struct_field("R").as_f32(), first.get_struct_field("G").as_f32(), first.get_struct_field("B").as_f32())
+            let (grey, by) = (std.f32.sqrt(r * r * 0.299f32 + g * g * 0.587f32 + b * b * 0.114f32), arg_at(args, 1).as_f32())
+            .Some(.Struct { type_name: "LinearColor", fields: [
+                StructFieldEntry { name: "R", val: .Float(grey + (r - grey) * by) },
+                StructFieldEntry { name: "G", val: .Float(grey + (g - grey) * by) },
+                StructFieldEntry { name: "B", val: .Float(grey + (b - grey) * by) },
+                StructFieldEntry { name: "A", val: .Float(first.get_struct_field("A").as_f32()) },
+            ] })
         }
         "setrandomstreamseed" => {
             let to: Value = .Int(arg_at(args, 1).as_i32())
