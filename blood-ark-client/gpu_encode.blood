@@ -192,6 +192,36 @@ priv fn ge_frustum_hash(f: CFrustum, seed: u64) -> u64 {
     if h == 0u64 { 1u64 } else { h }
 }
 
+/// How far an instance's rows (`world = row . local`) stretch a mesh: its longest axis. Stock scales
+/// before it turns, so each local axis is a column of the rows.
+/// @derived FMatrix::GetMaximumAxisScale (ShooterGame.pdb)
+priv fn ge_instance_scale(m: [u8]) -> f32 {
+    let most = 0.0f32
+    for c in 0u64..3u64 {
+        let sum = 0.0f32
+        for r in 0u64..3u64 {
+            let v = std.f32.from_bits(std.bytes.load_u32_le(m, (r * 4u64 + c) * 4u64))
+            sum += v * v
+        }
+        if sum > most { most = sum }
+    }
+    if most > 1.0e-12f32 { std.f32.sqrt(most) } else { 0.01f32 }
+}
+
+test "an instance stretched along one axis keeps its full reach however it is turned" {
+    // Three times as long along x, then turned 45 degrees: no single row is 3 long.
+    let h = std.f32.sqrt(0.5f32)
+    let rows: [f32; 16] = [
+        3.0f32 * h, 0.0f32 - h, 0.0f32, 10.0f32,
+        3.0f32 * h, h, 0.0f32, 20.0f32,
+        0.0f32, 0.0f32, 1.0f32, 30.0f32,
+        0.0f32, 0.0f32, 0.0f32, 1.0f32,
+    ]
+    let b = std.bytes.Bytes.with_capacity(64u64)
+    for i in 0u64..16u64 { b.push_u32_le(rows[i].to_bits()) }
+    assert std.f32.abs(ge_instance_scale(b.view_of()) - 3.0f32) < 0.001f32
+}
+
 /// Per-instance sphere-frustum + UE4 screen-size culling (`target == -1` camera, `0..2` CSM cascade).
 /// @derived FHierarchicalStaticMeshSceneProxy::GetDynamicMeshElements, FSceneView::ComputeBoundsScreenSize (ShooterGame.pdb)
 priv fn ge_cull_slot_instances(mut r: GpuRenderer, idx: u64, f: CFrustum, min_r: f32, target: i32, camx: f32, camy: f32, camz: f32) needs { WgpuFfi } {
@@ -208,14 +238,10 @@ priv fn ge_cull_slot_instances(mut r: GpuRenderer, idx: u64, f: CFrustum, min_r:
     let is_cam = target < 0i32
     for k in 0u64..n {
         let o = k * 64u64
-        let m00 = std.f32.from_bits(std.bytes.load_u32_le(src, o))
-        let m01 = std.f32.from_bits(std.bytes.load_u32_le(src, o + 4u64))
-        let m02 = std.f32.from_bits(std.bytes.load_u32_le(src, o + 8u64))
-        let px  = std.f32.from_bits(std.bytes.load_u32_le(src, o + 12u64))
-        let py  = std.f32.from_bits(std.bytes.load_u32_le(src, o + 28u64))
-        let pz  = std.f32.from_bits(std.bytes.load_u32_le(src, o + 44u64))
-        let s2 = m00 * m00 + m01 * m01 + m02 * m02
-        let sc = if s2 > 1.0e-12f32 { std.f32.sqrt(s2) } else { 0.01f32 }
+        let px = std.f32.from_bits(std.bytes.load_u32_le(src, o + 12u64))
+        let py = std.f32.from_bits(std.bytes.load_u32_le(src, o + 28u64))
+        let pz = std.f32.from_bits(std.bytes.load_u32_le(src, o + 44u64))
+        let sc = ge_instance_scale(src[o..(o + 64u64)])
         let wr = lr * sc + 0.05f32
         if wr < min_r { continue }
         if is_cam {
@@ -230,7 +256,8 @@ priv fn ge_cull_slot_instances(mut r: GpuRenderer, idx: u64, f: CFrustum, min_r:
         out.push_bytes(src[o..(o + 64u64)])
         kept += 1u32
     }
-    let need = n * 64u64
+    // Room for all the slot can hold: its instances may shrink and grow again without a new buffer.
+    let need = r.meshes[idx].inst_cap.to_u64() * 64u64
     if target < 0i32 {
         r.meshes[idx].vis_inst_count = kept
         if kept > 0u32 {
@@ -735,7 +762,8 @@ pub fn gpu_encode_and_submit(mut r: GpuRenderer, target_view: u64, uni: [u8], do
 
     let ao_int = if r.pp_cfg_set { r.pp_cfg[16u64] } else { 0.72f32 }
     let shadow_m = gr_shadow_distance_m(r.pp_cfg.view_of())
-    let csm_h = ge_fnv_mix(ge_frustum_hash(cam_frust, ao_int.to_bits().to_u64() ^ (shadow_m.to_bits().to_u64() << 32u64)), r.scratch_uf[36u64].to_bits().to_u64() ^ (r.scratch_uf[37u64].to_bits().to_u64() << 32u64))
+    let sun_h = ge_fnv_mix(ge_frustum_hash(cam_frust, ao_int.to_bits().to_u64() ^ (shadow_m.to_bits().to_u64() << 32u64)), r.scratch_uf[36u64].to_bits().to_u64() ^ (r.scratch_uf[37u64].to_bits().to_u64() << 32u64))
+    let csm_h = ge_fnv_mix(sun_h, r.scratch_uf[38u64].to_bits().to_u64())
     gpu_light_fn_update(r.light_fn, r.scratch_uf.view_of())
     gpu_refl_env_update(r.refl_env, r.scratch_uf.view_of(), r.light_fn.origin_x, r.light_fn.origin_y, r.light_fn.origin_z)
     if r.last_csm_cb_hash != csm_h {
