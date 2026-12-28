@@ -1073,12 +1073,14 @@ priv fn ArkNativeHost.tick_buff_script(mut host: ArkNativeHost, buff: ObjectId) 
 @derive(Copy, Eq, Show)
 pub enum BuffTicks { Never, WithWearer, Alone }
 
+/// One for players only stands still on a creature, but not when it is tied to its wearer: that is settled after, and wins.
 /// @derived ShooterGameServer.pdb APrimalBuff::BeginPlay (0x0042c2d0) bBuffTickByInstigator; APrimalBuff::SetupForInstigator (0x0042dc40) bOnlyTickIfPlayerCharacter
 pub fn ArkNativeHost.buff_ticks(host: ArkNativeHost, buff: ObjectId, who: Option<ObjectId>) -> BuffTicks {
-    if who is .Some(w) { if host.held_flag(buff, "bUsesInstigator") && host.held_flag(buff, "bOnlyTickIfPlayerCharacter") && !host.is_player(w) { return .Never } }
     if host.held_flag(buff, "bBuffForceNoTick") || (host.is_dedicated_server && host.held_flag(buff, "bBuffForceNoTickDedicated")) { return .Never }
     let tied = host.held_flag(buff, "bDestroyOnTargetStasis") || host.held_flag(buff, "bAllowBuffStasis") || host.held_flag(buff, "bRequireController")
-    if ((tied && who.is_some()) || host.held_flag(buff, "bForceInstigatorTick")) && !host.held_flag(buff, "bForceSelfTick") { .WithWearer } else { .Alone }
+    if ((tied && who.is_some()) || host.held_flag(buff, "bForceInstigatorTick")) && !host.held_flag(buff, "bForceSelfTick") { return .WithWearer }
+    if who is .Some(w) { if host.held_flag(buff, "bUsesInstigator") && host.held_flag(buff, "bOnlyTickIfPlayerCharacter") && !host.is_player(w) { return .Never } }
+    .Alone
 }
 
 /// Every buff on `who`, then the changes they started. While they rest only the buffs that move themselves go on.

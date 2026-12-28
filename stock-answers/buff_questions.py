@@ -67,7 +67,8 @@ def buff_starts(w, rows):
     for who, kind in ((body, BODY), (beast, CREATURE)):
         status = parts[who] = construct(a, STATUS)
         a.set(who, kind, "MyCharacterStatusComponent", status)
-        a.set(status, STATUS, "Outer", who)
+        for field, value in (("Outer", who), ("bHasCachedOwner", 1), ("CachedOwner", who)):
+            a.set(status, STATUS, field, value)
         for i in range(12):
             a.set(status, STATUS, "MaxStatusValues", 100.0 + 10 * i, i)
             a.set(status, STATUS, "CurrentStatusValues", 50.0 + i, i)
@@ -99,6 +100,7 @@ def buff_starts(w, rows):
     a.answer("?InternalSetTimer@FTimerManager@@AEAAXAEBVFTimerUnifiedDelegate@@M_NM1@Z", timer)
     a.answer("APrimalCharacter::Immobilize", immobilize)
     a.answer("APrimalCharacter::SetUnderwaterWalkingEnabled", lambda a: now.__setitem__("wades", a.arg(1) & 0xFF))
+    a.answer("UCharacterMovementComponent::Prone", lambda a: None)
     a.answer("ACharacter::Prone", lambda a: now.__setitem__("prone", 1))
     a.answer_all(r"A(?:Primal|Shooter|PrimalDino)Character::DoCharacterDetachment", lambda m: lambda a: now.update(dismounts=a.arg(1) & 0xFF, drops=a.arg(2) & 0xFF))
     a.answer("APrimalBuff::Deactivate", lambda a: ended.add(a.arg(0)))
