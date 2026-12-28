@@ -245,9 +245,11 @@ struct EffectCard {
     memory: Option<ParticleMemory>
     kept: Map<str, str>
     said: std.bytes.Bytes
+    /// What was heard inside the effects played for that.
+    steps: EffectSteps
 }
 
-fn EffectCard.none() -> EffectCard { EffectCard { tried: false, memory: .None, kept: Map.new(), said: std.bytes.Bytes.new() } }
+fn EffectCard.none() -> EffectCard { EffectCard { steps: EffectSteps { played: Map.new() }, tried: false, memory: .None, kept: Map.new(), said: std.bytes.Bytes.new() } }
 
 /// The file of those numbers, and the mark of the code that makes them: `tools/client-answers.sh` gives both.
 priv fn EffectCard.file() -> (str, str) needs { std.sys.Env } { (std.sys.Env.var("CARD_KEPT") ?? "", std.sys.Env.var("CARD_CODE") ?? "") }

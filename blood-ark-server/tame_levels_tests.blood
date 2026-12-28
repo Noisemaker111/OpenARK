@@ -159,6 +159,9 @@ test "a server's breeding settings are followed: mating, hatching, growing, feed
     srv.gameplay.food[chick] = 10.0f32
     for _ in 0..30 { srv.tick_count += 1u64; srv.step_breeding(FIXED_DT_30HZ) }
     assert f32_abs(srv.gameplay.baby_age[chick] - age - 50.0f32 / facts.mature_secs) < 0.0001f32
-    assert srv.gameplay.food_drain_rate[chick] > rules.food_drain_per_sec * rules.stats.newborn_hunger * 0.9f32
+    // And a newborn eats many times what a grown one does.
+    srv.gameplay.food[chick] = srv.gameplay.max_food[chick]
+    let _ = srv.step_bodies(1.0f32)
+    assert srv.gameplay.max_food[chick] - srv.gameplay.food[chick] > rules.food_drain_per_sec * 100.0f32
     }
 }

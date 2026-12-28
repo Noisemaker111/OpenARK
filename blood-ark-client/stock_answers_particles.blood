@@ -1,6 +1,6 @@
 namespace blood_ark_client
 
-fn particle_answer(function: str, kinds: ParticleKinds, mut steps: EffectSteps, mut card: EffectCard, subject: str, n: Vec<f32>) -> Option<Vec<f32>> needs { std.sys.Fs, std.sys.Stdio, std.sys.Env, WgpuFfi } fails { std.sys.IoError, std.Malformed } {
+fn particle_answer(function: str, kinds: ParticleKinds, mut card: EffectCard, subject: str, n: Vec<f32>) -> Option<Vec<f32>> needs { std.sys.Fs, std.sys.Stdio, std.sys.Env, WgpuFfi } fails { std.sys.IoError, std.Malformed } {
     if function == "UParticleSystemComponent::TickComponent" {
         return .Some(effect_like_ark(kinds, subject, n)?)
     } else if function == "FParticleSystemSceneProxy::GetDynamicMeshElements" || function == "FParticleSystemSceneProxy::GatherSimpleLights" {
@@ -8,7 +8,7 @@ fn particle_answer(function: str, kinds: ParticleKinds, mut steps: EffectSteps, 
     } else if function == "FFXSystem::SimulateGPUParticles" {
         return .Some(effect_on_card(kinds, mut card, subject, n)?)
     }
-    if asks_a_step(function) { return .Some(steps.like_ark(kinds, function, subject, n)?) }
+    if asks_a_step(function) { return .Some(card.steps.like_ark(kinds, function, subject, n)?) }
     .None
 }
 

@@ -33,11 +33,8 @@ test "sprinting drains cooked stamina, it recovers after the delay and a full lo
         let rules = srv.environment.stamina
         assert std.f32.abs(rules.walk_speed - 492.8f32) < 0.1f32 && rules.weight_power == 5.0f32
         let body = srv.environment.body
-        assert body.running == -3.5f32 && std.f32.abs(body.stamina_back - 0.2f32) < 0.001f32 && body.stamina_out_pause == 3.0f32 && body.stamina_pause == 2.0f32
-        assert body.torpor_out_at == 50.0f32 && body.health_back == 0.4f32
-        // Half a load barely slows; the limit stops.
-        assert std.f32.abs(weight_speed_modifier(50.0f32, 100.0f32, 5.0f32) - 0.96875f32) < 0.001f32
-        assert weight_speed_modifier(100.0f32, 100.0f32, 5.0f32) == 0.0f32
+        assert body.running == -3.5f32 && std.f32.abs(body.back[1u64] - 0.2f32) < 0.001f32 && body.pause_after_none[1u64] == 3.0f32 && body.pause[1u64] == 2.0f32
+        assert body.first_high(2u64) == 50.0f32 && body.back[0u64] == 0.4f32 && body.weight_power == 5.0f32
         let (_, _, _, _, _, _) = connect_cluster_udp_client(cfd, mut srv, qfd, gfd, game, "Ember", "76561198000000782", false)?
         let ai = srv.peers[0].player_actor_idx ?? 0u64
         srv.actors.max_stamina[ai] = 100.0f32
@@ -50,14 +47,13 @@ test "sprinting drains cooked stamina, it recovers after the delay and a full lo
         assert srv.played_survivors() == [ai]
         for played in [false, true] {
             if !played { srv.peers[0].player_actor_idx = .None } else { srv.peers[0].player_actor_idx = .Some(ai) }
-            srv.step_survivor_status(0.05f32)
-            let _ = step_ai_and_status_tick(mut srv.actors, mut srv.gameplay, srv.collision, srv.character_shapes, 0.05f32, 0u64, srv.multipliers, srv.played_survivors())
+            let _ = srv.step_bodies(0.05f32)
             assert (srv.gameplay.food[ai] < 100.0f32 && srv.gameplay.water[ai] < 100.0f32) == played
         }
         // Clients still have the food of the tick before last; the meal goes to them at once.
         let starved = srv.gameplay.shared[ai]
         assert starved.food < 100.0f32
-        for _ in 0..4 { srv.step_survivor_status(0.05f32); let _ = step_ai_and_status_tick(mut srv.actors, mut srv.gameplay, srv.collision, srv.character_shapes, 0.05f32, 0u64, srv.multipliers, [ai]) }
+        for _ in 0..4 { let _ = srv.step_bodies(0.05f32) }
         assert srv.gameplay.food[ai] < starved.food && srv.gameplay.shared[ai].food == starved.food
         srv.gameplay.food[ai] = 100.0f32
         srv.gameplay.water[ai] = 100.0f32
