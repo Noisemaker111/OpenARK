@@ -325,6 +325,8 @@ pub fn ArkServer.handle_create_survivor_rpc(mut srv: ArkServer, pi: u64, rpc: De
             ("MyPlayerDataStruct.PlayerSpawnRegionIndex", RepPropValue.Int32 { v: zone }),
             ("MyPlayerDataStruct.bFirstSpawned", RepPropValue.Bool { v: true }),
         ].to_vec())
+        // UPrimalPlayerData::ApplyToPlayerState refreshes all ten groups before RestartPlayer.
+        srv.send_order_groups(pi)
         srv.replicate_engram_state(pi)
     }
     srv.keep_look(pi, fields.clone())

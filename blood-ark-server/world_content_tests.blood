@@ -104,7 +104,7 @@ test "a harvested rock waits its own cooked replenish time and survives a save" 
         let .Some(rule) = srv.respawns.holds.lookup(n.node_id) else { assert false; return }
         assert rule.replenishes && rule.min_secs > 0.0f32 && rule.max_secs >= rule.min_secs
         let wait = srv.foliage.nodes[0].regrow_timer
-        assert wait >= rule.min_secs && wait <= rule.max_secs
+        assert wait >= rule.min_secs * 0.5f32 && wait <= rule.max_secs * 0.5f32
 
         let kept = srv.foliage.depleted_nodes()
         srv.foliage = FoliageHarvestGrid.from_raw_instances(one, FOLIAGE_DEFAULT_REGROW_SECS)

@@ -1,0 +1,13 @@
+namespace blood_ark_client
+
+fn answer_biomes(function: str, n: Vec<f32>) -> Option<Vec<f32>> {
+    if function == "ABiomeZoneVolume::GetBiomeTemperature" {
+        let z = BiomeZone {
+            hulls: [], priority: 0i64, pre_multiplier: n[1], pre_exponent: n[2], pre_add: n[3], above_threshold: n[4], above_multiplier: n[5], above_exponent: n[6],
+            below_threshold: n[7], below_multiplier: n[8], below_exponent: n[9], final_multiplier: n[10], final_exponent: n[11], final_add: n[12],
+            override_temperature: n[13], hottest: n[14], coldest: n[15], max_multiplier: n[16],
+        }
+        return .Some([z.adjust(n[0])])
+    }
+    .None
+}
