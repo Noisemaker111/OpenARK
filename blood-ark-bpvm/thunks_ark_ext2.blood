@@ -570,7 +570,7 @@ priv fn call_ark_ext2_game_ai_ui(
                 } else { .None }
                 let hit_val = make_hit_result_value(h, hit_actor)
                 if args.len() > 3 { args[3] = move hit_val }
-            }
+            } else if args.len() > 3 { args[3] = missed(start, end) }
             .Some(.Bool(got_hit))
         }
         "createjsonobject" => {

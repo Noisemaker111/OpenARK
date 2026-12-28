@@ -552,7 +552,7 @@ pub fn call_world_ops_thunk(
             .Some(.Bool(!hit))
         }
         "vtracesinglebp" => {
-            if args.len() > 1 { args[1] = empty_hit_result_value() }
+            if args.len() > 1 { args[1] = .None }
             if !has_valid_world_arg(args) { return .Some(.Some(.Bool(false))) }
             let start = arg_at(args, 2).as_vector()
             let end = arg_at(args, 3).as_vector()
@@ -563,7 +563,10 @@ pub fn call_world_ops_thunk(
                     if args.len() > 1 { args[1] = move hv }
                     .Some(.Bool(true))
                 }
-                .None => .Some(.Bool(false))
+                .None => {
+                    if args.len() > 1 { args[1] = missed(start, end) }
+                    .Some(.Bool(false))
+                }
             }
         }
         "vtracemultibp" => {
