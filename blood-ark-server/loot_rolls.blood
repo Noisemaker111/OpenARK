@@ -187,6 +187,12 @@ priv fn LootEntry.roll(e: LootEntry, l: LootRules, least: f32, most: f32, mut rn
 /// Puts what was rolled in a bag. An item no blueprint can be of comes as itself.
 /// @derived ShooterGameServer.pdb UPrimalInventoryComponent::GenerateCrateItems (0x00789ea0) bCanBeBlueprint, bPreventItemBlueprint, AddItem; UPrimalItem::InitNewItem (0x007aaa10)
 fn ArkServer.give_loot(mut srv: ArkServer, picks: Vec<LootPick>, mut inv: ActorInventory, mut rng: u64) needs { std.sys.Fs } {
+    let _ = srv.give_loot_items(picks, mut inv, mut rng)
+}
+
+/// Return the item ids in roll order, including items added to existing stacks.
+fn ArkServer.give_loot_items(mut srv: ArkServer, picks: Vec<LootPick>, mut inv: ActorInventory, mut rng: u64) -> Vec<ItemNetId> needs { std.sys.Fs } {
+    let ids = Vec.new<ItemNetId>()
     for i in 0..picks.len() {
         let known = item_kind_for_class_path(crate_class_path(picks[i].package.clone()))
         let kind = if known == ITEM_NONE { srv.load_item_class(class_name_of(picks[i].package)) } else { known }
@@ -199,17 +205,20 @@ fn ArkServer.give_loot(mut srv: ArkServer, picks: Vec<LootPick>, mut inv: ActorI
         let c = srv.item_class(kind)
         if picks[i].blueprint && can_be_blueprint(srv.class_book.classes[c]) {
             inv.add_blueprint(kind, roll)
+            ids.push(inv.items[inv.items.len() - 1u64].id)
             inv.items[inv.items.len() - 1u64].never_ground = picks[i].never_ground
             continue
         }
         let (id, _, _) = inv.add_item(kind, 1u32, -1i32)
         let .Some(at) = inv.find_by_id(id) else { continue }
+        ids.push(id)
         if picks[i].never_ground { inv.items[at].never_ground = true }
         if roll != ItemRoll.none() {
             inv.items[at].roll = roll
             inv.items[at].durability = item_rolled_durability(kind, roll)
         }
     }
+    ids
 }
 
 /// @derived ShooterGameServer.pdb UPrimalInventoryComponent::GenerateCrateItems (0x00789ea0) bCanBeBlueprint, bPreventItemBlueprint

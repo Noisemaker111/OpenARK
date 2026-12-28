@@ -801,6 +801,8 @@ pub fn execute_rcon_command(
         return if said.len() > 30_000u64 { "no: the answer is ${said.len()} letters long; ask for less" } else { said }
     }
 
+    if verb == "forcestartmission" { return srv.command_mission(rest) }
+
     if verb == "summon" || verb == "summontamed" {
         if rest.is_empty() {
             return "Usage: Summon <dino_class>"

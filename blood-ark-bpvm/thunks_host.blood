@@ -508,6 +508,10 @@ pub struct ArkNativeHost {
     tickers: Vec<ObjectId> = []
     /// Actors that began since the server last looked, whose scripts hear who comes into them.
     pub newly_feeling: Vec<ObjectId> = []
+    /// The missions under way, and who is still to be paid for one (mission_life.blood).
+    missions: Vec<ObjectId> = []
+    pub mission_boards: Vec<MissionBoard> = []
+    pub mission_pays: Vec<MissionFinish> = []
 
     // Named timers & UE4 FLatentActionManager
     pub active_timers: Map<str, NamedTimerEntry>

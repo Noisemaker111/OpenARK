@@ -4,7 +4,7 @@ namespace blood_ark_bpvm
 
 fn has_deed_answer(lower: str) -> bool {
     match lower {
-        "deactivatemission" | "removeplayerfrommission" | "updatemissionpreparea" | "setupmissionpreparea" | "cleanupinvalidplayers" | "addmissionleaderboardrow"
+        "deactivatemission" | "cleanupinvalidplayers" | "addmissionleaderboardrow"
         | "setdinoainavigationtargetactor" | "setdinoaiforcedtargetactor" | "spawnmissionweapon" | "carrycharacter" | "bpconsumeinventoryfooditem"
         | "removedinoreferencefromlatchingstructure" | "updatemateboost" | "isindoorsatloc" | "vtraceshapemultibp" | "capsulesweepmulti" | "serversearchfoliage"
         | "isinputpressed" | "tryactivation" | "canbeactivated" | "showmultiuseuifor" | "setskytextureindices" | "lineofsightto" | "k2_linetracecomponent"
@@ -39,7 +39,7 @@ priv fn ArkNativeHost.led_by(host: ArkNativeHost, id: ObjectId) -> Option<Object
     .None
 }
 
-priv fn no_class(v: Value) -> bool { let n = class_arg_name(v); n.is_empty() || eq_ignore_ascii_case(n, "None") }
+fn no_class(v: Value) -> bool { let n = class_arg_name(v); n.is_empty() || eq_ignore_ascii_case(n, "None") }
 
 priv fn held_many(host: ArkNativeHost, id: ObjectId, prop: str) -> Vec<Value> { match host.held(id, prop) { .Array(l) => l.clone(), _ => [] } }
 
@@ -52,30 +52,14 @@ fn ArkNativeHost.deed_answer(mut host: ArkNativeHost, id: ObjectId, lower: str, 
         "deactivatemission" => {
             let was = host.held(id, "MissionState").as_u8()
             if was == 3u8 { return .Some(.None) }
-            // Those on it are first taken off it, one by one.
-            if !held_many(host, id, "PlayersOnMission").is_empty() { return .None }
+            // Those on it are first taken off it, one by one (mission_life.blood).
+            if !host.lists_nobody || !held_many(host, id, "PlayersOnMission").is_empty() { host.end_mission(id); return .Some(.None) }
             if was == 0u8 { host.keep(id, "MissionState", .Byte(3u8)) }
             let _ = host.raise(id, "BPOnMissionDeactivated", [])
             host.keep(id, "MissionState", .Byte(3u8))
             host.leave_world(id)
             .None
         }
-        // @derived ShooterGameServer.pdb AMissionType::RemovePlayerFromMission PlayersOnMission: one who is not on it changes nothing
-        "removeplayerfrommission" => {
-            let on = held_many(host, id, "PlayersOnMission")
-            for i in 0..on.len() { if who.is_some() && on[i].get_struct_field("Character").as_object() == who { return .None } }
-            .None
-        }
-        // @derived ShooterGameServer.pdb AMissionType::UpdateMissionPrepArea LastUpdateMissionPrepAreaTime, PlayersPendingAddToMission
-        "updatemissionpreparea" => {
-            let (every, last, now) = (arg_at(args, 1).as_f32(), host.held_time(id, "LastUpdateMissionPrepAreaTime"), host.world_time_seconds())
-            if every > 0.0f32 && last > 0.0 && now - last < every.to_f64() { return .Some(.None) }
-            host.keep(id, "LastUpdateMissionPrepAreaTime", .Double(now))
-            if !host.lists_nobody || !held_many(host, id, "PlayersPendingAddToMission").is_empty() { return .None }
-            .None
-        }
-        // @derived ShooterGameServer.pdb AMissionType::SetupMissionPrepArea GetNearbyPlayersEligibleForMission: with nobody near nothing is set up
-        "setupmissionpreparea" => if host.lists_nobody { .None } else { return .None }
         // Whoever is known by one half only gets the other; who has neither is left out.
         // @derived ShooterGameServer.pdb AMissionType::CleanupInvalidPlayers PlayersOnMission
         "cleanupinvalidplayers" => {
@@ -276,9 +260,11 @@ fn ArkNativeHost.deed_answer(mut host: ArkNativeHost, id: ObjectId, lower: str, 
         "getaffinityincreaseforfooditem" => if who.is_none() { .Some(.Float(-1.0f32)) } else { return .None }
         // @derived ShooterGameServer.pdb AMissionType::GetMissionLeaderboardRows LeaderboardType
         "getmissionleaderboardrows" => {
-            if !no_class(host.held(id, "LeaderboardType")) && !host.lists_nobody { return .None }
-            if args.len() > 0u64 { args[0] = .Array([]) }
-            .Some(.Bool(!no_class(host.held(id, "LeaderboardType"))))
+            let valid = host.held(id, "Role").as_u8() == 3u8 && !no_class(host.held(id, "LeaderboardType"))
+            // @derived ShooterGameServer.pdb ULeaderboard::BPGetLeaderboardRows_Implementation
+            let rows: Value = if valid { host.held(host.singleton_game_mode, "LeaderboardRows:${host.mission_tag(id)}") } else { .None }
+            if !args.is_empty() { args[0] = if rows is .Array(_) { rows } else { .Array([]) } }
+            .Some(.Bool(valid))
         }
         // @runs UUI_Subtitles::OnHideSubtitles
         "hidesubtitles" => { let _ = host.raise(id, "OnHideSubtitles", []); .None }
