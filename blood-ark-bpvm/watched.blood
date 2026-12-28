@@ -26,9 +26,35 @@ pub struct WatchedStep {
 pub struct Watched {
     pub on: bool
     pub steps: Vec<WatchedStep>
+    /// Answers given from outside, by `function:place`: what a statement that found nothing goes on with, and which way a
+    /// branch goes the first time it is reached.
+    pub gifts: Map<str, Value>
+    pub turns: Map<str, bool>
 }
 
-pub fn Watched.new(on: bool) -> Watched { Watched { on, steps: Vec.new<WatchedStep>() } }
+pub fn Watched.new(on: bool) -> Watched { Watched { on, steps: Vec.new<WatchedStep>(), gifts: Map.new(), turns: Map.new() } }
+
+fn place_key(function: str, at: u32) -> str { "${ascii_lower(function)}:$at" }
+
+/// Where the last expression read its value from is made to hold another.
+fn hold_instead(vm: Vm, mut host: ArkNativeHost, mut frames: Vec<Frame>, mut steps: u64, depth: u64, object: ObjectId, func: CompiledFunction, node: u32, move value: Value) {
+    let before = frames[depth].most_recent_lvalue.clone()
+    frames[depth].most_recent_lvalue = .None
+    let _ = eval_node(vm, mut host, mut frames, mut steps, depth, object, func, node) catch { _ => .None }
+    let place = frames[depth].most_recent_lvalue.clone()
+    frames[depth].most_recent_lvalue = move before
+    if place is .Some(at) { write_lvalue(mut frames, mut host, at, move value) catch { _ => {} } }
+}
+
+/// Makes a branch about to be reached go the way it was given.
+fn turn_branch(vm: Vm, mut host: ArkNativeHost, mut frames: Vec<Frame>, mut steps: u64, depth: u64, object: ObjectId, func: CompiledFunction, stmt: u32) {
+    if host.watched.turns.is_empty() { return }
+    let node = func.nodes[stmt.to_u64()]
+    if node.child0 < 0i32 { return }
+    if host.watched.turns.remove(place_key(func.name, node.mem_offset)) is .Some(way) {
+        hold_instead(vm, mut host, mut frames, mut steps, depth, object, func, node.child0.to_u32(), .Bool(way))
+    }
+}
 
 priv fn empty_step(kind: StepKind, function: str, at: u32, node: u32) -> WatchedStep {
     WatchedStep { kind, function: function.clone(), at, node, settled: false, left: .None, calls: Vec.new<WatchedCall>() }
@@ -70,5 +96,10 @@ fn settle_step(vm: Vm, mut host: ArkNativeHost, mut frames: Vec<Frame>, mut step
         .Some(eval_node(vm, mut host, mut frames, mut steps, depth, object, func, node.child0.to_u32())?)
     } catch { _ => .None }
     frames[depth].most_recent_lvalue = move before
+    if !host.watched.gifts.is_empty() && is_nothing(left ?? .None) {
+        if host.watched.gifts.lookup(place_key(func.name, node.mem_offset)) is .Some(gift) {
+            hold_instead(vm, mut host, mut frames, mut steps, depth, object, func, node.child0.to_u32(), gift)
+        }
+    }
     host.watched.steps[step].left = move left
 }
