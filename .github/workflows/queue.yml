@@ -77,8 +77,10 @@ jobs:
           moved() { ! git diff --quiet "$(git show "origin/$1:score.json" | jq -r .commit)" origin/main -- "${@:2}"; }
           if moved whole-list blood-ark-server blood-ark-bpvm blood-ark-core ark-server-list stock-answers; then sides='"server"'; fi
           if moved client-list blood-ark-client blood-ark-core ark-client-list ark-server-list client-answers; then sides=$sides${sides:+,}'"client"'; fi
-          # Every script again in both interpreters. That marks the list too, once it is done.
-          if moved script-verdicts blood-ark-bpvm stock-answers ark-server-list/scripts.tsv tools/script-answers.sh; then gh workflow run scripts.yml --ref main; fi
+          # Every script again in both interpreters, at most once an hour: its ten machines are half of the free ones, and checks wait
+          # behind them. That marks the list too, once it is done.
+          last=$(git show -s --format=%ct origin/script-verdicts 2>/dev/null || echo 0)
+          if [ $(($(date +%s) - last)) -ge 3600 ] && moved script-verdicts blood-ark-bpvm stock-answers ark-server-list/scripts.tsv tools/script-answers.sh; then gh workflow run scripts.yml --ref main; fi
           [ -z "$sides" ] || gh workflow run server-list.yml --ref main -f sides="[$sides]"
         env:
           GH_TOKEN: ${{ github.token }}

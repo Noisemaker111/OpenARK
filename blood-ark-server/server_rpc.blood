@@ -469,7 +469,7 @@ fn ArkServer.handle_pc_rpc(mut srv: ArkServer, pi: u64, rpc: DecodedRpc) needs {
 /// @derived ShooterGameServer.pdb APlayerController::ServerRestartPlayer_Implementation (0x0262fd90) PlayerCanRestart
 fn ArkServer.respawn_at(mut srv: ArkServer, pi: u64, spawn_point_id: i32, spawn_region_index: i32) needs { std.sys.Fs } {
     if srv.peers[pi].player_actor_idx is .Some(ai) {
-        if !srv.may_respawn(pi) || !srv.wakes_in_bed(pi, ai, spawn_point_id) { return }
+        if srv.departed.contains(ai) || !srv.may_respawn(pi) || !srv.wakes_in_bed(pi, ai, spawn_point_id) { return }
         let respawn_pt: Option<(Vec3, f32)> = if spawn_point_id > 0i32 {
             let team = if ai < srv.gameplay.is_dead.len() { srv.gameplay.targeting_team[ai] } else { 0i32 }
             let steam_id = if ai < srv.metadata.len() { srv.metadata[ai].steam_id } else { srv.peers[pi].handshake.steam_id }
@@ -481,8 +481,7 @@ fn ArkServer.respawn_at(mut srv: ArkServer, pi: u64, spawn_point_id: i32, spawn_
                 .Denied { .. } => .None
             }
         } else {
-            let pt = srv.start_point(spawn_point_id, spawn_region_index)
-            .Some((pt, 0.0f32))
+            srv.start_point(spawn_point_id, spawn_region_index)
         }
         if respawn_pt is .Some((pt, yaw)) { srv.respawn_survivor(pi, pt, yaw) }
     }

@@ -114,6 +114,11 @@ fn told_in(s: str) -> Told {
 /// The objects of one question by the names both sides use.
 struct Cast { ids: Map<str, ObjectId>, names: Map<u64, str> }
 
+fn Cast.known(mut c: Cast, name: str, id: ObjectId) {
+    c.ids.insert(name.clone(), id)
+    c.names.insert(id.id, name.clone())
+}
+
 priv fn last_part(path: str) -> str {
     let s = ascii_lower(short_object_name(path))
     if s.ends_with("_c") { s[0u64..s.len() - 2u64].clone() } else { s }
@@ -124,7 +129,7 @@ priv fn class_text(name: str) -> str {
     if name.starts_with("/") { "${short_object_name(name)}_C" } else if name.len() > 1u64 { name[1u64..name.len()].clone() } else { name.clone() }
 }
 
-fn Cast.value(c: Cast, mut host: ArkNativeHost, t: Told) -> Value {
+fn Cast.value(mut c: Cast, mut host: ArkNativeHost, t: Told) -> Value {
     match t {
         .Unseen => .None
         .Nowhere => .None
@@ -139,9 +144,11 @@ fn Cast.value(c: Cast, mut host: ArkNativeHost, t: Told) -> Value {
             if s.is_empty() { return .Object(.None) }
             if s.starts_with("class ") { return .Class(.Some(class_text(s[6u64..s.len()].clone()))) }
             if c.ids.lookup(s) is .Some(id) { return .Object(.Some(id)) }
-            let path = if s.starts_with("asset ") { s[6u64..s.len()].clone() } else { s.clone() }
-            if host.memory.resolve_object(path) is .Some(id) { return .Object(.Some(id)) }
-            .Object(.Some(host.memory.spawn_object(path, "Object")))
+            let path = if s.starts_with("asset ") { s[6u64..s.len()].clone() } else if s.starts_with("default ") { "Default__${class_text(s[8u64..s.len()].clone())}" } else { s.clone() }
+            let id = host.memory.resolve_object(path) ?? host.memory.spawn_object(path, "Object")
+            // The same thing every time it is named, also when it is spoken of before it is described.
+            c.known(s, id)
+            .Object(.Some(id))
         }
         .Items(list) => {
             let out = Vec.with_capacity<Value>(list.len())
@@ -247,7 +254,7 @@ priv fn field_of(v: Value, name: str, at: u64) -> Value {
     }
 }
 
-priv fn is_nothing(v: Value) -> bool {
+fn is_nothing(v: Value) -> bool {
     match v {
         .None => true
         .Bool(b) => !b
@@ -279,7 +286,7 @@ fn Cast.same_thing(c: Cast, host: ArkNativeHost, s: str, v: Value) -> Same {
             .None => yes_if(s.is_empty())
         }
         .None => .None
-        _ => return .No
+        _ => return yes_if(s.is_empty() && is_nothing(v))
     }
     let .Some(o) = id else { return yes_if(s.is_empty()) }
     if s.is_empty() { return .No }
@@ -288,9 +295,39 @@ fn Cast.same_thing(c: Cast, host: ArkNativeHost, s: str, v: Value) -> Same {
     let class = host.memory.get_class_name(o) ?? ""
     if s.starts_with("new ") { return yes_if(last_part(class) == last_part(class_text(s[4u64..s.len()].clone()))) }
     if s.starts_with("class ") { return yes_if(last_part(name) == last_part(class_text(s[6u64..s.len()].clone()))) }
-    if s.starts_with("default ") { return yes_if(last_part(name) == "default__${ascii_lower(s[9u64..s.len()].clone())}") }
+    if s.starts_with("default ") { return yes_if(last_part(name) == "default__${last_part(class_text(s[8u64..s.len()].clone()))}") }
     if s.starts_with("asset ") { return yes_if(last_part(name) == last_part(s[6u64..s.len()].clone())) }
     .No
+}
+
+/// Where a struct or a list first differs, or nothing when it is no such thing.
+fn Cast.where_differs(c: Cast, host: ArkNativeHost, t: Told, v: Value) -> str {
+    match t {
+        .Fields { names, values, .. } => {
+            for i in 0..names.len() {
+                let ours = field_of(v, names[i], i)
+                if c.same(host, values[i], ours) == Same.No {
+                    let inside = c.where_differs(host, values[i], ours)
+                    return if inside.is_empty() { "at ${names[i]} ours is ${c.shown(host, ours)}; " } else { "${names[i]}.$inside" }
+                }
+            }
+            ""
+        }
+        .Items(list) => {
+            let ours = match v { .Array(items) => items.clone(), _ => return "" }
+            if ours.len() != list.len() { return "" }
+            for i in 0..list.len() { if c.same(host, list[i], ours[i]) == Same.No { return "[$i] ${c.where_differs(host, list[i], ours[i])}" } }
+            ""
+        }
+        _ => ""
+    }
+}
+
+/// One of our values as a person reads it: an object by its name and class.
+fn Cast.shown(c: Cast, host: ArkNativeHost, v: Value) -> str {
+    let .Some(o) = v.as_object() else { return "$v" }
+    if c.names.lookup(o.id) is .Some(name) { return "@$name;" }
+    "@${host.memory.get_object_name(o) ?? "an object that is gone, ${o.id}"} of ${host.memory.get_class_name(o) ?? "no class"};"
 }
 
 /// What came of one script.
@@ -315,8 +352,11 @@ struct AskedClass {
     start: Vec<ObjectInstance>
     /// Where each actor stands.
     places: Map<u64, Transform>
+    owners: Map<u64, ObjectId>
     loaded: str
     files: Set<str>
+    /// The first thing ARK's side could not show.
+    hidden: str
 }
 
 priv fn cells(line: str) -> Vec<str> { line.split("\t") }
@@ -350,6 +390,9 @@ fn AskedClass.fresh(mut k: AskedClass) {
     k.host.is_server = true
     k.host.is_dedicated_server = true
     k.host.world_time = 1000.0f64
+    // The made-up world: nobody is in its lists, nothing solid is in it, and its day has not begun.
+    k.host.lists_nobody = true
+    k.host.singleton_day_cycle = ObjectId { id: 0u64 }
     for i in 0..k.start.len() {
         let o = k.start[i].clone()
         if k.host.memory.next_id <= o.id.id { k.host.memory.next_id = o.id.id + 1u64 }
@@ -358,6 +401,8 @@ fn AskedClass.fresh(mut k: AskedClass) {
     }
     let there = k.places.keys_view()
     for i in 0..there.len() { if k.places.lookup(there[i]) is .Some(at) { k.host.transforms.insert(there[i], at) } }
+    let had = k.owners.keys_view()
+    for i in 0..had.len() { if k.owners.lookup(had[i]) is .Some(by) { k.host.owners.insert(had[i], by) } }
 }
 
 /// Keeps the objects as they are now, to start every run from.
@@ -369,8 +414,17 @@ fn AskedClass.keep(mut k: AskedClass) {
 
 fn AskedClass.object(mut k: AskedClass, name: str, class: str) {
     let id = k.host.memory.spawn_object(name, class_text(class))
-    k.cast.ids.insert(name.clone(), id)
-    k.cast.names.insert(id.id, name.clone())
+    // Spoken of before: that one is this one.
+    if k.cast.ids.lookup(name) is .Some(was) {
+        if k.host.memory.objects.remove(id.id) is .Some(o) {
+            let same = o
+            same.id = was
+            k.host.memory.named_objects.insert(ascii_lower(name), was)
+            k.host.memory.objects.insert(was.id, move same)
+        }
+        return
+    }
+    k.cast.known(name, id)
 }
 
 /// One run: what differs first, or what stopped ours; `unseen` counts what ARK's side could not show.
@@ -378,10 +432,14 @@ fn AskedClass.run(mut k: AskedClass, asked: Vec<str>, did: Vec<str>, gave: Vec<s
     k.fresh()
     let .Some(self_id) = k.cast.ids.lookup("self") else { return .Some(("broken", "no object", "")) }
     let given: Map<str, Value> = Map.new()
+    let gifts: Map<str, Value> = Map.new()
+    let turns: Map<str, bool> = Map.new()
     for i in 4..asked.len() {
         let at = asked[i].find("=") catch { NotFound => continue }
         let name = unquoted(asked[i][2u64..at].clone())
+        if asked[i].starts_with("t:") { turns.insert(ascii_lower(name), asked[i].ends_with("=T")); continue }
         let v = k.cast.value(mut k.host, told_in(asked[i][at + 1u64..asked[i].len()].clone()))
+        if asked[i].starts_with("g:") { gifts.insert(ascii_lower(name), move v); continue }
         if asked[i].starts_with("v:") { let _ = k.host.memory.try_set_property(self_id, name, move v) } else { given.insert(ascii_lower(name), move v) }
     }
     let function = asked[1].clone()
@@ -396,6 +454,8 @@ fn AskedClass.run(mut k: AskedClass, asked: Vec<str>, did: Vec<str>, gave: Vec<s
         k.host.put_function(id, move f)
     } else { return .Some(("missing", "the script itself", function)) }
     k.host.watched = Watched.new(true)
+    k.host.watched.gifts = move gifts
+    k.host.watched.turns = move turns
     k.host.dice = dice_from(asked[3])
     let ended: Result<CallResult, VmError> = try { .Ok(Vm.new().call_by_name_native(mut k.host, self_id, function, mut args)?) } catch { e => .Err(e) }
     let watched = std.mem.replace(mut k.host.watched, Watched.new(false))
@@ -405,7 +465,7 @@ fn AskedClass.run(mut k: AskedClass, asked: Vec<str>, did: Vec<str>, gave: Vec<s
         if ended is .Ok(_) { return .Some(("differs", d.1, d.2)) }
     }
     match ended {
-        .Err(e) => return .Some((if e is .FunctionNotFound { .. } { "missing" } else { "differs" }, stop_name(e), "ours stopped"))
+        .Err(e) => return .Some((if e is .FunctionNotFound { .. } { "missing" } else { "differs" }, stop_name(e), "ours stopped after ${last_step(watched.steps)}${if e is .ObjectNotFound { id } { ", object ${id.id}" } else { "" }}"))
         .Ok(r) => {
             for i in 1..gave.len() {
                 let at = gave[i].find("=") catch { NotFound => continue }
@@ -413,8 +473,8 @@ fn AskedClass.run(mut k: AskedClass, asked: Vec<str>, did: Vec<str>, gave: Vec<s
                 let t = told_in(gave[i][at + 1u64..gave[i].len()].clone())
                 let v = if name == "return" { r.return_value.clone() } else { out_named(r.out_params, unquoted(name)) }
                 match k.cast.same(k.host, t, v) {
-                    .No => return .Some(("differs", "what it gives back", "$name: ARK ${gave[i][at + 1u64..gave[i].len()]}, ours ${v}"))
-                    .Unseen => { unseen += 1u64 }
+                    .No => return .Some(("differs", "what it gives back", "$name: ARK ${gave[i][at + 1u64..gave[i].len()]}, ours ${k.cast.shown(k.host, v)}"))
+                    .Unseen => { unseen += 1u64; k.hide("gives back ${gave[i]}") }
                     .Yes => {}
                 }
             }
@@ -430,7 +490,7 @@ priv fn out_named(outs: Map<str, Value>, name: str) -> Value {
 }
 
 /// Both lists of steps side by side: what differs first, as (`short` or `differs`, the native function there, both answers).
-fn AskedClass.compare(k: AskedClass, did: Vec<str>, ours: Vec<WatchedStep>, mut unseen: u64) -> Option<(str, str, str)> {
+fn AskedClass.compare(mut k: AskedClass, did: Vec<str>, ours: Vec<WatchedStep>, mut unseen: u64) -> Option<(str, str, str)> {
     let inside = Vec.new<str>()
     let last = "the first step"
     for i in 1..did.len() {
@@ -460,15 +520,18 @@ fn AskedClass.compare(k: AskedClass, did: Vec<str>, ours: Vec<WatchedStep>, mut 
             let name = unquoted(native_in(parts[p]))
             while next < o.calls.len() && !eq_ignore_ascii_case(o.calls[next].name, name) { next += 1u64 }
             // Our quick path for sums writes no call down: what the sum gives is compared right below.
-            if next >= o.calls.len() { next = 0u64; if !seen { unseen += 1u64 }; continue }
+            if next >= o.calls.len() && !on_a_library(parts[p]) && !never_called(parts[p]) { return .Some(("differs", name.clone(), "$where:${o.at}: ours does not call it on ${called_on(parts[p])}")) }
+            if next >= o.calls.len() && (called_on(parts[p]) == "@;" || called_on(parts[p]) == "-") { next = 0u64; continue }
+            if next >= o.calls.len() { next = 0u64; if !seen { unseen += 1u64; k.hide("$where:${o.at} $name") }; continue }
             let bar = parts[p].find("|") catch { NotFound => { next += 1u64; continue } }
             let inner: str = parts[p][bar + 1u64..parts[p].len() - 1u64].clone()
             let told = inner.split("|")
             for a in 0..told.len() {
-                if a >= o.calls[next].args.len() { continue }
+                // `!`: where the call leaves an answer, whatever was there before.
+                if a >= o.calls[next].args.len() || told[a] == "!" { continue }
                 match k.cast.same(k.host, told_in(told[a]), o.calls[next].args[a]) {
-                    .No => return .Some(("differs", "handed to $name", "$where:${o.at} argument ${a + 1u64}: ARK ${told[a]}, ours ${o.calls[next].args[a]}"))
-                    .Unseen => { if !seen { unseen += 1u64 } }
+                    .No => return .Some(("differs", "handed to $name", "$where:${o.at} argument ${a + 1u64}: ${k.cast.where_differs(k.host, told_in(told[a]), o.calls[next].args[a])}ARK ${told[a]}, ours ${k.cast.shown(k.host, o.calls[next].args[a])}"))
+                    .Unseen => { if !seen { unseen += 1u64; k.hide("$where:${o.at} $name argument ${a + 1u64}: ${told[a]}") } }
                     .Yes => {}
                 }
             }
@@ -477,8 +540,8 @@ fn AskedClass.compare(k: AskedClass, did: Vec<str>, ours: Vec<WatchedStep>, mut 
         if seen {
             let text = parts[0][eq + 1u64..parts[0].len()].clone()
             match k.cast.same(k.host, told_in(text), o.left ?? .None) {
-                .No => return .Some(("differs", last, "$where:${o.at}: ARK $text, ours ${o.left ?? .None}"))
-                .Unseen => { unseen += 1u64 }
+                .No => return .Some(("differs", last, "$where:${o.at}: ${k.cast.where_differs(k.host, told_in(text), o.left ?? .None)}ARK $text, ours ${k.cast.shown(k.host, o.left ?? .None)}"))
+                .Unseen => { unseen += 1u64; k.hide("$where:${o.at} $last: $text") }
                 .Yes => {}
             }
         }
@@ -486,9 +549,40 @@ fn AskedClass.compare(k: AskedClass, did: Vec<str>, ours: Vec<WatchedStep>, mut 
     .None
 }
 
+fn AskedClass.hide(mut k: AskedClass, what: str) { if k.hidden.is_empty() { k.hidden = what.clone() } }
+
+/// What a call is made on, as ARK's side tells it.
+priv fn called_on(part: str) -> str {
+    let from = part.find("(") catch { NotFound => return "" }
+    let rest: str = part[from + 1u64..part.len()].clone()
+    let to = rest.find("|") catch { NotFound => if rest.is_empty() { 0u64 } else { rest.len() - 1u64 } }
+    rest[0u64..to].clone()
+}
+
+priv fn on_a_library(part: str) -> bool { called_on(part).starts_with("@default ") }
+
+/// Whether ARK's own interpreter ran the call at all: it does not on nothing, and what is not seen is not known.
+priv fn never_called(part: str) -> bool {
+    let on = called_on(part)
+    on == "-" || on == "@;" || on == "?" || on.is_empty()
+}
+
 priv fn native_in(part: str) -> str {
     let at = part.find("(") catch { NotFound => return part.clone() }
     part[0u64..at].clone()
+}
+
+priv fn last_step(steps: Vec<WatchedStep>) -> str {
+    let inside = Vec.new<str>()
+    let at = 0u64
+    for i in 0..steps.len() {
+        match steps[i].kind {
+            .Enter => inside.push(steps[i].function.clone())
+            .Leave => { let _ = inside.pop() catch { std.NotFound { .. } => "" } }
+            .Statement => { at = steps[i].at.to_u64() }
+        }
+    }
+    "${if inside.is_empty() { "nothing" } else { inside[inside.len() - 1u64].clone() }}:$at"
 }
 
 priv fn step_text(o: WatchedStep) -> str {
@@ -502,7 +596,7 @@ priv fn step_text(o: WatchedStep) -> str {
 pub fn compare_scripts(content: str, questions: str) -> Vec<str> needs { std.sys.Fs } fails { std.sys.IoError, std.Malformed } {
     let out = Vec.new<str>()
     let lines = std.sys.Fs.read_text(questions)?.split("\n")
-    let k = AskedClass { package: "", chain: [], host: ArkNativeHost.new(), cast: Cast { ids: Map.new(), names: Map.new() }, start: [], places: Map.new(), loaded: "", files: Set.new() }
+    let k = AskedClass { package: "", chain: [], host: ArkNativeHost.new(), cast: Cast { ids: Map.new(), names: Map.new() }, start: [], places: Map.new(), owners: Map.new(), loaded: "", files: Set.new(), hidden: "" }
     let script = ""
     let v = Verdict { state: "", asked: 0u64, need: 0u64, runs: 0u64, why: "", more: "", closed: "" }
     let unseen = 0u64
@@ -513,10 +607,15 @@ pub fn compare_scripts(content: str, questions: str) -> Vec<str> needs { std.sys
         let c = cells(lines[i])
         match c[0] {
             "package" => {
-                if !script.is_empty() { out.push(v.line(k.package, script, unseen)); script = "" }
+                if !script.is_empty() { out.push(v.line(k.package, script, unseen, k.hidden)); script = "" }
                 k.package = c[1].clone()
                 k.chain = c[3].split("|")
                 k.cast = Cast { ids: Map.new(), names: Map.new() }
+                k.cast.known("World", k.host.singleton_world)
+                k.cast.known("GameState", k.host.singleton_game_state)
+                k.cast.known("GameMode", k.host.singleton_game_mode)
+                k.cast.known("WorldSettings", k.host.singleton_world_settings)
+                k.owners = Map.new()
                 k.places = Map.new()
                 k.start.clear()
                 k.loaded = ""
@@ -524,11 +623,12 @@ pub fn compare_scripts(content: str, questions: str) -> Vec<str> needs { std.sys
                 dirty = true
             }
             "script" => {
-                if !script.is_empty() { out.push(v.line(k.package, script, unseen)) }
+                if !script.is_empty() { out.push(v.line(k.package, script, unseen, k.hidden)) }
                 script = c[1].clone()
                 v = Verdict { state: "", asked: 0u64, need: 0u64, runs: 0u64, why: k.loaded.clone(), more: "", closed: "" }
                 if !k.loaded.is_empty() { v.state = "differs" }
                 unseen = 0u64
+                k.hidden = ""
             }
             "object" => {
                 // What the last run changed is no start for the next.
@@ -543,6 +643,8 @@ pub fn compare_scripts(content: str, questions: str) -> Vec<str> needs { std.sys
             "set" => {
                 if k.cast.ids.lookup(c[1]) is .Some(id) {
                     let value = k.cast.value(mut k.host, told_in(c[3]))
+                    if c[2] == "CachedOwner" || c[2] == "Owner" { if value is .Object(.Some(by)) { k.owners.insert(id.id, by) } }
+                    if c[2] == "ComponentToWorld" && value is .Transform(at) { k.places.insert(id.id, at) }
                     let _ = k.host.memory.try_set_property(id, c[2], move value)
                     dirty = true
                 }
@@ -566,17 +668,17 @@ pub fn compare_scripts(content: str, questions: str) -> Vec<str> needs { std.sys
             _ => {}
         }
     }
-    if !script.is_empty() { out.push(v.line(k.package, script, unseen)) }
+    if !script.is_empty() { out.push(v.line(k.package, script, unseen, k.hidden)) }
     out
 }
 
 priv fn place_of(s: str) -> f32 { (std.num.parse_f64(s) catch { std.Malformed { .. } => 0.0 }).to_f32() }
 
-fn Verdict.line(v: Verdict, package: str, script: str, unseen: u64) -> str {
+fn Verdict.line(v: Verdict, package: str, script: str, unseen: u64, hidden: str) -> str {
     let whole = v.need > 0u64 && v.asked == v.need
     let state = if !v.state.is_empty() { v.state.clone() } else if v.asked == 0u64 { "unasked" } else if whole && unseen == 0u64 { "exact" } else { "partly" }
     let why = if !v.why.is_empty() || state != "partly" { v.why.clone() } else if whole { "$unseen values ARK's side could not show" } else if v.closed.is_empty() { "no input reaches the rest" } else { v.closed.clone() }
-    "$package\t$script\t$state\t${v.asked}\t${v.need}\t${v.runs}\t$why\t${v.more}"
+    "$package\t$script\t$state\t${v.asked}\t${v.need}\t${v.runs}\t$why\t${if state == "partly" && whole { hidden.clone() } else { v.more.clone() }}"
 }
 
 /// How many scripts came to each state, and what holds the most of the others: the largest groups first, each by what it

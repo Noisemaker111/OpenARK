@@ -1,0 +1,10 @@
+namespace blood_ark_server
+
+/// @derived ShooterGameServer.pdb APrimalCharacter::IsRunning bAllowRunningWhileSwimming
+test "a creature runs in water only where its class lets it" {
+    let speeds = CreatureSpeeds.plain()
+    assert speeds.walk_and_run(2.0f32, false, false, true).1 == 2.0f32
+    speeds.runs_afloat = false
+    assert speeds.walk_and_run(2.0f32, false, false, true).1 == 1.0f32
+    assert speeds.walk_and_run(2.0f32, false, false, false).1 == 2.0f32
+}

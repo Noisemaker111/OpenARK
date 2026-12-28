@@ -96,7 +96,9 @@ pub fn ArkServer.has_uploaded_survivor(srv: ArkServer, steam: u64) -> bool needs
 
 /// @derived ShooterGameServer.pdb AShooterPlayerController::ClientShowCharacterCreationUI
 pub fn ArkServer.show_character_creation(mut srv: ArkServer, pi: u64) {
-    let _ = srv.send_pc_rpc(pi, "ClientShowCharacterCreationUI", [RepPropValue.Bool { v: true }])
+    // @derived ShooterGameServer.pdb AShooterGameMode::HandleNewPlayer_Implementation (0x00d2da60)
+    let fresh = srv.peers[pi].player_actor_idx is .Some(ai) && srv.creating.contains(ai)
+    let _ = srv.send_pc_rpc(pi, "ClientShowCharacterCreationUI", [RepPropValue.Bool { v: !fresh }])
 }
 
 /// The character goes up, what it carries goes to the ARK's items, and what the ARK will not hold
@@ -195,7 +197,7 @@ priv fn asked_character(val: RepPropValue) -> Option<u64> {
 /// @derived ShooterGameServer.pdb AShooterPlayerController::ServerRequestDownloadPlayerCharacter_Implementation (0x00ea23b0) spawnPointID, spawnRegionIndex
 fn ArkServer.arrival_point(mut srv: ArkServer, pi: u64, ai: u64, spawn_point: i32, zone: i32) -> Option<(Vec3, f32)> {
     if spawn_point <= 0i32 {
-        return .Some((srv.start_point(spawn_point, zone), 0.0f32))
+        return srv.start_point(spawn_point, zone)
     }
     let team = srv.gameplay.targeting_team[ai]
     let account = srv.ark_account(pi, ai)
@@ -300,10 +302,10 @@ pub fn ArkServer.handle_create_survivor_rpc(mut srv: ArkServer, pi: u64, rpc: De
     let .Struct { fields } = rpc.args[0] else { return true }
     if fields.len() < 42u64 { return true }
     let chosen = if fields[17] is .Str { v } { v.clone() } else { "" }
-    let zone = if fields[40] is .Int32 { v } { v } else { 0i32 }
+    let .Int32 { v: zone } = fields[40] else { return true }
+    let .Some((pt, yaw)) = srv.start_point(0i32, zone) else { return true }
     if !chosen.is_empty() && ai < srv.metadata.len() { srv.metadata[ai].player_name = move chosen }
-    let pt = srv.start_point(0i32, zone)
     srv.keep_look(pi, fields.clone())
-    srv.respawn_survivor(pi, pt, 0.0f32)
+    srv.respawn_survivor(pi, pt, yaw)
     true
 }

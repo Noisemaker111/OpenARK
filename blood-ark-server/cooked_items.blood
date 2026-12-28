@@ -594,7 +594,8 @@ pub fn read_cooked_recipe(roots: ArkMapRoots, kind: u16) -> Option<CookedRecipe>
 pub fn read_cooked_recipe_of(roots: ArkMapRoots, mut book: ClassBook, kind: u16, class_path: str) -> Option<CookedRecipe> needs { std.sys.Fs } {
     let s = read_class_settings(roots, package_of_class_path(class_path))
     if s.native.is_empty() { return .None }
-    let r = CookedRecipe.of(kind, asked_items(roots, mut book, s, "BaseCraftingResourceRequirements"))
+    let priced = book.worn_on(roots, s.package.clone(), "").priced_by(s)
+    let r = CookedRecipe.of(kind, asked_items(roots, mut book, priced, "BaseCraftingResourceRequirements"))
     let made = made_of(s)
     r.output_qty = (made.times * made.each).to_u32()
     r.craft_xp = s.number("BaseCraftingXP")
