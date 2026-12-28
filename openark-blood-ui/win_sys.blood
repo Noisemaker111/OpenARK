@@ -1,0 +1,263 @@
+namespace openark_ui
+
+/// The Windows system DLL entry points the app calls, plus the few helpers every family shares:
+/// UTF-16 strings, native memory and the process-wide handles. Addresses and handles are `u64`;
+/// `0` is `NULL`.
+@target(os = "windows")
+pub shareable extern service WinHostSys {
+    // kernel32: memory, strings, errors, time
+    fn get_last_error() -> u32 = "GetLastError"
+    fn sleep(ms: u32) = "Sleep"
+    fn tick_count() -> u64 = "GetTickCount64"
+    fn heap() -> u64 = "GetProcessHeap"
+    fn heap_alloc(heap: u64, flags: u32, bytes: u64) -> u64 = "HeapAlloc"
+    fn heap_free(heap: u64, flags: u32, address: u64) -> i32 = "HeapFree"
+    fn mem_read(@ptr mut dst: [u8], src: u64, bytes: u64) = "RtlMoveMemory"
+    fn mem_write(dst: u64, @ptr src: [u8], bytes: u64) = "memmove"
+    fn wide_read(@ptr mut dst: [u16], src: u64, bytes: u64) = "memcpy"
+    fn wide_len(address: u64) -> i32 = "lstrlenW"
+    fn to_wide(codepage: u32, flags: u32, @ptr src: [u8], src_len: i32, @ptr mut dst: [u16], dst_len: i32) -> i32 = "MultiByteToWideChar"
+    fn from_wide(codepage: u32, flags: u32, @ptr src: [u16], src_len: i32, @ptr mut dst: [u8], dst_len: i32, default_char: u64, used_default: u64) -> i32 = "WideCharToMultiByte"
+    fn wide_compare_nocase(@ptr a: [u16], @ptr b: [u16]) -> i32 = "_wcsicmp"
+
+    // kernel32: named objects that hold the process-wide handles
+    fn current_process_id() -> u32 = "GetCurrentProcessId"
+    fn create_mutex(security: u64, owned: i32, @ptr name: [u16]) -> u64 = "CreateMutexW"
+    fn release_mutex(handle: u64) -> i32 = "ReleaseMutex"
+    fn create_mapping(file: u64, security: u64, protect: u32, size_high: u32, size_low: u32, @ptr name: [u16]) -> u64 = "CreateFileMappingW"
+    fn open_mapping(access: u32, inherit: i32, @ptr name: [u16]) -> u64 = "OpenFileMappingW"
+    fn map_view(mapping: u64, access: u32, offset_high: u32, offset_low: u32, bytes: u64) -> u64 = "MapViewOfFile"
+    fn unmap_view(address: u64) -> i32 = "UnmapViewOfFile"
+
+    // kernel32: files and console
+    fn create_file(@ptr path: [u16], access: u32, share: u32, security: Option<WinSecurity>, disposition: u32, attributes: u32, template: u64) -> u64 = "CreateFileW"
+    fn write_file(handle: u64, @ptr data: [u8], bytes: u32, mut written: WinU32, overlapped: u64) -> i32 = "WriteFile"
+    fn read_file(handle: u64, @ptr mut data: [u8], bytes: u32, mut got: WinU32, overlapped: u64) -> i32 = "ReadFile"
+    fn flush_file(handle: u64) -> i32 = "FlushFileBuffers"
+    fn delete_file(@ptr path: [u16]) -> i32 = "DeleteFileW"
+    fn move_file(@ptr src: [u16], @ptr dst: [u16], flags: u32) -> i32 = "MoveFileExW"
+    fn remove_directory(@ptr path: [u16]) -> i32 = "RemoveDirectoryW"
+    fn close_handle(handle: u64) -> i32 = "CloseHandle"
+    fn module_file_name(module: u64, @ptr mut path: [u16], units: u32) -> u32 = "GetModuleFileNameW"
+    fn std_handle(which: u32) -> u64 = "GetStdHandle"
+    fn attach_console(pid: u32) -> i32 = "AttachConsole"
+
+    // kernel32: processes, pipes and jobs
+    fn create_process(@ptr exe: [u16], @ptr mut cmdline: [u16], process_security: u64, thread_security: u64, inherit: i32, flags: u32, environment: u64, @ptr cwd: Option<[u16]>, mut startup: WinStartupInfo, mut info: WinProcessInfo) -> i32 = "CreateProcessW"
+    fn open_process(access: u32, inherit: i32, pid: u32) -> u64 = "OpenProcess"
+    fn exit_code(process: u64, mut code: WinU32) -> i32 = "GetExitCodeProcess"
+    fn terminate(process: u64, code: u32) -> i32 = "TerminateProcess"
+    fn wait(handle: u64, ms: u32) -> u32 = "WaitForSingleObject"
+    fn create_pipe(mut read: WinU64, mut write: WinU64, security: Option<WinSecurity>, size: u32) -> i32 = "CreatePipe"
+    fn set_handle_information(handle: u64, mask: u32, flags: u32) -> i32 = "SetHandleInformation"
+    fn peek_pipe(handle: u64, buffer: u64, size: u32, read: u64, mut available: WinU32, left: u64) -> i32 = "PeekNamedPipe"
+    fn create_job(security: u64, name: u64) -> u64 = "CreateJobObjectW"
+    fn set_job_information(job: u64, class: u32, @ptr info: [u8], bytes: u32) -> i32 = "SetInformationJobObject"
+    fn assign_to_job(job: u64, process: u64) -> i32 = "AssignProcessToJobObject"
+    fn snapshot(flags: u32, pid: u32) -> u64 = "CreateToolhelp32Snapshot"
+    fn process_first(snapshot: u64, @ptr mut entry: [u16]) -> i32 = "Process32FirstW"
+    fn process_next(snapshot: u64, @ptr mut entry: [u16]) -> i32 = "Process32NextW"
+
+    // winhttp
+    fn http_open(@ptr agent: [u16], access: u32, proxy: u64, bypass: u64, flags: u32) -> u64 = "WinHttpOpen"
+    fn http_close(handle: u64) -> i32 = "WinHttpCloseHandle"
+    fn http_crack_url(url: u64, units: u32, flags: u32, mut parts: WinUrlParts) -> i32 = "WinHttpCrackUrl"
+    fn http_connect(session: u64, @ptr host: [u16], port: u16, reserved: u32) -> u64 = "WinHttpConnect"
+    fn http_open_request(connection: u64, @ptr verb: [u16], @ptr path: [u16], version: u64, referrer: u64, accept: u64, flags: u32) -> u64 = "WinHttpOpenRequest"
+    fn http_set_timeouts(handle: u64, resolve: i32, connect: i32, send: i32, receive: i32) -> i32 = "WinHttpSetTimeouts"
+    fn http_add_headers(request: u64, @ptr headers: [u16], units: u32, modifiers: u32) -> i32 = "WinHttpAddRequestHeaders"
+    fn http_send(request: u64, headers: u64, headers_len: u32, @ptr body: [u8], body_len: u32, total: u32, context: u64) -> i32 = "WinHttpSendRequest"
+    fn http_receive(request: u64, reserved: u64) -> i32 = "WinHttpReceiveResponse"
+    fn http_query_headers(request: u64, level: u32, name: u64, @ptr mut buffer: [u8], mut bytes: WinU32, index: u64) -> i32 = "WinHttpQueryHeaders"
+    fn http_available(request: u64, mut bytes: WinU32) -> i32 = "WinHttpQueryDataAvailable"
+    fn http_read(request: u64, @ptr mut data: [u8], bytes: u32, mut got: WinU32) -> i32 = "WinHttpReadData"
+
+    // advapi32, shell32, ole32
+    fn reg_get_value(key: u64, @ptr subkey: [u16], @ptr value: [u16], flags: u32, kind: u64, @ptr mut data: [u16], mut bytes: WinU32) -> i32 = "RegGetValueW"
+    fn shell_execute(window: u64, @ptr verb: [u16], @ptr file: [u16], parameters: u64, directory: u64, show: i32) -> u64 = "ShellExecuteW"
+    fn browse_for_folder(mut info: WinBrowseInfo) -> u64 = "SHBrowseForFolderW"
+    fn path_from_id_list(list: u64, @ptr mut path: [u16]) -> i32 = "SHGetPathFromIDListW"
+    fn item_from_path(@ptr path: [u16], context: u64, @ptr iid: [u8], mut item: WinU64) -> i32 = "SHCreateItemFromParsingName"
+    fn co_initialize(reserved: u64, model: u32) -> i32 = "CoInitializeEx"
+    fn co_uninitialize() = "CoUninitialize"
+    fn co_create(@ptr clsid: [u8], outer: u64, context: u32, @ptr iid: [u8], mut object: WinU64) -> i32 = "CoCreateInstance"
+    fn co_free(address: u64) = "CoTaskMemFree"
+
+    // user32 and the global heap: clipboard
+    fn global_alloc(flags: u32, bytes: u64) -> u64 = "GlobalAlloc"
+    fn global_lock(handle: u64) -> u64 = "GlobalLock"
+    fn global_unlock(handle: u64) -> i32 = "GlobalUnlock"
+    fn global_free(handle: u64) -> u64 = "GlobalFree"
+    fn open_clipboard(window: u64) -> i32 = "OpenClipboard"
+    fn close_clipboard() -> i32 = "CloseClipboard"
+    fn empty_clipboard() -> i32 = "EmptyClipboard"
+    fn set_clipboard_data(format: u32, handle: u64) -> u64 = "SetClipboardData"
+    fn get_clipboard_data(format: u32) -> u64 = "GetClipboardData"
+    fn clipboard_has_format(format: u32) -> i32 = "IsClipboardFormatAvailable"
+
+    // bcrypt
+    fn aes_open(mut algorithm: WinU64, @ptr id: [u16], implementation: u64, flags: u32) -> i32 = "BCryptOpenAlgorithmProvider"
+    fn aes_set_property(algorithm: u64, @ptr property: [u16], @ptr value: [u16], bytes: u32, flags: u32) -> i32 = "BCryptSetProperty"
+    fn aes_key(algorithm: u64, mut key: WinU64, object: u64, object_len: u32, @ptr secret: [u8], secret_len: u32, flags: u32) -> i32 = "BCryptGenerateSymmetricKey"
+    fn aes_decrypt(key: u64, @ptr input: [u8], input_len: u32, padding: u64, @ptr iv: Option<[u8]>, iv_len: u32, @ptr mut output: [u8], output_len: u32, mut got: WinU32, flags: u32) -> i32 = "BCryptDecrypt"
+    fn aes_destroy_key(key: u64) -> i32 = "BCryptDestroyKey"
+    fn aes_close(algorithm: u64, flags: u32) -> i32 = "BCryptCloseAlgorithmProvider"
+}
+
+@repr(C)
+@derive(Copy)
+pub struct WinU32 {
+    pub value: u32 = 0u32
+}
+
+@repr(C)
+@derive(Copy)
+pub struct WinU64 {
+    pub value: u64 = 0u64
+}
+
+/// `SECURITY_ATTRIBUTES`.
+@repr(C)
+@derive(Copy)
+pub struct WinSecurity {
+    pub length: u32 = 24u32
+    pub descriptor: u64 = 0u64
+    pub inherit: i32 = 1i32
+}
+
+pub const WIN_INVALID_HANDLE: u64 = 0xFFFF_FFFF_FFFF_FFFFu64
+const WIN_UTF8: u32 = 65001u32
+
+pub fn win_zeros(n: u64) -> Vec<u16> {
+    let out: Vec<u16> = Vec.with_capacity(n)
+    for _ in 0u64..n {
+        out.push(0u16)
+    }
+    out
+}
+
+/// NUL-terminated UTF-16 copy of `text`. UTF-16 never needs more units than UTF-8 has bytes.
+pub fn win_wide(text: [u8]) -> Vec<u16> needs { WinHostSys } {
+    let n = text.len()
+    let out = win_zeros(n + 1u64)
+    if n > 0u64 {
+        let _ = WinHostSys.to_wide(WIN_UTF8, 0u32, text, n.to_i32(), mut out.items.slice_mut(0u64, n), n.to_i32())
+    }
+    out
+}
+
+pub fn win_wide_str(text: str) -> Vec<u16> needs { WinHostSys } {
+    let bytes = std.bytes.of_str(text)
+    win_wide(bytes.view_of())
+}
+
+/// Writes the NUL-terminated `wide` into `out` as UTF-8. `0` on success, `-4` when it does not fit.
+pub fn win_utf8_into(wide: [u16], mut out: [u8], mut out_len: u64) -> i32 needs { WinHostSys } {
+    out_len = 0u64
+    if wide.len() == 0u64 || wide[0u64] == 0u16 {
+        return 0i32
+    }
+    if out.len() == 0u64 {
+        return -4i32
+    }
+    let cap = out.len().to_i32()
+    let n = WinHostSys.from_wide(WIN_UTF8, 0u32, wide, -1i32, mut out, cap, 0u64, 0u64)
+    if n <= 1i32 {
+        return -4i32
+    }
+    out_len = (n - 1i32).to_u64()
+    0i32
+}
+
+/// Copy of the NUL-terminated UTF-16 string Windows left at `address`, terminator included.
+pub fn win_wide_at(address: u64) -> Vec<u16> needs { WinHostSys } {
+    let units = WinHostSys.wide_len(address).to_u64()
+    let out = win_zeros(units + 1u64)
+    if units > 0u64 {
+        WinHostSys.wide_read(mut out.items.slice_mut(0u64, units), address, units * 2u64)
+    }
+    out
+}
+
+/// Native copy of `wide` for structures that hold a string pointer; release with `win_free`.
+pub fn win_native_wide(wide: [u16]) -> u64 needs { WinHostSys } {
+    let bytes: Vec<u8> = Vec.with_capacity(wide.len() * 2u64)
+    for unit in wide {
+        bytes.push((unit & 0xFFu16).to_u8())
+        bytes.push((unit >> 8u16).to_u8())
+    }
+    let address = WinHostSys.heap_alloc(WinHostSys.heap(), 8u32, bytes.len() + 2u64)
+    if address != 0u64 && bytes.len() > 0u64 {
+        WinHostSys.mem_write(address, bytes.view_of(), bytes.len())
+    }
+    address
+}
+
+pub fn win_free(address: u64) needs { WinHostSys } {
+    if address != 0u64 {
+        let _ = WinHostSys.heap_free(WinHostSys.heap(), 0u32, address)
+    }
+}
+
+/// Handles that live as long as the process. Blood has no mutable globals, so they sit in a named
+/// mapping private to this process id, guarded by a mutex of the same kind.
+pub const WIN_SLOT_HTTP_SESSION: u64 = 0u64
+pub const WIN_SLOT_HOST_PIPE: u64 = 1u64
+pub const WIN_SLOT_HOST_JOB: u64 = 2u64
+const WIN_STATE_BYTES: u64 = 64u64
+
+@derive(Copy)
+pub struct WinState {
+    mutex: u64
+    mapping: u64
+    view: u64
+}
+
+/// Takes the process lock and maps the handle slots; pair with `win_state_unlock`.
+pub fn win_state_lock() -> WinState needs { WinHostSys } {
+    let pid = WinHostSys.current_process_id()
+    let lock_name = win_wide_str("Local\\OpenARK-lock-$pid")
+    let state_name = win_wide_str("Local\\OpenARK-state-$pid")
+    let mutex = WinHostSys.create_mutex(0u64, 0i32, lock_name.view_of())
+    let _ = WinHostSys.wait(mutex, 0xFFFF_FFFFu32)
+    let mapping = WinHostSys.open_mapping(0xF001Fu32, 0i32, state_name.view_of())
+    if mapping == 0u64 {
+        // The first handle is never closed: it keeps the slots alive until the process exits.
+        let _ = WinHostSys.create_mapping(WIN_INVALID_HANDLE, 0u64, 4u32, 0u32, WIN_STATE_BYTES.to_u32(), state_name.view_of())
+    }
+    let used = if mapping == 0u64 { WinHostSys.open_mapping(0xF001Fu32, 0i32, state_name.view_of()) } else { mapping }
+    let view = WinHostSys.map_view(used, 0xF001Fu32, 0u32, 0u32, WIN_STATE_BYTES)
+    WinState { mutex, mapping: used, view }
+}
+
+pub fn win_state_get(state: WinState, slot: u64) -> u64 needs { WinHostSys } {
+    if state.view == 0u64 {
+        return 0u64
+    }
+    let raw = std.bytes.Bytes.zeroed(8u64)
+    WinHostSys.mem_read(mut raw.slice_mut(0u64, 8u64), state.view + slot * 8u64, 8u64)
+    let value: u64 = 0u64
+    let bytes = raw.view_of()
+    for i in 0u64..8u64 {
+        value = value | (bytes[i].to_u64() << (i * 8u64))
+    }
+    value
+}
+
+pub fn win_state_set(state: WinState, slot: u64, value: u64) needs { WinHostSys } {
+    if state.view == 0u64 {
+        return
+    }
+    let raw = std.bytes.Bytes.new()
+    raw.push_u64_le(value)
+    WinHostSys.mem_write(state.view + slot * 8u64, raw.view_of(), 8u64)
+}
+
+pub fn win_state_unlock(state: WinState) needs { WinHostSys } {
+    if state.view != 0u64 {
+        let _ = WinHostSys.unmap_view(state.view)
+    }
+    let _ = WinHostSys.close_handle(state.mapping)
+    let _ = WinHostSys.release_mutex(state.mutex)
+    let _ = WinHostSys.close_handle(state.mutex)
+}

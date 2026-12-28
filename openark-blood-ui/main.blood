@@ -745,7 +745,7 @@ priv fn finish_ticket(
 
 /// Interactive desktop GUI with non-blocking `PoolTasks` + `ui.inbox` background worker.
 pub fn run_app(start_page: Page, dry_run_launch: bool) -> u8
-    needs { ui.WindowHost, std.tasks.Tasks, std.sys.Net, std.sys.Dns, std.sys.Poll, std.sys.Clock, std.sys.Fs, std.sys.Env, WinHostSys }
+    needs { ui.WindowHost, std.tasks.Tasks, std.sys.Net, std.sys.Dns, std.sys.Poll, std.sys.Clock, std.sys.Fs, std.sys.Env, WinHostSys, WinComSys }
 {
     cleanup_stale_old_exe()
 
@@ -1444,48 +1444,52 @@ pub fn run_app(start_page: Page, dry_run_launch: bool) -> u8
 }
 
 pub fn main() -> u8 {
-    provide { ui.WindowHost, std.sys.Host, std.tasks.PoolTasks, WinHostSys } {
-        let args = std.os.args()
-        if has_flag(args, "--version") || has_flag(args, "-V") { return run_version_cli() }
-        if has_flag(args, "--help") || has_flag(args, "-h") { return run_help_cli() }
-        if has_flag(args, "--status") { return run_status_cli() }
-        if has_flag(args, "--drive") { return run_drive_cli(args) }
-        if has_flag(args, "--dry-run-launch") { return run_dry_run_launch_cli(args) }
-        if has_flag(args, "--dry-run-host") { return run_dry_run_host_cli(args) }
-        if has_flag(args, "--dry-run-studio") { return run_dry_run_studio_cli(args) }
-        if has_flag(args, "--dry-run-slice") { return run_dry_run_slice_cli(args) }
-        if has_flag(args, "--rcon-test") { return run_rcon_test_cli() }
-        if has_flag(args, "--verify-live-host") { return run_verify_live_host_cli(args) }
-        if has_flag(args, "--verify-audit-pack") { return run_verify_audit_pack_cli(args) }
-        if find_flag_value(args, "--screenshot-play") is .Some(p) { return render_play_screenshot_1080p(p, has_flag(args, "--offline")) }
-        if find_flag_value(args, "--screenshot-settings") is .Some(p) { return render_settings_screenshot_1080p(p) }
-        if find_flag_value(args, "--screenshot-host-live") is .Some(p) { return render_host_screenshot_1080p(p, true) }
-        if find_flag_value(args, "--screenshot-host") is .Some(p) { return render_host_screenshot_1080p(p, has_flag(args, "--live")) }
-        if find_flag_value(args, "--screenshot-mods") is .Some(p) { return render_mods_screenshot_1080p(p, has_flag(args, "--live")) }
-        if find_flag_value(args, "--screenshot-studio") is .Some(p) { return render_studio_screenshot_1080p(p) }
-        if find_flag_value(args, "--screenshot-servers") is .Some(p) { return render_servers_screenshot_1080p(p, has_flag(args, "--offline")) }
-        if find_flag_value(args, "--join") is .Some(uri) {
-            return run_join_uri_cli(uri, args, has_flag(args, "--dry-run"))
+    // Calling COM vtables (the folder picker) needs `std.Unsafe` where it is wired.
+    provide { std.Unsafe } {
+        provide { ui.WindowHost, std.sys.Host, std.tasks.PoolTasks, WinHostSys, WinComSys } {
+            win_attach_parent_console()
+            let args = std.os.args()
+            if has_flag(args, "--version") || has_flag(args, "-V") { return run_version_cli() }
+            if has_flag(args, "--help") || has_flag(args, "-h") { return run_help_cli() }
+            if has_flag(args, "--status") { return run_status_cli() }
+            if has_flag(args, "--drive") { return run_drive_cli(args) }
+            if has_flag(args, "--dry-run-launch") { return run_dry_run_launch_cli(args) }
+            if has_flag(args, "--dry-run-host") { return run_dry_run_host_cli(args) }
+            if has_flag(args, "--dry-run-studio") { return run_dry_run_studio_cli(args) }
+            if has_flag(args, "--dry-run-slice") { return run_dry_run_slice_cli(args) }
+            if has_flag(args, "--rcon-test") { return run_rcon_test_cli() }
+            if has_flag(args, "--verify-live-host") { return run_verify_live_host_cli(args) }
+            if has_flag(args, "--verify-audit-pack") { return run_verify_audit_pack_cli(args) }
+            if find_flag_value(args, "--screenshot-play") is .Some(p) { return render_play_screenshot_1080p(p, has_flag(args, "--offline")) }
+            if find_flag_value(args, "--screenshot-settings") is .Some(p) { return render_settings_screenshot_1080p(p) }
+            if find_flag_value(args, "--screenshot-host-live") is .Some(p) { return render_host_screenshot_1080p(p, true) }
+            if find_flag_value(args, "--screenshot-host") is .Some(p) { return render_host_screenshot_1080p(p, has_flag(args, "--live")) }
+            if find_flag_value(args, "--screenshot-mods") is .Some(p) { return render_mods_screenshot_1080p(p, has_flag(args, "--live")) }
+            if find_flag_value(args, "--screenshot-studio") is .Some(p) { return render_studio_screenshot_1080p(p) }
+            if find_flag_value(args, "--screenshot-servers") is .Some(p) { return render_servers_screenshot_1080p(p, has_flag(args, "--offline")) }
+            if find_flag_value(args, "--join") is .Some(uri) {
+                return run_join_uri_cli(uri, args, has_flag(args, "--dry-run"))
+            }
+            if find_flag_value(args, "--import-cluster") is .Some(raw_cluster) {
+                return run_import_cluster_cli(raw_cluster, has_flag(args, "--dry-run"))
+            }
+            if find_positional_cluster_link(args) is .Some(uri) {
+                return run_import_cluster_cli(uri, has_flag(args, "--dry-run"))
+            }
+            if find_positional_deep_link(args) is .Some(uri) {
+                return run_join_uri_cli(uri, args, has_flag(args, "--dry-run"))
+            }
+            if find_flag_value(args, "--screenshot-all") is .Some(dir) {
+                return render_all_pages(dir, has_flag(args, "--offline"))
+            }
+            if has_flag(args, "--verify-fixes") || has_flag(args, "--install-fixes") || has_flag(args, "--uninstall-fixes") || is_tiny_cli(args) {
+                return run_install_cli(args)
+            }
+            if find_unknown_command(args) is .Some(word) {
+                return run_unknown_command_cli(word)
+            }
+            let start_page = parse_start_page(args)
+            run_app(start_page, has_flag(args, "--dry-run"))
         }
-        if find_flag_value(args, "--import-cluster") is .Some(raw_cluster) {
-            return run_import_cluster_cli(raw_cluster, has_flag(args, "--dry-run"))
-        }
-        if find_positional_cluster_link(args) is .Some(uri) {
-            return run_import_cluster_cli(uri, has_flag(args, "--dry-run"))
-        }
-        if find_positional_deep_link(args) is .Some(uri) {
-            return run_join_uri_cli(uri, args, has_flag(args, "--dry-run"))
-        }
-        if find_flag_value(args, "--screenshot-all") is .Some(dir) {
-            return render_all_pages(dir, has_flag(args, "--offline"))
-        }
-        if has_flag(args, "--verify-fixes") || has_flag(args, "--install-fixes") || has_flag(args, "--uninstall-fixes") || is_tiny_cli(args) {
-            return run_install_cli(args)
-        }
-        if find_unknown_command(args) is .Some(word) {
-            return run_unknown_command_cli(word)
-        }
-        let start_page = parse_start_page(args)
-        run_app(start_page, has_flag(args, "--dry-run"))
     }
 }

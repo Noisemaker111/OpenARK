@@ -1,0 +1,250 @@
+namespace openark_ui
+
+// One test per family of `win_ffi.blood`, against the real system DLLs.
+
+const WIN_PING: str = "C:\\Windows\\System32\\PING.EXE"
+
+/// Answers one request with its own head and body, so the test sees what was sent.
+priv fn win_echo_once(listen_fd: std.os.Fd, status_line: str) needs { std.sys.Net } {
+    let conn = try { std.sys.Net.accept(listen_fd)? } catch { std.sys.IoError { .. } => return }
+    defer std.sys.Net.close_quiet(move conn)
+    let request = std.bytes.Bytes.with_capacity(4096u64)
+    // The head and the body can arrive separately; the POST below ends with "}".
+    while request.len() < 4096u64 {
+        let got = try { std.sys.Net.recv_upto(conn, mut request, 4096u64 - request.len())? } catch { std.sys.IoError { .. } => 0u64 }
+        let seen = request.view_of()
+        if got == 0u64 || (seen.len() > 4u64 && (seen[seen.len() - 1u64] == '}' || (seen[0u64] == 'G' && seen[seen.len() - 1u64] == '\n'))) {
+            break
+        }
+    }
+    let response = std.bytes.Bytes.with_capacity(4608u64)
+    response.push_str("HTTP/1.1 $status_line\r\nContent-Length: ")
+    response.push_u64(request.len())
+    response.push_str("\r\nConnection: close\r\n\r\n")
+    response.push_bytes(request.view_of())
+    let _ = try { std.sys.Net.send(conn, response.view_of())?; true } catch { std.sys.IoError { .. } => false }
+    let _ = try { std.sys.Net.shutdown_write(conn)?; true } catch { std.sys.IoError { .. } => false }
+}
+
+test "win strings cross to UTF-16 and back, and process slots keep their handles" {
+    provide { std.sys.Host, WinHostSys } {
+        let text = "C:\\Jeux\\ARK é 龍 🦖"
+        let wide = win_wide_str(text)
+        let out = std.bytes.Bytes.zeroed(128u64)
+        let got: u64 = 0u64
+        assert win_utf8_into(wide.view_of(), mut out.slice_mut(0u64, 128u64), mut got) == 0i32
+        assert (out.to_str_range(0u64, got) catch { std.Malformed { .. } => "" }) == text
+        assert win_utf8_into(wide.view_of(), mut out.slice_mut(0u64, 4u64), mut got) == -4i32
+
+        let first = win_state_lock()
+        let before = win_state_get(first, 7u64)
+        win_state_set(first, 7u64, 0x1122_3344_5566_7788u64)
+        win_state_unlock(first)
+        let second = win_state_lock()
+        assert before == 0u64 && win_state_get(second, 7u64) == 0x1122_3344_5566_7788u64
+        win_state_set(second, 7u64, 0u64)
+        win_state_unlock(second)
+    }
+}
+
+test "win http sends method, path, query, headers and body over loopback and refuses other plain hosts" {
+    provide { std.sys.Host, std.tasks.PoolTasks, WinHostSys } {
+        let lo = try { std.sys.Ipv4Addr.parse("127.0.0.1")? } catch { std.Malformed { .. } => { assert false; return } }
+        let lfd = try { std.sys.Net.listen(std.sys.SocketAddr.v4(lo, 0u16), std.sys.ListenOptions {})? } catch { std.sys.IoError { .. } => { assert false; return } }
+        defer std.sys.Net.close_quiet(move lfd)
+        let port = try { std.sys.Net.local_port(lfd)? } catch { std.sys.IoError { .. } => { assert false; return } }
+        let (posted, missing) = scope {
+            let srv = fork {
+                win_echo_once(lfd, "201 Created")
+                win_echo_once(lfd, "404 Not Found")
+            }
+            let first = win_https_request(HttpRequest {
+                method: "POST"
+                url: "http://127.0.0.1:$port/api/join?map=Fjordur&n=2"
+                headers: "X-OpenARK: port"
+                body: "{\"a\":1}"
+                timeout_ms: 5000u32
+            })
+            let second = win_https_get_bytes("http://127.0.0.1:$port/gone", 4096u64, 5000u32)
+            let _ = std.tasks.Task.join_ok(move srv)
+            (first, second)
+        }
+        assert posted is .Some(reply) && reply.status == 201u64
+            && reply.body.starts_with("POST /api/join?map=Fjordur&n=2 HTTP/1.1\r\n")
+            && reply.body.contains("X-OpenARK: port\r\n") && reply.body.contains("User-Agent: OpenARK-launcher/0.4")
+            && reply.body.ends_with("{\"a\":1}")
+        // Only a 200 is bytes.
+        assert missing is .None
+        assert win_https_request(HttpRequest { method: "GET", url: "http://example.com/" }) is .None
+        assert win_https_request(HttpRequest { method: "GET", url: "not a url" }) is .None
+    }
+}
+
+test "win download stops at the size limit and writes nothing" {
+    provide { std.sys.Host, std.tasks.PoolTasks, WinHostSys } {
+        let tmp = try { std.r#test.TempDir.with_prefix("openark-win-dl")? } catch { std.sys.IoError { .. } => { assert false; return } }
+        defer std.r#test.TempDir.close_quiet(move tmp)
+        let dest = "${tmp.path()}\\big.bin"
+        let lo = try { std.sys.Ipv4Addr.parse("127.0.0.1")? } catch { std.Malformed { .. } => { assert false; return } }
+        let lfd = try { std.sys.Net.listen(std.sys.SocketAddr.v4(lo, 0u16), std.sys.ListenOptions {})? } catch { std.sys.IoError { .. } => { assert false; return } }
+        defer std.sys.Net.close_quiet(move lfd)
+        let port = try { std.sys.Net.local_port(lfd)? } catch { std.sys.IoError { .. } => { assert false; return } }
+        let result = scope {
+            let srv = fork { win_echo_once(lfd, "200 OK") }
+            let r = win_download_to_file("http://127.0.0.1:$port/big", "", dest, 5000u32, 8u64)
+            let _ = std.tasks.Task.join_ok(move srv)
+            r
+        }
+        assert result is .Err(code) && code == -13i32
+        assert !(try { std.sys.Fs.exists(dest)? } catch { std.sys.IoError { .. } => true })
+    }
+}
+
+test "win registry, own path, file replace and empty folder removal" {
+    provide { std.sys.Host, WinHostSys } {
+        assert win_reg_read_sz(REG_HKLM, "SOFTWARE\\Microsoft\\Windows NT\\CurrentVersion", "ProductName") is .Some(name) && name.starts_with("Windows")
+        assert win_reg_read_sz(REG_HKCU, "Software\\OpenARK-absent", "nothing") is .None
+        assert win_current_exe_path() is .Some(exe) && exe.ends_with(".exe")
+
+        let tmp = try { std.r#test.TempDir.with_prefix("openark-win-fs")? } catch { std.sys.IoError { .. } => { assert false; return } }
+        defer std.r#test.TempDir.close_quiet(move tmp)
+        let dir = "${tmp.path()}\\empty é"
+        let from = "${tmp.path()}\\from.txt"
+        let to = "${tmp.path()}\\to.txt"
+        let made = try {
+            std.sys.Fs.make_dir_all(dir)?
+            std.sys.write_text(from, "new")?
+            std.sys.write_text(to, "old")?
+            true
+        } catch { std.sys.IoError { .. } => false }
+        assert made
+        assert !win_remove_empty_dir(tmp.path())
+        assert win_move_replace(from, to)
+        assert (fs_try_read_text(to) ?? "") == "new"
+        assert !win_move_replace(from, to)
+        assert win_remove_empty_dir(dir) && !win_remove_empty_dir(dir)
+    }
+}
+
+test "win shell open only lets steam, https and png through" {
+    for good in ["steam://connect/203.0.113.11:27018", "https://example.com/a", "C:\\slice\\World.PNG"] {
+        let bytes = std.bytes.of_str(good)
+        assert win_uri_refusal(bytes.view_of()) == 0i32
+    }
+    for bad in ["calc.exe", "http://example.com/", "C:\\Windows\\System32\\calc.exe", "a.png", "steam://connect/1.2.3.4:1\ncalc"] {
+        let bytes = std.bytes.of_str(bad)
+        assert win_uri_refusal(bytes.view_of()) != 0i32
+    }
+    provide { WinHostSys } {
+        assert !win_shell_open_uri("calc.exe")
+    }
+}
+
+test "win clipboard round trips text and puts back what was there" {
+    provide { WinHostSys } {
+        // A clipboard holding something that is not text (a picture, files) is left alone.
+        let before = win_clipboard_get()
+        if before is .Some(kept) {
+            assert win_clipboard_set("OpenARK é 🦖 203.0.113.11:27018")
+            assert win_clipboard_get() is .Some(now) && now == "OpenARK é 🦖 203.0.113.11:27018"
+            assert win_clipboard_set(kept)
+        }
+    }
+}
+
+test "win folder dialog is a folder picker opened at the given folder" {
+    provide { std.Unsafe } {
+        provide { std.sys.Host, WinHostSys, WinComSys } {
+            let tmp = try { std.r#test.TempDir.with_prefix("openark-win-pick")? } catch { std.sys.IoError { .. } => { assert false; return } }
+            defer std.r#test.TempDir.close_quiet(move tmp)
+            assert WinHostSys.co_initialize(0u64, 6u32) >= 0i32
+            defer { WinHostSys.co_uninitialize() }
+            let title = std.bytes.of_str("Select your ARK folder")
+            let initial = std.bytes.of_str(tmp.path())
+            // Built exactly as `win_pick_folder` builds it, and never shown.
+            let dialog = win_folder_dialog(title.view_of(), initial.view_of())
+            assert dialog != 0u64
+            let options = WinU32 {}
+            assert WinComSys.get_options(win_com_method(dialog, 10u64), dialog, mut options) >= 0i32
+            assert options.value & WIN_FOLDER_OPTIONS == WIN_FOLDER_OPTIONS
+            let folder = WinU64 {}
+            // IFileDialog::GetFolder
+            assert WinComSys.get_item(win_com_method(dialog, 13u64), dialog, mut folder) >= 0i32
+            let out = std.bytes.Bytes.zeroed(1024u64)
+            let got: u64 = 0u64
+            assert win_item_path(folder.value, mut out.slice_mut(0u64, 1024u64), mut got) == 0i32
+            let path = out.to_str_range(0u64, got) catch { std.Malformed { .. } => "" }
+            let parts = tmp.path().replace("/", "\\").split("\\")
+            assert path.ends_with(parts[parts.len() - 1u64])
+            win_com_release(folder.value)
+            win_com_release(dialog)
+        }
+    }
+}
+
+test "win run capture returns output and exit code, truncates, and times out" {
+    provide { WinHostSys } {
+        assert win_run_capture("C:\\Windows\\System32\\hostname.exe", "hostname", "", 10000u32, 4096u64) is .Ok(named) && named.exit_code == 0i32 && named.stdout.len() > 0u64
+        assert win_run_capture(WIN_PING, "ping -n 1 127.0.0.1", "C:\\Windows", 10000u32, 8u64) is .Ok(cut) && cut.exit_code == 0i32 && cut.stdout.len() == 8u64
+        assert win_run_capture("C:\\Windows\\System32\\where.exe", "where openark-absent-tool", "", 10000u32, 4096u64) is .Ok(missed) && missed.exit_code == 1i32
+        assert win_run_capture(WIN_PING, "ping -n 30 127.0.0.1", "", 200u32, 4096u64) is .Err(slow) && slow == -6i32
+        assert win_run_capture(WIN_PING, "ping\n-n 1", "", 200u32, 4096u64) is .Err(refused) && refused == -2i32
+        assert win_run_capture("C:\\openark-absent.exe", "x", "", 200u32, 4096u64) is .Err(absent) && absent == -2i32
+    }
+}
+
+test "win spawned processes are seen, piped and terminated" {
+    provide { WinHostSys } {
+        let pid: u32 = match win_spawn_process(WIN_PING, "ping -n 30 127.0.0.1", "", true) {
+            .Ok(p) => p,
+            .Err(_) => 0u32,
+        }
+        assert pid != 0u32
+        assert win_process_alive(pid)
+        assert win_process_running("ping.exe")
+        assert !win_process_running("openark-absent-tool.exe")
+        assert win_terminate_process(pid)
+        assert !win_process_alive(pid)
+
+        let piped: u32 = match win_spawn_process_captured(WIN_PING, "ping -n 2 127.0.0.1", "C:\\Windows", true) {
+            .Ok(p) => p,
+            .Err(_) => 0u32,
+        }
+        assert piped != 0u32
+        let seen = ""
+        let ended = false
+        for _ in 0u64..1000u64 {
+            let chunk = win_poll_process_output()
+            seen.push(chunk.text)
+            if chunk.eof {
+                ended = true
+                break
+            }
+            WinHostSys.sleep(10u32)
+        }
+        assert ended && seen.contains("127.0.0.1")
+        assert !win_process_alive(piped)
+        win_close_process_output()
+        assert win_poll_process_output().eof
+    }
+}
+
+test "win aes256 matches the FIPS-197 block and an OpenSSL CBC message" {
+    let key: Vec<u8> = []
+    for i in 0u8..32u8 {
+        key.push(i)
+    }
+    let block: Vec<u8> = [0x8e, 0xa2, 0xb7, 0xca, 0x51, 0x67, 0x45, 0xbf, 0xea, 0xfc, 0x49, 0x90, 0x4b, 0x49, 0x60, 0x89]
+    let plain: Vec<u8> = [0x00, 0x11, 0x22, 0x33, 0x44, 0x55, 0x66, 0x77, 0x88, 0x99, 0xaa, 0xbb, 0xcc, 0xdd, 0xee, 0xff]
+    let iv: Vec<u8> = [0xf0, 0xf1, 0xf2, 0xf3, 0xf4, 0xf5, 0xf6, 0xf7, 0xf8, 0xf9, 0xfa, 0xfb, 0xfc, 0xfd, 0xfe, 0xff]
+    let message: Vec<u8> = [
+        0xfe, 0x45, 0xc9, 0x4c, 0xaa, 0xa3, 0x33, 0x93, 0x3e, 0x8b, 0x83, 0xd4, 0x80, 0x5d, 0xe2, 0x09,
+        0x2b, 0x59, 0xa5, 0xb6, 0x7a, 0xc1, 0xd2, 0x4c, 0x1f, 0x5b, 0x39, 0x5c, 0xca, 0x46, 0xbe, 0x5f,
+    ]
+    let none: Vec<u8> = []
+    provide { WinHostSys } {
+        assert win_aes256_decrypt(key.view_of(), none.view_of(), block.view_of()) is .Some(one) && one == plain
+        assert win_aes256_decrypt(key.view_of(), iv.view_of(), message.view_of()) is .Some(text) && text == std.bytes.of_str("OpenARK depot chunk")
+        assert win_aes256_decrypt(key.view_of(), none.view_of(), message.view_of()) is .None
+    }
+}
