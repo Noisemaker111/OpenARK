@@ -47,10 +47,14 @@ def rules_file():
     return at.read_bytes()
 
 
-def break_rules(a, data):
-    """ARK's own iterator over the places a line may break at, on those rules."""
+def rules_in_memory(a, data):
     file = a.alloc(len(data))
     a.write(file, data)
+    return file
+
+
+def break_rules(a, file):
+    """ARK's own iterator over the places a line may break at, on those rules (`rules_in_memory`)."""
     memory, wrong = a.alloc(0x40), a.alloc(4)
     a.write(memory + 8, struct.pack("<Q", file))
     rules = a.alloc(0x200)
@@ -103,7 +107,7 @@ def wraps_family(a, s):
         package, scalar, shadow, text, scale = subject
         font = fonts[package]
         # A new one for each text: the last still holds the text before.
-        a.write(held, reference(a, break_rules(a, data)))
+        a.write(held, reference(a, break_rules(a, rules_in_memory(a, data))))
         measure = a.alloc(a.layouts.size("FSlateFontMeasure"), "FSlateFontMeasure")
         a.write(measure, struct.pack("<Q", BASE + a.rva("FSlateFontMeasure::`vftable'")))
         a.write(measure + a.layouts.field("FSlateFontMeasure", "FontCache")[0], reference(a, font_cache(a)))

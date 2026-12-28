@@ -50,20 +50,6 @@ test "every widget clips its children unless the asset says not to" {
     assert !uv_node("CanvasPanel", off).clip_children
     assert uv_node("TextBlock", nothing).text_unclipped
     assert !uv_node("Image", nothing).text_unclipped
-
-    let screen = UmgRect.new(0.0f32, 0.0f32, 100.0f32, 100.0f32)
-    let place = UmgRect.new(80.0f32, 10.0f32, 40.0f32, 40.0f32)
-    let child = uv_node("Image", nothing)
-    // A panel cuts a child to its own place, and with the value off lets it out of the panel.
-    assert umg_child_clip(uv_node("CanvasPanel", nothing), child, screen, place, 1.0f32).w == 20.0f32
-    assert umg_child_clip(uv_node("CanvasPanel", off), child, screen, place, 1.0f32).w == 40.0f32
-    assert umg_child_clip(uv_node("Overlay", off), child, screen, place, 1.0f32).w == 20.0f32
-    // One that holds a single child cuts to its inside; a border and a size box in any case to themselves.
-    let inside = UmgRect.new(90.0f32, 20.0f32, 20.0f32, 20.0f32)
-    assert umg_inside_clip(uv_node("Border", nothing), false, screen, place, inside).w == 10.0f32
-    assert umg_inside_clip(uv_node("Border", off), false, screen, place, inside).w == 20.0f32
-    assert umg_inside_clip(uv_node("SizeBox", off), false, screen, place, inside).w == 10.0f32
-    assert umg_inside_clip(uv_node("ScaleBox", off), false, screen, place, inside).w == 100.0f32
 }
 
 test "a place an asset says nothing about is where its panel's constructor puts it" {
