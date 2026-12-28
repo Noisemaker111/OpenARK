@@ -3,11 +3,9 @@
 //! fallback), and right-click live-player context menu.
 
 use crate::game::field::*;
-use crate::hud::ark_ui::{
-    ArkBtnState, ArkUiTex, draw_ark_box, draw_ark_button, draw_ark_divider, draw_ark_header_centered,
-    draw_ark_panel, draw_ark_tooltip_frame, tex_ref,
-};
-use crate::hud::canvas::{Color, FontKind, palette};
+use ::ark_ui::paper_map::{self, INK, RED_INK, marks};
+use crate::hud::ark_ui::ArkBtnState;
+use crate::hud::canvas::{Color, FontKind};
 use crate::hud::draw_cmd::{DrawList, TextAlign, TextStyle};
 use crate::hud::esp::LivePlayerEntry;
 use crate::map::coords::GpsConfig;
@@ -100,7 +98,7 @@ pub fn draw_suicide_modal(
         return None;
     }
     // Authentic `ConfirmationDialogGeneric` scrim
-    list.fill_rect(0.0, 0.0, list.clip_x, list.clip_y, Color::hex(0x00080D, 0.52));
+    list.fill_rect(0.0, 0.0, list.clip_x, list.clip_y, Color::hex(0x000000, 0.30));
 
     let w = 456.0;
     let h = 210.0;
@@ -108,52 +106,30 @@ pub fn draw_suicide_modal(
     let y = ((list.clip_y - h) * 0.5).floor();
 
     // Real ARK translucent cyan-teal glass frame (`Big_Background` + `BorderBg` + `PanelBorderHighlight`)
-    draw_ark_panel(list, x, y, w, h, 0.92, true);
+    paper_map::slip(list, [x, y, w, h], 1.0);
 
     // Centered uppercase `GoBoldRegular30` dialog header over `PanelTabTextGlow` + `SplittingLine`
-    draw_ark_header_centered(list, x + w * 0.5, y + 25.0, "CONFIRM SUICIDE", 0.95);
-    draw_ark_divider(list, x + 22.0, y + 46.0, w - 44.0);
+    paper_map::letter(list, x + w * 0.5, y + 25.0, "CONFIRM SUICIDE", TextStyle::HeaderGoBold, 0.95, paper_map::INK, TextAlign::Center);
+    paper_map::rule(list, x + 22.0, y + 46.0, w - 44.0);
 
-    // Real ARK `SkullIcon` emblem + prompt copy
-    list.draw_ui_icon(x + 24.0, y + 62.0, 42.0, 42.0, palette::DEATH_SKULL, ArkUiTex::SkullIcon);
-    list.draw_styled_text(
-        x + 78.0,
-        y + 71.0,
-        SUICIDE_HEADLINE,
-        TextStyle::UiSemiBold,
-        FontKind::Normal,
-        0.90,
-        palette::ARK_UI_TEXT,
-        TextAlign::Left,
-        true,
-    );
-    list.draw_styled_text(
-        x + 78.0,
-        y + 94.0,
-        SUICIDE_SUBTITLE,
-        TextStyle::HudShadowed,
-        FontKind::Small,
-        0.78,
-        palette::ARK_MUTED_TEXT,
-        TextAlign::Left,
-        true,
-    );
+    // A skull and what is asked
+    marks::draw(list, "skull", x + 45.0, y + 84.0, 22.0, marks::Look::Open);
+    paper_map::letter(list, x + 78.0, y + 71.0, SUICIDE_HEADLINE, TextStyle::UiSemiBold, 0.90, paper_map::INK, TextAlign::Left);
+    paper_map::letter(list, x + 78.0, y + 94.0, SUICIDE_SUBTITLE, TextStyle::HudShadowed, 0.78, paper_map::INK_SOFT, TextAlign::Left);
 
-    // 4 ARK confirmation pip segments (`BaseBorderNormal` boxes)
+    // One box struck out for each click so far
     let remaining = state.clicks_left.clamp(1, 4);
     let clicked = 4 - remaining;
     for i in 0..4u8 {
         let sx = x + 78.0 + i as f32 * 26.0;
         let sy = y + 114.0;
-        draw_ark_box(list, sx, sy, 20.0, 8.0, i < clicked);
+        list.stroke_rect(sx, sy, 20.0, 8.0, 1.0, INK);
         if i < clicked {
-            list.fill_rect(sx + 2.0, sy + 2.0, 16.0, 4.0, palette::ARK_DANGER_HOVER_RIM);
-        } else {
-            list.fill_rect(sx + 2.0, sy + 2.0, 16.0, 4.0, palette::ARK_RIM.with_alpha(0.35));
+            list.fill_rect(sx + 2.0, sy + 2.0, 16.0, 4.0, RED_INK);
         }
     }
 
-    draw_ark_divider(list, x + 22.0, y + h - 56.0, w - 44.0);
+    paper_map::rule(list, x + 22.0, y + h - 56.0, w - 44.0);
 
     // Bottom centered ARK buttons: `CANCEL` (`StatsButtonNormal`) and `YEAH (4..1)` (`StatsButton*_Danger`)
     let btn_y = y + h - 44.0;
@@ -166,7 +142,7 @@ pub fn draw_suicide_modal(
     } else {
         ArkBtnState::Normal
     };
-    draw_ark_button(list, cancel_btn.x, cancel_btn.y, cancel_btn.w, cancel_btn.h, "CANCEL", cancel_st, false, 0.82);
+    paper_map::button(list, cancel_btn.x, cancel_btn.y, cancel_btn.w, cancel_btn.h, "CANCEL", cancel_st, false, 0.82);
 
     let confirm_st = if confirm_btn.contains(cursor[0], cursor[1]) {
         ArkBtnState::Hover
@@ -174,17 +150,7 @@ pub fn draw_suicide_modal(
         ArkBtnState::Normal
     };
     let confirm_lbl = state.confirm_label().to_ascii_uppercase();
-    draw_ark_button(
-        list,
-        confirm_btn.x,
-        confirm_btn.y,
-        confirm_btn.w,
-        confirm_btn.h,
-        &confirm_lbl,
-        confirm_st,
-        true,
-        0.82,
-    );
+    paper_map::button(list, confirm_btn.x, confirm_btn.y, confirm_btn.w, confirm_btn.h, &confirm_lbl, confirm_st, true, 0.82);
 
     Some(SuicideModalHit {
         panel: ModalRect { x, y, w, h },
@@ -479,22 +445,16 @@ pub fn draw_bed_wake_modal_with_mode(
 ) -> Option<BedWakeModalHit> {
     let bed = state.target.as_ref()?;
 
-    list.fill_rect(0.0, 0.0, list.clip_x, list.clip_y, Color::hex(0x00080D, 0.48));
+    list.fill_rect(0.0, 0.0, list.clip_x, list.clip_y, Color::hex(0x000000, 0.30));
 
     let w = 432.0;
     let h = 204.0;
     let x = ((list.clip_x - w) * 0.5).floor();
     let y = ((list.clip_y - h) * 0.5).floor();
 
-    draw_ark_panel(list, x, y, w, h, 0.92, true);
-    draw_ark_header_centered(
-        list,
-        x + w * 0.5,
-        y + 25.0,
-        if teleport_mode { "TELEPORT TO BED" } else { "FAST TRAVEL" },
-        0.95,
-    );
-    draw_ark_divider(list, x + 22.0, y + 46.0, w - 44.0);
+    paper_map::slip(list, [x, y, w, h], 1.0);
+    paper_map::letter(list, x + w * 0.5, y + 25.0, if teleport_mode { "TELEPORT TO BED" } else { "FAST TRAVEL" }, TextStyle::HeaderGoBold, 0.95, paper_map::INK, TextAlign::Center);
+    paper_map::rule(list, x + 22.0, y + 46.0, w - 44.0);
 
     let title = if teleport_mode {
         format!("Teleport to {}?", bed.name)
@@ -506,45 +466,13 @@ pub fn draw_bed_wake_modal_with_mode(
     let status = bed.cooldown_label();
     let ready = bed.is_ready();
 
-    // Real ARK bed icon (`IconBedSelected` when ready, `IconBedUnavailable` when on cooldown)
-    let bed_tex = if ready { ArkUiTex::IconBedSelected } else { ArkUiTex::IconBedUnavailable };
-    list.draw_ui_icon(x + 24.0, y + 62.0, 42.0, 42.0, Color::rgba(1.0, 1.0, 1.0, 1.0), bed_tex);
-    list.draw_styled_text(
-        x + 78.0,
-        y + 70.0,
-        &title,
-        TextStyle::UiSemiBold,
-        FontKind::Normal,
-        0.92,
-        palette::ARK_UI_TEXT,
-        TextAlign::Left,
-        true,
-    );
-    list.draw_styled_text(
-        x + 78.0,
-        y + 92.0,
-        &format!("{kind_lbl}  •  {lat:04.1}, {lon:04.1}"),
-        TextStyle::HudShadowed,
-        FontKind::Small,
-        0.78,
-        palette::ARK_MUTED_TEXT,
-        TextAlign::Left,
-        true,
-    );
-    let status_col = if ready { palette::ARK_STATUS_GOOD } else { palette::DANGER };
-    list.draw_styled_text(
-        x + 78.0,
-        y + 114.0,
-        &status,
-        TextStyle::UiSemiBold,
-        FontKind::Small,
-        0.82,
-        status_col,
-        TextAlign::Left,
-        true,
-    );
+    marks::draw(list, "bed", x + 45.0, y + 84.0, 21.0, if ready { marks::Look::Open } else { marks::Look::Off });
+    paper_map::letter(list, x + 78.0, y + 70.0, &title, TextStyle::UiSemiBold, 0.92, paper_map::INK, TextAlign::Left);
+    paper_map::letter(list, x + 78.0, y + 92.0, &format!("{kind_lbl}  •  {lat:04.1}, {lon:04.1}"), TextStyle::HudShadowed, 0.78, paper_map::INK_SOFT, TextAlign::Left);
+    let status_col = if ready { Color::hex(0x2F6B2A, 1.0) } else { paper_map::RED_INK };
+    paper_map::letter(list, x + 78.0, y + 114.0, &status, TextStyle::UiSemiBold, 0.82, status_col, TextAlign::Left);
 
-    draw_ark_divider(list, x + 22.0, y + h - 56.0, w - 44.0);
+    paper_map::rule(list, x + 22.0, y + h - 56.0, w - 44.0);
 
     let btn_y = y + h - 44.0;
     let btn_h = 30.0;
@@ -556,7 +484,7 @@ pub fn draw_bed_wake_modal_with_mode(
     } else {
         ArkBtnState::Normal
     };
-    draw_ark_button(list, cancel_btn.x, cancel_btn.y, cancel_btn.w, cancel_btn.h, "CANCEL", cancel_st, false, 0.82);
+    paper_map::button(list, cancel_btn.x, cancel_btn.y, cancel_btn.w, cancel_btn.h, "CANCEL", cancel_st, false, 0.82);
 
     let confirm_st = if !ready {
         ArkBtnState::Disabled
@@ -565,23 +493,13 @@ pub fn draw_bed_wake_modal_with_mode(
     } else {
         ArkBtnState::Normal
     };
-    draw_ark_button(
-        list,
-        confirm_btn.x,
-        confirm_btn.y,
-        confirm_btn.w,
-        confirm_btn.h,
-        if !ready {
+    paper_map::button(list, confirm_btn.x, confirm_btn.y, confirm_btn.w, confirm_btn.h, if !ready {
             "ON COOLDOWN"
         } else if teleport_mode {
             "TELEPORT TO BED"
         } else {
             "WAKE UP"
-        },
-        confirm_st,
-        false,
-        0.76,
-    );
+        }, confirm_st, false, 0.76);
 
     Some(BedWakeModalHit {
         panel: ModalRect { x, y, w, h },
@@ -670,28 +588,18 @@ pub fn draw_player_context_menu(
     let y = menu.anchor[1].clamp(8.0, (list.clip_y - h - 8.0).max(8.0));
 
     // Authentic ARK `ToolTipBg` + `BaseBorderNormal` translucent glass popup
-    draw_ark_tooltip_frame(list, x, y, w, h);
+    paper_map::slip(list, [x, y, w, h], 1.0);
 
     // Header strip with tribe/ally indicator + `SplittingLine`
-    let dot_col = if player.is_tribe { palette::TRIBE } else { palette::ALLY };
+    let dot_col = if player.is_tribe { Color::hex(0x2F7A3A, 1.0) } else { Color::hex(0x2A6A96, 1.0) };
     list.fill_circle(x + 14.0, y + header_h * 0.5, 4.0, 12, dot_col);
     let hdr = if player.tribe.is_empty() {
         player.name.to_ascii_uppercase()
     } else {
         format!("{} [{}]", player.name.to_ascii_uppercase(), player.tribe)
     };
-    list.draw_styled_text(
-        x + 25.0,
-        y + header_h * 0.5,
-        &hdr,
-        TextStyle::HeaderGoBold,
-        FontKind::Small,
-        0.78,
-        palette::ARK_HEADER_TEXT,
-        TextAlign::Left,
-        true,
-    );
-    draw_ark_divider(list, x + 8.0, y + header_h, w - 16.0);
+    paper_map::letter(list, x + 25.0, y + header_h * 0.5, &hdr, TextStyle::HeaderGoBold, 0.78, paper_map::INK, TextAlign::Left);
+    paper_map::rule(list, x + 8.0, y + header_h, w - 16.0);
 
     let mut rows = Vec::with_capacity(items.len());
     for (i, (act, label)) in items.into_iter().enumerate() {
@@ -699,39 +607,21 @@ pub fn draw_player_context_menu(
         let rect = ModalRect { x: x + 5.0, y: ry, w: w - 10.0, h: row_h - 2.0 };
         let hovered = rect.contains(cursor[0], cursor[1]);
         if hovered {
-            list.draw_nine_slice(
-                rect.x,
-                rect.y,
-                rect.w,
-                rect.h,
-                4.0,
-                Color::rgba(1.0, 1.0, 1.0, 0.95),
-                tex_ref(ArkUiTex::StatsBtnHover),
-            );
+            paper_map::row(list, [rect.x, rect.y, rect.w, rect.h], false);
         }
         let fg = if act == PlayerMenuAction::AdminTeleport {
-            Color::hex(0xFFD166, 1.0)
+            paper_map::RED_INK
         } else if hovered {
-            Color::hex(0xE6FBFF, 1.0)
+            paper_map::INK
         } else {
-            palette::ARK_UI_TEXT
+            paper_map::INK
         };
         let row_label: String = if act == PlayerMenuAction::AdminTeleport {
             format!("Teleport to {}", player.name)
         } else {
             label.to_string()
         };
-        list.draw_styled_text(
-            rect.x + 10.0,
-            rect.y + rect.h * 0.5,
-            &row_label,
-            TextStyle::UiSemiBold,
-            FontKind::Small,
-            0.78,
-            fg,
-            TextAlign::Left,
-            true,
-        );
+        paper_map::letter(list, rect.x + 10.0, rect.y + rect.h * 0.5, &row_label, TextStyle::UiSemiBold, 0.78, fg, TextAlign::Left);
         rows.push((rect, act));
     }
 
@@ -802,20 +692,10 @@ pub fn draw_map_context_menu(
     let x = menu.anchor[0].clamp(8.0, (list.clip_x - w - 8.0).max(8.0));
     let y = menu.anchor[1].clamp(8.0, (list.clip_y - h - 8.0).max(8.0));
 
-    draw_ark_tooltip_frame(list, x, y, w, h);
+    paper_map::slip(list, [x, y, w, h], 1.0);
     let hdr = format!("{:04.1}, {:04.1}", menu.lat_lon.0, menu.lat_lon.1);
-    list.draw_styled_text(
-        x + 12.0,
-        y + header_h * 0.5,
-        &hdr,
-        TextStyle::HeaderGoBold,
-        FontKind::Small,
-        0.76,
-        palette::ARK_HEADER_TEXT,
-        TextAlign::Left,
-        true,
-    );
-    draw_ark_divider(list, x + 8.0, y + header_h, w - 16.0);
+    paper_map::letter(list, x + 12.0, y + header_h * 0.5, &hdr, TextStyle::HeaderGoBold, 0.76, paper_map::INK, TextAlign::Left);
+    paper_map::rule(list, x + 8.0, y + header_h, w - 16.0);
 
     let mut rows = Vec::with_capacity(items.len());
     for (i, (act, label)) in items.into_iter().enumerate() {
@@ -823,34 +703,16 @@ pub fn draw_map_context_menu(
         let rect = ModalRect { x: x + 5.0, y: ry, w: w - 10.0, h: row_h - 2.0 };
         let hovered = rect.contains(cursor[0], cursor[1]);
         if hovered {
-            list.draw_nine_slice(
-                rect.x,
-                rect.y,
-                rect.w,
-                rect.h,
-                4.0,
-                Color::rgba(1.0, 1.0, 1.0, 0.95),
-                tex_ref(ArkUiTex::StatsBtnHover),
-            );
+            paper_map::row(list, [rect.x, rect.y, rect.w, rect.h], false);
         }
         let fg = if act == MapContextAction::AdminTeleportHere {
-            Color::hex(0xFFD166, 1.0)
+            paper_map::RED_INK
         } else if hovered {
-            Color::hex(0xE6FBFF, 1.0)
+            paper_map::INK
         } else {
-            palette::ARK_UI_TEXT
+            paper_map::INK
         };
-        list.draw_styled_text(
-            rect.x + 10.0,
-            rect.y + rect.h * 0.5,
-            label,
-            TextStyle::UiSemiBold,
-            FontKind::Small,
-            0.78,
-            fg,
-            TextAlign::Left,
-            true,
-        );
+        paper_map::letter(list, rect.x + 10.0, rect.y + rect.h * 0.5, label, TextStyle::UiSemiBold, 0.78, fg, TextAlign::Left);
         rows.push((rect, act));
     }
 
@@ -931,19 +793,9 @@ pub fn draw_tame_context_menu(list: &mut DrawList, menu: &TameContextMenu, curso
     let x = menu.anchor[0].clamp(8.0, (list.clip_x - w - 8.0).max(8.0));
     let y = menu.anchor[1].clamp(8.0, (list.clip_y - h - 8.0).max(8.0));
 
-    draw_ark_tooltip_frame(list, x, y, w, h);
-    list.draw_styled_text(
-        x + 12.0,
-        y + header_h * 0.5,
-        &header,
-        TextStyle::HeaderGoBold,
-        FontKind::Small,
-        0.76,
-        palette::ARK_HEADER_TEXT,
-        TextAlign::Left,
-        true,
-    );
-    draw_ark_divider(list, x + 8.0, y + header_h, w - 16.0);
+    paper_map::slip(list, [x, y, w, h], 1.0);
+    paper_map::letter(list, x + 12.0, y + header_h * 0.5, &header, TextStyle::HeaderGoBold, 0.76, paper_map::INK, TextAlign::Left);
+    paper_map::rule(list, x + 8.0, y + header_h, w - 16.0);
 
     let mut rows = Vec::with_capacity(items.len());
     for (i, (id, label)) in items.into_iter().enumerate() {
@@ -951,10 +803,10 @@ pub fn draw_tame_context_menu(list: &mut DrawList, menu: &TameContextMenu, curso
         let rect = ModalRect { x: x + 5.0, y: ry, w: w - 10.0, h: row_h - 2.0 };
         let hovered = rect.contains(cursor[0], cursor[1]);
         if hovered {
-            list.draw_nine_slice(rect.x, rect.y, rect.w, rect.h, 4.0, Color::rgba(1.0, 1.0, 1.0, 0.95), tex_ref(ArkUiTex::StatsBtnHover));
+            paper_map::row(list, [rect.x, rect.y, rect.w, rect.h], false);
         }
-        let fg = if hovered { Color::hex(0xE6FBFF, 1.0) } else { palette::ARK_UI_TEXT };
-        list.draw_styled_text(rect.x + 10.0, rect.y + rect.h * 0.5, &label, TextStyle::UiSemiBold, FontKind::Small, 0.78, fg, TextAlign::Left, true);
+        let fg = INK;
+        paper_map::letter(list, rect.x + 10.0, rect.y + rect.h * 0.5, &label, TextStyle::UiSemiBold, 0.78, fg, TextAlign::Left);
         rows.push((rect, id));
     }
     Some(TameContextMenuHit { rows })
