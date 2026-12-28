@@ -222,7 +222,8 @@ test "over UDP armor softens a headshot and wears, and the pistol, tranq dart, T
     srv.poll_udp(qfd, gfd, 13u64)
     let spot = body_at(srv, 0u64)
     fly(mut srv, spot, 90u64)
-    assert target_hp - srv.actors.health[0] > 1000.0f32
+    // The rocket's 250 for hitting and 1150 for bursting, of which a plant eater takes 0.6 (`DinoSettings_Herbivore`).
+    assert f32_abs(target_hp - srv.actors.health[0] - 840.0f32) < 1.0f32
     assert bystander - srv.actors.health[vai] > 100.0f32
 
     // The gunner stood inside their own rocket blast; a dead or knocked-out survivor drags nothing.
