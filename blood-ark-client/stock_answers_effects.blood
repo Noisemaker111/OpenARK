@@ -30,11 +30,13 @@ const EFFECT_TAKEN: [u64; 6] = [1u64, 3u64, 8u64, 15u64, 22u64, 30u64]
 priv fn effect_sum(total: u32, word: u32) -> u32 { std.u32.wrapping_mul(total ^ word, 16777619u32) }
 
 /// Every particle of an effect, tick by tick: how many there are, and a sum over all their bits, both taken down now and then.
+/// Of an emitter of the graphics card, all that the card is given.
 /// Nothing for an effect with parts that are not built yet.
 priv fn effect_like_ark(k: ParticleKinds, path: str, n: Vec<f32>) -> Vec<f32> needs { std.sys.Fs, std.sys.Env } fails { std.sys.IoError } {
     let file = path.replace("/Game/", "/ShooterGame/Content/").replace("/Engine/", "/Engine/Content/")
     let bytes = effect_file(file)?
-    let e = try { ParticleEffect.read(k, bytes)? } catch { Ue4Error { .. } => { return [] } }
+    let load = n[0u64].to_u32()
+    let e = try { ParticleEffect.read(k, bytes, mut load)? } catch { Ue4Error { .. } => { return [] } }
     let stand = ParticleStand {
         turn: ParticleTurn { x: n[4u64], y: n[5u64], z: n[6u64], w: n[7u64] }
         at: particle_vec(n[1u64], n[2u64], n[3u64])
@@ -48,14 +50,26 @@ priv fn effect_like_ark(k: ParticleKinds, path: str, n: Vec<f32>) -> Vec<f32> ne
     let out = Vec.new<f32>()
     let total = 0x811c9dc5u32
     let ticks = EFFECT_TAKEN[EFFECT_TAKEN.len() - 1u64]
+    for i in 0u64..w.flows.len() {
+        if !w.flows[i].runs { continue }
+        if e.emitters[i].card is .Some(card) {
+            total = effect_sum(total, i.to_u32())
+            for word in card.sheet.words() { total = effect_sum(total, word) }
+        }
+    }
     for t in 0u64..ticks {
         w.stage.stand.at = first.plus(step.times(t.to_f32()))
         w.tick(e, n[17u64], eye)
         let alive = 0u64
         for i in 0u64..w.flows.len() {
+            if !w.flows[i].runs { continue }
+            alive += w.flows[i].active
+            if w.flows[i].kind == ParticleFlowKind.Card {
+                for word in [t, i, w.flows[i].active] { total = effect_sum(total, word.to_u32()) }
+                if w.flows[i].hand_over(e, mut w.stage) is .Some(h) { for word in h.words() { total = effect_sum(total, word) } }
+                continue
+            }
             let f = w.flows[i]
-            if !f.runs { continue }
-            alive += f.active
             for word in [t, i, f.active, f.stride] { total = effect_sum(total, word.to_u32()) }
             for j in 0u64..f.active {
                 let p = f.nth(j)

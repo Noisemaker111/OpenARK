@@ -2395,6 +2395,7 @@ pub fn main() -> u8 {
         if cmd == "truth-probe" { return cmd_truth_probe(args.view_of()) }
         if cmd == "stock-answers" { return cmd_stock_answers(args) }
         if cmd == "cue-files" { return if args.len() < 3u64 { 2u8 } else { cmd_cue_files(args[1], args[2]) } }
+        if cmd == "animation-files" { return if args.len() < 3u64 { 2u8 } else { cmd_animation_files(args[1], args.slice(2u64, args.len())) } }
         if cmd == "world" { return provide { std.Unsafe } { provide { OwnCode, blood_mod_host.Libraries, blood_mod_host.ModCalls } { cmd_world(args) } } }
         if dispatch_slice_cmd(cmd, args.view_of()) is .Some(rc) { return rc }
         if cmd == "island" {

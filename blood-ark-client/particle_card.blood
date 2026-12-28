@@ -1,0 +1,472 @@
+/// What ARK makes of an emitter whose particles the graphics card moves. Its modules are gone through once, when the effect is
+/// loaded, and become a sheet of numbers and three rows of packed colours the card reads for every particle at every moment.
+namespace blood_ark_client
+
+/// The numbers the card is given once for all particles of an emitter.
+/// @derived ShooterGame.pdb FGPUSpriteResourceData
+pub struct ParticleSheet {
+    pub color: ParticleSamples
+    /// Size and image.
+    pub misc: ParticleSamples
+    /// Drag, how strongly a field of forces pulls, and how well it bounces.
+    pub moves: ParticleSamples
+    pub image_size: [f32; 4]
+    pub size_by_speed: [f32; 4]
+    pub acceleration: ParticleVec
+    pub orbit_base: ParticleVec
+    pub orbit_range: ParticleVec
+    pub turns_base: ParticleVec
+    pub turns_range: ParticleVec
+    pub phase_base: ParticleVec
+    pub phase_range: ParticleVec
+    pub world_field_scale: f32
+    pub world_field_tightness: f32
+    pub field_scale: f32
+    pub field_bias: f32
+    pub drag_scale: f32
+    pub drag_bias: f32
+    pub bounce_scale: f32
+    pub bounce_bias: f32
+    pub collision_radius_scale: f32
+    pub collision_radius_bias: f32
+    pub collision_time: f32
+    pub slides: f32
+    pub spin_scale: f32
+    pub blur: f32
+    pub alignment: u8
+    pub lock: u8
+    pub pivot: [f32; 2]
+}
+
+/// A field of forces that goes with the effect.
+/// @derived ShooterGame.pdb FGPUSpriteLocalVectorFieldInfo
+pub struct ParticleField {
+    /// `/Game/...` of the field itself, none without.
+    pub asset: str
+    pub stand: ParticleStand
+    /// Up and down, round, and over: at first between these two, and how fast it goes on turning.
+    pub turn_low: ParticleVec
+    pub turn_high: ParticleVec
+    pub turn_rate: ParticleVec
+    pub intensity: f32
+    pub tightness: f32
+    pub in_place: bool
+    pub tiled: [bool; 3]
+}
+
+/// An emitter as the card plays it.
+/// @derived ShooterGame.pdb FGPUSpriteEmitterInfo
+pub struct ParticleCard {
+    /// Whose modules it was made from. Emitters that share one `TypeDataGpu` are all played as the first of them.
+    pub from: u64
+    /// Which modules of that one's finest level a new particle goes through.
+    pub at_spawn: Vec<u64>
+    pub by_distance: Option<u64>
+    pub one_over_size: [f32; 2]
+    pub one_over_spin: f32
+    pub life: f32
+    pub most: i32
+    pub field: ParticleField
+    pub field_pull: ParticleTable
+    pub drag: ParticleTable
+    pub bounce: ParticleTable
+    pub attractor: ParticleVec
+    pub attractor_square: f32
+    pub attractor_pull: ParticleTable
+    pub orbit_base: ParticleVec
+    pub orbit_range: ParticleVec
+    /// Colours the game names while the effect runs.
+    pub color: ParticleValue
+    pub alpha: ParticleValue
+    pub color_scale: ParticleValue
+    pub alpha_scale: ParticleValue
+    pub sheet: ParticleSheet
+}
+
+/// What is gathered while the modules are gone through.
+/// @derived ShooterGame.pdb FParticleEmitterBuildInfo
+priv struct ParticleParts {
+    color: ParticleTable
+    alpha: ParticleTable
+    size: ParticleTable
+    size_most: f32
+    size_by_speed: [f32; 4]
+    image: ParticleTable
+    drag: ParticleTable
+    drag_over_life: ParticleTable
+    field_pull: ParticleTable
+    field_over_life: ParticleTable
+    world_field: [f32; 2]
+    bounce: ParticleTable
+    bounce_over_life: ParticleTable
+    /// @derived ShooterGame.pdb EParticleCollisionResponse
+    response: u8
+    radius_scale: f32
+    radius_bias: f32
+    friction: f32
+    pull: ParticleTable
+    radius: f32
+    acceleration: ParticleVec
+    orbit: ParticleTable
+    phase: ParticleTable
+    turns: ParticleTable
+    life: f32
+    spin: f32
+    pivot: [f32; 2]
+}
+
+priv fn particle_nothing(width: u64) -> ParticleTable { ParticleTable.steady(Vec.filled(width, 0.0f32)) }
+
+priv fn particle_whole(width: u64) -> ParticleTable { ParticleTable.steady(Vec.filled(width, 1.0f32)) }
+
+@budget(max_heap_allocs: 0)
+priv fn ParticleModule.vec(m: ParticleModule, at: u64) -> ParticleVec { ParticleVec { x: m.num[at], y: m.num[at + 1u64], z: m.num[at + 2u64] } }
+
+@budget(max_heap_allocs: 0)
+priv fn ParticleValue.is_named(v: ParticleValue) -> bool { v.rule.len() > 0u64 && v.rule[0u64].kind == ParticleRuleKind.Named }
+
+/// Makes every emitter of an effect that the card plays ready for it, the last first. ARK rolls some of the numbers as it loads.
+/// @derived ShooterGame.pdb UParticleSystem::PostLoad, UParticleEmitter::Build
+fn ParticleEffect.ready_cards(mut e: ParticleEffect, mut seed: u32) {
+    let i = e.emitters.len()
+    while i > 0u64 {
+        i -= 1u64
+        if e.emitters[i].lods.len() == 0u64 { continue }
+        if e.emitters[i].lods[0u64].type_data is .Some(t) {
+            if e.modules[t].kind == ParticleModuleKind.TypeDataGpu {
+                let card = particle_card(e.emitters[i].lods[0u64], e.modules, e.modules[t].num[0u64], mut seed)
+                card.from = i
+                for j in 0u64..e.emitters.len() {
+                    if j == i || (e.emitters[j].lods.len() > 0u64 && (e.emitters[j].lods[0u64].type_data ?? e.modules.len()) == t) { e.emitters[j].card = .Some(card.clone()) }
+                }
+            }
+        }
+    }
+}
+
+/// What a rate comes to over the length of its curve, or at most without one, times `by`.
+/// @derived ShooterGame.pdb UParticleModuleSpawn::GetEstimatedSpawnRate
+@budget(max_heap_allocs: 0)
+priv fn ParticleValue.usual(v: ParticleValue, by: f32) -> f32 {
+    if v.rule.len() == 0u64 || v.rule[0u64].kind != ParticleRuleKind.Curve || v.rule[0u64].keys.len() < 2u64 { return by * v.highest(false) }
+    let keys = v.rule[0u64].keys
+    let last = std.f32.max(keys[0u64].at, 0.0f32)
+    let long = std.f32.max(keys[keys.len() - 1u64].at - last, 1.0f32)
+    let n = keys[0u64].low.x
+    let sum = 0.0f32
+    for i in 1u64..keys.len() {
+        sum += (keys[i].low.x + n) * by * 0.5f32 * ((keys[i].at - last) * (1.0f32 / long))
+        last = keys[i].at
+        n = keys[i].low.x
+    }
+    sum
+}
+
+/// The most particles a level ever has at once, as ARK reckons it from its rates, bursts and lives, switched off or not.
+/// @derived ShooterGame.pdb UParticleLODLevel::CalculateMaxActiveParticleCount
+@budget(max_heap_allocs: 0)
+priv fn ParticleLod.most(lod: ParticleLod, all: Vec<ParticleModule>) -> i32 {
+    let life = 0.0f32
+    for i in lod.modules { if all[i].kind == ParticleModuleKind.Lifetime { life += all[i].val[0u64].highest(false) } }
+    let spawn = all[lod.spawn]
+    let rate = spawn.val[0u64].usual(spawn.val[1u64].usual(1.0f32))
+    let bursts = 0i32
+    for b in spawn.bursts { bursts += b.count }
+    let r = lod.required
+    let long = std.f32.max(r.duration, r.duration_low)
+    if r.loops.to_f32() * long != 0.0f32 {
+        if r.loops == 1i32 { return 1i32 + particle_up((if long <= life { long } else { life }) * rate) + bursts }
+        if long <= life { rate = particle_up(long * rate).to_f32() }
+        let n = 1i32 + particle_up(rate * life) + bursts
+        return if long < life { n + particle_up(life - long) * bursts } else { n }
+    }
+    let n = if long <= life {
+        if life == 0.0f32 { particle_up(rate) } else if life <= long { particle_up(long * rate) } else { (particle_up(long * rate).to_f32() * life).to_i32() }
+    } else {
+        particle_up(particle_up(rate).to_f32() * life)
+    }
+    n + std.num.max(2i32, particle_up(rate * 0.032f32)) + bursts
+}
+
+/// Goes through the modules and makes the sheet.
+/// @derived ShooterGame.pdb UParticleLODLevel::CompileModules, UParticleModuleTypeDataGpu::Build
+priv fn particle_card(lod: ParticleLod, all: Vec<ParticleModule>, blur: f32, mut seed: u32) -> ParticleCard {
+    let images = lod.required.images == 1u8 || lod.required.images == 2u8
+    let b = ParticleParts {
+        color: particle_nothing(3u64), alpha: particle_nothing(1u64), size: particle_nothing(3u64), size_most: 1.0f32, size_by_speed: [0.0f32, 0.0f32, 1.0f32, 1.0f32]
+        image: particle_nothing(1u64), drag: particle_nothing(1u64), drag_over_life: particle_whole(1u64), field_pull: particle_whole(1u64), field_over_life: particle_whole(1u64)
+        world_field: [0.0f32, -1.0f32], bounce: particle_nothing(1u64), bounce_over_life: particle_nothing(1u64), response: 0u8, radius_scale: 1.0f32, radius_bias: 0.0f32
+        friction: 0.0f32, pull: particle_nothing(1u64), radius: 0.0f32, acceleration: PARTICLE_ZERO, orbit: particle_nothing(3u64), phase: particle_nothing(3u64)
+        turns: particle_nothing(3u64), life: 1.0f32, spin: 1.0f32, pivot: [-0.5f32, -0.5f32]
+    }
+    let still = ParticleStand { turn: ParticleTurn { x: 0.0f32, y: 0.0f32, z: 0.0f32, w: 1.0f32 }, at: PARTICLE_ZERO, size: ParticleVec { x: 1.0f32, y: 1.0f32, z: 1.0f32 } }
+    let card = ParticleCard {
+        from: 0u64, at_spawn: [], by_distance: .None, one_over_size: [1.0f32, 1.0f32], one_over_spin: 1.0f32, life: 0.0f32, most: std.num.max(lod.most(all), 1i32)
+        field: ParticleField {
+            asset: "", stand: still, turn_low: PARTICLE_ZERO, turn_high: PARTICLE_ZERO, turn_rate: PARTICLE_ZERO, intensity: 0.0f32, tightness: 0.0f32, in_place: false
+            tiled: [false, false, false]
+        }
+        field_pull: particle_nothing(1u64), drag: particle_nothing(1u64), bounce: particle_nothing(1u64), attractor: PARTICLE_ZERO, attractor_square: 0.0f32
+        attractor_pull: particle_nothing(1u64), orbit_base: PARTICLE_ZERO, orbit_range: PARTICLE_ZERO, color: ParticleValue.none(), alpha: ParticleValue.none()
+        color_scale: ParticleValue.none(), alpha_scale: ParticleValue.none(), sheet: ParticleSheet.blank()
+    }
+    let none = Vec.new<ParticleParam>()
+    let turned = (PARTICLE_ZERO, PARTICLE_ZERO, PARTICLE_ZERO)
+    for i in 0u64..lod.modules.len() {
+        let m = all[lod.modules[i]]
+        if !m.on { continue }
+        match m.kind {
+            .RotationRate => {
+                let _ = m.val[0u64].one(0.0f32, none, mut seed)
+                b.spin = m.val[0u64].highest(false)
+                card.at_spawn.push(i)
+            }
+            .Lifetime => {
+                let _ = m.val[0u64].one(0.0f32, none, mut seed)
+                b.life = m.val[0u64].highest(false)
+                card.at_spawn.push(i)
+            }
+            .Size => {
+                let _ = m.val[0u64].three(0.0f32, none, mut seed)
+                b.size_most = m.val[0u64].highest(true) * b.size_most
+                card.at_spawn.push(i)
+                b.size = particle_whole(3u64)
+            }
+            .SubUV => { if images { b.image = m.val[0u64].baked(false) } }
+            .AccelerationConstant => b.acceleration = m.vec(1u64)
+            .Acceleration => b.acceleration = m.val[0u64].three(0.0f32, none, mut seed)
+            .AccelerationDrag => b.drag = m.val[0u64].baked(false)
+            .AccelerationDragScaleOverLife => b.drag_over_life = b.drag_over_life.times_rule(m.val[0u64], false)
+            .AttractorPointGravity => {
+                card.attractor = m.vec(0u64)
+                b.radius = m.num[3u64]
+                b.pull = m.val[0u64].baked(false)
+            }
+            .PivotOffset => b.pivot = [m.num[0u64] - 0.5f32, m.num[1u64] - 0.5f32]
+            .CollisionGPU => {
+                b.friction = m.num[0u64]
+                b.radius_scale = m.num[1u64]
+                b.radius_bias = m.num[2u64]
+                b.response = m.num[3u64].to_u8()
+                b.bounce = m.val[0u64].baked(false)
+                b.bounce_over_life = m.val[1u64].baked(false)
+            }
+            .Color => {
+                let c = m.val[0u64].three(0.0f32, none, mut seed)
+                let a = m.val[1u64].one(0.0f32, none, mut seed)
+                b.color = ParticleTable.steady([c.x, c.y, c.z])
+                b.alpha = ParticleTable.steady([a])
+            }
+            .ColorOverLife => {
+                if m.val[0u64].is_named() {
+                    card.color = m.val[0u64].clone()
+                    b.color = particle_whole(3u64)
+                } else {
+                    b.color = m.val[0u64].baked(true)
+                }
+                if m.val[1u64].is_named() {
+                    card.alpha = m.val[1u64].clone()
+                    b.alpha = particle_whole(1u64)
+                } else {
+                    b.alpha = m.val[1u64].baked(false)
+                }
+            }
+            .ColorScaleOverLife => {
+                if m.val[0u64].is_named() { card.color_scale = m.val[0u64].clone() } else { b.color = b.color.times_rule(m.val[0u64], true) }
+                if m.val[1u64].is_named() { card.alpha_scale = m.val[1u64].clone() } else { b.alpha = b.alpha.times_rule(m.val[1u64], false) }
+            }
+            .Orbit => {
+                if m.num[0u64] == 0.0f32 {
+                    b.orbit = b.orbit.plus_rule(m.val[0u64], true)
+                    b.phase = b.phase.plus_rule(m.val[1u64], true)
+                    b.turns = b.turns.plus_rule(m.val[2u64], true)
+                } else if m.num[0u64] == 1.0f32 {
+                    b.orbit = b.orbit.times_rule(m.val[0u64], true)
+                    b.phase = b.phase.times_rule(m.val[1u64], true)
+                    b.turns = b.turns.times_rule(m.val[2u64], true)
+                } else {
+                    b.orbit = m.val[0u64].baked(true)
+                    b.phase = m.val[1u64].baked(true)
+                    b.turns = m.val[2u64].baked(true)
+                }
+            }
+            .SizeMultiplyLife => {
+                let by = ParticleVec { x: if m.num[0u64] == 0.0f32 { 0.0f32 } else { 1.0f32 }, y: if m.num[1u64] == 0.0f32 { 0.0f32 } else { 1.0f32 }, z: if m.num[2u64] == 0.0f32 { 0.0f32 } else { 1.0f32 } }
+                b.size = m.val[0u64].baked(true)
+                b.size.scale_by(by)
+                b.size.raise_by(ParticleVec { x: 1.0f32 - by.x, y: 1.0f32 - by.y, z: 1.0f32 - by.z })
+            }
+            .SizeScale => b.size = m.val[0u64].baked(true)
+            .SizeScaleBySpeed => b.size_by_speed = [m.num[0u64], m.num[1u64], m.num[2u64], m.num[3u64]]
+            .SpawnPerUnit => card.by_distance = .Some(i)
+            .VectorFieldGlobal => b.world_field = [m.num[1u64], m.num[2u64]]
+            .VectorFieldScale => b.field_pull = b.field_pull.times_rule(m.val[0u64], false)
+            .VectorFieldScaleOverLife => b.field_over_life = b.field_over_life.times_rule(m.val[0u64], false)
+            .VectorFieldLocal => {
+                let turn = m.vec(3u64)
+                card.field.asset = m.assets[0u64].clone()
+                card.field.stand = ParticleStand { turn: ParticleTurn.of_degrees(turn.x, turn.y, turn.z), at: m.vec(0u64), size: m.vec(6u64) }
+                card.field.intensity = m.num[9u64]
+                card.field.tightness = m.num[10u64]
+                card.field.in_place = m.num[11u64] != 0.0f32
+                card.field.tiled = [m.num[12u64] != 0.0f32, m.num[13u64] != 0.0f32, m.num[14u64] != 0.0f32]
+            }
+            .VectorFieldRotation => {
+                turned.0 = m.vec(0u64)
+                turned.1 = m.vec(3u64)
+            }
+            .VectorFieldRotationRate => turned.2 = m.vec(0u64).plus(turned.2)
+            _ => { if m.spawns { card.at_spawn.push(i) } }
+        }
+    }
+    card.field.turn_low = turned.0.in_degrees()
+    card.field.turn_high = turned.1.in_degrees()
+    card.field.turn_rate = turned.2.in_degrees()
+    for i in card.at_spawn {
+        let m = all[lod.modules[i]]
+        if m.kind == ParticleModuleKind.Lifetime { card.life = m.val[0u64].highest(false) + card.life }
+        if m.kind == ParticleModuleKind.OrientationAxisLock && card.sheet.lock == 0u8 { card.sheet.lock = m.num[0u64].to_u8() }
+    }
+    card.finish(b, lod.required, blur)
+    card
+}
+
+/// Three turns a circle each, as degrees up and down, round, and over.
+@budget(max_heap_allocs: 0)
+priv fn ParticleVec.in_degrees(v: ParticleVec) -> ParticleVec { ParticleVec { x: v.y * 360.0f32, y: v.z * 360.0f32, z: v.x * 360.0f32 } }
+
+priv fn ParticleSheet.blank() -> ParticleSheet {
+    let none: [f32; 4] = [0.0f32, 0.0f32, 0.0f32, 0.0f32]
+    ParticleSheet {
+        color: ParticleSamples { scale: none, bias: none, packed: [] }, misc: ParticleSamples { scale: none, bias: none, packed: [] }
+        moves: ParticleSamples { scale: none, bias: none, packed: [] }, image_size: [1.0f32, 1.0f32, 1.0f32, 1.0f32], size_by_speed: none, acceleration: PARTICLE_ZERO
+        orbit_base: PARTICLE_ZERO, orbit_range: PARTICLE_ZERO, turns_base: PARTICLE_ZERO, turns_range: PARTICLE_ZERO, phase_base: PARTICLE_ZERO, phase_range: PARTICLE_ZERO
+        world_field_scale: 0.0f32, world_field_tightness: -1.0f32, field_scale: 0.0f32, field_bias: 0.0f32, drag_scale: 0.0f32, drag_bias: 0.0f32, bounce_scale: 0.0f32
+        bounce_bias: 0.0f32, collision_radius_scale: 0.0f32, collision_radius_bias: 0.0f32, collision_time: 0.0f32, slides: 0.0f32, spin_scale: 0.0f32, blur: 0.0f32
+        alignment: 0u8, lock: 0u8, pivot: [0.0f32, 0.0f32]
+    }
+}
+
+/// The whole of what was gathered, as the card reads it.
+/// @derived ShooterGame.pdb UParticleModuleTypeDataGpu::Build
+priv fn ParticleCard.finish(mut card: ParticleCard, b: ParticleParts, r: ParticleRequired, blur: f32) {
+    let one = if 0.0001f32 < b.size_most { 1.0f32 / b.size_most } else { 1.0f32 }
+    card.one_over_size = [one, one]
+    let spin = b.spin * b.life
+    card.one_over_spin = if 0.0001f32 < spin || spin < -0.0001f32 { 1.0f32 / spin } else { 1.0f32 }
+    let size = b.size.clone()
+    size.scale_by(ParticleVec { x: b.size_most, y: b.size_most, z: 0.0f32 })
+    let nothing = particle_nothing(1u64)
+    let bounce_free = b.response != 0u8
+    card.sheet.color = b.color.over_life().three_and_one(b.alpha.over_life()).packed()
+    card.sheet.misc = size.over_life().two_and_two(b.image.over_life(), nothing).packed()
+    let (bounce, bounce_scale, bounce_bias) = (if bounce_free { nothing } else { b.bounce }).in_one()
+    card.bounce = bounce.thinned()
+    card.sheet.bounce_scale = bounce_scale
+    card.sheet.bounce_bias = bounce_bias
+    card.sheet.moves = b.drag_over_life.over_life().four(b.field_over_life.over_life(), b.bounce_over_life.over_life(), particle_whole(1u64)).packed()
+    card.sheet.slides = if bounce_free { 0.0f32 } else { 1.0f32 - b.friction }
+    card.sheet.collision_time = if b.response == 2u8 { 1.1f32 } else { 0.0f32 }
+    card.sheet.collision_radius_scale = b.radius_scale * 0.5f32
+    card.sheet.collision_radius_bias = b.radius_bias
+    if r.images == 1u8 || r.images == 2u8 {
+        let (across, down) = (r.images_across.to_f32(), r.images_down.to_f32())
+        card.sheet.image_size = [across, down, 1.0f32 / across, 1.0f32 / down]
+    }
+    for k in 0u64..4u64 { card.sheet.size_by_speed[k] = if b.size_by_speed[k] < 0.0f32 { 0.0f32 } else { b.size_by_speed[k] } }
+    card.attractor_square = b.radius * b.radius
+    let pull = b.pull.clone()
+    pull.scale_all(card.attractor_square)
+    card.attractor_pull = pull.thinned()
+    card.sheet.acceleration = b.acceleration
+    card.swing(b)
+    let (field, field_scale, field_bias) = b.field_pull.in_one()
+    card.field_pull = field.thinned()
+    card.sheet.field_scale = field_scale
+    card.sheet.field_bias = field_bias
+    if !r.local {
+        card.sheet.world_field_scale = b.world_field[0u64]
+        card.sheet.world_field_tightness = b.world_field[1u64]
+    }
+    let (drag, drag_scale, drag_bias) = b.drag.in_one()
+    card.drag = drag.thinned()
+    card.sheet.drag_scale = drag_scale
+    card.sheet.drag_bias = drag_bias
+    card.sheet.spin_scale = spin
+    card.sheet.blur = blur
+    card.sheet.alignment = r.alignment
+    card.sheet.pivot = b.pivot
+}
+
+/// A single sine or cosine of Microsoft's: worked out in double numbers and rounded once.
+@budget(max_heap_allocs: 0)
+priv fn particle_sin(x: f32) -> f32 { std.f64.sin(x.to_f64()).to_f32() }
+
+@budget(max_heap_allocs: 0)
+priv fn particle_cos(x: f32) -> f32 { std.f64.cos(x.to_f64()).to_f32() }
+
+/// Where on its orbit a particle is, from how far along it each axis is.
+@budget(max_heap_allocs: 0)
+priv fn particle_orbit(at: ParticleVec, on: ParticleVec, far: ParticleVec) -> ParticleVec {
+    ParticleVec {
+        x: (particle_cos(at.y) * on.y + particle_sin(at.z) * on.z) * far.x * 2.0f32
+        y: (particle_sin(at.x) * on.x + particle_cos(at.z) * on.z) * far.y * 2.0f32
+        z: (particle_sin(at.y) * on.y + particle_cos(at.x) * on.x) * far.z * 2.0f32
+    }
+}
+
+/// The orbits of the emitter as the one swing the card gives a particle.
+priv fn ParticleCard.swing(mut card: ParticleCard, b: ParticleParts) {
+    let circle = ParticleVec { x: 6.2831855f32, y: 6.2831855f32, z: 6.2831855f32 }
+    let back = ParticleVec { x: 1.0f32, y: 1.0f32, z: -1.0f32 }
+    let orbit = b.orbit.thinned()
+    let far = orbit.lowest_three().times(0.5f32)
+    let range = orbit.highest_three().times(0.5f32).minus(far)
+    let turns = b.turns.thinned()
+    let turns_low = turns.lowest_three().by(circle).by(back)
+    let turns_range = turns.highest_three().by(circle).by(back).minus(turns_low)
+    let phase = b.phase.thinned()
+    let phase_low = phase.lowest_three().by(circle).by(back)
+    let phase_range = phase.highest_three().by(circle).by(back).minus(phase_low)
+    let on = ParticleVec {
+        x: if turns_low.x == 0.0f32 && turns_range.x == 0.0f32 && phase_low.x == 0.0f32 && phase_range.x == 0.0f32 { 0.0f32 } else { 1.0f32 }
+        y: if turns_low.y == 0.0f32 && turns_range.y == 0.0f32 && phase_low.y == 0.0f32 && phase_range.y == 0.0f32 { 0.0f32 } else { 1.0f32 }
+        z: if turns_low.z == 0.0f32 && turns_range.z == 0.0f32 && phase_low.z == 0.0f32 && phase_range.z == 0.0f32 { 0.0f32 } else { 1.0f32 }
+    }
+    if on.x != 0.0f32 { phase_low.x += 1.5707964f32 }
+    if on.z != 0.0f32 { phase_low.z += 1.5707964f32 }
+    card.sheet.orbit_base = far
+    card.sheet.orbit_range = range
+    card.sheet.turns_base = turns_low
+    card.sheet.turns_range = turns_range
+    card.sheet.phase_base = phase_low
+    card.sheet.phase_range = phase_range
+    card.orbit_base = particle_orbit(phase_low, on, far)
+    card.orbit_range = particle_orbit(phase_low.plus(phase_range), on, far.plus(range)).minus(card.orbit_base)
+}
+
+priv fn particle_words(mut out: Vec<u32>, n: [f32]) { for x in n { out.push(std.f32.to_bits(x)) } }
+
+priv fn particle_words_of(mut out: Vec<u32>, v: ParticleVec) { particle_words(mut out, [v.x, v.y, v.z]) }
+
+/// The sheet number for number, in ARK's order.
+pub fn ParticleSheet.words(s: ParticleSheet) -> Vec<u32> {
+    let out = Vec.new<u32>()
+    for q in [s.color.clone(), s.misc.clone(), s.moves.clone()] {
+        particle_words(mut out, q.scale)
+        particle_words(mut out, q.bias)
+    }
+    particle_words(mut out, s.image_size)
+    particle_words(mut out, s.size_by_speed)
+    for v in [s.acceleration, s.orbit_base, s.orbit_range, s.turns_base, s.turns_range, s.phase_base, s.phase_range] { particle_words_of(mut out, v) }
+    particle_words(mut out, [s.world_field_scale, s.world_field_tightness, s.field_scale, s.field_bias, s.drag_scale, s.drag_bias, s.bounce_scale, s.bounce_bias])
+    particle_words(mut out, [s.collision_radius_scale, s.collision_radius_bias, s.collision_time, s.slides, s.spin_scale, s.blur])
+    out.push(s.alignment.to_u32())
+    out.push(s.lock.to_u32())
+    particle_words(mut out, s.pivot)
+    for q in [s.color.clone(), s.misc.clone(), s.moves.clone()] {
+        out.push(q.packed.len().to_u32())
+        for w in q.packed { out.push(w) }
+    }
+    out
+}

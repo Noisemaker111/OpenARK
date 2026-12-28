@@ -27,7 +27,7 @@ describe("mod infra", () => {
   });
 
   test("a guessed world save folder fails", () => {
-    const file = "ark-render/crates/livemods/src/spell_book/live.rs";
+    const file = "ark-render/crates/livemods/src/blood_mods/mod.rs";
     expect(failing(file, ".join(folder)", ".join(ark_contracts::paths::map_name(Some(dir)))")).toEqual(["mod-infra:save-path"]);
   });
 

@@ -1,0 +1,158 @@
+/// What the admin's own menu shows: who is here, who is banned or let in unchecked, and the settings the
+/// server runs with. Only an admin is answered.
+namespace blood_ark_server
+
+/// @derived ShooterGameServer.pdb AShooterPlayerState::ServerGetPlayerBannedData_Implementation (0x00ef7180)
+priv const NAME_UNKNOWN: str = "Name Unknown"
+/// @derived ShooterGameServer.pdb AShooterPlayerState::ServerGetPlayerConnectedData_Implementation (0x00ef3e00)
+priv const NO_CHARACTER: str = "No Character"
+
+/// One `FAdminPlayerDataInfo`. The survivor number is the controller's own `LinkedPlayerID`, which ARK
+/// sets to 0 when the controller is made and never after.
+/// @derived ShooterGameServer.pdb FAdminPlayerDataInfo, AShooterPlayerController::AShooterPlayerController LinkedPlayerID, IsHost only on a listen server
+priv fn admin_row(name: str, account: str, id: str) -> RepPropValue {
+    .Struct { fields: [RepPropValue.Str { v: name.clone() }, .Str { v: account.clone() }, .Str { v: id.clone() }, .Int64 { v: 0i64 }, .Bool { v: false }].to_vec() }
+}
+
+/// The survivor connection `q` plays, when it has a living or dead body.
+/// @derived ShooterGameServer.pdb AShooterPlayerController::GetPlayerCharacter
+priv fn ArkServer.played_row(srv: ArkServer, q: u64) -> Option<u64> {
+    let .Some(ai) = srv.peers[q].player_actor_idx else { return .None }
+    if ai >= srv.gameplay.is_dead.len() || ai >= srv.metadata.len() || srv.has_no_body(ai) { return .None }
+    .Some(ai)
+}
+
+priv fn ArkServer.shown_character(srv: ArkServer, q: u64) -> str {
+    match srv.played_row(q) { .Some(ai) => srv.name_in_logs(ai), .None => NO_CHARACTER.clone() }
+}
+
+/// @derived ShooterGameServer.pdb AShooterPlayerState::ServerGetPlayerConnectedData_Implementation (0x00ef3e00)
+priv fn ArkServer.connected_rows(srv: ArkServer) -> Vec<RepPropValue> {
+    let out = Vec.new<RepPropValue>()
+    for q in 0..srv.peers.len() {
+        if srv.peers[q].handshake.state != .Joined { continue }
+        out.push(admin_row(srv.shown_character(q), srv.peers[q].handshake.player_name, "${srv.peers[q].handshake.steam_id}"))
+    }
+    out
+}
+
+/// Someone who is not here is shown by their number alone.
+/// @derived ShooterGameServer.pdb AShooterPlayerState::ServerGetPlayerWhiteListedData_Implementation (0x00ef7720), AShooterGameMode::GetWhiteListedMap (0x00ce3920) PlayersJoinNoCheck
+priv fn ArkServer.unchecked_rows(srv: ArkServer) -> Vec<RepPropValue> {
+    let out = Vec.new<RepPropValue>()
+    for i in 0..srv.handshake_cfg.join_no_check.len() {
+        let account = srv.handshake_cfg.join_no_check[i]
+        let id = "$account"
+        let here: Option<u64> = for q in 0..srv.peers.len() {
+            if srv.peers[q].handshake.state == .Joined && srv.peers[q].handshake.steam_id == account { break .Some(q) }
+        } else { .None }
+        out.push(match here { .Some(q) => admin_row(srv.shown_character(q), srv.peers[q].handshake.player_name, id), .None => admin_row(id, id, id) })
+    }
+    out
+}
+
+/// @derived ShooterGameServer.pdb AShooterPlayerState::ServerGetPlayerBannedData_Implementation (0x00ef7180) BannedMap
+priv fn ArkServer.banned_rows(srv: ArkServer) -> Vec<RepPropValue> {
+    let out = Vec.new<RepPropValue>()
+    for i in 0..srv.handshake_cfg.banned.len() {
+        let account = srv.handshake_cfg.banned[i]
+        let name = srv.admin.banned_names.get_cloned(account) ?? ""
+        out.push(admin_row("", if name.is_empty() { NAME_UNKNOWN } else { name }, "$account"))
+    }
+    out
+}
+
+/// Everyone with a body: name, survivor number, tribe and team. ARK leaves the account's name empty here.
+/// @derived ShooterGameServer.pdb AShooterPlayerState::ServerGetAlivePlayerConnectedData_Implementation (0x00ef3b10)
+priv fn ArkServer.alive_rows(srv: ArkServer) -> Vec<RepPropValue> {
+    let out = Vec.new<RepPropValue>()
+    for q in 0..srv.peers.len() {
+        if srv.peers[q].handshake.state != .Joined { continue }
+        let .Some(ai) = srv.played_row(q) else { continue }
+        out.push(.Struct { fields: [
+            RepPropValue.Str { v: srv.name_in_logs(ai) }, .Str { v: "" }, .UInt64 { v: srv.linked_player_id(ai) },
+            .Str { v: srv.metadata[ai].tribe_name.clone() }, .UInt64 { v: srv.gameplay.targeting_team[ai].to_i64().to_u64() },
+        ].to_vec() })
+    }
+    out
+}
+
+/// A number the way ARK writes one: six decimals without the zeros at the end, but always one.
+/// @derived ShooterGameServer.pdb FString::SanitizeFloat
+priv fn plain_number(v: f32) -> str {
+    if !std.f32.is_finite(v) { return "0.0" }
+    let size = std.f64.abs(v.to_f64())
+    let millionths = (size * 1_000_000.0 + 0.5).to_u64()
+    let digits = "${millionths % 1_000_000u64 + 1_000_000u64}"
+    let end = 7u64
+    while end > 2u64 && digits[end - 1u64..end] == "0" { end -= 1u64 }
+    let sign = if v < 0.0f32 { "-" } else { "" }
+    "$sign${millionths / 1_000_000u64}.${digits[1u64..end]}"
+}
+
+/// @derived ShooterGameServer.pdb AShooterPlayerState::ServerGetServerOptions_Implementation (0x00ef4450) a four-letter word for on, a five-letter one for off
+priv fn on_off(on: bool) -> str { if on { "True" } else { "False" } }
+
+/// What a setting is when no file names it.
+/// @derived ShooterGameServer.pdb AShooterGameMode::AShooterGameMode, AShooterGameMode::InitOptionBool (0x00cc3fb0)
+priv fn ArkServer.option_flag(srv: ArkServer, key: str) -> bool {
+    let unset = key == "AllowThirdPersonPlayer" || key == "ServerCrosshair" || key == "ShowMapPlayerLocation"
+    srv.mode_flag("ServerSettings", key, unset)
+}
+
+/// The text beside option `key` in the admin's menu.
+/// @derived ShooterGameServer.pdb AShooterPlayerState::ServerGetServerOptions_Implementation (0x00ef4450)
+priv fn ArkServer.option_text(srv: ArkServer, key: str) -> str {
+    let said = srv.bp_runtime.host.lookup_ini_str("ServerSettings", key) ?? ""
+    match key {
+        "MaxStructuresInRange" => {
+            let most = srv.bp_runtime.host.lookup_ini_str("ServerSettings", "TheMaxStructuresInRange") ?? ""
+            "${(rcon_parse_f64(most.trim()) ?? 10500.0).to_i64()}"
+        }
+        "ServerPassword" => said
+        "ServerAdminPassword" => said
+        "SpectatorPassword" => said
+        "ServerPVE" => on_off(srv.a2s_state.is_pve)
+        // ARK fills this one with whether everyone is told, not with the setting its name says.
+        "DontAlwaysNotifyPlayerJoined" => on_off(!srv.option_flag(key))
+        "DayCycleSpeedScale" => plain_number(srv.day_clock.cycle_speed)
+        "DayTimeSpeedScale" => plain_number(srv.day_clock.day_speed)
+        "NightTimeSpeedScale" => plain_number(srv.day_clock.night_speed)
+        "DifficultyOffset" => plain_number((rcon_parse_f64(said.trim()) ?? 0.0).to_f32())
+        _ => {
+            if key.ends_with("Multiplier") { plain_number((rcon_parse_f64(said.trim()) ?? 1.0).to_f32()) } else { on_off(srv.option_flag(key)) }
+        }
+    }
+}
+
+/// Every option in the order the struct has them.
+/// @derived ShooterGameServer.pdb FServerOptions
+priv fn ArkServer.server_options(srv: ArkServer) -> RepPropValue {
+    let names = listed_struct_fields(6u32).split(" ")
+    let fields = Vec.with_capacity<RepPropValue>(names.len())
+    for i in 0..names.len() { fields.push(.Str { v: srv.option_text(names[i].split(":")[0]) }) }
+    .Struct { fields: move fields }
+}
+
+/// The player state's calls answered here; false for any other.
+/// @derived ShooterGameServer.pdb AShooterPlayerState::ServerGetAllPlayerNamesAndLocations_Implementation (0x00ef3640) bAdminShowAllPlayers, which nothing in the server ever sets
+fn ArkServer.handle_admin_list_call(mut srv: ArkServer, pi: u64, name: str) -> bool {
+    let answer: Option<(str, RepPropValue)> = match name {
+        "ServerGetPlayerConnectedData" => .Some(("ClientGetPlayerConnectedData", .Array { items: srv.connected_rows() }))
+        "ServerGetPlayerWhiteListedData" => .Some(("ClientGetPlayerWhiteListedData", .Array { items: srv.unchecked_rows() }))
+        "ServerGetPlayerBannedData" => .Some(("ClientGetPlayerBannedData", .Array { items: srv.banned_rows() }))
+        "ServerGetAlivePlayerConnectedData" => .Some(("ClientGetAlivePlayerConnectedData", .Array { items: srv.alive_rows() }))
+        "ServerGetServerOptions" => .Some(("ClientGetServerOptions", srv.server_options()))
+        "ServerGetAllPlayerNamesAndLocations" => .None
+        _ => { return false }
+    }
+    srv.total_gameplay_rpcs += 1u64
+    srv.peers[pi].gameplay_rpcs_handled += 1u64
+    if srv.admin.admins.contains(pi) && answer is .Some((call, value)) { let _ = srv.send_ps_rpc(pi, call, [value].to_vec()) }
+    true
+}
+
+test "numbers are written as ARK writes them" {
+    assert plain_number(1.0f32) == "1.0" && plain_number(0.5f32) == "0.5" && plain_number(2.25f32) == "2.25"
+    assert plain_number(0.0f32) == "0.0" && plain_number(-3.0f32) == "-3.0" && plain_number(10.05f32) == "10.05"
+}

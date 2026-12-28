@@ -9,8 +9,8 @@
 ///    `bp_aot_get_prop_bool_cb`, `bp_aot_set_prop_f32_cb`, `bp_aot_set_prop_i32_cb`,
 ///    `bp_aot_set_prop_bool_cb`, `bp_aot_get_cdo_f32_cb`, `bp_aot_get_cdo_i32_cb`,
 ///    `bp_aot_fast_handle_cb`, `bp_aot_fast_f32_cb`) operate on pre-interned `u32` slot IDs with
-///    O(1) per-object property index hints and `Box<VmHostCtx>` in-place `std.hot.with_box_mut`
-///    access (moving only a 24B Box header instead of copying ~1.5 KB `ArkNativeHost`).
+///    O(1) per-object property index hints and `Vec<VmHostCtx>` in-place `std.hot.with_box_mut`
+///    access (moving only a 24B header instead of copying ~1.5 KB `ArkNativeHost`).
 /// 3. Fallback `@c_fn("bp_aot_host_op_cb")` preserves 100% coverage of all 919 `ArkNativeHost`
 ///    world-mutating thunks, timers, latent delays, multicast delegates, and general structs/arrays.
 /// 4. `Vm.call_function_aot` uses a zero-alloc MRU lookup cache, zero-framing `bp_aot_call_fast`
@@ -403,7 +403,7 @@ priv fn unpack_scalar_value(tag: u8, bits: u64) -> Value {
     }
 }
 
-// --- Live `Box<VmHostCtx>` parked across C11 `BpAotHostC` callback boundary via `std.hot` ---
+// --- Live `Vec<VmHostCtx>` of one, parked across C11 `BpAotHostC` callback boundary via `std.hot` ---
 
 priv struct VmHostCtx {
     pub vm: Vm
@@ -1212,7 +1212,7 @@ priv fn handle_aot_host_op(
     }
 }
 
-// --- 11 C-ABI Host Callbacks (all operate on `Box<VmHostCtx>` via `std.hot.with_box_mut`) ---
+// --- 11 C-ABI Host Callbacks (all operate on `Vec<VmHostCtx>` via `std.hot.with_box_mut`) ---
 
 @c_fn("bp_aot_host_op_cb")
 pub fn bp_aot_host_op_cb(
@@ -1227,96 +1227,96 @@ pub fn bp_aot_host_op_cb(
         out_len = 0u64
         return AOT_STATUS_ERR
     }
-    let b = std.hot.box_take<Box<VmHostCtx>>(ctx_box)
-    let rc = handle_aot_host_op(mut b.slot[0], op, obj_id, in_buf, mut out_buf, mut out_len)
-    std.hot.box_put<Box<VmHostCtx>>(ctx_box, move b)
+    let b = std.hot.box_take<Vec<VmHostCtx>>(ctx_box)
+    let rc = handle_aot_host_op(mut b[0], op, obj_id, in_buf, mut out_buf, mut out_len)
+    std.hot.box_put<Vec<VmHostCtx>>(ctx_box, move b)
     rc
 }
 
 @c_fn("bp_aot_get_prop_f32_cb")
 pub fn bp_aot_get_prop_f32_cb(ctx_box: u64, obj_id: i64, slot_id: u32) -> f32 needs { BpAotBridge } {
     if ctx_box == 0u64 { return 0.0f32 }
-    let b = std.hot.box_take<Box<VmHostCtx>>(ctx_box)
-    let r = fast_get_prop_f32_impl(mut b.slot[0], obj_id, slot_id)
-    std.hot.box_put<Box<VmHostCtx>>(ctx_box, move b)
+    let b = std.hot.box_take<Vec<VmHostCtx>>(ctx_box)
+    let r = fast_get_prop_f32_impl(mut b[0], obj_id, slot_id)
+    std.hot.box_put<Vec<VmHostCtx>>(ctx_box, move b)
     r
 }
 
 @c_fn("bp_aot_get_prop_i32_cb")
 pub fn bp_aot_get_prop_i32_cb(ctx_box: u64, obj_id: i64, slot_id: u32) -> i32 needs { BpAotBridge } {
     if ctx_box == 0u64 { return 0i32 }
-    let b = std.hot.box_take<Box<VmHostCtx>>(ctx_box)
-    let r = fast_get_prop_i32_impl(mut b.slot[0], obj_id, slot_id)
-    std.hot.box_put<Box<VmHostCtx>>(ctx_box, move b)
+    let b = std.hot.box_take<Vec<VmHostCtx>>(ctx_box)
+    let r = fast_get_prop_i32_impl(mut b[0], obj_id, slot_id)
+    std.hot.box_put<Vec<VmHostCtx>>(ctx_box, move b)
     r
 }
 
 @c_fn("bp_aot_get_prop_bool_cb")
 pub fn bp_aot_get_prop_bool_cb(ctx_box: u64, obj_id: i64, slot_id: u32) -> i32 needs { BpAotBridge } {
     if ctx_box == 0u64 { return 0i32 }
-    let b = std.hot.box_take<Box<VmHostCtx>>(ctx_box)
-    let r = fast_get_prop_bool_impl(mut b.slot[0], obj_id, slot_id)
-    std.hot.box_put<Box<VmHostCtx>>(ctx_box, move b)
+    let b = std.hot.box_take<Vec<VmHostCtx>>(ctx_box)
+    let r = fast_get_prop_bool_impl(mut b[0], obj_id, slot_id)
+    std.hot.box_put<Vec<VmHostCtx>>(ctx_box, move b)
     r
 }
 
 @c_fn("bp_aot_set_prop_f32_cb")
 pub fn bp_aot_set_prop_f32_cb(ctx_box: u64, obj_id: i64, slot_id: u32, val: f32) needs { BpAotBridge } {
     if ctx_box == 0u64 { return }
-    let b = std.hot.box_take<Box<VmHostCtx>>(ctx_box)
-    fast_set_prop_scalar_impl(mut b.slot[0], obj_id, slot_id, .Float(val))
-    std.hot.box_put<Box<VmHostCtx>>(ctx_box, move b)
+    let b = std.hot.box_take<Vec<VmHostCtx>>(ctx_box)
+    fast_set_prop_scalar_impl(mut b[0], obj_id, slot_id, .Float(val))
+    std.hot.box_put<Vec<VmHostCtx>>(ctx_box, move b)
 }
 
 @c_fn("bp_aot_set_prop_i32_cb")
 pub fn bp_aot_set_prop_i32_cb(ctx_box: u64, obj_id: i64, slot_id: u32, val: i32) needs { BpAotBridge } {
     if ctx_box == 0u64 { return }
-    let b = std.hot.box_take<Box<VmHostCtx>>(ctx_box)
-    fast_set_prop_scalar_impl(mut b.slot[0], obj_id, slot_id, .Int(val))
-    std.hot.box_put<Box<VmHostCtx>>(ctx_box, move b)
+    let b = std.hot.box_take<Vec<VmHostCtx>>(ctx_box)
+    fast_set_prop_scalar_impl(mut b[0], obj_id, slot_id, .Int(val))
+    std.hot.box_put<Vec<VmHostCtx>>(ctx_box, move b)
 }
 
 @c_fn("bp_aot_set_prop_bool_cb")
 pub fn bp_aot_set_prop_bool_cb(ctx_box: u64, obj_id: i64, slot_id: u32, val: i32) needs { BpAotBridge } {
     if ctx_box == 0u64 { return }
-    let b = std.hot.box_take<Box<VmHostCtx>>(ctx_box)
-    fast_set_prop_scalar_impl(mut b.slot[0], obj_id, slot_id, .Bool(val != 0i32))
-    std.hot.box_put<Box<VmHostCtx>>(ctx_box, move b)
+    let b = std.hot.box_take<Vec<VmHostCtx>>(ctx_box)
+    fast_set_prop_scalar_impl(mut b[0], obj_id, slot_id, .Bool(val != 0i32))
+    std.hot.box_put<Vec<VmHostCtx>>(ctx_box, move b)
 }
 
 @c_fn("bp_aot_get_cdo_f32_cb")
 pub fn bp_aot_get_cdo_f32_cb(ctx_box: u64, obj_id: i64, slot_id: u32) -> f32 needs { BpAotBridge } {
     if ctx_box == 0u64 { return 0.0f32 }
-    let b = std.hot.box_take<Box<VmHostCtx>>(ctx_box)
-    let r = fast_get_cdo_f32_impl(mut b.slot[0], obj_id, slot_id)
-    std.hot.box_put<Box<VmHostCtx>>(ctx_box, move b)
+    let b = std.hot.box_take<Vec<VmHostCtx>>(ctx_box)
+    let r = fast_get_cdo_f32_impl(mut b[0], obj_id, slot_id)
+    std.hot.box_put<Vec<VmHostCtx>>(ctx_box, move b)
     r
 }
 
 @c_fn("bp_aot_get_cdo_i32_cb")
 pub fn bp_aot_get_cdo_i32_cb(ctx_box: u64, obj_id: i64, slot_id: u32) -> i32 needs { BpAotBridge } {
     if ctx_box == 0u64 { return 0i32 }
-    let b = std.hot.box_take<Box<VmHostCtx>>(ctx_box)
-    let r = fast_get_cdo_i32_impl(mut b.slot[0], obj_id, slot_id)
-    std.hot.box_put<Box<VmHostCtx>>(ctx_box, move b)
+    let b = std.hot.box_take<Vec<VmHostCtx>>(ctx_box)
+    let r = fast_get_cdo_i32_impl(mut b[0], obj_id, slot_id)
+    std.hot.box_put<Vec<VmHostCtx>>(ctx_box, move b)
     r
 }
 
 @c_fn("bp_aot_fast_handle_cb")
 pub fn bp_aot_fast_handle_cb(ctx_box: u64, fast_op: u32, obj_id: i64, slot_id: u32, arg0: i64) -> i64 needs { BpAotBridge } {
     if ctx_box == 0u64 { return -1i64 }
-    let b = std.hot.box_take<Box<VmHostCtx>>(ctx_box)
-    let r = fast_handle_impl(mut b.slot[0], fast_op, obj_id, slot_id, arg0)
-    std.hot.box_put<Box<VmHostCtx>>(ctx_box, move b)
+    let b = std.hot.box_take<Vec<VmHostCtx>>(ctx_box)
+    let r = fast_handle_impl(mut b[0], fast_op, obj_id, slot_id, arg0)
+    std.hot.box_put<Vec<VmHostCtx>>(ctx_box, move b)
     r
 }
 
 @c_fn("bp_aot_fast_f32_cb")
 pub fn bp_aot_fast_f32_cb(ctx_box: u64, fast_op: u32, obj_id: i64, slot_id: u32, arg0: f32, arg1: f32) -> f32 needs { BpAotBridge } {
     if ctx_box == 0u64 { return 0.0f32 }
-    let b = std.hot.box_take<Box<VmHostCtx>>(ctx_box)
-    let r = fast_f32_impl(mut b.slot[0], fast_op, obj_id, slot_id, arg0, arg1)
-    std.hot.box_put<Box<VmHostCtx>>(ctx_box, move b)
+    let b = std.hot.box_take<Vec<VmHostCtx>>(ctx_box)
+    let r = fast_f32_impl(mut b[0], fast_op, obj_id, slot_id, arg0, arg1)
+    std.hot.box_put<Vec<VmHostCtx>>(ctx_box, move b)
     r
 }
 
@@ -1332,7 +1332,7 @@ pub struct AotCachedEntry {
 
 /// In-process runtime cache of dynamically loaded AOT `cdylib` shared libraries keyed by
 /// BLAKE3 `cache_key` and Blueprint class name, with pre-interned `u32` property/name slots,
-/// zero-alloc MRU lookup cache, reusable wire buffers, and a `Box<VmHostCtx>` parked in `std.hot`.
+/// zero-alloc MRU lookup cache, reusable wire buffers, and a `Vec<VmHostCtx>` parked in `std.hot`.
 pub struct AotRuntimeCache {
     pub cache_root: str
     /// Maps `cache_key` -> bridge library handle (`>= 1`).
@@ -1358,7 +1358,7 @@ pub struct AotRuntimeCache {
     /// Reusable wire scratch buffers (only touched on complex non-scalar fallback calls).
     pub in_buf: std.bytes.Bytes
     pub out_buf: std.bytes.Bytes
-    /// Persistent `std.hot` box slot holding a `Box<VmHostCtx>` (moves only 24B per callback!).
+    /// Persistent `std.hot` box slot holding a `Vec<VmHostCtx>` (moves only 24B per callback!).
     priv ctx_box: u64
     /// Set true to measure `last_call_ns` per call (disabled by default to skip 2 clock syscalls/call).
     pub measure_call_ns: bool
@@ -1373,7 +1373,7 @@ pub struct AotRuntimeCache {
 }
 
 pub fn AotRuntimeCache.new(cache_root: str) -> AotRuntimeCache {
-    let ctx_box = std.hot.box_new<Box<VmHostCtx>>(Box.new(vm_host_ctx_new()))
+    let ctx_box = std.hot.box_new<Vec<VmHostCtx>>([vm_host_ctx_new()])
     AotRuntimeCache {
         cache_root: cache_root.clone(),
         loaded_handles: Map.new(),
@@ -1440,7 +1440,7 @@ priv fn ensure_vtable_registered(mut cache: AotRuntimeCache) needs { BpAotBridge
 
 priv fn ensure_ctx_box(mut cache: AotRuntimeCache) {
     if cache.ctx_box == 0u64 {
-        cache.ctx_box = std.hot.box_new<Box<VmHostCtx>>(Box.new(vm_host_ctx_new()))
+        cache.ctx_box = std.hot.box_new<Vec<VmHostCtx>>([vm_host_ctx_new()])
     }
 }
 
@@ -1457,10 +1457,10 @@ pub fn AotRuntimeCache.intern_slot(mut cache: AotRuntimeCache, raw_name: str) ->
         else if low == "mycharacterstatuscomponent" { 2u8 }
         else { 0u8 }
     cache.slot_intern.insert(low.clone(), id)
-    std.hot.with_box_mut<Box<VmHostCtx>, ()>(cache.ctx_box, { mut b =>
-        b.slot[0].slot_names_orig.push(raw_name.clone())
-        b.slot[0].slot_names_low.push(move low)
-        b.slot[0].slot_special_comp.push(special)
+    std.hot.with_box_mut<Vec<VmHostCtx>, ()>(cache.ctx_box, { mut b =>
+        b[0].slot_names_orig.push(raw_name.clone())
+        b[0].slot_names_low.push(move low)
+        b[0].slot_special_comp.push(special)
     })
     id
 }
@@ -1628,12 +1628,12 @@ priv fn populate_mru_out_meta(mut cache: AotRuntimeCache, host: ArkNativeHost, o
 /// `Vm.call_function_aot_parked` (call `unpark_host` to reclaim ownership).
 pub fn AotRuntimeCache.park_host(mut cache: AotRuntimeCache, move host: ArkNativeHost) {
     ensure_ctx_box(mut cache)
-    std.hot.with_box_mut<Box<VmHostCtx>, ()>(cache.ctx_box, { mut b =>
-        b.slot[0].host = move host
-        b.slot[0].callback_count = 0u64
-        b.slot[0].last_error = .None
-        b.slot[0].prop_hint_obj_id = 0u64
-        b.slot[0].cast_hint_valid = false
+    std.hot.with_box_mut<Vec<VmHostCtx>, ()>(cache.ctx_box, { mut b =>
+        b[0].host = move host
+        b[0].callback_count = 0u64
+        b[0].last_error = .None
+        b[0].prop_hint_obj_id = 0u64
+        b[0].cast_hint_valid = false
     })
     cache.host_parked = true
 }
@@ -1642,8 +1642,8 @@ pub fn AotRuntimeCache.park_host(mut cache: AotRuntimeCache, move host: ArkNativ
 pub fn AotRuntimeCache.unpark_host(mut cache: AotRuntimeCache) -> ArkNativeHost {
     cache.host_parked = false
     ensure_ctx_box(mut cache)
-    std.hot.with_box_mut<Box<VmHostCtx>, ArkNativeHost>(cache.ctx_box, { mut b =>
-        std.mem.replace(mut b.slot[0].host, ArkNativeHost.mem_only(memory_host_empty()))
+    std.hot.with_box_mut<Vec<VmHostCtx>, ArkNativeHost>(cache.ctx_box, { mut b =>
+        std.mem.replace(mut b[0].host, ArkNativeHost.mem_only(memory_host_empty()))
     })
 }
 
@@ -1660,7 +1660,7 @@ pub fn AotRuntimeCache.close_all(mut cache: AotRuntimeCache) needs { BpAotBridge
     cache.mru_valid = false
     cache.host_parked = false
     if cache.ctx_box != 0u64 {
-        std.hot.box_drop<Box<VmHostCtx>>(cache.ctx_box)
+        std.hot.box_drop<Vec<VmHostCtx>>(cache.ctx_box)
         cache.ctx_box = 0u64
     }
 }
@@ -1795,16 +1795,16 @@ pub fn Vm.call_function_aot(
         }
     }
 
-    // 3. Swap `host` into persistent `Box<VmHostCtx>` in-place via `std.hot.with_box_mut`
-    //    (only moves a 24B Box header inside callbacks, never copies 1.5 KB `ArkNativeHost`!)
+    // 3. Swap `host` into persistent `Vec<VmHostCtx>` in-place via `std.hot.with_box_mut`
+    //    (only moves a 24B header inside callbacks, never copies 1.5 KB `ArkNativeHost`!)
     ensure_ctx_box(mut cache)
     if !is_pure {
-        let b = std.hot.box_take<Box<VmHostCtx>>(cache.ctx_box)
-        b.slot[0].vm = vm
-        b.slot[0].callback_count = 0u64
-        b.slot[0].last_error = .None
-        std.mem.swap(mut b.slot[0].host, mut host)
-        std.hot.box_put<Box<VmHostCtx>>(cache.ctx_box, move b)
+        let b = std.hot.box_take<Vec<VmHostCtx>>(cache.ctx_box)
+        b[0].vm = vm
+        b[0].callback_count = 0u64
+        b[0].last_error = .None
+        std.mem.swap(mut b[0].host, mut host)
+        std.hot.box_put<Vec<VmHostCtx>>(cache.ctx_box, move b)
     }
 
     // 4. Zero-framing direct scalar ABI fast path (`bp_aot_call_fast`) for HostBridged functions!
@@ -1820,11 +1820,11 @@ pub fn Vm.call_function_aot(
                 let cb_count: u64 = 0u64
                 let err_opt: Option<VmError> = .None
                 if !is_pure {
-                    let b = std.hot.box_take<Box<VmHostCtx>>(cache.ctx_box)
-                    std.mem.swap(mut b.slot[0].host, mut host)
-                    cb_count = b.slot[0].callback_count
-                    err_opt = std.mem.replace(mut b.slot[0].last_error, .None)
-                    std.hot.box_put<Box<VmHostCtx>>(cache.ctx_box, move b)
+                    let b = std.hot.box_take<Vec<VmHostCtx>>(cache.ctx_box)
+                    std.mem.swap(mut b[0].host, mut host)
+                    cb_count = b[0].callback_count
+                    err_opt = std.mem.replace(mut b[0].last_error, .None)
+                    std.hot.box_put<Vec<VmHostCtx>>(cache.ctx_box, move b)
                 }
                 cache.host_callbacks += cb_count
                 if cache.measure_call_ns { cache.last_call_ns = std.sys.Clock.now() - t0 }
@@ -1836,9 +1836,9 @@ pub fn Vm.call_function_aot(
             .Ok(.None) => {}
             .Err(e) => {
                 if !is_pure {
-                    let b = std.hot.box_take<Box<VmHostCtx>>(cache.ctx_box)
-                    std.mem.swap(mut b.slot[0].host, mut host)
-                    std.hot.box_put<Box<VmHostCtx>>(cache.ctx_box, move b)
+                    let b = std.hot.box_take<Vec<VmHostCtx>>(cache.ctx_box)
+                    std.mem.swap(mut b[0].host, mut host)
+                    std.hot.box_put<Vec<VmHostCtx>>(cache.ctx_box, move b)
                 }
                 fail e
             }
@@ -1873,11 +1873,11 @@ pub fn Vm.call_function_aot(
     let cb_count: u64 = 0u64
     let err_opt: Option<VmError> = .None
     if !is_pure {
-        let b = std.hot.box_take<Box<VmHostCtx>>(cache.ctx_box)
-        std.mem.swap(mut b.slot[0].host, mut host)
-        cb_count = b.slot[0].callback_count
-        err_opt = std.mem.replace(mut b.slot[0].last_error, .None)
-        std.hot.box_put<Box<VmHostCtx>>(cache.ctx_box, move b)
+        let b = std.hot.box_take<Vec<VmHostCtx>>(cache.ctx_box)
+        std.mem.swap(mut b[0].host, mut host)
+        cb_count = b[0].callback_count
+        err_opt = std.mem.replace(mut b[0].last_error, .None)
+        std.hot.box_put<Vec<VmHostCtx>>(cache.ctx_box, move b)
     }
 
     cache.host_callbacks += cb_count
@@ -1944,11 +1944,11 @@ pub fn Vm.call_function_aot_parked(
     {
         .Some(cache.mru_entry)
     } else {
-        let b = std.hot.box_take<Box<VmHostCtx>>(cache.ctx_box)
-        b.slot[0].vm = vm
-        b.slot[0].callback_count = 0u64
-        b.slot[0].last_error = .None
-        let found: Option<AotCachedEntry> = match b.slot[0].host.memory.objects.get_view(object.id) {
+        let b = std.hot.box_take<Vec<VmHostCtx>>(cache.ctx_box)
+        b[0].vm = vm
+        b[0].callback_count = 0u64
+        b[0].last_error = .None
+        let found: Option<AotCachedEntry> = match b[0].host.memory.objects.get_view(object.id) {
             .Some(inst) => {
                 if cache.mru_valid && cache.mru_cls_name == inst.class_name && cache.mru_func_name == func_name {
                     cache.mru_obj_id = object.id
@@ -1959,7 +1959,7 @@ pub fn Vm.call_function_aot_parked(
             }
             .None => .None
         }
-        std.hot.box_put<Box<VmHostCtx>>(cache.ctx_box, move b)
+        std.hot.box_put<Vec<VmHostCtx>>(cache.ctx_box, move b)
         found
     }
 
@@ -1987,11 +1987,11 @@ pub fn Vm.call_function_aot_parked(
             let cb_count: u64 = 0u64
             let err_opt: Option<VmError> = .None
             if vm_ctx_arg != 0u64 {
-                let b = std.hot.box_take<Box<VmHostCtx>>(cache.ctx_box)
-                cb_count = b.slot[0].callback_count
-                b.slot[0].callback_count = 0u64
-                err_opt = std.mem.replace(mut b.slot[0].last_error, .None)
-                std.hot.box_put<Box<VmHostCtx>>(cache.ctx_box, move b)
+                let b = std.hot.box_take<Vec<VmHostCtx>>(cache.ctx_box)
+                cb_count = b[0].callback_count
+                b[0].callback_count = 0u64
+                err_opt = std.mem.replace(mut b[0].last_error, .None)
+                std.hot.box_put<Vec<VmHostCtx>>(cache.ctx_box, move b)
             }
             cache.host_callbacks += cb_count
             if err_opt is .Some(err) { fail err }

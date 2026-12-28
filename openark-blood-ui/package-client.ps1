@@ -11,7 +11,6 @@ header version the client's C bridge is written against (blood-ark-client/c/wgpu
 #>
 [CmdletBinding()]
 param(
-    [string]$SourceDir = "",
     [string]$BuildDir = (Join-Path $env:USERPROFILE ".cache\blood-ark-client-build"),
     [string]$ReleaseDir = (Join-Path $env:USERPROFILE ".cache\openark-blood-ui-release")
 )
@@ -22,8 +21,9 @@ $ErrorActionPreference = "Stop"
 $wgpuUrl = "https://github.com/gfx-rs/wgpu-native/releases/download/v29.0.1.1/wgpu-windows-x86_64-msvc-release.zip"
 $wgpuZipSha256 = "7e67d7445c42aeb85e30f88930fd8d7d83ee769e3390aeb1ada75ebf3cf78132"
 
-if (-not $SourceDir) { $SourceDir = Join-Path (Split-Path $PSScriptRoot -Parent) "blood-ark-client" }
-$SourceDir = (Resolve-Path $SourceDir).Path
+$repo = (Resolve-Path (Split-Path $PSScriptRoot -Parent)).Path
+# The client, and what runs ARK's own scripts in it.
+$packages = @("blood-ark-client", "blood-ark-bpvm")
 
 $llvmBin = Join-Path $env:LOCALAPPDATA "Programs\LLVM\bin"
 if (Test-Path $llvmBin) { $env:PATH = "$llvmBin;$env:PATH" }
@@ -40,18 +40,21 @@ if ($splat -and (-not $env:INCLUDE -or -not $env:LIB)) {
 }
 
 New-Item -ItemType Directory -Force -Path $BuildDir, $ReleaseDir | Out-Null
-& robocopy $SourceDir $BuildDir /MIR /XD .blood /XF *.exe *.pdb *.png *.zip *.dll /NFL /NDL /NJH /NJS | Out-Null
-if ($LASTEXITCODE -ge 8) { throw "robocopy failed with exit code $LASTEXITCODE" }
+foreach ($package in $packages) {
+    & robocopy (Join-Path $repo $package) (Join-Path $BuildDir $package) /MIR /XD .blood /XF *.exe *.pdb *.png *.zip *.dll /NFL /NDL /NJH /NJS | Out-Null
+    if ($LASTEXITCODE -ge 8) { throw "robocopy of $package failed with exit code $LASTEXITCODE" }
+}
+[System.IO.File]::WriteAllText((Join-Path $BuildDir "workspace.blood"), "Workspace {`n    members: [""blood-ark-client"", ""blood-ark-client/mod-host"", ""blood-ark-bpvm""]`n}`n", [System.Text.UTF8Encoding]::new($false))
 
 $origLoc = Get-Location
 try {
-    Set-Location $BuildDir
+    Set-Location (Join-Path $BuildDir "blood-ark-client")
     Write-Host "==> blood-ark-client with $(& blood --version)"
     # The client's lock can trail the compiler: 0.0.19 has no Windows release, and a newer compiler refuses its
-    # lock. Refresh the official libraries to the compiler's own tag, in this build mirror only.
+    # lock. Take the official libraries to the compiler's own tag, in this build mirror only.
     & blood pkg update
     if ($LASTEXITCODE -ne 0) { throw "blood pkg update failed with exit code $LASTEXITCODE" }
-    $built = Join-Path $BuildDir "blood-ark-client.exe"
+    $built = Join-Path $BuildDir "blood-ark-client\blood-ark-client.exe"
     if (Test-Path $built) { Remove-Item -Force $built }
     & blood build --release -o blood-ark-client.exe
     if ($LASTEXITCODE -ne 0 -or -not (Test-Path $built)) { throw "blood build --release failed (exit=$LASTEXITCODE)" }

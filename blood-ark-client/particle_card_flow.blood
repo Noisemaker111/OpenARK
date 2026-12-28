@@ -1,0 +1,378 @@
+/// An emitter whose particles the graphics card moves, as it runs. The client only brings new particles into the world: it
+/// gives each a spot in the card's memory, sixteen to a tile, and hands the card once a tick what is new and what has changed.
+namespace blood_ark_client
+
+/// The tiles of the card's memory nobody has, shared by every effect.
+/// @derived ShooterGame.pdb FParticleTileAllocator
+pub struct ParticleTiles {
+    pub fresh: u32
+    /// Given back, the last given back taken first.
+    pub freed: Vec<u32>
+}
+
+/// How many tiles the card has room for, and how many particles go in one.
+/// @derived ShooterGame.pdb GParticleSimulationTileCount, GParticlesPerTile
+const PARTICLE_TILES: u32 = 65536u32
+const PARTICLE_TILE_ROOM: i32 = 16i32
+
+/// The most tiles an endless emitter keeps when nothing lives in them, and how many more than it needs.
+/// @derived ShooterGame.exe FXConsoleVariables::MaxParticleTilePreAllocation, FXConsoleVariables::ParticleSlackGPU
+const PARTICLE_TILES_KEPT: i32 = 100i32
+const PARTICLE_TILES_SPARE: f32 = 0.02f32
+
+/// The most particles an emitter makes at once.
+/// @derived ShooterGame.exe FXConsoleVariables::MaxGPUParticlesSpawnedPerFrame
+const PARTICLES_BORN_MOST: i32 = 1048576i32
+
+/// A new particle as the card is given it.
+/// @derived ShooterGame.pdb FNewParticle
+@derive(Copy)
+pub struct ParticleNew {
+    pub place: ParticleVec
+    pub age: f32
+    pub velocity: ParticleVec
+    pub one_over_life: f32
+    pub size: [f32; 2]
+    pub rotation: f32
+    pub spin: f32
+    pub drag: f32
+    pub field_pull: f32
+    pub bounce: f32
+    pub orbit: f32
+    /// Where in the card's memory it goes.
+    pub spot: [f32; 2]
+    pub tile: u64
+}
+
+/// What an emitter of the card keeps between ticks.
+/// @derived ShooterGame.pdb FGPUSpriteParticleEmitterInstance
+pub struct ParticleCardFlow {
+    pub tiles: Vec<u32>
+    /// When the last particle of each tile is gone, and whether any still lives.
+    pub gone_at: Vec<f32>
+    pub lives: Vec<bool>
+    /// The tile new particles go in and how many more it takes.
+    pub filling: Option<u64>
+    pub room: i32
+    pub seed: u32
+    /// How the field of forces is turned: up and down, round, and over.
+    pub field_turn: ParticleVec
+    pub pull: f32
+    pub since: f32
+    pub born: Vec<ParticleNew>
+    pub wipe: Vec<u32>
+}
+
+/// What the card is handed for one tick of one emitter.
+/// @derived ShooterGame.pdb FGPUSpriteDynamicEmitterData
+pub struct ParticleHanded {
+    pub born: Vec<ParticleNew>
+    pub wipe: Vec<u32>
+    pub field_to_world: ParticleFrame
+    pub field_intensity: f32
+    pub field_tightness: f32
+    pub attractor: ParticleVec
+    pub attractor_square: f32
+    pub pull: f32
+    pub size: [f32; 2]
+    pub seconds: f32
+    pub right: [f32; 4]
+    pub up: [f32; 4]
+    pub color: [f32; 4]
+    pub sort: u8
+    pub local: bool
+    pub tiled: [bool; 3]
+}
+
+pub fn ParticleTiles.all() -> ParticleTiles { ParticleTiles { fresh: 0u32, freed: [] } }
+
+priv fn ParticleTiles.take(mut t: ParticleTiles) -> Option<u32> {
+    if t.freed.len() > 0u64 { return .Some(try { t.freed.pop()? } catch { NotFound => 0u32 }) }
+    if t.fresh >= PARTICLE_TILES { return .None }
+    t.fresh += 1u32
+    .Some(t.fresh - 1u32)
+}
+
+pub fn ParticleCardFlow.none() -> ParticleCardFlow {
+    ParticleCardFlow { tiles: [], gone_at: [], lives: [], filling: .None, room: 0i32, seed: 0u32, field_turn: PARTICLE_ZERO, pull: 0.0f32, since: 0.0f32, born: [], wipe: [] }
+}
+
+@budget(max_heap_allocs: 0)
+priv fn ParticleCardFlow.roll(mut c: ParticleCardFlow) -> f32 {
+    let seed = c.seed
+    let n = particle_roll(mut seed)
+    c.seed = seed
+    n
+}
+
+/// How many tiles the emitter never gives back.
+/// @derived ShooterGame.pdb FGPUSpriteParticleEmitterInstance::GetMinTileCount
+@budget(max_heap_allocs: 0)
+priv fn ParticleCard.tiles_kept(card: ParticleCard, loops: i32) -> u64 {
+    if loops != 0i32 { return 0u64 }
+    let need = (card.most + PARTICLE_TILE_ROOM - 1i32) / PARTICLE_TILE_ROOM
+    std.num.min(need + particle_up(need.to_f32() * PARTICLE_TILES_SPARE), PARTICLE_TILES_KEPT).to_u64()
+}
+
+/// Gives the emitter its first tiles and its own dice.
+/// @derived ShooterGame.pdb FGPUSpriteParticleEmitterInstance::Init, FGPUSpriteParticleEmitterInstance::InitLocalVectorField
+fn ParticleFlow.deal(mut f: ParticleFlow, e: ParticleEffect, mut s: ParticleStage) {
+    let .Some(card) = e.emitters[f.emitter].card else { return }
+    let modules = e.emitters[card.from].lods[0u64].modules.len()
+    // One particle at a time goes through the modules, and none of them keeps numbers of its own in it.
+    f.places = Vec.filled(modules, 0u64)
+    f.stride = PARTICLE_OWN
+    f.data = Vec.filled(PARTICLE_OWN, 0.0f32)
+    if card.from != f.emitter { f.dice = Vec.filled(modules, ParticleDice { own: false, seed: 0u32 }) }
+    while f.travel.len() < modules { f.travel.push(0.0f32) }
+    let c = s.seed_c
+    f.card.seed = particle_roll_c(mut c).to_u32()
+    s.seed_c = c
+    let kept = card.tiles_kept(e.emitters[card.from].lods[0u64].required.loops)
+    while f.card.tiles.len() < kept {
+        let .Some(tile) = s.tiles.take() else { break }
+        f.card.tiles.push(tile)
+        f.card.gone_at.push(0.0f32)
+        f.card.lives.push(false)
+        f.card.wipe.push(tile)
+    }
+    let roll = f.card.roll()
+    let (low, high) = (card.field.turn_low, card.field.turn_high)
+    f.card.field_turn = ParticleVec {
+        x: particle_half_circle(high.x - low.x) * roll + low.x
+        y: particle_half_circle(high.y - low.y) * roll + low.y
+        z: particle_half_circle(high.z - low.z) * roll + low.z
+    }
+}
+
+/// One tick of an emitter of the card.
+/// @derived ShooterGame.pdb FGPUSpriteParticleEmitterInstance::Tick
+fn ParticleFlow.tick_card(mut f: ParticleFlow, e: ParticleEffect, mut s: ParticleStage, dt: f32) {
+    let .Some(card) = e.emitters[f.emitter].card else { return }
+    let wait = f.go_on(e, mut s, e.emitters[f.emitter].lods[f.level].required, dt)
+    let loops = e.emitters[card.from].lods[0u64].required.loops
+    // While the effect is run ahead, nothing is made that would be gone before it is first seen.
+    let ahead = e.warmup - f.age
+    let unseen = s.warming && card.life < ahead
+    let living = f.card.end_tiles(f.age)
+    if !f.halted && !unseen && f.time >= 0.0f32 && (loops == 0i32 || f.loops < loops) {
+        let first = f.card.born.len()
+        let burst_dt = dt
+        let burst = std.num.min(f.burst(e, mut s, mut burst_dt), PARTICLES_BORN_MOST)
+        burst = f.card.find_room(burst, mut s.tiles, mut living)
+        let (count, since, every) = f.by_rate(e, card, mut s, dt)
+        count = f.card.find_room(count, mut s.tiles, mut living)
+        f.bear_card(e, card, mut s, first, burst, 0.0f32, 0.0f32)
+        f.bear_card(e, card, mut s, first + burst.to_u64(), count, since, every)
+        if s.warming { for i in first..f.card.born.len() { f.card.born[i].run_ahead(card.sheet.acceleration, ahead) } }
+    }
+    f.card.free_tiles(card.tiles_kept(loops), mut s.tiles)
+    f.card.field_turn = card.field.turn_rate.times(dt).plus(f.card.field_turn)
+    f.card.pull = card.attractor_pull.low(f.time)
+    f.card.since = dt
+    f.active = living * PARTICLE_TILE_ROOM.to_u64()
+    f.time = wait + f.time
+}
+
+/// Where a new particle is after so long, with nothing but the emitter's own push on it.
+/// @derived ShooterGame.pdb FGPUSpriteParticleEmitterInstance::SimulateWarmupParticles
+@budget(max_heap_allocs: 0)
+priv fn ParticleNew.run_ahead(mut n: ParticleNew, push: ParticleVec, seconds: f32) {
+    n.place = push.times(0.5f32).times(seconds).plus(n.velocity).times(seconds).plus(n.place)
+    n.velocity = push.times(seconds).plus(n.velocity)
+    n.age = seconds * n.one_over_life + n.age
+}
+
+/// Marks the tiles whose last particle is gone. Answers in how many one still lives.
+/// @derived ShooterGame.pdb FGPUSpriteParticleEmitterInstance::MarkTilesInactive
+@budget(max_heap_allocs: 0)
+priv fn ParticleCardFlow.end_tiles(mut c: ParticleCardFlow, now: f32) -> u64 {
+    let living = 0u64
+    for i in 0u64..c.tiles.len() {
+        if now < c.gone_at[i] {
+            living += 1u64
+            continue
+        }
+        c.lives[i] = false
+        if c.filling is .Some(at) {
+            if at == i {
+                c.filling = .None
+                c.room = 0i32
+            }
+        }
+    }
+    living
+}
+
+/// Gives up to `count` new particles their spots. Answers how many got one.
+/// @derived ShooterGame.pdb FGPUSpriteParticleEmitterInstance::AllocateTilesForParticles
+priv fn ParticleCardFlow.find_room(mut c: ParticleCardFlow, count: i32, mut all: ParticleTiles, mut living: u64) -> i32 {
+    for n in 0i32..count {
+        if c.room < 1i32 {
+            let at = c.tiles.len()
+            if living < at {
+                for i in 0u64..c.lives.len() {
+                    if !c.lives[i] {
+                        at = i
+                        break
+                    }
+                }
+                c.lives[at] = true
+            } else {
+                let .Some(tile) = all.take() else { return n }
+                c.tiles.push(tile)
+                c.gone_at.push(0.0f32)
+                c.lives.push(true)
+                c.wipe.push(tile)
+            }
+            c.filling = .Some(at)
+            c.room = PARTICLE_TILE_ROOM
+            living += 1u64
+        }
+        let .Some(at) = c.filling else { return n }
+        let across = c.tiles[at].to_f32() * 0.00390625f32
+        let row = across.to_i32().to_f32()
+        let down = row * 0.00390625f32
+        let i = PARTICLE_TILE_ROOM - c.room
+        c.born.push(ParticleNew {
+            place: PARTICLE_ZERO, age: 0.0f32, velocity: PARTICLE_ZERO, one_over_life: 0.0f32, size: [0.0f32, 0.0f32], rotation: 0.0f32, spin: 0.0f32, drag: 0.0f32, field_pull: 0.0f32
+            bounce: 0.0f32, orbit: 0.0f32, tile: at
+            spot: [(i % 4i32).to_f32() * 0.0009765625f32 + (across - row), (i / 4i32).to_f32() * 0.0009765625f32 + (down - down.to_i32().to_f32())]
+        })
+        c.room -= 1i32
+    }
+    std.num.max(count, 0i32)
+}
+
+/// Gives back the tiles at the end nothing lives in, all but those it keeps.
+/// @derived ShooterGame.pdb FGPUSpriteParticleEmitterInstance::FreeInactiveTiles
+priv fn ParticleCardFlow.free_tiles(mut c: ParticleCardFlow, kept: u64, mut all: ParticleTiles) {
+    let left = c.tiles.len()
+    while left > kept && !c.lives[left - 1u64] { left -= 1u64 }
+    for i in left..c.tiles.len() { all.freed.push(c.tiles[i]) }
+    while c.tiles.len() > left {
+        let _ = try { c.tiles.pop()? } catch { NotFound => 0u32 }
+        let _ = try { c.gone_at.pop()? } catch { NotFound => 0.0f32 }
+        let _ = try { c.lives.pop()? } catch { NotFound => false }
+    }
+}
+
+/// How many particles the rate and the distance gone make this tick, how long ago the first was made and how far apart they are.
+/// @derived ShooterGame.pdb FGPUSpriteParticleEmitterInstance::GetNumParticlesToSpawn
+priv fn ParticleFlow.by_rate(mut f: ParticleFlow, e: ParticleEffect, card: ParticleCard, mut s: ParticleStage, dt: f32) -> (i32, f32, f32) {
+    let spawn = e.modules[e.emitters[f.emitter].lods[f.level].spawn]
+    let scale = s.one(spawn.val[1u64], f.time)
+    let rate = s.one(spawn.val[0u64], f.time) * scale
+    if rate <= 0.0f32 { rate = 0.0f32 }
+    if card.by_distance is .Some(i) {
+        let (more, both) = f.by_distance(e.modules[e.emitters[card.from].lods[0u64].modules[i]], i, mut s, dt)
+        rate = if both { rate + more } else { more }
+    }
+    let due = rate * dt + f.left
+    let count = std.num.min(due.to_i32(), PARTICLES_BORN_MOST)
+    let every = if 0.0f32 < rate { 1.0f32 / rate } else { 0.0f32 }
+    let since = (f.left * every + dt) - every
+    f.left = due - count.to_f32()
+    (count, since, every)
+}
+
+/// Takes `count` new particles, from the `first`, through the emitter's modules, and packs them for the card.
+/// @derived ShooterGame.pdb FGPUSpriteParticleEmitterInstance::BuildNewParticles
+priv fn ParticleFlow.bear_card(mut f: ParticleFlow, e: ParticleEffect, card: ParticleCard, mut s: ParticleStage, first: u64, count: i32, since: f32, every: f32) {
+    let r = e.emitters[card.from].lods[0u64].required
+    let modules = e.emitters[card.from].lods[0u64].modules
+    let gone = if r.local { PARTICLE_ZERO } else { f.old.minus(f.place) }
+    let ago = since
+    for n in 0i32..count {
+        for k in 0u64..f.stride { f.data[k] = 0.0f32 }
+        f.set(PARTICLE_PLACE, f.to_stage.o)
+        for m in card.at_spawn { f.born(e, e.modules[modules[m]], m, mut s, 0u64, ago) }
+        let orbit = f.card.roll()
+        let part = (count - n).to_f32() / count.to_f32()
+        let velocity = f.vec(PARTICLE_VELOCITY_BASE)
+        let life = std.f32.max(f.data[PARTICLE_ONE_OVER_LIFE], 0.001f32)
+        let across = card.one_over_size[0u64] * f.data[PARTICLE_SIZE_BASE]
+        let turn = f.data[PARTICLE_ROTATION] * 0.15915494f32
+        let pull = card.field_pull.rolled(f.time, f.card.roll())
+        let drag = card.drag.rolled(f.time, f.card.roll())
+        let bounce = card.bounce.rolled(f.time, f.card.roll())
+        let i = first + n.to_u64()
+        let tile = f.card.born[i].tile
+        f.card.born[i] = ParticleNew {
+            place: gone.times(part).plus(f.vec(PARTICLE_PLACE)).plus(velocity.times(ago)).plus(card.orbit_base).plus(card.orbit_range.times(orbit))
+            age: f.data[PARTICLE_AGE], velocity, one_over_life: life
+            size: [across, if r.alignment < 2u8 { across } else { card.one_over_size[1u64] * f.data[PARTICLE_SIZE_BASE + 1u64] }]
+            rotation: turn - turn.to_i32().to_f32(), spin: (f.data[PARTICLE_SPIN_BASE] * 0.15915494f32 * card.one_over_spin) / life
+            drag, field_pull: pull, bounce, orbit, spot: f.card.born[i].spot, tile
+        }
+        ago -= every
+        f.card.gone_at[tile] = std.f32.max(f.card.gone_at[tile], 1.0f32 / life + f.age)
+    }
+}
+
+/// Which way a sprite that keeps to an axis lies: its right side and its top.
+/// @derived ShooterGame.pdb ComputeLockedAxes, EParticleAxisLock
+@budget(max_heap_allocs: 0)
+priv fn particle_locked_axes(lock: u8) -> ([f32; 4], [f32; 4]) {
+    let n = -0.0f32
+    match lock {
+        1u8 => ([n, -1.0f32, n, 1.0f32], [n, n, -1.0f32, 1.0f32])
+        2u8 => ([1.0f32, 0.0f32, 0.0f32, 1.0f32], [n, n, -1.0f32, 1.0f32])
+        3u8 => ([0.0f32, 1.0f32, 0.0f32, 1.0f32], [-1.0f32, n, n, 1.0f32])
+        4u8 => ([0.0f32, 1.0f32, 0.0f32, 1.0f32], [n, n, -1.0f32, 1.0f32])
+        5u8 => ([-1.0f32, n, n, 1.0f32], [n, n, -1.0f32, 1.0f32])
+        6u8 => ([n, -1.0f32, n, 1.0f32], [-1.0f32, n, n, 1.0f32])
+        7u8 => ([1.0f32, 0.0f32, 0.0f32, 1.0f32], [0.0f32, 0.0f32, 0.0f32, 1.0f32])
+        8u8 => ([0.0f32, 1.0f32, 0.0f32, 1.0f32], [0.0f32, 0.0f32, 0.0f32, 1.0f32])
+        9u8 => ([0.0f32, 0.0f32, 1.0f32, 1.0f32], [0.0f32, 0.0f32, 0.0f32, 1.0f32])
+        _ => ([0.0f32, 0.0f32, 0.0f32, 0.0f32], [0.0f32, 0.0f32, 0.0f32, 0.0f32])
+    }
+}
+
+/// Hands the card what this tick changed, once. None for an emitter it does not play or a level that is off.
+/// @derived ShooterGame.pdb FGPUSpriteParticleEmitterInstance::GetDynamicData
+pub fn ParticleFlow.hand_over(mut f: ParticleFlow, e: ParticleEffect, mut s: ParticleStage) -> Option<ParticleHanded> {
+    let .Some(card) = e.emitters[f.emitter].card else { return .None }
+    if !f.runs || !e.emitters[f.emitter].lods[f.level].on { return .None }
+    let r = e.emitters[card.from].lods[0u64].required
+    let world = if !r.local && !card.field.in_place { s.stand.frame_sized() } else { ParticleFrame.same() }
+    let turn = f.card.field_turn
+    let (right, up) = particle_locked_axes(card.sheet.lock)
+    let one = ParticleVec { x: 1.0f32, y: 1.0f32, z: 1.0f32 }
+    let scale = if card.color_scale.rule.len() > 0u64 { s.three(card.color_scale, 0.0f32) } else { one }
+    let alpha_scale = if card.alpha_scale.rule.len() > 0u64 { s.one(card.alpha_scale, 0.0f32) } else { 1.0f32 }
+    let color = if card.color.rule.len() > 0u64 { s.three(card.color, 0.0f32) } else { one }
+    let alpha = if card.alpha.rule.len() > 0u64 { s.one(card.alpha, 0.0f32) } else { 1.0f32 }
+    let shade = scale.by(color)
+    let out = ParticleHanded {
+        born: f.card.born.clone(), wipe: f.card.wipe.clone()
+        field_to_world: ParticleFrame.turned(turn.x, turn.y, turn.z, PARTICLE_ZERO).then(card.field.stand.frame_sized()).then(world)
+        field_intensity: card.field.intensity, field_tightness: card.field.tightness, attractor: world.spot(card.attractor), attractor_square: card.attractor_square, pull: f.card.pull
+        size: [s.stand.size.x, if r.alignment > 1u8 { s.stand.size.y } else { s.stand.size.x }], seconds: f.card.since, right, up
+        color: [shade.x, shade.y, shade.z, alpha * alpha_scale], sort: r.sort, local: r.local, tiled: card.field.tiled
+    }
+    f.card.born.clear()
+    f.card.wipe.clear()
+    f.card.since = 0.0f32
+    .Some(out)
+}
+
+/// What is handed over, number for number in ARK's order.
+pub fn ParticleHanded.words(h: ParticleHanded) -> Vec<u32> {
+    let out: Vec<u32> = [h.born.len().to_u32()]
+    for n in h.born {
+        for x in [n.place.x, n.place.y, n.place.z, n.age, n.velocity.x, n.velocity.y, n.velocity.z, n.one_over_life, n.size[0u64], n.size[1u64], n.rotation, n.spin, n.drag, n.field_pull, n.bounce, n.orbit, n.spot[0u64], n.spot[1u64]] {
+            out.push(std.f32.to_bits(x))
+        }
+    }
+    out.push(h.wipe.len().to_u32())
+    for t in h.wipe { out.push(t) }
+    let m = h.field_to_world
+    for x in [m.x.x, m.x.y, m.x.z, 0.0f32, m.y.x, m.y.y, m.y.z, 0.0f32, m.z.x, m.z.y, m.z.z, 0.0f32, m.o.x, m.o.y, m.o.z, 1.0f32] { out.push(std.f32.to_bits(x)) }
+    for x in [h.field_intensity, h.field_tightness, h.attractor.x, h.attractor.y, h.attractor.z, h.attractor_square, 0.0f32, 0.0f32, 0.0f32, h.pull] { out.push(std.f32.to_bits(x)) }
+    for x in [h.size[0u64], h.size[1u64], h.seconds, h.size[0u64], h.size[1u64]] { out.push(std.f32.to_bits(x)) }
+    for q in [h.right, h.up, h.color] { for x in q { out.push(std.f32.to_bits(x)) } }
+    out.push(h.sort.to_u32())
+    for b in [h.local, h.tiled[0u64], h.tiled[1u64], h.tiled[2u64]] { out.push(if b { 1u32 } else { 0u32 }) }
+    out
+}

@@ -202,6 +202,8 @@ class Ark:
         uc.mem_write(THREAD + 0x58, struct.pack("<Q", THREAD + 0x1000))
         uc.mem_write(THREAD + 0x1000, struct.pack("<Q", THREAD + 0x2000))
         self.journal, self.began, self.rolls = None, 0, []
+        # Lists that handlers write down what ARK does in: taken back too when a call starts over.
+        self.notes = []
         self.handlers, self.first_bytes = {}, {}
         self.traps = []
         self.why = None
@@ -215,11 +217,11 @@ class Ark:
         self.filled = bytearray(HEAP_SIZE)
         self.objects, self.lasting, self.lasting_kinds = [], [], {}
         self.kept = HEAP + HEAP_SIZE
-        self.registered = 0
+        self.registered, self.watchers = 0, []
         uc.hook_add(U.UC_HOOK_MEM_READ, self._read_global, begin=self.unset_from, end=self.unset_to - 1)
         uc.hook_add(U.UC_HOOK_MEM_WRITE, self._write_global, begin=self.unset_from, end=self.unset_to - 1)
-        uc.hook_add(U.UC_HOOK_MEM_READ, self._read_heap, begin=HEAP, end=HEAP + HEAP_SIZE - 1)
-        uc.hook_add(U.UC_HOOK_MEM_WRITE, self._write_heap, begin=HEAP, end=HEAP + HEAP_SIZE - 1)
+        self._watch_memory(U.UC_HOOK_MEM_READ, self._read_heap, HEAP, HEAP + HEAP_SIZE - 1)
+        self._watch_memory(U.UC_HOOK_MEM_WRITE, self._write_heap, HEAP, HEAP + HEAP_SIZE - 1)
         uc.hook_add(U.UC_HOOK_MEM_UNMAPPED, self._unmapped)
         uc.hook_add(U.UC_HOOK_CODE, self._trap, begin=TRAPS, end=TRAPS + TRAPS_SIZE - 1)
         self.initialisers = cached("initialisers", self._initialisers)
@@ -518,6 +520,35 @@ class Ark:
 
     # ---- watching reads ----------------------------------------------------------------------------------------------
 
+    def _watch_memory(self, kind, handler, begin, end):
+        """What `hook_add` does, without the two calls it puts around each of ours: ARK touches this memory tens of millions
+        of times, and those calls took most of the time."""
+        import ctypes
+        from unicorn.unicorn_py3 import unicorn as inside
+        uc, filled = self.uc, self.filled
+        reads = kind == U.UC_HOOK_MEM_READ
+
+        def touched(_, access, address, size, value, key):
+            try:
+                if reads and filled[address - HEAP] and filled[address - HEAP + size - 1]:
+                    return
+                # Nothing was here when the call began, so there is nothing to note.
+                if not reads and address >= self.began:
+                    filled[address - HEAP:address - HEAP + size] = b"\1" * size
+                    return
+                handler(uc, access, address, size, value, None)
+            except BaseException as e:  # noqa: BLE001 - raised by `emu_start` once the emulator has stopped
+                if uc._hook_exception is None:
+                    uc._hook_exception = e
+                uc.emu_stop()
+
+        # The emulator keeps only the address of this, so it has to live as long as the emulator does.
+        kept = inside.HOOK_MEM_ACCESS_CFUNC(touched)
+        self.watchers.append(kept)
+        status = inside.uclib.uc_hook_add(uc._uch, ctypes.byref(ctypes.c_size_t()), kind, ctypes.cast(kept, ctypes.c_void_p), None, ctypes.c_uint64(begin), ctypes.c_uint64(end))
+        if status != U.UC_ERR_OK:
+            raise U.UcError(status)
+
     def _read_global(self, uc, access, address, size, value, _):
         at = address - self.unset_from
         if any(self.set_globals[at:at + size]):
@@ -532,13 +563,15 @@ class Ark:
             flags, base = (self.filled, HEAP) if address < BASE else (self.set_globals, self.unset_from)
             self.journal[address, size] = bytes(self.uc.mem_read(address, size)), flags, address - base, bytes(flags[address - base:address - base + size])
 
-    def _start_over(self, mark, rolls):
+    def _start_over(self, mark, rolls, noted):
         for (address, _), (old, flags, at, was) in reversed(self.journal.items()):
             self.uc.mem_write(address, old)
             flags[at:at + len(was)] = was
         self.journal = None
         self.release(mark)
         self.rolls[:] = rolls
+        for notes, n in zip(self.notes, noted):
+            del notes[n:]
 
     def _write_global(self, uc, access, address, size, value, _):
         self._keep(address, size)
@@ -715,7 +748,7 @@ class Ark:
         too, while the function it answers waits: that one's registers, stack and record of changes stay its own."""
         address = target if isinstance(target, int) else BASE + self.rva(target)
         for _ in range(200):
-            start = (self.mark(), list(self.rolls))
+            start = (self.mark(), list(self.rolls), [len(n) for n in self.notes])
             waiting, self.journal = (self.journal, self.began), {}
             self.began = self.top
             try:

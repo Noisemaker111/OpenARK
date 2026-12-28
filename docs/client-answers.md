@@ -45,6 +45,12 @@ how its particles are born, move, turn, grow, take their colours and die. How th
 files (`blood-ark-client/particle_asset.blood`) and plays them (`particle_system.blood`, `particle_emitter.blood`,
 `particle_modules.blood`). An effect with a part ours has not built yet answers nothing: `ParticleFlow.unplayed` names the part.
 
+A third of the effects have emitters whose particles the graphics card moves. ARK makes those ready when it loads the effect:
+it bakes their settings into tables and packs them in rows of colours (`particle_table.blood`, `particle_card.blood`). From then
+on it only brings new particles into the world and hands the card what changed (`particle_card_flow.blood`). All of that is in
+the sum, number for number as the card is given it. How the card then moves and draws them is not, so no `%=` line names such
+an effect.
+
 ```
 bash tools/client-answers.sh UParticleSystemComponent::TickComponent   # every effect, 16 seconds
 bash tools/client-answers.sh ask effects                               # asks ARK again, 4 minutes on 4 cores
@@ -52,6 +58,22 @@ bash tools/client-answers.sh ask effects                               # asks AR
 
 `client-answers/particle_defaults.py <folder of effects>` writes `particle_defaults.blood`: what ARK's constructors leave in
 every particle class. Run it when a class of ARK's is newly read.
+
+## Animations
+
+`bash tools/animation-files.sh` reads what every sequence and montage of the game says into `~/.cache/openark/animations`
+(five minutes, once; `ask moments montages` needs it): how long it is, what happens when, and how a montage is put
+together. ARK plays one of each different sort with its own numbers, a whole `UAnimInstance::UpdateAnimation` a frame over
+ARK's own nodes, and says where everything is, how much of it is seen, who was told what, and each moment that came, in
+order. Family `moments` has the sequences alone, `montages` the montages: whole ones from beginning to end, and sessions
+in which up to three at once are started, stopped, told to jump, to go on elsewhere and to turn round. A `%=` line names
+the animations one answer proves: when things happen in them, not how their bones move or what a moment then does. Ours
+are `blood-ark-client/anim_moments.blood`, `anim_montage.blood` and `anim_body.blood`; that the client reads the files
+right (`anim_files.blood`) is asked with the files themselves:
+
+```
+client animation-files <Content folder> client-answers/answers/moments.tsv client-answers/answers/montages.tsv
+```
 
 ## Sounds
 
@@ -101,3 +123,12 @@ mod's cue with one is an error with its name.
 differ or could not be asked, and how many of the function's basic blocks the questions went through. A function without
 differences is exact on what was asked and no more. `blood run ark-client-list -- match` counts it as exact. A line whose
 first word is a package (`/Game/...`) is one of the game's own files that the answers prove as a whole.
+
+## Texts
+
+Family `texts` asks how large every text of a screen is in its font. Family `wraps` lays every text that goes on the next
+line where it does not fit in seven widths and three screen sizes, and answers with the size and where each line starts and
+ends (`blood-ark-client/umg_text_flow.blood`). Where a line may break at all is part of the question: ARK reads that from a
+rule file of its own (`line.brk`), and so do we (`line_rules.blood`; a test asks it for every one of those texts). The words
+of Thai, Khmer, Lao, Burmese, Chinese and Japanese, which ARK finds in dictionaries, are not looked up yet.
+The room a screen keeps for such a text is still that of one long line.

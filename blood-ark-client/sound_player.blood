@@ -214,7 +214,8 @@ priv fn SoundPlayer.listen(mut p: SoundPlayer, mut cues: Vec<SoundCue>, board: S
         for k in 0..s.heard.len() { calls.push(SoundCall { priority: s.waves[s.heard[k]].priority, sound: p.sounds[i].id, wave: s.heard[k] }) }
         i += 1u64
     }
-    sort_sound_calls(mut calls)
+    // The least important first; which of two alike comes first decides which is dropped.
+    sort_as_ark(mut calls) { a, b => a.priority < b.priority }
     calls
 }
 
@@ -255,56 +256,6 @@ priv fn SoundPlayer.take_voices(mut p: SoundPlayer, calls: Vec<SoundCall>, first
         p.next_voice += 1u64
         p.voices[v] = .Some(SoundVoiceUse { id: p.next_voice, sound: call.sound, wave: call.wave })
     }
-}
-
-/// The least important first. Which of two alike comes first decides which is dropped, so they are moved as ARK moves them.
-/// @derived ShooterGame.pdb SortInternal<FWaveInstance*>
-@budget(max_heap_allocs: 32)
-priv fn sort_sound_calls(mut c: Vec<SoundCall>) {
-    if c.len() < 2u64 { return }
-    let left: Vec<(i64, i64)> = [(0i64, c.len().to_i64() - 1i64)]
-    while !left.is_empty() {
-        let (lo, hi) = left.pop() catch { NotFound { .. } => return }
-        loop (low: i64 = lo, high: i64 = hi) {
-            if high - low < 8i64 {
-                while low < high {
-                    let top = low
-                    for k in low + 1i64..=high { if c[top.to_u64()].priority < c[k.to_u64()].priority { top = k } }
-                    swap_sound_calls(mut c, top, high)
-                    high -= 1i64
-                }
-                break
-            }
-            swap_sound_calls(mut c, low, low + (high - low + 1i64) / 2i64)
-            let middle = c[low.to_u64()].priority
-            let (up, down) = (low, high + 1i64)
-            loop {
-                up += 1i64
-                while up <= high && c[up.to_u64()].priority <= middle { up += 1i64 }
-                down -= 1i64
-                while down > low && c[down.to_u64()].priority >= middle { down -= 1i64 }
-                if up > down { break }
-                swap_sound_calls(mut c, up, down)
-            }
-            swap_sound_calls(mut c, low, down)
-            // The longer part waits.
-            if down - 1i64 - low < high - up {
-                if up < high { left.push((up, high)) }
-                if down <= low + 1i64 { break }
-                continue(low, down - 1i64)
-            }
-            if low + 1i64 < down { left.push((low, down - 1i64)) }
-            if high <= up { break }
-            continue(up, high)
-        }
-    }
-}
-
-@budget(max_heap_allocs: 0)
-priv fn swap_sound_calls(mut c: Vec<SoundCall>, a: i64, b: i64) {
-    let kept = c[a.to_u64()]
-    c[a.to_u64()] = c[b.to_u64()]
-    c[b.to_u64()] = kept
 }
 
 /// How many seconds a cue lasts, 10000 when it does not end.
