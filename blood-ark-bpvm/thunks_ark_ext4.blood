@@ -358,17 +358,8 @@ priv fn call_ark_ext4_world_math_ui(
         // --- UKismetMathLibrary / UKismetTextLibrary ---
         // @derived ShooterGameServer.pdb UKismetMathLibrary::execGetDirectionVector
         "getdirectionvector" => {
-            let a = arg_at(args, 0).as_vector()
-            let b = arg_at(args, 1).as_vector()
-            let dx = b.x - a.x
-            let dy = b.y - a.y
-            let dz = b.z - a.z
-            let len = std.f32.sqrt(dx * dx + dy * dy + dz * dz)
-            if len > 1.0e-6f32 {
-                .Some(.Vector(Vec3.new(dx / len, dy / len, dz / len)))
-            } else {
-                .Some(.Vector(Vec3.zero()))
-            }
+            let (a, b) = (arg_at(args, 0).as_vector(), arg_at(args, 1).as_vector())
+            .Some(.Vector(Vec3.new(b.x - a.x, b.y - a.y, b.z - a.z).direction()))
         }
         // @derived ShooterGameServer.pdb UKismetMathLibrary::execGetVectorArrayAverage
         "getvectorarrayaverage" => {

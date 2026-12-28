@@ -8,7 +8,7 @@ fn has_world_answer(lower: str) -> bool {
         | "getallmissionactors" | "overlappingactorsbp" | "overlappingactorstracebp" | "overlappingstationaryobjectstracebp" | "missionai_getmissionfromcontroller"
         | "raceplayerdata_initialize" | "raceplayerdata_numcheckpoints" | "raceplayerdata_setcheckpointdata" | "raceplayerdata_getplayerranking" | "raceplayerdata_getallplayerrankings"
         | "getlaunchvelocityandgravity" | "ispointincone" | "multiplybypi" | "findactoraistate" | "getcontrollermovementinputs" | "getcolorcodedstencil"
-        | "sethudelementvisibility" | "sethudelementlabel" | "getstreaminglevel" | "visuallog_location" | "drawdebugconeindegrees" | "drawdebugcapsule"
+        | "sethudelementvisibility" | "sethudelementlabel" | "ecc_to_bitfield_bp" | "randomfloatfromstream" | "randomfloatinrangefromstream" | "makerotfromxz" | "getstreaminglevel" | "visuallog_location" | "drawdebugconeindegrees" | "drawdebugcapsule"
         | "drawdebuglinetracehitresult" | "deactivatemissionforplayercharacter" | "movecomponentto" => true
         _ => false
     }
@@ -243,7 +243,7 @@ fn ArkNativeHost.world_answer(mut host: ArkNativeHost, target: Option<ObjectId>,
             let long = arg_at(args, 3).as_f32()
             let (x, y, z) = (p.x - tip.x, p.y - tip.y, p.z - tip.z)
             let along = x * way.x + y * way.y + z * way.z
-            let wide = along / long * (std.f32.tan(arg_at(args, 4).as_f32() * 0.017453292f32) * long)
+            let wide = along / long * (single_tan(arg_at(args, 4).as_f32() * 0.017453292f32) * long)
             let (ox, oy, oz) = (x - way.x * along, y - way.y * along, z - way.z * along)
             .Some(.Bool(std.f32.sqrt(ox * ox + oy * oy + oz * oz) < wide))
         }
@@ -257,6 +257,19 @@ fn ArkNativeHost.world_answer(mut host: ArkNativeHost, target: Option<ObjectId>,
             let step = (arg_at(args, 1).as_f32() * 31.0f32).to_i32()
             .Some(.Byte(((first.as_u8() & 7u8) | ((if step > 30i32 { 31i32 } else { std.num.max(step, 0i32) }).to_u8() << 3u8))))
         }
+        // @derived ShooterGameServer.pdb UVictoryCore::ECC_TO_BITFIELD_BP
+        "ecc_to_bitfield_bp" => .Some(.Int(int_of(1u32 << (first.as_u8().to_u32() & 31u32))))
+        // @derived ShooterGameServer.pdb UKismetMathLibrary::execRandomFloatFromStream, execRandomFloatInRangeFromStream FRandomStream::GetFraction
+        "randomfloatfromstream" | "randomfloatinrangefromstream" => {
+            let at = if lower == "randomfloatfromstream" { 0u64 } else { 2u64 }
+            let stream = arg_at(args, at)
+            let seed = next_seed(bits_of(stream.get_struct_field("Seed").as_i32()))
+            if args.len() > at { args[at] = stream.with_struct_field("Seed", .Int(int_of(seed))) }
+            let share = std.f32.from_bits((seed & 0x7f_ffffu32) | 0x3f80_0000u32) - 1.0f32
+            if at == 0u64 { .Some(.Float(share)) } else { .Some(.Float(share * (arg_at(args, 1).as_f32() - first.as_f32()) + first.as_f32())) }
+        }
+        // @derived ShooterGameServer.pdb FRotationMatrix::MakeFromXZ
+        "makerotfromxz" => .Some(.Rotator(rotator_from_xz(first.as_vector(), arg_at(args, 1).as_vector())))
         // @derived ShooterGameServer.pdb UHUDCustomStatusWidget::SetHUDElementVisibility, SetHUDElementLabel FHUDElement
         "sethudelementvisibility" => { if !args.is_empty() { args[0] = first.with_struct_field("bIsVisible", .Bool(arg_at(args, 1).as_bool())) }; .None }
         "sethudelementlabel" => { if !args.is_empty() { args[0] = first.with_struct_field("Label", .Str(arg_at(args, 1).as_str_value())) }; .None }

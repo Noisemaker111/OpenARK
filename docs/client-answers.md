@@ -83,6 +83,15 @@ numeric sheets in a separate answers change. Keep diagnostics local. For a new b
 `sed '/^%! /d' /var/tmp/native/answers/batch.tsv > client-answers/answers/native-batch.tsv`. Run the Blood comparer
 with the same folder first and check the new sheet with `bun test client-answers/answers.test.ts`.
 
+## Native inputs from the global shader cache
+
+The first global shader map receiver loads the private SM5 cache used by the particle reader. ARK's static
+initializers register the types. Its SerializeInline reads the cache through the mesh reader's archive, rewound
+whenever a global needs initialization. The map key must agree with the loaded shader's type. The input names
+the cache and the return names the actual shader. The engine still checks the shader on lookup. A missing cache,
+unregistered type, bad link or write into the map cannot produce a passing lookup. Only names and numeric frames
+go in answer sheets. The shader cache and compiled shader bytes stay local.
+
 ## To add a family with its own world
 
 Add a `@family` to `client-answers/client_questions.py`, or a `<subject>_questions.py` beside it (it is found by itself), run `bash tools/client-answers.sh ask <family>`, and add the
@@ -119,5 +128,8 @@ Each JSON row has a `name` (DLL!symbol), its argument `types`, `args` in frame n
 array. Each reply has an integer `value` (raw bits for an `xmm` result) and optionally `writes`, triples of argument
 index, offset and hex bytes written through the pointer. The cursor starts over for every question. A frame gives
 both sides the outside reply as an input starting with ! and checks which calls actually happened, in order.
-Blood consumes the recorded dice. Services it cannot consume are reported missing. Clock, Steam and graphics
+Blood consumes the recorded dice. A private watch on the host records nested native dispatches with their
+receivers and arguments before the called function changes them. Random draws enter the same list when
+they happen. The comparison includes their order. Internal Blood calls that never pass through the native host
+are not visible to this watch. Services it cannot consume are reported missing. Clock, Steam and graphics
 calls still need observations. Keep private observations and any data they may contain off GitHub.

@@ -13,7 +13,7 @@ fn has_thing_answer(lower: str) -> bool {
         | "setpainvolumeenabled" | "stopactorsound" | "drawdebugarrow" | "setcameramode" | "getcomponentsbyclass" | "getblackboard"
         | "getobjectname" | "getdisplayname" | "doattack" | "setflight" | "istargetwithintether" | "getnummaterials" | "bpiswithinanystructurepreventionvolume"
         | "allowtribegrouppermission" | "setphasestarteddelegate" | "setphaseendeddelegate" | "getmovestatus" => true
-        _ => has_world_answer(lower) || has_body_answer(lower) || has_mission_answer(lower)
+        _ => has_measure_answer(lower) || has_world_answer(lower) || has_body_answer(lower) || has_mission_answer(lower)
     }
 }
 
@@ -46,7 +46,10 @@ fn ArkNativeHost.walks(host: ArkNativeHost, id: ObjectId) -> bool {
 fn ArkNativeHost.engine_name(host: ArkNativeHost, id: ObjectId) -> str {
     let name = host.memory.get_object_name(id) ?? ""
     if !host.lists_nobody || !(name == "self" || name.starts_with("self.") || name.starts_with("other.")) { return name }
-    "${host.memory.get_class_name(id) ?? ""}_1"
+    let class = host.memory.get_class_name(id) ?? ""
+    // An object of a class of the engine's own is called by the name the emulator gave its class.
+    let letter = if class.ends_with("_C") { "" } else if host.is_a(id, "Actor") { "A" } else { "U" }
+    "$letter${class}_1"
 }
 
 /// Calls an engine function that may be nobody's.
@@ -86,6 +89,8 @@ priv fn ArkNativeHost.begin_attack(mut host: ArkNativeHost, who: ObjectId, attac
         let _ = host.try_native(who, "ClearCarriedCharacter", [.Bool(false), .Bool(false)])
         return false
     }
+    // @derived ShooterGameServer.pdb APrimalDinoCharacter::CanAttack bAllowWhenAnimationPreventsInput
+    if host.lists_nobody && !info.get_struct_field("bAllowWhenAnimationPreventsInput").as_bool() && host.buffs_stop_input(who, 9u8) { return false }
     let may: Vec<Value> = [.Int(attack)]
     let can = match call_ark_ext_thunk(mut host, .Some(who), "canattack", mut may) { .Some(.Some(v)) => v.as_bool(), _ => false }
     if !can { return false }
@@ -123,7 +128,7 @@ fn call_thing_answer(mut host: ArkNativeHost, target: Option<ObjectId>, lower: s
         "rotatorfromaxisandangle" => {
             let k = first.as_vector().direction()
             let half = arg_at(args, 1).as_f32() * 3.1415927f32 / 180.0f32 * 0.5f32
-            let (s, c) = (std.f32.sin(half), std.f32.cos(half))
+            let (s, c) = (single_sin(half), single_cos(half))
             .Some(.Rotator(quat_to_rotator(Quat.new(s * k.x, s * k.y, s * k.z, c))))
         }
         // @derived ShooterGameServer.pdb UVictoryCore::MakeHitResult
@@ -200,6 +205,7 @@ fn call_thing_answer(mut host: ArkNativeHost, target: Option<ObjectId>, lower: s
             if has_world_answer(lower) { return host.world_answer(target, lower, mut args) }
             // On nothing a call is never made.
             let .Some(id) = target else { return .None }
+            if has_measure_answer(lower) { return host.measure_answer(id, lower, mut args) }
             if has_body_answer(lower) { return host.body_answer(id, lower, mut args) }
             if has_mission_answer(lower) { return host.mission_answer(id, lower, mut args) }
             return host.thing_answer(id, lower, mut args)
@@ -320,7 +326,7 @@ priv fn ArkNativeHost.thing_answer(mut host: ArkNativeHost, id: ObjectId, lower:
         "setwalkablefloorangle" => {
             let a = clamp_f32_safe(first.as_f32(), 0.0f32, 90.0f32)
             host.keep(id, "WalkableFloorAngle", .Float(a))
-            host.keep(id, "WalkableFloorZ", .Float(std.f32.cos(a * 0.017453292f32)))
+            host.keep(id, "WalkableFloorZ", .Float(single_cos(a * 0.017453292f32)))
             .None
         }
         // @derived ShooterGameServer.pdb APrimalTargetableActor::UpdatedHealth ReplicatedHealth, LastReplicatedHealth
