@@ -205,6 +205,7 @@ fn ArkServer.handle_pc_rpc(mut srv: ArkServer, pi: u64, rpc: DecodedRpc) needs {
             if outcome is .Placed { snapped, .. } {
                 srv.total_structures_placed += 1u64
                 srv.structures.structures[srv.structures.structures.len() - 1u64].last_ally_secs = srv.world_time_secs()
+                srv.rank_new_structure(pi, srv.structures.structures.len() - 1u64)
                 if std.mem.take(mut srv.structures.replacing) is .Some(old) { srv.demolish_structure(pi, ai, srv.structures.structures[old].actor_guid, false) }
                 srv.snap_wiring(srv.structures.structures.len() - 1u64)
                 srv.piece_built(srv.structures.structures.len() - 1u64, snapped)
