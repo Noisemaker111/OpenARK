@@ -1,0 +1,62 @@
+namespace blood_ark_server
+
+/// @derived stock-answers/bag_rule_questions.py
+const BAG_RULES_ASKED: [str; 10] = ["GetMaxInventoryItems", "RemoteInventoryAllowAddItems", "AllowAddInventoryItem", "RemoteInventoryAllowRemoveItems", "CanEquipItem", "RemoteInventoryAllowCraftingItems", "RemoteInventoryAllowRepairingItems", "GetItemWeightMultiplier", "GetSpoilingTimeMultiplier", "IsCraftingAllowed"]
+
+fn asks_a_bag_rule(function: str) -> bool {
+    for i in 0..BAG_RULES_ASKED.len() { if function == "UPrimalInventoryComponent::${BAG_RULES_ASKED[i]}" { return true } }
+    false
+}
+
+/// What the server answers about the rules of an inventory's class.
+fn AskedContent.answer_bag_rules(mut c: AskedContent, function: str, q: StockAnswer) -> Vec<f32> needs { std.sys.Fs } {
+    let at = c.book.find(c.roots, q.subject)
+    let bag = c.book.classes[at].clone()
+    let first = q.inputs[0]
+    match after_last_colon(function) {
+        "GetMaxInventoryItems" => return [stack_limit(bag, own_list_len(bag), .None).to_f32()]
+        "RemoteInventoryAllowRemoveItems" => return [one_if(bag.on("bRemoteInventoryAllowRemoveItems"))]
+        "CanEquipItem" => {
+            let out = Vec.new<f32>()
+            for place in 0i32..12i32 {
+                let fitted = place == 5i32 || place == 7i32 || place == 11i32
+                let names = first == "owner" || first == "another"
+                out.push(one_if(has_a_place(bag, place, first == "never_shown") && names_enough(bag, fitted, names, first == "owner", false)))
+            }
+            return out
+        }
+        "RemoteInventoryAllowCraftingItems" => return [one_if(works_for(bag, first == "own", false, q.inputs[1] != "0", false))]
+        "RemoteInventoryAllowRepairingItems" => return [one_if(works_for(bag, first == "own", true, q.inputs[1] != "0", false))]
+        _ => {}
+    }
+    let of = c.book.find(c.roots, first)
+    let item = c.book.classes[of].clone()
+    if function.ends_with("IsCraftingAllowed") { return [one_if(makes_here(bag, item, false))] }
+    if function.ends_with("Multiplier") {
+        let one = SpoilBook.empty()
+        one.rules.push(SpoilRule { seconds: 0.0f32, into: ITEM_NONE, ancestry: cooked_class_ancestry(c.roots, first), preserves: .None })
+        let weighs = function.ends_with("GetItemWeightMultiplier")
+        let list = read_component_multipliers(c.roots, q.subject, if weighs { WEIGHT_MULTIPLIERS } else { SPOIL_MULTIPLIERS })
+        return [if weighs { one.lightens(list, 0u16) } else { one.multiplier(0u16, SpoilProfile { multipliers: move list, only_when_active: false }, true) }]
+    }
+    let limits = limits_naming(bag, item)
+    let holds = stack_limit(bag, own_list_len(bag), .None)
+    let out = Vec.new<f32>()
+    let cases = q.inputs[1].split(";")
+    for i in 0..cases.len() {
+        let of = cases[i].split(":")
+        let held = answer_int(of[5]).to_i32()
+        let now = BagNow { stacks: answer_int(of[2]).to_i32(), room: of[3] != "0", load: written_f32(of[4]), counted: Vec.new<(i32, i32)>() }
+        for n in 0..limits.len() { now.counted.push((limits[n].1, held)) }
+        let it = Incoming { is_blueprint: of[0] != "0", quantity: 10u32, each: 2.0f32 }
+        let (bears, want) = (bag.number("MaxInventoryWeight"), answer_int(of[1]).to_u32())
+        let some = if function.ends_with("RemoteInventoryAllowAddItems") { takes_in(bag, item, it, now, if holds > 0i32 { .Some(holds) } else { .None }, bears, want) } else { bears_more(bag, it, now, bears, want) }
+        out.push(if some is .Some(n) { n.to_f32() } else { -1.0f32 })
+    }
+    out
+}
+
+priv fn after_last_colon(text: str) -> str { let parts = text.split("::"); parts[parts.len() - 1u64].clone() }
+
+/// A number a question writes in figures.
+priv fn written_f32(text: str) -> f32 { try { std.num.parse_f64(text)?.to_f32() } catch { std.Malformed { .. } => std.f32.NAN } }
