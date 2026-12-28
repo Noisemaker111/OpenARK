@@ -384,9 +384,40 @@ pub fn UActorComponent.invalidate_lighting_cache(this: UActorComponent, mut hear
     heard.call(">UActorComponent::InvalidateLightingCacheDetailed(${heard.thing(ark_place(1, 0))},${(if true { "T" } else { "F" })},${(if false { "T" } else { "F" })})")
 }
 
+/// @derived ShooterGame.exe UButton::GetButtonRef
+pub fn UButton.get_button_ref(this: UButton) -> u64 {
+    this.my_button_object
+}
+
 /// @derived ShooterGame.exe UCharacterViewPanelWidget::GetPreviewWidget
 pub fn UCharacterViewPanelWidget.get_preview_widget(this: UCharacterViewPanelWidget) -> u64 {
     this.preview_widget
+}
+
+/// @derived ShooterGame.exe UComboBoxString::GetOptionsCount
+pub fn UComboBoxString.get_options_count(this: UComboBoxString) -> i32 {
+    this.options_count
+}
+
+/// @derived ShooterGame.exe UComboBoxString::GetSelectedIndex
+pub fn UComboBoxString.get_selected_index(this: UComboBoxString, mut heard: Heard) -> i32 {
+    let round1: u64 = 0
+    let way1: u8 = 0
+    let v1 = this.current_option_ptr_object == 0u64
+    let v2 = this.options_count.to_i64().to_u64() == 0u64
+    if this.current_option_ptr_object != 0u64 {
+        if this.options_count.to_i64().to_u64() != 0u64 {
+            round1 = 0u64
+            loop {
+                let v3 = (this.options.get_cloned(round1) ?? TSharedPtr_FString_0 {}).object == this.current_option_ptr_object
+                let v4 = round1.wrapping_add(1u64)
+                way1 = if v3 { 1u8 } else if ((this.options.get_cloned(round1) ?? TSharedPtr_FString_0 {}).object != this.current_option_ptr_object) && (v4 == this.options_count.to_i64().to_u64()) { 2u8 } else { 0u8 }
+                if way1 != 0u8 { break }
+                round1 = v4
+            }
+        }
+    }
+    (if v1 { (-1i32) } else { (if v2 { (-1i32) } else { (if (way1 == 1u8) { (this.options_data.wrapping_add(((round1 & 0xfffffffffffffffu64) << 4u64)).wrapping_sub(this.options_data) >> 4u64).to_u32().to_i32() } else { (-1i32) }) }) })
 }
 
 /// @derived ShooterGame.exe UContextMenu::GetActiveItem
@@ -399,6 +430,11 @@ pub fn UContextMenu.initialize_me(mut this: UContextMenu, arg0: u64, arg1: u64, 
     this.parent_menu_anchor = arg1
     this.parent_context_widget = arg2
     this.parent_context_menu = arg0
+}
+
+/// @derived ShooterGame.exe UCustomButtonWidget::GetParentScrollBox
+pub fn UCustomButtonWidget.get_parent_scroll_box(this: UCustomButtonWidget) -> u64 {
+    this.parent_scroll_box
 }
 
 /// @derived ShooterGame.exe UDataListEntryButton_HostSession::GetButton
@@ -465,13 +501,13 @@ pub fn UDataListEntryWidget.does_data_list_panel_use_list_widgets(this: UDataLis
         if v7 != 0u64 {
             heard.call(">UDataListEntryEngramList::StaticClass()")
             heard.call(">UDataListEntryEngramList::GetPrivateStaticClass(${heard.thing(ark_place(3, 0))})")
-            heard.call(">UStruct::IsChildOf(${heard.thing(v7)},${heard.thing(ark_place(5, 46))})")
+            heard.call(">UStruct::IsChildOf(${heard.thing(v7)},${heard.thing(ark_place(5, 49))})")
             if v7 != 0u64 {
                 x1 = v7
                 loop {
-                    let v9 = x1 == ark_place(5, 46)
+                    let v9 = x1 == ark_place(5, 49)
                     let v10 = (every_u_class.lookup(x1) ?? UClass {}).super_struct
-                    way1 = if v9 { 1u8 } else if (x1 != ark_place(5, 46)) && (v10 == 0u64) { 2u8 } else { 0u8 }
+                    way1 = if v9 { 1u8 } else if (x1 != ark_place(5, 49)) && (v10 == 0u64) { 2u8 } else { 0u8 }
                     if way1 != 0u8 { break }
                     x1 = v10
                 }
@@ -692,6 +728,563 @@ pub fn UDataListEntryWidget.use_custom_tool_tip(this: UDataListEntryWidget, arg0
         }
     }
     (this.b_use_custom_tooltip && !v10)
+}
+
+/// @derived ShooterGame.exe UDataListPanel::GetCustomFolderBlueprint
+pub fn UDataListPanel.get_custom_folder_blueprint(this: UDataListPanel) -> TSubclassOf_UUserWidget {
+    TSubclassOf_UUserWidget { class: this.custom_folder_blueprint_class }
+}
+
+/// @derived ShooterGame.exe UDataListPanel::GetEngramListByLevel
+pub fn UDataListPanel.get_engram_list_by_level(this: UDataListPanel, arg0: i32, this_list_widgets_each_at: Vec<UDataListEntryEngramList>, mut heard: Heard) -> u64 {
+    let x1: u32 = 0
+    let way1: u8 = 0
+    x1 = 0u32
+    loop {
+        let v1 = this.list_widgets.get_cloned(x1.to_i32().to_i64().to_u64()) ?? 0u64
+        let v2 = x1.to_i32() < this.list_widgets_count
+        let v3 = (this_list_widgets_each_at.get_cloned(x1.to_i32().to_i64().to_u64()) ?? UDataListEntryEngramList {}).engram_level == arg0
+        let v4 = v2 && (v3 && ((this_list_widgets_each_at.get_cloned(x1.to_i32().to_i64().to_u64()) ?? UDataListEntryEngramList {}).entry_count < (this_list_widgets_each_at.get_cloned(x1.to_i32().to_i64().to_u64()) ?? UDataListEntryEngramList {}).widget_limit))
+        if v2 {
+            heard.call(">UDataListEntryEngramList::GetEngramLevel(${heard.thing(v1)})")
+            if v4 {
+                heard.call(">UDataListEntryEngramList::IsFull(${heard.thing(v1)})")
+            } else {
+                if v3 {
+                    heard.call(">UDataListEntryEngramList::IsFull(${heard.thing(v1)})")
+                }
+            }
+        }
+        way1 = if !v2 { 1u8 } else if v4 { 2u8 } else { 0u8 }
+        if way1 != 0u8 { break }
+        x1 = x1.wrapping_add(1u32)
+    }
+    let v5 = this.list_widgets.get_cloned(x1.to_i32().to_i64().to_u64()) ?? 0u64
+    (if (way1 == 1u8) { 0u64 } else { v5 })
+}
+
+/// @derived ShooterGame.exe UDataListPanel::GetSelectedDataObject
+pub fn UDataListPanel.get_selected_data_object(mut this: UDataListPanel, every_fu_object_item: Map<u64, FUObjectItem>, every_u_object: Map<u64, UObject>, program: ArkProgram, this_entry_widgets_each_at: Vec<UDataListEntryWidget>, this_entry_widgets_each_at_my_data_list_button_at: Vec<UDataListEntryButton>, mut heard: Heard) -> u64 {
+    let was_selected_entry_widget = this.selected_entry_widget
+    let x1: u32 = 0
+    let way1: u8 = 0
+    let x2: u32 = 0
+    let way2: u8 = 0
+    let x3: u32 = 0
+    let way3: u8 = 0
+    let x4: u32 = 0
+    let way4: u8 = 0
+    let x5: u32 = 0
+    let way5: u8 = 0
+    let v1 = was_selected_entry_widget < this.entry_widgets_count
+    let v2 = (this.entry_widgets.get_cloned(was_selected_entry_widget.to_i64().to_u64()) ?? 0u64) == 0u64
+    let v3 = (this_entry_widgets_each_at.get_cloned(was_selected_entry_widget.to_i64().to_u64()) ?? UDataListEntryWidget {}).my_data_list_button == 0u64
+    let v4 = (this_entry_widgets_each_at_my_data_list_button_at.get_cloned(was_selected_entry_widget.to_i64().to_u64()) ?? UDataListEntryButton {}).b_selected
+    heard.call(">UDataListPanel::GetSelectedIndex(${heard.thing(ark_place(1, 0))})")
+    if was_selected_entry_widget < 0i32 {
+        x1 = 0u32
+        loop {
+            let v5 = x1.to_i32() < this.entry_widgets_count
+            way1 = if !v5 { 1u8 } else if v5 && (((this.entry_widgets.get_cloned(x1.to_i32().to_i64().to_u64()) ?? 0u64) != 0u64) && (((this_entry_widgets_each_at.get_cloned(x1.to_i32().to_i64().to_u64()) ?? UDataListEntryWidget {}).my_data_list_button != 0u64) && (this_entry_widgets_each_at_my_data_list_button_at.get_cloned(x1.to_i32().to_i64().to_u64()) ?? UDataListEntryButton {}).b_selected)) { 2u8 } else { 0u8 }
+            if way1 != 0u8 { break }
+            x1 = x1.wrapping_add(1u32)
+        }
+    } else {
+        if !v1 {
+            x2 = 0u32
+            loop {
+                let v6 = x2.to_i32() < this.entry_widgets_count
+                way2 = if !v6 { 1u8 } else if v6 && (((this.entry_widgets.get_cloned(x2.to_i32().to_i64().to_u64()) ?? 0u64) != 0u64) && (((this_entry_widgets_each_at.get_cloned(x2.to_i32().to_i64().to_u64()) ?? UDataListEntryWidget {}).my_data_list_button != 0u64) && (this_entry_widgets_each_at_my_data_list_button_at.get_cloned(x2.to_i32().to_i64().to_u64()) ?? UDataListEntryButton {}).b_selected)) { 2u8 } else { 0u8 }
+                if way2 != 0u8 { break }
+                x2 = x2.wrapping_add(1u32)
+            }
+        } else {
+            if v2 {
+                x3 = 0u32
+                loop {
+                    let v7 = x3.to_i32() < this.entry_widgets_count
+                    way3 = if !v7 { 1u8 } else if v7 && (((this.entry_widgets.get_cloned(x3.to_i32().to_i64().to_u64()) ?? 0u64) != 0u64) && (((this_entry_widgets_each_at.get_cloned(x3.to_i32().to_i64().to_u64()) ?? UDataListEntryWidget {}).my_data_list_button != 0u64) && (this_entry_widgets_each_at_my_data_list_button_at.get_cloned(x3.to_i32().to_i64().to_u64()) ?? UDataListEntryButton {}).b_selected)) { 2u8 } else { 0u8 }
+                    if way3 != 0u8 { break }
+                    x3 = x3.wrapping_add(1u32)
+                }
+            } else {
+                if v3 {
+                    x4 = 0u32
+                    loop {
+                        let v8 = x4.to_i32() < this.entry_widgets_count
+                        way4 = if !v8 { 1u8 } else if v8 && (((this.entry_widgets.get_cloned(x4.to_i32().to_i64().to_u64()) ?? 0u64) != 0u64) && (((this_entry_widgets_each_at.get_cloned(x4.to_i32().to_i64().to_u64()) ?? UDataListEntryWidget {}).my_data_list_button != 0u64) && (this_entry_widgets_each_at_my_data_list_button_at.get_cloned(x4.to_i32().to_i64().to_u64()) ?? UDataListEntryButton {}).b_selected)) { 2u8 } else { 0u8 }
+                        if way4 != 0u8 { break }
+                        x4 = x4.wrapping_add(1u32)
+                    }
+                } else {
+                    if !v4 {
+                        x5 = 0u32
+                        loop {
+                            let v9 = x5.to_i32() < this.entry_widgets_count
+                            way5 = if !v9 { 1u8 } else if v9 && (((this.entry_widgets.get_cloned(x5.to_i32().to_i64().to_u64()) ?? 0u64) != 0u64) && (((this_entry_widgets_each_at.get_cloned(x5.to_i32().to_i64().to_u64()) ?? UDataListEntryWidget {}).my_data_list_button != 0u64) && (this_entry_widgets_each_at_my_data_list_button_at.get_cloned(x5.to_i32().to_i64().to_u64()) ?? UDataListEntryButton {}).b_selected)) { 2u8 } else { 0u8 }
+                            if way5 != 0u8 { break }
+                            x5 = x5.wrapping_add(1u32)
+                        }
+                    }
+                }
+            }
+        }
+    }
+    let v10 = way1 == 1u8
+    let v11 = way3 == 1u8
+    let v12 = way4 == 1u8
+    let v13 = way5 == 1u8
+    let v14 = way2 == 1u8
+    let v15 = if (was_selected_entry_widget < 0i32) { (if v10 { 0xffffffffu32 } else { x1 }) } else { (if v1 { (if v2 { (if v11 { 0xffffffffu32 } else { x3 }) } else { (if v3 { (if v12 { 0xffffffffu32 } else { x4 }) } else { (if v4 { was_selected_entry_widget.to_u32() } else { (if v13 { 0xffffffffu32 } else { x5 }) }) }) }) } else { (if v14 { 0xffffffffu32 } else { x2 }) }) }
+    let v16 = if (was_selected_entry_widget < 0i32) { (v10 || ((x1 & 0x80000000u32) != 0u32)) } else { (if v1 { (if v2 { (v11 || ((x3 & 0x80000000u32) != 0u32)) } else { (if v3 { (v12 || ((x4 & 0x80000000u32) != 0u32)) } else { (if v4 { (was_selected_entry_widget < 0i32) } else { (v13 || ((x5 & 0x80000000u32) != 0u32)) }) }) }) } else { (v14 || ((x2 & 0x80000000u32) != 0u32)) }) }
+    let v17 = (this_entry_widgets_each_at.get_cloned((if (was_selected_entry_widget < 0i32) { (if v10 { (-1i32) } else { x1.to_i32() }) } else { (if v1 { (if v2 { (if v11 { (-1i32) } else { x3.to_i32() }) } else { (if v3 { (if v12 { (-1i32) } else { x4.to_i32() }) } else { (if v4 { was_selected_entry_widget } else { (if v13 { (-1i32) } else { x5.to_i32() }) }) }) }) } else { (if v14 { (-1i32) } else { x2.to_i32() }) }) }).to_i64().to_u64()) ?? UDataListEntryWidget {}).my_data_list_entry_object_object_serial_number.to_u32()
+    let v18 = (this_entry_widgets_each_at.get_cloned((if (was_selected_entry_widget < 0i32) { (if v10 { (-1i32) } else { x1.to_i32() }) } else { (if v1 { (if v2 { (if v11 { (-1i32) } else { x3.to_i32() }) } else { (if v3 { (if v12 { (-1i32) } else { x4.to_i32() }) } else { (if v4 { was_selected_entry_widget } else { (if v13 { (-1i32) } else { x5.to_i32() }) }) }) }) } else { (if v14 { (-1i32) } else { x2.to_i32() }) }) }).to_i64().to_u64()) ?? UDataListEntryWidget {}).my_data_list_entry_object_object_index.to_u32()
+    let v19 = (this_entry_widgets_each_at.get_cloned((if (was_selected_entry_widget < 0i32) { (if v10 { (-1i32) } else { x1.to_i32() }) } else { (if v1 { (if v2 { (if v11 { (-1i32) } else { x3.to_i32() }) } else { (if v3 { (if v12 { (-1i32) } else { x4.to_i32() }) } else { (if v4 { was_selected_entry_widget } else { (if v13 { (-1i32) } else { x5.to_i32() }) }) }) }) } else { (if v14 { (-1i32) } else { x2.to_i32() }) }) }).to_i64().to_u64()) ?? UDataListEntryWidget {}).my_data_list_entry_object_object_index < program.gu_object_array_obj_objects_num_elements
+    let v20 = v18.wrapping_add((if ((v18 & 0x80000000u32) != 0u32) { -1i16 } else { 0i16 }).to_u16().to_u32())
+    let v21 = program.gu_object_array_obj_objects_objects.get_cloned((v20 >> 16u32).to_u16().to_i16().to_i64().to_u64()) ?? 0u64
+    let v22 = v21.wrapping_add(((v20 & 0xffffu32).to_i32().wrapping_sub((if ((v18 & 0x80000000u32) != 0u32) { -1i16 } else { 0i16 }).to_u16().to_u32().to_i32()).to_i64().to_u64() << 4u64))
+    let v23 = !v19 || (((every_fu_object_item.lookup(v22) ?? FUObjectItem {}).serial_number.to_u32() != v17) || (((v20 & 0xffffu32).to_i32().wrapping_sub((if ((v18 & 0x80000000u32) != 0u32) { -1i16 } else { 0i16 }).to_u16().to_u32().to_i32()).to_i64().to_u64() << 4u64).wrapping_add(v21) == 0u64))
+    let v24 = (every_fu_object_item.lookup(v22) ?? FUObjectItem {}).object
+    let v25 = ((v17 == 0u32) || (((v18 & 0x80000000u32) != 0u32) || v23)) || ((v24 != 0u64) && (((every_u_object.lookup(v24) ?? UObject {}).object_flags & 0x100u32) != 0u32))
+    let v26 = (program.gu_object_array_obj_objects_objects.get_cloned(((v20 >> 16u32).to_u16().to_u32() | ((if ((v20 & 0x80000000u32) != 0u32) { -1i8 } else { 0i8 }).to_u8().to_u32() << 16u32) | ((if ((v20 & 0x80000000u32) != 0u32) { -1i8 } else { 0i8 }).to_u8().to_u32() << 24u32)).to_i32().to_i64().to_u64()) ?? 0u64).wrapping_add(((v20 & 0xffffu32).to_i32().wrapping_sub((if ((v18 & 0x80000000u32) != 0u32) { -1i16 } else { 0i16 }).to_u16().to_u32().to_i32()).to_i64().to_u64() << 4u64))
+    let v27 = if v19 { v26 } else { 0u64 }
+    let v28 = (every_fu_object_item.lookup(v26) ?? FUObjectItem {}).object
+    let v29 = v28 == 0u64
+    let v30 = v29 || !(((every_u_object.lookup(v28) ?? UObject {}).object_flags & 0x4000u32) != 0u32)
+    if !v16 {
+        heard.call(">FWeakObjectPtr::IsValid(${heard.thing((this.entry_widgets.get_cloned((if (was_selected_entry_widget < 0i32) { (if v10 { (-1i32) } else { x1.to_i32() }) } else { (if v1 { (if v2 { (if v11 { (-1i32) } else { x3.to_i32() }) } else { (if v3 { (if v12 { (-1i32) } else { x4.to_i32() }) } else { (if v4 { was_selected_entry_widget } else { (if v13 { (-1i32) } else { x5.to_i32() }) }) }) }) } else { (if v14 { (-1i32) } else { x2.to_i32() }) }) }).to_i64().to_u64()) ?? 0u64).wrapping_add(720u64))},${(if true { "T" } else { "F" })},${(if false { "T" } else { "F" })})")
+    }
+    if was_selected_entry_widget < 0i32 {
+        if v10 {
+            this.selected_entry_widget = (-1i32)
+        } else {
+            this.selected_entry_widget = x1.to_i32()
+        }
+    } else {
+        if v1 {
+            if v2 {
+                if v11 {
+                    this.selected_entry_widget = (-1i32)
+                } else {
+                    this.selected_entry_widget = x3.to_i32()
+                }
+            } else {
+                if v3 {
+                    if v12 {
+                        this.selected_entry_widget = (-1i32)
+                    } else {
+                        this.selected_entry_widget = x4.to_i32()
+                    }
+                } else {
+                    if !v4 {
+                        if v13 {
+                            this.selected_entry_widget = (-1i32)
+                        } else {
+                            this.selected_entry_widget = x5.to_i32()
+                        }
+                    }
+                }
+            }
+        } else {
+            if v14 {
+                this.selected_entry_widget = (-1i32)
+            } else {
+                this.selected_entry_widget = x2.to_i32()
+            }
+        }
+    }
+    (if v16 { 0u64 } else { (if v25 { 0u64 } else { (if ((if (!v19 || (v26 == 0u64)) { v27 } else { (if v29 { v27 } else { (if v30 { v27 } else { 0u64 }) }) }) == 0u64) { 0u64 } else { v28 }) }) })
+}
+
+/// @derived ShooterGame.exe UDataListPanel::GetSelectedEntryButton
+pub fn UDataListPanel.get_selected_entry_button(mut this: UDataListPanel, this_entry_widgets_each_at: Vec<UDataListEntryWidget>, this_entry_widgets_each_at_my_data_list_button_at: Vec<UDataListEntryButton>, mut heard: Heard) -> u64 {
+    let was_selected_entry_widget = this.selected_entry_widget
+    let x1: u32 = 0
+    let way1: u8 = 0
+    let x2: u32 = 0
+    let way2: u8 = 0
+    let x3: u32 = 0
+    let way3: u8 = 0
+    let x4: u32 = 0
+    let way4: u8 = 0
+    let x5: u32 = 0
+    let way5: u8 = 0
+    let v1 = was_selected_entry_widget < this.entry_widgets_count
+    let v2 = (this.entry_widgets.get_cloned(was_selected_entry_widget.to_i64().to_u64()) ?? 0u64) == 0u64
+    let v3 = (this_entry_widgets_each_at.get_cloned(was_selected_entry_widget.to_i64().to_u64()) ?? UDataListEntryWidget {}).my_data_list_button == 0u64
+    let v4 = (this_entry_widgets_each_at_my_data_list_button_at.get_cloned(was_selected_entry_widget.to_i64().to_u64()) ?? UDataListEntryButton {}).b_selected
+    heard.call(">UDataListPanel::GetSelectedIndex(${heard.thing(ark_place(1, 0))})")
+    if was_selected_entry_widget < 0i32 {
+        x1 = 0u32
+        loop {
+            let v5 = x1.to_i32() < this.entry_widgets_count
+            way1 = if !v5 { 1u8 } else if v5 && (((this.entry_widgets.get_cloned(x1.to_i32().to_i64().to_u64()) ?? 0u64) != 0u64) && (((this_entry_widgets_each_at.get_cloned(x1.to_i32().to_i64().to_u64()) ?? UDataListEntryWidget {}).my_data_list_button != 0u64) && (this_entry_widgets_each_at_my_data_list_button_at.get_cloned(x1.to_i32().to_i64().to_u64()) ?? UDataListEntryButton {}).b_selected)) { 2u8 } else { 0u8 }
+            if way1 != 0u8 { break }
+            x1 = x1.wrapping_add(1u32)
+        }
+    } else {
+        if !v1 {
+            x2 = 0u32
+            loop {
+                let v6 = x2.to_i32() < this.entry_widgets_count
+                way2 = if !v6 { 1u8 } else if v6 && (((this.entry_widgets.get_cloned(x2.to_i32().to_i64().to_u64()) ?? 0u64) != 0u64) && (((this_entry_widgets_each_at.get_cloned(x2.to_i32().to_i64().to_u64()) ?? UDataListEntryWidget {}).my_data_list_button != 0u64) && (this_entry_widgets_each_at_my_data_list_button_at.get_cloned(x2.to_i32().to_i64().to_u64()) ?? UDataListEntryButton {}).b_selected)) { 2u8 } else { 0u8 }
+                if way2 != 0u8 { break }
+                x2 = x2.wrapping_add(1u32)
+            }
+        } else {
+            if v2 {
+                x3 = 0u32
+                loop {
+                    let v7 = x3.to_i32() < this.entry_widgets_count
+                    way3 = if !v7 { 1u8 } else if v7 && (((this.entry_widgets.get_cloned(x3.to_i32().to_i64().to_u64()) ?? 0u64) != 0u64) && (((this_entry_widgets_each_at.get_cloned(x3.to_i32().to_i64().to_u64()) ?? UDataListEntryWidget {}).my_data_list_button != 0u64) && (this_entry_widgets_each_at_my_data_list_button_at.get_cloned(x3.to_i32().to_i64().to_u64()) ?? UDataListEntryButton {}).b_selected)) { 2u8 } else { 0u8 }
+                    if way3 != 0u8 { break }
+                    x3 = x3.wrapping_add(1u32)
+                }
+            } else {
+                if v3 {
+                    x4 = 0u32
+                    loop {
+                        let v8 = x4.to_i32() < this.entry_widgets_count
+                        way4 = if !v8 { 1u8 } else if v8 && (((this.entry_widgets.get_cloned(x4.to_i32().to_i64().to_u64()) ?? 0u64) != 0u64) && (((this_entry_widgets_each_at.get_cloned(x4.to_i32().to_i64().to_u64()) ?? UDataListEntryWidget {}).my_data_list_button != 0u64) && (this_entry_widgets_each_at_my_data_list_button_at.get_cloned(x4.to_i32().to_i64().to_u64()) ?? UDataListEntryButton {}).b_selected)) { 2u8 } else { 0u8 }
+                        if way4 != 0u8 { break }
+                        x4 = x4.wrapping_add(1u32)
+                    }
+                } else {
+                    if !v4 {
+                        x5 = 0u32
+                        loop {
+                            let v9 = x5.to_i32() < this.entry_widgets_count
+                            way5 = if !v9 { 1u8 } else if v9 && (((this.entry_widgets.get_cloned(x5.to_i32().to_i64().to_u64()) ?? 0u64) != 0u64) && (((this_entry_widgets_each_at.get_cloned(x5.to_i32().to_i64().to_u64()) ?? UDataListEntryWidget {}).my_data_list_button != 0u64) && (this_entry_widgets_each_at_my_data_list_button_at.get_cloned(x5.to_i32().to_i64().to_u64()) ?? UDataListEntryButton {}).b_selected)) { 2u8 } else { 0u8 }
+                            if way5 != 0u8 { break }
+                            x5 = x5.wrapping_add(1u32)
+                        }
+                    }
+                }
+            }
+        }
+    }
+    let v10 = way1 == 1u8
+    let v11 = way3 == 1u8
+    let v12 = way4 == 1u8
+    let v13 = way5 == 1u8
+    let v14 = way2 == 1u8
+    let v15 = if (was_selected_entry_widget < 0i32) { (if v10 { 0xffffffffu32 } else { x1 }) } else { (if v1 { (if v2 { (if v11 { 0xffffffffu32 } else { x3 }) } else { (if v3 { (if v12 { 0xffffffffu32 } else { x4 }) } else { (if v4 { was_selected_entry_widget.to_u32() } else { (if v13 { 0xffffffffu32 } else { x5 }) }) }) }) } else { (if v14 { 0xffffffffu32 } else { x2 }) }) }
+    if was_selected_entry_widget < 0i32 {
+        if v10 {
+            this.selected_entry_widget = (-1i32)
+        } else {
+            this.selected_entry_widget = x1.to_i32()
+        }
+    } else {
+        if v1 {
+            if v2 {
+                if v11 {
+                    this.selected_entry_widget = (-1i32)
+                } else {
+                    this.selected_entry_widget = x3.to_i32()
+                }
+            } else {
+                if v3 {
+                    if v12 {
+                        this.selected_entry_widget = (-1i32)
+                    } else {
+                        this.selected_entry_widget = x4.to_i32()
+                    }
+                } else {
+                    if !v4 {
+                        if v13 {
+                            this.selected_entry_widget = (-1i32)
+                        } else {
+                            this.selected_entry_widget = x5.to_i32()
+                        }
+                    }
+                }
+            }
+        } else {
+            if v14 {
+                this.selected_entry_widget = (-1i32)
+            } else {
+                this.selected_entry_widget = x2.to_i32()
+            }
+        }
+    }
+    (if (if (was_selected_entry_widget < 0i32) { (v10 || ((x1 & 0x80000000u32) != 0u32)) } else { (if v1 { (if v2 { (v11 || ((x3 & 0x80000000u32) != 0u32)) } else { (if v3 { (v12 || ((x4 & 0x80000000u32) != 0u32)) } else { (if v4 { (was_selected_entry_widget < 0i32) } else { (v13 || ((x5 & 0x80000000u32) != 0u32)) }) }) }) } else { (v14 || ((x2 & 0x80000000u32) != 0u32)) }) }) { 0u64 } else { (this_entry_widgets_each_at.get_cloned((if (was_selected_entry_widget < 0i32) { (if v10 { (-1i32) } else { x1.to_i32() }) } else { (if v1 { (if v2 { (if v11 { (-1i32) } else { x3.to_i32() }) } else { (if v3 { (if v12 { (-1i32) } else { x4.to_i32() }) } else { (if v4 { was_selected_entry_widget } else { (if v13 { (-1i32) } else { x5.to_i32() }) }) }) }) } else { (if v14 { (-1i32) } else { x2.to_i32() }) }) }).to_i64().to_u64()) ?? UDataListEntryWidget {}).my_data_list_button })
+}
+
+/// @derived ShooterGame.exe UDataListPanel::GetSelectedEntryWidget
+pub fn UDataListPanel.get_selected_entry_widget(mut this: UDataListPanel, this_entry_widgets_each_at: Vec<UDataListEntryWidget>, this_entry_widgets_each_at_my_data_list_button_at: Vec<UDataListEntryButton>, mut heard: Heard) -> u64 {
+    let was_selected_entry_widget = this.selected_entry_widget
+    let x1: u32 = 0
+    let way1: u8 = 0
+    let x2: u32 = 0
+    let way2: u8 = 0
+    let x3: u32 = 0
+    let way3: u8 = 0
+    let x4: u32 = 0
+    let way4: u8 = 0
+    let x5: u32 = 0
+    let way5: u8 = 0
+    let v1 = was_selected_entry_widget < this.entry_widgets_count
+    let v2 = (this.entry_widgets.get_cloned(was_selected_entry_widget.to_i64().to_u64()) ?? 0u64) == 0u64
+    let v3 = (this_entry_widgets_each_at.get_cloned(was_selected_entry_widget.to_i64().to_u64()) ?? UDataListEntryWidget {}).my_data_list_button == 0u64
+    let v4 = (this_entry_widgets_each_at_my_data_list_button_at.get_cloned(was_selected_entry_widget.to_i64().to_u64()) ?? UDataListEntryButton {}).b_selected
+    heard.call(">UDataListPanel::GetSelectedIndex(${heard.thing(ark_place(1, 0))})")
+    if was_selected_entry_widget < 0i32 {
+        x1 = 0u32
+        loop {
+            let v5 = x1.to_i32() < this.entry_widgets_count
+            way1 = if !v5 { 1u8 } else if v5 && (((this.entry_widgets.get_cloned(x1.to_i32().to_i64().to_u64()) ?? 0u64) != 0u64) && (((this_entry_widgets_each_at.get_cloned(x1.to_i32().to_i64().to_u64()) ?? UDataListEntryWidget {}).my_data_list_button != 0u64) && (this_entry_widgets_each_at_my_data_list_button_at.get_cloned(x1.to_i32().to_i64().to_u64()) ?? UDataListEntryButton {}).b_selected)) { 2u8 } else { 0u8 }
+            if way1 != 0u8 { break }
+            x1 = x1.wrapping_add(1u32)
+        }
+    } else {
+        if !v1 {
+            x2 = 0u32
+            loop {
+                let v6 = x2.to_i32() < this.entry_widgets_count
+                way2 = if !v6 { 1u8 } else if v6 && (((this.entry_widgets.get_cloned(x2.to_i32().to_i64().to_u64()) ?? 0u64) != 0u64) && (((this_entry_widgets_each_at.get_cloned(x2.to_i32().to_i64().to_u64()) ?? UDataListEntryWidget {}).my_data_list_button != 0u64) && (this_entry_widgets_each_at_my_data_list_button_at.get_cloned(x2.to_i32().to_i64().to_u64()) ?? UDataListEntryButton {}).b_selected)) { 2u8 } else { 0u8 }
+                if way2 != 0u8 { break }
+                x2 = x2.wrapping_add(1u32)
+            }
+        } else {
+            if v2 {
+                x3 = 0u32
+                loop {
+                    let v7 = x3.to_i32() < this.entry_widgets_count
+                    way3 = if !v7 { 1u8 } else if v7 && (((this.entry_widgets.get_cloned(x3.to_i32().to_i64().to_u64()) ?? 0u64) != 0u64) && (((this_entry_widgets_each_at.get_cloned(x3.to_i32().to_i64().to_u64()) ?? UDataListEntryWidget {}).my_data_list_button != 0u64) && (this_entry_widgets_each_at_my_data_list_button_at.get_cloned(x3.to_i32().to_i64().to_u64()) ?? UDataListEntryButton {}).b_selected)) { 2u8 } else { 0u8 }
+                    if way3 != 0u8 { break }
+                    x3 = x3.wrapping_add(1u32)
+                }
+            } else {
+                if v3 {
+                    x4 = 0u32
+                    loop {
+                        let v8 = x4.to_i32() < this.entry_widgets_count
+                        way4 = if !v8 { 1u8 } else if v8 && (((this.entry_widgets.get_cloned(x4.to_i32().to_i64().to_u64()) ?? 0u64) != 0u64) && (((this_entry_widgets_each_at.get_cloned(x4.to_i32().to_i64().to_u64()) ?? UDataListEntryWidget {}).my_data_list_button != 0u64) && (this_entry_widgets_each_at_my_data_list_button_at.get_cloned(x4.to_i32().to_i64().to_u64()) ?? UDataListEntryButton {}).b_selected)) { 2u8 } else { 0u8 }
+                        if way4 != 0u8 { break }
+                        x4 = x4.wrapping_add(1u32)
+                    }
+                } else {
+                    if !v4 {
+                        x5 = 0u32
+                        loop {
+                            let v9 = x5.to_i32() < this.entry_widgets_count
+                            way5 = if !v9 { 1u8 } else if v9 && (((this.entry_widgets.get_cloned(x5.to_i32().to_i64().to_u64()) ?? 0u64) != 0u64) && (((this_entry_widgets_each_at.get_cloned(x5.to_i32().to_i64().to_u64()) ?? UDataListEntryWidget {}).my_data_list_button != 0u64) && (this_entry_widgets_each_at_my_data_list_button_at.get_cloned(x5.to_i32().to_i64().to_u64()) ?? UDataListEntryButton {}).b_selected)) { 2u8 } else { 0u8 }
+                            if way5 != 0u8 { break }
+                            x5 = x5.wrapping_add(1u32)
+                        }
+                    }
+                }
+            }
+        }
+    }
+    let v10 = way1 == 1u8
+    let v11 = way3 == 1u8
+    let v12 = way4 == 1u8
+    let v13 = way5 == 1u8
+    let v14 = way2 == 1u8
+    let v15 = if (was_selected_entry_widget < 0i32) { (if v10 { 0xffffffffu32 } else { x1 }) } else { (if v1 { (if v2 { (if v11 { 0xffffffffu32 } else { x3 }) } else { (if v3 { (if v12 { 0xffffffffu32 } else { x4 }) } else { (if v4 { was_selected_entry_widget.to_u32() } else { (if v13 { 0xffffffffu32 } else { x5 }) }) }) }) } else { (if v14 { 0xffffffffu32 } else { x2 }) }) }
+    if was_selected_entry_widget < 0i32 {
+        if v10 {
+            this.selected_entry_widget = (-1i32)
+        } else {
+            this.selected_entry_widget = x1.to_i32()
+        }
+    } else {
+        if v1 {
+            if v2 {
+                if v11 {
+                    this.selected_entry_widget = (-1i32)
+                } else {
+                    this.selected_entry_widget = x3.to_i32()
+                }
+            } else {
+                if v3 {
+                    if v12 {
+                        this.selected_entry_widget = (-1i32)
+                    } else {
+                        this.selected_entry_widget = x4.to_i32()
+                    }
+                } else {
+                    if !v4 {
+                        if v13 {
+                            this.selected_entry_widget = (-1i32)
+                        } else {
+                            this.selected_entry_widget = x5.to_i32()
+                        }
+                    }
+                }
+            }
+        } else {
+            if v14 {
+                this.selected_entry_widget = (-1i32)
+            } else {
+                this.selected_entry_widget = x2.to_i32()
+            }
+        }
+    }
+    (if (if (was_selected_entry_widget < 0i32) { (v10 || ((x1 & 0x80000000u32) != 0u32)) } else { (if v1 { (if v2 { (v11 || ((x3 & 0x80000000u32) != 0u32)) } else { (if v3 { (v12 || ((x4 & 0x80000000u32) != 0u32)) } else { (if v4 { (was_selected_entry_widget < 0i32) } else { (v13 || ((x5 & 0x80000000u32) != 0u32)) }) }) }) } else { (v14 || ((x2 & 0x80000000u32) != 0u32)) }) }) { 0u64 } else { (this.entry_widgets.get_cloned((if (was_selected_entry_widget < 0i32) { (if v10 { (-1i32) } else { x1.to_i32() }) } else { (if v1 { (if v2 { (if v11 { (-1i32) } else { x3.to_i32() }) } else { (if v3 { (if v12 { (-1i32) } else { x4.to_i32() }) } else { (if v4 { was_selected_entry_widget } else { (if v13 { (-1i32) } else { x5.to_i32() }) }) }) }) } else { (if v14 { (-1i32) } else { x2.to_i32() }) }) }).to_i64().to_u64()) ?? 0u64) })
+}
+
+/// @derived ShooterGame.exe UDataListPanel::GetSelectedIndex
+pub fn UDataListPanel.get_selected_index(mut this: UDataListPanel, this_entry_widgets_each_at: Vec<UDataListEntryWidget>, this_entry_widgets_each_at_my_data_list_button_at: Vec<UDataListEntryButton>, mut heard: Heard) -> i32 {
+    let was_selected_entry_widget = this.selected_entry_widget
+    let x1: u32 = 0
+    let way1: u8 = 0
+    let x2: u32 = 0
+    let way2: u8 = 0
+    let x3: u32 = 0
+    let way3: u8 = 0
+    let x4: u32 = 0
+    let way4: u8 = 0
+    let x5: u32 = 0
+    let way5: u8 = 0
+    let v1 = was_selected_entry_widget < this.entry_widgets_count
+    let v2 = (this.entry_widgets.get_cloned(was_selected_entry_widget.to_i64().to_u64()) ?? 0u64) == 0u64
+    let v3 = (this_entry_widgets_each_at.get_cloned(was_selected_entry_widget.to_i64().to_u64()) ?? UDataListEntryWidget {}).my_data_list_button == 0u64
+    let v4 = (this_entry_widgets_each_at_my_data_list_button_at.get_cloned(was_selected_entry_widget.to_i64().to_u64()) ?? UDataListEntryButton {}).b_selected
+    if was_selected_entry_widget < 0i32 {
+        x1 = 0u32
+        loop {
+            let v5 = x1.to_i32() < this.entry_widgets_count
+            way1 = if !v5 { 1u8 } else if v5 && (((this.entry_widgets.get_cloned(x1.to_i32().to_i64().to_u64()) ?? 0u64) != 0u64) && (((this_entry_widgets_each_at.get_cloned(x1.to_i32().to_i64().to_u64()) ?? UDataListEntryWidget {}).my_data_list_button != 0u64) && (this_entry_widgets_each_at_my_data_list_button_at.get_cloned(x1.to_i32().to_i64().to_u64()) ?? UDataListEntryButton {}).b_selected)) { 2u8 } else { 0u8 }
+            if way1 != 0u8 { break }
+            x1 = x1.wrapping_add(1u32)
+        }
+    } else {
+        if !v1 {
+            x2 = 0u32
+            loop {
+                let v6 = x2.to_i32() < this.entry_widgets_count
+                way2 = if !v6 { 1u8 } else if v6 && (((this.entry_widgets.get_cloned(x2.to_i32().to_i64().to_u64()) ?? 0u64) != 0u64) && (((this_entry_widgets_each_at.get_cloned(x2.to_i32().to_i64().to_u64()) ?? UDataListEntryWidget {}).my_data_list_button != 0u64) && (this_entry_widgets_each_at_my_data_list_button_at.get_cloned(x2.to_i32().to_i64().to_u64()) ?? UDataListEntryButton {}).b_selected)) { 2u8 } else { 0u8 }
+                if way2 != 0u8 { break }
+                x2 = x2.wrapping_add(1u32)
+            }
+        } else {
+            if v2 {
+                x3 = 0u32
+                loop {
+                    let v7 = x3.to_i32() < this.entry_widgets_count
+                    way3 = if !v7 { 1u8 } else if v7 && (((this.entry_widgets.get_cloned(x3.to_i32().to_i64().to_u64()) ?? 0u64) != 0u64) && (((this_entry_widgets_each_at.get_cloned(x3.to_i32().to_i64().to_u64()) ?? UDataListEntryWidget {}).my_data_list_button != 0u64) && (this_entry_widgets_each_at_my_data_list_button_at.get_cloned(x3.to_i32().to_i64().to_u64()) ?? UDataListEntryButton {}).b_selected)) { 2u8 } else { 0u8 }
+                    if way3 != 0u8 { break }
+                    x3 = x3.wrapping_add(1u32)
+                }
+            } else {
+                if v3 {
+                    x4 = 0u32
+                    loop {
+                        let v8 = x4.to_i32() < this.entry_widgets_count
+                        way4 = if !v8 { 1u8 } else if v8 && (((this.entry_widgets.get_cloned(x4.to_i32().to_i64().to_u64()) ?? 0u64) != 0u64) && (((this_entry_widgets_each_at.get_cloned(x4.to_i32().to_i64().to_u64()) ?? UDataListEntryWidget {}).my_data_list_button != 0u64) && (this_entry_widgets_each_at_my_data_list_button_at.get_cloned(x4.to_i32().to_i64().to_u64()) ?? UDataListEntryButton {}).b_selected)) { 2u8 } else { 0u8 }
+                        if way4 != 0u8 { break }
+                        x4 = x4.wrapping_add(1u32)
+                    }
+                } else {
+                    if !v4 {
+                        x5 = 0u32
+                        loop {
+                            let v9 = x5.to_i32() < this.entry_widgets_count
+                            way5 = if !v9 { 1u8 } else if v9 && (((this.entry_widgets.get_cloned(x5.to_i32().to_i64().to_u64()) ?? 0u64) != 0u64) && (((this_entry_widgets_each_at.get_cloned(x5.to_i32().to_i64().to_u64()) ?? UDataListEntryWidget {}).my_data_list_button != 0u64) && (this_entry_widgets_each_at_my_data_list_button_at.get_cloned(x5.to_i32().to_i64().to_u64()) ?? UDataListEntryButton {}).b_selected)) { 2u8 } else { 0u8 }
+                            if way5 != 0u8 { break }
+                            x5 = x5.wrapping_add(1u32)
+                        }
+                    }
+                }
+            }
+        }
+    }
+    let v10 = if (was_selected_entry_widget < 0i32) { (if (way1 == 1u8) { 0xffffffffu32 } else { x1 }) } else { (if v1 { (if v2 { (if (way3 == 1u8) { 0xffffffffu32 } else { x3 }) } else { (if v3 { (if (way4 == 1u8) { 0xffffffffu32 } else { x4 }) } else { (if v4 { was_selected_entry_widget.to_u32() } else { (if (way5 == 1u8) { 0xffffffffu32 } else { x5 }) }) }) }) } else { (if (way2 == 1u8) { 0xffffffffu32 } else { x2 }) }) }
+    if was_selected_entry_widget < 0i32 {
+        if way1 == 1u8 {
+            this.selected_entry_widget = (-1i32)
+        } else {
+            this.selected_entry_widget = x1.to_i32()
+        }
+    } else {
+        if v1 {
+            if v2 {
+                if way3 == 1u8 {
+                    this.selected_entry_widget = (-1i32)
+                } else {
+                    this.selected_entry_widget = x3.to_i32()
+                }
+            } else {
+                if v3 {
+                    if way4 == 1u8 {
+                        this.selected_entry_widget = (-1i32)
+                    } else {
+                        this.selected_entry_widget = x4.to_i32()
+                    }
+                } else {
+                    if !v4 {
+                        if way5 == 1u8 {
+                            this.selected_entry_widget = (-1i32)
+                        } else {
+                            this.selected_entry_widget = x5.to_i32()
+                        }
+                    }
+                }
+            }
+        } else {
+            if way2 == 1u8 {
+                this.selected_entry_widget = (-1i32)
+            } else {
+                this.selected_entry_widget = x2.to_i32()
+            }
+        }
+    }
+    (if (was_selected_entry_widget < 0i32) { (if (way1 == 1u8) { (-1i32) } else { x1.to_i32() }) } else { (if v1 { (if v2 { (if (way3 == 1u8) { (-1i32) } else { x3.to_i32() }) } else { (if v3 { (if (way4 == 1u8) { (-1i32) } else { x4.to_i32() }) } else { (if v4 { was_selected_entry_widget } else { (if (way5 == 1u8) { (-1i32) } else { x5.to_i32() }) }) }) }) } else { (if (way2 == 1u8) { (-1i32) } else { x2.to_i32() }) }) })
+}
+
+/// @derived ShooterGame.exe UDataListPanel::GetWidgetForObject
+pub fn UDataListPanel.get_widget_for_object(this: UDataListPanel, arg0: u64, every_fu_object_item: Map<u64, FUObjectItem>, every_u_object: Map<u64, UObject>, program: ArkProgram, this_entry_widgets_each_at: Vec<UDataListEntryWidget>, this_entry_widgets_each_at_my_data_list_button_at: Vec<UDataListEntryButton>, this_entry_widgets_each_at_my_data_list_button_at_my_data_list_entry_widget_at: Vec<UDataListEntryWidget>, mut heard: Heard) -> u64 {
+    let x1: u32 = 0
+    let way1: u8 = 0
+    x1 = 0u32
+    loop {
+        let v1 = this.entry_widgets.get_cloned(x1.to_i32().to_i64().to_u64()) ?? 0u64
+        let v2 = x1.to_i32() < this.entry_widgets_count
+        let v3 = v1 == 0u64
+        let v4 = (this_entry_widgets_each_at.get_cloned(x1.to_i32().to_i64().to_u64()) ?? UDataListEntryWidget {}).my_data_list_button
+        let v5 = v4 == 0u64
+        let v6 = (this_entry_widgets_each_at_my_data_list_button_at.get_cloned(x1.to_i32().to_i64().to_u64()) ?? UDataListEntryButton {}).my_data_list_entry_widget
+        let v7 = v6 == 0u64
+        let v8 = (this_entry_widgets_each_at_my_data_list_button_at_my_data_list_entry_widget_at.get_cloned(x1.to_i32().to_i64().to_u64()) ?? UDataListEntryWidget {}).my_data_list_entry_object_object_serial_number.to_u32()
+        let v9 = (this_entry_widgets_each_at_my_data_list_button_at_my_data_list_entry_widget_at.get_cloned(x1.to_i32().to_i64().to_u64()) ?? UDataListEntryWidget {}).my_data_list_entry_object_object_index.to_u32()
+        let v10 = (this_entry_widgets_each_at_my_data_list_button_at_my_data_list_entry_widget_at.get_cloned(x1.to_i32().to_i64().to_u64()) ?? UDataListEntryWidget {}).my_data_list_entry_object_object_index < program.gu_object_array_obj_objects_num_elements
+        let v11 = v9.wrapping_add((if ((v9 & 0x80000000u32) != 0u32) { -1i16 } else { 0i16 }).to_u16().to_u32())
+        let v12 = program.gu_object_array_obj_objects_objects.get_cloned((v11 >> 16u32).to_u16().to_i16().to_i64().to_u64()) ?? 0u64
+        let v13 = v12.wrapping_add(((v11 & 0xffffu32).to_i32().wrapping_sub((if ((v9 & 0x80000000u32) != 0u32) { -1i16 } else { 0i16 }).to_u16().to_u32().to_i32()).to_i64().to_u64() << 4u64))
+        let v14 = (every_fu_object_item.lookup(v13) ?? FUObjectItem {}).object
+        let v15 = (program.gu_object_array_obj_objects_objects.get_cloned(((v11 >> 16u32).to_u16().to_u32() | ((if ((v11 & 0x80000000u32) != 0u32) { -1i8 } else { 0i8 }).to_u8().to_u32() << 16u32) | ((if ((v11 & 0x80000000u32) != 0u32) { -1i8 } else { 0i8 }).to_u8().to_u32() << 24u32)).to_i32().to_i64().to_u64()) ?? 0u64).wrapping_add(((v11 & 0xffffu32).to_i32().wrapping_sub((if ((v9 & 0x80000000u32) != 0u32) { -1i16 } else { 0i16 }).to_u16().to_u32().to_i32()).to_i64().to_u64() << 4u64))
+        let v16 = if v10 { v15 } else { 0u64 }
+        let v17 = (every_fu_object_item.lookup(v15) ?? FUObjectItem {}).object
+        let v18 = v17 == 0u64
+        let v19 = (v4 != 0u64) && ((if v7 { 0u64 } else { (if (((v8 == 0u32) || (((v9 & 0x80000000u32) != 0u32) || (!v10 || (((every_fu_object_item.lookup(v13) ?? FUObjectItem {}).serial_number.to_u32() != v8) || (((v11 & 0xffffu32).to_i32().wrapping_sub((if ((v9 & 0x80000000u32) != 0u32) { -1i16 } else { 0i16 }).to_u16().to_u32().to_i32()).to_i64().to_u64() << 4u64).wrapping_add(v12) == 0u64))))) || ((v14 != 0u64) && (((every_u_object.lookup(v14) ?? UObject {}).object_flags & 0x100u32) != 0u32))) { 0u64 } else { (if ((if (!v10 || (v15 == 0u64)) { v16 } else { (if v18 { v16 } else { (if (v18 || !(((every_u_object.lookup(v17) ?? UObject {}).object_flags & 0x4000u32) != 0u32)) { v16 } else { 0u64 }) }) }) == 0u64) { 0u64 } else { v17 }) }) }) == arg0)
+        let v20 = v2 && ((v1 != 0u64) && v19)
+        let v21 = v6.wrapping_add(720u64)
+        if v2 {
+            if v20 {
+                heard.call(">UDataListEntryButton::GetEntryObject(${heard.thing(v4)})")
+                if v6 != 0u64 {
+                    heard.call(">FWeakObjectPtr::IsValid(${heard.thing(v21)},${(if true { "T" } else { "F" })},${(if false { "T" } else { "F" })})")
+                }
+            } else {
+                if v1 != 0u64 {
+                    if v4 != 0u64 {
+                        heard.call(">UDataListEntryButton::GetEntryObject(${heard.thing(v4)})")
+                        if v6 != 0u64 {
+                            heard.call(">FWeakObjectPtr::IsValid(${heard.thing(v21)},${(if true { "T" } else { "F" })},${(if false { "T" } else { "F" })})")
+                        }
+                    }
+                }
+            }
+        }
+        way1 = if !v2 { 1u8 } else if v20 { 2u8 } else { 0u8 }
+        if way1 != 0u8 { break }
+        x1 = x1.wrapping_add(1u32)
+    }
+    let v22 = this.entry_widgets.get_cloned(x1.to_i32().to_i64().to_u64()) ?? 0u64
+    (if (way1 == 1u8) { 0u64 } else { v22 })
 }
 
 /// @derived ShooterGame.exe UDinoListButtonWidget::GetButton
@@ -1472,13 +2065,13 @@ pub fn UPrimalUI.get_player_state(this: UPrimalUI, every_a_player_controller: Ma
         if v23 != 0u64 {
             heard.call(">AShooterPlayerState::StaticClass()")
             heard.call(">AShooterPlayerState::GetPrivateStaticClass(${heard.thing(ark_place(3, 0))})")
-            heard.call(">UObjectBaseUtility::IsA(${heard.thing(v23)},${heard.thing(ark_place(5, 47))})")
+            heard.call(">UObjectBaseUtility::IsA(${heard.thing(v23)},${heard.thing(ark_place(5, 50))})")
             if v25 != 0u64 {
                 x2 = v25
                 loop {
-                    let v31 = x2 == ark_place(5, 47)
+                    let v31 = x2 == ark_place(5, 50)
                     let v32 = (every_u_class.lookup(x2) ?? UClass {}).super_struct
-                    way2 = if v31 { 1u8 } else if (x2 != ark_place(5, 47)) && (v32 == 0u64) { 2u8 } else { 0u8 }
+                    way2 = if v31 { 1u8 } else if (x2 != ark_place(5, 50)) && (v32 == 0u64) { 2u8 } else { 0u8 }
                     if way2 != 0u8 { break }
                     x2 = v32
                 }
@@ -1676,9 +2269,9 @@ pub fn UPrimalUI.should_highlight_parent_panel(this: UPrimalUI, arg0: u64, every
                 if (v2 != 0u64) && ((v3 != 0u64) && ((v7 != 0u64) && (way1 == 1u8))) {
                     x2 = v7
                     loop {
-                        let v9 = x2 == ark_place(5, 48)
+                        let v9 = x2 == ark_place(5, 51)
                         let v10 = (every_u_class.lookup(x2) ?? UClass {}).super_struct
-                        way1 = if v9 { 1u8 } else if (x2 != ark_place(5, 48)) && (v10 == 0u64) { 2u8 } else { 0u8 }
+                        way1 = if v9 { 1u8 } else if (x2 != ark_place(5, 51)) && (v10 == 0u64) { 2u8 } else { 0u8 }
                         if way1 != 0u8 { break }
                         x2 = v10
                     }
@@ -1686,9 +2279,9 @@ pub fn UPrimalUI.should_highlight_parent_panel(this: UPrimalUI, arg0: u64, every
                     if v7 != 0u64 {
                         x2 = v7
                         loop {
-                            let v11 = x2 == ark_place(5, 48)
+                            let v11 = x2 == ark_place(5, 51)
                             let v12 = (every_u_class.lookup(x2) ?? UClass {}).super_struct
-                            way1 = if v11 { 1u8 } else if (x2 != ark_place(5, 48)) && (v12 == 0u64) { 2u8 } else { 0u8 }
+                            way1 = if v11 { 1u8 } else if (x2 != ark_place(5, 51)) && (v12 == 0u64) { 2u8 } else { 0u8 }
                             if way1 != 0u8 { break }
                             x2 = v12
                         }
@@ -1918,6 +2511,53 @@ pub fn UPrimalUI.wants_visible(this: UPrimalUI, every_a_player_controller: Map<u
     !(v28 || (((every_a_shooter_player_controller.lookup(v19) ?? AShooterPlayerController {}).controlling_dir_track_inst != 0u64) || (every_a_shooter_player_controller.lookup(v19) ?? AShooterPlayerController {}).b_force_hide_gameplay_ui))
 }
 
+/// @derived ShooterGame.exe UScriptStruct::TCppStructOps<FKeyBindingItem>::Construct
+pub fn UScriptStruct_TCppStructOps_FKeyBindingItem.construct(this: UScriptStruct_TCppStructOps_FKeyBindingItem, arg0: u64, mut arg0_at: FKeyBindingItem, mut heard: Heard) {
+    let v1 = arg0 == 0u64
+    heard.call(">one of several functions with the same code()")
+    if arg0 != 0u64 {
+        heard.call(">folded%5bFGuid::FGuid/+23%5d(${heard.thing(arg0.wrapping_add(16u64))})")
+    }
+    if arg0 != 0u64 {
+        arg0_at.widget_name = 0u64
+        arg0_at.action_name_data = 0u64
+        arg0_at.action_name_count = 0i32
+        arg0_at.action_name_room = 0i32
+    }
+}
+
+/// @derived ShooterGame.exe UScriptStruct::TCppStructOps<FLeaderboardColumnDefinition>::Construct
+pub fn UScriptStruct_TCppStructOps_FLeaderboardColumnDefinition.construct(this: UScriptStruct_TCppStructOps_FLeaderboardColumnDefinition, arg0: u64, mut arg0_at: FLeaderboardColumnDefinition, mut heard: Heard) {
+    let was_font_enable_outline_and_glow_in_shader = arg0_at.font_enable_outline_and_glow_in_shader
+    let v1 = arg0 == 0u64
+    heard.call(">one of several functions with the same code()")
+    if arg0 != 0u64 {
+        heard.call(">FLeaderboardColumnDefinition::FLeaderboardColumnDefinition(${heard.thing(arg0)})")
+    }
+    arg0_at.font_enable_outline_and_glow_in_shader = ((arg0 != 0u64) || was_font_enable_outline_and_glow_in_shader)
+    if arg0 != 0u64 {
+        arg0_at.column_padding_left = 0.0f32
+        arg0_at.column_padding_top = 0.0f32
+        arg0_at.column_padding_right = 0.0f32
+        arg0_at.column_padding_bottom = 0.0f32
+        arg0_at.font_font_object = 0u64
+        arg0_at.font_font_draw_scalar = 1.0f32
+        arg0_at.font_font_name = 0u64
+        arg0_at.font_size = 0i32
+        arg0_at.font_hinting = 0u8
+    }
+}
+
+/// @derived ShooterGame.exe UScriptStruct::TCppStructOps<FPrimalFolderIcons>::Construct
+pub fn UScriptStruct_TCppStructOps_FPrimalFolderIcons.construct(this: UScriptStruct_TCppStructOps_FPrimalFolderIcons, arg0: u64, mut heard: Heard) {
+    heard.call(">one of several functions with the same code()")
+}
+
+/// @derived ShooterGame.exe UScrollBox::GetVisibleChildrenOffset
+pub fn UScrollBox.get_visible_children_offset(this: UScrollBox, this_my_scroll_box_object_scroll_panel_object: SScrollPanel) -> i32 {
+    (if (this.my_scroll_box_object == 0u64) { 0i32 } else { this_my_scroll_box_object_scroll_panel_object.visible_children_offset })
+}
+
 /// @derived ShooterGame.exe UShooterGameUserSettings::BPGetScreenResolution
 pub fn UShooterGameUserSettings.bp_get_screen_resolution(this: UShooterGameUserSettings, mut heard: Heard) -> FIntPoint {
     heard.call(">UGameUserSettings::GetScreenResolution(${heard.thing(ark_place(1, 0))},${heard.thing(ark_place(2, 0))})")
@@ -1949,7 +2589,7 @@ pub fn USizeBox.get_max_desired_height(this: USizeBox, arg0: u64, mut arg0_at: f
 
 /// @derived ShooterGame.exe USizeBox::GetSlotClass
 pub fn USizeBox.get_slot_class(this: USizeBox) -> u64 {
-    ark_place(5, 49)
+    ark_place(5, 52)
 }
 
 /// @derived ShooterGame.exe UStatWidget::GetUpgradeButton
@@ -2244,9 +2884,9 @@ pub fn UUI_DyeItem.is_target_strcture(this: UUI_DyeItem, every_a_actor: Map<u64,
         if v8 != 0u64 {
             x1 = v8
             loop {
-                let v10 = x1 == ark_place(5, 34)
+                let v10 = x1 == ark_place(5, 36)
                 let v11 = (every_u_class.lookup(x1) ?? UClass {}).super_struct
-                way1 = if v10 { 1u8 } else if (x1 != ark_place(5, 34)) && (v11 == 0u64) { 2u8 } else { 0u8 }
+                way1 = if v10 { 1u8 } else if (x1 != ark_place(5, 36)) && (v11 == 0u64) { 2u8 } else { 0u8 }
                 if way1 != 0u8 { break }
                 x1 = v11
             }
@@ -3340,9 +3980,9 @@ pub fn UUI_ListSessions.get_current_dlc_search_type(this: UUI_ListSessions, this
             if this_map_combo_box.options_count.to_i64().to_u64() != 0u64 {
                 round1 = 0u64
                 loop {
-                    let v4 = (this_map_combo_box.options.get_cloned(round1) ?? TSharedPtr_FString_0 {}).object == this_map_combo_box.current_option_ptr_object
+                    let v4 = (this_map_combo_box.options_.get_cloned(round1) ?? TSharedPtr_FString_0 {}).object == this_map_combo_box.current_option_ptr_object
                     let v5 = round1.wrapping_add(1u64)
-                    way1 = if v4 { 1u8 } else if ((this_map_combo_box.options.get_cloned(round1) ?? TSharedPtr_FString_0 {}).object != this_map_combo_box.current_option_ptr_object) && (v5 == this_map_combo_box.options_count.to_i64().to_u64()) { 2u8 } else { 0u8 }
+                    way1 = if v4 { 1u8 } else if ((this_map_combo_box.options_.get_cloned(round1) ?? TSharedPtr_FString_0 {}).object != this_map_combo_box.current_option_ptr_object) && (v5 == this_map_combo_box.options_count.to_i64().to_u64()) { 2u8 } else { 0u8 }
                     if way1 != 0u8 { break }
                     round1 = v5
                 }
@@ -3357,9 +3997,9 @@ pub fn UUI_ListSessions.get_current_dlc_search_type(this: UUI_ListSessions, this
                 if this_map_combo_box.options_count.to_i64().to_u64() != 0u64 {
                     round2 = 0u64
                     loop {
-                        let v9 = (this_map_combo_box.options.get_cloned(round2) ?? TSharedPtr_FString_0 {}).object == this_map_combo_box.current_option_ptr_object
+                        let v9 = (this_map_combo_box.options_.get_cloned(round2) ?? TSharedPtr_FString_0 {}).object == this_map_combo_box.current_option_ptr_object
                         let v10 = round2.wrapping_add(1u64)
-                        way2 = if v9 { 1u8 } else if ((this_map_combo_box.options.get_cloned(round2) ?? TSharedPtr_FString_0 {}).object != this_map_combo_box.current_option_ptr_object) && (v10 == this_map_combo_box.options_count.to_i64().to_u64()) { 2u8 } else { 0u8 }
+                        way2 = if v9 { 1u8 } else if ((this_map_combo_box.options_.get_cloned(round2) ?? TSharedPtr_FString_0 {}).object != this_map_combo_box.current_option_ptr_object) && (v10 == this_map_combo_box.options_count.to_i64().to_u64()) { 2u8 } else { 0u8 }
                         if way2 != 0u8 { break }
                         round2 = v10
                     }
@@ -3388,9 +4028,9 @@ pub fn UUI_ListSessions.get_selected_game_mode_type(this: UUI_ListSessions, this
             if this_game_mode_combo_box.options_count.to_i64().to_u64() != 0u64 {
                 round1 = 0u64
                 loop {
-                    let v4 = (this_game_mode_combo_box.options_.get_cloned(round1) ?? TSharedPtr_FString_0 {}).object == this_game_mode_combo_box.current_option_ptr_object
+                    let v4 = (this_game_mode_combo_box.options__.get_cloned(round1) ?? TSharedPtr_FString_0 {}).object == this_game_mode_combo_box.current_option_ptr_object
                     let v5 = round1.wrapping_add(1u64)
-                    way1 = if v4 { 1u8 } else if ((this_game_mode_combo_box.options_.get_cloned(round1) ?? TSharedPtr_FString_0 {}).object != this_game_mode_combo_box.current_option_ptr_object) && (v5 == this_game_mode_combo_box.options_count.to_i64().to_u64()) { 2u8 } else { 0u8 }
+                    way1 = if v4 { 1u8 } else if ((this_game_mode_combo_box.options__.get_cloned(round1) ?? TSharedPtr_FString_0 {}).object != this_game_mode_combo_box.current_option_ptr_object) && (v5 == this_game_mode_combo_box.options_count.to_i64().to_u64()) { 2u8 } else { 0u8 }
                     if way1 != 0u8 { break }
                     round1 = v5
                 }
@@ -3405,9 +4045,9 @@ pub fn UUI_ListSessions.get_selected_game_mode_type(this: UUI_ListSessions, this
                 if this_game_mode_combo_box.options_count.to_i64().to_u64() != 0u64 {
                     round2 = 0u64
                     loop {
-                        let v9 = (this_game_mode_combo_box.options_.get_cloned(round2) ?? TSharedPtr_FString_0 {}).object == this_game_mode_combo_box.current_option_ptr_object
+                        let v9 = (this_game_mode_combo_box.options__.get_cloned(round2) ?? TSharedPtr_FString_0 {}).object == this_game_mode_combo_box.current_option_ptr_object
                         let v10 = round2.wrapping_add(1u64)
-                        way2 = if v9 { 1u8 } else if ((this_game_mode_combo_box.options_.get_cloned(round2) ?? TSharedPtr_FString_0 {}).object != this_game_mode_combo_box.current_option_ptr_object) && (v10 == this_game_mode_combo_box.options_count.to_i64().to_u64()) { 2u8 } else { 0u8 }
+                        way2 = if v9 { 1u8 } else if ((this_game_mode_combo_box.options__.get_cloned(round2) ?? TSharedPtr_FString_0 {}).object != this_game_mode_combo_box.current_option_ptr_object) && (v10 == this_game_mode_combo_box.options_count.to_i64().to_u64()) { 2u8 } else { 0u8 }
                         if way2 != 0u8 { break }
                         round2 = v10
                     }
@@ -3436,9 +4076,9 @@ pub fn UUI_ListSessions.get_selected_map_type(this: UUI_ListSessions, this_map_c
             if this_map_combo_box.options_count.to_i64().to_u64() != 0u64 {
                 round1 = 0u64
                 loop {
-                    let v4 = (this_map_combo_box.options.get_cloned(round1) ?? TSharedPtr_FString_0 {}).object == this_map_combo_box.current_option_ptr_object
+                    let v4 = (this_map_combo_box.options_.get_cloned(round1) ?? TSharedPtr_FString_0 {}).object == this_map_combo_box.current_option_ptr_object
                     let v5 = round1.wrapping_add(1u64)
-                    way1 = if v4 { 1u8 } else if ((this_map_combo_box.options.get_cloned(round1) ?? TSharedPtr_FString_0 {}).object != this_map_combo_box.current_option_ptr_object) && (v5 == this_map_combo_box.options_count.to_i64().to_u64()) { 2u8 } else { 0u8 }
+                    way1 = if v4 { 1u8 } else if ((this_map_combo_box.options_.get_cloned(round1) ?? TSharedPtr_FString_0 {}).object != this_map_combo_box.current_option_ptr_object) && (v5 == this_map_combo_box.options_count.to_i64().to_u64()) { 2u8 } else { 0u8 }
                     if way1 != 0u8 { break }
                     round1 = v5
                 }
@@ -3453,9 +4093,9 @@ pub fn UUI_ListSessions.get_selected_map_type(this: UUI_ListSessions, this_map_c
                 if this_map_combo_box.options_count.to_i64().to_u64() != 0u64 {
                     round2 = 0u64
                     loop {
-                        let v9 = (this_map_combo_box.options.get_cloned(round2) ?? TSharedPtr_FString_0 {}).object == this_map_combo_box.current_option_ptr_object
+                        let v9 = (this_map_combo_box.options_.get_cloned(round2) ?? TSharedPtr_FString_0 {}).object == this_map_combo_box.current_option_ptr_object
                         let v10 = round2.wrapping_add(1u64)
-                        way2 = if v9 { 1u8 } else if ((this_map_combo_box.options.get_cloned(round2) ?? TSharedPtr_FString_0 {}).object != this_map_combo_box.current_option_ptr_object) && (v10 == this_map_combo_box.options_count.to_i64().to_u64()) { 2u8 } else { 0u8 }
+                        way2 = if v9 { 1u8 } else if ((this_map_combo_box.options_.get_cloned(round2) ?? TSharedPtr_FString_0 {}).object != this_map_combo_box.current_option_ptr_object) && (v10 == this_map_combo_box.options_count.to_i64().to_u64()) { 2u8 } else { 0u8 }
                         if way2 != 0u8 { break }
                         round2 = v10
                     }
@@ -3508,9 +4148,9 @@ pub fn UUI_ListSessions.get_selected_sort_type(this: UUI_ListSessions, this_sort
             if this_sort_combo_box.options_count.to_i64().to_u64() != 0u64 {
                 round1 = 0u64
                 loop {
-                    let v4 = (this_sort_combo_box.options__.get_cloned(round1) ?? TSharedPtr_FString_0 {}).object == this_sort_combo_box.current_option_ptr_object
+                    let v4 = (this_sort_combo_box.options___.get_cloned(round1) ?? TSharedPtr_FString_0 {}).object == this_sort_combo_box.current_option_ptr_object
                     let v5 = round1.wrapping_add(1u64)
-                    way1 = if v4 { 1u8 } else if ((this_sort_combo_box.options__.get_cloned(round1) ?? TSharedPtr_FString_0 {}).object != this_sort_combo_box.current_option_ptr_object) && (v5 == this_sort_combo_box.options_count.to_i64().to_u64()) { 2u8 } else { 0u8 }
+                    way1 = if v4 { 1u8 } else if ((this_sort_combo_box.options___.get_cloned(round1) ?? TSharedPtr_FString_0 {}).object != this_sort_combo_box.current_option_ptr_object) && (v5 == this_sort_combo_box.options_count.to_i64().to_u64()) { 2u8 } else { 0u8 }
                     if way1 != 0u8 { break }
                     round1 = v5
                 }
@@ -3527,9 +4167,9 @@ pub fn UUI_ListSessions.get_selected_sort_type(this: UUI_ListSessions, this_sort
                 if this_sort_combo_box.options_count.to_i64().to_u64() != 0u64 {
                     round2 = 0u64
                     loop {
-                        let v11 = (this_sort_combo_box.options__.get_cloned(round2) ?? TSharedPtr_FString_0 {}).object == this_sort_combo_box.current_option_ptr_object
+                        let v11 = (this_sort_combo_box.options___.get_cloned(round2) ?? TSharedPtr_FString_0 {}).object == this_sort_combo_box.current_option_ptr_object
                         let v12 = round2.wrapping_add(1u64)
-                        way2 = if v11 { 1u8 } else if ((this_sort_combo_box.options__.get_cloned(round2) ?? TSharedPtr_FString_0 {}).object != this_sort_combo_box.current_option_ptr_object) && (v12 == this_sort_combo_box.options_count.to_i64().to_u64()) { 2u8 } else { 0u8 }
+                        way2 = if v11 { 1u8 } else if ((this_sort_combo_box.options___.get_cloned(round2) ?? TSharedPtr_FString_0 {}).object != this_sort_combo_box.current_option_ptr_object) && (v12 == this_sort_combo_box.options_count.to_i64().to_u64()) { 2u8 } else { 0u8 }
                         if way2 != 0u8 { break }
                         round2 = v12
                     }
@@ -3659,13 +4299,13 @@ pub fn UUI_MissionList.get_mission_requirement_entry_by_tag(this: UUI_MissionLis
             if v1 != 0u64 {
                 heard.call(">UMissionRequirementEntryWidget::StaticClass()")
                 heard.call(">UMissionRequirementEntryWidget::GetPrivateStaticClass(${heard.thing(ark_place(3, 0))})")
-                heard.call(">UObjectBaseUtility::IsA(${heard.thing(v1)},${heard.thing(ark_place(5, 50))})")
+                heard.call(">UObjectBaseUtility::IsA(${heard.thing(v1)},${heard.thing(ark_place(5, 53))})")
                 if v3 != 0u64 {
                     x2 = v3
                     loop {
-                        let v7 = x2 == ark_place(5, 50)
+                        let v7 = x2 == ark_place(5, 53)
                         let v8 = (every_u_class.lookup(x2) ?? UClass {}).super_struct
-                        way1 = if v7 { 1u8 } else if (x2 != ark_place(5, 50)) && (v8 == 0u64) { 2u8 } else { 0u8 }
+                        way1 = if v7 { 1u8 } else if (x2 != ark_place(5, 53)) && (v8 == 0u64) { 2u8 } else { 0u8 }
                         if way1 != 0u8 { break }
                         x2 = v8
                     }
@@ -3798,7 +4438,7 @@ pub fn UUI_SurvivorProfile.get_selected_entry_widget(this: UUI_SurvivorProfile, 
         heard.call(">GetSelectedDossierWidget(${heard.thing(this.explorer_notes_single_panel)},${"${this.currently_shown_entry}"})")
         x1 = 0u32
         loop {
-            let v18 = this_explorer_notes_single_panel.entry_widgets.get_cloned(x1.to_i32().to_i64().to_u64()) ?? 0u64
+            let v18 = this_explorer_notes_single_panel.entry_widgets_.get_cloned(x1.to_i32().to_i64().to_u64()) ?? 0u64
             let v19 = v18 == 0u64
             let v20 = x1.to_i32() < this_explorer_notes_single_panel.entry_widgets_count
             let v21 = (this_explorer_notes_single_panel_entry_widgets_each_at.get_cloned(x1.to_i32().to_i64().to_u64()) ?? UDataListEntryWidget {}).my_data_list_entry_object_object_serial_number.to_u32()
@@ -3826,13 +4466,13 @@ pub fn UUI_SurvivorProfile.get_selected_entry_widget(this: UUI_SurvivorProfile, 
                     if !v34 {
                         heard.call(">UGenericDataListEntry::StaticClass()")
                         heard.call(">UGenericDataListEntry::GetPrivateStaticClass(${heard.thing(ark_place(3, 0))})")
-                        heard.call(">UObjectBaseUtility::IsA(${heard.thing(v38)},${heard.thing(ark_place(5, 51))})")
+                        heard.call(">UObjectBaseUtility::IsA(${heard.thing(v38)},${heard.thing(ark_place(5, 54))})")
                         if v35 != 0u64 {
                             x2 = v35
                             loop {
-                                let v39 = x2 == ark_place(5, 51)
+                                let v39 = x2 == ark_place(5, 54)
                                 let v40 = (every_u_class.lookup(x2) ?? UClass {}).super_struct
-                                way1 = if v39 { 1u8 } else if (x2 != ark_place(5, 51)) && (v40 == 0u64) { 2u8 } else { 0u8 }
+                                way1 = if v39 { 1u8 } else if (x2 != ark_place(5, 54)) && (v40 == 0u64) { 2u8 } else { 0u8 }
                                 if way1 != 0u8 { break }
                                 x2 = v40
                             }
@@ -3845,13 +4485,13 @@ pub fn UUI_SurvivorProfile.get_selected_entry_widget(this: UUI_SurvivorProfile, 
                         if !v34 {
                             heard.call(">UGenericDataListEntry::StaticClass()")
                             heard.call(">UGenericDataListEntry::GetPrivateStaticClass(${heard.thing(ark_place(3, 0))})")
-                            heard.call(">UObjectBaseUtility::IsA(${heard.thing(v38)},${heard.thing(ark_place(5, 51))})")
+                            heard.call(">UObjectBaseUtility::IsA(${heard.thing(v38)},${heard.thing(ark_place(5, 54))})")
                             if v35 != 0u64 {
                                 x2 = v35
                                 loop {
-                                    let v41 = x2 == ark_place(5, 51)
+                                    let v41 = x2 == ark_place(5, 54)
                                     let v42 = (every_u_class.lookup(x2) ?? UClass {}).super_struct
-                                    way1 = if v41 { 1u8 } else if (x2 != ark_place(5, 51)) && (v42 == 0u64) { 2u8 } else { 0u8 }
+                                    way1 = if v41 { 1u8 } else if (x2 != ark_place(5, 54)) && (v42 == 0u64) { 2u8 } else { 0u8 }
                                     if way1 != 0u8 { break }
                                     x2 = v42
                                 }
@@ -3872,7 +4512,7 @@ pub fn UUI_SurvivorProfile.get_selected_entry_widget(this: UUI_SurvivorProfile, 
             heard.call(">GetSelectedDossierWidget(${heard.thing(this.explorer_notes_panel_half0)},${"${this.currently_shown_entry}"})")
             x3 = 0u32
             loop {
-                let v46 = this_explorer_notes_panel_half0.entry_widgets_.get_cloned(x3.to_i32().to_i64().to_u64()) ?? 0u64
+                let v46 = this_explorer_notes_panel_half0.entry_widgets__.get_cloned(x3.to_i32().to_i64().to_u64()) ?? 0u64
                 let v47 = v46 == 0u64
                 let v48 = x3.to_i32() < this_explorer_notes_panel_half0.entry_widgets_count
                 let v49 = (this_explorer_notes_panel_half0_entry_widgets_each_at.get_cloned(x3.to_i32().to_i64().to_u64()) ?? UDataListEntryWidget {}).my_data_list_entry_object_object_serial_number.to_u32()
@@ -3900,13 +4540,13 @@ pub fn UUI_SurvivorProfile.get_selected_entry_widget(this: UUI_SurvivorProfile, 
                         if !v62 {
                             heard.call(">UGenericDataListEntry::StaticClass()")
                             heard.call(">UGenericDataListEntry::GetPrivateStaticClass(${heard.thing(ark_place(3, 0))})")
-                            heard.call(">UObjectBaseUtility::IsA(${heard.thing(v66)},${heard.thing(ark_place(5, 51))})")
+                            heard.call(">UObjectBaseUtility::IsA(${heard.thing(v66)},${heard.thing(ark_place(5, 54))})")
                             if v63 != 0u64 {
                                 x4 = v63
                                 loop {
-                                    let v67 = x4 == ark_place(5, 51)
+                                    let v67 = x4 == ark_place(5, 54)
                                     let v68 = (every_u_class.lookup(x4) ?? UClass {}).super_struct
-                                    way3 = if v67 { 1u8 } else if (x4 != ark_place(5, 51)) && (v68 == 0u64) { 2u8 } else { 0u8 }
+                                    way3 = if v67 { 1u8 } else if (x4 != ark_place(5, 54)) && (v68 == 0u64) { 2u8 } else { 0u8 }
                                     if way3 != 0u8 { break }
                                     x4 = v68
                                 }
@@ -3919,13 +4559,13 @@ pub fn UUI_SurvivorProfile.get_selected_entry_widget(this: UUI_SurvivorProfile, 
                             if !v62 {
                                 heard.call(">UGenericDataListEntry::StaticClass()")
                                 heard.call(">UGenericDataListEntry::GetPrivateStaticClass(${heard.thing(ark_place(3, 0))})")
-                                heard.call(">UObjectBaseUtility::IsA(${heard.thing(v66)},${heard.thing(ark_place(5, 51))})")
+                                heard.call(">UObjectBaseUtility::IsA(${heard.thing(v66)},${heard.thing(ark_place(5, 54))})")
                                 if v63 != 0u64 {
                                     x4 = v63
                                     loop {
-                                        let v69 = x4 == ark_place(5, 51)
+                                        let v69 = x4 == ark_place(5, 54)
                                         let v70 = (every_u_class.lookup(x4) ?? UClass {}).super_struct
-                                        way3 = if v69 { 1u8 } else if (x4 != ark_place(5, 51)) && (v70 == 0u64) { 2u8 } else { 0u8 }
+                                        way3 = if v69 { 1u8 } else if (x4 != ark_place(5, 54)) && (v70 == 0u64) { 2u8 } else { 0u8 }
                                         if way3 != 0u8 { break }
                                         x4 = v70
                                     }
@@ -3942,14 +4582,14 @@ pub fn UUI_SurvivorProfile.get_selected_entry_widget(this: UUI_SurvivorProfile, 
                 x3 = x3.wrapping_add(1u32)
             }
             let v74 = way4 == 1u8
-            let v75 = this_explorer_notes_panel_half0.entry_widgets_.get_cloned(x3.to_i32().to_i64().to_u64()) ?? 0u64
+            let v75 = this_explorer_notes_panel_half0.entry_widgets__.get_cloned(x3.to_i32().to_i64().to_u64()) ?? 0u64
             let v76 = v75 == 0u64
             let v77 = v74 || v76
             if v77 {
                 heard.call(">GetSelectedDossierWidget(${heard.thing(this.explorer_notes_panel_half1)},${"${this.currently_shown_entry}"})")
                 x5 = 0u32
                 loop {
-                    let v78 = this_explorer_notes_panel_half1.entry_widgets__.get_cloned(x5.to_i32().to_i64().to_u64()) ?? 0u64
+                    let v78 = this_explorer_notes_panel_half1.entry_widgets___.get_cloned(x5.to_i32().to_i64().to_u64()) ?? 0u64
                     let v79 = v78 == 0u64
                     let v80 = x5.to_i32() < this_explorer_notes_panel_half1.entry_widgets_count
                     let v81 = (this_explorer_notes_panel_half1_entry_widgets_each_at.get_cloned(x5.to_i32().to_i64().to_u64()) ?? UDataListEntryWidget {}).my_data_list_entry_object_object_serial_number.to_u32()
@@ -3977,13 +4617,13 @@ pub fn UUI_SurvivorProfile.get_selected_entry_widget(this: UUI_SurvivorProfile, 
                             if !v94 {
                                 heard.call(">UGenericDataListEntry::StaticClass()")
                                 heard.call(">UGenericDataListEntry::GetPrivateStaticClass(${heard.thing(ark_place(3, 0))})")
-                                heard.call(">UObjectBaseUtility::IsA(${heard.thing(v98)},${heard.thing(ark_place(5, 51))})")
+                                heard.call(">UObjectBaseUtility::IsA(${heard.thing(v98)},${heard.thing(ark_place(5, 54))})")
                                 if v95 != 0u64 {
                                     x6 = v95
                                     loop {
-                                        let v99 = x6 == ark_place(5, 51)
+                                        let v99 = x6 == ark_place(5, 54)
                                         let v100 = (every_u_class.lookup(x6) ?? UClass {}).super_struct
-                                        way5 = if v99 { 1u8 } else if (x6 != ark_place(5, 51)) && (v100 == 0u64) { 2u8 } else { 0u8 }
+                                        way5 = if v99 { 1u8 } else if (x6 != ark_place(5, 54)) && (v100 == 0u64) { 2u8 } else { 0u8 }
                                         if way5 != 0u8 { break }
                                         x6 = v100
                                     }
@@ -3996,13 +4636,13 @@ pub fn UUI_SurvivorProfile.get_selected_entry_widget(this: UUI_SurvivorProfile, 
                                 if !v94 {
                                     heard.call(">UGenericDataListEntry::StaticClass()")
                                     heard.call(">UGenericDataListEntry::GetPrivateStaticClass(${heard.thing(ark_place(3, 0))})")
-                                    heard.call(">UObjectBaseUtility::IsA(${heard.thing(v98)},${heard.thing(ark_place(5, 51))})")
+                                    heard.call(">UObjectBaseUtility::IsA(${heard.thing(v98)},${heard.thing(ark_place(5, 54))})")
                                     if v95 != 0u64 {
                                         x6 = v95
                                         loop {
-                                            let v101 = x6 == ark_place(5, 51)
+                                            let v101 = x6 == ark_place(5, 54)
                                             let v102 = (every_u_class.lookup(x6) ?? UClass {}).super_struct
-                                            way5 = if v101 { 1u8 } else if (x6 != ark_place(5, 51)) && (v102 == 0u64) { 2u8 } else { 0u8 }
+                                            way5 = if v101 { 1u8 } else if (x6 != ark_place(5, 54)) && (v102 == 0u64) { 2u8 } else { 0u8 }
                                             if way5 != 0u8 { break }
                                             x6 = v102
                                         }
@@ -4024,7 +4664,7 @@ pub fn UUI_SurvivorProfile.get_selected_entry_widget(this: UUI_SurvivorProfile, 
                 heard.call(">GetSelectedDossierWidget(${heard.thing(this.explorer_notes_panel_third0)},${"${this.currently_shown_entry}"})")
                 x7 = 0u32
                 loop {
-                    let v106 = this_explorer_notes_panel_third0.entry_widgets___.get_cloned(x7.to_i32().to_i64().to_u64()) ?? 0u64
+                    let v106 = this_explorer_notes_panel_third0.entry_widgets____.get_cloned(x7.to_i32().to_i64().to_u64()) ?? 0u64
                     let v107 = v106 == 0u64
                     let v108 = x7.to_i32() < this_explorer_notes_panel_third0.entry_widgets_count
                     let v109 = (this_explorer_notes_panel_third0_entry_widgets_each_at.get_cloned(x7.to_i32().to_i64().to_u64()) ?? UDataListEntryWidget {}).my_data_list_entry_object_object_serial_number.to_u32()
@@ -4052,13 +4692,13 @@ pub fn UUI_SurvivorProfile.get_selected_entry_widget(this: UUI_SurvivorProfile, 
                             if !v122 {
                                 heard.call(">UGenericDataListEntry::StaticClass()")
                                 heard.call(">UGenericDataListEntry::GetPrivateStaticClass(${heard.thing(ark_place(3, 0))})")
-                                heard.call(">UObjectBaseUtility::IsA(${heard.thing(v126)},${heard.thing(ark_place(5, 51))})")
+                                heard.call(">UObjectBaseUtility::IsA(${heard.thing(v126)},${heard.thing(ark_place(5, 54))})")
                                 if v123 != 0u64 {
                                     x8 = v123
                                     loop {
-                                        let v127 = x8 == ark_place(5, 51)
+                                        let v127 = x8 == ark_place(5, 54)
                                         let v128 = (every_u_class.lookup(x8) ?? UClass {}).super_struct
-                                        way7 = if v127 { 1u8 } else if (x8 != ark_place(5, 51)) && (v128 == 0u64) { 2u8 } else { 0u8 }
+                                        way7 = if v127 { 1u8 } else if (x8 != ark_place(5, 54)) && (v128 == 0u64) { 2u8 } else { 0u8 }
                                         if way7 != 0u8 { break }
                                         x8 = v128
                                     }
@@ -4071,13 +4711,13 @@ pub fn UUI_SurvivorProfile.get_selected_entry_widget(this: UUI_SurvivorProfile, 
                                 if !v122 {
                                     heard.call(">UGenericDataListEntry::StaticClass()")
                                     heard.call(">UGenericDataListEntry::GetPrivateStaticClass(${heard.thing(ark_place(3, 0))})")
-                                    heard.call(">UObjectBaseUtility::IsA(${heard.thing(v126)},${heard.thing(ark_place(5, 51))})")
+                                    heard.call(">UObjectBaseUtility::IsA(${heard.thing(v126)},${heard.thing(ark_place(5, 54))})")
                                     if v123 != 0u64 {
                                         x8 = v123
                                         loop {
-                                            let v129 = x8 == ark_place(5, 51)
+                                            let v129 = x8 == ark_place(5, 54)
                                             let v130 = (every_u_class.lookup(x8) ?? UClass {}).super_struct
-                                            way7 = if v129 { 1u8 } else if (x8 != ark_place(5, 51)) && (v130 == 0u64) { 2u8 } else { 0u8 }
+                                            way7 = if v129 { 1u8 } else if (x8 != ark_place(5, 54)) && (v130 == 0u64) { 2u8 } else { 0u8 }
                                             if way7 != 0u8 { break }
                                             x8 = v130
                                         }
@@ -4094,14 +4734,14 @@ pub fn UUI_SurvivorProfile.get_selected_entry_widget(this: UUI_SurvivorProfile, 
                     x7 = x7.wrapping_add(1u32)
                 }
                 let v134 = way8 == 1u8
-                let v135 = this_explorer_notes_panel_third0.entry_widgets___.get_cloned(x7.to_i32().to_i64().to_u64()) ?? 0u64
+                let v135 = this_explorer_notes_panel_third0.entry_widgets____.get_cloned(x7.to_i32().to_i64().to_u64()) ?? 0u64
                 let v136 = v135 == 0u64
                 let v137 = v134 || v136
                 if v137 {
                     heard.call(">GetSelectedDossierWidget(${heard.thing(this.explorer_notes_panel_third1)},${"${this.currently_shown_entry}"})")
                     x9 = 0u32
                     loop {
-                        let v138 = this_explorer_notes_panel_third1.entry_widgets____.get_cloned(x9.to_i32().to_i64().to_u64()) ?? 0u64
+                        let v138 = this_explorer_notes_panel_third1.entry_widgets_____.get_cloned(x9.to_i32().to_i64().to_u64()) ?? 0u64
                         let v139 = v138 == 0u64
                         let v140 = x9.to_i32() < this_explorer_notes_panel_third1.entry_widgets_count
                         let v141 = (this_explorer_notes_panel_third1_entry_widgets_each_at.get_cloned(x9.to_i32().to_i64().to_u64()) ?? UDataListEntryWidget {}).my_data_list_entry_object_object_serial_number.to_u32()
@@ -4129,13 +4769,13 @@ pub fn UUI_SurvivorProfile.get_selected_entry_widget(this: UUI_SurvivorProfile, 
                                 if !v154 {
                                     heard.call(">UGenericDataListEntry::StaticClass()")
                                     heard.call(">UGenericDataListEntry::GetPrivateStaticClass(${heard.thing(ark_place(3, 0))})")
-                                    heard.call(">UObjectBaseUtility::IsA(${heard.thing(v158)},${heard.thing(ark_place(5, 51))})")
+                                    heard.call(">UObjectBaseUtility::IsA(${heard.thing(v158)},${heard.thing(ark_place(5, 54))})")
                                     if v155 != 0u64 {
                                         x10 = v155
                                         loop {
-                                            let v159 = x10 == ark_place(5, 51)
+                                            let v159 = x10 == ark_place(5, 54)
                                             let v160 = (every_u_class.lookup(x10) ?? UClass {}).super_struct
-                                            way9 = if v159 { 1u8 } else if (x10 != ark_place(5, 51)) && (v160 == 0u64) { 2u8 } else { 0u8 }
+                                            way9 = if v159 { 1u8 } else if (x10 != ark_place(5, 54)) && (v160 == 0u64) { 2u8 } else { 0u8 }
                                             if way9 != 0u8 { break }
                                             x10 = v160
                                         }
@@ -4148,13 +4788,13 @@ pub fn UUI_SurvivorProfile.get_selected_entry_widget(this: UUI_SurvivorProfile, 
                                     if !v154 {
                                         heard.call(">UGenericDataListEntry::StaticClass()")
                                         heard.call(">UGenericDataListEntry::GetPrivateStaticClass(${heard.thing(ark_place(3, 0))})")
-                                        heard.call(">UObjectBaseUtility::IsA(${heard.thing(v158)},${heard.thing(ark_place(5, 51))})")
+                                        heard.call(">UObjectBaseUtility::IsA(${heard.thing(v158)},${heard.thing(ark_place(5, 54))})")
                                         if v155 != 0u64 {
                                             x10 = v155
                                             loop {
-                                                let v161 = x10 == ark_place(5, 51)
+                                                let v161 = x10 == ark_place(5, 54)
                                                 let v162 = (every_u_class.lookup(x10) ?? UClass {}).super_struct
-                                                way9 = if v161 { 1u8 } else if (x10 != ark_place(5, 51)) && (v162 == 0u64) { 2u8 } else { 0u8 }
+                                                way9 = if v161 { 1u8 } else if (x10 != ark_place(5, 54)) && (v162 == 0u64) { 2u8 } else { 0u8 }
                                                 if way9 != 0u8 { break }
                                                 x10 = v162
                                             }
@@ -4171,14 +4811,14 @@ pub fn UUI_SurvivorProfile.get_selected_entry_widget(this: UUI_SurvivorProfile, 
                         x9 = x9.wrapping_add(1u32)
                     }
                     let v166 = way10 == 1u8
-                    let v167 = this_explorer_notes_panel_third1.entry_widgets____.get_cloned(x9.to_i32().to_i64().to_u64()) ?? 0u64
+                    let v167 = this_explorer_notes_panel_third1.entry_widgets_____.get_cloned(x9.to_i32().to_i64().to_u64()) ?? 0u64
                     let v168 = v167 == 0u64
                     let v169 = v166 || v168
                     if v169 {
                         heard.call(">GetSelectedDossierWidget(${heard.thing(this.explorer_notes_panel_third2)},${"${this.currently_shown_entry}"})")
                         x11 = 0u32
                         loop {
-                            let v170 = this_explorer_notes_panel_third2.entry_widgets_____.get_cloned(x11.to_i32().to_i64().to_u64()) ?? 0u64
+                            let v170 = this_explorer_notes_panel_third2.entry_widgets______.get_cloned(x11.to_i32().to_i64().to_u64()) ?? 0u64
                             let v171 = v170 == 0u64
                             let v172 = x11.to_i32() < this_explorer_notes_panel_third2.entry_widgets_count
                             let v173 = (this_explorer_notes_panel_third2_entry_widgets_each_at.get_cloned(x11.to_i32().to_i64().to_u64()) ?? UDataListEntryWidget {}).my_data_list_entry_object_object_serial_number.to_u32()
@@ -4206,13 +4846,13 @@ pub fn UUI_SurvivorProfile.get_selected_entry_widget(this: UUI_SurvivorProfile, 
                                     if !v186 {
                                         heard.call(">UGenericDataListEntry::StaticClass()")
                                         heard.call(">UGenericDataListEntry::GetPrivateStaticClass(${heard.thing(ark_place(3, 0))})")
-                                        heard.call(">UObjectBaseUtility::IsA(${heard.thing(v190)},${heard.thing(ark_place(5, 51))})")
+                                        heard.call(">UObjectBaseUtility::IsA(${heard.thing(v190)},${heard.thing(ark_place(5, 54))})")
                                         if v187 != 0u64 {
                                             x12 = v187
                                             loop {
-                                                let v191 = x12 == ark_place(5, 51)
+                                                let v191 = x12 == ark_place(5, 54)
                                                 let v192 = (every_u_class.lookup(x12) ?? UClass {}).super_struct
-                                                way11 = if v191 { 1u8 } else if (x12 != ark_place(5, 51)) && (v192 == 0u64) { 2u8 } else { 0u8 }
+                                                way11 = if v191 { 1u8 } else if (x12 != ark_place(5, 54)) && (v192 == 0u64) { 2u8 } else { 0u8 }
                                                 if way11 != 0u8 { break }
                                                 x12 = v192
                                             }
@@ -4225,13 +4865,13 @@ pub fn UUI_SurvivorProfile.get_selected_entry_widget(this: UUI_SurvivorProfile, 
                                         if !v186 {
                                             heard.call(">UGenericDataListEntry::StaticClass()")
                                             heard.call(">UGenericDataListEntry::GetPrivateStaticClass(${heard.thing(ark_place(3, 0))})")
-                                            heard.call(">UObjectBaseUtility::IsA(${heard.thing(v190)},${heard.thing(ark_place(5, 51))})")
+                                            heard.call(">UObjectBaseUtility::IsA(${heard.thing(v190)},${heard.thing(ark_place(5, 54))})")
                                             if v187 != 0u64 {
                                                 x12 = v187
                                                 loop {
-                                                    let v193 = x12 == ark_place(5, 51)
+                                                    let v193 = x12 == ark_place(5, 54)
                                                     let v194 = (every_u_class.lookup(x12) ?? UClass {}).super_struct
-                                                    way11 = if v193 { 1u8 } else if (x12 != ark_place(5, 51)) && (v194 == 0u64) { 2u8 } else { 0u8 }
+                                                    way11 = if v193 { 1u8 } else if (x12 != ark_place(5, 54)) && (v194 == 0u64) { 2u8 } else { 0u8 }
                                                     if way11 != 0u8 { break }
                                                     x12 = v194
                                                 }
@@ -4254,7 +4894,7 @@ pub fn UUI_SurvivorProfile.get_selected_entry_widget(this: UUI_SurvivorProfile, 
                     heard.call(">GetSelectedDossierWidget(${heard.thing(this.explorer_notes_panel0)},${"${this.currently_shown_entry}"})")
                     x13 = 0u32
                     loop {
-                        let v198 = this_explorer_notes_panel0.entry_widgets______.get_cloned(x13.to_i32().to_i64().to_u64()) ?? 0u64
+                        let v198 = this_explorer_notes_panel0.entry_widgets_______.get_cloned(x13.to_i32().to_i64().to_u64()) ?? 0u64
                         let v199 = v198 == 0u64
                         let v200 = x13.to_i32() < this_explorer_notes_panel0.entry_widgets_count
                         let v201 = (this_explorer_notes_panel0_entry_widgets_each_at.get_cloned(x13.to_i32().to_i64().to_u64()) ?? UDataListEntryWidget {}).my_data_list_entry_object_object_serial_number.to_u32()
@@ -4282,13 +4922,13 @@ pub fn UUI_SurvivorProfile.get_selected_entry_widget(this: UUI_SurvivorProfile, 
                                 if !v214 {
                                     heard.call(">UGenericDataListEntry::StaticClass()")
                                     heard.call(">UGenericDataListEntry::GetPrivateStaticClass(${heard.thing(ark_place(3, 0))})")
-                                    heard.call(">UObjectBaseUtility::IsA(${heard.thing(v218)},${heard.thing(ark_place(5, 51))})")
+                                    heard.call(">UObjectBaseUtility::IsA(${heard.thing(v218)},${heard.thing(ark_place(5, 54))})")
                                     if v215 != 0u64 {
                                         x14 = v215
                                         loop {
-                                            let v219 = x14 == ark_place(5, 51)
+                                            let v219 = x14 == ark_place(5, 54)
                                             let v220 = (every_u_class.lookup(x14) ?? UClass {}).super_struct
-                                            way13 = if v219 { 1u8 } else if (x14 != ark_place(5, 51)) && (v220 == 0u64) { 2u8 } else { 0u8 }
+                                            way13 = if v219 { 1u8 } else if (x14 != ark_place(5, 54)) && (v220 == 0u64) { 2u8 } else { 0u8 }
                                             if way13 != 0u8 { break }
                                             x14 = v220
                                         }
@@ -4301,13 +4941,13 @@ pub fn UUI_SurvivorProfile.get_selected_entry_widget(this: UUI_SurvivorProfile, 
                                     if !v214 {
                                         heard.call(">UGenericDataListEntry::StaticClass()")
                                         heard.call(">UGenericDataListEntry::GetPrivateStaticClass(${heard.thing(ark_place(3, 0))})")
-                                        heard.call(">UObjectBaseUtility::IsA(${heard.thing(v218)},${heard.thing(ark_place(5, 51))})")
+                                        heard.call(">UObjectBaseUtility::IsA(${heard.thing(v218)},${heard.thing(ark_place(5, 54))})")
                                         if v215 != 0u64 {
                                             x14 = v215
                                             loop {
-                                                let v221 = x14 == ark_place(5, 51)
+                                                let v221 = x14 == ark_place(5, 54)
                                                 let v222 = (every_u_class.lookup(x14) ?? UClass {}).super_struct
-                                                way13 = if v221 { 1u8 } else if (x14 != ark_place(5, 51)) && (v222 == 0u64) { 2u8 } else { 0u8 }
+                                                way13 = if v221 { 1u8 } else if (x14 != ark_place(5, 54)) && (v222 == 0u64) { 2u8 } else { 0u8 }
                                                 if way13 != 0u8 { break }
                                                 x14 = v222
                                             }
@@ -4324,14 +4964,14 @@ pub fn UUI_SurvivorProfile.get_selected_entry_widget(this: UUI_SurvivorProfile, 
                         x13 = x13.wrapping_add(1u32)
                     }
                     let v226 = way14 == 1u8
-                    let v227 = this_explorer_notes_panel0.entry_widgets______.get_cloned(x13.to_i32().to_i64().to_u64()) ?? 0u64
+                    let v227 = this_explorer_notes_panel0.entry_widgets_______.get_cloned(x13.to_i32().to_i64().to_u64()) ?? 0u64
                     let v228 = v227 == 0u64
                     let v229 = v226 || v228
                     if v229 {
                         heard.call(">GetSelectedDossierWidget(${heard.thing(this.explorer_notes_panel1)},${"${this.currently_shown_entry}"})")
                         x15 = 0u32
                         loop {
-                            let v230 = this_explorer_notes_panel1.entry_widgets_______.get_cloned(x15.to_i32().to_i64().to_u64()) ?? 0u64
+                            let v230 = this_explorer_notes_panel1.entry_widgets________.get_cloned(x15.to_i32().to_i64().to_u64()) ?? 0u64
                             let v231 = v230 == 0u64
                             let v232 = x15.to_i32() < this_explorer_notes_panel1.entry_widgets_count
                             let v233 = (this_explorer_notes_panel1_entry_widgets_each_at.get_cloned(x15.to_i32().to_i64().to_u64()) ?? UDataListEntryWidget {}).my_data_list_entry_object_object_serial_number.to_u32()
@@ -4359,13 +4999,13 @@ pub fn UUI_SurvivorProfile.get_selected_entry_widget(this: UUI_SurvivorProfile, 
                                     if !v246 {
                                         heard.call(">UGenericDataListEntry::StaticClass()")
                                         heard.call(">UGenericDataListEntry::GetPrivateStaticClass(${heard.thing(ark_place(3, 0))})")
-                                        heard.call(">UObjectBaseUtility::IsA(${heard.thing(v250)},${heard.thing(ark_place(5, 51))})")
+                                        heard.call(">UObjectBaseUtility::IsA(${heard.thing(v250)},${heard.thing(ark_place(5, 54))})")
                                         if v247 != 0u64 {
                                             x16 = v247
                                             loop {
-                                                let v251 = x16 == ark_place(5, 51)
+                                                let v251 = x16 == ark_place(5, 54)
                                                 let v252 = (every_u_class.lookup(x16) ?? UClass {}).super_struct
-                                                way15 = if v251 { 1u8 } else if (x16 != ark_place(5, 51)) && (v252 == 0u64) { 2u8 } else { 0u8 }
+                                                way15 = if v251 { 1u8 } else if (x16 != ark_place(5, 54)) && (v252 == 0u64) { 2u8 } else { 0u8 }
                                                 if way15 != 0u8 { break }
                                                 x16 = v252
                                             }
@@ -4378,13 +5018,13 @@ pub fn UUI_SurvivorProfile.get_selected_entry_widget(this: UUI_SurvivorProfile, 
                                         if !v246 {
                                             heard.call(">UGenericDataListEntry::StaticClass()")
                                             heard.call(">UGenericDataListEntry::GetPrivateStaticClass(${heard.thing(ark_place(3, 0))})")
-                                            heard.call(">UObjectBaseUtility::IsA(${heard.thing(v250)},${heard.thing(ark_place(5, 51))})")
+                                            heard.call(">UObjectBaseUtility::IsA(${heard.thing(v250)},${heard.thing(ark_place(5, 54))})")
                                             if v247 != 0u64 {
                                                 x16 = v247
                                                 loop {
-                                                    let v253 = x16 == ark_place(5, 51)
+                                                    let v253 = x16 == ark_place(5, 54)
                                                     let v254 = (every_u_class.lookup(x16) ?? UClass {}).super_struct
-                                                    way15 = if v253 { 1u8 } else if (x16 != ark_place(5, 51)) && (v254 == 0u64) { 2u8 } else { 0u8 }
+                                                    way15 = if v253 { 1u8 } else if (x16 != ark_place(5, 54)) && (v254 == 0u64) { 2u8 } else { 0u8 }
                                                     if way15 != 0u8 { break }
                                                     x16 = v254
                                                 }
@@ -4401,14 +5041,14 @@ pub fn UUI_SurvivorProfile.get_selected_entry_widget(this: UUI_SurvivorProfile, 
                             x15 = x15.wrapping_add(1u32)
                         }
                         let v258 = way16 == 1u8
-                        let v259 = this_explorer_notes_panel1.entry_widgets_______.get_cloned(x15.to_i32().to_i64().to_u64()) ?? 0u64
+                        let v259 = this_explorer_notes_panel1.entry_widgets________.get_cloned(x15.to_i32().to_i64().to_u64()) ?? 0u64
                         let v260 = v259 == 0u64
                         let v261 = v258 || v260
                         if v261 {
                             heard.call(">GetSelectedDossierWidget(${heard.thing(this.explorer_notes_panel2)},${"${this.currently_shown_entry}"})")
                             x17 = 0u32
                             loop {
-                                let v262 = this_explorer_notes_panel2.entry_widgets________.get_cloned(x17.to_i32().to_i64().to_u64()) ?? 0u64
+                                let v262 = this_explorer_notes_panel2.entry_widgets_________.get_cloned(x17.to_i32().to_i64().to_u64()) ?? 0u64
                                 let v263 = v262 == 0u64
                                 let v264 = x17.to_i32() < this_explorer_notes_panel2.entry_widgets_count
                                 let v265 = (this_explorer_notes_panel2_entry_widgets_each_at.get_cloned(x17.to_i32().to_i64().to_u64()) ?? UDataListEntryWidget {}).my_data_list_entry_object_object_serial_number.to_u32()
@@ -4436,13 +5076,13 @@ pub fn UUI_SurvivorProfile.get_selected_entry_widget(this: UUI_SurvivorProfile, 
                                         if !v278 {
                                             heard.call(">UGenericDataListEntry::StaticClass()")
                                             heard.call(">UGenericDataListEntry::GetPrivateStaticClass(${heard.thing(ark_place(3, 0))})")
-                                            heard.call(">UObjectBaseUtility::IsA(${heard.thing(v282)},${heard.thing(ark_place(5, 51))})")
+                                            heard.call(">UObjectBaseUtility::IsA(${heard.thing(v282)},${heard.thing(ark_place(5, 54))})")
                                             if v279 != 0u64 {
                                                 x18 = v279
                                                 loop {
-                                                    let v283 = x18 == ark_place(5, 51)
+                                                    let v283 = x18 == ark_place(5, 54)
                                                     let v284 = (every_u_class.lookup(x18) ?? UClass {}).super_struct
-                                                    way17 = if v283 { 1u8 } else if (x18 != ark_place(5, 51)) && (v284 == 0u64) { 2u8 } else { 0u8 }
+                                                    way17 = if v283 { 1u8 } else if (x18 != ark_place(5, 54)) && (v284 == 0u64) { 2u8 } else { 0u8 }
                                                     if way17 != 0u8 { break }
                                                     x18 = v284
                                                 }
@@ -4455,13 +5095,13 @@ pub fn UUI_SurvivorProfile.get_selected_entry_widget(this: UUI_SurvivorProfile, 
                                             if !v278 {
                                                 heard.call(">UGenericDataListEntry::StaticClass()")
                                                 heard.call(">UGenericDataListEntry::GetPrivateStaticClass(${heard.thing(ark_place(3, 0))})")
-                                                heard.call(">UObjectBaseUtility::IsA(${heard.thing(v282)},${heard.thing(ark_place(5, 51))})")
+                                                heard.call(">UObjectBaseUtility::IsA(${heard.thing(v282)},${heard.thing(ark_place(5, 54))})")
                                                 if v279 != 0u64 {
                                                     x18 = v279
                                                     loop {
-                                                        let v285 = x18 == ark_place(5, 51)
+                                                        let v285 = x18 == ark_place(5, 54)
                                                         let v286 = (every_u_class.lookup(x18) ?? UClass {}).super_struct
-                                                        way17 = if v285 { 1u8 } else if (x18 != ark_place(5, 51)) && (v286 == 0u64) { 2u8 } else { 0u8 }
+                                                        way17 = if v285 { 1u8 } else if (x18 != ark_place(5, 54)) && (v286 == 0u64) { 2u8 } else { 0u8 }
                                                         if way17 != 0u8 { break }
                                                         x18 = v286
                                                     }
@@ -4478,14 +5118,14 @@ pub fn UUI_SurvivorProfile.get_selected_entry_widget(this: UUI_SurvivorProfile, 
                                 x17 = x17.wrapping_add(1u32)
                             }
                             let v290 = way18 == 1u8
-                            let v291 = this_explorer_notes_panel2.entry_widgets________.get_cloned(x17.to_i32().to_i64().to_u64()) ?? 0u64
+                            let v291 = this_explorer_notes_panel2.entry_widgets_________.get_cloned(x17.to_i32().to_i64().to_u64()) ?? 0u64
                             let v292 = v291 == 0u64
                             let v293 = v290 || v292
                             if v293 {
                                 heard.call(">GetSelectedDossierWidget(${heard.thing(this.explorer_notes_panel3)},${"${this.currently_shown_entry}"})")
                                 x19 = 0u32
                                 loop {
-                                    let v294 = this_explorer_notes_panel3.entry_widgets_________.get_cloned(x19.to_i32().to_i64().to_u64()) ?? 0u64
+                                    let v294 = this_explorer_notes_panel3.entry_widgets__________.get_cloned(x19.to_i32().to_i64().to_u64()) ?? 0u64
                                     let v295 = v294 == 0u64
                                     let v296 = x19.to_i32() < this_explorer_notes_panel3.entry_widgets_count
                                     let v297 = (this_explorer_notes_panel3_entry_widgets_each_at.get_cloned(x19.to_i32().to_i64().to_u64()) ?? UDataListEntryWidget {}).my_data_list_entry_object_object_serial_number.to_u32()
@@ -4513,13 +5153,13 @@ pub fn UUI_SurvivorProfile.get_selected_entry_widget(this: UUI_SurvivorProfile, 
                                             if !v310 {
                                                 heard.call(">UGenericDataListEntry::StaticClass()")
                                                 heard.call(">UGenericDataListEntry::GetPrivateStaticClass(${heard.thing(ark_place(3, 0))})")
-                                                heard.call(">UObjectBaseUtility::IsA(${heard.thing(v314)},${heard.thing(ark_place(5, 51))})")
+                                                heard.call(">UObjectBaseUtility::IsA(${heard.thing(v314)},${heard.thing(ark_place(5, 54))})")
                                                 if v311 != 0u64 {
                                                     x20 = v311
                                                     loop {
-                                                        let v315 = x20 == ark_place(5, 51)
+                                                        let v315 = x20 == ark_place(5, 54)
                                                         let v316 = (every_u_class.lookup(x20) ?? UClass {}).super_struct
-                                                        way19 = if v315 { 1u8 } else if (x20 != ark_place(5, 51)) && (v316 == 0u64) { 2u8 } else { 0u8 }
+                                                        way19 = if v315 { 1u8 } else if (x20 != ark_place(5, 54)) && (v316 == 0u64) { 2u8 } else { 0u8 }
                                                         if way19 != 0u8 { break }
                                                         x20 = v316
                                                     }
@@ -4532,13 +5172,13 @@ pub fn UUI_SurvivorProfile.get_selected_entry_widget(this: UUI_SurvivorProfile, 
                                                 if !v310 {
                                                     heard.call(">UGenericDataListEntry::StaticClass()")
                                                     heard.call(">UGenericDataListEntry::GetPrivateStaticClass(${heard.thing(ark_place(3, 0))})")
-                                                    heard.call(">UObjectBaseUtility::IsA(${heard.thing(v314)},${heard.thing(ark_place(5, 51))})")
+                                                    heard.call(">UObjectBaseUtility::IsA(${heard.thing(v314)},${heard.thing(ark_place(5, 54))})")
                                                     if v311 != 0u64 {
                                                         x20 = v311
                                                         loop {
-                                                            let v317 = x20 == ark_place(5, 51)
+                                                            let v317 = x20 == ark_place(5, 54)
                                                             let v318 = (every_u_class.lookup(x20) ?? UClass {}).super_struct
-                                                            way19 = if v317 { 1u8 } else if (x20 != ark_place(5, 51)) && (v318 == 0u64) { 2u8 } else { 0u8 }
+                                                            way19 = if v317 { 1u8 } else if (x20 != ark_place(5, 54)) && (v318 == 0u64) { 2u8 } else { 0u8 }
                                                             if way19 != 0u8 { break }
                                                             x20 = v318
                                                         }
@@ -4562,40 +5202,40 @@ pub fn UUI_SurvivorProfile.get_selected_entry_widget(this: UUI_SurvivorProfile, 
         }
     }
     let v322 = way2 == 1u8
-    let v323 = this_explorer_notes_single_panel.entry_widgets.get_cloned(x1.to_i32().to_i64().to_u64()) ?? 0u64
+    let v323 = this_explorer_notes_single_panel.entry_widgets_.get_cloned(x1.to_i32().to_i64().to_u64()) ?? 0u64
     let v324 = v323 == 0u64
     let v325 = way4 == 1u8
-    let v326 = this_explorer_notes_panel_half0.entry_widgets_.get_cloned(x3.to_i32().to_i64().to_u64()) ?? 0u64
+    let v326 = this_explorer_notes_panel_half0.entry_widgets__.get_cloned(x3.to_i32().to_i64().to_u64()) ?? 0u64
     let v327 = v326 == 0u64
     let v328 = v325 || v327
     let v329 = way6 == 1u8
-    let v330 = this_explorer_notes_panel_half1.entry_widgets__.get_cloned(x5.to_i32().to_i64().to_u64()) ?? 0u64
+    let v330 = this_explorer_notes_panel_half1.entry_widgets___.get_cloned(x5.to_i32().to_i64().to_u64()) ?? 0u64
     let v331 = v330 == 0u64
     let v332 = way8 == 1u8
-    let v333 = this_explorer_notes_panel_third0.entry_widgets___.get_cloned(x7.to_i32().to_i64().to_u64()) ?? 0u64
+    let v333 = this_explorer_notes_panel_third0.entry_widgets____.get_cloned(x7.to_i32().to_i64().to_u64()) ?? 0u64
     let v334 = v333 == 0u64
     let v335 = v332 || v334
     let v336 = way10 == 1u8
-    let v337 = this_explorer_notes_panel_third1.entry_widgets____.get_cloned(x9.to_i32().to_i64().to_u64()) ?? 0u64
+    let v337 = this_explorer_notes_panel_third1.entry_widgets_____.get_cloned(x9.to_i32().to_i64().to_u64()) ?? 0u64
     let v338 = v337 == 0u64
     let v339 = v336 || v338
     let v340 = way12 == 1u8
-    let v341 = this_explorer_notes_panel_third2.entry_widgets_____.get_cloned(x11.to_i32().to_i64().to_u64()) ?? 0u64
+    let v341 = this_explorer_notes_panel_third2.entry_widgets______.get_cloned(x11.to_i32().to_i64().to_u64()) ?? 0u64
     let v342 = v341 == 0u64
     let v343 = way14 == 1u8
-    let v344 = this_explorer_notes_panel0.entry_widgets______.get_cloned(x13.to_i32().to_i64().to_u64()) ?? 0u64
+    let v344 = this_explorer_notes_panel0.entry_widgets_______.get_cloned(x13.to_i32().to_i64().to_u64()) ?? 0u64
     let v345 = v344 == 0u64
     let v346 = v343 || v345
     let v347 = way16 == 1u8
-    let v348 = this_explorer_notes_panel1.entry_widgets_______.get_cloned(x15.to_i32().to_i64().to_u64()) ?? 0u64
+    let v348 = this_explorer_notes_panel1.entry_widgets________.get_cloned(x15.to_i32().to_i64().to_u64()) ?? 0u64
     let v349 = v348 == 0u64
     let v350 = v347 || v349
     let v351 = way18 == 1u8
-    let v352 = this_explorer_notes_panel2.entry_widgets________.get_cloned(x17.to_i32().to_i64().to_u64()) ?? 0u64
+    let v352 = this_explorer_notes_panel2.entry_widgets_________.get_cloned(x17.to_i32().to_i64().to_u64()) ?? 0u64
     let v353 = v352 == 0u64
     let v354 = v351 || v353
     let v355 = way20 == 1u8
-    let v356 = this_explorer_notes_panel3.entry_widgets_________.get_cloned(x19.to_i32().to_i64().to_u64()) ?? 0u64
+    let v356 = this_explorer_notes_panel3.entry_widgets__________.get_cloned(x19.to_i32().to_i64().to_u64()) ?? 0u64
     let v357 = v356 == 0u64
     (if v14 { (if (v322 || v324) { 0u64 } else { (if v322 { 0u64 } else { v323 }) }) } else { (if v15 { (if v328 { (if (v329 || v331) { 0u64 } else { (if v329 { 0u64 } else { v330 }) }) } else { (if v325 { 0u64 } else { v326 }) }) } else { (if v16 { (if v335 { (if v339 { (if (v340 || v342) { 0u64 } else { (if v340 { 0u64 } else { v341 }) }) } else { (if v336 { 0u64 } else { v337 }) }) } else { (if v332 { 0u64 } else { v333 }) }) } else { (if v17 { (if v346 { (if v350 { (if v354 { (if (v355 || v357) { 0u64 } else { (if v355 { 0u64 } else { v356 }) }) } else { (if v351 { 0u64 } else { v352 }) }) } else { (if v347 { 0u64 } else { v348 }) }) } else { (if v343 { 0u64 } else { v344 }) }) } else { 0u64 }) }) }) })
 }
