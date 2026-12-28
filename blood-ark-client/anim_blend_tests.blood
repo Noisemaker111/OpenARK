@@ -31,7 +31,7 @@ test "a state fades in on the cubic curve and a turn back is shorter" {
 priv fn still_clip(height: f32) -> DecodedAnimSequence {
     DecodedAnimSequence {
         object_name: "clip", length: 1.0f32, num_frames: 2u64,
-        tracks: [AnimTrack { bone_name: "root", positions: [AnimPosKey { t: 0.0f32, x: 0.0f32, y: 0.0f32, z: height }], rotations: [] }],
+        tracks: [AnimTrack { bone_name: "root", positions: [AnimPosKey { frame: 0.0f32, last: 1.0f32, x: 0.0f32, y: 0.0f32, z: height }], rotations: [], has_header: false }],
     }
 }
 

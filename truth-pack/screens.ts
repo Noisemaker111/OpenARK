@@ -224,3 +224,56 @@ export function screenFeatures(said: Record<string, Element[]>, screens: Record<
   }
   return all;
 }
+
+/** Left, top, width and height on a glass of 1920 by 1080; `null` for what is not laid out. */
+export type Places = Record<string, number[] | null>;
+
+/** Whether each kind of panel puts what it holds where ARK's own does, screen by screen: from the panel's own corner, so that a
+ * panel in the wrong place is one miss and not one for everything in it. Every text is 100 by 20 on both sides. */
+export function placeFeatures(said: Record<string, Places>, stock: Record<string, Places>, screens: Record<string, Element[]>): Feature[] {
+  const all: Feature[] = [];
+  const say = (p: number[] | null | undefined) => (p ? `[${p.map((v) => +v.toFixed(3)).join(", ")}]` : "nowhere");
+  for (const [file, places] of Object.entries(stock)) {
+    const screen = file.replace(/^.*\//, "").replace(/\.uasset$/, "");
+    const ours = said[file] ?? {};
+    const kinds = new Map(screens[file]!.map((e) => [e.name, e.kind]));
+    for (const [kind, held] of Object.entries(Object.groupBy(screens[file]!, (e) => kinds.get(e.parent) ?? "the glass"))) {
+      // A panel ARK lays nothing out of says nothing a silent client would not.
+      if (!held!.some((e) => places[e.name])) continue;
+      const from = (all: Places, e: Element) => {
+        const p = all[e.name];
+        const corner = e.parent ? all[e.parent] : [0, 0];
+        return p && corner ? [p[0]! - corner[0]!, p[1]! - corner[1]!, p[2]!, p[3]!] : null;
+      };
+      const off = held!.filter((e) => {
+        const [have, want] = [from(ours, e), from(places, e)];
+        return !have || !want ? have !== want : !want.every((w, i) => Math.abs(have[i]! - w) <= 0.01);
+      });
+      all.push({
+        id: `placed.${screen}.${kind}`, family: "placed", pass: off.length === 0,
+        ours: off.length ? `${held!.length - off.length} of ${held!.length} in place: ${off.slice(0, 3).map((e) => `${e.name} ${say(from(ours, e))}, not ${say(from(places, e))}`).join("; ")}`.slice(0, 600) : `all ${held!.length} in place`,
+        stock: `${held!.length} elements`,
+      });
+    }
+  }
+  return all;
+}
+
+/** Every element of one screen and every place it is put in, as ARK wrote them, for `placed/ask.py` to make ARK's own objects of. */
+export function objectsOf(file: Buffer): { root: number; objects: Record<number, { name: string; kind: string; values: Tree }> } | undefined {
+  const pkg = new Package(file);
+  const screen = pkg.exports.findIndex((_, i) => pkg.kindOf(i + 1) === "WidgetBlueprintGeneratedClass");
+  const tree = screen < 0 ? undefined : pkg.of(screen + 1).WidgetTree;
+  const root = isRef(tree) && tree.at > 0 ? pkg.of(tree.at).RootWidget : undefined;
+  if (!isRef(root) || root.at <= 0) return undefined;
+  const objects: Record<number, { name: string; kind: string; values: Tree }> = {};
+  const add = (at: number) => {
+    if (objects[at]) return;
+    const values = pkg.of(at);
+    objects[at] = { name: pkg.exports[at - 1]!.name, kind: pkg.kindOf(at), values };
+    for (const s of Array.isArray(values.Slots) ? values.Slots : []) if (isRef(s) && s.at > 0) add(s.at);
+    if (isRef(values.Content) && values.Content.at > 0) add(values.Content.at);
+  };
+  add(root.at);
+  return { root: root.at, objects };
+}

@@ -195,7 +195,7 @@ priv fn ge_frustum_hash(f: CFrustum, seed: u64) -> u64 {
 /// How far an instance's rows (`world = row . local`) stretch a mesh: its longest axis. Stock scales
 /// before it turns, so each local axis is a column of the rows.
 /// @derived FMatrix::GetMaximumAxisScale (ShooterGame.pdb)
-priv fn ge_instance_scale(m: [u8]) -> f32 {
+fn ge_instance_scale(m: [u8]) -> f32 {
     let most = 0.0f32
     for c in 0u64..3u64 {
         let sum = 0.0f32
