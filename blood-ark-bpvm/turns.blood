@@ -1,0 +1,166 @@
+/// How ARK turns things: sines, quaternions, rotation matrices and transforms, step for step as its own code adds them up,
+/// so a direction comes out with the same last bit.
+/// @derived ShooterGameServer.exe FRotator::Vector, FRotator::Quaternion, FQuat::Rotator, FRotationMatrix::FRotationMatrix, FRotationMatrix::MakeFromX, FMatrix::Rotator, FRotator::UnrotateVector, AActor::GetActorForwardVector, UKismetMathLibrary::TransformLocation, TransformDirection, InverseTransformLocation, ComposeTransforms
+namespace blood_ark_bpvm
+
+/// ARK's own quick sine and cosine of an angle in radians.
+pub fn ark_sin_cos(angle: f32) -> (f32, f32) {
+    let turns = if angle < 0.0f32 { angle * 0.15915494f32 - 0.5f32 } else { angle * 0.15915494f32 + 0.5f32 }
+    let y = angle - turns.to_i32().to_f32() * 6.2831855f32
+    let sign = 1.0f32
+    if y > 1.5707964f32 { sign = -1.0f32; y = 3.1415927f32 - y } else if y < -1.5707964f32 { sign = -1.0f32; y = -3.1415927f32 - y }
+    let q = y * y
+    let sine = (((((2.7525562e-06f32 - q * 2.3889859e-08f32) * q - 0.00019840874f32) * q + 0.008333331f32) * q - 0.16666667f32) * q + 1.0f32) * y
+    let cosine = (((((2.4760495e-05f32 - q * 2.6051615e-07f32) * q - 0.0013888378f32) * q + 0.041666638f32) * q - 0.5f32) * q + 1.0f32) * sign
+    (sine, cosine)
+}
+
+/// C's `atan2f` in degrees, as ARK turns it into them.
+fn degrees_of(y: f32, x: f32) -> f32 { std.f64.atan2(y.to_f64(), x.to_f64()).to_f32() * 180.0f32 * 0.31830987f32 }
+
+fn radians_of(y: f32, x: f32) -> f32 { std.f64.atan2(y.to_f64(), x.to_f64()).to_f32() }
+
+/// A processor's quick guess at 1/sqrt, made better once.
+fn inverse_root(x: f32) -> f32 {
+    let guess = 1.0f32 / std.f32.sqrt(x)
+    0.5f32 * guess * (3.0f32 - x * guess * guess)
+}
+
+/// `FVector::SafeNormal`: a length of exactly one stays as it is, and next to nothing has no direction.
+pub fn Vec3.direction(v: Vec3) -> Vec3 {
+    let far = v.x * v.x + v.y * v.y + v.z * v.z
+    if far == 1.0f32 { return v }
+    if far < 1.0e-8f32 { return Vec3.zero() }
+    let by = inverse_root(far)
+    Vec3.new(v.x * by, v.y * by, v.z * by)
+}
+
+pub fn rotator_to_quat(r: Rotator) -> Quat {
+    let (sp, cp) = ark_sin_cos(0.008726646f32 * r.pitch)
+    let (sy, cy) = ark_sin_cos(0.008726646f32 * r.yaw)
+    let (sr, cr) = ark_sin_cos(0.008726646f32 * r.roll)
+    let (srcp, crsp, crcp, srsp) = (sr * cp, cr * sp, cr * cp, sr * sp)
+    Quat.new(crsp * sy - srcp * cy, -(crsp * cy) - srcp * sy, crcp * sy - srsp * cy, crcp * cy + srsp * sy)
+}
+
+/// An angle in radians as degrees from -180 to 180.
+fn settled_degrees(angle: f32) -> f32 {
+    let a = angle * 57.295776f32
+    let turns = a / 360.0f32
+    let whole = turns.to_i32().to_f32() - (if turns >= 0.0f32 { 0.0f32 } else { 1.0f32 })
+    a = a - whole * 360.0f32
+    if !(a >= 0.0f32) { a = a + 360.0f32 }
+    if a > 180.0f32 { a = a - 360.0f32 }
+    a
+}
+
+pub fn quat_to_rotator(q: Quat) -> Rotator {
+    let s = q.x * q.z - q.y * q.w
+    let yaw = radians_of((q.y * q.x + q.w * q.z) * 2.0f32, 1.0f32 - (q.z * q.z + q.y * q.y) * 2.0f32)
+    if s < -0.4999995f32 { return Rotator.new(settled_degrees(4.712389f32), settled_degrees(yaw), settled_degrees(-yaw - radians_of(q.x, q.w) * 2.0f32)) }
+    if s > 0.4999995f32 { return Rotator.new(settled_degrees(1.5707964f32), settled_degrees(yaw), settled_degrees(yaw - radians_of(q.x, q.w) * 2.0f32)) }
+    let a = std.f32.abs(s * 2.0f32)
+    let left = if 1.0f32 - a < 0.0f32 { 0.0f32 } else { 1.0f32 - a }
+    let away = std.f32.sqrt(left) * (((((((0.00667009f32 - a * 0.0012624911f32) * a - 0.017088126f32) * a + 0.03089188f32) * a - 0.050174303f32) * a + 0.08897899f32) * a - 0.2145988f32) * a + 1.5707963f32)
+    let pitch = if s * 2.0f32 < 0.0f32 { away - 1.5707963f32 } else { 1.5707963f32 - away }
+    let roll = radians_of((q.w * q.x + q.y * q.z) * -2.0f32, 1.0f32 - (q.y * q.y + q.x * q.x) * 2.0f32)
+    Rotator.new(settled_degrees(pitch), settled_degrees(yaw), settled_degrees(roll))
+}
+
+/// One turn after another: `b` first, then `a`.
+pub fn quat_mul(a: Quat, b: Quat) -> Quat {
+    Quat.new(
+        a.x * b.w + a.w * b.x + a.y * b.z - a.z * b.y,
+        -(a.x * b.z) + a.w * b.y + a.y * b.w + a.z * b.x,
+        a.x * b.y + a.w * b.z - a.y * b.x + a.z * b.w,
+        -(a.x * b.x) + a.w * b.w - a.y * b.y - a.z * b.z,
+    )
+}
+
+fn turned_back(q: Quat) -> Quat { Quat.new(-q.x, -q.y, -q.z, q.w) }
+
+pub fn Quat.rotate_vector(q: Quat, v: Vec3) -> Vec3 {
+    let r = quat_mul(quat_mul(q, Quat.new(v.x, v.y, v.z, 0.0f32)), turned_back(q))
+    Vec3.new(r.x, r.y, r.z)
+}
+
+/// A direction of a transform's own as one of the world: where it stands goes in times nothing.
+pub fn Transform.transform_direction(t: Transform, v: Vec3) -> Vec3 {
+    let r = t.rotation.rotate_vector(v)
+    Vec3.new(r.x + t.translation.x * 0.0f32, r.y + t.translation.y * 0.0f32, r.z + t.translation.z * 0.0f32)
+}
+
+pub fn Transform.untransform_direction(t: Transform, v: Vec3) -> Vec3 {
+    let r = quat_mul(quat_mul(turned_back(t.rotation), Quat.new(v.x, v.y, v.z, 0.0f32)), t.rotation)
+    Vec3.new(r.x, r.y, r.z)
+}
+
+pub fn Transform.transform_position(t: Transform, p: Vec3) -> Vec3 {
+    let at = Quat.new(p.x * t.scale3d.x, p.y * t.scale3d.y, p.z * t.scale3d.z, 0.0f32)
+    let r = quat_mul(quat_mul(t.rotation, at), turned_back(t.rotation))
+    Vec3.new(r.x + t.translation.x, r.y + t.translation.y, r.z + t.translation.z)
+}
+
+/// One over a scale, or nothing for a scale of nothing: a processor's quick guess, made better twice.
+fn one_over(s: f32) -> f32 {
+    if std.f32.abs(s) <= 0.0f32 { return 0.0f32 }
+    let r = 1.0f32 / s
+    r = (r + r) - r * r * s
+    (r + r) - r * r * s
+}
+
+pub fn Transform.untransform_position(t: Transform, p: Vec3) -> Vec3 {
+    let r = t.untransform_direction(Vec3.new(p.x - t.translation.x, p.y - t.translation.y, p.z - t.translation.z))
+    Vec3.new(r.x * one_over(t.scale3d.x), r.y * one_over(t.scale3d.y), r.z * one_over(t.scale3d.z))
+}
+
+/// `a` as it stands inside `b`.
+pub fn compose_transforms(a: Transform, b: Transform) -> Transform {
+    Transform {
+        rotation: quat_mul(b.rotation, a.rotation),
+        translation: b.transform_position(a.translation),
+        scale3d: Vec3.new(a.scale3d.x * b.scale3d.x, a.scale3d.y * b.scale3d.y, a.scale3d.z * b.scale3d.z),
+    }
+}
+
+/// The rows of ARK's rotation matrix: forward, right and up.
+pub fn rotator_axes(r: Rotator) -> (Vec3, Vec3, Vec3) {
+    let (sp, cp) = ark_sin_cos(r.pitch * 0.017453292f32)
+    let (sy, cy) = ark_sin_cos(r.yaw * 0.017453292f32)
+    let (sr, cr) = ark_sin_cos(r.roll * 0.017453292f32)
+    (
+        Vec3.new(cy * cp, sy * cp, sp),
+        Vec3.new(sr * sp * cy - cr * sy, sr * sp * sy + cr * cy, -(sr * cp)),
+        Vec3.new(-(cr * sp * cy + sr * sy), sr * cy - cr * sp * sy, cr * cp),
+    )
+}
+
+pub fn rotate_vector_by_rotator(v: Vec3, r: Rotator) -> Vec3 {
+    let (x, y, z) = rotator_axes(r)
+    Vec3.new(0.0f32 + v.z * z.x + v.y * y.x + v.x * x.x, 0.0f32 + v.z * z.y + v.y * y.y + v.x * x.y, 0.0f32 + v.z * z.z + v.y * y.z + v.x * x.z)
+}
+
+pub fn unrotate_vector_by_rotator(v: Vec3, r: Rotator) -> Vec3 {
+    let (x, y, z) = rotator_axes(r)
+    Vec3.new(0.0f32 + v.z * x.z + v.y * x.y + v.x * x.x, 0.0f32 + v.z * y.z + v.y * y.y + v.x * y.x, 0.0f32 + v.z * z.z + v.y * z.y + v.x * z.x)
+}
+
+/// Which way a direction points, without a roll: `FVector::Rotation`.
+pub fn vec_to_rotator(v: Vec3) -> Rotator {
+    Rotator.new(degrees_of(v.z, std.f32.sqrt(v.x * v.x + v.y * v.y)), degrees_of(v.y, v.x), 0.0f32)
+}
+
+/// Which way something with these three axes is turned: `FMatrix::Rotator`.
+fn axes_to_rotator(x: Vec3, y: Vec3, z: Vec3) -> Rotator {
+    let flat = Rotator.new(degrees_of(x.z, std.f32.sqrt(x.x * x.x + x.y * x.y)), degrees_of(x.y, x.x), 0.0f32)
+    let side = rotator_axes(flat).1
+    Rotator.new(flat.pitch, flat.yaw, degrees_of(side.y * z.y + side.x * z.x + side.z * z.z, side.y * y.y + side.x * y.x + side.z * y.z))
+}
+
+/// `FRotationMatrix::MakeFromX`, as a rotation.
+pub fn rotator_from_x(along: Vec3) -> Rotator {
+    let x = along.direction()
+    let up = if std.f32.abs(x.z) >= 0.9999f32 { Vec3.new(1.0f32, 0.0f32, 0.0f32) } else { Vec3.new(0.0f32, 0.0f32, 1.0f32) }
+    let y = Vec3.new(x.z * 0.0f32 - up.z * x.y, up.z * x.x - up.x * x.z, up.x * x.y - x.x * 0.0f32).direction()
+    axes_to_rotator(x, y, Vec3.new(y.z * x.y - y.y * x.z, y.x * x.z - y.z * x.x, y.y * x.x - y.x * x.y))
+}

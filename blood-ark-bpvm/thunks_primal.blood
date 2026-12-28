@@ -402,7 +402,10 @@ pub fn call_primal_thunk(
             if target is .Some(id) { host_set_prop_quiet(mut host, id, "TargetingTeam", .Int(arg_at(args, 0).as_i32())) }
             .None
         }
-        "getcharacterstatuscomponent" => .Some(.Object(target))
+        "getcharacterstatuscomponent" => .Some(.Object(match target {
+            .Some(id) => match host_get_prop_opt(host, id, "MyCharacterStatusComponent") { .Some(.Object(own)) => own, _ => .Some(id) }
+            .None => .None
+        }))
         "setmyinventorycomponent" => {
             if target is .Some(id) { host_set_prop_quiet(mut host, id, "MyInventoryComponent", arg_at(args, 0)) }
             .None
@@ -1155,7 +1158,8 @@ pub fn call_primal_thunk(
         }
         "playanimex" => {
             if target is .Some(id) { host_set_prop_quiet(mut host, id, "__LastAnimEx", .Name(arg_at(args, 0).as_str_value())) }
-            .Some(.Bool(false))
+            // How long it plays: nothing without one, and how long ours are is not known here.
+            .Some(.Float(0.0f32))
         }
         "getpassengersandseatindexes" => {
             let passengers: Vec<Value> = []
@@ -1262,7 +1266,7 @@ pub fn call_primal_thunk(
         // --- Singletons / DayCycle / Biome / Missions ---
         "bpgetgamedata" => .Some(.Object(.Some(host.singleton_game_data)))
         "getlevelexperienceramp" => .Some(.Int(0i32))
-        "getdaycyclemanager" => .Some(.Object(.Some(host.singleton_day_cycle)))
+        "getdaycyclemanager" => .Some(.Object(if host.singleton_day_cycle.id == 0u64 { .None } else { .Some(host.singleton_day_cycle) }))
         // @derived ShooterGameServer.pdb ADayCycleManager::IsDaytime (0x289d40), ADayCycleManager::ADayCycleManager DayTimeStart, DayTimeEnd
         "isdaytime" => {
             let read: [f32; 3] = [43200.0f32, 18900.0f32, 73440.0f32]

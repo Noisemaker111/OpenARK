@@ -70,14 +70,6 @@ pub struct Quat {
 pub fn Quat.identity() -> Quat { Quat { x: 0.0f32, y: 0.0f32, z: 0.0f32, w: 1.0f32 } }
 pub fn Quat.new(x: f32, y: f32, z: f32, w: f32) -> Quat { Quat { x, y, z, w } }
 
-pub fn Quat.rotate_vector(q: Quat, v: Vec3) -> Vec3 {
-    let qv = Vec3.new(q.x, q.y, q.z)
-    let t = qv.cross(v)
-    let t2 = Vec3.new(t.x * 2.0f32, t.y * 2.0f32, t.z * 2.0f32)
-    let c = qv.cross(t2)
-    Vec3.new(v.x + q.w * t2.x + c.x, v.y + q.w * t2.y + c.y, v.z + q.w * t2.z + c.z)
-}
-
 @derive(Copy, Eq, Show)
 pub struct Transform {
     pub rotation: Quat
@@ -87,12 +79,6 @@ pub struct Transform {
 
 pub fn Transform.identity() -> Transform {
     Transform { rotation: Quat.identity(), translation: Vec3.zero(), scale3d: Vec3.one() }
-}
-
-pub fn Transform.transform_position(t: Transform, p: Vec3) -> Vec3 {
-    let scaled = Vec3.new(p.x * t.scale3d.x, p.y * t.scale3d.y, p.z * t.scale3d.z)
-    let rot = t.rotation.rotate_vector(scaled)
-    Vec3.new(rot.x + t.translation.x, rot.y + t.translation.y, rot.z + t.translation.z)
 }
 
 /// UE4 `FText` literal representation.
@@ -221,24 +207,18 @@ pub fn rad_to_deg(rad: f32) -> f32 {
     rad * (180.0f32 / std.f32.PI)
 }
 
-pub fn rotator_to_quat(r: Rotator) -> Quat {
-    let (sp, cp) = std.f32.sin_cos(deg_to_rad(r.pitch) * 0.5f32)
-    let (sy, cy) = std.f32.sin_cos(deg_to_rad(r.yaw) * 0.5f32)
-    let (sr, cr) = std.f32.sin_cos(deg_to_rad(r.roll) * 0.5f32)
-    Quat.new(
-        cr * sp * sy - sr * cp * cy,
-        -cr * sp * cy - sr * cp * sy,
-        cr * cp * sy - sr * sp * cy,
-        cr * cp * cy + sr * sp * sy,
-    )
-}
-
-pub fn quat_to_rotator(q: Quat) -> Rotator {
-    let sinp = clamp_f32_safe(2.0f32 * (q.w * q.y - q.z * q.x), -1.0f32, 1.0f32)
-    let pitch = rad_to_deg(std.f32.asin(sinp))
-    let yaw = rad_to_deg(std.f32.atan2(2.0f32 * (q.w * q.z + q.x * q.y), 1.0f32 - 2.0f32 * (q.y * q.y + q.z * q.z)))
-    let roll = rad_to_deg(std.f32.atan2(2.0f32 * (q.w * q.x + q.y * q.z), 1.0f32 - 2.0f32 * (q.x * q.x + q.y * q.y)))
-    Rotator.new(pitch, yaw, roll)
+/// A number as C's `%.<places>f` prints it, a half rounded away from nothing.
+pub fn printed(v: f32, places: u64) -> str {
+    let scale = 1.0f64
+    for _ in 0..places { scale = scale * 10.0f64 }
+    let size = std.f64.abs(v.to_f64())
+    if !(size * scale < 9.0e18f64) { return "$v" }
+    // Exact: the number has 24 bits and the scale at most 20.
+    let all = std.f64.floor(size * scale + 0.5f64).to_i64()
+    let by = scale.to_i64()
+    let rest = "${all % by}"
+    while rest.len() < places { rest = "0$rest" }
+    "${if v < 0.0f32 || (v == 0.0f32 && v.to_bits() != 0u32) { "-" } else { "" }}${all / by}.$rest"
 }
 
 // --- C-prefix number parsers (`FCString::Atoi`, `Atoi64`, `Atod`) ---
@@ -601,8 +581,9 @@ pub fn Value.as_str_value(v: Value) -> str {
         .Int64(i) => "$i"
         .Float(f) => "$f"
         .Double(d) => "$d"
-        .Vector(vec) => "X=${vec.x} Y=${vec.y} Z=${vec.z}"
-        .Rotator(r) => "P=${r.pitch} Y=${r.yaw} R=${r.roll}"
+        // @derived ShooterGameServer.exe FVector::ToString "X=%3.3f Y=%3.3f Z=%3.3f", FRotator::ToString "P=%f Y=%f R=%f"
+        .Vector(vec) => "X=${printed(vec.x, 3u64)} Y=${printed(vec.y, 3u64)} Z=${printed(vec.z, 3u64)}"
+        .Rotator(r) => "P=${printed(r.pitch, 6u64)} Y=${printed(r.yaw, 6u64)} R=${printed(r.roll, 6u64)}"
         .Quat(q) => "X=${q.x} Y=${q.y} Z=${q.z} W=${q.w}"
         .Transform(t) => "Translation: (${t.translation.x},${t.translation.y},${t.translation.z})"
         .Object(o) => match o { .Some(oid) => "Object(${oid.id})", .None => "None" }

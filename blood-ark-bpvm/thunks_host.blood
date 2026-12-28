@@ -462,6 +462,8 @@ pub struct ArkNativeHost {
     dice: Vec<u32>
     /// What scripts do from now on, step by step, when somebody compares it.
     pub watched: Watched
+    /// A world whose lists nobody is in, whatever objects there are (script_answers.blood).
+    lists_nobody: bool
     pub xp_multiplier: f32
 
     // Object linkage & metadata
@@ -579,6 +581,7 @@ pub fn ArkNativeHost.new() -> ArkNativeHost {
         rng: DeterministicRng.new(0xA4F1_5EED_2026_1215u64),
         dice: Vec.new<u32>(),
         watched: Watched.new(false),
+        lists_nobody: false,
         xp_multiplier: 1.0f32,
         owners: Map.new(),
         controllers: Map.new(),
@@ -646,6 +649,7 @@ pub fn ArkNativeHost.mem_only(move mem: MemoryHost) -> ArkNativeHost {
         rng: DeterministicRng.new(0xA4F1_5EED_2026_1215u64),
         dice: Vec.new<u32>(),
         watched: Watched.new(false),
+        lists_nobody: false,
         xp_multiplier: 1.0f32,
         owners: Map.new(),
         controllers: Map.new(),
@@ -1136,7 +1140,7 @@ pub fn ArkNativeHost.get_actor_location(host: ArkNativeHost, id: ObjectId) -> Ve
     if prop_res is .Ok(v) {
         if !(v is .None) { return v.as_vector() }
     }
-    Vec3.zero()
+    host.get_actor_transform(id).translation
 }
 
 pub fn ArkNativeHost.set_actor_location(mut host: ArkNativeHost, id: ObjectId, loc: Vec3) {
@@ -1155,9 +1159,9 @@ pub fn ArkNativeHost.set_actor_location(mut host: ArkNativeHost, id: ObjectId, l
 
 pub fn ArkNativeHost.get_actor_rotation(host: ArkNativeHost, id: ObjectId) -> Rotator {
     if host.transforms.get_view(id.id) is .Some(tf) {
-        return quat_to_rotator_exact(tf.rotation)
+        return quat_to_rotator(tf.rotation)
     }
-    Rotator.zero()
+    quat_to_rotator(host.get_actor_transform(id).rotation)
 }
 
 pub fn ArkNativeHost.set_actor_rotation(mut host: ArkNativeHost, id: ObjectId, rot: Rotator) {
@@ -1176,12 +1180,17 @@ pub fn ArkNativeHost.set_actor_rotation(mut host: ArkNativeHost, id: ObjectId, r
 }
 
 pub fn ArkNativeHost.get_actor_transform(host: ArkNativeHost, id: ObjectId) -> Transform {
-    host.transforms.lookup(id.id) ?? Transform.identity()
+    if host.transforms.lookup(id.id) is .Some(at) { return at }
+    // A part nothing placed stands where the one it is part of does.
+    if host.memory.get_class_name(id) is .Some(class) {
+        if ascii_lower(class).contains("component") { if host.owners.lookup(id.id) is .Some(of) { if host.transforms.lookup(of.id) is .Some(at) { return at } } }
+    }
+    Transform.identity()
 }
 
 pub fn ArkNativeHost.set_actor_transform(mut host: ArkNativeHost, id: ObjectId, tf: Transform) {
     host.transforms.insert(id.id, tf)
-    let rot = quat_to_rotator_exact(tf.rotation)
+    let rot = quat_to_rotator(tf.rotation)
     if host.movement.remove(id.id) is .Some(was) {
         let mv = was
         mv.location = tf.translation
@@ -1377,6 +1386,7 @@ pub fn ArkNativeHost.find_actors_with_tag(host: ArkNativeHost, tag: str) -> Vec<
 
 pub fn ArkNativeHost.find_actors_by_class(host: ArkNativeHost, class_name: str) -> Vec<ObjectId> {
     let out: Vec<ObjectId> = []
+    if host.lists_nobody { return out }
     let keys = host.memory.objects.keys_view()
     for i in 0..keys.len() {
         let cid = ObjectId { id: keys[i] }
@@ -1393,6 +1403,7 @@ pub fn ArkNativeHost.find_actors_by_class(host: ArkNativeHost, class_name: str) 
 pub fn ArkNativeHost.query_actors_in_radius(host: ArkNativeHost, center: Vec3, radius: f32) -> Vec<ObjectId> {
     let r2 = radius * radius
     let out: Vec<ObjectId> = []
+    if host.lists_nobody { return out }
     let keys = host.transforms.keys_view()
     for i in 0..keys.len() {
         let cid = ObjectId { id: keys[i] }

@@ -435,7 +435,7 @@ test "decompile audit victorycore time traces and curves" {
     let (curved_lin, _) = call_thunk(mut host, .None, .Some("VictoryCore"), "MapRangeToCurveClamped", [.Float(5.0f32), .Float(0.0f32), .Float(10.0f32), .Float(100.0f32), .Float(200.0f32), .Byte(0u8)])?
     assert curved_lin is .Some(cv) && std.f32.abs(cv.as_f32() - 150.0f32) < 1.0e-3f32
     let orig = Rotator { pitch: 25.0f32, yaw: -45.0f32, roll: 15.0f32 }
-    let back = quat_to_rotator_exact(rotator_to_quat(orig))
+    let back = quat_to_rotator(rotator_to_quat(orig))
     assert std.f32.abs(back.pitch - orig.pitch) < 1.0e-2f32 && std.f32.abs(back.yaw - orig.yaw) < 1.0e-2f32 && std.f32.abs(back.roll - orig.roll) < 1.0e-2f32
     let scene = PhysicsScene.new()
     let floor_id = host.spawn_actor_at("PrimalStructure", Vec3.zero(), .None)
