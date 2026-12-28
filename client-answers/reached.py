@@ -129,12 +129,17 @@ def places(ark):
     return out
 
 
+# What ran of a subject, and that somebody listens: it takes a process longer to start than to go on with the next.
+seen, LISTENS = set(), []
+
+
 def ran(package):
     import unicorn as U
-    ark, seen = KIND.ark, set()
-    ark.uc.ctl_flush_tb()
-    for rva in PLACES:
-        ark.uc.hook_add(U.UC_HOOK_CODE, lambda uc, at, size, _: seen.add(at - BASE), begin=BASE + rva, end=BASE + rva)
+    uc = KIND.ark.uc
+    if not LISTENS:
+        uc.ctl_flush_tb()
+        LISTENS.extend(uc.hook_add(U.UC_HOOK_CODE, lambda uc, at, size, _: seen.add(at - BASE), begin=BASE + rva, end=BASE + rva) for rva in PLACES)
+    seen.clear()
     began = time.time()
     try:
         KIND.told(package)
@@ -258,7 +263,7 @@ if __name__ == "__main__":
         done = {package for package, *_ in lines_of(RAN)}
         jobs = [p for p in KIND.subjects() if p not in done and (not part or re.search(part[0], p))]
         print(len(jobs), "to run", flush=True)
-        with FORK.Pool(PROCESSES, maxtasksperchild=1) as pool, RAN.open("a") as f:
+        with FORK.Pool(PROCESSES) as pool, RAN.open("a") as f:
             for r in pool.imap_unordered(ran, jobs):
                 print(json.dumps(r), file=f, flush=True)
         sys.exit()
