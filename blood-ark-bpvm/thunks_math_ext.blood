@@ -676,8 +676,8 @@ pub fn call_math_ext_thunk(
             .Some(.Rotator(quat_to_rotator(quat_mul(qb, qa))))
         }
         "negaterotator" => {
-            let r = arg_at(args, 0).as_rotator()
-            .Some(.Rotator(Rotator.new(-r.pitch, -r.yaw, -r.roll)))
+            // @derived ShooterGameServer.pdb UKismetMathLibrary::NegateRotator FRotator::GetInverse
+            .Some(.Rotator(quat_to_rotator(turned_back(rotator_to_quat(arg_at(args, 0).as_rotator())))))
         }
         "normalizeddeltarotator" => {
             let ra = arg_at(args, 0).as_rotator()

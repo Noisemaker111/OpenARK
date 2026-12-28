@@ -18,7 +18,7 @@ pub fn has_ark_ext_thunk(lower_name: str) -> bool {
         | "getowningprimalcharacter" | "istargeting"
         | "getmaxspeed" | "stopmovementimmediately"
         | "playanimmontage" | "trygetpawnowner"
-        | "getaimoffsetstransform" | "getoverridenmontage" | "getoverridenanimsequence" | "getdinoridinganimation"
+        | "getaimoffsetstransform" | "usealtaimoffsetanim" | "usealternatestandinganim" | "getoverridenmontage" | "getoverridenanimsequence" | "getdinoridinganimation" | "getdinoridingmoveanimation"
         | "settekignoremoveinput" | "settekignorelookinput"
         | "bpisbasedondynamicactor" | "forceupdatecharacter"
         | "isattachedtosomething" | "setanimweightsforattackatindex"
@@ -399,29 +399,21 @@ priv fn call_ark_ext_char_thunk(
             .Some(.Object(if pawn is .Some(p) && host.is_a(p, "Pawn") { pawn } else { .None }))
         }
 
-        "getaimoffsetstransform" => .Some(.Transform(Transform.identity()))
+        "getaimoffsetstransform" => .Some(.Rotator(match target { .Some(id) => host.aims_with_root(id, mut args), .None => Rotator.zero() }))
         // @derived ShooterGameServer.pdb AShooterCharacter::GetOverridenMontage, AShooterCharacter::GetOverridenAnimSequence
+        // @derived ShooterGameServer.pdb AShooterCharacter::UseAlternateStandingAnim, AShooterCharacter::IsUsingClimbingPick
+        "usealternatestandinganim" => .Some(.Bool(match target {
+            .Some(id) => host.held_flag(id, "bIsViewingInventory") || host.held_flag(id, "bIsOnSeatingStructure") || host.held_flag(id, "bForceSeatingAnim") || host.holds_a_climber(id)
+            .None => false
+        }))
+        // @derived ShooterGameServer.pdb AShooterCharacter::UseAltAimOffsetAnim, AShooterWeapon::UseAlternateAimOffsetAnim
+        "usealtaimoffsetanim" => {
+            let weapon: Option<ObjectId> = match target { .Some(id) => host.object_prop(id, "CurrentWeapon"), .None => .None }
+            .Some(.Bool(match weapon { .Some(w) => host.held_flag(w, "bUseAlternateAimOffset"), .None => false }))
+        }
         "getoverridenmontage" => .Some(.Object(match target { .Some(id) => host.of_this_map(id, "Montage", arg_at(args, 0).as_object()), .None => .None }))
         "getoverridenanimsequence" => .Some(.Object(match target { .Some(id) => host.of_this_map(id, "Sequence", arg_at(args, 0).as_object()), .None => .None }))
-        // What a survivor does on what they ride: as it says while it hangs on a wall and they hold a weapon, as it says, or their own; then what the
-        // weapon in hand puts in its place.
-        // @derived ShooterGameServer.pdb AShooterCharacter::GetDinoRidingAnimation
-        "getdinoridinganimation" => {
-            let .Some(id) = target else { return .Some(.Some(.Object(.None))) }
-            let weapon = host.object_prop(id, "CurrentWeapon")
-            let shown: Option<ObjectId> = host.object_prop(id, "DefaultDinoRidingAnimation")
-            if host.object_prop(id, "RidingDino") is .Some(dino) {
-                let latched = weapon is .Some(_) && (match host_get_prop_opt(host, dino, "bIsLatched") { .Some(v) => v.as_bool(), .None => false })
-                let hangs: Option<ObjectId> = if latched { host.object_prop(dino, "LatchedRiderAnimOverride") } else { .None }
-                if hangs is .Some(_) { shown = hangs } else if host.object_prop(dino, "RiderAnimOverride") is .Some(x) { shown = .Some(x) }
-            }
-            if weapon is .Some(w) {
-                let from = host_get_prop_opt(host, w, "OverrideRiderAnimSequenceFrom") ?? .None
-                let to = host_get_prop_opt(host, w, "OverrideRiderAnimSequenceTo") ?? .None
-                if from is .Array(a) && to is .Array(b) { for i in 0..a.len() { if a[i].as_object() == shown && i < b.len() { return .Some(.Some(b[i].clone())) } } }
-            }
-            .Some(.Object(shown))
-        }
+        "getdinoridinganimation" | "getdinoridingmoveanimation" => .Some(.Object(match target { .Some(id) => host.riding(id, lower_name == "getdinoridingmoveanimation"), .None => .None }))
         _ => return .None
     }
     .Some(move v)

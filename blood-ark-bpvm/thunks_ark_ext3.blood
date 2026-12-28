@@ -98,7 +98,15 @@ pub fn call_ark_ext3_thunk(
             }
             .None
         }
-        "getblockingshieldoffsets" => .Some(.Vector(Vec3.new(0.0f32, 0.0f32, 0.0f32)))
+        // @derived ShooterGameServer.pdb AShooterCharacter::GetBlockingShieldOffsets
+        "getblockingshieldoffsets" => {
+            let shield: Option<ObjectId> = match target { .Some(id) => host.shield_of(id), .None => .None }
+            if shield is .Some(item) {
+                if args.len() > 0 { args[0] = host.held(item, "BlockingShieldFPVTranslation") }
+                if args.len() > 1 { args[1] = host.held(item, "BlockingShieldFPVRotation") }
+            }
+            .Some(.Bool(shield is .Some(_)))
+        }
         "getusersettings" => .Some(.Object(.Some(host.singleton_game_instance)))
         "getcameraaimviewpoint" => {
             let loc = match target { .Some(id) => host.get_actor_location(id), .None => Vec3.new(0.0f32, 0.0f32, 0.0f32) }
