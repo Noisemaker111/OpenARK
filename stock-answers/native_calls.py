@@ -259,6 +259,10 @@ class Calls:
                 members = self.a.layouts.enum(t[5:]).values()
                 if members and not any((v & ((1 << (8*n))-1)) == value for v in members):
                     raise Unanswered(f"undeclared enum call argument {i} of {self.a.where()}: {t}")
+            if (self.frame.registry and t == "void *" and sig.params[-2:] == ("FFrame &", "void *")
+                    and self.frame.registry.empty_result(self.a, self.last[0], i, value)):
+                yield "@no result;"
+                continue
             arg = self.frame.describe(t, value)
             # Event dispatch takes the function and its parameter block first.
             # A frame constructor instead takes an owner, a function and fresh local storage.
