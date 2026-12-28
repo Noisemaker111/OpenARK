@@ -1,0 +1,145 @@
+/// What becomes of a screen when one of its elements is changed, and what the elements say, asked as ARK was
+/// (`client-answers/change_questions.py`).
+namespace blood_ark_client
+
+/// What stands for an answer after a change nothing of ours makes: ARK gives no such number.
+const NOT_OURS: f32 = -123456.0f32
+
+/// The elements whose functions are asked on a screen.
+fn changes_a_screen(function: str) -> bool {
+    let kind = function[0u64..function.find("::") catch { NotFound => { return false } }].clone()
+    let kinds: Vec<str> = ["UWidget", "UPanelWidget", "UPrimalRichTextBlock", "UBorder", "UButton", "UCustomButtonWidget", "UCanvasPanel", "USizeBox", "USpacer", "UTextBlock", "UImage", "UProgressBar", "USlider", "UWidgetSwitcher", "UEditableText", "UEditableTextBox", "UMultiLineEditableTextBox", "UScrollBox", "UCheckBox", "UMenuAnchor", "UDataListEntryButton", "UComboBoxString"]
+    kind.ends_with("Slot") || kinds.contains(kind)
+}
+
+/// `subject` is a screen, the number of an element in its file, and what is done to it first when the question is what it says after
+/// that, with texts behind bars.
+fn AskedScreen.change(mut s: AskedScreen, function: str, subject: str, n: Vec<f32>) -> Option<Vec<f32>> needs { std.sys.Fs, std.sys.Env } fails { std.sys.IoError } {
+    let texts = subject.split("|")
+    let words = texts[0].split(" ")
+    let text = if texts.len() > 1u64 { texts[1].clone() } else { "" }
+    let asked = if n.len() > 0u64 { std.text.join(n.slice(0u64, n.len() - 1u64).map { x => "$x" }, " ") } else { "" }
+    let key = "$function $subject $asked"
+    if s.package != key {
+        let .Some((doc, bank)) = screen_as_it_opens(words[0])? else { return .None }
+        let .Some(id) = doc.node_in_file(words[1]) else { return .Some([]) }
+        if words.len() > 2u64 {
+            let given: Vec<f32> = []
+            for i in 3u64..words.len() { given.push(answer_decimal(words[i])) }
+            if !doc.does(words[2], id, given, text) { return .Some([NOT_OURS]) }
+        }
+        if doc.says(function, id, bank) is .Some(said) { return .Some(said) }
+        if !doc.does(function, id, n, text) { return .None }
+        s.rows = told_screen(doc, mut bank)
+        s.package = key
+    }
+    let at = n[n.len() - 1u64].to_u64()
+    .Some(if at < s.rows.len() { s.rows[at].clone() } else { [] })
+}
+
+priv fn answer_decimal(text: str) -> f32 { (std.num.parse_f64(text) catch { std.Malformed { .. } => 0.0f64 }).to_f32() }
+
+fn UmgDocument.node_in_file(doc: UmgDocument, number: str) -> Option<u64> {
+    for i in 0u64..doc.nodes.len() { if "${doc.nodes[i].export_idx + 1u64}" == number { return .Some(i) } }
+    .None
+}
+
+/// Does what ARK's function of that name does, or says that nothing of ours does.
+fn UmgDocument.does(mut doc: UmgDocument, function: str, id: u64, n: Vec<f32>, text: str) -> bool {
+    let given = n.clone()
+    while given.len() < 4u64 { given.push(0.0f32) }
+    let (a, b, c, d) = (given[0], given[1], given[2], given[3])
+    let color = UmgColor.rgba(a, b, c, d)
+    let yes = a != 0.0f32
+    match function {
+        "UWidget::SetVisibility" => doc.set_visibility(id, UmgVisibility.of_number(a.to_u32()))
+        "UWidget::SetVisible" => doc.set_visible(id, yes)
+        "UWidget::SetIsEnabled" => doc.set_enabled(id, yes)
+        "UWidget::SetRenderAngle" => doc.set_render_angle(id, a)
+        "UWidget::SetRenderScale" => doc.set_render_scale(id, a, b)
+        "UWidget::SetRenderTranslation" => doc.set_render_translation(id, a, b)
+        "UWidget::SetRenderTransformPivot" => doc.set_render_pivot(id, a, b)
+        "UWidget::SetClipChildren" => doc.set_clip_children(id, yes)
+        "UWidget::RemoveFromParent" => doc.remove_from_parent(id)
+        "UPanelWidget::ClearChildren" => doc.clear_children(id)
+        "UPanelWidget::RemoveChildAt" => { let _ = doc.remove_child_at(id, a.to_u64()) }
+        "UBorderSlot::SetPadding" | "UButtonSlot::SetPadding" | "UHorizontalBoxSlot::SetPadding" | "UVerticalBoxSlot::SetPadding" | "UOverlaySlot::SetPadding" => doc.set_slot_padding(id, UmgMargin { left: a, top: b, right: c, bottom: d })
+        "UHorizontalBoxSlot::SetHorizontalAlignment" | "UOverlaySlot::SetHorizontalAlignment" => doc.set_slot_h_align(id, UmgHAlign.of_number(a.to_u32()))
+        "UHorizontalBoxSlot::SetVerticalAlignment" | "UOverlaySlot::SetVerticalAlignment" => doc.set_slot_v_align(id, UmgVAlign.of_number(a.to_u32()))
+        "UCanvasPanelSlot::SetPosition" => doc.set_position(id, a, b)
+        "UCanvasPanelSlot::SetSize" => doc.set_size(id, a, b)
+        "UCanvasPanelSlot::SetAnchors" => doc.set_anchors(id, a, b, c, d)
+        "UCanvasPanelSlot::SetAlignment" => doc.set_alignment(id, a, b)
+        "UCanvasPanelSlot::SetAutoSize" => doc.set_auto_size(id, yes)
+        "UCanvasPanelSlot::SetZOrder" => doc.set_z_order(id, a.to_i32())
+        "USizeBox::SetWidthOverride" => doc.hold_size(id, .Width, .Some(a))
+        "USizeBox::SetHeightOverride" => doc.hold_size(id, .Height, .Some(a))
+        "USizeBox::SetMinDesiredWidth" => doc.hold_size(id, .MinWidth, .Some(a))
+        "USizeBox::SetMinDesiredHeight" => doc.hold_size(id, .MinHeight, .Some(a))
+        "USizeBox::SetMaxDesiredWidth" => doc.hold_size(id, .MaxWidth, .Some(a))
+        "USizeBox::SetMaxDesiredHeight" => doc.hold_size(id, .MaxHeight, .Some(a))
+        "USizeBox::ClearWidthOverride" => doc.hold_size(id, .Width, .None)
+        "USizeBox::ClearHeightOverride" => doc.hold_size(id, .Height, .None)
+        "USizeBox::ClearMinDesiredWidth" => doc.hold_size(id, .MinWidth, .None)
+        "USizeBox::ClearMinDesiredHeight" => doc.hold_size(id, .MinHeight, .None)
+        "USizeBox::ClearMaxDesiredWidth" => doc.hold_size(id, .MaxWidth, .None)
+        "USizeBox::ClearMaxDesiredHeight" => doc.hold_size(id, .MaxHeight, .None)
+        "USpacer::SetSize" => doc.set_spacer(id, a, b)
+        "UTextBlock::SetText" | "UPrimalRichTextBlock::SetText" | "UPrimalRichTextBlock::SetString" | "UTextBlock::SetString" | "UEditableText::SetText" | "UEditableTextBox::SetText" | "UMultiLineEditableTextBox::SetText" => doc.set_text(id, text)
+        "UEditableText::SetHintText" => doc.set_hint(id, text)
+        "UTextBlock::SetColorAndOpacity" | "UImage::SetColorAndOpacity" => doc.set_color(id, color)
+        "UBorder::SetContentColorAndOpacity" | "UCanvasPanel::SetColorAndOpacity" => doc.set_content_color(id, color)
+        "UTextBlock::SetFontDrawScalar" => doc.set_font_scalar(id, a)
+        "UTextBlock::SetShadowOffset" => doc.set_shadow_offset(id, a, b)
+        "UTextBlock::SetJustification" => doc.set_justify(id, if a == 1.0f32 { .Center } else if a == 2.0f32 { .Right } else { .Left })
+        "UProgressBar::SetPercent" => doc.set_percent(id, a)
+        "UProgressBar::SetFillColorAndOpacity" => doc.set_fill_color(id, color)
+        "UWidgetSwitcher::SetActiveWidgetIndex" => doc.set_active_child(id, a.to_i32())
+        "UBorder::SetBrushColor" | "UEditableTextBox::SetRecoloredTextColor" | "UMultiLineEditableTextBox::SetForegroundColor" => doc.set_color(id, color)
+        "UBorder::SetHorizontalAlignment" => doc.set_inside_h_align(id, UmgHAlign.of_number(a.to_u32()))
+        "UCheckBox::SetCheckedState" => doc.set_checked(id, a.to_u32())
+        "UCheckBox::SetIsChecked" => doc.set_checked(id, if yes { 1u32 } else { 0u32 })
+        "UEditableText::SetIsPassword" => doc.set_password(id, yes)
+        "UEditableTextBox::ClearError" => doc.clear_error(id)
+        "UCustomButtonWidget::SetToggledState" => doc.set_toggled(id, yes)
+        "UScrollBox::SetScrollOffset" => doc.scroll_to(id, a)
+        "UScrollBox::ScrollBy" => doc.scroll_by(id, a)
+        "USlider::SetValue" => doc.set_slider(id, a)
+        _ => { return false }
+    }
+    true
+}
+
+fn both(p: (f32, f32)) -> Vec<f32> { [p.0, p.1] }
+
+/// What an element says, or nothing when that function is not one that only answers.
+fn UmgDocument.says(doc: UmgDocument, function: str, id: u64, bank: UmgAssetBank) -> Option<Vec<f32>> {
+    let slot = doc.nodes[id].slot
+    let out: Vec<f32> = match function {
+        "UWidget::GetVisibility" => [doc.visibility_of(id).number().to_f32()]
+        "UWidget::IsVisible" => [yes(doc.is_visible(id))]
+        "UWidget::IsVisibleRecursive" => [yes(doc.is_visible_with_all_around(id))]
+        "UWidget::GetIsEnabled" => [yes(doc.is_enabled(id))]
+        "UWidget::GetIsThisAndParentsEnabled" => [yes(doc.is_enabled_with_all_around(id))]
+        "UPanelWidget::GetChildrenCount" | "UWidgetSwitcher::GetNumWidgets" => [doc.children_count(id).to_f32()]
+        "UWidgetSwitcher::GetActiveWidgetIndex" => [doc.active_child(id).to_f32()]
+        "UCanvasPanelSlot::GetPosition" => both(doc.position_of(id))
+        "UCanvasPanelSlot::GetSize" => both(doc.size_of(id))
+        "UCanvasPanelSlot::GetAnchors" => [slot.anchor_min_x, slot.anchor_min_y, slot.anchor_max_x, slot.anchor_max_y]
+        "UTextBlock::GetText" | "UEditableTextBox::GetText" => [screen_number(doc.text_of(id))]
+        "UMultiLineEditableTextBox::GetText" => [screen_number(doc.text_of(id))]
+        "UCheckBox::IsChecked" => [yes(doc.nodes[id].live.check.state == 1u32)]
+        "UCustomButtonWidget::GetToggledState" => [yes(doc.nodes[id].live.toggled)]
+        "UWidget::IsHighlightable" => [yes(doc.nodes[id].live.highlightable)]
+        "UWidget::CanNavigateToDifferentPanelRecursive" => [yes(doc.may_leave_panel(id))]
+        "UScrollBox::GetScrollOffset" => [doc.nodes[id].live.scrolled]
+        "UScrollBox::GetVisibleChildrenCount" => [doc.scrolled_children(id).to_f32()]
+        "UScrollBox::GetScrollContentSize" => both(doc.scroll_content(id, screen_painted(doc, bank)))
+        "UScrollBox::GetScrollMax" => [doc.scroll_content(id, screen_painted(doc, bank)).1 + UMG_SCROLL_UNDER]
+        "UButton::GetButtonString" => [screen_number(doc.button_text(id))]
+        "USlider::GetValue" => [doc.slider_value(id)]
+        "UWidget::GetDesiredSize" => both(screen_painted(doc, bank).want[id])
+        _ => { return .None }
+    }
+    .Some(out)
+}

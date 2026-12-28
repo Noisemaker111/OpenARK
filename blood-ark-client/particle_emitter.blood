@@ -61,6 +61,7 @@ pub struct ParticleStage {
     /// @derived ShooterGame.pdb Scalability::FQualityLevels::EffectsQuality
     pub quality: i32
     pub tiles: ParticleTiles
+    pub heard: ParticleHeard
 }
 
 /// A module's own dice, when it has them.
@@ -254,6 +255,7 @@ pub fn ParticleFlow.start(e: ParticleEffect, emitter: u64, mut s: ParticleStage)
     f.place = s.stand.at
     f.old = s.stand.at
     f.set_duration(e, mut s)
+    s.heard.step("FParticleEmitterInstance::SetupEmitterDuration", f)
     if kind == ParticleFlowKind.Card { f.set_duration(e, mut s) }
     let size = PARTICLE_OWN
     for i in 0u64..high.modules.len() {
@@ -284,6 +286,7 @@ pub fn ParticleFlow.start(e: ParticleEffect, emitter: u64, mut s: ParticleStage)
     if f.kind != ParticleFlowKind.Mesh { f.mesh_turns = false }
     f.stride = (size + 3u64) / 4u64 * 4u64
     f.turn_with(s, high.required)
+    s.heard.step("FParticleEmitterInstance::UpdateTransforms", f)
     if kind == ParticleFlowKind.Card {
         f.deal(e, mut s)
         return f
@@ -291,6 +294,11 @@ pub fn ParticleFlow.start(e: ParticleEffect, emitter: u64, mut s: ParticleStage)
     if e.emitters[emitter].quality_scale > 0.0f32 {
         let first = e.emitters[emitter].first_count
         f.widen((if first > 0i32 { std.num.min(first, 100i32) } else if high.peak > 0i32 { std.num.min(high.peak, 100i32) } else { 10i32 }).to_u64())
+        f.widened(mut s)
+    }
+    for name in ["InitParameters", "Init"] {
+        s.heard.step("FParticleEmitterInstance::$name", f)
+        if f.kind == ParticleFlowKind.Mesh { s.heard.step("FParticleMeshEmitterInstance::$name", f) }
     }
     f
 }
@@ -302,6 +310,11 @@ priv fn ParticleFlow.widen(mut f: ParticleFlow, room: u64) {
     while f.data.len() < room * f.stride { f.data.push(0.0f32) }
     while f.order.len() < room { f.order.push(f.order.len().to_u16()) }
     f.room = room
+}
+
+fn ParticleFlow.widened(f: ParticleFlow, mut s: ParticleStage) {
+    s.heard.step("FParticleEmitterInstance::Resize", f)
+    if f.kind == ParticleFlowKind.Mesh { s.heard.step("FParticleMeshEmitterInstance::Resize", f) }
 }
 
 /// How long it runs before it starts over, and how long it waits first: for every level of detail, since each may roll its own.
@@ -339,16 +352,29 @@ pub fn ParticleFlow.tick(mut f: ParticleFlow, e: ParticleEffect, mut s: Particle
     if f.kind == ParticleFlowKind.Mesh && f.mesh_turns { f.turn_meshes(e, r, dt) }
     let first = f.age <= 0.0f32
     let wait = f.go_on(e, mut s, r, dt)
+    s.heard.step("FParticleEmitterInstance::Tick_EmitterTimeSetup", f)
     f.end_old()
+    s.heard.step("FParticleEmitterInstance::KillParticles", f)
     f.start_over(e, dt)
+    s.heard.step("FParticleEmitterInstance::ResetParticleParameters", f)
     f.change(e, mut s, dt)
-    if !f.halted && f.time >= 0.0f32 && (r.loops == 0i32 || f.loops < r.loops || f.age < r.loops.to_f32() * f.duration || first) { f.left = f.make(e, mut s, dt) }
+    s.heard.step("FParticleEmitterInstance::Tick_ModuleUpdate", f)
+    if !f.halted && f.time >= 0.0f32 && (r.loops == 0i32 || f.loops < r.loops || f.age < r.loops.to_f32() * f.duration || first) {
+        f.left = f.make(e, mut s, dt)
+        s.heard.step("FParticleEmitterInstance::Spawn", f)
+    }
+    s.heard.step("FParticleEmitterInstance::Tick_SpawnParticles", f)
     if f.active > 0u64 {
-        f.move_on(dt)
         f.swing(e, dt)
+        s.heard.step("FParticleEmitterInstance::UpdateOrbitData", f)
+        f.move_on(dt)
+        s.heard.step(if f.kind == ParticleFlowKind.Mesh { "FParticleMeshEmitterInstance::UpdateBoundingBox" } else { "FParticleEmitterInstance::UpdateBoundingBox" }, f)
     }
     f.change_last(e, mut s, dt)
+    s.heard.step("FParticleEmitterInstance::Tick_ModuleFinalUpdate", f)
     f.time = wait + f.time
+    s.heard.step("FParticleEmitterInstance::Tick", f)
+    if f.kind == ParticleFlowKind.Mesh { s.heard.step("FParticleMeshEmitterInstance::Tick", f) }
 }
 
 /// Moves the emitter's clock, and starts it over when its time is up. Answers how long it still waits.
@@ -357,6 +383,7 @@ fn ParticleFlow.go_on(mut f: ParticleFlow, e: ParticleEffect, mut s: ParticleSta
     f.old = if s.just_started { s.stand.at } else { f.place }
     f.place = s.stand.at
     f.turn_with(s, r)
+    s.heard.step("FParticleEmitterInstance::UpdateTransforms", f)
     f.age = dt + f.age
     let over = false
     if r.old_time {
@@ -373,7 +400,10 @@ fn ParticleFlow.go_on(mut f: ParticleFlow, e: ParticleEffect, mut s: ParticleSta
         f.loops += 1i32
         for lod in 0u64..f.fired.len() { for b in 0u64..f.fired[lod].len() { f.fired[lod][b] = false } }
         if !r.old_time { f.time -= f.duration }
-        if r.duration_each_loop || (r.delay_once && f.loops == 1i32) { f.set_duration(e, mut s) }
+        if r.duration_each_loop || (r.delay_once && f.loops == 1i32) {
+            f.set_duration(e, mut s)
+            s.heard.step("FParticleEmitterInstance::SetupEmitterDuration", f)
+        }
         let lod = e.emitters[f.emitter].lods[f.level]
         for i in 0u64..lod.modules.len() {
             let m = e.modules[lod.modules[i]]
@@ -500,7 +530,10 @@ priv fn ParticleFlow.make(mut f: ParticleFlow, e: ParticleEffect, mut s: Particl
         let scale = s.one(spawn.val[1u64], f.time)
         rate = std.f32.max(rate + s.one(spawn.val[0u64], f.time) * scale, 0.0f32)
     }
-    if by_burst { burst = f.burst(e, mut s, mut dt) }
+    if by_burst {
+        burst = f.burst(e, mut s, mut dt)
+        s.heard.step("FParticleEmitterInstance::GetCurrentBurstRateOffset", f)
+    }
     let share = 1.0f32
     for k in s.quality..2i32 { share *= own }
     rate = std.f32.max(share * rate, 0.0f32)
@@ -520,9 +553,12 @@ priv fn ParticleFlow.make(mut f: ParticleFlow, e: ParticleEffect, mut s: Particl
     let total = had + count + burst
     if total >= f.room.to_i32() {
         f.widen(((std.f32.sqrt(std.f32.sqrt(total.to_f32())) + 1.0f32).to_i32() + total).to_u64())
+        f.widened(mut s)
     }
     f.bear(e, mut s, count, since, every)
+    s.heard.step("FParticleEmitterInstance::SpawnParticles", f)
     f.bear(e, mut s, burst, since, 0.0f32)
+    s.heard.step("FParticleEmitterInstance::SpawnParticles", f)
     left
 }
 
@@ -578,6 +614,7 @@ priv fn ParticleFlow.settle(mut f: ParticleFlow, e: ParticleEffect, mut s: Parti
     f.add(p + PARTICLE_PLACE, f.vec(p + PARTICLE_VELOCITY).times(since))
     f.data[p + PARTICLE_FLAGS] = std.f32.from_bits(f.flags(p) | (f.counter & PARTICLE_COUNTED))
     f.counter += 1u32
+    s.heard.step("FParticleEmitterInstance::PostSpawn", f)
     if f.kind != ParticleFlowKind.Mesh { return }
     let at = p + f.mesh_at
     if r.alignment == 3u8 {
@@ -591,6 +628,7 @@ priv fn ParticleFlow.settle(mut f: ParticleFlow, e: ParticleEffect, mut s: Parti
         f.set(at, range)
         f.add(at + 6u64, range)
     }
+    s.heard.step("FParticleMeshEmitterInstance::PostSpawn", f)
 }
 
 /// Turns the meshes: along their way, or by how they were turned at birth and how fast they spin.

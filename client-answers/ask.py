@@ -44,6 +44,15 @@ def family(name):
     return keep
 
 
+def leave_generated(folder, names):
+    """A function is asked in one file. The generated questions (`tools/native-answers.sh`) are for those nothing else asks."""
+    for path in folder.glob("native-*.tsv"):
+        lines = path.read_text().splitlines()
+        kept = [line for line in lines if (line.split("\t")[0].split(" ", 1)[1] if line[0] in "#%" else line.split("\t")[0]) not in names]
+        if len(kept) < len(lines):
+            path.write_text("\n".join(kept) + "\n")
+
+
 class Sheet:
     """The answers of one family."""
 
@@ -77,6 +86,7 @@ class Sheet:
             if reached:
                 out.append(f"% {name}\t{len(reached[0])}\t{len(reached[1])}")
         path.write_text("\n".join(out + sorted(set(self.missed)) + self.lines + self.proofs) + "\n")
+        leave_generated(path.parent, set(self.heads))
 
     def each(self, subjects, ask):
         """Asks about every subject. One ARK's code cannot answer here is written down with the reason."""

@@ -171,7 +171,7 @@ class Program:
 
     def explore(self, r, size):
         """Both edges of each conditional jump. Read integer thresholds and floating constants from this image."""
-        edges, integers, floats = set(), {0, 1, -1}, set()
+        edges, integers, floats = set(), {0, 1, -1}, {4: set(), 8: set()}
         for op in self.md.disasm(self.a.read(BASE + r, size), BASE + r):
             if op.mnemonic.startswith("j") and op.mnemonic != "jmp" and op.operands[0].type == x86.X86_OP_IMM:
                 edges.add((op.address + op.size, op.operands[0].imm))
@@ -180,6 +180,8 @@ class Program:
                 for arg in op.operands:
                     if arg.type == x86.X86_OP_IMM:
                         integers.add(arg.imm)
-                    if arg.type == x86.X86_OP_MEM and arg.mem.base == x86.X86_REG_RIP and op.mnemonic.endswith("ss"):
-                        floats.add(self.a.u32(op.address + op.size + arg.mem.disp))
+                    if arg.type == x86.X86_OP_MEM and arg.mem.base == x86.X86_REG_RIP:
+                        at = op.address + op.size + arg.mem.disp
+                        if op.mnemonic.endswith(("ss", "sd")) and arg.size in floats:
+                            floats[arg.size].add(int.from_bytes(self.a.read(at, arg.size), "little"))
         return edges, integers, floats

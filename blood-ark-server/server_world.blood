@@ -180,6 +180,7 @@ pub fn ArkServer.load_world_from_save_file(
     srv.metadata = move hydrated.metadata
     srv.structures = move loaded_sw
     srv.load_structure_script_values(parsed)
+    for si in 0..srv.structures.structures.len() { let _ = srv.stand_up(si) }
     for si in 0..srv.structures.structures.len() {
         let sk = srv.structures.structures[si].kind.to_u64()
         if sk < srv.container_processors.len() {
