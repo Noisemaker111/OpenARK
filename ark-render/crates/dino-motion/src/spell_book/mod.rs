@@ -1,0 +1,297 @@
+//! The held Dino Book in first person: hands and book keyframed together for learning, storing and
+//! placing a dino, on the cooked book mesh (stock's arm bones with the book under the right wrist).
+//!
+//! Outside an act nothing is touched, so stock's own animations carry the closed book. During one the
+//! book is moved, its cover and pages are turned on their bones, and both arms are solved to hold it.
+
+use crate::math::{Quat, Transform, Vec3, smoothstep};
+use crate::skeleton::{ArmIkTarget, ArmRig, Skeleton, SurvivorRig, solve_arm_ik};
+
+/// The book's size and hinge in `books.py`, before the cooker's scale.
+const HINGE_Y: f32 = 9.0;
+/// How far the cover turns from shut to fully open (`books.py` `pose`).
+const OPEN_TURN: f32 = core::f32::consts::PI * 0.985;
+
+/// What the holder is doing. `t` runs 0..1 over the act; `elapsed_s` drives page turns and breathing.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub enum BookAct {
+    /// Reading a dino into the book: open, pages turning, for as long as it takes.
+    Learn { progress: f32, elapsed_s: f32 },
+    /// Learned: the book claps shut and lifts.
+    Finish { t: f32 },
+    /// Taking a dino back: the open book is offered to it and snaps shut on it.
+    Store { t: f32 },
+    /// Releasing a dino: drawn in, thrown open towards the aim while the free hand casts it out.
+    Place { t: f32 },
+}
+
+/// Where the book is and what the hands do, in camera centimetres (forward, right, up).
+#[derive(Clone, Copy, Debug)]
+struct Frame {
+    /// The spine when open, the middle of the book when shut.
+    at: [f32; 3],
+    /// Turn about the upright, degrees; negative shows the spine.
+    turn: f32,
+    /// Top tilted away from the eye, degrees, so an open page faces up at the reader.
+    lean: f32,
+    open: f32,
+    /// How much of this pose replaces stock's animation.
+    weight: f32,
+    /// The free left hand: 0 away, 1 under the open book or casting.
+    left: f32,
+    /// 0 the left hand supports the book, 1 it is flung out, palm to the target.
+    cast: f32,
+    flip: f32,
+}
+
+const SHUT: Frame = Frame { at: [28.0, 11.0, -8.0], turn: -18.0, lean: 12.0, open: 0.0, weight: 0.0, left: 0.0, cast: 0.0, flip: 0.0 };
+const READ: Frame = Frame { at: [30.0, 1.0, -6.0], turn: 0.0, lean: 34.0, open: 1.0, weight: 1.0, left: 1.0, cast: 0.0, flip: 0.0 };
+
+fn mix(a: Frame, b: Frame, k: f32) -> Frame {
+    let k = smoothstep(k.clamp(0.0, 1.0));
+    let l = |x: f32, y: f32| x + (y - x) * k;
+    Frame {
+        at: core::array::from_fn(|i| l(a.at[i], b.at[i])),
+        turn: l(a.turn, b.turn),
+        lean: l(a.lean, b.lean),
+        open: l(a.open, b.open),
+        weight: l(a.weight, b.weight),
+        left: l(a.left, b.left),
+        cast: l(a.cast, b.cast),
+        flip: l(a.flip, b.flip),
+    }
+}
+
+/// The frame at `t` along `keys` of (time, frame).
+fn along(keys: &[(f32, Frame)], t: f32) -> Frame {
+    let next = keys.iter().position(|k| k.0 >= t).unwrap_or(keys.len() - 1);
+    if next == 0 {
+        return keys[0].1;
+    }
+    let (from, a) = keys[next - 1];
+    let (to, b) = keys[next];
+    mix(a, b, (t - from) / (to - from).max(1e-4))
+}
+
+fn frame(act: BookAct) -> Frame {
+    match act {
+        BookAct::Learn { progress, elapsed_s } => {
+            // Opens in the first 0.45 s, whatever the dino's level.
+            let mut f = mix(SHUT, READ, elapsed_s / 0.45);
+            let breath = (elapsed_s * 2.2).sin();
+            f.at[2] += 0.5 * breath * f.weight + 2.0 * progress.clamp(0.0, 1.0);
+            f.flip = (elapsed_s * 1.7).fract();
+            f
+        }
+        BookAct::Finish { t } => along(
+            &[
+                (0.0, READ),
+                (0.14, Frame { open: 0.0, at: [28.0, 4.0, -9.0], lean: 24.0, left: 0.6, ..READ }),
+                (0.45, Frame { open: 0.0, at: [30.0, 3.0, -4.0], lean: 4.0, turn: -8.0, left: 0.0, ..READ }),
+                (1.0, SHUT),
+            ],
+            t,
+        ),
+        BookAct::Store { t } => {
+            let offer = Frame { at: [33.0, 4.0, -6.0], lean: 16.0, ..READ };
+            let reach = Frame { at: [39.0, 2.0, -3.0], lean: 2.0, ..READ };
+            along(
+                &[
+                    (0.0, SHUT),
+                    (0.22, offer),
+                    (0.55, reach),
+                    (0.62, Frame { open: 0.0, left: 0.8, ..reach }),
+                    (0.74, Frame { open: 0.0, at: [25.0, 5.0, -10.0], lean: 20.0, left: 0.3, ..READ }),
+                    (1.0, SHUT),
+                ],
+                t,
+            )
+        }
+        BookAct::Place { t } => {
+            let drawn = Frame { at: [23.0, 7.0, -12.0], turn: 10.0, lean: 30.0, weight: 1.0, left: 0.4, ..SHUT };
+            let thrown = Frame { at: [33.0, 11.0, -5.0], turn: -24.0, lean: 14.0, open: 1.0, weight: 1.0, left: 1.0, cast: 1.0, flip: 0.0 };
+            along(
+                &[
+                    (0.0, SHUT),
+                    (0.18, drawn),
+                    (0.36, thrown),
+                    (0.66, Frame { at: [34.0, 11.0, -4.0], flip: 1.0, ..thrown }),
+                    (0.82, Frame { open: 0.0, left: 0.2, cast: 0.4, ..thrown }),
+                    (1.0, SHUT),
+                ],
+                t,
+            )
+        }
+    }
+}
+
+struct Book {
+    root: usize,
+    cover: usize,
+    page_a: usize,
+    page_b: usize,
+    spine: usize,
+    /// The cooker's scale, read back from where it put the hinge.
+    scale: f32,
+}
+
+fn find_book(skel: &Skeleton) -> Option<Book> {
+    let cover = skel.find_bone("book_cover")?;
+    Some(Book {
+        root: skel.find_bone("d_compass_root_jnt")?,
+        cover,
+        page_a: skel.find_bone("book_page_a")?,
+        page_b: skel.find_bone("book_page_b")?,
+        spine: skel.find_bone("book_spine")?,
+        scale: -skel.ref_pose[cover].translation().y / HINGE_Y,
+    })
+}
+
+/// Camera (forward, right, up) to the rig's component space, which looks down +Y with right at -X.
+fn rig(view: [f32; 3]) -> Vec3 {
+    Vec3::new(-view[1], view[0], view[2])
+}
+
+/// The book's turn in component space. Its own axes are X away from the holder, Y right, Z up.
+fn book_turn(f: &Frame) -> Quat {
+    Quat::from_axis_angle(Vec3::Z, (90.0 + f.turn).to_radians()).mul(Quat::from_axis_angle(Vec3::Y, f.lean.to_radians()))
+}
+
+/// Wrist target that puts the palm on `grip` with the fingers along `fingers`.
+fn hand(grip: Vec3, fingers: Vec3, palm: Vec3, left: bool, curl: f32, weight: f32) -> ArmIkTarget {
+    let fingers = fingers.normalized_or(Vec3::Z);
+    let palm = palm.normalized_or(Vec3::Y);
+    let side = if left { 1.0 } else { -1.0 };
+    ArmIkTarget {
+        wrist_pos: grip - fingers * 6.5 - palm * 1.5,
+        elbow_pole: Vec3::new(side * 34.0, 2.0, -46.0),
+        palm_fwd: fingers,
+        palm_normal: palm,
+        finger_curl: [curl * 0.4, curl, curl * 1.05, curl * 1.1, curl * 1.15],
+        finger_splay: 0.08 + 0.22 * (1.0 - curl).max(0.0),
+        weight,
+        clav_follow: 0.5,
+    }
+}
+
+fn solve(skel: &Skeleton, arm: &ArmRig, local: &mut [Transform], cs: &mut Vec<Transform>, target: &ArmIkTarget, ref_cs: &[Transform]) {
+    solve_arm_ik(skel, arm, local, cs, target, ref_cs);
+    skel.fill_space_bases(local, cs);
+}
+
+/// Poses `local` (the book mesh's atoms, already animated by stock) for `act`. False when the mesh is
+/// not a held book or the act leaves it alone.
+pub fn pose_held_book(skel: &Skeleton, arms: &SurvivorRig, ref_cs: &[Transform], local: &mut [Transform], act: BookAct) -> bool {
+    let Some(book) = find_book(skel) else { return false };
+    let f = frame(act);
+    if f.weight <= 1e-3 {
+        return false;
+    }
+    let mut cs = Vec::new();
+    skel.fill_space_bases(local, &mut cs);
+    let held = cs[book.root];
+    // Where the book goes: from stock's place in the hand to this frame's.
+    let turn = book_turn(&f);
+    // Open, the frame places the spine; shut, the middle of the book.
+    let middle = rig(f.at) - turn.rotate(Vec3::new(0.0, -HINGE_Y * book.scale * f.open, 0.0));
+    let at = held.translation().lerp(middle, f.weight);
+    let turned = held.quat().slerp(turn, f.weight);
+    let point = |p: [f32; 3]| at + turned.rotate(Vec3::new(p[0], p[1], p[2]) * book.scale);
+    let dir = |d: [f32; 3]| turned.rotate(Vec3::new(d[0], d[1], d[2]));
+
+    // The right hand cups the lower outer corner from behind, thumb round the front.
+    let right = hand(point([2.5, 7.0, -8.5]), dir([-0.1, -0.35, 1.0]), dir([-1.0, -0.15, 0.1]), false, 0.55, f.weight);
+    solve(skel, &arms.right, local, &mut cs, &right, ref_cs);
+
+    if f.left > 1e-3 {
+        // Under the open cover, mirrored; flung out palm-first when casting.
+        let support = point([2.5, -(2.0 * HINGE_Y + 7.0) * f.open + 4.0 * (1.0 - f.open), -8.5]);
+        let out = rig([33.0, -11.0, -3.0]);
+        let grip = support.lerp(out, f.cast);
+        let fingers = dir([-0.1, 0.35, 1.0]).lerp(rig([0.35, 0.15, 1.0]), f.cast);
+        let palm = dir([-1.0, 0.15, 0.1]).lerp(rig([1.0, 0.1, -0.15]), f.cast);
+        let left = hand(grip, fingers, palm, true, 0.55 - 0.45 * f.cast, f.left * f.weight);
+        solve(skel, &arms.left, local, &mut cs, &left, ref_cs);
+    }
+
+    // The book hangs off the right wrist: express where it goes under the wrist as solved.
+    let parent = skel.bones[book.root].parent.max(0) as usize;
+    let wrist = cs[parent];
+    let back = wrist.quat().conj();
+    local[book.root].set_translation(back.rotate(at - wrist.translation()));
+    local[book.root].set_quat(back.mul(turned).normalized());
+
+    let open = f.open * f.weight;
+    let turns = [
+        (book.cover, open),
+        (book.page_a, open * (f.flip * 1.4).clamp(0.0, 1.0)),
+        (book.page_b, open * (f.flip * 1.4 - 0.4).clamp(0.0, 1.0)),
+        (book.spine, -open * 0.5),
+    ];
+    for (bone, amount) in turns {
+        local[bone].set_quat(Quat::from_axis_angle(Vec3::Z, -amount * OPEN_TURN));
+    }
+    true
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::skeleton::BoneInfo;
+
+    /// The cooked rig: stock's arm bones plus the book under the right wrist, as `cook.ts` builds it.
+    fn rig_and_skeleton() -> (Skeleton, SurvivorRig) {
+        let json = include_str!("../../../../tools/mod/spell-book/art/arms.json");
+        let mut bones = Vec::new();
+        let mut ref_pose = Vec::new();
+        for line in json.split("{\"name\":\"").skip(1) {
+            let field = |key: &str| line.split(&format!("\"{key}\":")).nth(1).unwrap();
+            let list = |key: &str| field(key)[1..].split(']').next().unwrap().split(',').map(|v| v.trim().parse::<f32>().unwrap()).collect::<Vec<_>>();
+            let parent = field("parent").split(',').next().unwrap().trim().parse::<i32>().unwrap();
+            let (q, p) = (list("rot"), list("pos"));
+            bones.push(BoneInfo { name: line.split('"').next().unwrap().into(), parent });
+            ref_pose.push(Transform::new(Quat::from_arr([q[0], q[1], q[2], q[3]]), Vec3::new(p[0], p[1], p[2]), Vec3::new(1.0, 1.0, 1.0)));
+        }
+        let wrist = bones.iter().position(|b| b.name == "r_wrist1").unwrap() as i32;
+        let root = bones.len() as i32;
+        let one = Vec3::new(1.0, 1.0, 1.0);
+        bones.push(BoneInfo { name: "d_compass_root_jnt".into(), parent: wrist });
+        ref_pose.push(Transform::new(Quat::IDENTITY, Vec3::new(-6.0, 0.0, 0.0), one));
+        for name in ["book_cover", "book_page_a", "book_page_b", "book_spine"] {
+            bones.push(BoneInfo { name: name.into(), parent: root });
+            ref_pose.push(Transform::new(Quat::IDENTITY, Vec3::new(0.0, -HINGE_Y * 0.66, 0.0), one));
+        }
+        let skel = Skeleton { bones, ref_pose };
+        let rig = SurvivorRig::from_skeleton(&skel).unwrap();
+        (skel, rig)
+    }
+
+    #[test]
+    fn learning_opens_the_book_in_front_of_the_reader_with_a_hand_on_each_side() {
+        let (skel, rig) = rig_and_skeleton();
+        let mut local = skel.ref_pose.clone();
+        let act = BookAct::Learn { progress: 0.0, elapsed_s: 2.0 };
+        assert!(pose_held_book(&skel, &rig, &skel.ref_space_bases(), &mut local, act));
+        let mut cs = Vec::new();
+        skel.fill_space_bases(&local, &mut cs);
+        let at = |name: &str| cs[skel.find_bone(name).unwrap()].translation();
+        // The spine sits centred ahead of the eye.
+        let spine = at("book_spine");
+        assert!(spine.x.abs() < 3.0 && spine.y > 24.0 && spine.z < -4.0, "{spine:?}");
+        // Right hand on the right half (-X), left hand on the left.
+        assert!(at("r_wrist1").x < spine.x - 3.0 && at("l_wrist1").x > spine.x + 3.0, "{:?} {:?}", at("r_wrist1"), at("l_wrist1"));
+        assert!(at("r_wrist1").y > 12.0 && at("l_wrist1").y > 12.0);
+        // The cover has swung most of the way over.
+        let cover = local[skel.find_bone("book_cover").unwrap()].quat();
+        assert!(cover.w.abs() < 0.1, "{cover:?}");
+    }
+
+    #[test]
+    fn every_act_starts_and_ends_on_stocks_own_pose() {
+        let (skel, rig) = rig_and_skeleton();
+        for act in [BookAct::Store { t: 0.0 }, BookAct::Place { t: 1.0 }, BookAct::Finish { t: 1.0 }, BookAct::Learn { progress: 0.0, elapsed_s: 0.0 }] {
+            let mut local = skel.ref_pose.clone();
+            assert!(!pose_held_book(&skel, &rig, &skel.ref_space_bases(), &mut local, act), "{act:?}");
+        }
+    }
+}

@@ -98,6 +98,10 @@ material and textures into `dist/`. The book items use stock's compass weapon, a
 (`spell_book/held_mesh.rs`) swaps its GPS body for the book and hides the compass and map. The first-person mesh
 carries stock's arm bones with the book under the right wrist, so stock's animations move hand and book together.
 
+While the holder learns, stores or places a dino, `dino-motion/src/spell_book/` takes over both arms and the
+book: it opens and its pages turn while learning, claps shut when done, is offered to a dino being taken
+back, and is drawn in and thrown open with the free hand casting when one is placed.
+
 ```bash
 python art/books.py /tmp/books      # from ark-render/tools/mod/spell-book; needs bpy 4.5 and numpy
 bun art/cook.ts /tmp/books && (cd .. && bun mod.ts build spell-book)
