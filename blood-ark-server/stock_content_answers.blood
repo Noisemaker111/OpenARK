@@ -9,12 +9,13 @@ struct AskedContent {
     engrams: EngramBook
     subject: str
     colours: Vec<Vec<ColourChoice>>
+    book: ClassBook
 }
 
 /// The content folder `ARK_CONTENT` names, or the one `bash tools/stock-answers.sh files` fills.
 fn AskedContent.open() -> AskedContent needs { std.sys.Host } {
     let folder = std.sys.Env.var("ARK_CONTENT") ?? "/var/tmp/stock-answers/content/ShooterGame/Content"
-    let out = AskedContent { roots: ArkMapRoots.empty(), colour_names: Vec.new<str>(), engrams: EngramBook.empty(), subject: "", colours: Vec.new<Vec<ColourChoice>>() }
+    let out = AskedContent { roots: ArkMapRoots.empty(), colour_names: Vec.new<str>(), engrams: EngramBook.empty(), subject: "", colours: Vec.new<Vec<ColourChoice>>(), book: ClassBook.new() }
     if !fs_path_exists(std.path.join(folder, "PrimalEarth/CoreBlueprints/PrimalGameData_BP.uasset")) { return out }
     out.roots.content_root = move folder
     out.roots = out.roots.remembering()
@@ -25,6 +26,7 @@ fn AskedContent.open() -> AskedContent needs { std.sys.Host } {
 
 fn asks_of_content(function: str) -> bool {
     function == "UPrimalColorSet::GetRandomColorDefinitionIndex" || function == "UPrimalEngramEntry::MeetsEngramRequirements"
+        || function == "UPrimalItem::InitializeItem" || function == "UPrimalItem::GetStructureToBuild" || function == "UPrimalItem::GetEngramRequirementLevel"
 }
 
 /// The answer, or not-a-number where the server does not have the thing at all.
@@ -39,6 +41,10 @@ fn AskedContent.answer(mut c: AskedContent, function: str, q: StockAnswer) -> Ve
         // The server keeps a colour's number one higher, with 0 for none.
         return [pick_colour(c.colours[part], c.colour_names, answer_int(q.inputs[1]).to_i32(), roll).to_f32() - 1.0f32]
     }
+    if function.starts_with("UPrimalItem::") {
+        let class = c.book.find(c.roots, q.subject)
+        return item_setup_answer(function, q, c.book.classes[class])
+    }
     let entry: Option<u64> = for i in 0..c.engrams.entries.len() { if c.engrams.entries[i].package == q.subject { break .Some(i) } } else { .None }
     let .Some(e) = entry else { return [std.f32.NAN] }
     let learned = Vec.new<u16>()
@@ -51,4 +57,35 @@ fn AskedContent.answer(mut c: AskedContent, function: str, q: StockAnswer) -> Ve
     }
     c.engrams.map_groups = answer_int(q.inputs[2]).to_i32()
     [if c.engrams.meets_requirements(e, answer_int(q.inputs[0]).to_i32(), answer_int(q.inputs[1]).to_i32(), learned) is .Ok(_) { 1.0f32 } else { 0.0f32 }]
+}
+
+/// What the server answers about an item set up from class `c`.
+priv fn item_setup_answer(function: str, q: StockAnswer, c: ClassSettings) -> Vec<f32> {
+    let it = set_up_item(c, q.inputs[0] == "blueprint")
+    if function == "UPrimalItem::GetStructureToBuild" { return [text_number(it.structure)] }
+    if function == "UPrimalItem::GetEngramRequirementLevel" {
+        let asked = answer_int(q.inputs[0]).to_f32()
+        return [if asked < 1.0f32 { it.sort_level.to_f32() } else { asked }]
+    }
+    let parts = 0.0f32
+    let bit = 1.0f32
+    for i in 0..6u64 {
+        if it.coloured[i] { parts += bit }
+        bit = bit * 2.0f32
+    }
+    [text_number(it.name), text_number(it.description), text_number(std.text.join(it.folders, "|")), text_number(it.weapon), one_if(it.takes_colours), parts, one_if(it.slots), one_if(it.equips), it.spoils_in, one_if(it.never_ground), text_number(recipe_text(c))]
+}
+
+priv fn one_if(on: bool) -> f32 { if on { 1.0f32 } else { 0.0f32 } }
+
+/// What a new item of class `c` asks for, as the question writes it: `<class>*<how many>` each.
+priv fn recipe_text(c: ClassSettings) -> str {
+    let out = Vec.new<str>()
+    let needs = c.list("BaseCraftingResourceRequirements")
+    for i in 0..needs.len() {
+        let of = needs[i].field("ResourceItemType").as_text()
+        let asked = if of.is_empty() { 0i32 } else { std.num.max(std.f32.floor(needs[i].field("BaseResourceRequirement").as_number()).to_i32(), 1i32) }
+        out.push("$of*$asked")
+    }
+    std.text.join(out, "|")
 }
