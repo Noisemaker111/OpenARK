@@ -30,7 +30,7 @@ takes its subjects from the list itself (`listed`), so nobody keeps a list of na
 length was: what is in it is only as proven as the questions are varied.
 
 Our side of those questions (`blood-ark-server/stock_content_answers.blood`) loads the thing from its cooked file with
-the loader the server uses. `bash tools/stock-answers.sh files` fetches those files (a few MB, from the free server on
+the loader the server uses. `bash tools/stock-answers.sh files` fetches those files (from the free server on
 Steam). Without them these functions are not compared and prove nothing; everything else still needs no game files.
 
 ## To close a function

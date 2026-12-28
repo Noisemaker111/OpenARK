@@ -1,0 +1,68 @@
+/// What ARK makes of an item from its class: its name, what is said of it, the folders it lies in, the weapon it is in the
+/// hand, its colours and what may be done with it. Any item, a mod's too, is set up from its cooked class alone.
+namespace blood_ark_server
+
+/// An item as its class sets it up, before anything rolled or worn on it.
+@derive(Eq, Show)
+pub struct ItemSetup {
+    pub name: str
+    pub description: str
+    /// The folders of a crafting list it is shown under.
+    pub folders: Vec<str>
+    /// The weapon class it is in the hand (`<package>.<class>`), or nothing.
+    pub weapon: str
+    pub takes_colours: bool
+    /// Which of its six parts have a colour.
+    pub coloured: [bool; 6]
+    /// It can go in a quick slot, and be put on.
+    pub slots: bool
+    pub equips: bool
+    /// Seconds until it spoils; 0 is never.
+    pub spoils_in: f32
+    /// Never ground up: its class says so, or it is a skin made for the test of an event.
+    pub never_ground: bool
+    /// What it builds when placed.
+    pub structure: str
+    /// Where it stands among engrams of no level.
+    pub sort_level: i32
+    /// Shown even where a station hides what it starts with.
+    pub always_shown: bool
+    pub tek: bool
+}
+
+/// The item of class `c`, new or with its skin just taken off: both leave what the class says.
+/// @derived ShooterGameServer.pdb UPrimalItem::InitializeItem (0x007eba00), UPrimalItem::CacheFolderPath (0x007ac970), UPrimalItem::GetStructureToBuild (0x00833010), UPrimalItem::GetEngramRequirementLevel (0x0082b3d0)
+fn set_up_item(c: ClassSettings, is_blueprint: bool) -> ItemSetup {
+    let folders = Vec.new<str>()
+    let listed = c.list("DefaultFolderPaths")
+    for i in 0..listed.len() { folders.push(listed[i].as_text()) }
+    let coloured = [false; 6]
+    for part in 0..6u64 { coloured[part] = c.whole(setting_key("bUseItemColor", part.to_i32())) != 0i32 }
+    // A skin cannot be worn by itself unless it says so; one hung on a wall can.
+    let bare_skin = c.on("bIsItemSkin") && !c.on("bItemSkinAllowEquipping")
+    let trophy = c.text("MyEquipmentType") == "Trophy"
+    ItemSetup {
+        name: c.text("DescriptiveNameBase"),
+        description: c.text("ItemDescription"),
+        folders: move folders,
+        weapon: c.text("WeaponTemplate"),
+        takes_colours: c.on("bAllowCustomColors"),
+        coloured,
+        slots: c.on("bCanSlot") && !is_blueprint && !bare_skin,
+        equips: c.on("bAllowEquppingItem") && !is_blueprint && (!bare_skin || trophy),
+        spoils_in: c.number("SpoilingTime"),
+        never_ground: c.on("bForcePreventGrinding") || class_name_of(c.package).contains("PrimalItemSkin_TT"),
+        structure: c.text("StructureToBuild"),
+        sort_level: c.whole("NoLevelEngramSortingPriority"),
+        always_shown: c.on("bForceDisplayInInventory"),
+        tek: c.on("bTekItem"),
+    }
+}
+
+/// A text as a number both sides of a question can say: nothing is 0.
+fn text_number(text: str) -> f32 {
+    let h = 0x811C_9DC5u32
+    if text.is_empty() { return 0.0f32 }
+    for i in 0..text.len() { h = (h ^ text.byte(i).to_u32()).wrapping_mul(0x0100_0193u32) }
+    (h & 0xFF_FFFFu32).to_f32()
+}
