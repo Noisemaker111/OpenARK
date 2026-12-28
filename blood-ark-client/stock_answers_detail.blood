@@ -42,7 +42,7 @@ priv fn flow_like_ark(n: Vec<f32>) -> Vec<f32> {
     let (font, codes) = font_like_ark(n[5], n[6], n.slice(8u64, table))
     let breaks = Vec.new<u64>()
     for i in table..n.len() { breaks.push(n[i].to_u64()) }
-    let flow = umg_flow_text(font, codes.view_of(), breaks.view_of(), umg_compute_font_scale(font, info_like_ark(n[0]), n[1]), n[2] * n[1], umg_line_height(font, info_like_ark(n[0]), n[1], n[4] * n[1]), n[3] * n[1])
+    let flow = umg_flow_text(font, codes.view_of(), breaks.view_of(), umg_compute_font_scale(font, info_like_ark(n[0]), n[1]), n[1], n[2] * n[1], umg_line_height(font, info_like_ark(n[0]), n[1], n[4] * n[1]), n[3] * n[1])
     let out = [flow.wide, flow.high, flow.lines.len().to_f32()]
     for (from, to) in flow.lines {
         out.push(from.to_f32())
@@ -52,7 +52,7 @@ priv fn flow_like_ark(n: Vec<f32>) -> Vec<f32> {
 }
 
 priv fn info_like_ark(scalar: f32) -> UmgFontInfo {
-    UmgFontInfo { font_path: "", font_name: "", has_font_obj: true, size: 0i32, has_size: false, draw_scalar: scalar, has_draw_scalar: true }
+    UmgFontInfo { font_path: "", font_name: "", file: "", has_font_obj: true, size: 0i32, has_size: false, draw_scalar: scalar, has_draw_scalar: true }
 }
 
 /// A font of only the characters in `table`, the code, width and height of each, and their codes in order.

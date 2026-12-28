@@ -333,7 +333,7 @@ fn umg_places(move doc: UmgDocument, own: u64) -> str needs { std.sys.Fs } {
     let quads: Vec<UmgDrawQuad> = []
     let hits: Vec<UmgHitEntry> = []
     let rects = Map.new<str, UmgRect>()
-    umg_layout_and_emit_with_hits(doc, root, UmgRect.new(0.0f32, 0.0f32, 1920.0f32, 1080.0f32), UmgColor.white(), 0i32, 1.0f32, "", mut bank, mut quads, mut rects, mut hits, 0u32)
+    umg_layout_and_emit_with_hits(doc, root, UmgRect.new(0.0f32, 0.0f32, 1920.0f32, 1080.0f32), UmgColor.white(), 0i32, 1.0f32, "", mut bank, mut quads, mut rects, mut hits)
     let out = std.bytes.Bytes.with_capacity(4096u64)
     for i in 0u64..own {
         if doc.nodes[i].again { continue }

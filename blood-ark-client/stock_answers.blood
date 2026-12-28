@@ -270,8 +270,8 @@ pub fn cmd_stock_answers(args: Vec<str>) -> u8 needs { std.sys.Fs, std.sys.Stdio
 }
 
 /// Compares every answers file and prints each function's differences. Gives how many functions there were. Asked about
-/// all of them it also writes `verdicts.tsv` beside the answers, in the columns of `stock-answers/verdicts.tsv`, and our own
-/// numbers as `ours.tsv` with the full lists: a line a question, in the order of the files, for the score to compare itself.
+/// all of them it also writes `verdicts.tsv` beside the answers, in the columns of `stock-answers/verdicts.tsv`. Our own
+/// numbers are `ours.tsv` with the full lists: a line a question, in the order of the files, for the score to compare itself.
 priv fn compare_every(answers: str, lists: str, wanted: str) -> u64 needs { std.sys.Fs, std.sys.Stdio, std.sys.Env } fails { std.sys.IoError, std.Malformed } {
     let done = 0u64
     let verdicts = std.bytes.Bytes.new()
@@ -280,6 +280,7 @@ priv fn compare_every(answers: str, lists: str, wanted: str) -> u64 needs { std.
     // A sky's own light tables, made once as the client makes them.
     let tables = ts_light_tables(TsAtmosphere {})
     let kinds = ParticleKinds.read()
+    let screen = AskedScreen { package: "", rows: [] }
     let files = std.sys.Fs.list(answers)?
     for f in 0..files.len() {
         if !files[f].name.ends_with(".tsv") { continue }
@@ -307,6 +308,10 @@ priv fn compare_every(answers: str, lists: str, wanted: str) -> u64 needs { std.
                 let ours = Vec.new<f32>()
                 if function == "UParticleSystemComponent::TickComponent" {
                     ours = effect_like_ark(kinds, c[1], n)?
+                } else if function == "SWidget::Paint" {
+                    if screen.package != c[1] { screen = asked_screen(c[1])? }
+                    // A thing ARK draws and we do not is no number at all.
+                    if n[2].to_u64() < screen.rows.len() { ours = screen.rows[n[2].to_u64()].clone() }
                 } else {
                     let .Some(own) = answer_like_ark(function, tables, n) else { break }
                     ours = own
@@ -335,7 +340,7 @@ priv fn compare_every(answers: str, lists: str, wanted: str) -> u64 needs { std.
             done += 1u64
         }
     }
-    if wanted.is_empty() { std.sys.write_text(std.path.join(lists, "ours.tsv"), numbers.to_str()?)? }
+    std.sys.write_text(std.path.join(lists, "ours.tsv"), numbers.to_str()?)?
     if wanted.is_empty() { std.sys.write_text(std.path.join(std.path.parent(answers) catch { NotFound { .. } => "." }, "verdicts.tsv"), verdicts.to_str()?)? }
     done
 }

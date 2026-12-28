@@ -1,0 +1,86 @@
+/// Every screen ARK has cooked, drawn by us as ARK drew it (`client-answers/screen_questions.py`), from the game's own files.
+namespace blood_ark_client
+
+/// Where `tools/screen-files.sh` puts them.
+const SCREEN_FILES: str = ".cache/openark/screens/files/ShooterGame/Content"
+
+/// The last screen that was asked about, as rows of numbers: one for each thing it draws, from the lowest layer up.
+struct AskedScreen {
+    package: str
+    rows: Vec<Vec<f32>>
+}
+
+/// How many numbers a row has.
+const SCREEN_TOLD: u64 = 32u64
+
+/// A name as a whole number a float holds.
+/// @derived client-answers/screen_questions.py number_of
+priv fn screen_number(name: str) -> f32 {
+    if name.is_empty() { return 0.0f32 }
+    let h = 0x811C_9DC5u32
+    for i in 0u64..name.len() { h = std.u32.wrapping_mul(h ^ name.byte(i).to_u32(), 0x0100_0193u32) }
+    let n = h % 9_999_991u32
+    (if n == 0u32 { 1u32 } else { n }).to_f32()
+}
+
+/// The package of a picture or a font, without the thing inside it.
+priv fn screen_package(path: str) -> str {
+    if path.is_empty() { return "" }
+    let low = umg_ascii_lower(path)
+    let end = low.find(".") catch { NotFound => low.len() }
+    low[0u64..end].clone()
+}
+
+priv fn asked_screen(package: str) -> AskedScreen needs { std.sys.Fs, std.sys.Env } fails { std.sys.IoError } {
+    let root = "${std.sys.Env.var("HOME") ?? ""}/$SCREEN_FILES"
+    let out = AskedScreen { package: package.clone(), rows: [] }
+    let doc = try { decode_umg_blueprint(std.sys.Fs.read("$root/${package.replace("/Game/", "")}.uasset")?.view_of(), package)? } catch { Ue4Error { .. } => { return out }, _ => ? }
+    let .Some(top) = doc.root_id else { return out }
+    umg_open_inner_screens(root, mut doc)
+    let bank = UmgAssetBank.new()
+    umg_preload_fonts(doc, root, mut bank)
+    let glass = UmgRect.new(0.0f32, 0.0f32, 1920.0f32, 1080.0f32)
+    let p = slate_paint(doc, top, glass, glass, 1.0f32, UmgColor.white(), 0i32, bank)
+    let order = Vec.with_capacity<(i32, u64)>(p.drawn.len())
+    for i in 0u64..p.drawn.len() { order.push((p.drawn[i].layer, i)) }
+    order.sort_by { a, b => if a.0 < b.0 || (a.0 == b.0 && a.1 < b.1) { Ordering.Less } else if a.0 == b.0 && a.1 == b.1 { Ordering.Equal } else { Ordering.Greater } }
+    for i in 0u64..order.len() {
+        let d = p.drawn[order[i].1]
+        if d.kind == .Canvas {
+            // Each picture on the canvas, from the canvas's own corner.
+            let n = doc.nodes[d.node]
+            let c = d.canvas(glass)
+            let parts = umg_canvas_parts(n, c, d.tint, root, mut bank)
+            for k in 0u64..parts.len() {
+                if parts[k] is .Tile { picture, at, of, color } {
+                    let shown = if picture.is_empty() { "/engine/whitetexture" } else { screen_package(picture) }
+                    out.rows.push([
+                        0.0f32, 3.0f32, d.layer.to_f32(), at.w * c.scale, at.h * c.scale, 1.0f32, 1.0f32, 0.0f32, 0.0f32, 1.0f32, c.x + at.x * c.scale, c.y + at.y * c.scale,
+                        d.seen.left, d.seen.top, d.seen.right, d.seen.bottom, color.r, color.g, color.b, color.a, 0.0f32,
+                        screen_number(shown), 0.0f32, 2.0f32, 0.0f32, 0.0f32, of.x, of.y, of.x + of.w, of.y + of.h, 0.0f32, 0.0f32,
+                    ])
+                } else { out.rows.push(Vec.filled(SCREEN_TOLD, -1.0f32)) }
+            }
+            continue
+        }
+        let kind = if d.kind == .Text { 2.0f32 } else if d.brush.draw_as == .Border { 1.0f32 } else { 0.0f32 }
+        let row: Vec<f32> = [
+            0.0f32, kind, d.layer.to_f32(), d.at.w, d.at.h, d.at.scale, d.at.m00, d.at.m01, d.at.m10, d.at.m11, d.at.tx, d.at.ty,
+            d.clip.left, d.clip.top, d.clip.right, d.clip.bottom, d.tint.r, d.tint.g, d.tint.b, d.tint.a, yes(d.disabled),
+        ]
+        if d.kind == .Text {
+            let (font, points) = if d.font.has_font_obj { (d.font.font_path, 0.0f32) } else { ("/Engine/${d.font.file}", d.font.size.to_f32()) }
+            for v in [screen_number(d.text), screen_number(screen_package(font)), 0.0f32, 0.0f32, 0.0f32, 0.0f32, 0.0f32, 0.0f32, 0.0f32, if slate_is_text(doc.nodes[d.node].class_name) { d.font.draw_scalar } else { 1.0f32 }, points] { row.push(v) }
+        } else {
+            let b = d.brush
+            let shape = match b.draw_as { .None => 0.0f32, .Box => 1.0f32, .Border => 2.0f32, .Image => 3.0f32 }
+            let tiles = match b.tiling { .NoTile => 0.0f32, .Horizontal => 1.0f32, .Vertical => 2.0f32, .Both => 3.0f32 }
+            for v in [screen_number(screen_package(b.resource_path)), 0.0f32, shape, tiles, 0.0f32, b.margin.left, b.margin.top, b.margin.right, b.margin.bottom, b.image_w, b.image_h] { row.push(v) }
+        }
+        out.rows.push(row)
+    }
+    let all = out.rows.len()
+    if all == 0u64 { out.rows.push(Vec.filled(SCREEN_TOLD, 0.0f32)) }
+    for i in 0u64..all { out.rows[i][0] = all.to_f32() }
+    out
+}

@@ -485,9 +485,12 @@ pub fn umg_emit_text_quads_clipped(
             let oy = if is_sh { opts.shadow_off_y } else { 0.0f32 }
             let col = if is_sh { opts.shadow_color } else { color_linear }
             let cx = lx
+            let first = true
             for code in line.chars() {
                 if font.glyph_for_char(code) is .Some(g) {
-                    let adv = font.char_advance_texels(g) * scale
+                    // The kerning goes before the letter it belongs to.
+                    let adv = g.u_size.to_f32() * scale
+                    cx += font.letter_advance(g, code, first) * scale - adv
                     if code > 32u32 && g.u_size > 0i32 && g.v_size > 0i32 {
                         let page_i = g.texture_index.to_u64()
                         if page_i < font.pages.len() {
@@ -523,9 +526,8 @@ pub fn umg_emit_text_quads_clipped(
                         }
                     }
                     cx += adv
-                } else if code == 32u32 {
-                    cx += 8.0f32 * scale
                 }
+                first = false
             }
         }
     }

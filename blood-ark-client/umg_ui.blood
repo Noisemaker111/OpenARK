@@ -607,10 +607,11 @@ pub fn UmgFont.native_line_height(font: UmgFont) -> f32 {
     }
 }
 
-/// Computes the horizontal advance (in atlas texels) of one cooked `FFontCharacter`.
-/// @derived UFont::GetCharSize (PrimalEarth/UI/Fonts/OpenSansRegular30-EM34.uasset)
-pub fn UmgFont.char_advance_texels(font: UmgFont, ch: UmgFontChar) -> f32 {
-    (ch.u_size + font.kerning).to_f32()
+/// How far one letter takes a text, in the units of the font's picture. The font's kerning goes before every letter but a text's
+/// first one and a space.
+/// @derived FSlateFontMeasure::MeasureStringInternal (ShooterGame.pdb)
+pub fn UmgFont.letter_advance(font: UmgFont, ch: UmgFontChar, code: u32, first: bool) -> f32 {
+    (if first || umg_canvas_is_space(code) { ch.u_size } else { ch.u_size + font.kerning }).to_f32()
 }
 
 /// Parses a packed 21-byte `FFontCharacter` array from raw cooked `UFont::Characters` bytes.
@@ -960,6 +961,47 @@ pub fn UmgBrush.engine(picture: str, margin: f32, alpha: f32) -> UmgBrush {
     b
 }
 
+pub fn UmgBrush.tinted(move b: UmgBrush, c: UmgColor) -> UmgBrush {
+    b.tint = c
+    b.has_tint = true
+    b
+}
+
+/// The same in the colour of what is around it.
+/// @derived FSlateColor::UseForeground (ShooterGame.pdb)
+pub fn UmgBrush.in_foreground(move b: UmgBrush) -> UmgBrush {
+    b.use_foreground = true
+    b
+}
+
+/// A brush of no size of its own: what lies behind a bar or a box to type in goes by the room it gets.
+/// @derived FCoreStyle::Create (ShooterGame.pdb)
+pub fn UmgBrush.engine_back(picture: str, margin: f32) -> UmgBrush {
+    let b = UmgBrush.engine(picture, margin, 1.0f32)
+    b.image_w = 0.0f32
+    b.image_h = 0.0f32
+    b
+}
+
+/// @derived EProgressBarFillType (ShooterGame.pdb)
+@derive(Copy, Eq, Show)
+pub enum UmgBarFill {
+    LeftToRight
+    RightToLeft
+    FillFromCenter
+    TopToBottom
+    BottomToTop
+}
+
+fn umg_parse_bar_fill(s: str) -> UmgBarFill {
+    let low = umg_ascii_lower(s)
+    if low.contains("righttoleft") { return .RightToLeft }
+    if low.contains("center") { return .FillFromCenter }
+    if low.contains("toptobottom") { return .TopToBottom }
+    if low.contains("bottomtotop") { return .BottomToTop }
+    .LeftToRight
+}
+
 /// How long a slider asks to be.
 /// @derived SSlider::ComputeDesiredSize (ShooterGame.pdb)
 const UMG_SLIDER_LENGTH: f32 = 16.0f32
@@ -998,6 +1040,8 @@ pub fn UmgBrush.from_asset(vpath: str, draw_as: UmgBrushDrawType, margin: UmgMar
 pub struct UmgFontInfo {
     pub font_path: str
     pub font_name: str
+    /// The font file for what draws with no cooked font: a box to type in never does.
+    pub file: str
     pub has_font_obj: bool
     pub size: i32
     pub has_size: bool
@@ -1011,10 +1055,26 @@ pub fn UmgFontInfo.default_ark() -> UmgFontInfo {
     UmgFontInfo {
         font_path: "/Game/PrimalEarth/UI/Fonts/OpenSansRegular30-em34"
         font_name: "OpenSansRegular30-em34"
+        file: "Slate/Fonts/DefaultFont.ttf"
         has_font_obj: false
         size: 24i32
         has_size: false
         draw_scalar: 1.0f32
+        has_draw_scalar: false
+    }
+}
+
+/// The font of a text whose asset names none, in the style it is drawn with.
+/// @derived UTextBlock::UTextBlock, UPrimalRichTextBlock::UPrimalRichTextBlock (ShooterGame.pdb)
+pub fn UmgFontInfo.text_style() -> UmgFontInfo {
+    UmgFontInfo {
+        font_path: "/Engine/EngineFonts/Roboto51SlateFont"
+        font_name: "Roboto51SlateFont"
+        file: "Slate/Fonts/DefaultFont.ttf"
+        has_font_obj: true
+        size: 24i32
+        has_size: false
+        draw_scalar: 0.7f32
         has_draw_scalar: false
     }
 }
@@ -1025,6 +1085,7 @@ pub fn UmgFontInfo.with_size(vpath: str, size_px: i32) -> UmgFontInfo {
     UmgFontInfo {
         font_path: vpath.clone()
         font_name: vpath.clone()
+        file: "Slate/Fonts/DefaultFont.ttf"
         has_font_obj: true
         size: size_px
         has_size: true
@@ -1271,6 +1332,12 @@ pub struct UmgWidgetNode {
     pub hover_child_tint: UmgColor
     pub pressed_child_tint: UmgColor
     pub disabled_child_tint: UmgColor
+    /// Of a button: what tints all inside it. Its four colours above are what its inside takes for its own when it has none.
+    pub inside_tint: UmgColor
+    /// From which end a bar fills.
+    pub bar_fill: UmgBarFill
+    /// It has a look of its own for when it cannot be used, and is not dimmed then.
+    pub undimmed: bool
     pub is_hovered: bool
     pub is_pressed: bool
     pub is_selected: bool
@@ -1581,7 +1648,7 @@ priv fn umg_decode_slate_brush(bp: UmgProps, before: UmgBrush) -> UmgBrush {
     }
     if bp.get_idx("TintColor") is .Some(ti) {
         if bp.entries[ti].value is .Struct { props: sc } {
-            if sc.text_opt("ColorUseRule") is .Some(rule) { b.use_foreground = umg_ascii_lower(rule).contains("foreground") }
+            b.use_foreground = umg_ascii_lower(sc.text_opt("ColorUseRule") ?? "").contains("foreground")
         }
     }
     if umg_prop_slate_color(bp, "TintColor") is .Some(tc) {
@@ -1632,6 +1699,11 @@ pub fn umg_margin_of(props: UmgProps, name: str, before: UmgMargin) -> UmgMargin
 /// Decodes a UE4 `FSlateFontInfo` struct property, overlaying onto `dst`.
 /// @derived FSlateFontInfo (PrimalEarth/UI/CookingUI.uasset)
 pub fn umg_overlay_font_info(mut dst: UmgFontInfo, fp: UmgProps) {
+    if fp.text_opt("FontName") is .Some(file) { if !file.is_empty() && file != "None" { dst.file = file.clone() } }
+    if fp.get_idx("FontObject") is .Some(i) {
+        // One that is written as nothing takes the font away.
+        if fp.entries[i].value is .Obj { v: .None } { dst.has_font_obj = false }
+    }
     if fp.obj_opt("FontObject") is .Some(fo) {
         dst.has_font_obj = true
         if !fo.package.is_empty() {
@@ -1862,8 +1934,11 @@ priv fn umg_build_widget_node_from_props(
     props: UmgProps,
     mut doc_fonts: Vec<str>,
 ) -> UmgWidgetNode {
-    let visibility = umg_parse_visibility(props)
-    let render_opacity = std.f32.clamp(props.float_opt("RenderOpacity") ?? 1.0f32, 0.0f32, 1.0f32)
+    // A scroll box hands on nothing its parent class has: neither how it is shown nor how it is moved. It does not call what does that.
+    // @derived UScrollBox::SynchronizeProperties, UWidget::SynchronizeProperties (ShooterGame.pdb)
+    let plain = cls == "ScrollBox"
+    let visibility = if plain { UmgVisibility.Visible } else { umg_parse_visibility(props) }
+    let render_opacity = if plain { 1.0f32 } else { std.f32.clamp(props.float_opt("RenderOpacity") ?? 1.0f32, 0.0f32, 1.0f32) }
     let render_tx = 0.0f32
     let render_ty = 0.0f32
     let render_sx = 1.0f32
@@ -1871,7 +1946,7 @@ priv fn umg_build_widget_node_from_props(
     let render_angle = 0.0f32
     let render_pivot_x = 0.5f32
     let render_pivot_y = 0.5f32
-    if props.get_idx("RenderTransform") is .Some(rti) {
+    if !plain && props.get_idx("RenderTransform") is .Some(rti) {
         if props.entries[rti].value is .Struct { props: rt } {
             if rt.vec_opt("Translation") is .Some((tx, ty, _)) {
                 render_tx = tx
@@ -1903,6 +1978,8 @@ priv fn umg_build_widget_node_from_props(
     let has_color_and_opacity = false
     let child_tint = UmgColor.white()
     let hover_child_tint = UmgColor.white()
+    let inside_tint = UmgColor.white()
+    let bar_fill: UmgBarFill = .LeftToRight
     let pressed_child_tint = UmgColor.white()
     let disabled_child_tint = UmgColor.rgba(0.6f32, 0.7f32, 0.75f32, 0.45f32)
     let is_selected = false
@@ -1972,7 +2049,7 @@ priv fn umg_build_widget_node_from_props(
         }
     } else if cls == "Border" || cls == "InventoryPanelContainerWidget" || cls == "DataListPanel" || cls == "ScrollBox" {
         let lines = cls == "DataListPanel" || cls == "ScrollBox"
-        if cls == "ScrollBox" { scroll = .Some(umg_scroll_style(props)) }
+        if lines { scroll = .Some(umg_scroll_style(props)) }
         if !lines {
             brush = umg_brush_of(props, "Background", UmgBrush.plain())
             content_h_align = umg_parse_h_align(props.text_opt("HorizontalAlignment") ?? "", .Fill)
@@ -2063,11 +2140,7 @@ priv fn umg_build_widget_node_from_props(
             color_and_opacity = bgc
             has_color_and_opacity = true
         }
-        if umg_prop_linear_color(props, "ColorAndOpacity") is .Some(co) {
-            child_tint = UmgColor.mul(child_tint, co)
-            hover_child_tint = UmgColor.mul(hover_child_tint, co)
-            pressed_child_tint = UmgColor.mul(pressed_child_tint, co)
-        }
+        if umg_prop_linear_color(props, "ColorAndOpacity") is .Some(co) { inside_tint = co }
         if cls == "DataListEntryButton_PrimalItem" {
             if umg_prop_linear_color(props, "DisplayStringColor") is .Some(dc) {
                 display_string_color = dc
@@ -2081,16 +2154,17 @@ priv fn umg_build_widget_node_from_props(
             }
         }
     } else if cls == "TextBlock" || cls == "PrimalRichTextBlock" {
-        text = props.text_opt("Text") ?? ""
+        let rich = cls == "PrimalRichTextBlock"
+        text = props.text_opt("Text") ?? (if rich { "Rich Text Block" } else { "Text Block" })
         shadow_color = UmgColor.rgba(0.0f32, 0.0f32, 0.0f32, 0.0f32)
-        let has_ws_font_obj = false
+        font = UmgFontInfo.text_style()
+        style_font = UmgFontInfo.text_style()
         if props.get_idx("WidgetStyle") is .Some(wsi) {
             if props.entries[wsi].value is .Struct { props: ws } {
                 if ws.get_idx("Font") is .Some(fi) {
                     if ws.entries[fi].value is .Struct { props: fp } {
                         umg_overlay_font_info(mut font, fp)
                         umg_overlay_font_info(mut style_font, fp)
-                        if font.has_font_obj { has_ws_font_obj = true }
                     }
                 }
                 // `UTextBlock::SynchronizeProperties` always hands over the element's own colour and
@@ -2112,7 +2186,7 @@ priv fn umg_build_widget_node_from_props(
         // Exact STextBlock::GetComputedTextStyle @ 0x142507620 (ShooterGame.pdb):
         // WidgetStyle.Font takes precedence whenever WidgetStyle.Font.FontObject != NULL;
         // only fall back to UTextBlock::Font when WidgetStyle.Font.FontObject == NULL.
-        if !has_ws_font_obj {
+        if !font.has_font_obj {
             if props.get_idx("Font") is .Some(fi) {
                 if props.entries[fi].value is .Struct { props: fp } {
                     umg_overlay_font_info(mut font, fp)
@@ -2148,14 +2222,16 @@ priv fn umg_build_widget_node_from_props(
         }
         center_vertically = props.bool_opt("CenterVertically") ?? false
         auto_wrap = props.bool_opt("AutoWrapText") ?? (cls == "PrimalRichTextBlock")
-        line_height_pct = props.float_opt("LineHeightPercentage") ?? 1.0f32
+        line_height_pct = props.float_opt("LineHeightPercentage") ?? (if rich { 0.7f32 } else { 1.0f32 })
     } else if cls == "ProgressBar" {
-        percent = props.float_opt("Percent") ?? 0.0f32
+        // One that slides to its value starts empty.
+        percent = if props.bool_opt("bInterpolatePercent") ?? false { 0.0f32 } else { props.float_opt("Percent") ?? 0.0f32 }
+        bar_fill = umg_parse_bar_fill(props.text_opt("BarFillType") ?? "")
         let moving = umg_brush_of(umg_struct_of(props, "WidgetStyle"), "MarqueeImage", umg_sized_brush(20.0f32, 12.0f32))
         own_size = .Some((moving.image_w, moving.image_h))
         let ws = umg_struct_of(props, "WidgetStyle")
-        brush = umg_brush_of(ws, "BackgroundImage", UmgBrush.engine("ProgressBar_Background", 5.0f32 / 12.0f32, 1.0f32))
-        fill_brush = umg_brush_of(ws, "FillImage", UmgBrush.engine("ProgressBar_Fill", 5.0f32 / 12.0f32, 1.0f32))
+        brush = umg_brush_of(ws, "BackgroundImage", UmgBrush.engine_back("ProgressBar_Background", 5.0f32 / 12.0f32))
+        fill_brush = umg_brush_of(ws, "FillImage", UmgBrush.engine_back("ProgressBar_Fill", 5.0f32 / 12.0f32))
         if umg_prop_linear_color(props, "FillColorAndOpacity") is .Some(fc) {
             color_and_opacity = fc
             has_color_and_opacity = true
@@ -2169,7 +2245,7 @@ priv fn umg_build_widget_node_from_props(
         own_size = .Some((UmgBrush.empty().image_w, UmgBrush.empty().image_h))
         // Exact ARK UProgressBarWidget properties (UProgressBarWidget::DrawWidget @ 0x140ceef80, ShooterGame.pdb)
         percent = props.float_opt("CurrentPercent") ?? 0.0f32
-        has_shadow = props.bool_opt("bUseOutlineDropShadow") ?? true
+        has_shadow = props.bool_opt("bUseOutlineDropShadow") ?? false
         if props.obj_opt("ProgressBarBackground") is .Some(bgo) {
             brush.present = true
             brush.draw_as = .Image
@@ -2204,7 +2280,11 @@ priv fn umg_build_widget_node_from_props(
         own_size = .Some(if umg_ascii_lower(props.text_opt("Orientation") ?? "").contains("vertical") { (thumb.image_h, UMG_SLIDER_LENGTH) } else { (UMG_SLIDER_LENGTH, thumb.image_h) })
         if props.get_idx("WidgetStyle") is .Some(wsi) {
             if props.entries[wsi].value is .Struct { props: ws } {
-                brush = umg_brush_of(ws, "NormalBarImage", UmgBrush.plain())
+                let line = UmgBrush.plain()
+                line.draw_as = .Box
+                line.image_w = 0.0f32
+                line.image_h = 0.0f32
+                brush = umg_brush_of(ws, "NormalBarImage", line)
                 fill_brush = umg_brush_of(ws, "NormalThumbImage", UmgBrush.plain())
             }
         }
@@ -2216,7 +2296,15 @@ priv fn umg_build_widget_node_from_props(
         text = props.text_opt("SelectedOption") ?? ""
         content_padding = umg_margin_of(props, "ContentPadding", UmgMargin { left: 4.0f32, top: 2.0f32, right: 4.0f32, bottom: 2.0f32 })
         let combo = umg_struct_of(umg_struct_of(props, "WidgetStyle"), "ComboButtonStyle")
-        fill_brush = umg_brush_of(combo, "DownArrowImage", umg_sized_brush(8.0f32, 8.0f32))
+        fill_brush = umg_brush_of(combo, "DownArrowImage", umg_scroll_picture("ComboArrow", .Image, 0.0f32, 8.0f32, 8.0f32))
+        let own = umg_struct_of(combo, "ButtonStyle")
+        brush = umg_brush_of(own, "Normal", UmgBrush.engine("Button", 0.25f32, 0.5f32))
+        brush_hovered = umg_brush_of(own, "Hovered", UmgBrush.engine("Button_Hovered", 0.25f32, 0.7f32))
+        brush_pressed = umg_brush_of(own, "Pressed", UmgBrush.engine("Button_Pressed", 0.25f32, 0.85f32))
+        brush_disabled = umg_brush_of(own, "Disabled", UmgBrush.engine("Button_Disabled", 0.25f32, 0.5f32))
+        if umg_prop_slate_color(props, "ForegroundColor") is .Some(c) { child_tint = c }
+        umg_overlay_font_info(mut font, umg_struct_of(props, "Font"))
+        if umg_prop_slate_color(props, "TextColorAndOpacity") is .Some(c) { color_and_opacity = c; has_color_and_opacity = true }
         // `SComboButton` pads what is in its button by one more on the left and right.
         button_padding = umg_margin_of(umg_struct_of(combo, "ButtonStyle"), "NormalPadding", UmgMargin.uniform(2.0f32))
         button_padding.left += 1.0f32
@@ -2225,9 +2313,10 @@ priv fn umg_build_widget_node_from_props(
         // As large as the picture of its state. The engine's own pictures are 16 by 16; one an asset writes brings its size.
         let ws = umg_struct_of(props, "WidgetStyle")
         let state = umg_ascii_lower(props.text_opt("CheckedState") ?? "")
-        let image = if state.ends_with("_checked") || state == "checked" { "CheckedImage" } else if state.contains("undetermined") { "UndeterminedImage" } else { "UncheckedImage" }
-        let picture = umg_brush_of(ws, image, umg_sized_brush(16.0f32, 16.0f32))
+        let image = if state.ends_with("_checked") || state.ends_with(":checked") || state == "checked" { "CheckedImage" } else if state.contains("undetermined") { "UndeterminedImage" } else { "UncheckedImage" }
+        let picture = umg_brush_of(ws, image, umg_scroll_picture(if image == "CheckedImage" { "CheckBox_Checked" } else if image == "UncheckedImage" { "CheckBox" } else { "CheckBox_Undetermined" }, .Image, 0.0f32, 16.0f32, 16.0f32).in_foreground())
         own_size = .Some((picture.image_w, picture.image_h))
+        brush = move picture
     } else if cls == "SizeBox" {
         // `USizeBox::SynchronizeProperties` sets each switched-on size whatever its value; one the
         // asset does not write is the constructor's 0.
@@ -2277,31 +2366,30 @@ priv fn umg_build_widget_node_from_props(
                 }
             }
         }
+    } else if cls == "EditableText" {
+        is_interactive = true
+        font.file = "Slate/Fonts/Roboto-Bold.ttf"
+        font.size = 12i32
+        umg_overlay_font_info(mut font, umg_struct_of(props, "Font"))
+        text = props.text_opt("Text") ?? ""
+        hint_text = props.text_opt("HintText") ?? ""
+        color_and_opacity = umg_prop_slate_color(props, "ColorAndOpacity") ?? UmgColor.rgba(0.0f32, 0.0f32, 0.0f32, 1.0f32)
+        has_color_and_opacity = true
     } else if cls == "EditableTextBox" || cls == "MultiLineEditableTextBox" {
         is_interactive = true
+        font.file = "Slate/Fonts/Roboto-Bold.ttf"
+        font.size = 12i32
+        color_and_opacity = UmgColor.rgba(0.0f32, 0.0f32, 0.0f32, 1.0f32)
+        has_color_and_opacity = true
         text = props.text_opt("Text") ?? ""
         hint_text = props.text_opt("HintText") ?? ""
         center_vertically = true
-        if props.get_idx("WidgetStyle") is .Some(wsi) {
-            if props.entries[wsi].value is .Struct { props: ws } {
-                brush = umg_brush_of(ws, "BackgroundImageNormal", UmgBrush.engine("TextBox", 0.25f32, 1.0f32))
-                brush_hovered = umg_brush_of(ws, "BackgroundImageHovered", UmgBrush.engine("TextBox_Hovered", 0.25f32, 1.0f32))
-                if ws.get_idx("Padding") is .Some(pi) {
-                    if ws.entries[pi].value is .Struct { props: mp } {
-                        content_padding = umg_read_margin_struct(mp, UmgMargin.zero())
-                    }
-                }
-                if ws.get_idx("Font") is .Some(fi) {
-                    if ws.entries[fi].value is .Struct { props: fp } {
-                        umg_overlay_font_info(mut font, fp)
-                    }
-                }
-                if umg_prop_slate_color(ws, "ForegroundColor") is .Some(fc) {
-                    color_and_opacity = fc
-                    has_color_and_opacity = true
-                }
-            }
-        }
+        let ws = umg_struct_of(props, "WidgetStyle")
+        let back = UmgBrush.engine_back("TextBox", 0.25f32)
+        brush = umg_brush_of(ws, "BackgroundImageNormal", if cls == "EditableTextBox" { back.tinted(UmgColor.rgba(1.0f32, 1.0f32, 1.0f32, 0.5f32)) } else { back })
+        brush_hovered = umg_brush_of(ws, "BackgroundImageHovered", UmgBrush.engine_back("TextBox_Hovered", 0.25f32))
+        content_padding = umg_margin_of(ws, "Padding", UmgMargin.zero())
+        umg_overlay_font_info(mut font, umg_struct_of(ws, "Font"))
         if props.get_idx("Font") is .Some(fi) {
             if props.entries[fi].value is .Struct { props: fp } {
                 umg_overlay_font_info(mut font, fp)
@@ -2362,10 +2450,13 @@ priv fn umg_build_widget_node_from_props(
         hover_child_tint
         pressed_child_tint
         disabled_child_tint
+        inside_tint
+        bar_fill
+        undimmed: props.bool_opt("bUseDisabledStyle") ?? false
         is_hovered: false
         is_pressed: false
         is_selected
-        is_disabled: false
+        is_disabled: !(props.bool_opt("bIsEnabled") ?? true)
         is_interactive
         action_tag: ""
         content_padding
@@ -2693,12 +2784,10 @@ pub fn umg_measure_text_px(font: UmgFont, text: str, scale: f32) -> (f32, f32) {
 /// @derived FSlateFontMeasure::Measure (PrimalEarth/UI/Fonts/OpenSansRegular30-EM34.uasset)
 pub fn umg_measure_text_line_px(font: UmgFont, text: str, scale: f32) -> f32 {
     let w = 0.0f32
+    let first = true
     for ch in text.chars() {
-        if font.glyph_for_char(ch) is .Some(g) {
-            w += font.char_advance_texels(g) * scale
-        } else if ch == 32u32 {
-            w += 8.0f32 * scale
-        }
+        if font.glyph_for_char(ch) is .Some(g) { w += font.letter_advance(g, ch, first) * scale }
+        first = false
     }
     w
 }
@@ -2716,7 +2805,7 @@ pub fn umg_wrap_text_lines(font: UmgFont, text: str, scale: f32, max_width: f32,
     let breaks = if auto_wrap && rules is .Some(r) { r.breaks(codes.view_of()) } else { [] }
     // ARK's box is never narrower than this once a text wraps.
     let box_w = if auto_wrap { std.f32.max(max_width, 0.01f32) } else { 0.0f32 }
-    let flow = umg_flow_text(font, codes.view_of(), breaks.view_of(), scale, box_w, 0.0f32, 0.0f32)
+    let flow = umg_flow_text(font, codes.view_of(), breaks.view_of(), scale, 1.0f32, box_w, 0.0f32, 0.0f32)
     let out = Vec.new<str>()
     for (from, to) in flow.lines {
         let line = ""
@@ -2738,6 +2827,9 @@ pub fn umg_resolve_vpath(content_root: str, vpath: str) -> Option<str> needs { s
     }
     let rel = if vpath.starts_with("/Game/") || vpath.starts_with("/game/") {
         vpath[6u64..vpath.len()].clone()
+    } else if vpath.starts_with("/Engine/") {
+        // The engine's own files are beside the game's.
+        "../../Engine/Content/${vpath[8u64..vpath.len()]}"
     } else if vpath.starts_with("/") {
         vpath[1u64..vpath.len()].clone()
     } else {
@@ -2781,6 +2873,9 @@ pub struct UmgAssetBank {
     pub fonts: Vec<UmgFont>
     pub font_index: Map<str, u64>
     pub font_page_slots: Map<str, u32>
+    picture_sizes: Map<str, (f32, f32)>
+    /// What the font files say of their letters, by name.
+    pub file_fonts: Map<str, UmgFontFile>
     /// Where a long line may break: read with the first font.
     pub line_rules: Option<LineRules>
     /// The game has no rule file where it should be, so no long line breaks: said once by who draws.
@@ -2813,6 +2908,8 @@ pub fn UmgAssetBank.new() -> UmgAssetBank {
         fonts: []
         font_index: Map.new<str, u64>()
         font_page_slots: Map.new<str, u32>()
+        picture_sizes: Map.new<str, (f32, f32)>()
+        file_fonts: Map.new<str, UmgFontFile>()
         line_rules: .None
         no_line_rules: false
         white_tex_slot: 0u32
@@ -2922,6 +3019,30 @@ priv fn umg_load_big_picture(content_root: str, vpath: str) -> Option<DecodedRaw
     let raw: Vec<u8> = try { std.sys.Fs.read(disk)? } catch { std.sys.IoError { .. } => return .None }
     let .Ok(t) = try decode_texture2d_raw(raw.view_of(), 8192u64) else { return .None }
     .Some(move t)
+}
+
+/// How large a picture is, by its own file, and by its pixels when it has none of its own.
+/// @derived FTexture2DResource::GetSizeX (ShooterGame.pdb)
+fn UmgAssetBank.picture_size(mut bank: UmgAssetBank, content_root: str, vpath: str) -> (f32, f32) needs { std.sys.Fs } {
+    if bank.picture_sizes.lookup(vpath) is .Some(s) { return s }
+    let size = umg_read_picture_size(content_root, vpath) ?? {
+        let slot = bank.get_or_load_texture(content_root, vpath, false)
+        let found = (0.0f32, 0.0f32)
+        for i in 0u64..bank.textures.len() { if slot is .Some(s) && bank.textures[i].gpu_slot == s { found = (bank.textures[i].width.to_f32(), bank.textures[i].height.to_f32()) } }
+        found
+    }
+    bank.picture_sizes.insert(vpath.clone(), size)
+    size
+}
+
+priv fn umg_read_picture_size(content_root: str, vpath: str) -> Option<(f32, f32)> needs { std.sys.Fs } {
+    let .Some(disk) = umg_resolve_vpath(content_root, vpath) else { return .None }
+    let raw: Vec<u8> = try { std.sys.Fs.read(disk)? } catch { std.sys.IoError { .. } => return .None }
+    let .Ok(pkg) = try parse_package(raw.view_of()) else { return .None }
+    let .Some(i) = pkg.find_export_of_class("Texture2D") else { return .None }
+    let .Ok((props, _)) = try umg_read_export_properties(pkg, raw.view_of(), i) else { return .None }
+    let .Some((w, h, _)) = props.vec_opt("ImportedSize") else { return .None }
+    .Some((w, h))
 }
 
 /// Loads (or retrieves cached) cooked `UTexture2D` or `UMaterial` brush texture into the bank.
