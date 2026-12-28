@@ -187,7 +187,7 @@ priv fn umg_compute_desired_size(
             return (0.0f32, 0.0f32)
         }
         let (cw, ch) = umg_compute_desired_size(doc, cid, bank, ui_scale, depth + 1u32)
-        let pad = n.content_padding
+        let pad = umg_inner_padding(n)
         let spad = cn.slot.padding
         return (cw + (pad.left + pad.right + spad.left + spad.right) * ui_scale, ch + (pad.top + pad.bottom + spad.top + spad.bottom) * ui_scale)
     }
@@ -423,8 +423,60 @@ priv fn umg_is_many_panel(cls: str) -> bool {
 pub fn umg_child_clip(n: UmgWidgetNode, child: UmgWidgetNode, clip: UmgRect, child_rect: UmgRect, ui_scale: f32) -> UmgRect {
     let cls = n.class_name
     if !umg_is_many_panel(cls) && cls != "ScrollBox" { return clip }
-    let place = umg_render_rect(child, child_rect, ui_scale)
+    let straight = umg_render_rect(child, child_rect, ui_scale)
+    let place = if child.render_angle == 0.0f32 { straight } else {
+        umg_turned_bounds(straight, child.render_angle, child_rect.x + child_rect.w * child.render_pivot_x + child.render_tx * ui_scale, child_rect.y + child_rect.h * child.render_pivot_y + child.render_ty * ui_scale)
+    }
     if n.clip_children || cls == "Overlay" || cls == "ScrollBox" { clip.intersect(place) } else { place }
+}
+
+/// What an element keeps free around its content, beside what the content's own place keeps. A button has one padding for when
+/// it is up and one for when it is held down; a border has none, for it only shows its editor the padding of the content's place.
+/// @derived SButton::GetCombinedPadding, UBorderSlot::BuildSlot (ShooterGame.pdb)
+pub fn umg_inner_padding(n: UmgWidgetNode) -> UmgMargin {
+    if n.class_name == "Border" || n.class_name == "InventoryPanelContainerWidget" { return UmgMargin.zero() }
+    if n.is_interactive && n.is_pressed && !umg_is_edit(n.class_name) { return n.pressed_padding }
+    n.content_padding
+}
+
+/// @derived UEditableTextBox, UMultiLineEditableTextBox (ShooterGame.pdb)
+priv fn umg_is_edit(cls: str) -> bool { cls == "EditableTextBox" || cls == "MultiLineEditableTextBox" }
+
+/// Draws one element and all it holds. An element whose asset turns it is laid out straight and then turned as one picture
+/// around its pivot, with everything inside it.
+/// @derived UWidget::UpdateRenderTransform, FGeometry::MakeChild (ShooterGame.pdb)
+pub fn umg_layout_and_emit_clipped(
+    doc: UmgDocument,
+    node_id: u64,
+    rect_in: UmgRect,
+    clip_in: UmgRect,
+    inherited_tint: UmgColor,
+    foreground_col: UmgColor,
+    base_z: i32,
+    ui_scale: f32,
+    content_root: str,
+    mut bank: UmgAssetBank,
+    mut quads: Vec<UmgDrawQuad>,
+    mut out_rects: Map<str, UmgRect>,
+    mut out_hits: Vec<UmgHitEntry>,
+    depth: u32,
+) needs { std.sys.Fs } {
+    if node_id >= doc.nodes.len() { return }
+    let angle = doc.nodes[node_id].render_angle
+    if angle == 0.0f32 {
+        umg_emit_straight(doc, node_id, rect_in, clip_in, inherited_tint, foreground_col, base_z, ui_scale, content_root, mut bank, mut quads, mut out_rects, mut out_hits, depth)
+        return
+    }
+    let n = doc.nodes[node_id]
+    let from = quads.len()
+    let everywhere = UmgRect.new(-UMG_UNCLIPPED, -UMG_UNCLIPPED, 2.0f32 * UMG_UNCLIPPED, 2.0f32 * UMG_UNCLIPPED)
+    umg_emit_straight(doc, node_id, rect_in, everywhere, inherited_tint, foreground_col, base_z, ui_scale, content_root, mut bank, mut quads, mut out_rects, mut out_hits, depth)
+    umg_turn_quads(
+        mut quads, from, angle,
+        rect_in.x + rect_in.w * n.render_pivot_x + n.render_tx * ui_scale,
+        rect_in.y + rect_in.h * n.render_pivot_y + n.render_ty * ui_scale,
+        clip_in,
+    )
 }
 
 /// Core recursive UE 4.5 Slate layout, scissor clipping, and paint pass porting verbatim:
@@ -436,7 +488,7 @@ pub fn umg_child_clip(n: UmgWidgetNode, child: UmgWidgetNode, clip: UmgRect, chi
 /// `SUniformGridPanel::OnArrangeChildren @ 0x1424ef4a0`, and `SScrollPanel::OnArrangeChildren @ 0x1424d4d10`
 /// (`CalculateWrappingAlignment @ 0x1424d55a0`, `CalculateItemPosition @ 0x1424d4b70`).
 /// @derived SConstraintCanvas::OnArrangeChildren @ 0x14287bda0, SBoxPanel::OnArrangeChildren @ 0x1423c7a10, SOverlay::OnArrangeChildren @ 0x1423c8610, SBox::OnArrangeChildren @ 0x1424cc850, SScaleBox::OnArrangeChildren @ 0x142884fa0, SBorder::OnPaint @ 0x1424cb9e0, SProgressBar::OnPaint @ 0x1424f57c0, SGridPanel::OnArrangeChildren @ 0x1424cf9c0, SUniformGridPanel::OnArrangeChildren @ 0x1424ef4a0, SScrollPanel::OnArrangeChildren @ 0x1424d4d10 (ShooterGame.pdb)
-pub fn umg_layout_and_emit_clipped(
+priv fn umg_emit_straight(
     doc: UmgDocument,
     node_id: u64,
     rect_in: UmgRect,
@@ -545,10 +597,8 @@ pub fn umg_layout_and_emit_clipped(
             let use_ct = n.has_color_and_opacity && cls != "EditableTextBox" && cls != "MultiLineEditableTextBox" && cls != "DataListEntryButton_PrimalItem"
             let ct = if use_ct { n.color_and_opacity } else { UmgColor.white() }
             let final_tint = UmgColor.mul(UmgColor.mul(bt, ct), node_tint)
-            if slot != bank.white_tex_slot || active_brush.draw_as == .Border || use_ct || active_brush.has_tint || active_brush.use_foreground {
-                let bz = if cls == "InventoryPanelContainerWidget" && active_brush.draw_as == .Border { z + 8i32 } else { z }
-                umg_emit_brush_quads_clipped(mut quads, bz, rect, active_brush, slot, tw, th, ui_scale, final_tint, clip_in)
-            }
+            let bz = if cls == "InventoryPanelContainerWidget" && active_brush.draw_as == .Border { z + 8i32 } else { z }
+            umg_emit_brush_quads_clipped(mut quads, bz, rect, active_brush, slot, tw, th, ui_scale, final_tint, clip_in)
         }
         if cls == "DataListEntryButton_PrimalItem" {
             let item_clip = clip_in.intersect(rect)
@@ -694,7 +744,7 @@ pub fn umg_layout_and_emit_clipped(
         return
     }
 
-    let inside = rect.inset(umg_scale_margin(n.content_padding, child_ui_scale)).inset(umg_scale_margin(doc.nodes[n.children[0]].slot.padding, child_ui_scale))
+    let inside = rect.inset(umg_scale_margin(umg_inner_padding(n), child_ui_scale)).inset(umg_scale_margin(doc.nodes[n.children[0]].slot.padding, child_ui_scale))
     let child_clip = umg_inside_clip(n, is_btn, clip_in, rect, inside)
     if child_clip.w <= 0.5f32 || child_clip.h <= 0.5f32 {
         return
@@ -730,7 +780,7 @@ priv fn umg_layout_panel_children(
 ) needs { std.sys.Fs } {
     let child_base_tint = UmgColor.mul(node_tint, active_child_tint)
     let child_fg = if cls == "Border" || is_btn { UmgColor.mul(foreground_col, active_child_tint) } else { foreground_col }
-    let inner_rect = rect.inset(umg_scale_margin(n.content_padding, child_ui_scale))
+    let inner_rect = rect.inset(umg_scale_margin(umg_inner_padding(n), child_ui_scale))
     if cls == "CanvasPanel" {
         // Exact SConstraintCanvas::OnArrangeChildren @ 0x14287bda0:
         // Stable-sort children by Slot.ZOrder before arranging!

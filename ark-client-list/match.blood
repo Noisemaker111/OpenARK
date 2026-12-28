@@ -42,8 +42,8 @@ pub fn read_client(repo: str) -> OurClient needs { std.sys.Fs } fails { ark_serv
     let files = std.sys.Fs.list(dir) catch { std.sys.IoError { .. } => fail ark_server_list.ReadFault { what: "cannot read $dir" } }
     for k in 0..files.len() {
         let name = files[k].name.clone()
-        // Tests prove things and the audit only talks of them: neither is the client.
-        if !name.ends_with(".blood") || name.ends_with("_tests.blood") || name == "not_1to1.blood" || name == "package.blood" { continue }
+        // Tests and answers prove things and the audit only talks of them: neither is the client.
+        if !name.ends_with(".blood") || name.ends_with("_tests.blood") || name == "not_1to1.blood" || name == "stock_answers.blood" || name == "package.blood" { continue }
         let text = std.sys.Fs.read_text(std.path.join(dir, name)) catch { std.sys.IoError { .. } => continue, std.Malformed { .. } => continue }
         let lines = text.lines()
         for i in 0..lines.len() { read_line(lines[i].trim(), "blood-ark-client/$name:${i + 1u64}", mut ours) }

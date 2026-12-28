@@ -44,6 +44,8 @@ priv fn read_ours(path: str, shown: str, mut ours: OurCode) needs { std.sys.Fs }
         std.Malformed { .. } => return
     }
     let lines = text.lines()
+    // A file that fills a value by a name it holds has the names in a list of its own.
+    let by_held_name = for i in 0..lines.len() { if fills_by_held_name(lines[i]) { break true } } else { false }
     for i in 0..lines.len() {
         let line = lines[i].trim()
         let at = "$shown:${i + 1u64}"
@@ -60,11 +62,19 @@ priv fn read_ours(path: str, shown: str, mut ours: OurCode) needs { std.sys.Fs }
         // A comparison, a `match` arm, or a row of a list the handler looks the name up in.
         let compared = line.contains("==") || line.contains("!=") || line.contains("=>") || line.contains("contains(") || line.ends_with("|") || line.ends_with(",") || line.contains("= [") || line.ends_with("]")
         let fills = line.contains("set_by_name(") || line.contains("multicast_structure_value(") || line.contains("multicast_tame(")
+        if by_held_name { for k in 0..words.len() { note(mut ours.fills, leading_word(words[k]), at) } }
         for k in 0..words.len() {
             if compared { note(mut ours.answers, words[k], at) }
             if fills { note(mut ours.fills, leading_word(words[k]), at) } else if !line.contains("==") && !line.contains("!=") { note(mut ours.sends, words[k], at) }
         }
     }
+}
+
+/// `set_by_name(mut vals, rules[i].prop, out)`: what follows the values is no literal.
+fn fills_by_held_name(line: str) -> bool {
+    let call = line.find("set_by_name(mut ") catch { NotFound => return false }
+    let comma = line.find_from(", ", call) catch { NotFound => return false }
+    comma + 2u64 < line.len() && line.byte(comma + 2u64) != '"'
 }
 
 /// `StructureColors` of `StructureColors[$i]`.
