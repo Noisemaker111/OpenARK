@@ -1328,6 +1328,31 @@ priv fn ParsedPkg.tell_classes_apart(mut pkg: ParsedPkg, homes: Map<str, str>, p
     }
 }
 
+/// A list of names made in the editor: what each is called, and what players read for it.
+@derive(Show)
+pub struct Choices {
+    pub names: Vec<str>
+    pub shown: Vec<str>
+}
+
+/// @derived UE4.5 UEnum::Serialize; UUserDefinedEnum's DisplayNames
+priv fn choices_in(pkg: ParsedPkg, data: [u8], e: PkgExport) -> Option<Choices> {
+    try {
+        let df = decode_field_export(pkg, data, e, LAYOUT_ENUM)?
+        let names: Vec<str> = []
+        for k in 0..df.func_map.len() { names.push(pkg_name(pkg, df.func_map[k].0)) }
+        let r = PkgReader { pos: e.serial_offset.to_u64(), end: (e.serial_offset + e.serial_size).to_u64() }
+        let shown: Vec<str> = []
+        let set = read_tagged_props(pkg, mut r, data)?
+        for i in 0..set.len() {
+            if eq_ignore_ascii_case(set[i].name, "DisplayNames") && set[i].val is .Array(list) {
+                for k in 0..list.len() { shown.push(list[k].as_str_value()) }
+            }
+        }
+        .Some(Choices { names: move names, shown: move shown })
+    } catch { LoaderError { .. } => .None }
+}
+
 pub fn load_package_bytes(data: [u8], mut host: MemoryHost) -> LoadedPackage fails { LoaderError } { load_classes_of(data, "", mut host)? }
 
 /// Loads the file of `package`, whose classes stay apart from those of the same name in others.
@@ -1350,6 +1375,9 @@ pub fn load_classes_of(data: [u8], package: str, mut host: MemoryHost) -> Loaded
     for i in 0..pkg.exports.len() {
         let e = pkg.exports[i]
         let lay = export_layout(pkg, e)
+        if lay == LAYOUT_ENUM {
+            if choices_in(pkg, data, e) is .Some(of) { host.choices.insert(ascii_lower(pkg_name(pkg, e.object_name)), of) }
+        }
         if lay == LAYOUT_NONE || lay == LAYOUT_ENUM {
             continue
         }

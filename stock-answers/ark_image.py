@@ -36,6 +36,20 @@ XMM = [getattr(X, f"UC_X86_REG_XMM{i}") for i in range(16)]
 
 # Globals that are zero until something this program does not run sets them, each with why zero is a server's answer.
 STARTS_ZERO = {
+    "GNumWorkerThreadsToIgnore": "a console setting's own number, before anybody sets it",
+    "`dtVequal'::`2'::thr+0x28": "the first of the kinds of shaders, which have no name of their own: none so far",
+    "GFastScheduler": "a console setting's own number, before anybody sets it",
+    "GIsAsyncLoading": "raised only while files load beside the game",
+    "GObjBeginLoadCount": "how many files are being loaded, none",
+    "GIsInRadialDamageStack": "raised only while an explosion hurts",
+    "GUseServerNetSpeedCheck": "off until a console command turns it on",
+    "TempOwnerInventory": "whose bag a new item goes into, told only while one is made",
+    "FTickableGameObject::TickableObjects": "what ticks without being an actor, none so far",
+    "GIsSplitscreen": "two players at one screen",
+    "GWorldIsLoadingSaveGame": "raised only while a save is being loaded",
+    "UVictoryCore::bForceReturnIsXboxOneBuildOnPC": "a tester's",
+    "GConstructedObject": "the object now being constructed",
+    "IConsoleManager::Singleton": "made by whoever first asks for it",
     "GFullStackTrace": "nothing in the program ever sets it",
     "GShouldOverrideProgressBarPercent": "a loading screen's",
     "GAllowActorScriptExecutionInEditor": "the editor's",
@@ -265,8 +279,11 @@ class Ark:
         self.objects, self.lasting, self.lasting_kinds, self.noted = [], [], {}, {}
         self.kept = HEAP + HEAP_SIZE
         self.registered, self.watchers = 0, []
-        self.make_default = None
+        self.make_default = self.make_members = None
+        # While up, whatever is made outlives the question that first needs it.
+        self.keeping = False
         self.default_at = self.layouts.field("UClass", "ClassDefaultObject")[0] if self.layouts.known("UClass") else None
+        self.members_at = self.layouts.field("UClass", "Children")[0] if self.layouts.known("UClass") else None
         self.watching = [uc.hook_add(U.UC_HOOK_MEM_READ, self._read_global, begin=self.unset_from, end=self.unset_to - 1)]
         uc.hook_add(U.UC_HOOK_MEM_WRITE, self._write_global, begin=self.data_from, end=self.unset_to - 1)
         self.heap_watch = [self._watch_memory(U.UC_HOOK_MEM_READ, self._read_heap, HEAP, HEAP + HEAP_SIZE - 1)]
@@ -702,6 +719,10 @@ class Ark:
         if self.make_default and (cls := address - self.default_at) in self.class_names:
             self._stop(UnmadeDefault(cls, f"read of {self.label(address)} by {self.where()}"))
             return
+        # So are the variables of a Blueprint's class.
+        if self.make_members and (cls := address - self.members_at) in self.class_names and self.class_names[cls].startswith("/Game/"):
+            self._stop(UnmadeDefault(cls, f"read of {self.label(address)} by {self.where()}", self.make_members))
+            return
         self._stop(Unanswered(f"read of {self.label(address)}, which nothing filled, by {self.where()}"))
 
     def _write_heap(self, uc, access, address, size, value, _):
@@ -729,7 +750,7 @@ class Ark:
     def alloc(self, size, kind="", note="", zero=True, keep=False):
         """Memory for one object. The engine clears an object's memory before its constructor runs, so it starts as
         zeros; with `zero=False` every read of a field that was not filled is an error instead."""
-        room = (size + 0x1F) & ~0xF
+        room, keep = (size + 0x1F) & ~0xF, keep or self.keeping
         if keep:
             # What outlives the question that first needs it grows down from the end.
             self.kept -= room
@@ -890,7 +911,7 @@ class Ark:
                 self._initialise(e)
             except UnmadeDefault as e:
                 self._start_over(*start)
-                self.make_default(e.cls)
+                (e.maker or self.make_default)(e.cls)
             else:
                 if observe is None:
                     return result
@@ -939,6 +960,9 @@ class Ark:
                 return
         if guard or self._is_guard(e.pc):
             self.write(e.address, bytes(4))
+            return
+        if self.name_of(e.address) in STARTS_ZERO and rva % 8 == 0:
+            self.write(e.address, bytes(8))
             return
         if self._sets_it_alone(e.pc, rva):
             self.write(e.address, bytes(4 if rva % 4 == 0 else 1))
@@ -1066,11 +1090,11 @@ class Ark:
 
 
 class UnmadeDefault(Unanswered):
-    """A read of a class's default object, which `make_default(class)` then makes."""
+    """A read of a class's default object, which `make_default(class)` then makes, or of what else `maker(class)` makes."""
 
-    def __init__(self, cls, text):
+    def __init__(self, cls, text, maker=None):
         super().__init__(text)
-        self.cls = cls
+        self.cls, self.maker = cls, maker
 
 
 class UnsetGlobal(Unanswered):

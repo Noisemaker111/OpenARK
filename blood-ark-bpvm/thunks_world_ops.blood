@@ -216,11 +216,8 @@ pub fn call_world_ops_thunk(
 ) -> Option<Option<Value>> {
     let v: Option<Value> = match lower_name {
         // --- Network / Server environment ---
-        // @derived ShooterGameServer.pdb UKismetSystemLibrary::IsServer: what stands in no world is on no server
-        "isserver" => {
-            let nowhere = match arg_at(args, 0).as_object() { .Some(o) => host.lists_nobody && !host.is_a(o, "Actor") && !host.is_a(o, "ActorComponent"), .None => false }
-            .Some(.Bool(host.is_server && has_valid_world_arg(args) && !nowhere))
-        }
+        // @derived ShooterGameServer.pdb UKismetSystemLibrary::IsServer
+        "isserver" => .Some(.Bool(host.is_server && has_valid_world_arg(args)))
         "isdedicatedserver" => .Some(.Bool(host.is_dedicated_server))
         "islistenserver" => .Some(.Bool(host.is_server && !host.is_dedicated_server))
         "isrunningonserver" => {
