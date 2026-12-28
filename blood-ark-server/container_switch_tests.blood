@@ -1,0 +1,68 @@
+/// Batteries, junction links and generators that start themselves, on ARK's own cooked structures.
+namespace blood_ark_server
+
+priv fn put(mut srv: ArkServer, class_name: str, at: Vec3) -> u64 {
+    let req = PlaceStructureRequest {
+        kind: kind_named(class_name), build_location: at, build_yaw: 0.0f32, parent_guid: NetworkGuid.invalid(),
+        snap_point_cycle: 0i32, want_snap: false, owner_tribe_id: 60000i32, owner_steam_id: 7u64,
+    }
+    assert srv.structures.place_structure(req, "Volt", "Tribe of Volt", srv.collision, mut srv.guid_cache) is .Placed { .. }
+    let si = srv.structures.structures.len() - 1u64
+    srv.snap_wiring(si)
+    si
+}
+
+priv fn stock_up(mut srv: ArkServer, si: u64, kind: u16, count: u32, durability: f32) {
+    let .Some(inv) = srv.copy_inventory(.Structure { i: si }) else { assert false; return }
+    let (id, _, _) = inv.add_item(kind, count, -1i32)
+    if inv.find_by_id(id) is .Some(at) { inv.items[at].durability = durability }
+    srv.commit_inventory(.Structure { i: si }, move inv, .None, false)
+}
+
+@tag("game-files")
+test "an air conditioner runs on its battery until that is spent, and the second generator starts when the first runs dry" {
+    provide { std.sys.Host } {
+        let srv = ArkServer.new("Switches", "TheIsland", 0u16, WorldActor.SoA.with_capacity(0u64))
+        srv.on_fixture = true
+        srv.load_cooked_content("")
+        let step = 1.0f32 / 30.0f32
+        // Cooked: the charge battery is a PrimalItem_Base_Battery; the air conditioner drains 0.0046 a second, times 3.
+        let ac = put(mut srv, "AirConditioner_C", Vec3.new(0.0f32, 0.0f32, 0.0f32))
+        let battery = srv.load_item_class("PrimalItem_ChargeBattery_C")
+        assert battery != ITEM_NONE
+        stock_up(mut srv, ac, battery, 1u32, 0.02f32)
+        srv.step_power_grid(step)
+        // Under a hundredth of a full charge it counts for nothing.
+        assert !srv.structures.structures[ac].processor.has_battery && !srv.structures.structures[ac].processor.active
+        stock_up(mut srv, ac, battery, 1u32, 50.0f32)
+        srv.step_power_grid(step)
+        let on = srv.structures.structures[ac].processor
+        assert on.has_battery && on.on_battery && on.powered && on.active && on.junction_id == 0i32 && on.last_on == srv.world_time_secs()
+        srv.tick_count += 3000u64
+        srv.step_power_grid(step)
+        let charge = if srv.structures.structures[ac].inventory is .Some(inv) { inv.items[inv.items.len() - 1u64].durability } else { 0.0f32 }
+        assert std.f32.abs(charge - (50.0f32 - 100.0f32 * 0.0046f32 * 3.0f32)) < 0.01f32
+        srv.tick_count += 30u64 * 4000u64
+        srv.step_power_grid(step)
+        let off = srv.structures.structures[ac].processor
+        assert !off.has_battery && !off.on_battery && !off.powered && !off.active && off.last_off == srv.world_time_secs()
+
+        // Two generators on one line; the second is told to start itself.
+        let first = put(mut srv, "ElectricGenerator_C", Vec3.new(5000.0f32, 0.0f32, 0.0f32))
+        let gx = srv.structures.structures[first].x
+        let cable = put(mut srv, "ElectricCableStraight_C", Vec3.new(gx - 200.0f32, 0.0f32, 0.0f32))
+        let second = put(mut srv, "ElectricGenerator_C", Vec3.new(srv.structures.structures[cable].x - 200.0f32, 0.0f32, 0.0f32))
+        for g in [first, second] { stock_up(mut srv, g, ITEM_GASOLINE, 1u32, 0.0f32) }
+        srv.structures.structures[second].processor.auto_when_unpowered = true
+        srv.set_container_active(first, true)
+        srv.step_power_grid(step)
+        assert srv.structures.structures[cable].carries && !srv.structures.structures[second].processor.active
+        srv.tick_count += 1u64
+        srv.set_container_active(first, false)
+        srv.step_power_grid(step)
+        assert srv.structures.structures[second].processor.active
+        srv.tick_count += 1u64
+        srv.step_power_grid(step)
+        assert srv.structures.structures[cable].carries
+    }
+}

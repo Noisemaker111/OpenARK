@@ -213,10 +213,12 @@ pub fn cmd_stock_answers(args: Vec<str>) -> u8 needs { std.sys.Fs, std.sys.Stdio
 }
 
 /// Compares every answers file and prints each function's differences. Gives how many functions there were. Asked about
-/// all of them it also writes `verdicts.tsv` beside the answers, in the columns of `stock-answers/verdicts.tsv`.
+/// all of them it also writes `verdicts.tsv` beside the answers, in the columns of `stock-answers/verdicts.tsv`, and our own
+/// numbers as `ours.tsv` with the full lists: a line a question, in the order of the files, for the score to compare itself.
 priv fn compare_every(answers: str, lists: str, wanted: str) -> u64 needs { std.sys.Fs, std.sys.Stdio } fails { std.sys.IoError, std.Malformed } {
     let done = 0u64
     let verdicts = std.bytes.Bytes.new()
+    let numbers = std.bytes.Bytes.new()
     verdicts.push_str("function\tcolumn\tsame\tdiffer\tnot_asked\treason\tblocks_reached\tblocks_total\n")
     let files = std.sys.Fs.list(answers)?
     for f in 0..files.len() {
@@ -241,6 +243,7 @@ priv fn compare_every(answers: str, lists: str, wanted: str) -> u64 needs { std.
                 for k in 0..inputs.len() { n.push(answer_number(inputs[k])) }
                 let .Some(ours) = answer_like_ark(function, n) else { break }
                 s.compare(c[1], names, n, c[3].split(" "), ours)
+                numbers.push_str("$function\t${std.text.join(ours.map { x => "$x" }, " ")}\n")
                 asked += 1u64
             }
             let list = std.path.join(lists, "${function.replace("::", ".")}.tsv")
@@ -252,6 +255,7 @@ priv fn compare_every(answers: str, lists: str, wanted: str) -> u64 needs { std.
             done += 1u64
         }
     }
+    if wanted.is_empty() { std.sys.write_text(std.path.join(lists, "ours.tsv"), numbers.to_str()?)? }
     if wanted.is_empty() { std.sys.write_text(std.path.join(std.path.parent(answers) catch { NotFound { .. } => "." }, "verdicts.tsv"), verdicts.to_str()?)? }
     done
 }

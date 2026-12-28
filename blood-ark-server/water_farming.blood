@@ -36,6 +36,12 @@ pub fn water_role(kind: u16) -> Option<u8> {
     if st.role == ROLE_PIPE || st.role == ROLE_TAP || st.role == ROLE_CROP { .Some(st.role) } else { .None }
 }
 
+/// Pipes and cables are one native class, and say whether anything runs through them.
+/// @derived ShooterGameServer.pdb APrimalStructureWaterPipe bHasWater
+pub fn is_pipe_class(kind: u16) -> bool {
+    if cooked_station(kind) is .Some(st) { st.role == ROLE_PIPE || st.role == ROLE_CABLE } else { false }
+}
+
 /// Pipes and taps are one snapped network.
 /// @derived ShooterGameServer.pdb APrimalStructureWaterPipe::ParseGraphForWater LinkedStructures
 pub fn is_plumbing(kind: u16) -> bool {
@@ -78,7 +84,7 @@ pub fn ArkServer.watered_plumbing(srv: ArkServer) -> Vec<u64> {
 
 /// Drinking from a tap and switching it on. False leaves the use to others.
 /// @derived ShooterGameServer.pdb APrimalStructureItemContainer::TryMultiUse (0x009ae320) cases 600 and 0x25d
-pub fn ArkServer.tap_multi_use(mut srv: ArkServer, ai: u64, target: NetworkGuid, use_idx: i32) -> bool {
+pub fn ArkServer.tap_multi_use(mut srv: ArkServer, ai: u64, target: NetworkGuid, use_idx: i32) -> bool needs { std.sys.Fs } {
     if use_idx != MULTI_USE_DRINK_WATER && use_idx != MULTI_USE_TOGGLE_CONTAINER { return false }
     let found: Option<u64> = match srv.structures.find_by_guid(target) { .Some(i) => .Some(i), .None => srv.structures.find_storage_by_inv_guid(target) }
     let .Some(si) = found else { return false }
@@ -87,8 +93,10 @@ pub fn ArkServer.tap_multi_use(mut srv: ArkServer, ai: u64, target: NetworkGuid,
     let steam = if ai < srv.metadata.len() { srv.metadata[ai].steam_id } else { 0u64 }
     if s.destroyed || !is_structure_friendly(s, srv.gameplay.targeting_team[ai], steam) { return true }
     if use_idx == MULTI_USE_TOGGLE_CONTAINER {
-        srv.structures.structures[si].processor.active = !s.processor.active
-        srv.structures.rep_revision += 1u64
+        let was = s.processor.active
+        srv.structures.structures[si].processor.active = !was
+        srv.structures.structures[si].processor.last_toggle_on = !was
+        srv.container_switched(si, was)
     } else if srv.watered_plumbing().contains(si) {
         srv.gameplay.water[ai] = srv.gameplay.max_water[ai]
     }
@@ -336,6 +344,10 @@ pub fn ArkServer.step_farms(mut srv: ArkServer, seconds: f64) needs { std.sys.Fs
         let owner = srv.structures.structures[i].owner_tribe_id
         let sid = srv.structures.structures[i].structure_id
         if srv.structures.structures[i].destroyed { continue }
+        if water_role(kind) == .Some(ROLE_PIPE) && srv.structures.structures[i].carries != wet.contains(i) {
+            srv.structures.structures[i].carries = wet.contains(i)
+            srv.structures.rep_revision += 1u64
+        }
         if water_role(kind) == .Some(ROLE_TAP) {
             if srv.structures.structures[i].processor.active && wet.contains(i) { srv.fill_containers(i) }
             continue

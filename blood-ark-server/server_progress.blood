@@ -1,21 +1,5 @@
-/// XP, cave artifacts, explorer notes and the reliable player-controller RPC sender.
+/// Cave artifacts, explorer notes and the reliable sender of a controller's and a player state's calls.
 namespace blood_ark_server
-
-/// Awards XP to player `pi`/`ai`, multiplying by both server `xp_mult` and active Explorer Note 2x buff!
-pub fn ArkServer.award_player_xp(mut srv: ArkServer, pi: u64, ai: u64, base_xp: f32) -> f32 {
-    if ai >= srv.gameplay.len() || base_xp <= 0.0f32 {
-        return 0.0f32
-    }
-    let steam_id = if ai < srv.metadata.len() { srv.metadata[ai].steam_id } else { 0u64 }
-    let note_mult = srv.explorer_notes.active_xp_mult(steam_id)
-    let gained = base_xp * eval_ini_multipliers(srv.bp_runtime, srv.multipliers).xp_mult * note_mult * srv.buff_xp_mult(ai)
-    srv.gameplay.xp[ai] = srv.gameplay.xp[ai] + gained
-    if pi < srv.peers.len() {
-        srv.peers[pi].profile_xp = srv.gameplay.xp[ai]
-        srv.log_net("[net-xp] pi=$pi +$gained total=${srv.gameplay.xp[ai]}")
-    }
-    gained
-}
 
 fn ArkServer.send_pc_rpc(mut srv: ArkServer, pi: u64, func_name: str, args: Vec<RepPropValue>) -> bool {
     let pc_ch = srv.peers[pi].pc_channel.ch_index
@@ -40,6 +24,19 @@ fn ArkServer.send_pc_rpc(mut srv: ArkServer, pi: u64, func_name: str, args: Vec<
         }
     }
     false
+}
+
+/// @derived ShooterGameServer.pdb UActorChannel::ReplicateActor (0x02427310)
+fn ArkServer.send_ps_rpc(mut srv: ArkServer, pi: u64, func_name: str, args: Vec<RepPropValue>) -> bool {
+    let (ch, guid) = (srv.peers[pi].ps_channel.ch_index, srv.peers[pi].ps_guid)
+    if !guid.is_valid() { return false }
+    let built: Option<(Bunch, Vec<NetworkGuid>)> = try {
+        .Some(build_actor_rpc_bunch(
+            ch, guid, srv.ps_net_cache, guid, NetworkGuid.invalid(), false, func_name, args,
+            mut srv.peers[pi].package_map, srv.guid_cache,
+        )?)
+    } catch { NetError { detail } => { srv.not_1to1("rpc-not-sent:$func_name", detail); .None } }
+    if built is .Some((b, ex)) { srv.queue_peer_bunch(pi, move b, ex) } else { false }
 }
 
 /// The living tamed creatures in the world.
