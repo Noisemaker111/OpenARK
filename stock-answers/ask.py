@@ -19,6 +19,7 @@ import attack_questions  # noqa: F401
 import item_questions  # noqa: F401
 import place_questions  # noqa: F401 - each file adds its families
 import target_questions  # noqa: F401
+from blueprints import reader
 from questions import FAMILIES, Rows
 from world import World
 
@@ -47,6 +48,7 @@ def main():
     some = int(sys.argv[sys.argv.index("--some") + 1]) if "--some" in sys.argv else 1
     ANSWERS.mkdir(exist_ok=True)
     shares = len(os.sched_getaffinity(0)) if some == 1 else 1
+    reader()  # Built once here, or every process below would build it at the same time.
     with ProcessPoolExecutor(shares, get_context("spawn")) as pool:
         parts = list(pool.map(ask_share, *zip(*((wanted, some, k, shares) for k in range(shares)))))
     for name in wanted:

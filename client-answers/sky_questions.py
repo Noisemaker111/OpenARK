@@ -4,8 +4,8 @@ import math
 import re
 from pathlib import Path
 
-import ark_image
 from ask import family, floats, read_floats
+from sky_libraries import Made
 
 SKY, HAZE = "simul::sky::Sky", "simul::sky::HazeStruct"
 SEQUENCES = Path.home() / ".cache/openark/sky/sequences"
@@ -13,33 +13,11 @@ HEIGHTS = [-1.0, 0.0, 0.05, 0.3, 1.0, 2.0, 5.0, 8.5, 11.0, 11.5, 15.0, 20.0, 20.
 ANGLES = [-1.5, -0.8, -0.2, -0.05, -0.01, 0.0, 0.005, 0.05, 0.3, 0.9, 1.5]
 
 
-class Air:
+class Air(Made):
     """A sky as the library's own constructor leaves it. Nothing asked here changes it."""
 
     def __init__(self, a):
-        size = a.layouts.size(SKY)
-        self.a, self.at = a, a.alloc(size, SKY)
-        a.call("??0Sky@sky@simul@@QEAA@XZ", self.at)
-        # A sky is several classes in one, each with a table of its functions and a place of its own in it. A function is
-        # handed the place of the class that declares it; one in no table is handed the whole sky.
-        self.places = {}
-        for place in range(self.at, self.at + size, 8):
-            table = a.u64(place) - ark_image.BASE
-            if "vftable" not in a.names.get(table, ""):
-                continue
-            while (entry := a.u64(ark_image.BASE + table)) and ark_image.BASE < entry < ark_image.TRAPS:
-                self.places.setdefault(self._behind_jump(entry), place)
-                table += 8
-                if table in a.names:
-                    break
-
-    def _behind_jump(self, entry):
-        code = self.a.read(entry, 5)
-        return entry + 5 + int.from_bytes(code[1:], "little", signed=True) if code[0] == 0xE9 else entry
-
-    def __call__(self, code, *args, returns="float"):
-        address = ark_image.BASE + self.a.rva(code)
-        return self.a.call(address, self.places.get(address, self.at), *args, returns=returns)
+        super().__init__(a, SKY, "??0Sky@sky@simul@@QEAA@XZ")
 
 
 def hazes():

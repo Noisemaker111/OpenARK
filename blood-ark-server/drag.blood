@@ -21,14 +21,15 @@ fn ArkServer.drag_weight_of(srv: ArkServer, t: u64) -> f32 {
     if srv.actors.kind[t] == KIND_PLAYER { SURVIVOR_DRAG_WEIGHT } else { srv.gameplay.ai[t].drag_weight }
 }
 
-/// @derived ShooterGameServer.pdb APrimalCharacter::CanBeDragged (0x00508430) bIsBeingDragged
-fn ArkServer.is_dragged(srv: ArkServer, t: u64) -> bool {
+/// Who drags character `t`.
+/// @derived ShooterGameServer.pdb APrimalCharacter::OnBeginDragged (0x0051aeb0) DraggingCharacter, bIsBeingDragged
+fn ArkServer.dragger_of(srv: ArkServer, t: u64) -> Option<u64> {
     // `drag_tick` lets go of anything that stands up, so only a downed body needs the search.
-    if srv.gameplay.is_dead[t] == 0u8 && srv.gameplay.unconscious[t] == 0u8 { return false }
+    if srv.gameplay.is_dead[t] == 0u8 && srv.gameplay.unconscious[t] == 0u8 { return .None }
     for i in 0..srv.gameplay.len() {
-        if srv.gameplay.dragging[i] == t.to_i32() { return true }
+        if srv.gameplay.dragging[i] == t.to_i32() { return .Some(i) }
     }
-    false
+    .None
 }
 
 /// Down and not already held: dead, or knocked out.
@@ -37,7 +38,7 @@ fn ArkServer.can_be_dragged(srv: ArkServer, t: u64) -> bool {
     if t >= srv.gameplay.len() || t >= srv.actors.len() || srv.actors.mode[t] == MODE_NONE { return false }
     if srv.gameplay.is_dead[t] == 0u8 && srv.gameplay.unconscious[t] == 0u8 { return false }
     if srv.actors.kind[t] != KIND_PLAYER && !srv.gameplay.ai[t].draggable { return false }
-    !srv.is_dragged(t)
+    srv.dragger_of(t).is_none()
 }
 
 /// @derived ShooterGameServer.pdb AShooterGameMode::IsTribeWar
@@ -130,22 +131,14 @@ pub fn ArkServer.drag_tick(mut srv: ArkServer) {
     }
 }
 
-/// The dragging flags of one character; `held` names what a survivor holds.
-/// @derived ShooterGameServer.pdb APrimalCharacter::GetLifetimeReplicatedProps DraggedCharacter, bIsBeingDragged, bIsDragging
+/// The dragging of one character: whom it drags, and who drags it.
+/// @derived ShooterGameServer.pdb APrimalCharacter::GetLifetimeReplicatedProps DraggedCharacter, DraggingCharacter, bIsBeingDragged, bIsDragging
 pub fn ArkServer.set_drag_props(srv: ArkServer, layout: RepLayout, mut vals: Vec<RepPropValue>, i: u64) {
     if i >= srv.gameplay.len() { return }
     let held = srv.gameplay.dragging[i]
-    let guid = NetworkGuid.invalid()
-    if held >= 0i32 {
-        let t = held.to_u64()
-        for pi in 0..srv.peers.len() {
-            if srv.peers[pi].player_actor_idx == .Some(t) { guid = srv.peers[pi].char_guid }
-            for k in 0..srv.peers[pi].dino_actor_indices.len() {
-                if srv.peers[pi].dino_actor_indices[k] == t && k < srv.peers[pi].dino_guids.len() { guid = srv.peers[pi].dino_guids[k] }
-            }
-        }
-    }
-    let _ = layout.set_by_name(mut vals, "DraggedCharacter", .Object { v: guid })
+    let by = srv.dragger_of(i)
+    let _ = layout.set_by_name(mut vals, "DraggedCharacter", .Object { v: if held >= 0i32 { srv.known_as(held.to_u64()) } else { NetworkGuid.invalid() } })
     let _ = layout.set_by_name(mut vals, "bIsDragging", .Bool { v: held >= 0i32 })
-    let _ = layout.set_by_name(mut vals, "bIsBeingDragged", .Bool { v: srv.is_dragged(i) })
+    let _ = layout.set_by_name(mut vals, "bIsBeingDragged", .Bool { v: by.is_some() })
+    let _ = layout.set_by_name(mut vals, "DraggingCharacter", .Object { v: match by { .Some(d) => srv.known_as(d), .None => NetworkGuid.invalid() } })
 }

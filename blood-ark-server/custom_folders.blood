@@ -145,7 +145,7 @@ priv fn remove_folder_item(mut folders: Vec<CustomFolder>, f: u64, item: ItemNet
 
 /// The folder calls and the text box; false when `rpc` is none of them.
 /// @derived ShooterGameServer.pdb AShooterPlayerController::ServerAddItemToCustomFolder_Implementation, ServerDeleteCustomFolder_Implementation, ServerDeleteItemFromCustomFolder_Implementation, ServerNotifyEditText_Implementation
-pub fn ArkServer.handle_folder_rpc(mut srv: ArkServer, pi: u64, rpc: DecodedRpc) -> bool {
+pub fn ArkServer.handle_folder_rpc(mut srv: ArkServer, pi: u64, rpc: DecodedRpc) -> bool needs { std.sys.Fs } {
     let name = rpc.function_name.clone()
     let ours = name == "ServerAddItemToCustomFolder" || name == "ServerDeleteCustomFolder" || name == "ServerDeleteItemFromCustomFolder" || name == "ServerNotifyEditText"
     if !ours { return false }
@@ -186,7 +186,7 @@ pub fn ArkServer.handle_folder_rpc(mut srv: ArkServer, pi: u64, rpc: DecodedRpc)
 
 /// The text box names a new folder on an inventory, a tame, or a sign, bed or container.
 /// @derived ShooterGameServer.pdb AShooterPlayerController::ServerNotifyEditText_Implementation
-priv fn ArkServer.notify_edit_text(mut srv: ArkServer, pi: u64, ai: u64, rpc: DecodedRpc) {
+priv fn ArkServer.notify_edit_text(mut srv: ArkServer, pi: u64, ai: u64, rpc: DecodedRpc) needs { std.sys.Fs } {
     if rpc.args.len() < 6u64 { return }
     let .Str { v: text } = rpc.args[0] else { return }
     let .UInt32 { v: extra } = rpc.args[3] else { return }
@@ -258,7 +258,7 @@ priv fn ArkServer.rename_tame(mut srv: ArkServer, ai: u64, i: u64, text: str) {
 /// A sign takes its text, keeping its lines; a bed or container takes a name. Only the piece's
 /// tribe may, once a second.
 /// @derived ShooterGameServer.pdb APrimalStructureSign::ProcessEditText (0x00a12530), APrimalStructureBed::ProcessEditText (0x009844c0), APrimalStructureItemContainer::ProcessEditText (0x009c0e50)
-priv fn ArkServer.name_structure(mut srv: ArkServer, ai: u64, i: u64, text: str) {
+priv fn ArkServer.name_structure(mut srv: ArkServer, ai: u64, i: u64, text: str) needs { std.sys.Fs } {
     if srv.structures.structures[i].owner_tribe_id != srv.gameplay.targeting_team[ai] { return }
     let now = srv.world_time_secs()
     if now - srv.structures.structures[i].last_named_secs < NAME_COOLDOWN_SECS { return }
@@ -276,7 +276,9 @@ priv fn ArkServer.name_structure(mut srv: ArkServer, ai: u64, i: u64, text: str)
         return
     }
     srv.structures.structures[i].last_named_secs = now
-    if name.lower() != srv.structures.structures[i].given_name.lower() { srv.structures.structures[i].given_name = name }
+    if name.lower() == srv.structures.structures[i].given_name.lower() { return }
+    srv.structures.structures[i].given_name = name
+    if structure_category_has_inventory(spec.category) && cooked_sign_chars(spec.class_name) is .None { srv.box_renamed(i) }
 }
 
 /// @derived ShooterGameServer.pdb LastSignNamingTime TimeSince >= 1.0

@@ -36,7 +36,7 @@ fn ArkServer.kill_experience(srv: ArkServer, victim: u64) -> f32 {
 /// @derived ShooterGameServer.pdb APrimalCharacter::Die (0x004c3490) GetController()->GetPawn()->AddExperience(GetKillXP, XP_KILL), APrimalCharacter::PlayDying
 pub fn ArkServer.settle_kills(mut srv: ArkServer) {
     for i in 0..std.num.min(srv.actors.len(), srv.gameplay.len()) {
-        if srv.gameplay.killed_by[i] < 0i32 { continue }
+        if srv.gameplay.killed_by[i] == -1i32 { continue }
         if srv.gameplay.is_dead[i] == 0u8 {
             srv.gameplay.killed_by[i] = -1i32
             srv.gameplay.kill_settled[i] = 0u8
@@ -44,6 +44,8 @@ pub fn ArkServer.settle_kills(mut srv: ArkServer) {
         }
         if srv.gameplay.kill_settled[i] != 0u8 { continue }
         srv.gameplay.kill_settled[i] = 1u8
+        srv.show_dying(i)
+        if srv.gameplay.killed_by[i] < 0i32 { continue }
         let by = srv.gameplay.killed_by[i].to_u64()
         if by >= srv.gameplay.len() || by == i { continue }
         srv.gameplay.tame_food_count[i] = 2u32

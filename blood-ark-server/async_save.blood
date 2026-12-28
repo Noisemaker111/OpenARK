@@ -247,6 +247,8 @@ priv fn clone_death_bag(b: DeathBag) -> DeathBag {
         consumed: b.consumed,
         save_object_index: b.save_object_index,
         inventory: clone_actor_inventory(b.inventory),
+        survivor: b.survivor,
+        died_at: b.died_at,
     }
 }
 
@@ -415,6 +417,8 @@ priv fn clone_actor_gameplay_soa(src: ActorGameplay.SoA) -> ActorGameplay.SoA {
             bp_pending: src.bp_pending[i],
             bp_attacker: src.bp_attacker[i],
             killed_by: src.killed_by[i],
+            hurt: src.hurt[i],
+            hurt_by: src.hurt_by[i],
             kill_settled: src.kill_settled[i],
             saddle_item_id1: src.saddle_item_id1[i],
             saddle_item_id2: src.saddle_item_id2[i],

@@ -85,37 +85,11 @@ pub fn SurvivalItemGuidRegistry.loaded_class_names(reg: SurvivalItemGuidRegistry
 /// @derived ShooterGameServer.pdb UPrimalItem::GetItemStatModifier (0x007feb10)
 pub fn SurvivalItemGuidRegistry.full_durability(reg: SurvivalItemGuidRegistry, kind: u16, roll: ItemRoll) -> f32 {
     if kind <= MAX_ITEM_KIND {
-        return match reg.cooked_full.lookup(kind) {
-            .Some(rule) => rule.modifier(roll.stats[ITEM_STAT_DURABILITY.to_u64()])
-            .None => item_rolled_durability(kind, roll)
-        }
+        // The stat has a value even on what does not wear.
+        return if kind == ITEM_CRYOPOD { CRYOPOD_MAX_DURABILITY } else { item_stat_value(kind, roll, ITEM_STAT_DURABILITY) }
     }
     let i = (kind - MAX_ITEM_KIND - 1u16).to_u64()
     if i < reg.loaded.len() { reg.loaded[i].durability.modifier(roll.stats[ITEM_STAT_DURABILITY.to_u64()]) } else { 0.0f32 }
-}
-
-/// `ItemStatInfos[2]` down the class chain; the native durability stat starts at 100.
-/// @derived ShooterGameServer.pdb UPrimalItem::UPrimalItem ItemStatInfos, FItemStatInfo::GetItemStatModifier (0x00837db0)
-fn read_durability_rule(roots: ArkMapRoots, package: str) -> StatRule needs { std.sys.Fs } {
-    let names: [str; 4] = ["InitialValueConstant", "RandomizerRangeMultiplier", "StateModifierScale", "AbsoluteMaxValue"]
-    let values: [f32; 4] = [100.0f32, 0.0f32, 1.0f32, 0.0f32]
-    let found = [false, false, false, false]
-    let chain = Vec.new<ChainLink>()
-    push_class_chain(roots, package, mut chain)
-    for c in 0..chain.len() {
-        for i in 0..chain[c].props.props.len() {
-            let stat = chain[c].props.props[i]
-            if stat.array_index != 2i32 || !chain[c].pkg.name_is(stat.name, "ItemStatInfos") { continue }
-            let .Struct { props } = stat.value else { continue }
-            for f in 0..props.props.len() {
-                for n in 0..4u64 {
-                    if found[n] || !chain[c].pkg.name_is(props.props[f].name, names[n]) { continue }
-                    if cooked_f32(props.props[f].value) is .Some(v) { values[n] = v; found[n] = true }
-                }
-            }
-        }
-    }
-    StatRule { base: 0.0f32, range: 0.0f32, power: 0.5f32, mult: values[1], scale: values[2], initial: values[0], rating: 1.0f32, max: values[3] }
 }
 
 /// The kind of `class_name`, reading its cooked class the first time it is met.
@@ -128,19 +102,20 @@ pub fn ArkServer.load_item_class(mut srv: ArkServer, class_name: str) -> u16 nee
         return ITEM_NONE
     }
     let roots = srv.dino_registry.roots.clone()
+    let s = srv.settings_of(package.clone())
     let kind = MAX_ITEM_KIND + 1u16 + srv.item_guids.loaded.len().to_u32().to_u16()
     let class_path = "$package.$class_name"
     srv.item_guids.by_class.insert(ascii_lower_str(class_name), kind)
     srv.item_guids.guids_by_kind.insert(kind, srv.guid_cache.register_static_path(class_path, Guid.zero()))
-    srv.item_guids.loaded.push(LoadedItem { class_path, durability: read_durability_rule(roots, package) })
+    srv.item_guids.loaded.push(LoadedItem { class_path, durability: stat_rule_of(s, ITEM_STAT_DURABILITY) })
     srv.item_guids.note_holding(kind, roots, package.clone())
     srv.note_class_data(roots, kind, package.clone())
     srv.item_guids.cooked_dated.insert(kind, read_cooked_item_dated(roots, package.clone()))
-    srv.item_guids.cooked_stats.insert(kind, read_cooked_class_bool(roots, package, "bUseItemStats") ?? false)
+    srv.item_guids.cooked_stats.insert(kind, s.on("bUseItemStats"))
     srv.workshop_mods.item_overrides.insert(kind, ModItemOverride {
         item_kind: kind,
-        max_stack: std.num.max(read_cooked_class_i32(roots, package, "MaxItemQuantity") ?? 1i32, 1i32).to_u32(),
-        weight_each: read_cooked_class_f32(roots, package, "BaseItemWeight") ?? 0.0f32,
+        max_stack: std.num.max(s.whole("MaxItemQuantity"), 1i32).to_u32(),
+        weight_each: s.number("BaseItemWeight") * stat_rule_of(s, ITEM_STAT_WEIGHT).modifier(0u16),
         has_weight_override: true,
         source_mod_id: 0u64,
         override_asset: class_name.clone(),
@@ -148,10 +123,10 @@ pub fn ArkServer.load_item_class(mut srv: ArkServer, class_name: str) -> u16 nee
     srv.item_guids.most_in_stack.insert(kind, srv.workshop_mods.effective_max_stack(kind))
     srv.item_guids.weight_each.insert(kind, srv.workshop_mods.effective_item_weight(kind))
     if srv.spoil_book.rules.len() == kind.to_u64() {
-        let into_path = read_cooked_class_reference(roots, package, "SpoilingItem")
+        let into_path = s.text("SpoilingItem")
         let into = if into_path.is_empty() { ITEM_NONE } else { srv.item_guids.kind_of_class(class_name_of(package_of_class_path(into_path))) }
         // A product not read yet would silently destroy the stack, so it is kept instead.
-        let seconds = if !into_path.is_empty() && into == ITEM_NONE { 0.0f32 } else { read_cooked_class_f32(roots, package, "SpoilingTime") ?? 0.0f32 }
+        let seconds = if !into_path.is_empty() && into == ITEM_NONE { 0.0f32 } else { s.number("SpoilingTime") }
         srv.spoil_book.rules.push(SpoilRule { seconds, into, ancestry: cooked_class_ancestry(roots, package) })
     }
     kind
@@ -190,7 +165,9 @@ priv fn read_item_extras(save: ArkSave, obj: SaveObject, mut cache: NetGuidCache
             for r in 0..rows.len() { out.data.push(custom_record(save, rows[r], mut cache)) }
         }
     }
-    if out.custom_id == 0i32 && out.description.is_empty() && out.data.is_empty() { .None } else { .Some(move out) }
+    // A blueprint's number is how often it can still be used, and none at all is once more.
+    let blueprint = (ws_read_bool(save, obj, "bIsBlueprint", 0i32) ?? false) && !(ws_read_bool(save, obj, "bIsEngram", 0i32) ?? false)
+    if !blueprint && out.custom_id == 0i32 && out.description.is_empty() && out.data.is_empty() { .None } else { .Some(move out) }
 }
 
 /// @derived ShooterGameServer.pdb FCustomItemData

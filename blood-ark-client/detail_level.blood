@@ -1,0 +1,80 @@
+/// How finely ARK draws a rock, a tree or a patch of land, and how far away it stops drawing one, at its Epic settings.
+namespace blood_ark_client
+
+/// How much the coarser levels of a thing of its own are held back at Epic.
+/// @derived ComputeLODForMeshes, GIsSuperDetailMode (ShooterGame.pdb)
+pub const DETAIL_SUPER: f32 = 0.45f32
+/// How much farther Epic draws what its map cuts off at a distance.
+/// @derived r.ViewDistanceScale of [ViewDistanceQuality@3] (Engine/Config/BaseScalability.ini)
+pub const DETAIL_VIEW_DISTANCE: f32 = 2.48f32
+/// A cut-off from here on is never stretched, in Unreal units.
+/// @derived FHierarchicalStaticMeshSceneProxy::GetDynamicMeshElements (ShooterGame.pdb)
+const DETAIL_NEVER_STRETCHED: f32 = 185000.0f32
+
+/// The part of the screen a ball of radius 1 covers at distance 1, for a picture `width` by `height` seen `fov_deg` wide.
+/// @derived ComputeBoundsScreenSize (ShooterGame.pdb)
+pub fn detail_view_share(fov_deg: f32, width: f32, height: f32) -> f32 {
+    let half = fov_deg * std.f32.PI / 360.0f32
+    let across = width * 0.5f32 * std.f32.cos(half) / std.f32.sin(half)
+    std.f32.PI * across * across / (width * height)
+}
+
+/// How much of the screen a ball covers, from none to all of it. `radius` and `ahead` are in Unreal units.
+/// @derived ComputeBoundsScreenSize (ShooterGame.pdb)
+pub fn detail_covers(share: f32, radius: f32, ahead: f32) -> f32 {
+    let r = radius / std.f32.max(ahead, 1.0f32)
+    std.f32.clamp(share * r * r, 0.0f32, 1.0f32)
+}
+
+/// The level of a thing placed by itself that covers `covers` of the screen: the coarsest one it is small enough for.
+/// `sizes` are its mesh's own, one for each of `levels` levels.
+/// @derived ComputeLODForMeshes (ShooterGame.pdb)
+pub fn detail_level(sizes: [f32], levels: u64, covers: f32, hold: f32) -> u64 {
+    let i = std.num.min(levels, sizes.len())
+    while i > 1u64 {
+        i -= 1u64
+        if covers <= hold * sizes[i] { return i }
+    }
+    0u64
+}
+
+/// The level of one planted among many, by how far away it stands: each level begins where the mesh, at its own size and not
+/// this one's, would cover what that level is for.
+/// @derived FHierarchicalStaticMeshSceneProxy::GetDynamicMeshElements (ShooterGame.pdb)
+pub fn detail_level_planted(sizes: [f32], levels: u64, share: f32, mesh_radius: f32, away: f32) -> u64 {
+    let i = std.num.min(levels, sizes.len())
+    while i > 1u64 {
+        i -= 1u64
+        if sizes[i] > 0.0f32 && away * away * sizes[i] >= share * mesh_radius * mesh_radius { return i }
+    }
+    0u64
+}
+
+/// How far away something is still drawn that its map cuts off at `cut` (0: never cut off), in Unreal units.
+/// @derived FHierarchicalStaticMeshSceneProxy::GetDynamicMeshElements (ShooterGame.pdb)
+pub fn detail_cut(cut: f32) -> f32 {
+    if cut <= 0.0f32 { return std.f32.MAX }
+    if cut < DETAIL_NEVER_STRETCHED { cut * DETAIL_VIEW_DISTANCE } else { cut }
+}
+
+/// The level of a patch of land `quads` squares wide whose middle is `x`, `y` squares away; at level n every 2^n-th point is
+/// drawn. `by_root`, `factor` and `deepest` are the map's own settings.
+/// @derived FLandscapeComponentSceneProxy::FLandscapeComponentSceneProxy, FLandscapeComponentSceneProxy::CalcLODForSubsectionNoForced (ShooterGame.pdb)
+pub fn detail_level_land(x: f32, y: f32, quads: f32, by_root: bool, factor: f32, deepest: f32) -> u64 {
+    let near = factor
+    if by_root {
+        let f = std.f32.min(factor * 1.5f32, 10.0f32)
+        near = f * f
+    }
+    let corner = std.f32.sqrt(quads * quads * 2.0f32)
+    let level = (std.f32.sqrt(x * x + y * y) - corner * 0.5f32) * near / (corner * 2.0f32)
+    if by_root { level = std.f32.sqrt(std.f32.max(level, 0.0f32)) }
+    // The last level that still has a square across.
+    let most = 0.0f32
+    let side = quads + 1.0f32
+    while side >= 4.0f32 {
+        side *= 0.5f32
+        most += 1.0f32
+    }
+    std.f32.clamp(level, 0.0f32, std.f32.min(deepest, most)).to_u64()
+}

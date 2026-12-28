@@ -226,7 +226,7 @@ priv fn ArkServer.open_sleeper(mut srv: ArkServer, pi: u64, ai: u64) {
     rest.location = srv.sleeper_at(ai)
     rest.linear_velocity = Vec3.zero()
     let _ = srv.layout_char.set_by_name(mut vals, "ReplicatedMovement", .RepMovement { v: rest })
-    let _ = srv.layout_char.set_by_name(mut vals, "LinkedPlayerDataID", .UInt64 { v: srv.metadata[ai].steam_id })
+    let _ = srv.layout_char.set_by_name(mut vals, "LinkedPlayerDataID", .UInt64 { v: srv.survivor_id(srv.metadata[ai].steam_id).to_u64() })
     let linked_pid = srv.metadata[ai].steam_id
     let sent_profile_id = false
     if !srv.metadata[ai].platform_profile_id.is_empty() {
