@@ -9,7 +9,18 @@ exact	HUD	FCanvas::DrawItem
 exact	HUD	FCanvas::DrawTile
 there	HUD	FCanvas::Flush_RenderThread
 exact	HUD	FCanvas::GetBatchedElements
-exact	HUD	FCanvas::SetRenderTargetRect
+exact	HUD	TShaderMap<FGlobalShaderType>::GetShader<FSimpleElementAlphaOnlyPS>
+exact	HUD	TShaderMap<FGlobalShaderType>::GetShader<FSimpleElementColorChannelMaskPS>
+exact	HUD	TShaderMap<FGlobalShaderType>::GetShader<FSimpleElementDistanceFieldGammaOldPS>
+exact	HUD	TShaderMap<FGlobalShaderType>::GetShader<FSimpleElementDistanceFieldGammaPS>
+exact	HUD	TShaderMap<FGlobalShaderType>::GetShader<FSimpleElementGammaAlphaOnlyPS>
+exact	HUD	TShaderMap<FGlobalShaderType>::GetShader<FSimpleElementGammaPS<0>_>
+exact	HUD	TShaderMap<FGlobalShaderType>::GetShader<FSimpleElementGammaPS<1>_>
+exact	HUD	TShaderMap<FGlobalShaderType>::GetShader<FSimpleElementHitProxyPS>
+exact	HUD	TShaderMap<FGlobalShaderType>::GetShader<FSimpleElementMaskedGammaPS<0>_>
+exact	HUD	TShaderMap<FGlobalShaderType>::GetShader<FSimpleElementMaskedGammaPS<1>_>
+exact	HUD	TShaderMap<FGlobalShaderType>::GetShader<FSimpleElementPS>
+exact	HUD	TShaderMap<FGlobalShaderType>::GetShader<FSimpleElementVS>
 there	HUD	UCanvas::DrawTextCentered
 there	HUD	UCanvas::DrawTextWrapped
 there	HUD	UCanvas::MeasureStringInternal
@@ -25,6 +36,7 @@ there	HUD	UPlayerHUDUI::Tick_Implementation
 there	HUD	UPlayerHUDUI::UpdateQuickBarScaling
 exact	animation	AEFConstantKeyLerp<1>::GetBoneAtomRotation
 exact	animation	AEFConstantKeyLerp<1>::GetBoneAtomTranslation
+exact	animation	AEFConstantKeyLerp<1>::GetPoseRotations
 exact	animation	AEFConstantKeyLerp<2>::GetBoneAtomRotation
 exact	animation	AEFConstantKeyLerp<2>::GetBoneAtomTranslation
 exact	animation	AEFConstantKeyLerp<3>::GetBoneAtomRotation
@@ -33,10 +45,14 @@ exact	animation	AEFConstantKeyLerp<4>::GetBoneAtomRotation
 exact	animation	AEFConstantKeyLerp<5>::GetBoneAtomRotation
 exact	animation	AEFConstantKeyLerp<6>::GetBoneAtomRotation
 exact	animation	AEFConstantKeyLerp<6>::GetBoneAtomTranslation
+exact	animation	AEFPerTrackCompressionCodec::GetBoneAtom
 exact	animation	AEFPerTrackCompressionCodec::GetBoneAtomRotation
 exact	animation	AEFPerTrackCompressionCodec::GetBoneAtomTranslation
+exact	animation	AEFPerTrackCompressionCodec::GetPoseRotations
+exact	animation	AEFPerTrackCompressionCodec::GetPoseTranslations
 exact	animation	AEFVariableKeyLerp<1>::GetBoneAtomRotation
 exact	animation	AEFVariableKeyLerp<1>::GetBoneAtomTranslation
+exact	animation	AEFVariableKeyLerp<1>::GetPoseRotations
 exact	animation	AEFVariableKeyLerp<2>::GetBoneAtomRotation
 exact	animation	AEFVariableKeyLerp<2>::GetBoneAtomTranslation
 exact	animation	AEFVariableKeyLerp<3>::GetBoneAtomRotation
@@ -51,6 +67,7 @@ exact	animation	FA2CSPose::ConvertToLocalPoses
 exact	animation	FA2CSPose::GetComponentSpaceTransform
 exact	animation	FA2CSPose::LocalBlendCSBoneTransforms
 exact	animation	FA2CSPose::SafeSetCSBoneTransforms
+exact	animation	FA2CSPose::SetComponentSpaceTransform
 exact	animation	FAnimGroupInstance::TestTickRecordForLeadership
 exact	animation	FAnimMontageInstance::Advance
 there	animation	FAnimMontageInstance::HandleEvents
@@ -85,6 +102,7 @@ exact	animation	FAnimNode_Root::Update
 exact	animation	FAnimNode_RotationOffsetBlendSpace::Evaluate
 exact	animation	FAnimNode_RotationOffsetBlendSpace::Initialize
 exact	animation	FAnimNode_RotationOffsetBlendSpace::Update
+exact	animation	FAnimNode_SaveCachedPose::CacheBones
 exact	animation	FAnimNode_SaveCachedPose::Evaluate
 exact	animation	FAnimNode_SaveCachedPose::Initialize
 exact	animation	FAnimNode_SaveCachedPose::Update
@@ -92,6 +110,7 @@ exact	animation	FAnimNode_SequenceEvaluator::Evaluate
 exact	animation	FAnimNode_SequenceEvaluator::Update
 exact	animation	FAnimNode_SequencePlayer::Initialize
 exact	animation	FAnimNode_SequencePlayer::Update
+exact	animation	FAnimNode_SkeletalControlBase::CacheBones
 exact	animation	FAnimNode_SkeletalControlBase::EvaluateComponentSpace
 exact	animation	FAnimNode_SkeletalControlBase::Initialize
 exact	animation	FAnimNode_SkeletalControlBase::Update
@@ -100,12 +119,15 @@ exact	animation	FAnimNode_Slot::Initialize
 exact	animation	FAnimNode_Slot::Update
 exact	animation	FAnimNode_StateMachine::Evaluate
 exact	animation	FAnimNode_StateMachine::EvaluateState
-there	animation	FAnimNode_StateMachine::EvaluateTransitionStandardBlend
+exact	animation	FAnimNode_StateMachine::EvaluateTransitionStandardBlend
 exact	animation	FAnimNode_StateMachine::FindValidTransition
+exact	animation	FAnimNode_StateMachine::GetStateInfo
 exact	animation	FAnimNode_StateMachine::GetStateWeight
+exact	animation	FAnimNode_StateMachine::GetTransitionInfo
 exact	animation	FAnimNode_StateMachine::Initialize
 there	animation	FAnimNode_StateMachine::SetState
 exact	animation	FAnimNode_StateMachine::Update
+exact	animation	FAnimNode_StateMachine::UpdateState
 there	animation	FAnimNode_StateMachine::UpdateTransitionStates
 there	animation	FAnimSegment::ConvertTrackPosToAnimPos
 there	animation	FAnimSegment::GetAnimNotifiesFromTrackPositions
@@ -114,11 +136,11 @@ there	animation	FAnimSegment::GetValidPlayRate
 exact	animation	FAnimationRuntime::BlendAdditivePose
 exact	animation	FAnimationRuntime::BlendLocalPosesPerBoneWeights
 exact	animation	FAnimationRuntime::BlendMeshPosesPerBoneWeights
-there	animation	FAnimationRuntime::BlendPosesTogether
-there	animation	FAnimationRuntime::ConvertBoneSpaceTransformToCS
-there	animation	FAnimationRuntime::ConvertCSTransformToBoneSpace
+exact	animation	FAnimationRuntime::BlendPosesTogether
+exact	animation	FAnimationRuntime::ConvertBoneSpaceTransformToCS
+exact	animation	FAnimationRuntime::ConvertCSTransformToBoneSpace
 there	animation	FAnimationRuntime::ConvertPoseToAdditive
-there	animation	FAnimationRuntime::ConvertPoseToMeshRotation
+exact	animation	FAnimationRuntime::ConvertPoseToMeshRotation
 exact	animation	FAnimationRuntime::CreateMaskWeights
 there	animation	FAnimationRuntime::FillWithRefPose
 there	animation	FAnimationRuntime::GetPoseFromAnimTrack
@@ -126,22 +148,26 @@ exact	animation	FAnimationRuntime::GetPoseFromBlendSpace
 exact	animation	FAnimationRuntime::GetPoseFromSequence
 there	animation	FAnimationRuntime::NormalizeRotations
 exact	animation	FAnimationRuntime::TickBlendWeight
+exact	animation	FAnimationRuntime::UpdateDesiredBoneWeight
+exact	animation	FBoneContainer::Contains
 there	animation	FBoneReference::Initialize
 exact	animation	FComponentSpacePoseLink::EvaluateComponentSpace
-there	animation	FFIRFilterTimeBased::CalculateFilteredOutput
+exact	animation	FFIRFilterTimeBased::CalculateFilteredOutput
 exact	animation	FFIRFilterTimeBased::GetFilteredData
-there	animation	FFIRFilterTimeBased::GetSafeCurrentStackIndex
-there	animation	FFIRFilterTimeBased::Initialize
+exact	animation	FFIRFilterTimeBased::GetSafeCurrentStackIndex
+exact	animation	FFIRFilterTimeBased::Initialize
 there	animation	FFIRFilterTimeBased::RefreshValidFilters
 exact	animation	FPoseLink::Evaluate
 there	animation	FPoseLinkBase::AttemptRelink
+exact	animation	FPoseLinkBase::CacheBones
 exact	animation	FPoseLinkBase::Initialize
-there	animation	FPoseLinkBase::Update
+exact	animation	FPoseLinkBase::Update
 there	animation	FQuatFloat32NoW::ToQuat
 there	animation	FQuatIntervalFixed32NoW::ToQuat
 there	animation	FTransform::SetToRelativeTransform
 there	animation	UAnimBlueprintGeneratedClass::Link
 there	animation	UAnimInstance::AddAnimNotifies
+exact	animation	UAnimInstance::ApplyAdditiveSequence
 exact	animation	UAnimInstance::BlendRotationOffset
 there	animation	UAnimInstance::ClearSlotNodeWeights
 there	animation	UAnimInstance::CreateUninitializedTickRecord
@@ -185,15 +211,16 @@ there	animation	UAnimMontage::IsWithinPos
 there	animation	UAnimSequence::ExtractRootTrack
 there	animation	UAnimSequence::GetAdditiveBasePose
 exact	animation	UAnimSequence::GetAnimationPose
-there	animation	UAnimSequence::GetBonePose
-there	animation	UAnimSequence::GetBonePose_Additive
-there	animation	UAnimSequence::GetBonePose_AdditiveMeshRotationOnly
+exact	animation	UAnimSequence::GetBonePose
+exact	animation	UAnimSequence::GetBonePose_Additive
+exact	animation	UAnimSequence::GetBonePose_AdditiveMeshRotationOnly
 there	animation	UAnimSequence::IsValidAdditive
-there	animation	UAnimSequence::ResetRootBoneForRootMotion
+exact	animation	UAnimSequence::ResetRootBoneForRootMotion
 there	animation	UAnimSequence::RetargetBoneTransform
 there	animation	UAnimSequence::Serialize
-there	animation	UBlendSpace1D::GetRawSamplesFromBlendInput
+exact	animation	UBlendSpace1D::GetRawSamplesFromBlendInput
 there	animation	UBlendSpace::GetGridSamplesFromBlendInput
+exact	animation	UBlendSpace::GetRawSamplesFromBlendInput
 exact	animation	UBlendSpaceBase::GetAnimationLengthFromSampleData
 there	animation	UBlendSpaceBase::GetGridSampleInternal
 exact	animation	UBlendSpaceBase::GetNormalizedBlendInput
@@ -1107,7 +1134,6 @@ there	drawing	FLightFunctionPS::SetParameters
 there	drawing	FMaterial::GetShader
 there	drawing	FMaterialShaderMap::GetMeshShaderMap
 exact	drawing	FMatrix::GetMaximumAxisScale
-exact	drawing	FParticleSystemSceneProxy::CreateRenderThreadResourcesForEmitterData
 there	drawing	FParticleSystemSceneProxy::GetDynamicMeshElements
 there	drawing	FPostProcessMaterialPS::SetParameters
 there	drawing	FPostProcessing::Process
@@ -1125,7 +1151,6 @@ there	drawing	FReflectionEnvironmentCubemapArray::InitDynamicRHI
 there	drawing	FScene::AddPrimitive
 there	drawing	FScene::AllocateReflectionCaptures
 there	drawing	FScene::FindClosestReflectionCapture
-exact	drawing	FScene::GetFeatureLevel
 there	drawing	FScene::UpdateReflectionCaptureContents
 there	drawing	FSceneRenderTargets::Allocate
 there	drawing	FSceneRenderTargets::ReleaseDynamicRHI
@@ -1133,6 +1158,557 @@ there	drawing	FTranslucencyDrawingPolicyFactory::CopySceneColor
 there	drawing	FTranslucentLightingParameters::Set
 there	drawing	FUniformExpressionSet::CreateUniformBuffer
 there	drawing	FViewInfo::InitRHIResources
+exact	drawing	TShaderMap<FGlobalShaderType>::GetShader<FApplyLightShaftsPixelShader>
+exact	drawing	TShaderMap<FGlobalShaderType>::GetShader<FAtmosphericVS>
+exact	drawing	TShaderMap<FGlobalShaderType>::GetShader<FBlendLandscapeLayers>
+exact	drawing	TShaderMap<FGlobalShaderType>::GetShader<FBlurLightShaftsPixelShader>
+exact	drawing	TShaderMap<FGlobalShaderType>::GetShader<FBuildTileConesCS>
+exact	drawing	TShaderMap<FGlobalShaderType>::GetShader<FCalculateHeightfieldIrradianceCS>
+exact	drawing	TShaderMap<FGlobalShaderType>::GetShader<FCalculateHeightfieldOcclusionCS>
+exact	drawing	TShaderMap<FGlobalShaderType>::GetShader<FClearClutter>
+exact	drawing	TShaderMap<FGlobalShaderType>::GetShader<FClearIrradianceSamplesCS>
+exact	drawing	TShaderMap<FGlobalShaderType>::GetShader<FClearLandscapeMaskCS>
+exact	drawing	TShaderMap<FGlobalShaderType>::GetShader<FClearTilesCS>
+exact	drawing	TShaderMap<FGlobalShaderType>::GetShader<FCombineConesCS>
+exact	drawing	TShaderMap<FGlobalShaderType>::GetShader<FCombineIrradianceSamplesCS>
+exact	drawing	TShaderMap<FGlobalShaderType>::GetShader<FCompositeHeightfieldsIntoGlobalDistanceFieldCS>
+exact	drawing	TShaderMap<FGlobalShaderType>::GetShader<FComputeBrightnessPS>
+exact	drawing	TShaderMap<FGlobalShaderType>::GetShader<FComputeDistanceFieldNormalCS>
+exact	drawing	TShaderMap<FGlobalShaderType>::GetShader<FComputeDistanceFieldNormalPS>
+exact	drawing	TShaderMap<FGlobalShaderType>::GetShader<FComputeStepBentNormalCS>
+exact	drawing	TShaderMap<FGlobalShaderType>::GetShader<FComputeTriangleAreasCS>
+exact	drawing	TShaderMap<FGlobalShaderType>::GetShader<FComputeTriangleCDFsCS>
+exact	drawing	TShaderMap<FGlobalShaderType>::GetShader<FCopyCubemapToCubeFacePS>
+exact	drawing	TShaderMap<FGlobalShaderType>::GetShader<FCopyObjectBufferCS>
+exact	drawing	TShaderMap<FGlobalShaderType>::GetShader<FCopySceneColorPS>
+exact	drawing	TShaderMap<FGlobalShaderType>::GetShader<FCopySceneColorToCubeFacePS>
+exact	drawing	TShaderMap<FGlobalShaderType>::GetShader<FCopySceneDepthToAmbientShadowCapturePS>
+exact	drawing	TShaderMap<FGlobalShaderType>::GetShader<FCopyShadowMaps2DPS>
+exact	drawing	TShaderMap<FGlobalShaderType>::GetShader<FCopyShadowMapsCubeGS>
+exact	drawing	TShaderMap<FGlobalShaderType>::GetShader<FCopyShadowMapsCubePS>
+exact	drawing	TShaderMap<FGlobalShaderType>::GetShader<FCopySurfelBufferCS>
+exact	drawing	TShaderMap<FGlobalShaderType>::GetShader<FCopyToCubeFaceVS>
+exact	drawing	TShaderMap<FGlobalShaderType>::GetShader<FCopyVPLFluxBufferCS>
+exact	drawing	TShaderMap<FGlobalShaderType>::GetShader<FCullObjectsForShadowCS<0>_>
+exact	drawing	TShaderMap<FGlobalShaderType>::GetShader<FCullObjectsForShadowCS<1>_>
+exact	drawing	TShaderMap<FGlobalShaderType>::GetShader<FCullObjectsForShadowCS<2>_>
+exact	drawing	TShaderMap<FGlobalShaderType>::GetShader<FCullObjectsForShadowCS<3>_>
+exact	drawing	TShaderMap<FGlobalShaderType>::GetShader<FCullObjectsForShadowCS<4>_>
+exact	drawing	TShaderMap<FGlobalShaderType>::GetShader<FCullObjectsForShadowCS<6>_>
+exact	drawing	TShaderMap<FGlobalShaderType>::GetShader<FCullObjectsForShadowCS<7>_>
+exact	drawing	TShaderMap<FGlobalShaderType>::GetShader<FCullObjectsForViewCS>
+exact	drawing	TShaderMap<FGlobalShaderType>::GetShader<FCullVPLsForViewCS>
+exact	drawing	TShaderMap<FGlobalShaderType>::GetShader<FDistanceFieldBuildTileListCS>
+exact	drawing	TShaderMap<FGlobalShaderType>::GetShader<FDownsampleLightShaftsVertexShader>
+exact	drawing	TShaderMap<FGlobalShaderType>::GetShader<FDownsampleSceneDepthPS>
+exact	drawing	TShaderMap<FGlobalShaderType>::GetShader<FExponentialHeightFogPS<1>_>
+exact	drawing	TShaderMap<FGlobalShaderType>::GetShader<FExponentialHeightFogPS<2>_>
+exact	drawing	TShaderMap<FGlobalShaderType>::GetShader<FFXAAVS>
+exact	drawing	TShaderMap<FGlobalShaderType>::GetShader<FFilterTranslucentVolumePS>
+exact	drawing	TShaderMap<FGlobalShaderType>::GetShader<FFinishOcclusionPixelShader>
+exact	drawing	TShaderMap<FGlobalShaderType>::GetShader<FGPUSkinCacheCS<0>_>
+exact	drawing	TShaderMap<FGlobalShaderType>::GetShader<FGPUSkinCacheCS<1>_>
+exact	drawing	TShaderMap<FGlobalShaderType>::GetShader<FHZBTestPS>
+exact	drawing	TShaderMap<FGlobalShaderType>::GetShader<FHdrCustomResolve2xPS>
+exact	drawing	TShaderMap<FGlobalShaderType>::GetShader<FHdrCustomResolve4xPS>
+exact	drawing	TShaderMap<FGlobalShaderType>::GetShader<FHdrCustomResolve8xPS>
+exact	drawing	TShaderMap<FGlobalShaderType>::GetShader<FHdrCustomResolveVS>
+exact	drawing	TShaderMap<FGlobalShaderType>::GetShader<FHeightFogVS>
+exact	drawing	TShaderMap<FGlobalShaderType>::GetShader<FHeightfieldSubsectionQuadVS>
+exact	drawing	TShaderMap<FGlobalShaderType>::GetShader<FInitializeHeightfieldsPS>
+exact	drawing	TShaderMap<FGlobalShaderType>::GetShader<FInjectAmbientCubemapPS>
+exact	drawing	TShaderMap<FGlobalShaderType>::GetShader<FLUTBlenderPS<1>_>
+exact	drawing	TShaderMap<FGlobalShaderType>::GetShader<FLUTBlenderPS<2>_>
+exact	drawing	TShaderMap<FGlobalShaderType>::GetShader<FLUTBlenderPS<3>_>
+exact	drawing	TShaderMap<FGlobalShaderType>::GetShader<FLUTBlenderPS<4>_>
+exact	drawing	TShaderMap<FGlobalShaderType>::GetShader<FLUTBlenderPS<5>_>
+exact	drawing	TShaderMap<FGlobalShaderType>::GetShader<FLightVPLsCS>
+exact	drawing	TShaderMap<FGlobalShaderType>::GetShader<FObjectCullPS>
+exact	drawing	TShaderMap<FGlobalShaderType>::GetShader<FObjectCullVS>
+exact	drawing	TShaderMap<FGlobalShaderType>::GetShader<FOcclusionQueryVS>
+exact	drawing	TShaderMap<FGlobalShaderType>::GetShader<FOneColorPS>
+exact	drawing	TShaderMap<FGlobalShaderType>::GetShader<FPopulateCacheCS>
+exact	drawing	TShaderMap<FGlobalShaderType>::GetShader<FPostProcessAaPS_ES2>
+exact	drawing	TShaderMap<FGlobalShaderType>::GetShader<FPostProcessAaVS_ES2>
+exact	drawing	TShaderMap<FGlobalShaderType>::GetShader<FPostProcessAmbientOcclusionPS<0,0,0,0>_>
+exact	drawing	TShaderMap<FGlobalShaderType>::GetShader<FPostProcessAmbientOcclusionPS<0,0,0,1>_>
+exact	drawing	TShaderMap<FGlobalShaderType>::GetShader<FPostProcessAmbientOcclusionPS<0,0,1,0>_>
+exact	drawing	TShaderMap<FGlobalShaderType>::GetShader<FPostProcessAmbientOcclusionPS<0,0,1,1>_>
+exact	drawing	TShaderMap<FGlobalShaderType>::GetShader<FPostProcessAmbientOcclusionPS<0,1,0,0>_>
+exact	drawing	TShaderMap<FGlobalShaderType>::GetShader<FPostProcessAmbientOcclusionPS<0,1,0,1>_>
+exact	drawing	TShaderMap<FGlobalShaderType>::GetShader<FPostProcessAmbientOcclusionPS<0,1,1,0>_>
+exact	drawing	TShaderMap<FGlobalShaderType>::GetShader<FPostProcessAmbientOcclusionPS<0,1,1,1>_>
+exact	drawing	TShaderMap<FGlobalShaderType>::GetShader<FPostProcessAmbientOcclusionPS<1,0,0,0>_>
+exact	drawing	TShaderMap<FGlobalShaderType>::GetShader<FPostProcessAmbientOcclusionPS<1,0,0,1>_>
+exact	drawing	TShaderMap<FGlobalShaderType>::GetShader<FPostProcessAmbientOcclusionPS<1,0,1,0>_>
+exact	drawing	TShaderMap<FGlobalShaderType>::GetShader<FPostProcessAmbientOcclusionPS<1,0,1,1>_>
+exact	drawing	TShaderMap<FGlobalShaderType>::GetShader<FPostProcessAmbientOcclusionPS<1,1,0,0>_>
+exact	drawing	TShaderMap<FGlobalShaderType>::GetShader<FPostProcessAmbientOcclusionPS<1,1,0,1>_>
+exact	drawing	TShaderMap<FGlobalShaderType>::GetShader<FPostProcessAmbientOcclusionPS<1,1,1,0>_>
+exact	drawing	TShaderMap<FGlobalShaderType>::GetShader<FPostProcessAmbientOcclusionPS<1,1,1,1>_>
+exact	drawing	TShaderMap<FGlobalShaderType>::GetShader<FPostProcessAmbientOcclusionSetupPS<0,0>_>
+exact	drawing	TShaderMap<FGlobalShaderType>::GetShader<FPostProcessAmbientOcclusionSetupPS<0,1>_>
+exact	drawing	TShaderMap<FGlobalShaderType>::GetShader<FPostProcessAmbientOcclusionSetupPS<1,0>_>
+exact	drawing	TShaderMap<FGlobalShaderType>::GetShader<FPostProcessAmbientOcclusionSetupPS<1,1>_>
+exact	drawing	TShaderMap<FGlobalShaderType>::GetShader<FPostProcessAmbientPS>
+exact	drawing	TShaderMap<FGlobalShaderType>::GetShader<FPostProcessAntiAliasingPS<1>_>
+exact	drawing	TShaderMap<FGlobalShaderType>::GetShader<FPostProcessAntiAliasingPS<2>_>
+exact	drawing	TShaderMap<FGlobalShaderType>::GetShader<FPostProcessAntiAliasingPS<3>_>
+exact	drawing	TShaderMap<FGlobalShaderType>::GetShader<FPostProcessAntiAliasingPS<4>_>
+exact	drawing	TShaderMap<FGlobalShaderType>::GetShader<FPostProcessAntiAliasingPS<5>_>
+exact	drawing	TShaderMap<FGlobalShaderType>::GetShader<FPostProcessAntiAliasingPS<6>_>
+exact	drawing	TShaderMap<FGlobalShaderType>::GetShader<FPostProcessBasePassAOPS>
+exact	drawing	TShaderMap<FGlobalShaderType>::GetShader<FPostProcessBloomDownPS_ES2>
+exact	drawing	TShaderMap<FGlobalShaderType>::GetShader<FPostProcessBloomDownVS_ES2>
+exact	drawing	TShaderMap<FGlobalShaderType>::GetShader<FPostProcessBloomSetupPS>
+exact	drawing	TShaderMap<FGlobalShaderType>::GetShader<FPostProcessBloomSetupPS_ES2<0>_>
+exact	drawing	TShaderMap<FGlobalShaderType>::GetShader<FPostProcessBloomSetupPS_ES2<1>_>
+exact	drawing	TShaderMap<FGlobalShaderType>::GetShader<FPostProcessBloomSetupPS_ES2<2>_>
+exact	drawing	TShaderMap<FGlobalShaderType>::GetShader<FPostProcessBloomSetupPS_ES2<3>_>
+exact	drawing	TShaderMap<FGlobalShaderType>::GetShader<FPostProcessBloomSetupPS_ES2<4>_>
+exact	drawing	TShaderMap<FGlobalShaderType>::GetShader<FPostProcessBloomSetupSmallPS_ES2>
+exact	drawing	TShaderMap<FGlobalShaderType>::GetShader<FPostProcessBloomSetupSmallVS_ES2>
+exact	drawing	TShaderMap<FGlobalShaderType>::GetShader<FPostProcessBloomSetupVS>
+exact	drawing	TShaderMap<FGlobalShaderType>::GetShader<FPostProcessBloomSetupVS_ES2>
+exact	drawing	TShaderMap<FGlobalShaderType>::GetShader<FPostProcessBloomUpPS_ES2>
+exact	drawing	TShaderMap<FGlobalShaderType>::GetShader<FPostProcessBloomUpVS_ES2>
+exact	drawing	TShaderMap<FGlobalShaderType>::GetShader<FPostProcessBokehDOFPS>
+exact	drawing	TShaderMap<FGlobalShaderType>::GetShader<FPostProcessBokehDOFRecombinePS<1>_>
+exact	drawing	TShaderMap<FGlobalShaderType>::GetShader<FPostProcessBokehDOFRecombinePS<2>_>
+exact	drawing	TShaderMap<FGlobalShaderType>::GetShader<FPostProcessBokehDOFRecombinePS<3>_>
+exact	drawing	TShaderMap<FGlobalShaderType>::GetShader<FPostProcessBokehDOFVS<0,0>_>
+exact	drawing	TShaderMap<FGlobalShaderType>::GetShader<FPostProcessBokehDOFVS<0,1>_>
+exact	drawing	TShaderMap<FGlobalShaderType>::GetShader<FPostProcessBokehDOFVS<1,0>_>
+exact	drawing	TShaderMap<FGlobalShaderType>::GetShader<FPostProcessBokehDOFVS<1,1>_>
+exact	drawing	TShaderMap<FGlobalShaderType>::GetShader<FPostProcessBokehDOFVS<2,0>_>
+exact	drawing	TShaderMap<FGlobalShaderType>::GetShader<FPostProcessBokehDOFVS<2,1>_>
+exact	drawing	TShaderMap<FGlobalShaderType>::GetShader<FPostProcessDOFRecombinePS<0>_>
+exact	drawing	TShaderMap<FGlobalShaderType>::GetShader<FPostProcessDOFRecombinePS<1>_>
+exact	drawing	TShaderMap<FGlobalShaderType>::GetShader<FPostProcessDOFSetupPS<0>_>
+exact	drawing	TShaderMap<FGlobalShaderType>::GetShader<FPostProcessDOFSetupPS<1>_>
+exact	drawing	TShaderMap<FGlobalShaderType>::GetShader<FPostProcessDofBlurPS_ES2>
+exact	drawing	TShaderMap<FGlobalShaderType>::GetShader<FPostProcessDofBlurVS_ES2>
+exact	drawing	TShaderMap<FGlobalShaderType>::GetShader<FPostProcessDofDownPS_ES2<0>_>
+exact	drawing	TShaderMap<FGlobalShaderType>::GetShader<FPostProcessDofDownPS_ES2<1>_>
+exact	drawing	TShaderMap<FGlobalShaderType>::GetShader<FPostProcessDofDownVS_ES2>
+exact	drawing	TShaderMap<FGlobalShaderType>::GetShader<FPostProcessDofNearPS_ES2<0>_>
+exact	drawing	TShaderMap<FGlobalShaderType>::GetShader<FPostProcessDofNearPS_ES2<1>_>
+exact	drawing	TShaderMap<FGlobalShaderType>::GetShader<FPostProcessDofNearVS_ES2>
+exact	drawing	TShaderMap<FGlobalShaderType>::GetShader<FPostProcessDownsamplePS<0>_>
+exact	drawing	TShaderMap<FGlobalShaderType>::GetShader<FPostProcessDownsamplePS<1>_>
+exact	drawing	TShaderMap<FGlobalShaderType>::GetShader<FPostProcessDownsamplePS<2>_>
+exact	drawing	TShaderMap<FGlobalShaderType>::GetShader<FPostProcessDownsampleVS>
+exact	drawing	TShaderMap<FGlobalShaderType>::GetShader<FPostProcessEyeAdaptationPS>
+exact	drawing	TShaderMap<FGlobalShaderType>::GetShader<FPostProcessGBufferHintsPS>
+exact	drawing	TShaderMap<FGlobalShaderType>::GetShader<FPostProcessHistogramCS>
+exact	drawing	TShaderMap<FGlobalShaderType>::GetShader<FPostProcessHistogramReducePS>
+exact	drawing	TShaderMap<FGlobalShaderType>::GetShader<FPostProcessLensBlurPS>
+exact	drawing	TShaderMap<FGlobalShaderType>::GetShader<FPostProcessLensBlurVS>
+exact	drawing	TShaderMap<FGlobalShaderType>::GetShader<FPostProcessLensFlareBasePS>
+exact	drawing	TShaderMap<FGlobalShaderType>::GetShader<FPostProcessLensFlaresPS>
+exact	drawing	TShaderMap<FGlobalShaderType>::GetShader<FPostProcessLpvIndirectPS>
+exact	drawing	TShaderMap<FGlobalShaderType>::GetShader<FPostProcessMotionBlurPS<0>_>
+exact	drawing	TShaderMap<FGlobalShaderType>::GetShader<FPostProcessMotionBlurPS<1>_>
+exact	drawing	TShaderMap<FGlobalShaderType>::GetShader<FPostProcessMotionBlurPS<2>_>
+exact	drawing	TShaderMap<FGlobalShaderType>::GetShader<FPostProcessMotionBlurPS<3>_>
+exact	drawing	TShaderMap<FGlobalShaderType>::GetShader<FPostProcessMotionBlurPS<4>_>
+exact	drawing	TShaderMap<FGlobalShaderType>::GetShader<FPostProcessMotionBlurRecombinePS>
+exact	drawing	TShaderMap<FGlobalShaderType>::GetShader<FPostProcessMotionBlurSetupPS>
+exact	drawing	TShaderMap<FGlobalShaderType>::GetShader<FPostProcessMotionBlurSetupVS>
+exact	drawing	TShaderMap<FGlobalShaderType>::GetShader<FPostProcessPassThroughPS>
+exact	drawing	TShaderMap<FGlobalShaderType>::GetShader<FPostProcessScreenSpaceReflectionsPS<0,0,0>_>
+exact	drawing	TShaderMap<FGlobalShaderType>::GetShader<FPostProcessScreenSpaceReflectionsPS<0,0,1>_>
+exact	drawing	TShaderMap<FGlobalShaderType>::GetShader<FPostProcessScreenSpaceReflectionsPS<0,1,0>_>
+exact	drawing	TShaderMap<FGlobalShaderType>::GetShader<FPostProcessScreenSpaceReflectionsPS<0,1,1>_>
+exact	drawing	TShaderMap<FGlobalShaderType>::GetShader<FPostProcessScreenSpaceReflectionsPS<0,2,0>_>
+exact	drawing	TShaderMap<FGlobalShaderType>::GetShader<FPostProcessScreenSpaceReflectionsPS<0,2,1>_>
+exact	drawing	TShaderMap<FGlobalShaderType>::GetShader<FPostProcessScreenSpaceReflectionsPS<0,3,0>_>
+exact	drawing	TShaderMap<FGlobalShaderType>::GetShader<FPostProcessScreenSpaceReflectionsPS<0,3,1>_>
+exact	drawing	TShaderMap<FGlobalShaderType>::GetShader<FPostProcessScreenSpaceReflectionsPS<0,4,0>_>
+exact	drawing	TShaderMap<FGlobalShaderType>::GetShader<FPostProcessScreenSpaceReflectionsPS<0,4,1>_>
+exact	drawing	TShaderMap<FGlobalShaderType>::GetShader<FPostProcessSmartBlurSSAO>
+exact	drawing	TShaderMap<FGlobalShaderType>::GetShader<FPostProcessSubsurfaceSetupPS<0>_>
+exact	drawing	TShaderMap<FGlobalShaderType>::GetShader<FPostProcessSubsurfaceSetupPS<1>_>
+exact	drawing	TShaderMap<FGlobalShaderType>::GetShader<FPostProcessSubsurfaceSetupPS<2>_>
+exact	drawing	TShaderMap<FGlobalShaderType>::GetShader<FPostProcessSunAlphaPS_ES2<0>_>
+exact	drawing	TShaderMap<FGlobalShaderType>::GetShader<FPostProcessSunAlphaPS_ES2<1>_>
+exact	drawing	TShaderMap<FGlobalShaderType>::GetShader<FPostProcessSunAlphaVS_ES2>
+exact	drawing	TShaderMap<FGlobalShaderType>::GetShader<FPostProcessSunAvgPS_ES2>
+exact	drawing	TShaderMap<FGlobalShaderType>::GetShader<FPostProcessSunAvgVS_ES2>
+exact	drawing	TShaderMap<FGlobalShaderType>::GetShader<FPostProcessSunBlurPS_ES2>
+exact	drawing	TShaderMap<FGlobalShaderType>::GetShader<FPostProcessSunBlurVS_ES2>
+exact	drawing	TShaderMap<FGlobalShaderType>::GetShader<FPostProcessSunMaskPS_ES2<0>_>
+exact	drawing	TShaderMap<FGlobalShaderType>::GetShader<FPostProcessSunMaskPS_ES2<1>_>
+exact	drawing	TShaderMap<FGlobalShaderType>::GetShader<FPostProcessSunMaskPS_ES2<2>_>
+exact	drawing	TShaderMap<FGlobalShaderType>::GetShader<FPostProcessSunMaskPS_ES2<3>_>
+exact	drawing	TShaderMap<FGlobalShaderType>::GetShader<FPostProcessSunMaskPS_ES2<4>_>
+exact	drawing	TShaderMap<FGlobalShaderType>::GetShader<FPostProcessSunMaskPS_ES2<5>_>
+exact	drawing	TShaderMap<FGlobalShaderType>::GetShader<FPostProcessSunMaskPS_ES2<6>_>
+exact	drawing	TShaderMap<FGlobalShaderType>::GetShader<FPostProcessSunMaskPS_ES2<7>_>
+exact	drawing	TShaderMap<FGlobalShaderType>::GetShader<FPostProcessSunMaskPS_ES2<8>_>
+exact	drawing	TShaderMap<FGlobalShaderType>::GetShader<FPostProcessSunMaskVS_ES2>
+exact	drawing	TShaderMap<FGlobalShaderType>::GetShader<FPostProcessSunMergePS_ES2<0>_>
+exact	drawing	TShaderMap<FGlobalShaderType>::GetShader<FPostProcessSunMergePS_ES2<1>_>
+exact	drawing	TShaderMap<FGlobalShaderType>::GetShader<FPostProcessSunMergePS_ES2<2>_>
+exact	drawing	TShaderMap<FGlobalShaderType>::GetShader<FPostProcessSunMergePS_ES2<3>_>
+exact	drawing	TShaderMap<FGlobalShaderType>::GetShader<FPostProcessSunMergeSmallPS_ES2>
+exact	drawing	TShaderMap<FGlobalShaderType>::GetShader<FPostProcessSunMergeSmallVS_ES2>
+exact	drawing	TShaderMap<FGlobalShaderType>::GetShader<FPostProcessSunMergeVS_ES2>
+exact	drawing	TShaderMap<FGlobalShaderType>::GetShader<FPostProcessTemporalAAPS<0,0>_>
+exact	drawing	TShaderMap<FGlobalShaderType>::GetShader<FPostProcessTemporalAAPS<3,0>_>
+exact	drawing	TShaderMap<FGlobalShaderType>::GetShader<FPostProcessTonemapPS<0>_>
+exact	drawing	TShaderMap<FGlobalShaderType>::GetShader<FPostProcessTonemapPS<10>_>
+exact	drawing	TShaderMap<FGlobalShaderType>::GetShader<FPostProcessTonemapPS<11>_>
+exact	drawing	TShaderMap<FGlobalShaderType>::GetShader<FPostProcessTonemapPS<12>_>
+exact	drawing	TShaderMap<FGlobalShaderType>::GetShader<FPostProcessTonemapPS<13>_>
+exact	drawing	TShaderMap<FGlobalShaderType>::GetShader<FPostProcessTonemapPS<14>_>
+exact	drawing	TShaderMap<FGlobalShaderType>::GetShader<FPostProcessTonemapPS<15>_>
+exact	drawing	TShaderMap<FGlobalShaderType>::GetShader<FPostProcessTonemapPS<16>_>
+exact	drawing	TShaderMap<FGlobalShaderType>::GetShader<FPostProcessTonemapPS<17>_>
+exact	drawing	TShaderMap<FGlobalShaderType>::GetShader<FPostProcessTonemapPS<18>_>
+exact	drawing	TShaderMap<FGlobalShaderType>::GetShader<FPostProcessTonemapPS<19>_>
+exact	drawing	TShaderMap<FGlobalShaderType>::GetShader<FPostProcessTonemapPS<1>_>
+exact	drawing	TShaderMap<FGlobalShaderType>::GetShader<FPostProcessTonemapPS<20>_>
+exact	drawing	TShaderMap<FGlobalShaderType>::GetShader<FPostProcessTonemapPS<21>_>
+exact	drawing	TShaderMap<FGlobalShaderType>::GetShader<FPostProcessTonemapPS<2>_>
+exact	drawing	TShaderMap<FGlobalShaderType>::GetShader<FPostProcessTonemapPS<3>_>
+exact	drawing	TShaderMap<FGlobalShaderType>::GetShader<FPostProcessTonemapPS<4>_>
+exact	drawing	TShaderMap<FGlobalShaderType>::GetShader<FPostProcessTonemapPS<5>_>
+exact	drawing	TShaderMap<FGlobalShaderType>::GetShader<FPostProcessTonemapPS<6>_>
+exact	drawing	TShaderMap<FGlobalShaderType>::GetShader<FPostProcessTonemapPS<7>_>
+exact	drawing	TShaderMap<FGlobalShaderType>::GetShader<FPostProcessTonemapPS<8>_>
+exact	drawing	TShaderMap<FGlobalShaderType>::GetShader<FPostProcessTonemapPS<9>_>
+exact	drawing	TShaderMap<FGlobalShaderType>::GetShader<FPostProcessTonemapPS_ES2<0>_>
+exact	drawing	TShaderMap<FGlobalShaderType>::GetShader<FPostProcessTonemapPS_ES2<10>_>
+exact	drawing	TShaderMap<FGlobalShaderType>::GetShader<FPostProcessTonemapPS_ES2<11>_>
+exact	drawing	TShaderMap<FGlobalShaderType>::GetShader<FPostProcessTonemapPS_ES2<12>_>
+exact	drawing	TShaderMap<FGlobalShaderType>::GetShader<FPostProcessTonemapPS_ES2<13>_>
+exact	drawing	TShaderMap<FGlobalShaderType>::GetShader<FPostProcessTonemapPS_ES2<14>_>
+exact	drawing	TShaderMap<FGlobalShaderType>::GetShader<FPostProcessTonemapPS_ES2<15>_>
+exact	drawing	TShaderMap<FGlobalShaderType>::GetShader<FPostProcessTonemapPS_ES2<16>_>
+exact	drawing	TShaderMap<FGlobalShaderType>::GetShader<FPostProcessTonemapPS_ES2<17>_>
+exact	drawing	TShaderMap<FGlobalShaderType>::GetShader<FPostProcessTonemapPS_ES2<18>_>
+exact	drawing	TShaderMap<FGlobalShaderType>::GetShader<FPostProcessTonemapPS_ES2<19>_>
+exact	drawing	TShaderMap<FGlobalShaderType>::GetShader<FPostProcessTonemapPS_ES2<1>_>
+exact	drawing	TShaderMap<FGlobalShaderType>::GetShader<FPostProcessTonemapPS_ES2<20>_>
+exact	drawing	TShaderMap<FGlobalShaderType>::GetShader<FPostProcessTonemapPS_ES2<21>_>
+exact	drawing	TShaderMap<FGlobalShaderType>::GetShader<FPostProcessTonemapPS_ES2<22>_>
+exact	drawing	TShaderMap<FGlobalShaderType>::GetShader<FPostProcessTonemapPS_ES2<23>_>
+exact	drawing	TShaderMap<FGlobalShaderType>::GetShader<FPostProcessTonemapPS_ES2<24>_>
+exact	drawing	TShaderMap<FGlobalShaderType>::GetShader<FPostProcessTonemapPS_ES2<25>_>
+exact	drawing	TShaderMap<FGlobalShaderType>::GetShader<FPostProcessTonemapPS_ES2<26>_>
+exact	drawing	TShaderMap<FGlobalShaderType>::GetShader<FPostProcessTonemapPS_ES2<27>_>
+exact	drawing	TShaderMap<FGlobalShaderType>::GetShader<FPostProcessTonemapPS_ES2<28>_>
+exact	drawing	TShaderMap<FGlobalShaderType>::GetShader<FPostProcessTonemapPS_ES2<29>_>
+exact	drawing	TShaderMap<FGlobalShaderType>::GetShader<FPostProcessTonemapPS_ES2<2>_>
+exact	drawing	TShaderMap<FGlobalShaderType>::GetShader<FPostProcessTonemapPS_ES2<30>_>
+exact	drawing	TShaderMap<FGlobalShaderType>::GetShader<FPostProcessTonemapPS_ES2<31>_>
+exact	drawing	TShaderMap<FGlobalShaderType>::GetShader<FPostProcessTonemapPS_ES2<32>_>
+exact	drawing	TShaderMap<FGlobalShaderType>::GetShader<FPostProcessTonemapPS_ES2<33>_>
+exact	drawing	TShaderMap<FGlobalShaderType>::GetShader<FPostProcessTonemapPS_ES2<34>_>
+exact	drawing	TShaderMap<FGlobalShaderType>::GetShader<FPostProcessTonemapPS_ES2<35>_>
+exact	drawing	TShaderMap<FGlobalShaderType>::GetShader<FPostProcessTonemapPS_ES2<36>_>
+exact	drawing	TShaderMap<FGlobalShaderType>::GetShader<FPostProcessTonemapPS_ES2<37>_>
+exact	drawing	TShaderMap<FGlobalShaderType>::GetShader<FPostProcessTonemapPS_ES2<38>_>
+exact	drawing	TShaderMap<FGlobalShaderType>::GetShader<FPostProcessTonemapPS_ES2<3>_>
+exact	drawing	TShaderMap<FGlobalShaderType>::GetShader<FPostProcessTonemapPS_ES2<4>_>
+exact	drawing	TShaderMap<FGlobalShaderType>::GetShader<FPostProcessTonemapPS_ES2<5>_>
+exact	drawing	TShaderMap<FGlobalShaderType>::GetShader<FPostProcessTonemapPS_ES2<6>_>
+exact	drawing	TShaderMap<FGlobalShaderType>::GetShader<FPostProcessTonemapPS_ES2<7>_>
+exact	drawing	TShaderMap<FGlobalShaderType>::GetShader<FPostProcessTonemapPS_ES2<8>_>
+exact	drawing	TShaderMap<FGlobalShaderType>::GetShader<FPostProcessTonemapPS_ES2<9>_>
+exact	drawing	TShaderMap<FGlobalShaderType>::GetShader<FPostProcessTonemapVS>
+exact	drawing	TShaderMap<FGlobalShaderType>::GetShader<FPostProcessTonemapVS_ES2>
+exact	drawing	TShaderMap<FGlobalShaderType>::GetShader<FPostProcessUpscalePS<0>_>
+exact	drawing	TShaderMap<FGlobalShaderType>::GetShader<FPostProcessUpscalePS<1>_>
+exact	drawing	TShaderMap<FGlobalShaderType>::GetShader<FPostProcessUpscalePS<2>_>
+exact	drawing	TShaderMap<FGlobalShaderType>::GetShader<FPostProcessUpscalePS<3>_>
+exact	drawing	TShaderMap<FGlobalShaderType>::GetShader<FPostProcessVS>
+exact	drawing	TShaderMap<FGlobalShaderType>::GetShader<FPrepareClutterCS>
+exact	drawing	TShaderMap<FGlobalShaderType>::GetShader<FReflectionApplyPS<0,0,0>_>
+exact	drawing	TShaderMap<FGlobalShaderType>::GetShader<FReflectionApplyPS<0,0,1>_>
+exact	drawing	TShaderMap<FGlobalShaderType>::GetShader<FReflectionApplyPS<0,1,0>_>
+exact	drawing	TShaderMap<FGlobalShaderType>::GetShader<FReflectionApplyPS<0,1,1>_>
+exact	drawing	TShaderMap<FGlobalShaderType>::GetShader<FReflectionApplyPS<1,0,0>_>
+exact	drawing	TShaderMap<FGlobalShaderType>::GetShader<FReflectionApplyPS<1,0,1>_>
+exact	drawing	TShaderMap<FGlobalShaderType>::GetShader<FReflectionApplyPS<1,1,0>_>
+exact	drawing	TShaderMap<FGlobalShaderType>::GetShader<FReflectionApplyPS<1,1,1>_>
+exact	drawing	TShaderMap<FGlobalShaderType>::GetShader<FReflectionCaptureSpecularBouncePS>
+exact	drawing	TShaderMap<FGlobalShaderType>::GetShader<FSampleTrianglesCS>
+exact	drawing	TShaderMap<FGlobalShaderType>::GetShader<FSaveStartIndexCS>
+exact	drawing	TShaderMap<FGlobalShaderType>::GetShader<FScreenVSForGS>
+exact	drawing	TShaderMap<FGlobalShaderType>::GetShader<FSetupCopyIndirectArgumentsCS>
+exact	drawing	TShaderMap<FGlobalShaderType>::GetShader<FSetupLightVPLsIndirectArgumentsCS>
+exact	drawing	TShaderMap<FGlobalShaderType>::GetShader<FSetupVPLCullndirectArgumentsCS>
+exact	drawing	TShaderMap<FGlobalShaderType>::GetShader<FShaderComplexityApplyPS>
+exact	drawing	TShaderMap<FGlobalShaderType>::GetShader<FShaderComplexityApplyVS>
+exact	drawing	TShaderMap<FGlobalShaderType>::GetShader<FShadowObjectCullPS>
+exact	drawing	TShaderMap<FGlobalShaderType>::GetShader<FShadowObjectCullVS>
+exact	drawing	TShaderMap<FGlobalShaderType>::GetShader<FShadowProjectionNoTransformVS>
+exact	drawing	TShaderMap<FGlobalShaderType>::GetShader<FShadowProjectionVS>
+exact	drawing	TShaderMap<FGlobalShaderType>::GetShader<FSimpleLightTranslucentLightingInjectPS>
+exact	drawing	TShaderMap<FGlobalShaderType>::GetShader<FStencilDecalMaskPS>
+exact	drawing	TShaderMap<FGlobalShaderType>::GetShader<FTiledDeferredLightingCS<0>_>
+exact	drawing	TShaderMap<FGlobalShaderType>::GetShader<FTiledDeferredLightingCS<1>_>
+exact	drawing	TShaderMap<FGlobalShaderType>::GetShader<FTranslucentObjectShadowingPS>
+exact	drawing	TShaderMap<FGlobalShaderType>::GetShader<FVPLPlacementCS>
+exact	drawing	TShaderMap<FGlobalShaderType>::GetShader<FWriteDownsampledDepthPS>
+exact	drawing	TShaderMap<FGlobalShaderType>::GetShader<FWriteToSliceGS>
+exact	drawing	TShaderMap<FGlobalShaderType>::GetShader<FWriteToSliceVS>
+exact	drawing	TShaderMap<FGlobalShaderType>::GetShader<PostProcessBokehDOFSetupPS>
+exact	drawing	TShaderMap<FGlobalShaderType>::GetShader<TAtmosphericFogPS<0>_>
+exact	drawing	TShaderMap<FGlobalShaderType>::GetShader<TAtmosphericFogPS<1>_>
+exact	drawing	TShaderMap<FGlobalShaderType>::GetShader<TAtmosphericFogPS<2>_>
+exact	drawing	TShaderMap<FGlobalShaderType>::GetShader<TAtmosphericFogPS<3>_>
+exact	drawing	TShaderMap<FGlobalShaderType>::GetShader<TAtmosphericFogPS<4>_>
+exact	drawing	TShaderMap<FGlobalShaderType>::GetShader<TAtmosphericFogPS<5>_>
+exact	drawing	TShaderMap<FGlobalShaderType>::GetShader<TAtmosphericFogPS<6>_>
+exact	drawing	TShaderMap<FGlobalShaderType>::GetShader<TAtmosphericFogPS<7>_>
+exact	drawing	TShaderMap<FGlobalShaderType>::GetShader<TAtmosphericFogScatterAndLossPS<0>_>
+exact	drawing	TShaderMap<FGlobalShaderType>::GetShader<TAtmosphericFogScatterAndLossPS<1>_>
+exact	drawing	TShaderMap<FGlobalShaderType>::GetShader<TCompositeObjectDistanceFieldsCS<1,0>_>
+exact	drawing	TShaderMap<FGlobalShaderType>::GetShader<TCompositeObjectDistanceFieldsCS<1,1>_>
+exact	drawing	TShaderMap<FGlobalShaderType>::GetShader<TCompositeObjectDistanceFieldsCS<1,2>_>
+exact	drawing	TShaderMap<FGlobalShaderType>::GetShader<TCompositeObjectDistanceFieldsCS<1,3>_>
+exact	drawing	TShaderMap<FGlobalShaderType>::GetShader<TComputeIrradianceCS<0>_>
+exact	drawing	TShaderMap<FGlobalShaderType>::GetShader<TComputeIrradianceCS<1>_>
+exact	drawing	TShaderMap<FGlobalShaderType>::GetShader<TConeTraceOcclusionCS<0>_>
+exact	drawing	TShaderMap<FGlobalShaderType>::GetShader<TConeTraceOcclusionCS<1>_>
+exact	drawing	TShaderMap<FGlobalShaderType>::GetShader<TCopyIrradianceCacheSamplesCS<0>_>
+exact	drawing	TShaderMap<FGlobalShaderType>::GetShader<TCopyIrradianceCacheSamplesCS<1>_>
+exact	drawing	TShaderMap<FGlobalShaderType>::GetShader<TDeferredLightOverlapPS<0>_>
+exact	drawing	TShaderMap<FGlobalShaderType>::GetShader<TDeferredLightOverlapPS<1>_>
+exact	drawing	TShaderMap<FGlobalShaderType>::GetShader<TDeferredLightPS<0,0,0,0,0>_>
+exact	drawing	TShaderMap<FGlobalShaderType>::GetShader<TDeferredLightPS<0,0,0,0,1>_>
+exact	drawing	TShaderMap<FGlobalShaderType>::GetShader<TDeferredLightPS<0,1,0,0,0>_>
+exact	drawing	TShaderMap<FGlobalShaderType>::GetShader<TDeferredLightPS<0,1,0,0,1>_>
+exact	drawing	TShaderMap<FGlobalShaderType>::GetShader<TDeferredLightPS<0,1,0,1,0>_>
+exact	drawing	TShaderMap<FGlobalShaderType>::GetShader<TDeferredLightPS<0,1,1,0,0>_>
+exact	drawing	TShaderMap<FGlobalShaderType>::GetShader<TDeferredLightPS<0,1,1,0,1>_>
+exact	drawing	TShaderMap<FGlobalShaderType>::GetShader<TDeferredLightPS<0,1,1,1,0>_>
+exact	drawing	TShaderMap<FGlobalShaderType>::GetShader<TDeferredLightPS<1,0,0,0,0>_>
+exact	drawing	TShaderMap<FGlobalShaderType>::GetShader<TDeferredLightPS<1,1,0,0,0>_>
+exact	drawing	TShaderMap<FGlobalShaderType>::GetShader<TDeferredLightPS<1,1,0,1,0>_>
+exact	drawing	TShaderMap<FGlobalShaderType>::GetShader<TDeferredLightPS<1,1,1,0,0>_>
+exact	drawing	TShaderMap<FGlobalShaderType>::GetShader<TDeferredLightPS<1,1,1,1,0>_>
+exact	drawing	TShaderMap<FGlobalShaderType>::GetShader<TDeferredLightVS<0>_>
+exact	drawing	TShaderMap<FGlobalShaderType>::GetShader<TDeferredLightVS<1>_>
+exact	drawing	TShaderMap<FGlobalShaderType>::GetShader<TDistanceFieldAOCombinePS<0>_>
+exact	drawing	TShaderMap<FGlobalShaderType>::GetShader<TDistanceFieldAOCombinePS<1>_>
+exact	drawing	TShaderMap<FGlobalShaderType>::GetShader<TDistanceFieldAOUpsamplePS<1>_>
+exact	drawing	TShaderMap<FGlobalShaderType>::GetShader<TDistanceFieldAOUpsamplePS<2>_>
+exact	drawing	TShaderMap<FGlobalShaderType>::GetShader<TDistanceFieldAOUpsamplePS<3>_>
+exact	drawing	TShaderMap<FGlobalShaderType>::GetShader<TDistanceFieldShadowingCS<0>_>
+exact	drawing	TShaderMap<FGlobalShaderType>::GetShader<TDistanceFieldShadowingCS<1>_>
+exact	drawing	TShaderMap<FGlobalShaderType>::GetShader<TDistanceFieldShadowingCS<2>_>
+exact	drawing	TShaderMap<FGlobalShaderType>::GetShader<TDistanceFieldShadowingUpsamplePS<0,0>_>
+exact	drawing	TShaderMap<FGlobalShaderType>::GetShader<TDistanceFieldShadowingUpsamplePS<0,1>_>
+exact	drawing	TShaderMap<FGlobalShaderType>::GetShader<TDistanceFieldShadowingUpsamplePS<1,0>_>
+exact	drawing	TShaderMap<FGlobalShaderType>::GetShader<TDistanceFieldShadowingUpsamplePS<1,1>_>
+exact	drawing	TShaderMap<FGlobalShaderType>::GetShader<TDownsampleLightShaftsPixelShader<0,0>_>
+exact	drawing	TShaderMap<FGlobalShaderType>::GetShader<TDownsampleLightShaftsPixelShader<0,1>_>
+exact	drawing	TShaderMap<FGlobalShaderType>::GetShader<TDownsampleLightShaftsPixelShader<1,0>_>
+exact	drawing	TShaderMap<FGlobalShaderType>::GetShader<TDownsampleLightShaftsPixelShader<1,1>_>
+exact	drawing	TShaderMap<FGlobalShaderType>::GetShader<TDownsampleLightShaftsPixelShader<2,0>_>
+exact	drawing	TShaderMap<FGlobalShaderType>::GetShader<TDownsampleLightShaftsPixelShader<2,1>_>
+exact	drawing	TShaderMap<FGlobalShaderType>::GetShader<TDynamicSkyLightDiffusePS<0>_>
+exact	drawing	TShaderMap<FGlobalShaderType>::GetShader<TDynamicSkyLightDiffusePS<1>_>
+exact	drawing	TShaderMap<FGlobalShaderType>::GetShader<TFillGapsPS<0,0>_>
+exact	drawing	TShaderMap<FGlobalShaderType>::GetShader<TFillGapsPS<0,1>_>
+exact	drawing	TShaderMap<FGlobalShaderType>::GetShader<TFillGapsPS<1,0>_>
+exact	drawing	TShaderMap<FGlobalShaderType>::GetShader<TFillGapsPS<1,1>_>
+exact	drawing	TShaderMap<FGlobalShaderType>::GetShader<TFilterHistoryPS<0>_>
+exact	drawing	TShaderMap<FGlobalShaderType>::GetShader<TFilterHistoryPS<1>_>
+exact	drawing	TShaderMap<FGlobalShaderType>::GetShader<TFilterPS<1,0>_>
+exact	drawing	TShaderMap<FGlobalShaderType>::GetShader<TFilterPS<1,1>_>
+exact	drawing	TShaderMap<FGlobalShaderType>::GetShader<TFilterPS<1,2>_>
+exact	drawing	TShaderMap<FGlobalShaderType>::GetShader<TFilterPS<10,0>_>
+exact	drawing	TShaderMap<FGlobalShaderType>::GetShader<TFilterPS<10,1>_>
+exact	drawing	TShaderMap<FGlobalShaderType>::GetShader<TFilterPS<10,2>_>
+exact	drawing	TShaderMap<FGlobalShaderType>::GetShader<TFilterPS<11,0>_>
+exact	drawing	TShaderMap<FGlobalShaderType>::GetShader<TFilterPS<11,1>_>
+exact	drawing	TShaderMap<FGlobalShaderType>::GetShader<TFilterPS<11,2>_>
+exact	drawing	TShaderMap<FGlobalShaderType>::GetShader<TFilterPS<12,0>_>
+exact	drawing	TShaderMap<FGlobalShaderType>::GetShader<TFilterPS<12,1>_>
+exact	drawing	TShaderMap<FGlobalShaderType>::GetShader<TFilterPS<12,2>_>
+exact	drawing	TShaderMap<FGlobalShaderType>::GetShader<TFilterPS<13,0>_>
+exact	drawing	TShaderMap<FGlobalShaderType>::GetShader<TFilterPS<13,1>_>
+exact	drawing	TShaderMap<FGlobalShaderType>::GetShader<TFilterPS<13,2>_>
+exact	drawing	TShaderMap<FGlobalShaderType>::GetShader<TFilterPS<14,0>_>
+exact	drawing	TShaderMap<FGlobalShaderType>::GetShader<TFilterPS<14,1>_>
+exact	drawing	TShaderMap<FGlobalShaderType>::GetShader<TFilterPS<14,2>_>
+exact	drawing	TShaderMap<FGlobalShaderType>::GetShader<TFilterPS<15,0>_>
+exact	drawing	TShaderMap<FGlobalShaderType>::GetShader<TFilterPS<15,1>_>
+exact	drawing	TShaderMap<FGlobalShaderType>::GetShader<TFilterPS<15,2>_>
+exact	drawing	TShaderMap<FGlobalShaderType>::GetShader<TFilterPS<16,0>_>
+exact	drawing	TShaderMap<FGlobalShaderType>::GetShader<TFilterPS<16,1>_>
+exact	drawing	TShaderMap<FGlobalShaderType>::GetShader<TFilterPS<16,2>_>
+exact	drawing	TShaderMap<FGlobalShaderType>::GetShader<TFilterPS<17,0>_>
+exact	drawing	TShaderMap<FGlobalShaderType>::GetShader<TFilterPS<17,1>_>
+exact	drawing	TShaderMap<FGlobalShaderType>::GetShader<TFilterPS<17,2>_>
+exact	drawing	TShaderMap<FGlobalShaderType>::GetShader<TFilterPS<18,0>_>
+exact	drawing	TShaderMap<FGlobalShaderType>::GetShader<TFilterPS<18,1>_>
+exact	drawing	TShaderMap<FGlobalShaderType>::GetShader<TFilterPS<18,2>_>
+exact	drawing	TShaderMap<FGlobalShaderType>::GetShader<TFilterPS<19,0>_>
+exact	drawing	TShaderMap<FGlobalShaderType>::GetShader<TFilterPS<19,1>_>
+exact	drawing	TShaderMap<FGlobalShaderType>::GetShader<TFilterPS<19,2>_>
+exact	drawing	TShaderMap<FGlobalShaderType>::GetShader<TFilterPS<2,0>_>
+exact	drawing	TShaderMap<FGlobalShaderType>::GetShader<TFilterPS<2,1>_>
+exact	drawing	TShaderMap<FGlobalShaderType>::GetShader<TFilterPS<2,2>_>
+exact	drawing	TShaderMap<FGlobalShaderType>::GetShader<TFilterPS<20,0>_>
+exact	drawing	TShaderMap<FGlobalShaderType>::GetShader<TFilterPS<20,1>_>
+exact	drawing	TShaderMap<FGlobalShaderType>::GetShader<TFilterPS<20,2>_>
+exact	drawing	TShaderMap<FGlobalShaderType>::GetShader<TFilterPS<21,0>_>
+exact	drawing	TShaderMap<FGlobalShaderType>::GetShader<TFilterPS<21,1>_>
+exact	drawing	TShaderMap<FGlobalShaderType>::GetShader<TFilterPS<21,2>_>
+exact	drawing	TShaderMap<FGlobalShaderType>::GetShader<TFilterPS<22,0>_>
+exact	drawing	TShaderMap<FGlobalShaderType>::GetShader<TFilterPS<22,1>_>
+exact	drawing	TShaderMap<FGlobalShaderType>::GetShader<TFilterPS<22,2>_>
+exact	drawing	TShaderMap<FGlobalShaderType>::GetShader<TFilterPS<23,0>_>
+exact	drawing	TShaderMap<FGlobalShaderType>::GetShader<TFilterPS<23,1>_>
+exact	drawing	TShaderMap<FGlobalShaderType>::GetShader<TFilterPS<23,2>_>
+exact	drawing	TShaderMap<FGlobalShaderType>::GetShader<TFilterPS<24,0>_>
+exact	drawing	TShaderMap<FGlobalShaderType>::GetShader<TFilterPS<24,1>_>
+exact	drawing	TShaderMap<FGlobalShaderType>::GetShader<TFilterPS<24,2>_>
+exact	drawing	TShaderMap<FGlobalShaderType>::GetShader<TFilterPS<25,0>_>
+exact	drawing	TShaderMap<FGlobalShaderType>::GetShader<TFilterPS<25,1>_>
+exact	drawing	TShaderMap<FGlobalShaderType>::GetShader<TFilterPS<25,2>_>
+exact	drawing	TShaderMap<FGlobalShaderType>::GetShader<TFilterPS<26,0>_>
+exact	drawing	TShaderMap<FGlobalShaderType>::GetShader<TFilterPS<26,1>_>
+exact	drawing	TShaderMap<FGlobalShaderType>::GetShader<TFilterPS<26,2>_>
+exact	drawing	TShaderMap<FGlobalShaderType>::GetShader<TFilterPS<27,0>_>
+exact	drawing	TShaderMap<FGlobalShaderType>::GetShader<TFilterPS<27,1>_>
+exact	drawing	TShaderMap<FGlobalShaderType>::GetShader<TFilterPS<27,2>_>
+exact	drawing	TShaderMap<FGlobalShaderType>::GetShader<TFilterPS<28,0>_>
+exact	drawing	TShaderMap<FGlobalShaderType>::GetShader<TFilterPS<28,1>_>
+exact	drawing	TShaderMap<FGlobalShaderType>::GetShader<TFilterPS<28,2>_>
+exact	drawing	TShaderMap<FGlobalShaderType>::GetShader<TFilterPS<29,0>_>
+exact	drawing	TShaderMap<FGlobalShaderType>::GetShader<TFilterPS<29,1>_>
+exact	drawing	TShaderMap<FGlobalShaderType>::GetShader<TFilterPS<29,2>_>
+exact	drawing	TShaderMap<FGlobalShaderType>::GetShader<TFilterPS<3,0>_>
+exact	drawing	TShaderMap<FGlobalShaderType>::GetShader<TFilterPS<3,1>_>
+exact	drawing	TShaderMap<FGlobalShaderType>::GetShader<TFilterPS<3,2>_>
+exact	drawing	TShaderMap<FGlobalShaderType>::GetShader<TFilterPS<30,0>_>
+exact	drawing	TShaderMap<FGlobalShaderType>::GetShader<TFilterPS<30,1>_>
+exact	drawing	TShaderMap<FGlobalShaderType>::GetShader<TFilterPS<30,2>_>
+exact	drawing	TShaderMap<FGlobalShaderType>::GetShader<TFilterPS<31,0>_>
+exact	drawing	TShaderMap<FGlobalShaderType>::GetShader<TFilterPS<31,1>_>
+exact	drawing	TShaderMap<FGlobalShaderType>::GetShader<TFilterPS<31,2>_>
+exact	drawing	TShaderMap<FGlobalShaderType>::GetShader<TFilterPS<32,0>_>
+exact	drawing	TShaderMap<FGlobalShaderType>::GetShader<TFilterPS<32,1>_>
+exact	drawing	TShaderMap<FGlobalShaderType>::GetShader<TFilterPS<32,2>_>
+exact	drawing	TShaderMap<FGlobalShaderType>::GetShader<TFilterPS<4,0>_>
+exact	drawing	TShaderMap<FGlobalShaderType>::GetShader<TFilterPS<4,1>_>
+exact	drawing	TShaderMap<FGlobalShaderType>::GetShader<TFilterPS<4,2>_>
+exact	drawing	TShaderMap<FGlobalShaderType>::GetShader<TFilterPS<5,0>_>
+exact	drawing	TShaderMap<FGlobalShaderType>::GetShader<TFilterPS<5,1>_>
+exact	drawing	TShaderMap<FGlobalShaderType>::GetShader<TFilterPS<5,2>_>
+exact	drawing	TShaderMap<FGlobalShaderType>::GetShader<TFilterPS<6,0>_>
+exact	drawing	TShaderMap<FGlobalShaderType>::GetShader<TFilterPS<6,1>_>
+exact	drawing	TShaderMap<FGlobalShaderType>::GetShader<TFilterPS<6,2>_>
+exact	drawing	TShaderMap<FGlobalShaderType>::GetShader<TFilterPS<7,0>_>
+exact	drawing	TShaderMap<FGlobalShaderType>::GetShader<TFilterPS<7,1>_>
+exact	drawing	TShaderMap<FGlobalShaderType>::GetShader<TFilterPS<7,2>_>
+exact	drawing	TShaderMap<FGlobalShaderType>::GetShader<TFilterPS<8,0>_>
+exact	drawing	TShaderMap<FGlobalShaderType>::GetShader<TFilterPS<8,1>_>
+exact	drawing	TShaderMap<FGlobalShaderType>::GetShader<TFilterPS<8,2>_>
+exact	drawing	TShaderMap<FGlobalShaderType>::GetShader<TFilterPS<9,0>_>
+exact	drawing	TShaderMap<FGlobalShaderType>::GetShader<TFilterPS<9,1>_>
+exact	drawing	TShaderMap<FGlobalShaderType>::GetShader<TFilterPS<9,2>_>
+exact	drawing	TShaderMap<FGlobalShaderType>::GetShader<TFilterVS<10>_>
+exact	drawing	TShaderMap<FGlobalShaderType>::GetShader<TFilterVS<11>_>
+exact	drawing	TShaderMap<FGlobalShaderType>::GetShader<TFilterVS<12>_>
+exact	drawing	TShaderMap<FGlobalShaderType>::GetShader<TFilterVS<13>_>
+exact	drawing	TShaderMap<FGlobalShaderType>::GetShader<TFilterVS<14>_>
+exact	drawing	TShaderMap<FGlobalShaderType>::GetShader<TFilterVS<15>_>
+exact	drawing	TShaderMap<FGlobalShaderType>::GetShader<TFilterVS<16>_>
+exact	drawing	TShaderMap<FGlobalShaderType>::GetShader<TFilterVS<17>_>
+exact	drawing	TShaderMap<FGlobalShaderType>::GetShader<TFilterVS<18>_>
+exact	drawing	TShaderMap<FGlobalShaderType>::GetShader<TFilterVS<19>_>
+exact	drawing	TShaderMap<FGlobalShaderType>::GetShader<TFilterVS<1>_>
+exact	drawing	TShaderMap<FGlobalShaderType>::GetShader<TFilterVS<20>_>
+exact	drawing	TShaderMap<FGlobalShaderType>::GetShader<TFilterVS<21>_>
+exact	drawing	TShaderMap<FGlobalShaderType>::GetShader<TFilterVS<22>_>
+exact	drawing	TShaderMap<FGlobalShaderType>::GetShader<TFilterVS<23>_>
+exact	drawing	TShaderMap<FGlobalShaderType>::GetShader<TFilterVS<24>_>
+exact	drawing	TShaderMap<FGlobalShaderType>::GetShader<TFilterVS<25>_>
+exact	drawing	TShaderMap<FGlobalShaderType>::GetShader<TFilterVS<26>_>
+exact	drawing	TShaderMap<FGlobalShaderType>::GetShader<TFilterVS<27>_>
+exact	drawing	TShaderMap<FGlobalShaderType>::GetShader<TFilterVS<28>_>
+exact	drawing	TShaderMap<FGlobalShaderType>::GetShader<TFilterVS<29>_>
+exact	drawing	TShaderMap<FGlobalShaderType>::GetShader<TFilterVS<2>_>
+exact	drawing	TShaderMap<FGlobalShaderType>::GetShader<TFilterVS<30>_>
+exact	drawing	TShaderMap<FGlobalShaderType>::GetShader<TFilterVS<31>_>
+exact	drawing	TShaderMap<FGlobalShaderType>::GetShader<TFilterVS<32>_>
+exact	drawing	TShaderMap<FGlobalShaderType>::GetShader<TFilterVS<3>_>
+exact	drawing	TShaderMap<FGlobalShaderType>::GetShader<TFilterVS<4>_>
+exact	drawing	TShaderMap<FGlobalShaderType>::GetShader<TFilterVS<5>_>
+exact	drawing	TShaderMap<FGlobalShaderType>::GetShader<TFilterVS<6>_>
+exact	drawing	TShaderMap<FGlobalShaderType>::GetShader<TFilterVS<7>_>
+exact	drawing	TShaderMap<FGlobalShaderType>::GetShader<TFilterVS<8>_>
+exact	drawing	TShaderMap<FGlobalShaderType>::GetShader<TFilterVS<9>_>
+exact	drawing	TShaderMap<FGlobalShaderType>::GetShader<TGenerateClutterCS<0,0>_>
+exact	drawing	TShaderMap<FGlobalShaderType>::GetShader<TGenerateClutterCS<0,1>_>
+exact	drawing	TShaderMap<FGlobalShaderType>::GetShader<TGenerateClutterCS<1,0>_>
+exact	drawing	TShaderMap<FGlobalShaderType>::GetShader<TGenerateClutterCS<1,1>_>
+exact	drawing	TShaderMap<FGlobalShaderType>::GetShader<THZBBuildPS<0>_>
+exact	drawing	TShaderMap<FGlobalShaderType>::GetShader<THZBBuildPS<1>_>
+exact	drawing	TShaderMap<FGlobalShaderType>::GetShader<TIrradianceCacheSplatPS<0,0>_>
+exact	drawing	TShaderMap<FGlobalShaderType>::GetShader<TIrradianceCacheSplatPS<0,1>_>
+exact	drawing	TShaderMap<FGlobalShaderType>::GetShader<TIrradianceCacheSplatPS<1,0>_>
+exact	drawing	TShaderMap<FGlobalShaderType>::GetShader<TIrradianceCacheSplatPS<1,1>_>
+exact	drawing	TShaderMap<FGlobalShaderType>::GetShader<TIrradianceCacheSplatVS<0,0>_>
+exact	drawing	TShaderMap<FGlobalShaderType>::GetShader<TIrradianceCacheSplatVS<0,1>_>
+exact	drawing	TShaderMap<FGlobalShaderType>::GetShader<TIrradianceCacheSplatVS<1,0>_>
+exact	drawing	TShaderMap<FGlobalShaderType>::GetShader<TIrradianceCacheSplatVS<1,1>_>
+exact	drawing	TShaderMap<FGlobalShaderType>::GetShader<TOneColorPixelShaderMRT<1>_>
+exact	drawing	TShaderMap<FGlobalShaderType>::GetShader<TOneColorPixelShaderMRT<2>_>
+exact	drawing	TShaderMap<FGlobalShaderType>::GetShader<TOneColorPixelShaderMRT<4>_>
+exact	drawing	TShaderMap<FGlobalShaderType>::GetShader<TOneColorPixelShaderMRT<5>_>
+exact	drawing	TShaderMap<FGlobalShaderType>::GetShader<TOneColorPixelShaderMRT<6>_>
+exact	drawing	TShaderMap<FGlobalShaderType>::GetShader<TOneColorVS<1>_>
+exact	drawing	TShaderMap<FGlobalShaderType>::GetShader<TPostProcessSubsurfacePS<0,0>_>
+exact	drawing	TShaderMap<FGlobalShaderType>::GetShader<TPostProcessSubsurfacePS<0,1>_>
+exact	drawing	TShaderMap<FGlobalShaderType>::GetShader<TPostProcessSubsurfacePS<0,2>_>
+exact	drawing	TShaderMap<FGlobalShaderType>::GetShader<TPostProcessSubsurfacePS<1,0>_>
+exact	drawing	TShaderMap<FGlobalShaderType>::GetShader<TPostProcessSubsurfacePS<1,1>_>
+exact	drawing	TShaderMap<FGlobalShaderType>::GetShader<TPostProcessSubsurfacePS<1,2>_>
+exact	drawing	TShaderMap<FGlobalShaderType>::GetShader<TPostProcessSubsurfacePS<2,0>_>
+exact	drawing	TShaderMap<FGlobalShaderType>::GetShader<TPostProcessSubsurfacePS<2,1>_>
+exact	drawing	TShaderMap<FGlobalShaderType>::GetShader<TPostProcessSubsurfacePS<2,2>_>
+exact	drawing	TShaderMap<FGlobalShaderType>::GetShader<TReflectionEnvironmentTiledDeferredCS<0,0,0>_>
+exact	drawing	TShaderMap<FGlobalShaderType>::GetShader<TReflectionEnvironmentTiledDeferredCS<0,0,1>_>
+exact	drawing	TShaderMap<FGlobalShaderType>::GetShader<TReflectionEnvironmentTiledDeferredCS<0,1,0>_>
+exact	drawing	TShaderMap<FGlobalShaderType>::GetShader<TReflectionEnvironmentTiledDeferredCS<0,1,1>_>
+exact	drawing	TShaderMap<FGlobalShaderType>::GetShader<TReflectionEnvironmentTiledDeferredCS<1,0,0>_>
+exact	drawing	TShaderMap<FGlobalShaderType>::GetShader<TReflectionEnvironmentTiledDeferredCS<1,0,1>_>
+exact	drawing	TShaderMap<FGlobalShaderType>::GetShader<TReflectionEnvironmentTiledDeferredCS<1,1,0>_>
+exact	drawing	TShaderMap<FGlobalShaderType>::GetShader<TReflectionEnvironmentTiledDeferredCS<1,1,1>_>
+exact	drawing	TShaderMap<FGlobalShaderType>::GetShader<TRemoveObjectsFromBufferCS<0>_>
+exact	drawing	TShaderMap<FGlobalShaderType>::GetShader<TRemoveObjectsFromBufferCS<1>_>
+exact	drawing	TShaderMap<FGlobalShaderType>::GetShader<TSetupFinalGatherIndirectArgumentsCS<0>_>
+exact	drawing	TShaderMap<FGlobalShaderType>::GetShader<TSetupFinalGatherIndirectArgumentsCS<1>_>
+exact	drawing	TShaderMap<FGlobalShaderType>::GetShader<TShadowProjectionFromTranslucencyPS<1>_>
+exact	drawing	TShaderMap<FGlobalShaderType>::GetShader<TShadowProjectionFromTranslucencyPS<2>_>
+exact	drawing	TShaderMap<FGlobalShaderType>::GetShader<TShadowProjectionFromTranslucencyPS<3>_>
+exact	drawing	TShaderMap<FGlobalShaderType>::GetShader<TShadowProjectionFromTranslucencyPS<4>_>
+exact	drawing	TShaderMap<FGlobalShaderType>::GetShader<TShadowProjectionFromTranslucencyPS<5>_>
+exact	drawing	TShaderMap<FGlobalShaderType>::GetShader<TShadowProjectionPS<1,0>_>
+exact	drawing	TShaderMap<FGlobalShaderType>::GetShader<TShadowProjectionPS<1,1>_>
+exact	drawing	TShaderMap<FGlobalShaderType>::GetShader<TShadowProjectionPS<2,0>_>
+exact	drawing	TShaderMap<FGlobalShaderType>::GetShader<TShadowProjectionPS<2,1>_>
+exact	drawing	TShaderMap<FGlobalShaderType>::GetShader<TShadowProjectionPS<3,0>_>
+exact	drawing	TShaderMap<FGlobalShaderType>::GetShader<TShadowProjectionPS<3,1>_>
+exact	drawing	TShaderMap<FGlobalShaderType>::GetShader<TShadowProjectionPS<4,0>_>
+exact	drawing	TShaderMap<FGlobalShaderType>::GetShader<TShadowProjectionPS<4,1>_>
+exact	drawing	TShaderMap<FGlobalShaderType>::GetShader<TShadowProjectionPS<5,0>_>
+exact	drawing	TShaderMap<FGlobalShaderType>::GetShader<TShadowProjectionPS<5,1>_>
+exact	drawing	TShaderMap<FGlobalShaderType>::GetShader<TShadowRayTracedCS<0>_>
+exact	drawing	TShaderMap<FGlobalShaderType>::GetShader<TShadowRayTracedCS<1>_>
+exact	drawing	TShaderMap<FGlobalShaderType>::GetShader<TShadowRayTracedCS<2>_>
+exact	drawing	TShaderMap<FGlobalShaderType>::GetShader<TUpdateHistoryPS<0>_>
+exact	drawing	TShaderMap<FGlobalShaderType>::GetShader<TUpdateHistoryPS<1>_>
+exact	drawing	TShaderMap<FGlobalShaderType>::GetShader<VariablePostProcessBokehDOFSetupPS>
 there	drawing	UGroundClutterComponent::CreateSceneProxy
 there	drawing	UInstancedStaticMeshComponent::CreateSceneProxy
 there	drawing	UInterpTrackMove::GetKeyTransformAtTime
@@ -1161,12 +1737,13 @@ there	drawing	UMaterialParameterCollectionInstance::GetParameterData
 there	drawing	UMeshComponent::GetMaterial
 there	drawing	USceneComponent::CalcBounds
 there	drawing	USceneComponent::CalcNewComponentToWorld
-exact	drawing	USceneComponent::CanEverRender
 exact	drawing	USceneComponent::DetachFromParent
 exact	drawing	USceneComponent::GetAttachParent
 exact	drawing	USceneComponent::GetChildComponent
 exact	drawing	USceneComponent::GetComponentVelocity
 there	drawing	USceneComponent::GetRelativeTransform
+exact	drawing	USceneComponent::GetRightVector
+exact	drawing	USceneComponent::GetUpVector
 exact	drawing	USceneComponent::GetWorldLocation
 exact	drawing	USceneComponent::SetVisibility
 there	drawing	USceneComponent::UpdateComponentToWorld
@@ -1192,7 +1769,6 @@ exact	movement	UCharacterMovementComponent::GetMovementBase
 exact	movement	UCharacterMovementComponent::NewFallVelocity
 there	movement	UCharacterMovementComponent::PhysFalling
 there	movement	UCharacterMovementComponent::ServerMove
-exact	network	FBitWriter::WriteBit
 exact	network	FClassNetCacheMgr::GetClassNetCache
 exact	network	FCraftingResourceRequirement::NetSerialize
 exact	network	FItemNetInfo::NetSerialize
@@ -1210,7 +1786,7 @@ exact	network	FRepLayout::ReceiveProperties_DynamicArray_r
 exact	network	FRepLayout::ReceiveProperties_r
 exact	network	FRepLayout::SendPropertiesForRPC
 exact	network	FRepLayout::SerializeProperties_DynamicArray_r
-exact	network	FRepLayout::SerializeProperties_r
+there	network	FRepLayout::SerializeProperties_r
 exact	network	FRepMovement::NetSerialize
 exact	network	FRotator::SerializeCompressedShort
 exact	network	FRotator_NetQuantize::NetSerialize
@@ -1229,11 +1805,9 @@ there	network	UNetConnection::ReceivedPacket
 there	network	UNetDriver::InternalProcessRemoteFunction
 there	network	UNetDriver::ServerReplicateActors
 there	network	UNetDriver::TickDispatch
-exact	network	UPackageMap::SerializeName
+there	network	UPackageMap::SerializeName
 exact	network	UPackageMapClient::InternalLoadObject
 exact	network	UPackageMapClient::InternalWriteObject
-exact	network	UPackageMapClient::ObjectLevelHasFinishedLoading
-exact	network	UPackageMapClient::SerializeObject
 there	network	UPendingNetGame::InitNetDriver
 exact	network	UScriptStruct::TCppStructOps<FCraftingResourceRequirement>::NetSerialize
 exact	network	UScriptStruct::TCppStructOps<FItemNetInfo>::NetSerialize
@@ -1262,29 +1836,26 @@ exact	particles	FComposableVectorDistribution::AddDistribution
 exact	particles	FComposableVectorDistribution::Initialize
 exact	particles	FComposableVectorDistribution::InitializeWithConstant
 exact	particles	FComposableVectorDistribution::ScaleByVectorDistribution
-exact	particles	FDistributionLookupTable::GetRange
-exact	particles	FDynamicMeshEmitterData::GetDynamicMeshElementsEmitter
-exact	particles	FDynamicMeshEmitterData::GetDynamicVertexStride
+there	particles	FDistributionLookupTable::GetRange
+there	particles	FDynamicMeshEmitterData::GetDynamicMeshElementsEmitter
 exact	particles	FDynamicMeshEmitterData::GetInstanceData
 exact	particles	FDynamicMeshEmitterData::GetParticleTransform
 there	particles	FDynamicMeshEmitterData::Init
 exact	particles	FDynamicMeshEmitterData::UpdateRenderThreadResourcesEmitter
 exact	particles	FDynamicSpriteEmitterData::GetDynamicMeshElementsEmitter
-exact	particles	FDynamicSpriteEmitterData::GetDynamicVertexStride
-exact	particles	FDynamicSpriteEmitterData::GetVertexAndIndexData
+there	particles	FDynamicSpriteEmitterData::GetVertexAndIndexData
 exact	particles	FDynamicSpriteEmitterData::UpdateRenderThreadResourcesEmitter
 there	particles	FDynamicSpriteEmitterDataBase::SortSpriteParticles
-exact	particles	FInterpCurve<FVector2D>::Eval
 exact	particles	FInterpCurve<FVector2D>::GetPointIndexForInputValue
 there	particles	FParticleCurveTexture::AddCurve
-exact	particles	FParticleEmitterInstance::CalculateOrbitOffset
-exact	particles	FParticleEmitterInstance::FillReplayData
+there	particles	FParticleEmitterInstance::CalculateOrbitOffset
+there	particles	FParticleEmitterInstance::FillReplayData
 exact	particles	FParticleEmitterInstance::GetCurrentBurstRateOffset
 there	particles	FParticleEmitterInstance::HasCompleted
 exact	particles	FParticleEmitterInstance::Init
 exact	particles	FParticleEmitterInstance::InitParameters
-exact	particles	FParticleEmitterInstance::IsDynamicDataRequired
-exact	particles	FParticleEmitterInstance::KillParticle
+there	particles	FParticleEmitterInstance::IsDynamicDataRequired
+there	particles	FParticleEmitterInstance::KillParticle
 exact	particles	FParticleEmitterInstance::KillParticles
 exact	particles	FParticleEmitterInstance::PostSpawn
 there	particles	FParticleEmitterInstance::PreSpawn
@@ -1303,9 +1874,8 @@ exact	particles	FParticleEmitterInstance::Tick_SpawnParticles
 exact	particles	FParticleEmitterInstance::UpdateBoundingBox
 exact	particles	FParticleEmitterInstance::UpdateOrbitData
 exact	particles	FParticleEmitterInstance::UpdateTransforms
-exact	particles	FParticleMeshEmitterInstance::FillReplayData
+there	particles	FParticleMeshEmitterInstance::FillReplayData
 exact	particles	FParticleMeshEmitterInstance::GetDynamicData
-exact	particles	FParticleMeshEmitterInstance::GetMeshRotationOffset
 exact	particles	FParticleMeshEmitterInstance::Init
 exact	particles	FParticleMeshEmitterInstance::InitParameters
 exact	particles	FParticleMeshEmitterInstance::IsDynamicDataRequired
@@ -1314,26 +1884,21 @@ exact	particles	FParticleMeshEmitterInstance::RequiredBytes
 exact	particles	FParticleMeshEmitterInstance::Resize
 exact	particles	FParticleMeshEmitterInstance::Tick
 exact	particles	FParticleMeshEmitterInstance::UpdateBoundingBox
-exact	particles	FParticleSpriteEmitterInstance::FillReplayData
-exact	particles	FParticleSpriteEmitterInstance::GetDynamicData
 there	particles	FParticleSystemSceneProxy::GatherSimpleLights
 exact	particles	FParticleSystemSceneProxy::GetObjectPositionAndScale
 there	particles	FTexelAllocator::Allocate
 there	particles	FTexelAllocator::Free
 exact	particles	UDistributionFloatParameterBase::GetValue
-exact	particles	UDistributionFloatUniformCurve::GetInRange
-exact	particles	UDistributionFloatUniformCurve::GetMinMaxValue
 there	particles	UDistributionFloatUniformCurve::GetValue
 exact	particles	UDistributionFloatUniformCurve::InitializeRawEntry
-exact	particles	UDistributionVectorConstant::GetValue
+there	particles	UDistributionVectorConstant::GetValue
 exact	particles	UDistributionVectorParameterBase::GetValue
 there	particles	UDistributionVectorParticleParameter::GetParamValue
 there	particles	UDistributionVectorUniformCurve::GetValue
 exact	particles	UParticleLODLevel::CalculateMaxActiveParticleCount
 there	particles	UParticleLODLevel::CompileModules
-exact	particles	UParticleLODLevel::GetModuleAtIndex
-exact	particles	UParticleLODLevel::UpdateModuleLists
-exact	particles	UParticleModule::PrepRandomSeedInstancePayload
+there	particles	UParticleLODLevel::UpdateModuleLists
+there	particles	UParticleModule::PrepRandomSeedInstancePayload
 exact	particles	UParticleModuleAcceleration::Spawn
 exact	particles	UParticleModuleAcceleration::Update
 exact	particles	UParticleModuleAccelerationConstant::Spawn
@@ -1345,7 +1910,6 @@ exact	particles	UParticleModuleAccelerationOverLifetime::Update
 exact	particles	UParticleModuleAttractorLine::Update
 exact	particles	UParticleModuleAttractorPoint::Update
 exact	particles	UParticleModuleAttractorPointGravity::CompileModule
-exact	particles	UParticleModuleCameraOffset::RequiredBytes
 exact	particles	UParticleModuleCameraOffset::Spawn
 exact	particles	UParticleModuleCameraOffset::Update
 exact	particles	UParticleModuleCollisionGPU::CompileModule
@@ -1370,16 +1934,12 @@ exact	particles	UParticleModuleLight::SpawnEx
 exact	particles	UParticleModuleLight::Update
 exact	particles	UParticleModuleLocation::Spawn
 exact	particles	UParticleModuleLocation::SpawnEx
-exact	particles	UParticleModuleLocationPrimitiveBase::DetermineUnitDirection
+there	particles	UParticleModuleLocationPrimitiveBase::DetermineUnitDirection
 exact	particles	UParticleModuleLocationPrimitiveCylinder::Spawn
 exact	particles	UParticleModuleLocationPrimitiveCylinder::SpawnEx
-exact	particles	UParticleModuleLocationPrimitiveCylinder_Seeded::PrepPerInstanceBlock
-exact	particles	UParticleModuleLocationPrimitiveCylinder_Seeded::RequiredBytesPerInstance
 exact	particles	UParticleModuleLocationPrimitiveCylinder_Seeded::Spawn
 exact	particles	UParticleModuleLocationPrimitiveSphere::Spawn
 exact	particles	UParticleModuleLocationPrimitiveSphere::SpawnEx
-exact	particles	UParticleModuleLocationPrimitiveSphere_Seeded::PrepPerInstanceBlock
-exact	particles	UParticleModuleLocationPrimitiveSphere_Seeded::RequiredBytesPerInstance
 exact	particles	UParticleModuleLocationPrimitiveSphere_Seeded::Spawn
 there	particles	UParticleModuleLocationPrimitiveTriangle::SpawnEx
 exact	particles	UParticleModuleMeshRotation::Spawn
@@ -1398,7 +1958,6 @@ exact	particles	UParticleModuleOrbit::Update
 exact	particles	UParticleModuleParameterDynamic::Spawn
 exact	particles	UParticleModuleParameterDynamic::SpawnEx
 exact	particles	UParticleModuleParameterDynamic::Update
-exact	particles	UParticleModuleParameterDynamic_Seeded::PrepPerInstanceBlock
 exact	particles	UParticleModuleParameterDynamic_Seeded::Spawn
 exact	particles	UParticleModuleRotation::Spawn
 exact	particles	UParticleModuleRotation::SpawnEx
@@ -1422,8 +1981,6 @@ exact	particles	UParticleModuleSizeScaleBySpeed::Update
 exact	particles	UParticleModuleSize_Seeded::Spawn
 there	particles	UParticleModuleSourceMovement::FinalUpdate
 exact	particles	UParticleModuleSpawn::GetEstimatedSpawnRate
-exact	particles	UParticleModuleSpawn::GetMaximumBurstCount
-exact	particles	UParticleModuleSpawnBase::GetBurstCount
 exact	particles	UParticleModuleSpawnPerUnit::GetSpawnAmount
 exact	particles	UParticleModuleSubUV::CompileModule
 exact	particles	UParticleModuleSubUV::DetermineImageIndex
@@ -1445,15 +2002,15 @@ exact	particles	UParticleModuleVelocityOverLifetime::Spawn
 exact	particles	UParticleModuleVelocityOverLifetime::Update
 exact	particles	UParticleModuleVelocity_Seeded::Spawn
 there	particles	UParticleSystemComponent::ActivateSystem
-exact	particles	UParticleSystemComponent::ComputeTickComponent_Concurrent
+there	particles	UParticleSystemComponent::ComputeTickComponent_Concurrent
 exact	particles	UParticleSystemComponent::CreateDynamicData
 there	particles	UParticleSystemComponent::DeactivateSystem
 there	particles	UParticleSystemComponent::DetermineLODLevelForLocation
-exact	particles	UParticleSystemComponent::FinalizeTickComponent
+there	particles	UParticleSystemComponent::FinalizeTickComponent
 there	particles	UParticleSystemComponent::GetFloatParameter
-exact	particles	UParticleSystemComponent::HasCompleted
-exact	particles	UParticleSystemComponent::InitParticles
-exact	particles	UParticleSystemComponent::InitializeSystem
+there	particles	UParticleSystemComponent::HasCompleted
+there	particles	UParticleSystemComponent::InitParticles
+there	particles	UParticleSystemComponent::InitializeSystem
 exact	particles	UParticleSystemComponent::SetActorParameter
 exact	particles	UParticleSystemComponent::SetColorParameter
 exact	particles	UParticleSystemComponent::SetEmitterEnable
@@ -1523,9 +2080,11 @@ exact	player	UPrimalInventoryComponent::GetEquippedItemOfType
 exact	player	UPrimalInventoryComponent::GetInventoryUpdatedFrame
 there	player	UPrimalInventoryComponent::GetItemAtSlot
 exact	player	UPrimalInventoryComponent::GetItemTemplateQuantity
+exact	player	UPrimalInventoryComponent::HasResources
 there	player	UPrimalInventoryComponent::ServerCraftItem
 there	player	UPrimalInventoryComponent::ServerSplitItemStack
 there	player	UPrimalInventoryComponent::ServerSplitItemStack_Implementation
+exact	player	UPrimalItem::ApplyColorsFromStructure
 exact	player	UPrimalItem::BPSetWeaponClipAmmo
 exact	player	UPrimalItem::GetAttachedComponent
 exact	player	UPrimalItem::GetCustomItemData
@@ -1537,7 +2096,6 @@ exact	player	UPrimalItem::StaticGetColorForItemColorID
 exact	player	UVictoryCore::GetClassDefaultObject
 there	reading	FArchiveFileReaderGeneric::Serialize
 exact	reading	FBitReader::Serialize
-exact	reading	FBitWriter::Serialize
 there	reading	FColorVertexBuffer::Serialize
 there	reading	FFloatCurve::Serialize
 there	reading	FLandscapeNoiseTexture::InitRHI
@@ -1585,7 +2143,6 @@ there	reading	FTexture2DMipMap::Serialize
 there	reading	FTexture2DResource::GetData
 there	reading	FTexture2DResource::InitRHI
 there	reading	FUniformExpressionSet::Serialize
-exact	reading	FUniqueNetIdSteamOrEOS::GetNetSize
 exact	reading	FUniqueNetIdSteamOrEOS::ToString
 there	reading	FUntypedBulkData::Serialize
 there	reading	UArrayProperty::SerializeItem
@@ -1593,7 +2150,7 @@ there	reading	UDestructibleMesh::Serialize
 there	reading	UEngine::LoadMap
 exact	reading	UFont::GenerateRenderData
 there	reading	UFont::GetCharSize
-exact	reading	UFont::GetMaxCharHeight
+there	reading	UFont::GetMaxCharHeight
 exact	reading	UFont::GetMaxCharacterHeight
 there	reading	UFont::Serialize
 there	reading	UHierarchicalInstancedStaticMeshComponent::Serialize
@@ -1631,7 +2188,6 @@ there	screen	AShooterPlayerController::ServerTransferFromRemoteInventory
 there	screen	AShooterPlayerState::GetEngramEntryCostTextOverride
 there	screen	AShooterPlayerState::ServerRequestApplyEngramPoints
 there	screen	FGeometry::MakeRoot
-exact	screen	SCustomButtonWidget::SetButtonExtendedStyle
 there	screen	SWidget::SetRenderTransformPivot
 there	screen	UAdminPlayerInfoEntryButton::DrawWidget
 there	screen	UAllPaintingsEntryButton::DrawWidget
@@ -1686,75 +2242,644 @@ there	screen	UUI_Hub::AddToViewport
 there	screen	UUI_Hub::RecenterHub
 there	screen	UUI_PreviewWidget::AddToViewport
 exact	screen	UVictoryCore::PlayCompanionReactionOnSolePlayer
-there	shader	FApplyLightShaftsPixelShader (LightShaftShader ApplyLightShaftsPixelMain)
-there	shader	FBlurLightShaftsPixelShader (LightShaftShader BlurLightShaftsMain)
-there	shader	FDistortionApplyScreenPS (DistortApplyScreenPS Main)
-there	shader	FExponentialHeightFogPS<1> (HeightFogPixelShader ExponentialPixelMain)
-there	shader	FFXAAVS (FXAAShader FxaaVS)
-there	shader	FHeightFogVS (HeightFogVertexShader Main)
-there	shader	FLUTBlenderPS<1> (PostProcessCombineLUTs MainPS)
-there	shader	FLUTBlenderPS<2> (PostProcessCombineLUTs MainPS)
+exact	shader	FAccumulateCubeFacesPS (ReflectionEnvironmentShaders AccumulateCubeFacesPS)
+exact	shader	FAccumulateDiffuseIrradiancePS (ReflectionEnvironmentShaders DiffuseIrradianceAccumulatePS)
+exact	shader	FApplyLightShaftsPixelShader (LightShaftShader ApplyLightShaftsPixelMain)
+exact	shader	FAtmosphereDayCycleBlendPS (AtmosphericFogShader DayCycleBlendPixelMain)
+exact	shader	FAtmosphericVS (AtmosphericFogShader VSMain)
+exact	shader	FBlendLandscapeLayers (LandscapeInfoComputeShaders BlendLandscapeLayers)
+exact	shader	FBlurLightShaftsPixelShader (LightShaftShader BlurLightShaftsMain)
+exact	shader	FBuildTileConesCS (DistanceFieldSurfaceCacheLightingCompute BuildTileConesMain)
+exact	shader	FCalculateHeightfieldIrradianceCS (HeightfieldLighting CalculateHeightfieldIrradianceCS)
+exact	shader	FCalculateHeightfieldOcclusionCS (HeightfieldLighting CalculateHeightfieldOcclusionCS)
+exact	shader	FClearClutter (GroundClutterComputeShaders ClearClutterCS)
+exact	shader	FClearIrradianceSamplesCS (DistanceFieldGlobalIllumination ClearIrradianceSamplesCS)
+exact	shader	FClearLandscapeMaskCS (LandscapeInfoComputeShaders ClearLandscapeMaskCS)
+exact	shader	FClearTilesCS (DistanceFieldShadowing ClearTilesCS)
+exact	shader	FCombineConesCS (DistanceFieldSurfaceCacheLightingCompute CombineConesCS)
+exact	shader	FCombineIrradianceSamplesCS (DistanceFieldGlobalIllumination CombineIrradianceSamplesCS)
+exact	shader	FCompositeHeightfieldsIntoGlobalDistanceFieldCS (GlobalDistanceField CompositeHeightfieldsIntoGlobalDistanceFieldCS)
+exact	shader	FComputeBrightnessPS (ReflectionEnvironmentShaders ComputeBrightnessMain)
+exact	shader	FComputeDistanceFieldNormalCS (DistanceFieldSurfaceCacheLighting ComputeDistanceFieldNormalCS)
+exact	shader	FComputeDistanceFieldNormalPS (DistanceFieldSurfaceCacheLighting ComputeDistanceFieldNormalPS)
+exact	shader	FComputeStepBentNormalCS (DistanceFieldGlobalIllumination ComputeStepBentNormalCS)
+exact	shader	FComputeTriangleAreasCS (SurfelTree ComputeTriangleAreasCS)
+exact	shader	FComputeTriangleCDFsCS (SurfelTree ComputeTriangleCDFsCS)
+exact	shader	FCopyCubemapToCubeFacePS (ReflectionEnvironmentShaders CopyCubemapToCubeFaceColorPS)
+exact	shader	FCopyDiffuseIrradiancePS (ReflectionEnvironmentShaders DiffuseIrradianceCopyPS)
+exact	shader	FCopyObjectBufferCS (DistanceFieldSurfaceCacheLightingCompute CopyObjectBufferCS)
+exact	shader	FCopySceneColorPS (TranslucentLightingShaders CopySceneColorMain)
+exact	shader	FCopySceneColorToCubeFacePS (ReflectionEnvironmentShaders CopySceneColorToCubeFaceColorPS)
+exact	shader	FCopySceneDepthToAmbientShadowCapturePS (ReflectionEnvironmentShaders CopySceneDepthToAmbientShadowCapturePS)
+exact	shader	FCopyShadowMaps2DPS (CopyShadowMaps Copy2DDepthPS)
+exact	shader	FCopyShadowMapsCubePS (CopyShadowMaps CopyCubeDepthPS)
+exact	shader	FCopySurfelBufferCS (SurfelTree CopySurfelBufferCS)
+exact	shader	FCopyToCubeFaceVS (ReflectionEnvironmentShaders CopyToCubeFaceVS)
+exact	shader	FCopyVPLFluxBufferCS (SurfelTree CopyVPLFluxBufferCS)
+exact	shader	FCullObjectsForShadowCS<0> (DistanceFieldShadowing CullObjectsForShadowCS)
+exact	shader	FCullObjectsForShadowCS<1> (DistanceFieldShadowing CullObjectsForShadowCS)
+exact	shader	FCullObjectsForShadowCS<2> (DistanceFieldShadowing CullObjectsForShadowCS)
+exact	shader	FCullObjectsForShadowCS<3> (DistanceFieldShadowing CullObjectsForShadowCS)
+exact	shader	FCullObjectsForShadowCS<4> (DistanceFieldShadowing CullObjectsForShadowCS)
+exact	shader	FCullObjectsForShadowCS<6> (DistanceFieldShadowing CullObjectsForShadowCS)
+exact	shader	FCullObjectsForShadowCS<7> (DistanceFieldShadowing CullObjectsForShadowCS)
+exact	shader	FCullObjectsForViewCS (DistanceFieldSurfaceCacheLightingCompute CullObjectsForViewCS)
+exact	shader	FCullObjectsForVolumeCS (GlobalDistanceField CullObjectsForVolumeCS)
+exact	shader	FCullObjectsToGridCS (GlobalDistanceField CullObjectsToGridCS)
+exact	shader	FCullVPLsForViewCS (DistanceFieldGlobalIllumination CullVPLsForViewCS)
+exact	shader	FDistanceFieldBuildTileListCS (DistanceFieldSurfaceCacheLightingCompute DistanceFieldAOBuildTileListMain)
+exact	shader	FDistortionApplyScreenPS (DistortApplyScreenPS Main)
+exact	shader	FDownsampleLightShaftsVertexShader (LightShaftShader DownsampleLightShaftsVertexMain)
+exact	shader	FDownsamplePS (ReflectionEnvironmentShaders DownsamplePS)
+exact	shader	FDownsampleSceneDepthPS (DownsampleDepthPixelShader Main)
+exact	shader	FExponentialHeightFogPS<1> (HeightFogPixelShader ExponentialPixelMain)
+exact	shader	FExponentialHeightFogPS<2> (HeightFogPixelShader ExponentialPixelMain)
+exact	shader	FFXAAVS (FXAAShader FxaaVS)
+exact	shader	FFilterTranslucentVolumePS (TranslucentLightingShaders FilterMainPS)
+exact	shader	FFinishOcclusionPixelShader (LightShaftShader FinishOcclusionMain)
+exact	shader	FGPUSkinCacheCS<false> (GpuSkinCacheComputeShader SkinCacheUpdateBatchCS)
+exact	shader	FGPUSkinCacheCS<true> (GpuSkinCacheComputeShader SkinCacheUpdateBatchCS)
+exact	shader	FHZBTestPS (HZBOcclusion HZBTestPS)
+exact	shader	FHdrCustomResolve2xPS (HdrCustomResolveShaders HdrCustomResolve2xPS)
+exact	shader	FHdrCustomResolve4xPS (HdrCustomResolveShaders HdrCustomResolve4xPS)
+exact	shader	FHdrCustomResolve8xPS (HdrCustomResolveShaders HdrCustomResolve8xPS)
+exact	shader	FHdrCustomResolveVS (HdrCustomResolveShaders HdrCustomResolveVS)
+exact	shader	FHeightFogVS (HeightFogVertexShader Main)
+exact	shader	FHeightfieldSubsectionQuadVS (HeightfieldLighting HeightfieldSubsectionQuadVS)
+exact	shader	FInitializeHeightfieldsPS (HeightfieldLighting InitializeHeightfieldsPS)
+exact	shader	FInjectAmbientCubemapPS (TranslucentLightingShaders InjectAmbientCubemapMainPS)
+exact	shader	FLUTBlenderPS<1> (PostProcessCombineLUTs MainPS)
+exact	shader	FLUTBlenderPS<2> (PostProcessCombineLUTs MainPS)
+exact	shader	FLUTBlenderPS<3> (PostProcessCombineLUTs MainPS)
+exact	shader	FLUTBlenderPS<4> (PostProcessCombineLUTs MainPS)
+exact	shader	FLUTBlenderPS<5> (PostProcessCombineLUTs MainPS)
 there	shader	FLandscapeInfoPS (LandscapeInfoPixelShader Main)
-there	shader	FParticleInjectionPS (ParticleInjectionShader PixelMain)
-there	shader	FParticleInjectionVS (ParticleInjectionShader VertexMain)
-there	shader	FParticleSimulationClearPS (ParticleSimulationShader PixelMain)
-there	shader	FParticleTileVS (ParticleSimulationShader VertexMain)
-there	shader	FPostProcessAmbientOcclusionPS1000 (PostProcessAmbientOcclusion MainPS)
-there	shader	FPostProcessAmbientOcclusionSetupPSTRUEFALSE (PostProcessAmbientOcclusion MainSetupPS)
-there	shader	FPostProcessAntiAliasingPS3 (FXAAShader FxaaPS)
-there	shader	FPostProcessBasePassAOPS (PostProcessAmbientOcclusion BasePassAOPS)
-there	shader	FPostProcessBloomSetupPS (PostProcessBloom MainPS)
-there	shader	FPostProcessBloomSetupVS (PostProcessBloom MainVS)
-there	shader	FPostProcessDownsamplePS1 (PostProcessDownsample MainPS)
-there	shader	FPostProcessDownsampleVS (PostProcessDownsample MainDownsampleVS)
-there	shader	FPostProcessEyeAdaptationPS (PostProcessEyeAdaptation MainPS)
-there	shader	FPostProcessHistogramCS (PostProcessHistogram MainCS)
-there	shader	FPostProcessHistogramReducePS (PostProcessHistogramReduce MainPS)
-there	shader	FPostProcessLensFlareBasePS (PostProcessLensFlares CopyPS)
-there	shader	FPostProcessLensFlaresPS (PostProcessLensFlares MainPS)
+exact	shader	FLandscapeMaskCS (LandscapeInfoComputeShaders GenerateLandscapeMaskCS)
+exact	shader	FObjectCullPS (DistanceFieldSurfaceCacheLighting ObjectCullPS)
+exact	shader	FObjectCullVS (DistanceFieldSurfaceCacheLighting ObjectCullVS)
+exact	shader	FOcclusionQueryVS (OcclusionQueryVertexShader Main)
+exact	shader	FOneColorPS (OneColorShader MainPixelShader)
+exact	shader	FParticleCurveInjectionPS (ParticleCurveInjectionShader PixelMain)
+exact	shader	FParticleCurveInjectionVS (ParticleCurveInjectionShader VertexMain)
+exact	shader	FParticleInjectionPS (ParticleInjectionShader PixelMain)
+exact	shader	FParticleInjectionVS (ParticleInjectionShader VertexMain)
+exact	shader	FParticleSimulationClearPS (ParticleSimulationShader PixelMain)
+exact	shader	FParticleSortKeyGenCS (ParticleSortKeyGen GenerateParticleSortKeys)
+exact	shader	FParticleTileVS (ParticleSimulationShader VertexMain)
+exact	shader	FPopulateCacheCS (DistanceFieldSurfaceCacheLightingCompute PopulateCacheCS)
+exact	shader	FPostProcessAmbientOcclusionPS0000 (PostProcessAmbientOcclusion MainPS)
+exact	shader	FPostProcessAmbientOcclusionPS0001 (PostProcessAmbientOcclusion MainPS)
+exact	shader	FPostProcessAmbientOcclusionPS0010 (PostProcessAmbientOcclusion MainPS)
+exact	shader	FPostProcessAmbientOcclusionPS0011 (PostProcessAmbientOcclusion MainPS)
+exact	shader	FPostProcessAmbientOcclusionPS0100 (PostProcessAmbientOcclusion MainPS)
+exact	shader	FPostProcessAmbientOcclusionPS0101 (PostProcessAmbientOcclusion MainPS)
+exact	shader	FPostProcessAmbientOcclusionPS0110 (PostProcessAmbientOcclusion MainPS)
+exact	shader	FPostProcessAmbientOcclusionPS0111 (PostProcessAmbientOcclusion MainPS)
+exact	shader	FPostProcessAmbientOcclusionPS1000 (PostProcessAmbientOcclusion MainPS)
+exact	shader	FPostProcessAmbientOcclusionPS1001 (PostProcessAmbientOcclusion MainPS)
+exact	shader	FPostProcessAmbientOcclusionPS1010 (PostProcessAmbientOcclusion MainPS)
+exact	shader	FPostProcessAmbientOcclusionPS1011 (PostProcessAmbientOcclusion MainPS)
+exact	shader	FPostProcessAmbientOcclusionPS1100 (PostProcessAmbientOcclusion MainPS)
+exact	shader	FPostProcessAmbientOcclusionPS1101 (PostProcessAmbientOcclusion MainPS)
+exact	shader	FPostProcessAmbientOcclusionPS1110 (PostProcessAmbientOcclusion MainPS)
+exact	shader	FPostProcessAmbientOcclusionPS1111 (PostProcessAmbientOcclusion MainPS)
+exact	shader	FPostProcessAmbientOcclusionSetupPSFALSEFALSE (PostProcessAmbientOcclusion MainSetupPS)
+exact	shader	FPostProcessAmbientOcclusionSetupPSFALSETRUE (PostProcessAmbientOcclusion MainSetupPS)
+exact	shader	FPostProcessAmbientOcclusionSetupPSTRUEFALSE (PostProcessAmbientOcclusion MainSetupPS)
+exact	shader	FPostProcessAmbientOcclusionSetupPSTRUETRUE (PostProcessAmbientOcclusion MainSetupPS)
+exact	shader	FPostProcessAmbientPS (PostProcessAmbient MainPS)
+exact	shader	FPostProcessAntiAliasingPS1 (FXAAShader FxaaPS)
+exact	shader	FPostProcessAntiAliasingPS2 (FXAAShader FxaaPS)
+exact	shader	FPostProcessAntiAliasingPS3 (FXAAShader FxaaPS)
+exact	shader	FPostProcessAntiAliasingPS4 (FXAAShader FxaaPS)
+exact	shader	FPostProcessAntiAliasingPS5 (FXAAShader FxaaPS)
+exact	shader	FPostProcessAntiAliasingPS6 (FXAAShader FxaaPS)
+exact	shader	FPostProcessBasePassAOPS (PostProcessAmbientOcclusion BasePassAOPS)
+exact	shader	FPostProcessBloomSetupPS (PostProcessBloom MainPS)
+exact	shader	FPostProcessBloomSetupVS (PostProcessBloom MainVS)
+exact	shader	FPostProcessBokehDOFPS (PostProcessBokehDOF MainPS)
+exact	shader	FPostProcessBokehDOFRecombinePS1 (PostProcessBokehDOF MainRecombinePS)
+exact	shader	FPostProcessBokehDOFRecombinePS2 (PostProcessBokehDOF MainRecombinePS)
+exact	shader	FPostProcessBokehDOFRecombinePS3 (PostProcessBokehDOF MainRecombinePS)
+exact	shader	FPostProcessBokehDOFVS00 (PostProcessBokehDOF MainVS)
+exact	shader	FPostProcessBokehDOFVS01 (PostProcessBokehDOF MainVS)
+exact	shader	FPostProcessBokehDOFVS10 (PostProcessBokehDOF MainVS)
+exact	shader	FPostProcessBokehDOFVS11 (PostProcessBokehDOF MainVS)
+exact	shader	FPostProcessBokehDOFVS20 (PostProcessBokehDOF MainVS)
+exact	shader	FPostProcessBokehDOFVS21 (PostProcessBokehDOF MainVS)
+exact	shader	FPostProcessDOFRecombinePS<0> (PostProcessDOF MainRecombinePS)
+exact	shader	FPostProcessDOFRecombinePS<1> (PostProcessDOF MainRecombinePS)
+exact	shader	FPostProcessDOFSetupPS<0> (PostProcessDOF SetupPS)
+exact	shader	FPostProcessDOFSetupPS<1> (PostProcessDOF SetupPS)
+exact	shader	FPostProcessDownsamplePS0 (PostProcessDownsample MainPS)
+exact	shader	FPostProcessDownsamplePS1 (PostProcessDownsample MainPS)
+exact	shader	FPostProcessDownsamplePS2 (PostProcessDownsample MainPS)
+exact	shader	FPostProcessDownsampleVS (PostProcessDownsample MainDownsampleVS)
+exact	shader	FPostProcessEyeAdaptationPS (PostProcessEyeAdaptation MainPS)
+exact	shader	FPostProcessGBufferHintsPS (PostProcessGBufferHints MainPS)
+exact	shader	FPostProcessHistogramCS (PostProcessHistogram MainCS)
+exact	shader	FPostProcessHistogramReducePS (PostProcessHistogramReduce MainPS)
+exact	shader	FPostProcessLensBlurPS (PostProcessLensBlur MainPS)
+exact	shader	FPostProcessLensBlurVS (PostProcessLensBlur MainVS)
+exact	shader	FPostProcessLensFlareBasePS (PostProcessLensFlares CopyPS)
+exact	shader	FPostProcessLensFlaresPS (PostProcessLensFlares MainPS)
+exact	shader	FPostProcessLpvIndirectPS (PostProcessLpvIndirect MainPS)
 there	shader	FPostProcessMaterialPS (PostProcessMaterialShaders MainPS)
-there	shader	FPostProcessMotionBlurPS1 (PostProcessMotionBlur MainPS)
-there	shader	FPostProcessMotionBlurRecombinePS (PostProcessMotionBlur MainRecombinePS)
-there	shader	FPostProcessMotionBlurSetupPS (PostProcessMotionBlur SetupPS)
-there	shader	FPostProcessMotionBlurSetupVS (PostProcessMotionBlur SetupVS)
-there	shader	FPostProcessScreenSpaceReflectionsPS020 (ScreenSpaceReflections ScreenSpaceReflectionsPS)
-there	shader	FPostProcessTonemapPS0 (PostProcessTonemap MainPS)
-there	shader	FPostProcessTonemapVS (PostProcessTonemap MainVS)
-there	shader	FPostProcessVS (PostProcessBloom MainPostprocessCommonVS)
-there	shader	FReflectionApplyPS001 (ReflectionEnvironmentShaders ReflectionApplyPS)
-there	shader	FScreenVS (ScreenVertexShader Main)
-there	shader	FShadowProjectionPS1false (ShadowProjectionPixelShader Main)
-there	shader	FShadowProjectionPS5false (ShadowProjectionPixelShader Main)
-there	shader	FShadowProjectionPS5true (ShadowProjectionPixelShader Main)
-there	shader	FShadowProjectionVS (ShadowProjectionVertexShader Main)
-there	shader	FSlateElementVS (SlateVertexShader Main)
-there	shader	FTiledDeferredLightingCS0 (TiledDeferredLightShaders TiledDeferredLightingMain)
-there	shader	FWriteToSliceVS (TranslucentLightingShaders WriteToSliceMainVS)
+exact	shader	FPostProcessMotionBlurPS0 (PostProcessMotionBlur MainPS)
+exact	shader	FPostProcessMotionBlurPS1 (PostProcessMotionBlur MainPS)
+exact	shader	FPostProcessMotionBlurPS2 (PostProcessMotionBlur MainPS)
+exact	shader	FPostProcessMotionBlurPS3 (PostProcessMotionBlur MainPS)
+exact	shader	FPostProcessMotionBlurPS4 (PostProcessMotionBlur MainPS)
+exact	shader	FPostProcessMotionBlurRecombinePS (PostProcessMotionBlur MainRecombinePS)
+exact	shader	FPostProcessMotionBlurSetupPS (PostProcessMotionBlur SetupPS)
+exact	shader	FPostProcessMotionBlurSetupVS (PostProcessMotionBlur SetupVS)
+exact	shader	FPostProcessPassThroughPS (PostProcessPassThrough MainPS)
+exact	shader	FPostProcessScreenSpaceReflectionsPS000 (ScreenSpaceReflections ScreenSpaceReflectionsPS)
+exact	shader	FPostProcessScreenSpaceReflectionsPS001 (ScreenSpaceReflections ScreenSpaceReflectionsPS)
+exact	shader	FPostProcessScreenSpaceReflectionsPS010 (ScreenSpaceReflections ScreenSpaceReflectionsPS)
+exact	shader	FPostProcessScreenSpaceReflectionsPS011 (ScreenSpaceReflections ScreenSpaceReflectionsPS)
+exact	shader	FPostProcessScreenSpaceReflectionsPS020 (ScreenSpaceReflections ScreenSpaceReflectionsPS)
+exact	shader	FPostProcessScreenSpaceReflectionsPS021 (ScreenSpaceReflections ScreenSpaceReflectionsPS)
+exact	shader	FPostProcessScreenSpaceReflectionsPS030 (ScreenSpaceReflections ScreenSpaceReflectionsPS)
+exact	shader	FPostProcessScreenSpaceReflectionsPS031 (ScreenSpaceReflections ScreenSpaceReflectionsPS)
+exact	shader	FPostProcessScreenSpaceReflectionsPS040 (ScreenSpaceReflections ScreenSpaceReflectionsPS)
+exact	shader	FPostProcessScreenSpaceReflectionsPS041 (ScreenSpaceReflections ScreenSpaceReflectionsPS)
+exact	shader	FPostProcessSmartBlurSSAO (PostProcessAmbientOcclusion Main_SmartBlurSSAO)
+exact	shader	FPostProcessSubsurfaceSetupPS0 (PostProcessSubsurface SetupPS)
+exact	shader	FPostProcessSubsurfaceSetupPS1 (PostProcessSubsurface SetupPS)
+exact	shader	FPostProcessSubsurfaceSetupPS2 (PostProcessSubsurface SetupPS)
+exact	shader	FPostProcessTemporalAAPS00 (PostProcessTemporalAA DOFTemporalAAPS)
+exact	shader	FPostProcessTemporalAAPS30 (PostProcessTemporalAA LightShaftTemporalAAPS)
+exact	shader	FPostProcessTonemapPS0 (PostProcessTonemap MainPS)
+exact	shader	FPostProcessTonemapPS1 (PostProcessTonemap MainPS)
+exact	shader	FPostProcessTonemapPS10 (PostProcessTonemap MainPS)
+exact	shader	FPostProcessTonemapPS11 (PostProcessTonemap MainPS)
+exact	shader	FPostProcessTonemapPS12 (PostProcessTonemap MainPS)
+exact	shader	FPostProcessTonemapPS13 (PostProcessTonemap MainPS)
+exact	shader	FPostProcessTonemapPS14 (PostProcessTonemap MainPS)
+exact	shader	FPostProcessTonemapPS15 (PostProcessTonemap MainPS)
+exact	shader	FPostProcessTonemapPS16 (PostProcessTonemap MainPS)
+exact	shader	FPostProcessTonemapPS17 (PostProcessTonemap MainPS)
+exact	shader	FPostProcessTonemapPS18 (PostProcessTonemap MainPS)
+exact	shader	FPostProcessTonemapPS19 (PostProcessTonemap MainPS)
+exact	shader	FPostProcessTonemapPS2 (PostProcessTonemap MainPS)
+exact	shader	FPostProcessTonemapPS20 (PostProcessTonemap MainPS)
+exact	shader	FPostProcessTonemapPS21 (PostProcessTonemap MainPS)
+exact	shader	FPostProcessTonemapPS3 (PostProcessTonemap MainPS)
+exact	shader	FPostProcessTonemapPS4 (PostProcessTonemap MainPS)
+exact	shader	FPostProcessTonemapPS5 (PostProcessTonemap MainPS)
+exact	shader	FPostProcessTonemapPS6 (PostProcessTonemap MainPS)
+exact	shader	FPostProcessTonemapPS7 (PostProcessTonemap MainPS)
+exact	shader	FPostProcessTonemapPS8 (PostProcessTonemap MainPS)
+exact	shader	FPostProcessTonemapPS9 (PostProcessTonemap MainPS)
+exact	shader	FPostProcessTonemapVS (PostProcessTonemap MainVS)
+exact	shader	FPostProcessUpscalePS0 (PostProcessUpscale MainPS)
+exact	shader	FPostProcessUpscalePS1 (PostProcessUpscale MainPS)
+exact	shader	FPostProcessUpscalePS2 (PostProcessUpscale MainPS)
+exact	shader	FPostProcessUpscalePS3 (PostProcessUpscale MainPS)
+exact	shader	FPostProcessVS (PostProcessBloom MainPostprocessCommonVS)
+exact	shader	FPrepareClutterCS (GroundClutterComputeShaders PrepareClutterCS)
+exact	shader	FRadixSortClearOffsetsCS (RadixSortShaders RadixSort_ClearOffsets)
+exact	shader	FRadixSortDownsweepCS (RadixSortShaders RadixSort_Downsweep)
+exact	shader	FRadixSortSpineCS (RadixSortShaders RadixSort_Spine)
+exact	shader	FRadixSortUpsweepCS (RadixSortShaders RadixSort_Upsweep)
+exact	shader	FReflectionApplyPS000 (ReflectionEnvironmentShaders ReflectionApplyPS)
+exact	shader	FReflectionApplyPS001 (ReflectionEnvironmentShaders ReflectionApplyPS)
+exact	shader	FReflectionApplyPS010 (ReflectionEnvironmentShaders ReflectionApplyPS)
+exact	shader	FReflectionApplyPS011 (ReflectionEnvironmentShaders ReflectionApplyPS)
+exact	shader	FReflectionApplyPS100 (ReflectionEnvironmentShaders ReflectionApplyPS)
+exact	shader	FReflectionApplyPS101 (ReflectionEnvironmentShaders ReflectionApplyPS)
+exact	shader	FReflectionApplyPS110 (ReflectionEnvironmentShaders ReflectionApplyPS)
+exact	shader	FReflectionApplyPS111 (ReflectionEnvironmentShaders ReflectionApplyPS)
+exact	shader	FReflectionCaptureSpecularBouncePS (ReflectionEnvironmentShaders SpecularBouncePS)
+exact	shader	FSampleTrianglesCS (SurfelTree SampleTrianglesCS)
+exact	shader	FSaveStartIndexCS (DistanceFieldSurfaceCacheLightingCompute SaveStartIndexCS)
+exact	shader	FScreenPS (ScreenPixelShader Main)
+exact	shader	FScreenVS (ScreenVertexShader Main)
+exact	shader	FScreenVSForGS (ScreenVertexShader MainForGS)
+exact	shader	FSetupCopyIndirectArgumentsCS (DistanceFieldSurfaceCacheLightingCompute SetupCopyIndirectArgumentsCS)
+exact	shader	FSetupLightVPLsIndirectArgumentsCS (DistanceFieldGlobalIllumination SetupLightVPLsIndirectArgumentsCS)
+exact	shader	FSetupVPLCullndirectArgumentsCS (DistanceFieldGlobalIllumination SetupVPLCullndirectArgumentsCS)
+exact	shader	FShaderComplexityApplyPS (ShaderComplexityApplyPixelShader Main)
+exact	shader	FShaderComplexityApplyVS (ShaderComplexityApplyVertexShader Main)
+exact	shader	FShadowObjectCullPS (DistanceFieldShadowing ShadowObjectCullPS)
+exact	shader	FShadowObjectCullVS (DistanceFieldShadowing ShadowObjectCullVS)
+exact	shader	FShadowProjectionNoTransformVS (ShadowProjectionVertexShader Main)
+exact	shader	FShadowProjectionPS1false (ShadowProjectionPixelShader Main)
+exact	shader	FShadowProjectionPS1true (ShadowProjectionPixelShader Main)
+exact	shader	FShadowProjectionPS2false (ShadowProjectionPixelShader Main)
+exact	shader	FShadowProjectionPS2true (ShadowProjectionPixelShader Main)
+exact	shader	FShadowProjectionPS3false (ShadowProjectionPixelShader Main)
+exact	shader	FShadowProjectionPS3true (ShadowProjectionPixelShader Main)
+exact	shader	FShadowProjectionPS4false (ShadowProjectionPixelShader Main)
+exact	shader	FShadowProjectionPS4true (ShadowProjectionPixelShader Main)
+exact	shader	FShadowProjectionPS5false (ShadowProjectionPixelShader Main)
+exact	shader	FShadowProjectionPS5true (ShadowProjectionPixelShader Main)
+exact	shader	FShadowProjectionVS (ShadowProjectionVertexShader Main)
+exact	shader	FSimpleElementAlphaOnlyPS (SimpleElementPixelShader AlphaOnlyMain)
+exact	shader	FSimpleElementColorChannelMaskPS (SimpleElementColorChannelMaskPixelShader Main)
+exact	shader	FSimpleElementDistanceFieldGammaOldPS (SimpleElementPixelShader GammaDistanceFieldOldMain)
+exact	shader	FSimpleElementDistanceFieldGammaPS (SimpleElementPixelShader GammaDistanceFieldMain)
+exact	shader	FSimpleElementGammaAlphaOnlyPS (SimpleElementPixelShader GammaAlphaOnlyMain)
+exact	shader	FSimpleElementGammaPS_Linear (SimpleElementPixelShader GammaMain)
+exact	shader	FSimpleElementGammaPS_SRGB (SimpleElementPixelShader GammaMain)
+exact	shader	FSimpleElementHitProxyPS (SimpleElementHitProxyPixelShader Main)
+exact	shader	FSimpleElementMaskedGammaPS_Linear (SimpleElementPixelShader GammaMaskedMain)
+exact	shader	FSimpleElementMaskedGammaPS_SRGB (SimpleElementPixelShader GammaMaskedMain)
+exact	shader	FSimpleElementPS (SimpleElementPixelShader Main)
+exact	shader	FSimpleElementVS (SimpleElementVertexShader Main)
+exact	shader	FSimpleLightTranslucentLightingInjectPS (TranslucentLightInjectionShaders SimpleLightInjectMainPS)
+exact	shader	FSlateElementVS (SlateVertexShader Main)
+exact	shader	FStencilDecalMaskPS (DeferredDecal StencilDecalMaskMain)
+exact	shader	FTiledDeferredLightingCS0 (TiledDeferredLightShaders TiledDeferredLightingMain)
+exact	shader	FTiledDeferredLightingCS1 (TiledDeferredLightShaders TiledDeferredLightingMain)
+exact	shader	FTranslucentObjectShadowingPS (TranslucentLightingShaders PerObjectShadowingMainPS)
+exact	shader	FUploadObjectsToBufferCS (DistanceFieldSurfaceCacheLightingCompute UploadObjectsToBufferCS)
+exact	shader	FVPLPlacementCS (DistanceFieldGlobalIllumination VPLPlacementCS)
+exact	shader	FWriteDownsampledDepthPS (DistanceFieldSurfaceCacheLighting WriteDownsampledDepthPS)
+exact	shader	FWriteToSliceVS (TranslucentLightingShaders WriteToSliceMainVS)
+exact	shader	PostProcessBokehDOFSetupPS (PostProcessBokehDOF MainSetupPS)
+exact	shader	TAtmosphericFogPS<EAtmosphereRenderFlag::E_DisableAll> (AtmosphericFogShader AtmosphericPixelMain)
+exact	shader	TAtmosphericFogPS<EAtmosphereRenderFlag::E_DisableGroundAndLightShaft> (AtmosphericFogShader AtmosphericPixelMain)
+exact	shader	TAtmosphericFogPS<EAtmosphereRenderFlag::E_DisableGroundScattering> (AtmosphericFogShader AtmosphericPixelMain)
+exact	shader	TAtmosphericFogPS<EAtmosphereRenderFlag::E_DisableLightShaft> (AtmosphericFogShader AtmosphericPixelMain)
+exact	shader	TAtmosphericFogPS<EAtmosphereRenderFlag::E_DisableSunAndGround> (AtmosphericFogShader AtmosphericPixelMain)
+exact	shader	TAtmosphericFogPS<EAtmosphereRenderFlag::E_DisableSunAndLightShaft> (AtmosphericFogShader AtmosphericPixelMain)
+exact	shader	TAtmosphericFogPS<EAtmosphereRenderFlag::E_DisableSunDisk> (AtmosphericFogShader AtmosphericPixelMain)
+exact	shader	TAtmosphericFogPS<EAtmosphereRenderFlag::E_EnableAll> (AtmosphericFogShader AtmosphericPixelMain)
+exact	shader	TAtmosphericFogScatterAndLossPS<false> (AtmosphericFogShader AtmosphericPixelScatterAndLossMain)
+exact	shader	TAtmosphericFogScatterAndLossPS<true> (AtmosphericFogShader AtmosphericPixelScatterAndLossMain)
+there	shader	TBasePassForForwardShadingPSFMovableDirectionalLightCSMLightingPolicyHDRLinear32 (BasePassForForwardShadingPixelShader Main)
+there	shader	TBasePassForForwardShadingPSFMovableDirectionalLightCSMLightingPolicyHDRLinear32Skylight (BasePassForForwardShadingPixelShader Main)
+there	shader	TBasePassForForwardShadingPSFMovableDirectionalLightCSMLightingPolicyHDRLinear64 (BasePassForForwardShadingPixelShader Main)
+there	shader	TBasePassForForwardShadingPSFMovableDirectionalLightCSMLightingPolicyHDRLinear64Skylight (BasePassForForwardShadingPixelShader Main)
+there	shader	TBasePassForForwardShadingPSFMovableDirectionalLightCSMLightingPolicyLDRGamma32 (BasePassForForwardShadingPixelShader Main)
+there	shader	TBasePassForForwardShadingPSFMovableDirectionalLightCSMLightingPolicyLDRGamma32Skylight (BasePassForForwardShadingPixelShader Main)
+there	shader	TBasePassForForwardShadingPSFMovableDirectionalLightLightingPolicyHDRLinear32 (BasePassForForwardShadingPixelShader Main)
+there	shader	TBasePassForForwardShadingPSFMovableDirectionalLightLightingPolicyHDRLinear32Skylight (BasePassForForwardShadingPixelShader Main)
+there	shader	TBasePassForForwardShadingPSFMovableDirectionalLightLightingPolicyHDRLinear64 (BasePassForForwardShadingPixelShader Main)
+there	shader	TBasePassForForwardShadingPSFMovableDirectionalLightLightingPolicyHDRLinear64Skylight (BasePassForForwardShadingPixelShader Main)
+there	shader	TBasePassForForwardShadingPSFMovableDirectionalLightLightingPolicyLDRGamma32 (BasePassForForwardShadingPixelShader Main)
+there	shader	TBasePassForForwardShadingPSFMovableDirectionalLightLightingPolicyLDRGamma32Skylight (BasePassForForwardShadingPixelShader Main)
+there	shader	TBasePassForForwardShadingPSFNoLightMapPolicyHDRLinear32 (BasePassForForwardShadingPixelShader Main)
+there	shader	TBasePassForForwardShadingPSFNoLightMapPolicyHDRLinear32Skylight (BasePassForForwardShadingPixelShader Main)
+there	shader	TBasePassForForwardShadingPSFNoLightMapPolicyHDRLinear64 (BasePassForForwardShadingPixelShader Main)
+there	shader	TBasePassForForwardShadingPSFNoLightMapPolicyHDRLinear64Skylight (BasePassForForwardShadingPixelShader Main)
+there	shader	TBasePassForForwardShadingPSFNoLightMapPolicyLDRGamma32 (BasePassForForwardShadingPixelShader Main)
+there	shader	TBasePassForForwardShadingPSFNoLightMapPolicyLDRGamma32Skylight (BasePassForForwardShadingPixelShader Main)
+there	shader	TBasePassForForwardShadingPSFSimpleDirectionalLightAndSHIndirectPolicyHDRLinear32 (BasePassForForwardShadingPixelShader Main)
+there	shader	TBasePassForForwardShadingPSFSimpleDirectionalLightAndSHIndirectPolicyHDRLinear32Skylight (BasePassForForwardShadingPixelShader Main)
+there	shader	TBasePassForForwardShadingPSFSimpleDirectionalLightAndSHIndirectPolicyHDRLinear64 (BasePassForForwardShadingPixelShader Main)
+there	shader	TBasePassForForwardShadingPSFSimpleDirectionalLightAndSHIndirectPolicyHDRLinear64Skylight (BasePassForForwardShadingPixelShader Main)
+there	shader	TBasePassForForwardShadingPSFSimpleDirectionalLightAndSHIndirectPolicyLDRGamma32 (BasePassForForwardShadingPixelShader Main)
+there	shader	TBasePassForForwardShadingPSFSimpleDirectionalLightAndSHIndirectPolicyLDRGamma32Skylight (BasePassForForwardShadingPixelShader Main)
+there	shader	TBasePassForForwardShadingPSTDistanceFieldShadowsAndLightMapPolicyLQHDRLinear32 (BasePassForForwardShadingPixelShader Main)
+there	shader	TBasePassForForwardShadingPSTDistanceFieldShadowsAndLightMapPolicyLQHDRLinear32Skylight (BasePassForForwardShadingPixelShader Main)
+there	shader	TBasePassForForwardShadingPSTDistanceFieldShadowsAndLightMapPolicyLQHDRLinear64 (BasePassForForwardShadingPixelShader Main)
+there	shader	TBasePassForForwardShadingPSTDistanceFieldShadowsAndLightMapPolicyLQHDRLinear64Skylight (BasePassForForwardShadingPixelShader Main)
+there	shader	TBasePassForForwardShadingPSTDistanceFieldShadowsAndLightMapPolicyLQLDRGamma32 (BasePassForForwardShadingPixelShader Main)
+there	shader	TBasePassForForwardShadingPSTDistanceFieldShadowsAndLightMapPolicyLQLDRGamma32Skylight (BasePassForForwardShadingPixelShader Main)
+there	shader	TBasePassForForwardShadingPSTLightMapPolicyLQHDRLinear32 (BasePassForForwardShadingPixelShader Main)
+there	shader	TBasePassForForwardShadingPSTLightMapPolicyLQHDRLinear32Skylight (BasePassForForwardShadingPixelShader Main)
+there	shader	TBasePassForForwardShadingPSTLightMapPolicyLQHDRLinear64 (BasePassForForwardShadingPixelShader Main)
+there	shader	TBasePassForForwardShadingPSTLightMapPolicyLQHDRLinear64Skylight (BasePassForForwardShadingPixelShader Main)
+there	shader	TBasePassForForwardShadingPSTLightMapPolicyLQLDRGamma32 (BasePassForForwardShadingPixelShader Main)
+there	shader	TBasePassForForwardShadingPSTLightMapPolicyLQLDRGamma32Skylight (BasePassForForwardShadingPixelShader Main)
+there	shader	TBasePassForForwardShadingVSFMovableDirectionalLightCSMLightingPolicyHDRLinear64 (BasePassForForwardShadingVertexShader Main)
+there	shader	TBasePassForForwardShadingVSFMovableDirectionalLightCSMLightingPolicyLDRGamma32 (BasePassForForwardShadingVertexShader Main)
+there	shader	TBasePassForForwardShadingVSFMovableDirectionalLightLightingPolicyHDRLinear64 (BasePassForForwardShadingVertexShader Main)
+there	shader	TBasePassForForwardShadingVSFMovableDirectionalLightLightingPolicyLDRGamma32 (BasePassForForwardShadingVertexShader Main)
+there	shader	TBasePassForForwardShadingVSFNoLightMapPolicyHDRLinear64 (BasePassForForwardShadingVertexShader Main)
+there	shader	TBasePassForForwardShadingVSFNoLightMapPolicyLDRGamma32 (BasePassForForwardShadingVertexShader Main)
+there	shader	TBasePassForForwardShadingVSFSimpleDirectionalLightAndSHIndirectPolicyHDRLinear64 (BasePassForForwardShadingVertexShader Main)
+there	shader	TBasePassForForwardShadingVSFSimpleDirectionalLightAndSHIndirectPolicyLDRGamma32 (BasePassForForwardShadingVertexShader Main)
+there	shader	TBasePassForForwardShadingVSTDistanceFieldShadowsAndLightMapPolicyLQHDRLinear64 (BasePassForForwardShadingVertexShader Main)
+there	shader	TBasePassForForwardShadingVSTDistanceFieldShadowsAndLightMapPolicyLQLDRGamma32 (BasePassForForwardShadingVertexShader Main)
+there	shader	TBasePassForForwardShadingVSTLightMapPolicyLQHDRLinear64 (BasePassForForwardShadingVertexShader Main)
+there	shader	TBasePassForForwardShadingVSTLightMapPolicyLQLDRGamma32 (BasePassForForwardShadingVertexShader Main)
+there	shader	TBasePassPSFCachedPointIndirectLightingPolicy (BasePassPixelShader Main)
+there	shader	TBasePassPSFCachedPointIndirectLightingPolicySkylight (BasePassPixelShader Main)
+there	shader	TBasePassPSFCachedVolumeIndirectLightingPolicy (BasePassPixelShader Main)
+there	shader	TBasePassPSFCachedVolumeIndirectLightingPolicySkylight (BasePassPixelShader Main)
 there	shader	TBasePassPSFNoLightMapPolicy (BasePassPixelShader Main)
 there	shader	TBasePassPSFNoLightMapPolicySkylight (BasePassPixelShader Main)
+there	shader	TBasePassPSTDistanceFieldShadowsAndLightMapPolicyHQ (BasePassPixelShader Main)
+there	shader	TBasePassPSTDistanceFieldShadowsAndLightMapPolicyHQSkylight (BasePassPixelShader Main)
+there	shader	TBasePassPSTLightMapPolicyHQ (BasePassPixelShader Main)
+there	shader	TBasePassPSTLightMapPolicyHQSkylight (BasePassPixelShader Main)
+there	shader	TBasePassPSTLightMapPolicyLQ (BasePassPixelShader Main)
+there	shader	TBasePassPSTLightMapPolicyLQSkylight (BasePassPixelShader Main)
+there	shader	TBasePassVSFCachedPointIndirectLightingPolicy (BasePassVertexShader Main)
+there	shader	TBasePassVSFCachedPointIndirectLightingPolicyAtmosphericFog (BasePassVertexShader Main)
+there	shader	TBasePassVSFCachedVolumeIndirectLightingPolicy (BasePassVertexShader Main)
+there	shader	TBasePassVSFCachedVolumeIndirectLightingPolicyAtmosphericFog (BasePassVertexShader Main)
 there	shader	TBasePassVSFNoLightMapPolicy (BasePassVertexShader Main)
-there	shader	TDeferredLightPSfalsefalsefalsefalsefalse (DeferredLightPixelShaders DirectionalPixelMain)
-there	shader	TDeferredLightPSfalsetruefalsefalsefalse (DeferredLightPixelShaders RadialPixelMain)
-there	shader	TDeferredLightVS<false> (DeferredLightVertexShaders DirectionalVertexMain)
-there	shader	TDownsampleLightShaftsPixelShaderLightType_Directionalfalse (LightShaftShader DownsampleLightShaftsPixelMain)
-there	shader	TDynamicSkyLightDiffusePS<false> (SkyLighting SkyLightDiffusePS)
-there	shader	THZBBuildPS<0> (HZBOcclusion HZBBuildPS)
-there	shader	TParticleSimulationPS<false> (ParticleSimulationShader PixelMain)
-there	shader	TReflectionEnvironmentTiledDeferredCS000 (ReflectionEnvironmentComputeShaders ReflectionEnvironmentTiledDeferredMain)
+there	shader	TBasePassVSFNoLightMapPolicyAtmosphericFog (BasePassVertexShader Main)
+there	shader	TBasePassVSTDistanceFieldShadowsAndLightMapPolicyHQ (BasePassVertexShader Main)
+there	shader	TBasePassVSTDistanceFieldShadowsAndLightMapPolicyHQAtmosphericFog (BasePassVertexShader Main)
+there	shader	TBasePassVSTLightMapPolicyHQ (BasePassVertexShader Main)
+there	shader	TBasePassVSTLightMapPolicyHQAtmosphericFog (BasePassVertexShader Main)
+there	shader	TBasePassVSTLightMapPolicyLQ (BasePassVertexShader Main)
+there	shader	TBasePassVSTLightMapPolicyLQAtmosphericFog (BasePassVertexShader Main)
+exact	shader	TCompositeObjectDistanceFieldsCSfalseFlatten_None (GlobalDistanceField CompositeObjectDistanceFieldsCS)
+exact	shader	TCompositeObjectDistanceFieldsCSfalseFlatten_XAxis (GlobalDistanceField CompositeObjectDistanceFieldsCS)
+exact	shader	TCompositeObjectDistanceFieldsCSfalseFlatten_YAxis (GlobalDistanceField CompositeObjectDistanceFieldsCS)
+exact	shader	TCompositeObjectDistanceFieldsCSfalseFlatten_ZAxis (GlobalDistanceField CompositeObjectDistanceFieldsCS)
+exact	shader	TCompositeObjectDistanceFieldsCStrueFlatten_None (GlobalDistanceField CompositeObjectDistanceFieldsCS)
+exact	shader	TCompositeObjectDistanceFieldsCStrueFlatten_XAxis (GlobalDistanceField CompositeObjectDistanceFieldsCS)
+exact	shader	TCompositeObjectDistanceFieldsCStrueFlatten_YAxis (GlobalDistanceField CompositeObjectDistanceFieldsCS)
+exact	shader	TCompositeObjectDistanceFieldsCStrueFlatten_ZAxis (GlobalDistanceField CompositeObjectDistanceFieldsCS)
+exact	shader	TComputeIrradianceCS<VPLMode_PlaceFromLight> (DistanceFieldGlobalIllumination ComputeIrradianceCS)
+exact	shader	TComputeIrradianceCS<VPLMode_PlaceFromSurfels> (DistanceFieldGlobalIllumination ComputeIrradianceCS)
+exact	shader	TConeTraceOcclusionCS<false> (DistanceFieldSurfaceCacheLightingCompute ConeTraceOcclusionCS)
+exact	shader	TConeTraceOcclusionCS<true> (DistanceFieldSurfaceCacheLightingCompute ConeTraceOcclusionCS)
+exact	shader	TCopyIrradianceCacheSamplesCS<false> (DistanceFieldSurfaceCacheLightingCompute CopyIrradianceCacheSamplesCS)
+exact	shader	TCopyIrradianceCacheSamplesCS<true> (DistanceFieldSurfaceCacheLightingCompute CopyIrradianceCacheSamplesCS)
+exact	shader	TCubeFilterPS<0> (ReflectionEnvironmentShaders FilterPS)
+exact	shader	TCubeFilterPS<1> (ReflectionEnvironmentShaders FilterPS)
+exact	shader	TDeferredLightOverlapPS<false> (StationaryLightOverlapShaders OverlapDirectionalPixelMain)
+exact	shader	TDeferredLightOverlapPS<true> (StationaryLightOverlapShaders OverlapRadialPixelMain)
+exact	shader	TDeferredLightPSfalsefalsefalsefalsefalse (DeferredLightPixelShaders DirectionalPixelMain)
+exact	shader	TDeferredLightPSfalsefalsefalsefalsetrue (DeferredLightPixelShaders DirectionalPixelMain)
+exact	shader	TDeferredLightPSfalsetruefalsefalsefalse (DeferredLightPixelShaders RadialPixelMain)
+exact	shader	TDeferredLightPSfalsetruefalsefalsetrue (DeferredLightPixelShaders RadialPixelMain)
+exact	shader	TDeferredLightPSfalsetruefalsetruefalse (DeferredLightPixelShaders RadialPixelMain)
+exact	shader	TDeferredLightPSfalsetruetruefalsefalse (DeferredLightPixelShaders RadialPixelMain)
+exact	shader	TDeferredLightPSfalsetruetruefalsetrue (DeferredLightPixelShaders RadialPixelMain)
+exact	shader	TDeferredLightPSfalsetruetruetruefalse (DeferredLightPixelShaders RadialPixelMain)
+exact	shader	TDeferredLightPStruefalsefalsefalsefalse (DeferredLightPixelShaders DirectionalPixelMain)
+exact	shader	TDeferredLightPStruetruefalsefalsefalse (DeferredLightPixelShaders RadialPixelMain)
+exact	shader	TDeferredLightPStruetruefalsetruefalse (DeferredLightPixelShaders RadialPixelMain)
+exact	shader	TDeferredLightPStruetruetruefalsefalse (DeferredLightPixelShaders RadialPixelMain)
+exact	shader	TDeferredLightPStruetruetruetruefalse (DeferredLightPixelShaders RadialPixelMain)
+exact	shader	TDeferredLightVS<false> (DeferredLightVertexShaders DirectionalVertexMain)
+exact	shader	TDeferredLightVS<true> (DeferredLightVertexShaders RadialVertexMain)
+there	shader	TDepthOnlyVS<false> (DepthOnlyVertexShader Main)
+there	shader	TDepthOnlyVS<true> (PositionOnlyDepthVertexShader Main)
+exact	shader	TDistanceFieldAOCombinePS<false> (DistanceFieldSurfaceCacheLighting AOCombinePS)
+exact	shader	TDistanceFieldAOCombinePS<true> (DistanceFieldSurfaceCacheLighting AOCombinePS)
+exact	shader	TDistanceFieldAOUpsamplePSAOUpsample_OutputAO (DistanceFieldLightingPost AOUpsamplePS)
+exact	shader	TDistanceFieldAOUpsamplePSAOUpsample_OutputBentNormalAndIrradiance (DistanceFieldLightingPost AOUpsamplePS)
+exact	shader	TDistanceFieldAOUpsamplePSAOUpsample_OutputIrradiance (DistanceFieldLightingPost AOUpsamplePS)
+exact	shader	TDistanceFieldShadowingCS<DFS_DirectionalLightScatterTileCulling> (DistanceFieldShadowing DistanceFieldShadowingCS)
+exact	shader	TDistanceFieldShadowingCS<DFS_DirectionalLightTiledCulling> (DistanceFieldShadowing DistanceFieldShadowingCS)
+exact	shader	TDistanceFieldShadowingCS<DFS_PointLightTiledCulling> (DistanceFieldShadowing DistanceFieldShadowingCS)
+exact	shader	TDistanceFieldShadowingUpsamplePSFF (DistanceFieldShadowing DistanceFieldShadowingUpsamplePS)
+exact	shader	TDistanceFieldShadowingUpsamplePSFT (DistanceFieldShadowing DistanceFieldShadowingUpsamplePS)
+exact	shader	TDistanceFieldShadowingUpsamplePSTF (DistanceFieldShadowing DistanceFieldShadowingUpsamplePS)
+exact	shader	TDistanceFieldShadowingUpsamplePSTT (DistanceFieldShadowing DistanceFieldShadowingUpsamplePS)
+exact	shader	TDownsampleLightShaftsPixelShaderLightType_Directionalfalse (LightShaftShader DownsampleLightShaftsPixelMain)
+exact	shader	TDownsampleLightShaftsPixelShaderLightType_Directionaltrue (LightShaftShader DownsampleLightShaftsPixelMain)
+exact	shader	TDownsampleLightShaftsPixelShaderLightType_Pointfalse (LightShaftShader DownsampleLightShaftsPixelMain)
+exact	shader	TDownsampleLightShaftsPixelShaderLightType_Pointtrue (LightShaftShader DownsampleLightShaftsPixelMain)
+exact	shader	TDownsampleLightShaftsPixelShaderLightType_Spotfalse (LightShaftShader DownsampleLightShaftsPixelMain)
+exact	shader	TDownsampleLightShaftsPixelShaderLightType_Spottrue (LightShaftShader DownsampleLightShaftsPixelMain)
+exact	shader	TDynamicSkyLightDiffusePS<false> (SkyLighting SkyLightDiffusePS)
+exact	shader	TDynamicSkyLightDiffusePS<true> (SkyLighting SkyLightDiffusePS)
+exact	shader	TFillGapsPSfalsefalse (DistanceFieldLightingPost FillGapsPS)
+exact	shader	TFillGapsPSfalsetrue (DistanceFieldLightingPost FillGapsPS)
+exact	shader	TFillGapsPStruefalse (DistanceFieldLightingPost FillGapsPS)
+exact	shader	TFillGapsPStruetrue (DistanceFieldLightingPost FillGapsPS)
+exact	shader	TFilterHistoryPS<false> (DistanceFieldLightingPost FilterHistoryPS)
+exact	shader	TFilterHistoryPS<true> (DistanceFieldLightingPost FilterHistoryPS)
+exact	shader	TFilterPS10 (FilterPixelShader Main)
+exact	shader	TFilterPS100 (FilterPixelShader Main)
+exact	shader	TFilterPS101 (FilterPixelShader Main)
+exact	shader	TFilterPS102 (FilterPixelShader Main)
+exact	shader	TFilterPS11 (FilterPixelShader Main)
+exact	shader	TFilterPS110 (FilterPixelShader Main)
+exact	shader	TFilterPS111 (FilterPixelShader Main)
+exact	shader	TFilterPS112 (FilterPixelShader Main)
+exact	shader	TFilterPS12 (FilterPixelShader Main)
+exact	shader	TFilterPS120 (FilterPixelShader Main)
+exact	shader	TFilterPS121 (FilterPixelShader Main)
+exact	shader	TFilterPS122 (FilterPixelShader Main)
+exact	shader	TFilterPS130 (FilterPixelShader Main)
+exact	shader	TFilterPS131 (FilterPixelShader Main)
+exact	shader	TFilterPS132 (FilterPixelShader Main)
+exact	shader	TFilterPS140 (FilterPixelShader Main)
+exact	shader	TFilterPS141 (FilterPixelShader Main)
+exact	shader	TFilterPS142 (FilterPixelShader Main)
+exact	shader	TFilterPS150 (FilterPixelShader Main)
+exact	shader	TFilterPS151 (FilterPixelShader Main)
+exact	shader	TFilterPS152 (FilterPixelShader Main)
+exact	shader	TFilterPS160 (FilterPixelShader Main)
+exact	shader	TFilterPS161 (FilterPixelShader Main)
+exact	shader	TFilterPS162 (FilterPixelShader Main)
+exact	shader	TFilterPS170 (FilterPixelShader Main)
+exact	shader	TFilterPS171 (FilterPixelShader Main)
+exact	shader	TFilterPS172 (FilterPixelShader Main)
+exact	shader	TFilterPS180 (FilterPixelShader Main)
+exact	shader	TFilterPS181 (FilterPixelShader Main)
+exact	shader	TFilterPS182 (FilterPixelShader Main)
+exact	shader	TFilterPS190 (FilterPixelShader Main)
+exact	shader	TFilterPS191 (FilterPixelShader Main)
+exact	shader	TFilterPS192 (FilterPixelShader Main)
+exact	shader	TFilterPS20 (FilterPixelShader Main)
+exact	shader	TFilterPS200 (FilterPixelShader Main)
+exact	shader	TFilterPS201 (FilterPixelShader Main)
+exact	shader	TFilterPS202 (FilterPixelShader Main)
+exact	shader	TFilterPS21 (FilterPixelShader Main)
+exact	shader	TFilterPS210 (FilterPixelShader Main)
+exact	shader	TFilterPS211 (FilterPixelShader Main)
+exact	shader	TFilterPS212 (FilterPixelShader Main)
+exact	shader	TFilterPS22 (FilterPixelShader Main)
+exact	shader	TFilterPS220 (FilterPixelShader Main)
+exact	shader	TFilterPS221 (FilterPixelShader Main)
+exact	shader	TFilterPS222 (FilterPixelShader Main)
+exact	shader	TFilterPS230 (FilterPixelShader Main)
+exact	shader	TFilterPS231 (FilterPixelShader Main)
+exact	shader	TFilterPS232 (FilterPixelShader Main)
+exact	shader	TFilterPS240 (FilterPixelShader Main)
+exact	shader	TFilterPS241 (FilterPixelShader Main)
+exact	shader	TFilterPS242 (FilterPixelShader Main)
+exact	shader	TFilterPS250 (FilterPixelShader Main)
+exact	shader	TFilterPS251 (FilterPixelShader Main)
+exact	shader	TFilterPS252 (FilterPixelShader Main)
+exact	shader	TFilterPS260 (FilterPixelShader Main)
+exact	shader	TFilterPS261 (FilterPixelShader Main)
+exact	shader	TFilterPS262 (FilterPixelShader Main)
+exact	shader	TFilterPS270 (FilterPixelShader Main)
+exact	shader	TFilterPS271 (FilterPixelShader Main)
+exact	shader	TFilterPS272 (FilterPixelShader Main)
+exact	shader	TFilterPS280 (FilterPixelShader Main)
+exact	shader	TFilterPS281 (FilterPixelShader Main)
+exact	shader	TFilterPS282 (FilterPixelShader Main)
+exact	shader	TFilterPS290 (FilterPixelShader Main)
+exact	shader	TFilterPS291 (FilterPixelShader Main)
+exact	shader	TFilterPS292 (FilterPixelShader Main)
+exact	shader	TFilterPS30 (FilterPixelShader Main)
+exact	shader	TFilterPS300 (FilterPixelShader Main)
+exact	shader	TFilterPS301 (FilterPixelShader Main)
+exact	shader	TFilterPS302 (FilterPixelShader Main)
+exact	shader	TFilterPS31 (FilterPixelShader Main)
+exact	shader	TFilterPS310 (FilterPixelShader Main)
+exact	shader	TFilterPS311 (FilterPixelShader Main)
+exact	shader	TFilterPS312 (FilterPixelShader Main)
+exact	shader	TFilterPS32 (FilterPixelShader Main)
+exact	shader	TFilterPS320 (FilterPixelShader Main)
+exact	shader	TFilterPS321 (FilterPixelShader Main)
+exact	shader	TFilterPS322 (FilterPixelShader Main)
+exact	shader	TFilterPS40 (FilterPixelShader Main)
+exact	shader	TFilterPS41 (FilterPixelShader Main)
+exact	shader	TFilterPS42 (FilterPixelShader Main)
+exact	shader	TFilterPS50 (FilterPixelShader Main)
+exact	shader	TFilterPS51 (FilterPixelShader Main)
+exact	shader	TFilterPS52 (FilterPixelShader Main)
+exact	shader	TFilterPS60 (FilterPixelShader Main)
+exact	shader	TFilterPS61 (FilterPixelShader Main)
+exact	shader	TFilterPS62 (FilterPixelShader Main)
+exact	shader	TFilterPS70 (FilterPixelShader Main)
+exact	shader	TFilterPS71 (FilterPixelShader Main)
+exact	shader	TFilterPS72 (FilterPixelShader Main)
+exact	shader	TFilterPS80 (FilterPixelShader Main)
+exact	shader	TFilterPS81 (FilterPixelShader Main)
+exact	shader	TFilterPS82 (FilterPixelShader Main)
+exact	shader	TFilterPS90 (FilterPixelShader Main)
+exact	shader	TFilterPS91 (FilterPixelShader Main)
+exact	shader	TFilterPS92 (FilterPixelShader Main)
+exact	shader	TFilterVS<10> (FilterVertexShader Main)
+exact	shader	TFilterVS<11> (FilterVertexShader Main)
+exact	shader	TFilterVS<12> (FilterVertexShader Main)
+exact	shader	TFilterVS<13> (FilterVertexShader Main)
+exact	shader	TFilterVS<14> (FilterVertexShader Main)
+exact	shader	TFilterVS<15> (FilterVertexShader Main)
+exact	shader	TFilterVS<16> (FilterVertexShader Main)
+exact	shader	TFilterVS<17> (FilterVertexShader Main)
+exact	shader	TFilterVS<18> (FilterVertexShader Main)
+exact	shader	TFilterVS<19> (FilterVertexShader Main)
+exact	shader	TFilterVS<1> (FilterVertexShader Main)
+exact	shader	TFilterVS<20> (FilterVertexShader Main)
+exact	shader	TFilterVS<21> (FilterVertexShader Main)
+exact	shader	TFilterVS<22> (FilterVertexShader Main)
+exact	shader	TFilterVS<23> (FilterVertexShader Main)
+exact	shader	TFilterVS<24> (FilterVertexShader Main)
+exact	shader	TFilterVS<25> (FilterVertexShader Main)
+exact	shader	TFilterVS<26> (FilterVertexShader Main)
+exact	shader	TFilterVS<27> (FilterVertexShader Main)
+exact	shader	TFilterVS<28> (FilterVertexShader Main)
+exact	shader	TFilterVS<29> (FilterVertexShader Main)
+exact	shader	TFilterVS<2> (FilterVertexShader Main)
+exact	shader	TFilterVS<30> (FilterVertexShader Main)
+exact	shader	TFilterVS<31> (FilterVertexShader Main)
+exact	shader	TFilterVS<32> (FilterVertexShader Main)
+exact	shader	TFilterVS<3> (FilterVertexShader Main)
+exact	shader	TFilterVS<4> (FilterVertexShader Main)
+exact	shader	TFilterVS<5> (FilterVertexShader Main)
+exact	shader	TFilterVS<6> (FilterVertexShader Main)
+exact	shader	TFilterVS<7> (FilterVertexShader Main)
+exact	shader	TFilterVS<8> (FilterVertexShader Main)
+exact	shader	TFilterVS<9> (FilterVertexShader Main)
+there	shader	TGenerateClutterCS<false PP_COMMA() false> (GroundClutterComputeShaders GenerateClutterPositionsCS)
+there	shader	TGenerateClutterCS<false PP_COMMA() true> (GroundClutterComputeShaders GenerateClutterPositionsCS)
+there	shader	TGenerateClutterCS<true PP_COMMA() false> (GroundClutterComputeShaders GenerateClutterPositionsCS)
+there	shader	TGenerateClutterCS<true PP_COMMA() true> (GroundClutterComputeShaders GenerateClutterPositionsCS)
+exact	shader	THZBBuildPS<0> (HZBOcclusion HZBBuildPS)
+exact	shader	THZBBuildPS<1> (HZBOcclusion HZBBuildPS)
+exact	shader	TIrradianceCacheSplatPSfalsefalse (DistanceFieldSurfaceCacheLighting IrradianceCacheSplatPS)
+exact	shader	TIrradianceCacheSplatPSfalsetrue (DistanceFieldSurfaceCacheLighting IrradianceCacheSplatPS)
+exact	shader	TIrradianceCacheSplatPStruefalse (DistanceFieldSurfaceCacheLighting IrradianceCacheSplatPS)
+exact	shader	TIrradianceCacheSplatPStruetrue (DistanceFieldSurfaceCacheLighting IrradianceCacheSplatPS)
+exact	shader	TIrradianceCacheSplatVSfalsefalse (DistanceFieldSurfaceCacheLighting IrradianceCacheSplatVS)
+exact	shader	TIrradianceCacheSplatVSfalsetrue (DistanceFieldSurfaceCacheLighting IrradianceCacheSplatVS)
+exact	shader	TIrradianceCacheSplatVStruefalse (DistanceFieldSurfaceCacheLighting IrradianceCacheSplatVS)
+exact	shader	TIrradianceCacheSplatVStruetrue (DistanceFieldSurfaceCacheLighting IrradianceCacheSplatVS)
+exact	shader	TOneColorPixelShaderMRT<1> (OneColorShader MainPixelShaderMRT)
+exact	shader	TOneColorPixelShaderMRT<2> (OneColorShader MainPixelShaderMRT)
+exact	shader	TOneColorPixelShaderMRT<4> (OneColorShader MainPixelShaderMRT)
+exact	shader	TOneColorPixelShaderMRT<5> (OneColorShader MainPixelShaderMRT)
+exact	shader	TOneColorPixelShaderMRT<6> (OneColorShader MainPixelShaderMRT)
+exact	shader	TOneColorVS<true> (OneColorShader MainVertexShader)
+exact	shader	TParticleSimulationPS<false> (ParticleSimulationShader PixelMain)
+exact	shader	TParticleSimulationPS<true> (ParticleSimulationShader PixelMain)
+exact	shader	TPostProcessSubsurfacePS00 (PostProcessSubsurface MainPS)
+exact	shader	TPostProcessSubsurfacePS01 (PostProcessSubsurface MainPS)
+exact	shader	TPostProcessSubsurfacePS02 (PostProcessSubsurface MainPS)
+exact	shader	TPostProcessSubsurfacePS10 (PostProcessSubsurface MainPS)
+exact	shader	TPostProcessSubsurfacePS11 (PostProcessSubsurface MainPS)
+exact	shader	TPostProcessSubsurfacePS12 (PostProcessSubsurface MainPS)
+exact	shader	TPostProcessSubsurfacePS20 (PostProcessSubsurface MainPS)
+exact	shader	TPostProcessSubsurfacePS21 (PostProcessSubsurface MainPS)
+exact	shader	TPostProcessSubsurfacePS22 (PostProcessSubsurface MainPS)
+exact	shader	TReflectionEnvironmentTiledDeferredCS000 (ReflectionEnvironmentComputeShaders ReflectionEnvironmentTiledDeferredMain)
+exact	shader	TReflectionEnvironmentTiledDeferredCS001 (ReflectionEnvironmentComputeShaders ReflectionEnvironmentTiledDeferredMain)
+exact	shader	TReflectionEnvironmentTiledDeferredCS010 (ReflectionEnvironmentComputeShaders ReflectionEnvironmentTiledDeferredMain)
+exact	shader	TReflectionEnvironmentTiledDeferredCS011 (ReflectionEnvironmentComputeShaders ReflectionEnvironmentTiledDeferredMain)
+exact	shader	TReflectionEnvironmentTiledDeferredCS100 (ReflectionEnvironmentComputeShaders ReflectionEnvironmentTiledDeferredMain)
+exact	shader	TReflectionEnvironmentTiledDeferredCS101 (ReflectionEnvironmentComputeShaders ReflectionEnvironmentTiledDeferredMain)
+exact	shader	TReflectionEnvironmentTiledDeferredCS110 (ReflectionEnvironmentComputeShaders ReflectionEnvironmentTiledDeferredMain)
+exact	shader	TReflectionEnvironmentTiledDeferredCS111 (ReflectionEnvironmentComputeShaders ReflectionEnvironmentTiledDeferredMain)
+exact	shader	TRemoveObjectsFromBufferCS<false> (DistanceFieldSurfaceCacheLightingCompute RemoveObjectsFromBufferCS)
+exact	shader	TRemoveObjectsFromBufferCS<true> (DistanceFieldSurfaceCacheLightingCompute RemoveObjectsFromBufferCS)
+exact	shader	TSetupFinalGatherIndirectArgumentsCS<false> (DistanceFieldSurfaceCacheLightingCompute SetupFinalGatherIndirectArgumentsCS)
+exact	shader	TSetupFinalGatherIndirectArgumentsCS<true> (DistanceFieldSurfaceCacheLightingCompute SetupFinalGatherIndirectArgumentsCS)
+there	shader	TShadowDepthPSPixelShadowDepth_NonPerspectiveCorrectfalse (ShadowDepthPixelShader Main)
+there	shader	TShadowDepthPSPixelShadowDepth_NonPerspectiveCorrecttrue (ShadowDepthPixelShader Main)
+there	shader	TShadowDepthPSPixelShadowDepth_OnePassPointLightfalse (ShadowDepthPixelShader Main)
+there	shader	TShadowDepthVSForGSVertexShadowDepth_OnePassPointLightPositionOnly (ShadowDepthVertexShader PositionOnlyMainForGS)
+there	shader	TShadowDepthVSForGSVertexShadowDepth_OnePassPointLightfalse (ShadowDepthVertexShader MainForGS)
+there	shader	TShadowDepthVSVertexShadowDepth_OutputDepthPositionOnly (ShadowDepthVertexShader PositionOnlyMain)
+there	shader	TShadowDepthVSVertexShadowDepth_OutputDepthfalse (ShadowDepthVertexShader Main)
 there	shader	TShadowDepthVSVertexShadowDepth_OutputDepthtrue (ShadowDepthVertexShader Main)
-there	shader	TSlateElementPSBorderfalsetruefalsefalse (SlateElementPixelShader Main)
-there	shader	TSlateElementPSDefaultfalsetruefalsefalse (SlateElementPixelShader Main)
-there	shader	TSlateElementPSDistanceFieldFontfalsetruetruefalse (SlateElementPixelShader Main)
-there	shader	TSlateElementPSFontfalsetruefalsefalse (SlateElementPixelShader Main)
+exact	shader	TShadowProjectionFromTranslucencyPS<1> (ShadowProjectionPixelShader Main)
+exact	shader	TShadowProjectionFromTranslucencyPS<2> (ShadowProjectionPixelShader Main)
+exact	shader	TShadowProjectionFromTranslucencyPS<3> (ShadowProjectionPixelShader Main)
+exact	shader	TShadowProjectionFromTranslucencyPS<4> (ShadowProjectionPixelShader Main)
+exact	shader	TShadowProjectionFromTranslucencyPS<5> (ShadowProjectionPixelShader Main)
+exact	shader	TShadowRayTracedCS<0> (HeightfieldLighting DistanceFieldHeightShadowingCS)
+exact	shader	TShadowRayTracedCS<1> (HeightfieldLighting DistanceFieldHeightShadowingCS)
+exact	shader	TShadowRayTracedCS<2> (HeightfieldLighting DistanceFieldHeightShadowingCS)
+exact	shader	TSlateElementPSBorderfalsefalsefalsefalse (SlateElementPixelShader Main)
+exact	shader	TSlateElementPSBorderfalsetruefalsefalse (SlateElementPixelShader Main)
+exact	shader	TSlateElementPSBordertruefalsefalsefalse (SlateElementPixelShader Main)
+exact	shader	TSlateElementPSBordertruetruefalsefalse (SlateElementPixelShader Main)
+exact	shader	TSlateElementPSDefaultfalsefalsefalsefalse (SlateElementPixelShader Main)
+exact	shader	TSlateElementPSDefaultfalsetruefalsefalse (SlateElementPixelShader Main)
+exact	shader	TSlateElementPSDefaulttruefalsefalsefalse (SlateElementPixelShader Main)
+exact	shader	TSlateElementPSDefaulttruetruefalsefalse (SlateElementPixelShader Main)
+exact	shader	TSlateElementPSDistanceFieldFontfalsetruefalsefalse (SlateElementPixelShader Main)
+exact	shader	TSlateElementPSDistanceFieldFontfalsetruefalsetrue (SlateElementPixelShader Main)
+exact	shader	TSlateElementPSDistanceFieldFontfalsetruetruefalse (SlateElementPixelShader Main)
+exact	shader	TSlateElementPSDistanceFieldFontfalsetruetruetrue (SlateElementPixelShader Main)
+exact	shader	TSlateElementPSDistanceFieldFonttruetruefalsefalse (SlateElementPixelShader Main)
+exact	shader	TSlateElementPSDistanceFieldFonttruetruefalsetrue (SlateElementPixelShader Main)
+exact	shader	TSlateElementPSDistanceFieldFonttruetruetruefalse (SlateElementPixelShader Main)
+exact	shader	TSlateElementPSDistanceFieldFonttruetruetruetrue (SlateElementPixelShader Main)
+exact	shader	TSlateElementPSFontfalsetruefalsefalse (SlateElementPixelShader Main)
+exact	shader	TSlateElementPSFontfalsetruetruefalse (SlateElementPixelShader Main)
+exact	shader	TSlateElementPSFonttruetruefalsefalse (SlateElementPixelShader Main)
+exact	shader	TSlateElementPSFonttruetruetruefalse (SlateElementPixelShader Main)
+exact	shader	TSlateElementPSLineSegmentfalsetruefalsefalse (SlateElementPixelShader Main)
+exact	shader	TSlateElementPSLineSegmenttruetruefalsefalse (SlateElementPixelShader Main)
+there	shader	TSlateMaterialShaderPSBorderfalse (SlateElementPixelShader Main)
+there	shader	TSlateMaterialShaderPSBordertrue (SlateElementPixelShader Main)
 there	shader	TSlateMaterialShaderPSDefaultfalse (SlateElementPixelShader Main)
-exact	shared	AActor::ActorHasTag
+there	shader	TSlateMaterialShaderPSDefaulttrue (SlateElementPixelShader Main)
+exact	shader	TStandardDeferredReflectionPS<false> (ReflectionEnvironmentShaders StandardDeferredReflectionPS)
+exact	shader	TStandardDeferredReflectionPS<true> (ReflectionEnvironmentShaders StandardDeferredReflectionPS)
+there	shader	TTranslucentLightingInjectPSLightType_Directionalfalsefalsefalse (TranslucentLightInjectionShaders InjectMainPS)
+there	shader	TTranslucentLightingInjectPSLightType_Directionalfalsetruefalse (TranslucentLightInjectionShaders InjectMainPS)
+there	shader	TTranslucentLightingInjectPSLightType_Directionaltruefalsefalse (TranslucentLightInjectionShaders InjectMainPS)
+there	shader	TTranslucentLightingInjectPSLightType_Directionaltruetruefalse (TranslucentLightInjectionShaders InjectMainPS)
+there	shader	TTranslucentLightingInjectPSLightType_Pointfalsefalsefalse (TranslucentLightInjectionShaders InjectMainPS)
+there	shader	TTranslucentLightingInjectPSLightType_Pointfalsefalsetrue (TranslucentLightInjectionShaders InjectMainPS)
+there	shader	TTranslucentLightingInjectPSLightType_Pointfalsetruefalse (TranslucentLightInjectionShaders InjectMainPS)
+there	shader	TTranslucentLightingInjectPSLightType_Pointfalsetruetrue (TranslucentLightInjectionShaders InjectMainPS)
+exact	shader	TUpdateHistoryPS<false> (DistanceFieldLightingPost UpdateHistoryPS)
+exact	shader	TUpdateHistoryPS<true> (DistanceFieldLightingPost UpdateHistoryPS)
+exact	shader	VariablePostProcessBokehDOFSetupPS (PostProcessBokehDOF MainSetupPS)
 there	shared	AActor::ExecuteConstruction
+exact	shared	AActor::GetActorForwardVector
+exact	shared	AActor::GetActorRightVector
+exact	shared	AActor::GetActorUpVector
+exact	shared	AActor::GetTransform
 exact	shared	AActor::SetActorRelativeScale3D
 exact	shared	AActor::SetActorScale3D
 exact	shared	AActor::SetOwner
 exact	shared	ABasePlayerController::Say
 exact	shared	ADroppedItemMission::GetOwnerMission
 there	shared	ALandscapeProxy::LandscapeActorToWorld
+exact	shared	AMissionType::RemovePlayerFromMission
 exact	shared	AMissionType::UpdateRequirements
 exact	shared	APawn::GetControlRotation
 exact	shared	APlayerController::GetHUD
@@ -1775,10 +2900,12 @@ exact	shared	APrimalCharacter::HasBuffWithCustomTag
 exact	shared	APrimalCharacter::IsInStatusState
 exact	shared	APrimalCharacter::IsWildSlow
 exact	shared	APrimalDinoAIController::GetTarget
+exact	shared	APrimalDinoCharacter::CarryCharacter
 exact	shared	APrimalDinoCharacter::ClearPassengers
 exact	shared	APrimalDinoCharacter::EndCharging
 exact	shared	APrimalDinoCharacter::GetColorForColorizationRegion
 exact	shared	APrimalDinoCharacter::GetDinoColor
+exact	shared	APrimalDinoCharacter::GetFoodItemEffectivenessMultipliersIndex
 exact	shared	APrimalDinoCharacter::GetNumPassengerSeats
 exact	shared	APrimalDinoCharacter::GetSeatIndexForPassenger
 exact	shared	APrimalDinoCharacter::RemovePassenger
@@ -1787,6 +2914,7 @@ exact	shared	APrimalStructureWaterPipe::RefreshHasSourceMaterials
 exact	shared	AShooterCharacter::IsTargeting
 exact	shared	AShooterCharacter::IsUsingShield
 exact	shared	AShooterGameState::GetNetworkTimeDelta
+exact	shared	AShooterGameState::IsTeamIDInvincible
 exact	shared	AShooterPlayerCameraManager::GetColorCodedStencil
 exact	shared	AShooterPlayerController::GetControllerPlayer
 exact	shared	AShooterPlayerController::GetShooterHUD
@@ -1796,6 +2924,7 @@ there	shared	AShooterPlayerController::ServerDropFromRemoteInventory
 there	shared	AShooterPlayerController::ServerMultiUse
 there	shared	AShooterPlayerController::ServerRequestActorItems
 there	shared	AShooterPlayerController::ServerTransferToRemoteInventory
+exact	shared	AShooterPlayerController::SetMissionWaypointVisible
 exact	shared	AShooterPlayerController::StartSurfaceCameraForPassenger
 exact	shared	AShooterPlayerState::HasEngram
 there	shared	AShooterPlayerState::ServerRequestCreateNewTribe
@@ -1807,8 +2936,6 @@ exact	shared	FArrangedChildren::AddWidget
 exact	shared	FAudioEffectsManager::SetReverbSettings
 exact	shared	FBatchedElements::AddTriangleExtensive
 exact	shared	FBitReader::SerializeBits
-exact	shared	FBitReader::SerializeInt
-exact	shared	FBitWriter::SerializeBits
 exact	shared	FBitWriter::SerializeInt
 there	shared	FBoxSphereBounds::TransformBy
 exact	shared	FCharacterList::CacheCharacter
@@ -1818,10 +2945,8 @@ there	shared	FConvexVolume::Init
 exact	shared	FConvexVolume::IntersectBox
 exact	shared	FConvexVolume::IntersectSphere
 exact	shared	FFreeTypeInterface::GetRenderData
-exact	shared	FGenericPlatformString::Convert<char,wchar_t>
-exact	shared	FGeometry::GetAccumulatedRenderTransform
-exact	shared	FGeometry::GetClippingRect
-exact	shared	FGeometry::ToPaintGeometry
+there	shared	FGeometry::GetClippingRect
+there	shared	FGeometry::ToPaintGeometry
 exact	shared	FInterpCurve<FVector>::Eval
 exact	shared	FInterpCurve<FVector>::GetPointIndexForInputValue
 exact	shared	FInterpCurve<float>::Eval
@@ -1829,16 +2954,13 @@ exact	shared	FInterpCurve<float>::GetPointIndexForInputValue
 exact	shared	FLinearColor::ToFColor
 there	shared	FMath::FInterpConstantTo
 there	shared	FMath::FInterpTo
-exact	shared	FMatrix2x2::GetScale
 there	shared	FMatrix::GetScaleVector
 there	shared	FMatrix::GetUnitAxis
 exact	shared	FMatrix::Inverse
 there	shared	FMatrix::InverseFast
 there	shared	FMatrix::RemoveScaling
-exact	shared	FName::Init
-exact	shared	FName::SplitNameWithCheck
 there	shared	FName::StaticInit
-exact	shared	FQuat::FindBetween
+there	shared	FQuat::FindBetween
 exact	shared	FQuat::Rotator
 there	shared	FRandomStream::GetFraction
 exact	shared	FRawDistribution::GetValue1None
@@ -1858,20 +2980,13 @@ there	shared	FShader::SerializeBase
 there	shared	FSlateColor::UseForeground
 exact	shared	FSlateFontCache::GetMaxCharacterHeight
 exact	shared	FSlateFontMeasure::GetMaxCharacterHeight
-exact	shared	FSlateRect::GetSize
 exact	shared	FSlotBase::AttachWidget
-exact	shared	FString::IsNumeric
+exact	shared	FString::Trim
 there	shared	FText::AsNumber
 there	shared	FText::FromString
-exact	shared	FText::ToString
 exact	shared	FTextEditHelper::GetFontHeight
-exact	shared	FTransform2D::Concatenate
-there	shared	FTransform::GetRelativeTransform
+exact	shared	FTransform::GetRelativeTransform
 exact	shared	FUObjectArray::AllocateSerialNumber
-exact	shared	FUniqueNetIdRepl::SetUniqueNetId
-exact	shared	FVector::FindBestAxisVectors
-exact	shared	FWeakObjectPtr::Get
-exact	shared	FWeakObjectPtr::IsValid
 there	shared	FWordWrapper::ProcessLine
 there	shared	SBorder::Construct
 exact	shared	SBorder::FArguments::BorderImage<SMultiLineEditableTextBox>
@@ -1884,12 +2999,10 @@ exact	shared	SEditableText::SetText
 there	shared	SEditableTextBox::Construct
 exact	shared	SEditableTextBox::GetBorderImage
 exact	shared	SEditableTextBox::SetStyle
-exact	shared	SGridPanel::FSlot::ColumnSpan
 exact	shared	SGridPanel::InsertSlot
-exact	shared	SMultiLineEditableText::FArguments::VScrollBar
 exact	shared	SMultiLineEditableText::SetEditableText
 exact	shared	SMultiLineEditableTextBox::GetBorderImage
-exact	shared	SProgressBar::SetFillColorAndOpacity
+there	shared	SProgressBar::SetFillColorAndOpacity
 there	shared	SScrollBar::Construct
 exact	shared	SScrollBar::ShouldBeVisible
 exact	shared	SScrollBarTrack::SetSizes
@@ -1900,7 +3013,6 @@ exact	shared	SWidget::CacheDesiredSize
 exact	shared	SWidget::Construct
 exact	shared	SWidget::SlatePrepass
 there	shared	TShaderMap<FGlobalShaderType>::SerializeInline
-exact	shared	UActorComponent::ComponentHasTag
 exact	shared	UActorComponent::IsActive
 there	shared	UAnimSequenceBase::GetAnimNotifies
 there	shared	UAnimSequenceBase::GetAnimNotifiesFromDeltaPositions
@@ -1919,7 +3031,7 @@ exact	shared	UCanvasPanelSlot::SetAnchors
 exact	shared	UCanvasPanelSlot::SetPosition
 exact	shared	UCanvasPanelSlot::SetSize
 there	shared	UCanvasPanelSlot::SetZOrder
-exact	shared	UClass::GetDefaultObject
+there	shared	UClass::GetDefaultObject
 there	shared	UClass::Link
 exact	shared	UCustomButtonWidget::GetToggledState
 exact	shared	UCustomButtonWidget::SetToggledState
@@ -1933,7 +3045,6 @@ exact	shared	UGameplayStatics::SpawnDecalAttached
 exact	shared	UGameplayStatics::SpawnEmitterAttached
 exact	shared	UImage::SetBrushFromMaterial
 exact	shared	UImage::SetColorAndOpacity
-exact	shared	UObject::ConditionalPostLoad
 there	shared	UObject::GetArchetypeFromRequiredInfo
 there	shared	UObject::SerializeScriptProperties
 exact	shared	UPanelWidget::ClearChildren
@@ -1950,7 +3061,6 @@ there	shared	USoundBase::IsAudibleSimple
 there	shared	USoundBase::PostInitProperties
 exact	shared	USphereComponent::SetSphereRadius
 there	shared	UStruct::FindPropertyByName
-exact	shared	UStruct::IsChildOf
 exact	shared	UStructProperty::Identical
 exact	shared	UStructProperty::NetSerializeItem
 exact	shared	UVerticalBoxSlot::BuildSlot
@@ -1968,6 +3078,8 @@ exact	sky	ADayCycleManager::IsDaytime
 there	sky	ADayCycleManager::Tick
 there	sky	FExpressionInput::Compile
 there	sky	FTrueSkyPlugin::RenderFrame
+exact	sky	TShaderMap<FGlobalShaderType>::GetShader<FAtmosphereDayCycleBlendPS>
+exact	sky	TShaderMap<FGlobalShaderType>::GetShader<FScreenVS>
 there	sound	FActiveSound::GetFloatParameter
 there	sound	FActiveSound::HandleInteriorVolumes
 there	sound	FActiveSound::SetBoolParameter
@@ -2733,13 +3845,11 @@ exact	value it takes in	UTimelineComponent::TheTimeline
 exact	value it takes in	UWheeledVehicleMovementComponent::ReplicatedState
 exact	widget	FCanvasSimpleBorderItem::Draw
 there	widget	FCoreStyle::Create
-exact	widget	FDefaultLayoutBlock::SetLocationOffset
 there	widget	FGeometry::GetClippingRectWithRenderTransform
 there	widget	FGeometry::MakeChild
 there	widget	FHittestGrid::GetBubblePath
 exact	widget	FSlateBrush::GetTint
 exact	widget	FSlateColor::GetColor
-exact	widget	FSlateColor::GetSpecifiedColor
 exact	widget	FSlateDrawElement::Init
 exact	widget	FSlateDrawElement::MakeBox
 exact	widget	FSlateDrawElement::MakeCustom
@@ -2756,8 +3866,8 @@ exact	widget	FSlateFontMeasure::MeasureStringInternal
 there	widget	FSlateRHIRenderer::DrawWindow_RenderThread
 there	widget	FSlateRHIRenderingPolicy::DrawElements
 there	widget	FSlateRHIRenderingPolicy::GetTexturePixelShader
-exact	widget	FSlateRect::InsetBy
-exact	widget	FSlateRect::IntersectionWith
+there	widget	FSlateRect::InsetBy
+there	widget	FSlateRect::IntersectionWith
 exact	widget	FSlateTextLayout::OnPaint
 exact	widget	FSlateTextLayout::OnPaintHighlights
 there	widget	FSlateTextRun::GetBaseLine
@@ -2769,22 +3879,17 @@ exact	widget	FTextBlockLayout::ComputeDesiredSize
 exact	widget	FTextBlockLayout::OnPaint
 exact	widget	FTextBlockLayout::UpdateTextLayout
 exact	widget	FTextLayout::AddLine
-exact	widget	FTextLayout::ClearView
 there	widget	FTextLayout::CreateBreakCandidate
 there	widget	FTextLayout::CreateLineViewBlocks
 there	widget	FTextLayout::CreateLineWrappingCache
-exact	widget	FTextLayout::FRunModel::BinarySearchForEndIndex
 exact	widget	FTextLayout::FlowLayout
 exact	widget	FTextLayout::FlowLineLayout
-exact	widget	FTextLayout::JustifyLayout
-exact	widget	FTextLayout::SetVisibleRegion
-exact	widget	FTextLayout::UpdateIfNeeded
-exact	widget	FWidgetStyle::SetForegroundColor
+there	widget	FTextLayout::JustifyLayout
 there	widget	FWindowsApplication::ProcessMessage
 exact	widget	SBorder::FArguments::BorderImage<SCustomButtonWidget>
 exact	widget	SBorder::OnPaint
 exact	widget	SBox::ComputeDesiredSize
-exact	widget	SBox::OnArrangeChildren
+there	widget	SBox::OnArrangeChildren
 exact	widget	SBox::OnPaint
 exact	widget	SBoxPanel::ComputeDesiredSize
 exact	widget	SBoxPanel::OnArrangeChildren
@@ -2792,17 +3897,14 @@ there	widget	SButton::ComputeDesiredSize
 exact	widget	SCompoundWidget::ComputeDesiredSize
 exact	widget	SCompoundWidget::OnPaint
 there	widget	SConstraintCanvas::ComputeDesiredSize
-exact	widget	SConstraintCanvas::OnArrangeChildren
+there	widget	SConstraintCanvas::OnArrangeChildren
 exact	widget	SConstraintCanvas::OnPaint
 exact	widget	SCustomButtonWidget::Construct
-exact	widget	SCustomButtonWidget::GetBorder
-exact	widget	SCustomButtonWidget::GetCombinedPadding
+there	widget	SCustomButtonWidget::GetBorder
 exact	widget	SCustomButtonWidget::OnPaint
 exact	widget	SCustomCanvasWidget::OnPaint
 exact	widget	SEditableText::OnPaint
-exact	widget	SEditableText::SetColorAndOpacity
 there	widget	SGridPanel::ComputeDesiredSize
-exact	widget	SGridPanel::ComputePartialSums
 there	widget	SGridPanel::OnArrangeChildren
 exact	widget	SGridPanel::OnPaint
 exact	widget	SGridPanel::SetColumnFill
@@ -2813,8 +3915,8 @@ exact	widget	SMenuAnchor::OnPaint
 exact	widget	SMultiLineEditableText::OnPaint
 exact	widget	SObjectWidget::Construct
 exact	widget	SObjectWidget::OnPaint
-exact	widget	SOverlay::ComputeDesiredSize
-exact	widget	SOverlay::OnArrangeChildren
+there	widget	SOverlay::ComputeDesiredSize
+there	widget	SOverlay::OnArrangeChildren
 exact	widget	SOverlay::OnPaint
 exact	widget	SPanel::OnPaint
 exact	widget	SPanel::PaintArrangedChildren
@@ -2828,10 +3930,8 @@ there	widget	SScrollPanel::CalculateItemPosition
 there	widget	SScrollPanel::CalculateWrappingAlignment
 there	widget	SScrollPanel::ComputeDesiredSize
 there	widget	SScrollPanel::OnArrangeChildren
-exact	widget	SScrollPanel::PaintPreview
 there	widget	SSlider::ComputeDesiredSize
 there	widget	SSlider::OnPaint
-exact	widget	SSpacer::ComputeDesiredSize
 there	widget	STextBlock::ComputeDesiredSize
 there	widget	STextBlock::GetComputedTextStyle
 exact	widget	STextBlock::OnPaint
@@ -2840,16 +3940,37 @@ there	widget	SUniformGridPanel::OnArrangeChildren
 exact	widget	SWidget::ArrangeChildren
 there	widget	SWidget::Paint
 there	widget	SWidget::SetRenderTransform
-exact	widget	SWidget::ShouldBeEnabled
-exact	widget	SWidgetSwitcher::ComputeDesiredSize
+there	widget	SWidget::ShouldBeEnabled
 exact	widget	SWidgetSwitcher::FOneDynamicChild::Num
-exact	widget	SWidgetSwitcher::OnArrangeChildren
-exact	widget	UBorder::ConvertImage
+there	widget	SWidgetSwitcher::OnArrangeChildren
+exact	widget	TShaderMap<FGlobalShaderType>::GetShader<FScreenPS>
+exact	widget	TShaderMap<FGlobalShaderType>::GetShader<FSlateElementVS>
+exact	widget	TShaderMap<FGlobalShaderType>::GetShader<TSlateElementPS<0,0,0,0,0>_>
+exact	widget	TShaderMap<FGlobalShaderType>::GetShader<TSlateElementPS<0,0,1,0,0>_>
+exact	widget	TShaderMap<FGlobalShaderType>::GetShader<TSlateElementPS<0,1,0,0,0>_>
+exact	widget	TShaderMap<FGlobalShaderType>::GetShader<TSlateElementPS<0,1,1,0,0>_>
+exact	widget	TShaderMap<FGlobalShaderType>::GetShader<TSlateElementPS<1,0,0,0,0>_>
+exact	widget	TShaderMap<FGlobalShaderType>::GetShader<TSlateElementPS<1,0,1,0,0>_>
+exact	widget	TShaderMap<FGlobalShaderType>::GetShader<TSlateElementPS<1,1,0,0,0>_>
+exact	widget	TShaderMap<FGlobalShaderType>::GetShader<TSlateElementPS<1,1,1,0,0>_>
+exact	widget	TShaderMap<FGlobalShaderType>::GetShader<TSlateElementPS<2,0,1,0,0>_>
+exact	widget	TShaderMap<FGlobalShaderType>::GetShader<TSlateElementPS<2,0,1,1,0>_>
+exact	widget	TShaderMap<FGlobalShaderType>::GetShader<TSlateElementPS<2,1,1,0,0>_>
+exact	widget	TShaderMap<FGlobalShaderType>::GetShader<TSlateElementPS<2,1,1,1,0>_>
+exact	widget	TShaderMap<FGlobalShaderType>::GetShader<TSlateElementPS<3,0,1,0,0>_>
+exact	widget	TShaderMap<FGlobalShaderType>::GetShader<TSlateElementPS<3,1,1,0,0>_>
+exact	widget	TShaderMap<FGlobalShaderType>::GetShader<TSlateElementPS<4,0,1,0,0>_>
+exact	widget	TShaderMap<FGlobalShaderType>::GetShader<TSlateElementPS<4,0,1,0,1>_>
+exact	widget	TShaderMap<FGlobalShaderType>::GetShader<TSlateElementPS<4,0,1,1,0>_>
+exact	widget	TShaderMap<FGlobalShaderType>::GetShader<TSlateElementPS<4,0,1,1,1>_>
+exact	widget	TShaderMap<FGlobalShaderType>::GetShader<TSlateElementPS<4,1,1,0,0>_>
+exact	widget	TShaderMap<FGlobalShaderType>::GetShader<TSlateElementPS<4,1,1,0,1>_>
+exact	widget	TShaderMap<FGlobalShaderType>::GetShader<TSlateElementPS<4,1,1,1,0>_>
+exact	widget	TShaderMap<FGlobalShaderType>::GetShader<TSlateElementPS<4,1,1,1,1>_>
 exact	widget	UBorder::SynchronizeProperties
 exact	widget	UBorderSlot::SetPadding
 exact	widget	UButtonSlot::SetPadding
 exact	widget	UCanvasPanel::SynchronizeProperties
-exact	widget	UCanvasPanelSlot::SynchronizeProperties
 there	widget	UComboBoxString::RebuildWidget
 there	widget	UCustomButtonWidget::SynchronizeProperties
 exact	widget	UCustomCanvasWidget::DrawBoxTile
@@ -2868,7 +3989,6 @@ exact	widget	UGridPanel::SynchronizeProperties
 exact	widget	UGridSlot::BuildSlot
 there	widget	UGridSlot::SynchronizeProperties
 exact	widget	UHorizontalBoxSlot::BuildSlot
-exact	widget	UImage::ConvertImage
 exact	widget	UImage::SynchronizeProperties
 exact	widget	UOverlaySlot::BuildSlot
 exact	widget	UPanelWidget::GetChildrenCount
@@ -2940,10 +4060,10 @@ there	widget	UWidgetTree::FindWidget
 19532 exact	material	proven of the content
 396 exact	mesh	proven of the content
 15427 exact	moving picture	proven of the content
-2015 exact	particle system	proven of the content
+2814 exact	particle system	proven of the content
 10829 exact	sound	proven of the content
 30 partly	cooked screen	partly proven of the content
 10943 partly	mesh	partly proven of the content
 607 partly	moving picture	partly proven of the content
-878 partly	particle system	partly proven of the content
+79 partly	particle system	partly proven of the content
 7672 partly	sound	partly proven of the content
