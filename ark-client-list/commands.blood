@@ -6,13 +6,14 @@ const LIST: str = "ark-client-list/stock.tsv"
 const VERDICTS: str = "client-answers/verdicts.tsv"
 
 pub fn run_command(args: Vec<str>) -> u8 needs { std.sys.Fs, std.sys.Stdio, std.tasks.Tasks } fails { ark_server_list.ReadFault } {
-    if args.len() == 5u64 && args[0u64] == "build" { build(args[1u64], args[2u64], args[3u64], args[4u64])?; return 0u8 }
+    if args.len() == 6u64 && args[0u64] == "build" { build(args[1u64], args[2u64], args[3u64], args[4u64], args[5u64])?; return 0u8 }
+    if args.len() == 3u64 && args[0u64] == "note" { ark_server_list.say("${note_content(args[1u64], args[2u64])?} packages noted"); return 0u8 }
     if args.len() > 0u64 && args[0u64] == "match" { show_match(args)?; return 0u8 }
-    ark_server_list.say("usage: ark-client-list build <decompiled client folder> <ShooterGame.exe> <its function tables> <sky library symbols folder> | match [--missing [family]] [--json <file>]")
+    ark_server_list.say("usage: ark-client-list build <decompiled client folder> <ShooterGame.exe> <its function tables> <sky library symbols folder> <content notes folder> | note <server folder> <file> | match [--missing [family]] [--json <file>]")
     2u8
 }
 
-fn build(code: str, exe: str, table_file: str, sky: str) needs { std.sys.Fs, std.sys.Stdio, std.tasks.Tasks } fails { ark_server_list.ReadFault } {
+fn build(code: str, exe: str, table_file: str, sky: str, notes: str) needs { std.sys.Fs, std.sys.Stdio, std.tasks.Tasks } fails { ark_server_list.ReadFault } {
     let functions = ark_server_list.read_index(code)?
     let program = std.sys.Fs.read(exe) catch { std.sys.IoError { .. } => fail ark_server_list.ReadFault { what: "cannot read $exe" } }
     let b = program.view_of()
@@ -25,6 +26,9 @@ fn build(code: str, exe: str, table_file: str, sky: str) needs { std.sys.Fs, std
     let entries = list_functions(functions, graph, tables, shaders)
     add_all(mut entries, list_wire(ark_server_list.read_registrations(code, functions), functions))
     add_all(mut entries, list_sky(sky)?)
+    let content = list_content(read_notes(notes)?, named_by_program(exe)?)
+    if content.is_empty() { fail ark_server_list.ReadFault { what: "no content noted in $notes" } }
+    add_all(mut entries, content)
     ark_server_list.say("${functions.len()} functions, ${tables.len()} tables, ${shaders.len()} shaders: ${entries.len()} entries")
     check_cited(entries, functions, read_client(".")?)
     write_list(LIST, move entries)?
