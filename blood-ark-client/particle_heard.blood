@@ -1,0 +1,46 @@
+/// Who wants to know what every step of a running effect leaves behind can listen to it, as `client-answers/step_questions.py`
+/// listens to ARK's. A game that is played does not.
+namespace blood_ark_client
+
+pub struct ParticleHeard {
+    pub on: bool
+    /// By the name of the function in ARK that takes the step: how often it was taken, and a sum over all it left.
+    pub sums: Map<str, (u32, u32)>
+}
+
+/// FNV-1a, a word at a time.
+@budget(max_heap_allocs: 0)
+fn particle_sum(total: u32, word: u32) -> u32 { std.u32.wrapping_mul(total ^ word, 16777619u32) }
+
+fn ParticleHeard.add(mut h: ParticleHeard, name: str, words: Vec<u32>) {
+    let (count, total) = h.sums.lookup(name) ?? (0u32, 0x811c9dc5u32)
+    for w in words { total = particle_sum(total, w) }
+    h.sums.insert(name.clone(), (count + 1u32, total))
+}
+
+/// What ARK calls the class of a module.
+fn ParticleModule.class(m: ParticleModule) -> str {
+    let shown = std.text.show(m.kind).split(".")
+    "UParticleModule${shown[shown.len() - 1u64]}"
+}
+
+/// A module was done with a new particle.
+fn ParticleHeard.born(mut h: ParticleHeard, m: ParticleModule, f: ParticleFlow, p: u64) {
+    if !h.on { return }
+    let words = Vec.with_capacity<u32>(f.stride)
+    for k in 0u64..f.stride { words.push(std.f32.to_bits(f.data[p + k])) }
+    let class = m.class()
+    h.add("$class${if m.seeded { "_Seeded" } else { "" }}::Spawn", words)
+    h.add("${class}::SpawnEx", words)
+}
+
+/// A step was done with all of an emitter: its particles in their order, and its clock.
+fn ParticleHeard.step(mut h: ParticleHeard, name: str, f: ParticleFlow) {
+    if !h.on { return }
+    let words: Vec<u32> = [f.active.to_u32(), std.f32.to_bits(f.age), std.f32.to_bits(f.time), std.i32.cast_unsigned(f.loops), f.counter]
+    for i in 0u64..f.active {
+        let p = f.nth(i)
+        for k in 0u64..f.stride { words.push(std.f32.to_bits(f.data[p + k])) }
+    }
+    h.add(name, words)
+}

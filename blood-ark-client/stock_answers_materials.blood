@@ -7,14 +7,14 @@ const MATERIAL_FILES: str = ".cache/openark/materials/shootergame/content"
 /// FNV-1a over a text's bytes.
 priv fn material_sum(total: u32, text: str) -> u32 {
     let out = total
-    for i in 0..text.len() { out = effect_sum(out, text.byte(i).to_u32()) }
+    for i in 0..text.len() { out = particle_sum(out, text.byte(i).to_u32()) }
     out
 }
 
 priv fn material_bits(total: u32, x: f32) -> u32 {
     let out = total
     let bits = std.f32.to_bits(x)
-    for k in 0u32..4u32 { out = effect_sum(out, (bits >> (k * 8u32)) & 255u32) }
+    for k in 0u32..4u32 { out = particle_sum(out, (bits >> (k * 8u32)) & 255u32) }
     out
 }
 
@@ -47,16 +47,16 @@ priv fn material_asked(mut w: WornFiles, package: str) -> Vec<f32> needs { std.s
         let total = start
         for i in 0..names.len() {
             total = material_sum(total, names[i])
-            let .Some(v) = w.value(m, kind, names[i]) else { total = effect_sum(total, 0u32); continue }
-            total = effect_sum(total, 1u32)
+            let .Some(v) = w.value(m, kind, names[i]) else { total = particle_sum(total, 0u32); continue }
+            total = particle_sum(total, 1u32)
             match kind {
                 .Scalar => { total = material_bits(total, v.numbers[0u64]) }
                 .Vector => { for k in 0u64..4u64 { total = material_bits(total, v.numbers[k]) } }
-                .Switch => { total = effect_sum(total, v.numbers[0u64].to_u32()) }
-                .Mask => { for k in 0u64..4u64 { total = effect_sum(total, v.numbers[k].to_u32()) } }
+                .Switch => { total = particle_sum(total, v.numbers[0u64].to_u32()) }
+                .Mask => { for k in 0u64..4u64 { total = particle_sum(total, v.numbers[k].to_u32()) } }
                 _ => {
                     if v.object is .Some(o) { total = material_sum(total, material_thing(o)) }
-                    if kind == WornKind.Font { for k in 0u32..4u32 { total = effect_sum(total, (v.page.to_u32() >> (k * 8u32)) & 255u32) } }
+                    if kind == WornKind.Font { for k in 0u32..4u32 { total = particle_sum(total, (v.page.to_u32() >> (k * 8u32)) & 255u32) } }
                 }
             }
         }
@@ -64,7 +64,7 @@ priv fn material_asked(mut w: WornFiles, package: str) -> Vec<f32> needs { std.s
         material_push(mut out, total)
     }
     let total = start
-    for i in 0..m.master.own.len() { total = effect_sum(material_sum(total, material_thing(m.master.own[i])), 0u32) }
+    for i in 0..m.master.own.len() { total = particle_sum(material_sum(total, material_thing(m.master.own[i])), 0u32) }
     out.push(m.master.own.len().to_f32())
     material_push(mut out, total)
     out

@@ -294,6 +294,7 @@ priv fn compare_every(answers: str, lists: str, wanted: str) -> u64 needs { std.
     let kinds = ParticleKinds.read()
     let screen = AskedScreen { package: "", rows: [] }
     let card = EffectCard.none()
+    let steps = EffectSteps { played: Map.new() }
     let poses = PoseFiles.here()
     let game = "${std.sys.Env.var("HOME") ?? ""}/$MATERIAL_FILES"
     let materials = WornFiles.none(game, true)
@@ -322,7 +323,9 @@ priv fn compare_every(answers: str, lists: str, wanted: str) -> u64 needs { std.
                 let n = Vec.new<f32>()
                 for k in 0..inputs.len() { n.push(answer_number(inputs[k])) }
                 let ours = Vec.new<f32>()
-                if function == "UParticleSystemComponent::TickComponent" {
+                if files[f].name == "steps.tsv" {
+                    ours = steps.like_ark(kinds, function, c[1], n)?
+                } else if function == "UParticleSystemComponent::TickComponent" {
                     ours = effect_like_ark(kinds, c[1], n)?
                 } else if function == "SWidget::Paint" {
                     // Too much to fetch for whoever only wants the other functions: then nothing answers it.
