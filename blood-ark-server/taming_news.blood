@@ -16,10 +16,11 @@ fn ArkServer.tell_tamed(mut srv: ArkServer, i: u64) {
     let .Some(asset) = srv.dino_asset(srv.gameplay.species_id[i]) else { return }
     let (_, class, _) = srv.guid_cache.register_class_and_archetype(asset.bp_package, asset.class_name, Guid.zero())
     let tamer = srv.gameplay.owner_actor_idx[i]
+    let told = srv.ask_creature(i, "BPDisplayTamedMessage", .TamingTold) ?? true
     for pi in 0..srv.peers.len() {
         let .Some(ai) = srv.peers[pi].player_actor_idx else { continue }
         if srv.peers[pi].blood_compat || srv.gameplay.targeting_team[ai] != srv.gameplay.targeting_team[i] || srv.gameplay.unconscious[ai] != 0u8 { continue }
-        let _ = srv.send_pc_rpc(pi, "ClientNotifyTamedDino", [RepPropValue.Object { v: class }].to_vec())
+        if told { let _ = srv.send_pc_rpc(pi, "ClientNotifyTamedDino", [RepPropValue.Object { v: class }].to_vec()) }
         if tamer < 0i32 || tamer.to_u64() != ai { continue }
         let slot = 0u64
         while slot < srv.peers[pi].dino_actor_indices.len() && srv.peers[pi].dino_actor_indices[slot] != i { slot += 1u64 }

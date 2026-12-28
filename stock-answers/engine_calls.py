@@ -262,11 +262,13 @@ def _subobject(m):
             a.write(obj, struct.pack("<Q", a.parts))
             a.sealed.append((obj, a.layouts.size(kind)))
             return obj
+        # The outer object's initializer already belongs to that object. UActorComponent
+        # checks this before it claims the initializer for the new subobject.
+        given = a.alloc(a.layouts.size("FPostConstructInitializeProperties"), "FPostConstructInitializeProperties")
         if constructor(kind) in a.by_mangled:
-            a.set_args(obj, a.arg(0))
+            a.set_args(obj, given)
             return GoOn(BASE + a.rva(constructor(kind)))
         # The compiler put this constructor inside the function the engine makes such objects with.
-        given = a.alloc(a.layouts.size("FPostConstructInitializeProperties"), "FPostConstructInitializeProperties")
         a.set(given, "FPostConstructInitializeProperties", "Obj", obj)
         a.call(f"InternalConstructor<{kind}>", given)
         return obj
@@ -308,6 +310,9 @@ def _object_list(a):
     kind = "FChunkedFixedUObjectArray"
     a.write(at, bytes(a.layouts.size(kind)))
     a.set(at, kind, "Objects", chunks)
+    # The single chunk above holds every slot. Weak references check the chunk count.
+    for count in ("NumChunks", "MaxChunks"):
+        a.set(at, kind, count, 1)
     a.set(at, kind, "NumElements", OBJECT_SLOTS)
     a.set(at, kind, "MaxElements", OBJECT_SLOTS)
 

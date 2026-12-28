@@ -1,0 +1,44 @@
+/// What a hit on a harvesting component gives here, asked as ARK's own hit was (`stock-answers/harvest_questions.py`).
+namespace blood_ark_server
+
+const HARVEST_HIT: str = "FAttachedInstancedHarvestingElement::ReceiveComponentDamage"
+
+/// The component asked about, as the server's own loader reads it.
+struct AskedHarvest {
+    book: HarvestBook
+    subject: str
+    items: Vec<str>
+}
+
+fn AskedHarvest.new() -> AskedHarvest { AskedHarvest { book: HarvestBook.empty(), subject: "", items: Vec.new<str>() } }
+
+fn AskedHarvest.answer(mut h: AskedHarvest, roots: ArkMapRoots, q: StockAnswer) -> Vec<f32> needs { std.sys.Fs } {
+    if h.subject != q.subject {
+        h.subject = q.subject.clone()
+        h.book.classes = Vec.new<HarvestClass>()
+        if load_harvest_class(roots, q.subject) is .Some(class) { h.book.classes.push(move class) }
+    }
+    if h.book.classes.is_empty() { return [std.f32.NAN; 9].to_vec() }
+    let n = Vec.new<f32>()
+    for i in 1u64..6u64 { n.push(answer_f32(q.inputs[i])) }
+    let ti = h.book.type_at(roots, q.inputs[0])
+    h.book.seed = answer_int(q.inputs[6]).to_u64()
+    let unknown = h.book.unnumbered(0u64, ti)
+    for i in 0..unknown.len() {
+        h.items.push(unknown[i].clone())
+        h.book.number(0u64, ti, unknown[i], MAX_ITEM_KIND + h.items.len().to_u32().to_u16())
+    }
+    let .Some(hit) = h.book.strike(0u64, ti, n[0], n[4], 1.0f32, n[1], (n[2], n[3]), .None) else {
+        return [0.0f32, text_number(""), 0.0f32, 0.0f32, 0.0f32, n[1], n[2], n[3], 0.0f32].to_vec()
+    }
+    let amount = 0u32
+    let quality = 0.0f32
+    let names = Vec.new<str>()
+    for i in 0..hit.gain.items.len() {
+        let one = hit.gain.items[i]
+        amount += one.amount
+        quality += one.quality
+        names.push(ascii_lower_str(if one.kind == ITEM_NONE { "" } else if one.kind > MAX_ITEM_KIND { h.items[(one.kind - MAX_ITEM_KIND - 1u16).to_u64()].clone() } else { package_of_class_path(item_spec(one.kind).blueprint_path) }))
+    }
+    [names.len().to_u32().to_f32(), text_number(std.text.join(names, "|")), amount.to_f32(), quality, hit.gain.xp, hit.health, hit.damage_bank, hit.effect_bank, hit.gain.wear].to_vec()
+}

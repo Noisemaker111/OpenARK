@@ -658,6 +658,8 @@ pub fn compare_scripts(content: str, questions: str) -> Vec<str> needs { std.sys
                     dirty = true
                 }
             }
+            // A moving body's blueprint: how many scripts it has of its own, whose it inherits, and what around it its bones meet.
+            "carries" => out.push("${k.package}\t\tcarries\t${c[1]}\t\t\t${c[2]}\t${c[3]}")
             "blocked" => { v.state = "unasked"; v.why = c[1].clone() }
             "run" => asked = c.clone()
             "did" => did = c.clone()
@@ -696,10 +698,12 @@ pub fn sum_of_verdicts(text: str) -> Vec<str> {
     let states = ["exact", "partly", "differs", "missing", "unasked"]
     let counts: Map<str, u64> = Map.new()
     let groups: Map<str, (u64, str)> = Map.new()
+    let all = 0u64
     let lines = text.lines()
     for i in 0..lines.len() {
         let c = lines[i].split("\t")
-        if c.len() < 8u64 { continue }
+        if c.len() < 8u64 || c[1].is_empty() { continue }
+        all += 1u64
         counts.insert(c[2].clone(), (counts.lookup(c[2]) ?? 0u64) + 1u64)
         if c[2] == "exact" { continue }
         let key = "${c[2]}\t${c[6]}"
@@ -709,7 +713,7 @@ pub fn sum_of_verdicts(text: str) -> Vec<str> {
     let out = Vec.new<str>()
     let said = Vec.new<str>()
     for s in 0..states.len() { said.push("${counts.lookup(states[s]) ?? 0u64} ${states[s]}") }
-    out.push("${lines.len()} scripts: ${std.text.join(said, ", ")}")
+    out.push("$all scripts: ${std.text.join(said, ", ")}")
     let left: Vec<(u64, str)> = []
     let keys = groups.keys_view()
     for i in 0..keys.len() { if groups.lookup(keys[i]) is .Some((n, first)) { left.push((n, "$n\t${keys[i]}\t$first")) } }

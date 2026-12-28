@@ -54,6 +54,8 @@ STARTS_ZERO = {
     "GIsConsoleServer": "raised on a games console",
     "DefaultCollisionChannel": "the first channel",
     "FURL::UrlConfig": "read from the server's settings files, of which there are none",
+    "bIsOverriden": "quality settings put in place of the usual ones: nothing in the program sets it",
+    "GIsUpdatingFastPathAnimations": "raised only while a body moves on, which is when its blueprint runs: `script_questions.py` raises it for those",
     "bManualModificationDontFlushReplication": "raised only while a console command edits a character's stats",
 }
 

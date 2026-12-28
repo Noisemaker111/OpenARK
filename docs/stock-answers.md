@@ -66,6 +66,11 @@ paintable parts, when it has decayed, whether it may be taken back and as what, 
 Who may open one or wake in one is given to both sides, and what its own scripts answer too. On a dedicated server
 `PlayDying` stops before the broken mesh, so `DestroyedMesh` is noted as looked at, not as proven.
 
+Harvesting (`FAttachedInstancedHarvestingElement::ReceiveComponentDamage`, family `harvest`) is asked for what is given, how
+much, at what quality and for how much experience, and what is left of the node, when each component is hit by a fist, a
+creature, a tool, an arrow and every kind of damage it names, lightly and past its end. Both sides roll the same dice. A
+component's own scripts are answered as leaving things as they are, and what a creature heals by eating is not asked.
+
 ## To close a function
 
 1. Run the command with its name.

@@ -105,7 +105,7 @@ priv fn cut_and_reload(path: str) needs { std.sys.Fs, std.sys.Env, std.sys.Clock
     let given = 0u32
     let cut = for _ in 0..64 {
         let .Some((gain, empty)) = srv.swing_at_remains(BODY_KEY | srv.structures.death_bags[0].bag_id, SPECIES_PLAYER, hatchet, 1.0f32, 1.0f32) else { break false }
-        for i in 0..gain.items.len() { given += gain.items[i].1 }
+        for i in 0..gain.items.len() { given += gain.items[i].amount }
         if empty { break true }
     } else { false }
     assert cut && given > 0u32

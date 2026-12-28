@@ -1109,7 +1109,13 @@ pub fn call_primal_thunk(
         | "bpresetclone" | "netsetoverridefacialhaircolor" | "netsetoverrideheadhaircolor"
         | "bpstartequippednotify" | "stopanimex" | "stopweaponanimation"
         | "releaseclimbinganchor" | "bpattachedrootcomponent" => .None
-        "ismeshgameplayrelevant" => .Some(.Bool(true))
+        // Somebody near looked at its body within six seconds. A world that keeps no such time has everybody near.
+        // @derived ShooterGameServer.pdb APrimalCharacter::IsMeshGameplayRelevant
+        "ismeshgameplayrelevant" => {
+            let body: Option<ObjectId> = match target { .Some(id) => host.object_prop(id, "Mesh"), .None => .None }
+            let seen: Option<Value> = match body { .Some(b) => host_get_prop_opt(host, b, "LastMeshGameplayRelevantTime"), .None => .None }
+            .Some(.Bool(match seen { .Some(at) => host.world_time_seconds() - at.as_f64() < 6.0, .None => true }))
+        }
         "getmybiomezonevolume" | "getsnapshotcomponent" | "getpassengerperseat"
         | "gettamedfollowtarget" | "getweaponmesh" => .Some(.Object(.None))
         // @derived ShooterGameServer.pdb APrimalDinoCharacter::GetTamedLandTarget TamedLandTarget

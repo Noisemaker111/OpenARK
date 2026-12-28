@@ -1,11 +1,19 @@
 namespace blood_ark_server
 
+priv fn no_mod_engrams() -> (str, EngramBook) { ("", EngramBook.empty()) }
+
+struct AskedEngrams {
+    book: EngramBook = EngramBook.empty()
+    /// The same with the engrams of one mod, and that mod's name.
+    added: (str, EngramBook) = no_mod_engrams()
+}
+
 fn AskedContent.answer_engrams(mut c: AskedContent, function: str, q: StockAnswer) -> Vec<f32> needs { std.sys.Fs } {
-    if c.engrams.entry_of(q.subject) is .Some(e) { return engram_answer(function, c.roots, mut c.engrams, e, q) }
+    if c.engrams.book.entry_of(q.subject) is .Some(e) { return engram_answer(function, c.roots, mut c.engrams.book, e, q) }
     let of = q.subject.split("/")
-    if of.len() > 3u64 && of[2] == "Mods" && c.mod_engrams.0 != of[3] { c.read_mod(of[3]) }
-    let .Some(e) = c.mod_engrams.1.entry_of(q.subject) else { return if function == ENGRAM_ASKED_FOR { [std.f32.NAN; 3].to_vec() } else { [std.f32.NAN].to_vec() } }
-    engram_answer(function, c.roots, mut c.mod_engrams.1, e, q)
+    if of.len() > 3u64 && of[2] == "Mods" && c.engrams.added.0 != of[3] { c.read_mod(of[3]) }
+    let .Some(e) = c.engrams.added.1.entry_of(q.subject) else { return if function == ENGRAM_ASKED_FOR { [std.f32.NAN; 3].to_vec() } else { [std.f32.NAN].to_vec() } }
+    engram_answer(function, c.roots, mut c.engrams.added.1, e, q)
 }
 
 /// @derived stock-answers/content_questions.py `engrams`
@@ -33,7 +41,7 @@ priv fn AskedContent.read_mod(mut c: AskedContent, name: str) needs { std.sys.Fs
     let game_data = Vec.new<str>()
     for m in 0..mods.mods.len() { if mods.mods[m].primal_game_data_virtual.starts_with("/Game/Mods/$name/") { game_data.push(mods.mods[m].primal_game_data_virtual.clone()) } }
     let brought = read_mod_engrams(c.roots, game_data)
-    c.mod_engrams = (name.clone(), c.with_engrams(c.engrams.clone(), move brought))
+    c.engrams.added = (name.clone(), c.with_engrams(c.engrams.book.clone(), move brought))
 }
 
 /// `book` with the engrams of `sheet`, once each item they teach has a number.

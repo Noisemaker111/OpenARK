@@ -11,5 +11,10 @@ The client has one way in and out for all of them (`blood-ark-client/wire_values
 hand. The same command writes `ark-client-list/wire.tsv`, and `blood run ark-client-list -- wire` puts that on the list.
 
 A call we send is exact when its number and its words are. A call we answer has a third part, what it does, which is a
-function of its own (`..._Implementation`) and is asked like any other. The values are compared and right, but stay "present"
-on the list while the client still reads those it uses in its own older way.
+function of its own (`..._Implementation`) and is asked like any other. A value is
+exact when it is read and kept as ARK does. What ARK runs when one changes (`OnRep_...`) is an entry of its own, "change it
+shows".
+
+The client takes in the values of every actor and part the server tells of (`net_values.blood`), and picks those it shows by
+name. The wire only names the Blueprint a thing is made from; which of ARK's classes that is a child of, the game's own files
+say (`net_classes.blood`). Values that come before that is looked up wait for it.
