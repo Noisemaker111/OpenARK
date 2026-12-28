@@ -82,6 +82,8 @@ pub enum Blend {
     Translucent,
     /// `dst = dst + src * a`
     Additive,
+    /// `dst = dst * src`, alpha ignored
+    Multiply,
 }
 
 /// One triangle: screen positions, UVs and straight RGBA vertex colours (0..1).
@@ -144,6 +146,7 @@ impl Canvas {
                     Blend::Opaque => src[k],
                     Blend::Translucent => src[k] * a + d[k] * (1.0 - a),
                     Blend::Additive => (d[k] + src[k] * a).min(1.0),
+                    Blend::Multiply => d[k] * src[k],
                 };
             }
             return;
@@ -154,6 +157,9 @@ impl Canvas {
             Blend::Opaque => {
                 for k in 0..3 { d[k] = src[k]; }
                 self.alpha[idx] = a;
+            }
+            Blend::Multiply => {
+                for k in 0..3 { d[k] *= src[k]; }
             }
             Blend::Translucent => {
                 let out_a = a + da * (1.0 - a);
@@ -374,6 +380,7 @@ mod tests {
         };
         assert_eq!(px(Blend::Translucent, None), 89); // 0.5 * 0.5 + 0.2 * 0.5 = 0.35
         assert_eq!(px(Blend::Additive, None), 115); // 0.2 + 0.5 * 0.5 = 0.45
+        assert_eq!(px(Blend::Multiply, None), 26); // 0.2 * 0.5 = 0.1, alpha ignored
         let black = Image { w: 1, h: 1, rgba: vec![0, 0, 0, 255] };
         assert_eq!(px(Blend::Translucent, Some(&black)), 26); // black at 0.5 alpha over 0.2
     }

@@ -1,6 +1,6 @@
 #!/usr/bin/env bun
 /**
- * OpenARK Client Truth Pack Recorder (CRYPTOGRAPHICALLY SIGNED RECORDER ROLE ONLY)
+ * OpenARK Client Truth Pack Recorder (recorder role only)
  *
  * Subcommands:
  *   bun truth-pack/record.ts capture-up [--slot rig-1|rig-2] [--into <dir>]
@@ -16,13 +16,9 @@
  *   bun truth-pack/record.ts extract [--captures <dir>]
  *       Unpacks .rdc -> .zip.xml + .zip via renderdoccmd.exe and deterministically extracts
  *       truth-pack/recordings/stock_ark_client.json directly from the raw stock captures.
- *   bun truth-pack/record.ts sign [--captures <dir>]
- *       Runs extract (if needed), verifies all adversarial stubs score 0, records honest baseline,
- *       and Ed25519-signs truth-pack/manifest (and truth/manifest if door.json changed).
  *
  * Never edits blood-ark-client/ product code. Never runs while Jon's own ARK is open.
  */
-import crypto from "node:crypto";
 import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
@@ -52,7 +48,6 @@ import { DEFAULT_CAPTURE_DIR, DEFAULT_HELDOUT_DIR, HELDOUT_SCENE_NAMES, extractS
 const ROOT = path.resolve(import.meta.dir, "..");
 const TP_DIR = path.join(ROOT, "truth-pack");
 const REC_DIR = path.join(TP_DIR, "recordings");
-const KEY = path.join(os.homedir(), ".openark-recorder", "key");
 const PERF_HOME = path.join(os.homedir(), ".openark", "perf-loop");
 const FRAME_BIN = path.join(ROOT, "tools", "frame-replay", "bin");
 const RECORDER_DLL = path.join(PERF_HOME, "quiet", "renderdoc.dll");
@@ -112,10 +107,6 @@ interface CaptureSessionState {
 }
 
 const sessionStateFile = (outDir: string) => path.join(outDir, ".capture-session.json");
-
-function sha256(buf: Buffer | Uint8Array | string): string {
-  return crypto.createHash("sha256").update(buf).digest("hex");
-}
 
 function run(cmd: string[], cwd = ROOT): string {
   const r = spawnSync(cmd[0], cmd.slice(1), { cwd, encoding: "utf8", windowsHide: true, maxBuffer: 32 * 1024 * 1024 });
@@ -516,84 +507,12 @@ async function captureDown(outDir: string) {
   say(`capture session on ${sess.slot} closed & restored; raw captures saved in ${outDir}`);
 }
 
-function signManifestForDir(lockedDir: string, manifestRel: string) {
-  const manifestPath = path.join(ROOT, manifestRel);
-  const before = fs.existsSync(manifestPath)
-    ? Number(/^(\d+) {2}serial$/m.exec(fs.readFileSync(manifestPath, "utf8"))?.[1] ?? 0)
-    : 0;
-  const block = (JSON.parse(fs.readFileSync(path.join(ROOT, "door.json"), "utf8")) as { truthPack: unknown }).truthPack;
-  run(["git", "add", "-A", "--", lockedDir, "door.json"]);
-  const own = [manifestRel, `${manifestRel}.sig`];
-  const files = run(["git", "ls-files", "--", lockedDir])
-    .trim()
-    .split(/\r?\n/)
-    .filter((f) => f && !own.includes(f));
-  const stored = (f: string) => {
-    const r = spawnSync("git", ["cat-file", "blob", `:${f}`], { cwd: ROOT, encoding: null, windowsHide: true, maxBuffer: 64 * 1024 * 1024 });
-    if (r.status !== 0) throw new Error(`git cat-file failed for ${f}`);
-    return sha256(r.stdout);
-  };
-  const body =
-    [`${before + 1}  serial`, `${sha256(JSON.stringify(block))}  door.json truthPack`, ...files.map((f) => `${stored(f)}  ${f}`)].join("\n") + "\n";
-  fs.writeFileSync(manifestPath, body);
-  fs.rmSync(`${manifestPath}.sig`, { force: true });
-  run(["ssh-keygen", "-q", "-Y", "sign", "-f", KEY, "-n", "truth-pack", manifestPath]);
-  run(["git", "add", "--", ...own]);
-  return before + 1;
-}
-
 function doExtract(captureDir: string) {
   fs.mkdirSync(REC_DIR, { recursive: true });
   const pack = extractStockTruthPack(captureDir);
   const outPath = path.join(REC_DIR, "stock_ark_client.json");
   fs.writeFileSync(outPath, JSON.stringify(pack, null, 2) + "\n");
   console.log(`Extracted ${pack.scenes.length} pure-stock scenes -> ${outPath}`);
-}
-
-function doSign(captureDir: string, skipExtract = false) {
-  if (!fs.existsSync(KEY)) throw new Error(`Recorder SSH key missing at ${KEY}; cannot sign truth-pack`);
-  if (!skipExtract) doExtract(captureDir);
-
-  // Verify adversarial stubs ALL score 0 before signing!
-  const stubCheck = spawnSync("bun", [path.join(TP_DIR, "score.ts"), "--verify-stubs"], {
-    cwd: ROOT,
-    encoding: "utf8",
-    timeout: 60_000,
-    windowsHide: true,
-  });
-  if (stubCheck.status !== 0) {
-    throw new Error(`REFUSED: adversarial stub verification failed:\n${stubCheck.stdout}\n${stubCheck.stderr}`);
-  }
-  console.log(stubCheck.stdout.trim());
-
-  // Score current blood-ark-client honestly (no cache)
-  const scoredRun = spawnSync("bun", [path.join(TP_DIR, "score.ts"), "--json", "--no-cache"], {
-    cwd: ROOT,
-    encoding: "utf8",
-    timeout: 240_000,
-    maxBuffer: 16 * 1024 * 1024,
-    windowsHide: true,
-  });
-  if (scoredRun.status !== 0) {
-    throw new Error(`Scorer failed while recording baseline:\n${scoredRun.stderr || scoredRun.stdout}`);
-  }
-  const scored = JSON.parse(scoredRun.stdout.trim().split(/\r?\n/).pop()!);
-  const baseline = {
-    client: scored.client,
-    matched: scored.matched,
-    total: scored.total,
-    families: scored.families,
-    matching_features: scored.features.filter((f: any) => f.pass).map((f: any) => f.id),
-    failing_features: scored.features.filter((f: any) => !f.pass).map((f: any) => ({ id: f.id, family: f.family, detail: f.detail })),
-    recorded_at: new Date().toISOString(),
-  };
-  fs.writeFileSync(path.join(TP_DIR, "baseline.json"), JSON.stringify(baseline, null, 2) + "\n");
-
-  const pubText = fs.readFileSync(`${KEY}.pub`, "utf8").replace(/\r\n/g, "\n");
-  fs.writeFileSync(path.join(TP_DIR, "recorder.pub"), pubText);
-
-  const clientSerial = signManifestForDir("truth-pack", "truth-pack/manifest");
-  console.log(`Signed OpenARK client truth pack: ${scored.matched} of ${scored.total} recorded features match (serial=${clientSerial})`);
 }
 
 if (import.meta.main) {
@@ -614,8 +533,7 @@ if (import.meta.main) {
     else if (verb === "capture-scenes") await captureScenes(outDir, flag("--scenes")?.split(","));
     else if (verb === "capture-down") await captureDown(outDir);
     else if (verb === "extract") doExtract(outDir);
-    else if (verb === "sign") doSign(outDir, rest.includes("--skip-extract"));
-    else throw new Error("usage: bun truth-pack/record.ts capture-launch|capture-wait|capture-up|capture-scenes|capture-down|extract|sign [--slot rig-1|rig-2] [--into|--captures <dir>] [--scenes a,b]");
+    else throw new Error("usage: bun truth-pack/record.ts capture-launch|capture-wait|capture-up|capture-scenes|capture-down|extract [--slot rig-1|rig-2] [--into|--captures <dir>] [--scenes a,b]");
   } catch (e) {
     console.error(`recorder: ${(e as Error).message}`);
     process.exit(1);

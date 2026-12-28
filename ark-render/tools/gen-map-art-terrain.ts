@@ -22,7 +22,7 @@ import {
   type UPropVal,
 } from "../../tools/sim/uasset-props.ts";
 import { encodePngRgb } from "./gen-map-art.ts";
-import { cooked, layerColours, paintAt, topMip, type TextureMip } from "./landscape-layer-colours.ts";
+import { cooked, layerColours, paintAt, readMip, type TextureMip } from "./landscape-layer-colours.ts";
 
 /** The square GPS 0..100 covers, from the map's `PrimalWorldSettings`. */
 export interface Frame {
@@ -215,7 +215,7 @@ function readLandscape(content: string, pkg: ParsedPackage, plain: string, frame
   let pixels: Buffer | undefined;
   const separate = () => (pixels ??= readFileSync(plain));
   const textures = new Map<number, TextureMip>();
-  const mip = (e: UassetExport) => textures.get(e.index) ?? (textures.set(e.index, topMip(pkg, e, bulkStart, separate)), textures.get(e.index)!);
+  const mip = (e: UassetExport) => textures.get(e.index) ?? (textures.set(e.index, readMip(pkg, e, bulkStart, separate)), textures.get(e.index)!);
   const colourOf = layerColours(content, pkg, mip);
   let components = 0;
   for (const e of pkg.exports) {
