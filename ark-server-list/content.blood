@@ -329,6 +329,33 @@ fn passed_by() -> Vec<PassedBy> {
             value: "APrimalTargetableActor::TargetableDamageFXDefaultPhysMaterial", why: "it only picks which effect of a hit is drawn and heard, and no player is told of one made on a server",
             shown_by: [("AShooterImpactEffect::SpawnImpactEffects", NO_HIT_EFFECT_ON_A_SERVER), ("UBiomeZoneVolumeEffectUtility::SpawnImpactEffect", "local_2c8 = param_3->SpawnActors[local_2c0].Class;"), ("AActor::AActor", "this->bReplicates = 0;")].to_vec(),
         },
+        PassedBy { value: "APrimalStructure::bUsesWorldSpaceMaterial", why: "it only picks how a thing's surface is painted", shown_by: [("APrimalStructure::AllowCreateDynamicMaterials", "(this->bForceCreateDynamicMaterials == 0)"), ("APrimalStructure::AllowCreateDynamicMaterials", "((this->bUsesWorldSpaceMaterial == 0 ||")].to_vec() },
+        PassedBy { value: "APrimalStructure::bForceCreateDynamicMaterials", why: "it only picks how a thing's surface is painted", shown_by: [("APrimalStructure::AllowCreateDynamicMaterials", "(this->bForceCreateDynamicMaterials == 0)"), ("APrimalStructure::AllowCreateDynamicMaterials", "((this->bUsesWorldSpaceMaterial == 0 ||")].to_vec() },
+        // The constructor clears the first; nothing touches the second's place in an item.
+        PassedBy { value: "APrimalStructure::StructureTag", why: "no code and no script looks at it", shown_by: Vec.new<(str, str)>() },
+        PassedBy { value: "UPrimalItem::CustomFlags", why: "no code and no script looks at it", shown_by: Vec.new<(str, str)>() },
+        // Read back, it lands in a number of `LoadFromFile` that nothing asks for again. `NotifyBump` and `LoadedFromSaveGame` read something
+        // else at that place: the text takes a creature for an array of plain actors.
+        PassedBy { value: "AActor::UniqueGuidId", why: "it is only written into a saved world, and nothing looks at it when that is read back", shown_by: [("UWorld::SaveToFile", "(pAVar21->UniqueGuidId).A;"), ("UWorld::LoadFromFile", "(FArchive *)0x0,&local_4f0,(FGuid *)(local_358 + 0x18),&local_598,")].to_vec() },
+        // `PostLoad` and `CreateRenderState_Concurrent` work the second into the first, for the drawn copy of a part alone.
+        PassedBy { value: "UPrimitiveComponent::CachedMaxDrawDistance", why: "it only says from how far off a thing is drawn", shown_by: [("FPrimitiveSceneProxy::FPrimitiveSceneProxy", "this->MaxDrawDistance = fVar18;")].to_vec() },
+        PassedBy { value: "UPrimitiveComponent::LDMaxDrawDistance", why: "it only says from how far off a thing is drawn", shown_by: [("FPrimitiveSceneProxy::FPrimitiveSceneProxy", "this->MaxDrawDistance = fVar18;")].to_vec() },
+        PassedBy { value: "UPrimitiveComponent::bUseAbsoluteMaxDrawDisatance", why: "it only says from how far off a thing is drawn", shown_by: [("FPrimitiveSceneProxy::FPrimitiveSceneProxy", "this->MaxDrawDistance = fVar18;")].to_vec() },
+        PassedBy { value: "ABrush::BrushType", why: "only an editor draws it, in the colour this picks", shown_by: [("ABrush::GetWireColor", "(this->BrushType).Value;")].to_vec() },
+        // `ASOTFNotification` and `APrimalStructure` each have a `PreviewCameraRotation` of their own.
+        PassedBy { value: "APrimalStructure::FloatingHudLocTextOffset", why: "only the player's own screen shows it", shown_by: Vec.new<(str, str)>() },
+        PassedBy { value: "APrimalBuff::bOverrideBuffDescription", why: "only the player's own screen shows it", shown_by: Vec.new<(str, str)>() },
+        PassedBy { value: "APrimalBuff::bAlwaysShowBuffDescription", why: "only the player's own screen shows it", shown_by: Vec.new<(str, str)>() },
+        PassedBy { value: "UPrimalItem::DurabilityString", why: "only the player's own screen shows it", shown_by: Vec.new<(str, str)>() },
+        PassedBy { value: "UPrimalItem::PreviewCameraRotation", why: "only the player's own screen shows it", shown_by: Vec.new<(str, str)>() },
+        // Slot 0x2f0 of an item, `GetMiscInfoString`: the whole program calls it once.
+        PassedBy { value: "UPrimalItem::bUseBPCustomInventoryWidgetText", why: "only the line in the player's own list of items shows it", shown_by: [("UDataListEntryButton_PrimalItem::DrawItemPart_AmmoFuelMisc", "->_padding_ + 0x2f0))(")].to_vec() },
+        PassedBy { value: "UPrimalItem::bUseSkinnedBPCustomInventoryWidgetText", why: "only the line in the player's own list of items shows it", shown_by: [("UDataListEntryButton_PrimalItem::DrawItemPart_AmmoFuelMisc", "->_padding_ + 0x2f0))(")].to_vec() },
+        PassedBy { value: "APrimalBuff::bOnlyActivateSoundForInstigator", why: "a server starts with its sound off, and this only says how one is played", shown_by: [("APrimalEmitterSpawnable::TemplateAllowActorSpawn", ",0.0,(USoundAttenuation *)0x0,this->bHighPrioritySound);")].to_vec() },
+        PassedBy { value: "APrimalEmitterSpawnable::bHighPrioritySound", why: "a server starts with its sound off, and this only says how one is played", shown_by: [("APrimalEmitterSpawnable::TemplateAllowActorSpawn", ",0.0,(USoundAttenuation *)0x0,this->bHighPrioritySound);")].to_vec() },
+        PassedBy { value: "AShooterImpactEffect::bOverridePawnHitFX", why: "a dedicated server turns back before it makes the effect of a hit", shown_by: [("AShooterImpactEffect::SpawnImpactEffects", NO_HIT_EFFECT_ON_A_SERVER.clone())].to_vec() },
+        PassedBy { value: "AShooterImpactEffect::SurfaceImpactSpawnActors", why: "a dedicated server turns back before it makes the effect of a hit", shown_by: [("AShooterImpactEffect::SpawnImpactEffects", NO_HIT_EFFECT_ON_A_SERVER.clone())].to_vec() },
+        PassedBy { value: "APrimalBuff::PostprocessMaterialAdjusters", why: "it only changes the picture on the player's own screen", shown_by: Vec.new<(str, str)>() },
     ].to_vec()
 }
 
@@ -339,6 +366,56 @@ const NO_HIT_EFFECT_ON_A_SERVER: str = "(iVar5 = AActor::IsActorTickAllowed((AAc
 const NO_PARTS_ON_A_SERVER: str = "iVar3 = AActor::IsActorTickAllowed((AActor *)this->ParentHarvestingComponent), iVar3 != 1)) {"
 const ROOT_ON_A_SERVER: str = "USceneComponent::AttachTo(local_3e8,local_350,(FName)0x0,SnapToTarget,false);\n  }\n  else {"
 
+/// The values passed by because of who looks at them: every function of ARK's server that names each. The part of the program that
+/// describes a class to its scripts names all of them, and what makes or unmakes an object some: neither is listed.
+fn looked_at_only_by() -> Vec<(str, Vec<str>)> {
+    [
+        ("APrimalStructure::bUsesWorldSpaceMaterial", ["APrimalStructure::AllowCreateDynamicMaterials", "APrimalStructure::ClearCustomColors_Implementation", "APrimalStructure::SetDinoSaddleAttachment", "APrimalStructure::SetStructureCollisionChannels", "APrimalStructure::SetupDynamicMeshMaterials", "APrimalStructure::Unstasis"].to_vec()),
+        ("APrimalStructure::bForceCreateDynamicMaterials", ["APrimalStructure::AllowCreateDynamicMaterials"].to_vec()),
+        ("APrimalStructure::StructureTag", Vec.new<str>()),
+        ("UPrimalItem::CustomFlags", Vec.new<str>()),
+        ("AActor::UniqueGuidId", ["AActor::PreSave", "AHibernationManager::Hibernate", "APrimalDinoAIController::NotifyBump", "UPrimalInventoryComponent::LoadedFromSaveGame", "UWorld::SaveToFile"].to_vec()),
+        ("UPrimitiveComponent::CachedMaxDrawDistance", ["InternalConstructor<ULandscapeSplinesComponent>", "UPrimitiveComponent::CreateRenderState_Concurrent", "UPrimitiveComponent::PostLoad", "UPrimitiveComponent::SetCullDistance"].to_vec()),
+        ("UPrimitiveComponent::LDMaxDrawDistance", ["InternalConstructor<ULandscapeSplinesComponent>", "UPrimitiveComponent::CreateRenderState_Concurrent", "UPrimitiveComponent::PostLoad"].to_vec()),
+        ("UPrimitiveComponent::bUseAbsoluteMaxDrawDisatance", ["UPrimitiveComponent::SetAbsoluteMaxDrawScale"].to_vec()),
+        ("ABrush::BrushType", ["ABrush::GetWireColor", "ABrush::PostLoad"].to_vec()),
+        ("APrimalStructure::FloatingHudLocTextOffset", ["APrimalStructure::DrawHUD", "APrimalStructurePlacer::DrawStructurePreviewHUD"].to_vec()),
+        ("APrimalBuff::bOverrideBuffDescription", ["UPrimalCharacterStatusComponent::DrawLocalPlayerHUDDescriptions"].to_vec()),
+        ("APrimalBuff::bAlwaysShowBuffDescription", ["UPrimalCharacterStatusComponent::DrawLocalPlayerHUDDescriptions"].to_vec()),
+        ("UPrimalItem::DurabilityString", ["UPrimalItemInventoryToolTipWidget::UpdateStatsInfo"].to_vec()),
+        ("UPrimalItem::PreviewCameraRotation", ["ASOTFNotification::PostInitializeComponents", "ASOTFNotification::UpdateImages", "UUI_DyeItem::SelectedDyeRegionButton"].to_vec()),
+        ("UPrimalItem::bUseBPCustomInventoryWidgetText", ["UPrimalItem::GetMiscInfoString"].to_vec()),
+        ("UPrimalItem::bUseSkinnedBPCustomInventoryWidgetText", ["UPrimalItem::GetMiscInfoString"].to_vec()),
+        ("APrimalBuff::bOnlyActivateSoundForInstigator", ["APrimalBuff::SetupForInstigator", "APrimalBuff::Tick"].to_vec()),
+        ("APrimalEmitterSpawnable::bHighPrioritySound", ["APrimalEmitterSpawnable::TemplateAllowActorSpawn"].to_vec()),
+        ("AShooterImpactEffect::bOverridePawnHitFX", ["AShooterImpactEffect::GetImpactFX"].to_vec()),
+        ("AShooterImpactEffect::SurfaceImpactSpawnActors", ["AShooterImpactEffect::GetImpactActorClass"].to_vec()),
+        ("APrimalBuff::PostprocessMaterialAdjusters", ["APrimalBuff::PostProcessModifyBlendableMaterial"].to_vec()),
+    ].to_vec()
+}
+
+/// `Value` of `Class::Value`.
+fn own_name(value: str) -> str {
+    let at = value.find("::") catch { NotFound => return value.clone() }
+    value[at + 2u64..value.len()].clone()
+}
+
+/// Fails when a function that is not known to looks at one of them, or a known one no longer does.
+fn check_who_looks(dir: str, functions: Vec<StockFunction>) needs { std.sys.Fs, std.tasks.Tasks } fails { ReadFault } {
+    let all = looked_at_only_by()
+    let words: Set<str> = Set.new()
+    for i in 0..all.len() { let _ = words.insert(own_name(all[i].0)) }
+    let found = read_mentions(dir, functions, words)
+    for i in 0..all.len() {
+        let by = found.lookup(own_name(all[i].0)) ?? Vec.new<str>()
+        for k in 0..by.len() {
+            if by[k].starts_with("Z_Construct") || by[k].starts_with("`") || all[i].1.contains(by[k]) { continue }
+            fail ReadFault { what: "${by[k]} looks at ${all[i].0}: the rule for it has no ground" }
+        }
+        for k in 0..all[i].1.len() { if !by.contains(all[i].1[k]) { fail ReadFault { what: "${all[i].1[k]} no longer looks at ${all[i].0}: read the rule for it again" } } }
+    }
+}
+
 /// Why a dedicated server passes a value by, or empty.
 pub fn passed_reason(value: str) -> str {
     let all = passed_by()
@@ -347,7 +424,8 @@ pub fn passed_reason(value: str) -> str {
 }
 
 /// Fails when ARK's code no longer shows why a value is passed by.
-pub fn check_passed_rule(dir: str, functions: Vec<StockFunction>) needs { std.sys.Fs } fails { ReadFault } {
+pub fn check_passed_rule(dir: str, functions: Vec<StockFunction>) needs { std.sys.Fs, std.tasks.Tasks } fails { ReadFault } {
+    check_who_looks(dir, functions)?
     let pieces = piece_grounds()
     for i in 0..pieces.len() { if !body_named(dir, functions, pieces[i].0)?.contains(pieces[i].1) { fail ReadFault { what: "${pieces[i].0} does not hold ${pieces[i].1}: the rule for items' pieces has no ground" } } }
     let all = passed_by()
