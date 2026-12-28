@@ -723,7 +723,7 @@ class Reader:
         self.own_class = {BASE + at: kind for kind, some in self.a.class_pointers.items() for at in some}
         # The compiler marks what the source calls `const` in the name.
         self.fixed = {name for name, places in self.a.by_name.items() if any(k == "data" and m.startswith("?") and m.endswith("B") for _, _, k, m in places)}
-        self.starts = sorted(self.a.names)
+        self.starts, self.table_names = sorted(self.a.names), []
         self.sizes = {r: n for places in program.funcs.values() for r, n, _ in places}
 
     def global_value(self, at, n, name, s):
@@ -1438,7 +1438,15 @@ class Reader:
         # there, the table without a name is a later part's.
         if kind not in self.tables:
             head = f"??_7{kind}@@6B"
-            self.tables[kind] = [rva for name, rva in self.a.by_mangled.items() if name.startswith(head) and not re.match("I[A-Z]|@$", name[len(head):])]
+            if not self.table_names:
+                self.table_names = sorted((name, rva) for name, rva in self.a.by_mangled.items() if name.startswith("??_7"))
+            k = bisect.bisect_left(self.table_names, (head,))
+            own = self.tables[kind] = []
+            while k < len(self.table_names) and self.table_names[k][0].startswith(head):
+                name, rva = self.table_names[k]
+                k += 1
+                if not re.match("I[A-Z]|@$", name[len(head):]):
+                    own.append(rva)
         own = self.tables[kind]
         try:
             return const(BASE + (own[0] if len(own) == 1 else self.a.table_of(kind)), 64)

@@ -7,6 +7,8 @@ these functions touch, each function as a function on that struct, and the bindi
 that cannot be read whole is left out and named by `--why`: nothing here is guessed and nothing holds an answer.
 """
 import argparse
+import hashlib
+import os
 from collections import Counter, defaultdict
 import json
 from pathlib import Path
@@ -1012,6 +1014,51 @@ def package(made, families):
     return out
 
 
+class Unread:
+    """Which functions the reader cannot read whole, and why, for as long as its code is what it is: a run that was cut off goes on
+    from there, and one after a change to something else reads only what can be read."""
+
+    def __init__(self):
+        here = Path(__file__).resolve().parent
+        code = hashlib.sha256(b"".join(f.read_bytes() for f in sorted([*here.glob("native_*.py"), here / "ark_image.py", here / "engine_calls.py", here / "script_questions.py"])))
+        stamp = image.PROGRAM.stat()
+        code.update(f"{stamp.st_size} {int(stamp.st_mtime)}".encode())
+        self.path = image.KEEP / f"unread-{code.hexdigest()[:16]}.tsv"
+        self.known = {}
+        self.read()
+
+    def read(self):
+        if self.path.exists():
+            for line in self.path.read_text().splitlines(keepends=True):
+                if line.endswith("\n") and line.count("\t") == 1:
+                    name, why = line[:-1].split("\t")
+                    self.known[name] = why
+
+    def find(self, made, names):
+        """Reads those nobody read yet, two at a time."""
+        names = [n for n in names if n not in self.known]
+        children = []
+        for k in range(2 if len(names) > 40 else 0):
+            if pid := os.fork():
+                children.append(pid)
+                continue
+            try:
+                with self.path.open("a", buffering=1) as out:
+                    for name in names[k::2]:
+                        made.add(name)
+                        # Whether two types have one name hangs on what was read before.
+                        if not (why := made.why.get(name, "")).startswith("two types"):
+                            out.write(name + "\t" + re.sub(r"\s+", " ", why) + "\n")
+                os._exit(0)
+            except BaseException:
+                import traceback
+                traceback.print_exc()
+                os._exit(1)
+        if any(os.waitpid(pid, 0)[1] for pid in children):
+            raise SystemExit("reading the functions failed")
+        self.read()
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("families", nargs="+")
@@ -1025,14 +1072,19 @@ def main():
     for file in (ROOT / "client-answers" / "answers").glob("native-*.tsv"):
         with file.open() as lines:
             asked.update(line[2:].split("\t")[0] for line in lines if line.startswith("# "))
-    families, count = {}, 0
+    families, count, all_names, unread = {}, 0, {}, Unread()
     for family in args.families:
         names = [c[1] for line in (ROOT / "ark-client-list" / "stock.tsv").read_text().splitlines()
                  if (c := line.split("\t"))[0] == family and not c[2] and c[1] in asked and args.only in c[1]]
+        all_names[family] = names, [one for name in sorted(names) for many in [len(made.reader.p.variants(name))]
+                                    for one in ([name] if many == 1 else [f"{name}#{i + 1}" for i in range(many)])]
+    unread.find(made, [one for _, ones in all_names.values() for one in ones])
+    for family, (names, ones) in all_names.items():
         first = len(made.functions)
-        for name in sorted(names):
-            many = len(made.reader.p.variants(name))
-            for one in [name] if many == 1 else [f"{name}#{i + 1}" for i in range(many)]:
+        for one in ones:
+            if why := unread.known.get(one):
+                made.why[one] = why
+            else:
                 made.add(one)
         families[family] = made.functions[first:]
         count += len(names)
