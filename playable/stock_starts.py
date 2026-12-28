@@ -55,8 +55,8 @@ def wire_transform(a, position, quaternion):
     return (*struct.unpack('<3f', a.read(decoded, 12)), a.get(angles, 'FRotator', 'Yaw'))
 
 
-def first_starts(world):
-    """All draws in every region. Each request has no previous spawn or nearby bodies."""
+def mount_starts(world):
+    """Give both RestartPlayer and the exhaustive first-draw check the same map actors."""
     a = world.ark
     ground = Ground(world)
 
@@ -66,14 +66,6 @@ def first_starts(world):
         return 0
 
     a.answer('UVictoryCore::OverlappingActors', overlaps)
-    pc = construct(a, 'AShooterPlayerController')
-    ps = construct(a, 'AShooterPlayerState')
-    data = construct(a, 'UPrimalPlayerData')
-    a.set(pc, 'AController', 'PlayerState', ps)
-    a.set(ps, 'AShooterPlayerState', 'MyPlayerData', data)
-    config = (data + a.layouts.field('UPrimalPlayerData', 'MyData')[0]
-              + a.layouts.field('FPrimalPlayerDataStruct', 'MyPlayerCharacterConfig')[0])
-    a.set(world.state, 'AShooterGameState', 'bAllowSpawnPointSelection', 1)
     starts, counts = {}, Counter()
     for zone, point, quat in transforms():
         start = construct(a, 'APlayerStart')
@@ -89,6 +81,21 @@ def first_starts(world):
     buf = a.alloc(len(starts) * 8)
     a.write(buf, struct.pack(f'<{len(starts)}Q', *starts))
     a.set(world.mode, 'AGameMode', 'PlayerStarts', struct.pack('<Qii', buf, len(starts), len(starts)))
+    return ground, starts, counts
+
+
+def first_starts(world):
+    """All draws in every region. Each request has no previous spawn or nearby bodies."""
+    a = world.ark
+    ground, starts, counts = mount_starts(world)
+    pc = construct(a, 'AShooterPlayerController')
+    ps = construct(a, 'AShooterPlayerState')
+    data = construct(a, 'UPrimalPlayerData')
+    a.set(pc, 'AController', 'PlayerState', ps)
+    a.set(ps, 'AShooterPlayerState', 'MyPlayerData', data)
+    config = (data + a.layouts.field('UPrimalPlayerData', 'MyData')[0]
+              + a.layouts.field('FPrimalPlayerDataStruct', 'MyPlayerCharacterConfig')[0])
+    a.set(world.state, 'AShooterGameState', 'bAllowSpawnPointSelection', 1)
     answers = {}
     for zone, count in counts.items():
         a.set(config, 'FPrimalPlayerCharacterConfigStruct', 'PlayerSpawnRegionIndex', zone)

@@ -330,7 +330,7 @@ priv fn handle_island_ui_input(
                     let sks = sess.structures.keys_view()
                     for si in 0..sks.len() {
                         let .Some(st) = sess.structures.lookup(sks[si]) else { continue }
-                        if st.destroyed || st.inv_comp_guid == 0u32 { continue }
+                        if st.hidden || st.inv_comp_guid == 0u32 { continue }
                         let ddx = st.px - p_ue_x; let ddy = st.py - p_ue_y
                         let d2 = ddx * ddx + ddy * ddy
                         if d2 < best_d2 { best_d2 = d2; best_ag = st.actor_guid; best_ig = st.inv_comp_guid }
