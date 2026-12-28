@@ -510,7 +510,7 @@ class Blueprints:
         a.set(at, "UScriptStruct", "CppStructOps", ops)
         a.call("UScriptStruct::PrepareCppStructOps", at)
         # A script that writes a whole struct gives one value a member, in their order.
-        members, known = [], self.registered("UScriptStruct", name)
+        members, known = [], {field for up in self.native_chain(name) for field in self.registered("UScriptStruct", up)}
         for field in a.layouts.of(name)[1]:
             if known and field not in known or field == "AlignmentDummy":
                 continue
