@@ -102,10 +102,18 @@ pub fn preview_cube_irradiance(data: [u8]) -> Option<Vec<f32>> {
 /// `FPreviewScene`'s default `LightRotation` is (Pitch -40, Yaw -67.5); the widget keeps the C++
 /// `DirectionalLightBrightness` 4.0 and white `DirectionalLightColor`, and cooks `AmbientBrightness` 4.0.
 /// @derived UUI_PreviewWidget::AddToViewport / FPreviewScene::ConstructionValues (ShooterGame.pdb)
-pub fn upload_preview_scene_lighting(content_root: str) needs { std.sys.Fs, ArkWgpuHost } {
+pub fn upload_preview_scene_lighting(content_root: str) needs { std.sys.Fs, std.sys.Stdio, ArkWgpuHost } {
     let path = std.path.join(content_root, PREVIEW_AMBIENT_CUBE_REL)
-    let .Some(raw) = (try { .Some(std.sys.Fs.read(path)?) } catch { std.sys.IoError { .. } => .None }) else { return }
-    let .Some(sh) = preview_cube_irradiance(raw.view_of()) else { return }
+    let raw: Option<Vec<u8>> = try { .Some(std.sys.Fs.read(path)?) } catch { std.sys.IoError { .. } => .None }
+    let found: Option<Vec<f32>> = if raw is .Some(bytes) { preview_cube_irradiance(bytes.view_of()) } else { .None }
+    // Without its cube the sky light adds nothing; the directional light does not depend on it.
+    let sh = match move found {
+        .Some(v) => v
+        .None => {
+            std.sys.Stdio.eprintln("inventory body: no sky light, ${PREVIEW_AMBIENT_CUBE_REL} is missing or unreadable")
+            Vec.filled(28u64, 0.0f32)
+        }
+    }
     let pitch = 40.0f32 * std.f32.PI / 180.0f32
     let yaw = 67.5f32 * std.f32.PI / 180.0f32
     let toward_camera = std.f32.cos(pitch) * std.f32.cos(yaw)

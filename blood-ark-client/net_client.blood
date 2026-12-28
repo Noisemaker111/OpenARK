@@ -529,6 +529,8 @@ pub struct ReplicatedPlayerStatus {
     pub spawn_ue_z: f32
 }
 
+/// A new survivor before the server's values arrive: every status at its maximum, weight at zero.
+/// @derived UPrimalCharacterStatusComponent::InitializeComponent, UPrimalCharacterStatusComponent::UPrimalCharacterStatusComponent (MaxStatusValues), PlayerCharacterStatusComponent_BP (MaxStatusValues[7] = 100)
 pub fn ReplicatedPlayerStatus.default_empty() -> ReplicatedPlayerStatus {
     ReplicatedPlayerStatus {
         received_subobject: false,
@@ -536,18 +538,18 @@ pub fn ReplicatedPlayerStatus.default_empty() -> ReplicatedPlayerStatus {
         extra_level: 0u16,
         experience_points: 0.0f32,
         max_health: 100.0f32,
-        current_health: 92.0f32,
+        current_health: 100.0f32,
         max_stamina: 100.0f32,
-        current_stamina: 80.0f32,
+        current_stamina: 100.0f32,
         max_oxygen: 100.0f32,
-        current_oxygen: 96.0f32,
+        current_oxygen: 100.0f32,
         max_food: 100.0f32,
-        current_food: 84.0f32,
+        current_food: 100.0f32,
         max_water: 100.0f32,
-        current_water: 88.0f32,
-        max_weight: 200.0f32,
-        current_weight: 72.0f32,
-        max_inventory_weight: 200.0f32,
+        current_water: 100.0f32,
+        max_weight: 100.0f32,
+        current_weight: 0.0f32,
+        max_inventory_weight: 100.0f32,
         inventory_comp_guid: 0u32,
         move_comp_guid: 0u32,
         mounted_dino_guid: 0u32,
@@ -569,12 +571,12 @@ priv fn norm_ratio(cur: f32, mx: f32, fallback: f32) -> f32 {
 pub fn ReplicatedPlayerStatus.to_hud_stats(st: ReplicatedPlayerStatus) -> SurvivorStats {
     let w_max = if st.max_inventory_weight > 1.0f32 { st.max_inventory_weight } else { st.max_weight }
     SurvivorStats {
-        health: norm_ratio(st.current_health, st.max_health, 0.92f32),
-        stamina: norm_ratio(st.current_stamina, st.max_stamina, 0.80f32),
-        oxygen: norm_ratio(st.current_oxygen, st.max_oxygen, 0.96f32),
-        food: norm_ratio(st.current_food, st.max_food, 0.84f32),
-        water: norm_ratio(st.current_water, st.max_water, 0.88f32),
-        weight: norm_ratio(st.current_weight, w_max, 0.10f32),
+        health: norm_ratio(st.current_health, st.max_health, 1.0f32),
+        stamina: norm_ratio(st.current_stamina, st.max_stamina, 1.0f32),
+        oxygen: norm_ratio(st.current_oxygen, st.max_oxygen, 1.0f32),
+        food: norm_ratio(st.current_food, st.max_food, 1.0f32),
+        water: norm_ratio(st.current_water, st.max_water, 1.0f32),
+        weight: norm_ratio(st.current_weight, w_max, 0.0f32),
     }
 }
 
