@@ -40,7 +40,7 @@ priv fn ts_noise_pass(fx: TsEffects, name: str) -> Option<u64> {
 /// Records the two dispatches that make the noise. The result is `size` cubed RGBA8 SNORM.
 /// `.None` when the install's effects lack a pass or wgpu refuses one.
 /// @derived SimulClouds_MD.dll BaseCloudRenderer::Create3DNoiseTexture (random_3d_compute, noise_3d_compute)
-pub fn ts_edge_noise(fx: TsEffects, settings: TsEdgeNoise, enc: u64) -> Option<TsNoiseTexture> needs { WgpuFfi } {
+pub fn ts_edge_noise(fx: TsEffects, settings: TsEdgeNoise, enc: u64) -> Option<TsNoiseTexture> needs { std.sys.Env, std.sys.Fs, WgpuFfi } {
     let .Some(random_at) = ts_noise_pass(fx, "simul_rendernoise/random_3d_compute/p0") else { return .None }
     let .Some(noise_at) = ts_noise_pass(fx, "simul_rendernoise/noise_3d_compute_float/p0") else { return .None }
     let random_format: Vec<TsUavFormat> = [TsUavFormat { name: "targetTexture32", wgsl: "rgba32float", format: 0x29u32 }]

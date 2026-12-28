@@ -116,7 +116,7 @@ priv fn rp_still(pass_name: str) -> bool {
 /// Dispatches one exported call and returns how many outputs had a stock reference and how
 /// many of those matched it (at least 99% of written texels).
 /// @derived Engine/Binaries/ThirdParty/Simul/Win64/shaderbin/*.fxo (stock ShooterGame.exe RenderDoc frame)
-priv fn rp_call(dir: str, passes: [TsPass], states: [TsState]) -> (u64, u64) needs { std.sys.Fs, WgpuFfi } {
+priv fn rp_call(dir: str, passes: [TsPass], states: [TsState]) -> (u64, u64) needs { std.sys.Env, std.sys.Fs, WgpuFfi } {
     let manifest = try { std.sys.Fs.read_text("$dir/manifest.txt")? } catch { std.sys.IoError { .. } => return (0u64, 0u64), std.Malformed { .. } => return (0u64, 0u64) }
     let lines = manifest.lines()
     let pass_name = ""
