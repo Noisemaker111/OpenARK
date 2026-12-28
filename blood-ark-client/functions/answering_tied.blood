@@ -286,6 +286,12 @@ priv fn answering_tied_1(function: str, mut f: Frame) -> bool {
             f.put(["this.bIsHovered"], if this.b_is_hovered { "T" } else { "F" })
             f.give("-")
         }
+        "ULevel::IsPersistentLevel" => {
+            let this = ULevel { owning_world: f.thing(["this.OwningWorld"]) }
+            let this_owning_world = UWorld { persistent_level: f.thing(["this.OwningWorld.PersistentLevel"]) }
+            let given = ULevel.is_persistent_level(this, this_owning_world)
+            f.give(if given { "T" } else { "F" })
+        }
         "UPartyBeaconState::DoesReservationFit" => {
             let this = UPartyBeaconState { num_consumed_reservations: f.number(["this.NumConsumedReservations"]).to_i32(), max_reservations: f.number(["this.MaxReservations"]).to_i32(), num_players_per_team: f.number(["this.NumPlayersPerTeam"]).to_i32() }
             let arg0 = FPartyReservation { party_members_count: f.number(["arg0.PartyMembers#num"]).to_i32() }
