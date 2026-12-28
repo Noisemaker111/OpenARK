@@ -88,7 +88,7 @@ class Rows:
         self.some, self.share, self.shares = some, share, shares
         self.w, self.a = w, w.ark
         self.heads, self.answers, self.unanswered = [], [], Counter()
-        self.functions, self.missed, self.facts = {}, [], {}
+        self.functions, self.missed, self.facts, self.noted = {}, [], {}, set()
 
     def head(self, function, inputs, outputs):
         self.functions[function] = self.a.watch(function)
@@ -120,7 +120,10 @@ class Rows:
             if (not bits or name in marks) and (not only or name in only) and any(at <= k < at + size for k in read):
                 names.append(name)
         names = sorted((set(names) & decisive_names()) - set(unsaid))
-        self.answers.append(((self.subject, len(self.answers)), f"& {function}\t{subject}\t{' '.join(names)}"))
+        line = f"& {function}\t{subject}\t{' '.join(names)}"
+        if line not in self.noted:
+            self.noted.add(line)
+            self.answers.append(((self.subject, len(self.answers)), line))
 
     def _left_out(self, e, part=""):
         why = part + str(e).split(" < ")[0]
