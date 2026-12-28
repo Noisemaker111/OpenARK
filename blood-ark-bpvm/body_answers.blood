@@ -10,7 +10,11 @@ fn has_body_answer(lower: str) -> bool {
         | "setchildmeshaffectsdistancefield" | "bpsetforcedaggro" | "getaggroentry" | "possess" | "unpossess" | "addinputvector" | "consumemovementinputvector"
         | "getnumchildrencomponents" | "clearmoveignoreactors" | "getmyplayerhud" | "getsaddlemeshcomponents" | "getsaddlemeshcomponent" | "jump"
         | "bpgetalllinkedstructures" | "setenabled" | "dodeathharvestingfadeout" | "disablesurfacecamerainterpolation"
-        | "findnewtarget" | "bpsetbonemodifiers" | "setactorrelativerotation" => true
+        | "findnewtarget" | "bpsetbonemodifiers" | "setactorrelativerotation" | "getnumpassengerseats" | "isexceedingmaxspeed" | "takedamage" | "setstate"
+        | "isriftdino" | "endcharging" | "turnatrate" | "lookupatrate" | "orbitcamoff" | "orbitcamon"
+        | "unhidegrenade" | "canbestoredbyexosuit" | "adjustvolume" | "isspectator" | "endsurfacecamera" | "spawndefaultcontroller" | "updatevisuals"
+        | "clientstopcamerashake" | "hidebonebyname" | "unhidebonebyname" | "addradialimpulse" | "hidesubtitles" | "setcollisionresponsetoallchannels" | "destroystructuresplacedonfloor"
+        | "setmissiontimeremaining" | "netforceupdateaimedcharacters" | "getbasedmovementcomponent" => true
         _ => false
     }
 }
@@ -339,6 +343,128 @@ fn ArkNativeHost.body_answer(mut host: ArkNativeHost, id: ObjectId, lower: str, 
             host.keep(id, "CurrentBoneModifiers", .Array(move kept))
             .None
         }
+        // @derived ShooterGameServer.pdb APrimalDinoCharacter::GetNumPassengerSeats bUseSaddlePassengerSeatsWhenAvailable, NoSaddlePassengerSeats
+        "getnumpassengerseats" => {
+            let class = class_arg_name(host.held(id, "SaddleItemClass"))
+            let of: Value = if !host.held_flag(id, "bUseSaddlePassengerSeatsWhenAvailable") || class.is_empty() || eq_ignore_ascii_case(class, "None") { host.held(id, "NoSaddlePassengerSeats") } else {
+                let saddle = host.default_object(class)
+                host.held(saddle, "SaddlePassengerSeats")
+            }
+            let many = 0i32
+            if of is .Array(l) { for i in 0..l.len() { if !first.as_bool() || !l[i].get_struct_field("bPreventManualPassenger").as_bool() { many += 1i32 } } }
+            .Some(.Int(many))
+        }
+        // @derived ShooterGameServer.pdb UMovementComponent::IsExceedingMaxSpeed
+        "isexceedingmaxspeed" => {
+            let most = if first.as_f32() <= 0.0f32 { 0.0f32 } else { first.as_f32() }
+            let v = host.held(id, "Velocity").as_vector()
+            .Some(.Bool(most * most * 1.01f32 < v.x * v.x + v.y * v.y + v.z * v.z))
+        }
+        // @derived ShooterGameServer.pdb AActor::TakeDamage
+        "takedamage" => {
+            if host.lists_nobody { return .None }
+            let causer: Option<ObjectId> = match arg_at(args, 3).as_object() { .Some(c) => .Some(c), .None => arg_at(args, 2).as_object() }
+            let kind = class_arg_name(arg_at(args, 1).get_struct_field("DamageTypeClass"))
+            .Some(.Float(host.deal_blow(id, first.as_f32(), Blow { kind, causer, from: Vec3.zero(), blast: false })))
+        }
+        // What it was at ends, and the other begins.
+        // @derived ShooterGameServer.pdb APrimalDinoCharacter::SetState ActiveState
+        // @runs UPrimalAIState::OnEndEvent UPrimalAIState::OnBeginEvent
+        "setstate" => {
+            if !host.is_a(id, "PrimalDinoCharacter") { return .None }
+            if host.held(id, "ActiveState").as_object() is .Some(was) { let _ = host.raise(was, "OnEndEvent", []) }
+            host.keep(id, "ActiveState", .Object(first.as_object()))
+            if first.as_object() is .Some(now) { let _ = host.raise(now, "OnBeginEvent", []) }
+            .None
+        }
+        // @derived ShooterGameServer.pdb APrimalDinoCharacter::IsRiftDino
+        "isriftdino" => .Some(.Bool(host.held_flag(id, "bIsRiftDino") && host.held(id, "OwnerRift").as_object().is_some()))
+        // @derived ShooterGameServer.pdb APrimalDinoCharacter::EndCharging bUseBPOnEndCharging
+        // @runs APrimalDinoCharacter::BPOnEndCharging
+        "endcharging" => {
+            if first.as_bool() || host.held_flag(id, "bIsCharging") {
+                host.keep(id, "bIsCharging", .Bool(false))
+                let _ = host.raise_if(id, "bUseBPOnEndCharging", "BPOnEndCharging", [])
+                host.keep(id, "LastChargeEndTime", .Double(host.world_time_seconds()))
+            }
+            .None
+        }
+        // @derived ShooterGameServer.pdb APrimalCharacter::TurnAtRate, LookUpAtRate bOrbitCamera, OrbitCamRot: what is asked of a player's own view
+        "turnatrate" | "lookupatrate" => {
+            if host.held_flag(id, "bOrbitCamera") {
+                let r = host.held(id, "OrbitCamRot").as_rotator()
+                let by = first.as_f32() * host.held_num(id, if lower == "turnatrate" { "BaseTurnRate" } else { "BaseLookUpRate" }) * host.last_delta_seconds
+                host.keep(id, "OrbitCamRot", .Rotator(if lower == "turnatrate" { Rotator.new(r.pitch, r.yaw + by, r.roll) } else { Rotator.new(r.pitch + by, r.yaw, r.roll) }))
+            }
+            .None
+        }
+        // @derived ShooterGameServer.pdb APrimalCharacter::OrbitCamOn, OrbitCamOff
+        "orbitcamoff" => { host.keep(id, "bOrbitCamera", .Bool(false)); .None }
+        "orbitcamon" => { host.keep(id, "bOrbitCamera", .Bool(true)); .None }
+        // @derived ShooterGameServer.pdb APrimalWeaponGrenade::UnHideGrenade
+        "unhidegrenade" => { host.keep(id, "bHiddenGrenadeFPV", .Bool(false)); .None }
+        // @derived ShooterGameServer.pdb APrimalStructure::CanBeStoredByExosuit_Implementation, AllowPickupStructureItem
+        "canbestoredbyexosuit" => {
+            if !host.held_flag(id, "bCanBeStoredByExosuit") { return .Some(.Some(.Bool(false))) }
+            return .None
+        }
+        // @derived ShooterGameServer.pdb AShooterPlayerController::IsSpectator AController IsInState
+        "isspectator" => .Some(.Bool(eq_ignore_ascii_case(host.held(id, "StateName").as_str_value(), "Spectating") && host.held(id, "PlayerState").as_object().is_some()))
+        // Seen, felt or heard only by the player whose own game it is.
+        // @derived ShooterGameServer.pdb APlayerController::ClientStopCameraShake, UUI_Subtitles::HideSubtitles, UAudioComponent::AdjustVolume, AShooterPlayerController::EndSurfaceCamera
+        "clientstopcamerashake" | "hidesubtitles" | "adjustvolume" | "endsurfacecamera" | "netforceupdateaimedcharacters" => .None
+        // @derived ShooterGameServer.pdb USkinnedMeshComponent::HideBoneByName, UnHideBoneByName, IsBoneHiddenByName BoneVisibilityStates
+        "hidebonebyname" | "unhidebonebyname" => {
+            let left = Vec.new<Value>()
+            if host.held(id, "HiddenBones") is .Array(l) { for i in 0..l.len() { if !eq_ignore_ascii_case(l[i].as_str_value(), first.as_str_value()) { left.push(l[i].clone()) } } }
+            if lower == "hidebonebyname" { left.push(.Name(first.as_str_value())) }
+            host.keep(id, "HiddenBones", .Array(move left))
+            .None
+        }
+        // A body no physics moves takes no push.
+        // @derived ShooterGameServer.pdb UPrimitiveComponent::AddRadialImpulse, UPrimitiveComponent::GetBodyInstance
+        "addradialimpulse" => .None
+        // @derived ShooterGameServer.pdb UPrimitiveComponent::SetCollisionResponseToAllChannels, FBodyInstance::SetResponseToAllChannels
+        "setcollisionresponsetoallchannels" => {
+            let body = host.held(id, "BodyInstance")
+            if body is .None { body = .Struct { type_name: "BodyInstance", fields: [] } }
+            host.keep(id, "BodyInstance", body.with_struct_field("CollisionProfileName", .Name("Custom")).with_struct_field("ResponseToAll", first))
+            .None
+        }
+        // @derived ShooterGameServer.pdb APawn::SpawnDefaultController AIControllerClass
+        "spawndefaultcontroller" => {
+            let class = class_arg_name(host.held(id, "AIControllerClass"))
+            if host.held(id, "Controller").as_object().is_some() || class.is_empty() || eq_ignore_ascii_case(class, "None") { return .Some(.None) }
+            if host.lists_nobody { return .None }
+            let mind = host.spawn_actor_at(class, host.get_actor_location(id), .None)
+            let _ = host.begin_life(mind)
+            let _ = host.try_native(mind, "Possess", [.Object(.Some(id))])
+            .None
+        }
+        // @derived ShooterGameServer.pdb APrimalStructureItemContainer_VisualItems::UpdateVisuals bDoItemVisuals, bHasItems, bPreviousHasItems
+        // @runs APrimalStructureItemContainer_VisualItems::BPUpdateItemVisuals
+        "updatevisuals" => {
+            if host.held_flag(id, "bDoItemVisuals") && host.held_flag(id, "bPreviousHasItems") != host.held_flag(id, "bHasItems") {
+                host.keep(id, "bPreviousHasItems", .Bool(host.held_flag(id, "bHasItems")))
+                let _ = host.raise(id, "BPUpdateItemVisuals", [])
+            }
+            .None
+        }
+        // What stands on a floor falls with it.
+        // @derived ShooterGameServer.pdb APrimalStructure::DestroyStructuresPlacedOnFloor StructuresPlacedOnFloor
+        "destroystructuresplacedonfloor" => {
+            if host.held(id, "StructuresPlacedOnFloor") is .Array(l) {
+                for i in 0..l.len() { if l[i].as_object() is .Some(one) { if !host.lists_nobody { let _ = host.deal_blow(one, 1000000.0f32, Blow { kind: "DamageType", causer: .None, from: Vec3.zero(), blast: false }) } } }
+            }
+            .None
+        }
+        // @derived ShooterGameServer.pdb AMissionType::SetMissionTimeRemaining MissionStartNetworkTime, MissionMaxDurationSeconds
+        "setmissiontimeremaining" => {
+            host.keep(id, "MissionStartNetworkTime", .Double(host.network_time_seconds() - host.held_num(id, "MissionMaxDurationSeconds").to_f64() + first.as_f64()))
+            .None
+        }
+        // @derived ShooterGameServer.pdb APawn::GetMovementBase, ACharacter::GetBasedMovement BasedMovement
+        "getbasedmovementcomponent" => .Some(.Object(host.held(id, "BasedMovement").get_struct_field("MovementBase").as_object()))
         _ => return .None
     }
     .Some(answer)

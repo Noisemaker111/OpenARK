@@ -27,7 +27,7 @@ fn ArkNativeHost.mission_answer(mut host: ArkNativeHost, id: ObjectId, lower: st
             if host.held_flag(id, "CurrentlyDelayed") || wait <= 0.0f32 {
                 host.keep(id, "CurrentlyDelayed", .Bool(false))
                 if !host.held_flag(id, "IsSubModule") { let _ = host.raise(id, "RunSubModulesAtStart", []) }
-                return .Some(.Some(.Int(1i32)))
+                return .Some(.Some(.Int(0i32)))
             }
             host.keep(id, "CurrentlyDelayed", .Bool(true))
             let _ = host.set_named_timer(id, "HandleMissionModuleBegin", wait, false)
@@ -43,7 +43,7 @@ fn ArkNativeHost.mission_answer(mut host: ArkNativeHost, id: ObjectId, lower: st
                 if host.held(id, "MyOuter").as_object() is .Some(of) { let _ = host.set_named_timer(of, "ExecuteNextMissionModule", if wait <= 1.0f32 { 1.0f32 } else { wait }, false) }
                 let _ = host.raise(id, "RunSubModulesOnComplete", [])
             }
-            .Some(.Int(1i32))
+            .Some(.Int(0i32))
         }
         // @derived ShooterGameServer.pdb AMissionType_ModularMissionBase::ExecuteNextMissionModule_Implementation CurrModule, Modules
         // @runs IMissionModuleInterface::RunMissionModule
@@ -64,7 +64,7 @@ fn ArkNativeHost.mission_answer(mut host: ArkNativeHost, id: ObjectId, lower: st
         // @derived ShooterGameServer.pdb AMissionType::BPOnMissionComplete_Implementation: empty
         "bponmissioncomplete" => .None
         // @derived ShooterGameServer.pdb UPrimalHarvestingComponent::BPCustomHarvestResource_Implementation
-        "bpcustomharvestresource" => .Some(.Int(0i32))
+        "bpcustomharvestresource" => .Some(.Int(arg_at(args, 1).as_i32()))
         // They go to the players on it, over the net; with none on it nobody hears them.
         // @derived ShooterGameServer.pdb AMissionType::SendNotificationToAllPlayers, SendMissionAlertToAllPlayers PlayersOnMission
         "sendnotificationtoallplayers" | "sendmissionalerttoallplayers" => {
@@ -74,7 +74,7 @@ fn ArkNativeHost.mission_answer(mut host: ArkNativeHost, id: ObjectId, lower: st
         }
         // @derived ShooterGameServer.pdb AShooterGameState::SetNextEnvironmentIndex
         "setnextenvironmentindex" => { host.keep(id, "NextEnvironmentIndex", .Int(first.as_i32())); .None }
-        "getworld" => .Some(.Object(.Some(host.singleton_world)))
+        "getworld" => .Some(.Object(if host.lists_nobody { .None } else { .Some(host.singleton_world) }))
         _ => return .None
     }
     .Some(answer)

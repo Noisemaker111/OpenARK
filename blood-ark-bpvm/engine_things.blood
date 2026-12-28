@@ -13,7 +13,7 @@ fn has_thing_answer(lower: str) -> bool {
         | "setpainvolumeenabled" | "stopactorsound" | "drawdebugarrow" | "setcameramode" | "getcomponentsbyclass" | "getblackboard"
         | "getobjectname" | "getdisplayname" | "doattack" | "setflight" | "istargetwithintether" | "getnummaterials" | "bpiswithinanystructurepreventionvolume"
         | "allowtribegrouppermission" | "setphasestarteddelegate" | "setphaseendeddelegate" | "getmovestatus" => true
-        _ => has_body_answer(lower) || has_mission_answer(lower)
+        _ => has_world_answer(lower) || has_body_answer(lower) || has_mission_answer(lower)
     }
 }
 
@@ -151,60 +151,17 @@ fn call_thing_answer(mut host: ArkNativeHost, target: Option<ObjectId>, lower: s
         }
         // One of the lists the world keeps of what stands in it.
         // @derived ShooterGameServer.pdb UVictoryCore::AddToActorList AWorldSettings ActorLists
-        "addtoactorlist" | "removefromactorlist" => {
+        "addtoactorlist" => {
             if first.as_object() is .Some(_) {
                 let of = host.singleton_world_settings
                 let name = "ActorLists[${arg_at(args, 1).as_i32()}]"
                 let one = arg_at(args, 2).as_object()
                 let left = Vec.new<Value>()
-                if host.held(of, name) is .Array(l) { for i in 0..l.len() { if lower == "addtoactorlist" || l[i].as_object() != one { left.push(l[i].clone()) } } }
-                if lower == "addtoactorlist" { left.push(.Object(one)) }
+                if host.held(of, name) is .Array(l) { for i in 0..l.len() { left.push(l[i].clone()) } }
+                left.push(.Object(one))
                 host.keep(of, name, .Array(move left))
             }
             .None
-        }
-        // @derived ShooterGameServer.pdb UKismetMathLibrary::execSeedRandomStream: one roll is both what it starts from and where it is
-        "seedrandomstream" => {
-            let seed = host.roll().to_i32()
-            if !args.is_empty() { args[0] = .Struct { type_name: "RandomStream", fields: [StructFieldEntry { name: "InitialSeed", val: .Int(seed) }, StructFieldEntry { name: "Seed", val: .Int(seed) }] } }
-            .None
-        }
-        // @derived ShooterGameServer.pdb UKismetMathLibrary::execResetRandomStream
-        "resetrandomstream" => {
-            if !args.is_empty() { args[0] = first.with_struct_field("Seed", first.get_struct_field("InitialSeed")) }
-            .None
-        }
-        // Whoever plays by this number: themselves, or who rides the creature they steer.
-        // @derived ShooterGameServer.pdb UVictoryCore::GetPlayerCharacterByIndex, GetPlayerCharacterByController
-        "getplayercharacterbyindex" => {
-            let ask: Vec<Value> = [first, arg_at(args, 1)]
-            let who: Option<ObjectId> = match call_gameplay_statics_thunk(mut host, target, "getplayercontroller", mut ask) { .Some(.Some(v)) => v.as_object(), _ => .None }
-            .Some(.Object(match who { .Some(pc) => host.survivor_of(pc), .None => .None }))
-        }
-        // @derived ShooterGameServer.pdb UVictoryCore::IsBrainControllingDinoAttached, APrimalCharacter::HasBuffWithCustomTags
-        "isbraincontrollingdinoattached" => {
-            let found = false
-            if first.as_object() is .Some(who) {
-                if host.held(who, "Buffs") is .Array(l) {
-                    for i in 0..l.len() {
-                        if l[i].as_object() is .Some(b) {
-                            let tag = host.held(b, "CustomTag").as_str_value()
-                            if eq_ignore_ascii_case(tag, "BrainControl") || eq_ignore_ascii_case(tag, "BrainSlugControllerBuff") { found = true }
-                        }
-                    }
-                }
-            }
-            .Some(.Bool(found))
-        }
-        // @derived ShooterGameServer.pdb APrimalStructure::BPGetFromID, APrimalStructure::GetFromID AWorldSettings StructureIDMap
-        "bpgetfromid" => {
-            let wanted = arg_at(args, 1).as_i32()
-            let found: Option<ObjectId> = .None
-            if first.as_object().is_some() && !host.lists_nobody {
-                let all = host.find_actors_by_class("PrimalStructure")
-                for i in 0..all.len() { if host.held(all[i], "StructureID").as_i32() == wanted { found = .Some(all[i]); break } }
-            }
-            .Some(.Object(found))
         }
         // The nearest of a list, or none of an empty one.
         // @derived ShooterGameServer.pdb UVictoryCore::GetClosestActorArray (0x012a2b60)
@@ -240,6 +197,7 @@ fn call_thing_answer(mut host: ArkNativeHost, target: Option<ObjectId>, lower: s
             .None
         }
         _ => {
+            if has_world_answer(lower) { return host.world_answer(target, lower, mut args) }
             // On nothing a call is never made.
             let .Some(id) = target else { return .None }
             if has_body_answer(lower) { return host.body_answer(id, lower, mut args) }
