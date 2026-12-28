@@ -257,11 +257,11 @@ priv fn AnswerSheet.compare(mut s: AnswerSheet, subject: str, names: Vec<str>, a
 }
 
 /// `stock-answers <answers folder> <folder for the full lists> [part of an ARK function's name]`
-pub fn cmd_stock_answers(args: Vec<str>) -> u8 needs { std.sys.Fs, std.sys.Stdio } {
+pub fn cmd_stock_answers(args: Vec<str>) -> u8 needs { std.sys.Fs, std.sys.Stdio, std.sys.Env } {
     if args.len() < 3u64 { std.sys.Stdio.eprintln("stock-answers <answers folder> <folder for the full lists> [ARK function]"); return 2u8 }
     let wanted = if args.len() > 3u64 { args[3].clone() } else { "" }
     let done = try { compare_every(args[1], args[2], wanted)? } catch {
-        std.sys.IoError { .. } => 0u64
+        std.sys.IoError { .. } => { std.sys.Stdio.eprintln("a file could not be read: `bash tools/effect-files.sh` fetches the effects"); return 1u8 }
         std.Malformed { .. } => 0u64
     }
     if done == 0u64 { std.sys.Stdio.eprintln("no answers from an ARK function called \"$wanted\""); return 1u8 }
@@ -271,13 +271,14 @@ pub fn cmd_stock_answers(args: Vec<str>) -> u8 needs { std.sys.Fs, std.sys.Stdio
 /// Compares every answers file and prints each function's differences. Gives how many functions there were. Asked about
 /// all of them it also writes `verdicts.tsv` beside the answers, in the columns of `stock-answers/verdicts.tsv`, and our own
 /// numbers as `ours.tsv` with the full lists: a line a question, in the order of the files, for the score to compare itself.
-priv fn compare_every(answers: str, lists: str, wanted: str) -> u64 needs { std.sys.Fs, std.sys.Stdio } fails { std.sys.IoError, std.Malformed } {
+priv fn compare_every(answers: str, lists: str, wanted: str) -> u64 needs { std.sys.Fs, std.sys.Stdio, std.sys.Env } fails { std.sys.IoError, std.Malformed } {
     let done = 0u64
     let verdicts = std.bytes.Bytes.new()
     let numbers = std.bytes.Bytes.new()
     verdicts.push_str("function\tcolumn\tsame\tdiffer\tnot_asked\treason\tblocks_reached\tblocks_total\n")
     // A sky's own light tables, made once as the client makes them.
     let tables = ts_light_tables(TsAtmosphere {})
+    let kinds = ParticleKinds.read()
     let files = std.sys.Fs.list(answers)?
     for f in 0..files.len() {
         if !files[f].name.ends_with(".tsv") { continue }
@@ -302,7 +303,13 @@ priv fn compare_every(answers: str, lists: str, wanted: str) -> u64 needs { std.
                 let inputs = c[2].split(" ")
                 let n = Vec.new<f32>()
                 for k in 0..inputs.len() { n.push(answer_number(inputs[k])) }
-                let .Some(ours) = answer_like_ark(function, tables, n) else { break }
+                let ours = Vec.new<f32>()
+                if function == "UParticleSystemComponent::TickComponent" {
+                    ours = effect_like_ark(kinds, c[1], n)?
+                } else {
+                    let .Some(own) = answer_like_ark(function, tables, n) else { break }
+                    ours = own
+                }
                 if outputs.len() < columns.len() { while ours.len() < columns.len() { ours.push(0.0f32) } }
                 s.compare(c[1], names, n, c[3].split(" "), ours)
                 numbers.push_str("$function\t${std.text.join(ours.map { x => "$x" }, " ")}\n")

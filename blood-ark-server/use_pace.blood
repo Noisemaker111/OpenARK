@@ -1,0 +1,18 @@
+/// When a survivor may use something: awake, and not right after the last use.
+namespace blood_ark_server
+
+/// @derived ShooterGameServer.pdb AShooterPlayerController::ServerMultiUse_Implementation (0x00e65460) TimeSince(LastMultiUseInteractionTime) < 0.35
+priv const USE_PAUSE_MS: u64 = 350u64
+
+/// Whether survivor `ai` of client `pi` may use something now.
+/// @derived ShooterGameServer.pdb AShooterPlayerController::ServerMultiUse_Implementation (0x00e65460), AShooterCharacter::IsGameInputAllowed (0x00bacf10) IsConscious
+fn ArkServer.may_use(srv: ArkServer, pi: u64, ai: u64) -> bool {
+    if srv.peers[pi].view.used_ms is .Some(at) && srv.last_now_ms < at + USE_PAUSE_MS { return false }
+    ai >= srv.gameplay.len() || (srv.gameplay.is_dead[ai] == 0u8 && srv.gameplay.unconscious[ai] == 0u8)
+}
+
+/// Starts the pause: only a use its target offered does, never a refused one.
+/// @derived ShooterGameServer.pdb AShooterPlayerController::ServerMultiUse_Implementation (0x00e65460) LastMultiUseInteractionTime
+fn ArkServer.note_use(mut srv: ArkServer, pi: u64) {
+    srv.peers[pi].view.used_ms = .Some(srv.last_now_ms)
+}
