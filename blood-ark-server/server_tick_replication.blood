@@ -46,6 +46,11 @@ priv fn ArkServer.replicate_structures(mut srv: ArkServer, pi: u64, slots: Vec<u
         }
         if !compat { srv.set_switch_values(layout, mut svals, si) }
         if !compat { srv.set_option_values(layout, mut svals, si) }
+        let owner = srv.bag_owner(st)
+        if !compat && owner != 0u32 {
+            let _ = layout.set_by_name(mut svals, "LinkedPlayerID", .UInt32 { v: owner })
+            let _ = layout.set_by_name(mut svals, "LinkedPlayerName", .Str { v: st.owner_name.clone() })
+        }
         if !compat { srv.structure_scripts.extend_values(st, mut layout, mut svals) }
         if !compat {
             set_paint_values(layout, mut svals, st.dyes)
