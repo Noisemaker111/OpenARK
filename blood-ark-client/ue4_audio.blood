@@ -282,16 +282,22 @@ priv fn read_sound_wave(raw: [u8]) -> (DecodedSoundWave, SoundSamples) fails { U
 
 /// The samples of a cooked `USoundWave` file alone.
 pub fn read_sound_samples(raw: [u8]) -> SoundSamples fails { Ue4Error } {
+    let (from, to) = sound_stream(raw)?
+    match decode_vorbis(raw[from..to]) {
+        .Ok(x) => x.clone()
+        .Err(e) => { fail uerr(e) }
+    }
+}
+
+/// Where in a cooked `USoundWave` file its Ogg Vorbis stream begins and ends.
+fn sound_stream(raw: [u8]) -> (u64, u64) fails { Ue4Error } {
     let pkg = parse_package(raw)?
     for i in 0..pkg.exports.len() {
         let ex = pkg.exports[i]
         if pkg.class_of(ex) != "SoundWave" { continue }
         let .Some(at) = find_oggs_magic(raw, ex.serial_offset, raw.len()) else { fail uerr("it holds no recording") }
         let ogg = parse_ogg_vorbis_stream(raw, at)?
-        match decode_vorbis(raw[ogg.ogg_offset..(ogg.ogg_offset + ogg.ogg_bytes)]) {
-            .Ok(x) => return x.clone()
-            .Err(e) => { fail uerr(e) }
-        }
+        return (ogg.ogg_offset, ogg.ogg_offset + ogg.ogg_bytes)
     }
     fail uerr("it is no recording")
 }

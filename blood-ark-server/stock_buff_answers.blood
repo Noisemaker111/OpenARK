@@ -12,10 +12,31 @@ fn AskedBuffs.new() -> AskedBuffs { AskedBuffs { rt: ServerBpRuntime.new(false),
 
 /// The answer, or not-a-number where its file cannot be read.
 fn AskedBuffs.answer(mut a: AskedBuffs, roots: ArkMapRoots, q: StockAnswer) -> Vec<f32> needs { std.sys.Fs } {
-    let read = try { a.rt.load_class_chain(roots, q.subject)?; true } catch { BpRuntimeError { .. } => false }
+    let read = try { a.rt.know_game_data(roots)?; a.rt.load_class_chain(roots, q.subject)?; true } catch { BpRuntimeError { .. } => false }
     if !read { return [std.f32.NAN] }
     if q.function == "APrimalBuff::BeginPlay" { return a.as_it_starts(roots, q) }
+    let class = a.rt.host.memory.class_of_package(q.subject)
+    let on: blood_ark_bpvm.AskedWearer = if q.inputs[0] == "creature" { .Creature } else { .Survivor }
+    if q.function == "APrimalBuff::Deactivate" { return a.rt.host.buff_as_it_ends(class, on) }
+    if q.function == "APrimalBuff::Tick" {
+        let .Some(wears) = a.worn(roots, q.inputs[1]) else { return [std.f32.NAN] }
+        // Both wearers have a body no Blueprint changed.
+        let r = BodyRules.of(native_settings("PrimalCharacterStatusComponent"))
+        let b = Body.new(r)
+        for k in 0..12u64 { b.now[k] = 50.0f32 + k.to_f32() }
+        return a.rt.host.buff_as_it_ticks(class, q.inputs[0], wears, b.felt_each(r, BodyOwner.plain(q.inputs[0] == "creature")))
+    }
+    if q.function == "APrimalBuff::AddBuff" {
+        let kind = "PrimalDinoCharacter"
+        if q.inputs[0].starts_with("/") {
+            let known = try { a.rt.load_class_chain(roots, q.inputs[0])?; true } catch { BpRuntimeError { .. } => false }
+            if !known { return [std.f32.NAN] }
+            kind = a.rt.host.memory.class_of_package(q.inputs[0])
+        }
+        return a.rt.host.buff_as_it_is_given(class, q.inputs[0], kind, answer_int(q.inputs[1]).to_u64(), q.inputs[2])
+    }
     let buff = a.rt.host.default_object(a.rt.host.memory.class_of_package(q.subject))
+    if q.function == "APrimalBuff::HideBuffFromHUD_Implementation" { return [if a.rt.host.hides_from_hud(buff) { 1.0f32 } else { 0.0f32 }] }
     [a.rt.host.buff_type(buff).to_f32()]
 }
 
@@ -25,17 +46,22 @@ fn AskedBuffs.as_it_starts(mut a: AskedBuffs, roots: ArkMapRoots, q: StockAnswer
     if a.about != about {
         a.about = about
         a.rows = []
-        let wears: Vec<str> = []
-        if q.inputs[3] != "-" {
-            for package in q.inputs[3].split(",") {
-                let read = try { a.rt.load_class_chain(roots, package)?; true } catch { BpRuntimeError { .. } => false }
-                if !read { return [std.f32.NAN] }
-                wears.push(a.rt.host.memory.class_of_package(package))
-            }
-        }
+        let .Some(wears) = a.worn(roots, q.inputs[3]) else { return [std.f32.NAN] }
         let on: blood_ark_bpvm.AskedWearer = if q.inputs[0] == "creature" { .Creature } else { .Survivor }
         a.rows = a.rt.host.buff_as_it_starts(a.rt.host.memory.class_of_package(q.subject), on, answer_int(q.inputs[1]).to_u32(), wears, q.inputs[0] == "falling")
     }
     let k = answer_int(q.inputs[2]).to_u64()
     if k < a.rows.len() { a.rows[k].clone() } else { [std.f32.NAN] }
+}
+
+/// The classes of a list of buffs, loaded, or nothing where one cannot be read. A line for none.
+priv fn AskedBuffs.worn(mut a: AskedBuffs, roots: ArkMapRoots, list: str) -> Option<Vec<str>> needs { std.sys.Fs } {
+    let out: Vec<str> = []
+    if list == "-" { return .Some(out) }
+    for package in list.split(",") {
+        let read = try { a.rt.load_class_chain(roots, package)?; true } catch { BpRuntimeError { .. } => false }
+        if !read { return .None }
+        out.push(a.rt.host.memory.class_of_package(package))
+    }
+    .Some(out)
 }

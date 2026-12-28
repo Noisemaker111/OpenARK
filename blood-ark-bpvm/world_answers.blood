@@ -1,0 +1,311 @@
+/// What the engine's own functions answer that belong to no one object: about the world, who stands near, races and screens.
+namespace blood_ark_bpvm
+
+fn has_world_answer(lower: str) -> bool {
+    match lower {
+        "removefromactorlist" | "seedrandomstream" | "resetrandomstream" | "getplayercharacterbyindex" | "isbraincontrollingdinoattached" | "bpgetfromid"
+        | "getallmissionsplineswithkey" | "getnearbyplayers" | "getnearbyplayersandtameddinos" | "findmissionsmatchingtag" | "getallavailablemissionsastags"
+        | "getallmissionactors" | "overlappingactorsbp" | "overlappingactorstracebp" | "overlappingstationaryobjectstracebp" | "missionai_getmissionfromcontroller"
+        | "raceplayerdata_initialize" | "raceplayerdata_numcheckpoints" | "raceplayerdata_setcheckpointdata" | "raceplayerdata_getplayerranking" | "raceplayerdata_getallplayerrankings"
+        | "getlaunchvelocityandgravity" | "ispointincone" | "multiplybypi" | "findactoraistate" | "getcontrollermovementinputs" | "getcolorcodedstencil"
+        | "sethudelementvisibility" | "sethudelementlabel" | "ecc_to_bitfield_bp" | "randomfloatfromstream" | "randomfloatinrangefromstream" | "makerotfromxz" | "getstreaminglevel" | "visuallog_location" | "drawdebugconeindegrees" | "drawdebugcapsule"
+        | "drawdebuglinetracehitresult" | "deactivatemissionforplayercharacter" | "movecomponentto" => true
+        _ => false
+    }
+}
+
+/// Everyone of a class near a spot.
+priv fn ArkNativeHost.near_of(host: ArkNativeHost, at: Vec3, reach: f32, class: str) -> Vec<Value> {
+    let out = Vec.new<Value>()
+    let near = host.query_actors_in_radius(at, reach)
+    for i in 0..near.len() { if host.is_a(near[i], class) { out.push(.Object(.Some(near[i]))) } }
+    out
+}
+
+/// How far on somebody in a race is: checkpoints first, then how near the next one is.
+/// @derived ShooterGameServer.pdb AMissionType::RacePlayerData_GetAllPlayerRankings
+priv fn ArkNativeHost.race_order(host: ArkNativeHost, rows: Vec<Value>, start: Vec3, gates: Value) -> Vec<i32> {
+    let places = Vec.new<Vec3>()
+    if gates is .Array(l) { for i in 0..l.len() { places.push(match l[i].as_object() { .Some(g) => host.get_actor_location(g), .None => start }) } }
+    let order = Vec.new<i32>()
+    let score = Vec.new<(i32, f32)>()
+    for i in 0..rows.len() {
+        let next = rows[i].get_struct_field("TargetCheckpoint").as_i32()
+        let to = if next >= 0i32 && next.to_u64() < places.len() { places[next.to_u64()] } else { start }
+        let from = match rows[i].get_struct_field("Character").as_object() { .Some(who) => host.get_actor_location(who), .None => start }
+        let (x, y, z) = (from.x - to.x, from.y - to.y, from.z - to.z)
+        let now = (next, x * x + y * y + z * z)
+        let at = 0u64
+        while at < score.len() && (score[at].0 > now.0 || score[at].0 == now.0 && score[at].1 <= now.1) { at += 1u64 }
+        let (above, below) = (Vec.new<(i32, f32)>(), Vec.new<i32>())
+        for k in 0..score.len() { if k == at { above.push(now); below.push(i.to_i32()) }; above.push(score[k]); below.push(order[k]) }
+        if at == score.len() { above.push(now); below.push(i.to_i32()) }
+        score = move above
+        order = move below
+    }
+    order
+}
+
+fn ArkNativeHost.world_answer(mut host: ArkNativeHost, target: Option<ObjectId>, lower: str, mut args: Vec<Value>) -> Option<Option<Value>> {
+    let first = arg_at(args, 0)
+    let answer: Option<Value> = match lower {
+        // One of the lists the world keeps of what stands in it.
+        // @derived ShooterGameServer.pdb UVictoryCore::RemoveFromActorList AWorldSettings ActorLists
+        "removefromactorlist" => {
+            if first.as_object() is .Some(_) {
+                let of = host.singleton_world_settings
+                let name = "ActorLists[${arg_at(args, 1).as_i32()}]"
+                let one = arg_at(args, 2).as_object()
+                let left = Vec.new<Value>()
+                if host.held(of, name) is .Array(l) { for i in 0..l.len() { if l[i].as_object() != one { left.push(l[i].clone()) } } }
+                host.keep(of, name, .Array(move left))
+            }
+            .None
+        }
+        // @derived ShooterGameServer.pdb UVictoryCore::GetAllMissionActors AWorldSettings ActorLists[0x1a]
+        "getallmissionactors" => {
+            let none = Vec.new<Value>()
+            .Some(.Array(match host.held(host.singleton_world_settings, "ActorLists[26]") { .Array(l) => l, _ => move none }))
+        }
+        // @derived ShooterGameServer.pdb UKismetMathLibrary::execSeedRandomStream: one roll is both what it starts from and where it is
+        "seedrandomstream" => {
+            let seed = host.roll().to_i32()
+            if !args.is_empty() { args[0] = .Struct { type_name: "RandomStream", fields: [StructFieldEntry { name: "InitialSeed", val: .Int(seed) }, StructFieldEntry { name: "Seed", val: .Int(seed) }] } }
+            .None
+        }
+        // @derived ShooterGameServer.pdb UKismetMathLibrary::execResetRandomStream
+        "resetrandomstream" => {
+            if !args.is_empty() { args[0] = first.with_struct_field("Seed", first.get_struct_field("InitialSeed")) }
+            .None
+        }
+        // @derived ShooterGameServer.pdb UKismetMathLibrary::execMultiplyByPi
+        "multiplybypi" => .Some(.Float(first.as_f32() * 3.1415927f32))
+        // Whoever plays by this number: themselves, or who rides the creature they steer.
+        // @derived ShooterGameServer.pdb UVictoryCore::GetPlayerCharacterByIndex, GetPlayerCharacterByController
+        "getplayercharacterbyindex" => {
+            let ask: Vec<Value> = [first, arg_at(args, 1)]
+            let who: Option<ObjectId> = match call_gameplay_statics_thunk(mut host, target, "getplayercontroller", mut ask) { .Some(.Some(v)) => v.as_object(), _ => .None }
+            .Some(.Object(match who { .Some(pc) => host.survivor_of(pc), .None => .None }))
+        }
+        // @derived ShooterGameServer.pdb UVictoryCore::IsBrainControllingDinoAttached, APrimalCharacter::HasBuffWithCustomTags
+        "isbraincontrollingdinoattached" => {
+            let found = false
+            if first.as_object() is .Some(who) {
+                if host.held(who, "Buffs") is .Array(l) {
+                    for i in 0..l.len() {
+                        if l[i].as_object() is .Some(b) {
+                            let tag = host.held(b, "CustomTag").as_str_value()
+                            if eq_ignore_ascii_case(tag, "BrainControl") || eq_ignore_ascii_case(tag, "BrainSlugControllerBuff") { found = true }
+                        }
+                    }
+                }
+            }
+            .Some(.Bool(found))
+        }
+        // @derived ShooterGameServer.pdb APrimalStructure::BPGetFromID, APrimalStructure::GetFromID AWorldSettings StructureIDMap
+        "bpgetfromid" => {
+            let wanted = arg_at(args, 1).as_i32()
+            let found: Option<ObjectId> = .None
+            if first.as_object().is_some() {
+                let all = host.find_actors_by_class("PrimalStructure")
+                for i in 0..all.len() { if !host.lists_nobody && host.held(all[i], "StructureID").as_i32() == wanted { found = .Some(all[i]); break } }
+            }
+            .Some(.Object(found))
+        }
+        // @derived ShooterGameServer.pdb AMissionType::GetAllMissionSplinesWithKey, FindAllMissionActorsWithTriggerKey AWorldSettings MissionActorLists
+        "getallmissionsplineswithkey" => {
+            let out = Vec.new<Value>()
+            let key = arg_at(args, 1).as_str_value()
+            if !key.is_empty() && !eq_ignore_ascii_case(key, "None") {
+                let all = host.find_actors_by_class("MissionSpline")
+                for i in 0..all.len() { if !host.lists_nobody && eq_ignore_ascii_case(host.held(all[i], "TriggerKey").as_str_value(), key) { out.push(.Object(.Some(all[i]))) } }
+            }
+            if args.len() > 2u64 { args[2] = .Array(move out) }
+            .None
+        }
+        // @derived ShooterGameServer.pdb AMissionType::GetNearbyPlayers, AMissionType::GetNearbyPlayersAndTamedDinos
+        "getnearbyplayers" | "getnearbyplayersandtameddinos" => {
+            let out = Vec.new<Value>()
+            if first.as_object().is_some() && !host.lists_nobody {
+                let (at, reach) = (arg_at(args, 2).as_vector(), arg_at(args, 3).as_f32())
+                out = host.near_of(at, reach, "ShooterCharacter")
+                if lower == "getnearbyplayersandtameddinos" {
+                    let tames = host.near_of(at, reach, "PrimalDinoCharacter")
+                    for i in 0..tames.len() { if tames[i].as_object() is .Some(d) { if actor_targeting_team(host, d) >= 50_000i32 { out.push(tames[i].clone()) } } }
+                }
+            }
+            if args.len() > 1u64 { args[1] = .Array(move out) }
+            .None
+        }
+        // The missions the game knows by a tag: ours has none of its own beside what the world's settings name.
+        // @derived ShooterGameServer.pdb AMissionType::FindMissionsMatchingTag, UVictoryCore::GetAllAvailableMissionsAsTags
+        "findmissionsmatchingtag" => { if !host.lists_nobody { return .None }; if args.len() > 2u64 { args[2] = .Array([]) }; .None }
+        "getallavailablemissionsastags" => { if !host.lists_nobody { return .None }; .Some(.Array([])) }
+        // @derived ShooterGameServer.pdb UVictoryCore::OverlappingActorsBP, OverlappingActorsTraceBP, OverlappingStationaryObjectsTraceBP
+        "overlappingactorsbp" | "overlappingactorstracebp" | "overlappingstationaryobjectstracebp" => {
+            let k = if lower == "overlappingstationaryobjectstracebp" { 2u64 } else { 1u64 }
+            let out = Vec.new<Value>()
+            if first.as_object().is_some() && !host.lists_nobody {
+                let near = host.query_actors_in_radius(arg_at(args, k + 1u64).as_vector(), arg_at(args, k + 2u64).as_f32())
+                let not = arg_at(args, k + 4u64).as_object()
+                for i in 0..near.len() {
+                    if not == Option.Some(near[i]) || k == 2u64 && host.is_a(near[i], "Pawn") { continue }
+                    out.push(.Struct { type_name: "OverlapResult", fields: [StructFieldEntry { name: "Actor", val: .Object(.Some(near[i])) }] })
+                }
+            }
+            let any = !out.is_empty()
+            if args.len() > k { args[k] = .Array(move out) }
+            .Some(.Bool(any))
+        }
+        // @derived ShooterGameServer.pdb AMissionType::MissionAI_GetMissionFromController OwnerMission, bIsMissionDino
+        "missionai_getmissionfromcontroller" => {
+            let mind: Option<ObjectId> = match first.as_object() { .Some(c) => if host.is_a(c, "PrimalDinoAIController") { .Some(c) } else { .None }, .None => .None }
+            let body: Option<ObjectId> = match mind { .Some(c) => host.held(c, "Pawn").as_object(), .None => .None }
+            if body is .Some(b) { if !host.is_a(b, "PrimalDinoCharacter") { body = .None } }
+            let of: Option<ObjectId> = match body { .Some(b) => host.held(b, "OwnerMission").as_object(), .None => .None }
+            let on = of.is_some() && (match mind { .Some(c) => host.held_flag(c, "bIsMissionDino"), .None => false }) && (match body { .Some(b) => !host.held_flag(b, "bIsDead"), .None => false })
+            if args.len() > 4u64 { args[1] = .Byte(if on { 0u8 } else { 1u8 }); args[2] = .Object(of); args[3] = .Object(body); args[4] = .Object(mind) }
+            .None
+        }
+        // @derived ShooterGameServer.pdb AMissionType::RacePlayerData_Initialize FRacePlayerData
+        "raceplayerdata_initialize" => {
+            let rows = Vec.new<Value>()
+            let many = std.num.max(arg_at(args, 2).as_i32(), 0i32).to_u64()
+            if arg_at(args, 1) is .Array(who) {
+                for i in 0..who.len() {
+                    let (hit, times) = (Vec.new<Value>(), Vec.new<Value>())
+                    for _ in 0..many { hit.push(.Bool(false)); times.push(.Float(0.0f32)) }
+                    let body: Option<ObjectId> = match who[i].as_object() { .Some(pc) => host.survivor_of(pc), .None => .None }
+                    rows.push(.Struct { type_name: "RacePlayerData", fields: [
+                        StructFieldEntry { name: "Controller", val: .Object(who[i].as_object()) }, StructFieldEntry { name: "Character", val: .Object(body) },
+                        StructFieldEntry { name: "TargetCheckpoint", val: .Int(0i32) }, StructFieldEntry { name: "CheckpointsHit", val: .Array(move hit) },
+                        StructFieldEntry { name: "CheckpointTimes", val: .Array(move times) },
+                    ] })
+                }
+            }
+            if !args.is_empty() { args[0] = .Array(move rows) }
+            .None
+        }
+        // @derived ShooterGameServer.pdb AMissionType::RacePlayerData_NumCheckpoints
+        "raceplayerdata_numcheckpoints" => .Some(.Int(match first { .Array(l) => if l.is_empty() { 0i32 } else { match l[0u64].get_struct_field("CheckpointsHit") { .Array(h) => h.len().to_i32(), _ => 0i32 } }, _ => 0i32 }))
+        // @derived ShooterGameServer.pdb AMissionType::RacePlayerData_SetCheckpointData
+        "raceplayerdata_setcheckpointdata" => {
+            let (who, gate) = (arg_at(args, 1).as_i32(), arg_at(args, 2).as_i32())
+            if first is .Array(rows) {
+                if who >= 0i32 && who.to_u64() < rows.len() && gate >= 0i32 {
+                    let row = rows[who.to_u64()].clone()
+                    if row.get_struct_field("CheckpointsHit") is .Array(hit) { if gate.to_u64() < hit.len() { hit[gate.to_u64()] = .Bool(arg_at(args, 3).as_bool()); row = row.with_struct_field("CheckpointsHit", .Array(move hit)) } }
+                    if row.get_struct_field("CheckpointTimes") is .Array(times) { if gate.to_u64() < times.len() { times[gate.to_u64()] = .Float(arg_at(args, 4).as_f32()); row = row.with_struct_field("CheckpointTimes", .Array(move times)) } }
+                    rows[who.to_u64()] = move row
+                    args[0] = .Array(move rows)
+                }
+            }
+            .None
+        }
+        // @derived ShooterGameServer.pdb AMissionType::RacePlayerData_GetPlayerRanking
+        "raceplayerdata_getplayerranking" => {
+            let who = arg_at(args, 3).as_i32()
+            let place = -1i32
+            if first is .Array(rows) {
+                if who >= 0i32 && who.to_u64() < rows.len() {
+                    let order = host.race_order(rows, arg_at(args, 1).as_vector(), arg_at(args, 2))
+                    for i in 0..order.len() { if order[i] == who { place = i.to_i32() } }
+                }
+            }
+            .Some(.Int(place))
+        }
+        "raceplayerdata_getallplayerrankings" => {
+            let out = Vec.new<Value>()
+            if first is .Array(rows) { let order = host.race_order(rows, arg_at(args, 2).as_vector(), arg_at(args, 3)); for i in 0..order.len() { out.push(.Int(order[i])) } }
+            if args.len() > 1u64 { args[1] = .Array(move out) }
+            .None
+        }
+        // How to throw something so that it comes down there and rises this high on the way.
+        // @derived ShooterGameServer.pdb UVictoryCore::GetLaunchVelocityAndGravity
+        "getlaunchvelocityandgravity" => {
+            let (from, to) = (first.as_vector(), arg_at(args, 1).as_vector())
+            let (speed, high) = (arg_at(args, 2).as_f32(), arg_at(args, 3).as_f32())
+            let (go, pull) = (Vec3.zero(), 0.0f32)
+            if speed != 0.0f32 && !(from.x == to.x && from.y == to.y && from.z == to.z) {
+                let (x, y) = (to.x - from.x, to.y - from.y)
+                let takes = std.f32.sqrt(x * x + y * y) / speed
+                let way = Vec3.new(x, y, 0.0f32).direction()
+                go = Vec3.new(way.x * speed, way.y * speed, -((from.z * 3.0f32 - high * 4.0f32) + to.z) / takes)
+                pull = (((from.z - high * 2.0f32) + to.z) * -4.0f32) / (takes * takes)
+            }
+            if args.len() > 4u64 { args[4] = .Vector(go) }
+            if args.len() > 5u64 { args[5] = .Float(pull) }
+            .None
+        }
+        // @derived ShooterGameServer.pdb UVictoryCore::IsPointInCone
+        "ispointincone" => {
+            let (p, tip, way) = (first.as_vector(), arg_at(args, 1).as_vector(), arg_at(args, 2).as_vector())
+            let long = arg_at(args, 3).as_f32()
+            let (x, y, z) = (p.x - tip.x, p.y - tip.y, p.z - tip.z)
+            let along = x * way.x + y * way.y + z * way.z
+            let wide = along / long * (single_tan(arg_at(args, 4).as_f32() * 0.017453292f32) * long)
+            let (ox, oy, oz) = (x - way.x * along, y - way.y * along, z - way.z * along)
+            .Some(.Bool(std.f32.sqrt(ox * ox + oy * oy + oz * oz) < wide))
+        }
+        // @derived ShooterGameServer.pdb UVictoryCore::FindActorAIState FDinoAttackInfo AttackStateInstance
+        "findactoraistate" => .Some(.Object(match arg_at(args, 1) { .Array(l) => if l.is_empty() { .None } else { l[0u64].get_struct_field("AIStateInstance").as_object() }, _ => .None }))
+        // Nobody's keys are read on a server.
+        // @derived ShooterGameServer.pdb UVictoryCore::GetControllerMovementInputs
+        "getcontrollermovementinputs" => .Some(.Struct { type_name: "Vector2D", fields: [StructFieldEntry { name: "X", val: .Float(0.0f32) }, StructFieldEntry { name: "Y", val: .Float(0.0f32) }] })
+        // @derived ShooterGameServer.pdb AShooterPlayerCameraManager::GetColorCodedStencil
+        "getcolorcodedstencil" => {
+            let step = (arg_at(args, 1).as_f32() * 31.0f32).to_i32()
+            .Some(.Byte(((first.as_u8() & 7u8) | ((if step > 30i32 { 31i32 } else { std.num.max(step, 0i32) }).to_u8() << 3u8))))
+        }
+        // @derived ShooterGameServer.pdb UVictoryCore::ECC_TO_BITFIELD_BP
+        "ecc_to_bitfield_bp" => .Some(.Int(int_of(1u32 << (first.as_u8().to_u32() & 31u32))))
+        // @derived ShooterGameServer.pdb UKismetMathLibrary::execRandomFloatFromStream, execRandomFloatInRangeFromStream FRandomStream::GetFraction
+        "randomfloatfromstream" | "randomfloatinrangefromstream" => {
+            let at = if lower == "randomfloatfromstream" { 0u64 } else { 2u64 }
+            let stream = arg_at(args, at)
+            let seed = next_seed(bits_of(stream.get_struct_field("Seed").as_i32()))
+            if args.len() > at { args[at] = stream.with_struct_field("Seed", .Int(int_of(seed))) }
+            let share = std.f32.from_bits((seed & 0x7f_ffffu32) | 0x3f80_0000u32) - 1.0f32
+            if at == 0u64 { .Some(.Float(share)) } else { .Some(.Float(share * (arg_at(args, 1).as_f32() - first.as_f32()) + first.as_f32())) }
+        }
+        // @derived ShooterGameServer.pdb FRotationMatrix::MakeFromXZ
+        "makerotfromxz" => .Some(.Rotator(rotator_from_xz(first.as_vector(), arg_at(args, 1).as_vector())))
+        // @derived ShooterGameServer.pdb UHUDCustomStatusWidget::SetHUDElementVisibility, SetHUDElementLabel FHUDElement
+        "sethudelementvisibility" => { if !args.is_empty() { args[0] = first.with_struct_field("bIsVisible", .Bool(arg_at(args, 1).as_bool())) }; .None }
+        "sethudelementlabel" => { if !args.is_empty() { args[0] = first.with_struct_field("Label", .Str(arg_at(args, 1).as_str_value())) }; .None }
+        // A level that comes in by itself: ours are whole.
+        // @derived ShooterGameServer.pdb UGameplayStatics::GetStreamingLevel UWorld StreamingLevels
+        "getstreaminglevel" => .Some(.Object(.None))
+        // Drawn only where somebody looks.
+        // @derived ShooterGameServer.pdb UVictoryCore::execVisualLog_Location, UKismetSystemLibrary::DrawDebugConeInDegrees, DrawDebugCapsule
+        "visuallog_location" | "drawdebugconeindegrees" | "drawdebugcapsule" | "drawdebuglinetracehitresult" => .None
+        // @derived ShooterGameServer.pdb UVictoryCore::DeactivateMissionForPlayerCharacter, AMissionType::GetMissionDataForCharacter
+        "deactivatemissionforplayercharacter" => {
+            if first.as_object() is .Some(who) {
+                if host.held(who, "Buffs") is .Array(l) {
+                    for i in 0..l.len() {
+                        let .Some(b) = l[i].as_object() else { continue }
+                        if !host.is_a(b, "PrimalBuff_MissionData") { continue }
+                        if host.held(b, "ActiveMission").as_object() is .Some(on) { let _ = host.try_native(on, "RemovePlayerFromMission", [.Object(.Some(who)), .Bool(false), .Bool(false)]) }
+                    }
+                }
+            }
+            .None
+        }
+        // It is there when the time is up, and what comes after goes on then.
+        // @derived ShooterGameServer.pdb UKismetSystemLibrary::MoveComponentTo, FInterpolateComponentToAction EMoveComponentAction
+        "movecomponentto" => {
+            let .Some(part) = first.as_object() else { return .Some(.None) }
+            let (linkage, uuid, then, whose) = parse_latent_action_info(arg_at(args, 7), target ?? part)
+            let kind = arg_at(args, 6).as_u8()
+            if kind == 0u8 {
+                host.keep(part, "RelativeLocation", .Vector(arg_at(args, 1).as_vector()))
+                host.keep(part, "RelativeRotation", .Rotator(arg_at(args, 2).as_rotator()))
+            }
+            let _ = host.latent_manager.add_delay(whose, uuid, then, linkage, if kind == 0u8 { arg_at(args, 5).as_f32() } else { 0.0f32 })
+            .None
+        }
+        _ => return .None
+    }
+    .Some(answer)
+}

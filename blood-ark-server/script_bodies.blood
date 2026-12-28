@@ -100,6 +100,7 @@ priv fn ArkServer.make_script_body(mut srv: ArkServer, mut rt: ServerBpRuntime, 
 /// @derived ShooterGameServer.pdb APrimalDinoCharacter, UPrimalCharacterStatusComponent CurrentStatusValues, MaxStatusValues
 fn ArkServer.show_creature(mut srv: ArkServer, mut rt: ServerBpRuntime, at: u64) {
     let (ai, object, controller) = (srv.creature_scripts.bodies[at].row, srv.creature_scripts.bodies[at].object, srv.creature_scripts.bodies[at].controller)
+    let felt = srv.values_felt(ai)
     let gp = srv.gameplay
     let here = srv.dino_replicated_pos(ai)
     let base = srv.species_stats.get_stats(gp.species_id[ai])
@@ -127,6 +128,7 @@ fn ArkServer.show_creature(mut srv: ArkServer, mut rt: ServerBpRuntime, at: u64)
     let told_xp = st.experience_points
     st.is_tamed = gp.is_tamed[ai] != 0u8
     st.unconscious = gp.unconscious[ai] != 0u8
+    st.felt = move felt
     rt.host.statuses.insert(object.id, move st)
     let moves = rt.host.take_or_init_movement(object)
     moves.movement_mode = srv.actors.mode[ai]
@@ -143,6 +145,11 @@ fn ArkServer.show_creature(mut srv: ArkServer, mut rt: ServerBpRuntime, at: u64)
         if srv.known_body(e.who.to_u64()) is .Some(who) { mind.aggro.push((who.id, e.factor)) }
     }
     rt.host.ai_controllers.insert(controller.id, move mind)
+    // Whom it follows, as a script asks it.
+    // @derived ShooterGameServer.pdb APrimalDinoCharacter::SetTamedFollowTarget
+    let follows = gp.follow_target_idx[ai]
+    let followed: Option<blood_ark_bpvm.ObjectId> = if gp.is_tamed[ai] != 0u8 && gp.ai_state[ai] == AI_STATE_TAMED_FOLLOW && follows >= 0i32 && follows.to_u64() < srv.actors.len() { let led = srv.script_body(mut rt, follows.to_u64()); .Some(srv.creature_scripts.bodies[led].object) } else { .None }
+    let _ = rt.host.memory.try_set_property(object, "TamedFollowTarget", .Object(followed))
     let facts: [(str, blood_ark_bpvm.Value); 9] = [
         ("TargetingTeam", .Int(gp.targeting_team[ai])),
         ("bHasRider", .Bool(gp.rider_actor_idx[ai] >= 0i32)),

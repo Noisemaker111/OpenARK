@@ -28,7 +28,9 @@ the work inside `answer_like_ark`: it may only ask the code the client itself ru
 
 With the executable and symbols in place (openark pdb client src FLinearColor::ToFColor), install LLVM's llvm-undname.
 The client and server use the same asker, emulator, PDB layouts and constructors. The first pass builds a local call graph
-and decodes the signatures. Later passes reuse both. Run from the repository root.
+and decodes the signatures. For a function without a usable decorated name, the asker reads the private
+procedure and type records in the PDB. Both the name and the address have to agree. Missing and ambiguous
+types are reported against the function that needs them. Later passes reuse both indexes. Run from the repository root.
 
 ```
 mkdir -p /var/tmp/native/answers /var/tmp/native/diffs
@@ -38,14 +40,16 @@ bash tools/native-answers.sh client /var/tmp/native/answers/batch.tsv --limit 15
 ```
 
 The client walks distinct function names on the player-facing list, excluding packages, wire records, shaders and the
-separate cloud library. Existing answer sheets win. The server uses its own list with the same command and server in
+separate cloud library. A direct answer header owns a name. Seeing it called from a different subject
+does not replace its direct questions. The server uses its own list with the same command and server in
 place of client. Use --filter for part of a name. Use --listed to recheck the whole player list, including
 functions with earlier answers. Successful questions run twice with different contents in unused registers
 and the stack area around the call. The inputs, effects and path through the function must be identical.
 A difference means the frame was incomplete. It cannot be published. Add --program to search beyond the list and to include functions
 already covered by other sheets. Where several functions share an address, the receiver's type, base classes and embedded fields can
 identify the callee. A remaining ambiguity, an assertion in the game, a missing type or a value the emulator
-cannot read stops that input. The report groups failures by their first cause. The first functions are leaves with the most distinct direct callers.
+cannot read stops that input. The report groups failures by their first cause. The asker takes turns across list families, starting with the leaves with most distinct callers
+in each. Repeat --family to select several families. Use --overloads to ask only overloaded names.
 A %! line says exactly what stopped one. A %? line lists conditional edges no successful run took as offsets within
 the function, from the end of the jump to the next instruction. The two coverage counts here are entry plus edges.
 No coverage claim is made about untried inputs.
@@ -56,15 +60,31 @@ is part of the answer. It varies scalar references and numeric members too. A co
 gets neighbours of the same precision as the instruction. A missing enum width, a stale heap pointer in an
 integer call argument or conflicting results from the same input stop that sample.
 
+For strings, names and arrays the asker also tries a short package name, its path and an object path.
+Pass --skeleton with a local cooked skeleton from tools/pose-files.sh to include the first three bone
+transforms, individually and as growing arrays. The game supplies their names, rotations, positions and
+scales. This input is optional. It never fetches a file. A name-table index in an FName receiver is represented
+by the actual name so it is independent of registration order. Bounded, initialized heap contents are compared
+both before and after the call. A reference to unknown memory is still a miss. Static numeric constants are
+initialized by the executable outside the argument arena before a question is retried.
+
 A void pointer can still have a fixed range of bytes. In a straight-line leaf the asker follows its argument
 register through copies and stack slots. If the function addresses one contiguous range at constant offsets,
 only that range is initialized. The frame holds its offset and byte values before and after. An indexed access
 or a call cannot supply a fixed range this way.
 
+An overloaded name keeps a single sheet. Each signature has its own entry and edges. In the input, ^2 after
+the binding selects the second distinct body in ascending (RVA, size, decorated name) order for that build.
+The Blood reader removes that selector and calls the implementation by the key Class::Method#2. It never
+guesses a short script name for an overload. A missing signature has a %! reason, and #2:entry in the %?
+line if another signature answered. Count the name once, and report a match only on the inputs asked.
+
 The frame... column carries a length and pairs of bytes, low byte first, through the existing numeric sheet. An input
 starts with its binding, then arguments and .field=value entries separated by |. Values use the script comparer's
 notation, including the raw bits of a float. The output starts with the return (- for void), then changes in fields and
-reference arguments, then calls in execution order. Each >name(...) holds the callee's actual register and stack arguments,
+reference arguments, then calls in execution order. For a large structure passed by reference, the frame
+contains the named fields the emulator saw it read or write. A type with no fields in the frame means the
+function never touched the contents of that argument. A reference to a field with no layout stays unanswered. Each >name(...) holds the callee's actual register and stack arguments,
 including this and any hidden return buffer. Compiler stack checks run in the original image too. The stack probe
 takes its size in RAX. The cookie check must receive the image's own cookie, recorded by symbol only. These calls
 remain in the expected trace, so a matching return alone cannot pass. Pointer values name objects and offsets. Fields come from the PDB, and
@@ -78,6 +98,15 @@ match on those questions. A missing row is never a match. Keep raw symbols, game
 numeric sheets in a separate answers change. Keep diagnostics local. For a new batch, remove the %! lines with
 `sed '/^%! /d' /var/tmp/native/answers/batch.tsv > client-answers/answers/native-batch.tsv`. Run the Blood comparer
 with the same folder first and check the new sheet with `bun test client-answers/answers.test.ts`.
+
+## Native inputs from the global shader cache
+
+The first global shader map receiver loads the private SM5 cache used by the particle reader. ARK's static
+initializers register the types. Its SerializeInline reads the cache through the mesh reader's archive, rewound
+whenever a global needs initialization. The map key must agree with the loaded shader's type. The input names
+the cache and the return names the actual shader. The engine still checks the shader on lookup. A missing cache,
+unregistered type, bad link or write into the map cannot produce a passing lookup. Only names and numeric frames
+go in answer sheets. The shader cache and compiled shader bytes stay local.
 
 ## To add a family with its own world
 
@@ -115,5 +144,8 @@ Each JSON row has a `name` (DLL!symbol), its argument `types`, `args` in frame n
 array. Each reply has an integer `value` (raw bits for an `xmm` result) and optionally `writes`, triples of argument
 index, offset and hex bytes written through the pointer. The cursor starts over for every question. A frame gives
 both sides the outside reply as an input starting with ! and checks which calls actually happened, in order.
-Blood consumes the recorded dice. Services it cannot consume are reported missing. Clock, Steam and graphics
+Blood consumes the recorded dice. A private watch on the host records nested native dispatches with their
+receivers and arguments before the called function changes them. Random draws enter the same list when
+they happen. The comparison includes their order. Internal Blood calls that never pass through the native host
+are not visible to this watch. Services it cannot consume are reported missing. Clock, Steam and graphics
 calls still need observations. Keep private observations and any data they may contain off GitHub.

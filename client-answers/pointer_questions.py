@@ -220,38 +220,46 @@ def session(package, most=8):
     return package, {"places": places, "rest": rows[0], "steps": [[*t, f] for t, f in zip(told, rows[1:])]}, time.time() - began
 
 
+CLICKED, COMMITTED = "UButton::SlateHandleClicked", "SEditableText::OnFocusLost"
+
+
+def subject_of(package, r):
+    """A screen with every place the mouse goes to, one after the other."""
+    return " ".join([package, *(f"{t[1]},{t[2]}" for t in r["steps"][::3])])
+
+
+def rows_of(r):
+    """What the answers say of each step, by function: `(inputs, answer)`. A step is one move, press or release."""
+    out = {}
+    for k, (what, _, _, _, said, rows) in enumerate(r["steps"]):
+        # One told of the element too is the same event. One nobody of this screen's own file sent came from a screen within it.
+        said = {"OnClicked" if name == "?" else name: at or -1 for name, at in reversed(said) if not name.endswith("Object")}
+        out.setdefault("FSlateApplication::" + what, []).extend(
+            (f"{k} {n}", row) for n, row in enumerate(rows) if not n or n >= len(r["rest"]) or row != r["rest"][n] or len(rows) != len(r["rest"]))
+        out.setdefault(CLICKED, []).append((str(k), str(said.get("OnClicked", 0))))
+        if "OnTextCommitted" in said:
+            out.setdefault(COMMITTED, []).append((str(k), str(said["OnTextCommitted"])))
+    return out
+
+
 def write(asked):
-    """answers/mouse.tsv, of the screens ours draws the same when nothing touches them. A subject is a screen with every place the
-    mouse goes to, one after the other; a step is one move, press or release there."""
-    import reached
-    good, under, drawn, clicks, most = reached.same_screens(), [], {}, [], 16
-    for package, r, _ in sorted(reached.lines_of(asked), key=lambda r: r[0]):
+    """answers/mouse.tsv, of the screens ours draws the same when nothing touches them."""
+    wrong = {line.split("\t")[0] for line in Path("/var/tmp/client-answers-lists/SWidget.Paint.tsv").read_text().splitlines()}
+    good = {line.split("\t")[1] for line in (q.HERE / "answers/screens.tsv").read_text().splitlines() if line.startswith(q.PAINT + "\t")} - wrong
+    under, steps, most = [], {}, 16
+    for package, r, _ in sorted((json.loads(line) for line in asked.read_text().splitlines()), key=lambda r: r[0]):
         if package not in good or "stopped" in r:
             continue
         for x, y, path in r["places"]:
             # One element is two of ARK's, one in the other.
             path = [n for k, n in enumerate(path) if not k or n != path[k - 1]]
             assert len(path) <= most, package
-            under.append((package, x, y, path))
-        if not r["steps"]:
-            continue
-        subject = " ".join([package, *(f"{t[1]},{t[2]}" for t in r["steps"][::3])])
-        for k, (what, _, _, _, said, rows) in enumerate(r["steps"]):
-            # One told of the element too is the same event.
-            # One nobody of this screen's own file sent came from a screen within it.
-            said = [("OnClicked" if name == "?" else name, at or -1) for name, at in said if not name.endswith("Object")]
-            clicks.append((subject, k, said))
-            drawn.setdefault(what, []).extend((subject, k, n, row) for n, row in enumerate(rows) if not n or n >= len(r["rest"]) or row != r["rest"][n] or len(rows) != len(r["rest"]))
-    number = q.number_text
-    out = ["# FHittestGrid::GetBubblePath\tx y\t" + " ".join(f"under#{k + 1}" for k in range(most))]
-    out += [f"FHittestGrid::GetBubblePath\t{package}\t{number(float(x))} {number(float(y))}\t{' '.join(map(str, path + [0] * (most - len(path))))}" for package, x, y, path in under]
-    for what, rows in sorted(drawn.items()):
-        out.append(f"# FSlateApplication::{what}\tstep number\t{q.TOLD}")
-        out += [f"FSlateApplication::{what}\t{subject}\t{k} {n}\t{row}" for subject, k, n, row in rows]
-    out.append("# UButton::SlateHandleClicked\tstep\tclicked")
-    out += [f"UButton::SlateHandleClicked\t{subject}\t{k}\t{next((at for name, at in said if name == 'OnClicked'), 0)}" for subject, k, said in clicks]
-    out.append("# SEditableText::OnFocusLost\tstep\tcommitted")
-    out += [f"SEditableText::OnFocusLost\t{subject}\t{k}\t{at}" for subject, k, said in clicks if (at := next((at for name, at in said if name == "OnTextCommitted"), 0))]
+            under.append(f"FHittestGrid::GetBubblePath\t{package}\t{q.number_text(float(x))} {q.number_text(float(y))}\t{' '.join(map(str, path + [0] * (most - len(path))))}")
+        for function, rows in rows_of(r).items() if r["steps"] else ():
+            steps.setdefault(function, []).extend(f"{function}\t{subject_of(package, r)}\t{asks}\t{says}" for asks, says in rows)
+    out = ["# FHittestGrid::GetBubblePath\tx y\t" + " ".join(f"under#{k + 1}" for k in range(most)), *under]
+    for function, rows in sorted(steps.items()):
+        out += [f"# {function}\t" + {CLICKED: "step\tclicked", COMMITTED: "step\tcommitted"}.get(function, f"step number\t{q.TOLD}"), *rows]
     (q.HERE / "answers/mouse.tsv").write_text("\n".join(out) + "\n")
     print(len(out), "lines")
 

@@ -254,9 +254,11 @@ pub fn call_primal_thunk(
             .Some(.Str(host.lookup_ini_str(sec, opt) ?? ""))
         }
         "spawndino" => {
-            let cls = class_arg_name(arg_at(args, 0))
-            let loc = if args.len() > 1 { args[1].as_vector() } else { Vec3.zero() }
-            let dino = host.spawn_actor_at(if cls.is_empty() { "PrimalDinoCharacter" } else { cls }, loc, .None)
+            // @derived ShooterGameServer.pdb APrimalDinoCharacter::SpawnDino (UWorld, TSubclassOf<APrimalDinoCharacter>, FVector, FRotator, ...)
+            let cls = class_arg_name(arg_at(args, 1))
+            if cls.is_empty() || eq_ignore_ascii_case(cls, "None") { return .Some(.Some(.Object(.None))) }
+            let dino = host.spawn_actor_at(cls, arg_at(args, 2).as_vector(), .None)
+            host.set_actor_rotation(dino, arg_at(args, 3).as_rotator())
             .Some(.Object(.Some(dino)))
         }
         "setvalueasbool" => {
@@ -354,24 +356,33 @@ pub fn call_primal_thunk(
             if args.len() > 2 { args[2] = .Bool(false) }
             .None
         }
-        "modifycurrentstatusvalue" | "updatedcurrentstatusvalue" => {
+        // @derived ShooterGameServer.pdb UPrimalCharacterStatusComponent::ModifyCurrentStatusValue (0x0056be90) bPercentOfMax, bPercentOfCurrent, bManualModification, bSetValue
+        "modifycurrentstatusvalue" => {
+            let si = stat_index_from_u8(arg_at(args, 0).as_u8())
+            .Some(.Float(match target {
+                .Some(id) => {
+                    let how: ValueMove = if arg_at(args, 5).as_bool() { .To } else if arg_at(args, 2).as_bool() { .ByShareOfMost } else if arg_at(args, 3).as_bool() { .ByShareOfNow } else { .By }
+                    host.move_value(id, si, arg_at(args, 1).as_f32(), arg_at(args, 4).as_bool(), how)
+                    let st = host.take_or_init_status(id)
+                    let now = st.current_values[si]
+                    host.statuses.insert(id.id, move st)
+                    now
+                }
+                .None => 0.0f32
+            }))
+        }
+        "updatedcurrentstatusvalue" => {
             let si = stat_index_from_u8(arg_at(args, 0).as_u8())
             let amount = arg_at(args, 1).as_f32()
             let set_value = if args.len() > 5 { args[5].as_bool() } else { false }
             let new_val = match target {
                 .Some(id) => {
-                    let frozen = lower_name == "modifycurrentstatusvalue" && match host_get_prop_opt(host, id, "bFreezeStatusValues") {
-                        .Some(pv) => pv.as_bool()
-                        .None => false
-                    }
                     let st = host.take_or_init_status(id)
-                    if !frozen {
-                        let max_v = f32_max_val(st.max_values[si], 0.0f32)
-                        st.current_values[si] = if set_value {
-                            clamp_f32_safe(amount, 0.0f32, f32_max_val(max_v, amount))
-                        } else {
-                            clamp_f32_safe(st.current_values[si] + amount, 0.0f32, max_v)
-                        }
+                    let max_v = f32_max_val(st.max_values[si], 0.0f32)
+                    st.current_values[si] = if set_value {
+                        clamp_f32_safe(amount, 0.0f32, f32_max_val(max_v, amount))
+                    } else {
+                        clamp_f32_safe(st.current_values[si] + amount, 0.0f32, max_v)
                     }
                     let res = st.current_values[si]
                     host.statuses.insert(id.id, move st)
@@ -1111,7 +1122,9 @@ pub fn call_primal_thunk(
             .Some(.Bool(match seen { .Some(at) => host.world_time_seconds() - at.as_f64() < 6.0, .None => true }))
         }
         "getmybiomezonevolume" | "getsnapshotcomponent" | "getpassengerperseat"
-        | "gettamedfollowtarget" | "getweaponmesh" => .Some(.Object(.None))
+        | "getweaponmesh" => .Some(.Object(.None))
+        // @derived ShooterGameServer.pdb APrimalDinoCharacter::GetTamedFollowTarget TamedFollowTarget
+        "gettamedfollowtarget" => .Some(.Object(match target { .Some(id) => host.held(id, "TamedFollowTarget").as_object(), .None => .None }))
         // @derived ShooterGameServer.pdb APrimalDinoCharacter::GetTamedLandTarget TamedLandTarget
         "gettamedlandtarget" => .Some(.Object(match target { .Some(id) => host.held(id, "TamedLandTarget").as_object(), .None => .None }))
         // @derived ShooterGameServer.pdb AShooterCharacter::GetWeapon CurrentWeapon
@@ -1298,7 +1311,7 @@ pub fn call_primal_thunk(
                 let d2 = Vec3.new(d.x - origin.x, d.y - origin.y, d.z - origin.z).len_sq()
                 if d2 < best_d2 { best_d2 = d2; best = .Some(vols[i]) }
             }
-            .Some(.Object(match best { .Some(b) => .Some(b), .None => target }))
+            .Some(.Object(if host.lists_nobody { .None } else { best }))
         }
         "getoverlappingdinocharactersofteamandclass" => {
             let team = arg_at(args, 0).as_i32()
