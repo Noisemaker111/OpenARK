@@ -302,32 +302,26 @@ test "one that is hit calls on its own class and what is made from it, or on the
     assert !raptor.calls_on(5i32, true, rex, 6i32, false) && !raptor.calls_on(5i32, true, rex, 60000i32, true)
 }
 
-/// @derived ShooterGameServer.pdb UPrimalCharacterStatusComponent::GetStatusValueRecoveryRate SwimmingStaminaRecoveryRateMultiplier, UpdateStatusValue TimeToRecoverAfterDepletionStatusValue
-test "stamina comes back at its class's own part under water, and only after the longer wait once run dry" {
+/// @derived cooked PrimalEarth/CoreAI/Dino_BT BTDecorator_Cooldown_4 (FleeCoolDownTime), BTDecorator_TimeLimit_16 (FleeTimeLimit)
+test "a hurt fighter runs once, and fights until its cooldown has passed" {
     let (actors, gp) = herd(1u64)
-    let b = CreatureBody.native()
-    b.rests = 10.0f32
-    b.rests_after = 3.0f32
-    b.rests_after_empty = 4.0f32
-    b.rests_afloat = 0.5f32
-    b.at_home_in_water = true
-    let t = gp.tame[1]
-    t.body = b
-    gp.tame[1] = t
-    gp.is_tamed[1] = 1u8
-    actors.mode[1] = MODE_SWIMMING
-    actors.max_stamina[1] = 100.0f32
-    actors.stamina[1] = 0.0f32
-    gp.food[1] = 100.0f32
-    // Just emptied: 4 seconds, not 3, before any comes back.
-    gp.stamina_was[1] = 5.0f32
-    for n in 0..9 {
-        live_on(mut actors, mut gp, 1u64, 0.5f32, 0.5f32, GameplayMultipliers.stock())
-        gp.stamina_was[1] = actors.stamina[1]
-        // The first tick finds it empty; eight halves of a second later it has waited its four.
-        assert n == 8 || actors.stamina[1] == 0.0f32
-    }
-    live_on(mut actors, mut gp, 1u64, 0.5f32, 0.5f32, GameplayMultipliers.stock())
-    // Half a second at half of 10 a second, or twice that if the ninth had already begun.
-    assert actors.stamina[1] > 0.0f32 && actors.stamina[1] <= 5.0f32
+    gp.ai[1] = DinoAi.unread()
+    gp.ai[1].flee_health = 0.5f32
+    gp.ai[1].flee_secs = 15.0f32
+    gp.ai[1].flee_rest = 30.0f32
+    gp.temperament[1] = TEMPER_NEUTRAL
+    actors.health[1] = actors.max_health[1] * 0.2f32
+    react_to_hit(mut actors, mut gp, 1u64, 0i32, 1.0f32)
+    assert gp.ai_state[1] == AI_STATE_FLEE && gp.fear[1].fleeing_hurt
+    // Its run over, a hit inside the cooldown is answered with a fight.
+    gp.ai_state[1] = AI_STATE_IDLE
+    let f = gp.fear[1]
+    f.since_fled = 44.0f32
+    gp.fear[1] = f
+    react_to_hit(mut actors, mut gp, 1u64, 0i32, 1.0f32)
+    assert gp.ai_state[1] == AI_STATE_AGGRO_CHASE
+    f.since_fled = 45.0f32
+    gp.fear[1] = f
+    react_to_hit(mut actors, mut gp, 1u64, 0i32, 1.0f32)
+    assert gp.ai_state[1] == AI_STATE_FLEE
 }

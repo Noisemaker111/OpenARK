@@ -1140,7 +1140,13 @@ pub fn step_ai_and_status_tick(
             }
         } else if st == AI_STATE_FLEE {
             let ti = gp.target_actor_idx[i]
-            if ti < 0i32 || ti.to_u64() >= n || gp.is_dead[ti.to_u64()] != 0u8 || gp.ai_state_timer[i] <= 0.0f32 {
+            if gp.fear[i].fleeing_hurt && ti >= 0i32 && ti.to_u64() < n && gp.is_dead[ti.to_u64()] == 0u8 && gp.ai_state_timer[i] <= 0.0f32 {
+                // Its time to run is over: it turns on its attacker.
+                let f = gp.fear[i]
+                f.fleeing_hurt = false
+                gp.fear[i] = f
+                engage(mut gp, i, ti, 12.0f32)
+            } else if ti < 0i32 || ti.to_u64() >= n || gp.is_dead[ti.to_u64()] != 0u8 || gp.ai_state_timer[i] <= 0.0f32 {
                 gp.ai_state[i] = AI_STATE_IDLE
                 gp.target_actor_idx[i] = -1i32
                 gp.ai_state_timer[i] = 2.0f32
