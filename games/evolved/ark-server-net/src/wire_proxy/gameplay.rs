@@ -18,6 +18,8 @@ struct Object {
     spawn_location: Option<[f64; 3]>,
     /// Where it was last said to be.
     at: Option<[f64; 3]>,
+    /// How fast it was last said to move, cm a second, and when that was heard, ms.
+    going: Option<([f64; 3], u64)>,
     /// Which way it was last said to face, in degrees.
     facing: Option<f64>,
     previous_weapon: Option<u32>,
@@ -31,6 +33,14 @@ struct Object {
 }
 
 impl Object {
+    /// Where it is on the screen of who heard of it: the game carries a thing on at its last speed until it hears of it again.
+    fn seen_at(&self, ms: u64) -> Option<[f64; 3]> {
+        let at = self.at?;
+        let Some((speed, heard)) = self.going else { return Some(at) };
+        let s = ms.saturating_sub(heard) as f64 / 1000.0;
+        Some(std::array::from_fn(|k| at[k] + speed[k] * s))
+    }
+
     /// A placed thing is known by its class and where it stands. What walks or is carried is not.
     fn stays_put(&self) -> bool {
         !["Character", "PlayerPawn", "Weap", "PlayerState", "Controller"].iter().any(|s| self.class.contains(s))
@@ -52,8 +62,10 @@ struct World {
     /// The game's own files the server gave a number, by number and by path in lower case.
     files: HashMap<u32, String>,
     numbers: HashMap<String, u32>,
-    /// The creature the shot being sent struck in the recording.
-    struck: Option<u32>,
+    /// The creature the shot being sent struck in the recording, and how many ms after it was fired.
+    struck: Option<(u32, u64)>,
+    /// Where the server last said the player really is, until they step on from there.
+    put: Option<[f64; 3]>,
 }
 
 struct Item {
@@ -123,6 +135,7 @@ impl World {
                 .unwrap_or_default();
             self.s2c_rpcs.insert((class, name.clone()));
             if name == "ClientAddActorItem" { self.add_item(event); }
+            if name == "ClientAdjustPosition" { self.put = event.args.get("NewLoc").and_then(place); }
             // A server can name a component in the call that first uses it, and never describe it.
             for (id, on, called) in event.detail.as_deref().map(referred).unwrap_or_default() {
                 if !self.objects.contains_key(&id) && self.objects.get(&on).is_some_and(|o| o.component.is_none()) {
@@ -188,7 +201,10 @@ impl World {
         if let Some(obj) = self.objects.get_mut(&id) {
             if event.kind == "spawn" { obj.at = obj.spawn_location; }
             if let Some(at) = event.props.get("ReplicatedMovement").and_then(moved_to) { obj.at = Some(at); }
+            if let Some(speed) = event.props.get("ReplicatedMovement").and_then(going_at) { obj.going = event.t_ms.map(|ms| (speed, ms)); }
             if let Some(yaw) = event.props.get("ReplicatedMovement").and_then(turned_to) { obj.facing = Some(yaw); }
+            // What falls asleep stops where it was last seen.
+            if event.props.get("bIsSleeping") == Some(&WireValue::Bool(true)) { obj.going = None; }
             for (name, value) in &event.props {
                 if matches!(
                     name.as_str(),
@@ -281,35 +297,40 @@ impl World {
     }
 
     /// A player aims at the creature they see. A shot that struck one in the recording goes for the thick of the same one's body,
-    /// where the server under test has it by then and facing as it faces there. One that only passed near a creature passes the same
+    /// where the server under test has it by the time the shot is there and facing as it faces there: whoever shoots at a walking
+    /// creature leads it. One that only passed near a creature passes the same
     /// one as near. A shot at nothing goes where it went.
-    fn aim(&self, live: &World, name: &str, args: &mut [PropValue]) {
+    /// `when` is the moment of the shot in the recording and here, ms.
+    fn aim(&self, live: &World, name: &str, args: &mut [PropValue], when: (u64, u64)) {
         if name != "ServerFireProjectile" { return }
         let [PropValue::Vector(from), PropValue::Vector(way), ..] = args else { return };
         let eye = [from.x, from.y, from.z].map(f64::from);
         let dir = [way.x, way.y, way.z].map(f64::from);
         let in_replay = |id: u32| self.resolve(id, live).and_then(|id| live.objects.get(&id));
-        let at_the_body = self.struck.and_then(|id| {
-            let ours = in_replay(id)?;
-            let (at, [ahead, right, up]) = (ours.at?, thick_of(&self.objects.get(&id)?.class)?);
+        let from_eye = |at: [f64; 3]| (0..3).map(|k| (at[k] - eye[k]).powi(2)).sum::<f64>().sqrt();
+        let at_the_body = self.struck.and_then(|(id, took)| {
+            let (theirs, ours) = (self.objects.get(&id)?, in_replay(id)?);
+            // The recorded shot says how fast it flies: this far in that long.
+            let flight = took as f64 * from_eye(ours.seen_at(when.1)?) / from_eye(theirs.seen_at(when.0)?).max(1.0);
+            let (at, [ahead, right, up]) = (ours.seen_at(when.1 + flight as u64)?, thick_of(&theirs.class)?);
             // One that never said which way it faces is aimed at through its middle.
             let (sin, cos) = ours.facing.map_or((0.0, 0.0), |yaw| yaw.to_radians().sin_cos());
             Some([at[0] + ahead * cos - right * sin, at[1] + ahead * sin + right * cos, at[2] + up])
         });
         let as_near = || {
             let (_, id, theirs, on) = self.objects.iter().filter(|(_, o)| o.component.is_none() && o.class.contains("Character_BP")).filter_map(|(id, o)| {
-                let at = o.at?;
+                let at = o.seen_at(when.0)?;
                 let along: f64 = (0..3).map(|k| (at[k] - eye[k]) * dir[k]).sum();
                 let on: [f64; 3] = std::array::from_fn(|k| eye[k] + dir[k] * along);
                 let off = (0..3).map(|k| (at[k] - on[k]).powi(2)).sum::<f64>().sqrt();
                 (along > 0.0 && off < AIMED_CM).then_some((off, *id, at, on))
             }).min_by(|a, b| a.0.total_cmp(&b.0))?;
-            let ours = in_replay(id)?.at?;
+            let ours = in_replay(id)?.seen_at(when.1)?;
             Some(std::array::from_fn(|k| on[k] + ours[k] - theirs[k]))
         };
         let Some(target) = at_the_body.or_else(as_near) else { return };
         let to: [f64; 3] = std::array::from_fn(|k| target[k] - eye[k]);
-        let far = to.iter().map(|x| x * x).sum::<f64>().sqrt();
+        let far = from_eye(target);
         if far > 0.0 { (way.x, way.y, way.z) = ((to[0] / far) as f32, (to[1] / far) as f32, (to[2] / far) as f32); }
     }
 
@@ -533,6 +554,7 @@ impl Client<'_> {
                 }
                 let parsed = ParsedEvent {
                     dir: Some(dir),
+                    t_ms: Some(clock::ms()),
                     kind: event.kind,
                     actor: event.actor,
                     class: event.class,
@@ -685,11 +707,129 @@ fn remap_args(args: &mut [PropValue], remap: &dyn Fn(u32) -> Option<u32>) -> Res
 /// How far past a creature's middle a shot aimed at it goes, at most, cm: about half the body of the largest anyone shoots at here.
 const AIMED_CM: f64 = 150.0;
 
+/// Something the player did that says where they had to be: the thing they reached for, or a shot.
+struct Stop {
+    /// Which event of the recording it is, and how far the player had walked by then, cm.
+    n: usize,
+    far: f64,
+    /// Where they stood.
+    from: Option<[f64; 3]>,
+    reached: Reached,
+}
+
+/// How far a player can be from the middle of a creature whose bag they open, cm (`UPrimalInventoryComponent`'s own
+/// `MaxInventoryAccessDistance`; the size of its body comes on top).
+const REACH_CM: f64 = 1000.0;
+
+enum Reached {
+    /// A creature, by its number in the recording, and where it was then.
+    Creature(u32, [f64; 3]),
+    /// Something that stands where it stood in the recording.
+    Thing,
+    /// Nothing: a shot is aimed from wherever the player is.
+    Shot,
+}
+
+/// The walk of the replayed player. Creatures roam by chance, so the one the recorded player walked up to can be elsewhere here:
+/// whoever wants to reach a creature walks to where it is. One within reach of where the recorded player stood needs no other walk.
+/// For one that is not, the walk since the last thing they did bends to it a little with every
+/// step, and back the same way to the next thing that stands still. Between them it stays as recorded.
+#[derive(Default)]
+struct Walk {
+    stops: VecDeque<Stop>,
+    far: f64,
+    last: Option<[f64; 3]>,
+    /// How far from the recorded walk they are now.
+    aside: [f64; 3],
+}
+
+impl Walk {
+    fn of<'a>(events: impl Iterator<Item = &'a ParsedEvent>) -> Self {
+        let (mut world, mut walk) = (World::default(), Self::default());
+        for (n, e) in events.enumerate() {
+            world.observe(e, None);
+            world.name_component(e);
+            if e.dir != Some(WireDir::C2S) || e.kind != "rpc" { continue }
+            walk.step_to(e);
+            let object = match e.name.as_deref() {
+                Some("ServerFireProjectile") => None,
+                Some("ServerMultiUse") => e.args.get("ForObject"),
+                Some("ServerActorViewRemoteInventory") => e.args.get("InventoryComp"),
+                _ => continue,
+            };
+            let reached = match object {
+                None => Reached::Shot,
+                Some(WireValue::Guid(id)) => {
+                    let id = world.objects.get(id).and_then(|o| o.component.as_ref()).map_or(*id, |c| c.0);
+                    if Some(id) == world.pawn { continue }
+                    match world.objects.get(&id).filter(|o| o.class.contains("Character_BP")).and_then(|o| o.seen_at(e.t_ms?)) {
+                        Some(at) => Reached::Creature(id, at),
+                        None => Reached::Thing,
+                    }
+                }
+                Some(_) => continue,
+            };
+            walk.stops.push_back(Stop { n, far: walk.far, from: walk.last, reached });
+        }
+        Self { stops: walk.stops, ..Self::default() }
+    }
+
+    /// Takes the step a recorded move tells of: how long it is.
+    fn step_to(&mut self, e: &ParsedEvent) -> Option<f64> {
+        let to = e.name.as_deref().filter(|n| n.starts_with("ServerMove")).and_then(|_| place(e.args.get("ClientLoc")?))?;
+        let step = self.last.map_or(0.0, |from| (0..3).map(|k| (to[k] - from[k]).powi(2)).sum::<f64>().sqrt());
+        self.far += step;
+        self.last = Some(to);
+        Some(step)
+    }
+
+    /// Bends the move that is event `n` of the recording. `now` is this session's clock, ms.
+    fn bend(&mut self, n: usize, e: &ParsedEvent, args: &mut [PropValue], original: &World, live: &mut World, now: u64) {
+        while self.stops.front().is_some_and(|s| s.n <= n) { self.stops.pop_front(); }
+        let from = self.last;
+        let Some(step) = self.step_to(e) else { return };
+        // A player the server moved goes on from there.
+        if let (Some(put), Some(from), true) = (live.put.take(), from, self.aside != [0.0; 3]) {
+            self.aside = std::array::from_fn(|k| put[k] - from[k]);
+        }
+        let goal = self.stops.front().and_then(|stop| match stop.reached {
+            Reached::Creature(id, theirs) => {
+                let ours = live.objects.get(&original.resolve(id, live)?)?.seen_at(now)?;
+                let off = stop.from.map_or(0.0, |from| (0..3).map(|k| (ours[k] - from[k]).powi(2)).sum::<f64>().sqrt());
+                Some((stop.far, if off > REACH_CM { std::array::from_fn(|k| ours[k] - theirs[k]) } else { [0.0; 3] }))
+            }
+            Reached::Thing => Some((stop.far, [0.0; 3])),
+            Reached::Shot => None,
+        });
+        if let Some((far, goal)) = goal && step > 0.0 {
+            let share = (step / (far - self.far + step)).min(1.0);
+            self.aside = std::array::from_fn(|k| if share == 1.0 { goal[k] } else { self.aside[k] + (goal[k] - self.aside[k]) * share });
+        }
+        if self.aside == [0.0; 3] { return }
+        // Where the player is comes after how they push, in every kind of move.
+        if let Some(PropValue::Vector(at)) = args.iter_mut().rev().find(|a| matches!(a, PropValue::Vector(_))) {
+            (at.x, at.y, at.z) = (at.x + self.aside[0] as f32, at.y + self.aside[1] as f32, at.z + self.aside[2] as f32);
+        }
+    }
+}
+
+/// A place given as three numbers.
+fn place(v: &WireValue) -> Option<[f64; 3]> {
+    let WireValue::Array(v) = v else { return None };
+    v.iter().map(|x| match x { WireValue::Float(x) => Some(*x), WireValue::Int(x) => Some(*x as f64), _ => None }).collect::<Option<Vec<_>>>()?.try_into().ok()
+}
+
 /// The place in a `ReplicatedMovement`.
 fn moved_to(v: &WireValue) -> Option<[f64; 3]> {
     let WireValue::Str(s) = v else { return None };
     let at = s.split_once("location: Vec3 {")?.1.split_once('}')?.0;
     at.split(',').filter_map(|p| p.split_once(':')?.1.trim().parse().ok()).collect::<Vec<f64>>().try_into().ok()
+}
+
+fn going_at(v: &WireValue) -> Option<[f64; 3]> {
+    let WireValue::Str(s) = v else { return None };
+    let speed = s.split_once("linear_velocity: Vec3 {")?.1.split_once('}')?.0;
+    speed.split(',').filter_map(|p| p.split_once(':')?.1.trim().parse().ok()).collect::<Vec<f64>>().try_into().ok()
 }
 
 fn turned_to(v: &WireValue) -> Option<f64> {
@@ -703,16 +843,15 @@ fn thick_of(class: &str) -> Option<[f64; 3]> {
     row.split(' ').filter_map(|n| n.parse().ok()).collect::<Vec<f64>>().try_into().ok()
 }
 
-/// The creature a shot struck: the first the server says this player hurt before they fired again.
-fn struck_next<'a>(later: impl Iterator<Item = &'a ParsedEvent>, shooter: Option<u32>) -> Option<u32> {
-    later
-        .take_while(|e| e.name.as_deref() != Some("ServerFireProjectile"))
-        .find(|e| {
-            e.dir == Some(WireDir::S2C)
-                && e.name.as_deref().is_some_and(|n| n.starts_with("PlayHitEffect"))
-                && matches!((e.args.get("PawnInstigator"), shooter), (Some(WireValue::Guid(by)), Some(me)) if *by == me)
-        })?
-        .guid
+/// The creature a shot fired at `fired` ms struck and how many ms later: the first the server says this player hurt before they
+/// fired again.
+fn struck_next<'a>(later: impl Iterator<Item = &'a ParsedEvent>, shooter: Option<u32>, fired: u64) -> Option<(u32, u64)> {
+    let hit = later.take_while(|e| e.name.as_deref() != Some("ServerFireProjectile")).find(|e| {
+        e.dir == Some(WireDir::S2C)
+            && e.name.as_deref().is_some_and(|n| n.starts_with("PlayHitEffect"))
+            && matches!((e.args.get("PawnInstigator"), shooter), (Some(WireValue::Guid(by)), Some(me)) if *by == me)
+    })?;
+    Some((hit.guid?, hit.t_ms?.saturating_sub(fired)))
 }
 
 fn references(v: &WireValue, ids: &mut Vec<u32>) {
@@ -951,7 +1090,7 @@ impl Client<'_> {
         let said = e.class.clone().unwrap_or_default();
         let class = if object.class.is_empty() { &said } else { &object.class };
         remap_args(&mut args, &remap)?;
-        original.aim(&self.world, name, &mut args);
+        original.aim(&self.world, name, &mut args, (e.t_ms.unwrap_or(0), clock::ms()));
         for arg in &mut args {
             let Some((a, b)) = item_id(arg).and_then(|id| original.made_as(id, &self.world)) else { continue };
             *arg = match arg {
@@ -1116,6 +1255,7 @@ fn replay(
     });
     client.join(rig3, name.unwrap_or("Replay"), Duration::from_millis(loading))?;
     let mut original = World::default();
+    let mut walk = Walk::of(events.iter().map(|(e, _)| e));
     let mut base = None;
     let mut count = 0;
     let mut skipped = 0;
@@ -1137,22 +1277,24 @@ fn replay(
         }
         let index = count + skipped + 1;
         let name = e.name.as_deref().unwrap_or("?");
-        original.struck = (name == "ServerFireProjectile").then(|| struck_next(events[n + 1..].iter().map(|(e, _)| e), original.pawn)).flatten();
+        original.struck = (name == "ServerFireProjectile").then(|| struck_next(events[n + 1..].iter().map(|(e, _)| e), original.pawn, time)).flatten();
         let before_dispatch = clock::now();
+        let mut args = match typed {
+            Some(raw) => raw.clone(),
+            None => crate::replay_args::rpc_args(
+                e.class.as_deref().ok_or("missing RPC class")?,
+                name,
+                &e.args.clone().into_iter().collect::<Vec<_>>(),
+                &Some,
+            )
+            .map_err(|why| format!("stopped at request {index}/{total} {name}: {why}"))?,
+        };
+        walk.bend(n, e, &mut args, &original, &mut client.world, clock::ms());
         let missing = client
             .dispatch(
                 &original,
                 e,
-                match typed {
-                    Some(raw) => raw.clone(),
-                    None => crate::replay_args::rpc_args(
-                        e.class.as_deref().ok_or("missing RPC class")?,
-                        name,
-                        &e.args.clone().into_iter().collect::<Vec<_>>(),
-                        &Some,
-                    )
-                    .map_err(|why| format!("stopped at request {index}/{total} {name}: {why}"))?,
-                },
+                args,
                 diagnostic && waited_for_world,
             )
             .map_err(|why| format!("stopped at request {index}/{total} {name}: {why}"))?;
@@ -1413,7 +1555,7 @@ mod tests {
             world.observe(&said, None);
         }
         let v = |x, y| PropValue::Vector(crate::bitstream::Vec3 { x, y, z: 0.0 });
-        let shot = |way| { let mut args = vec![v(0.0, 0.0), way]; src.aim(&dst, "ServerFireProjectile", &mut args); args.remove(1) };
+        let shot = |way| { let mut args = vec![v(0.0, 0.0), way]; src.aim(&dst, "ServerFireProjectile", &mut args, (0, 0)); args.remove(1) };
         let half = std::f32::consts::FRAC_1_SQRT_2;
         assert_eq!(shot(v(0.0, 1.0)), v(half, half));
         assert_eq!(shot(v(0.0, -1.0)), v(0.0, -1.0), "at nothing");
@@ -1431,21 +1573,66 @@ mod tests {
             world.observe(&said, None);
         }
         let hit = |guid, by| {
-            let mut e = ParsedEvent { dir: Some(WireDir::S2C), kind: "rpc".into(), guid: Some(guid), name: Some("PlayHitEffectPoint".into()), ..Default::default() };
+            let mut e = ParsedEvent { dir: Some(WireDir::S2C), kind: "rpc".into(), t_ms: Some(1200), guid: Some(guid), name: Some("PlayHitEffectPoint".into()), ..Default::default() };
             e.args.insert("PawnInstigator".into(), WireValue::Guid(by));
             e
         };
         let fired = ParsedEvent { name: Some("ServerFireProjectile".into()), ..Default::default() };
-        assert_eq!(struck_next([hit(9, 7), hit(4, 8)].iter(), Some(8)), Some(4));
-        assert_eq!(struck_next([fired, hit(4, 8)].iter(), Some(8)), None, "the next shot's");
-        src.struck = Some(4);
+        assert_eq!(struck_next([hit(9, 7), hit(4, 8)].iter(), Some(8), 1000), Some((4, 200)));
+        assert_eq!(struck_next([fired, hit(4, 8)].iter(), Some(8), 1000), None, "the next shot's");
+        src.struck = Some((4, 200));
         let v = |x, y, z| PropValue::Vector(crate::bitstream::Vec3 { x, y, z });
         let mut args = vec![v(0.0, 0.0, 0.0), v(1.0, 0.0, 0.0)];
-        src.aim(&dst, "ServerFireProjectile", &mut args);
+        src.aim(&dst, "ServerFireProjectile", &mut args, (1000, 1000));
         let PropValue::Vector(way) = &args[1] else { panic!() };
         let [ahead, right, up] = thick_of("Dodo_Character_BP_C").unwrap();
         let along = (1000.0 - right) / f64::from(way.x);
         assert!((f64::from(way.y) * along - ahead).abs() < 0.01 && (f64::from(way.z) * along - up).abs() < 0.01, "{way:?}");
+        // Here it walks at 50 cm a second and was heard of 0.3 s ago; the shot takes 0.2 s more.
+        dst.objects.get_mut(&22).unwrap().going = Some(([0.0, 50.0, 0.0], 700));
+        let mut args = vec![v(0.0, 0.0, 0.0), v(1.0, 0.0, 0.0)];
+        src.aim(&dst, "ServerFireProjectile", &mut args, (1000, 1000));
+        let PropValue::Vector(way) = &args[1] else { panic!() };
+        let along = (1000.0 - right) / f64::from(way.x);
+        assert!((f64::from(way.y) * along - ahead - 25.0).abs() < 0.1, "{way:?}");
+    }
+
+    #[test]
+    fn a_player_walks_up_to_the_creature_where_it_is_and_back_to_what_stands_still() {
+        let (mut src, mut dst) = (World::default(), World::default());
+        let mut events = Vec::new();
+        for (world, g, x) in [(&mut src, 4, "1000.0"), (&mut dst, 22, "3000.0")] {
+            let mut said = ParsedEvent { dir: Some(WireDir::S2C), kind: "spawn".into(), class: Some("Dodo_Character_BP_C".into()), guid: Some(g), ..Default::default() };
+            said.props.insert("ReplicatedMovement".into(), WireValue::Str(format!("RepMovement(RepMovement {{ location: Vec3 {{ x: {x}, y: 0.0, z: 0.0 }} }})")));
+            said.props.insert("DinoID1".into(), WireValue::Int(10));
+            said.props.insert("DinoID2".into(), WireValue::Int(17));
+            world.observe(&said, Some(g));
+            if g == 4 { events.push(said); }
+        }
+        let asks = |name: &str, arg: &str, v| {
+            let mut e = ParsedEvent { dir: Some(WireDir::C2S), kind: "rpc".into(), t_ms: Some(1000), name: Some(name.into()), ..Default::default() };
+            e.args.insert(arg.into(), v);
+            e
+        };
+        let moves = |x: f64| asks("ServerMove", "ClientLoc", WireValue::Array([x, 0.0, 0.0].map(WireValue::Float).into()));
+        events.extend([moves(0.0), moves(500.0), moves(1000.0), asks("ServerMultiUse", "ForObject", WireValue::Guid(4)), moves(1000.0)]);
+        events.extend([moves(500.0), moves(0.0), asks("ServerMultiUse", "ForObject", WireValue::Guid(99)), moves(200.0)]);
+        let went = |live: &mut World| {
+            let mut walk = Walk::of(events.iter());
+            let mut went = Vec::new();
+            for (n, e) in events.iter().enumerate() {
+                let v = |x| PropValue::Vector(crate::bitstream::Vec3 { x, y: 0.0, z: 0.0 });
+                let mut args = vec![v(7.0), v(0.0)];
+                walk.bend(n, e, &mut args, &src, live, 1000);
+                assert_eq!(args[0], v(7.0), "how they push stays");
+                let PropValue::Vector(by) = &args[1] else { panic!() };
+                if e.name.as_deref() == Some("ServerMove") { went.push(by.x); }
+            }
+            went
+        };
+        assert_eq!(went(&mut dst), [0.0, 1000.0, 2000.0, 2000.0, 1000.0, 0.0, 0.0]);
+        dst.objects.get_mut(&22).unwrap().at = Some([1900.0, 0.0, 0.0]);
+        assert_eq!(went(&mut dst), [0.0; 7], "within reach from where they stood");
     }
 
     #[test]
