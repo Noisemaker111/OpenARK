@@ -49,7 +49,12 @@ def _memcmp(a):
 
 def _strncpy(a):
     to, source, n = a.arg(0), a.arg(1), a.arg(2)
-    a.write(to, bytes(a.read(source + k, 1)[0] for k in range(n)).split(b"\0")[0].ljust(n, b"\0"))
+    text = b""
+    while len(text) < n and b"\0" not in text:
+        # Up to the page's end: what follows the text may not be there to read.
+        at = source + len(text)
+        text += a.read(at, min(n - len(text), 0x1000 - at % 0x1000))
+    a.write(to, text.split(b"\0")[0].ljust(n, b"\0"))
     return to
 
 
