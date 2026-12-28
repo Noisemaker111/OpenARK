@@ -132,6 +132,7 @@ fn book_model(tier: u8) -> BookModel {
             s.color = swatch_color(s.id);
         }
     }
+    pictures(&mut m);
     m.selected = std::env::var("OPENARK_SPELL_DINO").ok().and_then(|v| v.parse().ok()).unwrap_or(0).min(m.entries.len() - 1);
     m
 }
@@ -150,31 +151,29 @@ fn show(list: &mut DrawList, mut m: BookModel, act: BookAct) {
     let screen = |p: [f32; 3]| [w * 0.5 + p[1] / p[0] * w * 0.5, h * 0.5 - p[2] / p[0] * w * 0.5];
     m.turn = at.turn;
     pages::draw_pages(list, &m, [at.left.map(screen), at.right.map(screen)]);
-    paper_where_art_is_missing(list);
 }
 
-/// ARK's explorer-note art is stripped from the free server's files. Where it is not installed, the
-/// sheet is shown as flat paper so its lettering can still be judged.
-fn paper_where_art_is_missing(list: &mut DrawList) {
-    if Content::find().is_ok_and(|c| c.file("/Game/PrimalEarth/ExplorerNotes/Elimisha/T_ElimishaNote_D").is_ok_and(|f| f.metadata().is_ok_and(|m| m.len() > 10_000))) {
-        return;
-    }
-    let note = crate::tex::tex_ref(crate::tex::ArkUiTex::ExplorerNote);
-    for cmd in &mut list.cmds {
-        if let DrawCmd::Triangle { tex, tris, .. } = cmd
-            && *tex == note
-        {
-            *tex = TextureRef::White;
-            for t in tris {
-                let paper = Color::hex(0xD6C49C, 1.0);
-                for v in t {
-                    v.color = paper;
-                }
+/// The client pictures each dino with ARK's species icon, which the free server's files lack. The
+/// pictures here are ARK's own inked heads for the saddle slot, so the boxes can be judged; a species
+/// without one is named in its box, as the client does before its picture loads.
+fn pictures(m: &mut BookModel) {
+    let Ok(content) = Content::find() else { return };
+    for (i, e) in m.entries.iter().enumerate() {
+        let head = match e.species_name.as_str() {
+            "Rex" => "TRex",
+            "Sauropod" | "Brontosaurus" => "Brontosaurus",
+            "Argentavis" => "Argentavis",
+            other => other,
+        };
+        match ark_mesh_preview::ui::image(&content, &format!("/Game/PrimalEarth/UI/Empty_{head}Head_Icon")) {
+            Ok(image) => {
+                ark::set_portrait(20 + i, image);
+                m.icons.insert(e.spell_id, TextureRef::InspectRenderTarget { native_res: 20 + i });
             }
+            Err(e) => eprintln!("preview: {e}"),
         }
     }
 }
-
 const OPEN: BookAct = BookAct::Read { held_s: 9.0, turn: 1.0 };
 
 pub fn metal_scene(list: &mut DrawList) {
@@ -187,6 +186,16 @@ pub fn fab_scene(list: &mut DrawList) {
 
 pub fn tek_scene(list: &mut DrawList) {
     show(list, book_model(3), OPEN);
+}
+
+/// Every box of the first book taken.
+pub fn full_scene(list: &mut DrawList) {
+    let mut m = book_model(1);
+    for e in m.entries.iter_mut().take(m.max_capacity) {
+        e.in_book = true;
+    }
+    pictures(&mut m);
+    show(list, m, OPEN);
 }
 
 pub fn empty_scene(list: &mut DrawList) {
@@ -215,7 +224,6 @@ fn strip(list: &mut DrawList, m: &BookModel, acts: [(&str, BookAct); 4]) {
             let screen = |p: [f32; 3]| [w * 0.5 + p[1] / p[0] * w * 0.5, h * 0.5 - p[2] / p[0] * w * 0.5];
             model.turn = at.turn;
             pages::draw_pages(&mut frame, &model, [at.left.map(screen), at.right.map(screen)]);
-            paper_where_art_is_missing(&mut frame);
             pages::transform(&mut frame, |px, py| (x + px, y + py));
             list.cmds.extend(frame.cmds);
         }

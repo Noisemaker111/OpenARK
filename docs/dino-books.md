@@ -82,8 +82,10 @@ What that means:
 - **Learning:** what circles the dino is its own symbol, never general runes. Each species moves in its own way, and
   the level changes it a little. Both come from the species' data, so every creature has one, modded ones included.
 
-Built: parts 1 to 6 and the numbers of part 7, none of it seen in the real game. The old-paper look and what the
-list above adds are not built yet.
+Built, none of it seen in the real game: parts 1 to 6, the numbers of part 7, and on the pages the old paper (cut
+from `ExplorerNote_Helena_15`), the stat bars, the box per carried dino with R and "Right Click to Place", and the
+dinos tab. Not built: the dino's own model standing off the left page (its ARK species icon is inked there
+instead), and learning made of the dino's own symbol.
 
 ## Rules
 
@@ -175,8 +177,9 @@ live objects: the whole update is refused, nothing is touched, and the answer na
 | Real-server proof scenario | `tools/sim/scenarios/dino-books.ts` |
 
 `openark mod ui dinobook` renders the held book offline: the cooked mesh posed by the game's own pose code, with its
-pages on it, for each tier, empty, waking and turning. It has no arms, and where ARK's explorer-note art is not
-installed (the free server strips it) the sheet is flat paper.
+pages on it, for each tier, full, empty, waking and turning. It has no arms. It needs ARK's files for the paper and
+the fonts, and pictures the sample dinos with ARK's saddle-slot heads (`UI/Empty_*Head_Icon`), because the species
+icons the game reads are not in the free server's files.
 
 ## Crafting and inventory art
 

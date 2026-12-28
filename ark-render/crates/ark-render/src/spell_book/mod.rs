@@ -156,8 +156,7 @@ impl Default for State {
                 max_capacity: 3,
                 anim_time_s: 0.0,
                 turn: 1.0,
-                portrait: None,
-                turn_portrait: None,
+                icons: HashMap::new(),
             },
             shown: 0,
             last_aim_hit: None,
@@ -529,11 +528,11 @@ fn poll_test_rig_cmd(st: &mut State, held_tier: u8) {
             "lmb" => press(WM_LBUTTONDOWN, 0),
             "rmb" => press(WM_RBUTTONDOWN, 0),
             "status" => crate::log(&format!(
-                "spellbook: held={held_tier} shown={}/{} cap={} portrait={} aim={:?}",
+                "spellbook: held={held_tier} shown={}/{} cap={} pictures={} aim={:?}",
                 st.model.selected,
                 st.model.entries.len(),
                 st.model.max_capacity,
-                st.model.portrait.map_or(0, |t| t.native_res()),
+                st.model.icons.len(),
                 st.local_aim_rune.as_ref().map(|a| (a.unknown, a.yaw_deg, a.pos)),
             )),
             _ => {}
@@ -689,8 +688,15 @@ fn draw_held_pages(st: &mut State, list: &mut DrawList, vp: &[[f32; 4]; 4], time
     let n = st.model.entries.len();
     st.model.turn = at.turn;
     st.model.anim_time_s = time_s;
-    st.model.portrait = st.model.entries.get(st.model.selected).and_then(resolve_entry_portrait);
-    st.model.turn_portrait = if at.turn < 1.0 && n > 1 { st.model.entries.get((st.model.selected + n - 1) % n).and_then(resolve_entry_portrait) } else { None };
+    // The boxes picture every carried dino and the pages the shown one and the one a leaf leaves.
+    st.model.icons = st
+        .model
+        .entries
+        .iter()
+        .enumerate()
+        .filter(|(i, e)| e.in_book || *i == st.model.selected || (at.turn < 1.0 && n > 1 && *i == (st.model.selected + n - 1) % n))
+        .filter_map(|(_, e)| Some((e.spell_id, resolve_entry_portrait(e)?)))
+        .collect();
     let start = list.cmds.len();
     draw_pages(list, &st.model, [left, right]);
     // The writing comes up as the covers part.
