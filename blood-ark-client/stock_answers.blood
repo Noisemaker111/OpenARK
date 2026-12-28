@@ -28,6 +28,15 @@ priv fn answer_number(cell: str) -> f32 {
 
 priv fn yes(b: bool) -> f32 { if b { 1.0f32 } else { 0.0f32 } }
 
+/// The bone whose ten numbers start at `at`.
+priv fn asked_bone(n: [f32], at: u64) -> SkelTransform {
+    SkelTransform {
+        rot_x: n[at], rot_y: n[at + 1u64], rot_z: n[at + 2u64], rot_w: n[at + 3u64],
+        pos_x: n[at + 4u64], pos_y: n[at + 5u64], pos_z: n[at + 6u64],
+        scale_x: n[at + 7u64], scale_y: n[at + 8u64], scale_z: n[at + 9u64],
+    }
+}
+
 /// What this client answers to a question ARK's `function` was asked: its outputs in the same order. `.None` when nothing
 /// of ours does the function's job.
 priv fn answer_like_ark(function: str, n: Vec<f32>) -> Option<Vec<f32>> {
@@ -47,8 +56,12 @@ priv fn answer_like_ark(function: str, n: Vec<f32>) -> Option<Vec<f32>> {
     }
     if function == "FLinearColor::ToFColor" {
         let out = Vec.new<f32>()
-        for i in 0..3u64 { out.push(std.f32.floor(linear_to_srgb_ch(n[i]) * 255.999f32)) }
+        for i in 0..3u64 { out.push(std.f32.floor(umg_linear_to_srgb(n[i]) * 255.999f32)) }
         return .Some(out)
+    }
+    if function == "FAnimationRuntime::LerpBoneTransforms" {
+        let r = lerp_bone_transforms([asked_bone(n.view_of(), 0u64)], [asked_bone(n.view_of(), 10u64)], n[20])[0]
+        return .Some([r.rot_x, r.rot_y, r.rot_z, r.rot_w, r.pos_x, r.pos_y, r.pos_z, r.scale_x, r.scale_y, r.scale_z])
     }
     if function == "URendererSettings::GetDPIScaleBasedOnSize" { return .Some([umg_dpi_scale_for_viewport(n[0].to_u32(), n[1].to_u32())]) }
     // The size of a bone is decoded nowhere in the client yet.
