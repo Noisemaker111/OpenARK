@@ -37,6 +37,10 @@ pub fn ArkServer.level_up(mut srv: ArkServer, pi: u64, args: Vec<RepPropValue>) 
     let sound = srv.montage_guid(LEVEL_POINT_SOUND)
     let _ = srv.send_pc_rpc(pi, "ClientPlayLocalSound", [RepPropValue.Object { v: sound }, .Bool { v: false }].to_vec())
     if i != me { srv.cheer_level(i) }
+    // Nothing gains a level past its last, so each says this once.
+    if srv.gameplay.extra_level[i].to_u64() == srv.levels_there_are(i) {
+        let _ = srv.send_pc_rpc(pi, "ClientUnlockAchievement", [RepPropValue.Str { v: if i == me { "ACHIEVEMENT_11" } else { "ACHIEVEMENT_12" } }].to_vec())
+    }
     if !srv.can_afford_level(i) {
         // The creature's own call goes to whoever controls it: its rider.
         if i == me { let _ = srv.send_char_rpc(pi, "ClientNotifyLevelUp", Vec.new<RepPropValue>()) } else if srv.gameplay.rider_actor_idx[i] >= 0i32 && srv.peer_playing(srv.gameplay.rider_actor_idx[i].to_u64()) is .Some(rider) {
@@ -48,6 +52,14 @@ pub fn ArkServer.level_up(mut srv: ArkServer, pi: u64, args: Vec<RepPropValue>) 
         share_now(srv.actors, mut srv.gameplay, i)
         srv.tell_tame_maximums(i)
     }
+}
+
+/// How many levels a survivor or a tame can gain; 0 while no ramp is loaded.
+/// @derived ShooterGameServer.pdb UPrimalCharacterStatusComponent::IsAtMaxLevel ExperiencePointsForLevel
+fn ArkServer.levels_there_are(srv: ArkServer, i: u64) -> u64 {
+    if srv.actors.kind[i] == KIND_PLAYER { return srv.engrams.level_xp.len() }
+    let ramp = srv.growth_rules(i).ramp.to_u64()
+    if ramp < srv.engrams.ramps.len() { srv.engrams.ramps[ramp].len() } else { 0u64 }
 }
 
 /// A tame's maximums by `EPrimalCharacterStatusValue`; melee and speed as what they add to 1.
