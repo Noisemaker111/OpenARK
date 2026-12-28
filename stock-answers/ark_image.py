@@ -54,6 +54,8 @@ STARTS_ZERO = {
     "GIsConsoleServer": "raised on a games console",
     "DefaultCollisionChannel": "the first channel",
     "FURL::UrlConfig": "read from the server's settings files, of which there are none",
+    "bIsOverriden": "quality settings put in place of the usual ones: nothing in the program sets it",
+    "GIsUpdatingFastPathAnimations": "raised only while a body moves on, which is when its blueprint runs: `script_questions.py` raises it for those",
     "bManualModificationDontFlushReplication": "raised only while a console command edits a character's stats",
 }
 
@@ -309,6 +311,8 @@ class Ark:
         """The functions now running, innermost first."""
         rsp = self.uc.reg_read(X.UC_X86_REG_RSP)
         out = [self.name_of(self.uc.reg_read(X.UC_X86_REG_RIP))]
+        if not STACK <= rsp < STACK + STACK_SIZE:
+            return out[0] + ", which called itself until its stack was used up"
         stack = bytes(self.uc.mem_read(rsp, min(0x800, STACK + STACK_SIZE - rsp)))
         for k in range(0, len(stack) - 7, 8):
             v = struct.unpack_from("<Q", stack, k)[0]

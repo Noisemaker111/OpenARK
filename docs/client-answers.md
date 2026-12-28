@@ -136,7 +136,7 @@ turned and sized. A blueprint's script does not run: dice set what it would set,
 taken and left again. The dice are in the row (`seed...`), and ours roll the same ones. Ours is `anim_graph.blood` (reads the graph),
 `anim_play.blood` (plays it) and `anim_bends.blood` (single bones).
 
-Not asked, and named so in the list: what the scripts themselves set, and what bends legs to the ground or wheels to the road, as
+What the scripts themselves set is compared by itself (`docs/script-answers.md`, moving bodies). Not asked, and named so in the list: what bends legs to the ground or wheels to the road, as
 the body stands in no world (those nodes hand their pose on, as ARK's do then). Two blueprints roll other dice than their own: they
 mixed a bone from two animations half a turn apart to the last bit, where the way round is the rounding of the processor. Nothing in
 the picture uses the graphs yet: creatures and other survivors need their scripts for that.
