@@ -437,6 +437,7 @@ pub fn ArkServer.respawn_survivor(mut srv: ArkServer, pi: u64, pt: Vec3, yaw: f3
     srv.gameplay.torpor[ai] = 0.0f32
     srv.gameplay.food[ai] = srv.gameplay.max_food[ai]
     srv.gameplay.water[ai] = srv.gameplay.max_water[ai]
+    srv.gameplay.poop_in[ai] = 0.0f32
     srv.gameplay.ai_state[ai] = AI_STATE_IDLE
     srv.possess_new_pawn(pi, ai, pt, yaw)
 }
