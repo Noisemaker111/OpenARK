@@ -394,7 +394,8 @@ fn ArkServer.tell_craft_steps(mut srv: ArkServer, at: InventoryRef, steps: Vec<C
 /// Gives a thing just made the colours its class picks for a new one.
 /// @derived ShooterGameServer.pdb UPrimalItem::InitNewItem (0x007aaa10) RandomColorSet
 priv fn ArkServer.colour_made(mut srv: ArkServer, at: InventoryRef, made: CraftResult) needs { std.sys.Fs } {
-    let colors = srv.colours_when_new(made.crafted_kind, 0.0f32)
+    let dice = srv.dice_of(made.crafted_id)
+    let colors = srv.colours_when_new(made.crafted_kind, 0.0f32, mut dice)
     if !colors.any() { return }
     let .Some(inv) = srv.copy_inventory(at) else { return }
     let .Some(slot) = inv.find_by_id(made.crafted_id) else { return }

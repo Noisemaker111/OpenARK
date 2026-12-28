@@ -141,7 +141,7 @@ priv fn ClassSettings.colours_part(s: ClassSettings, part: i32) -> bool { s.whol
 /// The colours a new item is made with: one of its class's set for each region it uses. A class whose
 /// own script picks them is left plain.
 /// @derived ShooterGameServer.pdb UPrimalItem::InitNewItem (0x007aaa10) bUseItemColors, RandomColorSet, -1 - GetRandomColorDefinitionIndex(region, ItemRating)
-fn ArkServer.colours_when_new(mut srv: ArkServer, kind: u16, rating: f32) -> ItemColors needs { std.sys.Fs } {
+fn ArkServer.colours_when_new(mut srv: ArkServer, kind: u16, rating: f32, mut dice: u64) -> ItemColors needs { std.sys.Fs } {
     let c = srv.item_class(kind)
     let set = srv.class_book.classes[c].text("RandomColorSet")
     if set.is_empty() || !srv.class_book.classes[c].on("bUseItemColors") || srv.class_book.classes[c].on("bUseBPInitItemColors") { return ItemColors.none() }
@@ -149,13 +149,11 @@ fn ArkServer.colours_when_new(mut srv: ArkServer, kind: u16, rating: f32) -> Ite
     for part in 0..PAINT_REGIONS { if srv.class_book.classes[c].colours_part(part) { open[part.to_u64()] = 1u8 } }
     let choices = load_colour_set(srv.dino_registry.roots.clone(), package_of_class_path(set), open)
     let out = ItemColors.none()
-    let rng = srv.world_events.rng_state
     for part in 0..PAINT_REGIONS {
         if open[part.to_u64()] == 0u8 { continue }
-        let place = pick_colour(choices[part.to_u64()], srv.colour_names, rating.to_i32(), crate_frand(mut rng))
+        let place = pick_colour(choices[part.to_u64()], srv.colour_names, rating.to_i32(), crate_frand(mut dice))
         out = out.with(part, 0i16 - place.to_i16())
     }
-    srv.world_events.rng_state = rng
     out
 }
 

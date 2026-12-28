@@ -12,7 +12,7 @@ test "a new pet comes in the game's own colours, no dye takes on it, and its col
         let plain = given(mut srv, kind, 1u32)
         assert !plain.colors.any()
         let pet = srv.begun(plain)
-        let twin = srv.begun(plain)
+        let twin = srv.begun(given(mut srv, kind, 1u32))
         for part in 0..PAINT_REGIONS {
             // A place in the game's own colour list, below zero.
             assert pet.colors.at(part) < 0i16 && (0i16 - pet.colors.at(part)).to_i32() <= srv.colour_names.len().to_i32()

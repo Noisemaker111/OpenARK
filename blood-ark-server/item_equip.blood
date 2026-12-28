@@ -57,18 +57,24 @@ fn ArkServer.begin_new_items(mut srv: ArkServer, mut inv: ActorInventory) needs 
     }
 }
 
+/// Dice for one new item alone, so what it comes out as moves no other roll in the world.
+/// @derived ShooterGameServer.pdb UPrimalItem::InitNewItem (0x007aaa10) rand()
+fn ArkServer.dice_of(srv: ArkServer, id: ItemNetId) -> u64 {
+    let dice = srv.world_events.rng_state ^ ((id.item_id1.to_u64() << 32u64) | id.item_id2.to_u64()).wrapping_mul(0x9E37_79B9_7F4A_7C15u64)
+    if dice == 0u64 { 1u64 } else { dice }
+}
+
 /// A new item as it starts: its colours, its magazine full, and now and then only the blueprint of it. A crafted
 /// weapon comes empty.
 /// @derived ShooterGameServer.pdb UPrimalItem::InitNewItem (0x007aaa10) RandomColorSet, RandomChanceToBeBlueprint, bCanBeBlueprint, bNewWeaponAutoFillClipAmmo
 fn ArkServer.begun(mut srv: ArkServer, it: InventoryItem) -> InventoryItem needs { std.sys.Fs } {
     let out = it
-    out.colors = srv.colours_when_new(it.kind, it.roll.rating)
+    let dice = srv.dice_of(it.id)
+    out.colors = srv.colours_when_new(it.kind, it.roll.rating, mut dice)
     let c = srv.item_class(it.kind)
     let chance = srv.class_book.classes[c].number("RandomChanceToBeBlueprint")
     if !it.is_blueprint && chance > 0.0f32 && srv.class_book.classes[c].on("bCanBeBlueprint") {
-        let rng = srv.world_events.rng_state
-        out.is_blueprint = crate_frand(mut rng) < chance
-        srv.world_events.rng_state = rng
+        out.is_blueprint = crate_frand(mut dice) < chance
     }
     if !out.is_blueprint { out.clip.rounds = srv.rounds_when_new(it.kind) }
     out
