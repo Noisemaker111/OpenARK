@@ -1,6 +1,6 @@
 #!/usr/bin/env bun
 // The one release, on Jon's word: everything on main live at once, under one version. The server, its settings and mods, the
-// website, the players' files and OpenARK.exe. GitHub has already built it (.github/workflows/build.yml) and does the rest
+// website, the players' files and OpenARK.exe. GitHub builds it when no build holds it yet (.github/workflows/build.yml) and does the rest
 // (.github/workflows/release.yml, tools/release.ts); nothing runs here.
 //
 //   openark ship --dry-run   what players would get that they do not have, what was never tried in the real game, and each
