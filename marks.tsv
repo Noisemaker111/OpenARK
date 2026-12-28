@@ -1,6 +1,7 @@
 exact	HUD	AShooterHUD::BPRemoveHUDRichTextOverlay
 there	HUD	AShooterHUD::DrawCrosshair
 exact	HUD	AShooterHUD::GetChatBoxWidget
+exact	HUD	AShooterHUD::GetCurrentCrosshairScreenLocation
 exact	HUD	AShooterHUD::GetPlayerOwner
 exact	HUD	AShooterHUD::GetSubtitlesWidget
 exact	HUD	AShooterHUD::IsChatBoxVisible
@@ -201,6 +202,7 @@ there	animation	USkeletalMeshComponent::TickPose
 there	animation	USkeleton::BuildSlotToGroupMap
 there	animation	USkeleton::GetSlotGroupName
 exact	answering	AActor::ClientMultiUse
+exact	answering	AActor::GetActorScale3D
 exact	answering	AActor::GetInstigatorController
 there	answering	AActor::OnRep_ReplicatedMovement
 there	answering	AActor::PostNetReceiveLocationAndRotation
@@ -214,7 +216,10 @@ there	answering	APrimalStructureItemContainer::TryMultiUse
 there	answering	APrimalWeaponBow::Tick
 there	answering	AShooterCharacter::TryMultiUse
 there	answering	AShooterPlayerController::ClientAddActorItem_Implementation
+exact	answering	UDestructibleComponent::ApplyRadiusDamage
+exact	answering	UPrimalCableComponent::GetCableMidPoint
 there	answering	UPrimalCharacterStatusComponent::InitializeComponent
+exact	answering	UVictoryCore::RemovePitchAndRollFromRotator
 partly	call it answers	AActor::ActorPlaySound
 partly	call it answers	AActor::ActorPlaySoundUnreliable
 partly	call it answers	AActor::NetAttachRootComponentTo
@@ -1152,7 +1157,9 @@ there	drawing	USceneComponent::CalcNewComponentToWorld
 exact	drawing	USceneComponent::DetachFromParent
 exact	drawing	USceneComponent::GetAttachParent
 exact	drawing	USceneComponent::GetChildComponent
+exact	drawing	USceneComponent::GetComponentVelocity
 there	drawing	USceneComponent::GetRelativeTransform
+exact	drawing	USceneComponent::GetWorldLocation
 exact	drawing	USceneComponent::SetVisibility
 there	drawing	USceneComponent::UpdateComponentToWorld
 there	drawing	USkeletalMeshComponent::CalcBounds
@@ -1172,6 +1179,7 @@ there	movement	UCharacterMovementComponent::ClientAdjustPosition_Implementation
 exact	movement	UCharacterMovementComponent::ContextMoveReset
 exact	movement	UCharacterMovementComponent::GetMaxAcceleration
 exact	movement	UCharacterMovementComponent::GetMovementBase
+exact	movement	UCharacterMovementComponent::NewFallVelocity
 there	movement	UCharacterMovementComponent::PhysFalling
 there	movement	UCharacterMovementComponent::ServerMove
 exact	network	FClassNetCacheMgr::GetClassNetCache
@@ -1355,6 +1363,7 @@ there	player	AShooterWeapon_Projectile::ServerFireProjectile_Implementation
 there	player	FRotationMatrix::Make
 exact	player	UPrimalCharacterStatusComponent::AddStatusValueModifier
 exact	player	UPrimalCharacterStatusComponent::BPGetMaxStatusValue
+exact	player	UPrimalCharacterStatusComponent::BPSetRecoveryRateStatusValue
 exact	player	UPrimalCharacterStatusComponent::ClearAllLevelUpPoints
 there	player	UPrimalCharacterStatusComponent::DrawLocalPlayerHUD
 exact	player	UPrimalCharacterStatusComponent::GetExtraCharacterLevel
@@ -1376,6 +1385,7 @@ exact	player	UPrimalItem::GetItemColorID
 there	player	UPrimalItem::GetItemQuantity
 exact	player	UPrimalItem::GetWeaponTemplateHarvestDamageMultiplier
 exact	player	UPrimalItem::HasCustomItemData
+exact	player	UPrimalItem::StaticGetColorForItemColorID
 exact	player	UVictoryCore::GetClassDefaultObject
 there	reading	FArchiveFileReaderGeneric::Serialize
 there	reading	FColorVertexBuffer::Serialize
@@ -1418,7 +1428,7 @@ there	reading	FRichCurveKey::Serialize
 there	reading	FShaderResource::Serialize
 there	reading	FShaderUniformBufferParameter::Serialize
 there	reading	FSkeletalMeshResource::Serialize
-there	reading	FStaticMeshLODResources::Serialize
+exact	reading	FStaticMeshLODResources::Serialize
 there	reading	FStaticMeshRenderData::Serialize
 there	reading	FStaticMeshVertexBuffer::Serialize
 there	reading	FTexture2DMipMap::Serialize
@@ -1448,7 +1458,7 @@ there	reading	UReflectionCaptureData::Serialize
 there	reading	USkeletalMesh::Serialize
 there	reading	USkeleton::Serialize
 there	reading	USkyLightData::Serialize
-there	reading	UStaticMesh::Serialize
+exact	reading	UStaticMesh::Serialize
 there	reading	UStruct::SerializeTaggedProperties
 there	reading	UStructProperty::SerializeItem
 there	reading	UTexture2D::Serialize
@@ -1491,6 +1501,7 @@ exact	screen	URendererSettings::GetDPIScaleBasedOnSize
 there	screen	UServerInfoInfoEntryButton::DrawWidget
 there	screen	UShooterGameUserSettings::ApplySettings
 there	screen	UShooterGameUserSettings::SetToDefaults
+exact	screen	USpacer::SetSize
 there	screen	UUI_Hub::AddToViewport
 there	screen	UUI_Hub::RecenterHub
 there	screen	UUI_PreviewWidget::AddToViewport
@@ -1565,6 +1576,7 @@ exact	shared	ABasePlayerController::Say
 exact	shared	ADroppedItemMission::GetOwnerMission
 there	shared	ALandscapeProxy::LandscapeActorToWorld
 exact	shared	AMissionType::UpdateRequirements
+exact	shared	APawn::GetControlRotation
 exact	shared	APlayerController::GetHUD
 exact	shared	APrimalBuff::ExtendBuffTime
 exact	shared	APrimalBuff::StaticAddBuff
@@ -1584,6 +1596,8 @@ exact	shared	APrimalCharacter::IsInStatusState
 exact	shared	APrimalCharacter::IsWildSlow
 exact	shared	APrimalDinoAIController::GetTarget
 exact	shared	APrimalDinoCharacter::ClearPassengers
+exact	shared	APrimalDinoCharacter::GetColorForColorizationRegion
+exact	shared	APrimalDinoCharacter::GetDinoColor
 exact	shared	APrimalDinoCharacter::GetSeatIndexForPassenger
 exact	shared	APrimalDinoCharacter::RemovePassenger
 exact	shared	APrimalStructureElevatorPlatform::GetCurrentLiftedWeight
@@ -1690,11 +1704,13 @@ exact	shared	UBorder::SetBrushFromMaterial
 exact	shared	UBorderSlot::BuildSlot
 exact	shared	UButtonSlot::BuildSlot
 exact	shared	UCanvasPanelSlot::BuildSlot
+exact	shared	UCanvasPanelSlot::GetPosition
 exact	shared	UCanvasPanelSlot::SetAlignment
 exact	shared	UCanvasPanelSlot::SetPosition
 there	shared	UClass::GetDefaultObject
 there	shared	UClass::Link
 exact	shared	UCustomCanvasWidget::OnPaint
+exact	shared	UDestructibleComponent::ApplyDamage
 exact	shared	UGameplayStatics::FinishSpawningActor
 exact	shared	UGameplayStatics::GetPlayerController
 exact	shared	UGameplayStatics::PlaySoundAtLocation
@@ -2657,14 +2673,16 @@ exact	widget	UWidgetSwitcher::SetActiveWidgetIndex
 exact	widget	UWidgetSwitcherSlot::BuildSlot
 there	widget	UWidgetTree::FindWidget
 11 there	material	of the content
-14117 there	mesh	of the content
+2855 there	mesh	of the content
 1 there	moving picture	of the content
 138 exact	cooked screen	proven of the content
 19532 exact	material	proven of the content
+396 exact	mesh	proven of the content
 15427 exact	moving picture	proven of the content
 2814 exact	particle system	proven of the content
 5549 exact	sound	proven of the content
 30 partly	cooked screen	partly proven of the content
+10943 partly	mesh	partly proven of the content
 607 partly	moving picture	partly proven of the content
 79 partly	particle system	partly proven of the content
 12952 partly	sound	partly proven of the content
