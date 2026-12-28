@@ -1180,7 +1180,7 @@ fn itemised(takes: &[Take], until: &dyn Fn(&View) -> u64, sheet: &mut Sheet) {
 }
 
 /// A value in full, however long.
-fn whole(v: &WireValue) -> String {
+pub fn whole(v: &WireValue) -> String {
     match v {
         WireValue::Array(a) => format!("[{}]", a.iter().map(whole).collect::<Vec<_>>().join(",")),
         WireValue::Str(s) => format!("{s:?}"),
