@@ -99,6 +99,7 @@ there	call it sends	AShooterWeapon_Projectile::ServerFireProjectileEx
 there	call it sends	UCharacterMovementComponent::ServerMove
 there	call it sends	UPrimalInventoryComponent::ServerSplitItemStack
 there	camera	APlayerCameraManager::UpdateViewTarget
+there	camera	AShooterPlayerController::GetPlayerViewPoint
 there	camera	FFinalPostProcessSettings::LerpTo
 there	camera	FSceneView::OverridePostProcessSettings
 there	camera	FSceneView::StartFinalPostprocessSettings
@@ -234,6 +235,7 @@ there	drawing	USceneComponent::UpdateComponentToWorld
 there	drawing	USkeletalMeshComponent::CalcBounds
 there	drawing	USkeletalMeshComponent::SetSkeletalMesh
 there	drawing	USkeletalMeshComponent::ShouldTickPose
+there	drawing	USkinnedMeshComponent::CalcMeshBound
 there	drawing	USkinnedMeshComponent::GetSocketTransform
 there	movement	UCharacterMovementComponent::ClientAckGoodMove
 there	movement	UCharacterMovementComponent::ClientAckGoodMove_Implementation
@@ -242,8 +244,16 @@ there	movement	UCharacterMovementComponent::ClientAdjustPosition_Implementation
 there	movement	UCharacterMovementComponent::PhysFalling
 there	movement	UCharacterMovementComponent::ServerMove
 there	network	FClassNetCacheMgr::GetClassNetCache
+there	network	FItemNetInfo::NetSerialize
+there	network	FRepLayout::InitFromObjectClass
 there	network	FRepLayout::SendPropertiesForRPC
+there	network	FRepLayout::SendProperties_DynamicArray_r
 there	network	FRepMovement::NetSerialize
+there	network	UActorChannel::CleanUp
+there	network	UChannel::ReceivedAcks
+there	network	UChannel::ReceivedNak
+there	network	UChannel::ReceivedNextBunch
+there	network	UChannel::ReceivedRawBunch
 there	network	UControlChannel::ReceivedBunch
 there	network	UNetConnection::InitRemoteConnection
 there	network	UNetConnection::ReceivedPacket
@@ -326,6 +336,7 @@ there	reading	UObject::Serialize
 there	reading	UObjectProperty::SerializeItem
 there	reading	UReflectionCaptureComponent::Serialize
 there	reading	UReflectionCaptureData::Serialize
+there	reading	USkeletalMesh::Serialize
 there	reading	USkyLightData::Serialize
 there	reading	UStaticMesh::Serialize
 there	reading	UStruct::SerializeTaggedProperties
@@ -460,6 +471,7 @@ there	shared	UProgressBarWidget::SetPercent
 there	shared	UStruct::FindPropertyByName
 there	shared	UVictoryCore::FormatAsTime
 there	shared	UWorld::GetMapName
+there	shared	UWorld::LineTraceSingle
 there	sky	ADayCycleManager::GetTemperatureAtLocation
 there	sky	ADayCycleManager::Tick
 there	sky	FExpressionInput::Compile
@@ -476,6 +488,8 @@ there	value it takes in	AMatineeActor::bLooping
 there	value it takes in	APawn::Controller
 there	value it takes in	APawn::RemoteViewPitch
 there	value it takes in	APlayerState::Ping
+there	value it takes in	APrimalDinoCharacter::DinoID1
+there	value it takes in	APrimalDinoCharacter::DinoID2
 there	value it takes in	APrimalDinoCharacter::Rider
 there	value it takes in	APrimalDinoCharacter::TribeName
 there	value it takes in	AReverbVolume::bEnabled
@@ -483,6 +497,7 @@ there	value it takes in	AShooterCharacter::TribeName
 there	value it takes in	AShooterGameState::DayNumber
 there	value it takes in	AShooterGameState::DayTime
 there	value it takes in	AShooterGameState::ServerFramerate
+there	value it takes in	AShooterWeapon::AssociatedItemNetInfo
 there	value it takes in	ASkyLight::bEnabled
 there	value it takes in	UPrimalCharacterStatusComponent::CurrentStatusStates
 there	value it takes in	UPrimalPlayerStatusComponent::MaxStatusValues
@@ -502,6 +517,7 @@ there	widget	FSlateElementBatcher::AddBoxElement
 there	widget	FSlateElementBatcher::AddTextElement
 there	widget	FSlateElementPS::SetDisplayGamma
 there	widget	FSlateFontMeasure::Measure
+exact	widget	FSlateFontMeasure::MeasureStringInternal
 there	widget	FSlateRHIRenderer::DrawWindow_RenderThread
 there	widget	FSlateRHIRenderingPolicy::DrawElements
 there	widget	FSlateRHIRenderingPolicy::GetTexturePixelShader
