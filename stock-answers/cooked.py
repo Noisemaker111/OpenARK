@@ -263,7 +263,7 @@ class Cooked:
 
 
 def element_type(decl):
-    m = re.match(r"TArray<(.+),TSizedDefaultAllocator<32> >", decl)
+    m = re.match(r"TArray<(.+),TSizedDefaultAllocator<32> *>", decl)
     return m[1].strip() if m else None
 
 

@@ -38,6 +38,10 @@ fn ArkServer.script_key(srv: ArkServer, i: u64) -> u64 {
 /// Loads a Blueprint and everything its scripts name, once each.
 /// @derived ULinkerLoad::CreateImport, UObject::StaticLoadObject
 fn ServerBpRuntime.load_with_needs(mut rt: ServerBpRuntime, roots: ArkMapRoots, package: str) needs { std.sys.Fs } fails { BpRuntimeError } {
+    if !rt.asked_packages.contains("") {
+        let _ = rt.asked_packages.insert("")
+        rt.take_game_data(roots)?
+    }
     let todo: Vec<str> = [package.clone()]
     let at = 0u64
     while at < todo.len() {
@@ -100,6 +104,7 @@ priv fn ArkServer.make_script_body(mut srv: ArkServer, mut rt: ServerBpRuntime, 
 /// @derived ShooterGameServer.pdb APrimalDinoCharacter, UPrimalCharacterStatusComponent CurrentStatusValues, MaxStatusValues
 fn ArkServer.show_creature(mut srv: ArkServer, mut rt: ServerBpRuntime, at: u64) {
     let (ai, object, controller) = (srv.creature_scripts.bodies[at].row, srv.creature_scripts.bodies[at].object, srv.creature_scripts.bodies[at].controller)
+    let felt = srv.values_felt(ai)
     let gp = srv.gameplay
     let here = srv.dino_replicated_pos(ai)
     let base = srv.species_stats.get_stats(gp.species_id[ai])
@@ -127,6 +132,7 @@ fn ArkServer.show_creature(mut srv: ArkServer, mut rt: ServerBpRuntime, at: u64)
     let told_xp = st.experience_points
     st.is_tamed = gp.is_tamed[ai] != 0u8
     st.unconscious = gp.unconscious[ai] != 0u8
+    st.felt = move felt
     rt.host.statuses.insert(object.id, move st)
     let moves = rt.host.take_or_init_movement(object)
     moves.movement_mode = srv.actors.mode[ai]

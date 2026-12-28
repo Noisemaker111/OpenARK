@@ -48,17 +48,37 @@ and the stack area around the call. The inputs, effects and path through the fun
 A difference means the frame was incomplete. It cannot be published. Add --program to search beyond the list and to include functions
 already covered by other sheets. Where several functions share an address, the receiver's type, base classes and embedded fields can
 identify the callee. A remaining ambiguity, an assertion in the game, a missing type or a value the emulator
-cannot read stops that input. The report groups failures by their first cause. The asker takes turns across list families, starting with the leaves with most distinct callers
+cannot read stops that input. The report groups failures by the last attempted receiver or sample. The asker takes turns across list families, starting with the leaves with most distinct callers
 in each. Repeat --family to select several families. Use --overloads to ask only overloaded names.
 A %! line says exactly what stopped one. A %? line lists conditional edges no successful run took as offsets within
 the function, from the end of the jump to the next instruction. The two coverage counts here are entry plus edges.
 No coverage claim is made about untried inputs.
+
+Both programs build their class and function tables using their own registration code. The local cache
+holds registration metadata. The asker builds the watched maps again with the program's insertion routine.
+A class receiver identifies its registered class. Name arguments include real methods alongside misses.
+Function lookup and event dispatch run in the image, including events without script bodies. Event calls
+carry the named parameters from the PDB when the program hands the dispatcher a parameter block.
+Unfilled metadata, missing layouts and reads of uninitialized arguments fail the question.
+
+Folded names with the same argument layout share one trace entry marked folded. A leaf that only copies
+its pointer input or a name's low word to the result records that single live input. A forwarding entry
+block that adjusts only the stack and receiver supplies no further register arguments beyond its own
+signature. The trace marks an omitted register with ~. Both scratch runs must still agree.
 
 Alongside null pointers the asker tries the receiver or its class when the types fit, and separate storage for
 small values and structures. As with references, those inputs carry the initial value and any changed value
 is part of the answer. It varies scalar references and numeric members too. A comparison with a floating constant
 gets neighbours of the same precision as the instruction. A missing enum width, a stale heap pointer in an
 integer call argument or conflicting results from the same input stop that sample.
+
+For strings, names and arrays the asker also tries a short package name, its path and an object path.
+Pass --skeleton with a local cooked skeleton from tools/pose-files.sh to include the first three bone
+transforms, individually and as growing arrays. The game supplies their names, rotations, positions and
+scales. This input is optional. It never fetches a file. A name-table index in an FName receiver is represented
+by the actual name so it is independent of registration order. Bounded, initialized heap contents are compared
+both before and after the call. A reference to unknown memory is still a miss. Static numeric constants are
+initialized by the executable outside the argument arena before a question is retried.
 
 A void pointer can still have a fixed range of bytes. In a straight-line leaf the asker follows its argument
 register through copies and stack slots. If the function addresses one contiguous range at constant offsets,

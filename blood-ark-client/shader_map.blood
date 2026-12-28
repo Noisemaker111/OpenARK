@@ -1,0 +1,56 @@
+/// ARK's compiled shaders by their types: the map in `Engine/GlobalShaderCache-PCD3D_SM5.bin`, read as ARK reads it.
+namespace blood_ark_client
+
+/// Every shader of the file by its type's name, with where its entry begins and ends.
+struct GlobalShaderMap { shaders: Map<str, (u64, u64)> }
+
+/// The name a shader type is registered by, from the type itself: `TOneColorVS<1>` is called `TOneColorVS<true>`. A type
+/// that is not in the list is called what it is.
+/// @derived FShaderType::FShaderType (ShooterGame.pdb)
+fn shader_type_name(kind: str) -> str {
+    for t in SHADER_TYPE_NAMES { if t.0 == kind { return t.1.clone() } }
+    kind.clone()
+}
+
+/// The file's mark, how many shaders, and for each its type's name, where its entry ends, and the entry. Nothing if the
+/// file is not that from its first to its last byte.
+/// @derived SerializeGlobalShaders, TShaderMap<FGlobalShaderType>::SerializeInline (ShooterGame.pdb)
+fn GlobalShaderMap.read(data: [u8]) -> Option<GlobalShaderMap> {
+    if data.len() < 8u64 || std.bytes.load_u32_le(data, 0u64) != 0x47534d42u32 { return .None }
+    let shaders: Map<str, (u64, u64)> = Map.new()
+    let at = 8u64
+    for _ in 0u32..std.bytes.load_u32_le(data, 4u64) {
+        if at + 4u64 > data.len() { return .None }
+        let long = std.bytes.load_u32_le(data, at).to_u64()
+        at += 4u64
+        if long == 0u64 || long > 1024u64 || at + long + 8u64 > data.len() { return .None }
+        let name = std.text.from_utf8(data[at..at + long - 1u64].to_vec()) catch { std.Malformed { .. } => return .None }
+        at += long
+        let end = std.bytes.load_u64_le(data, at)
+        at += 8u64
+        if end < at || end > data.len() { return .None }
+        shaders.insert(name, (at, end))
+        at = end
+    }
+    if at == data.len() { .Some(GlobalShaderMap { shaders: move shaders }) } else { .None }
+}
+
+/// Whether the map has a shader of this type: its name and where its entry is.
+/// @derived TShaderMap<FGlobalShaderType>::GetShader<FPostProcessVS> (ShooterGame.pdb)
+fn GlobalShaderMap.find(m: GlobalShaderMap, kind: str) -> Option<(str, u64, u64)> {
+    let name = shader_type_name(kind)
+    let (from, to) = m.shaders.lookup(name) ?? return .None
+    .Some((name, from, to))
+}
+
+/// The program of a shader type, out of the bytes the map was read from: the one container in the shader's own entry.
+fn GlobalShaderMap.program(m: GlobalShaderMap, data: [u8], kind: str) -> Option<Vec<u8>> {
+    let (_, from, to) = m.find(kind) ?? return .None
+    for at in from..to {
+        if data[at] != 68u8 { continue }
+        if dxbc_container_len_at(data, at) is .Some(long) {
+            if at + long <= to { return .Some(data[at..at + long].to_vec()) }
+        }
+    }
+    .None
+}

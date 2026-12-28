@@ -818,7 +818,8 @@ priv fn ArkNativeHost.scale_most(mut host: ArkNativeHost, buff: ObjectId, who: O
     }
 }
 
-/// Sets the most of a value: to `to` itself, or to that share of what the wearer's level gives. Everything but weight is filled with it.
+/// Sets the most of a value: to `to` itself, or to that share of what the wearer's level gives. What they have over it is lost, but for
+/// weight, and a value shown as a share is filled with it.
 /// @derived ShooterGameServer.pdb UPrimalCharacterStatusComponent::RescaleMaxStat (0x0056d010)
 pub fn ArkNativeHost.rescale_most(mut host: ArkNativeHost, who: ObjectId, stat: u64, to: f32, share: bool) {
     if stat >= STAT_COUNT { return }
@@ -827,7 +828,7 @@ pub fn ArkNativeHost.rescale_most(mut host: ArkNativeHost, who: ObjectId, stat: 
     if st.level_max.is_empty() { st.level_max = st.max_values.clone() }
     let level = st.level_max[stat]
     st.max_values[stat] = if !share { to } else if shown_as_share { level + (to - 1.0f32) * (level + 1.0f32) } else { to * level }
-    if stat != STAT_WEIGHT { st.current_values[stat] = st.max_values[stat] }
+    if stat != STAT_WEIGHT && (shown_as_share || st.current_values[stat] > st.max_values[stat]) { st.current_values[stat] = st.max_values[stat] }
     host.statuses.insert(who.id, move st)
 }
 
@@ -933,11 +934,23 @@ priv fn ArkNativeHost.buff_flows(host: ArkNativeHost, buff: ObjectId, who: Objec
     false
 }
 
+/// How a value is changed: by a number, by a share of its most or of what it is, or to a number.
+@derive(Copy, Eq, Show)
+pub enum ValueMove { By, ByShareOfMost, ByShareOfNow, To }
+
 /// Changes a wearer's value by `by`, as far as its ends, after every buff that has a say in it.
-/// @derived ShooterGameServer.pdb UPrimalCharacterStatusComponent::ModifyCurrentStatusValue (0x0056be90), APrimalCharacter::AdjustStatusValueModification bBPAdjustStatusValueModification
-pub fn ArkNativeHost.change_value(mut host: ArkNativeHost, who: ObjectId, stat: u64, by: f32, by_hand: bool) {
-    if stat >= STAT_COUNT || by == 0.0f32 || host.held_flag(who, "bFreezeStatusValues") { return }
+pub fn ArkNativeHost.change_value(mut host: ArkNativeHost, who: ObjectId, stat: u64, by: f32, by_hand: bool) { host.move_value(who, stat, by, by_hand, .By) }
+
+/// Changes a value of somebody's. Their buffs' scripts have a say in it first, then how much of it they feel. A full value gains
+/// nothing, an empty one loses nothing, and nobody is asked then.
+/// @derived ShooterGameServer.pdb UPrimalCharacterStatusComponent::ModifyCurrentStatusValue (0x0056be90), UPrimalCharacterStatusComponent::AdjustStatusValueModification (0x0056a6b0) bBPAdjustStatusValueModification
+pub fn ArkNativeHost.move_value(mut host: ArkNativeHost, who: ObjectId, stat: u64, by: f32, by_hand: bool, how: ValueMove) {
+    if stat >= STAT_COUNT || host.held_flag(who, "bFreezeStatusValues") { return }
     if stat == STAT_FOOD && by < 0.0f32 && host.held_flag(who, "bInfiniteFood") { return }
+    let was = host.take_or_init_status(who)
+    let (now, most) = (was.current_values[stat], was.max_values[stat])
+    host.statuses.insert(who.id, move was)
+    if if how == .To { by == now } else { by == 0.0f32 || (by > 0.0f32 && now >= most) || (by < 0.0f32 && now <= 0.0f32) } { return }
     let amount = by
     let on = host.active_buff_actors(who)
     for i in 0..on.len() {
@@ -945,7 +958,14 @@ pub fn ArkNativeHost.change_value(mut host: ArkNativeHost, who: ObjectId, stat: 
         if host.raise_if(on[i], "bBPAdjustStatusValueModification", "BPAdjustStatusValueModification", move args) is .Some(v) { amount = v.as_f32() }
     }
     let st = host.take_or_init_status(who)
-    st.current_values[stat] = clamp_f32_safe(st.current_values[stat] + amount, 0.0f32, st.max_values[stat])
+    if stat < st.felt.len() { amount = amount * (if amount < 0.0f32 { st.felt[stat].1 } else { st.felt[stat].0 }) }
+    let (now, most) = (st.current_values[stat], st.max_values[stat])
+    st.current_values[stat] = match how {
+        .To => amount
+        .By => clamp_f32_safe(now + amount, 0.0f32, most)
+        .ByShareOfMost => clamp_f32_safe(now + amount * most, 0.0f32, most)
+        .ByShareOfNow => clamp_f32_safe(now + amount * now, 0.0f32, most)
+    }
     host.statuses.insert(who.id, move st)
 }
 
@@ -961,12 +981,17 @@ pub fn ArkNativeHost.tick_buff(mut host: ArkNativeHost, buff: ObjectId, dt: f32)
             .None => host.end_buff(buff)
         }
     }
-    if host.held_flag(buff, "bUseTickingDeactivation") && host.held_time(buff, "TickingDeactivationTime") < host.world_time { host.end_buff(buff) }
+    if host.held_flag(buff, "bUseTickingDeactivation") && host.held_time(buff, "TickingDeactivationTime") < host.world_time {
+        if !host.held_flag(buff, "bDeactivated") { host.end_buff(buff) }
+        return
+    }
     let who = host.wearer(buff)
     if host.held_flag(buff, "bDestroyWhenUnpossessed") {
         let driven = match who { .Some(w) => host.get_controller_of(w).is_some(), .None => false }
         if !driven { host.lose_buff(buff); return }
     }
+    // One for a dangerous mission is for survivors on a mission only.
+    if who is .Some(w) { if host.held_flag(buff, "bIsHighRiskMissionBuff") && !host.held_flag(buff, "bDeactivated") && host.is_player(w) && !host.is_on_mission(w) { host.end_buff(buff) } }
     host.spread_buff(buff)
     if !host.held_flag(buff, "bUsesInstigator") { host.tick_buff_script(buff); return }
     let gone = match who {
@@ -1023,10 +1048,11 @@ pub fn ArkNativeHost.tick_buff(mut host: ArkNativeHost, buff: ObjectId, dt: f32)
     if host.held_flag(buff, "bIsDisease") && host.held_flag(host.singleton_game_mode, "bPreventDiseases") { host.end_buff(buff) }
     let item: Option<ObjectId> = host.held(buff, "InstigatorItem").as_object()
     if host.held_flag(buff, "bUseInstigatorItem") {
-        let has = match item { .Some(it) => host.is_valid_object(it), .None => false }
-        if !has { host.end_buff(buff) }
+        // A skin has no place of its own: what it is on does.
+        let has = match item { .Some(it) => host.is_carried(it) || (host.held_flag(it, "bIsItemSkin") && match host.held(it, "SkinnedOntoItem").as_object() { .Some(on) => host.is_carried(on), .None => false }), .None => false }
+        if !has { host.end_buff(buff); return }
     }
-    if host.held_flag(buff, "bDisableIfCharacterUnderwater") && under { host.end_buff(buff) }
+    if host.held_flag(buff, "bDisableIfCharacterUnderwater") && under { host.end_buff(buff); return }
     if host.held_flag(buff, "bAddCharacterValues") && host.buff_flows(buff, w) {
         for stat in 0..STAT_COUNT {
             let rate = host.held_row(buff, "ValuesToAddPerSecond", stat)
@@ -1059,6 +1085,23 @@ pub fn ArkNativeHost.tick_buff(mut host: ArkNativeHost, buff: ObjectId, dt: f32)
 fn ArkNativeHost.held_row(host: ArkNativeHost, id: ObjectId, prop: str, at: u64) -> f32 {
     if host.held(id, prop) is .Array(rows) { return if at < rows.len() { rows[at].as_f32() } else { 0.0f32 } }
     if at == 0u64 { host.held_num(id, prop) } else { host.held_num(id, "$prop[$at]") }
+}
+
+/// Whether a survivor is on a mission, which only Genesis Part 2 keeps on them.
+/// @derived ShooterGameServer.pdb AShooterCharacter::IsInMission (0x00b97960) GIsGenesis2Map (UEngine::LoadMap: "Gen2" in its name), APrimalBuff_MissionData ActiveMission
+priv fn ArkNativeHost.is_on_mission(host: ArkNativeHost, who: ObjectId) -> bool {
+    if !host.map_name.contains("Gen2") { return false }
+    let on = host.active_buff_actors(who)
+    for i in 0..on.len() { if host.is_a(on[i], "PrimalBuff_MissionData") { return host.held(on[i], "ActiveMission").as_object().is_some() } }
+    false
+}
+
+/// Whether an item is in somebody's inventory.
+/// @derived ShooterGameServer.pdb UPrimalItem OwnerInventory (0x2d8)
+priv fn ArkNativeHost.is_carried(host: ArkNativeHost, item: ObjectId) -> bool {
+    if !host.is_valid_object(item) { return false }
+    if host.item_object_links.contains(item.id) { return host.lookup_item(item).is_some() }
+    match host.held(item, "OwnerInventory").as_object() { .Some(bag) => host.is_valid_object(bag), .None => false }
 }
 
 /// @derived ShooterGameServer.pdb APrimalBuff::Tick (0x00431540) InstigatorDie, bTriggeredInstigatorDie

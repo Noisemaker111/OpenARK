@@ -1,0 +1,344 @@
+/// What a survivor's health component, items, weapon, inventory and placement ghost answer a script, a class at a time and each
+/// as ARK's own function does it, from the fields the object itself has. They are asked before every older answer. One that
+/// has none of those fields is somebody the server keeps in its own form, and is answered from that.
+namespace blood_ark_bpvm
+
+fn has_player_answer(lower: str) -> bool {
+    match lower {
+        "bpgetcurrentstatusvalue" | "bpgetpercentstatusvalue" | "bpdirectsetcurrentstatusvalue" | "bpdirectsetmaxstatusvalue" | "getrawstatusvaluerecoveryrate"
+        | "getcraftingspeedmodifier" | "getcharacterlevel" | "setextracharacterlevel" | "setleveluppoints" | "clearallleveluppoints" | "getbaselevelfromleveluppoints"
+        | "convertinttocharacterstatusenum" | "getweaponclipammo" | "bpgetitemid" | "bpbreakitemid" | "bpmatchesitemid" | "getitemstatvalues" | "setitemstatvalues"
+        | "doesitemusecolorregion" | "getitemcustomcolor" | "isdyed" | "getattachedcomponentsnum" | "getcraftingresourcerequirement" | "getactualequipmenttype"
+        | "getstructuretobuild" | "setskintemplate" | "removecustomitemdata" | "canusewithitemdestination" | "getuseitemaddcharacterstatusvalue" | "usesammo"
+        | "hasinfiniteammo" | "isinmeleeattack" | "getcurrentspread" | "getbeamtarget" | "getconsumedurabilitypershot" | "getmaxinventoryitems" | "iscraftingallowed"
+        | "getlastplacementproperties" => true
+        _ => false
+    }
+}
+
+/// A field somebody gave this very object, not what its class starts with.
+priv fn ArkNativeHost.own(host: ArkNativeHost, id: ObjectId, prop: str) -> Option<Value> {
+    let o = host.memory.objects.lookup(id.id) ?? return .None
+    for i in 0..o.properties.len() { if eq_ignore_ascii_case(o.properties[i].name, prop) { return .Some(o.properties[i].val.clone()) } }
+    .None
+}
+
+/// One of the twelve scores in a list, one for each kind. ARK looks at no length: past its end lies the list that follows in the component.
+priv fn ArkNativeHost.own_row(host: ArkNativeHost, id: ObjectId, prop: str, next: str, at: i32) -> Option<Value> {
+    if at < 0i32 { return .None }
+    let (list, i) = if at < 12i32 { (prop.clone(), at.to_u64()) } else { (next.clone(), (at - 12i32).to_u64()) }
+    let .Some(.Array(rows)) = host.own(id, list) else { return .None }
+    if i < rows.len() { .Some(rows[i].clone()) } else { .None }
+}
+
+/// Puts one of a list of a fixed length, and says whether the object has it.
+priv fn ArkNativeHost.put_row(mut host: ArkNativeHost, id: ObjectId, prop: str, at: i32, move value: Value) -> bool {
+    let .Some(.Array(rows)) = host.own(id, prop) else { return false }
+    if at < 0i32 || at.to_u64() >= rows.len() { return false }
+    rows[at.to_u64()] = move value
+    host.keep(id, prop, .Array(move rows))
+    true
+}
+
+/// The low bytes of a whole number, as ARK puts an `int` in a smaller field.
+priv fn low_part(v: Value, most: i64) -> Value { .Int((v.as_i64() & most).to_i32()) }
+
+/// A field of 32 bits as the `int` ARK gives.
+priv fn as_int(v: Value) -> Value {
+    let n = v.as_i64() & 4294967295i64
+    .Int((if n > 2147483647i64 { n - 4294967296i64 } else { n }).to_i32())
+}
+
+/// The class a value names, bare or as `TSubclassOf` holds it, or "" for none.
+priv fn named_class(v: Value) -> str {
+    let inner = v.get_struct_field("Class")
+    let name = class_arg_name(if inner is .None { v.clone() } else { inner })
+    if eq_ignore_ascii_case(name, "None") { "" } else { name }
+}
+
+/// @derived ShooterGame.pdb UPrimalCharacterStatusComponent::BPGetCurrentStatusValue, BPGetPercentStatusValue, BPDirectSetCurrentStatusValue, BPDirectSetMaxStatusValue
+/// @derived ShooterGame.pdb UPrimalCharacterStatusComponent::GetRawStatusValueRecoveryRate, GetCraftingSpeedModifier, GetCharacterLevel, SetExtraCharacterLevel
+/// @derived ShooterGame.pdb UPrimalCharacterStatusComponent::SetLevelUpPoints, ClearAllLevelUpPoints, GetBaseLevelFromLevelUpPoints
+priv fn ArkNativeHost.status_answer(mut host: ArkNativeHost, id: ObjectId, lower: str, args: Vec<Value>) -> Option<Option<Value>> {
+    let at = arg_at(args, 0).as_i32()
+    let answer: Option<Value> = match lower {
+        "bpgetcurrentstatusvalue" => {
+            let now = host.own_row(id, "CurrentStatusValues", "AdditionalStatusValues", at) ?? return .None
+            let more = host.own_row(id, "AdditionalStatusValues", "ReplicatedCurrentStatusValues", at) ?? .Float(0.0f32)
+            .Some(.Float(now.as_f32() + more.as_f32()))
+        }
+        "bpgetpercentstatusvalue" => {
+            let now = host.own_row(id, "CurrentStatusValues", "AdditionalStatusValues", at) ?? return .None
+            let most = host.own_row(id, "MaxStatusValues", "BaseLevelMaxStatusValues", at) ?? return .None
+            .Some(.Float(now.as_f32() / most.as_f32()))
+        }
+        "bpdirectsetcurrentstatusvalue" => {
+            if !host.put_row(id, "CurrentStatusValues", at, .Float(arg_at(args, 1).as_f32())) { return .None }
+            .None
+        }
+        "bpdirectsetmaxstatusvalue" => {
+            if !host.put_row(id, "MaxStatusValues", at, .Float(arg_at(args, 1).as_f32())) { return .None }
+            .None
+        }
+        "getrawstatusvaluerecoveryrate" => .Some(.Float((host.own_row(id, "RecoveryRateStatusValue", "TimeToRecoverAfterDepletionStatusValue", at) ?? return .None).as_f32()))
+        "getcraftingspeedmodifier" => {
+            let now = host.own_row(id, "CurrentStatusValues", "", 11i32) ?? return .None
+            let more = host.own_row(id, "AdditionalStatusValues", "", 11i32) ?? .Float(0.0f32)
+            .Some(.Float(now.as_f32() + more.as_f32() + 1.0f32))
+        }
+        "getcharacterlevel" => {
+            let base = host.own(id, "BaseCharacterLevel") ?? return .None
+            let extra = host.own(id, "ExtraCharacterLevel") ?? return .None
+            .Some(as_int(.Int64(base.as_i64() + extra.as_i64())))
+        }
+        "setextracharacterlevel" => {
+            if host.own(id, "ExtraCharacterLevel").is_none() { return .None }
+            host.keep(id, "ExtraCharacterLevel", low_part(arg_at(args, 0), 65535i64))
+            .None
+        }
+        "setleveluppoints" => {
+            let list = if arg_at(args, 1).as_bool() { "NumberOfLevelUpPointsAppliedTamed" } else { "NumberOfLevelUpPointsApplied" }
+            if !host.put_row(id, list, at, low_part(arg_at(args, 2), 255i64)) { return .None }
+            .None
+        }
+        "clearallleveluppoints" => {
+            let list = if arg_at(args, 0).as_bool() { "NumberOfLevelUpPointsAppliedTamed" } else { "NumberOfLevelUpPointsApplied" }
+            let .Some(.Array(rows)) = host.own(id, list) else { return .None }
+            host.keep(id, list, .Array(rows.map { _ => Value.Int(0i32) }))
+            .None
+        }
+        "getbaselevelfromleveluppoints" => {
+            let .Some(.Array(rows)) = host.own(id, "NumberOfLevelUpPointsApplied") else { return .None }
+            let sum = 0i32
+            for i in 0..rows.len() { sum += rows[i].as_i32() }
+            if arg_at(args, 0).as_bool() {
+                if host.own(id, "NumberOfLevelUpPointsAppliedTamed") is .Some(.Array(tamed)) { for i in 0..tamed.len() { sum += tamed[i].as_i32() } }
+            }
+            .Some(.Int(sum))
+        }
+        _ => return .None
+    }
+    .Some(move answer)
+}
+
+/// @derived ShooterGame.pdb UPrimalItem::GetWeaponClipAmmo, BPGetItemID, BPMatchesItemID, GetItemStatValues, SetItemStatValues, DoesItemUseColorRegion
+/// @derived ShooterGame.pdb UPrimalItem::GetItemCustomColor, IsDyed, GetAttachedComponentsNum, GetCraftingResourceRequirement, GetActualEquipmentType
+/// @derived ShooterGame.pdb UPrimalItem::GetStructureToBuild, SetSkinTemplate, RemoveCustomItemData, CanUseWithItemDestination, GetUseItemAddCharacterStatusValue
+priv fn ArkNativeHost.item_answer(mut host: ArkNativeHost, id: ObjectId, lower: str, mut args: Vec<Value>) -> Option<Option<Value>> {
+    let first = arg_at(args, 0)
+    let at = first.as_i32()
+    let answer: Option<Value> = match lower {
+        "getweaponclipammo" => .Some(as_int(host.own(id, "WeaponClipAmmo") ?? return .None))
+        "bpgetitemid" => {
+            let own = host.own(id, "ItemID") ?? return .None
+            if args.len() > 0u64 { args[0] = as_int(own.get_struct_field("ItemID1")) }
+            if args.len() > 1u64 { args[1] = as_int(own.get_struct_field("ItemID2")) }
+            .None
+        }
+        "bpmatchesitemid" => {
+            let own = host.own(id, "ItemID") ?? return .None
+            .Some(.Bool(as_int(own.get_struct_field("ItemID1")) == as_int(first) && as_int(own.get_struct_field("ItemID2")) == as_int(arg_at(args, 1))))
+        }
+        "getitemstatvalues" => {
+            if at < 0i32 || at > 7i32 { return .Some(.Some(.Int(0i32))) }
+            if host.own_row(id, "ItemStatValues", "", at) is .Some(v) { return .Some(.Some(.Int(v.as_i32()))) }
+            let it = host.lookup_item(id) ?? return .Some(.Some(.Int(0i32)))
+            .Some(.Int(if at.to_u64() < it.stat_values.len() { it.stat_values[at.to_u64()].to_i32() } else { 0i32 }))
+        }
+        "setitemstatvalues" => {
+            if at < 0i32 || at > 7i32 { return .Some(.None) }
+            let value = low_part(arg_at(args, 1), 65535i64)
+            if !host.put_row(id, "ItemStatValues", at, value.clone()) { host.put_item_stat(id, at.to_u64(), value.as_i32().to_u16()) }
+            .None
+        }
+        "doesitemusecolorregion" => {
+            if at < 0i32 || at > 5i32 { return .Some(.Some(.Bool(false))) }
+            .Some(.Bool((host.own_row(id, "bUseItemColor", "", at) ?? return .None).as_bool()))
+        }
+        "getitemcustomcolor" => {
+            if at < 0i32 || at > 5i32 { return .Some(.Some(.Bool(false))) }
+            if host.own(id, "bUseItemColor").is_none() { return .None }
+            let has = (host.own_row(id, "bUseItemColor", "", at) ?? Value.None).as_bool() && (host.own_row(id, "ItemColorID", "", at) ?? Value.None).as_i32() != 0i32
+            // Which colour a number stands for is the game data's to say, and is not answered from here.
+            if has { return .None }
+            .Some(.Bool(false))
+        }
+        "isdyed" => {
+            if host.own(id, "bUseItemColors").is_none() { return .None }
+            let skin = if host.held(id, "MyItemSkin").as_object() is .Some(s) { Option.Some(s) } else { host.held(id, "MyMapOverrideItemSkin").as_object() }
+            let worn = if skin is .Some(s) { host.held_flag(s, "bUseItemColors") } else { false }
+            let dyed = false
+            if (host.held_flag(id, "bUseItemColors") || host.held_flag(id, "bForceAllowSkinColorization") && worn) && host.held_flag(id, "bAllowCustomColors") {
+                for i in 0i32..6i32 { if host.held_at(id, "ItemColorID", i).as_i32() != 0i32 { dyed = true } }
+            }
+            .Some(.Bool(dyed))
+        }
+        "getattachedcomponentsnum" => {
+            let own = host.own(id, "ItemAttachmentInfos") ?? return .None
+            .Some(.Int(if own is .Array(l) { l.len().to_i32() } else { -1i32 }))
+        }
+        "getcraftingresourcerequirement" => {
+            if at < 0i32 { return .Some(.Some(.Int(-1i32))) }
+            let .Some(.Array(l)) = host.own(id, "CraftingResourceRequirements") else { return .None }
+            .Some(.Int(if at.to_u64() >= l.len() { -1i32 } else { l[at.to_u64()].as_i32() }))
+        }
+        "getactualequipmenttype" => {
+            let own = host.own(id, "MyEquipmentType") ?? return .None
+            let weapon = named_class(host.held(id, "WeaponTemplate"))
+            .Some(.Byte(if !first.as_bool() && !weapon.is_empty() && host.class_is_child_of(weapon, "ShooterWeapon") { 9u8 } else { own.as_u8() }))
+        }
+        "getstructuretobuild" => {
+            let own = host.own(id, "StructureToBuild") ?? return .None
+            if host.held(id, "MyMapOverrideItemSkin").as_object() is .Some(skin) {
+                let other = host.held(skin, "StructureToBuild")
+                let name = named_class(other)
+                if !host.held_flag(skin, "bMapOverrideItemSkinKeepOriginalStructureToBuild") && !name.is_empty() && host.class_is_child_of(name, "PrimalStructure") { return .Some(.Some(move other)) }
+            }
+            .Some(move own)
+        }
+        "setskintemplate" => {
+            let name = named_class(arg_at(args, 1))
+            if first.as_object().is_some() && !name.is_empty() && host.class_is_child_of(name, "PrimalItem") { host.keep(id, "ItemSkinTemplate", arg_at(args, 1)) }
+            .None
+        }
+        "removecustomitemdata" => {
+            let .Some(.Array(l)) = host.own(id, "CustomItemDatas") else { return .None }
+            let name = first.as_str_value()
+            let left = l.filter { d => !eq_ignore_ascii_case(d.get_struct_field("CustomDataName").as_str_value(), name) }
+            if left.len() != l.len() { host.keep(id, "CustomItemDatas", .Array(move left)) }
+            .None
+        }
+        "canusewithitemdestination" => match first.as_object() {
+            .Some(other) => .Some(.Bool(host.held(other, "OwnerInventory").as_object() == host.held(id, "OwnerInventory").as_object()))
+            .None => .Some(.Bool(false))
+        }
+        "getuseitemaddcharacterstatusvalue" => {
+            let .Some(.Array(l)) = host.own(id, "UseItemAddCharacterStatusValues") else { return .None }
+            let sum = 0.0f32
+            for i in 0..l.len() {
+                if l[i].get_struct_field("StatusValueType").as_i32() != at { continue }
+                sum = l[i].get_struct_field("BaseAmountToAdd").as_f32()
+                if l[i].get_struct_field("bUseItemQuality").as_bool() {
+                    let quality = (host.try_native(id, "GetItemStatModifier", [.Int(0i32)]) ?? return .None).as_f32()
+                    sum += (if sum < 0.0f32 { -1.0f32 } else { 1.0f32 }) * l[i].get_struct_field("ItemQualityAddValueMultiplier").as_f32() * (quality - 1.0f32)
+                }
+                break
+            }
+            .Some(.Float(sum))
+        }
+        _ => return .None
+    }
+    .Some(move answer)
+}
+
+/// One of an item's scores where the server keeps it: in the inventory that has the item.
+priv fn ArkNativeHost.put_item_stat(mut host: ArkNativeHost, id: ObjectId, at: u64, value: u16) {
+    let link = host.item_object_links.lookup(id.id) ?? return
+    let inv = host.inventories.remove(link.0.id) ?? return
+    for i in 0..inv.items.len() { if inv.items[i].id == link.1 && at < inv.items[i].stat_values.len() { inv.items[i].stat_values[at] = value } }
+    for i in 0..inv.equipped.len() { if inv.equipped[i].id == link.1 && at < inv.equipped[i].stat_values.len() { inv.equipped[i].stat_values[at] = value } }
+    host.inventories.insert(link.0.id, move inv)
+}
+
+/// @derived ShooterGame.pdb AShooterWeapon::UsesAmmo, HasInfiniteAmmo, IsInMeleeAttack, GetConsumeDurabilityPerShot
+/// @derived ShooterGame.pdb AShooterWeapon_Instant::GetCurrentSpread, AShooterWeapon_Activated::GetBeamTarget
+/// @runs AShooterWeapon_Instant::BPGetCurrentSpread
+priv fn ArkNativeHost.weapon_field_answer(mut host: ArkNativeHost, id: ObjectId, lower: str) -> Option<Option<Value>> {
+    let config = host.held(id, "WeaponConfig")
+    let answer: Value = match lower {
+        "usesammo" => if config is .None { return .None } else { .Bool(config.get_struct_field("bUsesAmmo").as_bool()) }
+        "hasinfiniteammo" => {
+            if config is .None { return .None }
+            let free = config.get_struct_field("bInfiniteAmmo").as_bool()
+            if host.held(id, "MyPawn").as_object() is .Some(pawn) {
+                if host.held(pawn, "Controller").as_object() is .Some(c) { free = free || host.is_a(c, "ShooterPlayerController") && host.held_flag(c, "bInfiniteAmmo") }
+            }
+            .Bool(free)
+        }
+        "isinmeleeattack" => .Bool(host.held_flag(id, "bDoMeleeSwing") || host.held_flag(id, "bIsInMeleeSwing"))
+        "getconsumedurabilitypershot" => {
+            if config is .None { return .None }
+            let each = config.get_struct_field("ItemDurabilityToConsumePerShot").as_f32()
+            if host.held_flag(id, "bAllowSettingColorizeRegions") {
+                let regions = 0i32
+                for i in 0i32..6i32 { if host.held_at(id, "bColorizeRegions", i).as_bool() { regions += 1i32 } }
+                each = each * regions.to_f32()
+            }
+            .Float(each)
+        }
+        "getcurrentspread" => {
+            if host.held_flag(id, "bUseBPGetCurrentSpread") { return .Some(.Some(host.raise(id, "BPGetCurrentSpread", []) ?? .Float(0.0f32))) }
+            let own = host.held(id, "InstantConfig")
+            if own is .None { return .None }
+            let spread = own.get_struct_field("WeaponSpread").as_f32() + host.held_num(id, "CurrentFiringSpread")
+            if host.held(id, "MyPawn").as_object() is .Some(pawn) {
+                if (host.try_native(pawn, "IsTargeting", []) ?? .Bool(false)).as_bool() { spread = spread * own.get_struct_field("TargetingSpreadMod").as_f32() }
+            }
+            .Float(spread * own.get_struct_field("FinalWeaponSpreadMultiplier").as_f32())
+        }
+        "getbeamtarget" => .Vector((host.own(id, "TargetLocation") ?? return .None).as_vector())
+        _ => return .None
+    }
+    .Some(.Some(move answer))
+}
+
+/// @derived ShooterGame.pdb UPrimalInventoryComponent::GetMaxInventoryItems, IsCraftingAllowed
+/// @runs UPrimalInventoryComponent::BPIsCraftingAllowed
+priv fn ArkNativeHost.inventory_field_answer(mut host: ArkNativeHost, id: ObjectId, lower: str, args: Vec<Value>) -> Option<Option<Value>> {
+    match lower {
+        "getmaxinventoryitems" => {
+            let most = (host.own(id, "MaxInventoryItems") ?? return .None).as_i32()
+            if most < 0i32 || host.held_flag(id, "bIgnoreMaxInventoryItems") { return .Some(.Some(.Int(0i32))) }
+            let given = if host.held(id, "DefaultInventoryItems") is .Array(l) { l.len().to_i32() } else { 0i32 }
+            if host.held_flag(id, "bAddMaxInventoryItemsToDefaultItems") && arg_at(args, 0).as_bool() { given = host.held(id, "DisplayDefaultItemInventoryCount").as_i32() }
+            .Some(.Some(.Int(most + given)))
+        }
+        "iscraftingallowed" => {
+            if host.own(id, "bCraftingEnabled").is_none() { return .None }
+            if host.held_flag(id, "bFreeCraftingMode") { return .Some(.Some(.Bool(true))) }
+            if !host.held_flag(id, "bCraftingEnabled") { return .Some(.Some(.Bool(false))) }
+            if arg_at(args, 0).as_object() is .Some(item) {
+                let only = host.held_classes(id, "OnlyAllowCraftingItemClasses")
+                let class = host.memory.get_class_name(item) ?? ""
+                // The very class, not one made from it.
+                if !only.is_empty() && !only.any({ c => eq_ignore_ascii_case(c, class) }) { return .Some(.Some(.Bool(false))) }
+            }
+            if !host.held_flag(id, "bUseBPIsCraftingAllowed") { return .Some(.Some(.Bool(true))) }
+            .Some(.Some(.Bool((host.raise(id, "BPIsCraftingAllowed", [arg_at(args, 0)]) ?? .Bool(false)).as_bool())))
+        }
+        _ => .None
+    }
+}
+
+fn call_player_answer(mut host: ArkNativeHost, target: Option<ObjectId>, lower: str, mut args: Vec<Value>) -> Option<Option<Value>> {
+    match lower {
+        // @derived ShooterGame.pdb UPrimalCharacterStatusComponent::ConvertIntToCharacterStatusEnum
+        "convertinttocharacterstatusenum" => {
+            let n = arg_at(args, 0).as_i64()
+            return .Some(.Some(if n >= 0i64 && n <= 255i64 { .Byte(n.to_u8()) } else { .Int64(n & 4294967295i64) }))
+        }
+        // @derived ShooterGame.pdb UPrimalItem::BPBreakItemID
+        "bpbreakitemid" => {
+            let whole = arg_at(args, 0)
+            if args.len() > 1u64 { args[1] = as_int(whole.get_struct_field("ItemID1")) }
+            if args.len() > 2u64 { args[2] = as_int(whole.get_struct_field("ItemID2")) }
+            return .Some(.None)
+        }
+        _ => ()
+    }
+    let id = target ?? return .None
+    // @derived ShooterGame.pdb APrimalStructurePlacer::GetLastPlacementProperties
+    if lower == "getlastplacementproperties" {
+        let place = host.own(id, "LastHitLoc") ?? return .None
+        if args.len() > 0u64 { args[0] = move place }
+        if args.len() > 1u64 { args[1] = .Rotator(host.held(id, "LastHitRotation").as_rotator()) }
+        if args.len() > 2u64 { args[2] = .Rotator(host.held(id, "LastSetViewRotation").as_rotator()) }
+        return .Some(.None)
+    }
+    if host.is_a(id, "PrimalCharacterStatusComponent") { return host.status_answer(id, lower, args) }
+    // An item in an inventory the server keeps is one, whether its class's file was read or not.
+    if host.is_a(id, "PrimalItem") || host.item_object_links.contains(id.id) { return host.item_answer(id, lower, mut args) }
+    if host.is_a(id, "ShooterWeapon") { return host.weapon_field_answer(id, lower) }
+    if host.is_a(id, "PrimalInventoryComponent") { return host.inventory_field_answer(id, lower, args) }
+    .None
+}

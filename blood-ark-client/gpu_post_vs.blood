@@ -64,40 +64,15 @@ pub fn gpu_post_vs_empty() -> GpuPostVsState {
     }
 }
 
-/// @derived Engine/GlobalShaderCache-PCD3D_SM5.bin FWriteToSliceVS
-priv fn pv_patch_flat_out2(wgsl: str) -> str {
-    let needle = "@location(2) out2: vec4<f32>"
-    let rep = "@location(2) @interpolate(flat) out2: vec4<f32>"
-    let wb = std.bytes.of_str(wgsl); let nb = std.bytes.of_str(needle)
-    let wl = wb.len(); let nl = nb.len()
-    let p = 0u64
-    while p + nl <= wl {
-        if wb[p] == nb[0u64] {
-            let eq = true
-            for j in 1u64..nl { if wb[p + j] != nb[j] { eq = false; break } }
-            if eq {
-                let out = std.bytes.Bytes.with_capacity(wl + 32u64)
-                for i in 0u64..p { out.push_byte(wb[i]) }
-                out.push_str(rep)
-                for i in (p + nl)..wl { out.push_byte(wb[i]) }
-                return std.text.from_utf8_lossy(out.view_of())
-            }
-        }
-        p += 1u64
-    }
-    wgsl.clone()
-}
-
 /// @derived Engine/GlobalShaderCache-PCD3D_SM5.bin
-priv fn pv_compile_gsc_vs(gsc: str, name: str, entry: str, cb_base: u32, flat_out2: bool) -> u64 needs { std.sys.Env, std.sys.Fs, WgpuFfi } {
+priv fn pv_compile_gsc_vs(gsc: str, name: str, entry: str, cb_base: u32) -> u64 needs { std.sys.Env, std.sys.Fs, WgpuFfi } {
     let .Some(dx) = dxbc_find_in_global_cache(gsc, name) else { return 0u64 }
     let bm = DxbcBindMap {
         cb_group: 1u32, cb_binding_base: cb_base, tex_group: 1u32, tex_binding_base: 32u32,
         samp_group: 1u32, samp_binding_base: 16u32, entry_name: entry.clone(),
         use_explicit_bindings: true, preserve_cb_layout: true,
     }
-    let .Some(w0) = dxbc_to_wgsl_cached(dx.view_of(), bm) else { return 0u64 }
-    let wgsl = if flat_out2 { pv_patch_flat_out2(w0) } else { w0 }
+    let .Some(wgsl) = dxbc_to_wgsl_cached(dx.view_of(), bm) else { return 0u64 }
     wgpu_create_shader_str(wgsl)
 }
 
@@ -211,15 +186,15 @@ pub fn gpu_post_vs_init() -> GpuPostVsState needs { std.sys.Env, std.sys.Fs, Wgp
     }
     st.vs_bg0 = vbgs[0u64]; st.vs_bg1 = vbgs[1u64]; st.vs_bg_one = vbgs[2u64]
 
-    st.vs_shader = pv_compile_gsc_vs(gsc, "FPostProcessTonemapVS", "vs_tm_dxbc", 0u32, false)
-    st.bs_vs_shader = pv_compile_gsc_vs(gsc, "FPostProcessBloomSetupVS", "vs_bloom_setup_dxbc", 1u32, false)
-    st.ds_vs_shader = pv_compile_gsc_vs(gsc, "FPostProcessDownsampleVS", "vs_downsample_dxbc", 1u32, false)
-    st.pp_vs_shader = pv_compile_gsc_vs(gsc, "FPostProcessVS", "vs_pp_dxbc", 1u32, false)
-    st.scr_vs_shader = pv_compile_gsc_vs(gsc, "FScreenVS", "vs_screen_dxbc", 1u32, false)
-    st.dl_vs_shader = pv_compile_gsc_vs(gsc, "TDeferredLightVS<false>", "vs_dl_dxbc", 0u32, false)
-    st.sp_vs_shader = pv_compile_gsc_vs(gsc, "FShadowProjectionVS", "vs_shproj_dxbc", 0u32, false)
-    st.lut_vs_shader = pv_compile_gsc_vs(gsc, "FWriteToSliceVS", "vs_lut_dxbc", 0u32, true)
-    st.fxaa_vs_shader = pv_compile_gsc_vs(gsc, "FFXAAVS", "vs_fxaa_dxbc", 0u32, false)
+    st.vs_shader = pv_compile_gsc_vs(gsc, "FPostProcessTonemapVS", "vs_tm_dxbc", 0u32)
+    st.bs_vs_shader = pv_compile_gsc_vs(gsc, "FPostProcessBloomSetupVS", "vs_bloom_setup_dxbc", 1u32)
+    st.ds_vs_shader = pv_compile_gsc_vs(gsc, "FPostProcessDownsampleVS", "vs_downsample_dxbc", 1u32)
+    st.pp_vs_shader = pv_compile_gsc_vs(gsc, "FPostProcessVS", "vs_pp_dxbc", 1u32)
+    st.scr_vs_shader = pv_compile_gsc_vs(gsc, "FScreenVS", "vs_screen_dxbc", 1u32)
+    st.dl_vs_shader = pv_compile_gsc_vs(gsc, "TDeferredLightVS<false>", "vs_dl_dxbc", 0u32)
+    st.sp_vs_shader = pv_compile_gsc_vs(gsc, "FShadowProjectionVS", "vs_shproj_dxbc", 0u32)
+    st.lut_vs_shader = pv_compile_gsc_vs(gsc, "FWriteToSliceVS", "vs_lut_dxbc", 0u32)
+    st.fxaa_vs_shader = pv_compile_gsc_vs(gsc, "FFXAAVS", "vs_fxaa_dxbc", 0u32)
 
     // TDeferredLightVS<false> BGL/CBs
     if st.dl_vs_shader != 0u64 {

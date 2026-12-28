@@ -428,7 +428,7 @@ fn ArkNativeHost.held_at(host: ArkNativeHost, id: ObjectId, prop: str, at: i32) 
     }
 }
 
-priv fn ArkNativeHost.beams_of(host: ArkNativeHost, id: ObjectId) -> Vec<ObjectId> {
+fn ArkNativeHost.beams_of(host: ArkNativeHost, id: ObjectId) -> Vec<ObjectId> {
     let out = Vec.new<ObjectId>()
     let owner = host.held(id, "OwnerPrivate").as_object()
     let of = if owner.is_some() { owner } else { host.get_owner(id) }

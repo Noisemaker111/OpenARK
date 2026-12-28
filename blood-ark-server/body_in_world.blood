@@ -217,6 +217,17 @@ fn ArkServer.creature_rules(mut srv: ArkServer, i: u64) -> BodyRules needs { std
     r
 }
 
+/// What a gain and a loss of each value are worth to `i` now, for the buffs and scripts that change them. A creature whose class was
+/// not read yet, which its first moment does, feels all of it.
+fn ArkServer.values_felt(srv: ArkServer, i: u64) -> Vec<(f32, f32)> {
+    let (r, w) = if srv.actors.kind[i] == KIND_PLAYER { srv.survivor_now(i) } else {
+        let .Some(known) = srv.environment.creature_rules.lookup(srv.gameplay.species_id[i]) else { return Vec.new<(f32, f32)>() }
+        (known, srv.creature_owner(i, srv.server_needs(true), srv.world_time_secs()))
+    }
+    if !r.read { return Vec.new<(f32, f32)>() }
+    body_in_row(srv.actors, srv.gameplay, i, r, w).felt_each(r, w)
+}
+
 /// What a species is known to live by where no cooked files are.
 fn BodyRules.of_species(st: SpeciesStats) -> BodyRules {
     let s = native_settings("PrimalDinoStatusComponent")

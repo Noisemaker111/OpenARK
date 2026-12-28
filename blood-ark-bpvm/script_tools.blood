@@ -13,7 +13,7 @@ fn has_script_tool(lower_name: str) -> bool {
         | "leadtargetposition" | "projectvectorontoinsideofsphere" | "projectlocationtoedgeofsphere" | "simplecurveinterpclampedvector" | "simplecurveinterpclampedlinearcolor"
         | "evalprojectilearc" | "getprojectilearcpeaktime" | "sortactorsbydistancereturnnearest" | "getallplayerstarts" | "findnearbycharactersofclass"
         | "addactortocustomactorlist" | "removeactorfromcustomactorlist" | "constructobjectbp" | "iscryopodnerfenabled" | "killtargetcharacterorstructure"
-        | "vtracespherebp_ignoreactorsarray" | "capsuletracesingleforobjects" | "capsuletracemultiforobjects" | "capsulesweepfast" | "capsuleoverlapactors_new" | "componentoverlapactors_new"
+        | "vtracespherebp_ignoreactorsarray" | "capsuletracesingleforobjects" | "capsuletracesingle_new" | "capsuletracemultiforobjects" | "capsulesweepfast" | "capsuleoverlapactors_new" | "componentoverlapactors_new"
         | "getmaxelement" | "vsizesquared2d" | "projectonto" | "wrapangle" | "randomintegerinrangefromstream" | "randomunitvectorfromstream" | "pointonsphere" | "arevectorsnearlyequal" | "changesaturation" | "setrandomstreamseed"
         | "randompointinboundingbox" | "vinterpto_constant_snapwithindist" | "bppointplaneproject"
         | "getlifespan" | "clientmultiuse" | "forcedestroy" | "bpgetactoreyesviewpoint" | "settickfunctionenabled" | "addactorlocalrotation" | "getviewtarget"
@@ -342,13 +342,13 @@ priv fn ArkNativeHost.free_tool(mut host: ArkNativeHost, lower_name: str, mut ar
             .Some(.Bool(any))
         }
         // @derived ShooterGameServer.pdb UKismetSystemLibrary::CapsuleTraceSingleForObjects, CapsuleTraceMultiForObjects
-        "capsuletracesingleforobjects" | "capsuletracemultiforobjects" => {
+        "capsuletracesingleforobjects" | "capsuletracesingle_new" | "capsuletracemultiforobjects" => {
             let ignore = parse_ignore_list(args, 7u64)
             if arg_at(args, 10).as_bool() { if first.as_object() is .Some(own) { ignore.push(own) } }
             let hit = host.capsule_hits(arg_at(args, 1).as_vector(), arg_at(args, 2).as_vector(), arg_at(args, 3).as_f32(), arg_at(args, 4).as_f32(), ignore)
             let any = hit.is_some()
             if args.len() > 9 {
-                args[9] = if lower_name == "capsuletracesingleforobjects" { hit ?? missed(arg_at(args, 1).as_vector(), arg_at(args, 2).as_vector()) } else { match hit { .Some(h) => .Array([move h]), .None => .Array([]) } }
+                args[9] = if lower_name != "capsuletracemultiforobjects" { hit ?? missed(arg_at(args, 1).as_vector(), arg_at(args, 2).as_vector()) } else { match hit { .Some(h) => .Array([move h]), .None => .Array([]) } }
             }
             .Some(.Bool(any))
         }

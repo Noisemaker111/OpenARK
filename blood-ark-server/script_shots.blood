@@ -17,10 +17,12 @@ struct ShotScripts {
     live: Vec<ShotScript>
     /// Whether each projectile class asked for so far has scripts.
     known: Map<str, bool>
+    /// The profile of each projectile a script has fired, by class and how it was fired.
+    fired: Map<str, u64>
 }
 
 /// @derived ShooterGameServer.pdb UWorld::UWorld: nothing flies yet
-fn ShotScripts.none() -> ShotScripts { ShotScripts { live: Vec.new<ShotScript>(), known: Map.new<str, bool>() } }
+fn ShotScripts.none() -> ShotScripts { ShotScripts { live: Vec.new<ShotScript>(), known: Map.new<str, bool>(), fired: Map.new<str, u64>() } }
 
 /// Keeps what a weapon fires, and loads its projectile's scripts so that no shot waits for them.
 /// @derived ShooterGameServer.pdb ULinkerLoad::CreateImport of FProjectileWeaponData ProjectileClass
@@ -182,6 +184,57 @@ fn ArkServer.do_asked_blasts(mut srv: ArkServer) needs { std.sys.Fs } {
         srv.leave_after_blast(BlastEnd { owner: shot.owner, profile: shot.profile, script: .Some(shot.object), always: asked[n].always_leaves, at, normal, way: Vec3.zero() })
     }
 }
+
+/// Fires what creatures' scripts fired themselves: nothing leaves when something stands between the creature and where it was to start.
+/// @derived ShooterGameServer.pdb APrimalDinoCharacter::DinoFireProjectileEx_Implementation (0x00653e40) LineTraceSingle, FireProjectileLocal (0x00652970)
+fn ArkServer.do_asked_shots(mut srv: ArkServer) needs { std.sys.Fs } {
+    let .Some(rt) = std.mem.take(mut srv.creature_scripts.rt) else { return }
+    let asked = std.mem.take(mut rt.host.shots_asked)
+    let due = Vec.new<(u64, str)>()
+    for n in 0..asked.len() {
+        let row = match srv.creature_scripts.by_object.lookup(asked[n].who.id) { .Some(at) => srv.creature_scripts.bodies[at].row, .None => srv.actors.len() }
+        due.push((row, srv.script_package(rt, ascii_lower_str(asked[n].class))))
+    }
+    srv.creature_scripts.rt = .Some(move rt)
+    for n in 0..asked.len() {
+        let (i, package) = due[n].clone()
+        if i >= srv.actors.len() { continue }
+        if package.is_empty() { srv.not_1to1("scripted-shot:${asked[n].class}", "no loaded package has this projectile"); continue }
+        let p = srv.scripted_profile(package, asked[n].grows, asked[n].damage)
+        if !srv.ranged.profiles[p].usable { continue }
+        let from = Vec3.new(asked[n].from.x, asked[n].from.y, asked[n].from.z)
+        let (middle, _) = srv.body_of(i)
+        if srv.collision.raycast(middle, from.sub(middle), 1.0f32) is .Some(_) { continue }
+        let way = Vec3.new(asked[n].way.x, asked[n].way.y, asked[n].way.z)
+        let len = way.len()
+        if len <= 0.0f32 { continue }
+        let stats = srv.ranged.profiles[p].stats
+        let vel = way.scale(stats.speed_max / len)
+        if asked[n].carries_speed { vel = vel.add(Vec3.new(srv.actors.vx[i], srv.actors.vy[i], srv.actors.vz[i])) }
+        let class = class_name_of(package.clone())
+        let (_, _, archetype) = srv.guid_cache.register_class_and_archetype(package, class.clone(), Guid.zero())
+        srv.ranged.launched += 1u64
+        let guid = srv.guid_cache.assign_dynamic(NetworkGuid.invalid(), "${class}_${srv.ranged.launched}")
+        srv.launch(LiveProjectile { owner: i, profile: p, pos: from, vel, left: stats.life_secs, guid, archetype, from_structure: 0u32 })
+    }
+}
+
+/// Which profile a projectile of `package` has when a script fires it at `damage` times its own.
+priv fn ArkServer.scripted_profile(mut srv: ArkServer, package: str, grows: bool, damage: f32) -> u64 needs { std.sys.Fs } {
+    let key = "$package $grows $damage"
+    if srv.shot_scripts.fired.lookup(key) is .Some(p) { return p }
+    let p = srv.ranged.profiles.len()
+    let (profile, buff) = load_creature_profile(srv.dino_registry.roots, SCRIPTED_SHOTS | p.to_u32(), package)
+    if !buff.is_empty() { profile.victim_buff = srv.buff_of_class(buff) }
+    profile.grows_with_shooter = grows
+    profile.stats.damage = profile.stats.damage * damage
+    srv.keep_ranged_profile(move profile)
+    srv.shot_scripts.fired.insert(key, p)
+    p
+}
+
+/// Marks the profiles of projectiles scripts fire.
+priv const SCRIPTED_SHOTS: u32 = 0x9000_0000u32
 
 /// How a projectile burst.
 @derive(Copy)

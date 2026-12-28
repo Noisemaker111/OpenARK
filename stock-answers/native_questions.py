@@ -14,6 +14,7 @@ from ark_image import BASE, HEAP, HEAP_SIZE, XMM, Unanswered
 from engine_calls import construct
 import engine_calls
 from native_program import Program
+from native_inputs import Samples, contents
 from native_ranges import byte_range
 from native_shader_map import GlobalShaders
 from native_calls import Calls
@@ -71,11 +72,14 @@ def values(a, t, ints, floats):
 
 
 class Ask:
-    def __init__(self, p):
+    def __init__(self, p, skeleton=None):
         self.p, self.a = p, p.a
         self.active = False
         self.defaults = {}
+        self.samples = Samples(skeleton)
+        self.payloads = None
         self.shaders = None
+        self.registry = getattr(self.a, "native_registry", None)
         self.default_errors = {}
         self.temporary = False
         self.trace = Calls(p, self)
@@ -137,7 +141,9 @@ class Ask:
                 raise Unanswered(obj)
             return obj
         try:
-            if t == GlobalShaders.kind and image.PROGRAM.name == "ShooterGame.exe":
+            if t == "UClass" and self.registry:
+                obj = self.a.classes["UObject"]
+            elif t == GlobalShaders.kind and image.PROGRAM.name == "ShooterGame.exe":
                 self.budget = 5000000
                 self.shaders = GlobalShaders(self.a)
                 obj = self.shaders.obj
@@ -216,6 +222,8 @@ class Ask:
             return "@" + self.labels[v] + ";"
         if self.shaders and v in self.shaders.names:
             return "@shader " + quoted(self.shaders.names[v]) + ";"
+        if self.registry and (label := self.registry.labels.get(v) or self.registry.map_pointer(v)):
+            return "@" + quoted(label) + ";"
         if v in self.a.class_names:
             return "@class " + quoted(self.a.class_names[v]) + ";"
         if BASE <= v < image.TRAPS:
@@ -241,10 +249,7 @@ class Ask:
         if kind == "FName":
             return self.describe(kind, int.from_bytes(data, "little"))
         if kind.startswith(("TArray<", "FString")) and len(data) == 16:
-            _, count, _ = struct.unpack("<Qii", data)
-            if count == 0:
-                return "s;" if kind == "FString" else "[]"
-            raise Unanswered("populated container " + kind)
+            return contents(self, kind, data)
         if kind.startswith(("TWeakObjectPtr<", "TSharedPtr<", "TWeakPtr<")) and not any(data):
             return "@;"
         if kind.startswith(("TEnumAsByte", "enum ")) or len(data) <= 8 and self.a.layouts.enum(kind):
@@ -258,6 +263,9 @@ class Ask:
             if not n or t == kind:
                 raise Unanswered("recursive field " + t)
             part = data[at:at+n]
+            if kind == "FTransform" and t == "__m128":
+                t = "FQuat" if name == "Rotation" else "FVector"
+                part = part[:self.size(t)]
             if count:
                 value = scalar(t, int.from_bytes(part, "little") >> bit & ((1 << count)-1))
             else:
@@ -390,6 +398,7 @@ class Ask:
         self.trace.reset()
         self.outside.reset()
         self.labels = self.roots.copy()
+        self.payloads, self.decoding = set(), set()
         buffers = {i: b for i, b in self.buffers.items() if args[i] == b[0]-self.offsets.get(i, 0)}
         # Large reference parameters, like the receiver, are described by the
         # PDB fields actually observed. Keep the storage live for the whole call.
@@ -407,6 +416,9 @@ class Ask:
             if t in ("float", "double") and len(given) < 4:
                 a.uc.reg_write(XMM[len(given)], v)
             given.append(v)
+        string = self.obj and self.kind == "FString"
+        if string:
+            before.append(".Data=" + self.aggregate("FString", a.read(self.obj, 16)))
         # Capture writes to persistent allocations above the temporary arena as well.
         a.journal, a.began = {}, HEAP+HEAP_SIZE
         self.active = True
@@ -427,16 +439,33 @@ class Ask:
             written = set(a.journal)
             changes = {(at, size): a.read(at, size) for at, size in written}
             outputs = {i: self.buffer(i) for i in buffers if i not in sparse}
+            if string:
+                after = self.aggregate("FString", a.read(self.obj, 16))
         finally:
             self.active = False
             a._start_over(mark, [], [])
             a.began = 0
         writes = [f"arg{i}={now}" for i, now in outputs.items() if now != before[i+1]]
+        payloads, self.payloads = self.payloads, None
+        if string and ".Data="+after != before[-1]:
+            writes.append(".Data="+after)
         touched = set()
+        if self.obj and self.kind == "FName":
+            # The emulator's name services can read the receiver from a handler
+            # without a CPU load. Its two PDB fields are still inputs.
+            touched.update(self.fields("FName", 0, self.size("FName")))
+        if self.registry and self.obj in self.registry.classes:
+            before.append(".RegisteredClass=@class " + quoted(self.registry.classes[self.obj]) + ";")
         if self.shaders and self.obj == self.shaders.obj:
             before.append(".Shaders=@asset " + quoted(self.shaders.cache.name) + ";")
         members = {i: set() for i in sparse}
         for at, size in sorted(self.reads | written):
+            if string and self.obj <= at and at+size <= self.obj+16:
+                continue
+            if any(p <= at and at+size <= p+n for p, n in payloads):
+                continue
+            if self.registry and self.registry.contains(at, size) and (at, size) not in written:
+                continue
             if self.shaders and self.obj == self.shaders.obj and self.shaders.contains(at, size):
                 if (at, size) in written and changes[at, size] != a.read(at, size):
                     raise Unanswered("mutation of the loaded global shader map")
@@ -483,7 +512,7 @@ class Ask:
             before.append(f".{name}={old}")
             if old != new:
                 writes.append(f".{name}={new}")
-            if width(t) and (count or width(t) == n) and not t.endswith(("*", "&")) and not name.startswith(("Num", "MaxElements", "ObjectFlags", "InternalIndex")):
+            if width(t) and (count or width(t) == n) and not t.endswith(("*", "&")) and not name.startswith(("Num", "MaxElements", "ObjectFlags", "InternalIndex", "ComparisonIndex")):
                 self.vary.append((name, t))
         before.extend(self.outside.inputs)
         return "|".join(before), "|".join([answer, *sorted(writes), *calls]), self.path
@@ -500,6 +529,13 @@ class Ask:
                 now[lo-place:hi-place] = data[lo-address:hi-address]
 
         def show(data):
+            if obj == self.obj and self.kind == "FName" and field[0] == "ComparisonIndex":
+                # A name assigned while loading this particular batch has no
+                # portable numeric ID. Preserve its identity, not the slot.
+                return self.describe("FName", int.from_bytes(data, "little"))
+            if obj == self.obj and self.kind == "FTransform" and t == "__m128":
+                logical = "FQuat" if field[0] == "Rotation" else "FVector"
+                return self.aggregate(logical, data[:self.size(logical)])
             if count:
                 return scalar(t, (int.from_bytes(data, "little") >> bit) & ((1 << count)-1))
             return self.aggregate(t, data)
@@ -546,15 +582,76 @@ class Ask:
             try:
                 if building:
                     self.obj = a.alloc(a.layouts.size(self.kind), self.kind)
-                return self.questions(self.prepare(), r, size)
-            except image.UnmadeDefault as e:
-                cls = e.cls
+                return self.scenarios(r, size, building)
+            except (image.UnmadeDefault, image.UnsetGlobal) as e:
+                needed = e
             finally:
                 self.temporary = False
                 a.release(mark)
             self.budget = 30000
-            self.default(cls)
-        raise Unanswered("more than 32 class defaults requested")
+            if isinstance(needed, image.UnmadeDefault):
+                self.default(needed.cls)
+            else:
+                a._initialise(needed)
+        raise Unanswered("more than 32 class defaults or globals requested")
+
+    def scenarios(self, r, size, building):
+        """Keep the original question and also try data-bearing arguments, even if empty inputs failed."""
+        a = self.a
+        rows, reached, failed = {}, set(), []
+        receiver = self.obj and not building and self.kind in ("FString", "FName", "FTransform", "FQuat", "FVector")
+        original = a.read(self.obj, self.size(self.kind)) if receiver else None
+        variable = receiver or any(t.startswith(("FString", "FName", "FTransform", "FVector", "FQuat", "TArray<")) for t in self.sig.params)
+        methods = []
+        if self.registry and self.obj and "FName" in self.sig.params:
+            cls = self.obj if self.kind == "UClass" else a.classes.get(self.kind)
+            methods = self.registry.methods.get(cls, [])[:3]
+        for index in range(-1, 3 + len(methods) if variable else 0):
+            mark = a.mark()
+            try:
+                given = self.prepare()
+                if index >= 3:
+                    for i, t in enumerate(self.sig.params):
+                        if t == "FName":
+                            given[i] = int.from_bytes(engine_calls.name_bytes(a, methods[index-3]), "little")
+                elif index >= 0:
+                    changed = self.samples.fill(self, given, index)
+                    if receiver:
+                        data = self.samples.data(self, self.kind, index)
+                        if data is not None:
+                            if len(data) != len(original):
+                                raise Unanswered("sample layout mismatch for "+self.kind)
+                            a.write(self.obj, data)
+                            changed = True
+                    if not changed:
+                        break
+                if rows:
+                    inputs, out, hit = self.run(given)
+                    more, covered = {inputs: out}, hit & edges
+                else:
+                    more, edges, covered = self.questions(given, r, size)
+            except image.UnmadeDefault:
+                raise
+            except image.UnsetGlobal as error:
+                if any(r not in a.initialised for r in a.initialisers.get(error.address, ())):
+                    raise
+                failed.append(str(error))
+                continue
+            except FAULTS as error:
+                failed.append(str(error))
+                continue
+            finally:
+                if receiver:
+                    a.write(self.obj, original)
+                a.release(mark)
+                self.payloads = None
+            if any(k in rows and rows[k] != v for k, v in more.items()):
+                raise Unanswered("different effects for the same sampled frame")
+            rows.update(more)
+            reached.update(covered)
+        if not rows:
+            raise Unanswered(" / sampled: ".join(dict.fromkeys(failed)))
+        return rows, edges, reached
 
     def questions(self, args, r, size):
         a, sig = self.a, self.sig
@@ -690,16 +787,20 @@ def main():
     parser.add_argument("--filter", default="")
     parser.add_argument("--family", action="append", help="limit a batch to these list families")
     parser.add_argument("--overloads", action="store_true", help="only names with multiple bodies")
+    parser.add_argument("--skeleton", type=Path, help="private cooked skeleton to sample its reference pose")
     args = parser.parse_args()
     start = time.monotonic()
     if args.side == "client":
         image.PROGRAM = image.PROGRAM.with_name("ShooterGame.exe")
-        engine_calls.NAMES_READY = 0x4BF2DB9
-    p = Program(image.Ark())
+        engine_calls.use_client()
+    a = image.Ark()
     sys.path.append(str(ROOT / "client-answers"))
     from registry import text_functions
-    text_functions(p.a)
-    ask = Ask(p)
+    text_functions(a)
+    from native_registry import Functions
+    a.native_registry = Functions(a)
+    p = Program(a)
+    ask = Ask(p, args.skeleton)
     engine_calls.name_index(p.a, "None")
     family = families(args.side)
     names = set(p.funcs) if args.program else set(family)
@@ -735,6 +836,9 @@ def main():
                     why = str(e).split(" < ")[0].replace("\n", " ")
                     print(f"%! {name}{prefix.rstrip(':')}\t{why}", file=out)
                     missing.append(prefix+"entry")
+                    # Keep each diagnostic intact above. Group by the last attempted receiver,
+                    # without pairing one attempt's fault with a different attempt's caller.
+                    why = re.split(r" / (?:class default|sampled|typed pointers): ", why)[-1]
                     key = re.split(r" by | at |: | \(", why)[0]
                     if " by " in why and ("access of " in why or "which nothing" in why):
                         key = why.split(" by ")[-1].split("+0x")[0] + ": " + key

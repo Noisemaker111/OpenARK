@@ -1,0 +1,39 @@
+/// The natives many scripts stopped at, asked by name as a script asks them.
+namespace blood_ark_bpvm
+
+priv fn ArkNativeHost.ask(mut host: ArkNativeHost, on: Option<ObjectId>, name: str, move args: Vec<Value>) -> Value fails { VmError } { host.call_native(on, .None, name, mut args)? ?? .None }
+
+test "a part glides to where its script sent it, and the script goes on when it is there" {
+    let host = ArkNativeHost.new()
+    let part = host.spawn_actor_at("SceneComponent", Vec3.zero(), .None)
+    let info: Value = .Struct { type_name: "LatentActionInfo", fields: [StructFieldEntry { name: "Linkage", val: .Int(40i32) }, StructFieldEntry { name: "UUID", val: .Int(7i32) }, StructFieldEntry { name: "ExecutionFunction", val: .Name("ExecuteUbergraph") }, StructFieldEntry { name: "CallbackTarget", val: .Object(.Some(part)) }] }
+    let _ = host.ask(.None, "MoveComponentTo", [.Object(.Some(part)), .Vector(Vec3.new(100.0f32, 0.0f32, 0.0f32)), .Rotator(Rotator { pitch: 0.0f32, yaw: 90.0f32, roll: 0.0f32 }), .Bool(false), .Bool(false), .Float(2.0f32), .Byte(0u8), info, .Bool(false)])?
+    let (_, early) = host.tick_world_collect(1.0f32)
+    assert early.is_empty()
+    assert std.f32.abs(host.held(part, "RelativeLocation").as_vector().x - 50.0f32) < 0.01f32
+    let (_, done) = host.tick_world_collect(1.0f32)
+    assert done.len() == 1u64 && done[0].linkage == 40i32
+    assert std.f32.abs(host.held(part, "RelativeLocation").as_vector().x - 100.0f32) < 0.01f32
+}
+
+test "a push a script takes back before the body moves leaves its speed as it was" {
+    let host = ArkNativeHost.new()
+    let who = host.spawn_actor_at("PrimalCharacter", Vec3.zero(), .None)
+    let _ = host.ask(.Some(who), "AddMovementInput", [.Vector(Vec3.new(0.0f32, 0.0f32, 1.0f32)), .Float(3.0f32)])?
+    assert host.get_actor_velocity(who).z == 3.0f32
+    assert host.ask(.Some(who), "ConsumeMovementInputVector", [])?.as_vector().z == 3.0f32
+    assert host.get_actor_velocity(who).z == 0.0f32
+}
+
+test "a shorter timeline takes its place back with it, and an item's stat follows what it rolled" {
+    let host = ArkNativeHost.new()
+    let line = host.spawn_actor_at("TimelineComponent", Vec3.zero(), .None)
+    host.keep(line, "TheTimeline", .Struct { type_name: "Timeline", fields: [StructFieldEntry { name: "Length", val: .Float(5.0f32) }, StructFieldEntry { name: "Position", val: .Float(4.0f32) }] })
+    let _ = host.ask(.Some(line), "SetTimelineLength", [.Float(2.0f32)])?
+    let now = host.held(line, "TheTimeline")
+    assert now.get_struct_field("Length").as_f32() == 2.0f32
+    assert now.get_struct_field("Position").as_f32() < 2.0f32 && now.get_struct_field("Position").as_f32() > 1.99f32
+    let stat: Value = .Struct { type_name: "ItemStatInfo", fields: [StructFieldEntry { name: "bCalculateAsPercent", val: .Bool(true) }, StructFieldEntry { name: "RandomizerRangeMultiplier", val: .Float(0.2f32) }, StructFieldEntry { name: "StateModifierScale", val: .Float(0.001f32) }, StructFieldEntry { name: "AbsoluteMaxValue", val: .Float(1.5f32) }] }
+    assert std.f32.abs(stat_of_item(stat, 1000i32) - 1.2f32) < 0.0001f32
+    assert stat_of_item(stat, 9000i32) == 1.5f32
+}

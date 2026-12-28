@@ -263,6 +263,9 @@ pub struct PackageMapClient {
     /// When true (stock `ShooterGame.exe` peers), `StockStructKind.ItemNetInfo` serializes via
     /// exact PDB `FItemNetInfo::NetSerialize` (`0x007a3760`) instead of the compact 6-field form.
     pub use_stock_item_net_info: bool
+    /// Client class defaults are keyed by path until this connection exports a GUID.
+    pub item_layouts: Map<str, (bool, f32)>
+    priv item_guids: Map<u32, (bool, f32)>
 }
 
 /// @derived ShooterGameServer.pdb UPackageMapClient::SerializeObject (0x02615210)
@@ -272,6 +275,8 @@ pub fn PackageMapClient.new() -> PackageMapClient {
         pending_bunch_exports: Vec.new<NetworkGuid>(),
         in_flight: Vec.new<InFlightExports>(),
         use_stock_item_net_info: false,
+        item_layouts: Map.new(),
+        item_guids: Map.new(),
     }
 }
 
@@ -455,6 +460,9 @@ pub fn PackageMapClient.read_object(
             no_load,
             component: guid.is_dynamic(),
         })
+        if !pm.item_layouts.is_empty() && guid.is_static() && cache.full_path(guid) is .Some(path) {
+            if pm.item_layouts.lookup(path) is .Some(layout) { pm.item_guids.insert(guid.val, layout) }
+        }
         let _ = pm.acked_guids.insert(guid.val)
     }
     guid
@@ -1208,7 +1216,16 @@ pub fn read_prop_value(
         .NetworkGuid => .NetworkGuid { v: NetworkGuid { val: r.read_u32(buf)? } }
         .Struct { kind } => {
             if kind == .ItemNetInfo && pm.use_stock_item_net_info {
-                let s = StockItemNetInfo.read_from(mut r, buf, pm, false, 0.0f32)?
+                // The class determines whether eight more stat values follow durability.
+                // Reading them as the next RPC parameters loses the HUD and equip flags.
+                let peek = r
+                let arch = pm.read_object_ref(mut peek, buf)?
+                let layout = pm.item_guids.lookup(arch.val)
+                if !pm.item_layouts.is_empty() && arch.is_valid() && layout.is_none() {
+                    fail nerr("no item layout for class ${arch.val}")
+                }
+                let (stats, durability) = layout ?? (false, 0.0f32)
+                let s = StockItemNetInfo.read_from(mut r, buf, pm, stats, durability)?
                 let fields = Vec.with_capacity<RepPropValue>(6u64)
                 fields.push(.Object { v: s.item_archetype })
                 fields.push(.UInt32 { v: s.item_id1 })
@@ -1216,6 +1233,16 @@ pub fn read_prop_value(
                 fields.push(.UInt32 { v: s.item_quantity })
                 fields.push(.Int32 { v: s.custom_item_id })
                 fields.push(.Int32 { v: s.slot_index })
+                if layout.is_some() {
+                    fields.push(.Bool { v: s.is_blueprint })
+                    fields.push(.Bool { v: s.is_engram })
+                    fields.push(.Bool { v: s.allow_removal_from_inventory })
+                    fields.push(.Bool { v: s.hide_from_inventory_display })
+                    fields.push(.Float { v: s.durability })
+                    fields.push(.Str { v: s.init_gender.clone() })
+                    fields.push(.Str { v: s.init_sample_id.clone() })
+                    fields.push(.Str { v: s.init_player_name.clone() })
+                }
                 return .Struct { fields: move fields }
             }
             let fts = kind.field_types()
@@ -1604,6 +1631,9 @@ pub fn ClassNetCache.decode_rpc(
         } else {
             args.push(pty.default_value())
         }
+    }
+    if !pm.item_layouts.is_empty() && !pr.at_end() {
+        fail nerr("unread parameters for ${def.name}")
     }
     DecodedRpc {
         function_name: def.name.clone(),
