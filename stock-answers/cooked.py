@@ -199,7 +199,7 @@ def element_type(decl):
 
 def _enum(a, decl, value):
     kind = re.search(r"enum ([\w:]+)", decl)
-    names = a.layouts.enum(kind[1]) if kind else {}
+    names = a.layouts.enum(kind[1]) or a.layouts.enum(kind[1] + "::Type") if kind else {}
     short = value.split("::")[-1]
     if short not in names:
         raise Unanswered(f"enum value {value} of {decl}")
@@ -266,7 +266,7 @@ def _struct(a, kind, value):
 def _array(a, kind, items):
     if not items:
         return bytes(16)
-    size = {"float": 4, "int": 4, "unsigned char": 1, "bool": 1, "FName": 8, "FString": 16}.get(kind) or (8 if "*" in kind or "<" in kind and "TSubclassOf" in kind else a.layouts.size(kind))
+    size = {"float": 4, "int": 4, "unsigned char": 1, "bool": 1, "FName": 8, "FString": 16}.get(kind) or (1 if kind.startswith("TEnumAsByte") else 8 if "*" in kind or "<" in kind and "TSubclassOf" in kind else a.layouts.size(kind))
     data = b"".join(_bytes(a, kind, v, size) for v in items)
     at = a.alloc(len(data), note=f"array of {kind}")
     a.write(at, data)
