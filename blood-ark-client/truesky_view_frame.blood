@@ -139,7 +139,7 @@ pub fn ts_view_new(
     shadow_w: u32,
     shadow_h: u32,
     reverse_depth: bool,
-) -> Option<TsViewFrame> needs { WgpuFfi } {
+) -> Option<TsViewFrame> needs { std.sys.Env, std.sys.Fs, WgpuFfi } {
     let names = ts_view_pass_names(reverse_depth)
     let passes: Vec<TsRaster> = []
     for n in 0..names.len() {

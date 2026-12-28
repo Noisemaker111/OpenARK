@@ -115,6 +115,8 @@ pub struct DinoRules {
     pub torpor_recovery: f32
     pub torpor_increase_per_level: f32
     pub foods: Vec<DinoFood>
+    /// What it eats by itself once it is tame.
+    pub eats: Vec<EatenFood>
     /// Name of the status component the dino's Blueprint builds on itself; empty when none is cooked.
     pub status_component: str
     /// The montage it eats from the hand with while it tames awake.
@@ -238,16 +240,19 @@ priv struct FoodRule {
     food_mult: f32
     affinity_mult: f32
     affinity_override: f32
+    health_mult: f32
+    /// How early a tame eats it by itself: the higher, the sooner.
+    priority: f32
 }
 
-/// @derived cooked TArray<FDinoFoodEffectivenessMultipliers> of PrimalEarth/Dinos/BaseBPs/DinoSettings_Herbivore.uasset
+/// @derived cooked TArray<FDinoFoodEffectivenessMultipliers> of PrimalEarth/Dinos/BaseBPs/DinoSettings_Herbivore.uasset; ShooterGameServer.pdb FDinoFoodEffectivenessMultipliers::FDinoFoodEffectivenessMultipliers (0x0166cad0)
 priv fn read_food_rules(chain: Vec<ChainLink>, prop: str) -> Vec<FoodRule> {
     let out = Vec.new<FoodRule>()
     let .Some((c, v)) = chain_value(chain, prop, 0i32) else { return out }
     let .Array { items } = v else { return out }
     for k in 0..items.len() {
         let .Struct { props } = items[k] else { continue }
-        let rule = FoodRule { parent: "", category: 0i32, food_mult: 0.0f32, affinity_mult: 0.0f32, affinity_override: 0.0f32 }
+        let rule = FoodRule { parent: "", category: 0i32, food_mult: 1.0f32, affinity_mult: 1.0f32, affinity_override: 0.0f32, health_mult: 0.0f32, priority: 1.0f32 }
         for j in 0..props.props.len() {
             let p = props.props[j]
             let name = chain[c].pkg.name(p.name)
@@ -261,6 +266,10 @@ priv fn read_food_rules(chain: Vec<ChainLink>, prop: str) -> Vec<FoodRule> {
                 rule.affinity_mult = cooked_f32(p.value) ?? 0.0f32
             } else if name == "AffinityOverride" {
                 rule.affinity_override = cooked_f32(p.value) ?? 0.0f32
+            } else if name == "HealthEffectivenessMultiplier" {
+                rule.health_mult = cooked_f32(p.value) ?? 0.0f32
+            } else if name == "UntamedFoodConsumptionPriority" {
+                rule.priority = cooked_f32(p.value) ?? 1.0f32
             }
         }
         out.push(rule)
@@ -275,6 +284,12 @@ pub struct FoodItemFacts {
     pub food_value: f32
     pub affinity_multiplier: f32
     pub category_flags: i32
+    pub health_value: f32
+    /// It is food by its type, and nothing keeps a creature from taking it out of its own bag by itself.
+    pub is_food: bool
+    pub left_alone: bool
+    /// Eating it starts no wait before the next.
+    pub no_wait: bool
 }
 
 /// The entry of the item's `UseItemAddCharacterStatusValues` for `status` (`::Food`, `::Water`).
@@ -299,6 +314,13 @@ fn item_use_value(chain: Vec<ChainLink>, status: str) -> f32 {
     0.0f32
 }
 
+/// Whether a class leaves an enum at its first entry (a consumable, and food among those).
+/// @derived ShooterGameServer.pdb EPrimalItemType::MiscConsumable, EPrimalConsumableType::Food
+priv fn is_first_kind(chain: Vec<ChainLink>, prop: str) -> bool {
+    let .Some((c, v)) = chain_value(chain, prop, 0i32) else { return true }
+    match v { .Enum { v: e } => chain[c].pkg.name(e).ends_with("::MiscConsumable") || chain[c].pkg.name(e).ends_with("::Food"), _ => true }
+}
+
 /// Every catalog item that restores food, with the cooked fields food rules match on.
 /// @derived ShooterGameServer.pdb UPrimalItem::UPrimalItem (0x007a4cb0) GlobalTameAffinityMultiplier 1.0, ExtraItemCategoryFlags
 pub fn load_food_items(roots: ArkMapRoots) -> Vec<FoodItemFacts> needs { std.sys.Fs } {
@@ -318,6 +340,10 @@ pub fn load_food_items(roots: ArkMapRoots) -> Vec<FoodItemFacts> needs { std.sys
             food_value,
             affinity_multiplier: chain_f32(chain, "GlobalTameAffinityMultiplier", 0i32, 1.0f32),
             category_flags: flags,
+            health_value: item_use_value(chain, "::Health"),
+            is_food: is_first_kind(chain, "MyItemType") && is_first_kind(chain, "MyConsumableType"),
+            left_alone: chain_mark(chain, "bPreventDinoAutoConsume", false),
+            no_wait: chain_mark(chain, "bIgnoreMinimumUseIntervalForDinoAutoEatingFood", false),
         })
     }
     out
@@ -354,6 +380,34 @@ priv fn food_for(base: Vec<FoodRule>, extra: Vec<FoodRule>, item: FoodItemFacts)
     .Some(DinoFood { kind: item.kind, food, affinity })
 }
 
+/// What a tame does with a food it finds by itself.
+@derive(Copy, Eq, Show)
+pub struct EatenFood {
+    pub kind: u16
+    pub food: f32
+    pub health: f32
+    /// The least of these is eaten first.
+    pub order: f32
+    /// Not from its own bag, only from a trough.
+    pub left_alone: bool
+    pub no_wait: bool
+}
+
+/// The least filling comes first, moved by how early its row says it goes.
+/// @derived ShooterGameServer.pdb APrimalDinoCharacter::GetBestInventoryFoodItem (0x00633660) bLookForWorstFood, UntamedFoodConsumptionPriority, bPreventDinoAutoConsume, bForceFoodItemAutoConsume; APrimalDinoCharacter::ConsumeInventoryFoodItem (0x006358d0) HealthEffectivenessMultiplier
+priv fn eaten_food(base: Vec<FoodRule>, extra: Vec<FoodRule>, item: FoodItemFacts, forced: bool) -> Option<EatenFood> {
+    if !item.is_food { return .None }
+    let .Some(b) = matching_rule(base, item) else { return .None }
+    let food = item.food_value * base[b].food_mult
+    let health = base[b].health_mult
+    if matching_rule(extra, item) is .Some(e) {
+        food = food * extra[e].food_mult
+        health = health * extra[e].health_mult
+    }
+    if food <= 0.0f32 || base[b].priority <= 0.0f32 { return .None }
+    .Some(EatenFood { kind: item.kind, food, health: health * item.health_value, order: food / base[b].priority, left_alone: item.left_alone && !forced, no_wait: item.no_wait })
+}
+
 /// Reads the rules of the dino Blueprint at `dino` (any `*_Character_BP`), or `.None` when its
 /// class chain or status component cannot be read.
 /// @derived ShooterGameServer.pdb APrimalDinoCharacter::BeginPlay, UPrimalCharacterStatusComponent::GetStatusValueRecoveryRate (0x005704b0)
@@ -369,7 +423,11 @@ pub fn load_dino_rules(roots: ArkMapRoots, dino: str, items: Vec<FoodItemFacts>)
     let base = read_food_rules(settings, "FoodEffectivenessMultipliers")
     let extra = read_food_rules(settings, "ExtraFoodEffectivenessMultipliers")
     let foods = Vec.new<DinoFood>()
+    let eats = Vec.new<EatenFood>()
+    let forced = chain_mark(body, "bForceFoodItemAutoConsume", false)
+    let feeds_itself = chain_mark(body, "bAllowDinoAutoConsumeInventoryFood", true)
     for i in 0..items.len() {
+        if feeds_itself && eaten_food(base, extra, items[i], forced) is .Some(e) { eats.push(e) }
         if food_for(base, extra, items[i]) is .Some(f) {
             if f.affinity > 0.0f32 { foods.push(f) }
         }
@@ -420,6 +478,7 @@ pub fn load_dino_rules(roots: ArkMapRoots, dino: str, items: Vec<FoodItemFacts>)
         torpor_recovery: -chain_f32(status, "RecoveryRateStatusValue", 2i32, 0.0f32) * chain_f32(status, "KnockedOutTorpidityRecoveryRateMultiplier", 0i32, 3.0f32),
         torpor_increase_per_level: chain_f32(status, "TheMaxTorporIncreasePerBaseLevel", 0i32, 0.0f32),
         foods: move foods,
+        eats: move eats,
         levels: load_level_rules(body, status),
         growth: load_growth_rules(body, status),
         stats: load_stat_growth(status),

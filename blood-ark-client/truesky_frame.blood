@@ -296,7 +296,7 @@ pub fn ts_frame_record(
     scene_colour: u64,
     width: u32,
     height: u32,
-) -> bool needs { WgpuFfi } {
+) -> bool needs { std.sys.Env, std.sys.Fs, WgpuFfi } {
     let (day, exposure) = ts_day(f.weather, hours)
     if !ts_sky_advance(mut f, day) || !ts_cloud_advance(mut f, day) { return false }
     let a = f.sky[f.first_row.to_u64()].key
