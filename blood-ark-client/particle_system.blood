@@ -59,6 +59,7 @@ pub fn ParticleShow.seen_from(mut w: ParticleShow, e: ParticleEffect, eye: Parti
         }
     }
     level = std.num.min(level, std.num.max(e.emitters[0u64].lods.len(), 1u64) - 1u64)
+    if !e.lod_allowed { level = 0u64 }
     if level == w.level { return }
     w.level = level
     for f in mut w.flows { if f.runs { f.set_level(e, level) } }

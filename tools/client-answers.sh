@@ -2,7 +2,8 @@
 # Compares our client with ARK's own functions, on inputs where ARK's own function gave the answer:
 #   bash tools/client-answers.sh                                   every function
 #   bash tools/client-answers.sh FConvexVolume::IntersectSphere    one, by its name or a part of it
-# It prints the inputs where ours differs, with both answers. Needs no game files and starts no game.
+# It prints the inputs where ours differs, with both answers. The effects are played from the game's own
+# files, fetched the first time (tools/effect-files.sh). No game starts.
 #   bash tools/client-answers.sh ask [sky|clouds] [family ...]            asks ARK, or its sky and cloud libraries, again (docs/client-answers.md)
 set -euo pipefail
 cd "$(dirname "$0")/.."
@@ -29,11 +30,15 @@ if [ "${1:-}" = ask ]; then
     cabextract -q -d "$placing/cabs" -F Feb2010_X3DAudio_x64.cab "$placing/package/redist.exe"
     cabextract -q -d "$placing/files" "$placing/cabs/Feb2010_X3DAudio_x64.cab" 2>/dev/null
   fi
+  [[ " ${*:-effects} " != *" effects "* ]] || bash tools/effect-files.sh
   exec "$venv/bin/python" client-answers/ask.py "$@"
 fi
 out=${TMPDIR:-/var/tmp}/client-answers-lists
 mkdir -p "$out"
+# A thousand million sums: with the effects among the questions ours is built to be fast.
+how=--dev
+if [[ "UParticleSystemComponent::TickComponent" == *"${1:-}"* ]]; then how=--release && bash tools/effect-files.sh; fi
 cd blood-ark-client
 blood pkg fetch >/dev/null 2>&1 || true
-blood build --dev -o "$out/client" >"$out/build.log" 2>&1 || { cat "$out/build.log" >&2; exit 1; }
+blood build $how -o "$out/client" >"$out/build.log" 2>&1 || { cat "$out/build.log" >&2; exit 1; }
 "$out/client" stock-answers ../client-answers/answers "$out" "$@"

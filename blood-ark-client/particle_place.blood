@@ -275,9 +275,11 @@ pub fn ParticleTurn.between(a: ParticleVec, b: ParticleVec) -> ParticleTurn {
     if long >= 0.0001f32 {
         let angle = std.f32.asin(if long >= 1.0f32 { 1.0f32 } else { long })
         if along < 0.0f32 { angle = 3.1415927f32 - angle }
-        let half = std.f32.sin(angle * 0.5f32)
+        // Microsoft's single sines work in double numbers and round once.
+        let turned = (angle * 0.5f32).to_f64()
+        let half = std.f64.sin(turned).to_f32()
         let one = 1.0f32 / long
-        return ParticleTurn { x: one * axis.x * half, y: one * axis.y * half, z: axis.z * one * half, w: std.f32.cos(angle * 0.5f32) }
+        return ParticleTurn { x: one * axis.x * half, y: one * axis.y * half, z: axis.z * one * half, w: std.f64.cos(turned).to_f32() }
     }
     if along > -0.0001f32 { return ParticleTurn { x: 0.0f32, y: 0.0f32, z: 0.0f32, w: 1.0f32 } }
     // Straight back: about any axis across it.

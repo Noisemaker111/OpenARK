@@ -274,7 +274,7 @@ priv fn particle_at(n: Vec<f32>, i: u64) -> f32 { if i < n.len() { n[i] } else {
 
 /// How long an image picked at random stays is worked out when an emitter starts, whatever the file says.
 /// @derived ShooterGame.pdb FParticleEmitterInstance::Init, UParticleModuleRequired::PostLoad
-priv fn ParticleRequired.of(n: Vec<f32>) -> ParticleRequired {
+fn ParticleRequired.of(n: Vec<f32>) -> ParticleRequired {
     ParticleRequired {
         alignment: particle_at(n, 0u64).to_u8()
         local: particle_at(n, 1u64) != 0.0f32
@@ -347,6 +347,8 @@ pub struct ParticleEffect {
     pub lod_distances: Vec<f32>
     /// @derived ShooterGame.pdb ParticleSystemLODMethod
     pub lod_method: u8
+    /// Without it, it is drawn at its finest from anywhere.
+    pub lod_allowed: bool
     pub lod_check_seconds: f32
     pub warmup: f32
     pub warmup_step: f32
@@ -396,7 +398,7 @@ priv fn particle_parsed(word: str) -> f32 {
     try { std.num.parse_f64(word)? } catch { std.Malformed { .. } => 0.0f64 }.to_f32()
 }
 
-priv fn ParticleKinds.default_of(k: ParticleKinds, class: str, field: str) -> f32 { k.defaults.lookup("$class.$field") ?? 0.0f32 }
+fn ParticleKinds.default_of(k: ParticleKinds, class: str, field: str) -> f32 { k.defaults.lookup("$class.$field") ?? 0.0f32 }
 
 /// The setting a file has under a name, as `Outer.Inner` when it sits in a group.
 priv fn particle_find(props: UmgProps, field: str, slot: u32) -> Option<UmgPropVal> {
@@ -502,7 +504,7 @@ priv fn ParticleKinds.either(k: ParticleKinds, class: str, props: UmgProps, fiel
     if wide { k.vector(class, props, field) } else { ParticleVec { x: k.number(class, props, field), y: 0.0f32, z: 0.0f32 } }
 }
 
-priv fn ParticleKinds.choice(k: ParticleKinds, class: str, props: UmgProps, field: str, slot: u32) -> u8 {
+fn ParticleKinds.choice(k: ParticleKinds, class: str, props: UmgProps, field: str, slot: u32) -> u8 {
     match particle_find(props, field, slot) {
         .Some(.Name { v }) => (k.choices.lookup(v) ?? 0.0f32).to_u8()
         .Some(.Int { v }) => v.to_u8()
@@ -635,7 +637,7 @@ priv fn particle_asset_path(v: Option<UmgPropVal>) -> str {
 }
 
 /// Names each setting of the file that is neither read nor known to be the editor's.
-priv fn particle_leftover(class: str, props: UmgProps, words: Vec<str>, mut unread: Vec<str>) {
+fn particle_leftover(class: str, props: UmgProps, words: Vec<str>, mut unread: Vec<str>) {
     for e in props.entries {
         let known = PARTICLE_APART.contains(" ${e.name} ")
         for word in words {
@@ -708,7 +710,7 @@ pub fn ParticleEffect.read(k: ParticleKinds, data: [u8]) -> ParticleEffect fails
         emitters.push(move e)
     }
     let out = ParticleEffect {
-        emitters: move emitters, modules: move modules, lod_distances: [], lod_method: k.number(class, props, "LODMethod").to_u8()
+        emitters: move emitters, modules: move modules, lod_distances: [], lod_method: k.number(class, props, "LODMethod").to_u8(), lod_allowed: k.is(class, props, "bAllowLOD")
         lod_check_seconds: k.number(class, props, "LODDistanceCheckTime"), warmup: k.number(class, props, "WarmupTime"), warmup_step: k.number(class, props, "WarmupTickRate")
         delay: k.number(class, props, "Delay"), delay_low: k.number(class, props, "DelayLow"), delay_rolled: k.is(class, props, "bUseDelayRange")
         inactive_seconds: k.number(class, props, "SecondsBeforeInactive"), dilation: k.number(class, props, "CustomTimeDilation")
@@ -742,7 +744,7 @@ priv fn particle_place(k: ParticleKinds, file: ParticleFile, export: u64, mut pl
 
 /// Puts a level's modules in the lists each step of an emitter's life goes through. What tells of events goes first.
 /// @derived ShooterGame.pdb UParticleLODLevel::UpdateModuleLists
-priv fn ParticleLod.sort(mut lod: ParticleLod, all: Vec<ParticleModule>) {
+fn ParticleLod.sort(mut lod: ParticleLod, all: Vec<ParticleModule>) {
     for i in 0u64..lod.modules.len() {
         if all[lod.modules[i]].kind == ParticleModuleKind.EventGenerator {
             lod.events = .Some(lod.modules[i])

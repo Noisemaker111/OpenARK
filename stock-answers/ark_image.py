@@ -201,7 +201,7 @@ class Ark:
         uc.mem_write(THREAD + 0x30, struct.pack("<Q", THREAD))
         uc.mem_write(THREAD + 0x58, struct.pack("<Q", THREAD + 0x1000))
         uc.mem_write(THREAD + 0x1000, struct.pack("<Q", THREAD + 0x2000))
-        self.journal, self.rolls = None, []
+        self.journal, self.began, self.rolls = None, 0, []
         self.handlers, self.first_bytes = {}, {}
         self.traps = []
         self.why = None
@@ -506,12 +506,13 @@ class Ark:
 
     def _keep(self, address, size):
         """Notes what a call is about to overwrite, so that a call which must start over starts from the same memory."""
-        if self.journal is not None and not self.kept <= address < HEAP + HEAP_SIZE:
+        # What a place held before the call is what counts: later writes there need no note, nor does memory given out since.
+        if self.journal is not None and not self.began <= address < HEAP + HEAP_SIZE and (address, size) not in self.journal:
             flags, base = (self.filled, HEAP) if address < BASE else (self.set_globals, self.unset_from)
-            self.journal.append((address, bytes(self.uc.mem_read(address, size)), flags, address - base, bytes(flags[address - base:address - base + size])))
+            self.journal[address, size] = bytes(self.uc.mem_read(address, size)), flags, address - base, bytes(flags[address - base:address - base + size])
 
     def _start_over(self, mark, rolls):
-        for address, old, flags, at, was in reversed(self.journal):
+        for (address, _), (old, flags, at, was) in reversed(self.journal.items()):
             self.uc.mem_write(address, old)
             flags[at:at + len(was)] = was
         self.journal = None
@@ -694,14 +695,18 @@ class Ark:
         address = target if isinstance(target, int) else BASE + self.rva(target)
         for _ in range(200):
             start = (self.mark(), list(self.rolls))
-            waiting, self.journal = self.journal, []
+            waiting, self.journal = (self.journal, self.began), {}
+            self.began = self.top
             try:
                 return self._call(address, args, returns)
             except UnsetGlobal as e:
                 self._start_over(*start)
                 self._initialise(e)
             finally:
-                self.journal = None if waiting is None else waiting + (self.journal or [])
+                inner, (self.journal, self.began) = self.journal or {}, waiting
+                if self.journal is not None:
+                    for place, held in inner.items():
+                        self.journal.setdefault(place, held)
         raise Unanswered(f"{target}: its globals never settle")
 
     def _initialise(self, e):

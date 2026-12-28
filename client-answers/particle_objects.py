@@ -1,6 +1,7 @@
 """ARK's particle effects as the objects its own code works on: every module, level of detail and emitter of a cooked effect,
 made by its own C++ constructor and given the values its file sets, and the component that plays it."""
 import json
+import math
 import re
 import struct
 import subprocess
@@ -185,6 +186,9 @@ def answer_engine(a):
         a.rand_seed = (a.rand_seed * 214013 + 2531011) & 0xFFFFFFFF
         return a.rand_seed >> 16 & 0x7FFF
     a.handlers["MSVCR120!rand"] = rand
+    # Microsoft's single sines work in double numbers and round once. Linux's own are a last digit off one time in a hundred.
+    for name, by in (("sinf", math.sin), ("cosf", math.cos)):
+        a.handlers[f"MSVCR120!{name}"] = lambda a, by=by: by(a.farg(0))
     # Console variables that start as nothing: the file gives them no value of their own.
     a.set_global("FXConsoleVariables::bFreezeParticleSimulation", bytes(4))
     # Where the effect stands is what we say. ARK works it out again from the thing it hangs on when its bounds change: the same place.
@@ -211,7 +215,8 @@ COMPONENT = "UParticleSystemComponent"
 def load(a, effect):
     """What the engine does once a cooked effect's values are in place: ARK's own `PostLoad`, which sorts the modules."""
     # Every effect is asked on its own, so the picture all curves of the graphics card's particles share starts empty.
-    a.call("FParticleCurveTexture::FParticleCurveTexture", 0)
+    if any(e["class"] == "ParticleModuleTypeDataGpu" for e in effect.exports):
+        a.call("FParticleCurveTexture::FParticleCurveTexture", 0)
     for k, e in enumerate(effect.exports):
         if not e["default"]:
             a.set(effect.at[k], f"U{e['class']}", "ObjectFlags", NEEDS_POST_LOAD)

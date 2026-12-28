@@ -258,7 +258,8 @@ pub fn ParticleFlow.start(e: ParticleEffect, emitter: u64, mut s: ParticleStage)
         size += keeps
         f.travel.push(0.0f32)
         f.dice.push(m.dice(mut s))
-        if m.on && !m.kind.played() { f.unplayed.push(std.text.show(m.kind)) }
+        // One that waits for events answers them switched off too.
+        if (m.on || m.kind == ParticleModuleKind.EventReceiverSpawn) && !m.kind.played() { f.unplayed.push(std.text.show(m.kind)) }
     }
     for lod in e.emitters[emitter].lods {
         if lod.required.images != 0u8 && f.image_at == 0u64 {
