@@ -376,6 +376,7 @@ pub fn step_sleeping_tame(mut actors: WorldActor.SoA, mut gp: ActorGameplay.SoA,
     if gp.is_tamed[i] == 0u8 && gp.eat_cooldown[i] <= 0.0f32 && gp.required_tame_affinity[i] > 0.0f32 {
         let p = gp.tame[i]
         gp.eat_cooldown[i] = p.consume_interval
+        counters.tame_checks += 1u32
         if gp.tame_food_count[i] == 0u32 {
             let left = gp.taming_affinity[i] - gp.required_tame_affinity[i] * p.no_food_decay
             gp.taming_affinity[i] = if left > 0.0f32 { left } else { 0.0f32 }

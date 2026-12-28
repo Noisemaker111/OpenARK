@@ -778,6 +778,8 @@ pub struct AiTickCounters {
     pub attacks_landed: u32
     pub tames_completed: u32
     pub tame_bites_eaten: u32
+    /// Knocked-out creatures that looked in their inventory for food this tick.
+    pub tame_checks: u32
     pub wakeups: u32
 }
 
@@ -797,7 +799,7 @@ pub fn step_ai_and_status_tick(
     mults: GameplayMultipliers,
     played: Vec<u64>,
 ) -> AiTickCounters {
-    let counters = AiTickCounters { attacks_landed: 0u32, tames_completed: 0u32, tame_bites_eaten: 0u32, wakeups: 0u32 }
+    let counters = AiTickCounters { attacks_landed: 0u32, tames_completed: 0u32, tame_bites_eaten: 0u32, tame_checks: 0u32, wakeups: 0u32 }
     if !std.f32.is_finite(dt_raw) || dt_raw < MIN_TICK_TIME {
         return counters
     }
