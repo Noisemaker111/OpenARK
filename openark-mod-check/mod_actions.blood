@@ -10,6 +10,7 @@
 ///   stand 2821 300 1594        the first stands so far from the second
 ///   set 1594 Field value       a value the world starts with
 ///   remap 'a class path' 'another'   a mod that puts the second kind of item in the place of the first
+///   runs 761535755             the server runs this Workshop mod
 ///   room 2821 1                that one can hold one more thing and then is full
 ///   admin                      the player is one
 ///   join 3771                  another player, in the body of that survivor
@@ -17,7 +18,7 @@
 ///   ask 1594 Function a b      the player's game asks the server to run this on that object
 ///   wait 40                    seconds of play
 ///
-/// `player` is the player's controller. In any line `{key 1594}` is a creature's own number and `{spot 1594 700}` a
+/// `player` is the player's controller and `given` the last thing given. In any line `{key 1594}` is a creature's own number and `{spot 1594 700}` a
 /// place that far from it. For what a game's request names: `{at 77}` a thing, `{holds 77}` what it carries things in,
 /// `{number 5}` an item's own number, `{given}` that of the last thing given, `{place 77 40}` a spot.
 namespace openark_mod_check
@@ -40,12 +41,17 @@ pub struct ModCase { pub name: str, pub starts: Vec<str> = [], pub actions: Vec<
 pub struct SettingsFile { pub name: str, pub text: str }
 
 @derive(Eq, Show, std.Json)
+pub struct NotAsked { pub what: str, pub because: str }
+
+@derive(Eq, Show, std.Json)
 pub struct ModActions {
     pub mod_: str
     /// The mod's own settings, as they lie in its folder before it starts.
     pub settings: Vec<SettingsFile> = []
     /// What goes on all the time, whatever anyone asks for.
     pub always: Vec<blood_ark_core.Said> = []
+    /// What a mod answers to that no case asks for, and why not.
+    pub not_asked: Vec<NotAsked> = []
     pub cases: Vec<ModCase>
 }
 
@@ -163,6 +169,18 @@ priv fn Stage.do_step(s: Stage, step: str) -> Option<str> needs { Jump, std.Unsa
         }
         return if fine { .None } else { .Some("There are no such items: \"$line\".") }
     }
+    if verb == "runs" {
+        s.with { g =>
+            let count = get32(ACTIVE_MODS + 8).to_u64()
+            let room = g.heap.take((count + 1) * MOD_INFO)
+            copy_bytes(room, get64(ACTIVE_MODS), count * MOD_INFO)
+            put64(room + count * MOD_INFO, std.num.parse_u64(rest) ?? 0)
+            put64(ACTIVE_MODS, room)
+            put32(ACTIVE_MODS + 8, (count + 1).to_u32())
+            put32(ACTIVE_MODS + 12, (count + 1).to_u32())
+        }
+        return .None
+    }
     if verb == "room" && w.len() == 2 {
         let inventory = s.with { g => g.get_pointer(s.object(w[0]), "MyInventoryComponent") }
         if inventory == 0 { return .Some("There is no such thing here: \"$line\".") }
@@ -216,6 +234,7 @@ priv fn Stage.do_step(s: Stage, step: str) -> Option<str> needs { Jump, std.Unsa
 
 /// The object a line names: its number in the scene, or `player`.
 priv fn Stage.object(s: Stage, word: str) -> u64 needs { std.Unsafe } {
+    if word == "given" { return s.with { g => g.given } }
     if word == "player" { return s.with { g => g.controller } }
     s.made.lookup(std.num.parse_u64(word) ?? 0) ?? 0
 }

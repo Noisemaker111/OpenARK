@@ -451,6 +451,17 @@ pub fn Game.add_class(mut g: Game, name: str, parent: str, path: str, move own: 
     g.paths.insert(name.clone(), path.clone())
 }
 
+/// The game's functions a library put its own code in front of.
+pub fn Game.taken_over(g: Game) -> Vec<str> needs { std.Unsafe } {
+    let out: Vec<str> = []
+    for s in g.shapes {
+        if s.record == 0 || get64(s.record + 0xa8) == g.own_code { continue }
+        let name = g.class_named(s.record)
+        if g.fields.lookup(name) is .Some(f) && f.what == .Function { out.push(name) }
+    }
+    out
+}
+
 pub fn Game.class_fields(g: Game, name: str) -> Option<GameClass> { g.fields.lookup(name) }
 
 pub fn Game.knows(g: Game, name: str) -> bool { g.fields.contains(name) }

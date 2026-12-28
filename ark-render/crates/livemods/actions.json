@@ -26,6 +26,40 @@
    "because": "How often a thing is sent to players goes by how near and how busy it is."
   }
  ],
+ "not_asked": [
+  {
+   "what": "ShooterWeapon.ServerStartReload",
+   "because": "The game's weapons are not in the small world yet, so shots, reloads and hits are not played."
+  },
+  {
+   "what": "ShooterWeapon_Projectile.ServerFireProjectile",
+   "because": "The game's weapons are not in the small world yet, so shots, reloads and hits are not played."
+  },
+  {
+   "what": "ShooterWeapon_Projectile.ServerFireProjectileEx",
+   "because": "The game's weapons are not in the small world yet, so shots, reloads and hits are not played."
+  },
+  {
+   "what": "ShooterWeapon_Instant.ServerNotifyShot",
+   "because": "The game's weapons are not in the small world yet, so shots, reloads and hits are not played."
+  },
+  {
+   "what": "ShooterWeapon_Instant.ServerNotifyShotOrigin",
+   "because": "The game's weapons are not in the small world yet, so shots, reloads and hits are not played."
+  },
+  {
+   "what": "ShooterProjectile.OnImpact",
+   "because": "The game's weapons are not in the small world yet, so shots, reloads and hits are not played."
+  },
+  {
+   "what": "ShooterPlayerController.ServerRequestInventoryUseItemWithItem",
+   "because": "The game's weapons are not in the small world yet, so shots, reloads and hits are not played."
+  },
+  {
+   "what": "hit",
+   "because": "The game's weapons are not in the small world yet, so shots, reloads and hits are not played."
+  }
+ ],
  "cases": [
   {
    "name": "Dino Books",
@@ -1086,6 +1120,471 @@
      ],
      "answers": [
       "Converted"
+     ]
+    }
+   ]
+  },
+  {
+   "name": "Travel to a bed, the other words for it",
+   "starts": [
+    "admin"
+   ],
+   "actions": [
+    {
+     "name": "Ask for beds",
+     "does": [
+      "say arkmods beds",
+      "wait 1"
+     ],
+     "answers": [
+      "mapbeds 1/1 508712034|"
+     ]
+    },
+    {
+     "name": "Wake up in a bed",
+     "does": [
+      "say arkmods bedwake 508712034",
+      "wait 1"
+     ],
+     "says": [
+      {
+       "change": "changed",
+       "thing": "player",
+       "fields": [
+        "Place RelativeLocation",
+        "Place RelativeRotation",
+        "Place ComponentToWorld"
+       ],
+       "most": 0,
+       "because": "You now stand at the bed."
+      },
+      {
+       "change": "changed",
+       "thing": "SimpleBed_C",
+       "fields": [
+        "NextAllowedUseTime"
+       ],
+       "because": "The bed has to rest before it is used again."
+      }
+     ],
+     "answers": [
+      "bedwake_res ok|508712034|teleport"
+     ]
+    },
+    {
+     "name": "Wake up in it again at once",
+     "does": [
+      "say arkmods bed_respawn 508712034",
+      "wait 1"
+     ],
+     "says": [
+      {
+       "change": "changed",
+       "thing": "player",
+       "fields": [
+        "Place RelativeLocation",
+        "Place RelativeRotation",
+        "Place ComponentToWorld"
+       ],
+       "most": 0,
+       "because": "You still stand at the bed."
+      },
+      {
+       "change": "changed",
+       "thing": "SimpleBed_C",
+       "fields": [
+        "NextAllowedUseTime"
+       ],
+       "because": "The bed has to rest before it is used again."
+      }
+     ],
+     "answers": [
+      "bedwake_res err|508712034|cooldown"
+     ]
+    }
+   ]
+  },
+  {
+   "name": "Players brought and gone to, the other words for it",
+   "starts": [
+    "join 3771",
+    "admin"
+   ],
+   "actions": [
+    {
+     "name": "Go to a player",
+     "does": [
+      "say arkmods admintp 76561198999000001",
+      "wait 1"
+     ],
+     "says": [
+      {
+       "change": "changed",
+       "thing": "player",
+       "fields": [
+        "Place RelativeLocation",
+        "Place RelativeRotation",
+        "Place ComponentToWorld"
+       ],
+       "most": 0,
+       "because": "You now stand beside the other player."
+      }
+     ],
+     "answers": [
+      "maptp_res ok|"
+     ]
+    }
+   ]
+  },
+  {
+   "name": "Players brought, the other word for it",
+   "starts": [
+    "join 3771",
+    "admin"
+   ],
+   "actions": [
+    {
+     "name": "Bring a player",
+     "does": [
+      "say arkmods adminbring 76561198999000001",
+      "wait 1"
+     ],
+     "says": [
+      {
+       "change": "changed",
+       "thing": "player",
+       "fields": [
+        "Place RelativeLocation",
+        "Place RelativeRotation",
+        "Place ComponentToWorld"
+       ],
+       "most": 0,
+       "because": "The other player now stands beside you."
+      }
+     ],
+     "answers": [
+      "maptp_res ok|"
+     ]
+    }
+   ]
+  },
+  {
+   "name": "Talking to the owner in chat",
+   "starts": [],
+   "actions": [
+    {
+     "name": "Write in chat",
+     "does": [
+      "ask player ServerSendChatMessage \"ai more berries\" 0",
+      "wait 1"
+     ],
+     "answers": [
+      "chat ai more berries"
+     ]
+    }
+   ]
+  },
+  {
+   "name": "Vigil without its key",
+   "starts": [
+    "admin"
+   ],
+   "actions": [
+    {
+     "name": "Ask Vigil anything",
+     "does": [
+      "say arkmods vigil status",
+      "say arkmods vigil players",
+      "say arkmods vigil list",
+      "say arkmods vigil check 1",
+      "say arkmods vigil label 1 cheat",
+      "say arkmods vigil cheater 1",
+      "say arkmods vigil clean 1",
+      "say arkmods vigil legit 1",
+      "wait 1"
+     ],
+     "answers": [
+      "ClientMessage"
+     ]
+    }
+   ]
+  },
+  {
+   "name": "Moving things by hand",
+   "starts": [
+    "stand 77 100 2821",
+    "wait 1"
+   ],
+   "actions": [
+    {
+     "name": "Take something out of a station",
+     "does": [
+      "ask player ServerRequestActorItems {holds 77} true",
+      "ask player ServerTransferFromRemoteInventory {holds 77} {number 92} 5 -1 false",
+      "ask player ServerActorCloseRemoteInventory {holds 77}",
+      "wait 1"
+     ],
+     "says": [
+      {
+       "change": "changed",
+       "thing": "item",
+       "whose": "structure",
+       "fields": [
+        "ItemQuantity"
+       ],
+       "by": 5,
+       "even": "what was taken",
+       "because": "Five leave the station."
+      },
+      {
+       "change": "new",
+       "thing": "item",
+       "whose": "player",
+       "even": "what was taken",
+       "because": "The player has five."
+      }
+     ]
+    }
+   ]
+  },
+  {
+   "name": "What your game says you own",
+   "starts": [],
+   "actions": [
+    {
+     "name": "Say what you own",
+     "does": [
+      "ask player ServerSetSubscribedApp 1 false",
+      "ask player ServerAddAchievementID \"ACHIEVEMENT_1\" true",
+      "wait 1"
+     ],
+     "says": [
+      {
+       "change": "changed",
+       "thing": "ShooterPlayerController",
+       "fields": [
+        "bPreventDefaultCharacterItems"
+       ],
+       "because": "Skins you own wait in a Cooking Pot or Smithy instead of filling your pockets."
+      }
+     ]
+    }
+   ]
+  },
+  {
+   "name": "Skins put away and taken out",
+   "starts": [
+    "give '/Game/PrimalEarth/CoreBlueprints/Items/Armor/Skin/PrimalItemSkin_CaptainsHat.PrimalItemSkin_CaptainsHat_C' 2821 1",
+    "set given bIsInitialItem true",
+    "wait 1"
+   ],
+   "actions": [
+    {
+     "name": "Put skins away",
+     "does": [
+      "say arkmods strip_skins",
+      "wait 1"
+     ],
+     "says": [
+      {
+       "change": "gone",
+       "thing": "PrimalItemSkin_CaptainsHat_C",
+       "whose": "player",
+       "place": "carried",
+       "back_with": "Take a skin out",
+       "because": "The skin waits in a Cooking Pot or Smithy."
+      }
+     ],
+     "answers": [
+      "Stripped 1"
+     ]
+    },
+    {
+     "name": "See your skins",
+     "does": [
+      "say arkmods skins_list",
+      "wait 1"
+     ],
+     "says": [
+      {
+       "change": "gone",
+       "thing": "PrimalItemSkin_CaptainsHat_C",
+       "whose": "player",
+       "place": "carried",
+       "back_with": "Take a skin out",
+       "because": "The skin still waits there."
+      }
+     ],
+     "answers": [
+      "PrimalItemSkin_CaptainsHat"
+     ]
+    },
+    {
+     "name": "Take a skin out",
+     "does": [
+      "say arkmods claim_skin 0",
+      "wait 1"
+     ],
+     "says": [
+      {
+       "change": "changed",
+       "thing": "PrimalItemSkin_CaptainsHat_C",
+       "whose": "player",
+       "fields": [
+        "ItemID",
+        "CreationTime",
+        "LastAutoDurabilityDecreaseTime",
+        "bIsInitialItem"
+       ],
+       "most": 5,
+       "because": "The skin comes back new."
+      }
+     ]
+    }
+   ]
+  },
+  {
+   "name": "A skin you dyed and named",
+   "starts": [
+    "give '/Game/PrimalEarth/CoreBlueprints/Items/Armor/Skin/PrimalItemSkin_CaptainsHat.PrimalItemSkin_CaptainsHat_C' 2821 1",
+    "set given bIsInitialItem true",
+    "set given ItemColorID 5",
+    "set given CustomItemName \"My hat\"",
+    "wait 1"
+   ],
+   "actions": [
+    {
+     "name": "Put skins away",
+     "does": [
+      "say arkmods strip_skins",
+      "wait 1"
+     ],
+     "answers": [
+      "Stripped 0"
+     ]
+    }
+   ]
+  },
+  {
+   "name": "Skins in your pocket when you join",
+   "starts": [
+    "give '/Game/PrimalEarth/CoreBlueprints/Items/Armor/Skin/PrimalItemSkin_CaptainsHat.PrimalItemSkin_CaptainsHat_C' 3771 1",
+    "wait 1"
+   ],
+   "actions": [
+    {
+     "name": "Join with a skin in your pocket",
+     "does": [
+      "join 3771",
+      "wait 2"
+     ],
+     "says": [
+      {
+       "change": "gone",
+       "thing": "PrimalItemSkin_CaptainsHat_C",
+       "whose": "player",
+       "place": "carried",
+       "because": "The skin waits in a Cooking Pot or Smithy."
+      },
+      {
+       "change": "changed",
+       "thing": "player",
+       "fields": [
+        "Controller",
+        "bIsSleeping"
+       ],
+       "most": 2,
+       "because": "The player is awake."
+      },
+      {
+       "change": "changed",
+       "thing": "ShooterGameState",
+       "fields": [
+        "PlayerArray"
+       ],
+       "because": "One more player is on."
+      },
+      {
+       "change": "new",
+       "thing": "ShooterPlayerState",
+       "because": "One more player is on."
+      },
+      {
+       "change": "new",
+       "thing": "ShooterPlayerController",
+       "because": "One more player is on."
+      }
+     ],
+     "answers": [
+      "Moved 1"
+     ]
+    }
+   ]
+  },
+  {
+   "name": "A dyed skin in your pocket when you join",
+   "starts": [
+    "give '/Game/PrimalEarth/CoreBlueprints/Items/Armor/Skin/PrimalItemSkin_CaptainsHat.PrimalItemSkin_CaptainsHat_C' 3771 1",
+    "set given ItemColorID 5",
+    "wait 1"
+   ],
+   "actions": [
+    {
+     "name": "Join with a dyed skin in your pocket",
+     "does": [
+      "join 3771",
+      "wait 2"
+     ],
+     "says": [
+      {
+       "change": "changed",
+       "thing": "player",
+       "fields": [
+        "Controller",
+        "bIsSleeping"
+       ],
+       "most": 2,
+       "because": "The player is awake."
+      },
+      {
+       "change": "changed",
+       "thing": "ShooterGameState",
+       "fields": [
+        "PlayerArray"
+       ],
+       "because": "One more player is on."
+      },
+      {
+       "change": "new",
+       "thing": "ShooterPlayerState",
+       "because": "One more player is on."
+      },
+      {
+       "change": "new",
+       "thing": "ShooterPlayerController",
+       "because": "One more player is on."
+      }
+     ]
+    }
+   ]
+  },
+  {
+   "name": "Switching a mod off",
+   "starts": [
+    "admin",
+    "runs 761535755",
+    "wait 1"
+   ],
+   "actions": [
+    {
+     "name": "Switch a mod off",
+     "does": [
+      "say arkmods disable_mod 761535755",
+      "say arkmods mod_disabled 761535755 0 1",
+      "wait 3"
+     ],
+     "answers": [
+      "mod_disable 761535755"
      ]
     }
    ]

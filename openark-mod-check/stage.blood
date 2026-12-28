@@ -29,6 +29,7 @@ pub extern service Answers {
     @c_symbol("omc_die") fn die_() -> std.ffi.CFn<Code>
     @c_symbol("omc_id_text") fn id_text_() -> std.ffi.CFn<Code>
     @c_symbol("omc_respoil") fn respoil_() -> std.ffi.CFn<Code>
+    @c_symbol("omc_set_mods") fn set_mods_() -> std.ffi.CFn<Code>
     @c_symbol("omc_exec") fn exec_() -> std.ffi.CFn<Code>
     @c_symbol("omc_clock") fn clock_() -> std.ffi.CFn<Code>
     @c_symbol("omc_unknown") fn unknown_() -> std.ffi.CFn<Code>
@@ -111,6 +112,7 @@ priv fn run_function(object: u64, function: u64, block: u64) needs { Jump, std.U
         keep(move g)
         return
     }
+    let _ = g.called.insert(g.class_named(function))
     let frame = g.heap.take(0x80)
     put64(frame + 0x10, function)
     put64(frame + 0x18, object)
@@ -294,6 +296,25 @@ pub fn omc_respoil(item: u64, now: f64, left: f32, inventory: u64) {
     }
 }
 
+/// FPackageName::ActiveMods, and the size of one FModInfo.
+pub const ACTIVE_MODS: u64 = 0x595_7488
+pub const MOD_INFO: u64 = 0x30
+
+/// FPackageName::SetMods.
+@c_fn("omc_set_mods")
+pub fn omc_set_mods(list: u64) {
+    provide { std.Unsafe } {
+        let g = game()
+        let count = get32(list + 8)
+        let room = g.heap.take(count.to_u64() * MOD_INFO + 8)
+        copy_bytes(room, get64(list), count.to_u64() * MOD_INFO)
+        put64(ACTIVE_MODS, room)
+        put32(ACTIVE_MODS + 8, count)
+        put32(ACTIVE_MODS + 12, count)
+        keep(move g)
+    }
+}
+
 /// Called in place of a function nobody answers for.
 @c_fn("omc_unknown")
 pub fn omc_unknown(which: u64) -> u64 {
@@ -369,6 +390,7 @@ priv fn Game.place_functions(mut g: Game) needs { std.Unsafe, Answers } {
     answers.insert("LINUX_QUERY_PARAMS_CTOR", Answers.ready_().raw())
     answers.insert("LINUX_PRIMAL_CHAR_SUICIDE", Answers.die_().raw())
     answers.insert("RECALC_SPOILING_TIME", Answers.respoil_().raw())
+    answers.insert("SET_MODS", Answers.set_mods_().raw())
     let unknown = Answers.unknown_().raw()
     // Some addresses are places inside a function, close to the start of another: the ones answered are written last.
     for turn in 0..3 {

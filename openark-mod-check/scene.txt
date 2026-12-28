@@ -2135,6 +2135,85 @@ class BASE_PrimalGameData_BP_C '/Game/PrimalEarth/CoreBlueprints/BASE_PrimalGame
  DefaultMapItemSets[0] Array<StructProperty> [{ItemSetName="Genesis2TEKArmor",MapName=["Gen2","TestMapArea"],bFirstTimeEquip=false,bOnlyGiveItemSetOnce=false,bEquipOnNewPawn=true,ForceEquipIfAppID=32768,ItemsToGive=['/Game/Genesis2/CoreBlueprints/Items/Armor/TEK/PrimalItemArmor_TekBoots_Gen2.PrimalItemArmor_TekBoots_Gen2_C','/Game/Genesis2/CoreBlueprints/Items/Armor/TEK/PrimalItemArmor_TekGloves_Gen2.PrimalItemArmor_TekGloves_Gen2_C','/Game/Genesis2/CoreBlueprints/Items/Armor/TEK/PrimalItemArmor_TekHelmet_Gen2.PrimalItemArmor_TekHelmet_Gen2_C','/Game/Genesis2/CoreBlueprints/Items/Armor/TEK/PrimalItemArmor_TekPants_Gen2.PrimalItemArmor_TekPants_Gen2_C','/Game/Genesis2/CoreBlueprints/Items/Armor/TEK/PrimalItemArmor_TekShirt_Gen2.PrimalItemArmor_TekShirt_Gen2_C']}]
 class PrimalGameData_BP_C '/Game/PrimalEarth/CoreBlueprints/PrimalGameData_BP.PrimalGameData_BP_C' '/Game/PrimalEarth/CoreBlueprints/BASE_PrimalGameData_BP.BASE_PrimalGameData_BP_C'
  AlwaysAllowBuffClasses[0] Array<AssetObjectProperty> ['/Game/Genesis/CoreBlueprints/Buffs/Buff_Grappled_Base.Buff_Grappled_Base_C','/Game/Abyss/Vehicles/Ships/Weapons/Buffs/Buff_Harpooned_Base.Buff_Harpooned_Base_C']
+class PrimalItemSkinGeneric_C '/Game/PrimalEarth/Test/PrimalItemSkinGeneric.PrimalItemSkinGeneric_C' '/Game/PrimalEarth/CoreBlueprints/Items/PrimalItem_Base.PrimalItem_Base_C'
+ bAllowEquppingItem[0] BoolProperty false
+ bCanSlot[0] BoolProperty false
+ bUseItemColors[0] BoolProperty true
+ bConsumeItemOnUse[0] BoolProperty true
+ bSupportDragOntoOtherItem[0] BoolProperty true
+ bIsItemSkin[0] BoolProperty true
+ bAllowInvalidItemVersion[0] BoolProperty true
+ bForcePreventGrinding[0] BoolProperty true
+ MyItemType[0] ByteProperty "EPrimalItemType::Skin"
+ ItemIconScale[0] FloatProperty 1.3
+ DescriptiveNameBase[0] StrProperty "Generic Skin"
+ ItemDescription[0] StrProperty "It's a generic skin!"
+ BaseItemWeight[0] FloatProperty 0.0
+class PrimalItemSkin_CaptainsHat_C '/Game/PrimalEarth/CoreBlueprints/Items/Armor/Skin/PrimalItemSkin_CaptainsHat.PrimalItemSkin_CaptainsHat_C' '/Game/PrimalEarth/Test/PrimalItemSkinGeneric.PrimalItemSkinGeneric_C'
+ bCanBeBlueprint[0] BoolProperty false
+ bForceDisplayInInventory[0] BoolProperty true
+ ItemSkinUseOnItemClasses[0] Array<ObjectProperty> ['/Game/PrimalEarth/CoreBlueprints/Items/Armor/Base/PrimalItemArmor_BaseHelmet.PrimalItemArmor_BaseHelmet_C']
+ ActorClassAttachmentInfos[0] Array<StructProperty> [{ItemAttachmentInfos=[{ExtraItemAttachmentInfos=[],SocketToAttachTo="CaptainsHatSocket",bCanBuildStructuresOn=false,bUseParentAnims=false,bAttachToFirstPersonHands=false,bAttachToThirdPersonWeaponMesh=false,bDisabled=false,bUseItemColors=true,bUseIgnoreAttachmentWhenEquipmentOfType=false,bHideCharacterMesh=false,bAttachmentRequireWeaponSupportShield=false,bForceDediAttachment=false,bForceVisibleInFirstPerson=false,bIgnoreEquipmentForceHideFirstPerson=false,bAttachToFirstPersonCamera=false,bAttachToFirstPersonCameraCapsule=false,bPersistShieldRefreshOnWeaponEquip=false,bDisableForTaxidermy=false,IgnoreAttachmentWhenEquipmentOfType="EPrimalEquipmentType::Hat"}],PlayerMeshTextureMaskParamName="None",PlayerMeshTextureMaskMaterialIndex=1,PlayerMeshTextureMaskMaterialIndexAlt=0,FPVHandsMeshTextureMaskParamName="None",FPVHandsMeshTextureMaskMaterialIndex=0,FPVHandsMeshTextureMaskMaterialIndex2=-1}]
+ DescriptiveNameBase[0] StrProperty "Captains Hat"
+ ItemDescription[0] StrProperty "Found deep within the belly of a great white beast, this hat is all that remains of the last brave soul that tried to slay the creature."
+ BlueprintWeight[0] FloatProperty 0.0
+ BaseCraftingXP[0] FloatProperty 12.0
+ bUseItemColor[0] ByteProperty 1
+ bUseItemColor[2] ByteProperty 1
+ bUseItemColor[4] ByteProperty 1
+ bUseItemColor[5] ByteProperty 1
+ DefaultFolderPaths[0] Array<StrProperty> ["Holiday"]
+class WeapCrossbow_C '/Game/PrimalEarth/CoreBlueprints/Weapons/WeapCrossbow.WeapCrossbow_C' '/Script/ShooterGame.ShooterWeapon_Projectile'
+ ProjectileClass[0] ObjectProperty '/Game/PrimalEarth/CoreBlueprints/Projectiles/ProjArrow_Bolt.ProjArrow_Bolt_C'
+ ProjectileAttachPoint3P[0] NameProperty "crossbowArrowSocket"
+ bServerFireProjectileForceUpdateAimActors[0] BoolProperty true
+ bUseHideProjectileAnimEvents[0] BoolProperty true
+ Mesh1PProjectileBoneName[0] NameProperty "d_arrow_jnt"
+ EquipTime[0] FloatProperty 0.67
+ OverridePawnTPVAnimBlueprint[0] ObjectProperty '/Game/PrimalEarth/WeaponRifle/Animations/TPV/RifleHumanAnimBlueprint.RifleHumanAnimBlueprint_C'
+ PrimaryIcon[0] CanvasIcon {U=285.0,V=278.0,UL=144.0,VL=58.0}
+ SecondaryIcon[0] CanvasIcon {U=307.0,V=224.0,UL=98.0,VL=41.0}
+ PrimaryClipIcon[0] CanvasIcon {U=76.0,V=279.0,UL=51.0,VL=55.0}
+ SecondaryClipIcon[0] CanvasIcon {U=214.0,V=233.0,UL=23.0,VL=24.0}
+ AmmoIconsCount[0] FloatProperty 10.0
+ PrimaryClipIconOffset[0] IntProperty 12
+ SecondaryClipIconOffset[0] IntProperty 6
+ OverrideAttachPoint[0] NameProperty "RifleWeaponAttach"
+ FPVRelativeLocation[0] Vector {X=-1.364878,Y=0.0,Z=-1.877969}
+ FPVRelativeRotation[0] Rotator {Pitch=0.0,Yaw=-90.0,Roll=0.0}
+ FPVRelativeLocation_Targeting[0] Vector {X=0.0,Y=0.0,Z=-1.0}
+ FPVRelativeRotation_Targeting[0] Rotator {Pitch=0.0,Yaw=-90.0,Roll=0.0}
+ FPVLookAtMaximumOffset[0] Rotator {Pitch=20.0,Yaw=20.0,Roll=0.0}
+ FPVLookAtSpeedBase[0] Rotator {Pitch=35.0,Yaw=35.0,Roll=0.0}
+ FPVLookAtInterpSpeed[0] Rotator {Pitch=2.0,Yaw=2.0,Roll=0.0}
+ FPVLookAtSpeedBase_Targeting[0] Rotator {Pitch=90.0,Yaw=90.0,Roll=0.0}
+ WeaponAmmoItemTemplate[0] ObjectProperty '/Game/PrimalEarth/CoreBlueprints/Weapons/PrimalItemAmmo_ArrowStone.PrimalItemAmmo_ArrowStone_C'
+ WeaponConfig[0] WeaponData {AmmoPerClip=1,NoAnimReloadDuration=2.3,bForceReloadDuration=true}
+ MuzzleAttachPoint[0] NameProperty "ArrowSocket"
+ FireCameraShake[0] ObjectProperty '/Game/PrimalEarth/General/WeapPistol_FireCameraShake.WeapPistol_FireCameraShake_C'
+ ReloadCameraShake[0] ObjectProperty '/Game/PrimalEarth/General/FPVMeleeCameraShake.FPVMeleeCameraShake_C'
+ MeleeCameraShake[0] ObjectProperty '/Game/PrimalEarth/General/FPVMeleeCameraShake.FPVMeleeCameraShake_C'
+ MeleeDamageAmount[0] IntProperty 10
+ ReloadAnim[0] WeaponAnim {}
+ EquipAnim[0] WeaponAnim {}
+ EquipNoAmmoClipAnim[0] WeaponAnim {}
+ UnequipAnim[0] WeaponAnim {}
+ UnequipNoAmmoClipAnim[0] WeaponAnim {}
+ FireAnim[0] WeaponAnim {}
+ MeleeAnim[0] WeaponAnim {}
+ MeleeNoAmmoClipAnim[0] WeaponAnim {}
+ TargetingFireAnim[0] WeaponAnim {}
+ bAllowSubmergedFiring[0] BoolProperty true
+ bUseTargetingFireAnim[0] BoolProperty true
+ bUseEquipNoAmmoClipAnim[0] BoolProperty true
+ bUseUnequipNoAmmoClipAnim[0] BoolProperty true
+ bUseMeleeNoAmmoClipAnim[0] BoolProperty true
+ bReplicateCurrentAmmoInClipToNonOwners[0] BoolProperty true
+ bUseAutoReload[0] BoolProperty true
+ MeleeDamageType[0] ObjectProperty '/Game/PrimalEarth/CoreBlueprints/DamageTypes/DmgType_Melee_Torpidity_StoneWeapon.DmgType_Melee_Torpidity_StoneWeapon_C'
+ bClientTriggersHandleFiring[0] BoolProperty true
+ GlobalFireCameraShakeScaleTargeting[0] FloatProperty 0.5
+ UniqueGuidId[0] Guid "32f4133dedc3d748b6e49b6f671616d7"
 object 77 MortarAndPestle_C MortarAndPestle_C_0 at -103994.17,220307.39,-14253.941 0.0,-179.47813,-0.0
  MyInventoryComponent[0] ObjectProperty @79
  bContainerActivated[0] BoolProperty true

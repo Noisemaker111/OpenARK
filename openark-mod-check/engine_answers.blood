@@ -150,6 +150,15 @@ pub fn Game.run(mut g: Game, object: u64, function: u64, block: u64) needs { std
         // UPrimalItem::UpdatedItem: the rest only shows on something held or worn, or in a player's own game
         if g.told(c, "ResetUploadTime") { g.set(object, "UploadEarliestValidTime", "${g.time}") }
         if g.whole(object, "SlotIndex") >= 0 { g.note_unknown("what changes on something in a hotbar slot") }
+    } else if name == "ServerSendChatMessage" {
+        // Everyone in earshot is sent the line; a chatty player is slowed down. Nothing in the world changes.
+        g.sent.push("chat ${string_at(g.param(c, "ChatMessage"))}")
+    } else if name == "ServerSetSubscribedApp" {
+        // With no saved player behind the controller, as here, the game hands out nothing.
+        g.set(object, "bPreventDefaultCharacterItems", if g.told(c, "bPreventDefaultItems") { "true" } else { "false" })
+    } else if name == "ServerAddAchievementID" {
+        // On spawning the game only remembers it
+        if !g.told(c, "bIsOnSpawn") { g.note_unknown("what an achievement brings") }
     } else if name == "HurtMe" {
         g.hurt(object, g.number_told(c, "HowMuch"))
     } else if name == "NetUpdateBoxName" {

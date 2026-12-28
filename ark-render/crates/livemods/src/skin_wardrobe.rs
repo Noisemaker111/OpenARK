@@ -603,6 +603,7 @@ mod live {
                     if reflect::get_bool(item, "bIsBlueprint") == Some(true)
                         || reflect::get_bool(item, "bIsEngram") == Some(true)
                         || reflect::get_bool(item, "bEquippedItem") == Some(true)
+                        || is_dyed_or_named(item)
                     {
                         continue;
                     }
@@ -686,6 +687,12 @@ mod live {
             }
         }
         ids
+    }
+
+    /// The wardrobe gives a skin back new: one its owner dyed or named stays with them.
+    fn is_dyed_or_named(item: usize) -> bool {
+        reflect::get::<[i16; 6]>(item, "ItemColorID").is_some_and(|c| c != [0; 6])
+            || reflect::get_fstring(item, "CustomItemName").is_some_and(|n| !n.trim().is_empty())
     }
 
     fn cosmetic_candidate_for_class(cls: usize) -> Option<(CosmeticCandidate, OwnedSkin)> {
@@ -1305,7 +1312,7 @@ mod live {
                         };
                         let owned = rec.skins.iter().any(|s| s.bp.eq_ignore_ascii_case(&skin.bp));
                         let is_initial = reflect::get_bool(item, "bIsInitialItem").unwrap_or(false);
-                        if !owned && !is_initial {
+                        if (!owned && !is_initial) || is_dyed_or_named(item) {
                             continue;
                         }
                         let id_off = reflect::offset(item, "ItemID").unwrap_or(PRIMAL_ITEM_ID);
