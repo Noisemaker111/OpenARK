@@ -1,6 +1,6 @@
-# ARK server: 736 of 811 recorded features match
+# ARK server: 738 of 811 recorded features match
 
-Written by the merge queue from the locked scorer's own output at [`79e1550ca`](https://github.com/Noisemaker111/OpenARK/commit/79e1550ca6917cfeae5f903677610b2ed6bf67ba), 2026-12-28 06:15 UTC. Run on a GitHub machine; not independently audited. Do not edit: the queue overwrites it.
+Written by the merge queue from the locked scorer's own output at [`0ce78cc75`](https://github.com/Noisemaker111/OpenARK/commit/0ce78cc75df1f5635a612a9f221e3300b551b1fe), 2026-12-28 06:19 UTC. Run on a GitHub machine; not independently audited. Do not edit: the queue overwrites it.
 
 | Part | Matched |
 |---|---|
@@ -10,6 +10,6 @@ Written by the merge queue from the locked scorer's own output at [`79e1550ca`](
 | makes | 2 of 2 |
 | mentions | 15 of 15 |
 | sends | 14 of 15 |
-| shows | 99 of 113 |
-| state | 431 of 478 |
+| shows | 100 of 113 |
+| state | 432 of 478 |
 | walks | 10 of 15 |
