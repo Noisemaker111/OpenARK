@@ -80,6 +80,10 @@ class Ask:
         self.payloads = None
         self.shaders = None
         self.registry = getattr(self.a, "native_registry", None)
+        self.event_depth = None
+        if self.registry:
+            from native_registry import event_startup
+            self.event_depth = event_startup(p)
         self.default_errors = {}
         self.temporary = False
         self.trace = Calls(p, self)
@@ -463,6 +467,9 @@ class Ask:
             if string and self.obj <= at and at+size <= self.obj+16:
                 continue
             if any(p <= at and at+size <= p+n for p, n in payloads):
+                continue
+            if at == self.event_depth and size == 4 and changes.get((at, size)) == bytes(size):
+                # ProcessEvent balances the nesting count, including nested dispatches.
                 continue
             if self.registry and self.registry.contains(at, size) and (at, size) not in written:
                 continue

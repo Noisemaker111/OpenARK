@@ -59,6 +59,9 @@ holds registration metadata. The asker builds the watched maps again with the pr
 A class receiver identifies its registered class. Name arguments include real methods alongside misses.
 Function lookup and event dispatch run in the image, including events without script bodies. Event calls
 carry the named parameters from the PDB when the program hands the dispatcher a parameter block.
+Registration also supplies the property chain, including offsets, flags and links for output parameters.
+The dispatcher's guarded name initializer runs once outside each question. The event depth starts at zero
+and must come back to zero. A frame's fresh local storage is distinct from the event's input parameters.
 Unfilled metadata, missing layouts and reads of uninitialized arguments fail the question.
 
 Folded names with the same argument layout share one trace entry marked folded. A leaf that only copies
@@ -151,6 +154,12 @@ During a question the import table is shared by every function on both lists. It
 `outside.json` in the stock answers cache. The first run saves the game's emulated thread ID and a sequence of
 dice from the existing item questions. These describe the offline world. There is no capture of a player's devices.
 An import with no observation, different arguments or an exhausted sequence stops that input and names the missing call.
+
+The import jump and a direct call to its target use the same table. For the deterministic memory operations
+memcpy, memmove and memset the table records the existing emulator runtime's output on first use in a batch.
+It replays only for the same operation, length and source bytes or fill byte. The trace includes argument
+identities and lengths. Source and destination contents stay private, and a heap access must stay within
+allocated storage. Device and operating system calls still require their own observations.
 
 Each JSON row has a `name` (DLL!symbol), its argument `types`, `args` in frame notation and an ordered `replies`
 array. Each reply has an integer `value` (raw bits for an `xmm` result) and optionally `writes`, triples of argument
