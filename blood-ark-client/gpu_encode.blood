@@ -781,15 +781,10 @@ pub fn gpu_encode_and_submit(mut r: GpuRenderer, target_view: u64, uni: [u8], do
         fs.main_draw_calls += 1u32 + ge_fs_pass(enc, mut r.scratch_rp, r.targets.gbuf_dir_view, WGPU_LOAD_LOAD, r.pvs_h[54u64], r.targets.basepass_ao_bg, vbg1, vbo)
         exec_pb |= (1u32 << 13u32)
     }
-    // Pass 2 DeferredLight + Pass 2.5 AtmoFog
+    // Pass 2 DeferredLight
     let dl_d = ge_fs_pass(enc, mut r.scratch_rp, r.targets.gbuf_dir_view, WGPU_LOAD_LOAD, r.pvs_h[64u64], r.targets.def_light_bg, r.pvs_h[29u64], vbo)
     fs.main_draw_calls += dl_d
     if dl_d > 0u32 { exec_pb |= (1u32 << 10u32) }
-    if r.atmo_luts_ready {
-        let af_d = ge_fs_pass(enc, mut r.scratch_rp, r.targets.gbuf_dir_view, WGPU_LOAD_LOAD, r.pvs_h[68u64], r.targets.atmo_fog_bg, r.pvs_h[30u64], vbo)
-        fs.main_draw_calls += af_d
-        if af_d > 0u32 { exec_pb |= (1u32 << 14u32) }
-    }
     // Pass 2.6 TrueSKY sky, clouds and atmosphere over SceneColor
     gpu_vol_taa_update_cbs(mut r.vol_taa, r.scratch_uf.view_of(), r.targets.width, r.targets.height)
     let ts_d = gpu_truesky_encode(enc, mut r.vol_taa, r.targets, r.scratch_uf.view_of(), (r.light_fn.origin_x, r.light_fn.origin_y, r.light_fn.origin_z))
@@ -974,7 +969,6 @@ pub fn gpu_encode_and_submit_prof(mut r: GpuRenderer, target_view: u64, uni: [u8
             let _ = ge_fs_pass(enc, mut r.scratch_rp, r.targets.gbuf_dir_view, WGPU_LOAD_LOAD, r.pvs_h[54u64], r.targets.basepass_ao_bg, vbg1, vbo)
         }
         let _ = ge_fs_pass(enc, mut r.scratch_rp, r.targets.gbuf_dir_view, WGPU_LOAD_LOAD, r.pvs_h[64u64], r.targets.def_light_bg, r.pvs_h[29u64], vbo)
-        if r.atmo_luts_ready { let _ = ge_fs_pass(enc, mut r.scratch_rp, r.targets.gbuf_dir_view, WGPU_LOAD_LOAD, r.pvs_h[68u64], r.targets.atmo_fog_bg, r.pvs_h[30u64], vbo) }
         let _ = gpu_truesky_encode(enc, mut r.vol_taa, r.targets, u_f.view_of(), (r.light_fn.origin_x, r.light_fn.origin_y, r.light_fn.origin_z))
         if r.ssr_pipe != 0u64 && r.ssr_bg != 0u64 && r.targets.gbuf_dir_tex != 0u64 && r.targets.hdr_sky_tex != 0u64 {
             WgpuFfi.copy_tex_to_tex(enc, r.targets.gbuf_dir_tex, 0u32, 0u32, r.targets.hdr_sky_tex, 0u32, 0u32, r.targets.width, r.targets.height, 1u32)
@@ -1068,7 +1062,6 @@ pub fn gpu_encode_and_submit_prof(mut r: GpuRenderer, target_view: u64, uni: [u8
     let t4 = std.sys.Clock.now()
 
     let e4 = WgpuFfi.begin_encoder()
-    if r.atmo_luts_ready { let _ = ge_fs_pass(e4, mut r.scratch_rp, r.targets.gbuf_dir_view, WGPU_LOAD_LOAD, r.pvs_h[68u64], r.targets.atmo_fog_bg, r.pvs_h[30u64], vbo) }
     let _ = gpu_truesky_encode(e4, mut r.vol_taa, r.targets, u_f.view_of(), (r.light_fn.origin_x, r.light_fn.origin_y, r.light_fn.origin_z))
     if r.ssr_pipe != 0u64 && r.ssr_bg != 0u64 && r.targets.gbuf_dir_tex != 0u64 && r.targets.hdr_sky_tex != 0u64 {
         WgpuFfi.copy_tex_to_tex(e4, r.targets.gbuf_dir_tex, 0u32, 0u32, r.targets.hdr_sky_tex, 0u32, 0u32, r.targets.width, r.targets.height, 1u32)
