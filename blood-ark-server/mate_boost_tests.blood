@@ -1,0 +1,16 @@
+namespace blood_ark_server
+
+/// @derived ShooterGameServer.pdb APrimalDinoCharacter::DealDamage, APrimalDinoCharacter::AdjustDamage bHasMateBoost
+test "a creature with a mate near deals its class's more and takes its class's less" {
+    let (actors, gp) = herd(2u64)
+    gp.ai[1] = DinoAi.unread()
+    gp.ai[2] = DinoAi.unread()
+    let mults = GameplayMultipliers.stock()
+    let plain = apply_damage_and_torpor(mut actors, mut gp, 2u64, 1i32, 10.0f32, 0.0f32, mults).damage_dealt
+    gp.held_back[1] = HAS_MATE
+    let gives = apply_damage_and_torpor(mut actors, mut gp, 2u64, 1i32, 10.0f32, 0.0f32, mults).damage_dealt
+    assert f32_abs(gives - plain * 1.33f32) < 0.01f32
+    gp.held_back[2] = HAS_MATE
+    let both = apply_damage_and_torpor(mut actors, mut gp, 2u64, 1i32, 10.0f32, 0.0f32, mults).damage_dealt
+    assert f32_abs(both - plain * 1.33f32 * 0.67f32) < 0.01f32
+}
