@@ -932,7 +932,7 @@ class Reader:
         writes = {}
         for (base, leaf), v in s.mem.items():
             if v is not self.initial(base, leaf):
-                if "." in base or base.endswith("*") and self.is_object(self.kinds[base]):
+                if base == "program" or base.startswith("*") or "[]" in base or "~" in base or base.endswith("*") and self.is_object(self.kinds[base]):
                     raise NotPlain("writes into another object")
                 writes[base, leaf] = v
         method = name.rsplit("::", 1)[-1]
@@ -973,11 +973,15 @@ class Reader:
 
     def call(self, to, s, last=None, slot=None):
         """Another function of the program, run here with what it is given. `None` where the program ends."""
+        if image.TRAPS <= to < image.TRAPS + image.TRAPS_SIZE:
+            trap_idx = (to - image.TRAPS) // 16
+            if trap_idx < len(self.a.traps) and self.a.traps[trap_idx].endswith("!_purecall"):
+                return None
         rva = to - BASE
         if rva not in self.p.names:
             raise NotPlain("calls " + self.a.name_of(to))
         name = self.p.names[rva][0]
-        if name in ("FDebug::AssertFailed", "FError::LowLevelFatal"):
+        if name in ("FDebug::AssertFailed", "FError::LowLevelFatal", "_purecall"):
             return None
         if name == "__security_check_cookie":
             s.calls += ((">__security_check_cookie(@symbol __security_cookie;)", ()),)
@@ -1963,6 +1967,31 @@ class Reader:
             s.flags = ("sum", v, None)
             self.put(ops[1], insn, s, a)
             return self.put(ops[0], insn, s, v)
+        if name in ("rep movsb", "rep movsd", "rep movsq", "rep stosb", "rep stosd", "rep stosq"):
+            cnt = self.reg(s, "rcx")
+            if cnt.op == "const" and cnt.a[0] <= 2048:
+                n = cnt.a[0]
+                unit = {"b": 1, "d": 4, "q": 8}[name[-1]]
+                total = n * unit
+                rdi = self.reg(s, "rdi")
+                if "movs" in name:
+                    rsi = self.reg(s, "rsi")
+                    off = 0
+                    while off < total:
+                        step = 8 if total - off >= 8 else (4 if total - off >= 4 else (2 if total - off >= 2 else 1))
+                        v = self.fetch(add(rsi, const(off, 64)), step, s)
+                        dst = add(rdi, const(off, 64))
+                        self.store(s, *self.deeper(*self.reach(dst, s), step), v)
+                        off += step
+                    self.set_reg(s, "rsi", add(rsi, const(total, 64)))
+                else:
+                    val = self.reg(s, {1: "al", 4: "eax", 8: "rax"}[unit])
+                    for i in range(n):
+                        dst = add(rdi, const(i * unit, 64))
+                        self.store(s, *self.deeper(*self.reach(dst, s), unit), val)
+                self.set_reg(s, "rdi", add(rdi, const(total, 64)))
+                self.set_reg(s, "rcx", const(0, 64))
+                return
         if name.startswith(("rep", "lock")) or insn.prefix[0] in (0xF0, 0xF2, 0xF3) and name.startswith(("movsb", "movsd ", "movsq", "stos", "cmps", "scas")):
             raise NotPlain("repeats " + name)
         get = lambda i, w=None: self.value(ops[i], insn, s, w)
