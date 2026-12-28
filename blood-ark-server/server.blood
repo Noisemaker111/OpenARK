@@ -155,6 +155,7 @@ pub struct ArkServer {
     /// When each item that wears with time last lost some (`item_wear.blood`).
     pub worn_at: Map<ItemNetId, f64>
     pub script_buffs: ScriptBuffs
+    pub bag_news: BagNews = BagNews {}
     pub script_tells: ScriptTells = ScriptTells {}
     touches: Touches
     /// The health clients were last told of each damaged structure (`LastReplicatedHealthValue`).
@@ -1123,6 +1124,7 @@ pub fn ArkServer.step_simulation_tick(mut srv: ArkServer, dt: f32) -> AiTickCoun
     // Tick supply drop beacons & dino breeding / egg incubation / baby maturation!
     srv.step_day_clock(dt)
     srv.step_touches()
+    srv.step_bag_news()
     srv.run_creature_scripts(dt)
     srv.step_supply_drops(dt)
     srv.step_ground_items(dt)

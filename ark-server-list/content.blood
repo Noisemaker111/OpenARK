@@ -261,6 +261,61 @@ pub fn check_idle_rule(dir: str, functions: Vec<StockFunction>) needs { std.sys.
     }
 }
 
+/// A value a dedicated server passes by, why, and the stock code that shows it: each function must hold its text.
+struct PassedBy {
+    value: str
+    why: str
+    shown_by: Vec<(str, str)>
+}
+
+/// The values ARK's server never looks at that its text names no reader of, or one it never gets to. Each was followed through
+/// the whole program's machine code: every instruction that touches its place in an object, by whose object and which bit.
+fn passed_by() -> Vec<PassedBy> {
+    let socket = "a dedicated server hangs a buff on the root of who wears it and never asks for a socket"
+    // `IsActorTickAllowed` stands for `GetNetMode`: the compiler kept one of the two, which both give back 1, NM_DedicatedServer.
+    let shown = [("AActor::IsActorTickAllowed", "return 1;"), ("APrimalBuff::SetupForInstigator", ROOT_ON_A_SERVER)].to_vec()
+    [
+        PassedBy {
+            value: "APrimalBuff::bHideTimerFromHUD", why: "only the player's own screen looks at it, as it draws the buff's time",
+            shown_by: [("UPrimalCharacterStatusComponent::DrawLocalPlayerHUD", ".Class + 4) >> 0xb & 1) == 0")].to_vec(),
+        },
+        PassedBy { value: "APrimalBuff::InstigatorAttachmentSocket", why: socket.clone(), shown_by: shown.clone() },
+        PassedBy { value: "APrimalBuff::InstigatorAttachmentSocket_PlayerOverride", why: socket.clone(), shown_by: move shown },
+    ].to_vec()
+}
+
+const ROOT_ON_A_SERVER: str = "USceneComponent::AttachTo(local_3e8,local_350,(FName)0x0,SnapToTarget,false);\n  }\n  else {"
+
+/// Why a dedicated server passes a value by, or empty.
+pub fn passed_reason(value: str) -> str {
+    let all = passed_by()
+    for i in 0..all.len() { if all[i].value == value { return all[i].why.clone() } }
+    ""
+}
+
+/// Fails when ARK's code no longer shows why a value is passed by.
+pub fn check_passed_rule(dir: str, functions: Vec<StockFunction>) needs { std.sys.Fs } fails { ReadFault } {
+    let all = passed_by()
+    for i in 0..all.len() {
+        for k in 0..all[i].shown_by.len() {
+            let (function, text) = all[i].shown_by[k].clone()
+            if !body_named(dir, functions, function)?.contains(text) { fail ReadFault { what: "$function does not hold $text: the rule for ${all[i].value} has no ground" } }
+        }
+    }
+}
+
+/// Takes the values a dedicated server passes by from what things set. An entry with no other value sets nothing.
+pub fn leave_out_passed(mut entries: Vec<ContentEntry>) {
+    for i in 0..entries.len() {
+        if entries[i].kind == "script" || !entries[i].left_out.is_empty() { continue }
+        let rest = Vec.new<str>()
+        for n in 0..entries[i].names.len() { if passed_reason(entries[i].names[n]).is_empty() { rest.push(entries[i].names[n].clone()) } }
+        if rest.len() == entries[i].names.len() { continue }
+        if rest.is_empty() { entries[i].left_out = NOTHING_SET.clone() }
+        entries[i].names = move rest
+    }
+}
+
 /// Leaves out the idle scripts and takes their values from what things set. An entry with no other value sets nothing.
 pub fn leave_out_idle(mut entries: Vec<ContentEntry>) {
     let set: Set<str> = Set.new()
@@ -501,6 +556,7 @@ pub fn list_content(c: Content, deciders: Vec<str>, code: Map<str, Vec<str>>, fi
     }
     leave_out_unraised(mut out, c.bases, parent_packages(c.classes, c.bases))
     leave_out_idle(mut out)
+    leave_out_passed(mut out)
     out
 }
 
@@ -518,10 +574,12 @@ pub fn Kept.under_rules(k: Kept, bases: Map<str, str>, fields: Map<str, str>, de
             names.push(name.clone())
         }
         let why = if e.left_out.is_empty() { class_reason(bases, deciders, e.native) } else { e.left_out.clone() }
-        if why.is_empty() && e.kind != "script" && names.is_empty() { why = NOTHING_SET.clone() }
+        // A tree node is judged by what it runs, and has no values here.
+        if why.is_empty() && e.kind != "script" && e.kind != "tree node" && names.is_empty() { why = NOTHING_SET.clone() }
         out.push(ContentEntry { kind: e.kind.clone(), key: e.key.clone(), native: e.native.clone(), from: e.from.clone(), left_out: move why, names: move names, is_event: e.is_event })
     }
     leave_out_unraised(mut out, bases, parents)
     leave_out_idle(mut out)
+    leave_out_passed(mut out)
     out
 }
