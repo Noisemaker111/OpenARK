@@ -13,11 +13,13 @@ import struct
 import sys
 from pathlib import Path
 
+from unicorn import UcError
+
 import script_code as S
 from ark_image import BASE, HEAP, HEAP_SIZE, Unanswered
 from blueprints import OUT, PARM, RETURNED, Blueprints, reader
 from cooked import element_type
-from engine_calls import BUILT_PARTS, name_bytes
+from engine_calls import BUILT_PARTS, construct, name_bytes
 from questions import dice
 from world import GAME_DATA, World
 
@@ -131,7 +133,7 @@ class Teller:
         if form:
             return str(struct.unpack("<" + form, raw[:struct.calcsize(form)])[0])
         if word[0] == "F" and word != "FText" and a.layouts.known(word):
-            return f"({word[1:]} " + ",".join(f"{n}={self.field(at, f)}" for n, f in a.layouts.of(word)[1].items()) + ")"
+            return f"({word[1:]} " + ",".join(f"{n}={self.field(at, f)}" for n, f in a.layouts.of(word)[1].items() if n != "AlignmentDummy") + ")"
         return QUIET
 
     def size_of(self, decl):
@@ -167,10 +169,17 @@ class Teller:
             return "@asset " + quoted((re.search(r"'([^']*)'", note) or [0, note[6:]])[1]) + ";"
         if note.startswith("the default "):
             return f"@default {quoted(note[12:])};"
-        if self.filled(at, 24) and (kind := a.class_names.get(a.u64(at + 0x10))):
+        try:
+            kind = a.class_names.get(a.u64(at + 0x10)) if self.filled(at, 24) else None
+        except UcError:  # a pointer to nothing that was made
+            return QUIET
+        if kind:
             return f"@new {quoted(kind)};"
         return f"@asset {quoted(note.split(' (')[0])};" if note.startswith("/") else QUIET
 
+
+# Where a call leaves an answer: what was there before is not asked for.
+ANSWERS = {("Array_Get", 2)}
 
 # The place of a variable of no object at all: `-`, which the interpreter leaves alone and reads as nothing.
 NOWHERE = (0, 0)
@@ -241,7 +250,7 @@ class Follower:
         for thing, call in self._calls(n, None):
             self.call = S.called(call)
             on = self.t.thing(frame.thing) if not thing else self.said(frame, thing)
-            self.steps[-1] += f"!{quoted(self.call)}({on}" + "".join("|" + self.said(frame, x) for x in call.subs if not self._about_a_list(x)) + ")"
+            self.steps[-1] += f"!{quoted(self.call)}({on}" + "".join("|" + ("!" if (self.call, k) in ANSWERS else self.said(frame, x)) for k, x in enumerate(x for x in call.subs if not self._about_a_list(x))) + ")"
 
     def _about_a_list(self, n):
         """What a list function is told of its list's type: the compiler puts it there, not the script."""
@@ -331,10 +340,10 @@ class Asker:
         self.w = World()
         self.a, self.b, self.out = self.w.ark, self.w.blueprints, out
         # Every part with a place is built whole: scripts ask where things are.
-        self.a.built_parts = re.compile(BUILT_PARTS.pattern + r"|U(Scene|Capsule|Sphere|Box|Arrow)Component")
+        self.a.built_parts = re.compile(BUILT_PARTS.pattern + r"|U(Scene|Capsule|Sphere|Box|Arrow|SkeletalMesh|StaticMesh|ParticleSystem|PointLight|SpotLight|Audio)Component")
         self.f = Follower(self.w)
-        self.defaults = []
-        self.a.answer("UClass::GetDefaultObject", self._default)
+        self.defaults, self.parts = [], {}
+        self.a.make_default = self._default
         self.t = self.f.t
 
     def say(self, *cells):
@@ -352,9 +361,10 @@ class Asker:
             made = self.w.thing(native, package)
             self.thing, self.kind, self.package = made, native, package
             self.t.names[made] = "self"
-            self.standing = []
+            self.standing, self.others = [], {}
+            self.parts.clear()
+            self.furnish("self", made, native, package)
             self.stand("self", made, native, (1200.0, -3400.0, 560.0))
-            self.others = {}
             self.tell_state("self", made, native, package)
             for name, *place in self.standing:
                 self.say("stands", name, *place)
@@ -378,25 +388,54 @@ class Asker:
         self.defaults.clear()
         a.release(mark)
 
-    def _default(self, a):
-        """The default object of a class: made when ARK's code first asks for it."""
-        cls = a.arg(0)
-        at = a.layouts.field("UClass", "ClassDefaultObject")[0]
-        if not self.t.filled(cls + at, 8):
-            name = a.class_names[cls]
-            waiting, a.journal = a.journal, None
-            try:
-                if name.startswith("/"):
-                    self.w.cooked.read([name])
-                    made = self.w.thing(self.b.native_class(self.w.cooked.native(name)), name)
-                else:
-                    made = self.w.made(name, {})
-            finally:
-                a.journal = waiting
-            a.set(cls, "UClass", "ClassDefaultObject", made)
-            self.defaults.append(cls)
-            self.t.names[made] = "default " + name
-        return a.u64(cls + at)
+    def _default(self, cls):
+        """Makes the default object of a class, when ARK's code first asks for it. It goes with the class now asked about."""
+        a = self.a
+        name = a.class_names[cls]
+        # Its own constructor may look at it too: then it is the very object being built, as in the engine.
+        if name.startswith("/"):
+            self.w.cooked.read([name])
+            made = self.w.thing(self.b.native_class(self.w.cooked.native(name)), name)
+        else:
+            made = construct(a, name, before=lambda made: a.set(cls, "UClass", "ClassDefaultObject", made))
+        a.set(cls, "UClass", "ClassDefaultObject", made)
+        self.defaults.append(cls)
+        self.t.names[made] = "default " + name
+
+    def furnish(self, name, at, kind, package):
+        """What the engine gives an object when it comes into the world: the parts its Blueprint lists, and for each part
+        who has it and which world it is in."""
+        a = self.a
+        for p in self.w.cooked.chain(package) if package else ():
+            for offset, field, prop_kind, count, holds in self.b.lay_out(p)[1]:
+                if prop_kind == "ObjectProperty" and count == 1 and not self.t.filled(at + offset, 8):
+                    try:
+                        cls = self.b.named(holds)
+                        of = a.class_names.get(cls)
+                        if of and of[0] == "/":
+                            self.w.cooked.read([of])
+                            part = self.w.thing(self.b.native_class(self.w.cooked.native(of)), of)
+                        elif of:
+                            part = self.w.made(of, {})
+                        else:
+                            continue
+                    except FAULTS:
+                        continue
+                    a.write(at + offset, struct.pack("<Q", part))
+                    self.parts.setdefault(at, []).append((f"{name}.{field}", part))
+        for field, f in a.layouts.of(kind)[1].items():
+            if f[1] == 8 and ("Component *" in f[4] or "TSubobjectPtr" in f[4]) and self.t.filled(at + f[0], 8) and (to := a.u64(at + f[0])) and HEAP <= to < a.top:
+                self.parts.setdefault(at, []).append((f"{name}.{field}", to))
+        for _, part in self.parts.get(at, ()):
+            of = a.class_names.get(a.u64(part + 0x10)) if self.t.filled(part, 24) else None
+            native = of if of and of[0] != "/" else self.b.native_class(self.w.cooked.native(of)) if of else ""
+            if native and "CachedOwner" in a.layouts.of(native)[1] and self.t.filled(part, a.layouts.size("UActorComponent")):
+                for field, value in (("Outer", at), ("CachedOwner", at), ("bHasCachedOwner", 1), ("World", self.w.world)):
+                    a.set(part, native, field, value)
+        if kind[0] == "U" and "CachedOwner" in a.layouts.of(kind)[1]:
+            owner = self.another(self.w.blueprint_class(DODO)) if name == "self" else 0
+            for field, value in (("Outer", owner), ("CachedOwner", owner), ("bHasCachedOwner", 1), ("World", self.w.world)):
+                a.set(at, kind, field, value)
 
     def stand(self, name, at, kind, place):
         """Puts an actor somewhere: its first part with a place is there, turned a quarter right."""
@@ -414,6 +453,10 @@ class Asker:
     def tell_state(self, name, at, kind, package=""):
         a = self.a
         parts = []
+        for called, part in self.parts.get(at, ()):
+            if part not in self.t.names and self.t.filled(part, 24):
+                self.t.names[part] = called
+                parts.append((called, part, a.class_names[a.u64(part + 0x10)]))
         self.say("object", name, package or kind, "|".join(self.w.cooked.chain(package)) if package else "")
         for field, f in a.layouts.of(kind)[1].items():
             if f[0] < a.layouts.size("UObject"):
@@ -433,8 +476,9 @@ class Asker:
                     text = self.t.value(prop, at + offset + self.t.prop(prop)["size"] * k)
                     self.say("set", name, field + (f"[{k}]" if k else ""), text)
         for part, to, of in parts:
-            if self.t.filled(to, a.layouts.size(of)):
-                self.tell_state(part, to, of)
+            native = of if of[0] != "/" else self.b.native_class(self.w.cooked.native(of))
+            if self.t.filled(to, a.layouts.size(native)):
+                self.tell_state(part, to, native, of if of[0] == "/" else "")
             else:
                 self.say("object", part, of)
 
@@ -604,6 +648,7 @@ class Asker:
                 if made:
                     called = "other." + name.rsplit("/", 1)[-1]
                     self.t.names[made] = called
+                    self.furnish(called, made, native, name if name[0] == "/" else "")
                     self.stand(called, made, native, (1500.0, -3000.0, 600.0))
                     self.tell_state(called, made, native, name if name[0] == "/" else "")
                     for of, *place in self.standing:
@@ -709,8 +754,10 @@ def missing(classes):
     for package in sorted(own):
         here(package)
         if package_file(package).exists():
+            # Classes, and the lists of names and structs somebody made in the editor, that scripts and variables speak of.
             for _, _, places in b.of(package).functions.values():
-                near.update(what.split(".")[0] for _, what in places if isinstance(what, str) and what.startswith("/Game/") and what.endswith("_C"))
+                near.update(what.split(".")[0] for _, what in places if isinstance(what, str) and what.startswith("/Game/") and (what.endswith("_C") or "/E_" in what))
+            near.update(of[4].split(".")[0] for variables in b.of(package).variables.values() for of in variables if of[4].startswith("/Game/"))
     cooked.read(sorted(near))
     for package in sorted(near):
         here(package)

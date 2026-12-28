@@ -45,6 +45,8 @@ STARTS_ZERO = {
     "ReportedTimersActive": "how many timers run, none before the first",
     "GWorldIsSaveGame": "raised only while a save is being loaded",
     "USkeletalMeshComponent::NextStaggeredUID": "the number of the first of its kind",
+    "APrimalStructureTurret::bIntializedStaticLocalization": "raised by the first turret",
+    "GUndo": "the editor's",
     "bManualModificationDontFlushReplication": "raised only while a console command edits a character's stats",
 }
 
@@ -222,6 +224,7 @@ class Ark:
         self.objects, self.lasting, self.lasting_kinds, self.noted = [], [], {}, {}
         self.kept = HEAP + HEAP_SIZE
         self.registered, self.watchers = 0, []
+        self.make_default, self.default_at = None, self.layouts.field("UClass", "ClassDefaultObject")[0]
         uc.hook_add(U.UC_HOOK_MEM_READ, self._read_global, begin=self.unset_from, end=self.unset_to - 1)
         uc.hook_add(U.UC_HOOK_MEM_WRITE, self._write_global, begin=self.unset_from, end=self.unset_to - 1)
         self._watch_memory(U.UC_HOOK_MEM_READ, self._read_heap, HEAP, HEAP + HEAP_SIZE - 1)
@@ -615,6 +618,10 @@ class Ark:
         at = address - HEAP
         if self.filled[at] and self.filled[at + size - 1]:
             return
+        # What a class's objects start from is made when somebody first looks at it.
+        if self.make_default and (cls := address - self.default_at) in self.class_names:
+            self._stop(UnmadeDefault(cls, f"read of {self.label(address)} by {self.where()}"))
+            return
         self._stop(Unanswered(f"read of {self.label(address)}, which nothing filled, by {self.where()}"))
 
     def _write_heap(self, uc, access, address, size, value, _):
@@ -790,6 +797,9 @@ class Ark:
             except UnsetGlobal as e:
                 self._start_over(*start)
                 self._initialise(e)
+            except UnmadeDefault as e:
+                self._start_over(*start)
+                self.make_default(e.cls)
             finally:
                 inner, (self.journal, self.began) = self.journal or {}, waiting
                 if self.journal is not None:
@@ -880,6 +890,14 @@ class Ark:
         if returns == "i32":
             return struct.unpack("<i", struct.pack("<I", value & 0xFFFFFFFF))[0]
         return value
+
+
+class UnmadeDefault(Unanswered):
+    """A read of a class's default object, which `make_default(class)` then makes."""
+
+    def __init__(self, cls, text):
+        super().__init__(text)
+        self.cls = cls
 
 
 class UnsetGlobal(Unanswered):

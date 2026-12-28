@@ -1155,7 +1155,8 @@ pub fn call_primal_thunk(
         }
         "playanimex" => {
             if target is .Some(id) { host_set_prop_quiet(mut host, id, "__LastAnimEx", .Name(arg_at(args, 0).as_str_value())) }
-            .Some(.Bool(false))
+            // How long it plays: nothing without one, and how long ours are is not known here.
+            .Some(.Float(0.0f32))
         }
         "getpassengersandseatindexes" => {
             let passengers: Vec<Value> = []

@@ -58,7 +58,10 @@ class World:
         a.set(self.world, "UWorld", "FrameCounter", 30000)
         a.set_global("GFrameCounter", struct.pack("<Q", 30000))
         a.set(self.world, "UWorld", "ParameterCollectionInstances", bytes(16))
-        a.set(self.level, "ULevel", "Actors", bytes(16))
+        for field, value in (("Outer", 0), ("ObjectFlags", 0), ("bIsRunningConstructionScript", 0), ("bStartup", 0), ("bIsTearingDown", 0), ("OnActorSpawned", bytes(a.layouts.field("UWorld", "OnActorSpawned")[1]))):
+            a.set(self.world, "UWorld", field, value)
+        # The game around the map, before a day has begun in it.
+        a.set(self.world, "UWorld", "OwningGameInstance", construct(a, "UShooterGameInstance"))
         a.set(self.world, "UWorld", "PersistentLevel", self.level)
         # What waits: timers and the scripts' own delays, none so far.
         timers = a.alloc(a.layouts.size("FTimerManager"), "FTimerManager")
@@ -69,6 +72,12 @@ class World:
         a.call("??0FLatentActionManager@@QEAA@XZ", delays)
         # The settings a map starts from. A map's own changes to them are not in any class.
         self.settings = construct(a, "APrimalWorldSettings")
+        # A level's first actor is its settings.
+        first = a.alloc(8, note="the actors of the level")
+        a.write(first, struct.pack("<Q", self.settings))
+        a.set(self.level, "ULevel", "Actors", struct.pack("<Qii", first, 1, 1))
+        # What the server tells players the time is: its own.
+        a.set(self.state, "AShooterGameState", "NetworkTime", 1000.0)
         for name in ("UWorld::GetWorldSettings", "AActor::GetWorldSettings"):
             a.answer(name, lambda a: self.settings)
         for name in ("AActor::ForceNetUpdate", "UPrimalCharacterStatusComponent::NetSyncMaxStatusValues", "UPrimalCharacterStatusComponent::ServerSyncReplicatedValues"):

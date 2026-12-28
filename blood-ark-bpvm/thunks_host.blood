@@ -1155,7 +1155,7 @@ pub fn ArkNativeHost.set_actor_location(mut host: ArkNativeHost, id: ObjectId, l
 
 pub fn ArkNativeHost.get_actor_rotation(host: ArkNativeHost, id: ObjectId) -> Rotator {
     if host.transforms.get_view(id.id) is .Some(tf) {
-        return quat_to_rotator_exact(tf.rotation)
+        return quat_to_rotator(tf.rotation)
     }
     Rotator.zero()
 }
@@ -1181,7 +1181,7 @@ pub fn ArkNativeHost.get_actor_transform(host: ArkNativeHost, id: ObjectId) -> T
 
 pub fn ArkNativeHost.set_actor_transform(mut host: ArkNativeHost, id: ObjectId, tf: Transform) {
     host.transforms.insert(id.id, tf)
-    let rot = quat_to_rotator_exact(tf.rotation)
+    let rot = quat_to_rotator(tf.rotation)
     if host.movement.remove(id.id) is .Some(was) {
         let mv = was
         mv.location = tf.translation
