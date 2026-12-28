@@ -44,6 +44,17 @@ pub fn PackageMapClient.read_object_path_ref(pm: PackageMapClient, mut r: BitRea
     (guid, move path)
 }
 
+/// A named target can be an asset path or a component on an actor that
+/// already has a network ID. Keep the latter's owner for with_named_components.
+/// @derived ShooterGameServer.pdb UPackageMapClient::InternalLoadObject (0x02615e20)
+fn PackageMapClient.read_named_target(pm: PackageMapClient, mut r: BitReader, buf: [u8]) -> RepPropValue fails { NetError } {
+    let _ = pm
+    let (guid, owner, path) = read_object_ref_depth(mut r, buf, 0u32)?
+    if !guid.is_default() { return .Object { v: guid } }
+    if owner.is_dynamic() { return .NetworkGuid { v: owner } }
+    .Str { v: move path }
+}
+
 /// The path of the component a client's content block is for.
 /// @derived ShooterGameServer.pdb UActorChannel::ReadContentBlockHeader (0x024fde30), UPackageMapClient::InternalLoadObject (0x02615e20)
 pub fn component_path(at: BitReader, buf: [u8]) -> str fails { NetError } {
@@ -76,4 +87,48 @@ pub fn NetGuidCache.assign_component(mut c: NetGuidCache, outer: NetworkGuid, na
 pub fn NetGuidCache.has_name(c: NetGuidCache, guid: NetworkGuid) -> bool {
     let .Some(entry) = c.get_cloned(guid) else { return false }
     entry.component || !guid.is_dynamic()
+}
+
+test "using a named inventory on a known actor keeps its owner while a map actor keeps its path" {
+    let srv = ArkServer.new("Inventory", "TheIsland", 0u16, WorldActor.SoA.with_capacity(0u64))
+    let req = PlaceStructureRequest {
+        kind: STRUCT_STORAGE_BOX, build_location: Vec3.zero(), build_yaw: 0.0f32,
+        parent_guid: NetworkGuid.invalid(), snap_point_cycle: 0i32, want_snap: false,
+        owner_tribe_id: 1i32, owner_steam_id: 1u64,
+    }
+    assert srv.structures.place_structure(req, "Ember", "", CollisionWorld.empty(), mut srv.guid_cache) is .Placed { .. }
+    let box = srv.structures.structures[0]
+    assert box.inv_guid.is_valid()
+    let path = "/Game/Maps/Grove.Grove.PersistentLevel.InstancedFoliageActor_0"
+    let actor = srv.guid_cache.register_static_path(path, Guid.zero())
+    for name in ["ServerMultiUse", "ServerRepeatMultiUse"] {
+        let .Some(fi) = srv.pc_net_cache.find_by_name(name) else { assert false; return }
+        for inventory in [true, false] {
+            let params = BitWriter.new()
+            params.write_bit(true)
+            if inventory {
+                params.write_u32(1u32)
+                params.write_u32(box.actor_guid.val)
+                params.write_fstring("PrimalInventoryBP_StorageBox_Small_C1")
+            } else {
+                let names = path.split(".")
+                for _ in 0..names.len() { params.write_u32(1u32) }
+                params.write_u32(0u32)
+                params.write_fstring(names[0])
+                params.write_guid(Guid.zero())
+                for i in 1..names.len() { params.write_fstring(names[i]) }
+            }
+            params.write_bit(false)
+            let rpc = BitWriter.new()
+            rpc.write_int_wrapped(srv.pc_net_cache.functions[fi].field_net_index, srv.pc_net_cache.max_index())
+            rpc.write_int_packed(params.num_bits.to_u32())
+            rpc.write_bitwriter(params)
+            let input = BitReader.new(rpc.buf.len(), rpc.num_bits) catch { NetError { .. } => { assert false; return } }
+            let decoded = srv.pc_net_cache.decode_rpc(mut input, rpc.buf.view_of(), PackageMapClient.new()) catch { NetError { .. } => { assert false; return } }
+            let call = srv.with_named_components(0u64, decoded)
+            let .Some((target, pick)) = parse_server_multi_use_args(call.args, srv.guid_cache) else { assert false; return }
+            if inventory { assert target == box.inv_guid } else { assert target == actor }
+            assert pick == 0i32
+        }
+    }
 }

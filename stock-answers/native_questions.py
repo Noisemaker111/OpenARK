@@ -39,9 +39,9 @@ if __name__ == "__main__":
 from ark_image import BASE, HEAP, HEAP_SIZE, XMM, Unanswered
 from engine_calls import construct
 import engine_calls
-from native_program import Program
+from native_program import Program, layout_key
 from native_inputs import Samples, contents
-from native_ranges import byte_range
+from native_ranges import byte_range, index_limits
 from native_shader_map import GlobalShaders
 from native_calls import Calls
 from native_outside import Outside
@@ -317,6 +317,12 @@ class Ask:
             return self.describe(kind, int.from_bytes(data, "little"))
         if kind.startswith(("TArray<", "FString")) and len(data) == 16:
             return contents(self, kind, data)
+        if kind.startswith("TArray<") and kind.endswith(">") and not any(data) and len(data) == self.size(kind):
+            # A fresh inline array is empty only when its entire storage,
+            # secondary pointer, count and capacity are still clear.
+            allocator = self.a.layouts.field(kind, "AllocatorInstance")[4]
+            if allocator.startswith("TSizedInlineAllocator<"):
+                return "[]"
         if kind.startswith(("TWeakObjectPtr<", "TSharedPtr<", "TWeakPtr<")) and not any(data):
             return "@;"
         if kind.startswith(("TEnumAsByte", "enum ")) or len(data) <= 8 and self.a.layouts.enum(kind):
@@ -353,6 +359,7 @@ class Ask:
         self.labels = {self.obj: "this"} if self.obj else {}
         self.buffers = {}
         self.offsets = {}
+        self.pointed = {}
         self.ret = 0
         if sig.result != "void" and not width(sig.result):
             n = self.size(sig.result)
@@ -368,6 +375,12 @@ class Ask:
                 args.append(values(a, t, set(), set())[0] if t.startswith("enum ") else 0)
             else:
                 kind = t.removesuffix("&").strip()
+                if kind.startswith("TArray<") and not a.layouts.known(kind):
+                    # Public signatures close nested templates with >>. CodeView
+                    # often spells the same type with spaces between the brackets.
+                    matches = [name for name in self.p.layout_aliases.get(layout_key(kind), ()) if a.layouts.known(name)]
+                    if len(matches) == 1:
+                        kind = matches[0]
                 loc = self.make(kind)
                 length = self.size(kind)
                 if not t.endswith("&") and length in (1, 2, 4, 8):
@@ -412,24 +425,29 @@ class Ask:
                     a.write(base+offset, bytes(n))
                     self.offsets[i] = offset
                     self.buffers[i] = (base+offset, f"unsigned char data[{n}]", n)
-                    self.roots[base] = f"arg{i}"
+                    self.pointed[i] = base
                     given[i] = base
             elif self.obj and kind in bases:
                 given[i] = self.obj
-            elif self.obj and kind == "UClass" and self.kind in a.classes:
-                given[i] = a.classes[self.kind]
+            elif kind == "UClass" and self.registry:
+                # Static methods need an actual registered class too. A default
+                # instance of UClass has no corresponding registration.
+                given[i] = a.classes[self.kind] if self.obj and self.kind in a.classes else a.classes["UObject"]
+            elif self.level and kind in self.level.by_type:
+                given[i] = self.level.by_type[kind]
             elif kind in a.class_flags or kind in a.class_pointers:
                 # Another object it works with, as that class's own constructor leaves one.
                 cls = engine_calls.class_of(a, kind)
-                if optional and cls in self.default_errors:
+                extra = optional or given != args
+                if extra and cls in self.default_errors:
                     continue
                 try:
                     at = self.default(cls)
                 except image.UnmadeDefault as needed:
-                    if optional:
+                    if extra:
                         needed.maker = self.optional_default
                     raise
-                self.roots[at] = f"arg{i}"
+                self.pointed[i] = at
                 if a.layouts.known(kind) and self.size(kind) > 256:
                     self.buffers[i] = (at, kind, self.size(kind))
                 given[i] = at
@@ -445,7 +463,7 @@ class Ask:
                 except FAULTS:
                     continue
                 self.buffers[i] = (at, kind, n)
-                self.roots[at] = f"arg{i}"
+                self.pointed[i] = at
                 given[i] = at
         return given
 
@@ -562,9 +580,18 @@ class Ask:
         self.labels = self.roots.copy()
         self.payloads, self.decoding = set(), set()
         buffers = {i: b for i, b in self.buffers.items() if args[i] == b[0]-self.offsets.get(i, 0)}
+        # Only arguments of this call own labels. A null trial must not
+        # rename later allocations just because another trial supplied an object.
+        for i, at in self.pointed.items():
+            if args[i] == at and self.labels.setdefault(at, f"arg{i}") != f"arg{i}":
+                # Several slots can carry the same class default. Record its
+                # fields once and describe subsequent slots by their identity.
+                buffers.pop(i, None)
+        self.live_buffers = buffers
         # Large reference parameters, like the receiver, are described by the
         # PDB fields actually observed. Keep the storage live for the whole call.
-        sparse = {i for i, (_, kind, n) in buffers.items() if n > 256 and a.layouts.known(kind)}
+        sparse = {i for i, (_, kind, n) in buffers.items()
+                  if n > 256 and not kind.startswith("TArray<") and a.layouts.known(kind)}
         this = self.places.get(self.obj, {}).get(self.start, self.obj)
         before, given = [self.binding], [this] if this else []
         if self.ret:
@@ -693,12 +720,19 @@ class Ask:
         self.observed = members
         for i in sorted(members):
             p, kind, _ = buffers[i]
+            if not members[i] and i in self.pointed:
+                # A pointer can be stored or forwarded without dereferencing
+                # it. Its identity is the entire input in that case.
+                before[i+1] = self.describe(self.sig.params[i], p)
+                continue
             old, new = [], []
             for field in sorted(members[i]):
                 was, now = self.field_change(p, field, changes)
                 old.append(f"{field[0]}={was}")
                 new.append(f"{field[0]}={now}")
             label = kind.removeprefix("F").replace(" ", "_")
+            if i in self.pointed and (kind in a.class_flags or kind in a.class_pointers):
+                label = "@" + label
             before[i+1] = "(" + label + " " + ",".join(old) + ")"
             if old != new:
                 writes.append(f"arg{i}=(" + label + " " + ",".join(new) + ")")
@@ -939,11 +973,14 @@ class Ask:
                         trial(given)
                 finally:
                     a.write(loc+offset, original)
+        limits = index_limits(self.p, self.start, self.end, self.kind) if vary else {}
         for name, t in vary[:12]:
             at, n, *_ = a.layouts.field(self.kind, name)
             original = a.read(self.obj+at, n)
             try:
                 for v in values(a, t, ints, floats)[:16]:
+                    if at in limits and not 0 <= v < limits[at]:
+                        continue
                     if t in ("float", "double"):
                         a.write(self.obj+at, v.to_bytes(n, "little"))
                     else:

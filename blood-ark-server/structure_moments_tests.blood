@@ -1,0 +1,76 @@
+namespace blood_ark_server
+
+// The server's code names none of these classes: each is told because its own cooked parents have the script.
+
+priv fn ArkServer.no_script_stopped(srv: ArkServer) -> bool { match srv.creature_scripts.rt { .Some(rt) => rt.host.script_faults.is_empty(), .None => false } }
+
+priv fn ArkServer.stands(mut srv: ArkServer, class: str) -> u64 needs { std.sys.Fs } {
+    srv.actors.px[0] += 3000.0f32
+    srv.sets_down(class)
+}
+
+priv fn moments_world(name: str) -> (ArkServer, u64) needs { std.sys.Fs, std.sys.Env, std.sys.Clock } {
+    let srv = lone_survivor(name)
+    let _ = srv.load_workshop_mods("", srv.dino_registry.roots.content_root.clone(), "731604991")
+    let pi = srv.find_or_create_peer(std.sys.SocketAddr.V4 { ip: std.sys.Ipv4Addr.from_bits(0x7F00_0001u32), port: 9u16 })
+    srv.peers[pi].player_actor_idx = .Some(0u64)
+    (srv, pi)
+}
+
+@tag("game-files")
+test "structure moments: a class is asked who may switch it on, and its paint reaches it" {
+    provide { std.sys.Host } {
+        let (srv, pi) = moments_world("Switcher")
+        // Both answer to their owner's tribe alone.
+        let fire = srv.stands("BP_CampfirePlus_C")
+        assert srv.class_lets_toggle(pi, 0u64, fire) && srv.piece_ran("BP_CampfirePlus_C", "BPCanBeActivatedByPlayer")
+        let generator = srv.stands("StorageBox_TekGenerator_C")
+        assert srv.class_lets_toggle(pi, 0u64, generator) && srv.piece_ran("StorageBox_TekGenerator_C", "BPCanBeActivatedByPlayer")
+        assert srv.piece_ran("StorageBox_TekGenerator_C", "BPPostSetStructureCollisionChannels")
+        srv.structures.structures[generator].owner_tribe_id += 1i32
+        assert !srv.class_lets_toggle(pi, 0u64, generator)
+        let lantern = srv.stands("RadioActiveLanternGroundCharge_C")
+        let red = for n in 1..27u32 { if item_spec(dye_item_kind(n)).blueprint_path.contains("PrimalItemDye_Red.") { break n } } else { 0u32 }
+        srv.structures.structures[lantern].colors = ItemColors.none().with(1i32, dye_color_id(red).to_i16())
+        srv.tell_painted(lantern)
+        assert srv.piece_ran("RadioActiveLanternGroundCharge_C", "BPRefreshedStructureColors")
+        let .Some(object) = srv.structure_script_object(lantern) else { assert false; return }
+        let .Some(rt) = srv.creature_scripts.rt else { assert false; return }
+        for (part, green) in [(0i32, 1.0f32), (1i32, 0.0f32)] {
+            let shown = rt.host.structure_colour(object, part)
+            assert shown.get_struct_field("R").as_f32() == 1.0f32 && shown.get_struct_field("G").as_f32() == green
+        }
+        assert srv.no_script_stopped()
+    }
+}
+
+@tag("game-files")
+test "structure moments: a class is told it is torn down, struck, named, handed over and back from a save" {
+    provide { std.sys.Host } {
+        let (srv, pi) = moments_world("Keeper")
+        let vault = srv.stands("BP_VaultPlus_C")
+        srv.structures.structures[vault].given_name = "Ore"
+        srv.box_renamed(vault)
+        assert srv.piece_ran("BP_VaultPlus_C", "OnContainerRenamed")
+        let spike = srv.stands("AmargaSpike_C")
+        srv.tell_demolished(pi, 0u64, spike)
+        assert srv.piece_ran("AmargaSpike_C", "BPOnDemolish")
+        let field = srv.stands("BP_TekForcefield_C")
+        let _ = srv.class_lets_take_up(pi, 0u64, field)
+        assert srv.piece_ran("BP_TekForcefield_C", "BPAllowPickupGiveItem")
+        let generator = srv.stands("StorageBox_TekGenerator_C")
+        srv.give_structure(generator, 77i32, "Others")
+        assert srv.piece_ran("StorageBox_TekGenerator_C", "BPChangedActorTeam")
+        let dummy = srv.stands("BeeHive_C")
+        let _ = srv.class_adjusts_blow(dummy, .Some(0u64), 10.0f32, "/Game/PrimalEarth/CoreBlueprints/DamageTypes/DmgType_Melee_Human", .General)
+        assert srv.piece_ran("BeeHive_C", "BPAdjustDamage")
+        let _ = srv.stands("TekTransmitter_Strider_C")
+        let si = srv.structures.structures.len() - 1u64
+        srv.start_structure(si)
+        assert srv.piece_ran("TekTransmitter_Strider_C", "BPPreInitializeComponents")
+        let turret = srv.stands("StructureTurretBaseBP_C")
+        srv.tell_loaded()
+        assert srv.piece_ran("StructureTurretBaseBP_C", "BPPostLoadedFromSaveGame") && !srv.structures.structures[turret].destroyed
+        assert srv.no_script_stopped()
+    }
+}

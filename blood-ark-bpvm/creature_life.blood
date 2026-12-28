@@ -51,11 +51,29 @@ pub fn ArkNativeHost.ring_creature_timer(mut host: ArkNativeHost, who: ObjectId)
 /// Someone got on, or off.
 /// @derived ShooterGameServer.pdb APrimalDinoCharacter::SetRider, APrimalDinoCharacter::ClearRider PreviousRider
 /// @runs APrimalDinoCharacter::BPNotifySetRider APrimalDinoCharacter::BPNotifyClearRider
+/// @runs APrimalBuff::DinoInstigatorReceivedRider APrimalBuff::DinoInstigatorClearedRider
 pub fn ArkNativeHost.creature_ridden(mut host: ArkNativeHost, who: ObjectId, rider: ObjectId, on: bool) {
     host.keep(who, "Rider", .Object(if on { .Some(rider) } else { .None }))
     host.keep(rider, "RidingDino", .Object(if on { .Some(who) } else { .None }))
     if !on { host.keep(who, "PreviousRider", .Object(.Some(rider))) }
     let _ = host.raise(who, if on { "BPNotifySetRider" } else { "BPNotifyClearRider" }, [.Object(.Some(rider))])
+    // The buffs hear last, and only while it is still so.
+    if host.object_prop(who, "Rider").is_some() != on { return }
+    let buffs = host.active_buff_actors(who)
+    for i in 0..buffs.len() { let _ = if on { host.raise(buffs[i], "DinoInstigatorReceivedRider", [.Object(.Some(rider))]) } else { host.raise(buffs[i], "DinoInstigatorClearedRider", []) } }
+}
+
+/// Whether a buff on `rider` keeps it on `mount`; the first that does hears of the attempt.
+/// @derived ShooterGameServer.pdb APrimalDinoCharacter::ClearRider (0x00627720) bPreventDinoDismount, bUseBPNotifyPreventDismounting
+/// @runs APrimalBuff::BPNotifyPreventDismounting
+pub fn ArkNativeHost.buffs_hold_rider(mut host: ArkNativeHost, rider: ObjectId, mount: ObjectId) -> bool {
+    let on = host.active_buff_actors(rider)
+    for i in 0..on.len() {
+        if !host.held_flag(on[i], "bPreventDinoDismount") { continue }
+        let _ = host.raise_if(on[i], "bUseBPNotifyPreventDismounting", "BPNotifyPreventDismounting", [.Object(.Some(mount))])
+        return true
+    }
+    false
 }
 
 /// It has just been tamed, or stands in the world tamed as it starts.
@@ -86,10 +104,15 @@ pub fn ArkNativeHost.creature_rests(mut host: ArkNativeHost, who: ObjectId, rest
 /// @runs APrimalCharacter::BP_OnSetDeath
 pub fn ArkNativeHost.creature_dies(mut host: ArkNativeHost, who: ObjectId) { let _ = host.raise(who, "BP_OnSetDeath", []) }
 
-/// Whether its class lets `rider` on.
-/// @derived ShooterGameServer.pdb APrimalDinoCharacter::CanRide
-/// @runs APrimalDinoCharacter::BPPreventRiding
-pub fn ArkNativeHost.creature_takes_rider(mut host: ArkNativeHost, who: ObjectId, rider: ObjectId) -> bool { match host.raise(who, "BPPreventRiding", [.Object(.Some(rider)), .Bool(false)]) { .Some(v) => !v.as_bool(), .None => true } }
+/// Whether `rider` may get on: no buff of the rider's forbids it, and no buff of the creature's nor its class turns this one away.
+/// @derived ShooterGameServer.pdb APrimalDinoCharacter::CanRide (0x005fbd40) bPreventDinoRiding
+/// @runs APrimalDinoCharacter::BPPreventRiding APrimalBuff::BPPreventRidingInstigator
+pub fn ArkNativeHost.creature_takes_rider(mut host: ArkNativeHost, who: ObjectId, rider: ObjectId) -> bool {
+    if host.any_buff_has(rider, "bPreventDinoRiding") { return false }
+    let on = host.active_buff_actors(who)
+    for i in 0..on.len() { if host.raise(on[i], "BPPreventRidingInstigator", [.Object(.Some(rider))]) is .Some(v) { if v.as_bool() { return false } } }
+    match host.raise(who, "BPPreventRiding", [.Object(.Some(rider)), .Bool(false)]) { .Some(v) => !v.as_bool(), .None => true }
+}
 
 /// Whether its class lets it into a cryopod.
 /// @derived ShooterGameServer.pdb APrimalDinoCharacter::CanCryo bUseBPCanCryo
