@@ -4,6 +4,9 @@ namespace blood_ark_client
 /// How many elements the answers name of those under a point.
 const MOUSE_DEEPEST: u64 = 16u64
 
+/// How long lies between two steps with keys (`TICK` there).
+const STEP_SECONDS: f32 = 0.1f32
+
 fn moves_the_mouse(function: str) -> bool {
     function.starts_with("FSlateApplication::OnKey") || function.ends_with("::HandleOnTextChanged") || function.ends_with("::HandleOnTextCommitted") || function == "FHittestGrid::GetBubblePath" || function.starts_with("FSlateApplication::OnMouse") || function == "UButton::SlateHandleClicked" || function == "SEditableText::OnFocusLost"
 }
@@ -32,8 +35,10 @@ fn AskedScreen.pointed(mut s: AskedScreen, function: str, subject: str, n: Vec<f
                     "OnMouseUp" => mouse.let_go(mut doc)
                     "OnKeyChar" => mouse.letter(mut doc, more.to_u32())
                     "OnKeyDown" => mouse.key(mut doc, more.to_u32())
+                    "OnMouseWheel" => { mouse.wheel(mut doc, painted, more); [] }
                     _ => []
                 })
+                doc.goes_on(screen_painted(doc, bank), STEP_SECONDS, bank)
                 s.told.push(told_screen(doc, mut bank))
                 continue
             }

@@ -99,13 +99,61 @@ pub fn umg_scroll_size(st: UmgScrollStyle, inside: (f32, f32), scale: f32) -> (f
     (std.f32.max(w, std.f32.max(a.image_w, b.image_w) * scale), std.f32.max(h, std.f32.max(a.image_h, b.image_h) * scale))
 }
 
+/// The part of a list that is seen: where it starts and how much it is, of the whole.
+@derive(Copy)
+pub struct UmgScrollBar {
+    pub from: f32
+    pub part: f32
+}
+
+/// @derived SScrollBarTrack::SetSizes (ShooterGame.pdb)
+pub fn UmgScrollBar.whole() -> UmgScrollBar { UmgScrollBar { from: 0.0f32, part: 1.0f32 } }
+
+/// How much of its track the thumb takes at least.
+/// @derived SScrollBarTrack::SScrollBarTrack (ShooterGame.pdb)
+const UMG_SCROLL_THUMB_LEAST: f32 = 35.0f32
+/// How many units one click of the wheel is.
+/// @derived SScrollBox::OnMouseWheel (ShooterGame.pdb)
+pub const UMG_SCROLL_WHEEL: f32 = 32.0f32
+/// How many times a second a list goes all the way that is left.
+/// @derived SScrollBox::Tick (ShooterGame.pdb)
+const UMG_SCROLL_SPEED: f32 = 15.0f32
+/// How clear the thumb is while the mouse is elsewhere.
+/// @derived SScrollBar::GetThumbOpacity (ShooterGame.pdb)
+const UMG_SCROLL_THUMB_FAINT: f32 = 0.75f32
+/// One over how far from an end its shadow is whole.
+/// @derived SScrollBox::GetStartShadowOpacity, SScrollBox::GetEndShadowOpacity (ShooterGame.pdb)
+const UMG_SCROLL_SHADOW: f32 = 0.03125f32
+
+/// @derived SScrollBar::ShouldBeVisible (ShooterGame.pdb)
+pub fn UmgScrollBar.is_needed(b: UmgScrollBar) -> bool { b.part < 0.9999f32 }
+
+/// Where the thumb starts on a track, and how long it is.
+/// @derived SScrollBarTrack::OnArrangeChildren (ShooterGame.pdb)
+pub fn UmgScrollBar.thumb(b: UmgScrollBar, track: f32) -> (f32, f32) {
+    let free = track - UMG_SCROLL_THUMB_LEAST
+    (free * b.from, free * b.part + UMG_SCROLL_THUMB_LEAST)
+}
+
+/// What time does to a list `long` units long of which `room` are seen: how far it has come, and its bar.
+/// @derived SScrollBox::Tick, SScrollBar::SetState (ShooterGame.pdb)
+pub fn umg_scroll_on(seen: f32, wanted: f32, long: f32, room: f32, seconds: f32) -> (f32, UmgScrollBar) {
+    if long <= 0.0f32 { return (0.0f32, UmgScrollBar.whole()) }
+    let part = room / long
+    let from = wanted / long
+    if from < 0.0f32 { from = 0.0f32 } else if from >= 1.0f32 - part { from = 1.0f32 - part }
+    let bar = UmgScrollBar { from, part }
+    if !bar.is_needed() { return (0.0f32, bar) }
+    let left = from * long - seen
+    if left * left < 0.00000001f32 { return (from * long, bar) }
+    (std.f32.clamp(seconds * UMG_SCROLL_SPEED, 0.0f32, 1.0f32) * left + seen, bar)
+}
+
 /// Where what is inside is seen, and the bar when one is needed.
 /// @derived SScrollBox::Construct, SScrollBar::ShouldBeVisible, SScrollBox::Tick (ShooterGame.pdb)
-pub fn umg_scroll_parts(st: UmgScrollStyle, rect: UmgRect, inside: (f32, f32), scale: f32) -> (UmgRect, Option<UmgRect>) {
-    let room = if st.sideways { rect.w } else { rect.h }
-    let long = if st.sideways { inside.0 } else { inside.1 }
-    if long <= 0.0f32 || (room - UMG_SCROLL_UNDER * scale) / long >= 0.9999f32 { return (rect, .None) }
-    let bar = umg_scroll_bar_width(st) * scale
+pub fn umg_scroll_parts(st: UmgScrollStyle, rect: UmgRect, needed: bool) -> (UmgRect, Option<UmgRect>) {
+    if !needed { return (rect, .None) }
+    let bar = umg_scroll_bar_width(st)
     if st.sideways {
         return (UmgRect.new(rect.x, rect.y, rect.w, std.f32.max(0.0f32, rect.h - bar)), .Some(UmgRect.new(rect.x, rect.y + rect.h - bar, rect.w, bar)))
     }

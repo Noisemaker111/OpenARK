@@ -136,6 +136,8 @@ def what_is_there(ark, s, grid):
 
 
 HANDLERS = {"OnMouseDown": lambda s: (s.window, 0, 0), "OnMouseUp": lambda s: (0,), "OnMouseDoubleClick": lambda s: (s.window, 0, 0)}
+# How long lies between two steps with keys, in seconds.
+TICK = 0.1
 LEFT, HOME, END, DELETE, ENTER = 0x25, 0x24, 0x23, 0x2E, 0x0D
 
 
@@ -148,13 +150,15 @@ def typing(s):
     """A box is clicked, written in, gone about in and left with Enter; over anything else the wheel turns both ways, and it is
     clicked twice at once. At most three boxes and four other things of a screen."""
     plan, boxes, others = [], 0, 0
-    for k, (_, _, path) in enumerate(s.chosen):
+    # A list first, then a screen within the screen, which may have one.
+    lists = lambda path: min([0 if "UScrollBox" in changes.parents(q.ARK, s.kinds[n][1]) else 1 if s.kinds[n][1] == "UUserWidget" else 2 for n in path], default=2)
+    for k, (_, _, path) in sorted(enumerate(s.chosen), key=lambda c: lists(c[1][2])):
         if any("Editable" in s.kinds[n][1] for n in path):
             boxes += 1
             if boxes > 3:
                 continue
             plan += [("OnMouseMove", k, ()), ("OnMouseDown", k, ()), ("OnMouseUp", k, ())]
-            for key in ("A", "b", LEFT, "c", HOME, DELETE, END, "\b", ENTER):
+            for key in ("A", "b", LEFT, "A", HOME, DELETE, END, "\b", ENTER):
                 plan.append(("OnKeyChar", k, (ord(key), 0)) if isinstance(key, str) else ("OnKeyDown", k, (key, 0, 0)))
         else:
             others += 1
@@ -221,6 +225,10 @@ def session(package, most=8, plan=presses, longest=24):
             what, k, given = s.plan[i]
             ark.mouse = tuple(s.chosen[k][:2])
             ark.call("FSlateApplication::" + what, app + 0x18, *(given or HANDLERS.get(what, lambda s: ())(s)))
+            if plan is typing:
+                # A tenth of a second goes by: a list goes where the wheel sends it, and the caret after what is written.
+                s.now = getattr(s, "now", 0.0) + TICK
+                ark.call("SWidget::TickWidgetsRecursively", s.top, s.geometry, q.PLACED.image.Double(s.now), TICK)
             told.append([what, *s.chosen[k], list(log), *([list(given)] if given else [])])
         return step
 
@@ -230,7 +238,7 @@ def session(package, most=8, plan=presses, longest=24):
         for p in places:
             if p[2] and p[2][-1] not in ends:
                 ends[p[2][-1]] = p
-        s.chosen = list(ends.values())[:most]
+        s.chosen = list(ends.values())[:most] if plan is presses else list(ends.values())
         s.plan = plan(s)[:longest]
     steps = [choose] + [go(i) for i in range(longest)]
     began = time.time()
@@ -307,10 +315,12 @@ def typed_subject(package, r):
 def typed_rows(r, kinds):
     """What the answers say of the steps no mouse alone does, by function: `(inputs, answer)`. The steps between are in
     answers/mouse.tsv."""
-    out, last = {}, r["rest"]
+    out, last, own = {}, r["rest"], ("OnKeyChar", "OnKeyDown", "OnMouseWheel", "OnMouseDoubleClick")
+    # Of the last one every line is asked: what ours changed and ARK did not shows there.
+    end = max((k for k, step in enumerate(r["steps"]) if step[0] in own), default=None)
     for k, (what, _, _, _, said, rows, *_) in enumerate(r["steps"]):
-        if what in ("OnKeyChar", "OnKeyDown", "OnMouseWheel", "OnMouseDoubleClick"):
-            out.setdefault("FSlateApplication::" + what, []).extend((f"{k} {n}", row) for n, row in enumerate(rows) if not n or n >= len(last) or row != last[n] or len(rows) != len(r["rest"]) and row != r["rest"][min(n, len(r["rest"]) - 1)])
+        if what in own:
+            out.setdefault("FSlateApplication::" + what, []).extend((f"{k} {n}", row) for n, row in enumerate(rows) if not n or k == end or n >= len(last) or row != last[n])
         for event in ("OnTextChanged", "OnTextCommitted"):
             for at in dict.fromkeys(at for name, at in said if name == event):
                 out.setdefault(f"U{kinds[str(at)]['kind']}::Handle{event}", []).append((str(k), str(at)))

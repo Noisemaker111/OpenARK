@@ -888,7 +888,7 @@ class Ark:
     # ---- calling -----------------------------------------------------------------------------------------------------
 
     def call(self, target, *args, returns="int", observe=None, fresh_stack=False, rewind=None):
-        """Runs one ARK function. An int argument is a number or address, a float is a C++ float. A handler may call one
+        """Runs one ARK function. An int argument is a number or address, a float is a C++ float, a Double a double. A handler may call one
         too, while the function it answers waits: that one's registers, stack and record of changes stay its own.
         With observe, copy the result out of the successful attempt and undo that attempt exactly like a retry.
         Objects and globals the loader had to initialize before it stay loaded for the next case.
@@ -1054,8 +1054,8 @@ class Ark:
             self.why = None
             rsp = STACK + STACK_SIZE - 0x10000
         for k, a in enumerate(args):
-            if isinstance(a, float):
-                raw = bits(a)
+            if isinstance(a, (float, Double)):
+                raw = bits(a) if isinstance(a, float) else struct.unpack("<Q", struct.pack("<d", a.v))[0]
                 if k < 4:
                     uc.reg_write(XMM[k], raw)
             else:
@@ -1114,7 +1114,7 @@ class GoOn:
 
 
 class Double:
-    """A C++ double, as a handler's return value."""
+    """A C++ double, as a handler's return value or an argument."""
 
     def __init__(self, v):
         self.v = v

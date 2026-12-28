@@ -26,13 +26,47 @@ pub fn UmgSpring.glide(s: UmgSpring, target: f32, seconds: f32) -> UmgSpring {
 
 const UMG_SPRING_STILL: f32 = 0.01f32
 
-/// The place for the next letter glides to the end of what is written.
-/// @derived SEditableText::Tick (ShooterGame.pdb)
-pub fn UmgDocument.carets_glide(mut doc: UmgDocument, seconds: f32, bank: UmgAssetBank) {
+/// What goes on by itself while time passes: a list goes where the wheel sent it, and the caret to the letter it stands at. In a
+/// box of many lines it is there at once.
+/// @derived SWidget::TickWidgetsRecursively, SEditableText::Tick, SScrollBox::Tick (ShooterGame.pdb)
+pub fn UmgDocument.goes_on(mut doc: UmgDocument, painted: SlatePaint, seconds: f32, bank: UmgAssetBank) {
     for i in 0u64..doc.nodes.len() {
+        if doc.nodes[i].scroll is .Some(_) && painted.places[i] is .Some(g) {
+            let (long, room) = doc.scroll_room(i, painted, g)
+            let (seen, bar) = umg_scroll_on(doc.nodes[i].live.scrolled_seen, doc.nodes[i].live.scrolled, long, room, seconds)
+            doc.nodes[i].live.scrolled_seen = seen
+            doc.nodes[i].live.bar = bar
+        }
         if !doc.nodes[i].live.typed_in { continue }
-        let (wide, _) = if doc.nodes[i].text.is_empty() { (0.0f32, 0.0f32) } else { umg_text_size(doc.nodes[i], bank, 1.0f32) }
-        doc.nodes[i].live.caret = doc.nodes[i].live.caret.glide(wide, seconds)
+        let n = doc.nodes[i].clone()
+        let start = n.text[0u64..std.num.min(n.live.typed_at, n.text.len())].clone()
+        let before = start.split("\n")
+        let wide = bank.file_text_width(n.font, before[before.len() - 1u64], 1.0f32)
+        doc.nodes[i].live.caret_line = before.len() - 1u64
+        doc.nodes[i].live.caret = if n.class_name == "MultiLineEditableTextBox" { UmgSpring { at: wide, last_target: wide } } else { n.live.caret.glide(wide, seconds) }
+    }
+}
+
+/// How long a list is, and how much of it is seen at once.
+/// @derived SWidget::FindChildGeometry, SScrollPanel::ComputeDesiredSize (ShooterGame.pdb)
+priv fn UmgDocument.scroll_room(doc: UmgDocument, id: u64, painted: SlatePaint, g: SlateGeo) -> (f32, f32) {
+    let (w, h) = doc.scroll_content(id, painted)
+    let sideways = if doc.nodes[id].scroll is .Some(st) { st.sideways } else { false }
+    if sideways { (w, g.w - UMG_SCROLL_UNDER) } else { (h, g.h - UMG_SCROLL_UNDER) }
+}
+
+/// The wheel moves the innermost list under the mouse that is longer than its box and not at its end already.
+/// @derived FSlateApplication::OnMouseWheel, SScrollBox::OnMouseWheel, SScrollBox::ScrollBy (ShooterGame.pdb)
+pub fn UmgPointer.wheel(mut m: UmgPointer, mut doc: UmgDocument, painted: SlatePaint, turned: f32) {
+    for k in 0u64..m.over.len() {
+        let id = m.over[m.over.len() - 1u64 - k]
+        if doc.nodes[id].scroll.is_none() || !doc.nodes[id].live.bar.is_needed() { continue }
+        let .Some(g) = painted.places[id] else { continue }
+        let (long, room) = doc.scroll_room(id, painted, g)
+        let was = doc.nodes[id].live.scrolled
+        let now = std.f32.clamp(was - turned * UMG_SCROLL_WHEEL, 0.0f32, std.f32.max(long - room, 0.0f32))
+        doc.nodes[id].live.scrolled = now
+        if now != was { return }
     }
 }
 
