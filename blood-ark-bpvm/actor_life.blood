@@ -1,0 +1,57 @@
+/// How an actor of any class comes into the world and leaves it, as its own scripts see it. Nothing here knows a class by
+/// name: whoever puts an actor in the world calls `begin_life`, and the scripts its cooked classes have for that run in ARK's order.
+namespace blood_ark_bpvm
+
+/// The scripts of an actor's start.
+const START_EVENTS: [str; 3] = ["UserConstructionScript", "BPPostInitializeComponents", "ReceiveBeginPlay"]
+
+/// Whether a class has a script for its start.
+/// @derived ShooterGameServer.pdb UObject::FindFunctionChecked over the Blueprint classes
+pub fn ArkNativeHost.class_starts(host: ArkNativeHost, class: str) -> bool {
+    for i in 0..START_EVENTS.len() { if host.memory.resolve_function(.None, .Some(class.clone()), START_EVENTS[i]) is .Some(.Blueprint(_)) { return true } }
+    false
+}
+
+/// Whether a class has a script for its start; one that has is made ready to run it.
+/// @derived ShooterGameServer.pdb ULinkerLoad::Preload
+pub fn ArkNativeHost.ready_start(mut host: ArkNativeHost, class: str) -> bool {
+    if !host.class_starts(class) { return false }
+    host.memory.compile_start(class)
+    true
+}
+
+/// Puts an actor in the world, once: it is constructed, set up, and begins play. One its class keeps off servers is gone before it
+/// begins. Whether it is still there.
+/// @derived ShooterGameServer.pdb AActor::ExecuteConstruction, AActor::PostActorConstruction, AActor::PostInitializeComponents bBPPostInitializeComponents, AActor::BeginPlay bPreventOnDedicatedServer, InitialLifeSpan, ReceiveBeginPlay
+pub fn ArkNativeHost.begin_life(mut host: ArkNativeHost, who: ObjectId) -> bool {
+    if !host.is_valid_object(who) { return false }
+    if !host.begun.insert(who.id) { return true }
+    let _ = host.raise(who, "UserConstructionScript", [])
+    let _ = host.raise_if(who, "bBPPostInitializeComponents", "BPPostInitializeComponents", [])
+    if !host.is_valid_object(who) { return false }
+    if host.held_flag(who, "bPreventOnDedicatedServer") { host.leave_world(who); return false }
+    let lasts = host.held_num(who, "InitialLifeSpan")
+    if lasts > 0.0f32 { let _ = host.set_named_timer(who, "__lifespan_destroy", lasts, false) }
+    let _ = host.raise(who, "ReceiveBeginPlay", [])
+    host.is_valid_object(who)
+}
+
+/// Whether something of an actor's scripts is still to come: a timer it set, or a wait it is in.
+/// @derived ShooterGameServer.pdb FTimerManager::ActiveTimerHeap, FLatentActionManager::ObjectToActionListMap
+pub fn ArkNativeHost.has_more_to_do(host: ArkNativeHost, who: ObjectId) -> bool {
+    for i in 0..host.latent_manager.pending.len() { if host.latent_manager.pending[i].callback_target == who { return true } }
+    let keys = host.active_timers.keys_view()
+    for i in 0..keys.len() { if host.active_timers.get_view(keys[i]) is .Some(t) { if t.owner == who { return true } } }
+    false
+}
+
+/// Takes an actor out of the world; one that began hears of it.
+/// @derived ShooterGameServer.pdb UWorld::DestroyActor, AActor::Destroyed ReceiveDestroyed, AActor::EndPlay ReceiveEndPlay EEndPlayReason::Destroyed
+pub fn ArkNativeHost.leave_world(mut host: ArkNativeHost, who: ObjectId) {
+    // Its own last script may ask for this again.
+    if host.begun.remove(who.id) {
+        let _ = host.raise(who, "ReceiveDestroyed", [])
+        let _ = host.raise(who, "ReceiveEndPlay", [.Byte(0u8)])
+    }
+    host.destroy_actor(who)
+}

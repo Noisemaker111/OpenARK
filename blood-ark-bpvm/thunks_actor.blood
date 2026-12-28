@@ -313,7 +313,7 @@ pub fn call_actor_thunk(
             let victim: Option<ObjectId> = if lower_name == "k2_destroycomponent" {
                 match arg_at(args, 0).as_object() { .Some(o) => .Some(o), .None => target }
             } else { target }
-            if victim is .Some(id) { host.destroy_actor(id) }
+            if victim is .Some(id) { host.leave_world(id) }
             .None
         }
         "hasauthority" => .Some(.Bool(host.is_server))

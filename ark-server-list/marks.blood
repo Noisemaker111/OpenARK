@@ -30,6 +30,38 @@ fn Kept.is_started(k: Kept, ours: OurCode, e: KeptEntry) -> bool {
     false
 }
 
+/// By name: whether our script machine has that native function.
+fn Kept.has_natives(k: Kept) -> Vec<bool> {
+    let out = Vec.with_capacity<bool>(k.names.len())
+    for i in 0..k.names.len() { out.push(blood_ark_bpvm.is_supported_thunk(.None, k.names[i])) }
+    out
+}
+
+/// Marks as started, among one class's scripts from entry `first` on, every one that a started one calls.
+fn Kept.follow_calls(k: Kept, first: u64, mut started: Vec<bool>) {
+    let reached: Set<str> = Set.new()
+    for s in 0..started.len() { if started[s] { let ids = k.entries[first + s].names; for n in 0..ids.len() { let _ = reached.insert(k.names[ids[n]].clone()) } } }
+    let grew = true
+    while grew {
+        grew = false
+        for s in 0..started.len() {
+            if started[s] || !reached.contains(k.entries[first + s].name()) { continue }
+            started[s] = true
+            grew = true
+            let ids = k.entries[first + s].names
+            for n in 0..ids.len() { let _ = reached.insert(k.names[ids[n]].clone()) }
+        }
+    }
+}
+
+/// Whether script `s` has everything it calls.
+fn Kept.lacks_nothing(k: Kept, s: u64, runs: Vec<bool>, own: Set<str>) -> bool {
+    for n in 0..k.entries[s].names.len() {
+        let id = k.entries[s].names[n]
+        if !runs[id] && !own.contains(k.names[id]) { break false }
+    } else { true }
+}
+
 /// The state of every entry of the cooked half, in its order.
 ///  - A creature, item and so on is present when our code reads every value it sets that the server's code reads; one
 ///    left unread and something about it is missing. It is exact when every answer about it is ARK's too.
@@ -37,12 +69,11 @@ fn Kept.is_started(k: Kept, ours: OurCode, e: KeptEntry) -> bool {
 ///    function it calls.
 pub fn Kept.marks(k: Kept, ours: OurCode, exact: Set<str>, subjects: Subjects) -> Vec<State> {
     let read = Vec.with_capacity<bool>(k.names.len())
-    let runs = Vec.with_capacity<bool>(k.names.len())
+    let runs = k.has_natives()
     for i in 0..k.names.len() {
         let n = k.names[i]
         let at = n.find("::") catch { NotFound => n.len() }
         read.push(at < n.len() && ours.reads(n[at + 2u64..n.len()].clone()) is .Some(_))
-        runs.push(blood_ark_bpvm.is_supported_thunk(.None, n))
     }
     let own: Set<str> = Set.new()
     for i in 0..k.entries.len() { if k.entries[i].kind == "script" { let _ = own.insert(k.entries[i].name()) } }
@@ -63,27 +94,10 @@ pub fn Kept.marks(k: Kept, ours: OurCode, exact: Set<str>, subjects: Subjects) -
         let end = i
         while end < k.entries.len() && k.entries[end].kind == "script" && k.entries[end].package() == e.package() { end += 1u64 }
         let started = Vec.new<bool>()
-        let reached: Set<str> = Set.new()
+        for s in i..end { started.push(k.is_started(ours, k.entries[s])) }
+        k.follow_calls(i, mut started)
         for s in i..end {
-            let on = k.is_started(ours, k.entries[s])
-            started.push(on)
-            if on { for n in 0..k.entries[s].names.len() { let _ = reached.insert(k.names[k.entries[s].names[n]].clone()) } }
-        }
-        let grew = true
-        while grew {
-            grew = false
-            for s in i..end {
-                if started[s - i] || !reached.contains(k.entries[s].name()) { continue }
-                started[s - i] = true
-                grew = true
-                for n in 0..k.entries[s].names.len() { let _ = reached.insert(k.names[k.entries[s].names[n]].clone()) }
-            }
-        }
-        for s in i..end {
-            let whole = started[s - i] && for n in 0..k.entries[s].names.len() {
-                let id = k.entries[s].names[n]
-                if !runs[id] && !own.contains(k.names[id]) { break false }
-            } else { true }
+            let whole = started[s - i] && k.lacks_nothing(s, runs, own)
             let key = "${k.entries[s].native}::${k.entries[s].name()}"
             out.push(if !whole { .Missing } else if exact.contains(key) { .Exact } else { .Present })
         }
