@@ -813,7 +813,7 @@ pub fn UCharacterMovementComponent.phys_custom(this: UCharacterMovementComponent
     let v3 = if program.g_allow_actor_script_execution_in_editor { !program.g_is_garbage_collecting } else { v2 }
     if this.character_owner != 0u64 {
         heard.call(">ACharacter::K2_UpdateCustomMovement(${heard.thing(this.character_owner)},${heard.f32(arg0)})")
-        heard.call(">UClass::FindFunctionByName(${heard.thing(ark_place(5, 46))},${heard.name(0x80000077u64)},${"~"})")
+        heard.call(">UClass::FindFunctionByName(${heard.thing(ark_place(5, 46))},${heard.name(0x80000078u64)},${"~"})")
         heard.call(">TSet<TPair<FName%2cUFunction *%3e%2cTDefaultMapKeyFuncs<FName%2cUFunction *%2c0%3e%2cFDefaultSetAllocator%3e::FindId(@map ACharacter;,@stack65560;,nK2_UpdateCustomMovement;)")
         heard.call(">folded-low32(nK2_UpdateCustomMovement;)")
         heard.call(">TSizedInlineAllocator<1%2c32%2cTSizedDefaultAllocator<32%3e %3e::ForElementType<FSetElementId%3e::GetInlineElements(@map ACharacter+56;)")

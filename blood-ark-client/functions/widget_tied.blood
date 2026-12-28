@@ -291,6 +291,23 @@ priv fn widget_tied_1(function: str, mut f: Frame) -> bool {
             f.put(["this.OutScreenshotData"], f.heard.thing(this.out_screenshot_data))
             f.give("-")
         }
+        "FSlateRHIRenderingPolicy::GetMaterialPixelShader" => {
+            let this = FSlateRHIRenderingPolicy {  }
+            let arg0 = f.thing(["arg0"])
+            let arg1 = f.number(["arg1"]).to_u8()
+            let arg2 = f.number(["arg2"]).to_u8()
+            let row1: Vec<TSetElement_TPair_FShaderType_TRefCountPtr_FShader> = []
+            for i in 0..f.count("arg0*.RenderingThreadShaderMap.Shaders.Pairs.Elements.Data") {
+                row1.push(TSetElement_TPair_FShaderType_TRefCountPtr_FShader { value_key: f.thing(["arg0*.RenderingThreadShaderMap.Shaders.Pairs.Elements.Data.$i.Value.Key"]), value_value_reference: f.thing(["arg0*.RenderingThreadShaderMap.Shaders.Pairs.Elements.Data.$i.Value.Value.Reference"]), hash_next_id_index: f.number(["arg0*.RenderingThreadShaderMap.Shaders.Pairs.Elements.Data.$i.HashNextId.Index"]).to_i32() })
+            }
+            let row2: Vec<FSetElementId> = []
+            for i in 0..f.count("arg0*.RenderingThreadShaderMap.Shaders.Pairs.Hash.SecondaryData.Data") {
+                row2.push(FSetElementId { index: f.number(["arg0*.RenderingThreadShaderMap.Shaders.Pairs.Hash.SecondaryData.Data.$i.Index"]).to_i32() })
+            }
+            let arg0_at_rendering_thread_shader_map = FMaterialShaderMap { shaders_pairs_elements_data: row1, shaders_pairs_elements_data_data: f.thing(["arg0*.RenderingThreadShaderMap.Shaders.Pairs.Elements.Data#data"]), shaders_pairs_hash_inline_data_0: f.number(["arg0*.RenderingThreadShaderMap.Shaders.Pairs.Hash.InlineData.0"]).to_i32(), shaders_pairs_hash_secondary_data_data_: row2, shaders_pairs_hash_secondary_data_data: f.thing(["arg0*.RenderingThreadShaderMap.Shaders.Pairs.Hash.SecondaryData.Data"]), shaders_pairs_hash_size: f.number(["arg0*.RenderingThreadShaderMap.Shaders.Pairs.HashSize"]).to_i32() }
+            let given = FSlateRHIRenderingPolicy.get_material_pixel_shader(this, arg0, arg1, arg2, arg0_at_rendering_thread_shader_map, mut f.heard)
+            f.give(f.heard.thing(given))
+        }
         "FSlateRect::GetTopLeft" => {
             let this = FSlateRect { left: f.f32(["this.Left"]), top: f.f32(["this.Top"]) }
             let given = FSlateRect.get_top_left(this)
@@ -456,12 +473,6 @@ priv fn widget_tied_1(function: str, mut f: Frame) -> bool {
             let given = FTextLayout.is_empty(this, this_line_models_each_text_object_at)
             f.give(if given { "T" } else { "F" })
         }
-        "FTextStoreACP::AddRef" => {
-            let this = FTextStoreACP { reference_count: f.number(["this.ReferenceCount"]).to_u32() }
-            let given = FTextStoreACP.add_ref(mut this)
-            f.put(["this.ReferenceCount"], "${this.reference_count}")
-            f.give("${given}")
-        }
         _ => return false
     }
     true
@@ -469,6 +480,12 @@ priv fn widget_tied_1(function: str, mut f: Frame) -> bool {
 
 priv fn widget_tied_2(function: str, mut f: Frame) -> bool {
     match function {
+        "FTextStoreACP::AddRef" => {
+            let this = FTextStoreACP { reference_count: f.number(["this.ReferenceCount"]).to_u32() }
+            let given = FTextStoreACP.add_ref(mut this)
+            f.put(["this.ReferenceCount"], "${this.reference_count}")
+            f.give("${given}")
+        }
         "FTextStoreACP::FindNextAttrTransition" => {
             let this = FTextStoreACP {  }
             let arg0 = f.number(["arg0"]).to_i32()
@@ -895,12 +912,6 @@ priv fn widget_tied_2(function: str, mut f: Frame) -> bool {
             f.put(["this.bDesignTime"], if this.b_design_time { "T" } else { "F" })
             f.give("-")
         }
-        "UWidget::UseCustomToolTip" => {
-            let this = UWidget { b_use_custom_tooltip: f.bool(["this.bUseCustomTooltip"]) }
-            let arg0 = f.bool(["arg0"])
-            let given = UWidget.use_custom_tool_tip(this, arg0)
-            f.give(if given { "T" } else { "F" })
-        }
         _ => return false
     }
     true
@@ -908,6 +919,12 @@ priv fn widget_tied_2(function: str, mut f: Frame) -> bool {
 
 priv fn widget_tied_3(function: str, mut f: Frame) -> bool {
     match function {
+        "UWidget::UseCustomToolTip" => {
+            let this = UWidget { b_use_custom_tooltip: f.bool(["this.bUseCustomTooltip"]) }
+            let arg0 = f.bool(["arg0"])
+            let given = UWidget.use_custom_tool_tip(this, arg0)
+            f.give(if given { "T" } else { "F" })
+        }
         "UWidgetSwitcher::GetSlotClass" => {
             let this = UWidgetSwitcher {  }
             let given = UWidgetSwitcher.get_slot_class(this)

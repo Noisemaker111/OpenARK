@@ -1164,6 +1164,68 @@ priv fn answering_tied_2(function: str, mut f: Frame) -> bool {
             let given = APrimalStructureTurret.bp_turret_prevents_targeting(this, arg0, program, this_outer, this_outer_owning_world, this_outer_owning_world_persistent_level, mut f.heard)
             f.give(if given { "T" } else { "F" })
         }
+        "APrimalStructureTurret::CanFire" => {
+            let row1: Vec<TSubclassOf_APrimalDinoCharacter> = []
+            for i in 0..f.count("this.PreventSaddleDinoClasses") {
+                row1.push(TSubclassOf_APrimalDinoCharacter { class: f.thing(["this.PreventSaddleDinoClasses.$i.Class"]) })
+            }
+            let row2: Vec<TSubclassOf_APrimalDinoCharacter> = []
+            for i in 0..f.count("this.AllowSaddleDinoClasses") {
+                row2.push(TSubclassOf_APrimalDinoCharacter { class: f.thing(["this.AllowSaddleDinoClasses.$i.Class"]) })
+            }
+            let this = APrimalStructureTurret { object_flags: f.number(["this.ObjectFlags"]).to_u32(), custom_tag: f.name(["this.CustomTag"]), targeting_team: f.number(["this.TargetingTeam"]).to_i32(), saddle_dino_object_index: f.number(["this.SaddleDino.ObjectIndex"]).to_i32(), saddle_dino_object_serial_number: f.number(["this.SaddleDino.ObjectSerialNumber"]).to_i32(), prevent_saddle_dino_classes: row1, prevent_saddle_dino_classes_count: f.number(["this.PreventSaddleDinoClasses#num"]).to_i32(), allow_saddle_dino_classes: row2, allow_saddle_dino_classes_count: f.number(["this.AllowSaddleDinoClasses#num"]).to_i32(), b_powered_using_battery: f.bool(["this.bPoweredUsingBattery"]), last_activated_time: f.f64(["this.LastActivatedTime"]), battery_interval_from_activation_before_firing: f.f32(["this.BatteryIntervalFromActivationBeforeFiring"]) }
+            let every_a_game_state: Map<u64, AShooterGameState> = Map.new()
+            for who in f.holders() {
+                every_a_game_state.insert(f.holder(who), AShooterGameState { b_overide_structure_platform_prevention: f.bool(["$who.bOverideStructurePlatformPrevention"]) })
+            }
+            let every_a_primal_dino_character: Map<u64, APrimalDinoCharacter> = Map.new()
+            for who in f.holders() {
+                let row3: Vec<u64> = []
+                for i in 0..f.count("$who.SaddledStructures") {
+                    row3.push(f.thing(["$who.SaddledStructures.$i"]))
+                }
+                every_a_primal_dino_character.insert(f.holder(who), APrimalDinoCharacter { object_flags: f.number(["$who.ObjectFlags"]).to_u32(), class: f.thing(["$who.Class"]), outer: f.thing(["$who.Outer"]), saddled_structures: row3, saddled_structures_count: f.number(["$who.SaddledStructures#num"]).to_i32() })
+            }
+            let every_a_primal_structure: Map<u64, APrimalStructure> = Map.new()
+            for who in f.holders() {
+                every_a_primal_structure.insert(f.holder(who), APrimalStructure { custom_tag: f.name(["$who.CustomTag"]) })
+            }
+            let every_fu_object_item: Map<u64, FUObjectItem> = Map.new()
+            for who in f.holders() {
+                every_fu_object_item.insert(f.holder(who), FUObjectItem { object: f.thing(["$who.Object"]), serial_number: f.number(["$who.SerialNumber"]).to_i32() })
+            }
+            let every_u_class: Map<u64, UClass> = Map.new()
+            for who in f.holders() {
+                every_u_class.insert(f.holder(who), UClass { super_struct: f.thing(["$who.SuperStruct"]) })
+            }
+            let every_u_level: Map<u64, ULevel> = Map.new()
+            for who in f.holders() {
+                every_u_level.insert(f.holder(who), ULevel { owning_world: f.thing(["$who.OwningWorld"]) })
+            }
+            let every_u_world: Map<u64, UWorld> = Map.new()
+            for who in f.holders() {
+                every_u_world.insert(f.holder(who), UWorld { game_state: f.thing(["$who.GameState"]) })
+            }
+            let program = ArkProgram {}
+            let this_outer = ULevel { object_flags: f.number(["this.Outer.ObjectFlags"]).to_u32(), owning_world: f.thing(["this.Outer.OwningWorld"]) }
+            let this_outer_owning_world = UWorld { game_state: f.thing(["this.Outer.OwningWorld.GameState"]), authority_game_mode: f.thing(["this.Outer.OwningWorld.AuthorityGameMode"]), time_seconds: f.f64(["this.Outer.OwningWorld.TimeSeconds"]) }
+            let this_outer_owning_world_authority_game_mode = AShooterGameMode { class: f.thing(["this.Outer.OwningWorld.AuthorityGameMode.Class"]), max_gate_frame_on_saddles: f.number(["this.Outer.OwningWorld.AuthorityGameMode.MaxGateFrameOnSaddles"]).to_i32() }
+            let row4: Vec<i32> = []
+            for i in 0..f.count("this.Outer.OwningWorld.GameState.PreventOfflinePvPLiveTeams") {
+                row4.push(f.number(["this.Outer.OwningWorld.GameState.PreventOfflinePvPLiveTeams.$i"]).to_i32())
+            }
+            let row5: Vec<TSetElement_TPair_int_double> = []
+            for i in 0..f.count("this.Outer.OwningWorld.GameState.PreventOfflinePvPLiveTimes.Pairs.Elements.Data") {
+                row5.push(TSetElement_TPair_int_double { value_key: f.number(["this.Outer.OwningWorld.GameState.PreventOfflinePvPLiveTimes.Pairs.Elements.Data.$i.Value.Key"]).to_i32(), hash_next_id_index: f.number(["this.Outer.OwningWorld.GameState.PreventOfflinePvPLiveTimes.Pairs.Elements.Data.$i.HashNextId.Index"]).to_i32() })
+            }
+            let row6: Vec<FSetElementId> = []
+            for i in 0..f.count("this.Outer.OwningWorld.GameState.PreventOfflinePvPLiveTimes.Pairs.Hash.SecondaryData.Data") {
+                row6.push(FSetElementId { index: f.number(["this.Outer.OwningWorld.GameState.PreventOfflinePvPLiveTimes.Pairs.Hash.SecondaryData.Data.$i.Index"]).to_i32() })
+            }
+            let this_outer_owning_world_game_state = AShooterGameState { role: f.number(["this.Outer.OwningWorld.GameState.Role"]).to_u8(), b_prevent_offline_pv_p: f.bool(["this.Outer.OwningWorld.GameState.bPreventOfflinePvP"]), prevent_offline_pv_p_live_teams: row4, prevent_offline_pv_p_live_teams_data: f.thing(["this.Outer.OwningWorld.GameState.PreventOfflinePvPLiveTeams#data"]), prevent_offline_pv_p_live_teams_count: f.number(["this.Outer.OwningWorld.GameState.PreventOfflinePvPLiveTeams#num"]).to_i32(), prevent_offline_pv_p_live_times_pairs_elements_data: row5, prevent_offline_pv_p_live_times_pairs_elements_data_data: f.thing(["this.Outer.OwningWorld.GameState.PreventOfflinePvPLiveTimes.Pairs.Elements.Data#data"]), prevent_offline_pv_p_live_times_pairs_hash_inline_data_0: f.number(["this.Outer.OwningWorld.GameState.PreventOfflinePvPLiveTimes.Pairs.Hash.InlineData.0"]).to_i32(), prevent_offline_pv_p_live_times_pairs_hash_secondary_data_data_: row6, prevent_offline_pv_p_live_times_pairs_hash_secondary_data_data: f.thing(["this.Outer.OwningWorld.GameState.PreventOfflinePvPLiveTimes.Pairs.Hash.SecondaryData.Data"]), prevent_offline_pv_p_live_times_pairs_hash_size: f.number(["this.Outer.OwningWorld.GameState.PreventOfflinePvPLiveTimes.Pairs.HashSize"]).to_i32() }
+            let given = APrimalStructureTurret.can_fire(this, every_a_game_state, every_a_primal_dino_character, every_a_primal_structure, every_fu_object_item, every_u_class, every_u_level, every_u_world, program, this_outer, this_outer_owning_world, this_outer_owning_world_authority_game_mode, this_outer_owning_world_game_state, mut f.heard)
+            f.give(if given { "T" } else { "F" })
+        }
         "APrimalStructureTurret::FinishWarning" => {
             let this = APrimalStructureTurret { b_warned: f.bool(["this.bWarned"]) }
             APrimalStructureTurret.finish_warning(mut this)
@@ -1175,6 +1237,13 @@ priv fn answering_tied_2(function: str, mut f: Frame) -> bool {
             let given = APrimalStructureTurret.get_skeletal_mesh_component(this)
             f.give(f.heard.thing(given))
         }
+        _ => return false
+    }
+    true
+}
+
+priv fn answering_tied_3(function: str, mut f: Frame) -> bool {
+    match function {
         "APrimalStructureTurret::ShouldDealDamage" => {
             let this = APrimalStructureTurret { object_flags: f.number(["this.ObjectFlags"]).to_u32() }
             let arg0 = f.thing(["arg0"])
@@ -1185,13 +1254,6 @@ priv fn answering_tied_2(function: str, mut f: Frame) -> bool {
             let given = APrimalStructureTurret.should_deal_damage(this, arg0, arg0_at, this_outer, this_outer_owning_world, this_outer_owning_world_net_driver, mut f.heard)
             f.give(if given { "T" } else { "F" })
         }
-        _ => return false
-    }
-    true
-}
-
-priv fn answering_tied_3(function: str, mut f: Frame) -> bool {
-    match function {
         "APrimalStructureUnderwaterBase::ChangedCompartmentFloodState" => {
             let this = APrimalStructureUnderwaterBase { object_flags: f.number(["this.ObjectFlags"]).to_u32() }
             let program = ArkProgram {}
@@ -1428,6 +1490,48 @@ priv fn answering_tied_3(function: str, mut f: Frame) -> bool {
             let this_outer_owning_world = UWorld { time_seconds: f.f64(["this.Outer.OwningWorld.TimeSeconds"]) }
             AShooterPlayerController.client_notify_torpidity_increase_implementation(this, mut this_my_hud, this_outer_owning_world, mut f.heard)
             f.put(["this.MyHUD.LastTorpidityIncreaseTime"], f.heard.f64(this_my_hud.last_torpidity_increase_time))
+            f.give("-")
+        }
+        "AShooterPlayerController::ClientReceiveDinoCharStats_Implementation" => {
+            let this = AShooterPlayerController {  }
+            let arg0 = f.thing(["arg0"])
+            let row1: Vec<f32> = []
+            for i in 0..f.count("arg1") {
+                row1.push(f.f32(["arg1.$i"]))
+            }
+            let arg1 = TArray_float_TSizedDefaultAllocator_32 { items: row1, count: f.number(["arg1#num"]).to_i32() }
+            let row2: Vec<f32> = []
+            for i in 0..f.count("arg2") {
+                row2.push(f.f32(["arg2.$i"]))
+            }
+            let arg2 = TArray_float_TSizedDefaultAllocator_32 { items_: row2, count: f.number(["arg2#num"]).to_i32() }
+            let arg0_at = APrimalDinoCharacter { my_character_status_component: f.thing(["arg0*.MyCharacterStatusComponent"]) }
+            let arg0_at_my_character_status_component = UPrimalCharacterStatusComponent { max_status_values_0: f.f32(["arg0*.MyCharacterStatusComponent.MaxStatusValues.0"]), max_status_values_1: f.f32(["arg0*.MyCharacterStatusComponent.MaxStatusValues.1"]), max_status_values_2: f.f32(["arg0*.MyCharacterStatusComponent.MaxStatusValues.2"]), max_status_values_3: f.f32(["arg0*.MyCharacterStatusComponent.MaxStatusValues.3"]), max_status_values_4: f.f32(["arg0*.MyCharacterStatusComponent.MaxStatusValues.4"]), max_status_values_5: f.f32(["arg0*.MyCharacterStatusComponent.MaxStatusValues.5"]), max_status_values_6: f.f32(["arg0*.MyCharacterStatusComponent.MaxStatusValues.6"]), max_status_values_7: f.f32(["arg0*.MyCharacterStatusComponent.MaxStatusValues.7"]), max_status_values_8: f.f32(["arg0*.MyCharacterStatusComponent.MaxStatusValues.8"]), max_status_values_9: f.f32(["arg0*.MyCharacterStatusComponent.MaxStatusValues.9"]), max_status_values_10: f.f32(["arg0*.MyCharacterStatusComponent.MaxStatusValues.10"]), max_status_values_11: f.f32(["arg0*.MyCharacterStatusComponent.MaxStatusValues.11"]), current_status_values_0: f.f32(["arg0*.MyCharacterStatusComponent.CurrentStatusValues.0"]), current_status_values_1: f.f32(["arg0*.MyCharacterStatusComponent.CurrentStatusValues.1"]), current_status_values_2: f.f32(["arg0*.MyCharacterStatusComponent.CurrentStatusValues.2"]), current_status_values_3: f.f32(["arg0*.MyCharacterStatusComponent.CurrentStatusValues.3"]), current_status_values_4: f.f32(["arg0*.MyCharacterStatusComponent.CurrentStatusValues.4"]), current_status_values_5: f.f32(["arg0*.MyCharacterStatusComponent.CurrentStatusValues.5"]), current_status_values_6: f.f32(["arg0*.MyCharacterStatusComponent.CurrentStatusValues.6"]), current_status_values_7: f.f32(["arg0*.MyCharacterStatusComponent.CurrentStatusValues.7"]), current_status_values_8: f.f32(["arg0*.MyCharacterStatusComponent.CurrentStatusValues.8"]), current_status_values_9: f.f32(["arg0*.MyCharacterStatusComponent.CurrentStatusValues.9"]), current_status_values_10: f.f32(["arg0*.MyCharacterStatusComponent.CurrentStatusValues.10"]), current_status_values_11: f.f32(["arg0*.MyCharacterStatusComponent.CurrentStatusValues.11"]) }
+            AShooterPlayerController.client_receive_dino_char_stats_implementation(this, arg0, arg1, arg2, arg0_at, mut arg0_at_my_character_status_component, mut f.heard)
+            f.put(["arg0*.MyCharacterStatusComponent.MaxStatusValues.0"], f.heard.f32(arg0_at_my_character_status_component.max_status_values_0))
+            f.put(["arg0*.MyCharacterStatusComponent.MaxStatusValues.1"], f.heard.f32(arg0_at_my_character_status_component.max_status_values_1))
+            f.put(["arg0*.MyCharacterStatusComponent.MaxStatusValues.2"], f.heard.f32(arg0_at_my_character_status_component.max_status_values_2))
+            f.put(["arg0*.MyCharacterStatusComponent.MaxStatusValues.3"], f.heard.f32(arg0_at_my_character_status_component.max_status_values_3))
+            f.put(["arg0*.MyCharacterStatusComponent.MaxStatusValues.4"], f.heard.f32(arg0_at_my_character_status_component.max_status_values_4))
+            f.put(["arg0*.MyCharacterStatusComponent.MaxStatusValues.5"], f.heard.f32(arg0_at_my_character_status_component.max_status_values_5))
+            f.put(["arg0*.MyCharacterStatusComponent.MaxStatusValues.6"], f.heard.f32(arg0_at_my_character_status_component.max_status_values_6))
+            f.put(["arg0*.MyCharacterStatusComponent.MaxStatusValues.7"], f.heard.f32(arg0_at_my_character_status_component.max_status_values_7))
+            f.put(["arg0*.MyCharacterStatusComponent.MaxStatusValues.8"], f.heard.f32(arg0_at_my_character_status_component.max_status_values_8))
+            f.put(["arg0*.MyCharacterStatusComponent.MaxStatusValues.9"], f.heard.f32(arg0_at_my_character_status_component.max_status_values_9))
+            f.put(["arg0*.MyCharacterStatusComponent.MaxStatusValues.10"], f.heard.f32(arg0_at_my_character_status_component.max_status_values_10))
+            f.put(["arg0*.MyCharacterStatusComponent.MaxStatusValues.11"], f.heard.f32(arg0_at_my_character_status_component.max_status_values_11))
+            f.put(["arg0*.MyCharacterStatusComponent.CurrentStatusValues.0"], f.heard.f32(arg0_at_my_character_status_component.current_status_values_0))
+            f.put(["arg0*.MyCharacterStatusComponent.CurrentStatusValues.1"], f.heard.f32(arg0_at_my_character_status_component.current_status_values_1))
+            f.put(["arg0*.MyCharacterStatusComponent.CurrentStatusValues.2"], f.heard.f32(arg0_at_my_character_status_component.current_status_values_2))
+            f.put(["arg0*.MyCharacterStatusComponent.CurrentStatusValues.3"], f.heard.f32(arg0_at_my_character_status_component.current_status_values_3))
+            f.put(["arg0*.MyCharacterStatusComponent.CurrentStatusValues.4"], f.heard.f32(arg0_at_my_character_status_component.current_status_values_4))
+            f.put(["arg0*.MyCharacterStatusComponent.CurrentStatusValues.5"], f.heard.f32(arg0_at_my_character_status_component.current_status_values_5))
+            f.put(["arg0*.MyCharacterStatusComponent.CurrentStatusValues.6"], f.heard.f32(arg0_at_my_character_status_component.current_status_values_6))
+            f.put(["arg0*.MyCharacterStatusComponent.CurrentStatusValues.7"], f.heard.f32(arg0_at_my_character_status_component.current_status_values_7))
+            f.put(["arg0*.MyCharacterStatusComponent.CurrentStatusValues.8"], f.heard.f32(arg0_at_my_character_status_component.current_status_values_8))
+            f.put(["arg0*.MyCharacterStatusComponent.CurrentStatusValues.9"], f.heard.f32(arg0_at_my_character_status_component.current_status_values_9))
+            f.put(["arg0*.MyCharacterStatusComponent.CurrentStatusValues.10"], f.heard.f32(arg0_at_my_character_status_component.current_status_values_10))
+            f.put(["arg0*.MyCharacterStatusComponent.CurrentStatusValues.11"], f.heard.f32(arg0_at_my_character_status_component.current_status_values_11))
             f.give("-")
         }
         "AShooterPlayerController::ClientSendFolderData_Implementation" => {
@@ -1798,6 +1902,13 @@ priv fn answering_tied_3(function: str, mut f: Frame) -> bool {
             }
             f.give("-")
         }
+        _ => return false
+    }
+    true
+}
+
+priv fn answering_tied_4(function: str, mut f: Frame) -> bool {
+    match function {
         "FSlideData::ForceComplete" => {
             let this = FSlideData { cur_time: f.f32(["this.CurTime"]), duration: f.f32(["this.Duration"]) }
             FSlideData.force_complete(mut this)
@@ -1809,13 +1920,6 @@ priv fn answering_tied_3(function: str, mut f: Frame) -> bool {
             let given = FSlideData.get_location(this)
             f.give("(Vector X=${f.heard.f32(given.x)},Y=${f.heard.f32(given.y)},Z=${f.heard.f32(given.z)})")
         }
-        _ => return false
-    }
-    true
-}
-
-priv fn answering_tied_4(function: str, mut f: Frame) -> bool {
-    match function {
         "FSlideData::GetLocationAndTangent" => {
             let this = FSlideData { location_x: f.f32(["this.Location.X"]), location_y: f.f32(["this.Location.Y"]), location_z: f.f32(["this.Location.Z"]), tangent_x: f.f32(["this.Tangent.X"]), tangent_y: f.f32(["this.Tangent.Y"]), tangent_z: f.f32(["this.Tangent.Z"]) }
             let arg0 = FVector { x: f.f32(["arg0.X"]), y: f.f32(["arg0.Y"]), z: f.f32(["arg0.Z"]) }

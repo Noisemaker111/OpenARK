@@ -53,12 +53,12 @@ pub fn AActor.modify_hud_multi_use_loc(this: AActor, arg0: FVector2D, arg1: u64,
             heard.call(">UFunction::Invoke(${"@function AActor::ModifyHudMultiUseLoc;"},${heard.thing(ark_place(1, 0))},${"@stack65880;"},${"@stack41;"})")
             heard.call(">AActor::execModifyHudMultiUseLoc(${heard.thing(ark_place(1, 0))},${"@stack65880;"},${"@stack41;"})")
             heard.call(">FFrame::StepExplicitProperty(@stack65880;,@;,@property AActor::ModifyHudMultiUseLoc.theVec;)")
-            heard.call(">FFrame::StepExplicitProperty(@stack65880;,@stack66080;,@property AActor::ModifyHudMultiUseLoc.PC;)")
-            heard.call(">UObjectPropertyBase::CopyCompleteValueToScriptVM(@property AActor::ModifyHudMultiUseLoc.PC;,@stack66080;,@stack65944;)")
+            heard.call(">FFrame::StepExplicitProperty(@stack65880;,@stack66128;,@property AActor::ModifyHudMultiUseLoc.PC;)")
+            heard.call(">UObjectPropertyBase::CopyCompleteValueToScriptVM(@property AActor::ModifyHudMultiUseLoc.PC;,@stack66128;,@stack65944;)")
             heard.call(">UObjectProperty::GetObjectPropertyValue(@property AActor::ModifyHudMultiUseLoc.PC;,@stack65944;)")
-            heard.call(">FFrame::StepExplicitProperty(@stack65880;,@stack66088;,@property AActor::ModifyHudMultiUseLoc.index;)")
-            heard.call(">folded%5bUProperty::CopyCompleteValueFromScriptVM/UProperty::CopyCompleteValueToScriptVM%5d(@property AActor::ModifyHudMultiUseLoc.index;,@stack66088;,@stack65936;)")
-            heard.call(">MSVCR120%21memcpy(@stack66088;,@stack65936;,4)")
+            heard.call(">FFrame::StepExplicitProperty(@stack65880;,@stack66136;,@property AActor::ModifyHudMultiUseLoc.index;)")
+            heard.call(">folded%5bUProperty::CopyCompleteValueFromScriptVM/UProperty::CopyCompleteValueToScriptVM%5d(@property AActor::ModifyHudMultiUseLoc.index;,@stack66136;,@stack65936;)")
+            heard.call(">MSVCR120%21memcpy(@stack66136;,@stack65936;,4)")
             heard.call(">AActor::ModifyHudMultiUseLoc_Implementation(${heard.thing(ark_place(1, 0))},${"@stack65576;"},${heard.thing(arg1)},${"${arg2}"})")
             heard.call(">FFrame::~FFrame(@stack65880;)")
             heard.call(">KERNEL32%21GetCurrentThreadId()")
@@ -1066,6 +1066,7 @@ pub fn FHUDRichTextOverlayData.set_hud_rich_text_overlay_scale(mut this: FHUDRic
 }
 
 /// @derived ShooterGame.exe TShaderMap<FGlobalShaderType>::GetShader<FSimpleElementAlphaOnlyPS>
+/// Holds where a number that picks one of a row of a known length picks one that is there.
 pub fn TShaderMap_FGlobalShaderType.get_shader_f_simple_element_alpha_only_ps(this: TShaderMap_FGlobalShaderType, mut heard: Heard) -> u64 {
     let x1: u32 = 0
     let way1: u8 = 0
@@ -1092,6 +1093,7 @@ pub fn TShaderMap_FGlobalShaderType.get_shader_f_simple_element_alpha_only_ps(th
 }
 
 /// @derived ShooterGame.exe TShaderMap<FGlobalShaderType>::GetShader<FSimpleElementColorChannelMaskPS>
+/// Holds where a number that picks one of a row of a known length picks one that is there.
 pub fn TShaderMap_FGlobalShaderType.get_shader_f_simple_element_color_channel_mask_ps(this: TShaderMap_FGlobalShaderType, mut heard: Heard) -> u64 {
     let x1: u32 = 0
     let way1: u8 = 0
@@ -1118,6 +1120,7 @@ pub fn TShaderMap_FGlobalShaderType.get_shader_f_simple_element_color_channel_ma
 }
 
 /// @derived ShooterGame.exe TShaderMap<FGlobalShaderType>::GetShader<FSimpleElementDistanceFieldGammaOldPS>
+/// Holds where a number that picks one of a row of a known length picks one that is there.
 pub fn TShaderMap_FGlobalShaderType.get_shader_f_simple_element_distance_field_gamma_old_ps(this: TShaderMap_FGlobalShaderType, mut heard: Heard) -> u64 {
     let x1: u32 = 0
     let way1: u8 = 0
@@ -1144,6 +1147,7 @@ pub fn TShaderMap_FGlobalShaderType.get_shader_f_simple_element_distance_field_g
 }
 
 /// @derived ShooterGame.exe TShaderMap<FGlobalShaderType>::GetShader<FSimpleElementDistanceFieldGammaPS>
+/// Holds where a number that picks one of a row of a known length picks one that is there.
 pub fn TShaderMap_FGlobalShaderType.get_shader_f_simple_element_distance_field_gamma_ps(this: TShaderMap_FGlobalShaderType, mut heard: Heard) -> u64 {
     let x1: u32 = 0
     let way1: u8 = 0
@@ -1170,6 +1174,7 @@ pub fn TShaderMap_FGlobalShaderType.get_shader_f_simple_element_distance_field_g
 }
 
 /// @derived ShooterGame.exe TShaderMap<FGlobalShaderType>::GetShader<FSimpleElementGammaAlphaOnlyPS>
+/// Holds where a number that picks one of a row of a known length picks one that is there.
 pub fn TShaderMap_FGlobalShaderType.get_shader_f_simple_element_gamma_alpha_only_ps(this: TShaderMap_FGlobalShaderType, mut heard: Heard) -> u64 {
     let x1: u32 = 0
     let way1: u8 = 0
@@ -1196,6 +1201,7 @@ pub fn TShaderMap_FGlobalShaderType.get_shader_f_simple_element_gamma_alpha_only
 }
 
 /// @derived ShooterGame.exe TShaderMap<FGlobalShaderType>::GetShader<FSimpleElementGammaPS<0>_>
+/// Holds where a number that picks one of a row of a known length picks one that is there.
 pub fn TShaderMap_FGlobalShaderType.get_shader_f_simple_element_gamma_ps_0(this: TShaderMap_FGlobalShaderType, mut heard: Heard) -> u64 {
     let x1: u32 = 0
     let way1: u8 = 0
@@ -1222,6 +1228,7 @@ pub fn TShaderMap_FGlobalShaderType.get_shader_f_simple_element_gamma_ps_0(this:
 }
 
 /// @derived ShooterGame.exe TShaderMap<FGlobalShaderType>::GetShader<FSimpleElementGammaPS<1>_>
+/// Holds where a number that picks one of a row of a known length picks one that is there.
 pub fn TShaderMap_FGlobalShaderType.get_shader_f_simple_element_gamma_ps_1(this: TShaderMap_FGlobalShaderType, mut heard: Heard) -> u64 {
     let x1: u32 = 0
     let way1: u8 = 0
@@ -1248,6 +1255,7 @@ pub fn TShaderMap_FGlobalShaderType.get_shader_f_simple_element_gamma_ps_1(this:
 }
 
 /// @derived ShooterGame.exe TShaderMap<FGlobalShaderType>::GetShader<FSimpleElementHitProxyPS>
+/// Holds where a number that picks one of a row of a known length picks one that is there.
 pub fn TShaderMap_FGlobalShaderType.get_shader_f_simple_element_hit_proxy_ps(this: TShaderMap_FGlobalShaderType, mut heard: Heard) -> u64 {
     let x1: u32 = 0
     let way1: u8 = 0
@@ -1274,6 +1282,7 @@ pub fn TShaderMap_FGlobalShaderType.get_shader_f_simple_element_hit_proxy_ps(thi
 }
 
 /// @derived ShooterGame.exe TShaderMap<FGlobalShaderType>::GetShader<FSimpleElementMaskedGammaPS<0>_>
+/// Holds where a number that picks one of a row of a known length picks one that is there.
 pub fn TShaderMap_FGlobalShaderType.get_shader_f_simple_element_masked_gamma_ps_0(this: TShaderMap_FGlobalShaderType, mut heard: Heard) -> u64 {
     let x1: u32 = 0
     let way1: u8 = 0
@@ -1300,6 +1309,7 @@ pub fn TShaderMap_FGlobalShaderType.get_shader_f_simple_element_masked_gamma_ps_
 }
 
 /// @derived ShooterGame.exe TShaderMap<FGlobalShaderType>::GetShader<FSimpleElementMaskedGammaPS<1>_>
+/// Holds where a number that picks one of a row of a known length picks one that is there.
 pub fn TShaderMap_FGlobalShaderType.get_shader_f_simple_element_masked_gamma_ps_1(this: TShaderMap_FGlobalShaderType, mut heard: Heard) -> u64 {
     let x1: u32 = 0
     let way1: u8 = 0
@@ -1326,6 +1336,7 @@ pub fn TShaderMap_FGlobalShaderType.get_shader_f_simple_element_masked_gamma_ps_
 }
 
 /// @derived ShooterGame.exe TShaderMap<FGlobalShaderType>::GetShader<FSimpleElementPS>
+/// Holds where a number that picks one of a row of a known length picks one that is there.
 pub fn TShaderMap_FGlobalShaderType.get_shader_f_simple_element_ps(this: TShaderMap_FGlobalShaderType, mut heard: Heard) -> u64 {
     let x1: u32 = 0
     let way1: u8 = 0
@@ -1352,6 +1363,7 @@ pub fn TShaderMap_FGlobalShaderType.get_shader_f_simple_element_ps(this: TShader
 }
 
 /// @derived ShooterGame.exe TShaderMap<FGlobalShaderType>::GetShader<FSimpleElementVS>
+/// Holds where a number that picks one of a row of a known length picks one that is there.
 pub fn TShaderMap_FGlobalShaderType.get_shader_f_simple_element_vs(this: TShaderMap_FGlobalShaderType, mut heard: Heard) -> u64 {
     let x1: u32 = 0
     let way1: u8 = 0

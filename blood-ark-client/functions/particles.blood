@@ -1436,6 +1436,7 @@ pub fn FParticleEmitterInstance.get_bounding_box(this: FParticleEmitterInstance)
 }
 
 /// @derived ShooterGame.exe FParticleEmitterInstance::GetModuleInstanceData
+/// Holds where a number that picks one of a row of a known length picks one that is there.
 pub fn FParticleEmitterInstance.get_module_instance_data(this: FParticleEmitterInstance, arg0: u64, mut heard: Heard) -> u64 {
     let x1: u32 = 0
     let way1: u8 = 0
@@ -1764,7 +1765,7 @@ pub fn UDistributionFloatParticleParameter.get_param_value(this: UDistributionFl
     heard.call(">Cast<UParticleSystemComponent%3e(${heard.thing(arg0)})")
     if arg0 != 0u64 {
         heard.call(">one of several functions with the same code()")
-        heard.call(">UObjectBaseUtility::IsA(${heard.thing(arg0)},${heard.thing(ark_place(5, 47))})")
+        heard.call(">UObjectBaseUtility::IsA(${heard.thing(arg0)},${heard.thing(ark_place(5, 48))})")
     }
     if !v3 {
         heard.call(">one of several functions with the same code()")
