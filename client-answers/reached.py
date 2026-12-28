@@ -15,6 +15,7 @@ import os
 import re
 import sys
 import time
+from collections import Counter
 from pathlib import Path
 
 HERE = Path(__file__).parent
@@ -198,7 +199,7 @@ def write():
         if changed(said):
             by.setdefault(name, changed(said)[0])
     runs = {}
-    for package, names, _, _ in sorted(lines_of(RAN)):
+    for package, names in sorted({package: names for package, names, *_ in lines_of(RAN)}.items()):
         for n in names or ():
             if n in by and " " not in n and package in GOOD[by[n]]:
                 runs.setdefault(n, []).append(package)
@@ -261,6 +262,10 @@ if __name__ == "__main__":
     PLACES = places(KIND.ark)
     if mode == "ran":
         done = {package for package, *_ in lines_of(RAN)}
+        # What runs in more of them than it can be held to needs no more of them, and is what runs most often.
+        for name, times in Counter(n for _, names, *_ in lines_of(RAN) for n in names or ()).items():
+            if KIND.most and times >= 2 * KIND.most:
+                PLACES = {rva: names for rva, names in PLACES.items() if name not in names}
         jobs = [p for p in KIND.subjects() if p not in done and (not part or re.search(part[0], p))]
         print(len(jobs), "to run", flush=True)
         with FORK.Pool(PROCESSES) as pool, RAN.open("a") as f:
