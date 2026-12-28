@@ -39,7 +39,10 @@ bash tools/native-answers.sh client /var/tmp/native/answers/batch.tsv --limit 15
 
 The client walks distinct function names on the player-facing list, excluding packages, wire records, shaders and the
 separate cloud library. Existing answer sheets win. The server uses its own list with the same command and server in
-place of client. Use --filter for part of a name. Add --program to search beyond the list and to include functions
+place of client. Use --filter for part of a name. Use --listed to recheck the whole player list, including
+functions with earlier answers. Successful questions run twice with different contents in unused registers
+and the stack area around the call. The inputs, effects and path through the function must be identical.
+A difference means the frame was incomplete. It cannot be published. Add --program to search beyond the list and to include functions
 already covered by other sheets. Where several functions share an address, the receiver's type, base classes and embedded fields can
 identify the callee. A remaining ambiguity, an assertion in the game, a missing type or a value the emulator
 cannot read stops that input. The report groups failures by their first cause. The first functions are leaves with the most distinct direct callers.
