@@ -137,13 +137,14 @@ priv fn run_public_discovery_and_probes(
             let det = detect_steam_install_with_override(local_app_data.clone(), custom_ark_dir.clone())
             let mids: Vec<u64> = []
             for m in det.installed_mods { push_unique_id(mut mids, m.id) }
-            let scanned = scan_cooked_studio_assets(det.ark_dir, det.steam_root, mids, 120u64)
+            let scan_ark = det.ark_dir.clone()
+            let scan_steam = det.steam_root.clone()
             let _ = sink.try_send(.SteamReady(move det))
             finish_ticket(inbox, tk, INBOX_TAG_STEAM, 0u64)
-            let _ = sink.try_send(.StudioAssetsReady(move scanned))
+            let _ = sink.try_send(.StudioAssetsReady(scan_studio_library(scan_ark, scan_steam)))
 
             let tk_tools = reserve_ticket(inbox, ep)
-            let st_cli = detect_local_tool_with_env("blood-ark-client.exe", tool_env.client_bin_env.clone(), tool_env.user_home.clone(), tool_env.path_env.clone())
+            let st_cli = detect_blood_ark_client_with_env(tool_env.clone_env())
             let st_srv = detect_local_tool_with_env("blood-ark-server.exe", tool_env.server_bin_env.clone(), tool_env.user_home.clone(), tool_env.path_env.clone())
             let st_studio = detect_local_tool_with_env("openark-blood-studio.exe", tool_env.studio_bin_env.clone(), tool_env.user_home.clone(), tool_env.path_env.clone())
             let _ = sink.try_send(.LocalToolsReady { client_tool: move st_cli, server_tool: move st_srv, studio_tool: move st_studio })

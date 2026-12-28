@@ -170,6 +170,9 @@ jobs:
         run: |
           mkdir -p dist-release
           cp dist-package/OpenARK.exe dist-release/OpenARK.exe
+          # The app downloads these two on first use and checks them against hashes built into it.
+          cp dist-package/blood-ark-client.exe dist-package/wgpu_native.dll dist-package/CLIENT-SHA256SUMS.txt dist-release/
+          (cd dist-release && sha256sum -c CLIENT-SHA256SUMS.txt)
           cp dist-package/OpenARK.exe "dist-release/OpenARK-${NEXT_TAG}.exe"
           cp "bundle/payload-v$PAYLOAD_VERSION.dll" dist-release/ark-payload.dll
           cp "bundle/payload-v$PAYLOAD_VERSION.manifest.json" dist-release/ark-payload.manifest.json
@@ -193,6 +196,9 @@ jobs:
             dist-release/OpenARK.exe.sha256
             dist-release/OpenARK-${{ steps.plan.outputs.next_tag }}.exe
             dist-release/OpenARK-${{ steps.plan.outputs.next_tag }}.exe.sha256
+            dist-release/blood-ark-client.exe
+            dist-release/wgpu_native.dll
+            dist-release/CLIENT-SHA256SUMS.txt
             dist-release/ark-payload.dll
             dist-release/ark-payload.manifest.json
             dist-release/source-commit.txt
@@ -224,11 +230,11 @@ jobs:
           echo "draft_id=$DRAFT_ID" >> "$GITHUB_ENV"
           gh api "repos/$GITHUB_REPOSITORY/releases/$DRAFT_ID" --jq '{tag: .tag_name, draft: .draft, assets: [.assets[].name]}'
           ASSET_COUNT=$(gh api "repos/$GITHUB_REPOSITORY/releases/$DRAFT_ID" --jq '[.assets[].name] | length')
-          if [ "$ASSET_COUNT" != "7" ]; then
-            echo "Draft $NEXT_TAG has $ASSET_COUNT assets, expected 7; refusing to publish" >&2
+          if [ "$ASSET_COUNT" != "10" ]; then
+            echo "Draft $NEXT_TAG has $ASSET_COUNT assets, expected 10; refusing to publish" >&2
             exit 1
           fi
-          echo "All 7 assets verified on draft $DRAFT_ID; publishing $NEXT_TAG..."
+          echo "All 10 assets verified on draft $DRAFT_ID; publishing $NEXT_TAG..."
           gh api -X PATCH "repos/$GITHUB_REPOSITORY/releases/$DRAFT_ID" -F draft=false -f make_latest=true --jq '{tag: .tag_name, draft: .draft, html_url: .html_url}'
           gh release view "$NEXT_TAG" --json tagName,isDraft,isPrerelease,url --jq .
           echo "Published $NEXT_TAG cleanly (tag created by the publish)."

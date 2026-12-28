@@ -545,7 +545,6 @@ pub struct AppState {
     pub pending_host_stop_pid: Option<u32> = .None
     pub pending_host_status_pid: Option<u32> = .None
     pub pending_rcon_exec: Option<PendingRconExec> = .None
-    pub pending_studio_launch: Option<StudioLaunchPlan> = .None
     pub pending_mod_audit: Option<AuditPackPlan> = .None
     pub pw_paste_requested: bool = false
     pub add_paste_requested: bool = false
@@ -1577,7 +1576,13 @@ pub fn apply_backend_event(mut s: AppState, move ev: BackendEvent) {
     match move ev {
         .SteamReady(det) => merge_steam_detection(mut s, move det)
         .LocalToolsReady { client_tool, server_tool, studio_tool } => { s.client_tool = move client_tool; s.server_tool = move server_tool; s.studio_tool = move studio_tool }
-        .StudioAssetsReady(items) => { s.studio.assets = move items; s.studio.assets_scanned = true }
+        .StudioAssetsReady(scan) => {
+            s.studio.not_installed_mods = scan.not_installed_mods
+            s.studio.assets = scan.items.clone()
+            s.studio.assets_scanned = true
+            s.refilter_studio_assets()
+        }
+        .BloodClientReady(tool) => { s.client_tool = move tool }
         .WorldSliceFinished(res) => apply_world_slice_result(mut s, move res)
         .ModValidated(rep) => apply_mod_validation_result(mut s, move rep)
         .PublicServersReady(records) => {
@@ -1936,6 +1941,7 @@ priv fn submit_add_server_modal(mut s: AppState, join_after_probe: bool) {
 pub fn update_state(mut s: AppState, move msg: Msg, move cmds: ui.Cmds<Msg>) -> ui.Cmds<Msg> {
     match msg {
         .OpenPage(p) => {
+            if p == .Studio { s.request_studio_scan() }
             s.page = p
             s.selected_feature = .None
             s.search_focused = false

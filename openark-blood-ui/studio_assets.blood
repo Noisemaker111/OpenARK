@@ -10,13 +10,20 @@ pub enum StudioAssetKind {
     ModAssets
 }
 
-/// One real cooked `.uasset` discovered on disk under `ShooterGame/Content` or an installed Workshop mod.
+/// One cooked `.uasset` found on disk under `ShooterGame/Content` (installed mods live in `Content/Mods/<id>`).
 pub struct CookedAssetItem {
     pub rel_path: str
     pub name: str
     pub kind: StudioAssetKind
     pub mod_id: Option<u64>
-    pub size_bytes: u64
+    /// Lower-cased `rel_path`, built once so a search over tens of thousands of files stays instant.
+    pub search_key: str
+}
+
+/// Everything the asset browser can reach, plus the downloaded mods ARK has not unpacked yet.
+pub struct StudioScan {
+    pub items: Vec<CookedAssetItem> = []
+    pub not_installed_mods: u64 = 0u64
 }
 
 pub fn StudioAssetKind.label(k: StudioAssetKind) -> str {
@@ -29,138 +36,95 @@ pub fn StudioAssetKind.label(k: StudioAssetKind) -> str {
     }
 }
 
-priv fn ends_with_ci(s: str, suffix: str) -> bool {
-    if s.len() < suffix.len() { return false }
-    ascii_lower(s).ends_with(ascii_lower(suffix))
-}
-
-priv fn is_non_mesh_uasset_stem(stem: str) -> bool {
-    let low = ascii_lower(stem)
-    low.ends_with("_d")
-        || low.ends_with("_n")
-        || low.ends_with("_m")
-        || low.ends_with("_mi")
-        || low.ends_with("_mic")
-        || low.ends_with("_mask")
-        || low.ends_with("_emissive")
-        || low.ends_with("_skeleton")
-        || low.ends_with("_physics")
-        || low.ends_with("_anim")
-        || low.ends_with("_montage")
-        || low.ends_with("_cue")
-        || low.ends_with("_sound")
-        || low.ends_with("_icon")
-        || low.starts_with("t_")
-        || low.starts_with("m_")
-        || low.starts_with("mi_")
-        || low.starts_with("mic_")
-}
-
-priv fn uasset_stem(filename: str) -> str {
-    if ends_with_ci(filename, ".uasset") && filename.len() > 7u64 {
-        return filename[0..(filename.len() - 7u64)].clone()
+/// Category and mod id from where ARK cooked the file, never from guessing at its name.
+priv fn classify_asset_path(key: str) -> (StudioAssetKind, Option<u64>) {
+    let parts = key.split("/")
+    if parts.len() >= 3u64 && parts[0] == "mods" {
+        let id: u64 = try { std.num.parse_u64(parts[1])? } catch {
+            std.Malformed { .. } => 0u64
+            std.Overflow { .. } => 0u64
+        }
+        if id != 0u64 { return (.ModAssets, .Some(id)) }
     }
-    filename.clone()
+    for i in 0..parts.len() {
+        if parts[i] == "dinos" { return (.Dinos, .None) }
+        if parts[i] == "structures" { return (.Structures, .None) }
+        if parts[i] == "weapons" { return (.Weapons, .None) }
+    }
+    (.All, .None)
 }
 
-priv fn scan_uasset_dir_recursive(
-    abs_dir: str,
-    rel_prefix: str,
-    kind: StudioAssetKind,
-    mod_id: Option<u64>,
-    depth: u64,
-    max_depth: u64,
-    max_items: u64,
-    mut out: Vec<CookedAssetItem>,
-) needs { std.sys.Fs } {
-    if depth > max_depth || out.len() >= max_items { return }
-    let entries = try { std.sys.Fs.list(abs_dir)? } catch { std.sys.IoError { .. } => return }
-    for ent in entries {
-        if out.len() >= max_items { break }
-        let name = ent.name
-        if name.is_empty() || name.starts_with(".") { continue }
-        let full = std.path.join(abs_dir, name)
-        let rel = if rel_prefix.is_empty() { name.clone() } else { "${rel_prefix}/${name}" }
-        if ent.kind is .Dir {
-            scan_uasset_dir_recursive(full, rel, kind, mod_id, depth + 1u64, max_depth, max_items, mut out)
-        } else if ends_with_ci(name, ".uasset") {
-            let stem = uasset_stem(name)
-            if is_non_mesh_uasset_stem(stem) { continue }
-            let sz = try { std.sys.Fs.lstat(full)?.len } catch { std.sys.IoError { .. } => 0u64 }
+/// Lists every `.uasset` under the ARK install's `ShooterGame/Content`, installed mods included: no cap, no depth
+/// limit short of a link loop, no name filtering.
+pub fn scan_cooked_studio_assets(ark_dir: Option<str>) -> Vec<CookedAssetItem> needs { std.sys.Fs } {
+    let out: Vec<CookedAssetItem> = []
+    let .Some(adir) = ark_dir else { return out }
+    let content = std.path.join(std.path.join(adir, "ShooterGame"), "Content")
+    let pending: Vec<str> = [""]
+    while pending.len() > 0u64 {
+        let rel_dir = try { pending.pop()? } catch { std.NotFound { .. } => break }
+        if rel_dir.split("/").len() > 32u64 { continue }
+        let abs_dir = std.path.join(content, rel_dir)
+        let entries = try { std.sys.Fs.list(abs_dir)? } catch { std.sys.IoError { .. } => continue }
+        for ent in entries {
+            let name = ent.name
+            let rel = if rel_dir.is_empty() { name.clone() } else { "${rel_dir}/${name}" }
+            if ent.kind is .Dir {
+                pending.push(rel)
+                continue
+            }
+            let key = ascii_lower(rel)
+            if !key.ends_with(".uasset") || name.len() <= 7u64 { continue }
+            let (kind, mod_id) = classify_asset_path(key)
             out.push(CookedAssetItem {
                 rel_path: rel
-                name: stem
+                name: name[0..(name.len() - 7u64)].clone()
                 kind
                 mod_id
-                size_bytes: sz
+                search_key: key
             })
-        }
-    }
-}
-
-/// Scans real read-only cooked `.uasset` files from the player's ARK `ShooterGame/Content` folder
-/// (Dinos, Structures, Weapons) and installed Steam Workshop mods. Bounded to `max_items` so it
-/// completes in milliseconds on any install.
-pub fn scan_cooked_studio_assets(
-    ark_dir: Option<str>,
-    steam_root: Option<str>,
-    mod_ids: Vec<u64>,
-    max_items: u64,
-) -> Vec<CookedAssetItem> needs { std.sys.Fs } {
-    let out: Vec<CookedAssetItem> = []
-    let cap = if max_items == 0u64 { 120u64 } else { max_items }
-    let per_cat = cap / 4u64
-    let cat_cap = if per_cat < 16u64 { 16u64 } else { per_cat }
-
-    if ark_dir is .Some(adir) {
-        let content = std.path.join(std.path.join(adir, "ShooterGame"), "Content")
-        let pe = std.path.join(content, "PrimalEarth")
-        let s_lim = out.len() + cat_cap
-        scan_uasset_dir_recursive(std.path.join(pe, "Structures"), "PrimalEarth/Structures", .Structures, .None, 0u64, 3u64, s_lim, mut out)
-        let d_lim = out.len() + cat_cap
-        scan_uasset_dir_recursive(std.path.join(pe, "Dinos"), "PrimalEarth/Dinos", .Dinos, .None, 0u64, 3u64, d_lim, mut out)
-        let w_lim = out.len() + cat_cap
-        scan_uasset_dir_recursive(std.path.join(pe, "Weapons"), "PrimalEarth/Weapons", .Weapons, .None, 0u64, 3u64, w_lim, mut out)
-
-        // Installed mods unpacked under ShooterGame/Content/Mods/<id>
-        let mods_root = std.path.join(content, "Mods")
-        for mid in mod_ids {
-            if out.len() >= cap { break }
-            let mdir = std.path.join(mods_root, "${mid}")
-            scan_uasset_dir_recursive(mdir, "Mods/${mid}", .ModAssets, .Some(mid), 0u64, 3u64, cap, mut out)
-        }
-    }
-
-    // Fallback: Steam Workshop staging folder steamapps/workshop/content/346110/<id>
-    if steam_root is .Some(sr) {
-        let ws_root = std.path.join(std.path.join(std.path.join(std.path.join(sr, "steamapps"), "workshop"), "content"), "346110")
-        for mid in mod_ids {
-            if out.len() >= cap { break }
-            let already = for item in out {
-                if item.mod_id is .Some(ex) && ex == mid { break true }
-            } else { false }
-            if !already {
-                let mdir = std.path.join(ws_root, "${mid}")
-                scan_uasset_dir_recursive(mdir, "Mods/${mid}", .ModAssets, .Some(mid), 0u64, 3u64, cap, mut out)
-            }
         }
     }
     out
 }
 
-/// Returns indices of scanned cooked assets matching the active category filter and search query.
+/// Workshop downloads ARK has not unpacked into `Content/Mods` yet. They are still compressed, so nothing in them
+/// can be opened until ARK installs them.
+pub fn count_uninstalled_workshop_mods(ark_dir: Option<str>, steam_root: Option<str>) -> u64 needs { std.sys.Fs } {
+    let .Some(adir) = ark_dir else { return 0u64 }
+    let .Some(sr) = steam_root else { return 0u64 }
+    let installed = std.path.join(std.path.join(std.path.join(adir, "ShooterGame"), "Content"), "Mods")
+    let workshop = std.path.join(std.path.join(std.path.join(std.path.join(sr, "steamapps"), "workshop"), "content"), "346110")
+    let entries = try { std.sys.Fs.list(workshop)? } catch { std.sys.IoError { .. } => return 0u64 }
+    let n = 0u64
+    for ent in entries {
+        if !(ent.kind is .Dir) { continue }
+        let there = try { std.sys.Fs.exists(std.path.join(installed, ent.name))? } catch { std.sys.IoError { .. } => false }
+        if !there { n += 1u64 }
+    }
+    n
+}
+
+pub fn scan_studio_library(ark_dir: Option<str>, steam_root: Option<str>) -> StudioScan needs { std.sys.Fs } {
+    StudioScan {
+        not_installed_mods: count_uninstalled_workshop_mods(ark_dir, steam_root)
+        items: scan_cooked_studio_assets(ark_dir)
+    }
+}
+
+/// Indices of the assets matching the category and every word of the search.
 pub fn filter_studio_assets(items: Vec<CookedAssetItem>, kind: StudioAssetKind, query: str) -> Vec<u64> {
-    let q = ascii_lower(query.trim())
+    let words: Vec<str> = []
+    for w in ascii_lower(query.trim()).split(" ") {
+        if !w.is_empty() { words.push(w.clone()) }
+    }
     let out: Vec<u64> = []
     for i in 0..items.len() {
-        let it = items[i]
-        if kind != .All && it.kind != kind { continue }
-        if !q.is_empty() {
-            let nm_ok = ascii_lower(it.name).contains(q)
-            let p_ok = ascii_lower(it.rel_path).contains(q)
-            if !nm_ok && !p_ok { continue }
-        }
-        out.push(i)
+        if kind != .All && items[i].kind != kind { continue }
+        let ok = for wi in 0..words.len() {
+            if !items[i].search_key.contains(words[wi]) { break false }
+        } else { true }
+        if ok { out.push(i) }
     }
     out
 }

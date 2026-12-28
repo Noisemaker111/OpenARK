@@ -27,17 +27,21 @@ pub const STUDIO_DROP_YAW_VALUES: [str; 4] = ["0", "90", "180", "270"]
 pub const STUDIO_WEAPON_LABELS: [str; 6] = ["None", "Torch", "Pick", "Hatchet", "Spear", "Bow"]
 pub const STUDIO_WEAPON_VALUES: [str; 6] = ["", "Torch", "Pick", "Hatchet", "Spear", "Bow"]
 
+/// The one map `blood-ark-client` frames: its slice camera is placed on The Island.
+pub const STUDIO_MAP: str = "TheIsland"
+
+/// Asset rows added to the browser's scroll list at a time.
+pub const STUDIO_PAGE_ROWS: u64 = 100u64
+
 @derive(Copy, Eq, Show)
 pub enum StudioField {
     None
-    CustomMap
     AssetPath
     AssetSearch
 }
 
 @derive(Copy, Eq, Show)
 pub enum StudioMsg {
-    SelectMap(u64)
     SelectTod(u64)
     FocusField(StudioField)
     BlurFields
@@ -49,7 +53,7 @@ pub enum StudioMsg {
     SetAssetFilter(StudioAssetKind)
     PickAsset(u64)
     ScanAssets
-    SyncFromHost
+    ShowMoreAssets
     AddModToHost(u64)
     ToggleHud
     ToggleInventory
@@ -79,8 +83,6 @@ pub struct WorldSliceResult {
 }
 
 pub struct StudioScreen {
-    pub map_idx: u64 = 0u64
-    pub custom_map_input: str = ""
     pub tod_idx: u64 = 2u64
     pub drop_dist_idx: u64 = 1u64
     pub drop_yaw_idx: u64 = 0u64
@@ -90,6 +92,10 @@ pub struct StudioScreen {
     pub asset_filter: StudioAssetKind = .All
     pub assets: Vec<CookedAssetItem> = []
     pub assets_scanned: bool = false
+    /// Indices into `assets` passing the filter and search, rebuilt only when one of the three changes.
+    pub matches: Vec<u64> = []
+    pub shown_limit: u64 = STUDIO_PAGE_ROWS
+    pub not_installed_mods: u64 = 0u64
     pub scan_requested: bool = false
     pub slice_running: bool = false
     pub last_result: Option<WorldSliceResult> = .None
@@ -145,18 +151,16 @@ pub fn WorldSliceLaunchPlan.clone_plan(p: WorldSliceLaunchPlan) -> WorldSliceLau
     }
 }
 
-pub fn AppState.current_studio_map_raw(s: AppState) -> str {
-    if s.studio.map_idx < 7u64 {
-        HOST_MAPS[s.studio.map_idx]
-    } else if !s.studio.custom_map_input.trim().is_empty() {
-        s.studio.custom_map_input.trim()
-    } else {
-        "TheIsland"
-    }
+pub fn AppState.refilter_studio_assets(mut s: AppState) {
+    s.studio.matches = filter_studio_assets(s.studio.assets, s.studio.asset_filter, s.studio.asset_search)
+    s.studio.shown_limit = STUDIO_PAGE_ROWS
+}
+
+pub fn AppState.request_studio_scan(mut s: AppState) {
+    if !s.studio.assets_scanned && s.steam.ark_dir.is_some() { s.studio.scan_requested = true }
 }
 
 pub fn AppState.build_current_world_slice_plan(s: AppState) -> Result<WorldSliceLaunchPlan, str> {
-    let map_raw = s.current_studio_map_raw()
     let tod = if s.studio.tod_idx < 4u64 { STUDIO_TOD_HOURS[s.studio.tod_idx] } else { "12.0" }
     let drop_dist = if s.studio.drop_dist_idx < 3u64 { STUDIO_DROP_DIST_VALUES[s.studio.drop_dist_idx] } else { "6.0" }
     let drop_yaw = if s.studio.drop_yaw_idx < 4u64 { STUDIO_DROP_YAW_VALUES[s.studio.drop_yaw_idx] } else { "0" }
@@ -168,7 +172,7 @@ pub fn AppState.build_current_world_slice_plan(s: AppState) -> Result<WorldSlice
     }
     build_world_slice_launch_plan(
         WorldSliceRequest {
-            map: map_raw
+            map: STUDIO_MAP
             tod: tod
             drop_asset: s.studio.asset_input.clone()
             drop_dist: drop_dist
@@ -178,7 +182,7 @@ pub fn AppState.build_current_world_slice_plan(s: AppState) -> Result<WorldSlice
             weapon: weapon_name
             live_window: s.studio.live_window
             connect: connect_opt
-            out_path: "world-slice-${canonical_ark_map_id(map_raw)}.png"
+            out_path: "world-slice-${STUDIO_MAP}.png"
             ark_dir: s.steam.ark_dir.clone()
         },
         s.client_tool,
@@ -192,20 +196,17 @@ pub fn open_studio_for_mod(mut s: AppState, mod_id: u64) {
     s.studio.focus = .None
     s.studio.error = ""
     s.studio.copied_cmd = false
-    s.banner_text = "Mod ${mod_id} selected in Mod Studio — launch a 1:1 world slice on Blood Client or validate its packages."
+    s.studio.asset_filter = .ModAssets
+    s.studio.asset_search = "mods/${mod_id}/"
+    s.refilter_studio_assets()
+    s.request_studio_scan()
+    s.banner_text = "Mod ${mod_id} selected in Mod Studio. Pick one of its meshes to place in the world, or validate its packages."
     s.banner_is_error = false
     s.status_kind = 10u64
 }
 
 pub fn update_studio(mut s: AppState, msg: StudioMsg) {
     match msg {
-        .SelectMap(idx) => {
-            if idx < 8u64 {
-                s.studio.map_idx = idx
-                s.studio.error = ""
-                s.studio.copied_cmd = false
-            }
-        }
         .SelectTod(idx) => {
             if idx < 4u64 {
                 s.studio.tod_idx = idx
@@ -223,9 +224,11 @@ pub fn update_studio(mut s: AppState, msg: StudioMsg) {
             s.studio.error = ""
             match s.studio.focus {
                 .None => {}
-                .CustomMap => { s.studio.custom_map_input = append_text_scalar(s.studio.custom_map_input, ch, 64u64) }
                 .AssetPath => { s.studio.asset_input = append_text_scalar(s.studio.asset_input, ch, 240u64) }
-                .AssetSearch => { s.studio.asset_search = append_text_scalar(s.studio.asset_search, ch, 80u64) }
+                .AssetSearch => {
+                    s.studio.asset_search = append_text_scalar(s.studio.asset_search, ch, 80u64)
+                    s.refilter_studio_assets()
+                }
             }
         }
         .FieldBackspace => {
@@ -233,9 +236,11 @@ pub fn update_studio(mut s: AppState, msg: StudioMsg) {
             s.studio.error = ""
             match s.studio.focus {
                 .None => {}
-                .CustomMap => { s.studio.custom_map_input = pop_last_byte(s.studio.custom_map_input) }
                 .AssetPath => { s.studio.asset_input = pop_last_byte(s.studio.asset_input) }
-                .AssetSearch => { s.studio.asset_search = pop_last_byte(s.studio.asset_search) }
+                .AssetSearch => {
+                    s.studio.asset_search = pop_last_byte(s.studio.asset_search)
+                    s.refilter_studio_assets()
+                }
             }
         }
         .FieldPaste => {
@@ -248,9 +253,11 @@ pub fn update_studio(mut s: AppState, msg: StudioMsg) {
         }
         .ClearAssetSearch => {
             s.studio.asset_search = ""
+            s.refilter_studio_assets()
         }
         .SetAssetFilter(k) => {
             s.studio.asset_filter = k
+            s.refilter_studio_assets()
         }
         .PickAsset(idx) => {
             if idx < s.studio.assets.len() {
@@ -264,20 +271,11 @@ pub fn update_studio(mut s: AppState, msg: StudioMsg) {
         }
         .ScanAssets => {
             s.studio.scan_requested = true
-            s.banner_text = "Scanning cooked ARK & Workshop mod .uasset files..."
+            s.banner_text = "Listing the cooked files in your ARK folder..."
             s.banner_is_error = false
             s.status_kind = 10u64
         }
-        .SyncFromHost => {
-            s.studio.map_idx = s.host_map_idx
-            s.studio.custom_map_input = s.host_custom_map_input.clone()
-            s.studio.connect_local = true
-            s.studio.error = ""
-            s.studio.copied_cmd = false
-            s.banner_text = "Synced Mod Studio to Host Server (${canonical_ark_map_id(s.current_studio_map_raw())}, 127.0.0.1:${s.host_game_port_input})."
-            s.banner_is_error = false
-            s.status_kind = 10u64
-        }
+        .ShowMoreAssets => { s.studio.shown_limit += STUDIO_PAGE_ROWS }
         .AddModToHost(mod_id) => add_mod_id_to_host_preset(mut s, mod_id)
         .ToggleHud => {
             s.studio.show_hud = !s.studio.show_hud
@@ -326,7 +324,7 @@ pub fn update_studio(mut s: AppState, msg: StudioMsg) {
             }
         }
         .OpenLastSlice => {
-            if s.studio.last_result is .Some(res) && res.ok && !res.out_path.is_empty() {
+            if s.studio.last_result is .Some(res) && res.file_bytes > 0u64 && !res.out_path.is_empty() {
                 match validate_local_png_path(res.out_path) {
                     .Ok(clean) => {
                         s.studio.pending_open_slice = .Some(clean.clone())
@@ -362,9 +360,11 @@ pub fn update_studio(mut s: AppState, msg: StudioMsg) {
             match s.build_current_world_slice_plan() {
                 .Ok(plan) => {
                     s.studio.error = ""
-                    if plan.client_bin_found {
-                        s.studio.slice_running = !plan.live_window
-                        s.banner_text = if plan.live_window {
+                    if plan.client_bin_found || client_is_pinned() {
+                        s.studio.slice_running = !plan.live_window || !plan.client_bin_found
+                        s.banner_text = if !plan.client_bin_found {
+                            "Downloading the Blood client, then opening your slice..."
+                        } else if plan.live_window {
                             "Opening Mod Studio live slice on ${plan.map_id} via Blood Client..."
                         } else {
                             "Rendering Mod Studio 1:1 world slice on ${plan.map_id} via Blood Client..."
@@ -442,6 +442,29 @@ pub fn validate_studio_asset_path(raw: str) -> Result<str, str> {
         }
     }
     .Ok(s)
+}
+
+/// Turns what a player types or picks into a path `blood-ark-client` opens: relative to `ShooterGame/Content`
+/// (or absolute) with its `.uasset` extension. Accepts `/Game/Mods/1/X`, `/Game/X.X` and `Blueprint'/Game/X.X'`.
+pub fn studio_asset_arg(raw: str) -> Result<str, str> {
+    let s = match validate_studio_asset_path(raw) {
+        .Ok(v) => v
+        .Err(e) => return .Err(e)
+    }
+    if s.is_empty() { return .Ok("") }
+    if s.ends_with("'") {
+        let open = s.split("'")
+        if open.len() == 3u64 { s = open[1].clone() }
+    }
+    let low = ascii_lower(s)
+    if low.starts_with("/game/") { s = s[6u64..s.len()].clone() }
+    if ascii_lower(s).ends_with(".uasset") { return .Ok(s) }
+    // An object path names the package, then the object inside it: `Dodo.Dodo`.
+    let parts = s.split("/")
+    let leaf = parts[parts.len() - 1u64]
+    let dots = leaf.split(".")
+    if dots.len() == 2u64 { s = s[0u64..(s.len() - dots[1].len() - 1u64)].clone() }
+    .Ok("${s}.uasset")
 }
 
 /// Validates a time-of-day hour string (`0.0` .. `24.0`).
@@ -522,7 +545,7 @@ pub fn build_world_slice_launch_plan(req: WorldSliceRequest, tool: DetectedTool)
         .Ok(v) => v
         .Err(e) => return .Err(e)
     }
-    let drop_asset = match validate_studio_asset_path(req.drop_asset) {
+    let drop_asset = match studio_asset_arg(req.drop_asset) {
         .Ok(v) => v
         .Err(e) => return .Err(e)
     }
@@ -578,7 +601,8 @@ pub fn build_world_slice_launch_plan(req: WorldSliceRequest, tool: DetectedTool)
         if req.show_inventory {
             argv.push("--show-inventory")
         }
-        if !weapon_clean.is_empty() {
+        // The client draws a held weapon in a slice only as part of a connected session.
+        if !weapon_clean.is_empty() && req.connect.is_some() {
             argv.push("--weapon")
             argv.push(weapon_clean.clone())
         }
@@ -654,6 +678,12 @@ pub fn format_world_slice_plan_json(plan: WorldSliceLaunchPlan) -> str {
     w.finish()
 }
 
+/// The client reports what it put in the world as `drop='StaticMesh:Name'`, or `drop='none'` when it placed
+/// nothing, and exits 0 either way.
+pub fn client_placed_asset(stdout: str) -> bool {
+    stdout.contains("drop='StaticMesh:") || stdout.contains("drop='SkeletalMesh:")
+}
+
 priv fn last_non_empty_line(text: str) -> str {
     let last = ""
     for ln in text.split("\n") {
@@ -666,12 +696,22 @@ priv fn last_non_empty_line(text: str) -> str {
 /// Launches `blood-ark-client.exe` directly via Win32 `CreateProcessW` (zero shell).
 /// Fast World Slice writes to a player-writable path under `%LOCALAPPDATA%\OpenARK\studio\` and captures completion telemetry.
 pub fn execute_world_slice_launch(
-    plan: WorldSliceLaunchPlan,
+    mut plan: WorldSliceLaunchPlan,
     local_app_data: Option<str>,
     dry_run: bool,
 ) -> WorldSliceResult
     needs { WinHostSys, std.sys.Fs, std.sys.Clock }
 {
+    // A packaged release fetches its pinned client on first use and re-checks its own download on every launch.
+    if !dry_run && client_is_pinned() && (plan.client_bin_path.is_none() || plan.client_bin_source == "download") {
+        match ensure_blood_client(local_app_data) {
+            .Ok(exe) => { plan.client_bin_path = .Some(exe) }
+            .Err(e) => return WorldSliceResult {
+                ok: false, live_window: plan.live_window, map_id: plan.map_id.clone(), out_path: "",
+                elapsed_ms: 0u64, file_bytes: 0u64, summary: "", error: e,
+            }
+        }
+    }
     let resolved_out = if plan.live_window {
         plan.out_path.clone()
     } else {
@@ -721,11 +761,18 @@ pub fn execute_world_slice_launch(
     }
     let cmdline = format_windows_cmdline(exe, run_argv)
     let t0 = std.sys.Clock.now()
-    match win_run_capture(exe, cmdline, cwd, 60000u32, 65536u64) {
+    // The first render of an area decodes it from the cooked files, which alone took 54 s on a fast PC.
+    match win_run_capture(exe, cmdline, cwd, 300000u32, 65536u64) {
         .Ok(cap) => {
             let elapsed_ms = (std.sys.Clock.now() - t0) / 1_000_000u64
             let sz = try { std.sys.Fs.lstat(resolved_out)?.len } catch { std.sys.IoError { .. } => 0u64 }
-            if cap.exit_code == 0i32 && sz > 0u64 {
+            if cap.exit_code == 0i32 && sz > 0u64 && !plan.drop_asset.is_empty() && !client_placed_asset(cap.stdout) {
+                WorldSliceResult {
+                    ok: false, live_window: false, map_id: plan.map_id.clone(), out_path: resolved_out,
+                    elapsed_ms, file_bytes: sz, summary: "",
+                    error: "Not placed: that file is missing or is not a StaticMesh or SkeletalMesh.",
+                }
+            } else if cap.exit_code == 0i32 && sz > 0u64 {
                 let kb = (sz + 1023u64) / 1024u64
                 WorldSliceResult {
                     ok: true, live_window: false, map_id: plan.map_id.clone(), out_path: resolved_out,
@@ -815,6 +862,20 @@ test "Mod Studio world-slice plan uses single blood-ark-client renderer and reje
     assert win_plan.command_preview.contains("--time-of-day 19.0")
     assert win_plan.command_preview.contains("--weapon Spear")
 
+    for (typed, want) in [
+        ("/Game/Mods/731604991/Misc/Box.Box", "Mods/731604991/Misc/Box.uasset"),
+        ("Blueprint'/Game/PrimalEarth/Dinos/Dodo/Dodo.Dodo'", "PrimalEarth/Dinos/Dodo/Dodo.uasset"),
+        ("/Game/PrimalEarth/Dinos/Dodo/Dodo", "PrimalEarth/Dinos/Dodo/Dodo.uasset"),
+    ] {
+        assert studio_asset_arg(typed) is .Ok(got) && got == want
+    }
+    // The client exits 0 after a failed drop; only its own report says whether something was placed.
+    assert client_placed_asset("world_slice: map='TheIsland' drop='SkeletalMesh:Dodo'")
+    assert !client_placed_asset("world_slice: map='TheIsland' drop='none'\nwrote out.png")
+    let weapon_offline = test_slice("TheIsland", "12.0")
+    weapon_offline.weapon = "Spear"
+    assert build_world_slice_launch_plan(weapon_offline, cli_tool) is .Ok(wp) && !wp.command_preview.contains("--weapon")
+
     assert resolve_studio_slice_out_path(.Some("C:\\Users\\Player\\AppData\\Local"), "world-slice-Fjordur.png") == "C:\\Users\\Player\\AppData\\Local\\OpenARK\\studio\\world-slice-Fjordur.png"
     assert resolve_studio_slice_out_path(.Some("C:\\Users\\Player\\AppData\\Local"), "D:\\shots\\out.png") == "D:\\shots\\out.png"
     assert validate_local_png_path("C:\\Users\\Player\\AppData\\Local\\OpenARK\\studio\\world-slice-Fjordur.png").is_ok()
@@ -829,14 +890,13 @@ test "Mod Studio world-slice plan uses single blood-ark-client renderer and reje
 
     let s = AppState { page: .Studio, client_tool: cli_tool }
     let cmds = ui.Cmds.new<Msg>()
-    cmds = update_state(mut s, .Studio(.SelectMap(6u64)), move cmds)
     cmds = update_state(mut s, .Studio(.SelectTod(1u64)), move cmds)
     cmds = update_state(mut s, .Studio(.SelectDropDist(2u64)), move cmds)
     cmds = update_state(mut s, .Studio(.SelectDropYaw(1u64)), move cmds)
     cmds = update_state(mut s, .Studio(.ToggleHud), move cmds)
     cmds = update_state(mut s, .Studio(.LaunchSlice), move cmds)
     assert s.studio.slice_running
-    assert s.studio.pending_slice is .Some(ws) && ws.map_id == "Fjordur" && ws.time_of_day == "12.0" && ws.show_hud
+    assert s.studio.pending_slice is .Some(ws) && ws.map_id == "TheIsland" && ws.time_of_day == "12.0" && ws.show_hud
     assert drive_effects(s).contains("world-slice-launch")
     apply_world_slice_result(mut s, WorldSliceResult {
         ok: true, live_window: false, map_id: "Fjordur",
