@@ -8,10 +8,14 @@ test "a bag loaded from ARK's own save is without what the game took back, and o
         let lent = srv.load_item_class("PrimalItem_WeaponBow_Gauntlet_C")
         let artifact = srv.load_item_class("PrimalItemArtifactAbyss_Mighty_C")
         assert lent != ITEM_NONE && artifact != ITEM_NONE
+        let .Some(rule) = srv.item_guids.kept.lookup(artifact) else { assert false; return }
+        let today = rule.oldest.to_u32().to_u8()
+        assert today > 0u8
         let save = create_empty_ark_save("TheIsland")
         let idx = SavePatchIndex.from_save(save)
+        idx.loaded_items = srv.item_guids.loaded_class_paths()
         let refs = Vec.new<i32>()
-        for k in [(lent, -1i32, 0u8), (artifact, -1i32, 0u8), (artifact, 3i32, 0u8), (artifact, -1i32, 1u8), (ITEM_WOOD, -1i32, 0u8)] {
+        for k in [(lent, -1i32, 0u8), (artifact, -1i32, 0u8), (artifact, 3i32, 0u8), (artifact, -1i32, today), (ITEM_WOOD, -1i32, 0u8)] {
             let (kind, slot, version) = k
             let _ = given(mut srv, kind, 1u32)
             let it = srv.inventories[0].items[srv.inventories[0].items.len() - 1u64]
