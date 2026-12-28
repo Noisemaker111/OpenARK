@@ -117,7 +117,7 @@ priv fn LocalWorld.rows(w: LocalWorld, sess: LiveUdpSession) -> Vec<(str, str)> 
     let skeys = sess.structures.keys_view()
     for i in 0..skeys.len() {
         let .Some(s) = sess.structures.lookup(skeys[i]) else { continue }
-        if s.destroyed { continue }
+        if s.hidden { continue }
         world_row(mut rows, "structures.${drive_item_label(s.class_name)}", "id=${s.actor_guid} at=${s.px},${s.py},${s.pz} yaw=${s.yaw_deg} health=${s.health}/${s.max_health} active=${s.is_activated} open=${s.is_door_open} owner=${s.owner_name}")
     }
     let hour = if sess.server_day_time_secs is .Some(s) { "${server_day_secs_to_hours(s)}" } else { "unknown" }
@@ -166,6 +166,7 @@ priv fn LocalWorld.spend(mut w: LocalWorld, mut sess: LiveUdpSession, ns: u64) n
     let end = std.sys.Clock.now() + ns
     while std.sys.Clock.now() < end {
         w.follow(mut sess)
+        sess.learn_class(w.sc.dirs.content_root)
         w.run_mods(mut sess, [])
         std.sys.Clock.sleep(std.time.millis(5i64))
     }
@@ -431,6 +432,7 @@ priv fn LocalWorld.do_step(mut w: LocalWorld, mut sess: LiveUdpSession, line: st
         for i in 0..sess.rpc_events.unread_classes.len() {
             out = "$out\nactors: this client keeps nothing of ${sess.rpc_events.unread_classes[i]}, so it is not drawn"
         }
+        sess.guid_cache.natives.for_each { made, class => if class.is_empty() { out = "$out\nactors: the values of $made are not taken in, its class is not in the game's files" } }
         return .Ok(out)
     }
     if head == "wait" {
@@ -625,7 +627,7 @@ priv fn LocalWorld.place_actors(mut w: LocalWorld, sess: LiveUdpSession) needs {
     let skeys = sess.structures.keys_view()
     for i in 0..skeys.len() {
         let .Some(s) = sess.structures.lookup(skeys[i]) else { continue }
-        if !s.destroyed { put.push((s.class_name.clone(), math.Vec3.new(s.px, s.py, s.pz), s.yaw_deg)) }
+        if !s.hidden { put.push((s.class_name.clone(), math.Vec3.new(s.px, s.py, s.pz), s.yaw_deg)) }
     }
     for i in 0..put.len() {
         let (cls, at, yaw) = put[i]

@@ -118,9 +118,15 @@ out.append('''
 /// @derived ShooterGame.pdb Z_Construct_UClass_...
 pub fn wire_class_like(name: str) -> str {
     match name {''')
+def is_part(name):
+    while name and name != "UActorComponent":
+        name = above[name]
+    return bool(name)
+
+
 like = {}
 for name in sorted(classes):
-    if not classes[name][1] and nearest(name) and name[0] == "A":
+    if not classes[name][1] and nearest(name) and (name[0] == "A" or is_part(name)):
         like.setdefault(nearest(name), []).append(name)
 for n in sorted(like):
     out.append("        " + " | ".join(f'"{x}"' for x in like[n]) + f' => "{n}"')

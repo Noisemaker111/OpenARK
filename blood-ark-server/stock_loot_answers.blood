@@ -1,25 +1,34 @@
 namespace blood_ark_server
 
+priv fn unrolled() -> (str, Vec<LootPick>) { ("", Vec.new<LootPick>()) }
+
+struct AskedLoot {
+    subject: str = ""
+    rules: LootRules = LootRules.new()
+    /// Later questions can ask for other items of the same crate.
+    rolled: (str, Vec<LootPick>) = unrolled()
+}
+
 /// Everything a crate that holds one set or list puts in itself, and item `nth` of it, as `stock-answers/content_questions.py` lists its numbers.
 fn AskedContent.given(mut c: AskedContent, q: StockAnswer) -> Vec<f32> needs { std.sys.Fs } {
-    if c.subject != q.subject {
-        c.subject = q.subject.clone()
+    if c.loot.subject != q.subject {
+        c.loot.subject = q.subject.clone()
         let s = read_class_settings(c.roots, q.subject)
-        c.loot.sets = if s.value("ItemSet") is .Some(one) { [read_set(one)].to_vec() } else { read_sets(c.roots, s.list("ItemSets")) }
+        c.loot.rules.sets = if s.value("ItemSet") is .Some(one) { [read_set(one)].to_vec() } else { read_sets(c.roots, s.list("ItemSets")) }
     }
     let asked = "${q.subject} ${q.inputs[0]}"
-    if c.rolled.0 != asked {
-        c.loot.min_sets = answer_int(q.inputs[1]).to_f32()
-        c.loot.max_sets = c.loot.min_sets
-        c.loot.sets_without_replacement = answer_int(q.inputs[0]) % 2i64 == 1i64
-        c.loot.min_quality = answer_f32(q.inputs[2])
-        c.loot.max_quality = answer_f32(q.inputs[3])
-        c.loot.amount = answer_f32(q.inputs[4])
-        c.loot.even = answer_f32(q.inputs[5])
+    if c.loot.rolled.0 != asked {
+        c.loot.rules.min_sets = answer_int(q.inputs[1]).to_f32()
+        c.loot.rules.max_sets = c.loot.rules.min_sets
+        c.loot.rules.sets_without_replacement = answer_int(q.inputs[0]) % 2i64 == 1i64
+        c.loot.rules.min_quality = answer_f32(q.inputs[2])
+        c.loot.rules.max_quality = answer_f32(q.inputs[3])
+        c.loot.rules.amount = answer_f32(q.inputs[4])
+        c.loot.rules.even = answer_f32(q.inputs[5])
         let dice = answer_int(q.inputs[0]).to_u64()
-        c.rolled = (move asked, c.loot.roll(1.0f32, mut dice))
+        c.loot.rolled = (move asked, c.loot.rules.roll(1.0f32, mut dice))
     }
-    let given = c.rolled.1
+    let given = c.loot.rolled.1
     let order = 0u64
     for i in 0..given.len() { order = (order + (i + 1u64) * name_number(given[i].package).to_u64()) % 1000003u64 }
     let nth = answer_int(q.inputs[6]).to_u64()
