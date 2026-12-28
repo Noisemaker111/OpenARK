@@ -499,6 +499,8 @@ class Ask:
         self.active = True
         try:
             raw = a._call(self.start, given, "int")
+            if self.trace.pending:
+                raise Unanswered(next(iter(self.trace.pending.values())))
             result = self.sig.result
             if result in ("float", "double"):
                 raw = a.uc.reg_read(XMM[0])
