@@ -116,7 +116,7 @@ def hurt(w, rows):
     tell apart. The rows themselves are given in the file: `damage <creature>`, `type <damage type>`, `class <creature>`.
     `always <creature>` is what multiplies every hit on it, and `script` there or at a type says that a script decides last."""
     a = w.ark
-    rows.head(HURT, ["type", "attacker", "attacker_tamed", "tamed", "damage", *SAID], ["damage"])
+    rows.head(HURT, ["type", "attacker", "attacker_tamed", "tamed", "damage", "same_team", *SAID], ["damage"])
     ground = Ground(w)
     ground.lay((0.0, 0.0, -50000.0, 0.0, 0.0))
     nearby = Nearby(w)
@@ -165,7 +165,8 @@ def hurt(w, rows):
                 if who == "Rex":
                     a.set(attacker.who, DINO, "TargetingTeam", PLAYER_TEAM + 1 if theirs else wild_rex)
                 left = hit.left(HURT, victim.who, attacker)
-                rows.add(HURT, package, [kind, who, theirs, its, 100.0, *hit.said()], [left])
+                same = int(attacker is not None and a.get(attacker.who, attacker.kind, "TargetingTeam") == a.get(victim.who, DINO, "TargetingTeam"))
+                rows.add(HURT, package, [kind, who, theirs, its, 100.0, same, *hit.said()], [left])
                 fresh()
 
         for kind in told_apart(hit.types, listed, line):

@@ -138,9 +138,10 @@ fn answer_like_ark(function: str, q: StockAnswer, kinds: Map<str, u16>, facts: M
     }
     if function == "APrimalDinoCharacter::AdjustDamage" {
         let rows = adjusters_given(facts.lookup("damage ${q.subject}") ?? "")
-        let types = ascii_lower_str((facts.lookup("type ${q.inputs[0]}") ?? "").split(" ")[0]).split(",")
+        let always = facts.lookup("always ${q.subject}") ?? ""
+        let hide = Hide { rows: move rows, always: numbers_named(always.replace(",", "="), "SinglePlayerIncomingDamageModifier")[0] * numbers_named(always.replace(",", "="), "ExtraReceiveDamageMultiplier")[0], line: ascii_lower_str(facts.lookup("class ${q.subject}") ?? "").split(" ") }
         let by_dino: Option<bool> = if q.inputs[1] == "Rex" { .Some(n[2] != 0.0f32) } else { .None }
-        return .Some([scripts_change(n[4] * share_taken(rows, types, by_dino, n[3] != 0.0f32), n, 5u64)])
+        return .Some([scripts_change(n[4] * hide.share(damage_given(facts.lookup("type ${q.inputs[0]}") ?? "", n[4]), by_dino, n[3] != 0.0f32, n[5] != 0.0f32), n, 6u64)])
     }
     if function == "APrimalTargetableActor::AdjustDamage" {
         let weapon = damage_given(facts.lookup("type ${q.inputs[0]}") ?? "", n[3])
@@ -166,7 +167,7 @@ fn answer_like_ark(function: str, q: StockAnswer, kinds: Map<str, u16>, facts: M
         // One `read_ai_attacks` leaves out is never used.
         if n[8] != 0.0f32 || n[26] == 0.0f32 || n[3] < 0.0f32 || n[2] <= 0.0f32 { return .Some([0.0f32]) }
         // What the scripts said is part of the question.
-        if n[37] == 0.0f32 || n[38] == 0.0f32 { return .Some([0.0f32]) }
+        if n[37] == 0.0f32 || n[38] == 0.0f32 || n[43] == 0.0f32 { return .Some([0.0f32]) }
         let a = AttackSpec.none()
         a.weight = if n[41] != -1.0f32 { n[42] } else if n[39] != -1.0f32 { n[40] } else { n[2] }
         a.range = n[3]
@@ -178,13 +179,13 @@ fn answer_like_ark(function: str, q: StockAnswer, kinds: Map<str, u16>, facts: M
             | attack_mark(n[12], ATTACK_PLAYERS_ONLY | ATTACK_SPARES_SLEEPERS) | attack_mark(n[13], ATTACK_PLAYERS_ONLY | ATTACK_SPARES_SLEEPERS) | attack_mark(n[22], ATTACK_SPARES_SLEEPERS) | (if n[22] != 0.0f32 { attack_mark(n[36], ATTACK_SPARES_WILD) } else { 0u32 }) | attack_mark(n[23], ATTACK_SKIP_TAMED)
             | attack_mark(n[15], ATTACK_NOT_FEMALE) | attack_mark(n[16], ATTACK_NOT_MALE) | attack_mark(n[14], ATTACK_SKIP_FLYERS)
             | attack_mark(n[17], ATTACK_NEEDS_WALKING) | attack_mark(n[18], ATTACK_NEEDS_SWIMMING) | attack_mark(n[19], ATTACK_NOT_SWIMMING) | attack_mark(n[24], ATTACK_CHECKS_FACING)
-            | attack_mark(n[20], ATTACK_HOLDS_STILL) | attack_mark(n[21], ATTACK_HOLDS_FALLING)
+            | attack_mark(n[20], ATTACK_HOLDS_STILL) | attack_mark(n[21], ATTACK_HOLDS_FALLING) | (if n[44] == 1.0f32 { ATTACK_ANY_RANGE } else { 0u32 })
         let ai = DinoAi.unread()
         ai.attacks[0u64] = a
         ai.attack_count = 1u8
         let since = n[30]
         let ready_in: [f32; 8] = [0.0f32; 8]
-        if since >= 0.0f32 { ready_in[0u64] = f32_max(a.interval - since, 0.0f32) }
+        if since >= 0.0f32 && n[45] != 1.0f32 { ready_in[0u64] = f32_max(a.interval - since, 0.0f32) }
         if n[35] != 0.0f32 && (a.flags & ATTACK_SKIP_FLYERS) != 0u32 { ready_in[0u64] = 1.0f32 }
         let how = q.inputs[31]
         let mode = if how == "Swimming" { MODE_SWIMMING } else if how == "Flying" { MODE_FLYING } else if how == "Falling" { MODE_FALLING } else { MODE_WALKING }
@@ -214,6 +215,7 @@ priv fn adjusters_given(text: str) -> Vec<CreatureAdjuster> {
     for i in 0..each.len() {
         let parts = each[i].split(",")
         let package = ascii_lower_str(parts[0])
+        if package.is_empty() { continue }
         rows.push(CreatureAdjuster {
             type_package: if package.starts_with("/script/") { "" } else { package },
             multiplier: std.num.parse_f64(parts[1]).to_f32() catch { std.Malformed { .. } => std.f32.NAN },

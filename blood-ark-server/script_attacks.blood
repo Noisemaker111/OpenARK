@@ -5,6 +5,12 @@ namespace blood_ark_server
 
 /// @runs UPrimalAIState::BPCanAttack
 priv const STATE_CAN: str = "BPCanAttack"
+/// @runs UPrimalAIState::OnCanUseStateEvent
+priv const STATE_OPEN: str = "OnCanUseStateEvent"
+/// @runs UPrimalAIState::ShouldSkipRangeCheckEvent
+priv const STATE_ANY_RANGE: str = "ShouldSkipRangeCheckEvent"
+/// @runs UPrimalAIState::ShouldSkipIntervalCheckEvent
+priv const STATE_NO_WAIT: str = "ShouldSkipIntervalCheckEvent"
 /// @runs APrimalDinoCharacter::BlueprintCanAttack
 priv const CREATURE_CAN: str = "BlueprintCanAttack"
 
@@ -26,6 +32,10 @@ pub struct AskedAttack {
     pub state: str
     pub asks_state: bool
     pub state_weighs: bool
+    /// Its state is asked whether it can be used at all, and whether distance or the wait since the last time matter now.
+    pub asks_open: bool
+    pub asks_range: bool
+    pub asks_wait: bool
 }
 
 /// The attacks of a class that ask a script, with every state class they ask loaded.
@@ -45,10 +55,13 @@ fn ServerBpRuntime.asked_attacks(mut rt: ServerBpRuntime, roots: ArkMapRoots, bo
         let package = attack_field(body, i.to_u8(), "AttackStateTypeClass")
         let asks_state = !package.is_empty() && (read_cooked_class_bool(roots, package, "bUseBPCanAttack") ?? false)
         let state_weighs = !package.is_empty() && (read_cooked_class_bool(roots, package, "bUseBPOverrideAttackWeight") ?? false)
-        if !asks_creature && !asks_state && !creature_weighs && !state_weighs { continue }
-        let needs_state = asks_state || state_weighs
+        let asks_open = !package.is_empty() && (read_cooked_class_bool(roots, package, "bBPCanUseState") ?? false)
+        let asks_range = !package.is_empty() && (read_cooked_class_bool(roots, package, "bUseBPSkipRangeCheck") ?? false)
+        let asks_wait = !package.is_empty() && (read_cooked_class_bool(roots, package, "bUseBPSkipIntervalCheck") ?? false)
+        let needs_state = asks_state || state_weighs || asks_open || asks_range || asks_wait
+        if !asks_creature && !creature_weighs && !needs_state { continue }
         if needs_state { rt.load_class_chain(roots, package)? }
-        out.push(AskedAttack { slot: i.to_u8(), weight, asks_creature, creature_weighs, state: if needs_state { class_name_of(package) } else { "" }, asks_state, state_weighs })
+        out.push(AskedAttack { slot: i.to_u8(), weight, asks_creature, creature_weighs, state: if needs_state { class_name_of(package) } else { "" }, asks_state, state_weighs, asks_open, asks_range, asks_wait })
     }
     out
 }
@@ -62,6 +75,7 @@ fn ArkServer.script_attack_weight(mut srv: ArkServer, mut rt: ServerBpRuntime, i
     let at = srv.script_body(mut rt, i)
     let object = srv.creature_scripts.bodies[at].object
     let state = if attack.state.is_empty() { object } else { srv.attack_state(mut rt, at, attack) }
+    if attack.asks_open && srv.script_refuses(mut rt, state, STATE_OPEN, Vec.new<blood_ark_bpvm.Value>()) { return 0.0f32 }
     if attack.asks_state {
         let args: Vec<blood_ark_bpvm.Value> = [.Float(distance), .Float(offset), .Object(.Some(goal))]
         if srv.script_refuses(mut rt, state, STATE_CAN, args) { return 0.0f32 }
@@ -92,6 +106,16 @@ priv fn ArkServer.script_weighs(mut srv: ArkServer, mut rt: ServerBpRuntime, obj
 priv fn ArkServer.script_refuses(mut srv: ArkServer, mut rt: ServerBpRuntime, object: blood_ark_bpvm.ObjectId, event: str, args: Vec<blood_ark_bpvm.Value>) -> bool {
     if !rt.has_script(rt.host.memory.get_class_name(object) ?? "", event) { return true }
     match srv.ask_script(mut rt, object, event, args) { .Some(.Bool(yes)) => !yes, .Some(_) => true, .None => false }
+}
+
+/// Whether its state says that `event`'s rule does not hold for an attack of creature `i` now.
+/// @derived ShooterGameServer.pdb UPrimalAIState::ShouldSkipRangeCheck (0x003f4040), ShouldSkipIntervalCheck (0x003f4060)
+priv fn ArkServer.state_waives(mut srv: ArkServer, mut rt: ServerBpRuntime, i: u64, attack: AskedAttack, event: str) -> bool {
+    srv.place_script_bodies(mut rt)
+    let at = srv.script_body(mut rt, i)
+    let state = srv.attack_state(mut rt, at, attack)
+    if !rt.has_script(rt.host.memory.get_class_name(state) ?? "", event) { return false }
+    match srv.ask_script(mut rt, state, event, Vec.new<blood_ark_bpvm.Value>()) { .Some(.Bool(yes)) => yes, .Some(_) => false, .None => false }
 }
 
 /// The state object that runs an attack of this body, made the first time it is asked.
@@ -126,7 +150,17 @@ fn ArkServer.step_script_attacks(mut srv: ArkServer) {
             for q in 0..asked.len() {
                 if asked[q].slot != a.slot { continue }
                 // One it cannot reach with yet is asked about when it can.
-                let reachable = srv.gameplay.attack_ready[i][k] <= 0.1f32 && away <= a.range && away >= a.min_range
+                let (any_range, no_wait) = (false, false)
+                if asked[q].asks_range || asked[q].asks_wait {
+                    if held.is_none() { held = std.mem.take(mut srv.creature_scripts.rt) }
+                    let .Some(rt) = std.mem.take(mut held) else { return }
+                    any_range = asked[q].asks_range && srv.state_waives(mut rt, i, asked[q], STATE_ANY_RANGE)
+                    no_wait = asked[q].asks_wait && srv.state_waives(mut rt, i, asked[q], STATE_NO_WAIT)
+                    held = .Some(move rt)
+                }
+                srv.gameplay.ai[i].attacks[k].flags = if any_range { a.flags | ATTACK_ANY_RANGE } else { a.flags & (0xFFFF_FFFFu32 - ATTACK_ANY_RANGE) }
+                if no_wait { srv.gameplay.attack_ready[i][k] = 0.0f32 }
+                let reachable = srv.gameplay.attack_ready[i][k] <= 0.1f32 && (any_range || (away <= a.range && away >= a.min_range))
                 let weight = 0.0f32
                 if reachable {
                     if held.is_none() { held = std.mem.take(mut srv.creature_scripts.rt) }
