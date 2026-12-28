@@ -486,7 +486,7 @@ fn ArkServer.send_char_rpc(mut srv: ArkServer, pi: u64, func_name: str, args: Ve
             srv.guid_cache,
         )?)
     } catch {
-        NetError { .. } => .None
+        NetError { detail } => { srv.not_1to1("body-call-not-sent:$func_name", detail); .None }
     }
     if res is .Some((b, ex)) {
         if !b.reliable && !srv.peers[pi].conn.is_net_ready() { return false }

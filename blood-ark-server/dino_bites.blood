@@ -166,7 +166,8 @@ priv fn ArkServer.land_bite(mut srv: ArkServer, i: u64, k: u64, target: i32) -> 
         push = pushed_speed(own.attacks[attack.slot.to_u64()], hide.heft)
     }
     let damage = attack.damage * dino_power(srv.gameplay, i) * share
-    let _ = apply_damage_and_torpor(mut srv.actors, mut srv.gameplay, t, i.to_i32(), damage, 0.0f32, srv.multipliers)
+    let hit = apply_damage_and_torpor(mut srv.actors, mut srv.gameplay, t, i.to_i32(), damage, 0.0f32, srv.multipliers)
+    srv.strike(srv.creature_blow(i, attack.slot.to_u64(), t, damage, hit.damage_dealt))
     // A survivor's own client moves its body.
     let gap = std.f32.sqrt(dx * dx + dy * dy)
     if push > 0.0f32 && gap > 1.0f32 && srv.gameplay.is_dead[t] == 0u8 && srv.gameplay.unconscious[t] == 0u8 && srv.actors.kind[t] != KIND_PLAYER {
