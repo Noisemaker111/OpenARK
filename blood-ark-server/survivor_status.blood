@@ -70,8 +70,6 @@ pub struct BodyClock {
     pub out_at: f64
     pub torpor_at: f64
     pub torpor_was: f32
-    /// A creature's stamina when its body last looked.
-    pub stamina_was: f32
 }
 
 /// @derived ShooterGameServer.pdb UPrimalCharacterStatusComponent::AdjustStatusValueModification (0x0056a6b0) what Fortitude is multiplied by for torpor
@@ -230,8 +228,8 @@ fn torpor_felt(actors: WorldActor.SoA, gp: ActorGameplay.SoA, ai: u64, with_woun
 }
 
 /// @derived ShooterGameServer.pdb UPrimalCharacterStatusComponent::UPrimalCharacterStatusComponent the times start long ago
-fn ArkServer.body_clock(srv: ArkServer, ai: u64) -> BodyClock {
-    srv.environment.clocks.lookup(ai) ?? BodyClock { spent_at: -1000.0f64, out_at: -1000.0f64, torpor_at: -1000.0f64, torpor_was: srv.gameplay.torpor[ai], stamina_was: 0.0f32 }
+priv fn ArkServer.body_clock(srv: ArkServer, ai: u64) -> BodyClock {
+    srv.environment.clocks.lookup(ai) ?? BodyClock { spent_at: -1000.0f64, out_at: -1000.0f64, torpor_at: -1000.0f64, torpor_was: srv.gameplay.torpor[ai] }
 }
 
 /// Moves one value of survivor `ai`, with what that costs their other values.

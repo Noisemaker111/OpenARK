@@ -957,13 +957,7 @@ pub fn step_ai_and_status_tick(
         {
             // @derived ShooterGameServer.pdb UPrimalCharacterStatusComponent::UpdateStatusValue (0x005649d0) TimeToRecoverAfterDecreaseStatusValue, GetStatusValueRecoveryRate (0x005704b0)
             let regen = actors.health[i] + gp.tame[i].heals * status_dt
-            let was = actors.health[i]
             actors.health[i] = if regen > actors.max_health[i] { actors.max_health[i] } else { regen }
-            if status_dt > 0.0f32 && runs_status(actors, gp, i) {
-                let s = gp.shared[i]
-                s.healed = actors.health[i] - was
-                gp.shared[i] = s
-            }
         }
         gp.health_was[i] = actors.health[i]
         // Conscious tamed dinos accumulate passive XP (`ExperienceAutomaticConsciousIncreaseSpeed` = 0.01,
