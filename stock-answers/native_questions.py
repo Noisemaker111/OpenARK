@@ -14,6 +14,7 @@ from engine_calls import construct
 import engine_calls
 from native_program import Program
 from native_calls import Calls
+from native_outside import Outside
 from script_questions import WHOLE, quoted
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -65,6 +66,8 @@ class Ask:
         self.active = False
         self.defaults = {}
         self.trace = Calls(p, self)
+        self.outside = Outside(self.a)
+        self.outside.install(self)
         self.budget = 30000
         self.a.make_default = self.default
         self.a.uc.hook_add(U.UC_HOOK_BLOCK, self.block)
@@ -260,6 +263,7 @@ class Ask:
         self.path, self.reads, self.last = set(), set(), 0
         mark = a.mark()
         self.trace.reset()
+        self.outside.reset()
         self.labels = self.roots.copy()
         before, given = [self.binding], [self.obj] if self.obj else []
         if self.ret:
@@ -333,6 +337,7 @@ class Ask:
                 writes.append(f".{name}={new}")
             if width(t) and (count or width(t) == n) and not t.endswith(("*", "&")) and not name.startswith(("Num", "MaxElements", "ObjectFlags", "InternalIndex")):
                 self.vary.append((name, t))
+        before.extend(self.outside.inputs)
         return "|".join(before), "|".join([answer, *sorted(writes), *calls]), self.path
 
     def ask(self, name):
