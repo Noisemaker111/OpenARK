@@ -50,7 +50,7 @@ priv fn ArkServer.handle_transfer_rpc(mut srv: ArkServer, pi: u64, rpc: DecodedR
 /// Covers BOTH post-join spawn RPCs and live Slice 5 survival gameplay RPCs (crafting, equip,
 /// item use, remote dino inventory transfer, level-up, weapon fire/combat & harvesting).
 fn ArkServer.handle_pc_rpc(mut srv: ArkServer, pi: u64, rpc: DecodedRpc) needs { std.sys.Fs, std.sys.Clock } {
-    if srv.handle_controller_call(pi, rpc) || srv.handle_inventory_rpc(pi, rpc) || srv.handle_remote_view_rpc(pi, rpc) || srv.handle_grinder_rpc(pi, rpc) || srv.handle_travel_rpc(pi, rpc) || srv.handle_tribe_pc_rpc(pi, rpc) || srv.handle_ark_data_rpc(pi, rpc) || srv.handle_taming_list_rpc(pi, rpc) || srv.handle_ark_survivor_rpc(pi, rpc) || srv.handle_turret_rpc(pi, rpc) || srv.handle_explorer_note_rpc(pi, rpc) || srv.handle_join_gift_rpc(pi, rpc) { return }
+    if srv.handle_controller_call(pi, rpc) || srv.handle_spectator_call(pi, rpc) || srv.handle_inventory_rpc(pi, rpc) || srv.handle_remote_view_rpc(pi, rpc) || srv.handle_grinder_rpc(pi, rpc) || srv.handle_travel_rpc(pi, rpc) || srv.handle_tribe_pc_rpc(pi, rpc) || srv.handle_ark_data_rpc(pi, rpc) || srv.handle_taming_list_rpc(pi, rpc) || srv.handle_ark_survivor_rpc(pi, rpc) || srv.handle_turret_rpc(pi, rpc) || srv.handle_explorer_note_rpc(pi, rpc) || srv.handle_join_gift_rpc(pi, rpc) { return }
     // 1. Live survival gameplay RPCs (Slice 5)
     if rpc.function_name == "ServerInventoryClearCraftQueue" {
         if !rpc.args.is_empty() && rpc.args[0] is .Object { v } { srv.clear_craft_queue_of(pi, v) }
@@ -439,6 +439,7 @@ fn ArkServer.handle_pc_rpc(mut srv: ArkServer, pi: u64, rpc: DecodedRpc) needs {
         srv.not_1to1("rpc-unported:PlayerController::${rpc.function_name}", "received and ignored")
     }
     let action = dispatch_post_join_pc_rpc(mut srv.peers[pi].post_join, rpc)
+    if rpc.function_name == "ServerUpdateCamera" { srv.follow_camera(pi) }
     if is_ack_poss && !srv.peers[pi].post_join.armed {
         srv.equip_stock_fists(pi)
         srv.peers[pi].post_join.armed = true
@@ -458,24 +459,31 @@ fn ArkServer.handle_pc_rpc(mut srv: ArkServer, pi: u64, rpc: DecodedRpc) needs {
         .SendOwnedItems { owner, include_inventory } => { srv.send_owned_items(pi, owner, include_inventory) }
         .CheckUnfreeze => { srv.check_unfreeze(pi) }
         .RespawnPlayer { spawn_point_id, spawn_region_index } => {
-            if srv.peers[pi].player_actor_idx is .Some(ai) {
-                if !srv.may_respawn(pi) || !srv.wakes_in_bed(pi, ai, spawn_point_id) { return }
-                let respawn_pt: Option<(Vec3, f32)> = if spawn_point_id > 0i32 {
-                    let team = if ai < srv.gameplay.is_dead.len() { srv.gameplay.targeting_team[ai] } else { 0i32 }
-                    let steam_id = if ai < srv.metadata.len() { srv.metadata[ai].steam_id } else { srv.peers[pi].handshake.steam_id }
-                    match srv.structures.request_bed_respawn(spawn_point_id, team, steam_id, srv.world_time_secs()) {
-                        .Allowed { loc, yaw, .. } => {
-                            srv.total_bed_respawns += 1u64
-                            .Some((loc, yaw))
-                        }
-                        .Denied { .. } => .None
-                    }
-                } else {
-                    let pt = srv.start_point(spawn_point_id, spawn_region_index)
-                    .Some((pt, 0.0f32))
-                }
-                if respawn_pt is .Some((pt, yaw)) { srv.respawn_survivor(pi, pt, yaw) }
-            }
+            srv.peers[pi].view.watching.asked_spawn = (spawn_point_id, spawn_region_index)
+            srv.respawn_at(pi, spawn_point_id, spawn_region_index)
         }
+    }
+}
+
+/// Brings a dead survivor back in bed `spawn_point_id`, or at a start point of the region without one.
+/// @derived ShooterGameServer.pdb APlayerController::ServerRestartPlayer_Implementation (0x0262fd90) PlayerCanRestart
+fn ArkServer.respawn_at(mut srv: ArkServer, pi: u64, spawn_point_id: i32, spawn_region_index: i32) needs { std.sys.Fs } {
+    if srv.peers[pi].player_actor_idx is .Some(ai) {
+        if !srv.may_respawn(pi) || !srv.wakes_in_bed(pi, ai, spawn_point_id) { return }
+        let respawn_pt: Option<(Vec3, f32)> = if spawn_point_id > 0i32 {
+            let team = if ai < srv.gameplay.is_dead.len() { srv.gameplay.targeting_team[ai] } else { 0i32 }
+            let steam_id = if ai < srv.metadata.len() { srv.metadata[ai].steam_id } else { srv.peers[pi].handshake.steam_id }
+            match srv.structures.request_bed_respawn(spawn_point_id, team, steam_id, srv.world_time_secs()) {
+                .Allowed { loc, yaw, .. } => {
+                    srv.total_bed_respawns += 1u64
+                    .Some((loc, yaw))
+                }
+                .Denied { .. } => .None
+            }
+        } else {
+            let pt = srv.start_point(spawn_point_id, spawn_region_index)
+            .Some((pt, 0.0f32))
+        }
+        if respawn_pt is .Some((pt, yaw)) { srv.respawn_survivor(pi, pt, yaw) }
     }
 }

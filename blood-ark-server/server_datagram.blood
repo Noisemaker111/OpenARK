@@ -509,7 +509,7 @@ fn ArkServer.settle_arrival(mut srv: ArkServer, pi: u64, p_idx: u64, new_here: b
     let _ = srv.load_peer_profile_from_disk(steam_id, p_idx)
     // There is no respawn screen yet: a survivor killed while logged out wakes up
     // where they fell instead of loading in as an unplayable corpse.
-    if p_idx < srv.gameplay.is_dead.len() && srv.gameplay.is_dead[p_idx] != 0u8 && !srv.departed.contains(p_idx) {
+    if p_idx < srv.gameplay.is_dead.len() && srv.gameplay.is_dead[p_idx] != 0u8 && !srv.has_no_body(p_idx) {
         srv.gameplay.is_dead[p_idx] = 0u8
         srv.gameplay.ai_state[p_idx] = AI_STATE_IDLE
         srv.gameplay.torpor[p_idx] = 0.0f32
