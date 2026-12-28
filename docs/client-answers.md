@@ -51,6 +51,8 @@ parts take more than five minutes the first time) goes on from there when it is 
 What a function reads beyond its own fields comes in as arguments:
 
 - A list is a `Vec` in the struct that holds it. A loop over it is a loop in Blood; one whose rounds are known is written out.
+- Writes into a list happen in ARK's order. Two places of one kind may be the same place, so a later read asks each write
+  before it. Where a loop would need what the list held before the loop wrote there, the function is left out.
 - Objects that point at each other, such as a class and the class it is made from, are a `Map` by address (`every_u_class`).
 - The program's globals are fields of `ArkProgram`. When there is no usable public declaration, the reader looks up
   file and function statics by address in the PDB's data records. The type must cover the entire read without crossing
@@ -65,6 +67,12 @@ What a function can only tell at start-up (a static it sets the first time) is f
 An object is often of a class below the one its pointer is declared with. The reader takes it for the class the code makes sure of
 (a cast, a weak pointer's own type) or calls a function of; past the end of the declared class, for the one class below that has
 something there. Where two would do, the function is left out.
+
+Which functions a virtual call can reach comes from the class tables in the program: the class's own, the table of its second and
+later parents, or, for a class that has no functions itself, the only class that fills them in. A function that leaves a thing
+as another class than it was given is left out, because that is part of the answer and no field says it.
+`stock-answers/left_out.tsv` names functions that read well and still answer otherwise than ARK, each with its reason; take the
+line out when the reason is gone.
 
 Two things the machine code cannot say are taken as given, and `/// Holds where ...` above a function names the one it leans on:
 a virtual call goes to the version of the class its pointer names, and a function's statics are already set up. A caller that has

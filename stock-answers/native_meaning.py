@@ -11,7 +11,7 @@ import struct
 import sys
 from collections import namedtuple
 from dataclasses import replace
-from functools import cached_property
+from functools import cached_property, lru_cache
 from types import SimpleNamespace
 
 from capstone import x86
@@ -1216,19 +1216,8 @@ class Reader:
                 name, symbol = found
             sig = self.call_signature(rva, name, symbol, s)
         except NotPlain:
-            # Its names take different things. What it does is known all the same, and one that only copies has one thing it takes.
-            ops = [(i.mnemonic, i.op_str) for i in self.p.md.disasm(self.a.read(to, self.sizes[rva]), to)]
-            low = self.reg(s, "ecx")
-            if ops == [("mov", "rax, rcx"), ("ret", "")]:
-                s.calls += ((">folded-pointer", (("void *", self.reg(s, "rcx")),)),)
-            elif ops == [("mov", "eax, ecx"), ("ret", "")] and low.op == "ext" and low.a[0].op in ("leaf", "elem") and low.a[0].a[-1].kind == "name":
-                s.calls += ((">folded-low32", (("FName", low.a[0]),)),)
-            elif len(ops) == 2 and ops[1] == ("ret", "") and re.fullmatch(r"mov (al|ax|eax|rax), (0x)?[0-9a-f]+", " ".join(ops[0])):
-                # It reads nothing it was handed, so it goes by the name of the whole group.
-                s.calls += ((">" + quoted(self.p.folded_name(rva)) + "()", ()),)
-            else:
-                # No answer of ARK's ever comes this way: the asker has no name for it either.
-                s.calls += ((">one of several functions with the same code()", ()),)
+            # Its names take different things. What it does is known all the same.
+            s.calls += (self.one_of_many(rva, s),)
             return self.whole(rva, s)
         except Unanswered as e:
             raise NotPlain(str(e)) from None
@@ -1579,6 +1568,46 @@ class Reader:
 
     AT_HAND = ("UWorld", "ULevel", "AShooterGameState", "APrimalWorldSettings", "UShooterGameInstance", "AShooterGameMode", "UShooterEngine",
                "UShooterGameUserSettings", "UShooterGameViewportClient")
+
+    def one_of_many(self, r, s):
+        """How a call of a body with several names is told: by what is taken for sure, in the asker's own forms."""
+        ops = [(i.mnemonic, i.op_str) for i in self.p.md.disasm(self.a.read(BASE + r, self.sizes[r]), BASE + r)]
+        name, takes = ">" + quoted(self.p.folded_name(r)), ("void *", node("unseen", 64))
+        if ops[-1] in (("ret", ""), ("ret", "0")) and len(ops) <= 2:
+            what, how = ops[0]
+            to, _, given = how.partition(", ")
+            if len(ops) == 1 or (what, how) == ("xor", "eax, eax") or what == "mov" and to in ("al", "ax", "eax", "rax") and given[0] in "-0123456789":
+                return name + "()", ()
+            if (what, how) == ("mov", "rax, rdx"):
+                return name, (takes, ("void *", self.reg(s, "rdx")))
+            if (what, how) == ("mov", "eax, edx"):
+                return name, (takes, ("unsigned int", self.reg(s, "edx")))
+            if (what, how) == ("mov", "rax, rcx"):
+                return ">folded-pointer", (("void *", self.reg(s, "rcx")),)
+            low = self.reg(s, "ecx")
+            if (what, how) == ("mov", "eax, ecx") and low.op == "ext" and low.a[0].op in ("leaf", "elem") and low.a[0].a[-1].kind == "name":
+                return ">folded-low32", (("FName", low.a[0]),)
+        if not (slots := self.pointer_slots(r)):
+            # No question hears this one: the asker has no name for it either.
+            return ">one of several functions with the same code()", ()
+        sure, most = slots
+        given = [("void *", s.regs[("rcx", "rdx", "r8", "r9")[i]] if i < 4 else self.load(s, "stack", s.regs["rsp"].a[1] + 8 + 8 * i, 8)) for i in range(sure)]
+        return name, (*given, *[takes] * (most - sure))
+
+    @lru_cache(maxsize=4096)
+    def pointer_slots(self, r):
+        """The fewest and the most things its names take, where all of them are pointers."""
+        counts = set()
+        for name, symbol in self.p.aliases(r):
+            try:
+                sig = self.p.prototype(r, name, symbol)
+                if (not all(t.endswith(("*", "&")) for t in sig.params) or sig.params[:2] == ("UFunction *", "void *")
+                        or sig.params[-2:] == ("FFrame &", "void *")):
+                    return None
+                counts.add(int(sig.member) + int(self.stored(sig)) + len(sig.params))
+            except (Unanswered, NotPlain, KeyError):
+                return None
+        return (min(counts), max(counts)) if counts and (len(counts) == 1 or max(counts) <= 4) else None
 
     def callee(self, r, s):
         """Several names may share one body: the one that fits what it is called on, as the asker decides it."""
