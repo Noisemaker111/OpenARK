@@ -34,19 +34,28 @@ class NotPlain(Exception):
 # ---- expressions -------------------------------------------------------------------------------------------------------------
 
 class Node:
-    __slots__ = ("op", "w", "a", "n")
+    __slots__ = ("op", "w", "a", "n", "hole")
     made = {}
 
     def __repr__(self):
         return f"{self.op}:{self.w}{self.a}"
 
 
+STRICT = frozenset("""not both either eq ult slt feq flt fle nan add sub mul and or xor shl shr sar udiv urem sdiv srem sext
+    fadd fsub fmul fdiv fsqrt fneg fabs from_int to_int resize""".split())
+
+
 def node(op, w, *a):
+    if op in STRICT and any(isinstance(x, Node) and x.op == "unk" for x in a):
+        # What is worked out from something undefined is undefined.
+        op, a = "unk", ()
     key = (op, w, *((id(x) if isinstance(x, Node) else x) for x in a))
     found = Node.made.get(key)
     if found is None:
         found = Node()
         found.op, found.w, found.a, found.n = op, w, a, len(Node.made)
+        # Two undefined values are one node and still not the same: nothing with one in it may be taken as equal to anything.
+        found.hole = op == "unk" or any(isinstance(x, Node) and x.hole for x in a)
         Node.made[key] = found
     return found
 
@@ -151,7 +160,7 @@ def ite(c, a, b):
         return b
     if c.op == "not":
         return ite(c.a[0], b, a)
-    if a.op == "unk" or b.op == "unk":
+    if a.op == "unk" or b.op == "unk" or c.op == "unk":
         # What one side leaves undefined nobody may read.
         return node("unk", a.w)
     if a.op == "ite" and a.a[0] is c:
@@ -207,7 +216,7 @@ def no(c):
 
 
 def both(a, b):
-    if is_const(a, 0) or is_const(b, 0) or a is no(b):
+    if is_const(a, 0) or is_const(b, 0) or a is no(b) and not a.hole:
         return ZERO
     if is_const(a, 1) or a is b:
         return b
@@ -217,7 +226,7 @@ def both(a, b):
 
 
 def either(a, b):
-    if is_const(a, 1) or is_const(b, 1) or a is no(b):
+    if is_const(a, 1) or is_const(b, 1) or a is no(b) and not a.hole:
         return ONE
     if is_const(a, 0) or a is b:
         return b
@@ -250,9 +259,9 @@ def bitwise(op, a, b):
         return node("unk", w)
     if w == 1 and op != "xor":
         return (both if op == "and" else either)(a, b)
-    if a is b:
+    if a is b and not (a.hole and op == "xor"):
         return const(0, w) if op == "xor" else a
-    if op == "xor":
+    if op == "xor" and not (a.hole or b.hole):
         for x, y in ((a, b), (b, a)):
             if x.op == "xor" and y in x.a:
                 return x.a[1] if x.a[0] is y else x.a[0]
@@ -284,7 +293,7 @@ def add(a, b):
 def sub(a, b):
     if b.op == "const":
         return add(a, const(-b.a[0], a.w))
-    if a is b and a.op != "unk":
+    if a is b and not a.hole:
         return const(0, a.w)
     if a.op == b.op == "ptr" and a.a[0] == b.a[0]:
         return const(a.a[1] - b.a[1], 64)
@@ -318,7 +327,7 @@ def shift_left(a, k):
 
 def same(a, b):
     """a == b"""
-    if a is b and a.op != "unk":
+    if a is b and not a.hole:
         return ONE
     if a.op == b.op == "const":
         return const(a.a[0] == b.a[0], 1)
@@ -352,7 +361,7 @@ def same(a, b):
         return node("unk", 1)
     if a.op == "add" and a.a[1].op == b.op == "const":
         return same(a.a[0], const(b.a[0] - a.a[1].a[0], a.w))
-    if a.w == 64 and (points(a) or points(b)) and b.op != "const":
+    if a.w == 64 and (points(a) or points(b)) and b.op != "const" and not (a.hole or b.hole):
         # Two places in one list are the same where their numbers in it are.
         (one, x), (two, y) = linear(a), linear(b)
         rest = {k: d for k in {**one, **two} if (d := one.get(k, 0) - two.get(k, 0))}
@@ -372,7 +381,7 @@ def less(kind, a, b):
         if kind == "slt":
             x, y = (v - (1 << a.w) if v >> (a.w - 1) else v for v in (x, y))
         return const(x < y, 1)
-    if a is b and a.op != "unk":
+    if a is b and not a.hole:
         return ZERO
     if kind == "ult" and is_const(b, 0):
         return ZERO
@@ -1160,18 +1169,19 @@ class Reader:
         first = s
         for _ in range(65):
             ends = self.round(fn, head, s.copy(), stops, inside)
+            if head not in ends:
+                # It does not come back: no loop from here on.
+                return ends
             if len(ends) != 1:
                 break
-            (to, (_, s)), = ends.items()
-            if to != head:
-                return ends
+            (_, (_, s)), = ends.items()
         s = first
         loop = Loop(head)
         for _ in range(12):
             begin = self.named(loop, s)
             ends = self.round(fn, head, begin.copy(), stops, inside)
             if head not in ends:
-                return ends
+                raise NotPlain("a loop that stops coming back")
             if not self.changed(loop, s, begin, ends[head][1]):
                 break
         else:
