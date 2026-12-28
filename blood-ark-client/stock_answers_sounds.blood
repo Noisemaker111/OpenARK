@@ -149,8 +149,42 @@ priv const SOUND_STEPS: [(f32, u8); 11] = [(0.0f32, 0u8), (0.033f32, 0u8), (0.25
 
 /// What we answer to a question about sounds; `.None` when it is about something else.
 fn sounds_like_ark(function: str, n: Vec<f32>) -> Option<Vec<f32>> {
+    if function == "FXAudio2Device::GetOutputMatrix" { return .Some(sound_card_mix(SoundCard { channels: n[0].to_u32(), speakers: n[1].to_u32() })) }
+    if function == "FXAudio2SoundSource::Update" { return .Some(voice_like_ark(n)) }
     if function != "FActiveSound::UpdateWaveInstances" { return .None }
     .Some(cue_like_ark(n, .None))
+}
+
+/// One heard wave on its way to the speakers, told as ARK tells its sound card: where it is sent, from how many channels to
+/// how many, and how loud each goes to each.
+priv fn voice_like_ark(n: Vec<f32>) -> Vec<f32> {
+    let a = AskedSound { n: n.clone() }
+    let app = a.one()
+    let h = HeardWave { place: 0u64, wave: 0u64, volume: a.one(), pitch: a.one(), high: a.one(), stereo_bleed: a.one(), bass_bleed: a.one(), centre_volume: a.one(), radio_volume: a.one(), omni_radius: a.one() }
+    h.spatial = a.yes()
+    h.radio = a.yes()
+    h.centre_only = a.yes()
+    let echo = a.yes()
+    let of = SoundChannels { ogg: a.yes(), count: a.count() }
+    let card = SoundCard { channels: a.one().to_u32(), speakers: a.one().to_u32() }
+    let turn = SoundTurn { x: a.one(), y: a.one(), z: a.one(), w: a.one() }
+    let ear = a.point()
+    let v = sound_voice(h, a.point(), of, SoundHead.turned(ear, turn), card, echo, app)
+    let out = [v.pitch, v.filter, v.damping, 0.0f32, of.count.to_f32(), 6.0f32]
+    for i in 0..of.count * 6u64 { out.push(v.dry[i]) }
+    if echo {
+        out.push(1.0f32)
+        out.push(of.count.to_f32())
+        out.push(2.0f32)
+        for i in 0..of.count * 2u64 { out.push(v.echo[i]) }
+    }
+    if h.radio && of.count <= 2u64 {
+        out.push(if echo { 2.0f32 } else { 1.0f32 })
+        out.push(of.count.to_f32())
+        out.push(6.0f32)
+        for i in 0..of.count * 6u64 { out.push(v.radio[i]) }
+    }
+    out
 }
 
 /// The cue of a question played with its numbers, or `file`, the same cue as the client reads it from the game's files.
