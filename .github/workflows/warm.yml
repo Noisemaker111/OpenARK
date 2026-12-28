@@ -10,7 +10,7 @@ permissions:
   contents: read
 concurrency:
   group: warm
-  cancel-in-progress: true
+  cancel-in-progress: false # one cut off keeps nothing: 28 of a day's 73 were, and the next made it all again
 jobs:
   warm:
     runs-on: ubuntu-24.04
