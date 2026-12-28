@@ -6,6 +6,8 @@ import re
 import struct
 from decimal import ROUND_HALF_UP, Context, Decimal
 
+from unicorn import x86_const as X
+
 from ark_image import BASE, Double, GoOn, Unanswered
 
 M = ctypes.CDLL("libm.so.6")
@@ -249,7 +251,9 @@ def has_interfaces(a, cls, listed):
 def _static_class(m):
     def make(a):
         # Classes of the same shape share one body, and then the place to fill says which it is.
-        kind = a.class_kept_at.get(a.arg(2), m[1])
+        # The class's own `StaticClass` says so too, and hands over no place to fill where the compiler left that out.
+        asks = re.fullmatch(r"(\w+)::StaticClass\+0x\w+", a.name_of(a.u64(a.uc.reg_read(X.UC_X86_REG_RSP))))
+        kind = asks[1] if asks else a.class_kept_at.get(a.arg(2), m[1])
         places = a.class_pointers.get(kind, ())
         if len(places) != 1:
             raise Unanswered(f"class {kind} is kept in {len(places)} globals")

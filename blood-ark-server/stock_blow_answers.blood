@@ -1,0 +1,26 @@
+/// What each kind of damage leaves on whom it hits (`stock-answers/blow_questions.py`), answered by the rules the server
+/// itself asks.
+namespace blood_ark_server
+
+/// How many changes a question has room for.
+/// @derived stock-answers/blow_questions.py CHANGES
+const BLOW_CHANGES: u64 = 2u64
+const BLOW_CHANGE_FACTS: u64 = 11u64
+
+fn AskedContent.answer_blow(mut c: AskedContent, q: StockAnswer) -> Vec<f32> needs { std.sys.Fs } {
+    let at = c.book.find(c.roots, q.subject)
+    let who = q.inputs[0]
+    let (asked, dealt) = (answer_f32(q.inputs[1]), answer_f32(q.inputs[2]))
+    let buff = buff_left(c.book.classes[at], who == "survivor", who != "wild")
+    let changes = load_slow_changes(c.roots, q.subject)
+    let out: Vec<f32> = [if buff.is_empty() { 0.0f32 } else { name_number(buff) }, changes.len().to_f32()].to_vec()
+    for k in 0..changes.len() {
+        let s = changes[k]
+        // The class of the creature asked about has 100 of the first value at most, 200 of the second and so on.
+        let most: Option<f32> = if who == "tame" { .Some(100.0f32 * (s.status.to_f32() + 1.0f32)) } else { .None }
+        let (amount, speed) = s.comes_to(dealt, asked, most)
+        for v in [s.status.to_f32(), amount, speed, one_if(s.keeps_on), one_if(s.sets), s.label.to_f32(), one_if(s.replaces), s.most, one_if(s.sets_more), one_if(s.untameable), 0.0f32] { out.push(v) }
+    }
+    while out.len() < 2u64 + BLOW_CHANGES * BLOW_CHANGE_FACTS { out.push(0.0f32) }
+    out
+}
