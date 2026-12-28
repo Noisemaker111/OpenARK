@@ -7,7 +7,7 @@ second copy for a preview, so what works in Mod Studio's local world is the code
 | Who loads it | State |
 |---|---|
 | Our server (`--mod-library`, `--mod-folder`; `blood-ark-server/mod_host.blood`) | Runs Dino Books |
-| Our client (`--mod-library`; `blood-ark-client/mod_client.blood`) | Runs Dino Books' keys, clicks, messages and pages. It says what is on the pages (`get:mod.shows`); it does not draw them, hold the book up or play its sounds yet |
+| Our client (`--mod-library`; `blood-ark-client/mod_client.blood`) | Runs Dino Books' keys, clicks, messages and pages. It draws the pages where the book holds them, and says what is on them (`get:mod.shows`); the book itself, the hands and its sounds are not there yet |
 | Stock server and stock client add-ons (`livemods`, the payload) | Not yet: they still run the Rust Dino Books |
 
 Server and client load the same file. A mod tells them apart by what it is told: only a client sends `frame`.
@@ -65,8 +65,10 @@ On a client a mod asks other things:
 | `show <mark>...` | What is on its pages from now on |
 | `book open <tier>`, `book shut <tier>`, `sound <cue> <pitch>`, `took` | |
 
-A page is 600 by 800. Its marks, drawn in order, one per line: `page left|right <width> <lift>`,
-`wash x y w h rgb a rgb a down|across`, `picture x y w h u0 v0 u1 v1 rgb a <path>` (`icon:<class>` is the species' own),
+A page is 600 by 800. Its marks, drawn in order, one per line: `page <corner> <corner> <corner> <corner>`
+(where it is held: its corners as the reader sees them, top left first and clockwise, each `forward,right,up` of the eye in
+centimetres; what follows is on it),
+`wash x y w h rgb a rgb a down|across`, `picture x y w h u0 v0 u1 v1 rgb a <path>` (`icon:<class path>` is the species' own, as ARK's `GetDinoEntryIcon` finds it),
 `text x y size rgb a left|middle|right title|label|value <words>` and `notice <text>`.
 
 Try the server's on the running world: `bash tools/world.sh do "server:get|creature:{Raptor}|TamedName|@at"`.
