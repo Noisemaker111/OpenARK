@@ -1,0 +1,113 @@
+/// A scroll box: what is inside it, its bar and the shadows over its ends, and the room each takes.
+namespace blood_ark_client
+
+/// Of a scroll box's asset: the pictures of its bar and of the shadows, and which way it goes.
+/// @derived UScrollBox, FScrollBoxStyle, FScrollBarStyle (ShooterGame.pdb)
+pub struct UmgScrollStyle {
+    pub sideways: bool
+    /// Over the start and the end of what is inside: top and bottom, or left and right.
+    pub start_shadow: UmgBrush
+    pub end_shadow: UmgBrush
+    pub track: UmgBrush
+    pub thumb: UmgBrush
+}
+
+/// The room between the bar's edge and what is drawn in it, on each side.
+/// @derived SScrollBar::Construct (ShooterGame.pdb)
+const UMG_SCROLL_BAR_EDGE: f32 = 2.0f32
+/// What the thumb holds, whatever its picture.
+/// @derived SScrollBox::ConstructScrollBar (ShooterGame.pdb)
+const UMG_SCROLL_THUMB: f32 = 5.0f32
+/// Under what is inside, so its last line is never cut.
+/// @derived SScrollBox::Construct (ShooterGame.pdb)
+const UMG_SCROLL_UNDER: f32 = 1.0f32
+
+/// A picture of the engine's own style, of its own size.
+/// @derived FCoreStyle::Create (ShooterGame.pdb)
+priv fn umg_scroll_picture(picture: str, draw_as: UmgBrushDrawType, margin: f32, w: f32, h: f32) -> UmgBrush {
+    let b = UmgBrush.engine(picture, margin, 1.0f32)
+    b.draw_as = draw_as
+    b.image_w = w
+    b.image_h = h
+    b
+}
+
+/// @derived UScrollBox::UScrollBox, FCoreStyle::Create (ShooterGame.pdb)
+pub fn umg_scroll_style(props: UmgProps) -> UmgScrollStyle {
+    let sideways = umg_ascii_lower(props.text_opt("Orientation") ?? "").contains("horizontal")
+    let box = umg_struct_of(props, "WidgetStyle")
+    let bar = umg_struct_of(props, "WidgetBarStyle")
+    let (sw, sh) = if sideways { (8.0f32, 64.0f32) } else { (64.0f32, 8.0f32) }
+    let (start, end, track) = if sideways { ("Left", "Right", "Horizontal") } else { ("Top", "Bottom", "Vertical") }
+    UmgScrollStyle {
+        sideways
+        start_shadow: umg_brush_of(box, "${start}ShadowBrush", umg_scroll_picture("ScrollBoxShadow$start", .Image, 0.0f32, sw, sh))
+        end_shadow: umg_brush_of(box, "${end}ShadowBrush", umg_scroll_picture("ScrollBoxShadow$end", .Image, 0.0f32, sw, sh))
+        track: umg_brush_of(bar, "${track}BackgroundImage", umg_scroll_picture("Scrollbar_Background_$track", .Image, 0.0f32, 8.0f32, 8.0f32))
+        thumb: umg_brush_of(bar, "NormalThumbImage", umg_scroll_picture("Scrollbar_Thumb", .Box, 0.25f32, 0.0f32, 0.0f32))
+    }
+}
+
+/// What all that is inside asks for: one after the other, or in lines of so many of one size.
+/// @derived SScrollPanel::ComputeDesiredSize (ShooterGame.pdb)
+pub fn umg_scroll_inside(doc: UmgDocument, n: UmgWidgetNode, sizes: [(f32, f32)], scale: f32) -> (f32, f32) {
+    let shown = 0u64
+    let w = 0.0f32
+    let h = 0.0f32
+    for i in 0..n.children.len() {
+        let cn = doc.nodes[n.children[i]]
+        if !cn.visibility.takes_layout_space() { continue }
+        shown += 1u64
+        let p = cn.slot.padding
+        if n.data_list_horizontal {
+            w += sizes[i].0 + (p.left + p.right) * scale
+            h = std.f32.max(h, sizes[i].1)
+        } else {
+            w = std.f32.max(w, sizes[i].0)
+            h += sizes[i].1 + (p.top + p.bottom) * scale
+        }
+    }
+    let per_line = n.data_list_cols.to_u64()
+    if per_line == 0u64 { return (w, h) }
+    if shown == 0u64 { return (0.0f32, 0.0f32) }
+    let across = std.num.min(shown, per_line).to_f32()
+    let lines = ((shown + per_line - 1u64) / per_line).to_f32()
+    let (cols, rows) = if n.data_list_horizontal { (lines, across) } else { (across, lines) }
+    let px = n.data_list_pad_x
+    let py = n.data_list_pad_y
+    let m = n.data_list_margin
+    let (mx, my) = if n.data_list_use_pad_as_margin { (px * 2.0f32, py * 2.0f32) } else { (m.left + m.right, m.top + m.bottom) }
+    ((cols * n.data_list_item_w + (cols - 1.0f32) * px + mx) * scale, (rows * n.data_list_item_h + (rows - 1.0f32) * py + my) * scale)
+}
+
+/// How wide the bar is beside what scrolls (how high, under a box that goes sideways).
+/// @derived SScrollBar::Construct, SScrollBarTrack::ComputeDesiredSize (ShooterGame.pdb)
+pub fn umg_scroll_bar_width(st: UmgScrollStyle) -> f32 {
+    let track = if st.sideways { st.track.image_h } else { st.track.image_w }
+    // The thumb is a border around an empty space, with a border's own padding on both sides.
+    2.0f32 * UMG_SCROLL_BAR_EDGE + std.f32.max(track, UMG_SCROLL_THUMB + 2.0f32 * UMG_EMPTY_BORDER_EDGE)
+}
+
+/// What a scroll box asks for, given what is inside: at least its shadows. Its bar is there only when something is out of sight,
+/// which it is not when the box gets what it asks for.
+/// @derived SScrollBox::Construct, SOverlay::ComputeDesiredSize, SScrollBar::ShouldBeVisible (ShooterGame.pdb)
+pub fn umg_scroll_size(st: UmgScrollStyle, inside: (f32, f32), scale: f32) -> (f32, f32) {
+    let (w, h) = inside
+    if st.sideways { w += UMG_SCROLL_UNDER * scale } else { h += UMG_SCROLL_UNDER * scale }
+    let a = st.start_shadow
+    let b = st.end_shadow
+    (std.f32.max(w, std.f32.max(a.image_w, b.image_w) * scale), std.f32.max(h, std.f32.max(a.image_h, b.image_h) * scale))
+}
+
+/// Where what is inside is seen, and the bar when one is needed.
+/// @derived SScrollBox::Construct, SScrollBar::ShouldBeVisible, SScrollBox::Tick (ShooterGame.pdb)
+pub fn umg_scroll_parts(st: UmgScrollStyle, rect: UmgRect, inside: (f32, f32), scale: f32) -> (UmgRect, Option<UmgRect>) {
+    let room = if st.sideways { rect.w } else { rect.h }
+    let long = if st.sideways { inside.0 } else { inside.1 }
+    if long <= 0.0f32 || (room - UMG_SCROLL_UNDER * scale) / long >= 0.9999f32 { return (rect, .None) }
+    let bar = umg_scroll_bar_width(st) * scale
+    if st.sideways {
+        return (UmgRect.new(rect.x, rect.y, rect.w, std.f32.max(0.0f32, rect.h - bar)), .Some(UmgRect.new(rect.x, rect.y + rect.h - bar, rect.w, bar)))
+    }
+    (UmgRect.new(rect.x, rect.y, std.f32.max(0.0f32, rect.w - bar), rect.h), .Some(UmgRect.new(rect.x + rect.w - bar, rect.y, bar, rect.h)))
+}

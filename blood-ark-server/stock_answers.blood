@@ -144,7 +144,7 @@ priv fn answer_like_ark(function: str, q: StockAnswer, kinds: Map<str, u16>) -> 
         let target = q.inputs[1]
         let at_player = target == "Player" || target == "Asleep"
         // One `read_ai_attacks` leaves out is never used.
-        if n[8] != 0.0f32 || n[3] <= 0.0f32 || n[2] <= 0.0f32 { return .Some([0.0f32]) }
+        if n[8] != 0.0f32 || n[26] == 0.0f32 || n[3] < 0.0f32 || n[2] <= 0.0f32 { return .Some([0.0f32]) }
         let a = AttackSpec.none()
         a.weight = n[2]
         a.range = n[3]
@@ -155,6 +155,7 @@ priv fn answer_like_ark(function: str, q: StockAnswer, kinds: Map<str, u16>) -> 
         a.flags = attack_mark(n[9], ATTACK_SKIP_TAMED) | attack_mark(n[10], ATTACK_SKIP_UNTAMED) | attack_mark(n[11], ATTACK_SKIP_TAMED)
             | attack_mark(n[12], ATTACK_PLAYERS_ONLY) | attack_mark(n[13], ATTACK_PLAYERS_ONLY) | attack_mark(n[14], ATTACK_SKIP_FLYERS)
             | attack_mark(n[17], ATTACK_NEEDS_WALKING) | attack_mark(n[18], ATTACK_NEEDS_SWIMMING) | attack_mark(n[19], ATTACK_NOT_SWIMMING) | attack_mark(n[24], ATTACK_CHECKS_FACING)
+            | attack_mark(n[20], ATTACK_HOLDS_STILL) | attack_mark(n[21], ATTACK_HOLDS_FALLING)
         let ai = DinoAi.unread()
         ai.attacks[0u64] = a
         ai.attack_count = 1u8

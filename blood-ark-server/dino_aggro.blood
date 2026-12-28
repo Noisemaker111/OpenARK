@@ -28,6 +28,8 @@ pub const ATTACK_NEEDS_SWIMMING: u32 = 64
 pub const ATTACK_NOT_SWIMMING: u32 = 128
 /// @derived ShooterGameServer.pdb FDinoAttackInfo bAIForceAttackDotProductCheck
 pub const ATTACK_CHECKS_FACING: u32 = 256
+/// @derived ShooterGameServer.pdb FDinoAttackInfo bAttackStopsMovementAllowFalling
+pub const ATTACK_HOLDS_FALLING: u32 = 512
 
 /// Cooked `AttackStateTypeClass` families the server runs beside the plain swing.
 /// @derived ShooterGameServer.pdb UPrimalAIStateDinoSpiderRangedWebState, UPrimalAIStateDinoSpiderRangedAcidState, UPrimalAIStateDinoSpiderMinions
@@ -195,6 +197,7 @@ pub fn read_ai_attacks(roots: ArkMapRoots, body: Vec<ChainLink>) -> ([AttackSpec
         let a = AttackSpec.none()
         a.slot = i.to_u8()
         let skip_ai = false
+        let has_state = false
         let null_damage_type = false
         let weights_listed = 0u64
         for j in 0..props.props.len() {
@@ -224,9 +227,13 @@ pub fn read_ai_attacks(roots: ArkMapRoots, body: Vec<ChainLink>) -> ([AttackSpec
             else if name == "bUseSecondaryAnimationInAir" { a.air_second = on }
             else if name == "bSkipAI" { skip_ai = on }
             else if name == "ActivateAttackRange" { a.activate = cooked_f32(p.value) ?? 0.0f32 }
-            else if name == "AttackStateTypeClass" && p.value is .Object { index } { a.special = special_of(import_package_path(body[c].pkg, index)) }
+            else if name == "AttackStateTypeClass" && p.value is .Object { index } {
+                has_state = index != 0i32
+                a.special = special_of(import_package_path(body[c].pkg, index))
+            }
             else if name == "bSkipOnFlyers" && on { a.flags = a.flags | ATTACK_SKIP_FLYERS }
             else if name == "bAttackStopsMovement" && on { a.flags = a.flags | ATTACK_HOLDS_STILL }
+            else if name == "bAttackStopsMovementAllowFalling" && on { a.flags = a.flags | ATTACK_HOLDS_FALLING }
             else if name == "bSkipUntamed" && on { a.flags = a.flags | ATTACK_SKIP_UNTAMED }
             else if (name == "bSkipTamed" || name == "bOnlyOnWildDinos") && on { a.flags = a.flags | ATTACK_SKIP_TAMED }
             else if name == "DotProductCheckMin" { a.facing_min = cooked_f32(p.value) ?? 0.0f32 }
@@ -242,7 +249,8 @@ pub fn read_ai_attacks(roots: ArkMapRoots, body: Vec<ChainLink>) -> ([AttackSpec
             a.damage = 0.0f32
             if a.activate > 0.0f32 && a.anims > 0u8 { a.special = SPECIAL_TAUNT }
         }
-        if skip_ai || (a.damage <= 0.0f32 && a.special == SPECIAL_NONE) || a.range <= 0.0f32 || a.weight <= 0.0f32 { continue }
+        // Only an attack with a state class is ever used; one of range 0 only when the target is at distance 0.
+        if skip_ai || !has_state || (a.damage <= 0.0f32 && a.special == SPECIAL_NONE) || a.range < 0.0f32 || a.weight <= 0.0f32 { continue }
         a.start_within = if a.activate > 0.0f32 { a.activate } else { a.range + chain_f32(body, "DefaultActivateAttackRangeOffset", 0i32, 70.0f32) }
         out[count.to_u64()] = a
         count += 1u8
@@ -278,6 +286,8 @@ pub fn choose_attack(ai: DinoAi, ready_in: [f32; 8], scene: AttackScene, roll: f
         if !scene.at_player && (a.flags & ATTACK_PLAYERS_ONLY) != 0u32 { continue }
         let swims = scene.mode == MODE_SWIMMING
         if (scene.mode != MODE_WALKING && (a.flags & ATTACK_NEEDS_WALKING) != 0u32) || (!swims && (a.flags & ATTACK_NEEDS_SWIMMING) != 0u32) || (swims && (a.flags & ATTACK_NOT_SWIMMING) != 0u32) { continue }
+        // One that stops the creature is not begun in the air, unless its class allows that.
+        if scene.mode == MODE_FALLING && (a.flags & ATTACK_HOLDS_STILL) != 0u32 && (a.flags & ATTACK_HOLDS_FALLING) == 0u32 { continue }
         if (a.flags & ATTACK_CHECKS_FACING) != 0u32 && !(scene.facing > a.facing_min && scene.facing < a.facing_max) { continue }
         total += a.weight
         mask = mask | (1u32 << k.to_u32())
