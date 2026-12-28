@@ -982,7 +982,7 @@ pub fn api_game_goto(ctx: ApiCtx, args: ApiArgs) -> Result<str, str>
                 if password.is_empty() { return .Err("goto ${raw_goal} needs the server password at screen:password") }
                 if filled { return .Err("goto ${raw_goal} gave up: still asked for the password after filling it (wrong password?)") }
                 filled = true
-                api_request("ui_fill", [("field", "password"), ("text", password)], [], [])
+                api_request("ui_fill", [("field", "password"), ("text", password.clone())], [], [])
             } else if action == "spawn" {
                 api_request("spawn", [], [("timeout_ms", left * 1000u64)], [])
             } else {
