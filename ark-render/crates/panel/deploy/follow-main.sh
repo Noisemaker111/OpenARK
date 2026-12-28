@@ -29,7 +29,7 @@ if [ -n "$VERSION" ]; then
   keep="$A/backups/before-following-$(date -u +%Y%m%dT%H%M%SZ)"
   install -d -o ark -g ark "$keep" "$keep/bin"
   for f in panel.json server.json private.json server-base.json; do [ -f "$A/$f" ] && cp -p "$A/$f" "$keep/"; done
-  for b in openark-panel ark arkswarm; do
+  for b in openark-panel ark arkswarm ark-restore; do
     [ -f "$A/bin/$b" ] && cp -p "$A/bin/$b" "$keep/bin/"
     install -o ark -g ark -m 755 "$tmp/new/bin/$b" "$A/bin/$b.new" && mv "$A/bin/$b.new" "$A/bin/$b"
   done
@@ -55,7 +55,7 @@ PY
   systemctl restart ark-panel
   for _ in $(seq 60); do curl -sf -o /dev/null http://127.0.0.1:8080/api/auth/info && break; sleep 0.5; done
   if ! curl -sf -o /dev/null http://127.0.0.1:8080/api/auth/info || [ ! -f "$A/private.json" ]; then
-    for b in openark-panel ark arkswarm; do [ -f "$keep/bin/$b" ] && cp -p "$keep/bin/$b" "$A/bin/$b.new" && mv "$A/bin/$b.new" "$A/bin/$b"; done
+    for b in openark-panel ark arkswarm ark-restore; do [ -f "$keep/bin/$b" ] && cp -p "$keep/bin/$b" "$A/bin/$b.new" && mv "$A/bin/$b.new" "$A/bin/$b"; done
     [ -f "$keep/panel.json" ] && cp -p "$keep/panel.json" "$A/panel.json"
     rm -f /etc/systemd/system/ark-panel.service.d/follow.conf
     systemctl daemon-reload

@@ -95,6 +95,7 @@ priv fn github_builds(n: u64, library: str, website: str, hatch: str) needs { st
         ("tree/bin/openark-panel", website.clone()),
         ("tree/bin/ark", "ark $version"),
         ("tree/bin/arkswarm", "arkswarm $version"),
+        ("tree/bin/ark-restore", "restore $version"),
         ("tree/lib/libarkfix.so", library.clone()),
         ("tree/lib/liblivemods.so", "livemods $version"),
         ("tree/site/index.html", "page $version"),
@@ -147,6 +148,8 @@ test "a merge reaches the box by itself, and a build that does not hold goes bac
             github_builds(1u64, "arkfix 27", "website 27", "120.0")?
             let first = try follow("/srv/ark")
             assert outcome(first) == "v0.1.27 is live"
+            // The box never had this program, so there was none to keep.
+            assert said("/srv/ark/bin/ark-restore") == "restore v0.1.27"
             assert said("$map/libarkfix.so") == "arkfix 27" && said("/srv/ark/maps/Ragnarok/libarkfix.so") == "arkfix 27"
             assert said("/proc/77/exe") == "website 27" && said("/srv/ark/bin/ark") == "ark v0.1.27"
             assert said("/srv/ark/panel-static/dist/index.html") == "page v0.1.27" && said("/srv/ark/panel-static/dist/old.js") == ""

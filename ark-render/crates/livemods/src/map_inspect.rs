@@ -158,7 +158,7 @@ pub fn format_ue_path(parts: &[String]) -> String {
 
 /// Pure implementation of `FItemStatInfo::GetItemStatModifier(u16)` (verified against
 /// `ShooterGameServer.pdb` at `0x00837db0`). Returns `None` when `!info.used`.
-pub fn compute_item_stat(info: &ItemStatInfo, stat_val: u16) -> Option<f32> {
+pub(crate) fn compute_item_stat(info: &ItemStatInfo, stat_val: u16) -> Option<f32> {
     if !info.used {
         return None;
     }
@@ -616,7 +616,7 @@ pub fn encode_inspect_messages(json: &str, max_len: usize) -> Vec<String> {
 pub use live::client_command;
 
 #[cfg(target_os = "linux")]
-mod live {
+pub(crate) mod live {
     use super::*;
     use crate::map_social;
     use crate::players::{self, Player};
@@ -696,7 +696,7 @@ mod live {
         })
     }
 
-    fn read_fixed_array<T: Copy + Default, const N: usize>(obj: usize, field: &'static str) -> Option<[T; N]> {
+    pub(crate) fn read_fixed_array<T: Copy + Default, const N: usize>(obj: usize, field: &'static str) -> Option<[T; N]> {
         let meta = fixed_prop_meta(obj, field)?;
         if meta.elem_size != std::mem::size_of::<T>() {
             return None;
@@ -736,7 +736,7 @@ mod live {
         })
     }
 
-    fn read_item_stat_infos(item: usize) -> [ItemStatInfo; ITEM_STAT_COUNT] {
+    pub(crate) fn read_item_stat_infos(item: usize) -> [ItemStatInfo; ITEM_STAT_COUNT] {
         let mut out = [ItemStatInfo::default(); ITEM_STAT_COUNT];
         let Some(meta) = fixed_prop_meta(item, "ItemStatInfos") else {
             return out;

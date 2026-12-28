@@ -2,7 +2,7 @@
 // Says when players and the live server get what is on main. GitHub has already built it, and the server fetches it by itself
 // (.github/workflows/build.yml, blood/panel/follow.blood): this only names the build in server.json's `version`.
 //
-//   openark ship --dry-run       what runs now, what waits, and what players would notice
+//   openark ship --dry-run       what runs now, what waits, the programs it sends, and what players would notice
 //   openark ship                 the newest build, on the server and then on players' PCs
 //   openark ship vX.Y.Z          that build: also the way back to an older one
 //   openark ship --every-merge   from now on every merge goes live by itself; naming a build ends that
@@ -10,6 +10,7 @@
 // A new OpenARK.exe is its own release: `openark app-release --full`.
 import { resolve } from "node:path";
 import { versionCode } from "./release-version.ts";
+import { type Build, COMPILED } from "./server-build.ts";
 import { DEFAULT_URL } from "./server-mcp.ts";
 
 const REPO = "Noisemaker111/OpenARK";
@@ -34,6 +35,19 @@ export function usersSee(messages: string[]): string[] {
   });
 }
 
+/** Every program a build carries, and which of them are not what runs now. Without a build that runs, all are sent. */
+export function programsSent(next: Build["programs"], now: Build["programs"] | null): string[] {
+  return Object.keys(COMPILED).map((name) => {
+    if (!next[name]) return `${name}  MISSING from this build`;
+    return `${name}  ${!now ? "sent" : !now[name] ? "new" : now[name] === next[name] ? "same as now" : "changed"}`;
+  });
+}
+
+async function programsOf(version: string): Promise<Build["programs"]> {
+  const signed = JSON.parse(await out("gh", "release", "download", "server", "-R", REPO, "-p", `build-${version}.json`, "-O", "-")) as { build: string };
+  return (JSON.parse(signed.build) as Build).programs;
+}
+
 async function out(...cmd: string[]): Promise<string> {
   const p = Bun.spawn(cmd, { cwd: ROOT, stdout: "pipe", stderr: "pipe", windowsHide: true });
   const [text, err, code] = await Promise.all([new Response(p.stdout).text(), new Response(p.stderr).text(), p.exited]);
@@ -53,9 +67,12 @@ async function plan(): Promise<void> {
   const live = box?.live;
   console.log(live?.version ? `runs     ${live.version}` : "runs     a build from before the server followed main");
   console.log(`newest   ${newest ?? "no build yet"}`);
-  console.log(`asked    ${JSON.parse(await out("git", "show", "origin/main:server.json")).version}`);
+  console.log(`asked    ${JSON.parse(await out("git", "show", "origin/main:server.json")).version ?? "nothing yet"}`);
   if (box?.refused?.version) console.log(`went back from ${box.refused.version}: ${box.refused.why}`);
-  if (!live?.commit || !newest || newest === live.version) return;
+  if (!newest || newest === live?.version) return;
+  const now = live?.version && assets.includes(`build-${live.version}.json`) ? await programsOf(live.version) : null;
+  console.log(`${newest} carries:\n${programsSent(await programsOf(newest), now).map((l) => `  ${l}`).join("\n")}`);
+  if (!live?.commit) return;
   const log = await out("git", "log", "--format=%B%x00", `${live.commit}..origin/main`);
   const lines = usersSee(log.split("\0"));
   console.log(lines.length ? `players would notice:\n${lines.map((l) => `  ${l}`).join("\n")}` : "players would notice nothing");

@@ -358,6 +358,43 @@ pub const RESET_LOADERS: usize = 0x1cdf710;
 pub const UOBJECT_RENAME: usize = 0x1d0e920;
 
 pub const SPAWN_ACTOR: usize = 0x26f4d40;
+/// `FArchive::FArchive()`
+pub const ARCHIVE_CTOR: usize = 0x1c0ac30;
+pub const ARCHIVE_CTOR_PROLOGUE: &[u8] = &[0x55, 0x48, 0x89, 0xe5, 0x53, 0x50, 0x48, 0x89, 0xfb, 0x48, 0xc7, 0x03, 0xa0, 0xa0, 0x2d, 0x04];
+/// `FArchive::~FArchive()`
+pub const ARCHIVE_DTOR: usize = 0x1c8bd00;
+pub const ARCHIVE_DTOR_PROLOGUE: &[u8] = &[0x55, 0x48, 0x89, 0xe5, 0x41, 0x57, 0x41, 0x56, 0x41, 0x54, 0x53, 0x49, 0x89, 0xfe, 0x49, 0xc7];
+/// `UObjectSerializer::DeSerializeObject(FObjectReader, UWorld*, UObject*, FString, UObject*)`; the caller destroys the reader and the string.
+pub const DESERIALIZE_OBJECT: usize = 0x97b3c0;
+pub const DESERIALIZE_OBJECT_PROLOGUE: &[u8] = &[0x55, 0x48, 0x89, 0xe5, 0x41, 0x57, 0x41, 0x56, 0x41, 0x55, 0x41, 0x54, 0x53, 0x48, 0x81, 0xec, 0xa8, 0x01, 0x00, 0x00, 0x4c, 0x89, 0x85, 0xe8];
+/// `AActor::UpdateOverlaps(bool)`, as `UWorld::LoadFromFile` calls it.
+pub const ACTOR_UPDATE_OVERLAPS: usize = 0x2518d40;
+pub const ACTOR_UPDATE_OVERLAPS_PROLOGUE: &[u8] = &[0x48, 0x8b, 0xbf, 0x48, 0x02, 0x00, 0x00, 0x48, 0x85, 0xff, 0x74, 0x14, 0x48, 0x8b, 0x07, 0x48, 0x8b, 0x80, 0x98, 0x04, 0x00, 0x00, 0x40, 0x0f];
+pub const SPAWN_ACTOR_PROLOGUE: &[u8] = &[0x55, 0x48, 0x89, 0xe5, 0x41, 0x57, 0x41, 0x56, 0x41, 0x55, 0x41, 0x54, 0x53, 0x48, 0x81, 0xec, 0x88, 0x00, 0x00, 0x00];
+/// `FObjectReader`, as `APrimalDinoCharacter::SpawnFromDinoDataEx` (`SaveData`) and `UWorld::LoadFromFile`
+/// (`SaveGame`) set one up after the `FArchive` constructor.
+pub const OBJECT_READER_VTABLE: usize = 0x4303a50;
+pub const READER_SIZE: usize = 0x80;
+pub const READER_IS_LOADING: usize = 0x38;
+pub const READER_IS_ERROR: usize = 0x3e;
+pub const READER_IS_SAVE_GAME: usize = 0x4e;
+pub const READER_IS_SAVE_DATA: usize = 0x4f;
+/// `ArIgnoreArchetypeRef`, `ArIgnoreClassRef`, `ArNoDelta`: the constructor's `false` arguments.
+pub const READER_CLEARED: [usize; 3] = [0x3d, 0x44, 0x47];
+pub const READER_OFFSET: usize = 0x70;
+pub const READER_BYTES: usize = 0x78;
+/// `GWorldIsSaveGame` and `GWorldIsLoadingSaveGame`: set while `UWorld::LoadFromFile` runs.
+pub const WORLD_IS_SAVE_GAME: usize = 0x59974a8;
+pub const WORLD_IS_LOADING_SAVE_GAME: usize = 0x59974a9;
+/// Byte offsets of the virtuals `UWorld::LoadFromFile` calls on what it loaded.
+pub const SLOT_ALL_OUTERS_VALID: usize = 0x1d0;
+pub const SLOT_LOADED_FROM_SAVE_GAME: usize = 0x1d8;
+pub const SLOT_STASIS: usize = 0x360;
+pub const SLOT_UNSTASIS: usize = 0x368;
+pub const SLOT_FINAL_LOADED_FROM_SAVE_GAME: usize = 0x380;
+pub const SLOT_BEGIN_PLAY: usize = 0x478;
+pub const ACTOR_FLAGS_208: usize = 0x208;
+pub const ACTOR_LOADED_FROM_SAVE_GAME: u64 = 0x1000;
 pub const DESTROY_ACTOR: usize = 0x26f5310;
 pub const ACTOR_DESTROY: usize = 0x2521550;
 pub const ACTOR_DESTROY_SLOT: usize = 163;
@@ -1114,6 +1151,11 @@ pub const VERIFIED_HOOK_PROLOGUES: &[(&str, usize, &[u8])] = &[
     ("HIBERNATION_MANAGER_AWAKEN_FOR_PLAYERS", HIBERNATION_MANAGER_AWAKEN_FOR_PLAYERS, HIBERNATION_MANAGER_AWAKEN_FOR_PLAYERS_PROLOGUE),
     ("HIBERNATION_MANAGER_SERIALIZE", HIBERNATION_MANAGER_SERIALIZE, HIBERNATION_MANAGER_SERIALIZE_PROLOGUE),
     ("DESTROY_WILD_DINOS", DESTROY_WILD_DINOS, DESTROY_WILD_DINOS_PROLOGUE),
+    ("SPAWN_ACTOR", SPAWN_ACTOR, SPAWN_ACTOR_PROLOGUE),
+    ("ARCHIVE_CTOR", ARCHIVE_CTOR, ARCHIVE_CTOR_PROLOGUE),
+    ("ARCHIVE_DTOR", ARCHIVE_DTOR, ARCHIVE_DTOR_PROLOGUE),
+    ("DESERIALIZE_OBJECT", DESERIALIZE_OBJECT, DESERIALIZE_OBJECT_PROLOGUE),
+    ("ACTOR_UPDATE_OVERLAPS", ACTOR_UPDATE_OVERLAPS, ACTOR_UPDATE_OVERLAPS_PROLOGUE),
 ];
 
 /// Writable GOT slots patched by `libarkfix.so` (`R_X86_64_JUMP_SLOT` in `ShooterGameServer`).
@@ -1133,6 +1175,8 @@ pub const VERIFIED_GLOBAL_ADDRS: &[(&str, usize)] = &[
     ("GUNSTASIS_FRAME_COUNTER", GUNSTASIS_FRAME_COUNTER),
     ("GUOBJECT_CHUNKS", GUOBJECT_CHUNKS),
     ("GUOBJECT_NUM", GUOBJECT_NUM),
+    ("WORLD_IS_SAVE_GAME", WORLD_IS_SAVE_GAME),
+    ("WORLD_IS_LOADING_SAVE_GAME", WORLD_IS_LOADING_SAVE_GAME),
     ("ACTIVE_MODS", ACTIVE_MODS),
     ("TICK_MANAGER", TICK_MANAGER),
     ("HEARTBEAT_RUN_FLAG", HEARTBEAT_RUN_FLAG),

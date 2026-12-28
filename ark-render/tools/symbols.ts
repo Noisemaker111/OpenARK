@@ -8,7 +8,7 @@
 //    ark_symbols.bin, so it fails here (write each name out, as `agent/play.rs` SYMS_USE_SLOT does).
 // 2. Where ShooterGame.pdb exists, `cargo run -p arkpdb --example payload_symbols` looks up every
 //    literal (the same scan that builds ark_symbols.bin) and fails on any the PDB lacks.
-// `--write` reads what the payload needs from the game's debug file into `crates/ark-render/from-game/` (types, and the
+// `--write` reads what the payload needs from the game's debug file into `crates/ark-render/generated/` (types, and the
 // address table players' games load). GitHub builds the payload from those: it never has the game. Code that names a new
 // symbol or binding needs a fresh one, and the test beside this file says so.
 // A `?...` string that is not a symbol says so on its line: `// not-a-symbol`.
@@ -64,7 +64,7 @@ export async function exportSymbols(outBin: string, win64: string, exe = join(wi
   return text.split("\n").at(-1)?.slice(0, 160) ?? "";
 }
 
-export const FROM_GAME = "ark-render/crates/ark-render/from-game";
+export const FROM_GAME = "ark-render/crates/ark-render/generated";
 const NEEDS = "needs.sha256";
 
 /** One hash of everything the files in FROM_GAME were read for: every symbol the payload names, and the bindings' list. */
@@ -79,7 +79,7 @@ export function neededFromGame(root = REPO): string {
 export function requireSymbolsFresh(root = REPO): void {
   const had = readFileSync(join(root, FROM_GAME, NEEDS), "utf8").trim();
   if (had !== neededFromGame(root)) {
-    throw new Error("the payload names engine symbols or bindings its committed files lack: run `bun ark-render/tools/symbols.ts --write` where ShooterGame.pdb is (`openark pdb client` fetches it) and commit ark-render/crates/ark-render/from-game");
+    throw new Error("the payload names engine symbols or bindings its committed files lack: run `bun ark-render/tools/symbols.ts --write` where ShooterGame.pdb is (`openark pdb client` fetches it) and commit ark-render/crates/ark-render/generated");
   }
 }
 

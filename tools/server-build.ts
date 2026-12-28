@@ -29,7 +29,8 @@ const KEEP = 6;
 /** A changeover of every map with players on, and a way back. */
 const TAKEN_WITHIN_MS = 80 * 60_000;
 
-export interface Build { version: string; commit: string; sha256: string }
+/** `programs`: each compiled file's hash, so `openark ship --dry-run` can say which ones a release changes. */
+export interface Build { version: string; commit: string; sha256: string; programs: Record<string, string> }
 export interface Changes { any: boolean; server: boolean; panel: boolean; client: boolean }
 
 /** What the server checks: the text it was given, signed as it is. */
@@ -102,9 +103,9 @@ function plan(): Record<string, string> {
   return { ...all, build: String(c.any), server: String(c.server), panel: String(c.panel), client: String(c.client) };
 }
 
-/** What each compiled file is called in the archive, and the lane that compiles it. */
-const COMPILED: Record<string, string> = {
-  "openark-panel": "bin", ark: "bin", arkswarm: "bin", "libarkfix.so": "lib", "liblivemods.so": "lib", "d3d11.dll": "client", "ark-payload.dll": "client",
+/** What each compiled file is called, and its folder in the archive. */
+export const COMPILED: Record<string, string> = {
+  "openark-panel": "bin", ark: "bin", arkswarm: "bin", "ark-restore": "bin", "libarkfix.so": "lib", "liblivemods.so": "lib", "d3d11.dll": "client", "ark-payload.dll": "client",
 };
 
 /** Lays the archive out in `out`: this run's files, and the build before's for the rest. */
@@ -155,7 +156,8 @@ function pack(compiled: string, publish: boolean): void {
   // Sorted, dateless and ownerless: the same files make the same archive.
   run(["tar", "--sort=name", "--mtime=@0", "--owner=0", "--group=0", "-czf", archive, "-C", out, "."]);
   const pointer = join(work, `build-${version}.json`);
-  writeFileSync(pointer, signedBuild({ version, commit, sha256: sha256File(archive) }, priv));
+  const programs = Object.fromEntries(Object.entries(COMPILED).map(([name, dir]) => [name, sha256File(join(out, dir, name))]));
+  writeFileSync(pointer, signedBuild({ version, commit, sha256: sha256File(archive), programs }, priv));
 
   // The players' release: names and notes the app, the loader and older installs already read.
   const players = join(work, "players");
@@ -169,7 +171,7 @@ function pack(compiled: string, publish: boolean): void {
   const zip = `openark-bundle-v${code}.zip`;
   run(["zip", "-q", "-X", zip, "ark_symbols.bin", "d3d11.dll", `payload-v${code}.dll`, `payload-v${code}.manifest.json`], players);
   rmSync(join(players, "d3d11.dll"));
-  console.log(`${version}: server ${(Bun.file(archive).size / 1e6).toFixed(1)} MB, players ${(dll.length / 1e6).toFixed(1)} MB`);
+  console.log(`${version}: server ${(Bun.file(archive).size / 1e6).toFixed(1)} MB, players ${(dll.length / 1e6).toFixed(1)} MB\nprograms: ${Object.keys(programs).join(", ")}`);
   if (!publish) return;
 
   const app = (JSON.parse(gh("release", "list", "--exclude-pre-releases", "--exclude-drafts", "--limit", "100", "--json", "tagName")) as { tagName: string }[]).find((r) => /^v\d/.test(r.tagName))!.tagName;

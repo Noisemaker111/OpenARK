@@ -23,6 +23,14 @@ const PAYLOAD_CRATES = ["ark-render/crates/ark-render", "ark-render/crates/ark-l
 const RUST_WORKSPACE = ["ark-render/Cargo.toml", "ark-render/Cargo.lock", "rust-toolchain.toml"];
 /** The website and API the box runs (`openark-panel`). */
 export const PANEL_BLOOD_INPUTS = ["blood/panel", "blood/workspace.blood", "blood/package.lock"];
+/** `ark-restore`, which `ark restore` runs on the box. */
+export const RESTORE_BLOOD_INPUTS = [
+  "blood-ark-restore",
+  "blood-ark-server/save.blood",
+  "blood-ark-server/restore_record.blood",
+  "blood-ark-server/restore_creature.blood",
+  "blood-ark-server/restore_main.blood",
+];
 
 /** A crate dir and every crate it reaches through `path = "..."` dependencies, repo-relative. */
 export function pathDepClosure(root: string, crates: string[]): string[] {
@@ -91,7 +99,7 @@ export function lanePaths(root: string): Record<Lane, string[]> {
   return {
     mods: modInputs(root),
     server: crateInputs(root, SERVER_CRATES),
-    panel: [...PANEL_BLOOD_INPUTS, ...panelRustInputs(root)],
+    panel: [...PANEL_BLOOD_INPUTS, ...RESTORE_BLOOD_INPUTS, ...panelRustInputs(root)],
     client: payloadInputs(root),
     app: EXE_INPUTS,
   };

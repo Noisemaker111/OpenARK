@@ -82,7 +82,8 @@ What that means:
 - **Learning:** what circles the dino is its own symbol, never general runes. Each species moves in its own way, and
   the level changes it a little. Both come from the species' data, so every creature has one, modded ones included.
 
-Built: part 1. Parts 2 to 6 are not built yet, and the numbers of part 7 come with them.
+Built: parts 1 to 6 and the numbers of part 7, none of it seen in the real game. The old-paper look and what the
+list above adds are not built yet.
 
 ## Rules
 
@@ -98,8 +99,8 @@ Built: part 1. Parts 2 to 6 are not built yet, and the numbers of part 7 come wi
   pages show (if the book carries it) onto the aimed ground rune, R turns to the next dino.
 - The rune on the ground is cut into the real terrain and lit from inside: a seal ring of five stages by level
   (cut-offs 50/100/200/300), one of twelve sigils in its middle picked by species, coloured by the species'
-  element (gold when Shiny), and a broken violet seal while a dino is being discovered. Nearby players see both
-  active casts and the holder's throttled aim rune.
+  element (gold when Shiny). A dino not yet learned gets no seal. Nearby players see both active casts and the
+  holder's throttled aim rune.
 - When `spell-book.json` enables Dino Books, Ask 114's `dino_motion` (procedural hands, safe
   camera, stereo magic audio, real ARK species `USoundCue`s, and `fx_timeline` ground emitters)
   turns on automatically (Ask 124 set `DinoMotionSettings::default().enabled = true`). While
@@ -223,10 +224,42 @@ Not yet seen in the real game: the engine loading these meshes, their place on s
 the paper while the survivor moves, how they read at night, the feel of waking and turning, and the third-person
 book's angle. Others see a holder's book because the server says once a second who holds which tier.
 
+## Learning
+
+The dino is read with script circling its body (`motes.rs` `circling`): from six marks to forty-eight in three
+bands turning opposite ways, faster and brighter with progress, the bands themselves lighting from a quarter of
+the way. It follows the dino, whose body hides the far side. A pause dims it and says "Discovery paused". At the
+end the marks draw in to the skin, flash and are thrown off (`learned`). Nothing is put on the ground and there
+is no progress figure. `openark mod ui dinobook-learning` renders four moments of it.
+
+## Pinging and the three books
+
+A ping of a dino marks it for the tribe: brackets, who pinged and how far, nothing about the creature. With a book
+in hand it also reads the dino (`motes.rs` `scan`: one band of script running up the body, 1.6 s, 0.6 s with the
+Tek book) and writes it on its own page. A dino learned by anyone in the tribe (a survivor with no tribe keeps
+their own) shows a panel beside it when pinged by someone carrying a book. The Tek book's ping reaches twice as far.
+
+Which book shows what is one table, `helpers/ark-contracts/src/dino_books.tsv`. The server writes each viewer's
+lines for their own book, so nothing a book does not show is sent to its player. `openark mod ui dinobook-card`
+renders the panel as each book fills it.
+
+## Where the numbers come from
+
+`livemods` `spell_book/study.rs` reads them off the living dino when it is learned, with the server's own rates, and
+keeps them in the vault's `study/` folder, so the pages can tell them when the dino is far away. Ping it again to
+read it afresh.
+
+- Taming: the species' food tables as `ConsumeInventoryFoodItem` uses them; the food named is the one that finishes
+  soonest. Narcotics are what keeps it asleep that long.
+- Arrows: its torpor over a crossbow's tranquilliser shot (157.5), less what the species resists. The Tek book adds
+  the count for the best bow, crossbow or longneck you carry, at that weapon's damage. Body shots.
+- Most health, stamina, weight and melee: every level still to give put into that one stat, after a tame at the
+  effectiveness above for a wild one. The random bonus levels of a tame are not counted.
+
 ## Motes, landing and weight
 
 `ark-ui/src/spell_book/motes.rs` draws the wisps, embers and sparks in stages: a path of motes from the
-book to the aimed seal; embers and wisps winding into a dino being learned; wisps gathering over a placing
+book to the aimed seal; wisps gathering over a placing
 seal; as the dino lands (820 ms), a shock front racing along the ground, sparks and stock's large
 ground-impact dust, a flare from the seal, cracks broken into the terrain (the `Impact` decal) and a jolt of
 the camera; on the holder's own book, script rising off the pages, what is being read drawn in from the dino,

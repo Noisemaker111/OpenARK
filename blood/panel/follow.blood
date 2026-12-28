@@ -1,9 +1,9 @@
 namespace openark_panel
 
 // The box follows main. GitHub builds every merge into one signed archive (`tools/server-build.ts`): the website, the map
-// tool, the two server libraries, the built-in mods, the players' files and `server.json`. `follow` runs every minute, and
-// when GitHub names another build it fetches it, puts it on with everyone playing, and looks at the running game. A build
-// that does not hold goes back to the one before it and is not tried again. Nothing is compiled here.
+// tool, `ark-restore`, the two server libraries, the built-in mods, the players' files and `server.json`. `follow` runs every
+// minute, and when GitHub names another build it fetches it, puts it on with everyone playing, and looks at the running game.
+// A build that does not hold goes back to the one before it and is not tried again. Nothing is compiled here.
 
 priv const SERVER_BUILDS: str = "https://github.com/Noisemaker111/OpenARK/releases/download/server"
 /// Long enough for a changeover of every map with players on.
@@ -401,7 +401,10 @@ priv fn keep_what_runs(ark_dir: str, c: Cluster, new: str) needs { std.sys.Fs, s
     let dir = build_dir(ark_dir, "before")
     let bins = files_under(std.path.join(new, "bin"))
     for i in 0u64..bins.len() {
-        put_file(std.path.join(ark_dir, "bin/${bins[i]}"), std.path.join(dir, "bin/${bins[i]}"))?
+        // A program this box never had has no earlier one to keep.
+        if there(std.path.join(ark_dir, "bin/${bins[i]}")) {
+            put_file(std.path.join(ark_dir, "bin/${bins[i]}"), std.path.join(dir, "bin/${bins[i]}"))?
+        }
     }
     let running = running_maps(c)
     let from = if running.is_empty() { std.path.join(ark_dir, "bin") } else { cl_map_dir(c, running[0u64]) }
@@ -443,7 +446,7 @@ priv fn fetch_build(ark_dir: str, b: Build) needs { std.sys.Fs, std.sys.Process 
     }
     let _ = tool("tar", ["-xzf", archive.clone(), "-C", tmp.clone(), "--no-same-owner"], 120u64, "unpacking ${b.version}")?
     let _ = try std.sys.Fs.remove(archive)
-    for need in ["bin/openark-panel", "bin/ark", "lib/libarkfix.so", "lib/liblivemods.so", "site/index.html", "client/ark-payload.dll", "client/ark-payload.manifest.json", SERVER_FILE] {
+    for need in ["bin/openark-panel", "bin/ark", "bin/arkswarm", "bin/ark-restore", "lib/libarkfix.so", "lib/liblivemods.so", "site/index.html", "client/ark-payload.dll", "client/ark-payload.manifest.json", SERVER_FILE] {
         if !there(std.path.join(tmp, need)) {
             fail cmd_fail(502u16, "${b.version} has no $need")
         }

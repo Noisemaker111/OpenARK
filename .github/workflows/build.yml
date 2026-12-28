@@ -85,7 +85,9 @@ jobs:
             sh "$RUNNER_TEMP/blood.sh" --version 0.0.19
             export PATH="$HOME/.blood/bin:$PATH"
             (cd blood && blood pkg fetch && blood build openark_panel.main --release --target x86_64-unknown-linux-gnu -o "$GITHUB_WORKSPACE/out/openark-panel")
+            blood pkg fetch && blood build blood_ark_restore.main --release --target x86_64-unknown-linux-gnu -o "$GITHUB_WORKSPACE/out/ark-restore"
             out/openark-panel | head -3
+            out/ark-restore 2>&1 | grep "usage: ark restore creature" # it starts on this system
           fi
       - uses: actions/upload-artifact@v4
         with:
@@ -111,7 +113,7 @@ jobs:
       - name: Compile
         shell: bash
         env:
-          ARK_PREGEN_BINDINGS_DIR: ${{ github.workspace }}/ark-render/crates/ark-render/from-game
+          ARK_PREGEN_BINDINGS_DIR: ${{ github.workspace }}/ark-render/crates/ark-render/generated
         run: |
           (cd ark-render && CARGO_TARGET_DIR="$PWD/target" cargo build --release -p ark-render -p ark-loader)
           mkdir -p out

@@ -16,8 +16,6 @@ use std::collections::HashSet;
 
 /// Maximum simultaneous ground runes / shows so mass tribe summons stay silky smooth.
 pub const MAX_ACTIVE_CASTS: usize = 16;
-/// The light of a seal around a dino not yet learned.
-const UNLEARNED: [f32; 3] = [0.3, 0.2, 1.0];
 const SHINY: [f32; 3] = [1.0, 0.72, 0.18];
 /// Stock's large ground impact, for the real dust under a landing dino.
 const FX_LANDING_DUST: &str = "/Game/PrimalEarth/Effects/Particles/dust/ps_groundimpactlarge.ps_groundimpactlarge";
@@ -85,6 +83,10 @@ pub struct ActiveCastFx {
     pub started_ms: u64,
     pub discover_progress: Option<f32>,
     pub paused: bool,
+    /// The dino being read, found in this world so the script follows it as it moves.
+    pub follow: Option<[i32; 2]>,
+    /// Its middle, capsule radius and half height this frame.
+    pub body: Option<([f32; 3], f32, f32)>,
     landed: bool,
     played_sounds: HashSet<u32>,
 }
@@ -117,6 +119,8 @@ impl ActiveCastFx {
             started_ms: now_ms,
             discover_progress: None,
             paused: false,
+            follow: None,
+            body: None,
             landed: false,
             played_sounds: HashSet::new(),
         }
@@ -207,17 +211,22 @@ pub fn cast_motes(casts: &[ActiveCastFx], now_ms: u64, scale_mult: f32, book: Op
         .map(|cast| {
             let ev = &cast.show;
             let into = book.filter(|_| ev.is_local_player).unwrap_or([ev.caster_pos[0], ev.caster_pos[1], ev.caster_pos[2] + 60.0]);
+            let reading = matches!(ev.action, CastAction::DiscoverStart | CastAction::DiscoverComplete | CastAction::Scan);
+            // The dino as it stands now; out of this client's sight, where the server last had it.
+            let (middle, body_radius, height_uu) = cast.body.unwrap_or((ev.target_pos, ev.dino_radius_uu, ev.dino_radius_uu));
             let stage = match ev.action {
-                CastAction::DiscoverStart => MoteStage::Learn { progress: cast.progress(now_ms) },
+                CastAction::DiscoverStart => MoteStage::Learn { progress: cast.progress(now_ms), height_uu },
+                CastAction::DiscoverComplete => MoteStage::Learned { height_uu },
+                CastAction::Scan => MoteStage::Scan { progress: cast.progress(now_ms), height_uu },
                 CastAction::Deploy => MoteStage::Arrive,
                 _ => MoteStage::Store { into },
             };
-            let learning = ev.action == CastAction::DiscoverStart;
+            let dim = if cast.paused { 0.3 } else { 1.0 };
             Motes {
                 stage,
-                pos: ev.target_pos,
-                radius_uu: ev.radius_uu * mult,
-                color: if learning { [0.6, 0.5, 1.0] } else { species_light(&cast.spec, ev.is_shiny) },
+                pos: if reading { middle } else { ev.target_pos },
+                radius_uu: if reading { (body_radius * 1.5).max(70.0) } else { ev.radius_uu * mult },
+                color: if reading { [0.45, 0.8, 1.0].map(|v: f32| v * dim) } else { species_light(&cast.spec, ev.is_shiny) },
                 seed: ev.show_id,
                 time_s: cast.elapsed_s(now_ms),
             }
@@ -245,20 +254,19 @@ pub fn cast_seals(casts: &mut Vec<ActiveCastFx>, now_ms: u64, scale_mult: f32, s
         let fx = sample_species_fx(&cast.show, p);
         collect_cues(cast, now_ms, &fx.sounds, &mut cues);
         let ev = &cast.show;
-        let learning = ev.action == CastAction::DiscoverStart;
-        // A cast burns in fast and dies down slowly; learning grows brighter the further it is.
-        let env = if learning { 1.0 } else { (p / 0.14).clamp(0.0, 1.0).min(((1.0 - p) / 0.22).clamp(0.0, 1.0)) };
-        let strength = if learning {
-            if cast.paused { 0.25 } else { 0.35 + 0.9 * p }
-        } else {
-            let since = cast.elapsed_s(now_ms) - LANDING_S;
-            let flare = if ev.action == CastAction::Deploy && since >= 0.0 { 2.0 * (-since * 5.0).exp() } else { 0.0 };
-            env * (0.75 + 0.6 * fx.rune_build.pulse + flare)
-        };
-        let (sigil, color) = if learning { (None, UNLEARNED) } else { species_seal(&cast.spec, ev.is_shiny) };
+        // Reading a dino is shown round its body, never on the ground.
+        if matches!(ev.action, CastAction::DiscoverStart | CastAction::DiscoverComplete | CastAction::Scan) {
+            continue;
+        }
+        // A cast burns in fast and dies down slowly.
+        let env = (p / 0.14).clamp(0.0, 1.0).min(((1.0 - p) / 0.22).clamp(0.0, 1.0));
+        let since = cast.elapsed_s(now_ms) - LANDING_S;
+        let flare = if ev.action == CastAction::Deploy && since >= 0.0 { 2.0 * (-since * 5.0).exp() } else { 0.0 };
+        let strength = env * (0.75 + 0.6 * fx.rune_build.pulse + flare);
+        let (sigil, color) = species_seal(&cast.spec, ev.is_shiny);
         seals.push(Seal {
             key: (0, ev.show_id),
-            ring: if learning { 0 } else { ev.clamped_stage() },
+            ring: ev.clamped_stage(),
             sigil,
             pos: ev.target_pos,
             normal: ev.target_normal,
@@ -303,13 +311,16 @@ pub fn cast_seals(casts: &mut Vec<ActiveCastFx>, now_ms: u64, scale_mult: f32, s
     cues
 }
 
-/// The seal under a holder's aim (the local player or a relayed nearby one).
-pub fn aim_seal(key: (u8, u64), aim: &WireAimRune, time_s: f32, light: f32) -> Seal {
-    let spec = (!aim.unknown).then(|| glyph_spec_for(&aim.species_class, None));
-    let (sigil, color) = spec.as_ref().map_or((None, UNLEARNED), |s| species_seal(s, aim.shiny));
-    Seal {
+/// The seal under a holder's aim (the local player or a relayed nearby one). A dino not yet
+/// learned gets none.
+pub fn aim_seal(key: (u8, u64), aim: &WireAimRune, time_s: f32, light: f32) -> Option<Seal> {
+    if aim.unknown {
+        return None;
+    }
+    let (sigil, color) = species_seal(&glyph_spec_for(&aim.species_class, None), aim.shiny);
+    Some(Seal {
         key,
-        ring: if aim.unknown { 0 } else { aim.stage.clamp(1, 5) },
+        ring: aim.stage.clamp(1, 5),
         sigil,
         pos: aim.pos,
         normal: aim.normal,
@@ -319,7 +330,7 @@ pub fn aim_seal(key: (u8, u64), aim: &WireAimRune, time_s: f32, light: f32) -> S
         // Breathing while it waits to be used.
         light: light * (0.85 + 0.15 * (time_s * 2.4).sin()),
         cut: 1.0,
-    }
+    })
 }
 
 pub(super) fn find_or_load_object(cls: *mut c_void, path: &str) -> *mut c_void {
