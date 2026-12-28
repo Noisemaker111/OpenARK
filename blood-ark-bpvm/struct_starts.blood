@@ -1121,6 +1121,7 @@ fn struct_start(kind: str, field: str) -> Option<Value> {
             "firingspreadmax" => .Some(.Float(10.0f32))
             "weaponrange" => .Some(.Float(29400.0f32))
             "hitdamage" => .Some(.Int(10i32))
+            "damagetype" => .Some(.Class(.Some("DamageType")))
             "clientsidehitleeway" => .Some(.Float(200.0f32))
             "allowedviewdothitdir" => .Some(.Float(0.800000011920929f32))
             _ => .None
@@ -1770,6 +1771,8 @@ fn struct_start(kind: str, field: str) -> Option<Value> {
             "projectilelife" => .Some(.Float(10.0f32))
             "explosiondamage" => .Some(.Int(100i32))
             "explosionradius" => .Some(.Float(300.0f32))
+            "damagetype" => .Some(.Class(.Some("DamageType")))
+            "directdamagetype" => .Some(.Class(.Some("DamageType")))
             _ => .None
         }
         "proxymeshsettings" => match field {
@@ -2228,6 +2231,10 @@ fn struct_start(kind: str, field: str) -> Option<Value> {
             "noanimreloadduration" => .Some(.Float(1.0f32))
             "itemdurabilitytoconsumepershot" => .Some(.Float(1.0f32))
             "harvestresourcemultiplier" => .Some(.Float(1.0f32))
+            _ => .None
+        }
+        "wheelsetup" => match field {
+            "wheelclass" => .Some(.Class(.Some("VehicleWheel")))
             _ => .None
         }
         "widgettransform" => match field {
