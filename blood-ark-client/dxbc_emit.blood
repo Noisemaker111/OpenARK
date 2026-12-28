@@ -361,10 +361,16 @@ priv fn dxbc_emit_bool_vec_to_mask_bits(mut sb: std.bytes.Bytes, mask: u8) {
 
 /// @derived Engine/GlobalShaderCache-PCD3D_SM5.bin (SM5 DXBC)
 priv fn dxbc_emit_tex_sample_args(mut sb: std.bytes.Bytes, coord: DxbcOp, dim: u32) {
-    if dim == 5u32 || dim == 6u32 {
+    if dim == 5u32 || dim == 6u32 || dim == 10u32 {
         dxbc_emit_vec_ctor_f(mut sb, coord, 0x7u8, false, false)
     } else {
         dxbc_emit_vec_ctor_f(mut sb, coord, 0x3u8, false, false)
+    }
+    // An array's slice follows the direction or the texel, and Direct3D rounds it.
+    if dim == 8u32 || dim == 10u32 {
+        sb.push_str(", i32(round(")
+        dxbc_emit_vec_ctor_f(mut sb, coord, if dim == 10u32 { 0x8u8 } else { 0x4u8 }, false, false)
+        sb.push_str("))")
     }
 }
 
@@ -1028,6 +1034,7 @@ priv fn dxbc_emit_header(
             let t_type = if d == 5u32 { "texture_3d<f32>" }
                 else if d == 6u32 { "texture_cube<f32>" }
                 else if d == 8u32 { "texture_2d_array<f32>" }
+                else if d == 10u32 { "texture_cube_array<f32>" }
                 else { "texture_2d<f32>" }
             sb.push_str("@group($tex_grp) @binding(${tex_base + i}) var t$i: $t_type;\n")
         }
