@@ -5,16 +5,18 @@ real world, and compares everything in that world before and after each thing th
 list of fields to look at: whatever the game has a field for is compared.
 
 ```sh
-cargo build --manifest-path ark-render/Cargo.toml -p livemods
-cd openark-mod-check && blood build --release -o /var/tmp/omc
-/var/tmp/omc mod ../ark-render/target/debug/liblivemods.so .. ../ark-render/crates/livemods/actions.json .
+bash tools/mod-check.sh                      # builds what changed and checks our mods
+bash tools/mod-check.sh --library <file>     # one already built, of any version
 ```
 
-It ends with 0 only when every action is accounted for. A run takes under a second.
+It ends with 0 only when every action is accounted for. The check itself takes under a second. Nobody has to ask for
+it: every push that reaches a mod runs it (`checks.yml`, so a failing mod never gets to main, and only main is
+released), `openark mod check` ends with it, and `openark mod pack build` packs nothing while it fails.
 
 | Part | What it is |
 |---|---|
 | `actions.json` beside a mod | What the mod can be asked to do, and what it says each of those does (`mod_actions.blood` has the words). |
+| `code` in a mod's `mod.json` | The crate its actions run in, whose `actions.json` is checked before it is packed. |
 | `scene.txt` | The small world: three tamed dinos, two survivors and what they carry, cut from a recorded save with the names taken out (`cut`). |
 | `game_fields.txt` | Every field of every class the check needs, with its place in the Linux server's memory, read out of the Windows program and its debug data (`fields`). |
 | `game_defaults.txt` | What each native class's fields start as, read by following its constructor (`defaults`). A `#` line names a constructor step that was not followed. |
