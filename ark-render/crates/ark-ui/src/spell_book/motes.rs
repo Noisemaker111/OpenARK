@@ -108,6 +108,13 @@ impl Painter<'_> {
         Color::rgba(color[0] * s, color[1] * s, color[2] * s, 1.0)
     }
 
+    /// Broad coloured light with no core, brightest in the middle.
+    fn haze(&mut self, p: [f32; 3], size_uu: f32, color: [f32; 3], strength: f32) {
+        let Some((s, px)) = self.project(p) else { return };
+        let r = (size_uu * px).min(self.list.clip_y * MAX_SPRITE * 2.5);
+        Self::disc(&mut self.light, s, r, Self::lit(color, strength), Color::rgba(0.0, 0.0, 0.0, 1.0));
+    }
+
     /// A point of light: a tight hot core inside a wide faint halo.
     fn glow(&mut self, p: [f32; 3], size_uu: f32, color: [f32; 3], strength: f32) {
         if strength <= 0.01 {
@@ -253,6 +260,8 @@ fn hands(p: &mut Painter<'_>, m: &Motes, [right, up, ahead]: [[f32; 3]; 3], palm
     if cast > 0.05 {
         // Held just off the palm, towards the eye and above it, where the hand does not hide it.
         let heart = along(palm, 0.0, 2.5, -1.0);
+        // A soft envelope round the hand, then the hot point inside it.
+        p.haze(heart, 5.0 + 0.5 * (t * 9.0).sin(), m.color, 0.45 * cast);
         p.glow(heart, 0.6 + 0.12 * (t * 17.0).sin(), m.color, cast);
         for i in 0..5u64 {
             let head = (t * 1.3 + i as f32 / 5.0).fract();
@@ -324,11 +333,12 @@ pub fn draw_motes(list: &mut DrawList, m: &Motes, vp: ViewProjection) {
             if t < LANDING_S {
                 // Gathering: ribbons wind in and up, faster and brighter until the instant of arrival.
                 let k = t / LANDING_S;
-                let heart = add(m.pos, [0.0, 0.0, m.radius_uu * 0.5]);
+                // A column standing up out of the seal, as tall as what is coming.
+                let heart = add(m.pos, [0.0, 0.0, m.radius_uu * 1.2]);
                 for i in 0..22 {
                     let head = (k * k * 1.35 - 0.35 * hash(m.seed, i, 31)).clamp(0.0, 1.0);
                     if head > 0.0 && head < 1.0 {
-                        wisp(&mut p, |u| spiral(m, i, u, heart, 1.6, 90.0), head, 2.8, m.color, 0.35 + 0.65 * k);
+                        wisp(&mut p, |u| spiral(m, i, u, heart, 0.8, 30.0), head, 2.8, m.color, 0.35 + 0.65 * k);
                     }
                 }
                 embers(&mut p, m, 24, 160.0, k);
