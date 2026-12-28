@@ -906,11 +906,13 @@ pub fn unix(t: SystemTime) -> u64 {
 /// settled (both files written, or [`crash::PAIR_WINDOW`] passed). Returns the event and its time.
 pub fn new_crash(win64: &Path, after: u64, exe_base: Option<u64>, now: SystemTime) -> Option<(DiagEvent, u64)> {
     let logs = crash::logs_dir(win64)?;
-    let (mut c, newest) = crash::read_latest(&logs, exe_base)?;
-    let at = unix(newest);
-    if at <= after {
+    // Dates first: this runs every few seconds, and the crash of last week can be a large dump.
+    let (stack, dump) = crash::newest_files(&logs, UNIX_EPOCH);
+    if [&stack, &dump].into_iter().flatten().all(|(_, t)| unix(*t) <= after) {
         return None;
     }
+    let (mut c, newest) = crash::read_latest(&logs, exe_base)?;
+    let at = unix(newest);
     let settled = (c.crashstack.is_some() && c.dump.is_some())
         || now.duration_since(newest).unwrap_or(Duration::ZERO) >= crash::PAIR_WINDOW;
     if !settled {
