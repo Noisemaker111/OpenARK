@@ -15,9 +15,9 @@ pub const DEPLOY_APPEAR_MS: u32 = 820;
 /// Timed right as the hand curls closed around the tether and pulls it back into the book!
 pub const RECLAIM_VANISH_MS: u32 = 760;
 
-/// Minimum and maximum duration for a first-time species discovery scene (10 s .. 60 s).
-pub const DISCOVER_MIN_MS: u32 = 10_000;
-pub const DISCOVER_MAX_MS: u32 = 60_000;
+/// Minimum and maximum duration for a first-time species discovery scene (2 s .. 12 s).
+pub const DISCOVER_MIN_MS: u32 = 2_000;
+pub const DISCOVER_MAX_MS: u32 = 12_000;
 
 /// What kind of show the motion engine should play.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, Default)]
