@@ -1,0 +1,141 @@
+/// Access to the existing stock-answers World. Calls use the public CPython object API.
+/// The server and the answer reader do not load the emulator.
+namespace tree_questions
+
+pub extern service Runtime {
+    fn open(@ptr path: [u8], flags: i32) -> u64 = "dlopen"
+    fn lookup(library: u64, name: std.ffi.CStr) -> u64 = "dlsym"
+    @indirect
+    fn start(at: u64)
+    @indirect
+    fn acquire(at: u64, argument: u64) -> u64
+    @indirect
+    fn text(at: u64, @ptr data: [u8], size: u64) -> u64
+    @indirect
+    fn attribute(at: u64, object: u64, name: std.ffi.CStr) -> u64
+    @indirect
+    fn set_attribute(at: u64, object: u64, name: std.ffi.CStr, value: u64) -> i32
+    @indirect
+    fn invoke(at: u64, object: u64, @ptr args: [u64], count: u64, keywords: u64) -> u64
+    @indirect
+    fn release(at: u64, object: u64)
+}
+
+struct Emulator {
+    bytes: u64
+    size: u64
+    assign: u64
+    initialize: u64
+    load: u64
+    field: u64
+    call: u64
+    string: u64
+    integer: u64
+    utf8: u64
+    length: u64
+    discard: u64
+    error: u64
+    /// Each returned reference lives until the end of its question.
+    held: Vec<u64> = []
+}
+
+struct Unanswered { why: str }
+
+fn connect(path: str) -> Emulator needs { Runtime } fails { Unanswered } {
+    let name = std.bytes.Bytes.new()
+    name.push_str(path)
+    name.push_byte(0u8)
+    // RTLD_NOW | RTLD_GLOBAL lets the emulator's extension modules resolve the same runtime.
+    let lib = Runtime.open(name.view_of(), 258i32)
+    if lib == 0u64 { fail Unanswered { why: "cannot load $path" } }
+    let e = Emulator {
+        bytes: Runtime.lookup(lib, c"PyBytes_AsString"),
+        size: Runtime.lookup(lib, c"PyObject_Size"),
+        assign: Runtime.lookup(lib, c"PyObject_SetAttrString"),
+        initialize: Runtime.lookup(lib, c"Py_Initialize"),
+        load: Runtime.lookup(lib, c"PyImport_Import"),
+        field: Runtime.lookup(lib, c"PyObject_GetAttrString"),
+        call: Runtime.lookup(lib, c"PyObject_Vectorcall"),
+        string: Runtime.lookup(lib, c"PyUnicode_FromStringAndSize"),
+        integer: Runtime.lookup(lib, c"PyLong_FromUnsignedLongLong"),
+        utf8: Runtime.lookup(lib, c"PyUnicode_AsUTF8String"),
+        length: Runtime.lookup(lib, c"PyBytes_Size"),
+        discard: Runtime.lookup(lib, c"Py_DecRef"),
+        error: Runtime.lookup(lib, c"PyErr_Print")
+    }
+    if e.initialize == 0u64 || e.load == 0u64 || e.field == 0u64 || e.call == 0u64 || e.string == 0u64 || e.integer == 0u64 || e.utf8 == 0u64 || e.length == 0u64 || e.discard == 0u64 || e.error == 0u64 || e.bytes == 0u64 || e.size == 0u64 || e.assign == 0u64 {
+        fail Unanswered { why: "incomplete CPython runtime" }
+    }
+    Runtime.start(e.initialize)
+    move e
+}
+
+fn Emulator.hold(mut e: Emulator, obj: u64) -> u64 needs { Runtime } fails { Unanswered } {
+    if obj == 0u64 {
+        Runtime.start(e.error)
+        fail Unanswered { why: "the emulator did not answer" }
+    }
+    e.held.push(obj)
+    obj
+}
+
+fn Emulator.drop_since(mut e: Emulator, mark: u64) needs { Runtime } {
+    while e.held.len() > mark {
+        let obj = e.held.pop() catch { NotFound => break }
+        Runtime.release(e.discard, obj)
+    }
+}
+
+fn Emulator.text(mut e: Emulator, s: str) -> u64 needs { Runtime } fails { Unanswered } {
+    let bytes = std.bytes.of_str(s)
+    e.hold(Runtime.text(e.string, bytes.view_of(), s.len()))?
+}
+
+fn Emulator.number(mut e: Emulator, n: u64) -> u64 needs { Runtime } fails { Unanswered } {
+    e.hold(Runtime.acquire(e.integer, n))?
+}
+
+fn Emulator.attr(mut e: Emulator, obj: u64, name: std.ffi.CStr) -> u64 needs { Runtime } fails { Unanswered } {
+    e.hold(Runtime.attribute(e.field, obj, name))?
+}
+
+fn Emulator.invoke(mut e: Emulator, method: u64, args: [u64]) -> u64 needs { Runtime } fails { Unanswered } {
+    e.hold(Runtime.invoke(e.call, method, args, args.len(), 0u64))?
+}
+
+fn Emulator.method(mut e: Emulator, obj: u64, name: std.ffi.CStr, args: [u64]) -> u64 needs { Runtime } fails { Unanswered } {
+    let method = e.attr(obj, name)?
+    e.invoke(method, args)?
+}
+
+fn Emulator.module(mut e: Emulator, name: str) -> u64 needs { Runtime } fails { Unanswered } {
+    let key = e.text(name)?
+    e.hold(Runtime.acquire(e.load, key))?
+}
+
+fn Emulator.world(mut e: Emulator) -> u64 needs { Runtime } fails { Unanswered } {
+    // Script questions also initialize the native class default objects required by
+    // UBTDecorator_BlueprintBase::InitializeProperties and the other Blueprint bases.
+    let module = e.module("script_questions")?
+    let io = e.module("io")?
+    let log = e.method(io, c"StringIO", [])?
+    let asker = e.method(module, c"Asker", [log])?
+    let world = e.attr(asker, c"w")?
+    // These are native calls outside a script. The script questioner enables text
+    // tracing only during a script run and saves its old state when making a CDO.
+    let ark = e.attr(world, c"ark")?
+    let builtins = e.module("builtins")?
+    let off = e.attr(builtins, c"False")?
+    if Runtime.set_attribute(e.assign, ark, c"texts", off) != 0i32 { fail Unanswered { why: "cannot initialize text tracing" } }
+    world
+}
+
+fn Emulator.read_string(mut e: Emulator, obj: u64) -> str needs { Runtime, std.Unsafe } fails { Unanswered } {
+    let data = e.hold(Runtime.acquire(e.utf8, obj))?
+    let length = Runtime.acquire(e.length, data)
+    let start = Runtime.acquire(e.bytes, data)
+    if start == 0u64 || length == std.u64.MAX { fail Unanswered { why: "cannot read string" } }
+    let bytes = std.bytes.Bytes.new()
+    for i in 0..length { bytes.push_byte(std.ffi.Ptr.from_raw<u8>(start + i).read()) }
+    bytes.to_str() catch { _ => fail Unanswered { why: "invalid UTF-8 in answer" } }
+}

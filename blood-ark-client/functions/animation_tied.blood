@@ -4,6 +4,21 @@ namespace blood_ark_functions
 
 priv fn animation_tied_1(function: str, mut f: Frame) -> bool {
     match function {
+        "AEFConstantKeyLerp<6>::GetBoneAtomScale" => {
+            let this = AEFConstantKeyLerp_6 {  }
+            let arg0 = FTransform { scale3_d_x: f.f32(["arg0.Scale3D.X"]), scale3_d_y: f.f32(["arg0.Scale3D.Y"]), scale3_d_z: f.f32(["arg0.Scale3D.Z"]), scale3_d_w: f.f32(["arg0.Scale3D.W"]) }
+            let arg1 = UAnimSequence {  }
+            let arg2 = f.thing(["arg2"])
+            let arg3 = f.number(["arg3"]).to_i32()
+            let arg4 = f.f32(["arg4"])
+            let arg5 = f.f32(["arg5"])
+            AEFConstantKeyLerp_6.get_bone_atom_scale(this, mut arg0, arg1, arg2, arg3, arg4, arg5)
+            f.put(["arg0.Scale3D.X"], f.heard.f32(arg0.scale3_d_x))
+            f.put(["arg0.Scale3D.Y"], f.heard.f32(arg0.scale3_d_y))
+            f.put(["arg0.Scale3D.Z"], f.heard.f32(arg0.scale3_d_z))
+            f.put(["arg0.Scale3D.W"], f.heard.f32(arg0.scale3_d_w))
+            f.give("-")
+        }
         "FAnimMontageInstance::GetCurrentSection" => {
             let this = FAnimMontageInstance { montage: f.thing(["this.Montage"]), position: f.f32(["this.Position"]) }
             let row1: Vec<FCompositeSection> = []
@@ -50,6 +65,24 @@ priv fn animation_tied_1(function: str, mut f: Frame) -> bool {
             FAnimNode_TransitionPoseEvaluator.initialize(mut this, arg0)
             f.put(["this.CacheFramesRemaining"], "${this.cache_frames_remaining}")
             f.give("-")
+        }
+        "FAnimSegment::ConvertTrackPosToAnimPos" => {
+            let this = FAnimSegment { anim_reference: f.thing(["this.AnimReference"]), start_pos: f.f32(["this.StartPos"]), anim_start_time: f.f32(["this.AnimStartTime"]), anim_end_time: f.f32(["this.AnimEndTime"]), anim_play_rate: f.f32(["this.AnimPlayRate"]), looping_count: f.number(["this.LoopingCount"]).to_i32() }
+            let arg0 = f.f32(["arg0"])
+            let this_anim_reference = UAnimSequenceBase { rate_scale: f.f32(["this.AnimReference.RateScale"]) }
+            let given = FAnimSegment.convert_track_pos_to_anim_pos(this, arg0, this_anim_reference)
+            f.give(f.heard.f32(given))
+        }
+        "FAnimSegment::GetAnimationData" => {
+            let this = FAnimSegment { anim_reference: f.thing(["this.AnimReference"]), start_pos: f.f32(["this.StartPos"]), anim_start_time: f.f32(["this.AnimStartTime"]), anim_end_time: f.f32(["this.AnimEndTime"]), anim_play_rate: f.f32(["this.AnimPlayRate"]), looping_count: f.number(["this.LoopingCount"]).to_i32() }
+            let arg0 = f.f32(["arg0"])
+            let arg1 = f.f32(["arg1"])
+            let arg2 = f.f32(["arg2"])
+            let this_anim_reference = UAnimSequenceBase { rate_scale: f.f32(["this.AnimReference.RateScale"]) }
+            let given = FAnimSegment.get_animation_data(this, arg0, mut arg1, mut arg2, this_anim_reference, mut f.heard)
+            f.put(["arg1"], f.heard.f32(arg1))
+            f.put(["arg2"], f.heard.f32(arg2))
+            f.give(f.heard.thing(given))
         }
         "FAnimSegment::GetLength" => {
             let this = FAnimSegment { anim_reference: f.thing(["this.AnimReference"]), anim_start_time: f.f32(["this.AnimStartTime"]), anim_end_time: f.f32(["this.AnimEndTime"]), anim_play_rate: f.f32(["this.AnimPlayRate"]), looping_count: f.number(["this.LoopingCount"]).to_i32() }
@@ -121,26 +154,35 @@ priv fn animation_tied_1(function: str, mut f: Frame) -> bool {
         "FUMGDragDropOp::GetOperation" => {
             let this = FUMGDragDropOp { drag_operation_object_index: f.number(["this.DragOperation.ObjectIndex"]).to_i32(), drag_operation_object_serial_number: f.number(["this.DragOperation.ObjectSerialNumber"]).to_i32() }
             let every_fu_object_item: Map<u64, FUObjectItem> = Map.new()
-            every_fu_object_item.insert(ark_place(1u64, 0i64), FUObjectItem { object: f.thing(["this.Object"]), serial_number: f.number(["this.SerialNumber"]).to_i32() })
-            for n in 0..f.named.len() {
-                let who = f.named[n].clone()
-                every_fu_object_item.insert(f.thing(["$who"]), FUObjectItem { object: f.thing(["this.$who.Object"]), serial_number: f.number(["this.$who.SerialNumber"]).to_i32() })
+            for who in f.holders() {
+                every_fu_object_item.insert(f.holder(who), FUObjectItem { object: f.thing(["$who.Object"]), serial_number: f.number(["$who.SerialNumber"]).to_i32() })
             }
             let every_u_drag_drop_operation: Map<u64, UDragDropOperation> = Map.new()
-            every_u_drag_drop_operation.insert(ark_place(1u64, 0i64), UDragDropOperation { object_flags: f.number(["this.ObjectFlags"]).to_u32() })
-            for n in 0..f.named.len() {
-                let who = f.named[n].clone()
-                every_u_drag_drop_operation.insert(f.thing(["$who"]), UDragDropOperation { object_flags: f.number(["this.$who.ObjectFlags"]).to_u32() })
+            for who in f.holders() {
+                every_u_drag_drop_operation.insert(f.holder(who), UDragDropOperation { object_flags: f.number(["$who.ObjectFlags"]).to_u32() })
             }
             let program = ArkProgram {}
             let given = FUMGDragDropOp.get_operation(this, every_fu_object_item, every_u_drag_drop_operation, program, mut f.heard)
             f.give(f.heard.thing(given))
+        }
+        "UAnimInstance::AnimNotify_Sound" => {
+            let this = UAnimInstance { outer: f.thing(["this.Outer"]) }
+            let arg0 = f.thing(["arg0"])
+            let program = ArkProgram {}
+            UAnimInstance.anim_notify_sound(this, arg0, mut program, mut f.heard)
+            f.give("-")
         }
         "UAnimInstance::ConsumeExtractedRootMotion" => {
             let this = UAnimInstance { extracted_root_motion_b_has_root_motion: f.bool(["this.ExtractedRootMotion.bHasRootMotion"]), extracted_root_motion_root_motion_transform_rotation_x: f.f32(["this.ExtractedRootMotion.RootMotionTransform.Rotation.X"]), extracted_root_motion_root_motion_transform_rotation_y: f.f32(["this.ExtractedRootMotion.RootMotionTransform.Rotation.Y"]), extracted_root_motion_root_motion_transform_rotation_z: f.f32(["this.ExtractedRootMotion.RootMotionTransform.Rotation.Z"]), extracted_root_motion_root_motion_transform_rotation_w: f.f32(["this.ExtractedRootMotion.RootMotionTransform.Rotation.W"]), extracted_root_motion_root_motion_transform_translation_x: f.f32(["this.ExtractedRootMotion.RootMotionTransform.Translation.X"]), extracted_root_motion_root_motion_transform_translation_y: f.f32(["this.ExtractedRootMotion.RootMotionTransform.Translation.Y"]), extracted_root_motion_root_motion_transform_translation_z: f.f32(["this.ExtractedRootMotion.RootMotionTransform.Translation.Z"]), extracted_root_motion_root_motion_transform_translation_w: f.f32(["this.ExtractedRootMotion.RootMotionTransform.Translation.W"]), extracted_root_motion_root_motion_transform_scale3_d_x: f.f32(["this.ExtractedRootMotion.RootMotionTransform.Scale3D.X"]), extracted_root_motion_root_motion_transform_scale3_d_y: f.f32(["this.ExtractedRootMotion.RootMotionTransform.Scale3D.Y"]), extracted_root_motion_root_motion_transform_scale3_d_z: f.f32(["this.ExtractedRootMotion.RootMotionTransform.Scale3D.Z"]), extracted_root_motion_root_motion_transform_scale3_d_w: f.f32(["this.ExtractedRootMotion.RootMotionTransform.Scale3D.W"]) }
             let given = UAnimInstance.consume_extracted_root_motion(mut this)
             f.put(["this.ExtractedRootMotion.bHasRootMotion"], if this.extracted_root_motion_b_has_root_motion { "T" } else { "F" })
             f.give("(RootMotionMovementParams bHasRootMotion=${if given.b_has_root_motion { "T" } else { "F" }},RootMotionTransform=(Transform Rotation=(Quat X=${f.heard.f32(given.root_motion_transform_rotation_x)},Y=${f.heard.f32(given.root_motion_transform_rotation_y)},Z=${f.heard.f32(given.root_motion_transform_rotation_z)},W=${f.heard.f32(given.root_motion_transform_rotation_w)}),Translation=(Vector X=${f.heard.f32(given.root_motion_transform_translation_x)},Y=${f.heard.f32(given.root_motion_transform_translation_y)},Z=${f.heard.f32(given.root_motion_transform_translation_z)}),Scale3D=(Vector X=${f.heard.f32(given.root_motion_transform_scale3_d_x)},Y=${f.heard.f32(given.root_motion_transform_scale3_d_y)},Z=${f.heard.f32(given.root_motion_transform_scale3_d_z)})))")
+        }
+        "UAnimInstance::GetWorld" => {
+            let this = UAnimInstance { object_flags: f.number(["this.ObjectFlags"]).to_u32(), outer: f.thing(["this.Outer"]) }
+            let program = ArkProgram {}
+            let given = UAnimInstance.get_world(this, mut program, mut f.heard)
+            f.give(f.heard.thing(given))
         }
         "UAnimInstance::Montage_GetCurrentSection" => {
             let row1: Vec<u64> = []
@@ -210,6 +252,24 @@ priv fn animation_tied_1(function: str, mut f: Frame) -> bool {
             f.put(["arg1"], f.heard.f32(arg1))
             f.put(["arg2"], f.heard.f32(arg2))
             f.give(if given { "T" } else { "F" })
+        }
+        "UAnimInstance::UpdateSlotNodeWeight" => {
+            let row1: Vec<TSetElement_TPair_FName_float> = []
+            for i in 0..f.count("this.ActiveSlotWeights.Pairs.Elements.Data") {
+                row1.push(TSetElement_TPair_FName_float { value_key: f.name(["this.ActiveSlotWeights.Pairs.Elements.Data.$i.Value.Key"]), value_value: f.f32(["this.ActiveSlotWeights.Pairs.Elements.Data.$i.Value.Value"]), hash_next_id_index: f.number(["this.ActiveSlotWeights.Pairs.Elements.Data.$i.HashNextId.Index"]).to_i32() })
+            }
+            let row2: Vec<FSetElementId> = []
+            for i in 0..f.count("this.ActiveSlotWeights.Pairs.Hash.SecondaryData.Data") {
+                row2.push(FSetElementId { index: f.number(["this.ActiveSlotWeights.Pairs.Hash.SecondaryData.Data.$i.Index"]).to_i32() })
+            }
+            let this = UAnimInstance { active_slot_weights_pairs_elements_data: row1, active_slot_weights_pairs_elements_data_data: f.thing(["this.ActiveSlotWeights.Pairs.Elements.Data#data"]), active_slot_weights_pairs_hash_inline_data_0: f.number(["this.ActiveSlotWeights.Pairs.Hash.InlineData.0"]).to_i32(), active_slot_weights_pairs_hash_secondary_data_data_: row2, active_slot_weights_pairs_hash_secondary_data_data: f.thing(["this.ActiveSlotWeights.Pairs.Hash.SecondaryData.Data"]), active_slot_weights_pairs_hash_size: f.number(["this.ActiveSlotWeights.Pairs.HashSize"]).to_i32() }
+            let arg0 = f.name(["arg0"])
+            let arg1 = f.f32(["arg1"])
+            UAnimInstance.update_slot_node_weight(mut this, arg0, arg1, mut f.heard)
+            for i in 0..this.active_slot_weights_pairs_elements_data.len() {
+                f.put(["this.ActiveSlotWeights.Pairs.Elements.Data.$i.Value.Value"], f.heard.f32(this.active_slot_weights_pairs_elements_data[i].value_value))
+            }
+            f.give("-")
         }
         "UAnimMontage::GetAnimCompositeSectionIndexFromPos" => {
             let row1: Vec<FCompositeSection> = []
@@ -814,6 +874,13 @@ priv fn animation_tied_1(function: str, mut f: Frame) -> bool {
             let given = USkeleton.find_anim_slot_group(this, arg0, mut f.heard)
             f.give(f.heard.thing(given))
         }
+        _ => return false
+    }
+    true
+}
+
+priv fn animation_tied_2(function: str, mut f: Frame) -> bool {
+    match function {
         "USkeleton::GetRefLocalPoses" => {
             let row1: Vec<TSetElement_TPair_FName_FReferencePose> = []
             for i in 0..f.count("this.AnimRetargetSources.Pairs.Elements.Data") {

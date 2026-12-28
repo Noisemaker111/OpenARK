@@ -384,22 +384,6 @@ priv fn reading_tied_1(function: str, mut f: Frame) -> bool {
             let given = FStreamingTexture.calc_priority(this)
             f.give(f.heard.f32(given))
         }
-        "FStreamingTexture::IsStreamingLightmap" => {
-            let arg0 = f.thing(["arg0"])
-            let every_u_light_map_texture2_d: Map<u64, ULightMapTexture2D> = Map.new()
-            for n in 0..f.named.len() {
-                let who = f.named[n].clone()
-                every_u_light_map_texture2_d.insert(f.thing(["$who"]), ULightMapTexture2D { lightmap_flags: f.number(["this.$who.LightmapFlags"]).to_u32() })
-            }
-            let every_u_shadow_map_texture2_d: Map<u64, UShadowMapTexture2D> = Map.new()
-            for n in 0..f.named.len() {
-                let who = f.named[n].clone()
-                every_u_shadow_map_texture2_d.insert(f.thing(["$who"]), UShadowMapTexture2D { shadowmap_flags: f.number(["this.$who.ShadowmapFlags"]).to_u8() })
-            }
-            let arg0_at = UTexture2D { class: f.thing(["arg0*.Class"]) }
-            let given = FStreamingTexture.is_streaming_lightmap(arg0, every_u_light_map_texture2_d, every_u_shadow_map_texture2_d, arg0_at, mut f.heard)
-            f.give(if given { "T" } else { "F" })
-        }
         "FTextHistory_Base::Serialize" => {
             let this = FTextHistory_Base {  }
             let arg0 = FArchive { ar_is_saving: f.bool(["arg0.ArIsSaving"]) }
@@ -447,13 +431,6 @@ priv fn reading_tied_1(function: str, mut f: Frame) -> bool {
             let given = UEnum.get_enum(this, arg0)
             f.give("${f.heard.name(given)}")
         }
-        _ => return false
-    }
-    true
-}
-
-priv fn reading_tied_2(function: str, mut f: Frame) -> bool {
-    match function {
         "UFont::GetCharSize" => {
             let row1: Vec<FFontCharacter> = []
             for i in 0..f.count("this.Characters") {
@@ -484,6 +461,13 @@ priv fn reading_tied_2(function: str, mut f: Frame) -> bool {
             f.put(["arg2"], f.heard.f32(arg2))
             f.give("-")
         }
+        _ => return false
+    }
+    true
+}
+
+priv fn reading_tied_2(function: str, mut f: Frame) -> bool {
+    match function {
         "UFont::GetFontScalingFactor" => {
             let this = UFont { scaling_factor: f.f32(["this.ScalingFactor"]) }
             let given = UFont.get_font_scaling_factor(this)
@@ -527,85 +511,6 @@ priv fn reading_tied_2(function: str, mut f: Frame) -> bool {
             let given = ULevelStreaming.get_loaded_level(this)
             f.give(f.heard.thing(given))
         }
-        "ULevelStreamingBounds::ShouldBeLoaded" => {
-            let this = ULevelStreamingBounds { outer: f.thing(["this.Outer"]), b_should_be_loaded: f.bool(["this.bShouldBeLoaded"]) }
-            let arg0 = FVector { x: f.f32(["arg0.X"]), y: f.f32(["arg0.Y"]), z: f.f32(["arg0.Z"]) }
-            let every_a_level_bounds: Map<u64, ALevelBounds> = Map.new()
-            every_a_level_bounds.insert(ark_place(1u64, 0i64), ALevelBounds { object_flags: f.number(["this.ObjectFlags"]).to_u32(), root_component: f.thing(["this.RootComponent"]) })
-            for n in 0..f.named.len() {
-                let who = f.named[n].clone()
-                every_a_level_bounds.insert(f.thing(["$who"]), ALevelBounds { object_flags: f.number(["this.$who.ObjectFlags"]).to_u32(), root_component: f.thing(["this.$who.RootComponent"]) })
-            }
-            let every_fu_object_item: Map<u64, FUObjectItem> = Map.new()
-            every_fu_object_item.insert(ark_place(1u64, 0i64), FUObjectItem { object: f.thing(["this.Object"]), serial_number: f.number(["this.SerialNumber"]).to_i32() })
-            for n in 0..f.named.len() {
-                let who = f.named[n].clone()
-                every_fu_object_item.insert(f.thing(["$who"]), FUObjectItem { object: f.thing(["this.$who.Object"]), serial_number: f.number(["this.$who.SerialNumber"]).to_i32() })
-            }
-            let every_u_level: Map<u64, ULevel> = Map.new()
-            every_u_level.insert(ark_place(1u64, 0i64), ULevel { level_bounds_actor_object_index: f.number(["this.LevelBoundsActor.ObjectIndex"]).to_i32(), level_bounds_actor_object_serial_number: f.number(["this.LevelBoundsActor.ObjectSerialNumber"]).to_i32() })
-            for n in 0..f.named.len() {
-                let who = f.named[n].clone()
-                every_u_level.insert(f.thing(["$who"]), ULevel { level_bounds_actor_object_index: f.number(["this.$who.LevelBoundsActor.ObjectIndex"]).to_i32(), level_bounds_actor_object_serial_number: f.number(["this.$who.LevelBoundsActor.ObjectSerialNumber"]).to_i32() })
-            }
-            let every_u_scene_component: Map<u64, USceneComponent> = Map.new()
-            every_u_scene_component.insert(ark_place(1u64, 0i64), USceneComponent { component_to_world_translation_x: f.f32(["this.ComponentToWorld.Translation.X"]), component_to_world_translation_y: f.f32(["this.ComponentToWorld.Translation.Y"]), component_to_world_translation_z: f.f32(["this.ComponentToWorld.Translation.Z"]), component_to_world_scale3_d_x: f.f32(["this.ComponentToWorld.Scale3D.X"]), component_to_world_scale3_d_y: f.f32(["this.ComponentToWorld.Scale3D.Y"]), component_to_world_scale3_d_z: f.f32(["this.ComponentToWorld.Scale3D.Z"]) })
-            for n in 0..f.named.len() {
-                let who = f.named[n].clone()
-                every_u_scene_component.insert(f.thing(["$who"]), USceneComponent { component_to_world_translation_x: f.f32(["this.$who.ComponentToWorld.Translation.X"]), component_to_world_translation_y: f.f32(["this.$who.ComponentToWorld.Translation.Y"]), component_to_world_translation_z: f.f32(["this.$who.ComponentToWorld.Translation.Z"]), component_to_world_scale3_d_x: f.f32(["this.$who.ComponentToWorld.Scale3D.X"]), component_to_world_scale3_d_y: f.f32(["this.$who.ComponentToWorld.Scale3D.Y"]), component_to_world_scale3_d_z: f.f32(["this.$who.ComponentToWorld.Scale3D.Z"]) })
-            }
-            let every_u_world: Map<u64, UWorld> = Map.new()
-            every_u_world.insert(ark_place(1u64, 0i64), UWorld { persistent_level: f.thing(["this.PersistentLevel"]) })
-            for n in 0..f.named.len() {
-                let who = f.named[n].clone()
-                every_u_world.insert(f.thing(["$who"]), UWorld { persistent_level: f.thing(["this.$who.PersistentLevel"]) })
-            }
-            let program = ArkProgram {}
-            let this_outer = UObject { class: f.thing(["this.Outer.Class"]) }
-            let given = ULevelStreamingBounds.should_be_loaded(mut this, arg0, every_a_level_bounds, every_fu_object_item, every_u_level, every_u_scene_component, every_u_world, program, this_outer, mut f.heard)
-            f.put(["this.bShouldBeLoaded"], if this.b_should_be_loaded { "T" } else { "F" })
-            f.give(if given { "T" } else { "F" })
-        }
-        "ULevelStreamingBounds::ShouldBeVisible" => {
-            let this = ULevelStreamingBounds { outer: f.thing(["this.Outer"]), b_should_be_loaded: f.bool(["this.bShouldBeLoaded"]), b_should_be_visible: f.bool(["this.bShouldBeVisible"]) }
-            let arg0 = FVector { x: f.f32(["arg0.X"]), y: f.f32(["arg0.Y"]), z: f.f32(["arg0.Z"]) }
-            let every_a_level_bounds: Map<u64, ALevelBounds> = Map.new()
-            every_a_level_bounds.insert(ark_place(1u64, 0i64), ALevelBounds { object_flags: f.number(["this.ObjectFlags"]).to_u32(), root_component: f.thing(["this.RootComponent"]) })
-            for n in 0..f.named.len() {
-                let who = f.named[n].clone()
-                every_a_level_bounds.insert(f.thing(["$who"]), ALevelBounds { object_flags: f.number(["this.$who.ObjectFlags"]).to_u32(), root_component: f.thing(["this.$who.RootComponent"]) })
-            }
-            let every_fu_object_item: Map<u64, FUObjectItem> = Map.new()
-            every_fu_object_item.insert(ark_place(1u64, 0i64), FUObjectItem { object: f.thing(["this.Object"]), serial_number: f.number(["this.SerialNumber"]).to_i32() })
-            for n in 0..f.named.len() {
-                let who = f.named[n].clone()
-                every_fu_object_item.insert(f.thing(["$who"]), FUObjectItem { object: f.thing(["this.$who.Object"]), serial_number: f.number(["this.$who.SerialNumber"]).to_i32() })
-            }
-            let every_u_level: Map<u64, ULevel> = Map.new()
-            every_u_level.insert(ark_place(1u64, 0i64), ULevel { level_bounds_actor_object_index: f.number(["this.LevelBoundsActor.ObjectIndex"]).to_i32(), level_bounds_actor_object_serial_number: f.number(["this.LevelBoundsActor.ObjectSerialNumber"]).to_i32() })
-            for n in 0..f.named.len() {
-                let who = f.named[n].clone()
-                every_u_level.insert(f.thing(["$who"]), ULevel { level_bounds_actor_object_index: f.number(["this.$who.LevelBoundsActor.ObjectIndex"]).to_i32(), level_bounds_actor_object_serial_number: f.number(["this.$who.LevelBoundsActor.ObjectSerialNumber"]).to_i32() })
-            }
-            let every_u_scene_component: Map<u64, USceneComponent> = Map.new()
-            every_u_scene_component.insert(ark_place(1u64, 0i64), USceneComponent { component_to_world_translation_x: f.f32(["this.ComponentToWorld.Translation.X"]), component_to_world_translation_y: f.f32(["this.ComponentToWorld.Translation.Y"]), component_to_world_translation_z: f.f32(["this.ComponentToWorld.Translation.Z"]), component_to_world_scale3_d_x: f.f32(["this.ComponentToWorld.Scale3D.X"]), component_to_world_scale3_d_y: f.f32(["this.ComponentToWorld.Scale3D.Y"]), component_to_world_scale3_d_z: f.f32(["this.ComponentToWorld.Scale3D.Z"]) })
-            for n in 0..f.named.len() {
-                let who = f.named[n].clone()
-                every_u_scene_component.insert(f.thing(["$who"]), USceneComponent { component_to_world_translation_x: f.f32(["this.$who.ComponentToWorld.Translation.X"]), component_to_world_translation_y: f.f32(["this.$who.ComponentToWorld.Translation.Y"]), component_to_world_translation_z: f.f32(["this.$who.ComponentToWorld.Translation.Z"]), component_to_world_scale3_d_x: f.f32(["this.$who.ComponentToWorld.Scale3D.X"]), component_to_world_scale3_d_y: f.f32(["this.$who.ComponentToWorld.Scale3D.Y"]), component_to_world_scale3_d_z: f.f32(["this.$who.ComponentToWorld.Scale3D.Z"]) })
-            }
-            let every_u_world: Map<u64, UWorld> = Map.new()
-            every_u_world.insert(ark_place(1u64, 0i64), UWorld { persistent_level: f.thing(["this.PersistentLevel"]) })
-            for n in 0..f.named.len() {
-                let who = f.named[n].clone()
-                every_u_world.insert(f.thing(["$who"]), UWorld { persistent_level: f.thing(["this.$who.PersistentLevel"]) })
-            }
-            let program = ArkProgram {}
-            let this_outer = UObject { class: f.thing(["this.Outer.Class"]) }
-            let given = ULevelStreamingBounds.should_be_visible(mut this, arg0, every_a_level_bounds, every_fu_object_item, every_u_level, every_u_scene_component, every_u_world, program, this_outer, mut f.heard)
-            f.put(["this.bShouldBeLoaded"], if this.b_should_be_loaded { "T" } else { "F" })
-            f.put(["this.bShouldBeVisible"], if this.b_should_be_visible { "T" } else { "F" })
-            f.give(if given { "T" } else { "F" })
-        }
         "ULevelStreamingKismet::ShouldBeLoaded" => {
             let this = ULevelStreamingKismet { b_should_be_loaded: f.bool(["this.bShouldBeLoaded"]) }
             let arg0 = FVector {  }
@@ -621,10 +526,8 @@ priv fn reading_tied_2(function: str, mut f: Frame) -> bool {
         "UObjectBaseUtility::GetTypedOuter<UClass>" => {
             let this = UObjectBaseUtility { outer: f.thing(["this.Outer"]) }
             let every_u_object: Map<u64, UObject> = Map.new()
-            every_u_object.insert(ark_place(1u64, 0i64), UObject { class: f.thing(["this.Class"]), outer: f.thing(["this.Outer"]) })
-            for n in 0..f.named.len() {
-                let who = f.named[n].clone()
-                every_u_object.insert(f.thing(["$who"]), UObject { class: f.thing(["this.$who.Class"]), outer: f.thing(["this.$who.Outer"]) })
+            for who in f.holders() {
+                every_u_object.insert(f.holder(who), UObject { class: f.thing(["$who.Class"]), outer: f.thing(["$who.Outer"]) })
             }
             let given = UObjectBaseUtility.get_typed_outer_u_class(this, every_u_object, mut f.heard)
             f.give(f.heard.thing(given))

@@ -18,6 +18,7 @@ class Outside:
         self.ark = ark
         self.rows = {}
         self.transfers = {}
+        self.classifiers = {}
         self.reset()
         if not path.exists() and "GGameThreadId" not in ark.by_name:
             # A standalone library has no game thread or item world to record.
@@ -60,8 +61,15 @@ class Outside:
             value = a.uc.reg_read(XMM[i]) if i < 4 and t in ("float", "double") else a.arg(i)
             args.append(frame.describe(t, value & ((1 << (8 * frame.size(t))) - 1)))
         key = tuple(args)
+        if name in self.classifiers and key not in cases:
+            # Same emulated CRT as construction. Cache the classification by
+            # the full double bit pattern, including signed zero and NaN payloads.
+            cases[key] = [{"value": self.classifiers[name](a)}]
         replies = cases.get(key, ())
         index = self.used[name, key]
+        if name in self.classifiers or (name == "KERNEL32!GetCurrentThreadId" and not args
+                and "GGameThreadId" in a.by_name and replies == [{"value": a.u32(BASE + a.rva("GGameThreadId"))}]):
+            index = 0
         label = quoted(name) + "(" + ",".join(args) + ")"
         if index >= len(replies):
             raise Unanswered(f"no external reply {index+1} for {label}")
@@ -110,7 +118,18 @@ class Outside:
         arg = str(src & 255) if fill else frame.describe("void *", src)
         label = quoted(name) + f"({frame.describe('void *', dst)},{arg},{n})"
         frame.trace.heard.append(">" + label)
-        key = name, n, src & 255 if fill else a.read(src, n) if n else b""
+        source = src & 255 if fill else a.read(src, n) if n else b""
+        if name.endswith("!strncpy"):
+            # The existing CRT service reads a C string. Only invoke it for a
+            # complete string inside the checked span. Ignore padding on input.
+            if n and b"\0" not in source:
+                raise Unanswered("truncated CRT string " + name)
+            if not n:
+                return dst
+            source = source.partition(b"\0")[0]
+            if src < dst+n and dst < src+len(source)+1:
+                raise Unanswered("overlapping CRT string copy")
+        key = name, n, source
         if key not in self.transfers:
             result = handler(a)
             if result != dst:
@@ -127,10 +146,13 @@ class Outside:
             if "!" not in name:
                 continue
             old = self.ark.handlers.get(name)
+            if old and name in ("MSVCR120!_isnan", "MSVCR120!_finite") and name not in self.rows:
+                self.rows[name] = (("double",), {})
+                self.classifiers[name] = old
 
             def run(a, name=name, old=old):
                 if frame.active:
-                    if old and name in ("MSVCR120!memcpy", "MSVCR120!memmove", "MSVCR120!memset"):
+                    if old and name in ("MSVCR120!memcpy", "MSVCR120!memmove", "MSVCR120!memset", "MSVCR120!strncpy"):
                         return self.transfer(frame, name, old)
                     return self.reply(frame, name)
                 if old is None:

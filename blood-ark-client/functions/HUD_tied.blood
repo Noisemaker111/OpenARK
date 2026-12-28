@@ -1,0 +1,466 @@
+/// Made by `stock-answers/native_blood.py` from the machine code of ARK's own client: how the general comparer calls the functions of the part "HUD".
+/// Do not edit: change the reader and run it again.
+namespace blood_ark_functions
+
+priv fn HUD_tied_1(function: str, mut f: Frame) -> bool {
+    match function {
+        "AHUD::GetOwningPawn" => {
+            let this = AHUD { player_owner: f.thing(["this.PlayerOwner"]) }
+            let this_player_owner = APlayerController { pawn: f.thing(["this.PlayerOwner.Pawn"]) }
+            let given = AHUD.get_owning_pawn(this, this_player_owner)
+            f.give(f.heard.thing(given))
+        }
+        "APlayerController::ClearAudioListenerOverride" => {
+            let this = APlayerController { b_override_audio_listener: f.bool(["this.bOverrideAudioListener"]), audio_listener_component_object_index: f.number(["this.AudioListenerComponent.ObjectIndex"]).to_i32(), audio_listener_component_object_serial_number: f.number(["this.AudioListenerComponent.ObjectSerialNumber"]).to_i32() }
+            APlayerController.clear_audio_listener_override(mut this)
+            f.put(["this.bOverrideAudioListener"], if this.b_override_audio_listener { "T" } else { "F" })
+            f.put(["this.AudioListenerComponent.ObjectIndex"], "${this.audio_listener_component_object_index}")
+            f.put(["this.AudioListenerComponent.ObjectSerialNumber"], "${this.audio_listener_component_object_serial_number}")
+            f.give("-")
+        }
+        "AShooterCharacter::ForceCrosshair" => {
+            let this = AShooterCharacter { buffs_count: f.number(["this.Buffs#num"]).to_i32() }
+            let this_buffs_each_at: Vec<APrimalBuff> = []
+            for i in 0..f.count("this.Buffs") {
+                this_buffs_each_at.push(APrimalBuff { b_force_crosshair: f.bool(["this.Buffs.$i*.bForceCrosshair"]) })
+            }
+            let given = AShooterCharacter.force_crosshair(this, this_buffs_each_at, mut f.heard)
+            f.give(if given { "T" } else { "F" })
+        }
+        "AShooterHUD::AddChatLine" => {
+            let this = AShooterHUD {  }
+            let arg0 = FString {  }
+            let arg1 = f.bool(["arg1"])
+            AShooterHUD.add_chat_line(this, arg0, arg1, mut f.heard)
+            f.give("-")
+        }
+        "AShooterHUD::EndEmoteRadialSelector" => {
+            let this = AShooterHUD { current_radial_selector: f.thing(["this.CurrentRadialSelector"]), emote_radial_selector: f.thing(["this.EmoteRadialSelector"]) }
+            AShooterHUD.end_emote_radial_selector(mut this)
+            f.put(["this.CurrentRadialSelector"], f.heard.thing(this.current_radial_selector))
+            f.give("-")
+        }
+        "AShooterHUD::EndInventoryRadialSelector" => {
+            let this = AShooterHUD { current_radial_selector: f.thing(["this.CurrentRadialSelector"]), inventory_radial_selector: f.thing(["this.InventoryRadialSelector"]) }
+            AShooterHUD.end_inventory_radial_selector(mut this)
+            f.put(["this.CurrentRadialSelector"], f.heard.thing(this.current_radial_selector))
+            f.give("-")
+        }
+        "AShooterHUD::EndPlayerActionRadialSelector" => {
+            let this = AShooterHUD { current_radial_selector: f.thing(["this.CurrentRadialSelector"]), player_action_radial_selector: f.thing(["this.PlayerActionRadialSelector"]) }
+            AShooterHUD.end_player_action_radial_selector(mut this)
+            f.put(["this.CurrentRadialSelector"], f.heard.thing(this.current_radial_selector))
+            f.give("-")
+        }
+        "AShooterHUD::EndWhistleRadialSelector" => {
+            let this = AShooterHUD { current_radial_selector: f.thing(["this.CurrentRadialSelector"]), whistle_radial_selector: f.thing(["this.WhistleRadialSelector"]) }
+            AShooterHUD.end_whistle_radial_selector(mut this)
+            f.put(["this.CurrentRadialSelector"], f.heard.thing(this.current_radial_selector))
+            f.give("-")
+        }
+        "AShooterHUD::GetChatBoxWidget" => {
+            let this = AShooterHUD { chat_box_ui: f.thing(["this.ChatBoxUI"]) }
+            let given = AShooterHUD.get_chat_box_widget(this)
+            f.give(f.heard.thing(given))
+        }
+        "AShooterHUD::GetCurrentCrosshairScreenLocation" => {
+            let this = AShooterHUD { current_crosshair_screen_location_x: f.f32(["this.CurrentCrosshairScreenLocation.X"]), current_crosshair_screen_location_y: f.f32(["this.CurrentCrosshairScreenLocation.Y"]) }
+            let given = AShooterHUD.get_current_crosshair_screen_location(this)
+            f.give("(Vector2D X=${f.heard.f32(given.x)},Y=${f.heard.f32(given.y)})")
+        }
+        "AShooterHUD::GetInventoryRadialSelection" => {
+            let this = AShooterHUD { inventory_radial_selector: f.thing(["this.InventoryRadialSelector"]) }
+            let this_inventory_radial_selector = URadialSelectorHUD_Inventory { current_selection: f.number(["this.InventoryRadialSelector.CurrentSelection"]).to_i32() }
+            let given = AShooterHUD.get_inventory_radial_selection(this, this_inventory_radial_selector, mut f.heard)
+            f.give("${given}")
+        }
+        "AShooterHUD::GetMultiUseRadialSelectorTargetActor" => {
+            let this = AShooterHUD { multi_use_radial_selector: f.thing(["this.MultiUseRadialSelector"]) }
+            let every_a_actor: Map<u64, AActor> = Map.new()
+            every_a_actor.insert(ark_place(1u64, 0i64), AActor { object_flags: f.number(["this.ObjectFlags"]).to_u32() })
+            for n in 0..f.named.len() {
+                let who = f.named[n].clone()
+                every_a_actor.insert(f.thing(["$who"]), AActor { object_flags: f.number(["this.$who.ObjectFlags"]).to_u32() })
+            }
+            let every_fu_object_item: Map<u64, FUObjectItem> = Map.new()
+            every_fu_object_item.insert(ark_place(1u64, 0i64), FUObjectItem { object: f.thing(["this.Object"]), serial_number: f.number(["this.SerialNumber"]).to_i32() })
+            for n in 0..f.named.len() {
+                let who = f.named[n].clone()
+                every_fu_object_item.insert(f.thing(["$who"]), FUObjectItem { object: f.thing(["this.$who.Object"]), serial_number: f.number(["this.$who.SerialNumber"]).to_i32() })
+            }
+            let program = ArkProgram {}
+            let this_multi_use_radial_selector = URadialSelectorHUD_MultiUse { target_actor_object_index: f.number(["this.MultiUseRadialSelector.TargetActor.ObjectIndex"]).to_i32(), target_actor_object_serial_number: f.number(["this.MultiUseRadialSelector.TargetActor.ObjectSerialNumber"]).to_i32() }
+            let given = AShooterHUD.get_multi_use_radial_selector_target_actor(this, every_a_actor, every_fu_object_item, program, this_multi_use_radial_selector, mut f.heard)
+            f.give(f.heard.thing(given))
+        }
+        "AShooterHUD::GetPlayerActionRadialSelection" => {
+            let this = AShooterHUD { current_radial_selector: f.thing(["this.CurrentRadialSelector"]) }
+            let every_u_class: Map<u64, UClass> = Map.new()
+            every_u_class.insert(ark_place(1u64, 0i64), UClass { super_struct: f.thing(["this.SuperStruct"]) })
+            for n in 0..f.named.len() {
+                let who = f.named[n].clone()
+                every_u_class.insert(f.thing(["$who"]), UClass { super_struct: f.thing(["this.$who.SuperStruct"]) })
+            }
+            let row1: Vec<i32> = []
+            for i in 0..f.count("this.CurrentRadialSelector.IntActionBindings") {
+                row1.push(f.number(["this.CurrentRadialSelector.IntActionBindings.$i"]).to_i32())
+            }
+            let this_current_radial_selector = URadialSelectorHUD_PlayerAction { class: f.thing(["this.CurrentRadialSelector.Class"]), current_selection: f.number(["this.CurrentRadialSelector.CurrentSelection"]).to_i32(), int_action_bindings: row1, int_action_bindings_count: f.number(["this.CurrentRadialSelector.IntActionBindings#num"]).to_i32() }
+            let given = AShooterHUD.get_player_action_radial_selection(this, every_u_class, this_current_radial_selector, mut f.heard)
+            f.give("${given}")
+        }
+        "AShooterHUD::GetPlayerOwner" => {
+            let this = AShooterHUD { player_owner: f.thing(["this.PlayerOwner"]) }
+            let given = AShooterHUD.get_player_owner(this)
+            f.give(f.heard.thing(given))
+        }
+        "AShooterHUD::GetSubtitlesWidget" => {
+            let this = AShooterHUD { my_subtitles_hud: f.thing(["this.MySubtitlesHUD"]) }
+            let given = AShooterHUD.get_subtitles_widget(this)
+            f.give(f.heard.thing(given))
+        }
+        "AShooterHUD::IsChatBoxVisible" => {
+            let this = AShooterHUD { b_chat_visible: f.bool(["this.bChatVisible"]) }
+            let given = AShooterHUD.is_chat_box_visible(this)
+            f.give(if given { "T" } else { "F" })
+        }
+        "AShooterHUD::IsUsingAnyPlayerActionRadialSelector" => {
+            let this = AShooterHUD { current_radial_selector: f.thing(["this.CurrentRadialSelector"]) }
+            let every_u_class: Map<u64, UClass> = Map.new()
+            every_u_class.insert(ark_place(1u64, 0i64), UClass { super_struct: f.thing(["this.SuperStruct"]) })
+            for n in 0..f.named.len() {
+                let who = f.named[n].clone()
+                every_u_class.insert(f.thing(["$who"]), UClass { super_struct: f.thing(["this.$who.SuperStruct"]) })
+            }
+            let this_current_radial_selector = URadialSelectorHUD { class: f.thing(["this.CurrentRadialSelector.Class"]) }
+            let given = AShooterHUD.is_using_any_player_action_radial_selector(this, every_u_class, this_current_radial_selector, mut f.heard)
+            f.give(if given { "T" } else { "F" })
+        }
+        "AShooterHUD::IsUsingCustomWheelRadialSelector" => {
+            let this = AShooterHUD { current_radial_selector: f.thing(["this.CurrentRadialSelector"]), custom_radial_selector: f.thing(["this.CustomRadialSelector"]) }
+            let given = AShooterHUD.is_using_custom_wheel_radial_selector(this)
+            f.give(if given { "T" } else { "F" })
+        }
+        "AShooterHUD::IsUsingEmoteRadialSelector" => {
+            let this = AShooterHUD { current_radial_selector: f.thing(["this.CurrentRadialSelector"]), emote_radial_selector: f.thing(["this.EmoteRadialSelector"]) }
+            let given = AShooterHUD.is_using_emote_radial_selector(this)
+            f.give(if given { "T" } else { "F" })
+        }
+        "AShooterHUD::IsUsingInventoryRadialSelector" => {
+            let this = AShooterHUD { current_radial_selector: f.thing(["this.CurrentRadialSelector"]), inventory_radial_selector: f.thing(["this.InventoryRadialSelector"]) }
+            let given = AShooterHUD.is_using_inventory_radial_selector(this)
+            f.give(if given { "T" } else { "F" })
+        }
+        "AShooterHUD::IsUsingMultiUseRadialSelector" => {
+            let this = AShooterHUD { current_radial_selector: f.thing(["this.CurrentRadialSelector"]), multi_use_radial_selector: f.thing(["this.MultiUseRadialSelector"]) }
+            let given = AShooterHUD.is_using_multi_use_radial_selector(this)
+            f.give(if given { "T" } else { "F" })
+        }
+        "AShooterHUD::IsUsingPlayerActionRadialSelector" => {
+            let this = AShooterHUD { current_radial_selector: f.thing(["this.CurrentRadialSelector"]), player_action_radial_selector: f.thing(["this.PlayerActionRadialSelector"]) }
+            let given = AShooterHUD.is_using_player_action_radial_selector(this)
+            f.give(if given { "T" } else { "F" })
+        }
+        "AShooterHUD::IsUsingRadialSelector" => {
+            let this = AShooterHUD { current_radial_selector: f.thing(["this.CurrentRadialSelector"]) }
+            let given = AShooterHUD.is_using_radial_selector(this)
+            f.give(if given { "T" } else { "F" })
+        }
+        "AShooterHUD::IsUsingWhistleRadialSelector" => {
+            let this = AShooterHUD { current_radial_selector: f.thing(["this.CurrentRadialSelector"]), whistle_radial_selector: f.thing(["this.WhistleRadialSelector"]) }
+            let given = AShooterHUD.is_using_whistle_radial_selector(this)
+            f.give(if given { "T" } else { "F" })
+        }
+        "AShooterHUD::NotifyOutOfAmmo" => {
+            let this = AShooterHUD { object_flags: f.number(["this.ObjectFlags"]).to_u32(), no_ammo_notify_time: f.f64(["this.NoAmmoNotifyTime"]) }
+            let this_outer = ULevel { object_flags: f.number(["this.Outer.ObjectFlags"]).to_u32(), owning_world: f.thing(["this.Outer.OwningWorld"]) }
+            let this_outer_owning_world = UWorld { time_seconds: f.f64(["this.Outer.OwningWorld.TimeSeconds"]) }
+            AShooterHUD.notify_out_of_ammo(mut this, this_outer, this_outer_owning_world, mut f.heard)
+            f.put(["this.NoAmmoNotifyTime"], f.heard.f64(this.no_ammo_notify_time))
+            f.give("-")
+        }
+        "AShooterHUD::TryCreateChatWidget" => {
+            let this = AShooterHUD {  }
+            let given = AShooterHUD.try_create_chat_widget(this)
+            f.give(if given { "T" } else { "F" })
+        }
+        "FCanvas::SetAllowedModes" => {
+            let this = FCanvas { allowed_modes: f.number(["this.AllowedModes"]).to_u32() }
+            let arg0 = f.number(["arg0"]).to_u32()
+            FCanvas.set_allowed_modes(mut this, arg0)
+            f.put(["this.AllowedModes"], "${this.allowed_modes}")
+            f.give("-")
+        }
+        "FCanvas::SetRenderTargetRect" => {
+            let this = FCanvas { view_rect_min_x: f.number(["this.ViewRect.Min.X"]).to_i32(), view_rect_min_y: f.number(["this.ViewRect.Min.Y"]).to_i32(), view_rect_max_x: f.number(["this.ViewRect.Max.X"]).to_i32(), view_rect_max_y: f.number(["this.ViewRect.Max.Y"]).to_i32() }
+            let arg0 = FIntRect { min_x: f.number(["arg0.Min.X"]).to_i32(), min_y: f.number(["arg0.Min.Y"]).to_i32(), max_x: f.number(["arg0.Max.X"]).to_i32(), max_y: f.number(["arg0.Max.Y"]).to_i32() }
+            FCanvas.set_render_target_rect(mut this, arg0)
+            f.put(["this.ViewRect.Min.X"], "${this.view_rect_min_x}")
+            f.put(["this.ViewRect.Min.Y"], "${this.view_rect_min_y}")
+            f.put(["this.ViewRect.Max.X"], "${this.view_rect_max_x}")
+            f.put(["this.ViewRect.Max.Y"], "${this.view_rect_max_y}")
+            f.give("-")
+        }
+        "FCanvasTextItem::EnableShadow" => {
+            let this = FCanvasTextItem { shadow_color_r: f.f32(["this.ShadowColor.R"]), shadow_color_g: f.f32(["this.ShadowColor.G"]), shadow_color_b: f.f32(["this.ShadowColor.B"]), shadow_color_a: f.f32(["this.ShadowColor.A"]), shadow_offset_x: f.f32(["this.ShadowOffset.X"]), shadow_offset_y: f.f32(["this.ShadowOffset.Y"]) }
+            let arg0 = FLinearColor { r: f.f32(["arg0.R"]), g: f.f32(["arg0.G"]), b: f.f32(["arg0.B"]), a: f.f32(["arg0.A"]) }
+            let arg1 = FVector2D { x: f.f32(["arg1.X"]), y: f.f32(["arg1.Y"]) }
+            FCanvasTextItem.enable_shadow(mut this, arg0, arg1)
+            f.put(["this.ShadowColor.R"], f.heard.f32(this.shadow_color_r))
+            f.put(["this.ShadowColor.G"], f.heard.f32(this.shadow_color_g))
+            f.put(["this.ShadowColor.B"], f.heard.f32(this.shadow_color_b))
+            f.put(["this.ShadowColor.A"], f.heard.f32(this.shadow_color_a))
+            f.put(["this.ShadowOffset.X"], f.heard.f32(this.shadow_offset_x))
+            f.put(["this.ShadowOffset.Y"], f.heard.f32(this.shadow_offset_y))
+            f.give("-")
+        }
+        "FColor::WithAlpha" => {
+            let this = FColor { b: f.number(["this.B"]).to_u8(), g: f.number(["this.G"]).to_u8(), r: f.number(["this.R"]).to_u8() }
+            let arg0 = f.number(["arg0"]).to_u8()
+            let given = FColor.with_alpha(this, arg0)
+            f.give("(Color B=${given.b},G=${given.g},R=${given.r},A=${given.a},AlignmentDummy=${(given.b.to_u32() | (given.g.to_u32() << 8u32) | (given.r.to_u32() << 16u32) | (given.a.to_u32() << 24u32))})")
+        }
+        "FHUDRichTextOverlayData::SetHUDRichTextOverlayDefaultTextColor" => {
+            let this = FHUDRichTextOverlayData { default_text_color_r: f.f32(["this.DefaultTextColor.R"]), default_text_color_g: f.f32(["this.DefaultTextColor.G"]), default_text_color_b: f.f32(["this.DefaultTextColor.B"]), default_text_color_a: f.f32(["this.DefaultTextColor.A"]) }
+            let arg0 = FLinearColor { r: f.f32(["arg0.R"]), g: f.f32(["arg0.G"]), b: f.f32(["arg0.B"]), a: f.f32(["arg0.A"]) }
+            FHUDRichTextOverlayData.set_hud_rich_text_overlay_default_text_color(mut this, arg0)
+            f.put(["this.DefaultTextColor.R"], f.heard.f32(this.default_text_color_r))
+            f.put(["this.DefaultTextColor.G"], f.heard.f32(this.default_text_color_g))
+            f.put(["this.DefaultTextColor.B"], f.heard.f32(this.default_text_color_b))
+            f.put(["this.DefaultTextColor.A"], f.heard.f32(this.default_text_color_a))
+            f.give("-")
+        }
+        "FHUDRichTextOverlayData::SetHUDRichTextOverlayInstigator" => {
+            let this = FHUDRichTextOverlayData { instigator: f.thing(["this.Instigator"]) }
+            let arg0 = f.thing(["arg0"])
+            FHUDRichTextOverlayData.set_hud_rich_text_overlay_instigator(mut this, arg0)
+            f.put(["this.Instigator"], f.heard.thing(this.instigator))
+            f.give("-")
+        }
+        "FHUDRichTextOverlayData::SetHUDRichTextOverlayPosition" => {
+            let this = FHUDRichTextOverlayData { position_x: f.f32(["this.Position.X"]), position_y: f.f32(["this.Position.Y"]) }
+            let arg0 = FVector2D { x: f.f32(["arg0.X"]), y: f.f32(["arg0.Y"]) }
+            FHUDRichTextOverlayData.set_hud_rich_text_overlay_position(mut this, arg0)
+            f.put(["this.Position.X"], f.heard.f32(this.position_x))
+            f.put(["this.Position.Y"], f.heard.f32(this.position_y))
+            f.give("-")
+        }
+        "FHUDRichTextOverlayData::SetHUDRichTextOverlayScale" => {
+            let this = FHUDRichTextOverlayData { scale: f.f32(["this.Scale"]) }
+            let arg0 = f.f32(["arg0"])
+            FHUDRichTextOverlayData.set_hud_rich_text_overlay_scale(mut this, arg0)
+            f.put(["this.Scale"], f.heard.f32(this.scale))
+            f.give("-")
+        }
+        "UCanvas::MakeIcon" => {
+            let arg0 = f.thing(["arg0"])
+            let arg1 = f.f32(["arg1"])
+            let arg2 = f.f32(["arg2"])
+            let arg3 = f.f32(["arg3"])
+            let arg4 = f.f32(["arg4"])
+            let given = UCanvas.make_icon(arg0, arg1, arg2, arg3, arg4)
+            f.give("(CanvasIcon Texture=${f.heard.thing(given.texture)},U=${f.heard.f32(given.u)},V=${f.heard.f32(given.v)},UL=${f.heard.f32(given.ul)},VL=${f.heard.f32(given.vl)})")
+        }
+        "UHUDActiveMissionWidget::GetActiveMissionWidget" => {
+            let arg0 = f.thing(["arg0"])
+            let every_u_class: Map<u64, UClass> = Map.new()
+            for n in 0..f.named.len() {
+                let who = f.named[n].clone()
+                every_u_class.insert(f.thing(["$who"]), UClass { super_struct: f.thing(["this.$who.SuperStruct"]) })
+            }
+            let arg0_at = APlayerController { my_hud: f.thing(["arg0*.MyHUD"]) }
+            let arg0_at_my_hud = AShooterHUD { class: f.thing(["arg0*.MyHUD.Class"]), my_player_active_mission_hud: f.thing(["arg0*.MyHUD.MyPlayerActiveMissionHUD"]) }
+            let given = UHUDActiveMissionWidget.get_active_mission_widget(arg0, every_u_class, arg0_at, arg0_at_my_hud, mut f.heard)
+            f.give(f.heard.thing(given))
+        }
+        "UHUDActiveMissionWidget::HaveActiveMission" => {
+            let this = UHUDActiveMissionWidget { active_mission: f.thing(["this.ActiveMission"]) }
+            let this_active_mission = AMissionType { mission_state: f.number(["this.ActiveMission.MissionState"]).to_u8() }
+            let given = UHUDActiveMissionWidget.have_active_mission(this, this_active_mission)
+            f.give(if given { "T" } else { "F" })
+        }
+        "UHUDCustomStatusWidget::GetHUDElementRootWidget" => {
+            let arg0 = f.thing(["arg0"])
+            let every_u_class: Map<u64, UClass> = Map.new()
+            for n in 0..f.named.len() {
+                let who = f.named[n].clone()
+                every_u_class.insert(f.thing(["$who"]), UClass { super_struct: f.thing(["this.$who.SuperStruct"]) })
+            }
+            let arg0_at = APlayerController { my_hud: f.thing(["arg0*.MyHUD"]) }
+            let arg0_at_my_hud = AShooterHUD { class: f.thing(["arg0*.MyHUD.Class"]), my_player_custom_status_hud: f.thing(["arg0*.MyHUD.MyPlayerCustomStatusHUD"]) }
+            let given = UHUDCustomStatusWidget.get_hud_element_root_widget(arg0, every_u_class, arg0_at, arg0_at_my_hud, mut f.heard)
+            f.give(f.heard.thing(given))
+        }
+        "UHUDCustomStatusWidget::SetHUDElementIconScale" => {
+            let arg0 = FHUDElement { icon_scale_x: f.f32(["arg0.IconScale.X"]), icon_scale_y: f.f32(["arg0.IconScale.Y"]) }
+            let arg1 = FVector2D { x: f.f32(["arg1.X"]), y: f.f32(["arg1.Y"]) }
+            UHUDCustomStatusWidget.set_hud_element_icon_scale(mut arg0, arg1)
+            f.put(["arg0.IconScale.X"], f.heard.f32(arg0.icon_scale_x))
+            f.put(["arg0.IconScale.Y"], f.heard.f32(arg0.icon_scale_y))
+            f.give("-")
+        }
+        "UHUDCustomStatusWidget::SetHUDElementImage" => {
+            let arg0 = FHUDElement { background_image: f.thing(["arg0.BackgroundImage"]), progress_bar_fill_image: f.thing(["arg0.ProgressBarFillImage"]), icon: f.thing(["arg0.Icon"]) }
+            let arg1 = f.thing(["arg1"])
+            let arg2 = f.bool(["arg2"])
+            let arg3 = f.bool(["arg3"])
+            let arg4 = f.bool(["arg4"])
+            UHUDCustomStatusWidget.set_hud_element_image(mut arg0, arg1, arg2, arg3, arg4)
+            f.put(["arg0.BackgroundImage"], f.heard.thing(arg0.background_image))
+            f.put(["arg0.ProgressBarFillImage"], f.heard.thing(arg0.progress_bar_fill_image))
+            f.put(["arg0.Icon"], f.heard.thing(arg0.icon))
+            f.give("-")
+        }
+        "UHUDCustomStatusWidget::SetHUDElementLocation" => {
+            let arg0 = FHUDElement { location_x: f.f32(["arg0.Location.X"]), location_y: f.f32(["arg0.Location.Y"]) }
+            let arg1 = FVector2D { x: f.f32(["arg1.X"]), y: f.f32(["arg1.Y"]) }
+            UHUDCustomStatusWidget.set_hud_element_location(mut arg0, arg1)
+            f.put(["arg0.Location.X"], f.heard.f32(arg0.location_x))
+            f.put(["arg0.Location.Y"], f.heard.f32(arg0.location_y))
+            f.give("-")
+        }
+        "UHUDCustomStatusWidget::SetHUDElementProgress" => {
+            let arg0 = FHUDElement { progress: f.f32(["arg0.Progress"]) }
+            let arg1 = f.f32(["arg1"])
+            UHUDCustomStatusWidget.set_hud_element_progress(mut arg0, arg1)
+            f.put(["arg0.Progress"], f.heard.f32(arg0.progress))
+            f.give("-")
+        }
+        "UHUDCustomStatusWidget::SetHUDElementProgressBarScale" => {
+            let arg0 = FHUDElement { progress_bar_scale_x: f.f32(["arg0.ProgressBarScale.X"]), progress_bar_scale_y: f.f32(["arg0.ProgressBarScale.Y"]) }
+            let arg1 = FVector2D { x: f.f32(["arg1.X"]), y: f.f32(["arg1.Y"]) }
+            UHUDCustomStatusWidget.set_hud_element_progress_bar_scale(mut arg0, arg1)
+            f.put(["arg0.ProgressBarScale.X"], f.heard.f32(arg0.progress_bar_scale_x))
+            f.put(["arg0.ProgressBarScale.Y"], f.heard.f32(arg0.progress_bar_scale_y))
+            f.give("-")
+        }
+        "UHUDCustomStatusWidget::SetHUDElementScale" => {
+            let arg0 = FHUDElement { scale_x: f.f32(["arg0.Scale.X"]), scale_y: f.f32(["arg0.Scale.Y"]) }
+            let arg1 = FVector2D { x: f.f32(["arg1.X"]), y: f.f32(["arg1.Y"]) }
+            UHUDCustomStatusWidget.set_hud_element_scale(mut arg0, arg1)
+            f.put(["arg0.Scale.X"], f.heard.f32(arg0.scale_x))
+            f.put(["arg0.Scale.Y"], f.heard.f32(arg0.scale_y))
+            f.give("-")
+        }
+        "UHUDCustomStatusWidget::SetHUDElementSize" => {
+            let arg0 = FHUDElement { size_x: f.f32(["arg0.Size.X"]), size_y: f.f32(["arg0.Size.Y"]) }
+            let arg1 = FVector2D { x: f.f32(["arg1.X"]), y: f.f32(["arg1.Y"]) }
+            UHUDCustomStatusWidget.set_hud_element_size(mut arg0, arg1)
+            f.put(["arg0.Size.X"], f.heard.f32(arg0.size_x))
+            f.put(["arg0.Size.Y"], f.heard.f32(arg0.size_y))
+            f.give("-")
+        }
+        "UHUDCustomStatusWidget::SetHUDElementTextScale" => {
+            let arg0 = FHUDElement { text_scale: f.f32(["arg0.TextScale"]) }
+            let arg1 = f.f32(["arg1"])
+            UHUDCustomStatusWidget.set_hud_element_text_scale(mut arg0, arg1)
+            f.put(["arg0.TextScale"], f.heard.f32(arg0.text_scale))
+            f.give("-")
+        }
+        "UHUDCustomStatusWidget::SetHUDElementVisibility" => {
+            let arg0 = FHUDElement { b_is_visible: f.bool(["arg0.bIsVisible"]) }
+            let arg1 = f.bool(["arg1"])
+            UHUDCustomStatusWidget.set_hud_element_visibility(mut arg0, arg1)
+            f.put(["arg0.bIsVisible"], if arg0.b_is_visible { "T" } else { "F" })
+            f.give("-")
+        }
+        "UHUDElementBarWidget::InitializeMe" => {
+            let row1: Vec<u64> = []
+            for i in 0..f.count("this.Components") {
+                row1.push(f.thing(["this.Components.$i"]))
+            }
+            let this = UHUDElementBarWidget { components: row1, components_count: f.number(["this.Components#num"]).to_i32(), helmet_bar_name: f.name(["this.HelmetBarName"]), shirt_bar_name: f.name(["this.ShirtBarName"]), gloves_bar_name: f.name(["this.GlovesBarName"]), pants_bar_name: f.name(["this.PantsBarName"]), boots_bar_name: f.name(["this.BootsBarName"]), boost_icon_name: f.name(["this.BoostIconName"]), shoulder_cannon_bar_name: f.name(["this.ShoulderCannonBarName"]), boost_icon_offset_x: f.f32(["this.boostIconOffset.X"]), boost_icon_offset_y: f.f32(["this.boostIconOffset.Y"]), helmet_bar: f.thing(["this.helmetBar"]), shirt_bar: f.thing(["this.shirtBar"]), gloves_bar: f.thing(["this.glovesBar"]), pants_bar: f.thing(["this.pantsBar"]), boots_bar: f.thing(["this.bootsBar"]), shoulder_cannon_bar: f.thing(["this.shoulderCannonBar"]), boost_icon: f.thing(["this.boostIcon"]), helmet_max_ammo: f.f32(["this.helmetMaxAmmo"]), shirt_max_ammo: f.f32(["this.shirtMaxAmmo"]), gloves_max_ammo: f.f32(["this.glovesMaxAmmo"]), pants_max_ammo: f.f32(["this.pantsMaxAmmo"]), boots_max_ammo: f.f32(["this.bootsMaxAmmo"]), shoulder_max_ammo: f.f32(["this.shoulderMaxAmmo"]) }
+            let arg0 = f.thing(["arg0"])
+            let every_u_class: Map<u64, UClass> = Map.new()
+            every_u_class.insert(ark_place(1u64, 0i64), UClass { super_struct: f.thing(["this.SuperStruct"]) })
+            for n in 0..f.named.len() {
+                let who = f.named[n].clone()
+                every_u_class.insert(f.thing(["$who"]), UClass { super_struct: f.thing(["this.$who.SuperStruct"]) })
+            }
+            let this_components_each_at: Vec<UProgressBarWidget> = []
+            for i in 0..f.count("this.Components") {
+                this_components_each_at.push(UProgressBarWidget { class: f.thing(["this.Components.$i*.Class"]), name: f.name(["this.Components.$i*.Name"]), slot: f.thing(["this.Components.$i*.Slot"]) })
+            }
+            let this_components_each_at_slot_at: Vec<UCanvasPanelSlot> = []
+            for i in 0..f.count("this.Components") {
+                this_components_each_at_slot_at.push(UCanvasPanelSlot { layout_data_offsets_left: f.f32(["this.Components.$i*.Slot*.LayoutData.Offsets.Left"]), layout_data_offsets_top: f.f32(["this.Components.$i*.Slot*.LayoutData.Offsets.Top"]) })
+            }
+            let this_components_each_at_u_image: Vec<UImage> = []
+            for i in 0..f.count("this.Components") {
+                this_components_each_at_u_image.push(UImage { slot: f.thing(["this.Components.$i*~UImage.Slot"]) })
+            }
+            let this_components_each_at_u_image_slot_at: Vec<UCanvasPanelSlot> = []
+            for i in 0..f.count("this.Components") {
+                this_components_each_at_u_image_slot_at.push(UCanvasPanelSlot { layout_data_offsets_left: f.f32(["this.Components.$i*~UImage.Slot*.LayoutData.Offsets.Left"]), layout_data_offsets_top: f.f32(["this.Components.$i*~UImage.Slot*.LayoutData.Offsets.Top"]) })
+            }
+            UHUDElementBarWidget.initialize_me(mut this, arg0, every_u_class, this_components_each_at, this_components_each_at_slot_at, this_components_each_at_u_image, this_components_each_at_u_image_slot_at, mut f.heard)
+            f.put(["this.boostIconOffset.X"], f.heard.f32(this.boost_icon_offset_x))
+            f.put(["this.boostIconOffset.Y"], f.heard.f32(this.boost_icon_offset_y))
+            f.put(["this.helmetBar"], f.heard.thing(this.helmet_bar))
+            f.put(["this.shirtBar"], f.heard.thing(this.shirt_bar))
+            f.put(["this.glovesBar"], f.heard.thing(this.gloves_bar))
+            f.put(["this.pantsBar"], f.heard.thing(this.pants_bar))
+            f.put(["this.bootsBar"], f.heard.thing(this.boots_bar))
+            f.put(["this.shoulderCannonBar"], f.heard.thing(this.shoulder_cannon_bar))
+            f.put(["this.boostIcon"], f.heard.thing(this.boost_icon))
+            f.put(["this.helmetMaxAmmo"], f.heard.f32(this.helmet_max_ammo))
+            f.put(["this.shirtMaxAmmo"], f.heard.f32(this.shirt_max_ammo))
+            f.put(["this.glovesMaxAmmo"], f.heard.f32(this.gloves_max_ammo))
+            f.put(["this.pantsMaxAmmo"], f.heard.f32(this.pants_max_ammo))
+            f.put(["this.bootsMaxAmmo"], f.heard.f32(this.boots_max_ammo))
+            f.put(["this.shoulderMaxAmmo"], f.heard.f32(this.shoulder_max_ammo))
+            f.give("-")
+        }
+        "URadialSelectorHUD::GetCurrentSelectionIndex" => {
+            let this = URadialSelectorHUD { current_selection: f.number(["this.CurrentSelection"]).to_i32() }
+            let given = URadialSelectorHUD.get_current_selection_index(this)
+            f.give("${given}")
+        }
+        "URadialSelectorHUD::GetNumDivisionScalar" => {
+            let this = URadialSelectorHUD { num_divisions: f.number(["this.NumDivisions"]).to_i32() }
+            let given = URadialSelectorHUD.get_num_division_scalar(this)
+            f.give(f.heard.f32(given))
+        }
+        "URadialSelectorHUD_MultiUse::GetTargetActor" => {
+            let this = URadialSelectorHUD_MultiUse { target_actor_object_index: f.number(["this.TargetActor.ObjectIndex"]).to_i32(), target_actor_object_serial_number: f.number(["this.TargetActor.ObjectSerialNumber"]).to_i32() }
+            let every_a_actor: Map<u64, AActor> = Map.new()
+            every_a_actor.insert(ark_place(1u64, 0i64), AActor { object_flags: f.number(["this.ObjectFlags"]).to_u32() })
+            for n in 0..f.named.len() {
+                let who = f.named[n].clone()
+                every_a_actor.insert(f.thing(["$who"]), AActor { object_flags: f.number(["this.$who.ObjectFlags"]).to_u32() })
+            }
+            let every_fu_object_item: Map<u64, FUObjectItem> = Map.new()
+            every_fu_object_item.insert(ark_place(1u64, 0i64), FUObjectItem { object: f.thing(["this.Object"]), serial_number: f.number(["this.SerialNumber"]).to_i32() })
+            for n in 0..f.named.len() {
+                let who = f.named[n].clone()
+                every_fu_object_item.insert(f.thing(["$who"]), FUObjectItem { object: f.thing(["this.$who.Object"]), serial_number: f.number(["this.$who.SerialNumber"]).to_i32() })
+            }
+            let program = ArkProgram {}
+            let given = URadialSelectorHUD_MultiUse.get_target_actor(this, every_a_actor, every_fu_object_item, program, mut f.heard)
+            f.give(f.heard.thing(given))
+        }
+        "URadialSelectorHUD_PlayerAction::GetSelectedAction" => {
+            let row1: Vec<i32> = []
+            for i in 0..f.count("this.IntActionBindings") {
+                row1.push(f.number(["this.IntActionBindings.$i"]).to_i32())
+            }
+            let this = URadialSelectorHUD_PlayerAction { current_selection: f.number(["this.CurrentSelection"]).to_i32(), int_action_bindings_: row1, int_action_bindings_count: f.number(["this.IntActionBindings#num"]).to_i32() }
+            let given = URadialSelectorHUD_PlayerAction.get_selected_action(this)
+            f.give("${given}")
+        }
+        "UWorld::GetGameState<AShooterGameState>" => {
+            let this = UWorld { game_state: f.thing(["this.GameState"]) }
+            let every_u_class: Map<u64, UClass> = Map.new()
+            every_u_class.insert(ark_place(1u64, 0i64), UClass { super_struct: f.thing(["this.SuperStruct"]) })
+            for n in 0..f.named.len() {
+                let who = f.named[n].clone()
+                every_u_class.insert(f.thing(["$who"]), UClass { super_struct: f.thing(["this.$who.SuperStruct"]) })
+            }
+            let this_game_state = AGameState { class: f.thing(["this.GameState.Class"]) }
+            let given = UWorld.get_game_state_a_shooter_game_state(this, every_u_class, this_game_state, mut f.heard)
+            f.give(f.heard.thing(given))
+        }
+        _ => return false
+    }
+    true
+}

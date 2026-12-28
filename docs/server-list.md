@@ -22,4 +22,40 @@ The tab-separated rows have these fields after the first column.
 
 An empty root means the controller has no tree. A property explicitly cleared in a child overrides the parent. Only a missing property inherits. Missing listed classes, bodies, controllers or referenced trees stop the command. Each tree is visited once per controller, even if reached by several tasks. The export number identifies a placement within its package, not execution order.
 
+With `ARK_DIR` set to the folder containing `ShooterGame`, run `blood run stock-answers -- tree-inputs /var/tmp/tree-inputs.tsv`. The server loads each controller's tree and checks the creature, controller, root, node class and chosen subtree against the independent list. Repeated subtrees must match on every visit. A difference names the controller, tree and export when available and fails the check.
+
+The last table ranks classes the loader reports as unimplemented by distinct creatures, tree packages and controllers. It cannot detect a partial implementation. This check awards no execution credit. It checks which trees would run, leaving the order of calls, results and changes to the blackboard for execution comparison.
+
 The node score counts classes reached from creatures. The input table also visits controllers the game can assign later. This includes the Genesis bot override controller and its task for finding a spot near the target. Inclusion in this table earns no credit.
+
+## Blueprint node names
+
+Run `bash tools/stock-answers.sh UBTNode::GetNodeName` with the cooked content. The server loads each Blueprint and its parents, then calls the same name lookup as FindService. The answer sheet contains a SHA-256 digest of the returned text in sixteen exact 16-bit words. The read trace comes from the emulator's memory hook. A matching name only proves the class setting. Placement overrides and the order of service searches need their own checks.
+
+To regenerate on Linux, use the interpreter and virtual environment from the [native questions](stock-answers.md#native-tree-calls). The offline Blood program calls the existing emulator through CPython's public object API. Only the questioner needs that runtime. With the private server executable and symbols under `ARK_DIR`, and the private cooked Content directory in `ARK_CONTENT`, run these commands from the repository root. Use the library and site-packages directory of the same Python installation.
+
+```sh
+(cd stock-answers/tree-questions && blood build --dev -o /var/tmp/tree-questions)
+home=$(dirname "$(dirname "$(command -v python3)")")
+PYTHONHOME="$home" PYTHONPATH="$PWD/stock-answers:/var/tmp/stock-answers/venv/lib/python3.12/site-packages" \
+    /var/tmp/tree-questions "$home/lib/libpython3.12.so" ark-server-list/content.tsv > /var/tmp/tree-names.tsv
+cmp /var/tmp/tree-names.tsv stock-answers/answers/tree-names.tsv
+```
+
+The questioner uses the list's Blueprint classes and native parents. It constructs them in the same world as the script questions and calls the server binary's GetNodeName on each. A missing subject or failed call stops generation before the sheet is written. The coverage line describes the code the questions reached. For example, a class that sets a name does not exercise the empty-name branch.
+
+## Mission events
+
+Run `blood run ark-server-list -- match --starts` with the current script verdicts. Filter the event column for `AMissionType` (including its modular subclass), `UNewMissionModuleBase` and `APrimalRift`. Each row asks what starting that event alone would add. Several events can call the same helper, so measure the change in proven scripts with the script total from `match` on both revisions using the same verdicts.
+
+The server loads a mission's cooked class and its parents, checks the class defaults, then creates the mission and adds its starting player. Its scripts can change phase or end it during setup. A modular mission schedules its next module on the world clock. The module receives its owner before its start script runs. Submodules share that owner and leave the current module in place.
+
+With the dedicated server files under `ARK_DIR`, run `blood test -k 'missions: one'` in the server package to exercise the startup, clock and cleanup paths. The test advances the interpreter with no running game. It does not exercise client networking or the whole map. The mission class count depends separately on the native comparisons for each setting, including endings, creature damage, rewards, time and text. Run `bash tools/stock-answers.sh AMissionType` for the mission functions and `bash tools/stock-answers.sh APrimalDinoCharacter::AdjustDamage` for damage.
+
+## Blackboard decisions
+
+Run `bash tools/stock-answers.sh Blackboard` to compare the six key types that the cooked creature boards use. To regenerate the questions, use the same environment and executable as for node names, replacing `ark-server-list/content.tsv` with `--keys`. Compare the resulting sheet to `stock-answers/answers/tree-keys.tsv`.
+
+The questioner constructs each key, a data asset with an array of entries, a component and a decorator in the emulator. ARK's InitializeBlackboard allocates and initializes the board. Each input goes to both the key's own operation and the decorator looking up the key by ID. Object inputs distinguish an empty reference from a registered object. The vector cases change one more coordinate at a time to the value returned by ARK's initializer. The numeric cases include values below, at and above thresholds and the operation outside the six arithmetic comparisons.
+
+The sheet keeps the key's words as hexadecimal bits, its operation and comparison operands, and each boolean result. The coverage lines show the blocks reached. These comparisons exercise the decision on a selected key. They leave changes to observed keys, execution requests and the order of tree steps open.

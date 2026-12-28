@@ -47,6 +47,7 @@ priv fn shown_value(v: RepPropValue) -> Option<blood_ark_bpvm.Value> {
     match v {
         .Bool { v } => .Some(.Bool(v))
         .Byte { v } => .Some(.Byte(v))
+        .Int16 { v } => .Some(.Int(v.to_i32()))
         .Int32 { v } => .Some(.Int(v))
         .UInt32 { v } => .Some(.Int(v.to_i32()))
         .Float { v } => .Some(.Float(v))
@@ -100,6 +101,7 @@ fn ArkServer.native_structure_values(srv: ArkServer, si: u64, layout: RepLayout)
     srv.set_turret_values(layout, mut vals, si)
     srv.set_trap_values(layout, mut vals, si)
     srv.set_option_values(layout, mut vals, si)
+    set_paint_values(layout, mut vals, st.colors)
     let owner = srv.bag_owner(st)
     if owner != 0u32 {
         let _ = layout.set_by_name(mut vals, "LinkedPlayerID", .UInt32 { v: owner })
@@ -172,14 +174,26 @@ priv fn listens_on(rt: ServerBpRuntime, class: str) -> bool {
 /// brings what it did to the world. What it answered; none when it did not run to its end.
 /// @derived ShooterGameServer.pdb UObject::ProcessEvent
 fn ArkServer.tell_structure(mut srv: ArkServer, si: u64, flag: str, event: str, move args: Vec<blood_ark_bpvm.Value>) -> Option<blood_ark_bpvm.Value> needs { std.sys.Fs } {
+    srv.tell_structure_of(si, .None, flag, event, move args)
+}
+
+/// The same, for an event whose first argument is the player who caused it: survivor `ai` of peer `pi`.
+/// @derived ShooterGameServer.pdb UObject::ProcessEvent
+fn ArkServer.tell_structure_of(mut srv: ArkServer, si: u64, who: Option<(u64, u64)>, flag: str, event: str, move args: Vec<blood_ark_bpvm.Value>) -> Option<blood_ark_bpvm.Value> needs { std.sys.Fs } {
     let kind = srv.structures.structures[si].kind
     if !srv.structure_has(kind, event) { return .None }
+    let player: Option<blood_ark_bpvm.ObjectId> = if who is .Some((_, ai)) { srv.script_controller(ai) } else { .None }
     let .Some(rt) = std.mem.take(mut srv.creature_scripts.rt) else { return .None }
     srv.tell_script_faults(mut rt)
     let said: Option<blood_ark_bpvm.Value> = .None
     if srv.structure_body(mut rt, si) is .Some(k) {
         let object = srv.structure_scripts.bodies[k].object
-        if flag.is_empty() || rt.host.held(object, flag).as_bool() { said = rt.host.raise(object, event, move args) }
+        if flag.is_empty() || rt.host.held(object, flag).as_bool() {
+            let given = Vec.new<blood_ark_bpvm.Value>()
+            if who is .Some((pi, ai)) && player is .Some(p) { srv.introduce(mut rt, pi, ai, k, si, p); given.push(.Object(player)) }
+            for i in 0..args.len() { given.push(args[i].clone()) }
+            said = rt.host.raise(object, event, move given)
+        }
         let _ = srv.close_structure(mut rt, si)
         srv.take_all_changes(mut rt)
     }
@@ -217,7 +231,7 @@ fn ArkServer.tell_container_switched(mut srv: ArkServer, si: u64, on: bool) need
 
 /// Survivor `ai`'s controller as scripts hold it.
 /// @derived ShooterGameServer.pdb AShooterCharacter Controller
-priv fn ArkServer.script_controller(mut srv: ArkServer, ai: u64) -> Option<blood_ark_bpvm.ObjectId> needs { std.sys.Fs } {
+fn ArkServer.script_controller(mut srv: ArkServer, ai: u64) -> Option<blood_ark_bpvm.ObjectId> needs { std.sys.Fs } {
     let .Some(rt) = std.mem.take(mut srv.creature_scripts.rt) else { return .None }
     let roots = srv.dino_registry.roots.clone()
     let failed: Option<str> = try { rt.load_class_chain(roots, SURVIVOR_PAWN)?; .None } catch { BpRuntimeError { detail } => .Some(detail) }
@@ -291,29 +305,42 @@ priv fn ArkServer.show_structure(mut srv: ArkServer, mut rt: ServerBpRuntime, k:
 }
 
 /// What the script object holds of its class's own values.
-priv fn ArkServer.own_values(srv: ArkServer, rt: ServerBpRuntime, kind: u16, object: blood_ark_bpvm.ObjectId) -> Vec<blood_ark_bpvm.Value> {
+fn ArkServer.own_values(srv: ArkServer, rt: ServerBpRuntime, kind: u16, object: blood_ark_bpvm.ObjectId) -> Vec<blood_ark_bpvm.Value> {
     let out = Vec.new<blood_ark_bpvm.Value>()
     let .Some(props) = srv.structure_scripts.kept.get_view(kind) else { return out }
     for i in 0..props.len() { out.push(rt.host.held(object, props[i].name)) }
     out
 }
 
+/// A structure as scripts hold it, and the inventory in it.
+/// @derived ShooterGameServer.pdb APrimalStructureItemContainer MyInventoryComponent
+fn ServerBpRuntime.piece_object(mut rt: ServerBpRuntime, class: str, bag_name: str, at: Vec3) -> (blood_ark_bpvm.ObjectId, blood_ark_bpvm.ObjectId) {
+    let object = rt.spawn_bp_actor(class, at, .None)
+    let bag = rt.host.memory.spawn_object(bag_name, "PrimalInventoryComponent")
+    let _ = rt.host.memory.try_set_property(object, "MyInventoryComponent", .Object(.Some(bag)))
+    rt.host.set_owner(bag, object)
+    (object, bag)
+}
+
 /// The script object of structure `si`, made and started when it has none yet.
 /// @derived ShooterGameServer.pdb AActor::PostActorConstruction BPPostInitializeComponents, AActor::BeginPlay ReceiveBeginPlay
 fn ArkServer.structure_body(mut srv: ArkServer, mut rt: ServerBpRuntime, si: u64) -> Option<u64> needs { std.sys.Fs } {
     let (id, kind) = (srv.structures.structures[si].structure_id, srv.structures.structures[si].kind)
-    for k in 0..srv.structure_scripts.bodies.len() { if srv.structure_scripts.bodies[k].id == id { srv.show_structure(mut rt, k, si); return .Some(k) } }
+    for k in 0..srv.structure_scripts.bodies.len() { if srv.structure_scripts.bodies[k].id == id { srv.know_paint(mut rt, si); srv.show_structure(mut rt, k, si); return .Some(k) } }
     let package = srv.structure_package(kind)
     let class = class_name_of(package)
     let roots = srv.dino_registry.roots.clone()
     srv.kept_props(kind)
     let loaded: Option<str> = try { rt.load_with_needs(roots, package)?; .None } catch { BpRuntimeError { detail } => .Some(detail) }
     if loaded is .Some(detail) { srv.not_1to1("bp:$class", detail); return .None }
+    srv.know_paint(mut rt, si)
     let st = srv.structures.structures[si]
-    let object = rt.spawn_bp_actor(class, Vec3.new(st.x, st.y, st.z - st.lift), .None)
-    let bag = rt.host.memory.spawn_object("Bag_$id", "PrimalInventoryComponent")
-    let _ = rt.host.memory.try_set_property(object, "MyInventoryComponent", .Object(.Some(bag)))
-    rt.host.set_owner(bag, object)
+    let coming = std.mem.take(mut srv.structure_scripts.coming)
+    let (object, bag) = if coming is .Some(c) && c.kind == kind {
+        rt.host.set_actor_location(c.object, blood_ark_bpvm.Vec3.new(st.x, st.y, st.z - st.lift))
+        rt.host.set_actor_rotation(c.object, blood_ark_bpvm.Rotator { pitch: 0.0f32, yaw: st.yaw, roll: 0.0f32 })
+        (c.object, c.bag)
+    } else { rt.piece_object(class, "Bag_$id", Vec3.new(st.x, st.y, st.z - st.lift)) }
     let k = srv.structure_scripts.bodies.len()
     srv.structure_scripts.bodies.push(StructureBody { id, at: si, waits: true, object, bag, own: Vec.new<blood_ark_bpvm.Value>(), native: Vec.new<(str, blood_ark_bpvm.Value)>(), items: Vec.new<(str, u32)>() })
     srv.show_structure(mut rt, k, si)
@@ -323,9 +350,10 @@ fn ArkServer.structure_body(mut srv: ArkServer, mut rt: ServerBpRuntime, si: u64
     for i in 0..srv.structures.structures[si].scripted.len() {
         if shown_value(srv.structures.structures[si].scripted[i].val) is .Some(v) { let _ = rt.host.memory.try_set_property(object, srv.structures.structures[si].scripted[i].name, v) }
     }
-    srv.structure_scripts.bodies[k].own = srv.own_values(rt, kind, object)
+    srv.structure_scripts.bodies[k].own = if coming is .Some(c) && c.kind == kind { c.own.clone() } else { srv.own_values(rt, kind, object) }
     let _ = srv.structure_scripts.begun.insert(id)
     let _ = rt.host.begin_life(object)
+    rt.host.structure_set_up(object)
     .Some(k)
 }
 
@@ -534,20 +562,26 @@ priv fn ArkServer.structure_hears(mut srv: ArkServer, kind: u16) -> bool needs {
     hears
 }
 
+/// A blow as scripts are told of it. Its damage type is loaded for them.
+/// @derived ShooterGameServer.pdb FDamageEvent, FPointDamageEvent, FRadialDamageEvent
+fn ArkServer.blow_as_told(mut srv: ArkServer, mut rt: ServerBpRuntime, by: Option<u64>, kind: str, shape: BlowShape) -> blood_ark_bpvm.Blow needs { std.sys.Fs } {
+    let roots = srv.dino_registry.roots.clone()
+    let failed: Option<str> = try { if !kind.is_empty() { rt.load_with_needs(roots, kind)? }; .None } catch { BpRuntimeError { detail } => .Some(detail) }
+    if failed is .Some(detail) { srv.not_1to1("bp:${class_name_of(kind)}", detail) }
+    let causer: Option<blood_ark_bpvm.ObjectId> = if by is .Some(a) { let k = srv.script_body(mut rt, a); .Some(srv.creature_scripts.bodies[k].object) } else { .None }
+    let (from, blast, point) = match shape { .General => (Vec3.zero(), false, false), .Point { from, .. } => (from, false, true), .Radial { centre, .. } => (centre, true, false) }
+    blood_ark_bpvm.Blow { kind: if kind.is_empty() { "" } else { class_name_of(kind) }, causer, from: blood_ark_bpvm.Vec3.new(from.x, from.y, from.z), blast, point }
+}
+
 /// Tells structure `si`'s own scripts of a blow on it, and that it falls when it does.
 /// @derived ShooterGameServer.pdb APrimalTargetableActor::TakeDamage (0x00a6d0a0) AActor::TakeDamage, APrimalStructure::PlayDying (0x009442d0)
 fn ArkServer.structure_hears_blow(mut srv: ArkServer, si: u64, by: Option<u64>, damage: f32, kind: str, shape: BlowShape, falls: bool) needs { std.sys.Fs } {
     if !srv.structure_hears(srv.structures.structures[si].kind) { return }
     let .Some(rt) = std.mem.take(mut srv.creature_scripts.rt) else { return }
-    let roots = srv.dino_registry.roots.clone()
-    let failed: Option<str> = try { if !kind.is_empty() { rt.load_with_needs(roots, kind)? }; .None } catch { BpRuntimeError { detail } => .Some(detail) }
-    if failed is .Some(detail) { srv.not_1to1("bp:${class_name_of(kind)}", detail) }
     srv.tell_script_faults(mut rt)
-    let causer: Option<blood_ark_bpvm.ObjectId> = if by is .Some(a) { let k = srv.script_body(mut rt, a); .Some(srv.creature_scripts.bodies[k].object) } else { .None }
+    let blow = srv.blow_as_told(mut rt, by, kind, shape)
     if srv.structure_body(mut rt, si) is .Some(k) {
         let object = srv.structure_scripts.bodies[k].object
-        let (from, blast, point) = match shape { .General => (Vec3.zero(), false, false), .Point { from, .. } => (from, false, true), .Radial { centre, .. } => (centre, true, false) }
-        let blow = blood_ark_bpvm.Blow { kind: if kind.is_empty() { "" } else { class_name_of(kind) }, causer, from: blood_ark_bpvm.Vec3.new(from.x, from.y, from.z), blast, point }
         rt.host.actor_hears_blow(object, damage, blow)
         if falls { rt.host.actor_falls_dead(object, damage, blow) }
         let _ = srv.settle_structure(mut rt, k, si)

@@ -2,6 +2,47 @@
 /// Do not edit: change the reader and run it again.
 namespace blood_ark_functions
 
+/// @derived ShooterGame.exe AEFConstantKeyLerp<6>::GetBoneAtomScale
+pub fn AEFConstantKeyLerp_6.get_bone_atom_scale(this: AEFConstantKeyLerp_6, mut arg0: FTransform, arg1: UAnimSequence, arg2: u64, arg3: i32, arg4: f32, arg5: f32) {
+    let v1 = arg3.to_u32().wrapping_add(0xffffffffu32)
+    let v2 = arg3.wrapping_add((-1i32)).to_f32() * arg5
+    let v3 = ark_whole_32_32(v2)
+    let v4 = v3.to_f32()
+    let v5 = if (v3.to_u32() == 0x80000000u32) { v2 } else { (if ((v4 == v2) || (std.f32.is_nan(v4) || std.f32.is_nan(v2))) { v2 } else { v3.wrapping_sub((if ((std.f32.to_bits(v2) & 0x80000000u32) != 0u32) { 1u8 } else { 0u8 }).to_u32().to_i32()).to_f32() }) }
+    let v6 = ark_whole_32_32(v5)
+    let v7 = if (arg3.wrapping_add((-1i32)) < v6) { v1 } else { v6.to_u32() }
+    let v8 = v7.wrapping_add(1u32)
+    let v9 = if (arg3 < 2i32) { 0.0f32 } else { (if (0.0f32 < arg5) { (if (1.0f32 <= arg5) { 0.0f32 } else { (if (v7 == (if (arg3.wrapping_add((-1i32)) < (if (arg3.wrapping_add((-1i32)) < v6) { arg3.wrapping_add((-1i32)) } else { v6 }).wrapping_add(1i32)) { v1 } else { v8 })) { 0.0f32 } else { (((0.0f32 - 0.0f32) * (v2 - v5)) + 0.0f32) }) }) } else { 0.0f32 }) }
+    arg0.scale3_d_w = 0.0f32
+    if arg3 < 2i32 {
+        arg0.scale3_d_x = 0.0f32
+        arg0.scale3_d_y = 0.0f32
+        arg0.scale3_d_z = 0.0f32
+    } else {
+        if 0.0f32 < arg5 {
+            if 1.0f32 <= arg5 {
+                arg0.scale3_d_x = 0.0f32
+                arg0.scale3_d_y = 0.0f32
+                arg0.scale3_d_z = 0.0f32
+            } else {
+                if v7 == (if (arg3.wrapping_add((-1i32)) < (if (arg3.wrapping_add((-1i32)) < v6) { arg3.wrapping_add((-1i32)) } else { v6 }).wrapping_add(1i32)) { v1 } else { v8 }) {
+                    arg0.scale3_d_x = 0.0f32
+                    arg0.scale3_d_y = 0.0f32
+                    arg0.scale3_d_z = 0.0f32
+                } else {
+                    arg0.scale3_d_x = (((0.0f32 - 0.0f32) * (v2 - v5)) + 0.0f32)
+                    arg0.scale3_d_y = (((0.0f32 - 0.0f32) * (v2 - v5)) + 0.0f32)
+                    arg0.scale3_d_z = (((0.0f32 - 0.0f32) * (v2 - v5)) + 0.0f32)
+                }
+            }
+        } else {
+            arg0.scale3_d_x = 0.0f32
+            arg0.scale3_d_y = 0.0f32
+            arg0.scale3_d_z = 0.0f32
+        }
+    }
+}
+
 /// @derived ShooterGame.exe FAnimMontageInstance::GetCurrentSection
 pub fn FAnimMontageInstance.get_current_section(this: FAnimMontageInstance, this_montage: UAnimMontage, mut heard: Heard) -> u64 {
     let round1: u64 = 0
@@ -159,6 +200,48 @@ pub fn FAnimNode_TransitionPoseEvaluator.initialize(mut this: FAnimNode_Transiti
     }
 }
 
+/// @derived ShooterGame.exe FAnimSegment::ConvertTrackPosToAnimPos
+pub fn FAnimSegment.convert_track_pos_to_anim_pos(this: FAnimSegment, arg0: f32, this_anim_reference: UAnimSequenceBase) -> f32 {
+    let v1 = (if (this.anim_reference == 0u64) { 1.0f32 } else { this_anim_reference.rate_scale }) * this.anim_play_rate
+    let v2 = (arg0 - this.start_pos) * (if (0.00000001f32 <= std.f32.from_bits(std.f32.to_bits(v1) & 0x7fffffffu32)) { v1 } else { 1.0f32 })
+    let v3 = this.looping_count.to_u32().wrapping_add(0xffffffffu32)
+    let v4 = if ((v3 & 0x80000000u32) != 0u32) { 0u32 } else { v3 }
+    let v5 = this.anim_end_time - this.anim_start_time
+    ((this.anim_start_time + v2) - ((if ((if ((v3 & 0x80000000u32) != 0u32) { 0i32 } else { this.looping_count.wrapping_add((-1i32)) }) < (((ark_whole_32_32(std.f32.round_ties_even((((v2 / v5) * 2.0f32) - 0.5f32))).to_u32() >> 1u32) << 1u32).to_i32() >> 1i32)) { (if ((v3 & 0x80000000u32) != 0u32) { 0i32 } else { this.looping_count.wrapping_add((-1i32)) }) } else { (((ark_whole_32_32(std.f32.round_ties_even((((v2 / v5) * 2.0f32) - 0.5f32))).to_u32() >> 1u32) << 1u32).to_i32() >> 1i32) }).to_f32() * v5))
+}
+
+/// @derived ShooterGame.exe FAnimSegment::GetAnimationData
+pub fn FAnimSegment.get_animation_data(this: FAnimSegment, arg0: f32, mut arg1: f32, mut arg2: f32, this_anim_reference: UAnimSequenceBase, mut heard: Heard) -> u64 {
+    let v1 = this.start_pos <= arg0
+    let v2 = this.anim_end_time - this.anim_start_time
+    let v3 = this.anim_reference == 0u64
+    let v4 = this.anim_play_rate * (if v3 { 1.0f32 } else { this_anim_reference.rate_scale })
+    let v5 = (((this.looping_count.to_f32() * v2) / (if (0.00000001f32 <= std.f32.from_bits(std.f32.to_bits(v4) & 0x7fffffffu32)) { v4 } else { 1.0f32 })) + this.start_pos) < arg0
+    let v6 = 1i32 < this.looping_count
+    let v7 = arg0 - this.start_pos
+    let v8 = this.anim_play_rate * this_anim_reference.rate_scale
+    let v9 = if (0.00000001f32 <= std.f32.from_bits(std.f32.to_bits(v8) & 0x7fffffffu32)) { v8 } else { 1.0f32 }
+    let v10 = v2 / v9
+    if v1 {
+        if !v5 {
+            if this.anim_reference != 0u64 {
+                if v6 {
+                    heard.call(">MSVCR120%21fmodf(${heard.f32(v7)},${heard.f32(v10)})")
+                }
+            }
+        }
+    }
+    if v1 {
+        if !v5 {
+            if this.anim_reference != 0u64 {
+                arg1 = (((if v6 { (v7 % v10) } else { v7 }) * v9) + this.anim_start_time)
+                arg2 = 1.0f32
+            }
+        }
+    }
+    (if v1 { (if v5 { 0u64 } else { (if v3 { 0u64 } else { this.anim_reference }) }) } else { 0u64 })
+}
+
 /// @derived ShooterGame.exe FAnimSegment::GetLength
 pub fn FAnimSegment.get_length(this: FAnimSegment, this_anim_reference: UAnimSequenceBase) -> f32 {
     let v1 = (if (this.anim_reference == 0u64) { 1.0f32 } else { this_anim_reference.rate_scale }) * this.anim_play_rate
@@ -275,11 +358,43 @@ pub fn FUMGDragDropOp.get_operation(this: FUMGDragDropOp, every_fu_object_item: 
     (if (((this.drag_operation_object_serial_number == 0i32) || ((this.drag_operation_object_index < 0i32) || (!v1 || (((every_fu_object_item.lookup(v4) ?? FUObjectItem {}).serial_number != this.drag_operation_object_serial_number) || v5)))) || ((v6 != 0u64) && ((v8 & 0x100u32) != 0u32))) { 0u64 } else { (if v1 { (if v5 { 0u64 } else { (if v7 { v6 } else { (if ((v8 & 0x4000u32) != 0u32) { 0u64 } else { v6 }) }) }) } else { 0u64 }) })
 }
 
+/// @derived ShooterGame.exe UAnimInstance::AnimNotify_Sound
+/// Holds where a `UAnimNotify` is taken to be of that class itself: one of a class made from it may do something else.
+/// Holds where a `UObject` is taken to be of that class itself: one of a class made from it may do something else.
+pub fn UAnimInstance.anim_notify_sound(this: UAnimInstance, arg0: u64, mut program: ArkProgram, mut heard: Heard) {
+    let was_b_get_world_overriden = program.b_get_world_overriden
+    let v1 = this.outer == 0u64
+    if this.outer != 0u64 {
+        heard.call(">UObject::GetWorld(${heard.thing(this.outer)})")
+        heard.call(">UAnimNotify::Notify(${heard.thing(arg0)},${heard.thing(this.outer)},${heard.thing(0u64)})")
+        heard.call(">UAnimNotify::Received_Notify(${heard.thing(arg0)},${heard.thing(this.outer)},${heard.thing(0u64)})")
+        heard.call(">UClass::FindFunctionByName(${heard.thing(ark_place(5, 36))},${heard.name(0x80000089u64)},${"${0u32}"})")
+        heard.call(">TSet<TPair<FName%2cUFunction *%3e%2cTDefaultMapKeyFuncs<FName%2cUFunction *%2c0%3e%2cFDefaultSetAllocator%3e::FindId(@map UAnimNotify;,@stack65688;,nReceived_Notify;)")
+        heard.call(">folded-low32(nReceived_Notify;)")
+        heard.call(">TSizedInlineAllocator<1%2c32%2cTSizedDefaultAllocator<32%3e %3e::ForElementType<FSetElementId%3e::GetInlineElements(@map UAnimNotify+56;)")
+        heard.call(">folded%5bTArray<FKey%2cTSizedDefaultAllocator<32%3e %3e::DebugGet/+62%5d(@map UAnimNotify;,0)")
+        heard.call(">UObject::ProcessEvent(${heard.thing(arg0)},${"@function UAnimNotify::Received_Notify;"},${"@stack65672;{MeshComp=${heard.thing(this.outer)},Animation=${heard.thing(0u64)}}"})")
+        heard.call(">__security_check_cookie(@symbol __security_cookie;)")
+    }
+    program.b_get_world_overriden = (v1 && was_b_get_world_overriden)
+}
+
 /// @derived ShooterGame.exe UAnimInstance::ConsumeExtractedRootMotion
 pub fn UAnimInstance.consume_extracted_root_motion(mut this: UAnimInstance) -> FRootMotionMovementParams {
     let was_extracted_root_motion_b_has_root_motion = this.extracted_root_motion_b_has_root_motion
     this.extracted_root_motion_b_has_root_motion = false
     FRootMotionMovementParams { b_has_root_motion: was_extracted_root_motion_b_has_root_motion, root_motion_transform_rotation_x: this.extracted_root_motion_root_motion_transform_rotation_x, root_motion_transform_rotation_y: this.extracted_root_motion_root_motion_transform_rotation_y, root_motion_transform_rotation_z: this.extracted_root_motion_root_motion_transform_rotation_z, root_motion_transform_rotation_w: this.extracted_root_motion_root_motion_transform_rotation_w, root_motion_transform_translation_x: this.extracted_root_motion_root_motion_transform_translation_x, root_motion_transform_translation_y: this.extracted_root_motion_root_motion_transform_translation_y, root_motion_transform_translation_z: this.extracted_root_motion_root_motion_transform_translation_z, root_motion_transform_translation_w: this.extracted_root_motion_root_motion_transform_translation_w, root_motion_transform_scale3_d_x: this.extracted_root_motion_root_motion_transform_scale3_d_x, root_motion_transform_scale3_d_y: this.extracted_root_motion_root_motion_transform_scale3_d_y, root_motion_transform_scale3_d_z: this.extracted_root_motion_root_motion_transform_scale3_d_z, root_motion_transform_scale3_d_w: this.extracted_root_motion_root_motion_transform_scale3_d_w }
+}
+
+/// @derived ShooterGame.exe UAnimInstance::GetWorld
+/// Holds where a `UObject` is taken to be of that class itself: one of a class made from it may do something else.
+pub fn UAnimInstance.get_world(this: UAnimInstance, mut program: ArkProgram, mut heard: Heard) -> u64 {
+    let was_b_get_world_overriden = program.b_get_world_overriden
+    if !((this.object_flags & 0x10u32) != 0u32) {
+        heard.call(">UObject::GetWorld(${heard.thing(this.outer)})")
+    }
+    program.b_get_world_overriden = (((this.object_flags & 0x10u32) != 0u32) && was_b_get_world_overriden)
+    0u64
 }
 
 /// @derived ShooterGame.exe UAnimInstance::Montage_GetCurrentSection
@@ -575,6 +690,60 @@ pub fn UAnimInstance.montage_get_current_time(this: UAnimInstance, arg0: u64, mu
     !(v1 || (v37 || (v40 || (v41 || (v42 || (v43 || !v44))))))
 }
 
+/// @derived ShooterGame.exe UAnimInstance::UpdateSlotNodeWeight
+pub fn UAnimInstance.update_slot_node_weight(mut this: UAnimInstance, arg0: u64, arg1: f32, mut heard: Heard) {
+    let x1: u32 = 0
+    let way1: u8 = 0
+    let v1 = this.active_slot_weights_pairs_hash_size == 0i32
+    let v2 = if (this.active_slot_weights_pairs_hash_secondary_data_data == 0u64) { this.active_slot_weights_pairs_hash_inline_data_0.to_u32() } else { (this.active_slot_weights_pairs_hash_secondary_data_data_.get_cloned((this.active_slot_weights_pairs_hash_size.wrapping_add((-1i32)).to_i64().to_u64() & arg0.to_u32().to_i32().to_i64().to_u64())) ?? FSetElementId {}).index.to_u32() }
+    let v3 = v2 == 0xffffffffu32
+    heard.call(">TSet<TPair<FName%2cfloat%3e%2cTDefaultMapKeyFuncs<FName%2cfloat%2c0%3e%2cFDefaultSetAllocator%3e::FindId(${heard.thing(ark_place(1, 664))},${"@stack65528;"},${heard.name(arg0)})")
+    if this.active_slot_weights_pairs_hash_size != 0i32 {
+        if v2 != 0xffffffffu32 {
+            x1 = v2
+            loop {
+                let v4 = (this.active_slot_weights_pairs_elements_data.get_cloned(x1.to_i32().to_i64().to_u64()) ?? TSetElement_TPair_FName_float {}).value_key
+                let v5 = v4.to_u32() == arg0.to_u32()
+                let v6 = (v4 >> 32u64).to_u32() == (arg0 >> 32u64).to_u32()
+                let v7 = (this.active_slot_weights_pairs_elements_data.get_cloned(x1.to_i32().to_i64().to_u64()) ?? TSetElement_TPair_FName_float {}).hash_next_id_index.to_u32()
+                let v8 = v7 == 0xffffffffu32
+                let v9 = if v5 { (((v4 >> 32u64).to_u32() != (arg0 >> 32u64).to_u32()) && v8) } else { v8 }
+                let v10 = v5 && v6
+                heard.call(">folded%5bTArray<FBiomeMiniMapColor%2cTSizedDefaultAllocator<32%3e %3e::DebugGet/+8%5d(${heard.thing(ark_place(1, 664))},${"${x1.to_i32()}"})")
+                if v9 {
+                    if v4.to_u32() != arg0.to_u32() {
+                        heard.call(">folded%5bTArray<FBiomeMiniMapColor%2cTSizedDefaultAllocator<32%3e %3e::DebugGet/+8%5d(${heard.thing(ark_place(1, 664))},${"${x1.to_i32()}"})")
+                    } else {
+                        heard.call(">folded%5bTArray<FBiomeMiniMapColor%2cTSizedDefaultAllocator<32%3e %3e::DebugGet/+8%5d(${heard.thing(ark_place(1, 664))},${"${x1.to_i32()}"})")
+                    }
+                } else {
+                    if !v10 {
+                        if v4.to_u32() != arg0.to_u32() {
+                            heard.call(">folded%5bTArray<FBiomeMiniMapColor%2cTSizedDefaultAllocator<32%3e %3e::DebugGet/+8%5d(${heard.thing(ark_place(1, 664))},${"${x1.to_i32()}"})")
+                        } else {
+                            heard.call(">folded%5bTArray<FBiomeMiniMapColor%2cTSizedDefaultAllocator<32%3e %3e::DebugGet/+8%5d(${heard.thing(ark_place(1, 664))},${"${x1.to_i32()}"})")
+                        }
+                    }
+                }
+                way1 = if v9 { 1u8 } else if v10 { 2u8 } else { 0u8 }
+                if way1 != 0u8 { break }
+                x1 = v7
+            }
+        }
+    }
+    let v11 = way1 == 1u8
+    let v12 = v1 || (v3 || (v11 || (x1 == 0xffffffffu32)))
+    let v13 = if v1 { 0xffffffffu32 } else { (if v3 { 0xffffffffu32 } else { (if v11 { 0xffffffffu32 } else { x1 }) }) }
+    let v14 = std.f32.to_bits((this.active_slot_weights_pairs_elements_data.get_cloned((if v1 { (-1i32) } else { (if v3 { (-1i32) } else { (if v11 { (-1i32) } else { x1.to_i32() }) }) }).to_i64().to_u64()) ?? TSetElement_TPair_FName_float {}).value_value)
+    let v15 = this.active_slot_weights_pairs_elements_data_data.wrapping_add((if v1 { (-1i32) } else { (if v3 { (-1i32) } else { (if v11 { (-1i32) } else { x1.to_i32() }) }) }).to_i64().to_u64().wrapping_mul(20u64))
+    if !v12 {
+        heard.call(">folded%5bTArray<FBiomeMiniMapColor%2cTSizedDefaultAllocator<32%3e %3e::DebugGet/+8%5d(${heard.thing(ark_place(1, 664))},${"${(if v1 { (-1i32) } else { (if v3 { (-1i32) } else { (if v11 { (-1i32) } else { x1.to_i32() }) }) })}"})")
+    }
+    let which1 = (if v1 { (-1i32) } else { (if v3 { (-1i32) } else { (if v11 { (-1i32) } else { x1.to_i32() }) }) }).to_i64().to_u64()
+    let left1 = if v12 { (this.active_slot_weights_pairs_elements_data.get_cloned((if v1 { (-1i32) } else { (if v3 { (-1i32) } else { (if v11 { (-1i32) } else { x1.to_i32() }) }) }).to_i64().to_u64()) ?? TSetElement_TPair_FName_float {}).value_value } else { (if (v15 == 0u64) { (this.active_slot_weights_pairs_elements_data.get_cloned((if v1 { (-1i32) } else { (if v3 { (-1i32) } else { (if v11 { (-1i32) } else { x1.to_i32() }) }) }).to_i64().to_u64()) ?? TSetElement_TPair_FName_float {}).value_value } else { (if (v15 == 0xfffffffffffffff8u64) { (this.active_slot_weights_pairs_elements_data.get_cloned((if v1 { (-1i32) } else { (if v3 { (-1i32) } else { (if v11 { (-1i32) } else { x1.to_i32() }) }) }).to_i64().to_u64()) ?? TSetElement_TPair_FName_float {}).value_value } else { arg1 }) }) }
+    if which1 < this.active_slot_weights_pairs_elements_data.len() { this.active_slot_weights_pairs_elements_data[which1].value_value = left1 }
+}
+
 /// @derived ShooterGame.exe UAnimMontage::GetAnimCompositeSectionIndexFromPos
 pub fn UAnimMontage.get_anim_composite_section_index_from_pos(this: UAnimMontage, arg0: f32, mut arg1: f32, mut heard: Heard) -> i32 {
     let round1: u64 = 0
@@ -726,7 +895,7 @@ pub fn UAnimMontage.is_within_pos(this: UAnimMontage, arg0: i32, arg1: i32, arg2
 /// Holds where it is of its own class, with no script's class below it.
 pub fn UAnimNotify.notify(this: UAnimNotify, arg0: u64, arg1: u64, mut heard: Heard) {
     heard.call(">UAnimNotify::Received_Notify(${heard.thing(ark_place(1, 0))},${heard.thing(arg0)},${heard.thing(arg1)})")
-    heard.call(">UClass::FindFunctionByName(${heard.thing(ark_place(5, 36))},${heard.name(0x8000008du64)},${"${arg1.to_u32()}"})")
+    heard.call(">UClass::FindFunctionByName(${heard.thing(ark_place(5, 36))},${heard.name(0x80000089u64)},${"${arg1.to_u32()}"})")
     heard.call(">TSet<TPair<FName%2cUFunction *%3e%2cTDefaultMapKeyFuncs<FName%2cUFunction *%2c0%3e%2cFDefaultSetAllocator%3e::FindId(@map UAnimNotify;,@stack65640;,nReceived_Notify;)")
     heard.call(">folded-low32(nReceived_Notify;)")
     heard.call(">TSizedInlineAllocator<1%2c32%2cTSizedDefaultAllocator<32%3e %3e::ForElementType<FSetElementId%3e::GetInlineElements(@map UAnimNotify+56;)")
@@ -740,7 +909,7 @@ pub fn UAnimNotify.notify(this: UAnimNotify, arg0: u64, arg1: u64, mut heard: He
 /// Holds where it is of its own class, with no script's class below it.
 pub fn UAnimNotifyState.notify_begin(this: UAnimNotifyState, arg0: u64, arg1: u64, arg2: f32, mut heard: Heard) {
     heard.call(">UAnimNotifyState::Received_NotifyBegin(${heard.thing(ark_place(1, 0))},${heard.thing(arg0)},${heard.thing(arg1)},${heard.f32(arg2)})")
-    heard.call(">UClass::FindFunctionByName(${heard.thing(ark_place(5, 37))},${heard.name(0x8000008eu64)},${"${arg1.to_u32()}"})")
+    heard.call(">UClass::FindFunctionByName(${heard.thing(ark_place(5, 37))},${heard.name(0x8000008au64)},${"${arg1.to_u32()}"})")
     heard.call(">TSet<TPair<FName%2cUFunction *%3e%2cTDefaultMapKeyFuncs<FName%2cUFunction *%2c0%3e%2cFDefaultSetAllocator%3e::FindId(@map UAnimNotifyState;,@stack65592;,nReceived_NotifyBegin;)")
     heard.call(">folded-low32(nReceived_NotifyBegin;)")
     heard.call(">TSizedInlineAllocator<1%2c32%2cTSizedDefaultAllocator<32%3e %3e::ForElementType<FSetElementId%3e::GetInlineElements(@map UAnimNotifyState+56;)")
@@ -754,7 +923,7 @@ pub fn UAnimNotifyState.notify_begin(this: UAnimNotifyState, arg0: u64, arg1: u6
 /// Holds where it is of its own class, with no script's class below it.
 pub fn UAnimNotifyState.notify_end(this: UAnimNotifyState, arg0: u64, arg1: u64, mut heard: Heard) {
     heard.call(">UAnimNotifyState::Received_NotifyEnd(${heard.thing(ark_place(1, 0))},${heard.thing(arg0)},${heard.thing(arg1)})")
-    heard.call(">UClass::FindFunctionByName(${heard.thing(ark_place(5, 37))},${heard.name(0x8000008fu64)},${"${arg1.to_u32()}"})")
+    heard.call(">UClass::FindFunctionByName(${heard.thing(ark_place(5, 37))},${heard.name(0x8000008bu64)},${"${arg1.to_u32()}"})")
     heard.call(">TSet<TPair<FName%2cUFunction *%3e%2cTDefaultMapKeyFuncs<FName%2cUFunction *%2c0%3e%2cFDefaultSetAllocator%3e::FindId(@map UAnimNotifyState;,@stack65592;,nReceived_NotifyEnd;)")
     heard.call(">folded-low32(nReceived_NotifyEnd;)")
     heard.call(">TSizedInlineAllocator<1%2c32%2cTSizedDefaultAllocator<32%3e %3e::ForElementType<FSetElementId%3e::GetInlineElements(@map UAnimNotifyState+56;)")
@@ -768,7 +937,7 @@ pub fn UAnimNotifyState.notify_end(this: UAnimNotifyState, arg0: u64, arg1: u64,
 /// Holds where it is of its own class, with no script's class below it.
 pub fn UAnimNotifyState.notify_tick(this: UAnimNotifyState, arg0: u64, arg1: u64, arg2: f32, mut heard: Heard) {
     heard.call(">UAnimNotifyState::Received_NotifyTick(${heard.thing(ark_place(1, 0))},${heard.thing(arg0)},${heard.thing(arg1)},${heard.f32(arg2)})")
-    heard.call(">UClass::FindFunctionByName(${heard.thing(ark_place(5, 37))},${heard.name(0x80000090u64)},${"${arg1.to_u32()}"})")
+    heard.call(">UClass::FindFunctionByName(${heard.thing(ark_place(5, 37))},${heard.name(0x8000008cu64)},${"${arg1.to_u32()}"})")
     heard.call(">TSet<TPair<FName%2cUFunction *%3e%2cTDefaultMapKeyFuncs<FName%2cUFunction *%2c0%3e%2cFDefaultSetAllocator%3e::FindId(@map UAnimNotifyState;,@stack65592;,nReceived_NotifyTick;)")
     heard.call(">folded-low32(nReceived_NotifyTick;)")
     heard.call(">TSizedInlineAllocator<1%2c32%2cTSizedDefaultAllocator<32%3e %3e::ForElementType<FSetElementId%3e::GetInlineElements(@map UAnimNotifyState+56;)")
@@ -900,7 +1069,7 @@ pub fn UScriptStruct_TCppStructOps_FAnimSlotGroup.construct(this: UScriptStruct_
         heard.call(">TSizedHeapAllocator<32%2cFMemory%3e::ForAnyElementType::GetInitialCapacity(${heard.thing(v2)})")
     }
     if arg0 != 0u64 {
-        arg0_at.group_name = 0x80000091u64
+        arg0_at.group_name = 0x8000008du64
         arg0_at.slot_names_data = 0u64
         arg0_at.slot_names_count = 0i32
         arg0_at.slot_names_room = 0i32
@@ -1217,7 +1386,7 @@ pub fn UScriptStruct_TCppStructOps_FSkeletonToMeshLinkup.construct(this: UScript
 pub fn UScriptStruct_TCppStructOps_FSlotAnimationTrack.construct(this: UScriptStruct_TCppStructOps_FSlotAnimationTrack, arg0: u64, mut arg0_at: FSlotAnimationTrack) {
     let v1 = arg0 == 0u64
     if arg0 != 0u64 {
-        arg0_at.slot_name = 0x80000092u64
+        arg0_at.slot_name = 0x8000008eu64
         arg0_at.anim_track_anim_segments_data = 0u64
         arg0_at.anim_track_anim_segments_count = 0i32
         arg0_at.anim_track_anim_segments_room = 0i32
@@ -1324,7 +1493,7 @@ pub fn USkeleton.get_slot_group_name(this: USkeleton, arg0: u64, mut heard: Hear
         }
     }
     let v9 = this.slot_to_group_name_map_pairs_elements_data_data.wrapping_add((x1.to_i32().to_i64().to_u64().wrapping_add((x1.to_i32().to_i64().to_u64() << 1u64)) << 3u64))
-    (if v1 { 0x80000091u64 } else { (if v3 { 0x80000091u64 } else { (if (way1 == 1u8) { 0x80000091u64 } else { (if (x1 == 0xffffffffu32) { 0x80000091u64 } else { (if (v9 == 0u64) { 0x80000091u64 } else { (if (v9 == 0xfffffffffffffff8u64) { 0x80000091u64 } else { (this.slot_to_group_name_map_pairs_elements_data.get_cloned(x1.to_i32().to_i64().to_u64()) ?? TSetElement_TPair_FName_FName {}).value_value }) }) }) }) }) })
+    (if v1 { 0x8000008du64 } else { (if v3 { 0x8000008du64 } else { (if (way1 == 1u8) { 0x8000008du64 } else { (if (x1 == 0xffffffffu32) { 0x8000008du64 } else { (if (v9 == 0u64) { 0x8000008du64 } else { (if (v9 == 0xfffffffffffffff8u64) { 0x8000008du64 } else { (this.slot_to_group_name_map_pairs_elements_data.get_cloned(x1.to_i32().to_i64().to_u64()) ?? TSetElement_TPair_FName_FName {}).value_value }) }) }) }) }) })
 }
 
 /// @derived ShooterGame.exe UVertexAnimBase::TermEval

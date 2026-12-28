@@ -311,7 +311,7 @@ pub fn step_mounted_move(
 
     let loaded = mount_overloaded(gp, dino_idx)
     let wants_sprint = !loaded && (flags & FLAG_SPRINT) != 0u8 && (gp.held_back[dino_idx] & HOLDS_RUN) == 0u8
-    let wants_jump = !loaded && (flags & FLAG_JUMP) != 0u8
+    let wants_jump = !loaded && (flags & FLAG_JUMP) != 0u8 && (gp.held_back[dino_idx] & HOLDS_JUMP) == 0u8
     let can_sprint = wants_sprint && exhausted == 0u8
     let took_off = false
     let landed = false

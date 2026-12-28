@@ -41,7 +41,66 @@ fn ArkServer.take_client_move(mut srv: ArkServer, pi: u64, body: u64, call: str,
     let previous = srv.peers[pi].view.move_clock
     if !srv.peers[pi].view.move_clock.accepts(body, mv.timestamp) { return }
     if call.starts_with("ServerMoveOld") { return }
-    srv.handle_server_move(pi, mv, previous.seconds(body, mv.timestamp))
+    srv.simulate_client_move(pi, mv, previous.seconds(body, mv.timestamp), true)
+}
+
+/// Long walking frames split the remaining time evenly up to the simulation limit.
+/// @derived ShooterGameServer.pdb UCharacterMovementComponent constructor +0x28b, +0x295 and PhysWalking +0xd25..+0xd6e
+fn walk_slice(remaining: f32, iteration: u32) -> f32 {
+    if remaining > 0.05f32 && iteration < 8u32 { std.f32.min(0.05f32, remaining * 0.5f32) } else { remaining }
+}
+
+/// Each slice starts with the velocity left by the preceding sweep. Only the
+/// end of the client's move can be compared with the client prediction.
+/// @derived ShooterGameServer.pdb UCharacterMovementComponent::PhysWalking, ServerMoveHandleClientError
+fn ArkServer.simulate_client_move(mut srv: ArkServer, pi: u64, mv: ServerMoveArgs, dt: f32, reply: bool) needs { std.sys.Fs } {
+    let .Some(ai) = srv.peers[pi].player_actor_idx else { return }
+    let left = dt
+    let iteration = 1u32
+    while walk_slice(left, iteration) < left && srv.gameplay.mounted_dino_idx[ai] < 0i32 &&
+        !srv.peers[pi].view.teleport_resync && srv.peers[pi].view.resync_moves == 0u32 &&
+        srv.peers[pi].view.ridden.is_none() && srv.predicts_walk(pi, ai, mv, left) {
+        let slice = walk_slice(left, iteration)
+        srv.handle_server_move(pi, mv, slice, false)
+        left -= slice
+        iteration += 1u32
+    }
+    srv.handle_server_move(pi, mv, left, reply)
+}
+
+/// A dual move carries two sets of input. Its first location is the engine's
+/// "no correction" marker. Only the second move comes with a prediction.
+/// @derived ShooterGameServer.pdb UCharacterMovementComponent::ServerMoveDual_Implementation +0xa2 and +0x125
+fn pending_walk(call: str, args: Vec<RepPropValue>, last: ServerMoveArgs) -> Option<ServerMoveArgs> {
+    if call != "ServerMoveDual" && call != "ServerMoveDualWithRotation" { return .None }
+    if args.len() < 4u64 { return .None }
+    let .Float { v: stamp } = args[0] else { return .None }
+    let .Vector { v: accel } = args[1] else { return .None }
+    let .Byte { v: flags } = args[2] else { return .None }
+    let .UInt32 { v: view } = args[3] else { return .None }
+    let first = last
+    first.timestamp = stamp
+    first.in_accel = accel
+    first.compressed_move_flags = flags
+    first.view = view
+    .Some(first)
+}
+
+/// Apply the unsent position only where the server can compute it from input.
+/// @derived ShooterGameServer.pdb UCharacterMovementComponent::ServerMoveHandleClientError +0x56
+fn ArkServer.take_survivor_moves(mut srv: ArkServer, pi: u64, ai: u64, rpc: DecodedRpc, last: ServerMoveArgs) needs { std.sys.Fs } {
+    let previous = srv.peers[pi].view.move_clock
+    if pending_walk(rpc.function_name, rpc.args, last) is .Some(first) &&
+        (first.compressed_move_flags & 0x23u8) == 0u8 && srv.gameplay.mounted_dino_idx[ai] < 0i32 &&
+        srv.predicts_walk(pi, ai, last, previous.seconds(ai, last.timestamp)) &&
+        !srv.peers[pi].view.teleport_resync && srv.peers[pi].view.resync_moves == 0u32 {
+        let clock = previous
+        if clock.accepts(ai, first.timestamp) && clock.accepts(ai, last.timestamp) {
+            let _ = srv.peers[pi].view.move_clock.accepts(ai, first.timestamp)
+            srv.simulate_client_move(pi, first, previous.seconds(ai, first.timestamp), false)
+        }
+    }
+    srv.take_client_move(pi, ai, rpc.function_name, last)
 }
 
 /// Where the player faces, in degrees: the upper half of the packed view.
@@ -95,4 +154,16 @@ test "a move made standing on a building is a move" {
     let args = mv.to_rpc_args()
     args[6] = .NetworkGuid { v: NetworkGuid { val: 42u32 } }
     assert parse_server_move_args(args) == .Some(mv)
+}
+
+test "a long walking move brakes over the travelled part of the frame" {
+    let first = walk_slice(MAX_MOVE_DELTA_SECS, 1u32)
+    let second = walk_slice(MAX_MOVE_DELTA_SECS - first, 2u32)
+    let last = walk_slice(MAX_MOVE_DELTA_SECS - first - second, 3u32)
+    assert first == 0.05f32 && second == 0.0375f32 && last == second
+    assert walk_slice(0.033f32, 1u32) == 0.033f32
+    assert walk_slice(0.1f32, 8u32) == 0.1f32
+    let (moving, _) = walking_velocity(300.0f32, 0.0f32, 0.0f32, 0.0f32, 300.0f32, first)
+    let (stopped, _) = walking_velocity(moving, 0.0f32, 0.0f32, 0.0f32, 300.0f32, second)
+    assert moving > 0.0f32 && stopped == 0.0f32
 }

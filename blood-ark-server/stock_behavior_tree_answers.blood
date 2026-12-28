@@ -1,9 +1,47 @@
 namespace blood_ark_server
 
+/// Compare every byte of the digest of the returned string. No cooked strings in the sheet.
+/// A missing class must differ even if its filename would happen to match the answer.
+fn ServerBpRuntime.answer_node_name(mut rt: ServerBpRuntime, roots: ArkMapRoots, q: StockAnswer) -> Vec<f32> needs { std.sys.Fs } {
+    let read = try { rt.load_class_chain(roots, q.subject)?; true } catch { BpRuntimeError { .. } => false }
+    let class = rt.host.memory.class_of_package(q.subject)
+    if !read || !rt.host.memory.classes.contains(ascii_lower_str(class)) { return Vec.filled<f32>(16u64, std.f32.NAN) }
+    let object = rt.host.default_object(class)
+    let name = rt.host.memory.tree_node_name(object) ?? return Vec.filled<f32>(16u64, std.f32.NAN)
+    let sum = std.crypto.sha256(std.bytes.of_str(name).view_of())
+    let out = Vec.new<f32>()
+    for i in 0..16u64 { out.push((sum[i * 2u64].to_u32() * 256u32 + sum[i * 2u64 + 1u64].to_u32()).to_f32()) }
+    out
+}
+
 fn answer_behavior_tree(function: str, n: Vec<f32>) -> Option<Vec<f32>> {
     let selector = function == "UBTComposite_Selector::GetNextChildHandler"
     if !selector && function != "UBTComposite_Sequence::GetNextChildHandler" { return .None }
     let previous: Option<u64> = if n[1] == -1.0f32 { .None } else { .Some(n[1].to_i64().to_u64()) }
     let next = bt_next_child(if selector { .Selector } else { .Sequence }, n[0].to_i64().to_u64(), previous, n[2].to_i64().to_u64().to_u8())
     .Some([match next { .Some(c) => c.to_u32().to_f32(), .None => -2.0f32 }])
+}
+
+/// The first word of a key is its actual bits, including signed ints, enum bytes and floats.
+/// Objects in these questions have two identities, null or the board itself.
+fn answer_blackboard(q: StockAnswer, n: Vec<f32>) -> Option<Vec<f32>> {
+    if n.len() != 6u64 { return .None }
+    let subject = q.subject.split(".")
+    if subject.len() != 2u64 { return .None }
+    let key = subject[0]
+    let arithmetic = key == "Int" || key == "Enum" || key == "Float"
+    let method = if arithmetic { "TestArithmeticOperation" } else { "TestBasicOperation" }
+    if q.function != "UBTDecorator_Blackboard::EvaluateOnBlackboard" && q.function != "UBlackboardKeyType_${key}::$method" { return .None }
+    let bits = std.f32.to_bits(n[1])
+    let value: blood_ark_bpvm.Value = match key {
+        "Bool" => .Bool(bits != 0u32)
+        "Object" => .Object(if bits == 0u32 { .None } else { .Some(blood_ark_bpvm.ObjectId { id: bits.to_u64() }) })
+        "Vector" => .Vector(blood_ark_bpvm.Vec3.new(n[1], n[2], n[3]))
+        "Int" => .Int(bits.to_i32())
+        "Enum" => .Byte(bits.to_u8())
+        "Float" => .Float(n[1])
+        _ => return .None
+    }
+    let allows = bt_compare_key(value, n[0].to_i64().to_u8(), n[4].to_i64().to_i32(), n[5])
+    .Some([if allows { 1.0f32 } else { 0.0f32 }])
 }

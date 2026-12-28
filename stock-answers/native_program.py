@@ -37,7 +37,7 @@ def arguments(text):
 
 
 def clean(t):
-    return re.sub(r"\b(class|struct|const|volatile)\b *", "", t).replace(" >", ">").replace(", ", ",").strip()
+    return re.sub(r"\b(class|struct|const|volatile|__restrict)\b *", "", t).replace(" >", ">").replace(", ", ",").strip()
 
 
 @dataclass(frozen=True)
@@ -131,7 +131,7 @@ class Program:
         self.signatures = image.cached("native-signatures", lambda: demangle(
             sorted({m for places in self.funcs.values() for _, _, m in places if m.startswith("?")})))
         self.callers, self.leaves = image.cached("native-graph-jumps" if ark.default_at is None else "native-graph", lambda: graph(ark))
-        self.private = image.cached("native-codeview", lambda: native_codeview.signatures(ark))
+        self.private = image.cached("native-codeview-callbacks", lambda: native_codeview.signatures(ark))
         self.diverted = {r for r, _ in ark.first_bytes.values()}
         self.md = capstone.Cs(capstone.CS_ARCH_X86, capstone.CS_MODE_64)
         self.md.detail = True
@@ -156,6 +156,26 @@ class Program:
                     if not child.endswith(("*", "&")) and child != name:
                         todo.append((child, delta-at))
         return found
+
+    @lru_cache(maxsize=None)
+    def above(self, kind):
+        """A class and those it is made from."""
+        return frozenset(self.receivers(kind, 0)) | {kind}
+
+    @lru_cache(maxsize=None)
+    def below(self, kind):
+        """The classes made from one."""
+        return [k for k in self.a.class_flags if k != kind and self.a.layouts.known(k) and kind in self.above(k)]
+
+    @cached_property
+    def class_of_bit(self):
+        """The class each bit of `EClassCastFlags` stands for: the one all others that have it are made from."""
+        out = {}
+        for bit in range(64):
+            some = [kind for kind, (_, cast) in self.a.class_flags.items() if cast >> bit & 1 and self.a.layouts.known(kind)]
+            if top := [k for k in some if all(k in self.above(other) for other in some)]:
+                out[bit] = top[0]
+        return out
 
     @cached_property
     def virtual_slots(self):
@@ -217,21 +237,26 @@ class Program:
                     return frozenset()
         return frozenset(shared or ())
 
-    def callee(self, r, frame):
-        """Resolve linker folding only when a single PDB signature fits the actual receiver."""
-        if r not in self.folded:
-            return self.names[r]
+    @lru_cache(maxsize=8192)
+    def single_symbol(self, r):
         spelled = {(name.replace(" __ptr64", ""), m) for name, m in self.folded[r] if m}
         if len(spelled) == 1:
             one, m = next(iter(spelled))
             if all(name.replace(" __ptr64", "") == one for name, _ in self.folded[r]):
                 return one, m
+
+    def callee(self, r, frame):
+        """Resolve linker folding only when a single PDB signature fits the actual receiver."""
+        if r not in self.folded:
+            return self.names[r]
+        if single := self.single_symbol(r):
+            return single
         kinds, this = set(), self.a.arg(0)
         if frame.obj and frame.obj <= this < frame.obj + self.a.layouts.size(frame.kind):
             kinds = self.receivers(frame.kind, this-frame.obj)
         if frame.ret and frame.ret <= this < frame.ret + frame.size(frame.sig.result):
             kinds = self.receivers(frame.sig.result, this-frame.ret)
-        for obj, kind, size in frame.buffers.values():
+        for obj, kind, size in frame.live_buffers.values():
             if obj <= this < obj + size:
                 kinds = self.receivers(kind, this-obj)
         if not kinds and frame.level:
@@ -239,6 +264,8 @@ class Program:
                 if obj <= this < obj + size:
                     kinds = self.receivers(kind, this-obj)
                     break
+        if not kinds and frame.registry and (offset := frame.registry.map_offset(this)) is not None:
+            kinds = self.receivers("UClass", offset)
         if not kinds and frame.trace.parent:
             caller, base = frame.trace.parent
             if base and 0 <= this-base <= 1024*1024:
@@ -272,27 +299,43 @@ class Program:
             return choices[0]
 
     @lru_cache(maxsize=4096)
-    def common_call(self, r):
-        """A folded body can still have an unambiguous call frame. Do not pick one alias as its name."""
+    def aliases(self, r):
         entries = sorted(self.folded[r])
         published = {k for k, m in entries if m}
-        candidates = [(k, m) for k, m in entries if m or k.replace(" __ptr64", "") not in published]
+        return tuple((k, m) for k, m in entries if m or k.replace(" __ptr64", "") not in published)
+
+    @lru_cache(maxsize=4096)
+    def common_call(self, r):
+        """A folded body can still have an unambiguous call frame. Do not pick one alias as its name."""
+        candidates = self.aliases(r)
         try:
             sigs = [self.prototype(r, k, m) for k, m in candidates]
         except Unanswered:
             return None
-        if len({(s.member, "*" if s.result.endswith(("*", "&")) else s.result, s.params) for s in sigs}) != 1:
+        # A reference argument always carries the identity of its storage.
+        # The folded call trace uses that identity, never a guessed pointee
+        # type. By-value parameters and event-block pointers must still agree.
+        def shape(s):
+            result = "*" if s.result.endswith(("*", "&")) else s.result
+            params = tuple("&" if t.endswith("&") else t for t in s.params)
+            return s.member, result, params
+
+        if len({shape(s) for s in sigs}) != 1:
             return None
         # Prefer a decorated name, which can be read without a private name key.
         symbol = next((m for k, m in candidates if m in self.signatures), None)
         if not symbol:
             return None
-        names = sorted({k for k, _ in candidates})
+        return self.folded_name(r), symbol
+
+    @lru_cache(maxsize=4096)
+    def folded_name(self, r):
+        names = sorted({k for k, _ in self.aliases(r)})
         if len(names) > 2:
             # Large template families may have thousands of aliases. Label the group
             # by its shortest PDB name and its size, independent of symbol order.
             names = [min(names, key=len), "+" + str(len(names)-1)]
-        return "folded[" + "/".join(names) + "]", symbol
+        return "folded[" + "/".join(names) + "]"
 
     def order(self, name):
         return min(((r not in self.leaves, -self.callers[r], n, name) for r, n, _ in self.funcs.get(name, ())), default=(True, 0, 1 << 32, name))

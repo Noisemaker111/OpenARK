@@ -17,7 +17,27 @@ fn AskedContent.answer_item_use(mut c: AskedContent, function: str, q: StockAnsw
         let class = c.book.find(c.roots, q.subject)
         let rule = KeptItem.of(c.book.classes[class])
         let how = q.inputs[0]
+        if how == "before_versions" { rule.oldest = 1i32 }
         return [one_if(rule.keeps(if how == "new" { rule.oldest } else { 0i32 }, how == "blueprint", how == "on_the_hotbar", how == "worn"))]
+    }
+    if function == "UPrimalItem::GetItemName" {
+        let class = c.book.find(c.roots, q.subject)
+        let data = c.book.find(c.roots, "/Game/PrimalEarth/CoreBlueprints/PrimalGameData_BP")
+        return [text_number(asked_name(c.book.classes[class], c.book.classes[data], q.inputs[0]))]
+    }
+    if function == "UPrimalItem::AllowUseInInventory" {
+        let class = c.book.find(c.roots, q.subject)
+        let bag = native_settings("PrimalInventoryComponent")
+        bag.values.insert("bForceAllowAllUseInInventory", .Flag { v: q.inputs[0].ends_with("_any") })
+        return [one_if(usable_in_bag(c.book.classes[class], bag, q.inputs[0].starts_with("outside")))]
+    }
+    if function == "UPrimalItem::PickupAlertDinos" {
+        let class = c.book.find(c.roots, q.subject)
+        let s = c.book.classes[class].clone()
+        let .Some(alarm) = egg_alarm(s, .Some(answer_f32(q.inputs[0]))) else { return [0.0f32, 0.0f32, 0.0f32, 0.0f32] }
+        let tags = s.list("EggAlertDinosAggroTags")
+        if tags.is_empty() || !egg_calls(s, tags[0].as_text()) { return [0.0f32, 0.0f32, 0.0f32, alarm.reach] }
+        return [1.0f32, alarm.amount, alarm.lasts, alarm.reach]
     }
     if function == "UPrimalItem_Dye::CanUseWithItemSource" || function == "UPrimalItem::IsDyed" {
         let class = c.book.find(c.roots, q.subject)
@@ -44,8 +64,8 @@ fn AskedContent.answer_item_use(mut c: AskedContent, function: str, q: StockAnsw
     return [one_if(item_user(q.inputs[0], s).can_use(s, c.book.classes[weapon], c.book.classes[body]))]
 }
 
-/// @derived stock-answers/item_use_questions.py, item_use_gives_questions.py, item_onto_questions.py, item_used_onto_questions.py
-const ITEM_USES_ASKED: [str; 8] = [
+/// @derived stock-answers/item_use_questions.py, item_use_gives_questions.py, item_onto_questions.py, item_used_onto_questions.py, item_says_questions.py
+const ITEM_USES_ASKED: [str; 11] = [
     "UPrimalItem::CanUse",
     "UPrimalItem::Use",
     "UPrimalItem::CanUseWithItemSource",
@@ -54,11 +74,27 @@ const ITEM_USES_ASKED: [str; 8] = [
     "UPrimalInventoryComponent::GiveInitialItems",
     "UPrimalItem::Used",
     "UPrimalInventoryComponent::LoadedFromSaveGame",
+    "UPrimalItem::GetItemName",
+    "UPrimalItem::AllowUseInInventory",
+    "UPrimalItem::PickupAlertDinos",
 ]
 
 fn asks_a_use(function: str) -> bool {
     for i in 0..ITEM_USES_ASKED.len() { if ITEM_USES_ASKED[i] == function { return true } }
     false
+}
+
+/// What one of class `s` is called in the state a question puts it in (`stock-answers/item_says_questions.py`).
+priv fn asked_name(s: ClassSettings, data: ClassSettings, how: str) -> str {
+    let recipe = how.starts_with("recipe")
+    let qualities = data.list("ItemQualityDefinitions")
+    let at: u64 = if how.starts_with("fine") { 2u64 } else { 0u64 }
+    blood_ark_bpvm.ItemWords {
+        name: s.text("DescriptiveNameBase"), blueprint: (recipe || how.starts_with("blueprint")) && !s.on("bIsAbstractItem"), engram: recipe, custom_recipe: s.on("bIsCustomRecipe"),
+        tek: s.on("bTekItem"), skin: s.on("bIsItemSkin"), ranked: s.on("bUseItemStats") && !s.on("bNameForceNoStatQualityRank"),
+        quality: if at < qualities.len() { qualities[at].field("QualityName").as_text() } else { "" },
+        colour: if how.starts_with("coloured") && s.on("bAppendPrimaryColorToName") { "Red" } else { "" }, count: if how.starts_with("three") { 3i32 } else { 1i32 },
+    }.said(true, how.ends_with("short"))
 }
 
 /// What using an item of class `s` does, with its change number `k` (`stock-answers/item_use_gives_questions.py`).

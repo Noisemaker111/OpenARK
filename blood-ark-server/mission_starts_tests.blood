@@ -1,0 +1,56 @@
+namespace blood_ark_server
+
+priv fn ServerBpRuntime.check_mission(mut rt: ServerBpRuntime, roots: ArkMapRoots, player: blood_ark_bpvm.ObjectId, package: str) needs { std.sys.Fs, std.sys.Stdio } fails { BpRuntimeError } {
+    rt.load_with_needs(roots, package)?
+    let class = rt.host.memory.class_of_package(package)
+    let mission = match rt.host.start_mission(class, .Some(player), rt.host.get_actor_location(player), .None, true) {
+        .Ok(m) => m
+        .Err(why) => { std.sys.Stdio.eprintln(why); fail bperr(why) }
+    }
+    assert rt.host.held(mission, "MissionState").as_u8() == 1u8
+    assert rt.host.held(mission, "MissionPhaseIndex").as_i32() >= 0i32
+    if rt.host.class_has_script(class, "BPOnMissionServerSetup") { assert rt.host.has_run(class, "BPOnMissionServerSetup") }
+    let .Array(on) = rt.host.held(mission, "PlayersOnMission") else { assert false; return }
+    assert on.len() == 1u64
+    let modular = rt.host.is_a(mission, "MissionType_ModularMissionBase")
+    if modular { assert rt.host.held(mission, "CurrModule").as_i32() == -1i32 }
+    for _ in 0..240u64 {
+        let _ = blood_ark_bpvm.Vm.new().tick_world_events(mut rt.host, 1.0f32 / 30.0f32) catch { e => fail bperr("$e") }
+        if rt.host.held(mission, "CurrentModule").as_object().is_some() { break }
+    }
+    for i in 0..std.num.min(10u64, rt.host.script_faults.len()) { std.sys.Stdio.eprintln("${rt.host.script_faults[i].script} ${rt.host.script_faults[i].detail}") }
+    assert rt.host.script_faults.is_empty()
+    if modular {
+        let .Some(piece) = rt.host.held(mission, "CurrentModule").as_object() else { assert false; return }
+        let name = rt.host.memory.get_class_name(piece) ?? ""
+        assert rt.host.held(piece, "MyOuter").as_object() == .Some(mission)
+        assert rt.host.has_run(name, "HandleMissionModuleBegin")
+    } else {
+        assert rt.host.has_run(class, "OnMissionPhaseStarted")
+        assert rt.host.has_run(class, "OnThrottledServerTick")
+    }
+    rt.host.end_mission(mission)
+    for i in 0..std.num.min(10u64, rt.host.script_faults.len()) { std.sys.Stdio.eprintln("${rt.host.script_faults[i].script} ${rt.host.script_faults[i].detail}") }
+    assert rt.host.script_faults.is_empty()
+    assert rt.host.held(mission, "MissionState").as_u8() == 3u8
+    let .Array(left) = rt.host.held(mission, "PlayersOnMission") else { assert false; return }
+    assert left.is_empty()
+}
+
+@tag("game-files")
+test "missions: one survivor joins a hunt and a modular mission, follows their clocks and leaves at the end" {
+    provide { std.sys.Host } {
+        let roots = find_ark_content_roots("")
+        let rt = ServerBpRuntime.new(true)
+        rt.load_class_chain(roots, SURVIVOR_PAWN)?
+        rt.load_with_needs(roots, "/Game/Genesis/Missions/Buff_MissionData")?
+        rt.host.keep(rt.host.singleton_world_settings, "MissionDataBuff", .Class(.Some("Buff_MissionData_C")))
+        let player = rt.spawn_bp_actor(class_name_of(SURVIVOR_PAWN), Vec3.zero(), .None)
+        let controller = rt.host.memory.spawn_object("Controller", "ShooterPlayerController")
+        rt.host.controllers.insert(player.id, controller)
+        rt.host.pawns.insert(controller.id, player)
+        rt.check_mission(roots, player, "/Game/Genesis2/Missions/ModularMission/LifeSupport/MissionType_ModularMission_LifeSupport")?
+        rt.check_mission(roots, player, "/Game/Genesis2/Missions/Hunt/HuntMissions/MissionType_Hunt_Spindles")?
+        rt.check_mission(roots, player, "/Game/Genesis/Missions/EelBossFight/MissionType_EelBossFight")?
+    }
+}

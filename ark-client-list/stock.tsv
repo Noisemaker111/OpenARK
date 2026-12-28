@@ -5599,7 +5599,7 @@ drawing	FClearClutter::SetParameters<FRHICommandList>		5
 drawing	FClearIrradianceSamplesCS::SetParameters		7
 drawing	FClearLandscapeMaskCS::SetParameters		5
 drawing	FClearTilesCS::SetParameters		6
-drawing	FColorMaterialInput::CompileWithDefault		2
+drawing	FColorMaterialInput::CompileWithDefault	only the editor turns a material into a shader	2
 drawing	FColorVertexBuffer::ExportText		8
 drawing	FColorVertexBuffer::ImportText		4
 drawing	FColorVertexBuffer::InitFromColorArray		4
@@ -5821,18 +5821,18 @@ drawing	FDrawBasePassDynamicMeshAction::Process<FNoLightMapPolicy>		12
 drawing	FDrawBasePassDynamicMeshAction::Process<TDistanceFieldShadowsAndLightMapPolicy<1>_>		13
 drawing	FDrawBasePassDynamicMeshAction::Process<TLightMapPolicy<0>_>		13
 drawing	FDrawBasePassDynamicMeshAction::Process<TLightMapPolicy<1>_>		13
-drawing	FDrawBasePassForwardShadingDynamicMeshAction::Process<FMovableDirectionalLightCSMLightingPolicy>		9
-drawing	FDrawBasePassForwardShadingDynamicMeshAction::Process<FMovableDirectionalLightLightingPolicy>		9
-drawing	FDrawBasePassForwardShadingDynamicMeshAction::Process<FNoLightMapPolicy>		9
-drawing	FDrawBasePassForwardShadingDynamicMeshAction::Process<FSimpleDirectionalLightAndSHIndirectPolicy>		9
-drawing	FDrawBasePassForwardShadingDynamicMeshAction::Process<TDistanceFieldShadowsAndLightMapPolicy<0>_>		10
-drawing	FDrawBasePassForwardShadingDynamicMeshAction::Process<TLightMapPolicy<0>_>		10
-drawing	FDrawBasePassForwardShadingStaticMeshAction::Process<FMovableDirectionalLightCSMLightingPolicy>		2
-drawing	FDrawBasePassForwardShadingStaticMeshAction::Process<FMovableDirectionalLightLightingPolicy>		2
-drawing	FDrawBasePassForwardShadingStaticMeshAction::Process<FNoLightMapPolicy>		2
-drawing	FDrawBasePassForwardShadingStaticMeshAction::Process<FSimpleDirectionalLightAndSHIndirectPolicy>		2
-drawing	FDrawBasePassForwardShadingStaticMeshAction::Process<TDistanceFieldShadowsAndLightMapPolicy<0>_>		2
-drawing	FDrawBasePassForwardShadingStaticMeshAction::Process<TLightMapPolicy<0>_>		2
+drawing	FDrawBasePassForwardShadingDynamicMeshAction::Process<FMovableDirectionalLightCSMLightingPolicy>	only phones draw it	9
+drawing	FDrawBasePassForwardShadingDynamicMeshAction::Process<FMovableDirectionalLightLightingPolicy>	only phones draw it	9
+drawing	FDrawBasePassForwardShadingDynamicMeshAction::Process<FNoLightMapPolicy>	only phones draw it	9
+drawing	FDrawBasePassForwardShadingDynamicMeshAction::Process<FSimpleDirectionalLightAndSHIndirectPolicy>	only phones draw it	9
+drawing	FDrawBasePassForwardShadingDynamicMeshAction::Process<TDistanceFieldShadowsAndLightMapPolicy<0>_>	only phones draw it	10
+drawing	FDrawBasePassForwardShadingDynamicMeshAction::Process<TLightMapPolicy<0>_>	only phones draw it	10
+drawing	FDrawBasePassForwardShadingStaticMeshAction::Process<FMovableDirectionalLightCSMLightingPolicy>	only phones draw it	2
+drawing	FDrawBasePassForwardShadingStaticMeshAction::Process<FMovableDirectionalLightLightingPolicy>	only phones draw it	2
+drawing	FDrawBasePassForwardShadingStaticMeshAction::Process<FNoLightMapPolicy>	only phones draw it	2
+drawing	FDrawBasePassForwardShadingStaticMeshAction::Process<FSimpleDirectionalLightAndSHIndirectPolicy>	only phones draw it	2
+drawing	FDrawBasePassForwardShadingStaticMeshAction::Process<TDistanceFieldShadowsAndLightMapPolicy<0>_>	only phones draw it	2
+drawing	FDrawBasePassForwardShadingStaticMeshAction::Process<TLightMapPolicy<0>_>	only phones draw it	2
 drawing	FDrawBasePassStaticMeshAction::Process<FCachedPointIndirectLightingPolicy>		2
 drawing	FDrawBasePassStaticMeshAction::Process<FCachedVolumeIndirectLightingPolicy>		2
 drawing	FDrawBasePassStaticMeshAction::Process<FNoLightMapPolicy>		2
@@ -5874,13 +5874,13 @@ drawing	FFinalSkinVertexBuffer::InitVertexData<0>		5
 drawing	FFinalSkinVertexBuffer::InitVertexData<1>		5
 drawing	FFinishOcclusionPixelShader::SetParameters		5
 drawing	FFontParameterValue::GetValue		2
-drawing	FForwardShadingSceneRenderer::InitDynamicShadows		14
-drawing	FForwardShadingSceneRenderer::InitViews		9
-drawing	FForwardShadingSceneRenderer::Render		40
-drawing	FForwardShadingSceneRenderer::RenderForwardShadingBasePass		45
-drawing	FForwardShadingSceneRenderer::RenderShadowDepthMap		9
-drawing	FForwardShadingSceneRenderer::RenderShadowDepthMaps		7
-drawing	FForwardShadingSceneRenderer::RenderTranslucency		10
+drawing	FForwardShadingSceneRenderer::InitDynamicShadows	only phones draw it	14
+drawing	FForwardShadingSceneRenderer::InitViews	only phones draw it	9
+drawing	FForwardShadingSceneRenderer::Render	only phones draw it	40
+drawing	FForwardShadingSceneRenderer::RenderForwardShadingBasePass	only phones draw it	45
+drawing	FForwardShadingSceneRenderer::RenderShadowDepthMap	only phones draw it	9
+drawing	FForwardShadingSceneRenderer::RenderShadowDepthMaps	only phones draw it	7
+drawing	FForwardShadingSceneRenderer::RenderTranslucency	only phones draw it	10
 drawing	FGPUBaseSkinVertexFactory::ShaderDataType::ReleaseBoneData		3
 drawing	FGPUBaseSkinVertexFactory::ShaderDataType::UpdateBoneData		9
 drawing	FGPUSkinCache::DispatchSkinCacheProcess		11
@@ -6109,8 +6109,8 @@ drawing	FMaterial::ReleaseShaderMap		5
 drawing	FMaterial::RestoreEditorLoadedMaterialShadersFromMemory	only the editor uses it	4
 drawing	FMaterial::SetRenderingThreadShaderMap		1
 drawing	FMaterial::UpdateEditorLoadedMaterialResources	only the editor uses it	4
-drawing	FMaterialAttributesInput::CompileWithDefault		3
-drawing	FMaterialCompiler::Errorf		2
+drawing	FMaterialAttributesInput::CompileWithDefault	only the editor turns a material into a shader	3
+drawing	FMaterialCompiler::Errorf	only the editor turns a material into a shader	2
 drawing	FMaterialInstanceBasePropertyOverrides::UpdateHash		3
 drawing	FMaterialInstanceResource::GameThread_Destroy		3
 drawing	FMaterialInstanceResource::GameThread_SetParent		6
@@ -6795,7 +6795,7 @@ drawing	FRuntimeMeshSceneProxy::OnTransformChanged		3
 drawing	FSampleTrianglesCS::SetParameters		8
 drawing	FSampleTrianglesCS::UnsetParameters		4
 drawing	FSaveStartIndexCS::SetParameters		7
-drawing	FScalarMaterialInput::CompileWithDefault		2
+drawing	FScalarMaterialInput::CompileWithDefault	only the editor turns a material into a shader	2
 drawing	FScene::AddAtmosphericFog		7
 drawing	FScene::AddDecal		4
 drawing	FScene::AddExponentialHeightFog		5
@@ -6892,7 +6892,7 @@ drawing	FSceneRenderTargets::AllocSceneColor		6
 drawing	FSceneRenderTargets::Allocate		9
 drawing	FSceneRenderTargets::AllocateCommonDepthTargets		4
 drawing	FSceneRenderTargets::AllocateDeferredShadingPathRenderTargets		10
-drawing	FSceneRenderTargets::AllocateForwardShadingPathRenderTargets		7
+drawing	FSceneRenderTargets::AllocateForwardShadingPathRenderTargets	only phones draw it	7
 drawing	FSceneRenderTargets::AllocateLandscapeTargets		14
 drawing	FSceneRenderTargets::AllocateReflectionTargets		4
 drawing	FSceneRenderTargets::AllocateRenderTargets		5
@@ -7112,8 +7112,8 @@ drawing	FSpriteSceneProxy::GetDynamicMeshElements		3
 drawing	FSpriteSceneProxy::GetViewRelevance		2
 drawing	FSpriteSceneProxy::OnTransformChanged		0
 drawing	FStaticLightingMesh::GetLightingGuid		0
-drawing	FStaticLightingMesh::GetShadingTriangle		0
-drawing	FStaticLightingMesh::GetShadingTriangleIndices		0
+drawing	FStaticLightingMesh::GetShadingTriangle	only the editor bakes light	0
+drawing	FStaticLightingMesh::GetShadingTriangleIndices	only the editor bakes light	0
 drawing	FStaticMesh::AddToDrawLists		6
 drawing	FStaticMesh::LinkDrawList		4
 drawing	FStaticMesh::RemoveFromDrawLists		2
@@ -7156,14 +7156,14 @@ drawing	FStaticMeshSceneProxy::SetIndexSource		3
 drawing	FStaticMeshSceneProxy::SupportsLandscapeInfoDrawing		0
 drawing	FStaticMeshSceneProxy::WantsDirectionalShadowDistanceLimit		0
 drawing	FStaticMeshSceneProxy::WillRender		0
-drawing	FStaticMeshStaticLightingMesh::GetTriangle		1
-drawing	FStaticMeshStaticLightingMesh::GetTriangleIndices		0
-drawing	FStaticMeshStaticLightingMesh::IntersectLightRay		5
-drawing	FStaticMeshStaticLightingMesh::IsControllingShadowPerElement		2
-drawing	FStaticMeshStaticLightingMesh::IsTriangleCastingShadow		2
+drawing	FStaticMeshStaticLightingMesh::GetTriangle	only the editor bakes light	1
+drawing	FStaticMeshStaticLightingMesh::GetTriangleIndices	only the editor bakes light	0
+drawing	FStaticMeshStaticLightingMesh::IntersectLightRay	only the editor bakes light	5
+drawing	FStaticMeshStaticLightingMesh::IsControllingShadowPerElement	only the editor bakes light	2
+drawing	FStaticMeshStaticLightingMesh::IsTriangleCastingShadow	only the editor bakes light	2
 drawing	FStaticMeshStaticLightingMesh::IsUniformShadowCaster		0
 drawing	FStaticMeshStaticLightingMesh::SetLocalToWorld		2
-drawing	FStaticMeshStaticLightingMesh::ShouldCastShadow		0
+drawing	FStaticMeshStaticLightingMesh::ShouldCastShadow	only the editor bakes light	0
 drawing	FStencilingGeometryShaderParameters::Set		4
 drawing	FSubsectionHeightfieldDescriptionParameters::Set<FRHIVertexShader_*___ptr64>		2
 drawing	FSubsurfaceProfileTexture::AddProfile		7
@@ -7220,7 +7220,7 @@ drawing	FTimingSeries::ComputeValue		7
 drawing	FTimingSeries::SetEntry		2
 drawing	FTranslucencyDrawingPolicyFactory::CopySceneColor		18
 drawing	FTranslucencyDrawingPolicyFactory::DrawMesh		15
-drawing	FTranslucencyForwardShadingDrawingPolicyFactory::DrawDynamicMesh		1
+drawing	FTranslucencyForwardShadingDrawingPolicyFactory::DrawDynamicMesh	only phones draw it	1
 drawing	FTranslucencyShadowProjectionShaderParameters::Set		5
 drawing	FTranslucentInjectParameters::Set<FRHIPixelShader_*___ptr64>		6
 drawing	FTranslucentLightingParameters::Set		8
@@ -7229,7 +7229,7 @@ drawing	FTranslucentObjectShadowingPS::SetParameters		6
 drawing	FTranslucentPrimSet::AddScenePrimitive		1
 drawing	FTranslucentPrimSet::DrawAPrimitive		3
 drawing	FTranslucentPrimSet::DrawPrimitives		5
-drawing	FTranslucentPrimSet::DrawPrimitivesForForwardShading		5
+drawing	FTranslucentPrimSet::DrawPrimitivesForForwardShading	only phones draw it	5
 drawing	FTranslucentPrimSet::DrawPrimitivesParallel		9
 drawing	FTranslucentPrimSet::PlaceScenePrimitive		0
 drawing	FTranslucentPrimSet::RenderPrimitive		3
@@ -7243,13 +7243,13 @@ drawing	FUploadObjectsToBufferCS::SetParameters		5
 drawing	FUploadObjectsToBufferCS::UnsetParameters		4
 drawing	FVPLPlacementCS::SetParameters		13
 drawing	FVPLPlacementCS::UnsetParameters		2
-drawing	FVector2MaterialInput::CompileWithDefault		2
+drawing	FVector2MaterialInput::CompileWithDefault	only the editor turns a material into a shader	2
 drawing	FVectorFieldSceneProxy::CreateRenderThreadResources		0
 drawing	FVectorFieldSceneProxy::DrawDynamicElements		2
 drawing	FVectorFieldSceneProxy::GetDynamicMeshElements		6
 drawing	FVectorFieldSceneProxy::GetMemoryFootprint		1
 drawing	FVectorFieldSceneProxy::GetViewRelevance		1
-drawing	FVectorMaterialInput::CompileWithDefault		2
+drawing	FVectorMaterialInput::CompileWithDefault	only the editor turns a material into a shader	2
 drawing	FVelocityDS::SetParameters		2
 drawing	FVelocityDrawingPolicy::HasVelocity		2
 drawing	FVelocityDrawingPolicy::SetMeshRenderState		9
@@ -7301,14 +7301,14 @@ drawing	TBasePassDrawingPolicy<TDistanceFieldShadowsAndLightMapPolicy<1>_>::SetM
 drawing	TBasePassDrawingPolicy<TDistanceFieldShadowsAndLightMapPolicy<1>_>::SetSharedState		11
 drawing	TBasePassDrawingPolicy<TLightMapPolicy<1>_>::SetMeshRenderState		10
 drawing	TBasePassDrawingPolicy<TLightMapPolicy<1>_>::SetSharedState		11
-drawing	TBasePassForForwardShadingDrawingPolicy<FMovableDirectionalLightCSMLightingPolicy>::SetMeshRenderState		7
-drawing	TBasePassForForwardShadingDrawingPolicy<FMovableDirectionalLightCSMLightingPolicy>::SetSharedState		10
-drawing	TBasePassForForwardShadingDrawingPolicy<FSimpleDirectionalLightAndSHIndirectPolicy>::SetMeshRenderState		8
-drawing	TBasePassForForwardShadingDrawingPolicy<FSimpleDirectionalLightAndSHIndirectPolicy>::SetSharedState		10
-drawing	TBasePassForForwardShadingDrawingPolicy<TDistanceFieldShadowsAndLightMapPolicy<0>_>::SetMeshRenderState		8
-drawing	TBasePassForForwardShadingDrawingPolicy<TDistanceFieldShadowsAndLightMapPolicy<0>_>::SetSharedState		10
-drawing	TBasePassForForwardShadingDrawingPolicy<TLightMapPolicy<0>_>::SetMeshRenderState		8
-drawing	TBasePassForForwardShadingDrawingPolicy<TLightMapPolicy<0>_>::SetSharedState		10
+drawing	TBasePassForForwardShadingDrawingPolicy<FMovableDirectionalLightCSMLightingPolicy>::SetMeshRenderState	only phones draw it	7
+drawing	TBasePassForForwardShadingDrawingPolicy<FMovableDirectionalLightCSMLightingPolicy>::SetSharedState	only phones draw it	10
+drawing	TBasePassForForwardShadingDrawingPolicy<FSimpleDirectionalLightAndSHIndirectPolicy>::SetMeshRenderState	only phones draw it	8
+drawing	TBasePassForForwardShadingDrawingPolicy<FSimpleDirectionalLightAndSHIndirectPolicy>::SetSharedState	only phones draw it	10
+drawing	TBasePassForForwardShadingDrawingPolicy<TDistanceFieldShadowsAndLightMapPolicy<0>_>::SetMeshRenderState	only phones draw it	8
+drawing	TBasePassForForwardShadingDrawingPolicy<TDistanceFieldShadowsAndLightMapPolicy<0>_>::SetSharedState	only phones draw it	10
+drawing	TBasePassForForwardShadingDrawingPolicy<TLightMapPolicy<0>_>::SetMeshRenderState	only phones draw it	8
+drawing	TBasePassForForwardShadingDrawingPolicy<TLightMapPolicy<0>_>::SetSharedState	only phones draw it	10
 drawing	TBasePassPixelShaderBaseType<FCachedPointIndirectLightingPolicy>::SetMesh		3
 drawing	TBasePassPixelShaderBaseType<FCachedPointIndirectLightingPolicy>::SetParameters		5
 drawing	TBasePassPixelShaderBaseType<FCachedVolumeIndirectLightingPolicy>::SetMesh		3
@@ -7944,111 +7944,111 @@ drawing	UInterpGroup::FindTracksByClass		5
 drawing	UInterpGroupDirector::GetAudioMasterTrack		3
 drawing	UInterpTrack::ConditionalPreviewUpdateTrack		2
 drawing	UInterpTrack::ConditionalUpdateTrack		2
-drawing	UInterpTrack::GetEdHelperClassName		1
+drawing	UInterpTrack::GetEdHelperClassName	only the editor uses it	1
 drawing	UInterpTrack::GetKeyframeColor		0
-drawing	UInterpTrack::GetSlateHelperClassName		1
+drawing	UInterpTrack::GetSlateHelperClassName	only the editor uses it	1
 drawing	UInterpTrack::SetSelected		0
-drawing	UInterpTrackAnimControl::AddKeyframe		4
+drawing	UInterpTrackAnimControl::AddKeyframe	only the editor uses it	4
 drawing	UInterpTrackAnimControl::BeginDrag		3
 drawing	UInterpTrackAnimControl::CalcChannelIndex		3
 drawing	UInterpTrackAnimControl::ConditionallyReversePosition		0
-drawing	UInterpTrackAnimControl::DuplicateKeyframe		4
+drawing	UInterpTrackAnimControl::DuplicateKeyframe	only the editor uses it	4
 drawing	UInterpTrackAnimControl::EndDrag		1
 drawing	UInterpTrackAnimControl::GetAnimForTime		3
-drawing	UInterpTrackAnimControl::GetClosestSnapPosition		3
-drawing	UInterpTrackAnimControl::GetEdHelperClassName		1
+drawing	UInterpTrackAnimControl::GetClosestSnapPosition	only the editor uses it	3
+drawing	UInterpTrackAnimControl::GetEdHelperClassName	only the editor uses it	1
 drawing	UInterpTrackAnimControl::GetKeyframeColor		0
 drawing	UInterpTrackAnimControl::GetKeyframeIndex		2
 drawing	UInterpTrackAnimControl::GetKeyframeTime		2
 drawing	UInterpTrackAnimControl::GetMouseCursor		0
-drawing	UInterpTrackAnimControl::GetSlateHelperClassName		1
+drawing	UInterpTrackAnimControl::GetSlateHelperClassName	only the editor uses it	1
 drawing	UInterpTrackAnimControl::GetTimeRange		2
-drawing	UInterpTrackAnimControl::GetTrackEndTime		2
+drawing	UInterpTrackAnimControl::GetTrackEndTime	only the editor uses it	2
 drawing	UInterpTrackAnimControl::PreviewUpdateTrack		4
-drawing	UInterpTrackAnimControl::RemoveKeyframe		1
-drawing	UInterpTrackAnimControl::SetKeyframeTime		4
+drawing	UInterpTrackAnimControl::RemoveKeyframe	only the editor uses it	1
+drawing	UInterpTrackAnimControl::SetKeyframeTime	only the editor uses it	4
 drawing	UInterpTrackAnimControl::UpdateTrack		6
-drawing	UInterpTrackAudioMaster::AddKeyframe		5
+drawing	UInterpTrackAudioMaster::AddKeyframe	only the editor uses it	5
 drawing	UInterpTrackAudioMaster::SetTrackToSensibleDefault		4
-drawing	UInterpTrackBoolProp::AddKeyframe		4
+drawing	UInterpTrackBoolProp::AddKeyframe	only the editor uses it	4
 drawing	UInterpTrackBoolProp::CanAddKeyframe		0
-drawing	UInterpTrackBoolProp::DuplicateKeyframe		4
-drawing	UInterpTrackBoolProp::GetClosestSnapPosition		3
-drawing	UInterpTrackBoolProp::GetEdHelperClassName		1
+drawing	UInterpTrackBoolProp::DuplicateKeyframe	only the editor uses it	4
+drawing	UInterpTrackBoolProp::GetClosestSnapPosition	only the editor uses it	3
+drawing	UInterpTrackBoolProp::GetEdHelperClassName	only the editor uses it	1
 drawing	UInterpTrackBoolProp::GetKeyframeIndex		2
 drawing	UInterpTrackBoolProp::GetKeyframeTime		2
 drawing	UInterpTrackBoolProp::GetNumKeyframes		0
-drawing	UInterpTrackBoolProp::GetSlateHelperClassName		1
+drawing	UInterpTrackBoolProp::GetSlateHelperClassName	only the editor uses it	1
 drawing	UInterpTrackBoolProp::GetTimeRange		2
-drawing	UInterpTrackBoolProp::GetTrackEndTime		2
+drawing	UInterpTrackBoolProp::GetTrackEndTime	only the editor uses it	2
 drawing	UInterpTrackBoolProp::PreviewUpdateTrack		0
-drawing	UInterpTrackBoolProp::RemoveKeyframe		1
-drawing	UInterpTrackBoolProp::SetKeyframeTime		5
-drawing	UInterpTrackBoolProp::UpdateKeyframe		2
+drawing	UInterpTrackBoolProp::RemoveKeyframe	only the editor uses it	1
+drawing	UInterpTrackBoolProp::SetKeyframeTime	only the editor uses it	5
+drawing	UInterpTrackBoolProp::UpdateKeyframe	only the editor uses it	2
 drawing	UInterpTrackBoolProp::UpdateTrack		2
-drawing	UInterpTrackColorProp::AddKeyframe		5
+drawing	UInterpTrackColorProp::AddKeyframe	only the editor uses it	5
 drawing	UInterpTrackColorProp::CanAddKeyframe		0
-drawing	UInterpTrackColorProp::GetEdHelperClassName		1
-drawing	UInterpTrackColorProp::GetSlateHelperClassName		1
-drawing	UInterpTrackColorProp::UpdateKeyframe		3
+drawing	UInterpTrackColorProp::GetEdHelperClassName	only the editor uses it	1
+drawing	UInterpTrackColorProp::GetSlateHelperClassName	only the editor uses it	1
+drawing	UInterpTrackColorProp::UpdateKeyframe	only the editor uses it	3
 drawing	UInterpTrackColorProp::UpdateTrack		2
-drawing	UInterpTrackColorScale::AddKeyframe		5
+drawing	UInterpTrackColorScale::AddKeyframe	only the editor uses it	5
 drawing	UInterpTrackColorScale::SetTrackToSensibleDefault		4
 drawing	UInterpTrackColorScale::UpdateTrack		2
-drawing	UInterpTrackDirector::AddKeyframe		5
-drawing	UInterpTrackDirector::DuplicateKeyframe		3
+drawing	UInterpTrackDirector::AddKeyframe	only the editor uses it	5
+drawing	UInterpTrackDirector::DuplicateKeyframe	only the editor uses it	3
 drawing	UInterpTrackDirector::GenerateCameraShotNumber		2
-drawing	UInterpTrackDirector::GetClosestSnapPosition		3
-drawing	UInterpTrackDirector::GetEdHelperClassName		1
+drawing	UInterpTrackDirector::GetClosestSnapPosition	only the editor uses it	3
+drawing	UInterpTrackDirector::GetEdHelperClassName	only the editor uses it	1
 drawing	UInterpTrackDirector::GetKeyframeIndex		2
 drawing	UInterpTrackDirector::GetKeyframeTime		2
 drawing	UInterpTrackDirector::GetNearestKeyframeIndex		2
-drawing	UInterpTrackDirector::GetSlateHelperClassName		1
+drawing	UInterpTrackDirector::GetSlateHelperClassName	only the editor uses it	1
 drawing	UInterpTrackDirector::GetTimeRange		2
-drawing	UInterpTrackDirector::GetTrackEndTime		2
+drawing	UInterpTrackDirector::GetTrackEndTime	only the editor uses it	2
 drawing	UInterpTrackDirector::GetViewedGroupName		3
-drawing	UInterpTrackDirector::RemoveKeyframe		1
-drawing	UInterpTrackDirector::SetKeyframeTime		4
+drawing	UInterpTrackDirector::RemoveKeyframe	only the editor uses it	1
+drawing	UInterpTrackDirector::SetKeyframeTime	only the editor uses it	4
 drawing	UInterpTrackDirector::UpdateTrack		12
-drawing	UInterpTrackEvent::AddKeyframe		4
-drawing	UInterpTrackEvent::DuplicateKeyframe		3
-drawing	UInterpTrackEvent::GetClosestSnapPosition		3
-drawing	UInterpTrackEvent::GetEdHelperClassName		1
+drawing	UInterpTrackEvent::AddKeyframe	only the editor uses it	4
+drawing	UInterpTrackEvent::DuplicateKeyframe	only the editor uses it	3
+drawing	UInterpTrackEvent::GetClosestSnapPosition	only the editor uses it	3
+drawing	UInterpTrackEvent::GetEdHelperClassName	only the editor uses it	1
 drawing	UInterpTrackEvent::GetKeyframeIndex		2
 drawing	UInterpTrackEvent::GetKeyframeTime		2
-drawing	UInterpTrackEvent::GetSlateHelperClassName		1
+drawing	UInterpTrackEvent::GetSlateHelperClassName	only the editor uses it	1
 drawing	UInterpTrackEvent::GetTimeRange		2
-drawing	UInterpTrackEvent::GetTrackEndTime		2
-drawing	UInterpTrackEvent::RemoveKeyframe		3
-drawing	UInterpTrackEvent::SetKeyframeTime		4
+drawing	UInterpTrackEvent::GetTrackEndTime	only the editor uses it	2
+drawing	UInterpTrackEvent::RemoveKeyframe	only the editor uses it	3
+drawing	UInterpTrackEvent::SetKeyframeTime	only the editor uses it	4
 drawing	UInterpTrackEvent::UpdateTrack		2
-drawing	UInterpTrackFade::AddKeyframe		5
+drawing	UInterpTrackFade::AddKeyframe	only the editor uses it	5
 drawing	UInterpTrackFade::UpdateTrack		2
-drawing	UInterpTrackFloatBase::CreateNewKey		6
-drawing	UInterpTrackFloatBase::DeleteKey		3
-drawing	UInterpTrackFloatBase::DuplicateKeyframe		5
-drawing	UInterpTrackFloatBase::EvalSub		2
-drawing	UInterpTrackFloatBase::GetInRange		2
-drawing	UInterpTrackFloatBase::GetKeyIn		2
-drawing	UInterpTrackFloatBase::GetKeyInterpMode		2
-drawing	UInterpTrackFloatBase::GetKeyOut		2
+drawing	UInterpTrackFloatBase::CreateNewKey	only the editor uses it	6
+drawing	UInterpTrackFloatBase::DeleteKey	only the editor uses it	3
+drawing	UInterpTrackFloatBase::DuplicateKeyframe	only the editor uses it	5
+drawing	UInterpTrackFloatBase::EvalSub	only the editor uses it	2
+drawing	UInterpTrackFloatBase::GetInRange	only the editor uses it	2
+drawing	UInterpTrackFloatBase::GetKeyIn	only the editor uses it	2
+drawing	UInterpTrackFloatBase::GetKeyInterpMode	only the editor uses it	2
+drawing	UInterpTrackFloatBase::GetKeyOut	only the editor uses it	2
 drawing	UInterpTrackFloatBase::GetKeyframeColor		2
-drawing	UInterpTrackFloatBase::GetOutRange		1
-drawing	UInterpTrackFloatBase::GetTangents		2
-drawing	UInterpTrackFloatBase::RemoveKeyframe		2
-drawing	UInterpTrackFloatBase::SetKeyIn		6
-drawing	UInterpTrackFloatBase::SetKeyInterpMode		3
-drawing	UInterpTrackFloatBase::SetKeyOut		3
-drawing	UInterpTrackFloatBase::SetKeyframeTime		6
-drawing	UInterpTrackFloatBase::SetTangents		2
-drawing	UInterpTrackFloatMaterialParam::AddKeyframe		5
+drawing	UInterpTrackFloatBase::GetOutRange	only the editor uses it	1
+drawing	UInterpTrackFloatBase::GetTangents	only the editor uses it	2
+drawing	UInterpTrackFloatBase::RemoveKeyframe	only the editor uses it	2
+drawing	UInterpTrackFloatBase::SetKeyIn	only the editor uses it	6
+drawing	UInterpTrackFloatBase::SetKeyInterpMode	only the editor uses it	3
+drawing	UInterpTrackFloatBase::SetKeyOut	only the editor uses it	3
+drawing	UInterpTrackFloatBase::SetKeyframeTime	only the editor uses it	6
+drawing	UInterpTrackFloatBase::SetTangents	only the editor uses it	2
+drawing	UInterpTrackFloatMaterialParam::AddKeyframe	only the editor uses it	5
 drawing	UInterpTrackFloatMaterialParam::UpdateTrack		5
 drawing	UInterpTrackFloatParticleParam::UpdateTrack		3
-drawing	UInterpTrackFloatProp::AddKeyframe		5
-drawing	UInterpTrackFloatProp::GetEdHelperClassName		1
-drawing	UInterpTrackFloatProp::GetSlateHelperClassName		1
-drawing	UInterpTrackFloatProp::ReduceKeys		5
-drawing	UInterpTrackFloatProp::UpdateKeyframe		3
+drawing	UInterpTrackFloatProp::AddKeyframe	only the editor uses it	5
+drawing	UInterpTrackFloatProp::GetEdHelperClassName	only the editor uses it	1
+drawing	UInterpTrackFloatProp::GetSlateHelperClassName	only the editor uses it	1
+drawing	UInterpTrackFloatProp::ReduceKeys	only the editor uses it	5
+drawing	UInterpTrackFloatProp::UpdateKeyframe	only the editor uses it	3
 drawing	UInterpTrackFloatProp::UpdateTrack		1
 drawing	UInterpTrackInst::GetWorld		1
 drawing	UInterpTrackInstAnimControl::InitTrackInst		0
@@ -8088,54 +8088,54 @@ drawing	UInterpTrackInstVectorMaterialParam::TermTrackInst		3
 drawing	UInterpTrackInstVectorProp::InitTrackInst		3
 drawing	UInterpTrackInstVectorProp::RestoreActorState		0
 drawing	UInterpTrackInstVectorProp::SaveActorState		0
-drawing	UInterpTrackLinearColorBase::CreateNewKey		6
-drawing	UInterpTrackLinearColorBase::DeleteKey		3
-drawing	UInterpTrackLinearColorBase::DuplicateKeyframe		5
-drawing	UInterpTrackLinearColorBase::EvalSub		2
-drawing	UInterpTrackLinearColorBase::GetClosestSnapPosition		3
-drawing	UInterpTrackLinearColorBase::GetInRange		2
-drawing	UInterpTrackLinearColorBase::GetKeyColor		1
-drawing	UInterpTrackLinearColorBase::GetKeyIn		2
-drawing	UInterpTrackLinearColorBase::GetKeyInterpMode		2
-drawing	UInterpTrackLinearColorBase::GetKeyOut		2
+drawing	UInterpTrackLinearColorBase::CreateNewKey	only the editor uses it	6
+drawing	UInterpTrackLinearColorBase::DeleteKey	only the editor uses it	3
+drawing	UInterpTrackLinearColorBase::DuplicateKeyframe	only the editor uses it	5
+drawing	UInterpTrackLinearColorBase::EvalSub	only the editor uses it	2
+drawing	UInterpTrackLinearColorBase::GetClosestSnapPosition	only the editor uses it	3
+drawing	UInterpTrackLinearColorBase::GetInRange	only the editor uses it	2
+drawing	UInterpTrackLinearColorBase::GetKeyColor	only the editor uses it	1
+drawing	UInterpTrackLinearColorBase::GetKeyIn	only the editor uses it	2
+drawing	UInterpTrackLinearColorBase::GetKeyInterpMode	only the editor uses it	2
+drawing	UInterpTrackLinearColorBase::GetKeyOut	only the editor uses it	2
 drawing	UInterpTrackLinearColorBase::GetKeyframeColor		2
 drawing	UInterpTrackLinearColorBase::GetKeyframeIndex		2
 drawing	UInterpTrackLinearColorBase::GetKeyframeTime		2
-drawing	UInterpTrackLinearColorBase::GetOutRange		1
-drawing	UInterpTrackLinearColorBase::GetSubCurveButtonColor		1
-drawing	UInterpTrackLinearColorBase::GetTangents		2
+drawing	UInterpTrackLinearColorBase::GetOutRange	only the editor uses it	1
+drawing	UInterpTrackLinearColorBase::GetSubCurveButtonColor	only the editor uses it	1
+drawing	UInterpTrackLinearColorBase::GetTangents	only the editor uses it	2
 drawing	UInterpTrackLinearColorBase::GetTimeRange		2
-drawing	UInterpTrackLinearColorBase::GetTrackEndTime		2
-drawing	UInterpTrackLinearColorBase::RemoveKeyframe		2
-drawing	UInterpTrackLinearColorBase::SetKeyIn		6
-drawing	UInterpTrackLinearColorBase::SetKeyInterpMode		3
-drawing	UInterpTrackLinearColorBase::SetKeyOut		3
-drawing	UInterpTrackLinearColorBase::SetKeyframeTime		6
-drawing	UInterpTrackLinearColorBase::SetTangents		2
-drawing	UInterpTrackLinearColorProp::AddKeyframe		5
-drawing	UInterpTrackLinearColorProp::GetEdHelperClassName		1
-drawing	UInterpTrackLinearColorProp::GetSlateHelperClassName		1
-drawing	UInterpTrackLinearColorProp::UpdateKeyframe		3
+drawing	UInterpTrackLinearColorBase::GetTrackEndTime	only the editor uses it	2
+drawing	UInterpTrackLinearColorBase::RemoveKeyframe	only the editor uses it	2
+drawing	UInterpTrackLinearColorBase::SetKeyIn	only the editor uses it	6
+drawing	UInterpTrackLinearColorBase::SetKeyInterpMode	only the editor uses it	3
+drawing	UInterpTrackLinearColorBase::SetKeyOut	only the editor uses it	3
+drawing	UInterpTrackLinearColorBase::SetKeyframeTime	only the editor uses it	6
+drawing	UInterpTrackLinearColorBase::SetTangents	only the editor uses it	2
+drawing	UInterpTrackLinearColorProp::AddKeyframe	only the editor uses it	5
+drawing	UInterpTrackLinearColorProp::GetEdHelperClassName	only the editor uses it	1
+drawing	UInterpTrackLinearColorProp::GetSlateHelperClassName	only the editor uses it	1
+drawing	UInterpTrackLinearColorProp::UpdateKeyframe	only the editor uses it	3
 drawing	UInterpTrackLinearColorProp::UpdateTrack		1
-drawing	UInterpTrackMove::AddChildKeyframe		5
-drawing	UInterpTrackMove::AddKeyframe		6
+drawing	UInterpTrackMove::AddChildKeyframe	only the editor uses it	5
+drawing	UInterpTrackMove::AddKeyframe	only the editor uses it	6
 drawing	UInterpTrackMove::ApplyWorldOffset		2
 drawing	UInterpTrackMove::CanAddChildKeyframe		0
 drawing	UInterpTrackMove::ClearLookupKeyGroupName		0
 drawing	UInterpTrackMove::ComputeWorldSpaceKeyTransform		3
 drawing	UInterpTrackMove::ConditionalPreviewUpdateTrack		2
-drawing	UInterpTrackMove::CreateNewKey		7
-drawing	UInterpTrackMove::DeleteKey		4
-drawing	UInterpTrackMove::DuplicateKeyframe		6
+drawing	UInterpTrackMove::CreateNewKey	only the editor uses it	7
+drawing	UInterpTrackMove::DeleteKey	only the editor uses it	4
+drawing	UInterpTrackMove::DuplicateKeyframe	only the editor uses it	6
 drawing	UInterpTrackMove::EvalPositionAtTime		4
 drawing	UInterpTrackMove::EvalRotationAtTime		4
-drawing	UInterpTrackMove::EvalSub		2
-drawing	UInterpTrackMove::GetClosestSnapPosition		3
-drawing	UInterpTrackMove::GetInRange		2
-drawing	UInterpTrackMove::GetKeyColor		1
-drawing	UInterpTrackMove::GetKeyIn		2
-drawing	UInterpTrackMove::GetKeyInterpMode		2
-drawing	UInterpTrackMove::GetKeyOut		2
+drawing	UInterpTrackMove::EvalSub	only the editor uses it	2
+drawing	UInterpTrackMove::GetClosestSnapPosition	only the editor uses it	3
+drawing	UInterpTrackMove::GetInRange	only the editor uses it	2
+drawing	UInterpTrackMove::GetKeyColor	only the editor uses it	1
+drawing	UInterpTrackMove::GetKeyIn	only the editor uses it	2
+drawing	UInterpTrackMove::GetKeyInterpMode	only the editor uses it	2
+drawing	UInterpTrackMove::GetKeyOut	only the editor uses it	2
 drawing	UInterpTrackMove::GetKeyTransformAtTime		8
 drawing	UInterpTrackMove::GetKeyframeColor		2
 drawing	UInterpTrackMove::GetKeyframeIndex		2
@@ -8147,105 +8147,105 @@ drawing	UInterpTrackMove::GetLookAtRotation		7
 drawing	UInterpTrackMove::GetLookupKeyGroupName		2
 drawing	UInterpTrackMove::GetMoveRefFrame		1
 drawing	UInterpTrackMove::GetNumKeyframes		1
-drawing	UInterpTrackMove::GetNumKeys		1
-drawing	UInterpTrackMove::GetNumSubCurves		1
-drawing	UInterpTrackMove::GetOutRange		2
-drawing	UInterpTrackMove::GetSubCurveButtonColor		1
-drawing	UInterpTrackMove::GetTangents		2
+drawing	UInterpTrackMove::GetNumKeys	only the editor uses it	1
+drawing	UInterpTrackMove::GetNumSubCurves	only the editor uses it	1
+drawing	UInterpTrackMove::GetOutRange	only the editor uses it	2
+drawing	UInterpTrackMove::GetSubCurveButtonColor	only the editor uses it	1
+drawing	UInterpTrackMove::GetTangents	only the editor uses it	2
 drawing	UInterpTrackMove::GetTimeRange		2
-drawing	UInterpTrackMove::GetTrackEndTime		2
+drawing	UInterpTrackMove::GetTrackEndTime	only the editor uses it	2
 drawing	UInterpTrackMove::PreviewUpdateTrack		0
-drawing	UInterpTrackMove::ReduceKeys		9
-drawing	UInterpTrackMove::RemoveKeyframe		4
-drawing	UInterpTrackMove::SetKeyIn		8
-drawing	UInterpTrackMove::SetKeyInterpMode		3
-drawing	UInterpTrackMove::SetKeyOut		3
-drawing	UInterpTrackMove::SetKeyframeTime		7
+drawing	UInterpTrackMove::ReduceKeys	only the editor uses it	9
+drawing	UInterpTrackMove::RemoveKeyframe	only the editor uses it	4
+drawing	UInterpTrackMove::SetKeyIn	only the editor uses it	8
+drawing	UInterpTrackMove::SetKeyInterpMode	only the editor uses it	3
+drawing	UInterpTrackMove::SetKeyOut	only the editor uses it	3
+drawing	UInterpTrackMove::SetKeyframeTime	only the editor uses it	7
 drawing	UInterpTrackMove::SetLookupKeyGroupName		2
-drawing	UInterpTrackMove::SetTangents		2
-drawing	UInterpTrackMove::UpdateChildKeyframe		3
-drawing	UInterpTrackMove::UpdateKeyframe		3
+drawing	UInterpTrackMove::SetTangents	only the editor uses it	2
+drawing	UInterpTrackMove::UpdateChildKeyframe	only the editor uses it	3
+drawing	UInterpTrackMove::UpdateKeyframe	only the editor uses it	3
 drawing	UInterpTrackMove::UpdateTrack		3
-drawing	UInterpTrackMoveAxis::AddKeyframe		0
-drawing	UInterpTrackMoveAxis::CreateNewKey		3
-drawing	UInterpTrackMoveAxis::DeleteKey		3
-drawing	UInterpTrackMoveAxis::DuplicateKeyframe		4
+drawing	UInterpTrackMoveAxis::AddKeyframe	only the editor uses it	0
+drawing	UInterpTrackMoveAxis::CreateNewKey	only the editor uses it	3
+drawing	UInterpTrackMoveAxis::DeleteKey	only the editor uses it	3
+drawing	UInterpTrackMoveAxis::DuplicateKeyframe	only the editor uses it	4
 drawing	UInterpTrackMoveAxis::EvalValueAtTime		3
-drawing	UInterpTrackMoveAxis::GetKeyColor		1
+drawing	UInterpTrackMoveAxis::GetKeyColor	only the editor uses it	1
 drawing	UInterpTrackMoveAxis::GetKeyframeValue		11
-drawing	UInterpTrackMoveAxis::GetSubCurveButtonColor		1
-drawing	UInterpTrackMoveAxis::ReduceKeys		9
-drawing	UInterpTrackMoveAxis::RemoveKeyframe		4
-drawing	UInterpTrackMoveAxis::SetKeyIn		4
-drawing	UInterpTrackMoveAxis::SetKeyframeTime		7
-drawing	UInterpTrackMoveAxis::UpdateKeyframe		1
-drawing	UInterpTrackParticleReplay::AddKeyframe		4
+drawing	UInterpTrackMoveAxis::GetSubCurveButtonColor	only the editor uses it	1
+drawing	UInterpTrackMoveAxis::ReduceKeys	only the editor uses it	9
+drawing	UInterpTrackMoveAxis::RemoveKeyframe	only the editor uses it	4
+drawing	UInterpTrackMoveAxis::SetKeyIn	only the editor uses it	4
+drawing	UInterpTrackMoveAxis::SetKeyframeTime	only the editor uses it	7
+drawing	UInterpTrackMoveAxis::UpdateKeyframe	only the editor uses it	1
+drawing	UInterpTrackParticleReplay::AddKeyframe	only the editor uses it	4
 drawing	UInterpTrackParticleReplay::BeginDrag		3
-drawing	UInterpTrackParticleReplay::GetEdHelperClassName		1
+drawing	UInterpTrackParticleReplay::GetEdHelperClassName	only the editor uses it	1
 drawing	UInterpTrackParticleReplay::GetMouseCursor		0
-drawing	UInterpTrackParticleReplay::GetSlateHelperClassName		1
-drawing	UInterpTrackParticleReplay::GetTrackEndTime		2
-drawing	UInterpTrackParticleReplay::GetTrackIcon		2
-drawing	UInterpTrackParticleReplay::RemoveKeyframe		1
+drawing	UInterpTrackParticleReplay::GetSlateHelperClassName	only the editor uses it	1
+drawing	UInterpTrackParticleReplay::GetTrackEndTime	only the editor uses it	2
+drawing	UInterpTrackParticleReplay::GetTrackIcon	only the editor uses it	2
+drawing	UInterpTrackParticleReplay::RemoveKeyframe	only the editor uses it	1
 drawing	UInterpTrackParticleReplay::UpdateTrack		3
-drawing	UInterpTrackSlomo::AddKeyframe		5
+drawing	UInterpTrackSlomo::AddKeyframe	only the editor uses it	5
 drawing	UInterpTrackSlomo::SetTrackToSensibleDefault		4
 drawing	UInterpTrackSlomo::UpdateTrack		4
-drawing	UInterpTrackSound::AddKeyframe		4
-drawing	UInterpTrackSound::DuplicateKeyframe		3
-drawing	UInterpTrackSound::GetClosestSnapPosition		3
-drawing	UInterpTrackSound::GetEdHelperClassName		1
+drawing	UInterpTrackSound::AddKeyframe	only the editor uses it	4
+drawing	UInterpTrackSound::DuplicateKeyframe	only the editor uses it	3
+drawing	UInterpTrackSound::GetClosestSnapPosition	only the editor uses it	3
+drawing	UInterpTrackSound::GetEdHelperClassName	only the editor uses it	1
 drawing	UInterpTrackSound::GetKeyframeIndex		2
 drawing	UInterpTrackSound::GetKeyframeTime		2
 drawing	UInterpTrackSound::GetNumKeyframes		0
-drawing	UInterpTrackSound::GetSlateHelperClassName		1
+drawing	UInterpTrackSound::GetSlateHelperClassName	only the editor uses it	1
 drawing	UInterpTrackSound::GetSoundTrackKeyAtPosition		2
 drawing	UInterpTrackSound::GetTimeRange		2
-drawing	UInterpTrackSound::GetTrackEndTime		2
+drawing	UInterpTrackSound::GetTrackEndTime	only the editor uses it	2
 drawing	UInterpTrackSound::PreviewStopPlayback		1
 drawing	UInterpTrackSound::PreviewUpdateTrack		1
-drawing	UInterpTrackSound::RemoveKeyframe		1
-drawing	UInterpTrackSound::SetKeyframeTime		4
+drawing	UInterpTrackSound::RemoveKeyframe	only the editor uses it	1
+drawing	UInterpTrackSound::SetKeyframeTime	only the editor uses it	4
 drawing	UInterpTrackSound::UpdateTrack		21
-drawing	UInterpTrackToggle::AddKeyframe		4
-drawing	UInterpTrackToggle::DuplicateKeyframe		4
-drawing	UInterpTrackToggle::GetEdHelperClassName		1
-drawing	UInterpTrackToggle::GetSlateHelperClassName		1
-drawing	UInterpTrackToggle::SetKeyframeTime		4
+drawing	UInterpTrackToggle::AddKeyframe	only the editor uses it	4
+drawing	UInterpTrackToggle::DuplicateKeyframe	only the editor uses it	4
+drawing	UInterpTrackToggle::GetEdHelperClassName	only the editor uses it	1
+drawing	UInterpTrackToggle::GetSlateHelperClassName	only the editor uses it	1
+drawing	UInterpTrackToggle::SetKeyframeTime	only the editor uses it	4
 drawing	UInterpTrackToggle::UpdateTrack		9
-drawing	UInterpTrackVectorBase::CreateNewKey		6
-drawing	UInterpTrackVectorBase::DeleteKey		3
-drawing	UInterpTrackVectorBase::DuplicateKeyframe		5
-drawing	UInterpTrackVectorBase::EvalSub		2
-drawing	UInterpTrackVectorBase::GetClosestSnapPosition		3
-drawing	UInterpTrackVectorBase::GetInRange		2
-drawing	UInterpTrackVectorBase::GetKeyColor		1
-drawing	UInterpTrackVectorBase::GetKeyIn		2
-drawing	UInterpTrackVectorBase::GetKeyInterpMode		2
-drawing	UInterpTrackVectorBase::GetKeyOut		2
+drawing	UInterpTrackVectorBase::CreateNewKey	only the editor uses it	6
+drawing	UInterpTrackVectorBase::DeleteKey	only the editor uses it	3
+drawing	UInterpTrackVectorBase::DuplicateKeyframe	only the editor uses it	5
+drawing	UInterpTrackVectorBase::EvalSub	only the editor uses it	2
+drawing	UInterpTrackVectorBase::GetClosestSnapPosition	only the editor uses it	3
+drawing	UInterpTrackVectorBase::GetInRange	only the editor uses it	2
+drawing	UInterpTrackVectorBase::GetKeyColor	only the editor uses it	1
+drawing	UInterpTrackVectorBase::GetKeyIn	only the editor uses it	2
+drawing	UInterpTrackVectorBase::GetKeyInterpMode	only the editor uses it	2
+drawing	UInterpTrackVectorBase::GetKeyOut	only the editor uses it	2
 drawing	UInterpTrackVectorBase::GetKeyframeIndex		2
 drawing	UInterpTrackVectorBase::GetKeyframeTime		2
-drawing	UInterpTrackVectorBase::GetOutRange		1
-drawing	UInterpTrackVectorBase::GetSubCurveButtonColor		1
-drawing	UInterpTrackVectorBase::GetTangents		2
+drawing	UInterpTrackVectorBase::GetOutRange	only the editor uses it	1
+drawing	UInterpTrackVectorBase::GetSubCurveButtonColor	only the editor uses it	1
+drawing	UInterpTrackVectorBase::GetTangents	only the editor uses it	2
 drawing	UInterpTrackVectorBase::GetTimeRange		2
-drawing	UInterpTrackVectorBase::GetTrackEndTime		2
-drawing	UInterpTrackVectorBase::RemoveKeyframe		2
-drawing	UInterpTrackVectorBase::SetKeyIn		6
-drawing	UInterpTrackVectorBase::SetKeyInterpMode		3
-drawing	UInterpTrackVectorBase::SetKeyOut		3
-drawing	UInterpTrackVectorBase::SetKeyframeTime		6
-drawing	UInterpTrackVectorBase::SetTangents		2
-drawing	UInterpTrackVectorMaterialParam::AddKeyframe		5
+drawing	UInterpTrackVectorBase::GetTrackEndTime	only the editor uses it	2
+drawing	UInterpTrackVectorBase::RemoveKeyframe	only the editor uses it	2
+drawing	UInterpTrackVectorBase::SetKeyIn	only the editor uses it	6
+drawing	UInterpTrackVectorBase::SetKeyInterpMode	only the editor uses it	3
+drawing	UInterpTrackVectorBase::SetKeyOut	only the editor uses it	3
+drawing	UInterpTrackVectorBase::SetKeyframeTime	only the editor uses it	6
+drawing	UInterpTrackVectorBase::SetTangents	only the editor uses it	2
+drawing	UInterpTrackVectorMaterialParam::AddKeyframe	only the editor uses it	5
 drawing	UInterpTrackVectorMaterialParam::UpdateTrack		5
-drawing	UInterpTrackVectorProp::GetEdHelperClassName		1
-drawing	UInterpTrackVectorProp::GetSlateHelperClassName		1
-drawing	UInterpTrackVectorProp::UpdateKeyframe		3
+drawing	UInterpTrackVectorProp::GetEdHelperClassName	only the editor uses it	1
+drawing	UInterpTrackVectorProp::GetSlateHelperClassName	only the editor uses it	1
+drawing	UInterpTrackVectorProp::UpdateKeyframe	only the editor uses it	3
 drawing	UInterpTrackVectorProp::UpdateTrack		1
-drawing	UInterpTrackVisibility::DuplicateKeyframe		4
-drawing	UInterpTrackVisibility::GetEdHelperClassName		1
-drawing	UInterpTrackVisibility::GetSlateHelperClassName		1
-drawing	UInterpTrackVisibility::SetKeyframeTime		4
+drawing	UInterpTrackVisibility::DuplicateKeyframe	only the editor uses it	4
+drawing	UInterpTrackVisibility::GetEdHelperClassName	only the editor uses it	1
+drawing	UInterpTrackVisibility::GetSlateHelperClassName	only the editor uses it	1
+drawing	UInterpTrackVisibility::SetKeyframeTime	only the editor uses it	4
 drawing	UInterpTrackVisibility::UpdateTrack		2
 drawing	ULandscapeComponent::CreateSceneProxy		3
 drawing	ULandscapeGizmoRenderComponent::CreateSceneProxy		3
@@ -8255,7 +8255,7 @@ drawing	UMaterial::AllMaterialsCacheResourceShadersForRendering		5
 drawing	UMaterial::AllocateResource		2
 drawing	UMaterial::AppendReferencedTextures		9
 drawing	UMaterial::BackupMaterialShadersToMemory		12
-drawing	UMaterial::BeginCacheForCookedPlatformData		8
+drawing	UMaterial::BeginCacheForCookedPlatformData	only the editor turns a material into a shader	8
 drawing	UMaterial::BeginDestroy		2
 drawing	UMaterial::BuildEditorParameterList	only the editor uses it	3
 drawing	UMaterial::CacheResourceShadersForCooking		12
@@ -8263,9 +8263,9 @@ drawing	UMaterial::CacheResourceShadersForRendering		11
 drawing	UMaterial::CacheShadersForResources		13
 drawing	UMaterial::CheckMaterialUsage		1
 drawing	UMaterial::CheckMaterialUsage_Concurrent		12
-drawing	UMaterial::ClearAllCachedCookedPlatformData		7
-drawing	UMaterial::ClearCachedCookedPlatformData		4
-drawing	UMaterial::CompilePropertyEx		6
+drawing	UMaterial::ClearAllCachedCookedPlatformData	only the editor turns a material into a shader	7
+drawing	UMaterial::ClearCachedCookedPlatformData	only the editor turns a material into a shader	4
+drawing	UMaterial::CompilePropertyEx	only the editor turns a material into a shader	6
 drawing	UMaterial::CopyExpressionParameters		6
 drawing	UMaterial::FindExpressionByGUID<UMaterialExpressionFontSampleParameter>		3
 drawing	UMaterial::FindExpressionByGUID<UMaterialExpressionLandscapeLayerWeight>		3
@@ -8278,7 +8278,7 @@ drawing	UMaterial::FinishDestroy		2
 drawing	UMaterial::FixupTerrainLayerWeightNodes		4
 drawing	UMaterial::FlagLowEndMaterialsSeparateFile		3
 drawing	UMaterial::FlushResourceShaderMaps		2
-drawing	UMaterial::ForceRecompileForRendering		1
+drawing	UMaterial::ForceRecompileForRendering	only the editor turns a material into a shader	1
 drawing	UMaterial::GetAllParameterNames<UMaterialExpressionFontSampleParameter>		6
 drawing	UMaterial::GetAllParameterNames<UMaterialExpressionLandscapeLayerBlend>		6
 drawing	UMaterial::GetAllParameterNames<UMaterialExpressionLandscapeLayerSample>		6
@@ -8346,361 +8346,361 @@ drawing	UMaterial::UpdateResourceAllocations		6
 drawing	UMaterialBillboardComponent::AddElement		2
 drawing	UMaterialBillboardComponent::CalcBounds		0
 drawing	UMaterialBillboardComponent::CreateSceneProxy		2
-drawing	UMaterialExpression::CompilePreview		0
-drawing	UMaterialExpression::CompilerError		4
+drawing	UMaterialExpression::CompilePreview	only the editor turns a material into a shader	0
+drawing	UMaterialExpression::CompilerError	only the editor turns a material into a shader	4
 drawing	UMaterialExpression::ContainsInputLoop		2
 drawing	UMaterialExpression::ContainsInputLoopInternal		8
-drawing	UMaterialExpression::GetCaption		5
+drawing	UMaterialExpression::GetCaption	only the editor uses it	5
 drawing	UMaterialExpression::GetHeight		0
 drawing	UMaterialExpression::GetInput		11
-drawing	UMaterialExpression::GetInputName		11
+drawing	UMaterialExpression::GetInputName	only the editor uses it	11
 drawing	UMaterialExpression::GetInputs		12
 drawing	UMaterialExpression::GetMaterialExpressionId		0
 drawing	UMaterialExpression::GetParameterExpressionId		1
-drawing	UMaterialExpression::MatchesSearchQuery		10
+drawing	UMaterialExpression::MatchesSearchQuery	only the editor uses it	10
 drawing	UMaterialExpression::Modify		1
-drawing	UMaterialExpressionAbs::Compile		2
-drawing	UMaterialExpressionAbs::GetCaption		5
-drawing	UMaterialExpressionActorPositionWS::Compile		0
-drawing	UMaterialExpressionActorPositionWS::GetCaption		5
-drawing	UMaterialExpressionAdd::Compile		1
-drawing	UMaterialExpressionAdd::GetCaption		8
-drawing	UMaterialExpressionAntialiasedTextureMask::Compile		6
-drawing	UMaterialExpressionAntialiasedTextureMask::GetCaption		10
+drawing	UMaterialExpressionAbs::Compile	only the editor turns a material into a shader	2
+drawing	UMaterialExpressionAbs::GetCaption	only the editor uses it	5
+drawing	UMaterialExpressionActorPositionWS::Compile	only the editor turns a material into a shader	0
+drawing	UMaterialExpressionActorPositionWS::GetCaption	only the editor uses it	5
+drawing	UMaterialExpressionAdd::Compile	only the editor turns a material into a shader	1
+drawing	UMaterialExpressionAdd::GetCaption	only the editor uses it	8
+drawing	UMaterialExpressionAntialiasedTextureMask::Compile	only the editor turns a material into a shader	6
+drawing	UMaterialExpressionAntialiasedTextureMask::GetCaption	only the editor uses it	10
 drawing	UMaterialExpressionAntialiasedTextureMask::GetRequirements		0
 drawing	UMaterialExpressionAntialiasedTextureMask::SetDefaultTexture		2
 drawing	UMaterialExpressionAntialiasedTextureMask::TextureIsValid		2
-drawing	UMaterialExpressionAppendVector::Compile		2
-drawing	UMaterialExpressionAppendVector::GetCaption		5
-drawing	UMaterialExpressionBlackBody::Compile		1
-drawing	UMaterialExpressionBlackBody::GetCaption		5
-drawing	UMaterialExpressionBreakMaterialAttributes::Compile		2
-drawing	UMaterialExpressionBreakMaterialAttributes::GetCaption		5
+drawing	UMaterialExpressionAppendVector::Compile	only the editor turns a material into a shader	2
+drawing	UMaterialExpressionAppendVector::GetCaption	only the editor uses it	5
+drawing	UMaterialExpressionBlackBody::Compile	only the editor turns a material into a shader	1
+drawing	UMaterialExpressionBlackBody::GetCaption	only the editor uses it	5
+drawing	UMaterialExpressionBreakMaterialAttributes::Compile	only the editor turns a material into a shader	2
+drawing	UMaterialExpressionBreakMaterialAttributes::GetCaption	only the editor uses it	5
 drawing	UMaterialExpressionBreakMaterialAttributes::GetInput		0
-drawing	UMaterialExpressionBreakMaterialAttributes::GetInputName		4
+drawing	UMaterialExpressionBreakMaterialAttributes::GetInputName	only the editor uses it	4
 drawing	UMaterialExpressionBreakMaterialAttributes::GetInputs		2
-drawing	UMaterialExpressionBumpOffset::Compile		2
-drawing	UMaterialExpressionBumpOffset::GetCaption		5
-drawing	UMaterialExpressionCameraPositionWS::Compile		0
-drawing	UMaterialExpressionCameraPositionWS::GetCaption		5
-drawing	UMaterialExpressionCameraVectorWS::Compile		0
-drawing	UMaterialExpressionCameraVectorWS::GetCaption		5
-drawing	UMaterialExpressionCeil::Compile		2
-drawing	UMaterialExpressionCeil::GetCaption		5
-drawing	UMaterialExpressionClamp::Compile		2
-drawing	UMaterialExpressionClamp::GetCaption		8
-drawing	UMaterialExpressionCollectionParameter::Compile		7
-drawing	UMaterialExpressionCollectionParameter::GetCaption		14
-drawing	UMaterialExpressionCollectionParameter::MatchesSearchQuery		10
-drawing	UMaterialExpressionComment::GetCaption		5
-drawing	UMaterialExpressionComment::MatchesSearchQuery		2
+drawing	UMaterialExpressionBumpOffset::Compile	only the editor turns a material into a shader	2
+drawing	UMaterialExpressionBumpOffset::GetCaption	only the editor uses it	5
+drawing	UMaterialExpressionCameraPositionWS::Compile	only the editor turns a material into a shader	0
+drawing	UMaterialExpressionCameraPositionWS::GetCaption	only the editor uses it	5
+drawing	UMaterialExpressionCameraVectorWS::Compile	only the editor turns a material into a shader	0
+drawing	UMaterialExpressionCameraVectorWS::GetCaption	only the editor uses it	5
+drawing	UMaterialExpressionCeil::Compile	only the editor turns a material into a shader	2
+drawing	UMaterialExpressionCeil::GetCaption	only the editor uses it	5
+drawing	UMaterialExpressionClamp::Compile	only the editor turns a material into a shader	2
+drawing	UMaterialExpressionClamp::GetCaption	only the editor uses it	8
+drawing	UMaterialExpressionCollectionParameter::Compile	only the editor turns a material into a shader	7
+drawing	UMaterialExpressionCollectionParameter::GetCaption	only the editor uses it	14
+drawing	UMaterialExpressionCollectionParameter::MatchesSearchQuery	only the editor uses it	10
+drawing	UMaterialExpressionComment::GetCaption	only the editor uses it	5
+drawing	UMaterialExpressionComment::MatchesSearchQuery	only the editor uses it	2
 drawing	UMaterialExpressionComment::Modify		1
-drawing	UMaterialExpressionComponentMask::Compile		2
-drawing	UMaterialExpressionComponentMask::GetCaption		7
-drawing	UMaterialExpressionConstant2Vector::Compile		0
-drawing	UMaterialExpressionConstant2Vector::GetCaption		5
-drawing	UMaterialExpressionConstant3Vector::Compile		0
-drawing	UMaterialExpressionConstant3Vector::GetCaption		5
-drawing	UMaterialExpressionConstant4Vector::Compile		0
-drawing	UMaterialExpressionConstant4Vector::GetCaption		5
-drawing	UMaterialExpressionConstant::Compile		0
-drawing	UMaterialExpressionConstant::GetCaption		5
-drawing	UMaterialExpressionConstantBiasScale::Compile		2
-drawing	UMaterialExpressionConstantBiasScale::GetCaption		5
-drawing	UMaterialExpressionCosine::Compile		2
-drawing	UMaterialExpressionCosine::GetCaption		5
-drawing	UMaterialExpressionCrossProduct::Compile		2
-drawing	UMaterialExpressionCrossProduct::GetCaption		5
-drawing	UMaterialExpressionCustom::Compile		8
-drawing	UMaterialExpressionCustom::GetCaption		3
+drawing	UMaterialExpressionComponentMask::Compile	only the editor turns a material into a shader	2
+drawing	UMaterialExpressionComponentMask::GetCaption	only the editor uses it	7
+drawing	UMaterialExpressionConstant2Vector::Compile	only the editor turns a material into a shader	0
+drawing	UMaterialExpressionConstant2Vector::GetCaption	only the editor uses it	5
+drawing	UMaterialExpressionConstant3Vector::Compile	only the editor turns a material into a shader	0
+drawing	UMaterialExpressionConstant3Vector::GetCaption	only the editor uses it	5
+drawing	UMaterialExpressionConstant4Vector::Compile	only the editor turns a material into a shader	0
+drawing	UMaterialExpressionConstant4Vector::GetCaption	only the editor uses it	5
+drawing	UMaterialExpressionConstant::Compile	only the editor turns a material into a shader	0
+drawing	UMaterialExpressionConstant::GetCaption	only the editor uses it	5
+drawing	UMaterialExpressionConstantBiasScale::Compile	only the editor turns a material into a shader	2
+drawing	UMaterialExpressionConstantBiasScale::GetCaption	only the editor uses it	5
+drawing	UMaterialExpressionCosine::Compile	only the editor turns a material into a shader	2
+drawing	UMaterialExpressionCosine::GetCaption	only the editor uses it	5
+drawing	UMaterialExpressionCrossProduct::Compile	only the editor turns a material into a shader	2
+drawing	UMaterialExpressionCrossProduct::GetCaption	only the editor uses it	5
+drawing	UMaterialExpressionCustom::Compile	only the editor turns a material into a shader	8
+drawing	UMaterialExpressionCustom::GetCaption	only the editor uses it	3
 drawing	UMaterialExpressionCustom::GetInput		2
-drawing	UMaterialExpressionCustom::GetInputName		3
+drawing	UMaterialExpressionCustom::GetInputName	only the editor uses it	3
 drawing	UMaterialExpressionCustom::GetInputs		5
-drawing	UMaterialExpressionCustomTexture::Compile		1
-drawing	UMaterialExpressionCustomTexture::CompilePreview		1
-drawing	UMaterialExpressionCustomTexture::GetCaption		5
-drawing	UMaterialExpressionCustomTexture::MatchesSearchQuery		9
-drawing	UMaterialExpressionDDX::Compile		1
-drawing	UMaterialExpressionDDX::GetCaption		5
-drawing	UMaterialExpressionDDY::Compile		1
-drawing	UMaterialExpressionDDY::GetCaption		5
-drawing	UMaterialExpressionDepthFade::Compile		2
-drawing	UMaterialExpressionDepthFade::GetCaption		5
-drawing	UMaterialExpressionDepthFade::GetInputName		2
-drawing	UMaterialExpressionDepthOfFieldFunction::Compile		1
-drawing	UMaterialExpressionDepthOfFieldFunction::GetCaption		5
-drawing	UMaterialExpressionDeriveNormalZ::Compile		2
-drawing	UMaterialExpressionDeriveNormalZ::GetCaption		5
-drawing	UMaterialExpressionDesaturation::Compile		2
-drawing	UMaterialExpressionDesaturation::GetCaption		5
-drawing	UMaterialExpressionDistance::Compile		3
-drawing	UMaterialExpressionDistance::GetCaption		5
-drawing	UMaterialExpressionDistanceCullFade::Compile		0
-drawing	UMaterialExpressionDistanceCullFade::GetCaption		5
-drawing	UMaterialExpressionDistanceFieldGradient::Compile		1
-drawing	UMaterialExpressionDistanceFieldGradient::GetCaption		5
-drawing	UMaterialExpressionDistanceToNearestSurface::Compile		1
-drawing	UMaterialExpressionDistanceToNearestSurface::GetCaption		5
-drawing	UMaterialExpressionDivide::Compile		1
-drawing	UMaterialExpressionDivide::GetCaption		8
-drawing	UMaterialExpressionDotProduct::Compile		2
-drawing	UMaterialExpressionDotProduct::GetCaption		5
-drawing	UMaterialExpressionDynamicParameter::Compile		0
+drawing	UMaterialExpressionCustomTexture::Compile	only the editor turns a material into a shader	1
+drawing	UMaterialExpressionCustomTexture::CompilePreview	only the editor turns a material into a shader	1
+drawing	UMaterialExpressionCustomTexture::GetCaption	only the editor uses it	5
+drawing	UMaterialExpressionCustomTexture::MatchesSearchQuery	only the editor uses it	9
+drawing	UMaterialExpressionDDX::Compile	only the editor turns a material into a shader	1
+drawing	UMaterialExpressionDDX::GetCaption	only the editor uses it	5
+drawing	UMaterialExpressionDDY::Compile	only the editor turns a material into a shader	1
+drawing	UMaterialExpressionDDY::GetCaption	only the editor uses it	5
+drawing	UMaterialExpressionDepthFade::Compile	only the editor turns a material into a shader	2
+drawing	UMaterialExpressionDepthFade::GetCaption	only the editor uses it	5
+drawing	UMaterialExpressionDepthFade::GetInputName	only the editor uses it	2
+drawing	UMaterialExpressionDepthOfFieldFunction::Compile	only the editor turns a material into a shader	1
+drawing	UMaterialExpressionDepthOfFieldFunction::GetCaption	only the editor uses it	5
+drawing	UMaterialExpressionDeriveNormalZ::Compile	only the editor turns a material into a shader	2
+drawing	UMaterialExpressionDeriveNormalZ::GetCaption	only the editor uses it	5
+drawing	UMaterialExpressionDesaturation::Compile	only the editor turns a material into a shader	2
+drawing	UMaterialExpressionDesaturation::GetCaption	only the editor uses it	5
+drawing	UMaterialExpressionDistance::Compile	only the editor turns a material into a shader	3
+drawing	UMaterialExpressionDistance::GetCaption	only the editor uses it	5
+drawing	UMaterialExpressionDistanceCullFade::Compile	only the editor turns a material into a shader	0
+drawing	UMaterialExpressionDistanceCullFade::GetCaption	only the editor uses it	5
+drawing	UMaterialExpressionDistanceFieldGradient::Compile	only the editor turns a material into a shader	1
+drawing	UMaterialExpressionDistanceFieldGradient::GetCaption	only the editor uses it	5
+drawing	UMaterialExpressionDistanceToNearestSurface::Compile	only the editor turns a material into a shader	1
+drawing	UMaterialExpressionDistanceToNearestSurface::GetCaption	only the editor uses it	5
+drawing	UMaterialExpressionDivide::Compile	only the editor turns a material into a shader	1
+drawing	UMaterialExpressionDivide::GetCaption	only the editor uses it	8
+drawing	UMaterialExpressionDotProduct::Compile	only the editor turns a material into a shader	2
+drawing	UMaterialExpressionDotProduct::GetCaption	only the editor uses it	5
+drawing	UMaterialExpressionDynamicParameter::Compile	only the editor turns a material into a shader	0
 drawing	UMaterialExpressionDynamicParameter::CopyDynamicParameterNames		3
-drawing	UMaterialExpressionDynamicParameter::GetCaption		5
+drawing	UMaterialExpressionDynamicParameter::GetCaption	only the editor uses it	5
 drawing	UMaterialExpressionDynamicParameter::GetOutputs		4
-drawing	UMaterialExpressionDynamicParameter::MatchesSearchQuery		4
-drawing	UMaterialExpressionEyeAdaptation::Compile		0
-drawing	UMaterialExpressionEyeAdaptation::GetCaption		5
-drawing	UMaterialExpressionFeatureLevelSwitch::Compile		3
-drawing	UMaterialExpressionFeatureLevelSwitch::GetCaption		5
+drawing	UMaterialExpressionDynamicParameter::MatchesSearchQuery	only the editor uses it	4
+drawing	UMaterialExpressionEyeAdaptation::Compile	only the editor turns a material into a shader	0
+drawing	UMaterialExpressionEyeAdaptation::GetCaption	only the editor uses it	5
+drawing	UMaterialExpressionFeatureLevelSwitch::Compile	only the editor turns a material into a shader	3
+drawing	UMaterialExpressionFeatureLevelSwitch::GetCaption	only the editor uses it	5
 drawing	UMaterialExpressionFeatureLevelSwitch::GetInput		0
-drawing	UMaterialExpressionFeatureLevelSwitch::GetInputName		6
+drawing	UMaterialExpressionFeatureLevelSwitch::GetInputName	only the editor uses it	6
 drawing	UMaterialExpressionFeatureLevelSwitch::GetInputs		4
-drawing	UMaterialExpressionFeatureLevelSwitch::IsResultMaterialAttributes		4
-drawing	UMaterialExpressionFloor::Compile		2
-drawing	UMaterialExpressionFloor::GetCaption		5
-drawing	UMaterialExpressionFmod::Compile		2
-drawing	UMaterialExpressionFmod::GetCaption		5
-drawing	UMaterialExpressionFontSample::Compile		4
-drawing	UMaterialExpressionFontSample::GetCaption		5
+drawing	UMaterialExpressionFeatureLevelSwitch::IsResultMaterialAttributes	only the editor uses it	4
+drawing	UMaterialExpressionFloor::Compile	only the editor turns a material into a shader	2
+drawing	UMaterialExpressionFloor::GetCaption	only the editor uses it	5
+drawing	UMaterialExpressionFmod::Compile	only the editor turns a material into a shader	2
+drawing	UMaterialExpressionFmod::GetCaption	only the editor uses it	5
+drawing	UMaterialExpressionFontSample::Compile	only the editor turns a material into a shader	4
+drawing	UMaterialExpressionFontSample::GetCaption	only the editor uses it	5
 drawing	UMaterialExpressionFontSample::GetReferencedTexture		2
-drawing	UMaterialExpressionFontSampleParameter::Compile		6
+drawing	UMaterialExpressionFontSampleParameter::Compile	only the editor turns a material into a shader	6
 drawing	UMaterialExpressionFontSampleParameter::GetAllParameterNames		5
-drawing	UMaterialExpressionFontSampleParameter::GetCaption		10
+drawing	UMaterialExpressionFontSampleParameter::GetCaption	only the editor uses it	10
 drawing	UMaterialExpressionFontSampleParameter::GetParameterExpressionId		0
-drawing	UMaterialExpressionFontSampleParameter::MatchesSearchQuery		7
-drawing	UMaterialExpressionFrac::Compile		2
-drawing	UMaterialExpressionFrac::GetCaption		5
-drawing	UMaterialExpressionFresnel::Compile		1
-drawing	UMaterialExpressionFresnel::GetCaption		5
-drawing	UMaterialExpressionFunctionInput::Compile		7
-drawing	UMaterialExpressionFunctionInput::CompilePreview		1
-drawing	UMaterialExpressionFunctionInput::CompilePreviewValue		2
+drawing	UMaterialExpressionFontSampleParameter::MatchesSearchQuery	only the editor uses it	7
+drawing	UMaterialExpressionFrac::Compile	only the editor turns a material into a shader	2
+drawing	UMaterialExpressionFrac::GetCaption	only the editor uses it	5
+drawing	UMaterialExpressionFresnel::Compile	only the editor turns a material into a shader	1
+drawing	UMaterialExpressionFresnel::GetCaption	only the editor uses it	5
+drawing	UMaterialExpressionFunctionInput::Compile	only the editor turns a material into a shader	7
+drawing	UMaterialExpressionFunctionInput::CompilePreview	only the editor turns a material into a shader	1
+drawing	UMaterialExpressionFunctionInput::CompilePreviewValue	only the editor turns a material into a shader	2
 drawing	UMaterialExpressionFunctionInput::ConditionallyGenerateId		1
-drawing	UMaterialExpressionFunctionInput::GetCaption		7
-drawing	UMaterialExpressionFunctionInput::IsResultMaterialAttributes		1
+drawing	UMaterialExpressionFunctionInput::GetCaption	only the editor uses it	7
+drawing	UMaterialExpressionFunctionInput::IsResultMaterialAttributes	only the editor uses it	1
 drawing	UMaterialExpressionFunctionInput::PostDuplicate		1
-drawing	UMaterialExpressionFunctionOutput::Compile		2
+drawing	UMaterialExpressionFunctionOutput::Compile	only the editor turns a material into a shader	2
 drawing	UMaterialExpressionFunctionOutput::ConditionallyGenerateId		1
-drawing	UMaterialExpressionFunctionOutput::GetCaption		7
-drawing	UMaterialExpressionFunctionOutput::IsResultMaterialAttributes		1
+drawing	UMaterialExpressionFunctionOutput::GetCaption	only the editor uses it	7
+drawing	UMaterialExpressionFunctionOutput::IsResultMaterialAttributes	only the editor uses it	1
 drawing	UMaterialExpressionFunctionOutput::PostDuplicate		1
-drawing	UMaterialExpressionGIReplace::Compile		2
-drawing	UMaterialExpressionGIReplace::GetCaption		5
-drawing	UMaterialExpressionIf::Compile		2
-drawing	UMaterialExpressionIf::GetCaption		5
-drawing	UMaterialExpressionLandscapeLayerBlend::Compile		9
+drawing	UMaterialExpressionGIReplace::Compile	only the editor turns a material into a shader	2
+drawing	UMaterialExpressionGIReplace::GetCaption	only the editor uses it	5
+drawing	UMaterialExpressionIf::Compile	only the editor turns a material into a shader	2
+drawing	UMaterialExpressionIf::GetCaption	only the editor uses it	5
+drawing	UMaterialExpressionLandscapeLayerBlend::Compile	only the editor turns a material into a shader	9
 drawing	UMaterialExpressionLandscapeLayerBlend::GetAllParameterNames		6
-drawing	UMaterialExpressionLandscapeLayerBlend::GetCaption		5
+drawing	UMaterialExpressionLandscapeLayerBlend::GetCaption	only the editor uses it	5
 drawing	UMaterialExpressionLandscapeLayerBlend::GetInput		2
-drawing	UMaterialExpressionLandscapeLayerBlend::GetInputName		8
+drawing	UMaterialExpressionLandscapeLayerBlend::GetInputName	only the editor uses it	8
 drawing	UMaterialExpressionLandscapeLayerBlend::GetInputs		5
 drawing	UMaterialExpressionLandscapeLayerBlend::GetReferencedTexture		0
-drawing	UMaterialExpressionLandscapeLayerBlend::IsResultMaterialAttributes		3
-drawing	UMaterialExpressionLandscapeLayerCoords::Compile		1
-drawing	UMaterialExpressionLandscapeLayerCoords::GetCaption		5
-drawing	UMaterialExpressionLandscapeLayerSample::Compile		0
+drawing	UMaterialExpressionLandscapeLayerBlend::IsResultMaterialAttributes	only the editor uses it	3
+drawing	UMaterialExpressionLandscapeLayerCoords::Compile	only the editor turns a material into a shader	1
+drawing	UMaterialExpressionLandscapeLayerCoords::GetCaption	only the editor uses it	5
+drawing	UMaterialExpressionLandscapeLayerSample::Compile	only the editor turns a material into a shader	0
 drawing	UMaterialExpressionLandscapeLayerSample::GetAllParameterNames		6
-drawing	UMaterialExpressionLandscapeLayerSample::GetCaption		9
-drawing	UMaterialExpressionLandscapeLayerSwitch::Compile		1
+drawing	UMaterialExpressionLandscapeLayerSample::GetCaption	only the editor uses it	9
+drawing	UMaterialExpressionLandscapeLayerSwitch::Compile	only the editor turns a material into a shader	1
 drawing	UMaterialExpressionLandscapeLayerSwitch::GetAllParameterNames		5
-drawing	UMaterialExpressionLandscapeLayerSwitch::GetCaption		10
+drawing	UMaterialExpressionLandscapeLayerSwitch::GetCaption	only the editor uses it	10
 drawing	UMaterialExpressionLandscapeLayerSwitch::GetParameterExpressionId		0
-drawing	UMaterialExpressionLandscapeLayerSwitch::IsResultMaterialAttributes		1
-drawing	UMaterialExpressionLandscapeLayerWeight::Compile		1
+drawing	UMaterialExpressionLandscapeLayerSwitch::IsResultMaterialAttributes	only the editor uses it	1
+drawing	UMaterialExpressionLandscapeLayerWeight::Compile	only the editor turns a material into a shader	1
 drawing	UMaterialExpressionLandscapeLayerWeight::GetAllParameterNames		5
-drawing	UMaterialExpressionLandscapeLayerWeight::GetCaption		9
-drawing	UMaterialExpressionLandscapeLayerWeight::IsResultMaterialAttributes		1
-drawing	UMaterialExpressionLandscapeVisibilityMask::Compile		0
+drawing	UMaterialExpressionLandscapeLayerWeight::GetCaption	only the editor uses it	9
+drawing	UMaterialExpressionLandscapeLayerWeight::IsResultMaterialAttributes	only the editor uses it	1
+drawing	UMaterialExpressionLandscapeVisibilityMask::Compile	only the editor turns a material into a shader	0
 drawing	UMaterialExpressionLandscapeVisibilityMask::GetAllParameterNames		5
-drawing	UMaterialExpressionLandscapeVisibilityMask::GetCaption		5
-drawing	UMaterialExpressionLightVector::Compile		0
-drawing	UMaterialExpressionLightVector::GetCaption		5
-drawing	UMaterialExpressionLightmapUVs::Compile		0
-drawing	UMaterialExpressionLightmapUVs::GetCaption		5
-drawing	UMaterialExpressionLightmassReplace::Compile		2
-drawing	UMaterialExpressionLightmassReplace::GetCaption		5
-drawing	UMaterialExpressionLinearInterpolate::Compile		1
-drawing	UMaterialExpressionLinearInterpolate::GetCaption		8
-drawing	UMaterialExpressionMakeMaterialAttributes::Compile		5
-drawing	UMaterialExpressionMakeMaterialAttributes::GetCaption		5
-drawing	UMaterialExpressionMaterialFunctionCall::Compile		10
-drawing	UMaterialExpressionMaterialFunctionCall::GetCaption		11
+drawing	UMaterialExpressionLandscapeVisibilityMask::GetCaption	only the editor uses it	5
+drawing	UMaterialExpressionLightVector::Compile	only the editor turns a material into a shader	0
+drawing	UMaterialExpressionLightVector::GetCaption	only the editor uses it	5
+drawing	UMaterialExpressionLightmapUVs::Compile	only the editor turns a material into a shader	0
+drawing	UMaterialExpressionLightmapUVs::GetCaption	only the editor uses it	5
+drawing	UMaterialExpressionLightmassReplace::Compile	only the editor turns a material into a shader	2
+drawing	UMaterialExpressionLightmassReplace::GetCaption	only the editor uses it	5
+drawing	UMaterialExpressionLinearInterpolate::Compile	only the editor turns a material into a shader	1
+drawing	UMaterialExpressionLinearInterpolate::GetCaption	only the editor uses it	8
+drawing	UMaterialExpressionMakeMaterialAttributes::Compile	only the editor turns a material into a shader	5
+drawing	UMaterialExpressionMakeMaterialAttributes::GetCaption	only the editor uses it	5
+drawing	UMaterialExpressionMaterialFunctionCall::Compile	only the editor turns a material into a shader	10
+drawing	UMaterialExpressionMaterialFunctionCall::GetCaption	only the editor uses it	11
 drawing	UMaterialExpressionMaterialFunctionCall::GetInput		2
-drawing	UMaterialExpressionMaterialFunctionCall::GetInputName		5
+drawing	UMaterialExpressionMaterialFunctionCall::GetInputName	only the editor uses it	5
 drawing	UMaterialExpressionMaterialFunctionCall::GetInputs		5
-drawing	UMaterialExpressionMaterialFunctionCall::IsInputConnectionRequired		2
-drawing	UMaterialExpressionMaterialFunctionCall::IsResultMaterialAttributes		2
-drawing	UMaterialExpressionMax::Compile		1
-drawing	UMaterialExpressionMax::GetCaption		8
-drawing	UMaterialExpressionMin::Compile		1
-drawing	UMaterialExpressionMin::GetCaption		8
-drawing	UMaterialExpressionMultiply::Compile		1
-drawing	UMaterialExpressionMultiply::GetCaption		8
-drawing	UMaterialExpressionNoise::Compile		1
-drawing	UMaterialExpressionNoise::GetCaption		5
-drawing	UMaterialExpressionNormalize::Compile		2
-drawing	UMaterialExpressionNormalize::GetCaption		5
-drawing	UMaterialExpressionObjectBounds::Compile		0
-drawing	UMaterialExpressionObjectBounds::GetCaption		5
-drawing	UMaterialExpressionObjectOrientation::Compile		0
-drawing	UMaterialExpressionObjectOrientation::GetCaption		5
-drawing	UMaterialExpressionObjectPositionWS::Compile		0
-drawing	UMaterialExpressionObjectPositionWS::GetCaption		5
-drawing	UMaterialExpressionObjectRadius::Compile		0
-drawing	UMaterialExpressionObjectRadius::GetCaption		5
-drawing	UMaterialExpressionOneMinus::Compile		2
-drawing	UMaterialExpressionOneMinus::GetCaption		5
-drawing	UMaterialExpressionPanner::Compile		1
-drawing	UMaterialExpressionPanner::GetCaption		5
-drawing	UMaterialExpressionPanner::NeedsRealtimePreview		0
+drawing	UMaterialExpressionMaterialFunctionCall::IsInputConnectionRequired	only the editor uses it	2
+drawing	UMaterialExpressionMaterialFunctionCall::IsResultMaterialAttributes	only the editor uses it	2
+drawing	UMaterialExpressionMax::Compile	only the editor turns a material into a shader	1
+drawing	UMaterialExpressionMax::GetCaption	only the editor uses it	8
+drawing	UMaterialExpressionMin::Compile	only the editor turns a material into a shader	1
+drawing	UMaterialExpressionMin::GetCaption	only the editor uses it	8
+drawing	UMaterialExpressionMultiply::Compile	only the editor turns a material into a shader	1
+drawing	UMaterialExpressionMultiply::GetCaption	only the editor uses it	8
+drawing	UMaterialExpressionNoise::Compile	only the editor turns a material into a shader	1
+drawing	UMaterialExpressionNoise::GetCaption	only the editor uses it	5
+drawing	UMaterialExpressionNormalize::Compile	only the editor turns a material into a shader	2
+drawing	UMaterialExpressionNormalize::GetCaption	only the editor uses it	5
+drawing	UMaterialExpressionObjectBounds::Compile	only the editor turns a material into a shader	0
+drawing	UMaterialExpressionObjectBounds::GetCaption	only the editor uses it	5
+drawing	UMaterialExpressionObjectOrientation::Compile	only the editor turns a material into a shader	0
+drawing	UMaterialExpressionObjectOrientation::GetCaption	only the editor uses it	5
+drawing	UMaterialExpressionObjectPositionWS::Compile	only the editor turns a material into a shader	0
+drawing	UMaterialExpressionObjectPositionWS::GetCaption	only the editor uses it	5
+drawing	UMaterialExpressionObjectRadius::Compile	only the editor turns a material into a shader	0
+drawing	UMaterialExpressionObjectRadius::GetCaption	only the editor uses it	5
+drawing	UMaterialExpressionOneMinus::Compile	only the editor turns a material into a shader	2
+drawing	UMaterialExpressionOneMinus::GetCaption	only the editor uses it	5
+drawing	UMaterialExpressionPanner::Compile	only the editor turns a material into a shader	1
+drawing	UMaterialExpressionPanner::GetCaption	only the editor uses it	5
+drawing	UMaterialExpressionPanner::NeedsRealtimePreview	only the editor uses it	0
 drawing	UMaterialExpressionParameter::GetAllParameterNames		5
-drawing	UMaterialExpressionParameter::MatchesSearchQuery		7
-drawing	UMaterialExpressionParticleColor::Compile		0
-drawing	UMaterialExpressionParticleColor::GetCaption		5
-drawing	UMaterialExpressionParticleDirection::Compile		0
-drawing	UMaterialExpressionParticleDirection::GetCaption		5
-drawing	UMaterialExpressionParticleMacroUV::Compile		0
-drawing	UMaterialExpressionParticleMacroUV::GetCaption		5
-drawing	UMaterialExpressionParticleMotionBlurFade::Compile		0
-drawing	UMaterialExpressionParticleMotionBlurFade::GetCaption		5
-drawing	UMaterialExpressionParticlePositionWS::Compile		0
-drawing	UMaterialExpressionParticlePositionWS::GetCaption		5
-drawing	UMaterialExpressionParticleRadius::Compile		0
-drawing	UMaterialExpressionParticleRadius::GetCaption		5
-drawing	UMaterialExpressionParticleRelativeTime::Compile		0
-drawing	UMaterialExpressionParticleRelativeTime::GetCaption		5
-drawing	UMaterialExpressionParticleSize::Compile		0
-drawing	UMaterialExpressionParticleSize::GetCaption		5
-drawing	UMaterialExpressionParticleSpeed::Compile		0
-drawing	UMaterialExpressionParticleSpeed::GetCaption		5
-drawing	UMaterialExpressionParticleSubUV::Compile		2
-drawing	UMaterialExpressionParticleSubUV::GetCaption		5
-drawing	UMaterialExpressionPerInstanceFadeAmount::Compile		0
-drawing	UMaterialExpressionPerInstanceFadeAmount::GetCaption		5
-drawing	UMaterialExpressionPerInstanceRandom::Compile		0
-drawing	UMaterialExpressionPerInstanceRandom::GetCaption		5
-drawing	UMaterialExpressionPixelDepth::Compile		0
-drawing	UMaterialExpressionPixelDepth::GetCaption		5
-drawing	UMaterialExpressionPixelNormalWS::Compile		0
-drawing	UMaterialExpressionPixelNormalWS::GetCaption		5
-drawing	UMaterialExpressionPlatformSwitch::Compile		3
-drawing	UMaterialExpressionPlatformSwitch::GetCaption		5
-drawing	UMaterialExpressionPlatformSwitch::GetInputName		3
+drawing	UMaterialExpressionParameter::MatchesSearchQuery	only the editor uses it	7
+drawing	UMaterialExpressionParticleColor::Compile	only the editor turns a material into a shader	0
+drawing	UMaterialExpressionParticleColor::GetCaption	only the editor uses it	5
+drawing	UMaterialExpressionParticleDirection::Compile	only the editor turns a material into a shader	0
+drawing	UMaterialExpressionParticleDirection::GetCaption	only the editor uses it	5
+drawing	UMaterialExpressionParticleMacroUV::Compile	only the editor turns a material into a shader	0
+drawing	UMaterialExpressionParticleMacroUV::GetCaption	only the editor uses it	5
+drawing	UMaterialExpressionParticleMotionBlurFade::Compile	only the editor turns a material into a shader	0
+drawing	UMaterialExpressionParticleMotionBlurFade::GetCaption	only the editor uses it	5
+drawing	UMaterialExpressionParticlePositionWS::Compile	only the editor turns a material into a shader	0
+drawing	UMaterialExpressionParticlePositionWS::GetCaption	only the editor uses it	5
+drawing	UMaterialExpressionParticleRadius::Compile	only the editor turns a material into a shader	0
+drawing	UMaterialExpressionParticleRadius::GetCaption	only the editor uses it	5
+drawing	UMaterialExpressionParticleRelativeTime::Compile	only the editor turns a material into a shader	0
+drawing	UMaterialExpressionParticleRelativeTime::GetCaption	only the editor uses it	5
+drawing	UMaterialExpressionParticleSize::Compile	only the editor turns a material into a shader	0
+drawing	UMaterialExpressionParticleSize::GetCaption	only the editor uses it	5
+drawing	UMaterialExpressionParticleSpeed::Compile	only the editor turns a material into a shader	0
+drawing	UMaterialExpressionParticleSpeed::GetCaption	only the editor uses it	5
+drawing	UMaterialExpressionParticleSubUV::Compile	only the editor turns a material into a shader	2
+drawing	UMaterialExpressionParticleSubUV::GetCaption	only the editor uses it	5
+drawing	UMaterialExpressionPerInstanceFadeAmount::Compile	only the editor turns a material into a shader	0
+drawing	UMaterialExpressionPerInstanceFadeAmount::GetCaption	only the editor uses it	5
+drawing	UMaterialExpressionPerInstanceRandom::Compile	only the editor turns a material into a shader	0
+drawing	UMaterialExpressionPerInstanceRandom::GetCaption	only the editor uses it	5
+drawing	UMaterialExpressionPixelDepth::Compile	only the editor turns a material into a shader	0
+drawing	UMaterialExpressionPixelDepth::GetCaption	only the editor uses it	5
+drawing	UMaterialExpressionPixelNormalWS::Compile	only the editor turns a material into a shader	0
+drawing	UMaterialExpressionPixelNormalWS::GetCaption	only the editor uses it	5
+drawing	UMaterialExpressionPlatformSwitch::Compile	only the editor turns a material into a shader	3
+drawing	UMaterialExpressionPlatformSwitch::GetCaption	only the editor uses it	5
+drawing	UMaterialExpressionPlatformSwitch::GetInputName	only the editor uses it	3
 drawing	UMaterialExpressionPlatformSwitch::GetInputs		4
-drawing	UMaterialExpressionPlatformSwitch::IsResultMaterialAttributes		4
-drawing	UMaterialExpressionPower::Compile		2
-drawing	UMaterialExpressionPower::GetCaption		8
-drawing	UMaterialExpressionPreSkinnedNormal::Compile		0
-drawing	UMaterialExpressionPreSkinnedNormal::GetCaption		5
-drawing	UMaterialExpressionPreSkinnedPosition::Compile		1
-drawing	UMaterialExpressionPreSkinnedPosition::GetCaption		5
-drawing	UMaterialExpressionQualitySwitch::Compile		3
-drawing	UMaterialExpressionQualitySwitch::GetCaption		5
-drawing	UMaterialExpressionQualitySwitch::GetInputName		6
+drawing	UMaterialExpressionPlatformSwitch::IsResultMaterialAttributes	only the editor uses it	4
+drawing	UMaterialExpressionPower::Compile	only the editor turns a material into a shader	2
+drawing	UMaterialExpressionPower::GetCaption	only the editor uses it	8
+drawing	UMaterialExpressionPreSkinnedNormal::Compile	only the editor turns a material into a shader	0
+drawing	UMaterialExpressionPreSkinnedNormal::GetCaption	only the editor uses it	5
+drawing	UMaterialExpressionPreSkinnedPosition::Compile	only the editor turns a material into a shader	1
+drawing	UMaterialExpressionPreSkinnedPosition::GetCaption	only the editor uses it	5
+drawing	UMaterialExpressionQualitySwitch::Compile	only the editor turns a material into a shader	3
+drawing	UMaterialExpressionQualitySwitch::GetCaption	only the editor uses it	5
+drawing	UMaterialExpressionQualitySwitch::GetInputName	only the editor uses it	6
 drawing	UMaterialExpressionQualitySwitch::GetInputs		4
-drawing	UMaterialExpressionQualitySwitch::IsResultMaterialAttributes		4
-drawing	UMaterialExpressionReflectionVectorWS::Compile		1
-drawing	UMaterialExpressionReflectionVectorWS::GetCaption		5
-drawing	UMaterialExpressionRotateAboutAxis::Compile		2
-drawing	UMaterialExpressionRotateAboutAxis::GetCaption		5
-drawing	UMaterialExpressionRotator::Compile		1
-drawing	UMaterialExpressionRotator::GetCaption		5
-drawing	UMaterialExpressionRotator::NeedsRealtimePreview		0
-drawing	UMaterialExpressionScalarParameter::Compile		0
-drawing	UMaterialExpressionScalarParameter::GetCaption		10
-drawing	UMaterialExpressionSceneColor::Compile		1
-drawing	UMaterialExpressionSceneColor::GetCaption		5
-drawing	UMaterialExpressionSceneColor::GetInputName		4
-drawing	UMaterialExpressionSceneDepth::Compile		1
-drawing	UMaterialExpressionSceneDepth::GetCaption		5
-drawing	UMaterialExpressionSceneDepth::GetInputName		4
-drawing	UMaterialExpressionSceneTexelSize::Compile		0
-drawing	UMaterialExpressionSceneTexelSize::GetCaption		5
-drawing	UMaterialExpressionSceneTexture::Compile		2
-drawing	UMaterialExpressionSceneTexture::GetCaption		10
-drawing	UMaterialExpressionScreenPosition::Compile		0
-drawing	UMaterialExpressionScreenPosition::GetCaption		5
-drawing	UMaterialExpressionSine::Compile		2
-drawing	UMaterialExpressionSine::GetCaption		5
-drawing	UMaterialExpressionSpeedTree::Compile		0
-drawing	UMaterialExpressionSpeedTree::GetCaption		5
-drawing	UMaterialExpressionSphereMask::Compile		4
-drawing	UMaterialExpressionSphereMask::GetCaption		5
-drawing	UMaterialExpressionSphericalParticleOpacity::Compile		1
-drawing	UMaterialExpressionSphericalParticleOpacity::GetCaption		5
-drawing	UMaterialExpressionSquareRoot::Compile		2
-drawing	UMaterialExpressionSquareRoot::GetCaption		5
-drawing	UMaterialExpressionStaticBool::Compile		0
-drawing	UMaterialExpressionStaticBool::GetCaption		7
-drawing	UMaterialExpressionStaticBoolParameter::Compile		0
-drawing	UMaterialExpressionStaticBoolParameter::GetCaption		9
-drawing	UMaterialExpressionStaticComponentMaskParameter::Compile		2
-drawing	UMaterialExpressionStaticComponentMaskParameter::GetCaption		10
-drawing	UMaterialExpressionStaticSwitch::Compile		1
-drawing	UMaterialExpressionStaticSwitch::GetCaption		5
-drawing	UMaterialExpressionStaticSwitch::GetInputName		1
-drawing	UMaterialExpressionStaticSwitch::IsResultMaterialAttributes		2
-drawing	UMaterialExpressionStaticSwitchParameter::Compile		2
-drawing	UMaterialExpressionStaticSwitchParameter::GetCaption		9
-drawing	UMaterialExpressionStaticSwitchParameter::GetInputName		1
-drawing	UMaterialExpressionStaticSwitchParameter::IsResultMaterialAttributes		1
-drawing	UMaterialExpressionSubtract::Compile		1
-drawing	UMaterialExpressionSubtract::GetCaption		8
+drawing	UMaterialExpressionQualitySwitch::IsResultMaterialAttributes	only the editor uses it	4
+drawing	UMaterialExpressionReflectionVectorWS::Compile	only the editor turns a material into a shader	1
+drawing	UMaterialExpressionReflectionVectorWS::GetCaption	only the editor uses it	5
+drawing	UMaterialExpressionRotateAboutAxis::Compile	only the editor turns a material into a shader	2
+drawing	UMaterialExpressionRotateAboutAxis::GetCaption	only the editor uses it	5
+drawing	UMaterialExpressionRotator::Compile	only the editor turns a material into a shader	1
+drawing	UMaterialExpressionRotator::GetCaption	only the editor uses it	5
+drawing	UMaterialExpressionRotator::NeedsRealtimePreview	only the editor uses it	0
+drawing	UMaterialExpressionScalarParameter::Compile	only the editor turns a material into a shader	0
+drawing	UMaterialExpressionScalarParameter::GetCaption	only the editor uses it	10
+drawing	UMaterialExpressionSceneColor::Compile	only the editor turns a material into a shader	1
+drawing	UMaterialExpressionSceneColor::GetCaption	only the editor uses it	5
+drawing	UMaterialExpressionSceneColor::GetInputName	only the editor uses it	4
+drawing	UMaterialExpressionSceneDepth::Compile	only the editor turns a material into a shader	1
+drawing	UMaterialExpressionSceneDepth::GetCaption	only the editor uses it	5
+drawing	UMaterialExpressionSceneDepth::GetInputName	only the editor uses it	4
+drawing	UMaterialExpressionSceneTexelSize::Compile	only the editor turns a material into a shader	0
+drawing	UMaterialExpressionSceneTexelSize::GetCaption	only the editor uses it	5
+drawing	UMaterialExpressionSceneTexture::Compile	only the editor turns a material into a shader	2
+drawing	UMaterialExpressionSceneTexture::GetCaption	only the editor uses it	10
+drawing	UMaterialExpressionScreenPosition::Compile	only the editor turns a material into a shader	0
+drawing	UMaterialExpressionScreenPosition::GetCaption	only the editor uses it	5
+drawing	UMaterialExpressionSine::Compile	only the editor turns a material into a shader	2
+drawing	UMaterialExpressionSine::GetCaption	only the editor uses it	5
+drawing	UMaterialExpressionSpeedTree::Compile	only the editor turns a material into a shader	0
+drawing	UMaterialExpressionSpeedTree::GetCaption	only the editor uses it	5
+drawing	UMaterialExpressionSphereMask::Compile	only the editor turns a material into a shader	4
+drawing	UMaterialExpressionSphereMask::GetCaption	only the editor uses it	5
+drawing	UMaterialExpressionSphericalParticleOpacity::Compile	only the editor turns a material into a shader	1
+drawing	UMaterialExpressionSphericalParticleOpacity::GetCaption	only the editor uses it	5
+drawing	UMaterialExpressionSquareRoot::Compile	only the editor turns a material into a shader	2
+drawing	UMaterialExpressionSquareRoot::GetCaption	only the editor uses it	5
+drawing	UMaterialExpressionStaticBool::Compile	only the editor turns a material into a shader	0
+drawing	UMaterialExpressionStaticBool::GetCaption	only the editor uses it	7
+drawing	UMaterialExpressionStaticBoolParameter::Compile	only the editor turns a material into a shader	0
+drawing	UMaterialExpressionStaticBoolParameter::GetCaption	only the editor uses it	9
+drawing	UMaterialExpressionStaticComponentMaskParameter::Compile	only the editor turns a material into a shader	2
+drawing	UMaterialExpressionStaticComponentMaskParameter::GetCaption	only the editor uses it	10
+drawing	UMaterialExpressionStaticSwitch::Compile	only the editor turns a material into a shader	1
+drawing	UMaterialExpressionStaticSwitch::GetCaption	only the editor uses it	5
+drawing	UMaterialExpressionStaticSwitch::GetInputName	only the editor uses it	1
+drawing	UMaterialExpressionStaticSwitch::IsResultMaterialAttributes	only the editor uses it	2
+drawing	UMaterialExpressionStaticSwitchParameter::Compile	only the editor turns a material into a shader	2
+drawing	UMaterialExpressionStaticSwitchParameter::GetCaption	only the editor uses it	9
+drawing	UMaterialExpressionStaticSwitchParameter::GetInputName	only the editor uses it	1
+drawing	UMaterialExpressionStaticSwitchParameter::IsResultMaterialAttributes	only the editor uses it	1
+drawing	UMaterialExpressionSubtract::Compile	only the editor turns a material into a shader	1
+drawing	UMaterialExpressionSubtract::GetCaption	only the editor uses it	8
 drawing	UMaterialExpressionTextureBase::GetSamplerTypeForTexture		0
-drawing	UMaterialExpressionTextureCoordinate::Compile		0
-drawing	UMaterialExpressionTextureCoordinate::GetCaption		5
-drawing	UMaterialExpressionTextureObject::Compile		0
-drawing	UMaterialExpressionTextureObject::CompilePreview		1
-drawing	UMaterialExpressionTextureObject::GetCaption		5
-drawing	UMaterialExpressionTextureObjectParameter::Compile		0
-drawing	UMaterialExpressionTextureObjectParameter::CompilePreview		0
-drawing	UMaterialExpressionTextureObjectParameter::GetCaption		10
+drawing	UMaterialExpressionTextureCoordinate::Compile	only the editor turns a material into a shader	0
+drawing	UMaterialExpressionTextureCoordinate::GetCaption	only the editor uses it	5
+drawing	UMaterialExpressionTextureObject::Compile	only the editor turns a material into a shader	0
+drawing	UMaterialExpressionTextureObject::CompilePreview	only the editor turns a material into a shader	1
+drawing	UMaterialExpressionTextureObject::GetCaption	only the editor uses it	5
+drawing	UMaterialExpressionTextureObjectParameter::Compile	only the editor turns a material into a shader	0
+drawing	UMaterialExpressionTextureObjectParameter::CompilePreview	only the editor turns a material into a shader	0
+drawing	UMaterialExpressionTextureObjectParameter::GetCaption	only the editor uses it	10
 drawing	UMaterialExpressionTextureObjectParameter::GetRequirements		0
-drawing	UMaterialExpressionTextureSample::Compile		7
-drawing	UMaterialExpressionTextureSample::CompileMipValue0		1
-drawing	UMaterialExpressionTextureSample::GetCaption		5
+drawing	UMaterialExpressionTextureSample::Compile	only the editor turns a material into a shader	7
+drawing	UMaterialExpressionTextureSample::CompileMipValue0	only the editor turns a material into a shader	1
+drawing	UMaterialExpressionTextureSample::GetCaption	only the editor uses it	5
 drawing	UMaterialExpressionTextureSample::GetInput		1
-drawing	UMaterialExpressionTextureSample::GetInputName		2
+drawing	UMaterialExpressionTextureSample::GetInputName	only the editor uses it	2
 drawing	UMaterialExpressionTextureSample::GetInputs		4
-drawing	UMaterialExpressionTextureSampleParameter2D::GetCaption		10
+drawing	UMaterialExpressionTextureSampleParameter2D::GetCaption	only the editor uses it	10
 drawing	UMaterialExpressionTextureSampleParameter2D::GetRequirements		0
 drawing	UMaterialExpressionTextureSampleParameter2D::SetDefaultTexture		2
 drawing	UMaterialExpressionTextureSampleParameter2D::TextureIsValid		3
-drawing	UMaterialExpressionTextureSampleParameter::Compile		7
+drawing	UMaterialExpressionTextureSampleParameter::Compile	only the editor turns a material into a shader	7
 drawing	UMaterialExpressionTextureSampleParameter::GetAllParameterNames		5
-drawing	UMaterialExpressionTextureSampleParameter::GetCaption		10
+drawing	UMaterialExpressionTextureSampleParameter::GetCaption	only the editor uses it	10
 drawing	UMaterialExpressionTextureSampleParameter::GetRequirements		0
-drawing	UMaterialExpressionTextureSampleParameter::MatchesSearchQuery		7
-drawing	UMaterialExpressionTextureSampleParameterCube::Compile		1
-drawing	UMaterialExpressionTextureSampleParameterCube::GetCaption		10
+drawing	UMaterialExpressionTextureSampleParameter::MatchesSearchQuery	only the editor uses it	7
+drawing	UMaterialExpressionTextureSampleParameterCube::Compile	only the editor turns a material into a shader	1
+drawing	UMaterialExpressionTextureSampleParameterCube::GetCaption	only the editor uses it	10
 drawing	UMaterialExpressionTextureSampleParameterCube::GetRequirements		0
 drawing	UMaterialExpressionTextureSampleParameterCube::SetDefaultTexture		2
 drawing	UMaterialExpressionTextureSampleParameterCube::TextureIsValid		2
-drawing	UMaterialExpressionTextureSampleParameterSubUV::Compile		1
-drawing	UMaterialExpressionTextureSampleParameterSubUV::GetCaption		5
+drawing	UMaterialExpressionTextureSampleParameterSubUV::Compile	only the editor turns a material into a shader	1
+drawing	UMaterialExpressionTextureSampleParameterSubUV::GetCaption	only the editor uses it	5
 drawing	UMaterialExpressionTextureSampleParameterSubUV::TextureIsValid		1
-drawing	UMaterialExpressionTime::Compile		0
-drawing	UMaterialExpressionTime::GetCaption		5
-drawing	UMaterialExpressionTransform::Compile		2
-drawing	UMaterialExpressionTransform::GetCaption		8
-drawing	UMaterialExpressionTransformPosition::Compile		2
-drawing	UMaterialExpressionTransformPosition::GetCaption		8
-drawing	UMaterialExpressionTwoSidedSign::Compile		0
-drawing	UMaterialExpressionTwoSidedSign::GetCaption		5
-drawing	UMaterialExpressionVectorParameter::Compile		0
-drawing	UMaterialExpressionVectorParameter::GetCaption		10
-drawing	UMaterialExpressionVertexColor::Compile		0
-drawing	UMaterialExpressionVertexColor::GetCaption		5
-drawing	UMaterialExpressionVertexNormalWS::Compile		0
-drawing	UMaterialExpressionVertexNormalWS::GetCaption		5
-drawing	UMaterialExpressionViewSize::Compile		0
-drawing	UMaterialExpressionViewSize::GetCaption		5
-drawing	UMaterialExpressionWorldPosition::Compile		0
-drawing	UMaterialExpressionWorldPosition::GetCaption		7
+drawing	UMaterialExpressionTime::Compile	only the editor turns a material into a shader	0
+drawing	UMaterialExpressionTime::GetCaption	only the editor uses it	5
+drawing	UMaterialExpressionTransform::Compile	only the editor turns a material into a shader	2
+drawing	UMaterialExpressionTransform::GetCaption	only the editor uses it	8
+drawing	UMaterialExpressionTransformPosition::Compile	only the editor turns a material into a shader	2
+drawing	UMaterialExpressionTransformPosition::GetCaption	only the editor uses it	8
+drawing	UMaterialExpressionTwoSidedSign::Compile	only the editor turns a material into a shader	0
+drawing	UMaterialExpressionTwoSidedSign::GetCaption	only the editor uses it	5
+drawing	UMaterialExpressionVectorParameter::Compile	only the editor turns a material into a shader	0
+drawing	UMaterialExpressionVectorParameter::GetCaption	only the editor uses it	10
+drawing	UMaterialExpressionVertexColor::Compile	only the editor turns a material into a shader	0
+drawing	UMaterialExpressionVertexColor::GetCaption	only the editor uses it	5
+drawing	UMaterialExpressionVertexNormalWS::Compile	only the editor turns a material into a shader	0
+drawing	UMaterialExpressionVertexNormalWS::GetCaption	only the editor uses it	5
+drawing	UMaterialExpressionViewSize::Compile	only the editor turns a material into a shader	0
+drawing	UMaterialExpressionViewSize::GetCaption	only the editor uses it	5
+drawing	UMaterialExpressionWorldPosition::Compile	only the editor turns a material into a shader	0
+drawing	UMaterialExpressionWorldPosition::GetCaption	only the editor uses it	7
 drawing	UMaterialFunction::AppendReferencedTextures		3
-drawing	UMaterialFunction::Compile		12
+drawing	UMaterialFunction::Compile	only the editor turns a material into a shader	12
 drawing	UMaterialFunction::GetAllParameterNames<UMaterialExpressionFontSampleParameter>		6
 drawing	UMaterialFunction::GetAllParameterNames<UMaterialExpressionLandscapeLayerBlend>		6
 drawing	UMaterialFunction::GetAllParameterNames<UMaterialExpressionLandscapeLayerSample>		6
@@ -8714,7 +8714,7 @@ drawing	UMaterialFunction::GetAllParameterNames<UMaterialExpressionTextureSample
 drawing	UMaterialFunction::GetAllParameterNames<UMaterialExpressionVectorParameter>		6
 drawing	UMaterialFunction::GetDependentFunctions		5
 drawing	UMaterialInstance::AllMaterialsCacheResourceShadersForRendering		5
-drawing	UMaterialInstance::BeginCacheForCookedPlatformData		8
+drawing	UMaterialInstance::BeginCacheForCookedPlatformData	only the editor turns a material into a shader	8
 drawing	UMaterialInstance::BeginDestroy		2
 drawing	UMaterialInstance::CacheResourceShadersForCooking		15
 drawing	UMaterialInstance::CacheResourceShadersForRendering		10
@@ -8722,14 +8722,14 @@ drawing	UMaterialInstance::CacheShadersForResources		26
 drawing	UMaterialInstance::CanControlUsage		0
 drawing	UMaterialInstance::CheckMaterialUsage		1
 drawing	UMaterialInstance::CheckMaterialUsage_Concurrent		14
-drawing	UMaterialInstance::ClearAllCachedCookedPlatformData		7
-drawing	UMaterialInstance::ClearCachedCookedPlatformData		4
+drawing	UMaterialInstance::ClearAllCachedCookedPlatformData	only the editor turns a material into a shader	7
+drawing	UMaterialInstance::ClearCachedCookedPlatformData	only the editor turns a material into a shader	4
 drawing	UMaterialInstance::ClearParameterValuesInternal		6
-drawing	UMaterialInstance::CompilePropertyEx		0
+drawing	UMaterialInstance::CompilePropertyEx	only the editor turns a material into a shader	0
 drawing	UMaterialInstance::CopyMaterialInstanceParameters		17
 drawing	UMaterialInstance::FinishDestroy		2
 drawing	UMaterialInstance::FlagLowEndMaterialsSeparateFile		3
-drawing	UMaterialInstance::ForceRecompileForRendering		1
+drawing	UMaterialInstance::ForceRecompileForRendering	only the editor turns a material into a shader	1
 drawing	UMaterialInstance::GetAllShaderMaps		4
 drawing	UMaterialInstance::GetBasePropertyOverridesHash		4
 drawing	UMaterialInstance::GetBlendModeOverride		0
@@ -8806,7 +8806,7 @@ drawing	UMaterialInterface::BeginDestroy		2
 drawing	UMaterialInterface::CanControlUsage		1
 drawing	UMaterialInterface::CheckMaterialUsage		1
 drawing	UMaterialInterface::CheckMaterialUsage_Concurrent		1
-drawing	UMaterialInterface::CompileProperty		1
+drawing	UMaterialInterface::CompileProperty	only the editor turns a material into a shader	1
 drawing	UMaterialInterface::GetBlendMode		0
 drawing	UMaterialInterface::GetDiffuseBoost		0
 drawing	UMaterialInterface::GetDownsampleFactor		0
@@ -9140,7 +9140,7 @@ drawing	USkinnedMeshComponent::UpdateOverlaps		1
 drawing	USphereComponent::CreateSceneProxy		2
 drawing	USphereReflectionCaptureComponent::GetInfluenceBoundingRadius		1
 drawing	USphereReflectionCaptureComponent::UpdatePreviewShape		0
-drawing	USplineMeshComponent::AllocateStaticLightingMesh		2
+drawing	USplineMeshComponent::AllocateStaticLightingMesh	only the editor bakes light	2
 drawing	USplineMeshComponent::CalcBounds		4
 drawing	USplineMeshComponent::CalcSliceTransform		5
 drawing	USplineMeshComponent::ContainsPhysicsTriMeshData		0
@@ -9154,7 +9154,7 @@ drawing	USplineMeshComponent::Modify		1
 drawing	USpotLightComponent::CreateSceneProxy		2
 drawing	UStaticMesh::FindSocket		2
 drawing	UStaticMesh::GetStreamingTextureFactor		2
-drawing	UStaticMeshComponent::AllocateStaticLightingMesh		2
+drawing	UStaticMeshComponent::AllocateStaticLightingMesh	only the editor bakes light	2
 drawing	UStaticMeshComponent::ApplyComponentInstanceData		12
 drawing	UStaticMeshComponent::AreNativePropertiesIdenticalTo		0
 drawing	UStaticMeshComponent::CalcBounds		4
@@ -9170,9 +9170,9 @@ drawing	UStaticMeshComponent::GetComponentInstanceDataType		1
 drawing	UStaticMeshComponent::GetDetailedInfoInternal		5
 drawing	UStaticMeshComponent::GetDiffuseBoost		0
 drawing	UStaticMeshComponent::GetEmissiveBoost		0
-drawing	UStaticMeshComponent::GetEstimatedLightAndShadowMapMemoryUsage		1
-drawing	UStaticMeshComponent::GetEstimatedLightMapResolution		3
-drawing	UStaticMeshComponent::GetLightAndShadowMapMemoryUsage		1
+drawing	UStaticMeshComponent::GetEstimatedLightAndShadowMapMemoryUsage	only the editor bakes light	1
+drawing	UStaticMeshComponent::GetEstimatedLightMapResolution	only the editor bakes light	3
+drawing	UStaticMeshComponent::GetLightAndShadowMapMemoryUsage	only the editor bakes light	1
 drawing	UStaticMeshComponent::GetLightMapResolution		0
 drawing	UStaticMeshComponent::GetLocalBounds		1
 drawing	UStaticMeshComponent::GetMaterial		3
@@ -9182,7 +9182,7 @@ drawing	UStaticMeshComponent::GetSocketByName		1
 drawing	UStaticMeshComponent::GetSocketTransform		4
 drawing	UStaticMeshComponent::GetStaticLightingType		2
 drawing	UStaticMeshComponent::GetStreamingTextureInfo		14
-drawing	UStaticMeshComponent::GetTextureLightAndShadowMapMemoryUsage		1
+drawing	UStaticMeshComponent::GetTextureLightAndShadowMapMemoryUsage	only the editor bakes light	1
 drawing	UStaticMeshComponent::GetUsedMaterials		7
 drawing	UStaticMeshComponent::HasAnySockets		0
 drawing	UStaticMeshComponent::HasLightmapTextureCoordinates		2
@@ -9195,7 +9195,7 @@ drawing	UStaticMeshComponent::OnUnregister		4
 drawing	UStaticMeshComponent::QuerySupportedSockets		3
 drawing	UStaticMeshComponent::ReleaseResources		4
 drawing	UStaticMeshComponent::SetLODDataCount		4
-drawing	UStaticMeshComponent::SetStaticLightingMapping		4
+drawing	UStaticMeshComponent::SetStaticLightingMapping	only the editor bakes light	4
 drawing	UStaticMeshComponent::SetStaticMesh		3
 drawing	UStaticMeshComponent::ShouldRecreateProxyOnUpdateTransform		1
 drawing	UStaticMeshComponent::UsesOnlyUnlitMaterials		4
@@ -66359,7 +66359,7 @@ reading	FMaterial::LegacySerialize		17
 reading	FMaterial::SerializeInlineShaderMap		28
 reading	FMaterialCompilationOutput::Serialize		1
 reading	FMaterialResource::AllowFullTransPath		0
-reading	FMaterialResource::CompilePropertyAndSetMaterialProperty		3
+reading	FMaterialResource::CompilePropertyAndSetMaterialProperty	only the editor turns a material into a shader	3
 reading	FMaterialResource::GetAdditionalIncludes		17
 reading	FMaterialResource::GetAllowDevelopmentShaderCompile		0
 reading	FMaterialResource::GetBaseMaterialPathName		1
@@ -69859,54 +69859,54 @@ shader	TBasePassDSFSimpleDynamicLightingPolicy (BasePassTessellationShaders Main
 shader	TBasePassDSTDistanceFieldShadowsAndLightMapPolicyHQ (BasePassTessellationShaders MainDomain)	nothing that draws for a player asks for it	1
 shader	TBasePassDSTLightMapPolicyHQ (BasePassTessellationShaders MainDomain)	nothing that draws for a player asks for it	1
 shader	TBasePassDSTLightMapPolicyLQ (BasePassTessellationShaders MainDomain)	nothing that draws for a player asks for it	1
-shader	TBasePassForForwardShadingPSFMovableDirectionalLightCSMLightingPolicyHDRLinear32 (BasePassForForwardShadingPixelShader Main)		1
-shader	TBasePassForForwardShadingPSFMovableDirectionalLightCSMLightingPolicyHDRLinear32Skylight (BasePassForForwardShadingPixelShader Main)		1
-shader	TBasePassForForwardShadingPSFMovableDirectionalLightCSMLightingPolicyHDRLinear64 (BasePassForForwardShadingPixelShader Main)		1
-shader	TBasePassForForwardShadingPSFMovableDirectionalLightCSMLightingPolicyHDRLinear64Skylight (BasePassForForwardShadingPixelShader Main)		1
-shader	TBasePassForForwardShadingPSFMovableDirectionalLightCSMLightingPolicyLDRGamma32 (BasePassForForwardShadingPixelShader Main)		1
-shader	TBasePassForForwardShadingPSFMovableDirectionalLightCSMLightingPolicyLDRGamma32Skylight (BasePassForForwardShadingPixelShader Main)		1
-shader	TBasePassForForwardShadingPSFMovableDirectionalLightLightingPolicyHDRLinear32 (BasePassForForwardShadingPixelShader Main)		1
-shader	TBasePassForForwardShadingPSFMovableDirectionalLightLightingPolicyHDRLinear32Skylight (BasePassForForwardShadingPixelShader Main)		1
-shader	TBasePassForForwardShadingPSFMovableDirectionalLightLightingPolicyHDRLinear64 (BasePassForForwardShadingPixelShader Main)		1
-shader	TBasePassForForwardShadingPSFMovableDirectionalLightLightingPolicyHDRLinear64Skylight (BasePassForForwardShadingPixelShader Main)		1
-shader	TBasePassForForwardShadingPSFMovableDirectionalLightLightingPolicyLDRGamma32 (BasePassForForwardShadingPixelShader Main)		1
-shader	TBasePassForForwardShadingPSFMovableDirectionalLightLightingPolicyLDRGamma32Skylight (BasePassForForwardShadingPixelShader Main)		1
-shader	TBasePassForForwardShadingPSFNoLightMapPolicyHDRLinear32 (BasePassForForwardShadingPixelShader Main)		1
-shader	TBasePassForForwardShadingPSFNoLightMapPolicyHDRLinear32Skylight (BasePassForForwardShadingPixelShader Main)		1
-shader	TBasePassForForwardShadingPSFNoLightMapPolicyHDRLinear64 (BasePassForForwardShadingPixelShader Main)		1
-shader	TBasePassForForwardShadingPSFNoLightMapPolicyHDRLinear64Skylight (BasePassForForwardShadingPixelShader Main)		1
-shader	TBasePassForForwardShadingPSFNoLightMapPolicyLDRGamma32 (BasePassForForwardShadingPixelShader Main)		1
-shader	TBasePassForForwardShadingPSFNoLightMapPolicyLDRGamma32Skylight (BasePassForForwardShadingPixelShader Main)		1
-shader	TBasePassForForwardShadingPSFSimpleDirectionalLightAndSHIndirectPolicyHDRLinear32 (BasePassForForwardShadingPixelShader Main)		1
-shader	TBasePassForForwardShadingPSFSimpleDirectionalLightAndSHIndirectPolicyHDRLinear32Skylight (BasePassForForwardShadingPixelShader Main)		1
-shader	TBasePassForForwardShadingPSFSimpleDirectionalLightAndSHIndirectPolicyHDRLinear64 (BasePassForForwardShadingPixelShader Main)		1
-shader	TBasePassForForwardShadingPSFSimpleDirectionalLightAndSHIndirectPolicyHDRLinear64Skylight (BasePassForForwardShadingPixelShader Main)		1
-shader	TBasePassForForwardShadingPSFSimpleDirectionalLightAndSHIndirectPolicyLDRGamma32 (BasePassForForwardShadingPixelShader Main)		1
-shader	TBasePassForForwardShadingPSFSimpleDirectionalLightAndSHIndirectPolicyLDRGamma32Skylight (BasePassForForwardShadingPixelShader Main)		1
-shader	TBasePassForForwardShadingPSTDistanceFieldShadowsAndLightMapPolicyLQHDRLinear32 (BasePassForForwardShadingPixelShader Main)		1
-shader	TBasePassForForwardShadingPSTDistanceFieldShadowsAndLightMapPolicyLQHDRLinear32Skylight (BasePassForForwardShadingPixelShader Main)		1
-shader	TBasePassForForwardShadingPSTDistanceFieldShadowsAndLightMapPolicyLQHDRLinear64 (BasePassForForwardShadingPixelShader Main)		1
-shader	TBasePassForForwardShadingPSTDistanceFieldShadowsAndLightMapPolicyLQHDRLinear64Skylight (BasePassForForwardShadingPixelShader Main)		1
-shader	TBasePassForForwardShadingPSTDistanceFieldShadowsAndLightMapPolicyLQLDRGamma32 (BasePassForForwardShadingPixelShader Main)		1
-shader	TBasePassForForwardShadingPSTDistanceFieldShadowsAndLightMapPolicyLQLDRGamma32Skylight (BasePassForForwardShadingPixelShader Main)		1
-shader	TBasePassForForwardShadingPSTLightMapPolicyLQHDRLinear32 (BasePassForForwardShadingPixelShader Main)		1
-shader	TBasePassForForwardShadingPSTLightMapPolicyLQHDRLinear32Skylight (BasePassForForwardShadingPixelShader Main)		1
-shader	TBasePassForForwardShadingPSTLightMapPolicyLQHDRLinear64 (BasePassForForwardShadingPixelShader Main)		1
-shader	TBasePassForForwardShadingPSTLightMapPolicyLQHDRLinear64Skylight (BasePassForForwardShadingPixelShader Main)		1
-shader	TBasePassForForwardShadingPSTLightMapPolicyLQLDRGamma32 (BasePassForForwardShadingPixelShader Main)		1
-shader	TBasePassForForwardShadingPSTLightMapPolicyLQLDRGamma32Skylight (BasePassForForwardShadingPixelShader Main)		1
-shader	TBasePassForForwardShadingVSFMovableDirectionalLightCSMLightingPolicyHDRLinear64 (BasePassForForwardShadingVertexShader Main)		1
-shader	TBasePassForForwardShadingVSFMovableDirectionalLightCSMLightingPolicyLDRGamma32 (BasePassForForwardShadingVertexShader Main)		1
-shader	TBasePassForForwardShadingVSFMovableDirectionalLightLightingPolicyHDRLinear64 (BasePassForForwardShadingVertexShader Main)		1
-shader	TBasePassForForwardShadingVSFMovableDirectionalLightLightingPolicyLDRGamma32 (BasePassForForwardShadingVertexShader Main)		1
-shader	TBasePassForForwardShadingVSFNoLightMapPolicyHDRLinear64 (BasePassForForwardShadingVertexShader Main)		1
-shader	TBasePassForForwardShadingVSFNoLightMapPolicyLDRGamma32 (BasePassForForwardShadingVertexShader Main)		1
-shader	TBasePassForForwardShadingVSFSimpleDirectionalLightAndSHIndirectPolicyHDRLinear64 (BasePassForForwardShadingVertexShader Main)		1
-shader	TBasePassForForwardShadingVSFSimpleDirectionalLightAndSHIndirectPolicyLDRGamma32 (BasePassForForwardShadingVertexShader Main)		1
-shader	TBasePassForForwardShadingVSTDistanceFieldShadowsAndLightMapPolicyLQHDRLinear64 (BasePassForForwardShadingVertexShader Main)		1
-shader	TBasePassForForwardShadingVSTDistanceFieldShadowsAndLightMapPolicyLQLDRGamma32 (BasePassForForwardShadingVertexShader Main)		1
-shader	TBasePassForForwardShadingVSTLightMapPolicyLQHDRLinear64 (BasePassForForwardShadingVertexShader Main)		1
-shader	TBasePassForForwardShadingVSTLightMapPolicyLQLDRGamma32 (BasePassForForwardShadingVertexShader Main)		1
+shader	TBasePassForForwardShadingPSFMovableDirectionalLightCSMLightingPolicyHDRLinear32 (BasePassForForwardShadingPixelShader Main)	only phones draw it	1
+shader	TBasePassForForwardShadingPSFMovableDirectionalLightCSMLightingPolicyHDRLinear32Skylight (BasePassForForwardShadingPixelShader Main)	only phones draw it	1
+shader	TBasePassForForwardShadingPSFMovableDirectionalLightCSMLightingPolicyHDRLinear64 (BasePassForForwardShadingPixelShader Main)	only phones draw it	1
+shader	TBasePassForForwardShadingPSFMovableDirectionalLightCSMLightingPolicyHDRLinear64Skylight (BasePassForForwardShadingPixelShader Main)	only phones draw it	1
+shader	TBasePassForForwardShadingPSFMovableDirectionalLightCSMLightingPolicyLDRGamma32 (BasePassForForwardShadingPixelShader Main)	only phones draw it	1
+shader	TBasePassForForwardShadingPSFMovableDirectionalLightCSMLightingPolicyLDRGamma32Skylight (BasePassForForwardShadingPixelShader Main)	only phones draw it	1
+shader	TBasePassForForwardShadingPSFMovableDirectionalLightLightingPolicyHDRLinear32 (BasePassForForwardShadingPixelShader Main)	only phones draw it	1
+shader	TBasePassForForwardShadingPSFMovableDirectionalLightLightingPolicyHDRLinear32Skylight (BasePassForForwardShadingPixelShader Main)	only phones draw it	1
+shader	TBasePassForForwardShadingPSFMovableDirectionalLightLightingPolicyHDRLinear64 (BasePassForForwardShadingPixelShader Main)	only phones draw it	1
+shader	TBasePassForForwardShadingPSFMovableDirectionalLightLightingPolicyHDRLinear64Skylight (BasePassForForwardShadingPixelShader Main)	only phones draw it	1
+shader	TBasePassForForwardShadingPSFMovableDirectionalLightLightingPolicyLDRGamma32 (BasePassForForwardShadingPixelShader Main)	only phones draw it	1
+shader	TBasePassForForwardShadingPSFMovableDirectionalLightLightingPolicyLDRGamma32Skylight (BasePassForForwardShadingPixelShader Main)	only phones draw it	1
+shader	TBasePassForForwardShadingPSFNoLightMapPolicyHDRLinear32 (BasePassForForwardShadingPixelShader Main)	only phones draw it	1
+shader	TBasePassForForwardShadingPSFNoLightMapPolicyHDRLinear32Skylight (BasePassForForwardShadingPixelShader Main)	only phones draw it	1
+shader	TBasePassForForwardShadingPSFNoLightMapPolicyHDRLinear64 (BasePassForForwardShadingPixelShader Main)	only phones draw it	1
+shader	TBasePassForForwardShadingPSFNoLightMapPolicyHDRLinear64Skylight (BasePassForForwardShadingPixelShader Main)	only phones draw it	1
+shader	TBasePassForForwardShadingPSFNoLightMapPolicyLDRGamma32 (BasePassForForwardShadingPixelShader Main)	only phones draw it	1
+shader	TBasePassForForwardShadingPSFNoLightMapPolicyLDRGamma32Skylight (BasePassForForwardShadingPixelShader Main)	only phones draw it	1
+shader	TBasePassForForwardShadingPSFSimpleDirectionalLightAndSHIndirectPolicyHDRLinear32 (BasePassForForwardShadingPixelShader Main)	only phones draw it	1
+shader	TBasePassForForwardShadingPSFSimpleDirectionalLightAndSHIndirectPolicyHDRLinear32Skylight (BasePassForForwardShadingPixelShader Main)	only phones draw it	1
+shader	TBasePassForForwardShadingPSFSimpleDirectionalLightAndSHIndirectPolicyHDRLinear64 (BasePassForForwardShadingPixelShader Main)	only phones draw it	1
+shader	TBasePassForForwardShadingPSFSimpleDirectionalLightAndSHIndirectPolicyHDRLinear64Skylight (BasePassForForwardShadingPixelShader Main)	only phones draw it	1
+shader	TBasePassForForwardShadingPSFSimpleDirectionalLightAndSHIndirectPolicyLDRGamma32 (BasePassForForwardShadingPixelShader Main)	only phones draw it	1
+shader	TBasePassForForwardShadingPSFSimpleDirectionalLightAndSHIndirectPolicyLDRGamma32Skylight (BasePassForForwardShadingPixelShader Main)	only phones draw it	1
+shader	TBasePassForForwardShadingPSTDistanceFieldShadowsAndLightMapPolicyLQHDRLinear32 (BasePassForForwardShadingPixelShader Main)	only phones draw it	1
+shader	TBasePassForForwardShadingPSTDistanceFieldShadowsAndLightMapPolicyLQHDRLinear32Skylight (BasePassForForwardShadingPixelShader Main)	only phones draw it	1
+shader	TBasePassForForwardShadingPSTDistanceFieldShadowsAndLightMapPolicyLQHDRLinear64 (BasePassForForwardShadingPixelShader Main)	only phones draw it	1
+shader	TBasePassForForwardShadingPSTDistanceFieldShadowsAndLightMapPolicyLQHDRLinear64Skylight (BasePassForForwardShadingPixelShader Main)	only phones draw it	1
+shader	TBasePassForForwardShadingPSTDistanceFieldShadowsAndLightMapPolicyLQLDRGamma32 (BasePassForForwardShadingPixelShader Main)	only phones draw it	1
+shader	TBasePassForForwardShadingPSTDistanceFieldShadowsAndLightMapPolicyLQLDRGamma32Skylight (BasePassForForwardShadingPixelShader Main)	only phones draw it	1
+shader	TBasePassForForwardShadingPSTLightMapPolicyLQHDRLinear32 (BasePassForForwardShadingPixelShader Main)	only phones draw it	1
+shader	TBasePassForForwardShadingPSTLightMapPolicyLQHDRLinear32Skylight (BasePassForForwardShadingPixelShader Main)	only phones draw it	1
+shader	TBasePassForForwardShadingPSTLightMapPolicyLQHDRLinear64 (BasePassForForwardShadingPixelShader Main)	only phones draw it	1
+shader	TBasePassForForwardShadingPSTLightMapPolicyLQHDRLinear64Skylight (BasePassForForwardShadingPixelShader Main)	only phones draw it	1
+shader	TBasePassForForwardShadingPSTLightMapPolicyLQLDRGamma32 (BasePassForForwardShadingPixelShader Main)	only phones draw it	1
+shader	TBasePassForForwardShadingPSTLightMapPolicyLQLDRGamma32Skylight (BasePassForForwardShadingPixelShader Main)	only phones draw it	1
+shader	TBasePassForForwardShadingVSFMovableDirectionalLightCSMLightingPolicyHDRLinear64 (BasePassForForwardShadingVertexShader Main)	only phones draw it	1
+shader	TBasePassForForwardShadingVSFMovableDirectionalLightCSMLightingPolicyLDRGamma32 (BasePassForForwardShadingVertexShader Main)	only phones draw it	1
+shader	TBasePassForForwardShadingVSFMovableDirectionalLightLightingPolicyHDRLinear64 (BasePassForForwardShadingVertexShader Main)	only phones draw it	1
+shader	TBasePassForForwardShadingVSFMovableDirectionalLightLightingPolicyLDRGamma32 (BasePassForForwardShadingVertexShader Main)	only phones draw it	1
+shader	TBasePassForForwardShadingVSFNoLightMapPolicyHDRLinear64 (BasePassForForwardShadingVertexShader Main)	only phones draw it	1
+shader	TBasePassForForwardShadingVSFNoLightMapPolicyLDRGamma32 (BasePassForForwardShadingVertexShader Main)	only phones draw it	1
+shader	TBasePassForForwardShadingVSFSimpleDirectionalLightAndSHIndirectPolicyHDRLinear64 (BasePassForForwardShadingVertexShader Main)	only phones draw it	1
+shader	TBasePassForForwardShadingVSFSimpleDirectionalLightAndSHIndirectPolicyLDRGamma32 (BasePassForForwardShadingVertexShader Main)	only phones draw it	1
+shader	TBasePassForForwardShadingVSTDistanceFieldShadowsAndLightMapPolicyLQHDRLinear64 (BasePassForForwardShadingVertexShader Main)	only phones draw it	1
+shader	TBasePassForForwardShadingVSTDistanceFieldShadowsAndLightMapPolicyLQLDRGamma32 (BasePassForForwardShadingVertexShader Main)	only phones draw it	1
+shader	TBasePassForForwardShadingVSTLightMapPolicyLQHDRLinear64 (BasePassForForwardShadingVertexShader Main)	only phones draw it	1
+shader	TBasePassForForwardShadingVSTLightMapPolicyLQLDRGamma32 (BasePassForForwardShadingVertexShader Main)	only phones draw it	1
 shader	TBasePassHSFCachedPointIndirectLightingPolicy (BasePassTessellationShaders MainHull)	nothing that draws for a player asks for it	1
 shader	TBasePassHSFCachedVolumeIndirectLightingPolicy (BasePassTessellationShaders MainHull)	nothing that draws for a player asks for it	1
 shader	TBasePassHSFNoLightMapPolicy (BasePassTessellationShaders MainHull)	nothing that draws for a player asks for it	1
@@ -73550,7 +73550,7 @@ sky	FExponentialHeightFogShaderParameters<0>::Set<FRHIPixelShader_*___ptr64>		2
 sky	FExponentialHeightFogShaderParameters<0>::Set<FRHIVertexShader_*___ptr64>		2
 sky	FExponentialHeightFogShaderParameters<1>::Bind		1
 sky	FExponentialHeightFogShaderParameters<1>::Set<FRHIPixelShader_*___ptr64>		2
-sky	FExpressionInput::Compile		0
+sky	FExpressionInput::Compile	only the editor turns a material into a shader	0
 sky	FSceneTextureShaderParameters::Bind		1
 sky	FSceneTextureShaderParameters::Set<FRHIPixelShader_*___ptr64,FRHICommandList>		10
 sky	FShader::GetAllocatedSize		1
@@ -73613,8 +73613,8 @@ sky	UExponentialHeightFogComponent::CreateRenderState_Concurrent		2
 sky	UExponentialHeightFogComponent::DestroyRenderState_Concurrent		1
 sky	UExponentialHeightFogComponent::PostInterpChange		2
 sky	UExponentialHeightFogComponent::SendRenderTransform_Concurrent		2
-sky	UMaterialExpressionAtmosphericFogColor::Compile		1
-sky	UMaterialExpressionAtmosphericFogColor::GetCaption		5
+sky	UMaterialExpressionAtmosphericFogColor::Compile	only the editor turns a material into a shader	1
+sky	UMaterialExpressionAtmosphericFogColor::GetCaption	only the editor uses it	5
 sky	UScriptStruct::TCppStructOps<FAtmospherePrecomputeParameters>::Construct		0
 sky	USkyLightComponent::ApplyComponentInstanceData		6
 sky	USkyLightComponent::BeginDestroy		7

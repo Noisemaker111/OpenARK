@@ -42,6 +42,8 @@ Rank is a judgement of how much each blocks normal play, not a measurement.
    taming rules, behaviour, shape and spawn class from its cooked Blueprint (`dino_registry.blood`);
    a class with no cooked Blueprint stays in the save and is not shown.
 
+Tame names and ownership, container names, activation and destruction time travel as properties on the first update. Later name, ownership and activation changes use their own network calls. The weapon accessory switch uses handle 24. Pausing and reversing a matinee use separate handles in the order ARK reads them. The dropped item layout can send the tribe restriction, tribe ID and drop sound time. Supplying those values from the inventory ejection arguments and sound settings remains open.
+
 Structures sleep on the network as stock's do: about a second after its spawn arrives a structure's channel closes as dormant, a change wakes it, and each 2,500 units the player walks the sleeping ones out of range are deleted and the ones in range opened (`structure_relevancy.blood`). The Blood client cannot read a dormant close yet, so its structures stay on open channels.
 
 Actor relevancy: dinos and structures whose cooked `StasisComponent` sphere touches the 22,000-unit view box, and other survivors inside it, are
@@ -367,6 +369,11 @@ has it open and to the save. What a script did crosses to the world afterwards, 
 that cannot cross yet, none, and the log says why. Missing: picks that move items, take the structure down or change one of its
 engine values other than its lock; actors a script spawns and messages it shows; commands a mod's own window sends back; and
 the script hearing of a pick the engine handles itself (switching on, locking).
+
+While a piece is being built its class and those of the pieces around it have their say (`structure_placing.blood`,
+`blood-ark-bpvm/placing_life.blood`), in ARK's order: the piece is made where it was asked for and starts, both sides turn snap
+points down, both may move the snap, and the piece's class has the last word, over a refusal of ARK's own rules too. One refused
+is gone again. Missing: ARK's refusals our rules do not know yet (deep water, no-build zones, no foundation near, limits).
 
 An item whose class has scripts is asked and told (`item_scripts.blood`, `blood-ark-bpvm/item_life.blood`): whether it may be used,
 what using it does, what putting it on and taking it off does, and what stands in the way of making it. Its scripts see what the

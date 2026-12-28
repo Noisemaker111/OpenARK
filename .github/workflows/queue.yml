@@ -2,7 +2,8 @@ name: queue
 # Merges a pull request once its own checks are green: the `merge` job, in seconds. The recordings are an alarm that a merge broke
 # something, so the newest main is judged at most every 20 minutes and never per merge, by a `score` job for each part of the
 # judgement that has moved: the server's score, the client's, the Rust tests, and the tests that read the game's files (door.json
-# `job`). Each publishes what it found by itself. A change of the recordings or a scorer is judged at that turn, before it merges.
+# `job`). Each publishes what it found by itself. A change of the recordings or a scorer is judged before it
+# merges, and waits for no such turn: its job starts at once, at most every five minutes, and that is main's play for that job as well.
 # Whose merge lost what is looked for at most once an hour, in another third of the hour than the Minecraft repos: all share GitHub's
 # 20 free machines, and a pull request's checks go first. Every turn of this queue starts what has rested long enough since it was
 # last started (the refs `clock/*`): GitHub's own clock fires hours late or never here, so it only catches a quiet hour. Draft ones are left alone. The game's files come from Steam each
@@ -93,8 +94,14 @@ jobs:
           }
           EOF
           . "$RUNNER_TEMP/clock.sh"
-          plays=$(jq -c 'map(select(.find | not))' <<<"$RUNS")
-          if [ "$plays" != '[]' ] && rested judge 1200; then started judge && echo "runs=$plays" >>"$GITHUB_OUTPUT"; exit; fi
+          # Each job rests by itself. A job plays main before the change that waits for it (`first`), so an early start counts as its play of main.
+          runs='[]'
+          while IFS= read -r run; do
+            job=$(jq -r '.job // ""' <<<"$run")
+            rest=$(jq -r 'if .first == true then 300 else 1200 end' <<<"$run")
+            if rested "judge${job:+-$job}" "$rest" && started "judge${job:+-$job}"; then runs=$(jq -c --argjson run "$run" '. + [$run | del(.first)]' <<<"$runs"); fi
+          done < <(jq -c '.[] | select(.find | not)' <<<"$RUNS")
+          if [ "$runs" != '[]' ]; then echo "runs=$runs" >>"$GITHUB_OUTPUT"; exit; fi
           # This repo's third of the hour; mc-hyper has the next, mc-client-hyper the last.
           [ $((10#$(date +%M) / 20)) = 0 ] && rested search 3000 || exit 0
           # One play may lose something by chance: only what the play before the newest one lost as well is looked for.

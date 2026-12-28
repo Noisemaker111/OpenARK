@@ -65,6 +65,39 @@ pub fn FNetGUIDCache.is_net_guid_authority(this: FNetGUIDCache, this_driver: UNe
     (v1 || (this_driver.server_connection == 0u64))
 }
 
+/// @derived ShooterGame.exe FObjectReplicator::ForceRefreshUnreliableProperties
+pub fn FObjectReplicator.force_refresh_unreliable_properties(mut this: FObjectReplicator, every_fu_object_item: Map<u64, FUObjectItem>, every_u_object: Map<u64, UObject>, program: ArkProgram, mut this_rep_state: FRepState, mut heard: Heard) {
+    let was_b_open_ack_called = this.b_open_ack_called
+    let was_open_acked_called = this_rep_state.open_acked_called
+    let v1 = this.object_ptr_object_index < program.gu_object_array_obj_objects_num_elements
+    let v2 = this.object_ptr_object_index.to_u32().wrapping_add((if (this.object_ptr_object_index < 0i32) { -1i16 } else { 0i16 }).to_u16().to_u32())
+    let v3 = program.gu_object_array_obj_objects_objects.get_cloned((v2 >> 16u32).to_u16().to_i16().to_i64().to_u64()) ?? 0u64
+    let v4 = v3.wrapping_add(((v2 & 0xffffu32).to_i32().wrapping_sub((if (this.object_ptr_object_index < 0i32) { -1i16 } else { 0i16 }).to_u16().to_u32().to_i32()).to_i64().to_u64() << 4u64))
+    let v5 = ((v2 & 0xffffu32).to_i32().wrapping_sub((if (this.object_ptr_object_index < 0i32) { -1i16 } else { 0i16 }).to_u16().to_u32().to_i32()).to_i64().to_u64() << 4u64).wrapping_add(v3) == 0u64
+    let v6 = (every_fu_object_item.lookup(v4) ?? FUObjectItem {}).object
+    let v7 = v6 == 0u64
+    let v8 = (every_u_object.lookup(v6) ?? UObject {}).object_flags
+    let v9 = ((this.object_ptr_object_serial_number == 0i32) || ((this.object_ptr_object_index < 0i32) || (!v1 || (((every_fu_object_item.lookup(v4) ?? FUObjectItem {}).serial_number != this.object_ptr_object_serial_number) || v5)))) || ((v6 != 0u64) && ((v8 & 0x100u32) != 0u32))
+    let v10 = (v6 != 0u64) || was_open_acked_called
+    let v11 = (v6 != 0u64) || was_b_open_ack_called
+    heard.call(">FWeakObjectPtr::IsValid(${heard.thing(ark_place(1, 12))},${(if true { "T" } else { "F" })},${(if false { "T" } else { "F" })})")
+    if !v9 {
+        if v1 {
+            if ((v2 & 0xffffu32).to_i32().wrapping_sub((if (this.object_ptr_object_index < 0i32) { -1i16 } else { 0i16 }).to_u16().to_u32().to_i32()).to_i64().to_u64() << 4u64).wrapping_add(v3) != 0u64 {
+                if v7 {
+                    this.b_open_ack_called = v11
+                    this_rep_state.open_acked_called = v10
+                } else {
+                    if !((v8 & 0x4000u32) != 0u32) {
+                        this.b_open_ack_called = v11
+                        this_rep_state.open_acked_called = v10
+                    }
+                }
+            }
+        }
+    }
+}
+
 /// @derived ShooterGame.exe FRepMovement::CopyTo
 /// Holds where its statics are taken as set up, as they are from the second call on.
 pub fn FRepMovement.copy_to(this: FRepMovement, mut arg0: FRigidBodyState, mut heard: Heard) {
@@ -114,6 +147,40 @@ pub fn FRepMovement.copy_to(this: FRepMovement, mut arg0: FRigidBodyState, mut h
     arg0.ang_vel_y = this.angular_velocity_y
     arg0.ang_vel_z = this.angular_velocity_z
     arg0.flags = ((if this.b_simulated_physic_sleep { 1u8 } else { 0u8 }) | (1u8 << 1u8))
+}
+
+/// @derived ShooterGame.exe FRotator::SerializeCompressedShort
+/// Holds where a `FArchive` is taken to be of that class itself: one of a class made from it may do something else.
+pub fn FRotator.serialize_compressed_short(mut this: FRotator, arg0: FArchive, mut heard: Heard) {
+    let was_pitch = this.pitch
+    let was_yaw = this.yaw
+    let was_roll = this.roll
+    let v1 = ark_whole_32_32(std.f32.round_ties_even(((((was_pitch * 65536.0f32) * 0.0027777778f32) * 2.0f32) + 0.5f32)))
+    let v2 = (v1.to_u32() >> 1u32).to_u16() == 0u16
+    let v3 = ark_whole_32_32(std.f32.round_ties_even(((((was_yaw * 65536.0f32) * 0.0027777778f32) * 2.0f32) + 0.5f32)))
+    let v4 = (v3.to_u32() >> 1u32).to_u16() == 0u16
+    let v5 = ark_whole_32_32(std.f32.round_ties_even(((((was_roll * 65536.0f32) * 0.0027777778f32) * 2.0f32) + 0.5f32)))
+    let v6 = (v5.to_u32() >> 1u32).to_u16() == 0u16
+    heard.call(">FArchive::SerializeBits(${heard.thing(ark_place(16, 0))},${"@stack65528;"},${"${1i64}"})")
+    heard.call(">FArchive::Serialize(${heard.thing(ark_place(16, 0))},${"@stack65528;"},${"${1i64}"})")
+    if (v1.to_u32() >> 1u32).to_u16() != 0u16 {
+        heard.call(">FArchive::Serialize(${heard.thing(ark_place(16, 0))},${"@stack65504;"},${"${2i64}"})")
+    }
+    heard.call(">FArchive::SerializeBits(${heard.thing(ark_place(16, 0))},${"@stack65528;"},${"${1i64}"})")
+    heard.call(">FArchive::Serialize(${heard.thing(ark_place(16, 0))},${"@stack65528;"},${"${1i64}"})")
+    if (v3.to_u32() >> 1u32).to_u16() != 0u16 {
+        heard.call(">FArchive::Serialize(${heard.thing(ark_place(16, 0))},${"@stack65512;"},${"${2i64}"})")
+    }
+    heard.call(">FArchive::SerializeBits(${heard.thing(ark_place(16, 0))},${"@stack65528;"},${"${1i64}"})")
+    heard.call(">FArchive::Serialize(${heard.thing(ark_place(16, 0))},${"@stack65528;"},${"${1i64}"})")
+    if (v5.to_u32() >> 1u32).to_u16() != 0u16 {
+        heard.call(">FArchive::Serialize(${heard.thing(ark_place(16, 0))},${"@stack65520;"},${"${2i64}"})")
+    }
+    if arg0.ar_is_loading {
+        this.pitch = ((((if v2 { 0u8 } else { (if arg0.ar_force_byte_swapping { (v1.to_u32() >> 9u32).to_u8() } else { (v1.to_u32() >> 1u32).to_u8() }) }).to_u32() | ((if v2 { 0u8 } else { (if arg0.ar_force_byte_swapping { (v1.to_u32() >> 1u32).to_u8() } else { (v1.to_u32() >> 9u32).to_u8() }) }).to_u32() << 8u32)).to_i32().to_f32() * 360.0f32) * 0.000015258789f32)
+        this.yaw = ((((if v4 { 0u8 } else { (if arg0.ar_force_byte_swapping { (v3.to_u32() >> 9u32).to_u8() } else { (v3.to_u32() >> 1u32).to_u8() }) }).to_u32() | ((if v4 { 0u8 } else { (if arg0.ar_force_byte_swapping { (v3.to_u32() >> 1u32).to_u8() } else { (v3.to_u32() >> 9u32).to_u8() }) }).to_u32() << 8u32)).to_i32().to_f32() * 360.0f32) * 0.000015258789f32)
+        this.roll = ((((if v6 { 0u8 } else { (if arg0.ar_force_byte_swapping { (v5.to_u32() >> 9u32).to_u8() } else { (v5.to_u32() >> 1u32).to_u8() }) }).to_u32() | ((if v6 { 0u8 } else { (if arg0.ar_force_byte_swapping { (v5.to_u32() >> 1u32).to_u8() } else { (v5.to_u32() >> 9u32).to_u8() }) }).to_u32() << 8u32)).to_i32().to_f32() * 360.0f32) * 0.000015258789f32)
+    }
 }
 
 /// @derived ShooterGame.exe UActorChannel::ReadyForDormancy
@@ -330,7 +397,7 @@ pub fn UNetDriver.update_standby_cheat_status(mut this: UNetDriver, every_a_game
                             let v50 = v49 == 0u64
                             let v51 = (every_a_game_mode.lookup(v48) ?? AGameMode {}).match_state
                             let v52 = (this_client_connections_each_at_player_controller_at_outer_at_owning_world_at_authority_game_mode_at.get_cloned(round1) ?? AGameMode {}).match_state
-                            let v53 = ((if v25 { v51.to_u32() } else { (if v27 { v51.to_u32() } else { (if v32 { v51.to_u32() } else { (if v33 { (if v34 { v51.to_u32() } else { (if ((v28 & 0x4000u32) != 0u32) { v51.to_u32() } else { (if v35 { v52.to_u32() } else { v51.to_u32() }) }) }) } else { v51.to_u32() }) }) }) }) != 0x80000185u64.to_u32()) || ((if v25 { (v51 >> 32u64).to_u32() } else { (if v27 { (v51 >> 32u64).to_u32() } else { (if v32 { (v51 >> 32u64).to_u32() } else { (if v33 { (if v34 { (v51 >> 32u64).to_u32() } else { (if ((v28 & 0x4000u32) != 0u32) { (v51 >> 32u64).to_u32() } else { (if v35 { (v52 >> 32u64).to_u32() } else { (v51 >> 32u64).to_u32() }) }) }) } else { (v51 >> 32u64).to_u32() }) }) }) }) != (0x80000185u64 >> 32u64).to_u32())
+                            let v53 = ((if v25 { v51.to_u32() } else { (if v27 { v51.to_u32() } else { (if v32 { v51.to_u32() } else { (if v33 { (if v34 { v51.to_u32() } else { (if ((v28 & 0x4000u32) != 0u32) { v51.to_u32() } else { (if v35 { v52.to_u32() } else { v51.to_u32() }) }) }) } else { v51.to_u32() }) }) }) }) != 0x80000180u64.to_u32()) || ((if v25 { (v51 >> 32u64).to_u32() } else { (if v27 { (v51 >> 32u64).to_u32() } else { (if v32 { (v51 >> 32u64).to_u32() } else { (if v33 { (if v34 { (v51 >> 32u64).to_u32() } else { (if ((v28 & 0x4000u32) != 0u32) { (v51 >> 32u64).to_u32() } else { (if v35 { (v52 >> 32u64).to_u32() } else { (v51 >> 32u64).to_u32() }) }) }) } else { (v51 >> 32u64).to_u32() }) }) }) }) != (0x80000180u64 >> 32u64).to_u32())
                             let v54 = if v25 { x4 } else { (if v27 { x4 } else { (if v32 { x4 } else { (if v33 { (if v34 { x4 } else { (if ((v28 & 0x4000u32) != 0u32) { x4 } else { (if (this.standby_tx_cheat_time.to_f64() < (this.time - (this_client_connections_each_at.get_cloned(round1) ?? UNetConnection {}).last_recv_ack_time.to_f64())) { x4.wrapping_add(1u32) } else { x4 }) }) }) } else { x4 }) }) }) }
                             let v55 = this.percent_missing_for_tx_standby < ((if v25 { x4.to_i32() } else { (if v27 { x4.to_i32() } else { (if v32 { x4.to_i32() } else { (if v33 { (if v34 { x4.to_i32() } else { (if ((v28 & 0x4000u32) != 0u32) { x4.to_i32() } else { (if (this.standby_tx_cheat_time.to_f64() < (this.time - (this_client_connections_each_at.get_cloned(round1) ?? UNetConnection {}).last_recv_ack_time.to_f64())) { x4.to_i32().wrapping_add(1i32) } else { x4.to_i32() }) }) }) } else { x4.to_i32() }) }) }) }).to_f32() / v5)
                             if v36 != 0u64 {
@@ -339,7 +406,7 @@ pub fn UNetDriver.update_standby_cheat_status(mut this: UNetDriver, every_a_game
                                         if !v47 {
                                             if v49 != 0u64 {
                                                 heard.call(">AGameMode::IsMatchInProgress(${heard.thing(v49)})")
-                                                if ((if v25 { v51.to_u32() } else { (if v27 { v51.to_u32() } else { (if v32 { v51.to_u32() } else { (if v33 { (if v34 { v51.to_u32() } else { (if ((v28 & 0x4000u32) != 0u32) { v51.to_u32() } else { (if v35 { v52.to_u32() } else { v51.to_u32() }) }) }) } else { v51.to_u32() }) }) }) }) == 0x80000185u64.to_u32()) && ((if v25 { (v51 >> 32u64).to_u32() } else { (if v27 { (v51 >> 32u64).to_u32() } else { (if v32 { (v51 >> 32u64).to_u32() } else { (if v33 { (if v34 { (v51 >> 32u64).to_u32() } else { (if ((v28 & 0x4000u32) != 0u32) { (v51 >> 32u64).to_u32() } else { (if v35 { (v52 >> 32u64).to_u32() } else { (v51 >> 32u64).to_u32() }) }) }) } else { (v51 >> 32u64).to_u32() }) }) }) }) == (0x80000185u64 >> 32u64).to_u32()) {
+                                                if ((if v25 { v51.to_u32() } else { (if v27 { v51.to_u32() } else { (if v32 { v51.to_u32() } else { (if v33 { (if v34 { v51.to_u32() } else { (if ((v28 & 0x4000u32) != 0u32) { v51.to_u32() } else { (if v35 { v52.to_u32() } else { v51.to_u32() }) }) }) } else { v51.to_u32() }) }) }) }) == 0x80000180u64.to_u32()) && ((if v25 { (v51 >> 32u64).to_u32() } else { (if v27 { (v51 >> 32u64).to_u32() } else { (if v32 { (v51 >> 32u64).to_u32() } else { (if v33 { (if v34 { (v51 >> 32u64).to_u32() } else { (if ((v28 & 0x4000u32) != 0u32) { (v51 >> 32u64).to_u32() } else { (if v35 { (v52 >> 32u64).to_u32() } else { (v51 >> 32u64).to_u32() }) }) }) } else { (v51 >> 32u64).to_u32() }) }) }) }) == (0x80000180u64 >> 32u64).to_u32()) {
                                                     if v55 {
                                                         heard.call(">AGameNetworkManager::StandbyCheatDetected(${heard.thing(v39)},${"${1u32}"})")
                                                     }
@@ -387,7 +454,7 @@ pub fn UNetDriver.update_standby_cheat_status(mut this: UNetDriver, every_a_game
     let v81 = v80 == 0u64
     let v82 = (every_a_game_mode.lookup(v79) ?? AGameMode {}).match_state
     let v83 = (this_client_connections_each_at_player_controller_at_outer_at_owning_world_at_authority_game_mode_at.get_cloned(round1) ?? AGameMode {}).match_state
-    let v84 = ((if v56 { v82.to_u32() } else { (if v58 { v82.to_u32() } else { (if v63 { v82.to_u32() } else { (if v64 { (if v65 { v82.to_u32() } else { (if ((v59 & 0x4000u32) != 0u32) { v82.to_u32() } else { (if v66 { v83.to_u32() } else { v82.to_u32() }) }) }) } else { v82.to_u32() }) }) }) }) != 0x80000185u64.to_u32()) || ((if v56 { (v82 >> 32u64).to_u32() } else { (if v58 { (v82 >> 32u64).to_u32() } else { (if v63 { (v82 >> 32u64).to_u32() } else { (if v64 { (if v65 { (v82 >> 32u64).to_u32() } else { (if ((v59 & 0x4000u32) != 0u32) { (v82 >> 32u64).to_u32() } else { (if v66 { (v83 >> 32u64).to_u32() } else { (v82 >> 32u64).to_u32() }) }) }) } else { (v82 >> 32u64).to_u32() }) }) }) }) != (0x80000185u64 >> 32u64).to_u32())
+    let v84 = ((if v56 { v82.to_u32() } else { (if v58 { v82.to_u32() } else { (if v63 { v82.to_u32() } else { (if v64 { (if v65 { v82.to_u32() } else { (if ((v59 & 0x4000u32) != 0u32) { v82.to_u32() } else { (if v66 { v83.to_u32() } else { v82.to_u32() }) }) }) } else { v82.to_u32() }) }) }) }) != 0x80000180u64.to_u32()) || ((if v56 { (v82 >> 32u64).to_u32() } else { (if v58 { (v82 >> 32u64).to_u32() } else { (if v63 { (v82 >> 32u64).to_u32() } else { (if v64 { (if v65 { (v82 >> 32u64).to_u32() } else { (if ((v59 & 0x4000u32) != 0u32) { (v82 >> 32u64).to_u32() } else { (if v66 { (v83 >> 32u64).to_u32() } else { (v82 >> 32u64).to_u32() }) }) }) } else { (v82 >> 32u64).to_u32() }) }) }) }) != (0x80000180u64 >> 32u64).to_u32())
     let v85 = if v56 { x4 } else { (if v58 { x4 } else { (if v63 { x4 } else { (if v64 { (if v65 { x4 } else { (if ((v59 & 0x4000u32) != 0u32) { x4 } else { (if (this.standby_tx_cheat_time.to_f64() < (this.time - (this_client_connections_each_at.get_cloned(round1) ?? UNetConnection {}).last_recv_ack_time.to_f64())) { x4.wrapping_add(1u32) } else { x4 }) }) }) } else { x4 }) }) }) }
     let v86 = this.percent_missing_for_tx_standby < ((if v56 { x4.to_i32() } else { (if v58 { x4.to_i32() } else { (if v63 { x4.to_i32() } else { (if v64 { (if v65 { x4.to_i32() } else { (if ((v59 & 0x4000u32) != 0u32) { x4.to_i32() } else { (if (this.standby_tx_cheat_time.to_f64() < (this.time - (this_client_connections_each_at.get_cloned(round1) ?? UNetConnection {}).last_recv_ack_time.to_f64())) { x4.to_i32().wrapping_add(1i32) } else { x4.to_i32() }) }) }) } else { x4.to_i32() }) }) }) }).to_f32() / v5)
     let v87 = if was_b_has_standby_cheat_triggered { was_b_has_standby_cheat_triggered } else { (if v3 { (if v4 { was_b_has_standby_cheat_triggered } else { (if v68 { was_b_has_standby_cheat_triggered } else { (if v71 { was_b_has_standby_cheat_triggered } else { (v76 || (v78 || (if v81 { was_b_has_standby_cheat_triggered } else { (if v84 { was_b_has_standby_cheat_triggered } else { (v86 || was_b_has_standby_cheat_triggered) }) }))) }) }) }) } else { was_b_has_standby_cheat_triggered }) }
@@ -423,54 +490,48 @@ pub fn UPackageMapClient.internal_load_object(this: UPackageMapClient, mut arg0:
     FNetworkGUID { value: 0u32 }
 }
 
-/// @derived ShooterGame.exe UPackageMapClient::ObjectLevelHasFinishedLoading
-/// Holds where a `UNetDriver` is taken to be of that class itself: one of a class made from it may do something else.
-pub fn UPackageMapClient.object_level_has_finished_loading(this: UPackageMapClient, arg0: u64, every_u_level: Map<u64, ULevel>, every_u_object: Map<u64, UObject>, this_connection: UNetConnection, this_connection_driver: UNetDriver, this_connection_driver_world: UWorld, mut heard: Heard) -> bool {
-    let x1: u64 = 0
-    let way1: u8 = 0
-    let v1 = arg0 == 0u64
-    let v2 = this.connection == 0u64
-    let v3 = this_connection.driver == 0u64
-    let v4 = this_connection_driver.world == 0u64
-    if arg0 != 0u64 {
-        if this.connection != 0u64 {
-            if this_connection.driver != 0u64 {
-                heard.call(">UNetDriver::GetWorld(${heard.thing(this_connection.driver)})")
-                if this_connection_driver.world != 0u64 {
-                    x1 = arg0
-                    loop {
-                        let v5 = x1 == 0u64
-                        let v6 = heard.is_a((every_u_object.lookup(x1) ?? UObject {}).class, "ULevel")
-                        let v7 = v5 || (!v6 || v5)
-                        let v8 = (every_u_object.lookup(x1) ?? UObject {}).outer
-                        heard.call(">Cast<ULevel%3e(${heard.thing(x1)})")
-                        if x1 != 0u64 {
-                            heard.call(">one of several functions with the same code()")
-                            heard.call(">UObjectBaseUtility::IsA(${heard.thing(x1)},${heard.thing(ark_place(5, 55))})")
-                        }
-                        way1 = if !v7 { 1u8 } else if v7 && (v8 == 0u64) { 2u8 } else { 0u8 }
-                        if way1 != 0u8 { break }
-                        x1 = v8
-                    }
-                    let v9 = way1 == 1u8
-                    if v9 {
-                        heard.call(">UNetDriver::GetWorld(${heard.thing(this_connection.driver)})")
-                    }
-                }
-            }
-        }
-    }
-    let v10 = way1 == 1u8
-    let v11 = x1 == 0u64
-    let v12 = heard.is_a((every_u_object.lookup(x1) ?? UObject {}).class, "ULevel")
-    (v1 || (v2 || (v3 || (v4 || ((way1 != 1u8) || (((if v11 { 0u64 } else { (if v12 { x1 } else { 0u64 }) }) == this_connection_driver_world.persistent_level) || (every_u_level.lookup(x1) ?? ULevel {}).b_is_visible))))))
-}
-
 /// @derived ShooterGame.exe UScriptStruct::TCppStructOps<FDinoSetup>::NetSerialize
 pub fn UScriptStruct_TCppStructOps_FDinoSetup.net_serialize(this: UScriptStruct_TCppStructOps_FDinoSetup, arg0: FArchive, arg1: u64, mut arg2: bool, arg3: u64, mut arg3_at: FDinoSetup, mut heard: Heard) -> bool {
     let was_b_net_info_from_client = arg3_at.b_net_info_from_client
     heard.call(">FDinoSetup::NetSerialize(${heard.thing(arg3)},${heard.thing(ark_place(16, 0))},${heard.thing(arg1)},${heard.thing(ark_place(18, 0))})")
     arg2 = true
     arg3_at.b_net_info_from_client = (arg0.ar_is_loading || was_b_net_info_from_client)
+    true
+}
+
+/// @derived ShooterGame.exe UScriptStruct::TCppStructOps<FRotator>::NetSerialize
+/// Holds where a `FArchive` is taken to be of that class itself: one of a class made from it may do something else.
+pub fn UScriptStruct_TCppStructOps_FRotator.net_serialize(this: UScriptStruct_TCppStructOps_FRotator, arg0: FArchive, arg1: u64, mut arg2: bool, arg3: u64, mut arg3_at: FRotator, mut heard: Heard) -> bool {
+    let was_pitch = arg3_at.pitch
+    let was_yaw = arg3_at.yaw
+    let was_roll = arg3_at.roll
+    let v1 = ark_whole_32_32(std.f32.round_ties_even(((((was_pitch * 65536.0f32) * 0.0027777778f32) * 2.0f32) + 0.5f32)))
+    let v2 = (v1.to_u32() >> 1u32).to_u16() == 0u16
+    let v3 = ark_whole_32_32(std.f32.round_ties_even(((((was_yaw * 65536.0f32) * 0.0027777778f32) * 2.0f32) + 0.5f32)))
+    let v4 = (v3.to_u32() >> 1u32).to_u16() == 0u16
+    let v5 = ark_whole_32_32(std.f32.round_ties_even(((((was_roll * 65536.0f32) * 0.0027777778f32) * 2.0f32) + 0.5f32)))
+    let v6 = (v5.to_u32() >> 1u32).to_u16() == 0u16
+    heard.call(">FRotator::SerializeCompressedShort(${heard.thing(arg3)},${heard.thing(ark_place(16, 0))})")
+    heard.call(">FArchive::SerializeBits(${heard.thing(ark_place(16, 0))},${"@stack65576;"},${"${1i64}"})")
+    heard.call(">FArchive::Serialize(${heard.thing(ark_place(16, 0))},${"@stack65576;"},${"${1i64}"})")
+    if (v1.to_u32() >> 1u32).to_u16() != 0u16 {
+        heard.call(">FArchive::Serialize(${heard.thing(ark_place(16, 0))},${"@stack65552;"},${"${2i64}"})")
+    }
+    heard.call(">FArchive::SerializeBits(${heard.thing(ark_place(16, 0))},${"@stack65576;"},${"${1i64}"})")
+    heard.call(">FArchive::Serialize(${heard.thing(ark_place(16, 0))},${"@stack65576;"},${"${1i64}"})")
+    if (v3.to_u32() >> 1u32).to_u16() != 0u16 {
+        heard.call(">FArchive::Serialize(${heard.thing(ark_place(16, 0))},${"@stack65560;"},${"${2i64}"})")
+    }
+    heard.call(">FArchive::SerializeBits(${heard.thing(ark_place(16, 0))},${"@stack65576;"},${"${1i64}"})")
+    heard.call(">FArchive::Serialize(${heard.thing(ark_place(16, 0))},${"@stack65576;"},${"${1i64}"})")
+    if (v5.to_u32() >> 1u32).to_u16() != 0u16 {
+        heard.call(">FArchive::Serialize(${heard.thing(ark_place(16, 0))},${"@stack65568;"},${"${2i64}"})")
+    }
+    arg2 = true
+    if arg0.ar_is_loading {
+        arg3_at.pitch = ((((if v2 { 0u8 } else { (if arg0.ar_force_byte_swapping { (v1.to_u32() >> 9u32).to_u8() } else { (v1.to_u32() >> 1u32).to_u8() }) }).to_u32() | ((if v2 { 0u8 } else { (if arg0.ar_force_byte_swapping { (v1.to_u32() >> 1u32).to_u8() } else { (v1.to_u32() >> 9u32).to_u8() }) }).to_u32() << 8u32)).to_i32().to_f32() * 360.0f32) * 0.000015258789f32)
+        arg3_at.yaw = ((((if v4 { 0u8 } else { (if arg0.ar_force_byte_swapping { (v3.to_u32() >> 9u32).to_u8() } else { (v3.to_u32() >> 1u32).to_u8() }) }).to_u32() | ((if v4 { 0u8 } else { (if arg0.ar_force_byte_swapping { (v3.to_u32() >> 1u32).to_u8() } else { (v3.to_u32() >> 9u32).to_u8() }) }).to_u32() << 8u32)).to_i32().to_f32() * 360.0f32) * 0.000015258789f32)
+        arg3_at.roll = ((((if v6 { 0u8 } else { (if arg0.ar_force_byte_swapping { (v5.to_u32() >> 9u32).to_u8() } else { (v5.to_u32() >> 1u32).to_u8() }) }).to_u32() | ((if v6 { 0u8 } else { (if arg0.ar_force_byte_swapping { (v5.to_u32() >> 1u32).to_u8() } else { (v5.to_u32() >> 9u32).to_u8() }) }).to_u32() << 8u32)).to_i32().to_f32() * 360.0f32) * 0.000015258789f32)
+    }
     true
 }

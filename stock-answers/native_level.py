@@ -1,9 +1,11 @@
 """The level and clock shared with server questions, with unprovided fields left unreadable."""
 import struct
 
+import ark_image as image
 from ark_image import BASE
 from engine_calls import class_of, construct, register
-from world import first_actor, make_level, set_world_time
+from stock_archive import clear_allocations
+from world import first_actor, make_level, make_timers, set_world_time
 
 
 class Level:
@@ -11,6 +13,11 @@ class Level:
         # This world is running. It is neither loading a save nor writing a package.
         for flag in ("GWorldIsLoadingSaveGame", "GWorldIsSaveGame", "GIsSavingPackage"):
             a.set_global(flag, bytes(1))
+        # There is only the recorded game thread in the offline world.
+        for name in ("GRenderingThread", "GRHIThread", "GIsThreadedRendering", "GIsRenderingThreadSuspended"):
+            sizes = {n for _, n, kind, _ in a.by_name.get(name, ()) if kind == "data" and n}
+            if len(sizes) == 1:
+                a.set_global(name, bytes(sizes.pop()))
         world = self.world = a.alloc(a.layouts.size("UWorld"), "UWorld", zero=False)
         level = self.level = make_level(a, world, zero=False)
         for obj, kind in ((world, "UWorld"), (level, "ULevel")):
@@ -23,6 +30,8 @@ class Level:
             a.set(world, "UWorld", field, value)
         a.set(world, "UWorld", "StreamingLevels", bytes(a.layouts.field("UWorld", "StreamingLevels")[1]))
         set_world_time(a, world)
+        # As in the script world, the level has never paused.
+        a.set(world, "UWorld", "RealTimeSeconds", a.get(world, "UWorld", "TimeSeconds"))
 
         def place(at):
             a.set(at, "AActor", "Outer", level)
@@ -41,7 +50,41 @@ class Level:
         self.objects = {world: ("world", "UWorld"), level: ("level", "ULevel"),
                         state: ("state", "AShooterGameState"), settings: ("settings", "APrimalWorldSettings"),
                         instance: ("instance", "UShooterGameInstance")}
+        timers = make_timers(a, world)
+        self.objects[timers] = "timers", "FTimerManager"
+        mode = construct(a, "AShooterGameMode", before=place)
+        a.set(world, "UWorld", "AuthorityGameMode", mode)
+        a.set(state, "AGameState", "AuthorityGameMode", mode)
+        a.set(state, "AGameState", "GameModeClass", class_of(a, "AShooterGameMode"))
+        a.set(mode, "AGameMode", "GameState", state)
+        self.objects[mode] = "mode", "AShooterGameMode"
+        engine = construct(a, "UShooterEngine")
+        a.set_global("GEngine", struct.pack("<Q", engine))
+        a.set(engine, "UShooterEngine", "GameInstance", instance)
+        self.objects[engine] = "engine", "UShooterEngine"
+        options = construct(a, "UShooterGameUserSettings")
+        a.set(engine, "UEngine", "GameUserSettings", options)
+        self.objects[options] = "options", "UShooterGameUserSettings"
+        # CreateNewWorldContext constructs bitfields with read-modify-write.
+        # Zero only its fresh allocations, as the existing archive reader does.
+        handlers = clear_allocations(a)
+        try:
+            context = a.call("UEngine::CreateNewWorldContext", engine, a.get(world, "UWorld", "WorldType"))
+        finally:
+            a.handlers.update(handlers)
+        a.call("FWorldContext::SetCurrentWorld", context, world)
+        a.set(context, "FWorldContext", "OwningGameInstance", instance)
+        a.set(instance, "UGameInstance", "WorldContext", context)
+        self.objects[context] = "context", "FWorldContext"
+        if image.PROGRAM.name == "ShooterGame.exe":
+            viewport = construct(a, "UShooterGameViewportClient")
+            a.set(viewport, "UGameViewportClient", "World", world)
+            a.set(viewport, "UGameViewportClient", "GameInstance", instance)
+            a.set(engine, "UEngine", "GameViewport", viewport)
+            a.set(context, "FWorldContext", "GameViewport", viewport)
+            self.objects[viewport] = "viewport", "UShooterGameViewportClient"
         self.regions = [(p, a.layouts.size(t), label, t) for p, (label, t) in self.objects.items()]
+        self.by_type = {kind: p for p, (_, kind) in self.objects.items()}
 
     def place(self, a, kind, at):
         if kind == "AActor" or (0, "AActor") in a.layouts.of(kind)[2]:

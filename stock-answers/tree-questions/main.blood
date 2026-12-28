@@ -1,0 +1,120 @@
+/// Ask all the Blueprint classes on the server list. Only the digest of the answer leaves the box.
+namespace tree_questions
+
+const NAME: str = "UBTNode::GetNodeName"
+
+fn digest(text: str) -> str {
+    let sum = std.crypto.sha256(std.bytes.of_str(text).view_of())
+    let words = Vec.new<str>()
+    let digits = "0123456789abcdef"
+    for i in 0..16u64 {
+        let value = (sum[i * 2u64].to_u32() * 256u32 + sum[i * 2u64 + 1u64].to_u32()).to_f32()
+        let bits = std.f32.to_bits(value)
+        let word = ""
+        for b in 0u32..8u32 {
+            let digit = ((bits >> (28u32 - 4u32 * b)) & 15u32).to_u64()
+            word.push(digits[digit..digit + 1u64])
+        }
+        words.push(move word)
+    }
+    std.text.join(words, " ")
+}
+
+struct Batch {
+    world: u64
+    ark: u64
+    target: u64
+    rows: u64
+    nothing: u64
+    one: u64
+    size: u64
+    covered: u64
+    blocks: u64
+}
+
+fn begin(mut e: Emulator) -> Batch needs { Runtime } fails { Unanswered } {
+    let world = e.world()?
+    let ark = e.attr(world, c"ark")?
+    let layouts = e.attr(ark, c"layouts")?
+    let fstring = e.text("FString")?
+    let size = e.method(layouts, c"size", [fstring])?
+    let target = e.text(NAME)?
+    let coverage = e.method(ark, c"watch", [target])?
+    let zero = e.number(0u64)?
+    let one = e.number(1u64)?
+    let covered = e.method(coverage, c"__getitem__", [zero])?
+    let blocks = e.method(coverage, c"__getitem__", [one])?
+    let builtins = e.module("builtins")?
+    let nothing = e.attr(builtins, c"None")?
+    let questions = e.module("questions")?
+    let rows = e.method(questions, c"Rows", [world, one, zero, one])?
+    Batch { world, ark, target, rows, nothing, one, size, covered, blocks }
+}
+
+fn ask(mut e: Emulator, b: Batch, native: str, package: str, index: u64) -> str needs { Runtime, std.Unsafe } fails { Unanswered } {
+    let kind = e.text(native)?
+    let path = e.text(package)?
+    let obj = e.method(b.world, c"thing", [kind, path])?
+    let result = e.method(b.ark, c"alloc", [b.size])?
+    // Use the stock questioner's own memory-read hook for the value verdict.
+    if Runtime.set_attribute(e.assign, b.rows, c"subject", path) != 0i32 { fail Unanswered { why: "cannot set subject" } }
+    let reading = e.method(b.rows, c"reading", [b.target, path, obj, kind])?
+    let _ = e.method(reading, c"__enter__", [])?
+    let _ = e.method(b.ark, c"call", [b.target, obj, result])?
+    let _ = e.method(reading, c"__exit__", [b.nothing, b.nothing, b.nothing])?
+    let chars = e.method(b.ark, c"u64", [result])?
+    let text = e.method(b.ark, c"wide", [chars])?
+    let answer = e.read_string(text)?
+    let answers = e.attr(b.rows, c"answers")?
+    let number = e.number(index)?
+    let pair = e.method(answers, c"__getitem__", [number])?
+    let line = e.method(pair, c"__getitem__", [b.one])?
+    let read = e.read_string(line)?
+    if !read.starts_with("& $NAME\t$package\t") { fail Unanswered { why: "wrong read trace for $package" } }
+    "$read\n$NAME\t$package\t\t${digest(answer)}\n"
+}
+
+fn run() -> u8 needs { Runtime, std.Unsafe, std.sys.Host } fails { Unanswered } {
+    let args = std.os.args()
+    if args.len() != 2u64 { fail Unanswered { why: "tree_questions <libpython> <ark-server-list/content.tsv or --keys>" } }
+    if args[1] == "--keys" { let session = connect(args[0])?; return ask_keys(mut session)? }
+    let table = std.sys.Fs.read_text(args[1]) catch { _ => fail Unanswered { why: "cannot read the list" } }
+    let lines = table.lines()
+    let wanted = Set.new<str>()
+    for i in 0..lines.len() {
+        let c = lines[i].split("\t")
+        if c.len() >= 5u64 && c[0] == "tree node" && c[1].starts_with("/Game/") && c[4].is_empty() { let _ = wanted.insert(c[1].clone()) }
+    }
+    let e = connect(args[0])?
+    let batch = begin(mut e)?
+    let kept = e.held.len()
+    let total = 0u64
+    let answers = std.bytes.Bytes.new()
+    for i in 0..lines.len() {
+        let c = lines[i].split("\t")
+        if c.len() < 5u64 || c[0] != "creature behaviour" || !wanted.contains(c[1]) { continue }
+        let line = ask(mut e, batch, c[2], c[1], total) catch { Unanswered { why } => fail Unanswered { why: "${c[1]} $why" } }
+        answers.push_str(line)
+        let _ = wanted.remove(c[1])
+        total += 1u64
+        e.drop_since(kept)
+    }
+    if total == 0u64 || !wanted.is_empty() { fail Unanswered { why: "incomplete tree list, ${wanted.len()} classes missing" } }
+    let covered = Runtime.acquire(e.size, batch.covered)
+    let blocks = Runtime.acquire(e.size, batch.blocks)
+    e.drop_since(0u64)
+    if covered == 0u64 || covered > blocks || blocks == std.u64.MAX { fail Unanswered { why: "no coverage" } }
+    let columns = Vec.new<str>()
+    for i in 0..16u64 { columns.push("digest$i") }
+    let head = "# $NAME\t\t${std.text.join(columns, " ")}\n% $NAME\t$covered\t$blocks\n"
+    std.sys.Stdio.write_out(std.bytes.of_str(head).view_of()) catch { _ => fail Unanswered { why: "write failed" } }
+    std.sys.Stdio.write_out(answers.view_of()) catch { _ => fail Unanswered { why: "write failed" } }
+    std.sys.Stdio.eprintln("$total Blueprint nodes, $covered of $blocks blocks")
+    0u8
+}
+
+pub fn main() -> u8 {
+    provide { std.sys.Host } { provide { std.Unsafe } { provide { Runtime } {
+        run() catch { Unanswered { why } => { std.sys.Stdio.eprintln(why); 1u8 } }
+    } } }
+}

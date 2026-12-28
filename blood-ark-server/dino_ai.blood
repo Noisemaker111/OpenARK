@@ -75,7 +75,7 @@ pub struct DinoAi {
     /// `bIsBossDino`: arena boss creature (keeps target across the arena).
     pub is_boss: bool
     /// Its damaging cooked attacks, the first `attack_count` of them.
-    pub attacks: [AttackSpec; 8]
+    pub attacks: [AttackSpec; 16]
     pub attack_count: u8
     /// `AggroFactorDecreaseSpeed` per second, after `AggroFactorDecreaseGracePeriod`.
     pub aggro_fade: f32
@@ -146,7 +146,7 @@ pub fn DinoAi.unread() -> DinoAi {
         word_spacing: 1.0f32,
         replicate_pitch_while_swimming: false,
         is_boss: false,
-        attacks: [AttackSpec.none(), AttackSpec.none(), AttackSpec.none(), AttackSpec.none(), AttackSpec.none(), AttackSpec.none(), AttackSpec.none(), AttackSpec.none()],
+        attacks: [AttackSpec.none(); 16],
         attack_count: 0u8,
         aggro_fade: 0.1f32,
         aggro_grace: 9.0f32,
@@ -166,7 +166,7 @@ pub fn DinoAi.unread() -> DinoAi {
 
 /// @derived ShooterGameServer.pdb APrimalDinoAIController::GetTargetingDesire (0x005aabd0) cooked FTeamNameDefinition::TeamNameList
 pub fn DinoAi.hunts_team(a: DinoAi, team: i32) -> bool {
-    team > 0i32 && team < 64i32 && (a.hunts & (1u64 << team.to_u32())) != 0u64
+    team >= 0i32 && team < 64i32 && (a.hunts & (1u64 << team.to_u32())) != 0u64
 }
 
 /// @derived ShooterGameServer.pdb APrimalDinoAIController::FindTarget (0x005a7010) cooked HasEnemyTree (PrimalEarth/CoreAI/DinoFlee_BT.uasset)
@@ -208,6 +208,9 @@ pub struct TeamRule {
     pub players_only: bool
     /// `bForceTargetPlayersAndTamed`: targets players and tames even on an inclusion list (e.g. `Herbivores_Large_Aggressive`).
     pub force_players: bool
+    /// `bAllowTargetsOnOwnTeam`, and `bIgnoredByAllTeams`.
+    pub own_too: bool
+    pub ignored: bool
     pub list: Vec<str>
 }
 
@@ -223,7 +226,7 @@ pub fn load_team_rules(roots: ArkMapRoots) -> Vec<TeamRule> needs { std.sys.Fs }
         let owner = game_data[i].file
         let .Array { items } = game_data[i].prop.value else { continue }
         for k in 0..items.len() {
-            let rule = TeamRule { name: "", exclusion: false, inclusion: false, players_only: false, force_players: false, list: Vec.new<str>() }
+            let rule = TeamRule { name: "", exclusion: false, inclusion: false, players_only: false, force_players: false, own_too: false, ignored: false, list: Vec.new<str>() }
             if items[k] is .Struct { props } {
                 for j in 0..props.props.len() {
                     let p = props.props[j]
@@ -236,6 +239,10 @@ pub fn load_team_rules(roots: ArkMapRoots) -> Vec<TeamRule> needs { std.sys.Fs }
                         if p.tag is .Bool { value } { rule.inclusion = value != 0u8 }
                     } else if prop == "bTargetPlayersAndTamedOnly" {
                         if p.tag is .Bool { value } { rule.players_only = value != 0u8 }
+                    } else if prop == "bAllowTargetsOnOwnTeam" {
+                        if p.tag is .Bool { value } { rule.own_too = value != 0u8 }
+                    } else if prop == "bIgnoredByAllTeams" {
+                        if p.tag is .Bool { value } { rule.ignored = value != 0u8 }
                     } else if prop == "bForceTargetPlayersAndTamed" {
                         if p.tag is .Bool { value } { rule.force_players = value != 0u8 }
                     } else if prop == "TeamNameList" {
@@ -253,23 +260,35 @@ pub fn load_team_rules(roots: ArkMapRoots) -> Vec<TeamRule> needs { std.sys.Fs }
     out
 }
 
-/// An exclusion list attacks every team not on it (players are on none); an inclusion list
-/// attacks only the teams on it. A dino never hunts its own team.
-/// @derived ShooterGameServer.pdb APrimalDinoAIController::GetTargetingDesire cooked FTeamNameDefinition
-priv fn team_targets(teams: Vec<TeamRule>, own: str) -> (bool, u64) {
-    for t in 0..teams.len() {
-        if teams[t].name != own { continue }
-        let mask = 0u64
-        for other in 1..teams.len() {
-            if other == t || other >= 64u64 { continue }
-            let listed = teams[t].list.contains(teams[other].name.clone())
-            if (teams[t].exclusion && !listed) || (teams[t].inclusion && listed) {
-                mask = mask | (1u64 << other.to_u32())
-            }
-        }
-        return (teams[t].exclusion || teams[t].force_players, if teams[t].players_only { 0u64 } else { mask })
+/// Whether a creature of team `own` attacks survivors, and which of the wild teams: all but its own and those an exclusion
+/// list names, or only those an inclusion list names.
+/// @derived ShooterGameServer.pdb UPrimalGameData::CanTeamTarget (0x0072e530) cooked FNamedTeamDefinition
+priv fn team_targets(teams: Vec<TeamRule>, own: i32) -> (bool, u64) {
+    if own < 0i32 || own.to_u64() >= teams.len() { return (!teams.is_empty(), if teams.is_empty() { 0u64 } else { std.u64.MAX }) }
+    let t = own.to_u64()
+    let mask = 0u64
+    for other in 0..std.num.min(teams.len(), 64u64) {
+        if other == t && !teams[t].own_too || teams[t].players_only || teams[other].ignored { continue }
+        let listed = teams[t].list.contains(teams[other].name.clone())
+        if if teams[t].inclusion { listed } else { !teams[t].exclusion || !listed } { mask = mask | (1u64 << other.to_u32()) }
     }
-    (false, 0u64)
+    (teams[t].force_players || !teams[t].inclusion, mask)
+}
+
+/// The team of a creature nobody owns, as `untamed_team` has it.
+priv fn team_of(look: ClassSettings, teams: Vec<TeamRule>) -> i32 {
+    let name = look.text("TargetingTeamNameOverride")
+    if name.is_empty() || name.eq_ignore_ascii_case("None") { return look.whole("TargetingTeam") }
+    for t in 1..teams.len() { if teams[t].name.eq_ignore_ascii_case(name) { return t.to_u32().to_i32() } }
+    0i32
+}
+
+/// The class of the mind a creature gets when it stands up, or nothing for one that has none.
+/// @derived ShooterGameServer.pdb APawn::SpawnDefaultController (0x0261b890) AIControllerClass
+fn mind_of(roots: ArkMapRoots, dino: str) -> str needs { std.sys.Fs } {
+    let body = Vec.new<ChainLink>()
+    push_class_chain(roots, dino, mut body)
+    chain_object(body, "AIControllerClass")
 }
 
 /// Reads the behaviour of the dino Blueprint at `dino` (any `*_Character_BP`), or `.None` when
@@ -280,16 +299,13 @@ pub fn load_dino_ai(roots: ArkMapRoots, dino: str, teams: Vec<TeamRule>) -> Opti
     push_class_chain(roots, dino, mut body)
     if body.is_empty() { return .None }
     let controller = Vec.new<ChainLink>()
-    push_class_chain(roots, chain_object(body, "AIControllerClass"), mut controller)
-    if controller.is_empty() { return .None }
+    push_class_chain(roots, mind_of(roots, dino), mut controller)
+    let mindless = controller.is_empty()
 
-    let team = ""
-    if chain_value(body, "TargetingTeamNameOverride", 0i32) is .Some((c, v)) {
-        if v is .Name { v: n } { team = body[c].pkg.name(n) }
-    }
+    let look = read_class_settings(roots, dino)
     // `bTargetEverything` asks nothing of the teams.
     // @derived ShooterGameServer.pdb APrimalDinoAIController::GetTargetingDesire (0x005aabd0)
-    let (hunts_players, hunts) = if read_cooked_class_bool(roots, dino.clone(), "bTargetEverything") ?? false { (true, std.u64.MAX) } else { team_targets(teams, team) }
+    let (hunts_players, hunts) = if look.on("bTargetEverything") { (true, std.u64.MAX) } else { team_targets(teams, team_of(look, teams)) }
 
     // The tree that runs from an attacker is the controller's own; with none there is nothing to run.
     // @derived cooked PrimalEarth/CoreAI/Dino_BT BTTask_RunBehavior_13 ControllerProperty FleeFromAttackTree
@@ -298,7 +314,6 @@ pub fn load_dino_ai(roots: ArkMapRoots, dino: str, teams: Vec<TeamRule>) -> Opti
     let (reach, melee, impulse_only) = first_attack(roots, body)
     let (attacks, attack_count) = read_ai_attacks(roots, body)
     let poop_item = roots.item_kind(package_of_class_path(chain_object(body, "PoopItemClass")))
-    let look = read_class_settings(roots, dino)
     let movement = read_movement_settings(roots, dino)
     let land_mode_name = read_cooked_subobject_enum_name(roots, dino.clone(), "CharMoveComp", "DefaultLandMovementMode") ?? ""
     let default_land_mode = if land_mode_name == "MOVE_Falling" {
@@ -308,7 +323,7 @@ pub fn load_dino_ai(roots: ArkMapRoots, dino: str, teams: Vec<TeamRule>) -> Opti
     } else {
         MODE_WALKING
     }
-    .Some(DinoAi {
+    let ai = DinoAi {
         cooked: true,
         sight_range: chain_f32(controller, "NaturalTargetingRange", 0i32, 3000.0f32),
         traits: read_target_traits(roots, dino, chain_object(body, "AIControllerClass"), body, controller),
@@ -372,7 +387,16 @@ pub fn load_dino_ai(roots: ArkMapRoots, dino: str, teams: Vec<TeamRule>) -> Opti
         poop_min: chain_f32(body, "UntamedPoopTimeMinInterval", 0i32, 0.0f32),
         poop_max: chain_f32(body, "UntamedPoopTimeMaxInterval", 0i32, 0.0f32),
         flight: load_flight_facts(roots, dino, controller),
-    })
+    }
+    .Some(if mindless { ai.without_mind() } else { ai })
+}
+
+/// A creature whose class names no mind (a raft, a boss's tentacle) looks for nobody, goes nowhere and strikes at nothing by itself.
+/// @derived ShooterGameServer.pdb APawn::SpawnDefaultController (0x0261b890): without an AIControllerClass it gets no controller
+fn DinoAi.without_mind(a: DinoAi) -> DinoAi {
+    let anger = a.anger
+    anger.keeps_none = true
+    DinoAi { sight_range: 0.0f32, day_sight_range: 0.0f32, night_sight_range: 0.0f32, dont_wander: true, hunts_players: false, hunts: 0u64, searches: false, flees: false, attack_count: 0u8, anger, ..a }
 }
 
 /// @derived ShooterGameServer.pdb APrimalDinoAIController::GetTargetingDesire (0x005aabd0); cooked AIController Blueprints
@@ -408,15 +432,16 @@ priv fn read_anger(roots: ArkMapRoots, dino: str, brain: str, controller: Vec<Ch
 
 /// @derived ShooterGameServer.pdb APrimalDinoAIController::GetTargetingDesire (0x005aabd0), cooked Dino and AIController Blueprints
 priv fn read_target_traits(roots: ArkMapRoots, dino: str, brain: str, body: Vec<ChainLink>, controller: Vec<ChainLink>) -> TargetTraits needs { std.sys.Fs } {
-    let marks = 0u8
-    if read_cooked_class_bool(roots, dino.clone(), "bIsCarnivore") ?? false { marks = marks | TRAIT_CARNIVORE }
-    if read_cooked_class_bool(roots, dino.clone(), "bIsBigDino") ?? false { marks = marks | TRAIT_BIG }
-    if read_cooked_class_bool(roots, dino.clone(), "bIgnoreTargetingCarnivores") ?? false { marks = marks | TRAIT_SPARES_CARNIVORES }
-    if read_cooked_class_bool(roots, dino.clone(), "bTargetingIgnoreWildDinos") ?? false { marks = marks | TRAIT_IGNORES_WILD }
-    if read_cooked_class_bool(roots, dino.clone(), "bTargetingIgnoredByWildDinos") ?? false { marks = marks | TRAIT_IGNORED_BY_WILD }
-    if read_cooked_class_bool(roots, dino.clone(), "bIgnoreTargetingLiveUnriddenDinos") ?? false { marks = marks | TRAIT_IGNORES_LIVE_UNRIDDEN }
-    if read_cooked_class_bool(roots, brain.clone(), "bForceOnlyTargetingPlayers") ?? false { marks = marks | TRAIT_ONLY_PLAYERS }
-    if read_cooked_class_bool(roots, brain.clone(), "bForceOnlyTargetingPlayerOrTamed") ?? false { marks = marks | TRAIT_ONLY_PLAYERS_OR_TAMED }
+    let own = read_class_settings(roots, dino)
+    let mind = read_class_settings(roots, brain)
+    let marks = 0u32
+    for (name, mark) in [("bIsCarnivore", TRAIT_CARNIVORE), ("bIsBigDino", TRAIT_BIG), ("bIgnoreTargetingCarnivores", TRAIT_SPARES_CARNIVORES), ("bTargetingIgnoreWildDinos", TRAIT_IGNORES_WILD),
+        ("bTargetingIgnoredByWildDinos", TRAIT_IGNORED_BY_WILD), ("bIgnoreTargetingLiveUnriddenDinos", TRAIT_IGNORES_LIVE_UNRIDDEN), ("bIsCorrupted", TRAIT_CORRUPTED), ("bIsVehicle", TRAIT_VEHICLE),
+        ("bPreventTargetingAndMovement", TRAIT_NEVER_WANTED), ("bCanTargetVehicles", TRAIT_TAKES_VEHICLES), ("bIsWaterDino", TRAIT_WATER), ("bIsAmphibious", TRAIT_AMPHIBIOUS), ("bUseAmphibiousTargeting", TRAIT_AMPHIBIOUS),
+        ("bFlyerDisableEnemyTargetingMaxDeltaZ", TRAIT_WANTED_AT_ANY_HEIGHT)] { if own.on(name) { marks = marks | mark } }
+    for (name, mark) in [("bForceOnlyTargetingPlayers", TRAIT_ONLY_PLAYERS), ("bForceOnlyTargetingPlayerOrTamed", TRAIT_ONLY_PLAYERS_OR_TAMED)] { if mind.on(name) { marks = marks | mark } }
+    // One in the water or the air reaches a flyer anywhere, and so does a wild one that acts the same hurt or not.
+    let anywhere = own.on("bIsWaterDino") || own.on("bIsFlyerDino") || mind.text("HasEnemyTree") == mind.text("FleeFromAttackTree")
     TargetTraits {
         desirability: chain_f32(body, "BaseTargetingDesirability", 0i32, 1.0f32),
         player_multiplier: chain_f32(body, "AttackPlayerDesirabilityMultiplier", 0i32, 1.0f32),
@@ -425,7 +450,9 @@ priv fn read_target_traits(roots: ArkMapRoots, dino: str, brain: str, body: Vec<
         exponent: chain_f32(controller, "TargetingDistanceReductionFactorExponent", 0i32, 0.6f32),
         beyond: chain_f32(controller, "BeyondTargetingRangeAggroAddition", 0i32, -0.2f32),
         aggro_multiplier: chain_f32(controller, "AggroFactorDesirabilityMultiplier", 0i32, 2.8f32),
-        weighs_anger: read_cooked_class_bool(roots, brain, "bUseImprovedAggroFalloffBehavior") ?? false,
+        hides_below: own.number("PlayAnimBelowHealthPercent"),
+        weighs_anger: mind.on("bUseImprovedAggroFalloffBehavior"),
+        flyer_over: if anywhere { std.f32.INFINITY } else { mind.number_or("LandDinoMaxFlyerTargetDeltaZ", 200.0f32) + 2.35f32 * load_collision_shape(roots, dino).half_height },
         marks,
     }
 }
@@ -536,10 +563,10 @@ pub fn react_to_hit(mut actors: WorldActor.SoA, mut gp: ActorGameplay.SoA, victi
     if range <= 0.0f32 || rules.keeps_none || (damage <= 0.0f32 && !rules.calls_unhurt) { return }
     if rules.asks { gp.calls_out[victim] = (attacker, amount + (if gp.calls_out[victim].0 == attacker { gp.calls_out[victim].1 } else { 0.0f32 })); return }
     let team = gp.targeting_team[victim]
-    let meat = (gp.ai[victim].traits.marks & TRAIT_CARNIVORE) != 0u8
+    let meat = (gp.ai[victim].traits.marks & TRAIT_CARNIVORE) != 0u32
     for j in 0..gp.is_dead.len() {
         if !may_hear_call(actors, gp, victim, j, attacker.to_u64(), range) { continue }
-        if !rules.calls_on(team, meat, gp.ai[j].anger, gp.targeting_team[j], (gp.ai[j].traits.marks & TRAIT_CARNIVORE) != 0u8) { continue }
+        if !rules.calls_on(team, meat, gp.ai[j].anger, gp.targeting_team[j], (gp.ai[j].traits.marks & TRAIT_CARNIVORE) != 0u32) { continue }
         hears_call(actors, mut gp, victim, j, attacker, amount, range)
     }
 }

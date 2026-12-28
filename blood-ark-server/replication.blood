@@ -140,6 +140,19 @@ pub fn NetGuidCache.get_or_assign_static(
     guid
 }
 
+/// Find an existing named object without letting a client allocate new IDs.
+/// @derived ShooterGameServer.pdb UPackageMapClient::InternalLoadObject
+fn NetGuidCache.find_static_path(c: NetGuidCache, path: str) -> Option<NetworkGuid> {
+    let parts = path.split(".")
+    let outer = NetworkGuid.invalid()
+    for i in 0..parts.len() {
+        let .Some(val) = c.by_key.lookup(guid_key(outer, parts[i])) else { return .None }
+        outer = NetworkGuid { val }
+        if outer.is_dynamic() { return .None }
+    }
+    if outer.is_valid() { .Some(outer) } else { .None }
+}
+
 /// Registers a full slash-and-dot UE 4.5 path like
 /// `"/Game/PrimalEarth/Dinos/Dodo/Dodo_Character_BP.Dodo_Character_BP_C"`.
 /// @derived ShooterGameServer.pdb UPackageMapClient::InternalWriteObject (0x02615a30)
@@ -1184,10 +1197,7 @@ pub fn read_prop_value(
         .PackedObject => if r.read_bit(buf)? { pm.read_object_param(mut r, buf)? } else { .Object { v: NetworkGuid.invalid() } }
         .BoolWord => .Bool { v: r.read_u32(buf)? != 0u32 }
         // A client names an object it has no NetGUID for by path (`DEFAULT` guid + outer chain).
-        .ClassRef => {
-            let (v, path) = pm.read_object_path_ref(mut r, buf)?
-            if v.is_default() { .Str { v: move path } } else { .Object { v } }
-        }
+        .ClassRef => pm.read_named_target(mut r, buf)?
         .Vector => .Vector { v: r.read_vec3_raw(buf)? }
         .Vector2D => {
             let x = r.read_f32(buf)?

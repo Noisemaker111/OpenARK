@@ -11,8 +11,8 @@ from questions import family
 USED, LOADED = "UPrimalItem::Used", f"{BAG}::LoadedFromSaveGame"
 USED_FLAGS = ("bConsumeItemOnUse", "bPreventConsumeItemOnDrag", "bDragClearDyedItem", "bIsItemSkin", "bUseOnItemWeaponRemoveClipAmmo", "bUseOnItemSetIndexAsDestinationItemCustomData")
 LOADED_FLAGS = ("bDeprecateItem", "bDeprecateBlueprint", "bAllowInvalidItemVersion", "bIsMisssionItem")
-# One saved long ago, one saved as it is made today, a blueprint, one on the hotbar, and one its holder wears.
-SAVED = ("old", "new", "blueprint", "on_the_hotbar", "worn")
+# One saved long ago, one saved as it is made today, one saved before its class began to ask for a version, a blueprint, one on the hotbar, and one its holder wears.
+SAVED = ("old", "new", "before_versions", "blueprint", "on_the_hotbar", "worn")
 
 
 @family("item_used_onto", USED)
@@ -110,14 +110,16 @@ def item_kept(w, rows):
             a.write(carried, struct.pack("<Q", item))
             a.set(bag, BAG, place, struct.pack("<Qii", carried, 1, 1))
             a.set(item, ITEM, "ItemVersion", a.get(item, ITEM, "LastValidItemVersion") & 0xFF if how == "new" else 0)
+            if how == "before_versions":
+                a.set(item, ITEM, "LastValidItemVersion", 1)
             a.set(item, ITEM, "SlotIndex", 3 if how == "on_the_hotbar" else 0xFFFFFFFF)
             a.set(item, ITEM, "bIsBlueprint", int(how == "blueprint"))
             a.set(item, ITEM, "bEquippedItem", int(how == "worn"))
-            with rows.reading(LOADED, package, item, ITEM, marks=LOADED_FLAGS, unsaid=("EggDinoClassToSpawn", "ItemQuantity", "SpoilingTime", "MaxItemQuantity")):
-                a.call(LOADED, bag)
+            a.call(LOADED, bag)
             count = struct.unpack("<Qii", a.read(bag + a.layouts.field(BAG, place)[0], 16))[1]
             rows.add(LOADED, package, [how], [float(count == 1 and not left["out"])])
 
-        for how in SAVED:
-            rows.part(how, lambda: ask(how))
+        with rows.reading(LOADED, package, item, ITEM, marks=LOADED_FLAGS, unsaid=("EggDinoClassToSpawn", "ItemQuantity", "SpoilingTime", "MaxItemQuantity")):
+            for how in SAVED:
+                rows.part(how, lambda: ask(how))
     rows.each(everything, one)

@@ -19,6 +19,7 @@ def link_profile(world):
     if world.cooked.native(package) != kind[1:]:
         raise Unanswered('unexpected native profile class')
     world.blueprint_class(package)
+    world.blueprints.lay_out(package)
     a.write(cls, struct.pack('<Q', BASE + a.table_of('UBlueprintGeneratedClass')))
     a.set(cls, 'UClass', 'MinAlignment', world.blueprints.struct_alignment(kind))
     active = False

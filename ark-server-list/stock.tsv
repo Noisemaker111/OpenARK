@@ -395,11 +395,11 @@ server call	APlayerController::ClientAddTextureStreamingLoc	no server code and n
 server call	APlayerController::ClientCancelPendingMapChange	no server code and no script sends it
 server call	APlayerController::ClientCapBandwidth	
 server call	APlayerController::ClientClearCameraLensEffects	
-server call	APlayerController::ClientCommitMapChange	
+server call	APlayerController::ClientCommitMapChange	no server code and no script sends it
 server call	APlayerController::ClientEnableNetworkVoice	
 server call	APlayerController::ClientFlushLevelStreaming	no server code and no script sends it
 server call	APlayerController::ClientForceGarbageCollection	no server code and no script sends it
-server call	APlayerController::ClientGameEnded	
+server call	APlayerController::ClientGameEnded	no server code and no script sends it
 server call	APlayerController::ClientGotoState	
 server call	APlayerController::ClientIgnoreLookInput	no server code and no script sends it
 server call	APlayerController::ClientIgnoreMoveInput	no server code and no script sends it
@@ -423,7 +423,7 @@ server call	APlayerController::ClientProcessSimpleNetExecCommandBP
 server call	APlayerController::ClientProcessSimpleNetExecCommandUnreliableBP	
 server call	APlayerController::ClientReceiveLocalizedMessage	
 server call	APlayerController::ClientRepObjRef	
-server call	APlayerController::ClientReset	
+server call	APlayerController::ClientReset	no server code and no script sends it
 server call	APlayerController::ClientRestart	
 server call	APlayerController::ClientRetryClientRestart	
 server call	APlayerController::ClientReturnToMainMenu	
@@ -629,7 +629,7 @@ server call	AShooterPlayerController::ClientNotifyDinoKill
 server call	AShooterPlayerController::ClientNotifyEditText	
 server call	AShooterPlayerController::ClientNotifyHitHarvest	
 server call	AShooterPlayerController::ClientNotifyLevelUp	
-server call	AShooterPlayerController::ClientNotifyListenServerOutOfRange	
+server call	AShooterPlayerController::ClientNotifyListenServerOutOfRange	no server code and no script sends it
 server call	AShooterPlayerController::ClientNotifyMessageOfTheDay	
 server call	AShooterPlayerController::ClientNotifyPaintFinished	
 server call	AShooterPlayerController::ClientNotifyPlayerDeath	
@@ -1450,7 +1450,7 @@ timed	AActor::ForceReplicateNowWithChannel
 timed	AActor::ReceiveTick	
 timed	AActor::Tick	
 timed	AActor::TickActor	
-timed	ABasePlayerController::ClientStartOnlineGame_Implementation	
+timed	ABasePlayerController::ClientStartOnlineGame_Implementation	only a player's own game starts it: no code a server can run does
 timed	ACharacter::OnRep_ReplicatedBasedMovement	
 timed	ACompanionEventTrigger::Tick	
 timed	AController::TickActor	
@@ -1492,9 +1492,9 @@ timed	APainCausingVolume::ActorEnteredVolume (its timer)
 timed	APartyBeaconHost::Tick	
 timed	APawn::Tick	
 timed	APlayerController::BeginInactiveState (its timer)	
-timed	APlayerController::ClientCommitMapChange	
+timed	APlayerController::ClientCommitMapChange	only a player's own game starts it: no code a server can run does
 timed	APlayerController::DelayedNetCleanup	
-timed	APlayerController::DelayedPrepareMapChange	
+timed	APlayerController::DelayedPrepareMapChange	only a player's own game starts it: no code a server can run does
 timed	APlayerController::TickActor	
 timed	APrimalBotCharacter::Tick	
 timed	APrimalBuff::Deactivate	
@@ -1509,7 +1509,7 @@ timed	APrimalBuff_Companion::Tick
 timed	APrimalBuff_Companion::Timer_CheckForValidInstigator	
 timed	APrimalBuff_Grappled::InitGrappleBuff	
 timed	APrimalBuff_Grappled::Tick	
-timed	APrimalBuff_MissionData::AutoHideIndicatorParticles	
+timed	APrimalBuff_MissionData::AutoHideIndicatorParticles	only a player's own game starts it: no code a server can run does
 timed	APrimalBuff_MissionData::PostBeginPlay	
 timed	APrimalBuff_MissionData::Tick	
 timed	APrimalCharacter::DestroyByMeshing	
@@ -1537,7 +1537,7 @@ timed	APrimalDinoCharacter::ForceClearRider
 timed	APrimalDinoCharacter::GiveDeathDossier	
 timed	APrimalDinoCharacter::InternalRemoveDinoFromTamingArray	
 timed	APrimalDinoCharacter::KeepFlightTimer	
-timed	APrimalDinoCharacter::PlayChargingAnim	
+timed	APrimalDinoCharacter::PlayChargingAnim	only a player's own game starts it: no code a server can run does
 timed	APrimalDinoCharacter::RepairCheckTimer	
 timed	APrimalDinoCharacter::ResetTakingOff	
 timed	APrimalDinoCharacter::ServerSleepingTick	
@@ -1547,7 +1547,7 @@ timed	APrimalDinoCharacter::Tick
 timed	APrimalDinoCharacter::UpdateAttackTargets	
 timed	APrimalProjectileArrow::PickUpCheck	
 timed	APrimalProjectileBoomerang::Tick	
-timed	APrimalProjectileFlare::ActivateSecondParticles	
+timed	APrimalProjectileFlare::ActivateSecondParticles	only a player's own game starts it: no code a server can run does
 timed	APrimalProjectileFlare::ApplyRandomMovement	
 timed	APrimalProjectileFlare::Tick	
 timed	APrimalProjectileGrapplingHook::Tick	
@@ -1569,12 +1569,12 @@ timed	APrimalStructure::DelayedCleanUpTree
 timed	APrimalStructure::DelayedDisableSnapParent	
 timed	APrimalStructure::DestroyByMeshing	
 timed	APrimalStructure::DoDie	
-timed	APrimalStructure::FadeInEffectTick	
-timed	APrimalStructure::OnRep_AttachmentReplication	
+timed	APrimalStructure::FadeInEffectTick	only a player's own game starts it: no code a server can run does
+timed	APrimalStructure::OnRep_AttachmentReplication	only a player's own game starts it: no code a server can run does
 timed	APrimalStructure::PostSpawnInitialize	
 timed	APrimalStructure::RepairCheckTimer	
 timed	APrimalStructureBearTrap::DecreaseDamageTimer	
-timed	APrimalStructureBearTrap::HideAnimatedSK	
+timed	APrimalStructureBearTrap::HideAnimatedSK	only a player's own game starts it: no code a server can run does
 timed	APrimalStructureBearTrap::PeriodicalTrapDamageTimer	
 timed	APrimalStructureDoor::DelayedGotoDoorStateTimer	
 timed	APrimalStructureDoor::Tick	
@@ -1583,11 +1583,11 @@ timed	APrimalStructureElevatorTrack::Tick
 timed	APrimalStructureExplosive::ApplyPlacementPreview	
 timed	APrimalStructureExplosive::Tick	
 timed	APrimalStructureItemContainer::CheckAutoReactivate	
-timed	APrimalStructureItemContainer::CheckForDeathCacheEmitter	
+timed	APrimalStructureItemContainer::CheckForDeathCacheEmitter	only a player's own game starts it: no code a server can run does
 timed	APrimalStructureItemContainer::CheckFuelSetActive	
 timed	APrimalStructureItemContainer::DeferredNotifyItemAdded	
 timed	APrimalStructureItemContainer::EnableActive	
-timed	APrimalStructureItemContainer::MovePowerJunctionLink	
+timed	APrimalStructureItemContainer::MovePowerJunctionLink	only a player's own game starts it: no code a server can run does
 timed	APrimalStructureItemContainer::RefreshInventoryItemCounts	
 timed	APrimalStructureItemContainer::RefreshPowerJunctionLink	
 timed	APrimalStructureItemContainer::TryActivation	
@@ -1611,8 +1611,8 @@ timed	APrimalStructureTurret::Tick
 timed	APrimalStructureTurretBallista::Tick	
 timed	APrimalStructureTurretPlant::RecoverHealthTimer	
 timed	APrimalTargetableActor::Suicide	
-timed	APrimalWeaponBoomerang::CheckForBoomerangDesync	
-timed	APrimalWeaponBoomerang::ForceBoomerangSync	
+timed	APrimalWeaponBoomerang::CheckForBoomerangDesync	only a player's own game starts it: no code a server can run does
+timed	APrimalWeaponBoomerang::ForceBoomerangSync	only a player's own game starts it: no code a server can run does
 timed	APrimalWeaponBoomerang::UnHideArrow	
 timed	APrimalWeaponBow::AttachArrow3PToBow	
 timed	APrimalWeaponBow::Tick	
@@ -1647,11 +1647,11 @@ timed	AShooterCharacter::PlayHatHiddenAnim (its timer)
 timed	AShooterCharacter::PlaySpawnIntro	
 timed	AShooterCharacter::Tick	
 timed	AShooterCharacter::UnlockHeadPosition	
-timed	AShooterCharacter::UpdateAutoFire	
-timed	AShooterCharacter::UpdateAutoJump	
-timed	AShooterCharacter::UpdateAutoMove	
-timed	AShooterCharacter::UpdateAutoPlayer	
-timed	AShooterCharacter::UpdateAutoTurn	
+timed	AShooterCharacter::UpdateAutoFire	only a player's own game starts it: no code a server can run does
+timed	AShooterCharacter::UpdateAutoJump	only a player's own game starts it: no code a server can run does
+timed	AShooterCharacter::UpdateAutoMove	only a player's own game starts it: no code a server can run does
+timed	AShooterCharacter::UpdateAutoPlayer	only a player's own game starts it: no code a server can run does
+timed	AShooterCharacter::UpdateAutoTurn	only a player's own game starts it: no code a server can run does
 timed	AShooterGameMode::ChatLogFlushOnTick	
 timed	AShooterGameMode::CheckArkTributeAvailability	
 timed	AShooterGameMode::CheckGlobalEnables	
@@ -1676,11 +1676,11 @@ timed	AShooterHUD::ShowSpawnUIForTransferredPlayer	the player's screen: made for
 timed	AShooterHUD::TutorialEndTimer	the player's screen: made for a local player only
 timed	AShooterPlayerController::AsyncLoadInventory	
 timed	AShooterPlayerController::AttemptTransferRedownload	
-timed	AShooterPlayerController::CheckForPlayerInventory	
-timed	AShooterPlayerController::CheckforOrbiting	
-timed	AShooterPlayerController::CloseSteamStatusScene	
+timed	AShooterPlayerController::CheckForPlayerInventory	only a player's own game starts it: no code a server can run does
+timed	AShooterPlayerController::CheckforOrbiting	only a player's own game starts it: no code a server can run does
+timed	AShooterPlayerController::CloseSteamStatusScene	only a player's own game starts it: no code a server can run does
 timed	AShooterPlayerController::DelayedTeamSpectatorSetup	
-timed	AShooterPlayerController::DisableEnemyInvisible	
+timed	AShooterPlayerController::DisableEnemyInvisible	only a player's own game starts it: no code a server can run does
 timed	AShooterPlayerController::DoDestroyTribeIdStructures	
 timed	AShooterPlayerController::DoFlushLevelStreaming	
 timed	AShooterPlayerController::DownloadTransferredPlayerCharacter	
@@ -1692,8 +1692,8 @@ timed	AShooterPlayerController::OnRepeatUseHeldTimer
 timed	AShooterPlayerController::OnUseHeldTimer	
 timed	AShooterPlayerController::SaveProfile	
 timed	AShooterPlayerController::ServerRequestTamingInfoList	
-timed	AShooterPlayerController::ShowPermaAttachDialog	
-timed	AShooterPlayerController::ShowTransferCharacterConfirmationDialog	
+timed	AShooterPlayerController::ShowPermaAttachDialog	only a player's own game starts it: no code a server can run does
+timed	AShooterPlayerController::ShowTransferCharacterConfirmationDialog	only a player's own game starts it: no code a server can run does
 timed	AShooterPlayerController::StartEmoteSelection	
 timed	AShooterPlayerController::StartInventoryRadialSelector	
 timed	AShooterPlayerController::StartPlayerActionRadialSelector	
@@ -1713,7 +1713,7 @@ timed	AShooterWeapon::AttachMeshToPawn
 timed	AShooterWeapon::CheckForMeleeAttack	
 timed	AShooterWeapon::ClearClientReload	
 timed	AShooterWeapon::DoHandleFiring	
-timed	AShooterWeapon::DoReregisterAllComponents	
+timed	AShooterWeapon::DoReregisterAllComponents	only a player's own game starts it: no code a server can run does
 timed	AShooterWeapon::EndDoMeleeSwing	
 timed	AShooterWeapon::EndMeleeSwing	
 timed	AShooterWeapon::OnEquipFinished	
@@ -1752,7 +1752,7 @@ timed	UBattlEyeChannel::Tick
 timed	UBeamWeaponComponent::TickComponent	
 timed	UBehaviorTreeComponent::TickComponent	
 timed	UBrainComponent::TickComponent	
-timed	UBrushComponent::DisableDrawInGame	
+timed	UBrushComponent::DisableDrawInGame	only a player's own game starts it: no code a server can run does
 timed	UChannel::Tick	
 timed	UCharacterMovementComponent::TickComponent	
 timed	UCharacterViewPanelWidget::RefreshPreviewWidget	a menu: only a game window shows one
@@ -1782,7 +1782,7 @@ timed	UPaintingCache::Tick
 timed	UPaintingStreamingComponent::TickComponent	
 timed	UParticleSystemComponent::TickComponent	
 timed	UPawnAction_BlueprintBase::Tick	
-timed	UPawnAction_Move::DeferredPerformMoveAction	
+timed	UPawnAction_Move::DeferredPerformMoveAction	only a player's own game starts it: no code a server can run does
 timed	UPawnAction_Move::TryToRepath	
 timed	UPawnActionsComponent::TickComponent	
 timed	UPawnSensingComponent::OnTimer	
@@ -1905,7 +1905,7 @@ setting	AActor::bOnlyReplicateOnNetForcedUpdate
 setting	AActor::bPreventActorStasis	
 setting	AActor::bPreventCharacterBasing	
 setting	AActor::bPreventCharacterBasingAllowSteppingUp	
-setting	AActor::bPreventLevelBoundsRelevant	
+setting	AActor::bPreventLevelBoundsRelevant	only a player's own game looks at it: no code a server can run reads it
 setting	AActor::bPreventOnDedicatedServer	
 setting	AActor::bPreventSaving	
 setting	AActor::bReplicateMovement	
@@ -1919,7 +1919,7 @@ setting	AActor::bUseBPForceAllowsInventoryUse
 setting	AActor::bUseBPGetBonesToHideOnAllocation	
 setting	AActor::bUseBPGetHUDDrawLocationOffset	
 setting	AActor::bUseBPGetMultiUseCenterText	
-setting	AActor::bUseBPGetShowDebugAnimationComponents	
+setting	AActor::bUseBPGetShowDebugAnimationComponents	only a player's own game looks at it: no code a server can run reads it
 setting	AActor::bUseBPInventoryItemDropped	
 setting	AActor::bUseBPInventoryItemUsed	
 setting	AActor::bUseBPOverrideTargetingLocation	
@@ -1997,7 +1997,7 @@ setting	AGameMode::HUDClass
 setting	AGameMode::PlayerControllerClass	
 setting	AHazardTrigger::Bounds	
 setting	AHazardTrigger_Slide::ActivationIncrement	
-setting	AHazardTrigger_Slide::FinalEmitter	
+setting	AHazardTrigger_Slide::FinalEmitter	only a player's own game looks at it: no code a server can run reads it
 setting	AHazardTrigger_Slide::ImpactEmitter	
 setting	AHazardTrigger_Slide::Impulse	
 setting	AHazardTrigger_Slide::MaxProjectileInterval	
@@ -2007,7 +2007,7 @@ setting	AHazardTrigger_Slide::MinTimeBetweenActivations
 setting	AHazardTrigger_Slide::MinWarningInterval	
 setting	AHazardTrigger_Slide::ProjectileClass	
 setting	AHazardTrigger_Slide::SplineSeparation	
-setting	AHazardTrigger_Slide::WarningEmitter	
+setting	AHazardTrigger_Slide::WarningEmitter	only a player's own game looks at it: no code a server can run reads it
 setting	AHordeCrateManager::CrateDifficultyLevels	
 setting	AHordeCrateManager::ElementNodeDifficultyLevels	
 setting	AHordeCrateManager::MaxDelayBeforeInitialEvent	
@@ -2220,7 +2220,7 @@ setting	APrimalBuff::DeactivateAfterTime
 setting	APrimalBuff::DeactivationLifespan	
 setting	APrimalBuff::DepleteInstigatorItemDurabilityPerSecond	
 setting	APrimalBuff::DinoColorizationInterpSpeed	
-setting	APrimalBuff::DinoColorizationPriority	
+setting	APrimalBuff::DinoColorizationPriority	only a player's own game looks at it: no code a server can run reads it
 setting	APrimalBuff::ForceNetworkSpatializationBuffMaxLimitNum	
 setting	APrimalBuff::ForceNetworkSpatializationBuffMaxLimitRange	
 setting	APrimalBuff::ForceNetworkSpatializationMaxLimitBuffType	
@@ -2268,6 +2268,7 @@ setting	APrimalBuff::bAddReactivates
 setting	APrimalBuff::bAddResetsBuffTime	
 setting	APrimalBuff::bAllowBuffStasis	
 setting	APrimalBuff::bAllowBuffWhenInstigatorDead	
+setting	APrimalBuff::bAlwaysShowBuffDescription	only a player's own game looks at it: no code a server can run reads it
 setting	APrimalBuff::bAlwaysShowBuffDescription	only the player's own screen shows it
 setting	APrimalBuff::bAoEApplyDamageAllTargetables	
 setting	APrimalBuff::bAoEBuffAllowIfAlreadyBuffed	
@@ -2328,6 +2329,7 @@ setting	APrimalBuff::bOnlyTickIfPlayerCharacter
 setting	APrimalBuff::bOnlyTickWhenPossessed	
 setting	APrimalBuff::bOnlyTickWhenVisible	
 setting	APrimalBuff::bOnlyUseInventoryWeightMultipliersUnderwater	
+setting	APrimalBuff::bOverrideBuffDescription	only a player's own game looks at it: no code a server can run reads it
 setting	APrimalBuff::bOverrideBuffDescription	only the player's own screen shows it
 setting	APrimalBuff::bOverrideBuffType	
 setting	APrimalBuff::bOverrideCharacterLanding	
@@ -2419,7 +2421,7 @@ setting	APrimalBuff_Grappled::SwingingVelocityDampingRate_OwnerInput
 setting	APrimalBuff_Grappled::SwingingVelocityDampingRate_Pulling	
 setting	APrimalBuff_Grappled::SwingingVelocityDampingRate_Releasing	
 setting	APrimalBuff_Grappled::TetherAutoDetachUnderLength	
-setting	APrimalBuff_Grappled::TetherBreakLimit_GrappledActorAboveVelocity	
+setting	APrimalBuff_Grappled::TetherBreakLimit_GrappledActorAboveVelocity	only a player's own game looks at it: no code a server can run reads it
 setting	APrimalBuff_Grappled::TetherMaxLength	
 setting	APrimalBuff_Grappled::TetherMinLength	
 setting	APrimalBuff_Grappled::TetherPullAcceleration	
@@ -2553,7 +2555,7 @@ setting	APrimalCharacter::bDieIfLeftWater
 setting	APrimalCharacter::bDontActuallyEmitPoop	
 setting	APrimalCharacter::bDraggedFromExtremitiesOnly	
 setting	APrimalCharacter::bEnableIK	
-setting	APrimalCharacter::bEnableMoveCollapsing	
+setting	APrimalCharacter::bEnableMoveCollapsing	only a player's own game looks at it: no code a server can run reads it
 setting	APrimalCharacter::bFlyingOrWaterDinoPreventBackwardsRun	
 setting	APrimalCharacter::bForceAlwaysUpdateMesh	
 setting	APrimalCharacter::bForceIKOnDedicatedServer	
@@ -2615,7 +2617,7 @@ setting	APrimalCharacter::bUseBPModifyFOVInterpSpeed
 setting	APrimalCharacter::bUseBPNotifyBumpedByPawn	
 setting	APrimalCharacter::bUseBPNotifyBumpedPawn	
 setting	APrimalCharacter::bUseBPOnAnimPlayedNotify	
-setting	APrimalCharacter::bUseBPOnAttachmentReplication	
+setting	APrimalCharacter::bUseBPOnAttachmentReplication	only a player's own game looks at it: no code a server can run reads it
 setting	APrimalCharacter::bUseBPOnLanded	
 setting	APrimalCharacter::bUseBPOnLethalDamage	
 setting	APrimalCharacter::bUseBPOnMassTeleportEvent	
@@ -2640,7 +2642,7 @@ setting	APrimalCharacter::bUseBPTimerServer
 setting	APrimalCharacter::bUseBP_ForceAllowBuffClasses	
 setting	APrimalCharacter::bUseBP_ModifyInputAcceleration	
 setting	APrimalCharacter::bUseBP_ModifySavedMoveAcceleration_PostRep	
-setting	APrimalCharacter::bUseBP_ModifySavedMoveAcceleration_PreRep	
+setting	APrimalCharacter::bUseBP_ModifySavedMoveAcceleration_PreRep	only a player's own game looks at it: no code a server can run reads it
 setting	APrimalCharacter::bUseBP_OnSetRunningEvent	
 setting	APrimalCharacter::bUseBP_OverrideCameraTargetOriginLocation	
 setting	APrimalCharacter::bUseBP_OverrideTerminalVelocity	
@@ -2781,7 +2783,7 @@ setting	APrimalDinoCharacter::BabyAgeSpeed
 setting	APrimalDinoCharacter::BabyCuddledAnimation	
 setting	APrimalDinoCharacter::BabyGestationSpeed	
 setting	APrimalDinoCharacter::BabyImprintingQualityTotalMaturationTime	
-setting	APrimalDinoCharacter::BabyPitchMultiplier	
+setting	APrimalDinoCharacter::BabyPitchMultiplier	only a player's own game looks at it: no code a server can run reads it
 setting	APrimalDinoCharacter::BabyScale	
 setting	APrimalDinoCharacter::BabySpeedMultiplier	
 setting	APrimalDinoCharacter::BabySwimmingCuddledAnimation	
@@ -2912,7 +2914,7 @@ setting	APrimalDinoCharacter::OutsideOriginalNPCVolumeStasisDestroyInterval
 setting	APrimalDinoCharacter::OverlayTooltipPadding	
 setting	APrimalDinoCharacter::OverlayTooltipScale	
 setting	APrimalDinoCharacter::OverrideApproachRadius	
-setting	APrimalDinoCharacter::OverrideDinoTameSoundIndex	
+setting	APrimalDinoCharacter::OverrideDinoTameSoundIndex	only a player's own game looks at it: no code a server can run reads it
 setting	APrimalDinoCharacter::PassengerBoneNameOverride	
 setting	APrimalDinoCharacter::PassengerFPVCameraRootSocket	
 setting	APrimalDinoCharacter::PercentChanceFemale	
@@ -3508,7 +3510,7 @@ setting	APrimalStructure::bUseBPHandleStructureEnabled
 setting	APrimalStructure::bUseBPIsAllowedToBuildEx	
 setting	APrimalStructure::bUseBPOnDemolish	
 setting	APrimalStructure::bUseBPOnStructurePickup	
-setting	APrimalStructure::bUseBPOnVariantSwitch	
+setting	APrimalStructure::bUseBPOnVariantSwitch	only a player's own game looks at it: no code a server can run reads it
 setting	APrimalStructure::bUseBPPostLoadedFromSaveGame	
 setting	APrimalStructure::bUseBPPreventCharacterBasing	
 setting	APrimalStructure::bUseBPPreventStasis	
@@ -3601,8 +3603,8 @@ setting	APrimalStructureItemContainer::InsulationRange
 setting	APrimalStructureItemContainer::JunctionCableBeamOffsetStart	
 setting	APrimalStructureItemContainer::MaxActivationDistance	
 setting	APrimalStructureItemContainer::OpenSceneActionName	
-setting	APrimalStructureItemContainer::OverrideAlternateParticleTemplateItemClasses	
-setting	APrimalStructureItemContainer::OverrideParticleTemplateItemClasses	
+setting	APrimalStructureItemContainer::OverrideAlternateParticleTemplateItemClasses	only a player's own game looks at it: no code a server can run reads it
+setting	APrimalStructureItemContainer::OverrideParticleTemplateItemClasses	only a player's own game looks at it: no code a server can run reads it
 setting	APrimalStructureItemContainer::PoweredBatteryDurabilityToDecreasePerSecond	
 setting	APrimalStructureItemContainer::PoweredNearbyStructureRange	
 setting	APrimalStructureItemContainer::PoweredNearbyStructureTemplate	
@@ -3884,12 +3886,12 @@ setting	APrimalWeaponBow::bHideWeaponOnLaunch
 setting	APrimalWeaponBow::bReloadOnEmptyClip	
 setting	APrimalWeaponBow::bUseArrowMesh1P	
 setting	APrimalWeaponBow::bUseBPCanStartFire	
-setting	APrimalWeaponElectronicBinoculars::CompSize	
-setting	APrimalWeaponElectronicBinoculars::DistanceSize	
-setting	APrimalWeaponElectronicBinoculars::DistanceX	
-setting	APrimalWeaponElectronicBinoculars::DistanceY	
+setting	APrimalWeaponElectronicBinoculars::CompSize	only a player's own game looks at it: no code a server can run reads it
+setting	APrimalWeaponElectronicBinoculars::DistanceSize	only a player's own game looks at it: no code a server can run reads it
+setting	APrimalWeaponElectronicBinoculars::DistanceX	only a player's own game looks at it: no code a server can run reads it
+setting	APrimalWeaponElectronicBinoculars::DistanceY	only a player's own game looks at it: no code a server can run reads it
 setting	APrimalWeaponElectronicBinoculars::NightVisionBuff	
-setting	APrimalWeaponElectronicBinoculars::YPosDistance	
+setting	APrimalWeaponElectronicBinoculars::YPosDistance	only a player's own game looks at it: no code a server can run reads it
 setting	APrimalWeaponGPS::AssetSM_MarkerMesh	
 setting	APrimalWeaponGPS::AssetSM_PlayerMarkerMesh	
 setting	APrimalWeaponGPS::CompassAttachPoint1P	
@@ -4028,7 +4030,9 @@ setting	AShooterGameMode::CheatClass
 setting	AShooterGameMode::DynamicColorSet	
 setting	AShooterGame_Menu::ActiveEventMainMenuOverrides	
 setting	AShooterGame_Menu::MenuMusic	
+setting	AShooterImpactEffect::SurfaceImpactSpawnActors	only a player's own game looks at it: no code a server can run reads it
 setting	AShooterImpactEffect::SurfaceImpactSpawnActors	a dedicated server turns back before it makes the effect of a hit
+setting	AShooterImpactEffect::bOverridePawnHitFX	only a player's own game looks at it: no code a server can run reads it
 setting	AShooterImpactEffect::bOverridePawnHitFX	a dedicated server turns back before it makes the effect of a hit
 setting	AShooterPlayerController::CreativeModeBuff	
 setting	AShooterPlayerController::DoFMenuUITemplate	
@@ -4186,7 +4190,7 @@ setting	AShooterWeapon::MinItemDurabilityPercentageForShot
 setting	AShooterWeapon::MuzzleAttachPoint	
 setting	AShooterWeapon::OverrideAttachPoint	
 setting	AShooterWeapon::OverrideJumpAnim	
-setting	AShooterWeapon::OverrideLandedAnim	
+setting	AShooterWeapon::OverrideLandedAnim	only a player's own game looks at it: no code a server can run reads it
 setting	AShooterWeapon::OverridePawnTPVAnimBlueprint	
 setting	AShooterWeapon::OverrideRiderAnimSequenceFrom	
 setting	AShooterWeapon::OverrideRiderAnimSequenceTo	
@@ -4210,9 +4214,9 @@ setting	AShooterWeapon::TargetingDelayTime
 setting	AShooterWeapon::TargetingFOVInterpSpeed	
 setting	AShooterWeapon::TargetingFireAnim	
 setting	AShooterWeapon::TargetingInfoToolTipWidget	
-setting	AShooterWeapon::TargetingInfoTooltipPadding	
+setting	AShooterWeapon::TargetingInfoTooltipPadding	only a player's own game looks at it: no code a server can run reads it
 setting	AShooterWeapon::TargetingReloadAnim	
-setting	AShooterWeapon::TargetingTooltipCheckRange	
+setting	AShooterWeapon::TargetingTooltipCheckRange	only a player's own game looks at it: no code a server can run reads it
 setting	AShooterWeapon::TheMeleeSwingRadius	
 setting	AShooterWeapon::UnequipAnim	
 setting	AShooterWeapon::UnequipNoAmmoClipAnim	
@@ -4243,8 +4247,8 @@ setting	AShooterWeapon::bBPUseWeaponCanFire
 setting	AShooterWeapon::bCanAltFire	
 setting	AShooterWeapon::bCanFire	
 setting	AShooterWeapon::bClientTriggersHandleFiring	
-setting	AShooterWeapon::bClipScopeInY	
-setting	AShooterWeapon::bColorCrosshairBasedOnTarget	
+setting	AShooterWeapon::bClipScopeInY	only a player's own game looks at it: no code a server can run reads it
+setting	AShooterWeapon::bColorCrosshairBasedOnTarget	only a player's own game looks at it: no code a server can run reads it
 setting	AShooterWeapon::bColorizeMuzzleFX	
 setting	AShooterWeapon::bConsumeAmmoItemOnReload	
 setting	AShooterWeapon::bConsumeAmmoOnUseAmmo	
@@ -4304,14 +4308,14 @@ setting	AShooterWeapon::bUseBPAdjustAmmoPerShot
 setting	AShooterWeapon::bUseBPCanMeleeAttack	
 setting	AShooterWeapon::bUseBPCanToggleAccessory	
 setting	AShooterWeapon::bUseBPForceTPVTargetingAnimation	
-setting	AShooterWeapon::bUseBPGetActorForTargetingTooltip	
+setting	AShooterWeapon::bUseBPGetActorForTargetingTooltip	only a player's own game looks at it: no code a server can run reads it
 setting	AShooterWeapon::bUseBPGetCrosshairColor	
 setting	AShooterWeapon::bUseBPGetSelectedMeleeAttackAnim	
 setting	AShooterWeapon::bUseBPGetTPVCameraOffset	
 setting	AShooterWeapon::bUseBPIsValidUnstasisActor	
 setting	AShooterWeapon::bUseBPOnBurstFinished	
 setting	AShooterWeapon::bUseBPOnBurstStarted	
-setting	AShooterWeapon::bUseBPOnScoped	
+setting	AShooterWeapon::bUseBPOnScoped	only a player's own game looks at it: no code a server can run reads it
 setting	AShooterWeapon::bUseBPOnWeaponAnimPlayedNotify	
 setting	AShooterWeapon::bUseBPOverrideAimDirection	
 setting	AShooterWeapon::bUseBPOverrideRootRotationOffset	
@@ -4327,12 +4331,12 @@ setting	AShooterWeapon::bUseBurstFinishAnim
 setting	AShooterWeapon::bUseBurstStartAnim	
 setting	AShooterWeapon::bUseCanAccessoryBeSetOn	
 setting	AShooterWeapon::bUseCustomSeatedAnim	
-setting	AShooterWeapon::bUseDinoRangeForTooltip	
+setting	AShooterWeapon::bUseDinoRangeForTooltip	only a player's own game looks at it: no code a server can run reads it
 setting	AShooterWeapon::bUseEquipNoAmmoClipAnim	
 setting	AShooterWeapon::bUseFireCameraShakeScale	
 setting	AShooterWeapon::bUseMeleeNoAmmoClipAnim	
 setting	AShooterWeapon::bUsePostUpdateTickForFPVParticles	
-setting	AShooterWeapon::bUseScopeOverlay	
+setting	AShooterWeapon::bUseScopeOverlay	only a player's own game looks at it: no code a server can run reads it
 setting	AShooterWeapon::bUseTPVWeaponMeshMeleeSockets	
 setting	AShooterWeapon::bUseTargetingFireAnim	
 setting	AShooterWeapon::bUseTargetingReloadAnim	
@@ -4382,10 +4386,10 @@ setting	AShooterWeapon_FlameThrower::bUseMuzzlePSCTickGroupOverride
 setting	AShooterWeapon_Instant::NumTracesPerShot	
 setting	AShooterWeapon_Instant::TrailTargetParam	
 setting	AShooterWeapon_Instant::bAllowNativeWithSpawnedImpacts	
-setting	AShooterWeapon_Instant::bAttachTrailFXToFirstPersonMuzzle	
+setting	AShooterWeapon_Instant::bAttachTrailFXToFirstPersonMuzzle	only a player's own game looks at it: no code a server can run reads it
 setting	AShooterWeapon_Instant::bClampTrailToMaxWeaponRange	
 setting	AShooterWeapon_Instant::bExecSpread	
-setting	AShooterWeapon_Instant::bRotateTrailFXByFireDirection	
+setting	AShooterWeapon_Instant::bRotateTrailFXByFireDirection	only a player's own game looks at it: no code a server can run reads it
 setting	AShooterWeapon_Instant::bSpawnTrailToHit	
 setting	AShooterWeapon_Instant::bUseBPGetCurrentSpread	
 setting	AShooterWeapon_Instant::bUseBPKillImpactEffects	
@@ -4424,10 +4428,10 @@ setting	AShooterWeapon_Placer::bUseBPSecondaryAction
 setting	AShooterWeapon_PlacerTransGPS::DeviceAttachPoint1P	
 setting	AShooterWeapon_PlacerTransGPS::FPVBoneNameToHide	
 setting	AShooterWeapon_PlacerTransGPS::ShowTranspondersCoolDown	
-setting	AShooterWeapon_Projectile::LockOnMaxTraceDistance	
-setting	AShooterWeapon_Projectile::LockOnTime	
-setting	AShooterWeapon_Projectile::LockOnTraceBoxExtent	
-setting	AShooterWeapon_Projectile::LockOnYScreenPercentage	
+setting	AShooterWeapon_Projectile::LockOnMaxTraceDistance	only a player's own game looks at it: no code a server can run reads it
+setting	AShooterWeapon_Projectile::LockOnTime	only a player's own game looks at it: no code a server can run reads it
+setting	AShooterWeapon_Projectile::LockOnTraceBoxExtent	only a player's own game looks at it: no code a server can run reads it
+setting	AShooterWeapon_Projectile::LockOnYScreenPercentage	only a player's own game looks at it: no code a server can run reads it
 setting	AShooterWeapon_Projectile::Mesh1PProjectileBoneName	
 setting	AShooterWeapon_Projectile::ProjectileAttachPoint3P	
 setting	AShooterWeapon_Projectile::ProjectileClass	
@@ -4474,7 +4478,7 @@ setting	UActorComponent::bUseBPOnComponentDestroyed
 setting	UActorComponent::bUseBPOnComponentTick	
 setting	UArrowComponent::ArrowColor	
 setting	UArrowComponent::ArrowSize	
-setting	UArrowComponent::bIsScreenSizeScaled	
+setting	UArrowComponent::bIsScreenSizeScaled	only a player's own game looks at it: no code a server can run reads it
 setting	UBTDecorator::FlowAbortMode	
 setting	UBTNode::NodeName	
 setting	UBTService::Interval	
@@ -4488,7 +4492,7 @@ setting	UBeamWeaponComponent::Length
 setting	UBeamWeaponComponent::Offset	
 setting	UBeamWeaponComponent::WhenChargingWaitForCallToFire	
 setting	UBillboardComponent::ScreenSize	
-setting	UBillboardComponent::bIsScreenSizeScaled	
+setting	UBillboardComponent::bIsScreenSizeScaled	only a player's own game looks at it: no code a server can run reads it
 setting	UBoxComponent::BoxExtent	
 setting	UCameraComponent::PostProcessSettings	
 setting	UCapsuleComponent::CapsuleHalfHeight	
@@ -4604,7 +4608,7 @@ setting	UInstancedStaticMeshComponent::bIgnoreVisibilityCheck
 setting	UInstancedStaticMeshComponent::bReplicateThisComponent	
 setting	ULeaderboard::DefaultOrdering	
 setting	ULeaderboard::HeaderRow	
-setting	ULeaderboard::LeaderboardRowType	
+setting	ULeaderboard::LeaderboardRowType	only a player's own game looks at it: no code a server can run reads it
 setting	UMissionMetaTagInfo::MetaTagInfo	
 setting	UMovementComponent::Velocity	
 setting	UMovementComponent::bAutoRegisterUpdatedComponent	
@@ -5168,8 +5172,8 @@ setting	UPrimalItem::ExtraEggLoseDurabilityPerSecondMultiplier
 setting	UPrimalItem::ExtraItemCategoryFlags	
 setting	UPrimalItem::GiveItemWhenUsed	
 setting	UPrimalItem::GlobalTameAffinityMultiplier	
-setting	UPrimalItem::HideAnimationFemale	
-setting	UPrimalItem::HideAnimationMale	
+setting	UPrimalItem::HideAnimationFemale	only a player's own game looks at it: no code a server can run reads it
+setting	UPrimalItem::HideAnimationMale	only a player's own game looks at it: no code a server can run reads it
 setting	UPrimalItem::Ingredient_WeightIncreasePerQuantity	
 setting	UPrimalItem::ItemClassToUseAsInitialCustomData	
 setting	UPrimalItem::ItemDescription	
@@ -5414,7 +5418,7 @@ setting	UPrimalItem::bUseSpawnActorWhenRiding
 setting	UPrimalItem::bUsingRequiresStandingOnSolidGround	
 setting	UPrimalItem::bValidCraftingResource	
 setting	UPrimalItem_Dye::DyeColor	
-setting	UPrimalItem_Dye::DyeUISceneTemplate	
+setting	UPrimalItem_Dye::DyeUISceneTemplate	only a player's own game looks at it: no code a server can run reads it
 setting	UPrimalPlayerData::BossEngramReferenceMap	
 setting	UPrimalShipAbilityComponent::DefaultAbilityAClass	
 setting	UPrimalShipAbilityComponent::DefaultAbilityBClass	
@@ -5516,8 +5520,8 @@ setting	UShooterCharacterMovement::MaxSpeedMultiplier
 setting	UShooterCharacterMovement::bWaterBaseOnly	
 setting	UShooterDamageType::BuffToGiveVictimCharacter	
 setting	UShooterDamageType::DamageCharacterStatusValueModifiers	
-setting	UShooterDamageType::HitTargetableActorImpactEffects	
-setting	UShooterDamageType::KillIcon	
+setting	UShooterDamageType::HitTargetableActorImpactEffects	it only picks which effect of a hit is drawn and heard, and a dedicated server turns back before it makes one
+setting	UShooterDamageType::KillIcon	no code and no script looks at it
 setting	UShooterDamageType::TargetClassDamageScalers	
 setting	UShooterDamageType::WildDinoForcedAggroDuration	
 setting	UShooterDamageType::bDamageImpulseOnly	

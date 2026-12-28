@@ -103,6 +103,28 @@ pub fn ArkNativeHost.buffs_feel_blow(mut host: ArkNativeHost, victim: ObjectId, 
     }
 }
 
+/// The class of the buff a blow gives its victim, of which `usual` is the one its damage type names: its own script may
+/// pick another, or none.
+/// @derived ShooterGameServer.pdb APrimalCharacter::TakeDamage (0x004bc940), UShooterDamageType::OverrideBuffToGiveVictimCharacter
+/// @runs UShooterDamageType::OverrideBuffToGiveVictimCharacter
+pub fn ArkNativeHost.buff_of_blow(mut host: ArkNativeHost, victim: ObjectId, damage: f32, blow: Blow, usual: str) -> str {
+    if blow.kind.is_empty() || !host.memory.classes.contains(ascii_lower(blow.kind)) { return usual.clone() }
+    let own = host.default_object(blow.kind)
+    match host.raise(own, "OverrideBuffToGiveVictimCharacter", [.Object(.Some(victim)), .Float(damage), blow.event_value(damage), blow.controller(host), .Object(blow.causer)]) {
+        .Some(.Class(picked)) => picked ?? ""
+        .Some(_) => ""
+        .None => usual.clone()
+    }
+}
+
+/// Tells the buffs that their wearer takes a blow it would die of, before its class may keep it alive.
+/// @derived ShooterGameServer.pdb APrimalCharacter::Die (0x004c3490)
+/// @runs APrimalBuff::BPInstigatorReceivedKillingDamage
+pub fn ArkNativeHost.buffs_feel_death_near(mut host: ArkNativeHost, who: ObjectId) {
+    let on = host.active_buff_actors(who)
+    for i in 0..on.len() { let _ = host.raise(on[i], "BPInstigatorReceivedKillingDamage", []) }
+}
+
 /// Tells the buffs their wearer has died, the newest first.
 /// @derived ShooterGameServer.pdb APrimalCharacter::PlayDying
 pub fn ArkNativeHost.buffs_see_death(mut host: ArkNativeHost, who: ObjectId) {

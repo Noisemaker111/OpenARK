@@ -2,7 +2,7 @@
 /// any class says of it, read once.
 namespace blood_ark_server
 
-/// Which of ARK's three rules an actor goes by.
+/// Which of ARK's rules an actor goes by; `Nobody` is told of to those on its mission alone.
 @derive(Copy, Eq, Show)
 pub enum ToldLike { Thing, Pawn, Structure, Nobody }
 
@@ -64,7 +64,8 @@ const LOOKED_UP_TO_WAKE: i32 = 2i32
 /// @derived ShooterGameServer.pdb AActor::PostInitProperties, AActor::PostInitializeComponents (0x02472af0), AActor::GetNetStasisAndRangeMultiplier (0x02476df0) 1.0 counts as none, AActor::GatherCurrentMovement (0x024b1960)
 fn ToldRules.of(s: ClassSettings, sphere: f32) -> ToldRules {
     let r = ToldRules {}
-    r.like = if s.is_a("VRMainBoss_Character") { .Nobody } else if s.is_a("Pawn") { .Pawn } else if s.is_a("PrimalStructure") { .Structure } else { .Thing }
+    // The second Genesis tells of a mission nobody but those on it.
+    r.like = if s.is_a("VRMainBoss_Character") || (s.is_a("MissionType") && s.package.starts_with("/Game/Genesis2/")) { .Nobody } else if s.is_a("Pawn") { .Pawn } else if s.is_a("PrimalStructure") { .Structure } else { .Thing }
     r.replicates = s.on("bReplicates")
     r.always = s.on("bAlwaysRelevant")
     r.owner_only = s.on("bOnlyRelevantToOwner")
@@ -112,7 +113,7 @@ fn ToldRules.size(r: ToldRules) -> f32 { std.f32.max(r.sphere, 0.0f32) }
 fn ToldRules.is_gone_through(r: ToldRules) -> bool { r.replicates && !r.spatialized && !r.owner_only }
 
 /// Whether it is told of to the one who stands to it like this.
-/// @derived ShooterGameServer.pdb AActor::IsNetRelevantFor (0x0247b570), APawn::IsNetRelevantFor (0x0261ef90), APrimalStructure::IsNetRelevantFor (0x0095a250), AVRMainBoss_Character::IsNetRelevantFor (0x012fcda0)
+/// @derived ShooterGameServer.pdb AActor::IsNetRelevantFor (0x0247b570), APawn::IsNetRelevantFor (0x0261ef90), APrimalStructure::IsNetRelevantFor (0x0095a250), AVRMainBoss_Character::IsNetRelevantFor (0x012fcda0), AMissionType::IsNetRelevantFor (0x00364ed0) GIsGenesis2Map
 fn ToldRules.tells(r: ToldRules, who: Onlooker) -> bool {
     if r.like == .Nobody { return false }
     if r.always || who.own || who.set_loose { return true }

@@ -2,7 +2,7 @@ namespace blood_ark_server
 
 /// Sends the projectile of ARK's `path` from (500, 600) along +x at the height of `at`'s middle, `aside` units off, and gives its guid.
 priv fn ArkServer.throw_real(mut srv: ArkServer, path: str, at: u64, aside: f32, speed: f32) -> NetworkGuid needs { std.sys.Fs } {
-    let (profile, _) = load_creature_profile(srv.dino_registry.roots, 77u32, path)
+    let profile = load_creature_profile(srv.dino_registry.roots, 77u32, path)
     srv.keep_ranged_profile(profile)
     let guid = srv.guid_cache.assign_dynamic(NetworkGuid.invalid(), path)
     let (mid, _) = srv.body_of(at)

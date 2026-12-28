@@ -30,13 +30,21 @@ pub fn Heard.call(mut h: Heard, what: str) {
 /// A place inside something the function was handed: 1 is `this`, 2 the result, 3 the program's own things, 5 a class, from 16 the arguments.
 pub fn ark_place(who: u64, off: i64) -> u64 { (who << 32u64).wrapping_add(off.to_u64()) }
 
-priv const FIRST_THING: u64 = 1099511627776u64
+/// The places from here on are inside the things the frame names, in the order they were met.
+priv const FIRST_THING: u64 = 256u64
 
 pub fn Heard.thing(h: Heard, v: u64) -> str {
     if v == 0u64 { return "@;" }
-    if v >= FIRST_THING { return h.things[v - FIRST_THING].clone() }
     let who = (v + 0x80000000u64) >> 32u64
     let off = v.to_i64() - (who << 32u64).to_i64()
+    if who >= FIRST_THING {
+        if who - FIRST_THING >= h.things.len() { return "@nobody's;" }
+        let thing = h.things[who - FIRST_THING].clone()
+        return if off == 0i64 { move thing } else { "${thing[0u64..thing.len() - 1u64]}+$off;" }
+    }
+    // An address of nothing here is a wrong answer of that function, never the end of all the others.
+    let listed = if who == 3u64 { ark_symbols().len() } else if who == 5u64 { ark_classes().len() } else { 0u64 }
+    if who == 0u64 || who == 4u64 || who > 5u64 && who < 16u64 || listed > 0u64 && (off < 0i64 || off.to_u64() >= listed) { return "@nobody's;" }
     if who == 3u64 { return "@symbol ${ark_symbols()[off.to_u64()]};" }
     if who == 5u64 { return "@class ${ark_classes()[off.to_u64()]};" }
     // A place in something nobody made is nowhere, and never what ARK gives.
@@ -59,7 +67,12 @@ pub fn Heard.is_a(h: Heard, class: u64, kind: str) -> bool {
 
 pub fn Heard.name(h: Heard, v: u64) -> str {
     let number = v >> 32u64
-    let label = if v & 0xffffffffu64 == 0u64 { "None" } else if v & 0x80000000u64 != 0u64 { ark_names()[v & 0x7fffffffu64].clone() } else { h.names[(v & 0xffffffffu64) - 1u64].clone() }
+    let at = v & 0xffffffffu64
+    let own = v & 0x80000000u64 != 0u64
+    let there = if own { v & 0x7fffffffu64 < ark_names().len() } else { at <= h.names.len() }
+    // One nobody handed the function is a wrong answer of that function, never the end of all the others.
+    if !there { return "nnobody's $at;" }
+    let label = if at == 0u64 { "None" } else if own { ark_names()[v & 0x7fffffffu64].clone() } else { h.names[at - 1u64].clone() }
     if number == 0u64 { "n$label;" } else { "n${label}_${number - 1u64};" }
 }
 
@@ -249,7 +262,7 @@ fn Frame.thing(mut f: Frame, paths: Vec<str>) -> u64 {
         let classes = ark_classes()
         for i in 0..classes.len() { if text == "@class ${classes[i]};" { return ark_place(5u64, i.to_i64()) } }
     }
-    FIRST_THING + known(mut f.heard.things, text)
+    ark_place(FIRST_THING + known(mut f.heard.things, text), 0i64)
 }
 
 /// The number of a name the program makes itself. One name has one number, whoever says it first.
@@ -311,6 +324,9 @@ pub fn answer(function: str, frame: str) -> Option<str> {
     let picked = parts.len() > 1u64 && parts[1].starts_with("^")
     let name = if picked { "$function#${parts[1].replace("^", "")}" } else { function.clone() }
     let f = Frame { heard: Heard { on: true }, parts: [], values: Map.new(), given: "", named: [], odd: false }
+    // Every question is asked in one level, whose engine and world the program has at hand.
+    f.values.insert("program.GEngine", "@engine;")
+    f.values.insert("program.GWorld.World", "@world;")
     let n = 0u64
     for i in 1..parts.len() {
         // The frame answers for the world outside the program. What only repeats what is known here needs no telling: which

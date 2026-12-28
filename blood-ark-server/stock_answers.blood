@@ -13,6 +13,7 @@ struct StockAnswer {
 /// How the numbers of one ARK function compare.
 struct AnswerSheet {
     function: str
+    unanswered_frames: u64 = 0u64
     outputs: Vec<str>
     same: Vec<u64>
     /// Equal to a millionth of the largest place or size in the question, or of the answer itself: the same sum in another order.
@@ -57,14 +58,14 @@ fn answer_like_ark(function: str, q: StockAnswer, kinds: Map<str, u16>, facts: M
     let n = Vec.new<f32>()
     for i in 0..q.inputs.len() { n.push(if q.inputs[i].len() == 8u64 { answer_f32(q.inputs[i]) } else { answer_int(q.inputs[i]).to_f32() }) }
     let seed = answer_int(q.inputs[0])
-    if answer_attacks(function, q, n) is .Some(x) { return .Some(x) }
+    if function.starts_with("UBlackboardKeyType_") || function == "UBTDecorator_Blackboard::EvaluateOnBlackboard" { return answer_blackboard(q, n) }
     if answer_behavior_tree(function, n) is .Some(x) { return .Some(x) }
     if function == "APrimalDinoCharacter::GetAffinityIncreaseForFoodItem" { return body_like_ark(function, q, n, facts) }
     if answer_damage(function, q, n, facts) is .Some(x) { return .Some(x) }
     if answer_items(function, q, n, seed, kinds) is .Some(x) { return .Some(x) }
     if function == "APrimalDinoCharacter::GetRandomBaseLevel" || function.starts_with("UPrimalCharacterStatusComponent::") { return level_like_ark(function, q, n, facts) }
     if answer_movement(function, n, seed) is .Some(x) { return .Some(x) }
-    if answer_targets(function, q, n) is .Some(x) { return .Some(x) }
+    if function == FIND_TARGET { return .Some(found_target(q, n)) }
     .None
 }
 
@@ -134,11 +135,25 @@ priv fn compare_every(answers: str, lists: str, wanted: str) -> u64 needs { std.
             let head = lines[h].split("\t")
             let function = head[0].replace("# ", "")
             if !function.contains(wanted) { continue }
-            let outputs = head[2].split(" ")
+            let frame = head[1] == "frame..."
+            let outputs: Vec<str> = if frame { ["effect"] } else { head[2].split(" ") }
             let none = Vec.new<u64>()
             for _ in 0..outputs.len() { none.push(0u64) }
             let sheet = AnswerSheet { function: function.clone(), outputs: outputs.clone(), same: none.clone(), rounded: none.clone(), differ: move none, lines: Vec.new<str>(), subjects: Map.new<str, (u64, u64)>() }
             let inputs = head[1].split(" ")
+            // The native questioner emits all the rows of each function together.
+            if frame {
+                let end = h + 1u64
+                while end < lines.len() && !lines[end].starts_with("# ") { end += 1u64 }
+                let batch = lines[h..end].to_vec()
+                let asked = sheet.compare_frames(batch)
+                let list = std.path.join(lists, "${function.replace("::", ".")}.frames.tsv")
+                std.sys.write_text(list, std.text.join(sheet.lines, "\n"))?
+                std.sys.Stdio.write_out(sheet.report(asked, list))?
+                sheet.verdict(asked, batch, mut verdicts, mut by_subject)
+                done += 1u64
+                continue
+            }
             let facts = Map.new<str, str>()
             for i in 0..lines.len() {
                 let fact = lines[i].split("\t")
@@ -150,6 +165,7 @@ priv fn compare_every(answers: str, lists: str, wanted: str) -> u64 needs { std.
             // `hurt.tsv` asks the same function about whole creatures, and gives their rows itself.
             let of_settings = asks_of_settings(function) || files[f].name == "hides.tsv"
             content.missing = false
+            content.of_kinds = files[f].name == "kinds_of_hit.tsv"
             for i in 0..lines.len() {
                 let cells = lines[i].split("\t")
                 if cells.len() != 4u64 || cells[0] != function { continue }
@@ -159,7 +175,7 @@ priv fn compare_every(answers: str, lists: str, wanted: str) -> u64 needs { std.
                 sheet.compare(q, inputs, ours)
                 asked += 1u64
             }
-            let list = std.path.join(lists, "${function.replace("::", ".")}${if of_settings { ".settings" } else if of_mission { ".of_missions" } else { "" }}.tsv")
+            let list = std.path.join(lists, "${function.replace("::", ".")}${if of_settings { ".settings" } else if of_mission { ".of_missions" } else if content.of_kinds { ".of_kinds" } else { "" }}.tsv")
             std.sys.write_text(list, std.text.join(sheet.lines, "\n"))?
             std.sys.Stdio.write_out(sheet.report(asked, list))?
             if content.missing && asked == 0u64 { std.sys.Stdio.write_out(std.bytes.of_str("  it needs the cooked files: bash tools/stock-answers.sh files\n").view_of())? }
@@ -180,10 +196,11 @@ priv fn compare_every(answers: str, lists: str, wanted: str) -> u64 needs { std.
 /// subject does. `lines` is the answers file, which also says who could not be asked, why, and how much of the
 /// function the questions reached.
 priv fn AnswerSheet.verdict(s: AnswerSheet, asked: u64, lines: Vec<str>, mut verdicts: std.bytes.Bytes, mut by_subject: std.bytes.Bytes) {
-    let missed = 0u64
+    let missed = s.unanswered_frames
     // How many questions about each subject had no answer. One attack of a creature may, and its others not.
     let left_out = Map.new<str, u64>()
     let reasons = Vec.new<str>()
+    if missed != 0u64 { reasons.push("unanswered native frames") }
     let blocks = "\t"
     for i in 0..lines.len() {
         let cells = lines[i].split("\t")
@@ -223,7 +240,8 @@ priv fn AnswerSheet.values(s: AnswerSheet, lines: Vec<str>, mut out: std.bytes.B
 
 priv fn AnswerSheet.report(s: AnswerSheet, asked: u64, list: str) -> str {
     let out = std.bytes.Bytes.new()
-    if asked == 0u64 { return "${s.function}: nothing of ours answers this yet\n" }
+    if s.unanswered_frames > 0u64 { out.push_str("${s.function}: ${s.unanswered_frames} unanswered native frames\n") }
+    if asked == 0u64 && s.unanswered_frames == 0u64 { return "${s.function}: nothing of ours answers this yet\n" }
     out.push_str("${s.function}: asked $asked times, ${s.lines.len()} answers differ\n")
     for i in 0..s.outputs.len() {
         out.push_str("  ${s.outputs[i]}: ${s.same[i]} same, ${s.rounded[i]} same but for rounding, ${s.differ[i]} differ\n")

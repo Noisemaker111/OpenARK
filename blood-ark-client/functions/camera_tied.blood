@@ -4,6 +4,37 @@ namespace blood_ark_functions
 
 priv fn camera_tied_1(function: str, mut f: Frame) -> bool {
     match function {
+        "AAIController::GetPlayerViewPoint" => {
+            let this = AAIController { pawn: f.thing(["this.Pawn"]) }
+            let arg0 = FVector { x: f.f32(["arg0.X"]), y: f.f32(["arg0.Y"]), z: f.f32(["arg0.Z"]) }
+            let arg1 = FRotator { pitch: f.f32(["arg1.Pitch"]), yaw: f.f32(["arg1.Yaw"]), roll: f.f32(["arg1.Roll"]) }
+            let this_pawn = APawn { root_component: f.thing(["this.Pawn.RootComponent"]), default_actor_location_x: f.f32(["this.Pawn.DefaultActorLocation.X"]), default_actor_location_y: f.f32(["this.Pawn.DefaultActorLocation.Y"]), default_actor_location_z: f.f32(["this.Pawn.DefaultActorLocation.Z"]), controller: f.thing(["this.Pawn.Controller"]) }
+            let this_pawn_root_component = USceneComponent { component_to_world_rotation_x: f.f32(["this.Pawn.RootComponent.ComponentToWorld.Rotation.X"]), component_to_world_rotation_y: f.f32(["this.Pawn.RootComponent.ComponentToWorld.Rotation.Y"]), component_to_world_rotation_z: f.f32(["this.Pawn.RootComponent.ComponentToWorld.Rotation.Z"]), component_to_world_rotation_w: f.f32(["this.Pawn.RootComponent.ComponentToWorld.Rotation.W"]), component_to_world_translation_x: f.f32(["this.Pawn.RootComponent.ComponentToWorld.Translation.X"]), component_to_world_translation_y: f.f32(["this.Pawn.RootComponent.ComponentToWorld.Translation.Y"]), component_to_world_translation_z: f.f32(["this.Pawn.RootComponent.ComponentToWorld.Translation.Z"]) }
+            AAIController.get_player_view_point(this, mut arg0, mut arg1, this_pawn, this_pawn_root_component, mut f.heard)
+            f.put(["arg0.X"], f.heard.f32(arg0.x))
+            f.put(["arg0.Y"], f.heard.f32(arg0.y))
+            f.put(["arg0.Z"], f.heard.f32(arg0.z))
+            f.put(["arg1.Pitch"], f.heard.f32(arg1.pitch))
+            f.put(["arg1.Yaw"], f.heard.f32(arg1.yaw))
+            f.put(["arg1.Roll"], f.heard.f32(arg1.roll))
+            f.give("-")
+        }
+        "AController::GetPlayerViewPoint" => {
+            let this = AController { pawn: f.thing(["this.Pawn"]) }
+            let arg0 = FVector { x: f.f32(["arg0.X"]), y: f.f32(["arg0.Y"]), z: f.f32(["arg0.Z"]) }
+            let arg1 = FRotator { pitch: f.f32(["arg1.Pitch"]), yaw: f.f32(["arg1.Yaw"]), roll: f.f32(["arg1.Roll"]) }
+            let this_pawn = APawn { root_component: f.thing(["this.Pawn.RootComponent"]), default_actor_location_x: f.f32(["this.Pawn.DefaultActorLocation.X"]), default_actor_location_y: f.f32(["this.Pawn.DefaultActorLocation.Y"]), default_actor_location_z: f.f32(["this.Pawn.DefaultActorLocation.Z"]), base_eye_height: f.f32(["this.Pawn.BaseEyeHeight"]), remote_view_pitch: f.number(["this.Pawn.RemoteViewPitch"]).to_u8(), controller: f.thing(["this.Pawn.Controller"]) }
+            let this_pawn_controller = AController { control_rotation_pitch: f.f32(["this.Pawn.Controller.ControlRotation.Pitch"]), control_rotation_yaw: f.f32(["this.Pawn.Controller.ControlRotation.Yaw"]), control_rotation_roll: f.f32(["this.Pawn.Controller.ControlRotation.Roll"]) }
+            let this_pawn_root_component = USceneComponent { component_to_world_rotation_x: f.f32(["this.Pawn.RootComponent.ComponentToWorld.Rotation.X"]), component_to_world_rotation_y: f.f32(["this.Pawn.RootComponent.ComponentToWorld.Rotation.Y"]), component_to_world_rotation_z: f.f32(["this.Pawn.RootComponent.ComponentToWorld.Rotation.Z"]), component_to_world_rotation_w: f.f32(["this.Pawn.RootComponent.ComponentToWorld.Rotation.W"]), component_to_world_translation_x: f.f32(["this.Pawn.RootComponent.ComponentToWorld.Translation.X"]), component_to_world_translation_y: f.f32(["this.Pawn.RootComponent.ComponentToWorld.Translation.Y"]), component_to_world_translation_z: f.f32(["this.Pawn.RootComponent.ComponentToWorld.Translation.Z"]) }
+            AController.get_player_view_point(this, mut arg0, mut arg1, this_pawn, this_pawn_controller, this_pawn_root_component, mut f.heard)
+            f.put(["arg0.X"], f.heard.f32(arg0.x))
+            f.put(["arg0.Y"], f.heard.f32(arg0.y))
+            f.put(["arg0.Z"], f.heard.f32(arg0.z))
+            f.put(["arg1.Pitch"], f.heard.f32(arg1.pitch))
+            f.put(["arg1.Yaw"], f.heard.f32(arg1.yaw))
+            f.put(["arg1.Roll"], f.heard.f32(arg1.roll))
+            f.give("-")
+        }
         "APlayerController::CalcCamera" => {
             let this = APlayerController { pawn: f.thing(["this.Pawn"]), control_rotation_pitch: f.f32(["this.ControlRotation.Pitch"]), control_rotation_yaw: f.f32(["this.ControlRotation.Yaw"]), control_rotation_roll: f.f32(["this.ControlRotation.Roll"]), spectator_pawn: f.thing(["this.SpectatorPawn"]), spawn_location_x: f.f32(["this.SpawnLocation.X"]), spawn_location_y: f.f32(["this.SpawnLocation.Y"]), spawn_location_z: f.f32(["this.SpawnLocation.Z"]) }
             let arg0 = f.f32(["arg0"])
@@ -141,52 +172,47 @@ priv fn camera_tied_1(function: str, mut f: Frame) -> bool {
             let arg0 = f.f32(["arg0"])
             let arg1 = f.f32(["arg1"])
             let every_a_actor: Map<u64, AActor> = Map.new()
-            every_a_actor.insert(ark_place(1u64, 0i64), AActor { owner: f.thing(["this.Owner"]), role: f.number(["this.Role"]).to_u8() })
-            for n in 0..f.named.len() {
-                let who = f.named[n].clone()
-                every_a_actor.insert(f.thing(["$who"]), AActor { owner: f.thing(["this.$who.Owner"]), role: f.number(["this.$who.Role"]).to_u8() })
-            }
-            let every_a_player_controller: Map<u64, APlayerController> = Map.new()
-            every_a_player_controller.insert(ark_place(1u64, 0i64), APlayerController { player: f.thing(["this.Player"]) })
-            for n in 0..f.named.len() {
-                let who = f.named[n].clone()
-                every_a_player_controller.insert(f.thing(["$who"]), APlayerController { player: f.thing(["this.$who.Player"]) })
+            for who in f.holders() {
+                every_a_actor.insert(f.holder(who), AActor { owner: f.thing(["$who.Owner"]), role: f.number(["$who.Role"]).to_u8() })
             }
             let every_a_primal_dino_character: Map<u64, APrimalDinoCharacter> = Map.new()
-            every_a_primal_dino_character.insert(ark_place(1u64, 0i64), APrimalDinoCharacter { object_flags: f.number(["this.ObjectFlags"]).to_u32() })
-            for n in 0..f.named.len() {
-                let who = f.named[n].clone()
-                every_a_primal_dino_character.insert(f.thing(["$who"]), APrimalDinoCharacter { object_flags: f.number(["this.$who.ObjectFlags"]).to_u32() })
+            for who in f.holders() {
+                every_a_primal_dino_character.insert(f.holder(who), APrimalDinoCharacter { object_flags: f.number(["$who.ObjectFlags"]).to_u32() })
             }
             let every_a_primal_structure_seating: Map<u64, APrimalStructureSeating> = Map.new()
-            every_a_primal_structure_seating.insert(ark_place(1u64, 0i64), APrimalStructureSeating { object_flags: f.number(["this.ObjectFlags"]).to_u32() })
-            for n in 0..f.named.len() {
-                let who = f.named[n].clone()
-                every_a_primal_structure_seating.insert(f.thing(["$who"]), APrimalStructureSeating { object_flags: f.number(["this.$who.ObjectFlags"]).to_u32() })
+            for who in f.holders() {
+                every_a_primal_structure_seating.insert(f.holder(who), APrimalStructureSeating { object_flags: f.number(["$who.ObjectFlags"]).to_u32() })
             }
             let every_fu_object_item: Map<u64, FUObjectItem> = Map.new()
-            every_fu_object_item.insert(ark_place(1u64, 0i64), FUObjectItem { object: f.thing(["this.Object"]), serial_number: f.number(["this.SerialNumber"]).to_i32() })
-            for n in 0..f.named.len() {
-                let who = f.named[n].clone()
-                every_fu_object_item.insert(f.thing(["$who"]), FUObjectItem { object: f.thing(["this.$who.Object"]), serial_number: f.number(["this.$who.SerialNumber"]).to_i32() })
-            }
-            let every_u_player: Map<u64, UPlayer> = Map.new()
-            every_u_player.insert(ark_place(1u64, 0i64), UPlayer { class: f.thing(["this.Class"]) })
-            for n in 0..f.named.len() {
-                let who = f.named[n].clone()
-                every_u_player.insert(f.thing(["$who"]), UPlayer { class: f.thing(["this.$who.Class"]) })
+            for who in f.holders() {
+                every_fu_object_item.insert(f.holder(who), FUObjectItem { object: f.thing(["$who.Object"]), serial_number: f.number(["$who.SerialNumber"]).to_i32() })
             }
             let program = ArkProgram {}
-            let this_controller = AController { class: f.thing(["this.Controller.Class"]), owner: f.thing(["this.Controller.Owner"]) }
+            let this_controller = APlayerController { class: f.thing(["this.Controller.Class"]), owner: f.thing(["this.Controller.Owner"]), player: f.thing(["this.Controller.Player"]), net_connection: f.thing(["this.Controller.NetConnection"]) }
+            let this_controller_net_connection = UNetConnection { driver: f.thing(["this.Controller.NetConnection.Driver"]) }
+            let this_controller_net_connection_driver = UNetDriver { world: f.thing(["this.Controller.NetConnection.Driver.World"]) }
+            let this_controller_player = UPlayer { class: f.thing(["this.Controller.Player.Class"]) }
             let this_outer = ULevel { object_flags: f.number(["this.Outer.ObjectFlags"]).to_u32(), owning_world: f.thing(["this.Outer.OwningWorld"]) }
             let this_outer_owning_world = UWorld { persistent_level: f.thing(["this.Outer.OwningWorld.PersistentLevel"]), net_driver: f.thing(["this.Outer.OwningWorld.NetDriver"]), b_actors_initialized: f.bool(["this.Outer.OwningWorld.bActorsInitialized"]) }
             let this_outer_owning_world_net_driver = UNetDriver { server_connection: f.thing(["this.Outer.OwningWorld.NetDriver.ServerConnection"]) }
             let this_outer_owning_world_persistent_level = ULevel { actors_items_data_count: f.number(["this.Outer.OwningWorld.PersistentLevel.Actors.Items.Data#num"]).to_i32() }
             let this_owner = AActor { owner: f.thing(["this.Owner.Owner"]), role: f.number(["this.Owner.Role"]).to_u8() }
             let this_owner_owner = AActor { owner: f.thing(["this.Owner.Owner.Owner"]) }
-            AShooterCharacter.server_set_ballista_new_rotation(mut this, arg0, arg1, every_a_actor, every_a_player_controller, every_a_primal_dino_character, every_a_primal_structure_seating, every_fu_object_item, every_u_player, program, this_controller, this_outer, this_outer_owning_world, this_outer_owning_world_net_driver, this_outer_owning_world_persistent_level, this_owner, this_owner_owner, mut f.heard)
+            AShooterCharacter.server_set_ballista_new_rotation(mut this, arg0, arg1, every_a_actor, every_a_primal_dino_character, every_a_primal_structure_seating, every_fu_object_item, program, this_controller, this_controller_net_connection, this_controller_net_connection_driver, this_controller_player, this_outer, this_outer_owning_world, this_outer_owning_world_net_driver, this_outer_owning_world_persistent_level, this_owner, this_owner_owner, mut f.heard)
             f.put(["this.ServerSeatedViewRotationYaw"], f.heard.f32(this.server_seated_view_rotation_yaw))
             f.put(["this.ServerSeatedViewRotationPitch"], f.heard.f32(this.server_seated_view_rotation_pitch))
+            f.give("-")
+        }
+        "AShooterPlayerCameraManager::UpdateSurfaceCamera" => {
+            let this = AShooterPlayerCameraManager { use_on_surface_camera: f.bool(["this.UseOnSurfaceCamera"]) }
+            let arg0 = FQuat { x: f.f32(["arg0.X"]), y: f.f32(["arg0.Y"]), z: f.f32(["arg0.Z"]), w: f.f32(["arg0.W"]) }
+            let arg1 = FMinimalViewInfo { rotation_pitch: f.f32(["arg1.Rotation.Pitch"]), rotation_yaw: f.f32(["arg1.Rotation.Yaw"]), rotation_roll: f.f32(["arg1.Rotation.Roll"]) }
+            let arg2 = f.f32(["arg2"])
+            let arg3 = f.bool(["arg3"])
+            AShooterPlayerCameraManager.update_surface_camera(this, arg0, mut arg1, arg2, arg3, mut f.heard)
+            f.put(["arg1.Rotation.Pitch"], f.heard.f32(arg1.rotation_pitch))
+            f.put(["arg1.Rotation.Yaw"], f.heard.f32(arg1.rotation_yaw))
+            f.put(["arg1.Rotation.Roll"], f.heard.f32(arg1.rotation_roll))
             f.give("-")
         }
         "FMinimalViewInfo::Equals" => {
@@ -230,6 +256,14 @@ priv fn camera_tied_1(function: str, mut f: Frame) -> bool {
             let this = UCameraShake { rot_oscillation_pitch_amplitude: f.f32(["this.RotOscillation.Pitch.Amplitude"]), rot_oscillation_yaw_amplitude: f.f32(["this.RotOscillation.Yaw.Amplitude"]), rot_oscillation_roll_amplitude: f.f32(["this.RotOscillation.Roll.Amplitude"]) }
             let given = UCameraShake.get_rot_oscillation_magnitude(this)
             f.give(f.heard.f32(given))
+        }
+        "UVictoryCore::RLerp" => {
+            let arg0 = FRotator { pitch: f.f32(["arg0.Pitch"]), yaw: f.f32(["arg0.Yaw"]), roll: f.f32(["arg0.Roll"]) }
+            let arg1 = FRotator { pitch: f.f32(["arg1.Pitch"]), yaw: f.f32(["arg1.Yaw"]), roll: f.f32(["arg1.Roll"]) }
+            let arg2 = f.f32(["arg2"])
+            let arg3 = f.bool(["arg3"])
+            let given = UVictoryCore.r_lerp(arg0, arg1, arg2, arg3, mut f.heard)
+            f.give("(Rotator Pitch=${f.heard.f32(given.pitch)},Yaw=${f.heard.f32(given.yaw)},Roll=${f.heard.f32(given.roll)})")
         }
         _ => return false
     }

@@ -212,6 +212,7 @@ fn Cast.same(c: Cast, host: ArkNativeHost, t: Told, v: Value) -> Same {
         }
         .Text(s) => match v {
             .Str(x) => yes_if(x == s)
+            .Text(x) => yes_if(x.source == s)
             .None => yes_if(s.is_empty())
             _ => .No
         }
@@ -444,6 +445,8 @@ fn AskedClass.keep(mut k: AskedClass) {
 }
 
 fn AskedClass.object(mut k: AskedClass, name: str, class: str) {
+    // An animation is told with how long it lasts before anything that names it is.
+    if name.starts_with("asset ") && class.starts_with("UAnim") && k.cast.ids.lookup(name) is .Some(_) { return }
     // A class's own first object goes by the name everything of ours looks it up by.
     let called = if name.starts_with("default ") { "Default__${class_text(name[8u64..name.len()].clone())}" } else if name.starts_with("asset ") { name[6u64..name.len()].clone() } else { name.clone() }
     let id = k.host.memory.spawn_object(called, class_text(class))
@@ -493,7 +496,10 @@ fn AskedClass.run(mut k: AskedClass, asked: Vec<str>, did: Vec<str>, gave: Vec<s
     k.host.watched.turns = move turns
     k.host.watched.holds = move holds
     k.host.dice = dice_from(asked[3])
-    let ended: Result<CallResult, VmError> = try { .Ok(Vm.new().call_by_name_native(mut k.host, self_id, function, mut args)?) } catch { e => .Err(e) }
+    let vm = Vm.new()
+    // ARK's side is asked for runs of up to 3,000 steps: one of ours that goes on for far longer does not end.
+    vm.step_limit = 100_000u64
+    let ended: Result<CallResult, VmError> = try { .Ok(vm.call_by_name_native(mut k.host, self_id, function, mut args)?) } catch { e => .Err(e) }
     let watched = std.mem.replace(mut k.host.watched, Watched.new(false))
     if k.compare(did, watched.steps, mut unseen) is .Some(d) {
         // Steps that end early because ours stopped are what stopped it, not a difference.

@@ -25,6 +25,12 @@ priv fn movement_tied_1(function: str, mut f: Frame) -> bool {
             let given = FSavedMove_Character.get_compressed_flags(this)
             f.give("${given}")
         }
+        "FWalkableSlopeOverride::ModifyWalkableFloorZ" => {
+            let this = FWalkableSlopeOverride { walkable_slope_behavior: f.number(["this.WalkableSlopeBehavior"]).to_u8(), walkable_slope_angle: f.f32(["this.WalkableSlopeAngle"]) }
+            let arg0 = f.f32(["arg0"])
+            let given = FWalkableSlopeOverride.modify_walkable_floor_z(this, arg0, mut f.heard)
+            f.give(f.heard.f32(given))
+        }
         "UCharacterMovementComponent::AdjustUpperHemisphereImpact" => {
             let this = UCharacterMovementComponent { upper_impact_normal_scale: f.f32(["this.UpperImpactNormalScale"]) }
             let arg0 = FVector { x: f.f32(["arg0.X"]), y: f.f32(["arg0.Y"]), z: f.f32(["arg0.Z"]) }
@@ -67,6 +73,38 @@ priv fn movement_tied_1(function: str, mut f: Frame) -> bool {
             let given = UCharacterMovementComponent.compute_analog_input_modifier(this, this_character_owner, mut f.heard)
             f.give(f.heard.f32(given))
         }
+        "UCharacterMovementComponent::ComputeOrientToMovementRotation" => {
+            let this = UCharacterMovementComponent { acceleration_x: f.f32(["this.Acceleration.X"]), acceleration_y: f.f32(["this.Acceleration.Y"]), acceleration_z: f.f32(["this.Acceleration.Z"]), b_has_requested_velocity: f.bool(["this.bHasRequestedVelocity"]), requested_velocity_x: f.f32(["this.RequestedVelocity.X"]), requested_velocity_y: f.f32(["this.RequestedVelocity.Y"]), requested_velocity_z: f.f32(["this.RequestedVelocity.Z"]) }
+            let arg0 = FRotator { pitch: f.f32(["arg0.Pitch"]), yaw: f.f32(["arg0.Yaw"]), roll: f.f32(["arg0.Roll"]) }
+            let arg1 = f.f32(["arg1"])
+            let arg2 = FRotator {  }
+            let given = UCharacterMovementComponent.compute_orient_to_movement_rotation(this, arg0, arg1, arg2, mut f.heard)
+            f.give("(Rotator Pitch=${f.heard.f32(given.pitch)},Yaw=${f.heard.f32(given.yaw)},Roll=${f.heard.f32(given.roll)})")
+        }
+        "UCharacterMovementComponent::ComputeSlideVector" => {
+            let this = UCharacterMovementComponent { updated_component: f.thing(["this.UpdatedComponent"]), character_owner: f.thing(["this.CharacterOwner"]), movement_mode: f.number(["this.MovementMode"]).to_u8(), upper_impact_normal_scale: f.f32(["this.UpperImpactNormalScale"]) }
+            let arg0 = FVector { x: f.f32(["arg0.X"]), y: f.f32(["arg0.Y"]), z: f.f32(["arg0.Z"]) }
+            let arg1 = f.f32(["arg1"])
+            let arg2 = FVector { x: f.f32(["arg2.X"]), y: f.f32(["arg2.Y"]), z: f.f32(["arg2.Z"]) }
+            let arg3 = FHitResult { location_x: f.f32(["arg3.Location.X"]), location_y: f.f32(["arg3.Location.Y"]), normal_z: f.f32(["arg3.Normal.Z"]), impact_point_x: f.f32(["arg3.ImpactPoint.X"]), impact_point_y: f.f32(["arg3.ImpactPoint.Y"]), impact_point_z: f.f32(["arg3.ImpactPoint.Z"]), impact_normal_z: f.f32(["arg3.ImpactNormal.Z"]) }
+            let this_character_owner_capsule_component_object = UCapsuleComponent { component_to_world_scale3_d_x: f.f32(["this.CharacterOwner.CapsuleComponent.Object.ComponentToWorld.Scale3D.X"]), component_to_world_scale3_d_y: f.f32(["this.CharacterOwner.CapsuleComponent.Object.ComponentToWorld.Scale3D.Y"]), component_to_world_scale3_d_z: f.f32(["this.CharacterOwner.CapsuleComponent.Object.ComponentToWorld.Scale3D.Z"]), capsule_half_height: f.f32(["this.CharacterOwner.CapsuleComponent.Object.CapsuleHalfHeight"]), capsule_radius: f.f32(["this.CharacterOwner.CapsuleComponent.Object.CapsuleRadius"]) }
+            let this_updated_component = UPrimitiveComponent { component_to_world_translation_z: f.f32(["this.UpdatedComponent.ComponentToWorld.Translation.Z"]) }
+            let given = UCharacterMovementComponent.compute_slide_vector(this, arg0, arg1, arg2, arg3, this_character_owner_capsule_component_object, this_updated_component, mut f.heard)
+            f.give("(Vector X=${f.heard.f32(given.x)},Y=${f.heard.f32(given.y)},Z=${f.heard.f32(given.z)})")
+        }
+        "UCharacterMovementComponent::ConstrainInputAcceleration" => {
+            let this = UCharacterMovementComponent { updated_component: f.thing(["this.UpdatedComponent"]), character_owner: f.thing(["this.CharacterOwner"]), movement_mode: f.number(["this.MovementMode"]).to_u8(), b_only_forwards_input_acceleration: f.bool(["this.bOnlyForwardsInputAcceleration"]), b_only_forwards_input_acceleration_walking: f.bool(["this.bOnlyForwardsInputAccelerationWalking"]) }
+            let arg0 = FVector { x: f.f32(["arg0.X"]), y: f.f32(["arg0.Y"]), z: f.f32(["arg0.Z"]) }
+            let program = ArkProgram {}
+            let this_character_owner = ACharacter { controller: f.thing(["this.CharacterOwner.Controller"]), b_override_new_fall_velocity: f.bool(["this.CharacterOwner.bOverrideNewFallVelocity"]) }
+            let this_character_owner_controller = AController { object_flags: f.number(["this.CharacterOwner.Controller.ObjectFlags"]).to_u32(), remote_role: f.number(["this.CharacterOwner.Controller.RemoteRole"]).to_u8(), role: f.number(["this.CharacterOwner.Controller.Role"]).to_u8() }
+            let this_character_owner_controller_outer = ULevel { object_flags: f.number(["this.CharacterOwner.Controller.Outer.ObjectFlags"]).to_u32(), owning_world: f.thing(["this.CharacterOwner.Controller.Outer.OwningWorld"]) }
+            let this_character_owner_controller_outer_owning_world = UWorld { net_driver: f.thing(["this.CharacterOwner.Controller.Outer.OwningWorld.NetDriver"]) }
+            let this_character_owner_controller_outer_owning_world_net_driver = UNetDriver { server_connection: f.thing(["this.CharacterOwner.Controller.Outer.OwningWorld.NetDriver.ServerConnection"]) }
+            let this_updated_component = UPrimitiveComponent { component_to_world_rotation_x: f.f32(["this.UpdatedComponent.ComponentToWorld.Rotation.X"]), component_to_world_rotation_y: f.f32(["this.UpdatedComponent.ComponentToWorld.Rotation.Y"]), component_to_world_rotation_z: f.f32(["this.UpdatedComponent.ComponentToWorld.Rotation.Z"]), component_to_world_rotation_w: f.f32(["this.UpdatedComponent.ComponentToWorld.Rotation.W"]), component_to_world_translation_x: f.f32(["this.UpdatedComponent.ComponentToWorld.Translation.X"]), component_to_world_translation_y: f.f32(["this.UpdatedComponent.ComponentToWorld.Translation.Y"]), component_to_world_translation_z: f.f32(["this.UpdatedComponent.ComponentToWorld.Translation.Z"]) }
+            let given = UCharacterMovementComponent.constrain_input_acceleration(this, arg0, program, this_character_owner, this_character_owner_controller, this_character_owner_controller_outer, this_character_owner_controller_outer_owning_world, this_character_owner_controller_outer_owning_world_net_driver, this_updated_component, mut f.heard)
+            f.give("(Vector X=${f.heard.f32(given.x)},Y=${f.heard.f32(given.y)},Z=${f.heard.f32(given.z)})")
+        }
         "UCharacterMovementComponent::ContextMoveReset" => {
             let this = UCharacterMovementComponent { last_time_stamp: f.f32(["this.LastTimeStamp"]), last_move_at_time: f.f64(["this.LastMoveAtTime"]) }
             UCharacterMovementComponent.context_move_reset(mut this)
@@ -107,6 +145,16 @@ priv fn movement_tied_1(function: str, mut f: Frame) -> bool {
             let this_character_owner_capsule_component_object = UCapsuleComponent { component_to_world_scale3_d_x: f.f32(["this.CharacterOwner.CapsuleComponent.Object.ComponentToWorld.Scale3D.X"]), component_to_world_scale3_d_y: f.f32(["this.CharacterOwner.CapsuleComponent.Object.ComponentToWorld.Scale3D.Y"]), component_to_world_scale3_d_z: f.f32(["this.CharacterOwner.CapsuleComponent.Object.ComponentToWorld.Scale3D.Z"]), capsule_radius: f.f32(["this.CharacterOwner.CapsuleComponent.Object.CapsuleRadius"]) }
             let given = UCharacterMovementComponent.get_valid_perch_radius(this, this_character_owner_capsule_component_object)
             f.give(f.heard.f32(given))
+        }
+        "UCharacterMovementComponent::HandleSlopeBoosting" => {
+            let this = UCharacterMovementComponent {  }
+            let arg0 = FVector { x: f.f32(["arg0.X"]), y: f.f32(["arg0.Y"]), z: f.f32(["arg0.Z"]) }
+            let arg1 = FVector { z: f.f32(["arg1.Z"]) }
+            let arg2 = f.f32(["arg2"])
+            let arg3 = FVector { x: f.f32(["arg3.X"]), y: f.f32(["arg3.Y"]), z: f.f32(["arg3.Z"]) }
+            let arg4 = FHitResult { impact_normal_z: f.f32(["arg4.ImpactNormal.Z"]) }
+            let given = UCharacterMovementComponent.handle_slope_boosting(this, arg0, arg1, arg2, arg3, arg4)
+            f.give("(Vector X=${f.heard.f32(given.x)},Y=${f.heard.f32(given.y)},Z=${f.heard.f32(given.z)})")
         }
         "UCharacterMovementComponent::HasPredictionData_Client" => {
             let this = UCharacterMovementComponent { current_floor_hit_result_phys_material_object_index: f.number(["this.CurrentFloor.HitResult.PhysMaterial.ObjectIndex"]).to_i32(), current_floor_hit_result_phys_material_object_serial_number: f.number(["this.CurrentFloor.HitResult.PhysMaterial.ObjectSerialNumber"]).to_i32() }
@@ -191,6 +239,14 @@ priv fn movement_tied_1(function: str, mut f: Frame) -> bool {
             f.put(["this.PendingLaunchVelocity.Z"], f.heard.f32(this.pending_launch_velocity_z))
             f.give("-")
         }
+        "UCharacterMovementComponent::MaintainHorizontalGroundVelocity" => {
+            let this = UCharacterMovementComponent { velocity_x: f.f32(["this.Velocity.X"]), velocity_y: f.f32(["this.Velocity.Y"]), velocity_z: f.f32(["this.Velocity.Z"]), b_maintain_horizontal_ground_velocity: f.bool(["this.bMaintainHorizontalGroundVelocity"]) }
+            UCharacterMovementComponent.maintain_horizontal_ground_velocity(mut this)
+            f.put(["this.Velocity.X"], f.heard.f32(this.velocity_x))
+            f.put(["this.Velocity.Y"], f.heard.f32(this.velocity_y))
+            f.put(["this.Velocity.Z"], f.heard.f32(this.velocity_z))
+            f.give("-")
+        }
         "UCharacterMovementComponent::ModifySavedMoveAcceleration_PostRep" => {
             let this = UCharacterMovementComponent { character_owner: f.thing(["this.CharacterOwner"]) }
             let arg0 = FVector {  }
@@ -271,6 +327,17 @@ priv fn movement_tied_1(function: str, mut f: Frame) -> bool {
             f.put(["this.RequestedVelocity.X"], f.heard.f32(this.requested_velocity_x))
             f.put(["this.RequestedVelocity.Y"], f.heard.f32(this.requested_velocity_y))
             f.put(["this.RequestedVelocity.Z"], f.heard.f32(this.requested_velocity_z))
+            f.give("-")
+        }
+        "UCharacterMovementComponent::UpdateFromCompressedFlags" => {
+            let this = UCharacterMovementComponent { character_owner: f.thing(["this.CharacterOwner"]), b_wants_to_crouch: f.bool(["this.bWantsToCrouch"]), b_wants_to_prone: f.bool(["this.bWantsToProne"]) }
+            let arg0 = f.number(["arg0"]).to_u8()
+            let this_character_owner = ACharacter { b_pressed_jump: f.bool(["this.CharacterOwner.bPressedJump"]), jump_key_hold_time: f.f32(["this.CharacterOwner.JumpKeyHoldTime"]) }
+            UCharacterMovementComponent.update_from_compressed_flags(mut this, arg0, mut this_character_owner)
+            f.put(["this.bWantsToCrouch"], if this.b_wants_to_crouch { "T" } else { "F" })
+            f.put(["this.bWantsToProne"], if this.b_wants_to_prone { "T" } else { "F" })
+            f.put(["this.CharacterOwner.bPressedJump"], if this_character_owner.b_pressed_jump { "T" } else { "F" })
+            f.put(["this.CharacterOwner.JumpKeyHoldTime"], f.heard.f32(this_character_owner.jump_key_hold_time))
             f.give("-")
         }
         "UCharacterMovementComponent::VerifyClientTimeStamp" => {
