@@ -242,6 +242,8 @@ fn Cast.same(c: Cast, host: ArkNativeHost, t: Told, v: Value) -> Same {
 
 priv fn field_of(v: Value, kind: str, name: str, at: u64) -> Value {
     match v {
+        // What an interface leads to is where its functions are, which is no object of its own.
+        .Object(_) | .WeakObject(_) | .Interface { .. } => if at == 0u64 { v.clone() } else { .None }
         .Vector(x) => .Float(if at == 0u64 { x.x } else if at == 1u64 { x.y } else { x.z })
         .Rotator(x) => .Float(if at == 0u64 { x.pitch } else if at == 1u64 { x.yaw } else { x.roll })
         .Quat(x) => .Float(if at == 0u64 { x.x } else if at == 1u64 { x.y } else if at == 2u64 { x.z } else { x.w })

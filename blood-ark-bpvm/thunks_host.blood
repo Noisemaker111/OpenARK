@@ -1258,7 +1258,9 @@ pub fn ArkNativeHost.apply_gameplay_damage(
 /// A blow a script deals: what is left of it comes off the victim's health, and its buffs are told.
 /// @derived ShooterGameServer.pdb APrimalCharacter::TakeDamage (0x004bc940)
 pub fn ArkNativeHost.deal_blow(mut host: ArkNativeHost, victim: ObjectId, base_damage: f32, move blow: Blow) -> f32 {
-    if base_damage <= 0.0f32 || !host.memory.has_object(victim) {
+    // A body without its own health takes no harm.
+    // @derived ShooterGameServer.pdb APrimalCharacter::TakeDamage MyCharacterStatusComponent
+    if base_damage <= 0.0f32 || !host.memory.has_object(victim) || (host.lists_nobody && host.is_a(victim, "PrimalCharacter") && host.has_no_status(victim)) {
         return 0.0f32
     }
     if blow.causer is .Some(by) && !blow.blast { blow.from = host.get_actor_location(by) }
@@ -1591,6 +1593,7 @@ pub fn has_native_thunk(_class_hint: Option<str>, func_name: str) -> bool {
         || only_on_a_screen(lower)
         || is_plain_native(lower)
         || has_engine_answer(lower)
+        || has_thing_answer(lower)
         || has_math_ext_thunk(lower)
         || has_gameplay_statics_thunk(lower)
         || has_world_ops_thunk(lower)
@@ -1640,6 +1643,9 @@ fn ArkNativeHost.call_native_in(
     let plain = (family == ANSWERED_NOWHERE || family == PLAIN) && is_plain_native(lower)
     if plain && target is .Some(whose) {
         if call_plain_native(mut host, whose, lower, args) is .Some(res) { return (res, PLAIN) }
+    }
+    if has_thing_answer(lower) {
+        if call_thing_answer(mut host, target, lower, mut args) is .Some(res) { return (res, family) }
     }
     if family != ANSWERED_NOWHERE && family != PLAIN {
         if host.ask_family(family, target, func_name, lower, mut args) is .Some(res) { return (res, family) }

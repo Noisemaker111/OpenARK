@@ -188,30 +188,7 @@ priv fn call_ark_ext2_math_actor(
         // @derived ShooterGameServer.pdb UKismetMathLibrary::execHSVToRGB_Vector (0x29c1150)
         "hsvtorgb_vector" => .Some(.Vector(hsv_to_rgb_vec(arg_at(args, 0).as_vector()))),
         // @derived ShooterGameServer.pdb UKismetMathLibrary::execQInterpTo
-        "qinterpto" => {
-            let cur = arg_at(args, 0).as_quat()
-            let tgt = arg_at(args, 1).as_quat()
-            let dt = arg_at(args, 2).as_f32()
-            let spd = arg_at(args, 3).as_f32()
-            if dt <= 0.0f32 || spd <= 0.0f32 {
-                .Some(.Quat(if spd <= 0.0f32 { tgt } else { cur }))
-            } else {
-                let a = dt * spd
-                let t = if a > 1.0f32 { 1.0f32 } else { a }
-                let dot = cur.x * tgt.x + cur.y * tgt.y + cur.z * tgt.z + cur.w * tgt.w
-                let sign = if dot < 0.0f32 { -1.0f32 } else { 1.0f32 }
-                let rx = cur.x + (tgt.x * sign - cur.x) * t
-                let ry = cur.y + (tgt.y * sign - cur.y) * t
-                let rz = cur.z + (tgt.z * sign - cur.z) * t
-                let rw = cur.w + (tgt.w * sign - cur.w) * t
-                let n = std.f32.sqrt(rx * rx + ry * ry + rz * rz + rw * rw)
-                if n > 1.0e-6f32 {
-                    .Some(.Quat(Quat.new(rx / n, ry / n, rz / n, rw / n)))
-                } else {
-                    .Some(.Quat(tgt))
-                }
-            }
-        }
+        "qinterpto" => .Some(.Rotator(turned_as_quats(arg_at(args, 0).as_rotator(), arg_at(args, 1).as_rotator(), arg_at(args, 2).as_f32(), arg_at(args, 3).as_f32())))
 
         // --- Actor / SceneComponent / Primitive / Capsule / ISM / Spline / Light / FX ---
         "setactorlocationandrotation" => {
