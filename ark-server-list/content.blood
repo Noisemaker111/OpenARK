@@ -51,6 +51,7 @@ fn screen_classes() -> Vec<ScreenClass> {
         ScreenClass { base: "UCameraShake", why: "a shake of the player's view: the server only tells the player's game to play it", function: "APlayerController::ClientPlayCameraShake", proof: "ENGINE_ClientPlayCameraShake" },
         drawn("UAtmosphericFogComponent"), drawn("UDecalComponent"), drawn("UEQSRenderingComponent"), drawn("UExponentialHeightFogComponent"),
         drawn("ULightComponent"), drawn("UReflectionCaptureComponent"), drawn("USkyLightComponent"), drawn("UWindDirectionalSourceComponent"),
+        silent("UAudioComponent"), silent("AAmbientSound"), silent("ADayCycleAmbientSound"),
         ScreenClass { base: "AHUD", why: "the player's screen: made for a local player only", function: "APlayerController::SpawnDefaultHUD", proof: "Cast<ULocalPlayer>" },
     ]
 }
@@ -58,6 +59,11 @@ fn screen_classes() -> Vec<ScreenClass> {
 /// A part that is only drawn: all it does is give itself to the world's scene, and a server's scene is an empty one.
 fn drawn(base: str) -> ScreenClass {
     ScreenClass { base: base.clone(), why: "light, fog or the like: it is only drawn, and a server has nothing to draw with", function: "FRendererModule::AllocateScene", proof: "FNULLSceneInterface" }
+}
+
+/// A sound: ARK's server turns its own sound off as it starts, whatever it is told.
+fn silent(base: str) -> ScreenClass {
+    ScreenClass { base: base.clone(), why: "a sound: a server starts with its sound off", function: "UEngine::ParseCommandline", proof: "bUseSound = 0;" }
 }
 
 const DRAWS: str = "::CreateRenderState_Concurrent"
