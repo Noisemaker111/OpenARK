@@ -2,6 +2,7 @@ exact	HUD	AHUD::GetOwningPawn
 exact	HUD	APlayerController::ClearAudioListenerOverride
 exact	HUD	AShooterHUD::AddChatLine
 exact	HUD	AShooterHUD::BPRemoveHUDRichTextOverlay
+exact	HUD	AShooterHUD::BPRemoveHUDRichTextOverlaysByInstigator
 there	HUD	AShooterHUD::DrawCrosshair
 exact	HUD	AShooterHUD::EndEmoteRadialSelector
 exact	HUD	AShooterHUD::EndInventoryRadialSelector
@@ -2395,6 +2396,7 @@ exact	player	APrimalWeaponBow::BPSimulatedResetSetPullingTime
 exact	player	APrimalWeaponBow::CanRun
 exact	player	APrimalWeaponBow::ServerClampProjectileSpeed
 there	player	APrimalWeaponBow::ServerSetPullString
+exact	player	APrimalWeaponBow::UpdateTPVBowAnimation
 exact	player	APrimalWeaponBow::UseAlternateAimOffsetAnim
 exact	player	APrimalWeaponGPS::ForceFirstPerson
 exact	player	APrimalWeaponGPS::IsShowingGPS
@@ -2444,7 +2446,7 @@ exact	player	AShooterWeapon::IsOwningClient
 exact	player	AShooterWeapon::IsPlayingCameraAnimFPV
 exact	player	AShooterWeapon::IsPlayingWeaponAnimMontage
 there	player	AShooterWeapon::OnEquip
-there	player	AShooterWeapon::PlayWeaponAnimation
+exact	player	AShooterWeapon::PlayWeaponAnimation
 exact	player	AShooterWeapon::PlayWeaponAnimationEx
 exact	player	AShooterWeapon::PlayWeaponSound
 exact	player	AShooterWeapon::SelectMeleeAttackAnim
@@ -2502,6 +2504,7 @@ exact	player	UPrimalCharacterStatusComponent::SetExtraCharacterLevel
 exact	player	UPrimalCharacterStatusComponent::SetLevelUpPoints
 there	player	UPrimalCharacterStatusComponent::UpdateStatusValue
 exact	player	UPrimalInventoryComponent::AllowAddInventoryItem_AnyQuantity
+exact	player	UPrimalInventoryComponent::AllowAddInventoryItem_MaxQuantity
 exact	player	UPrimalInventoryComponent::AllowAddInventoryItem_OnlyAddAll
 exact	player	UPrimalInventoryComponent::AllowAddingToArkTribute
 exact	player	UPrimalInventoryComponent::AllowOwnerStasis
@@ -4974,11 +4977,11 @@ there	widget	UWidgetTree::FindWidget
 138 exact	cooked screen	proven of the content
 19532 exact	material	proven of the content
 489 exact	mesh	proven of the content
-15668 exact	moving picture	proven of the content
+15651 exact	moving picture	proven of the content
 2814 exact	particle system	proven of the content
 10829 exact	sound	proven of the content
 30 partly	cooked screen	partly proven of the content
 10914 partly	mesh	partly proven of the content
-366 partly	moving picture	partly proven of the content
+383 partly	moving picture	partly proven of the content
 79 partly	particle system	partly proven of the content
 7672 partly	sound	partly proven of the content
