@@ -31,7 +31,7 @@ struct with the fields it touches. `stock-answers/native_meaning.py` reads one f
 every function it calls, and `stock-answers/native_blood.py` writes what it means as Blood:
 
 ```
-/var/tmp/stock-answers/venv/bin/python stock-answers/native_blood.py shared reading sky animation drawing camera --why
+/var/tmp/stock-answers/venv/bin/python stock-answers/native_blood.py shared reading sky animation drawing camera player network answering movement particles --why
 ```
 
 The words are parts of `ark-client-list/stock.tsv`; one run writes the whole folder, so name every part that is in it. It takes
@@ -119,6 +119,13 @@ scales. This input is optional. It never fetches a file. A name-table index in a
 by the actual name so it is independent of registration order. Bounded, initialized heap contents are compared
 both before and after the call. A reference to unknown memory is still a miss. Static numeric constants are
 initialized by the executable outside the argument arena before a question is retried.
+
+The client and server also share a standalone world with one persistent level and the server asker's clock.
+The level owns its actor array. Its first entry is the game's own world settings. ARK constructs those settings,
+the game state and the game instance. Ordinary actors have the level as their outer object. Class defaults
+remain unplaced. The frame names these objects, records the fields touched on each (for example
+.level.OwningWorld), and compares any writes. An unspecified world field fails the input. This covers the
+standalone case with no streaming levels or network driver. It does not exercise a loaded map.
 
 Heap calls go through the emulator's existing allocator. The PDB's FMalloc method declarations must agree
 with the live receiver and table slot before the asker records the arguments. An unsupported alignment

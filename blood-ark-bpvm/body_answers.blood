@@ -204,7 +204,7 @@ fn ArkNativeHost.body_answer(mut host: ArkNativeHost, id: ObjectId, lower: str, 
             .Some(.Bool((stands && !host.held_flag(id, "bPreventJump")) || host.held_flag(id, "bAllowAirJump")))
         }
         // @derived ShooterGameServer.pdb ACharacter::Jump
-        "jump" => { host.keep(id, "bPressedJump", .Bool(true)); host.keep(id, "JumpKeyHoldTime", .Float(0.0f32)); .None }
+        "jump" => { host.keep(id, "bPressedJump", .Bool(true)); host.keep(id, "JumpKeyHoldTime", .Float(0.0f32)); host.leap(id); .None }
         // Its rider makes it land, or take off with strength enough left.
         // @derived ShooterGameServer.pdb APrimalDinoCharacter::ServerRequestToggleFlight_Implementation bRiderJumpTogglesFlight, bIsLanding, MinStaminaForRider
         "serverrequesttoggleflight" => {

@@ -1,6 +1,9 @@
 /// Who a creature may carry, seat or go after, and what happens when it does.
 namespace blood_ark_bpvm
 
+/// @derived ShooterGameServer.pdb APrimalDinoCharacter::MoveForward (0x0064e560) bHasRider: under 0.425 it is 0.425
+priv const LEAST_RIDDEN_PUSH: f32 = 0.425f32
+
 fn has_carry_answer(lower: str) -> bool {
     match lower {
         "cancarrycharacter" | "allowcarrycharacter" | "canbecarried" | "carrycharacter" | "addpassenger" | "getbasedragweight" | "takedamage"
@@ -144,7 +147,14 @@ fn ArkNativeHost.carry_answer(mut host: ArkNativeHost, id: ObjectId, lower: str,
                 if (host.raise(id, "BP_InterceptMoveForward", [.Float(by)]) ?? .Bool(false)).as_bool() { return .Some(.None) }
             }
             // The push itself moves a body, and this one stands in no world.
-            if host.held_flag(id, "bIsLanding") { return .None }
+            if host.lists_nobody { if host.held_flag(id, "bIsLanding") { return .None }; return .Some(.None) }
+            if by == 0.0f32 || host.held_flag(id, "bIsLatched") { return .Some(.None) }
+            if host.held_flag(id, "bIsLanding") { host.asked.push(AskedOfServer { what: "InterruptLanding", who: id }); return .Some(.None) }
+            // A ridden one never creeps.
+            let least = if host.held_flag(id, "bHasRider") { LEAST_RIDDEN_PUSH } else { 0.0f32 }
+            let far = std.f32.max(std.f32.abs(by), least) * (if by < 0.0f32 { -1.0f32 } else { 1.0f32 })
+            let ahead = rotate_vector_by_rotator(Vec3.new(far, 0.0f32, 0.0f32), Rotator { pitch: 0.0f32, yaw: host.get_actor_rotation(id).yaw, roll: 0.0f32 })
+            host.push_along(id, ahead)
             .None
         }
         _ => return .None

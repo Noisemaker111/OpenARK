@@ -1,0 +1,521 @@
+/// Made by `stock-answers/native_blood.py` from the machine code of ARK's own client: how the general comparer calls the functions of the part "player".
+/// Do not edit: change the reader and run it again.
+namespace blood_ark_functions
+
+priv fn player_tied_1(function: str, mut f: Frame) -> bool {
+    match function {
+        "AHUD::GetOwningPlayerController" => {
+            let this = AHUD { player_owner: f.thing(["this.PlayerOwner"]) }
+            let given = AHUD.get_owning_player_controller(this)
+            f.give(f.heard.thing(given))
+        }
+        "APrimalStructureExplosiveTransGPS::GetHitPawnCollisionGroup" => {
+            let this = APrimalStructureExplosiveTransGPS {  }
+            let given = APrimalStructureExplosiveTransGPS.get_hit_pawn_collision_group(this, mut f.heard)
+            f.give("${given}")
+        }
+        "APrimalStructurePlacer::IsItemFlippable" => {
+            let this = APrimalStructurePlacer { item_to_place: f.thing(["this.ItemToPlace"]) }
+            let this_item_to_place = UPrimalItem { b_is_flippable: f.bool(["this.ItemToPlace.bIsFlippable"]) }
+            let given = APrimalStructurePlacer.is_item_flippable(this, this_item_to_place)
+            f.give(if given { "T" } else { "F" })
+        }
+        "APrimalStructurePlacer::IsPlacingActive" => {
+            let this = APrimalStructurePlacer { current_state: f.number(["this.CurrentState"]).to_u8() }
+            let given = APrimalStructurePlacer.is_placing_active(this)
+            f.give(if given { "T" } else { "F" })
+        }
+        "APrimalStructurePlacer::IsStructureFlippable" => {
+            let this = APrimalStructurePlacer { current_placing_structure: f.thing(["this.CurrentPlacingStructure"]), item_preview_mesh: f.thing(["this.ItemPreviewMesh"]), item_to_place: f.thing(["this.ItemToPlace"]) }
+            let this_current_placing_structure = APrimalStructure { b_is_flippable: f.bool(["this.CurrentPlacingStructure.bIsFlippable"]) }
+            let this_item_to_place = UPrimalItem { b_is_flippable: f.bool(["this.ItemToPlace.bIsFlippable"]) }
+            let given = APrimalStructurePlacer.is_structure_flippable(this, this_current_placing_structure, this_item_to_place, mut f.heard)
+            f.give(if given { "T" } else { "F" })
+        }
+        "APrimalStructureTripwire::CanDetonateMe" => {
+            let this = APrimalStructureTripwire { constructor_player_data_id: f.number(["this.ConstructorPlayerDataID"]).to_u32() }
+            let arg0 = f.thing(["arg0"])
+            let arg1 = f.bool(["arg1"])
+            let arg0_at = AShooterCharacter { linked_player_data_id: f.number(["arg0*.LinkedPlayerDataID"]) }
+            let given = APrimalStructureTripwire.can_detonate_me(this, arg0, arg1, arg0_at)
+            f.give(if given { "T" } else { "F" })
+        }
+        "APrimalStructureTripwire::IsDoingWireCheck" => {
+            let this = APrimalStructureTripwire { b_doing_wire_check: f.bool(["this.bDoingWireCheck"]) }
+            let given = APrimalStructureTripwire.is_doing_wire_check(this)
+            f.give(if given { "T" } else { "F" })
+        }
+        "APrimalWeaponBoomerang::IsValidBoomerangAirborn" => {
+            let this = APrimalWeaponBoomerang { my_pawn: f.thing(["this.MyPawn"]) }
+            let this_my_pawn = AShooterCharacter { last_fired_boomerang: f.thing(["this.MyPawn.LastFiredBoomerang"]) }
+            let given = APrimalWeaponBoomerang.is_valid_boomerang_airborn(this, this_my_pawn)
+            f.give(if given { "T" } else { "F" })
+        }
+        "APrimalWeaponBow::BPSimulatedResetSetPullingTime" => {
+            let this = APrimalWeaponBow { role: f.number(["this.Role"]).to_u8(), pulling_time: f.f32(["this.PullingTime"]) }
+            APrimalWeaponBow.bp_simulated_reset_set_pulling_time(mut this)
+            f.put(["this.PullingTime"], f.heard.f32(this.pulling_time))
+            f.give("-")
+        }
+        "APrimalWeaponBow::CanRun" => {
+            let this = APrimalWeaponBow { b_do_melee_swing: f.bool(["this.bDoMeleeSwing"]), b_wants_to_fire: f.bool(["this.bWantsToFire"]), b_pending_reload: f.bool(["this.bPendingReload"]), current_state: f.number(["this.CurrentState"]).to_u32(), b_allow_running: f.bool(["this.bAllowRunning"]), b_allow_running_while_firing: f.bool(["this.bAllowRunningWhileFiring"]), b_allow_running_while_reloading: f.bool(["this.bAllowRunningWhileReloading"]), b_allow_running_while_melee_attacking: f.bool(["this.bAllowRunningWhileMeleeAttacking"]), b_pending_pull_string: f.bool(["this.bPendingPullString"]), b_is_pulling_string: f.bool(["this.bIsPullingString"]) }
+            let given = APrimalWeaponBow.can_run(this, mut f.heard)
+            f.give(if given { "T" } else { "F" })
+        }
+        "APrimalWeaponBow::ServerClampProjectileSpeed" => {
+            let this = APrimalWeaponBow { minimum_initial_speed: f.f32(["this.MinimumInitialSpeed"]), maximum_initial_speed: f.f32(["this.MaximumInitialSpeed"]) }
+            let arg0 = f.f32(["arg0"])
+            let given = APrimalWeaponBow.server_clamp_projectile_speed(this, arg0)
+            f.give(f.heard.f32(given))
+        }
+        "APrimalWeaponBow::UseAlternateAimOffsetAnim" => {
+            let this = APrimalWeaponBow { b_is_pulling_string: f.bool(["this.bIsPullingString"]) }
+            let given = APrimalWeaponBow.use_alternate_aim_offset_anim(this)
+            f.give(if given { "T" } else { "F" })
+        }
+        "APrimalWeaponGPS::ForceFirstPerson" => {
+            let this = APrimalWeaponGPS { b_zoom_in_map: f.bool(["this.bZoomInMap"]), b_zoom_in_gps: f.bool(["this.bZoomInGPS"]) }
+            let given = APrimalWeaponGPS.force_first_person(this)
+            f.give(if given { "T" } else { "F" })
+        }
+        "APrimalWeaponGPS::IsShowingGPS" => {
+            let this = APrimalWeaponGPS { b_show_gps: f.bool(["this.bShowGPS"]) }
+            let given = APrimalWeaponGPS.is_showing_gps(this)
+            f.give(if given { "T" } else { "F" })
+        }
+        "APrimalWeaponGPS::IsShowingMap" => {
+            let this = APrimalWeaponGPS { b_show_map: f.bool(["this.bShowMap"]) }
+            let given = APrimalWeaponGPS.is_showing_map(this)
+            f.give(if given { "T" } else { "F" })
+        }
+        "APrimalWeaponGPS::ServerSetUseCompassInsteadOfGPS_Implementation" => {
+            let this = APrimalWeaponGPS { b_use_compass_instead_of_gps: f.bool(["this.bUseCompassInsteadOfGPS"]) }
+            let arg0 = f.bool(["arg0"])
+            APrimalWeaponGPS.server_set_use_compass_instead_of_gps_implementation(mut this, arg0)
+            f.put(["this.bUseCompassInsteadOfGPS"], if this.b_use_compass_instead_of_gps { "T" } else { "F" })
+            f.give("-")
+        }
+        "APrimalWeaponGrenade::ApplyWeaponConfig" => {
+            let this = APrimalWeaponGrenade { max_grenade_life: f.f32(["this.MaxGrenadeLife"]), cooking_time: f.f32(["this.CookingTime"]) }
+            let arg0 = FProjectileWeaponData { projectile_life: f.f32(["arg0.ProjectileLife"]) }
+            APrimalWeaponGrenade.apply_weapon_config(this, mut arg0)
+            f.put(["arg0.ProjectileLife"], f.heard.f32(arg0.projectile_life))
+            f.give("-")
+        }
+        "AShooterCharacter::GetWeaponAttachPoint" => {
+            let this = AShooterCharacter { weapon_attach_point: f.name(["this.WeaponAttachPoint"]) }
+            let given = AShooterCharacter.get_weapon_attach_point(this)
+            f.give("${f.heard.name(given)}")
+        }
+        "AShooterPlayerController::ForceCraftPressed" => {
+            let this = AShooterPlayerController { b_force_craft_button_held: f.bool(["this.bForceCraftButtonHeld"]) }
+            AShooterPlayerController.force_craft_pressed(mut this)
+            f.put(["this.bForceCraftButtonHeld"], if this.b_force_craft_button_held { "T" } else { "F" })
+            f.give("-")
+        }
+        "AShooterPlayerController::ForceCraftReleased" => {
+            let this = AShooterPlayerController { b_force_craft_button_held: f.bool(["this.bForceCraftButtonHeld"]) }
+            AShooterPlayerController.force_craft_released(mut this)
+            f.put(["this.bForceCraftButtonHeld"], if this.b_force_craft_button_held { "T" } else { "F" })
+            f.give("-")
+        }
+        "AShooterPlayerController::ToggleGun" => {
+            let this = AShooterPlayerController { b_hide_gun: f.bool(["this.bHideGun"]) }
+            AShooterPlayerController.toggle_gun(mut this)
+            f.put(["this.bHideGun"], if this.b_hide_gun { "T" } else { "F" })
+            f.give("-")
+        }
+        "AShooterPlayerController::UseWasPressedFromGamepad" => {
+            let this = AShooterPlayerController { b_use_pressed_from_gamepad: f.bool(["this.bUsePressedFromGamepad"]) }
+            let given = AShooterPlayerController.use_was_pressed_from_gamepad(this)
+            f.give(if given { "T" } else { "F" })
+        }
+        "AShooterWeapon::CanRun" => {
+            let this = AShooterWeapon { b_do_melee_swing: f.bool(["this.bDoMeleeSwing"]), current_state: f.number(["this.CurrentState"]).to_u32(), b_allow_running: f.bool(["this.bAllowRunning"]), b_allow_running_while_reloading: f.bool(["this.bAllowRunningWhileReloading"]), b_allow_running_while_melee_attacking: f.bool(["this.bAllowRunningWhileMeleeAttacking"]) }
+            let given = AShooterWeapon.can_run(this)
+            f.give(if given { "T" } else { "F" })
+        }
+        "AShooterWeapon::ClearClientReload" => {
+            let this = AShooterWeapon { b_client_already_reloaded: f.bool(["this.bClientAlreadyReloaded"]) }
+            AShooterWeapon.clear_client_reload(mut this)
+            f.put(["this.bClientAlreadyReloaded"], if this.b_client_already_reloaded { "T" } else { "F" })
+            f.give("-")
+        }
+        "AShooterWeapon::EndDoMeleeSwing" => {
+            let this = AShooterWeapon { b_do_melee_swing: f.bool(["this.bDoMeleeSwing"]) }
+            AShooterWeapon.end_do_melee_swing(mut this)
+            f.put(["this.bDoMeleeSwing"], if this.b_do_melee_swing { "T" } else { "F" })
+            f.give("-")
+        }
+        "AShooterWeapon::GetCurrentAmmo" => {
+            let this = AShooterWeapon { current_ammo: f.number(["this.CurrentAmmo"]).to_i32() }
+            let given = AShooterWeapon.get_current_ammo(this)
+            f.give("${given}")
+        }
+        "AShooterWeapon::GetCurrentAmmoInClip" => {
+            let this = AShooterWeapon { current_ammo_in_clip: f.number(["this.CurrentAmmoInClip"]).to_i32() }
+            let given = AShooterWeapon.get_current_ammo_in_clip(this)
+            f.give("${given}")
+        }
+        "AShooterWeapon::GetCurrentState" => {
+            let this = AShooterWeapon { current_state: f.number(["this.CurrentState"]).to_u32() }
+            let given = AShooterWeapon.get_current_state(this)
+            f.give("${given}")
+        }
+        "AShooterWeapon::GetPawnOwner" => {
+            let this = AShooterWeapon { my_pawn: f.thing(["this.MyPawn"]) }
+            let given = AShooterWeapon.get_pawn_owner(this)
+            f.give(f.heard.thing(given))
+        }
+        "AShooterWeapon::GetSkeletalMeshComponent" => {
+            let this = AShooterWeapon { mesh3_p_object: f.thing(["this.Mesh3P.Object"]) }
+            let given = AShooterWeapon.get_skeletal_mesh_component(this)
+            f.give(f.heard.thing(given))
+        }
+        "AShooterWeapon::IsFiring" => {
+            let this = AShooterWeapon { current_state: f.number(["this.CurrentState"]).to_u32() }
+            let given = AShooterWeapon.is_firing(this)
+            f.give(if given { "T" } else { "F" })
+        }
+        "AShooterWeapon::IsInMeleeAttack" => {
+            let this = AShooterWeapon { b_is_in_melee_swing: f.bool(["this.bIsInMeleeSwing"]), b_do_melee_swing: f.bool(["this.bDoMeleeSwing"]) }
+            let given = AShooterWeapon.is_in_melee_attack(this)
+            f.give(if given { "T" } else { "F" })
+        }
+        "AShooterWeapon::IsPlayingCameraAnimFPV" => {
+            let this = AShooterWeapon { b_playing_camera_anim_fpv: f.bool(["this.bPlayingCameraAnimFPV"]) }
+            let given = AShooterWeapon.is_playing_camera_anim_fpv(this)
+            f.give(if given { "T" } else { "F" })
+        }
+        "AShooterWeapon::SetAmmoInClip" => {
+            let this = AShooterWeapon { current_ammo_in_clip: f.number(["this.CurrentAmmoInClip"]).to_i32() }
+            let arg0 = f.number(["arg0"]).to_i32()
+            AShooterWeapon.set_ammo_in_clip(mut this, arg0)
+            f.put(["this.CurrentAmmoInClip"], "${this.current_ammo_in_clip}")
+            f.give("-")
+        }
+        "AShooterWeapon::UseAlternateAimOffsetAnim" => {
+            let this = AShooterWeapon { b_use_alternate_aim_offset: f.bool(["this.bUseAlternateAimOffset"]) }
+            let given = AShooterWeapon.use_alternate_aim_offset_anim(this)
+            f.give(if given { "T" } else { "F" })
+        }
+        "AShooterWeapon::UsesAmmo" => {
+            let this = AShooterWeapon { weapon_config_b_uses_ammo: f.bool(["this.WeaponConfig.bUsesAmmo"]) }
+            let given = AShooterWeapon.uses_ammo(this)
+            f.give(if given { "T" } else { "F" })
+        }
+        "AShooterWeapon_Activated::CanPlayFireEffects" => {
+            let this = AShooterWeapon_Activated { b_is_activated: f.bool(["this.bIsActivated"]) }
+            let given = AShooterWeapon_Activated.can_play_fire_effects(this)
+            f.give(if given { "T" } else { "F" })
+        }
+        "AShooterWeapon_FlameThrower::IsPointInCone" => {
+            let this = AShooterWeapon_FlameThrower { damage_test_sphere_radius: f.f32(["this.DamageTestSphereRadius"]), flame_hurt_max_distance: f.f32(["this.FlameHurtMaxDistance"]) }
+            let arg0 = FVector { x: f.f32(["arg0.X"]), y: f.f32(["arg0.Y"]), z: f.f32(["arg0.Z"]) }
+            let arg1 = FVector { x: f.f32(["arg1.X"]), y: f.f32(["arg1.Y"]), z: f.f32(["arg1.Z"]) }
+            let arg2 = FVector { x: f.f32(["arg2.X"]), y: f.f32(["arg2.Y"]), z: f.f32(["arg2.Z"]) }
+            let given = AShooterWeapon_FlameThrower.is_point_in_cone(this, arg0, arg1, arg2)
+            f.give(if given { "T" } else { "F" })
+        }
+        "AShooterWeapon_Instant::ComputeAmountOfHitsToProcess" => {
+            let this = AShooterWeapon_Instant { num_traces_per_shot: f.number(["this.NumTracesPerShot"]).to_i32() }
+            let arg0 = f.thing(["arg0"])
+            let arg1 = f.thing(["arg1"])
+            let arg0_at = TArray_FHitResult_TSizedDefaultAllocator_32 { count: f.number(["arg0*#num"]).to_i32() }
+            let arg1_at = TArray_FVector_NetQuantizeNormal_TSizedDefaultAllocator_32 { count: f.number(["arg1*#num"]).to_i32() }
+            let given = AShooterWeapon_Instant.compute_amount_of_hits_to_process(this, arg0, arg1, arg0_at, arg1_at)
+            f.give("${given}")
+        }
+        "AShooterWeapon_InstantCharging::ServerSetCharging_Implementation" => {
+            let this = AShooterWeapon_InstantCharging { charge_start_time: f.f64(["this.ChargeStartTime"]) }
+            let arg0 = f.f64(["arg0"])
+            AShooterWeapon_InstantCharging.server_set_charging_implementation(mut this, arg0)
+            f.put(["this.ChargeStartTime"], f.heard.f64(this.charge_start_time))
+            f.give("-")
+        }
+        "AShooterWeapon_InstantPenetrating::ComputeAmountOfHitsToProcess" => {
+            let this = AShooterWeapon_InstantPenetrating {  }
+            let arg0 = f.thing(["arg0"])
+            let arg1 = f.thing(["arg1"])
+            let arg0_at = TArray_FHitResult_TSizedDefaultAllocator_32 { count: f.number(["arg0*#num"]).to_i32() }
+            let given = AShooterWeapon_InstantPenetrating.compute_amount_of_hits_to_process(this, arg0, arg1, arg0_at)
+            f.give("${given}")
+        }
+        "AShooterWeapon_Placer::RefreshLeftArmVisibility" => {
+            let this = AShooterWeapon_Placer { b_hide_left_arm_fpv: f.bool(["this.bHideLeftArmFPV"]), current_ammo_in_clip: f.number(["this.CurrentAmmoInClip"]).to_i32(), b_hide_left_arm_fpv_when_no_ammo: f.bool(["this.bHideLeftArmFPVWhenNoAmmo"]), b_waiting_for_placement: f.bool(["this.bWaitingForPlacement"]) }
+            AShooterWeapon_Placer.refresh_left_arm_visibility(mut this)
+            f.put(["this.bHideLeftArmFPV"], if this.b_hide_left_arm_fpv { "T" } else { "F" })
+            f.give("-")
+        }
+        "AShooterWeapon_Placer::UnHideLeftArm" => {
+            let this = AShooterWeapon_Placer { b_hide_left_arm_fpv: f.bool(["this.bHideLeftArmFPV"]) }
+            AShooterWeapon_Placer.un_hide_left_arm(mut this)
+            f.put(["this.bHideLeftArmFPV"], if this.b_hide_left_arm_fpv { "T" } else { "F" })
+            f.give("-")
+        }
+        "FItemNetID::CombinedNumber" => {
+            let this = FItemNetID { item_id1: f.number(["this.ItemID1"]).to_u32(), item_id2: f.number(["this.ItemID2"]).to_u32() }
+            let given = FItemNetID.combined_number(this)
+            f.give("${given}")
+        }
+        "FTickFunction::ForcedReset" => {
+            let this = FTickFunction { b_registered: f.bool(["this.bRegistered"]), tick_task_level: f.thing(["this.TickTaskLevel"]) }
+            FTickFunction.forced_reset(mut this)
+            f.put(["this.bRegistered"], if this.b_registered { "T" } else { "F" })
+            f.put(["this.TickTaskLevel"], f.heard.thing(this.tick_task_level))
+            f.give("-")
+        }
+        "UActorComponent::GetIsReplicated" => {
+            let this = UActorComponent { b_replicates: f.bool(["this.bReplicates"]) }
+            let given = UActorComponent.get_is_replicated(this)
+            f.give(if given { "T" } else { "F" })
+        }
+        "UAssetObjectProperty::GetID" => {
+            let this = UAssetObjectProperty {  }
+            let given = UAssetObjectProperty.get_id(this)
+            f.give("${f.heard.name(given)}")
+        }
+        "UCameraModifier_Climbing::StaticConfigName" => {
+            let given = UCameraModifier_Climbing.static_config_name()
+            f.give(f.heard.thing(given))
+        }
+        "UPrimalCharacterStatusComponent::BPModifyMaxExperiencePoints_Implementation" => {
+            let this = UPrimalCharacterStatusComponent {  }
+            let arg0 = f.f32(["arg0"])
+            let given = UPrimalCharacterStatusComponent.bp_modify_max_experience_points_implementation(this, arg0)
+            f.give(f.heard.f32(given))
+        }
+        "UPrimalCharacterStatusComponent::ConvertIntToCharacterStatusEnum" => {
+            let arg0 = f.number(["arg0"]).to_i32()
+            let given = UPrimalCharacterStatusComponent.convert_int_to_character_status_enum(arg0)
+            f.give("${given}")
+        }
+        "UPrimalCharacterStatusComponent::GetCharacterLevel" => {
+            let this = UPrimalCharacterStatusComponent { base_character_level: f.number(["this.BaseCharacterLevel"]).to_i32(), extra_character_level: f.number(["this.ExtraCharacterLevel"]).to_u16() }
+            let given = UPrimalCharacterStatusComponent.get_character_level(this)
+            f.give("${given}")
+        }
+        "UPrimalCharacterStatusComponent::GetCraftingSpeedModifier" => {
+            let this = UPrimalCharacterStatusComponent { current_status_values_11: f.f32(["this.CurrentStatusValues.11"]), additional_status_values_11: f.f32(["this.AdditionalStatusValues.11"]) }
+            let given = UPrimalCharacterStatusComponent.get_crafting_speed_modifier(this)
+            f.give(f.heard.f32(given))
+        }
+        "UPrimalCharacterStatusComponent::GetExtraCharacterLevel" => {
+            let this = UPrimalCharacterStatusComponent { extra_character_level: f.number(["this.ExtraCharacterLevel"]).to_u16() }
+            let given = UPrimalCharacterStatusComponent.get_extra_character_level(this)
+            f.give("${given}")
+        }
+        "UPrimalCharacterStatusComponent::SetBaseLevelNoStatChange" => {
+            let this = UPrimalCharacterStatusComponent { base_character_level: f.number(["this.BaseCharacterLevel"]).to_i32() }
+            let arg0 = f.number(["arg0"]).to_i32()
+            UPrimalCharacterStatusComponent.set_base_level_no_stat_change(mut this, arg0)
+            f.put(["this.BaseCharacterLevel"], "${this.base_character_level}")
+            f.give("-")
+        }
+        "UPrimalCharacterStatusComponent::SetExtraCharacterLevel" => {
+            let this = UPrimalCharacterStatusComponent { extra_character_level: f.number(["this.ExtraCharacterLevel"]).to_u16() }
+            let arg0 = f.number(["arg0"]).to_i32()
+            UPrimalCharacterStatusComponent.set_extra_character_level(mut this, arg0)
+            f.put(["this.ExtraCharacterLevel"], "${this.extra_character_level}")
+            f.give("-")
+        }
+        "UPrimalInventoryComponent::AllowAddingToArkTribute" => {
+            let this = UPrimalInventoryComponent { b_allow_adding_to_ark_tribute: f.bool(["this.bAllowAddingToArkTribute"]) }
+            let given = UPrimalInventoryComponent.allow_adding_to_ark_tribute(this)
+            f.give(if given { "T" } else { "F" })
+        }
+        "UPrimalInventoryComponent::AllowOwnerStasis" => {
+            let this = UPrimalInventoryComponent { crafting_items_count: f.number(["this.CraftingItems#num"]).to_i32() }
+            let given = UPrimalInventoryComponent.allow_owner_stasis(this)
+            f.give(if given { "T" } else { "F" })
+        }
+        "UPrimalInventoryComponent::CanEquipItems" => {
+            let this = UPrimalInventoryComponent { b_can_equip_items: f.bool(["this.bCanEquipItems"]) }
+            let given = UPrimalInventoryComponent.can_equip_items(this)
+            f.give(if given { "T" } else { "F" })
+        }
+        "UPrimalInventoryComponent::CanInventoryItems" => {
+            let this = UPrimalInventoryComponent { b_can_inventory_items: f.bool(["this.bCanInventoryItems"]) }
+            let given = UPrimalInventoryComponent.can_inventory_items(this)
+            f.give(if given { "T" } else { "F" })
+        }
+        "UPrimalInventoryComponent::FinishedLoadingArkItems" => {
+            let this = UPrimalInventoryComponent { b_receiving_ark_inventory_items: f.bool(["this.bReceivingArkInventoryItems"]) }
+            UPrimalInventoryComponent.finished_loading_ark_items(mut this)
+            f.put(["this.bReceivingArkInventoryItems"], if this.b_receiving_ark_inventory_items { "T" } else { "F" })
+            f.give("-")
+        }
+        _ => return false
+    }
+    true
+}
+
+priv fn player_tied_2(function: str, mut f: Frame) -> bool {
+    match function {
+        "UPrimalInventoryComponent::GetCurrentNumInventoryItems" => {
+            let this = UPrimalInventoryComponent { inventory_items_count: f.number(["this.InventoryItems#num"]).to_i32(), default_inventory_items_count: f.number(["this.DefaultInventoryItems#num"]).to_i32() }
+            let given = UPrimalInventoryComponent.get_current_num_inventory_items(this)
+            f.give("${given}")
+        }
+        "UPrimalInventoryComponent::GetGrinderSettings_Implementation" => {
+            let this = UPrimalInventoryComponent {  }
+            let arg0 = f.number(["arg0"]).to_i32()
+            let arg1 = f.f32(["arg1"])
+            let arg2 = f.number(["arg2"]).to_i32()
+            UPrimalInventoryComponent.get_grinder_settings_implementation(this, mut arg0, mut arg1, mut arg2)
+            f.put(["arg0"], "${arg0}")
+            f.put(["arg1"], f.heard.f32(arg1))
+            f.put(["arg2"], "${arg2}")
+            f.give("-")
+        }
+        "UPrimalInventoryComponent::GetInventoryUpdatedFrame" => {
+            let this = UPrimalInventoryComponent { inv_updated_frame: f.number(["this.InvUpdatedFrame"]).to_i32() }
+            let given = UPrimalInventoryComponent.get_inventory_updated_frame(this)
+            f.give("${given}")
+        }
+        "UPrimalInventoryComponent::GetMaxInventoryItems" => {
+            let this = UPrimalInventoryComponent { b_add_max_inventory_items_to_default_items: f.bool(["this.bAddMaxInventoryItemsToDefaultItems"]), b_ignore_max_inventory_items: f.bool(["this.bIgnoreMaxInventoryItems"]), max_inventory_items: f.number(["this.MaxInventoryItems"]).to_i32(), default_inventory_items_count: f.number(["this.DefaultInventoryItems#num"]).to_i32(), display_default_item_inventory_count: f.number(["this.DisplayDefaultItemInventoryCount"]).to_i32() }
+            let arg0 = f.bool(["arg0"])
+            let given = UPrimalInventoryComponent.get_max_inventory_items(this, arg0)
+            f.give("${given}")
+        }
+        "UPrimalInventoryComponent::InventoryCustomSortPredicate_Implementation" => {
+            let this = UPrimalInventoryComponent {  }
+            let arg0 = f.thing(["arg0"])
+            let arg1 = f.thing(["arg1"])
+            let given = UPrimalInventoryComponent.inventory_custom_sort_predicate_implementation(this, arg0, arg1)
+            f.give(if given { "T" } else { "F" })
+        }
+        "UPrimalInventoryComponent::IsAtMaxInventoryItems" => {
+            let this = UPrimalInventoryComponent { inventory_items_count: f.number(["this.InventoryItems#num"]).to_i32(), b_ignore_max_inventory_items: f.bool(["this.bIgnoreMaxInventoryItems"]), max_inventory_items: f.number(["this.MaxInventoryItems"]).to_i32(), default_inventory_items_count: f.number(["this.DefaultInventoryItems#num"]).to_i32(), absolute_max_inventory_items: f.number(["this.AbsoluteMaxInventoryItems"]).to_i32() }
+            let given = UPrimalInventoryComponent.is_at_max_inventory_items(this, mut f.heard)
+            f.give(if given { "T" } else { "F" })
+        }
+        "UPrimalInventoryComponent::IsServerCustomFolder" => {
+            let this = UPrimalInventoryComponent {  }
+            let arg0 = f.number(["arg0"]).to_i32()
+            let given = UPrimalInventoryComponent.is_server_custom_folder(this, arg0)
+            f.give(if given { "T" } else { "F" })
+        }
+        "UPrimalInventoryComponent::SetNextItemConsumptionID_Implementation" => {
+            let this = UPrimalInventoryComponent { next_item_consumption_id_item_id1: f.number(["this.NextItemConsumptionID.ItemID1"]).to_u32(), next_item_consumption_id_item_id2: f.number(["this.NextItemConsumptionID.ItemID2"]).to_u32() }
+            let arg0 = FItemNetID { item_id1: f.number(["arg0.ItemID1"]).to_u32(), item_id2: f.number(["arg0.ItemID2"]).to_u32() }
+            UPrimalInventoryComponent.set_next_item_consumption_id_implementation(mut this, arg0)
+            f.put(["this.NextItemConsumptionID.ItemID1"], "${this.next_item_consumption_id_item_id1}")
+            f.put(["this.NextItemConsumptionID.ItemID2"], "${this.next_item_consumption_id_item_id2}")
+            f.give("-")
+        }
+        "UPrimalInventoryComponent::SetNextItemSpoilingID_Implementation" => {
+            let this = UPrimalInventoryComponent { next_item_spoiling_id_item_id1: f.number(["this.NextItemSpoilingID.ItemID1"]).to_u32(), next_item_spoiling_id_item_id2: f.number(["this.NextItemSpoilingID.ItemID2"]).to_u32() }
+            let arg0 = FItemNetID { item_id1: f.number(["arg0.ItemID1"]).to_u32(), item_id2: f.number(["arg0.ItemID2"]).to_u32() }
+            UPrimalInventoryComponent.set_next_item_spoiling_id_implementation(mut this, arg0)
+            f.put(["this.NextItemSpoilingID.ItemID1"], "${this.next_item_spoiling_id_item_id1}")
+            f.put(["this.NextItemSpoilingID.ItemID2"], "${this.next_item_spoiling_id_item_id2}")
+            f.give("-")
+        }
+        "UPrimalItem::AllowInventoryItem" => {
+            let this = UPrimalItem { b_allow_inventory_item: f.bool(["this.bAllowInventoryItem"]) }
+            let arg0 = f.thing(["arg0"])
+            let given = UPrimalItem.allow_inventory_item(this, arg0)
+            f.give(if given { "T" } else { "F" })
+        }
+        "UPrimalItem::AllowSlotting" => {
+            let this = UPrimalItem { b_can_slot: f.bool(["this.bCanSlot"]), b_is_blueprint: f.bool(["this.bIsBlueprint"]), my_item_type: f.number(["this.MyItemType"]).to_u8() }
+            let arg0 = f.thing(["arg0"])
+            let arg1 = f.bool(["arg1"])
+            let given = UPrimalItem.allow_slotting(this, arg0, arg1)
+            f.give(if given { "T" } else { "F" })
+        }
+        "UPrimalItem::BPBreakItemID" => {
+            let arg0 = FItemNetID { item_id1: f.number(["arg0.ItemID1"]).to_u32(), item_id2: f.number(["arg0.ItemID2"]).to_u32() }
+            let arg1 = f.number(["arg1"]).to_i32()
+            let arg2 = f.number(["arg2"]).to_i32()
+            UPrimalItem.bp_break_item_id(arg0, mut arg1, mut arg2)
+            f.put(["arg1"], "${arg1}")
+            f.put(["arg2"], "${arg2}")
+            f.give("-")
+        }
+        "UPrimalItem::BPGetItemID" => {
+            let this = UPrimalItem { item_id_item_id1: f.number(["this.ItemID.ItemID1"]).to_u32(), item_id_item_id2: f.number(["this.ItemID.ItemID2"]).to_u32() }
+            let arg0 = f.number(["arg0"]).to_i32()
+            let arg1 = f.number(["arg1"]).to_i32()
+            UPrimalItem.bp_get_item_id(this, mut arg0, mut arg1)
+            f.put(["arg0"], "${arg0}")
+            f.put(["arg1"], "${arg1}")
+            f.give("-")
+        }
+        "UPrimalItem::BPMatchesItemID" => {
+            let this = UPrimalItem { item_id_item_id1: f.number(["this.ItemID.ItemID1"]).to_u32(), item_id_item_id2: f.number(["this.ItemID.ItemID2"]).to_u32() }
+            let arg0 = f.number(["arg0"]).to_i32()
+            let arg1 = f.number(["arg1"]).to_i32()
+            let given = UPrimalItem.bp_matches_item_id(this, arg0, arg1)
+            f.give(if given { "T" } else { "F" })
+        }
+        "UPrimalItem::ClearItemIcon" => {
+            let this = UPrimalItem { item_icon_material: f.thing(["this.ItemIconMaterial"]), hud_icon_material: f.thing(["this.HUDIconMaterial"]) }
+            UPrimalItem.clear_item_icon(mut this)
+            f.put(["this.ItemIconMaterial"], f.heard.thing(this.item_icon_material))
+            f.put(["this.HUDIconMaterial"], f.heard.thing(this.hud_icon_material))
+            f.give("-")
+        }
+        "UPrimalItem::GetAttachedComponentsNum" => {
+            let this = UPrimalItem { item_attachment_infos: f.thing(["this.ItemAttachmentInfos"]) }
+            let this_item_attachment_infos = TArray_FItemAttachmentInfo_TSizedDefaultAllocator_32 { count: f.number(["this.ItemAttachmentInfos#num"]).to_i32() }
+            let given = UPrimalItem.get_attached_components_num(this, this_item_attachment_infos)
+            f.give("${given}")
+        }
+        "UPrimalItem::GetItemQuantity" => {
+            let this = UPrimalItem { item_quantity: f.number(["this.ItemQuantity"]).to_i32() }
+            let given = UPrimalItem.get_item_quantity(this)
+            f.give("${given}")
+        }
+        "UPrimalItem::GetWeaponClipAmmo" => {
+            let this = UPrimalItem { weapon_clip_ammo: f.number(["this.WeaponClipAmmo"]).to_u32() }
+            let given = UPrimalItem.get_weapon_clip_ammo(this)
+            f.give("${given}")
+        }
+        "UPrimalItem::HandleShieldDamageBlocking_Implementation" => {
+            let this = UPrimalItem { shield_damage_to_durability_ratio: f.f32(["this.ShieldDamageToDurabilityRatio"]) }
+            let arg0 = f.thing(["arg0"])
+            let arg1 = f.f32(["arg1"])
+            let arg2 = FDamageEvent {  }
+            let arg3 = f.thing(["arg3"])
+            let arg4 = f.thing(["arg4"])
+            let given = UPrimalItem.handle_shield_damage_blocking_implementation(this, arg0, arg1, arg2, arg3, arg4)
+            f.give(f.heard.f32(given))
+        }
+        "UPrimalItem::OverrideCrouchingSound_Implementation" => {
+            let this = UPrimalItem {  }
+            let arg0 = f.thing(["arg0"])
+            let arg1 = f.bool(["arg1"])
+            let arg2 = f.number(["arg2"]).to_i32()
+            let given = UPrimalItem.override_crouching_sound_implementation(this, arg0, arg1, arg2)
+            f.give(f.heard.thing(given))
+        }
+        "UPrimalItem::SetEngramBlueprint" => {
+            let this = UPrimalItem { b_allow_equpping_item: f.bool(["this.bAllowEquppingItem"]), b_can_slot: f.bool(["this.bCanSlot"]), b_is_blueprint: f.bool(["this.bIsBlueprint"]), b_is_engram: f.bool(["this.bIsEngram"]), b_allow_removal_from_inventory: f.bool(["this.bAllowRemovalFromInventory"]), b_hide_from_remote_inventory_display: f.bool(["this.bHideFromRemoteInventoryDisplay"]) }
+            UPrimalItem.set_engram_blueprint(mut this)
+            f.put(["this.bAllowEquppingItem"], if this.b_allow_equpping_item { "T" } else { "F" })
+            f.put(["this.bCanSlot"], if this.b_can_slot { "T" } else { "F" })
+            f.put(["this.bIsBlueprint"], if this.b_is_blueprint { "T" } else { "F" })
+            f.put(["this.bIsEngram"], if this.b_is_engram { "T" } else { "F" })
+            f.put(["this.bAllowRemovalFromInventory"], if this.b_allow_removal_from_inventory { "T" } else { "F" })
+            f.put(["this.bHideFromRemoteInventoryDisplay"], if this.b_hide_from_remote_inventory_display { "T" } else { "F" })
+            f.give("-")
+        }
+        "UPrimalLocalProfile::GetMapMarkers" => {
+            let this = UPrimalLocalProfile {  }
+            let given = UPrimalLocalProfile.get_map_markers(this)
+            f.give(f.heard.thing(given))
+        }
+        "UVictoryCore::BPFLerpFast" => {
+            let arg0 = f.f32(["arg0"])
+            let arg1 = f.f32(["arg1"])
+            let arg2 = f.f32(["arg2"])
+            let given = UVictoryCore.bpf_lerp_fast(arg0, arg1, arg2)
+            f.give(f.heard.f32(given))
+        }
+        _ => return false
+    }
+    true
+}
