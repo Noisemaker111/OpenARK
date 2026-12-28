@@ -1,0 +1,463 @@
+/// The engine functions of missions that scripts call: each does its part of the mission's life (mission_life.blood).
+namespace blood_ark_bpvm
+
+fn has_mission_native(lower: str) -> bool {
+    match lower {
+        "getnearbymissiondispatchers" | "bpallowplayertoleavemission" | "isplayeronmission" | "addplayertomission" | "removeplayerfrommission" | "suspendmission" | "reactivatesuspendedmission" | "finalizemissionprep"
+        | "trychangemissionphase" | "trycompletephase" | "setphasecompleted" | "isphasecomplete" | "getcurrentmissionphasename" | "getcurrentmissionphaseindex" | "getallplayersonmission"
+        | "gettargetingteamsofallplayersonmission" | "getallplayercontrollersinvolvedinmission" | "resetmissiontimer" | "setmissiondeactivationtimer"
+        | "setreverseteleportreturnlocation" | "getreverseteleportreturnlocation" | "clearreverseteleportreturnlocation" | "reverseteleportcharacter" | "getmissionbuff" | "getmissiondataforcharacter"
+        | "updaterequirements" | "updateworldindicators" | "spawnmission" | "startmission" | "spawnmissiondino" | "spawnmissionstructure" | "getallmissiontriggerswithkey" | "getallmissionserversidepointswithkey"
+        | "setmissiondata_bool" | "setmissiondata_int" | "setmissiondata_float" | "setmissiondata_double" | "setmissiondata_string" | "setmissiondata_vector" | "setmissiondata_rotator" | "setmissiondata_struct"
+        | "getmissiondata_bool" | "getmissiondata_int" | "getmissiondata_float" | "getmissiondata_double" | "getmissiondata_string" | "getmissiondata_vector" | "getmissiondata_rotator" | "getmissiondata_struct"
+        | "hasplayercompletedmission" | "hasplayercompletedmissionbytag" | "playmissionmusic" | "getbiomemissiontag" | "numlivingcharacters" | "getnearbyplayerseligibleformission" | "updatemissionpreparea" | "setupmissionpreparea" | "setplayerprepareastate" => true
+        _ => false
+    }
+}
+
+/// Whether what a note holds is of the kind its reader asks for.
+/// @derived ShooterGameServer.pdb FJsonObject::TryGetBoolField, TryGetNumberField, TryGetStringField
+priv fn note_fits(kind: str, held: Value) -> bool {
+    match held { .None => false, .Bool(_) => kind == "bool", .Str(_) => kind == "string", .Int(_) => kind == "int" || kind == "float" || kind == "double", .Float(_) => kind == "int" || kind == "float" || kind == "double", .Double(_) => kind == "int" || kind == "float" || kind == "double",
+        .Vector(_) => kind == "vector", .Rotator(_) => kind == "rotator", .Struct { .. } => kind == "struct", _ => false }
+}
+
+/// The map's mission actors of a kind that go by `key`.
+/// @derived ShooterGameServer.pdb FindAllMissionActorsWithTriggerKey TriggerKey, APrimalWorldSettings MissionActorLists
+priv fn ArkNativeHost.keyed_actors(host: ArkNativeHost, class: str, key: str) -> Value {
+    let out = Vec.new<Value>()
+    if host.lists_nobody || key.is_empty() || eq_ignore_ascii_case(key, "None") { return .Array(move out) }
+    let all = host.find_actors_by_class(class)
+    for i in 0..all.len() { if eq_ignore_ascii_case(host.held(all[i], "TriggerKey").as_str_value(), key) { out.push(.Object(.Some(all[i]))) } }
+    .Array(move out)
+}
+
+/// Where a mission wrote down that it moved `who` from.
+/// @derived ShooterGameServer.pdb AMissionType::GetTeleportedCharactersIndex TeleportedCharacters
+priv fn ArkNativeHost.moved_by_mission(host: ArkNativeHost, mission: ObjectId, who: ObjectId) -> Option<u64> {
+    let .Array(moved) = host.held(mission, "TeleportedCharacters") else { return .None }
+    for i in 0..moved.len() { if moved[i].get_struct_field("Character").as_object() == .Some(who) { return .Some(i) } }
+    .None
+}
+
+/// Those near `at` who may go on a mission like this one, nearest first, and no more than it takes.
+/// @derived ShooterGameServer.pdb AMissionType::GetNearbyPlayersEligibleForMission (0x00389510) ETargetingTeamBehavior, MaxPlayerCount
+priv fn ArkNativeHost.may_join_near(mut host: ArkNativeHost, mission: ObjectId, at: Vec3, reach: f32, limited: bool, team: i32, of_team: u8) -> Vec<Value> {
+    let near = host.near_of(at, reach, "ShooterCharacter")
+    let out = Vec.new<Value>()
+    let away = Vec.new<f32>()
+    for i in 0..near.len() {
+        let .Some(who) = near[i].as_object() else { continue }
+        if !actor_is_alive(host, who) || host.held_flag(who, "bIsSleeping") { continue }
+        if team >= 0i32 && of_team == 1u8 && actor_targeting_team(host, who) != team { continue }
+        if host.may_go_on(mission, who).is_some() { continue }
+        let far = plus(host.get_actor_location(who), at, -1.0f32).len_sq()
+        let k = 0u64
+        while k < away.len() && away[k] <= far { k += 1u64 }
+        out.insert(k, near[i].clone()) catch { _ => continue }
+        away.insert(k, far) catch { _ => continue }
+    }
+    let most = host.held(mission, "MaxPlayerCount").as_i32()
+    if !limited || out.len().to_i32() <= most { return out }
+    let first = Vec.new<Value>()
+    for i in 0..std.num.max(most, 0i32).to_u64() { first.push(out[i].clone()) }
+    first
+}
+
+/// Who stands where a mission is about to start, told as they come and go.
+/// @derived ShooterGameServer.pdb AMissionType::UpdateMissionPrepArea (0x0037c7a0) PlayersPendingAddToMission, PrepAreaRadius, bPrepUseTargetingTeamOfStartingPlayer
+/// @runs AMissionType::SetPlayerPrepAreaState
+priv fn ArkNativeHost.gather_players(mut host: ArkNativeHost, mission: ObjectId, at: Vec3, setup: bool) {
+    let team = if host.held_flag(mission, "bPrepUseTargetingTeamOfStartingPlayer") { match host.held(mission, "StartedByCharacter").as_object() { .Some(who) => actor_targeting_team(host, who), .None => -1i32 } } else { -1i32 }
+    let radius = host.held_num(mission, "PrepAreaRadius")
+    let here = host.may_join_near(mission, at, if setup { radius * 2.0f32 } else { radius }, true, team, host.held(mission, "PrepTargetingTeamBehavior").as_u8())
+    // @derived ShooterGameServer.pdb AMissionType::SetupMissionPrepArea (0x0037c250)
+    if setup {
+        for i in 0..here.len() {
+            let .Some(who) = here[i].as_object() else { continue }
+            if plus(host.get_actor_location(who), at, -1.0f32).len_sq() >= radius * radius { continue }
+            let _ = host.ask_mission(mission, "SetPlayerPrepAreaState", [here[i].clone(), .Bool(true)])
+            host.made_for(mission, "PlayersPendingAddToMission", who)
+        }
+        return
+    }
+    let before: Vec<Value> = match host.held(mission, "PlayersPendingAddToMission") { .Array(l) => l.clone(), _ => [] }
+    for i in 0..before.len() { let left = for k in 0..here.len() { if here[k].as_object() == before[i].as_object() { break false } } else { true }; if left { let _ = host.ask_mission(mission, "SetPlayerPrepAreaState", [before[i].clone(), .Bool(false)]) } }
+    for i in 0..here.len() { let came = for k in 0..before.len() { if before[k].as_object() == here[i].as_object() { break false } } else { true }; if came { let _ = host.ask_mission(mission, "SetPlayerPrepAreaState", [here[i].clone(), .Bool(true)]) } }
+    host.keep(mission, "PlayersPendingAddToMission", .Array(move here))
+}
+
+/// Writes `answer` into the parameter at `at` that a script gets back.
+priv fn give_back(mut args: Vec<Value>, at: u64, move answer: Value) { if at < args.len() { args[at] = move answer } }
+
+fn ArkNativeHost.mission_native(mut host: ArkNativeHost, id: ObjectId, lower: str, mut args: Vec<Value>) -> Option<Option<Value>> {
+    let first = arg_at(args, 0)
+    let who = first.as_object()
+    if lower.starts_with("setmissiondata_") {
+        if host.is_a(id, "PrimalBuff_MissionData") { host.note_mission(id, first.as_str_value(), arg_at(args, 1).as_str_value(), arg_at(args, 2)) }
+        return .Some(.None)
+    }
+    // @derived ShooterGameServer.pdb APrimalBuff_MissionData::GetMissionData_Bool, GetMissionData_Int, GetMissionData_Float
+    if lower.starts_with("getmissiondata_") {
+        let held = host.mission_note(id, first.as_str_value(), arg_at(args, 1).as_str_value())
+        let kind = lower[15u64..lower.len()].clone()
+        if !note_fits(kind, held) {
+            if kind == "bool" { give_back(mut args, 2u64, .Bool(false)) }
+            return .Some(.Some(.Bool(false)))
+        }
+        give_back(mut args, 2u64, match kind { "int" => .Int(held.as_i32()), "float" => .Float(held.as_f32()), "double" => .Double(held.as_f64()), _ => held })
+        return .Some(.Some(.Bool(true)))
+    }
+    let answer: Option<Value> = match lower {
+        // @derived ShooterGameServer.pdb AMissionType::BPAllowPlayerToLeaveMission_Implementation
+        "bpallowplayertoleavemission" => .Some(.Bool(!host.held_flag(id, "bAbsoluteForcePreventLeavingMission")))
+        // @derived ShooterGameServer.pdb AMissionType::IsPlayerOnMission
+        "isplayeronmission" => .Some(.Bool(match who { .Some(w) => host.place_on_mission(id, w).is_some(), .None => false }))
+        "addplayertomission" => .Some(.Bool(match who { .Some(w) => host.join_mission(id, w, arg_at(args, 1).as_bool()), .None => false }))
+        // @derived ShooterGameServer.pdb AMissionType::RemovePlayerFromMission
+        "removeplayerfrommission" => { if who is .Some(w) { host.leave_mission(id, w, arg_at(args, 1).as_bool()) }; .None }
+        // @derived ShooterGameServer.pdb AMissionType::SuspendMission, ReactivateSuspendedMission
+        "suspendmission" => { host.hold_mission(id, true); .None }
+        "reactivatesuspendedmission" => { host.hold_mission(id, false); .None }
+        // @derived ShooterGameServer.pdb AMissionType::FinalizeMissionPrep (0x0037cf30) PlayersPendingAddToMission
+        "finalizemissionprep" => {
+            let joined = 0i32
+            let came: Vec<Value> = match host.held(id, "PlayersPendingAddToMission") { .Array(l) => l.clone(), _ => [] }
+            for i in 0..came.len() {
+                let .Some(w) = came[i].as_object() else { continue }
+                if host.join_mission(id, w, first.as_bool()) { joined += 1i32 }
+                let _ = host.ask_mission(id, "SetPlayerPrepAreaState", [came[i].clone(), .Bool(false)])
+            }
+            host.keep(id, "PlayersPendingAddToMission", .Array([]))
+            .Some(.Int(joined))
+        }
+        // @derived ShooterGameServer.pdb AMissionType::SetPlayerPrepAreaState_Implementation PendingMission
+        "setplayerprepareastate" => {
+            if who is .Some(w) && host.mission_book(w, false) is .Some(book) {
+                let pending: Option<str> = if arg_at(args, 1).as_bool() { host.memory.get_class_name(id) } else { .None }
+                host.keep(book, "PendingMission", .Class(pending))
+            }
+            .None
+        }
+        "setupmissionpreparea" => {
+            if host.held(id, "Role").as_u8() == 3u8 { host.gather_players(id, first.as_vector(), true) }
+            .None
+        }
+        "updatemissionpreparea" => {
+            if host.held(id, "Role").as_u8() != 3u8 { return .Some(.None) }
+            let (every, last, now) = (arg_at(args, 1).as_f32(), host.held_time(id, "LastUpdateMissionPrepAreaTime"), host.world_time_seconds())
+            if every > 0.0f32 && last > 0.0 && now - last < every.to_f64() { return .Some(.None) }
+            host.keep(id, "LastUpdateMissionPrepAreaTime", .Double(now))
+            host.gather_players(id, first.as_vector(), false)
+            .None
+        }
+        "trychangemissionphase" => .Some(.Bool(host.go_to_phase(id, first.as_str_value(), arg_at(args, 1).as_bool())))
+        "trycompletephase" => .Some(.Bool(host.end_phase(id, first.as_bool())))
+        "setphasecompleted" => { host.mark_phase(id, first.as_i32(), arg_at(args, 1).as_bool()); .None }
+        "isphasecomplete" => .Some(.Bool(host.phase_is_done(id, first.as_str_value())))
+        // @derived ShooterGameServer.pdb AMissionType::GetCurrentMissionPhaseName, GetCurrentMissionPhaseIndex MissionPhaseIndex
+        "getcurrentmissionphasename" => .Some(.Name(host.mission_phase_name(id)))
+        "getcurrentmissionphaseindex" => .Some(.Int(match host.held(id, "MissionPhaseIndex") { .None => -1i32, v => v.as_i32() }))
+        // @derived ShooterGameServer.pdb AMissionType::GetAllPlayersOnMission, GetAllPlayerControllersInvolvedInMission PlayersOnMission
+        "getallplayersonmission" => { give_back(mut args, 0u64, host.on_mission(id, "Character")); .None }
+        "getallplayercontrollersinvolvedinmission" => {
+            let pairs = host.pairs_on_mission(id)
+            let out = Vec.new<Value>()
+            for i in 0..pairs.len() { out.push(if pairs[i].get_struct_field("Character").as_object().is_some() { .Object(pairs[i].get_struct_field("Controller").as_object()) } else { .Object(.None) }) }
+            give_back(mut args, 0u64, .Array(move out))
+            .None
+        }
+        // @derived ShooterGameServer.pdb AMissionType::GetTargetingTeamsOfAllPlayersOnMission: the team of each controller, once
+        "gettargetingteamsofallplayersonmission" => {
+            let pairs = host.pairs_on_mission(id)
+            let (out, had) = (Vec.new<Value>(), Vec.new<i32>())
+            for i in 0..pairs.len() {
+                let .Some(mind) = pairs[i].get_struct_field("Controller").as_object() else { continue }
+                if pairs[i].get_struct_field("Character").as_object().is_none() { continue }
+                let team = host.held(mind, "TargetingTeam").as_i32()
+                if !had.contains(team) { had.push(team); out.push(.Int(team)) }
+            }
+            give_back(mut args, 0u64, .Array(move out))
+            .None
+        }
+        // @derived ShooterGameServer.pdb AMissionType::ResetMissionTimer MissionStartNetworkTime
+        "resetmissiontimer" => { host.keep(id, "MissionStartNetworkTime", .Double(host.network_time_seconds())); .None }
+        // @derived ShooterGameServer.pdb AMissionType::SetMissionDeactivationTimer MissionMaxDurationSeconds
+        "setmissiondeactivationtimer" => {
+            let more = first.as_f32()
+            if more < 0.0001f32 { let _ = host.try_native(id, "DeactivateMission", []) }
+            host.keep(id, "MissionMaxDurationSeconds", .Float((host.network_time_seconds() - host.held_time(id, "MissionStartNetworkTime")).to_f32() + more))
+            .None
+        }
+        // @derived ShooterGameServer.pdb AMissionType::SetReverseTeleportReturnLocation TeleportedCharacters, FTeleportedCharacter: it stands upright there
+        "setreverseteleportreturnlocation" => {
+            let .Some(w) = who else { return .Some(.None) }
+            let row = Value.Struct { type_name: "TeleportedCharacter", fields: [] }.with_struct_field("Character", first.clone()).with_struct_field("Controller", .Object(host.get_controller_of(w)))
+                .with_struct_field("OriginalLocation", .Vector(arg_at(args, 1).as_vector())).with_struct_field("OriginalRotation", .Rotator(Rotator { pitch: 0.0f32, yaw: arg_at(args, 2).as_rotator().yaw, roll: 0.0f32 }))
+            let all: Vec<Value> = match host.held(id, "TeleportedCharacters") { .Array(l) => l.clone(), _ => [] }
+            if host.moved_by_mission(id, w) is .Some(k) { all[k] = move row } else { all.push(move row) }
+            host.keep(id, "TeleportedCharacters", .Array(move all))
+            .None
+        }
+        // @derived ShooterGameServer.pdb AMissionType::GetReverseTeleportReturnLocation, ClearReverseTeleportReturnLocation
+        "getreverseteleportreturnlocation" => {
+            let at: Option<u64> = match who { .Some(w) => host.moved_by_mission(id, w), .None => .None }
+            let .Some(k) = at else { return .Some(.Some(.Bool(false))) }
+            if host.held(id, "TeleportedCharacters") is .Array(all) {
+                give_back(mut args, 1u64, all[k].get_struct_field("OriginalLocation"))
+                give_back(mut args, 2u64, all[k].get_struct_field("OriginalRotation"))
+            }
+            .Some(.Bool(true))
+        }
+        "clearreverseteleportreturnlocation" => {
+            let at: Option<u64> = match who { .Some(w) => host.moved_by_mission(id, w), .None => .None }
+            let .Some(k) = at else { return .Some(.Some(.Bool(false))) }
+            if host.held(id, "TeleportedCharacters") is .Array(all) { let left = all.clone(); let _ = left.remove(k) catch { NotFound => return .None }; host.keep(id, "TeleportedCharacters", .Array(move left)) }
+            .Some(.Bool(true))
+        }
+        "reverseteleportcharacter" => {
+            let .Some(w) = who else { return .Some(.Some(.Bool(false))) }
+            if host.lists_nobody { return .None }
+            .Some(.Bool(actor_is_alive(host, w) && host.send_back(id, w)))
+        }
+        // @derived ShooterGameServer.pdb AMissionType::GetMissionBuff MissionBuffType, APrimalCharacter::GetBuff
+        "getmissionbuff" => {
+            let class = class_arg_name(host.held(id, "MissionBuffType"))
+            let .Some(w) = who else { return .Some(.Some(.Object(.None))) }
+            if class.is_empty() { return .Some(.Some(.Object(.None))) }
+            let on = host.active_buff_actors(w)
+            .Some(.Object(for i in 0..on.len() { if host.is_a(on[i], class) { break .Some(on[i]) } } else { .None }))
+        }
+        // Asked of a class, so its first parameter is the character.
+        "getmissiondataforcharacter" => .Some(.Object(match who { .Some(w) => host.mission_book(w, arg_at(args, 1).as_bool() && !host.lists_nobody), .None => .None }))
+        "updaterequirements" => { host.mission_requirements(id); .None }
+        "updateworldindicators" => { host.mission_places(id); .None }
+        // @derived ShooterGameServer.pdb AMissionType::SpawnMission (0x00377f70), AMissionDispatcher::StartMission (0x00354530)
+        "spawnmission" => {
+            if host.lists_nobody { return .None }
+            .Some(.Object(match host.start_mission(class_arg_name(arg_at(args, 1)), arg_at(args, 2).as_object(), arg_at(args, 3).as_vector(), arg_at(args, 5).as_object(), arg_at(args, 6).as_bool()) {
+                .Ok(m) => .Some(m)
+                .Err(why) => { give_back(mut args, 4u64, .Str(why)); .None }
+            }))
+        }
+        "startmission" => {
+            if host.lists_nobody || !host.is_a(id, "MissionDispatcher") { return .None }
+            .Some(.Object(match host.dispatch_mission(id, class_arg_name(first), arg_at(args, 1).as_object()) { .Ok(m) => .Some(m), .Err(why) => { give_back(mut args, 2u64, .Str(why)); .None } }))
+        }
+        // @derived ShooterGameServer.pdb AMissionType::SpawnMissionDino (0x0038a840), UVictoryCore::SpawnCustomDino FDinoSetup DinoType, DinoLevel, bUseFixedSpawnLevel; MissionDinos, OwnerMission
+        "spawnmissiondino" => {
+            let setup = arg_at(args, 2)
+            let class = class_arg_name(setup.get_struct_field("DinoType"))
+            if host.mission_is(id, MISSION_OVER) || class.is_empty() { return .Some(.Some(.Object(.None))) }
+            if host.lists_nobody { return .None }
+            let made = host.spawn_actor_at(class, first.as_vector(), .None)
+            host.set_actor_rotation(made, arg_at(args, 1).as_rotator())
+            let marks: [str; 5] = ["bIsHordeDino", "bPreventUploading", "bIsTemporaryMissionDino", "bPreventHibernation", "bSuppressDeathNotification"]
+            for i in 0u64..5u64 { host.keep(made, marks[i], .Bool(true)) }
+            host.keep(made, "AbsoluteBaseLevel", .Int(std.num.max(setup.get_struct_field("DinoLevel").as_i32(), 0i32)))
+            host.keep(made, "bUseFixedSpawnLevel", .Bool(setup.get_struct_field("bUseFixedSpawnLevel").as_bool()))
+            host.keep(made, "OwnerMission", .Object(.Some(id)))
+            host.keep(made, "AIRangeMultiplier", .Float(arg_at(args, 10).as_f32()))
+            host.made_for(id, "MissionDinos", made)
+            let _ = host.begin_life(made)
+            .Some(.Object(.Some(made)))
+        }
+        // @derived ShooterGameServer.pdb AMissionType::SpawnMissionStructure (0x0038d750) MissionStructures, OwnerMission
+        "spawnmissionstructure" => {
+            let class = class_arg_name(first)
+            if host.mission_is(id, MISSION_OVER) || class.is_empty() { return .Some(.Some(.Object(.None))) }
+            if host.lists_nobody { return .None }
+            let made = host.spawn_actor_at(class, arg_at(args, 1).as_vector(), .None)
+            host.set_actor_rotation(made, arg_at(args, 2).as_rotator())
+            host.keep(made, "OwnerMission", .Object(.Some(id)))
+            let team = arg_at(args, 4).as_i32()
+            if team == 0i32 && arg_at(args, 3).as_object() is .Some(player) { if host.survivor_of(player) is .Some(w) { team = actor_targeting_team(host, w) } }
+            host.keep(made, "TargetingTeam", .Int(team))
+            host.made_for(id, "MissionStructures", made)
+            let _ = host.begin_life(made)
+            .Some(.Object(.Some(made)))
+        }
+        // Asked of the class, with somebody who knows the world first.
+        "getallmissiontriggerswithkey" => { give_back(mut args, 2u64, host.keyed_actors("MissionTrigger", arg_at(args, 1).as_str_value())); .None }
+        "getallmissionserversidepointswithkey" => { give_back(mut args, 2u64, host.keyed_actors("MissionServerSidePoint", arg_at(args, 1).as_str_value())); .None }
+        // @derived ShooterGameServer.pdb AMissionType::HasPlayerCompletedMissionByTag (0x0037b130)
+        "hasplayercompletedmission" | "hasplayercompletedmissionbytag" => {
+            let tag = if lower == "hasplayercompletedmission" { class_arg_name(first) } else { first.as_str_value() }
+            let book: Option<ObjectId> = match arg_at(args, 1).as_object() { .Some(w) => host.mission_book(w, false), .None => .None }
+            let .Some(b) = book else { return .Some(.Some(.Bool(false))) }
+            if !host.mission_note(b, tag, "Complete").as_bool() { return .Some(.Some(.Bool(false))) }
+            give_back(mut args, 2u64, .Int(host.mission_note(b, tag, "Version").as_i32()))
+            give_back(mut args, 3u64, .Double(host.mission_note(b, tag, "CompleteUtcTime").as_f64()))
+            .Some(.Bool(true))
+        }
+        // @derived ShooterGameServer.pdb AMissionType::PlayMissionMusic, SetMissionMusic MissionMusic
+        "playmissionmusic" => { if who.is_some() { host.keep(id, "MissionMusic", first) }; .None }
+        // @derived ShooterGameServer.pdb AMissionType::NumLivingCharacters: IsAlive of each
+        "numlivingcharacters" => {
+            let n = 0i32
+            if first is .Array(all) { for i in 0..all.len() { if all[i].as_object() is .Some(w) { if actor_is_alive(host, w) { n += 1i32 } } } }
+            .Some(.Int(n))
+        }
+        // Asked of the class: somebody who knows the world, the list, and the class of mission, whose own object stands for it.
+        "getnearbymissiondispatchers" => {
+            let near = host.near_dispatchers(class_arg_name(arg_at(args, 1)), arg_at(args, 2).as_object(), arg_at(args, 3).as_vector(), arg_at(args, 5).as_f32(), arg_at(args, 6).as_bool(), arg_at(args, 7).as_bool())
+            give_back(mut args, 4u64, .Array(move near))
+            .None
+        }
+        "getnearbyplayerseligibleformission" => {
+            let class = class_arg_name(arg_at(args, 2))
+            let found: Vec<Value> = if class.is_empty() || host.lists_nobody { [] } else {
+                let of = host.default_object(class)
+                host.may_join_near(of, arg_at(args, 3).as_vector(), arg_at(args, 4).as_f32(), arg_at(args, 6).as_bool(), arg_at(args, 7).as_i32(), arg_at(args, 8).as_u8())
+            }
+            give_back(mut args, 1u64, .Array(move found))
+            .None
+        }
+        // The first mission this survivor's book knows of with the zone's name in its own; the swamp's are called the bog's.
+        // @derived ShooterGameServer.pdb APrimalBuff_MissionData::GetBiomeMissionTag (0x004a4650) ABiomeZoneVolume::GetBiomeZoneVolume BiomeZoneName
+        "getbiomemissiontag" => {
+            if host.lists_nobody { return .None }
+            let zone: Option<ObjectId> = match host.try_native(id, "GetBiomeZoneVolume", [.Object(.Some(id)), first.clone()]) { .Some(v) => v.as_object(), .None => .None }
+            let .Some(z) = zone else { return .Some(.Some(.Name("None"))) }
+            let name = host.held(z, "BiomeZoneName").as_str_value()
+            if eq_ignore_ascii_case(name, "Swamp") { name = "Bog" }
+            let asked = ascii_lower(name)
+            let tags = host.held_classes_noted(id)
+            .Some(.Name(for i in 0..tags.len() { if ascii_lower(tags[i]).contains(asked) { break tags[i].clone() } } else { "None" }))
+        }
+        _ => return .None
+    }
+    .Some(answer)
+}
+
+/// The missions a book has anything written of.
+/// @derived ShooterGameServer.pdb APrimalBuff_MissionData::MissionDataMap
+priv fn ArkNativeHost.held_classes_noted(host: ArkNativeHost, book: ObjectId) -> Vec<str> {
+    match host.held(book, "MissionDataMapKeys") { .Array(l) => { let out = Vec.new<str>(); for i in 0..l.len() { out.push(l[i].as_str_value()) }; out }, _ => [] }
+}
+
+/// Writes down what a mission made, to be cleared away with it.
+fn ArkNativeHost.made_for(mut host: ArkNativeHost, mission: ObjectId, list: str, made: ObjectId) {
+    let all: Vec<Value> = match host.held(mission, list) { .Array(l) => l.clone(), _ => [] }
+    all.push(.Object(.Some(made)))
+    host.keep(mission, list, .Array(move all))
+}
+
+/// Starts a mission at the place that offers it.
+/// @derived ShooterGameServer.pdb AMissionDispatcher::StartMission (0x00354530) bAllowConcurrentMissions, RunningMission, bForceStartMission
+/// @runs AMissionDispatcher::BPCanSpawnMission AMissionDispatcher::BPGetMissionStartLocation AMissionDispatcher::BPOnMissionStarted
+pub fn ArkNativeHost.dispatch_mission(mut host: ArkNativeHost, from: ObjectId, class: str, who: Option<ObjectId>) -> Result<ObjectId, str> {
+    let .Some(player) = who else { return .Err("") }
+    if !host.class_is_child_of(class, "MissionType") { return .Err("failed to start mission - invalid or missing mission type") }
+    if host.mission_book(player, false) is .Some(book) {
+        if host.held(book, "ActiveMission").as_object() is .Some(now) { if !host.mission_is(now, MISSION_OVER) { return .Err("failed to start mission - starting character already has an active mission") } }
+    }
+    if !host.held_flag(from, "bAllowConcurrentMissions") && host.held(from, "RunningMission").as_object() is .Some(now) { if host.is_valid_object(now) { return .Err("failed to start mission - this mission dispatcher already has a mission running") } }
+    let kind: Value = .Class(.Some(class.clone()))
+    if host.raise_if(from, "bUseBPCanSpawnMission", "BPCanSpawnMission", [kind.clone(), .Object(who)]) is .Some(v) { if !v.as_bool() { return .Err("failed to start mission - the dispatcher's BPCanSpawnMission callback returned false") } }
+    let at = match host.raise_if(from, "bUseBPGetMissionStartLocation", "BPGetMissionStartLocation", [kind, .Object(who)]) { .Some(v) => v.as_vector(), .None => host.get_actor_location(from) }
+    match host.start_mission(class, who, at, .Some(from), host.held_flag(from, "bForceStartMission")) {
+        .Ok(mission) => { let _ = host.raise_if(from, "bUseBPOnMissionStarted", "BPOnMissionStarted", [.Object(.Some(mission)), .Object(who)]); .Ok(mission) }
+        .Err(why) => .Err(why)
+    }
+}
+
+
+/// @derived ShooterGameServer.pdb APrimalBuff_MissionData::ServerRequestCancelMission_Implementation
+/// @runs AMissionType::BPAllowPlayerToLeaveMission
+pub fn ArkNativeHost.cancel_mission(mut host: ArkNativeHost, who: ObjectId) {
+    let .Some(book) = host.mission_book(who, false) else { return }
+    let .Some(mission) = host.held(book, "ActiveMission").as_object() else { return }
+    if host.ask_mission(mission, "BPAllowPlayerToLeaveMission", [.Object(.Some(who))]) is .Some(allowed) && allowed.as_bool() {
+        host.leave_mission(mission, who, false)
+    }
+}
+
+/// @derived ShooterGameServer.pdb AMissionDispatcher::IsValidDispatcherForMissionType_Implementation,
+/// APrimalWorldSettings::GetMissionMetaData AvailableMissionsMetaData, NonPlayerFacingMissionsMetaData
+fn ArkNativeHost.offers_mission(mut host: ArkNativeHost, dispatcher: ObjectId, class: str, who: Option<ObjectId>) -> bool {
+    // @runs AMissionDispatcher::IsValidDispatcherForMissionType
+    if host.raise(dispatcher, "IsValidDispatcherForMissionType", [.Class(.Some(class.clone())), .Object(who)]) is .Some(answer) { return answer.as_bool() }
+    let types = host.held_classes(dispatcher, "MissionTypes")
+    if types.contains(class) { return true }
+    if class.is_empty() { return false }
+    let of = host.default_object(class)
+    let tag = host.mission_tag(of)
+    for list in ["AvailableMissionsMetaData", "NonPlayerFacingMissionsMetaData"] {
+        let .Array(all) = host.held(host.singleton_world_settings, list) else { continue }
+        for i in 0..all.len() {
+            if eq_ignore_ascii_case(all[i].get_struct_field("MissionTag").as_str_value(), tag) {
+                return types.contains(class_arg_name(all[i].get_struct_field("MissionMetaDataClass")))
+            }
+        }
+    }
+    false
+}
+
+/// @derived ShooterGameServer.pdb AMissionType::GetNearbyMissionDispatchers (0x0036a890)
+/// Only Gen2 checks the radius and allows the caller to omit the mission filter.
+fn ArkNativeHost.near_dispatchers(mut host: ArkNativeHost, class: str, who: Option<ObjectId>, at: Vec3, reach: f32, ordered: bool, filter: bool) -> Vec<Value> {
+    let out = Vec.new<Value>()
+    let sorted = Vec.new<(f32, ObjectId)>()
+    if host.lists_nobody { return out }
+    let gen2 = eq_ignore_ascii_case(host.map_name, "Gen2")
+    let all = host.find_actors_by_class("MissionDispatcher")
+    for i in 0..all.len() {
+        if !host.is_valid_object(all[i]) { continue }
+        if (!gen2 || filter) && !host.offers_mission(all[i], class, who) { continue }
+        let far = plus(host.get_actor_location(all[i]), at, -1.0f32).len_sq()
+        if gen2 && reach > 0.0f32 && far >= reach * reach { continue }
+        sorted.push((far, all[i]))
+    }
+    if ordered { sorted.sort_by { a, b => if a.0 < b.0 { .Less } else if a.0 > b.0 { .Greater } else { .Equal } } }
+    for i in 0..sorted.len() { out.push(.Object(.Some(sorted[i].1))) }
+    out
+}
+
+/// @derived ShooterGameServer.pdb ULeaderboard::PopulateDefaultLeaderboardRows_Internal, AShooterGameMode::GetOrCreateLeaderboardEntry
+fn ArkNativeHost.initialize_mission_scores(mut host: ArkNativeHost, mission: ObjectId) {
+    if no_class(host.held(mission, "LeaderboardType")) { return }
+    let tag = host.mission_tag(mission)
+    let key = "LeaderboardRows:$tag"
+    if host.held(host.singleton_game_mode, key) is .Array(existing) && !existing.is_empty() { return }
+    let .Array(defaults) = host.held(mission, "DefaultLeaderboardRows") else { return }
+    let rows = Vec.new<Value>()
+    for i in 0..defaults.len() {
+        rows.push(defaults[i].with_struct_field("MissionTag", .Name(tag.clone())).with_struct_field("TimestampUtc", .Double(host.utc_secs.to_f64())))
+    }
+    host.keep(host.singleton_game_mode, key, .Array(move rows))
+}
+
+/// @derived ShooterGameServer.pdb AShooterCharacter::GetPlayerData
+fn ArkNativeHost.player_data_for(host: ArkNativeHost, player: ObjectId) -> Option<ObjectId> {
+    let id = host.held(player, "LinkedPlayerDataID").as_i64()
+    let .Array(all) = host.held(host.singleton_game_mode, "PlayerDatas") else { return .None }
+    for i in 0..all.len() {
+        let .Some(data) = all[i].as_object() else { continue }
+        if host.held(data, "MyData").get_struct_field("PlayerDataID").as_i64() == id { return .Some(data) }
+    }
+    .None
+}
+
+pub struct MissionBoard {
+    pub player: ObjectId
+    pub class_path: str
+    pub tag: str
+    pub rows: Value
+    pub latest: Value
+}
+
+/// @derived ShooterGameServer.pdb AShooterPlayerController::GetLatestScoreForMission, UPrimalPlayerData::GetOrCreateLatestMissionScore
+fn ArkNativeHost.show_scores(mut host: ArkNativeHost, mission: ObjectId, controller: ObjectId, rows: Value) {
+    let .Some(player) = host.pawns.lookup(controller.id) else { return }
+    let tag = host.mission_tag(mission)
+    let latest: Value = .None
+    if host.player_data_for(player) is .Some(data) && host.held(data, "MyData").get_struct_field("LatestMissionScores") is .Array(scores) {
+        for i in 0..scores.len() {
+            if eq_ignore_ascii_case(scores[i].get_struct_field("MissionTag").as_str_value(), tag) { latest = scores[i].clone() }
+        }
+    }
+    let name = class_arg_name(host.held(mission, "LeaderboardType"))
+    let class_path = match host.memory.classes.get_view(ascii_lower(name)) { .Some(def) => def.path.clone(), .None => "" }
+    host.mission_boards.push(MissionBoard { player, class_path, tag, rows: rows.clone(), latest })
+}

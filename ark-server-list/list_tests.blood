@@ -16,6 +16,18 @@ test "a handle constant names its value" {
     assert(plain_name("DAY_TIME") == plain_name("DayTime"))
 }
 
+test "a replicated property needs its own comparison and every layout and array element must agree" {
+    let ours = OurCode { answers: Map.new(), sends: Map.new(), fills: Map.new(), cites: Map.new(), runs: Set.new() }
+    let field = Entry { kind: "value", key: "AActor::Role", left_out: "" }
+    let ok = "value AActor::Role\tAShooterCharacter[0]\t64\t0\t0\n"
+    assert(state_of(field, ours, exact_in(ok)) == .Missing)
+    ours.fills.insert("Role", "here")
+    assert(state_of(field, ours, exact_in("AActor::Role\tsetting\t1\t0\t0\n")) == .Present)
+    assert(state_of(field, ours, exact_in(ok)) == .Exact)
+    assert(state_of(field, ours, exact_in("${ok}value AActor::Role\tAPlayerState[0]\t0\t1\t0\n")) == .Present)
+    assert(state_of(field, ours, exact_in("value AActor::Role\tAPlayerState[0]\t0\t0\t0\n")) == .Present)
+}
+
 test "every entry of the kept list is counted once and present is not exact" {
     provide { std.sys.Host } {
         let entries = read_list("stock.tsv") catch { ReadFault { .. } => read_list("ark-server-list/stock.tsv") catch { ReadFault { .. } => [] } }

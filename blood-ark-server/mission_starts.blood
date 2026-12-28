@@ -1,0 +1,238 @@
+/// Missions in the world: which ones the map offers, how a player or an admin starts one, and what those who finish one are paid.
+/// Their life is in blood_ark_bpvm `mission_life.blood`; what each pays is in `missions.blood`.
+namespace blood_ark_server
+
+/// @derived ShooterGameServer.pdb UWorld::GetWorldSettings APrimalWorldSettings AvailableMissions
+fn holds_settings(actors: Vec<blood_ark_bpvm.PlacedActor>) -> bool { for i in 0..actors.len() { if actors[i].class == "PrimalWorldSettings" { return true } }; false }
+
+/// The Blueprint classes a cooked file imports, by package.
+/// @derived UE4.5 FObjectImport
+fn imported_classes(raw: Vec<u8>) -> Vec<str> {
+    let out = Vec.new<str>()
+    let .Some(pkg) = parse_cooked_package(raw.view_of()) else { return out }
+    for i in 0..pkg.imports.len() {
+        let index = -1i32 - i.to_i64().to_i32()
+        if !import_object_name(pkg, index).ends_with("_C") { continue }
+        let package = import_package_path(pkg, index)
+        if package.starts_with("/Game/") && !out.contains(package) { out.push(package) }
+    }
+    out
+}
+
+/// Notes where the missions a map offers are, and loads what keeps a survivor's record of them.
+/// @derived ShooterGameServer.pdb APrimalWorldSettings MissionDataBuff, AvailableMissions
+fn ArkServer.learn_missions(mut srv: ArkServer, roots: ArkMapRoots, mut rt: ServerBpRuntime, levels: Vec<MapLevel>) needs { std.sys.Fs } {
+    for l in 0..levels.len() { for i in 0..levels[l].named.len() { note_class_package(mut srv.creature_scripts.packages, levels[l].named[i]) } }
+    let book = settled_class(rt.host.held(rt.host.singleton_world_settings, "MissionDataBuff"))
+    let .Some(package) = srv.creature_scripts.package_named(ascii_lower_str(book)) else { return }
+    let failed: Option<str> = try { rt.load_with_needs(roots, package)?; .None } catch { BpRuntimeError { detail } => .Some(detail) }
+    if failed is .Some(detail) { srv.not_1to1("bp:$book", detail) }
+}
+
+priv fn settled_class(v: blood_ark_bpvm.Value) -> str { match v { .Class(.Some(name)) => name.clone(), _ => "" } }
+
+/// Starts the mission in `package` for survivor `ai`, where they stand. Says why not when it cannot.
+/// @derived ShooterGameServer.pdb APrimalBuff_MissionData::ServerRequestStartMission_Implementation (0x00499f00), UShooterCheatManager::ForceStartMission: AMissionType::SpawnMission at the survivor
+fn ArkServer.begin_mission(mut srv: ArkServer, ai: u64, package: str, from: Option<blood_ark_bpvm.ObjectId>, forced: bool) -> Result<blood_ark_bpvm.ObjectId, str> needs { std.sys.Fs } {
+    let roots = srv.dino_registry.roots.clone()
+    let rt = srv.script_runtime()
+    rt.take_settings(srv.script_settings)
+    let failed: Option<str> = try { rt.load_class_chain(roots, SURVIVOR_PAWN)?; rt.load_with_needs(roots, package)?; .None } catch { BpRuntimeError { detail } => .Some(detail) }
+    if failed is .Some(detail) { srv.creature_scripts.rt = .Some(move rt); srv.not_1to1("bp:$package", detail); return .Err(detail) }
+    note_class_package(mut srv.creature_scripts.packages, package)
+    let at = srv.script_body(mut rt, ai)
+    let who = srv.creature_scripts.bodies[at].object
+    let class = rt.host.memory.class_of_package(package)
+    if forced && rt.host.mission_book(who, true) is .Some(book) { if rt.host.held(book, "ActiveMission").as_object() is .Some(old) { rt.host.leave_mission(old, who, false) } }
+    let made = if forced { rt.host.start_mission(class, .Some(who), rt.host.get_actor_location(who), .None, true) }
+        else { rt.host.request_mission(class, who, from) }
+    srv.take_all_changes(mut rt)
+    srv.creature_scripts.rt = .Some(move rt)
+    made
+}
+
+/// `ForceStartMission <name>`: the mission of the map whose name fits best, for the first survivor there is.
+/// @derived ShooterGameServer.pdb UShooterCheatManager::ForceStartMission (0x00bd1a20), FuzzyMissionSearch: "No missions found matching tag"
+fn ArkServer.command_mission(mut srv: ArkServer, name: str) -> str needs { std.sys.Fs } {
+    let ai: Option<u64> = for pi in 0..srv.peers.len() { if srv.peers[pi].handshake.state == .Joined && srv.peers[pi].player_actor_idx is .Some(i) { break .Some(i) } } else { .None }
+    let .Some(who) = ai else { return "Nobody is here to start it for" }
+    let .Some(package) = srv.mission_named(name) else { return "No missions found matching tag '$name'" }
+    match srv.begin_mission(who, package, .None, true) { .Ok(_) => "Started ${class_name_of(package)}", .Err(why) => "Not started: $why" }
+}
+
+/// The mission of this map called `name`, or with it in its name.
+fn ArkServer.mission_named(srv: ArkServer, name: str) -> Option<str> {
+    let asked = ascii_lower_str(name)
+    if asked.is_empty() { return .None }
+    let .Some(rt) = srv.creature_scripts.rt else { return .None }
+    let .Array(all) = rt.host.held(rt.host.singleton_world_settings, "AvailableMissions") else { return .None }
+    let near: Option<str> = .None
+    for i in 0..all.len() {
+        let class = ascii_lower_str(settled_class(all[i].get_struct_field("MissionClass")))
+        if class == asked || class == "${asked}_c" || class == "missiontype_${asked}_c" { return srv.creature_scripts.package_named(class) }
+        if near.is_none() && class.contains(asked) { near = srv.creature_scripts.package_named(class) }
+    }
+    near
+}
+
+/// A player's game asks for the record of its missions, which it opens the list with.
+/// @derived ShooterGameServer.pdb AShooterPlayerController::ServerRequestCreateMissionDataBuff_Implementation: AMissionType::GetMissionDataForCharacter
+fn ArkServer.open_mission_book(mut srv: ArkServer, pi: u64) {
+    let .Some(ai) = srv.peers[pi].player_actor_idx else { return }
+    let .Some(rt) = std.mem.take(mut srv.creature_scripts.rt) else { return }
+    let at = srv.script_body(mut rt, ai)
+    let _ = rt.host.mission_book(srv.creature_scripts.bodies[at].object, true)
+    srv.take_all_changes(mut rt)
+    srv.creature_scripts.rt = .Some(move rt)
+}
+
+/// What a player asks of the record of their missions: to start one, or to leave the one they are on. False when `package` is no such record.
+/// @derived ShooterGameServer.pdb APrimalBuff_MissionData::ServerRequestStartMission_Implementation, ServerRequestStartMissionWithMissionTag_Implementation, ServerRequestCancelMission_Implementation
+fn ArkServer.receive_mission_calls(mut srv: ArkServer, pi: u64, guid: NetworkGuid, package: str, bunch: Bunch) -> bool needs { std.sys.Fs } {
+    if native_class_of(srv.dino_registry.roots, package) != "PrimalBuff_MissionData" { return false }
+    let .Some(ai) = srv.peers[pi].player_actor_idx else { return true }
+    let Option.Some(own) = read_script_calls(srv.dino_registry.roots, package) else { srv.not_1to1("rpc-undecoded:PrimalBuff_MissionData", "how many net fields its class has is not known"); return true }
+    let calls = own.stock_cache()
+    let none = srv.layout_dino.default_values()
+    let read: Result<DecodedActorBunch, str> = try { .Ok(process_actor_bunch(bunch, guid, true, srv.layout_dino, calls, srv.mv_net_cache, mut none, mut srv.peers[pi].package_map, mut srv.guid_cache)?) } catch { NetError { detail } => .Err(detail) }
+    match read {
+        .Err(detail) => srv.not_1to1("rpc-undecoded:PrimalBuff_MissionData", detail)
+        .Ok(dec) => {
+            srv.report_skipped_rpcs("PrimalBuff_MissionData", dec.skipped)
+            for k in 0..dec.blocks.len() { if dec.blocks[k] is .Rpc { rpc, .. } { srv.answer_mission_call(pi, ai, rpc) } }
+        }
+    }
+    true
+}
+
+priv fn ArkServer.answer_mission_call(mut srv: ArkServer, pi: u64, ai: u64, rpc: DecodedRpc) needs { std.sys.Fs } {
+    let wanted: Option<str> = if rpc.args.is_empty() { .None } else {
+        match rpc.args[0] {
+            .Object { v } => .Some(package_of_class_path(srv.guid_cache.full_path(v) ?? ""))
+            .Name { v: .Dynamic { text, .. } } => .Some(package_of_class_path(text))
+            _ => .None
+        }
+    }
+    if rpc.function_name == "ServerRequestCancelMission" {
+        let .Some(rt) = std.mem.take(mut srv.creature_scripts.rt) else { return }
+        let at = srv.script_body(mut rt, ai)
+        let who = srv.creature_scripts.bodies[at].object
+        rt.host.cancel_mission(who)
+        srv.take_all_changes(mut rt)
+        srv.creature_scripts.rt = .Some(move rt)
+        return
+    }
+    if rpc.function_name != "ServerRequestStartMission" && rpc.function_name != "ServerRequestStartMissionWithMissionTag" { srv.not_1to1("rpc-unported:PrimalBuff_MissionData::${rpc.function_name}", "received and ignored"); return }
+    let .Some(package) = wanted else { return }
+    if package.is_empty() || !srv.is_offered(package) { return }
+    let from: Option<blood_ark_bpvm.ObjectId> = .None
+    if rpc.args.len() > 1u64 && rpc.args[1] is .Object { v } && v.is_valid() {
+        let .Some(path) = srv.guid_cache.full_path(v) else { return }
+        let .Some(rt) = srv.creature_scripts.rt else { return }
+        for i in 0..srv.creature_scripts.placed_actors.len() {
+            let id = srv.creature_scripts.placed_actors[i]
+            if !rt.host.is_a(id, "MissionDispatcher") || !rt.host.is_valid_object(id) { continue }
+            if rt.host.memory.objects.get_view(id.id) is .Some(o) && path.ends_with(".${o.name}") && ascii_lower_str(package_of_class_path(path)) == ascii_lower_str(rt.host.held(id, "LevelPackage").as_str_value()) {
+                from = .Some(id)
+                break
+            }
+        }
+        if from.is_none() { return }
+    }
+    if srv.begin_mission(ai, package, from, false) is .Err(why) && !why.is_empty() {
+        let _ = srv.send_pc_rpc(pi, "ClientMessage", [RepPropValue.Str { v: "ServerRequestStartMission (for mission ${class_name_of(package)}) failed - $why" }, .Name { v: .Dynamic { text: "None", number: 0i32 } }, .Float { v: 0.0f32 }].to_vec())
+    }
+}
+
+/// Whether the map offers it: a player's game can name any class there is.
+/// @derived ShooterGameServer.pdb APrimalWorldSettings AvailableMissions
+priv fn ArkServer.is_offered(srv: ArkServer, package: str) -> bool {
+    let .Some(rt) = srv.creature_scripts.rt else { return false }
+    let .Array(all) = rt.host.held(rt.host.singleton_world_settings, "AvailableMissions") else { return false }
+    for i in 0..all.len() {
+        let class = ascii_lower_str(settled_class(all[i].get_struct_field("MissionClass")))
+        if srv.creature_scripts.package_named(class) is .Some(path) && ascii_lower_str(path) == ascii_lower_str(package) { return true }
+    }
+    false
+}
+
+/// Pays everyone who finished a mission since the last look.
+/// @derived ShooterGameServer.pdb AMissionType::GenerateMissionRewardsForPlayer (0x00381770), GivePlayerXP XP_GENERIC, AShooterCharacter::GiveHexagons BaseHexagonRewardMultiplier, HexagonRewardMultiplier
+fn ArkServer.pay_missions(mut srv: ArkServer) needs { std.sys.Fs } {
+    let .Some(rt) = std.mem.take(mut srv.creature_scripts.rt) else { return }
+    let due = std.mem.take(mut rt.host.mission_pays)
+    for i in 0..due.len() {
+        let package = package_of_class_path(due[i].path)
+        let roots = srv.dino_registry.roots.clone()
+        let pay = read_mission_pay(roots, package)
+        let shares = read_mission_rules(roots, package).shares(due[i].won, false)
+        let quality = srv.mode_number("SupplyCrateLootQualityMultiplier", 1.0f32)
+        let common = if pay.gives_loot && pay.same_for_all { pay.loot.roll(quality * CUSTOM_LOOT_QUALITY, mut srv.world_events.rng_state) } else { Vec.new<LootPick>() }
+        for k in 0..shares.len() {
+            let pair = due[i].pairs[k]
+            let xp = 0.0f32
+            let items = Vec.new<blood_ark_bpvm.Value>()
+            if shares[k].finished && pair.get_struct_field("Character").as_object() is .Some(who) {
+                xp = srv.pay_survivor(mut rt, who, pay, shares[k], quality, common, mut items)
+            }
+            rt.host.mission_result(due[i].mission, pair, shares[k].finished, xp, .Array(move items))
+        }
+        rt.host.finish_mission(due[i].mission, due[i].pairs, due[i].won)
+    }
+    if !due.is_empty() { srv.take_all_changes(mut rt) }
+    let boards = std.mem.take(mut rt.host.mission_boards)
+    for i in 0..boards.len() { srv.show_mission_board(boards[i]) }
+    srv.creature_scripts.rt = .Some(move rt)
+}
+
+priv fn ArkServer.pay_survivor(mut srv: ArkServer, mut rt: ServerBpRuntime, who: blood_ark_bpvm.ObjectId, pay: MissionPay, mine: MissionShare, quality: f32, common: Vec<LootPick>, mut items: Vec<blood_ark_bpvm.Value>) -> f32 needs { std.sys.Fs } {
+    let .Some(at) = srv.creature_scripts.by_object.lookup(who.id) else { return 0.0f32 }
+    let ai = srv.creature_scripts.bodies[at].row
+    let pi = srv.peer_playing(ai)
+    let rate = srv.rule_value("BaseHexagonRewardMultiplier") * srv.rule_value("HexagonRewardMultiplier")
+    let rng = srv.world_events.rng_state
+    let got = pay.reward(srv.engrams.ramps[0], srv.survivor_level(ai), mine.loot_rolls, mine.hexagons, rate, quality, mut rng)
+    if got.hexagons != 0i32 && pi is .Some(peer) { let _ = srv.set_hexagons(peer, srv.hexagons_of(peer) + got.hexagons) }
+    if got.experience > 0.0f32 { let _ = srv.add_experience(ai, got.experience, false, .Generic) }
+    for i in 0..common.len() { got.loot.push(common[i].clone()) }
+    if !got.loot.is_empty() && srv.copy_inventory(.Actor { i: ai }) is .Some(bag) {
+        let ids = srv.give_loot_items(got.loot, mut bag, mut rng)
+        for i in 0..ids.len() {
+            let .Some(index) = bag.find_by_id(ids[i]) else { continue }
+            let it = bag.items[index]
+            let class = class_name_of(package_of_class_path(srv.item_guids.class_path_of(it.kind)))
+            let item = rt.host.hand_item(class, (it.id.item_id1, it.id.item_id2), who, item_facts(it))
+            items.push(.Object(.Some(item)))
+        }
+        srv.commit_inventory(.Actor { i: ai }, move bag, pi, true)
+    }
+    srv.world_events.rng_state = rng
+    std.f32.max(got.experience, 0.0f32)
+}
+
+/// @derived ShooterGameServer.pdb FLeaderboardRow
+priv fn score_row(row: blood_ark_bpvm.Value) -> RepPropValue {
+    .Struct { fields: [
+        .Name { v: .Dynamic { text: row.get_struct_field("MissionTag").as_str_value(), number: 0i32 } },
+        .Str { v: row.get_struct_field("PlayerNetId").as_str_value() },
+        .Int32 { v: row.get_struct_field("TribeId").as_i32() },
+        .Double { v: row.get_struct_field("TimestampUtc").as_f64() },
+        .Float { v: row.get_struct_field("FloatValue").as_f32() },
+        .Int32 { v: row.get_struct_field("IntValue").as_i32() },
+        .Name { v: .Dynamic { text: row.get_struct_field("NameValue").as_str_value(), number: 0i32 } },
+        .Str { v: row.get_struct_field("StringValue").as_str_value() }
+    ] }
+}
+
+/// @derived ShooterGameServer.pdb AShooterPlayerController::ClientShowLeaderboard
+priv fn ArkServer.show_mission_board(mut srv: ArkServer, board: blood_ark_bpvm.MissionBoard) {
+    let .Some(at) = srv.creature_scripts.by_object.lookup(board.player.id) else { return }
+    let .Some(pi) = srv.peer_playing(srv.creature_scripts.bodies[at].row) else { return }
+    let kind = if board.class_path.is_empty() { NetworkGuid.invalid() } else { srv.guid_cache.register_static_path(board.class_path, Guid.zero()) }
+    let items = Vec.new<RepPropValue>()
+    if board.rows is .Array(rows) { for i in 0..rows.len() { items.push(score_row(rows[i])) } }
+    let _ = srv.send_pc_rpc(pi, "ClientShowLeaderboard", [RepPropValue.Object { v: kind },
+        .Name { v: .Dynamic { text: board.tag.clone(), number: 0i32 } }, .Array { items: move items },
+        .Bool { v: board.latest.get_struct_field("bHasValidScore").as_bool() },
+        score_row(board.latest.get_struct_field("LatestScore"))].to_vec())
+}

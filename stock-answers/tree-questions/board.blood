@@ -1,0 +1,58 @@
+/// Construct a board through the same constructors, PDB fields and initializer as a running tree.
+namespace tree_questions
+
+fn Emulator.make(mut e: Emulator, world: u64, class: str) -> u64 needs { Runtime } fails { Unanswered } {
+    let builtins = e.module("builtins")?
+    let props = e.method(builtins, c"dict", [])?
+    let kind = e.text(class)?
+    e.method(world, c"made", [kind, props])?
+}
+
+fn Emulator.set(mut e: Emulator, ark: u64, obj: u64, class: str, field: str, value: u64) needs { Runtime } fails { Unanswered } {
+    let kind = e.text(class)?
+    let key = e.text(field)?
+    let _ = e.method(ark, c"set", [obj, kind, key, value])?
+}
+
+fn Emulator.at(mut e: Emulator, ark: u64, obj: u64, class: str, field: str) -> u64 needs { Runtime } fails { Unanswered } {
+    let layouts = e.attr(ark, c"layouts")?
+    let kind = e.text(class)?
+    let key = e.text(field)?
+    let tuple = e.method(layouts, c"field", [kind, key])?
+    let zero = e.number(0u64)?
+    let offset = e.method(tuple, c"__getitem__", [zero])?
+    e.method(obj, c"__add__", [offset])?
+}
+
+struct Selection {
+    board: u64
+    node: u64
+    memory: u64
+}
+
+fn new_selection(mut e: Emulator, world: u64, ark: u64, key: u64, kind: u64) -> Selection needs { Runtime } fails { Unanswered } {
+    let engine = e.module("engine_calls")?
+    let layouts = e.attr(ark, c"layouts")?
+    let entry = e.text("FBlackboardEntry")?
+    let size = e.method(layouts, c"size", [entry])?
+    let data = e.method(ark, c"alloc", [size])?
+    e.set(ark, data, "FBlackboardEntry", "KeyType", key)?
+    let packer = e.module("struct")?
+    let format = e.text("<Qii")?
+    let one = e.number(1u64)?
+    let zero = e.number(0u64)?
+    let array = e.method(packer, c"pack", [format, data, one, one])?
+    let asset = e.make(world, "UBlackboardData")?
+    e.set(ark, asset, "UBlackboardData", "Keys", array)?
+    let board = e.make(world, "UBlackboardComponent")?
+    let init = e.text("UBlackboardComponent::InitializeBlackboard")?
+    let _ = e.method(ark, c"call", [init, board, asset])?
+    let storage = e.at(ark, board, "UBlackboardComponent", "ValueMemory")?
+    let memory = e.method(ark, c"u64", [storage])?
+    let node = e.make(world, "UBTDecorator_Blackboard")?
+    let cls = e.method(engine, c"class_of", [ark, kind])?
+    let selector = e.at(ark, node, "UBTDecorator_Blackboard", "BlackboardKey")?
+    e.set(ark, selector, "FBlackboardKeySelector", "SelectedKeyID", zero)?
+    e.set(ark, selector, "FBlackboardKeySelector", "SelectedKeyType", cls)?
+    Selection { board, node, memory }
+}

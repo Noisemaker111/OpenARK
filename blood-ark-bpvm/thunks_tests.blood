@@ -998,6 +998,33 @@ test "FindService looks only in the active tree and takes its first matching ser
     assert host.tree_node_named(.Some(controller), [.Str("Inner_4")]).is_none()
 }
 
+test "blackboard enum writes and forced notifications stay on the controller and key" {
+    let host = ArkNativeHost.new()
+    let owner = host.memory.spawn_object("controller", "PrimalDinoAIController")
+    let task = host.memory.spawn_object("task", "BTTask_BlueprintBase")
+    let service = host.memory.spawn_object("service", "BTService_BlueprintBase")
+    host.bt_nodes.insert(task.id, owner)
+    host.bt_nodes.insert(service.id, owner)
+    let library = "BTFunctionLibrary"
+    for _ in 0..2u64 {
+        let _ = call_thunk(mut host, .None, .Some(library.clone()), "SetBlackboardValueAsEnum", [.Object(.Some(task)), .Name("State"), .Byte(127u8)])?
+    }
+    let _ = call_thunk(mut host, .None, .Some(library.clone()), "SetBlackboardValueAsFloat", [.Object(.Some(task)), .Name("None"), .Float(250.0f32)])?
+    let .Some(before) = host.blackboards.lookup(owner.id) else { assert false; return }
+    assert before.revisions.lookup("state") == .Some(1u64)
+    assert !before.values.contains("none")
+    let args: Vec<Value> = [.Object(.Some(service)), .Name("STATE")]
+    let _ = call_thunk(mut host, .None, .Some(library.clone()), "ForceNotifyBlackboardValue", args)?
+    let (read, _) = call_thunk(mut host, .None, .Some(library.clone()), "GetBlackboardValueAsEnum", args)?
+    assert read == .Some(.Byte(127u8))
+    let .Some(after) = host.blackboards.lookup(owner.id) else { assert false; return }
+    assert after.revisions.lookup("state") == .Some(2u64)
+    let _ = call_thunk(mut host, .None, .Some(library.clone()), "ClearBlackboardValue", args)?
+    let .Some(cleared) = host.blackboards.lookup(owner.id) else { assert false; return }
+    assert cleared.revisions.lookup("state") == .Some(3u64)
+    assert cleared.values.is_empty()
+}
+
 test "a reload fills the clip from what is left, and a bow shows its arrow only where there is a screen" {
     let host = ArkNativeHost.new()
     let gun = host.memory.spawn_object("Gun", "ShooterWeapon")

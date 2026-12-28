@@ -155,7 +155,11 @@ fn ArkServer.handle_server_move(mut srv: ArkServer, pi: u64, mv: ServerMoveArgs,
             }
             walk_speed = speed * srv.survivor_speed_modifier(ai)
             let (vx, vy) = walking_velocity(srv.actors.vx[ai], srv.actors.vy[ai], accel.x, accel.y, walk_speed, dt)
-            req = Vec3.new(from.x + vx * dt, from.y + vy * dt, from.z)
+            // Sweep between the actual world-space endpoints. At large map
+            // coordinates even the direction of a grazing contact can round.
+            let step = Vec3.new(vx * dt, vy * dt, 0.0f32)
+            from = srv.clear_walk_start(from, from.add(step).sub(from))
+            req = from.add(step)
         }
         // Clamp step length to reasonable single-frame displacement (max 300 cm/frame; allow falling/landing drops after arena teleport)
         let delta = req.sub(from)
@@ -297,12 +301,15 @@ fn ArkServer.handle_server_move(mut srv: ArkServer, pi: u64, mv: ServerMoveArgs,
         if (srv.peers[pi].adjustments_sent % 30u64) == 0u64 {
             srv.log_net("[net-move] pi=$pi adjust #${srv.peers[pi].adjustments_sent + 1u64} client=(${mv.client_loc.x},${mv.client_loc.y},${mv.client_loc.z}) server=(${auth_pos.x},${auth_pos.y},${auth_pos.z}) blocked=$blocked mode=${srv.actors.mode[ai]}")
         }
+        let base = if mount < 0i32 && srv.wire_movement_mode(ai) == MODE_WALKING {
+            srv.walk_base(auth_pos, half_height_in(srv.gameplay.posture[ai]))
+        } else { NetworkGuid.invalid() }
         let adj = ClientAdjustPositionArgs {
             timestamp: mv.timestamp,
             new_loc: auth_pos,
             new_vel: auth_vel,
-            new_base: NetworkGuid.invalid(),
-            has_base: false,
+            new_base: base,
+            has_base: base.is_valid(),
             base_relative: false,
             server_movement_mode: srv.wire_movement_mode(ai),
         }

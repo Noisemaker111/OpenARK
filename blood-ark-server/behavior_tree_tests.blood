@@ -3,6 +3,8 @@ namespace blood_ark_server
 /// A host that answers from tables and writes down what it is asked to do.
 struct Told {
     keys: Map<str, u64> = Map.new<str, u64>()
+    numbers: Map<str, f32> = Map.new<str, f32>()
+    resets: Map<u64, f32> = Map.new<u64, f32>()
     /// What each task answers when it starts, by name; one not here keeps running.
     ends: Map<str, u8> = Map.new<str, u8>()
     log: Vec<str> = []
@@ -23,11 +25,10 @@ impl BtHost for Told {
         if notice is .Tick(_) { h.log.push("tick ${tree.nodes[node].name}") }
         if notice is .Ends(result) { h.finished.push(result) }
     }
-    fn roll(mut h: Told) -> f32 { 0.5f32 }
-    fn key_set(mut h: Told, key: str) -> bool { h.keys.contains(key) }
-    fn key_float(mut h: Told, key: str) -> f32 { (h.keys.lookup(key) ?? 0u64).to_u32().to_f32() }
+    fn roll(mut h: Told) -> Option<f32> { .Some(0.5f32) }
+    fn key_value(mut h: Told, key: str) -> Option<blood_ark_bpvm.Value> { if h.numbers.lookup(key) is .Some(v) { .Some(.Float(v)) } else { .Some(.Bool(h.keys.contains(key))) } }
     fn key_stamp(mut h: Told, key: str) -> u64 { h.keys.lookup(key) ?? std.u64.MAX }
-    fn take_resets(mut h: Told, tree: BehaviorTree) -> Vec<u64> { [] }
+    fn take_reset(mut h: Told, node: u64) -> Option<f32> { h.resets.remove(node) }
 }
 
 fn node(kind: BtKind, name: str) -> BtNode { BtNode { kind, name: name.clone(), class: "", package: "" } }
@@ -188,4 +189,81 @@ test "nested parallel waits keep separate timers and reject a subtree as their m
     run.tick(tree, mut host, 0.25f32)
     assert(host.log.is_empty())
     assert(run.path.is_empty())
+}
+
+test "blackboard decorators use the selected type's comparison and invalid vector" {
+    assert(bt_compare_key(.Bool(false), 1u8, 0i32, 0.0f32))
+    assert(!bt_compare_key(.Object(.None), 0u8, 0i32, 0.0f32))
+    assert(bt_compare_key(.Byte(255u8), 4u8, 127i32, 0.0f32))
+    assert(bt_compare_key(.Int(16777217i32), 1u8, 16777216i32, 0.0f32))
+    assert(bt_compare_key(.Float(-2.5f32), 3u8, 0i32, -2.5f32))
+    assert(!bt_compare_key(.Float(0.1f32), 5u8, 0i32, 0.2f32))
+    assert(bt_compare_key(.Vector(blood_ark_bpvm.Vec3.zero()), 0u8, 0i32, 0.0f32))
+    assert(!bt_compare_key(.Vector(blood_ark_bpvm.invalid_ai_location()), 0u8, 0i32, 0.0f32))
+}
+
+test "a time limit reads its selected float once and zero expires on the next tick" {
+    let root = node(.Sequence, "root")
+    root.children = [child(1u64, [2u64])]
+    let limit = node(.TimeLimit, "limit")
+    limit.value = 5.0f32
+    limit.keys = ["Seconds"]
+    let tree = BehaviorTree { nodes: [move root, node(.Task, "move"), move limit], root: 0u64, unrun: [] }
+    let host = Told {}
+    host.numbers.insert("Seconds", 0.5f32)
+    let run = BtRun.fresh()
+    run.tick(tree, mut host, 0.25f32)
+    host.numbers.insert("Seconds", 0.0f32)
+    run.tick(tree, mut host, 0.25f32)
+    assert(host.log == ["move"])
+    run.tick(tree, mut host, 0.25f32)
+    assert(host.log == ["move", "abort move", "move"])
+    run.tick(tree, mut host, 0.25f32)
+    assert(host.log == ["move", "abort move", "move", "abort move", "move"])
+    run.stop(tree, mut host)
+    assert run.timers.is_empty()
+}
+
+test "auxiliary intervals keep all elapsed time, reset after firing and clamp the lower bound" {
+    let timer = BtInterval { remaining: 0.5f32 }
+    assert timer.advance(0.25f32).is_none()
+    assert timer.advance(0.375f32) == .Some(0.625f32)
+    assert timer.elapsed == 0.0f32
+    assert timer.remaining == -0.125f32
+    assert bt_service_interval(0.25f32, 0.5f32, 0.0f32) == 0.0f32
+    assert bt_service_interval(0.25f32, 0.5f32, 1.0f32) == 0.75f32
+}
+
+test "a time limit on a parallel main task interrupts both branches and leaves no timer on stop" {
+    let root = node(.Parallel, "parallel")
+    root.children = [child(1u64, [3u64]), child(2u64, [4u64])]
+    let limit = node(.TimeLimit, "main limit")
+    limit.value = 0.5f32
+    let second = node(.TimeLimit, "other limit")
+    second.value = 2.0f32
+    let tree = BehaviorTree { nodes: [move root, node(.Task, "main"), node(.Task, "other"), move limit, move second], root: 0u64, unrun: [] }
+    let host = Told {}
+    let run = BtRun.fresh()
+    steps(mut run, tree, mut host, 3u32, 0.25f32)
+    assert(host.log == ["main", "other", "abort main", "abort other", "main", "other"])
+    run.stop(tree, mut host)
+    assert run.timers.is_empty()
+}
+
+test "auxiliary intervals restart from a service reset without losing elapsed time" {
+    let root = node(.Selector, "root")
+    root.services = [2u64]
+    root.children = [child(1u64, [])]
+    let service = node(.Service, "look")
+    service.ticks = true
+    service.value = 1.0f32
+    service.spread = 0.5f32
+    let tree = BehaviorTree { nodes: [move root, node(.Task, "move"), move service], root: 0u64, unrun: [] }
+    let host = Told {}
+    let run = BtRun.fresh()
+    steps(mut run, tree, mut host, 2u32, 0.25f32)
+    host.resets.insert(2u64, 1.0f32)
+    run.tick(tree, mut host, 0.25f32)
+    assert run.timers.lookup(2u64) == .Some(BtInterval { remaining: 1.25f32, elapsed: 0.5f32 })
+    assert(host.log == ["tick look", "move"])
 }
