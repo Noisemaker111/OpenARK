@@ -1091,6 +1091,12 @@ class Reader:
 
     def call(self, to, s, last=None, slot=None):
         """Another function of the program, run here with what it is given. `None` where the program ends."""
+        if isinstance(to, Node) and to.op == "let go":
+            # What was kept is destroyed by a function its keeper noted down, which no type names. It is told so, never as ARK tells it.
+            self.assumed.add("no shared pointer here is the last to keep its thing, which would be destroyed then")
+            s.calls += ((">what a shared pointer kept is destroyed", (("void *", self.reg(s, "rcx")),)),)
+            self.forget(s)
+            return s
         if isinstance(to, Node):
             return self.heap(s, to.a[0])
         rva = to - BASE
@@ -1890,6 +1896,9 @@ class Reader:
         v = self.value(op, insn, s, 64)
         if v.op == "heap method":
             return v
+        if op.type == x86.X86_OP_MEM and op.mem.base and op.mem.disp == 16 and not op.mem.index and insn.reg_name(op.mem.base) != "rip" and \
+                (pointee(self.solid(self.reg(s, insn.reg_name(op.mem.base)))[0]) or "").startswith("FReferenceController"):
+            return node("let go", 64)
         if v.op != "const" or not v.a[0]:
             raise NotPlain(why)
         return v.a[0]
