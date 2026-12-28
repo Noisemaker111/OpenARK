@@ -1,0 +1,7 @@
+namespace ark_client_list
+
+/// What its compiled shaders paint is not a material's own: the list has the shaders and the drawing apart.
+fn material_parts(key: str) -> Option<Vec<ContentPart>> {
+    if key.contains("(Material") { return .Some([ContentPart { name: "its parameters and textures, how it blends and is shaded, and whose shaders draw it", by: ["UMaterialInstance::GetScalarParameterValue"] }]) }
+    .None
+}
