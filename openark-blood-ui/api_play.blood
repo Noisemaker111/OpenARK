@@ -252,6 +252,7 @@ priv fn api_game_args(skip_intro: bool, origin: str, map: str, offline: bool, un
 }
 
 /// Explicit flags first, then the Tiny setting, then whatever is ready. True = Tiny.
+@derive(Copy)
 pub struct ApiTinyChoice {
     pub tiny: bool = false
     pub full: bool = false
