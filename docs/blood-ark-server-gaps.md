@@ -479,9 +479,10 @@ entries for kills, tames and demolishes.
 A dead survivor is told so and gets the spawn screen when the client asks to be unfrozen
 (`player_death.blood`); whether stock asks after a death, not only on map entry, is unproven with a
 real client. Respawn gives the player a new pawn and leaves the old one as a lootable corpse for its
-cooked lifespan, after which the remaining items drop as `DeathItemCache_PlayerDeath`; both survive a
-save and restart (`player_remains.blood`). Missing: harvesting a survivor's corpse and ragdoll, a corpse or cache
-for a survivor killed while logged out, and weapons or armour shown on the corpse.
+cooked lifespan, then it goes with all it holds. Cut to pieces before that, it gives raw meat and drops
+the items as `DeathItemCache_PlayerDeath`, which lasts as long as the body had left and which only its
+owner's game marks with a beam; both survive a save and restart (`player_remains.blood`). Missing: a
+creature's bite on a survivor's corpse, its ragdoll, and weapons or armour shown on it.
 Simple Beds and Hide Sleeping Bags are listed on the respawn screen, wait their cooked cooldown
 (300 s / 180 s) and the bag is used up (`player_beds.blood`). Missing: tamed-dino beds, the respawn
 interval after PvP deaths, bed renaming and ownership transfer.
