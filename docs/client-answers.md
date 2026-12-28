@@ -47,6 +47,12 @@ A %! line says exactly what stopped one. A %? line lists conditional edges no su
 the function, from the end of the jump to the next instruction. The two coverage counts here are entry plus edges.
 No coverage claim is made about untried inputs.
 
+Alongside null pointers the asker tries the receiver or its class when the types fit, and separate storage for
+small values and structures. As with references, those inputs carry the initial value and any changed value
+is part of the answer. It varies scalar references and numeric members too. A comparison with a floating constant
+gets neighbours of the same precision as the instruction. A missing enum width, a stale heap pointer in an
+integer call argument or conflicting results from the same input stop that sample.
+
 The frame... column carries a length and pairs of bytes, low byte first, through the existing numeric sheet. An input
 starts with its binding, then arguments and .field=value entries separated by |. Values use the script comparer's
 notation, including the raw bits of a float. The output starts with the return (- for void), then changes in fields and
