@@ -258,10 +258,10 @@ priv fn print_line(line: str) -> bool needs { std.sys.Stdio } {
     try { std.sys.Stdio.write_out(bytes.view_of())?; true } catch { std.sys.IoError { .. } => false }
 }
 
+/// Lays the window out as it would show, without painting it: a step reads the controls, never the picture.
 pub fn draw_headless(mut s: AppState, mut scene: ui.Scene<Msg>, mut sh: ui.Window) needs { ui.WindowHost } {
     scene.invalidate()
-    let kind = scene.step_host_with(s, mut sh, draw_app)
-    let _ = sh.present_offscreen(mut scene, kind, false)
+    let _ = scene.step_host_with_deferred(s, mut sh, draw_app)
 }
 
 /// Executes one semantic `--drive` action (`click:...`, `key:...`, `type:...`) on a headless scene.
