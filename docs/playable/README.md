@@ -22,6 +22,10 @@ On a loaded map a fresh stock-protocol account gets the creation screen and no p
 
 [The login comparison](../../playable/stock_login.py) feeds the client's Hello, Login and Netspeed payloads to ARK's control handler in the emulator. It uses the real project and URL settings, the cooked default game mode, and the stock seasonal event calculation for today's UTC date. The clock may produce any eight-digit hexadecimal challenge. The local world has no online service. The comparison checks the sequence and content of challenge, event and welcome, then keeps the same connection for Join. These messages alone cannot pass the step.
 
+[The join driver](../../playable/step_01.py) starts the named headless client test for a fresh run and feeds the same Join bytes to [the server image](../../playable/stock_join.py). It checks control bytes, the controller and state classes, player and account identities, ownership, roles, empty survivor fields and all ordered controller calls through the creation screen. An unexpected call or a missing region leaves Join open. Each distinct opening exchange is asked once within the run. All twelve real replies are compared.
+
+Run with the Python environment from [stock answers](../stock-answers.md), `ARK_DIR` pointing at the server image and symbols and `ARK_CONTENT` at the cooked content. The world uses the Island map, project and engine configuration, game data, game mode, player controller, camera, HUD and structure placer classes. The stock reader needs the same cooked files as the Blood client. There is no external voice or account connection.
+
 ## Spawn points
 
 The server reads each PlayerStart's region and root transform while loading the map. A bounded world only keeps starts inside its patch. Character creation, downloads and respawns without a bed use those points. A missing region cannot silently send a player to a different beach.
