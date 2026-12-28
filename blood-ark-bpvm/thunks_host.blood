@@ -994,6 +994,7 @@ pub fn ArkNativeHost.spawn_actor_with_transform(
     if owner is .Some(o) {
         host.set_owner(vm_id, o)
     }
+    host.give_parts(vm_id, class_name)
     vm_id
 }
 
