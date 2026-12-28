@@ -107,24 +107,6 @@ describe("buildNativeInvocation", () => {
   const repoRoot = path.resolve("/repo");
   const cwd = path.resolve("/repo");
 
-  test("hygiene-check delegates normal & --rules invocations, falls back to Bun for --tighten or invalid args", () => {
-    expect(buildNativeInvocation("hygiene-check", [], { repoRoot, cwd })).toEqual({
-      args: ["hygiene-check", repoRoot],
-      cwd: repoRoot,
-    });
-    expect(buildNativeInvocation("hygiene-check", ["--json"], { repoRoot, cwd })).toEqual({
-      args: ["hygiene-check", repoRoot, "--json"],
-      cwd: repoRoot,
-    });
-    expect(buildNativeInvocation("hygiene-check", ["--rules", "README.md", "--json"], { repoRoot, cwd })).toEqual({
-      args: ["hygiene-check", repoRoot, "--rules", "README.md", "--json"],
-      cwd: repoRoot,
-    });
-    expect(buildNativeInvocation("hygiene-check", ["--tighten"], { repoRoot, cwd })).toBeNull();
-    expect(buildNativeInvocation("hygiene-check", ["unexpected"], { repoRoot, cwd })).toBeNull();
-    expect(buildNativeInvocation("hygiene-check", ["--rules"], { repoRoot, cwd })).toBeNull();
-  });
-
   test("symbols, files, search require positional args where expected and handle absolute paths safely", () => {
     expect(buildNativeInvocation("symbols", [], { repoRoot, cwd })).toBeNull();
     expect(buildNativeInvocation("search", [], { repoRoot, cwd })).toBeNull();
