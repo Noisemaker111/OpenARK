@@ -331,6 +331,8 @@ pub struct ArkServer {
     /// `is_indoors_at` for each egg, refreshed every few seconds.
     pub egg_indoors: Vec<bool>
     pub breeding: Vec<Option<BreedingFacts>>
+    /// Blows landed since everyone was last shown them.
+    pub blows: Vec<Blow>
     pub care_facts: Vec<Option<CareFacts>>
     /// Foods a baby may ask for.
     pub cuddle_foods: Vec<u16>
@@ -618,6 +620,7 @@ pub fn ArkServer.new(
         wild: WildSpawner.off(),
         swaps: CreatureSwaps.empty(),
         breeding: Vec.new<Option<BreedingFacts>>(),
+        blows: Vec.new<Blow>(),
         care_facts: Vec.new<Option<CareFacts>>(),
         cuddle_foods: Vec.new<u16>(),
         climate: Climate.empty(),
@@ -1098,7 +1101,9 @@ pub fn ArkServer.step_simulation_tick(mut srv: ArkServer, dt: f32) -> AiTickCoun
         srv.total_tames_completed += cnt.tames_completed.to_u64()
     }
     srv.step_bp_damage()
+    srv.show_blows()
     srv.settle_kills()
+    srv.blows.clear()
     srv.step_survivor_experience(dt)
     cnt
 }

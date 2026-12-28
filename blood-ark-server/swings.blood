@@ -230,7 +230,7 @@ fn ArkServer.land_swing(mut srv: ArkServer, pi: u64, ai: u64, is_alt: bool) need
         let eff_mults = eval_ini_multipliers(srv.bp_runtime, srv.multipliers)
         let kind = wspec.kind.to_u64()
         let reaches = if kind < srv.weapon_damage.len() && srv.weapon_damage[kind] is .Some(cooked) { srv.creature_damage_factor(vi, cooked.type_ancestry, .None) } else { 1.0f32 }
-        let _ = apply_damage_and_torpor(
+        let hit = apply_damage_and_torpor(
             mut srv.actors,
             mut srv.gameplay,
             vi,
@@ -239,6 +239,11 @@ fn ArkServer.land_swing(mut srv: ArkServer, pi: u64, ai: u64, is_alt: bool) need
             wspec.torpor_damage * reaches,
             eff_mults,
         )
+        let what = ("", 0.0f32)
+        if kind < srv.weapon_damage.len() && srv.weapon_damage[kind] is .Some(cooked) && !cooked.type_ancestry.is_empty() { what = (cooked.type_ancestry[0].clone(), cooked.impulse) }
+        let from = srv.eye_of(ai)
+        let at = srv.meets_body(from, vi)
+        srv.strike(Blow { victim: vi, by: ai.to_i32(), asked: wspec.melee_damage, dealt: hit.damage_dealt, kind: what.0, impulse: what.1, way: .Point, from, at, bone: "" })
         srv.total_weapon_hits += 1u64
     } else {
         if srv.swing_at_body(pi, ai, wspec.kind) { return }
