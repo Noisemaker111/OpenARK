@@ -186,7 +186,7 @@ impl LayerFilter {
             "Drawings",
             "Obelisks",
             "Caves",
-            "Dino Spawns",
+            "Dino Heatmap",
             "Resources",
             "Regions",
             "Grid",

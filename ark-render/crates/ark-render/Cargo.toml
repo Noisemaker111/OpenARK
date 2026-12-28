@@ -46,6 +46,8 @@ windows-sys = { version = "0.59", features = [
 msvc-demangler = "0.10"
 
 [dev-dependencies]
+# `map/ui/render_tests.rs` draws the map screen to PNG without the game.
+ark-ui = { path = "../ark-ui", features = ["preview"] }
 object = { version = "0.36", default-features = false, features = ["read_core", "pe", "std"] }
 
 [build-dependencies]

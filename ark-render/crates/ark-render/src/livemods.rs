@@ -199,6 +199,7 @@ fn is_map_ui_verb(verb: &str) -> bool {
             | "draw_del"
             | "server_activity"
             | "maptames"
+            | "mapheat"
             | "death_wp"
             | "death_wp_clear"
             | "mapbeds"
