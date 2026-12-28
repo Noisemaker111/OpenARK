@@ -170,6 +170,8 @@ test "over UDP armor softens a headshot and wears, and the pistol, tranq dart, T
     assert std.f32.abs(srv.gameplay.torpor[0] - torpor - ds.damage * (ds.torpor_now + ds.torpor_later)) < 1.0f32
 
     // The Tek rifle burns one Element for a full clip and flies its own cooked projectile.
+    // Its class lets only a survivor who knows its engram hold it (`EquippingRequiresEngrams`).
+    let _ = srv.inventories[pai].unlock_engram(ITEM_TEK_RIFLE)
     let (tek, _, _) = srv.inventories[pai].add_item(ITEM_TEK_RIFLE, 1u32, -1i32)
     let _ = srv.inventories[pai].add_item(ITEM_ELEMENT, 2u32, -1i32)
     let _ = try {

@@ -5,6 +5,7 @@
 # own steamcmd is 32-bit and on some runners never gets online, so DepotDownloader fetches both.
 # ARK_FILES, when set, lists the only server files to fetch (the queue on GitHub: the ones the score and tests open).
 # ARK_SERVER_DIR, when set, is where the server goes instead of /srv/ark/server (a T3 box, which may not create /srv/ark).
+# ARK_OS, when set, is whose server: windows has the libraries the game itself ships.
 # The folder gets its name last, so a half-made one never looks whole.
 set -euo pipefail
 version=3.4.0
@@ -31,7 +32,7 @@ fetch() { # <log> <argument>...
   done
   return 1
 }
-fetch /tmp/depot.log -app 376030 -os linux -dir "$part" ${ARK_FILES:+-filelist "$ARK_FILES"} -max-downloads "${ARK_DOWNLOADS:-32}" &
+fetch /tmp/depot.log -app 376030 -os "${ARK_OS:-linux}" -dir "$part" ${ARK_FILES:+-filelist "$ARK_FILES"} -max-downloads "${ARK_DOWNLOADS:-32}" &
 waits=$!
 for id in ${ARK_MODS:-1404697612 1967741708 1428596566 569786012 761535755 562231559 731604991 2016338122}; do
   { fetch "/tmp/depot-mod-$id.log" -app 346110 -pubfile "$id" -dir "$part.mod-$id" &&

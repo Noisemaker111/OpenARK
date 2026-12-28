@@ -528,6 +528,8 @@ pub struct PlacedStructure {
     pub processor: ContainerProcessState
     /// `bHasWater` of a pipe or cable: whether water or current runs through it.
     pub carries: bool
+    /// A bear trap that has closed.
+    pub sprung: bool
     pub turret: TurretState
     pub crop: CropState
     /// Ids of the pieces it was joined to since the world was loaded.
@@ -1373,6 +1375,7 @@ pub fn StructureWorld.commit_placement(
         pin_locked: false,
         processor: ContainerProcessState.empty(),
         carries: false,
+        sprung: false,
         turret: TurretState.new(),
         crop: CropState.bare(),
         new_links: Vec.new<u32>(),

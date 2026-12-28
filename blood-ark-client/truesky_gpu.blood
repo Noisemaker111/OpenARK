@@ -180,10 +180,10 @@ pub fn ts_kernel_new(
     pass: TsPass,
     states: [TsState],
     uavs: [TsUavFormat],
-) -> Option<TsKernel> needs { WgpuFfi } {
+) -> Option<TsKernel> needs { std.sys.Env, std.sys.Fs, WgpuFfi } {
     if pass.cs.is_empty() { return .None }
     let .Some(reflect) = ts_reflect(pass.cs.view_of()) else { return .None }
-    let .Some((wgsl, _info)) = dxbc_to_wgsl(pass.cs.view_of(), DxbcBindMap.default_map()) else { return .None }
+    let .Some(wgsl) = dxbc_to_wgsl_cached(pass.cs.view_of(), DxbcBindMap.default_map()) else { return .None }
     for i in 0..reflect.binds.len() {
         if reflect.binds[i].kind != 4u32 { continue }
         let .Some(f) = ts_uav_format(uavs, reflect.binds[i].name.clone()) else { return .None }
@@ -271,13 +271,13 @@ pub fn ts_raster_new(
     states: [TsState],
     formats: [u32],
     topology: u32,
-) -> Option<TsRaster> needs { WgpuFfi } {
+) -> Option<TsRaster> needs { std.sys.Env, std.sys.Fs, WgpuFfi } {
     if pass.vs.is_empty() || pass.ps.is_empty() { return .None }
     let (attributes, stride) = ts_vertex_layout(pass.vs.view_of())
     let .Some(vr) = ts_reflect(pass.vs.view_of()) else { return .None }
     let .Some(pr) = ts_reflect(pass.ps.view_of()) else { return .None }
-    let .Some((vw, _vi)) = dxbc_to_wgsl(pass.vs.view_of(), DxbcBindMap.default_map()) else { return .None }
-    let .Some((pw, _pi)) = dxbc_to_wgsl(pass.ps.view_of(), DxbcBindMap.default_map()) else { return .None }
+    let .Some(vw) = dxbc_to_wgsl_cached(pass.vs.view_of(), DxbcBindMap.default_map()) else { return .None }
+    let .Some(pw) = dxbc_to_wgsl_cached(pass.ps.view_of(), DxbcBindMap.default_map()) else { return .None }
     let block = pass.blend.clone()
     let enabled = !block.is_empty() && ts_setting(states, block.clone(), 37u32, 0u32, 0u32) != 0u32
     let src = ts_setting(states, block.clone(), 38u32, 0u32, 2u32)

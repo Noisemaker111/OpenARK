@@ -27,6 +27,12 @@ fn ArkServer.handle_server_move(mut srv: ArkServer, pi: u64, mv: ServerMoveArgs)
         let half = srv.mount_half_height(di)
         let feet = mv
         feet.client_loc = Vec3.new(mv.client_loc.x, mv.client_loc.y, mv.client_loc.z - half)
+        if srv.bear_traps.held.contains(di) {
+            // A mount in a trap goes nowhere, whatever its rider asks.
+            feet.client_loc = Vec3.new(srv.actors.px[di], srv.actors.py[di], srv.actors.pz[di])
+            feet.compressed_move_flags = 0u8
+            feet.client_movement_mode = MODE_WALKING
+        }
         let mr = step_mounted_move(
             mut srv.actors,
             mut srv.gameplay,
@@ -40,6 +46,15 @@ fn ArkServer.handle_server_move(mut srv: ArkServer, pi: u64, mv: ServerMoveArgs)
         auth_pos = Vec3.new(mr.dino_pos.x, mr.dino_pos.y, mr.dino_pos.z + half)
         auth_vel = mr.vel
         blocked = mr.blocked
+    } else if srv.bear_traps.held.contains(ai) {
+        srv.peers[pi].last_move_ms = srv.last_now_ms
+        srv.actors.yaw[ai] = mv.yaw()
+        srv.actors.flags[ai] = FLAG_NONE
+        srv.actors.vx[ai] = 0.0f32
+        srv.actors.vy[ai] = 0.0f32
+        srv.actors.vz[ai] = 0.0f32
+        auth_pos = Vec3.new(srv.actors.px[ai], srv.actors.py[ai], srv.actors.pz[ai])
+        blocked = true
     } else if {
         if srv.peers[pi].view.teleport_resync && off_by <= 1200.0f32 {
             srv.peers[pi].view.teleport_resync = false
@@ -240,6 +255,8 @@ pub fn ArkServer.tick_forced_player_falls(mut srv: ArkServer, dt: f32) {
 /// @derived cooked ShooterCharacterMovement DefaultWaterMovementMode "MOVE_Flying" (Megalodon_Character_BP)
 fn ArkServer.wire_movement_mode(srv: ArkServer, ai: u64) -> u8 {
     let mode = srv.actors.mode[ai]
+    let ridden = if ai < srv.gameplay.len() && srv.gameplay.mounted_dino_idx[ai] >= 0i32 { srv.gameplay.mounted_dino_idx[ai].to_u64() } else { ai }
+    if srv.bear_traps.held.contains(ridden) { return MODE_NONE }
     if mode != MODE_SWIMMING || ai >= srv.gameplay.len() || srv.gameplay.mounted_dino_idx[ai] < 0i32 { return mode }
     if ride_of(srv.gameplay, srv.gameplay.mounted_dino_idx[ai].to_u64()).water_dino { MODE_FLYING } else { mode }
 }

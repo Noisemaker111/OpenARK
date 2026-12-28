@@ -68,27 +68,28 @@ def attacks(w, rows):
     def one(package):
         as_they_were()
         nearby.clear()
+        start = a.top
         hunter = Body(w, ground, DINO, package)
         brain_of(hunter, package)
         team = wild_team(w, hunter.who)
         hunter.put(0.0, 0.0, 0.0)
         flies, female = (a.get(hunter.who, DINO, f) for f in ("bIsFlyerDino", "bIsFemale"))
         its = attacks_of(w, hunter, package)
-        skipped = [a.get(attack, ATTACK, "bSkipAI") for attack in its]
         a.set(hunter.who, DINO, "CurrentAttackIndex", NONE)
-        mark = a.mark()
+        fresh = a.between_questions(start, as_they_were)
 
         def one_attack(k, attack):
-            a.set(attack, ATTACK, "bSkipAI", skipped[k])
+            fresh()
             numbers, marks = ([a.get(attack, ATTACK, f) for f in fields] for fields in (NUMBERS, MARKS))
             spares_wild = a.get(attack, ATTACK, SPARES_WILD)
             has_state = int(a.get(attack, ATTACK, "AttackStateType") != 0)
             reach, interval = numbers[1], numbers[3]
-            for other, its_own in zip(its, skipped):
-                a.set(other, ATTACK, "bSkipAI", its_own if other == attack else 1)
-                a.set(other, ATTACK, "LastAttackTime", 0.0)
             # One no creature ever chooses by itself is asked about once.
             for who, part, more in SCENES if has_state and numbers[0] > 0 and not marks[0] else SCENES[:1]:
+                fresh()
+                for other in its:
+                    if other != attack:
+                        a.set(other, ATTACK, "bSkipAI", 1)
                 target = others[who]
                 flyer, theirs = who == "Ptero", more.get("target_tamed", 0)
                 target.moves_by("Flying" if flyer else "Walking")
@@ -111,10 +112,8 @@ def attacks(w, rows):
                 if got not in (k, NONE):
                     raise Unanswered(f"attack {got} when only {k} may be used")
                 rows.add(CHOOSE, package, [k, who, *numbers, *marks, has_state, distance, offset, ahead, since, mode, more.get("tamed", 0), sex, theirs, int(flyer), spares_wild], [float(got == k)])
-                a.release(mark)
 
         for k, attack in enumerate(its):
             rows.part(f"attack {k}", lambda: one_attack(k, attack))
-            a.release(mark)
 
     rows.each(w.creatures(), one)

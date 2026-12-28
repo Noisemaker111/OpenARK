@@ -60,7 +60,8 @@ def beside(a, name, place=PLACE):
     word = lambda form, at, data=raw: struct.unpack_from("<" + form, data, at)
     pe = word("I", 0x3C)[0]
     opt = pe + 24
-    made_for, at = word("Q", opt + 24)[0], BASE + 0x10000000
+    a.libraries = getattr(a, "libraries", 0) + 1
+    made_for, at = word("Q", opt + 24)[0], BASE + 0x10000000 * a.libraries
     image = bytearray((word("I", opt + 56)[0] + 0xFFF) & ~0xFFF)
     unset = []
     for k in range(word("H", pe + 6)[0]):

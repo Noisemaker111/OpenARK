@@ -588,6 +588,19 @@ class Ark:
         self.top, n, self.registered = mark
         del self.objects[n:]
 
+    def between_questions(self, start, *also):
+        """A function that makes everything as it is now: what was made since `start` gets its values back, what is made
+        from here on is given up, and `also` are such functions for what is older. What ARK's code or a script changes
+        while it answers one question must not be there for the next."""
+        mark, again = self.mark(), self.keep(start)
+
+        def back():
+            for each in also:
+                each()
+            again()
+            self.release(mark)
+        return back
+
     def write(self, address, data):
         if HEAP <= address < HEAP + HEAP_SIZE or self.unset_from <= address < self.unset_to:
             self._keep(address, len(data))
