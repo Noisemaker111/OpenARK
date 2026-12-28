@@ -202,6 +202,34 @@ fn ArkServer.may_make_for(mut srv: ArkServer, ai: u64, at: InventoryRef, kind: u
     true
 }
 
+/// Whether survivor `ai` knows the engram of item `kind`. Some items nobody has to learn: element, its shards and dust, tributes.
+/// @derived ShooterGameServer.pdb AShooterPlayerState::HasEngram (0x00f09be0) bAlwaysLearnedEngram
+fn ArkServer.knows_engram(mut srv: ArkServer, ai: u64, kind: u16) -> bool needs { std.sys.Fs } {
+    if ai < srv.inventories.len() && srv.inventories[ai].has_engram(kind) { return true }
+    let c = srv.item_class(kind)
+    srv.class_book.classes[c].on("bAlwaysLearnedEngram")
+}
+
+/// Whether survivor `ai` has the level item `kind` asks for.
+/// @derived ShooterGameServer.pdb UPrimalItem::MeetBlueprintCraftingRequirements (0x007f8710) CraftingMinLevelRequirement
+fn ArkServer.old_enough_for(mut srv: ArkServer, ai: u64, kind: u16) -> bool needs { std.sys.Fs } {
+    let c = srv.item_class(kind)
+    let least = srv.class_book.classes[c].whole("CraftingMinLevelRequirement")
+    least <= 0i32 || ai < srv.gameplay.len() && srv.survivor_level(ai) >= least
+}
+
+/// Whether survivor `ai` may make item `kind` at a bench: old enough, and knowing its engram or the one it names instead.
+/// A found blueprint needs no engram.
+/// @derived ShooterGameServer.pdb UPrimalItem::MeetBlueprintCraftingRequirements (0x007f8710) bIsEngram, EngramRequirementItemClassOverride
+fn ArkServer.may_craft(mut srv: ArkServer, ai: u64, kind: u16, from_blueprint: bool) -> bool needs { std.sys.Fs } {
+    if !srv.old_enough_for(ai, kind) { return false }
+    if from_blueprint { return true }
+    let c = srv.item_class(kind)
+    let instead = srv.class_book.classes[c].text("EngramRequirementItemClassOverride")
+    let asked = if instead.is_empty() { kind } else { srv.load_item_class(class_name_of(package_of_class_path(instead))) }
+    asked != ITEM_NONE && srv.knows_engram(ai, asked)
+}
+
 /// Fills in what the class at `at` says of making things, before the first thing is made there.
 /// @derived ShooterGameServer.pdb UPrimalInventoryComponent::AddToCraftQueue (0x00779cc0)
 fn ArkServer.set_bench(mut srv: ArkServer, at: InventoryRef) needs { std.sys.Fs } {
