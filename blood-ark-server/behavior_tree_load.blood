@@ -89,6 +89,13 @@ priv fn Building.plain(mut b: Building, x: blood_ark_bpvm.PlacedExport) -> u64 {
     } else if x.class == "BTTask_Wait" {
         node.kind = .Wait
         node.value = bt_number(v, "WaitTime", 5.0f32)
+    } else if x.class == "BTService_UpdateAggro" || x.class == "BTService_FindTarget" {
+        node.kind = .Service
+        node.keys = bt_keys(v)
+        node.ticks = true
+        node.value = bt_number(v, "Interval", 0.5f32)
+        node.spread = bt_number(v, "RandomDeviation", 0.1f32)
+        node.dont_set = bt_yes(v, "bDontSet")
     } else if x.class == "BTDecorator_Blackboard" {
         node.kind = .Blackboard
         node.keys = bt_keys(v)
@@ -111,6 +118,7 @@ priv fn Building.plain(mut b: Building, x: blood_ark_bpvm.PlacedExport) -> u64 {
         node.kind = .Loop
         node.value = if bt_yes(v, "bInfiniteLoop") { 0.0f32 } else { bt_number(v, "NumLoops", 3.0f32) }
     } else if !bt_native_task(x.class) {
+        node.unsupported = true
         b.unrun.push(x.class.clone())
     }
     b.add(move node, x)
@@ -145,9 +153,6 @@ priv fn Building.take(mut b: Building, roots: ArkMapRoots, all: Vec<blood_ark_bp
     for k in 0..services.len() {
         let .Some(s) = bt_export(all, bt_object(services[k])) else { continue }
         let at_service = b.plain(all[s])
-        if !b.nodes[at_service].package.starts_with("/Game/") {
-            b.unrun.push(all[s].class.clone())
-        }
         b.nodes[at_service].kind = .Service
         b.nodes[here].services.push(at_service)
     }

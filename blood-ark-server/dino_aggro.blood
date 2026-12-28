@@ -61,18 +61,20 @@ pub struct AggroEntry {
     /// Actor row, `-1` for an empty slot.
     pub who: i32
     pub factor: f32
-    /// Seconds since the last time it was fed.
-    pub age: f32
+    /// World time of the last hit, or the end of forced aggro.
+    pub last_hit: f64
 }
 
 @derive(Copy, Eq, Show)
 pub struct AggroList {
+    pub now: f64 = 0.0
+    pub last_had_entries: f64 = -1000.0
     pub entries: [AggroEntry; 6]
 }
 
 /// @derived ShooterGameServer.pdb APrimalDinoAIController::AggroEntries
 pub fn AggroList.empty() -> AggroList {
-    let none = AggroEntry { who: -1i32, factor: 0.0f32, age: 0.0f32 }
+    let none = AggroEntry { who: -1i32, factor: 0.0f32, last_hit: 0.0 }
     AggroList { entries: [none, none, none, none, none, none] }
 }
 
@@ -174,44 +176,49 @@ fn AggroList.add_down_to(mut list: AggroList, who: i32, amount: f32, least: f32)
             let next: f32 = if amount <= 0.0f32 || held >= 0.0f32 {
                 if held + amount >= least { held + amount } else { least }
             } else { amount }
-            list.entries[k] = AggroEntry { who, factor: next, age: 0.0f32 }
+            list.entries[k] = AggroEntry { who, factor: next, last_hit: list.now }
             return
         }
         if list.entries[k].who < 0i32 && free == AGGRO_SLOTS { free = k }
         if list.entries[k].factor < list.entries[weakest].factor { weakest = k }
     }
     let slot = if free < AGGRO_SLOTS { free } else { weakest }
-    list.entries[slot] = AggroEntry { who, factor: amount, age: 0.0f32 }
+    list.entries[slot] = AggroEntry { who, factor: amount, last_hit: list.now }
 }
 
 /// The same for one it is made to go after: that is not forgotten before `secs` are over.
 /// @derived ShooterGameServer.pdb APrimalDinoCharacter::SetForcedAggro (0x005ed960) ForcedAggroTimeCounter
 fn AggroList.add_for(mut list: AggroList, who: i32, amount: f32, secs: f32) {
     list.add(who, amount)
-    for k in 0..AGGRO_SLOTS { if who >= 0i32 && list.entries[k].who == who { list.entries[k].age = -secs } }
+    for k in 0..AGGRO_SLOTS { if who >= 0i32 && list.entries[k].who == who { list.entries[k].last_hit = list.now + secs.to_f64() } }
 }
 
-/// After the grace period a factor drifts to zero at `speed` per second and is dropped there.
+/// @node BTService_UpdateAggro UBTService_UpdateAggro::TickNode APrimalDinoAIController::UpdateAggro
+/// One UpdateAggro service call. ARK applies a quarter of the configured speed, even if
+/// the service ran earlier or later. It removes an entry only when it crosses zero.
 /// @derived ShooterGameServer.pdb APrimalDinoAIController::UpdateAggro (0x005b37a0)
 @budget(max_heap_allocs: 0)
-pub fn AggroList.fade(mut list: AggroList, dt: f32, speed: f32, grace: f32) {
+pub fn AggroList.update(mut list: AggroList, now: f64, enabled: bool, speed: f32, grace: f32) {
+    list.now = now
+    if !enabled { return }
+    let kept = 0u64
     for k in 0..AGGRO_SLOTS {
         let e = list.entries[k]
         if e.who < 0i32 { continue }
-        let age = e.age + dt
-        let factor = e.factor
-        let gone = false
-        if age > grace {
-            if factor > 0.0f32 {
-                factor -= speed * dt
-                gone = factor < 0.0f32
+        if now - e.last_hit > grace.to_f64() {
+            if e.factor > 0.0f32 {
+                e.factor -= speed * 0.25f32
+                if e.factor < 0.0f32 { continue }
             } else {
-                factor += speed * dt
-                gone = factor > 0.0f32
+                e.factor += speed * 0.25f32
+                if e.factor > 0.0f32 { continue }
             }
         }
-        list.entries[k] = if gone { AggroEntry { who: -1i32, factor: 0.0f32, age: 0.0f32 } } else { AggroEntry { who: e.who, factor, age } }
+        list.entries[kept] = e
+        kept += 1u64
     }
+    for k in kept..AGGRO_SLOTS { list.entries[k] = AggroEntry { who: -1i32, factor: 0.0f32, last_hit: 0.0 } }
+    if kept != 0u64 { list.last_had_entries = now }
 }
 
 /// One cooked `FDinoAttackInfo` that does damage or runs an attack state of its own.

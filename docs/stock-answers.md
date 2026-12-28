@@ -29,9 +29,13 @@ Without a name it also writes these tables for other programs, next to `answers/
 
 Run `bash tools/stock-answers.sh replication` to check the server's replication layouts and sender. The full check runs this too. A value needs a writer on the server list and a matching update from a layout the server uses. A setting of the same name cannot prove it.
 
-The questioner walks every class named by a value on the server list. In the emulator it registers the class, runs its constructor, then runs `FRepLayout::InitFromObjectClass`, which calls the class default's `GetLifetimeReplicatedProps`. It asks `RebuildConditionalProperties` about all 16 combinations of owner, initial update, simulation and physics, with each parent active. `CompareProperties` selects changes and `SendProperties` writes the bits. The check sets and clears each number, flag or string and repeats both updates. The changed number is one and the string is the field's own name. It also sends the changes together in parent order. The questioner checks that the combined reply is exactly the individual updates with one shared header and terminator.
+The questioner walks every class named by a value on the server list. In the emulator it registers the class, runs its constructor, then runs `FRepLayout::InitFromObjectClass`, which calls the class default's `GetLifetimeReplicatedProps`. It asks `RebuildConditionalProperties` about all 16 combinations of owner, initial update, simulation and physics, with each parent active. `CompareProperties` selects changes and `SendProperties` writes the bits. The check sets and clears each supported property and repeats both updates. The changed number is one. Strings and names use the property name. Vectors and rotations use distinct coordinates. Each connection starts from the same memory because ARK can round a rotation in place while sending it.
 
-The Blood comparison uses the server's own `RepLayout.send_properties`. It checks every bit, including the handle, and expects no update on a repeat or for a recipient ARK skipped. It checks the order of fields that matched individually in a combined update. An unsupported layout earns no result. This covers native class defaults with active properties. Blueprint overrides, inactive parents, resends after packet loss, object references, names, structs and dynamic arrays remain open. The writer check measures replication of a supplied change. The gameplay that produces it needs its own questions.
+For object, weak object and class references the questioner follows the reflected property class or metaclass. Actors are constructed on the offline level. Other object properties point at their native class defaults. The questioner runs the server's network ID assignment and checks that looking up the reference returns the same ID. The number after `#` in the type column is this input to the Blood sender. Both sides use a recipient that knows the object already. This checks the reference bits and clearing a reference, leaving first-time export and resolution of unknown IDs open.
+
+The questioner also sends the changes together in parent order. The questioner checks that the combined reply is exactly the individual updates with one shared header and terminator.
+
+The Blood comparison uses the server's own `RepLayout.send_properties`. It checks every bit, including the handle, and expects no update on a repeat or for a recipient ARK skipped. It checks the order of fields that matched individually in a combined update. An unsupported layout earns no result. This covers native class defaults with active properties. Blueprint overrides, inactive parents, resends after packet loss, other structs and dynamic arrays remain open. The writer check measures replication of a supplied change. The gameplay that produces it needs its own questions.
 
 To regenerate the replies with the private server image and symbols, run this at the repository root with the [native questions](#native-tree-calls) virtual environment. Compare the output before replacing the checked-in sheet. No game files belong in git.
 
@@ -39,6 +43,12 @@ To regenerate the replies with the private server image and symbols, run this at
 /var/tmp/stock-answers/venv/bin/python stock-answers/replicated_values.py > /var/tmp/replicated.tsv
 cmp /var/tmp/replicated.tsv stock-answers/replicated.tsv
 ```
+
+## Tick inputs
+
+The offline level constructs both the timer manager and the world's latent action manager before a tick. A fresh manager can be described as empty only while every byte matches the constructor result. A tick that adds actions still needs their contents. Weak object lookups must use the emulator's registered chunk and an intact object and serial number for a known object.
+
+A tilde in a nested call can mean the caller supplied no such register argument. In a straight line from the caller's entry to its first direct call, the questioner checks the caller's signature and all writes to the integer and vector argument registers. Both scratch runs must still agree on the inputs, effects and execution path.
 
 ## Server network calls and timed updates
 
@@ -142,6 +152,9 @@ is asked over dry ground only, and whether a buff keeps its wearer down (`HasBuf
 A creature whose own script says what it is worth (`bUseBPGetTargetingDesirability`) still differs:
 the server does not run that script.
 
+What a dead creature is harvested as and how much of it there is (`APrimalCharacter::Die`, family `remains`) is asked of every
+one at several sizes, ages and healths; how it falls and what it drops are not told there.
+
 Where parts stand (`USceneComponent::UpdateComponentToWorldWithParent`, family `parts`) is asked for every part that the files of
 every actor class of the list say something of: the actor is put somewhere and turned every way, and each part hangs on what C++
 or its Blueprint hangs it on. `Cooked.parts` is the one reader of a class's parts, and on our side `ClassParts`; ask what else a
@@ -190,6 +203,11 @@ component's own scripts are answered as leaving things as they are, and what a c
 What a tree, rock or bush holds at its size, how long it stays away once emptied and how tired it gets, and when it comes back
 (family `nodes`) is asked of three functions of the same class. What is near is told by the question, so how ARK finds
 players and structures is not covered; the server's multipliers for respawn and distance stay 1.
+
+What a tame takes from the body of what it killed is asked twice: whether it reaches the body and the kind of blow allows it
+(family `left_with_body`, part of `APrimalCharacter::PlayDying`, every kind of damage), and which stacks it takes until it carries half
+of what it can (family `collected`, every creature). On our server a killer's size is its capsule's, not its full bounds. What is worn
+stays in the body. Not asked: the note a survivor carries, which ARK hands over whatever it weighs.
 
 ## To close a function
 

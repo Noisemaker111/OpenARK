@@ -14,17 +14,86 @@ pub fn FSavedMove_Character.get_compressed_flags(this: FSavedMove_Character) -> 
 
 /// @derived ShooterGame.exe UCharacterMovementComponent::AdjustUpperHemisphereImpact
 pub fn UCharacterMovementComponent.adjust_upper_hemisphere_impact(this: UCharacterMovementComponent, arg0: FVector, arg1: FHitResult) -> FVector {
-    let v1 = (1.0f32 - (std.f32.from_bits(std.f32.to_bits(arg1.normal_z) & 0x7fffffffu32) * this.upper_impact_normal_scale))
-    FVector { x: arg0.x, y: arg0.y, z: (if (0.0f32 <= v1) { (if (1.0f32 <= v1) { (1.0f32 * arg0.z) } else { (v1 * arg0.z) }) } else { (0.0f32 * arg0.z) }) }
+    let v1 = 1.0f32 - (std.f32.from_bits(std.f32.to_bits(arg1.normal_z) & 0x7fffffffu32) * this.upper_impact_normal_scale)
+    FVector { x: arg0.x, y: arg0.y, z: ((if (0.0f32 <= v1) { (if (1.0f32 <= v1) { 1.0f32 } else { v1 }) } else { 0.0f32 }) * arg0.z) }
 }
 
 /// @derived ShooterGame.exe UCharacterMovementComponent::BoostAirControl
 pub fn UCharacterMovementComponent.boost_air_control(this: UCharacterMovementComponent, arg0: f32, arg1: f32, arg2: FVector) -> f32 {
-    let v1 = (0.0f32 < this.air_control_boost_multiplier)
-    let v2 = ((this.air_control_boost_velocity_threshold * this.air_control_boost_velocity_threshold) <= ((this.velocity_x * this.velocity_x) + (this.velocity_y * this.velocity_y)))
-    let v3 = (this.air_control_boost_multiplier * arg1)
-    let v4 = (1.0f32 <= v3)
-    std.f32.from_bits(((if v1 { (if v2 { (std.f32.to_bits(arg1) & 0x7fffffu32) } else { (if v4 { 0u32 } else { (std.f32.to_bits(v3) & 0x7fffffu32) }) }) } else { (std.f32.to_bits(arg1) & 0x7fffffu32) }) | ((if v1 { (if v2 { ((std.f32.to_bits(arg1) >> 23u32).to_u8() & 0x7fu8) } else { (if v4 { 127u8 } else { ((std.f32.to_bits(v3) >> 23u32).to_u8() & 0x7fu8) }) }) } else { ((std.f32.to_bits(arg1) >> 23u32).to_u8() & 0x7fu8) }).to_u32() << 23u32) | ((if v1 { (if v2 { (std.f32.to_bits(arg1) >> 30u32).to_u8() } else { (if v4 { 0u8 } else { (std.f32.to_bits(v3) >> 30u32).to_u8() }) }) } else { (std.f32.to_bits(arg1) >> 30u32).to_u8() }).to_u32() << 30u32)))
+    let v1 = this.air_control_boost_multiplier * arg1
+    (if (0.0f32 < this.air_control_boost_multiplier) { (if ((this.air_control_boost_velocity_threshold * this.air_control_boost_velocity_threshold) <= ((this.velocity_x * this.velocity_x) + (this.velocity_y * this.velocity_y))) { arg1 } else { (if (1.0f32 <= v1) { 1.0f32 } else { v1 }) }) } else { arg1 })
+}
+
+/// @derived ShooterGame.exe UCharacterMovementComponent::CanCrouchInCurrentState
+/// Holds where a `UCharacterMovementComponent` is taken to be of that class itself: one of a class made from it may do something else.
+pub fn UCharacterMovementComponent.can_crouch_in_current_state(this: UCharacterMovementComponent, mut heard: Heard) -> bool {
+    let v1 = this.character_owner == 0u64
+    let v2 = this.updated_component == 0u64
+    let v3 = v1 || (v2 || (this.movement_mode != 2u8))
+    if this.nav_agent_props_b_can_crouch {
+        heard.call(">UCharacterMovementComponent::IsFalling(${heard.thing(ark_place(1, 0))})")
+        if this.character_owner != 0u64 {
+            if this.updated_component != 0u64 {
+                heard.call(">TEnumAsByte<enum EMovementMode%3e::operator%3d%3d(${heard.thing(ark_place(1, 384))},${"${2u32}"})")
+            }
+        }
+        if v3 {
+            heard.call(">UCharacterMovementComponent::IsMovingOnGround(${heard.thing(ark_place(1, 0))})")
+            if this.character_owner != 0u64 {
+                if this.updated_component != 0u64 {
+                    heard.call(">TEnumAsByte<enum EMovementMode%3e::operator%3d%3d(${heard.thing(ark_place(1, 384))},${"${1u32}"})")
+                }
+            }
+        }
+    }
+    (this.nav_agent_props_b_can_crouch && !(v3 && (v1 || (v2 || (this.movement_mode != 1u8)))))
+}
+
+/// @derived ShooterGame.exe UCharacterMovementComponent::CanProneInCurrentState
+/// Holds where a `UCharacterMovementComponent` is taken to be of that class itself: one of a class made from it may do something else.
+pub fn UCharacterMovementComponent.can_prone_in_current_state(this: UCharacterMovementComponent, mut heard: Heard) -> bool {
+    let v1 = this.character_owner == 0u64
+    let v2 = this.updated_component == 0u64
+    heard.call(">UCharacterMovementComponent::IsMovingOnGround(${heard.thing(ark_place(1, 0))})")
+    if this.character_owner != 0u64 {
+        if this.updated_component != 0u64 {
+            heard.call(">TEnumAsByte<enum EMovementMode%3e::operator%3d%3d(${heard.thing(ark_place(1, 384))},${"${1u32}"})")
+        }
+    }
+    !(v1 || (v2 || (this.movement_mode != 1u8)))
+}
+
+/// @derived ShooterGame.exe UCharacterMovementComponent::CanStopPathFollowing
+/// Holds where a `UCharacterMovementComponent` is taken to be of that class itself: one of a class made from it may do something else.
+pub fn UCharacterMovementComponent.can_stop_path_following(this: UCharacterMovementComponent, mut heard: Heard) -> bool {
+    let v1 = this.character_owner == 0u64
+    let v2 = this.updated_component == 0u64
+    heard.call(">UCharacterMovementComponent::IsFalling(${heard.thing(ark_place(1, 0))})")
+    if this.character_owner != 0u64 {
+        if this.updated_component != 0u64 {
+            heard.call(">TEnumAsByte<enum EMovementMode%3e::operator%3d%3d(${heard.thing(ark_place(1, 384))},${"${2u32}"})")
+        }
+    }
+    (v1 || (v2 || (this.movement_mode != 2u8)))
+}
+
+/// @derived ShooterGame.exe UCharacterMovementComponent::CanWalkOffLedges
+/// Holds where a `UCharacterMovementComponent` is taken to be of that class itself: one of a class made from it may do something else.
+pub fn UCharacterMovementComponent.can_walk_off_ledges(this: UCharacterMovementComponent, this_character_owner: ACharacter, mut heard: Heard) -> bool {
+    if !this.b_can_walk_off_ledges_when_crouching {
+        heard.call(">UCharacterMovementComponent::IsCrouching(${heard.thing(ark_place(1, 0))})")
+    }
+    (if this.b_can_walk_off_ledges_when_crouching { this.b_can_walk_off_ledges } else { (((this.character_owner == 0u64) || !this_character_owner.b_is_crouched) && this.b_can_walk_off_ledges) })
+}
+
+/// @derived ShooterGame.exe UCharacterMovementComponent::ComputeAnalogInputModifier
+/// Holds where a `UCharacterMovementComponent` is taken to be of that class itself: one of a class made from it may do something else.
+pub fn UCharacterMovementComponent.compute_analog_input_modifier(this: UCharacterMovementComponent, this_character_owner: ACharacter, mut heard: Heard) -> f32 {
+    let v1 = ((this.acceleration_x * this.acceleration_x) + (this.acceleration_y * this.acceleration_y)) + (this.acceleration_z * this.acceleration_z)
+    let v2 = if (this.character_owner == 0u64) { (1.0f32 * this.max_acceleration) } else { (this_character_owner.extra_max_acceleration_modifier * this.max_acceleration) }
+    let v3 = std.f32.sqrt(v1) / v2
+    heard.call(">UCharacterMovementComponent::GetMaxAcceleration(${heard.thing(ark_place(1, 0))})")
+    (if (0.0f32 < v1) { (if (0.00000001f32 < v2) { (if (0.0f32 <= v3) { (if (1.0f32 <= v3) { 1.0f32 } else { v3 }) } else { 0.0f32 }) } else { 0.0f32 }) } else { 0.0f32 })
 }
 
 /// @derived ShooterGame.exe UCharacterMovementComponent::ContextMoveReset
@@ -43,6 +112,17 @@ pub fn UCharacterMovementComponent.get_max_acceleration(this: UCharacterMovement
     (if (this.character_owner == 0u64) { (1.0f32 * this.max_acceleration) } else { (this_character_owner.extra_max_acceleration_modifier * this.max_acceleration) })
 }
 
+/// @derived ShooterGame.exe UCharacterMovementComponent::GetModifiedMaxAcceleration
+/// Holds where a `UCharacterMovementComponent` is taken to be of that class itself: one of a class made from it may do something else.
+pub fn UCharacterMovementComponent.get_modified_max_acceleration(this: UCharacterMovementComponent, this_character_owner: ACharacter, mut heard: Heard) -> f32 {
+    let v1 = this.character_owner == 0u64
+    if this.character_owner != 0u64 {
+        heard.call(">UCharacterMovementComponent::GetMaxAcceleration(${heard.thing(ark_place(1, 0))})")
+        heard.call(">UMovementComponent::GetMaxSpeedModifier(${heard.thing(ark_place(1, 0))})")
+    }
+    (if v1 { 0.0f32 } else { ((if v1 { (1.0f32 * this.max_acceleration) } else { (this_character_owner.extra_max_acceleration_modifier * this.max_acceleration) }) * 1.0f32) })
+}
+
 /// @derived ShooterGame.exe UCharacterMovementComponent::GetMovementBase
 pub fn UCharacterMovementComponent.get_movement_base(this: UCharacterMovementComponent, this_character_owner: ACharacter) -> u64 {
     (if (this.character_owner == 0u64) { this.character_owner } else { this_character_owner.based_movement_movement_base })
@@ -51,6 +131,37 @@ pub fn UCharacterMovementComponent.get_movement_base(this: UCharacterMovementCom
 /// @derived ShooterGame.exe UCharacterMovementComponent::GetPerchRadiusThreshold
 pub fn UCharacterMovementComponent.get_perch_radius_threshold(this: UCharacterMovementComponent) -> f32 {
     (if (0.0f32 < this.perch_radius_threshold) { this.perch_radius_threshold } else { 0.0f32 })
+}
+
+/// @derived ShooterGame.exe UCharacterMovementComponent::HandleSlopeBoosting
+/// Holds where its statics are taken as set up, as they are from the second call on.
+pub fn UCharacterMovementComponent.handle_slope_boosting(this: UCharacterMovementComponent, arg0: FVector, arg1: FVector, arg2: f32, arg3: FVector, arg4: FHitResult) -> FVector {
+    let v1 = 0.0f32 < arg0.z
+    let v2 = 0.0f32 <= arg1.z
+    let v3 = arg1.z * arg2
+    let v4 = 0.0001f32 < (arg0.z - v3)
+    let v5 = 0.0001f32 < v3
+    let v6 = v3 / arg0.z
+    let v7 = v6 * arg0.x
+    let v8 = arg0.x - v7
+    let v9 = (arg3.x * arg3.x) + (arg3.y * arg3.y)
+    let v10 = (v9 == 1.0f32) || std.f32.is_nan(v9)
+    let v11 = 0.00000001f32 <= v9
+    let v12 = 1.0f32 / std.f32.sqrt(v9)
+    let v13 = 0.5f32 * (v12 * (3.0f32 - ((v9 * v12) * v12)))
+    let v14 = if v10 { arg3.x } else { (if v11 { (arg3.x * v13) } else { 0.0f32 }) }
+    let v15 = if v10 { arg3.y } else { (if v11 { (arg3.y * v13) } else { 0.0f32 }) }
+    let v16 = v6 * arg0.y
+    let v17 = arg0.y - v16
+    let v18 = if v10 { (if ((0.0f32 == arg3.z) || std.f32.is_nan(arg3.z)) { arg3.z } else { 0.0f32 }) } else { 0.0f32 }
+    let v19 = v6 * arg0.z
+    let v20 = (arg0.z - v19) * 0.0f32
+    let v21 = ((v15 * v17) + (v14 * v8)) + (v18 * v20)
+    let v22 = if v4 { (if v5 { (v7 + (v8 - (v14 * v21))) } else { arg0.x }) } else { arg0.x }
+    let v23 = arg4.impact_normal_z < 0.08f32
+    let v24 = if v4 { (if v5 { (v16 + (v17 - (v15 * v21))) } else { arg0.y }) } else { arg0.y }
+    let v25 = if v4 { (if v5 { (v19 + (v20 - (v18 * v21))) } else { arg0.z }) } else { arg0.z }
+    FVector { x: (if v1 { (if v2 { v22 } else { (if v23 { 0.0f32 } else { v22 }) }) } else { arg0.x }), y: (if v1 { (if v2 { v24 } else { (if v23 { 0.0f32 } else { v24 }) }) } else { arg0.y }), z: (if v1 { (if v2 { v25 } else { (if v23 { arg1.z } else { v25 }) }) } else { arg0.z }) }
 }
 
 /// @derived ShooterGame.exe UCharacterMovementComponent::HasPredictionData_Client
@@ -73,6 +184,57 @@ pub fn UCharacterMovementComponent.is_crouching(this: UCharacterMovementComponen
     ((this.character_owner != 0u64) && this_character_owner.b_is_crouched)
 }
 
+/// @derived ShooterGame.exe UCharacterMovementComponent::IsFalling
+pub fn UCharacterMovementComponent.is_falling(this: UCharacterMovementComponent, mut heard: Heard) -> bool {
+    let v1 = this.character_owner == 0u64
+    let v2 = this.updated_component == 0u64
+    if this.character_owner != 0u64 {
+        if this.updated_component != 0u64 {
+            heard.call(">TEnumAsByte<enum EMovementMode%3e::operator%3d%3d(${heard.thing(ark_place(1, 384))},${"${2u32}"})")
+        }
+    }
+    !(v1 || (v2 || (this.movement_mode != 2u8)))
+}
+
+/// @derived ShooterGame.exe UCharacterMovementComponent::IsFlying
+pub fn UCharacterMovementComponent.is_flying(this: UCharacterMovementComponent, mut heard: Heard) -> bool {
+    let v1 = this.character_owner == 0u64
+    let v2 = this.updated_component == 0u64
+    if this.character_owner != 0u64 {
+        if this.updated_component != 0u64 {
+            heard.call(">TEnumAsByte<enum EMovementMode%3e::operator%3d%3d(${heard.thing(ark_place(1, 384))},${"${4u32}"})")
+        }
+    }
+    !(v1 || (v2 || (this.movement_mode != 4u8)))
+}
+
+/// @derived ShooterGame.exe UCharacterMovementComponent::IsFlyingOrControlledFalling
+pub fn UCharacterMovementComponent.is_flying_or_controlled_falling(this: UCharacterMovementComponent, this_character_owner: ACharacter, mut heard: Heard) -> bool {
+    let v1 = this.character_owner == 0u64
+    let v2 = this.movement_mode == 4u8
+    if v1 {
+        heard.call(">TEnumAsByte<enum EMovementMode%3e::operator%3d%3d(${heard.thing(ark_place(1, 384))},${"${4u32}"})")
+    } else {
+        heard.call(">TEnumAsByte<enum EMovementMode%3e::operator%3d%3d(${heard.thing(ark_place(1, 384))},${"${4u32}"})")
+        if this.movement_mode != 4u8 {
+            heard.call(">TEnumAsByte<enum EMovementMode%3e::operator%3d%3d(${heard.thing(ark_place(1, 384))},${"${2u32}"})")
+        }
+    }
+    ((if v1 { (if v2 { 1u8 } else { 0u8 }) } else { (if v2 { 1u8 } else { (if (this.movement_mode == 2u8) { (if this_character_owner.b_override_new_fall_velocity { 1u8 } else { 0u8 }) } else { 0u8 }) }) }) != 0u8)
+}
+
+/// @derived ShooterGame.exe UCharacterMovementComponent::IsMovingOnGround
+pub fn UCharacterMovementComponent.is_moving_on_ground(this: UCharacterMovementComponent, mut heard: Heard) -> bool {
+    let v1 = this.character_owner == 0u64
+    let v2 = this.updated_component == 0u64
+    if this.character_owner != 0u64 {
+        if this.updated_component != 0u64 {
+            heard.call(">TEnumAsByte<enum EMovementMode%3e::operator%3d%3d(${heard.thing(ark_place(1, 384))},${"${1u32}"})")
+        }
+    }
+    !(v1 || (v2 || (this.movement_mode != 1u8)))
+}
+
 /// @derived ShooterGame.exe UCharacterMovementComponent::IsOnWalkableFloor
 pub fn UCharacterMovementComponent.is_on_walkable_floor(this: UCharacterMovementComponent) -> bool {
     (this.current_floor_b_blocking_hit && this.current_floor_b_walkable_floor)
@@ -83,13 +245,37 @@ pub fn UCharacterMovementComponent.is_prone(this: UCharacterMovementComponent, t
     ((this.character_owner != 0u64) && this_character_owner.b_is_prone)
 }
 
+/// @derived ShooterGame.exe UCharacterMovementComponent::IsSwimming
+pub fn UCharacterMovementComponent.is_swimming(this: UCharacterMovementComponent, mut heard: Heard) -> bool {
+    let v1 = this.character_owner == 0u64
+    let v2 = this.updated_component == 0u64
+    if this.character_owner != 0u64 {
+        if this.updated_component != 0u64 {
+            heard.call(">TEnumAsByte<enum EMovementMode%3e::operator%3d%3d(${heard.thing(ark_place(1, 384))},${"${3u32}"})")
+        }
+    }
+    !(v1 || (v2 || (this.movement_mode != 3u8)))
+}
+
 /// @derived ShooterGame.exe UCharacterMovementComponent::IsWithinEdgeTolerance
 pub fn UCharacterMovementComponent.is_within_edge_tolerance(this: UCharacterMovementComponent, arg0: FVector, arg1: FVector, arg2: f32) -> bool {
-    let v1 = (arg2 - 0.15f32)
-    let v2 = (arg1.x - arg0.x)
-    let v3 = (arg1.y - arg0.y)
-    let v4 = ((v2 * v2) + (v3 * v3))
-    (if (0.0001f32 < v1) { (v4 < (v1 * v1)) } else { (v4 < (0.0001f32 * 0.0001f32)) })
+    let v1 = arg1.x - arg0.x
+    let v2 = arg1.y - arg0.y
+    let v3 = arg2 - 0.15f32
+    let v4 = 0.0001f32 < v3
+    (((v1 * v1) + (v2 * v2)) < (std.f32.from_bits(((if v4 { (std.f32.to_bits(v3).to_u8() & 0x7u8) } else { 7u8 }).to_u32() | ((if (v4 && ((std.f32.to_bits(v3) & 0x8u32) != 0u32)) { 1u8 } else { 0u8 }).to_u32() << 3u32) | ((if (!v4 || ((std.f32.to_bits(v3) & 0x10u32) != 0u32)) { 1u8 } else { 0u8 }).to_u32() << 4u32) | ((if v4 { ((std.f32.to_bits(v3) >> 5u32).to_u8() & 0x3fu8) } else { 56u8 }).to_u32() << 5u32) | ((if (v4 && ((std.f32.to_bits(v3) & 0x800u32) != 0u32)) { 1u8 } else { 0u8 }).to_u32() << 11u32) | ((if v4 { ((std.f32.to_bits(v3) >> 12u32).to_u8() & 0x3u8) } else { 3u8 }).to_u32() << 12u32) | ((if (v4 && ((std.f32.to_bits(v3) & 0x4000u32) != 0u32)) { 1u8 } else { 0u8 }).to_u32() << 14u32) | ((if v4 { ((std.f32.to_bits(v3) >> 15u32).to_u8() & 0x1fu8) } else { 3u8 }).to_u32() << 15u32) | ((if (!v4 || ((std.f32.to_bits(v3) & 0x100000u32) != 0u32)) { 1u8 } else { 0u8 }).to_u32() << 20u32) | ((if (v4 && ((std.f32.to_bits(v3) & 0x200000u32) != 0u32)) { 1u8 } else { 0u8 }).to_u32() << 21u32) | ((if v4 { (std.f32.to_bits(v3) >> 22u32).to_u16() } else { 227u16 }).to_u32() << 22u32))) * std.f32.from_bits(((if v4 { (std.f32.to_bits(v3).to_u8() & 0x7u8) } else { 7u8 }).to_u32() | ((if (v4 && ((std.f32.to_bits(v3) & 0x8u32) != 0u32)) { 1u8 } else { 0u8 }).to_u32() << 3u32) | ((if (!v4 || ((std.f32.to_bits(v3) & 0x10u32) != 0u32)) { 1u8 } else { 0u8 }).to_u32() << 4u32) | ((if v4 { ((std.f32.to_bits(v3) >> 5u32).to_u8() & 0x3fu8) } else { 56u8 }).to_u32() << 5u32) | ((if (v4 && ((std.f32.to_bits(v3) & 0x800u32) != 0u32)) { 1u8 } else { 0u8 }).to_u32() << 11u32) | ((if v4 { ((std.f32.to_bits(v3) >> 12u32).to_u8() & 0x3u8) } else { 3u8 }).to_u32() << 12u32) | ((if (v4 && ((std.f32.to_bits(v3) & 0x4000u32) != 0u32)) { 1u8 } else { 0u8 }).to_u32() << 14u32) | ((if v4 { ((std.f32.to_bits(v3) >> 15u32).to_u8() & 0x1fu8) } else { 3u8 }).to_u32() << 15u32) | ((if (!v4 || ((std.f32.to_bits(v3) & 0x100000u32) != 0u32)) { 1u8 } else { 0u8 }).to_u32() << 20u32) | ((if (v4 && ((std.f32.to_bits(v3) & 0x200000u32) != 0u32)) { 1u8 } else { 0u8 }).to_u32() << 21u32) | ((if v4 { (std.f32.to_bits(v3) >> 22u32).to_u16() } else { 227u16 }).to_u32() << 22u32)))))
+}
+
+/// @derived ShooterGame.exe UCharacterMovementComponent::K2_GetModifiedMaxAcceleration
+/// Holds where a `UCharacterMovementComponent` is taken to be of that class itself: one of a class made from it may do something else.
+pub fn UCharacterMovementComponent.k2_get_modified_max_acceleration(this: UCharacterMovementComponent, this_character_owner: ACharacter, mut heard: Heard) -> f32 {
+    let v1 = this.character_owner == 0u64
+    heard.call(">UCharacterMovementComponent::GetModifiedMaxAcceleration(${heard.thing(ark_place(1, 0))})")
+    if this.character_owner != 0u64 {
+        heard.call(">UCharacterMovementComponent::GetMaxAcceleration(${heard.thing(ark_place(1, 0))})")
+        heard.call(">UMovementComponent::GetMaxSpeedModifier(${heard.thing(ark_place(1, 0))})")
+    }
+    (if v1 { 0.0f32 } else { ((if v1 { (1.0f32 * this.max_acceleration) } else { (this_character_owner.extra_max_acceleration_modifier * this.max_acceleration) }) * 1.0f32) })
 }
 
 /// @derived ShooterGame.exe UCharacterMovementComponent::Launch
@@ -100,12 +286,108 @@ pub fn UCharacterMovementComponent.launch(mut this: UCharacterMovementComponent,
     this.pending_launch_velocity_z = arg0.z
 }
 
+/// @derived ShooterGame.exe UCharacterMovementComponent::MaintainHorizontalGroundVelocity
+/// Holds where its statics are taken as set up, as they are from the second call on.
+pub fn UCharacterMovementComponent.maintain_horizontal_ground_velocity(mut this: UCharacterMovementComponent) {
+    let was_velocity_x = this.velocity_x
+    let was_velocity_y = this.velocity_y
+    let was_velocity_z = this.velocity_z
+    let v1 = (0.0f32 == was_velocity_z) || std.f32.is_nan(was_velocity_z)
+    let v2 = (was_velocity_x * was_velocity_x) + (was_velocity_y * was_velocity_y)
+    let v3 = (v2 == 1.0f32) || std.f32.is_nan(v2)
+    let v4 = 0.00000001f32 <= v2
+    let v5 = 1.0f32 / std.f32.sqrt(v2)
+    let v6 = 0.5f32 * (v5 * (3.0f32 - ((v2 * v5) * v5)))
+    let v7 = std.f32.sqrt((v2 + (was_velocity_z * was_velocity_z)))
+    if !v1 {
+        if this.b_maintain_horizontal_ground_velocity {
+            this.velocity_z = 0.0f32
+        } else {
+            this.velocity_x = ((if v3 { was_velocity_x } else { (if v4 { (was_velocity_x * v6) } else { 0.0f32 }) }) * v7)
+            this.velocity_y = ((if v3 { was_velocity_y } else { (if v4 { (was_velocity_y * v6) } else { 0.0f32 }) }) * v7)
+            this.velocity_z = ((if v3 { (if v1 { was_velocity_z } else { 0.0f32 }) } else { 0.0f32 }) * v7)
+        }
+    }
+}
+
+/// @derived ShooterGame.exe UCharacterMovementComponent::ModifySavedMoveAcceleration_PostRep
+/// Holds where a `ACharacter` is taken to be of that class itself: one of a class made from it may do something else.
+pub fn UCharacterMovementComponent.modify_saved_move_acceleration_post_rep(this: UCharacterMovementComponent, arg0: FVector, this_character_owner: ACharacter, mut heard: Heard) -> bool {
+    if this.character_owner != 0u64 {
+        if this_character_owner.b_use_modify_saved_move_acceleration_pre_rep {
+            heard.call(">ACharacter::ModifySavedMoveAcceleration_PostRep(${heard.thing(this.character_owner)},${heard.thing(ark_place(16, 0))})")
+        }
+    }
+    false
+}
+
+/// @derived ShooterGame.exe UCharacterMovementComponent::ModifySavedMoveAcceleration_PreRep
+/// Holds where a `ACharacter` is taken to be of that class itself: one of a class made from it may do something else.
+pub fn UCharacterMovementComponent.modify_saved_move_acceleration_pre_rep(this: UCharacterMovementComponent, arg0: FVector, this_character_owner: ACharacter, mut heard: Heard) -> bool {
+    if this.character_owner != 0u64 {
+        if this_character_owner.b_use_modify_saved_move_acceleration_pre_rep {
+            heard.call(">ACharacter::ModifySavedMoveAcceleration_PreRep(${heard.thing(this.character_owner)},${heard.thing(ark_place(16, 0))})")
+        }
+    }
+    false
+}
+
+/// @derived ShooterGame.exe UCharacterMovementComponent::NotifyBumpedPawn
+/// Holds where a `ACharacter` is taken to be of that class itself: one of a class made from it may do something else.
+pub fn UCharacterMovementComponent.notify_bumped_pawn(mut this: UCharacterMovementComponent, arg0: u64, mut heard: Heard) {
+    if this.character_owner != 0u64 {
+        heard.call(">ACharacter::NotifyBumpedPawn(${heard.thing(this.character_owner)},${heard.thing(arg0)})")
+    }
+    this.avoidance_lock_timer = 0.0f32
+}
+
+/// @derived ShooterGame.exe UCharacterMovementComponent::NotifyJumpApex
+/// Holds where a `ACharacter` is taken to be of that class itself: one of a class made from it may do something else.
+pub fn UCharacterMovementComponent.notify_jump_apex(this: UCharacterMovementComponent, mut heard: Heard) {
+    if this.character_owner != 0u64 {
+        heard.call(">ACharacter::NotifyJumpApex(${heard.thing(this.character_owner)})")
+    }
+}
+
+/// @derived ShooterGame.exe UCharacterMovementComponent::ScaleInputAcceleration
+/// Holds where a `UCharacterMovementComponent` is taken to be of that class itself: one of a class made from it may do something else.
+pub fn UCharacterMovementComponent.scale_input_acceleration(this: UCharacterMovementComponent, arg0: FVector, this_character_owner: ACharacter, mut heard: Heard) -> FVector {
+    let v1 = ((arg0.x * arg0.x) + (arg0.y * arg0.y)) + (arg0.z * arg0.z)
+    let v2 = 1.0f32 < v1
+    let v3 = 1.0f32 / std.f32.sqrt(v1)
+    let v4 = if (this.character_owner == 0u64) { (1.0f32 * this.max_acceleration) } else { (this_character_owner.extra_max_acceleration_modifier * this.max_acceleration) }
+    heard.call(">UCharacterMovementComponent::GetMaxAcceleration(${heard.thing(ark_place(1, 0))})")
+    FVector { x: (v4 * (if v2 { (arg0.x * v3) } else { arg0.x })), y: ((if v2 { (arg0.y * v3) } else { arg0.y }) * v4), z: ((if v2 { (arg0.z * v3) } else { arg0.z }) * v4) }
+}
+
+/// @derived ShooterGame.exe UCharacterMovementComponent::ShouldForceDedicatedTickEveryFrame
+/// Holds where a `ACharacter` is taken to be of that class itself: one of a class made from it may do something else.
+pub fn UCharacterMovementComponent.should_force_dedicated_tick_every_frame(this: UCharacterMovementComponent, mut heard: Heard) -> bool {
+    if !this.b_dedicated_force_ticking_every_frame {
+        if this.character_owner != 0u64 {
+            heard.call(">ACharacter::ShouldForceDedicatedMovementTickEveryFrame(${heard.thing(this.character_owner)})")
+        }
+    }
+    this.b_dedicated_force_ticking_every_frame
+}
+
+/// @derived ShooterGame.exe UCharacterMovementComponent::StopActiveMovement
+pub fn UCharacterMovementComponent.stop_active_movement(mut this: UCharacterMovementComponent) {
+    this.acceleration_x = 0.0f32
+    this.acceleration_y = 0.0f32
+    this.acceleration_z = 0.0f32
+    this.b_has_requested_velocity = false
+    this.requested_velocity_x = 0.0f32
+    this.requested_velocity_y = 0.0f32
+    this.requested_velocity_z = 0.0f32
+}
+
 /// @derived ShooterGame.exe UCharacterMovementComponent::VerifyClientTimeStamp
 pub fn UCharacterMovementComponent.verify_client_time_stamp(this: UCharacterMovementComponent, arg0: f32, mut arg1: FNetworkPredictionData_Server_Character) -> bool {
     let was_current_client_time_stamp = arg1.current_client_time_stamp
-    let v1 = (arg0 - was_current_client_time_stamp)
-    let v2 = ((this.min_time_between_time_stamp_resets * 0.5f32) < std.f32.from_bits(std.f32.to_bits(v1) & 0x7fffffffu32))
-    let v3 = (0.0f32 <= v1)
+    let v1 = arg0 - was_current_client_time_stamp
+    let v2 = (this.min_time_between_time_stamp_resets * 0.5f32) < std.f32.from_bits(std.f32.to_bits(v1) & 0x7fffffffu32)
+    let v3 = 0.0f32 <= v1
     if v2 {
         if !v3 {
             arg1.current_client_time_stamp = 0.0f32

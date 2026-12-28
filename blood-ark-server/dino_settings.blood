@@ -371,7 +371,8 @@ pub fn save_tame_settings(mut save: ArkSave, mut idx: SavePatchIndex, obj_idx: u
 pub fn load_tame_settings(save: ArkSave, obj: SaveObject, mut row: ActorGameplay) {
     let bit = TAME_WANDERING
     for _ in 0..6u8 {
-        if (ws_read_bool(save, obj, tame_flag_property(bit), 0i32) ?? false) { row.tame_flags = row.tame_flags | bit }
+        // A save leaves out what the class starts with.
+        if ws_read_bool(save, obj, tame_flag_property(bit), 0i32) is .Some(on) { row.tame_flags = if on { row.tame_flags | bit } else { row.tame_flags & (255u8 ^ bit) } }
         bit = bit * 2u8
     }
     row.passive_flee = if (ws_read_bool(save, obj, "bPassiveFlee", 0i32) ?? false) { 1u8 } else { 0u8 }

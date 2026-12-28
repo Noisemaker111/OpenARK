@@ -270,6 +270,7 @@ pub struct ActorGameplay {
     pub follow_level: u8
     /// What its behaviour tree says of a following tame: `TREE_STANDS`, `TREE_WALKS`, or 0 where no tree drives it.
     pub tree_walk: u8
+    pub tree_finds_target: bool
     pub passive_flee: u8
     /// `TAME_*` bits and the `TamedAITargetingRange` level a tame's menu picked.
     pub tame_flags: u8
@@ -439,8 +440,10 @@ pub fn make_actor_gameplay_row(
         posture: POSTURE_STANDING,
         follow_level: 0u8,
         tree_walk: 0u8,
+        tree_finds_target: false,
         passive_flee: 0u8,
-        tame_flags: 0u8,
+        // Every creature class of ARK's starts so.
+        tame_flags: if is_player { 0u8 } else { TAME_COLLECT_VICTIM_ITEMS },
         targeting_range: 0u8,
         assist_idx: -1i32,
         dragging: -1i32,
@@ -984,9 +987,6 @@ pub fn step_ai_and_status_tick(
             gp.attack_cooldown[i] = if ac < 0.0f32 { 0.0f32 } else { ac }
         }
         gp.anim_holds[i] = std.f32.max(gp.anim_holds[i] - dt, 0.0f32)
-        let angry = gp.aggro[i]
-        angry.fade(dt, gp.ai[i].aggro_fade, gp.ai[i].aggro_grace)
-        gp.aggro[i] = angry
         for k in 0..gp.ai[i].attack_count.to_u64() {
             let left = gp.attack_ready[i][k] - dt
             gp.attack_ready[i][k] = if left > 0.0f32 { left } else { 0.0f32 }
@@ -1031,7 +1031,7 @@ pub fn step_ai_and_status_tick(
         let is_aquatic = actors.mode[i] == MODE_SWIMMING || is_aquatic_species(gp.species_id[i])
         gp.ai_state_timer[i] = gp.ai_state_timer[i] - dt
 
-        let acquired = acquire_targets(actors, mut gp, collision, shapes, i, tick_num, lists)
+        let acquired = if gp.tree_finds_target[i] { gp.ai_state[i] } else { acquire_targets(actors, mut gp, collision, shapes, i, tick_num, lists) }
         let told = tame_settings_tick(actors, mut gp, i, acquired)
         let st = take_fright(actors, mut gp, shapes, i, dt, told)
         let is_boss_or_minion = is_boss_species(gp.species_id[i]) || gp.ai[i].is_boss

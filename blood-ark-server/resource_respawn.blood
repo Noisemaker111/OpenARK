@@ -95,6 +95,8 @@ pub struct StoodInstance {
 
 /// Rules found so far, per foliage component, and the hold-off distances of waiting nodes.
 pub struct ResourceRespawns {
+    /// Radius of the survivor's StasisComponent in the world's overlap search.
+    pub player_radius: f32 = 0.0f32
     pub roots: ArkMapRoots
     pub by_component: Map<u32, Option<HarvestRespawn>>
     pub holds: Map<u32, HarvestRespawn>
@@ -333,12 +335,14 @@ fn boxes_touch(a: Vec3, reach: f32, b: Vec3, half: Vec3) -> bool {
 /// building piece inside the structure distance, or any structure inside the shorter one.
 /// @derived ShooterGameServer.pdb FAttachedInstancedHarvestingElement::CheckForRepopulation (0x00746610), APrimalStructure::SetStructureCollisionChannels (0x008ec7f0)
 fn ArkServer.respawn_is_crowded(srv: ArkServer, rule: HarvestRespawn, at: Vec3) -> bool {
-    let body = character_collision_shape(srv.character_shapes, 0u16)
+    // The player search uses octree mask 4 and the pawn's StasisComponent bounds.
+    // @derived ShooterGameServer.pdb FAttachedInstancedHarvestingElement::CheckForRepopulation +0x1e3..+0x352
+    let reach = rule.player_distance * srv.mode_number("ResourceNoReplenishRadiusPlayers", 1.0f32)
     for p in 0..srv.peers.len() {
         let .Some(a) = srv.peers[p].player_actor_idx else { continue }
         if srv.actors.mode[a] == MODE_NONE || (a < srv.gameplay.is_dead.len() && srv.gameplay.is_dead[a] != 0u8) { continue }
         let stands = Vec3.new(srv.actors.px[a], srv.actors.py[a], srv.actors.pz[a])
-        if boxes_touch(at, rule.player_distance, stands, Vec3.new(body.radius, body.radius, body.half_height)) { return true }
+        if rule.player_distance > 0.0f32 && boxes_touch(at, reach, stands, stasis_extent(srv.respawns.player_radius, srv.actors.yaw[a])) { return true }
     }
     let widest = std.f32.max(rule.structure_distance, rule.other_structure_distance)
     for s in 0..srv.structures.structures.len() {
