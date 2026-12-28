@@ -1,0 +1,159 @@
+/// The three tables `SimulSky_MD.dll` computes on the CPU and uploads for the sky shaders:
+/// `density_texture` (air, ozone and temperature by altitude), `optical_depth_texture`
+/// (air and ozone along a ray, and how much of the sun disc clears the horizon) and
+/// `blackbody_texture`. Read from that library's machine code, in stock's single precision.
+/// @derived SimulSky_MD.dll simul::sky::Sky (CpuSkyGenerator::Make1DDensityImage, Make2DSkyLookupTexture)
+namespace blood_ark_client
+
+/// What a `simul::sky::Sky` holds that these tables depend on, with its constructor's values.
+/// @derived SimulSky_MD.dll ??0Sky@sky@simul and ??0BaseSky@sky@simul
+pub struct TsAtmosphere {
+    pub top_km: f32 = 64.0f32
+    pub planet_km: f32 = 6378.0f32
+    pub sea_level_k: f32 = 315.0f32
+    pub ozone_km: f32 = 22.0f32
+    pub sun_arc_minutes: f32 = 16.0f32
+    pub steps: u32 = 16u32
+    pub size: u32 = 64u32
+}
+
+/// Pressure falls off with altitude (km) in layers of a standard atmosphere, each either
+/// isothermal or with a constant lapse rate, starting from the factor at its base.
+/// @derived SimulSky_MD.dll Sky::GetDensityFactorAtAltitude
+fn ts_layer(base: f32, t_base: f32, lapse: f32, above_m: f32) -> f32 {
+    let g = 9.80665f32
+    let molar = 28.9644f32
+    let gas = 8314.32f32
+    if lapse == 0.0f32 {
+        base * std.f32.exp((-g * molar * above_m) / (gas * t_base))
+    } else {
+        base * std.f32.pow(t_base / (t_base + lapse * above_m), g * molar / (gas * lapse) + 1.0f32)
+    }
+}
+
+/// @derived SimulSky_MD.dll Sky::GetDensityFactorAtAltitude
+pub fn ts_density_factor(km: f32) -> f32 {
+    if km < 0.0f32 { return 1.0f32 }
+    let m = km * 1000.0f32
+    if km <= 11.0f32 { return ts_layer(1.0f32, 288.15f32, -0.0065f32, m) }
+    let at11 = ts_layer(1.0f32, 288.15f32, -0.0065f32, 11000.0f32)
+    if km <= 20.0f32 { return ts_layer(at11, 216.65f32, 0.0f32, m - 11000.0f32) }
+    let at20 = ts_layer(at11, 216.65f32, 0.0f32, 9000.0f32)
+    if km <= 32.0f32 { return ts_layer(at20, 216.65f32, 0.001f32, m - 20000.0f32) }
+    let at32 = ts_layer(at20, 216.65f32, 0.001f32, 12000.0f32)
+    // Stock carries the 32 km lapse layer on to the top: its table matches it there and not
+    // the isothermal layer a standard atmosphere has above 47 km.
+    ts_layer(at32, 228.65f32, 0.0028f32, m - 32000.0f32)
+}
+
+/// @derived SimulSky_MD.dll Sky::GetTemperatureKelvins
+pub fn ts_temperature_k(a: TsAtmosphere, km: f32) -> f32 {
+    let t = a.sea_level_k
+    if km < 0.0f32 { return t }
+    let s = t / 288.15f32
+    let m = km * 1000.0f32
+    if km <= 11.0f32 { return t + s * -0.0065f32 * m }
+    let tropopause = t - s * 71.5f32
+    if km <= 20.0f32 { return tropopause }
+    if km <= 32.0f32 { return tropopause + s * 0.001f32 * (m - 20000.0f32) }
+    let at32 = tropopause + s * 0.001f32 * 12000.0f32
+    if km <= 47.0f32 { return at32 + s * 0.0028f32 * (m - 32000.0f32) }
+    at32 + s * 0.0028f32 * 15000.0f32
+}
+
+/// @derived SimulSky_MD.dll Sky::GetOzoneAtAltitude
+pub fn ts_ozone(a: TsAtmosphere, km: f32) -> f32 {
+    let layer = (km - a.ozone_km) / 5.0f32
+    let ground = km / 2.0f32
+    0.1f32 + (1.0f32 - 0.1f32) * std.f32.exp(-layer * layer) + std.f32.exp(-ground * ground) * 0.2f32
+}
+
+/// `density_texture`: `size` x 1 RGBA32F from the ground to the top of the atmosphere.
+/// @derived SimulSky_MD.dll CpuSkyGenerator::Make1DDensityImage
+pub fn ts_density_table(a: TsAtmosphere) -> Vec<f32> {
+    let out: Vec<f32> = []
+    for i in 0u32..a.size {
+        let km = (a.top_km * i.to_u64().to_f64().to_f32()) / (a.size - 1u32).to_u64().to_f64().to_f32()
+        if i == a.size - 1u32 {
+            out.push(0.0f32); out.push(0.0f32); out.push(0.0f32); out.push(1.0f32)
+        } else {
+            out.push(ts_density_factor(km))
+            out.push(ts_ozone(a, km))
+            out.push(0.0f32)
+            out.push(ts_temperature_k(a, km) / a.sea_level_k)
+        }
+    }
+    out
+}
+
+/// Air and ozone met by a ray leaving `km` at `elevation` radians, out to the top.
+/// @derived SimulSky_MD.dll Sky::GetOpticalLength and Sky::GetOzoneOpticalLength
+fn ts_optical_length(a: TsAtmosphere, elevation: f32, km: f32) -> (f32, f32) {
+    let top = a.planet_km + a.top_km
+    let r = a.planet_km + km
+    let cos_zenith = std.f32.cos(elevation + 1.5707964f32)
+    let b = r * -2.0f32 * cos_zenith
+    let c = r * r - top * top
+    let reach = (-b + std.f32.sqrt(b * b - c * 4.0f32)) * 0.5f32
+    let step = reach / a.steps.to_u64().to_f64().to_f32()
+    let d = step / 2.0f32
+    let air = 0.0f32
+    let ozone = 0.0f32
+    for _i in 0u32..a.steps {
+        let h = std.f32.sqrt((r * r + d * d) - r * 2.0f32 * d * cos_zenith) - a.planet_km
+        air += ts_density_factor(h) * step
+        ozone += ts_ozone(a, h) * step
+        d += step
+    }
+    // Air is in units of sea-level air (1.225 kg/m3).
+    (air / 1.225f32, if km < a.top_km { ozone } else { 0.0f32 })
+}
+
+/// `optical_depth_texture`: `size` x `size` RGBA32F, rows by altitude, columns by the sine
+/// of the elevation from straight down to straight up.
+/// @derived SimulSky_MD.dll CpuSkyGenerator::Make2DSkyLookupTexture
+pub fn ts_optical_depth_table(a: TsAtmosphere) -> Vec<f32> {
+    let out: Vec<f32> = []
+    let n = a.size.to_u64().to_f64().to_f32()
+    let sun = ((a.sun_arc_minutes * 3.1412659f32) / 180.0f32) / 60.0f32
+    for row in 0u32..a.size {
+        let km = (row.to_u64().to_f64().to_f32() / n) * a.top_km
+        let horizon = -std.f32.acos(a.planet_km / (a.planet_km + km))
+        for col in 0u32..a.size {
+            let s = col.to_u64().to_f64().to_f32() / n * 2.0f32 - 1.0f32
+            let elevation = std.f32.asin(s)
+            let (air, ozone) = ts_optical_length(a, elevation, km)
+            let clear = if elevation - horizon < -sun { 0.0f32 }
+                else if elevation - horizon < sun {
+                    let v = 1.0f32 - (sun + horizon - elevation) / (sun * 2.0f32)
+                    if v <= 0.0f32 { 0.0f32 } else { v }
+                } else { 1.0f32 }
+            out.push(air); out.push(clear); out.push(0.0f32); out.push(ozone)
+        }
+    }
+    out
+}
+
+/// Planck's law at `kelvin` and `nm`, per nanometre of wavelength.
+/// @derived SimulSky_MD.dll Sky::Blackbody
+pub fn ts_blackbody(kelvin: f32, nm: f32) -> f32 {
+    let lambda = nm.to_f64() * 0.000000001
+    let l5 = lambda * lambda * lambda * lambda * lambda
+    let e = std.f64.exp(1.9864456832693028e-25 / (lambda * 1.3806488e-23 * kelvin.to_f64()))
+    ((1.1910428681415875e-16 / l5) * (1.0 / (e - 1.0)) * 0.000000001).to_f32()
+}
+
+/// `blackbody_texture`: `size` x 1 RGBA32F, 100 K to 600 K at 630, 540 and 450 nm.
+/// @derived SimulSky_MD.dll Sky::GetBlackbodyTable
+pub fn ts_blackbody_table(a: TsAtmosphere) -> Vec<f32> {
+    let out: Vec<f32> = []
+    let n = a.size.to_u64().to_f64().to_f32()
+    for i in 0u32..a.size {
+        let kelvin = (i.to_u64().to_f64().to_f32() * 500.0f32) / n + 100.0f32
+        out.push(ts_blackbody(kelvin, 630.0f32))
+        out.push(ts_blackbody(kelvin, 540.0f32))
+        out.push(ts_blackbody(kelvin, 450.0f32))
+        out.push(0.0f32)
+    }
+    out
+}
