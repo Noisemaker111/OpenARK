@@ -173,7 +173,7 @@ if [ -n "$kept" ]; then
   }
   export -f run_shelf
   seq 0 15 | xargs -P "$(nproc)" -I{} bash -c 'run_shelf {}'
-  python3 stock-answers/kept_answers.py merge "$kept" "$kept/last.tsv" stock-answers/script-verdicts.tsv "$out"/verdicts-*.tsv
+  python3 stock-answers/kept_answers.py merge "$kept" "$kept/last.tsv" stock-answers/script-verdicts.tsv "$kept/client-last.tsv" client-answers/script-verdicts.tsv "$out"/verdicts-*.tsv
   rm -f "$out"/verdicts-*.tsv "$kept"/part-*.gz
   exit
 fi

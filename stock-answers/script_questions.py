@@ -22,7 +22,7 @@ from ark_image import BASE, HEAP, HEAP_SIZE, Unanswered
 from blueprints import OUT, PARM, RETURNED, Blueprints, reader
 from cooked import ANIMATIONS, FROM_FILE, NAMED_WITH, apply, asset, class_package, element_type, package_file, put
 from engine_calls import BUILT_PARTS, class_of, construct, name_bytes, weak
-from kept_answers import scripts_by_class
+from kept_answers import client_only_set, scripts_by_class
 from questions import dice
 from world import GAME_DATA, World
 
@@ -578,11 +578,13 @@ class Asker:
         chain = self.w.cooked.chain(package)
         native = native or self.b.native_class(self.w.cooked.native(package))
         self.say("package", package, native, "|".join(chain))
-        # Whose scripts these are decides whose program they run in: what only a player's own does counts with a moving body's.
-        S.Code.server = scripts is not None
+        # Whose scripts these are decides whose program they run in: what only a player's own does counts with a moving body's
+        # and with client-only scripts.
+        is_moving = scripts is None
+        S.Code.server = not is_moving
         # `USkeletalMeshComponent::TickComponentInternal` has this up while a body's blueprint runs.
-        a.set_global("GIsUpdatingFastPathAnimations", bytes([scripts is None]))
-        if scripts is None:
+        a.set_global("GIsUpdatingFastPathAnimations", bytes([is_moving]))
+        if is_moving:
             scripts = carried(self.b, package)
             nodes = {m[1] for p in chain for of in self.b.of(p).variables.values() for v in of if (m := re.match(r"AnimGraphNode_(\w+?)_[0-9A-F]{32}$", v[0]))}
             self.say("carries", len(scripts), "|".join(chain[1:]), " ".join(sorted(nodes & MEETS_WORLD)) or "touches nothing")
@@ -626,7 +628,11 @@ class Asker:
         finally:
             if "made" not in locals():
                 a.release(mark)
+        client_only = getattr(self, "_client_only", None)
+        if client_only is None:
+            client_only = self._client_only = client_only_set()
         for name in scripts:
+            S.Code.server = not is_moving and (package, name) not in client_only
             self.say("script", name)
             try:
                 self.ask_script(name)

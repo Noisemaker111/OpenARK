@@ -998,6 +998,7 @@ priv fn remove_replicated_inventory_item(
 pub struct LiveUdpSession {
     priv hud_scripts: ScreenTree = ScreenTree {}
     priv menu_scripts: ScreenTree = ScreenTree {}
+    priv controls: ScriptControls = ScriptControls {}
     pub fd: std.os.Fd
     pub game_addr: std.sys.SocketAddr
     pub player_name: str
