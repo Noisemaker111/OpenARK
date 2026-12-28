@@ -327,7 +327,11 @@ pub fn load_dino_ai(roots: ArkMapRoots, dino: str, teams: Vec<TeamRule>) -> Opti
         asks_script: read_cooked_class_bool(roots, chain_object(body, "AIControllerClass"), "bUseBPTargetingDesire") ?? false,
         flees: ascii_lower_str(chain_object(controller, "HasEnemyTree")).contains("flee"),
         hunts_players,
-        searches: read_cooked_class_bool(roots, chain_object(body, "AIControllerClass"), "bUseOverlapTargetCheck") ?? false,
+        // A controller that only looks for corpses until it has a target never goes for anybody from rest.
+        // @derived ShooterGameServer.pdb APrimalDinoAIController bUseOverlapTargetCheck, bOnlyOverlapTargetCorpsesUnlessHasTarget, bNotAllowedToFindTargets
+        searches: (read_cooked_class_bool(roots, chain_object(body, "AIControllerClass"), "bUseOverlapTargetCheck") ?? false)
+            && !(read_cooked_class_bool(roots, chain_object(body, "AIControllerClass"), "bOnlyOverlapTargetCorpsesUnlessHasTarget") ?? false)
+            && !(read_cooked_class_bool(roots, chain_object(body, "AIControllerClass"), "bNotAllowedToFindTargets") ?? false),
         hunts,
         wild_range_mult: chain_f32(controller, "RangeTargetWildDinosMultiplier", 0i32, 1.0f32),
         wild_above: chain_f32(controller, "WildAboveDeltaZTargetingRange", 0i32, 2000.0f32),
@@ -352,6 +356,7 @@ pub fn load_dino_ai(roots: ArkMapRoots, dino: str, teams: Vec<TeamRule>) -> Opti
 priv fn read_target_traits(roots: ArkMapRoots, dino: str, brain: str, body: Vec<ChainLink>, controller: Vec<ChainLink>) -> TargetTraits needs { std.sys.Fs } {
     let marks = 0u8
     if read_cooked_class_bool(roots, dino.clone(), "bIsCarnivore") ?? false { marks = marks | TRAIT_CARNIVORE }
+    if read_cooked_class_bool(roots, dino.clone(), "bIsBigDino") ?? false { marks = marks | TRAIT_BIG }
     if read_cooked_class_bool(roots, dino.clone(), "bIgnoreTargetingCarnivores") ?? false { marks = marks | TRAIT_SPARES_CARNIVORES }
     if read_cooked_class_bool(roots, dino.clone(), "bTargetingIgnoreWildDinos") ?? false { marks = marks | TRAIT_IGNORES_WILD }
     if read_cooked_class_bool(roots, dino.clone(), "bTargetingIgnoredByWildDinos") ?? false { marks = marks | TRAIT_IGNORED_BY_WILD }
