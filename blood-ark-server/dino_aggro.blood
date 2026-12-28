@@ -185,6 +185,9 @@ pub fn attack_animation(a: AttackSpec, mode: u8, roll: f32) -> u32 {
 /// @derived ShooterGameServer.pdb APrimalDinoCharacter::PlayAttackAnimationOfAnimationArray
 @budget(max_heap_allocs: 0)
 pub fn start_swing(mut gp: ActorGameplay.SoA, i: u64, k: u64, mode: u8, tick_num: u64) {
+    let f = gp.fear[i]
+    f.since_attack = 0.0f32
+    gp.fear[i] = f
     let a = gp.ai[i].attacks[k]
     let roll = ai_hash_f32(tick_num.to_u32().wrapping_mul(2246822519u32) ^ i.to_u32())
     gp.swing[i] = if a.anims == 0u8 { 0u32 } else { 65536u32 | (a.slot.to_u32() << 8u32) | attack_animation(a, mode, roll) }
