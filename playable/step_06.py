@@ -9,10 +9,10 @@ def run(session, lifetime):
     try:
         replies, received, words, visible = gather(session)
         if replies != received:
-            print('Harvest differs at inventory, use animation or experience', file=sys.stderr)
+            print('Harvest differs at effect, inventory, use animation or experience', file=sys.stderr)
         if words != visible:
             print('Harvest differs at instance visibility', file=sys.stderr)
-        # The loose stone exercises only a part of this step. Until tool hits,
+        # Hand gathering exercises only a part of this step. Until tool hits,
         # the other yields and regrowth are compared, the tally must stop here.
         return ({0: dict(inventory=replies, depletion=words)},
                 {0: dict(inventory=received, depletion=visible)})

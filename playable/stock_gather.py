@@ -1,4 +1,4 @@
-"""Place an Island resource beside the same survivor and use it through the stock controller."""
+"""Ask the stock controller to pick from a bush and a loose stone on the same patch."""
 import struct
 
 from ark_image import BASE, GoOn, Unanswered
@@ -103,7 +103,7 @@ def prepare(w):
     original = a.original(ctor)
 
 
-def patch(w, pc, pawn, row):
+def patch(w, pc, pawn, row, kind, owner):
     a = w.ark
     label, path, _, index, scale, x, y, z, _ = row
     level, _, outer, owner_name, component = path.split('.')
@@ -115,27 +115,18 @@ def patch(w, pc, pawn, row):
     entry, = [e for e in w.cooked.packages[level]['exports'] if e['name'] == component and e['outer'] == owner_name]
     placed = {p['name']: p['value'] for p in entry['props']}
     package = class_package(placed['AttachedComponentClass'])
-    if package != '/Game/PrimalEarth/CoreBlueprints/HarvestComponents/RockHarvestComponent':
-        raise Unanswered('expected a loose stone')
+    if package != '/Game/PrimalEarth/CoreBlueprints/HarvestComponents/' + kind:
+        raise Unanswered('wrong resource class')
     props = w.cooked.defaults(package)
 
     def value(key, default=()):
         return props.get((key, 0), {'value': default})['value']
 
-    owner = w.made('AInstancedFoliageActor', {})
-    a.set(owner, 'AActor', 'Outer', w.level)
     obj = w.thing(KIND, package)
     mesh = w.made('U' + entry['class'], {})
     for kind, ptr in ((KIND, obj), (MESH, mesh)):
         for key, v in [('Outer', owner), ('World', w.world), ('CachedOwner', owner), ('bHasCachedOwner', 1)]:
             a.set(ptr, kind, key, v)
-    camera = w.made('AShooterPlayerCameraManager', {})
-    a.set(pc, 'APlayerController', 'PlayerCameraManager', camera)
-    a.set(camera, 'APlayerCameraManager', 'PCOwner', pc)
-    view = camera + a.layouts.field('APlayerCameraManager', 'CameraCache')[0] + a.layouts.field('FCameraCacheEntry', 'POV')[0]
-    root = a.get(pawn, 'AShooterCharacter', 'RootComponent')
-    center = root + a.layouts.field('USceneComponent', 'ComponentToWorld')[0] + 16
-    a.write(view + a.layouts.field('FMinimalViewInfo', 'Location')[0], a.read(center, 12))
     for key in ('HarvestResourceEntries', 'BaseHarvestResourceEntries'):
         for resource in value(key):
             if item := class_package(resource.get('ResourceItem')):
@@ -162,24 +153,69 @@ def patch(w, pc, pawn, row):
     a.write(array('InstanceAttachedComponents', count, 8) + i * 8, struct.pack('<Q', node))
     visibility = array('InstancesVisibility', len(words), 4)
     a.write(visibility, struct.pack(f'<{len(words)}I', *words))
-    return owner, mesh, node, visibility, len(words)
+    return mesh, node, visibility, len(words)
+
+
+def effect_location(a, p):
+    writer = a.alloc(a.layouts.size('FBitWriter'), 'FBitWriter')
+    a.call('FBitWriter::FBitWriter', writer, 512, 0)
+    a.call('WritePackedVector<1,20>', p, writer)
+    n = a.get(writer, 'FBitWriter', 'Num')
+    data = a.u64(writer + a.layouts.field('FBitWriter', 'Buffer')[0])
+    reader = a.alloc(a.layouts.size('FBitReader'), 'FBitReader')
+    a.call('FBitReader::FBitReader', reader, data, n)
+    out = a.alloc(12, 'FVector')
+    a.call('ReadPackedVector<1,20>', out, reader)
+    if (a.get(reader, 'FBitReader', 'Pos') != n or a.get(reader, 'FBitReader', 'ArIsError')
+            or a.get(writer, 'FBitWriter', 'ArIsError')):
+        raise Unanswered('incomplete effect position')
+    return list(map(int, struct.unpack('<3f', a.read(out, 12))))
 
 
 def gather(session):
     w, pc, pawn = session['connection'].world, session['pc'], session['pawn']
     a, status = w.ark, session['status']
     rows, i = session['events'][0], session['next_event']
-    resource, visible, request = rows[i:i+3]
+    bush, stone, visible = rows[i:i+3]
     i += 3
-    path = resource[1]
-    read_visible(a, visible, path.split('.')[0])
-    pick = read_use(a, request, path.rsplit('.', 1)[0], resource[2])
+    outer = bush[1].rsplit('.', 1)[0]
+    if stone[1].rsplit('.', 1)[0] != outer or stone[2] != bush[2] or stone[-1] != bush[-1]:
+        raise Unanswered('expected a shared patch')
+    read_visible(a, visible, outer.split('.')[0])
     prepare(w)
-    owner, mesh, node, visibility, count = patch(w, pc, pawn, resource)
-    calls = []
-    a.notes.append(calls)
+    owner = w.made('AInstancedFoliageActor', {})
+    a.set(owner, 'AActor', 'Outer', w.level)
+    camera = w.made('AShooterPlayerCameraManager', {})
+    a.set(pc, 'APlayerController', 'PlayerCameraManager', camera)
+    a.set(camera, 'APlayerCameraManager', 'PCOwner', pc)
+    view = camera + a.layouts.field('APlayerCameraManager', 'CameraCache')[0] + a.layouts.field('FCameraCacheEntry', 'POV')[0]
+    root = a.get(pawn, 'AShooterCharacter', 'RootComponent')
+    center = root + a.layouts.field('USceneComponent', 'ComponentToWorld')[0] + 16
+    a.write(view + a.layouts.field('FMinimalViewInfo', 'Location')[0], a.read(center, 12))
+    nodes = [patch(w, pc, pawn, row, kind, owner)
+             for row, kind in ((bush, 'SeedHarvestComponent'), (stone, 'RockHarvestComponent'))]
+    paths = {mesh: row[1].lower() for (mesh, *_), row in zip(nodes, (bush, stone))}
+    calls, hides = [], []
+    a.notes.extend([calls, hides])
+
+    def hide(a):
+        mesh, index = a.arg(0), a.arg(1) & 0xffffffff
+        if any(struct.unpack('<3f', a.read(a.arg(2), 12))):
+            raise Unanswered('unexpected hit direction for hand use')
+        hides.append(strings('MulticastHideInstance', paths[mesh], index))
+        return GoOn(original_hide)
+
+    method = MESH + '::MulticastHideInstance'
+    a.answer(method, hide)
+    original_hide = a.original(method)
 
     def decode(world, name, p):
+        if name == 'NetSpawnActorAtLocation':
+            cls = a.class_names[a.u64(p)]
+            if any(struct.unpack('<3f', a.read(p + 20, 12))) or a.u64(p + 44):
+                raise Unanswered('unexpected hand effect rotation or socket')
+            return pc, strings('effect', cls + '.' + cls.rsplit('/', 1)[-1] + '_C',
+                               paths[a.u64(p + 32)], a.i32(p + 40), *struct.unpack('<3f', a.read(p + 8, 12)))
         if name == 'ClientAddActorItem':
             return inventory_reply(world, name, p)
         if name == 'ClientUpdateItemQuantity':
@@ -188,51 +224,92 @@ def gather(session):
             return session['weapon'], ['swing']
         raise Unanswered(f'unexpected hand harvest call {name}')
 
-    capture_client_calls(w, calls, decode, extra=('PlayUseHarvestAnimation',))
-    a.rolls[:] = dice(int(resource[-1]), 2048)
-    a.call('AShooterPlayerController::ServerMultiUse_Implementation', pc, owner, pick)
-    advance(w, a.get(w.world, 'UWorld', 'FrameCounter') + 1)
-    a.call(STATUS + '::TickStatus', status, 1/30, 1)
-    a.call(STATUS + '::ServerSyncReplicatedValues', status)
+    def tick(frames):
+        seconds = frames / 30
+        advance(w, a.get(w.world, 'UWorld', 'FrameCounter') + frames, seconds)
+        a.call(STATUS + '::TickStatus', status, seconds, 1)
+        a.call(STATUS + '::ServerSyncReplicatedValues', status)
+
+    def xp(label):
+        return strings(label, *bits([a.get(status, STATUS, 'ReplicatedExperiencePoints')]),
+                       a.get(status, STATUS, 'BaseCharacterLevel'), a.get(status, STATUS, 'ExtraCharacterLevel'))
+
+    capture_client_calls(w, calls, decode, extra=('PlayUseHarvestAnimation', 'NetSpawnActorAtLocation'))
+    # Blood keeps the status clock's random draws separate from the harvesting stream.
+    rolls = dice(int(bush[-1]), 2048)
+    a.rolls[:] = dice(int(bush[-1]), 2048)
     ids = session['item_ids']
-    expected, actual = [], []
-    for who, (target, reply) in calls:
-        live = rows[i]
+    expected, actual, hidden, seen = [], [], [], []
+    emptied = set()
+    for turn in range(4):
+        if turn:
+            tick(30)
+            expected.append(xp('between'))
+            actual.append(rows[i])
+            i += 1
+        pick = read_use(a, rows[i], outer, bush[2])
         i += 1
-        if live[0] != reply[0]:
-            raise Unanswered(f'expected {reply[0]}, received {live[0]}')
-        if reply[0] == 'swing':
-            if who != session['weapon'] or target != who:
-                raise Unanswered('wrong weapon')
-        else:
-            if who != pc or target != session['inventory']:
-                raise Unanswered('wrong harvest inventory')
-            field = 3 if reply[0] == 'item' else 2
-            client_id, stock_id = (tuple(r[field:field+2]) for r in (live, reply))
-            if reply[0] == 'item':
-                if client_id in ids or stock_id in ids.values() or not any(map(int, client_id)) or not any(map(int, stock_id)):
-                    raise Unanswered('invalid new item ID')
-                ids[client_id] = stock_id
-            if ids.get(client_id) != stock_id:
-                raise Unanswered('wrong stack updated')
-            reply[field:field+2] = client_id
-        expected.append(reply)
-        actual.append(live)
-    if [r[0] for r in expected] != ['item', 'quantity', 'swing']:
-        raise Unanswered('incomplete hand pickup')
-    if a.get(node, NODE, 'CurrentHarvestHealth') > 0:
-        raise Unanswered('no depletion')
-    hidden, seen = [], []
-    for word in range(count):
-        hidden.append(strings('instances', path.lower(), word, a.u32(visibility + 4 * word)))
-        tag, component, offset, value = rows[i]
-        seen.append([tag, component.lower(), offset, value])
+        a.rolls, rolls = rolls, a.rolls
+        a.call('AShooterPlayerController::ServerMultiUse_Implementation', pc, owner, pick)
+        a.rolls, rolls = rolls, a.rolls
+        tick(1)
+        if not calls or calls[-1][1][1] != ['swing']:
+            raise Unanswered('incomplete hand pickup')
+        for who, (target, reply) in calls:
+            live = rows[i].copy()
+            i += 1
+            if live[0] != reply[0]:
+                raise Unanswered(f'expected {reply[0]}, received {live[0]}')
+            if reply[0] == 'swing':
+                if who != session['weapon'] or target != who:
+                    raise Unanswered('wrong weapon')
+            elif reply[0] == 'effect':
+                if who != pc or target != who:
+                    raise Unanswered('wrong effect recipient')
+                live[2] = live[2].lower()
+                point = a.alloc(12, 'FVector')
+                a.write(point, struct.pack('<3f', *map(float, reply[4:])))
+                reply[4:] = list(map(str, effect_location(a, point)))
+            else:
+                if who != pc or target != session['inventory']:
+                    raise Unanswered('wrong harvest inventory')
+                field = 3 if reply[0] == 'item' else 2
+                client_id, stock_id = (tuple(r[field:field+2]) for r in (live, reply))
+                if reply[0] == 'item':
+                    if client_id in ids or stock_id in ids.values() or not any(map(int, client_id)) or not any(map(int, stock_id)):
+                        raise Unanswered('invalid new item ID')
+                    ids[client_id] = stock_id
+                if ids.get(client_id) != stock_id:
+                    raise Unanswered('wrong stack updated')
+            expected.append(reply)
+            actual.append(live)
+        calls.clear()
+        for (mesh, node, visibility, count), row in zip(nodes, (bush, stone)):
+            path = paths[mesh]
+            if turn == 0:
+                for word in range(count):
+                    hidden.append(strings('instances', path, word, a.u32(visibility + 4 * word)))
+                    tag, component, offset, value = rows[i]
+                    seen.append([tag, component.lower(), offset, value])
+                    i += 1
+            word, bit = divmod(int(row[3]), 32)
+            depleted = a.get(node, NODE, 'CurrentHarvestHealth') <= 0
+            if depleted == bool(a.u32(visibility + 4 * word) & (1 << bit)):
+                raise Unanswered('health and visibility disagree')
+            if depleted != (mesh in emptied or strings('MulticastHideInstance', path, row[3]) in hides):
+                raise Unanswered('depletion and hide call disagree')
+            if depleted:
+                emptied.add(mesh)
+        for hide_call in hides:
+            hidden.append(hide_call)
+            tag, component, index = rows[i]
+            seen.append([tag, component.lower(), index])
+            i += 1
+        hides.clear()
+        expected.append(xp('harvest'))
+        actual.append(rows[i])
         i += 1
-    word, bit = divmod(int(resource[3]), 32)
-    if int(hidden[word][3]) & (1 << bit):
-        raise Unanswered('stock did not hide the depleted instance')
-    expected.append(strings('harvest', *bits([a.get(status, STATUS, 'ReplicatedExperiencePoints')]),
-                            a.get(status, STATUS, 'BaseCharacterLevel'), a.get(status, STATUS, 'ExtraCharacterLevel')))
-    actual.append(rows[i])
-    session.update(next_event=i+1, resource=(owner, mesh, node))
+    if emptied != paths.keys():
+        raise Unanswered('not all resources were depleted')
+    session.update(next_event=i, resources=nodes, resource_paths=paths)
     return expected, actual, hidden, seen
