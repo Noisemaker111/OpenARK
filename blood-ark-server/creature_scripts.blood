@@ -23,6 +23,8 @@ pub struct ScriptedSpecies {
     pub starts: bool
     pub ticks: bool
     pub attacks: Vec<AskedAttack>
+    /// Whether its own script has the last word on what a hit takes from it.
+    pub hurt: bool
 }
 
 pub struct CreatureScripts {
@@ -88,6 +90,7 @@ fn ArkServer.load_creature_script(mut srv: ArkServer, roots: ArkMapRoots, specie
     let controller = class_name_of(mind)
     let starts = srv.script_values.species[slot].is_some() && rt.has_script(class, STARTS)
     let ticks = rt.has_script(class, TICKS)
+    let hurt = chain_mark(body, "bUseBPAdjustDamage", false) && rt.has_script(class, "BPAdjustDamage")
     srv.creature_scripts.rt = .Some(move rt)
     if failed is .Some(detail) { srv.not_1to1("bp:$class", detail) }
     if starts {
@@ -98,7 +101,7 @@ fn ArkServer.load_creature_script(mut srv: ArkServer, roots: ArkMapRoots, specie
             for i in 0..named.len() { note_class_package(mut srv.creature_scripts.packages, named[i]) }
         }
     }
-    srv.creature_scripts.species.insert(slot, ScriptedSpecies { class: move class, controller: move controller, starts, ticks, attacks: move attacks })
+    srv.creature_scripts.species.insert(slot, ScriptedSpecies { class: move class, controller: move controller, starts, ticks, hurt, attacks: move attacks })
 }
 
 /// A saved property as a script reads it; nothing for a kind no script value stands for.

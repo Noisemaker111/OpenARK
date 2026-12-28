@@ -295,8 +295,8 @@ pub struct ActorGameplay {
     /// A survivor's total worn armor rating, and damage it absorbed since its wear was applied.
     pub worn_armor: f32
     pub armor_absorbed: f32
-    /// Set when this dino's cooked Blueprint overrides `BPAdjustDamage`: its hits wait in
-    /// `bp_pending` until `ArkServer.step_bp_damage` runs it.
+    /// Set when this dino's cooked Blueprint overrides `BPAdjustDamage`: a hit that did not come through `take_blow`
+    /// waits in `bp_pending` until `ArkServer.step_bp_damage` sends it there.
     pub bp_hooked: u8
     /// `READ_TAME`, `READ_AI`: which cooked facts this row has. A column of its own, because every row is asked every tick and the facts are wide.
     pub facts_read: u8

@@ -34,11 +34,13 @@ fn ArkServer.mark_buff_hunters(mut srv: ArkServer) {
 /// its own. `kind` is the damage type's package; `blast` the middle of an explosion.
 /// @derived ShooterGameServer.pdb APrimalCharacter::TakeDamage (0x004bc940), APrimalDinoCharacter::AdjustDamage (0x006962f0), AShooterCharacter::AdjustDamage (0x00b8c170)
 /// @runs APrimalBuff::BuffAdjustDamage APrimalBuff::BPAdjustDamage_Ex APrimalBuff::BPAdjustRadialDamage APrimalBuff::BuffPostAdjustDamage APrimalBuff::NotifyDamage
-/// @runs UShooterDamageType::BPAdjustDamage
+/// @runs UShooterDamageType::BPAdjustDamage APrimalCharacter::BPAdjustDamage
 fn ArkServer.take_blow(mut srv: ArkServer, victim: u64, attacker: i32, damage: f32, torpor_share: f32, torpor: f32, kind: str, blast: Option<Vec3>) -> CombatHitOutcome needs { std.sys.Fs } {
     let speaks = if kind.is_empty() { false } else { let own = srv.class_book.find(srv.dino_registry.roots, kind); srv.class_book.classes[own].on("bUseBPAdjustDamage") }
-    if damage <= 0.0f32 || srv.gameplay.is_dead[victim] != 0u8 || (!speaks && srv.buffed_body(victim).is_none()) {
-        return apply_final_damage(mut srv.actors, mut srv.gameplay, victim, attacker, damage, damage * torpor_share + torpor)
+    let scale = srv.type_scale(victim, attacker, kind)
+    if damage <= 0.0f32 || srv.gameplay.is_dead[victim] != 0u8 || (!speaks && srv.gameplay.bp_hooked[victim] == 0u8 && srv.buffed_body(victim).is_none()) {
+        let left = damage * scale
+        return apply_final_damage(mut srv.actors, mut srv.gameplay, victim, attacker, left, left * torpor_share + torpor)
     }
     let rt = match std.mem.take(mut srv.creature_scripts.rt) { .Some(r) => r, .None => ServerBpRuntime.new(srv.a2s_state.is_pve) }
     if !kind.is_empty() {
@@ -50,11 +52,15 @@ fn ArkServer.take_blow(mut srv: ArkServer, victim: u64, attacker: i32, damage: f
     let object = srv.creature_scripts.bodies[at].object
     let causer: Option<blood_ark_bpvm.ObjectId> = if attacker >= 0i32 && attacker.to_u64() < srv.gameplay.len() { let k = srv.script_body(mut rt, attacker.to_u64()); .Some(srv.creature_scripts.bodies[k].object) } else { .None }
     let from = blast ?? (if causer.is_some() { Vec3.new(srv.actors.px[attacker.to_u64()], srv.actors.py[attacker.to_u64()], srv.actors.pz[attacker.to_u64()]) } else { Vec3.zero() })
-    let blow = blood_ark_bpvm.Blow { kind: if kind.is_empty() { "" } else { class_name_of(kind) }, causer, from: blood_ark_bpvm.Vec3.new(from.x, from.y, from.z), blast: blast.is_some() }
+    let blow = blood_ark_bpvm.Blow { kind: if kind.is_empty() { "" } else { class_name_of(kind) }, causer, from: blood_ark_bpvm.Vec3.new(from.x, from.y, from.z), blast: blast.is_some(), scale }
     let left = rt.host.buffs_meet_blow(object, damage, blow)
     rt.host.buffs_see_blow(object, left, blow)
     srv.take_body_changes(mut rt, at)
+    // The scripts have had their say: it is not held back for them again.
+    let own = srv.gameplay.bp_hooked[victim]
+    srv.gameplay.bp_hooked[victim] = 0u8
     let hit = apply_final_damage(mut srv.actors, mut srv.gameplay, victim, attacker, left, left * torpor_share + torpor)
+    srv.gameplay.bp_hooked[victim] = own
     if left > 0.0f32 { rt.host.buffs_feel_blow(object, left, blow) }
     srv.take_body_changes(mut rt, at)
     srv.tell_script_faults(mut rt)

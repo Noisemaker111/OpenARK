@@ -318,6 +318,9 @@ pub struct ArkServer {
     pub structure_profiles: Vec<Option<StructureProfile>>
     pub weapon_damage: Vec<Option<WeaponDamage>>
     /// Per species id, what its cooked damage adjusters do to a survivor's hit.
+    /// Every damage type that struck somebody, and each species' classes down to the C++ ones, for what one multiplies on the other.
+    damage_types: Map<str, WeaponDamage>
+    victim_lines: Map<u64, Vec<str>>
     pub creature_adjusters: Vec<Vec<CreatureAdjuster>>
     /// Per species id, what killing one is worth.
     pub kill_worth: Vec<KillWorth>
@@ -622,6 +625,8 @@ pub fn ArkServer.new(
         dino_registry: DinoRegistry.empty(),
         structure_profiles: Vec.new<Option<StructureProfile>>(),
         weapon_damage: Vec.new<Option<WeaponDamage>>(),
+        damage_types: Map.new<str, WeaponDamage>(),
+        victim_lines: Map.new<u64, Vec<str>>(),
         creature_adjusters: Vec.new<Vec<CreatureAdjuster>>(),
         kill_worth: Vec.new<KillWorth>(),
         death_reasons: Map.new<u64, (str, f64)>(),
@@ -1011,7 +1016,7 @@ pub fn ArkServer.step_simulation_tick(mut srv: ArkServer, dt: f32) -> AiTickCoun
         let species = srv.gameplay.species_id[i].to_u64()
         let k = species & 1023u64
         if looked[k] == 0u8 || species > 1023u64 {
-            looked[k] = if srv.bp_runtime.events.damage_classes.contains(species) { 2u8 } else { 1u8 }
+            looked[k] = if srv.creature_scripts.species.get_view(species) is .Some(kind) && kind.hurt { 2u8 } else { 1u8 }
         }
         let dino = srv.actors.kind[i] != KIND_PLAYER && looked[k] == 2u8
         if species > 1023u64 { looked[k] = 0u8 }

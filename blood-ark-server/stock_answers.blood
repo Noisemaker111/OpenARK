@@ -140,7 +140,13 @@ fn answer_like_ark(function: str, q: StockAnswer, kinds: Map<str, u16>, facts: M
         let rows = adjusters_given(facts.lookup("damage ${q.subject}") ?? "")
         let types = ascii_lower_str((facts.lookup("type ${q.inputs[0]}") ?? "").split(" ")[0]).split(",")
         let by_dino: Option<bool> = if q.inputs[1] == "Rex" { .Some(n[2] != 0.0f32) } else { .None }
-        return .Some([n[4] * share_taken(rows, types, by_dino, n[3] != 0.0f32)])
+        let always = (facts.lookup("always ${q.subject}") ?? "").split(" ")[0].split(",")
+        let times = if always.len() == 2u64 { std.num.parse_f64(always[1]).to_f32() catch { std.Malformed { .. } => std.f32.NAN } } else { 1.0f32 }
+        let line = ascii_lower_str(facts.lookup("class ${q.subject}") ?? "").split(" ")
+        // A tamed Rex strikes from another tribe than the survivor's.
+        let friendly = q.inputs[1] == "Player" && n[3] != 0.0f32
+        let scale = scale_against(damage_given(facts.lookup("type ${q.inputs[0]}") ?? "", n[4]), line, friendly)
+        return .Some([n[4] * times * scale * share_taken(rows, types, by_dino, n[3] != 0.0f32)])
     }
     if function == "APrimalTargetableActor::AdjustDamage" {
         let weapon = damage_given(facts.lookup("type ${q.inputs[0]}") ?? "", n[3])
@@ -199,6 +205,7 @@ priv fn adjusters_given(text: str) -> Vec<CreatureAdjuster> {
     for i in 0..each.len() {
         let parts = each[i].split(",")
         let package = ascii_lower_str(parts[0])
+        if package.is_empty() { continue }
         rows.push(CreatureAdjuster {
             type_package: if package.starts_with("/script/") { "" } else { package },
             multiplier: std.num.parse_f64(parts[1]).to_f32() catch { std.Malformed { .. } => std.f32.NAN },

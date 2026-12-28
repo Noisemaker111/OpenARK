@@ -15,7 +15,7 @@ fn has_body_thunk(lower_name: str) -> bool {
         | "getbuffstackcount" | "hasanybuffwithdisabledweapontag" | "updatehasbuffpreserialize" | "updatehasbuffpreventinguploading"
         | "docharacterdetachment" | "attachtoothercharacter" | "detachfromothercharacter" | "clearcarryingdino" | "clearmounteddino"
         | "getseatindexforpassenger" | "getcapsulebottomlocation" | "getshortname" | "getfloatinghudlocation"
-        | "enableik" | "setenableik" | "startforceskelupdate" | "clearcontrolinputvector" | "poop"
+        | "enableik" | "setenableik" | "startforceskelupdate" | "clearcontrolinputvector" | "poop" | "interruptlanding"
         | "setpausewaterpressureacclimation" | "getwaterpressureacclimationpercent" | "haswaterpressureacclimation" | "toggleunderwaterwalking"
         | "setforcedisableclientgravitysim" | "setpreventsaving" | "forcesettamedaggressionlevel" | "getusescolorizationregion"
         | "getcolorsetinidcesasstring" | "getcolorsetnamesasarray" | "destroycontroller" | "oncryo" | "cancryo"
@@ -242,6 +242,17 @@ fn call_body_thunk(mut host: ArkNativeHost, target: Option<ObjectId>, lower_name
             let can = (!class.is_empty() || first.as_bool()) && !host.held_flag(id, "bIsSleeping") && !host.is_dead(id)
             if can { host.asked.push(AskedOfServer { what: "Poop", who: id }) }
             .Some(.Bool(can))
+        }
+        // A flyer too tired for its rider lands whatever a script says.
+        // @derived ShooterGameServer.pdb APrimalDinoCharacter::InterruptLanding (0x00657c80)
+        "interruptlanding" => {
+            let stamina = match host.statuses.get_view(id.id) { .Some(st) => st.current_values[STAT_STAMINA], .None => 0.0f32 }
+            if host.held_flag(id, "bHasRider") && host.held_num(id, "LoseStaminaWithRiderRate") > 0.0f32 && host.held_num(id, "MinStaminaForRider") > stamina { return .Some(.None) }
+            host.asked.push(AskedOfServer { what: "InterruptLanding", who: id })
+            host.keep(id, "bIsLanding", .Bool(false))
+            host.keep(id, "LandingLocation", .Vector(Vec3.zero()))
+            let _ = host.raise(id, "BP_OnLandingInterruptedNotify", [])
+            .None
         }
         // --- What only its picture shows ---
         // @derived ShooterGameServer.pdb APrimalCharacter::EnableIK: off on a server unless the class or the caller says so

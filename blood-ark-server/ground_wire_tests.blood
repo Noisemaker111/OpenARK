@@ -179,7 +179,6 @@ test "over UDP a rifle hit on a Stegosaurus is halved by its cooked BPAdjustDama
     // The cooked longneck does 280; every creature takes 0.7 of a bullet (`DamageTypeAdjusters`), and the
     // cooked Stego Blueprint multiplies that by its 0.5 plate modifier.
     assert std.f32.abs(before - srv.actors.health[0] - 98.0f32) < 1.0f32
-    assert srv.bp_runtime.events.damage_changed == 1u64
     assert srv.bp_runtime.total_bp_errors == 0u64
 
     // PlayerCharacterStatusComponent_BP: 20 oxygen and 0.05 melee a point; torpor does not level.

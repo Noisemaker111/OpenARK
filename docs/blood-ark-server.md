@@ -60,9 +60,9 @@ The bow, thrown spear, Simple Pistol and Longneck shoot with their cooked ammuni
 
 ## Live cooked Blueprints
 
-**Live cooked Blueprints** `[HEADLESS]` (no `[LIVE-REPLAY]` or stock-client check yet): the server runs `BPAdjustDamage` for every dino whose cooked class chain has one, official or mod, as it first sees the species (a Stegosaurus takes half from a rifle), and `BPGetFuelConsumptionMultiplier` for placed Tek Generators.
+**Live cooked Blueprints** `[HEADLESS]` (no `[LIVE-REPLAY]` or stock-client check yet): the server runs `BPAdjustDamage` of every dino that has one, official or mod, with the damage type, who struck it and where (a Stegosaurus takes half from a rifle), and `BPGetFuelConsumptionMultiplier` for placed Tek Generators.
 A Blueprint that fails to load or run is logged by class name and the hit lands unchanged.
-RCON `BpAotStats` counts runs, changes and errors.
+RCON `BpAotStats` counts errors.
 Not yet: Workshop structures (the server cannot place them) and every other Blueprint event.
 
 ## Survivor level-ups

@@ -348,8 +348,7 @@ fn ArkServer.ranged_hit(mut srv: ArkServer, ai: u64, victim: u64, p: u64, damage
     let by = srv.ranged.profiles[p].structure
     let kind = if by.type_ancestry.is_empty() { "" } else { by.type_ancestry[0].clone() }
     srv.strike(Blow { victim, by: ai.to_i32(), asked: s.damage, dealt: hit.damage_dealt, kind, impulse: by.impulse, way: .Point, from, at, bone: bone.clone() })
-    // A creature whose own script settles its damage takes it at the end of the tick.
-    let damage = if srv.gameplay.bp_hooked[victim] != 0u8 { damage } else { hit.damage_dealt }
+    let damage = hit.damage_dealt
     srv.total_weapon_hits += 1u64
     if s.hit_marker { srv.show_hit_marker(ai, victim) }
     if !hit.killed && s.torpor_later > 0.0f32 && s.torpor_secs > 0.0f32 {

@@ -24,6 +24,7 @@ priv fn read_creature_adjusters(chain: Vec<ChainLink>, prop: str, mut out: Vec<C
     for k in 0..items.len() {
         let .Struct { props } = items[k] else { continue }
         let rule = CreatureAdjuster { type_package: "", multiplier: 1.0f32, tamed_only: false, not_from_wild: false, not_from_tamed: false, only_from_wild: false, only_from_tamed: false }
+        let named = false
         for j in 0..props.props.len() {
             let p = props.props[j]
             let name = chain[c].pkg.name(p.name)
@@ -31,6 +32,7 @@ priv fn read_creature_adjusters(chain: Vec<ChainLink>, prop: str, mut out: Vec<C
             if name == "DamageTypeClass" {
                 if p.value is .Object { index } {
                     let package = ascii_lower_str(import_package_path(chain[c].pkg, index))
+                    named = !package.is_empty()
                     rule.type_package = if package.starts_with("/script/") { "" } else { package }
                 }
             } else if name == "DamageMultiplier" {
@@ -43,7 +45,8 @@ priv fn read_creature_adjusters(chain: Vec<ChainLink>, prop: str, mut out: Vec<C
             } else if name == "bOnlyUseMultiplierIfTamedDinoAttacker" { rule.only_from_tamed = on
             }
         }
-        out.push(move rule)
+        // A row whose type was never filled in fits nothing.
+        if named { out.push(move rule) }
     }
 }
 
@@ -58,6 +61,9 @@ pub fn ArkServer.load_creature_adjusters(mut srv: ArkServer, roots: ArkMapRoots,
     read_creature_adjusters(settings, "BaseDamageTypeAdjusters", mut rows)
     read_creature_adjusters(settings, "ExtraDamageTypeAdjusters", mut rows)
     let slot = species.to_u64()
+    // Whatever its name says, ARK's servers use it too: 71 creatures, bosses most of them, take three times every hit.
+    let always = chain_f32(body, "SinglePlayerIncomingDamageModifier", 0i32, 1.0f32)
+    if always != 1.0f32 { rows.push(CreatureAdjuster { type_package: "", multiplier: always, tamed_only: false, not_from_wild: false, not_from_tamed: false, only_from_wild: false, only_from_tamed: false }) }
     while srv.creature_adjusters.len() <= slot { srv.creature_adjusters.push(Vec.new<CreatureAdjuster>()) }
     srv.creature_adjusters[slot] = move rows
 }
@@ -83,6 +89,37 @@ fn ArkServer.creature_damage_factor(srv: ArkServer, victim: u64, type_ancestry: 
     let slot = srv.gameplay.species_id[victim].to_u64()
     if slot >= srv.creature_adjusters.len() { return 1.0f32 }
     share_taken(srv.creature_adjusters[slot], type_ancestry, by_dino, srv.gameplay.is_tamed[victim] != 0u8)
+}
+
+/// What a damage type makes of whoever it strikes: times what it cooks for the victim's class, and nothing at all to its own
+/// side when it spares that. `kind` is the type's package.
+/// @derived ShooterGameServer.pdb APrimalCharacter::AdjustDamage (0x004b9f40) UShooterDamageType TargetClassDamageScalers, bNoFriendlyDamage
+fn ArkServer.type_scale(mut srv: ArkServer, victim: u64, attacker: i32, kind: str) -> f32 needs { std.sys.Fs } {
+    if kind.is_empty() { return 1.0f32 }
+    let roots = srv.dino_registry.roots.clone()
+    if !srv.damage_types.contains(kind) { srv.damage_types.insert(kind.clone(), damage_of_type(roots, kind, 0.0f32)) }
+    let slot = srv.gameplay.species_id[victim].to_u64()
+    if !srv.victim_lines.contains(slot) {
+        let package = if srv.actors.kind[victim] == KIND_PLAYER { SURVIVOR_PAWN } else { match srv.dino_asset(slot.to_u16()) { .Some(asset) => asset.bp_package.clone(), .None => "" } }
+        let line = cooked_class_ancestry(roots, package)
+        let chain = Vec.new<ChainLink>()
+        push_class_chain(roots, package, mut chain)
+        push_native_ancestry(chain, mut line)
+        srv.victim_lines.insert(slot, move line)
+    }
+    let .Some(by) = srv.damage_types.get_view(kind) else { return 1.0f32 }
+    let friendly = attacker >= 0i32 && attacker.to_u64() < srv.gameplay.len() && srv.gameplay.targeting_team[attacker.to_u64()] == srv.gameplay.targeting_team[victim]
+    let .Some(line) = srv.victim_lines.get_view(slot) else { return 1.0f32 }
+    scale_against(by, line, friendly)
+}
+
+/// What damage of this type is multiplied by against somebody of these classes.
+/// @derived ShooterGameServer.pdb UShooterDamageType TargetClassDamageScalers, bNoFriendlyDamage
+fn scale_against(by: WeaponDamage, line: Vec<str>, friendly: bool) -> f32 {
+    if friendly && by.no_friendly { return 0.0f32 }
+    let scale = 1.0f32
+    for i in 0..by.target_scalers.len() { if line.contains(by.target_scalers[i].0.clone()) { scale = scale * by.target_scalers[i].1 } }
+    scale
 }
 
 test "a carnivore takes three fifths of a wild herbivore's bite and all of a tamed one's" {

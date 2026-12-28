@@ -88,7 +88,7 @@ priv fn read_adjusters(chain: Vec<ChainLink>, prop: str, mut out: Vec<DamageAdju
 
 /// The C++ classes under the last Blueprint of a chain, lowercased, most derived first.
 /// @derived ShooterGameServer.pdb UObjectBaseUtility::IsA over the native parents
-priv fn push_native_ancestry(chain: Vec<ChainLink>, mut out: Vec<str>) {
+fn push_native_ancestry(chain: Vec<ChainLink>, mut out: Vec<str>) {
     if chain.is_empty() { return }
     let pkg = chain[chain.len() - 1u64].pkg
     for i in 0..pkg.exports.len() {

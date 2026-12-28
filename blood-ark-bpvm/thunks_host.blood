@@ -334,10 +334,12 @@ pub struct AiControllerState {
     pub stance: u8
     /// `AggroEntries`: who angered it, by object, and how much.
     pub aggro: Vec<(u64, f32)>
+    /// Whether it runs from its target.
+    pub flees: bool
 }
 
 pub fn AiControllerState.new() -> AiControllerState {
-    AiControllerState { target: .None, stance: 0u8, aggro: [] }
+    AiControllerState { target: .None, stance: 0u8, aggro: [], flees: false }
 }
 
 // TribeRegistryState, IniConfigState, and parse_ue_bool live in `host_subsystems.blood`.
