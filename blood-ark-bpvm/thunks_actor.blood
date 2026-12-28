@@ -315,6 +315,13 @@ pub fn call_actor_thunk(
         }
         "hasauthority" => .Some(.Bool(host.is_server))
         "flushnetdormancy" | "forcenetupdate" => {
+            // Nothing is sent of what stands in no world.
+            // @derived ShooterGame.pdb AActor::ForceNetUpdate GetWorld
+            if lower_name == "forcenetupdate" && target is .Some(id) {
+                let none: Vec<Value> = []
+                let world = host.call_native(.Some(id), .Some("Actor"), "GetWorld", mut none) catch { _ => .Some(.Object(.Some(host.singleton_world))) }
+                if (world ?? Value.None).as_object().is_none() { return .Some(.None) }
+            }
             if target is .Some(id) { host.replication_events.push("flush:${id.id}") }
             .None
         }

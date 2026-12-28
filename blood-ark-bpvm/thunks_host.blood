@@ -1643,6 +1643,7 @@ pub fn has_native_thunk(_class_hint: Option<str>, func_name: str) -> bool {
         || has_thing_answer(lower)
         || has_player_answer(lower)
         || has_gear_answer(lower)
+        || has_round_answer(lower)
         || has_growth_answer(lower)
         || has_decision_answer(lower)
         || has_movement_answer(lower)
@@ -1720,6 +1721,9 @@ priv fn ArkNativeHost.dispatch_native_in(
     }
     if has_decision_answer(lower) {
         if call_decision_answer(mut host, target, lower, mut args) is .Some(res) { return (res, family) }
+    }
+    if has_round_answer(lower) {
+        if call_round_answer(mut host, target, lower, mut args) is .Some(res) { return (res, family) }
     }
     if has_player_answer(lower) {
         if call_player_answer(mut host, target, lower, mut args) is .Some(res) { return (res, family) }
