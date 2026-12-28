@@ -187,7 +187,7 @@ fn SlatePaint.measure(mut p: SlatePaint, doc: UmgDocument, id: u64, bank: UmgAss
 fn SlatePaint.wanted(p: SlatePaint, doc: UmgDocument, n: UmgWidgetNode, id: u64, bank: UmgAssetBank) -> (f32, f32) {
     let cls = n.class_name
     if cls == "Spacer" { return (n.spacer_w, n.spacer_h) }
-    if cls == "Image" { return if n.brush.present || n.brush.draw_as == .None { (n.brush.image_w, n.brush.image_h) } else { (0.0f32, 0.0f32) } }
+    if cls == "Image" { return (n.brush.image_w, n.brush.image_h) }
     if slate_is_text(cls) {
         let flow = slate_text(n, bank, 1.0f32, p.wide[id]) ?? return umg_text_size(n, bank, 1.0f32)
         return (flow.wide, flow.high)

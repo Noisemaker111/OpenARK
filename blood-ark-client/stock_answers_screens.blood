@@ -43,6 +43,8 @@ priv fn asked_screen(package: str) -> AskedScreen needs { std.sys.Fs, std.sys.En
     umg_open_inner_screens(root, mut doc)
     let bank = UmgAssetBank.new()
     umg_preload_fonts(doc, root, mut bank)
+    // ARK is asked for the screen's first moment.
+    for i in 0u64..doc.nodes.len() { if doc.nodes[i].fills_up { doc.nodes[i].percent = 0.0f32 } }
     let glass = UmgRect.new(0.0f32, 0.0f32, 1920.0f32, 1080.0f32)
     let p = slate_paint(doc, top, glass, glass, 1.0f32, UmgColor.white(), 0i32, bank)
     let order = Vec.with_capacity<(i32, u64)>(p.drawn.len())

@@ -1346,6 +1346,8 @@ pub struct UmgWidgetNode {
     pub bar_fill: UmgBarFill
     /// It has a look of its own for when it cannot be used, and is not dimmed then.
     pub undimmed: bool
+    /// A bar that fills up to its value from empty, once the screen is there.
+    pub fills_up: bool
     pub is_hovered: bool
     pub is_pressed: bool
     pub is_selected: bool
@@ -1942,11 +1944,8 @@ priv fn umg_build_widget_node_from_props(
     props: UmgProps,
     mut doc_fonts: Vec<str>,
 ) -> UmgWidgetNode {
-    // A scroll box hands on nothing its parent class has: neither how it is shown nor how it is moved. It does not call what does that.
-    // @derived UScrollBox::SynchronizeProperties, UWidget::SynchronizeProperties (ShooterGame.pdb)
-    let plain = cls == "ScrollBox"
-    let visibility = if plain { UmgVisibility.Visible } else { umg_parse_visibility(props) }
-    let render_opacity = if plain { 1.0f32 } else { std.f32.clamp(props.float_opt("RenderOpacity") ?? 1.0f32, 0.0f32, 1.0f32) }
+    let visibility = umg_parse_visibility(props)
+    let render_opacity = std.f32.clamp(props.float_opt("RenderOpacity") ?? 1.0f32, 0.0f32, 1.0f32)
     let render_tx = 0.0f32
     let render_ty = 0.0f32
     let render_sx = 1.0f32
@@ -1954,7 +1953,7 @@ priv fn umg_build_widget_node_from_props(
     let render_angle = 0.0f32
     let render_pivot_x = 0.5f32
     let render_pivot_y = 0.5f32
-    if !plain && props.get_idx("RenderTransform") is .Some(rti) {
+    if props.get_idx("RenderTransform") is .Some(rti) {
         if props.entries[rti].value is .Struct { props: rt } {
             if rt.vec_opt("Translation") is .Some((tx, ty, _)) {
                 render_tx = tx
@@ -2233,7 +2232,7 @@ priv fn umg_build_widget_node_from_props(
         line_height_pct = props.float_opt("LineHeightPercentage") ?? (if rich { 0.7f32 } else { 1.0f32 })
     } else if cls == "ProgressBar" {
         // One that slides to its value starts empty.
-        percent = if props.bool_opt("bInterpolatePercent") ?? false { 0.0f32 } else { props.float_opt("Percent") ?? 0.0f32 }
+        percent = props.float_opt("Percent") ?? 0.0f32
         bar_fill = umg_parse_bar_fill(props.text_opt("BarFillType") ?? "")
         let moving = umg_brush_of(umg_struct_of(props, "WidgetStyle"), "MarqueeImage", umg_sized_brush(20.0f32, 12.0f32))
         own_size = .Some((moving.image_w, moving.image_h))
@@ -2461,6 +2460,7 @@ priv fn umg_build_widget_node_from_props(
         inside_tint
         bar_fill
         undimmed: props.bool_opt("bUseDisabledStyle") ?? false
+        fills_up: cls == "ProgressBar" && (props.bool_opt("bInterpolatePercent") ?? false)
         is_hovered: false
         is_pressed: false
         is_selected
@@ -2608,9 +2608,33 @@ priv fn umg_decode_widget_recursive(
     .Some(node_id)
 }
 
-/// Decodes a real cooked UE 4.5 `UWidgetBlueprint` `.uasset` into a `UmgDocument`.
+/// What ARK makes of the elements of an asset. A scroll box hands on nothing its parent class has, neither how it is shown nor how
+/// it is moved: it does not call what does that.
+/// @derived UScrollBox::SynchronizeProperties, UWidget::SynchronizeProperties (ShooterGame.pdb)
+pub fn UmgDocument.build(mut doc: UmgDocument) {
+    for i in 0u64..doc.nodes.len() {
+        if doc.nodes[i].class_name != "ScrollBox" { continue }
+        doc.nodes[i].visibility = .Visible
+        doc.nodes[i].render_opacity = 1.0f32
+        doc.nodes[i].render_tx = 0.0f32
+        doc.nodes[i].render_ty = 0.0f32
+        doc.nodes[i].render_sx = 1.0f32
+        doc.nodes[i].render_sy = 1.0f32
+        doc.nodes[i].render_angle = 0.0f32
+    }
+}
+
+/// A screen's elements as ARK makes them from its cooked file.
 /// @derived UWidgetBlueprint / UWidgetTree (PrimalEarth/UI/CookingUI.uasset)
 pub fn decode_umg_blueprint(data: [u8], virtual_path: str) -> UmgDocument fails { Ue4Error } {
+    let doc = read_umg_blueprint(data, virtual_path)?
+    doc.build()
+    doc
+}
+
+/// A screen's elements with every value as its cooked file has it.
+/// @derived UWidgetBlueprint / UWidgetTree (PrimalEarth/UI/CookingUI.uasset)
+pub fn read_umg_blueprint(data: [u8], virtual_path: str) -> UmgDocument fails { Ue4Error } {
     let pkg = parse_package(data)?
     let .Some(wt_idx) = umg_find_runtime_widget_tree(pkg, data) else {
         fail uerr("package '$virtual_path' contains no UWidgetTree export")
@@ -3665,6 +3689,7 @@ pub fn decode_umg_blueprint_from_seekfree(
         }
     }
 
+    doc.build()
     doc
 }
 
