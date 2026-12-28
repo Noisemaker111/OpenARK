@@ -200,8 +200,9 @@ fn SlatePaint.wanted(p: SlatePaint, doc: UmgDocument, n: UmgWidgetNode, id: u64,
     if (cls == "EditableTextBox" || cls == "EditableText" || cls == "MultiLineEditableTextBox") && bank.asked_text_size.is_none() {
         // Room for the caret beside the text.
         let high = bank.file_font_height(n.font, 1.0f32)
-        let (w, _) = umg_text_size(n, bank, 1.0f32)
-        return (w + std.f32.max(1.0f32, high * 0.08f32), high + n.content_padding.top + n.content_padding.bottom)
+        let w = 0.0f32
+        for line in (if n.text.is_empty() { n.hint_text } else { n.text }).split("\n") { w = std.f32.max(w, bank.file_text_width(n.font, line, 1.0f32)) }
+        return (w + n.content_padding.left + n.content_padding.right + std.f32.max(1.0f32, high * 0.08f32), high + n.content_padding.top + n.content_padding.bottom)
     }
     if cls.contains("Editable") || cls == "ComboBoxString" { return umg_compute_desired_size(doc, id, bank, 1.0f32, 0u32) }
     if n.children.is_empty() || cls == "DataListPanel" || n.scroll.is_some() || cls == "UniformGridPanel" || cls == "GridPanel" { return p.wanted_list(doc, n, id, bank) }
@@ -293,12 +294,36 @@ fn slate_text(n: UmgWidgetNode, bank: UmgAssetBank, scale: f32, wide: f32) -> Op
         let high = bank.file_font_height(n.font, scale) + std.f32.trunc(std.f32.abs(n.shadow_off_y * scale))
         return .Some(UmgTextFlow { wide: std.f32.abs(n.shadow_off_x * scale), high: high * n.line_height_pct, lines: [(0u64, 0u64)], wides: [0.0f32] })
     }
+    if !n.font.has_font_obj {
+        let flow = slate_file_text(n, bank, scale)
+        // One that is broken into lines is measured with the letters it is shown in.
+        if !n.auto_wrap || wide <= 0.0f32 || flow.wide <= wide * scale { return .Some(move flow) }
+    }
     let fi = bank.font_index.lookup(umg_ascii_lower(n.font.font_path)) ?? return .None
     let font = bank.fonts[fi]
     let codes = slate_codes(n.text)
     let room = if n.auto_wrap && wide > 0.0f32 { std.f32.max(wide * scale, 0.01f32) } else { 0.0f32 }
     let breaks = if room > 0.0f32 && bank.line_rules is .Some(r) { r.breaks(codes.view_of()) } else { [] }
     .Some(umg_flow_text(font, codes.view_of(), breaks.view_of(), umg_compute_font_scale(font, n.font, scale), scale, room, slate_line_height(n, font, scale), n.shadow_off_x * scale))
+}
+
+/// The lines of a text whose letters are a font file's.
+/// @derived FTextBlockLayout::ComputeDesiredSize, FSlateFontMeasure::Measure (ShooterGame.pdb)
+fn slate_file_text(n: UmgWidgetNode, bank: UmgAssetBank, scale: f32) -> UmgTextFlow {
+    let lines = n.text.replace("\r\n", "\n").split("\n")
+    let shadow = std.f32.abs(n.shadow_off_x * scale)
+    let high = (bank.file_font_height(n.font, scale) + std.f32.trunc(std.f32.abs(n.shadow_off_y * scale))) * n.line_height_pct
+    let flow = UmgTextFlow { wide: 0.0f32, high: high * lines.len().to_f32(), lines: [], wides: [] }
+    let from = 0u64
+    for i in 0u64..lines.len() {
+        let long = codes_in(lines[i])
+        let wide = bank.file_text_width(n.font, lines[i], scale) + shadow
+        flow.lines.push((from, from + long))
+        flow.wides.push(wide)
+        flow.wide = std.f32.max(flow.wide, wide)
+        from += long + 1u64
+    }
+    flow
 }
 
 /// A shadow that falls up lifts the line's foot as well, and so counts twice.
@@ -571,7 +596,7 @@ fn SlatePaint.scroll(mut p: SlatePaint, doc: UmgDocument, n: UmgWidgetNode, all:
         let (id, r) = placed[i]
         let at = panel.child(doc.nodes[id], r.x, r.y, r.w, r.h, 1.0f32)
         if cut.both(at.clip(whole)).is_nothing() && bank.asked_text_size.is_none() { continue }
-        top = std.num.max(top, p.element(doc, id, at, at.clip(whole), at.seen(whole), layer + 2i32, style, on, bank))
+        top = std.num.max(top, p.element(doc, id, at, cut.both(at.clip(whole)), at.seen(whole), layer + 2i32, style, on, bank))
     }
     for end in [false, true] {
         let b = if end { st.end_shadow } else { st.start_shadow }

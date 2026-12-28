@@ -64,7 +64,9 @@ fn AskedScreen.pointed(mut s: AskedScreen, function: str, subject: str, n: Vec<f
         while said.len() < MOUSE_DEEPEST { said.push(0.0f32) }
         return .Some(said)
     }
-    let step = n[0].to_u64()
+    // Where the glass is given too, its size comes first.
+    let first = if n.len() > 2u64 { 2u64 } else { 0u64 }
+    let step = n[first].to_u64()
     if !function.starts_with("FSlateApplication::") {
         let want: UmgHeard = if function == "UButton::SlateHandleClicked" { .Clicked } else if function.ends_with("::HandleOnTextChanged") { .Changed } else { .Committed }
         for k in 0u64..s.heard[step].len() {
@@ -73,7 +75,7 @@ fn AskedScreen.pointed(mut s: AskedScreen, function: str, subject: str, n: Vec<f
         }
         return .Some([0.0f32])
     }
-    let row = n[1].to_u64()
+    let row = n[first + 1u64].to_u64()
     .Some(if row < s.told[step].len() { s.told[step][row].clone() } else { [] })
 }
 

@@ -1,8 +1,8 @@
 """Which of ARK's functions the answers about its screens, effects, animations and the wire hang on.
 
-    python client-answers/reached.py <screens|mouse|effects|wire|animations> ran [<part of a name>]     every function of the client's list that runs while one is made, played and painted
-    python client-answers/reached.py <screens|mouse|effects|wire|animations> without                    does one again with each of them made to do nothing
-    python client-answers/reached.py <screens|mouse|effects|wire|animations> write                      writes them down with the answers
+    python client-answers/reached.py <screens|mouse|keys|effects|wire|animations> ran [<part of a name>]     every function of the client's list that runs while one is made, played and painted
+    python client-answers/reached.py <screens|mouse|keys|effects|wire|animations> without                    does one again with each of them made to do nothing
+    python client-answers/reached.py <screens|mouse|keys|effects|wire|animations> write                      writes them down with the answers
 
 Each goes on where it was stopped, from what it keeps in /var/tmp/stock-answers.
 
@@ -58,6 +58,7 @@ class Screens:
 class Mouse(Screens):
     """The screens with the mouse over them: moved, pressed and let go on up to eight elements of each."""
     sheets = {f: "mouse.tsv" for f in ("FSlateApplication::OnMouseMove", "FSlateApplication::OnMouseDown", "FSlateApplication::OnMouseUp", "UButton::SlateHandleClicked", "SEditableText::OnFocusLost")}
+    file = "mouse.tsv"
     # ARK's application keeps where the mouse was, so each asks a new one.
     fresh = True
 
@@ -67,22 +68,39 @@ class Mouse(Screens):
         self.pointer = pointer_questions
         self.q.ARK, self.q.PLACED = self.ark, self.placed
         self.pointer.SCREENS, self.pointer.APP = self.screens, self.pointer.application(self.ark)
-        self.places = dict.fromkeys(line.split("\t")[1] for line in (HERE / "answers/mouse.tsv").read_text().splitlines() if line.startswith(next(iter(self.sheets)) + "\t"))
-        # What a screen that stands hangs on already needs no mouse to be asked.
-        self.known = {name for sheet in (HERE / "answers").glob("*.tsv") if sheet.name != "mouse.tsv" for line in sheet.read_text().splitlines() if line.startswith("%= ") for name in line.split("\t")[2].split(" ")}
+        self.places = dict.fromkeys(line.split("\t")[1] for line in (HERE / "answers" / self.file).read_text().splitlines() if line.startswith("FSlateApplication::"))
+        # What another sheet hangs on already needs not be asked by this one.
+        self.known = {name for sheet in (HERE / "answers").glob("*.tsv") if sheet.name != self.file for line in sheet.read_text().splitlines() if line.startswith("%= ") for name in line.split("\t")[2].split(" ")}
 
     def subjects(self):
         return sorted(self.places, key=lambda s: len(self.screens[s.split(" ")[0]]["objects"]))
 
+    def ask(self, package):
+        return self.pointer.session(package)
+
+    def rows(self, subject, said):
+        return self.pointer.rows_of(said) if self.pointer.subject_of(subject.split(" ")[0], said) == subject else {}
+
     def told(self, subject):
-        _, said, _ = self.pointer.session(subject.split(" ")[0])
+        _, said, _ = self.ask(subject.split(" ")[0])
         if "stopped" in said:
             from ark_image import Unanswered
             raise Unanswered(said["stopped"])
-        said = json.loads(json.dumps(said))
-        # Another way to go is another answer too.
-        right = self.pointer.subject_of(subject.split(" ")[0], said) == subject
-        return {f: [row for _, row in rows] for f, rows in self.pointer.rows_of(said).items()} if right else {}
+        # Another way to go is another answer too: then there are none.
+        return {f: [row for _, row in rows] for f, rows in self.rows(subject, json.loads(json.dumps(said))).items()}
+
+
+class Keys(Mouse):
+    """The screens typed in, with the wheel turned and clicked twice."""
+    file = "keys.tsv"
+    sheets = {line[2:].split("\t")[0]: "keys.tsv" for line in (HERE / "answers/keys.tsv").read_text().splitlines() if line.startswith("# ")}
+
+    def ask(self, package):
+        return self.pointer.typed(package)
+
+    def rows(self, subject, said):
+        package = subject.split(" ")[0]
+        return self.pointer.typed_rows(said, self.screens[package]["objects"]) if self.pointer.typed_subject(package, said) == subject else {}
 
 
 class Effects:
@@ -411,8 +429,8 @@ if __name__ == "__main__":
     kind, mode, *part = sys.argv[1:]
     KEPT, FORK = Path("/var/tmp/stock-answers"), multiprocessing.get_context("fork")
     RAN, WITHOUT = KEPT / f"reached-{kind}.jsonl", KEPT / f"without-{kind}.jsonl"
-    PROCESSES = 2 if kind in ("screens", "mouse") else os.cpu_count()
-    KIND = {"screens": Screens, "mouse": Mouse, "effects": Effects, "wire": Wire, "animations": Animations}[kind]()
+    PROCESSES = 2 if kind in ("screens", "mouse", "keys") else os.cpu_count()
+    KIND = {"screens": Screens, "mouse": Mouse, "keys": Keys, "effects": Effects, "wire": Wire, "animations": Animations}[kind]()
     from ark_image import Unanswered
     PLACES = places(KIND.ark)
     if mode == "ran":

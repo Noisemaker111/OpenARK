@@ -138,6 +138,7 @@ def what_is_there(ark, s, grid):
 HANDLERS = {"OnMouseDown": lambda s: (s.window, 0, 0), "OnMouseUp": lambda s: (0,), "OnMouseDoubleClick": lambda s: (s.window, 0, 0)}
 # How long lies between two steps with keys, in seconds.
 TICK = 0.1
+GLASS = f"{q.number_text(1920.0)} {q.number_text(1080.0)}"
 LEFT, HOME, END, DELETE, ENTER = 0x25, 0x24, 0x23, 0x2E, 0x0D
 
 
@@ -320,7 +321,7 @@ def typed_rows(r, kinds):
     end = max((k for k, step in enumerate(r["steps"]) if step[0] in own), default=None)
     for k, (what, _, _, _, said, rows, *_) in enumerate(r["steps"]):
         if what in own:
-            out.setdefault("FSlateApplication::" + what, []).extend((f"{k} {n}", row) for n, row in enumerate(rows) if not n or k == end or n >= len(last) or row != last[n])
+            out.setdefault("FSlateApplication::" + what, []).extend((f"{GLASS} {k} {n}", row) for n, row in enumerate(rows) if not n or k == end or n >= len(last) or row != last[n])
         for event in ("OnTextChanged", "OnTextCommitted"):
             for at in dict.fromkeys(at for name, at in said if name == event):
                 out.setdefault(f"U{kinds[str(at)]['kind']}::Handle{event}", []).append((str(k), str(at)))
@@ -336,7 +337,7 @@ def write_typed(asked):
             steps.setdefault(function, []).extend(f"{function}\t{typed_subject(package, r)}\t{asks}\t{says}" for asks, says in rows)
     out = []
     for function, rows in sorted(steps.items()):
-        out += [f"# {function}\t" + (f"step number\t{q.TOLD}" if function.startswith("FSlateApplication::") else "step\ttold"), *rows]
+        out += [f"# {function}\t" + (f"glass.width glass.height step number\t{q.TOLD}" if function.startswith("FSlateApplication::") else "step\ttold"), *rows]
     (q.HERE / "answers/keys.tsv").write_text("\n".join(out) + "\n")
     print(len(out), "lines")
 
