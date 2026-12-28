@@ -195,3 +195,128 @@ test "client scripts finish deferred fields in bunch order before begin play" {
     s.apply(id, c.said, news)
     assert(s.host.held(id, "Updated").as_i32() == 1i32)
 }
+
+test "client scripts animate independent meshes, including dedicated-server exclusions" {
+    let s = ClientScripts.new("")
+    s.host.memory.register_class(blood_ark_bpvm.ClassDef.new("Parent", .Some("AnimInstance")))
+    s.host.memory.register_class(blood_ark_bpvm.ClassDef.new("Animal", .Some("Actor")))
+    copy_on(mut s, "BlueprintUpdateAnimation", "Seen")
+    s.meshes.insert("Animal", [
+        ClientMesh { name: "CharacterMesh0", property: "Mesh", graph: "/Game/Anim", class: "Parent", rate: 1.0f32 },
+        ClientMesh { name: "Wing", property: "Wing", graph: "/Game/Anim", class: "Parent", rate: 0.5f32 },
+    ])
+    let a = sample_spawn("/Game/Animal.Default__Animal_C")
+    s.open_actor(a, "Animal", WireSaid.new(), [])
+    let .Some(id) = s.actors.lookup(a.guid) else { assert false; return }
+    let .Some(mesh) = s.host.held(id, "Mesh").as_object() else { assert false; return }
+    let .Some(anim) = s.host.held(mesh, "AnimScriptInstance").as_object() else { assert false; return }
+    assert(s.host.get_owner(anim) == .Some(mesh) && s.host.get_owner(mesh) == .Some(id))
+    s.host.keep(mesh, "bNeverTickOnDediServer", .Bool(true))
+    s.host.keep(anim, "Seen", .Int(4i32))
+    s.open_actor(a, "Animal", WireSaid.new(), [])
+    s.frame(0.1f32)
+    assert(s.host.held(anim, "BlueprintUpdateAnimation").as_i32() == 4i32 && s.host.animated.len() == 2u64)
+    s.close_actor(a.guid)
+    assert(s.host.animated.is_empty())
+}
+
+@tag("game-files")
+test "client scripts attach the Rock Drake's actual cooked animation class" {
+    provide { std.sys.Host } {
+        let root = std.sys.Env.var("OPENARK_SCRIPT_CONTENT") ?? return
+        let files = drop_content(root)
+        let package = "/Game/Aberration/Dinos/RockDrake/RockDrake_Character_BP"
+        let s = ClientScripts.new("Aberration")
+        let .Some(class) = s.load_class(files, package) else { assert false; return }
+        s.prepare_meshes(files, package, class)
+        let a = sample_spawn("$package.Default__RockDrake_Character_BP_C")
+        s.open_actor(a, class, WireSaid.new(), [])
+        s.frame(0.1f32)
+        let .Some(id) = s.actors.lookup(a.guid) else { assert false; return }
+        let .Some(mesh) = s.host.held(id, "Mesh").as_object() else { assert false; return }
+        let .Some(anim) = s.host.held(mesh, "AnimScriptInstance").as_object() else { assert false; return }
+        let name = s.host.memory.get_class_name(anim) ?? ""
+        assert(name == "RockDrake_AnimBlueprint_C")
+        assert(s.host.class_has_script(name, "BlueprintUpdateAnimation"))
+        s.close_actor(a.guid)
+        assert(s.host.animated.is_empty())
+    }
+}
+
+fn animation_request(c: WireClass, name: str, values: Vec<WireValue>) -> ClientBitWriter fails { ClientNetError } {
+    let .Some(call) = c.call(name) else { fail ClientNetError { detail: name.clone() } }
+    let words = ClientBitWriter.new()
+    call.write(mut words, values, WireItems.none())?
+    let w = ClientBitWriter.new()
+    w.write_int_wrapped(call.field, c.fields)
+    w.write_int_packed(words.num_bits.to_u32())
+    w.write_bits(words.buf.view_of(), words.num_bits)
+    w
+}
+
+@tag("game-files")
+test "client scripts hear a Basilisk montage from a network call and dispatch its cooked mark" {
+    provide { std.sys.Host } {
+        let root = std.sys.Env.var("OPENARK_SCRIPT_CONTENT") ?? return
+        let files = drop_content(root)
+        let package = "/Game/Aberration/Dinos/Basilisk/Basilisk_Character_BP"
+        let montage = "/Game/Aberration/Dinos/Basilisk/Animations/Basilisk_Bury_Montage"
+        let s = ClientScripts.new("Aberration")
+        let .Some(class) = s.load_class(files, package) else { assert false; return }
+        s.prepare_meshes(files, package, class)
+        let a = sample_spawn("$package.Default__Basilisk_Character_BP_C")
+        s.open_actor(a, class, WireSaid.new(), [])
+        let .Some(id) = s.actors.lookup(a.guid) else { assert false; return }
+        let .Some(layout) = s.motion_calls.get_view(class) else { assert false; return }
+        let cache = ClientNetGuidCache.new()
+        cache.paths.insert(5u32, "$montage.Basilisk_Bury_Montage")
+        let w = animation_request(layout, "ClientPlayAnimation", [wire_object(5u32), wire_float(1.0f32), wire_name("None"), wire_bit(false), wire_bit(false)])?
+        let .Some(mesh) = s.host.held(id, "Mesh").as_object() else { assert false; return }
+        let .Some(anim) = s.host.held(mesh, "AnimScriptInstance").as_object() else { assert false; return }
+        s.motion_message(files, id, true, cache, w.num_bits, w.buf.view_of())
+        assert(s.host.animated.get_view(anim.id) is .Some(before) && before.plays.is_empty())
+        s.motion_message(files, id, false, cache, w.num_bits, w.buf.view_of())
+        s.read_animations(files)
+        assert(s.host.animated.get_view(anim.id) is .Some(after) && !after.plays.is_empty())
+        assert(!s.host.has_run(class, "AnimNotify_StartBury"))
+        for _ in 0..100u64 {
+            s.frame(0.05f32)
+            if s.host.has_run(class, "AnimNotify_StartBury") { break }
+        }
+        assert(s.host.has_run(class, "AnimNotify_StartBury"))
+    }
+}
+
+test "client scripts select the attack and target from the creature's channel" {
+    let c = ClientNetGuidCache.new()
+    c.made.insert(12u32, "/Game/Animal.Default__Animal_C")
+    let ch = CLIENT_CH_FIRST_DINO
+    let channels = Map.new<u32, u32>()
+    channels.insert(ch, 12u32)
+    let w = wire_send("APrimalDinoCharacter", "ServerToClientsPlayAttackAnimation", [
+        wire_number(0u64), wire_number(2u64), wire_float(1.0f32), wire_name("None"), wire_bit(false), wire_bit(false), wire_object(14u32),
+    ])
+    let b = ClientBunch { ch_index: ch, ch_type: NET_CH_ACTOR, open: false, close: false, has_guids: false,
+        has_must_be_mapped_guids: false, num_bits: w.num_bits, data: move w.buf }
+    let status = ReplicatedPlayerStatus.default_empty()
+    let actors = Map.new<u32, ReplicatedActorState>()
+    let structures = Map.new<u32, ReplicatedStructureState>()
+    let day: Option<f32> = .None
+    let _ = decode_actor_channel_bunch_with_structures_into(b, mut c, mut channels, mut status, mut actors, mut structures, mut day)?
+    assert(c.script_events.len() == 1u64)
+    let .Call(guid, bits, payload) = c.script_events[0] else { assert false; return }
+    assert(guid == 12u32)
+    let .Some(h) = animation_message(wire_class("APrimalDinoCharacter"), bits, payload.view_of())? else { assert false; return }
+    let s = ClientScripts.new("")
+    let who = s.host.memory.spawn_object("Animal", "PrimalDinoCharacter")
+    let target = s.host.memory.spawn_object("Prey", "PrimalDinoCharacter")
+    s.actors.insert(14u32, target)
+    let first = s.host.memory.spawn_object("First", "AnimMontage")
+    let attack = blood_ark_bpvm.Value.Struct { type_name: "DinoAttackInfo", fields: [
+        blood_ark_bpvm.StructFieldEntry { name: "AttackAnimations", val: .Array([.Object(.Some(first))]) },
+    ] }
+    s.host.keep(who, "AttackInfos", .Array([move attack]))
+    s.attack_animation(who, h)
+    assert(s.host.held(who, "LastPlayedAttackAnimation") == blood_ark_bpvm.Value.Int(0i32))
+    assert(s.host.held(who, "Target").as_object() == .Some(target))
+}
