@@ -16,13 +16,6 @@ pub struct TameParams {
     pub ineffectiveness_multiplier: f32
     pub tamed_level_multiplier: f32
     pub health_multiplier: f32
-    pub health_add: f32
-    pub health_taming_multiplier: f32
-    pub food_taming_multiplier: f32
-    pub melee_add: f32
-    pub melee_taming_multiplier: f32
-    pub speed_add: f32
-    pub torpor_add: f32
     /// What each base level adds to max torpor, as a part of the level-1 max.
     pub torpor_per_level: f32
     /// Food points per second lost while knocked out and wild; negative keeps the row's drain.
@@ -62,13 +55,6 @@ pub fn TameParams.native() -> TameParams {
         ineffectiveness_multiplier: 1.0f32,
         tamed_level_multiplier: 0.5f32,
         health_multiplier: 1.0f32,
-        health_add: 0.0f32,
-        health_taming_multiplier: 0.0f32,
-        food_taming_multiplier: 0.0f32,
-        melee_add: 0.0f32,
-        melee_taming_multiplier: 0.0f32,
-        speed_add: 0.0f32,
-        torpor_add: 0.0f32,
         torpor_per_level: 0.0f32,
         asleep_food_drain: -1.0f32,
         torpor_scale: 1.0f32,
@@ -387,13 +373,6 @@ pub fn load_dino_rules(roots: ArkMapRoots, dino: str, items: Vec<FoodItemFacts>)
         ineffectiveness_multiplier: chain_f32(status, "TamingIneffectivenessMultiplier", 0i32, native.ineffectiveness_multiplier),
         tamed_level_multiplier: chain_f32(status, "MaxTamingEffectivenessBaseLevelMultiplier", 0i32, native.tamed_level_multiplier),
         health_multiplier: chain_f32(status, "TamedBaseHealthMultiplier", 0i32, 1.0f32) * chain_f32(body, "ExtraTamedBaseHealthMultiplier", 0i32, 1.0f32),
-        health_add: chain_f32(status, "TamingMaxStatAdditions", 0i32, 0.0f32),
-        health_taming_multiplier: chain_f32(status, "TamingMaxStatMultipliers", 0i32, 0.0f32),
-        food_taming_multiplier: chain_f32(status, "TamingMaxStatMultipliers", 4i32, 0.0f32),
-        melee_add: chain_f32(status, "TamingMaxStatAdditions", 8i32, 0.0f32),
-        melee_taming_multiplier: chain_f32(status, "TamingMaxStatMultipliers", 8i32, 0.0f32),
-        speed_add: chain_f32(status, "TamingMaxStatAdditions", 9i32, 0.0f32),
-        torpor_add: chain_f32(status, "TamingMaxStatAdditions", 2i32, 0.0f32),
         torpor_per_level: chain_f32(status, "TheMaxTorporIncreasePerBaseLevel", 0i32, 0.06f32),
         asleep_food_drain: food_rate * chain_f32(status, "ProneWaterFoodConsumptionMultiplier", 0i32, 1.0f32),
         torpor_scale: 1.0f32,
@@ -447,30 +426,15 @@ pub fn DinoRules.apply(r: DinoRules, mut gp: ActorGameplay.SoA, i: u64) {
     }
 }
 
-/// Turns a wild dino into its tamer's, by how well it was tamed.
+/// Turns a wild dino into its tamer's. `ArkServer.grow_by_taming` then gives it the levels of how well it was tamed.
+/// @derived ShooterGameServer.pdb APrimalDinoCharacter::TameDino (0x0065ffd0)
 @budget(max_heap_allocs: 0)
-pub fn complete_tame(mut actors: WorldActor.SoA, mut gp: ActorGameplay.SoA, i: u64, mults: GameplayMultipliers, mut counters: AiTickCounters) {
+pub fn complete_tame(mut actors: WorldActor.SoA, mut gp: ActorGameplay.SoA, i: u64, mut counters: AiTickCounters) {
     let p = gp.tame[i]
-    // @derived ShooterGameServer.pdb UPrimalCharacterStatusComponent::SetTamed, UPrimalCharacterStatusComponent::ApplyTamingStatModifiers (0x0057f600)
-    let eff = gp.taming_effectiveness[i]
     gp.is_tamed[i] = 1u8
     gp.unconscious[i] = 0u8
     gp.torpor[i] = 0.0f32
     gp.taming_affinity[i] = gp.required_tame_affinity[i]
-    // The levels taming adds are base levels, as if the creature had been born with them.
-    let level = gp.base_level[i]
-    gp.base_level[i] = level + (level.to_f32() * p.tamed_level_multiplier * eff).to_i32()
-    // Each stat then gets its addition and its multiplier, by the server's own scales for health and melee. A creature
-    // keeps the health it had.
-    let hp = actors.max_health[i] * p.health_multiplier + p.health_add * mults.tamed_add[0]
-    actors.max_health[i] = hp * (1.0f32 + p.health_taming_multiplier * mults.tamed_affinity[0] * eff)
-    gp.max_torpor[i] = gp.max_torpor[i] * (1.0f32 + p.torpor_per_level * (gp.base_level[i] - 1i32).to_f32())
-        / (1.0f32 + p.torpor_per_level * (level - 1i32).to_f32()) + p.torpor_add
-    gp.max_food[i] = gp.max_food[i] * (1.0f32 + p.food_taming_multiplier * mults.tamed_affinity[4] * eff)
-    // Melee is one and what it adds, so its multiplier takes in the one.
-    let melee = gp.melee_damage_mult[i] + p.melee_add * mults.tamed_add[8]
-    gp.melee_damage_mult[i] = melee * (1.0f32 + p.melee_taming_multiplier * mults.tamed_affinity[8] * eff)
-    gp.speed_mult[i] = gp.speed_mult[i] + p.speed_add * mults.tamed_add[9]
     if gp.taming_team_id[i] > 0i32 {
         gp.targeting_team[i] = gp.taming_team_id[i]
     } else if gp.owner_actor_idx[i] >= 0i32 {
@@ -505,7 +469,7 @@ pub fn step_sleeping_tame(mut actors: WorldActor.SoA, mut gp: ActorGameplay.SoA,
             gp.taming_effectiveness[i] = p.effectiveness(gp.tame_ineffectiveness[i])
             counters.tame_bites_eaten += 1u32
 
-            if gp.taming_affinity[i] >= gp.required_tame_affinity[i] { complete_tame(mut actors, mut gp, i, mults, mut counters) }
+            if gp.taming_affinity[i] >= gp.required_tame_affinity[i] { complete_tame(mut actors, mut gp, i, mut counters) }
         }
     }
 }

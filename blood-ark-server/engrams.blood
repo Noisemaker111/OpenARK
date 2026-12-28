@@ -68,11 +68,14 @@ pub fn EngramBook.index_of(book: EngramBook, kind: u16) -> Option<u64> {
     .None
 }
 
+/// The experience the next level costs after `gained` ones, on one of the game's ramps. None past its end.
+/// @derived ShooterGameServer.pdb UPrimalCharacterStatusComponent::GetExperienceRequiredForNextLevelUp (0x00582690)
+pub fn next_level_cost(ramp: Vec<f32>, gained: u16) -> Option<f32> { ramp.get_cloned(gained.to_u64()) }
+
 /// Whether `xp` buys the next level after `extra_level` bought ones; never past the ramp's end.
 /// @derived ShooterGameServer.pdb UPrimalCharacterStatusComponent::HasExperienceForLevelUp (0x00582e80), GetExperienceRequiredForNextLevelUp (0x00582690)
 pub fn EngramBook.has_experience_for_level_up(book: EngramBook, extra_level: u16, xp: f32) -> bool {
-    let next = extra_level.to_u64()
-    next < book.level_xp.len() && xp >= book.level_xp[next]
+    match next_level_cost(book.level_xp, extra_level) { .Some(cost) => xp >= cost, .None => false }
 }
 
 /// Points granted by every level-up so far. A level past the cooked table grants 1.

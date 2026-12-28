@@ -18,6 +18,7 @@ from pathlib import Path
 import attack_questions  # noqa: F401
 import damage_questions  # noqa: F401
 import item_questions  # noqa: F401
+import level_questions  # noqa: F401
 import place_questions  # noqa: F401 - each file adds its families
 import target_questions  # noqa: F401
 from blueprints import reader
