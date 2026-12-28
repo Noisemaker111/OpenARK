@@ -149,6 +149,11 @@ priv fn fast_travel_round() needs { std.sys.Net, std.sys.Fs, std.sys.Env, std.sy
     fast_travel_play(qfd, gfd, cfd, std.sys.Net.local_port(gfd)?)?
 }
 
+/// Whether peer 0's client was told its own survivor plays `key` as it came into the world.
+priv fn getting_up(srv: ArkServer, key: str) -> bool {
+    srv.layout_char.get_by_name(srv.peers[0].char_channel.rep_state.values, key) is .Some(.Bool { v }) && v
+}
+
 priv fn fast_travel_play(qfd: std.os.Fd, gfd: std.os.Fd, cfd: std.os.Fd, port: u16) needs { std.sys.Net, std.sys.Fs, std.sys.Env, std.sys.Clock } fails { std.sys.IoError } {
     let game = std.sys.SocketAddr.V4 { ip: std.sys.Ipv4Addr.from_bits(0x7F00_0001u32), port }
     let srv = ArkServer.new("Travel", "TheIsland", port, WorldActor.SoA.with_capacity(0u64))
@@ -172,6 +177,9 @@ priv fn fast_travel_play(qfd: std.os.Fd, gfd: std.os.Fd, cfd: std.os.Fd, port: u
     let old_pawn = srv.peers[0].char_guid
     let ch = ActorChannel.new(CH_IDX_PLAYER_CONTROLLER, pc, build_player_controller_layout())
     let nc = build_player_controller_net_cache()
+    // Nobody gets up in a world that has only just loaded.
+    assert !getting_up(srv, "bPlaySpawnAnim") && !getting_up(srv, "bPlayFirstSpawnAnim")
+    srv.tick_count += 100u64
     // There, back, and there again: the last is refused while the far bed cools down.
     for round in 0..3u64 {
         let args = Vec.with_capacity<RepPropValue>(2u64)
@@ -182,6 +190,11 @@ priv fn fast_travel_play(qfd: std.os.Fd, gfd: std.os.Fd, cfd: std.os.Fd, port: u
         if round == 0u64 {
             assert srv.actors.px[ai] == far_x && srv.actors.health[ai] < 40.0f32 && srv.peers[0].char_guid != old_pawn
             assert srv.structures.death_bags.len() == 1u64 && srv.structures.death_bags[0].body_secs == 0.0f32
+            assert getting_up(srv, "bPlaySpawnAnim") && !getting_up(srv, "bPlayFirstSpawnAnim")
+            // Someone who comes to see them later finds them standing.
+            let begun = srv.rising.lookup(ai)
+            srv.rising.insert(ai, Rising { until: srv.world_time_secs() - 1.0, first: false })
+            assert begun.is_some() && srv.layout_char.get_by_name(srv.seen_pawn_props(0u64, ai), "bPlaySpawnAnim") is .Some(.Bool { v }) && !v
             assert srv.structures.death_bags[0].inventory.count_kind(ITEM_WOOD) == 7u32 && srv.inventories[ai].count_kind(ITEM_WOOD) == 0u32
         }
     }
