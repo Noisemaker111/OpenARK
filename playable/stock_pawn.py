@@ -64,7 +64,7 @@ def component(world, actor, name, template, owner):
     if kind == 'UPrimalInventoryComponent':
         a.call('UPrimalInventoryComponent::OnComponentCreated', ptr)
         a.call('UPrimalInventoryComponent::OnRegister', ptr)
-    elif kind == 'UPrimalCharacterStatusComponent':
+    elif kind in ('UPrimalCharacterStatusComponent', 'UPrimalPlayerStatusComponent'):
         a.call('UActorComponent::OnRegister', ptr)
     return ptr
 
@@ -155,8 +155,10 @@ def inventory_and_replication(world):
         return obj
 
     a.answer('StaticConstructObject', register)
-    rva, original = a.first_bytes['UPrimalItem::GenerateItemID']
-    a.uc.mem_write(BASE + rva, original[:5])
+    for name in ('UPrimalItem::GenerateItemID', 'UPrimalCharacterStatusComponent::ServerSyncReplicatedValues',
+                 'UPrimalCharacterStatusComponent::NetSyncMaxStatusValues'):
+        rva, original = a.first_bytes[name]
+        a.uc.mem_write(BASE + rva, original[:5])
 
     # GeneratePropertySerializeBlock+0x15 checks whether its PreLoadMap delegate is bound.
     a.write(BASE + 0x498e82c, bytes(1))
@@ -241,6 +243,9 @@ def possession(a, pc, ps, writes, calls):
     for field in ('MyInventoryComponent', 'MyCharacterStatusComponent', 'RootComponent'):
         if not a.get(pawn, 'AShooterCharacter', field):
             raise Unanswered(f'missing {field} on the new pawn')
+    status = a.get(pawn, 'AShooterCharacter', 'MyCharacterStatusComponent')
+    if not all(a.get(status, 'UActorComponent', key) for key in ('bRegistered', 'bHasBeenInitialized')):
+        raise Unanswered('stock survivor status did not initialize')
     replies = []
     for obj, row in calls:
         target = {'group': ps, 'clear': pawn}.get(row[0], pc)

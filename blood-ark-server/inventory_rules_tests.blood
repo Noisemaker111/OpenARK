@@ -63,6 +63,18 @@ test "an inventory takes only what its class allows, as much as it allows, and o
 }
 
 @tag("game-files")
+test "a tamed creature wears what the inventory its class names has a place for" {
+    provide { std.sys.Host } {
+        let book = ClassBook.new()
+        let roots = find_ark_content_roots("")
+        let i = book.find_bag(roots, "/Game/PrimalEarth/Dinos/Stego/Stego_Character_BP")
+        let bag = book.classes[i]
+        assert bag.package.contains("Inventory")
+        assert has_a_place(bag, 5i32, false) && !has_a_place(bag, 3i32, false)
+    }
+}
+
+@tag("game-files")
 test "a bench makes its own list at its own price, and what needs a bench is not made by hand" {
     provide { std.sys.Host } {
         let srv = lone_survivor("Bench")

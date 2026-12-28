@@ -38,6 +38,24 @@ priv fn frame_bits(bits: u64, count: u64) -> str {
 
 priv fn frame_float(v: f32) -> str { "f${frame_bits(std.f32.to_bits(v).to_u64(), 8u64)}" }
 
+/// Mirror the script asker's escaping for names, strings and call labels.
+fn frame_quote(s: str) -> str {
+    let out = std.bytes.Bytes.new()
+    for i in 0..s.len() {
+        let b = s.byte(i)
+        match b {
+            '%' | '\t' | '\r' | '\n' | ';' | '|' | '!' | '(' | ')' | '=' | ',' | '[' | ']' | '@' | '>' => {
+                let digits = frame_bits(b.to_u64(), 2u64)
+                out.push_byte('%')
+                out.push_byte(digits.byte(0u64))
+                out.push_byte(digits.byte(1u64))
+            }
+            _ => out.push_byte(b)
+        }
+    }
+    std.text.from_utf8_lossy(out.view_of())
+}
+
 priv fn frame_value(c: Cast, v: Value) -> Option<str> {
     match v {
         .None => .Some("-")
@@ -45,10 +63,19 @@ priv fn frame_value(c: Cast, v: Value) -> Option<str> {
         .Int(n) => .Some("$n")
         .Byte(n) => .Some("$n")
         .Int64(n) => .Some("$n")
+        .Str(s) => .Some("s${frame_quote(s)};")
+        .Name(s) => .Some("n${frame_quote(s)};")
+        .Class(.None) => .Some("@;")
         .Float(f) => .Some(frame_float(f))
         .Vector(p) => .Some("(Vector X=${frame_float(p.x)},Y=${frame_float(p.y)},Z=${frame_float(p.z)})")
         .Rotator(p) => .Some("(Rotator Pitch=${frame_float(p.pitch)},Yaw=${frame_float(p.yaw)},Roll=${frame_float(p.roll)})")
         .Quat(p) => .Some("(Quat X=${frame_float(p.x)},Y=${frame_float(p.y)},Z=${frame_float(p.z)},W=${frame_float(p.w)})")
+        .Transform(t) => {
+            let r = frame_value(c, .Quat(t.rotation)) ?? return .None
+            let p = frame_value(c, .Vector(t.translation)) ?? return .None
+            let s = frame_value(c, .Vector(t.scale3d)) ?? return .None
+            .Some("(Transform Rotation=$r,Translation=$p,Scale3D=$s)")
+        }
         .Array(items) => {
             let values = Vec.new<str>()
             for i in 0..items.len() { values.push(frame_value(c, items[i]) ?? return .None) }
@@ -61,9 +88,15 @@ priv fn frame_value(c: Cast, v: Value) -> Option<str> {
         }
         .Double(d) => .Some("d${frame_bits(std.f64.to_bits(d), 16u64)}")
         .Object(.None) => .Some("@;")
-        .Object(.Some(id)) => .Some("@${c.names.lookup(id.id) ?? return .None};")
+        .Object(.Some(id)) => .Some("@${frame_quote(c.names.lookup(id.id) ?? return .None)};")
         _ => .None
     }
+}
+
+/// The encoded form preserves changes such as negative zero or a different NaN payload.
+fn same_frame_value(c: Cast, a: Value, b: Value) -> bool {
+    if frame_value(c, a) is .Some(left) { return frame_value(c, b) == .Some(left.clone()) }
+    a == b
 }
 
 /// Only a PDB-backed exec binding permits looking up a short name in the VM.
@@ -104,21 +137,31 @@ pub fn native_answer(function: str, input: [f32]) -> Option<Vec<f32>> {
     let before = host.memory.objects.lookup(id.id) ?? return .None
     let was = args.clone()
     let target: Option<ObjectId> = if parts[0] == "exec" { .Some(id) } else { .None }
+    host.watch_native_frame()
     let got = host.call_native(target, .Some(class), path[1], mut args) catch { _ => return .None }
     let out = frame_value(cast, got ?? Value.None) ?? return .None
     let after = host.memory.objects.lookup(id.id) ?? return .None
     let writes = Vec.new<str>()
     for i in 0..after.properties.len() {
         let p = after.properties[i]
-        if i < before.properties.len() && before.properties[i] == p { continue }
+        if i < before.properties.len() && before.properties[i].name == p.name && same_frame_value(cast, before.properties[i].val, p.val) { continue }
         writes.push(".${p.name}=${frame_value(cast, p.val) ?? return .None}")
     }
     for i in 0..args.len() {
-        if args[i] != was[i] { writes.push("arg$i=${frame_value(cast, args[i]) ?? return .None}") }
+        if !same_frame_value(cast, args[i], was[i]) { writes.push("arg$i=${frame_value(cast, args[i]) ?? return .None}") }
     }
     writes.sort()
     for i in 0..writes.len() { out.push("|${writes[i]}") }
     if host.dice.is_empty() || host.dice.len() > count { return .None }
-    for _ in host.dice.len()..count { out.push("|>$rand") }
+    let calls = host.watched.steps[0].calls
+    // Entry zero is the function being compared. Everything after it was
+    // dispatched by Blood, in order, including any intervening random draws.
+    for i in 1..calls.len() {
+        let values = Vec.new<str>()
+        for j in 0..calls[i].args.len() {
+            values.push(frame_value(cast, calls[i].args[j]) ?? return .None)
+        }
+        out.push("|>${frame_quote(calls[i].name)}(${std.text.join(values, ",")})")
+    }
     .Some(native_words(out))
 }

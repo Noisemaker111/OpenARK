@@ -647,7 +647,7 @@ pub fn cooked_class_ancestry(roots: ArkMapRoots, package_path: str) -> Vec<str> 
 /// @derived ShooterGameServer.pdb UPrimalInventoryComponent::GetSpoilingTimeMultiplier (0x00780bf0), APrimalStructureItemContainer::UseItemSpoilingTimeMultipliers (0x009be8a0)
 pub fn read_cooked_spoil_profile(roots: ArkMapRoots, class_path: str) -> SpoilProfile needs { std.sys.Fs } {
     SpoilProfile {
-        multipliers: read_item_multipliers(roots, class_path, "ItemSpoilingTimeMultipliers"),
+        multipliers: read_item_multipliers(roots, class_path, SPOIL_MULTIPLIERS),
         only_when_active: read_cooked_class_bool(roots, package_of_class_path(class_path), "bOnlyUseSpoilingMultipliersIfActivated") ?? false,
     }
 }
@@ -669,6 +669,14 @@ fn read_item_multipliers(roots: ArkMapRoots, class_path: str, prop: str) -> Vec<
         }
         path
     }
+    read_component_multipliers(roots, cur, prop)
+}
+
+/// The same list of an inventory component's own class, from the first of its line that writes one.
+/// @derived UE4.5 UStruct::SerializeTaggedProperties over the parent's default object
+fn read_component_multipliers(roots: ArkMapRoots, package: str, prop: str) -> Vec<SpoilMultiplier> needs { std.sys.Fs } {
+    let out = Vec.new<SpoilMultiplier>()
+    let cur = package.clone()
     for _ in 0..12 {
         if cur.is_empty() { break }
         let .Some((raw, cdo)) = open_cooked_package(roots, cur) else { break }

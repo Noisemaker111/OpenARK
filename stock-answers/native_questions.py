@@ -391,11 +391,16 @@ class Ask:
         self.outside.reset()
         self.labels = self.roots.copy()
         buffers = {i: b for i, b in self.buffers.items() if args[i] == b[0]-self.offsets.get(i, 0)}
+        # Large reference parameters, like the receiver, are described by the
+        # PDB fields actually observed. Keep the storage live for the whole call.
+        sparse = {i for i, (_, kind, n) in buffers.items() if n > 256 and a.layouts.known(kind)}
         before, given = [self.binding], [self.obj] if self.obj else []
         if self.ret:
             given.append(self.ret)
         for i, (t, v) in enumerate(zip(self.sig.params, args)):
-            if i in buffers:
+            if i in sparse:
+                before.append(None)
+            elif i in buffers:
                 before.append(self.buffer(i))
             else:
                 before.append(self.describe(t, v))
@@ -421,7 +426,7 @@ class Ask:
             calls = self.trace.heard
             written = set(a.journal)
             changes = {(at, size): a.read(at, size) for at, size in written}
-            outputs = {i: self.buffer(i) for i in buffers}
+            outputs = {i: self.buffer(i) for i in buffers if i not in sparse}
         finally:
             self.active = False
             a._start_over(mark, [], [])
@@ -430,6 +435,7 @@ class Ask:
         touched = set()
         if self.shaders and self.obj == self.shaders.obj:
             before.append(".Shaders=@asset " + quoted(self.shaders.cache.name) + ";")
+        members = {i: set() for i in sparse}
         for at, size in sorted(self.reads | written):
             if self.shaders and self.obj == self.shaders.obj and self.shaders.contains(at, size):
                 if (at, size) in written and changes[at, size] != a.read(at, size):
@@ -437,7 +443,16 @@ class Ask:
                 continue
             if self.ret and self.ret <= at < self.ret + self.size(result):
                 continue
-            if any(p <= at and at+size <= p+n for p, _, n in buffers.values()):
+            arg = next((i for i, (p, _, n) in buffers.items() if p <= at and at+size <= p+n), None)
+            if arg is not None:
+                if arg in sparse:
+                    p, kind, _ = buffers[arg]
+                    fields = list(self.fields(kind, at-p, size))
+                    if not fields:
+                        if at == p and size == 8 and (at, size) not in written and BASE <= a.u64(at) < image.TRAPS:
+                            continue
+                        raise Unanswered(f"no field at argument {arg} {kind}+{at-p:#x}")
+                    members[arg].update(fields)
                 continue
             if not self.obj or not self.obj <= at < self.obj + a.layouts.size(self.kind):
                 if (at, size) in written and changes[at, size] != a.read(at, size):
@@ -449,20 +464,22 @@ class Ask:
                     continue
                 raise Unanswered(f"no field at {self.kind}+{at-self.obj:#x}")
             touched.update(fields)
+        self.observed = members
+        for i in sorted(members):
+            p, kind, _ = buffers[i]
+            old, new = [], []
+            for field in sorted(members[i]):
+                was, now = self.field_change(p, field, changes)
+                old.append(f"{field[0]}={was}")
+                new.append(f"{field[0]}={now}")
+            label = kind.removeprefix("F").replace(" ", "_")
+            before[i+1] = "(" + label + " " + ",".join(old) + ")"
+            if old != new:
+                writes.append(f"arg{i}=(" + label + " " + ",".join(new) + ")")
         self.vary = []
-        for name, at, n, bit, count, t in sorted(touched):
-            place = self.obj + at
-            was = bytearray(a.read(place, n))
-            now = was.copy()
-            for (address, _), data in changes.items():
-                lo, hi = max(place, address), min(place+n, address+len(data))
-                if lo < hi:
-                    now[lo-place:hi-place] = data[lo-address:hi-address]
-            def show(data):
-                if count:
-                    return scalar(t, (int.from_bytes(data, "little") >> bit) & ((1 << count)-1))
-                return self.aggregate(t, data)
-            old, new = show(was), show(now)
+        for field in sorted(touched):
+            name, _, n, _, count, t = field
+            old, new = self.field_change(self.obj, field, changes)
             before.append(f".{name}={old}")
             if old != new:
                 writes.append(f".{name}={new}")
@@ -470,6 +487,23 @@ class Ask:
                 self.vary.append((name, t))
         before.extend(self.outside.inputs)
         return "|".join(before), "|".join([answer, *sorted(writes), *calls]), self.path
+
+    def field_change(self, obj, field, changes):
+        """Reconstruct one named field from every overlapping write after rollback."""
+        _, at, n, bit, count, t = field
+        place = obj + at
+        was = bytearray(self.a.read(place, n))
+        now = was.copy()
+        for (address, _), data in changes.items():
+            lo, hi = max(place, address), min(place+n, address+len(data))
+            if lo < hi:
+                now[lo-place:hi-place] = data[lo-address:hi-address]
+
+        def show(data):
+            if count:
+                return scalar(t, (int.from_bytes(data, "little") >> bit) & ((1 << count)-1))
+            return self.aggregate(t, data)
+        return show(was), show(now)
 
     def ask(self, name):
         a = self.a
@@ -554,7 +588,7 @@ class Ask:
             if (edges & hit) - reached or out not in rows.values() or len(rows) < 2:
                 rows[inputs] = out
                 reached.update(edges & hit)
-        vary = self.vary
+        vary, observed = self.vary, self.observed
         if backed != args:
             trial(backed)
             for i, v in enumerate(backed):
@@ -572,7 +606,8 @@ class Ask:
             if width(kind) and not kind.endswith(("*", "&")) and not self.sig.params[i].endswith("*"):
                 fields = [(0, n, kind)]
             elif a.layouts.known(kind) and not kind.startswith(("T", "FName", "FString")):
-                fields = [(at, size, t) for name, at, size, _, bits, t in self.fields(kind, 0, n)
+                candidates = sorted(observed[i]) if i in observed else self.fields(kind, 0, n)
+                fields = [(at, size, t) for name, at, size, _, bits, t in candidates
                           if not bits and t in ("float", "double", "bool") and width(t) == size]
             else:
                 continue

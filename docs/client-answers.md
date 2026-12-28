@@ -66,7 +66,9 @@ or a call cannot supply a fixed range this way.
 The frame... column carries a length and pairs of bytes, low byte first, through the existing numeric sheet. An input
 starts with its binding, then arguments and .field=value entries separated by |. Values use the script comparer's
 notation, including the raw bits of a float. The output starts with the return (- for void), then changes in fields and
-reference arguments, then calls in execution order. Each >name(...) holds the callee's actual register and stack arguments,
+reference arguments, then calls in execution order. For a large structure passed by reference, the frame
+contains the named fields the emulator saw it read or write. A type with no fields in the frame means the
+function never touched the contents of that argument. A reference to a field with no layout stays unanswered. Each >name(...) holds the callee's actual register and stack arguments,
 including this and any hidden return buffer. Compiler stack checks run in the original image too. The stack probe
 takes its size in RAX. The cookie check must receive the image's own cookie, recorded by symbol only. These calls
 remain in the expected trace, so a matching return alone cannot pass. Pointer values name objects and offsets. Fields come from the PDB, and
@@ -126,5 +128,8 @@ Each JSON row has a `name` (DLL!symbol), its argument `types`, `args` in frame n
 array. Each reply has an integer `value` (raw bits for an `xmm` result) and optionally `writes`, triples of argument
 index, offset and hex bytes written through the pointer. The cursor starts over for every question. A frame gives
 both sides the outside reply as an input starting with ! and checks which calls actually happened, in order.
-Blood consumes the recorded dice. Services it cannot consume are reported missing. Clock, Steam and graphics
+Blood consumes the recorded dice. A private watch on the host records nested native dispatches with their
+receivers and arguments before the called function changes them. Random draws enter the same list when
+they happen. The comparison includes their order. Internal Blood calls that never pass through the native host
+are not visible to this watch. Services it cannot consume are reported missing. Clock, Steam and graphics
 calls still need observations. Keep private observations and any data they may contain off GitHub.

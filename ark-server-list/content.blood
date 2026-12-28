@@ -278,6 +278,12 @@ fn passed_by() -> Vec<PassedBy> {
     // The one that reads them asks whether there are any, for how the extra parts of a node are turned. A dedicated server
     // makes only `AdditionalComponentAttachmentsDedicated`, which no class sets.
     let words = "words for the player's own screen: a server only asks whether there are any, to turn parts it never makes"
+    let pieces = "a dedicated server ends a broken thing's dying before it makes the pieces it falls into"
+    let breaks = [("AActor::IsActorTickAllowed", "return 1;"), ("APrimalTargetableActor::PlayDying", NO_PIECES_ON_A_SERVER)].to_vec()
+    let mesh = breaks.clone()
+    mesh.push(("APrimalStructure::SetStructureCollisionChannels", NO_PIECES_TO_COLLIDE))
+    let puff = "a dedicated server turns back before it makes the effect of a structure being placed"
+    let placed = [("AActor::IsActorTickAllowed", "return 1;"), ("APrimalStructure::NetDoSpawnEffects_Implementation", NO_PUFF_ON_A_SERVER)].to_vec()
     [
         PassedBy {
             value: "APrimalBuff::bHideTimerFromHUD", why: "only the player's own screen looks at it, as it draws the buff's time",
@@ -292,13 +298,35 @@ fn passed_by() -> Vec<PassedBy> {
         },
         PassedBy { value: "UPrimalDinoEntry::bRequiresKill", why: "only the player's own screen says how a creature is unlocked", shown_by: [("UPrimalGameData::GetEntryDefaultTextOverride", "->bRequiresKill == false")].to_vec() },
         PassedBy { value: "UPrimalEngramEntry::bIsSPlusEngram", why: "only the player's own list of engrams leaves those out", shown_by: [("UDataListPanel::RefreshEngramList", "->bIsSPlusEngram == 0")].to_vec() },
+        // `GetInventoryName` is called by those panels and by the words of an item's tooltip, which only the tooltip asks for.
+        PassedBy {
+            value: "UPrimalInventoryComponent::InventoryNameOverride", why: "only the panels and tooltips on the player's own screen show it",
+            shown_by: [("UStatsPanelWidget_Obelisk::SetInventoryComp", "UPrimalInventoryComponent::GetInventoryName("), ("UStatsPanelWidget_Structure::SetInventoryComp", "UPrimalInventoryComponent::GetInventoryName("), ("UPrimalItemInventoryToolTipWidget::UpdateGeneralInfo", "UPrimalItem::GetCraftRepairInvReqString(")].to_vec(),
+        },
+        PassedBy {
+            value: "UPrimalInventoryComponent::RemoteInventoryDescriptionString", why: "only the panels on the player's own screen show it",
+            shown_by: [("UStatsPanelWidget_Obelisk::SetInventoryComp", "->RemoteInventoryDescriptionString)"), ("UStatsPanelWidget_Structure::RefreshStats", "->RemoteInventoryDescriptionString)")].to_vec(),
+        },
         PassedBy { value: "UPrimalHarvestingComponent::DescriptiveName", why: "only the tooltip on the player's own screen names it", shown_by: [("UTargetingInfoToolTipWidget::RefreshInfo", "->DescriptiveName).Data")].to_vec() },
         PassedBy { value: "UPrimalHarvestingComponent::AdditionalComponentAttachments", why: "a dedicated server gives a node none of its extra parts", shown_by: node_parts.clone() },
         PassedBy { value: "UPrimalHarvestingComponent::UseHarvestString", why: words.clone(), shown_by: [("UPrimalHarvestingComponent::WantsInstanceRotation", "(this->UseHarvestString).Data.ArrayNum < 1")].to_vec() },
         PassedBy { value: "UPrimalHarvestingComponent::UnequipWeaponToUseHarvestString", why: words.clone(), shown_by: [("UPrimalHarvestingComponent::WantsInstanceRotation", "(this->UnequipWeaponToUseHarvestString).Data.ArrayNum < 1")].to_vec() },
+        // `SetStructureCollisionChannels` reads the mesh too, by its place alone: the text does not name it.
+        PassedBy { value: "APrimalTargetableActor::DestroyedMesh", why: pieces.clone(), shown_by: mesh.clone() },
+        PassedBy { value: "APrimalTargetableActor::DestroyedMeshActorClass", why: pieces.clone(), shown_by: breaks.clone() },
+        PassedBy { value: "APrimalTargetableActor::DestructibleMeshScaleOverride", why: pieces.clone(), shown_by: breaks.clone() },
+        PassedBy { value: "APrimalTargetableActor::DestructibleMeshLocationOffset", why: pieces.clone(), shown_by: breaks.clone() },
+        PassedBy { value: "APrimalTargetableActor::DestructibleMeshRotationOffset", why: pieces.clone(), shown_by: breaks.clone() },
+        PassedBy { value: "APrimalTargetableActor::DestructibleMeshDeathImpulseScale", why: pieces.clone(), shown_by: breaks.clone() },
+        PassedBy { value: "APrimalStructure::SpawnEmitter", why: puff.clone(), shown_by: placed.clone() },
+        PassedBy { value: "APrimalStructure::SpawnEmitterLocationOffset", why: puff.clone(), shown_by: placed.clone() },
+        PassedBy { value: "APrimalStructure::SpawnEmitterRotationOffset", why: puff.clone(), shown_by: placed.clone() },
     ].to_vec()
 }
 
+const NO_PIECES_ON_A_SERVER: str = "if ((local_e88 == (UDestructibleMesh *)0x0) ||\n     (iVar7 = AActor::IsActorTickAllowed((AActor *)this), iVar7 == 1)) goto LAB_140a73a3f;"
+const NO_PIECES_TO_COLLIDE: str = "            iVar2 = AActor::IsActorTickAllowed((AActor *)this);\n            if (iVar2 != 1) {"
+const NO_PUFF_ON_A_SERVER: str = "iVar3 = AActor::IsActorTickAllowed((AActor *)this);\n  if (iVar3 == 1) {\n    return;\n  }\n  this->bDidSpawnEffects = '\\x01';"
 const NO_PARTS_ON_A_SERVER: str = "iVar3 = AActor::IsActorTickAllowed((AActor *)this->ParentHarvestingComponent), iVar3 != 1)) {"
 const ROOT_ON_A_SERVER: str = "USceneComponent::AttachTo(local_3e8,local_350,(FName)0x0,SnapToTarget,false);\n  }\n  else {"
 
@@ -455,6 +483,13 @@ fn started_by_name(c: Content, calls: Vec<Registered>) -> Set<str> {
     out
 }
 
+/// Why a script bound to a part of a map is never started on a server, or empty. A volume that changes the picture tells who
+/// looks through it: only the code that prepares a picture does that, for a local player's view or for a renderer.
+/// @derived ShooterGameServer.exe: APostProcessVolume's two events (+0x830, +0x840) are raised only at 0x14267a7ec and 0x14267a9dd, in FSceneView::StartFinalPostprocessSettings, which only ULocalPlayer::CalcSceneView, FUMGViewportClient::CalcSceneView, CaptureSceneIntoScratchCubemap and FScene::CreateSceneRenderer call
+fn drawn_reason(name: str) -> str {
+    if name.starts_with("BndEvt__") && (name.contains("_PostprocessVolumeEnteredSignature__") || name.contains("_PostprocessVolumeLeftSignature__")) { "only the drawing of a player's view raises it, and a dedicated server draws none" } else { "" }
+}
+
 fn script_reason(s: ScriptFacts, class_reason: str, native_names: Set<str>, silent: Set<str>, called: Set<str>) -> str {
     if !class_reason.is_empty() { return class_reason.clone() }
     if !s.does_something { return "its graph is empty" }
@@ -462,6 +497,7 @@ fn script_reason(s: ScriptFacts, class_reason: str, native_names: Set<str>, sile
     if s.names.len() == 1u64 && s.names[0] == s.name { return "it only calls its parent's" }
     if (s.flags & FUNC_NET_CLIENT) != 0u32 { return "it runs in the game of the client it is sent to" }
     if (s.flags & FUNC_COSMETIC) != 0u32 { return "it is marked cosmetic, which a dedicated server skips" }
+    if !drawn_reason(s.name).is_empty() { return drawn_reason(s.name) }
     if s.name.starts_with("InpActEvt_") || s.name.starts_with("InpAxisEvt_") { return "a key press, which only a player's own game has" }
     if silent.contains(s.name) && !called.contains(s.name) { return "only the player's own game calls it: the server's code never does" }
     if native_names.contains(s.name) || called.contains(s.name) || s.name.starts_with("BndEvt__") { return "" }
@@ -509,14 +545,52 @@ pub fn value_names(c: Content) -> Set<str> {
     out
 }
 
+/// What each script of a class calls; an event that only runs the class's shared body calls what that body calls.
+fn calls_of(cl: ClassFacts) -> Vec<Vec<str>> {
+    // A delay in the shared body names that body again, which is no call of its own.
+    let shared = Vec.new<str>()
+    for k in 0..cl.scripts.len() { if cl.scripts[k].name.starts_with("ExecuteUbergraph_") { for n in 0..cl.scripts[k].calls.len() { if !cl.scripts[k].calls[n].starts_with("ExecuteUbergraph_") { shared.push(cl.scripts[k].calls[n].clone()) } } } }
+    let out = Vec.new<Vec<str>>()
+    for k in 0..cl.scripts.len() {
+        let own = cl.scripts[k].calls
+        let calls: Set<str> = Set.new()
+        let runs_shared = false
+        for n in 0..own.len() { if own[n].starts_with("ExecuteUbergraph_") { runs_shared = true } else { let _ = calls.insert(own[n].clone()) } }
+        if runs_shared { for n in 0..shared.len() { let _ = calls.insert(shared[n].clone()) } }
+        let list = Vec.new<str>()
+        let seen = calls.items_view()
+        for n in 0..seen.len() { list.push(seen[n].clone()) }
+        out.push(move list)
+    }
+    out
+}
+
+/// What each script of these classes calls, by `package::script`.
+pub fn all_calls(classes: Vec<ClassFacts>) -> Map<str, Set<str>> {
+    let out: Map<str, Set<str>> = Map.new()
+    for i in 0..classes.len() {
+        let calls = calls_of(classes[i])
+        for k in 0..calls.len() {
+            let set: Set<str> = Set.new()
+            for n in 0..calls[k].len() { let _ = set.insert(calls[k][n].clone()) }
+            out.insert("${classes[i].package}::${classes[i].scripts[k].name}", move set)
+        }
+    }
+    out
+}
+
 pub fn list_content(c: Content, deciders: Vec<str>, code: Map<str, Vec<str>>, fields: Map<str, str>, native_names: Set<str>, silent: Set<str>, idle: Set<str>, mut unrun: Set<str>) -> Vec<ContentEntry> {
     let kinds = content_kinds()
     let called = named_by_scripts(c)
-    let script_names: Set<str> = Set.new()
+    let kept_names: Set<str> = Set.new()
     let full: Map<str, str> = Map.new()
     let natives = c.bases.keys_view()
     for i in 0..natives.len() { full.insert(natives[i][1u64..natives[i].len()].clone(), natives[i].clone()) }
-    for i in 0..c.classes.len() { for k in 0..c.classes[i].scripts.len() { let _ = script_names.insert(c.classes[i].scripts[k].name.clone()) } }
+    // A script that is left out runs for nobody, so it is no function of ours that is missing either.
+    for i in 0..c.classes.len() {
+        let why = if !c.reached[i] { "nothing leads to it" } else { class_reason(c.bases, deciders, c.native[i]) }
+        for k in 0..c.classes[i].scripts.len() { if script_reason(c.classes[i].scripts[k], why, native_names, silent, called).is_empty() { let _ = kept_names.insert(c.classes[i].scripts[k].name.clone()) } }
+    }
     let known: Map<str, str> = Map.new()
     let out = Vec.new<ContentEntry>()
     for i in 0..c.classes.len() {
@@ -545,21 +619,12 @@ pub fn list_content(c: Content, deciders: Vec<str>, code: Map<str, Vec<str>>, fi
         }
         let reason = if why.is_empty() && names.is_empty() { NOTHING_SET.clone() } else { why }
         out.push(ContentEntry { kind: move kind, key: cl.package.clone(), native: native.clone(), from: c.mods[i].clone(), left_out: reason.clone(), names: move names, is_event: false })
-        // A delay in the shared body names that body again, which is no call of its own.
-        let shared = Vec.new<str>()
-        for k in 0..cl.scripts.len() { if cl.scripts[k].name.starts_with("ExecuteUbergraph_") { for n in 0..cl.scripts[k].names.len() { if !cl.scripts[k].names[n].starts_with("ExecuteUbergraph_") { shared.push(cl.scripts[k].names[n].clone()) } } } }
+        let calls = calls_of(cl)
         for k in 0..cl.scripts.len() {
             let s = cl.scripts[k]
             let reason = script_reason(s, why, native_names, silent, called)
-            let calls: Set<str> = Set.new()
-            let runs_shared = false
-            for n in 0..s.names.len() {
-                if s.names[n].starts_with("ExecuteUbergraph_") { runs_shared = true } else if native_names.contains(s.names[n]) || script_names.contains(s.names[n]) { let _ = calls.insert(s.names[n].clone()) }
-            }
-            if runs_shared { for n in 0..shared.len() { if native_names.contains(shared[n]) || script_names.contains(shared[n]) { let _ = calls.insert(shared[n].clone()) } } }
             let list = Vec.new<str>()
-            let seen = calls.items_view()
-            for n in 0..seen.len() { list.push(seen[n].clone()) }
+            for n in 0..calls[k].len() { if native_names.contains(calls[k][n]) || kept_names.contains(calls[k][n]) { list.push(calls[k][n].clone()) } }
             out.push(ContentEntry { kind: "script", key: "${cl.package}::${s.name}", native: native.clone(), from: c.mods[i].clone(), left_out: move reason, names: move list, is_event: native_names.contains(s.name) || s.name.starts_with("BndEvt__") })
         }
     }
@@ -571,17 +636,25 @@ pub fn list_content(c: Content, deciders: Vec<str>, code: Map<str, Vec<str>>, fi
 
 /// The kept list under the rules as they are now, for a machine without ARK's 17 GB of content. A rule can only take
 /// away here: what an older rule left out comes back when the list is made anew.
-pub fn Kept.under_rules(k: Kept, bases: Map<str, str>, fields: Map<str, str>, deciders: Vec<str>, parents: Map<str, str>) -> Vec<ContentEntry> {
+pub fn Kept.under_rules(k: Kept, bases: Map<str, str>, fields: Map<str, str>, deciders: Vec<str>, parents: Map<str, str>, native_names: Set<str>, calls: Map<str, Set<str>>) -> Vec<ContentEntry> {
     let out = Vec.with_capacity<ContentEntry>(k.entries.len())
+    let own: Set<str> = Set.new()
+    for i in 0..k.entries.len() { if k.entries[i].kind == "script" && k.entries[i].left_out.is_empty() && drawn_reason(k.entries[i].name()).is_empty() { let _ = own.insert(k.entries[i].name()) } }
     for i in 0..k.entries.len() {
         let e = k.entries[i]
         let names = Vec.new<str>()
+        let run = calls.lookup(e.key)
         for n in 0..e.names.len() {
             let name = k.names[e.names[n]]
+            if e.kind == "script" {
+                if !native_names.contains(name) && !own.contains(name) { continue }
+                if run is .Some(all) && !all.contains(name) { continue }
+            }
             if e.kind != "script" && fields.lookup(name) is .Some(ty) && !type_reason(ty).is_empty() { continue }
             names.push(name.clone())
         }
         let why = if e.left_out.is_empty() { class_reason(bases, deciders, e.native) } else { e.left_out.clone() }
+        if why.is_empty() && e.kind == "script" { why = drawn_reason(e.name()) }
         // A tree node is judged by what it runs, and has no values here.
         if why.is_empty() && e.kind != "script" && e.kind != "tree node" && names.is_empty() { why = NOTHING_SET.clone() }
         out.push(ContentEntry { kind: e.kind.clone(), key: e.key.clone(), native: e.native.clone(), from: e.from.clone(), left_out: move why, names: move names, is_event: e.is_event })

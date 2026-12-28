@@ -11,11 +11,7 @@ everything on it is the same. Nothing of the game itself is on them: a list is e
 (`tools/screen-files.sh`). Painting them all again takes ARK's code an hour, one screen a few seconds:
 `python client-answers/screen_questions.py <out.jsonl> <part of a screen's name>`.
 
-The same answers prove the functions they hang on, without a question for each. `client-answers/reached.py` notes every function
-of the client's list that runs while ARK makes and paints a screen, then has ARK paint one again with that function made to do
-nothing. If something on the screen changes, the function was asked there, and its `%=` lines name every screen it runs in that
-ours draws the same: it stops being proven when one of them is drawn otherwise. One without which nothing changes, or ARK's code
-only stops, is not counted. Functions with the same instructions are one in the program, so none of those is either.
+The same answers prove the functions they hang on: [reached.md](reached.md).
 
 Eight still differ. Five have texts in a font *file*, whose letters ARK's FreeType makes a pixel wider or narrower than the
 file says (`CookingUI`, `SteamInventoryPopupUI`, `SubtitlesUI`, `SponsoredModsUI`, `AdminManagement`); two have texts with

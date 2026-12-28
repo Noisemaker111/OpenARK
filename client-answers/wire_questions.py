@@ -21,6 +21,10 @@ NUMBERS = {"IntProperty": "<i", "UInt32Property": "<I", "Int8Property": "<b", "I
 CALL_SETS, VALUE_SETS = 4, 3
 
 
+class Unread(Unanswered):
+    """ARK does not read what it wrote, or not all of it."""
+
+
 def words(raw):
     """Bytes as numbers of sixteen bits, which every reader of answers holds exactly."""
     raw += b"\0" * (len(raw) % 2)
@@ -89,10 +93,10 @@ class Crossing:
     def read_all(self, reader):
         a = self.a
         if a.get(reader, "FNetBitReader", "ArIsError"):
-            raise Unanswered("ARK could not read it")
+            raise Unread("ARK could not read it")
         left = [struct.unpack("<q", a.read(reader + a.layouts.field("FNetBitReader", n)[0], 8))[0] for n in ("Num", "Pos")]
         if left[0] != left[1]:
-            raise Unanswered(f"ARK read {left[1]} of {left[0]} bits")
+            raise Unread(f"ARK read {left[1]} of {left[0]} bits")
 
     # ---- made-up values ----------------------------------------------------------------------------------------------
 
@@ -338,30 +342,43 @@ def shortened(told):
     return [len(told)] + (told + [0] * WRITTEN)[:WRITTEN] + [rest]
 
 
-@family("wire")
-def wire(a, s):
-    r = Registry()
-    s.a = a = r.a
-    classes = r.all_classes()
-    x = Crossing(r)
-    s.function("FRepLayout::SendPropertiesForRPC", "items values...", "many bits words...")
-    s.function("FRepLayout::ReceivePropertiesForRPC", "items bits words...", "many values...")
-    s.function("FRepLayout::ReceiveProperties", "items bits words...", "many place notified values...")
-    s.function("FClassNetCacheMgr::GetClassNetCache", "nothing", "number of")
-    # Which number each has among all its class sends, and how many those are, which says how the number is written.
-    cache = a.alloc(a.layouts.size("FClassNetCacheMgr"))
-    a.set(cache, "FClassNetCacheMgr", "ClassFieldIndices", bytes(a.layouts.size("FClassNetCacheMgr")))
-    L = a.layouts
-    for c, o in classes.items():
-        kept = a.call("FClassNetCacheMgr::GetClassNetCache", cache, o)
+class Wire:
+    """Everything that crosses by name, asked one at a time."""
+
+    def __init__(self, r):
+        self.r, self.a = r, r.a
+        a, self.classes = r.a, r.all_classes()
+        self.x = Crossing(r)
+        self.fresh()
+        every = lambda call: [(c, f"{c}::{r.name(p)}", o, p) for c, o in self.classes.items() for p in r.list(o, "UClass", "NetFields") if (r.kind(p) == "Function") == call]
+        self.calls, self.values = every(True), every(False)
+        # A new object says which of its values it sends to whom, which decides nothing for the client that reads them.
+        self.nothing = a.alloc(8 * 0x100)
+        a.write(self.nothing, struct.pack("<Q", a._slot("GetLifetimeReplicatedProps")) * 0x100)
+        a.handlers["GetLifetimeReplicatedProps"] = lambda a: 0
+
+    def fresh(self):
+        """As if nothing had been asked yet."""
+        a, x = self.a, self.x
+        self.layouts = {}
+        x.things, x.numbers, x.made = {}, {}, {}
+        x.items.clear()
+        self.cache = a.alloc(a.layouts.size("FClassNetCacheMgr"))
+        a.set(self.cache, "FClassNetCacheMgr", "ClassFieldIndices", bytes(a.layouts.size("FClassNetCacheMgr")))
+
+    def number(self, s, c, only=None):
+        """Which number each has among all its class sends, and how many those are, which says how the number is written."""
+        a, L = self.a, self.a.layouts
+        kept = a.call("FClassNetCacheMgr::GetClassNetCache", self.cache, self.classes[c])
         first, (fields, count) = a.get(kept, "FClassNetCache", "FieldsBase"), struct.unpack("<Qi", a.read(kept + L.field("FClassNetCache", "Fields")[0], 12))
         for k in range(count):
             at = fields + k * L.size("FFieldNetCache")
-            s.add("FClassNetCacheMgr::GetClassNetCache", f"{c}::{r.name(a.get(at, 'FFieldNetCache', 'Field'))}", [0], [a.get(at, "FFieldNetCache", "FieldNetIndex"), first + count])
-    calls = [(f"{c}::{r.name(f)}", f) for c, o in classes.items() for f in r.list(o, "UClass", "NetFields") if r.kind(f) == "Function"]
+            name = f"{c}::{self.r.name(a.get(at, 'FFieldNetCache', 'Field'))}"
+            if only in (None, name):
+                s.add("FClassNetCacheMgr::GetClassNetCache", name, [0], [a.get(at, "FFieldNetCache", "FieldNetIndex"), first + count])
 
-    def ask_call(q):
-        name, f = q
+    def call(self, s, name, _, f):
+        a, r, x = self.a, self.r, self.x
         for by in "FClassNetCacheMgr::GetClassNetCache", "FRepLayout::SendPropertiesForRPC", "FRepLayout::ReceivePropertiesForRPC":
             s.proves(by, name, [f"/{name}"])
         layout, given = layout_of(a, "FRepLayout::InitFromFunction", f), parameters(r, f)
@@ -381,18 +398,11 @@ def wire(a, s):
             x.read_all(reader)
             s.add("FRepLayout::ReceivePropertiesForRPC", name, items + [bits] + words(raw), shortened([v for p in given for v in x.told(p, back)] or [0]))
 
-    # A new object says which of its values it sends to whom, which decides nothing for the client that reads them.
-    nothing = a.alloc(8 * 0x100)
-    a.write(nothing, struct.pack("<Q", a._slot("GetLifetimeReplicatedProps")) * 0x100)
-    a.handlers["GetLifetimeReplicatedProps"] = lambda a: 0
-    values = [(f"{c}::{r.name(p)}", o, p) for c, o in classes.items() for p in r.list(o, "UClass", "NetFields") if r.kind(p) != "Function"]
-    layouts = {}
-
-    def ask_value(q):
-        name, cls, p = q
+    def value(self, s, name, cls, p):
+        a, x, layouts = self.a, self.x, self.layouts
         if cls not in layouts:
             new = a.alloc(a.get(cls, "UClass", "PropertiesSize"))
-            a.write(new, struct.pack("<Q", nothing))
+            a.write(new, struct.pack("<Q", self.nothing))
             a.set(cls, "UClass", "ClassDefaultObject", new)
             layouts[cls] = Layout(a, layout_of(a, "FRepLayout::InitFromObjectClass", cls))
         s.proves("FRepLayout::ReceiveProperties", name, [f"/{name}"])
@@ -411,7 +421,7 @@ def wire(a, s):
             a.call("??0FRepState@@QEAA@XZ", state)
             a.set(state, "FRepState", "StaticBuffer", struct.pack("<Qii", a.alloc(size), size, size))
             if not a.call("FRepLayout::ReceiveProperties", layout.at, cls, state, to, reader, flags, returns="bool"):
-                raise Unanswered("ARK gave up reading it")
+                raise Unread("ARK gave up reading it")
             x.read_all(reader)
             # The two sides of a connection see each other's part: what is sent as `Role` is the reader's `RemoteRole`.
             partner = layout.partner(first)
@@ -419,9 +429,21 @@ def wire(a, s):
             told = [v for v in x.told(a.u64(layout.parents + 0x20 * place), to)]
             count = a.i32(state + a.layouts.field("FRepState", "RepNotifies")[0] + 8)
             s.add("FRepLayout::ReceiveProperties", name, x.told_items(x.told(p, box)) + [bits] + words(raw), shortened([place, count] + told))
-    for ask, all_of in (ask_call, calls), (ask_value, values):
-        for q in all_of:
+
+
+@family("wire")
+def wire(a, s):
+    w = Wire(Registry())
+    s.a = w.a
+    s.function("FRepLayout::SendPropertiesForRPC", "items values...", "many bits words...")
+    s.function("FRepLayout::ReceivePropertiesForRPC", "items bits words...", "many values...")
+    s.function("FRepLayout::ReceiveProperties", "items bits words...", "many place notified values...")
+    s.function("FClassNetCacheMgr::GetClassNetCache", "nothing", "number of")
+    for c in w.classes:
+        w.number(s, c)
+    for ask, all_of in (w.call, w.calls), (w.value, w.values):
+        for _, *q in all_of:
             try:
-                ask(q)
+                ask(s, *q)
             except Unanswered as e:
                 s.missed.append(f"%! {q[0]}\t{str(e).split(' < ')[0]}")
