@@ -22,7 +22,6 @@ The list comes from reading `git show v0.1.20:installer/src/` against trunk. Rem
 | Blank password submit when server status is unknown | The prompt refuses it. |
 | Remove Tiny wording (size, Steam game and saves untouched), Tiny walkthrough end notes | The player is not told what stays. |
 | Steam library hero art background | Plain background. |
-| Crash pop-up as the app dies (announced at next start only), Tiny setup as a join step | Less is shown at the moment it happens. |
 
 ## Fix in the new app
 
