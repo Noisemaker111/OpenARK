@@ -31,7 +31,8 @@ fn AskedScreen.pointed(mut s: AskedScreen, function: str, subject: str, n: Vec<f
                 let more = if given.len() > 2u64 { answer_decimal(given[2]) } else { 0.0f32 }
                 s.heard.push(match parts[0] {
                     "OnMouseMove" => { mouse.move_to(mut doc, painted, x, answer_decimal(given[1])); [] }
-                    "OnMouseDown" | "OnMouseDoubleClick" => mouse.press(mut doc, painted, x)
+                    "OnMouseDown" => mouse.press(mut doc, painted, x)
+                    "OnMouseDoubleClick" => mouse.press_again(mut doc, painted, x)
                     "OnMouseUp" => mouse.let_go(mut doc)
                     "OnKeyChar" => mouse.letter(mut doc, more.to_u32())
                     "OnKeyDown" => mouse.key(mut doc, more.to_u32())

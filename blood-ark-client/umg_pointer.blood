@@ -170,14 +170,26 @@ pub fn UmgPointer.move_to(mut m: UmgPointer, mut doc: UmgDocument, painted: Slat
 
 /// @derived FSlateApplication::OnMouseDown, SButton::OnMouseButtonDown, SEditableText::OnFocusLost (ShooterGame.pdb)
 pub fn UmgPointer.press(mut m: UmgPointer, mut doc: UmgDocument, painted: SlatePaint, x: f32) -> Vec<(UmgHeard, u64)> {
-    let heard: Vec<(UmgHeard, u64)> = []
     let taken = m.takes(doc)
+    let heard: Vec<(UmgHeard, u64)> = []
     if m.typed_in is .Some(old) && taken != .Some(old) {
         heard.push((.Committed, old))
         doc.nodes[old].live.typed_in = false
         m.typed_in = .None
     }
-    let .Some(id) = taken else { return heard }
+    let more = m.press_on(mut doc, painted, x)
+    for k in 0u64..more.len() { heard.push((more[k].0.clone(), more[k].1)) }
+    heard
+}
+
+/// The second click of two is a press as well, but whoever is typed in stays so.
+/// @derived FSlateApplication::OnMouseDoubleClick (ShooterGame.pdb)
+pub fn UmgPointer.press_again(mut m: UmgPointer, mut doc: UmgDocument, painted: SlatePaint, x: f32) -> Vec<(UmgHeard, u64)> { m.press_on(mut doc, painted, x) }
+
+/// @derived SButton::OnMouseButtonDown, SSlider::OnMouseButtonDown, SEditableText::OnMouseButtonDown (ShooterGame.pdb)
+priv fn UmgPointer.press_on(mut m: UmgPointer, mut doc: UmgDocument, painted: SlatePaint, x: f32) -> Vec<(UmgHeard, u64)> {
+    let heard: Vec<(UmgHeard, u64)> = []
+    let .Some(id) = m.takes(doc) else { return heard }
     let cls = doc.nodes[id].class_name.clone()
     if umg_typed_in(cls) {
         if m.typed_in != .Some(id) { doc.nodes[id].live.typed_at = doc.nodes[id].text.len() }
