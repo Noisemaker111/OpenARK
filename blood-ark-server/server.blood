@@ -132,6 +132,8 @@ pub struct ArkServer {
     pub turrets: GunnerSeats
     pub held: HeldItems
     pub player_calls: PlayerCallState
+    /// Survivors on a ladder, by actor row.
+    pub climbs: Map<u64, Climb>
     pub departed: Set<u64>
     pub bosses: BossWorld
     /// Survivors that keep creatures awake, each with the tick it was last played.
@@ -468,6 +470,7 @@ pub fn ArkServer.new(
         turrets: GunnerSeats.new(),
         held: HeldItems.new(),
         player_calls: PlayerCallState.new(),
+        climbs: Map.new<u64, Climb>(),
         bosses: BossWorld.empty(),
         last_played: Vec.new<(u64, u64)>(),
         widest_stasis: 0.0f32,
@@ -1041,6 +1044,7 @@ pub fn ArkServer.step_simulation_tick(mut srv: ArkServer, dt: f32) -> AiTickCoun
     srv.step_ranged(dt)
     srv.step_cryo()
     srv.step_turrets()
+    srv.step_ladders()
     srv.step_structure_ally_range()
     // Tick death bag decay timers & Cave Artifact respawn timers (0 allocs)
     srv.structures.step_decay(dt)

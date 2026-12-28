@@ -1,0 +1,195 @@
+/// Survivors on ladders: getting on at the nearer end, climbing, and getting off at the top or by letting go.
+namespace blood_ark_server
+
+/// @derived ShooterGameServer.pdb APrimalStructureLadder::TryMultiUse (0x009e43f0) 0x578
+const MULTI_USE_CLIMB_LADDER: i32 = 1400i32
+/// How far from a survivor something can be used.
+/// @derived ShooterGameServer.pdb AShooterPlayerController::ServerMultiUse_Implementation (0x00e65460) 360
+const USE_REACH: f32 = 360.0f32
+/// @derived ShooterGameServer.pdb AShooterCharacter::ServerNetEndClimbingLadder_Implementation (0x00ba08e0) RotateVector(ForwardVector) * 200
+const CLIMB_OVER_SPEED: f32 = 200.0f32
+/// How many half heights over the upper ladder's foot they come out: clear of its own rungs.
+/// @derived ShooterGameServer.pdb AShooterCharacter::ServerNetEndClimbingLadder_Implementation (0x00ba08e0) half height * 3
+const CLIMB_OVER_HEIGHTS: f32 = 3.0f32
+
+/// The ladder a survivor is on, and what was in their hand when they got on.
+pub struct Climb {
+    pub ladder_id: u32
+    pub held: Option<ItemNetId>
+}
+
+/// @derived ShooterGameServer.pdb APrimalStructureLadder::StaticClass
+priv fn ArkServer.is_ladder(mut srv: ArkServer, si: u64) -> bool needs { std.sys.Fs } {
+    srv.structure_settings(srv.structures.structures[si].kind).is_a("PrimalStructureLadder")
+}
+
+/// The ladder joined to this one's upper or lower end.
+/// @derived ShooterGameServer.pdb APrimalStructureLadder::GetAttachedLadder (0x009e93c0) LinkedStructures, higher or lower
+priv fn ArkServer.next_ladder(mut srv: ArkServer, si: u64, up: bool) -> Option<u64> needs { std.sys.Fs } {
+    let links = srv.structures.linked_ids.lookup(srv.structures.structures[si].structure_id) ?? Vec.new<u32>()
+    let z = srv.structures.structures[si].z
+    for k in 0..links.len() {
+        let .Some(o) = srv.structures.find_by_id(links[k]) else { continue }
+        let far = srv.structures.structures[o].z
+        if far != z && (far > z) == up && srv.is_ladder(o) { return .Some(o) }
+    }
+    .None
+}
+
+/// Where one gets on at the top or the bottom of the whole run of ladders.
+/// @derived ShooterGameServer.pdb APrimalStructureLadder::GetLadderStartClimbLocation (0x009eab10) LadderEnterTopPointOffset, LadderEnterBottomPointOffset
+priv fn ArkServer.ladder_end(mut srv: ArkServer, si: u64, top: bool) -> Vec3 needs { std.sys.Fs } {
+    let end = si
+    while srv.next_ladder(end, top) is .Some(o) { end = o }
+    let s = srv.structures.structures[end]
+    let off = srv.structure_settings(s.kind).vector(if top { "LadderEnterTopPointOffset" } else { "LadderEnterBottomPointOffset" })
+    let (x, y) = rotate_xy_yaw(off.x, off.y, s.yaw)
+    Vec3.new(s.x + x, s.y + y, s.z - s.lift + off.z)
+}
+
+/// Whether nothing solid stands between the two points: no land or rock, and no placed piece but this ladder and those joined to it.
+/// @derived ShooterGameServer.pdb APrimalStructureLadder::StartClimbingLadder (0x009e7b00) LineTraceSingle past LinkedStructures
+priv fn ArkServer.can_reach_ladder(srv: ArkServer, from: Vec3, to: Vec3, si: u64) -> bool {
+    let way = to.sub(from)
+    if srv.collision.raycast(from, way, 1.0f32) is .Some(_) { return false }
+    let mine = srv.structures.structures[si].structure_id
+    let joined = srv.structures.linked_ids.lookup(mine) ?? Vec.new<u32>()
+    for i in 0..srv.structures.structures.len() {
+        let s = srv.structures.structures[i]
+        let k = s.kind.to_u64()
+        if s.destroyed || s.is_door_open || s.structure_id == mine || joined.contains(s.structure_id) || k >= srv.structures.floors.len() { continue }
+        let .Some(solid) = srv.structures.floors[k] else { continue }
+        let far = solid.reach + way.len()
+        let (dx, dy) = (from.x - s.x, from.y - s.y)
+        if dx * dx + dy * dy > far * far { continue }
+        let (ox, oy) = rotate_xy_yaw(dx, dy, -s.yaw)
+        let (wx, wy) = rotate_xy_yaw(way.x, way.y, -s.yaw)
+        if solid.faces.raycast(Vec3.new(ox, oy, from.z - s.z + s.lift), Vec3.new(wx, wy, way.z), 1.0f32) is .Some(_) { return false }
+    }
+    true
+}
+
+/// The use of a ladder: get on, or let go when already on one. False for any other pick.
+/// @derived ShooterGameServer.pdb APrimalStructureLadder::TryMultiUse (0x009e43f0), StartClimbingLadder (0x009e7b00) IsCarryingSomething, bPreventOpeningInventory, SetMovementMode 5, GetActorForwardVector, LadderClimbRotationOffset, bHadWeaponWhenStartedClimbingLadder, AttachToLadder
+fn ArkServer.ladder_multi_use(mut srv: ArkServer, pi: u64, ai: u64, target: NetworkGuid, pick: i32) -> bool needs { std.sys.Fs } {
+    if pick != MULTI_USE_CLIMB_LADDER { return false }
+    let .Some(si) = srv.structures.find_by_guid(target) else { return false }
+    if !srv.is_ladder(si) { return false }
+    if ai >= srv.gameplay.len() || ai >= srv.actors.len() || srv.gameplay.is_dead[ai] != 0u8 || srv.gameplay.unconscious[ai] != 0u8 { return true }
+    if srv.gameplay.dragging[ai] >= 0i32 || srv.gameplay.mounted_dino_idx[ai] >= 0i32 { return true }
+    let weapon = srv.held_package(ai)
+    if !weapon.is_empty() && srv.settings_of(weapon).on("bPreventOpeningInventory") { return true }
+    if srv.climbs.contains(ai) { srv.let_go_of_ladder(pi, ai); return true }
+
+    let me = Vec3.new(srv.actors.px[ai], srv.actors.py[ai], srv.actors.pz[ai])
+    let half = half_height_in(srv.gameplay.posture[ai])
+    let top = srv.ladder_end(si, true)
+    let bottom = srv.ladder_end(si, false)
+    let s = srv.structures.structures[si]
+    if me.sub(Vec3.new(s.x, s.y, std.f32.max(std.f32.min(me.z, top.z), bottom.z))).len() > USE_REACH { return true }
+    let one = top.x == bottom.x && top.y == bottom.y && top.z == bottom.z
+    let low = one || std.f32.abs(bottom.z - me.z) < std.f32.abs(top.z - me.z)
+    let (fx, fy) = rotate_xy_yaw(SURVIVOR_CAPSULE_RADIUS, 0.0f32, s.yaw)
+    let from = if low { bottom } else { top }
+    let at = Vec3.new(from.x - fx, from.y - fy, from.z + (if low { half } else { half * 0.5f32 }))
+    if me.z + half < top.z && bottom.z < me.z - half { at = Vec3.new(at.x, at.y, me.z) }
+    if !srv.can_reach_ladder(me, at, si) {
+        let _ = srv.send_char_rpc(pi, "ClientNetEndClimbingLadder", Vec.new<RepPropValue>())
+        return true
+    }
+    srv.climbs.insert(ai, Climb { ladder_id: s.structure_id, held: srv.inventories[ai].equipped_item_id })
+    srv.gameplay.posture[ai] = POSTURE_STANDING
+    srv.clear_fall(ai)
+    srv.actors.mode[ai] = MODE_CLIMBING
+    srv.actors.px[ai] = at.x
+    srv.actors.py[ai] = at.y
+    srv.actors.pz[ai] = at.z
+    srv.actors.vx[ai] = 0.0f32
+    srv.actors.vy[ai] = 0.0f32
+    srv.actors.vz[ai] = 0.0f32
+    srv.actors.yaw[ai] = std.f32.rem_euclid(s.yaw + srv.structure_settings(s.kind).vector("LadderClimbRotationOffset").y, 360.0f32)
+    srv.put_weapon_away(pi, ai)
+    // @derived cooked LadderBaseBP RootComponent SceneRoot
+    let hold = srv.guid_cache.get_or_assign_static(s.actor_guid, "SceneRoot", .None)
+    let _ = srv.send_char_rpc(pi, "AttachToLadder", [RepPropValue.Object { v: hold }].to_vec())
+    srv.multicast_pawn_rpc(pi, "AttachToLadder", [RepPropValue.Object { v: hold }].to_vec())
+    let _ = srv.send_pc_rpc(pi, "ClientDoMultiUse", [RepPropValue.Object { v: target }, .Int32 { v: pick }].to_vec())
+    true
+}
+
+/// Off the ladder where they are, with what they held back in the hand.
+/// @derived ShooterGameServer.pdb APrimalStructureLadder::EndClimbingLadder (0x009e69a0) bIsClimbing, ServerGiveDefaultWeapon, DetachFromLadder, ClientNetEndClimbingLadder
+fn ArkServer.let_go_of_ladder(mut srv: ArkServer, pi: u64, ai: u64) {
+    let .Some(climb) = srv.climbs.lookup(ai) else { return }
+    let _ = srv.climbs.remove(ai)
+    // Walking finds no floor up here and turns into falling.
+    if srv.actors.mode[ai] == MODE_CLIMBING { srv.actors.mode[ai] = MODE_FALLING }
+    if climb.held is .Some(id) && srv.inventories[ai].equipped_item_id.is_none() && srv.inventories[ai].find_by_id(id).is_some() && srv.gameplay.is_dead[ai] == 0u8 && srv.gameplay.unconscious[ai] == 0u8 {
+        srv.start_weapon_switch(pi)
+        let _ = srv.inventories[ai].equip_item(id)
+    }
+    let _ = srv.send_char_rpc(pi, "DetachFromLadder", Vec.new<RepPropValue>())
+    srv.multicast_pawn_rpc(pi, "DetachFromLadder", Vec.new<RepPropValue>())
+    let _ = srv.send_char_rpc(pi, "ClientNetEndClimbingLadder", Vec.new<RepPropValue>())
+}
+
+/// A survivor's client says they are off: over the top, onto the ledge, or by letting go. False for any other call.
+/// @derived ShooterGameServer.pdb AShooterCharacter::ServerNetEndClimbingLadder_Implementation (0x00ba08e0) OverlapMulti of the capsule's radius over the top end, then beside it, then where they are
+fn ArkServer.handle_ladder_call(mut srv: ArkServer, pi: u64, rpc: DecodedRpc) -> bool needs { std.sys.Fs } {
+    if rpc.function_name != "ServerNetEndClimbingLadder" { return false }
+    srv.total_gameplay_rpcs += 1u64
+    srv.peers[pi].gameplay_rpcs_handled += 1u64
+    let .Some(ai) = srv.peers[pi].player_actor_idx else { return true }
+    let .Some(climb) = srv.climbs.lookup(ai) else { return true }
+    let over = rpc.args.len() > 0u64 && rpc.args[0] is .Bool { v } && v
+    let to: Option<Vec3> = .None
+    if over && srv.structures.find_by_id(climb.ladder_id) is .Some(si) {
+        let top = srv.ladder_end(si, true)
+        let me = Vec3.new(srv.actors.px[ai], srv.actors.py[ai], srv.actors.pz[ai])
+        let z = top.z + CLIMB_OVER_HEIGHTS * half_height_in(srv.gameplay.posture[ai])
+        to = if !srv.body_meets(Vec3.new(top.x, top.y, z)) { .Some(Vec3.new(top.x, top.y, z)) }
+            else if !srv.body_meets(Vec3.new(me.x, me.y, z)) { .Some(Vec3.new(me.x, me.y, z)) }
+            else { .Some(me) }
+    }
+    srv.let_go_of_ladder(pi, ai)
+    if to is .Some(at) {
+        srv.actors.px[ai] = at.x
+        srv.actors.py[ai] = at.y
+        srv.actors.pz[ai] = at.z
+        let (vx, vy) = rotate_xy_yaw(CLIMB_OVER_SPEED, 0.0f32, srv.actors.yaw[ai])
+        srv.actors.vx[ai] += vx
+        srv.actors.vy[ai] += vy
+    }
+    true
+}
+
+/// Whether a ball as wide as a survivor meets anything solid at `at`.
+/// @derived ShooterGameServer.pdb UWorld::OverlapMulti (0x028297b0) FCollisionShape::MakeSphere
+priv fn ArkServer.body_meets(srv: ArkServer, at: Vec3) -> bool {
+    let nudge = Vec3.new(0.0f32, 0.0f32, -1.0e-4f32)
+    if srv.collision.sweep_sphere(at, nudge, SURVIVOR_CAPSULE_RADIUS, 1.0f32) is .Some(h) && h.start_penetrating { return true }
+    for i in 0..srv.structures.structures.len() {
+        let s = srv.structures.structures[i]
+        let k = s.kind.to_u64()
+        if s.destroyed || s.is_door_open || k >= srv.structures.floors.len() { continue }
+        let .Some(solid) = srv.structures.floors[k] else { continue }
+        let (dx, dy) = (at.x - s.x, at.y - s.y)
+        let far = solid.reach + SURVIVOR_CAPSULE_RADIUS
+        if dx * dx + dy * dy > far * far { continue }
+        let (x, y) = rotate_xy_yaw(dx, dy, -s.yaw)
+        if solid.faces.sweep_sphere(Vec3.new(x, y, at.z - s.z + s.lift), nudge, SURVIVOR_CAPSULE_RADIUS, 1.0f32) is .Some(h) && h.start_penetrating { return true }
+    }
+    false
+}
+
+/// Nobody stays on a ladder that is gone, or falls asleep, dies, rides off or leaves while on one.
+/// @derived ShooterGameServer.pdb APrimalStructureLadder::Destroyed (0x009e5da0), AShooterCharacter::CheckFallFromLadder (0x00b05b00), SetSleeping (0x00b2c0c0)
+fn ArkServer.step_ladders(mut srv: ArkServer) {
+    if srv.climbs.is_empty() { return }
+    for pi in 0..srv.peers.len() {
+        let .Some(ai) = srv.peers[pi].player_actor_idx else { continue }
+        let .Some(climb) = srv.climbs.lookup(ai) else { continue }
+        let gone = srv.structures.find_by_id(climb.ladder_id).is_none() || srv.gameplay.is_dead[ai] != 0u8 || srv.gameplay.unconscious[ai] != 0u8 || srv.gameplay.mounted_dino_idx[ai] >= 0i32
+        if gone { srv.let_go_of_ladder(pi, ai) }
+    }
+}
