@@ -37,6 +37,8 @@ every function it calls, and `stock-answers/native_blood.py` writes what it mean
 The words are parts of `ark-client-list/stock.tsv`; one run writes the whole folder, so name every part that is in it. It takes
 the functions ARK has answered. `--why` counts what stopped the others and `--only TEXT` prints some without writing. A function
 it cannot read whole is left out, never guessed. A check that ends ARK when it fails is taken as held.
+A direct load whose address is provably in the unmapped null page also ends that branch. A choice between
+addresses is still read as a choice. A function with no returning path is left out.
 
 What cannot be read, and why, is kept outside git for as long as the reader's files are what they are. A run that was cut off (all
 parts take more than five minutes the first time) goes on from there when it is started again.

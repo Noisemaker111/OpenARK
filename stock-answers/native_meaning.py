@@ -32,6 +32,10 @@ class NotPlain(Exception):
     pass
 
 
+class NullRead(NotPlain):
+    """A direct memory operand is wholly determined and falls in the unmapped null page."""
+
+
 class OffTheEnd(NotPlain):
     pass
 
@@ -1186,7 +1190,11 @@ class Reader:
                         return {}
                     s.regs["rsp"] = add(s.regs["rsp"], const(8, 64))
                     continue
-                self.step(insn, s)
+                try:
+                    self.step(insn, s)
+                except NullRead:
+                    self.assumed.add("a read from the null page ends the program")
+                    return {}
             if insn.mnemonic == "ret":
                 return {None: (ONE, s)}
             if insn.mnemonic == "int3" or not after and insn.mnemonic == "call":
@@ -1817,7 +1825,12 @@ class Reader:
         if op.type == x86.X86_OP_REG:
             v = self.reg(s, insn.reg_name(op.reg))
             return ext(v, 0, w) if w and w < v.w else v
-        return self.fetch(self.address(op.mem, insn, s), (w or 8 * op.size) // 8, s)
+        at = self.address(op.mem, insn, s)
+        # Check the effective address before fetch splits choices. A single invalid
+        # alternative must never discard the other possible addresses.
+        if at.op == "const" and 0 <= at.a[0] < 4096:
+            raise NullRead("reads the null page")
+        return self.fetch(at, (w or 8 * op.size) // 8, s)
 
     def put(self, op, insn, s, v):
         if op.type == x86.X86_OP_REG:

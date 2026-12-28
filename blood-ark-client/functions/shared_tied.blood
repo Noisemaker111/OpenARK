@@ -1694,18 +1694,17 @@ priv fn shared_tied_3(function: str, mut f: Frame) -> bool {
             let given = FGenericPlatformString.is_valid_char_wchar_t(arg0)
             f.give(if given { "T" } else { "F" })
         }
+        "FGenericPlatformTime::GetSecondsPerCycle" => {
+            let program = ArkProgram {}
+            let given = FGenericPlatformTime.get_seconds_per_cycle(program)
+            f.give(f.heard.f64(given))
+        }
         "FGenericSaveGameSystem::GetSavedFiles" => {
             let this = FGenericSaveGameSystem {  }
             let arg0 = f.thing(["arg0"])
             let arg1 = f.number(["arg1"]).to_i32()
             let given = FGenericSaveGameSystem.get_saved_files(this, arg0, arg1)
             f.give("${f.empty(given.count, "[]")}")
-        }
-        "FGeometry::AbsoluteToLocal" => {
-            let this = FGeometry { accumulated_render_transform_m_m_0: f.f32(["this.AccumulatedRenderTransform.M.M.0"]), accumulated_render_transform_m_m_1: f.f32(["this.AccumulatedRenderTransform.M.M.1"]), accumulated_render_transform_m_m_2: f.f32(["this.AccumulatedRenderTransform.M.M.2"]), accumulated_render_transform_m_m_3: f.f32(["this.AccumulatedRenderTransform.M.M.3"]), accumulated_render_transform_trans_x: f.f32(["this.AccumulatedRenderTransform.Trans.X"]), accumulated_render_transform_trans_y: f.f32(["this.AccumulatedRenderTransform.Trans.Y"]) }
-            let arg0 = FVector2D { x: f.f32(["arg0.X"]), y: f.f32(["arg0.Y"]) }
-            let given = FGeometry.absolute_to_local(this, arg0)
-            f.give("(Vector2D X=${f.heard.f32(given.x)},Y=${f.heard.f32(given.y)})")
         }
         _ => return false
     }
@@ -1714,6 +1713,12 @@ priv fn shared_tied_3(function: str, mut f: Frame) -> bool {
 
 priv fn shared_tied_4(function: str, mut f: Frame) -> bool {
     match function {
+        "FGeometry::AbsoluteToLocal" => {
+            let this = FGeometry { accumulated_render_transform_m_m_0: f.f32(["this.AccumulatedRenderTransform.M.M.0"]), accumulated_render_transform_m_m_1: f.f32(["this.AccumulatedRenderTransform.M.M.1"]), accumulated_render_transform_m_m_2: f.f32(["this.AccumulatedRenderTransform.M.M.2"]), accumulated_render_transform_m_m_3: f.f32(["this.AccumulatedRenderTransform.M.M.3"]), accumulated_render_transform_trans_x: f.f32(["this.AccumulatedRenderTransform.Trans.X"]), accumulated_render_transform_trans_y: f.f32(["this.AccumulatedRenderTransform.Trans.Y"]) }
+            let arg0 = FVector2D { x: f.f32(["arg0.X"]), y: f.f32(["arg0.Y"]) }
+            let given = FGeometry.absolute_to_local(this, arg0)
+            f.give("(Vector2D X=${f.heard.f32(given.x)},Y=${f.heard.f32(given.y)})")
+        }
         "FGeometry::GetAccumulatedRenderTransform" => {
             let this = FGeometry {  }
             let given = FGeometry.get_accumulated_render_transform(this)
@@ -2215,6 +2220,13 @@ priv fn shared_tied_4(function: str, mut f: Frame) -> bool {
             let given = FPrimalPersistentCharacterStatsStruct.is_per_map_explorer_note_unlocked(this, arg0)
             f.give(if given { "T" } else { "F" })
         }
+        _ => return false
+    }
+    true
+}
+
+priv fn shared_tied_5(function: str, mut f: Frame) -> bool {
+    match function {
         "FPrimitiveSceneProxy::GetDepthPriorityGroup" => {
             let row1: Vec<u64> = []
             for i in 0..f.count("this.Owners") {
@@ -2226,13 +2238,6 @@ priv fn shared_tied_4(function: str, mut f: Frame) -> bool {
             let given = FPrimitiveSceneProxy.get_depth_priority_group(this, arg0, arg0_at, mut f.heard)
             f.give("${given}")
         }
-        _ => return false
-    }
-    true
-}
-
-priv fn shared_tied_5(function: str, mut f: Frame) -> bool {
-    match function {
         "FPrimitiveSceneProxy::GetDistanceFieldInstanceInfo" => {
             let this = FPrimitiveSceneProxy {  }
             let arg0 = f.number(["arg0"]).to_i32()
@@ -2662,6 +2667,13 @@ priv fn shared_tied_5(function: str, mut f: Frame) -> bool {
             let given = FWeakObjectPtr.is_valid_1(this, arg0, arg1, every_fu_object_item, every_u_object_base, program)
             f.give(if given { "T" } else { "F" })
         }
+        _ => return false
+    }
+    true
+}
+
+priv fn shared_tied_6(function: str, mut f: Frame) -> bool {
+    match function {
         "FWeakObjectPtr::IsValid#2" => {
             let this = FWeakObjectPtr { object_index: f.number(["this.ObjectIndex"]).to_i32(), object_serial_number: f.number(["this.ObjectSerialNumber"]).to_i32() }
             let every_fu_object_item: Map<u64, FUObjectItem> = Map.new()
@@ -2680,13 +2692,6 @@ priv fn shared_tied_5(function: str, mut f: Frame) -> bool {
             let given = FWeakObjectPtr.is_valid_2(this, every_fu_object_item, every_u_object_base, program)
             f.give(if given { "T" } else { "F" })
         }
-        _ => return false
-    }
-    true
-}
-
-priv fn shared_tied_6(function: str, mut f: Frame) -> bool {
-    match function {
         "SColorThemesViewer::OnCurrentThemeChanged" => {
             let this = SColorThemesViewer {  }
             let given = SColorThemesViewer.on_current_theme_changed(this)
@@ -3162,12 +3167,6 @@ priv fn shared_tied_6(function: str, mut f: Frame) -> bool {
             let given = UPaintingCache.is_saving(this, arg0, this_pending_saving_tasks_each_object_at, mut f.heard)
             f.give(if given { "T" } else { "F" })
         }
-        "UPaintingTexture::DestroyTexture" => {
-            let this = UPaintingTexture { texture: f.thing(["this.Texture"]) }
-            UPaintingTexture.destroy_texture(mut this)
-            f.put(["this.Texture"], f.heard.thing(this.texture))
-            f.give("-")
-        }
         _ => return false
     }
     true
@@ -3175,6 +3174,12 @@ priv fn shared_tied_6(function: str, mut f: Frame) -> bool {
 
 priv fn shared_tied_7(function: str, mut f: Frame) -> bool {
     match function {
+        "UPaintingTexture::DestroyTexture" => {
+            let this = UPaintingTexture { texture: f.thing(["this.Texture"]) }
+            UPaintingTexture.destroy_texture(mut this)
+            f.put(["this.Texture"], f.heard.thing(this.texture))
+            f.give("-")
+        }
         "UPaintingTexture::GetSizeX" => {
             let this = UPaintingTexture { size_x: f.number(["this.SizeX"]).to_i32() }
             let given = UPaintingTexture.get_size_x(this)
@@ -3270,6 +3275,24 @@ priv fn shared_tied_7(function: str, mut f: Frame) -> bool {
             let arg0_at_owning_game_instance = UShooterGameInstance { day_cycle_manager_object_index: f.number(["arg0*.OwningGameInstance.DayCycleManager.ObjectIndex"]).to_i32(), day_cycle_manager_object_serial_number: f.number(["arg0*.OwningGameInstance.DayCycleManager.ObjectSerialNumber"]).to_i32() }
             let program = ArkProgram {}
             let given = UPrimalGlobals.get_day_cycle_manager(arg0, every_a_day_cycle_manager, every_fu_object_item, arg0_at, arg0_at_owning_game_instance, program, mut f.heard)
+            f.give(f.heard.thing(given))
+        }
+        "UPrimalGlobals::GetSOTFNotificationManager" => {
+            let arg0 = f.thing(["arg0"])
+            let every_asotf_notification: Map<u64, ASOTFNotification> = Map.new()
+            for n in 0..f.named.len() {
+                let who = f.named[n].clone()
+                every_asotf_notification.insert(f.thing(["$who"]), ASOTFNotification { object_flags: f.number(["this.$who.ObjectFlags"]).to_u32() })
+            }
+            let every_fu_object_item: Map<u64, FUObjectItem> = Map.new()
+            for n in 0..f.named.len() {
+                let who = f.named[n].clone()
+                every_fu_object_item.insert(f.thing(["$who"]), FUObjectItem { object: f.thing(["this.$who.Object"]), serial_number: f.number(["this.$who.SerialNumber"]).to_i32() })
+            }
+            let arg0_at = UWorld { owning_game_instance: f.thing(["arg0*.OwningGameInstance"]) }
+            let arg0_at_owning_game_instance = UShooterGameInstance { sotf_notification_manager_object_index: f.number(["arg0*.OwningGameInstance.SOTFNotificationManager.ObjectIndex"]).to_i32(), sotf_notification_manager_object_serial_number: f.number(["arg0*.OwningGameInstance.SOTFNotificationManager.ObjectSerialNumber"]).to_i32() }
+            let program = ArkProgram {}
+            let given = UPrimalGlobals.get_sotf_notification_manager(arg0, every_asotf_notification, every_fu_object_item, arg0_at, arg0_at_owning_game_instance, program, mut f.heard)
             f.give(f.heard.thing(given))
         }
         "UPrimalItem_Radio::IsRadioActive" => {
@@ -3588,6 +3611,46 @@ priv fn shared_tied_7(function: str, mut f: Frame) -> bool {
             let given = UShooterGameInstance.get_is_online(this)
             f.give(if given { "T" } else { "F" })
         }
+        "UShooterGameViewportClient::IsAnyUIConsumingInput" => {
+            let row1: Vec<u64> = []
+            for i in 0..f.count("this.ViewPortWidgets") {
+                row1.push(f.thing(["this.ViewPortWidgets.$i"]))
+            }
+            let this = UShooterGameViewportClient { view_port_widgets: row1, view_port_widgets_count: f.number(["this.ViewPortWidgets#num"]).to_i32() }
+            let arg0 = TSubclassOf_UPrimalUI { class: f.thing(["arg0.Class"]) }
+            let arg1 = f.thing(["arg1"])
+            let every_fu_object_item: Map<u64, FUObjectItem> = Map.new()
+            every_fu_object_item.insert(ark_place(1u64, 0i64), FUObjectItem { object: f.thing(["this.Object"]), serial_number: f.number(["this.SerialNumber"]).to_i32() })
+            for n in 0..f.named.len() {
+                let who = f.named[n].clone()
+                every_fu_object_item.insert(f.thing(["$who"]), FUObjectItem { object: f.thing(["this.$who.Object"]), serial_number: f.number(["this.$who.SerialNumber"]).to_i32() })
+            }
+            let every_u_class: Map<u64, UClass> = Map.new()
+            every_u_class.insert(ark_place(1u64, 0i64), UClass { super_struct: f.thing(["this.SuperStruct"]) })
+            for n in 0..f.named.len() {
+                let who = f.named[n].clone()
+                every_u_class.insert(f.thing(["$who"]), UClass { super_struct: f.thing(["this.$who.SuperStruct"]) })
+            }
+            let every_u_game_viewport_client: Map<u64, UGameViewportClient> = Map.new()
+            every_u_game_viewport_client.insert(ark_place(1u64, 0i64), UGameViewportClient { world: f.thing(["this.World"]) })
+            for n in 0..f.named.len() {
+                let who = f.named[n].clone()
+                every_u_game_viewport_client.insert(f.thing(["$who"]), UGameViewportClient { world: f.thing(["this.$who.World"]) })
+            }
+            let every_u_local_player: Map<u64, ULocalPlayer> = Map.new()
+            every_u_local_player.insert(ark_place(1u64, 0i64), ULocalPlayer { object_flags: f.number(["this.ObjectFlags"]).to_u32(), player_controller: f.thing(["this.PlayerController"]), viewport_client: f.thing(["this.ViewportClient"]) })
+            for n in 0..f.named.len() {
+                let who = f.named[n].clone()
+                every_u_local_player.insert(f.thing(["$who"]), ULocalPlayer { object_flags: f.number(["this.$who.ObjectFlags"]).to_u32(), player_controller: f.thing(["this.$who.PlayerController"]), viewport_client: f.thing(["this.$who.ViewportClient"]) })
+            }
+            let program = ArkProgram {}
+            let this_view_port_widgets_each_at: Vec<UPrimalUI> = []
+            for i in 0..f.count("this.ViewPortWidgets") {
+                this_view_port_widgets_each_at.push(UPrimalUI { class: f.thing(["this.ViewPortWidgets.$i*.Class"]), player_context_local_player_object_index: f.number(["this.ViewPortWidgets.$i*.PlayerContext.LocalPlayer.ObjectIndex"]).to_i32(), player_context_local_player_object_serial_number: f.number(["this.ViewPortWidgets.$i*.PlayerContext.LocalPlayer.ObjectSerialNumber"]).to_i32(), b_capture_mouse_input: f.bool(["this.ViewPortWidgets.$i*.bCaptureMouseInput"]) })
+            }
+            let given = UShooterGameViewportClient.is_any_ui_consuming_input(this, arg0, arg1, every_fu_object_item, every_u_class, every_u_game_viewport_client, every_u_local_player, program, this_view_port_widgets_each_at, mut f.heard)
+            f.give(f.heard.thing(given))
+        }
         "UShooterGameViewportClient::IsTakingPNTScreenshot" => {
             let this = UShooterGameViewportClient { requested_pnt_screenshot_count: f.number(["this.RequestedPNTScreenshot#num"]).to_i32() }
             let given = UShooterGameViewportClient.is_taking_pnt_screenshot(this)
@@ -3806,6 +3869,13 @@ priv fn shared_tied_7(function: str, mut f: Frame) -> bool {
             let given = UWorld.get_auth_game_mode(this)
             f.give(f.heard.thing(given))
         }
+        _ => return false
+    }
+    true
+}
+
+priv fn shared_tied_8(function: str, mut f: Frame) -> bool {
+    match function {
         "UWorld::GetDeltaSeconds" => {
             let this = UWorld { delta_time_seconds: f.f32(["this.DeltaTimeSeconds"]) }
             let given = UWorld.get_delta_seconds(this)
@@ -3821,13 +3891,6 @@ priv fn shared_tied_7(function: str, mut f: Frame) -> bool {
             let given = UWorld.get_net_driver(this)
             f.give(f.heard.thing(given))
         }
-        _ => return false
-    }
-    true
-}
-
-priv fn shared_tied_8(function: str, mut f: Frame) -> bool {
-    match function {
         "UWorld::GetNetMode" => {
             let this = UWorld { net_driver: f.thing(["this.NetDriver"]) }
             let program = ArkProgram {}
