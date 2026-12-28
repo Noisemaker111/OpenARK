@@ -1234,41 +1234,10 @@ pub fn ClientNetConn.frame_actor_rpc_packet(mut conn: ClientNetConn, ch_index: u
     conn.frame_reliable(w)
 }
 
-/// Stock v361.7 `ShooterPlayerController` / `ShooterCharacter` / `PrimalDinoCharacter` RPC indices.
-pub const RPC_PC_CLIENT_SET_VIEW_TARGET: u32 = 75u32
-pub const RPC_PC_CLIENT_ADD_ACTOR_ITEM: u32 = 122u32
-pub const RPC_PC_CLIENT_CHAT_MESSAGE: u32 = 128u32
-pub const RPC_PC_CLIENT_DO_MULTI_USE: u32 = 132u32
-pub const RPC_PC_CLIENT_FINISHED_RECEIVING_ACTOR_ITEMS: u32 = 141u32
-pub const RPC_PC_CLIENT_REMOVE_ACTOR_ITEM: u32 = 190u32
-pub const RPC_PC_CLIENT_START_RECEIVING_ACTOR_ITEMS: u32 = 217u32
-pub const RPC_PC_CLIENT_UPDATE_ITEM_QTY: u32 = 228u32
-pub const RPC_PC_SERVER_ACTOR_CLOSE_REMOTE_INVENTORY: u32 = 244u32
-pub const RPC_PC_SERVER_ACTOR_VIEW_REMOTE_INVENTORY: u32 = 245u32
-pub const RPC_PC_SERVER_CRAFT_ITEM: u32 = 259u32
-pub const RPC_PC_SERVER_EQUIP_PAWN_ITEM: u32 = 269u32
-pub const RPC_PC_SERVER_MULTI_USE: u32 = 283u32
-pub const RPC_PC_SERVER_REQUEST_ACTOR_ITEMS: u32 = 299u32
-pub const RPC_PC_SERVER_REQUEST_INVENTORY_USE_ITEM: u32 = 308u32
-pub const RPC_PC_SERVER_REQUEST_PLACE_STRUCTURE: u32 = 314u32
-pub const RPC_PC_SERVER_REQUEST_RESPAWN_AT_POINT: u32 = 321u32
-pub const RPC_PC_SERVER_SEND_CHAT_MESSAGE: u32 = 333u32
-pub const RPC_PC_SERVER_START_WEAPON_ALT_FIRE: u32 = 342u32
-pub const RPC_PC_SERVER_START_WEAPON_FIRE: u32 = 343u32
-pub const RPC_PC_SERVER_TRANSFER_FROM_REMOTE_INVENTORY: u32 = 352u32
-pub const RPC_PC_SERVER_TRANSFER_TO_REMOTE_INVENTORY: u32 = 354u32
+/// How many calls and values the game's own controller and body have, more than the classes of ARK's they are made from.
 pub const PC_CLASS_NET_CACHE_MAX_INDEX: u32 = 363u32
 
-pub const RPC_CHAR_CLIENT_PLAY_HARVEST_ANIM: u32 = 146u32
-pub const CHAR_CLASS_NET_CACHE_MAX_INDEX: u32 = 223u32 // PlayerPawnTest_C, not its parent ShooterCharacter
-
-pub const RPC_MOV_CLIENT_ACK_GOOD_MOVE: u32 = 2u32
-pub const RPC_MOV_CLIENT_ADJUST_POSITION: u32 = 3u32
-pub const RPC_MOV_SERVER_MOVE: u32 = 8u32
-pub const MOV_CLASS_NET_CACHE_MAX_INDEX: u32 = 16u32
-
-pub const RPC_DINO_SERVER_CLEAR_RIDER: u32 = 214u32
-pub const DINO_CLASS_NET_CACHE_MAX_INDEX: u32 = 243u32
+pub const CHAR_CLASS_NET_CACHE_MAX_INDEX: u32 = 222u32 // PlayerPawnTest_C, not its parent ShooterCharacter
 
 pub const MULTI_USE_ACCESS_INVENTORY: i32 = 0i32
 pub const MULTI_USE_RIDE: i32 = 100i32
@@ -1995,31 +1964,14 @@ pub fn LiveUdpSession.send_server_move_rpc(
 /// to pull live remote container items (`forInventory`, `bInventoryItems=true`, `bIsFirstSpawn=false`).
 /// @derived ShooterGameServer.pdb AShooterPlayerController::ServerRequestActorItems
 pub fn build_server_request_actor_items_rpc_bunch(for_inv_guid: u32, inv_items: bool, is_first_spawn: bool) -> ClientBitWriter {
-    let params = ClientBitWriter.new()
-    // 0. forInventory: Object (FNetworkGUID)
-    params.write_bit(for_inv_guid != 0u32)
-    if for_inv_guid != 0u32 {
-        params.write_u32(for_inv_guid)
-    }
-    // 1. bInventoryItems: Bool
-    params.write_bit(inv_items)
-    // 2. bIsFirstSpawn: Bool
-    params.write_bit(is_first_spawn)
-    wrap_actor_rpc_block(RPC_PC_SERVER_REQUEST_ACTOR_ITEMS, PC_CLASS_NET_CACHE_MAX_INDEX, params)
+    wire_send("AShooterPlayerController", "ServerRequestActorItems", [wire_object(for_inv_guid), wire_bit(inv_items), wire_bit(is_first_spawn)])
 }
 
 /// `ServerRequestActorItems` for a pawn's own inventory, which has no NetGUID until the server uses it:
 /// it is named by its owner and its own name. `bag` asks for the bag, otherwise for what is worn.
 /// @derived ShooterGame.pdb AShooterPlayerController::ServerRequestActorItems, UPackageMapClient::InternalLoadObject (0x02615e20)
 pub fn build_own_items_request_rpc_bunch(pawn: u32, bag: bool) -> ClientBitWriter {
-    let params = ClientBitWriter.new()
-    params.write_bit(true)
-    params.write_u32(1u32)
-    params.write_u32(pawn)
-    params.write_fstring("PrimalInventory1")
-    params.write_bit(bag)
-    params.write_bit(true)
-    wrap_actor_rpc_block(RPC_PC_SERVER_REQUEST_ACTOR_ITEMS, PC_CLASS_NET_CACHE_MAX_INDEX, params)
+    wire_send("AShooterPlayerController", "ServerRequestActorItems", [wire_object_in("PrimalInventory1", wire_object(pawn)), wire_bit(bag), wire_bit(true)])
 }
 
 /// Sends live `ServerActorViewRemoteInventory` (RPC 245) + `ServerRequestActorItems` (RPC 299) and binds

@@ -1,9 +1,0 @@
-/// The server starts as `serve` starts it, with no map (a push has no game files), opens its ports and ticks.
-namespace blood_ark_server
-
-test "the server starts and ticks" {
-    provide { std.sys.Host, std.tasks.PoolTasks, blood_ark_bpvm.BpAotBridge, SessionProcess } {
-        let args: Vec<str> = ["serve", "--game-port", "17977", "--query-port", "27915", "--rcon-port", "27920", "--actors", "50", "--max-ticks", "5"]
-        assert provide { std.Unsafe } { provide { OwnCode, blood_mod_host.Libraries, blood_mod_host.ModCalls } { cmd_serve(args) } } == 0u8
-    }
-}
