@@ -9,6 +9,7 @@
 //!   nearby players, and runs active cast/discover ground runes + `fx_timeline` emitters/sounds.
 
 pub(crate) mod held_mesh;
+mod stand;
 mod seals;
 pub mod world_fx;
 
@@ -50,27 +51,9 @@ const AIM_SEND_INTERVAL: Duration = Duration::from_millis(160);
 const REMOTE_AIM_TTL: Duration = Duration::from_millis(1_400);
 const AIM_TRACE_RANGE_CM: f32 = 2_800.0;
 
-fn resolve_entry_portrait(entry: &SpellEntry) -> Option<::ark_ui::draw_cmd::TextureRef> {
-    if !entry.species_class.is_empty() {
-        let tex = crate::map::species_icon::texture(&entry.species_class);
-        if tex.native_res() != 0 {
-            return Some(tex);
-        }
-        // Fallback: if the class isn't loaded yet, check the live map tame roster for its full `/Game/...` path.
-        let low_cls = entry.species_class.to_ascii_lowercase();
-        let low_name = entry.species_name.to_ascii_lowercase();
-        let tames = crate::map::tames_snapshot();
-        if let Some(t) = tames.iter().find(|t| {
-            t.species_path.to_ascii_lowercase().ends_with(&low_cls)
-                || (!low_name.is_empty() && t.species_name.eq_ignore_ascii_case(&low_name))
-        }) {
-            let tex = crate::map::species_icon::texture(&t.species_path);
-            if tex.native_res() != 0 {
-                return Some(tex);
-            }
-        }
-    }
-    None
+fn resolve_entry_portrait(entry: &SpellEntry, path: Option<&str>) -> Option<::ark_ui::draw_cmd::TextureRef> {
+    let tex = crate::map::species_icon::texture(path.unwrap_or(&entry.species_class));
+    (tex.native_res() != 0).then_some(tex)
 }
 
 fn now_ms() -> u64 {
@@ -106,6 +89,10 @@ fn wire_to_entry(w: &WireSpellSummary) -> SpellEntry {
 }
 
 struct State {
+    /// Each listed dino's class path.
+    paths: HashMap<u64, String>,
+    /// The shown dino's model on the left page.
+    stand: stand::Stand,
     /// Panels beside pinged dinos this player or their tribe has learned.
     cards: Vec<Card>,
     worn_book: held_mesh::Worn,
@@ -156,9 +143,11 @@ impl Default for State {
                 max_capacity: 3,
                 anim_time_s: 0.0,
                 turn: 1.0,
-                portrait: None,
-                turn_portrait: None,
+                icons: HashMap::new(),
+                stand: None,
             },
+            paths: HashMap::new(),
+            stand: stand::Stand::default(),
             shown: 0,
             last_aim_hit: None,
             local_aim_rune: None,
@@ -237,7 +226,11 @@ fn poll_local_settings(st: &mut State, now: Instant) {
 }
 
 pub fn forget() {
-    *STATE.lock().unwrap_or_else(|e| e.into_inner()) = None;
+    let mut state = STATE.lock().unwrap_or_else(|e| e.into_inner());
+    if let Some(st) = state.as_mut() {
+        st.stand.rest();
+    }
+    *state = None;
     CAN_USE.store(false, Ordering::Release);
     HELD_TIER.store(0, Ordering::Release);
     ACTIVE.store(false, Ordering::Release);
@@ -284,6 +277,7 @@ pub fn on_message(arg: &str) {
                 }
             }
             SpellBookMsg::ListReset { slots, tier } => {
+                st.paths.clear();
                 st.model.max_capacity = slots;
                 st.model.book_tier = tier;
                 st.model.entries.clear();
@@ -291,6 +285,7 @@ pub fn on_message(arg: &str) {
             }
             SpellBookMsg::ListAdd(v) => {
                 for w in &v {
+                    st.paths.insert(w.spell_id, w.species_path.clone());
                     st.model.entries.push(wire_to_entry(w));
                 }
                 st.model.settle(st.shown);
@@ -529,11 +524,11 @@ fn poll_test_rig_cmd(st: &mut State, held_tier: u8) {
             "lmb" => press(WM_LBUTTONDOWN, 0),
             "rmb" => press(WM_RBUTTONDOWN, 0),
             "status" => crate::log(&format!(
-                "spellbook: held={held_tier} shown={}/{} cap={} portrait={} aim={:?}",
+                "spellbook: held={held_tier} shown={}/{} cap={} pictures={} aim={:?}",
                 st.model.selected,
                 st.model.entries.len(),
                 st.model.max_capacity,
-                st.model.portrait.map_or(0, |t| t.native_res()),
+                st.model.icons.len(),
                 st.local_aim_rune.as_ref().map(|a| (a.unknown, a.yaw_deg, a.pos)),
             )),
             _ => {}
@@ -675,7 +670,7 @@ fn on_screen(m: &[[f32; 4]; 4], clip: [f32; 2], p: [f32; 3]) -> Option<[f32; 2]>
 }
 
 /// Writes the two pages onto the book where it is this frame.
-fn draw_held_pages(st: &mut State, list: &mut DrawList, vp: &[[f32; 4]; 4], time_s: f32) {
+fn draw_held_pages(st: &mut State, pc: *mut c_void, list: &mut DrawList, vp: &[[f32; 4]; 4], time_s: f32) {
     let Some(at) = held_mesh::current_act().and_then(page_corners) else { return };
     let clip = [list.clip_x, list.clip_y];
     let quad = |page: [[f32; 3]; 4]| {
@@ -689,8 +684,16 @@ fn draw_held_pages(st: &mut State, list: &mut DrawList, vp: &[[f32; 4]; 4], time
     let n = st.model.entries.len();
     st.model.turn = at.turn;
     st.model.anim_time_s = time_s;
-    st.model.portrait = st.model.entries.get(st.model.selected).and_then(resolve_entry_portrait);
-    st.model.turn_portrait = if at.turn < 1.0 && n > 1 { st.model.entries.get((st.model.selected + n - 1) % n).and_then(resolve_entry_portrait) } else { None };
+    // The boxes picture every carried dino and the pages the shown one and the one a leaf leaves.
+    st.model.icons = st
+        .model
+        .entries
+        .iter()
+        .enumerate()
+        .filter(|(i, e)| e.in_book || *i == st.model.selected || (at.turn < 1.0 && n > 1 && *i == (st.model.selected + n - 1) % n))
+        .filter_map(|(_, e)| Some((e.spell_id, resolve_entry_portrait(e, st.paths.get(&e.spell_id).map(String::as_str))?)))
+        .collect();
+    st.model.stand = st.model.entries.get(st.model.selected).and_then(|e| st.stand.picture(pc, e.spell_id, st.paths.get(&e.spell_id)?));
     let start = list.cmds.len();
     draw_pages(list, &st.model, [left, right]);
     // The writing comes up as the covers part.
@@ -825,7 +828,7 @@ pub fn draw_on_hud(ctx: &CanvasCtx, pc: *mut c_void) {
             // The holder's own learn draws what it reads from the dino into the pages.
             let reading = st.active_casts.iter().find(|c| c.show.is_local_player && c.show.action == CastAction::DiscoverStart);
             let reading = reading.map(|c| [c.show.target_pos[0], c.show.target_pos[1], c.show.target_pos[2] + 120.0]);
-            if has_pc && let Some(motes) = hand_motes(pc, [0.35, 0.8, 1.0], reading, time_s) {
+            if has_pc && let Some(motes) = hand_motes(pc, world_fx::READING, reading, time_s) {
                 draw_motes(&mut list, &motes, vp, &|_| true);
             }
         }
@@ -833,7 +836,9 @@ pub fn draw_on_hud(ctx: &CanvasCtx, pc: *mut c_void) {
         if held_tier > 0
             && let Some(vp) = ctx.view_projection_matrix()
         {
-            draw_held_pages(st, &mut list, &vp, time_s);
+            draw_held_pages(st, pc, &mut list, &vp, time_s);
+        } else {
+            st.stand.rest();
         }
 
         if has_pc && let Some(vp) = ctx.view_projection_matrix() {
