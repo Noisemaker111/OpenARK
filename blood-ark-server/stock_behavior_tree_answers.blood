@@ -15,6 +15,7 @@ fn ServerBpRuntime.answer_node_name(mut rt: ServerBpRuntime, roots: ArkMapRoots,
 }
 
 fn answer_behavior_tree(function: str, n: Vec<f32>) -> Option<Vec<f32>> {
+    if function == "UBTService_UpdateAggro::TickNode" { return answer_aggro_service(n) }
     // Compare both halves as integers so even one changed bit in the timer differs.
     if function == "UBTService::TickNode" && n.len() == 3u64 {
         let bits = std.f32.to_bits(bt_service_interval(n[0], n[1], n[2] * 3.051851e-05f32))
@@ -55,4 +56,30 @@ fn answer_blackboard(q: StockAnswer, n: Vec<f32>) -> Option<Vec<f32>> {
     }
     let allows = bt_compare_key(value, n[0].to_i64().to_u8(), n[4].to_i64().to_i32(), n[5])
     .Some([if allows { 1.0f32 } else { 0.0f32 }])
+}
+
+/// Read the input array in its original order. Each output carries the attacker's original
+/// index and both halves of the float so a one-bit error or a swap changes the verdict.
+fn answer_aggro_service(n: Vec<f32>) -> Option<Vec<f32>> {
+    if n.len() != 12u64 { return .None }
+    let list = AggroList.empty()
+    // TimeSeconds in the offline world, shared by the controller and its component.
+    let now = 1000.0
+    for i in 0..5u64 {
+        list.entries[i] = AggroEntry { who: i.to_i32() + 1i32, factor: n[7u64 + i], last_hit: now - n[5].to_f64() }
+    }
+    list.update(now, n[0] != 0.0f32, n[1], n[2])
+    let out: Vec<f32> = [0.0f32, if list.last_had_entries == now { 1.0f32 } else { 0.0f32 }]
+    for i in 0..5u64 {
+        let entry = list.entries[i]
+        if entry.who >= 0i32 { out[0] += 1.0f32 }
+        out.push(if entry.who < 0i32 { 0.0f32 } else { entry.who.to_f32() })
+        let bits = std.f32.to_bits(entry.factor)
+        out.push((bits & 65535u32).to_f32())
+        out.push((bits >> 16u32).to_f32())
+    }
+    let timer = std.f32.to_bits(bt_service_interval(n[3], n[4], n[6] * 3.051851e-05f32))
+    out.push((timer & 65535u32).to_f32())
+    out.push((timer >> 16u32).to_f32())
+    .Some(move out)
 }

@@ -252,3 +252,41 @@ A creature's Blueprint has its say in an answer: its cooked script runs in ARK's
 the scripts said as inputs (`Scripts` in `questions.py`), so what differs there is ARK's own code; whether our interpreter
 says the same is for `script_answers_tests.blood`. Of the others, one that differs only for creatures whose Blueprint
 decides is right in its C++ part and lacks the script.
+
+## Finding readers of open settings
+
+Export the setting inputs with `blood run ark-server-list -- match --setting-inputs /var/tmp/setting-inputs.tsv`. Use the private server image and symbols with the same Python environment as the native questions.
+
+```sh
+/var/tmp/stock-answers/venv/bin/python stock-answers/setting_readers.py /var/tmp/setting-inputs.tsv --why /var/tmp/stops.tsv > /var/tmp/readers.tsv
+```
+
+The command asks the shared Blood reader about the functions in the server list's influence table and methods of the classes that own open settings. Use one or more `--owner` arguments to repeat a batch for specific native classes. Each overload has its own row. The last column gives the settings found on the receiver or its base classes. Each must be read from the input and used by the emitted function. A read of a packed byte on its own cannot identify the switches a function uses.
+
+Rows are ordered by the number of settings with a server reader and no failed comparison, then by all open settings they touch and the number of distinct packages setting them. These are candidates. A method on one subclass may cover only some packages, and the relevant branch may stay closed. The separate stops table identifies functions the reader could not translate. Missing rows cannot establish that a setting goes unused. Neither table changes the score.
+
+### Comparing the readers on cooked classes
+
+Run the following command with those two tables and the private cooked server content available to `cooked.py`.
+
+```sh
+/var/tmp/stock-answers/venv/bin/python stock-answers/setting_questions.py /var/tmp/setting-inputs.tsv /var/tmp/readers.tsv /var/tmp/setting-results.tsv
+```
+
+Each group asks the server binary with the native constructor defaults, the class's cooked inputs and then one changed number or flag. The receiver can be the class itself or a native component. Parent settings apply first. The changed member must occur in the cooked data, agree with the symbol layout, reach memory with its cooked value and be read on the cooked path. Packed flags change one bit at a time. The trial uses the same initial arguments throughout.
+
+A temporary build of the shared reader's Blood receives only the input frames. The report names the package, component and member. A difference in any return, write or ordered call names the trial that differed. `same` requires all three to match and the change to affect ARK's answer. `no effect` leaves the setting open, as do unread branches, unsupported types and missing receivers. These are private comparisons of generated functions. They neither prove the server loads those inputs nor award list credit. A setting still needs the product's own class loader and every listed class checked.
+
+### Native property names, INI sections and defaults
+
+Run the following command with the settings input table above and the private cooked server files.
+
+```sh
+/var/tmp/stock-answers/venv/bin/python stock-answers/setting_properties.py /var/tmp/setting-inputs.tsv /var/tmp/fields.tsv
+```
+
+The table includes each open setting and every additional property eligible for loading by `UObject::LoadConfig`. The package count refers to the open settings list. An INI property can have zero packages. The registered name uses ARK's own spelling. The symbol column gives the C++ member after checking its offset, array extent or flag mask. A difference in case can be normal for an FName.
+
+The INI columns describe the config category and section for the declaring class's defaults. A global property keeps that section when inherited. Other properties can have a different section on subclasses or individual objects. The table does not cover separate options read by game code. The server's property registration has no general minimum or maximum field. Limits applied by individual readers need comparison in those readers.
+
+The default is the native constructor's result before any Blueprint or owner overrides. The format is the same as the [script inputs](script-answers.md), including exact floating point bits. An empty default has a reason in the last column. Missing reflection, unresolved constructors and partial values stay open. Keep this table private. It supplies inputs and earns no comparison credit.

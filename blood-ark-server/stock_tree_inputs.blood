@@ -11,6 +11,8 @@ priv struct TreeGap {
 }
 
 priv struct TreeLoadCheck {
+    frames: Vec<str> = []
+    cursor: u64 = 0u64
     bodies: Set<str> = Set.new<str>()
     controllers: Set<str> = Set.new<str>()
     users: Map<str, u64> = Map.new<str, u64>()
@@ -61,6 +63,7 @@ priv fn TreeLoadCheck.compare(mut c: TreeLoadCheck, roots: ArkMapRoots, mind: st
     if root.is_empty() { return }
     c.minds += 1u64
     let loaded = read_behavior_tree(roots, actual, { property => package_of_class_path(chain_object(chain, property)) }) ?? { c.difference("$mind cannot load $root"); return }
+    if !c.frames.is_empty() { c.compare_frames(loaded.tree, mind) }
     let classes = Set.new<str>()
     for i in 0..loaded.tree.nodes.len() {
         let n = loaded.tree.nodes[i]
@@ -90,11 +93,16 @@ priv fn TreeLoadCheck.compare(mut c: TreeLoadCheck, roots: ArkMapRoots, mind: st
 }
 
 /// This checks inputs only. It cannot produce a gameplay verdict.
-pub fn check_tree_inputs(file: str) -> u8 needs { std.sys.Host } {
+pub fn check_tree_inputs(file: str, frames: str) -> u8 needs { std.sys.Host } {
     let text = std.sys.Fs.read_text(file) catch { _ => { std.sys.Stdio.eprintln("cannot read $file"); return 1u8 } }
     let roots = find_ark_content_roots("")
     if roots.content_root.is_empty() { std.sys.Stdio.eprintln("set ARK_DIR to the cooked server folder"); return 1u8 }
     let c = TreeLoadCheck {}
+    if !frames.is_empty() {
+        let data = std.sys.Fs.read_text(frames) catch { _ => { std.sys.Stdio.eprintln("cannot read $frames"); return 1u8 } }
+        c.frames = data.lines()
+        if c.frames.is_empty() { std.sys.Stdio.eprintln("empty component answers"); return 1u8 }
+    }
     let lines = text.lines()
     let (mind, root) = ("", "")
     for i in 0..lines.len() {
@@ -112,6 +120,7 @@ pub fn check_tree_inputs(file: str) -> u8 needs { std.sys.Host } {
         } else { c.difference("bad input line ${i + 1u64}") }
     }
     c.compare(roots, mind, root)
+    if c.cursor != c.frames.len() { c.difference("unexpected component rows after ${c.cursor}") }
     let keys = c.expected.keys_view()
     for i in 0..keys.len() { if !c.seen.contains(keys[i]) { c.difference("not loaded ${keys[i]}") } }
     let used = c.users.keys_view()
@@ -120,4 +129,51 @@ pub fn check_tree_inputs(file: str) -> u8 needs { std.sys.Host } {
     if c.errors > 0u64 || c.placements == 0u64 || c.bodies.is_empty() { return 1u8 }
     c.rank()
     0u8
+}
+
+/// Visit a whole instance before entering any of its RunBehavior tasks. Each
+/// placement of the same subtree gets a separate frame with its own caller.
+priv fn frame_node(tree: BehaviorTree, at: u64, depth: u64, parent: u64, role: str, slot: u64, order: u64, mut tasks: Vec<u64>, mut rows: Vec<str>) {
+    let n = tree.nodes[at]
+    rows.push("$depth\t${n.source_tree}\t${n.export_number}\t$parent\t$role\t$slot\t$order")
+    if n.kind == .Subtree {
+        if !n.package.is_empty() { tasks.push(at) }
+        return
+    }
+    for i in 0..n.services.len() {
+        frame_node(tree, n.services[i], depth, n.export_number, "service", 0u64, i, mut tasks, mut rows)
+    }
+    for i in 0..n.children.len() {
+        let edge = n.children[i]
+        for j in 0..edge.decorators.len() {
+            frame_node(tree, edge.decorators[j], depth, n.export_number, "decorator", i, j, mut tasks, mut rows)
+        }
+        let kind = tree.nodes[edge.node].kind
+        let child = if kind == .Selector || kind == .Sequence || kind == .Parallel { "composite" } else { "task" }
+        frame_node(tree, edge.node, depth, n.export_number, child, i, 0u64, mut tasks, mut rows)
+    }
+}
+
+priv fn tree_frame(tree: BehaviorTree, root: u64, depth: u64, mut rows: Vec<str>) {
+    let tasks = Vec.new<u64>()
+    frame_node(tree, root, depth, 0u64, "root", 0u64, 0u64, mut tasks, mut rows)
+    for i in 0..tasks.len() {
+        let task = tree.nodes[tasks[i]]
+        rows.push("push\t${task.export_number}")
+        if !task.children.is_empty() { tree_frame(tree, task.children[0].node, depth + 1u64, mut rows) }
+        rows.push("pop")
+    }
+}
+
+priv fn TreeLoadCheck.compare_frames(mut c: TreeLoadCheck, tree: BehaviorTree, mind: str) needs { std.sys.Stdio } {
+    let rows = Vec.new<str>()
+    rows.push("mind\t$mind")
+    tree_frame(tree, tree.root, 0u64, mut rows)
+    let start = c.cursor
+    while c.cursor < c.frames.len() && (start == c.cursor || !c.frames[c.cursor].starts_with("mind\t")) { c.cursor += 1u64 }
+    for i in 0..rows.len() {
+        if start + i >= c.cursor { c.difference("$mind missing ARK row ${rows[i]}"); return }
+        if c.frames[start + i] != rows[i] { c.difference("$mind row $i Blood ${rows[i]}, ARK ${c.frames[start + i]}"); return }
+    }
+    if start + rows.len() < c.cursor { c.difference("$mind extra ARK row ${c.frames[start + rows.len()]}") }
 }

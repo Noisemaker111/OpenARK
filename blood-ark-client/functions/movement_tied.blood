@@ -9,6 +9,63 @@ priv fn movement_tied_1(function: str, mut f: Frame) -> bool {
             let given = FBodyInstance.is_instance_simulating_physics(this)
             f.give(if given { "T" } else { "F" })
         }
+        "FFindFloorResult::SetFromSweep" => {
+            let this = FFindFloorResult { b_blocking_hit: f.bool(["this.bBlockingHit"]), b_walkable_floor: f.bool(["this.bWalkableFloor"]), b_line_trace: f.bool(["this.bLineTrace"]), floor_dist: f.f32(["this.FloorDist"]), line_dist: f.f32(["this.LineDist"]), hit_result_b_blocking_hit: f.bool(["this.HitResult.bBlockingHit"]), hit_result_b_start_penetrating: f.bool(["this.HitResult.bStartPenetrating"]), hit_result_b_volatile_collision: f.bool(["this.HitResult.bVolatileCollision"]), hit_result_time: f.f32(["this.HitResult.Time"]), hit_result_location_x: f.f32(["this.HitResult.Location.X"]), hit_result_location_y: f.f32(["this.HitResult.Location.Y"]), hit_result_location_z: f.f32(["this.HitResult.Location.Z"]), hit_result_normal_x: f.f32(["this.HitResult.Normal.X"]), hit_result_normal_y: f.f32(["this.HitResult.Normal.Y"]), hit_result_normal_z: f.f32(["this.HitResult.Normal.Z"]), hit_result_impact_point_x: f.f32(["this.HitResult.ImpactPoint.X"]), hit_result_impact_point_y: f.f32(["this.HitResult.ImpactPoint.Y"]), hit_result_impact_point_z: f.f32(["this.HitResult.ImpactPoint.Z"]), hit_result_impact_normal_x: f.f32(["this.HitResult.ImpactNormal.X"]), hit_result_impact_normal_y: f.f32(["this.HitResult.ImpactNormal.Y"]), hit_result_impact_normal_z: f.f32(["this.HitResult.ImpactNormal.Z"]), hit_result_trace_start_x: f.f32(["this.HitResult.TraceStart.X"]), hit_result_trace_start_y: f.f32(["this.HitResult.TraceStart.Y"]), hit_result_trace_start_z: f.f32(["this.HitResult.TraceStart.Z"]), hit_result_trace_end_x: f.f32(["this.HitResult.TraceEnd.X"]), hit_result_trace_end_y: f.f32(["this.HitResult.TraceEnd.Y"]), hit_result_trace_end_z: f.f32(["this.HitResult.TraceEnd.Z"]), hit_result_penetration_depth: f.f32(["this.HitResult.PenetrationDepth"]), hit_result_item: f.number(["this.HitResult.Item"]).to_i32(), hit_result_phys_material_object_index: f.number(["this.HitResult.PhysMaterial.ObjectIndex"]).to_i32(), hit_result_phys_material_object_serial_number: f.number(["this.HitResult.PhysMaterial.ObjectSerialNumber"]).to_i32(), hit_result_actor_object_index: f.number(["this.HitResult.Actor.ObjectIndex"]).to_i32(), hit_result_actor_object_serial_number: f.number(["this.HitResult.Actor.ObjectSerialNumber"]).to_i32(), hit_result_component_object_index: f.number(["this.HitResult.Component.ObjectIndex"]).to_i32(), hit_result_component_object_serial_number: f.number(["this.HitResult.Component.ObjectSerialNumber"]).to_i32(), hit_result_body_instance: f.thing(["this.HitResult.BodyInstance"]), hit_result_bone_name: f.name(["this.HitResult.BoneName"]), hit_result_face_index: f.number(["this.HitResult.FaceIndex"]).to_i32() }
+            let arg0 = FHitResult { b_blocking_hit: f.bool(["arg0.bBlockingHit"]), b_start_penetrating: f.bool(["arg0.bStartPenetrating"]), b_volatile_collision: f.bool(["arg0.bVolatileCollision"]), time: f.f32(["arg0.Time"]), location_x: f.f32(["arg0.Location.X"]), location_y: f.f32(["arg0.Location.Y"]), location_z: f.f32(["arg0.Location.Z"]), normal_x: f.f32(["arg0.Normal.X"]), normal_y: f.f32(["arg0.Normal.Y"]), normal_z: f.f32(["arg0.Normal.Z"]), impact_point_x: f.f32(["arg0.ImpactPoint.X"]), impact_point_y: f.f32(["arg0.ImpactPoint.Y"]), impact_point_z: f.f32(["arg0.ImpactPoint.Z"]), impact_normal_x: f.f32(["arg0.ImpactNormal.X"]), impact_normal_y: f.f32(["arg0.ImpactNormal.Y"]), impact_normal_z: f.f32(["arg0.ImpactNormal.Z"]), trace_start_x: f.f32(["arg0.TraceStart.X"]), trace_start_y: f.f32(["arg0.TraceStart.Y"]), trace_start_z: f.f32(["arg0.TraceStart.Z"]), trace_end_x: f.f32(["arg0.TraceEnd.X"]), trace_end_y: f.f32(["arg0.TraceEnd.Y"]), trace_end_z: f.f32(["arg0.TraceEnd.Z"]), penetration_depth: f.f32(["arg0.PenetrationDepth"]), item: f.number(["arg0.Item"]).to_i32(), phys_material_object_index: f.number(["arg0.PhysMaterial.ObjectIndex"]).to_i32(), phys_material_object_serial_number: f.number(["arg0.PhysMaterial.ObjectSerialNumber"]).to_i32(), actor_object_index: f.number(["arg0.Actor.ObjectIndex"]).to_i32(), actor_object_serial_number: f.number(["arg0.Actor.ObjectSerialNumber"]).to_i32(), component_object_index: f.number(["arg0.Component.ObjectIndex"]).to_i32(), component_object_serial_number: f.number(["arg0.Component.ObjectSerialNumber"]).to_i32(), body_instance: f.thing(["arg0.BodyInstance"]), bone_name: f.name(["arg0.BoneName"]), face_index: f.number(["arg0.FaceIndex"]).to_i32() }
+            let arg1 = f.f32(["arg1"])
+            let arg2 = f.bool(["arg2"])
+            FFindFloorResult.set_from_sweep(mut this, arg0, arg1, arg2, mut f.heard)
+            f.put(["this.bBlockingHit"], if this.b_blocking_hit { "T" } else { "F" })
+            f.put(["this.bWalkableFloor"], if this.b_walkable_floor { "T" } else { "F" })
+            f.put(["this.bLineTrace"], if this.b_line_trace { "T" } else { "F" })
+            f.put(["this.FloorDist"], f.heard.f32(this.floor_dist))
+            f.put(["this.LineDist"], f.heard.f32(this.line_dist))
+            f.put(["this.HitResult.bBlockingHit"], if this.hit_result_b_blocking_hit { "T" } else { "F" })
+            f.put(["this.HitResult.bStartPenetrating"], if this.hit_result_b_start_penetrating { "T" } else { "F" })
+            f.put(["this.HitResult.bVolatileCollision"], if this.hit_result_b_volatile_collision { "T" } else { "F" })
+            f.put(["this.HitResult.Time"], f.heard.f32(this.hit_result_time))
+            f.put(["this.HitResult.Location.X"], f.heard.f32(this.hit_result_location_x))
+            f.put(["this.HitResult.Location.Y"], f.heard.f32(this.hit_result_location_y))
+            f.put(["this.HitResult.Location.Z"], f.heard.f32(this.hit_result_location_z))
+            f.put(["this.HitResult.Normal.X"], f.heard.f32(this.hit_result_normal_x))
+            f.put(["this.HitResult.Normal.Y"], f.heard.f32(this.hit_result_normal_y))
+            f.put(["this.HitResult.Normal.Z"], f.heard.f32(this.hit_result_normal_z))
+            f.put(["this.HitResult.ImpactPoint.X"], f.heard.f32(this.hit_result_impact_point_x))
+            f.put(["this.HitResult.ImpactPoint.Y"], f.heard.f32(this.hit_result_impact_point_y))
+            f.put(["this.HitResult.ImpactPoint.Z"], f.heard.f32(this.hit_result_impact_point_z))
+            f.put(["this.HitResult.ImpactNormal.X"], f.heard.f32(this.hit_result_impact_normal_x))
+            f.put(["this.HitResult.ImpactNormal.Y"], f.heard.f32(this.hit_result_impact_normal_y))
+            f.put(["this.HitResult.ImpactNormal.Z"], f.heard.f32(this.hit_result_impact_normal_z))
+            f.put(["this.HitResult.TraceStart.X"], f.heard.f32(this.hit_result_trace_start_x))
+            f.put(["this.HitResult.TraceStart.Y"], f.heard.f32(this.hit_result_trace_start_y))
+            f.put(["this.HitResult.TraceStart.Z"], f.heard.f32(this.hit_result_trace_start_z))
+            f.put(["this.HitResult.TraceEnd.X"], f.heard.f32(this.hit_result_trace_end_x))
+            f.put(["this.HitResult.TraceEnd.Y"], f.heard.f32(this.hit_result_trace_end_y))
+            f.put(["this.HitResult.TraceEnd.Z"], f.heard.f32(this.hit_result_trace_end_z))
+            f.put(["this.HitResult.PenetrationDepth"], f.heard.f32(this.hit_result_penetration_depth))
+            f.put(["this.HitResult.Item"], "${this.hit_result_item}")
+            f.put(["this.HitResult.PhysMaterial.ObjectIndex"], "${this.hit_result_phys_material_object_index}")
+            f.put(["this.HitResult.PhysMaterial.ObjectSerialNumber"], "${this.hit_result_phys_material_object_serial_number}")
+            f.put(["this.HitResult.Actor.ObjectIndex"], "${this.hit_result_actor_object_index}")
+            f.put(["this.HitResult.Actor.ObjectSerialNumber"], "${this.hit_result_actor_object_serial_number}")
+            f.put(["this.HitResult.Component.ObjectIndex"], "${this.hit_result_component_object_index}")
+            f.put(["this.HitResult.Component.ObjectSerialNumber"], "${this.hit_result_component_object_serial_number}")
+            f.put(["this.HitResult.BodyInstance"], f.heard.thing(this.hit_result_body_instance))
+            f.put(["this.HitResult.BoneName"], f.heard.name(this.hit_result_bone_name))
+            f.put(["this.HitResult.FaceIndex"], "${this.hit_result_face_index}")
+            f.give("-")
+        }
+        "FNetworkPredictionData_Client_Character::GetSavedMoveIndex" => {
+            let this = FNetworkPredictionData_Client_Character { saved_moves_count: f.number(["this.SavedMoves#num"]).to_i32(), last_acked_move_object: f.thing(["this.LastAckedMove.Object"]) }
+            let arg0 = f.f32(["arg0"])
+            let this_last_acked_move_object = FSavedMove_Character { b_old_time_stamp_before_reset: f.bool(["this.LastAckedMove.Object.bOldTimeStampBeforeReset"]), time_stamp: f.f32(["this.LastAckedMove.Object.TimeStamp"]) }
+            let this_saved_moves_each_object_at: Vec<FSavedMove_Character> = []
+            for i in 0..f.count("this.SavedMoves") {
+                this_saved_moves_each_object_at.push(FSavedMove_Character { time_stamp: f.f32(["this.SavedMoves.$i.Object*.TimeStamp"]) })
+            }
+            let given = FNetworkPredictionData_Client_Character.get_saved_move_index(this, arg0, this_last_acked_move_object, this_saved_moves_each_object_at, mut f.heard)
+            f.give("${given}")
+        }
         "FSavedMove_Character::GetCompressedFlags" => {
             let this = FSavedMove_Character { b_pressed_jump: f.bool(["this.bPressedJump"]), b_wants_to_crouch: f.bool(["this.bWantsToCrouch"]), b_wants_to_prone: f.bool(["this.bWantsToProne"]) }
             let given = FSavedMove_Character.get_compressed_flags(this)
@@ -56,6 +113,18 @@ priv fn movement_tied_1(function: str, mut f: Frame) -> bool {
             let given = UCharacterMovementComponent.compute_analog_input_modifier(this, this_character_owner, mut f.heard)
             f.give(f.heard.f32(given))
         }
+        "UCharacterMovementComponent::ComputeSlideVector" => {
+            let this = UCharacterMovementComponent { updated_component: f.thing(["this.UpdatedComponent"]), character_owner: f.thing(["this.CharacterOwner"]), movement_mode: f.number(["this.MovementMode"]).to_u8(), upper_impact_normal_scale: f.f32(["this.UpperImpactNormalScale"]) }
+            let arg0 = FVector { x: f.f32(["arg0.X"]), y: f.f32(["arg0.Y"]), z: f.f32(["arg0.Z"]) }
+            let arg1 = f.f32(["arg1"])
+            let arg2 = FVector { x: f.f32(["arg2.X"]), y: f.f32(["arg2.Y"]), z: f.f32(["arg2.Z"]) }
+            let arg3 = FHitResult { location_x: f.f32(["arg3.Location.X"]), location_y: f.f32(["arg3.Location.Y"]), normal_z: f.f32(["arg3.Normal.Z"]), impact_point_x: f.f32(["arg3.ImpactPoint.X"]), impact_point_y: f.f32(["arg3.ImpactPoint.Y"]), impact_point_z: f.f32(["arg3.ImpactPoint.Z"]), impact_normal_z: f.f32(["arg3.ImpactNormal.Z"]) }
+            let program = ArkProgram {}
+            let this_character_owner_capsule_component_object = UCapsuleComponent { component_to_world_scale3_d_x: f.f32(["this.CharacterOwner.CapsuleComponent.Object.ComponentToWorld.Scale3D.X"]), component_to_world_scale3_d_y: f.f32(["this.CharacterOwner.CapsuleComponent.Object.ComponentToWorld.Scale3D.Y"]), component_to_world_scale3_d_z: f.f32(["this.CharacterOwner.CapsuleComponent.Object.ComponentToWorld.Scale3D.Z"]), capsule_half_height: f.f32(["this.CharacterOwner.CapsuleComponent.Object.CapsuleHalfHeight"]), capsule_radius: f.f32(["this.CharacterOwner.CapsuleComponent.Object.CapsuleRadius"]) }
+            let this_updated_component = UPrimitiveComponent { component_to_world_translation_z: f.f32(["this.UpdatedComponent.ComponentToWorld.Translation.Z"]) }
+            let given = UCharacterMovementComponent.compute_slide_vector(this, arg0, arg1, arg2, arg3, program, this_character_owner_capsule_component_object, this_updated_component, mut f.heard)
+            f.give("(Vector X=${f.heard.f32(given.x)},Y=${f.heard.f32(given.y)},Z=${f.heard.f32(given.z)})")
+        }
         "UCharacterMovementComponent::ContextMoveReset" => {
             let this = UCharacterMovementComponent { last_time_stamp: f.f32(["this.LastTimeStamp"]), last_move_at_time: f.f64(["this.LastMoveAtTime"]) }
             UCharacterMovementComponent.context_move_reset(mut this)
@@ -74,6 +143,12 @@ priv fn movement_tied_1(function: str, mut f: Frame) -> bool {
             let given = UCharacterMovementComponent.get_max_acceleration(this, this_character_owner)
             f.give(f.heard.f32(given))
         }
+        "UCharacterMovementComponent::GetMaxSpeed" => {
+            let this = UCharacterMovementComponent { character_owner: f.thing(["this.CharacterOwner"]), movement_mode: f.number(["this.MovementMode"]).to_u8(), max_walk_speed: f.f32(["this.MaxWalkSpeed"]), max_walk_speed_crouched: f.f32(["this.MaxWalkSpeedCrouched"]), max_walk_speed_prone: f.f32(["this.MaxWalkSpeedProne"]), max_custom_movement_speed: f.f32(["this.MaxCustomMovementSpeed"]), max_swim_speed: f.f32(["this.MaxSwimSpeed"]), max_fly_speed: f.f32(["this.MaxFlySpeed"]) }
+            let this_character_owner = ACharacter { b_is_crouched: f.bool(["this.CharacterOwner.bIsCrouched"]), b_is_prone: f.bool(["this.CharacterOwner.bIsProne"]) }
+            let given = UCharacterMovementComponent.get_max_speed(this, this_character_owner, mut f.heard)
+            f.give(f.heard.f32(given))
+        }
         "UCharacterMovementComponent::GetModifiedMaxAcceleration" => {
             let this = UCharacterMovementComponent { character_owner: f.thing(["this.CharacterOwner"]), max_acceleration: f.f32(["this.MaxAcceleration"]) }
             let this_character_owner = ACharacter { extra_max_acceleration_modifier: f.f32(["this.CharacterOwner.ExtraMaxAccelerationModifier"]) }
@@ -89,6 +164,13 @@ priv fn movement_tied_1(function: str, mut f: Frame) -> bool {
         "UCharacterMovementComponent::GetPerchRadiusThreshold" => {
             let this = UCharacterMovementComponent { perch_radius_threshold: f.f32(["this.PerchRadiusThreshold"]) }
             let given = UCharacterMovementComponent.get_perch_radius_threshold(this)
+            f.give(f.heard.f32(given))
+        }
+        "UCharacterMovementComponent::GetValidPerchRadius" => {
+            let this = UCharacterMovementComponent { character_owner: f.thing(["this.CharacterOwner"]), perch_radius_threshold: f.f32(["this.PerchRadiusThreshold"]) }
+            let program = ArkProgram {}
+            let this_character_owner_capsule_component_object = UCapsuleComponent { component_to_world_scale3_d_x: f.f32(["this.CharacterOwner.CapsuleComponent.Object.ComponentToWorld.Scale3D.X"]), component_to_world_scale3_d_y: f.f32(["this.CharacterOwner.CapsuleComponent.Object.ComponentToWorld.Scale3D.Y"]), component_to_world_scale3_d_z: f.f32(["this.CharacterOwner.CapsuleComponent.Object.ComponentToWorld.Scale3D.Z"]), capsule_radius: f.f32(["this.CharacterOwner.CapsuleComponent.Object.CapsuleRadius"]) }
+            let given = UCharacterMovementComponent.get_valid_perch_radius(this, program, this_character_owner_capsule_component_object)
             f.give(f.heard.f32(given))
         }
         "UCharacterMovementComponent::HandleSlopeBoosting" => {
@@ -218,12 +300,26 @@ priv fn movement_tied_1(function: str, mut f: Frame) -> bool {
             UCharacterMovementComponent.notify_jump_apex(this, mut f.heard)
             f.give("-")
         }
+        "UCharacterMovementComponent::PackNetworkMovementMode" => {
+            let this = UCharacterMovementComponent { movement_mode: f.number(["this.MovementMode"]).to_u8(), custom_movement_mode: f.number(["this.CustomMovementMode"]).to_u8() }
+            let given = UCharacterMovementComponent.pack_network_movement_mode(this, mut f.heard)
+            f.give("${given}")
+        }
         "UCharacterMovementComponent::ScaleInputAcceleration" => {
             let this = UCharacterMovementComponent { character_owner: f.thing(["this.CharacterOwner"]), max_acceleration: f.f32(["this.MaxAcceleration"]) }
             let arg0 = FVector { x: f.f32(["arg0.X"]), y: f.f32(["arg0.Y"]), z: f.f32(["arg0.Z"]) }
             let this_character_owner = ACharacter { extra_max_acceleration_modifier: f.f32(["this.CharacterOwner.ExtraMaxAccelerationModifier"]) }
             let given = UCharacterMovementComponent.scale_input_acceleration(this, arg0, this_character_owner, mut f.heard)
             f.give("(Vector X=${f.heard.f32(given.x)},Y=${f.heard.f32(given.y)},Z=${f.heard.f32(given.z)})")
+        }
+        "UCharacterMovementComponent::ShouldComputePerchResult" => {
+            let this = UCharacterMovementComponent { character_owner: f.thing(["this.CharacterOwner"]), perch_radius_threshold: f.f32(["this.PerchRadiusThreshold"]) }
+            let arg0 = FHitResult { b_blocking_hit: f.bool(["arg0.bBlockingHit"]), b_start_penetrating: f.bool(["arg0.bStartPenetrating"]), location_x: f.f32(["arg0.Location.X"]), location_y: f.f32(["arg0.Location.Y"]), impact_point_x: f.f32(["arg0.ImpactPoint.X"]), impact_point_y: f.f32(["arg0.ImpactPoint.Y"]) }
+            let arg1 = f.bool(["arg1"])
+            let program = ArkProgram {}
+            let this_character_owner_capsule_component_object = UCapsuleComponent { component_to_world_scale3_d_x: f.f32(["this.CharacterOwner.CapsuleComponent.Object.ComponentToWorld.Scale3D.X"]), component_to_world_scale3_d_y: f.f32(["this.CharacterOwner.CapsuleComponent.Object.ComponentToWorld.Scale3D.Y"]), component_to_world_scale3_d_z: f.f32(["this.CharacterOwner.CapsuleComponent.Object.ComponentToWorld.Scale3D.Z"]), capsule_radius: f.f32(["this.CharacterOwner.CapsuleComponent.Object.CapsuleRadius"]) }
+            let given = UCharacterMovementComponent.should_compute_perch_result(this, arg0, arg1, program, this_character_owner_capsule_component_object, mut f.heard)
+            f.give(if given { "T" } else { "F" })
         }
         "UCharacterMovementComponent::ShouldForceDedicatedTickEveryFrame" => {
             let this = UCharacterMovementComponent { b_dedicated_force_ticking_every_frame: f.bool(["this.bDedicatedForceTickingEveryFrame"]), character_owner: f.thing(["this.CharacterOwner"]) }

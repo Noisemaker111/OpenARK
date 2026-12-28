@@ -61,6 +61,20 @@ priv fn answering_tied_1(function: str, mut f: Frame) -> bool {
             f.put(["this.BeaconConnection"], f.heard.thing(this.beacon_connection))
             f.give("-")
         }
+        "AOnlineBeaconHost::GetClientActor" => {
+            let row1: Vec<u64> = []
+            for i in 0..f.count("this.ClientActors") {
+                row1.push(f.thing(["this.ClientActors.$i"]))
+            }
+            let this = AOnlineBeaconHost { client_actors: row1, client_actors_count: f.number(["this.ClientActors#num"]).to_i32() }
+            let arg0 = f.thing(["arg0"])
+            let this_client_actors_each_at: Vec<AOnlineBeaconClient> = []
+            for i in 0..f.count("this.ClientActors") {
+                this_client_actors_each_at.push(AOnlineBeaconClient { beacon_connection: f.thing(["this.ClientActors.$i*.BeaconConnection"]) })
+            }
+            let given = AOnlineBeaconHost.get_client_actor(this, arg0, this_client_actors_each_at, mut f.heard)
+            f.give(f.heard.thing(given))
+        }
         "AOnlineBeaconHost::GetListenPort" => {
             let this = AOnlineBeaconHost { listen_port: f.number(["this.ListenPort"]).to_i32() }
             let given = AOnlineBeaconHost.get_listen_port(this)
@@ -483,12 +497,6 @@ priv fn answering_tied_1(function: str, mut f: Frame) -> bool {
             let given = AShooterProjectile_Swarm.time_since_projectile_spawn(this, this_outer, this_outer_owning_world, mut f.heard)
             f.give(f.heard.f32(given))
         }
-        "AShooterWeapon_MeleeLock::OnRep_LockValue" => {
-            let this = AShooterWeapon_MeleeLock { lock_value: f.f32(["this.LockValue"]), lock_vfx_value: f.f32(["this.LockVFXValue"]) }
-            AShooterWeapon_MeleeLock.on_rep_lock_value(mut this)
-            f.put(["this.LockVFXValue"], f.heard.f32(this.lock_vfx_value))
-            f.give("-")
-        }
         _ => return false
     }
     true
@@ -496,12 +504,24 @@ priv fn answering_tied_1(function: str, mut f: Frame) -> bool {
 
 priv fn answering_tied_2(function: str, mut f: Frame) -> bool {
     match function {
+        "AShooterWeapon_MeleeLock::OnRep_LockValue" => {
+            let this = AShooterWeapon_MeleeLock { lock_value: f.f32(["this.LockValue"]), lock_vfx_value: f.f32(["this.LockVFXValue"]) }
+            AShooterWeapon_MeleeLock.on_rep_lock_value(mut this)
+            f.put(["this.LockVFXValue"], f.heard.f32(this.lock_vfx_value))
+            f.give("-")
+        }
         "AShooterWeapon_PlacerTransGPS::ClientShowTransponders_Implementation" => {
             let this = AShooterWeapon_PlacerTransGPS { b_show_transponders_info: f.bool(["this.bShowTranspondersInfo"]) }
             let arg0 = f.bool(["arg0"])
             AShooterWeapon_PlacerTransGPS.client_show_transponders_implementation(mut this, arg0)
             f.put(["this.bShowTranspondersInfo"], if this.b_show_transponders_info { "T" } else { "F" })
             f.give("-")
+        }
+        "FAvoidanceArea::GetWorldLocation" => {
+            let this = FAvoidanceArea { location_x: f.f32(["this.Location.X"]), location_y: f.f32(["this.Location.Y"]), location_z: f.f32(["this.Location.Z"]), transform_rotation_x: f.f32(["this.Transform.Rotation.X"]), transform_rotation_y: f.f32(["this.Transform.Rotation.Y"]), transform_rotation_z: f.f32(["this.Transform.Rotation.Z"]), transform_rotation_w: f.f32(["this.Transform.Rotation.W"]), transform_translation_x: f.f32(["this.Transform.Translation.X"]), transform_translation_y: f.f32(["this.Transform.Translation.Y"]), transform_translation_z: f.f32(["this.Transform.Translation.Z"]), transform_scale3_d_x: f.f32(["this.Transform.Scale3D.X"]), transform_scale3_d_y: f.f32(["this.Transform.Scale3D.Y"]), transform_scale3_d_z: f.f32(["this.Transform.Scale3D.Z"]), transform_scale3_d_w: f.f32(["this.Transform.Scale3D.W"]) }
+            let program = ArkProgram {}
+            let given = FAvoidanceArea.get_world_location(this, program)
+            f.give("(Vector X=${f.heard.f32(given.x)},Y=${f.heard.f32(given.y)},Z=${f.heard.f32(given.z)})")
         }
         "FAvoidanceArea::IsPointNear" => {
             let this = FAvoidanceArea { location_x: f.f32(["this.Location.X"]), location_y: f.f32(["this.Location.Y"]), location_z: f.f32(["this.Location.Z"]), box_extents_x: f.f32(["this.BoxExtents.X"]), box_extents_y: f.f32(["this.BoxExtents.Y"]), box_extents_z: f.f32(["this.BoxExtents.Z"]), sphere_radius: f.f32(["this.SphereRadius"]), b_block_box: f.bool(["this.bBlockBox"]), b_block_sphere: f.bool(["this.bBlockSphere"]) }
@@ -555,6 +575,15 @@ priv fn answering_tied_2(function: str, mut f: Frame) -> bool {
             let arg3 = f.f32(["arg3"])
             let given = FMath.c_interp_to(arg0, arg1, arg2, arg3)
             f.give("(LinearColor R=${f.heard.f32(given.r)},G=${f.heard.f32(given.g)},B=${f.heard.f32(given.b)},A=${f.heard.f32(given.a)})")
+        }
+        "FMath::RInterpConstantTo#1" => {
+            let arg0 = FRotator { pitch: f.f32(["arg0.Pitch"]), yaw: f.f32(["arg0.Yaw"]), roll: f.f32(["arg0.Roll"]) }
+            let arg1 = FRotator { pitch: f.f32(["arg1.Pitch"]), yaw: f.f32(["arg1.Yaw"]), roll: f.f32(["arg1.Roll"]) }
+            let arg2 = f.f32(["arg2"])
+            let arg3 = f.f32(["arg3"])
+            let program = ArkProgram {}
+            let given = FMath.r_interp_constant_to_1(arg0, arg1, arg2, arg3, program)
+            f.give("(Rotator Pitch=${f.heard.f32(given.pitch)},Yaw=${f.heard.f32(given.yaw)},Roll=${f.heard.f32(given.roll)})")
         }
         "FMath::UnwindRadians" => {
             let arg0 = f.f32(["arg0"])
@@ -721,6 +750,16 @@ priv fn answering_tied_2(function: str, mut f: Frame) -> bool {
             let given = ULevel.is_persistent_level(this, this_owning_world)
             f.give(if given { "T" } else { "F" })
         }
+        "UNavMovementComponent::UpdateNavAgent" => {
+            let this = UNavMovementComponent { nav_agent_props_agent_radius: f.f32(["this.NavAgentProps.AgentRadius"]), nav_agent_props_agent_height: f.f32(["this.NavAgentProps.AgentHeight"]), b_update_nav_agent_with_owners_collision: f.bool(["this.bUpdateNavAgentWithOwnersCollision"]) }
+            let arg0 = f.thing(["arg0"])
+            let arg0_at = UCapsuleComponent { component_to_world_scale3_d_x: f.f32(["arg0*.ComponentToWorld.Scale3D.X"]), component_to_world_scale3_d_y: f.f32(["arg0*.ComponentToWorld.Scale3D.Y"]), component_to_world_scale3_d_z: f.f32(["arg0*.ComponentToWorld.Scale3D.Z"]), capsule_half_height: f.f32(["arg0*.CapsuleHalfHeight"]), capsule_radius: f.f32(["arg0*.CapsuleRadius"]) }
+            let program = ArkProgram {}
+            UNavMovementComponent.update_nav_agent(mut this, arg0, arg0_at, program)
+            f.put(["this.NavAgentProps.AgentRadius"], f.heard.f32(this.nav_agent_props_agent_radius))
+            f.put(["this.NavAgentProps.AgentHeight"], f.heard.f32(this.nav_agent_props_agent_height))
+            f.give("-")
+        }
         "UPartyBeaconState::DoesReservationFit" => {
             let this = UPartyBeaconState { num_consumed_reservations: f.number(["this.NumConsumedReservations"]).to_i32(), max_reservations: f.number(["this.MaxReservations"]).to_i32(), num_players_per_team: f.number(["this.NumPlayersPerTeam"]).to_i32() }
             let arg0 = FPartyReservation { party_members_count: f.number(["arg0.PartyMembers#num"]).to_i32() }
@@ -805,6 +844,50 @@ priv fn answering_tied_2(function: str, mut f: Frame) -> bool {
             f.put(["this.bFreeCraftingMode"], if this.b_free_crafting_mode { "T" } else { "F" })
             f.give("-")
         }
+        "UScriptStruct::TCppStructOps<FCableParticle>::Construct" => {
+            let this = UScriptStruct_TCppStructOps_FCableParticle {  }
+            let arg0 = f.thing(["arg0"])
+            let arg0_at = FCableParticle { b_free: f.bool(["arg0*.bFree"]), position_x: f.f32(["arg0*.Position.X"]), position_y: f.f32(["arg0*.Position.Y"]), position_z: f.f32(["arg0*.Position.Z"]), old_position_x: f.f32(["arg0*.OldPosition.X"]), old_position_y: f.f32(["arg0*.OldPosition.Y"]), old_position_z: f.f32(["arg0*.OldPosition.Z"]) }
+            UScriptStruct_TCppStructOps_FCableParticle.construct(this, arg0, mut arg0_at, mut f.heard)
+            f.put(["arg0*.bFree"], if arg0_at.b_free { "T" } else { "F" })
+            f.put(["arg0*.Position.X"], f.heard.f32(arg0_at.position_x))
+            f.put(["arg0*.Position.Y"], f.heard.f32(arg0_at.position_y))
+            f.put(["arg0*.Position.Z"], f.heard.f32(arg0_at.position_z))
+            f.put(["arg0*.OldPosition.X"], f.heard.f32(arg0_at.old_position_x))
+            f.put(["arg0*.OldPosition.Y"], f.heard.f32(arg0_at.old_position_y))
+            f.put(["arg0*.OldPosition.Z"], f.heard.f32(arg0_at.old_position_z))
+            f.give("-")
+        }
+        "UScriptStruct::TCppStructOps<FOriginalMeshData>::Construct" => {
+            let this = UScriptStruct_TCppStructOps_FOriginalMeshData {  }
+            let arg0 = f.thing(["arg0"])
+            let arg0_at = FOriginalMeshData { original_anim_bp_class: f.thing(["arg0*.OriginalAnimBP.Class"]), original_materials_data: f.thing(["arg0*.OriginalMaterials#data"]), original_materials_count: f.number(["arg0*.OriginalMaterials#num"]).to_i32(), original_materials_room: f.number(["arg0*.OriginalMaterials#max"]).to_i32() }
+            UScriptStruct_TCppStructOps_FOriginalMeshData.construct(this, arg0, mut arg0_at, mut f.heard)
+            f.put(["arg0*.OriginalAnimBP.Class"], f.heard.thing(arg0_at.original_anim_bp_class))
+            f.put(["arg0*.OriginalMaterials#data"], f.heard.thing(arg0_at.original_materials_data))
+            f.put(["arg0*.OriginalMaterials#num"], "${arg0_at.original_materials_count}")
+            f.put(["arg0*.OriginalMaterials#max"], "${arg0_at.original_materials_room}")
+            f.give("-")
+        }
+        "UScriptStruct::TCppStructOps<FPaintingStreamingJob>::Construct" => {
+            let this = UScriptStruct_TCppStructOps_FPaintingStreamingJob {  }
+            let arg0 = f.thing(["arg0"])
+            let arg0_at = FPaintingStreamingJob { color_buffer_data: f.thing(["arg0*.ColorBuffer#data"]), color_buffer_count: f.number(["arg0*.ColorBuffer#num"]).to_i32(), color_buffer_room: f.number(["arg0*.ColorBuffer#max"]).to_i32(), structure_object_index: f.number(["arg0*.Structure.ObjectIndex"]).to_i32(), structure_object_serial_number: f.number(["arg0*.Structure.ObjectSerialNumber"]).to_i32(), offset: f.number(["arg0*.Offset"]).to_i32(), revision: f.number(["arg0*.Revision"]).to_i32(), state: f.number(["arg0*.State"]).to_u32(), last_access_time: f.f64(["arg0*.LastAccessTime"]), streamer_object_index: f.number(["arg0*.Streamer.ObjectIndex"]).to_i32(), streamer_object_serial_number: f.number(["arg0*.Streamer.ObjectSerialNumber"]).to_i32(), b_awaiting_chunk: f.bool(["arg0*.bAwaitingChunk"]) }
+            UScriptStruct_TCppStructOps_FPaintingStreamingJob.construct(this, arg0, mut arg0_at, mut f.heard)
+            f.put(["arg0*.ColorBuffer#data"], f.heard.thing(arg0_at.color_buffer_data))
+            f.put(["arg0*.ColorBuffer#num"], "${arg0_at.color_buffer_count}")
+            f.put(["arg0*.ColorBuffer#max"], "${arg0_at.color_buffer_room}")
+            f.put(["arg0*.Structure.ObjectIndex"], "${arg0_at.structure_object_index}")
+            f.put(["arg0*.Structure.ObjectSerialNumber"], "${arg0_at.structure_object_serial_number}")
+            f.put(["arg0*.Offset"], "${arg0_at.offset}")
+            f.put(["arg0*.Revision"], "${arg0_at.revision}")
+            f.put(["arg0*.State"], "${arg0_at.state}")
+            f.put(["arg0*.LastAccessTime"], f.heard.f64(arg0_at.last_access_time))
+            f.put(["arg0*.Streamer.ObjectIndex"], "${arg0_at.streamer_object_index}")
+            f.put(["arg0*.Streamer.ObjectSerialNumber"], "${arg0_at.streamer_object_serial_number}")
+            f.put(["arg0*.bAwaitingChunk"], if arg0_at.b_awaiting_chunk { "T" } else { "F" })
+            f.give("-")
+        }
         "UScriptStruct::TCppStructOps<FPartyReservation>::Construct" => {
             let this = UScriptStruct_TCppStructOps_FPartyReservation {  }
             let arg0 = f.thing(["arg0"])
@@ -859,6 +942,18 @@ priv fn answering_tied_2(function: str, mut f: Frame) -> bool {
             UWheeledVehicleMovementComponent.set_steering_input(mut this, arg0)
             f.put(["this.RawSteeringInput"], f.heard.f32(this.raw_steering_input))
             f.give("-")
+        }
+        "UWorld::GetGameState<AGameState>" => {
+            let this = UWorld { game_state: f.thing(["this.GameState"]) }
+            let every_u_class: Map<u64, UClass> = Map.new()
+            every_u_class.insert(ark_place(1u64, 0i64), UClass { super_struct: f.thing(["this.SuperStruct"]) })
+            for n in 0..f.named.len() {
+                let who = f.named[n].clone()
+                every_u_class.insert(f.thing(["$who"]), UClass { super_struct: f.thing(["this.$who.SuperStruct"]) })
+            }
+            let this_game_state = AGameState { class: f.thing(["this.GameState.Class"]) }
+            let given = UWorld.get_game_state_a_game_state(this, every_u_class, this_game_state, mut f.heard)
+            f.give(f.heard.thing(given))
         }
         _ => return false
     }

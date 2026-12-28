@@ -1,0 +1,207 @@
+"""Compare a whole table of setting readers at native, cooked and changed values."""
+import argparse
+from collections import Counter
+import csv
+import struct
+from pathlib import Path
+
+import cooked
+import engine_calls
+from native_blood import Made, Reader, Program, image
+from native_questions import Ask, FAULTS
+from native_registry import Functions
+from registry import text_functions
+from server_blood import run_generated
+from setting_readers import inputs
+
+
+def subjects(content, package):
+    """The class default and native subobjects, including overrides on inherited components."""
+    values = content.defaults(package)
+    yield "", content.native(package), values
+    parts = {}
+    for parent in reversed(content.chain(package)):
+        for e in content.packages[parent]["exports"]:
+            if not e["default"] and e["outer"].startswith("Default__"):
+                key = e["name"], e["class"]
+                cooked.Cooked._lay(parts.setdefault(key, {}), e["props"])
+    for (name, kind), values in parts.items():
+        yield name, kind, values
+
+
+def compatible(a, kind, base):
+    for prefix in ("A", "U"):
+        cls = prefix + kind
+        if cls == base or a.layouts.known(cls) and (0, base) in a.layouts.of(cls)[2]:
+            return cls
+
+
+def targets(fn, kind, setting, props, layouts):
+    """Only vary a numeric leaf that is both used in Blood and set by this cooked class."""
+    owner, _, field = setting.partition("::")
+    if owner != fn.m.kind and (0, owner) not in layouts.of(fn.m.kind)[2]:
+        raise image.Unanswered("setting is not on the receiver")
+    if layouts.field(owner, field) != layouts.field(kind, field):
+        raise image.Unanswered("different field on subclass")
+    paths = {}
+    for leaf in fn.touched.get("this", ()):
+        if ("this", leaf) not in fn.m.reads:
+            continue
+        for path in leaf.paths:
+            parts = path.lstrip(".").split(".")
+            if parts[0] != field or leaf.kind not in ("bool", "i8", "i16", "i32", "i64",
+                                                     "u8", "u16", "u32", "u64", "f32", "f64"):
+                continue
+            value = props[field, 0]["value"]
+            base, offset = kind, 0
+            for name, child in zip(parts, parts[1:]):
+                at, _, _, _, decl = layouts.field(base, name)
+                offset += at
+                base = decl.split(" ")[0]
+                if not isinstance(value, dict) or child not in value:
+                    break
+                value = value[child]
+            else:
+                if not isinstance(value, (int, float)):
+                    continue
+                at, size, bit, count, _ = layouts.field(base, parts[-1])
+                if (offset + at)*8 + bit != leaf.at or (count or size*8) != leaf.width:
+                    raise image.Unanswered("field layout mismatch for " + path)
+                paths[path] = (offset, base, parts[-1], leaf, value)
+    if not paths:
+        raise image.Unanswered("no supported numeric input in " + props[field, 0]["type"])
+    return paths
+
+
+def ask_one(ask, fn, kind, props, setting):
+    """Keep arguments fixed. Each trial changes only one leaf, even for flags sharing a byte."""
+    a = ask.a
+    paths = targets(fn, kind, setting, props, a.layouts)
+    mark = a.mark()
+    saved = ask.kind, ask.obj
+    ask.temporary = True
+    try:
+        ask.budget = 30000
+        ask.kind = kind
+        ask.obj = ask.make(kind)
+        args = ask.prepare()
+        default = ask.run(args)[:2]
+        inputs = {path.lstrip(".").partition(".")[0].partition("#")[0]
+                  for base, leaf in fn.m.reads if base == "this" for path in leaf.paths}
+        for (name, index), prop in props.items():
+            if name in inputs:
+                try:
+                    cooked.put(a, ask.obj, kind, name, index, prop["value"])
+                except (cooked.KeepPart, TypeError, AttributeError) as e:
+                    raise image.Unanswered(f"cannot load {kind}.{name}: {e}") from e
+        original = ask.run(args)[:2]
+        reads = ask.reads
+        for path, (offset, base, name, leaf, value) in sorted(paths.items()):
+            start = ask.obj*8 + leaf.at
+            if not any(p*8 < start + leaf.width and start < (p+n)*8 for p, n in reads):
+                yield path, None, "cooked branch did not read the setting"
+                continue
+            obj = ask.obj + offset
+            before = a.get(obj, base, name)
+            if leaf.kind == "f32":
+                value = struct.unpack("<f", struct.pack("<f", value))[0]
+            if before != value:
+                yield path, None, "cooked value did not reach the receiver"
+                continue
+            try:
+                a.set(obj, base, name, int(not before))
+                changed = ask.run(args)[:2]
+                if original[0] == changed[0]:
+                    raise image.Unanswered("no distinct changed input")
+                yield path, (default, original, changed), ""
+            except FAULTS as e:
+                yield path, None, str(e)
+            finally:
+                a.set(obj, base, name, before)
+    finally:
+        ask.kind, ask.obj = saved
+        ask.temporary = False
+        a.release(mark)
+
+
+def compare(table, rank, report):
+    packages, _ = inputs(table)
+    with rank.open() as source:
+        wanted = {}
+        for row in csv.DictReader(source, delimiter="\t"):
+            key, settings = row["function"], row["inputs"].split()
+            if key in wanted or not settings or any(k not in packages for k in settings):
+                raise ValueError("inconsistent ranking for " + key)
+            wanted[key] = settings
+    content = cooked.Cooked()
+    content.read(sorted({pkg for keys in wanted.values() for key in keys for pkg in packages[key]}))
+    a = image.Ark()
+    program = Program(a)
+    made = Made(Reader(program))
+    for name in wanted:
+        made.add(name)
+    by_name = {fn.m.name: fn for fn in made.functions}
+    text_functions(a)
+    a.native_registry = Functions(a)
+    engine_calls.name_index(a, "None")
+    # The registry installs hooks. Exclude those entry points from native questions.
+    ask = Ask(Program(a))
+    attempts, cases, stops = [], [], []
+    for key, settings in wanted.items():
+        name, _, variant = key.partition("#")
+        try:
+            if key in made.why:
+                raise image.Unanswered(made.why[key])
+            fn = by_name[key]
+            ask.ask(name, int(variant) if variant else None)
+        except FAULTS as e:
+            stops.extend((key, setting, path, "", "", str(e)) for setting in settings for path in sorted(packages[setting]))
+            continue
+        for setting in settings:
+            field = setting.partition("::")[2]
+            for path in sorted(packages[setting]):
+                try:
+                    receivers = [(part, kind, props) for part, cls, props in subjects(content, path)
+                                 if (field, 0) in props and (kind := compatible(a, cls, fn.m.kind))]
+                    if not receivers:
+                        raise image.Unanswered("no matching receiver with this property")
+                except FAULTS as e:
+                    stops.append((key, setting, path, "", "", str(e)))
+                    continue
+                for part, kind, props in receivers:
+                    case = key, setting, path, part
+                    try:
+                        for leaf, samples, why in ask_one(ask, fn, kind, props, setting):
+                            if samples is None:
+                                stops.append((*case, leaf, why))
+                                continue
+                            cases.append((*case, leaf))
+                            attempts.extend((name, given, effect) for given, effect in samples)
+                    except FAULTS as e:
+                        stops.append((*case, "", str(e)))
+    if not attempts:
+        raise image.Unanswered("no complete questions: " + str(stops[:3]))
+    answers = run_generated(made, {"settings": made.functions}, attempts)
+    if len(answers) != len(attempts):
+        raise image.Unanswered("wrong response count")
+    counts = Counter()
+    with report.open("w") as out:
+        print("function\tsetting\tpackage\tpart\tmember\tresult\treason", file=out)
+        for i, case in enumerate(cases):
+            start = 3*i
+            different = [label for j, label in enumerate(("default", "cooked", "changed"))
+                         if answers[start+j] != attempts[start+j][2]]
+            status = "differ" if different else ("same" if answers[start+1] != answers[start+2] else "no effect")
+            counts[status] += 1
+            print(*case, status, ",".join(different), sep="\t", file=out)
+        for *who, why in stops:
+            print(*who, "open", " ".join(why.split()), sep="\t", file=out)
+    print(len(attempts), "questions", dict(counts), len(stops), "open")
+
+
+if __name__ == "__main__":
+    parser = argparse.ArgumentParser(description=__doc__)
+    for arg in ("table", "rank", "report"):
+        parser.add_argument(arg, type=Path)
+    args = parser.parse_args()
+    compare(args.table, args.rank, args.report)

@@ -53,7 +53,7 @@ priv fn ArkNativeHost.begin_play(mut host: ArkNativeHost, who: ObjectId) -> bool
     if host.ticks_by_itself(who) { host.tickers.push(who) }
     let class = host.memory.get_class_name(who) ?? ""
     if host.class_feels(class) && !host.class_is_child_of(class, "PrimalStructure") && !host.class_is_child_of(class, "PrimalBuff") && !host.class_is_child_of(class, "PrimalCharacter") && !host.class_is_child_of(class, "ShooterProjectile") { host.newly_feeling.push(who) }
-    if host.is_a(who, "MissionType") { host.listen_for_triggers(who, true) }
+    if host.is_a(who, "MissionType") { host.listen_for_mission_events(who, true) }
     // @derived ShooterGameServer.pdb APrimalRift::BeginPlay, ARiftSpawningVolume::BeginPlay
     // @runs APrimalRift::ReceiveBeginPlay
     let _ = host.raise(who, "ReceiveBeginPlay", [])
@@ -109,7 +109,7 @@ pub fn ArkNativeHost.hears_its_end(host: ArkNativeHost, class: str) -> bool { ho
 pub fn ArkNativeHost.leave_world(mut host: ArkNativeHost, who: ObjectId) {
     // Its own last script may ask for this again.
     if host.begun.remove(who.id) {
-        if host.is_a(who, "MissionType") { host.listen_for_triggers(who, false) }
+        if host.is_a(who, "MissionType") { host.listen_for_mission_events(who, false) }
         let _ = host.raise(who, "ReceiveDestroyed", [])
         // @derived ShooterGameServer.pdb AActor::Destroyed OnDestroyed
         if host.held(who, "OnDestroyed") is .MulticastDelegate(_) {

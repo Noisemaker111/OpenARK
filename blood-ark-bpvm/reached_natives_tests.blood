@@ -60,3 +60,22 @@ test "a star stands for any run of letters and a question mark for one" {
     assert !fits_pattern("Dodo", "D?d", true)
     assert fits_pattern("", "*", true)
 }
+
+test "in the made-up world a creature's stats are those its own part holds" {
+    let host = ArkNativeHost.new()
+    host.lists_nobody = true
+    let who = host.memory.spawn_object("dodo", "PrimalDinoCharacter")
+    let part = host.memory.spawn_object("stats", "PrimalDinoStatusComponent")
+    let (most, now) = (Vec.new<Value>(), Vec.new<Value>())
+    for i in 0..12 { most.push(.Float(if i == 0 { 40.0f32 } else { 0.0f32 })); now.push(.Float(if i == 0 { 10.0f32 } else { 0.0f32 })) }
+    host.keep(part, "MaxStatusValues", .Array(move most))
+    host.keep(part, "CurrentStatusValues", .Array(move now))
+    host.keep(who, "Role", .Byte(3u8))
+    host.keep(who, "MyCharacterStatusComponent", .Object(.Some(part)))
+    assert host.try_native(who, "GetHealthPercentage", []) == .Some(Value.Float(0.25f32))
+    // A half of the most there can be is added, and no more than there is room for.
+    let half: Vec<Value> = [.Byte(0u8), .Float(0.5f32), .Bool(true)]
+    assert host.try_native(part, "ModifyCurrentStatusValue", half.clone()) == .Some(Value.Float(30.0f32))
+    assert host.try_native(part, "ModifyCurrentStatusValue", half) == .Some(Value.Float(40.0f32))
+    assert host.try_native(who, "GetHealth", []) == .Some(Value.Float(40.0f32))
+}

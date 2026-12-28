@@ -67,6 +67,11 @@ priv fn screen_tied_1(function: str, mut f: Frame) -> bool {
             let given = FControllerEvent.get_analog_value(this)
             f.give(f.heard.f32(given))
         }
+        "FDragDropEvent::GetOperationAs<FItemWidgetDragDropOp>" => {
+            let this = FDragDropEvent { content_object: f.thing(["this.Content.Object"]) }
+            let given = FDragDropEvent.get_operation_as_f_item_widget_drag_drop_op(this, mut f.heard)
+            f.give("${f.heard.thing(given.object)}")
+        }
         "FEngineShowFlags::SetAmbientOcclusion" => {
             let this = FEngineShowFlags { ambient_occlusion: f.bool(["this.AmbientOcclusion"]) }
             let arg0 = f.bool(["arg0"])
@@ -118,6 +123,30 @@ priv fn screen_tied_1(function: str, mut f: Frame) -> bool {
             let arg0 = f.f32(["arg0"])
             let given = FLinearColor.copy_with_new_opacity(this, arg0)
             f.give("(LinearColor R=${f.heard.f32(given.r)},G=${f.heard.f32(given.g)},B=${f.heard.f32(given.b)},A=${f.heard.f32(given.a)})")
+        }
+        "FLocalPlayerContext::IsValid" => {
+            let this = FLocalPlayerContext { local_player_object_index: f.number(["this.LocalPlayer.ObjectIndex"]).to_i32(), local_player_object_serial_number: f.number(["this.LocalPlayer.ObjectSerialNumber"]).to_i32() }
+            let every_fu_object_item: Map<u64, FUObjectItem> = Map.new()
+            every_fu_object_item.insert(ark_place(1u64, 0i64), FUObjectItem { object: f.thing(["this.Object"]), serial_number: f.number(["this.SerialNumber"]).to_i32() })
+            for n in 0..f.named.len() {
+                let who = f.named[n].clone()
+                every_fu_object_item.insert(f.thing(["$who"]), FUObjectItem { object: f.thing(["this.$who.Object"]), serial_number: f.number(["this.$who.SerialNumber"]).to_i32() })
+            }
+            let every_u_game_viewport_client: Map<u64, UGameViewportClient> = Map.new()
+            every_u_game_viewport_client.insert(ark_place(1u64, 0i64), UGameViewportClient { world: f.thing(["this.World"]) })
+            for n in 0..f.named.len() {
+                let who = f.named[n].clone()
+                every_u_game_viewport_client.insert(f.thing(["$who"]), UGameViewportClient { world: f.thing(["this.$who.World"]) })
+            }
+            let every_u_local_player: Map<u64, ULocalPlayer> = Map.new()
+            every_u_local_player.insert(ark_place(1u64, 0i64), ULocalPlayer { object_flags: f.number(["this.ObjectFlags"]).to_u32(), player_controller: f.thing(["this.PlayerController"]), viewport_client: f.thing(["this.ViewportClient"]) })
+            for n in 0..f.named.len() {
+                let who = f.named[n].clone()
+                every_u_local_player.insert(f.thing(["$who"]), ULocalPlayer { object_flags: f.number(["this.$who.ObjectFlags"]).to_u32(), player_controller: f.thing(["this.$who.PlayerController"]), viewport_client: f.thing(["this.$who.ViewportClient"]) })
+            }
+            let program = ArkProgram {}
+            let given = FLocalPlayerContext.is_valid(this, every_fu_object_item, every_u_game_viewport_client, every_u_local_player, program, mut f.heard)
+            f.give(if given { "T" } else { "F" })
         }
         "FMath::ClosestPointOnLine" => {
             let arg0 = FVector { x: f.f32(["arg0.X"]), y: f.f32(["arg0.Y"]), z: f.f32(["arg0.Z"]) }
@@ -254,10 +283,29 @@ priv fn screen_tied_1(function: str, mut f: Frame) -> bool {
             UActorComponent.invalidate_lighting_cache(this, mut f.heard)
             f.give("-")
         }
+        "UButton::GetButtonRef" => {
+            let this = UButton { my_button_object: f.thing(["this.MyButton.Object"]) }
+            let given = UButton.get_button_ref(this)
+            f.give(f.heard.thing(given))
+        }
         "UCharacterViewPanelWidget::GetPreviewWidget" => {
             let this = UCharacterViewPanelWidget { preview_widget: f.thing(["this.PreviewWidget"]) }
             let given = UCharacterViewPanelWidget.get_preview_widget(this)
             f.give(f.heard.thing(given))
+        }
+        "UComboBoxString::GetOptionsCount" => {
+            let this = UComboBoxString { options_count: f.number(["this.Options#num"]).to_i32() }
+            let given = UComboBoxString.get_options_count(this)
+            f.give("${given}")
+        }
+        "UComboBoxString::GetSelectedIndex" => {
+            let row1: Vec<TSharedPtr_FString_0> = []
+            for i in 0..f.count("this.Options") {
+                row1.push(TSharedPtr_FString_0 { object: f.thing(["this.Options.$i.Object"]) })
+            }
+            let this = UComboBoxString { options: row1, options_data: f.thing(["this.Options#data"]), options_count: f.number(["this.Options#num"]).to_i32(), current_option_ptr_object: f.thing(["this.CurrentOptionPtr.Object"]) }
+            let given = UComboBoxString.get_selected_index(this, mut f.heard)
+            f.give("${given}")
         }
         "UContextMenu::GetActiveItem" => {
             let this = UContextMenu { active_item: f.thing(["this.ActiveItem"]) }
@@ -274,6 +322,11 @@ priv fn screen_tied_1(function: str, mut f: Frame) -> bool {
             f.put(["this.ParentContextWidget"], f.heard.thing(this.parent_context_widget))
             f.put(["this.ParentContextMenu"], f.heard.thing(this.parent_context_menu))
             f.give("-")
+        }
+        "UCustomButtonWidget::GetParentScrollBox" => {
+            let this = UCustomButtonWidget { parent_scroll_box: f.thing(["this.ParentScrollBox"]) }
+            let given = UCustomButtonWidget.get_parent_scroll_box(this)
+            f.give(f.heard.thing(given))
         }
         "UDataListEntryButton_HostSession::GetButton" => {
             let this = UDataListEntryButton_HostSession { button: f.thing(["this.Button"]) }
@@ -308,6 +361,11 @@ priv fn screen_tied_1(function: str, mut f: Frame) -> bool {
         "UDataListEntryEngramList::IsFull" => {
             let this = UDataListEntryEngramList { widget_limit: f.number(["this.WidgetLimit"]).to_i32(), entry_count: f.number(["this.EntryCount"]).to_i32() }
             let given = UDataListEntryEngramList.is_full(this)
+            f.give(if given { "T" } else { "F" })
+        }
+        "UDataListEntryWidget::AllowDragging" => {
+            let this = UDataListEntryWidget { my_data_list_button: f.thing(["this.MyDataListButton"]) }
+            let given = UDataListEntryWidget.allow_dragging(this, mut f.heard)
             f.give(if given { "T" } else { "F" })
         }
         "UDataListEntryWidget::DoesDataListPanelUseListWidgets" => {
@@ -357,6 +415,54 @@ priv fn screen_tied_1(function: str, mut f: Frame) -> bool {
             let given = UDataListEntryWidget.get_my_data_list_panel_type(this, every_fu_object_item, every_u_data_list_panel, program, mut f.heard)
             f.give("${given}")
         }
+        "UDataListEntryWidget::GetPC" => {
+            let this = UDataListEntryWidget { my_data_list_panel_object_index: f.number(["this.MyDataListPanel.ObjectIndex"]).to_i32(), my_data_list_panel_object_serial_number: f.number(["this.MyDataListPanel.ObjectSerialNumber"]).to_i32() }
+            let every_a_player_controller: Map<u64, APlayerController> = Map.new()
+            every_a_player_controller.insert(ark_place(1u64, 0i64), APlayerController { class: f.thing(["this.Class"]) })
+            for n in 0..f.named.len() {
+                let who = f.named[n].clone()
+                every_a_player_controller.insert(f.thing(["$who"]), APlayerController { class: f.thing(["this.$who.Class"]) })
+            }
+            let every_fu_object_item: Map<u64, FUObjectItem> = Map.new()
+            every_fu_object_item.insert(ark_place(1u64, 0i64), FUObjectItem { object: f.thing(["this.Object"]), serial_number: f.number(["this.SerialNumber"]).to_i32() })
+            for n in 0..f.named.len() {
+                let who = f.named[n].clone()
+                every_fu_object_item.insert(f.thing(["$who"]), FUObjectItem { object: f.thing(["this.$who.Object"]), serial_number: f.number(["this.$who.SerialNumber"]).to_i32() })
+            }
+            let every_u_class: Map<u64, UClass> = Map.new()
+            every_u_class.insert(ark_place(1u64, 0i64), UClass { super_struct: f.thing(["this.SuperStruct"]) })
+            for n in 0..f.named.len() {
+                let who = f.named[n].clone()
+                every_u_class.insert(f.thing(["$who"]), UClass { super_struct: f.thing(["this.$who.SuperStruct"]) })
+            }
+            let every_u_data_list_panel: Map<u64, UDataListPanel> = Map.new()
+            every_u_data_list_panel.insert(ark_place(1u64, 0i64), UDataListPanel { object_flags: f.number(["this.ObjectFlags"]).to_u32(), my_scene_object_index: f.number(["this.MyScene.ObjectIndex"]).to_i32(), my_scene_object_serial_number: f.number(["this.MyScene.ObjectSerialNumber"]).to_i32() })
+            for n in 0..f.named.len() {
+                let who = f.named[n].clone()
+                every_u_data_list_panel.insert(f.thing(["$who"]), UDataListPanel { object_flags: f.number(["this.$who.ObjectFlags"]).to_u32(), my_scene_object_index: f.number(["this.$who.MyScene.ObjectIndex"]).to_i32(), my_scene_object_serial_number: f.number(["this.$who.MyScene.ObjectSerialNumber"]).to_i32() })
+            }
+            let every_u_game_viewport_client: Map<u64, UGameViewportClient> = Map.new()
+            every_u_game_viewport_client.insert(ark_place(1u64, 0i64), UGameViewportClient { world: f.thing(["this.World"]) })
+            for n in 0..f.named.len() {
+                let who = f.named[n].clone()
+                every_u_game_viewport_client.insert(f.thing(["$who"]), UGameViewportClient { world: f.thing(["this.$who.World"]) })
+            }
+            let every_u_local_player: Map<u64, ULocalPlayer> = Map.new()
+            every_u_local_player.insert(ark_place(1u64, 0i64), ULocalPlayer { object_flags: f.number(["this.ObjectFlags"]).to_u32(), player_controller: f.thing(["this.PlayerController"]), viewport_client: f.thing(["this.ViewportClient"]) })
+            for n in 0..f.named.len() {
+                let who = f.named[n].clone()
+                every_u_local_player.insert(f.thing(["$who"]), ULocalPlayer { object_flags: f.number(["this.$who.ObjectFlags"]).to_u32(), player_controller: f.thing(["this.$who.PlayerController"]), viewport_client: f.thing(["this.$who.ViewportClient"]) })
+            }
+            let every_u_primal_ui: Map<u64, UPrimalUI> = Map.new()
+            every_u_primal_ui.insert(ark_place(1u64, 0i64), UPrimalUI { object_flags: f.number(["this.ObjectFlags"]).to_u32(), player_context_local_player_object_index: f.number(["this.PlayerContext.LocalPlayer.ObjectIndex"]).to_i32(), player_context_local_player_object_serial_number: f.number(["this.PlayerContext.LocalPlayer.ObjectSerialNumber"]).to_i32() })
+            for n in 0..f.named.len() {
+                let who = f.named[n].clone()
+                every_u_primal_ui.insert(f.thing(["$who"]), UPrimalUI { object_flags: f.number(["this.$who.ObjectFlags"]).to_u32(), player_context_local_player_object_index: f.number(["this.$who.PlayerContext.LocalPlayer.ObjectIndex"]).to_i32(), player_context_local_player_object_serial_number: f.number(["this.$who.PlayerContext.LocalPlayer.ObjectSerialNumber"]).to_i32() })
+            }
+            let program = ArkProgram {}
+            let given = UDataListEntryWidget.get_pc(this, every_a_player_controller, every_fu_object_item, every_u_class, every_u_data_list_panel, every_u_game_viewport_client, every_u_local_player, every_u_primal_ui, program, mut f.heard)
+            f.give(f.heard.thing(given))
+        }
         "UDataListEntryWidget::UseCustomToolTip" => {
             let this = UDataListEntryWidget { b_use_custom_tooltip: f.bool(["this.bUseCustomTooltip"]), my_data_list_button: f.thing(["this.MyDataListButton"]), my_data_list_entry_object_object_index: f.number(["this.MyDataListEntryObject.ObjectIndex"]).to_i32(), my_data_list_entry_object_object_serial_number: f.number(["this.MyDataListEntryObject.ObjectSerialNumber"]).to_i32() }
             let arg0 = f.bool(["arg0"])
@@ -376,6 +482,152 @@ priv fn screen_tied_1(function: str, mut f: Frame) -> bool {
             let given = UDataListEntryWidget.use_custom_tool_tip(this, arg0, every_fu_object_item, every_u_object, program, mut f.heard)
             f.give(if given { "T" } else { "F" })
         }
+        "UDataListPanel::GetCustomFolderBlueprint" => {
+            let this = UDataListPanel { custom_folder_blueprint_class: f.thing(["this.CustomFolderBlueprint.Class"]) }
+            let given = UDataListPanel.get_custom_folder_blueprint(this)
+            f.give("(TSubclassOf<UUserWidget> Class=${f.heard.thing(given.class)})")
+        }
+        "UDataListPanel::GetEngramListByLevel" => {
+            let row1: Vec<u64> = []
+            for i in 0..f.count("this.ListWidgets") {
+                row1.push(f.thing(["this.ListWidgets.$i"]))
+            }
+            let this = UDataListPanel { list_widgets: row1, list_widgets_count: f.number(["this.ListWidgets#num"]).to_i32() }
+            let arg0 = f.number(["arg0"]).to_i32()
+            let this_list_widgets_each_at: Vec<UDataListEntryEngramList> = []
+            for i in 0..f.count("this.ListWidgets") {
+                this_list_widgets_each_at.push(UDataListEntryEngramList { widget_limit: f.number(["this.ListWidgets.$i*.WidgetLimit"]).to_i32(), engram_level: f.number(["this.ListWidgets.$i*.EngramLevel"]).to_i32(), entry_count: f.number(["this.ListWidgets.$i*.EntryCount"]).to_i32() })
+            }
+            let given = UDataListPanel.get_engram_list_by_level(this, arg0, this_list_widgets_each_at, mut f.heard)
+            f.give(f.heard.thing(given))
+        }
+        "UDataListPanel::GetSelectedDataObject" => {
+            let row1: Vec<u64> = []
+            for i in 0..f.count("this.EntryWidgets") {
+                row1.push(f.thing(["this.EntryWidgets.$i"]))
+            }
+            let this = UDataListPanel { entry_widgets: row1, entry_widgets_count: f.number(["this.EntryWidgets#num"]).to_i32(), selected_entry_widget: f.number(["this.SelectedEntryWidget"]).to_i32() }
+            let every_fu_object_item: Map<u64, FUObjectItem> = Map.new()
+            every_fu_object_item.insert(ark_place(1u64, 0i64), FUObjectItem { object: f.thing(["this.Object"]), serial_number: f.number(["this.SerialNumber"]).to_i32() })
+            for n in 0..f.named.len() {
+                let who = f.named[n].clone()
+                every_fu_object_item.insert(f.thing(["$who"]), FUObjectItem { object: f.thing(["this.$who.Object"]), serial_number: f.number(["this.$who.SerialNumber"]).to_i32() })
+            }
+            let every_u_object: Map<u64, UObject> = Map.new()
+            every_u_object.insert(ark_place(1u64, 0i64), UObject { object_flags: f.number(["this.ObjectFlags"]).to_u32() })
+            for n in 0..f.named.len() {
+                let who = f.named[n].clone()
+                every_u_object.insert(f.thing(["$who"]), UObject { object_flags: f.number(["this.$who.ObjectFlags"]).to_u32() })
+            }
+            let program = ArkProgram {}
+            let this_entry_widgets_each_at: Vec<UDataListEntryWidget> = []
+            for i in 0..f.count("this.EntryWidgets") {
+                this_entry_widgets_each_at.push(UDataListEntryWidget { my_data_list_button: f.thing(["this.EntryWidgets.$i*.MyDataListButton"]), my_data_list_entry_object_object_index: f.number(["this.EntryWidgets.$i*.MyDataListEntryObject.ObjectIndex"]).to_i32(), my_data_list_entry_object_object_serial_number: f.number(["this.EntryWidgets.$i*.MyDataListEntryObject.ObjectSerialNumber"]).to_i32() })
+            }
+            let this_entry_widgets_each_at_my_data_list_button_at: Vec<UDataListEntryButton> = []
+            for i in 0..f.count("this.EntryWidgets") {
+                this_entry_widgets_each_at_my_data_list_button_at.push(UDataListEntryButton { b_selected: f.bool(["this.EntryWidgets.$i*.MyDataListButton*.bSelected"]) })
+            }
+            let given = UDataListPanel.get_selected_data_object(mut this, every_fu_object_item, every_u_object, program, this_entry_widgets_each_at, this_entry_widgets_each_at_my_data_list_button_at, mut f.heard)
+            f.put(["this.SelectedEntryWidget"], "${this.selected_entry_widget}")
+            f.give(f.heard.thing(given))
+        }
+        "UDataListPanel::GetSelectedEntryButton" => {
+            let row1: Vec<u64> = []
+            for i in 0..f.count("this.EntryWidgets") {
+                row1.push(f.thing(["this.EntryWidgets.$i"]))
+            }
+            let this = UDataListPanel { entry_widgets: row1, entry_widgets_count: f.number(["this.EntryWidgets#num"]).to_i32(), selected_entry_widget: f.number(["this.SelectedEntryWidget"]).to_i32() }
+            let this_entry_widgets_each_at: Vec<UDataListEntryWidget> = []
+            for i in 0..f.count("this.EntryWidgets") {
+                this_entry_widgets_each_at.push(UDataListEntryWidget { my_data_list_button: f.thing(["this.EntryWidgets.$i*.MyDataListButton"]) })
+            }
+            let this_entry_widgets_each_at_my_data_list_button_at: Vec<UDataListEntryButton> = []
+            for i in 0..f.count("this.EntryWidgets") {
+                this_entry_widgets_each_at_my_data_list_button_at.push(UDataListEntryButton { b_selected: f.bool(["this.EntryWidgets.$i*.MyDataListButton*.bSelected"]) })
+            }
+            let given = UDataListPanel.get_selected_entry_button(mut this, this_entry_widgets_each_at, this_entry_widgets_each_at_my_data_list_button_at, mut f.heard)
+            f.put(["this.SelectedEntryWidget"], "${this.selected_entry_widget}")
+            f.give(f.heard.thing(given))
+        }
+        _ => return false
+    }
+    true
+}
+
+priv fn screen_tied_2(function: str, mut f: Frame) -> bool {
+    match function {
+        "UDataListPanel::GetSelectedEntryWidget" => {
+            let row1: Vec<u64> = []
+            for i in 0..f.count("this.EntryWidgets") {
+                row1.push(f.thing(["this.EntryWidgets.$i"]))
+            }
+            let this = UDataListPanel { entry_widgets: row1, entry_widgets_count: f.number(["this.EntryWidgets#num"]).to_i32(), selected_entry_widget: f.number(["this.SelectedEntryWidget"]).to_i32() }
+            let this_entry_widgets_each_at: Vec<UDataListEntryWidget> = []
+            for i in 0..f.count("this.EntryWidgets") {
+                this_entry_widgets_each_at.push(UDataListEntryWidget { my_data_list_button: f.thing(["this.EntryWidgets.$i*.MyDataListButton"]) })
+            }
+            let this_entry_widgets_each_at_my_data_list_button_at: Vec<UDataListEntryButton> = []
+            for i in 0..f.count("this.EntryWidgets") {
+                this_entry_widgets_each_at_my_data_list_button_at.push(UDataListEntryButton { b_selected: f.bool(["this.EntryWidgets.$i*.MyDataListButton*.bSelected"]) })
+            }
+            let given = UDataListPanel.get_selected_entry_widget(mut this, this_entry_widgets_each_at, this_entry_widgets_each_at_my_data_list_button_at, mut f.heard)
+            f.put(["this.SelectedEntryWidget"], "${this.selected_entry_widget}")
+            f.give(f.heard.thing(given))
+        }
+        "UDataListPanel::GetSelectedIndex" => {
+            let row1: Vec<u64> = []
+            for i in 0..f.count("this.EntryWidgets") {
+                row1.push(f.thing(["this.EntryWidgets.$i"]))
+            }
+            let this = UDataListPanel { entry_widgets: row1, entry_widgets_count: f.number(["this.EntryWidgets#num"]).to_i32(), selected_entry_widget: f.number(["this.SelectedEntryWidget"]).to_i32() }
+            let this_entry_widgets_each_at: Vec<UDataListEntryWidget> = []
+            for i in 0..f.count("this.EntryWidgets") {
+                this_entry_widgets_each_at.push(UDataListEntryWidget { my_data_list_button: f.thing(["this.EntryWidgets.$i*.MyDataListButton"]) })
+            }
+            let this_entry_widgets_each_at_my_data_list_button_at: Vec<UDataListEntryButton> = []
+            for i in 0..f.count("this.EntryWidgets") {
+                this_entry_widgets_each_at_my_data_list_button_at.push(UDataListEntryButton { b_selected: f.bool(["this.EntryWidgets.$i*.MyDataListButton*.bSelected"]) })
+            }
+            let given = UDataListPanel.get_selected_index(mut this, this_entry_widgets_each_at, this_entry_widgets_each_at_my_data_list_button_at, mut f.heard)
+            f.put(["this.SelectedEntryWidget"], "${this.selected_entry_widget}")
+            f.give("${given}")
+        }
+        "UDataListPanel::GetWidgetForObject" => {
+            let row1: Vec<u64> = []
+            for i in 0..f.count("this.EntryWidgets") {
+                row1.push(f.thing(["this.EntryWidgets.$i"]))
+            }
+            let this = UDataListPanel { entry_widgets: row1, entry_widgets_count: f.number(["this.EntryWidgets#num"]).to_i32() }
+            let arg0 = f.thing(["arg0"])
+            let every_fu_object_item: Map<u64, FUObjectItem> = Map.new()
+            every_fu_object_item.insert(ark_place(1u64, 0i64), FUObjectItem { object: f.thing(["this.Object"]), serial_number: f.number(["this.SerialNumber"]).to_i32() })
+            for n in 0..f.named.len() {
+                let who = f.named[n].clone()
+                every_fu_object_item.insert(f.thing(["$who"]), FUObjectItem { object: f.thing(["this.$who.Object"]), serial_number: f.number(["this.$who.SerialNumber"]).to_i32() })
+            }
+            let every_u_object: Map<u64, UObject> = Map.new()
+            every_u_object.insert(ark_place(1u64, 0i64), UObject { object_flags: f.number(["this.ObjectFlags"]).to_u32() })
+            for n in 0..f.named.len() {
+                let who = f.named[n].clone()
+                every_u_object.insert(f.thing(["$who"]), UObject { object_flags: f.number(["this.$who.ObjectFlags"]).to_u32() })
+            }
+            let program = ArkProgram {}
+            let this_entry_widgets_each_at: Vec<UDataListEntryWidget> = []
+            for i in 0..f.count("this.EntryWidgets") {
+                this_entry_widgets_each_at.push(UDataListEntryWidget { my_data_list_button: f.thing(["this.EntryWidgets.$i*.MyDataListButton"]) })
+            }
+            let this_entry_widgets_each_at_my_data_list_button_at: Vec<UDataListEntryButton> = []
+            for i in 0..f.count("this.EntryWidgets") {
+                this_entry_widgets_each_at_my_data_list_button_at.push(UDataListEntryButton { my_data_list_entry_widget: f.thing(["this.EntryWidgets.$i*.MyDataListButton*.MyDataListEntryWidget"]) })
+            }
+            let this_entry_widgets_each_at_my_data_list_button_at_my_data_list_entry_widget_at: Vec<UDataListEntryWidget> = []
+            for i in 0..f.count("this.EntryWidgets") {
+                this_entry_widgets_each_at_my_data_list_button_at_my_data_list_entry_widget_at.push(UDataListEntryWidget { my_data_list_entry_object_object_index: f.number(["this.EntryWidgets.$i*.MyDataListButton*.MyDataListEntryWidget*.MyDataListEntryObject.ObjectIndex"]).to_i32(), my_data_list_entry_object_object_serial_number: f.number(["this.EntryWidgets.$i*.MyDataListButton*.MyDataListEntryWidget*.MyDataListEntryObject.ObjectSerialNumber"]).to_i32() })
+            }
+            let given = UDataListPanel.get_widget_for_object(this, arg0, every_fu_object_item, every_u_object, program, this_entry_widgets_each_at, this_entry_widgets_each_at_my_data_list_button_at, this_entry_widgets_each_at_my_data_list_button_at_my_data_list_entry_widget_at, mut f.heard)
+            f.give(f.heard.thing(given))
+        }
         "UDinoListButtonWidget::GetButton" => {
             let this = UDinoListButtonWidget { button: f.thing(["this.Button"]) }
             let given = UDinoListButtonWidget.get_button(this)
@@ -385,6 +637,30 @@ priv fn screen_tied_1(function: str, mut f: Frame) -> bool {
             let this = UDinoListButtonWidget {  }
             let given = UDinoListButtonWidget.get_dino_info(this)
             f.give(f.heard.thing(given))
+        }
+        "UDinoListButtonWidget::GetSelectedDinoListWidgetIndex" => {
+            let row1: Vec<u64> = []
+            for i in 0..f.count("arg0") {
+                row1.push(f.thing(["arg0.$i"]))
+            }
+            let arg0 = TArray_UDinoListButtonWidget_TSizedDefaultAllocator_32 { items: row1, count: f.number(["arg0#num"]).to_i32() }
+            let arg1 = f.thing(["arg1"])
+            let arg0_each_at: Vec<UDinoListButtonWidget> = []
+            for i in 0..f.count("arg0") {
+                arg0_each_at.push(UDinoListButtonWidget { button: f.thing(["arg0.$i*.Button"]) })
+            }
+            let arg0_each_at_button_at: Vec<UCustomButtonWidget> = []
+            for i in 0..f.count("arg0") {
+                arg0_each_at_button_at.push(UCustomButtonWidget { my_button_object: f.thing(["arg0.$i*.Button*.MyButton.Object"]), is_toggled_on: f.bool(["arg0.$i*.Button*.IsToggledOn"]) })
+            }
+            let arg0_each_at_button_at_my_button_object_at: Vec<SCustomButtonWidget> = []
+            for i in 0..f.count("arg0") {
+                arg0_each_at_button_at_my_button_object_at.push(SCustomButtonWidget { b_is_toggled_on: f.bool(["arg0.$i*.Button*.MyButton.Object*.bIsToggledOn"]) })
+            }
+            let arg1_at = f.thing(["arg1*"])
+            let given = UDinoListButtonWidget.get_selected_dino_list_widget_index(arg0, arg1, arg0_each_at, arg0_each_at_button_at, arg0_each_at_button_at_my_button_object_at, mut arg1_at, mut f.heard)
+            f.put(["arg1*"], f.heard.thing(arg1_at))
+            f.give("${given}")
         }
         "UDinoListButtonWidget::IsValidForUpload" => {
             let this = UDinoListButtonWidget { b_is_ready_to_upload: f.bool(["this.bIsReadyToUpload"]) }
@@ -441,13 +717,6 @@ priv fn screen_tied_1(function: str, mut f: Frame) -> bool {
             let given = UInventoryPanelWidget.get_parent_primal_ui(this)
             f.give(f.heard.thing(given))
         }
-        _ => return false
-    }
-    true
-}
-
-priv fn screen_tied_2(function: str, mut f: Frame) -> bool {
-    match function {
         "UInventoryPanelWidget::GetSearchTextBox" => {
             let this = UInventoryPanelWidget { search_text_box: f.thing(["this.SearchTextBox"]) }
             let given = UInventoryPanelWidget.get_search_text_box(this)
@@ -483,6 +752,13 @@ priv fn screen_tied_2(function: str, mut f: Frame) -> bool {
             let given = UMissionBiomeCompletionWidget.get_button(this)
             f.give(f.heard.thing(given))
         }
+        "UMissionBiomeCompletionWidget::IsSelected" => {
+            let this = UMissionBiomeCompletionWidget { button: f.thing(["this.Button"]) }
+            let this_button = UCustomButtonWidget { my_button_object: f.thing(["this.Button.MyButton.Object"]), is_toggled_on: f.bool(["this.Button.IsToggledOn"]) }
+            let this_button_my_button_object = SCustomButtonWidget { b_is_toggled_on: f.bool(["this.Button.MyButton.Object.bIsToggledOn"]) }
+            let given = UMissionBiomeCompletionWidget.is_selected(this, this_button, this_button_my_button_object, mut f.heard)
+            f.give(if given { "T" } else { "F" })
+        }
         "UMissionListEntryWidget::GetButton" => {
             let this = UMissionListEntryWidget { button: f.thing(["this.Button"]) }
             let given = UMissionListEntryWidget.get_button(this)
@@ -492,6 +768,13 @@ priv fn screen_tied_2(function: str, mut f: Frame) -> bool {
             let this = UMissionListEntryWidget { distance_to_dispatcher: f.f32(["this.DistanceToDispatcher"]) }
             let given = UMissionListEntryWidget.get_distance_to_dispatcher(this)
             f.give(f.heard.f32(given))
+        }
+        "UMissionListEntryWidget::IsSelected" => {
+            let this = UMissionListEntryWidget { button: f.thing(["this.Button"]) }
+            let this_button = UCustomButtonWidget { my_button_object: f.thing(["this.Button.MyButton.Object"]), is_toggled_on: f.bool(["this.Button.IsToggledOn"]) }
+            let this_button_my_button_object = SCustomButtonWidget { b_is_toggled_on: f.bool(["this.Button.MyButton.Object.bIsToggledOn"]) }
+            let given = UMissionListEntryWidget.is_selected(this, this_button, this_button_my_button_object, mut f.heard)
+            f.give(if given { "T" } else { "F" })
         }
         "UMissionListEntryWidget::SetDistanceToDispatcher" => {
             let this = UMissionListEntryWidget { distance_to_dispatcher: f.f32(["this.DistanceToDispatcher"]) }
@@ -548,6 +831,31 @@ priv fn screen_tied_2(function: str, mut f: Frame) -> bool {
             f.put(["this.OrgRenderTransformScale.Y"], f.heard.f32(this.org_render_transform_scale_y))
             f.give("-")
         }
+        "UPrimalUI::CanControlScene" => {
+            let this = UPrimalUI { player_context_local_player_object_index: f.number(["this.PlayerContext.LocalPlayer.ObjectIndex"]).to_i32(), player_context_local_player_object_serial_number: f.number(["this.PlayerContext.LocalPlayer.ObjectSerialNumber"]).to_i32(), b_capture_mouse_input: f.bool(["this.bCaptureMouseInput"]), b_is_closing: f.bool(["this.bIsClosing"]) }
+            let arg0 = FControllerEvent { user_index: f.number(["arg0.UserIndex"]).to_u32() }
+            let every_fu_object_item: Map<u64, FUObjectItem> = Map.new()
+            every_fu_object_item.insert(ark_place(1u64, 0i64), FUObjectItem { object: f.thing(["this.Object"]), serial_number: f.number(["this.SerialNumber"]).to_i32() })
+            for n in 0..f.named.len() {
+                let who = f.named[n].clone()
+                every_fu_object_item.insert(f.thing(["$who"]), FUObjectItem { object: f.thing(["this.$who.Object"]), serial_number: f.number(["this.$who.SerialNumber"]).to_i32() })
+            }
+            let every_u_game_viewport_client: Map<u64, UGameViewportClient> = Map.new()
+            every_u_game_viewport_client.insert(ark_place(1u64, 0i64), UGameViewportClient { world: f.thing(["this.World"]) })
+            for n in 0..f.named.len() {
+                let who = f.named[n].clone()
+                every_u_game_viewport_client.insert(f.thing(["$who"]), UGameViewportClient { world: f.thing(["this.$who.World"]) })
+            }
+            let every_u_local_player: Map<u64, ULocalPlayer> = Map.new()
+            every_u_local_player.insert(ark_place(1u64, 0i64), ULocalPlayer { object_flags: f.number(["this.ObjectFlags"]).to_u32(), player_controller: f.thing(["this.PlayerController"]), controller_id: f.number(["this.ControllerId"]).to_i32(), viewport_client: f.thing(["this.ViewportClient"]) })
+            for n in 0..f.named.len() {
+                let who = f.named[n].clone()
+                every_u_local_player.insert(f.thing(["$who"]), ULocalPlayer { object_flags: f.number(["this.$who.ObjectFlags"]).to_u32(), player_controller: f.thing(["this.$who.PlayerController"]), controller_id: f.number(["this.$who.ControllerId"]).to_i32(), viewport_client: f.thing(["this.$who.ViewportClient"]) })
+            }
+            let program = ArkProgram {}
+            let given = UPrimalUI.can_control_scene(this, arg0, every_fu_object_item, every_u_game_viewport_client, every_u_local_player, program, mut f.heard)
+            f.give(if given { "T" } else { "F" })
+        }
         "UPrimalUI::CheckGamepadActiveChanged" => {
             let this = UPrimalUI { b_cached_is_gamepad_active: f.bool(["this.bCachedIsGamepadActive"]) }
             let arg0 = f.bool(["arg0"])
@@ -555,9 +863,165 @@ priv fn screen_tied_2(function: str, mut f: Frame) -> bool {
             f.put(["this.bCachedIsGamepadActive"], if this.b_cached_is_gamepad_active { "T" } else { "F" })
             f.give("-")
         }
+        "UPrimalUI::GetPC" => {
+            let this = UPrimalUI { player_context_local_player_object_index: f.number(["this.PlayerContext.LocalPlayer.ObjectIndex"]).to_i32(), player_context_local_player_object_serial_number: f.number(["this.PlayerContext.LocalPlayer.ObjectSerialNumber"]).to_i32() }
+            let every_a_player_controller: Map<u64, APlayerController> = Map.new()
+            every_a_player_controller.insert(ark_place(1u64, 0i64), APlayerController { class: f.thing(["this.Class"]) })
+            for n in 0..f.named.len() {
+                let who = f.named[n].clone()
+                every_a_player_controller.insert(f.thing(["$who"]), APlayerController { class: f.thing(["this.$who.Class"]) })
+            }
+            let every_fu_object_item: Map<u64, FUObjectItem> = Map.new()
+            every_fu_object_item.insert(ark_place(1u64, 0i64), FUObjectItem { object: f.thing(["this.Object"]), serial_number: f.number(["this.SerialNumber"]).to_i32() })
+            for n in 0..f.named.len() {
+                let who = f.named[n].clone()
+                every_fu_object_item.insert(f.thing(["$who"]), FUObjectItem { object: f.thing(["this.$who.Object"]), serial_number: f.number(["this.$who.SerialNumber"]).to_i32() })
+            }
+            let every_u_class: Map<u64, UClass> = Map.new()
+            every_u_class.insert(ark_place(1u64, 0i64), UClass { super_struct: f.thing(["this.SuperStruct"]) })
+            for n in 0..f.named.len() {
+                let who = f.named[n].clone()
+                every_u_class.insert(f.thing(["$who"]), UClass { super_struct: f.thing(["this.$who.SuperStruct"]) })
+            }
+            let every_u_game_viewport_client: Map<u64, UGameViewportClient> = Map.new()
+            every_u_game_viewport_client.insert(ark_place(1u64, 0i64), UGameViewportClient { world: f.thing(["this.World"]) })
+            for n in 0..f.named.len() {
+                let who = f.named[n].clone()
+                every_u_game_viewport_client.insert(f.thing(["$who"]), UGameViewportClient { world: f.thing(["this.$who.World"]) })
+            }
+            let every_u_local_player: Map<u64, ULocalPlayer> = Map.new()
+            every_u_local_player.insert(ark_place(1u64, 0i64), ULocalPlayer { object_flags: f.number(["this.ObjectFlags"]).to_u32(), player_controller: f.thing(["this.PlayerController"]), viewport_client: f.thing(["this.ViewportClient"]) })
+            for n in 0..f.named.len() {
+                let who = f.named[n].clone()
+                every_u_local_player.insert(f.thing(["$who"]), ULocalPlayer { object_flags: f.number(["this.$who.ObjectFlags"]).to_u32(), player_controller: f.thing(["this.$who.PlayerController"]), viewport_client: f.thing(["this.$who.ViewportClient"]) })
+            }
+            let program = ArkProgram {}
+            let given = UPrimalUI.get_pc(this, every_a_player_controller, every_fu_object_item, every_u_class, every_u_game_viewport_client, every_u_local_player, program, mut f.heard)
+            f.give(f.heard.thing(given))
+        }
         "UPrimalUI::GetParentPrimalUI#1" => {
             let this = UPrimalUI {  }
             let given = UPrimalUI.get_parent_primal_ui_1(this)
+            f.give(f.heard.thing(given))
+        }
+        "UPrimalUI::GetPawn" => {
+            let this = UPrimalUI { player_context_local_player_object_index: f.number(["this.PlayerContext.LocalPlayer.ObjectIndex"]).to_i32(), player_context_local_player_object_serial_number: f.number(["this.PlayerContext.LocalPlayer.ObjectSerialNumber"]).to_i32() }
+            let every_a_pawn: Map<u64, APawn> = Map.new()
+            every_a_pawn.insert(ark_place(1u64, 0i64), APawn { class: f.thing(["this.Class"]) })
+            for n in 0..f.named.len() {
+                let who = f.named[n].clone()
+                every_a_pawn.insert(f.thing(["$who"]), APawn { class: f.thing(["this.$who.Class"]) })
+            }
+            let every_a_player_controller: Map<u64, APlayerController> = Map.new()
+            every_a_player_controller.insert(ark_place(1u64, 0i64), APlayerController { class: f.thing(["this.Class"]) })
+            for n in 0..f.named.len() {
+                let who = f.named[n].clone()
+                every_a_player_controller.insert(f.thing(["$who"]), APlayerController { class: f.thing(["this.$who.Class"]) })
+            }
+            let every_a_shooter_player_controller: Map<u64, AShooterPlayerController> = Map.new()
+            every_a_shooter_player_controller.insert(ark_place(1u64, 0i64), AShooterPlayerController { pawn: f.thing(["this.Pawn"]) })
+            for n in 0..f.named.len() {
+                let who = f.named[n].clone()
+                every_a_shooter_player_controller.insert(f.thing(["$who"]), AShooterPlayerController { pawn: f.thing(["this.$who.Pawn"]) })
+            }
+            let every_fu_object_item: Map<u64, FUObjectItem> = Map.new()
+            every_fu_object_item.insert(ark_place(1u64, 0i64), FUObjectItem { object: f.thing(["this.Object"]), serial_number: f.number(["this.SerialNumber"]).to_i32() })
+            for n in 0..f.named.len() {
+                let who = f.named[n].clone()
+                every_fu_object_item.insert(f.thing(["$who"]), FUObjectItem { object: f.thing(["this.$who.Object"]), serial_number: f.number(["this.$who.SerialNumber"]).to_i32() })
+            }
+            let every_u_class: Map<u64, UClass> = Map.new()
+            every_u_class.insert(ark_place(1u64, 0i64), UClass { super_struct: f.thing(["this.SuperStruct"]) })
+            for n in 0..f.named.len() {
+                let who = f.named[n].clone()
+                every_u_class.insert(f.thing(["$who"]), UClass { super_struct: f.thing(["this.$who.SuperStruct"]) })
+            }
+            let every_u_game_viewport_client: Map<u64, UGameViewportClient> = Map.new()
+            every_u_game_viewport_client.insert(ark_place(1u64, 0i64), UGameViewportClient { world: f.thing(["this.World"]) })
+            for n in 0..f.named.len() {
+                let who = f.named[n].clone()
+                every_u_game_viewport_client.insert(f.thing(["$who"]), UGameViewportClient { world: f.thing(["this.$who.World"]) })
+            }
+            let every_u_local_player: Map<u64, ULocalPlayer> = Map.new()
+            every_u_local_player.insert(ark_place(1u64, 0i64), ULocalPlayer { object_flags: f.number(["this.ObjectFlags"]).to_u32(), player_controller: f.thing(["this.PlayerController"]), viewport_client: f.thing(["this.ViewportClient"]) })
+            for n in 0..f.named.len() {
+                let who = f.named[n].clone()
+                every_u_local_player.insert(f.thing(["$who"]), ULocalPlayer { object_flags: f.number(["this.$who.ObjectFlags"]).to_u32(), player_controller: f.thing(["this.$who.PlayerController"]), viewport_client: f.thing(["this.$who.ViewportClient"]) })
+            }
+            let program = ArkProgram {}
+            let given = UPrimalUI.get_pawn(this, every_a_pawn, every_a_player_controller, every_a_shooter_player_controller, every_fu_object_item, every_u_class, every_u_game_viewport_client, every_u_local_player, program, mut f.heard)
+            f.give(f.heard.thing(given))
+        }
+        "UPrimalUI::GetPlayerOwner" => {
+            let this = UPrimalUI { player_context_local_player_object_index: f.number(["this.PlayerContext.LocalPlayer.ObjectIndex"]).to_i32(), player_context_local_player_object_serial_number: f.number(["this.PlayerContext.LocalPlayer.ObjectSerialNumber"]).to_i32() }
+            let every_fu_object_item: Map<u64, FUObjectItem> = Map.new()
+            every_fu_object_item.insert(ark_place(1u64, 0i64), FUObjectItem { object: f.thing(["this.Object"]), serial_number: f.number(["this.SerialNumber"]).to_i32() })
+            for n in 0..f.named.len() {
+                let who = f.named[n].clone()
+                every_fu_object_item.insert(f.thing(["$who"]), FUObjectItem { object: f.thing(["this.$who.Object"]), serial_number: f.number(["this.$who.SerialNumber"]).to_i32() })
+            }
+            let every_u_game_viewport_client: Map<u64, UGameViewportClient> = Map.new()
+            every_u_game_viewport_client.insert(ark_place(1u64, 0i64), UGameViewportClient { world: f.thing(["this.World"]) })
+            for n in 0..f.named.len() {
+                let who = f.named[n].clone()
+                every_u_game_viewport_client.insert(f.thing(["$who"]), UGameViewportClient { world: f.thing(["this.$who.World"]) })
+            }
+            let every_u_local_player: Map<u64, ULocalPlayer> = Map.new()
+            every_u_local_player.insert(ark_place(1u64, 0i64), ULocalPlayer { object_flags: f.number(["this.ObjectFlags"]).to_u32(), player_controller: f.thing(["this.PlayerController"]), viewport_client: f.thing(["this.ViewportClient"]) })
+            for n in 0..f.named.len() {
+                let who = f.named[n].clone()
+                every_u_local_player.insert(f.thing(["$who"]), ULocalPlayer { object_flags: f.number(["this.$who.ObjectFlags"]).to_u32(), player_controller: f.thing(["this.$who.PlayerController"]), viewport_client: f.thing(["this.$who.ViewportClient"]) })
+            }
+            let program = ArkProgram {}
+            let given = UPrimalUI.get_player_owner(this, every_fu_object_item, every_u_game_viewport_client, every_u_local_player, program, mut f.heard)
+            f.give(f.heard.thing(given))
+        }
+        "UPrimalUI::GetPlayerState" => {
+            let this = UPrimalUI { player_context_local_player_object_index: f.number(["this.PlayerContext.LocalPlayer.ObjectIndex"]).to_i32(), player_context_local_player_object_serial_number: f.number(["this.PlayerContext.LocalPlayer.ObjectSerialNumber"]).to_i32() }
+            let every_a_player_controller: Map<u64, APlayerController> = Map.new()
+            every_a_player_controller.insert(ark_place(1u64, 0i64), APlayerController { class: f.thing(["this.Class"]) })
+            for n in 0..f.named.len() {
+                let who = f.named[n].clone()
+                every_a_player_controller.insert(f.thing(["$who"]), APlayerController { class: f.thing(["this.$who.Class"]) })
+            }
+            let every_a_player_state: Map<u64, APlayerState> = Map.new()
+            every_a_player_state.insert(ark_place(1u64, 0i64), APlayerState { class: f.thing(["this.Class"]) })
+            for n in 0..f.named.len() {
+                let who = f.named[n].clone()
+                every_a_player_state.insert(f.thing(["$who"]), APlayerState { class: f.thing(["this.$who.Class"]) })
+            }
+            let every_a_shooter_player_controller: Map<u64, AShooterPlayerController> = Map.new()
+            every_a_shooter_player_controller.insert(ark_place(1u64, 0i64), AShooterPlayerController { player_state: f.thing(["this.PlayerState"]) })
+            for n in 0..f.named.len() {
+                let who = f.named[n].clone()
+                every_a_shooter_player_controller.insert(f.thing(["$who"]), AShooterPlayerController { player_state: f.thing(["this.$who.PlayerState"]) })
+            }
+            let every_fu_object_item: Map<u64, FUObjectItem> = Map.new()
+            every_fu_object_item.insert(ark_place(1u64, 0i64), FUObjectItem { object: f.thing(["this.Object"]), serial_number: f.number(["this.SerialNumber"]).to_i32() })
+            for n in 0..f.named.len() {
+                let who = f.named[n].clone()
+                every_fu_object_item.insert(f.thing(["$who"]), FUObjectItem { object: f.thing(["this.$who.Object"]), serial_number: f.number(["this.$who.SerialNumber"]).to_i32() })
+            }
+            let every_u_class: Map<u64, UClass> = Map.new()
+            every_u_class.insert(ark_place(1u64, 0i64), UClass { super_struct: f.thing(["this.SuperStruct"]) })
+            for n in 0..f.named.len() {
+                let who = f.named[n].clone()
+                every_u_class.insert(f.thing(["$who"]), UClass { super_struct: f.thing(["this.$who.SuperStruct"]) })
+            }
+            let every_u_game_viewport_client: Map<u64, UGameViewportClient> = Map.new()
+            every_u_game_viewport_client.insert(ark_place(1u64, 0i64), UGameViewportClient { world: f.thing(["this.World"]) })
+            for n in 0..f.named.len() {
+                let who = f.named[n].clone()
+                every_u_game_viewport_client.insert(f.thing(["$who"]), UGameViewportClient { world: f.thing(["this.$who.World"]) })
+            }
+            let every_u_local_player: Map<u64, ULocalPlayer> = Map.new()
+            every_u_local_player.insert(ark_place(1u64, 0i64), ULocalPlayer { object_flags: f.number(["this.ObjectFlags"]).to_u32(), player_controller: f.thing(["this.PlayerController"]), viewport_client: f.thing(["this.ViewportClient"]) })
+            for n in 0..f.named.len() {
+                let who = f.named[n].clone()
+                every_u_local_player.insert(f.thing(["$who"]), ULocalPlayer { object_flags: f.number(["this.$who.ObjectFlags"]).to_u32(), player_controller: f.thing(["this.$who.PlayerController"]), viewport_client: f.thing(["this.$who.ViewportClient"]) })
+            }
+            let program = ArkProgram {}
+            let given = UPrimalUI.get_player_state(this, every_a_player_controller, every_a_player_state, every_a_shooter_player_controller, every_fu_object_item, every_u_class, every_u_game_viewport_client, every_u_local_player, program, mut f.heard)
             f.give(f.heard.thing(given))
         }
         "UPrimalUI::GetPrimalUiWithOpenTooltip" => {
@@ -576,6 +1040,48 @@ priv fn screen_tied_2(function: str, mut f: Frame) -> bool {
             }
             let program = ArkProgram {}
             let given = UPrimalUI.get_primal_ui_with_open_tooltip(this, every_fu_object_item, every_u_tool_tip_widget, program, mut f.heard)
+            f.give(f.heard.thing(given))
+        }
+        "UPrimalUI::GetShooterHud" => {
+            let this = UPrimalUI { player_context_local_player_object_index: f.number(["this.PlayerContext.LocalPlayer.ObjectIndex"]).to_i32(), player_context_local_player_object_serial_number: f.number(["this.PlayerContext.LocalPlayer.ObjectSerialNumber"]).to_i32() }
+            let every_a_player_controller: Map<u64, APlayerController> = Map.new()
+            every_a_player_controller.insert(ark_place(1u64, 0i64), APlayerController { class: f.thing(["this.Class"]) })
+            for n in 0..f.named.len() {
+                let who = f.named[n].clone()
+                every_a_player_controller.insert(f.thing(["$who"]), APlayerController { class: f.thing(["this.$who.Class"]) })
+            }
+            let every_a_shooter_player_controller: Map<u64, AShooterPlayerController> = Map.new()
+            every_a_shooter_player_controller.insert(ark_place(1u64, 0i64), AShooterPlayerController { my_hud: f.thing(["this.MyHUD"]) })
+            for n in 0..f.named.len() {
+                let who = f.named[n].clone()
+                every_a_shooter_player_controller.insert(f.thing(["$who"]), AShooterPlayerController { my_hud: f.thing(["this.$who.MyHUD"]) })
+            }
+            let every_fu_object_item: Map<u64, FUObjectItem> = Map.new()
+            every_fu_object_item.insert(ark_place(1u64, 0i64), FUObjectItem { object: f.thing(["this.Object"]), serial_number: f.number(["this.SerialNumber"]).to_i32() })
+            for n in 0..f.named.len() {
+                let who = f.named[n].clone()
+                every_fu_object_item.insert(f.thing(["$who"]), FUObjectItem { object: f.thing(["this.$who.Object"]), serial_number: f.number(["this.$who.SerialNumber"]).to_i32() })
+            }
+            let every_u_class: Map<u64, UClass> = Map.new()
+            every_u_class.insert(ark_place(1u64, 0i64), UClass { super_struct: f.thing(["this.SuperStruct"]) })
+            for n in 0..f.named.len() {
+                let who = f.named[n].clone()
+                every_u_class.insert(f.thing(["$who"]), UClass { super_struct: f.thing(["this.$who.SuperStruct"]) })
+            }
+            let every_u_game_viewport_client: Map<u64, UGameViewportClient> = Map.new()
+            every_u_game_viewport_client.insert(ark_place(1u64, 0i64), UGameViewportClient { world: f.thing(["this.World"]) })
+            for n in 0..f.named.len() {
+                let who = f.named[n].clone()
+                every_u_game_viewport_client.insert(f.thing(["$who"]), UGameViewportClient { world: f.thing(["this.$who.World"]) })
+            }
+            let every_u_local_player: Map<u64, ULocalPlayer> = Map.new()
+            every_u_local_player.insert(ark_place(1u64, 0i64), ULocalPlayer { object_flags: f.number(["this.ObjectFlags"]).to_u32(), player_controller: f.thing(["this.PlayerController"]), viewport_client: f.thing(["this.ViewportClient"]) })
+            for n in 0..f.named.len() {
+                let who = f.named[n].clone()
+                every_u_local_player.insert(f.thing(["$who"]), ULocalPlayer { object_flags: f.number(["this.$who.ObjectFlags"]).to_u32(), player_controller: f.thing(["this.$who.PlayerController"]), viewport_client: f.thing(["this.$who.ViewportClient"]) })
+            }
+            let program = ArkProgram {}
+            let given = UPrimalUI.get_shooter_hud(this, every_a_player_controller, every_a_shooter_player_controller, every_fu_object_item, every_u_class, every_u_game_viewport_client, every_u_local_player, program, mut f.heard)
             f.give(f.heard.thing(given))
         }
         "UPrimalUI::GetTopLevelParentPrimalUI" => {
@@ -647,6 +1153,88 @@ priv fn screen_tied_2(function: str, mut f: Frame) -> bool {
             f.put(["this.bIsHoldingSelectButton"], if this.b_is_holding_select_button { "T" } else { "F" })
             f.give("-")
         }
+        "UPrimalUI::WantsVisible" => {
+            let this = UPrimalUI { player_context_local_player_object_index: f.number(["this.PlayerContext.LocalPlayer.ObjectIndex"]).to_i32(), player_context_local_player_object_serial_number: f.number(["this.PlayerContext.LocalPlayer.ObjectSerialNumber"]).to_i32() }
+            let every_a_player_controller: Map<u64, APlayerController> = Map.new()
+            every_a_player_controller.insert(ark_place(1u64, 0i64), APlayerController { class: f.thing(["this.Class"]) })
+            for n in 0..f.named.len() {
+                let who = f.named[n].clone()
+                every_a_player_controller.insert(f.thing(["$who"]), APlayerController { class: f.thing(["this.$who.Class"]) })
+            }
+            let every_a_shooter_player_controller: Map<u64, AShooterPlayerController> = Map.new()
+            every_a_shooter_player_controller.insert(ark_place(1u64, 0i64), AShooterPlayerController { class: f.thing(["this.Class"]), controlling_dir_track_inst: f.thing(["this.ControllingDirTrackInst"]), b_force_hide_gameplay_ui: f.bool(["this.bForceHideGameplayUI"]) })
+            for n in 0..f.named.len() {
+                let who = f.named[n].clone()
+                every_a_shooter_player_controller.insert(f.thing(["$who"]), AShooterPlayerController { class: f.thing(["this.$who.Class"]), controlling_dir_track_inst: f.thing(["this.$who.ControllingDirTrackInst"]), b_force_hide_gameplay_ui: f.bool(["this.$who.bForceHideGameplayUI"]) })
+            }
+            let every_fu_object_item: Map<u64, FUObjectItem> = Map.new()
+            every_fu_object_item.insert(ark_place(1u64, 0i64), FUObjectItem { object: f.thing(["this.Object"]), serial_number: f.number(["this.SerialNumber"]).to_i32() })
+            for n in 0..f.named.len() {
+                let who = f.named[n].clone()
+                every_fu_object_item.insert(f.thing(["$who"]), FUObjectItem { object: f.thing(["this.$who.Object"]), serial_number: f.number(["this.$who.SerialNumber"]).to_i32() })
+            }
+            let every_u_class: Map<u64, UClass> = Map.new()
+            every_u_class.insert(ark_place(1u64, 0i64), UClass { super_struct: f.thing(["this.SuperStruct"]) })
+            for n in 0..f.named.len() {
+                let who = f.named[n].clone()
+                every_u_class.insert(f.thing(["$who"]), UClass { super_struct: f.thing(["this.$who.SuperStruct"]) })
+            }
+            let every_u_game_viewport_client: Map<u64, UGameViewportClient> = Map.new()
+            every_u_game_viewport_client.insert(ark_place(1u64, 0i64), UGameViewportClient { world: f.thing(["this.World"]) })
+            for n in 0..f.named.len() {
+                let who = f.named[n].clone()
+                every_u_game_viewport_client.insert(f.thing(["$who"]), UGameViewportClient { world: f.thing(["this.$who.World"]) })
+            }
+            let every_u_local_player: Map<u64, ULocalPlayer> = Map.new()
+            every_u_local_player.insert(ark_place(1u64, 0i64), ULocalPlayer { object_flags: f.number(["this.ObjectFlags"]).to_u32(), player_controller: f.thing(["this.PlayerController"]), viewport_client: f.thing(["this.ViewportClient"]) })
+            for n in 0..f.named.len() {
+                let who = f.named[n].clone()
+                every_u_local_player.insert(f.thing(["$who"]), ULocalPlayer { object_flags: f.number(["this.$who.ObjectFlags"]).to_u32(), player_controller: f.thing(["this.$who.PlayerController"]), viewport_client: f.thing(["this.$who.ViewportClient"]) })
+            }
+            let program = ArkProgram {}
+            let given = UPrimalUI.wants_visible(this, every_a_player_controller, every_a_shooter_player_controller, every_fu_object_item, every_u_class, every_u_game_viewport_client, every_u_local_player, program, mut f.heard)
+            f.give(if given { "T" } else { "F" })
+        }
+        "UScriptStruct::TCppStructOps<FKeyBindingItem>::Construct" => {
+            let this = UScriptStruct_TCppStructOps_FKeyBindingItem {  }
+            let arg0 = f.thing(["arg0"])
+            let arg0_at = FKeyBindingItem { widget_name: f.name(["arg0*.WidgetName"]), action_name_data: f.thing(["arg0*.ActionName#data"]), action_name_count: f.number(["arg0*.ActionName#num"]).to_i32(), action_name_room: f.number(["arg0*.ActionName#max"]).to_i32() }
+            UScriptStruct_TCppStructOps_FKeyBindingItem.construct(this, arg0, mut arg0_at, mut f.heard)
+            f.put(["arg0*.WidgetName"], f.heard.name(arg0_at.widget_name))
+            f.put(["arg0*.ActionName#data"], f.heard.thing(arg0_at.action_name_data))
+            f.put(["arg0*.ActionName#num"], "${arg0_at.action_name_count}")
+            f.put(["arg0*.ActionName#max"], "${arg0_at.action_name_room}")
+            f.give("-")
+        }
+        "UScriptStruct::TCppStructOps<FLeaderboardColumnDefinition>::Construct" => {
+            let this = UScriptStruct_TCppStructOps_FLeaderboardColumnDefinition {  }
+            let arg0 = f.thing(["arg0"])
+            let arg0_at = FLeaderboardColumnDefinition { column_padding_left: f.f32(["arg0*.ColumnPadding.Left"]), column_padding_top: f.f32(["arg0*.ColumnPadding.Top"]), column_padding_right: f.f32(["arg0*.ColumnPadding.Right"]), column_padding_bottom: f.f32(["arg0*.ColumnPadding.Bottom"]), font_font_object: f.thing(["arg0*.Font.FontObject"]), font_font_draw_scalar: f.f32(["arg0*.Font.FontDrawScalar"]), font_enable_outline_and_glow_in_shader: f.bool(["arg0*.Font.EnableOutlineAndGlowInShader"]), font_font_name: f.name(["arg0*.Font.FontName"]), font_size: f.number(["arg0*.Font.Size"]).to_i32(), font_hinting: f.number(["arg0*.Font.Hinting"]).to_u8() }
+            UScriptStruct_TCppStructOps_FLeaderboardColumnDefinition.construct(this, arg0, mut arg0_at, mut f.heard)
+            f.put(["arg0*.ColumnPadding.Left"], f.heard.f32(arg0_at.column_padding_left))
+            f.put(["arg0*.ColumnPadding.Top"], f.heard.f32(arg0_at.column_padding_top))
+            f.put(["arg0*.ColumnPadding.Right"], f.heard.f32(arg0_at.column_padding_right))
+            f.put(["arg0*.ColumnPadding.Bottom"], f.heard.f32(arg0_at.column_padding_bottom))
+            f.put(["arg0*.Font.FontObject"], f.heard.thing(arg0_at.font_font_object))
+            f.put(["arg0*.Font.FontDrawScalar"], f.heard.f32(arg0_at.font_font_draw_scalar))
+            f.put(["arg0*.Font.EnableOutlineAndGlowInShader"], if arg0_at.font_enable_outline_and_glow_in_shader { "T" } else { "F" })
+            f.put(["arg0*.Font.FontName"], f.heard.name(arg0_at.font_font_name))
+            f.put(["arg0*.Font.Size"], "${arg0_at.font_size}")
+            f.put(["arg0*.Font.Hinting"], "${arg0_at.font_hinting}")
+            f.give("-")
+        }
+        "UScriptStruct::TCppStructOps<FPrimalFolderIcons>::Construct" => {
+            let this = UScriptStruct_TCppStructOps_FPrimalFolderIcons {  }
+            let arg0 = f.thing(["arg0"])
+            UScriptStruct_TCppStructOps_FPrimalFolderIcons.construct(this, arg0, mut f.heard)
+            f.give("-")
+        }
+        "UScrollBox::GetVisibleChildrenOffset" => {
+            let this = UScrollBox { my_scroll_box_object: f.thing(["this.MyScrollBox.Object"]) }
+            let this_my_scroll_box_object_scroll_panel_object = SScrollPanel { visible_children_offset: f.number(["this.MyScrollBox.Object.ScrollPanel.Object.VisibleChildren.Offset"]).to_i32() }
+            let given = UScrollBox.get_visible_children_offset(this, this_my_scroll_box_object_scroll_panel_object)
+            f.give("${given}")
+        }
         "UShooterGameUserSettings::BPGetScreenResolution" => {
             let this = UShooterGameUserSettings { resolution_size_x: f.number(["this.ResolutionSizeX"]).to_u32(), resolution_size_y: f.number(["this.ResolutionSizeY"]).to_u32() }
             let given = UShooterGameUserSettings.bp_get_screen_resolution(this, mut f.heard)
@@ -675,6 +1263,13 @@ priv fn screen_tied_2(function: str, mut f: Frame) -> bool {
             f.put(["arg0*"], f.heard.f32(arg0_at))
             f.give(if given { "T" } else { "F" })
         }
+        _ => return false
+    }
+    true
+}
+
+priv fn screen_tied_3(function: str, mut f: Frame) -> bool {
+    match function {
         "USizeBox::GetSlotClass" => {
             let this = USizeBox {  }
             let given = USizeBox.get_slot_class(this)
@@ -783,6 +1378,27 @@ priv fn screen_tied_2(function: str, mut f: Frame) -> bool {
             UUI_ClusterServersListSessions.set_ark_tribute_limits(mut this, arg0)
             f.put(["this.bLimitCharacters"], if this.b_limit_characters { "T" } else { "F" })
             f.give("-")
+        }
+        "UUI_DyeItem::GetSelectedDyeRegionButton" => {
+            let row1: Vec<u64> = []
+            for i in 0..f.count("this.DyeRegionButtons") {
+                row1.push(f.thing(["this.DyeRegionButtons.$i"]))
+            }
+            let this = UUI_DyeItem { dye_region_buttons: row1, dye_region_buttons_count: f.number(["this.DyeRegionButtons#num"]).to_i32() }
+            let this_dye_region_buttons_each_at: Vec<UDyeRegionButtonWidget> = []
+            for i in 0..f.count("this.DyeRegionButtons") {
+                this_dye_region_buttons_each_at.push(UDyeRegionButtonWidget { button: f.thing(["this.DyeRegionButtons.$i*.Button"]) })
+            }
+            let this_dye_region_buttons_each_at_button_at: Vec<UCustomButtonWidget> = []
+            for i in 0..f.count("this.DyeRegionButtons") {
+                this_dye_region_buttons_each_at_button_at.push(UCustomButtonWidget { my_button_object: f.thing(["this.DyeRegionButtons.$i*.Button*.MyButton.Object"]), is_toggled_on: f.bool(["this.DyeRegionButtons.$i*.Button*.IsToggledOn"]) })
+            }
+            let this_dye_region_buttons_each_at_button_at_my_button_object_at: Vec<SCustomButtonWidget> = []
+            for i in 0..f.count("this.DyeRegionButtons") {
+                this_dye_region_buttons_each_at_button_at_my_button_object_at.push(SCustomButtonWidget { b_is_toggled_on: f.bool(["this.DyeRegionButtons.$i*.Button*.MyButton.Object*.bIsToggledOn"]) })
+            }
+            let given = UUI_DyeItem.get_selected_dye_region_button(this, this_dye_region_buttons_each_at, this_dye_region_buttons_each_at_button_at, this_dye_region_buttons_each_at_button_at_my_button_object_at, mut f.heard)
+            f.give("${given}")
         }
         "UUI_DyeItem::GetTargetDinoCharacter" => {
             let this = UUI_DyeItem { target_actor_object_index: f.number(["this.TargetActor.ObjectIndex"]).to_i32(), target_actor_object_serial_number: f.number(["this.TargetActor.ObjectSerialNumber"]).to_i32() }
@@ -913,6 +1529,92 @@ priv fn screen_tied_2(function: str, mut f: Frame) -> bool {
             let given = UUI_DyeItem.was_painting_last_frame(this, mut f.heard)
             f.give(if given { "T" } else { "F" })
         }
+        "UUI_EngramsMenu::GetEngramsFilterBitmask" => {
+            let this = UUI_EngramsMenu { ark_prime_engrams_button: f.thing(["this.ARKPrimeEngramsButton"]), scorched_earth_engrams_button: f.thing(["this.ScorchedEarthEngramsButton"]), tek_engrams_button: f.thing(["this.TekEngramsButton"]), unlearned_engrams_button: f.thing(["this.UnlearnedEngramsButton"]), aberration_engrams_button: f.thing(["this.AberrationEngramsButton"]), extinction_engrams_button: f.thing(["this.ExtinctionEngramsButton"]), genesis_engrams_button: f.thing(["this.GenesisEngramsButton"]), gen2_engram_button: f.thing(["this.Gen2EngramButton"]), aquatica_engram_button: f.thing(["this.AquaticaEngramButton"]) }
+            let this_ark_prime_engrams_button = UCustomButtonWidget { my_button_object: f.thing(["this.ARKPrimeEngramsButton.MyButton.Object"]), is_toggled_on: f.bool(["this.ARKPrimeEngramsButton.IsToggledOn"]) }
+            let this_ark_prime_engrams_button_my_button_object = SCustomButtonWidget { b_is_toggled_on: f.bool(["this.ARKPrimeEngramsButton.MyButton.Object.bIsToggledOn"]) }
+            let this_aberration_engrams_button = UCustomButtonWidget { my_button_object: f.thing(["this.AberrationEngramsButton.MyButton.Object"]), is_toggled_on: f.bool(["this.AberrationEngramsButton.IsToggledOn"]) }
+            let this_aberration_engrams_button_my_button_object = SCustomButtonWidget { b_is_toggled_on: f.bool(["this.AberrationEngramsButton.MyButton.Object.bIsToggledOn"]) }
+            let this_aquatica_engram_button = UCustomButtonWidget { my_button_object: f.thing(["this.AquaticaEngramButton.MyButton.Object"]), is_toggled_on: f.bool(["this.AquaticaEngramButton.IsToggledOn"]) }
+            let this_aquatica_engram_button_my_button_object = SCustomButtonWidget { b_is_toggled_on: f.bool(["this.AquaticaEngramButton.MyButton.Object.bIsToggledOn"]) }
+            let this_extinction_engrams_button = UCustomButtonWidget { my_button_object: f.thing(["this.ExtinctionEngramsButton.MyButton.Object"]), is_toggled_on: f.bool(["this.ExtinctionEngramsButton.IsToggledOn"]) }
+            let this_extinction_engrams_button_my_button_object = SCustomButtonWidget { b_is_toggled_on: f.bool(["this.ExtinctionEngramsButton.MyButton.Object.bIsToggledOn"]) }
+            let this_gen2_engram_button = UCustomButtonWidget { my_button_object: f.thing(["this.Gen2EngramButton.MyButton.Object"]), is_toggled_on: f.bool(["this.Gen2EngramButton.IsToggledOn"]) }
+            let this_gen2_engram_button_my_button_object = SCustomButtonWidget { b_is_toggled_on: f.bool(["this.Gen2EngramButton.MyButton.Object.bIsToggledOn"]) }
+            let this_genesis_engrams_button = UCustomButtonWidget { my_button_object: f.thing(["this.GenesisEngramsButton.MyButton.Object"]), is_toggled_on: f.bool(["this.GenesisEngramsButton.IsToggledOn"]) }
+            let this_genesis_engrams_button_my_button_object = SCustomButtonWidget { b_is_toggled_on: f.bool(["this.GenesisEngramsButton.MyButton.Object.bIsToggledOn"]) }
+            let this_scorched_earth_engrams_button = UCustomButtonWidget { my_button_object: f.thing(["this.ScorchedEarthEngramsButton.MyButton.Object"]), is_toggled_on: f.bool(["this.ScorchedEarthEngramsButton.IsToggledOn"]) }
+            let this_scorched_earth_engrams_button_my_button_object = SCustomButtonWidget { b_is_toggled_on: f.bool(["this.ScorchedEarthEngramsButton.MyButton.Object.bIsToggledOn"]) }
+            let this_tek_engrams_button = UCustomButtonWidget { my_button_object: f.thing(["this.TekEngramsButton.MyButton.Object"]), is_toggled_on: f.bool(["this.TekEngramsButton.IsToggledOn"]) }
+            let this_tek_engrams_button_my_button_object = SCustomButtonWidget { b_is_toggled_on: f.bool(["this.TekEngramsButton.MyButton.Object.bIsToggledOn"]) }
+            let this_unlearned_engrams_button = UCustomButtonWidget { my_button_object: f.thing(["this.UnlearnedEngramsButton.MyButton.Object"]), is_toggled_on: f.bool(["this.UnlearnedEngramsButton.IsToggledOn"]) }
+            let this_unlearned_engrams_button_my_button_object = SCustomButtonWidget { b_is_toggled_on: f.bool(["this.UnlearnedEngramsButton.MyButton.Object.bIsToggledOn"]) }
+            let given = UUI_EngramsMenu.get_engrams_filter_bitmask(this, this_ark_prime_engrams_button, this_ark_prime_engrams_button_my_button_object, this_aberration_engrams_button, this_aberration_engrams_button_my_button_object, this_aquatica_engram_button, this_aquatica_engram_button_my_button_object, this_extinction_engrams_button, this_extinction_engrams_button_my_button_object, this_gen2_engram_button, this_gen2_engram_button_my_button_object, this_genesis_engrams_button, this_genesis_engrams_button_my_button_object, this_scorched_earth_engrams_button, this_scorched_earth_engrams_button_my_button_object, this_tek_engrams_button, this_tek_engrams_button_my_button_object, this_unlearned_engrams_button, this_unlearned_engrams_button_my_button_object, mut f.heard)
+            f.give("${given}")
+        }
+        "UUI_Hairstyle::GetSelectedFacialHairStyleIndex" => {
+            let row1: Vec<u64> = []
+            for i in 0..f.count("this.FacialHairStyleEntries") {
+                row1.push(f.thing(["this.FacialHairStyleEntries.$i"]))
+            }
+            let this = UUI_Hairstyle { facial_hair_style_entries: row1, facial_hair_style_entries_count: f.number(["this.FacialHairStyleEntries#num"]).to_i32() }
+            let this_facial_hair_style_entries_each_at: Vec<UDinoListButtonWidget> = []
+            for i in 0..f.count("this.FacialHairStyleEntries") {
+                this_facial_hair_style_entries_each_at.push(UDinoListButtonWidget { button: f.thing(["this.FacialHairStyleEntries.$i*.Button"]) })
+            }
+            let this_facial_hair_style_entries_each_at_button_at: Vec<UCustomButtonWidget> = []
+            for i in 0..f.count("this.FacialHairStyleEntries") {
+                this_facial_hair_style_entries_each_at_button_at.push(UCustomButtonWidget { my_button_object: f.thing(["this.FacialHairStyleEntries.$i*.Button*.MyButton.Object"]), is_toggled_on: f.bool(["this.FacialHairStyleEntries.$i*.Button*.IsToggledOn"]) })
+            }
+            let this_facial_hair_style_entries_each_at_button_at_my_button_object_at: Vec<SCustomButtonWidget> = []
+            for i in 0..f.count("this.FacialHairStyleEntries") {
+                this_facial_hair_style_entries_each_at_button_at_my_button_object_at.push(SCustomButtonWidget { b_is_toggled_on: f.bool(["this.FacialHairStyleEntries.$i*.Button*.MyButton.Object*.bIsToggledOn"]) })
+            }
+            let given = UUI_Hairstyle.get_selected_facial_hair_style_index(this, this_facial_hair_style_entries_each_at, this_facial_hair_style_entries_each_at_button_at, this_facial_hair_style_entries_each_at_button_at_my_button_object_at, mut f.heard)
+            f.give("${given}")
+        }
+        "UUI_Hairstyle::GetSelectedHeadHairStyleIndex" => {
+            let row1: Vec<u64> = []
+            for i in 0..f.count("this.HeadHairStyleEntries") {
+                row1.push(f.thing(["this.HeadHairStyleEntries.$i"]))
+            }
+            let this = UUI_Hairstyle { head_hair_style_entries: row1, head_hair_style_entries_count: f.number(["this.HeadHairStyleEntries#num"]).to_i32() }
+            let this_head_hair_style_entries_each_at: Vec<UDinoListButtonWidget> = []
+            for i in 0..f.count("this.HeadHairStyleEntries") {
+                this_head_hair_style_entries_each_at.push(UDinoListButtonWidget { button: f.thing(["this.HeadHairStyleEntries.$i*.Button"]) })
+            }
+            let this_head_hair_style_entries_each_at_button_at: Vec<UCustomButtonWidget> = []
+            for i in 0..f.count("this.HeadHairStyleEntries") {
+                this_head_hair_style_entries_each_at_button_at.push(UCustomButtonWidget { my_button_object: f.thing(["this.HeadHairStyleEntries.$i*.Button*.MyButton.Object"]), is_toggled_on: f.bool(["this.HeadHairStyleEntries.$i*.Button*.IsToggledOn"]) })
+            }
+            let this_head_hair_style_entries_each_at_button_at_my_button_object_at: Vec<SCustomButtonWidget> = []
+            for i in 0..f.count("this.HeadHairStyleEntries") {
+                this_head_hair_style_entries_each_at_button_at_my_button_object_at.push(SCustomButtonWidget { b_is_toggled_on: f.bool(["this.HeadHairStyleEntries.$i*.Button*.MyButton.Object*.bIsToggledOn"]) })
+            }
+            let given = UUI_Hairstyle.get_selected_head_hair_style_index(this, this_head_hair_style_entries_each_at, this_head_hair_style_entries_each_at_button_at, this_head_hair_style_entries_each_at_button_at_my_button_object_at, mut f.heard)
+            f.give("${given}")
+        }
+        "UUI_HexagonConversion::GetCurrentlySelectedTradeItemWidgetIndex" => {
+            let row1: Vec<u64> = []
+            for i in 0..f.count("this.AvailableItemsWidgets") {
+                row1.push(f.thing(["this.AvailableItemsWidgets.$i"]))
+            }
+            let this = UUI_HexagonConversion { available_items_widgets: row1, available_items_widgets_count: f.number(["this.AvailableItemsWidgets#num"]).to_i32() }
+            let this_available_items_widgets_each_at: Vec<UTradeItemButtonWidget> = []
+            for i in 0..f.count("this.AvailableItemsWidgets") {
+                this_available_items_widgets_each_at.push(UTradeItemButtonWidget { button: f.thing(["this.AvailableItemsWidgets.$i*.Button"]) })
+            }
+            let this_available_items_widgets_each_at_button_at: Vec<UCustomButtonWidget> = []
+            for i in 0..f.count("this.AvailableItemsWidgets") {
+                this_available_items_widgets_each_at_button_at.push(UCustomButtonWidget { my_button_object: f.thing(["this.AvailableItemsWidgets.$i*.Button*.MyButton.Object"]), is_toggled_on: f.bool(["this.AvailableItemsWidgets.$i*.Button*.IsToggledOn"]) })
+            }
+            let this_available_items_widgets_each_at_button_at_my_button_object_at: Vec<SCustomButtonWidget> = []
+            for i in 0..f.count("this.AvailableItemsWidgets") {
+                this_available_items_widgets_each_at_button_at_my_button_object_at.push(SCustomButtonWidget { b_is_toggled_on: f.bool(["this.AvailableItemsWidgets.$i*.Button*.MyButton.Object*.bIsToggledOn"]) })
+            }
+            let given = UUI_HexagonConversion.get_currently_selected_trade_item_widget_index(this, this_available_items_widgets_each_at, this_available_items_widgets_each_at_button_at, this_available_items_widgets_each_at_button_at_my_button_object_at, mut f.heard)
+            f.give("${given}")
+        }
         "UUI_HexagonConversion::GetWidgetIndexOfAssociatedItemIndex" => {
             let this = UUI_HexagonConversion { available_items_widgets_count: f.number(["this.AvailableItemsWidgets#num"]).to_i32() }
             let arg0 = f.number(["arg0"]).to_i32()
@@ -921,6 +1623,69 @@ priv fn screen_tied_2(function: str, mut f: Frame) -> bool {
                 this_available_items_widgets_each_at.push(UTradeItemButtonWidget { associated_option_index: f.number(["this.AvailableItemsWidgets.$i*.AssociatedOptionIndex"]).to_i32() })
             }
             let given = UUI_HexagonConversion.get_widget_index_of_associated_item_index(this, arg0, this_available_items_widgets_each_at, mut f.heard)
+            f.give("${given}")
+        }
+        "UUI_HostSession::GetSelectedActiveModButtonIndex" => {
+            let row1: Vec<u64> = []
+            for i in 0..f.count("this.ActiveModEntryWidgets") {
+                row1.push(f.thing(["this.ActiveModEntryWidgets.$i"]))
+            }
+            let this = UUI_HostSession { active_mod_entry_widgets: row1, active_mod_entry_widgets_count: f.number(["this.ActiveModEntryWidgets#num"]).to_i32() }
+            let this_active_mod_entry_widgets_each_at: Vec<UDataListEntryButton_HostSession> = []
+            for i in 0..f.count("this.ActiveModEntryWidgets") {
+                this_active_mod_entry_widgets_each_at.push(UDataListEntryButton_HostSession { button: f.thing(["this.ActiveModEntryWidgets.$i*.Button"]) })
+            }
+            let this_active_mod_entry_widgets_each_at_button_at: Vec<UCustomButtonWidget> = []
+            for i in 0..f.count("this.ActiveModEntryWidgets") {
+                this_active_mod_entry_widgets_each_at_button_at.push(UCustomButtonWidget { my_button_object: f.thing(["this.ActiveModEntryWidgets.$i*.Button*.MyButton.Object"]), is_toggled_on: f.bool(["this.ActiveModEntryWidgets.$i*.Button*.IsToggledOn"]) })
+            }
+            let this_active_mod_entry_widgets_each_at_button_at_my_button_object_at: Vec<SCustomButtonWidget> = []
+            for i in 0..f.count("this.ActiveModEntryWidgets") {
+                this_active_mod_entry_widgets_each_at_button_at_my_button_object_at.push(SCustomButtonWidget { b_is_toggled_on: f.bool(["this.ActiveModEntryWidgets.$i*.Button*.MyButton.Object*.bIsToggledOn"]) })
+            }
+            let given = UUI_HostSession.get_selected_active_mod_button_index(this, this_active_mod_entry_widgets_each_at, this_active_mod_entry_widgets_each_at_button_at, this_active_mod_entry_widgets_each_at_button_at_my_button_object_at, mut f.heard)
+            f.give("${given}")
+        }
+        "UUI_HostSession::GetSelectedModButtonIndex" => {
+            let row1: Vec<u64> = []
+            for i in 0..f.count("this.ModEntryWidgets") {
+                row1.push(f.thing(["this.ModEntryWidgets.$i"]))
+            }
+            let this = UUI_HostSession { mod_entry_widgets: row1, mod_entry_widgets_count: f.number(["this.ModEntryWidgets#num"]).to_i32() }
+            let this_mod_entry_widgets_each_at: Vec<UDataListEntryButton_HostSession> = []
+            for i in 0..f.count("this.ModEntryWidgets") {
+                this_mod_entry_widgets_each_at.push(UDataListEntryButton_HostSession { button: f.thing(["this.ModEntryWidgets.$i*.Button"]) })
+            }
+            let this_mod_entry_widgets_each_at_button_at: Vec<UCustomButtonWidget> = []
+            for i in 0..f.count("this.ModEntryWidgets") {
+                this_mod_entry_widgets_each_at_button_at.push(UCustomButtonWidget { my_button_object: f.thing(["this.ModEntryWidgets.$i*.Button*.MyButton.Object"]), is_toggled_on: f.bool(["this.ModEntryWidgets.$i*.Button*.IsToggledOn"]) })
+            }
+            let this_mod_entry_widgets_each_at_button_at_my_button_object_at: Vec<SCustomButtonWidget> = []
+            for i in 0..f.count("this.ModEntryWidgets") {
+                this_mod_entry_widgets_each_at_button_at_my_button_object_at.push(SCustomButtonWidget { b_is_toggled_on: f.bool(["this.ModEntryWidgets.$i*.Button*.MyButton.Object*.bIsToggledOn"]) })
+            }
+            let given = UUI_HostSession.get_selected_mod_button_index(this, this_mod_entry_widgets_each_at, this_mod_entry_widgets_each_at_button_at, this_mod_entry_widgets_each_at_button_at_my_button_object_at, mut f.heard)
+            f.give("${given}")
+        }
+        "UUI_HostSession::GetSelectedSlotButtonIndex" => {
+            let row1: Vec<u64> = []
+            for i in 0..f.count("this.EntryWidgets") {
+                row1.push(f.thing(["this.EntryWidgets.$i"]))
+            }
+            let this = UUI_HostSession { entry_widgets: row1, entry_widgets_count: f.number(["this.EntryWidgets#num"]).to_i32() }
+            let this_entry_widgets_each_at: Vec<UDataListEntryButton_HostSession> = []
+            for i in 0..f.count("this.EntryWidgets") {
+                this_entry_widgets_each_at.push(UDataListEntryButton_HostSession { button: f.thing(["this.EntryWidgets.$i*.Button"]) })
+            }
+            let this_entry_widgets_each_at_button_at: Vec<UCustomButtonWidget> = []
+            for i in 0..f.count("this.EntryWidgets") {
+                this_entry_widgets_each_at_button_at.push(UCustomButtonWidget { my_button_object: f.thing(["this.EntryWidgets.$i*.Button*.MyButton.Object"]), is_toggled_on: f.bool(["this.EntryWidgets.$i*.Button*.IsToggledOn"]) })
+            }
+            let this_entry_widgets_each_at_button_at_my_button_object_at: Vec<SCustomButtonWidget> = []
+            for i in 0..f.count("this.EntryWidgets") {
+                this_entry_widgets_each_at_button_at_my_button_object_at.push(SCustomButtonWidget { b_is_toggled_on: f.bool(["this.EntryWidgets.$i*.Button*.MyButton.Object*.bIsToggledOn"]) })
+            }
+            let given = UUI_HostSession.get_selected_slot_button_index(this, this_entry_widgets_each_at, this_entry_widgets_each_at_button_at, this_entry_widgets_each_at_button_at_my_button_object_at, mut f.heard)
             f.give("${given}")
         }
         "UUI_Hub::GetActiveSubMenu" => {
@@ -940,13 +1705,6 @@ priv fn screen_tied_2(function: str, mut f: Frame) -> bool {
             UUI_Hub.notify_inventory_primal_ark_item_added(this, this_active_sub_menu, mut f.heard)
             f.give("-")
         }
-        _ => return false
-    }
-    true
-}
-
-priv fn screen_tied_3(function: str, mut f: Frame) -> bool {
-    match function {
         "UUI_Hub::NotifyInventoryPrimalItemAdded" => {
             let this = UUI_Hub { active_sub_menu: f.thing(["this.ActiveSubMenu"]) }
             let arg0 = f.thing(["arg0"])
@@ -989,6 +1747,62 @@ priv fn screen_tied_3(function: str, mut f: Frame) -> bool {
             let this_active_sub_menu = UPrimalSubMenuUI { b_wants_primal_item_notifications: f.bool(["this.ActiveSubMenu.bWantsPrimalItemNotifications"]) }
             UUI_Hub.notify_inventory_primal_item_swapped(this, arg0, arg1, arg2, this_active_sub_menu, mut f.heard)
             f.give("-")
+        }
+        "UUI_Inventory::CanAddItemToSlot" => {
+            let this = UUI_Inventory { player_context_local_player_object_index: f.number(["this.PlayerContext.LocalPlayer.ObjectIndex"]).to_i32(), player_context_local_player_object_serial_number: f.number(["this.PlayerContext.LocalPlayer.ObjectSerialNumber"]).to_i32() }
+            let arg0 = f.thing(["arg0"])
+            let every_a_shooter_character: Map<u64, AShooterCharacter> = Map.new()
+            every_a_shooter_character.insert(ark_place(1u64, 0i64), AShooterCharacter { object_flags: f.number(["this.ObjectFlags"]).to_u32(), b_is_dead: f.bool(["this.bIsDead"]), my_inventory_component: f.thing(["this.MyInventoryComponent"]) })
+            for n in 0..f.named.len() {
+                let who = f.named[n].clone()
+                every_a_shooter_character.insert(f.thing(["$who"]), AShooterCharacter { object_flags: f.number(["this.$who.ObjectFlags"]).to_u32(), b_is_dead: f.bool(["this.$who.bIsDead"]), my_inventory_component: f.thing(["this.$who.MyInventoryComponent"]) })
+            }
+            let every_a_shooter_player_controller: Map<u64, AShooterPlayerController> = Map.new()
+            every_a_shooter_player_controller.insert(ark_place(1u64, 0i64), AShooterPlayerController { last_controlled_player_character_object_index: f.number(["this.LastControlledPlayerCharacter.ObjectIndex"]).to_i32(), last_controlled_player_character_object_serial_number: f.number(["this.LastControlledPlayerCharacter.ObjectSerialNumber"]).to_i32() })
+            for n in 0..f.named.len() {
+                let who = f.named[n].clone()
+                every_a_shooter_player_controller.insert(f.thing(["$who"]), AShooterPlayerController { last_controlled_player_character_object_index: f.number(["this.$who.LastControlledPlayerCharacter.ObjectIndex"]).to_i32(), last_controlled_player_character_object_serial_number: f.number(["this.$who.LastControlledPlayerCharacter.ObjectSerialNumber"]).to_i32() })
+            }
+            let every_fu_object_item: Map<u64, FUObjectItem> = Map.new()
+            every_fu_object_item.insert(ark_place(1u64, 0i64), FUObjectItem { object: f.thing(["this.Object"]), serial_number: f.number(["this.SerialNumber"]).to_i32() })
+            for n in 0..f.named.len() {
+                let who = f.named[n].clone()
+                every_fu_object_item.insert(f.thing(["$who"]), FUObjectItem { object: f.thing(["this.$who.Object"]), serial_number: f.number(["this.$who.SerialNumber"]).to_i32() })
+            }
+            let every_u_class: Map<u64, UClass> = Map.new()
+            every_u_class.insert(ark_place(1u64, 0i64), UClass { super_struct: f.thing(["this.SuperStruct"]) })
+            for n in 0..f.named.len() {
+                let who = f.named[n].clone()
+                every_u_class.insert(f.thing(["$who"]), UClass { super_struct: f.thing(["this.$who.SuperStruct"]) })
+            }
+            let every_u_game_viewport_client: Map<u64, UGameViewportClient> = Map.new()
+            every_u_game_viewport_client.insert(ark_place(1u64, 0i64), UGameViewportClient { world: f.thing(["this.World"]) })
+            for n in 0..f.named.len() {
+                let who = f.named[n].clone()
+                every_u_game_viewport_client.insert(f.thing(["$who"]), UGameViewportClient { world: f.thing(["this.$who.World"]) })
+            }
+            let every_u_local_player: Map<u64, ULocalPlayer> = Map.new()
+            every_u_local_player.insert(ark_place(1u64, 0i64), ULocalPlayer { object_flags: f.number(["this.ObjectFlags"]).to_u32(), player_controller: f.thing(["this.PlayerController"]), viewport_client: f.thing(["this.ViewportClient"]) })
+            for n in 0..f.named.len() {
+                let who = f.named[n].clone()
+                every_u_local_player.insert(f.thing(["$who"]), ULocalPlayer { object_flags: f.number(["this.$who.ObjectFlags"]).to_u32(), player_controller: f.thing(["this.$who.PlayerController"]), viewport_client: f.thing(["this.$who.ViewportClient"]) })
+            }
+            let every_u_object: Map<u64, UObject> = Map.new()
+            every_u_object.insert(ark_place(1u64, 0i64), UObject { object_flags: f.number(["this.ObjectFlags"]).to_u32(), class: f.thing(["this.Class"]) })
+            for n in 0..f.named.len() {
+                let who = f.named[n].clone()
+                every_u_object.insert(f.thing(["$who"]), UObject { object_flags: f.number(["this.$who.ObjectFlags"]).to_u32(), class: f.thing(["this.$who.Class"]) })
+            }
+            let every_u_primal_item: Map<u64, UPrimalItem> = Map.new()
+            every_u_primal_item.insert(ark_place(1u64, 0i64), UPrimalItem { b_can_slot: f.bool(["this.bCanSlot"]), b_is_blueprint: f.bool(["this.bIsBlueprint"]), my_item_type: f.number(["this.MyItemType"]).to_u8() })
+            for n in 0..f.named.len() {
+                let who = f.named[n].clone()
+                every_u_primal_item.insert(f.thing(["$who"]), UPrimalItem { b_can_slot: f.bool(["this.$who.bCanSlot"]), b_is_blueprint: f.bool(["this.$who.bIsBlueprint"]), my_item_type: f.number(["this.$who.MyItemType"]).to_u8() })
+            }
+            let arg0_at = UDataListEntryWidget { my_data_list_entry_object_object_index: f.number(["arg0*.MyDataListEntryObject.ObjectIndex"]).to_i32(), my_data_list_entry_object_object_serial_number: f.number(["arg0*.MyDataListEntryObject.ObjectSerialNumber"]).to_i32() }
+            let program = ArkProgram {}
+            let given = UUI_Inventory.can_add_item_to_slot(this, arg0, every_a_shooter_character, every_a_shooter_player_controller, every_fu_object_item, every_u_class, every_u_game_viewport_client, every_u_local_player, every_u_object, every_u_primal_item, arg0_at, program, mut f.heard)
+            f.give(if given { "T" } else { "F" })
         }
         "UUI_Inventory::CanRemoveSkin" => {
             let this = UUI_Inventory {  }
@@ -1144,11 +1958,135 @@ priv fn screen_tied_3(function: str, mut f: Frame) -> bool {
             let given = UUI_Inventory.is_tribute_inventory(this, every_fu_object_item, every_u_primal_inventory_component, program, mut f.heard)
             f.give(if given { "T" } else { "F" })
         }
+        "UUI_Inventory::IsWeaponItemActive" => {
+            let this = UUI_Inventory { player_context_local_player_object_index: f.number(["this.PlayerContext.LocalPlayer.ObjectIndex"]).to_i32(), player_context_local_player_object_serial_number: f.number(["this.PlayerContext.LocalPlayer.ObjectSerialNumber"]).to_i32() }
+            let arg0 = UPrimalItem { item_id_item_id1: f.number(["arg0.ItemID.ItemID1"]).to_u32(), item_id_item_id2: f.number(["arg0.ItemID.ItemID2"]).to_u32() }
+            let every_a_player_controller: Map<u64, APlayerController> = Map.new()
+            every_a_player_controller.insert(ark_place(1u64, 0i64), APlayerController { class: f.thing(["this.Class"]) })
+            for n in 0..f.named.len() {
+                let who = f.named[n].clone()
+                every_a_player_controller.insert(f.thing(["$who"]), APlayerController { class: f.thing(["this.$who.Class"]) })
+            }
+            let every_a_shooter_character: Map<u64, AShooterCharacter> = Map.new()
+            every_a_shooter_character.insert(ark_place(1u64, 0i64), AShooterCharacter { object_flags: f.number(["this.ObjectFlags"]).to_u32(), b_is_dead: f.bool(["this.bIsDead"]), current_weapon: f.thing(["this.CurrentWeapon"]), pre_inventory_weapon_item_net_id_item_id1: f.number(["this.PreInventoryWeaponItemNetID.ItemID1"]).to_u32(), pre_inventory_weapon_item_net_id_item_id2: f.number(["this.PreInventoryWeaponItemNetID.ItemID2"]).to_u32() })
+            for n in 0..f.named.len() {
+                let who = f.named[n].clone()
+                every_a_shooter_character.insert(f.thing(["$who"]), AShooterCharacter { object_flags: f.number(["this.$who.ObjectFlags"]).to_u32(), b_is_dead: f.bool(["this.$who.bIsDead"]), current_weapon: f.thing(["this.$who.CurrentWeapon"]), pre_inventory_weapon_item_net_id_item_id1: f.number(["this.$who.PreInventoryWeaponItemNetID.ItemID1"]).to_u32(), pre_inventory_weapon_item_net_id_item_id2: f.number(["this.$who.PreInventoryWeaponItemNetID.ItemID2"]).to_u32() })
+            }
+            let every_a_shooter_player_controller: Map<u64, AShooterPlayerController> = Map.new()
+            every_a_shooter_player_controller.insert(ark_place(1u64, 0i64), AShooterPlayerController { last_controlled_player_character_object_index: f.number(["this.LastControlledPlayerCharacter.ObjectIndex"]).to_i32(), last_controlled_player_character_object_serial_number: f.number(["this.LastControlledPlayerCharacter.ObjectSerialNumber"]).to_i32() })
+            for n in 0..f.named.len() {
+                let who = f.named[n].clone()
+                every_a_shooter_player_controller.insert(f.thing(["$who"]), AShooterPlayerController { last_controlled_player_character_object_index: f.number(["this.$who.LastControlledPlayerCharacter.ObjectIndex"]).to_i32(), last_controlled_player_character_object_serial_number: f.number(["this.$who.LastControlledPlayerCharacter.ObjectSerialNumber"]).to_i32() })
+            }
+            let every_a_shooter_weapon: Map<u64, AShooterWeapon> = Map.new()
+            every_a_shooter_weapon.insert(ark_place(1u64, 0i64), AShooterWeapon { associated_primal_item: f.thing(["this.AssociatedPrimalItem"]) })
+            for n in 0..f.named.len() {
+                let who = f.named[n].clone()
+                every_a_shooter_weapon.insert(f.thing(["$who"]), AShooterWeapon { associated_primal_item: f.thing(["this.$who.AssociatedPrimalItem"]) })
+            }
+            let every_fu_object_item: Map<u64, FUObjectItem> = Map.new()
+            every_fu_object_item.insert(ark_place(1u64, 0i64), FUObjectItem { object: f.thing(["this.Object"]), serial_number: f.number(["this.SerialNumber"]).to_i32() })
+            for n in 0..f.named.len() {
+                let who = f.named[n].clone()
+                every_fu_object_item.insert(f.thing(["$who"]), FUObjectItem { object: f.thing(["this.$who.Object"]), serial_number: f.number(["this.$who.SerialNumber"]).to_i32() })
+            }
+            let every_u_class: Map<u64, UClass> = Map.new()
+            every_u_class.insert(ark_place(1u64, 0i64), UClass { super_struct: f.thing(["this.SuperStruct"]) })
+            for n in 0..f.named.len() {
+                let who = f.named[n].clone()
+                every_u_class.insert(f.thing(["$who"]), UClass { super_struct: f.thing(["this.$who.SuperStruct"]) })
+            }
+            let every_u_game_viewport_client: Map<u64, UGameViewportClient> = Map.new()
+            every_u_game_viewport_client.insert(ark_place(1u64, 0i64), UGameViewportClient { world: f.thing(["this.World"]) })
+            for n in 0..f.named.len() {
+                let who = f.named[n].clone()
+                every_u_game_viewport_client.insert(f.thing(["$who"]), UGameViewportClient { world: f.thing(["this.$who.World"]) })
+            }
+            let every_u_local_player: Map<u64, ULocalPlayer> = Map.new()
+            every_u_local_player.insert(ark_place(1u64, 0i64), ULocalPlayer { object_flags: f.number(["this.ObjectFlags"]).to_u32(), player_controller: f.thing(["this.PlayerController"]), viewport_client: f.thing(["this.ViewportClient"]) })
+            for n in 0..f.named.len() {
+                let who = f.named[n].clone()
+                every_u_local_player.insert(f.thing(["$who"]), ULocalPlayer { object_flags: f.number(["this.$who.ObjectFlags"]).to_u32(), player_controller: f.thing(["this.$who.PlayerController"]), viewport_client: f.thing(["this.$who.ViewportClient"]) })
+            }
+            let every_u_primal_item: Map<u64, UPrimalItem> = Map.new()
+            every_u_primal_item.insert(ark_place(1u64, 0i64), UPrimalItem { item_id_item_id1: f.number(["this.ItemID.ItemID1"]).to_u32(), item_id_item_id2: f.number(["this.ItemID.ItemID2"]).to_u32() })
+            for n in 0..f.named.len() {
+                let who = f.named[n].clone()
+                every_u_primal_item.insert(f.thing(["$who"]), UPrimalItem { item_id_item_id1: f.number(["this.$who.ItemID.ItemID1"]).to_u32(), item_id_item_id2: f.number(["this.$who.ItemID.ItemID2"]).to_u32() })
+            }
+            let program = ArkProgram {}
+            let given = UUI_Inventory.is_weapon_item_active(this, arg0, every_a_player_controller, every_a_shooter_character, every_a_shooter_player_controller, every_a_shooter_weapon, every_fu_object_item, every_u_class, every_u_game_viewport_client, every_u_local_player, every_u_primal_item, program, mut f.heard)
+            f.give(if given { "T" } else { "F" })
+        }
         "UUI_Inventory::RenameFolder" => {
             let this = UUI_Inventory {  }
             let arg0 = f.thing(["arg0"])
             UUI_Inventory.rename_folder(this, arg0)
             f.give("-")
+        }
+        "UUI_ListCharacterData::GetSelectedSlotButtonIndex" => {
+            let row1: Vec<u64> = []
+            for i in 0..f.count("this.EntryWidgets") {
+                row1.push(f.thing(["this.EntryWidgets.$i"]))
+            }
+            let this = UUI_ListCharacterData { entry_widgets: row1, entry_widgets_count: f.number(["this.EntryWidgets#num"]).to_i32() }
+            let this_entry_widgets_each_at: Vec<UDinoListButtonWidget> = []
+            for i in 0..f.count("this.EntryWidgets") {
+                this_entry_widgets_each_at.push(UDinoListButtonWidget { button: f.thing(["this.EntryWidgets.$i*.Button"]) })
+            }
+            let this_entry_widgets_each_at_button_at: Vec<UCustomButtonWidget> = []
+            for i in 0..f.count("this.EntryWidgets") {
+                this_entry_widgets_each_at_button_at.push(UCustomButtonWidget { my_button_object: f.thing(["this.EntryWidgets.$i*.Button*.MyButton.Object"]), is_toggled_on: f.bool(["this.EntryWidgets.$i*.Button*.IsToggledOn"]) })
+            }
+            let this_entry_widgets_each_at_button_at_my_button_object_at: Vec<SCustomButtonWidget> = []
+            for i in 0..f.count("this.EntryWidgets") {
+                this_entry_widgets_each_at_button_at_my_button_object_at.push(SCustomButtonWidget { b_is_toggled_on: f.bool(["this.EntryWidgets.$i*.Button*.MyButton.Object*.bIsToggledOn"]) })
+            }
+            let given = UUI_ListCharacterData.get_selected_slot_button_index(this, this_entry_widgets_each_at, this_entry_widgets_each_at_button_at, this_entry_widgets_each_at_button_at_my_button_object_at, mut f.heard)
+            f.give("${given}")
+        }
+        "UUI_ListCharacterData::WantsVisible" => {
+            let this = UUI_ListCharacterData { player_context_local_player_object_index: f.number(["this.PlayerContext.LocalPlayer.ObjectIndex"]).to_i32(), player_context_local_player_object_serial_number: f.number(["this.PlayerContext.LocalPlayer.ObjectSerialNumber"]).to_i32(), entry_widgets_count: f.number(["this.EntryWidgets#num"]).to_i32(), b_from_initial_character_creation: f.bool(["this.bFromInitialCharacterCreation"]) }
+            let every_a_player_controller: Map<u64, APlayerController> = Map.new()
+            every_a_player_controller.insert(ark_place(1u64, 0i64), APlayerController { class: f.thing(["this.Class"]) })
+            for n in 0..f.named.len() {
+                let who = f.named[n].clone()
+                every_a_player_controller.insert(f.thing(["$who"]), APlayerController { class: f.thing(["this.$who.Class"]) })
+            }
+            let every_a_shooter_player_controller: Map<u64, AShooterPlayerController> = Map.new()
+            every_a_shooter_player_controller.insert(ark_place(1u64, 0i64), AShooterPlayerController { class: f.thing(["this.Class"]), controlling_dir_track_inst: f.thing(["this.ControllingDirTrackInst"]), b_force_hide_gameplay_ui: f.bool(["this.bForceHideGameplayUI"]) })
+            for n in 0..f.named.len() {
+                let who = f.named[n].clone()
+                every_a_shooter_player_controller.insert(f.thing(["$who"]), AShooterPlayerController { class: f.thing(["this.$who.Class"]), controlling_dir_track_inst: f.thing(["this.$who.ControllingDirTrackInst"]), b_force_hide_gameplay_ui: f.bool(["this.$who.bForceHideGameplayUI"]) })
+            }
+            let every_fu_object_item: Map<u64, FUObjectItem> = Map.new()
+            every_fu_object_item.insert(ark_place(1u64, 0i64), FUObjectItem { object: f.thing(["this.Object"]), serial_number: f.number(["this.SerialNumber"]).to_i32() })
+            for n in 0..f.named.len() {
+                let who = f.named[n].clone()
+                every_fu_object_item.insert(f.thing(["$who"]), FUObjectItem { object: f.thing(["this.$who.Object"]), serial_number: f.number(["this.$who.SerialNumber"]).to_i32() })
+            }
+            let every_u_class: Map<u64, UClass> = Map.new()
+            every_u_class.insert(ark_place(1u64, 0i64), UClass { super_struct: f.thing(["this.SuperStruct"]) })
+            for n in 0..f.named.len() {
+                let who = f.named[n].clone()
+                every_u_class.insert(f.thing(["$who"]), UClass { super_struct: f.thing(["this.$who.SuperStruct"]) })
+            }
+            let every_u_game_viewport_client: Map<u64, UGameViewportClient> = Map.new()
+            every_u_game_viewport_client.insert(ark_place(1u64, 0i64), UGameViewportClient { world: f.thing(["this.World"]) })
+            for n in 0..f.named.len() {
+                let who = f.named[n].clone()
+                every_u_game_viewport_client.insert(f.thing(["$who"]), UGameViewportClient { world: f.thing(["this.$who.World"]) })
+            }
+            let every_u_local_player: Map<u64, ULocalPlayer> = Map.new()
+            every_u_local_player.insert(ark_place(1u64, 0i64), ULocalPlayer { object_flags: f.number(["this.ObjectFlags"]).to_u32(), player_controller: f.thing(["this.PlayerController"]), viewport_client: f.thing(["this.ViewportClient"]) })
+            for n in 0..f.named.len() {
+                let who = f.named[n].clone()
+                every_u_local_player.insert(f.thing(["$who"]), ULocalPlayer { object_flags: f.number(["this.$who.ObjectFlags"]).to_u32(), player_controller: f.thing(["this.$who.PlayerController"]), viewport_client: f.thing(["this.$who.ViewportClient"]) })
+            }
+            let program = ArkProgram {}
+            let given = UUI_ListCharacterData.wants_visible(this, every_a_player_controller, every_a_shooter_player_controller, every_fu_object_item, every_u_class, every_u_game_viewport_client, every_u_local_player, program, mut f.heard)
+            f.give(if given { "T" } else { "F" })
         }
         "UUI_ListSessions::FindSessions" => {
             let this = UUI_ListSessions { b_find_sessions: f.bool(["this.bFindSessions"]) }
@@ -1166,7 +2104,7 @@ priv fn screen_tied_3(function: str, mut f: Frame) -> bool {
             for i in 0..f.count("this.MapComboBox.Options") {
                 row2.push(TSharedPtr_FString_0 { object: f.thing(["this.MapComboBox.Options.$i.Object"]) })
             }
-            let this_map_combo_box = UComboBoxString { options: row2, options_data: f.thing(["this.MapComboBox.Options#data"]), options_count: f.number(["this.MapComboBox.Options#num"]).to_i32(), current_option_ptr_object: f.thing(["this.MapComboBox.CurrentOptionPtr.Object"]) }
+            let this_map_combo_box = UComboBoxString { options_: row2, options_data: f.thing(["this.MapComboBox.Options#data"]), options_count: f.number(["this.MapComboBox.Options#num"]).to_i32(), current_option_ptr_object: f.thing(["this.MapComboBox.CurrentOptionPtr.Object"]) }
             let given = UUI_ListSessions.get_current_dlc_search_type(this, this_map_combo_box, mut f.heard)
             f.give("${given}")
         }
@@ -1180,7 +2118,7 @@ priv fn screen_tied_3(function: str, mut f: Frame) -> bool {
             for i in 0..f.count("this.GameModeComboBox.Options") {
                 row2.push(TSharedPtr_FString_0 { object: f.thing(["this.GameModeComboBox.Options.$i.Object"]) })
             }
-            let this_game_mode_combo_box = UComboBoxString { options_: row2, options_data: f.thing(["this.GameModeComboBox.Options#data"]), options_count: f.number(["this.GameModeComboBox.Options#num"]).to_i32(), current_option_ptr_object: f.thing(["this.GameModeComboBox.CurrentOptionPtr.Object"]) }
+            let this_game_mode_combo_box = UComboBoxString { options__: row2, options_data: f.thing(["this.GameModeComboBox.Options#data"]), options_count: f.number(["this.GameModeComboBox.Options#num"]).to_i32(), current_option_ptr_object: f.thing(["this.GameModeComboBox.CurrentOptionPtr.Object"]) }
             let given = UUI_ListSessions.get_selected_game_mode_type(this, this_game_mode_combo_box, mut f.heard)
             f.give("${given}")
         }
@@ -1194,10 +2132,38 @@ priv fn screen_tied_3(function: str, mut f: Frame) -> bool {
             for i in 0..f.count("this.MapComboBox.Options") {
                 row2.push(TSharedPtr_FString_0 { object: f.thing(["this.MapComboBox.Options.$i.Object"]) })
             }
-            let this_map_combo_box = UComboBoxString { options: row2, options_data: f.thing(["this.MapComboBox.Options#data"]), options_count: f.number(["this.MapComboBox.Options#num"]).to_i32(), current_option_ptr_object: f.thing(["this.MapComboBox.CurrentOptionPtr.Object"]) }
+            let this_map_combo_box = UComboBoxString { options_: row2, options_data: f.thing(["this.MapComboBox.Options#data"]), options_count: f.number(["this.MapComboBox.Options#num"]).to_i32(), current_option_ptr_object: f.thing(["this.MapComboBox.CurrentOptionPtr.Object"]) }
             let given = UUI_ListSessions.get_selected_map_type(this, this_map_combo_box, mut f.heard)
             f.give("${given}")
         }
+        "UUI_ListSessions::GetSelectedSlotButtonIndex" => {
+            let row1: Vec<u64> = []
+            for i in 0..f.count("this.EntryWidgets") {
+                row1.push(f.thing(["this.EntryWidgets.$i"]))
+            }
+            let this = UUI_ListSessions { entry_widgets: row1, entry_widgets_count: f.number(["this.EntryWidgets#num"]).to_i32() }
+            let this_entry_widgets_each_at: Vec<UDataListEntryButton_ListSession> = []
+            for i in 0..f.count("this.EntryWidgets") {
+                this_entry_widgets_each_at.push(UDataListEntryButton_ListSession { button: f.thing(["this.EntryWidgets.$i*.Button"]) })
+            }
+            let this_entry_widgets_each_at_button_at: Vec<UCustomButtonWidget> = []
+            for i in 0..f.count("this.EntryWidgets") {
+                this_entry_widgets_each_at_button_at.push(UCustomButtonWidget { my_button_object: f.thing(["this.EntryWidgets.$i*.Button*.MyButton.Object"]), is_toggled_on: f.bool(["this.EntryWidgets.$i*.Button*.IsToggledOn"]) })
+            }
+            let this_entry_widgets_each_at_button_at_my_button_object_at: Vec<SCustomButtonWidget> = []
+            for i in 0..f.count("this.EntryWidgets") {
+                this_entry_widgets_each_at_button_at_my_button_object_at.push(SCustomButtonWidget { b_is_toggled_on: f.bool(["this.EntryWidgets.$i*.Button*.MyButton.Object*.bIsToggledOn"]) })
+            }
+            let given = UUI_ListSessions.get_selected_slot_button_index(this, this_entry_widgets_each_at, this_entry_widgets_each_at_button_at, this_entry_widgets_each_at_button_at_my_button_object_at, mut f.heard)
+            f.give("${given}")
+        }
+        _ => return false
+    }
+    true
+}
+
+priv fn screen_tied_4(function: str, mut f: Frame) -> bool {
+    match function {
         "UUI_ListSessions::GetSelectedSortType" => {
             let row1: Vec<u32> = []
             for i in 0..f.count("this.ShowServerSortComboBox_Mapping") {
@@ -1208,7 +2174,7 @@ priv fn screen_tied_3(function: str, mut f: Frame) -> bool {
             for i in 0..f.count("this.SortComboBox.Options") {
                 row2.push(TSharedPtr_FString_0 { object: f.thing(["this.SortComboBox.Options.$i.Object"]) })
             }
-            let this_sort_combo_box = UComboBoxString { options__: row2, options_data: f.thing(["this.SortComboBox.Options#data"]), options_count: f.number(["this.SortComboBox.Options#num"]).to_i32(), current_option_ptr_object: f.thing(["this.SortComboBox.CurrentOptionPtr.Object"]) }
+            let this_sort_combo_box = UComboBoxString { options___: row2, options_data: f.thing(["this.SortComboBox.Options#data"]), options_count: f.number(["this.SortComboBox.Options#num"]).to_i32(), current_option_ptr_object: f.thing(["this.SortComboBox.CurrentOptionPtr.Object"]) }
             let given = UUI_ListSessions.get_selected_sort_type(this, this_sort_combo_box, mut f.heard)
             f.give("${given}")
         }
@@ -1226,6 +2192,48 @@ priv fn screen_tied_3(function: str, mut f: Frame) -> bool {
                 this_entry_widgets_each_at_my_data_list_button_at.push(UDataListEntryButton { b_selected: f.bool(["this.EntryWidgets.$i*.MyDataListButton*.bSelected"]) })
             }
             let given = UUI_ListTamedDinos.get_selected_slot_button_index(this, this_entry_widgets_each_at_my_data_list_button_at, mut f.heard)
+            f.give("${given}")
+        }
+        "UUI_MainMenu::GetSelectedTCWidgetIndex" => {
+            let row1: Vec<u64> = []
+            for i in 0..f.count("this.TotalConversionsEntryWidgets") {
+                row1.push(f.thing(["this.TotalConversionsEntryWidgets.$i"]))
+            }
+            let this = UUI_MainMenu { total_conversions_entry_widgets: row1, total_conversions_entry_widgets_count: f.number(["this.TotalConversionsEntryWidgets#num"]).to_i32() }
+            let this_total_conversions_entry_widgets_each_at: Vec<UDataListEntryButton_MainMenu> = []
+            for i in 0..f.count("this.TotalConversionsEntryWidgets") {
+                this_total_conversions_entry_widgets_each_at.push(UDataListEntryButton_MainMenu { button: f.thing(["this.TotalConversionsEntryWidgets.$i*.Button"]) })
+            }
+            let this_total_conversions_entry_widgets_each_at_button_at: Vec<UCustomButtonWidget> = []
+            for i in 0..f.count("this.TotalConversionsEntryWidgets") {
+                this_total_conversions_entry_widgets_each_at_button_at.push(UCustomButtonWidget { my_button_object: f.thing(["this.TotalConversionsEntryWidgets.$i*.Button*.MyButton.Object"]), is_toggled_on: f.bool(["this.TotalConversionsEntryWidgets.$i*.Button*.IsToggledOn"]) })
+            }
+            let this_total_conversions_entry_widgets_each_at_button_at_my_button_object_at: Vec<SCustomButtonWidget> = []
+            for i in 0..f.count("this.TotalConversionsEntryWidgets") {
+                this_total_conversions_entry_widgets_each_at_button_at_my_button_object_at.push(SCustomButtonWidget { b_is_toggled_on: f.bool(["this.TotalConversionsEntryWidgets.$i*.Button*.MyButton.Object*.bIsToggledOn"]) })
+            }
+            let given = UUI_MainMenu.get_selected_tc_widget_index(this, this_total_conversions_entry_widgets_each_at, this_total_conversions_entry_widgets_each_at_button_at, this_total_conversions_entry_widgets_each_at_button_at_my_button_object_at, mut f.heard)
+            f.give("${given}")
+        }
+        "UUI_MainMenu::GetSelectedTotalConversion" => {
+            let row1: Vec<u64> = []
+            for i in 0..f.count("this.TotalConversionsEntryWidgets") {
+                row1.push(f.thing(["this.TotalConversionsEntryWidgets.$i"]))
+            }
+            let this = UUI_MainMenu { total_conversions_entry_widgets: row1, total_conversions_entry_widgets_count: f.number(["this.TotalConversionsEntryWidgets#num"]).to_i32() }
+            let this_total_conversions_entry_widgets_each_at: Vec<UDataListEntryButton_MainMenu> = []
+            for i in 0..f.count("this.TotalConversionsEntryWidgets") {
+                this_total_conversions_entry_widgets_each_at.push(UDataListEntryButton_MainMenu { mod_item_id: f.number(["this.TotalConversionsEntryWidgets.$i*.ModItemId"]), button: f.thing(["this.TotalConversionsEntryWidgets.$i*.Button"]) })
+            }
+            let this_total_conversions_entry_widgets_each_at_button_at: Vec<UCustomButtonWidget> = []
+            for i in 0..f.count("this.TotalConversionsEntryWidgets") {
+                this_total_conversions_entry_widgets_each_at_button_at.push(UCustomButtonWidget { my_button_object: f.thing(["this.TotalConversionsEntryWidgets.$i*.Button*.MyButton.Object"]), is_toggled_on: f.bool(["this.TotalConversionsEntryWidgets.$i*.Button*.IsToggledOn"]) })
+            }
+            let this_total_conversions_entry_widgets_each_at_button_at_my_button_object_at: Vec<SCustomButtonWidget> = []
+            for i in 0..f.count("this.TotalConversionsEntryWidgets") {
+                this_total_conversions_entry_widgets_each_at_button_at_my_button_object_at.push(SCustomButtonWidget { b_is_toggled_on: f.bool(["this.TotalConversionsEntryWidgets.$i*.Button*.MyButton.Object*.bIsToggledOn"]) })
+            }
+            let given = UUI_MainMenu.get_selected_total_conversion(this, this_total_conversions_entry_widgets_each_at, this_total_conversions_entry_widgets_each_at_button_at, this_total_conversions_entry_widgets_each_at_button_at_my_button_object_at, mut f.heard)
             f.give("${given}")
         }
         "UUI_MissionList::GetListOnlyInfo" => {
@@ -1339,7 +2347,7 @@ priv fn screen_tied_3(function: str, mut f: Frame) -> bool {
             for i in 0..f.count("this.ExplorerNotesPanel0.EntryWidgets") {
                 row1.push(f.thing(["this.ExplorerNotesPanel0.EntryWidgets.$i"]))
             }
-            let this_explorer_notes_panel0 = UDataListPanel { entry_widgets______: row1, entry_widgets_count: f.number(["this.ExplorerNotesPanel0.EntryWidgets#num"]).to_i32() }
+            let this_explorer_notes_panel0 = UDataListPanel { entry_widgets_______: row1, entry_widgets_count: f.number(["this.ExplorerNotesPanel0.EntryWidgets#num"]).to_i32() }
             let this_explorer_notes_panel0_entry_widgets_each_at: Vec<UDataListEntryWidget> = []
             for i in 0..f.count("this.ExplorerNotesPanel0.EntryWidgets") {
                 this_explorer_notes_panel0_entry_widgets_each_at.push(UDataListEntryWidget { my_data_list_entry_object_object_index: f.number(["this.ExplorerNotesPanel0.EntryWidgets.$i*.MyDataListEntryObject.ObjectIndex"]).to_i32(), my_data_list_entry_object_object_serial_number: f.number(["this.ExplorerNotesPanel0.EntryWidgets.$i*.MyDataListEntryObject.ObjectSerialNumber"]).to_i32() })
@@ -1348,7 +2356,7 @@ priv fn screen_tied_3(function: str, mut f: Frame) -> bool {
             for i in 0..f.count("this.ExplorerNotesPanel1.EntryWidgets") {
                 row2.push(f.thing(["this.ExplorerNotesPanel1.EntryWidgets.$i"]))
             }
-            let this_explorer_notes_panel1 = UDataListPanel { entry_widgets_______: row2, entry_widgets_count: f.number(["this.ExplorerNotesPanel1.EntryWidgets#num"]).to_i32() }
+            let this_explorer_notes_panel1 = UDataListPanel { entry_widgets________: row2, entry_widgets_count: f.number(["this.ExplorerNotesPanel1.EntryWidgets#num"]).to_i32() }
             let this_explorer_notes_panel1_entry_widgets_each_at: Vec<UDataListEntryWidget> = []
             for i in 0..f.count("this.ExplorerNotesPanel1.EntryWidgets") {
                 this_explorer_notes_panel1_entry_widgets_each_at.push(UDataListEntryWidget { my_data_list_entry_object_object_index: f.number(["this.ExplorerNotesPanel1.EntryWidgets.$i*.MyDataListEntryObject.ObjectIndex"]).to_i32(), my_data_list_entry_object_object_serial_number: f.number(["this.ExplorerNotesPanel1.EntryWidgets.$i*.MyDataListEntryObject.ObjectSerialNumber"]).to_i32() })
@@ -1357,7 +2365,7 @@ priv fn screen_tied_3(function: str, mut f: Frame) -> bool {
             for i in 0..f.count("this.ExplorerNotesPanel2.EntryWidgets") {
                 row3.push(f.thing(["this.ExplorerNotesPanel2.EntryWidgets.$i"]))
             }
-            let this_explorer_notes_panel2 = UDataListPanel { entry_widgets________: row3, entry_widgets_count: f.number(["this.ExplorerNotesPanel2.EntryWidgets#num"]).to_i32() }
+            let this_explorer_notes_panel2 = UDataListPanel { entry_widgets_________: row3, entry_widgets_count: f.number(["this.ExplorerNotesPanel2.EntryWidgets#num"]).to_i32() }
             let this_explorer_notes_panel2_entry_widgets_each_at: Vec<UDataListEntryWidget> = []
             for i in 0..f.count("this.ExplorerNotesPanel2.EntryWidgets") {
                 this_explorer_notes_panel2_entry_widgets_each_at.push(UDataListEntryWidget { my_data_list_entry_object_object_index: f.number(["this.ExplorerNotesPanel2.EntryWidgets.$i*.MyDataListEntryObject.ObjectIndex"]).to_i32(), my_data_list_entry_object_object_serial_number: f.number(["this.ExplorerNotesPanel2.EntryWidgets.$i*.MyDataListEntryObject.ObjectSerialNumber"]).to_i32() })
@@ -1366,7 +2374,7 @@ priv fn screen_tied_3(function: str, mut f: Frame) -> bool {
             for i in 0..f.count("this.ExplorerNotesPanel3.EntryWidgets") {
                 row4.push(f.thing(["this.ExplorerNotesPanel3.EntryWidgets.$i"]))
             }
-            let this_explorer_notes_panel3 = UDataListPanel { entry_widgets_________: row4, entry_widgets_count: f.number(["this.ExplorerNotesPanel3.EntryWidgets#num"]).to_i32() }
+            let this_explorer_notes_panel3 = UDataListPanel { entry_widgets__________: row4, entry_widgets_count: f.number(["this.ExplorerNotesPanel3.EntryWidgets#num"]).to_i32() }
             let this_explorer_notes_panel3_entry_widgets_each_at: Vec<UDataListEntryWidget> = []
             for i in 0..f.count("this.ExplorerNotesPanel3.EntryWidgets") {
                 this_explorer_notes_panel3_entry_widgets_each_at.push(UDataListEntryWidget { my_data_list_entry_object_object_index: f.number(["this.ExplorerNotesPanel3.EntryWidgets.$i*.MyDataListEntryObject.ObjectIndex"]).to_i32(), my_data_list_entry_object_object_serial_number: f.number(["this.ExplorerNotesPanel3.EntryWidgets.$i*.MyDataListEntryObject.ObjectSerialNumber"]).to_i32() })
@@ -1375,7 +2383,7 @@ priv fn screen_tied_3(function: str, mut f: Frame) -> bool {
             for i in 0..f.count("this.ExplorerNotesPanelHalf0.EntryWidgets") {
                 row5.push(f.thing(["this.ExplorerNotesPanelHalf0.EntryWidgets.$i"]))
             }
-            let this_explorer_notes_panel_half0 = UDataListPanel { entry_widgets_: row5, entry_widgets_count: f.number(["this.ExplorerNotesPanelHalf0.EntryWidgets#num"]).to_i32() }
+            let this_explorer_notes_panel_half0 = UDataListPanel { entry_widgets__: row5, entry_widgets_count: f.number(["this.ExplorerNotesPanelHalf0.EntryWidgets#num"]).to_i32() }
             let this_explorer_notes_panel_half0_entry_widgets_each_at: Vec<UDataListEntryWidget> = []
             for i in 0..f.count("this.ExplorerNotesPanelHalf0.EntryWidgets") {
                 this_explorer_notes_panel_half0_entry_widgets_each_at.push(UDataListEntryWidget { my_data_list_entry_object_object_index: f.number(["this.ExplorerNotesPanelHalf0.EntryWidgets.$i*.MyDataListEntryObject.ObjectIndex"]).to_i32(), my_data_list_entry_object_object_serial_number: f.number(["this.ExplorerNotesPanelHalf0.EntryWidgets.$i*.MyDataListEntryObject.ObjectSerialNumber"]).to_i32() })
@@ -1384,7 +2392,7 @@ priv fn screen_tied_3(function: str, mut f: Frame) -> bool {
             for i in 0..f.count("this.ExplorerNotesPanelHalf1.EntryWidgets") {
                 row6.push(f.thing(["this.ExplorerNotesPanelHalf1.EntryWidgets.$i"]))
             }
-            let this_explorer_notes_panel_half1 = UDataListPanel { entry_widgets__: row6, entry_widgets_count: f.number(["this.ExplorerNotesPanelHalf1.EntryWidgets#num"]).to_i32() }
+            let this_explorer_notes_panel_half1 = UDataListPanel { entry_widgets___: row6, entry_widgets_count: f.number(["this.ExplorerNotesPanelHalf1.EntryWidgets#num"]).to_i32() }
             let this_explorer_notes_panel_half1_entry_widgets_each_at: Vec<UDataListEntryWidget> = []
             for i in 0..f.count("this.ExplorerNotesPanelHalf1.EntryWidgets") {
                 this_explorer_notes_panel_half1_entry_widgets_each_at.push(UDataListEntryWidget { my_data_list_entry_object_object_index: f.number(["this.ExplorerNotesPanelHalf1.EntryWidgets.$i*.MyDataListEntryObject.ObjectIndex"]).to_i32(), my_data_list_entry_object_object_serial_number: f.number(["this.ExplorerNotesPanelHalf1.EntryWidgets.$i*.MyDataListEntryObject.ObjectSerialNumber"]).to_i32() })
@@ -1393,7 +2401,7 @@ priv fn screen_tied_3(function: str, mut f: Frame) -> bool {
             for i in 0..f.count("this.ExplorerNotesPanelThird0.EntryWidgets") {
                 row7.push(f.thing(["this.ExplorerNotesPanelThird0.EntryWidgets.$i"]))
             }
-            let this_explorer_notes_panel_third0 = UDataListPanel { entry_widgets___: row7, entry_widgets_count: f.number(["this.ExplorerNotesPanelThird0.EntryWidgets#num"]).to_i32() }
+            let this_explorer_notes_panel_third0 = UDataListPanel { entry_widgets____: row7, entry_widgets_count: f.number(["this.ExplorerNotesPanelThird0.EntryWidgets#num"]).to_i32() }
             let this_explorer_notes_panel_third0_entry_widgets_each_at: Vec<UDataListEntryWidget> = []
             for i in 0..f.count("this.ExplorerNotesPanelThird0.EntryWidgets") {
                 this_explorer_notes_panel_third0_entry_widgets_each_at.push(UDataListEntryWidget { my_data_list_entry_object_object_index: f.number(["this.ExplorerNotesPanelThird0.EntryWidgets.$i*.MyDataListEntryObject.ObjectIndex"]).to_i32(), my_data_list_entry_object_object_serial_number: f.number(["this.ExplorerNotesPanelThird0.EntryWidgets.$i*.MyDataListEntryObject.ObjectSerialNumber"]).to_i32() })
@@ -1402,7 +2410,7 @@ priv fn screen_tied_3(function: str, mut f: Frame) -> bool {
             for i in 0..f.count("this.ExplorerNotesPanelThird1.EntryWidgets") {
                 row8.push(f.thing(["this.ExplorerNotesPanelThird1.EntryWidgets.$i"]))
             }
-            let this_explorer_notes_panel_third1 = UDataListPanel { entry_widgets____: row8, entry_widgets_count: f.number(["this.ExplorerNotesPanelThird1.EntryWidgets#num"]).to_i32() }
+            let this_explorer_notes_panel_third1 = UDataListPanel { entry_widgets_____: row8, entry_widgets_count: f.number(["this.ExplorerNotesPanelThird1.EntryWidgets#num"]).to_i32() }
             let this_explorer_notes_panel_third1_entry_widgets_each_at: Vec<UDataListEntryWidget> = []
             for i in 0..f.count("this.ExplorerNotesPanelThird1.EntryWidgets") {
                 this_explorer_notes_panel_third1_entry_widgets_each_at.push(UDataListEntryWidget { my_data_list_entry_object_object_index: f.number(["this.ExplorerNotesPanelThird1.EntryWidgets.$i*.MyDataListEntryObject.ObjectIndex"]).to_i32(), my_data_list_entry_object_object_serial_number: f.number(["this.ExplorerNotesPanelThird1.EntryWidgets.$i*.MyDataListEntryObject.ObjectSerialNumber"]).to_i32() })
@@ -1411,7 +2419,7 @@ priv fn screen_tied_3(function: str, mut f: Frame) -> bool {
             for i in 0..f.count("this.ExplorerNotesPanelThird2.EntryWidgets") {
                 row9.push(f.thing(["this.ExplorerNotesPanelThird2.EntryWidgets.$i"]))
             }
-            let this_explorer_notes_panel_third2 = UDataListPanel { entry_widgets_____: row9, entry_widgets_count: f.number(["this.ExplorerNotesPanelThird2.EntryWidgets#num"]).to_i32() }
+            let this_explorer_notes_panel_third2 = UDataListPanel { entry_widgets______: row9, entry_widgets_count: f.number(["this.ExplorerNotesPanelThird2.EntryWidgets#num"]).to_i32() }
             let this_explorer_notes_panel_third2_entry_widgets_each_at: Vec<UDataListEntryWidget> = []
             for i in 0..f.count("this.ExplorerNotesPanelThird2.EntryWidgets") {
                 this_explorer_notes_panel_third2_entry_widgets_each_at.push(UDataListEntryWidget { my_data_list_entry_object_object_index: f.number(["this.ExplorerNotesPanelThird2.EntryWidgets.$i*.MyDataListEntryObject.ObjectIndex"]).to_i32(), my_data_list_entry_object_object_serial_number: f.number(["this.ExplorerNotesPanelThird2.EntryWidgets.$i*.MyDataListEntryObject.ObjectSerialNumber"]).to_i32() })
@@ -1420,7 +2428,7 @@ priv fn screen_tied_3(function: str, mut f: Frame) -> bool {
             for i in 0..f.count("this.ExplorerNotesSinglePanel.EntryWidgets") {
                 row10.push(f.thing(["this.ExplorerNotesSinglePanel.EntryWidgets.$i"]))
             }
-            let this_explorer_notes_single_panel = UDataListPanel { entry_widgets: row10, entry_widgets_count: f.number(["this.ExplorerNotesSinglePanel.EntryWidgets#num"]).to_i32() }
+            let this_explorer_notes_single_panel = UDataListPanel { entry_widgets_: row10, entry_widgets_count: f.number(["this.ExplorerNotesSinglePanel.EntryWidgets#num"]).to_i32() }
             let this_explorer_notes_single_panel_entry_widgets_each_at: Vec<UDataListEntryWidget> = []
             for i in 0..f.count("this.ExplorerNotesSinglePanel.EntryWidgets") {
                 this_explorer_notes_single_panel_entry_widgets_each_at.push(UDataListEntryWidget { my_data_list_entry_object_object_index: f.number(["this.ExplorerNotesSinglePanel.EntryWidgets.$i*.MyDataListEntryObject.ObjectIndex"]).to_i32(), my_data_list_entry_object_object_serial_number: f.number(["this.ExplorerNotesSinglePanel.EntryWidgets.$i*.MyDataListEntryObject.ObjectSerialNumber"]).to_i32() })
@@ -1458,6 +2466,69 @@ priv fn screen_tied_3(function: str, mut f: Frame) -> bool {
             f.put(["this.PanelSlots.3"], "${this.panel_slots_3}")
             f.give("-")
         }
+        "UUI_TribeManager::GetSelectedAllianceButtonIndex" => {
+            let row1: Vec<u64> = []
+            for i in 0..f.count("this.TribeAllianceEntryWidgets") {
+                row1.push(f.thing(["this.TribeAllianceEntryWidgets.$i"]))
+            }
+            let this = UUI_TribeManager { tribe_alliance_entry_widgets: row1, tribe_alliance_entry_widgets_count: f.number(["this.TribeAllianceEntryWidgets#num"]).to_i32() }
+            let this_tribe_alliance_entry_widgets_each_at: Vec<UTribeManagerListButton> = []
+            for i in 0..f.count("this.TribeAllianceEntryWidgets") {
+                this_tribe_alliance_entry_widgets_each_at.push(UTribeManagerListButton { button: f.thing(["this.TribeAllianceEntryWidgets.$i*.Button"]) })
+            }
+            let this_tribe_alliance_entry_widgets_each_at_button_at: Vec<UCustomButtonWidget> = []
+            for i in 0..f.count("this.TribeAllianceEntryWidgets") {
+                this_tribe_alliance_entry_widgets_each_at_button_at.push(UCustomButtonWidget { my_button_object: f.thing(["this.TribeAllianceEntryWidgets.$i*.Button*.MyButton.Object"]), is_toggled_on: f.bool(["this.TribeAllianceEntryWidgets.$i*.Button*.IsToggledOn"]) })
+            }
+            let this_tribe_alliance_entry_widgets_each_at_button_at_my_button_object_at: Vec<SCustomButtonWidget> = []
+            for i in 0..f.count("this.TribeAllianceEntryWidgets") {
+                this_tribe_alliance_entry_widgets_each_at_button_at_my_button_object_at.push(SCustomButtonWidget { b_is_toggled_on: f.bool(["this.TribeAllianceEntryWidgets.$i*.Button*.MyButton.Object*.bIsToggledOn"]) })
+            }
+            let given = UUI_TribeManager.get_selected_alliance_button_index(this, this_tribe_alliance_entry_widgets_each_at, this_tribe_alliance_entry_widgets_each_at_button_at, this_tribe_alliance_entry_widgets_each_at_button_at_my_button_object_at, mut f.heard)
+            f.give("${given}")
+        }
+        "UUI_TribeManager::GetSelectedAllianceMemberButtonIndex" => {
+            let row1: Vec<u64> = []
+            for i in 0..f.count("this.TribeAllianceMemberWidgets") {
+                row1.push(f.thing(["this.TribeAllianceMemberWidgets.$i"]))
+            }
+            let this = UUI_TribeManager { tribe_alliance_member_widgets: row1, tribe_alliance_member_widgets_count: f.number(["this.TribeAllianceMemberWidgets#num"]).to_i32() }
+            let this_tribe_alliance_member_widgets_each_at: Vec<UTribeMemberButtonWidget> = []
+            for i in 0..f.count("this.TribeAllianceMemberWidgets") {
+                this_tribe_alliance_member_widgets_each_at.push(UTribeMemberButtonWidget { button: f.thing(["this.TribeAllianceMemberWidgets.$i*.Button"]) })
+            }
+            let this_tribe_alliance_member_widgets_each_at_button_at: Vec<UCustomButtonWidget> = []
+            for i in 0..f.count("this.TribeAllianceMemberWidgets") {
+                this_tribe_alliance_member_widgets_each_at_button_at.push(UCustomButtonWidget { my_button_object: f.thing(["this.TribeAllianceMemberWidgets.$i*.Button*.MyButton.Object"]), is_toggled_on: f.bool(["this.TribeAllianceMemberWidgets.$i*.Button*.IsToggledOn"]) })
+            }
+            let this_tribe_alliance_member_widgets_each_at_button_at_my_button_object_at: Vec<SCustomButtonWidget> = []
+            for i in 0..f.count("this.TribeAllianceMemberWidgets") {
+                this_tribe_alliance_member_widgets_each_at_button_at_my_button_object_at.push(SCustomButtonWidget { b_is_toggled_on: f.bool(["this.TribeAllianceMemberWidgets.$i*.Button*.MyButton.Object*.bIsToggledOn"]) })
+            }
+            let given = UUI_TribeManager.get_selected_alliance_member_button_index(this, this_tribe_alliance_member_widgets_each_at, this_tribe_alliance_member_widgets_each_at_button_at, this_tribe_alliance_member_widgets_each_at_button_at_my_button_object_at, mut f.heard)
+            f.give("${given}")
+        }
+        "UUI_TribeManager::GetSelectedGroupRanksButtonIndex" => {
+            let row1: Vec<u64> = []
+            for i in 0..f.count("this.GroupRankWidgets") {
+                row1.push(f.thing(["this.GroupRankWidgets.$i"]))
+            }
+            let this = UUI_TribeManager { group_rank_widgets: row1, group_rank_widgets_count: f.number(["this.GroupRankWidgets#num"]).to_i32() }
+            let this_group_rank_widgets_each_at: Vec<UTribeManagerListButton> = []
+            for i in 0..f.count("this.GroupRankWidgets") {
+                this_group_rank_widgets_each_at.push(UTribeManagerListButton { button: f.thing(["this.GroupRankWidgets.$i*.Button"]) })
+            }
+            let this_group_rank_widgets_each_at_button_at: Vec<UCustomButtonWidget> = []
+            for i in 0..f.count("this.GroupRankWidgets") {
+                this_group_rank_widgets_each_at_button_at.push(UCustomButtonWidget { my_button_object: f.thing(["this.GroupRankWidgets.$i*.Button*.MyButton.Object"]), is_toggled_on: f.bool(["this.GroupRankWidgets.$i*.Button*.IsToggledOn"]) })
+            }
+            let this_group_rank_widgets_each_at_button_at_my_button_object_at: Vec<SCustomButtonWidget> = []
+            for i in 0..f.count("this.GroupRankWidgets") {
+                this_group_rank_widgets_each_at_button_at_my_button_object_at.push(SCustomButtonWidget { b_is_toggled_on: f.bool(["this.GroupRankWidgets.$i*.Button*.MyButton.Object*.bIsToggledOn"]) })
+            }
+            let given = UUI_TribeManager.get_selected_group_ranks_button_index(this, this_group_rank_widgets_each_at, this_group_rank_widgets_each_at_button_at, this_group_rank_widgets_each_at_button_at_my_button_object_at, mut f.heard)
+            f.give("${given}")
+        }
         "UUI_TribeManager::GetSelectedMemberRankButtonIndex" => {
             let this = UUI_TribeManager { member_rank_widgets_count: f.number(["this.MemberRankWidgets#num"]).to_i32() }
             let this_member_rank_widgets_each_at_my_data_list_button_at: Vec<UDataListEntryButton> = []
@@ -1465,6 +2536,69 @@ priv fn screen_tied_3(function: str, mut f: Frame) -> bool {
                 this_member_rank_widgets_each_at_my_data_list_button_at.push(UDataListEntryButton { b_selected: f.bool(["this.MemberRankWidgets.$i*.MyDataListButton*.bSelected"]) })
             }
             let given = UUI_TribeManager.get_selected_member_rank_button_index(this, this_member_rank_widgets_each_at_my_data_list_button_at, mut f.heard)
+            f.give("${given}")
+        }
+        "UUI_TribeManager::GetSelectedPlayerButtonIndex" => {
+            let row1: Vec<u64> = []
+            for i in 0..f.count("this.EntryWidgets") {
+                row1.push(f.thing(["this.EntryWidgets.$i"]))
+            }
+            let this = UUI_TribeManager { entry_widgets: row1, entry_widgets_count: f.number(["this.EntryWidgets#num"]).to_i32() }
+            let this_entry_widgets_each_at: Vec<UTribeMemberButtonWidget> = []
+            for i in 0..f.count("this.EntryWidgets") {
+                this_entry_widgets_each_at.push(UTribeMemberButtonWidget { button: f.thing(["this.EntryWidgets.$i*.Button"]) })
+            }
+            let this_entry_widgets_each_at_button_at: Vec<UCustomButtonWidget> = []
+            for i in 0..f.count("this.EntryWidgets") {
+                this_entry_widgets_each_at_button_at.push(UCustomButtonWidget { my_button_object: f.thing(["this.EntryWidgets.$i*.Button*.MyButton.Object"]), is_toggled_on: f.bool(["this.EntryWidgets.$i*.Button*.IsToggledOn"]) })
+            }
+            let this_entry_widgets_each_at_button_at_my_button_object_at: Vec<SCustomButtonWidget> = []
+            for i in 0..f.count("this.EntryWidgets") {
+                this_entry_widgets_each_at_button_at_my_button_object_at.push(SCustomButtonWidget { b_is_toggled_on: f.bool(["this.EntryWidgets.$i*.Button*.MyButton.Object*.bIsToggledOn"]) })
+            }
+            let given = UUI_TribeManager.get_selected_player_button_index(this, this_entry_widgets_each_at, this_entry_widgets_each_at_button_at, this_entry_widgets_each_at_button_at_my_button_object_at, mut f.heard)
+            f.give("${given}")
+        }
+        "UUI_TribeManager::GetSelectedPlayerIndex" => {
+            let row1: Vec<u64> = []
+            for i in 0..f.count("this.EntryWidgets") {
+                row1.push(f.thing(["this.EntryWidgets.$i"]))
+            }
+            let this = UUI_TribeManager { entry_widgets: row1, entry_widgets_count: f.number(["this.EntryWidgets#num"]).to_i32() }
+            let this_entry_widgets_each_at: Vec<UTribeMemberButtonWidget> = []
+            for i in 0..f.count("this.EntryWidgets") {
+                this_entry_widgets_each_at.push(UTribeMemberButtonWidget { index: f.number(["this.EntryWidgets.$i*.Index"]).to_i32(), button: f.thing(["this.EntryWidgets.$i*.Button"]) })
+            }
+            let this_entry_widgets_each_at_button_at: Vec<UCustomButtonWidget> = []
+            for i in 0..f.count("this.EntryWidgets") {
+                this_entry_widgets_each_at_button_at.push(UCustomButtonWidget { my_button_object: f.thing(["this.EntryWidgets.$i*.Button*.MyButton.Object"]), is_toggled_on: f.bool(["this.EntryWidgets.$i*.Button*.IsToggledOn"]) })
+            }
+            let this_entry_widgets_each_at_button_at_my_button_object_at: Vec<SCustomButtonWidget> = []
+            for i in 0..f.count("this.EntryWidgets") {
+                this_entry_widgets_each_at_button_at_my_button_object_at.push(SCustomButtonWidget { b_is_toggled_on: f.bool(["this.EntryWidgets.$i*.Button*.MyButton.Object*.bIsToggledOn"]) })
+            }
+            let given = UUI_TribeManager.get_selected_player_index(this, this_entry_widgets_each_at, this_entry_widgets_each_at_button_at, this_entry_widgets_each_at_button_at_my_button_object_at, mut f.heard)
+            f.give("${given}")
+        }
+        "UUI_TribeManager::GetSelectedTribeWarButtonIndex" => {
+            let row1: Vec<u64> = []
+            for i in 0..f.count("this.TribeWarEntryWidgets") {
+                row1.push(f.thing(["this.TribeWarEntryWidgets.$i"]))
+            }
+            let this = UUI_TribeManager { tribe_war_entry_widgets: row1, tribe_war_entry_widgets_count: f.number(["this.TribeWarEntryWidgets#num"]).to_i32() }
+            let this_tribe_war_entry_widgets_each_at: Vec<UTribeWarButtonWidget> = []
+            for i in 0..f.count("this.TribeWarEntryWidgets") {
+                this_tribe_war_entry_widgets_each_at.push(UTribeWarButtonWidget { button: f.thing(["this.TribeWarEntryWidgets.$i*.Button"]) })
+            }
+            let this_tribe_war_entry_widgets_each_at_button_at: Vec<UCustomButtonWidget> = []
+            for i in 0..f.count("this.TribeWarEntryWidgets") {
+                this_tribe_war_entry_widgets_each_at_button_at.push(UCustomButtonWidget { my_button_object: f.thing(["this.TribeWarEntryWidgets.$i*.Button*.MyButton.Object"]), is_toggled_on: f.bool(["this.TribeWarEntryWidgets.$i*.Button*.IsToggledOn"]) })
+            }
+            let this_tribe_war_entry_widgets_each_at_button_at_my_button_object_at: Vec<SCustomButtonWidget> = []
+            for i in 0..f.count("this.TribeWarEntryWidgets") {
+                this_tribe_war_entry_widgets_each_at_button_at_my_button_object_at.push(SCustomButtonWidget { b_is_toggled_on: f.bool(["this.TribeWarEntryWidgets.$i*.Button*.MyButton.Object*.bIsToggledOn"]) })
+            }
+            let given = UUI_TribeManager.get_selected_tribe_war_button_index(this, this_tribe_war_entry_widgets_each_at, this_tribe_war_entry_widgets_each_at_button_at, this_tribe_war_entry_widgets_each_at_button_at_my_button_object_at, mut f.heard)
             f.give("${given}")
         }
         "UUI_TribeManager::GetSourceOfTextEntry" => {

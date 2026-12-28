@@ -7,6 +7,122 @@ pub fn FBodyInstance.is_instance_simulating_physics(this: FBodyInstance) -> bool
     (this.b_simulate_physics && !((this.rigid_actor_sync == 0u64) && (this.rigid_actor_async == 0u64)))
 }
 
+/// @derived ShooterGame.exe FFindFloorResult::SetFromSweep
+pub fn FFindFloorResult.set_from_sweep(mut this: FFindFloorResult, arg0: FHitResult, arg1: f32, arg2: bool, mut heard: Heard) {
+    heard.call(">one of several functions with the same code()")
+    this.b_blocking_hit = (arg0.b_blocking_hit && !arg0.b_start_penetrating)
+    this.b_walkable_floor = arg2
+    this.b_line_trace = false
+    this.floor_dist = arg1
+    this.line_dist = 0.0f32
+    this.hit_result_b_blocking_hit = arg0.b_blocking_hit
+    this.hit_result_b_start_penetrating = arg0.b_start_penetrating
+    this.hit_result_b_volatile_collision = arg0.b_volatile_collision
+    this.hit_result_time = arg0.time
+    this.hit_result_location_x = arg0.location_x
+    this.hit_result_location_y = arg0.location_y
+    this.hit_result_location_z = arg0.location_z
+    this.hit_result_normal_x = arg0.normal_x
+    this.hit_result_normal_y = arg0.normal_y
+    this.hit_result_normal_z = arg0.normal_z
+    this.hit_result_impact_point_x = arg0.impact_point_x
+    this.hit_result_impact_point_y = arg0.impact_point_y
+    this.hit_result_impact_point_z = arg0.impact_point_z
+    this.hit_result_impact_normal_x = arg0.impact_normal_x
+    this.hit_result_impact_normal_y = arg0.impact_normal_y
+    this.hit_result_impact_normal_z = arg0.impact_normal_z
+    this.hit_result_trace_start_x = arg0.trace_start_x
+    this.hit_result_trace_start_y = arg0.trace_start_y
+    this.hit_result_trace_start_z = arg0.trace_start_z
+    this.hit_result_trace_end_x = arg0.trace_end_x
+    this.hit_result_trace_end_y = arg0.trace_end_y
+    this.hit_result_trace_end_z = arg0.trace_end_z
+    this.hit_result_penetration_depth = arg0.penetration_depth
+    this.hit_result_item = arg0.item
+    this.hit_result_phys_material_object_index = arg0.phys_material_object_index
+    this.hit_result_phys_material_object_serial_number = arg0.phys_material_object_serial_number
+    this.hit_result_actor_object_index = arg0.actor_object_index
+    this.hit_result_actor_object_serial_number = arg0.actor_object_serial_number
+    this.hit_result_component_object_index = arg0.component_object_index
+    this.hit_result_component_object_serial_number = arg0.component_object_serial_number
+    this.hit_result_body_instance = arg0.body_instance
+    this.hit_result_bone_name = arg0.bone_name
+    this.hit_result_face_index = arg0.face_index
+}
+
+/// @derived ShooterGame.exe FNetworkPredictionData_Client_Character::GetSavedMoveIndex
+pub fn FNetworkPredictionData_Client_Character.get_saved_move_index(this: FNetworkPredictionData_Client_Character, arg0: f32, this_last_acked_move_object: FSavedMove_Character, this_saved_moves_each_object_at: Vec<FSavedMove_Character>, mut heard: Heard) -> i32 {
+    let round1: u64 = 0
+    let x1: u32 = 0
+    let way1: u8 = 0
+    let round2: u64 = 0
+    let x2: u32 = 0
+    let way2: u8 = 0
+    let round3: u64 = 0
+    let x3: u32 = 0
+    let way3: u8 = 0
+    let v1 = 0i32 < this.saved_moves_count
+    let v2 = this.last_acked_move_object == 0u64
+    let v3 = this_last_acked_move_object.time_stamp < arg0
+    let v4 = std.f32.is_nan(arg0)
+    if v1 {
+        if v2 {
+            if v1 {
+                round1 = 0u64
+                x1 = 0u32
+                loop {
+                    let v5 = std.f32.to_bits((this_saved_moves_each_object_at.get_cloned(round1) ?? FSavedMove_Character {}).time_stamp)
+                    let v6 = (arg0 == (this_saved_moves_each_object_at.get_cloned(round1) ?? FSavedMove_Character {}).time_stamp) || (v4 || std.f32.is_nan((this_saved_moves_each_object_at.get_cloned(round1) ?? FSavedMove_Character {}).time_stamp))
+                    let v7 = x1.wrapping_add(1u32)
+                    way1 = if v6 { 1u8 } else if !v6 && !(x1.to_i32().wrapping_add(1i32) < this.saved_moves_count) { 2u8 } else { 0u8 }
+                    if way1 != 0u8 { break }
+                    let next_round1 = round1.wrapping_add(1u64)
+                    let next_x1 = v7
+                    round1 = next_round1
+                    x1 = next_x1
+                }
+            }
+        } else {
+            if this_last_acked_move_object.b_old_time_stamp_before_reset {
+                if v1 {
+                    round2 = 0u64
+                    x2 = 0u32
+                    loop {
+                        let v8 = std.f32.to_bits((this_saved_moves_each_object_at.get_cloned(round2) ?? FSavedMove_Character {}).time_stamp)
+                        let v9 = (arg0 == (this_saved_moves_each_object_at.get_cloned(round2) ?? FSavedMove_Character {}).time_stamp) || (v4 || std.f32.is_nan((this_saved_moves_each_object_at.get_cloned(round2) ?? FSavedMove_Character {}).time_stamp))
+                        let v10 = x2.wrapping_add(1u32)
+                        way2 = if v9 { 1u8 } else if !v9 && !(x2.to_i32().wrapping_add(1i32) < this.saved_moves_count) { 2u8 } else { 0u8 }
+                        if way2 != 0u8 { break }
+                        let next_round2 = round2.wrapping_add(1u64)
+                        let next_x2 = v10
+                        round2 = next_round2
+                        x2 = next_x2
+                    }
+                }
+            } else {
+                if v3 {
+                    if v1 {
+                        round3 = 0u64
+                        x3 = 0u32
+                        loop {
+                            let v11 = std.f32.to_bits((this_saved_moves_each_object_at.get_cloned(round3) ?? FSavedMove_Character {}).time_stamp)
+                            let v12 = (arg0 == (this_saved_moves_each_object_at.get_cloned(round3) ?? FSavedMove_Character {}).time_stamp) || (v4 || std.f32.is_nan((this_saved_moves_each_object_at.get_cloned(round3) ?? FSavedMove_Character {}).time_stamp))
+                            let v13 = x3.wrapping_add(1u32)
+                            way3 = if v12 { 1u8 } else if !v12 && !(x3.to_i32().wrapping_add(1i32) < this.saved_moves_count) { 2u8 } else { 0u8 }
+                            if way3 != 0u8 { break }
+                            let next_round3 = round3.wrapping_add(1u64)
+                            let next_x3 = v13
+                            round3 = next_round3
+                            x3 = next_x3
+                        }
+                    }
+                }
+            }
+        }
+    }
+    (if v1 { (if v2 { (if v1 { (if (way1 == 1u8) { x1.to_i32() } else { (-1i32) }) } else { (-1i32) }) } else { (if this_last_acked_move_object.b_old_time_stamp_before_reset { (if v1 { (if (way2 == 1u8) { x2.to_i32() } else { (-1i32) }) } else { (-1i32) }) } else { (if v3 { (if v1 { (if (way3 == 1u8) { x3.to_i32() } else { (-1i32) }) } else { (-1i32) }) } else { (-1i32) }) }) }) } else { (-1i32) })
+}
+
 /// @derived ShooterGame.exe FSavedMove_Character::GetCompressedFlags
 pub fn FSavedMove_Character.get_compressed_flags(this: FSavedMove_Character) -> u8 {
     ((if this.b_pressed_jump { 1u8 } else { 0u8 }) | ((if this.b_wants_to_crouch { 1u8 } else { 0u8 }) << 1u8) | ((if this.b_wants_to_prone { 1u8 } else { 0u8 }) << 5u8))
@@ -96,6 +212,85 @@ pub fn UCharacterMovementComponent.compute_analog_input_modifier(this: UCharacte
     (if (0.0f32 < v1) { (if (0.00000001f32 < v2) { (if (0.0f32 <= v3) { (if (1.0f32 <= v3) { 1.0f32 } else { v3 }) } else { 0.0f32 }) } else { 0.0f32 }) } else { 0.0f32 })
 }
 
+/// @derived ShooterGame.exe UCharacterMovementComponent::ComputeSlideVector
+/// Holds where a `UCharacterMovementComponent` is taken to be of that class itself: one of a class made from it may do something else.
+/// Holds where a `UPrimitiveComponent` is taken to be of that class itself: one of a class made from it may do something else.
+/// Holds where its statics are taken as set up, as they are from the second call on.
+pub fn UCharacterMovementComponent.compute_slide_vector(this: UCharacterMovementComponent, arg0: FVector, arg1: f32, arg2: FVector, arg3: FHitResult, program: ArkProgram, this_character_owner_capsule_component_object: UCapsuleComponent, this_updated_component: UPrimitiveComponent, mut heard: Heard) -> FVector {
+    let v1 = this.character_owner == 0u64
+    let v2 = this.updated_component == 0u64
+    let v3 = v1 || (v2 || (this.movement_mode != 2u8))
+    let v4 = 0.0f32 < arg0.z
+    let v5 = arg3.normal_z < 0.0001f32
+    let v6 = std.f32.to_bits(program.sign_mask_m128_f32_0___) & std.f32.to_bits(this_character_owner_capsule_component_object.component_to_world_scale3_d_x)
+    let v7 = std.f32.to_bits(program.sign_mask_m128_f32_1___) & std.f32.to_bits(this_character_owner_capsule_component_object.component_to_world_scale3_d_y)
+    let v8 = if (std.f32.from_bits(v6) < std.f32.from_bits(v7)) { v6 } else { v7 }
+    let v9 = std.f32.to_bits(program.sign_mask_m128_f32_2___) & std.f32.to_bits(this_character_owner_capsule_component_object.component_to_world_scale3_d_z)
+    let v10 = if ((if (std.f32.from_bits(v6) < std.f32.from_bits(v7)) { std.f32.from_bits(v6) } else { std.f32.from_bits(v7) }) < std.f32.from_bits(v9)) { v8 } else { v9 }
+    let v11 = (if ((if (std.f32.from_bits(v6) < std.f32.from_bits(v7)) { std.f32.from_bits(v6) } else { std.f32.from_bits(v7) }) < std.f32.from_bits(v9)) { (if (std.f32.from_bits(v6) < std.f32.from_bits(v7)) { std.f32.from_bits(v6) } else { std.f32.from_bits(v7) }) } else { std.f32.from_bits(v9) }) * this_character_owner_capsule_component_object.capsule_radius
+    let v12 = arg3.impact_point_z <= (((this_updated_component.component_to_world_translation_z + ((if ((if (std.f32.from_bits(v6) < std.f32.from_bits(v7)) { std.f32.from_bits(v6) } else { std.f32.from_bits(v7) }) < std.f32.from_bits(v9)) { (if (std.f32.from_bits(v6) < std.f32.from_bits(v7)) { std.f32.from_bits(v6) } else { std.f32.from_bits(v7) }) } else { std.f32.from_bits(v9) }) * this_character_owner_capsule_component_object.capsule_half_height)) - v11) + 0.0001f32)
+    let v13 = arg3.impact_point_x - arg3.location_x
+    let v14 = arg3.impact_point_y - arg3.location_y
+    let v15 = v11 - 0.15f32
+    let v16 = 0.0001f32 < v15
+    let v17 = ((v13 * v13) + (v14 * v14)) < (std.f32.from_bits(((if v16 { (std.f32.to_bits(v15).to_u8() & 0x7u8) } else { 7u8 }).to_u32() | ((if (v16 && ((std.f32.to_bits(v15) & 0x8u32) != 0u32)) { 1u8 } else { 0u8 }).to_u32() << 3u32) | ((if (!v16 || ((std.f32.to_bits(v15) & 0x10u32) != 0u32)) { 1u8 } else { 0u8 }).to_u32() << 4u32) | ((if v16 { ((std.f32.to_bits(v15) >> 5u32).to_u8() & 0x3fu8) } else { 56u8 }).to_u32() << 5u32) | ((if (v16 && ((std.f32.to_bits(v15) & 0x800u32) != 0u32)) { 1u8 } else { 0u8 }).to_u32() << 11u32) | ((if v16 { ((std.f32.to_bits(v15) >> 12u32).to_u8() & 0x3u8) } else { 3u8 }).to_u32() << 12u32) | ((if (v16 && ((std.f32.to_bits(v15) & 0x4000u32) != 0u32)) { 1u8 } else { 0u8 }).to_u32() << 14u32) | ((if v16 { ((std.f32.to_bits(v15) >> 15u32).to_u8() & 0x1fu8) } else { 3u8 }).to_u32() << 15u32) | ((if (!v16 || ((std.f32.to_bits(v15) & 0x100000u32) != 0u32)) { 1u8 } else { 0u8 }).to_u32() << 20u32) | ((if (v16 && ((std.f32.to_bits(v15) & 0x200000u32) != 0u32)) { 1u8 } else { 0u8 }).to_u32() << 21u32) | ((if v16 { (std.f32.to_bits(v15) >> 22u32).to_u16() } else { 227u16 }).to_u32() << 22u32))) * std.f32.from_bits(((if v16 { (std.f32.to_bits(v15).to_u8() & 0x7u8) } else { 7u8 }).to_u32() | ((if (v16 && ((std.f32.to_bits(v15) & 0x8u32) != 0u32)) { 1u8 } else { 0u8 }).to_u32() << 3u32) | ((if (!v16 || ((std.f32.to_bits(v15) & 0x10u32) != 0u32)) { 1u8 } else { 0u8 }).to_u32() << 4u32) | ((if v16 { ((std.f32.to_bits(v15) >> 5u32).to_u8() & 0x3fu8) } else { 56u8 }).to_u32() << 5u32) | ((if (v16 && ((std.f32.to_bits(v15) & 0x800u32) != 0u32)) { 1u8 } else { 0u8 }).to_u32() << 11u32) | ((if v16 { ((std.f32.to_bits(v15) >> 12u32).to_u8() & 0x3u8) } else { 3u8 }).to_u32() << 12u32) | ((if (v16 && ((std.f32.to_bits(v15) & 0x4000u32) != 0u32)) { 1u8 } else { 0u8 }).to_u32() << 14u32) | ((if v16 { ((std.f32.to_bits(v15) >> 15u32).to_u8() & 0x1fu8) } else { 3u8 }).to_u32() << 15u32) | ((if (!v16 || ((std.f32.to_bits(v15) & 0x100000u32) != 0u32)) { 1u8 } else { 0u8 }).to_u32() << 20u32) | ((if (v16 && ((std.f32.to_bits(v15) & 0x200000u32) != 0u32)) { 1u8 } else { 0u8 }).to_u32() << 21u32) | ((if v16 { (std.f32.to_bits(v15) >> 22u32).to_u16() } else { 227u16 }).to_u32() << 22u32))))
+    let v18 = 1.0f32 - (std.f32.from_bits(std.f32.to_bits(arg3.normal_z) & 0x7fffffffu32) * this.upper_impact_normal_scale)
+    let v19 = if v3 { arg0.z } else { (if v4 { (if v5 { (if v12 { arg0.z } else { (if v17 { ((if (0.0f32 <= v18) { (if (1.0f32 <= v18) { 1.0f32 } else { v18 }) } else { 0.0f32 }) * arg0.z) } else { arg0.z }) }) } else { arg0.z }) } else { arg0.z }) }
+    let v20 = ((arg2.y * arg0.y) + (arg2.x * arg0.x)) + (arg2.z * v19)
+    let v21 = (arg0.y - (arg2.y * v20)) * arg1
+    let v22 = (v19 - (arg2.z * v20)) * arg1
+    let v23 = 0.0f32 < v22
+    let v24 = 0.0f32 <= v19
+    let v25 = v19 * arg1
+    let v26 = 0.0001f32 < (v22 - v25)
+    let v27 = 0.0001f32 < v25
+    let v28 = v25 / v22
+    let v29 = v28 * v21
+    let v30 = v21 - v29
+    let v31 = (arg2.x * arg2.x) + (arg2.y * arg2.y)
+    let v32 = (v31 == 1.0f32) || std.f32.is_nan(v31)
+    let v33 = 0.00000001f32 <= v31
+    let v34 = 1.0f32 / std.f32.sqrt(v31)
+    let v35 = 0.5f32 * (v34 * (3.0f32 - ((v31 * v34) * v34)))
+    let v36 = if v32 { arg2.y } else { (if v33 { (arg2.y * v35) } else { 0.0f32 }) }
+    let v37 = if v32 { arg2.x } else { (if v33 { (arg2.x * v35) } else { 0.0f32 }) }
+    let v38 = (arg0.x - (arg2.x * v20)) * arg1
+    let v39 = v28 * v38
+    let v40 = v38 - v39
+    let v41 = if v32 { (if ((0.0f32 == arg2.z) || std.f32.is_nan(arg2.z)) { arg2.z } else { 0.0f32 }) } else { 0.0f32 }
+    let v42 = v28 * v22
+    let v43 = (v22 - v42) * 0.0f32
+    let v44 = ((v36 * v30) + (v37 * v40)) + (v41 * v43)
+    let v45 = if v26 { (if v27 { (v29 + (v30 - (v36 * v44))) } else { v21 }) } else { v21 }
+    let v46 = arg3.impact_normal_z < 0.08f32
+    let v47 = if v26 { (if v27 { (v42 + (v43 - (v41 * v44))) } else { v22 }) } else { v22 }
+    let v48 = if v26 { (if v27 { (v39 + (v40 - (v37 * v44))) } else { v38 }) } else { v38 }
+    heard.call(">UCharacterMovementComponent::IsFalling(${heard.thing(ark_place(1, 0))})")
+    if this.character_owner != 0u64 {
+        if this.updated_component != 0u64 {
+            heard.call(">TEnumAsByte<enum EMovementMode%3e::operator%3d%3d(${heard.thing(ark_place(1, 384))},${"${2u32}"})")
+        }
+    }
+    if !v3 {
+        if v4 {
+            if v5 {
+                if !v12 {
+                    heard.call(">UCharacterMovementComponent::IsWithinEdgeTolerance(${heard.thing(this.updated_component)},${heard.thing(ark_place(19, 8))},${heard.thing(ark_place(19, 32))},${heard.f32(v11)})")
+                    if v17 {
+                        heard.call(">UCharacterMovementComponent::AdjustUpperHemisphereImpact(${heard.thing(ark_place(1, 0))},${"@stack65640;"},${"@stack65656;"},${heard.thing(ark_place(19, 0))})")
+                    }
+                }
+            }
+        }
+    }
+    if !v3 {
+        if v23 {
+            heard.call(">UCharacterMovementComponent::HandleSlopeBoosting(${heard.thing(ark_place(1, 0))},${"@stack65640;"},${heard.thing(ark_place(2, 0))},${"@stack65656;"},${heard.f32(arg1)},${heard.thing(ark_place(18, 0))},${heard.thing(ark_place(19, 0))})")
+        }
+    }
+    FVector { x: (if v3 { v38 } else { (if v23 { (if v24 { v48 } else { (if v46 { 0.0f32 } else { v48 }) }) } else { v38 }) }), y: (if v3 { v21 } else { (if v23 { (if v24 { v45 } else { (if v46 { 0.0f32 } else { v45 }) }) } else { v21 }) }), z: (if v3 { v22 } else { (if v23 { (if v24 { v47 } else { (if v46 { v19 } else { v47 }) }) } else { v22 }) }) }
+}
+
 /// @derived ShooterGame.exe UCharacterMovementComponent::ContextMoveReset
 pub fn UCharacterMovementComponent.context_move_reset(mut this: UCharacterMovementComponent) {
     this.last_time_stamp = (-1.0f32)
@@ -110,6 +305,22 @@ pub fn UCharacterMovementComponent.get_jump_z_velocity(this: UCharacterMovementC
 /// @derived ShooterGame.exe UCharacterMovementComponent::GetMaxAcceleration
 pub fn UCharacterMovementComponent.get_max_acceleration(this: UCharacterMovementComponent, this_character_owner: ACharacter) -> f32 {
     (if (this.character_owner == 0u64) { (1.0f32 * this.max_acceleration) } else { (this_character_owner.extra_max_acceleration_modifier * this.max_acceleration) })
+}
+
+/// @derived ShooterGame.exe UCharacterMovementComponent::GetMaxSpeed
+/// Holds where a `UCharacterMovementComponent` is taken to be of that class itself: one of a class made from it may do something else.
+pub fn UCharacterMovementComponent.get_max_speed(this: UCharacterMovementComponent, this_character_owner: ACharacter, mut heard: Heard) -> f32 {
+    let v1 = this.movement_mode == 1u8
+    let v2 = this.character_owner == 0u64
+    let v3 = v2 || !this_character_owner.b_is_prone
+    heard.call(">one of several functions with the same code()")
+    if v1 {
+        heard.call(">UCharacterMovementComponent::IsProne(${heard.thing(ark_place(1, 0))})")
+        if v3 {
+            heard.call(">UCharacterMovementComponent::IsCrouching(${heard.thing(ark_place(1, 0))})")
+        }
+    }
+    (if v1 { (if v3 { (if (v2 || !this_character_owner.b_is_crouched) { this.max_walk_speed } else { this.max_walk_speed_crouched }) } else { this.max_walk_speed_prone }) } else { (if (this.movement_mode == 2u8) { this.max_walk_speed } else { (if (this.movement_mode == 3u8) { this.max_swim_speed } else { (if (this.movement_mode == 4u8) { this.max_fly_speed } else { (if (this.movement_mode == 5u8) { this.max_custom_movement_speed } else { 1.0f32 }) }) }) }) })
 }
 
 /// @derived ShooterGame.exe UCharacterMovementComponent::GetModifiedMaxAcceleration
@@ -131,6 +342,20 @@ pub fn UCharacterMovementComponent.get_movement_base(this: UCharacterMovementCom
 /// @derived ShooterGame.exe UCharacterMovementComponent::GetPerchRadiusThreshold
 pub fn UCharacterMovementComponent.get_perch_radius_threshold(this: UCharacterMovementComponent) -> f32 {
     (if (0.0f32 < this.perch_radius_threshold) { this.perch_radius_threshold } else { 0.0f32 })
+}
+
+/// @derived ShooterGame.exe UCharacterMovementComponent::GetValidPerchRadius
+pub fn UCharacterMovementComponent.get_valid_perch_radius(this: UCharacterMovementComponent, program: ArkProgram, this_character_owner_capsule_component_object: UCapsuleComponent) -> f32 {
+    let v1 = this.character_owner == 0u64
+    let v2 = std.f32.to_bits(program.sign_mask_m128_f32_0___) & std.f32.to_bits(this_character_owner_capsule_component_object.component_to_world_scale3_d_x)
+    let v3 = std.f32.to_bits(program.sign_mask_m128_f32_1___) & std.f32.to_bits(this_character_owner_capsule_component_object.component_to_world_scale3_d_y)
+    let v4 = if (std.f32.from_bits(v2) < std.f32.from_bits(v3)) { v2 } else { v3 }
+    let v5 = std.f32.to_bits(program.sign_mask_m128_f32_2___) & std.f32.to_bits(this_character_owner_capsule_component_object.component_to_world_scale3_d_z)
+    let v6 = (if ((if (std.f32.from_bits(v2) < std.f32.from_bits(v3)) { std.f32.from_bits(v2) } else { std.f32.from_bits(v3) }) < std.f32.from_bits(v5)) { (if (std.f32.from_bits(v2) < std.f32.from_bits(v3)) { std.f32.from_bits(v2) } else { std.f32.from_bits(v3) }) } else { std.f32.from_bits(v5) }) * this_character_owner_capsule_component_object.capsule_radius
+    let v7 = v6 - (if (0.0f32 < this.perch_radius_threshold) { this.perch_radius_threshold } else { 0.0f32 })
+    let v8 = 0.1f32 <= v7
+    let v9 = v6 <= v7
+    std.f32.from_bits(((if ((this.character_owner != 0u64) && (!v8 || (if v9 { ((std.f32.to_bits(v6) & 0x1u32) != 0u32) } else { ((std.f32.to_bits(v7) & 0x1u32) != 0u32) }))) { 1u8 } else { 0u8 }).to_u32() | ((if ((this.character_owner != 0u64) && (v8 && (if v9 { ((std.f32.to_bits(v6) & 0x2u32) != 0u32) } else { ((std.f32.to_bits(v7) & 0x2u32) != 0u32) }))) { 1u8 } else { 0u8 }).to_u32() << 1u32) | ((if v1 { 0u32 } else { (if v8 { (if v9 { ((std.f32.to_bits(v6) >> 2u32) & 0x7fffffu32) } else { ((std.f32.to_bits(v7) >> 2u32) & 0x7fffffu32) }) } else { 0x733333u32 }) }) << 2u32) | ((if ((this.character_owner != 0u64) && (v8 && (if v9 { ((std.f32.to_bits(v6) & 0x2000000u32) != 0u32) } else { ((std.f32.to_bits(v7) & 0x2000000u32) != 0u32) }))) { 1u8 } else { 0u8 }).to_u32() << 25u32) | ((if v1 { 0u8 } else { (if v8 { (if v9 { (std.f32.to_bits(v6) >> 26u32).to_u8() } else { (std.f32.to_bits(v7) >> 26u32).to_u8() }) } else { 15u8 }) }).to_u32() << 26u32)))
 }
 
 /// @derived ShooterGame.exe UCharacterMovementComponent::HandleSlopeBoosting
@@ -349,6 +574,16 @@ pub fn UCharacterMovementComponent.notify_jump_apex(this: UCharacterMovementComp
     }
 }
 
+/// @derived ShooterGame.exe UCharacterMovementComponent::PackNetworkMovementMode
+pub fn UCharacterMovementComponent.pack_network_movement_mode(this: UCharacterMovementComponent, mut heard: Heard) -> u8 {
+    let v1 = this.movement_mode == 5u8
+    heard.call(">one of several functions with the same code()")
+    if this.movement_mode != 5u8 {
+        heard.call(">one of several functions with the same code()")
+    }
+    (if v1 { this.custom_movement_mode.to_u32().wrapping_add(6u32).to_u8() } else { this.movement_mode })
+}
+
 /// @derived ShooterGame.exe UCharacterMovementComponent::ScaleInputAcceleration
 /// Holds where a `UCharacterMovementComponent` is taken to be of that class itself: one of a class made from it may do something else.
 pub fn UCharacterMovementComponent.scale_input_acceleration(this: UCharacterMovementComponent, arg0: FVector, this_character_owner: ACharacter, mut heard: Heard) -> FVector {
@@ -358,6 +593,35 @@ pub fn UCharacterMovementComponent.scale_input_acceleration(this: UCharacterMove
     let v4 = if (this.character_owner == 0u64) { (1.0f32 * this.max_acceleration) } else { (this_character_owner.extra_max_acceleration_modifier * this.max_acceleration) }
     heard.call(">UCharacterMovementComponent::GetMaxAcceleration(${heard.thing(ark_place(1, 0))})")
     FVector { x: (v4 * (if v2 { (arg0.x * v3) } else { arg0.x })), y: ((if v2 { (arg0.y * v3) } else { arg0.y }) * v4), z: ((if v2 { (arg0.z * v3) } else { arg0.z }) * v4) }
+}
+
+/// @derived ShooterGame.exe UCharacterMovementComponent::ShouldComputePerchResult
+pub fn UCharacterMovementComponent.should_compute_perch_result(this: UCharacterMovementComponent, arg0: FHitResult, arg1: bool, program: ArkProgram, this_character_owner_capsule_component_object: UCapsuleComponent, mut heard: Heard) -> bool {
+    let v1 = 0.0f32 < this.perch_radius_threshold
+    let v2 = 0.15f32 < this.perch_radius_threshold
+    let v3 = this.character_owner == 0u64
+    let v4 = std.f32.to_bits(program.sign_mask_m128_f32_0___) & std.f32.to_bits(this_character_owner_capsule_component_object.component_to_world_scale3_d_x)
+    let v5 = std.f32.to_bits(program.sign_mask_m128_f32_1___) & std.f32.to_bits(this_character_owner_capsule_component_object.component_to_world_scale3_d_y)
+    let v6 = if (std.f32.from_bits(v4) < std.f32.from_bits(v5)) { v4 } else { v5 }
+    let v7 = std.f32.to_bits(program.sign_mask_m128_f32_2___) & std.f32.to_bits(this_character_owner_capsule_component_object.component_to_world_scale3_d_z)
+    let v8 = (if ((if (std.f32.from_bits(v4) < std.f32.from_bits(v5)) { std.f32.from_bits(v4) } else { std.f32.from_bits(v5) }) < std.f32.from_bits(v7)) { (if (std.f32.from_bits(v4) < std.f32.from_bits(v5)) { std.f32.from_bits(v4) } else { std.f32.from_bits(v5) }) } else { std.f32.from_bits(v7) }) * this_character_owner_capsule_component_object.capsule_radius
+    let v9 = v8 - (if v1 { this.perch_radius_threshold } else { 0.0f32 })
+    let v10 = 0.1f32 <= v9
+    let v11 = v8 <= v9
+    let v12 = arg0.impact_point_y - arg0.location_y
+    let v13 = arg0.impact_point_x - arg0.location_x
+    if arg0.b_blocking_hit {
+        if !arg0.b_start_penetrating {
+            if v1 {
+                if v2 {
+                    if arg1 {
+                        heard.call(">UCharacterMovementComponent::GetValidPerchRadius(${heard.thing(ark_place(1, 0))})")
+                    }
+                }
+            }
+        }
+    }
+    (arg0.b_blocking_hit && !(arg0.b_start_penetrating || (!v1 || (!v2 || (arg1 && !((std.f32.from_bits(((if ((this.character_owner != 0u64) && (!v10 || (if v11 { ((std.f32.to_bits(v8) & 0x1u32) != 0u32) } else { ((std.f32.to_bits(v9) & 0x1u32) != 0u32) }))) { 1u8 } else { 0u8 }).to_u32() | ((if ((this.character_owner != 0u64) && (v10 && (if v11 { ((std.f32.to_bits(v8) & 0x2u32) != 0u32) } else { ((std.f32.to_bits(v9) & 0x2u32) != 0u32) }))) { 1u8 } else { 0u8 }).to_u32() << 1u32) | ((if v3 { 0u32 } else { (if v10 { (if v11 { ((std.f32.to_bits(v8) >> 2u32) & 0x7fffffu32) } else { ((std.f32.to_bits(v9) >> 2u32) & 0x7fffffu32) }) } else { 0x733333u32 }) }) << 2u32) | ((if ((this.character_owner != 0u64) && (v10 && (if v11 { ((std.f32.to_bits(v8) & 0x2000000u32) != 0u32) } else { ((std.f32.to_bits(v9) & 0x2000000u32) != 0u32) }))) { 1u8 } else { 0u8 }).to_u32() << 25u32) | ((if v3 { 0u8 } else { (if v10 { (if v11 { (std.f32.to_bits(v8) >> 26u32).to_u8() } else { (std.f32.to_bits(v9) >> 26u32).to_u8() }) } else { 15u8 }) }).to_u32() << 26u32))) * std.f32.from_bits(((if ((this.character_owner != 0u64) && (!v10 || (if v11 { ((std.f32.to_bits(v8) & 0x1u32) != 0u32) } else { ((std.f32.to_bits(v9) & 0x1u32) != 0u32) }))) { 1u8 } else { 0u8 }).to_u32() | ((if ((this.character_owner != 0u64) && (v10 && (if v11 { ((std.f32.to_bits(v8) & 0x2u32) != 0u32) } else { ((std.f32.to_bits(v9) & 0x2u32) != 0u32) }))) { 1u8 } else { 0u8 }).to_u32() << 1u32) | ((if v3 { 0u32 } else { (if v10 { (if v11 { ((std.f32.to_bits(v8) >> 2u32) & 0x7fffffu32) } else { ((std.f32.to_bits(v9) >> 2u32) & 0x7fffffu32) }) } else { 0x733333u32 }) }) << 2u32) | ((if ((this.character_owner != 0u64) && (v10 && (if v11 { ((std.f32.to_bits(v8) & 0x2000000u32) != 0u32) } else { ((std.f32.to_bits(v9) & 0x2000000u32) != 0u32) }))) { 1u8 } else { 0u8 }).to_u32() << 25u32) | ((if v3 { 0u8 } else { (if v10 { (if v11 { (std.f32.to_bits(v8) >> 26u32).to_u8() } else { (std.f32.to_bits(v9) >> 26u32).to_u8() }) } else { 15u8 }) }).to_u32() << 26u32)))) < ((v12 * v12) + (v13 * v13))))))))
 }
 
 /// @derived ShooterGame.exe UCharacterMovementComponent::ShouldForceDedicatedTickEveryFrame

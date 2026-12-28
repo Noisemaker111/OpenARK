@@ -9,11 +9,14 @@ import re
 import struct
 import sys
 from collections import namedtuple
+from dataclasses import replace
+from functools import cached_property
 from types import SimpleNamespace
 
 from capstone import x86
 
 import ark_image as image
+import native_codeview
 from ark_image import BASE, Unanswered
 from native_program import arguments, clean, demangle, signature
 from native_ranges import forwarding_slots
@@ -28,8 +31,43 @@ NUMBERS = {"char": "i8", "signed char": "i8", "unsigned char": "u8", "short": "i
 Leaf = namedtuple("Leaf", "at width kind paths to")
 
 
+WIDE_SPEC = re.compile(r"%[-+ #0]*(\*|\d*)(?:\.(\*|\d*))?(I64|ll|I32|[hlw])?([dicuxXsofgGeE])")
+
+
+def wide_arguments(text):
+    """Each '*' consumes one int. A float or small integer has already been promoted."""
+    pos = 0
+    while (at := text.find("%", pos)) != -1:
+        if text.startswith("%%", at):
+            pos = at + 2
+            continue
+        match = WIDE_SPEC.match(text, at)
+        if not match:
+            raise Unanswered("unrecognized wide format")
+        width, precision, length, kind = match.groups()
+        pos = match.end()
+        for size in (width, precision):
+            if size == "*":
+                yield "int"
+        if kind == "s" and length in (None, "l", "h", "w"):
+            yield "char *" if length == "h" else "wchar_t *"
+        elif kind in "fgeEG" and length in (None, "l"):
+            yield "double"
+        elif kind == "c" and length in (None, "l", "h", "w"):
+            yield "int"
+        elif kind in "diuxXo" and length != "w":
+            unsigned = kind in "uxXo" and length != "h"
+            yield ("unsigned " if unsigned else "") + ("__int64" if length in ("I64", "ll") else "int")
+        else:
+            raise Unanswered("unrecognized wide format")
+
+
 class NotPlain(Exception):
     pass
+
+
+class NullRead(NotPlain):
+    """A direct memory operand is wholly determined and falls in the unmapped null page."""
 
 
 class OffTheEnd(NotPlain):
@@ -69,6 +107,12 @@ def const(v, w):
     return node("const", w, v & ((1 << w) - 1))
 
 
+def unwritten(w, place, lo):
+    """What lies in memory nobody has written yet. Nothing is known of it but that it stays what it is: put over itself it is
+    gone, which is how one bit is set and the others are left alone."""
+    return node("unk", w, place, lo)
+
+
 ZERO, ONE = const(0, 1), const(1, 1)
 
 
@@ -94,8 +138,9 @@ def joined(parts):
             last = out[-1] if out else None
             if last is not None and last.op == q.op == "const":
                 out[-1] = const(last.a[0] | q.a[0] << last.w, last.w + q.w)
-            elif last is not None and last.op == q.op == "unk":
-                out[-1] = node("unk", last.w + q.w)
+            elif last is not None and last.op == q.op == "unk" and "xor" not in (last.a[:1] + q.a[:1]):
+                on = last.a and q.a and last.a[0] == q.a[0] and last.a[1] + last.w == q.a[1]
+                out[-1] = node("unk", last.w + q.w, *(last.a if on else ()))
             elif last is not None and last.op == q.op == "ext" and last.a[0] is q.a[0] and last.a[1] + last.w == q.a[1]:
                 out[-1] = ext(q.a[0], last.a[1], last.w + q.w)
             elif last is not None and last.op == q.op == "ite" and last.a[0] is q.a[0] and \
@@ -124,7 +169,9 @@ def ext(n, lo, w):
     if n.op == "const":
         return const(n.a[0] >> lo, w)
     if n.op == "unk":
-        return node("unk", w)
+        if n.a and n.a[0] == "xor":
+            return bitwise("xor", ext(n.a[1], lo, w), ext(n.a[2], lo, w))
+        return node("unk", w, *((n.a[0], n.a[1] + lo) if n.a else ()))
     if n.op == "cat":
         out, at = [], 0
         for p in n.a:
@@ -274,6 +321,16 @@ def bitwise(op, a, b):
             return b
         if w == 1:
             return no(b)
+    if op == "xor":
+        for x, y in ((a, b), (b, a)):
+            if x.op == "unk" and x.a:
+                if x is y:
+                    return const(0, w)
+                if x.a[0] == "xor" and y in x.a[1:] and (not y.hole or y.op == "unk" and y.a):
+                    return x.a[2] if x.a[1] is y else x.a[1]
+        for x, y in ((a, b), (b, a)):
+            if x.op == "unk" and x.a and x.a[0] != "xor" and (not y.hole or y.op == "unk" and y.a and y.a[0] != "xor"):
+                return node("unk", w, "xor", x, y)
     if "unk" in (a.op, b.op):
         return node("unk", w)
     if w == 1 and op != "xor":
@@ -758,31 +815,45 @@ class Reader:
         self.places = Places(program.a.layouts)
         self.sections = self.constant_parts()
         self.bodies, self.globals, self.tables = {}, {}, {}
+        self.public_types = {}
         self.own_class = {BASE + at: kind for kind, some in self.a.class_pointers.items() for at in some}
         # The compiler marks what the source calls `const` in the name.
         self.fixed = {name for name, places in self.a.by_name.items() if any(k == "data" and m.startswith("?") and m.endswith("B") for _, _, k, m in places)}
         self.starts, self.table_names = sorted(self.a.names), []
         self.sizes = {r: n for places in program.funcs.values() for r, n, _ in places}
 
-    def global_value(self, at, n, name, s):
-        """Something the running program holds: a field of `program`."""
-        if len([1 for _, _, k, _ in self.a.by_name.get(name, ()) if k == "data"]) != 1:
-            raise NotPlain("reads the global " + name)
-        return self.load(s, "program", at - BASE, n)
+    @cached_property
+    def data_symbols(self):
+        symbols = image.cached("native-data-symbols", lambda: native_codeview.data_symbols(self.a))
+        return sorted(symbols), symbols
+
+    def private_global(self, lo, hi, name):
+        """A preceding public name can belong to a different object. Require the whole read inside one typed symbol."""
+        starts, symbols = self.data_symbols
+        i = bisect.bisect_right(starts, lo // 8) - 1
+        if i >= 0 and (i + 1 == len(starts) or hi <= 8 * starts[i+1]):
+            start = starts[i]
+            if entry := symbols[start]:
+                label, spelling = entry
+                kind = clean(spelling)
+                if hi <= 8 * (start + self.places.size(kind)):
+                    return start, label, kind
+        raise NotPlain("reads the global " + name)
 
     def globe(self, lo, hi):
-        """The leaves of the program's globals that lie in those bits."""
-        at = BASE + lo // 8
-        name = re.sub(r"\+0x[0-9a-f]+$", "", self.a.name_of(at))
-        if name not in self.globals:
-            places = [(r, n, m) for r, n, k, m in self.a.by_name.get(name, ()) if k == "data" and m.startswith("?")]
-            text = demangle([places[0][2], ""]).get(places[0][2], "") if len(places) == 1 else ""
+        """The leaves of the program's globals that lie in those bits. File statics may share a name, never a cache key."""
+        name = re.sub(r"\+0x[0-9a-f]+$", "", self.a.name_of(BASE + lo // 8))
+        if name not in self.public_types:
+            places = [(r, m) for r, _, k, m in self.a.by_name.get(name, ()) if k == "data" and m.startswith("?")]
+            text = demangle([places[0][1], ""]).get(places[0][1], "") if len(places) == 1 else ""
             m = re.fullmatch(r"(?:(?:public|private|protected): static )?(.+?) ?(?:\b|(?<=[*&]))" + re.escape(name), text)
-            if not m:
-                raise NotPlain("reads the global " + name)
-            kind = clean(m[1])
-            self.globals[name] = [p._replace(at=p.at + 8 * places[0][0], paths=tuple("." + name + q for q in p.paths)) for p in self.places.merge([x for x in self.places.parts(kind, 0, "", 0) if not x.kind.startswith("face:")])]
-        return self.globals[name]
+            self.public_types[name] = (places[0][0], name, clean(m[1])) if m else None
+        start, label, kind = self.public_types[name] or self.private_global(lo, hi, name)
+        key = (start, label)
+        if key not in self.globals:
+            leaves = self.places.merge([x for x in self.places.parts(kind, 0, "", 0) if not x.kind.startswith("face:")])
+            self.globals[key] = [p._replace(at=p.at + 8 * start, paths=tuple("." + label + q for q in p.paths)) for p in leaves]
+        return self.globals[key]
 
     def settled(self, at, n):
         """A constant the program works out while it starts."""
@@ -907,6 +978,10 @@ class Reader:
     def is_object(self, kind):
         return kind in self.a.class_flags or kind in self.a.class_pointers
 
+    def is_class(self, kind):
+        """Whether others are made from it, so that a pointer to it may be to one of those."""
+        return self.is_object(kind) or bool(self.p.below(kind))
+
     def stored(self, sig):
         t = sig.result
         if t == "void" or t.endswith(("*", "&")) or t.startswith("enum ") or t in SIZES:
@@ -958,7 +1033,7 @@ class Reader:
                 if not (found := slot and self.p.virtual_target(*slot, rva)):
                     raise
                 name, symbol = found
-            sig = self.p.prototype(rva, name, symbol)
+            sig = self.call_signature(rva, name, symbol, s)
         except NotPlain:
             # Its names take different things. What it does is known all the same, and one that only copies has one thing it takes.
             ops = [(i.mnemonic, i.op_str) for i in self.p.md.disasm(self.a.read(to, self.sizes[rva]), to)]
@@ -1007,6 +1082,43 @@ class Reader:
             return common
         raise NotPlain("a body of several names: " + self.p.names[r][0])
 
+    def call_signature(self, rva, name, symbol, s):
+        """Resolve a wide printf's actual slots at the call site. A variadic entry on its own has no such evidence."""
+        try:
+            return self.p.prototype(rva, name, symbol)
+        except Unanswered as error:
+            if str(error) != "variadic procedure" or name.rsplit("::", 1)[-1] not in (
+                    "Printf__VA", "Sprintf__VA", "Snprintf__VA", "Logf__VA", "EnsureNotFalseFormatted"):
+                raise
+            text = self.p.signatures.get(symbol, "")
+            if not text.endswith(", ...)"):
+                raise
+            sig = signature(text.removesuffix(", ...)") + ")")
+            if not sig.params or sig.params[-1] != "wchar_t *":
+                raise
+            slot = int(sig.member) + int(self.stored(sig)) + len(sig.params) - 1
+            fmt = self.argument(s, slot, "wchar_t *")
+            if fmt.op != "const":
+                raise Unanswered("a format supplied at runtime") from None
+            at = fmt.a[0]
+            end = next((hi for lo, hi in self.sections if lo <= at < hi), None)
+            if end is None or at % 2:
+                raise Unanswered("a format outside constant storage") from None
+            raw = bytearray()
+            while at + 2 <= end:
+                unit = self.a.read(at, 2)
+                if unit == bytes(2):
+                    types = tuple(wide_arguments(raw.decode("utf-16-le", "surrogatepass")))
+                    return replace(sig, params=sig.params + types)
+                raw += unit
+                at += 2
+            raise Unanswered("unterminated wide format") from None
+
+    def argument(self, s, slot, t):
+        if slot < 4:
+            return s.regs[f"xmm{slot}"] if t in ("float", "double") else s.regs[("rcx", "rdx", "r8", "r9")[slot]]
+        return self.load(s, "stack", s.regs["rsp"].a[1] + 8 + 8 * slot, 8)
+
     def handed(self, sig, s, seen=4):
         """The arguments of a call as `(type, value)`."""
         kinds = ["this *"] if sig.member else []
@@ -1018,10 +1130,7 @@ class Reader:
             if seen <= i < 4:
                 out.append((t, node("unseen", 64)))
                 continue
-            if i < 4:
-                v = s.regs[f"xmm{i}"] if t in ("float", "double") else s.regs[("rcx", "rdx", "r8", "r9")[i]]
-            else:
-                v = self.load(s, "stack", s.regs["rsp"].a[1] + 8 + 8 * i, 8)
+            v = self.argument(s, i, t)
             n = self.places.size(t)
             if n not in (1, 2, 4, 8):
                 t, n = t + " &", 8
@@ -1186,7 +1295,11 @@ class Reader:
                         return {}
                     s.regs["rsp"] = add(s.regs["rsp"], const(8, 64))
                     continue
-                self.step(insn, s)
+                try:
+                    self.step(insn, s)
+                except NullRead:
+                    self.assumed.add("a read from the null page ends the program")
+                    return {}
             if insn.mnemonic == "ret":
                 return {None: (ONE, s)}
             if insn.mnemonic == "int3" or not after and insn.mnemonic == "call":
@@ -1327,7 +1440,7 @@ class Reader:
         if where == "round":
             return add(node("var", 64, key, "round", 0), const(1, 64))
         off, n = key
-        return cat(*(s.stack.get(off + i, node("unk", 8)) for i in range(n)))
+        return cat(*(s.stack.get(off + i) or unwritten(8, "stack", 8 * (off + i)) for i in range(n)))
 
     def named(self, loop, s):
         """The state at the head of a loop: what changes from round to round under a name."""
@@ -1379,6 +1492,18 @@ class Reader:
             done.update(range(off, off + n))
         for place in places:
             was, now = self.held(begin, place), self.held(back, place)
+            whole = (place, 0, 64)
+            if was.w == 64 and (whole in loop.steps or place not in loop.places):
+                # What moves on by one step is counted whole, before the bits a step of 8 never touches are told from the others.
+                step, begins = sub_const(now, was), self.held(s, place)
+                if step and whole not in loop.steps and (points(begins) or begins.op == "const"):
+                    loop.steps[whole] = step
+                    loop.pieces.add(whole)
+                    loop.places[place] = {0, 64}
+                    new = True
+                    continue
+                if step and step == loop.steps.get(whole):
+                    continue
             cuts = sorted(seams(was) | seams(now) | loop.places.get(place, set()))
             for lo, hi in zip(cuts, cuts[1:]):
                 a, b = ext(was, lo, hi - lo), ext(now, lo, hi - lo)
@@ -1411,7 +1536,7 @@ class Reader:
         s = State()
         s.regs = {r: ite(c, v, b.regs[r]) for r, v in a.regs.items()}
         s.mem = {k: ite(c, a.mem.get(k) or self.initial(*k), b.mem.get(k) or self.initial(*k)) for k in {**a.mem, **b.mem}}
-        s.stack = {k: ite(c, a.stack.get(k, node("unk", 8)), b.stack.get(k, node("unk", 8))) for k in {**a.stack, **b.stack}}
+        s.stack = {k: ite(c, a.stack.get(k) or unwritten(8, "stack", 8 * k), b.stack.get(k) or unwritten(8, "stack", 8 * k)) for k in {**a.stack, **b.stack}}
         s.flags = a.flags if a.flags == b.flags else ("one", (c, a.flags), b.flags) if a.flags and b.flags else None
         s.calls = both_calls(c, a.calls, b.calls)
         s.facts = a.facts & b.facts
@@ -1421,7 +1546,7 @@ class Reader:
 
     def initial(self, base, leaf):
         if base == "result":
-            return node("unk", leaf.width)
+            return unwritten(leaf.width, "result", leaf.at)
         return self.leaf(base, leaf)
 
     def leaf(self, base, leaf):
@@ -1446,7 +1571,7 @@ class Reader:
 
     def load(self, s, base, off, n):
         if base == "stack":
-            return cat(*(s.stack.get(off + i, node("unk", 8)) for i in range(n)))
+            return cat(*(s.stack.get(off + i) or unwritten(8, "stack", 8 * (off + i)) for i in range(n)))
         if isinstance(base, tuple):
             base, index = base
             out = []
@@ -1588,6 +1713,9 @@ class Reader:
                 if n.a[-1].to:
                     kinds.add(n.a[-1].to)
                 continue
+            if n.op == "var":
+                # What a loop carries is of the class it was when the loop began, and of what each round leaves.
+                todo.extend(x for x in (n.a[0].first.get(n), n.a[0].next.get(n)) if x is not None)
             todo.extend(x for x in n.a if isinstance(x, Node))
         return kinds.pop() if len(kinds) == 1 else None
 
@@ -1609,10 +1737,12 @@ class Reader:
         """A place past the end of a thing's class: the code takes it, unasked, for the one class below that has something there."""
         key = base[0] if isinstance(base, tuple) else base
         kind = self.kinds.get(key)
-        if key in ("stack", "program") or not kind or base not in self.pointers or not self.is_object(kind) or off < self.places.size(kind):
+        if key in ("stack", "program") or not kind or base not in self.pointers or not self.is_class(kind) or off < self.places.size(kind):
             return base, off
         some = [k for k in self.p.below(kind) if self.places.size(k) > off
                 and any(x.at < 8 * (off + n) and 8 * off < x.at + x.width for x in self.places.of(k))]
+        # What is read whole is a field of its own there, not the middle of another one.
+        some = [k for k in some if any((x.at, x.width) == (8 * off, 8 * n) or x.kind == "bool" and x.at == 8 * off and n == 1 for x in self.places.of(k))] or some
         top = [k for k in some if all(k in self.p.above(other) for other in some)]
         return (self.is_of(base, top[0], self.pointers[base]), off) if top else (base, off)
 
@@ -1621,7 +1751,7 @@ class Reader:
         fields of the lower one; what is taken for two that have nothing to do with each other is seen as each of them."""
         key, index = base if isinstance(base, tuple) else (base, None)
         was = self.kinds.get(key)
-        if was and was != kind and self.is_object(was):
+        if was and was != kind and self.is_class(was):
             if kind in self.p.above(was):
                 kind = was
             elif was not in self.p.above(kind):
@@ -1777,7 +1907,7 @@ class Reader:
                     # A static of a function is taken as set up: it is from the second call on.
                     self.assumed.add("its statics are taken as set up, as they are from the second call on")
                     return const(-1, 8 * n)
-                return self.global_value(at, n, name, s)
+                return self.load(s, "program", at - BASE, n)
             return const(int.from_bytes(self.a.read(at, n), "little"), 8 * n)
         # Read through one of two pointers: one of two values. Nobody reads through nothing.
         more = const(0, 64)
@@ -1817,7 +1947,12 @@ class Reader:
         if op.type == x86.X86_OP_REG:
             v = self.reg(s, insn.reg_name(op.reg))
             return ext(v, 0, w) if w and w < v.w else v
-        return self.fetch(self.address(op.mem, insn, s), (w or 8 * op.size) // 8, s)
+        at = self.address(op.mem, insn, s)
+        # Check the effective address before fetch splits choices. A single invalid
+        # alternative must never discard the other possible addresses.
+        if at.op == "const" and 0 <= at.a[0] < 4096:
+            raise NullRead("reads the null page")
+        return self.fetch(at, (w or 8 * op.size) // 8, s)
 
     def put(self, op, insn, s, v):
         if op.type == x86.X86_OP_REG:

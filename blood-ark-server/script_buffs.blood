@@ -109,8 +109,8 @@ pub fn ArkServer.step_script_buffs(mut srv: ArkServer, dt: f32) {
     for at in 0..srv.creature_scripts.bodies.len() {
         let (row, object) = (srv.creature_scripts.bodies[at].row, srv.creature_scripts.bodies[at].object)
         let has = !rt.host.active_buff_actors(object).is_empty()
-        if !has && !rt.host.status_extras.contains(object.id) { continue }
         if row >= srv.actors.len() || srv.script_key(row) != srv.creature_scripts.bodies[at].key { continue }
+        if !has && !rt.host.status_extras.contains(object.id) && !srv.falls_by_script(row) { continue }
         // What another's buff did to it comes first; showing it anew would undo that.
         srv.take_body_changes(mut rt, at)
         srv.show_creature(mut rt, at)
@@ -135,7 +135,14 @@ pub fn ArkServer.step_script_buffs(mut srv: ArkServer, dt: f32) {
     srv.creature_scripts.rt = .Some(move rt)
 }
 
-/// Works the camera of every player who looks through a buff, their own or their mount's.
+/// Whether the class of `i` has a say in how it falls or which way it moves, and it is awake for it.
+/// @derived ShooterGameServer.pdb APrimalCharacter::GetGravityZScale, AllowMovementMode, OverrideNewFallVelocity
+priv fn ArkServer.falls_by_script(srv: ArkServer, i: u64) -> bool {
+    if srv.actors.kind[i] == KIND_PLAYER || i >= srv.gameplay.is_dead.len() || srv.gameplay.stasis[i] != 0u8 || srv.gameplay.is_dead[i] != 0u8 { return false }
+    match srv.creature_scripts.species.get_view(srv.gameplay.species_id[i].to_u64()) { .Some(kind) => kind.says_fall, .None => false }
+}
+
+/// Works the camera of every player who looks through a buff, their own or their mount's, or whose mount's class has a say in it.
 /// @derived ShooterGameServer.pdb UWorld::Tick (0x025d0180) APlayerController::UpdateCameraManager, AShooterPlayerCameraManager::UpdateCamera (0x00e035f0)
 priv fn ArkServer.step_cameras(mut srv: ArkServer, mut rt: ServerBpRuntime) {
     for pi in 0..srv.peers.len() {
@@ -144,7 +151,7 @@ priv fn ArkServer.step_cameras(mut srv: ArkServer, mut rt: ServerBpRuntime) {
         let mount = srv.gameplay.mounted_dino_idx[ai]
         let buffed = [srv.known_body(ai), if mount >= 0i32 { srv.known_body(mount.to_u64()) } else { .None }]
         let looks = for k in 0..2 { if buffed[k] is .Some(o) { if !rt.host.active_buff_actors(o).is_empty() { break true } } } else { false }
-        if !looks { continue }
+        if !looks && !(mount >= 0i32 && mount.to_u64() < srv.gameplay.is_dead.len() && srv.creature_hears(mount.to_u64(), "BPModifyFOV")) { continue }
         let at = srv.script_body(mut rt, ai)
         let _ = rt.host.camera_looks(srv.creature_scripts.bodies[at].object)
     }

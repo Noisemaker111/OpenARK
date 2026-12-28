@@ -1,0 +1,28 @@
+namespace ark_server_list
+
+test "setting inputs retain every package for open settings and failed reads win" {
+    let ours = OurCode { answers: Map.new(), sends: Map.new(), fills: Map.new(), cites: Map.new(), runs: Set.new() }
+    ours.answers.insert("Rate", "server")
+    ours.answers.insert("Limit", "server")
+    let entries: Vec<Entry> = [
+        Entry { kind: "setting", key: "AThing::Rate", left_out: "" },
+        Entry { kind: "setting", key: "AThing::Limit", left_out: "" },
+        Entry { kind: "setting", key: "AThing::Value", left_out: "" },
+        Entry { kind: "setting", key: "AThing::Hidden", left_out: "client" },
+    ]
+    let kept = Kept {
+        names: ["AThing::Rate", "AThing::Limit", "AThing::Value", "AThing::Hidden"], bases: Map.new(), left_out: [],
+        entries: [
+            KeptEntry { kind: "item", key: "/One", native: "AThing", from: "ARK", left_out: "", names: [0u64, 1u64, 2u64, 3u64], is_event: false },
+            KeptEntry { kind: "item", key: "/Two", native: "AChild", from: "ARK", left_out: "", names: [0u64], is_event: false },
+            KeptEntry { kind: "script", key: "/Three", native: "AThing", from: "ARK", left_out: "", names: [0u64], is_event: true },
+        ]
+    }
+    let p = proven_in("/One\tRate\tA\t1\t0\t0\n/One\tLimit\tB\t1\t0\t0\n/Two\tRate\tA\t1\t0\t0\n/Two\tRate\tB\t0\t1\t0\n", [])
+    let table = setting_inputs(entries, kept, ours, p, kept.exact_settings(p))
+    let text = table.to_str() catch { _ => "" }
+    assert(text.lines().len() == 4u64)
+    assert(text.contains("AThing::Rate\tpresent\t/One\tAThing\tmatched\n"))
+    assert(text.contains("AThing::Rate\tpresent\t/Two\tAChild\tfailed\n"))
+    assert(text.contains("AThing::Value\tmissing\t/One\tAThing\tunasked\n"))
+}

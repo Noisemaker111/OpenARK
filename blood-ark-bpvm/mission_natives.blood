@@ -3,13 +3,16 @@ namespace blood_ark_bpvm
 
 fn has_mission_native(lower: str) -> bool {
     match lower {
-        "onmissiontriggerbeginoverlap" | "onmissiontriggerendoverlap" | "getallmissiontriggerkeys" | "getnearbymissiondispatchers" | "bpallowplayertoleavemission" | "isplayeronmission" | "addplayertomission" | "removeplayerfrommission" | "suspendmission" | "reactivatesuspendedmission" | "finalizemissionprep"
+        "onplayerspawned" | "onmissiontriggerbeginoverlap" | "onmissiontriggerendoverlap" | "getallmissiontriggerkeys" | "getnearbymissiondispatchers" | "bpallowplayertoleavemission" | "isplayeronmission" | "addplayertomission" | "removeplayerfrommission" | "suspendmission" | "reactivatesuspendedmission" | "finalizemissionprep"
         | "trychangemissionphase" | "trycompletephase" | "setphasecompleted" | "isphasecomplete" | "getcurrentmissionphasename" | "getcurrentmissionphaseindex" | "getallplayersonmission"
+        | "raceclosestplayertocheckpoint"
         | "gettargetingteamsofallplayersonmission" | "getallplayercontrollersinvolvedinmission" | "resetmissiontimer" | "setmissiondeactivationtimer"
         | "setreverseteleportreturnlocation" | "getreverseteleportreturnlocation" | "clearreverseteleportreturnlocation" | "reverseteleportcharacter" | "getmissionbuff" | "getmissiondataforcharacter"
-        | "updaterequirements" | "updateworldindicators" | "spawnmission" | "startmission" | "spawnmissiondino" | "spawnmissionstructure" | "getallmissiontriggerswithkey" | "getallmissionserversidepointswithkey"
+        | "updaterequirements" | "updateworldindicators" | "spawnmission" | "startmission" | "spawnmissionitem" | "isallowedtopickupitem" | "spawnmissiondino" | "spawnmissionstructure" | "getallmissiontriggerswithkey" | "getallmissionserversidepointswithkey"
+        | "getphasedisplaytext" | "bpgetphasedisplaytext"
         | "setmissiondata_bool" | "setmissiondata_int" | "setmissiondata_float" | "setmissiondata_double" | "setmissiondata_string" | "setmissiondata_vector" | "setmissiondata_rotator" | "setmissiondata_struct"
         | "getmissiondata_bool" | "getmissiondata_int" | "getmissiondata_float" | "getmissiondata_double" | "getmissiondata_string" | "getmissiondata_vector" | "getmissiondata_rotator" | "getmissiondata_struct"
+        | "getdifficultystring"
         | "hasplayercompletedmission" | "hasplayercompletedmissionbytag" | "playmissionmusic" | "getbiomemissiontag" | "numlivingcharacters" | "getnearbyplayerseligibleformission" | "updatemissionpreparea" | "setupmissionpreparea" | "setplayerprepareastate" => true
         _ => false
     }
@@ -115,6 +118,11 @@ fn ArkNativeHost.mission_native(mut host: ArkNativeHost, id: ObjectId, lower: st
         return .Some(.Some(.Bool(true)))
     }
     let answer: Option<Value> = match lower {
+        "onplayerspawned" => {
+            if !host.is_a(id, "MissionType") { return .None }
+            if who is .Some(player) { host.mission_player_spawned(id, player) }
+            .None
+        }
         "onmissiontriggerbeginoverlap" | "onmissiontriggerendoverlap" => {
             host.trigger_overlap(id, lower == "onmissiontriggerbeginoverlap", args)
             .None
@@ -168,6 +176,8 @@ fn ArkNativeHost.mission_native(mut host: ArkNativeHost, id: ObjectId, lower: st
         "setphasecompleted" => { host.mark_phase(id, first.as_i32(), arg_at(args, 1).as_bool()); .None }
         "isphasecomplete" => .Some(.Bool(host.phase_is_done(id, first.as_str_value())))
         // @derived ShooterGameServer.pdb AMissionType::GetCurrentMissionPhaseName, GetCurrentMissionPhaseIndex MissionPhaseIndex
+        "getphasedisplaytext" => .Some(.Str(host.phase_text(id)))
+        "bpgetphasedisplaytext" => .Some(.Str(host.phase_title(id, first.as_str_value())))
         "getcurrentmissionphasename" => .Some(.Name(host.mission_phase_name(id)))
         "getcurrentmissionphaseindex" => .Some(.Int(match host.held(id, "MissionPhaseIndex") { .None => -1i32, v => v.as_i32() }))
         // @derived ShooterGameServer.pdb AMissionType::GetAllPlayersOnMission, GetAllPlayerControllersInvolvedInMission PlayersOnMission
@@ -252,6 +262,8 @@ fn ArkNativeHost.mission_native(mut host: ArkNativeHost, id: ObjectId, lower: st
                 .Err(why) => { give_back(mut args, 4u64, .Str(why)); .None }
             }))
         }
+        "spawnmissionitem" => { if host.lists_nobody { return .None }; .Some(.Object(host.mission_drop(id, args))) }
+        "isallowedtopickupitem" => { if !host.is_a(id, "DroppedItemMission") { return .None }; .Some(.Bool(host.may_take_drop(id, who))) }
         "startmission" => {
             if host.lists_nobody || !host.is_a(id, "MissionDispatcher") { return .None }
             .Some(.Object(match host.dispatch_mission(id, class_arg_name(first), arg_at(args, 1).as_object()) { .Ok(m) => .Some(m), .Err(why) => { give_back(mut args, 2u64, .Str(why)); .None } }))
@@ -311,11 +323,13 @@ fn ArkNativeHost.mission_native(mut host: ArkNativeHost, id: ObjectId, lower: st
             .Some(.Int(n))
         }
         // Asked of the class: somebody who knows the world, the list, and the class of mission, whose own object stands for it.
+        "getdifficultystring" => .Some(.Bool(host.mission_difficulty(id, mut args)))
         "getnearbymissiondispatchers" => {
             let near = host.near_dispatchers(class_arg_name(arg_at(args, 1)), arg_at(args, 2).as_object(), arg_at(args, 3).as_vector(), arg_at(args, 5).as_f32(), arg_at(args, 6).as_bool(), arg_at(args, 7).as_bool())
             give_back(mut args, 4u64, .Array(move near))
             .None
         }
+        "raceclosestplayertocheckpoint" => .Some(.Bool(host.closer_to_checkpoint(args)))
         "getnearbyplayerseligibleformission" => {
             let class = class_arg_name(arg_at(args, 2))
             let found: Vec<Value> = if class.is_empty() || host.lists_nobody { [] } else {
