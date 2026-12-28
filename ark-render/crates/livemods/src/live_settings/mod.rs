@@ -92,21 +92,22 @@ mod runtime {
         });
     }
 
-    fn world_and_mode(gm_hint: usize) -> (usize, usize) {
-        if gm_hint != 0 {
-            return (unsafe { get_world_from_actor(gm_hint) }, gm_hint);
+    /// The world and its game mode, once both are there.
+    fn world_and_mode(gm_hint: usize) -> Option<(usize, usize)> {
+        let world = if gm_hint != 0 { unsafe { get_world_from_actor(gm_hint) } } else { game_world() };
+        if world < 0x10000 {
+            return None;
         }
-        let w = game_world();
-        (w, if w >= 0x10000 { unsafe { *((w + WORLD_AUTH_GAME_MODE) as *const usize) } } else { 0 })
+        let gm = if gm_hint != 0 { gm_hint } else { unsafe { *((world + WORLD_AUTH_GAME_MODE) as *const usize) } };
+        unsafe { is_valid_uobj(gm) }.then_some((world, gm))
     }
 
     pub fn tick(dir: &Path, gm_hint: usize, ch: &Changed) {
         if !ch.has(LIVE_SETTINGS_KV) && !ch.has(LIVE_DIAG_REQ) {
-            if STATE.with(|c| c.borrow().check_at.is_some_and(|t| Instant::now() >= t)) {
-                let (world, gm) = world_and_mode(gm_hint);
-                if unsafe { is_valid_uobj(gm) } && world >= 0x10000 {
-                    read_back(dir, world, gm);
-                }
+            if STATE.with(|c| c.borrow().check_at.is_some_and(|t| Instant::now() >= t))
+                && let Some((world, gm)) = world_and_mode(gm_hint)
+            {
+                read_back(dir, world, gm);
             }
             return;
         }
@@ -134,10 +135,7 @@ mod runtime {
             let _ = std::fs::remove_file(&diag_req);
         }
 
-        let (world, gm) = world_and_mode(gm_hint);
-        if !unsafe { is_valid_uobj(gm) } || world < 0x10000 {
-            return;
-        }
+        let Some((world, gm)) = world_and_mode(gm_hint) else { return };
 
         if !kv_changed && force_diag {
             let gs = unsafe { *((world + WORLD_GAME_STATE) as *const usize) };
