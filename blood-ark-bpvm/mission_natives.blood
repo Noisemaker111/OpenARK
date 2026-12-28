@@ -4,7 +4,7 @@ namespace blood_ark_bpvm
 fn has_mission_native(lower: str) -> bool {
     match lower {
         "onmissiontriggerbeginoverlap" | "onmissiontriggerendoverlap" | "getallmissiontriggerkeys" | "getnearbymissiondispatchers" | "bpallowplayertoleavemission" | "isplayeronmission" | "addplayertomission" | "removeplayerfrommission" | "suspendmission" | "reactivatesuspendedmission" | "finalizemissionprep"
-        | "trychangemissionphase" | "trycompletephase" | "setphasecompleted" | "isphasecomplete" | "getcurrentmissionphasename" | "getcurrentmissionphaseindex" | "getallplayersonmission"
+        | "trychangemissionphase" | "trycompletephase" | "setphasecompleted" | "isphasecomplete" | "getdifficultystring" | "getcurrentmissionphasename" | "getcurrentmissionphaseindex" | "getallplayersonmission"
         | "gettargetingteamsofallplayersonmission" | "getallplayercontrollersinvolvedinmission" | "resetmissiontimer" | "setmissiondeactivationtimer"
         | "setreverseteleportreturnlocation" | "getreverseteleportreturnlocation" | "clearreverseteleportreturnlocation" | "reverseteleportcharacter" | "getmissionbuff" | "getmissiondataforcharacter"
         | "updaterequirements" | "updateworldindicators" | "spawnmission" | "startmission" | "spawnmissiondino" | "spawnmissionstructure" | "getallmissiontriggerswithkey" | "getallmissionserversidepointswithkey"
@@ -168,6 +168,7 @@ fn ArkNativeHost.mission_native(mut host: ArkNativeHost, id: ObjectId, lower: st
         "setphasecompleted" => { host.mark_phase(id, first.as_i32(), arg_at(args, 1).as_bool()); .None }
         "isphasecomplete" => .Some(.Bool(host.phase_is_done(id, first.as_str_value())))
         // @derived ShooterGameServer.pdb AMissionType::GetCurrentMissionPhaseName, GetCurrentMissionPhaseIndex MissionPhaseIndex
+        "getdifficultystring" => .Some(.Bool(host.mission_difficulty(id, mut args)))
         "getcurrentmissionphasename" => .Some(.Name(host.mission_phase_name(id)))
         "getcurrentmissionphaseindex" => .Some(.Int(match host.held(id, "MissionPhaseIndex") { .None => -1i32, v => v.as_i32() }))
         // @derived ShooterGameServer.pdb AMissionType::GetAllPlayersOnMission, GetAllPlayerControllersInvolvedInMission PlayersOnMission

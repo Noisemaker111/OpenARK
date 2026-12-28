@@ -561,7 +561,7 @@ fn ArkNativeHost.mission_changed(mut host: ArkNativeHost, mission: ObjectId) {
     if host.held_flag(mission, "bAutoUpdateWorldIndicators") { host.mission_places(mission) }
 }
 
-priv fn ArkNativeHost.list_from(mut host: ArkNativeHost, mission: ObjectId, event: str, param: str, args: Vec<Value>) -> Value {
+fn ArkNativeHost.list_from(mut host: ArkNativeHost, mission: ObjectId, event: str, param: str, args: Vec<Value>) -> Value {
     if host.memory.resolve_function(.Some(mission), .None, event) is .Some(.Blueprint(_)) { return match host.raise_whole(mission, event, args.clone()) { .Some(said) => said.out_params.lookup(param) ?? Value.Array([]), .None => .Array([]) } }
     let given = args.clone()
     let _ = host.mission_answer(mission, ascii_lower(event), mut given)
