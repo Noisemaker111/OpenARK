@@ -1067,7 +1067,7 @@ pub fn ArkServer.step_simulation_tick(mut srv: ArkServer, dt: f32) -> AiTickCoun
                     if a.hunts_players || a.hunts != 0u64 {
                         srv.gameplay.aggro_range[i] = a.sight_range_for(is_day)
                     }
-                    srv.widest_stasis = std.f32.max(srv.widest_stasis, a.stasis_radius)
+                    srv.widest_stasis = std.f32.max(srv.widest_stasis, a.told.size())
                 }
             }
         }

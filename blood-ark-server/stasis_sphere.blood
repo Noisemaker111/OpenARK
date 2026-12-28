@@ -11,6 +11,12 @@ fn stasis_sphere_radius(roots: ArkMapRoots, class_path: str) -> f32 needs { std.
     let top = package_of_class_path(class_path)
     if top.is_empty() { return 0.0f32 }
     if read_cooked_class_f32(roots, top, "OverrideStasisComponentRadius") is .Some(r) && r > 0.0f32 { return r }
+    stasis_sphere_of(roots, top) ?? 0.0f32
+}
+
+/// The radius its own files give that component, nothing when none has one.
+/// @derived cooked SCS_Node VariableName, ComponentTemplate
+fn stasis_sphere_of(roots: ArkMapRoots, top: str) -> Option<f32> needs { std.sys.Fs } {
     let cur = top.clone()
     for _ in 0..12 {
         let .Some((raw, pkg)) = open_cooked_package(roots, cur) else { break }
@@ -26,10 +32,10 @@ fn stasis_sphere_radius(roots: ArkMapRoots, class_path: str) -> f32 needs { std.
             }
             if !named || template <= 0i32 || (template - 1i32).to_u64() >= pkg.exports.len() { continue }
             let sphere = pkg.name(pkg.exports[(template - 1i32).to_u64()].object_name)
-            return read_cooked_subobject_f32(roots, top, sphere, "SphereRadius") ?? NATIVE_SPHERE_RADIUS
+            return .Some(read_cooked_subobject_f32(roots, top, sphere, "SphereRadius") ?? NATIVE_SPHERE_RADIUS)
         }
         cur = parent_blueprint_package(pkg)
         if cur.is_empty() { break }
     }
-    0.0f32
+    .None
 }
