@@ -3,3 +3,7 @@
 The [headless client](../../blood-ark-server/island_evening.blood) continues with the first region after possession. It acknowledges the pawn by its network ID. The inventory begins with no ID of its own, so the request names the default component under that pawn. The client verifies the owner and name when the server exports it.
 
 It reads the initial animation flags, level, experience, maximum and current values, the inventory replies including slot, quantity and item identity, and the weapon's links to the survivor. It requests the default weapon on the pawn channel and follows the same body through 18 simulation frames at the server's normal rate. This takes the test beyond the half-second wake timer. Only the score can grant a pass.
+
+[The Wake comparison](../../playable/step_03.py) reads the three requests with ARK's bit reader. It checks the possession target, the named inventory, every item and the order of the replies, and carries a one-to-one mapping between generated item IDs into later steps. The same survivor's status component supplies the starting level, experience and all 24 maximum and current values.
+
+The stock world's timer manager runs the equipment and animation callbacks. The comparison observes requests for tick registration and immediate replication at the boundary of the emulated world. No engine worker pool or network driver runs there. The player must finish alive, awake, in control and linked to the weapon that ARK actually created. A missing weapon package or component leaves the step open.
