@@ -1356,6 +1356,8 @@ class Reader:
                          "MostRecentPropertyAddress": const(0, 64), "MostRecentProperty": const(0, 64)}.items():
             if field in self.a.layouts.of("FFrame")[1]:
                 self.store(on, "stack", frame + self.a.layouts.field("FFrame", field)[0], v)
+        # Each argument that is handed back has a note of its own on the stack.
+        low -= 0x30 * sum(bool(data["PropertyFlags"] & 0x100) for _, _, _, data, _ in props)
         gives = values["ReturnValueOffset"]
         result = ptr(block_at + gives) if block_at is not None else const(0, 64)
         for label in ("UFunction::Invoke", None):
