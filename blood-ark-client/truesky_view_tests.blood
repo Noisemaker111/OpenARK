@@ -60,6 +60,8 @@ priv fn tv_sky(dir: str) -> TsViewSky needs { std.sys.Env, std.sys.Fs } {
         moon_colour: tv_f3(moon.view_of(), 640),
         sun_radius_arcmin: 15.0f32,
         moon_radius_arcmin: 450.0f32,
+        star_brightness: 0.0f32,
+        sidereal: ts_sidereal(TsKeyframer { settings: Map.new(), keys: [] }, 0.0f32),
         max_fade_distance_km: 341.525f32,
         planet_radius_km: 6378.0f32,
         cloud_corner: (tv_f(cloud.view_of(), corner), tv_f(cloud.view_of(), corner + 4), tv_f(cloud.view_of(), corner + 8)),
@@ -304,6 +306,7 @@ test "the view frame reproduces stock's targets and records at another size" {
             insc_2d: tv_texture("$dir/2787/inscTexture.bin", 32u32, 32u32, 0u32, WGPU_FMT_RGBA16_FLOAT, 8u32),
             skyl_2d: tv_texture("$dir/2787/skylTexture.bin", 32u32, 32u32, 0u32, WGPU_FMT_RGBA16_FLOAT, 8u32),
             moon: tv_texture("", 4u32, 4u32, 0u32, WGPU_FMT_RGBA8_UNORM, 4u32),
+            stars: TsStarField { buffer: 0u64, vertices: 0u32 },
             scene_depth: tv_texture("$dir/2790/depthTexture.bin", 1920u32, 1080u32, 0u32, WGPU_FMT_R32_FLOAT, 4u32),
             scene_colour: tv_texture("", 1920u32, 1080u32, 0u32, WGPU_FMT_RGBA16_FLOAT, 8u32),
         }
@@ -343,6 +346,7 @@ test "the view frame reproduces stock's targets and records at another size" {
             insc_2d: textures.insc_2d,
             skyl_2d: textures.skyl_2d,
             moon: textures.moon,
+            stars: TsStarField { buffer: 0u64, vertices: 0u32 },
             scene_depth: tv_texture("", 1283u32, 717u32, 0u32, WGPU_FMT_R32_FLOAT, 4u32),
             scene_colour: tv_texture("", 1283u32, 717u32, 0u32, WGPU_FMT_RGBA16_FLOAT, 8u32),
         }
