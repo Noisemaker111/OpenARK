@@ -1,0 +1,36 @@
+namespace blood_ark_server
+
+@tag("game-files")
+test "ARK's own fire buff burns a creature by a fifth of its health, and ends" {
+    provide { std.sys.Host } {
+        let srv = ArkServer.new("Buffs", "TheIsland", 7777u16, spawn_dino_herd(1u64))
+        srv.load_cooked_content("")
+        let .Some(kind) = srv.ensure_dino_species("Dodo_Character_BP_C") else { assert false; return }
+        let dodo = srv.spawn_wild_dino(kind, Vec3.new(5000.0f32, 0.0f32, 0.0f32), -1.0e9f32, 10i32, 0.0f32)
+        srv.actors.max_health[dodo] = 1000.0f32
+        srv.actors.health[dodo] = 1000.0f32
+        // A fifth of its health in ten seconds, past armour.
+        let .Some(fire) = srv.buff_of_class("/Game/PrimalEarth/CoreBlueprints/Buffs/Buff_OnFire") else { assert false; return }
+        srv.give_buff(dodo, fire, .None)
+        assert srv.script_buff_packages(dodo).len() == 1u64
+        for _ in 0u64..600u64 { srv.tick_count += 1u64; srv.run_creature_scripts(1.0f32 / 30.0f32); srv.step_script_buffs(1.0f32 / 30.0f32) }
+        assert srv.script_buff_packages(dodo).is_empty()
+        assert srv.actors.health[dodo] > 790.0f32 && srv.actors.health[dodo] < 810.0f32
+    }
+}
+
+@tag("game-files")
+test "a survivor burns too, whoever set them alight" {
+    provide { std.sys.Host } {
+        let srv = lone_survivor("Burns")
+        let .Some(kind) = srv.ensure_dino_species("Dodo_Character_BP_C") else { assert false; return }
+        let dodo = srv.spawn_wild_dino(kind, Vec3.new(900.0f32, 600.0f32, 9000.0f32), -1.0e9f32, 10i32, 0.0f32)
+        let .Some(fire) = srv.buff_of_class("/Game/PrimalEarth/CoreBlueprints/Buffs/Buff_OnFire") else { assert false; return }
+        srv.give_buff(0u64, fire, .Some(dodo))
+        assert srv.script_buff_packages(0u64).len() == 1u64
+        srv.actors.health[0] = srv.actors.max_health[0]
+        srv.step_script_buffs(1.0f32)
+        let left = srv.actors.health[0] / srv.actors.max_health[0]
+        assert left > 0.979f32 && left < 0.981f32
+    }
+}
