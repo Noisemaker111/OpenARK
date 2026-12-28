@@ -69,6 +69,10 @@ much, at what quality and for how much experience, and what is left of the node,
 creature, a tool, an arrow and every kind of damage it names, lightly and past its end. Both sides roll the same dice. A
 component's own scripts are answered as leaving things as they are, and what a creature heals by eating is not asked.
 
+What a tree, rock or bush holds at its size, how long it stays away once emptied and how tired it gets, and when it comes back
+(family `nodes`) is asked of three functions of the same class. What is near is told by the question, so how ARK finds
+players and structures is not covered; the server's multipliers for respawn and distance stay 1.
+
 ## To close a function
 
 1. Run the command with its name.

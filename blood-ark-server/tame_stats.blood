@@ -15,10 +15,6 @@ pub struct StatGrowth {
     pub imprint: [f32; 12]
     /// The part of its health and food a newborn can hold.
     pub newborn_share: f32
-    /// How much faster a newborn, a grown tame and one with young eat.
-    pub newborn_hunger: f32
-    pub grown_hunger: f32
-    pub carrying_hunger: f32
 }
 
 /// @derived ShooterGameServer.pdb UPrimalCharacterStatusComponent::UPrimalCharacterStatusComponent
@@ -29,9 +25,6 @@ fn load_stat_growth(status: Vec<ChainLink>) -> StatGrowth {
         tame_add: [0.0f32; 12], tame_share: [0.0f32; 12],
         imprint: [0.2f32, 0.0f32, 0.2f32, 0.0f32, 0.2f32, 0.2f32, 0.0f32, 0.2f32, 0.2f32, 0.2f32, 0.0f32, 0.0f32],
         newborn_share: chain_f32(status, "BabyMaxHealthPercent", 0i32, 0.1f32),
-        newborn_hunger: chain_f32(status, "BabyDinoConsumingFoodRateMultiplier", 0i32, 25.5f32) * chain_f32(status, "ExtraBabyDinoConsumingFoodRateMultiplier", 0i32, 20.0f32),
-        grown_hunger: chain_f32(status, "DinoTamedAdultConsumingFoodRateMultiplier", 0i32, 1.0f32),
-        carrying_hunger: chain_f32(status, "BabyGestationConsumingFoodRateMultiplier", 0i32, 3.0f32),
     }
     for k in 0u64..12u64 {
         let at = k.to_i64().to_i32()

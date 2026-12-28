@@ -36,6 +36,8 @@ priv fn frame_bits(bits: u64, count: u64) -> str {
     out
 }
 
+priv fn frame_float(v: f32) -> str { "f${frame_bits(std.f32.to_bits(v).to_u64(), 8u64)}" }
+
 priv fn frame_value(c: Cast, v: Value) -> Option<str> {
     match v {
         .None => .Some("-")
@@ -43,7 +45,20 @@ priv fn frame_value(c: Cast, v: Value) -> Option<str> {
         .Int(n) => .Some("$n")
         .Byte(n) => .Some("$n")
         .Int64(n) => .Some("$n")
-        .Float(f) => .Some("f${frame_bits(std.f32.to_bits(f).to_u64(), 8u64)}")
+        .Float(f) => .Some(frame_float(f))
+        .Vector(p) => .Some("(Vector X=${frame_float(p.x)},Y=${frame_float(p.y)},Z=${frame_float(p.z)})")
+        .Rotator(p) => .Some("(Rotator Pitch=${frame_float(p.pitch)},Yaw=${frame_float(p.yaw)},Roll=${frame_float(p.roll)})")
+        .Quat(p) => .Some("(Quat X=${frame_float(p.x)},Y=${frame_float(p.y)},Z=${frame_float(p.z)},W=${frame_float(p.w)})")
+        .Array(items) => {
+            let values = Vec.new<str>()
+            for i in 0..items.len() { values.push(frame_value(c, items[i]) ?? return .None) }
+            .Some("[${std.text.join(values, ",")}]")
+        }
+        .Struct { type_name, fields } => {
+            let values = Vec.new<str>()
+            for i in 0..fields.len() { values.push("${fields[i].name}=${frame_value(c, fields[i].val) ?? return .None}") }
+            .Some("($type_name ${std.text.join(values, ",")})")
+        }
         .Double(d) => .Some("d${frame_bits(std.f64.to_bits(d), 16u64)}")
         .Object(.None) => .Some("@;")
         .Object(.Some(id)) => .Some("@${c.names.lookup(id.id) ?? return .None};")
@@ -65,8 +80,15 @@ pub fn native_answer(function: str, input: [f32]) -> Option<Vec<f32>> {
     let id = host.memory.spawn_object("this", class)
     cast.known("this", id)
     let args = Vec.new<Value>()
+    let rand = "MSVCR120%21rand()"
     for i in 1..parts.len() {
-        if parts[i].starts_with(".") {
+        if parts[i].starts_with("!") {
+            // Only a service the Blood host can consume may be replayed.
+            if !parts[i].starts_with("!$rand=") { return .None }
+            let roll = std.num.parse_u64(parts[i][rand.len() + 2u64..parts[i].len()].clone()) catch { _ => return .None }
+            if roll > 32767u64 { return .None }
+            host.dice.push(roll.to_u32())
+        } else if parts[i].starts_with(".") {
             let at = parts[i].find("=") catch { NotFound => return .None }
             let field = parts[i][1u64..at].clone()
             let value = cast.value(mut host, told_in(parts[i][at + 1u64..parts[i].len()].clone()))
@@ -75,6 +97,10 @@ pub fn native_answer(function: str, input: [f32]) -> Option<Vec<f32>> {
             args.push(cast.value(mut host, told_in(parts[i])))
         }
     }
+    // One extra slot catches any attempt to draw beyond the recorded stream.
+    host.dice.push(0u32)
+    host.dice.reverse()
+    let count = host.dice.len()
     let before = host.memory.objects.lookup(id.id) ?? return .None
     let was = args.clone()
     let target: Option<ObjectId> = if parts[0] == "exec" { .Some(id) } else { .None }
@@ -92,5 +118,7 @@ pub fn native_answer(function: str, input: [f32]) -> Option<Vec<f32>> {
     }
     writes.sort()
     for i in 0..writes.len() { out.push("|${writes[i]}") }
+    if host.dice.is_empty() || host.dice.len() > count { return .None }
+    for _ in host.dice.len()..count { out.push("|>$rand") }
     .Some(native_words(out))
 }

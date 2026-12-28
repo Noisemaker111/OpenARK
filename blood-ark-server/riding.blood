@@ -289,7 +289,7 @@ pub struct MountedMoveResult {
 
 /// Forwards a rider's `ServerMove` RPC onto their mounted dino's speed, stamina, jump, and fly
 /// physics grounded on real heightfields + SAH BVH + dynamic placed structures. Only a leap costs stamina
-/// here: running, flying and swimming tire a creature in `step_creature_strain`.
+/// here: running, flying and swimming tire a creature in `step_bodies`.
 pub fn step_mounted_move(
     mut actors: WorldActor.SoA,
     mut gp: ActorGameplay.SoA,

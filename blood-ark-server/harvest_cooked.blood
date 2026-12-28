@@ -370,13 +370,17 @@ fn load_harvest_class(roots: ArkMapRoots, package: str) -> Option<HarvestClass> 
         use_damage: chain_f32(links, "UseHarvestDamageAmount", 0i32, 0.0f32),
         use_type: chain_object(links, "UseHarvestDamageType"),
         // Only one that blocks nobody has a sphere to be used from; the others are aimed at.
-        use_sphere: if link_bool(links, "bNonBlockingUsableHarvesting", false) { chain_f32(links, "UsableHarvestSphereRadius", 0i32, 220.0f32) } else { 0.0f32 },
+        use_sphere: if link_bool(links, "bUsableHarvesting", false) && link_bool(links, "bNonBlockingUsableHarvesting", false) { chain_f32(links, "UsableHarvestSphereRadius", 0i32, 220.0f32) } else { 0.0f32 },
         priority: chain_f32(links, "HarvestingPriority", 0i32, 1.0f32),
         forced_types: match chain_value(links, "ForceAllowMeleeHarvestingOverrides", 0i32) { .Some((c, v)) => object_list(links[c].pkg, v), .None => Vec.new<str>() },
         entries,
         rules,
     })
 }
+
+/// How much a node of this class holds at the size its component gives it.
+/// @derived ShooterGameServer.pdb FAttachedInstancedHarvestingElement::SetAttachedTo (0x00744250)
+fn HarvestClass.health_at(class: HarvestClass, size: f32) -> f32 { class.health * (if class.scales_with_size { size } else { 1.0f32 }) }
 
 /// @derived UE4.5 FIntProperty cooked default, else the native constructor value passed in
 priv fn link_int(chain: Vec<ChainLink>, prop: str, native: i32) -> i32 {
@@ -751,7 +755,7 @@ priv fn ArkServer.strike_cooked(mut srv: ArkServer, node_idx: u64, class: u64, d
     let node = srv.foliage.nodes[node_idx]
     if node.depleted != 0u8 { return .None }
     if node.harvest_scale <= 0.0f32 { return .None }
-    let max_health = srv.harvest.classes[class].health * (if srv.harvest.classes[class].scales_with_size { node.harvest_scale } else { 1.0f32 })
+    let max_health = srv.harvest.classes[class].health_at(node.harvest_scale)
     let health = node.health
     let banked = srv.harvest.banked.lookup(node.node_id) ?? (0.0f32, 0.0f32)
     if node.harvest_hits == 0u16 || node.health >= node.max_health {

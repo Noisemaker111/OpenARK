@@ -3,8 +3,10 @@ name: warm
 # source only: no game file, recording or secret comes near it. Not a check: nobody waits for it
 # and nothing reads its result.
 on:
-  schedule: # never per merge: a pull request's checks need the machines more
-    - cron: "51 * * * *"
+  workflow_dispatch: # queue.yml starts it at most once an hour, never per merge: a pull request's checks need the machines more
+    inputs:
+      hourly: # the queue's tool starts this file after every merge as well; without this word GitHub refuses that
+        required: true
 permissions:
   contents: read
 concurrency:
