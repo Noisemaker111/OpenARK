@@ -1,0 +1,170 @@
+/// Drive the same layouts and sender the server uses. Stock's replies are individual
+/// property updates, including the packed handle, checksum bit and terminator.
+namespace stock_answers
+
+fn layout_for(name: str) -> Option<blood_ark_server.RepLayout> {
+    match name {
+        "APrimalStructure" => .Some(blood_ark_server.build_stock_structure_layout(false))
+        "APrimalStructureItemContainer" => .Some(blood_ark_server.build_stock_structure_layout(true))
+        "APrimalStructureItemContainer_SupplyCrate" => .Some(blood_ark_server.build_crate_layout(false))
+        "UPrimalPlayerStatusComponent" => .Some(blood_ark_server.build_player_status_component_layout())
+        "UStructurePaintingComponent" => .Some(blood_ark_server.build_painting_component_layout())
+        "ADroppedItem" => .Some(blood_ark_server.build_dropped_item_layout())
+        "AMatineeActor" => .Some(blood_ark_server.build_matinee_actor_layout())
+        "AShooterProjectile" => .Some(blood_ark_server.build_projectile_layout())
+        "APrimalBuff" => .Some(blood_ark_server.build_primal_buff_layout())
+        _ => blood_ark_server.find_stock_rep_layout(name[1u64..name.len()].clone())
+    }
+}
+
+fn connection(bits: u64) -> blood_ark_server.ReplicationFlags {
+    blood_ark_server.ReplicationFlags {
+        net_owner: (bits & 1u64) != 0u64, net_initial: (bits & 2u64) != 0u64,
+        net_simulated: (bits & 4u64) != 0u64, rep_physics: (bits & 8u64) != 0u64,
+    }
+}
+
+fn sample(kind: str, field: str, on: bool) -> Option<blood_ark_server.RepPropValue> {
+    let one = if on { 1u64 } else { 0u64 }
+    match kind {
+        "Bool" => .Some(.Bool { v: on })
+        "Byte" => .Some(.Byte { v: one.to_u8() })
+        "Int8" => .Some(.Int8 { v: one.to_i8() })
+        "Int16" => .Some(.Int16 { v: one.to_i16() })
+        "Int" => .Some(.Int32 { v: one.to_i32() })
+        "Int64" => .Some(.Int64 { v: one.to_i64() })
+        "UInt16" => .Some(.UInt16 { v: one.to_u16() })
+        "UInt32" => .Some(.UInt32 { v: one.to_u32() })
+        "UInt64" => .Some(.UInt64 { v: one })
+        "Float" => .Some(.Float { v: one.to_f32() })
+        "Double" => .Some(.Double { v: one.to_f64() })
+        "Str" => .Some(.Str { v: if on { field.clone() } else { "" } })
+        _ => .None
+    }
+}
+
+fn identical(writer: blood_ark_server.BitWriter, expected: str) -> bool {
+    if writer.num_bits != expected.len() { return false }
+    for i in 0..writer.num_bits {
+        let bit = (writer.buf[i / 8u64] >> (i % 8u64).to_u8()) & 1u8
+        if expected.byte(i) != '0' + bit { return false }
+    }
+    true
+}
+
+struct Update {
+    key: str
+    index: u64
+    recipients: u64
+    off: blood_ark_server.RepPropValue
+    on: blood_ark_server.RepPropValue
+    set_bits: str
+    clear_bits: str
+}
+
+fn update(l: blood_ark_server.RepLayout, c: Vec<str>, recipients: u64) -> Option<Update> {
+    let field = c[1].split("::")[1].clone()
+    let name = if c[2] == "0" { field.clone() } else { "$field[${c[2]}]" }
+    let index = l.property_index(name) ?? return .None
+    let off = sample(c[4], field, false) ?? return .None
+    let on = sample(c[4], field, true) ?? return .None
+    .Some(Update { key: c[1].clone(), index, recipients, off: move off, on: move on, set_bits: c[7].clone(), clear_bits: c[8].clone() })
+}
+
+/// ARK verifies that the combined update is the individual payloads in parent
+/// order with one checksum flag and terminator. Ask our sender both ways too.
+fn check_updates(l: blood_ark_server.RepLayout, rows: Vec<Update>) -> str {
+    let cache = blood_ark_server.NetGuidCache.new()
+    for f in 0..16u64 {
+        let pm = blood_ark_server.PackageMapClient.new()
+        let flags = connection(f)
+        let shadow = blood_ark_server.RepState.new(l)
+        let live = l.default_values()
+        for step in 0..4u64 {
+            let body = std.bytes.Bytes.new()
+            for i in 0..rows.len() {
+                let row = rows[i]
+                if step == 0u64 { shadow.values[row.index] = row.off.dup() }
+                live[row.index] = if step < 2u64 { row.on.dup() } else { row.off.dup() }
+                if step % 2u64 == 1u64 || (row.recipients & (1u64 << f)) == 0u64 { continue }
+                let bits = if step == 0u64 { row.set_bits.clone() } else { row.clear_bits.clone() }
+                if body.len() == 0u64 { body.push_byte('0') }
+                body.push_str(bits[1u64..bits.len() - 8u64].clone())
+            }
+            if body.len() > 0u64 { body.push_str("00000000") }
+            let expected = body.to_str() catch { std.Malformed { .. } => return "invalid bits" }
+            let w = blood_ark_server.BitWriter.new()
+            let _ = l.send_properties(mut w, live, mut shadow, flags, mut pm, cache) catch {
+                blood_ark_server.NetError { detail } => return detail.clone()
+            }
+            if !identical(w, expected) { return "flags $f step $step sent ${w.num_bits} bits, ARK ${expected.len()}" }
+        }
+    }
+    ""
+}
+
+fn framed(bits: str) -> bool {
+    bits.len() >= 10u64 && bits.starts_with("0") && bits.ends_with("00000000")
+}
+
+fn compare_replication() -> u8 needs { std.sys.Host } {
+    let path = "replication-verdicts.tsv"
+    let text = std.sys.Fs.read_text("replicated.tsv") catch {
+        std.sys.IoError { .. } => return 1u8
+        std.Malformed { .. } => return 1u8
+    }
+    let lines = text.lines()
+    let verdicts = std.bytes.Bytes.new()
+    let tested: Set<str> = Set.new()
+    let failed: Set<str> = Set.new()
+    let first = 0u64
+    while first < lines.len() {
+        if lines[first].starts_with("#") || lines[first].is_empty() { first += 1u64; continue }
+        let owner = lines[first].split("\t")[0].clone()
+        let end = first + 1u64
+        while end < lines.len() && lines[end].starts_with("$owner\t") { end += 1u64 }
+        if layout_for(owner) is .Some(l) {
+            let matched = Vec.new<Update>()
+            let next = 0u64
+            let last = ""
+            for i in first..end {
+                let c = lines[i].split("\t")
+                if c.len() != 9u64 || c[1].split("::").len() != 2u64 || !framed(c[7]) || !framed(c[8]) { return 1u8 }
+                let mask = std.num.parse_u64(c[6]) catch { std.Malformed { .. } => return 1u8, std.Overflow { .. } => return 1u8 }
+                if mask == 0u64 || mask > 65535u64 { return 1u8 }
+                if c[2] != "$next" || next > 0u64 && last != c[1] { return 1u8 }
+                last = c[1].clone()
+                next += 1u64
+                if "$next" == c[3] { next = 0u64 }
+                let reason = "no field or unsupported type"
+                if update(l, c, mask) is .Some(row) {
+                    let handle = l.properties[row.index].handle
+                    if "$handle" != c[5] {
+                        reason = "handle $handle, ARK ${c[5]}"
+                    } else {
+                        reason = check_updates(l, [row.clone()])
+                        if reason.is_empty() { matched.push(row.clone()) }
+                    }
+                }
+                let _ = tested.insert(c[1].clone())
+                let result = if reason.is_empty() { "64\t0" } else { "0\t1" }
+                verdicts.push_str("value ${c[1]}\t$owner[${c[2]}]\t$result\t0\t$reason\n")
+                if !reason.is_empty() && failed.insert(c[1].clone()) { std.sys.Stdio.eprintln("$owner ${c[1]} $reason") }
+            }
+            if next != 0u64 { return 1u8 }
+            let order = check_updates(l, matched)
+            if !order.is_empty() {
+                std.sys.Stdio.eprintln("$owner $order")
+                for i in 0..matched.len() {
+                    let _ = failed.insert(matched[i].key.clone())
+                    verdicts.push_str("value ${matched[i].key}\t$owner\t0\t1\t0\t$order\n")
+                }
+            }
+        }
+        first = end
+    }
+    if tested.is_empty() { return 1u8 }
+    std.sys.Fs.write(path, std.bytes.Bytes.into_vec(move verdicts)) catch { std.sys.IoError { .. } => return 1u8 }
+    std.sys.Stdio.eprintln("FRepLayout::SendProperties: asked ${tested.len()} values, ${failed.len()} differ")
+    0u8
+}

@@ -27,7 +27,7 @@ fn has_engine_answer(lower: str) -> bool {
         | "removepitchandrollfromrotator" | "vease" | "makeindexarray" | "bphasplayercontroller" | "bpphasenametoindex" | "numlivingdinos" | "numlivingplayers"
         | "getallplayercontrollersonmission" | "getallplayercharactersinvolvedinmission" | "getmaxacceleration" | "ismovementtethered" | "getfirstdirectionallight"
         | "getcomponentsbycustomtag" | "arerotatorsnearlyequal" | "iscarriedaspassenger" | "getarrayindicessorted_float" | "clearinstances" => true
-        _ => redrawn_field(lower).is_some()
+        _ => has_rift_native(lower) || redrawn_field(lower).is_some()
     }
 }
 
@@ -79,13 +79,14 @@ priv fn on_circle(radius: f32, degrees: f32) -> (f32, f32) {
 
 /// What one side of each pair on a mission is: `Character` or `Controller`.
 /// @derived ShooterGameServer.pdb AMissionType PlayersOnMission, FCharacterAndControllerPair
-priv fn ArkNativeHost.on_mission(host: ArkNativeHost, mission: ObjectId, side: str) -> Value {
+fn ArkNativeHost.on_mission(host: ArkNativeHost, mission: ObjectId, side: str) -> Value {
     let out = Vec.new<Value>()
     if host.held(mission, "PlayersOnMission") is .Array(pairs) { for i in 0..pairs.len() { out.push(pairs[i].get_struct_field(side)) } }
     .Array(move out)
 }
 
 fn call_engine_answer(mut host: ArkNativeHost, target: Option<ObjectId>, lower: str, mut args: Vec<Value>) -> Option<Option<Value>> {
+    if has_rift_native(lower) && target is .Some(rift) { return host.rift_native(rift, lower, args) }
     if !has_engine_answer(lower) { return .None }
     let first = arg_at(args, 0)
     if redrawn_field(lower) is .Some(field) {

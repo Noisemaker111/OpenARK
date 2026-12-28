@@ -11,6 +11,9 @@ permissions:
 concurrency:
   group: checks-${{ github.ref }}
   cancel-in-progress: true
+env: # a download that hangs is dropped after half a minute, and actions/checkout asks again: one hung for eleven minutes
+  GIT_HTTP_LOW_SPEED_LIMIT: 1000
+  GIT_HTTP_LOW_SPEED_TIME: 30
 jobs:
   changed:
     runs-on: ubuntu-24.04
@@ -48,9 +51,23 @@ jobs:
           fetch-depth: 0
           filter: blob:none
           persist-credentials: false
+          sparse-checkout-cone-mode: false
+          sparse-checkout: | # all but the server's answers, half of the whole: every member of the workspace has to be there
+            /*
+            !/stock-answers/answers/
       - name: The branch as it is once merged
         # Two that each pass alone can break main together. One that conflicts is checked as it is, and the queue says so.
         run: git -c user.name=checks -c user.email=checks@localhost merge -q --no-edit origin/main || git merge --abort
+      - name: Date each file by its content
+        # Blood keeps what it compiled, and a test's result, while the files it came from keep their dates.
+        run: git ls-files -sz blood-ark-client blood-ark-bpvm | perl -0ne 'chomp; utime hex $1, hex $1, $2 if /^\d+ (\w{7})\w* 0\t(.*)/s'
+      - uses: actions/cache/restore@v4 # warm.yml saves it on trunk
+        with:
+          path: |
+            ~/.cache/blood
+            blood-ark-client/.blood
+          key: client-linux-for-${{ github.sha }}
+          restore-keys: client-linux-for-
       - run: |
           bash tools/gpu-setup.sh & gpu=$!
           command -v ld.lld || sudo ln -s "$(ls /usr/bin/ld.lld-* | tail -1)" /usr/local/bin/ld.lld
@@ -58,7 +75,8 @@ jobs:
           sh "$RUNNER_TEMP/blood.sh" --version 0.0.19
           export PATH="$HOME/.blood/bin:$PATH"
           # Built as a program too, as the judges do: the tests and `blood check` pass a Windows symbol reached on Linux, and a test's helper in the program.
-          wait $gpu && cd blood-ark-client && blood pkg fetch && blood build --dev -o "$RUNNER_TEMP/client" && { blood test --skip-tag game-files . || { timeout 60 blood check .; exit 1; }; }
+          # Only the tests draw, so only they wait for what draws: its download takes 9 s, or 27.
+          cd blood-ark-client && blood pkg fetch && blood build --dev -o "$RUNNER_TEMP/client" && wait $gpu && { blood test --skip-tag game-files . || { timeout 60 blood check .; exit 1; }; }
   # A mod that loses, changes or copies something it does not say never reaches trunk, and only trunk is released.
   mods:
     needs: changed

@@ -1197,10 +1197,7 @@ pub fn read_prop_value(
         .PackedObject => if r.read_bit(buf)? { pm.read_object_param(mut r, buf)? } else { .Object { v: NetworkGuid.invalid() } }
         .BoolWord => .Bool { v: r.read_u32(buf)? != 0u32 }
         // A client names an object it has no NetGUID for by path (`DEFAULT` guid + outer chain).
-        .ClassRef => {
-            let (v, path) = pm.read_object_path_ref(mut r, buf)?
-            if v.is_default() { .Str { v: move path } } else { .Object { v } }
-        }
+        .ClassRef => pm.read_named_target(mut r, buf)?
         .Vector => .Vector { v: r.read_vec3_raw(buf)? }
         .Vector2D => {
             let x = r.read_f32(buf)?

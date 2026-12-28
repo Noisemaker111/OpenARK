@@ -49,6 +49,7 @@ pub fn ArkNativeHost.actor_hears_blow(mut host: ArkNativeHost, victim: ObjectId,
         host.fire_delegate(victim, "OnTakePointDamage", args)
     }
     if damage == 0.0f32 { return }
+    host.mission_hears_harm(victim, false, damage, blow)
     let args: Vec<Value> = [.Float(damage), kind, dealer, causer]
     let _ = host.raise(victim, "ReceiveAnyDamage", args.clone())
     host.fire_delegate(victim, "OnTakeAnyDamage", args)
@@ -95,6 +96,7 @@ pub fn ArkNativeHost.actor_falls_dead(mut host: ArkNativeHost, who: ObjectId, da
     let args: Vec<Value> = [.Float(damage), blow.event_value(damage), .Object(blow.causer), .Object(blow.causer)]
     let _ = host.raise(who, "BPPlayDying", args.clone())
     let _ = host.raise(who, "BlueprintPlayDying", args)
+    host.mission_hears_harm(who, true, damage, blow)
 }
 
 /// Tells a controller whom its creature goes for now has changed.

@@ -223,7 +223,7 @@ fn pkg_class_of(pkg: ParsedPkg, e: PkgExport) -> str {
     ""
 }
 
-priv fn pkg_full_path(pkg: ParsedPkg, start_idx: i32) -> str {
+fn pkg_full_path(pkg: ParsedPkg, start_idx: i32) -> str {
     let parts: Vec<str> = []
     let idx = start_idx
     let depth: u64 = 0
@@ -540,6 +540,7 @@ pub fn MemoryHost.asset(mut host: MemoryHost, path: str, kind: str) -> ObjectId 
     let id = host.spawn_object(short_object_name(path), kind)
     host.named_objects.insert(move key, id)
     host.asset_paths.insert(id.id, path.clone())
+    if kind == "RiftTierDataAsset" { host.unread_rift_tiers.push(path.clone()) }
     if kind == "AnimMontage" { host.unread_montages.push(path.clone()) }
     id
 }
@@ -1508,6 +1509,7 @@ pub fn load_classes_of(data: [u8], package: str, mut host: MemoryHost) -> Loaded
                 }
                 host.register_class(ClassDef {
                     name: df.name.clone(),
+                    path: if package.is_empty() { "" } else { "$package.${pkg_name(pkg, pkg.exports[i].object_name)}" },
                     super_class: move super_class,
                     interfaces: move ifaces,
                     defaults: move defaults,

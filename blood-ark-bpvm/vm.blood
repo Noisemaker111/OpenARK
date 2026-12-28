@@ -692,6 +692,8 @@ pub struct PropertyEntry {
 
 pub struct ClassDef {
     pub name: str
+    /// The cooked path, independent of the local name used for classes sharing a name.
+    pub path: str = ""
     pub super_class: Option<str>
     pub interfaces: Vec<str>
     pub defaults: Vec<PropertyEntry>
@@ -734,6 +736,7 @@ pub struct MemoryHost {
     /// Where the cooked file is that an object stands for.
     pub asset_paths: Map<u64, str>
     /// The montages named so far whose files nobody has read yet.
+    pub unread_rift_tiers: Vec<str> = []
     pub unread_montages: Vec<str>
     pub structs: Map<str, Vec<StructFieldDef>>
     pub functions: Vec<CompiledFunction>

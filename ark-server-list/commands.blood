@@ -16,13 +16,13 @@ pub fn say(s: str) needs { std.sys.Stdio } {
 
 pub fn run_command(args: Vec<str>) -> u8 needs { std.sys.Fs, std.sys.Stdio, std.tasks.Tasks } fails { ReadFault } {
     if args.len() == 3u64 && args[0] == "tree-inputs" { tree_inputs(args[1], args[2])?; return 0u8 }
-    if args.len() == 7u64 && args[0] == "build" {
-        build(Sources { server_code: args[1].clone(), client_code: args[2].clone(), exe: args[3].clone(), types: args[4].clone(), tables: args[5].clone(), game: args[6].clone() })?
+    if args.len() == 8u64 && args[0] == "build" {
+        build(Sources { server_code: args[1].clone(), client_code: args[2].clone(), exe: args[3].clone(), types: args[4].clone(), tables: args[5].clone(), game: args[6].clone(), calls: args[7].clone() })?
         return 0u8
     }
     if (args.len() == 3u64 || args.len() == 4u64) && args[0] == "relist" { relist(args[1], args[2], if args.len() == 4u64 { args[3].clone() } else { "" })?; return 0u8 }
     if args.len() > 0u64 && args[0] == "match" { show_match(args)?; return 0u8 }
-    say("usage: ark-server-list tree-inputs <Content folder> <output> | build <decompiled server folder> <decompiled client folder> <ShooterGameServer.exe> <its types> <its function tables> <ShooterGame folder> | relist <decompiled server folder> <its types> [<Content folder>] | match [--missing] [--families] [--starts] [--trees] [--rank <kind>] [--json <file>]")
+    say("usage: ark-server-list tree-inputs <Content folder> <output> | build <decompiled server folder> <decompiled client folder> <ShooterGameServer.exe> <its types> <its function tables> <ShooterGame folder> <what each function calls> | relist <decompiled server folder> <its types> [<Content folder>] | match [--missing] [--families] [--starts] [--trees] [--rank <kind>] [--json <file>]")
     2u8
 }
 
@@ -36,6 +36,8 @@ struct Sources {
     tables: str
     /// `ShooterGame`, with `Content` and `Config` in it.
     game: str
+    /// What each function calls (`stock-answers/server_calls.py`).
+    calls: str
 }
 
 fn text_or_empty(path: str) -> str needs { std.sys.Fs } { std.sys.Fs.read_text(path) catch { std.sys.IoError { .. } => "", std.Malformed { .. } => "" } }
@@ -73,7 +75,7 @@ fn build(from: Sources) needs { std.sys.Fs, std.sys.Stdio, std.tasks.Tasks } fai
     let by_server = read_mentions(from.server_code, functions, words)
     let by_client = read_mentions(from.client_code, read_index(from.client_code)?, words)
     let console = take_console_values(from.server_code, functions, types.bases, mut by_server)?
-    let runs = functions_run(from.exe, functions, all_tables(symbols), types.bases, facts.calls, started_by_name(content, facts.calls))?
+    let runs = functions_run(from.exe, functions, all_tables(symbols), types.bases, facts.calls, started_by_name(content, facts.calls), text_of(from.calls)?)?
     let idle = drop_unrun(mut by_server, runs)
     let unrun: Set<str> = Set.new()
     let senders = Senders { console: move console, server: move by_server, client: move by_client, scripts: named_by_scripts(content) }
@@ -164,6 +166,8 @@ fn show_match(args: Vec<str>) needs { std.sys.Fs, std.sys.Stdio } fails { ReadFa
     let ours = read_our_code(".")?
     // No verdicts here means nothing is proven here: every match stays "present but unproven".
     let exact = exact_in(text_or_empty(VERDICTS))
+    let replicated = exact_in(text_or_empty("stock-answers/replication-verdicts.tsv")).items_view()
+    for i in 0..replicated.len() { let _ = exact.insert(replicated[i].clone()) }
     let proven = proven_in(text_or_empty(BY_VALUE), switched_off(text_or_empty(SWITCHES))?)
     let settings = kept.exact_settings(proven).items_view()
     for i in 0..settings.len() { let _ = exact.insert(settings[i].clone()) }

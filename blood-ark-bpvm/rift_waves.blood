@@ -1,0 +1,63 @@
+namespace blood_ark_bpvm
+
+/// @derived ShooterGameServer.pdb AShooterGameMode::GetExtraDinoSpawnWeight
+priv fn ArkNativeHost.rift_dino_weight(mut host: ArkNativeHost, entry: Value) -> f32 {
+    let class = class_arg_name(entry.get_struct_field("DinoClass"))
+    if !host.class_is_child_of(class, "PrimalDinoCharacter") { return 0.0f32 }
+    let weight = entry.get_struct_field("NPCWeight").as_f32()
+    let .Array(rules) = host.held(host.singleton_game_mode, "DinoSpawnWeightMultipliers") else { return weight }
+    let dino = host.default_object(class)
+    let tag = host.held(dino, "DinoNameTag").as_str_value()
+    for i in 0..rules.len() {
+        if eq_ignore_ascii_case(rules[i].get_struct_field("DinoNameTag").as_str_value(), tag) { return weight * rules[i].get_struct_field("SpawnWeightMultiplier").as_f32() }
+    }
+    weight
+}
+
+/// @derived ShooterGameServer.pdb APrimalRift::StartNextWave
+fn ArkNativeHost.next_rift_wave(mut host: ArkNativeHost, id: ObjectId) {
+    let waves = rift_list(host.rift_info(id).get_struct_field("RiftWaves"))
+    let at = host.held(id, "ActiveWave").as_i32()
+    if at + 1i32 >= waves.len().to_i32() { host.close_rift(id, true); return }
+    host.keep(id, "CurrentRiftState", .Byte(RIFT_PENDING))
+    host.keep(id, "ActiveWave", .Int(at + 1i32))
+    let _ = host.set_named_timer(id, "AddPendingDinoSpawns", waves[at.to_u64()].get_struct_field("TimeBeforeNextWave").as_f32(), false)
+}
+
+/// @derived ShooterGameServer.pdb APrimalRift::AddPendingDinoSpawns
+fn ArkNativeHost.queue_rift_wave(mut host: ArkNativeHost, id: ObjectId) {
+    let state = host.rift_state(id)
+    if state == RIFT_INACTIVE { return }
+    let charging = state == RIFT_CHARGING
+    let key = if charging { "ChargingRiftWaves" } else { "RiftWaves" }
+    let waves = rift_list(host.rift_info(id).get_struct_field(key))
+    let at = host.held(id, "ActiveWave").as_i32()
+    if at < 0i32 || at >= waves.len().to_i32() {
+        if !charging { host.close_rift(id, false) }
+        return
+    }
+    let wave = waves[at.to_u64()]
+    let low = wave.get_struct_field("MinDinoCount").as_i32()
+    let high = wave.get_struct_field("MaxDinoCount").as_i32()
+    if high < 1i32 || high < low {
+        if !charging { host.next_rift_wave(id) }
+        return
+    }
+    let spawns = rift_list(wave.get_struct_field("DinoSpawns"))
+    let weights = Vec.new<Value>()
+    for i in 0..spawns.len() { weights.push(.Float(host.rift_dino_weight(spawns[i]))) }
+    let count = low + host.one_of(high - low + 1i32)
+    let args: Vec<Value> = [.Array(move weights)]
+    let pending = rift_list(host.held(id, "PendingDinoSpawns"))
+    for _ in 0i32..count {
+        let i = weighted_random_pick(mut host, args, -1i32, false)
+        if i >= 0i32 { pending.push(spawns[i.to_u64()].clone()) }
+    }
+    if pending.is_empty() {
+        if !charging { host.next_rift_wave(id) }
+        return
+    }
+    host.keep(id, "PendingDinoSpawns", .Array(move pending))
+    let interval = wave.get_struct_field("OverrideSpawnInterval").as_f32()
+    let _ = host.set_named_timer(id, "SpawnPendingDinos", if interval > 0.0f32 { interval } else { host.held_num(id, "DinoSpawnInterval") }, false)
+}

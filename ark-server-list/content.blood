@@ -561,6 +561,23 @@ fn players_events() -> Vec<PlayersEvent> {
         askers: ["/Game/Genesis2/Dinos/BrainSlug/Buff_BrainSlugControl", "/Game/Genesis2/Dinos/BrainSlug/Buff_BrainSlug_HumanControl", "/Game/Genesis/Missions/Sports/DodoBall/MissionType_Sport_BasketBall"],
         asked: ["/Game/Genesis/Structures/TekJumpPad/TekJumpPad"],
     })
+    // @derived ShooterGameServer.exe, every caller: AShooterHUD::DrawCrosshair and DrawUIHUD, APrimalDinoCharacter::DrawDinoFloatingHUD, AShooterCharacter::DrawFloatingHUD, UPrimalDinoToolTipWidget::RefreshDinoState, ShouldShowDinoTooltip (DrawHUD)
+    for e in [
+        ("BPGetHealthBarColor", "APrimalDinoCharacter"), ("BPOverrideHealthBarOffset", "APrimalDinoCharacter"), ("BPGetCrosshairAlpha", "APrimalDinoCharacter"), ("BPGetCrosshairLocation", "APrimalDinoCharacter"),
+        ("BPDrawToRiderHUD", "APrimalDinoCharacter"), ("ModifyHudMultiUseLoc", "AActor"), ("BPShowTamingPanel", "APrimalDinoCharacter"), ("PreventShowingDinoTooltip", "APrimalDinoCharacter"),
+        ("BPDinoTooltipCustomTamingProgressBar", "APrimalDinoCharacter"), ("BPDinoTooltipCustomTorpidityProgressBar", "APrimalDinoCharacter"),
+    ] { out.push(PlayersEvent { name: e.0.clone(), owner: e.1.clone(), why: DRAWN.clone() }) }
+    // @derived ShooterGameServer.exe, every caller: APrimalDinoCharacter::OnStopTargeting, MoveForward, MoveRight and TurnInput, AShooterPlayerController::OnUsePress, EndArkGamepadLeftShoulder and EndArkGamepadRightShoulder, all bound to input
+    for e in [
+        ("BPHandleOnStopTargeting", "APrimalDinoCharacter"), ("BP_InterceptMoveRight", "APrimalDinoCharacter"), ("BP_InterceptTurnInput", "APrimalDinoCharacter"), ("BPHandleUseButtonPress", "APrimalDinoCharacter"),
+        ("BPModifyForwardDirectionInput", "APrimalCharacter"), ("BPShouldLimitForwardDirection", "APrimalCharacter"), ("BPModifyRightDirectionInput", "APrimalCharacter"), ("BPShouldLimitRightDirection", "APrimalCharacter"),
+        ("BPHandleLeftShoulderButton", "APrimalCharacter"), ("BPHandleRightShoulderButton", "APrimalCharacter"),
+    ] { out.push(PlayersEvent { name: e.0.clone(), owner: e.1.clone(), why: PRESSED.clone() }) }
+    // @derived ShooterGameServer.exe, only caller: AShooterPlayerCameraManager::UpdateViewTarget, from APlayerCameraManager::DoUpdateCamera; UpdateCamera returns before it for a player who is not local, as bUseClientSideCameraUpdates is 1
+    for e in [
+        ("BPOverrideCameraViewTarget", "APrimalCharacter"), ("BPOverrideCameraViewTarget", "APrimalBuff"), ("BPCameraRotationFinal", "APrimalCharacter"), ("BPCameraBaseOrientation", "APrimalCharacter"),
+        ("BPGetOverrideCameraInterpSpeed", "APrimalCharacter"), ("BP_OverrideRiderCameraCollisionSweep", "APrimalDinoCharacter"),
+    ] { out.push(PlayersEvent { name: e.0.clone(), owner: e.1.clone(), why: LOOKED.clone() }) }
     out
 }
 
@@ -582,6 +599,8 @@ fn check_players_events(dir: str, functions: Vec<StockFunction>) needs { std.sys
 }
 
 const UNRAISED: str = "only the player's own game raises it: a dedicated server's code jumps over the call"
+const PRESSED: str = "it answers a key the rider presses, which only the player's own game has"
+const LOOKED: str = "it moves a player's camera, which a server leaves to the player's own game"
 const DRAWN: str = "it draws on a player's screen, and a dedicated server has none"
 
 /// Leaves out the events a server never raises. A script may still call one itself, and then its class and every class
