@@ -29,4 +29,6 @@ gb=$(awk '/MemAvailable/ { print int($2 / 1048576) }' /proc/meminfo)
 cores=$((gb / 5 * 2))
 [ "$cores" -ge 1 ] || cores=1
 [ "$cores" -le "$(nproc)" ] || cores=$(nproc)
+# A new box has none of the server's packages, and the build does not fetch them.
+blood pkg fetch >/dev/null
 taskset -c "0-$((cores - 1))" bun truth/score.ts "$@"

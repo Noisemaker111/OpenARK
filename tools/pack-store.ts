@@ -1,9 +1,9 @@
 #!/usr/bin/env bun
-// Keeps what the recorded score plays where a GitHub runner can read it and nobody outside can: the recordings, the signed
-// Linux scorer and the list of game files, on a ref of our private tokens-and-context repo that no ordinary clone fetches.
+// Keeps what the recorded score plays where a GitHub runner can read it and nobody outside can: the recordings and the list of
+// game files (and, for a pack that still names one, its built scorer), on a ref of our private tokens-and-context repo that no ordinary clone fetches.
 // No game file goes there: the runner downloads those from Steam (runner-content.sh).
 //
-//   bun tools/pack-store.ts push             on the recorder's PC, after `record.ts stage`: stores this checkout's pack
+//   bun tools/pack-store.ts push             after `record.ts stage`: stores this checkout's recordings, new ones only
 //   bun tools/pack-store.ts ref [<commit>]   the ref that holds this checkout's pack, or a commit's
 //   bun tools/pack-store.ts place <dir>      on a runner: puts a fetched ref's recordings and scorer where score.ts reads them
 //   bun tools/pack-store.ts game <dir> <server>  on a runner: links the listed game files out of a downloaded server
@@ -22,21 +22,22 @@ function git(cwd: string, ...args: string[]): string {
   return r.stdout.toString();
 }
 
-const packAt = (commit?: string): Pack => JSON.parse(commit ? git(ROOT, "show", `${commit}:truth/pack.json`) : readFileSync(join(ROOT, "truth", "pack.json"), "utf8")) as Pack;
-/** Named by what the pack says, so line endings do not matter. */
-export const refOf = (pack: Pack): string => `refs/openark-pack/${createHash("sha256").update(JSON.stringify(pack)).digest("hex").slice(0, 16)}`;
+const packAt = (commit?: string): Stored => JSON.parse(commit ? git(ROOT, "show", `${commit}:truth/pack.json`) : readFileSync(join(ROOT, "truth", "pack.json"), "utf8")) as Stored;
+/** A pack names the recordings it is stored as, so a change of the scorer alone stores nothing. One from before it did is named by all it says. */
+type Stored = Pack & { stored?: string; linuxScorer?: string };
+export const refOf = (pack: Stored): string => `refs/openark-pack/${pack.stored ?? createHash("sha256").update(JSON.stringify(pack)).digest("hex").slice(0, 16)}`;
 
 function push(): void {
   const pack = packAt();
   const out = mkdtempSync(join(tmpdir(), "pack-store-"));
   try {
     cpSync(packDir(pack.files), join(out, "pack"), { recursive: true });
-    cpSync(join(STORE, "bin", pack.linuxScorer), join(out, "scorer"));
+    if (pack.linuxScorer) cpSync(join(STORE, "bin", pack.linuxScorer), join(out, "scorer"));
     cpSync(join(ROOT, "truth", "pack.json"), join(out, "pack.json"));
     writeFileSync(join(out, "game-files.list"), filesUnder(contentDir(pack.content)).join("\n") + "\n");
     git(out, "init", "-q");
     git(out, "-c", "core.autocrlf=false", "add", "-A", "-f");
-    git(out, "-c", "user.name=pack-store", "-c", "user.email=pack-store@localhost", "commit", "-qm", "recordings, scorer and game file list of one signed pack");
+    git(out, "-c", "user.name=pack-store", "-c", "user.email=pack-store@localhost", "commit", "-qm", "recordings and game file list of one pack");
     git(out, "push", "-q", "-f", STORE_REPO, `HEAD:${refOf(pack)}`);
     console.log(`stored ${refOf(pack)}`);
   } finally {
@@ -45,8 +46,9 @@ function push(): void {
 }
 
 function place(from: string): void {
-  const pack = JSON.parse(readFileSync(join(from, "pack.json"), "utf8")) as Pack;
+  const pack = JSON.parse(readFileSync(join(from, "pack.json"), "utf8")) as Stored;
   cpSync(join(from, "pack"), packDir(pack.files), { recursive: true });
+  if (!pack.linuxScorer) return;
   const scorer = join(STORE, "bin", pack.linuxScorer);
   mkdirSync(dirname(scorer), { recursive: true });
   cpSync(join(from, "scorer"), scorer);

@@ -33,6 +33,9 @@ export function fastImage(target: FastTarget): { exe: string; pdb: string } | un
   }
 }
 
+/** A new box has no `zstd`, which `tar --zstd` runs. */
+const UNZSTD = 'await Bun.write(Bun.stdout, new Response(Bun.stdin.stream().pipeThrough(new DecompressionStream("zstd"))))';
+
 /**
  * A T3 box starts with neither the game's exe and PDB nor the decompiler. They may not be public, so they stay in T3's
  * private folder, which a box reads through the gateway its git already uses. True when they were just put in place.
@@ -43,7 +46,7 @@ export function fetchBoxEngine(home = homedir()): boolean {
   const gateway = String(proxy.stdout).trim().replace(/\/$/, "");
   if (!gateway) return false;
   console.error("fetching the game's programs and symbols into this box (once, about 180 MB)");
-  const got = Bun.spawnSync(["bash", "-c", 'set -o pipefail; curl -fsS --retry 5 --retry-all-errors "$1/files/noisemaker111/openark/engine.tar.zst" | tar --zstd -x -C "$2"', "_", gateway, home], { stdout: "ignore", stderr: "pipe" });
+  const got = Bun.spawnSync(["bash", "-c", 'set -o pipefail; curl -fsS --retry 5 --retry-all-errors "$1/files/noisemaker111/openark/engine.tar.zst" | "$3" -e "$4" | tar -x -C "$2"', "_", gateway, home, process.execPath, UNZSTD], { stdout: "ignore", stderr: "pipe" });
   if (got.exitCode === 0) return true;
   // The address carries this box's pass.
   console.error(`could not fetch them: ${String(got.stderr).trim().replaceAll(gateway, "T3's gateway")}`);
