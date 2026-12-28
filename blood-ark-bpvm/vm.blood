@@ -297,6 +297,16 @@ priv fn resolve_sym(tbl: CompileSymbols, idx: i32) -> SymbolRef {
     }
 }
 
+/// What a class's variable is known by. The compiler gives the ones it makes the same names in every class, so a class and its
+/// parent each have one: those go by their class too. A script names a variable by where it is, never by its name alone.
+/// @derived UE4.5 EX_InstanceVariable UProperty
+priv fn own_name(sym: SymbolRef) -> str {
+    let .Some(owner) = sym.owner else { return sym.name.clone() }
+    let low = ascii_lower(sym.name)
+    if !low.starts_with("callfunc_") && !low.starts_with("k2node_") && !low.starts_with("temp_") { return sym.name.clone() }
+    "${sym.name}@$owner"
+}
+
 priv fn resolve_name(tbl: CompileSymbols, nr: NameRef) -> str {
     if nr.index >= 0i32 && nr.index.to_u64() < tbl.names.len() {
         let base = tbl.names[nr.index.to_u64()]
@@ -356,7 +366,9 @@ priv fn compile_raw_expr(
             }
             .Obj(idx) => {
                 mem += 8u32
-                decoded_args.push(.Sym(resolve_sym(tbl, idx)))
+                let sym = resolve_sym(tbl, idx)
+                if tok == OP_INSTANCE_VARIABLE { sym.name = own_name(sym) }
+                decoded_args.push(.Sym(move sym))
             }
             .Name(nr) => {
                 mem += 12u32

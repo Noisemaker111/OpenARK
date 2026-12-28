@@ -310,7 +310,7 @@ priv fn ArkNativeHost.thing_answer(mut host: ArkNativeHost, id: ObjectId, lower:
             if !args.is_empty() { args[0] = list[at.to_u64()].clone() }
             .Some(.Bool(true))
         }
-        // @derived ShooterGameServer.pdb APrimalDinoCharacter::SetCurrentAttackIndex AttackStatusStarted, LastAttackTime
+        // @derived ShooterGameServer.pdb APrimalDinoCharacter::SetCurrentAttackIndex AttackStatusStarted, AttackSelectionTime
         "setcurrentattackindex" => {
             let at = first.as_i32()
             let none = Vec.new<Value>()
@@ -318,7 +318,7 @@ priv fn ArkNativeHost.thing_answer(mut host: ArkNativeHost, id: ObjectId, lower:
             if at < 0i32 || at.to_u64() >= list.len() { return .Some(.None) }
             host.keep(id, "CurrentAttackIndex", .Byte(at.to_u8()))
             host.keep(id, "LastAttackIndex", .Byte(at.to_u8()))
-            list[at.to_u64()] = list[at.to_u64()].with_struct_field("LastAttackTime", .Double(host.world_time_seconds())).with_struct_field("AttackStatusStarted", .Bool(false))
+            list[at.to_u64()] = list[at.to_u64()].with_struct_field("AttackSelectionTime", .Double(host.world_time_seconds())).with_struct_field("AttackStatusStarted", .Bool(false))
             host.keep(id, "AttackInfos", .Array(move list))
             .None
         }

@@ -225,6 +225,11 @@ ANSWERS = {("Array_Get", 2)}
 NOWHERE = (0, 0)
 
 
+def own_name(name, class_path):
+    """The compiler gives the variables it makes the same names in every class: those go by their class too, as in our interpreter."""
+    return f"{name}@{class_path.rsplit('.', 1)[1]}" if re.match("(?i)(CallFunc|K2Node|Temp)_", name) else name
+
+
 class Frame:
     def __init__(self, function, at, thing):
         self.function, self.at, self.thing, self.waiting, self.step = function, at, thing, None, 0
@@ -906,7 +911,7 @@ class Asker:
                 prop = self.b.things[f"{self.b.class_path(p)}.{field}"]
                 for k in range(self.t.prop(prop)["count"]):
                     text = self.t.value(prop, at + offset + self.t.prop(prop)["size"] * k)
-                    self.say("set", name, field + (f"[{k}]" if k else ""), text)
+                    self.say("set", name, own_name(field, self.b.class_path(p)) + (f"[{k}]" if k else ""), text)
         for part, to, of in parts:
             native = of if of[0] != "/" else self.b.native_class(self.w.cooked.native(of))
             if self.t.filled(to, a.layouts.size(native)):
@@ -1096,7 +1101,7 @@ class Asker:
                 if marks & PARM and not marks & RETURNED:
                     out.append(("p:", name, self.b.named(f"{start}.{name}")))
         for each in reads:
-            out.append(("v:", each.rsplit(".", 1)[1], self.b.named(each)))
+            out.append(("v:", own_name(each.rsplit(".", 1)[1], each.rsplit(".", 1)[0]), self.b.named(each)))
         found = []
         for where, name, prop in out:
             try:
