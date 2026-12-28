@@ -1,0 +1,102 @@
+/// The post-process materials the map hands the camera, drawn after anti-aliasing.
+/// The island's `Global_PostProcess_Blueprint` lists `ARK_PostProcess_MIC`, ARK's colour enhancer, in `Settings.Blendables`.
+/// @derived FPostProcessing::Process, FRCPassPostProcessMaterial::Process (ShooterGame.pdb)
+namespace blood_ark_client
+
+/// One pipeline per material, and the picture each one reads.
+pub struct GpuPostMaterials {
+    pub bgl: u64
+    pub pipes: Vec<u64>
+    pub texs: Vec<u64>
+    pub views: Vec<u64>
+    pub bgs: Vec<u64>
+}
+
+/// @derived FRCPassPostProcessMaterial (ShooterGame.pdb)
+pub fn gpu_post_materials_empty() -> GpuPostMaterials {
+    GpuPostMaterials { bgl: 0u64, pipes: Vec.new<u64>(), texs: Vec.new<u64>(), views: Vec.new<u64>(), bgs: Vec.new<u64>() }
+}
+
+/// @derived FFinalPostProcessSettings::BlendableManager (ShooterGame.pdb)
+priv fn pm_game_file(content_root: str, package: str) -> Vec<u8> needs { std.sys.Fs } fails { Ue4Error } {
+    if !package.starts_with("/Game/") { fail Ue4Error { detail: "$package is not a game file" } }
+    let path = std.path.join(content_root, "${package[6u64..package.len()]}.uasset")
+    std.sys.Fs.read(path) catch { std.sys.IoError { .. } => fail Ue4Error { detail: "$path not found" } }
+}
+
+/// The shader of one blendable: a material, or an instance with its parent's graph and its own values.
+/// @derived UMaterialInstance::OverrideBlendableSettings (ShooterGame.pdb)
+pub fn post_blendable_wgsl(content_root: str, package: str) -> str needs { std.sys.Fs } fails { Ue4Error } {
+    let raw = pm_game_file(content_root, package)?
+    let pkg = parse_package(raw.view_of())?
+    let .Some(mic) = pkg.find_export_of_class("MaterialInstanceConstant") else { return post_material_wgsl(raw.view_of(), [])? }
+    let (props, _tail) = umg_read_export_properties(pkg, raw.view_of(), mic)?
+    let .Some(parent) = props.obj_opt("Parent") else { fail Ue4Error { detail: "$package has no parent" } }
+    let ex = pkg.exports[mic]
+    let values = mic_parameters(pkg, raw.view_of()[ex.serial_offset..ex.serial_offset + ex.serial_size])
+    let base = pm_game_file(content_root, parent.package)?
+    post_material_wgsl(base.view_of(), values.view_of())?
+}
+
+/// Builds a pipeline for every material the map's global post-process settings list.
+/// @derived FPostProcessing::Process (ShooterGame.pdb)
+pub fn gpu_post_materials_init(mut st: GpuPostMaterials, pvs_h: [u64]) needs { std.sys.Env, std.sys.Fs, std.sys.Stdio, WgpuFfi } {
+    if st.bgl != 0u64 || pvs_h.len() < 12u64 || pvs_h[5u64] == 0u64 || pvs_h[11u64] == 0u64 { return }
+    let .Some(root) = dxbc_find_ark_root() else { return }
+    let b = std.bytes.Bytes.with_capacity(48u64)
+    wgpu_bgl_push_samp(mut b, 16u32, WGPU_STAGE_FRAGMENT, true)
+    wgpu_bgl_push_tex(mut b, 32u32, WGPU_STAGE_FRAGMENT, WGPU_BGL_TEX_FLOAT, WGPU_VDIM_2D)
+    st.bgl = WgpuFfi.create_bgl(b.view_of())
+    let list = load_global_blendables("$root/ShooterGame/SeekFreeContent")
+    for i in 0..list.len() {
+        let made = try post_blendable_wgsl("$root/ShooterGame/Content", list[i])
+        match move made {
+            .Ok(wgsl) => {
+                let fs = wgpu_create_shader_str(wgsl)
+                let play = wgpu_create_pipeline_layout_2(st.bgl, pvs_h[11u64])
+                let pipe = pv_make_fs_pipe(play, pvs_h[5u64], "vs_pp_dxbc", fs, "fs_post_material",
+                    32u32, 2u32, WGPU_FMT_BGRA8_UNORM, WGPU_WRITE_ALL, false, 0u32, 0u32, 0u32, 0u32, 0u32, 0u32)
+                let _ = WgpuFfi.release(play)
+                let _ = WgpuFfi.release(fs)
+                if pipe != 0u64 { st.pipes.push(pipe) } else { std.sys.Stdio.eprintln("post-process material not built: ${list[i]}") }
+            }
+            .Err(e) => { std.sys.Stdio.eprintln("post-process material ${list[i]}: ${e.detail}") }
+        }
+    }
+}
+
+/// @derived FSceneRenderTargets::Allocate (ShooterGame.pdb)
+pub fn gpu_post_materials_rebuild_rts(mut st: GpuPostMaterials, t: GpuTargets, clamp_samp: u64) needs { WgpuFfi } {
+    for i in 0..st.bgs.len() { let _ = WgpuFfi.release(st.bgs[i]) }
+    for i in 0..st.views.len() { let _ = WgpuFfi.release(st.views[i]) }
+    for i in 0..st.texs.len() { let _ = WgpuFfi.release(st.texs[i]) }
+    st.bgs.clear(); st.views.clear(); st.texs.clear()
+    if t.width == 0u32 || t.height == 0u32 || clamp_samp == 0u64 { return }
+    for _ in 0..st.pipes.len() {
+        let tex = WgpuFfi.create_texture(t.width, t.height, 1u32, 1u32, WGPU_DIM_2D, WGPU_FMT_BGRA8_UNORM, WGPU_TEX_RENDER_ATTACHMENT | WGPU_TEX_BINDING, 0u32)
+        let view = WgpuFfi.create_view(tex, 0u32, 0u32, 0u32, 0u32, 0u32, 0u32, 0u32)
+        let g = std.bytes.Bytes.with_capacity(64u64)
+        wgpu_bg_push_samp(mut g, 16u32, clamp_samp)
+        wgpu_bg_push_view(mut g, 32u32, view)
+        st.texs.push(tex); st.views.push(view)
+        st.bgs.push(WgpuFfi.create_bg(st.bgl, g.view_of()))
+    }
+}
+
+/// Where anti-aliasing draws: the first material's input, or the screen when there is none.
+/// @derived FRenderingCompositePassContext output chain (ShooterGame.pdb)
+pub fn gpu_post_materials_input(st: GpuPostMaterials, screen: u64) -> u64 {
+    if st.views.len() == st.pipes.len() && st.views.len() > 0u64 { st.views[0u64] } else { screen }
+}
+
+/// Draws the materials one after another, the last onto the screen.
+/// @derived FRCPassPostProcessMaterial::Process (ShooterGame.pdb)
+pub fn gpu_post_materials_encode(enc: u64, mut scratch_rp: std.bytes.Bytes, st: GpuPostMaterials, screen: u64, vbg1: u64, vbo: u64) -> u32 needs { WgpuFfi } {
+    if st.views.len() != st.pipes.len() { return 0u32 }
+    let draws = 0u32
+    for i in 0..st.pipes.len() {
+        let to = if i + 1u64 < st.views.len() { st.views[i + 1u64] } else { screen }
+        draws += ge_fs_pass(enc, mut scratch_rp, to, WGPU_LOAD_CLEAR, st.pipes[i], st.bgs[i], vbg1, vbo)
+    }
+    draws
+}

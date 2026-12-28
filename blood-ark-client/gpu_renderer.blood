@@ -208,6 +208,7 @@ pub struct GpuRenderer {
     pub vol_taa: GpuVolTaaState
     pub light_shafts: GpuLightShaftsState
     pub uw_pp: GpuUnderwaterPpState
+    pub post_materials: GpuPostMaterials
     pub light_fn: GpuLightFn
     pub refl_env: GpuReflEnv
     pub tiled_light: GpuTiledLightState
@@ -308,6 +309,7 @@ pub fn gpu_renderer_empty() -> GpuRenderer {
         vol_taa: gpu_vol_taa_empty(),
         light_shafts: gpu_ls_empty(),
         uw_pp: gpu_uw_pp_empty(),
+        post_materials: gpu_post_materials_empty(),
         light_fn: gpu_light_fn_empty(),
         refl_env: gpu_refl_env_empty(),
         tiled_light: gpu_tl_empty(),
@@ -435,6 +437,7 @@ pub fn gpu_renderer_rebuild_rt_bgs(mut r: GpuRenderer) needs { WgpuFfi } {
     gpu_vol_taa_rebuild_rts(mut r.vol_taa, r.targets, r.clamp_samp, r.sky_clouds_view, r.atmo_irrad_view, r.atmo_trans_view, r.def_wht_view)
     gpu_ls_rebuild_rts(mut r.light_shafts, r.targets, r.clamp_samp, r.near_samp)
     gpu_uw_pp_rebuild_rts(mut r.uw_pp, r.targets, r.clamp_samp, r.near_samp)
+    gpu_post_materials_rebuild_rts(mut r.post_materials, r.targets, r.clamp_samp)
     gpu_light_fn_rebind(mut r.light_fn, r.targets.gbuf_depth_view, r.near_samp)
     gr_rebind_refl_env(mut r)
     gpu_tl_rebuild_rts(mut r.tiled_light, r.targets, r.clamp_samp, r.def_wht_view)
@@ -1278,6 +1281,7 @@ pub layer ArkWgpuHostBlood: ArkWgpuHost needs { std.sys.Env, std.sys.Fs, std.sys
             gpu_vol_taa_init(mut r.vol_taa, r.pvs_h.view_of())
             gpu_ls_init(mut r.light_shafts, r.pvs_h.view_of())
             gpu_uw_pp_init(mut r.uw_pp, r.pvs_h.view_of())
+            gpu_post_materials_init(mut r.post_materials, r.pvs_h.view_of())
             gpu_tl_init(mut r.tiled_light)
             gpu_dist_init(mut r.distortion, r.pvs_h.view_of())
             gpu_mb_init(mut r.motion_blur, r.pvs_h.view_of())

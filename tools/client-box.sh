@@ -73,21 +73,25 @@ if [ ! -e "$home/bundle/files/$land" ]; then
   mv "$home/land.part" "$home/bundle/files/$land"
 fi
 
-# What the bundle lacks and ARK's free dedicated server has: the sky's shaders, the cubemaps baked for reflections and the
-# maps that place the island-wide ones. Steam gives that server to anyone, so these come from there.
+# What the bundle lacks and ARK's free dedicated server has: the sky's shaders, the cubemaps baked for reflections, the
+# maps that place the island-wide ones and the graph of ARK's colour enhancer. Steam gives that server to anyone, so these come from there.
 free=$home/bundle/free
-if [ ! -e "$free/done" ]; then
+wanted=$(
+  cat <<'FILES'
+regex:(?i)^Engine[/\\]Binaries[/\\]ThirdParty[/\\]Simul[/\\]Win64[/\\]shaderbin[/\\].*\.fxo$
+regex:(?i)^ShooterGame[/\\]Content[/\\]ReflectionCaptures[/\\]TheIsland[/\\].*\.uasset$
+regex:(?i)^ShooterGame[/\\]Content[/\\]Maps[/\\]TheIslandSubMaps[/\\]MasterIBL.*\.umap$
+regex:(?i)^ShooterGame[/\\]Content[/\\]PrimalEarth[/\\]CoreBlueprints[/\\]ARK_PostProcess(_MIC)?\.uasset$
+FILES
+)
+if [ "$(cat "$free/done" 2>/dev/null)" != "$wanted" ]; then
   rm -rf "$home/steam" "$free"
   mkdir -p "$home/steam/tool" "$free"
   curl -fsSL -o "$home/steam/tool.zip" https://github.com/SteamRE/DepotDownloader/releases/download/DepotDownloader_3.4.0/DepotDownloader-linux-x64.zip
   echo "a999dec66b4850fc961bd50366696d23c2d0fad7b18790e6a5647b2f19097a53  $home/steam/tool.zip" | sha256sum -c --quiet -
   python3 -m zipfile -e "$home/steam/tool.zip" "$home/steam/tool"
   chmod +x "$home/steam/tool/DepotDownloader"
-  cat >"$home/steam/files" <<'FILES'
-regex:(?i)^Engine[/\\]Binaries[/\\]ThirdParty[/\\]Simul[/\\]Win64[/\\]shaderbin[/\\].*\.fxo$
-regex:(?i)^ShooterGame[/\\]Content[/\\]ReflectionCaptures[/\\]TheIsland[/\\].*\.uasset$
-regex:(?i)^ShooterGame[/\\]Content[/\\]Maps[/\\]TheIslandSubMaps[/\\]MasterIBL.*\.umap$
-FILES
+  echo "$wanted" >"$home/steam/files"
   "$home/steam/tool/DepotDownloader" -app 376030 -depot 376031 -os windows -filelist "$home/steam/files" -dir "$home/steam/out" -max-downloads 24 >"$home/steam.log" || { tail -5 "$home/steam.log"; exit 1; }
   (
     cd "$home/steam/out"
@@ -99,7 +103,7 @@ FILES
     done
   )
   rm -rf "$home/steam"
-  touch "$free/done"
+  echo "$wanted" >"$free/done"
 fi
 
 # ARK's files name each other without minding capitals, as Windows allows. The mount does the same. It lasts as long as this run,

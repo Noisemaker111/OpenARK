@@ -48,6 +48,25 @@ priv fn env_f32(b: [u8], idx: u64) -> f32 {
     std.f32.from_bits(std.bytes.load_u32_le(b, idx * 4u64))
 }
 
+/// The exposure stock's CPU side works with, from the packed post settings (`pp_cfg`): one over the
+/// middle of the auto-exposure range, times two to the bias.
+/// @derived ShooterGame.exe FRCPassPostProcessEyeAdaptation::ComputeExposureScaleValue (rva 0x39a1c70)
+pub fn exposure_scale_value(pp_cfg: [f32]) -> f32 {
+    if pp_cfg.len() < 80u64 { return 1.0f32 }
+    let hi = pp_cfg[9u64]
+    let lo = if hi < pp_cfg[8u64] { hi } else { pp_cfg[8u64] }
+    let mid = (lo + hi) * 0.5f32
+    std.f32.pow(2.0f32, pp_cfg[79u64]) / (if mid > 0.0001f32 { mid } else { 0.0001f32 })
+}
+
+test "exposure is what stock uploads at noon and at night" {
+    let pp = Vec.filled(108u64, 0.0f32)
+    pp[8u64] = 0.995f32; pp[9u64] = 2.9f32
+    assert std.f32.abs(exposure_scale_value(pp.view_of()) - 0.5135f32) < 0.0001f32
+    pp[8u64] = 0.45f32; pp[9u64] = 0.45f32
+    assert std.f32.abs(exposure_scale_value(pp.view_of()) - 2.2222f32) < 0.0001f32
+}
+
 /// Computes and uploads all deferred lighting, skylight, Bruneton atmo fog, bloom/FXAA, and
 /// `FilmPostSetConstants` tonemap constant buffers via `WgpuFfi`, plus publishes trace scalars.
 /// @derived TDeferredLightPS, TDynamicSkyLightDiffusePS, TAtmosphericFogPS, FPostProcessTonemapPS0
@@ -76,8 +95,6 @@ pub fn gpu_env_write_frame_cbs(st: GpuEnvState, uniforms: [u8], inv_vp: [f32]) n
     let camx = env_f32(uniforms, 32u64); let camy = env_f32(uniforms, 33u64); let camz = env_f32(uniforms, 34u64)
     let sx = env_f32(uniforms, 36u64); let sy = env_f32(uniforms, 37u64); let sz = env_f32(uniforms, 38u64)
     let fog_dens = env_f32(uniforms, 43u64)
-    let expo_raw = env_f32(uniforms, 47u64)
-    let expo = if expo_raw < 0.05f32 { 1.0f32 } else { expo_raw }
     let amb_sc = env_f32(uniforms, 71u64)
 
     let ps = st.pp_set && st.pp_cfg.len() >= 48u64
@@ -98,7 +115,7 @@ pub fn gpu_env_write_frame_cbs(st: GpuEnvState, uniforms: [u8], inv_vp: [f32]) n
     let pp_sat = pp_sat * (1.0f32 - uw) + 0.8f32 * uw
     let pp_vignette = (if ps { st.pp_cfg[47u64] } else { 0.33f32 }) * (1.0f32 - uw) + 0.87f32 * uw
 
-    let eff_expo = if ps { expo / (if pp_ae_min > 0.1f32 { pp_ae_min } else { 0.1f32 }) } else { expo }
+    let exposure = exposure_scale_value(st.pp_cfg.view_of())
     let sun_max = 0.001f32
     for c in 0u64..3u64 {
         let v = env_f32(uniforms, 64u64 + c)
@@ -112,7 +129,7 @@ pub fn gpu_env_write_frame_cbs(st: GpuEnvState, uniforms: [u8], inv_vp: [f32]) n
     if bloom_setup_cb0 != 0u64 {
         let bs0 = Vec.filled(19u64 * 4u64, 0.0f32)
         bs0[2u64] = 1.0f32 / hwf; bs0[3u64] = 1.0f32 / hhf
-        bs0[72u64] = pp_bloom_thr; bs0[73u64] = eff_expo
+        bs0[72u64] = pp_bloom_thr; bs0[75u64] = exposure
         let _ = wgpu_write_f32s(bloom_setup_cb0, bs0.view_of())
     }
     let ds_cbs: Vec<u64> = [ds_cb0, ds_cb1, ds_cb2, ds_cb3]
@@ -247,11 +264,9 @@ pub fn gpu_env_write_frame_cbs(st: GpuEnvState, uniforms: [u8], inv_vp: [f32]) n
     let sat = env_clamp(if pp_sat > 0.05f32 && pp_sat < 2.5f32 { pp_sat } else { 1.06f32 }, 0.0f32, 2.0f32)
     let contrast = env_clamp(pp_contrast, 0.0f32, 1.0f32) + 1.0f32
     let dyn_rng = 16.0f32
-    // ShooterGame.exe FilmPostSetConstants (0x39dbfc0): GlobalExposure is 1 / adapted_luma (~0.5135 at noon <= 1.0 -> t_toe = 0 -> MinFilmToeAmount = 0.78).
-    let ae_lo = if pp_ae_min > 1.0f32 { pp_ae_min } else { 1.0f32 }
-    let global_expo = 1.0f32 / (ae_lo + (pp_ae_max - pp_ae_min) * 0.5f32 * day_f)
-    let t_toe = env_clamp((global_expo - 1.0f32) / 0.7f32, 0.0f32, 1.0f32)
-    let toe_amt = env_clamp((0.084f32 - 0.78f32) * t_toe + 0.78f32, 0.0f32, 1.0f32)
+    // `MinFilmToeAmount`: the toe would open as `GlobalExposure` passes 1.0, but that stays 0. Stock copies it from
+    // `LastExposure`, which is read back only under `bUpdateLastExposure`, and nothing ever sets that.
+    let toe_amt = 0.78f32
     let f15_toe = env_clamp((1.0f32 - toe_amt) * 0.18f32, 0.0225f32, 0.16875f32)
     let f26_heal = 0.82f32
     let f6_luma = 32.0f32
@@ -292,19 +307,16 @@ pub fn gpu_env_write_frame_cbs(st: GpuEnvState, uniforms: [u8], inv_vp: [f32]) n
     tm_cb0[92u64] = ch1; tm_cb0[93u64] = ch2
     tm_cb0[96u64] = f6_luma * 0.2126f32; tm_cb0[97u64] = f6_luma * 0.7152f32; tm_cb0[98u64] = f6_luma * 0.0722f32
     tm_cb0[100u64] = 1.0f32; tm_cb0[101u64] = 1.0f32; tm_cb0[102u64] = 1.0f32
-    // Apply cooked TheIsland.umap PostProcessVolume Bloom2/3Tint from pp_cfg[29..36]
     for c in 0u64..3u64 {
         tm_cb0[104u64 + c] = st_v[c] * st_inv - 1.0f32
         tm_cb0[108u64 + c] = 1.0f32
-        let bt = if ps { 0.5f32 * (st.pp_cfg[29u64 + c] + st.pp_cfg[33u64 + c]) } else { 1.0f32 }
-        let bt_c = if bt > 0.05f32 { bt } else { 1.0f32 }
-        tm_cb0[112u64 + c] = pp_bloom_int * bt_c * 0.021f32
+        // `ColorScale1`, white times `BloomIntensity`: the stages' tints are already in their blur weights.
+        tm_cb0[112u64 + c] = pp_bloom_int
     }
-    tm_cb0[0u64] = eff_expo
     tm_cb0[123u64] = env_clamp(pp_vignette, 0.0f32, 1.0f32)
     tm_cb0[129u64] = 1.0f32
     let dirt = if ps && has_dirt { st.pp_cfg[44u64] } else { 0.0f32 }
-    let tm_cb1: Vec<f32> = [dirt, dirt, dirt, 1.0f32]
+    let tm_cb1: Vec<f32> = [dirt, dirt, dirt, exposure]
     if tonemap_cb0 != 0u64 { let _ = wgpu_write_f32s(tonemap_cb0, tm_cb0.view_of()) }
     if tonemap_cb1 != 0u64 { let _ = wgpu_write_f32s(tonemap_cb1, tm_cb1.view_of()) }
 
@@ -318,7 +330,7 @@ pub fn gpu_env_write_frame_cbs(st: GpuEnvState, uniforms: [u8], inv_vp: [f32]) n
     tr[23u64] = af_cb1[420u64]; tr[24u64] = af_cb1[424u64]; tr[25u64] = af_cb1[428u64]
     tr[26u64] = af_cb1[436u64]; tr[27u64] = af_cb1[437u64]; tr[28u64] = af_cb1[438u64]
     tr[29u64] = 0.75f32; tr[30u64] = 0.76f32; tr[31u64] = pp_ae_min; tr[32u64] = pp_ae_max; tr[33u64] = 3.0f32; tr[34u64] = 3.0f32
-    tr[35u64] = pp_sat; tr[36u64] = pp_contrast; tr[37u64] = pp_bloom_int; tr[38u64] = pp_bloom_thr; tr[39u64] = pp_vignette; tr[40u64] = dirt; tr[41u64] = eff_expo
+    tr[35u64] = pp_sat; tr[36u64] = pp_contrast; tr[37u64] = pp_bloom_int; tr[38u64] = pp_bloom_thr; tr[39u64] = pp_vignette; tr[40u64] = dirt; tr[41u64] = exposure
     for i in 0u64..6u64 { tr[42u64 + i] = tm_cb0[88u64 + i] }
     let tb = std.bytes.Bytes.with_capacity(48u64 * 4u64)
     for i in 0u64..48u64 { tb.push_u32_le(tr[i].to_bits()) }
