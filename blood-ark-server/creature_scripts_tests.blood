@@ -1,0 +1,29 @@
+namespace blood_ark_server
+
+@tag("game-files")
+test "a holiday Gacha rolls what it produces and moves on to another crystal" {
+    provide { std.sys.Host } {
+        let srv = ArkServer.new("Scripts", "TheIsland", 7777u16, spawn_dino_herd(1u64))
+        srv.load_cooked_content("")
+        let .Some(gacha) = srv.ensure_dino_species("Gacha_Claus_Character_BP_C") else { assert false; return }
+        let ai = srv.spawn_wild_dino(gacha, Vec3.zero(), -1.0e9f32, 10i32, 0.0f32)
+        srv.start_creature_script(ai)
+        let .Some((layout, vals, known)) = srv.with_script_values(ai, srv.build_dino_props(ai)) else { assert false; return }
+        // Mistletoe, two empty places for its missing uncommon list, then coal three times.
+        let .Some(.Array { items }) = layout.get_by_name(vals, "ResourceProduction") else { assert false; return }
+        assert items.len() == 6u64
+        let .Struct { fields: coal } = items[5] else { assert false; return }
+        assert coal[1] == .Float { v: 2.0f32 } && coal[0] != .Object { v: NetworkGuid.invalid() }
+        assert items[1] == .Struct { fields: [.Object { v: NetworkGuid.invalid() }, .Float { v: 0.0f32 }] }
+        assert layout.get_by_name(known.values, "ResourceProduction") == .Some(.Array { items: Vec.new<RepPropValue>() })
+        // One pick in three stays on the crystal it was on.
+        let moved = false
+        for _ in 0..6000u64 {
+            srv.tick_count += 1u64
+            srv.run_creature_scripts(1.0f32 / 30.0f32)
+            let .Some((_, now, _)) = srv.with_script_values(ai, srv.build_dino_props(ai)) else { assert false; return }
+            if layout.get_by_name(now, "CurrentPool") != .Some(.Int32 { v: 0i32 }) { moved = true; break }
+        }
+        assert moved
+    }
+}

@@ -1,0 +1,394 @@
+namespace openark_ui
+
+// ARK's Workshop mod files on disk, as `installer/src/workshop_install.rs` and
+// `helpers/steam-content/src/modcache.rs` of v0.1.20 wrote them: `<id>\` unpacked (`.z` chunks
+// decoded, `.uncompressed_size` sidecars dropped) plus `<id>.mod`, written last. A mod's version is
+// the `GUID` pair in its descriptor, the same one a server advertises.
+
+priv const Z_SIGNATURE: u64 = 0x9E2A_83C1u64
+priv const Z_MAX_BYTES: u64 = 2_147_483_648u64
+/// The bytes `33 FF 22 FF` before a descriptor's key/value pairs.
+priv const DESCRIPTOR_MARK: u64 = 0xFF22_FF33u64
+
+pub fn mod_path_exists(path: str) -> bool needs { std.sys.Fs } {
+    try { std.sys.Fs.exists(path)? } catch { std.sys.IoError { .. } => false }
+}
+
+pub fn mod_list_dir(path: str) -> Vec<std.sys.DirEntry> needs { std.sys.Fs } {
+    try { std.sys.Fs.list(path)? } catch { std.sys.IoError { .. } => [] }
+}
+
+priv fn mod_read(path: str) -> Option<Vec<u8>> needs { std.sys.Fs } {
+    try { .Some(std.sys.Fs.read(path)?) } catch { std.sys.IoError { .. } => .None }
+}
+
+pub fn mod_make_dirs(path: str) -> bool needs { std.sys.Fs } {
+    try { std.sys.Fs.make_dir_all(path)?; true } catch { std.sys.IoError { .. } => false }
+}
+
+priv fn mod_remove_tree(path: str) -> bool needs { std.sys.Fs } {
+    try { std.sys.Fs.remove_tree(path)?; true } catch { std.sys.IoError { .. } => false }
+}
+
+priv fn mod_rename(from: str, to: str) -> bool needs { std.sys.Fs } {
+    try { std.sys.Fs.rename(from, to)?; true } catch { std.sys.IoError { .. } => false }
+}
+
+priv fn mod_write(path: str, data: [u8]) -> bool needs { std.sys.Fs } {
+    let owned: Vec<u8> = Vec.with_capacity(data.len())
+    for b in data { owned.push(b) }
+    try { std.sys.Fs.write(path, owned)?; true } catch { std.sys.IoError { .. } => false }
+}
+
+/// Copies one file and keeps its modification time.
+priv fn mod_copy_file(from: str, to: str) -> bool needs { std.sys.Fs } {
+    let copied = try {
+        let _ = std.sys.Fs.copy_file(from, to)?
+        true
+    } catch { std.sys.IoError { .. } => false }
+    copied && keep_time(from, to)
+}
+
+/// Best effort: a filesystem that refuses the time still has the file.
+priv fn keep_time(from: str, to: str) -> bool needs { std.sys.Fs } {
+    try {
+        let at = std.sys.Fs.stat(from)?.modified
+        std.sys.Fs.set_times(to, std.sys.FileTime.Omit, std.sys.FileTime.At { value: at })?
+        true
+    } catch { std.sys.IoError { .. } => true }
+}
+
+priv fn le_value(data: [u8], at: u64, width: u64) -> u64 {
+    let out: u64 = 0
+    for i in 0..width { out |= data[at + i].to_u64() << (8 * i) }
+    out
+}
+
+priv fn take_u32(data: [u8], mut at: u64) -> Option<u64> {
+    if at + 4 > data.len() { return .None }
+    let v = le_value(data, at, 4)
+    at += 4
+    .Some(v)
+}
+
+/// Unreal's `FString`: a positive byte length or a negative UTF-16 length, NUL included.
+priv fn take_fstring(data: [u8], mut at: u64) -> Option<str> {
+    let .Some(raw) = take_u32(data, mut at) else { return .None }
+    if raw < 0x8000_0000u64 {
+        if raw > data.len() - at { return .None }
+        let end = if raw > 0 && data[at + raw - 1] == 0u8 { at + raw - 1 } else { at + raw }
+        let text = std.bytes.Bytes.with_capacity(end - at)
+        text.push_bytes(data[at..end])
+        at += raw
+        return .Some(text.into_str_lossy())
+    }
+    let units = 0x1_0000_0000u64 - raw
+    if units * 2 > data.len() - at { return .None }
+    let wide: Vec<u16> = []
+    for i in 0..units {
+        let u = le_value(data, at + i * 2, 2).to_u16()
+        if u != 0u16 || i + 1 < units { wide.push(u) }
+    }
+    at += units * 2
+    .Some(std.utf16.utf16_to_utf8_lossy(wide.view_of()))
+}
+
+priv fn put_fstring(mut out: std.bytes.Bytes, text: str) {
+    if text.is_empty() {
+        out.push_u32_le(0u32)
+        return
+    }
+    out.push_u32_le((text.len() + 1).to_u32())
+    out.push_str(text)
+    out.push_byte(0u8)
+}
+
+/// The mod's name and map names from its `mod.info`.
+pub struct ModInfo {
+    pub name: str
+    pub maps: Vec<str>
+}
+
+pub fn parse_mod_info(info: [u8]) -> Option<ModInfo> {
+    let at: u64 = 0
+    let .Some(name) = take_fstring(info, mut at) else { return .None }
+    let .Some(count) = take_u32(info, mut at) else { return .None }
+    if count > 1024 { return .None }
+    let maps: Vec<str> = []
+    for _ in 0..count {
+        let .Some(m) = take_fstring(info, mut at) else { return .None }
+        maps.push(m)
+    }
+    .Some(ModInfo { name, maps })
+}
+
+/// `<id>.mod`, byte for byte as ASE's Workshop installer writes it: id, empty title, install path,
+/// map names, the mark, then `modmeta.info`.
+pub fn mod_descriptor(id: u64, info: [u8], meta: Option<Vec<u8>>) -> Option<Vec<u8>> {
+    let .Some(parsed) = parse_mod_info(info) else { return .None }
+    let out = std.bytes.Bytes.new()
+    out.push_u64_le(id)
+    put_fstring(mut out, "")
+    put_fstring(mut out, "../../../ShooterGame/Content/Mods/${id}")
+    out.push_u32_le(parsed.maps.len().to_u32())
+    for m in parsed.maps { put_fstring(mut out, m) }
+    out.push_u32_le(DESCRIPTOR_MARK.to_u32())
+    out.push_u32_le(2u32)
+    match meta {
+        .Some(m) => {
+            out.push_byte(1u8)
+            out.push_bytes(m.view_of())
+        }
+        .None => out.push_byte(0u8)
+    }
+    .Some(std.bytes.Bytes.into_vec(move out))
+}
+
+priv fn valid_guid(text: str) -> Option<str> {
+    let s = text.trim()
+    if s.len() != 32 { return .None }
+    for i in 0..s.len() {
+        let c = s.byte(i)
+        if hex_nibble(c).is_none() { return .None }
+    }
+    .Some(ascii_upper(s))
+}
+
+priv fn guid_in_pairs(data: [u8], start: u64, limit: u64) -> Option<str> {
+    let at = start
+    for _ in 0..limit {
+        if at >= data.len() { break }
+        let .Some(key) = take_fstring(data, mut at) else { return .None }
+        let .Some(value) = take_fstring(data, mut at) else { return .None }
+        if key == "GUID" { return valid_guid(value) }
+    }
+    .None
+}
+
+/// The `GUID` of a `<id>.mod` descriptor. `.None` when it has none, so its version is unknown.
+pub fn dot_mod_guid(data: [u8]) -> Option<str> {
+    let at: u64 = 8
+    if data.len() < at { return .None }
+    let .Some(_) = take_fstring(data, mut at) else { return .None }
+    let .Some(_) = take_fstring(data, mut at) else { return .None }
+    let .Some(maps) = take_u32(data, mut at) else { return .None }
+    if maps > 1024 { return .None }
+    for _ in 0..maps {
+        let .Some(_) = take_fstring(data, mut at) else { return .None }
+    }
+    let .Some(mark) = take_u32(data, mut at) else { return .None }
+    if mark != DESCRIPTOR_MARK { return .None }
+    // The version word and the "has metadata" byte.
+    let .Some(_) = take_u32(data, mut at) else { return .None }
+    at += 1
+    let .Some(pairs) = take_u32(data, mut at) else { return .None }
+    if pairs > 1024 { return .None }
+    guid_in_pairs(data, at, pairs)
+}
+
+/// The `GUID` of a `modmeta.info`: a pair count then `FString` pairs.
+pub fn modmeta_guid(data: [u8]) -> Option<str> {
+    if data.len() >= 4 {
+        let pairs = le_value(data, 0, 4)
+        if pairs > 0 && pairs <= 1024 {
+            if guid_in_pairs(data, 4, pairs) is .Some(g) { return .Some(g) }
+        }
+    }
+    guid_in_pairs(data, 0, 1024)
+}
+
+/// An empty advertised hash accepts any complete copy; otherwise the GUIDs must match.
+pub fn mod_version_ok(want: str, got: Option<str>) -> bool {
+    if want.is_empty() { return true }
+    match got {
+        .Some(g) => eq_ascii_ci(g, want)
+        .None => false
+    }
+}
+
+pub fn mods_dir_guid(mods_dir: str, id: u64) -> Option<str> needs { std.sys.Fs } {
+    let .Some(data) = mod_read("${mods_dir}\\${id}.mod") else { return .None }
+    dot_mod_guid(data.view_of())
+}
+
+/// A mod is installed only when the unpacked tree and its descriptor both exist.
+pub fn mod_installed_at(mods_dir: str, id: u64) -> bool needs { std.sys.Fs } {
+    mod_path_exists("${mods_dir}\\${id}.mod") && mod_path_exists("${mods_dir}\\${id}\\mod.info")
+}
+
+pub fn mod_ready_at(mods_dir: str, id: u64, hash: str) -> bool needs { std.sys.Fs } {
+    mod_installed_at(mods_dir, id) && mod_version_ok(hash, mods_dir_guid(mods_dir, id))
+}
+
+/// Every file under `root`, relative, with `\` separators.
+priv fn walk_files(root: str, rel: str, mut out: Vec<str>) needs { std.sys.Fs } {
+    let dir = if rel.is_empty() { root.clone() } else { "${root}\\${rel}" }
+    for ent in mod_list_dir(dir) {
+        let child = if rel.is_empty() { ent.name.clone() } else { "${rel}\\${ent.name}" }
+        if ent.kind is .Dir {
+            walk_files(root, child, mut out)
+        } else if ent.kind is .File {
+            out.push(child)
+        }
+    }
+}
+
+/// Bytes of the installed pair, `0` when it is not installed.
+pub fn mod_bytes_at(mods_dir: str, id: u64) -> u64 needs { std.sys.Fs } {
+    if !mod_installed_at(mods_dir, id) { return 0 }
+    let files: Vec<str> = ["${id}.mod"]
+    let inside: Vec<str> = []
+    walk_files("${mods_dir}\\${id}", "", mut inside)
+    for f in inside { files.push("${id}\\${f}") }
+    let total: u64 = 0
+    for f in files {
+        let len = try { std.sys.Fs.stat("${mods_dir}\\${f}")?.len } catch { std.sys.IoError { .. } => 0u64 }
+        total += len
+    }
+    total
+}
+
+/// Decodes an ARK `.z` file: signature, chunk size, packed and unpacked totals, the chunk table,
+/// then one zlib stream per chunk.
+pub fn decompress_ark_z(data: [u8]) -> Result<Vec<u8>, str> {
+    let cut = "a downloaded .z file is cut short"
+    if data.len() < 32 { return .Err(cut) }
+    if le_value(data, 0, 8) != Z_SIGNATURE { return .Err("not an ARK .z file") }
+    let total = le_value(data, 24, 8)
+    if total > Z_MAX_BYTES { return .Err("a downloaded .z file is too large") }
+    let packed: Vec<u64> = []
+    let at: u64 = 32
+    let sum: u64 = 0
+    while sum < total {
+        if at + 16 > data.len() { return .Err(cut) }
+        let c = le_value(data, at, 8)
+        let u = le_value(data, at + 8, 8)
+        if u == 0 || u > total - sum || c > data.len() { return .Err("a downloaded .z file has a bad chunk table") }
+        packed.push(c)
+        sum += u
+        at += 16
+    }
+    let out: Vec<u8> = Vec.with_capacity(total)
+    for c in packed {
+        if c > data.len() - at { return .Err(cut) }
+        let options = std.compress.deflate.Options { max_out: total + 1 }
+        let plain = std.compress.deflate.inflate_zlib(data[at..(at + c)], options) catch {
+            err => return .Err("zlib: ${std.text.show(err)}")
+        }
+        for b in plain { out.push(b) }
+        at += c
+    }
+    if out.len() != total { return .Err("a .z file unpacked to the wrong size") }
+    .Ok(out)
+}
+
+/// Puts the staged tree and then the descriptor in place. The old tree is moved aside first, so a
+/// file ARK holds open leaves the installed mod whole.
+priv fn swap_in(staging: str, mods_dir: str, id: u64, descriptor: [u8]) -> Result<(), str> needs { std.sys.Fs } {
+    let dest = "${mods_dir}\\${id}"
+    let aside = "${mods_dir}\\.${id}.old"
+    let _ = mod_remove_tree(aside)
+    let replacing = mod_path_exists(dest)
+    if replacing && !mod_rename(dest, aside) {
+        let _ = mod_remove_tree(staging)
+        return .Err("Mod ${id} is in use. Close ARK, then install it again.")
+    }
+    if !mod_rename(staging, dest) {
+        if replacing { let _ = mod_rename(aside, dest) }
+        let _ = mod_remove_tree(staging)
+        return .Err("Could not put mod ${id} into ${mods_dir}.")
+    }
+    let target = "${mods_dir}\\${id}.mod"
+    let tmp = "${mods_dir}\\.${id}.mod.tmp"
+    let _ = fs_try_remove(target)
+    let written = mod_write(tmp, descriptor) && mod_rename(tmp, target)
+    let _ = mod_remove_tree(aside)
+    if !written {
+        let _ = fs_try_remove(tmp)
+        return .Err("Could not write ${target}. Check the free space on that drive.")
+    }
+    .Ok(())
+}
+
+/// The `WindowsNoEditor` (or Linux) folder of a downloaded Workshop item that holds a `mod.info`.
+pub fn mod_tree_root(tree: str) -> Option<str> needs { std.sys.Fs } {
+    for sub in ["WindowsNoEditor", "LinuxNoEditor"] {
+        let root = "${tree}\\${sub}"
+        if mod_path_exists("${root}\\mod.info") { return .Some(root) }
+    }
+    .None
+}
+
+pub fn mod_tree_guid(tree: str) -> Option<str> needs { std.sys.Fs } {
+    let .Some(root) = mod_tree_root(tree) else { return .None }
+    let .Some(data) = mod_read("${root}\\modmeta.info") else { return .None }
+    modmeta_guid(data.view_of())
+}
+
+priv fn unpack_one(source: str, staging: str, rel: str) -> Result<(), str> needs { std.sys.Fs } {
+    let from = "${source}\\${rel}"
+    let packed = rel.ends_with(".z")
+    let to = if packed { "${staging}\\${rel[0..(rel.len() - 2)]}" } else { "${staging}\\${rel}" }
+    if path_parent_dir(to) is .Some(parent) {
+        if !mod_make_dirs(parent) { return .Err("Could not create ${parent}.") }
+    }
+    if !packed {
+        if !mod_copy_file(from, to) { return .Err("Could not write ${to}. Check the free space on that drive.") }
+        return .Ok(())
+    }
+    let .Some(raw) = mod_read(from) else { return .Err("Could not read ${from}.") }
+    match decompress_ark_z(raw.view_of()) {
+        .Ok(plain) => {
+            if !mod_write(to, plain.view_of()) { return .Err("Could not write ${to}. Check the free space on that drive.") }
+            .Ok(())
+        }
+        .Err(why) => .Err("${rel}: ${why}")
+    }
+}
+
+/// Unpacks a downloaded Workshop item (SteamCMD's or Steam's folder) into `mods_dir\<id>`.
+pub fn unpack_mod_tree(tree: str, mods_dir: str, id: u64) -> Result<(), str> needs { std.sys.Fs } {
+    let .Some(source) = mod_tree_root(tree) else { return .Err("the download of mod ${id} has no mod.info") }
+    let .Some(info) = mod_read("${source}\\mod.info") else { return .Err("Could not read mod ${id}'s mod.info.") }
+    let .Some(descriptor) = mod_descriptor(id, info.view_of(), mod_read("${source}\\modmeta.info")) else {
+        return .Err("mod ${id}'s mod.info is unreadable")
+    }
+    let staging = "${mods_dir}\\.${id}.unpacking"
+    let _ = mod_remove_tree(staging)
+    if !mod_make_dirs(staging) { return .Err("Could not create ${staging}.") }
+    let files: Vec<str> = []
+    walk_files(source, "", mut files)
+    for rel in files {
+        if rel.ends_with(".uncompressed_size") { continue }
+        if unpack_one(source, staging, rel) is .Err(why) {
+            let _ = mod_remove_tree(staging)
+            return .Err(why)
+        }
+    }
+    swap_in(staging, mods_dir, id, descriptor.view_of())
+}
+
+/// Copies one installed pair from another `Content\Mods` folder, keeping file times.
+pub fn copy_mod_pair(from_mods: str, mods_dir: str, id: u64) -> Result<(), str> needs { std.sys.Fs } {
+    let source = "${from_mods}\\${id}"
+    let .Some(descriptor) = mod_read("${from_mods}\\${id}.mod") else { return .Err("Could not read mod ${id} in ${from_mods}.") }
+    let staging = "${mods_dir}\\.${id}.copying"
+    let _ = mod_remove_tree(staging)
+    if !mod_make_dirs(staging) { return .Err("Could not create ${staging}.") }
+    let files: Vec<str> = []
+    walk_files(source, "", mut files)
+    for rel in files {
+        let to = "${staging}\\${rel}"
+        let ready = match path_parent_dir(to) {
+            .Some(parent) => mod_make_dirs(parent)
+            .None => true
+        }
+        if !ready || !mod_copy_file("${source}\\${rel}", to) {
+            let _ = mod_remove_tree(staging)
+            return .Err("Could not copy mod ${id} into ${mods_dir}. Check the free space on that drive.")
+        }
+    }
+    if swap_in(staging, mods_dir, id, descriptor.view_of()) is .Err(why) { return .Err(why) }
+    let _ = keep_time("${from_mods}\\${id}.mod", "${mods_dir}\\${id}.mod")
+    .Ok(())
+}

@@ -8,7 +8,11 @@ priv const STEAM_UNINSTALL_ARK: str = "steam://uninstall/346110"
 priv const LOOK_EVERY_NS: u64 = 1_000_000_000
 
 @derive(Eq, Show, Copy)
-pub enum TinyMsg { Open, Close, Go, KeepBoth }
+pub enum TinyMsg { Open, Close, Go, KeepBoth, AskRemove, KeepInstall, Remove, UseFull, UseTiny }
+
+/// A Settings change to an installed Tiny, run off the UI thread.
+@derive(Eq, Show, Copy)
+pub enum TinyChange { Remove, UseFull, UseTiny }
 
 pub struct TinyScreen {
     pub open: bool = false
@@ -31,17 +35,74 @@ pub struct TinyScreen {
     pub looked_ns: u64 = 0
     pub install_wanted: bool = false
     pub cancel_wanted: bool = false
+    /// "Remove Tiny" was pressed once; the second press removes it.
+    pub remove_armed: bool = false
+    pub change_wanted: Option<TinyChange> = .None
+    /// How the step before this one ended.
+    pub note: str = ""
+    /// Bytes "Remove Tiny" would free; `0` until measured.
+    pub remove_bytes: u64 = 0
+    pub measure_wanted: bool = false
+}
+
+priv const TINY_STOPPED_NOTE: str = "Steam's download is gone and its space is freed. Your ARK key stays in Steam."
+priv const TINY_REMOVED_NOTE: str = "Full ARK removed from Steam. Tiny keeps working: Steam keeps your key."
+
+/// What the step reached from `from` says about how `from` ended.
+pub fn tiny_end_note(from: TinyStep, to: TinyStep) -> str {
+    if from == .StopDownload && to == .Download { return TINY_STOPPED_NOTE.clone() }
+    if from == .FreeSpace && to == .Ready { return TINY_REMOVED_NOTE.clone() }
+    ""
+}
+
+/// The line under "Remove Tiny" once it is armed.
+pub fn tiny_remove_words(bytes: u64) -> str {
+    let frees = if bytes > 0u64 { "Frees ${fmt_join_bytes(bytes)}. " } else { "" }
+    "${frees}Your Steam game and saves stay untouched."
+}
+
+/// A join that waits on Tiny setup, shown as its first join stage (v0.1.20's `setup_tiny`).
+pub fn tiny_join_snapshot(t: TinyScreen, target: str, map: str) -> JoinSnapshot {
+    let snap = launch_snapshot("tiny-setup", 0u64, target, map, true, 0u64)
+    snap.stage = "setup_tiny"
+    snap.substate = match t.step {
+        .Unlock => "tiny_unlock_steam"
+        .StopDownload => "tiny_stop_steam_download"
+        .Download => "tiny_download_core"
+        .FromFull => "tiny_hydrate_local"
+        _ => "none"
+    }
+    if t.installing && t.total > 0u64 {
+        snap.progress.bytes_done = t.done
+        snap.progress.bytes_expected = .Some(t.total)
+    }
+    snap
+}
+
+/// Bytes the files in Tiny's own record take.
+pub fn tiny_install_bytes(dir: str) -> u64 needs { std.sys.Fs } {
+    let .Some(raw) = fs_try_read_text("${dir}\\${TINY_RECEIPT}") else { return 0u64 }
+    let total: u64 = 0u64
+    match tiny_record_files(raw) {
+        .Ok(files) => { for rel in files { total += file_len("${dir}\\${rel}") } }
+        .Err(_) => {}
+    }
+    total
 }
 
 pub enum TinyEvent {
     Observed { seen: TinySteam, dir: str, libraries: Vec<str>, error: str }
     Progress(TinyProgress)
     Installed(Result<str, str>)
+    Changed(Result<str, str>)
+    Measured(u64)
 }
 
 pub enum TinyCmd {
     Look { steam_root: str, dir: str, keep_lists: bool }
     Install { request: TinyRequest }
+    Change { change: TinyChange, steam_root: str, tiny_dir: str, local_app_data: Option<str> }
+    Measure { tiny_dir: str }
 }
 
 priv fn open_tiny(mut s: AppState) {
@@ -54,6 +115,7 @@ priv fn open_tiny(mut s: AppState) {
     s.tiny.done = 0
     s.tiny.total = 0
     s.tiny.setting_up = false
+    s.tiny.note = ""
     s.tiny.step = .Unlock
     if s.steam.steam_root.is_none() {
         s.tiny.step = .Failed
@@ -69,9 +131,22 @@ pub fn update_tiny(mut s: AppState, msg: TinyMsg) {
         .Open => open_tiny(mut s)
         .Close => {
             s.tiny.open = false
+            s.pending_tiny_join = .None
             if s.tiny.installing { s.tiny.cancel_wanted = true }
         }
         .KeepBoth => { s.tiny.step = .Ready }
+        .AskRemove => {
+            s.tiny.remove_armed = true
+            s.tiny.remove_bytes = 0
+            s.tiny.measure_wanted = true
+        }
+        .KeepInstall => { s.tiny.remove_armed = false }
+        .Remove => {
+            s.tiny.remove_armed = false
+            s.tiny.change_wanted = .Some(.Remove)
+        }
+        .UseFull => { s.tiny.change_wanted = .Some(.UseFull) }
+        .UseTiny => { s.tiny.change_wanted = .Some(.UseTiny) }
         .Go => match s.tiny.step {
             .Unlock => {
                 // "Next" looks again; a still-locked ARK brings Steam's Install window back.
@@ -127,6 +202,7 @@ pub fn apply_tiny_event(mut s: AppState, move ev: TinyEvent) {
             } else if tiny_advance(s.tiny.step, s.tiny.seen) is .Some(next) {
                 // Steam has already started reserving tens of GB: put its Uninstall prompt up now.
                 if next == .StopDownload { s.pending_open_url = .Some(STEAM_UNINSTALL_ARK.clone()) }
+                s.tiny.note = tiny_end_note(s.tiny.step, next)
                 enter_step(mut s, next)
             }
         }
@@ -134,6 +210,26 @@ pub fn apply_tiny_event(mut s: AppState, move ev: TinyEvent) {
             s.tiny.done = p.done
             s.tiny.total = p.total
             s.tiny.setting_up = p.setting_up
+        }
+        .Measured(bytes) => { s.tiny.remove_bytes = bytes }
+        .Changed(result) => {
+            // A hand-picked folder would otherwise keep winning over the choice just made.
+            if s.config.custom_ark_dir == s.steam.tiny_dir && s.config.custom_ark_dir.is_some() {
+                s.config.custom_ark_dir = .None
+                s.config_dirty = true
+            }
+            s.refresh_requested = true
+            match move result {
+                .Ok(message) => {
+                    s.banner_text = message
+                    s.banner_is_error = false
+                }
+                .Err(e) => {
+                    s.banner_text = e
+                    s.banner_is_error = true
+                }
+            }
+            s.status_kind = 10u64
         }
         .Installed(result) => {
             s.tiny.installing = false
@@ -163,9 +259,29 @@ pub fn apply_tiny_event(mut s: AppState, move ev: TinyEvent) {
 
 /// Hands the walkthrough's requests to its worker; Steam is looked at once a second while the
 /// player is in Steam's windows.
+/// The player is doing something in Steam's own window, which tells nobody when it is done.
+priv fn waits_on_steam(s: AppState) -> bool {
+    s.tiny.loaded && (s.tiny.step == .Unlock || s.tiny.step == .StopDownload || s.tiny.step == .FreeSpace)
+}
+
+/// When the walkthrough looks at Steam's files again, while it is open and waiting.
+pub fn next_tiny_look(s: AppState) -> Option<u64> {
+    if !s.tiny.open || s.tiny.installing || s.tiny.looking || !waits_on_steam(s) { return .None }
+    .Some(s.tiny.looked_ns + LOOK_EVERY_NS)
+}
+
 pub fn dispatch_tiny(mut s: AppState, cmds: std.sync.Sink<TinyCmd>, cancel: std.sync.Atomic<bool>, local_app_data: Option<str>, now_ns: u64) {
     if s.tiny.cancel_wanted { cancel.store(true, std.sync.Ordering.Relaxed) }
     let .Some(steam_root) = s.steam.steam_root else { return }
+    if std.mem.replace(mut s.tiny.measure_wanted, false) {
+        if s.steam.tiny_dir is .Some(dir) { let _ = cmds.try_send(.Measure { tiny_dir: dir.clone() }) }
+    }
+    let change: Option<TinyChange> = std.mem.replace(mut s.tiny.change_wanted, .None)
+    if change is .Some(c) && !s.tiny.installing {
+        if s.steam.tiny_dir is .Some(dir) {
+            let _ = cmds.try_send(.Change { change: c, steam_root: steam_root.clone(), tiny_dir: dir.clone(), local_app_data: local_app_data.clone() })
+        }
+    }
     if s.tiny.install_wanted && !s.tiny.installing {
         s.tiny.install_wanted = false
         s.tiny.installing = true
@@ -186,8 +302,7 @@ pub fn dispatch_tiny(mut s: AppState, cmds: std.sync.Sink<TinyCmd>, cancel: std.
         return
     }
     if !s.tiny.open || s.tiny.installing || s.tiny.looking { return }
-    let waiting = s.tiny.loaded && (s.tiny.step == .Unlock || s.tiny.step == .StopDownload || s.tiny.step == .FreeSpace)
-    if s.tiny.look_wanted || (waiting && now_ns >= s.tiny.looked_ns + LOOK_EVERY_NS) {
+    if s.tiny.look_wanted || (waits_on_steam(s) && now_ns >= s.tiny.looked_ns + LOOK_EVERY_NS) {
         s.tiny.look_wanted = false
         s.tiny.looking = true
         s.tiny.looked_ns = now_ns
@@ -213,6 +328,22 @@ priv fn look_at_steam(steam_root: str, chosen: str, keep_lists: bool) -> TinyEve
     .Observed { seen, dir, libraries, error }
 }
 
+/// Removes Tiny, or records which ARK the player launches.
+pub fn change_tiny(change: TinyChange, steam_root: str, tiny_dir: str, local_app_data: Option<str>)
+    -> Result<str, str> needs { std.sys.Fs, WinHostSys }
+{
+    let libraries = steam_libraries(steam_root)
+    let full_dir = observe_tiny_steam(steam_root, libraries, tiny_dir).full_dir
+    if change == .Remove { return uninstall_tiny(tiny_dir, libraries, full_dir, local_app_data, win_process_running("ShooterGame.exe")) }
+    let .Some(lad) = local_app_data else { return .Err("LOCALAPPDATA is not set.") }
+    if set_tiny_preference(lad, change == .UseTiny) is .Err(e) { return .Err(e) }
+    if change == .UseTiny { return .Ok("OpenARK now starts your Tiny Install.") }
+    if full_dir.is_empty() {
+        return .Ok("Switched. The full ARK is not installed yet: install it in Steam and OpenARK will use it.")
+    }
+    .Ok("OpenARK now starts your full ARK.")
+}
+
 /// Runs beside the app's main worker so a long download never stalls pings or the server list.
 pub fn run_tiny_worker(
     cmds: std.sync.Channel<TinyCmd>,
@@ -222,8 +353,14 @@ pub fn run_tiny_worker(
     loop {
         let cmd = try { cmds.recv()? } catch { std.sync.ChannelClosed { .. } => break }
         match move cmd {
+            .Measure { tiny_dir } => {
+                let _ = events.try_send(.Tiny(.Measured(tiny_install_bytes(tiny_dir))))
+            }
             .Look { steam_root, dir, keep_lists } => {
                 let _ = events.try_send(.Tiny(look_at_steam(steam_root, dir, keep_lists)))
+            }
+            .Change { change, steam_root, tiny_dir, local_app_data } => {
+                let _ = events.try_send(.Tiny(.Changed(change_tiny(change, steam_root, tiny_dir, local_app_data))))
             }
             .Install { request } => {
                 let result = install_tiny(request, cancel, |p: TinyProgress| {
@@ -247,7 +384,7 @@ priv fn tiny_step_number(step: TinyStep, from_full: bool) -> str {
         .Failed => 0u64
         .NeedsVerify => 0u64
     }
-    if n == 0 { "TINY INSTALL" } else { "TINY INSTALL  ·  STEP ${n} OF ${of}" }
+    if n == 0 { "Tiny ARK" } else { "Tiny ARK  ·  Step ${n} of ${of}" }
 }
 
 priv fn tiny_copy(s: AppState) -> (str, Vec<str>, str) {
@@ -327,50 +464,30 @@ priv fn tiny_status_line(t: TinyScreen) -> str {
 }
 
 pub fn draw_tiny_modal(s: AppState, mut v: ui.View<Msg>) {
-    let scrim_st = v.style(ui.Style { bg: .Some(ui.Color.from_rgb(0x05080Au32, 0.86)) })
-    let card_st = v.style(ui.Style {
-        bg: .Some(c_panel())
-        border: .Some(c_amber())
-        border_w: 1.0
-        radius: 2.0
-        pad: ui.Insets.all(24.0)
-    })
-    let (title, body, action) = tiny_copy(s)
+    let (title, _, _) = tiny_copy(s)
+    v.key(ui.KeyIn.Escape, ui.Mods {}, .Tiny(.Close))
+    v.key(ui.KeyIn.Enter, ui.Mods {}, .Tiny(.Go))
+    draw_dialog(mut v, "tiny_modal", 500.0, title, tiny_step_number(s.tiny.step, s.tiny.from_full)) { mut v => tiny_body(s, mut v) }
+}
+
+priv fn tiny_body(s: AppState, mut v: ui.View<Msg>) {
+    let (_, body, action) = tiny_copy(s)
     let status = tiny_status_line(s.tiny)
-    let failed = s.tiny.step == .Failed
-    v.col("tiny_scrim", ui.Box { w: .Fill, h: .Fill, align: .Center, justify: .Center, style: scrim_st }) { mut v =>
-        v.key(ui.KeyIn.Escape, ui.Mods {}, .Tiny(.Close))
-        v.key(ui.KeyIn.Enter, ui.Mods {}, .Tiny(.Go))
-        v.col("tiny_card", ui.Box { w: .Fixed(540.0), h: .Hug, gap: 10.0, style: card_st }) { mut v =>
-            v.text("step", tiny_step_number(s.tiny.step, s.tiny.from_full), st_body(mut v, 11.5, ui.FACE_SEMIBOLD, c_ink3()))
-            v.text("h", title, st_display(mut v, 24.0, if failed { c_warn() } else { c_ink() }))
-            v.col("body", ui.Box { w: .Fill, h: .Hug, gap: 4.0 }) { mut v =>
-                for i in 0..body.len() {
-                    v.col_ix(i, ui.Box { w: .Fill, h: .Hug }) { mut v =>
-                        v.text("line", body[i], st_body(mut v, 13.0, ui.FACE_REGULAR, c_ink2()))
-                    }
-                }
-            }
-            if s.tiny.installing && s.tiny.total > 0 {
-                let filled: f32 = 492.0 * std.u64.to_f32(s.tiny.done) / std.u64.to_f32(s.tiny.total)
-                let track_st = v.style(ui.Style { bg: .Some(c_raised()), radius: 3.0 })
-                v.row("bar", ui.Box { w: .Fixed(492.0), h: .Fixed(8.0), style: track_st }) { mut v =>
-                    v.rect("fill", ui.Box { w: .Fixed(filled), h: .Fixed(8.0), style: v.style(ui.Style { bg: .Some(c_amber()), radius: 3.0 }) })
-                }
-            }
-            if !status.is_empty() {
-                v.text("status", status, st_body(mut v, 12.0, ui.FACE_REGULAR, c_cyan()))
-            }
-            v.row("act", ui.Box { w: .Fill, h: .Hug, gap: 10.0, align: .Center, justify: .End, pad: ui.Insets { left: 0.0, top: 8.0, right: 0.0, bottom: 0.0 } }) { mut v =>
-                if s.tiny.step == .FreeSpace {
-                    draw_outline_btn(mut v, "tiny_keep", "Keep both", .Tiny(.KeepBoth))
-                } else {
-                    draw_outline_btn(mut v, "tiny_close", if s.tiny.step == .Ready { "Close" } else { "Cancel" }, .Tiny(.Close))
-                }
-                if !action.is_empty() {
-                    draw_primary_btn(mut v, "tiny_go", action, .Tiny(.Go))
-                }
-            }
+    v.text_box("body", std.text.join(body, " "), .Fill, .Hug, st_body(mut v, 13.0, ui.FACE_REGULAR, if s.tiny.step == .Failed { c_warn() } else { c_ink2() }))
+    if s.tiny.installing && s.tiny.total > 0 {
+        let filled: f32 = 460.0 * std.u64.to_f32(s.tiny.done) / std.u64.to_f32(s.tiny.total)
+        v.row("bar", ui.Box { w: .Fixed(460.0), h: .Fixed(6.0), style: v.style(ui.Style { bg: .Some(c_raised()), radius: 3.0 }) }) { mut v =>
+            v.rect("fill", ui.Box { w: .Fixed(filled), h: .Fixed(6.0), style: v.style(ui.Style { bg: .Some(c_action()), radius: 3.0 }) })
         }
+    }
+    if !s.tiny.note.is_empty() { v.text_box("note", s.tiny.note, .Fill, .Hug, st_body(mut v, 12.5, ui.FACE_REGULAR, c_good())) }
+    if !status.is_empty() { v.text_box("status", status, .Fill, .Hug, st_body(mut v, 12.5, ui.FACE_REGULAR, c_ink3())) }
+    v.row("act", ui.Box { w: .Fill, h: .Hug, gap: 8.0, align: .Center, justify: .End }) { mut v =>
+        if s.tiny.step == .FreeSpace {
+            draw_btn(mut v, "tiny_keep", "Keep both", .Neutral, .None, .Tiny(.KeepBoth))
+        } else {
+            draw_btn(mut v, "tiny_close", if s.tiny.step == .Ready { "Close" } else { "Cancel" }, .Neutral, .None, .Tiny(.Close))
+        }
+        if !action.is_empty() { draw_btn(mut v, "tiny_go", action, .Primary, .None, .Tiny(.Go)) }
     }
 }

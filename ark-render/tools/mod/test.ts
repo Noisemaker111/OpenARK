@@ -5,7 +5,6 @@
  *
  *   bun tools/mod/test.ts 1404697612 --inspect /Game/Mods/AwesomeSpyglass/PrimalItem_AwesomeSpyGlass.PrimalItem_AwesomeSpyGlass_C DescriptiveNameBase,ItemWeight,MaxItemQuantity
  *   bun tools/mod/test.ts ./mods/my-mod --testmap modtest
- *   bun tools/mod/test.ts ./mods/my-mod --client-headless   (only for client-only checks; no GPU)
  *
  * Options:
  *   --testmap <name>               warm testmap name (default: modtest)
@@ -18,7 +17,6 @@
  *   --expect <substr>              assert combined test output contains <substr> (repeatable)
  *   --no-gamedata                  skip automatic UPrimalGameData reflection check
  *   --no-log-check                 skip server log error scan
- *   --client-headless              also run GPU-free headless client join check via tools/bench/run.ts
  *
  * Uploads mirror the built mod: files on the server under Mods/<id>/ that the build no longer
  * makes are removed, because UShooterEngine::LoadGameMods falls back to the first
@@ -57,7 +55,6 @@ export interface TestOptions {
   expects: string[];
   checkGameData: boolean;
   checkLog: boolean;
-  clientHeadless: boolean;
 }
 
 /**
@@ -81,7 +78,6 @@ export function parseTestArgs(args: string[]): TestOptions {
     expects: [],
     checkGameData: true,
     checkLog: true,
-    clientHeadless: false,
   };
   const listAfter = (i: number) => (i + 1 < args.length && !args[i + 1].startsWith("--") ? args[i + 1].split(",").filter(Boolean) : null);
   for (let i = 0; i < args.length; i++) {
@@ -100,7 +96,6 @@ export function parseTestArgs(args: string[]): TestOptions {
     else if (a === "--expect" && i + 1 < args.length) o.expects.push(args[++i]);
     else if (a === "--no-gamedata") o.checkGameData = false;
     else if (a === "--no-log-check") o.checkLog = false;
-    else if (a === "--client-headless") o.clientHeadless = true;
     else throw new Error(`Unknown option: ${a}`);
   }
   return o;
@@ -437,25 +432,6 @@ export function report(p: PreparedTest, parsed: any, opts: TestOptions, totalMs:
   return allOk;
 }
 
-// GPU-free client check through the DLL's headless mode; only for client-only checks.
-function clientHeadlessCheck(p: PreparedTest, testmap: string): boolean {
-  const repo = resolve(import.meta.dir, "..", "..");
-  const st = sshExec(["/srv/ark/bin/ark", "testmap", "status", testmap, "--json"].map(shQuote).join(" "), { capture: true });
-  const info = JSON.parse((st.stdout as string).trim());
-  const script = join(TARGET_DIR, `mod-headless-${p.modId}.txt`);
-  mkdirSync(TARGET_DIR, { recursive: true });
-  const items = (p.manifest?.tests?.client_items ?? []).map((bp) => `cmd cheat GiveItem "${bp}" 1 0 0`);
-  writeFileSync(script, ["spawn", `cmd EnableCheats ${info.admin_password}`, ...items, "wait 3", "quit", ""].join("\n"));
-  console.log(`  running headless client check (0% GPU) against testmap:${testmap} port ${info.game_port}...`);
-  const cr = spawnSync(
-    "bun",
-    [join(repo, "tools", "bench", "run.ts"), script, "--renderer", "headless", "--no-build", "--connect", `${resolveVpsIp()}:${info.game_port}?Password=${info.server_password}`, "--query-port", String(info.query_port)],
-    { cwd: repo, stdio: "inherit" }
-  );
-  console.log(`  [${cr.status === 0 ? PASS : FAIL}] client    headless run exited ${cr.status}`);
-  return cr.status === 0;
-}
-
 /** One test from start to printed result over an existing (or a fresh) session. */
 export async function runOnce(target: string, opts: TestOptions, session?: ModTestSession, t0 = performance.now()): Promise<boolean> {
   const p = prepareTest(target, opts);
@@ -463,7 +439,6 @@ export async function runOnce(target: string, opts: TestOptions, session?: ModTe
   try {
     const parsed = await own.run(opts.testmap, p);
     let ok = report(p, parsed, opts, Math.round(performance.now() - t0));
-    if (ok && opts.clientHeadless) ok = clientHeadlessCheck(p, opts.testmap);
     return ok;
   } finally {
     if (!session) own.close();
@@ -476,7 +451,7 @@ if (import.meta.main) {
     console.log(`Usage:
   bun tools/mod/test.ts <mod-id-or-dir> [--testmap modtest] [--reload <pkgs>]
     [--inspect <class> [props]] [--spawn <class> [props]] [--census [filter]]
-    [--exec <cmd>] [--expect <substr>] [--client-headless]`);
+    [--exec <cmd>] [--expect <substr>]`);
     process.exit(1);
   }
   const ok = await runOnce(args[0], parseTestArgs(args.slice(1)));

@@ -225,9 +225,9 @@ export interface LiveApplyReport {
   maps: Array<{
     map: string;
     title: string;
-    live_applied: number;
-    dynamic_config_ok: boolean;
-    hot_reload_active: boolean;
+    settings_read: number;
+    not_taken: string[];
+    ok: boolean;
   }>;
   restart_reasons: string[];
   difficulty_changed: boolean;

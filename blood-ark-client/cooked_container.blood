@@ -1,0 +1,40 @@
+/// Assets with no loose `.uasset`: the cooker moved them into `PrimalGameData`'s seek-free
+/// resource containers, which stock keeps loaded.
+namespace blood_ark_client
+
+/// Finds `Texture2D` `name` of game package `game_pkg` in the seek-free containers and decodes it.
+/// @derived UObject::StaticLoadObject over UPrimalGameData seek-free packages (ShooterGame.pdb)
+pub fn load_container_texture(content_root: str, game_pkg: str, name: str, max_tex: u64) -> Option<DecodedRawTexture> needs { std.sys.Fs } {
+    let shooter = std.path.parent(content_root) ?? ""
+    if shooter.is_empty() { return .None }
+    let dir = std.path.join(shooter, "SeekFreeContent/PrimalEarth/CoreBlueprints")
+    let containers: [str; 5] = [
+        "base_extraresourcescontainer_4.uasset", "base_extraresourcescontainer_3.uasset",
+        "primalgamedata_bp.uasset", "base_extraresourcescontainer_2.uasset",
+        "base_extraresourcescontainer_5.uasset",
+    ]
+    for ci in 0u64..5u64 {
+        let opened: Option<(std.os.Fd, Ue4Package, u64)> = try {
+            .Some(open_umap_header(std.path.join(dir, containers[ci]))?)
+        } catch {
+            Ue4Error { .. } => .None
+        }
+        match move opened {
+            .Some((fd, pkg, file_size)) => {
+                defer std.sys.Fs.close_quiet(move fd)
+                for ei in 0..pkg.exports.len() {
+                    let ex = pkg.exports[ei]
+                    if !str_eq_nocase(ex.object_name, name) || pkg.class_of(ex) != "Texture2D" { continue }
+                    if !str_eq_nocase(resolve_export_outer_game_pkg(pkg, ei), game_pkg) { continue }
+                    return try {
+                        .Some(read_streamed_texture2d_export(fd, pkg, file_size, ex, max_tex)?)
+                    } catch {
+                        Ue4Error { .. } => .None
+                    }
+                }
+            }
+            .None => ()
+        }
+    }
+    .None
+}

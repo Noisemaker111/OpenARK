@@ -388,6 +388,7 @@ pub fn check_pass(
     let Some(pass) = read_pass(gate_dir, kind, map, hash) else {
         let hint = match (kind, expected_mod_id) {
             ("mod", Some(id)) => format!("ark stage mod {id} --map {map}"),
+            ("arkfix" | "livemods", _) => format!("ark gate verify {kind} <artifact>"),
             _ => format!("ark stage {kind} <artifact> --map {map}"),
         };
         return Err(format!(

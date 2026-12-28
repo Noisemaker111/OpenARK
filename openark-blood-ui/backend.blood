@@ -4,24 +4,13 @@ namespace openark_ui
 /// refuses one that reports less than the release tag (`v0.4.6-blood` sorts below `v0.4.6`).
 pub const APP_VERSION: str = "v0.4.6"
 
-pub const INBOX_TAG_STEAM: u32 = 1u32
-pub const INBOX_TAG_SERVER: u32 = 2u32
-pub const INBOX_TAG_RELEASE: u32 = 3u32
-pub const INBOX_TAG_WORKSHOP: u32 = 4u32
-pub const INBOX_TAG_PUBLIC_LIST: u32 = 5u32
-pub const INBOX_TAG_ACTION: u32 = 6u32
-pub const INBOX_TAG_PROBE_ADDED: u32 = 7u32
-pub const INBOX_TAG_HOST: u32 = 8u32
-pub const INBOX_TAG_TOOLS: u32 = 9u32
-pub const INBOX_TAG_RCON: u32 = 10u32
-pub const INBOX_TAG_HOST_LOG: u32 = 11u32
-pub const INBOX_TAG_AUDIT: u32 = 12u32
 
-/// Asynchronous completion message sent from `PoolTasks` workers into the UI loop via `Channel` + `ui.inbox`.
+/// Asynchronous completion message sent from `PoolTasks` workers into the UI loop via `Channel`.
 pub enum BackendEvent {
     SteamReady(SteamDetection)
     LocalToolsReady { client_tool: DetectedTool, server_tool: DetectedTool, studio_tool: DetectedTool }
-    StudioAssetsReady(Vec<CookedAssetItem>)
+    StudioAssetsReady(StudioScan)
+    BloodClientReady(DetectedTool)
     WorldSliceFinished(WorldSliceResult)
     ModValidated(BuiltinModValidation)
     PublicServersReady(Vec<PublicServerRecord>)
@@ -56,6 +45,18 @@ pub enum BackendEvent {
     UpdateStaged { tag: str, message: str }
     ModPackAuditReady(ModPackAuditSummary)
     Tiny(TinyEvent)
+    DiagnosticsSet { on: bool, note: str }
+    /// A join stopped before ARK started.
+    LaunchFailed { join_id: str, text: str }
+    WorkshopPageReady { generation: u64, page: u64, result: Result<WorkshopPage, str> }
+    ModInstall(ModInstallEvent)
+    /// Steam's facts for items on this PC.
+    WorkshopKnown(Vec<WorkshopMod>)
+    SyncStatus(SyncInfo)
+    /// Steam's library picture of ARK, decoded.
+    HeroArt { rgba: Vec<u8>, w: u64, h: u64 }
+    /// A decoded preview, ready to upload.
+    WorkshopThumb { id: u64, rgba: Vec<u8>, w: u64, h: u64 }
 }
 
 /// One live-verified server entry in `LiveSnapshot` (used by `--status --json` and `--screenshot-all`).
@@ -127,7 +128,7 @@ pub fn run_live_snapshot(a2s_timeout_ms: u64) -> LiveSnapshot
     let (steam, pub_list, release) = scope {
         let t_steam = fork { detect_steam_install_with_override(local_app_data.clone(), cfg.custom_ark_dir.clone()) }
         let t_pub = fork { fetch_public_ark_servers(dir_override.clone()) }
-        let t_rel = fork { fetch_latest_release_meta() }
+        let t_rel = fork { fetch_latest_release_meta(local_app_data.clone()) }
         (
             std.tasks.Task.join_ok(move t_steam),
             std.tasks.Task.join_ok(move t_pub),

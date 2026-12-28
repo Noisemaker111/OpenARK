@@ -89,7 +89,8 @@ pub fn load_structure_profile(roots: ArkMapRoots, class_path: str) -> Option<Str
     push_class_chain(roots, package, mut body)
     if body.is_empty() { return .None }
     let out = StructureProfile.native()
-    out.health = chain_f32(body, "Health", 0i32, 0.0f32)
+    let cooked_max = chain_f32(body, "MaxHealth", 0i32, 0.0f32)
+    out.health = chain_f32(body, "Health", 0i32, cooked_max)
     if out.health <= 0.0f32 { return .None }
     let settings = Vec.new<ChainLink>()
     push_class_chain(roots, chain_object(body, "StructureSettingsClass"), mut settings)

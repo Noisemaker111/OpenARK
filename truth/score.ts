@@ -10,46 +10,45 @@
 //                                         `door` runs this on every server change
 //
 // Sessions of the real game on the real server are replayed into the Blood server. Our own rig plays them by script, as one
-// survivor on two saved worlds; no person is recorded. The recorder takes every name and address
-// out of them before it signs, and puts them on the PC and the build runners; only their hashes are here (pack.json).
-// `door` refuses a change to truth/ that the recorder did not sign.
+// survivor on two saved worlds; no person is recorded. The recorder takes every name and address out of them and keeps
+// them in our private store (tools/pack-store.ts); only their hashes are here (pack.json). The scorer is built from this
+// checkout. What it is built from, and all of truth/, changes only in a pull request of its own (door.json `truthPack`).
 import { createHash } from "node:crypto";
-import { closeSync, existsSync, mkdirSync, openSync, readFileSync, readdirSync, renameSync, rmSync, statSync, writeFileSync } from "node:fs";
+import { closeSync, copyFileSync, existsSync, mkdirSync, openSync, readFileSync, readdirSync, renameSync, rmSync, statSync, writeFileSync } from "node:fs";
 import { homedir, tmpdir } from "node:os";
 import { join, resolve } from "node:path";
 
 const ROOT = resolve(import.meta.dir, "..");
 const WINDOWS = process.platform === "win32";
-/** What the last landing that played the whole pack scored, and its seconds. `record.ts` starts no game until both are good. */
-export type Landing = { matched: number; total: number; seconds: number; at: string };
-export const LAST_LANDING = "last-landing.json";
-/** Recording waits until the score is this good and a landing's score this quick: until then those two are the recorder's work. */
-const GROWS_AT = 0.95;
+/** Recording waits until a landing's score is this quick: until then that is the recorder's work. How good the score is does not
+ *  matter: what players do that no recording has is not found by waiting for the rest to match. */
 const LANDING_BAR_S = 60;
 
-/** Why the real server is not to be recorded now, from what the last landing scored on the build servers. There is no way around it. */
-export function whyNotRecord(last: Landing | null): string | null {
-  if (!last) return "no landing has said yet how long its score took, so nobody knows whether it is under the bar";
-  const off: string[] = [];
-  if (last.seconds > LANDING_BAR_S) off.push(`a landing's score takes ${last.seconds} s, ${(last.seconds - LANDING_BAR_S).toFixed(1)} s over the bar of ${LANDING_BAR_S} s`);
-  const share = last.matched / last.total;
-  if (!(share >= GROWS_AT)) off.push(`the score is ${last.matched} of ${last.total}, ${Math.ceil(last.total * GROWS_AT) - last.matched} short of where the pack grows (${GROWS_AT * 100}%)`);
-  return off.length ? off.join("; and ") : null;
+/** Why the real server is not to be recorded now, from the seconds the merge queue last took to play the pack. There is no way around it. */
+export function whyNotRecord(seconds: number | null): string | null {
+  if (seconds === null) return "the merge queue has not said yet how long its score took, so nobody knows whether it is under the bar";
+  return seconds > LANDING_BAR_S ? `the merge queue's score takes ${seconds} s, ${(seconds - LANDING_BAR_S).toFixed(1)} s over the bar of ${LANDING_BAR_S} s` : null;
 }
+/** How the score says what playing it took. The recorder reads it in the queue's log. */
+export const TOOK = /playing it took ([\d.]+) s/;
 
 export const EXE = WINDOWS ? ".exe" : "";
-/** Where the recorder puts it on a runner too, so it does not follow a test's own LOCALAPPDATA. */
+/** Outside the checkout: the recordings and builds are shared by every checkout on a machine. */
 export const ACCEPT = join(WINDOWS ? process.env.LOCALAPPDATA ?? tmpdir() : join(homedir(), ".local", "share"), "OpenARK-accept");
-/** The recordings, the scorer that reads them, and every server build and score so far. */
+/** The recordings, and every scorer, server build and score so far. */
 export const STORE = join(ACCEPT, "truth");
-/** The game files of one signed pack, in a folder of their own: a new set never changes what an older checkout scores with. */
+/** The game files of one pack, in a folder of their own: a new set never changes what an older checkout scores with. */
 export const contentDir = (content: string): string => join(ACCEPT, "game-files", content.slice(0, 16));
 /** What a server build is made of. */
 const SOURCES = ["blood-ark-server", "blood-ark-core", "blood-ark-bpvm"];
+/** What the scorer is built from. door.json locks all of it, so no change to the product can move what measures it. */
+const SCORER = [
+  "truth/openark-server", "games/evolved/ark-server-net", "games/evolved/ark-save", "games/evolved/ark-package", "games/evolved/ue-archive",
+  ...["class_defaults", "net_layout", "net_record"].map((f) => `helpers/ark-contracts/src/${f}.rs`),
+];
 
-/** `scorer` is the program for this Windows PC and `linuxScorer` the same source built for the runners. */
-export type Pack = { files: Record<string, string>; scorer: string; linuxScorer: string; content: string };
-const scorerOf = (pack: Pack): string => (WINDOWS ? pack.scorer : pack.linuxScorer);
+/** The recordings and the game files they are played with, by hash, and the name our private store keeps them under. */
+export type Pack = { files: Record<string, string>; content: string; stored: string };
 type Score = { matched: number; total: number; features: Record<string, string | null> };
 
 export const sha256 = (b: string | Uint8Array): string => createHash("sha256").update(b).digest("hex");
@@ -61,35 +60,52 @@ export function filesUnder(dir: string, at = ""): string[] {
   }).sort();
 }
 
-/** The pack the recorder is making; signing copies it to a folder of its own. */
+/** The pack the recorder is making; staging copies it to a folder of its own. */
 export const MAKING = join(STORE, "making");
-/** Each signed pack keeps its own folder, so a checkout from before a new recording still scores with the pack it was signed with. */
+/** Each pack keeps its own folder, so a checkout from before a new recording still scores with the pack it names. */
 export const packDir = (files: Pack["files"]): string => join(STORE, "packs", sha256(JSON.stringify(Object.entries(files).sort())).slice(0, 16));
 
 function run(cmd: string[], cwd = ROOT, env: Record<string, string> = {}): string {
   const r = Bun.spawnSync(cmd, { cwd, env: { ...process.env, ...env }, stderr: "pipe", windowsHide: true });
-  if (r.exitCode !== 0) throw new Error(`${cmd.slice(0, 4).join(" ")} failed:\n${`${r.stdout}${r.stderr}`.trim().split("\n").slice(-15).join("\n")}`);
+  if (r.exitCode !== 0) throw new Error(`${cmd.slice(0, 4).join(" ")} ${r.signalCode ? `was killed (${r.signalCode}${r.signalCode === "SIGKILL" ? ", most likely because this machine ran out of memory" : ""})` : "failed"}:\n${`${r.stdout}${r.stderr}`.trim().split("\n").slice(-15).join("\n")}`);
   return r.stdout.toString();
 }
 
-/** The files to score: a commit's, or this checkout's as they are, saved to git or not. */
+/** The files to score and to score with: a commit's, or this checkout's as they are, saved to git or not. */
 function treeOf(commit?: string): string {
   if (commit) return commit;
   const index = join(tmpdir(), `truth-index-${process.pid}`);
   try {
     const env = { GIT_INDEX_FILE: index };
     run(["git", "read-tree", "HEAD"], ROOT, env);
-    run(["git", "add", "-A", "--", ...SOURCES], ROOT, env);
+    run(["git", "add", "-A", "--", ...SOURCES, ...SCORER], ROOT, env);
     return run(["git", "write-tree"], ROOT, env).trim();
   } finally {
     rmSync(index, { force: true });
   }
 }
 
-/** Names a server by what it is built from, so the same sources anywhere are the same server. */
-function sourceKey(tree: string): string {
-  const listed = run(["git", "ls-tree", "-r", tree, "--", ...SOURCES]).split("\n").filter((l) => /\.(blood|c|h|lock)$/.test(l) && !l.endsWith("_tests.blood"));
-  return sha256(listed.join("\n") + run(["blood", "--version"])).slice(0, 20);
+const listed = (tree: string): string => run(["git", "ls-tree", "-r", tree, "--", ...SOURCES]).split("\n").filter((l) => /\.(blood|c|h|lock)$/.test(l) && !l.endsWith("_tests.blood")).join("\n");
+
+/** Names a server by what it is built from and the compiler that builds it, which is another program on Windows than on Linux. */
+const sourceKey = (tree: string): string => sha256(listed(tree) + run(["blood", "--version"])).slice(0, 20);
+
+let built: string | undefined;
+/** The scorer this checkout holds, built once from its source and kept by it. */
+export const scorer = (): string => (built ??= buildScorer());
+
+function buildScorer(): string {
+  const made = run(["git", "ls-tree", "-r", treeOf(), "--", ...SCORER]) + run(["rustc", "--version"], join(import.meta.dir, "openark-server"));
+  const kept = join(STORE, "bin", `scorer-${sha256(made).slice(0, 20)}${EXE}`);
+  if (existsSync(kept)) return kept;
+  console.error("building the scorer (this source has not been built before)");
+  const target = join(STORE, "scorer");
+  run(["compute", "--here", "--", "cargo", "build", "--release", "--locked"], join(import.meta.dir, "openark-server"), { CARGO_TARGET_DIR: target });
+  mkdirSync(join(STORE, "bin"), { recursive: true });
+  const fresh = join(STORE, "bin", `new-${process.pid}${EXE}`);
+  copyFileSync(join(target, "release", `openark-server-truth${EXE}`), fresh);
+  renameSync(fresh, kept);
+  return kept;
 }
 
 /** One at a time, box-wide: `turn` for whole scores, which would slow each other past the limit, and `turn-build` for the build folder. */
@@ -140,28 +156,26 @@ function buildAlone(tree: string, kept: string): string {
   return kept;
 }
 
-/** A score belongs to one build and one pack, so it is the same every time and kept. */
-const keptScore = (key: string, pack: Pack): string => join(STORE, "scores", `${key}-${sha256(JSON.stringify(pack)).slice(0, 12)}.json`);
+/** A score belongs to one build, one pack and one scorer, so it is the same every time and kept. */
+const keptScore = (key: string, pack: Pack): string => join(STORE, "scores", `${key}-${sha256(JSON.stringify([pack.files, pack.content, scorer()])).slice(0, 12)}.json`);
 
 function score(server: string, key: string, pack: Pack): Score {
   const kept = keptScore(key, pack);
   if (!existsSync(kept)) {
-    run([join(STORE, "bin", `${scorerOf(pack)}${EXE}`), "score", "--pack", packDir(pack.files), "--server", server, "--content", contentDir(pack.content), "--content-hash", pack.content, "--out", `${kept}.new`]);
+    run([scorer(), "score", "--pack", packDir(pack.files), "--server", server, "--content", contentDir(pack.content), "--content-hash", pack.content, "--out", `${kept}.new`]);
     renameSync(`${kept}.new`, kept);
   }
   return JSON.parse(readFileSync(kept, "utf8")) as Score;
 }
 
-/** Refuses to score with anything but what the recorder signed. */
+/** Refuses to score with anything but the recordings this checkout names. */
 function checkPack(pack: Pack): void {
   const dir = packDir(pack.files);
-  if (!existsSync(dir)) throw new Error(`the recordings are not on this machine (${dir}): bun truth/record.ts share, on the recorder's PC, puts them there`);
+  if (!existsSync(dir)) throw new Error(`the recordings are not on this machine (${dir}): bash tools/server-box.sh fetches them`);
   const here = Object.fromEntries(filesUnder(dir).map((f) => [f, sha256(readFileSync(join(dir, f)))]));
   const wrong = [...new Set([...Object.keys(pack.files), ...Object.keys(here)])].filter((f) => pack.files[f] !== here[f]);
-  if (wrong.length) throw new Error(`REFUSED: the recordings are not the ones the recorder signed: ${wrong.join(", ")}`);
-  if (!existsSync(contentDir(pack.content))) throw new Error(`the game files are not on this machine (${contentDir(pack.content)}): bun truth/record.ts share`);
-  const exe = join(STORE, "bin", `${scorerOf(pack)}${EXE}`);
-  if (!existsSync(exe) || sha256(readFileSync(exe)) !== scorerOf(pack)) throw new Error("REFUSED: the scorer is not the one the recorder signed");
+  if (wrong.length) throw new Error(`REFUSED: the recordings are not the ones pack.json names: ${wrong.join(", ")}`);
+  if (!existsSync(contentDir(pack.content))) throw new Error(`the game files are not on this machine (${contentDir(pack.content)}): bash tools/server-box.sh fetches them`);
   // The scorer itself hashes every byte of the game files while it plays (`--content-hash`).
 }
 
@@ -186,7 +200,7 @@ async function look(family: string, server: string | undefined, pack: Pack): Pro
   const exe = server ? resolve(server) : await build(treeOf(), sourceKey(treeOf()));
   const out = join(tmpdir(), `truth-look-${process.pid}.json`);
   try {
-    run([join(STORE, "bin", `${scorerOf(pack)}${EXE}`), "score", "--pack", packDir(pack.files), "--server", exe, "--content", contentDir(pack.content), "--only", names.join(","), "--out", out]);
+    run([scorer(), "score", "--pack", packDir(pack.files), "--server", exe, "--content", contentDir(pack.content), "--only", names.join(","), "--out", out]);
     const { features } = JSON.parse(readFileSync(out, "utf8")) as Score;
     const wrong = Object.entries(features).filter(([, bad]) => bad !== null);
     for (const [name, bad] of wrong) console.log(`DIFFER ${name}: ${bad}`);
@@ -203,7 +217,6 @@ async function main(args: string[]): Promise<number> {
   for (const d of ["servers", "scores"]) mkdirSync(join(STORE, d), { recursive: true });
   const family = flag("--family");
   if (family !== undefined) return look(family, flag("--server"), pack);
-  const t0 = performance.now();
   const base = flag("--base");
   // The commit that brings the pack in has nothing before it to compare with.
   const compared = base !== undefined && Bun.spawnSync(["git", "cat-file", "-e", `${base}:truth/score.ts`], { cwd: ROOT, windowsHide: true, stderr: "ignore" }).exitCode === 0;
@@ -211,8 +224,14 @@ async function main(args: string[]): Promise<number> {
   const allKept = [treeOf(), ...(compared ? [base] : [])].every((t) => existsSync(keptScore(sourceKey(t), pack)));
   const done = allKept ? () => {} : await turn();
   try {
+    const mine = keptScore(sourceKey(treeOf()), pack);
+    const plays = !existsSync(mine);
+    if (plays) await serverHere();
+    // Neither waiting for another score nor building the server is what a score takes.
+    const t0 = performance.now();
     checkPack(pack);
     const now = await scoreTree(treeOf(), pack);
+    const seconds = Math.round((performance.now() - t0) / 100) / 10;
     const why = flag("--why");
     if (why !== undefined) for (const [name, bad] of Object.entries(now.features)) if (name.includes(why)) console.log(bad === null ? `match  ${name}` : `DIFFER ${name}: ${bad}`);
     if (args.includes("--json")) {
@@ -231,9 +250,7 @@ async function main(args: string[]): Promise<number> {
     } else {
       console.log(said);
     }
-    const seconds = Math.round((performance.now() - t0) / 100) / 10;
-    if (compared && !allKept) writeFileSync(join(STORE, LAST_LANDING), JSON.stringify({ matched: now.matched, total: now.total, seconds, at: new Date().toISOString() } satisfies Landing));
-    console.error(`${seconds} s`);
+    if (plays) console.error(`playing it took ${seconds} s`);
     return lost.length ? 1 : 0;
   } finally {
     done();

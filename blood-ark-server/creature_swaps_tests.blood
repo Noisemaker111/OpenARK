@@ -1,0 +1,54 @@
+/// The Island's own Alpha table, the game's Tek table, a season's rows and the owner's replacements.
+namespace blood_ark_server
+
+priv fn swapped_name(srv: ArkServer, zone: u64, from: u16, first: f32, second: f32) -> str {
+    let .Some(species) = srv.swapped_species(zone, from, first, second) else { return "nothing" }
+    srv.species_stats.get_stats(species).class_name.clone()
+}
+
+@tag("game-files")
+test "a spawning creature becomes the Alpha, Tek, holiday or replacement creature its tables draw" {
+    provide { std.sys.Host } {
+    let srv = ArkServer.new("Swaps", "TheIsland", 7777u16, spawn_dino_herd(1u64))
+    srv.load_cooked_content("")
+    srv.load_spawn_zones()
+    let .Some(rex) = srv.ensure_dino_species("Rex_Character_BP_C") else { assert false; return }
+    let .Some(shark) = srv.ensure_dino_species("Megalodon_Character_BP_C") else { assert false; return }
+    let .Some(giga) = srv.ensure_dino_species("Gigant_Character_BP_C") else { assert false; return }
+    let .Some(para) = srv.ensure_dino_species("Para_Character_BP_C") else { assert false; return }
+    srv.load_creature_swaps()
+    assert srv.swaps.map_rows.len() == 8u64
+    assert srv.swaps.global_rows.len() >= 15u64
+    assert !srv.swaps.exempt_zones.is_empty()
+    for r in 0..8u64 { for k in 0..srv.swaps.map_rows[r].species.len() { assert srv.swaps.map_rows[r].species[k] is .Some(_) } }
+
+    let open = 0u64
+    while srv.swaps.exempt_zones.contains(open) { open += 1u64 }
+    srv.handshake_cfg.active_event = "None"
+    assert swapped_name(srv, open, rex, 0.5f32, 0.5f32) == "Rex_Character_BP_C"
+    assert swapped_name(srv, open, rex, 0.99f32, 0.5f32) == "MegaRex_Character_BP_C"
+    assert swapped_name(srv, open, rex, 0.5f32, 0.04f32) == "BionicRex_Character_BP_C"
+    // An Alpha is no longer the exact Rex the Tek row asks for.
+    assert swapped_name(srv, open, rex, 0.99f32, 0.04f32) == "MegaRex_Character_BP_C"
+    assert swapped_name(srv, open, shark, 0.999f32, 0.5f32) == "MegaMegalodon_Character_BP_C"
+    assert swapped_name(srv, open, giga, 0.5f32, 0.5f32) == "Carcha_Character_BP_C"
+    assert swapped_name(srv, open, SPECIES_DODO, 0.99f32, 0.99f32) == "Dodo_Character_BP_C"
+    // Caves that ask for it get no Alphas.
+    assert swapped_name(srv, srv.swaps.exempt_zones[0], rex, 0.99f32, 0.5f32) == "Rex_Character_BP_C"
+
+    // A season's row comes first, and only in its season. (The season file itself is only in a full server install.)
+    let to = Vec.new<str>()
+    to.push("Gacha_Claus_Character_BP_C")
+    let species = Vec.new<Option<u16>>()
+    species.push(srv.ensure_dino_species("Gacha_Claus_Character_BP_C"))
+    srv.swaps.global_rows.insert(0u64, SwapRow { from: "Para_Character_BP_C", exact: true, event: "WinterWonderland", to, species, weights: [1.0f32].to_vec() })?
+    assert swapped_name(srv, open, para, 0.5f32, 0.5f32) == "Para_Character_BP_C"
+    srv.handshake_cfg.active_event = "WinterWonderland"
+    assert swapped_name(srv, open, para, 0.5f32, 0.5f32) == "Gacha_Claus_Character_BP_C"
+    srv.handshake_cfg.active_event = "None"
+
+    srv.take_replacements("[/script/shootergame.shootergamemode]\nNPCReplacements=(FromClassName=\"MegaRex_Character_BP_C\",ToClassName=\"\")\nNPCReplacements=(FromClassName=\"Gigant_Character_BP_C\",ToClassName=\"Dodo_Character_BP_C\")\n")
+    assert swapped_name(srv, open, rex, 0.99f32, 0.5f32) == "nothing"
+    assert swapped_name(srv, open, giga, 0.01f32, 0.5f32) == "Dodo_Character_BP_C"
+    }
+}

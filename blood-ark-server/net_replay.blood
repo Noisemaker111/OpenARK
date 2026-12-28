@@ -137,7 +137,7 @@ fn ArkServer.replay_input(mut srv: ArkServer, input: RecordedInput, game_fd: std
 
 /// Runs a recorded session to its end, printing the server's log. False when the log holds no recorded input.
 /// @derived ShooterGameServer.pdb UIpNetDriver::TickDispatch (0x02432170), UNetDriver::TickFlush: the server tick without sockets to read
-pub fn ArkServer.replay_net(mut srv: ArkServer, log_path: str, game_fd: std.os.Fd) -> bool needs { std.tasks.Tasks, blood_ark_bpvm.BpAotBridge, std.sys.Net, std.sys.Fs, std.sys.Clock, std.sys.Stdio } {
+pub fn ArkServer.replay_net(mut srv: ArkServer, log_path: str, game_fd: std.os.Fd) -> bool needs { SessionProcess, std.tasks.Tasks, blood_ark_bpvm.BpAotBridge, std.sys.Net, std.sys.Fs, std.sys.Clock, std.sys.Stdio } {
     if log_path.starts_with("sessions:") { return srv.step_sessions(replay_number(log_path[9u64..log_path.len()])) }
     let text: Option<str> = try { .Some(std.sys.Fs.read_text(log_path)?) } catch {
         std.sys.IoError { .. } => .None
@@ -187,6 +187,20 @@ pub fn ArkServer.replay_net(mut srv: ArkServer, log_path: str, game_fd: std.os.F
     true
 }
 
+/// A session is a process of its own on Linux: it has the loaded world for nothing, pays only for what it changes, and gives it
+/// all back when it ends. A copy in a thread took 700 MB before its first tick, which a machine with 8 GB has room for twice.
+extern service SessionProcess {
+    fn split() -> i32 fails { std.os.Errno } = "fork"
+    fn wait(pid: i32, mut status: i32, options: i32) -> i32 fails { std.os.Errno } = "waitpid"
+    fn end_with_parent(option: i32, signal: u64) -> i32 = "prctl"
+    fn end(status: i32) = "_exit"
+    fn end_by(signal: i32) -> i32 = "raise"
+}
+
+/// Linux: PR_SET_PDEATHSIG, and the signal nothing outlives.
+const PR_SET_PDEATHSIG: i32 = 1i32
+const SIGKILL: u64 = 9u64
+
 /// The most sessions one start serves at once.
 const REPLAY_SESSIONS: u64 = 32u64
 
@@ -197,20 +211,48 @@ const REPLAY_SESSIONS: u64 = 32u64
 /// `<save dir>/session-<k>`, where a fresh start with that `--save-dir` finds it; `[saved]` goes back once every file is
 /// whole, and nothing if one could not be written. Ends when a session gets an empty clock and all have had theirs.
 /// @derived ShooterGameServer.pdb UIpNetDriver::TickDispatch (0x02432170), UNetDriver::TickFlush: the server tick on a given clock
-priv fn ArkServer.step_sessions(srv: ArkServer, count: u64) -> bool needs { std.tasks.Tasks, std.sys.Net, std.sys.Fs, std.sys.Clock, std.sys.Stdio } {
+priv fn ArkServer.step_sessions(mut srv: ArkServer, count: u64) -> bool needs { SessionProcess, std.tasks.Tasks, std.sys.Net, std.sys.Fs, std.sys.Clock, std.sys.Stdio } {
     if count == 0u64 || count > REPLAY_SESSIONS {
         write_line("FAIL replay: sessions:<1 to $REPLAY_SESSIONS>")
         return false
     }
+    if std.os.target() is .Linux { return srv.step_session_processes(count) }
     let ended = std.tasks.run_workers(count, { k =>
-        // Copies share memory until one of them writes, so a session starts at once and none sees another.
-        let mine = srv.clone()
-        mine.save_dir = "${srv.save_dir}/session-$k"
-        mine.save_file_path = ""
-        try { mine.step_session(k)?; true } catch { std.sys.IoError { .. } => false }
+        // The copy is made when the session starts, not while it waits for its turn.
+        try {
+            open_session<std.sys.IoError>(k, { query_fd, game_fd, clock_fd, said, from =>
+                let own = srv.clone()
+                own.step_session(k, query_fd, game_fd, clock_fd, said, from)?
+            })?
+            true
+        } catch { std.sys.IoError { .. } => false }
     })
     for k in 0..count { if !ended[k] { return false } }
     true
+}
+
+/// Every session in a process split off this one. One that dies takes this one with it, by the same signal, so whoever started
+/// the server hears how it ended.
+priv fn ArkServer.step_session_processes(mut srv: ArkServer, count: u64) -> bool needs { SessionProcess, std.sys.Net, std.sys.Fs, std.sys.Clock, std.sys.Stdio } {
+    try {
+        for k in 0..count {
+            if SessionProcess.split()? == 0i32 {
+                let _ = SessionProcess.end_with_parent(PR_SET_PDEATHSIG, SIGKILL)
+                let done = try {
+                    open_session<std.sys.IoError>(k, { query_fd, game_fd, clock_fd, said, from => srv.step_session(k, query_fd, game_fd, clock_fd, said, from)? })?
+                    0i32
+                } catch { std.sys.IoError { .. } => 1i32 }
+                SessionProcess.end(done)
+            }
+        }
+        for _ in 0..count {
+            let status = 0i32
+            let _ = SessionProcess.wait(-1i32, mut status, 0i32)?
+            if (status & 0x7Fi32) != 0i32 { let _ = SessionProcess.end_by(status & 0x7Fi32) }
+            if status != 0i32 { return false }
+        }
+        true
+    } catch { std.os.Errno { .. } => false }
 }
 
 /// Saves a session's world, survivors and tribes where a normal start looks for them. False when any of it failed.
@@ -227,8 +269,8 @@ priv fn ArkServer.save_session(mut srv: ArkServer, k: u64) -> bool needs { std.s
     failed.is_empty()
 }
 
-/// @derived ShooterGameServer.pdb UIpNetDriver::TickDispatch (0x02432170), UNetDriver::TickFlush: the server tick on a given clock
-priv fn ArkServer.step_session(mut srv: ArkServer, k: u64) needs { std.sys.Net, std.sys.Fs, std.sys.Clock, std.sys.Stdio } fails { std.sys.IoError } {
+/// Opens a session's sockets, says where they are, and plays it from its clock's first word on. An empty first word ends it unplayed.
+priv fn open_session<E>(k: u64, play: |std.os.Fd, std.os.Fd, std.os.Fd, str, std.sys.SocketAddr| -> () from { play } fails E) needs { std.sys.Net, std.sys.Stdio } fails { std.sys.IoError, E } {
     let any = std.sys.SocketAddr.V4 { ip: std.sys.Ipv4Addr.from_bits(0x7F00_0001u32), port: 0u16 }
     let query_fd = std.sys.bind_udp(any)?
     defer std.sys.Net.close_quiet(move query_fd)
@@ -240,23 +282,38 @@ priv fn ArkServer.step_session(mut srv: ArkServer, k: u64) needs { std.sys.Net, 
     defer std.sys.Net.close_quiet(move clock_fd)
     write_line("[session] $k game=${std.sys.Net.local_port(game_fd)?} query=${std.sys.Net.local_port(query_fd)?} clock=${std.sys.Net.local_port(clock_fd)?}")
     let input = std.bytes.Bytes.with_capacity(64u64)
+    let from = std.sys.Net.recv_from(clock_fd, mut input, 64u64)?
+    if input.len() == 0u64 { return }
+    let said = input.to_str() catch { std.Malformed { .. } => "" }
+    play(query_fd, game_fd, clock_fd, said, from.addr)?
+}
+
+/// Runs a tick for every word of the session's clock, beginning with `first`, until an empty one.
+/// @derived ShooterGameServer.pdb UIpNetDriver::TickDispatch (0x02432170), UNetDriver::TickFlush: the server tick on a given clock
+priv fn ArkServer.step_session(mut srv: ArkServer, k: u64, query_fd: std.os.Fd, game_fd: std.os.Fd, clock_fd: std.os.Fd, first: str, asked_from: std.sys.SocketAddr) needs { std.sys.Net, std.sys.Fs, std.sys.Clock, std.sys.Stdio } fails { std.sys.IoError } {
+    srv.save_dir = "${srv.save_dir}/session-$k"
+    srv.save_file_path = ""
+    let input = std.bytes.Bytes.with_capacity(64u64)
+    let said = first.clone()
+    let to = asked_from
     loop {
-        input.clear()
-        let from = std.sys.Net.recv_from(clock_fd, mut input, 64u64)?
-        if input.len() == 0u64 { return }
-        let said = input.to_str() catch { std.Malformed { .. } => "" }
         if said == "save" {
-            if srv.save_session(k) { let _ = std.sys.Net.send_to(clock_fd, from.addr, "[saved]")? }
-            continue
+            if srv.save_session(k) { let _ = std.sys.Net.send_to(clock_fd, to, "[saved]")? }
+        } else {
+            let now_ms = replay_number(said)
+            // The replay's clock is the recording's own Unix time.
+            srv.poll_udp_dated(query_fd, game_fd, now_ms, (now_ms / 1000u64).to_u32())
+            let _ = srv.tick_blueprints(FIXED_DT_30HZ)
+            let _ = srv.step_simulation_tick(FIXED_DT_30HZ)
+            srv.replicate_tick_ms(game_fd, now_ms)
+            for li in 0..srv.net_log.len() { write_line("[$k] ${srv.net_log[li]}") }
+            srv.net_log.clear()
+            srv.tick_count += 1u64
+            let _ = std.sys.Net.send_to(clock_fd, to, "[step]")?
         }
-        let now_ms = replay_number(said)
-        srv.poll_udp_ms(query_fd, game_fd, now_ms)
-        let _ = srv.tick_blueprints(FIXED_DT_30HZ)
-        let _ = srv.step_simulation_tick(FIXED_DT_30HZ)
-        srv.replicate_tick_ms(game_fd, now_ms)
-        for li in 0..srv.net_log.len() { write_line("[$k] ${srv.net_log[li]}") }
-        srv.net_log.clear()
-        srv.tick_count += 1u64
-        let _ = std.sys.Net.send_to(clock_fd, from.addr, "[step]")?
+        input.clear()
+        to = std.sys.Net.recv_from(clock_fd, mut input, 64u64)?.addr
+        if input.len() == 0u64 { return }
+        said = input.to_str() catch { std.Malformed { .. } => "" }
     }
 }

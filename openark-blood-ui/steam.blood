@@ -266,6 +266,10 @@ pub struct InstalledModInfo {
     pub local_bytes: u64
     pub in_workshop_dir: bool
     pub in_game_mods_dir: bool
+    /// When Steam last downloaded it (`timeupdated`), Unix seconds.
+    pub updated: u64 = 0
+    /// Steam lists a newer manifest than the one on disk.
+    pub outdated: bool = false
 }
 
 /// Parses `appworkshop_346110.acf` (`WorkshopItemsInstalled`) for local Workshop mod IDs and sizes.
@@ -295,9 +299,31 @@ pub fn parse_appworkshop_acf(raw: str) -> Vec<InstalledModInfo> {
             local_bytes: bytes
             in_workshop_dir: true
             in_game_mods_dir: false
+            updated: vdf_u64(doc, i.to_i64(), "timeupdated")
+            outdated: false
         })
     }
+    if doc.find_child(root, "WorkshopItemDetails") is .Some(details) {
+        for m in mut out {
+            let .Some(row) = doc.find_child(details, "${m.id}") else { continue }
+            let have = vdf_str(doc, row, "manifest")
+            let latest = vdf_str(doc, row, "latest_manifest")
+            m.outdated = !have.is_empty() && !latest.is_empty() && latest != "0" && have != latest
+        }
+    }
     out
+}
+
+priv fn vdf_str(doc: VdfDoc, parent: i64, key: str) -> str {
+    let .Some(at) = doc.find_child(parent, key) else { return "" }
+    doc.nodes[at.to_u64()].str_val.trim()
+}
+
+priv fn vdf_u64(doc: VdfDoc, parent: i64, key: str) -> u64 {
+    try { std.num.parse_u64(vdf_str(doc, parent, key))? } catch {
+        std.Malformed { .. } => 0u64
+        std.Overflow { .. } => 0u64
+    }
 }
 
 /// Parses `ark-payload/state.json` for `active_version`.
@@ -373,6 +399,8 @@ priv fn upsert_installed_mod(
     bytes: u64,
     in_workshop: bool,
     in_game: bool,
+    updated: u64,
+    outdated: bool,
 ) {
     for i in 0..list.len() {
         if list[i].id == id {
@@ -388,6 +416,8 @@ priv fn upsert_installed_mod(
                 local_bytes: next_bytes
                 in_workshop_dir: cur_ws || in_workshop
                 in_game_mods_dir: cur_gm || in_game
+                updated: std.num.max<u64>(list[i].updated, updated)
+                outdated: list[i].outdated || outdated
             }
             return
         }
@@ -398,6 +428,8 @@ priv fn upsert_installed_mod(
         local_bytes: bytes
         in_workshop_dir: in_workshop
         in_game_mods_dir: in_game
+        updated
+        outdated
     })
 }
 
@@ -405,7 +437,7 @@ priv fn win_join(a: str, b: str) -> str {
     if a.ends_with("\\") || a.ends_with("/") { "${a}${b}" } else { "${a}\\${b}" }
 }
 
-priv fn resolve_steam_root_live() -> Option<str> needs { std.sys.Fs, WinHostSys } {
+pub fn resolve_steam_root_live() -> Option<str> needs { std.sys.Fs, WinHostSys } {
     if win_reg_read_sz(REG_HKCU, "Software\\Valve\\Steam", "SteamPath") is .Some(p) {
         let norm = normalize_win_path(p)
         if fs_exists(norm) { return .Some(norm) }
@@ -557,7 +589,7 @@ pub fn detect_steam_install_with_override(
         if fs_try_read_text(win_join(lib, "steamapps\\workshop\\appworkshop_346110.acf")) is .Some(acf_raw) {
             if !acf_raw.is_empty() {
                 for m in parse_appworkshop_acf(acf_raw) {
-                    upsert_installed_mod(mut installed_mods, m.id, m.name, m.local_bytes, true, false)
+                    upsert_installed_mod(mut installed_mods, m.id, m.name, m.local_bytes, true, false, m.updated, m.outdated)
                 }
             }
         }
@@ -571,7 +603,7 @@ pub fn detect_steam_install_with_override(
             if id > 0u64 {
                 let mod_info_p = win_join(content_dir, "${ent.name}\\mod.info")
                 let name = read_mod_info_name(mod_info_p, 0u64)
-                upsert_installed_mod(mut installed_mods, id, name, 0u64, true, false)
+                upsert_installed_mod(mut installed_mods, id, name, 0u64, true, false, 0, false)
             }
         }
     }
@@ -586,8 +618,10 @@ pub fn detect_steam_install_with_override(
                     std.Overflow { .. } => 0u64
                 }
                 if id > 0u64 {
+                    // A descriptor without its folder is not an installed mod.
+                    if !fs_exists(win_join(mods_dir, stem)) { continue }
                     let name = read_mod_info_name(win_join(mods_dir, ent.name), 8u64)
-                    upsert_installed_mod(mut installed_mods, id, name, 0u64, false, true)
+                    upsert_installed_mod(mut installed_mods, id, name, 0u64, false, true, 0, false)
                 }
             }
         }

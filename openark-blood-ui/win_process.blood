@@ -1,0 +1,394 @@
+namespace openark_ui
+
+// Direct `CreateProcessW` launches (never `cmd.exe` or a shell), output capture and process
+// queries.
+
+/// `STARTUPINFOW`.
+@repr(C)
+pub struct WinStartupInfo {
+    pub size: u32 = 104u32
+    pub reserved: u64 = 0u64
+    pub desktop: u64 = 0u64
+    pub title: u64 = 0u64
+    pub x: u32 = 0u32
+    pub y: u32 = 0u32
+    pub x_size: u32 = 0u32
+    pub y_size: u32 = 0u32
+    pub x_chars: u32 = 0u32
+    pub y_chars: u32 = 0u32
+    pub fill: u32 = 0u32
+    pub flags: u32 = 0u32
+    pub show: u16 = 0u16
+    pub reserved_len: u16 = 0u16
+    pub reserved_ptr: u64 = 0u64
+    pub stdin: u64 = 0u64
+    pub stdout: u64 = 0u64
+    pub stderr: u64 = 0u64
+}
+
+/// `PROCESS_INFORMATION`.
+@repr(C)
+@derive(Copy)
+pub struct WinProcessInfo {
+    pub process: u64 = 0u64
+    pub thread: u64 = 0u64
+    pub pid: u32 = 0u32
+    pub thread_id: u32 = 0u32
+}
+
+priv const NEW_PROCESS_GROUP: u32 = 0x200u32
+priv const NO_WINDOW: u32 = 0x0800_0000u32
+
+priv fn win_refused_command(exe: [u8], cmdline: [u8]) -> i32 {
+    if exe.len() == 0u64 || cmdline.len() == 0u64 {
+        return -1i32
+    }
+    if win_has_control_byte(exe) || win_has_control_byte(cmdline) {
+        return -2i32
+    }
+    0i32
+}
+
+/// Negative `GetLastError`, or `-4` when there is none.
+priv fn win_spawn_error() -> i32 needs { WinHostSys } {
+    let code = (WinHostSys.get_last_error() & 0x7FFFu32).to_i32()
+    if code == 0i32 { -4i32 } else { -code }
+}
+
+priv fn win_create(exe: [u8], cmdline: [u8], cwd: [u8], inherit: bool, flags: u32, mut startup: WinStartupInfo, mut info: WinProcessInfo) -> i32 needs { WinHostSys } {
+    let wide_exe = win_wide(exe)
+    let wide_cmd = win_wide(cmdline)
+    let wide_cwd = win_wide(cwd)
+    let units = wide_cmd.len()
+    let inherited: i32 = if inherit { 1i32 } else { 0i32 }
+    let ok = if cwd.len() > 0u64 {
+        WinHostSys.create_process(wide_exe.view_of(), mut wide_cmd.items.slice_mut(0u64, units), 0u64, 0u64, inherited, flags, 0u64, .Some(wide_cwd.view_of()), mut startup, mut info)
+    } else {
+        WinHostSys.create_process(wide_exe.view_of(), mut wide_cmd.items.slice_mut(0u64, units), 0u64, 0u64, inherited, flags, 0u64, .None, mut startup, mut info)
+    }
+    if ok == 0i32 { win_spawn_error() } else { 0i32 }
+}
+
+/// Starts `exe` detached from this process's handles; `flags` bit 0 hides its window.
+pub fn win_launch(exe: [u8], cmdline: [u8], cwd: [u8], flags: u32, mut out_pid: u32) -> i32 needs { WinHostSys } {
+    out_pid = 0u32
+    let refused = win_refused_command(exe, cmdline)
+    if refused != 0i32 {
+        return refused
+    }
+    let creation = if (flags & 1u32) != 0u32 { NEW_PROCESS_GROUP | NO_WINDOW } else { NEW_PROCESS_GROUP }
+    let startup = WinStartupInfo {}
+    let info = WinProcessInfo {}
+    let rc = win_create(exe, cmdline, cwd, false, creation, mut startup, mut info)
+    if rc == 0i32 {
+        out_pid = info.pid
+        let _ = WinHostSys.close_handle(info.thread)
+        let _ = WinHostSys.close_handle(info.process)
+    }
+    rc
+}
+
+/// An anonymous pipe whose write end a child inherits.
+priv fn win_pipe(mut read: WinU64, mut write: WinU64) -> bool needs { WinHostSys } {
+    if WinHostSys.create_pipe(mut read, mut write, .Some(WinSecurity {}), 65536u32) == 0i32 {
+        return false
+    }
+    // HANDLE_FLAG_INHERIT
+    let _ = WinHostSys.set_handle_information(read.value, 1u32, 0u32)
+    true
+}
+
+priv fn win_open_nul(access: u32) -> u64 needs { WinHostSys } {
+    let name = win_wide_str("NUL")
+    // FILE_SHARE_READ | FILE_SHARE_WRITE, OPEN_EXISTING, FILE_ATTRIBUTE_NORMAL
+    WinHostSys.create_file(name.view_of(), access, 3u32, .Some(WinSecurity {}), 3u32, 0x80u32, 0u64)
+}
+
+priv fn win_close_nul(handle: u64) needs { WinHostSys } {
+    if handle != WIN_INVALID_HANDLE {
+        let _ = WinHostSys.close_handle(handle)
+    }
+}
+
+priv fn win_std_or_null(handle: u64) -> u64 {
+    if handle == WIN_INVALID_HANDLE { 0u64 } else { handle }
+}
+
+/// A job that kills its processes when this process goes away, so a local server is never orphaned.
+priv fn win_kill_on_close_job() -> u64 needs { WinHostSys } {
+    let job = WinHostSys.create_job(0u64, 0u64)
+    if job == 0u64 {
+        return 0u64
+    }
+    // JOBOBJECT_EXTENDED_LIMIT_INFORMATION: 144 bytes, LimitFlags at 16 = KILL_ON_JOB_CLOSE.
+    let limits = std.bytes.Bytes.zeroed(144u64)
+    let bytes = limits.slice_mut(0u64, 144u64)
+    bytes[17u64] = 0x20u8
+    if WinHostSys.set_job_information(job, 9u32, limits.view_of(), 144u32) == 0i32 {
+        let _ = WinHostSys.close_handle(job)
+        return 0u64
+    }
+    job
+}
+
+/// Puts `process` in the kill-on-close job and makes `read` the pipe `win_read_output` drains.
+priv fn win_adopt_child(process: u64, read: u64) needs { WinHostSys } {
+    let state = win_state_lock()
+    let job = win_state_get(state, WIN_SLOT_HOST_JOB)
+    let used = if job == 0u64 { win_kill_on_close_job() } else { job }
+    win_state_set(state, WIN_SLOT_HOST_JOB, used)
+    if used != 0u64 {
+        let _ = WinHostSys.assign_to_job(used, process)
+    }
+    let old = win_state_get(state, WIN_SLOT_HOST_PIPE)
+    if old != 0u64 {
+        let _ = WinHostSys.close_handle(old)
+    }
+    win_state_set(state, WIN_SLOT_HOST_PIPE, read)
+    win_state_unlock(state)
+}
+
+/// Starts `exe` with stdout and stderr piped to `win_read_output`.
+pub fn win_launch_piped(exe: [u8], cmdline: [u8], cwd: [u8], flags: u32, mut out_pid: u32) -> i32 needs { WinHostSys } {
+    out_pid = 0u32
+    let refused = win_refused_command(exe, cmdline)
+    if refused != 0i32 {
+        return refused
+    }
+    let read = WinU64 {}
+    let write = WinU64 {}
+    if !win_pipe(mut read, mut write) {
+        return -5i32
+    }
+    // GENERIC_READ
+    let nul = win_open_nul(0x8000_0000u32)
+    // STARTF_USESTDHANDLES
+    let startup = WinStartupInfo { flags: 0x100u32, stdin: win_std_or_null(nul), stdout: write.value, stderr: write.value }
+    let info = WinProcessInfo {}
+    let creation = if (flags & 1u32) != 0u32 { NEW_PROCESS_GROUP | NO_WINDOW } else { NEW_PROCESS_GROUP }
+    let rc = win_create(exe, cmdline, cwd, true, creation, mut startup, mut info)
+    let _ = WinHostSys.close_handle(write.value)
+    win_close_nul(nul)
+    if rc != 0i32 {
+        let _ = WinHostSys.close_handle(read.value)
+        return rc
+    }
+    out_pid = info.pid
+    win_adopt_child(info.process, read.value)
+    let _ = WinHostSys.close_handle(info.thread)
+    let _ = WinHostSys.close_handle(info.process)
+    0i32
+}
+
+priv fn win_drain_locked(state: WinState, mut out: [u8], mut out_len: u64) -> i32 needs { WinHostSys } {
+    let pipe = win_state_get(state, WIN_SLOT_HOST_PIPE)
+    if pipe == 0u64 {
+        return 1i32
+    }
+    let available = WinU32 {}
+    if WinHostSys.peek_pipe(pipe, 0u64, 0u32, 0u64, mut available, 0u64) == 0i32 {
+        let error = WinHostSys.get_last_error()
+        // ERROR_BROKEN_PIPE, ERROR_PIPE_NOT_CONNECTED
+        if error == 109u32 || error == 233u32 {
+            let _ = WinHostSys.close_handle(pipe)
+            win_state_set(state, WIN_SLOT_HOST_PIPE, 0u64)
+            return 1i32
+        }
+        return -2i32
+    }
+    if available.value == 0u32 || out.len() == 0u64 {
+        return 0i32
+    }
+    let want = if available.value.to_u64() > out.len() { out.len() } else { available.value.to_u64() }
+    let got = WinU32 {}
+    if WinHostSys.read_file(pipe, mut out[0u64..want], want.to_u32(), mut got, 0u64) == 0i32 {
+        if WinHostSys.get_last_error() == 109u32 {
+            let _ = WinHostSys.close_handle(pipe)
+            win_state_set(state, WIN_SLOT_HOST_PIPE, 0u64)
+            return 1i32
+        }
+        return -3i32
+    }
+    out_len = got.value.to_u64()
+    0i32
+}
+
+/// Non-blocking drain of the piped child: `0` while the pipe is live, `1` once it has ended.
+pub fn win_read_output(mut out: [u8], mut out_len: u64) -> i32 needs { WinHostSys } {
+    out_len = 0u64
+    let state = win_state_lock()
+    let rc = win_drain_locked(state, mut out, mut out_len)
+    win_state_unlock(state)
+    rc
+}
+
+pub fn win_close_output() -> i32 needs { WinHostSys } {
+    let state = win_state_lock()
+    let pipe = win_state_get(state, WIN_SLOT_HOST_PIPE)
+    if pipe != 0u64 {
+        let _ = WinHostSys.close_handle(pipe)
+        win_state_set(state, WIN_SLOT_HOST_PIPE, 0u64)
+    }
+    win_state_unlock(state)
+    0i32
+}
+
+pub fn win_pid_alive(pid: u32) -> i32 needs { WinHostSys } {
+    // PROCESS_QUERY_LIMITED_INFORMATION
+    let process = WinHostSys.open_process(0x1000u32, 0i32, pid)
+    if process == 0u64 {
+        return 0i32
+    }
+    let code = WinU32 {}
+    let ok = WinHostSys.exit_code(process, mut code)
+    let _ = WinHostSys.close_handle(process)
+    // STILL_ACTIVE
+    if ok != 0i32 && code.value == 259u32 { 1i32 } else { 0i32 }
+}
+
+pub fn win_kill_pid(pid: u32) -> i32 needs { WinHostSys } {
+    // PROCESS_TERMINATE | SYNCHRONIZE
+    let process = WinHostSys.open_process(0x0010_0001u32, 0i32, pid)
+    if process == 0u64 {
+        return -2i32
+    }
+    let ok = WinHostSys.terminate(process, 0u32)
+    if ok != 0i32 {
+        let _ = WinHostSys.wait(process, 2000u32)
+    }
+    let _ = WinHostSys.close_handle(process)
+    if ok != 0i32 { 0i32 } else { -3i32 }
+}
+
+/// Reads up to `available` pipe bytes: into `out` while it has room, then into `discard` so the
+/// child never blocks. `false` once the pipe gives nothing.
+priv fn win_take(pipe: u64, available: u32, mut out: [u8], mut total: u64, mut discard: [u8]) -> bool needs { WinHostSys } {
+    let got = WinU32 {}
+    if total < out.len() {
+        let room = out.len() - total
+        let want = if available.to_u64() > room { room } else { available.to_u64() }
+        if WinHostSys.read_file(pipe, mut out[total..total + want], want.to_u32(), mut got, 0u64) == 0i32 || got.value == 0u32 {
+            return false
+        }
+        total += got.value.to_u64()
+    } else {
+        let want = if available.to_u64() > discard.len() { discard.len() } else { available.to_u64() }
+        if WinHostSys.read_file(pipe, mut discard[0u64..want], want.to_u32(), mut got, 0u64) == 0i32 || got.value == 0u32 {
+            return false
+        }
+    }
+    true
+}
+
+priv fn win_peek(pipe: u64, mut available: WinU32) -> bool needs { WinHostSys } {
+    WinHostSys.peek_pipe(pipe, 0u64, 0u32, 0u64, mut available, 0u64) != 0i32
+}
+
+/// Drains the child until it exits (`0`) or `limit_ms` passes, when it is terminated (`-6`).
+priv fn win_drain_child(pipe: u64, process: u64, limit_ms: u64, mut out: [u8], mut total: u64) -> i32 needs { WinHostSys } {
+    let start = WinHostSys.tick_count()
+    let discard = std.bytes.Bytes.zeroed(4096u64)
+    loop {
+        let available = WinU32 {}
+        if !win_peek(pipe, mut available) {
+            return 0i32
+        }
+        if available.value > 0u32 {
+            if !win_take(pipe, available.value, mut out, mut total, mut discard.slice_mut(0u64, 4096u64)) {
+                return 0i32
+            }
+            continue
+        }
+        // WAIT_OBJECT_0
+        if WinHostSys.wait(process, 15u32) == 0u32 {
+            loop {
+                let left = WinU32 {}
+                if !win_peek(pipe, mut left) || left.value == 0u32 {
+                    return 0i32
+                }
+                if !win_take(pipe, left.value, mut out, mut total, mut discard.slice_mut(0u64, 4096u64)) {
+                    return 0i32
+                }
+            }
+        }
+        if WinHostSys.tick_count() - start >= limit_ms {
+            let _ = WinHostSys.terminate(process, 1u32)
+            let _ = WinHostSys.wait(process, 2000u32)
+            return -6i32
+        }
+    }
+}
+
+/// Runs `exe` with no window and captures its stdout; stdin and stderr are `NUL`.
+pub fn win_capture(
+    exe: [u8],
+    cmdline: [u8],
+    cwd: [u8],
+    timeout_ms: u32,
+    mut out: [u8],
+    mut out_len: u64,
+    mut out_exit_code: i32,
+) -> i32 needs { WinHostSys } {
+    out_len = 0u64
+    out_exit_code = -1i32
+    let refused = win_refused_command(exe, cmdline)
+    if refused != 0i32 {
+        return refused
+    }
+    let read = WinU64 {}
+    let write = WinU64 {}
+    if !win_pipe(mut read, mut write) {
+        return -5i32
+    }
+    // GENERIC_READ, GENERIC_WRITE
+    let nul_in = win_open_nul(0x8000_0000u32)
+    let nul_err = win_open_nul(0x4000_0000u32)
+    let stderr = if nul_err == WIN_INVALID_HANDLE { write.value } else { nul_err }
+    let startup = WinStartupInfo { flags: 0x100u32, stdin: win_std_or_null(nul_in), stdout: write.value, stderr }
+    let info = WinProcessInfo {}
+    let spawned = win_create(exe, cmdline, cwd, true, NEW_PROCESS_GROUP | NO_WINDOW, mut startup, mut info)
+    let _ = WinHostSys.close_handle(write.value)
+    win_close_nul(nul_in)
+    win_close_nul(nul_err)
+    if spawned != 0i32 {
+        let _ = WinHostSys.close_handle(read.value)
+        return spawned
+    }
+    let _ = WinHostSys.close_handle(info.thread)
+    let limit: u64 = if timeout_ms == 0u32 { 60000u64 } else { timeout_ms.to_u64() }
+    let total: u64 = 0u64
+    let rc = win_drain_child(read.value, info.process, limit, mut out, mut total)
+    if rc == 0i32 {
+        let _ = WinHostSys.wait(info.process, 2000u32)
+        let code = WinU32 {}
+        if WinHostSys.exit_code(info.process, mut code) != 0i32 {
+            out_exit_code = if code.value > 0x7FFF_FFFFu32 { (code.value.to_i64() - 4_294_967_296i64).to_i32() } else { code.value.to_i32() }
+        }
+    }
+    let _ = WinHostSys.close_handle(read.value)
+    let _ = WinHostSys.close_handle(info.process)
+    out_len = total
+    rc
+}
+
+/// `1` when a process with this image name runs, `0` when not, negative when the list cannot be read.
+pub fn win_image_running(name: [u8]) -> i32 needs { WinHostSys } {
+    let wanted = win_wide(name)
+    // TH32CS_SNAPPROCESS
+    let snapshot = WinHostSys.snapshot(2u32, 0u32)
+    if snapshot == WIN_INVALID_HANDLE {
+        return -2i32
+    }
+    defer { let _ = WinHostSys.close_handle(snapshot) }
+    // PROCESSENTRY32W is 568 bytes; its first field is that size and szExeFile starts at byte 44.
+    let entry = win_zeros(284u64)
+    entry[0u64] = 568u16
+    let ok = WinHostSys.process_first(snapshot, mut entry.items.slice_mut(0u64, 284u64))
+    while ok != 0i32 {
+        if WinHostSys.wide_compare_nocase(entry.view_of()[22u64..284u64], wanted.view_of()) == 0i32 {
+            return 1i32
+        }
+        ok = WinHostSys.process_next(snapshot, mut entry.items.slice_mut(0u64, 284u64))
+    }
+    0i32
+}

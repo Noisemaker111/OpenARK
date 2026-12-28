@@ -225,22 +225,22 @@ pub fn gpu_umg_set_panel_bg_textures(
     let t0 = WgpuFfi.create_texture(w0, h0, 1u32, 1u32, WGPU_DIM_2D, WGPU_FMT_RGBA8_UNORM_SRGB, us, 0u32)
     let _ = WgpuFfi.write_texture(t0, 0u32, 0u32, 0u32, 0u32, w0, h0, 1u32, w0 * 4u32, h0, r0)
     let v0 = WgpuFfi.create_view(t0, 0u32, 0u32, 0u32, 0u32, 0u32, 0u32, 0u32)
-    let t1 = WgpuFfi.create_texture(w1, h1, 1u32, 1u32, WGPU_DIM_2D, WGPU_FMT_RGBA8_UNORM, us, 0u32)
+    let t1 = WgpuFfi.create_texture(w1, h1, 1u32, 1u32, WGPU_DIM_2D, WGPU_FMT_RGBA8_UNORM_SRGB, us, 0u32)
     let _ = WgpuFfi.write_texture(t1, 0u32, 0u32, 0u32, 0u32, w1, h1, 1u32, w1 * 4u32, h1, r1)
     let v1 = WgpuFfi.create_view(t1, 0u32, 0u32, 0u32, 0u32, 0u32, 0u32, 0u32)
-    let t2 = WgpuFfi.create_texture(w2, h2, 1u32, 1u32, WGPU_DIM_2D, WGPU_FMT_RGBA8_UNORM, us, 0u32)
+    let t2 = WgpuFfi.create_texture(w2, h2, 1u32, 1u32, WGPU_DIM_2D, WGPU_FMT_RGBA8_UNORM_SRGB, us, 0u32)
     let _ = WgpuFfi.write_texture(t2, 0u32, 0u32, 0u32, 0u32, w2, h2, 1u32, w2 * 4u32, h2, r2)
     let v2 = WgpuFfi.create_view(t2, 0u32, 0u32, 0u32, 0u32, 0u32, 0u32, 0u32)
     let cu = WGPU_BUF_UNIFORM | WGPU_BUF_COPY_DST
     if u.pba_cb0 == 0u64 { u.pba_cb0 = WgpuFfi.create_buffer(48u64, cu) }
     if u.pba_cb1 == 0u64 { u.pba_cb1 = WgpuFfi.create_buffer(848u64, cu) }
     if u.pba_cb2 == 0u64 { u.pba_cb2 = WgpuFfi.create_buffer(96u64, cu) }
-    let c0 = Vec.filled(12u64, 0.0f32); c0[8u64] = 0.45454544f32
+    let c0 = Vec.filled(12u64, 0.0f32); c0[0u64] = 0.45454544f32; c0[4u64] = 1.0f32; c0[6u64] = 1.0f32; c0[8u64] = 0.45454544f32
     let c1 = Vec.filled(212u64, 0.0f32); c1[210u64] = time_sec
     let c2: Vec<f32> = [
-        0.0f32,  0.0f32,    0.0f32,  0.0f32,
+        0.0f32,  0.0f32,    0.0f32,  1.0f32,
         0.33f32, 1.0f32,    0.0f32,  0.0f32,
-        0.0f32,  0.6476f32, 1.0f32,  0.0f32,
+        0.0f32,  0.6476f32, 1.0f32,  1.0f32,
         0.05f32, 10.0f32,   0.5f32,  10.0f32,
         10.0f32, 1.0f32,    0.05f32, 0.60f32,
         0.67f32, 0.12f32,   0.0f32,  0.0f32,

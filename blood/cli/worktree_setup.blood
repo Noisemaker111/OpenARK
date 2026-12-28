@@ -322,21 +322,6 @@ pub fn cmd_setup_worktree(args: Vec<str>) -> u8 needs { std.sys.Clock, std.sys.E
         write_line(encode_worktree_setup_json(report))
     } else {
         write_line(format_worktree_setup_report(report))
-        if !check_only {
-            let alt_brief = std.path.join(report.repo, "target/live-brief.txt")
-            let parent_dir = std.path.parent(report.repo) catch { std.NotFound { .. } => report.repo.clone() }
-            let up_brief = std.path.join(parent_dir, "target/live-brief.txt")
-            let brief_path = if hygiene_exists(alt_brief) { alt_brief } else if hygiene_exists(up_brief) { up_brief } else { "" }
-            if !brief_path.is_empty() {
-                if read_text_opt(brief_path) is .Some(text) {
-                    let trimmed = text.trim()
-                    if !trimmed.is_empty() {
-                        write_line("")
-                        write_line(trimmed)
-                    }
-                }
-            }
-        }
     }
     if report.ok { 0u8 } else { 1u8 }
 }

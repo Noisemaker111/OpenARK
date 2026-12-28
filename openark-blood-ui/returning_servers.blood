@@ -1,0 +1,190 @@
+namespace openark_ui
+
+/// The server rows a returning player of the v0.1.x app had: the built-in cluster, Steam's server
+/// browser history and favourites, and ARK's last-joined session. A Steam row only knows the query
+/// port, so its game port is 0 and the game reads the real one from the server (A2S).
+const STEAM_ID64_BASE: u64 = 76561197960265728u64
+
+pub fn cluster_servers() -> Vec<SavedServerConfig> {
+    let maps: [str; 6] = ["The Island", "Ragnarok", "Aberration", "Extinction", "Genesis", "Genesis 2"]
+    let game: [u16; 6] = [7777u16, 7783u16, 7785u16, 7787u16, 7791u16, 7795u16]
+    let query: [u16; 6] = [27015u16, 27018u16, 27019u16, 27020u16, 27022u16, 27024u16]
+    let out: Vec<SavedServerConfig> = []
+    for i in 0..6u64 {
+        out.push(SavedServerConfig { host: "play.ark.noisemakerjon.com", game_port: game[i], query_port: query[i], name: "Noisemakerjon", map: maps[i].clone() })
+    }
+    out
+}
+
+pub struct SteamServerEntry {
+    pub last_played: u64
+    pub server: SavedServerConfig
+}
+
+priv fn is_ipv4(host: str) -> bool {
+    let parts = host.split(".")
+    if parts.len() != 4u64 { return false }
+    for p in parts {
+        let n = try { std.num.parse_u64(p)? } catch {
+            std.Malformed { .. } => return false
+            std.Overflow { .. } => return false
+        }
+        if n > 255u64 { return false }
+    }
+    true
+}
+
+priv fn vdf_child_str(doc: VdfDoc, parent: i64, key: str) -> str {
+    let .Some(i) = doc.find_child(parent, key) else { return "" }
+    doc.nodes[i.to_u64()].str_val.clone()
+}
+
+/// ARK entries of `serverbrowser_hist.vdf`. History rows must have been played; favourites are
+/// starred by hand, so theirs may never have been.
+pub fn parse_server_browser_history(raw: str) -> Vec<SteamServerEntry> {
+    let out: Vec<SteamServerEntry> = []
+    let doc = parse_vdf(raw)
+    for s in 0..doc.nodes.len() {
+        let section = doc.nodes[s]
+        let history = eq_ascii_ci(section.key, "history")
+        if !section.is_map || !(history || eq_ascii_ci(section.key, "favorites")) { continue }
+        for i in 0..doc.nodes.len() {
+            if doc.nodes[i].parent != s.to_i64() || !doc.nodes[i].is_map { continue }
+            let at = i.to_i64()
+            if vdf_child_str(doc, at, "appid") != ARK_STEAM_APP_ID { continue }
+            let address = vdf_child_str(doc, at, "address")
+            let parts = address.split(":")
+            if parts.len() != 2u64 || !is_ipv4(parts[0]) { continue }
+            let port = try { std.num.parse_u64(parts[1])? } catch {
+                std.Malformed { .. } => 0u64
+                std.Overflow { .. } => 0u64
+            }
+            let played = try { std.num.parse_u64(vdf_child_str(doc, at, "LastPlayed"))? } catch {
+                std.Malformed { .. } => 0u64
+                std.Overflow { .. } => 0u64
+            }
+            if port == 0u64 || port > 65535u64 || (history && played == 0u64) { continue }
+            let name = vdf_child_str(doc, at, "name")
+            out.push(SteamServerEntry {
+                last_played: played
+                server: SavedServerConfig {
+                    host: parts[0].clone()
+                    game_port: 0u16
+                    query_port: port.to_u16()
+                    name: if name.is_empty() { address.clone() } else { trunc_label(name, 80u64) }
+                    map: ""
+                }
+            })
+        }
+    }
+    out
+}
+
+priv fn push_new_server(mut list: Vec<SavedServerConfig>, move entry: SavedServerConfig) {
+    for existing in list {
+        if existing.host == entry.host && existing.query_port == entry.query_port { return }
+    }
+    list.push(move entry)
+}
+
+/// Newest played first, then ARK's last-joined cluster maps, then the rest of the cluster.
+pub fn order_returning_servers(game_settings: str, move entries: Vec<SteamServerEntry>) -> Vec<SavedServerConfig> {
+    let out: Vec<SavedServerConfig> = []
+    let order: Vec<u64> = []
+    for i in 0..entries.len() {
+        order.push(i)
+        let j = order.len() - 1u64
+        while j > 0u64 && entries[order[j - 1u64]].last_played < entries[i].last_played {
+            order[j] = order[j - 1u64]
+            j -= 1u64
+        }
+        order[j] = i
+    }
+    for i in order {
+        if entries[i].last_played > 0u64 { push_new_server(mut out, entries[i].server.clone_entry()) }
+    }
+    // ARK stores names only, so only exact matches against known servers resolve.
+    for line in game_settings.lines() {
+        let t = line.trim()
+        if !t.starts_with("LastJoinedSessionPerCategory=") { continue }
+        let wanted = t[29..t.len()].trim().replace("\"", "")
+        for sv in cluster_servers() {
+            if eq_ascii_ci("${sv.name} - ${sv.map}", wanted) { push_new_server(mut out, sv.clone_entry()) }
+        }
+    }
+    for i in order { push_new_server(mut out, entries[i].server.clone_entry()) }
+    for sv in cluster_servers() { push_new_server(mut out, sv.clone_entry()) }
+    out
+}
+
+/// `(server_key with game port 0, unix seconds)` for every server Steam says was played.
+pub fn history_play_times(entries: Vec<SteamServerEntry>) -> Vec<(str, u64)> {
+    let out: Vec<(str, u64)> = []
+    for e in entries {
+        if e.last_played > 0u64 { out.push((server_key(e.server.host, 0u16, e.server.query_port), e.last_played)) }
+    }
+    out
+}
+
+/// Reads the signed-in Steam account's history (every account's when none is known) and ARK's settings.
+pub fn load_returning_servers(ark_dir: Option<str>, steam_root: Option<str>, steam_id64: Option<u64>, mut played: Vec<(str, u64)>) -> Vec<SavedServerConfig> needs { std.sys.Fs } {
+    let settings = match ark_dir {
+        .Some(dir) => fs_try_read_text("${dir}\\ShooterGame\\Saved\\Config\\WindowsNoEditor\\GameUserSettings.ini") ?? ""
+        .None => ""
+    }
+    let entries: Vec<SteamServerEntry> = []
+    if steam_root is .Some(root) {
+        let users: Vec<str> = []
+        if steam_id64 is .Some(id) {
+            if id > STEAM_ID64_BASE { users.push("${id - STEAM_ID64_BASE}") }
+        }
+        if users.len() == 0u64 {
+            let listed = try { std.sys.Fs.list("${root}\\userdata")? } catch { std.sys.IoError { .. } => [] }
+            for d in listed { users.push(d.name.clone()) }
+        }
+        for user in users {
+            if fs_try_read_text("${root}\\userdata\\${user}\\7\\remote\\serverbrowser_hist.vdf") is .Some(raw) {
+                for e in parse_server_browser_history(raw) {
+                    entries.push(SteamServerEntry { last_played: e.last_played, server: e.server.clone_entry() })
+                }
+            }
+        }
+    }
+    played = history_play_times(entries)
+    order_returning_servers(settings, move entries)
+}
+
+/// The row already showing this server, matching a Steam row (game port 0) by host and query port.
+pub fn AppState.find_server_row(s: AppState, host: str, game_port: u16, query_port: u16) -> Option<u64> {
+    for i in 0..s.servers.len() {
+        if s.servers[i].host == host && s.servers[i].query_port == query_port {
+            let other = s.servers[i].game_port
+            if other == game_port || other == 0u16 || game_port == 0u16 { return .Some(i) }
+        }
+    }
+    .None
+}
+
+/// Adds the returning player's rows (after their own favourites, saves and joins) and queues a ping.
+pub fn add_returning_servers(mut s: AppState, move rows: Vec<SavedServerConfig>) {
+    // Each call carries the whole list (cluster included), so it also sets the order.
+    s.returning_keys = []
+    for row in rows {
+        let idx = match s.find_server_row(row.host, row.game_port, row.query_port) {
+            .Some(i) => i
+            .None => {
+                let info = server_from_saved_config(row.clone_entry())
+                info.is_saved = false
+                s.servers.push(move info)
+                s.pending_probe_batch.push(ServerTarget { host: row.host.clone(), game_port: row.game_port, query_port: row.query_port })
+                s.servers.len() - 1u64
+            }
+        }
+        let key = s.server_key_at(idx)
+        if !s.returning_keys.contains(key) { s.returning_keys.push(key) }
+    }
+    if !s.user_selected_server {
+        let rail = s.play_rail_indices()
+        if rail.len() > 0u64 { s.selected_server = rail[0] }
+    }
+}

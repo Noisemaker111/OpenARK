@@ -1,0 +1,155 @@
+namespace openark_ui
+
+// The Host page's form: presets, the start command and the admin console's lines.
+
+/// Copies a `HostPreset` into the live editable form fields on the `Host Server` tab.
+pub fn load_host_form_from_preset(mut s: AppState, p: HostPreset) {
+    s.host_name_input = p.server_name.clone()
+    let mi = host_map_index_for(p.map)
+    s.host_map_idx = mi
+    s.host_custom_map_input = if mi == 7u64 { p.map.clone() } else { "" }
+    s.host_game_port_input = "${p.game_port}"
+    s.host_query_port_input = "${p.query_port}"
+    s.host_rcon_port_input = "${p.rcon_port}"
+    s.host_max_players_input = "${p.max_players}"
+    s.host_mods_input = format_mod_ids_csv(p.mod_ids)
+    s.host_save_dir_input = p.save_dir.clone()
+    s.host_rcon_cmd_input = if p.rcon_command.is_empty() { "ListPlayers" } else { p.rcon_command.clone() }
+    s.host_error = ""
+}
+
+/// Applies loaded persistent `%APPDATA%\OpenARK\hosts.json` into `AppState`.
+pub fn apply_loaded_hosts(mut s: AppState, move store: HostPresetsStore) {
+    if store.presets.len() == 0u64 {
+        store.presets.push(HostPreset {})
+    }
+    if store.active_preset >= store.presets.len() {
+        store.active_preset = 0u64
+    }
+    if s.config.host_panel_url.is_none() && store.remote_panel_url.is_some() {
+        s.config.host_panel_url = store.remote_panel_url.clone()
+    }
+    let active_p = store.presets[store.active_preset].clone_preset()
+    s.hosts_store = move store
+    s.hosts_dirty = false
+    load_host_form_from_preset(mut s, active_p)
+}
+
+/// Validates and assembles a `HostPreset` from the current `Host Server` tab inputs.
+pub fn AppState.build_current_host_preset(s: AppState) -> Result<HostPreset, str> {
+    let name = match validate_host_server_name(s.host_name_input) {
+        .Ok(v) => v
+        .Err(e) => return .Err(e)
+    }
+    let raw_map = if s.host_map_idx < 7u64 {
+        HOST_MAPS[s.host_map_idx]
+    } else {
+        s.host_custom_map_input
+    }
+    let map = match validate_host_map_name(raw_map) {
+        .Ok(v) => v
+        .Err(e) => return .Err(e)
+    }
+    let gp = match parse_host_port_str("UDP Game Port", s.host_game_port_input) {
+        .Ok(v) => v
+        .Err(e) => return .Err(e)
+    }
+    let qp = match parse_host_port_str("A2S Query Port", s.host_query_port_input) {
+        .Ok(v) => v
+        .Err(e) => return .Err(e)
+    }
+    let rp = match parse_host_port_str("RCON Port", s.host_rcon_port_input) {
+        .Ok(v) => v
+        .Err(e) => return .Err(e)
+    }
+    match validate_host_ports(gp, qp, rp) {
+        .Ok(_) => {}
+        .Err(e) => return .Err(e)
+    }
+    let mp = match parse_host_max_players(s.host_max_players_input) {
+        .Ok(v) => v
+        .Err(e) => return .Err(e)
+    }
+    let mod_ids = match parse_workshop_mod_ids_csv(s.host_mods_input) {
+        .Ok(v) => v
+        .Err(e) => return .Err(e)
+    }
+    let save_dir = match validate_host_save_dir(s.host_save_dir_input) {
+        .Ok(v) => v
+        .Err(e) => return .Err(e)
+    }
+    let rcon_cmd = match validate_rcon_command(s.host_rcon_cmd_input) {
+        .Ok(v) => v
+        .Err(e) => return .Err(e)
+    }
+    let pid = if s.hosts_store.active_preset < s.hosts_store.presets.len() {
+        s.hosts_store.presets[s.hosts_store.active_preset].id.clone()
+    } else {
+        "default"
+    }
+    .Ok(HostPreset {
+        id: pid
+        server_name: name
+        map
+        game_port: gp
+        query_port: qp
+        rcon_port: rp
+        max_players: mp
+        mod_ids
+        save_dir
+        rcon_command: rcon_cmd
+    })
+}
+
+/// Returns the live launch command preview string for the current `Host Server` tab form.
+pub fn AppState.current_host_preview_command(s: AppState) -> str {
+    match s.build_current_host_preset() {
+        .Ok(preset) => {
+            match build_host_launch_plan(preset, s.server_tool, s.config.host_panel_url) {
+                .Ok(plan) => plan.command_preview
+                .Err(e) => "Validation error: ${e}"
+            }
+        }
+        .Err(e) => "Validation error: ${e}"
+    }
+}
+
+/// Appends one or more timestamped lines to the bounded in-memory RCON console log (max 200 entries).
+pub fn AppState.push_rcon_log(mut s: AppState, timestamp: str, kind: u8, text: str) {
+    let lines = text.lines()
+    if lines.len() == 0u64 {
+        s.host_rcon_log.push(RconConsoleEntry { timestamp: timestamp.clone(), kind, text: text.clone() })
+    } else {
+        for raw_line in lines {
+            let clean = raw_line.trim()
+            if clean.is_empty() && lines.len() > 1u64 { continue }
+            s.host_rcon_log.push(RconConsoleEntry { timestamp: timestamp.clone(), kind, text: clean })
+        }
+    }
+    if s.host_rcon_log.len() > 200u64 {
+        let drop_n = s.host_rcon_log.len() - 200u64
+        let next: Vec<RconConsoleEntry> = Vec.with_capacity(200u64)
+        for i in drop_n..s.host_rcon_log.len() {
+            next.push(s.host_rcon_log[i].clone_entry())
+        }
+        s.host_rcon_log = move next
+    }
+}
+
+/// Returns up to `count` visible RCON console log entries offset upwards by `s.host_rcon_scroll`.
+pub fn AppState.rcon_log_window(s: AppState, count: u64) -> Vec<RconConsoleEntry> {
+    let out: Vec<RconConsoleEntry> = []
+    let total = s.host_rcon_log.len()
+    if total == 0u64 || count == 0u64 { return out }
+    let end = if s.host_rcon_scroll >= total { 0u64 } else { total - s.host_rcon_scroll }
+    let adj_end = if end == 0u64 {
+        if total < count { total } else { count }
+    } else {
+        end
+    }
+    let start = if adj_end > count { adj_end - count } else { 0u64 }
+    for i in start..adj_end {
+        out.push(s.host_rcon_log[i].clone_entry())
+    }
+    out
+}

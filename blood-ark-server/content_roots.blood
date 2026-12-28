@@ -14,6 +14,8 @@ pub struct ArkMapRoots {
     /// Catalog items by lowercased package path and class path, and by class name; filled with `classes`.
     pub item_kinds: Map<str, u16>
     pub item_classes: Map<str, u16>
+    /// The items a mod adds, by lowercased package path, as they are given a kind.
+    pub added_items: Map<str, u16>
     /// Folder of each installed mod by the lowercased name its packages go by.
     pub mod_folders: Map<str, str>
 }
@@ -37,6 +39,7 @@ pub fn ArkMapRoots.empty() -> ArkMapRoots {
         classes: Map.new<str, CookedClass>(),
         item_kinds: Map.new<str, u16>(),
         item_classes: Map.new<str, u16>(),
+        added_items: Map.new<str, u16>(),
         mod_folders: Map.new<str, str>(),
     }
 }
@@ -152,6 +155,7 @@ fn after_last_dot(path: str) -> str {
 /// `item_kind_for_package` through the index of a content load.
 /// @derived UE4.5 FName comparison ignores ASCII case
 fn ArkMapRoots.item_kind(roots: ArkMapRoots, package_path: str) -> u16 {
+    if roots.added_items.lookup(ascii_lower_str(package_path)) is .Some(kind) { return kind }
     if roots.item_kinds.is_empty() || package_path.is_empty() { return item_kind_for_package(package_path) }
     roots.item_kinds.lookup(ascii_lower_str(package_path)) ?? ITEM_NONE
 }

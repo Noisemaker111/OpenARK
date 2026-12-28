@@ -296,7 +296,7 @@ impl ClassNetCache {
                     let item = ItemNetInfo::read_framed(&mut pr, pm, rest.len())?;
                     args.push(PropValue::ItemNetInfo(Box::new(item)));
                 } else {
-                    args.push(read_prop_value(&mut pr, pty, pm, cache)?);
+                    args.push(read_prop_value(&mut pr, pty, pm, cache).map_err(|e| format!("{}: {e}", def.name))?);
                 }
             } else {
                 args.push(pty.default_value());

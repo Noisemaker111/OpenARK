@@ -97,8 +97,7 @@ fn ArkServer.process_ue_datagram(
                             let _ = srv.queue_peer_bunch(pi, move out_b, Vec.new<NetworkGuid>())
                         }
                         .UpdateNetSpeed { speed } => {
-                            let floor_speed = if speed < 60_000u32 { 60_000u32 } else { speed }
-                            srv.peers[pi].conn.current_net_speed = floor_speed
+                            srv.peers[pi].conn.current_net_speed = speed
                         }
                         .SpawnPlayer { steam_id, player_name, .. } => {
                             srv.log_net("[net-join] pi=$pi SpawnPlayer name=$player_name sid=$steam_id blood_compat=${srv.peers[pi].blood_compat}")
@@ -199,7 +198,8 @@ fn ArkServer.process_ue_datagram(
                                 score: 0i32,
                                 duration_secs: 0.0f32,
                             })
-                            cur_joined += 1u64
+                            // Counted after `settle_arrival`, which ends an older session of the account.
+                            cur_joined = srv.joined_count()
                             srv.save_peer_profile(steam_id, player_name.clone(), srv.peers[pi].profile_xp)
                             srv.spawn_initial_channels(pi, p_idx, player_name, cur_joined, existing_idx.is_some())
                         }
@@ -474,7 +474,7 @@ fn ArkServer.find_saved_player_actor(srv: ArkServer, steam_id: u64, player_name:
 /// Handles `AShooterCharacter::ServerSetViewingInventory`: stock only notes it, and its client asks
 /// for the items itself. The Blood client gets its items here.
 /// @derived ShooterGameServer.pdb AShooterCharacter::ServerSetViewingInventory_Implementation
-fn ArkServer.handle_set_viewing_inventory(mut srv: ArkServer, pi: u64, rpc: DecodedRpc) {
+fn ArkServer.handle_set_viewing_inventory(mut srv: ArkServer, pi: u64, rpc: DecodedRpc) needs { std.sys.Fs } {
     srv.total_gameplay_rpcs += 1u64
     srv.peers[pi].gameplay_rpcs_handled += 1u64
     let viewing = if !rpc.args.is_empty() {
@@ -494,6 +494,7 @@ fn ArkServer.handle_set_viewing_inventory(mut srv: ArkServer, pi: u64, rpc: Deco
 /// @derived ShooterGameServer.pdb AShooterGameMode::HandleStartingNewPlayer_Implementation
 fn ArkServer.settle_arrival(mut srv: ArkServer, pi: u64, p_idx: u64, new_here: bool, steam_id: u64) needs { std.sys.Fs } {
     srv.drop_other_sessions(pi, steam_id)
+    if srv.joined_count() == 1u64 { srv.restore_sleepers() }
     srv.go_to_rest(p_idx)
     // A new arrival with a character on the ARK picks it, or a new one, on screen.
     if new_here && srv.has_uploaded_survivor(steam_id) { srv.await_new_survivor(p_idx) }

@@ -18,7 +18,7 @@ use dino_motion::discover::{
 use dino_motion::hand_grammar::{CastRecipe, apply_cast_to_skeleton, sample_cast};
 use dino_motion::math::Transform;
 use dino_motion::skeleton::{RigKind, Skeleton, SurvivorRig};
-use dino_motion::{CastAction, CastShowEvent, DinoMotionSettings};
+use dino_motion::{CastAction, CastShowEvent, DEPLOY_APPEAR_MS, DISCOVER_MAX_MS, DISCOVER_MIN_MS, DinoMotionSettings};
 use std::collections::HashMap;
 use std::sync::atomic::{AtomicBool, AtomicU64, AtomicUsize, Ordering};
 use std::sync::{Mutex, OnceLock};
@@ -99,6 +99,8 @@ pub fn on_show(ev: &CastShowEvent) {
             return;
         }
         match ev.action {
+            // A ping's reading moves neither the survivor nor the camera.
+            CastAction::Scan => (false, 0.0, false, None, None, None, None),
             CastAction::Cancel => {
                 st.shows.remove(&ev.show_id);
                 ACTIVE_COUNT.store(st.shows.len(), Ordering::Release);
@@ -158,7 +160,7 @@ pub fn on_show(ev: &CastShowEvent) {
                     audio_win::play_stereo_pcm(pcm);
                 }
                 CastAction::DiscoverStart => {
-                    let dur_s = (ev.duration_ms.clamp(10_000, 60_000) as f32) * 0.001;
+                    let dur_s = (ev.duration_ms.clamp(DISCOVER_MIN_MS, DISCOVER_MAX_MS) as f32) * 0.001;
                     let pcm = dino_motion::audio::synth_discover_underscore(&prof, ev, dur_s, vol * 0.72);
                     audio_win::play_stereo_pcm(pcm);
                 }
@@ -198,14 +200,27 @@ pub fn current_camera_offset() -> Option<SafeCameraOffset> {
     if !st.cfg.camera_motion_enabled || st.cfg.camera_intensity <= 0.01 {
         return None;
     }
+    let k = st.cfg.camera_intensity.clamp(0.0, 1.0);
     for s in st.shows.values() {
+        // The dino's weight hitting the ground.
+        if s.ev.is_local_player && s.ev.action == CastAction::Deploy {
+            let since = s.started.elapsed().as_secs_f32() - DEPLOY_APPEAR_MS as f32 * 0.001;
+            if (0.0..0.45).contains(&since) {
+                return Some(SafeCameraOffset {
+                    yaw_deg: 0.0,
+                    pitch_deg: -1.6 * k * (1.0 - since / 0.45) * (since * 30.0).cos(),
+                    fov_delta_deg: 0.0,
+                    offset_local_uu: Default::default(),
+                    shake_amp: k * (1.0 - since / 0.45),
+                });
+            }
+        }
         if s.ev.is_local_player && s.ev.action == CastAction::DiscoverStart && !s.paused {
             let p = s.progress_override.unwrap_or_else(|| {
                 let dur = s.ev.duration_ms.max(1000) as f32;
                 (s.started.elapsed().as_millis() as f32 / dur).clamp(0.0, 1.0)
             });
             let f = sample_discover_frame(&s.profile, &s.ev, p);
-            let k = st.cfg.camera_intensity.clamp(0.0, 1.0);
             return Some(SafeCameraOffset {
                 yaw_deg: f.camera.yaw_deg * k,
                 pitch_deg: f.camera.pitch_deg * k,
@@ -241,7 +256,7 @@ pub fn apply_to_survivor_atoms(
         CastAction::DiscoverStart | CastAction::DiscoverComplete => {
             now.saturating_duration_since(s.started).as_secs() < 90
         }
-        CastAction::Cancel => false,
+        CastAction::Cancel | CastAction::Scan => false,
     });
     ACTIVE_COUNT.store(st.shows.len(), Ordering::Release);
 
@@ -272,7 +287,7 @@ pub fn apply_to_survivor_atoms(
             apply_survivor_discover_pose(skel, rig, ref_cs, local_atoms, &df, &s.profile, rig_kind, elapsed_s);
             true
         }
-        CastAction::Cancel => false,
+        CastAction::Cancel | CastAction::Scan => false,
     }
 }
 

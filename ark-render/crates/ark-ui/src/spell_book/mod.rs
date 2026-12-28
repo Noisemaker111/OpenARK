@@ -1,19 +1,19 @@
 //! Spell Book (Dino Grimoire): trait-driven + hand-tuned creature glyph language,
 //! 3 selectable visual directions (`RunicGrimoire`, `AstralStarMap`, `PrimalTekRelic`),
-//! 2D book-page and 3D ground-rising glyph rendering, and the open book (`pages`).
+//! 2D book-page and 3D ground-rising glyph rendering, and the held book's two pages (`pages`).
 //!
 //! Pure data in, `DrawList` out — renders identically on UE4 `FCanvas` in-game and offline via
 //! `openark mod ui`.
 
 pub mod catalog;
 pub mod glyph_draw;
+pub mod motes;
 pub mod pages;
 pub mod rune;
-pub mod wheel;
 
 use crate::color::Color;
+pub use ark_contracts::dino_books::Line;
 use crate::draw_cmd::TextureRef;
-pub use pages::PageLayout;
 use serde::{Deserialize, Serialize};
 
 /// The 3 visual directions for both the glyphs and the Spell Book UI.
@@ -296,27 +296,15 @@ pub struct SpellEntry {
     pub is_female: bool,
     pub is_baby: bool,
     pub baby_age: f32,
-    pub imprint_pct: u8,
     pub favorite: bool,
     /// Carried in one of the book's slots; otherwise only remembered as discovered.
     pub in_book: bool,
     /// Shiny creature (e.g. Shiny! Dinos mod 2016338122).
     pub is_shiny: bool,
-    pub mating_ready_secs: u32,
-    pub health_cur: f32,
-    pub health_max: f32,
-    pub stamina_max: f32,
-    pub weight_max: f32,
-    pub melee_pct: f32,
-    /// Wild + tamed point pairs `(wild, tamed)` for `[HP, Stam, Oxy, Food, Weight, Melee]`.
-    pub stat_points: [(u16, u16); 6],
     /// The 6 ARK colour regions (`None` = the species does not use it).
     pub color_regions: [Option<Swatch>; 6],
-    pub saddle_label: Option<String>,
-    pub inventory_count: u16,
-    pub buffs_count: u8,
-    pub hotbar_slot: Option<u8>,
-    pub stats: DinoStats,
+    /// What the holder's book says about it, gauges first.
+    pub lines: Vec<Line>,
 }
 
 /// One colour region: ARK's colour ID, and its colour when the caller can look it up.
@@ -324,20 +312,6 @@ pub struct SpellEntry {
 pub struct Swatch {
     pub id: u8,
     pub color: Option<Color>,
-}
-
-/// The values ARK shows for a stored dino beyond the summary. Zero means not known: the page
-/// shows `?` rather than guessing.
-#[derive(Clone, Copy, Debug, Default, PartialEq)]
-pub struct DinoStats {
-    pub stamina_cur: f32,
-    pub weight_cur: f32,
-    pub food_cur: f32,
-    pub food_max: f32,
-    pub oxygen_max: f32,
-    pub torpor_cur: f32,
-    pub torpor_max: f32,
-    pub speed_pct: f32,
 }
 
 impl SpellEntry {
@@ -350,110 +324,45 @@ impl SpellEntry {
     }
 }
 
-/// Filter category tab along the Spell Book's edge.
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, Default)]
-pub enum BookTab {
-    #[default]
-    Slots,
-    Discovered,
-    Land,
-    Sky,
-    Sea,
-    Favorites,
-    Babies,
-}
-
-impl BookTab {
-    pub const ALL: [Self; 7] = [Self::Slots, Self::Discovered, Self::Land, Self::Sky, Self::Sea, Self::Favorites, Self::Babies];
-
-    pub const fn label(self) -> &'static str {
-        match self {
-            Self::Slots => "Slots",
-            Self::Discovered => "Discovered",
-            Self::Land => "Land",
-            Self::Sky => "Sky",
-            Self::Sea => "Sea",
-            Self::Favorites => "Favs",
-            Self::Babies => "Babies",
-        }
-    }
-
-    pub fn matches(self, entry: &SpellEntry, spec: &DinoGlyphSpec) -> bool {
-        match self {
-            Self::Slots => entry.in_book,
-            Self::Discovered => true,
-            Self::Land => matches!(spec.locomotion, Locomotion::Land | Locomotion::Climber | Locomotion::Burrower),
-            Self::Sky => spec.locomotion == Locomotion::Flyer,
-            Self::Sea => matches!(spec.locomotion, Locomotion::Swimmer | Locomotion::Amphibious),
-            Self::Favorites => entry.favorite,
-            Self::Babies => entry.is_baby,
-        }
-    }
-}
-
-/// Complete view model for the open Spell Book UI.
+/// What the two pages of the held book show.
 #[derive(Clone, Debug, PartialEq)]
 pub struct BookModel {
-    pub book_name: String,
     pub book_tier: u8,
     pub direction: GlyphDirection,
-    pub search: String,
-    pub tab: BookTab,
+    /// The dinos in the book: the carried ones first, then the learned.
     pub entries: Vec<SpellEntry>,
     pub selected: usize,
-    pub scroll_offset: usize,
-    pub total_stored: usize,
     pub max_capacity: usize,
-    pub cooldown_secs: u32,
-    pub status_hint: String,
     pub anim_time_s: f32,
-    /// Page-turn progress: `0.0` flat; `0..1` the leaf sweeping forward from the previous page;
-    /// `-1..0` sweeping back from the next one (`-1` starts, `0` lands).
-    pub page_turn_t: f32,
-    pub layout: PageLayout,
-    /// The shown dino's live picture, sized to `pages::portrait_rect`.
-    pub portrait: Option<TextureRef>,
-    /// The picture on the page a turning leaf is leaving.
-    pub turn_portrait: Option<TextureRef>,
+    /// Page turn from the dino before to the shown one: `0..1` the leaf in the air, `1` flat.
+    pub turn: f32,
+    /// ARK's picture of each dino's species, by spell id, for those the client has loaded.
+    /// The shown dino's model, when the client can picture it.
+    pub stand: Option<TextureRef>,
+    pub icons: std::collections::HashMap<u64, TextureRef>,
 }
 
 impl BookModel {
-    /// Returns indices of entries matching the active tab and search query (supports comma AND and `!` NOT).
-    pub fn filtered_indices(&self) -> Vec<usize> {
-        let terms: Vec<&str> = self.search.split(',').map(str::trim).filter(|s| !s.is_empty()).collect();
-        self.entries
-            .iter()
-            .enumerate()
-            .filter(|(_, e)| {
-                let spec = e.glyph_spec();
-                if !self.tab.matches(e, &spec) {
-                    return false;
-                }
-                if terms.is_empty() {
-                    return true;
-                }
-                let hay = format!(
-                    "{} {} {} lv{} {} {} {}",
-                    e.custom_name,
-                    e.species_name,
-                    e.species_class,
-                    e.level,
-                    if e.is_female { "female" } else { "male" },
-                    if e.is_baby { "baby" } else { "adult" },
-                    spec.variant.tag(),
-                )
-                .to_ascii_lowercase();
-                terms.iter().all(|raw| {
-                    if let Some(neg) = raw.strip_prefix('!') {
-                        let n = neg.trim().to_ascii_lowercase();
-                        n.is_empty() || !hay.contains(&n)
-                    } else {
-                        hay.contains(&raw.to_ascii_lowercase())
-                    }
-                })
-            })
-            .map(|(i, _)| i)
-            .collect()
+    /// Puts the carried dinos first and stays on dino `shown`, or the first when it is gone.
+    pub fn settle(&mut self, shown: u64) {
+        self.entries.sort_by_key(|e| !e.in_book);
+        self.selected = self.entries.iter().position(|e| e.spell_id == shown).unwrap_or(0);
+    }
+
+    /// Turns to the next dino, round to the first after the last: its spell id, `None` with no
+    /// other dino to turn to.
+    pub fn turn_to_next(&mut self) -> Option<u64> {
+        let n = self.entries.len();
+        if n < 2 {
+            return None;
+        }
+        self.selected = (self.selected + 1) % n;
+        Some(self.entries[self.selected].spell_id)
+    }
+
+    /// The dino the pages show, when the book carries it: the only one right click sets down.
+    pub fn shown_carried(&self) -> Option<&SpellEntry> {
+        self.entries.get(self.selected).filter(|e| e.in_book)
     }
 }
 
@@ -774,6 +683,35 @@ pub fn glyph_spec_for(species_class: &str, display_name_hint: Option<&str>) -> D
     }
 }
 
+/// What a fabricator book would say about a made-up dino.
+fn sample_lines(health: f32, stamina: f32, weight: f32, melee: f32) -> Vec<Line> {
+    use ark_contracts::dino_books::{Facts, lines};
+    let full = |v: f32| (v, v);
+    lines(2, &Facts { health: full(health), stamina: full(stamina), food: (health * 0.2, health * 0.25), torpor: (0.0, health * 0.1), weight, melee_pct: melee, speed_pct: 100.0, ..Facts::default() })
+}
+
+/// A made-up wild dino with everything a book can know, so previews show each book at its fullest.
+pub fn sample_facts() -> ark_contracts::dino_books::Facts {
+    use ark_contracts::dino_books::{Facts, Knockout, Taming};
+    Facts {
+        wild: true,
+        temper: "Aggressive".into(),
+        health: (1210.0, 2420.0),
+        stamina: (420.0, 420.0),
+        food: (1800.0, 3000.0),
+        torpor: (600.0, 1550.0),
+        oxygen: 150.0,
+        weight: 500.0,
+        melee_pct: 100.0,
+        speed_pct: 100.0,
+        imprint_pct: 0.0,
+        taming: Some(Taming { food: "Raw Prime Meat".into(), bites: 18, seconds: 1900.0, effectiveness: 0.94, narcotics: 6 }),
+        knockout: Some(Knockout { crossbow: 25, own: Some(9) }),
+        breeding: Some("Egg at 26-30 C".into()),
+        stat_max: Some([9800.0, 1100.0, 9000.0, 900.0]),
+    }
+}
+
 fn swatch(id: u8) -> Option<Swatch> {
     Some(Swatch { id, color: None })
 }
@@ -792,23 +730,11 @@ pub fn sample_entries() -> Vec<SpellEntry> {
             is_female: false,
             is_baby: false,
             baby_age: 1.0,
-            imprint_pct: 100,
             favorite: true,
-            mating_ready_secs: 0,
-            health_cur: 24680.0,
-            health_max: 24680.0,
-            stamina_max: 1920.0,
-            weight_max: 1140.0,
-            melee_pct: 642.5,
-            stat_points: [(0, 0); 6],
             in_book: true,
             is_shiny: false,
             color_regions: [swatch(22), swatch(33), None, swatch(20), None, swatch(32)],
-            saddle_label: Some("Ascendant Rex Saddle (124.0 Armor)".into()),
-            inventory_count: 14,
-            buffs_count: 0,
-            hotbar_slot: None,
-            stats: DinoStats { stamina_cur: 1920.0, weight_cur: 212.0, food_cur: 5120.0, food_max: 6200.0, oxygen_max: 750.0, torpor_cur: 0.0, torpor_max: 2790.0, speed_pct: 108.0 },
+            lines: sample_lines(24680.0, 1920.0, 1140.0, 642.5),
         },
         SpellEntry {
             spell_id: 1002,
@@ -820,23 +746,11 @@ pub fn sample_entries() -> Vec<SpellEntry> {
             is_female: true,
             is_baby: false,
             baby_age: 1.0,
-            imprint_pct: 0,
             favorite: true,
-            mating_ready_secs: 0,
-            health_cur: 412.0,
-            health_max: 412.0,
-            stamina_max: 240.0,
-            weight_max: 148.0,
-            melee_pct: 185.0,
-            stat_points: [(0, 0); 6],
             in_book: true,
             is_shiny: false,
             color_regions: [swatch(8), swatch(13), None, swatch(8), None, swatch(21)],
-            saddle_label: None,
-            inventory_count: 2,
-            buffs_count: 0,
-            hotbar_slot: None,
-            stats: DinoStats { stamina_cur: 240.0, weight_cur: 6.0, food_cur: 390.0, food_max: 450.0, oxygen_max: 150.0, torpor_cur: 0.0, torpor_max: 310.0, speed_pct: 100.0 },
+            lines: sample_lines(412.0, 240.0, 148.0, 185.0),
         },
         SpellEntry {
             spell_id: 1003,
@@ -848,23 +762,11 @@ pub fn sample_entries() -> Vec<SpellEntry> {
             is_female: true,
             is_baby: false,
             baby_age: 1.0,
-            imprint_pct: 34,
             favorite: false,
-            mating_ready_secs: 0,
-            health_cur: 51200.0,
-            health_max: 51200.0,
-            stamina_max: 1400.0,
-            weight_max: 7900.0,
-            melee_pct: 388.0,
-            stat_points: [(0, 0); 6],
             in_book: true,
             is_shiny: false,
             color_regions: [swatch(26), swatch(24), None, swatch(27), swatch(23), swatch(32)],
-            saddle_label: None,
-            inventory_count: 211,
-            buffs_count: 0,
-            hotbar_slot: None,
-            stats: DinoStats { stamina_cur: 1400.0, weight_cur: 2870.0, food_cur: 28400.0, food_max: 40000.0, oxygen_max: 1500.0, torpor_cur: 0.0, torpor_max: 12800.0, speed_pct: 100.0 },
+            lines: sample_lines(51200.0, 1400.0, 7900.0, 388.0),
         },
         SpellEntry {
             spell_id: 1004,
@@ -876,23 +778,11 @@ pub fn sample_entries() -> Vec<SpellEntry> {
             is_female: false,
             is_baby: false,
             baby_age: 1.0,
-            imprint_pct: 100,
             favorite: true,
-            mating_ready_secs: 0,
-            health_cur: 6420.0,
-            health_max: 6420.0,
-            stamina_max: 2380.0,
-            weight_max: 1980.0,
-            melee_pct: 511.2,
-            stat_points: [(0, 0); 6],
             in_book: false,
             is_shiny: true,
             color_regions: [swatch(15), swatch(32), None, swatch(9), None, swatch(34)],
-            saddle_label: Some("Mastercraft Argentavis Saddle (58.0 Armor)".into()),
-            inventory_count: 37,
-            buffs_count: 0,
-            hotbar_slot: None,
-            stats: DinoStats { stamina_cur: 2380.0, weight_cur: 640.0, food_cur: 1710.0, food_max: 2600.0, oxygen_max: 750.0, torpor_cur: 0.0, torpor_max: 2100.0, speed_pct: 121.4 },
+            lines: sample_lines(6420.0, 2380.0, 1980.0, 511.2),
         },
         SpellEntry {
             spell_id: 1005,
@@ -904,23 +794,11 @@ pub fn sample_entries() -> Vec<SpellEntry> {
             is_female: true,
             is_baby: false,
             baby_age: 1.0,
-            imprint_pct: 0,
             favorite: false,
-            mating_ready_secs: 0,
-            health_cur: 7210.0,
-            health_max: 7210.0,
-            stamina_max: 1010.0,
-            weight_max: 640.0,
-            melee_pct: 466.0,
-            stat_points: [(0, 0); 6],
             in_book: false,
             is_shiny: false,
             color_regions: [swatch(29), swatch(35), None, swatch(13), None, swatch(8)],
-            saddle_label: None,
-            inventory_count: 0,
-            buffs_count: 0,
-            hotbar_slot: None,
-            stats: DinoStats { stamina_cur: 1010.0, weight_cur: 0.0, food_cur: 1180.0, food_max: 2000.0, oxygen_max: 750.0, torpor_cur: 0.0, torpor_max: 1900.0, speed_pct: 100.0 },
+            lines: sample_lines(7210.0, 1010.0, 640.0, 466.0),
         },
         SpellEntry {
             spell_id: 1006,
@@ -932,23 +810,11 @@ pub fn sample_entries() -> Vec<SpellEntry> {
             is_female: true,
             is_baby: true,
             baby_age: 0.06,
-            imprint_pct: 41,
             favorite: true,
-            mating_ready_secs: 0,
-            health_cur: 1180.0,
-            health_max: 1180.0,
-            stamina_max: 520.0,
-            weight_max: 92.0,
-            melee_pct: 214.0,
-            stat_points: [(0, 0); 6],
             in_book: false,
             is_shiny: false,
             color_regions: [swatch(37), swatch(20), None, swatch(18), None, swatch(5)],
-            saddle_label: None,
-            inventory_count: 1,
-            buffs_count: 0,
-            hotbar_slot: None,
-            stats: DinoStats { stamina_cur: 520.0, weight_cur: 4.0, food_cur: 640.0, food_max: 1400.0, oxygen_max: 570.0, torpor_cur: 0.0, torpor_max: 880.0, speed_pct: 100.0 },
+            lines: sample_lines(1180.0, 520.0, 92.0, 214.0),
         },
         SpellEntry {
             spell_id: 1007,
@@ -960,23 +826,11 @@ pub fn sample_entries() -> Vec<SpellEntry> {
             is_female: false,
             is_baby: false,
             baby_age: 1.0,
-            imprint_pct: 0,
             favorite: false,
-            mating_ready_secs: 0,
-            health_cur: 38900.0,
-            health_max: 38900.0,
-            stamina_max: 1650.0,
-            weight_max: 3300.0,
-            melee_pct: 402.0,
-            stat_points: [(0, 0); 6],
             in_book: false,
             is_shiny: false,
             color_regions: [swatch(12), None, None, None, None, swatch(30)],
-            saddle_label: None,
-            inventory_count: 96,
-            buffs_count: 0,
-            hotbar_slot: None,
-            stats: DinoStats { stamina_cur: 1650.0, weight_cur: 1020.0, food_cur: 9800.0, food_max: 12000.0, oxygen_max: 150.0, torpor_cur: 0.0, torpor_max: 16000.0, speed_pct: 100.0 },
+            lines: sample_lines(38900.0, 1650.0, 3300.0, 402.0),
         },
         SpellEntry {
             spell_id: 1008,
@@ -988,47 +842,52 @@ pub fn sample_entries() -> Vec<SpellEntry> {
             is_female: false,
             is_baby: false,
             baby_age: 1.0,
-            imprint_pct: 100,
             favorite: false,
-            mating_ready_secs: 0,
-            health_cur: 8350.0,
-            health_max: 8350.0,
-            stamina_max: 940.0,
-            weight_max: 2450.0,
-            melee_pct: 331.0,
-            stat_points: [(0, 0); 6],
             in_book: false,
             is_shiny: false,
             color_regions: [swatch(34), swatch(33), None, swatch(9), None, swatch(22)],
-            saddle_label: Some("Journeyman Ankylo Saddle (41.0 Armor)".into()),
-            inventory_count: 143,
-            buffs_count: 0,
-            hotbar_slot: None,
-            stats: DinoStats { stamina_cur: 940.0, weight_cur: 1610.0, food_cur: 2200.0, food_max: 3400.0, oxygen_max: 150.0, torpor_cur: 0.0, torpor_max: 2400.0, speed_pct: 100.0 },
+            lines: sample_lines(8350.0, 940.0, 2450.0, 331.0),
         },
     ]
 }
 
 /// An open book over `sample_entries`, on the first one (Jon's picked Layout B: searchable list).
 pub fn sample_book() -> BookModel {
-    let entries = sample_entries();
+    let mut entries = sample_entries();
+    entries.sort_by_key(|e| !e.in_book);
     BookModel {
-        book_name: "Dino Book".into(),
-        book_tier: 2,
+        book_tier: 1,
         direction: GlyphDirection::RunicGrimoire,
-        search: String::new(),
-        tab: BookTab::Discovered,
-        total_stored: entries.iter().filter(|e| e.in_book).count(),
         entries,
         selected: 0,
-        scroll_offset: 0,
         max_capacity: 5,
-        cooldown_secs: 0,
-        status_hint: String::new(),
         anim_time_s: 1.4,
-        page_turn_t: 0.0,
-        layout: PageLayout::Index,
-        portrait: None,
-        turn_portrait: None,
+        turn: 1.0,
+        icons: Default::default(),
+        stand: None,
+    }
+}
+
+#[cfg(test)]
+mod book_tests {
+    use super::*;
+
+    #[test]
+    fn carried_dinos_come_first_and_the_pages_stay_on_the_one_they_showed() {
+        let mut m = sample_book();
+        let ids = |m: &BookModel| m.entries.iter().map(|e| e.spell_id).collect::<Vec<_>>();
+        let second = m.turn_to_next().unwrap();
+        assert_eq!(second, ids(&m)[1]);
+        // The first dino is set down: it drops among the learned, the shown one stays shown.
+        m.entries[0].in_book = false;
+        m.settle(second);
+        assert_eq!((m.selected, m.shown_carried().map(|e| e.spell_id)), (0, Some(second)));
+        assert!(m.entries.windows(2).all(|w| w[0].in_book >= w[1].in_book));
+        // A learned dino is read, never set down, and the last page turns round to the first.
+        m.selected = m.entries.len() - 1;
+        assert!(m.shown_carried().is_none());
+        assert_eq!(m.turn_to_next(), Some(ids(&m)[0]));
+        m.entries.truncate(1);
+        assert_eq!(m.turn_to_next(), None);
     }
 }

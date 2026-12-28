@@ -1,0 +1,58 @@
+name: queue machine
+description: What judging a change needs that a GitHub runner does not come with. The queue only; its game files must never be cached or uploaded.
+inputs:
+  tools-key:
+    description: the read-only deploy key of tokens-and-context
+    required: true
+  packs:
+    description: the refs that hold the recordings to score the server with, main's first; none for a change that reads no game files
+    required: true
+runs:
+  using: composite
+  steps:
+    - name: Tools the box had
+      shell: bash
+      run: |
+        command -v ld.lld || sudo ln -s "$(ls /usr/bin/ld.lld-* | tail -1)" /usr/local/bin/ld.lld
+        curl -fsSL --retry 6 --retry-all-errors https://raw.githubusercontent.com/anomalyco/blood/v0.0.19/tools/install/install.sh -o "$RUNNER_TEMP/blood.sh"
+        sh "$RUNNER_TEMP/blood.sh" --version 0.0.19
+        echo "$HOME/.blood/bin" >> "$GITHUB_PATH"
+        curl -fsSL --retry 6 --retry-all-errors https://github.com/BurntSushi/ripgrep/releases/download/14.1.1/ripgrep-14.1.1-x86_64-unknown-linux-musl.tar.gz | sudo tar xz -C /usr/local/bin --strip-components=1 --wildcards "*/rg"
+        # truth/score.ts builds through `compute --here`, our own machines' job runner: here the machine is this one.
+        printf '#!/bin/sh\nwhile [ "$1" != -- ]; do shift; done\nshift\nexec "$@"\n' | sudo tee /usr/local/bin/compute >/dev/null
+        sudo chmod +x /usr/local/bin/compute
+        # A server can say hundreds of packets in one tick; the replay loses some without room for them.
+        sudo sysctl -qw net.core.rmem_max=16777216
+        # Once, up front: two cargo commands that install the toolchain at the same time break each other.
+        rustup toolchain install
+        export PATH="$HOME/.blood/bin:$PATH"
+        blood pkg fetch
+    - if: fromJSON(inputs.packs)[0] != null
+      uses: actions/checkout@v5
+      with:
+        repository: Noisemaker111/tokens-and-context
+        ssh-key: ${{ inputs.tools-key }} # reads that one repo, writes nothing
+        ref: ${{ fromJSON(inputs.packs)[0] }}
+        path: .pack-main
+        persist-credentials: false
+    - if: fromJSON(inputs.packs)[1] != null
+      uses: actions/checkout@v5
+      with:
+        repository: Noisemaker111/tokens-and-context
+        ssh-key: ${{ inputs.tools-key }}
+        ref: ${{ fromJSON(inputs.packs)[1] }}
+        path: .pack-new
+        persist-credentials: false
+    - if: fromJSON(inputs.packs)[0] != null
+      name: The game's files, from Steam
+      shell: bash
+      run: |
+        sudo mkdir -p /srv/ark /opt/depotdownloader && sudo chown "$USER" /srv/ark /opt/depotdownloader
+        # Only what the score plays with and the tests open (21 GB down to 2.8). A test that starts to read another file
+        # needs it listed in tools/ark-test-files.txt.
+        cat .pack-*/game-files.list tools/ark-test-files.txt | sort -u > "$RUNNER_TEMP/ark-files"
+        ARK_FILES="$RUNNER_TEMP/ark-files" ARK_DOWNLOADS=160 bash tools/runner-content.sh
+        for d in .pack-main .pack-new; do
+          [ ! -d $d ] || { bun tools/pack-store.ts place $d && bun tools/pack-store.ts game $d /srv/ark/server; }
+        done
+        df -h /

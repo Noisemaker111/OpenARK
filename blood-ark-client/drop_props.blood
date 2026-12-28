@@ -1,0 +1,225 @@
+/// Every tagged property of every export in a cooked package, read on the client's own package parser.
+/// The client ships as one package (its score and release copy only this folder), so it cannot depend
+/// on `blood_ark_core`; this covers the value kinds component, material and socket data use.
+/// @derived FPropertyTag / UStruct::SerializeTaggedProperties (ShooterGame.pdb)
+namespace blood_ark_client
+
+priv enum DropValue {
+    /// Bool, integer or float, as text.
+    Num { text: str }
+    Text { v: str }
+    /// `Class'/Game/Package.Object'` for an import, `Name (Class)` for an export of the same package.
+    Ref { v: str }
+    Null
+    Struct { fields: Vec<DropProp> }
+    Array { items: Vec<DropValue> }
+    /// A layout this reader has no need for.
+    Raw
+}
+
+priv struct DropProp {
+    priv name: str
+    priv value: DropValue
+}
+
+priv struct DropExport {
+    priv name: str
+    priv class_name: str
+    priv outer: str
+    priv is_default: bool
+    priv props: Vec<DropProp>
+    /// Package of the parent class when it is a Blueprint (`/Game/...`), else empty.
+    priv super_package: str
+}
+
+priv struct DropDump {
+    priv exports: Vec<DropExport>
+}
+
+/// @derived UObject::GetPathName (ShooterGame.pdb)
+priv fn drop_import_ref(pkg: Ue4Package, index: i32) -> str {
+    let at = (-index - 1i32).to_u64()
+    if at >= pkg.imports.len() { return "" }
+    let class_name = pkg.imports[at].class_name.clone()
+    let names = Vec.new<str>()
+    let cur = at
+    for _ in 0..16 {
+        names.push(pkg.imports[cur].object_name.clone())
+        let o = pkg.imports[cur].outer
+        if o >= 0i32 || (-o - 1i32).to_u64() >= pkg.imports.len() { break }
+        cur = (-o - 1i32).to_u64()
+    }
+    let path = names[names.len() - 1u64].clone()
+    let i = names.len() - 1u64
+    while i > 0u64 {
+        i -= 1u64
+        path.push(".")
+        path.push(names[i])
+    }
+    "$class_name'$path'"
+}
+
+/// @derived UObjectProperty::SerializeItem (ShooterGame.pdb)
+priv fn drop_object_value(pkg: Ue4Package, index: i32) -> DropValue {
+    if index < 0i32 {
+        return DropValue.Ref { v: drop_import_ref(pkg, index) }
+    }
+    if index == 0i32 || (index - 1i32).to_u64() >= pkg.exports.len() { return DropValue.Null }
+    let ex = pkg.exports[(index - 1i32).to_u64()]
+    DropValue.Ref { v: "${ex.object_name} (${pkg.class_of(ex)})" }
+}
+
+/// @derived FLinkerLoad::operator<< (ShooterGame.pdb)
+priv fn drop_read_name(pkg: Ue4Package, data: [u8], mut r: Reader) -> str fails { Ue4Error } {
+    let index = r.i32(data)?
+    let instance = r.i32(data)?
+    pkg.resolve_name(index, instance)?
+}
+
+/// @derived UFloatProperty::SerializeItem (ShooterGame.pdb)
+priv fn drop_float_value(r_bits: u32) -> DropValue {
+    DropValue.Num { text: "${std.f32.from_bits(r_bits)}" }
+}
+
+/// @derived UStructProperty::SerializeItem (ShooterGame.pdb)
+priv fn drop_vector_value(data: [u8], at: u64, a: str, b: str, c: str) -> DropValue {
+    DropValue.Struct {
+        fields: [
+            DropProp { name: a.clone(), value: drop_float_value(std.bytes.load_u32_le(data, at)) },
+            DropProp { name: b.clone(), value: drop_float_value(std.bytes.load_u32_le(data, at + 4u64)) },
+            DropProp { name: c.clone(), value: drop_float_value(std.bytes.load_u32_le(data, at + 8u64)) },
+        ]
+    }
+}
+
+/// @derived UArrayProperty::SerializeItem (ShooterGame.pdb)
+priv fn drop_array_value(pkg: Ue4Package, data: [u8], at: u64, size: u64, inner: str) -> DropValue fails { Ue4Error } {
+    let r = Reader.at(at, at + size)
+    let count = r.count(data, 1u64)?
+    let items = Vec.new<DropValue>()
+    for _ in 0..count {
+        if inner == "ObjectProperty" {
+            items.push(drop_object_value(pkg, r.i32(data)?))
+        } else if inner == "NameProperty" {
+            items.push(DropValue.Text { v: drop_read_name(pkg, data, mut r)? })
+        } else if inner == "StructProperty" {
+            items.push(DropValue.Struct { fields: drop_read_stream(pkg, data, mut r)? })
+        } else {
+            return DropValue.Raw
+        }
+    }
+    DropValue.Array { items }
+}
+
+/// Reads tags until `None`, leaving `r` after it.
+/// @derived UStruct::SerializeTaggedProperties (ShooterGame.pdb)
+priv fn drop_read_stream(pkg: Ue4Package, data: [u8], mut r: Reader) -> Vec<DropProp> fails { Ue4Error } {
+    let out = Vec.new<DropProp>()
+    loop () {
+        let name = drop_read_name(pkg, data, mut r)?
+        if name == "None" { break }
+        let ty = drop_read_name(pkg, data, mut r)?
+        let size_i = r.i32(data)?
+        let array_index = r.i32(data)?
+        if size_i < 0i32 { fail uerr("negative property size for $name") }
+        let size = size_i.to_u64()
+        let flag = 0u8
+        let detail = ""
+        if ty == "BoolProperty" {
+            flag = r.u8(data)?
+        } else if ty == "ByteProperty" || ty == "StructProperty" || ty == "ArrayProperty" {
+            detail = drop_read_name(pkg, data, mut r)?
+        }
+        r.ensure(size)?
+        let at = r.pos
+        r.skip(size)?
+        let value = if ty == "BoolProperty" {
+            DropValue.Num { text: if flag != 0u8 { "true" } else { "false" } }
+        } else if ty == "ObjectProperty" && size == 4u64 {
+            drop_object_value(pkg, std.bytes.load_i32_le(data, at))
+        } else if ty == "FloatProperty" && size == 4u64 {
+            drop_float_value(std.bytes.load_u32_le(data, at))
+        } else if ty == "IntProperty" && size == 4u64 {
+            DropValue.Num { text: "${std.bytes.load_i32_le(data, at)}" }
+        } else if ty == "NameProperty" && size == 8u64 {
+            let v = Reader.at(at, at + size)
+            DropValue.Text { v: drop_read_name(pkg, data, mut v)? }
+        } else if ty == "StrProperty" {
+            let v = Reader.at(at, at + size)
+            DropValue.Text { v: v.fstring(data)? }
+        } else if ty == "ByteProperty" && size == 8u64 {
+            let v = Reader.at(at, at + size)
+            DropValue.Text { v: drop_read_name(pkg, data, mut v)? }
+        } else if ty == "ByteProperty" && size == 1u64 {
+            DropValue.Num { text: "${data[at]}" }
+        } else if ty == "StructProperty" && detail == "Vector" && size == 12u64 {
+            drop_vector_value(data, at, "X", "Y", "Z")
+        } else if ty == "StructProperty" && detail == "Rotator" && size == 12u64 {
+            drop_vector_value(data, at, "Pitch", "Yaw", "Roll")
+        } else if ty == "StructProperty" {
+            // Natively serialized structs do not parse as tags; they are not read here.
+            let v = Reader.at(at, at + size)
+            try { DropValue.Struct { fields: drop_read_stream(pkg, data, mut v)? } } catch { Ue4Error { .. } => DropValue.Raw }
+        } else if ty == "ArrayProperty" {
+            try { drop_array_value(pkg, data, at, size, detail)? } catch { Ue4Error { .. } => DropValue.Raw }
+        } else {
+            DropValue.Raw
+        }
+        let key = if array_index > 0i32 { "$name[$array_index]" } else { name }
+        out.push(DropProp { name: key, value })
+        continue()
+    }
+    out
+}
+
+/// Classes whose bytes are not a plain `UObject` property stream; none of them holds drawable data.
+/// @derived UObject::Serialize (ShooterGame.pdb)
+priv fn drop_is_type_export(class_name: str) -> bool {
+    class_name.ends_with("GeneratedClass") || class_name.ends_with("Function") || class_name.ends_with("Property")
+}
+
+/// @derived ULinkerLoad::Preload (ShooterGame.pdb)
+priv fn drop_dump_package(data: [u8]) -> DropDump fails { Ue4Error } {
+    let pkg = parse_package(data)?
+    let exports = Vec.new<DropExport>()
+    for i in 0..pkg.exports.len() {
+        let ex = pkg.exports[i]
+        let class_name = pkg.class_of(ex)
+        let props = Vec.new<DropProp>()
+        if !drop_is_type_export(class_name) && ex.serial_offset <= data.len()
+            && ex.serial_size <= data.len() - ex.serial_offset {
+            let r = Reader.at(ex.serial_offset, ex.serial_offset + ex.serial_size)
+            props = try { drop_read_stream(pkg, data, mut r)? } catch { Ue4Error { .. } => Vec.new<DropProp>() }
+        }
+        let super_package = ""
+        if ex.super_index < 0i32 {
+            let root = resolve_import_root_pkg(pkg, ex.super_index)
+            if root.starts_with("/Game/") { super_package = root }
+        }
+        exports.push(DropExport {
+            name: ex.object_name.clone(),
+            class_name,
+            outer: pkg.resolve_object_name(ex.outer),
+            is_default: (ex.object_flags & RF_CLASS_DEFAULT_OBJECT) != 0u32,
+            props,
+            super_package,
+        })
+    }
+    DropDump { exports }
+}
+
+/// The `/Game/Mods/<name>` folder a Workshop `mod.info` mounts, its first `FString`.
+/// @derived FPackageName::RegisterMountPoint (ShooterGame.pdb)
+priv fn drop_mod_folder(data: [u8]) -> str {
+    let r = Reader.new(data.len())
+    try { r.fstring(data)? } catch { Ue4Error { .. } => "" }
+}
+
+/// `GeneratedClass` parent Blueprint of the package, empty when its parent is C++.
+/// @derived UStruct::GetSuperStruct (ShooterGame.pdb)
+priv fn drop_parent_package(d: DropDump) -> str {
+    for i in 0..d.exports.len() {
+        if d.exports[i].class_name.ends_with("GeneratedClass") { return d.exports[i].super_package.clone() }
+    }
+    ""
+}

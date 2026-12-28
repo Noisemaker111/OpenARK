@@ -127,6 +127,7 @@ fn every_former_ark_invocation_still_parses() {
         &["gate"],
         &["gate", "log", "20"],
         &["vigil", "status"],
+        &["restore", "creature", "Biscuit", "island", "--list"],
         &["save-census", "a.ark", "b.ark"],
         &["backup"],
         &["backup", "offsite"],

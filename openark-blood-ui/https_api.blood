@@ -1,9 +1,11 @@
 namespace openark_ui
 
 /// Public GitHub Releases feed for OpenARK binaries & signed client payload.
-pub const GITHUB_RELEASES_API: str = "https://api.github.com/repos/Noisemaker111/OpenARK/releases?per_page=10"
+pub const GITHUB_RELEASES_API: str = "https://api.github.com/repos/Noisemaker111/OpenARK/releases?per_page=30"
 
 pub const GITHUB_BUNDLE_API: str = "https://api.github.com/repos/Noisemaker111/OpenARK/releases?per_page=30"
+pub const SITE_ORIGIN: str = "https://openark.noisemakerjon.com"
+pub const SITE_VERSION_JSON: str = "https://openark.noisemakerjon.com/version.json"
 pub const OPENARK_DOCS_URL: str = "https://github.com/Noisemaker111/OpenARK"
 /// Free, zero-API-key public ARK: Survival Evolved (AppID 346110) community server directory.
 pub const PUBLIC_ARK_SERVERS_API: str = "https://gamemonitoring.net/api/servers?app_id=346110&limit=50"
@@ -263,11 +265,13 @@ pub struct ReleaseMeta {
 }
 
 /// Parses GitHub Releases JSON array (`GET /repos/Noisemaker111/OpenARK/releases`) for the newest
-/// published stable release and its exe / payload assets.
+/// published stable app release (by version) and its exe / payload assets.
 pub fn parse_github_releases_json(body: str) -> Option<ReleaseMeta> {
     let bytes = std.bytes.of_str(body)
     let cur = std.json.Cursor.new(bytes.view_of())
     let elem_cur = cur
+    let best: Option<ReleaseMeta> = .None
+    let best_code: u64 = 0u64
     loop {
         let next = try { elem_cur.next_elem()? } catch { std.json.Bad { .. } => return .None }
         let .Some(rel) = next else { break }
@@ -275,7 +279,8 @@ pub fn parse_github_releases_json(body: str) -> Option<ReleaseMeta> {
         let pre = try { rel.bool_or("prerelease", true)? } catch { std.json.Bad { .. } => continue }
         if draft || pre { continue }
         let tag = try { rel.str_or("tag_name", "")? } catch { std.json.Bad { .. } => continue }
-        if !tag.starts_with("v") { continue }
+        let .Some(code) = version_code(tag) else { continue }
+        if !tag.starts_with("v") || code <= best_code { continue }
 
         let exe_name = ""
         let exe_url = ""
@@ -312,7 +317,8 @@ pub fn parse_github_releases_json(body: str) -> Option<ReleaseMeta> {
                 }
             }
         }
-        return .Some(ReleaseMeta {
+        best_code = code
+        best = .Some(ReleaseMeta {
             tag
             asset_name: exe_name
             asset_url: exe_url
@@ -325,20 +331,64 @@ pub fn parse_github_releases_json(body: str) -> Option<ReleaseMeta> {
             source: "github"
         })
     }
-    .None
+    best
 }
 
-/// Fetches live release/payload metadata from public GitHub Releases over WinHTTP HTTPS.
-pub fn fetch_latest_release_meta() -> Option<ReleaseMeta> needs { WinHostSys } {
-    let gh_headers = "Accept: application/vnd.github+json\r\n"
-    if win_https_request(HttpRequest { method: "GET", url: GITHUB_RELEASES_API, headers: gh_headers, body: "", timeout_ms: 4000u32, max_bytes: 524288u64 }) is .Some(reply) {
-        if reply.status == 200u64 {
-            if parse_github_releases_json(reply.body) is .Some(meta) {
-                return .Some(meta)
-            }
-        }
+/// Parses the site's `version.json`: the app release the page offers even once it has left the
+/// newest 30 GitHub releases.
+pub fn parse_site_version_json(raw: str) -> Option<ReleaseMeta> {
+    let bytes = std.bytes.of_str(raw)
+    let cur = std.json.Cursor.new(bytes.view_of())
+    try {
+        let tag = cur.str_or("tag", "")?
+        let asset = cur.str_or("asset", "")?
+        let sha = cur.str_or("sha256", "")?
+        let size = cur.u64_or("size", 0u64)?
+        if !tag.starts_with("v") || version_code(tag).is_none() || (asset != "OpenARK-${tag}.exe" && asset != "OpenARK.exe") { return .None }
+        if size == 0u64 || size > MAX_RELEASE_ASSET_BYTES || !is_valid_sha256_hex(sha) { return .None }
+        .Some(ReleaseMeta {
+            tag
+            asset_name: asset
+            asset_url: "${SITE_ORIGIN}/${asset}"
+            asset_size: size
+            asset_sha256: sha
+            payload_asset: ""
+            payload_size: 0u64
+            source: "site"
+        })
+    } catch {
+        std.json.Bad { .. } => .None
     }
-    .None
+}
+
+/// The newer of the two feeds (the site wins a tie), without a release this PC refused.
+priv fn offered_code(meta: Option<ReleaseMeta>, blocked_tag: str) -> u64 {
+    match meta {
+        .Some(m) => if m.tag == blocked_tag { 0u64 } else { version_code(m.tag) ?? 0u64 }
+        .None => 0u64
+    }
+}
+
+pub fn pick_release(move site: Option<ReleaseMeta>, move github: Option<ReleaseMeta>, blocked_tag: str) -> Option<ReleaseMeta> {
+    let s = offered_code(site, blocked_tag)
+    let g = offered_code(github, blocked_tag)
+    if s == 0u64 && g == 0u64 { return .None }
+    if s >= g { site } else { github }
+}
+
+/// Fetches live release/payload metadata from GitHub Releases and the site over WinHTTP HTTPS.
+pub fn fetch_latest_release_meta(local_app_data: Option<str>) -> Option<ReleaseMeta> needs { std.sys.Fs, WinHostSys } {
+    let blocked_tag = load_update_state(update_state_path(local_app_data)).blocked_tag
+    let gh_headers = "Accept: application/vnd.github+json\r\n"
+    let github: Option<ReleaseMeta> = match win_https_request(HttpRequest { method: "GET", url: GITHUB_RELEASES_API, headers: gh_headers, body: "", timeout_ms: 6000u32, max_bytes: 4194304u64 }) {
+        .Some(reply) if reply.status == 200u64 => parse_github_releases_json(reply.body)
+        _ => .None
+    }
+    let site: Option<ReleaseMeta> = match win_https_request(HttpRequest { method: "GET", url: SITE_VERSION_JSON, headers: "Cache-Control: no-cache\r\n", body: "", timeout_ms: 4000u32, max_bytes: 65536u64 }) {
+        .Some(reply) if reply.status == 200u64 => parse_site_version_json(reply.body)
+        _ => .None
+    }
+    pick_release(move site, move github, blocked_tag)
 }
 
 /// Steam Workshop mod title & published file size from `ISteamRemoteStorage/GetPublishedFileDetails/v1`.
@@ -370,7 +420,7 @@ pub fn format_bytes_compact(bytes: u64) -> str {
     if kb > 0u64 { "${kb} KB" } else { "${bytes} B" }
 }
 
-priv fn parse_u64_json_field(cur: std.json.Cursor, key: str) -> u64 {
+pub fn parse_u64_json_field(cur: std.json.Cursor, key: str) -> u64 {
     let f_opt = try { cur.opt_field(key)? } catch { std.json.Bad { .. } => return 0u64 }
     let .Some(fc) = f_opt else { return 0u64 }
     let num_opt: Option<u64> = try { .Some(fc.as_u64()?) } catch { std.json.Bad { .. } => .None }

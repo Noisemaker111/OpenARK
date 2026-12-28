@@ -139,6 +139,20 @@ pub(super) enum JobKind {
 }
 
 impl JobKind {
+    /// Jobs shown as the window's busy message, with its buttons off. `poll` clears the message
+    /// when the last of them ends, however it ends, so no result handler has to.
+    pub(super) fn shows_busy(self) -> bool {
+        matches!(
+            self,
+            JobKind::Launch
+                | JobKind::ModuleToggle
+                | JobKind::DiagnosticsToggle
+                | JobKind::UpdateInstall
+                | JobKind::TinyInstall
+                | JobKind::SyncGameFiles
+        )
+    }
+
     /// Short label for error messages.
     pub(super) fn label(self) -> &'static str {
         match self {
@@ -468,13 +482,9 @@ impl AppState {
     pub(super) fn cleanup_panicked(&mut self, kind: JobKind) {
         match kind {
             JobKind::StatusRefresh | JobKind::StartupSync => self.lib.refreshing = false,
-            JobKind::Launch | JobKind::ModuleToggle => self.busy_message = None,
-            JobKind::DiagnosticsToggle => {}
+            JobKind::Launch | JobKind::ModuleToggle | JobKind::DiagnosticsToggle | JobKind::SyncGameFiles => {}
             JobKind::UpdateCheck => self.lib.checking = false,
-            JobKind::UpdateInstall => {
-                self.lib.updating = false;
-                self.busy_message = None;
-            }
+            JobKind::UpdateInstall => self.lib.updating = false,
             JobKind::ServerInfo => self.lib.pending = self.lib.pending.saturating_sub(1),
             JobKind::ServerOrigin => {}
             JobKind::ModSearch => {
@@ -488,9 +498,7 @@ impl AppState {
                 self.lib.thumb_pending.clear();
                 self.lib.enriching.clear();
             }
-            JobKind::SyncGameFiles => self.busy_message = None,
             JobKind::TinyInstall => {
-                self.busy_message = None;
                 if let Some(walk) = self.tiny_walk.as_mut() {
                     walk.step = tiny_walkthrough::Step::Failed("Tiny Install was interrupted. Try again.".into());
                 }
@@ -552,6 +560,10 @@ impl AppState {
             }
             changed = true;
             let (kind, handle) = self.lib.jobs.swap_remove(i);
+            // Before the result is handled: handling it may start the next job.
+            if kind.shows_busy() && !self.lib.jobs.iter().any(|(k, _)| k.shows_busy()) {
+                self.busy_message = None;
+            }
             match handle.join() {
                 Ok(Event::JobPanicked { kind, message }) => {
                     self.cleanup_panicked(kind);
@@ -583,13 +595,9 @@ impl AppState {
                 }
                 Ok(Event::LaunchedJob(result, server)) => match result {
                     Ok(l) => self.launched_with(server.as_ref(), l),
-                    Err(e) => {
-                        self.busy_message = None;
-                        self.error_message = Some(e);
-                    }
+                    Err(e) => self.error_message = Some(e),
                 },
                 Ok(Event::ModuleToggled(result)) => {
-                    self.busy_message = None;
                     match result {
                         Ok(warn) => {
                             self.error_message = None;
@@ -600,7 +608,6 @@ impl AppState {
                     self.refresh_status_job(false);
                 }
                 Ok(Event::DiagnosticsToggled(result)) => {
-                    self.busy_message = None;
                     match result {
                     Ok((on, line)) => {
                         self.lib.diagnostics = on;
@@ -759,7 +766,6 @@ impl AppState {
                 }
                 Ok(Event::AppUpdated(res, payload_msg)) => {
                     self.lib.updating = false;
-                    self.busy_message = None;
                     match res {
                         Ok(_) if payload_msg.is_some() => {
                             self.available_update = None;
@@ -777,7 +783,6 @@ impl AppState {
                     }
                 }
                 Ok(Event::Synced(result)) => {
-                    self.busy_message = None;
                     match result {
                         Ok(report) if report.ok => {
                             self.notice = Some("Game files synced with this app.".into());

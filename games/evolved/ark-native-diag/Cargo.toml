@@ -37,3 +37,7 @@ opt-level = 2
 lto = false
 codegen-units = 16
 incremental = true
+
+# Its move-diff test has a 10 ms budget; the queue builds everything else unoptimized (CARGO_PROFILE_FAST_OPT_LEVEL).
+[profile.fast.package.ark-native-diag]
+opt-level = 2

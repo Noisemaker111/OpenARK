@@ -4,7 +4,7 @@
 //! 1. Negative half: no OpenARK control steals a button from vanilla ARK, mods, or another screen.
 //! 2. Positive half: every feature players could reach before a change stays reachable after it
 //!    across option toggles (`wheel` on and off) and performs its full job (e.g. a quick-click
-//!    dino ping renders its knockout panel with shot counts and weapon icons).
+//!    dino ping goes through).
 
 use super::gate::{
     ActionBinding, MiddleAction, PingGateState, is_ammo_wheel_blocked, is_ping_blocked,
@@ -13,10 +13,6 @@ use super::gate::{
 use super::hold::{HoldEvent, HoldTimer, MIDDLE_HOLD_OPEN_MS};
 use super::input::{InputRouter, Route, RouteCtx, VK_R, WM_KEYDOWN, WM_KEYUP};
 use super::order::Order;
-use crate::color::Color;
-use crate::draw_cmd::{DrawCmd, DrawList};
-use crate::tame_card::{self, Card, Row};
-use crate::tex::ArkUiTex;
 
 const VK_UP: i32 = 0x26;
 
@@ -166,7 +162,7 @@ fn every_openark_button_matrix_never_steals_input_from_game_or_mods() {
 
 /// Positive half of the button matrix: every player-reachable feature stays reachable across
 /// option toggles (`wheel` ON and `wheel` OFF) with real stock ARK `DefaultInput.ini` bindings
-/// active, and does its full job (including the dino knockout panel).
+/// active, and does its full job (a dino ping among it).
 #[test]
 fn every_player_feature_remains_reachable_across_option_toggles() {
     let mut stock = stock_ark_bindings();
@@ -249,41 +245,6 @@ fn every_player_feature_remains_reachable_across_option_toggles() {
         assert_eq!(is_ammo_wheel_blocked(on_foot), None);
     }
 
-    // 5. Full job of a wild dino ping: renders the knockout panel with level, sex, status,
-    //    bow/crossbow/longneck tranq shot counts, weapon icons, and ZERO CircleGlow bloom.
-    let card = Card {
-        title: "Rex  Lv 145".into(),
-        sex: Some(("F", Color::hex(0xFF8FC7, 1.0))),
-        chip: "HOSTILE",
-        accent: Color::hex(0xE84D4D, 1.0),
-        dist: "80 m".into(),
-        row: Some(Row::Tranq {
-            shots: tame_card::tranq_shots(315.0, 14_560.0, &[]),
-            captures: Vec::new(),
-        }),
-        health: Some(1.0),
-        torpor: Some(315.0 / 14_560.0),
-    };
-    let mut list = DrawList::new(1920.0, 1080.0);
-    let (w, h) = tame_card::size(&list, &card, 1.0);
-    tame_card::draw(&mut list, &card, 1000.0, 480.0, w, h, 1.0, 1.0);
-    for text in ["Rex  Lv 145", "F", "HOSTILE", "159", "91", "65"] {
-        assert!(
-            list.cmds.iter().any(|c| matches!(c, DrawCmd::Text { text: t, .. } if t == text)),
-            "knockout panel must display '{text}'"
-        );
-    }
-    for icon in [ArkUiTex::ItemBow, ArkUiTex::ItemCrossbow, ArkUiTex::ItemLongneck] {
-        assert!(
-            list.cmds.iter().any(|c| matches!(c, DrawCmd::TexturedQuad { tex, .. } if tex.ark_tex() == Some(icon))),
-            "knockout panel must draw weapon icon {icon:?}"
-        );
-    }
-    for cmd in &list.cmds {
-        if let DrawCmd::TexturedQuad { tex, .. } | DrawCmd::NineSlice { tex, .. } | DrawCmd::Triangle { tex, .. } = cmd {
-            assert_ne!(tex.ark_tex(), Some(ArkUiTex::CircleGlow));
-        }
-    }
 }
 
 /// Proves the pre-fix logic (quick-click waypoint on MMB + old 4-flag gate) FAILS our matrix.

@@ -43,8 +43,6 @@ priv fn probe_and_ping(
 
 /// Sends the full replies in target order and collects the mod ids they advertise.
 priv fn emit_replies(
-    inbox: std.sync.Shared<std.sync.Mutex<ui.inbox.TicketTable>>,
-    ep: ui.inbox.Endpoint,
     sink: std.sync.Sink<BackendEvent>,
     keys: Vec<str>,
     move replies: Vec<Option<LiveServerReply>>,
@@ -52,7 +50,6 @@ priv fn emit_replies(
 ) {
     let i: u64 = 0u64
     for rep in move replies {
-        let tk = reserve_ticket(inbox, ep)
         if rep is .Some(r) {
             if r.rules is .Some(rules) {
                 for m in rules.mods {
@@ -61,14 +58,11 @@ priv fn emit_replies(
             }
         }
         let _ = sink.try_send(.ServerReplyByKey { key: keys[i].clone(), reply: move rep })
-        finish_ticket(inbox, tk, INBOX_TAG_SERVER, i)
         i += 1u64
     }
 }
 
 priv fn probe_servers_and_emit(
-    inbox: std.sync.Shared<std.sync.Mutex<ui.inbox.TicketTable>>,
-    ep: ui.inbox.Endpoint,
     sink: std.sync.Sink<BackendEvent>,
     targets: Vec<ServerTarget>,
 ) -> Vec<u64>
@@ -78,7 +72,7 @@ priv fn probe_servers_and_emit(
     if targets.len() == 0u64 { return mod_ids }
     let keys = target_keys(targets)
     let replies = probe_and_ping(sink, targets)
-    emit_replies(inbox, ep, sink, keys, move replies, mut mod_ids)
+    emit_replies(sink, keys, move replies, mut mod_ids)
     mod_ids
 }
 
@@ -113,8 +107,6 @@ pub fn merge_public_record_existing(mut s: AppState, idx: u64, rec: PublicServer
 }
 
 priv fn run_public_discovery_and_probes(
-    inbox: std.sync.Shared<std.sync.Mutex<ui.inbox.TicketTable>>,
-    ep: ui.inbox.Endpoint,
     sink: std.sync.Sink<BackendEvent>,
     local_app_data: Option<str>,
     dir_override: Option<str>,
@@ -133,25 +125,21 @@ priv fn run_public_discovery_and_probes(
         // Saved and favourite servers are already known, so nothing has to finish before pinging them.
         let t_saved = fork { probe_and_ping(sink, saved_targets) }
         let t_steam = fork {
-            let tk = reserve_ticket(inbox, ep)
             let det = detect_steam_install_with_override(local_app_data.clone(), custom_ark_dir.clone())
             let mids: Vec<u64> = []
             for m in det.installed_mods { push_unique_id(mut mids, m.id) }
-            let scanned = scan_cooked_studio_assets(det.ark_dir.clone(), det.steam_root.clone(), mids, 120u64)
+            let scan_ark = det.ark_dir.clone()
+            let scan_steam = det.steam_root.clone()
             let _ = sink.try_send(.SteamReady(move det))
-            finish_ticket(inbox, tk, INBOX_TAG_STEAM, 0u64)
-            let _ = sink.try_send(.StudioAssetsReady(move scanned))
+            let _ = sink.try_send(.StudioAssetsReady(scan_studio_library(scan_ark, scan_steam)))
 
-            let tk_tools = reserve_ticket(inbox, ep)
-            let st_cli = detect_local_tool_with_env("blood-ark-client.exe", tool_env.client_bin_env.clone(), tool_env.user_home.clone(), tool_env.path_env.clone())
+            let st_cli = detect_blood_ark_client_with_env(tool_env.clone_env())
             let st_srv = detect_local_tool_with_env("blood-ark-server.exe", tool_env.server_bin_env.clone(), tool_env.user_home.clone(), tool_env.path_env.clone())
             let st_studio = detect_local_tool_with_env("openark-blood-studio.exe", tool_env.studio_bin_env.clone(), tool_env.user_home.clone(), tool_env.path_env.clone())
             let _ = sink.try_send(.LocalToolsReady { client_tool: move st_cli, server_tool: move st_srv, studio_tool: move st_studio })
-            finish_ticket(inbox, tk_tools, INBOX_TAG_TOOLS, 0u64)
             mids
         }
         let t_pub = fork {
-            let tk = reserve_ticket(inbox, ep)
             let pubs = fetch_public_ark_servers(dir_override.clone())
             let targets: Vec<ServerTarget> = []
             // Pick top 32 public servers by player count so low-ping regional servers get real UDP A2S pings immediately
@@ -182,16 +170,13 @@ priv fn run_public_discovery_and_probes(
                 }
             }
             let _ = sink.try_send(.PublicServersReady(move pubs))
-            finish_ticket(inbox, tk, INBOX_TAG_PUBLIC_LIST, 0u64)
             let keys = target_keys(targets)
             (keys, probe_and_ping(sink, targets))
         }
         let t_rel = fork {
             if fetch_release {
-                let tk = reserve_ticket(inbox, ep)
-                let rel = fetch_latest_release_meta()
+                let rel = fetch_latest_release_meta(local_app_data.clone())
                 let _ = sink.try_send(.ReleaseReady(move rel))
-                finish_ticket(inbox, tk, INBOX_TAG_RELEASE, 0u64)
             }
         }
         let lm = std.tasks.Task.join_ok(move t_steam)
@@ -203,16 +188,14 @@ priv fn run_public_discovery_and_probes(
 
     // Full replies land after Steam and the list, in the same order every run.
     let server_mod_ids: Vec<u64> = []
-    emit_replies(inbox, ep, sink, saved_keys, move saved_replies, mut server_mod_ids)
-    emit_replies(inbox, ep, sink, public_keys, move public_replies, mut server_mod_ids)
+    emit_replies(sink, saved_keys, move saved_replies, mut server_mod_ids)
+    emit_replies(sink, public_keys, move public_replies, mut server_mod_ids)
     let all_mod_ids: Vec<u64> = []
     for id in local_mod_ids { push_unique_id(mut all_mod_ids, id) }
     for id in server_mod_ids { push_unique_id(mut all_mod_ids, id) }
     if all_mod_ids.len() > 0u64 {
-        let tk = reserve_ticket(inbox, ep)
         let det = fetch_workshop_details(all_mod_ids)
         let _ = sink.try_send(.WorkshopReady(move det))
-        finish_ticket(inbox, tk, INBOX_TAG_WORKSHOP, 0u64)
     }
 }
 

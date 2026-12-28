@@ -183,6 +183,44 @@ fn ArkServer.multicast_tame(mut srv: ArkServer, di: u64, name: str, value: Vec<R
     }
 }
 
+/// Tells clients as a knocked-out creature that has just looked for food finds some, or none.
+/// @derived ShooterGameServer.pdb APrimalDinoCharacter::ServerSleepingTick (0x00631e00) bTamingHasFood, AActor::MulticastProperty
+fn ArkServer.tell_taming_food(mut srv: ArkServer) {
+    for i in 0..srv.gameplay.len() {
+        // The one that ate its last bite of the taming this tick is awake and tamed already.
+        let just_tamed = srv.gameplay.is_tamed[i] != 0u8 && srv.gameplay.tame_bites_consumed[i] > 0u32
+        if !just_tamed && (srv.gameplay.unconscious[i] == 0u8 || srv.gameplay.eat_cooldown[i] != srv.gameplay.tame[i].consume_interval) { continue }
+        let has = srv.gameplay.tame_food_count[i] > 0u32 || srv.gameplay.tame_bites_consumed[i] > 0u32
+        if !has || srv.with_taming_food.contains(i) { continue }
+        srv.with_taming_food.push(i)
+        srv.multicast_tame(i, "bTamingHasFood", bool_bytes(true))
+    }
+}
+
+/// Takes the flag back from whoever woke, and from one whose food ran out.
+/// @derived ShooterGameServer.pdb APrimalDinoCharacter::OnPrimalCharacterUnsleeped, ServerSleepingTick (0x00631e00)
+fn ArkServer.tell_woken_without_food(mut srv: ArkServer) {
+    let kept = Vec.new<u64>()
+    for k in 0..srv.with_taming_food.len() {
+        let i = srv.with_taming_food[k]
+        if i < srv.gameplay.len() && srv.gameplay.unconscious[i] != 0u8 && srv.gameplay.tame_food_count[i] > 0u32 {
+            kept.push(i)
+        } else {
+            srv.multicast_tame(i, "bTamingHasFood", bool_bytes(false))
+        }
+    }
+    srv.with_taming_food = move kept
+}
+
+/// A replicated bool as `MulticastProperty` serializes it: a 32-bit word.
+/// @derived UE4.5 UBoolProperty::SerializeItem
+priv fn bool_bytes(v: bool) -> Vec<RepPropValue> {
+    let out = Vec.with_capacity<RepPropValue>(4u64)
+    out.push(.Byte { v: if v { 1u8 } else { 0u8 } })
+    for _ in 0..3u8 { out.push(.Byte { v: 0u8 }) }
+    out
+}
+
 /// @derived ShooterGameServer.pdb APrimalDinoCharacter::GetDinoDescriptiveName the tame's own name first
 priv fn ArkServer.tame_log_name(srv: ArkServer, di: u64) -> str {
     if di >= srv.metadata.len() { return "" }

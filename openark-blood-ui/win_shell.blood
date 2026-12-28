@@ -1,0 +1,216 @@
+namespace openark_ui
+
+// Registry, shell open, file replace, own path, clipboard and the launching terminal.
+
+priv fn win_has_suffix_png(uri: [u8]) -> bool {
+    let n = uri.len()
+    if n < 5u64 || uri[n - 4u64] != '.' {
+        return false
+    }
+    (uri[n - 3u64] == 'p' || uri[n - 3u64] == 'P')
+        && (uri[n - 2u64] == 'n' || uri[n - 2u64] == 'N')
+        && (uri[n - 1u64] == 'g' || uri[n - 1u64] == 'G')
+}
+
+priv fn win_has_prefix(text: [u8], prefix: str) -> bool {
+    if text.len() < prefix.len() {
+        return false
+    }
+    for i in 0u64..prefix.len() {
+        if text[i] != prefix.byte(i) {
+            return false
+        }
+    }
+    true
+}
+
+pub fn win_has_control_byte(text: [u8]) -> bool {
+    for c in text {
+        if c < 32u8 || c == 127u8 {
+            return true
+        }
+    }
+    false
+}
+
+/// `0` when `uri` may be handed to the shell: `steam://`, `https://`, or a `.png` to view. Never an
+/// executable, a script or anything holding control characters.
+pub fn win_uri_refusal(uri: [u8]) -> i32 {
+    if uri.len() < 8u64 {
+        return -1i32
+    }
+    if !win_has_prefix(uri, "steam://") && !win_has_prefix(uri, "https://") && !win_has_suffix_png(uri) {
+        return -2i32
+    }
+    if win_has_control_byte(uri) {
+        return -3i32
+    }
+    0i32
+}
+
+pub fn win_open_allowed_uri(uri: [u8]) -> i32 needs { WinHostSys } {
+    let refusal = win_uri_refusal(uri)
+    if refusal != 0i32 {
+        return refusal
+    }
+    let verb = win_wide_str("open")
+    let wide = win_wide(uri)
+    // SW_SHOWNORMAL; above 32 is success.
+    if WinHostSys.shell_execute(0u64, verb.view_of(), wide.view_of(), 0u64, 0u64, 1i32) > 32u64 { 0i32 } else { -5i32 }
+}
+
+/// Read-only REG_SZ lookup; `hive` is `REG_HKCU` or `REG_HKLM`.
+pub fn win_reg_string(hive: u32, subkey: [u8], value_name: [u8], mut out: [u8], mut out_len: u64) -> i32 needs { WinHostSys } {
+    out_len = 0u64
+    let root: u64 = if hive == 0u32 { 0xFFFF_FFFF_8000_0001u64 } else { 0xFFFF_FFFF_8000_0002u64 }
+    let wide_key = win_wide(subkey)
+    let wide_value = win_wide(value_name)
+    let buffer = win_zeros(1024u64)
+    let bytes = WinU32 { value: 2048u32 }
+    // RRF_RT_REG_SZ
+    let status = WinHostSys.reg_get_value(root, wide_key.view_of(), wide_value.view_of(), 2u32, 0u64, mut buffer.items.slice_mut(0u64, 1024u64), mut bytes)
+    if status != 0i32 || bytes.value < 2u32 {
+        return -3i32
+    }
+    buffer[1023u64] = 0u16
+    win_utf8_into(buffer.view_of(), mut out, mut out_len)
+}
+
+/// Replaces `dst` with `src` atomically, retrying a short sharing violation.
+pub fn win_replace_file(src: [u8], dst: [u8]) -> i32 needs { WinHostSys } {
+    if src.len() == 0u64 || dst.len() == 0u64 {
+        return -1i32
+    }
+    let from = win_wide(src)
+    let to = win_wide(dst)
+    let backoff: u32 = 40u32
+    for attempt in 0u64..5u64 {
+        // REPLACE_EXISTING | WRITE_THROUGH
+        if WinHostSys.move_file(from.view_of(), to.view_of(), 9u32) != 0i32 {
+            return 0i32
+        }
+        let error = WinHostSys.get_last_error()
+        if attempt < 4u64 && (error == 32u32 || error == 5u32 || error == 33u32) {
+            WinHostSys.sleep(backoff)
+            backoff *= 2u32
+        } else {
+            let code = (error & 0x7FFFu32).to_i32()
+            return if code == 0i32 { -3i32 } else { -code }
+        }
+    }
+    -3i32
+}
+
+/// Removes `path` only when it is an empty directory.
+pub fn win_prune_dir(path: [u8]) -> i32 needs { WinHostSys } {
+    if path.len() == 0u64 {
+        return -1i32
+    }
+    let wide = win_wide(path)
+    if WinHostSys.remove_directory(wide.view_of()) != 0i32 { 0i32 } else { -3i32 }
+}
+
+pub fn win_module_path(mut out: [u8], mut out_len: u64) -> i32 needs { WinHostSys } {
+    out_len = 0u64
+    let buffer = win_zeros(2048u64)
+    let n = WinHostSys.module_file_name(0u64, mut buffer.items.slice_mut(0u64, 2048u64), 2048u32)
+    if n == 0u32 || n >= 2048u32 {
+        return -2i32
+    }
+    win_utf8_into(buffer.view_of(), mut out, mut out_len)
+}
+
+/// Global memory holding `text` as `CF_UNICODETEXT`, or `0`.
+priv fn win_clipboard_block(text: [u8]) -> u64 needs { WinHostSys } {
+    let wide = win_wide(text)
+    let units: u64 = 0u64
+    while wide[units] != 0u16 {
+        units += 1u64
+    }
+    let raw = std.bytes.Bytes.with_capacity((units + 1u64) * 2u64)
+    for i in 0u64..(units + 1u64) {
+        raw.push_u16_le(wide[i])
+    }
+    // GMEM_MOVEABLE
+    let block = WinHostSys.global_alloc(2u32, raw.len())
+    if block == 0u64 {
+        return 0u64
+    }
+    let memory = WinHostSys.global_lock(block)
+    if memory == 0u64 {
+        let _ = WinHostSys.global_free(block)
+        return 0u64
+    }
+    WinHostSys.mem_write(memory, raw.view_of(), raw.len())
+    let _ = WinHostSys.global_unlock(block)
+    block
+}
+
+priv fn win_open_clipboard_retrying() -> bool needs { WinHostSys } {
+    for _ in 0u64..4u64 {
+        if WinHostSys.open_clipboard(0u64) != 0i32 {
+            return true
+        }
+        WinHostSys.sleep(15u32)
+    }
+    false
+}
+
+pub fn win_clipboard_write(text: [u8]) -> i32 needs { WinHostSys } {
+    let block = win_clipboard_block(text)
+    if block == 0u64 {
+        return -3i32
+    }
+    if !win_open_clipboard_retrying() {
+        let _ = WinHostSys.global_free(block)
+        return -5i32
+    }
+    defer { let _ = WinHostSys.close_clipboard() }
+    if WinHostSys.empty_clipboard() == 0i32 {
+        let _ = WinHostSys.global_free(block)
+        return -6i32
+    }
+    // CF_UNICODETEXT; the clipboard owns the block once set.
+    if WinHostSys.set_clipboard_data(13u32, block) == 0u64 {
+        let _ = WinHostSys.global_free(block)
+        return -7i32
+    }
+    0i32
+}
+
+/// `0` with the text, `1` when the clipboard holds none.
+pub fn win_clipboard_read(mut out: [u8], mut out_len: u64) -> i32 needs { WinHostSys } {
+    out_len = 0u64
+    if WinHostSys.clipboard_has_format(13u32) == 0i32 {
+        return 1i32
+    }
+    if WinHostSys.open_clipboard(0u64) == 0i32 {
+        return -2i32
+    }
+    defer { let _ = WinHostSys.close_clipboard() }
+    let data = WinHostSys.get_clipboard_data(13u32)
+    if data == 0u64 {
+        return -3i32
+    }
+    let memory = WinHostSys.global_lock(data)
+    if memory == 0u64 {
+        return -4i32
+    }
+    defer { let _ = WinHostSys.global_unlock(data) }
+    let wide = win_wide_at(memory)
+    win_utf8_into(wide.view_of(), mut out, mut out_len)
+}
+
+/// OpenARK.exe is a windowed program, so a launch from a bare terminal carries no output handle;
+/// attach to that terminal so `--version`, `--status` and friends still print. Pipes and redirects
+/// already have one.
+pub fn win_attach_parent_console() needs { WinHostSys } {
+    if !(std.os.target() is .Windows) {
+        return
+    }
+    // STD_OUTPUT_HANDLE, ATTACH_PARENT_PROCESS
+    let out = WinHostSys.std_handle(0xFFFF_FFF5u32)
+    if out == 0u64 || out == WIN_INVALID_HANDLE {
+        let _ = WinHostSys.attach_console(0xFFFF_FFFFu32)
+    }
+}

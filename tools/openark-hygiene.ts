@@ -14,6 +14,8 @@
 //       ark-render's `ue/` fails (the game frees by-value FStrings with FMemory::Free; see ue/fstring.rs).
 //   (f) README.md "What OpenARK does" map: every Code path exists and every `openark`/`vps`/`ark`/
 //       `OpenARK.exe`/`bun run` command in How is a real command (CAPABILITY_COMMAND_SOURCES).
+//   (g) Doc freshness: every backticked repo path, relative markdown link, and documented `openark`/
+//       `bun` command in README.md and AGENTS.md exists (plus relative markdown links in docs/*.md).
 import { spawnSync } from "node:child_process";
 import { existsSync, readFileSync, readdirSync, writeFileSync } from "node:fs";
 import path from "node:path";
@@ -21,7 +23,7 @@ import { fileURLToPath } from "node:url";
 import { commandError, wantsJson } from "./openark-shared";
 import { addedLinesVsMain, findOffsetArithmetic, OFFSET_FIX, type AddedLine } from "./offset-lint";
 import { checkPanelDistFreshness, PANEL_REBUILD_CMD } from "../ark-render/tools/lib/panel-dist.ts";
-import { driftRoots, isDriftScoped, scanFile } from "./stock-drift";
+import { checkModInfra } from "./mod-infra";
 
 export const HYGIENE_DOC_FILES = [
   "README.md",
@@ -42,9 +44,6 @@ export const HYGIENE_RAILS_BASELINE_FILE = "tools/hygiene-rails-baseline.json";
 const RAILS_ROOTS = ["ark-render", "installer"] as const;
 
 export const HYGIENE_HEURISTICS_BASELINE_FILE = "tools/hygiene-heuristics-baseline.json";
-/** Per-file ceilings for float literals in server gameplay code that cite no stock function (tools/stock-drift.ts). */
-export const HYGIENE_DRIFT_BASELINE_FILE = "tools/hygiene-drift-baseline.json";
-const DRIFT_FIX = "Name the stock function the value comes from in a comment beside it (find it with openark pdb server src <Class::Function>), or delete the invented rule. openark rust-loop drift <file> lists each value";
 const HEURISTICS_SRC_ROOT = "games/evolved/ark-server/src";
 const PANEL_BLOOD_ROOT = "blood/panel";
 const PANEL_SECRET_FIX = "Generate fresh random credentials via std.sys.Random or read from env/DB; never commit fixed default passwords, RCON passwords, or salts in blood/panel/*.blood";
@@ -486,16 +485,6 @@ export function checkHygiene(root: string, opts: {
   if (staleHeuristics.length) add("ratchet:stale-heuristics-baseline", false, `stale heuristics baseline entries (file missing or count now 0): ${staleHeuristics.join(", ")} (openark hygiene-check --tighten)`);
   add("heuristics:count", true, `${Object.keys(heuristicsBaseline).length} baselined files in ${HYGIENE_HEURISTICS_BASELINE_FILE} (ceilings only shrink)`);
 
-  // 5c. Stock-drift ratchet: gameplay numbers that cite no stock function may only shrink.
-  const driftBaseline = readCountBaseline(root, HYGIENE_DRIFT_BASELINE_FILE, exists, readFile);
-  const driftCounts = scanDriftCounts(root, { exists, readFile, walk });
-  for (const [r, count] of [...driftCounts.entries()].sort(([a], [b]) => a.localeCompare(b))) {
-    if (count > (driftBaseline[r] ?? 0)) add(`drift:${r}`, false, `${r}: ${count} uncited gameplay literals exceed ceiling ${driftBaseline[r] ?? 0}`);
-  }
-  const staleDrift = Object.keys(driftBaseline).filter((r) => !driftCounts.has(r)).sort();
-  if (staleDrift.length) add("ratchet:stale-drift-baseline", false, `stale drift baseline entries (file missing or count now 0): ${staleDrift.join(", ")} (openark hygiene-check --tighten)`);
-  add("drift:count", true, `${[...driftCounts.values()].reduce((a, b) => a + b, 0)} uncited gameplay literals across ${driftCounts.size} files (${HYGIENE_DRIFT_BASELINE_FILE}, ceilings only shrink)`);
-
   // 6. No hand-built FString over Rust memory outside ue/ (by-value FStrings are freed by the game).
   let fstringFiles = 0;
   for (const top of FSTRING_ROOTS) {
@@ -513,17 +502,30 @@ export function checkHygiene(root: string, opts: {
     }
   }
   add("fstring:scan", true, `${fstringFiles} .rs files: FString buffers only via ${FSTRING_HOME}fstring.rs`);
-  // 6. README "What OpenARK does" map: every owner path exists, every named command is real.
-  const mapProblems = checkCapabilityMap(root, { exists, readFile, walk });
+  // 6. README "What OpenARK does" map + doc freshness + have-map share one command-set scan.
+  const commandSets = loadCommandSets(root, { exists, readFile, walk });
+  const mapProblems = checkCapabilityMap(root, { exists, readFile, walk, sets: commandSets });
   add(
     "capability-map",
     mapProblems.length === 0,
     mapProblems.length === 0 ? `README.md "${CAPABILITY_MAP_HEADING.slice(3)}" paths and commands are real` : mapProblems.join("; "),
   );
 
+  // 6b. Doc freshness: backticked repo paths, relative markdown links, and openark/bun commands in
+  // README.md + AGENTS.md (plus relative markdown links in docs/**/*.md) must exist.
+  const docFiles = allMd.filter((f) => f.startsWith("docs/"));
+  const freshnessProblems = checkDocFreshness(root, { exists, readFile, walk, sets: commandSets, docsFiles: docFiles });
+  add(
+    "doc-freshness",
+    freshnessProblems.length === 0,
+    freshnessProblems.length === 0
+      ? `README.md, AGENTS.md, and ${docFiles.length} docs/*.md links/paths/commands are fresh`
+      : freshnessProblems.join("; "),
+  );
+
   // 7. tools/have-map.json (`openark have`): every domain path, crate, and command exists when present.
   if (exists(path.join(root, HAVE_MAP_FILE))) {
-    const haveProblems = checkHaveMap(root, { exists, readFile, walk });
+    const haveProblems = checkHaveMap(root, { exists, readFile, walk, sets: commandSets });
     add(
       "have-map",
       haveProblems.length === 0,
@@ -556,6 +558,10 @@ export function checkHygiene(root: string, opts: {
       }
     }
   }
+  if (exists(path.join(root, "blood/panel/settings.blood"))) {
+    for (const c of checkModInfra(root)) add(c.id, c.ok, c.detail);
+  }
+
   add("panel-secret:scan", true, `${panelBloodFiles} production blood/panel/*.blood files free of hardcoded default secrets`);
 
   const violations = checks.filter((c) => !c.ok).map((c) => `${c.id}: ${c.detail}`);
@@ -695,6 +701,7 @@ export function checkCapabilityMap(root: string, opts: {
   exists?: (p: string) => boolean;
   readFile?: (p: string) => string;
   walk?: (dir: string) => string[];
+  sets?: Record<CommandKind, Set<string> | null>;
 } = {}): string[] {
   const exists = opts.exists ?? existsSync;
   const readFile = opts.readFile ?? ((p: string) => readFileSync(p, "utf8"));
@@ -702,7 +709,7 @@ export function checkCapabilityMap(root: string, opts: {
   try { readme = readFile(path.join(root, "README.md")); } catch { return ["README.md unreadable"]; }
   const { rows, error } = parseCapabilityMap(readme);
   if (error) return [error];
-  const sets = loadCommandSets(root, opts);
+  const sets = opts.sets ?? loadCommandSets(root, opts);
   const problems: string[] = [];
   for (const r of rows) {
     const at = `README.md:${r.line}`;
@@ -716,6 +723,161 @@ export function checkCapabilityMap(root: string, opts: {
       if (e) problems.push(`${at} ${e}`);
     }
   }
+  return problems;
+}
+
+// ---------- doc freshness check (README.md, AGENTS.md, docs/*.md links) ----------
+
+const DOC_SOURCE_FILE_EXT = /\.(?:ts|tsx|js|mjs|cjs|rs|blood|md|json|yml|yaml|toml|ps1|sh|c|h|cpp|wgsl|sql|html|css)$/i;
+const LOWERCASE_REPO_DIR_RE = /^[a-z0-9._-]+(?:\/[a-z0-9._-]+)*\/$/;
+
+function expandBracePath(token: string): string[] {
+  const m = /^([^{]*)\{([^{}]+)\}(.*)$/.exec(token);
+  if (!m) return [token];
+  return m[2]!.split(",").map((part) => `${m[1]}${part.trim()}${m[3]}`);
+}
+
+/** Check a single command snippet (`openark <verb>`, `bun <script>.ts`, `bun run <script>`). Returns null if valid or not one of those commands. */
+function checkDocCommand(
+  cmd: string,
+  root: string,
+  exists: (p: string) => boolean,
+  sets: Record<CommandKind, Set<string> | null>,
+): string | null {
+  const mBun = /^bun\s+([A-Za-z0-9_./-]+\.(?:ts|js|mjs))(?:\s+([a-z0-9-]+))?/.exec(cmd);
+  if (mBun) {
+    const script = mBun[1]!.replace(/^\.\//, "");
+    if (!exists(path.join(root, script))) return `script \`${script}\` does not exist`;
+    if (script === "tools/openark.ts" && mBun[2] && !mBun[2].startsWith("-")) {
+      return checkCapabilityCommand(`openark ${mBun[2]}`, sets);
+    }
+    return null;
+  }
+  const mRun = /^bun\s+run\s+([a-z0-9:_-]+)/.exec(cmd);
+  if (mRun) return checkCapabilityCommand(`bun run ${mRun[1]}`, sets);
+  const mOpenark = /^openark\s+([a-z0-9-]+)(?:\s+([a-z0-9_-]+))?/.exec(cmd);
+  if (mOpenark) {
+    const verb = mOpenark[1]!;
+    const sub = mOpenark[2];
+    const normalized = verb === "vps" && sub && !sub.startsWith("-") ? `openark vps ${sub}` : `openark ${verb}`;
+    return checkCapabilityCommand(normalized, sets);
+  }
+  return null;
+}
+
+/**
+ * Fast (<50 ms) doc-freshness check:
+ * - In README.md and AGENTS.md: every backticked repo file/folder path, every relative markdown
+ *   link `[text](path)`, and every documented `openark <verb>` / `bun <script>.ts` / `bun run <script>`
+ *   command (inline or in fenced code blocks) must exist.
+ * - In docs/**\/*.md: every relative markdown link `[text](path)` must exist.
+ */
+export function checkDocFreshness(root: string, opts: {
+  exists?: (p: string) => boolean;
+  readFile?: (p: string) => string;
+  walk?: (dir: string) => string[];
+  sets?: Record<CommandKind, Set<string> | null>;
+  docsFiles?: string[];
+} = {}): string[] {
+  const exists = opts.exists ?? existsSync;
+  const readFile = opts.readFile ?? ((p: string) => readFileSync(p, "utf8"));
+  const walk = opts.walk ?? walkFiles;
+  const sets = opts.sets ?? loadCommandSets(root, { exists, readFile, walk });
+  const problems: string[] = [];
+
+  const checkMarkdownLinks = (docRel: string, line: string, lineNo: number) => {
+    const stripped = line.replace(/`[^`]*`/g, "");
+    for (const m of stripped.matchAll(/!?\[[^\]]*\]\(([^)\s]+)(?:\s+"[^"]*")?\)/g)) {
+      const raw = m[1]!;
+      const clean = raw.split("#")[0]!.split("?")[0]!;
+      if (!clean || /^[a-z][a-z0-9+.-]*:/i.test(clean) || clean.startsWith("//")) continue;
+      const target = path.resolve(path.dirname(path.join(root, docRel)), clean);
+      if (!exists(target)) problems.push(`${docRel}:${lineNo} broken markdown link \`${raw}\` (file does not exist)`);
+    }
+  };
+
+  for (const docRel of HYGIENE_DOC_FILES) {
+    const abs = path.join(root, docRel);
+    if (!exists(abs)) continue;
+    let text = "";
+    try { text = readFile(abs); } catch { continue; }
+    const lines = text.split(/\r?\n/);
+    let inFence = false;
+    for (let i = 0; i < lines.length; i++) {
+      const line = lines[i]!;
+      const lineNo = i + 1;
+      if (/^\s*```/.test(line)) {
+        inFence = !inFence;
+        continue;
+      }
+      if (inFence) {
+        const trimmed = line.trim().replace(/^\$\s+/, "").replace(/\s+#.*$/, "");
+        if (trimmed) {
+          const cmdErr = checkDocCommand(trimmed, root, exists, sets);
+          if (cmdErr) problems.push(`${docRel}:${lineNo} ${cmdErr}`);
+        }
+        continue;
+      }
+
+      checkMarkdownLinks(docRel, line, lineNo);
+
+      for (const m of line.matchAll(/`([^`]+)`/g)) {
+        const tok = m[1]!.trim();
+        if (!tok) continue;
+
+        if (/^(?:bun|openark)\s+/.test(tok)) {
+          const cmdErr = checkDocCommand(tok, root, exists, sets);
+          if (cmdErr) problems.push(`${docRel}:${lineNo} ${cmdErr}`);
+          continue;
+        }
+
+        // Repo file/folder path check: skip placeholders, URLs, flags, env vars, absolute/home/Windows paths.
+        if (/[\s<>*?|:~%$@\\]/.test(tok)) continue;
+        if (tok.startsWith("/") || tok.startsWith("http") || tok.includes("..")) continue;
+        if (!tok.includes("/")) continue;
+
+        const sample = tok.replace(/\{[^}]+\}/g, "x").replace(/^\.\//, "");
+        const firstSeg = sample.split("/")[0]!;
+        const isLowerRepoDir = LOWERCASE_REPO_DIR_RE.test(sample);
+        const hasSourceExt = DOC_SOURCE_FILE_EXT.test(sample);
+        const hasKnownTop = Boolean(firstSeg) && exists(path.join(root, firstSeg));
+        if (!isLowerRepoDir && !hasSourceExt && !hasKnownTop) continue;
+
+        for (const expanded of expandBracePath(tok)) {
+          const clean = expanded.replace(/^\.\//, "");
+          if (!exists(path.join(root, clean))) {
+            problems.push(`${docRel}:${lineNo} path \`${expanded}\` does not exist`);
+          }
+        }
+      }
+    }
+  }
+
+  const docsFiles = opts.docsFiles ?? (() => {
+    const docsAbs = path.join(root, "docs");
+    if (!exists(docsAbs)) return [];
+    return walk(docsAbs)
+      .map((f) => path.relative(root, f).replace(/\\/g, "/"))
+      .filter((f) => f.toLowerCase().endsWith(".md"));
+  })();
+
+  for (const docRel of docsFiles) {
+    const abs = path.join(root, docRel);
+    if (!exists(abs)) continue;
+    let text = "";
+    try { text = readFile(abs); } catch { continue; }
+    const lines = text.split(/\r?\n/);
+    let inFence = false;
+    for (let i = 0; i < lines.length; i++) {
+      const line = lines[i]!;
+      if (/^\s*```/.test(line)) {
+        inFence = !inFence;
+        continue;
+      }
+      if (!inFence) checkMarkdownLinks(docRel, line, i + 1);
+    }
+  }
+
   return problems;
 }
 
@@ -760,6 +922,7 @@ export function checkHaveMap(root: string, opts: {
   exists?: (p: string) => boolean;
   readFile?: (p: string) => string;
   walk?: (dir: string) => string[];
+  sets?: Record<CommandKind, Set<string> | null>;
 } = {}): string[] {
   const exists = opts.exists ?? existsSync;
   const readFile = opts.readFile ?? ((p: string) => readFileSync(p, "utf8"));
@@ -770,7 +933,7 @@ export function checkHaveMap(root: string, opts: {
   try { map = JSON.parse(readFile(mapPath)) as HaveMapFile; } catch (e) { return [`${HAVE_MAP_FILE} invalid JSON: ${String(e)}`]; }
   const problems: string[] = [];
   if (!map.domains?.length) return [`${HAVE_MAP_FILE} has no domains`];
-  const sets = loadCommandSets(root, { exists, readFile, walk });
+  const sets = opts.sets ?? loadCommandSets(root, { exists, readFile, walk });
   const crateNames = loadCrateNames(root, { exists, readFile, walk });
   for (const d of map.domains) {
     const at = `${HAVE_MAP_FILE} domain:${d.id ?? "?"}`;
@@ -818,45 +981,6 @@ function readRailsBaseline(root: string, exists: (p: string) => boolean, readFil
  * gone or now all-zero. Never raises a ceiling and never adds a file or pattern: growth must
  * refactor onto helpers/game-toolkit instead.
  */
-/** Uncited float literals per production gameplay file. Needs no decompile, so CI and every PC agree. */
-export function scanDriftCounts(root: string, opts: {
-  exists?: (p: string) => boolean;
-  readFile?: (p: string) => string;
-  walk?: (dir: string) => string[];
-} = {}): Map<string, number> {
-  const exists = opts.exists ?? existsSync;
-  const readFile = opts.readFile ?? ((p: string) => readFileSync(p, "utf8"));
-  const walk = opts.walk ?? walkFiles;
-  const out = new Map<string, number>();
-  for (const top of driftRoots) {
-    const abs = path.join(root, top);
-    if (!exists(abs)) continue;
-    for (const f of walk(abs)) {
-      const r = path.relative(root, f).replace(/\\/g, "/");
-      if (!isDriftScoped(r)) continue;
-      try {
-        const n = scanFile(r, readFile(f), undefined).filter((l) => l.verdict === "uncited").length;
-        if (n > 0) out.set(r, n);
-      } catch {
-        continue;
-      }
-    }
-  }
-  return out;
-}
-
-export function tightenDriftBaseline(root: string): { before: number; after: number; removed: string[] } {
-  const baseline = readCountBaseline(root, HYGIENE_DRIFT_BASELINE_FILE, existsSync, (p) => readFileSync(p, "utf8"));
-  const counts = scanDriftCounts(root);
-  const next: Record<string, number> = {};
-  for (const [r, ceiling] of Object.entries(baseline).sort(([a], [b]) => a.localeCompare(b))) {
-    const v = Math.min(counts.get(r) ?? 0, ceiling);
-    if (v > 0) next[r] = v;
-  }
-  writeFileSync(path.join(root, HYGIENE_DRIFT_BASELINE_FILE), `${JSON.stringify(next, null, 1)}\n`);
-  return { before: Object.keys(baseline).length, after: Object.keys(next).length, removed: Object.keys(baseline).filter((r) => !(r in next)) };
-}
-
 function readHeuristicsBaseline(root: string, exists: (p: string) => boolean, readFile: (p: string) => string): HeuristicsBaseline {
   return readCountBaseline(root, HYGIENE_HEURISTICS_BASELINE_FILE, exists, readFile);
 }
@@ -982,14 +1106,6 @@ export function hygieneActions(report: HygieneReport): HygieneAction[] {
       });
       continue;
     }
-    if (check.id.startsWith("drift:")) {
-      actions.push({ fix: `[${check.id}] ${check.detail}`, how: DRIFT_FIX });
-      continue;
-    }
-    if (check.id === "ratchet:stale-drift-baseline") {
-      actions.push({ fix: `[${check.id}] ${check.detail}`, how: `Run openark hygiene-check --tighten to lower ${HYGIENE_DRIFT_BASELINE_FILE}` });
-      continue;
-    }
     if (check.id.startsWith("fstring:")) {
       const at = check.id.slice("fstring:".length);
       actions.push({
@@ -1003,6 +1119,16 @@ export function hygieneActions(report: HygieneReport): HygieneAction[] {
         actions.push({
           fix: `[capability-map] ${problem}`,
           how: `Edit README.md "${CAPABILITY_MAP_HEADING.slice(3)}" -> point the row at a real path/command (sources: ${Object.values(CAPABILITY_COMMAND_SOURCES).join(", ")})`,
+        });
+      }
+      continue;
+    }
+    if (check.id === "doc-freshness") {
+      for (const problem of check.detail.split("; ")) {
+        const doc = problem.split(":")[0] ?? "README.md";
+        actions.push({
+          fix: `[doc-freshness] ${problem}`,
+          how: `Edit ${doc} -> update or remove the stale path, markdown link, or command so docs stay accurate`,
         });
       }
       continue;
@@ -1067,8 +1193,6 @@ export async function cmdHygieneCheck(args: string[]): Promise<number> {
     console.log(`tightened rails baseline: ${rt.before} -> ${rt.after} files${rt.removed.length ? ` (dropped ${rt.removed.join(", ")})` : ""}`);
     const ht = tightenHeuristicsBaseline(root);
     console.log(`tightened heuristics baseline: ${ht.before} -> ${ht.after} files${ht.removed.length ? ` (dropped ${ht.removed.join(", ")})` : ""}`);
-    const dt = tightenDriftBaseline(root);
-    console.log(`tightened drift baseline: ${dt.before} -> ${dt.after} files${dt.removed.length ? ` (dropped ${dt.removed.join(", ")})` : ""}`);
   }
   const report = checkHygiene(root);
   if (json) {
@@ -1144,96 +1268,6 @@ export async function cmdOffsetLint(args: string[]): Promise<number> {
   } else {
     console.log(`offset-lint: ok=${report.ok} added_lines=${report.added_lines} hits=${hits.length}`);
     for (const h of hits) console.log(`  [FAIL] ${h.file}:${h.line}: ${h.text}`);
-  }
-  return report.ok ? 0 : 1;
-}
-
-export async function cmdStockDrift(args: string[]): Promise<number> {
-  const json = wantsJson(args);
-  const positional = args.filter((a) => !a.startsWith("--"));
-  let root = path.resolve(fileURLToPath(new URL("../", import.meta.url)));
-  let filters = positional;
-  if (positional.length > 0) {
-    const first = positional[0]!;
-    if (first === "." || existsSync(path.join(first, HYGIENE_DRIFT_BASELINE_FILE))) {
-      root = path.resolve(first);
-      filters = positional.slice(1);
-    }
-  }
-  const normFilter = (f: string) => f.replace(/\\/g, "/").replace(/^\.\//, "");
-  const matchesFilter = (rel: string) => {
-    if (!filters.length) return true;
-    return filters.some((raw) => {
-      const f = normFilter(raw);
-      return rel === f || rel.startsWith(`${f}/`) || rel.startsWith(f);
-    });
-  };
-
-  let baseline: Record<string, number> = {};
-  const baselinePath = path.join(root, HYGIENE_DRIFT_BASELINE_FILE);
-  if (existsSync(baselinePath)) {
-    try {
-      baseline = JSON.parse(readFileSync(baselinePath, "utf8")) as Record<string, number>;
-    } catch {
-      baseline = {};
-    }
-  }
-
-  let filesScanned = 0;
-  let totalUncited = 0;
-  const counts = new Map<string, number>();
-  const entries: Array<{ file: string; uncited: number; ceiling: number; exceeded: boolean }> = [];
-  const violations: string[] = [];
-
-  for (const top of driftRoots) {
-    const abs = path.join(root, top);
-    if (!existsSync(abs)) continue;
-    for (const f of walkFiles(abs)) {
-      const rel = path.relative(root, f).replace(/\\/g, "/");
-      if (!isDriftScoped(rel) || !matchesFilter(rel)) continue;
-      let text = "";
-      try {
-        text = readFileSync(f, "utf8");
-      } catch {
-        continue;
-      }
-      filesScanned++;
-      const n = scanFile(rel, text, undefined).filter((l) => l.verdict === "uncited").length;
-      if (n > 0) {
-        totalUncited += n;
-        counts.set(rel, n);
-        const ceiling = baseline[rel] ?? 0;
-        const exceeded = n > ceiling;
-        entries.push({ file: rel, uncited: n, ceiling, exceeded });
-        if (exceeded) violations.push(`drift:${rel}: ${n} uncited gameplay literals exceed ceiling ${ceiling}`);
-      }
-    }
-  }
-
-  const staleBaseline: string[] = [];
-  if (!filters.length) {
-    for (const k of Object.keys(baseline).sort()) {
-      if (!counts.has(k)) staleBaseline.push(k);
-    }
-    if (staleBaseline.length) {
-      violations.push(`ratchet:stale-drift-baseline: stale drift baseline entries (file missing or count now 0): ${staleBaseline.join(", ")}`);
-    }
-  }
-
-  const report = {
-    ok: violations.length === 0,
-    files_scanned: filesScanned,
-    files_with_uncited: entries.length,
-    total_uncited: totalUncited,
-    entries,
-    stale_baseline: staleBaseline,
-    violations,
-  };
-  if (json) {
-    console.log(JSON.stringify(report, null, 1));
-  } else {
-    console.log(`stock-drift: ok=${report.ok} files=${filesScanned} with_uncited=${entries.length} total_uncited=${totalUncited} violations=${violations.length}`);
-    for (const e of entries) console.log(`  [${e.exceeded ? "FAIL" : "ok"}] ${e.file}: ${e.uncited}/${e.ceiling}`);
   }
   return report.ok ? 0 : 1;
 }

@@ -1,5 +1,5 @@
 #!/usr/bin/env bun
-// Thin CLI dispatcher for `bun tools/vps.ts <build|check|test|sh|sync|pull|prune|web|context|stage|staging|release|warm|prove|bench-testmap|stream-origin|stream-service|ship|live|panel|info|cpu-priority|client|deploy|cmd|exec|mux>`.
+// Thin CLI dispatcher for `bun tools/vps.ts <build|check|test|sh|sync|pull|prune|web|context|staging|bench-testmap|stream-origin|stream-service|live|info|cpu-priority|cmd|exec|mux>`.
 import { readFileSync } from "node:fs";
 import { resolve } from "node:path";
 import { cmdInfo, resolvePdbscanPath, stageTestmapName } from "./lib/env.ts";
@@ -34,30 +34,7 @@ import {
   WORKSPACE_IDLE_HOURS,
   WORKTREE_PREFIX,
 } from "./vps/build.ts";
-import {
-  CLIENT_PATHS,
-  cmdShip,
-  formatTimings,
-  parsePreflightSnapshot,
-  parsePrepareJson,
-  parsePromotePlan,
-  parseReleaseStatusJson,
-  payloadGitSha,
-  planShip,
-  selectShipMode,
-  SHIP_DLL_BUILD_ARGS,
-  stagingNeeds,
-  VPS_PREFLIGHT_SCRIPT,
-} from "./vps/ship.ts";
-import {
-  cmdClient,
-  cmdClientSync,
-  cmdDeploy,
-  cmdStage,
-  DETERMINISTIC_FAILURE_RE,
-  isNonRetryableClientFailure,
-  shouldRetryClientLaunch,
-} from "./vps/stage.ts";
+import { parsePromotePlan, stagingNeeds } from "./vps/promote-plan.ts";
 import {
   BENCH_TESTMAP_MARKER,
   buildBenchTestmapRemoteScript,
@@ -110,10 +87,7 @@ import {
 import { cmdCpuPriority } from "./vps/cpu-priority.ts";
 import { cmdDino, cmdEvents } from "./vps/events.ts";
 import { cmdLive } from "./vps/live.ts";
-import { cmdPanel } from "./vps/panel.ts";
-import { cmdWarm, cmdProve } from "./vps/warm.ts";
-import { cmdCoverage } from "./vps/coverage.ts";
-import { cmdProfile } from "./vps/profile.ts";
+import { cmdProfileLive } from "./vps/profile-live.ts";
 import { cmdContext, cmdWeb, hasTscBin, suggestVerifyCommands } from "./vps/web.ts";
 
 export {
@@ -122,12 +96,9 @@ export {
   buildBenchTestmapWatchRunArgs,
   buildWineTestRunnerSnippet,
   cargoEnv,
-  CLIENT_PATHS,
   DEFAULT_DWELL_SECS,
   DEFAULT_TEST_TARGETS,
-  DETERMINISTIC_FAILURE_RE,
   MAIN_WORKSPACE,
-  SHIP_DLL_BUILD_ARGS,
   WORKSPACE_IDLE_HOURS,
   WORKTREE_PREFIX,
   defaultTestTargets,
@@ -136,30 +107,21 @@ export {
   dllMembers,
   formatBenchTestmapSummary,
   formatTestSummary,
-  formatTimings,
   hasTscBin,
   holdTestmap,
-  isNonRetryableClientFailure,
   isProgressLine,
   linuxMembers,
   parseBenchTestmapArgs,
   parseBenchTestmapOutput,
   parsePerfStatCsv,
-  parsePreflightSnapshot,
-  parsePrepareJson,
   parseProcStat,
   parsePromotePlan,
-  parseReleaseStatusJson,
   parseSmapsRollup,
-  payloadGitSha,
   packWorkspaceFiles,
-  planShip,
   remoteArtifactPath,
   resolveBuildCargoArgs,
   resolvePdbscanPath,
-  selectShipMode,
   shQuote,
-  shouldRetryClientLaunch,
   sshExec,
   sshRun,
   stageTestmapName,
@@ -168,7 +130,6 @@ export {
   summarizeCargoTest,
   syncPrelude,
   targetSpec,
-  VPS_PREFLIGHT_SCRIPT,
   withCargoPath,
   buildFixtureRemoteScript,
   buildInstallRemoteScript,
@@ -298,26 +259,8 @@ if (import.meta.main) {
     case "test":
       await cmdTest(rest);
       break;
-    case "deploy":
-      cmdDeploy(rest);
-      break;
-    case "ship":
-      await cmdShip(rest);
-      break;
     case "live":
       await cmdLive(rest);
-      break;
-    case "panel":
-      await cmdPanel(rest);
-      break;
-    case "stage":
-      await cmdStage(rest);
-      break;
-    case "warm":
-      await cmdWarm(rest);
-      break;
-    case "prove":
-      await cmdProve(rest);
       break;
     case "bench-testmap":
       await cmdBenchTestmap(rest);
@@ -326,10 +269,8 @@ if (import.meta.main) {
       await cmdReloadCheck(rest);
       break;
     case "profile":
-      await cmdProfile(rest);
-      break;
-    case "coverage":
-      await cmdCoverage(rest);
+      if (rest[0] !== "live") usage(1, "profile");
+      await cmdProfileLive(rest.slice(1));
       break;
     case "testmap-udp": {
       if (rest.length === 0 || rest.includes("--help")) usage(rest.length ? 0 : 1, "testmap-udp");
@@ -343,12 +284,6 @@ if (import.meta.main) {
     case "stream-service":
       await cmdStreamService(rest);
       break;
-    case "client":
-      await cmdClient(rest);
-      break;
-    case "client-sync":
-      await cmdClientSync();
-      break;
     case "testmap":
       try {
         await cmdTestmap(rest);
@@ -357,10 +292,7 @@ if (import.meta.main) {
         process.exit(1);
       }
       break;
-    case "promote":
-    case "release":
     case "staging":
-    case "rollback":
     case "gate":
     case "wait":
     case "run":

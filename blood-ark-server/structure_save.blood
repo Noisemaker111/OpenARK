@@ -249,6 +249,10 @@ pub fn hydrate_structures_from_save(
         let tek_rad = if tek_rad_raw < 1u8 { 1u8 } else if tek_rad_raw > 10u8 { 10u8 } else { tek_rad_raw }
         let default_pad_name = if spec.category == STRUCT_CAT_TEK_TELEPORTER { "TekPad#$sid" } else { "" }
         let default_turret_range = if spec.category == STRUCT_CAT_TEK_TURRET { 3500.0f32 } else { 0.0f32 }
+        let k = skind_u16.to_u64()
+        let default_hp = if k < sw.cooked_health.len() && sw.cooked_health[k] > 0.0f32 { sw.cooked_health[k] } else { spec.max_health }
+        let loaded_max_hp = ws_read_f32(save, obj, "MaxHealth", 0i32) ?? default_hp
+        let loaded_hp = ws_read_f32(save, obj, "Health", 0i32) ?? loaded_max_hp
         sw.structures.push(PlacedStructure {
             structure_id: sid,
             kind: skind_u16,
@@ -260,8 +264,8 @@ pub fn hydrate_structures_from_save(
             z: loc.z + sw.lift_of(skind_u16),
             lift: sw.lift_of(skind_u16),
             yaw: loc.yaw,
-            health: ws_read_f32(save, obj, "Health", 0i32) ?? spec.max_health,
-            max_health: ws_read_f32(save, obj, "MaxHealth", 0i32) ?? spec.max_health,
+            health: loaded_hp,
+            max_health: loaded_max_hp,
             owner_tribe_id: (ws_read_i64(save, obj, "TargetingTeam", 0i32) ?? 0i64).to_i32(),
             owner_steam_id: ws_read_u64(save, obj, "OwningPlayerID", 0i32) ?? 0u64,
             owner_name: ws_read_str(save, obj, "OwningPlayerName", 0i32) ?? "",

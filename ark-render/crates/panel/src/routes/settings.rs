@@ -1,5 +1,5 @@
-//! Cluster settings view and apply (live settings + live mod mounts), custom templates, and the
-//! loopback dynamic-config route. The website reaches these through `api` commands.
+//! Cluster settings view and apply (live settings + live mod mounts) and custom templates. The website reaches these through
+//! `api` commands.
 use crate::api::{ApiError, CmdResult, Ctx};
 use crate::auth::password_login_allowed;
 use crate::config::{self, Config, Template};
@@ -7,11 +7,9 @@ use crate::gate;
 use crate::modinstall;
 use crate::mods;
 use crate::server;
-use crate::state::{Shared, installed_maps};
+use crate::state::installed_maps;
 use crate::util;
-use axum::extract::State;
-use axum::http::{HeaderMap, StatusCode, header};
-use axum::response::{IntoResponse, Response};
+use axum::http::StatusCode;
 use serde_json::{Value, json};
 use std::collections::BTreeMap;
 use std::time::Duration;
@@ -473,7 +471,10 @@ pub async fn apply_settings(ctx: &Ctx, v: &Value, dry_run: bool) -> CmdResult {
         }
     }
     let live_mod_total = mod_plan.maps_needing_live_write().len();
-    let note = if live.maps.is_empty() {
+    let not_live: Vec<String> = live.maps.iter().flat_map(|m| m.not_taken.iter().map(move |w| format!("{}: {w}", m.title))).collect();
+    let note = if !not_live.is_empty() {
+        format!("Saved, but not everything is live. {}.", not_live.join(". "))
+    } else if live.maps.is_empty() {
         "Saved. Maps will use these settings when started.".to_string()
     } else if !live.restart_reasons.is_empty() {
         format!("Saved. Switch over running maps for: {}.", live.restart_reasons.join(", "))
@@ -483,15 +484,16 @@ pub async fn apply_settings(ctx: &Ctx, v: &Value, dry_run: bool) -> CmdResult {
         format!("Updating mods live on {live_mod_total} running map(s) — no restart needed.")
     } else if !mod_plan.live_mod_maps.is_empty() {
         format!("Installing mods live on {} running map(s) — no restart needed.", mod_plan.live_mod_maps.len())
-    } else if live.maps.iter().any(|m| m.hot_reload_active) {
-        format!("Applied live on {} running map(s) — no restart needed.", live.maps.len())
-    } else if live.maps.iter().any(|m| m.dynamic_config_ok) {
-        "Saved and triggered live dynamic config. One handover activates full instant hot-reload for all remaining settings.".to_string()
     } else {
-        "Saved. Running maps will pick up changes after one handover (to load live hot-reload).".to_string()
+        let read: u64 = live.maps.iter().map(|m| m.settings_read).sum();
+        format!("Live on {} running map(s): the game holds every setting ({read} read back).", live.maps.len())
     };
     let live_map_names: Vec<String> = live.maps.iter().map(|m| m.map.clone()).collect();
     let history_entry = crate::settings_history::record(&c.ark_dir, &s.name, live_map_names, structured_changes, &note);
+    // An error, not a flag in a success: the page, the commands and the AI tools all stop on it.
+    if !not_live.is_empty() {
+        return Err(ApiError::new(StatusCode::BAD_GATEWAY, note));
+    }
     Ok(json!({ "ok": true, "changes": changes, "note": note, "live": live, "history_id": history_entry.map(|e| e.id) }))
 }
 
@@ -526,15 +528,6 @@ fn settings_changes(old: &Config, new: &Config) -> Vec<String> {
         }
     }
     out
-}
-
-/// Loopback-only endpoint read by ARK's `-UseDynamicConfig` (`CustomDynamicConfigUrl`).
-pub async fn internal_dynamic_config(State(app): State<Shared>, h: HeaderMap) -> Response {
-    if h.get("x-forwarded-for").is_some() {
-        return (StatusCode::FORBIDDEN, "loopback only").into_response();
-    }
-    let body = config::dynamic_config_ini(&app.cfg());
-    ([(header::CONTENT_TYPE, "text/plain; charset=utf-8")], body).into_response()
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]

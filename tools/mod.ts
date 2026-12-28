@@ -28,6 +28,8 @@
 //          client/server `arkmods` verbs, checked against ShooterGame(Server).pdb.
 //       2. The pure Rust tests a mod's logic lives in: client UI (ark-ui) and server-side mod
 //          logic (livemods' pure halves). Incremental, unoptimized, no game. `--api`: step 1 only.
+//       3. Everything the server's mods can be asked to do, done in a small real world: fails when
+//          something is lost, changed or copied that the mod does not say (docs/mod-check.md).
 //   openark mod
 //       Print the loop: what each step proves and what still needs the real game.
 //
@@ -64,7 +66,6 @@ export const modUsage = `openark mod — make a mod in <= ${MOD_BUDGET_MIN} min,
   openark mod add-clock --receipt <live-mods.json> [--started <iso>]   check a server's live-mods.json receipt against ${MOD_ADD_BUDGET_MS / 1000} s and ${MOD_ADD_FREEZE_BUDGET_MS} ms freeze
   openark mod add-clock --ms <ms> [--freeze-ms <ms>] [--label <name>]  check a measured add-mod duration (and longest freeze) against budgets
   openark mod ui [scene] [--backdrop <png>] [--out <dir>]     render UI scenes to PNG (ARK textures, game geometry)
-  openark mod studio [--scene <f.json>] [--still|--clip|--side-by-side|--window|--library]  3D GPU studio (real local ARK models, ocean, FX, audio, live cost)
   openark mod ui --dump <file.json> [--out <png>]             render a frame the game dumped (bench script \`ui-dump\`) to PNG
   openark mod check [filter] [--crate ark-ui|livemods|all]    the mod vs the real game API (PDBs), perf gate, then its pure Rust tests
   openark mod check --api                                     the game-API check alone
@@ -82,7 +83,7 @@ During work this loop is the whole check: never reload into Jon's game or The Is
   into Jon's game                                        landing: door queues the one in-game reload`;
 
 export interface ModArgs {
-  sub: "ui" | "studio" | "check" | "perf" | "new" | "clock" | "add-clock" | "pack" | "help";
+  sub: "ui" | "check" | "perf" | "new" | "clock" | "add-clock" | "pack" | "help";
   filter: string;
   packArgs: string[];
   rawArgs: string[];
@@ -129,7 +130,7 @@ export function parseModArgs(args: string[]): ModArgs {
       json,
     };
   }
-  const sub = head === "ui" || head === "studio" || head === "check" || head === "perf" || head === "new" || head === "clock" || head === "add-clock" ? head : "help";
+  const sub = head === "ui" || head === "check" || head === "perf" || head === "new" || head === "clock" || head === "add-clock" ? head : "help";
   const valueFlags = new Set(["--backdrop", "--out", "--crate", "--dump", "--kind", "--landed", "--at", "--started", "--done", "--ms", "--freeze-ms", "--receipt", "--suite", "--label", "--gpu-replay"]);
   const positional = args.slice(1).filter((a, i, all) => !a.startsWith("--") && !valueFlags.has(all[i - 1] ?? ""));
   const crate = flagValue(args, "--crate") ?? (sub === "ui" ? "ark-ui" : "all");
@@ -1286,9 +1287,13 @@ async function check(a: ModArgs): Promise<number> {
   const crossResult = dirtyCross.length
     ? await runDevCheck({ ...planDevChecks(dirtyCross, { filter: a.filter }), runApi: false, runHygiene: false, runPerf: false })
     : null;
-  const ok = b.ok && results.every((r) => r.ok) && apiReport.ok && (perfReport?.ok ?? true) && (crossResult?.ok ?? true);
+  // The server's library is a Linux one, and what it does is only known by running it.
+  const does = b.ok && crates.includes("livemods") && process.platform === "linux"
+    ? run("bash", [path.join(root, "tools/mod-check.sh")])
+    : null;
+  const ok = (does?.ok ?? true) && b.ok && results.every((r) => r.ok) && apiReport.ok && (perfReport?.ok ?? true) && (crossResult?.ok ?? true);
   const totalMs = Math.round(performance.now() - t0);
-  if (a.json) console.log(JSON.stringify({ ok, api: apiReport, ...(perfReport ? { perf: perfReport } : {}), build_ms: b.ms, total_ms: totalMs, results, ...(crossResult ? { cross: crossResult } : {}) }, null, 2));
+  if (a.json) console.log(JSON.stringify({ ok, api: apiReport, ...(perfReport ? { perf: perfReport } : {}), build_ms: b.ms, total_ms: totalMs, results, ...(does ? { does } : {}), ...(crossResult ? { cross: crossResult } : {}) }, null, 2));
   else {
     printApi(apiReport);
     if (perfReport) {
@@ -1300,6 +1305,7 @@ async function check(a: ModArgs): Promise<number> {
       console.log(`${r.ok ? "ok  " : "FAIL"} ${r.crate.padEnd(10)} ${r.passed} passed, ${r.failed} failed (${r.ms} ms)`);
       if (r.failures) console.log(r.failures);
     }
+    if (does) console.log(`${does.ok ? "ok  " : "FAIL"} what the mods do (${does.ms} ms)\n${does.out.trim()}`);
     if (crossResult) {
       for (const s of crossResult.steps) {
         const tag = s.ok ? "ok  " : "FAIL";
@@ -1327,16 +1333,6 @@ async function cmdPack(packArgs: string[]): Promise<number> {
   const cwd = process.env.OPENARK_CALLER_CWD ?? process.cwd();
   const proc = Bun.spawn([process.execPath, script, ...packArgs], { cwd, stdout: "inherit", stderr: "inherit", stdin: "inherit" });
   return proc.exited;
-}
-
-function cmdStudio(args: string[]): number {
-  const exe = path.join(root, "target", "release", process.platform === "win32" ? "ark-studio.exe" : "ark-studio");
-  if (!existsSync(exe)) {
-    console.error(`mod studio: ${exe} not built yet. Build it with:\n  compute --here -- cargo build --release --manifest-path tools/ark-studio/Cargo.toml`);
-    return 1;
-  }
-  const r = Bun.spawnSync([exe, ...args], { cwd: root, stdin: "inherit", stdout: "inherit", stderr: "inherit" });
-  return r.exitCode ?? 1;
 }
 
 export async function main(args: string[]): Promise<number> {
@@ -1369,7 +1365,6 @@ export async function main(args: string[]): Promise<number> {
     }
   }
   if (a.sub === "ui") return ui(a);
-  if (a.sub === "studio") return cmdStudio(a.rawArgs);
   if (a.sub === "check") return check(a);
   if (a.sub === "perf") {
     const mode = a.strict ? "strict" : a.changed ? "changed" : "report";

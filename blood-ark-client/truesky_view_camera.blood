@@ -1,0 +1,274 @@
+/// The camera as TrueSKY sees it: a right-handed, z-up, metre world with row-vector view and
+/// projection matrices, the values stock's renderers derive from them, and the jitter offset of
+/// the quarter-resolution buffers that follows the camera from frame to frame.
+/// @derived ShooterGame.exe AdaptViewMatrix, FTrueSkyPlugin::RenderFrame; SimulCrossPlatform_MD.dll ViewStruct
+namespace blood_ark_client
+
+/// Row-major 4x4 matrices, applied as `row vector * matrix`. `view` takes metres to view space
+/// (camera looking down -z); `proj` has `m[2][3] = -1`.
+/// @derived ShooterGame.exe AdaptViewMatrix (world to view), FTrueSkyPlugin::RenderFrame (ProjMatrix)
+pub struct TsCamera {
+    pub view: Vec<f32>
+    pub proj: Vec<f32>
+}
+
+/// @derived SimulCrossPlatform_MD.dll simul::crossplatform::GetFrustumFromProjectionMatrix
+pub struct TsFrustum {
+    pub near: f32
+    pub far: f32
+    pub tan_x: f32
+    pub tan_y: f32
+    pub reverse: bool
+}
+
+/// @derived SimulMath_MD.dll simul::math::Multiply4x4
+pub fn ts_mat_mul(a: [f32], b: [f32]) -> Vec<f32> {
+    let out = Vec.with_capacity<f32>(16)
+    for r in 0u64..4u64 {
+        for c in 0u64..4u64 {
+            out.push(a[r * 4u64] * b[c] + a[r * 4u64 + 1u64] * b[4u64 + c] + a[r * 4u64 + 2u64] * b[8u64 + c] + a[r * 4u64 + 3u64] * b[12u64 + c])
+        }
+    }
+    out
+}
+
+/// @derived SimulMath_MD.dll simul::math::Matrix4x4::Transpose
+pub fn ts_transpose(m: [f32]) -> Vec<f32> {
+    let out = Vec.with_capacity<f32>(16)
+    for r in 0u64..4u64 {
+        for c in 0u64..4u64 { out.push(m[c * 4u64 + r]) }
+    }
+    out
+}
+
+/// The cofactor of `m` with row `r` and column `c` struck out.
+/// @derived SimulMath_MD.dll simul::math::Matrix4x4::Inverse
+priv fn ts_cofactor(m: [f32], r: u64, c: u64) -> f32 {
+    let k: Vec<f32> = []
+    for i in 0u64..4u64 {
+        if i == r { continue }
+        for j in 0u64..4u64 {
+            if j != c { k.push(m[i * 4u64 + j]) }
+        }
+    }
+    let det = k[0] * (k[4] * k[8] - k[5] * k[7]) - k[1] * (k[3] * k[8] - k[5] * k[6]) + k[2] * (k[3] * k[7] - k[4] * k[6])
+    if (r + c) % 2u64 == 0u64 { det } else { 0.0f32 - det }
+}
+
+/// Adjugate over determinant; all zeros for a singular matrix, as stock leaves it.
+/// @derived SimulMath_MD.dll simul::math::Matrix4x4::Inverse
+pub fn ts_inverse(m: [f32]) -> Vec<f32> {
+    let adj = Vec.with_capacity<f32>(16)
+    for r in 0u64..4u64 {
+        for c in 0u64..4u64 { adj.push(ts_cofactor(m, c, r)) }
+    }
+    let det = m[0] * adj[0] + m[1] * adj[4] + m[2] * adj[8] + m[3] * adj[12]
+    let scale = if det == 0.0f32 { 0.0f32 } else { 1.0f32 / det }
+    for i in 0u64..16u64 { adj[i] = adj[i] * scale }
+    adj
+}
+
+/// @derived SimulMath_MD.dll simul::math::Vector3
+pub fn ts_dot(a: (f32, f32, f32), b: (f32, f32, f32)) -> f32 {
+    a.0 * b.0 + a.1 * b.1 + a.2 * b.2
+}
+
+/// @derived SimulMath_MD.dll simul::math::CrossProduct
+pub fn ts_cross(a: (f32, f32, f32), b: (f32, f32, f32)) -> (f32, f32, f32) {
+    (a.1 * b.2 - b.1 * a.2, b.0 * a.2 - b.2 * a.0, b.1 * a.0 - a.1 * b.0)
+}
+
+/// @derived SimulMath_MD.dll simul::math::Vector3::Normalize
+pub fn ts_normalize(a: (f32, f32, f32)) -> (f32, f32, f32) {
+    let len = std.f32.sqrt(ts_dot(a, a))
+    if len == 0.0f32 { return a }
+    (a.0 / len, a.1 / len, a.2 / len)
+}
+
+/// A camera at `eye` (metres, TrueSKY space) with unit axes, `sx`/`sy` = `proj[0][0]`/`[1][1]`,
+/// `m22`/`m32` the projection's depth terms (reverse infinite: `0`, near).
+/// @derived ShooterGame.exe AdaptViewMatrix, FTrueSkyPlugin::RenderFrame
+pub fn ts_camera(
+    eye: (f32, f32, f32),
+    right: (f32, f32, f32),
+    up: (f32, f32, f32),
+    forward: (f32, f32, f32),
+    sx: f32,
+    sy: f32,
+    m22: f32,
+    m32: f32,
+) -> TsCamera {
+    let view: Vec<f32> = [
+        right.0, up.0, 0.0f32 - forward.0, 0.0f32,
+        right.1, up.1, 0.0f32 - forward.1, 0.0f32,
+        right.2, up.2, 0.0f32 - forward.2, 0.0f32,
+        0.0f32 - ts_dot(eye, right), 0.0f32 - ts_dot(eye, up), ts_dot(eye, forward), 1.0f32,
+    ]
+    let proj: Vec<f32> = [
+        sx, 0.0f32, 0.0f32, 0.0f32,
+        0.0f32, sy, 0.0f32, 0.0f32,
+        0.0f32, 0.0f32, m22, -1.0f32,
+        0.0f32, 0.0f32, m32, 0.0f32,
+    ]
+    TsCamera { view, proj }
+}
+
+/// TrueSKY metres in one of the client's metres: the actor's `MetresPerUnit` is 0.1 per UE unit
+/// (the constructor's; the island cooks none), so every distance it is handed is ten times the
+/// world's. The captured `viewPosition` and near plane read the same.
+/// @derived ATrueSkySequenceActor::ATrueSkySequenceActor (MetresPerUnit), stock ShooterGame.exe RenderDoc frame
+pub const TS_PER_CLIENT_METRE: f32 = 10.0f32
+
+/// The client's Y-up metre camera in TrueSKY's space. The client's world is `(UE X, UE Z,
+/// UE Y)` around `origin_ue` (cm); stock hands TrueSKY `(UE Y, UE X, UE Z)` in its own metres. The depth
+/// terms are those of the client's `perspective_rh_zo`, so the depth buffer it drew linearizes.
+/// @derived ShooterGame.exe AdaptViewMatrix (flipx, flapz, yaw 90)
+pub fn ts_camera_from_client(cam: Camera, origin_ue: (f32, f32, f32)) -> TsCamera {
+    let f = ts_normalize((cam.target.x - cam.position.x, cam.target.y - cam.position.y, cam.target.z - cam.position.z))
+    let r = ts_normalize(ts_cross(f, (0.0f32, 1.0f32, 0.0f32)))
+    let u = ts_cross(r, f)
+    let s = TS_PER_CLIENT_METRE
+    let eye = ((cam.position.z + origin_ue.1 * 0.01f32) * s, (cam.position.x + origin_ue.0 * 0.01f32) * s, (cam.position.y + origin_ue.2 * 0.01f32) * s)
+    let sy = 1.0f32 / std.f32.tan(cam.fov_y_rad * 0.5f32)
+    let m22 = cam.z_far / (cam.z_near - cam.z_far)
+    ts_camera(eye, (r.2, r.0, r.1), (u.2, u.0, u.1), (f.2, f.0, f.1), sy / cam.aspect, sy, m22, m22 * cam.z_near * s)
+}
+
+/// @derived SimulCrossPlatform_MD.dll simul::crossplatform::GetCameraPosVector
+pub fn ts_eye(cam: TsCamera) -> (f32, f32, f32) {
+    let inv = ts_inverse(cam.view.view_of())
+    (inv[12], inv[13], inv[14])
+}
+
+/// @derived SimulCrossPlatform_MD.dll simul::crossplatform::GetCameraPosVector (view direction)
+pub fn ts_forward(cam: TsCamera) -> (f32, f32, f32) {
+    (0.0f32 - cam.view[2], 0.0f32 - cam.view[6], 0.0f32 - cam.view[10])
+}
+
+/// @derived SimulCrossPlatform_MD.dll simul::crossplatform::GetCameraPosVector (up vector)
+pub fn ts_up(cam: TsCamera) -> (f32, f32, f32) {
+    (cam.view[1], cam.view[5], cam.view[9])
+}
+
+/// @derived SimulCrossPlatform_MD.dll simul::crossplatform::GetFrustumFromProjectionMatrix
+pub fn ts_frustum(cam: TsCamera) -> TsFrustum {
+    let m00 = cam.proj[0]
+    let m11 = cam.proj[5]
+    let m22 = cam.proj[10]
+    let m23 = cam.proj[11]
+    let m32 = cam.proj[14]
+    let m33 = cam.proj[15]
+    let a = (0.0f32 - m32) / m22
+    let b = (m32 - m33) / (m23 - m22)
+    let reverse = a <= b
+    TsFrustum {
+        near: if reverse { 0.0f32 - b } else { 0.0f32 - a },
+        far: if reverse { 0.0f32 - a } else { 0.0f32 - b },
+        tan_x: 1.0f32 / m00,
+        tan_y: 1.0f32 / m11,
+        reverse,
+    }
+}
+
+/// The view with its translation removed, times the projection.
+/// @derived SimulCrossPlatform_MD.dll simul::crossplatform::MakeInvViewProjMatrix
+pub fn ts_view_proj_at_origin(cam: TsCamera) -> Vec<f32> {
+    let view = cam.view.clone()
+    view[12] = 0.0f32
+    view[13] = 0.0f32
+    view[14] = 0.0f32
+    ts_mat_mul(view.view_of(), cam.proj.view_of())
+}
+
+/// The cbuffer's `invViewProj`: clip space to a world direction from the eye.
+/// @derived SimulCrossPlatform_MD.dll simul::crossplatform::MakeInvViewProjMatrix
+pub fn ts_inv_view_proj(cam: TsCamera) -> Vec<f32> {
+    let vp = ts_view_proj_at_origin(cam)
+    ts_inverse(vp.view_of())
+}
+
+/// The quarter-resolution jitter: a pixel offset in `[0, downscale)` that moves against the
+/// camera's rotation, and the last frame's screen axes it is measured in.
+/// @derived SimulCrossPlatform_MD.dll simul::crossplatform::TwoResFramebuffer::UpdatePixelOffset
+pub struct TsViewHistory {
+    pub x: f32
+    pub y: f32
+    pub tx: (f32, f32, f32)
+    pub ty: (f32, f32, f32)
+}
+
+/// Stock's state before its first frame: no offset, identity orientation.
+/// @derived SimulCrossPlatform_MD.dll simul::crossplatform::TwoResFramebuffer
+pub fn TsViewHistory.first() -> TsViewHistory {
+    TsViewHistory { x: 0.0f32, y: 0.0f32, tx: (1.0f32, 0.0f32, 0.0f32), ty: (0.0f32, 1.0f32, 0.0f32) }
+}
+
+/// @derived SimulCrossPlatform_MD.dll FUN_180052dc0 (offset wrapped into the downscale cell)
+priv fn ts_wrap(value: f32, n: f32) -> f32 {
+    let q = value / n
+    let frac = q - std.f32.trunc(q)
+    (if frac < 0.0f32 { frac + 1.0f32 } else { frac }) * n
+}
+
+/// @derived SimulCrossPlatform_MD.dll TwoResFramebuffer::UpdatePixelOffset, SimulOrientation::DefineFromYZ
+pub fn ts_update_pixel_offset(mut h: TsViewHistory, cam: TsCamera, width: u32, height: u32, downscale: u32) {
+    let forward = ts_normalize(ts_forward(cam))
+    let dx = ts_dot(forward, h.tx)
+    let dy = ts_dot(forward, h.ty)
+    let tx = ts_normalize(ts_cross(ts_up(cam), forward))
+    let ty = ts_normalize(ts_cross(forward, tx))
+    h.tx = tx
+    h.ty = ty
+    let n = (if downscale < 1u32 { 1u32 } else { downscale }).to_f32()
+    h.x = ts_wrap(h.x - 0.5f32 * dx * width.to_f32() * cam.proj[0], n)
+    h.y = ts_wrap(h.y - 0.5f32 * dy * height.to_f32() * cam.proj[5], n)
+}
+
+/// The buffer sizes and UV transforms of a `width x height` view rendered at `1 / downscale`.
+/// @derived SimulClouds_MD.dll BaseWeatherRenderer::RenderMixedResolution (FUN_180098de0)
+pub struct TsMixedRes {
+    pub width: u32
+    pub height: u32
+    pub low_width: u32
+    pub low_height: u32
+    pub downscale: u32
+    pub offset_x: f32
+    pub offset_y: f32
+}
+
+/// @derived SimulClouds_MD.dll FUN_180098de0
+pub fn ts_mixed_res(width: u32, height: u32, downscale: u32, h: TsViewHistory) -> TsMixedRes {
+    TsMixedRes {
+        width,
+        height,
+        low_width: (width + downscale - 1u32) / downscale + 1u32,
+        low_height: (height + downscale - 1u32) / downscale + 1u32,
+        downscale,
+        offset_x: h.x,
+        offset_y: h.y,
+    }
+}
+
+/// `mixedResolutionTransformXYWH` / `mixedResTransformXYWH`: full-resolution UVs to the
+/// low-resolution buffer's.
+/// @derived SimulClouds_MD.dll FUN_18009ad40
+pub fn ts_mixed_transform(m: TsMixedRes) -> Vec<f32> {
+    let w = m.width.to_f32()
+    let h = m.height.to_f32()
+    [
+        (0.0f32 - m.offset_x) / w,
+        (0.0f32 - m.offset_y) / h,
+        (m.low_width * m.downscale).to_f32() / w,
+        (m.low_height * m.downscale).to_f32() / h,
+    ]
+}
+
+/// `HdrConstants.fullResToLowResTransformXYWH`.
+/// @derived SimulClouds_MD.dll FUN_18009ac00
+pub fn ts_full_to_low(m: TsMixedRes) -> Vec<f32> {
+    let w = m.width.to_f32()
+    let h = m.height.to_f32()
+    let fx = (m.low_width * m.downscale).to_f32() / w
+    let fy = (m.low_height * m.downscale).to_f32() / h
+    [m.offset_x / (fx * w), m.offset_y / (fy * h), 1.0f32 / fx, 1.0f32 / fy]
+}

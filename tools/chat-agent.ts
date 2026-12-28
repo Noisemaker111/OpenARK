@@ -23,7 +23,7 @@
 //
 // Safety: only a panel admin's line is read; it applies only while that admin is the only player on that map
 // (otherwise it waits, says so in chat and retries); undo is recorded for every change; never touches
-// clients (no app-release, no train). Model: Vertex AI OpenAI-compatible endpoint, project GCP_VERTEX_PROJECT
+// clients (no release, no train). Model: Vertex AI OpenAI-compatible endpoint, project GCP_VERTEX_PROJECT
 // (default noisemaker-compute), credentials from gcloud application-default credentials on this PC.
 import { appendFileSync, existsSync, mkdirSync, readFileSync } from "node:fs";
 import { homedir } from "node:os";
@@ -319,17 +319,6 @@ function writtenLive(map: string): Set<string> | undefined {
   return r?.applied;
 }
 
-/** Waits (up to `ms`) for a newer receipt than `before` that names every changed setting. */
-async function confirmApplied(map: string, before: number, names: string[], ms = 8000): Promise<Receipt | null> {
-  const until = Date.now() + ms;
-  while (Date.now() < until) {
-    const r = receipt(map);
-    if (r && r.mtime > before && names.every((n) => r.applied.has(n.toLowerCase()))) return r;
-    await Bun.sleep(400); // watch-run: ok — the receipt is a file on the host; no push channel
-  }
-  return null;
-}
-
 // ---------- ledger ----------
 
 interface LedgerRow {
@@ -342,7 +331,6 @@ interface LedgerRow {
   undoOf?: string;
   modId?: string;
   ms?: Record<string, number>;
-  verified?: { receiptMtime: string } | null;
   reply: string;
   ok: boolean;
   dryRun?: boolean;
@@ -382,6 +370,7 @@ interface Ctx {
 async function applyChanges(ctx: Ctx, map: string, changes: Change[]): Promise<Array<{ name: string; from: string; fromScope: string; to: string }>> {
   const done: Array<{ name: string; from: string; fromScope: string; to: string }> = [];
   for (const ch of changes) {
+    // The server answers with an error unless the running game holds the new value.
     const before = currentValue(await settingOne(ctx.c, ch.name), map);
     const r = (await ctx.c.call("/api/v1/settings/set", { name: ch.name, value: ch.value, map, dry_run: ctx.dryRun })) as { ok?: boolean; live?: boolean; note?: string; restart_reasons?: string[] };
     if (!r.ok || !r.live) throw new Error(`${ch.name}: ${r.note ?? "not applied live"} ${(r.restart_reasons ?? []).join("; ")}`);
@@ -453,18 +442,13 @@ export async function handle(ctx: Ctx, req: { map: string; steamId: string; text
     return reply;
   }
   const t1 = Date.now();
-  const before = ctx.dryRun ? 0 : (receipt(req.map)?.mtime ?? 0);
   const done = await applyChanges(ctx, req.map, plan.changes);
   ms.apply = Date.now() - t1;
-  const t2 = Date.now();
-  const proof = ctx.dryRun ? null : await confirmApplied(req.map, before, done.map((d) => d.name));
-  ms.verify = Date.now() - t2;
   ms.total = Date.now() - t0;
   const what = done.map((d) => `${d.name} ${d.from} -> ${d.to}`).join(", ");
-  const status = ctx.dryRun ? "Would change" : proof ? "Changed live (server confirmed)" : "Saved, but the server did not confirm it live yet";
+  const status = ctx.dryRun ? "Would change" : "Changed live (read back from the game)";
   const reply = `${plan.reply ? `${plan.reply} ` : ""}${status}: ${what}. Type: ai undo`;
-  if (proof) ctx.log(`server receipt ${new Date(proof.mtime).toISOString()} names ${done.map((d) => d.name).join(", ")}`);
-  ledgerWrite({ at: new Date().toISOString(), map: req.map, steamId: req.steamId, request: req.text, kind: "settings", changes: done, ms, verified: proof ? { receiptMtime: new Date(proof.mtime).toISOString() } : null, reply, ok: true, dryRun: ctx.dryRun });
+  ledgerWrite({ at: new Date().toISOString(), map: req.map, steamId: req.steamId, request: req.text, kind: "settings", changes: done, ms, reply, ok: true, dryRun: ctx.dryRun });
   return reply;
 }
 

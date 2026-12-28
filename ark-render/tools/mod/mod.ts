@@ -12,11 +12,14 @@
  */
 import { spawnSync } from "node:child_process";
 import { createHash } from "node:crypto";
-import { existsSync, mkdirSync, readFileSync, rmSync, watch, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, readFileSync, rmSync, watch, writeFileSync, readdirSync } from "node:fs";
 import { basename, join, resolve } from "node:path";
+import { decodePngRgbaCore } from "../../../tools/kit/parity-png";
+import { CRAFTING_STATIONS } from "./stations";
 import {
   buildBlueprintUasset,
   buildDotMod,
+  buildIconUasset,
   buildModInfo,
   buildModMeta,
   guidHexUpper,
@@ -52,6 +55,12 @@ export interface ModManifest {
   gameDataProperties?: Record<string, PropValue>;
   /** Additional cooked data-only Blueprint assets (items, engrams, dino variants, spawn tables). */
   assets?: ModAssetManifest[];
+  /** Packages another step cooked straight into `dist/` (the Dino Books' `art/`); a build keeps them. A trailing `*` keeps a family. */
+  prebuilt?: string[];
+  /** Map from package name to its mod-relative RGBA PNG. */
+  icons?: Record<string, string>;
+  /** Item package names intentionally distributed without any recipe, e.g. loot-only rewards. */
+  nonCraftableItems?: string[];
   /** Auto-wire listed engram asset names into `PrimalGameData.AdditionalEngramBlueprintClasses`. */
   engrams?: string[];
   /** Auto-wire item/dino/spawn remaps into `PrimalGameData.Remap_Items`, `Remap_NPC`, `Remap_NPCSpawnEntries`. */
@@ -61,6 +70,8 @@ export interface ModManifest {
     spawns?: Array<{ from: string; to: string }>;
     engrams?: Array<{ from: string; to: string }>;
   };
+  /** The crate this mod's actions run in, from the repo root: a build is refused while the mod check finds something in it. */
+  code?: string;
   /** Editor-only source folder (meshes/textures/materials/graphs) cooked via `mod.ts cook` when ARK Dev Kit is installed. */
   devKitModDir?: string;
   /** Automated checks run by `bun tools/mod/mod.ts test <dir>`. */
@@ -96,6 +107,48 @@ function resolveModAssetRef(folder: string, refStr: string) {
   return parseAssetRef(`/Game/Mods/${folder}/${refStr}.${short}_C`);
 }
 
+/**
+ * What stock sets alongside an item's `CraftingRequiresInventoryComponent`, filled in so no mod writes it:
+ * its engram does not put the blueprint in the player's own inventory (the native default is true), and
+ * each required station's structures list it in `AdditionalStructureEngrams`.
+ */
+function wireStations(folder: string, assets: ModAssetManifest[]) {
+  const itemRef = (asset: ModAssetManifest) => resolveModAssetRef(folder, asset.name);
+  const stationItems = new Map<string, ReturnType<typeof parseAssetRef>[]>();
+  const stationOnly = new Set<string>();
+  for (const asset of assets) {
+    const required = asset.properties.CraftingRequiresInventoryComponent;
+    if (required?.type !== "object_array" || required.refs.length === 0) continue;
+    stationOnly.add(itemRef(asset).packagePath.toLowerCase());
+    for (const inventory of required.refs) {
+      const station = CRAFTING_STATIONS.find((s) => parseAssetRef(s.inventory).packagePath === inventory.packagePath);
+      for (const structure of station?.structures ?? []) {
+        stationItems.set(structure, [...(stationItems.get(structure) ?? []), itemRef(asset)]);
+      }
+    }
+  }
+  return {
+    engramDefaults(properties: Record<string, PropValue>): Record<string, PropValue> {
+      const entry = properties.BluePrintEntry;
+      if (entry?.type !== "object" || !stationOnly.has(entry.ref.packagePath.toLowerCase())) return properties;
+      return { bGiveBlueprintToPlayerInventory: { type: "bool", value: false }, ...properties };
+    },
+    rows: [...stationItems].map(([structure, additions]) => ({ forClass: parseAssetRef(structure), additions })),
+  };
+}
+
+/** Refuses a mod whose own code loses, changes or copies something it does not say (docs/mod-check.md). */
+function checkWhatItDoes(dir: string): void {
+  const { code, name } = JSON.parse(readFileSync(join(resolve(dir), "mod.json"), "utf8").replace(/^\uFEFF/, "")) as ModManifest;
+  if (!code) return;
+  const root = resolve(import.meta.dir, "../../..");
+  if (!existsSync(join(root, code, "actions.json"))) throw new Error(`${name} runs ${code}, which has no actions.json: write down what it can be asked to do`);
+  if (spawnSync("bash", [join(root, "tools/mod-check.sh")], { stdio: "inherit" }).status !== 0) {
+    console.error(`${name} was not packed.`);
+    process.exit(1);
+  }
+}
+
 export function buildMod(dirPath: string): { id: string; folder: string; distDir: string; files: string[]; ms: number } {
   const t0 = performance.now();
   const dir = resolve(dirPath);
@@ -111,10 +164,30 @@ export function buildMod(dirPath: string): { id: string; folder: string; distDir
   const pgdName = m.primalGameDataName || `PrimalGameData_BP_${folder}`;
   const distDir = join(dir, "dist");
   const modDir = join(distDir, id);
+  const prebuilt = (m.prebuilt ?? []).flatMap((entry) => {
+    const names = entry.endsWith("*")
+      ? readdirSync(modDir).filter((f) => f.startsWith(entry.slice(0, -1)) && f.endsWith(".uasset")).map((f) => f.slice(0, -".uasset".length)).sort()
+      : [entry];
+    if (!names.length) throw new Error(`prebuilt '${entry}' matches nothing in ${modDir}`);
+    return names.map((name) => ({ name, bytes: readFileSync(join(modDir, `${name}.uasset`)) }));
+  });
   rmSync(modDir, { recursive: true, force: true });
   mkdirSync(modDir, { recursive: true });
 
   const written: string[] = [];
+  for (const { name, bytes } of prebuilt) {
+    writeFileSync(join(modDir, `${name}.uasset`), bytes);
+    written.push(`${id}/${name}.uasset (${bytes.length} B)`);
+  }
+  for (const [name, source] of Object.entries(m.icons ?? {})) {
+    if (!/^[A-Za-z0-9_]+$/.test(name)) throw new Error(`invalid icon package name '${name}'`);
+    const icon = decodePngRgbaCore(readFileSync(join(dir, source)));
+    const uasset = buildIconUasset(`/Game/Mods/${folder}/${name}`, icon);
+    writeFileSync(join(modDir, `${name}.uasset`), uasset);
+    written.push(`${id}/${name}.uasset (${uasset.length} B)`);
+  }
+
+  const stations = wireStations(folder, m.assets ?? []);
 
   // 1. Build every custom Blueprint asset (items, engrams, dinos, spawn tables).
   for (const asset of m.assets ?? []) {
@@ -142,7 +215,7 @@ export function buildMod(dirPath: string): { id: string; folder: string; distDir
       assetName: shortName,
       parent: parseAssetRef(asset.parent),
       classConfigName: asset.classConfigName ?? "Game",
-      properties: resolvedProps,
+      properties: stations.engramDefaults(resolvedProps),
     });
     const outPath = join(modDir, `${cleanRel}.uasset`);
     mkdirSync(resolve(outPath, ".."), { recursive: true });
@@ -160,6 +233,13 @@ export function buildMod(dirPath: string): { id: string; folder: string; distDir
     pgdProps.AdditionalEngramBlueprintClasses = {
       type: "object_array",
       refs: m.engrams.map((e) => resolveModAssetRef(folder, e)),
+    };
+  }
+  if (stations.rows.length > 0) {
+    const own = pgdProps.AdditionalStructureEngrams;
+    pgdProps.AdditionalStructureEngrams = {
+      type: "class_additions",
+      entries: [...(own?.type === "class_additions" ? own.entries : []), ...stations.rows],
     };
   }
   const addRemaps = (field: string, list?: Array<{ from: string; to: string }>) => {
@@ -284,6 +364,7 @@ function cmdNew(args: string[]) {
 function cmdBuild(args: string[]) {
   const dir = args[0];
   if (!dir) usage();
+  checkWhatItDoes(dir);
   const res = buildMod(dir);
   console.log(`Built mod ${res.id} (${res.folder}) in ${res.ms} ms -> ${res.distDir}`);
   for (const f of res.files) console.log(`  ${f}`);

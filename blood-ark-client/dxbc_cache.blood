@@ -113,7 +113,7 @@ pub fn dxbc_to_wgsl_cached(dxbc: [u8], bm: DxbcBindMap) -> Option<str> needs { s
     for i in 0u64..dxbc.len() { h = (h ^ dxbc[i].to_u64()).wrapping_mul(prime) }
 
     let cpath: Option<str> = if dxbc_wgsl_cache_dir() is .Some(dir) {
-        .Some("$dir/wgsl_v1_${h}_${dxbc.len()}.wgsl")
+        .Some("$dir/wgsl_v8_${h}_${dxbc.len()}.wgsl")
     } else {
         .None
     }
@@ -422,11 +422,11 @@ pub fn dxbc_preload_legacy_shaders(skip_ui: bool) needs { std.sys.Env, std.sys.F
     let gsc_mem: Option<Vec<u8>> = .None
 
     // Deferred lighting, shadow projection, skylight, atmo fog, tonemap, FXAA, bloom, SSAO
-    dxbc_reg_gsc(gsc, "FShadowProjectionPS3false", "fs_shproj_dxbc", dxbc_def_bm("fs_shproj_dxbc"), mut gsc_mem)
+    dxbc_reg_gsc(gsc, "FShadowProjectionPS5true", "fs_shproj_dxbc", dxbc_def_bm("fs_shproj_dxbc"), mut gsc_mem)
     dxbc_reg_gsc(gsc, "FShadowProjectionPS1false", "fs_shproj_dxbc", dxbc_def_bm("fs_shproj_dxbc"), mut gsc_mem)
     dxbc_reg_gsc(gsc, "TDeferredLightPSfalsefalsefalsefalsefalse", "fs_lit_dxbc", dxbc_def_bm("fs_lit_dxbc"), mut gsc_mem)
     dxbc_reg_gsc(gsc, "TDeferredLightPSfalsetruefalsefalsefalse", "fs_pt_dxbc", dxbc_def_bm("fs_pt_dxbc"), mut gsc_mem)
-    dxbc_reg_gsc(gsc, "TDynamicSkyLightDiffusePS", "fs_sky_dxbc", dxbc_def_bm("fs_sky_dxbc"), mut gsc_mem)
+    dxbc_reg_gsc(gsc, "TDynamicSkyLightDiffusePS<false>", "fs_sky_dxbc", dxbc_def_bm("fs_sky_dxbc"), mut gsc_mem)
     dxbc_reg_gsc(gsc, "TAtmosphericFogPS<EAtmosphereRenderFlag::E_EnableAll>", "fs_atmo_dxbc", dxbc_def_bm("fs_atmo_dxbc"), mut gsc_mem)
     dxbc_reg_gsc(gsc, "FPostProcessTonemapPS0", "fs_tm_dxbc", dxbc_def_bm("fs_tm_dxbc"), mut gsc_mem)
     dxbc_reg_gsc(gsc, "FPostProcessAntiAliasingPS3", "fs_fxaa_dxbc", dxbc_def_bm("fs_fxaa_dxbc"), mut gsc_mem)
@@ -435,7 +435,6 @@ pub fn dxbc_preload_legacy_shaders(skip_ui: bool) needs { std.sys.Env, std.sys.F
     dxbc_reg_gsc(gsc, "FPostProcessAmbientOcclusionSetupPSTRUEFALSE", "fs_ssao_setup_dxbc", dxbc_def_bm("fs_ssao_setup_dxbc"), mut gsc_mem)
     dxbc_reg_gsc(gsc, "FPostProcessAmbientOcclusionPS1000", "fs_ssao_dxbc", dxbc_def_bm("fs_ssao_dxbc"), mut gsc_mem)
     dxbc_reg_gsc(gsc, "FPostProcessBasePassAOPS", "fs_basepass_ao_dxbc", dxbc_def_bm("fs_basepass_ao_dxbc"), mut gsc_mem)
-    dxbc_reg_gsc(gsc, "FPostProcessScreenSpaceReflectionsPS121", "fs_ssr_dxbc", dxbc_def_bm("fs_ssr_dxbc"), mut gsc_mem)
     dxbc_reg_gsc(gsc, "FReflectionApplyPS001", "fs_ra_dxbc", dxbc_def_bm("fs_ra_dxbc"), mut gsc_mem)
     dxbc_reg_gsc(gsc, "FExponentialHeightFogPS<1>", "fs_fog_dxbc", dxbc_def_bm("fs_fog_dxbc"), mut gsc_mem)
     dxbc_reg_gsc(gsc, "FHeightFogVS", "vs_fog_dxbc", dxbc_bm("vs_fog_dxbc", true, 0u32, 1u32, 0u32, 32u32, 0u32, 16u32), mut gsc_mem)
@@ -468,7 +467,7 @@ pub fn dxbc_preload_legacy_shaders(skip_ui: bool) needs { std.sys.Env, std.sys.F
 
     // Sky-dome, Ocean, HeightFog & PointLight shaders are transpiled directly in Blood (gpu_sky/ocean/fog/point_light.blood)
 
-    // Landscape, World/Foliage/FX & 3-Cascade CSM Shadow shaders are transpiled directly in Blood (gpu_land/world/shadow.blood)
+    // Landscape, World/Foliage/FX & CSM Shadow shaders are transpiled directly in Blood (gpu_land/world/shadow.blood)
 }
 
 /// Initializes the pure-Blood GPU renderer (`ArkWgpuHostBlood` + `gpu_post_vs` + `gpu_eye` + `gpu_atmo` + `gpu_slate`).
@@ -480,6 +479,7 @@ pub fn init_gpu_renderer(width: u32, height: u32, flags: u32) -> i32 needs { std
         let pvs = gpu_post_vs_init()
         let _ = gpu_eye_init(pvs)
         let _ = gpu_atmo_init()
+        gpu_light_fn_init()
         if !skip_ui {
             let sl = slate_dxbc_init_gpu()
             if sl.vs_mod != 0u64 && sl.vs_bgl != 0u64 && sl.vs_bg != 0u64 {

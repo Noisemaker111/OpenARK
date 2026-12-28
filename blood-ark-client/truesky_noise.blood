@@ -1,0 +1,81 @@
+/// The 3D noise that breaks up the edges of TrueSKY's clouds (`noiseTexture3D` in the
+/// raytrace). `BaseCloudRenderer::Create3DNoiseTexture` fills it on the GPU with stock's own
+/// `simul_rendernoise` passes: random values on a small grid, then octaves of them.
+/// The random values are `frac(sin(x) * 43758.5)`, so they are whatever the driver's sine
+/// makes them: through Direct3D 12 the result is the captured texture texel for texel; through
+/// Vulkan the same GPU gives the same kind of noise with different values.
+/// @derived SimulClouds_MD.dll simul::clouds::BaseCloudRenderer::Create3DNoiseTexture
+namespace blood_ark_client
+
+/// The `EdgeNoise*` settings of the weather sequence's `cloudKeyframer` that stock uses here.
+/// (`EdgeNoiseOctaves` is not used: stock doubles the grid until it reaches the texture size.)
+/// @derived theisland.umap TheIsland_LessFog_Manual SequenceText, CloudKeyframer::GetEdgeNoise*
+pub struct TsEdgeNoise {
+    pub frequency: u32 = 4u32
+    pub persistence: f32 = 0.558f32
+    pub size: u32 = 64u32
+}
+
+/// @derived SimulClouds_MD.dll BaseCloudRenderer::Create3DNoiseTexture
+pub struct TsNoiseTexture {
+    pub tex: u64
+    pub view: u64
+}
+
+/// @derived SimulClouds_MD.dll BaseCloudRenderer::Create3DNoiseTexture
+priv fn ts_noise_volume(size: u32, format: u32, usage: u64) -> TsNoiseTexture needs { WgpuFfi } {
+    let tex = WgpuFfi.create_texture(size, size, size, 1u32, WGPU_DIM_3D, format, usage, 0u32)
+    let view = WgpuFfi.create_view(tex, 0u32, 0u32, 0u32, 0u32, 0u32, 0u32, 0u32)
+    TsNoiseTexture { tex, view }
+}
+
+/// @derived Engine/Binaries/ThirdParty/Simul/Win64/shaderbin/simul_rendernoise.fxo
+priv fn ts_noise_pass(fx: TsEffects, name: str) -> Option<u64> {
+    for i in 0..fx.passes.len() {
+        if fx.passes[i].name == name { return .Some(i) }
+    }
+    .None
+}
+
+/// Records the two dispatches that make the noise. The result is `size` cubed RGBA8 SNORM.
+/// `.None` when the install's effects lack a pass or wgpu refuses one.
+/// @derived SimulClouds_MD.dll BaseCloudRenderer::Create3DNoiseTexture (random_3d_compute, noise_3d_compute)
+pub fn ts_edge_noise(fx: TsEffects, settings: TsEdgeNoise, enc: u64) -> Option<TsNoiseTexture> needs { WgpuFfi } {
+    let .Some(random_at) = ts_noise_pass(fx, "simul_rendernoise/random_3d_compute/p0") else { return .None }
+    let .Some(noise_at) = ts_noise_pass(fx, "simul_rendernoise/noise_3d_compute_float/p0") else { return .None }
+    let random_format: Vec<TsUavFormat> = [TsUavFormat { name: "targetTexture32", wgsl: "rgba32float", format: 0x29u32 }]
+    let noise_format: Vec<TsUavFormat> = [TsUavFormat { name: "targetTexture32", wgsl: "rgba8snorm", format: 0x18u32 }]
+    let .Some(random) = ts_kernel_new(fx.passes[random_at], fx.states.view_of(), random_format.view_of()) else { return .None }
+    let .Some(noise) = ts_kernel_new(fx.passes[noise_at], fx.states.view_of(), noise_format.view_of()) else {
+        ts_release(random.pipe, random.program)
+        return .None
+    }
+    let grid = ts_noise_volume(settings.frequency, 0x29u32, WGPU_TEX_STORAGE | WGPU_TEX_BINDING)
+    let out = ts_noise_volume(settings.size, 0x18u32, WGPU_TEX_STORAGE | WGPU_TEX_BINDING | WGPU_TEX_COPY_SRC)
+
+    let _ = ts_set_words(mut random.program, "noise_texture_size", [settings.frequency])
+    let grid_out: Vec<TsView> = [TsView { name: "targetTexture32", view: grid.view }]
+    let cells = (settings.frequency + 7u32) / 8u32
+    let ran = ts_dispatch(random, enc, grid_out.view_of(), cells, cells, cells)
+
+    let octaves = 1u32
+    loop (reach: u32 = settings.frequency) {
+        if reach >= settings.size || reach == 0u32 { break }
+        octaves += 1u32
+        continue(reach * 2u32)
+    }
+    let _ = ts_set_words(mut noise.program, "octaves", [octaves])
+    let _ = ts_set_words(mut noise.program, "persistence", [settings.persistence.to_bits()])
+    let _ = ts_set_words(mut noise.program, "noise_texture_size", [settings.size])
+    let io: Vec<TsView> = [
+        TsView { name: "random_texture_3d", view: grid.view },
+        TsView { name: "targetTexture32", view: out.view },
+    ]
+    let groups = (settings.size + 7u32) / 8u32
+    let made = ts_dispatch(noise, enc, io.view_of(), groups, groups, groups)
+
+    ts_release(random.pipe, random.program)
+    ts_release(noise.pipe, noise.program)
+    if !ran || !made { return .None }
+    .Some(out)
+}

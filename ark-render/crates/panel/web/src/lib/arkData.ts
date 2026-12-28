@@ -1156,7 +1156,6 @@ export const PAGES: ReadonlyArray<SettingsPage> = [
           "ServerEnableMeshChecking",
           "DontRestoreBackup",
           "ActiveTotalConversion",
-          "CustomDynamicConfigUrl",
           "CustomLiveTuningUrl",
           "ListenServerTetherDistanceMultiplier",
         ],

@@ -445,7 +445,10 @@ fn ArkServer.use_settings_file(mut srv: ArkServer, path: str) -> u64 needs { std
         std.sys.IoError { .. } => .None
         std.Malformed { .. } => .None
     }
-    match text { .Some(t) => apply_dynamic_config_ini(mut srv, t), .None => 0u64 }
+    let .Some(t) = text else { return 0u64 }
+    srv.script_settings.take_text(t, path.ends_with("/Game.ini"))
+    srv.take_replacements(t)
+    apply_dynamic_config_ini(mut srv, t)
 }
 
 /// Applies the owner's `GameUserSettings.ini` and `Game.ini` from where ARK keeps them under its
@@ -507,6 +510,12 @@ priv fn apply_dynamic_config_ini(mut srv: ArkServer, text: str) -> u64 {
         if key == "serverpve" {
             let on = ascii_lower_str(val_s)
             srv.a2s_state.is_pve = on == "true" || on == "1"
+            applied += 1u64
+            continue
+        }
+        if key == "activeevent" && !val_s.is_empty() {
+            srv.handshake_cfg.active_event = val_s
+            srv.game_facts.season_picked = true
             applied += 1u64
             continue
         }

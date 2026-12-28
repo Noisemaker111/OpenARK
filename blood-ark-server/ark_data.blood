@@ -97,12 +97,22 @@ fn ArkServer.ark_item_info(srv: ArkServer, pi: u64, id1: u32, id2: u32, item: Tr
     .Some(args[1].clone())
 }
 
-/// Lists the account's uploads when the client opens the ARK data tab. Off a cluster the client keeps
-/// that list itself, and there is nothing to send. Limits go out only from a controller with a local
-/// profile, which a dedicated server's never has.
+/// Hands a client its own list of uploads back. Off a cluster that list lives with the client, which
+/// shows nothing on the ARK data tab until the server has repeated it.
+/// @derived ShooterGameServer.pdb UPrimalInventoryComponent::LoadArkTriuteItems (0x00792050) ClientLoadArkItems, bFinalBatch ClientFinishedLoadArkItems
+fn ArkServer.repeat_ark_items(mut srv: ArkServer, pi: u64, move items: RepPropValue, clear: bool, last: bool) {
+    if items is .Array { items: held } && !held.is_empty() {
+        srv.not_1to1("uploads-off-a-cluster", "the client's uploads are listed, but none can be taken or added without a cluster folder and id")
+    }
+    let inv = srv.peers[pi].inv_comp_guid
+    let _ = srv.send_pc_rpc(pi, "ClientLoadArkItems", [RepPropValue.Object { v: inv }, items, .Bool { v: clear }, .Bool { v: last }])
+    if last { let _ = srv.send_pc_rpc(pi, "ClientFinishedLoadArkItems", [RepPropValue.Object { v: inv }]) }
+}
+
+/// Lists the account's uploads on a cluster when the client opens the ARK data tab. Limits go out only
+/// from a controller with a local profile, which a dedicated server's never has.
 /// @derived ShooterGameServer.pdb AShooterPlayerController::OnArkTributeAllClustersInventoryItemsLoaded (0x00e96810) PrimalLocalProfile, LoadArkTriuteItems
 fn ArkServer.send_ark_items(mut srv: ArkServer, pi: u64, ai: u64) needs { std.sys.Fs, std.sys.Clock } {
-    if !srv.cluster_cfg.is_enabled() { return }
     let account = srv.ark_account(pi, ai)
     let held = cluster_ark_items(srv.cluster_cfg, account)
     let inv = srv.peers[pi].inv_comp_guid
@@ -278,8 +288,13 @@ pub fn ArkServer.handle_ark_data_rpc(mut srv: ArkServer, pi: u64, rpc: DecodedRp
     srv.peers[pi].gameplay_rpcs_handled += 1u64
     let .Some(ai) = srv.peers[pi].player_actor_idx else { return true }
     if ai >= srv.gameplay.len() || srv.gameplay.is_dead[ai] != 0u8 { return true }
-    if load {
-        srv.send_ark_items(pi, ai)
+    if load || name == "ServerAsyncLoadArkInventoryItems" {
+        if srv.cluster_cfg.is_enabled() {
+            if load { srv.send_ark_items(pi, ai) }
+        } else if rpc.args.len() >= 2u64 {
+            let .Bool { v: final_batch } = rpc.args[1] else { return true }
+            srv.repeat_ark_items(pi, rpc.args[0].clone(), load && final_batch, load || final_batch)
+        }
     } else if (up || down) && rpc.args.len() >= 3u64 {
         let .Object { v: comp } = rpc.args[0] else { return true }
         if comp != srv.peers[pi].inv_comp_guid { return true }

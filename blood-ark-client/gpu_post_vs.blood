@@ -117,17 +117,14 @@ pub fn pv_make_fs_pipe(
     WgpuFfi.create_render_pipeline(play, vs_m, ve.view_of(), fs_m, fe.view_of(), d.view_of())
 }
 
-/// @derived Engine/GlobalShaderCache-PCD3D_SM5.bin FShadowProjectionPS3false
-priv fn pv_make_shproj_pipe(
-    play: u64, vs_m: u64, vs_ep: str, fs_m: u64, fs_ep: str,
-    blend: bool, cop: u32, csrc: u32, cdst: u32, aop: u32, asrc: u32, adst: u32,
-) -> u64 needs { WgpuFfi } {
+/// @derived Engine/GlobalShaderCache-PCD3D_SM5.bin FShadowProjectionPS5true
+priv fn pv_make_shproj_pipe(play: u64, vs_m: u64, vs_ep: str, fs_m: u64, fs_ep: str, min_blend: bool) -> u64 needs { WgpuFfi } {
     let d = std.bytes.Bytes.with_capacity(180u64)
     wgpu_rpipe_push_hdr(mut d, WGPU_TOPO_TRI_LIST, WGPU_FRONT_CCW, WGPU_CULL_NONE,
         true, WGPU_FMT_DEPTH32_FLOAT_STENCIL8, false, WGPU_CMP_GREATER, 0i32, 0.0f32, 1u32, 1u32, true)
     d.push_u32_le(16u32); d.push_u32_le(WGPU_STEP_VERTEX); d.push_u32_le(1u32)
     d.push_u32_le(WGPU_VTX_FLOAT32X4); d.push_u32_le(0u32); d.push_u32_le(0u32)
-    wgpu_rpipe_push_target(mut d, WGPU_FMT_RGBA8_UNORM, WGPU_WRITE_RG, blend, cop, csrc, cdst, aop, asrc, adst)
+    wgpu_rpipe_push_target(mut d, WGPU_FMT_RGBA8_UNORM, WGPU_WRITE_RG, min_blend, WGPU_BLEND_MIN, WGPU_BF_ONE, WGPU_BF_ONE, WGPU_BLEND_MIN, WGPU_BF_ONE, WGPU_BF_ONE)
     let ve = std.bytes.of_str(vs_ep); let fe = std.bytes.of_str(fs_ep)
     WgpuFfi.create_render_pipeline(play, vs_m, ve.view_of(), fs_m, fe.view_of(), d.view_of())
 }
@@ -297,7 +294,7 @@ pub fn gpu_post_vs_init() -> GpuPostVsState needs { std.sys.Env, std.sys.Fs, Wgp
     }
     if skylight_ps != 0u64 && st.scr_vs_shader != 0u64 {
         let b = std.bytes.Bytes.with_capacity(192u64)
-        wgpu_bgl_push_buf(mut b, 0u32, WGPU_STAGE_FRAGMENT); wgpu_bgl_push_buf(mut b, 1u32, WGPU_STAGE_FRAGMENT)
+        wgpu_bgl_push_buf(mut b, 0u32, WGPU_STAGE_FRAGMENT)
         for i in 0u32..3u32 { wgpu_bgl_push_samp(mut b, 16u32 + i, WGPU_STAGE_FRAGMENT, true) }
         for i in 0u32..3u32 { wgpu_bgl_push_tex(mut b, 32u32 + i, WGPU_STAGE_FRAGMENT, WGPU_BGL_TEX_FLOAT, WGPU_VDIM_2D) }
         let bgl = WgpuFfi.create_bgl(b.view_of()); let pl = wgpu_create_pipeline_layout_2(bgl, st.vs_bgl)
@@ -341,8 +338,8 @@ pub fn gpu_post_vs_init() -> GpuPostVsState needs { std.sys.Env, std.sys.Fs, Wgp
         wgpu_bgl_push_tex(mut b, 34u32, WGPU_STAGE_FRAGMENT, WGPU_BGL_TEX_UNFILTERABLE_FLOAT, WGPU_VDIM_2D)
         let bgl = WgpuFfi.create_bgl(b.view_of()); let pl = wgpu_create_pipeline_layout_2(bgl, st.sp_vs_bgl)
         p_h[22u64] = bgl
-        p_h[23u64] = pv_make_shproj_pipe(pl, st.sp_vs_shader, "vs_shproj_dxbc", shproj_ps, "fs_shproj_dxbc", false, 0u32,0u32,0u32,0u32,0u32,0u32)
-        p_h[24u64] = pv_make_shproj_pipe(pl, st.sp_vs_shader, "vs_shproj_dxbc", shproj_ps, "fs_shproj_dxbc", true, WGPU_BLEND_MIN, WGPU_BF_ONE, WGPU_BF_ONE, WGPU_BLEND_MIN, WGPU_BF_ONE, WGPU_BF_ONE)
+        p_h[23u64] = pv_make_shproj_pipe(pl, st.sp_vs_shader, "vs_shproj_dxbc", shproj_ps, "fs_shproj_dxbc", false)
+        p_h[24u64] = pv_make_shproj_pipe(pl, st.sp_vs_shader, "vs_shproj_dxbc", shproj_ps, "fs_shproj_dxbc", true)
         for ci in 0u64..3u64 { p_h[25u64 + ci] = WgpuFfi.create_buffer(32u64 * 16u64, cu) }
         p_h[28u64] = WgpuFfi.create_buffer(43u64 * 16u64, cu)
         p_h[43u64] = WgpuFfi.create_buffer(32u64 * 16u64, cu)
@@ -385,8 +382,10 @@ pub fn gpu_post_vs_init() -> GpuPostVsState needs { std.sys.Env, std.sys.Fs, Wgp
         pd.push_u32_le(WGPU_VTX_FLOAT32X4); pd.push_u32_le(0u32); pd.push_u32_le(0u32)
         pd.push_u32_le(WGPU_VTX_FLOAT32X4); pd.push_u32_le(16u32); pd.push_u32_le(1u32)
         wgpu_rpipe_push_target(mut pd, WGPU_FMT_BGRA8_UNORM, WGPU_WRITE_ALL, false, 0u32,0u32,0u32,0u32,0u32,0u32)
-        let tve = std.bytes.of_str("vs_tm_dxbc"); let tfe = std.bytes.of_str("fs_tm_dxbc")
-        p_h[39u64] = WgpuFfi.create_render_pipeline(pl, st.vs_shader, tve.view_of(), tonemap_ps, tfe.view_of(), pd.view_of())
+        // The preview world's scene colour is composited with gamma only: no tonemapper, no exposure.
+        let gamma_ps = wgpu_create_shader_str("@group(0) @binding(33) var t_scene: texture_2d<f32>;\n@fragment fn fs_preview_gamma(@builtin(position) pos: vec4<f32>) -> @location(0) vec4<f32> {\n  let c = textureLoad(t_scene, vec2<i32>(pos.xy), 0).rgb;\n  return vec4<f32>(pow(max(c, vec3<f32>(0.0)), vec3<f32>(1.0 / 2.2)), 1.0);\n}\n")
+        let tve = std.bytes.of_str("vs_tm_dxbc"); let tfe = std.bytes.of_str("fs_preview_gamma")
+        p_h[39u64] = WgpuFfi.create_render_pipeline(pl, st.vs_shader, tve.view_of(), gamma_ps, tfe.view_of(), pd.view_of())
     }
     if fxaa_ps != 0u64 && st.fxaa_vs_shader != 0u64 {
         let b = std.bytes.Bytes.with_capacity(72u64)

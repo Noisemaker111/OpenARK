@@ -106,7 +106,7 @@ test "over UDP stations craft from cooked recipes, and a survivor takes fall dam
             srv.poll_udp(qfd, gfd, polls)
         }
         // The request only queues: the unit and its ingredients resolve after the cooked craft time.
-        let secs = craft_seconds(srv.recipes, want)
+        let secs = craft_seconds(srv.recipes, want, 1.0f32)
         assert secs >= 1.0
         assert srv.total_items_crafted == crafted
         srv.step_craft_queues(secs - 0.5)
@@ -251,6 +251,7 @@ test "over UDP stations craft from cooked recipes, and a survivor takes fall dam
     let speed = std.f32.sqrt(2.0f32 * 980.0f32 * 1200.0f32)
     let expected = 170.0f32 * (speed - 1130.0f32) / 1130.0f32
     assert std.f32.abs(200.0f32 - srv.actors.health[ai] - expected) < 1.0f32
+    assert srv.environment.landed_ms.lookup(ai).is_some()
 
     // Under water the breath lasts 100 / 3 seconds, then 8% of max health goes each second.
     srv.actors.mode[ai] = MODE_SWIMMING

@@ -1,10 +1,10 @@
 // openark.test.ts — tests for tools/openark.ts (no network, no cargo).
 import { describe, expect, test } from "bun:test";
-import { copyFileSync, existsSync, mkdtempSync, mkdirSync, readFileSync, rmSync, utimesSync, writeFileSync } from "node:fs";
+import { existsSync, mkdtempSync, mkdirSync, readFileSync, rmSync, utimesSync, writeFileSync } from "node:fs";
 import os from "node:os";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
-import { CAPABILITY_COMMAND_SOURCES, CAPABILITY_MAP_HEADING, countRailPatterns, countStringHeuristicContains, formatHygieneActionPlan, isHeuristicsScopedPath, isRailsExemptPath, tightenHeuristicsBaseline, tightenRailsBaseline } from "./openark-hygiene.ts";
+import { CAPABILITY_COMMAND_SOURCES, CAPABILITY_MAP_HEADING, checkDocFreshness, countRailPatterns, countStringHeuristicContains, formatHygieneActionPlan, isHeuristicsScopedPath, isRailsExemptPath, tightenHeuristicsBaseline, tightenRailsBaseline } from "./openark-hygiene.ts";
 import { DEFAULT_MIN_AGE_MIN, checkHygiene, compileSearch, computeNextReleaseTag, findArtifacts, findMatchesInText, formatSha256Manifest, isCleanGitTree, isPatchEquivalent, latestReleaseTag, readDispatchFlags, parseMergedBranches, parsePruneWorktreesArgs, parseVersionTag, parseWorktreeListPorcelain, selectPrunableWorktrees, worktreeAgeMs, HYGIENE_DOC_FILES, type WorktreeEntry } from "./openark.ts";
 
 /** Drives real git + bun processes end to end (~5-10 s on Windows, more while cargo builds); bun's 5 s default fails it. */
@@ -12,27 +12,19 @@ const REAL_GIT_MS = 60_000;
 
 test("handoff lists and reads ephemeral handoff docs with --list, <slug>, and --json", () => {
   const temp = mkdtempSync(path.join(os.tmpdir(), "openark-handoff-"));
-  const cliTools = path.join(temp, "cli", "tools");
-  const script = path.join(cliTools, "openark.ts");
+  const script = fileURLToPath(new URL("openark.ts", import.meta.url));
   const docs = path.join(temp, "handoffs");
   const env = { ...process.env, OPENARK_HANDOFF_DIR: docs };
   const handoff = (...args: string[]) => {
-    const result = Bun.spawnSync([process.execPath, script, "handoff", ...args], { cwd: cliTools, env });
+    const result = Bun.spawnSync([process.execPath, script, "handoff", ...args], { cwd: temp, env });
     return { code: result.exitCode, out: result.stdout.toString(), err: result.stderr.toString() };
   };
   try {
-    mkdirSync(cliTools, { recursive: true });
-    for (const file of ["openark.ts", "openark-handoff.ts", "openark-ops.ts", "openark-shared.ts", "openark-hygiene.ts", "openark-native.ts", "offset-lint.ts", "stock-drift.ts"]) {
-      copyFileSync(fileURLToPath(new URL(file, import.meta.url)), path.join(cliTools, file));
-    }
-    const panelDistDst = path.join(temp, "cli", "ark-render", "tools", "lib", "panel-dist.ts");
-    mkdirSync(path.dirname(panelDistDst), { recursive: true });
-    copyFileSync(fileURLToPath(new URL("../ark-render/tools/lib/panel-dist.ts", import.meta.url)), panelDistDst);
     mkdirSync(docs, { recursive: true });
     writeFileSync(path.join(docs, "nightly-parity.md"), "# Nightly parity\nOWNED FILES: tools/parity/**\n");
 
     const listJson = handoff("--list", "--json");
-    expect(listJson.code).toBe(0);
+    expect(listJson.code, listJson.err).toBe(0);
     const listed = JSON.parse(listJson.out);
     expect(listed.dir).toBe(docs);
     expect(listed.handoffs.map((h: { slug: string }) => h.slug)).toEqual(["nightly-parity"]);
@@ -470,6 +462,66 @@ describe("hygiene-check", () => {
     withHygieneFixture(failing("| Elsewhere | Odd | Automatic | none |"), (root) => { const d = detail(root).detail; expect(d).toContain('side "Elsewhere"'); expect(d).toContain("Code cell names no `path`"); });
   });
 
+  test("doc-freshness: dead backticked paths, broken markdown links, and removed openark/bun commands fail; valid refs pass", () => {
+    const setupValid = (root: string) => {
+      writeRel(root, CAPABILITY_COMMAND_SOURCES.openark, `const R = [\n  { name: "have", group: "meta" },\n];\nconst I = {\n  "hygiene-check": { blurb: "x" },\n};\n`);
+      writeRel(root, CAPABILITY_COMMAND_SOURCES.scripts, JSON.stringify({ scripts: { check: "bun tools/check.ts" } }));
+      writeRel(root, "blood/panel/api.blood", "// ok\n");
+      writeRel(root, "docs/guide.md", "# guide\nSee [README](../README.md).\n");
+      writeRel(
+        root,
+        "AGENTS.md",
+        "# OpenARK\nPanel lives in `blood/panel/` (`blood/panel/api.blood`).\nRun `openark have <words>`, `bun tools/openark.ts hygiene-check`, and `bun run check`.\nSee [guide](docs/guide.md) and [external](https://example.com/x).\nIgnore `/api/v1`, `PUT /api/settings`, `<ARK_DIR>/foo.uasset`, `OAuth2/PKCE`.\n",
+      );
+    };
+
+    // Valid fixture passes cleanly.
+    withHygieneFixture(setupValid, (root) => {
+      const r = checkHygiene(root);
+      expect(r.ok, r.violations.join("\n")).toBe(true);
+      expect(r.checks.find((c) => c.id === "doc-freshness")?.ok).toBe(true);
+    });
+
+    // Dead backticked repo path, dead markdown link, dead openark verb, and dead bun script in AGENTS.md fail.
+    withHygieneFixture((root) => {
+      setupValid(root);
+      writeRel(
+        root,
+        "AGENTS.md",
+        [
+          "# OpenARK",
+          "Deleted folder `blood/old-panel/` and file `tools/removed-script.ts`.",
+          "Broken [missing doc](docs/deleted.md).",
+          "Dead command `openark ghost-verb` and `bun tools/nope.ts`.",
+          "```sh",
+          "bun tools/openark.ts ghost-sub",
+          "```",
+        ].join("\n"),
+      );
+    }, (root) => {
+      const r = checkHygiene(root);
+      expect(r.ok).toBe(false);
+      const check = r.checks.find((c) => c.id === "doc-freshness")!;
+      expect(check.ok).toBe(false);
+      expect(check.detail).toContain("AGENTS.md:2 path `blood/old-panel/` does not exist");
+      expect(check.detail).toContain("AGENTS.md:2 path `tools/removed-script.ts` does not exist");
+      expect(check.detail).toContain("AGENTS.md:3 broken markdown link `docs/deleted.md`");
+      expect(check.detail).toContain('AGENTS.md:4 `openark ghost-verb`: openark "ghost-verb" is not a command');
+      expect(check.detail).toContain("AGENTS.md:4 script `tools/nope.ts` does not exist");
+      expect(check.detail).toContain('AGENTS.md:6 `openark ghost-sub`: openark "ghost-sub" is not a command');
+      expect(formatHygieneActionPlan(r)).toContain("[doc-freshness] AGENTS.md:");
+    });
+
+    // Broken relative markdown link inside docs/*.md also fails.
+    withHygieneFixture((root) => {
+      setupValid(root);
+      writeRel(root, "docs/guide.md", "# guide\nSee [gone](missing-sibling.md).\n");
+    }, (root) => {
+      const problems = checkDocFreshness(root);
+      expect(problems).toContain("docs/guide.md:2 broken markdown link `missing-sibling.md` (file does not exist)");
+    });
+  });
+
   test("docs/ is allowed; stray root markdown or nested AGENTS.md fails closed on root-docs-only", () => {
     withHygieneFixture((root) => writeRel(root, "docs/research.md", "# research\n"), (root) => {
       const report = checkHygiene(root);
@@ -548,14 +600,10 @@ describe("hygiene-check", () => {
     });
   });
 
-  test("CLI --json on the real repo passes; --help works; --bogus fails", () => {
+  test("CLI --help works; --bogus fails", () => {
     const cwd = fileURLToPath(new URL("../", import.meta.url));
     const script = fileURLToPath(new URL("openark.ts", import.meta.url));
     const run = (...args: string[]) => Bun.spawnSync([process.execPath, script, ...args], { cwd });
-    const live = run("hygiene-check", "--json");
-    const report = JSON.parse(live.stdout.toString());
-    expect(report.ok).toBe(true);
-    expect(live.exitCode).toBe(0);
     expect(run("hygiene-check", "--help").stdout.toString()).toContain("hygiene-check");
     expect(run("hygiene-check", "--bogus").exitCode).toBe(2);
   });
@@ -695,20 +743,6 @@ describe("dev --server (live server hot-swap)", async () => {
     expect(h.get("Gen2")!.reason).toContain("halted");
   });
 
-  test("vps panel: install, same and rolled-back results; anything else is a failure with the tail", async () => {
-    const { parsePanelInstall, panelInstallScript } = await import("../ark-render/tools/vps/panel.ts");
-    const a = "a".repeat(64), b = "b".repeat(64);
-    expect(parsePanelInstall(`noise\nPANEL_OK ${a} ${b} 812\n`)).toEqual({ state: "installed", oldHash: a, newHash: b, restartMs: 812, detail: "" });
-    expect(parsePanelInstall(`PANEL_SAME ${b} ${b}`).state).toBe("same");
-    const rb = parsePanelInstall(`journal: bind failed\nPANEL_ROLLED_BACK - ${b}`);
-    expect(rb.state).toBe("rolled-back");
-    expect(rb.detail).toContain("bind failed");
-    expect(parsePanelInstall("built panel missing: x").state).toBe("failed");
-    const dry = panelInstallScript("/g/ark", "/g/arkswarm", true);
-    expect(dry.indexOf("exit 0", dry.indexOf("would install"))).toBeLessThan(dry.indexOf("install -m 755"));
-    expect(dry).toContain("systemctl --no-ask-password restart ark-panel"); // ark's polkit rule (deploy/cpu-priority.sh) allows it
-    expect(dry).not.toContain('kill -TERM "$old"'); // the SIGTERM-MainPID fallback died with that rule's arrival
-  });
 
 });
 

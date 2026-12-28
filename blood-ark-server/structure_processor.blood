@@ -23,8 +23,15 @@ pub fn ContainerProcessState.empty() -> ContainerProcessState {
 /// @derived ShooterGameServer.pdb UPrimalInventoryComponent::GetCurrentNumInventoryItems (0x0077bf80) InventoryItems less DefaultInventoryItems
 pub fn ActorInventory.held_count(inv: ActorInventory) -> i32 {
     let held = 0i32
-    for i in 0..inv.items.len() { if !inv.items[i].is_engram { held += 1i32 } }
+    for i in 0..inv.items.len() { if !inv.items[i].is_listed_recipe() { held += 1i32 } }
     held
+}
+
+/// One of the blueprints an inventory is made with, which take no slot. Some are engrams; a forge's are
+/// not, but nobody can take them out either.
+/// @derived ShooterGameServer.pdb UPrimalInventoryComponent::GetCurrentNumInventoryItems (0x0077bf80) InventoryItems less DefaultInventoryItems, GiveInitialItems (0x00761a10) bAllowRemovalFromInventory
+pub fn InventoryItem.is_listed_recipe(it: InventoryItem) -> bool {
+    it.is_engram || (it.is_blueprint && !it.allow_removal)
 }
 
 /// @derived ShooterGameServer.pdb UPrimalInventoryComponent::AllowAddInventoryItem (0x00754580)
@@ -241,7 +248,7 @@ pub fn PlacedStructure.step_processor(mut s: PlacedStructure, spec: ContainerPro
             let r = book.recipes[ri]
             if s.processor.recipe == ITEM_NONE {
                 s.processor.recipe = r.kind
-                s.processor.craft_remaining = r.seconds.to_f64()
+                s.processor.craft_remaining = craft_seconds(book, r.kind, spec.craft_speed)
             }
             if s.processor.craft_remaining < elapsed { elapsed = s.processor.craft_remaining }
             if elapsed >= s.processor.craft_remaining {

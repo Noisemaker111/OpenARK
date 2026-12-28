@@ -1,0 +1,318 @@
+namespace openark_ui
+
+// Removes what must never leave this PC from report text, in the v0.1.x order: user-folder paths,
+// secret and player-name values, this PC's known names, e-mail addresses, IPv4/IPv6, SteamID64s.
+// The panel scrubs again before storing.
+
+priv const SECRET_KEYS: [str; 8] = ["password", "passwd", "pwd", "secret", "token", "ticket", "apikey", "auth"]
+priv const PLAYER_KEYS: [str; 18] = ["name", "playername", "player_name", "player", "nick", "nickname", "persona", "personaname", "persona_name", "steamname", "steam_name", "accountname", "account_name", "username", "user_name", "survivor", "tribe", "tribename"]
+
+/// `names` are lowercase, three bytes or longer (shorter ones would erase ordinary words).
+pub fn scrub_names(raw: Vec<str>) -> Vec<str> {
+    let out: Vec<str> = []
+    for n in raw {
+        let low = ascii_lower(n.trim())
+        if low.len() >= 3u64 && !out.contains(low) { out.push(low) }
+    }
+    out
+}
+
+pub fn scrub_text(text: str, names: Vec<str>) -> str {
+    let s = scrub_user_paths(text)
+    let s = scrub_key_values(s)
+    let s = scrub_known_names(s, names)
+    let s = scrub_emails(s)
+    let s = scrub_numbers(s)
+    scrub_ipv6(s)
+}
+
+priv fn is_alnum(b: u8) -> bool {
+    (b >= 'a' && b <= 'z') || (b >= 'A' && b <= 'Z') || (b >= '0' && b <= '9')
+}
+
+priv fn is_word_byte(b: u8) -> bool {
+    is_alnum(b) || b == '_' || b >= 128u8
+}
+
+priv fn starts_at(s: str, at: u64, pat: str) -> bool {
+    if at + pat.len() > s.len() { return false }
+    for i in 0..pat.len() {
+        if s.byte(at + i) != pat.byte(i) { return false }
+    }
+    true
+}
+
+priv fn push_range(mut out: std.bytes.Bytes, s: str, from: u64, to: u64) {
+    for i in from..to { out.push_byte(s.byte(i)) }
+}
+
+priv fn finish_scrub(move out: std.bytes.Bytes) -> str {
+    out.into_str_lossy()
+}
+
+priv fn is_path_end(c: u8) -> bool {
+    c == '\\' || c == '/' || c == '"' || c == '\'' || c == '\n' || c == '\r' || c == ';' || c == ',' || c == ')' || c == ']' || c == '}' || c == '|'
+}
+
+priv fn scrub_user_paths(text: str) -> str {
+    let lower = ascii_lower(text)
+    let n = text.len()
+    let out = std.bytes.Bytes.new()
+    let copied = 0u64
+    let i = 0u64
+    while i < n {
+        let plen = if starts_at(lower, i, "\\users\\") || starts_at(lower, i, "/users/") { 7u64 } else if starts_at(lower, i, "/home/") { 6u64 } else { 0u64 }
+        if plen == 0u64 {
+            i += 1u64
+            continue
+        }
+        let start = i
+        while start > copied && text.byte(start - 1u64) == '\\' { start -= 1u64 }
+        if start >= copied + 2u64 && text.byte(start - 1u64) == ':' && is_alnum(text.byte(start - 2u64)) { start -= 2u64 }
+        let j = i + plen
+        while j < n && (text.byte(j) == '\\' || text.byte(j) == '/') { j += 1u64 }
+        let k = j
+        while k < n && !is_path_end(text.byte(k)) { k += 1u64 }
+        if k == j {
+            i += plen
+            continue
+        }
+        push_range(mut out, text, copied, start)
+        out.push_str("<user>")
+        copied = k
+        i = k
+    }
+    push_range(mut out, text, copied, n)
+    finish_scrub(move out)
+}
+
+/// 1 for a secret key, 2 for a player-name key.
+priv fn key_kind(key: str) -> u8 {
+    let k = ascii_lower(key)
+    let start = 0u64
+    while start < k.len() && k.byte(start) == '-' { start += 1u64 }
+    if start >= k.len() { return 0u8 }
+    let bare: str = k[start..k.len()].clone()
+    for i in 0..8u64 {
+        if bare.contains(SECRET_KEYS[i]) { return 1u8 }
+    }
+    if bare.contains("api_key") { return 1u8 }
+    for i in 0..18u64 {
+        if bare == PLAYER_KEYS[i] { return 2u8 }
+    }
+    0u8
+}
+
+/// `key=value`, `key: value`, `"key":"value"` where the key names a secret or a player.
+priv fn scrub_key_values(text: str) -> str {
+    let n = text.len()
+    let out = std.bytes.Bytes.new()
+    let copied = 0u64
+    let i = 0u64
+    while i < n {
+        let sep = text.byte(i)
+        if sep != '=' && sep != ':' {
+            i += 1u64
+            continue
+        }
+        let ke = i
+        if ke > 0u64 && (text.byte(ke - 1u64) == '"' || text.byte(ke - 1u64) == '\'') {
+            ke -= 1u64
+            if ke > 0u64 && text.byte(ke - 1u64) == '\\' { ke -= 1u64 }
+        }
+        let ks = ke
+        while ks > copied && (is_alnum(text.byte(ks - 1u64)) || text.byte(ks - 1u64) == '_' || text.byte(ks - 1u64) == '-') { ks -= 1u64 }
+        let url_opt = ks > 0u64 && text.byte(ks - 1u64) == '?'
+        let kind = key_kind(text[ks..ke].clone())
+        if kind == 0u8 {
+            i += 1u64
+            continue
+        }
+        let vs = i + 1u64
+        while vs < n && text.byte(vs) == ' ' { vs += 1u64 }
+        let quote = 0u8
+        if vs + 1u64 < n && text.byte(vs) == '\\' && text.byte(vs + 1u64) == '"' {
+            vs += 2u64
+            quote = '"'
+        } else if vs < n && (text.byte(vs) == '"' || text.byte(vs) == '\'') {
+            quote = text.byte(vs)
+            vs += 1u64
+        }
+        let ve = vs
+        while ve < n {
+            let c = text.byte(ve)
+            let stop = if quote != 0u8 {
+                c == quote || c == '\\' || c == '\n'
+            } else if url_opt {
+                c == '?' || c == '&' || c == '"' || c == '\'' || c == '\n' || c == '\r' || c == '\t'
+            } else {
+                c == ' ' || c == '\t' || c == '\r' || c == '\n' || c == '?' || c == '&' || c == '"' || c == '\'' || c == ',' || c == ';' || c == ')' || c == '}' || c == ']'
+            }
+            if stop { break }
+            ve += 1u64
+        }
+        if ve == vs || (text.byte(vs) == '<' && text.byte(ve - 1u64) == '>') {
+            i += 1u64
+            continue
+        }
+        push_range(mut out, text, copied, vs)
+        out.push_str(if kind == 1u8 { "<redacted>" } else { "<player>" })
+        copied = ve
+        i = if ve > i { ve } else { i + 1u64 }
+    }
+    push_range(mut out, text, copied, n)
+    finish_scrub(move out)
+}
+
+priv fn scrub_known_names(text: str, names: Vec<str>) -> str {
+    let cur = text.clone()
+    // Longest first, so a name inside a longer one does not split it.
+    let longest = 0u64
+    for name in names { if name.len() > longest { longest = name.len() } }
+    let len = longest
+    while len >= 3u64 {
+        for name in names {
+            if name.len() != len { continue }
+            let low = ascii_lower(cur)
+            let out = std.bytes.Bytes.new()
+            let i = 0u64
+            while i < cur.len() {
+                let fits = starts_at(low, i, name)
+                if fits && (i == 0u64 || !is_word_byte(cur.byte(i - 1u64))) && (i + len == cur.len() || !is_word_byte(cur.byte(i + len))) {
+                    out.push_str("<name>")
+                    i += len
+                } else {
+                    out.push_byte(cur.byte(i))
+                    i += 1u64
+                }
+            }
+            cur = finish_scrub(move out)
+        }
+        len -= 1u64
+    }
+    cur
+}
+
+priv fn is_email_local(c: u8) -> bool {
+    is_alnum(c) || c == '.' || c == '_' || c == '%' || c == '+' || c == '-'
+}
+
+priv fn scrub_emails(text: str) -> str {
+    let n = text.len()
+    let out = std.bytes.Bytes.new()
+    let copied = 0u64
+    for at in 0..n {
+        if at < copied || text.byte(at) != '@' { continue }
+        let s = at
+        while s > copied && is_email_local(text.byte(s - 1u64)) { s -= 1u64 }
+        let e = at + 1u64
+        while e < n && (is_alnum(text.byte(e)) || text.byte(e) == '.' || text.byte(e) == '-') { e += 1u64 }
+        while e > at + 1u64 && text.byte(e - 1u64) == '.' { e -= 1u64 }
+        let dotted = false
+        for k in at + 1u64..e { if text.byte(k) == '.' { dotted = true } }
+        if s == at || !dotted { continue }
+        push_range(mut out, text, copied, s)
+        out.push_str("<email>")
+        copied = e
+    }
+    push_range(mut out, text, copied, n)
+    finish_scrub(move out)
+}
+
+priv fn is_digit(c: u8) -> bool {
+    c >= '0' && c <= '9'
+}
+
+priv fn is_dotted_ipv4(run: str) -> bool {
+    let parts = run.split(".")
+    if parts.len() != 4u64 { return false }
+    for p in parts {
+        if p.is_empty() || p.len() > 3u64 { return false }
+        let v = 0u64
+        for i in 0..p.len() { v = v * 10u64 + (p.byte(i) - '0').to_u64() }
+        if v > 255u64 { return false }
+    }
+    true
+}
+
+priv fn scrub_numbers(text: str) -> str {
+    let n = text.len()
+    let out = std.bytes.Bytes.new()
+    let copied = 0u64
+    let i = 0u64
+    while i < n {
+        if !is_digit(text.byte(i)) || (i > 0u64 && (is_digit(text.byte(i - 1u64)) || text.byte(i - 1u64) == '.')) {
+            i += 1u64
+            continue
+        }
+        let e = i
+        while e < n && (is_digit(text.byte(e)) || text.byte(e) == '.') { e += 1u64 }
+        let end = e
+        while end > i && text.byte(end - 1u64) == '.' { end -= 1u64 }
+        let run: str = text[i..end].clone()
+        if is_dotted_ipv4(run) {
+            push_range(mut out, text, copied, i)
+            out.push_str("<ip>")
+            copied = end
+        } else {
+            let pos = i
+            for p in run.split(".") {
+                if p.len() == 17u64 && p.starts_with("7656119") {
+                    push_range(mut out, text, copied, pos)
+                    out.push_str("<steamid>")
+                    copied = pos + p.len()
+                }
+                pos += p.len() + 1u64
+            }
+        }
+        i = if end > i { end } else { i + 1u64 }
+    }
+    push_range(mut out, text, copied, n)
+    finish_scrub(move out)
+}
+
+priv fn is_hex(c: u8) -> bool {
+    is_digit(c) || (c >= 'a' && c <= 'f') || (c >= 'A' && c <= 'F')
+}
+
+/// Hex/colon runs with `::` or 7 colons and no letters touching them. `UWorld::Tick` survives.
+priv fn scrub_ipv6(text: str) -> str {
+    let n = text.len()
+    let out = std.bytes.Bytes.new()
+    let copied = 0u64
+    let i = 0u64
+    while i < n {
+        let c = text.byte(i)
+        let prev_hexish = i > 0u64 && (is_hex(text.byte(i - 1u64)) || text.byte(i - 1u64) == ':')
+        if !(is_hex(c) || c == ':') || prev_hexish {
+            i += 1u64
+            continue
+        }
+        let e = i
+        while e < n && (is_hex(text.byte(e)) || text.byte(e) == ':') { e += 1u64 }
+        let colons = 0u64
+        let group = 0u64
+        let groups_ok = true
+        let has_hex = false
+        for k in i..e {
+            if text.byte(k) == ':' {
+                colons += 1u64
+                group = 0u64
+            } else {
+                has_hex = true
+                group += 1u64
+                if group > 4u64 { groups_ok = false }
+            }
+        }
+        let touches = (i > 0u64 && (is_alnum(text.byte(i - 1u64)) || text.byte(i - 1u64) == '_')) || (e < n && (is_alnum(text.byte(e)) || text.byte(e) == '_'))
+        let run: str = text[i..e].clone()
+        if !touches && groups_ok && colons >= 2u64 && has_hex && (run.contains("::") || colons >= 7u64) {
+            push_range(mut out, text, copied, i)
+            out.push_str("<ip>")
+            copied = e
+        }
+        i = e
+    }
+    push_range(mut out, text, copied, n)
+    finish_scrub(move out)
+}

@@ -1,0 +1,304 @@
+/// Turns a cooked material's expression graph into WGSL.
+/// A cooked `UMaterial` keeps every `UMaterialExpression` it was built from, so the shader the engine would have
+/// compiled can be compiled again here, with a material instance's own parameter values written in.
+/// An expression this does not know is an error, never a guess.
+namespace blood_ark_client
+
+/// One value of the generated shader: the name it was given and how many components it has.
+struct GraphValue {
+    name: str
+    width: u32
+}
+
+/// The graph being translated and the shader text so far.
+struct GraphWriter {
+    pkg: Ue4Package
+    data: Vec<u8>
+    overrides: Vec<MicParameter>
+    body: std.bytes.Bytes
+    functions: std.bytes.Bytes
+    done: Map<u64, GraphValue>
+    open: Vec<u64>
+}
+
+/// @derived FMaterialCompiler value types MCT_Float1..MCT_Float4 (ShooterGame.pdb)
+priv fn mg_type(width: u32) -> str {
+    if width == 1u32 { "f32" } else { "vec$width<f32>" }
+}
+
+/// @derived FHLSLMaterialTranslator::Constant (ShooterGame.pdb)
+priv fn mg_number(v: f32) -> str { "f32($v)" }
+
+/// Writes one line `let n<i> = <code>` and names it.
+/// @derived FHLSLMaterialTranslator::AddCodeChunk (ShooterGame.pdb)
+priv fn mg_let(mut w: GraphWriter, width: u32, code: str) -> GraphValue {
+    let name = "n${w.body.len()}"
+    w.body.push_str("  let $name: ${mg_type(width)} = $code;\n")
+    GraphValue { name, width }
+}
+
+/// A value as `width` components: one component spreads over all of them, more are cut down to the first ones.
+/// @derived FHLSLMaterialTranslator::CoerceParameter, ValidCast (ShooterGame.pdb)
+priv fn mg_cast(v: GraphValue, width: u32) -> str fails { Ue4Error } {
+    if v.width == width { return v.name.clone() }
+    if v.width == 1u32 { return "${mg_type(width)}(${v.name})" }
+    if v.width > width {
+        let letters = "xyzw"
+        return "${v.name}.${letters[0u64..width.to_u64()]}"
+    }
+    fail Ue4Error { detail: "a ${v.width}-component value where the material needs $width" }
+}
+
+/// The width of an arithmetic result: a single component joins anything, two different vectors do not mix.
+/// @derived FHLSLMaterialTranslator::GetArithmeticResultType (ShooterGame.pdb)
+priv fn mg_join(a: GraphValue, b: GraphValue) -> u32 fails { Ue4Error } {
+    if a.width == b.width || b.width == 1u32 { return a.width }
+    if a.width == 1u32 { return b.width }
+    fail Ue4Error { detail: "arithmetic between ${a.width} and ${b.width} components" }
+}
+
+/// The components `FExpressionInput::Mask` and its four flags pick.
+/// @derived FHLSLMaterialTranslator::ComponentMask (ShooterGame.pdb)
+priv fn mg_pick(mut w: GraphWriter, v: GraphValue, on: [bool; 4]) -> GraphValue fails { Ue4Error } {
+    let letters = "xyzw"
+    let picked = ""
+    for i in 0u64..4u64 {
+        if !on[i] { continue }
+        if i >= v.width.to_u64() && v.width > 1u32 { fail Ue4Error { detail: "a mask wants component $i of ${v.width}" } }
+        picked.push(letters[i..i + 1u64])
+    }
+    let n = picked.len().to_u32()
+    if n == 0u32 { fail Ue4Error { detail: "a mask that picks nothing" } }
+    if v.width == 1u32 { return GraphValue { name: v.name.clone(), width: 1u32 } }
+    if n == v.width { return GraphValue { name: v.name.clone(), width: n } }
+    mg_let(mut w, n, "${v.name}.$picked")
+}
+
+/// @derived FExpressionInput::Compile (ShooterGame.pdb)
+priv fn mg_input_value(mut w: GraphWriter, input: UmgProps) -> Option<GraphValue> fails { Ue4Error } {
+    let .Some(to) = input.obj_opt("Expression") else { return .None }
+    if to.export_idx == 0u64 { fail Ue4Error { detail: "an input from another package: ${to.name}" } }
+    let v = mg_expression(mut w, to.export_idx - 1u64)?
+    if (input.int_opt("Mask") ?? 0i64) == 0i64 { return .Some(v) }
+    let on: [bool; 4] = [
+        (input.int_opt("MaskR") ?? 0i64) != 0i64, (input.int_opt("MaskG") ?? 0i64) != 0i64,
+        (input.int_opt("MaskB") ?? 0i64) != 0i64, (input.int_opt("MaskA") ?? 0i64) != 0i64,
+    ]
+    .Some(mg_pick(mut w, v, on)?)
+}
+
+/// The struct property `name`, or an empty one when the cook left it at its default.
+/// @derived FPropertyTag (ShooterGame.pdb)
+priv fn mg_struct(props: UmgProps, name: str) -> UmgProps {
+    if props.get_idx(name) is .Some(i) {
+        if props.entries[i].value is .Struct { props: inner } { return inner.clone() }
+    }
+    UmgProps.empty()
+}
+
+/// @derived FExpressionInput::Compile (ShooterGame.pdb)
+priv fn mg_wire(mut w: GraphWriter, props: UmgProps, name: str) -> Option<GraphValue> fails { Ue4Error } {
+    mg_input_value(mut w, mg_struct(props, name))?
+}
+
+/// @derived FExpressionInput::Compile (ShooterGame.pdb)
+priv fn mg_need(mut w: GraphWriter, props: UmgProps, name: str) -> GraphValue fails { Ue4Error } {
+    let .Some(v) = mg_wire(mut w, props, name)? else { fail Ue4Error { detail: "input $name is not connected" } }
+    v
+}
+
+/// @derived FLinearColor property (ShooterGame.pdb)
+priv fn mg_color(props: UmgProps, name: str) -> (f32, f32, f32, f32) {
+    if props.get_idx(name) is .Some(i) {
+        if props.entries[i].value is .Color { r, g, b, a } { return (r, g, b, a) }
+    }
+    (0.0f32, 0.0f32, 0.0f32, 0.0f32)
+}
+
+/// @derived UMaterialExpressionCustom::Code identifiers (ShooterGame.pdb)
+priv fn mg_word_byte(b: u8) -> bool {
+    (b >= 48u8 && b <= 57u8) || (b >= 65u8 && b <= 90u8) || (b >= 97u8 && b <= 122u8) || b == 95u8
+}
+
+/// Rewrites a custom expression's HLSL as WGSL: `float4 x = ..` declares, `float4 (..)` builds.
+/// @derived UMaterialExpressionCustom::Code (ShooterGame.pdb)
+pub fn custom_code_to_wgsl(code: str) -> str {
+    let d = std.bytes.of_str(code)
+    let out = std.bytes.Bytes.with_capacity(d.len() + 256u64)
+    let i = 0u64
+    while i < d.len() {
+        if !mg_word_byte(d[i]) {
+            out.push_byte(d[i])
+            i += 1u64
+            continue
+        }
+        let s = i
+        while i < d.len() && mg_word_byte(d[i]) { i += 1u64 }
+        let word = code[s..i]
+        let width = if word == "float" || word == "half" { 1u32 } else if word == "float2" || word == "half2" { 2u32 }
+            else if word == "float3" || word == "half3" { 3u32 } else if word == "float4" || word == "half4" { 4u32 } else { 0u32 }
+        if width == 0u32 {
+            out.push_str(word)
+            continue
+        }
+        let n = i
+        while n < d.len() && (d[n] == 32u8 || d[n] == 9u8) { n += 1u64 }
+        let v = n
+        while v < d.len() && mg_word_byte(d[v]) { v += 1u64 }
+        if v == n {
+            out.push_str(mg_type(width))
+            continue
+        }
+        out.push_str("var ${code[n..v]}: ${mg_type(width)}")
+        i = v
+    }
+    std.text.from_utf8_lossy(out.view_of())
+}
+
+/// @derived UMaterialExpressionCustom::Compile (ShooterGame.pdb)
+priv fn mg_custom(mut w: GraphWriter, props: UmgProps, idx: u64) -> GraphValue fails { Ue4Error } {
+    let .Some(code) = props.text_opt("Code") else { fail Ue4Error { detail: "a custom expression without code" } }
+    let kind = props.text_opt("OutputType") ?? "CMOT_Float3"
+    let width = if kind == "CMOT_Float1" { 1u32 } else if kind == "CMOT_Float2" { 2u32 }
+        else if kind == "CMOT_Float3" { 3u32 } else if kind == "CMOT_Float4" { 4u32 }
+        else { fail Ue4Error { detail: "a custom expression returning $kind" } }
+    let params = ""
+    let copies = ""
+    let args = ""
+    if props.get_idx("Inputs") is .Some(at) {
+        if props.entries[at].value is .Array { items } {
+            for i in 0..items.len() {
+                let .Struct { props: one } = items[i] else { fail Ue4Error { detail: "a custom input that is no struct" } }
+                let name = one.text_opt("InputName") ?? ""
+                let v = mg_need(mut w, one, "Input")?
+                if i > 0u64 { params.push(", "); args.push(", ") }
+                params.push("${name}_in: ${mg_type(v.width)}")
+                copies.push("  var $name = ${name}_in;\n")
+                args.push(v.name)
+            }
+        }
+    }
+    w.functions.push_str("fn custom_$idx($params) -> ${mg_type(width)} {\n$copies${custom_code_to_wgsl(code)}\n}\n")
+    mg_let(mut w, width, "custom_$idx($args)")
+}
+
+/// @derived UMaterialExpression::Compile and each expression's own override (ShooterGame.pdb)
+priv fn mg_expression(mut w: GraphWriter, idx: u64) -> GraphValue fails { Ue4Error } {
+    if w.done.lookup(idx) is .Some(v) { return v }
+    for i in 0..w.open.len() { if w.open[i] == idx { fail Ue4Error { detail: "the material's graph loops" } } }
+    if idx >= w.pkg.exports.len() { fail Ue4Error { detail: "expression $idx is not in the package" } }
+    w.open.push(idx)
+    let kind = w.pkg.class_of(w.pkg.exports[idx])
+    let (props, _tail) = umg_read_export_properties(w.pkg, w.data.view_of(), idx)?
+    let v = mg_compile(mut w, kind, props, idx)?
+    let _ = w.open.pop() catch { NotFound { .. } => 0u64 }
+    w.done.insert(idx, v.clone())
+    v
+}
+
+/// @derived each UMaterialExpression*::Compile (ShooterGame.pdb)
+priv fn mg_compile(mut w: GraphWriter, kind: str, props: UmgProps, idx: u64) -> GraphValue fails { Ue4Error } {
+    if kind == "MaterialExpressionConstant" { return mg_let(mut w, 1u32, mg_number(props.float_opt("R") ?? 0.0f32)) }
+    if kind == "MaterialExpressionConstant3Vector" || kind == "MaterialExpressionConstant4Vector" {
+        let (r, g, b, a) = mg_color(props, "Constant")
+        if kind == "MaterialExpressionConstant3Vector" { return mg_let(mut w, 3u32, "vec3<f32>(${mg_number(r)}, ${mg_number(g)}, ${mg_number(b)})") }
+        return mg_let(mut w, 4u32, "vec4<f32>(${mg_number(r)}, ${mg_number(g)}, ${mg_number(b)}, ${mg_number(a)})")
+    }
+    if kind == "MaterialExpressionScalarParameter" || kind == "MaterialExpressionVectorParameter" {
+        let name = props.text_opt("ParameterName") ?? ""
+        let vector = kind == "MaterialExpressionVectorParameter"
+        let (r, g, b, a) = mg_color(props, "DefaultValue")
+        if !vector { r = props.float_opt("DefaultValue") ?? 0.0f32 }
+        for i in 0..w.overrides.len() {
+            let o = w.overrides[i]
+            if o.is_vector != vector || !str_eq_nocase(o.name, name) { continue }
+            r = o.r; g = o.g; b = o.b
+        }
+        if !vector { return mg_let(mut w, 1u32, mg_number(r)) }
+        return mg_let(mut w, 4u32, "vec4<f32>(${mg_number(r)}, ${mg_number(g)}, ${mg_number(b)}, ${mg_number(a)})")
+    }
+    if kind == "MaterialExpressionSceneTexture" {
+        let id = props.text_opt("SceneTextureId") ?? "PPI_SceneColor"
+        if id != "PPI_PostProcessInput0" { fail Ue4Error { detail: "scene texture $id" } }
+        return mg_let(mut w, 4u32, "textureSample(post_input, post_sampler, uv)")
+    }
+    if kind == "MaterialExpressionAdd" || kind == "MaterialExpressionSubtract" || kind == "MaterialExpressionMultiply" || kind == "MaterialExpressionDivide" {
+        let a = mg_need(mut w, props, "A")?
+        let b = mg_need(mut w, props, "B")?
+        let n = mg_join(a, b)?
+        let op = if kind == "MaterialExpressionAdd" { "+" } else if kind == "MaterialExpressionSubtract" { "-" }
+            else if kind == "MaterialExpressionMultiply" { "*" } else { "/" }
+        return mg_let(mut w, n, "${mg_cast(a, n)?} $op ${mg_cast(b, n)?}")
+    }
+    if kind == "MaterialExpressionAppendVector" {
+        let a = mg_need(mut w, props, "A")?
+        let b = mg_need(mut w, props, "B")?
+        if a.width + b.width > 4u32 { fail Ue4Error { detail: "an append of ${a.width} and ${b.width} components" } }
+        return mg_let(mut w, a.width + b.width, "${mg_type(a.width + b.width)}(${a.name}, ${b.name})")
+    }
+    if kind == "MaterialExpressionComponentMask" {
+        let v = mg_need(mut w, props, "Input")?
+        let on: [bool; 4] = [props.bool_opt("R") ?? false, props.bool_opt("G") ?? false, props.bool_opt("B") ?? false, props.bool_opt("A") ?? false]
+        return mg_pick(mut w, v, on)?
+    }
+    if kind == "MaterialExpressionClamp" {
+        let v = mg_need(mut w, props, "Input")?
+        if (props.text_opt("ClampMode") ?? "CMODE_Clamp") != "CMODE_Clamp" { fail Ue4Error { detail: "a one-sided clamp" } }
+        let t = mg_type(v.width)
+        let lo = if mg_wire(mut w, props, "Min")? is .Some(x) { mg_cast(x, v.width)? } else { "$t(${mg_number(props.float_opt("MinDefault") ?? 0.0f32)})" }
+        let hi = if mg_wire(mut w, props, "Max")? is .Some(x) { mg_cast(x, v.width)? } else { "$t(${mg_number(props.float_opt("MaxDefault") ?? 1.0f32)})" }
+        return mg_let(mut w, v.width, "min(max(${v.name}, $lo), $hi)")
+    }
+    if kind == "MaterialExpressionDotProduct" {
+        let a = mg_need(mut w, props, "A")?
+        let b = mg_need(mut w, props, "B")?
+        let n = mg_join(a, b)?
+        if n == 1u32 { return mg_let(mut w, 1u32, "${a.name} * ${b.name}") }
+        return mg_let(mut w, 1u32, "dot(${mg_cast(a, n)?}, ${mg_cast(b, n)?})")
+    }
+    if kind == "MaterialExpressionLinearInterpolate" {
+        let a = mg_need(mut w, props, "A")?
+        let b = mg_need(mut w, props, "B")?
+        let t = mg_need(mut w, props, "Alpha")?
+        let n = mg_join(a, b)?
+        return mg_let(mut w, n, "mix(${mg_cast(a, n)?}, ${mg_cast(b, n)?}, ${mg_cast(t, n)?})")
+    }
+    if kind == "MaterialExpressionDesaturation" {
+        let v = mg_need(mut w, props, "Input")?
+        let (r, g, b, _a) = mg_color(props, "LuminanceFactors")
+        if props.get_idx("LuminanceFactors").is_none() { r = 0.3f32; g = 0.59f32; b = 0.11f32 }
+        let c = mg_let(mut w, 3u32, mg_cast(v, 3u32)?)
+        let grey = mg_let(mut w, 1u32, "dot(${c.name}, vec3<f32>(${mg_number(r)}, ${mg_number(g)}, ${mg_number(b)}))")
+        let .Some(t) = mg_wire(mut w, props, "Fraction")? else { return grey }
+        return mg_let(mut w, 3u32, "mix(${c.name}, vec3<f32>(${grey.name}), ${mg_cast(t, 3u32)?})")
+    }
+    if kind == "MaterialExpressionCustom" { return mg_custom(mut w, props, idx)? }
+    fail Ue4Error { detail: "no translation for $kind" }
+}
+
+/// The fragment shader `fs_post_material` of a post-process material, whose colour is its `EmissiveColor`.
+/// `overrides` are the values its material instance sets.
+/// @derived FHLSLMaterialTranslator::Translate, FPostProcessMaterialPS (ShooterGame.pdb)
+pub fn post_material_wgsl(raw: [u8], overrides: [MicParameter]) -> str fails { Ue4Error } {
+    let pkg = parse_package(raw)?
+    let .Some(root) = pkg.find_export_of_class("Material") else { fail Ue4Error { detail: "no material in the package" } }
+    let (props, _tail) = umg_read_export_properties(pkg, raw, root)?
+    if (props.text_opt("MaterialDomain") ?? "") != "MD_PostProcess" { fail Ue4Error { detail: "not a post-process material" } }
+    let place = props.text_opt("BlendableLocation") ?? "BL_AfterTonemapping"
+    if place != "BL_AfterTonemapping" { fail Ue4Error { detail: "a material drawn at $place" } }
+    let w = GraphWriter {
+        pkg, data: raw.to_vec(), overrides: overrides.to_vec(), body: std.bytes.Bytes.new(), functions: std.bytes.Bytes.new(),
+        done: Map.new<u64, GraphValue>(), open: Vec.new<u64>(),
+    }
+    let color = mg_need(mut w, props, "EmissiveColor")?
+    let rgb = mg_cast(color, 3u32)?
+    let head = "@group(0) @binding(16) var post_sampler: sampler;\n@group(0) @binding(32) var post_input: texture_2d<f32>;\n"
+    let functions = std.text.from_utf8_lossy(w.functions.view_of())
+    let body = std.text.from_utf8_lossy(w.body.view_of())
+    "$head$functions@fragment fn fs_post_material(@location(0) at: vec4<f32>) -> @location(0) vec4<f32> {\n  let uv = at.xy;\n$body  return vec4<f32>($rgb, 1.0);\n}\n"
+}
+
+test "a custom expression's HLSL becomes WGSL" {
+    let got = custom_code_to_wgsl("float4 c = float4 (0.5f * clr.r, 1.0f, floats, 0.0f);\nreturn c;")
+    assert got == "var c: vec4<f32> = vec4<f32> (0.5f * clr.r, 1.0f, floats, 0.0f);\nreturn c;"
+}

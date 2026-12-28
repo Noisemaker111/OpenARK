@@ -1,0 +1,182 @@
+/// The cloud inputs we make from the island's weather against stock's snow frame. The expected
+/// numbers are that frame's constant blocks; the volumes are compared texel for texel with its
+/// export when `TRUESKY_REPLAY_DIR` is set. The only thing taken from the frame as an input is
+/// the game clock: its time of day, 53.9088211 sixty-fourths.
+namespace blood_ark_client
+
+/// @derived stock snow frame, GpuCloudConstants and CloudConstants
+priv fn tc_near(a: f32, b: f32) -> bool { std.f32.abs(a - b) <= 0.000002f32 + std.f32.abs(b) * 0.0001f32 }
+
+/// @derived stock snow frame, GpuCloudConstants and CloudConstants
+priv fn tc_near_all(a: [f32], b: [f32]) -> bool {
+    if a.len() != b.len() { return false }
+    for i in 0..a.len() {
+        if !tc_near(a[i], b[i]) {
+            dbg((i, a[i], b[i]))
+            return false
+        }
+    }
+    true
+}
+
+/// @derived stock snow frame, cloud_interp of clouds/mix_clouds
+priv const TC_NOW: f32 = 0.84232533f32
+
+/// The sun now: the straight line between the suns of the two volumes being mixed.
+/// @derived stock snow frame, CloudConstants directionToSun
+priv fn tc_sun_now(sky: TsKeyframer, clouds: TsKeyframer) -> (f32, f32, f32) {
+    let t0 = ts_cloud_subdivision(clouds, TC_NOW, 0u32) ?? 0.0f32
+    let t1 = ts_cloud_subdivision(clouds, TC_NOW, 1u32) ?? 0.0f32
+    let .Some(a) = ts_sky_at(sky, t0) else { return (0.0f32, 0.0f32, 1.0f32) }
+    let .Some(b) = ts_sky_at(sky, t1) else { return (0.0f32, 0.0f32, 1.0f32) }
+    let f = (TC_NOW - t0) / (t1 - t0)
+    let (x, y, z) = a.sun_dir
+    let (u, v, w) = b.sun_dir
+    (x + (u - x) * f, y + (v - y) * f, z + (w - z) * f)
+}
+
+test "the random volume is SimulMath's generator read backwards" {
+    let r = ts_random_floats(1u32, 64u64)
+    assert(r[0u64] == 0.58779544f32)
+    assert(r[1u64] == 0.03770312f32)
+    assert(r[63u64] == 0.56377524f32)
+}
+
+test "the island's clouds give stock's constants" {
+    provide { std.sys.Host } {
+        let .Some(root) = dxbc_find_ark_root() else { return }
+        let text = ts_island_sequence("$root/ShooterGame/SeekFreeContent", "TheIsland_LessFog_Manual")
+        if text.is_empty() { return }
+        let .Some(sky) = ts_keyframer(text.view_of(), "skyKeyframer") else { assert(false); return }
+        let .Some(clouds) = ts_keyframer(text.view_of(), "cloudKeyframer") else { assert(false); return }
+        let .Some(clouds_2d) = ts_keyframer(text.view_of(), "cloud2DKeyframer") else { assert(false); return }
+        let grid = ts_cloud_grid(clouds)
+        let .Some(first) = ts_cloud_subdivision(clouds, TC_NOW, 0u32) else { assert(false); return }
+        assert(first == 0.828125f32)
+        let .Some(key) = ts_cloud_key(clouds, first) else { assert(false); return }
+        let d = ts_density_constants(grid, key, 1.0f32)
+        assert(d.octaves == 6u32)
+        assert(tc_near_all(
+            [d.noise_scale.2, d.time, d.persistence, d.humidity, d.z_pixel, d.base_layer, d.transition, d.upper_density, d.diffusivity],
+            [0.125f32, 0.000828125f32, 0.6f32, 0.609f32, 0.0625f32, 0.24f32, 0.574f32, 0.477f32, 0.01f32],
+        ))
+
+        let above = ts_light_setup(grid, key, (0.0f32, 0.0f32, 1.0f32))
+        assert(above.matrix[10u64] == -1.0f32 && above.matrix[14u64] == 1.0f32 && tc_near(above.step_length, 687.5f32))
+        let .Some(s0) = ts_sky_at(sky, first) else { assert(false); return }
+        let sun0 = ts_light_setup(grid, key, s0.sun_dir)
+        assert(tc_near_all([sun0.matrix[8u64], sun0.matrix[9u64], sun0.matrix[13u64], sun0.step_length], [-0.0122861f32, 1.0574653f32, 1.0f32, 3100.4185f32]))
+        let .Some(s1) = ts_sky_at(sky, ts_cloud_subdivision(clouds, TC_NOW, 1u32) ?? 0.0f32) else { assert(false); return }
+        let sun1 = ts_light_setup(grid, key, s1.sun_dir)
+        assert(sun1.size == (16u32, 128u32, 128u32))
+        assert(tc_near_all(
+            [sun1.matrix[2u64], sun1.matrix[8u64], sun1.matrix[9u64], sun1.matrix[10u64], sun1.matrix[12u64], sun1.matrix[13u64], sun1.matrix[14u64], sun1.step_length],
+            [1.9544927f32, -0.0204697f32, 1.5f32, -0.9544927f32, 0.0068232f32, -0.5f32, 0.3181643f32, 542.305f32],
+        ))
+        let (e0, e1) = ts_light_extinctions(key, false)
+        assert(tc_near(e0, 0.003f32) && tc_near(e1, 0.0002387324f32))
+
+        let .Some(now) = ts_cloud_key(clouds, TC_NOW) else { assert(false); return }
+        // The frame's renderer clock is not stored: 0.8618 s is read back from its own offset.
+        let c = ts_cloud_constants(grid, now, 0.8618f32)
+        assert(tc_near_all(
+            [c.inverse_scales.0, c.inverse_scales.2, c.fractal_scale.0, c.fractal_scale.2, c.noise_3d_scale, c.eccentricity, c.alpha_sharpness, c.base_noise_factor],
+            [1.0f32 / 45740.0f32, 0.0000909091f32, 0.0360735f32, 0.15f32, 0.0003846154f32, 0.87f32, 0.1f32, 0.5f32],
+        ))
+        assert(tc_near(c.corner_pos.0, -22870.0f32) && std.f32.abs(c.corner_pos.1 - 49906.906f32) < 0.05f32 && tc_near(c.corner_pos.2, 2000.0f32))
+        assert(tc_near(c.light_response.0, 0.25f32) && tc_near(c.light_response.1, 0.0358096f32) && tc_near(c.light_response.3, 1.0f32))
+        assert(std.f32.abs(c.noise_3d_offset.1 - 0.0092125f32) < 0.00002f32)
+        let (x, y, z) = tc_sun_now(sky, clouds)
+        assert(tc_near_all([x, y, z], [0.0132913f32, -0.9871842f32, 0.1576828f32]))
+
+        let high = ts_detail_2d(clouds_2d, TC_NOW)
+        assert(high.octaves == 4u32 && high.texture_size == 512.0f32 && high.humidity == 0.0f32)
+        assert(tc_near_all(
+            [high.persistence, high.amplitude, high.density, high.coverage_octaves, high.coverage_persistence, high.diffusivity],
+            [0.63f32, 1.0f32, 0.65f32, 3.0f32, 0.55f32, 0.5f32],
+        ))
+    }
+}
+
+/// Texels of `got` within tolerance of stock's: half a percent of a float (or 0.002), two
+/// steps of a byte. Also how many of stock's are not zero.
+/// @derived stock snow frame cloud volumes
+priv fn tc_close(got: [u8], want: [u8], floats: bool) -> (u64, u64, u64) {
+    let close = 0u64
+    let filled = 0u64
+    let texels = want.len() / 4u64
+    for t in 0u64..texels {
+        let ok = true
+        if floats {
+            let g = std.f32.from_bits(std.bytes.load_u32_le(got, t * 4u64))
+            let w = std.f32.from_bits(std.bytes.load_u32_le(want, t * 4u64))
+            ok = std.f32.abs(g - w) <= 0.002f32 + 0.005f32 * std.f32.abs(w)
+            if w != 0.0f32 { filled += 1u64 }
+        } else {
+            for c in 0u64..4u64 {
+                let g = got[t * 4u64 + c].to_u32()
+                let w = want[t * 4u64 + c].to_u32()
+                if (if g > w { g - w } else { w - g }) > 2u32 { ok = false }
+                if w != 0u32 { filled += 1u64 }
+            }
+        }
+        if ok { close += 1u64 }
+    }
+    (close, texels, filled)
+}
+
+/// @derived stock snow frame export (tools/truesky/export.py)
+priv fn tc_matches(volume: TsVolume, path: str, floats: bool) -> bool needs { std.sys.Fs, WgpuFfi } {
+    let want = try { std.sys.Fs.read(path)? } catch { std.sys.IoError { .. } => [] }
+    let got = ts_volume_read(volume)
+    if want.len() != got.len() || want.is_empty() {
+        dbg((path.clone(), got.len(), want.len()))
+        return false
+    }
+    let (close, texels, filled) = tc_close(got.view_of(), want.view_of(), floats)
+    dbg((path.clone(), close, texels, filled))
+    close * 1000u64 >= texels * 999u64
+}
+
+test "stock's cloud volumes come out of our own inputs" {
+    provide { std.sys.Host, WgpuFfi } {
+        let dir = std.sys.Env.var("TRUESKY_REPLAY_DIR") ?? ""
+        if dir == "" { return }
+        let .Some(root) = dxbc_find_ark_root() else { return }
+        let fx = ts_fx_load(root)
+        let text = ts_island_sequence("$root/ShooterGame/SeekFreeContent", "TheIsland_LessFog_Manual")
+        if fx.passes.is_empty() || text.is_empty() { return }
+        assert WgpuFfi.init() == 0i32
+        let .Some(sky) = ts_keyframer(text.view_of(), "skyKeyframer") else { assert(false); return }
+        let .Some(clouds) = ts_keyframer(text.view_of(), "cloudKeyframer") else { assert(false); return }
+        let grid = ts_cloud_grid(clouds)
+        let .Some(passes) = ts_cloud_passes(fx, grid) else { assert(false); return }
+        let now_sun = tc_sun_now(sky, clouds)
+        let length = std.f32.sqrt(now_sun.0 * now_sun.0 + now_sun.1 * now_sun.1 + now_sun.2 * now_sun.2)
+        let toward = (now_sun.0 / length, now_sun.1 / length, now_sun.2 / length)
+        let transforms = ["2753", "2760", "2767"]
+        let all = true
+        for n in 0u32..3u32 {
+            let .Some(at) = ts_cloud_subdivision(clouds, TC_NOW, n) else { assert(false); return }
+            let .Some(key) = ts_cloud_key(clouds, at) else { assert(false); return }
+            let enc = WgpuFfi.begin_encoder()
+            let .Some(density) = ts_cloud_density(mut passes, grid, ts_density_constants(grid, key, 1.0f32), enc) else { assert(false); return }
+            let .Some(lit) = ts_cloud_transform(mut passes, grid, key, density, toward, enc) else { assert(false); return }
+            let above = ts_light_setup(grid, key, (0.0f32, 0.0f32, 1.0f32))
+            let .Some(direct) = ts_cloud_light(mut passes, density, above, ts_light_extinctions(key, false), enc) else { assert(false); return }
+            let _ = WgpuFfi.submit_encoder(enc)
+            let second = WgpuFfi.begin_encoder()
+            let .Some(indirect) = ts_cloud_light(mut passes, density, above, ts_light_extinctions(key, true), second) else { assert(false); return }
+            let _ = WgpuFfi.submit_encoder(second)
+            let call = transforms[n.to_u64()].clone()
+            if !tc_matches(lit, "$dir/$call/targetTexture.bin", false) { all = false }
+            // The export holds the last keyframe's density and ambient light volumes.
+            if n == 2u32 {
+                if !tc_matches(density, "$dir/2762/targetTexture1.bin", true) { all = false }
+                if !tc_matches(direct, "$dir/2763/targetTexture1.bin", true) { all = false }
+                if !tc_matches(indirect, "$dir/2764/targetTexture1.bin", true) { all = false }
+            }
+        }
+        assert(all)
+    }
+}

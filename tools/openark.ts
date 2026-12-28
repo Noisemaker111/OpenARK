@@ -11,7 +11,7 @@ import { commandError, gitOut, humanSize, runCapture, runCaptureTimeout, wantsJs
 export { humanSize };
 import { cmdFastCheck, cmdPruneWorktrees } from "./openark-ops";
 export * from "./openark-ops";
-import { cmdHygieneCheck, cmdMapsCheck, cmdOffsetLint, cmdStockDrift } from "./openark-hygiene";
+import { cmdHygieneCheck, cmdMapsCheck, cmdOffsetLint } from "./openark-hygiene";
 export { BANNED_DOC_PHRASES, HYGIENE_DOC_FILES, checkHygiene } from "./openark-hygiene";
 import { buildNativeInvocation, isNativeDisabled, tryNativeCli } from "./openark-native";
 export { buildNativeInvocation, isNativeDisabled, isNativeSubcommand, NATIVE_SUBCOMMANDS, resolveNativeCli, tryNativeCli } from "./openark-native";
@@ -394,7 +394,7 @@ export interface Delegation {
   blurb: string;
   /** repo -> script path relative to that repo root (either-repo commands list both) */
   script?: Partial<Record<RepoId, string>>;
-  /** argv prefix inserted before user args (e.g. ark ship lives under vps.ts ship) */
+  /** argv prefix inserted before user args */
   prefix?: string[];
   /** built binary relative path in its repo (pdb/tool) */
   bin?: { repo: RepoId; path: string };
@@ -406,55 +406,37 @@ export const REGISTRY: Delegation[] = [
   // build & check
   { name: "dev-check", group: "build", blurb: "fast first check after ANY edit: auto-detects changed files and checks game API, hygiene, Windows client, Linux server + tests, and TS in parallel (all errors at once)", script: { ark: "../tools/dev-check.ts" }, ownsFlags: true },
   { name: "loop-budget", group: "build", blurb: "regression gate for fast ARK dev-loop latencies (lookup, mod ui, mod api) and multi-platform coverage (fails closed on slip)", script: { ark: "../tools/loop-budget.ts" }, ownsFlags: true },
-  { name: "ship-artifacts", group: "build", blurb: "content-addressed build-once-ship-unchanged artifact cache (`key|verify|show <win-client|linux-server|panel> [<rev>]`)", script: { ark: "../tools/ship-artifacts.ts" }, ownsFlags: true },
   { name: "check", group: "build", blurb: "the one test gate: every TS + Rust test in parallel, tsc, lints, 10 slowest tests", script: { ark: "../tools/check.ts" } },
-  { name: "native-check", group: "build", blurb: "batched cloud Linux cargo test (+clippy, +ark-server build) for games/evolved crates in ONE compute run: `--crates <a,b|all> --profile <fast|debug|release> [--clippy] [--build-server [--out <path>]] [--dry-run]`", script: { ark: "../tools/native-check.ts" }, ownsFlags: true },
-  { name: "train", group: "package", blurb: "ship what landed to players when Jon says: `status` lists what waits (hotfixes first, player-facing vs not), `--dry-run` the plan; ships server (vps live) -> panel -> maps healthy -> client (app-release); ledger target/train.jsonl", script: { ark: "../tools/train.ts" }, ownsFlags: true },
-  { name: "ingame", group: "package", blurb: "the release proof the train requires (ask 75 + lighter gate + room-based PC smoke): non-smoke probes run as code/simulation/replays (`code <id>`); only `client-join` runs on Jon's PC when CPU/RAM/GPU room holds (`pc-smoke client-join`, no idle wait); `verify [<rev>]`, `plan`, `run [--probe <id>]`, `show`, `host`, `score`", script: { ark: "../tools/ingame/ingame.ts" }, ownsFlags: true },
-  { name: "app-release", group: "package", blurb: "release to players: payload-only (no exe, no site) when app sources are unchanged, else payload + CI exe + verify + site", script: { ark: "../tools/app-release.ts" }, ownsFlags: true },
+  { name: "ship", group: "package", blurb: "THE release, on Jon's word: everything on main live at once under one version (server, settings, mods, website, players' files, OpenARK.exe), players staying on; it reads the running game back and puts everything back when a part fails. `--dry-run` lists what players would get and what was never tried in the real game; `vX.Y.Z` goes back to an older one", script: { ark: "../tools/ship.ts" }, ownsFlags: true },
   { name: "client-compile", group: "build", blurb: "the Windows client compile (payload, loader, installer for x86_64-pc-windows-msvc on a door runner, never this PC): `verify [<rev>]` exits 0 when that client tree passed, `ensure [<rev>]` compiles it now if not (reload requires it), `key [<rev>]`, `provision` (pinned ShooterGame.pdb + target on every runner, then warm every door slot at origin/main for the Windows and Linux door compiles); the door runs it before every client land", script: { ark: "../tools/gate/windows-client.ts" }, ownsFlags: true },
   { name: "installer-test", group: "build", blurb: "OpenARK.exe Rust tests with live log, heartbeat, timeout and game-launch guard", script: { ark: "../tools/installer-test.ts" } },
-  { name: "rust-loop", group: "build", blurb: "Start with plan for the saved offline score and ordered Rust server goals. Use port for the movement scoreboard (stock functions copied and checked line by line), score [--refresh | --json] on its own, drift to check gameplay numbers against the decompiled stock function, quick [--api] for RPCs, focus <scenario> [--watch] for unit tests during edits, check for tests, audit for saves or serve/status/stop for isolated validation.", script: { ark: "../tools/rust-loop.ts" }, ownsFlags: true },
   // run & prove
   { name: "mod", group: "run", blurb: "build/add an ARK mod without launching ARK (2 min make, 5 s add): `new <name> --kind ui|server` scaffolds + stamps `Mod-started:`, `clock` fails past 2 min, `add-clock` fails past 5 s, `ui [scene]` renders UI to PNG, `check [filter]` runs the game-API pass and pure Rust tests", script: { ark: "../tools/mod.ts" }, ownsFlags: true },
   { name: "reload", group: "run", blurb: "after a land: put what landed into Jon's game and every map once (batched, one at a time, seamless for all players), show the what-changed card, record live/used/error per commit; status [<sha>] reads it, swaps [--html] reads live/test swap logs vs full restart, audit flags reloads outside it", script: { ark: "../tools/reload.ts" }, ownsFlags: true },
   { name: "dev", group: "run", blurb: "live sync, no release or restart: payload into the running Tiny ARK (--full: Steam install), --server <maps>: arkfix + livemods hot-swapped on maps; ends with a per-target table", script: { ark: "../tools/dev.ts" }, ownsFlags: true },
-  { name: "grind", group: "run", blurb: "6-cell perf matrix runner + ledger", script: { ark: "tools/grind.ts" } },
-  { name: "parity", group: "run", blurb: "A/B perf changes against stock on testmaps from one save, started at one world time, concurrent lockless waves with disjoint CPU pinning + per-unit PSI: world diff + CPU/RAM/disk into tools/parity/records/ (list | run <case>... [--background] | status | wait <id> | down <id> | diff | gate)", script: { ark: "../tools/parity/run.ts" }, ownsFlags: true },
   { name: "tiny-bench", group: "run", blurb: "Tiny Install stage charts, metrics and recorded sessions", script: { ark: "../tools/tiny-bench.ts" } },
-  { name: "bench", group: "run", blurb: "boot/measure server or client bench", script: { ark: "tools/bench/run.ts" } },
-  { name: "perf-loop", group: "run", blurb: "client performance work without launching ARK: `record` (one hidden rig session, only when no ARK of the player's is open) saves real frames, call stacks and memory per scene at the pinned settings; `play` shows FPS and freezes in the player's own last hour; `scenes` lists them", script: { ark: "../tools/perf-loop.ts" }, ownsFlags: true },
   { name: "load-profile", group: "run", blurb: "ranked game-thread table for ARK's synchronous map/mods loads (--win64 <dir> [--map <name>] [--json])", script: { ark: "../tools/load-profile.ts" }, ownsFlags: true },
   { name: "ps", group: "run", blurb: "rig slots (rig-1/rig-2), running ARK processes and VPS testmaps with lease owner, branch, age and expiry", script: { ark: "../tools/play/instances.ts" }, prefix: ["ps"], ownsFlags: true },
-  { name: "agent-e2e", group: "run", blurb: "end-to-end in-game agent driver: launch -> settings/console/browser/join/play steps with timed JSON report (--dry-run uses a fake pipe)", script: { ark: "../tools/agent-e2e.ts" }, ownsFlags: true },
   { name: "sim", group: "run", blurb: "Tier-0 cooked-asset & formula simulator: inspect uassets, taming, sweeps, supply crates, live calibration (no game launch)", script: { ark: "../tools/sim/sim.ts" }, ownsFlags: true },
   // server & live
-  { name: "live", group: "server", blurb: "one truth read live from running maps, panel & clients vs cluster/wanted.json (`--brief`, `diff`, `check`, `watch`, `gaps`, `--json`)", script: { ark: "../tools/live-truth.ts" }, ownsFlags: true },
-  { name: "sweep", group: "server", blurb: "30 s in-place sweep across all servers, settings & connected clients (`plan`, `sim`, `rollback`, `status`, `--dry-run`, `--audience jon|all`)", script: { ark: "../tools/sweep.ts" }, ownsFlags: true },
+  { name: "plan", group: "server", blurb: "what the running game does not have as server.json says: settings read back from its memory, mods, maps (`--json`)", script: { ark: "../tools/server-file.ts" }, prefix: ["plan"], ownsFlags: true },
+  { name: "apply", group: "server", blurb: "make the running game what server.json says, changing only what differs, players staying on", script: { ark: "../tools/server-file.ts" }, prefix: ["apply"], ownsFlags: true },
   { name: "server", group: "server", blurb: "every server owner action over HTTPS, no SSH: `openark server <cmd>` (help lists them), `openark server mcp` (MCP stdio)", script: { ark: "../tools/server-mcp.ts" }, ownsFlags: true },
   { name: "vps", group: "server", blurb: "ASE cluster/host operations; no args lists every verb with an example (never raw ssh to the game host)", script: { ark: "tools/vps.ts" }, ownsFlags: true },
-  { name: "ship", group: "server", blurb: "ship ASE payloads live (vps.ts ship)", script: { ark: "tools/vps.ts" }, prefix: [] },
   { name: "ram", group: "server", blurb: "server RAM audit + heap profiles", script: { ark: "tools/ram-audit.ts" } },
-  { name: "compat-scenarios", group: "server", blurb: "list, show, run offline tests or evaluate capture evidence for player scenarios", script: { ark: "../tools/compat-scenarios.ts" }, ownsFlags: true },
-  { name: "stock-observe", group: "server", blurb: "record native actor transitions and links on a private Island clone, review <run-dir> or verify <run-dir> <starting.ark>", script: { ark: "../tools/stock-observe.ts" }, ownsFlags: true },
-  { name: "stock-compare", group: "server", blurb: "moves: replay movement for all scored captures in ~30 s and group differing replies; moves --at <ts> shows stock vs Rust side by side. Also pin recordings and loop through gameplay, comparisons and cold rejoins. Compare ASE sessions, replay on a clone, or review <run-dir>", script: { ark: "../tools/stock-compare.ts" }, ownsFlags: true },
   { name: "chat", group: "server", blurb: "Jon's in-game chat as a control line for his server (Gemini Helium on Vertex): `ai <request>` changes live settings on his map in seconds or queues a mod idea through build, checks and hot swap; only while he is alone on the map (watch | ask <text> --map <map> [--dry-run] | undo | log | mod-run <id>)", script: { ark: "../tools/chat-agent.ts" }, ownsFlags: true },
-  { name: "server-ledger", group: "server", blurb: "static completeness ledger for the pure-Rust ASE server vs the true PDB denominator (338+ Server* / Client*+Multicast* RPCs, GetLifetimeReplicatedProps classes): `--json [--category <area>] [--only <MISSING_FROM_LAYOUT|NOOP_OR_DROPPED|HARDCODED_STUB|STATE_ONLY|LIVE_WIRED>]`", script: { ark: "../tools/server-ledger.ts" }, ownsFlags: true },
   { name: "diag-reports", group: "server", blurb: "opt-in client diagnostics + server crash/restart reports (--since 24h|7d, --crash, --json, --file)", script: { ark: "../tools/diag-reports.ts" } },
   // package & install
   { name: "thin", group: "package", blurb: "ASE thin-client installer: pack/setup", script: { ark: "tools/install-ase-thin.ts" } },
-  { name: "publish-dll", group: "package", blurb: "sign + publish ASE client loader/payload DLLs", script: { ark: "tools/publish-client-dll.ts" } },
   { name: "seed", group: "package", blurb: "ASE thin seed (minimal Steam depot fetch)", script: { ark: "tools/ase-thin-seed.ts" } },
   // data & binaries
   { name: "lookup", group: "data", blurb: "instant (<150 ms) unified ARK engine lookup: client + server offsets, symbols, vtables, linux.rs, decompile signature (--src for pseudo-C), and existing OpenARK bindings", script: { ark: "../tools/lookup.ts" }, ownsFlags: true },
   { name: "assets", group: "data", blurb: "cooked asset catalog/search/export", script: { ark: "tools/ark-assets.ts" } },
   { name: "sdk", group: "data", blurb: "ARK SDK/binary index CLI (client+server+linux)", script: { ark: "tools/ark-sdk.ts" } },
-  { name: "pkg", group: "data", blurb: "ASE cooked packages through arkpkg on the game host's Content, byte for byte (roundtrip | props | fields | show <file>) and class defaults against a stock testmap (defaults)", script: { ark: "../tools/pkg.ts" }, ownsFlags: true },
-  { name: "map", group: "data", blurb: "the generated PDB map: every type, field offset, enum, vtable slot, function and global of the client and server PDBs as Rust crates in the private openark-engine repo, Linux offsets from the server's reflection data (gen [client|server|all] | linux | check | where)", script: { ark: "../tools/map.ts" }, ownsFlags: true },
+  { name: "pkg", group: "data", blurb: "ASE cooked packages through arkpkg on the game host's Content, byte for byte (roundtrip | props | fields | show <file>)", script: { ark: "../tools/pkg.ts" }, ownsFlags: true },
+  { name: "map", group: "data", blurb: "the generated PDB map: every type, field offset, enum, vtable slot, function and global of the client and server PDBs as Rust crates in the private openark-engine repo, Linux offsets from the server's reflection data (gen [client|server|all] | check | where)", script: { ark: "../tools/map.ts" }, ownsFlags: true },
   { name: "decompile", group: "data", blurb: "private Ghidra analysis (gen, resume, audit or retry <server|client>, where). Read a completed function with openark pdb client src <name>", script: { ark: "../tools/decompile.ts" }, ownsFlags: true },
-  { name: "difftest", group: "server", blurb: "a Rust port of one server function (openark-engine ports/<name>) against stock on real calls: live in a testmap, or record once and replay in ~1 s (<port> | record <port> | replay <port>)", script: { ark: "../tools/difftest.ts" }, ownsFlags: true },
-  { name: "floor", group: "server", blurb: "what a stock server holds, measured, for the native Rust server's estimate: RSS by mapping, jemalloc heap by subsystem, UObjects by class on a stock testmap (ram [--map TheIsland] [--from-save])", script: { ark: "../tools/floor.ts" }, ownsFlags: true },
-  { name: "net", group: "data", blurb: "Record an ASE testmap session with the rig, pull its private recording, or convert <recording.bin> <out.jsonl> [--peer <ip:port>] for offline replay", script: { ark: "../tools/net.ts" }, ownsFlags: true },
+  { name: "net", group: "data", blurb: "convert <recording.bin> <out.jsonl> [--peer <ip:port>]: export an ASE net recording for offline replay", script: { ark: "../tools/net.ts" }, ownsFlags: true },
   { name: "maps", group: "data", blurb: "rectified map PNG art generation/upload", script: { ark: "tools/gen-map-art.ts" } },
   { name: "panel-data", group: "data", blurb: "panel settings audit (game exe vs settings.json)", script: { ark: "tools/gen-panel-data.ts" } },
   // meta & setup
@@ -481,9 +463,8 @@ const INTERNAL: Record<string, { blurb: string; usage: string }> = {
   "hygiene-check": { blurb: "fail-closed root docs + docs/, doc-drift, rails ratchet, FString and new raw-offset-arithmetic gate (no line-count limits)", usage: "openark hygiene-check [--json] [--tighten] | --rules <path> (rails counts and banned patterns for one file)" },
   "maps-check": { blurb: "validate README capability-map, tools/have-map.json, and panel static/dist freshness", usage: "openark maps-check [repo_root] [--json]" },
   "offset-lint": { blurb: "check branch diff vs origin/main for new raw offset arithmetic on game pointers", usage: "openark offset-lint [repo_root] [--json]" },
-  "stock-drift": { blurb: "ratchet uncited float literals in server/movement gameplay code against tools/hygiene-drift-baseline.json", usage: "openark stock-drift [path...] [--json]" },
   pdb: { blurb: "native binary-decompile (zero Java) + pdbscan fallback for client|server|payload: src, struct, fields, symbols, search, disasm, sym, xrefs", usage: "openark pdb <client|server|payload> <src|struct|fields|symbols|search|disasm|sym|xrefs> <arg...> [--out <file>] | where (openark pdb help: verbs + examples)" },
-  hook: { blurb: "native Blood runtime-hook (zero V8/Frida): inject, hook, trace, read/write memory, symbols, unhook in live processes", usage: "openark hook server [Class::Method...] [--seconds N] | <inject|hook|trace|events|read|write|symbols|unhook|list|modules|ping|lib> [args...]" },
+  hook: { blurb: "native Blood runtime-hook (zero V8/Frida): inject, hook, trace, read/write memory, symbols, unhook in live processes", usage: "openark hook <inject|hook|trace|events|read|write|symbols|unhook|list|modules|ping|lib> [args...]" },
 };
 
 export function openarkRoots(fromFile: string = import.meta.url): Partial<Record<RepoId, string>> {
@@ -566,7 +547,7 @@ async function delegate(entry: Delegation, flags: ReturnType<typeof readDispatch
     return commandError(`no ${entry.name} implementation${selected}`, json);
   }
   const root = roots[repo];
-  const prefix = entry.name === "ship" && repo === "ark" ? ["ship"] : (entry.prefix ?? []);
+  const prefix = entry.prefix ?? [];
   const target = entry.bin
     ? path.resolve(root, entry.bin.path) + (process.platform === "win32" ? ".exe" : "")
     : path.join(root, entry.script![repo]!);
@@ -775,14 +756,6 @@ async function cmdPack(args: string[], root?: string): Promise<number> {
   console.log(`## artifacts (${hits.length})`);
   for (const h of hits) console.log(`${path.basename(h.file)}  ${humanSize(h.size)}  sha256:${h.sha256}  ${h.file}`);
   if (!hits.length) console.log(`(none built yet — openark verify ${pkg})`);
-  const briefPath = path.join(fileURLToPath(new URL("../", import.meta.url)), "target", "live-brief.txt");
-  if (existsSync(briefPath)) {
-    try {
-      const ageMs = Date.now() - statSync(briefPath).mtimeMs;
-      const text = (await Bun.file(briefPath).text()).trim();
-      if (text) console.log(`\n## live truth (${Math.round(ageMs / 1000)}s old — refresh: openark live --brief)\n${text}`);
-    } catch {}
-  }
   return 0;
 }
 
@@ -811,7 +784,7 @@ Everyday:
   openark pdb client src UPrimalItem::Use           # what stock does, decompiled (server code: pdb server src <name>)
   openark asset dump Raptor_Character_BP --inherit  # every cooked value, socket and bone: never type one by hand
   openark lookup APrimalDinoCharacter               # offsets, symbols, vtables, signatures, our bindings
-  openark check                                     # the shared offline check; Blood code: blood-t3 <pkg> -- test`;
+  openark check                                     # the shared offline check; Blood code: blood test`;
 
 const commandNames = (): string[] => [...Object.keys(INTERNAL), ...REGISTRY.map((e) => e.name)];
 
@@ -862,7 +835,6 @@ const internalFlags: Record<string, string[]> = {
   "hygiene-check": ["--tighten", "--rules"],
   "maps-check": [],
   "offset-lint": [],
-  "stock-drift": [],
 };
 
 const NATIVE_VPS_SUBS = new Set([
@@ -1030,6 +1002,14 @@ export async function main(argv: string[]): Promise<number> {
     const proc = Bun.spawnSync([rhBin, ...rest], { stdout: "inherit", stderr: "inherit", stdin: "inherit" });
     return proc.exitCode ?? 1;
   } else {
+    // The native hygiene-check has no mod infra rules; they run here first.
+    if (cmd === "hygiene-check" && !rest.some((a) => a.startsWith("--rules"))) {
+      const bad = (await import("./mod-infra")).checkModInfra(repoRoot).filter((c) => !c.ok);
+      if (bad.length) {
+        for (const c of bad) console.error(`VIOLATION ${c.id}: ${c.detail}`);
+        return 1;
+      }
+    }
     const inv = buildNativeInvocation(cmd, rest, { repoRoot, cwd: process.cwd() });
     if (inv) {
       const bloodCode = await execBloodCli(inv.args, inv.cwd);
@@ -1079,8 +1059,6 @@ export async function main(argv: string[]): Promise<number> {
       return cmdMapsCheck(rest);
     case "offset-lint":
       return cmdOffsetLint(rest);
-    case "stock-drift":
-      return cmdStockDrift(rest);
     case "pdb":
       return (await import("./openark-pdb")).cmdPdb(rest);
   }

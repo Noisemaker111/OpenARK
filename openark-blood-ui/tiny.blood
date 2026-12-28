@@ -67,10 +67,6 @@ priv fn list_dir(path: str) -> Vec<std.sys.DirEntry> needs { std.sys.Fs } {
     try { std.sys.Fs.list(path)? } catch { std.sys.IoError { .. } => [] }
 }
 
-priv fn file_len(path: str) -> u64 needs { std.sys.Fs } {
-    try { std.sys.Fs.stat(path)?.len } catch { std.sys.IoError { .. } => 0u64 }
-}
-
 priv fn make_parent(path: str) -> bool needs { std.sys.Fs } {
     let .Some(dir) = path_parent_dir(path) else { return true }
     try { std.sys.Fs.make_dir_all(dir)?; true } catch { std.sys.IoError { .. } => false }
@@ -660,4 +656,78 @@ pub fn install_tiny(
             .Err(e)
         }
     }
+}
+
+// ---------- removing Tiny, and switching between it and the full ARK ----------
+
+/// Which ARK the player launches, in the file both app versions read.
+pub fn set_tiny_preference(local_app_data: str, on: bool) -> Result<(), str> needs { std.sys.Fs, WinHostSys } {
+    let prefs = "${local_app_data}\\OpenARK\\launcher.json"
+    let skip_intro = true
+    if fs_try_read_text(prefs) is .Some(raw) {
+        let b = std.bytes.of_str(raw)
+        skip_intro = std.json.Cursor.new(b.view_of()).bool_or("skip_intro", true) catch { std.json.Bad { .. } => true }
+    }
+    let body = std.bytes.of_str("{\"tiny_install\":${on},\"skip_intro\":${skip_intro}}")
+    if atomic_write_verified(prefs, body.view_of(), .None) is .Err(e) { return .Err(e) }
+    .Ok(())
+}
+
+/// The files a Tiny record lists, refusing any path that would leave the folder.
+priv fn tiny_record_files(raw: str) -> Result<Vec<str>, str> {
+    let damaged = "Your Tiny Install record is damaged; nothing was removed."
+    let bytes = std.bytes.of_str(raw)
+    let out: Vec<str> = []
+    try {
+        let files = std.json.Cursor.new(bytes.view_of()).field("files")?
+        loop {
+            let .Some(member) = files.next_field()? else { break }
+            let rel = member.value.str_or("rel_path", "")?.replace("\\", "/")
+            let .Some(safe) = safe_depot_rel(rel) else { return .Err(damaged) }
+            out.push(safe)
+        }
+    } catch {
+        std.json.Bad { .. } => return .Err(damaged)
+    }
+    .Ok(out)
+}
+
+/// Removes the Tiny Install: every file its record lists, the folders that empties, and the record.
+/// Anything else in the folder (saves, streamed files) stays, and the full ARK is never touched.
+pub fn uninstall_tiny(tiny_dir: str, libraries: Vec<str>, full_dir: str, local_app_data: Option<str>, ark_running: bool)
+    -> Result<str, str> needs { std.sys.Fs, WinHostSys }
+{
+    if ark_running { return .Err("Close ARK before removing Tiny.") }
+    let dir = match validate_tiny_dir(tiny_dir, libraries, full_dir) {
+        .Ok(d) => d
+        .Err(e) => return .Err(e)
+    }
+    let record = "${dir}\\${TINY_RECEIPT}"
+    let .Some(raw) = fs_try_read_text(record) else { return .Err("No Tiny Install found in ${dir}.") }
+    let files = match tiny_record_files(raw) {
+        .Ok(f) => move f
+        .Err(e) => return .Err(e)
+    }
+    let removed: u64 = 0u64
+    for rel in files {
+        let path = "${dir}\\${rel}"
+        if !exists_at(path) { continue }
+        if !fs_try_remove(path) { return .Err("Could not remove ${path}. Close anything using that folder and try again.") }
+        removed += 1u64
+        let at = path.clone()
+        while path_parent_dir(at) is .Some(parent) {
+            if parent.len() <= dir.len() || !win_remove_empty_dir(parent) { break }
+            at = parent
+        }
+    }
+    let _ = fs_try_remove(record)
+    let _ = win_remove_empty_dir(dir)
+    if local_app_data is .Some(lad) {
+        if set_tiny_preference(lad, false) is .Err(e) { return .Err(e) }
+        let hint = "${lad}\\OpenARK\\tiny-folder.json"
+        if fs_try_read_text(hint) is .Some(h) && ascii_lower(h).contains(ascii_lower(std.json.encode(dir.clone()))) {
+            let _ = fs_try_remove(hint)
+        }
+    }
+    .Ok("Removed Tiny Install (${removed} files). Your full ARK was not changed.")
 }

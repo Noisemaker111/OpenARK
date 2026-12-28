@@ -1278,6 +1278,8 @@ priv fn cmd_island(cfg_in: IslandConfig) -> u8 needs { std.sys.Env, std.sys.Fs, 
     let map_sky = load_map_sky_settings(dirs.seekfree_root); apply_day_cycle_into(mut map_sky, dirs.seekfree_root, cfg.time_of_day)
     load_ark_sky_curves_into(mut map_sky, dirs.content_root, cfg.time_of_day)
     let gpu_passes = upload_ark_post_process_and_clouds(map_sky, dirs.content_root, cfg.max_tex)
+    let post_volumes = load_post_volumes(dirs.seekfree_root)
+    let post_volume_last = 0u64
     if map_sky.loaded {
         write_line("map_sky: loaded real AtmosphericFog/DirectionalLight/SkyLight/HeightFog from theisland.umap curves=${map_sky.has_curves} zen=(${map_sky.curve_zenith_r},${map_sky.curve_zenith_g},${map_sky.curve_zenith_b}) hor=(${map_sky.curve_horizon_r},${map_sky.curve_horizon_g},${map_sky.curve_horizon_b})")
     } else {
@@ -1942,7 +1944,12 @@ priv fn cmd_island(cfg_in: IslandConfig) -> u8 needs { std.sys.Env, std.sys.Fs, 
                 reskin_mounted_argentavis(ma, sim_t)
                 upload_mounted_argentavis_instance(ma, flyer_ctrl.to_pose())
             }
-            live_dino_bank.reskin_live(sim_t, live_sess_opt)
+            let local_tpv_spd = if pause_menu.tpv_zoom_m > 0.25f32 {
+                std.f32.sqrt(surv.vx * surv.vx + surv.vz * surv.vz)
+            } else {
+                0.0f32
+            }
+            live_dino_bank.reskin_live(sim_t, live_sess_opt, local_tpv_spd)
 
             // Poll live UDP replication from blood-ark-server, stream ServerMove (~15Hz), and update HUD + dino transforms
             match std.mem.replace(mut live_sess_opt, .None) {
@@ -2029,6 +2036,10 @@ priv fn cmd_island(cfg_in: IslandConfig) -> u8 needs { std.sys.Env, std.sys.Fs, 
                         let dino_oy = if sess.player_status.has_spawn_pos { sess.player_status.spawn_ue_y - eye.z * 100.0f32 } else { terrain.origin_ue_y }
                         let _ = live_dino_bank.upload_instances_ex(terrain, all_colliders.view_of(), dino_ox, dino_oy, .Some(sess.actors.clone()), if pause_menu.tpv_zoom_m > 0.25f32 { .Some((surv.x, surv.y, surv.z, surv.yaw_rad)) } else { .None })
                         inv_ui_dirty = true
+                    } else if pause_menu.tpv_zoom_m > 0.25f32 {
+                        let dino_ox = if sess.player_status.has_spawn_pos { sess.player_status.spawn_ue_x - eye.x * 100.0f32 } else { terrain.origin_ue_x }
+                        let dino_oy = if sess.player_status.has_spawn_pos { sess.player_status.spawn_ue_y - eye.z * 100.0f32 } else { terrain.origin_ue_y }
+                        let _ = live_dino_bank.upload_instances_ex(terrain, all_colliders.view_of(), dino_ox, dino_oy, .Some(sess.actors.clone()), .Some((surv.x, surv.y, surv.z, surv.yaw_rad)))
                     }
                     close_opt_session(std.mem.replace(mut live_sess_opt, .Some(move sess)))
                 }
@@ -2099,6 +2110,14 @@ priv fn cmd_island(cfg_in: IslandConfig) -> u8 needs { std.sys.Env, std.sys.Fs, 
                 vm_bank_opt = .Some(move bank)
             }
             let fsky = live_sky_from_server(map_sky, cfg.time_of_day, live_sess_opt, sim_t)
+            let view_ue = camera_ue_position(cam, terrain)
+            let view_key = post_volume_key(post_volumes.view_of(), view_ue)
+            if view_key != post_volume_last {
+                post_volume_last = view_key
+                let adapted = gpu_passes.eye.frames
+                update_post_process_at(mut gpu_passes, map_sky, post_volumes.view_of(), dirs.content_root, view_ue)
+                gpu_passes.eye.frames = adapted
+            }
             pack_frame_uniforms_with_fx_into(cam, fsky, env_fx, mut uni_buf.items.slice_mut(0u64, UNIFORM_BYTES))
             let _ = ArkWgpuHost.present_window(uni_buf.view_of())
             continue()
@@ -2128,6 +2147,7 @@ priv fn cmd_island(cfg_in: IslandConfig) -> u8 needs { std.sys.Env, std.sys.Fs, 
         umg_hud.hud_state.stats = base_hud_stats
         env_fx.caustic_strength = 2.25f32
         env_fx.apply_underwater_extinction(uw_ext, cam.position.y)
+        let _ = ArkWgpuHost.set_world_origin(terrain.origin_ue_x, terrain.origin_ue_y, terrain.origin_ue_z)
     }
     // Headless still of the placement preview a held structure item shows (needs `--ue-pos`).
     if !cfg.build_preview.is_empty() && build.hold(.Some(ReplicatedInventoryItem {
@@ -2173,6 +2193,7 @@ priv fn cmd_island(cfg_in: IslandConfig) -> u8 needs { std.sys.Env, std.sys.Fs, 
             "umg_inventory_overlay: widgets=${umg_stats.widget_count} quads=${umg_stats.quad_count} batches=${umg_stats.batch_count} hits=${umg_stats.hit_count} textures=${umg_stats.textures_cached} fonts=${umg_stats.fonts_loaded}",
         )
     }
+    update_post_process_at(mut gpu_passes, map_sky, post_volumes.view_of(), dirs.content_root, camera_ue_position(cam, terrain))
     pack_frame_uniforms_with_fx_into(cam, sky, env_fx, mut uni_buf.items.slice_mut(0u64, UNIFORM_BYTES))
 
     let aligned_bpr = bk.readback_layout.aligned_bpr()

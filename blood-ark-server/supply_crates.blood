@@ -722,6 +722,34 @@ priv fn ArkServer.check_crate_spawn(mut srv: ArkServer, vi: u64) {
     srv.world_events.rng_state = rng
 }
 
+/// Crates of volume `vi` that a world save brought back: a save keeps one only as a structure, so it is
+/// the volume's when it is a class the volume drops and stands under one of its points. Stock drops no
+/// second one after a restart; how it knows is inferred, not decompiled.
+priv fn ArkServer.saved_crates_of(srv: ArkServer, vi: u64) -> u64 {
+    let n = 0u64
+    for k in 0..srv.structures.structures.len() {
+        let s = srv.structures.structures[k]
+        if s.destroyed { continue }
+        let class = srv.structures.class_name_of(s.kind)
+        if srv.drops.volumes[vi].drops_at(class, s.x, s.y) { n += 1u64 }
+    }
+    n
+}
+
+/// Whether this volume drops crate class `class` at a point over `x`, `y`.
+/// @derived ShooterGameServer.pdb ASupplyCrateSpawningVolume::GetValidSpawnPointEntry distance to a crate
+priv fn CrateVolume.drops_at(v: CrateVolume, class: str, x: f32, y: f32) -> bool {
+    for p in 0..v.points.len() {
+        if std.f32.abs(v.points[p].x - x) > v.min_crate || std.f32.abs(v.points[p].y - y) > v.min_crate { continue }
+        let n = if v.points[p].choices.is_empty() { v.choices.len() } else { v.points[p].choices.len() }
+        for c in 0..n {
+            let package = if v.points[p].choices.is_empty() { v.choices[c].package.clone() } else { v.points[p].choices[c].package.clone() }
+            if crate_save_class(package) == class { return true }
+        }
+    }
+    false
+}
+
 /// One server tick: crates age, and each volume whose timer ran out tries to spawn.
 /// @derived ShooterGameServer.pdb ASupplyCrateSpawningVolume::RemoveCrate, CheckCrateSpawn
 pub fn ArkServer.step_supply_drops(mut srv: ArkServer, dt: f32) {
@@ -736,6 +764,7 @@ pub fn ArkServer.step_supply_drops(mut srv: ArkServer, dt: f32) {
         if srv.world_events.crates[i].state != SUPPLY_STATE_EXPIRED && v >= 0i32 && v.to_u64() < live.len() { live[v.to_u64()] += 1u64 }
     }
     for vi in 0..srv.drops.volumes.len() {
+        live[vi] += srv.saved_crates_of(vi)
         let was_full = srv.drops.volumes[vi].next_at < 0.0
         srv.drops.volumes[vi].live = live[vi]
         if live[vi] >= srv.drops.volumes[vi].max_crates {
@@ -839,4 +868,19 @@ priv fn actor_location(pkg: blood_ark_core.UassetPackage, raw: [u8], actor: u64)
 pub fn ArkServer.enable_world_spawns(mut srv: ArkServer) needs { std.sys.Fs } {
     srv.enable_wild_spawning()
     srv.enable_supply_drops()
+}
+
+test "a saved crate is its volume's when its class drops at a point it stands under" {
+    let choices = Vec.new<CrateChoice>()
+    choices.push(CrateChoice { weight: 1.0f32, package: "/Game/A/ArtifactCrate_1.ArtifactCrate_1" })
+    let points = Vec.new<CratePoint>()
+    points.push(CratePoint { x: 100.0f32, y: 200.0f32, z: 900.0f32, weight: 1.0f32, trace: false, used_at: -1.0, choices: Vec.new<CrateChoice>() })
+    let v = CrateVolume {
+        choices: move choices, points: move points, max_crates: 1u64, delay: 0.0f32, delay_max: 0.0f32, interval: 0.0f32,
+        interval_max: 0.0f32, maxed: 0.0f32, maxed_max: 0.0f32, min_player: 0.0f32, min_structure: 0.0f32,
+        min_crate: 300.0f32, recheck: 0.0f32, min_reuse: 0.0f32, next_at: 0.0, live: 0u64,
+    }
+    let class = crate_save_class("/Game/A/ArtifactCrate_1.ArtifactCrate_1")
+    assert v.drops_at(class.clone(), 100.0f32, 200.0f32)
+    assert !v.drops_at(class, 900.0f32, 200.0f32) && !v.drops_at("StorageBox_Small_C", 100.0f32, 200.0f32)
 }

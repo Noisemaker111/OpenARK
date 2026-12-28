@@ -80,11 +80,6 @@ describe("tools/bench/hidden-launch.ts", () => {
     expect(Buffer.from(envBuf).toString("utf16le")).toBe("a_key=1\0Z_KEY=9\0\0");
   });
 
-  test("static guard passes on wired tools/bench/run.ts", () => {
-    const runFile = path.join(REPO_ROOT, "tools", "bench", "run.ts");
-    expect(() => assertNoVisibleAutomatedLaunchers([runFile])).not.toThrow();
-  });
-
   test("static guard catches a planted visible -Windowed spawn without spawnHidden", () => {
     const tmp = mkdtempSync(path.join(os.tmpdir(), "ark-hidden-guard-"));
     try {

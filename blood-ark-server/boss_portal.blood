@@ -7,6 +7,8 @@ pub struct BossPortal {
     pub archetype: NetworkGuid
     pub at: Vec3
     pub left: f32
+    /// Seconds left when `APrimalBuff::Deactivate` flips `bCurrentlyActive` false (`DeactivationLifespan`).
+    pub deactivate_at: f32
 }
 
 /// Spawns the portal of tribute `tribute` where its terminal stands.
@@ -17,7 +19,9 @@ fn ArkServer.open_portal(mut srv: ArkServer, terminal: u64, tribute: u64) {
     let (_, _, archetype) = srv.guid_cache.register_class_and_archetype(package, class.clone(), Guid.zero())
     srv.bosses.portals_opened += 1u64
     let guid = srv.guid_cache.assign_dynamic(NetworkGuid.invalid(), "${class}_${srv.bosses.portals_opened}")
-    srv.bosses.portals.push(BossPortal { guid, archetype, at: srv.bosses.terminals[terminal].pos, left: srv.bosses.tributes[tribute].portal_secs })
+    let total = srv.bosses.tributes[tribute].portal_secs
+    let deact = total - srv.bosses.tributes[tribute].countdown_secs
+    srv.bosses.portals.push(BossPortal { guid, archetype, at: srv.bosses.terminals[terminal].pos, left: total, deactivate_at: if deact > 0.0f32 { deact } else { 0.0f32 } })
 }
 
 /// @derived ShooterGameServer.pdb APrimalBuff::Deactivate sets DeactivationLifespan as the actor's life span
@@ -37,7 +41,8 @@ fn ArkServer.want_portals(srv: ArkServer, mut out: Vec<Wanted>) {
         let p = srv.bosses.portals[i]
         out.push(Wanted {
             guid: p.guid, archetype: p.archetype, pawn: NetworkGuid.invalid(), at: p.at, vel: Vec3.zero(),
-            team: 0i32, weapon: false, buff: true,
+            team: 0i32, weapon: false, buff: true, active: p.left > p.deactivate_at,
+            from_gear: false, replicates_char_refs: false,
         })
     }
 }

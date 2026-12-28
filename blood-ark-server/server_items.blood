@@ -66,6 +66,7 @@ priv fn ArkServer.open_weapon_ordered(mut srv: ArkServer, pi: u64, weapon_item_k
     } else {
         CH_IDX_PLAYER_WEAPON_POOL_BASE + ((swap_seq - 1u32) % 16u32)
     }
+    let _ = srv.held_weapon_team.insert(actor_idx, target_team)
     let cid = srv.peers[pi].handshake.client_id
     let px = srv.actors.px[actor_idx]
     let py = srv.actors.py[actor_idx]
@@ -225,7 +226,7 @@ priv fn ArkServer.send_inventory_entries(mut srv: ArkServer, pi: u64, target_inv
 
 /// `ServerRequestActorItems` for a component the client named; none named is the survivor's own.
 /// @derived ShooterGameServer.pdb AShooterPlayerController::ServerRequestActorItems_Implementation (0x00e567e0)
-fn ArkServer.send_requested_items(mut srv: ArkServer, pi: u64, inventory: NetworkGuid, include_inventory: bool) {
+fn ArkServer.send_requested_items(mut srv: ArkServer, pi: u64, inventory: NetworkGuid, include_inventory: bool) needs { std.sys.Fs } {
     let target = if inventory.is_valid() { inventory } else { srv.peers[pi].inv_comp_guid }
     // Asked what an actor with nothing on wears, the server only says that it is done.
     if !include_inventory && srv.inventory_ref(target) is .Some(at) && srv.copy_inventory(at) is .Some(inv) {
@@ -243,7 +244,7 @@ fn ArkServer.send_requested_items(mut srv: ArkServer, pi: u64, inventory: Networ
 
 /// The same request naming the component by path, which resolves through its owning actor.
 /// @derived ShooterGameServer.pdb AShooterPlayerController::ServerRequestActorItems_Implementation (0x00e567e0)
-fn ArkServer.send_owned_items(mut srv: ArkServer, pi: u64, owner: NetworkGuid, include_inventory: bool) {
+fn ArkServer.send_owned_items(mut srv: ArkServer, pi: u64, owner: NetworkGuid, include_inventory: bool) needs { std.sys.Fs } {
     if srv.inventory_of_actor(pi, owner) is .Some(inventory) {
         srv.send_requested_items(pi, inventory, include_inventory)
     } else {
@@ -260,7 +261,7 @@ fn ArkServer.sync_peer_inventory_items(
     pi: u64,
     target_inv: NetworkGuid,
     equipped_only: bool,
-) {
+) needs { std.sys.Fs } {
     let .Some(ai) = srv.peers[pi].player_actor_idx else { return }
     let own = target_inv == srv.peers[pi].inv_comp_guid
     // Stock serves anyone the equipped list (it is what draws saddles and armour); the bag only
@@ -316,7 +317,7 @@ fn ArkServer.sync_peer_inventory_items(
 /// @derived ShooterGameServer.pdb UPrimalInventoryComponent::InventoryItems bIsEngram
 priv fn ArkServer.saved_recipes(srv: ArkServer, inv: ActorInventory) -> Vec<NetworkGuid> {
     let out = Vec.new<NetworkGuid>()
-    for i in 0..inv.items.len() { if inv.items[i].is_engram { out.push(srv.item_guids.guid_for(inv.items[i].kind)) } }
+    for i in 0..inv.items.len() { if inv.items[i].is_listed_recipe() { out.push(srv.item_guids.guid_for(inv.items[i].kind)) } }
     out
 }
 
@@ -347,7 +348,7 @@ fn ArkServer.container_underwater(srv: ArkServer, si: u64, spec: ContainerProces
 }
 
 /// @derived ShooterGameServer.pdb UPrimalInventoryComponent::ServerRequestItems (0x0075e070), APrimalStructureItemContainer::ClientNotifyInventoryItemChange (0x009be280)
-fn ArkServer.refresh_container_viewers(mut srv: ArkServer, guid: NetworkGuid, except: Option<u64>) {
+fn ArkServer.refresh_container_viewers(mut srv: ArkServer, guid: NetworkGuid, except: Option<u64>) needs { std.sys.Fs } {
     for pi in 0..srv.peers.len() {
         if except != .Some(pi) && srv.peers[pi].handshake.state == .Joined && srv.peers[pi].viewing_container == guid {
             srv.sync_peer_inventory_items(pi, guid, false)
@@ -356,7 +357,7 @@ fn ArkServer.refresh_container_viewers(mut srv: ArkServer, guid: NetworkGuid, ex
 }
 
 /// @derived ShooterGameServer.pdb APrimalStructureItemContainer::ConsumeFuel (0x009bc500), UPrimalInventoryComponent::TickCraftQueue (0x0077b6e0)
-fn ArkServer.step_structure_processors(mut srv: ArkServer, seconds: f64) {
+fn ArkServer.step_structure_processors(mut srv: ArkServer, seconds: f64) needs { std.sys.Fs } {
     for si in 0..srv.structures.structures.len() {
         let k = srv.structures.structures[si].kind.to_u64()
         if k >= srv.container_processors.len() { continue }
@@ -460,6 +461,7 @@ fn ArkServer.send_weapon_rpc(mut srv: ArkServer, pi: u64, func_name: str, args: 
         NetError { .. } => .None
     }
     if res is .Some((b, ex)) {
+        if !b.reliable && !srv.peers[pi].conn.is_net_ready() { return false }
         return srv.queue_peer_bunch(pi, move b, ex)
     }
     false
@@ -485,6 +487,7 @@ fn ArkServer.send_char_rpc(mut srv: ArkServer, pi: u64, func_name: str, args: Ve
         NetError { .. } => .None
     }
     if res is .Some((b, ex)) {
+        if !b.reliable && !srv.peers[pi].conn.is_net_ready() { return false }
         return srv.queue_peer_bunch(pi, move b, ex)
     }
     false
@@ -511,6 +514,7 @@ fn ArkServer.send_inv_rpc(mut srv: ArkServer, pi: u64, func_name: str, args: Vec
         NetError { .. } => .None
     }
     if res is .Some((b, ex)) {
+        if !b.reliable && !srv.peers[pi].conn.is_net_ready() { return false }
         return srv.queue_peer_bunch(pi, move b, ex)
     }
     false

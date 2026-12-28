@@ -8,7 +8,6 @@ export const NATIVE_SUBCOMMANDS = [
   "hygiene-check",
   "maps-check",
   "offset-lint",
-  "stock-drift",
   "symbols",
   "files",
   "search",
@@ -127,10 +126,6 @@ export function buildNativeInvocation(
       const targetRoot = positional[0] ? path.resolve(cwd, positional[0]) : repoRoot;
       const flags = rest.filter((a) => a.startsWith("--"));
       return { args: [cmd, targetRoot, ...flags], cwd };
-    }
-
-    case "stock-drift": {
-      return { args: ["stock-drift", "--root", repoRoot, ...rest], cwd };
     }
 
     case "symbols": {

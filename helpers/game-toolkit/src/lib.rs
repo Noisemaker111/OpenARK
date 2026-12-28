@@ -3,6 +3,7 @@
 //! ([`ue`]), typed function pointers and vtable calls ([`call`]), RAII
 //! page-protection patching ([`patch`]), hook installation ([`hook`]), and
 //! fix-module scaffolding ([`fix`]), fetch-ahead for pointer-chasing loops ([`warm`]), 
+//! new versions of a loaded mod ([`mod_reload`]),
 //! the garbage collector's walks over every object ([`objects`]), and in-place shader swaps ([`d3d11`]).
 //!
 //! Game-specific facts (offsets, name-table layout, hook backends) stay in
@@ -15,6 +16,7 @@ pub mod call;
 pub mod d3d11;
 pub mod fix;
 pub mod hook;
+pub mod mod_reload;
 pub mod objects;
 pub mod patch;
 pub mod ptr;
