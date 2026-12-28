@@ -4,6 +4,13 @@ namespace blood_ark_functions
 
 priv fn network_tied_1(function: str, mut f: Frame) -> bool {
     match function {
+        "APlayerState::RecalculateAvgPing" => {
+            let this = APlayerState { ping: f.number(["this.Ping"]).to_u8(), exact_ping: f.f32(["this.ExactPing"]), ping_bucket_0_ping_sum: f.number(["this.PingBucket.0.PingSum"]).to_u16(), ping_bucket_0_ping_count: f.number(["this.PingBucket.0.PingCount"]).to_u8(), ping_bucket_1_ping_sum: f.number(["this.PingBucket.1.PingSum"]).to_u16(), ping_bucket_1_ping_count: f.number(["this.PingBucket.1.PingCount"]).to_u8(), ping_bucket_2_ping_sum: f.number(["this.PingBucket.2.PingSum"]).to_u16(), ping_bucket_2_ping_count: f.number(["this.PingBucket.2.PingCount"]).to_u8(), ping_bucket_3_ping_sum: f.number(["this.PingBucket.3.PingSum"]).to_u16(), ping_bucket_3_ping_count: f.number(["this.PingBucket.3.PingCount"]).to_u8() }
+            APlayerState.recalculate_avg_ping(mut this)
+            f.put(["this.Ping"], "${this.ping}")
+            f.put(["this.ExactPing"], f.heard.f32(this.exact_ping))
+            f.give("-")
+        }
         "FDinoSetup::NetSerialize" => {
             let this = FDinoSetup { b_net_info_from_client: f.bool(["this.bNetInfoFromClient"]) }
             let arg0 = FArchive { ar_is_loading: f.bool(["arg0.ArIsLoading"]) }
@@ -14,16 +21,60 @@ priv fn network_tied_1(function: str, mut f: Frame) -> bool {
             f.put(["arg2"], if arg2 { "T" } else { "F" })
             f.give(if given { "T" } else { "F" })
         }
+        "FNetGUIDCache::IsNetGUIDAuthority" => {
+            let this = FNetGUIDCache { driver: f.thing(["this.Driver"]) }
+            let this_driver = UNetDriver { server_connection: f.thing(["this.Driver.ServerConnection"]) }
+            let given = FNetGUIDCache.is_net_guid_authority(this, this_driver, mut f.heard)
+            f.give(if given { "T" } else { "F" })
+        }
+        "FRepLayout::InitFromFunction" => {
+            let this = FRepLayout { owner: f.thing(["this.Owner"]) }
+            let arg0 = f.thing(["arg0"])
+            let every_u_class: Map<u64, UClass> = Map.new()
+            every_u_class.insert(ark_place(1u64, 0i64), UClass { class_cast_flags: f.number(["this.ClassCastFlags"]) })
+            let every_u_field: Map<u64, UField> = Map.new()
+            every_u_field.insert(ark_place(1u64, 0i64), UField { class: f.thing(["this.Class"]), next: f.thing(["this.Next"]) })
+            let arg0_at = UFunction { children: f.thing(["arg0*.Children"]) }
+            FRepLayout.init_from_function(mut this, arg0, every_u_class, every_u_field, arg0_at, mut f.heard)
+            f.put(["this.Owner"], f.heard.thing(this.owner))
+            f.give("-")
+        }
+        "UActorChannel::ReadyForDormancy" => {
+            let this = UActorChannel { b_pending_dormancy: f.bool(["this.bPendingDormancy"]), start_becoming_dormant_time: f.f64(["this.StartBecomingDormantTime"]) }
+            let arg0 = f.bool(["arg0"])
+            let this_connection_driver = UNetDriver { time: f.f64(["this.Connection.Driver.Time"]) }
+            let given = UActorChannel.ready_for_dormancy(this, arg0, this_connection_driver)
+            f.give(if given { "T" } else { "F" })
+        }
+        "UActorChannel::StartBecomingDormant" => {
+            let this = UActorChannel { connection: f.thing(["this.Connection"]), b_pending_dormancy: f.bool(["this.bPendingDormancy"]), start_becoming_dormant_time: f.f64(["this.StartBecomingDormantTime"]) }
+            let this_connection = UNetConnection { driver: f.thing(["this.Connection.Driver"]) }
+            let this_connection_driver = UNetDriver { time: f.f64(["this.Connection.Driver.Time"]) }
+            UActorChannel.start_becoming_dormant(mut this, this_connection, this_connection_driver)
+            f.put(["this.bPendingDormancy"], if this.b_pending_dormancy { "T" } else { "F" })
+            f.put(["this.StartBecomingDormantTime"], f.heard.f64(this.start_becoming_dormant_time))
+            f.give("-")
+        }
         "UChannel::SetClosingFlag" => {
             let this = UChannel { closing: f.bool(["this.Closing"]) }
             UChannel.set_closing_flag(mut this)
             f.put(["this.Closing"], if this.closing { "T" } else { "F" })
             f.give("-")
         }
+        "UChannel::Tick" => {
+            let this = UChannel { b_pending_dormancy: f.bool(["this.bPendingDormancy"]) }
+            UChannel.tick(this, mut f.heard)
+            f.give("-")
+        }
         "UIpNetDriver::IsNetResourceValid" => {
             let this = UIpNetDriver { socket: f.thing(["this.Socket"]) }
             let given = UIpNetDriver.is_net_resource_valid(this)
             f.give(if given { "T" } else { "F" })
+        }
+        "UNetConnection::BattlEye_GetAddrAsInt" => {
+            let this = UNetConnection {  }
+            let given = UNetConnection.battl_eye_get_addr_as_int(this, mut f.heard)
+            f.give("${given}")
         }
         "UNetConnection::GetDriver" => {
             let this = UNetConnection { driver: f.thing(["this.Driver"]) }
@@ -40,6 +91,28 @@ priv fn network_tied_1(function: str, mut f: Frame) -> bool {
         "UNetDriver::IsServer" => {
             let this = UNetDriver { server_connection: f.thing(["this.ServerConnection"]) }
             let given = UNetDriver.is_server(this)
+            f.give(if given { "T" } else { "F" })
+        }
+        "UPackageMapClient::InternalLoadObject" => {
+            let this = UPackageMapClient {  }
+            let arg0 = FArchive { ar_is_error: f.bool(["arg0.ArIsError"]) }
+            let arg1 = f.thing(["arg1"])
+            let arg2 = f.number(["arg2"]).to_i32()
+            let given = UPackageMapClient.internal_load_object(this, mut arg0, mut arg1, arg2, mut f.heard)
+            f.put(["arg0.ArIsError"], if arg0.ar_is_error { "T" } else { "F" })
+            f.put(["arg1"], f.heard.thing(arg1))
+            f.give("(NetworkGUID Value=${given.value})")
+        }
+        "UScriptStruct::TCppStructOps<FDinoSetup>::NetSerialize" => {
+            let this = UScriptStruct_TCppStructOps_FDinoSetup {  }
+            let arg0 = FArchive { ar_is_loading: f.bool(["arg0.ArIsLoading"]) }
+            let arg1 = f.thing(["arg1"])
+            let arg2 = f.bool(["arg2"])
+            let arg3 = f.thing(["arg3"])
+            let arg3_at = FDinoSetup { b_net_info_from_client: f.bool(["arg3*.bNetInfoFromClient"]) }
+            let given = UScriptStruct_TCppStructOps_FDinoSetup.net_serialize(this, arg0, arg1, mut arg2, arg3, mut arg3_at, mut f.heard)
+            f.put(["arg2"], if arg2 { "T" } else { "F" })
+            f.put(["arg3*.bNetInfoFromClient"], if arg3_at.b_net_info_from_client { "T" } else { "F" })
             f.give(if given { "T" } else { "F" })
         }
         _ => return false

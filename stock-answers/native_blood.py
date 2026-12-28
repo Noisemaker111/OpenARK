@@ -237,6 +237,8 @@ class Writer:
             return f"(if {self.b(n.a[0])} {{ {self.b(n.a[1])} }} else {{ {self.b(n.a[2])} }})"
         if op == "eq":
             return self.compare(n, "==")
+        if op in ("ult", "slt") and (self.of_a_name(n.a[0]) or self.of_a_name(n.a[1])):
+            raise NotPlain("asks which name comes first")
         if op == "ult":
             return f"({self.u(n.a[0])} < {self.u(n.a[1])})"
         if op == "slt":
@@ -254,8 +256,27 @@ class Writer:
             return f"({self.b(n.a[0])} != {self.b(n.a[1])})"
         raise NotPlain("no Blood for the condition " + op)
 
+    def of_a_name(self, n):
+        """Whether this is a name, or the half of it that says which text it is."""
+        if n.op == "ext" and n.a[1] == 0 and n.w == 32:
+            n = n.a[0]
+        return n.op == "named" or n.op in ("leaf", "elem") and n.a[-1].kind == "name"
+
+    def name(self, n):
+        """A name. ARK's own code says its built-in ones by number."""
+        if n.op == "ite":
+            return f"(if {self.b(n.a[0])} {{ {self.name(n.a[1])} }} else {{ {self.name(n.a[2])} }})"
+        if n.op != "const" or not n.a[0] & 0xffffffff:
+            return self.u(n)
+        text = self.fn.made.built_in.get(n.a[0] & 0xffffffff)
+        if text is None:
+            raise NotPlain("a number for a name nobody knows")
+        return self.fn.made.own_name(text, n.a[0] >> 32, n.w)
+
     def compare(self, n, sign):
         a, b = n.a
+        if self.of_a_name(a) or self.of_a_name(b):
+            return f"({self.name(a)} {sign} {self.name(b)})"
         signed = any(x.op == "leaf" and x.a[1].kind in SIGNED for x in (a, b)) and a.w == wide(a.w)
         view = self.s if signed else self.u
         return f"({view(a)} {sign} {view(b)})"
@@ -268,7 +289,7 @@ class Writer:
             return self.s(n)
         if k in ("f32", "f64"):
             return self.f(n)
-        return self.u(n)
+        return self.name(n) if k == "name" else self.u(n)
 
 
 def blood_kind(leaf):
@@ -706,7 +727,7 @@ class Function:
             raise NotPlain("hands on a small struct")
         k = leaves[0].kind
         if k == "name":
-            return f"heard.name({w.u(v)})"
+            return f"heard.name({w.name(v)})"
         if k in ("f32", "f64"):
             return f"heard.{k}({w.f(v)})"
         if k == "bool":
@@ -736,6 +757,7 @@ class Made:
     def __init__(self, reader):
         self.reader, self.places = reader, reader.places
         self.types, self.fields, self.methods, self.used = {}, defaultdict(dict), {}, set()
+        self.built_in = {v: k.removeprefix("NAME_") for k, v in reversed(reader.a.layouts.enum("EName").items())}
         self.functions, self.why, self.symbols, self.classes, self.names = [], {}, {}, {}, {}
 
     def use(self, kind):
@@ -772,9 +794,9 @@ class Made:
             self.fields = defaultdict(dict, before)
             self.types = types
 
-    def own_name(self, text, number):
+    def own_name(self, text, number, width=64):
         """A name of the program's own: its place in `ark_names`, above every index a run gives out itself."""
-        return f"{number << 32 | 0x80000000 | self.names.setdefault(text, len(self.names)):#x}u64"
+        return f"{number << 32 | 0x80000000 | self.names.setdefault(text, len(self.names)):#x}u{width}"
 
     def at_start(self, leaf):
         """What a value of the program's own is once the program has started."""

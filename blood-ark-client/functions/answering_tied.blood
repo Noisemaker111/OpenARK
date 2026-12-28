@@ -33,10 +33,34 @@ priv fn answering_tied_1(function: str, mut f: Frame) -> bool {
             f.put(["this.BeaconConnection"], f.heard.thing(this.beacon_connection))
             f.give("-")
         }
+        "AOnlineBeaconClient::OnNetCleanup" => {
+            let this = AOnlineBeaconClient { beacon_owner: f.thing(["this.BeaconOwner"]) }
+            let arg0 = f.thing(["arg0"])
+            let every_u_class: Map<u64, UClass> = Map.new()
+            every_u_class.insert(ark_place(1u64, 0i64), UClass { super_struct: f.thing(["this.SuperStruct"]) })
+            let this_beacon_owner = AOnlineBeaconHostObject { owner: f.thing(["this.BeaconOwner.Owner"]) }
+            let this_beacon_owner_owner = AActor { class: f.thing(["this.BeaconOwner.Owner.Class"]) }
+            AOnlineBeaconClient.on_net_cleanup(this, arg0, every_u_class, this_beacon_owner, this_beacon_owner_owner, mut f.heard)
+            f.give("-")
+        }
         "AOnlineBeaconHost::GetListenPort" => {
             let this = AOnlineBeaconHost { listen_port: f.number(["this.ListenPort"]).to_i32() }
             let given = AOnlineBeaconHost.get_listen_port(this)
             f.give("${given}")
+        }
+        "AOnlineBeaconHostObject::RemoveClientActor" => {
+            let this = AOnlineBeaconHostObject { owner: f.thing(["this.Owner"]) }
+            let arg0 = f.thing(["arg0"])
+            let every_u_class: Map<u64, UClass> = Map.new()
+            every_u_class.insert(ark_place(1u64, 0i64), UClass { super_struct: f.thing(["this.SuperStruct"]) })
+            let this_owner = AActor { class: f.thing(["this.Owner.Class"]) }
+            AOnlineBeaconHostObject.remove_client_actor(this, arg0, every_u_class, this_owner, mut f.heard)
+            f.give("-")
+        }
+        "APartyBeaconHost::GetPartyBeaconHostClass" => {
+            let this = APartyBeaconHost {  }
+            let given = APartyBeaconHost.get_party_beacon_host_class(this)
+            f.give("(TSubclassOf<UPartyBeaconState> Class=${f.heard.thing(given.class)})")
         }
         "APartyBeaconHost::InitFromBeaconState" => {
             let this = APartyBeaconHost { state: f.thing(["this.State"]) }
@@ -44,6 +68,28 @@ priv fn answering_tied_1(function: str, mut f: Frame) -> bool {
             let given = APartyBeaconHost.init_from_beacon_state(mut this, arg0)
             f.put(["this.State"], f.heard.thing(this.state))
             f.give(if given { "T" } else { "F" })
+        }
+        "APlayerController::ClientIgnoreLookInput_Implementation" => {
+            let this = APlayerController { ignore_look_input: f.number(["this.IgnoreLookInput"]).to_u8() }
+            let arg0 = f.bool(["arg0"])
+            APlayerController.client_ignore_look_input_implementation(mut this, arg0, mut f.heard)
+            f.put(["this.IgnoreLookInput"], "${this.ignore_look_input}")
+            f.give("-")
+        }
+        "APlayerController::ClientIgnoreMoveInput_Implementation" => {
+            let this = APlayerController { ignore_move_input: f.number(["this.IgnoreMoveInput"]).to_u8() }
+            let arg0 = f.bool(["arg0"])
+            APlayerController.client_ignore_move_input_implementation(mut this, arg0, mut f.heard)
+            f.put(["this.IgnoreMoveInput"], "${this.ignore_move_input}")
+            f.give("-")
+        }
+        "APlayerController::ClientProcessNetExecCommandUnreliable_Implementation" => {
+            let this = APlayerController {  }
+            let arg0 = f.thing(["arg0"])
+            let arg1 = f.name(["arg1"])
+            let arg2 = FNetExecParams {  }
+            APlayerController.client_process_net_exec_command_unreliable_implementation(this, arg0, arg1, arg2, mut f.heard)
+            f.give("-")
         }
         "APlayerController::ClientRepObjRef_Implementation" => {
             let this = APlayerController {  }
@@ -57,10 +103,62 @@ priv fn answering_tied_1(function: str, mut f: Frame) -> bool {
             f.put(["this.MuteList.bHasVoiceHandshakeCompleted"], if this.mute_list_b_has_voice_handshake_completed { "T" } else { "F" })
             f.give("-")
         }
+        "APrimalBotAIController::WantsAttackPriority" => {
+            let this = APrimalBotAIController { object_flags: f.number(["this.ObjectFlags"]).to_u32(), target: f.thing(["this.Target"]) }
+            let given = APrimalBotAIController.wants_attack_priority(this, mut f.heard)
+            f.give(if given { "T" } else { "F" })
+        }
+        "APrimalBotCharacter::CanRideDino" => {
+            let row1: Vec<TSubclassOf_APrimalDinoCharacter> = []
+            for i in 0..f.count("this.RideableDinoClasses") {
+                row1.push(TSubclassOf_APrimalDinoCharacter { class: f.thing(["this.RideableDinoClasses.$i.Class"]) })
+            }
+            let this = APrimalBotCharacter { rideable_dino_classes: row1, rideable_dino_classes_count: f.number(["this.RideableDinoClasses#num"]).to_i32() }
+            let arg0 = f.thing(["arg0"])
+            let every_u_class: Map<u64, UClass> = Map.new()
+            every_u_class.insert(ark_place(1u64, 0i64), UClass { super_struct: f.thing(["this.SuperStruct"]) })
+            let arg0_at = APrimalDinoCharacter { class: f.thing(["arg0*.Class"]) }
+            let given = APrimalBotCharacter.can_ride_dino(this, arg0, every_u_class, arg0_at, mut f.heard)
+            f.give(if given { "T" } else { "F" })
+        }
+        "APrimalBotCharacter::CurrentlyRiddenDino" => {
+            let this = APrimalBotCharacter { dino_being_ridden_object_index: f.number(["this.DinoBeingRidden.ObjectIndex"]).to_i32(), dino_being_ridden_object_serial_number: f.number(["this.DinoBeingRidden.ObjectSerialNumber"]).to_i32() }
+            let every_fu_object_item: Map<u64, FUObjectItem> = Map.new()
+            every_fu_object_item.insert(ark_place(1u64, 0i64), FUObjectItem { object: f.thing(["this.Object"]), serial_number: f.number(["this.SerialNumber"]).to_i32() })
+            let every_u_object_base: Map<u64, UObjectBase> = Map.new()
+            every_u_object_base.insert(ark_place(1u64, 0i64), UObjectBase { object_flags: f.number(["this.ObjectFlags"]).to_u32() })
+            let program = ArkProgram {}
+            let given = APrimalBotCharacter.currently_ridden_dino(this, every_fu_object_item, every_u_object_base, program, mut f.heard)
+            f.give(f.heard.thing(given))
+        }
+        "APrimalBotCharacter::GetMaxAttackRange" => {
+            let row1: Vec<FDinoAttackInfo> = []
+            for i in 0..f.count("this.AttackInfos") {
+                row1.push(FDinoAttackInfo { attack_range: f.f32(["this.AttackInfos.$i.AttackRange"]) })
+            }
+            let this = APrimalBotCharacter { attack_infos: row1, attack_infos_count: f.number(["this.AttackInfos#num"]).to_i32(), current_attack_index: f.number(["this.CurrentAttackIndex"]).to_u8(), last_attack_index: f.number(["this.LastAttackIndex"]).to_u8() }
+            let given = APrimalBotCharacter.get_max_attack_range(this, mut f.heard)
+            f.give(f.heard.f32(given))
+        }
+        "APrimalBotCharacter::GetMinAttackRange" => {
+            let row1: Vec<FDinoAttackInfo> = []
+            for i in 0..f.count("this.AttackInfos") {
+                row1.push(FDinoAttackInfo { min_attack_range: f.f32(["this.AttackInfos.$i.MinAttackRange"]) })
+            }
+            let this = APrimalBotCharacter { attack_infos: row1, attack_infos_count: f.number(["this.AttackInfos#num"]).to_i32(), current_attack_index: f.number(["this.CurrentAttackIndex"]).to_u8(), last_attack_index: f.number(["this.LastAttackIndex"]).to_u8() }
+            let given = APrimalBotCharacter.get_min_attack_range(this, mut f.heard)
+            f.give(f.heard.f32(given))
+        }
         "APrimalBotCharacter::IsUsingAlternateSkelMesh" => {
             let this = APrimalBotCharacter { b_is_using_alternate_mesh: f.bool(["this.bIsUsingAlternateMesh"]) }
             let given = APrimalBotCharacter.is_using_alternate_skel_mesh(this)
             f.give(if given { "T" } else { "F" })
+        }
+        "APrimalBuff::ProcessStaticPathing" => {
+            let this = APrimalBuff { instigator: f.thing(["this.Instigator"]) }
+            let arg0 = f.bool(["arg0"])
+            APrimalBuff.process_static_pathing(this, arg0, mut f.heard)
+            f.give("-")
         }
         "APrimalBuff_Companion::ClientAllowVRTeleport_Implementation" => {
             let this = APrimalBuff_Companion { debug_bypass_vr_teleport_restrictions: f.bool(["this.DebugBypassVRTeleportRestrictions"]) }
@@ -74,6 +172,45 @@ priv fn answering_tied_1(function: str, mut f: Frame) -> bool {
             APrimalBuff_Companion.client_toggle_force_monologue_implementation(mut this, arg0)
             f.put(["this.ForcedMonologueCheat"], if this.forced_monologue_cheat { "T" } else { "F" })
             f.give("-")
+        }
+        "APrimalCharacter::CanIgnoreImmobilizationTrap" => {
+            let row1: Vec<TSubclassOf_APrimalStructure> = []
+            for i in 0..f.count("this.ImmobilizationTrapsToIgnore") {
+                row1.push(TSubclassOf_APrimalStructure { class: f.thing(["this.ImmobilizationTrapsToIgnore.$i.Class"]) })
+            }
+            let this = APrimalCharacter { b_ignore_all_immobilization_traps: f.bool(["this.bIgnoreAllImmobilizationTraps"]), b_force_trigger_ignored_traps: f.bool(["this.bForceTriggerIgnoredTraps"]), b_prevent_immobilization: f.bool(["this.bPreventImmobilization"]), immobilization_traps_to_ignore: row1, immobilization_traps_to_ignore_count: f.number(["this.ImmobilizationTrapsToIgnore#num"]).to_i32() }
+            let arg0 = TSubclassOf_APrimalStructure { class: f.thing(["arg0.Class"]) }
+            let arg1 = f.bool(["arg1"])
+            let every_u_class: Map<u64, UClass> = Map.new()
+            every_u_class.insert(ark_place(1u64, 0i64), UClass { super_struct: f.thing(["this.SuperStruct"]) })
+            let given = APrimalCharacter.can_ignore_immobilization_trap(this, arg0, mut arg1, every_u_class, mut f.heard)
+            f.put(["arg1"], if arg1 { "T" } else { "F" })
+            f.give(if given { "T" } else { "F" })
+        }
+        "APrimalCharacter::ClientDidPoop_Implementation" => {
+            let this = APrimalCharacter { controller: f.thing(["this.Controller"]) }
+            APrimalCharacter.client_did_poop_implementation(this, mut f.heard)
+            f.give("-")
+        }
+        "APrimalCharacter::ClientFailedPoop_Implementation" => {
+            let this = APrimalCharacter { controller: f.thing(["this.Controller"]) }
+            APrimalCharacter.client_failed_poop_implementation(this, mut f.heard)
+            f.give("-")
+        }
+        "APrimalCharacter::GetNearestBoneIndexForDrag" => {
+            let this = APrimalCharacter {  }
+            let arg0 = f.thing(["arg0"])
+            let arg1 = FVector {  }
+            let arg0_at = APrimalCharacter { mesh_object: f.thing(["arg0*.Mesh.Object"]) }
+            let arg0_at_mesh_object = USkeletalMeshComponent { skeletal_mesh: f.thing(["arg0*.Mesh.Object.SkeletalMesh"]), physics_asset_override: f.thing(["arg0*.Mesh.Object.PhysicsAssetOverride"]), root_body_index: f.number(["arg0*.Mesh.Object.RootBodyIndex"]).to_i32() }
+            let arg0_at_mesh_object_skeletal_mesh = USkeletalMesh { physics_asset: f.thing(["arg0*.Mesh.Object.SkeletalMesh.PhysicsAsset"]) }
+            let given = APrimalCharacter.get_nearest_bone_index_for_drag(this, arg0, arg1, arg0_at, arg0_at_mesh_object, arg0_at_mesh_object_skeletal_mesh, mut f.heard)
+            f.give("${given}")
+        }
+        "APrimalCharacter::UseFastTurretTargeting" => {
+            let this = APrimalCharacter { b_force_turret_fast_targeting: f.bool(["this.bForceTurretFastTargeting"]) }
+            let given = APrimalCharacter.use_fast_turret_targeting(this, mut f.heard)
+            f.give(if given { "T" } else { "F" })
         }
         "APrimalStructure::NetResetClientReceivedStructuersPlacedOnFloors_Implementation" => {
             let this = APrimalStructure { b_client_received_structures_placed_on_floor: f.bool(["this.bClientReceivedStructuresPlacedOnFloor"]) }
@@ -93,6 +230,16 @@ priv fn answering_tied_1(function: str, mut f: Frame) -> bool {
             let arg0 = f.f32(["arg0"])
             let given = APrimalStructureBearTrap.is_trap_prepared(this, arg0)
             f.give(if given { "T" } else { "F" })
+        }
+        "APrimalStructureBearTrap::TriggerTouched" => {
+            let this = APrimalStructureBearTrap { current_trap_state: f.number(["this.CurrentTrapState"]).to_i8() }
+            let arg0 = f.thing(["arg0"])
+            let arg1 = f.thing(["arg1"])
+            let arg2 = f.number(["arg2"]).to_i32()
+            let arg3 = f.bool(["arg3"])
+            let arg4 = FHitResult {  }
+            APrimalStructureBearTrap.trigger_touched(this, arg0, arg1, arg2, arg3, arg4, mut f.heard)
+            f.give("-")
         }
         "APrimalStructureElevatorPlatform::PostNetReceiveLocationAndRotation" => {
             let this = APrimalStructureElevatorPlatform { replicated_movement_location_z: f.f32(["this.ReplicatedMovement.Location.Z"]), replicated_z: f.f32(["this.ReplicatedZ"]) }
@@ -123,11 +270,38 @@ priv fn answering_tied_1(function: str, mut f: Frame) -> bool {
             let given = APrimalStructureTurret.get_skeletal_mesh_component(this)
             f.give(f.heard.thing(given))
         }
+        "APrimalTargetableActor::OnRep_ReplicatedHealth" => {
+            let this = APrimalTargetableActor { replicated_health: f.f32(["this.ReplicatedHealth"]), health: f.f32(["this.Health"]) }
+            APrimalTargetableActor.on_rep_replicated_health(mut this, mut f.heard)
+            f.put(["this.Health"], f.heard.f32(this.health))
+            f.give("-")
+        }
+        "ASOTFNotification::GetCurrentNotificationAlpha" => {
+            let row1: Vec<FSOTFNotificationInfo> = []
+            for i in 0..f.count("this.NotificationsQueue") {
+                row1.push(FSOTFNotificationInfo { type_: f.number(["this.NotificationsQueue.$i.Type"]).to_u8() })
+            }
+            let this = ASOTFNotification { object_flags: f.number(["this.ObjectFlags"]).to_u32(), fade_out_interval: f.f32(["this.FadeOutInterval"]), fade_in_interval: f.f32(["this.FadeInInterval"]), notifications_queue: row1, notifications_queue_count: f.number(["this.NotificationsQueue#num"]).to_i32(), current_notification_b_is_active: f.bool(["this.CurrentNotification.bIsActive"]), current_notification_start_display_time: f.f64(["this.CurrentNotification.StartDisplayTime"]), current_notification_display_interval: f.f32(["this.CurrentNotification.DisplayInterval"]), current_notification_type: f.number(["this.CurrentNotification.Type"]).to_u8() }
+            let every_u_world: Map<u64, UWorld> = Map.new()
+            every_u_world.insert(ark_place(1u64, 0i64), UWorld { time_seconds: f.f64(["this.TimeSeconds"]) })
+            let this_outer = ULevel { object_flags: f.number(["this.Outer.ObjectFlags"]).to_u32(), owning_world: f.thing(["this.Outer.OwningWorld"]) }
+            let given = ASOTFNotification.get_current_notification_alpha(this, every_u_world, this_outer, mut f.heard)
+            f.give(f.heard.f32(given))
+        }
         "ASOTFNotification::GetDefaultDisplayInterval" => {
             let this = ASOTFNotification { default_notification_interval: f.f32(["this.DefaultNotificationInterval"]) }
             let arg0 = f.number(["arg0"]).to_u8()
             let given = ASOTFNotification.get_default_display_interval(this, arg0)
             f.give(f.heard.f32(given))
+        }
+        "ASOTFNotification::IsAnyVictoryNotificationInQueue" => {
+            let row1: Vec<FSOTFNotificationInfo> = []
+            for i in 0..f.count("this.NotificationsQueue") {
+                row1.push(FSOTFNotificationInfo { type_: f.number(["this.NotificationsQueue.$i.Type"]).to_u8() })
+            }
+            let this = ASOTFNotification { notifications_queue: row1, notifications_queue_count: f.number(["this.NotificationsQueue#num"]).to_i32() }
+            let given = ASOTFNotification.is_any_victory_notification_in_queue(this, mut f.heard)
+            f.give(if given { "T" } else { "F" })
         }
         "ASOTFNotification::IsNotificationActive" => {
             let this = ASOTFNotification { current_notification_b_is_active: f.bool(["this.CurrentNotification.bIsActive"]) }
@@ -138,6 +312,14 @@ priv fn answering_tied_1(function: str, mut f: Frame) -> bool {
             let this = AShooterCharacter { last_requested_tribe_time: f.f64(["this.LastRequestedTribeTime"]) }
             AShooterCharacter.client_clear_tribe_request_implementation(mut this)
             f.put(["this.LastRequestedTribeTime"], f.heard.f64(this.last_requested_tribe_time))
+            f.give("-")
+        }
+        "AShooterCharacter::ClientNotifyLevelUp_Implementation" => {
+            let this = AShooterCharacter { object_flags: f.number(["this.ObjectFlags"]).to_u32() }
+            let every_u_world: Map<u64, UWorld> = Map.new()
+            every_u_world.insert(ark_place(1u64, 0i64), UWorld { net_driver: f.thing(["this.NetDriver"]) })
+            let this_outer = ULevel { object_flags: f.number(["this.Outer.ObjectFlags"]).to_u32(), owning_world: f.thing(["this.Outer.OwningWorld"]) }
+            AShooterCharacter.client_notify_level_up_implementation(this, every_u_world, this_outer, mut f.heard)
             f.give("-")
         }
         "AShooterCharacter::ClientReceiveNextWeaponID_Implementation" => {
@@ -182,6 +364,23 @@ priv fn answering_tied_1(function: str, mut f: Frame) -> bool {
             let given = AShooterPlayerController.get3_d_values_are_dirty(this)
             f.give(if given { "T" } else { "F" })
         }
+        "AShooterProjectile_Swarm::GetNumberOfBoidsInFlight" => {
+            let row1: Vec<FBoid> = []
+            for i in 0..f.count("this.SwarmData") {
+                row1.push(FBoid { b_is_alive: f.bool(["this.SwarmData.$i.bIsAlive"]) })
+            }
+            let this = AShooterProjectile_Swarm { swarm_data: row1, swarm_data_count: f.number(["this.SwarmData#num"]).to_i32() }
+            let given = AShooterProjectile_Swarm.get_number_of_boids_in_flight(this, mut f.heard)
+            f.give("${given}")
+        }
+        "AShooterProjectile_Swarm::TimeSinceProjectileSpawn" => {
+            let this = AShooterProjectile_Swarm { object_flags: f.number(["this.ObjectFlags"]).to_u32(), projectile_spawn_time: f.f64(["this.ProjectileSpawnTime"]) }
+            let every_u_world: Map<u64, UWorld> = Map.new()
+            every_u_world.insert(ark_place(1u64, 0i64), UWorld { time_seconds: f.f64(["this.TimeSeconds"]) })
+            let this_outer = ULevel { object_flags: f.number(["this.Outer.ObjectFlags"]).to_u32(), owning_world: f.thing(["this.Outer.OwningWorld"]) }
+            let given = AShooterProjectile_Swarm.time_since_projectile_spawn(this, every_u_world, this_outer, mut f.heard)
+            f.give(f.heard.f32(given))
+        }
         "AShooterWeapon_MeleeLock::OnRep_LockValue" => {
             let this = AShooterWeapon_MeleeLock { lock_value: f.f32(["this.LockValue"]), lock_vfx_value: f.f32(["this.LockVFXValue"]) }
             AShooterWeapon_MeleeLock.on_rep_lock_value(mut this)
@@ -222,10 +421,29 @@ priv fn answering_tied_1(function: str, mut f: Frame) -> bool {
             let given = FImageWrapperBase.get_height(this)
             f.give("${given}")
         }
+        _ => return false
+    }
+    true
+}
+
+priv fn answering_tied_2(function: str, mut f: Frame) -> bool {
+    match function {
         "FJsonValue::TryGetNumber#1" => {
             let this = FJsonValue {  }
             let arg0 = f.f64(["arg0"])
             let given = FJsonValue.try_get_number_1(this, arg0)
+            f.give(if given { "T" } else { "F" })
+        }
+        "FJsonValue::TryGetNumber#2" => {
+            let this = FJsonValue {  }
+            let arg0 = f.number(["arg0"]).to_i32()
+            let given = FJsonValue.try_get_number_2(this, arg0, mut f.heard)
+            f.give(if given { "T" } else { "F" })
+        }
+        "FJsonValue::TryGetNumber#3" => {
+            let this = FJsonValue {  }
+            let arg0 = f.number(["arg0"]).to_u32()
+            let given = FJsonValue.try_get_number_3(this, arg0, mut f.heard)
             f.give(if given { "T" } else { "F" })
         }
         "FMath::CInterpTo" => {
@@ -235,6 +453,16 @@ priv fn answering_tied_1(function: str, mut f: Frame) -> bool {
             let arg3 = f.f32(["arg3"])
             let given = FMath.c_interp_to(arg0, arg1, arg2, arg3)
             f.give("(LinearColor R=${f.heard.f32(given.r)},G=${f.heard.f32(given.g)},B=${f.heard.f32(given.b)},A=${f.heard.f32(given.a)})")
+        }
+        "FMath::UnwindRadians" => {
+            let arg0 = f.f32(["arg0"])
+            let given = FMath.unwind_radians(arg0, mut f.heard)
+            f.give(f.heard.f32(given))
+        }
+        "FProjectileArc::GetStartDirection" => {
+            let this = FProjectileArc { start_direction_x: f.f32(["this.StartDirection.X"]), start_direction_y: f.f32(["this.StartDirection.Y"]), start_direction_z: f.f32(["this.StartDirection.Z"]), world_rotation_pitch: f.f32(["this.WorldRotation.Pitch"]), world_rotation_yaw: f.f32(["this.WorldRotation.Yaw"]), world_rotation_roll: f.f32(["this.WorldRotation.Roll"]) }
+            let given = FProjectileArc.get_start_direction(this, mut f.heard)
+            f.give("(Vector X=${f.heard.f32(given.x)},Y=${f.heard.f32(given.y)},Z=${f.heard.f32(given.z)})")
         }
         "FSlideData::ForceComplete" => {
             let this = FSlideData { cur_time: f.f32(["this.CurTime"]), duration: f.f32(["this.Duration"]) }
@@ -251,6 +479,30 @@ priv fn answering_tied_1(function: str, mut f: Frame) -> bool {
             let this = FSlideData { cur_time: f.f32(["this.CurTime"]), duration: f.f32(["this.Duration"]) }
             let given = FSlideData.is_complete(this)
             f.give(if given { "T" } else { "F" })
+        }
+        "FTribeData::GetBestRankGroupForRank" => {
+            let row1: Vec<FTribeRankGroup> = []
+            for i in 0..f.count("this.TribeRankGroups") {
+                row1.push(FTribeRankGroup { rank_group_rank: f.number(["this.TribeRankGroups.$i.RankGroupRank"]).to_u8(), b_default_rank: f.bool(["this.TribeRankGroups.$i.bDefaultRank"]) })
+            }
+            let this = FTribeData { tribe_rank_groups: row1, tribe_rank_groups_count: f.number(["this.TribeRankGroups#num"]).to_i32() }
+            let arg0 = f.number(["arg0"]).to_i32()
+            let given = FTribeData.get_best_rank_group_for_rank(this, arg0, mut f.heard)
+            f.give("${given}")
+        }
+        "FTribeData::GetTribeRankGroupIndexForPlayer" => {
+            let row1: Vec<u32> = []
+            for i in 0..f.count("this.MembersPlayerDataID") {
+                row1.push(f.number(["this.MembersPlayerDataID.$i"]).to_u32())
+            }
+            let row2: Vec<u8> = []
+            for i in 0..f.count("this.MembersRankGroups") {
+                row2.push(f.number(["this.MembersRankGroups.$i"]).to_u8())
+            }
+            let this = FTribeData { members_player_data_id: row1, members_player_data_id_data: f.thing(["this.MembersPlayerDataID#data"]), members_player_data_id_count: f.number(["this.MembersPlayerDataID#num"]).to_i32(), members_rank_groups: row2, members_rank_groups_count: f.number(["this.MembersRankGroups#num"]).to_i32(), tribe_rank_groups_count: f.number(["this.TribeRankGroups#num"]).to_i32() }
+            let arg0 = f.number(["arg0"]).to_u32()
+            let given = FTribeData.get_tribe_rank_group_index_for_player(this, arg0, mut f.heard)
+            f.give("${given}")
         }
         "UActorComponent::IsPhysicsStateCreated" => {
             let this = UActorComponent { b_physics_state_created: f.bool(["this.bPhysicsStateCreated"]) }
@@ -309,17 +561,57 @@ priv fn answering_tied_1(function: str, mut f: Frame) -> bool {
             f.put(["this.Pawn"], f.heard.thing(this.pawn))
             f.give("-")
         }
+        "UPrimalCableComponent::GetAttachEndOverrideComponent" => {
+            let this = UPrimalCableComponent { attach_end_to_override_component_object_index: f.number(["this.AttachEndTo.OverrideComponent.ObjectIndex"]).to_i32(), attach_end_to_override_component_object_serial_number: f.number(["this.AttachEndTo.OverrideComponent.ObjectSerialNumber"]).to_i32() }
+            let every_fu_object_item: Map<u64, FUObjectItem> = Map.new()
+            every_fu_object_item.insert(ark_place(1u64, 0i64), FUObjectItem { object: f.thing(["this.Object"]), serial_number: f.number(["this.SerialNumber"]).to_i32() })
+            let every_u_object_base: Map<u64, UObjectBase> = Map.new()
+            every_u_object_base.insert(ark_place(1u64, 0i64), UObjectBase { object_flags: f.number(["this.ObjectFlags"]).to_u32() })
+            let program = ArkProgram {}
+            let given = UPrimalCableComponent.get_attach_end_override_component(this, every_fu_object_item, every_u_object_base, program, mut f.heard)
+            f.give(f.heard.thing(given))
+        }
         "UPrimalCharacterStatusComponent::OnRep_ReplicatedExperiencePoints" => {
             let this = UPrimalCharacterStatusComponent { experience_points: f.f32(["this.ExperiencePoints"]), replicated_experience_points: f.f32(["this.ReplicatedExperiencePoints"]) }
             UPrimalCharacterStatusComponent.on_rep_replicated_experience_points(mut this)
             f.put(["this.ExperiencePoints"], f.heard.f32(this.experience_points))
             f.give("-")
         }
+        "UPrimalGameData::GetDinoGestationSetup" => {
+            let row1: Vec<FDinoBabySetup> = []
+            for i in 0..f.count("this.DinoGestationSetups") {
+                row1.push(FDinoBabySetup { dino_name_tag: f.name(["this.DinoGestationSetups.$i.DinoNameTag"]) })
+            }
+            let this = UPrimalGameData { dino_gestation_setups: row1, dino_gestation_setups_data: f.thing(["this.DinoGestationSetups#data"]), dino_gestation_setups_count: f.number(["this.DinoGestationSetups#num"]).to_i32() }
+            let arg0 = f.name(["arg0"])
+            let given = UPrimalGameData.get_dino_gestation_setup(this, arg0, mut f.heard)
+            f.give(f.heard.thing(given))
+        }
         "UPrimalInventoryComponent::ClientUpdateFreeCraftingMode_Implementation" => {
             let this = UPrimalInventoryComponent { b_free_crafting_mode: f.bool(["this.bFreeCraftingMode"]) }
             let arg0 = f.bool(["arg0"])
             UPrimalInventoryComponent.client_update_free_crafting_mode_implementation(mut this, arg0)
             f.put(["this.bFreeCraftingMode"], if this.b_free_crafting_mode { "T" } else { "F" })
+            f.give("-")
+        }
+        "UScriptStruct::TCppStructOps<FPartyReservation>::Construct" => {
+            let this = UScriptStruct_TCppStructOps_FPartyReservation {  }
+            let arg0 = f.thing(["arg0"])
+            let arg0_at = FPartyReservation { party_leader_unique_net_id_object: f.thing(["arg0*.PartyLeader.UniqueNetId.Object"]), party_leader_unique_net_id_shared_reference_count_reference_controller: f.thing(["arg0*.PartyLeader.UniqueNetId.SharedReferenceCount.ReferenceController"]), party_members_data: f.thing(["arg0*.PartyMembers#data"]), party_members_count: f.number(["arg0*.PartyMembers#num"]).to_i32(), party_members_room: f.number(["arg0*.PartyMembers#max"]).to_i32() }
+            UScriptStruct_TCppStructOps_FPartyReservation.construct(this, arg0, mut arg0_at)
+            f.put(["arg0*.PartyLeader.UniqueNetId.Object"], f.heard.thing(arg0_at.party_leader_unique_net_id_object))
+            f.put(["arg0*.PartyLeader.UniqueNetId.SharedReferenceCount.ReferenceController"], f.heard.thing(arg0_at.party_leader_unique_net_id_shared_reference_count_reference_controller))
+            f.put(["arg0*.PartyMembers#data"], f.heard.thing(arg0_at.party_members_data))
+            f.put(["arg0*.PartyMembers#num"], "${arg0_at.party_members_count}")
+            f.put(["arg0*.PartyMembers#max"], "${arg0_at.party_members_room}")
+            f.give("-")
+        }
+        "UStructurePaintingComponent::InitForDinos" => {
+            let this = UStructurePaintingComponent { outer: f.thing(["this.Outer"]), b_has_cached_owner: f.bool(["this.bHasCachedOwner"]), cached_owner: f.thing(["this.CachedOwner"]) }
+            let every_u_object: Map<u64, UObject> = Map.new()
+            every_u_object.insert(ark_place(1u64, 0i64), UObject { outer: f.thing(["this.Outer"]) })
+            UStructurePaintingComponent.init_for_dinos(mut this, every_u_object, mut f.heard)
+            f.put(["this.bHasCachedOwner"], if this.b_has_cached_owner { "T" } else { "F" })
             f.give("-")
         }
         "UTickingHelperComponent::SetComponentTickGroup" => {
@@ -329,6 +621,11 @@ priv fn answering_tied_1(function: str, mut f: Frame) -> bool {
             f.put(["this.PrimaryComponentTick.TickGroup"], "${this.primary_component_tick_tick_group}")
             f.put(["this.InitWithTickGroup"], "${this.init_with_tick_group}")
             f.give("-")
+        }
+        "UVictoryCore::IsConsoleServerBuild" => {
+            let program = ArkProgram {}
+            let given = UVictoryCore.is_console_server_build(program)
+            f.give(if given { "T" } else { "F" })
         }
         "UVictoryCore::RemovePitchAndRollFromRotator" => {
             let arg0 = FRotator { yaw: f.f32(["arg0.Yaw"]) }

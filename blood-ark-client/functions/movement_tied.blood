@@ -29,6 +29,33 @@ priv fn movement_tied_1(function: str, mut f: Frame) -> bool {
             let given = UCharacterMovementComponent.boost_air_control(this, arg0, arg1, arg2)
             f.give(f.heard.f32(given))
         }
+        "UCharacterMovementComponent::CanCrouchInCurrentState" => {
+            let this = UCharacterMovementComponent { updated_component: f.thing(["this.UpdatedComponent"]), nav_agent_props_b_can_crouch: f.bool(["this.NavAgentProps.bCanCrouch"]), character_owner: f.thing(["this.CharacterOwner"]), movement_mode: f.number(["this.MovementMode"]).to_u8() }
+            let given = UCharacterMovementComponent.can_crouch_in_current_state(this, mut f.heard)
+            f.give(if given { "T" } else { "F" })
+        }
+        "UCharacterMovementComponent::CanProneInCurrentState" => {
+            let this = UCharacterMovementComponent { updated_component: f.thing(["this.UpdatedComponent"]), character_owner: f.thing(["this.CharacterOwner"]), movement_mode: f.number(["this.MovementMode"]).to_u8() }
+            let given = UCharacterMovementComponent.can_prone_in_current_state(this, mut f.heard)
+            f.give(if given { "T" } else { "F" })
+        }
+        "UCharacterMovementComponent::CanStopPathFollowing" => {
+            let this = UCharacterMovementComponent { updated_component: f.thing(["this.UpdatedComponent"]), character_owner: f.thing(["this.CharacterOwner"]), movement_mode: f.number(["this.MovementMode"]).to_u8() }
+            let given = UCharacterMovementComponent.can_stop_path_following(this, mut f.heard)
+            f.give(if given { "T" } else { "F" })
+        }
+        "UCharacterMovementComponent::CanWalkOffLedges" => {
+            let this = UCharacterMovementComponent { character_owner: f.thing(["this.CharacterOwner"]), b_can_walk_off_ledges: f.bool(["this.bCanWalkOffLedges"]), b_can_walk_off_ledges_when_crouching: f.bool(["this.bCanWalkOffLedgesWhenCrouching"]) }
+            let this_character_owner = ACharacter { b_is_crouched: f.bool(["this.CharacterOwner.bIsCrouched"]) }
+            let given = UCharacterMovementComponent.can_walk_off_ledges(this, this_character_owner, mut f.heard)
+            f.give(if given { "T" } else { "F" })
+        }
+        "UCharacterMovementComponent::ComputeAnalogInputModifier" => {
+            let this = UCharacterMovementComponent { character_owner: f.thing(["this.CharacterOwner"]), max_acceleration: f.f32(["this.MaxAcceleration"]), acceleration_x: f.f32(["this.Acceleration.X"]), acceleration_y: f.f32(["this.Acceleration.Y"]), acceleration_z: f.f32(["this.Acceleration.Z"]) }
+            let this_character_owner = ACharacter { extra_max_acceleration_modifier: f.f32(["this.CharacterOwner.ExtraMaxAccelerationModifier"]) }
+            let given = UCharacterMovementComponent.compute_analog_input_modifier(this, this_character_owner, mut f.heard)
+            f.give(f.heard.f32(given))
+        }
         "UCharacterMovementComponent::ContextMoveReset" => {
             let this = UCharacterMovementComponent { last_time_stamp: f.f32(["this.LastTimeStamp"]), last_move_at_time: f.f64(["this.LastMoveAtTime"]) }
             UCharacterMovementComponent.context_move_reset(mut this)
@@ -45,6 +72,12 @@ priv fn movement_tied_1(function: str, mut f: Frame) -> bool {
             let this = UCharacterMovementComponent { character_owner: f.thing(["this.CharacterOwner"]), max_acceleration: f.f32(["this.MaxAcceleration"]) }
             let this_character_owner = ACharacter { extra_max_acceleration_modifier: f.f32(["this.CharacterOwner.ExtraMaxAccelerationModifier"]) }
             let given = UCharacterMovementComponent.get_max_acceleration(this, this_character_owner)
+            f.give(f.heard.f32(given))
+        }
+        "UCharacterMovementComponent::GetModifiedMaxAcceleration" => {
+            let this = UCharacterMovementComponent { character_owner: f.thing(["this.CharacterOwner"]), max_acceleration: f.f32(["this.MaxAcceleration"]) }
+            let this_character_owner = ACharacter { extra_max_acceleration_modifier: f.f32(["this.CharacterOwner.ExtraMaxAccelerationModifier"]) }
+            let given = UCharacterMovementComponent.get_modified_max_acceleration(this, this_character_owner, mut f.heard)
             f.give(f.heard.f32(given))
         }
         "UCharacterMovementComponent::GetMovementBase" => {
@@ -79,6 +112,21 @@ priv fn movement_tied_1(function: str, mut f: Frame) -> bool {
             let given = UCharacterMovementComponent.is_crouching(this, this_character_owner)
             f.give(if given { "T" } else { "F" })
         }
+        "UCharacterMovementComponent::IsFalling" => {
+            let this = UCharacterMovementComponent { updated_component: f.thing(["this.UpdatedComponent"]), character_owner: f.thing(["this.CharacterOwner"]), movement_mode: f.number(["this.MovementMode"]).to_u8() }
+            let given = UCharacterMovementComponent.is_falling(this, mut f.heard)
+            f.give(if given { "T" } else { "F" })
+        }
+        "UCharacterMovementComponent::IsFlying" => {
+            let this = UCharacterMovementComponent { updated_component: f.thing(["this.UpdatedComponent"]), character_owner: f.thing(["this.CharacterOwner"]), movement_mode: f.number(["this.MovementMode"]).to_u8() }
+            let given = UCharacterMovementComponent.is_flying(this, mut f.heard)
+            f.give(if given { "T" } else { "F" })
+        }
+        "UCharacterMovementComponent::IsMovingOnGround" => {
+            let this = UCharacterMovementComponent { updated_component: f.thing(["this.UpdatedComponent"]), character_owner: f.thing(["this.CharacterOwner"]), movement_mode: f.number(["this.MovementMode"]).to_u8() }
+            let given = UCharacterMovementComponent.is_moving_on_ground(this, mut f.heard)
+            f.give(if given { "T" } else { "F" })
+        }
         "UCharacterMovementComponent::IsOnWalkableFloor" => {
             let this = UCharacterMovementComponent { current_floor_b_blocking_hit: f.bool(["this.CurrentFloor.bBlockingHit"]), current_floor_b_walkable_floor: f.bool(["this.CurrentFloor.bWalkableFloor"]) }
             let given = UCharacterMovementComponent.is_on_walkable_floor(this)
@@ -90,6 +138,11 @@ priv fn movement_tied_1(function: str, mut f: Frame) -> bool {
             let given = UCharacterMovementComponent.is_prone(this, this_character_owner)
             f.give(if given { "T" } else { "F" })
         }
+        "UCharacterMovementComponent::IsSwimming" => {
+            let this = UCharacterMovementComponent { updated_component: f.thing(["this.UpdatedComponent"]), character_owner: f.thing(["this.CharacterOwner"]), movement_mode: f.number(["this.MovementMode"]).to_u8() }
+            let given = UCharacterMovementComponent.is_swimming(this, mut f.heard)
+            f.give(if given { "T" } else { "F" })
+        }
         "UCharacterMovementComponent::IsWithinEdgeTolerance" => {
             let this = UCharacterMovementComponent {  }
             let arg0 = FVector { x: f.f32(["arg0.X"]), y: f.f32(["arg0.Y"]) }
@@ -97,6 +150,12 @@ priv fn movement_tied_1(function: str, mut f: Frame) -> bool {
             let arg2 = f.f32(["arg2"])
             let given = UCharacterMovementComponent.is_within_edge_tolerance(this, arg0, arg1, arg2)
             f.give(if given { "T" } else { "F" })
+        }
+        "UCharacterMovementComponent::K2_GetModifiedMaxAcceleration" => {
+            let this = UCharacterMovementComponent { character_owner: f.thing(["this.CharacterOwner"]), max_acceleration: f.f32(["this.MaxAcceleration"]) }
+            let this_character_owner = ACharacter { extra_max_acceleration_modifier: f.f32(["this.CharacterOwner.ExtraMaxAccelerationModifier"]) }
+            let given = UCharacterMovementComponent.k2_get_modified_max_acceleration(this, this_character_owner, mut f.heard)
+            f.give(f.heard.f32(given))
         }
         "UCharacterMovementComponent::Launch" => {
             let this = UCharacterMovementComponent { b_pending_launch_no_lower_velocity: f.bool(["this.bPendingLaunchNoLowerVelocity"]), pending_launch_velocity_x: f.f32(["this.PendingLaunchVelocity.X"]), pending_launch_velocity_y: f.f32(["this.PendingLaunchVelocity.Y"]), pending_launch_velocity_z: f.f32(["this.PendingLaunchVelocity.Z"]) }
@@ -107,6 +166,56 @@ priv fn movement_tied_1(function: str, mut f: Frame) -> bool {
             f.put(["this.PendingLaunchVelocity.X"], f.heard.f32(this.pending_launch_velocity_x))
             f.put(["this.PendingLaunchVelocity.Y"], f.heard.f32(this.pending_launch_velocity_y))
             f.put(["this.PendingLaunchVelocity.Z"], f.heard.f32(this.pending_launch_velocity_z))
+            f.give("-")
+        }
+        "UCharacterMovementComponent::ModifySavedMoveAcceleration_PostRep" => {
+            let this = UCharacterMovementComponent { character_owner: f.thing(["this.CharacterOwner"]) }
+            let arg0 = FVector {  }
+            let this_character_owner = ACharacter { b_use_modify_saved_move_acceleration_pre_rep: f.bool(["this.CharacterOwner.bUse_ModifySavedMoveAcceleration_PreRep"]) }
+            let given = UCharacterMovementComponent.modify_saved_move_acceleration_post_rep(this, arg0, this_character_owner, mut f.heard)
+            f.give(if given { "T" } else { "F" })
+        }
+        "UCharacterMovementComponent::ModifySavedMoveAcceleration_PreRep" => {
+            let this = UCharacterMovementComponent { character_owner: f.thing(["this.CharacterOwner"]) }
+            let arg0 = FVector {  }
+            let this_character_owner = ACharacter { b_use_modify_saved_move_acceleration_pre_rep: f.bool(["this.CharacterOwner.bUse_ModifySavedMoveAcceleration_PreRep"]) }
+            let given = UCharacterMovementComponent.modify_saved_move_acceleration_pre_rep(this, arg0, this_character_owner, mut f.heard)
+            f.give(if given { "T" } else { "F" })
+        }
+        "UCharacterMovementComponent::NotifyBumpedPawn" => {
+            let this = UCharacterMovementComponent { character_owner: f.thing(["this.CharacterOwner"]), avoidance_lock_timer: f.f32(["this.AvoidanceLockTimer"]) }
+            let arg0 = f.thing(["arg0"])
+            UCharacterMovementComponent.notify_bumped_pawn(mut this, arg0, mut f.heard)
+            f.put(["this.AvoidanceLockTimer"], f.heard.f32(this.avoidance_lock_timer))
+            f.give("-")
+        }
+        "UCharacterMovementComponent::NotifyJumpApex" => {
+            let this = UCharacterMovementComponent { character_owner: f.thing(["this.CharacterOwner"]) }
+            UCharacterMovementComponent.notify_jump_apex(this, mut f.heard)
+            f.give("-")
+        }
+        "UCharacterMovementComponent::ScaleInputAcceleration" => {
+            let this = UCharacterMovementComponent { character_owner: f.thing(["this.CharacterOwner"]), max_acceleration: f.f32(["this.MaxAcceleration"]) }
+            let arg0 = FVector { x: f.f32(["arg0.X"]), y: f.f32(["arg0.Y"]), z: f.f32(["arg0.Z"]) }
+            let this_character_owner = ACharacter { extra_max_acceleration_modifier: f.f32(["this.CharacterOwner.ExtraMaxAccelerationModifier"]) }
+            let given = UCharacterMovementComponent.scale_input_acceleration(this, arg0, this_character_owner, mut f.heard)
+            f.give("(Vector X=${f.heard.f32(given.x)},Y=${f.heard.f32(given.y)},Z=${f.heard.f32(given.z)})")
+        }
+        "UCharacterMovementComponent::ShouldForceDedicatedTickEveryFrame" => {
+            let this = UCharacterMovementComponent { b_dedicated_force_ticking_every_frame: f.bool(["this.bDedicatedForceTickingEveryFrame"]), character_owner: f.thing(["this.CharacterOwner"]) }
+            let given = UCharacterMovementComponent.should_force_dedicated_tick_every_frame(this, mut f.heard)
+            f.give(if given { "T" } else { "F" })
+        }
+        "UCharacterMovementComponent::StopActiveMovement" => {
+            let this = UCharacterMovementComponent { acceleration_x: f.f32(["this.Acceleration.X"]), acceleration_y: f.f32(["this.Acceleration.Y"]), acceleration_z: f.f32(["this.Acceleration.Z"]), b_has_requested_velocity: f.bool(["this.bHasRequestedVelocity"]), requested_velocity_x: f.f32(["this.RequestedVelocity.X"]), requested_velocity_y: f.f32(["this.RequestedVelocity.Y"]), requested_velocity_z: f.f32(["this.RequestedVelocity.Z"]) }
+            UCharacterMovementComponent.stop_active_movement(mut this)
+            f.put(["this.Acceleration.X"], f.heard.f32(this.acceleration_x))
+            f.put(["this.Acceleration.Y"], f.heard.f32(this.acceleration_y))
+            f.put(["this.Acceleration.Z"], f.heard.f32(this.acceleration_z))
+            f.put(["this.bHasRequestedVelocity"], if this.b_has_requested_velocity { "T" } else { "F" })
+            f.put(["this.RequestedVelocity.X"], f.heard.f32(this.requested_velocity_x))
+            f.put(["this.RequestedVelocity.Y"], f.heard.f32(this.requested_velocity_y))
+            f.put(["this.RequestedVelocity.Z"], f.heard.f32(this.requested_velocity_z))
             f.give("-")
         }
         "UCharacterMovementComponent::VerifyClientTimeStamp" => {

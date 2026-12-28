@@ -2,6 +2,23 @@
 /// Do not edit: change the reader and run it again.
 namespace blood_ark_functions
 
+/// @derived ShooterGame.exe APlayerState::RecalculateAvgPing
+pub fn APlayerState.recalculate_avg_ping(mut this: APlayerState) {
+    let v1 = this.ping_bucket_0_ping_count.to_u32().wrapping_add(this.ping_bucket_1_ping_count.to_u32()).wrapping_add(this.ping_bucket_2_ping_count.to_u32()).wrapping_add(this.ping_bucket_3_ping_count.to_u32())
+    let v2 = if (((v1 & 0x80000000u32) != 0u32) || (v1 == 0u32)) { 0.0f32 } else { (this.ping_bucket_0_ping_sum.to_u32().to_i32().wrapping_add(this.ping_bucket_1_ping_sum.to_u32().to_i32()).wrapping_add(this.ping_bucket_2_ping_sum.to_u32().to_i32()).wrapping_add(this.ping_bucket_3_ping_sum.to_u32().to_i32()).to_f32() / this.ping_bucket_0_ping_count.to_u32().to_i32().wrapping_add(this.ping_bucket_1_ping_count.to_u32().to_i32()).wrapping_add(this.ping_bucket_2_ping_count.to_u32().to_i32()).wrapping_add(this.ping_bucket_3_ping_count.to_u32().to_i32()).to_f32()) }
+    let v3 = ark_whole_32_32((v2 * 0.25f32))
+    if v3 < 255i32 {
+        this.ping = v3.to_u32().to_u8()
+    } else {
+        this.ping = 255u8
+    }
+    if ((v1 & 0x80000000u32) != 0u32) || (v1 == 0u32) {
+        this.exact_ping = 0.0f32
+    } else {
+        this.exact_ping = (this.ping_bucket_0_ping_sum.to_u32().to_i32().wrapping_add(this.ping_bucket_1_ping_sum.to_u32().to_i32()).wrapping_add(this.ping_bucket_2_ping_sum.to_u32().to_i32()).wrapping_add(this.ping_bucket_3_ping_sum.to_u32().to_i32()).to_f32() / this.ping_bucket_0_ping_count.to_u32().to_i32().wrapping_add(this.ping_bucket_1_ping_count.to_u32().to_i32()).wrapping_add(this.ping_bucket_2_ping_count.to_u32().to_i32()).wrapping_add(this.ping_bucket_3_ping_count.to_u32().to_i32()).to_f32())
+    }
+}
+
 /// @derived ShooterGame.exe FDinoSetup::NetSerialize
 pub fn FDinoSetup.net_serialize(mut this: FDinoSetup, arg0: FArchive, arg1: u64, mut arg2: bool) -> bool {
     let was_b_net_info_from_client = this.b_net_info_from_client
@@ -10,14 +27,82 @@ pub fn FDinoSetup.net_serialize(mut this: FDinoSetup, arg0: FArchive, arg1: u64,
     true
 }
 
+/// @derived ShooterGame.exe FNetGUIDCache::IsNetGUIDAuthority
+/// Holds where a `UNetDriver` is taken to be of that class itself: one of a class made from it may do something else.
+pub fn FNetGUIDCache.is_net_guid_authority(this: FNetGUIDCache, this_driver: UNetDriver, mut heard: Heard) -> bool {
+    let v1 = this.driver == 0u64
+    if this.driver != 0u64 {
+        heard.call(">UNetDriver::IsServer(${heard.thing(this.driver)})")
+    }
+    (v1 || (this_driver.server_connection == 0u64))
+}
+
+/// @derived ShooterGame.exe FRepLayout::InitFromFunction
+/// Holds where a `UFunction` is taken to be of that class itself: one of a class made from it may do something else.
+pub fn FRepLayout.init_from_function(mut this: FRepLayout, arg0: u64, every_u_class: Map<u64, UClass>, every_u_field: Map<u64, UField>, arg0_at: UFunction, mut heard: Heard) {
+    let x1: u64 = 0
+    let way1: u8 = 0
+    let v1 = arg0 == 0u64
+    if arg0 != 0u64 {
+        x1 = if v1 { 0u64 } else { arg0_at.children }
+        loop {
+            let v2 = x1 == 0u64
+            if x1 != 0u64 {
+                heard.call(">one of several functions with the same code()")
+            }
+            way1 = if v2 { 1u8 } else if (x1 != 0u64) && (((every_u_class.lookup((every_u_field.lookup(x1) ?? UField {}).class) ?? UClass {}).class_cast_flags & 0x8000u64) != 0u64) { 2u8 } else { 0u8 }
+            if way1 != 0u8 { break }
+            x1 = (every_u_field.lookup(x1) ?? UField {}).next
+        }
+        if (arg0 != 0u64) && (way1 == 1u8) {
+            heard.call(">UFunction::GetInheritanceSuper(${heard.thing(arg0)})")
+        }
+    }
+    let v3 = x1 == 0u64
+    if !(v1 || v3) {
+        heard.call(">folded%5bTFieldIterator<UProperty%3e::operator*/TFieldIterator<UProperty%3e::operator-%3e%5d(${"@stack65624;"})")
+    }
+    this.owner = arg0
+}
+
+/// @derived ShooterGame.exe UActorChannel::ReadyForDormancy
+pub fn UActorChannel.ready_for_dormancy(this: UActorChannel, arg0: bool, this_connection_driver: UNetDriver) -> bool {
+    (this.b_pending_dormancy && (2.0f64 < (this_connection_driver.time - this.start_becoming_dormant_time)))
+}
+
+/// @derived ShooterGame.exe UActorChannel::StartBecomingDormant
+pub fn UActorChannel.start_becoming_dormant(mut this: UActorChannel, this_connection: UNetConnection, this_connection_driver: UNetDriver) {
+    this.b_pending_dormancy = true
+    if this.connection != 0u64 {
+        if this_connection.driver != 0u64 {
+            this.start_becoming_dormant_time = this_connection_driver.time
+        }
+    }
+}
+
 /// @derived ShooterGame.exe UChannel::SetClosingFlag
 pub fn UChannel.set_closing_flag(mut this: UChannel) {
     this.closing = true
 }
 
+/// @derived ShooterGame.exe UChannel::Tick
+/// Holds where a `UChannel` is taken to be of that class itself: one of a class made from it may do something else.
+pub fn UChannel.tick(this: UChannel, mut heard: Heard) {
+    if this.b_pending_dormancy {
+        heard.call(">UChannel::ReadyForDormancy(${heard.thing(ark_place(1, 0))},${(if false { "T" } else { "F" })})")
+    }
+}
+
 /// @derived ShooterGame.exe UIpNetDriver::IsNetResourceValid
 pub fn UIpNetDriver.is_net_resource_valid(this: UIpNetDriver) -> bool {
     (this.socket != 0u64)
+}
+
+/// @derived ShooterGame.exe UNetConnection::BattlEye_GetAddrAsInt
+/// Holds where a `UNetConnection` is taken to be of that class itself: one of a class made from it may do something else.
+pub fn UNetConnection.battl_eye_get_addr_as_int(this: UNetConnection, mut heard: Heard) -> i32 {
+    heard.call(">UNetConnection::GetAddrAsInt(${heard.thing(ark_place(1, 0))})")
+    0i32
 }
 
 /// @derived ShooterGame.exe UNetConnection::GetDriver
@@ -28,14 +113,38 @@ pub fn UNetConnection.get_driver(this: UNetConnection) -> u64 {
 /// @derived ShooterGame.exe UNetConnection::IsNetReady
 pub fn UNetConnection.is_net_ready(mut this: UNetConnection, arg0: bool) -> i32 {
     let was_queued_bytes = this.queued_bytes
-    let v1 = (((this.send_buffer_num.to_u64().wrapping_add(7u64) >> 3u64) << 3u64).to_i64() >> 3i64)
+    let v1 = this.send_buffer_num.to_u64().wrapping_add(7u64)
+    let v2 = if arg0 { 0u32.wrapping_sub((v1 >> 3u64).to_u32()) } else { was_queued_bytes.to_u32() }
+    let v3 = (((v1 >> 3u64) << 3u64).to_i64() >> 3i64).to_u64().wrapping_add((if arg0 { 0i32.wrapping_sub((v1 >> 3u64).to_u32().to_i32()) } else { was_queued_bytes }).to_i64().to_u64())
     if arg0 {
-        this.queued_bytes = 0i32.wrapping_sub((this.send_buffer_num.to_u64().wrapping_add(7u64) >> 3u64).to_u32().to_i32())
+        this.queued_bytes = 0i32.wrapping_sub((v1 >> 3u64).to_u32().to_i32())
     }
-    (if (if arg0 { (((v1.to_u64().wrapping_add(0i32.wrapping_sub((this.send_buffer_num.to_u64().wrapping_add(7u64) >> 3u64).to_u32().to_i32()).to_i64().to_u64()) & 0x8000000000000000u64) != 0u64) || (v1.to_u64().wrapping_add(0i32.wrapping_sub((this.send_buffer_num.to_u64().wrapping_add(7u64) >> 3u64).to_u32().to_i32()).to_i64().to_u64()) == 0u64)) } else { (((v1.to_u64().wrapping_add(was_queued_bytes.to_i64().to_u64()) & 0x8000000000000000u64) != 0u64) || (v1.to_u64().wrapping_add(was_queued_bytes.to_i64().to_u64()) == 0u64)) }) { 1u8 } else { 0u8 }).to_u32().to_i32()
+    (if (((v3 & 0x8000000000000000u64) != 0u64) || (v3 == 0u64)) { 1u8 } else { 0u8 }).to_u32().to_i32()
 }
 
 /// @derived ShooterGame.exe UNetDriver::IsServer
 pub fn UNetDriver.is_server(this: UNetDriver) -> bool {
     (this.server_connection == 0u64)
+}
+
+/// @derived ShooterGame.exe UPackageMapClient::InternalLoadObject
+/// Holds where a `FArchive` is taken to be of that class itself: one of a class made from it may do something else.
+pub fn UPackageMapClient.internal_load_object(this: UPackageMapClient, mut arg0: FArchive, mut arg1: u64, arg2: i32, mut heard: Heard) -> FNetworkGUID {
+    let was_ar_is_error = arg0.ar_is_error
+    let v1 = 16i32 < arg2
+    if !v1 {
+        heard.call(">FArchive::Serialize(${heard.thing(ark_place(16, 0))},${"@stack65620;"},${"${4i64}"})")
+    }
+    arg0.ar_is_error = (v1 || was_ar_is_error)
+    arg1 = 0u64
+    FNetworkGUID { value: 0u32 }
+}
+
+/// @derived ShooterGame.exe UScriptStruct::TCppStructOps<FDinoSetup>::NetSerialize
+pub fn UScriptStruct_TCppStructOps_FDinoSetup.net_serialize(this: UScriptStruct_TCppStructOps_FDinoSetup, arg0: FArchive, arg1: u64, mut arg2: bool, arg3: u64, mut arg3_at: FDinoSetup, mut heard: Heard) -> bool {
+    let was_b_net_info_from_client = arg3_at.b_net_info_from_client
+    heard.call(">FDinoSetup::NetSerialize(${heard.thing(arg3)},${heard.thing(ark_place(16, 0))},${heard.thing(arg1)},${heard.thing(ark_place(18, 0))})")
+    arg2 = true
+    arg3_at.b_net_info_from_client = (arg0.ar_is_loading || was_b_net_info_from_client)
+    true
 }
