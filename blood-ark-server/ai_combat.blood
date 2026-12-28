@@ -1153,12 +1153,12 @@ pub fn step_ai_and_status_tick(
                     } else {
                         DEFAULT_LEASH_RANGE_CM
                     }
-                    if gp.cast_left[i] > 0.0f32 || (gp.attack_cooldown[i] <= 0.0f32 && special_swing(mut gp, i, actors.mode[i], actors.kind[tu], std.f32.sqrt(d2), tick_num)) {
+                    if gp.cast_left[i] > 0.0f32 || (gp.attack_cooldown[i] <= 0.0f32 && special_swing(mut gp, i, actors.mode[i], actors.kind[tu], attack_distance(actors, gp, shapes, i, tu), tick_num)) {
                         actors.ax[i] = 0.0f32
                         actors.ay[i] = 0.0f32
                         actors.az[i] = 0.0f32
                         actors.flags[i] = FLAG_NONE
-                    } else if d2 <= atk_r * atk_r {
+                    } else if attack_distance(actors, gp, shapes, i, tu) <= atk_r {
                         gp.ai_state[i] = AI_STATE_MELEE_ATTACK
                         actors.ax[i] = 0.0f32
                         actors.ay[i] = 0.0f32
@@ -1192,20 +1192,17 @@ pub fn step_ai_and_status_tick(
                 let tu = ti.to_u64()
                 let dx = actors.px[tu] - actors.px[i]
                 let dy = actors.py[tu] - actors.py[i]
-                // A bite to or from a flyer has to cross the height between them too.
-                let dz = if is_aquatic || actors.kind[i] == KIND_FLYER || actors.kind[tu] == KIND_FLYER { actors.pz[tu] - actors.pz[i] } else { 0.0f32 }
-                let d2 = dx * dx + dy * dy + dz * dz
-                let atk_r = gp.attack_range[i] * ATTACK_REACH_SLACK
+                let away = attack_distance(actors, gp, shapes, i, tu)
                 if is_aquatic && actors.pz[tu] >= actors.water_z[i] {
                     gp.ai_state[i] = AI_STATE_IDLE
                     gp.target_actor_idx[i] = -1i32
-                } else if d2 > atk_r * atk_r && gp.cast_left[i] <= 0.0f32 {
+                } else if away > gp.attack_range[i] && gp.cast_left[i] <= 0.0f32 {
                     gp.ai_state[i] = AI_STATE_AGGRO_CHASE
                 } else {
                     close_in(mut actors, mut gp, collision, shapes, i, tu, is_aquatic)
                     actors.yaw[i] = std.f32.rem_euclid(std.f32.atan2(dy, dx) * (180.0f32 / std.f32.PI), 360.0f32)
                     if gp.attack_cooldown[i] <= 0.0f32 && gp.bite[i].attack == 0u8 && (gp.ai[i].attack_count == 0u8 || looks_now(i, tick_num)) {
-                        if melee_swing(mut actors, mut gp, i, tu, std.f32.sqrt(d2), tick_num, mults) { counters.attacks_landed += 1u32 }
+                        if melee_swing(mut actors, mut gp, i, tu, away, tick_num, mults) { counters.attacks_landed += 1u32 }
                     }
                 }
             }
