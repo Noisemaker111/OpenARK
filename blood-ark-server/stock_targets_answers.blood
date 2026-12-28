@@ -31,6 +31,8 @@ priv fn AskedHunters.side(mut h: AskedHunters, roots: ArkMapRoots, package: str)
 }
 
 fn AskedHunters.answer(mut h: AskedHunters, roots: ArkMapRoots, function: str, q: StockAnswer) -> Vec<f32> needs { std.sys.Fs } {
+    if function == MAY_LAND { return [one_if(h.of(roots, q.subject).flight.may_set_down(answer_f32(q.inputs[0])))] }
+    if function == IN_REACH { return h.reaches(roots, q) }
     if function == ATTACK_CHOICE { return [one_if(may_attack(h.of(roots, q.subject), q))] }
     let hunted = q.inputs[0].starts_with("by_")
     let name = q.inputs[0].replace("by_", "")

@@ -46,6 +46,21 @@ The offline level constructs both the timer manager and the world's latent actio
 
 A tilde in a nested call can mean the caller supplied no such register argument. In a straight line from the caller's entry to its first direct call, the questioner checks the caller's signature and all writes to the integer and vector argument registers. Both scratch runs must still agree on the inputs, effects and execution path.
 
+## Server network calls and timed updates
+
+Run the following from the repository root with the private server executable and symbols. Keep the full working sheet private.
+
+```sh
+bash tools/native-answers.sh server /var/tmp/server-actions.tsv --listed \
+  --family 'client call' --family 'server call' --family timed
+```
+
+The server list names each call by its public name. The questioner resolves the corresponding `_Implementation` and any separate `_Validate` body from the server symbols. For calls sent by the server it also asks the sending function where the compiler kept one. An inlined sender still needs comparison where it runs. The same function can also be a timer callback. Either family can select it, and a combined run asks it once.
+
+The native questions use the registered types, typed pointers, sampled values and boundaries in the function's own code. Keep distinct argument frames for calls even if the effect repeats. Each frame records the result, changes to arguments and observed fields, and the calls made in order. For ticks the questions also retain zero, a 30 Hz step, the rate limits and empty-server interval from `UGameEngine::GetMaxTickRate`, and uneven steps of 17.3 and 41.7 milliseconds.
+
+A `%!` line names a body the emulator could not ask and why. A `%?` line gives the paths that stayed closed. These failures describe the offline run. They cannot show that a player can never reach the entry. A returned frame by itself earns no credit. The server still has to reproduce its effects, and the sender, validator and receiver are separate questions.
+
 ## Native tree calls
 
 `bash tools/native-answers.sh server /var/tmp/tree-native.tsv --program --filter UBT` asks the server image for the behaviour tree functions in its symbols. Keep that full working file private. Each function has a header, coverage and a contiguous batch of calls. The numbered cells carry the exact bytes of each argument or effect, two per cell. The shared decoder reads these without rounding.
@@ -114,7 +129,11 @@ own. On our side `ToldRules` (`blood-ark-server/who_is_told.blood`) is the one r
 Whom a creature goes for (`GetTargetingDesire`, families `targets`, `angry_targets` and `hunted`) and which attack it may use
 (`GetWiegthedAttack`, family `attacks`) say only who stands where and what scripts said; what the class says of either, our side
 reads with `load_dino_ai`. `hunted` asks each creature as the one looked at (`by_Raptor`, `by_Rex`). Not asked: swimmers as the
-hunter, as no water is laid. A creature whose own script says what it is worth (`bUseBPGetTargetingDesirability`) still differs:
+hunter, as no water is laid. Whether the attack it settled on may start from where it stands
+(`IsWithinAttackRangeAndCalculateBestAttack`) is asked of each attack (`in_reach`) and of each creature as the one gone for
+(`reached`); one ARK aims at by a socket of its body (the Quetz) is not answered. Whether a flyer may set down (`CanLand`, `lands`)
+is asked over dry ground only, and whether a buff keeps its wearer down (`HasBuffPreventingFlight`, `kept_down`) of every buff.
+A creature whose own script says what it is worth (`bUseBPGetTargetingDesirability`) still differs:
 the server does not run that script.
 
 Where parts stand (`USceneComponent::UpdateComponentToWorldWithParent`, family `parts`) is asked for every part that the files of

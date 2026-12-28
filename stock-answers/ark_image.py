@@ -289,6 +289,8 @@ class Ark:
         self.keeping = False
         self.default_at = self.layouts.field("UClass", "ClassDefaultObject")[0] if self.layouts.known("UClass") else None
         self.members_at = self.layouts.field("UClass", "Children")[0] if self.layouts.known("UClass") else None
+        self.make_templates = None
+        self.templates_at = self.layouts.field("UBlueprintGeneratedClass", "ComponentTemplates")[0] if self.layouts.known("UBlueprintGeneratedClass") else None
         self.watching = [uc.hook_add(U.UC_HOOK_MEM_READ, self._read_global, begin=self.unset_from, end=self.unset_to - 1)]
         uc.hook_add(U.UC_HOOK_MEM_WRITE, self._write_global, begin=self.data_from, end=self.unset_to - 1)
         self.heap_watch = [self._watch_memory(U.UC_HOOK_MEM_READ, self._read_heap, HEAP, HEAP + HEAP_SIZE - 1)]
@@ -728,6 +730,11 @@ class Ark:
         if self.make_members and (cls := address - self.members_at) in self.class_names and self.class_names[cls].startswith("/Game/"):
             self._stop(UnmadeDefault(cls, f"read of {self.label(address)} by {self.where()}", self.make_members))
             return
+        if self.make_templates:
+            for within in (0, 8):
+                if self.class_names.get(cls := address - self.templates_at - within, "").startswith("/Game/"):
+                    self._stop(UnmadeDefault(cls, f"read of {self.label(address)} by {self.where()}", self.make_templates))
+                    return
         self._stop(Unfilled(address, size, f"read of {self.label(address)}, which nothing filled, by {self.where()}"))
 
     def _write_heap(self, uc, access, address, size, value, _):
@@ -891,7 +898,7 @@ class Ark:
     # ---- calling -----------------------------------------------------------------------------------------------------
 
     def call(self, target, *args, returns="int", observe=None, fresh_stack=False, rewind=None):
-        """Runs one ARK function. An int argument is a number or address, a float is a C++ float. A handler may call one
+        """Runs one ARK function. An int argument is a number or address, a float is a C++ float, a Double a double. A handler may call one
         too, while the function it answers waits: that one's registers, stack and record of changes stay its own.
         With observe, copy the result out of the successful attempt and undo that attempt exactly like a retry.
         Objects and globals the loader had to initialize before it stay loaded for the next case.
@@ -1069,8 +1076,8 @@ class Ark:
             self.why = None
             rsp = STACK + STACK_SIZE - 0x10000
         for k, a in enumerate(args):
-            if isinstance(a, float):
-                raw = bits(a)
+            if isinstance(a, (float, Double)):
+                raw = bits(a) if isinstance(a, float) else struct.unpack("<Q", struct.pack("<d", a.v))[0]
                 if k < 4:
                     uc.reg_write(XMM[k], raw)
             else:
@@ -1150,7 +1157,7 @@ class GoOn:
 
 
 class Double:
-    """A C++ double, as a handler's return value."""
+    """A C++ double, as a handler's return value or an argument."""
 
     def __init__(self, v):
         self.v = v

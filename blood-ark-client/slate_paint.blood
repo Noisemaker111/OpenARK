@@ -200,8 +200,9 @@ fn SlatePaint.wanted(p: SlatePaint, doc: UmgDocument, n: UmgWidgetNode, id: u64,
     if (cls == "EditableTextBox" || cls == "EditableText" || cls == "MultiLineEditableTextBox") && bank.asked_text_size.is_none() {
         // Room for the caret beside the text.
         let high = bank.file_font_height(n.font, 1.0f32)
-        let (w, _) = umg_text_size(n, bank, 1.0f32)
-        return (w + std.f32.max(1.0f32, high * 0.08f32), high + n.content_padding.top + n.content_padding.bottom)
+        let w = 0.0f32
+        for line in (if n.text.is_empty() { n.hint_text } else { n.text }).split("\n") { w = std.f32.max(w, bank.file_text_width(n.font, line, 1.0f32)) }
+        return (w + n.content_padding.left + n.content_padding.right + std.f32.max(1.0f32, high * 0.08f32), high + n.content_padding.top + n.content_padding.bottom)
     }
     if cls.contains("Editable") || cls == "ComboBoxString" { return umg_compute_desired_size(doc, id, bank, 1.0f32, 0u32) }
     if n.children.is_empty() || cls == "DataListPanel" || n.scroll.is_some() || cls == "UniformGridPanel" || cls == "GridPanel" { return p.wanted_list(doc, n, id, bank) }
@@ -293,12 +294,36 @@ fn slate_text(n: UmgWidgetNode, bank: UmgAssetBank, scale: f32, wide: f32) -> Op
         let high = bank.file_font_height(n.font, scale) + std.f32.trunc(std.f32.abs(n.shadow_off_y * scale))
         return .Some(UmgTextFlow { wide: std.f32.abs(n.shadow_off_x * scale), high: high * n.line_height_pct, lines: [(0u64, 0u64)], wides: [0.0f32] })
     }
+    if !n.font.has_font_obj {
+        let flow = slate_file_text(n, bank, scale)
+        // One that is broken into lines is measured with the letters it is shown in.
+        if !n.auto_wrap || wide <= 0.0f32 || flow.wide <= wide * scale { return .Some(move flow) }
+    }
     let fi = bank.font_index.lookup(umg_ascii_lower(n.font.font_path)) ?? return .None
     let font = bank.fonts[fi]
     let codes = slate_codes(n.text)
     let room = if n.auto_wrap && wide > 0.0f32 { std.f32.max(wide * scale, 0.01f32) } else { 0.0f32 }
     let breaks = if room > 0.0f32 && bank.line_rules is .Some(r) { r.breaks(codes.view_of()) } else { [] }
     .Some(umg_flow_text(font, codes.view_of(), breaks.view_of(), umg_compute_font_scale(font, n.font, scale), scale, room, slate_line_height(n, font, scale), n.shadow_off_x * scale))
+}
+
+/// The lines of a text whose letters are a font file's.
+/// @derived FTextBlockLayout::ComputeDesiredSize, FSlateFontMeasure::Measure (ShooterGame.pdb)
+fn slate_file_text(n: UmgWidgetNode, bank: UmgAssetBank, scale: f32) -> UmgTextFlow {
+    let lines = n.text.replace("\r\n", "\n").split("\n")
+    let shadow = std.f32.abs(n.shadow_off_x * scale)
+    let high = (bank.file_font_height(n.font, scale) + std.f32.trunc(std.f32.abs(n.shadow_off_y * scale))) * n.line_height_pct
+    let flow = UmgTextFlow { wide: 0.0f32, high: high * lines.len().to_f32(), lines: [], wides: [] }
+    let from = 0u64
+    for i in 0u64..lines.len() {
+        let long = codes_in(lines[i])
+        let wide = bank.file_text_width(n.font, lines[i], scale) + shadow
+        flow.lines.push((from, from + long))
+        flow.wides.push(wide)
+        flow.wide = std.f32.max(flow.wide, wide)
+        from += long + 1u64
+    }
+    flow
 }
 
 /// A shadow that falls up lifts the line's foot as well, and so counts twice.
@@ -556,9 +581,11 @@ fn SlatePaint.arrange_box(p: SlatePaint, doc: UmgDocument, n: UmgWidgetNode, g: 
 
 /// What scrolls, with a shadow over its start and one over its end. They are clear until the box has moved.
 /// @derived SScrollBox::Construct, SScrollBox::OnPaint, SScrollPanel::OnArrangeChildren (ShooterGame.pdb)
-fn SlatePaint.scroll(mut p: SlatePaint, doc: UmgDocument, n: UmgWidgetNode, g: SlateGeo, clip: SlateClip, seen: SlateClip, layer: i32, style: SlateStyle, st: UmgScrollStyle, on: bool, bank: UmgAssetBank) -> i32 {
+fn SlatePaint.scroll(mut p: SlatePaint, doc: UmgDocument, n: UmgWidgetNode, all: SlateGeo, clip: SlateClip, seen: SlateClip, layer: i32, style: SlateStyle, st: UmgScrollStyle, on: bool, bank: UmgAssetBank) -> i32 {
     let whole = UmgMargin.zero()
-    let (inside, inside_seen) = if n.clip_children { (clip.both(g.clip(whole)), seen.both(g.seen(whole))) } else { (clip, seen) }
+    let (rest, bar) = umg_scroll_parts(st, UmgRect.new(0.0f32, 0.0f32, all.w, all.h), n.live.bar.is_needed())
+    let g = all.part(0.0f32, 0.0f32, rest.w, rest.h)
+    let (inside, inside_seen) = if n.clip_children { (clip.both(all.clip(whole)), seen.both(all.seen(whole))) } else { (clip, seen) }
     if inside.is_nothing() && bank.asked_text_size.is_none() { return layer }
     let under = if st.sideways { (UMG_SCROLL_UNDER, 0.0f32) } else { (0.0f32, UMG_SCROLL_UNDER) }
     let panel = g.part(0.0f32, 0.0f32, g.w - under.0, g.h - under.1)
@@ -569,16 +596,44 @@ fn SlatePaint.scroll(mut p: SlatePaint, doc: UmgDocument, n: UmgWidgetNode, g: S
         let (id, r) = placed[i]
         let at = panel.child(doc.nodes[id], r.x, r.y, r.w, r.h, 1.0f32)
         if cut.both(at.clip(whole)).is_nothing() && bank.asked_text_size.is_none() { continue }
-        top = std.num.max(top, p.element(doc, id, at, cut.both(at.clip(whole)), cut_seen.both(at.seen(whole)), layer + 2i32, style, on, bank))
+        top = std.num.max(top, p.element(doc, id, at, cut.both(at.clip(whole)), at.seen(whole), layer + 2i32, style, on, bank))
     }
     for end in [false, true] {
         let b = if end { st.end_shadow } else { st.start_shadow }
         let at = if st.sideways { g.part(if end { g.w - b.image_w } else { 0.0f32 }, 0.0f32, b.image_w, g.h) } else { g.part(0.0f32, if end { g.h - b.image_h } else { 0.0f32 }, g.w, b.image_h) }
         top += 1i32
-        let clear = UmgColor.rgba(1.0f32, 1.0f32, 1.0f32, 0.0f32)
+        let long = n.live.bar
+        let content = p.sizes(n)
+        let (cw, ch) = umg_scroll_inside(doc, n, content, 1.0f32)
+        let left = if end { (1.0f32 - (long.part + long.from)) * (if st.sideways { cw } else { ch }) } else { n.live.scrolled_seen }
+        let clear = UmgColor.rgba(1.0f32, 1.0f32, 1.0f32, std.f32.clamp(left * UMG_SCROLL_SHADOW, 0.0f32, 1.0f32))
         p.add(n.id, top, at, inside.both(at.clip(whole)), b, slate_pixel_color(UmgColor.mul(UmgColor.mul(slate_brush_color(b, style), style.tint), clear)), on)
     }
+    if bar is .Some(r) { top = std.num.max(top, p.scroll_bar(n, all.part(r.x, r.y, r.w, r.h), inside, layer, style, st, on)) }
     top
+}
+
+/// A piece of a track.
+fn SlateGeo.along(g: SlateGeo, sideways: bool, from: f32, long: f32) -> SlateGeo { if sideways { g.part(from, 0.0f32, long, g.h) } else { g.part(0.0f32, from, g.w, long) } }
+
+/// The bar beside a list: its track over and under the thumb, and the thumb.
+/// @derived SScrollBar::Construct, SScrollBarTrack::OnArrangeChildren, SScrollBar::GetThumbOpacity (ShooterGame.pdb)
+fn SlatePaint.scroll_bar(mut p: SlatePaint, n: UmgWidgetNode, bar: SlateGeo, clip: SlateClip, layer: i32, style: SlateStyle, st: UmgScrollStyle, on: bool) -> i32 {
+    let e = UMG_SCROLL_BAR_EDGE
+    let track = bar.part(e, e, bar.w - 2.0f32 * e, bar.h - 2.0f32 * e)
+    let long = if st.sideways { track.w } else { track.h }
+    let (from, thumb) = n.live.bar.thumb(long)
+    // A border colours what is inside it once itself and once more as every element with one child does.
+    let faint = UmgColor.rgba(1.0f32, 1.0f32, 1.0f32, UMG_SCROLL_THUMB_FAINT * UMG_SCROLL_THUMB_FAINT)
+    for behind in [false, true] {
+        let at = if behind { track.along(st.sideways, from + thumb, long - from - thumb) } else { track.along(st.sideways, 0.0f32, from) }
+        let size = if st.sideways { (at.w, std.f32.min(st.track.image_h, at.h)) } else { (std.f32.min(st.track.image_w, at.w), at.h) }
+        let picture = at.part((at.w - size.0) * 0.5f32, (at.h - size.1) * 0.5f32, size.0, size.1)
+        p.add(n.id, layer + 2i32, picture, clip.both(at.clip(UmgMargin.zero())), st.track, slate_pixel_color(UmgColor.mul(UmgColor.mul(slate_brush_color(st.track, style), style.tint), faint)), on)
+    }
+    let at = track.along(st.sideways, from, thumb)
+    p.add(n.id, layer + 2i32, at, clip.both(at.clip(UmgMargin.zero())), st.thumb, UmgColor.mul(UmgColor.mul(slate_brush_color(st.thumb, style), style.tint), faint), on)
+    layer + 2i32
 }
 
 /// Where what scrolls is: one after the other, or in lines of so many of one size.
@@ -589,7 +644,8 @@ fn SlatePaint.arrange_scrolled(p: SlatePaint, doc: UmgDocument, n: UmgWidgetNode
     for i in 0u64..n.children.len() { if doc.nodes[n.children[i]].visibility.takes_layout_space() { shown.push(n.children[i]) } }
     let sideways = n.data_list_horizontal
     let cols = n.data_list_cols.to_u64()
-    let along = 0.0f32
+    let gone = n.live.scrolled_seen
+    let along = -gone
     let (w, h, px, py) = (n.data_list_item_w, n.data_list_item_h, n.data_list_pad_x, n.data_list_pad_y)
     let m = if n.data_list_use_pad_as_margin { UmgMargin { left: px, top: py, right: px, bottom: py } } else { n.data_list_margin }
     let across = std.num.min(shown.len(), cols).to_f32()
@@ -614,7 +670,7 @@ fn SlatePaint.arrange_scrolled(p: SlatePaint, doc: UmgDocument, n: UmgWidgetNode
         } else {
             let (first, second) = ((i % cols).to_f32(), (i / cols).to_f32())
             let (col, row) = if sideways { (second, first) } else { (first, second) }
-            UmgRect { x: m.left + left + (px + w) * col, y: m.top + down + (py + h) * row, w, h }
+            UmgRect { x: m.left + left + (px + w) * col - (if sideways { gone } else { 0.0f32 }), y: m.top + down + (py + h) * row - (if sideways { 0.0f32 } else { gone }), w, h }
         }
         if c.visibility.is_drawn() { out.push((id, r)) }
     }
@@ -636,13 +692,15 @@ fn SlatePaint.edit(mut p: SlatePaint, n: UmgWidgetNode, id: u64, g: SlateGeo, cl
     if n.class_name == "MultiLineEditableTextBox" {
         // Its lines hang from the top, and it shows no hint.
         // @derived SMultiLineEditableText::OnPaint, FSlateTextLayout::OnPaint (ShooterGame.pdb)
-        let (wide, _) = umg_text_size(n, bank, at.scale)
         let line = bank.file_font_height(n.font, at.scale)
-        p.drawn.push(SlateDrawn {
-            kind: .Text, layer: up + 2i32, at: at.part(0.0f32, 0.0f32, if n.text.is_empty() { 0.0f32 } else { wide }, line / at.scale), clip: cut, tint: UmgColor.mul(n.color_and_opacity, style.tint), disabled: !on, brush: UmgBrush.empty(),
-            text: n.text.clone(), font: UmgFontInfo { has_font_obj: false, ..n.font.clone() }, unclipped: false, node: id, seen: cut,
-        })
-        if n.live.typed_in { p.caret(n, id, at.part(if n.text.is_empty() { 0.0f32 } else { wide }, 0.0f32, std.num.max(1.0f32, line * 0.08f32) / at.scale, line / at.scale), cut, up + 2i32, style, on) }
+        let lines = n.text.split("\n")
+        for k in 0u64..lines.len() {
+            p.drawn.push(SlateDrawn {
+                kind: .Text, layer: up + 2i32, at: at.part(0.0f32, k.to_f32() * line / at.scale, bank.file_text_width(n.font, lines[k], at.scale) / at.scale, line / at.scale), clip: cut, tint: UmgColor.mul(n.color_and_opacity, style.tint), disabled: !on, brush: UmgBrush.empty(),
+                text: lines[k].clone(), font: UmgFontInfo { has_font_obj: false, ..n.font.clone() }, unclipped: false, node: id, seen: cut,
+            })
+        }
+        if n.live.typed_in { p.caret(n, id, at.part(n.live.caret.at, n.live.caret_line.to_f32() * line / at.scale, std.num.max(1.0f32, line * 0.08f32) / at.scale, line / at.scale), cut, up + 2i32, style, on) }
         return up + 2i32
     }
     let hint = n.text.is_empty()
