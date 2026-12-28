@@ -109,3 +109,34 @@ jobs:
             ~/.queue/OpenARK/target
             ~/.cargo/registry
           key: ${{ steps.rust.outputs.cache-primary-key }}
+  # The desktop app, compiled where its check runs (app.yml).
+  app:
+    runs-on: windows-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v5
+        with:
+          ref: main
+          persist-credentials: false
+          sparse-checkout: |
+            openark-blood-ui
+            .github/actions/app-blood
+      - name: Date each file by its content
+        shell: bash
+        run: git ls-files -sz openark-blood-ui | perl -0ne 'chomp; utime hex $1, hex $1, $2 if /^\d+ (\w{7})\w* 0\t(.*)/s'
+      - id: kept
+        uses: actions/cache@v4
+        with:
+          path: |
+            ~/.cache/blood
+            ~/AppData/Local/blood
+            openark-blood-ui/.blood
+          # Made from nothing each time, as the Linux one above.
+          key: app-for-${{ hashFiles('openark-blood-ui/**', '.github/actions/app-blood/**') }}
+      - if: steps.kept.outputs.cache-hit != 'true'
+        uses: ./.github/actions/app-blood
+      - if: steps.kept.outputs.cache-hit != 'true'
+        name: Compile the app and its tests
+        working-directory: openark-blood-ui
+        shell: bash
+        run: blood pkg fetch && blood test
