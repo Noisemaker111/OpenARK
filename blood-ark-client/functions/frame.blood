@@ -21,8 +21,8 @@ pub struct Heard {
     pub said: Vec<str> = []
     names: Vec<str> = []
     things: Vec<str> = []
-    /// How many places the question itself gives a name. Memory handed out while the function runs is numbered on from there.
-    known: u64 = 1u64
+    /// How many places the question itself gives a name. What the function speaks of besides them is numbered on from there.
+    known: u64 = 0u64
     rooms: Vec<u64> = []
     /// The numbers the C library is to roll next, where the question says them. Else it goes on from the last, as the library does.
     dice: Vec<u32> = []
@@ -32,18 +32,19 @@ pub struct Heard {
 /// Memory the function asks for while it runs, by the number of the request.
 priv const FIRST_ROOM: u64 = 1073741824u64
 pub fn ark_room(request: u64) -> u64 { ark_place(FIRST_ROOM + request, 0i64) }
+/// What hands that memory out: request nothing.
+pub fn ark_heap() -> u64 { ark_room(0u64) }
 
 /// `rand` of the C library ARK is built with.
 pub fn Heard.roll(mut h: Heard) -> u32 {
-    if h.dice.len() > 0u64 { return h.dice.remove(0u64) }
+    if h.dice.len() > 0u64 { return h.dice.remove(0u64) catch { _ => 0u32 } }
     h.rolled = h.rolled.wrapping_mul(214013u32).wrapping_add(2531011u32)
     (h.rolled >> 16u32) & 32767u32
 }
 
-/// Memory was handed out. It is named the first time anybody speaks of it, which is right after.
-pub fn Heard.room(mut h: Heard, request: u64) {
-    if !h.rooms.contains(request) { h.rooms.push(request) }
-}
+/// The one thing of a class that every new one is made after, by the class's place in `ark_classes`.
+priv const FIRST_DEFAULT: u64 = 1610612736u64
+pub fn ark_default(class: u64) -> u64 { ark_place(FIRST_DEFAULT + class, 0i64) }
 
 /// Makes a list as long as it says it is, before anything is put into its new places.
 pub fn longer<T: Clone>(mut list: Vec<T>, count: i32, empty: T) {
@@ -61,15 +62,16 @@ pub fn ark_place(who: u64, off: i64) -> u64 { (who << 32u64).wrapping_add(off.to
 /// The places from here on are inside the things the frame names, in the order they were met.
 priv const FIRST_THING: u64 = 256u64
 
-pub fn Heard.thing(h: Heard, v: u64) -> str {
+pub fn Heard.thing(mut h: Heard, v: u64) -> str {
     if v == 0u64 { return "@;" }
     let who = (v + 0x80000000u64) >> 32u64
     let off = v.to_i64() - (who << 32u64).to_i64()
     if who >= FIRST_ROOM {
-        for i in 0..h.rooms.len() {
-            if h.rooms[i] == who - FIRST_ROOM { return if off == 0i64 { "@object${h.known + i};" } else { "@object${h.known + i}+$off;" } }
-        }
-        return "@nobody's;"
+        let n = 0u64
+        while n < h.rooms.len() && h.rooms[n] != who { n += 1u64 }
+        if n == h.rooms.len() { h.rooms.push(who) }
+        if v == ark_heap() { return "@GMalloc;" }
+        return if off == 0i64 { "@object${h.known + n};" } else { "@object${h.known + n}+$off;" }
     }
     if who >= FIRST_THING {
         if who - FIRST_THING >= h.things.len() { return "@nobody's;" }
@@ -88,7 +90,7 @@ pub fn Heard.thing(h: Heard, v: u64) -> str {
 }
 
 /// Whether a class is another or made from it, however far up. Nothing is of no class.
-pub fn Heard.is_a(h: Heard, class: u64, kind: str) -> bool {
+pub fn Heard.is_a(mut h: Heard, class: u64, kind: str) -> bool {
     let text = h.thing(class)
     if !text.starts_with("@class ") { return false }
     let of = text[7u64..text.len() - 1u64].clone()
@@ -254,9 +256,9 @@ fn known(mut list: Vec<str>, text: str) -> u64 {
     list.len() - 1u64
 }
 
-/// The heap's own name and those of the places the function is handed come before any memory it asks for.
+/// The places the function is handed have the first names.
 fn Frame.name_places(mut f: Frame, member: bool, gives: bool, places: Vec<u64>) {
-    let n = 1u64
+    let n = 0u64
     if member { n += 1u64 }
     if gives { n += 1u64 }
     for i in 0..f.parts.len() {
@@ -359,10 +361,16 @@ priv fn spelled_text(mut f: Frame, told: Vec<str>) -> str {
     let out = "s"
     for i in 0..told.len() {
         let c = std.num.parse_u64(told[i]) catch { _ => { f.odd = true; 0u64 } }
-        if i + 1u64 == told.len() { if c != 0u64 { f.odd = true } break }
+        if i + 1u64 == told.len() {
+            if c != 0u64 { f.odd = true }
+            break
+        }
         // What the frame spells otherwise, and what is no letter of ours, has no words here.
-        if c < 32u64 || c > 126u64 { f.odd = true; break }
-        let letter = std.text.from_byte(c.to_u8())
+        if c < 32u64 || c > 126u64 {
+            f.odd = true
+            break
+        }
+        let letter = " !\"#$$%&'()*+,-./0123456789:;<=>?@ABCDEFGHIJKLMNOPQRSTUVWXYZ[\\]^_`abcdefghijklmnopqrstuvwxyz{|}~"[c - 32u64..c - 31u64].clone()
         if "%;|!()=,[]@>".contains(letter) { out.push("%${hex(c, 2u64)}") } else { out.push(letter) }
     }
     out.push(";")

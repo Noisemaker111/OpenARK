@@ -366,7 +366,7 @@ def shift_left(a, k):
 
 
 # What is somewhere, and nowhere the program itself could name.
-THERE = ("class", "function", "property", "heap", "room")
+THERE = ("class", "function", "property", "heap", "room", "default")
 
 
 def same(a, b):
@@ -846,6 +846,8 @@ def pointee(n, seen=None):
         return leaf.to if leaf.kind == "obj" and leaf.to != "void" else None
     if n.op == "class":
         return "UClass"
+    if n.op == "default":
+        return n.a[0]
     some = n.a[1:] if n.op == "ite" else (n.a[0].first.get(n), n.a[0].next.get(n)) if n.op == "var" else ()
     kinds = {k for x in some if x is not None and (k := pointee(x, seen))}
     return kinds.pop() if len(kinds) == 1 else None
@@ -1089,6 +1091,9 @@ class Reader:
             return self.find_event(rva, s, last)
         if self.setting is not None and (made := self.static_made(name, rva, s)):
             return made
+        if name == "UClass::CreateDefaultObject" and self.reg(s, "rcx").op != "ptr":
+            self.assumed.add("every class has made the one thing its new ones are made after, as all have once the program runs")
+            return None
         if name == "UObject::ProcessEvent":
             return self.run_event(s)
         if name in ("FMemory::Malloc", "FMemory::Realloc", "FMemory::Free"):
@@ -1184,7 +1189,6 @@ class Reader:
         self.rooms += 1
         room = node("room", 64, self.rooms, old)
         none = same(size, const(0, 64))
-        s.calls += (("room", (("unsigned __int64", size), ("void *", room))),)
         s.regs["rax"] = ite(none, const(0, 64), room)
         return s
 
@@ -2438,6 +2442,11 @@ class Reader:
         if p.op == "ite" and not is_const(p.a[1], 0) and not is_const(p.a[2], 0):
             return ite(p.a[0], self.fetch(add(p.a[1], more), n, s), self.fetch(add(p.a[2], more), n, s))
         some, off = linear(add(p, more))
+        if len(some) == 1 and next(iter(some)).op == "class" and n == 8 and off == self.a.layouts.field("UClass", "ClassDefaultObject")[0]:
+            # Every class of the program has made the one thing its new ones are made after by the time anything runs.
+            return node("default", 64, next(iter(some)).a[0])
+        if len(some) == 1 and next(iter(some)).op == "default":
+            raise NotPlain("reads what a class makes new things after")
         if len(some) == 1 and next(iter(some)).op == "heap":
             return node("heap methods", 64)
         if len(some) == 1 and next(iter(some)).op == "heap methods":

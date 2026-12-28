@@ -96,6 +96,8 @@ class Writer:
             return self.fn.pointer(n)
         if op == "roll":
             return f"roll{n.a[0]}"
+        if op == "default":
+            return f"ark_default({self.fn.made.classes.setdefault(n.a[0], len(self.fn.made.classes))})"
         if op == "room":
             return f"ark_room({n.a[0]})"
         if op == "named":
@@ -336,7 +338,7 @@ def a_place(n, seen=()):
     if n.op == "var":
         loop = n.a[0]
         return n.w == 64 and all(a_place(x, (*seen, n)) for x in (loop.first.get(n), loop.next.get(n)) if x is not None)
-    return n.op in ("ptr", "class", "room") or n.op == "const" and (n.a[0] == 0 or BASE <= n.a[0] < image.TRAPS) or n.op == "add" and a_place(n.a[0], seen)
+    return n.op in ("ptr", "class", "room", "default") or n.op == "const" and (n.a[0] == 0 or BASE <= n.a[0] < image.TRAPS) or n.op == "add" and a_place(n.a[0], seen)
 
 
 def simple(leaf):
@@ -425,6 +427,8 @@ class Function:
         none = f"{kind} {{}}" if kind[0].isupper() else "false" if kind == "bool" else f"0.0{kind}" if kind[0] == "f" else f"0{kind}"
         if base in self.m.lists:
             holder, held = self.m.lists[base]
+            if holder not in self.m.kinds:
+                raise NotPlain("a row an argument points at")
             field = Leaf(held.at, 0, f"Vec<{kind}>", (held.paths[0].replace("#data", "") + "[]",), base)
             self.touched[holder][field] = True
             whose = self.base_name(holder)
@@ -804,9 +808,6 @@ class Function:
         return [*out, "loop {", *("    " + x for x in body), "}"]
 
     def heard(self, w, name, args):
-        if name == "room":
-            (_, size), (_, room) = args
-            return f"if {w.u(size)} != 0 {{ heard.room({room.a[0]}) }}"
         if not args and name.endswith(")"):
             return f'heard.call("{name}")'
         return f'heard.call("{name}(' + ",".join("${" + self.shown(w, t, v) + "}" for t, v in args) + ')")'
@@ -860,7 +861,7 @@ class Function:
             name, _, (_, props) = self.made.reader.events.classes[of][at]
             return f'"@property {of}::{name}.{props[i - 1][0]};"'
         if v.op == "heap":
-            return '"@GMalloc;"'
+            return "heard.thing(ark_heap())"
         if t == "nothing":
             return '"@no result;"'
         if v.op == "block":
@@ -1005,7 +1006,7 @@ class Made:
             else:
                 leaf = next(iter(fn.touched.get(base, ())), None) or fn.one(m.kinds[base])
                 lines.append(f"let {name} = {self.get(base, leaf)}")
-        if "heard.room(" in fn.text:
+        if re.search(r"ark_(room|default)\(", fn.text):
             owned = [i for i, t in enumerate(m.sig.params) if t.endswith(("*", "&")) or self.places.size(t) not in (1, 2, 4, 8)]
             lines.append(f"f.name_places({str(bool(m.sig.member)).lower()}, {str(bool(m.result)).lower()}, [{', '.join(map(str, owned))}])")
         args = ", ".join([("mut " if changed else "") + name for _, name, _, changed in fn.params] + (["mut f.heard"] if fn.calls else []))
