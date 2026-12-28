@@ -20,3 +20,32 @@ test "native random streams are consumed in order and never extended" {
     assert native_answer(name, input) == .Some(native_words("f00000000|>MSVCR120%21rand()"))
     assert native_answer(name, native_words("exec-static")).is_none()
 }
+
+test "the native trace sees actual calls and their arguments around a random draw" {
+    let host = ArkNativeHost.new()
+    let id = host.memory.spawn_object("this", "Actor")
+    let args: Vec<Value> = [.Int(7i32)]
+    host.watch_native_frame()
+    host.watch_native_entry(.Some(id), .None, "First", args)
+    args[0] = .Int(9i32)
+    host.dice.push(3u32)
+    let _ = host.roll()
+    host.watch_native_entry(.None, .Some("Object"), "Last", args)
+    let calls = host.watched.steps[0].calls
+    assert calls.len() == 3u64
+    assert calls[0].name == "AActor::First"
+    assert calls[0].args == [Value.Object(.Some(id)), Value.Int(7i32)]
+    assert calls[1].name == "MSVCR120!rand"
+    assert calls[2].name == "UObject::Last"
+    assert calls[2].args == [Value.Int(9i32)]
+}
+
+test "native call and string separators round trip as data" {
+    let text = "a;b!%|@(x)=,[]>雪"
+    assert unquoted(frame_quote(text)) == text
+}
+
+test "argument and field changes preserve the sign of zero" {
+    let cast = Cast { names: Map.new(), ids: Map.new() }
+    assert !same_frame_value(cast, .Float(0.0f32), .Float(std.f32.from_bits(2147483648u32)))
+}
