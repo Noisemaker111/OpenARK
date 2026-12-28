@@ -1173,6 +1173,7 @@ pub fn ArkServer.step_simulation_tick(mut srv: ArkServer, dt: f32) -> AiTickCoun
     }
     srv.step_bp_damage()
     srv.show_blows()
+    srv.tames_collect()
     srv.settle_kills()
     srv.blows.clear()
     cnt
