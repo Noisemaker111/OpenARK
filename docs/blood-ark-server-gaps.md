@@ -368,6 +368,11 @@ that cannot cross yet, none, and the log says why. Missing: picks that move item
 engine values other than its lock; actors a script spawns and messages it shows; commands a mod's own window sends back; and
 the script hearing of a pick the engine handles itself (switching on, locking).
 
+While a piece is being built its class and those of the pieces around it have their say (`structure_placing.blood`,
+`blood-ark-bpvm/placing_life.blood`), in ARK's order: the piece is made where it was asked for and starts, both sides turn snap
+points down, both may move the snap, and the piece's class has the last word, over a refusal of ARK's own rules too. One refused
+is gone again. Missing: ARK's refusals our rules do not know yet (deep water, no-build zones, no foundation near, limits).
+
 An item whose class has scripts is asked and told (`item_scripts.blood`, `blood-ark-bpvm/item_life.blood`): whether it may be used,
 what using it does, what putting it on and taking it off does, and what stands in the way of making it. Its scripts see what the
 survivor or creature carries, and what they take, give or wear down there is done to the real inventory. Mutagen raises a tame

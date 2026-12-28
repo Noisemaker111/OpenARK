@@ -9,7 +9,7 @@ fn has_body_answer(lower: str) -> bool {
         | "serverrequesttoggleflight" | "runbehaviortree" | "getcontrollerplayer" | "isplayingweaponanimmontage" | "playdrinkinganimation"
         | "setchildmeshaffectsdistancefield" | "bpsetforcedaggro" | "getaggroentry" | "possess" | "unpossess" | "addinputvector" | "consumemovementinputvector"
         | "getnumchildrencomponents" | "clearmoveignoreactors" | "getmyplayerhud" | "getsaddlemeshcomponents" | "getsaddlemeshcomponent" | "jump"
-        | "bpgetalllinkedstructures" | "setenabled" | "dodeathharvestingfadeout" | "disablesurfacecamerainterpolation"
+        | "bpgetalllinkedstructures" | "getsnappointname" | "setenabled" | "dodeathharvestingfadeout" | "disablesurfacecamerainterpolation"
         | "findnewtarget" | "bpsetbonemodifiers" | "setactorrelativerotation" | "getnumpassengerseats" | "isexceedingmaxspeed" | "takedamage" | "setstate"
         | "isriftdino" | "endcharging" | "turnatrate" | "lookupatrate" | "orbitcamoff" | "orbitcamon"
         | "unhidegrenade" | "canbestoredbyexosuit" | "adjustvolume" | "isspectator" | "endsurfacecamera" | "spawndefaultcontroller" | "updatevisuals"
@@ -342,6 +342,12 @@ fn ArkNativeHost.body_answer(mut host: ArkNativeHost, id: ObjectId, lower: str, 
             host.linked_with(id, mut out)
             if !args.is_empty() { args[0] = .Array(move out) }
             .None
+        }
+        // @derived ShooterGameServer.pdb APrimalStructure::GetSnapPointName (0x00969a10)
+        "getsnappointname" => {
+            let at = first.as_i32()
+            if host.held(id, "SnapPoints") is .Array(points) && at >= 0i32 && at.to_u64() < points.len() { return .Some(.Some(points[at.to_u64()].get_struct_field("SnapPointDescription"))) }
+            .Some(.Name("None"))
         }
         // @derived ShooterGameServer.pdb APrimalStructure::SetEnabled bUseBPHandleStructureEnabled
         // @runs APrimalStructure::BPHandleStructureEnabled
