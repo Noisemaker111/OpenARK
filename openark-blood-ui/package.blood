@@ -4,7 +4,6 @@ Package {
     deps: [
         Dep { name: "ui", source: .Blood, allow_ffi: true, allow_callbacks: ["blood_ui_live_relayout_cb"] }
         Dep { name: "ui.tokens", source: .Blood }
-        Dep { name: "ui.inbox", source: .Blood }
         Dep { name: "zip", source: .Blood }
         Dep { name: "image", source: .Blood }
     ]
@@ -52,6 +51,7 @@ Package {
             "HeapFree",
             "IsClipboardFormatAvailable",
             "MapViewOfFile",
+            "MessageBoxW",
             "MoveFileExW",
             "MultiByteToWideChar",
             "OpenClipboard",
@@ -93,6 +93,7 @@ Package {
             "WriteFile",
             "_wcsicmp",
             "lstrlenW",
+            "blood_ui_post_event",
             "memcpy",
             "memmove",
             "@indirect",
@@ -101,9 +102,25 @@ Package {
             "CryptUnprotectData",
             "LocalAlloc",
             "LocalFree",
+            // `api_win.blood`: the command API's process and window calls.
+            "QueryFullProcessImageNameW",
+            "FindWindowExW",
+            "GetWindowThreadProcessId",
+            "PostMessageW",
+            "IsWindowVisible",
+            "GetWindowRect",
+            "PrintWindow",
+            "GetDC",
+            "ReleaseDC",
+            "CreateCompatibleDC",
+            "CreateDIBSection",
+            "SelectObject",
+            "DeleteObject",
+            "DeleteDC",
+            "CreateDesktopW",
         ]
         windows: Link {
-            libs: ["winhttp", "advapi32", "shell32", "ole32", "user32", "uuid", "bcrypt", "crypt32"]
+            libs: ["winhttp", "advapi32", "shell32", "ole32", "user32", "uuid", "bcrypt", "crypt32", "gdi32"]
         }
     }
 }

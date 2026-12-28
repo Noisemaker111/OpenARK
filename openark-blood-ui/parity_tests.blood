@@ -1,0 +1,211 @@
+namespace openark_ui
+
+// What v0.1.20 did that the app now does too: one test per behaviour.
+
+priv fn row(i: u64) -> ServerInfo {
+    server_from_saved_config(SavedServerConfig { host: "203.0.113.${10u64 + i}", game_port: 7777u16, query_port: 27015u16, name: "Server ${i}", map: "The Island" })
+}
+
+priv fn listed(n: u64) -> AppState {
+    let s = AppState { page: .Servers, sort_by: .Name }
+    for i in 0..n { s.servers.push(row(i)) }
+    s
+}
+
+priv fn send(mut s: AppState, move msg: Msg) {
+    let cmds = update_state(mut s, move msg, ui.Cmds.new<Msg>())
+    let _ = move cmds
+}
+
+priv fn put_text(path: str, text: str) needs { std.sys.Fs } {
+    let ok = try { std.sys.Fs.write(path, std.bytes.of_str(text))?; true } catch { std.sys.IoError { .. } => false }
+    assert ok
+}
+
+test "Escape on a main page does not quit" {
+    provide { ui.WindowHost } {
+        let sh = ui.Window.headless(.Dark)
+        let text = ui.OutlineText {}
+        let s = listed(3u64)
+        let scene = ui.Scene.open<Msg>(1024u64, WIN_W, WIN_H)
+        scene.prefer(.Instant)
+        for page in [Page.Play, Page.Servers, Page.Mods, Page.Settings] {
+            s.page = page
+            let _ = scene.step_with(s, mut sh, text, draw_app)
+            scene.input_with(mut s, .Key { key: .Escape }, draw_app, update_state)
+            assert !scene.quit
+        }
+    }
+}
+
+test "arrows, pages, Home, End and the wheel walk the server list; slash and Tab search it" {
+    provide { ui.WindowHost } {
+        let sh = ui.Window.headless(.Dark)
+        let text = ui.OutlineText {}
+        let s = listed(25u64)
+        let order = s.filtered_sorted_server_indices()
+        s.selected_server = order[0]
+        let scene = ui.Scene.open<Msg>(2048u64, WIN_W, WIN_H)
+        scene.prefer(.Instant)
+        let _ = scene.step_with(s, mut sh, text, draw_app)
+        scene.input_with(mut s, .Key { key: .Down }, draw_app, update_state)
+        assert s.selected_server == order[1] && s.server_top == 0u64
+        scene.input_with(mut s, .Key { key: .PageDown }, draw_app, update_state)
+        assert s.selected_server == order[11] && s.server_top == 2u64
+        scene.input_with(mut s, .Key { key: .End }, draw_app, update_state)
+        assert s.selected_server == order[24] && s.server_top == 15u64
+        scene.input_with(mut s, .Key { key: .Home }, draw_app, update_state)
+        assert s.selected_server == order[0] && s.server_top == 0u64
+        let _ = scene.step_with(s, mut sh, text, draw_app)
+        scene.input_with(mut s, .Wheel { x: 300.0, y: 450.0, dy: 54.0 }, draw_app, update_state)
+        assert s.server_top == 2u64
+        scene.input_with(mut s, .Key { key: .Char { ch: 47u32 } }, draw_app, update_state)
+        assert s.search_focused
+        let _ = scene.step_with(s, mut sh, text, draw_app)
+        scene.input_with(mut s, .Key { key: .Escape }, draw_app, update_state)
+        assert !s.search_focused
+        let _ = scene.step_with(s, mut sh, text, draw_app)
+        scene.input_with(mut s, .Key { key: .Tab }, draw_app, update_state)
+        assert s.search_focused
+    }
+}
+
+test "a double-click on a server row joins it" {
+    provide { ui.WindowHost } {
+        let sh = ui.Window.headless(.Dark)
+        let text = ui.OutlineText {}
+        let s = listed(12u64)
+        let scene = ui.Scene.open<Msg>(2048u64, WIN_W, WIN_H)
+        scene.prefer(.Instant)
+        let _ = scene.step_with(s, mut sh, text, draw_app)
+        scene.input_with(mut s, .Down { x: 300.0, y: 400.0 }, draw_app, update_state)
+        scene.input_with(mut s, .Up { x: 300.0, y: 400.0 }, draw_app, update_state)
+        assert s.user_selected_server && s.join_count == 0u64
+        scene.input_with(mut s, .Down { x: 300.0, y: 400.0 }, draw_app, update_state)
+        scene.input_with(mut s, .Up { x: 300.0, y: 400.0 }, draw_app, update_state)
+        assert s.join_count == 1u64 && s.pending_launch.is_some()
+    }
+}
+
+test "Ctrl+A selects the password so the next key replaces it" {
+    let s = listed(1u64)
+    s.pw_modal_open = true
+    s.pw_input = "wrong"
+    send(mut s, .PasswordSelectAll)
+    send(mut s, .PasswordChar(97u32))
+    assert s.pw_input == "a" && !s.pw_selected
+    send(mut s, .PasswordSelectAll)
+    send(mut s, .PasswordBackspace)
+    assert s.pw_input.is_empty()
+}
+
+test "a blank password joins while the server has not answered, not once it has" {
+    let s = listed(1u64)
+    s.pw_modal_open = true
+    s.servers[0].a2s_verified = true
+    send(mut s, .PasswordSubmit)
+    assert s.pw_modal_open && !s.pw_error.is_empty()
+    s.servers[0].a2s_verified = false
+    send(mut s, .PasswordSubmit)
+    assert !s.pw_modal_open && s.pending_launch is .Some(queued) && queued.password.is_none()
+}
+
+test "Ctrl+V reaches the server search" {
+    let s = listed(1u64)
+    send(mut s, .SearchPaste)
+    assert !s.search_paste_requested
+    send(mut s, .SearchFocus)
+    send(mut s, .SearchPaste)
+    assert s.search_paste_requested
+}
+
+test "a server row says when it was played" {
+    let s = listed(3u64)
+    s.now_ms = 2_000_000_000_000u64
+    s.played.insert(s.server_key_at(0u64), 2_000_000_000u64 - 7200u64)
+    s.played.insert(server_key(s.servers[1].host, 0u16, s.servers[1].query_port), 2_000_000_000u64 - 3u64 * 86400u64)
+    assert s.played_label(0u64) is .Some(a) && a == "Played 2h ago"
+    assert s.played_label(1u64) is .Some(b) && b == "Played 3d ago"
+    assert s.played_label(2u64).is_none()
+}
+
+test "an offline launch carries -arkoffline and an online one does not" {
+    let sv = row(0u64)
+    let off = build_launch_plan(sv, LaunchConfig { patch_installed: true, offline: true }, .None, 1u64, "j")
+    let on = build_launch_plan(sv, LaunchConfig { patch_installed: true }, .None, 1u64, "j")
+    assert off.game_args.contains("-arkoffline") && off.steam_uri.contains("-arkoffline")
+    assert !on.steam_uri.contains("-arkoffline")
+    assert menu_args_for(LaunchConfig { offline: true }).contains("-arkoffline")
+}
+
+test "launch options written while Steam runs ask for a Steam restart" {
+    assert steam_restart_note(true, 1u64) == " Restart Steam once before launching."
+    assert steam_restart_note(false, 1u64).is_empty() && steam_restart_note(true, 0u64).is_empty()
+}
+
+test "a running ARK stops Install, Repair and Uninstall before any file changes" {
+    provide { std.sys.Host, WinHostSys } {
+        assert require_ark_closed(false) is .Ok(_)
+        assert install_latest_fixes("C:\\nowhere", .None, .None, true) is .Err(e) && e.contains("Close ARK")
+        assert uninstall_fixes("C:\\nowhere", .None, true) is .Err(u) && u.contains("Close ARK")
+    }
+}
+
+test "the restarted app says which release it updated to" {
+    let args = relaunch_args(["--page", "settings", "--updated-to", "v0.1.20"], "v0.1.21")
+    assert args.len() == 4u64 && args[2] == "--updated-to" && args[3] == "v0.1.21"
+    assert find_unknown_command(args).is_none()
+    let (ok, ok_error) = updated_notice("v0.1.21", "OpenARK v0.1.21")
+    assert ok == "Updated to v0.1.21." && !ok_error
+    let (_, stale) = updated_notice("v0.1.22", "OpenARK v0.1.21")
+    assert stale
+}
+
+test "the home page says synced, behind or needs repair, with a button when there is work" {
+    assert classify_sync(1018u64, 1018u64, false) == .Synced && classify_sync(1019u64, 1018u64, false) == .Synced
+    assert classify_sync(1017u64, 1018u64, false) == .Behind && classify_sync(0u64, 1018u64, false) == .NotInstalled
+    assert classify_sync(1018u64, 1018u64, true) == .NeedsRepair
+    let (pill, _, button) = sync_words(SyncInfo { state: .Behind, installed: 1017u64, held: 1018u64, reason: "" })
+    assert pill.starts_with("Patch behind") && button == "Sync"
+    let s = AppState { sync: .Some(SyncInfo { state: .Behind, installed: 1u64, held: 2u64, reason: "" }) }
+    send(mut s, .SyncGameFiles)
+    assert s.sync_requested
+}
+
+test "Remove Tiny says what it frees and leaves, and the walkthrough says how steps ended" {
+    assert tiny_remove_words(0u64) == "Your Steam game and saves stay untouched."
+    assert tiny_remove_words(2_147_483_648u64).starts_with("Frees 2.00 GB.")
+    assert tiny_end_note(.StopDownload, .Download).contains("space is freed")
+    assert tiny_end_note(.FreeSpace, .Ready).contains("Full ARK removed")
+    assert tiny_end_note(.Unlock, .Download).is_empty()
+}
+
+test "a join waiting on Tiny setup is shown as its first stage" {
+    let t = TinyScreen { step: .Download, installing: true, done: 50u64, total: 200u64 }
+    let snap = tiny_join_snapshot(t, "Server", "")
+    assert join_title(snap) == "Setting up Tiny Install" && join_percent(snap) is .Some(p) && p == 25u64
+    let waiting = tiny_join_snapshot(TinyScreen {}, "Server", "")
+    assert join_line(waiting).contains("Waiting for Steam install prompt")
+}
+
+test "Steam's library hero is found in both cache layouts and decoded art reaches the home page" {
+    provide { std.sys.Host } {
+        let tmp = try { std.r#test.TempDir.with_prefix("openark-parity")? } catch { std.sys.IoError { .. } => { assert false; return } }
+        defer std.r#test.TempDir.close_quiet(move tmp)
+        let root = tmp.path()
+        assert hero_art_path(root).is_none()
+        let dir = "${root}\\appcache\\librarycache"
+        let made = try { std.sys.Fs.make_dir_all(dir)?; true } catch { std.sys.IoError { .. } => false }
+        assert made
+        put_text("${dir}\\346110_library_hero.jpg", "not a picture")
+        assert hero_art_path(root) is .Some(p) && p.ends_with("346110_library_hero.jpg")
+        assert load_hero_art(root).is_none()
+    }
+}
+
+test "a crash puts up v0.1.20's message box; a normal or outside end does not" {
+    let trap = "blood trap: index out of bounds\n  #0 openark_ui.main\n"
+    assert crash_box_for(1u32, trap, true) is .Some(body) && body.starts_with("OpenARK hit a bug and has to close.") && body.contains("index out of bounds") && body.contains("sent automatically")
+    assert crash_box_for(0u32, trap, true).is_none()
+    assert crash_box_for(1u32, "", false).is_none()
+}

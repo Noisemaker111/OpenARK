@@ -45,7 +45,7 @@ test "the switch is off until chosen, and only what happens afterwards is report
         assert !st.enabled && st.queue.is_empty()
         let ctx = diag_context(dir, .Some(ark), .None, .None, [])
         // Off: a pass collects and writes nothing.
-        diag_run_once(ctx, "http://127.0.0.1:1/api/diag-report")
+        assert diag_run_once(ctx, "http://127.0.0.1:1/api/diag-report").is_none()
         assert !fs_try_read_text(diag_state_path(dir)).is_some()
 
         diag_turn_on(mut st, ctx, 1000u64)
@@ -222,4 +222,31 @@ test "the watched game's exit code is read after it ends" {
             assert false
         }
     }
+}
+
+test "a game log that only grows is read once, and an empty queue lets the worker sleep" {
+    provide { std.sys.Host, WinHostSys } {
+        let tmp = try { std.r#test.TempDir.with_prefix("openark-diag")? } catch { std.sys.IoError { .. } => { assert false; return } }
+        defer std.r#test.TempDir.close_quiet(move tmp)
+        let dir = tmp.path()
+        let ark = "${dir}\\ARK"
+        let log = "${ark}\\ShooterGame\\Binaries\\Win64\\${DIAG_LOG_FILE}"
+        put(log, "")
+        let ctx = diag_context(dir, .Some(ark), .None, .None, [])
+        let st = load_diag_state(dir)
+        diag_turn_on(mut st, ctx, 1000u64)
+        st.queue = []
+        assert save_diag_state(dir, st)
+        put(log, "{\"kind\":\"heartbeat\",\"frame_ms\":16,\"ts\":2000}\n")
+        assert diag_run_once(ctx, "http://127.0.0.1:1/api/diag-report").is_none()
+        for k in load_diag_state(dir).cursors.keys_view() { assert load_diag_state(dir).cursors.lookup(k) == .Some(file_len(log)) }
+    }
+}
+
+test "the window sleeps until the next thing due, two seconds at most" {
+    let now = 10_000_000_000u64
+    assert sleep_ms(now, []) == 2000u64
+    assert sleep_ms(now, [now + 400_000_000u64, now + 1_000_000_000u64]) == 400u64
+    assert sleep_ms(now, [now - 5u64]) == 1u64
+    assert sleep_ms(now, [now + 1u64]) == 1u64
 }

@@ -334,6 +334,7 @@ test "password modal state, session caching, and recent server recording work" {
     assert s.pw_modal_open
     assert s.pending_launch.is_none()
 
+    s.servers[2].a2s_verified = true
     cmds = update_state(mut s, .PasswordSubmit, move cmds)
     assert s.pw_modal_open && !s.pw_error.is_empty()
     cmds = update_state(mut s, .PasswordChar(97u32), move cmds)
@@ -1898,14 +1899,15 @@ test "a returning player sees Steam history, favourites, last joined and the clu
             true
         } catch { std.sys.IoError { .. } => false }
 
-        let rows = load_returning_servers(.Some(game.clone()), .Some(steam.clone()), .Some(76561197960265770u64))
+        let played: Vec<(str, u64)> = []
+        let rows = load_returning_servers(.Some(game.clone()), .Some(steam.clone()), .Some(76561197960265770u64), mut played)
         assert rows.len() == 8u64
         assert rows[0].host == "192.0.2.13" && rows[0].game_port == 0u16 && rows[0].query_port == 27017u16
         assert rows[1].map == "Ragnarok" && rows[1].game_port == 7783u16
         assert rows[2].host == "192.0.2.11"
         assert rows[3].map == "The Island"
         // No signed-in account known: every account's history counts.
-        assert load_returning_servers(.None, .Some(steam), .None).len() == 8u64
+        assert load_returning_servers(.None, .Some(steam), .None, mut played).len() == 8u64
 
         let s = AppState {}
         add_returning_servers(mut s, cluster_servers())

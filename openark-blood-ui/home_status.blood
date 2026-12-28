@@ -1,0 +1,95 @@
+namespace openark_ui
+
+// What the home page knows about this PC: whether ARK's OpenARK files match the newest the app
+// holds (v0.1.20's `classify_sync`), and Steam's library picture of ARK behind the hero.
+
+@derive(Eq, Show, Copy)
+pub enum SyncState {
+    Synced
+    Behind
+    NeedsRepair
+    NotInstalled
+}
+
+pub struct SyncInfo {
+    pub state: SyncState
+    /// The payload ARK runs and the newest one this PC holds; `0` when unknown.
+    pub installed: u64
+    pub held: u64
+    /// The first thing wrong, when it needs repair.
+    pub reason: str
+}
+
+pub fn classify_sync(installed: u64, held: u64, needs_repair: bool) -> SyncState {
+    if needs_repair { .NeedsRepair }
+    else if installed == 0u64 { .NotInstalled }
+    else if installed < held { .Behind }
+    else { .Synced }
+}
+
+/// `(pill, explanation, button)`; an empty button means there is nothing to press.
+pub fn sync_words(info: SyncInfo) -> (str, str, str) {
+    let have = if info.installed > 0u64 { version_label(info.installed) } else { "not installed" }
+    match info.state {
+        .Synced => ("Synced · ${have}", "App and game files match on your PC", "")
+        .Behind => ("Patch behind · ${have} → ${version_label(info.held)}", "Press Sync, or just join, to update the game files", "Sync")
+        .NeedsRepair => ("Needs repair", if info.reason.is_empty() { "Game files need repair" } else { info.reason.clone() }, "Repair")
+        .NotInstalled => ("Not installed", "Install Tiny or choose your ARK folder to start", "")
+    }
+}
+
+pub fn read_sync_info(env: FixEnv, ark_dir: Option<str>) -> SyncInfo needs { std.sys.Fs } {
+    let held = match local_client_files(env) { .Some(f) => f.code, .None => 0u64 }
+    let .Some(dir) = ark_dir else { return SyncInfo { state: .NotInstalled, installed: 0u64, held, reason: "" } }
+    let report = verify_openark_patch(dir)
+    let installed = report.payload_version ?? 0u64
+    let needs_repair = report.installed && !report.ok
+    let reason = if needs_repair && !report.issues.is_empty() { report.issues[0u64].clone() } else { "" }
+    SyncInfo { state: classify_sync(installed, held, needs_repair), installed, held, reason }
+}
+
+/// The sync line under the hero's buttons, with a button when the files need one.
+pub fn draw_sync_strip(s: AppState, mut v: ui.View<Msg>) {
+    let .Some(info) = s.sync else { return }
+    let (pill, explanation, button) = sync_words(info)
+    let col = match info.state {
+        .Synced => c_good()
+        .Behind => c_warn()
+        .NeedsRepair => c_bad()
+        .NotInstalled => c_ink3()
+    }
+    v.row("sync_strip", ui.Box { w: .Hug, h: .Hug, gap: 10.0, align: .Center }) { mut v =>
+        draw_mod_status_pill(mut v, "sync_pill", pill, col)
+        v.text("sync_why", trunc_label(explanation, 64u64), st_body(mut v, 12.0, ui.FACE_REGULAR, c_ink2()))
+        if !button.is_empty() {
+            draw_small_btn(mut v, "sync_go", button, true, false, if info.state == .NeedsRepair { .InstallOrRepairPatch } else { .SyncGameFiles })
+        }
+    }
+}
+
+priv const HERO_MAX_BYTES: u64 = 8u64 * 1024u64 * 1024u64
+
+/// Steam's own library hero for ARK, in either of the places its clients keep it.
+pub fn hero_art_path(steam_root: str) -> Option<str> needs { std.sys.Fs } {
+    for rel in ["appcache\\librarycache\\346110\\library_hero.jpg", "appcache\\librarycache\\346110_library_hero.jpg"] {
+        let path = "${steam_root}\\${rel}"
+        if fs_path_exists(path) { return .Some(path) }
+    }
+    .None
+}
+
+pub fn load_hero_art(steam_root: str) -> Option<BackendEvent> needs { std.sys.Fs, std.sys.Stdio } {
+    let .Some(path) = hero_art_path(steam_root) else { return .None }
+    let bytes = try { std.bytes.Bytes.into_vec(std.sys.Fs.read_regular_bounded(path, HERO_MAX_BYTES)?) } catch {
+        std.sys.IoError { .. } => return .None
+    }
+    let picture = try { image.decode(bytes.view_of(), image.Caps.default())? } catch {
+        err => {
+            std.sys.Stdio.eprintln("Steam's hero art is not readable: ${std.text.show(err)}")
+            return .None
+        }
+    }
+    let w = picture.w.to_u64()
+    let h = picture.h.to_u64()
+    .Some(.HeroArt { rgba: std.mem.take(mut picture.pixels), w, h })
+}

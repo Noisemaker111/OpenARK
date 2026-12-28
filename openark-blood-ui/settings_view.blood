@@ -136,7 +136,8 @@ pub fn draw_settings_page(s: AppState, mut v: ui.View<Msg>) {
                         .Some(p) => "Installed  ·  ${p}"
                         .None => "ARK in its own folder, about 0.4 GB; the rest streams while you play"
                     }
-                    v.text("d", trunc_label(tiny_sub, path_lim + 14u64), st_body(mut v, if wide { 12.5 } else { 11.5 }, ui.FACE_REGULAR, c_ink3()))
+                    let tiny_line = if s.tiny.remove_armed { tiny_remove_words(s.tiny.remove_bytes) } else { trunc_label(tiny_sub, path_lim + 14u64) }
+                    v.text("d", tiny_line, st_body(mut v, if wide { 12.5 } else { 11.5 }, ui.FACE_REGULAR, if s.tiny.remove_armed { c_warn() } else { c_ink3() }))
                 }
                 if s.tiny.remove_armed {
                     draw_small_btn(mut v, "btn_tiny_rm_ok", "Confirm remove", false, true, .Tiny(.Remove))

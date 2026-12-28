@@ -1,0 +1,145 @@
+namespace openark_ui
+
+// The Windows calls only the command API needs: a process's exe path, its windows (to ask it to
+// close, or to capture it), hidden desktops and a detached start.
+
+/// `RECT`.
+@repr(C)
+@derive(Copy)
+pub struct WinRect {
+    pub left: i32 = 0i32
+    pub top: i32 = 0i32
+    pub right: i32 = 0i32
+    pub bottom: i32 = 0i32
+}
+
+@target(os = "windows")
+pub shareable extern service WinApiSys {
+    fn image_name(process: u64, flags: u32, @ptr mut path: [u16], mut units: WinU32) -> i32 = "QueryFullProcessImageNameW"
+    fn find_window(parent: u64, after: u64, class: u64, title: u64) -> u64 = "FindWindowExW"
+    fn window_process(window: u64, mut pid: WinU32) -> u32 = "GetWindowThreadProcessId"
+    fn post_message(window: u64, message: u32, wparam: u64, lparam: u64) -> i32 = "PostMessageW"
+    fn window_visible(window: u64) -> i32 = "IsWindowVisible"
+    fn window_rect(window: u64, mut rect: WinRect) -> i32 = "GetWindowRect"
+    fn print_window(window: u64, dc: u64, flags: u32) -> i32 = "PrintWindow"
+    fn get_dc(window: u64) -> u64 = "GetDC"
+    fn release_dc(window: u64, dc: u64) -> i32 = "ReleaseDC"
+    fn memory_dc(dc: u64) -> u64 = "CreateCompatibleDC"
+    fn dib_section(dc: u64, @ptr info: [u8], usage: u32, mut bits: WinU64, section: u64, offset: u32) -> u64 = "CreateDIBSection"
+    fn select_object(dc: u64, object: u64) -> u64 = "SelectObject"
+    fn delete_object(object: u64) -> i32 = "DeleteObject"
+    fn delete_dc(dc: u64) -> i32 = "DeleteDC"
+    fn create_desktop(@ptr name: [u16], device: u64, mode: u64, flags: u32, access: u32, security: u64) -> u64 = "CreateDesktopW"
+}
+
+/// Ids of the processes running an image called `name`.
+pub fn api_pids_named(name: str) -> Vec<u32> needs { WinHostSys } {
+    let out: Vec<u32> = []
+    if !(std.os.target() is .Windows) { return out }
+    let wanted = win_wide_str(name)
+    // TH32CS_SNAPPROCESS
+    let snapshot = WinHostSys.snapshot(2u32, 0u32)
+    if snapshot == WIN_INVALID_HANDLE { return out }
+    defer { let _ = WinHostSys.close_handle(snapshot) }
+    // PROCESSENTRY32W: 568 bytes, the id at byte 8, szExeFile from byte 44.
+    let entry = win_zeros(284u64)
+    entry[0u64] = 568u16
+    let ok = WinHostSys.process_first(snapshot, mut entry.items.slice_mut(0u64, 284u64))
+    while ok != 0i32 {
+        if WinHostSys.wide_compare_nocase(entry.view_of()[22u64..284u64], wanted.view_of()) == 0i32 {
+            out.push(entry[4u64].to_u32() | (entry[5u64].to_u32() << 16u32))
+        }
+        ok = WinHostSys.process_next(snapshot, mut entry.items.slice_mut(0u64, 284u64))
+    }
+    out
+}
+
+/// Full path of `pid`'s executable.
+pub fn api_exe_of(pid: u32) -> Option<str> needs { WinHostSys, WinApiSys } {
+    if !(std.os.target() is .Windows) || pid == 0u32 { return .None }
+    let process = WinHostSys.open_process(0x1000u32, 0i32, pid)
+    if process == 0u64 { return .None }
+    let path = win_zeros(1024u64)
+    let units = WinU32 { value: 1023u32 }
+    let ok = WinApiSys.image_name(process, 0u32, mut path.items.slice_mut(0u64, 1024u64), mut units)
+    let _ = WinHostSys.close_handle(process)
+    if ok == 0i32 { return .None }
+    let out = std.bytes.Bytes.zeroed(4096u64)
+    let got = 0u64
+    if win_utf8_into(path.view_of(), mut out.slice_mut(0u64, 4096u64), mut got) != 0i32 { return .None }
+    out.truncate(got)
+    .Some(out.into_str_lossy())
+}
+
+/// Waits up to `ms` for `pid` to exit; true when it is gone.
+pub fn api_wait_exit(pid: u32, ms: u32) -> bool needs { WinHostSys } {
+    // SYNCHRONIZE
+    let process = WinHostSys.open_process(0x0010_0000u32, 0i32, pid)
+    if process == 0u64 { return true }
+    let rc = WinHostSys.wait(process, ms)
+    let _ = WinHostSys.close_handle(process)
+    rc == 0u32
+}
+
+/// Top-level windows of `pid` on this desktop.
+pub fn api_windows_of(pid: u32) -> Vec<u64> needs { WinApiSys } {
+    let out: Vec<u64> = []
+    let window = 0u64
+    for _ in 0u64..100000u64 {
+        window = WinApiSys.find_window(0u64, window, 0u64, 0u64)
+        if window == 0u64 { break }
+        let owner = WinU32 {}
+        let _ = WinApiSys.window_process(window, mut owner)
+        if owner.value == pid { out.push(window) }
+    }
+    out
+}
+
+/// `WM_CLOSE` to each of `pid`'s windows.
+pub fn api_request_close(pid: u32) needs { WinApiSys } {
+    for window in api_windows_of(pid) {
+        let _ = WinApiSys.post_message(window, 0x10u32, 0u64, 0u64)
+    }
+}
+
+@derive(Copy)
+pub struct ApiSpawned {
+    pub pid: u32
+    pub broke_away: bool
+}
+
+/// Starts `exe` with no tie to this process or its job, on a hidden desktop when one is named.
+pub fn api_spawn_detached(exe: str, args: Vec<str>, cwd: str, desktop: str) -> Result<ApiSpawned, str> needs { WinHostSys, WinApiSys } {
+    if !(std.os.target() is .Windows) { return .Err("Launching ARK requires Windows.") }
+    let wide_exe = win_wide_str(exe)
+    let wide_cwd = win_wide_str(cwd)
+    let startup = WinStartupInfo {}
+    let desk = 0u64
+    let name_address = 0u64
+    if !desktop.is_empty() {
+        let wide = win_wide_str(desktop)
+        desk = WinApiSys.create_desktop(wide.view_of(), 0u64, 0u64, 0u32, 0x01FFu32, 0u64)
+        if desk == 0u64 { return .Err("Could not create the hidden desktop '${desktop}'.") }
+        name_address = win_native_wide(wide)
+        startup.desktop = name_address
+    }
+    // DETACHED_PROCESS | CREATE_NEW_PROCESS_GROUP, then CREATE_BREAKAWAY_FROM_JOB when the job allows it.
+    let flags = 0x0000_0208u32
+    let info = WinProcessInfo {}
+    let broke_away = true
+    let line = win_wide_str(format_windows_cmdline(exe, args))
+    let units = line.len()
+    let ok = WinHostSys.create_process(wide_exe.view_of(), mut line.items.slice_mut(0u64, units), 0u64, 0u64, 0i32, flags | 0x0100_0000u32, 0u64, .Some(wide_cwd.view_of()), mut startup, mut info)
+    // ERROR_ACCESS_DENIED: the caller's job forbids breakaway.
+    if ok == 0i32 && WinHostSys.get_last_error() == 5u32 {
+        broke_away = false
+        ok = WinHostSys.create_process(wide_exe.view_of(), mut line.items.slice_mut(0u64, units), 0u64, 0u64, 0i32, flags, 0u64, .Some(wide_cwd.view_of()), mut startup, mut info)
+    }
+    let code = if ok == 0i32 { WinHostSys.get_last_error() } else { 0u32 }
+    win_free(name_address)
+    if ok == 0i32 { return .Err("Could not start ${exe} (Windows error ${code}).") }
+    let _ = WinHostSys.close_handle(info.thread)
+    let _ = WinHostSys.close_handle(info.process)
+    // The desktop handle stays open until this process exits, by when the game holds it.
+    .Ok(ApiSpawned { pid: info.pid, broke_away })
+}
