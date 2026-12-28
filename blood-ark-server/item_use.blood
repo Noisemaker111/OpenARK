@@ -164,7 +164,7 @@ fn ArkServer.can_use_item(mut srv: ArkServer, owner: u64, it: InventoryItem, rem
     if needs_left && !s.list("UseItemAddCharacterStatusValues").is_empty() { return srv.has_room_for(owner, s) }
     // A buff that starts its clock again is not given while it runs.
     let buff = s.text("BuffToGiveOwnerCharacter")
-    if !buff.is_empty() && srv.settings_of(buff).on("bAddResetsBuffTime") && srv.script_buff_packages(owner).contains(package_of_class_path(buff)) { return false }
+    if !buff.is_empty() && srv.settings_of(buff).on("bAddResetsBuffTime") && srv.food_buff_packages(owner).contains(package_of_class_path(buff)) { return false }
     if s.on("bOnlyCanUseInFalling") && srv.actors.mode[owner] != MODE_FALLING { return false }
     !(s.on("bCraftedRequestCustomItemDescription") && srv.item_guids.extras_of(it.id, it.kind) is .Some(x) && !x.description.is_empty())
 }

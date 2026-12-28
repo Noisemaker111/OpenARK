@@ -198,11 +198,10 @@ test "over UDP a tribe tributes artifacts at an obelisk, fights the Broodmother 
             srv.actors.health[ai] = 1.0e9f32
             srv.tick_count += 1u64
             let _ = srv.step_simulation_tick(0.0333f32)
-            if alight == 0.0f32 && srv.script_buff_packages(ai).contains("/Game/PrimalEarth/CoreBlueprints/Buffs/Buff_OnFire") {
-                srv.actors.health[ai] = srv.actors.max_health[ai]
-                let hale = srv.actors.health[ai]
-                srv.step_script_buffs(1.0f32)
-                alight = (hale - srv.actors.health[ai]) / srv.actors.max_health[ai]
+            for i in 0..srv.food_buffs.active.len() {
+                if srv.food_buffs.active[i].actor == ai && srv.food_buffs.cooked[srv.food_buffs.active[i].buff].burn_share > 0.0f32 {
+                    alight = srv.food_buffs.cooked[srv.food_buffs.active[i].buff].burn_share
+                }
             }
             if alight > 0.0f32 && srv.ranged.projectiles.is_empty() { break }
         }

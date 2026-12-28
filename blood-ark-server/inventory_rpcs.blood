@@ -346,20 +346,15 @@ priv fn ArkServer.peers_lose_item(mut srv: ArkServer, requester: u64, inv_guid: 
     }
 }
 
-/// Moves stack `a` to where `b` is in `InventoryItems`; those between shift along.
+/// Exchanges two stacks' places in `InventoryItems`.
 /// @derived ShooterGameServer.pdb UPrimalInventoryComponent::SwapInventoryItems (0x0077abf0)
 pub fn ActorInventory.swap_stacks(mut inv: ActorInventory, a: ItemNetId, b: ItemNetId) -> bool {
     let .Some(i) = inv.find_by_id(a) else { return false }
     let .Some(j) = inv.find_by_id(b) else { return false }
     if i == j || inv.items[i].is_engram || inv.items[j].is_engram { return false }
-    let moved = inv.items[i]
-    let at = i
-    while at != j {
-        let next = if at < j { at + 1u64 } else { at - 1u64 }
-        inv.items[at] = inv.items[next]
-        at = next
-    }
-    inv.items[j] = moved
+    let first = inv.items[i]
+    inv.items[i] = inv.items[j]
+    inv.items[j] = first
     true
 }
 
@@ -381,10 +376,11 @@ priv fn ArkServer.swap_items(mut srv: ArkServer, pi: u64, ai: u64, comp: Network
         .Terminal { i } => srv.bosses.terminals[i].inventory.swap_stacks(a, b)
     }
     if !swapped { return }
-    let watching = srv.inventory_watchers(comp, .Some(pi))
-    for n in 0..watching.len() {
-        let _ = srv.send_pc_rpc(watching[n], "ClientSwapActorItems", [RepPropValue.Object { v: comp }, a.to_prop_value(), b.to_prop_value()])
-    }
+    let args = Vec.with_capacity<RepPropValue>(3u64)
+    args.push(.Object { v: comp })
+    args.push(a.to_prop_value())
+    args.push(b.to_prop_value())
+    let _ = srv.send_pc_rpc(pi, "ClientSwapActorItems", args)
 }
 
 /// The class name of the inventory component at `at`, when it can repair at all.

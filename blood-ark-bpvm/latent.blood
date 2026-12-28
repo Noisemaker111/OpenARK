@@ -359,20 +359,6 @@ pub fn Vm.broadcast_multicast_delegate(
     invoked
 }
 
-/// Runs what a timer or a delay waited for and gives its steps. One that stops is kept in `script_faults`; the others still run.
-/// @derived ShooterGameServer.pdb FTimerManager::Tick (0x01f59d20), FLatentActionManager::ProcessLatentActions
-priv fn Vm.run_due(vm: Vm, mut host: ArkNativeHost, target: ObjectId, name: str, mut args: Vec<Value>) -> Option<u64> {
-    let ran: Result<u64, VmError> = try { .Ok(vm.call_by_name_native(mut host, target, name, mut args)?.steps) } catch { e => .Err(e) }
-    match ran {
-        .Ok(steps) => .Some(steps)
-        .Err(e) => {
-            let class = host.memory.get_class_name(target) ?? "?"
-            host.script_faults.push(ScriptFault { script: "$class::$name", detail: "$e" })
-            .None
-        }
-    }
-}
-
 /// Advances world time by `delta_seconds`, resumes all completed `FLatentActionManager`
 /// `Delay`/`RetriggerableDelay` continuations (`CallbackTarget::ExecutionFunction(Linkage)`),
 /// executes all expired named timer callbacks (`K2_SetTimer` / `K2_SetTimerForNextTick`),
@@ -402,8 +388,8 @@ pub fn Vm.tick_world_events(
         } else {
             []
         }
-        let .Some(steps) = vm.run_due(mut host, entry.callback_target, entry.execution_function, mut call_args) else { continue }
-        total_steps += steps
+        let res = vm.call_by_name_native(mut host, entry.callback_target, entry.execution_function, mut call_args)?
+        total_steps += res.steps
         latent_resumed += 1
         dispatched.push("latent:${entry.callback_target.id}:${entry.execution_function}@${entry.linkage}")
     }
@@ -412,7 +398,7 @@ pub fn Vm.tick_world_events(
     for i in 0..fired_timers.len() {
         let tm = fired_timers[i]
         if eq_ignore_ascii_case(tm.func_name, "__lifespan_destroy") {
-            if host.is_a(tm.owner, "PrimalBuff") { host.lose_buff(tm.owner) } else { host.destroy_actor(tm.owner) }
+            host.destroy_actor(tm.owner)
             timers_fired += 1
             dispatched.push("lifespan_destroy:${tm.owner.id}")
             continue
@@ -420,8 +406,8 @@ pub fn Vm.tick_world_events(
         if !host.is_valid_object(tm.owner) { continue }
         if host.resolve_function(.Some(tm.owner), .None, tm.func_name) is .None { continue }
         let call_args: Vec<Value> = []
-        let .Some(steps) = vm.run_due(mut host, tm.owner, tm.func_name, mut call_args) else { continue }
-        total_steps += steps
+        let res = vm.call_by_name_native(mut host, tm.owner, tm.func_name, mut call_args)?
+        total_steps += res.steps
         timers_fired += 1
         dispatched.push("timer:${tm.owner.id}:${tm.func_name}")
     }

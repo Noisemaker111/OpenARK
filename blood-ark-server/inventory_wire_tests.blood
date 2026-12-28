@@ -399,18 +399,3 @@ test "over UDP the text box makes folders and names a tame, folders limit drop a
     assert played
     }
 }
-
-test "a stack dragged onto another takes its place and those between shift along" {
-    let inv = ActorInventory.new(0u64, NetworkGuid { val: 1u32 }, 1000.0f32)
-    let ids = Vec.new<ItemNetId>()
-    for kind in [ITEM_STONE_PICK, ITEM_WOOD, ITEM_GASOLINE, ITEM_THATCH] {
-        let (id, _, _) = inv.add_item(kind, 1u32, -1i32)
-        ids.push(id)
-    }
-    assert inv.swap_stacks(ids[0], ids[2])
-    let order = Vec.new<ItemNetId>()
-    for i in 0..inv.items.len() { order.push(inv.items[i].id) }
-    assert order == [ids[1], ids[2], ids[0], ids[3]]
-    assert inv.swap_stacks(ids[3], ids[1])
-    assert inv.items[0].id == ids[3] && inv.items[1].id == ids[1]
-}
