@@ -61,9 +61,8 @@ bunches wait stands in), per-actor net priority beyond distance, and viewers oth
    grab, roll), per-target targeting desire
    under the aggro (taken as equal), allied tribes' tames defending a survivor, the six-entry aggro cap,
    pack and Blueprint overrides.
-   Idle walking still circles the spot a dino loaded at with made-up pauses; branch `wander-from-game-data` has the real
-   destination pick, waits and restart on waking. It is not landed because the scorer counts which dinos a recorded random
-   walk brought to the edge of view, so any change to walking wins or loses a few of them by chance.
+   Idle wild walkers pick their next place, walk and pause as ARK's do (`wandering.blood`). The scorer
+   counts which creatures a random walk brought into view, so a change to walking moves a few features by chance.
 4. **Survival stats and crafting**: survivors take fall damage (cooked `MaxFallSpeed`,
    `FallDamageMultiplier`), lose breath under water and drown (`survivor_environment.blood`).
    Mortar and Pestle, Smithy and Fabricator craft from their cooked inventory lists through the
