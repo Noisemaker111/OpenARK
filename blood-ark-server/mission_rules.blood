@@ -1,0 +1,115 @@
+/// What a mission does besides paying: how it ends for everyone who took part, how long it may last, what it says and how
+/// much its creatures are hurt, all by its own class.
+namespace blood_ark_server
+
+/// @derived ShooterGameServer.pdb AMissionType::OnMissionDeactivated (0x00372d50), GetRemainingTime (0x0037ad60), GetTaggedString (0x003678d0)
+pub struct MissionRules {
+    pub hexagons: i32
+    /// Whoever finished it share the hexagons, instead of each getting all of them.
+    pub shares_hexagons: bool
+    /// How often its loot is rolled at the end, for all of them together: for a full mission, or more.
+    pub loot_rolls: i32
+    /// Each finisher rolls their part of those: it gives loot, and no single chest for all.
+    pub splits_rolls: bool
+    pub won: Vec<WorldBuffGift>
+    pub lost: Vec<WorldBuffGift>
+    /// Its creatures are gone at once when it ends; otherwise they die where they stand.
+    pub creatures_vanish: bool
+    /// Where every tame dies when nobody finished it. Empty is nowhere.
+    pub tames_die_in: str
+    /// 0 is a mission without an end of its own.
+    pub seconds: f32
+    pub words: Vec<(str, str)>
+    /// A name it has no words for is said as it is.
+    pub says_unknown_names: bool
+    pub creature_hurt_share: f32
+}
+
+/// A world buff the end of a mission gives, and how many times over.
+/// @derived ShooterGameServer.pdb FMissionWorldBuffData
+pub struct WorldBuffGift {
+    pub name: str
+    pub stacks: i32
+}
+
+/// What one who took part is handed on to be paid with (`MissionPay.reward`).
+pub struct MissionShare {
+    pub finished: bool
+    pub loot_rolls: i32
+    pub hexagons: i32
+}
+
+/// Who took part, in their order, with whether each did what it asks. `called_done` is a mission ended as done whatever
+/// they did.
+/// @derived ShooterGameServer.pdb AMissionType::OnMissionDeactivated (0x00372d50) bForceCompleteOnDeactivate
+pub fn MissionRules.shares(m: MissionRules, did_it: Vec<bool>, called_done: bool) -> Vec<MissionShare> {
+    let finished = 0i32
+    for i in 0..did_it.len() { if did_it[i] || called_done { finished += 1i32 } }
+    let (each, left) = if m.splits_rolls && finished > 0i32 { (m.loot_rolls / finished, m.loot_rolls % finished) } else { (0i32, 0i32) }
+    let hexagons = if m.shares_hexagons && finished > 0i32 { m.hexagons / finished } else { m.hexagons }
+    let out = Vec.with_capacity<MissionShare>(did_it.len())
+    for i in 0..did_it.len() {
+        let done = did_it[i] || called_done
+        // Rolls that do not divide go to the first ones.
+        let more = if done && left > 0i32 { 1i32 } else { 0i32 }
+        out.push(MissionShare { finished: done, loot_rolls: if done { each + more } else { 0i32 }, hexagons })
+        left -= more
+    }
+    out
+}
+
+/// The world buffs its end gives.
+/// @derived ShooterGameServer.pdb AMissionType::OnMissionDeactivated (0x00372d50) SuccessWorldBuffs, FailureWorldBuffs
+pub fn MissionRules.world_buffs(m: MissionRules, anyone_finished: bool) -> Vec<WorldBuffGift> {
+    if anyone_finished { m.won.clone() } else { m.lost.clone() }
+}
+
+/// The seconds left of it, or -1 for one without an end of its own.
+/// @derived ShooterGameServer.pdb AMissionType::GetRemainingTime (0x0037ad60)
+pub fn MissionRules.time_left(m: MissionRules, elapsed: f32) -> f32 {
+    if m.seconds <= 0.0f32 { -1.0f32 } else { std.f32.clamp(m.seconds - elapsed, 0.0f32, m.seconds) }
+}
+
+/// What it says under a name, if it has words for it.
+/// @derived ShooterGameServer.pdb AMissionType::GetTaggedString (0x003678d0)
+pub fn MissionRules.says(m: MissionRules, name: str) -> Option<str> {
+    let asked = ascii_lower_str(name)
+    for i in 0..m.words.len() { if ascii_lower_str(m.words[i].0) == asked { return .Some(m.words[i].1.clone()) } }
+    if m.says_unknown_names && asked != "none" { .Some(name.clone()) } else { .None }
+}
+
+/// The part of a hit one of its creatures takes: a tamed one takes all of it.
+/// @derived ShooterGameServer.pdb APrimalDinoCharacter::AdjustDamage (0x006962f0) MissionWildDinoIncomingDamageScale, IsMissionDino (0x006d35e0)
+pub fn MissionRules.hurt_share(m: MissionRules, tamed: bool) -> f32 { if tamed { 1.0f32 } else { m.creature_hurt_share } }
+
+priv fn world_buff_gifts(rows: Vec<Setting>) -> Vec<WorldBuffGift> {
+    let out = Vec.with_capacity<WorldBuffGift>(rows.len())
+    for i in 0..rows.len() { out.push(WorldBuffGift { name: rows[i].field("WorldBuffIdentifier").as_text(), stacks: rows[i].field("StacksToGive").as_whole() }) }
+    out
+}
+
+/// Reads the rules of the mission in `package`; what no Blueprint of it says is what ARK's constructor does.
+/// @derived ShooterGameServer.pdb AMissionType::AMissionType (0x0035ffc0)
+pub fn read_mission_rules(roots: ArkMapRoots, package: str) -> MissionRules needs { std.sys.Fs } {
+    let s = read_class_settings(roots, package)
+    let words = Vec.new<(str, str)>()
+    let own = ["MissionDisplayName", "MissionDescription", "MissionSuccessMessage", "MissionFailedMessage", "MissionAlertTitle"]
+    for i in 0..own.len() { words.push((own[i].clone(), s.text(own[i]))) }
+    let more = s.list("MissionStrings")
+    for i in 0..more.len() { words.push((more[i].field("Tag").as_text(), more[i].field("String").as_text())) }
+    let zone = s.text("OnFailureKillAllTamesInTileStreamingVolumeCustomTag")
+    MissionRules {
+        hexagons: s.whole("HexagonsOnCompletion"),
+        shares_hexagons: s.on("bDivideHexogonsOnCompletion"),
+        loot_rolls: std.num.max(s.whole("MaxPlayerCount"), s.whole("MinimumItemSetGenerationRolls")),
+        splits_rolls: s.on("bAutoRewardFromCustomItemSets") && !s.on("bEqualRewardsToAllParticipants") && s.on("bRollExtraLootSetsPerPlayer"),
+        won: world_buff_gifts(s.list("SuccessWorldBuffs")),
+        lost: world_buff_gifts(s.list("FailureWorldBuffs")),
+        creatures_vanish: s.on("bDestroyMissionDinosOnDeactivate"),
+        tames_die_in: if zone == "None" { "" } else { zone },
+        seconds: s.number("MissionMaxDurationSeconds"),
+        words,
+        says_unknown_names: s.on("bUseMissionTagAsStringIfLookupFails"),
+        creature_hurt_share: s.number("MissionWildDinoIncomingDamageScale"),
+    }
+}

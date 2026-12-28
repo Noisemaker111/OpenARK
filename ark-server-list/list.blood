@@ -108,6 +108,8 @@ pub fn list_code(functions: Vec<StockFunction>, facts: FileFacts, program: Progr
     }
     let shown = unrun.items_view()
     for i in 0..shown.len() { out.push(Entry { kind: "setting", key: shown[i].clone(), left_out: UNRUN.clone() }) }
+    let idle = still_idle(settings)
+    for i in 0..idle.len() { out.push(Entry { kind: "setting", key: idle[i].value.clone(), left_out: IDLE_WHY.clone() }) }
     for i in 0..senders.console.len() { out.push(Entry { kind: "setting", key: senders.console[i].clone(), left_out: "only a PlayStation or Xbox build looks at it" }) }
     out.sort_by { a, b =>
         let x = a.order()
