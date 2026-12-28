@@ -345,6 +345,8 @@ pub const GAME_FIELDS: &[(&str, &str)] = &[
     ("APrimalCharacter", "bIsFlyerDino"),
     ("APrimalCharacter", "bIsWaterDino"),
     ("APrimalDinoCharacter", "bIsCarnivore"),
+    ("APrimalDinoCharacter", "ColorizationIntensity"),
+    ("APrimalDinoCharacter", "ColorSetIntensityMultipliers"),
     ("APrimalDinoCharacter", "bIsFemale"),
     ("APrimalDinoCharacter", "bIsBaby"),
     ("APrimalDinoCharacter", "BabyAge"),

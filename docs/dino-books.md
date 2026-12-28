@@ -85,9 +85,9 @@ What that means:
 Built, none of it seen in the real game: parts 1 to 6, the numbers of part 7, and on the pages the old paper (cut
 from `ExplorerNote_Helena_15`), the stat bars, the box per carried dino with R and "Right Click to Place", and the
 dinos tab; learning made of the dino's own symbol (see Learning); and the dino's model standing off the left page
-(`spell_book/stand.rs`, the preview ARK's inventory draws, `UPreviewImage`). A dino out in the world is shown in its
-own colours. One carried in the book has no body to copy, so it is its species' model in the species' own colours,
-which is still short of the design; its colour IDs are under it. The model is drawn only by the game: offline
+(`spell_book/stand.rs`, the preview ARK's inventory draws, `UPreviewImage`). A dino out in the world is copied as it
+is. One carried in the book has no body to copy, so its species' model is copied and painted in the dino's colours,
+as `RefreshColorization` paints a living one (`Color0` to `Color5`, from `GetColorForDefinition`). The model is drawn only by the game: offline
 pictures show the inked species icon in its place.
 
 ## Rules
