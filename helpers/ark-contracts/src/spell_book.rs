@@ -18,6 +18,8 @@ pub const DEFAULT_BOOK_NAME: &str = "Dino Book";
 /// Ordinary ARK engram and item classes (from `ark-render/tools/mod/spell-book`, picked up
 /// automatically by Ask 94's auto-engrams; configurable in `spell-book.json`).
 pub const DEFAULT_ENGRAM_CLASS: &str = "EngramEntry_SpellBook_C";
+/// The radius of the seal a dino is placed on, before the glyph scale: aimed and cast at one size.
+pub const DEPLOY_SEAL_RADIUS_UU: f32 = 380.0;
 pub const DEFAULT_ITEM_CLASS: &str = "PrimalItem_SpellBook_C";
 pub const DEFAULT_ENGRAM_LEVEL: i32 = 15;
 pub const DEFAULT_ENGRAM_POINTS: i32 = 8;
@@ -557,6 +559,8 @@ pub enum SpellBookMsg {
     Fx(WireCastFx),
     Show(crate::dino_motion::CastShowEvent),
     Aim(WireAimRune),
+    /// Which book tier another survivor has in hand (0: none), by their `LinkedPlayerDataID`.
+    Held { player_id: u64, tier: u8 },
     Result {
         ok: bool,
         text: String,
@@ -641,6 +645,10 @@ pub fn encode_show(ev: &crate::dino_motion::CastShowEvent) -> String {
         ev.duration_ms,
         ev.appear_ms,
     )
+}
+
+pub fn encode_held(player_id: u64, tier: u8) -> String {
+    format!("{VERB} held {player_id}|{tier}")
 }
 
 pub fn encode_aim(a: &WireAimRune) -> String {
@@ -864,6 +872,10 @@ pub fn decode_server_msg(arg: &str) -> Option<SpellBookMsg> {
                 appear_ms: p[19].trim().parse().ok()?,
             }))
         }
+        "held" => {
+            let (id, tier) = rest.split_once('|')?;
+            Some(SpellBookMsg::Held { player_id: id.trim().parse().ok()?, tier: tier.trim().parse().ok().filter(|&t: &u8| t <= 3)? })
+        }
         "aim" => {
             if rest.trim() == "off" {
                 return Some(SpellBookMsg::Aim(WireAimRune {
@@ -1084,5 +1096,13 @@ mod tests {
             }
         }
         assert_eq!(back, entries);
+    }
+
+    #[test]
+    fn a_held_book_round_trips_and_an_unknown_tier_is_refused() {
+        let body = encode_held(42, 2);
+        let arg = body.strip_prefix(&format!("{VERB} ")).unwrap();
+        assert_eq!(decode_server_msg(arg), Some(SpellBookMsg::Held { player_id: 42, tier: 2 }));
+        assert_eq!(decode_server_msg("held 42|4"), None);
     }
 }

@@ -108,7 +108,7 @@ bun art/cook.ts /tmp/books && (cd .. && bun mod.ts build spell-book)
 ```
 
 Not yet seen in the real game: the engine loading these meshes, their place on screen, and the third-person
-book's angle. Other players still see the stock GPS in a holder's hand.
+book's angle. Others see a holder's book because the server says once a second who holds which tier.
 
 ## Motes, landing and weight
 
