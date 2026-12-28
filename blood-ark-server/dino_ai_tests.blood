@@ -244,6 +244,13 @@ test "a hit animal starts and its packmates only when their controller cooks it;
         let .Some(lystro) = read_dino_anims(roots, "/Game/PrimalEarth/Dinos/Lystrosaurus/Lystro_Character_BP") else { assert false; return }
         assert lystro.graze.ends_with("/Lystrosaurus-Eat_Montage") && lystro.graze_min == 6.0f32 && lystro.graze_max == 15.0f32
         assert lystro.graze_reach == 200.0f32 && lystro.graze_on == ["/Game/PrimalEarth/CoreBlueprints/HarvestComponents/SeedHarvestComponent"]
+        let .Some(rex) = read_dino_anims(roots, "/Game/PrimalEarth/Dinos/Rex/Rex_Character_BP") else { assert false; return }
+        assert rex.fall_asleep.ends_with("/Rex-Torpid-In_Montage") && rex.wake_wild.ends_with("/Rex-Torpid-Out-Wild_Montage")
+        assert rex.wake_tamed.ends_with("/Rex-Torpid-Out-Tamed_Montage") && !rex.tames_awake
+        let .Some(spider) = read_dino_anims(roots, "/Game/PrimalEarth/Dinos/Spider-Small/SpiderS_Character_BP") else { assert false; return }
+        assert !spider.lays.is_empty()
+        let .Some(beetle) = read_dino_anims(roots, "/Game/PrimalEarth/Dinos/DungBeetle/DungBeetle_Character_BP") else { assert false; return }
+        assert !beetle.won_awake.is_empty()
         // Row 0 is the survivor who hits the first of two neighbours.
         let (actors, gp) = herd(2u64)
         for i in 1..gp.len() {
