@@ -38,8 +38,8 @@ def streams(data):
     return lambda i: read(root, starts[i], lengths[i])
 
 
-def procedures(stream, sections):
-    """DBI module records point to private S_LPROC32 and S_GPROC32 symbols."""
+def modules(stream):
+    """The symbol records of each compiland, after its four-byte signature."""
     dbi = stream(3)
     end = 64 + unpack_from("<I", dbi, 24)[0]
     pos = 64
@@ -49,20 +49,31 @@ def procedures(stream, sections):
         pos = (dbi.index(0, dbi.index(0, pos+64)+1)+4) & ~3
         if index == 0xffff or length <= 4:
             continue
-        data = stream(index)
-        at = 4
+        yield stream(index), 4, length
+
+
+def symbols(chunks):
+    for data, at, length in chunks:
         while at < length:
             size, kind = unpack_from("<HH", data, at)
             after = at+2+size
-            if kind in (0x110f, 0x1110):
-                tid, offset, section = unpack_from("<IIH", data, at+28)
-                if 1 <= section <= len(sections):
-                    name = data[at+39:after].split(b"\0", 1)[0].decode(errors="replace")
-                    yield sections[section-1][1]+offset, name.replace(" ", "_"), tid
+            if size < 2 or after > length:
+                raise Unanswered("invalid CodeView symbol size")
+            yield data, at, after, kind
             at = after
 
 
-def decode(data, slots=False):
+def procedures(stream, sections):
+    """DBI module records point to private S_LPROC32 and S_GPROC32 symbols."""
+    for data, at, after, kind in symbols(modules(stream)):
+        if kind in (0x110f, 0x1110):
+            tid, offset, section = unpack_from("<IIH", data, at+28)
+            if 1 <= section <= len(sections):
+                name = data[at+39:after].split(b"\0", 1)[0].decode(errors="replace")
+                yield sections[section-1][1]+offset, name.replace(" ", "_"), tid
+
+
+def decode(data, slots=False, types=False):
     """Index TPI once. Resolve only the records actually used by a procedure."""
     _, at, low, high, length = unpack_from("<5I", data)
     end = at+length
@@ -130,7 +141,43 @@ def decode(data, slots=False):
             raise Unanswered("variadic or incomplete argument list")
         params = tuple(spelling(i) for i in unpack_from(f"<{count}I", data, arg_at+8))
         return bool(owner), spelling(result), params, owner, bool(flags & 2)
+    if types:
+        return spelling
     return slot_table(data, offsets, record, procedure) if slots else procedure
+
+
+def data_symbols(ark):
+    """Typed variables at their actual addresses. A local static can be absent from the public name index."""
+    def chunks(stream):
+        # DBI SymRecordStream holds the file globals. Function statics live in the module streams.
+        index, = unpack_from("<H", stream(3), 20)
+        if index != 0xffff:
+            records = stream(index)
+            yield records, 0, len(records)
+        yield from modules(stream)
+
+    with image.PROGRAM.with_suffix(".pdb").open("rb") as f, mmap(f.fileno(), 0, access=ACCESS_READ) as data:
+        stream = streams(data)
+        spelling = decode(stream(2), types=True)
+        out = {}
+        for raw, at, after, kind in symbols(chunks(stream)):
+            if kind not in (0x110c, 0x110d):  # S_LDATA32, S_GDATA32
+                continue
+            tid, off, section = unpack_from("<IIH", raw, at+4)
+            if not 1 <= section <= len(ark.sections):
+                continue
+            label, start, size, *_ = ark.sections[section-1]
+            if label != ".data" or off >= size:
+                continue
+            name = raw[at+14:after].split(b"\0", 1)[0].decode(errors="replace")
+            try:
+                entry = (name, spelling(tid)) if name else None
+            except Unanswered:
+                entry = None
+            # Retain even unreadable or conflicting starts as boundaries.
+            if out.setdefault(start+off, entry) != entry:
+                out[start+off] = None
+        return out
 
 
 def signatures(ark):

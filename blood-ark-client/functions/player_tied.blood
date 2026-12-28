@@ -374,6 +374,38 @@ priv fn player_tied_1(function: str, mut f: Frame) -> bool {
             let given = AShooterPlayerController.use_was_pressed_from_gamepad(this)
             f.give(if given { "T" } else { "F" })
         }
+        "AShooterSpectatorPawn::LookInput" => {
+            let this = AShooterSpectatorPawn { controller: f.thing(["this.Controller"]), b_orbit_camera: f.bool(["this.bOrbitCamera"]), orbit_cam_rot_pitch: f.f32(["this.OrbitCamRot.Pitch"]) }
+            let arg0 = f.f32(["arg0"])
+            let every_u_class: Map<u64, UClass> = Map.new()
+            every_u_class.insert(ark_place(1u64, 0i64), UClass { super_struct: f.thing(["this.SuperStruct"]) })
+            for n in 0..f.named.len() {
+                let who = f.named[n].clone()
+                every_u_class.insert(f.thing(["$who"]), UClass { super_struct: f.thing(["this.$who.SuperStruct"]) })
+            }
+            let this_controller = APlayerController { class: f.thing(["this.Controller.Class"]), input_pitch_scale: f.f32(["this.Controller.InputPitchScale"]) }
+            AShooterSpectatorPawn.look_input(mut this, arg0, every_u_class, this_controller, mut f.heard)
+            f.put(["this.OrbitCamRot.Pitch"], f.heard.f32(this.orbit_cam_rot_pitch))
+            f.give("-")
+        }
+        "AShooterSpectatorPawn::LookUpAtRate" => {
+            let this = AShooterSpectatorPawn { object_flags: f.number(["this.ObjectFlags"]).to_u32(), controller: f.thing(["this.Controller"]), base_look_up_rate: f.f32(["this.BaseLookUpRate"]), b_orbit_camera: f.bool(["this.bOrbitCamera"]), orbit_cam_rot_pitch: f.f32(["this.OrbitCamRot.Pitch"]) }
+            let arg0 = f.f32(["arg0"])
+            let this_outer = ULevel { object_flags: f.number(["this.Outer.ObjectFlags"]).to_u32(), owning_world: f.thing(["this.Outer.OwningWorld"]) }
+            let this_outer_owning_world = UWorld { delta_time_seconds: f.f32(["this.Outer.OwningWorld.DeltaTimeSeconds"]) }
+            AShooterSpectatorPawn.look_up_at_rate(mut this, arg0, this_outer, this_outer_owning_world, mut f.heard)
+            f.put(["this.OrbitCamRot.Pitch"], f.heard.f32(this.orbit_cam_rot_pitch))
+            f.give("-")
+        }
+        "AShooterSpectatorPawn::TurnAtRate" => {
+            let this = AShooterSpectatorPawn { object_flags: f.number(["this.ObjectFlags"]).to_u32(), controller: f.thing(["this.Controller"]), base_turn_rate: f.f32(["this.BaseTurnRate"]), b_orbit_camera: f.bool(["this.bOrbitCamera"]), orbit_cam_rot_yaw: f.f32(["this.OrbitCamRot.Yaw"]) }
+            let arg0 = f.f32(["arg0"])
+            let this_outer = ULevel { object_flags: f.number(["this.Outer.ObjectFlags"]).to_u32(), owning_world: f.thing(["this.Outer.OwningWorld"]) }
+            let this_outer_owning_world = UWorld { delta_time_seconds: f.f32(["this.Outer.OwningWorld.DeltaTimeSeconds"]) }
+            AShooterSpectatorPawn.turn_at_rate(mut this, arg0, this_outer, this_outer_owning_world, mut f.heard)
+            f.put(["this.OrbitCamRot.Yaw"], f.heard.f32(this.orbit_cam_rot_yaw))
+            f.give("-")
+        }
         "AShooterWeapon::CanRun" => {
             let this = AShooterWeapon { b_do_melee_swing: f.bool(["this.bDoMeleeSwing"]), current_state: f.number(["this.CurrentState"]).to_u32(), b_allow_running: f.bool(["this.bAllowRunning"]), b_allow_running_while_reloading: f.bool(["this.bAllowRunningWhileReloading"]), b_allow_running_while_melee_attacking: f.bool(["this.bAllowRunningWhileMeleeAttacking"]) }
             let given = AShooterWeapon.can_run(this)
@@ -481,6 +513,13 @@ priv fn player_tied_1(function: str, mut f: Frame) -> bool {
             f.put(["this.CurrentAmmoInClip"], "${this.current_ammo_in_clip}")
             f.give("-")
         }
+        _ => return false
+    }
+    true
+}
+
+priv fn player_tied_2(function: str, mut f: Frame) -> bool {
+    match function {
         "AShooterWeapon::UseAlternateAimOffsetAnim" => {
             let this = AShooterWeapon { b_use_alternate_aim_offset: f.bool(["this.bUseAlternateAimOffset"]) }
             let given = AShooterWeapon.use_alternate_aim_offset_anim(this)
@@ -496,13 +535,6 @@ priv fn player_tied_1(function: str, mut f: Frame) -> bool {
             let given = AShooterWeapon_Activated.can_play_fire_effects(this)
             f.give(if given { "T" } else { "F" })
         }
-        _ => return false
-    }
-    true
-}
-
-priv fn player_tied_2(function: str, mut f: Frame) -> bool {
-    match function {
         "AShooterWeapon_Climb::AllowStatusRecovery" => {
             let this = AShooterWeapon_Climb { climbing_mode: f.number(["this.ClimbingMode"]).to_u8() }
             let given = AShooterWeapon_Climb.allow_status_recovery(this)
@@ -1114,6 +1146,13 @@ priv fn player_tied_2(function: str, mut f: Frame) -> bool {
             f.put(["this.bHasCachedOwner"], if this.b_has_cached_owner { "T" } else { "F" })
             f.give(f.heard.f32(given))
         }
+        _ => return false
+    }
+    true
+}
+
+priv fn player_tied_3(function: str, mut f: Frame) -> bool {
+    match function {
         "UPrimalInventoryComponent::GetCurrentNumInventoryItems" => {
             let this = UPrimalInventoryComponent { inventory_items_count: f.number(["this.InventoryItems#num"]).to_i32(), default_inventory_items_count: f.number(["this.DefaultInventoryItems#num"]).to_i32() }
             let given = UPrimalInventoryComponent.get_current_num_inventory_items(this)
@@ -1159,13 +1198,6 @@ priv fn player_tied_2(function: str, mut f: Frame) -> bool {
             let given = UPrimalInventoryComponent.get_equipped_item_of_type(this, arg0, every_u_class, this_equipped_items_each_at, mut f.heard)
             f.give(f.heard.thing(given))
         }
-        _ => return false
-    }
-    true
-}
-
-priv fn player_tied_3(function: str, mut f: Frame) -> bool {
-    match function {
         "UPrimalInventoryComponent::GetFirstUnoccupiedSlot" => {
             let row1: Vec<u64> = []
             for i in 0..f.count("this.ItemSlots") {
@@ -1852,6 +1884,13 @@ priv fn player_tied_3(function: str, mut f: Frame) -> bool {
             let given = UVictoryCore.bpf_lerp_fast(arg0, arg1, arg2)
             f.give(f.heard.f32(given))
         }
+        _ => return false
+    }
+    true
+}
+
+priv fn player_tied_4(function: str, mut f: Frame) -> bool {
+    match function {
         "UVictoryCore::ConsumeBonusItemCode" => {
             let given = UVictoryCore.consume_bonus_item_code(mut f.heard)
             f.give("${f.empty(given.count, "s;")}")

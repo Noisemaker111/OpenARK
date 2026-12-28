@@ -184,6 +184,13 @@ priv fn HUD_tied_1(function: str, mut f: Frame) -> bool {
             let given = AShooterHUD.try_create_chat_widget(this)
             f.give(if given { "T" } else { "F" })
         }
+        "AShooterSpectatorPawn::GetOcclusionAlpha" => {
+            let this = AShooterSpectatorPawn { object_flags: f.number(["this.ObjectFlags"]).to_u32(), last_teleport_time: f.f32(["this.LastTeleportTime"]) }
+            let this_outer = ULevel { object_flags: f.number(["this.Outer.ObjectFlags"]).to_u32(), owning_world: f.thing(["this.Outer.OwningWorld"]) }
+            let this_outer_owning_world = UWorld { time_seconds: f.f64(["this.Outer.OwningWorld.TimeSeconds"]) }
+            let given = AShooterSpectatorPawn.get_occlusion_alpha(this, this_outer, this_outer_owning_world, mut f.heard)
+            f.give(f.heard.f32(given))
+        }
         "FCanvas::SetAllowedModes" => {
             let this = FCanvas { allowed_modes: f.number(["this.AllowedModes"]).to_u32() }
             let arg0 = f.number(["arg0"]).to_u32()
