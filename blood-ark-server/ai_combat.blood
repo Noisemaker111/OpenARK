@@ -580,7 +580,7 @@ fn melee_power(gp: ActorGameplay.SoA, i: u64) -> f32 {
 fn attack_power(actors: WorldActor.SoA, gp: ActorGameplay.SoA, attacker_idx: i32, mults: GameplayMultipliers) -> f32 {
     if attacker_idx < 0i32 || attacker_idx.to_u64() >= actors.len() { return 1.0f32 }
     let ai = attacker_idx.to_u64()
-    (if actors.kind[ai] == KIND_PLAYER { mults.player_damage_mult } else { mults.dino_damage_mult }) * melee_power(gp, ai) * imprint_deals(gp, ai)
+    (if actors.kind[ai] == KIND_PLAYER { mults.player_damage_mult } else { mults.dino_damage_mult }) * melee_power(gp, ai) * imprint_deals(gp, ai) * mate_deals(gp, ai)
 }
 
 /// Applies real melee/ranged damage and torpor to `victim_idx` from optional `attacker_idx`.
@@ -645,6 +645,18 @@ pub fn imprint_deals(gp: ActorGameplay.SoA, i: u64) -> f32 { 1.0f32 + gp.imprint
 /// @derived ShooterGameServer.pdb APrimalDinoCharacter::AdjustDamage (0x006962f0) DinoImprintingQuality
 pub fn imprint_takes(gp: ActorGameplay.SoA, i: u64) -> f32 { 1.0f32 + gp.imprint_ride[i] * (IMPRINT_RIDE_TAKEN - 1.0f32) }
 
+/// A creature with a mate near, in `held_back`.
+/// @derived ShooterGameServer.pdb APrimalDinoCharacter bHasMateBoost
+pub const HAS_MATE: u8 = 64u8
+
+/// What its attacks are multiplied by while a mate is near (`MateBoostDamageGiveMultiplier`).
+/// @derived ShooterGameServer.pdb APrimalDinoCharacter::DealDamage (bHasMateBoost)
+pub fn mate_deals(gp: ActorGameplay.SoA, i: u64) -> f32 { if (gp.held_back[i] & HAS_MATE) != 0u8 { gp.ai[i].mate_gives } else { 1.0f32 } }
+
+/// What damage to it is multiplied by then (`MateBoostDamageReceiveMultiplier`).
+/// @derived ShooterGameServer.pdb APrimalDinoCharacter::AdjustDamage (bHasMateBoost)
+pub fn mate_takes(gp: ActorGameplay.SoA, i: u64) -> f32 { if (gp.held_back[i] & HAS_MATE) != 0u8 { gp.ai[i].mate_takes } else { 1.0f32 } }
+
 /// `killed_by` of a death nobody caused; -1 is one that has not happened.
 /// @derived ShooterGameServer.pdb APrimalCharacter::Die (0x004c3490) Killer null
 pub const KILLED_BY_NOBODY: i32 = -2i32
@@ -666,7 +678,7 @@ pub fn apply_final_damage(
         gp.bp_pending[victim_idx] = gp.bp_pending[victim_idx] + dmg
         gp.bp_attacker[victim_idx] = attacker_idx
     }
-    let dmg = if held { 0.0f32 } else { dmg * imprint_takes(gp, victim_idx) }
+    let dmg = if held { 0.0f32 } else { dmg * imprint_takes(gp, victim_idx) * mate_takes(gp, victim_idx) }
     if dmg > 0.0f32 {
         gp.hurt[victim_idx] += dmg
         gp.hurt_by[victim_idx] = attacker_idx
