@@ -310,13 +310,26 @@ pub fn draw_motes(list: &mut DrawList, m: &Motes, vp: ViewProjection) {
     match m.stage {
         MoteStage::Aim { from } => {
             embers(&mut p, m, 18, 90.0, 0.55);
-            // The throw: motes running from the book, over, and down onto the seal.
-            let lift = 40.0 + 0.12 * ((from[0] - m.pos[0]).hypot(from[1] - m.pos[1]));
+            // The throw: a thread from the book, gently over and down onto the seal, with motes running along it.
+            let lift = 10.0 + 0.04 * (from[0] - m.pos[0]).hypot(from[1] - m.pos[1]);
             let arc = |u: f32| add(lerp(from, m.pos, u), [0.0, 0.0, 4.0 * u * (1.0 - u) * lift]);
-            for i in 0..16 {
-                let u = (t * 0.55 + i as f32 / 16.0).fract();
+            let line: [[f32; 3]; 24] = core::array::from_fn(|k| arc(k as f32 / 23.0));
+            p.ribbon(&line, 1.6, m.color, 0.6);
+            for i in 0..3u64 {
+                let head = (t * 0.7 + i as f32 / 3.0).fract();
+                let path = |u: f32| {
+                    let curl = u * TAU * 2.0 + t * 3.0 + i as f32 * TAU / 3.0;
+                    let r = 16.0 * u * (1.0 - u);
+                    add(arc(u), [0.0, curl.cos() * r, curl.sin() * r])
+                };
+                wisp(&mut p, |u| path(u), (head * 1.45).min(1.0), 2.2, m.color, ease(0.0, 0.2, head) * (1.0 - ease(0.75, 1.0, head)));
+            }
+            for i in 0..26u64 {
+                let u = (t * 0.55 + i as f32 / 26.0).fract();
+                let stray = [0.0, hash(m.seed, i, 8) - 0.5, hash(m.seed, i, 9) - 0.5].map(|v| v * 40.0 * u * (1.0 - u));
+                let at = |u: f32| add(arc(u), stray);
                 let fade = ease(0.0, 0.18, u) * (0.35 + 0.65 * u);
-                p.streak(arc((u - 0.05).max(0.0)), arc(u), 1.2 + 1.8 * u, m.color, 0.85 * fade);
+                p.streak(at((u - 0.04).max(0.0)), at(u), 1.4 + 2.4 * u * hash(m.seed, i, 10), m.color, fade);
             }
         }
         MoteStage::Learn { progress } => {
