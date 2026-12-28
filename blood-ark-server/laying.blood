@@ -205,11 +205,8 @@ pub fn ArkServer.step_laying(mut srv: ArkServer) needs { std.sys.Fs } {
         srv.look_for_mate(i, f)
         srv.try_lay(i, f)
         if f.dung_max > 0.0f32 {
-            let eaten = srv.gameplay.food_drain_rate[i] * srv.multipliers.food_drain_mult
-            let left = srv.gameplay.poop_in[i] - eaten
-            if left > 0.0f32 {
-                srv.gameplay.poop_in[i] = left
-            } else {
+            // Its body counts what it burns down to nothing (`creature_lives`).
+            if srv.gameplay.poop_in[i] <= 0.0f32 {
                 let roll = ai_hash_f32(srv.tick_count.to_u32().wrapping_mul(668265263u32) ^ i.to_u32())
                 srv.gameplay.poop_in[i] = f.dung_min + (f.dung_max - f.dung_min) * roll
                 srv.drop_dung(i, srv.gameplay.ai[i].poop_item)

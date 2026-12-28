@@ -152,7 +152,7 @@ fn answer_like_ark(function: str, q: StockAnswer, kinds: Map<str, u16>, facts: M
         return .Some([scripts_change(structure_damage_of(weapon, target, n[2] != 0.0f32), n, 4u64)])
     }
     if function == "APrimalDinoCharacter::GetRandomBaseLevel" || function.starts_with("UPrimalCharacterStatusComponent::") { return level_like_ark(function, q, n, facts) }
-    if function == "APrimalDinoCharacter::UpdateStatusComponent" || function == "APrimalDinoCharacter::GetAffinityIncreaseForFoodItem" { return body_like_ark(function, q, n, facts) }
+    if function == "APrimalDinoCharacter::GetAffinityIncreaseForFoodItem" { return body_like_ark(function, q, n, facts) }
     if function.starts_with("UPrimalItem::") {
         // An item we do not have has no numbers.
         let nothing = Vec.new<f32>()
@@ -334,6 +334,7 @@ priv fn compare_every(answers: str, lists: str, wanted: str) -> u64 needs { std.
     let content = AskedContent.open()
     let buffs = AskedBuffs.new()
     let speeds = AskedSpeeds.new()
+    let lives = AskedLives.new()
     let files = std.sys.Fs.list(answers)?
     for f in 0..files.len() {
         if !files[f].name.ends_with(".tsv") { continue }
@@ -358,13 +359,14 @@ priv fn compare_every(answers: str, lists: str, wanted: str) -> u64 needs { std.
             let of_mission = function == MISSION_HURT && inputs.contains("without")
             let of_buff = function.starts_with("APrimalBuff::")
             let of_speed = asks_of_speed(function)
-            let of_content = of_buff || of_mission || of_speed || asks_of_content(function)
+            let of_living = asks_of_living(function)
+            let of_content = of_buff || of_mission || of_speed || of_living || asks_of_content(function)
             for i in 0..lines.len() {
                 if of_content && content.roots.content_root.is_empty() { break }
                 let cells = lines[i].split("\t")
                 if cells.len() != 4u64 || cells[0] != function { continue }
                 let q = StockAnswer { function: cells[0].clone(), subject: cells[1].clone(), inputs: cells[2].split(" "), outputs: cells[3].split(" ") }
-                let answered: Option<Vec<f32>> = if of_buff { .Some(buffs.answer(content.roots, q)) } else if of_speed { .Some(speeds.answer(content.roots, function, q)) } else if of_content { .Some(content.answer(function, q)) } else { answer_like_ark(function, q, kinds, facts) }
+                let answered: Option<Vec<f32>> = if of_buff { .Some(buffs.answer(content.roots, q)) } else if of_speed { .Some(speeds.answer(content.roots, function, q)) } else if of_living { .Some(lives.answer(content.roots, function, q)) } else if of_content { .Some(content.answer(function, q)) } else { answer_like_ark(function, q, kinds, facts) }
                 let .Some(ours) = answered else { break }
                 sheet.compare(q, inputs, ours)
                 asked += 1u64

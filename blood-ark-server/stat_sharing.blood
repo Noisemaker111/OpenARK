@@ -218,7 +218,7 @@ fn ArkServer.creature_status_values(srv: ArkServer, ai: u64, layout: RepLayout) 
     if srv.gameplay.max_food[ai] > 0.0f32 && srv.gameplay.food[ai] <= 0.0f32 {
         let _ = layout.set_by_name(mut vals, "CurrentStatusStates[4]", .Int8 { v: -1i8 })
     }
-    if srv.environment.creature_strain.lookup(srv.gameplay.species_id[ai]) is .Some(b) && srv.gameplay.max_weight[ai] > 0.0f32 && load_share(srv.gameplay, ai) >= b.loaded_at {
+    if srv.environment.creature_rules.lookup(srv.gameplay.species_id[ai]) is .Some(r) && srv.gameplay.max_weight[ai] > 0.0f32 && srv.gameplay.weight[ai] / srv.gameplay.max_weight[ai] >= r.first_high(7u64) {
         let _ = layout.set_by_name(mut vals, "CurrentStatusStates[7]", .Int8 { v: 1i8 })
     }
     let s = srv.gameplay.shared[ai]

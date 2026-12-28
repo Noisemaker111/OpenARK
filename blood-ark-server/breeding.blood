@@ -468,27 +468,6 @@ priv fn ArkServer.hold_to_age(mut srv: ArkServer, i: u64) {
     srv.gameplay.food[i] = std.f32.min(srv.gameplay.food[i], share * srv.gameplay.max_food[i])
 }
 
-/// How fast tame `i` eats now: a baby far faster than a grown one, and one with young faster too.
-/// @derived ShooterGameServer.pdb UPrimalCharacterStatusComponent::GetDinoFoodConsumptionRateMultiplier (0x0056b8b0)
-priv fn ArkServer.set_hunger(mut srv: ArkServer, i: u64) {
-    let species = srv.gameplay.species_id[i].to_u64()
-    if species >= srv.dino_rules.len() { return }
-    let .Some(rules) = srv.dino_rules[species] else { return }
-    let age: Option<f32> = if srv.gameplay.is_baby[i] != 0u8 { .Some(srv.gameplay.baby_age[i]) } else { .None }
-    let hunger = rules.stats.appetite(age, srv.gestation_progress(i) > 0.0f32, srv.mode_number("BabyFoodConsumptionSpeedMultiplier", 1.0f32))
-    srv.gameplay.appetite[i] = hunger * srv.mode_number("TamedDinoCharacterFoodDrainMultiplier", 1.0f32)
-    srv.gameplay.food_drain_rate[i] = rules.food_drain_per_sec * srv.gameplay.appetite[i]
-}
-
-/// How many times its species' usual food one needs: a baby of `age` by how young it is, a grown one more with young.
-/// @derived ShooterGameServer.pdb UPrimalCharacterStatusComponent::GetDinoFoodConsumptionRateMultiplier (0x0056b8b0)
-fn StatGrowth.appetite(g: StatGrowth, age: Option<f32>, carrying: bool, baby_setting: f32) -> f32 {
-    match age {
-        .Some(young) => (1.0f32 - young) * g.newborn_hunger * baby_setting + young
-        .None => g.grown_hunger * (if carrying { g.carrying_hunger } else { 1.0f32 })
-    }
-}
-
 /// Tames eat, and babies grow up.
 /// @derived ShooterGameServer.pdb APrimalDinoCharacter::ServerUpdateBabyAge (0x006c7c70)
 fn ArkServer.step_growth(mut srv: ArkServer, dt: f32) needs { std.sys.Fs } {
@@ -499,7 +478,6 @@ fn ArkServer.step_growth(mut srv: ArkServer, dt: f32) needs { std.sys.Fs } {
     for i in 0..n {
         if srv.gameplay.is_tamed[i] == 0u8 || srv.gameplay.is_dead[i] != 0u8 || srv.actors.kind[i] == KIND_PLAYER || srv.actors.mode[i] == MODE_NONE { continue }
         if feeding {
-            srv.set_hunger(i)
             srv.feed_tame(i, troughs)
         }
         if srv.gameplay.is_baby[i] == 0u8 { continue }
