@@ -116,6 +116,23 @@ where it cannot establish a property's width. The local world's `gaps` command n
 `blood run blood-ark-client -- script-fields <packages> <Content>...` prints the package, property
 and callback from the same decoder. Give it one mounted package per line. It executes no script.
 
+## Client animation events
+
+When a replicated actor opens, its skeletal meshes read the animation class and rate from the nearest
+component definition in the cooked parent chain. Each mesh gets its own animation instance. Initialization
+runs once, updates follow the client frame, and closing the actor releases all its instances. The client
+keeps the marks and meshes that the dedicated server skips.
+
+The client reads play, stop and creature attack requests on the actor channel. A montage comes from
+the network object reference or the creature's own attack list. The same interpreter host that handles
+server montages advances the play, applies its weights and sends the marks it passes to the actor,
+animation instance or notify object. Missing animation files appear in the local world's gaps.
+
+`blood run blood-ark-client -- script-meshes <packages> <Content>...` reads the component bindings without
+starting an actor. Each row names the actor package, component, animation package and method with its
+defining package. The list covers initialization, frame updates and named primary-mesh montage listeners.
+Exposed inputs of animation graph nodes, other mesh sources and an actor's visual pose are separate.
+
 ## Client input
 
 The window passes key changes and axes to the connection's Blueprint host. The controller's input
