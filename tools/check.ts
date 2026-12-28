@@ -234,7 +234,8 @@ async function cargoLane(root: string, workspaces: CargoWorkspace[], pool: Pool,
 
 export function suiteLine(r: SuiteResult): string {
   const c = r.counts;
-  const counts = c ? `${c.pass} pass / ${c.fail} fail${c.skip ? ` / ${c.skip} skipped` : ""}` : r.ok ? "ok" : "failed";
+  // "fail" only where something did: the merge queue quotes the first lines that say it, and "0 fail" hid the real one.
+  const counts = c ? `${c.pass} pass${r.ok ? "" : ` / ${c.fail} fail`}${c.skip ? ` / ${c.skip} skipped` : ""}` : r.ok ? "ok" : "failed";
   const line = `${r.ok ? "ok  " : "FAIL"} ${(r.ms / 1000).toFixed(1).padStart(6)} s  ${r.name}  (${r.timedOut ? "TIMED OUT" : counts})`;
   if (r.ok) return line;
   // Name the first failure while other builds run. Keep the full tail

@@ -31,6 +31,8 @@ test("suite lines identify failures immediately and in the short ready tail", ()
   expect(suiteLine({...result, output:"(fail) input > stale"})).toEndWith("(fail) input > stale");
   expect(suiteLine({...result, output:"a.ts(1,1): error TS1000: missing"})).toEndWith("error TS1000: missing");
   expect(suiteLine({...result, ok:true})).not.toContain("load::save");
+  expect(suiteLine({...result, name:"rust a lib a", ok:true, counts:{pass:3, fail:0, skip:0, times:[]}})).not.toMatch(/fail|error|rerun/i);
+  expect(suiteLine({...result, counts:{pass:3, fail:1, skip:0, times:[]}})).toContain("3 pass / 1 fail");
 });
 
 function withDir(fn: (dir: string) => void | Promise<void>) {
