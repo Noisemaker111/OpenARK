@@ -74,3 +74,29 @@ test "structure moments: a class is told it is torn down, struck, named, handed 
         assert srv.no_script_stopped()
     }
 }
+
+/// @derived ShooterGameServer.pdb APrimalStructure::PickupStructure (0x0097a630)
+@tag("game-files")
+test "structure moments: a class is told it is taken up, with the item it became, which is as worn as it was" {
+    provide { std.sys.Host } {
+        let (srv, pi) = moments_world("Mover")
+        let left = Vec.new<str>()
+        for class in ["OceanPlatfom_Wood_BP_C", "BP_DedicatedStorage_C", "Structure_SecurityCamera_C", "BP_Gateway_Dynamic_C", "BP_SmithyPlus_C", "BP_FabricatorPlus_C", "BP_TeleporterPlus_C"] {
+            let si = srv.stands(class)
+            srv.structures.structures[si].owner_steam_id = srv.metadata[0].steam_id
+            srv.structures.fresh.until.insert(srv.structures.structures[si].structure_id, srv.world_time_secs() + 30.0)
+            srv.pick_up_structure(pi, 0u64, srv.structures.structures[si].actor_guid)
+            if !srv.structures.structures[si].destroyed || !srv.piece_ran(class, "BPOnStructurePickup") { left.push(class.clone()) }
+        }
+        for i in 0..left.len() { std.sys.Stdio.eprintln("not told: ${left[i]}") }
+        assert left.is_empty() && srv.no_script_stopped()
+        // A turret at half its health comes back half worn.
+        let gun = srv.stands("StructureTurretBaseBP_C")
+        srv.structures.structures[gun].owner_steam_id = srv.metadata[0].steam_id
+        srv.structures.structures[gun].health = srv.structures.structures[gun].max_health * 0.5f32
+        srv.pick_up_structure(pi, 0u64, srv.structures.structures[gun].actor_guid)
+        assert srv.structures.structures[gun].destroyed
+        let got = srv.inventories[0].items[srv.inventories[0].items.len() - 1u64]
+        assert srv.item_settings(got.kind).on("bUseItemDurability") && std.f32.abs(got.durability - 0.5f32 * srv.item_guids.full_durability(got.kind, got.roll)) < 0.01f32
+    }
+}

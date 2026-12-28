@@ -278,12 +278,21 @@ fn ArkServer.pick_up_structure(mut srv: ArkServer, pi: u64, ai: u64, guid: Netwo
     let given = if !item.is_empty() { srv.load_item_class(class_name_of(item.clone())) } else if recent || srv.structures.mod_rules.allow_pickup { structure_spec(kind).item_kind } else { ITEM_NONE }
     if given == ITEM_NONE { return }
     let share = srv.structures.structures[si].health / std.f32.max(srv.structures.structures[si].max_health, 1.0f32)
-    if share < WHOLE_SHARE && !item.is_empty() && (read_cooked_class_bool(roots, srv.dino_registry.package_of(class_name_of(item.clone())) ?? item, "bUseItemDurability") ?? false) {
-        srv.not_1to1("pickup-wear", "a worn piece comes back as an unworn item")
-    }
     srv.total_structures_picked_up += 1u64
     srv.play_pickup(pi)
+    let from = srv.inventories[ai].next_item_seq
     srv.grant_player_item_and_replicate(pi, ai, given, 1u32)
+    // A new one, else the stack it went onto.
+    let became: Option<u64> = for i in 0..srv.inventories[ai].items.len() { if srv.inventories[ai].items[i].kind == given && srv.inventories[ai].items[i].id.item_id2 >= from { break .Some(i) } } else { .None }
+    if became is .Some(at) && srv.item_settings(given).on("bUseItemDurability") {
+        let it = srv.inventories[ai].items[at]
+        srv.set_wear(ai, it.id, share * srv.item_guids.full_durability(given, it.roll))
+    }
+    let now: Option<InventoryItem> = match became {
+        .Some(at) => .Some(srv.inventories[ai].items[at])
+        .None => for i in 0..srv.inventories[ai].items.len() { let one = srv.inventories[ai].items[i]; if one.kind == given && !one.is_engram && !one.is_blueprint { break .Some(one) } } else { .None }
+    }
+    if now is .Some(it) { srv.tell_taken_up(pi, ai, si, it, recent) }
     // Clients show it taken up, not broken.
     let _ = srv.say_of_structure(si, "NetSetIgnoreDestructionEffects", [RepPropValue.Bool { v: true }])
     srv.bring_down(si, false)
