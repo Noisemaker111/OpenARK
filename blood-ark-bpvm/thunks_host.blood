@@ -1588,6 +1588,7 @@ pub fn ArkNativeHost.resolve_object(mut host: ArkNativeHost, path: str) -> Optio
     }
     let id = host.memory.spawn_object(short, cls)
     host.memory.named_objects.insert(ascii_lower(path), id)
+    if path.starts_with("/Game/") { host.actor_paths.insert(id.id, path.clone()) }
     .Some(id)
 }
 

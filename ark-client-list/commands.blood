@@ -29,7 +29,7 @@ fn build(code: str, exe: str, table_file: str, sky: str, notes: str) needs { std
     add_all(mut entries, list_wire(wire_names()?))
     add_all(mut entries, list_shown(functions))
     add_all(mut entries, list_sky(sky)?)
-    let content = list_content(read_notes(notes)?, named_by_program(exe)?)
+    let content = list_content(read_notes(notes)?, named_by_program(exe)?, read_rows("ark-client-list/kinds", 2u64)?)
     if content.is_empty() { fail ark_server_list.ReadFault { what: "no content noted in $notes" } }
     add_all(mut entries, content)
     ark_server_list.say("${functions.len()} functions, ${tables.len()} tables, ${shaders.len()} shaders: ${entries.len()} entries")
@@ -87,6 +87,7 @@ fn show_match(args: Vec<str>) needs { std.sys.Fs, std.sys.Stdio } fails { ark_se
     let verdicts = std.sys.Fs.read_text(VERDICTS) catch { std.sys.IoError { .. } => "", std.Malformed { .. } => "" }
     let exact = ark_server_list.exact_in(verdicts)
     let proofs = proofs_in(verdicts)
+    let rules = read_parts("ark-client-list/parts")?
     // Of each part of ARK's files, how many were compared and how many there are.
     let said: Vec<str> = []
     let done: Map<str, u64> = Map.new()
@@ -106,7 +107,7 @@ fn show_match(args: Vec<str>) needs { std.sys.Fs, std.sys.Stdio } fails { ark_se
         if !e.left_out.is_empty() { t[k].left_out += 1u64; continue }
         t[k].total += 1u64
         if e.key.starts_with("/") || e.on_wire() {
-            let parts = if e.on_wire() { wire_parts(e.key, e.family) } else { content_parts(e.key) }
+            let parts = if e.on_wire() { wire_parts(e.key, e.family) } else { content_parts(rules, e.key) }
             let by = proofs.lookup(if e.on_wire() { "/${e.key}" } else { e.key.split(" (")[0u64].clone() }) ?? []
             // What a call does is a function of its own, asked like any other.
             if e.on_wire() { for one in [e.key.clone(), "${e.key}_Implementation"] { if exact.contains(one) { by.push(one.clone()) } } }
