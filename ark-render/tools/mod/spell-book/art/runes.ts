@@ -14,7 +14,7 @@ import { join, resolve } from "node:path";
 import { deflateSync, crc32 } from "node:zlib";
 import { buildInstance, buildTexture, type Image } from "./cook";
 
-export const RINGS = ["Learning", "Stage1", "Stage2", "Stage3", "Stage4", "Stage5"] as const;
+export const RINGS = ["Stage1", "Stage2", "Stage3", "Stage4", "Stage5"] as const;
 export const SIGILS = 12;
 /** The sigil's decal is this much of the ring's width. */
 export const SIGIL_FILL = 0.34;
@@ -76,17 +76,11 @@ function script(out: Stroke[], seed: number, r: number, count: number, size: num
   for (let i = 0; i < count; i++) letter(out, rand, r, (i + 0.5) / count, size, w);
 }
 
-/** The seal ring for a growth stage (1 to 5), or the broken seal of a dino not yet learned (0). */
+/** The seal ring for a growth stage (1 to 5). */
 export function ringStrokes(stage: number): Stroke[] {
   const out: Stroke[] = [];
   const bold = 0.024;
   const fine = 0.013;
-  if (stage === 0) {
-    for (let i = 0; i < 5; i++) arc(out, 0.86, i / 5 + 0.02, i / 5 + 0.15, bold);
-    for (let i = 0; i < 3; i++) arc(out, 0.6, i / 3 + 0.08, i / 3 + 0.34, fine);
-    script(out, 71, 0.73, 10, 0.13, fine);
-    return out;
-  }
   if (stage === 1) {
     ring(out, 0.68, bold);
     ring(out, 0.44, fine);
@@ -325,7 +319,7 @@ export type RuneSpec = { name: string; strokes: Stroke[]; size: number; seed: nu
 
 export function runeSpecs(): RuneSpec[] {
   return [
-    ...RINGS.map((name, i) => ({ name, strokes: ringStrokes(i), size: 512, seed: 100 + i * 3 })),
+    ...RINGS.map((name, i) => ({ name, strokes: ringStrokes(i + 1), size: 512, seed: 103 + i * 3 })),
     { name: "Impact", strokes: impactStrokes(), size: 512, seed: 300 },
     // No strokes: see `pool`.
     { name: "Pool", strokes: [], size: 256, seed: 0 },

@@ -1,5 +1,5 @@
 //! Hold-for-wheel (opt `wheel`, live toggle, on by default). Quick middle click pings what you're
-//! looking at (dino with knockout panel or plain ground — never a waypoint); hold middle mouse
+//! looking at (a dino or plain ground — never a waypoint); hold middle mouse
 //! past 350 ms for the command wheel: the left half is the player side (ping, waypoint, map, weapon
 //! light, name tags), the right half the dino side (ARK's whistles: follow, stop, move here,
 //! attack, stances). Hold it while aiming at one of your own tames and that tame's stock commands
@@ -279,7 +279,7 @@ impl State {
 
     /// Middle (ping key), once a frame: polled while the game/mods don't claim the button. A
     /// release before [`MIDDLE_HOLD_OPEN_MS`] is a quick click -> ping what you're looking at
-    /// (dino with knockout panel or ground; never a waypoint). Holding past [`MIDDLE_HOLD_OPEN_MS`]
+    /// (a dino or the ground; never a waypoint). Holding past [`MIDDLE_HOLD_OPEN_MS`]
     /// opens the command (or tame) wheel, and releasing confirms the hovered slice.
     ///
     /// Returns `(just_pressed_to_capture_aim, outcome)`.

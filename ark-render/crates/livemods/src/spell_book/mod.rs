@@ -3,6 +3,8 @@
 
 #[cfg(target_os = "linux")]
 mod live;
+#[cfg(target_os = "linux")]
+mod study;
 #[cfg(any(target_os = "linux", test))]
 mod pack;
 #[cfg(target_os = "linux")]
@@ -12,9 +14,10 @@ mod vault;
 #[cfg(test)]
 mod sim;
 
+use ark_contracts::dino_books::{Facts, Study, lines};
 use ark_contracts::spell_book::{
     DinoSnapshot, FLAG_BABY, FLAG_FAVORITE, FLAG_FEMALE, FLAG_IN_BOOK, FLAG_SHINY, RulesSettings, SpellBookSettings, StoredItem,
-    WireSpellSummary, WireStats,
+    WireSpellSummary,
 };
 
 /// Context read off a candidate dino before capturing it into a Spell Book.
@@ -194,11 +197,36 @@ pub fn authorize_release(cfg: &SpellBookSettings, sender_alive: bool, chk: &Rele
     Ok(())
 }
 
-/// ARK status values shown as bars: health, stamina, torpor, oxygen, food, weight.
-const BARS: [usize; 6] = [0, 1, 2, 3, 4, 7];
+/// What a snapshot of a dino tells a book. ARK's status values are health 0, stamina 1, torpor 2,
+/// oxygen 3, food 4, weight 7, melee 8 and speed 9.
+pub fn facts_of(d: &DinoSnapshot) -> Facts {
+    let bar = |i: usize| (d.current_stats[i].max(0.0), d.max_stats[i].max(0.0));
+    Facts {
+        wild: u32::try_from(d.tribe_id).is_ok_and(|t| t < ark_server_abi::offsets::WILD_TEAM_MAX as u32),
+        health: bar(0),
+        stamina: bar(1),
+        torpor: bar(2),
+        food: bar(4),
+        oxygen: d.max_stats[3].max(0.0),
+        weight: d.max_stats[7].max(0.0),
+        melee_pct: d.max_stats[8].max(0.0) * 100.0,
+        speed_pct: d.max_stats[9].max(0.0) * 100.0,
+        imprint_pct: d.imprint_quality.clamp(0.0, 1.0) * 100.0,
+        ..Facts::default()
+    }
+}
 
-/// A dino as the book's pages show it, carried or only discovered.
-pub fn to_wire_summary(d: &DinoSnapshot, favorite: bool, in_book: bool, now_unix_s: u64) -> WireSpellSummary {
+/// Everything known of a dino: its save, and what was read off it alive.
+pub fn facts_with(d: &DinoSnapshot, study: Option<&Study>, own_shot: Option<f32>) -> Facts {
+    let mut facts = facts_of(d);
+    if let Some(study) = study {
+        facts.add_study(study, own_shot);
+    }
+    facts
+}
+
+/// A dino as the pages of book `tier` show it, carried or only learned.
+pub fn to_wire_summary(d: &DinoSnapshot, favorite: bool, in_book: bool, tier: u8, study: Option<&Study>, own_shot: Option<f32>) -> WireSpellSummary {
     let flags = [
         (d.is_female, FLAG_FEMALE),
         (d.is_baby, FLAG_BABY),
@@ -209,7 +237,6 @@ pub fn to_wire_summary(d: &DinoSnapshot, favorite: bool, in_book: bool, now_unix
     .into_iter()
     .filter(|&(on, _)| on)
     .fold(0, |all, (_, flag)| all | flag);
-    let mating_ready_secs = d.mating_ready_unix_s.saturating_sub(now_unix_s).min(u32::MAX as u64) as u32;
     WireSpellSummary {
         spell_id: d.dino_key(),
         species_class: d.species_class.clone(),
@@ -218,17 +245,14 @@ pub fn to_wire_summary(d: &DinoSnapshot, favorite: bool, in_book: bool, now_unix
         level: d.total_level(),
         base_level: d.base_level,
         flags,
-        imprint_pct: (d.imprint_quality.clamp(0.0, 1.0) * 100.0).round() as u8,
-        mating_ready_secs,
-        melee_pct: (d.max_stats[8].max(0.0) * 100.0).round().min(u16::MAX as f32) as u16,
         color_ids: d.color_ids,
-        items_count: u16::try_from(d.items.len()).unwrap_or(u16::MAX),
-        stats: WireStats {
-            current: BARS.map(|i| d.current_stats[i].max(0.0).round() as u32),
-            max: BARS.map(|i| d.max_stats[i].max(0.0).round() as u32),
-            speed_pct: (d.max_stats[9].max(0.0) * 100.0).round().min(u16::MAX as f32) as u16,
-        },
+        lines: lines(tier, &facts_with(d, study, own_shot)),
     }
+}
+
+/// How long a ping with a book in hand takes to learn a dino.
+pub const fn ping_learn_secs(tier: u8) -> f32 {
+    if tier >= 3 { 0.6 } else { 1.6 }
 }
 
 /// Seconds the first discovery of one dino takes: longer for a higher level and a bigger body,
@@ -511,12 +535,12 @@ mod tests {
             captured_unix_s: 1_700_000_000,
         };
         assert!(diff_snapshots(&a, &a).is_empty());
-        let wire = to_wire_summary(&a, true, true, 1_700_000_000);
+        let wire = to_wire_summary(&a, true, true, 2, None, None);
         assert_eq!(wire.flags & FLAG_IN_BOOK, FLAG_IN_BOOK);
         assert_eq!(wire.flags & FLAG_SHINY, 0);
         let mut shiny = a.clone();
         shiny.is_shiny = true;
-        assert_eq!(to_wire_summary(&shiny, false, false, 1_700_000_000).flags & FLAG_SHINY, FLAG_SHINY);
+        assert_eq!(to_wire_summary(&shiny, false, false, 1, None, None).flags & FLAG_SHINY, FLAG_SHINY);
         let mut bad = a.clone();
         bad.color_ids[0] = 99;
         bad.items.clear();
