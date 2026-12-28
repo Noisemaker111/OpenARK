@@ -2,7 +2,7 @@
 
 # OpenARK client: 2680 of 11055 recorded features match
 
-Written by the merge queue from the locked scorer's own output at [`16df60a28`](https://github.com/Noisemaker111/OpenARK/commit/16df60a289e1958b22be29c40aaa9c976ff350ce), 2026-12-28 21:33 UTC. Run on a GitHub machine; not independently audited. Do not edit: the queue overwrites it.
+Written by the merge queue from the locked scorer's own output at [`16df60a28`](https://github.com/Noisemaker111/OpenARK/commit/16df60a289e1958b22be29c40aaa9c976ff350ce), 2026-12-28 21:36 UTC. Run on a GitHub machine; not independently audited. Do not edit: the queue overwrites it.
 
 | Part | Matched |
 |---|---|
@@ -18,7 +18,6 @@ Written by the merge queue from the locked scorer's own output at [`16df60a28`](
 
 Trunk is missing, and still expected to have:
 
-- tests: the Blood tests that read the game's files, since #542
 - truth-pack/score.ts: functions.UCanvasPanelSlot::GetPosition, truth-pack/score.ts: functions.UWidgetSwitcher::SetActiveWidgetIndex, truth-pack/score.ts: functions.UCanvasPanelSlot::SetPosition, truth-pack/score.ts: functions.UPanelWidget::ClearChildren, truth-pack/score.ts: functions.UWidgetSwitcher::GetActiveWidgetIndex, truth-pack/score.ts: functions.UWidget::RemoveFromParent, truth-pack/score.ts: functions.UCanvasPanelSlot::SetAlignment, truth-pack/score.ts: functions.UHorizontalBoxSlot::SetPadding, truth-pack/score.ts: functions.USpacer::SetSize, truth-pack/score.ts: functions.UOverlaySlot::SetPadding, since a merge nobody can name
 - truth-pack/score.ts: functions.AActor::ActorHasTag, truth-pack/score.ts: functions.UActorComponent::ComponentHasTag, since #868
 - truth-pack/score.ts: functions.UAnimInstance::ConsumeExtractedRootMotion, truth-pack/score.ts: functions.UPlaneReflectionCaptureComponent::GetInfluenceBoundingRadius, truth-pack/score.ts: functions.UBoxReflectionCaptureComponent::GetInfluenceBoundingRadius, truth-pack/score.ts: functions.UMaterialBillboardComponent::CalcBounds, truth-pack/score.ts: functions.UParticleSystemComponent::SetVectorParameter, truth-pack/score.ts: functions.UParticleSystemComponent::SetFloatParameter, truth-pack/score.ts: functions.UParticleSystemComponent::SetMaterialParameter, truth-pack/score.ts: functions.UParticleSystemComponent::SetActorParameter, truth-pack/score.ts: functions.AShooterWeapon::ForceTPVTargetingAnimation, since a merge nobody can name
@@ -30,3 +29,4 @@ Trunk is missing, and still expected to have:
 - answers ServerActorCloseRemoteInventory (tame), answers ServerRequestInventoryUseItem (tame), answers ServerSetViewingInventory (tame), answers ServerStopAltFire (tame), answers ServerTransferToRemoteInventory (tame), every request reaches its target (building), joining PlayerControllerBlueprint_C.ClientFinishedReceivingActorItems, state Chalico_Character_BP_C, state ShooterGameState.NumTamedDinos, walks (rejoin-after), since a merge that is being looked for
 - joining PlayerControllerBlueprint_C.ClientAddActorItem, joining PlayerControllerBlueprint_C.ClientStartReceivingActorItems, since a merge that is being looked for
 - answers ServerActorViewRemoteInventory (tame), answers ServerGiveDefaultWeapon (tame), answers ServerMultiUse (boss), answers ServerMultiUse (building), answers ServerMultiUse (crossbow), answers ServerMultiUse (mods), answers ServerMultiUse (save), answers ServerMultiUse (save-after), answers ServerMultiUse (station), answers ServerMultiUse (storage) and 4 more, since a merge that is being looked for
+- tests: the Blood tests that read the game's files, since #542
