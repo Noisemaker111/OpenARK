@@ -8,6 +8,16 @@ priv fn parsed(name: str, tokens: Vec<str>) -> Result<ApiArgs, str> {
     api_parse_args(c, tokens)
 }
 
+priv fn ok_args(name: str, tokens: Vec<str>) -> ApiArgs {
+    match parsed(name, tokens) {
+        .Ok(a) => a
+        .Err(_) => {
+            assert false
+            ApiArgs {}
+        }
+    }
+}
+
 priv fn api_put(path: str, text: str) -> bool needs { std.sys.Fs } {
     try {
         if parent_dir_of(path) is .Some(dir) { std.sys.Fs.make_dir_all(dir)? }
@@ -97,14 +107,14 @@ test "commands about installs and logs answer from the folders they are pointed 
         assert api_run(ctx, "verify", none) is .Ok(j) && at(j, "ok") == "yes" && count(j, "issues") == 0u64
         assert api_run(ctx, "tiny status", none) is .Ok(j) && api_is_json(j)
 
-        assert parsed("logs", ["--full", "--tail", "2"]) is .Ok(a)
+        let a = ok_args("logs", ["--full", "--tail", "2"])
         assert api_run(ctx, "logs", a) is .Ok(j) && count(j, "log") == 2u64 && count(j, "events") == 2u64
-        assert parsed("stream-stats", ["--full"]) is .Ok(a)
+        let a = ok_args("stream-stats", ["--full"])
         assert api_run(ctx, "stream-stats", a) is .Ok(j) && j.contains("\"bytes\":7")
-        assert parsed("game log", ["--full", "--grep", "MODS"]) is .Ok(a)
+        let a = ok_args("game log", ["--full", "--grep", "MODS"])
         assert api_run(ctx, "game log", a) is .Ok(j) && at(j, "matched") == "1" && j.contains("mods ready") && !j.contains("old session")
 
-        assert parsed("servers", ["--no-query"]) is .Ok(a)
+        let a = ok_args("servers", ["--no-query"])
         assert api_run(ctx, "servers", a) is .Ok(j) && j.starts_with("[")
         assert api_run(ctx, "mods install", none) is .Err(e) && e.contains("not in this build")
     }
@@ -116,11 +126,11 @@ test "offline game settings edit the named ini and keep the other keys" {
         defer std.r#test.TempDir.close_quiet(move tmp)
         let ini = "${tmp.path()}\\GameUserSettings.ini"
         assert api_put(ini, "[ScalabilityGroups]\nsg.ViewDistanceQuality=3\n[Other]\nKeep=1\n")
-        assert parsed("game settings", ["--ini", ini, "--set", "ScalabilityGroups.sg.ViewDistanceQuality=0"]) is .Ok(a)
+        let a = ok_args("game settings", ["--ini", ini, "--set", "ScalabilityGroups.sg.ViewDistanceQuality=0"])
         assert api_run(temp_ctx(tmp.path()), "game settings", a) is .Ok(j) && at(j, "source") == "ini"
         let after = fs_try_read_text(ini) ?? ""
         assert after.contains("sg.ViewDistanceQuality=0") && after.contains("Keep=1")
-        assert parsed("game settings", ["--ini", ini, "--set", "Nope=1"]) is .Ok(a)
+        let a = ok_args("game settings", ["--ini", ini, "--set", "Nope=1"])
         assert api_run(temp_ctx(tmp.path()), "game settings", a) is .Err(e) && e.contains("No 'Nope'")
     }
 }
@@ -139,11 +149,11 @@ test "launch helpers, server names and times read as v0.1.x did" {
 }
 
 test "agent requests, recorded replies, diag events and goto steps" {
-    assert parsed("game move", []) is .Ok(a)
+    let a = ok_args("game move", [])
     assert api_build_request("game move", a) is .Ok(r) && r.0.starts_with("{\"op\":\"move\"") && r.0.contains("\"ms\":1000")
-    assert parsed("game browser", ["--filter", "nope"]) is .Ok(a)
+    let a = ok_args("game browser", ["--filter", "nope"])
     assert api_build_request("game browser", a) is .Err(e) && e.contains("not a server type")
-    assert parsed("game click", ["resume"]) is .Ok(a)
+    let a = ok_args("game click", ["resume"])
     assert api_build_request("game click", a) == .Ok(("{\"op\":\"ui_click\",\"target\":\"resume\"}", 10u64))
 
     let reply = "{\"ok\":true,\"state\":{\"phase\":\"in_world\",\"map\":\"TheIsland\",\"fps\":60}}"
