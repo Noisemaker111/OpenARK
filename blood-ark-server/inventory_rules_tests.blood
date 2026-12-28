@@ -2,7 +2,7 @@
 namespace blood_ark_server
 
 /// A structure of a class beside the survivor.
-priv fn beside(mut srv: ArkServer, class_name: str) -> InventoryRef {
+fn beside(mut srv: ArkServer, class_name: str) -> InventoryRef {
     let kind: u16 = for k in 1u16..=MAX_STRUCT_KIND { if structure_spec(k).class_name == class_name { break k } } else { STRUCT_NONE }
     assert kind != STRUCT_NONE
     let req = PlaceStructureRequest {
@@ -94,5 +94,24 @@ test "a bench makes its own list at its own price, and what needs a bench is not
         let _ = inv.step_craft_queue(srv.recipes, srv.workshop_mods, 1.0f32, 1000.0)
         assert inv.count_kind(ITEM_SPARKPOWDER) == recipe.output_qty * 6u32
         for k in 0..recipe.ingredients.len() { assert inv.count_kind(recipe.ingredients[k].kind) == 0u32 }
+    }
+}
+
+@tag("game-files")
+test "a mod's own bench opens, takes, makes and gives by what its class says" {
+    provide { std.sys.Host } {
+        let srv = lone_survivor("Mod bench")
+        srv.load_structure_class("BP_SPlusCraftingStation_C")
+        let kind = srv.structures.loaded_kind("BP_SPlusCraftingStation_C")
+        assert kind != STRUCT_NONE
+        let bench = beside(mut srv, "StorageBox_Small_C")
+        let .Structure { i } = bench else { assert false; return }
+        srv.structures.structures[i].kind = kind
+        assert srv.bag_carrier(bench).contains("SPlusCraftingStation")
+        let wood = given(mut srv, ITEM_WOOD, 40u32)
+        assert srv.may_look_into(0u64, bench)
+        assert srv.may_put_in(0u64, bench, wood, 40u32) == 40u32 && srv.may_take_out(0u64, bench, wood, 40u32) == 40u32
+        let door = srv.load_item_class("PrimalItemStructure_Door_Thatch_C")
+        assert door != ITEM_NONE && srv.may_make_for(0u64, bench, door)
     }
 }

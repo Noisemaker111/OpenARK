@@ -74,11 +74,11 @@ pub struct ScriptFault {
 
 // --- Reading what an object holds ---
 
-fn ArkNativeHost.held(host: ArkNativeHost, id: ObjectId, prop: str) -> Value { host_get_prop_opt(host, id, prop) ?? .None }
+pub fn ArkNativeHost.held(host: ArkNativeHost, id: ObjectId, prop: str) -> Value { host_get_prop_opt(host, id, prop) ?? .None }
 fn ArkNativeHost.held_flag(host: ArkNativeHost, id: ObjectId, prop: str) -> bool { host.held(id, prop).as_bool() }
 fn ArkNativeHost.held_num(host: ArkNativeHost, id: ObjectId, prop: str) -> f32 { host.held(id, prop).as_f32() }
 fn ArkNativeHost.held_time(host: ArkNativeHost, id: ObjectId, prop: str) -> f64 { host.held(id, prop).as_f64() }
-fn ArkNativeHost.keep(mut host: ArkNativeHost, id: ObjectId, prop: str, move val: Value) { host_set_prop_quiet(mut host, id, prop, move val) }
+pub fn ArkNativeHost.keep(mut host: ArkNativeHost, id: ObjectId, prop: str, move val: Value) { host_set_prop_quiet(mut host, id, prop, move val) }
 
 /// The classes a list property names.
 fn ArkNativeHost.held_classes(host: ArkNativeHost, id: ObjectId, prop: str) -> Vec<str> {

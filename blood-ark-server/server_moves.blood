@@ -155,14 +155,16 @@ fn ArkServer.handle_server_move(mut srv: ArkServer, pi: u64, mv: ServerMoveArgs)
                 adjusted = true
             }
         }
-        if swimming_wz is .Some(wz) {
+        if srv.climbs.contains(ai) {
+            srv.actors.mode[ai] = MODE_CLIMBING
+        } else if swimming_wz is .Some(wz) {
             srv.actors.water_z[ai] = wz
             srv.actors.mode[ai] = MODE_SWIMMING
         } else {
             if has_geometry && srv.collision.has_water_plane {
                 srv.actors.water_z[ai] = srv.collision.ocean_water_z
             }
-            srv.actors.mode[ai] = if mv.client_movement_mode == MODE_NONE { MODE_WALKING } else { mv.client_movement_mode }
+            srv.actors.mode[ai] = if mv.client_movement_mode == MODE_NONE { MODE_WALKING } else if mv.client_movement_mode >= MODE_CLIMBING { MODE_FALLING } else { mv.client_movement_mode }
         }
         let (rp, blk) = (moved, adjusted)
         auth_pos = rp

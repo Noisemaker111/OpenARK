@@ -6,7 +6,12 @@ pub struct SoundFiles {
     pub cues: Vec<SoundCue> = []
     priv by_path: Map<str, u64> = Map.new()
     priv falloffs: Map<str, SoundFalloff> = Map.new()
-    priv groups: Map<str, SoundGroup> = Map.new()
+    /// The classes and mixes that the sounds read so far name, with all that those name.
+    pub board: SoundBoard = SoundBoard {}
+    priv class_at: Map<str, u64> = Map.new()
+    priv mix_at: Map<str, u64> = Map.new()
+    /// What a file names and nobody could read.
+    pub missing: Vec<str> = []
 }
 
 pub fn SoundFiles.at(content_root: str) -> SoundFiles needs { std.sys.Fs } { SoundFiles { content: drop_content(content_root) } }
@@ -30,22 +35,27 @@ priv fn SoundFiles.read_cue(mut f: SoundFiles, package: str) -> Result<SoundCue,
             let wave = sound_wave_of(d.exports[i].props, package)
             // Played by itself a wave keeps its own word on repeating, which a cue takes from its node.
             let node = SoundNode { kind: .WavePlayer, wave: 0i64, again: wave.looping }
-            let cue = SoundCue { first: 0i64, volume: 1.0f32, nodes: [node], waves: [wave] }
+            let lasts = if wave.looping { 10000.0f32 } else { wave.lasts }
+            let cue = SoundCue { first: 0i64, volume: 1.0f32, nodes: [node], waves: [wave], lasts: lasts }
+            cue.crowd_of(d.exports[i].props)
             if f.falloff(d.exports[i].props) is .Some(near) { cue.falloff = .Some(near) }
-            if f.group(drop_ref(drop_prop(d.exports[i].props, "SoundClassObject"))) is .Some(g) { cue.group = .Some(g) }
+            cue.class = f.class(drop_ref(drop_prop(d.exports[i].props, "SoundClassObject")), package)
+            if cue.class is .Some(k) { cue.group = .Some(f.board.now[k]) }
             return .Ok(cue)
         }
-        if class_name == "SoundCue" { return f.cue_of(d, i) }
+        if class_name == "SoundCue" { return f.cue_of(d, i, package) }
     }
     .Err("$package holds no sound")
 }
 
 /// @derived ShooterGame.pdb USoundCue, USoundCue::GetAttenuationSettingsToApply
-priv fn SoundFiles.cue_of(mut f: SoundFiles, d: DropDump, at: u64) -> Result<SoundCue, str> needs { std.sys.Fs } {
+priv fn SoundFiles.cue_of(mut f: SoundFiles, d: DropDump, at: u64, package: str) -> Result<SoundCue, str> needs { std.sys.Fs } {
     let props = d.exports[at].props.clone()
-    let cue = SoundCue { volume: drop_num(drop_prop(props, "VolumeMultiplier"), 0.75f32), pitch: drop_num(drop_prop(props, "PitchMultiplier"), 1.0f32) }
+    let cue = SoundCue { volume: drop_num(drop_prop(props, "VolumeMultiplier"), 0.75f32), pitch: drop_num(drop_prop(props, "PitchMultiplier"), 1.0f32), lasts: drop_num(drop_prop(props, "Duration"), 0.0f32) }
+    cue.crowd_of(props)
     if f.falloff(props) is .Some(near) { cue.falloff = .Some(near) }
-    if f.group(drop_ref(drop_prop(props, "SoundClassObject"))) is .Some(g) { cue.group = .Some(g) }
+    cue.class = f.class(drop_ref(drop_prop(props, "SoundClassObject")), package)
+    if cue.class is .Some(k) { cue.group = .Some(f.board.now[k]) }
     // Every node of the file, and where each is among the cue's.
     let place: Map<str, i64> = Map.new()
     let made: Vec<u64> = []
@@ -65,6 +75,15 @@ priv fn SoundFiles.cue_of(mut f: SoundFiles, d: DropDump, at: u64) -> Result<Sou
     }
     cue.first = place.lookup(drop_ref_name(drop_ref(drop_prop(props, "FirstNode")))) ?? -1i64
     .Ok(cue)
+}
+
+/// How often a sound may play at once.
+/// @derived ShooterGame.pdb USoundBase, USoundBase::USoundBase
+priv fn SoundCue.crowd_of(mut c: SoundCue, props: Vec<DropProp>) {
+    c.most = drop_num(drop_prop(props, "MaxConcurrentPlayCount"), 16.0f32).to_i64()
+    c.one_more = sound_yes(props, "bForceStopFarthestThenOldest", false)
+    let rule = drop_text(drop_prop(props, "MaxConcurrentResolutionRule"))
+    c.crowd = if rule.ends_with("StopOldest") { .StopOldest } else if rule.ends_with("StopFarthestThenPreventNew") { .StopFarthest } else if rule.ends_with("StopFarthestThenOldest") { .StopFarthestThenOldest } else { .RefuseNew }
 }
 
 /// In the order of `SOUND_NODE_KINDS`.
@@ -153,33 +172,88 @@ priv fn SoundFiles.falloff(mut f: SoundFiles, props: Vec<DropProp>) -> Option<So
     .None
 }
 
-/// A sound class with what the classes above it do to it.
-/// @derived ShooterGame.pdb FAudioDevice::InitSoundClasses, RecurseIntoSoundClasses
-priv fn SoundFiles.group(mut f: SoundFiles, reference: str) -> Option<SoundGroup> needs { std.sys.Fs } {
-    let path = drop_object_path(reference)
+/// The place of a sound class on the board, with every class and mix that it names. `package` is the file that names it.
+/// @derived ShooterGame.pdb FAudioDevice::InitSoundClasses
+pub fn SoundFiles.class(mut f: SoundFiles, reference: str, package: str) -> Option<u64> needs { std.sys.Fs } {
+    let path = sound_named(reference, package)
     if path.is_empty() { return .None }
-    if f.groups.lookup(path) is .Some(known) { return .Some(known) }
-    let .Ok(d) = drop_dump(f.content, path) else { return .None }
-    for i in 0..d.exports.len() {
-        if d.exports[i].class_name != "SoundClass" { continue }
-        let g = sound_group_of(drop_prop(d.exports[i].props, "Properties"))
-        let above = drop_ref(drop_prop(d.exports[i].props, "ParentClass"))
-        if !drop_ref_package(above).is_empty() {
-            if f.group(above) is .Some(p) {
-                g.volume *= p.volume
-                g.pitch = p.pitch * g.pitch
-                g.ui = g.ui || p.ui
-                g.music = g.music || p.music
-            }
+    if f.class_at.lookup(path) is .Some(known) { return .Some(known) }
+    let home = drop_object_path(path)
+    let .Some(props) = f.thing(path, "SoundClass") else { return .None }
+    let at = f.board.classes.len()
+    f.board.classes.push(SoundClass { name: path.clone(), own: sound_group_of(drop_prop(props, "Properties")) })
+    f.class_at.insert(path, at)
+    let above = f.class(drop_ref(drop_prop(props, "ParentClass")), home)
+    f.board.classes[at].above = above
+    let kids = drop_items(drop_prop(props, "ChildClasses"))
+    for i in 0..kids.len() { if f.class(drop_ref(.Some(kids[i].clone())), home) is .Some(k) { f.board.classes[at].below.push(k) } }
+    let asks = drop_items(drop_prop(props, "PassiveSoundMixModifiers"))
+    for i in 0..asks.len() {
+        let a = sound_inside(.Some(asks[i].clone()))
+        if f.mix(drop_ref(drop_prop(a, "SoundMix")), home) is .Some(m) {
+            f.board.classes[at].asks.push(SoundAsk { mix: m, least: drop_num(drop_prop(a, "MinVolumeThreshold"), 0.0f32), most: drop_num(drop_prop(a, "MaxVolumeThreshold"), 10.0f32) })
         }
-        f.groups.insert(path, g)
-        return .Some(g)
     }
+    f.board.settle()
+    .Some(at)
+}
+
+/// The place of a sound mix on the board.
+/// @derived ShooterGame.pdb USoundMix
+pub fn SoundFiles.mix(mut f: SoundFiles, reference: str, package: str) -> Option<u64> needs { std.sys.Fs } {
+    let path = sound_named(reference, package)
+    if path.is_empty() { return .None }
+    if f.mix_at.lookup(path) is .Some(known) { return .Some(known) }
+    let .Some(props) = f.thing(path, "SoundMix") else { return .None }
+    let still = SoundMix {}
+    let m = SoundMix {
+        name: path.clone(), delay_s: drop_num(drop_prop(props, "InitialDelay"), still.delay_s), fade_in_s: drop_num(drop_prop(props, "FadeInTime"), still.fade_in_s),
+        lasts_s: drop_num(drop_prop(props, "Duration"), still.lasts_s), fade_out_s: drop_num(drop_prop(props, "FadeOutTime"), still.fade_out_s), rank: drop_num(drop_prop(props, "EQPriority"), still.rank),
+    }
+    if sound_yes(props, "bApplyEQ", false) {
+        let (e, t) = (sound_inside(drop_prop(props, "EQSettings")), SoundTone {})
+        m.tone = .Some(SoundTone {
+            high_hz: drop_num(drop_prop(e, "HFFrequency"), t.high_hz), high: drop_num(drop_prop(e, "HFGain"), t.high),
+            middle_hz: drop_num(drop_prop(e, "MFCutoffFrequency"), t.middle_hz), middle_width: drop_num(drop_prop(e, "MFBandwidth"), t.middle_width), middle: drop_num(drop_prop(e, "MFGain"), t.middle),
+            low_hz: drop_num(drop_prop(e, "LFFrequency"), t.low_hz), low: drop_num(drop_prop(e, "LFGain"), t.low),
+        })
+    }
+    let at = f.board.mixes.len()
+    f.board.mixes.push(m)
+    f.mix_at.insert(path.clone(), at)
+    let changes = drop_items(drop_prop(props, "SoundClassEffects"))
+    for i in 0..changes.len() {
+        let c = sound_inside(.Some(changes[i].clone()))
+        if f.class(drop_ref(drop_prop(c, "SoundClassObject")), drop_object_path(path)) is .Some(k) {
+            f.board.mixes[at].changes.push(SoundChange {
+                class: k, volume: drop_num(drop_prop(c, "VolumeAdjuster"), 1.0f32), pitch: drop_num(drop_prop(c, "PitchAdjuster"), 1.0f32),
+                centre: drop_num(drop_prop(c, "VoiceCenterChannelVolumeAdjuster"), 1.0f32), below_too: sound_yes(c, "bApplyToChildren", false),
+            })
+        }
+    }
+    .Some(at)
+}
+
+/// The settings of the thing `path` (`/Game/File.Name`); one that cannot be read is written down in `missing`.
+priv fn SoundFiles.thing(mut f: SoundFiles, path: str, kind: str) -> Option<Vec<DropProp>> needs { std.sys.Fs } {
+    let name = drop_ref_name("$kind'$path'")
+    match drop_dump(f.content, drop_object_path(path)) {
+        .Ok(d) => { for i in 0..d.exports.len() { if d.exports[i].class_name == kind && d.exports[i].name == name { return .Some(d.exports[i].props.clone()) } } }
+        .Err(_) => {}
+    }
+    if !f.missing.contains(path) { f.missing.push(path.clone()) }
     .None
 }
 
+/// `/Game/File.Name` of what a file names, itself or another.
+priv fn sound_named(reference: str, package: str) -> str {
+    if reference.is_empty() || reference == "None" { return "" }
+    let other = drop_ref_package(reference)
+    "${if other.is_empty() { package } else { other }}.${drop_ref_name(reference)}"
+}
+
 priv fn sound_wave_of(props: Vec<DropProp>, path: str) -> SoundCueWave {
-    SoundCueWave { path: path.clone(), volume: drop_num(drop_prop(props, "Volume"), 1.0f32), pitch: drop_num(drop_prop(props, "Pitch"), 1.0f32), looping: sound_yes(props, "bLooping", false), radio: sound_yes(props, "bApplyRadioFilterOverride", false) }
+    SoundCueWave { path: path.clone(), volume: drop_num(drop_prop(props, "Volume"), 1.0f32), pitch: drop_num(drop_prop(props, "Pitch"), 1.0f32), looping: sound_yes(props, "bLooping", false), radio: sound_yes(props, "bApplyRadioFilterOverride", false), lasts: drop_num(drop_prop(props, "Duration"), 0.0f32) }
 }
 
 priv fn sound_yes(props: Vec<DropProp>, name: str, fallback: bool) -> bool {

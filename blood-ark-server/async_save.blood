@@ -142,7 +142,7 @@ priv fn clone_actor_inventory(inv: ActorInventory) -> ActorInventory {
         folders: inv.folders.clone(),
         last_prevent_spoil_mult: inv.last_prevent_spoil_mult,
         trimmed_weight: inv.trimmed_weight,
-        bench: inv.bench,
+        bench: if inv.bench is .Some(b) { .Some(b.clone()) } else { .None },
     }
 }
 
@@ -361,6 +361,7 @@ priv fn clone_actor_gameplay_soa(src: ActorGameplay.SoA) -> ActorGameplay.SoA {
             ai: src.ai[i],
             aggro: src.aggro[i],
             attack_ready: src.attack_ready[i],
+            attack_weight: src.attack_weight[i],
             swing: src.swing[i],
             startled: src.startled[i],
             poop_in: src.poop_in[i],

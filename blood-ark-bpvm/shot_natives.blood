@@ -1,0 +1,161 @@
+/// What a projectile's scripts tell it to do: stop, go on, pass someone, chase, start over, blast; and the ropes some hang on.
+/// Ported from ARK's own code, function by function.
+namespace blood_ark_bpvm
+
+/// A script had its projectile hurt everyone around `at`, as exploding does.
+@derive(Copy)
+pub struct AskedBlast {
+    pub shot: ObjectId
+    pub at: Vec3
+}
+
+/// Calls everyone listening on one of `from`'s events.
+/// @derived ShooterGameServer.pdb FOnProjectileStopDelegate_DelegateWrapper
+fn ArkNativeHost.fire_delegate(mut host: ArkNativeHost, from: ObjectId, event: str, args: Vec<Value>) {
+    let .MulticastDelegate(heard) = host.held(from, event) else { return }
+    let listeners = heard.clone()
+    for i in 0..listeners.len() { if listeners[i].object is .Some(o) { if host.is_valid_object(o) { let _ = host.raise(o, listeners[i].function, args.clone()) } } }
+}
+
+fn has_shot_native(lower_name: str) -> bool {
+    match lower_name {
+        "stopprojectilemovement" | "restartprojectilemovement" | "stopsimulating" | "addmoveignoreactor" | "netresettransformandvelocity" | "clearhomingtarget"
+        | "bpinitvelocity" | "bpapplyexplosiondamageandvfx" | "keepphysicsactiveforduration" | "consumeprojectileimpact" | "colorize"
+        | "setattachendoverridecomponent" | "getendpositions" | "spreadoutparticles" | "getcablemidpoint"
+        | "actorhaslineofsighttoworldlocation" => true
+        _ => false
+    }
+}
+
+/// Where the projectile's scripts sent it after, while it lasts.
+/// @derived ShooterGameServer.pdb UProjectileMovementComponent HomingTargetComponent (0x174), HomingTargetComponentOffset
+pub fn ArkNativeHost.shot_chases(host: ArkNativeHost, shot: ObjectId) -> Option<Vec3> {
+    let .Some(prey) = host.held(shot, "HomingTargetComponent").as_object() else { return .None }
+    if !host.is_valid_object(prey) { return .None }
+    .Some(plus(host.get_actor_location(prey), host.held(shot, "HomingTargetComponentOffset").as_vector(), 1.0f32))
+}
+
+/// Whether its movement was switched off.
+/// @derived ShooterGameServer.pdb UActorComponent::SetActive of MovementComp
+pub fn ArkNativeHost.shot_is_still(host: ArkNativeHost, shot: ObjectId) -> bool { let on = host.held(shot, "bIsActive"); !(on is .None) && !on.as_bool() }
+
+/// Whether it was told to fly through `who`.
+/// @derived ShooterGameServer.pdb UPrimitiveComponent::MoveIgnoreActors of CollisionComp (0x510)
+pub fn ArkNativeHost.shot_ignores(host: ArkNativeHost, shot: ObjectId, who: ObjectId) -> bool {
+    let .Array(passed) = host.held(shot, "MoveIgnoreActors") else { return false }
+    for i in 0..passed.len() { if passed[i].as_object() is .Some(o) { if o.id == who.id { return true } } }
+    false
+}
+
+priv fn ArkNativeHost.stop_shot(mut host: ArkNativeHost, shot: ObjectId) {
+    host.show_shot(shot, host.get_actor_location(shot), Vec3.zero())
+    host.keep(shot, "bIsActive", .Bool(false))
+}
+
+/// The movement a native was called on, or the projectile it is of.
+priv fn ArkNativeHost.clear_prey(mut host: ArkNativeHost, shot: ObjectId) {
+    if !host.held_flag(shot, "bIsHomingProjectile") { return }
+    host.keep(shot, "HomingTargetComponent", .Object(.None))
+    host.keep(shot, "bIsHomingProjectile", .Bool(false))
+}
+
+/// Both ends of a rope: where it hangs and what it is tied to.
+/// @derived ShooterGameServer.pdb UPrimalCableComponent::GetEndPositions (0x004af080) AttachEndTo, EndLocation, bEndPointIsInWorldSpace
+priv fn ArkNativeHost.rope_ends(host: ArkNativeHost, rope: ObjectId) -> (Vec3, Vec3) {
+    let start = host.get_actor_location(rope)
+    let end = host.held(rope, "EndLocation").as_vector()
+    if host.held_flag(rope, "bEndPointIsInWorldSpace") { return (start, end) }
+    let tied = host.held(rope, "AttachEndOverrideComponent").as_object() ?? rope
+    (start, plus(host.get_actor_location(tied), rotate_vector_by_rotator(end, host.get_actor_rotation(tied)), 1.0f32))
+}
+
+/// Whether something `who` wears stops the projectile that hit them.
+/// @derived ShooterGameServer.pdb APrimalCharacter::ConsumeProjectileImpact (0x00547840) bUseBPConsumeProjectileImpact
+/// @runs UPrimalItem::BPConsumeProjectileImpact
+fn ArkNativeHost.worn_stops_shot(mut host: ArkNativeHost, who: ObjectId, shot: Value, hit: Value) -> bool {
+    let bag = host.held(who, "MyInventoryComponent").as_object() ?? who
+    let .Array(worn) = host.held(bag, "EquippedItems") else { return false }
+    for i in 0..worn.len() {
+        let .Some(item) = worn[i].as_object() else { continue }
+        if host.raise_if(item, "bUseBPConsumeProjectileImpact", "BPConsumeProjectileImpact", [shot.clone(), hit.clone()]) is .Some(v) { if v.as_bool() { return true } }
+    }
+    false
+}
+
+fn call_shot_native(mut host: ArkNativeHost, target: Option<ObjectId>, lower_name: str, mut args: Vec<Value>) -> Option<Option<Value>> {
+    if !has_shot_native(lower_name) { return .None }
+    let first = arg_at(args, 0)
+    // @derived ShooterGameServer.pdb UVictoryCore::ActorHasLineOfSightToWorldLocation (0x01282bb0)
+    if lower_name == "actorhaslineofsighttoworldlocation" {
+        let .Some(who) = first.as_object() else { return .Some(.Some(.Bool(false))) }
+        return .Some(.Some(.Bool(perform_line_trace(host, host.get_actor_location(who), arg_at(args, 1).as_vector(), [who]) is .None)))
+    }
+    let .Some(id) = target else { return .Some(.None) }
+    .Some(match lower_name {
+        // @derived ShooterGameServer.pdb AShooterProjectile::StopProjectileMovement (0x00f2a420)
+        "stopprojectilemovement" => { host.stop_shot(id); .None }
+        // @derived ShooterGameServer.pdb UProjectileMovementComponent::execStopSimulating (0x029a15b0)
+        "stopsimulating" => { host.stop_shot(id); host.fire_delegate(id, "OnProjectileStop", [first]); .None }
+        // @derived ShooterGameServer.pdb AShooterProjectile::RestartProjectileMovement (0x00f2a500)
+        "restartprojectilemovement" => { host.keep(id, "bIsActive", .Bool(true)); .None }
+        // @derived ShooterGameServer.pdb AShooterProjectile::AddMoveIgnoreActor (0x00f2f480)
+        "addmoveignoreactor" => {
+            if first.as_object() is .Some(_) {
+                let passed: Vec<Value> = match host.held(id, "MoveIgnoreActors") { .Array(a) => a.clone(), _ => [] }
+                passed.push(first)
+                host.keep(id, "MoveIgnoreActors", .Array(move passed))
+            }
+            .None
+        }
+        // @derived ShooterGameServer.pdb AShooterProjectile::ClearHomingTarget (0x00f2e2b0)
+        "clearhomingtarget" => { host.clear_prey(id); .None }
+        // @derived ShooterGameServer.pdb AShooterProjectile::NetResetTransformAndVelocity_Implementation (0x00f1db20)
+        "netresettransformandvelocity" => {
+            host.clear_prey(id)
+            host.show_shot(id, first.as_vector(), arg_at(args, 2).as_vector())
+            host.set_actor_rotation(id, arg_at(args, 1).as_rotator())
+            host.keep(id, "DamageCauser", .Object(.None))
+            if arg_at(args, 3) is .Array(passed) { if !passed.is_empty() { host.keep(id, "MoveIgnoreActors", .Array(passed.clone())) } }
+            .None
+        }
+        // @derived ShooterGameServer.pdb AShooterProjectile::InitVelocity (0x00f18d60)
+        "bpinitvelocity" => {
+            let speed = host.held_num(id, "InitialSpeed")
+            let way = first.as_vector()
+            host.show_shot(id, host.get_actor_location(id), Vec3.new(way.x * speed, way.y * speed, way.z * speed))
+            let _ = host.raise(id, "BPInitializedVelocity", [first, .Float(0.0f32)])
+            .None
+        }
+        // @derived ShooterGameServer.pdb AShooterProjectile::BPApplyExplosionDamageAndVFX (0x00f28380)
+        "bpapplyexplosiondamageandvfx" => { host.blasts.push(AskedBlast { shot: id, at: first.get_struct_field("ImpactPoint").as_vector() }); .None }
+        // @derived ShooterGameServer.pdb ADroppedItem::KeepPhysicsActiveForDuration (0x0029cb60)
+        "keepphysicsactiveforduration" => {
+            let (now, until) = (host.world_time + first.as_f64(), host.held_time(id, "PhysicsKeepAliveUntilTime"))
+            host.keep(id, "PhysicsKeepAliveUntilTime", .Double(if until > now { until } else { now }))
+            .None
+        }
+        "consumeprojectileimpact" => .Some(.Bool(host.worn_stops_shot(id, first, arg_at(args, 1))))
+        // @derived ShooterGameServer.pdb AShooterProjectile::Colorize (0x00f2c1e0): nothing on a server without a screen
+        "colorize" => .None
+        // --- Ropes ---
+        // @derived ShooterGameServer.pdb UPrimalCableComponent::SetAttachEndOverrideComponent (0x004b0ee0)
+        "setattachendoverridecomponent" => { host.keep(id, "AttachEndOverrideComponent", first); .None }
+        "getendpositions" => {
+            let (start, end) = host.rope_ends(id)
+            if !args.is_empty() { args[0] = .Vector(start) }
+            if args.len() > 1 { args[1] = .Vector(end) }
+            .None
+        }
+        // @derived ShooterGameServer.pdb UPrimalCableComponent::SpreadOutParticles (0x004ae060)
+        "spreadoutparticles" => {
+            let (from, to, parts) = (first.as_vector(), arg_at(args, 1).as_vector(), host.held(id, "NumSegments").as_i32())
+            let points: Vec<Value> = []
+            for i in 0i32..parts + 1i32 { points.push(.Vector(plus(from, minus(to, from), i.to_f32() / parts.to_f32()))) }
+            host.keep(id, "Particles", .Array(move points))
+            .None
+        }
+        // @derived ShooterGameServer.pdb UPrimalCableComponent::GetCableMidPoint (0x004b10a0)
+        "getcablemidpoint" => .Some(match host.held(id, "Particles") { .Array(p) => if p.is_empty() { .Vector(Vec3.zero()) } else { p[p.len() / 2u64].clone() }, _ => .Vector(Vec3.zero()) })
+        _ => .None
+    })
+}

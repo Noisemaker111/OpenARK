@@ -1098,11 +1098,13 @@ pub fn call_primal_thunk(
         "getpercentageoffacialhairgrowth" | "getpercentageofheadhairgrowth"
         | "getaffinityincreaseforfooditem" => .Some(.Float(0.0f32))
         "getdragweight" => {
-            let w = match target {
-                .Some(id) => match host_get_prop_opt(host, id, "DragWeight") { .Some(pv) => pv.as_f32(), .None => 100.0f32 }
-                .None => 100.0f32
-            }
-            .Some(.Float(w))
+            // @derived ShooterGameServer.pdb APrimalCharacter::GetDragWeight (0x00535930), GetBaseDragWeight (0x0053fe30); 35 is the constructor's
+            let .Some(id) = target else { return .Some(.Some(.Float(0.0f32))) }
+            let own = match host_get_prop_opt(host, id, "DragWeight") { .Some(pv) => pv.as_f32(), .None => 35.0f32 }
+            // A flyer that carries it lifts three quarters of what it holds too.
+            let by_flyer = arg_at(args, 0).as_object() is .Some(who) && host_get_prop_opt(host, who, "bIsFlyerDino") is .Some(.Bool(true))
+            let held = if by_flyer { match host.statuses.get_view(id.id) { .Some(st) => st.current_values[STAT_WEIGHT] * 0.75f32, .None => 0.0f32 } } else { 0.0f32 }
+            .Some(.Float(own + held))
         }
         "getweapondamagemultiplier" => {
             let mult = match target {
