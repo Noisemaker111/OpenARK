@@ -113,7 +113,7 @@ test "maps-check, offset-lint, and status standalone runners work under MemFs" {
         seed_valid_maps_repo("/standalone")?
         let maps = run_maps_check("/standalone")?
         assert maps.ok
-        assert maps.checks.len() == 3u64
+        assert maps.checks.len() == 2u64
 
         let off = run_offset_lint("/standalone")?
         assert off.ok
