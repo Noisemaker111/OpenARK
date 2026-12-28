@@ -354,9 +354,11 @@ priv fn compare_every(answers: str, lists: str, wanted: str) -> u64 needs { std.
                 if lines[i].starts_with("@ ") && fact.len() == 2u64 { facts.insert(fact[0].replace("@ ", ""), fact[1].clone()) }
             }
             let asked = 0u64
+            // One function may be asked about creatures in one file and about missions in another.
+            let of_mission = function == MISSION_HURT && inputs.contains("without")
             let of_buff = function.starts_with("APrimalBuff::")
             let of_speed = asks_of_speed(function)
-            let of_content = of_buff || of_speed || asks_of_content(function)
+            let of_content = of_buff || of_mission || of_speed || asks_of_content(function)
             for i in 0..lines.len() {
                 if of_content && content.roots.content_root.is_empty() { break }
                 let cells = lines[i].split("\t")
@@ -367,7 +369,7 @@ priv fn compare_every(answers: str, lists: str, wanted: str) -> u64 needs { std.
                 sheet.compare(q, inputs, ours)
                 asked += 1u64
             }
-            let list = std.path.join(lists, "${function.replace("::", ".")}.tsv")
+            let list = std.path.join(lists, "${function.replace("::", ".")}${if of_mission { ".of_missions" } else { "" }}.tsv")
             std.sys.write_text(list, std.text.join(sheet.lines, "\n"))?
             std.sys.Stdio.write_out(sheet.report(asked, list))?
             if of_content && asked == 0u64 { std.sys.Stdio.write_out(std.bytes.of_str("  it needs the cooked files: bash tools/stock-answers.sh files\n").view_of())? }

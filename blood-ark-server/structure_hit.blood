@@ -198,6 +198,7 @@ fn ArkServer.strike_structure(mut srv: ArkServer, si: u64, weapon: WeaponDamage,
         let _ = srv.say_of_structure(si, call_for(shape, true), args)
         let _ = srv.structure_health_told.remove(id)
     }
+    srv.structure_hears_blow(si, by, damage, weapon.type_package, shape, left <= 0.0f32)
     if damage > 0.0f32 {
         srv.damage_structure(si, damage)
         if by is .Some(a) { srv.structure_strikes_back(a, damage, weapon.type_ancestry, s) }

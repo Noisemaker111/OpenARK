@@ -380,3 +380,37 @@ fn save_scripted(mut save: ArkSave, mut idx: SavePatchIndex, obj: u64, scripted:
         }
     }
 }
+
+/// Whether a structure of `kind` has scripts for a blow on it or for its fall. The first question of a kind loads it.
+/// @derived ShooterGameServer.pdb UObject::FindFunctionChecked over the Blueprint classes
+priv fn ArkServer.structure_hears(mut srv: ArkServer, kind: u16) -> bool needs { std.sys.Fs } {
+    if srv.structure_scripts.hearing.lookup(kind) is .Some(known) { return known }
+    let package = srv.structure_package(kind)
+    if !package.is_empty() { srv.ready_structure_script(kind) }
+    let class = class_name_of(package)
+    let hears = match srv.creature_scripts.rt { .Some(rt) => !package.is_empty() && (rt.host.class_hears_blows(class) || rt.host.class_has_script(class, "BPPlayDying")), .None => false }
+    srv.structure_scripts.hearing.insert(kind, hears)
+    hears
+}
+
+/// Tells structure `si`'s own scripts of a blow on it, and that it falls when it does.
+/// @derived ShooterGameServer.pdb APrimalTargetableActor::TakeDamage (0x00a6d0a0) AActor::TakeDamage, APrimalStructure::PlayDying (0x009442d0)
+fn ArkServer.structure_hears_blow(mut srv: ArkServer, si: u64, by: Option<u64>, damage: f32, kind: str, shape: BlowShape, falls: bool) needs { std.sys.Fs } {
+    if !srv.structure_hears(srv.structures.structures[si].kind) { return }
+    let .Some(rt) = std.mem.take(mut srv.creature_scripts.rt) else { return }
+    let roots = srv.dino_registry.roots.clone()
+    let failed: Option<str> = try { if !kind.is_empty() { rt.load_with_needs(roots, kind)? }; .None } catch { BpRuntimeError { detail } => .Some(detail) }
+    if failed is .Some(detail) { srv.not_1to1("bp:${class_name_of(kind)}", detail) }
+    srv.tell_script_faults(mut rt)
+    let causer: Option<blood_ark_bpvm.ObjectId> = if by is .Some(a) { let k = srv.script_body(mut rt, a); .Some(srv.creature_scripts.bodies[k].object) } else { .None }
+    if srv.structure_body(mut rt, si) is .Some(k) {
+        let object = srv.structure_scripts.bodies[k].object
+        let (from, blast, point) = match shape { .General => (Vec3.zero(), false, false), .Point { from, .. } => (from, false, true), .Radial { centre, .. } => (centre, true, false) }
+        let blow = blood_ark_bpvm.Blow { kind: if kind.is_empty() { "" } else { class_name_of(kind) }, causer, from: blood_ark_bpvm.Vec3.new(from.x, from.y, from.z), blast, point }
+        rt.host.actor_hears_blow(object, damage, blow)
+        if falls { rt.host.actor_falls_dead(object, damage, blow) }
+        let _ = srv.settle_structure(mut rt, k, si)
+        srv.take_all_changes(mut rt)
+    }
+    srv.creature_scripts.rt = .Some(move rt)
+}

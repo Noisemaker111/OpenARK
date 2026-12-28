@@ -765,6 +765,10 @@ pub fn apply_final_damage(
     }
 }
 
+/// The longest a stroll lasts; a creature with this much left has just set out.
+/// @derived ShooterGame/Content/PrimalEarth/CoreAI/DinoSeek_BT.uasset BTDecorator_TimeLimit_59 TimeLimit
+const STROLL_SECS: f32 = 30.0f32
+
 /// Deterministic zero-alloc pseudo-random step for grounded AI wander headings.
 @budget(max_heap_allocs: 0)
 fn ai_hash_f32(seed: u32) -> f32 {
@@ -1129,8 +1133,7 @@ pub fn step_ai_and_status_tick(
                     gp.goal_y[i] = goal.y
                     gp.goal_z[i] = goal.z
                     gp.ai_state[i] = AI_STATE_WANDER
-                    // @derived ShooterGame/Content/PrimalEarth/CoreAI/DinoSeek_BT.uasset BTDecorator_TimeLimit_59 TimeLimit
-                    gp.ai_state_timer[i] = 30.0f32
+                    gp.ai_state_timer[i] = STROLL_SECS
                 } else {
                     gp.ai_state_timer[i] = 1.5f32 + ai_hash_f32(seed ^ 0x5A5Au32) * 2.0f32
                 }
