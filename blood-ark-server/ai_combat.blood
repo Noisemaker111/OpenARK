@@ -951,7 +951,7 @@ pub fn step_ai_and_status_tick(
         let is_aquatic = actors.mode[i] == MODE_SWIMMING || is_aquatic_species(gp.species_id[i])
         gp.ai_state_timer[i] = gp.ai_state_timer[i] - dt
 
-        let acquired = acquire_targets(actors, mut gp, i, tick_num, lists)
+        let acquired = acquire_targets(actors, mut gp, collision, shapes, i, tick_num, lists)
         let st = tame_settings_tick(actors, mut gp, i, acquired)
         let is_boss_or_minion = is_boss_species(gp.species_id[i]) || gp.ai[i].is_boss
 
