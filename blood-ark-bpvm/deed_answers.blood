@@ -1,0 +1,268 @@
+/// What missions, weapons, seats and creatures do when a script tells them to: each does what ARK's own function does for
+/// what the object holds, and stays unanswered where that goes on into something not written yet.
+namespace blood_ark_bpvm
+
+fn has_deed_answer(lower: str) -> bool {
+    match lower {
+        "deactivatemission" | "removeplayerfrommission" | "updatemissionpreparea" | "setupmissionpreparea" | "cleanupinvalidplayers" | "addmissionleaderboardrow"
+        | "setdinoainavigationtargetactor" | "setdinoaiforcedtargetactor" | "spawnmissionweapon" | "carrycharacter" | "bpconsumeinventoryfooditem"
+        | "removedinoreferencefromlatchingstructure" | "updatemateboost" | "isindoorsatloc" | "vtraceshapemultibp" | "capsulesweepmulti" | "serversearchfoliage"
+        | "isinputpressed" | "tryactivation" | "canbeactivated" | "showmultiuseuifor" | "setskytextureindices" | "lineofsightto" | "k2_linetracecomponent"
+        | "ispassengerseatavailable" | "getpassengersandseatindexes" | "hideweapon" | "showweapon" | "handlemissiongetperplayerindicators" | "givesaddle"
+        | "getplayercharactername" | "cantakepassenger" | "setmissionwaypointvisible" | "multicastdrawdebugcapsulewithextents" | "trymultiuse"
+        | "serversendexeccommandtoplayer" | "getstructurecolorvalue" | "getvelocity" | "getactorbounds" | "k2_destroyactor" | "spawndino" | "spawnactorinworld"
+        | "addnewitem" | "getcapsulebottomlocation" | "getownercontroller" => true
+        _ => false
+    }
+}
+
+/// The creature's own mind, where one like that leads it.
+priv fn ArkNativeHost.creature_mind(host: ArkNativeHost, who: ObjectId) -> Option<ObjectId> {
+    let mind = host.held(who, "Controller").as_object() ?? host.get_controller_of(who) ?? return .None
+    if host.is_a(mind, "PrimalDinoAIController") { .Some(mind) } else { .None }
+}
+
+/// The player at the end of the line of those who own a thing.
+priv fn ArkNativeHost.led_by(host: ArkNativeHost, id: ObjectId) -> Option<ObjectId> {
+    let at = id
+    for _ in 0..16u64 {
+        if host.is_a(at, "PlayerController") { return .Some(at) }
+        if host.is_a(at, "Pawn") && host.held(at, "Controller").as_object() is .Some(c) { if host.is_a(c, "PlayerController") { return .Some(c) } }
+        let up: Option<ObjectId> = if host.is_a(at, "ActorComponent") { host.owners.lookup(at.id) } else { match host.held(at, "Owner").as_object() { .Some(o) => .Some(o), .None => host.owners.lookup(at.id) } }
+        at = up ?? return .None
+    }
+    .None
+}
+
+priv fn no_class(v: Value) -> bool { let n = class_arg_name(v); n.is_empty() || eq_ignore_ascii_case(n, "None") }
+
+priv fn held_many(host: ArkNativeHost, id: ObjectId, prop: str) -> Vec<Value> { match host.held(id, prop) { .Array(l) => l.clone(), _ => [] } }
+
+fn ArkNativeHost.deed_answer(mut host: ArkNativeHost, id: ObjectId, lower: str, mut args: Vec<Value>) -> Option<Option<Value>> {
+    let first = arg_at(args, 0)
+    let who = first.as_object()
+    let answer: Option<Value> = match lower {
+        // @derived ShooterGameServer.pdb AMissionType::DeactivateMission, ChangeMissionState, MultiMissionStateChange_Implementation MissionState
+        // @runs AMissionType::BPOnMissionDeactivated
+        "deactivatemission" => {
+            let was = host.held(id, "MissionState").as_u8()
+            if was == 3u8 { return .Some(.None) }
+            // Those on it are first taken off it, one by one.
+            if !held_many(host, id, "PlayersOnMission").is_empty() { return .None }
+            if was == 0u8 { host.keep(id, "MissionState", .Byte(3u8)) }
+            let _ = host.raise(id, "BPOnMissionDeactivated", [])
+            host.keep(id, "MissionState", .Byte(3u8))
+            host.leave_world(id)
+            .None
+        }
+        // @derived ShooterGameServer.pdb AMissionType::RemovePlayerFromMission PlayersOnMission: one who is not on it changes nothing
+        "removeplayerfrommission" => {
+            let on = held_many(host, id, "PlayersOnMission")
+            for i in 0..on.len() { if who.is_some() && on[i].get_struct_field("Character").as_object() == who { return .None } }
+            .None
+        }
+        // @derived ShooterGameServer.pdb AMissionType::UpdateMissionPrepArea LastUpdateMissionPrepAreaTime, PlayersPendingAddToMission
+        "updatemissionpreparea" => {
+            let (every, last, now) = (arg_at(args, 1).as_f32(), host.held_time(id, "LastUpdateMissionPrepAreaTime"), host.world_time_seconds())
+            if every > 0.0f32 && last > 0.0 && now - last < every.to_f64() { return .Some(.None) }
+            host.keep(id, "LastUpdateMissionPrepAreaTime", .Double(now))
+            if !host.lists_nobody || !held_many(host, id, "PlayersPendingAddToMission").is_empty() { return .None }
+            .None
+        }
+        // @derived ShooterGameServer.pdb AMissionType::SetupMissionPrepArea GetNearbyPlayersEligibleForMission: with nobody near nothing is set up
+        "setupmissionpreparea" => if host.lists_nobody { .None } else { return .None }
+        // Whoever is known by one half only gets the other; who has neither is left out.
+        // @derived ShooterGameServer.pdb AMissionType::CleanupInvalidPlayers PlayersOnMission
+        "cleanupinvalidplayers" => {
+            let on = held_many(host, id, "PlayersOnMission")
+            let stay = Vec.new<Value>()
+            for i in 0..on.len() {
+                let (body, mind) = (on[i].get_struct_field("Character").as_object(), on[i].get_struct_field("Controller").as_object())
+                let led: Option<ObjectId> = match mind { .Some(m) => .Some(m), .None => match body { .Some(b) => host.held(b, "Controller").as_object(), .None => .None } }
+                let seen: Option<ObjectId> = match body { .Some(b) => .Some(b), .None => match led { .Some(m) => host.survivor_of(m), .None => .None } }
+                if led.is_some() && seen.is_some() { stay.push(on[i].with_struct_field("Character", .Object(seen)).with_struct_field("Controller", .Object(led))) }
+            }
+            if !on.is_empty() { host.keep(id, "PlayersOnMission", .Array(move stay)) }
+            .None
+        }
+        // @derived ShooterGameServer.pdb AMissionType::AddMissionLeaderboardRow LeaderboardType
+        "addmissionleaderboardrow" => if who.is_none() || no_class(host.held(id, "LeaderboardType")) { .Some(.Bool(false)) } else { return .None }
+        // @derived ShooterGameServer.pdb AMissionType::SetDinoAINavigationTargetActor, SetDinoAIForcedTargetActor APrimalDinoAIController
+        "setdinoainavigationtargetactor" | "setdinoaiforcedtargetactor" => {
+            let mind: Option<ObjectId> = match who { .Some(w) => host.creature_mind(w), .None => .None }
+            if mind.is_none() { .Some(.Bool(false)) } else { return .None }
+        }
+        // @derived ShooterGameServer.pdb AMissionType::SpawnMissionWeapon
+        "spawnmissionweapon" => if who.is_none() { .Some(.Object(.None)) } else { return .None }
+        // @derived ShooterGameServer.pdb APrimalDinoCharacter::CarryCharacter
+        "carrycharacter" => if who.is_none() { .Some(.Bool(false)) } else { return .None }
+        // @derived ShooterGameServer.pdb APrimalDinoCharacter::BPConsumeInventoryFoodItem, ConsumeInventoryFoodItem MyDinoSettingsCDO, bIsManualFoodEat
+        "bpconsumeinventoryfooditem" => {
+            if who.is_none() { return .Some(.Some(.Object(.None))) }
+            if host.held(id, "MyDinoSettingsCDO").as_object().is_some() || !host.lists_nobody { return .None }
+            host.keep(id, "bIsManualFoodEat", .Bool(false))
+            .Some(.Object(.None))
+        }
+        // @derived ShooterGameServer.pdb APrimalDinoCharacter::RemoveDinoReferenceFromLatchingStructure LatchedOnStructures, APrimalStructure LatchedDinos
+        "removedinoreferencefromlatchingstructure" => {
+            let on = held_many(host, id, "LatchedOnStructures")
+            for i in 0..on.len() {
+                let .Some(wall) = on[i].as_object() else { continue }
+                let (held, stay) = (held_many(host, wall, "LatchedDinos"), Vec.new<Value>())
+                for k in 0..held.len() { if held[k].as_object() != .Some(id) { stay.push(held[k].clone()) } }
+                host.keep(wall, "LatchedDinos", .Array(move stay))
+            }
+            host.keep(id, "LatchedOnStructures", .Array([]))
+            .None
+        }
+        // @derived ShooterGameServer.pdb APrimalDinoCharacter::UpdateMateBoost bHasMateBoost, bUseBPNotifyMateBoostChanged
+        // @runs APrimalDinoCharacter::BPNotifyMateBoostChanged
+        "updatemateboost" => {
+            if !host.lists_nobody { return .None }
+            let had = host.held_flag(id, "bHasMateBoost")
+            host.keep(id, "bHasMateBoost", .Bool(false))
+            if had && host.held_flag(id, "bUsesGender") && !host.held_flag(id, "bIsBaby") { let _ = host.raise_if(id, "bUseBPNotifyMateBoostChanged", "BPNotifyMateBoostChanged", []) }
+            .None
+        }
+        // Where nothing stands nothing is hit, nor is anybody under a roof.
+        // @derived ShooterGameServer.pdb AShooterCharacter::IsIndoorsAtLoc, UVictoryCore::VTraceShapeMultiBP, UVictoryCore::CapsuleSweepMulti, UVictoryCore::ServerSearchFoliage
+        "isindoorsatloc" => if host.lists_nobody { .Some(.Bool(false)) } else { return .None }
+        "vtraceshapemultibp" | "capsulesweepmulti" => {
+            if !host.lists_nobody { return .None }
+            if args.len() > 1u64 { args[1] = .Array([]) }
+            .Some(.Bool(false))
+        }
+        "serversearchfoliage" => {
+            if !host.lists_nobody { return .None }
+            if args.len() > 3u64 { args[3] = .Array([]) }
+            .None
+        }
+        // @derived ShooterGameServer.pdb UPrimitiveComponent::K2_LineTraceComponent, FBodyInstance::LineTrace
+        "k2_linetracecomponent" => {
+            if !host.lists_nobody { return .None }
+            if args.len() > 4u64 { args[4] = .Vector(Vec3.zero()) }
+            if args.len() > 5u64 { args[5] = .Vector(Vec3.zero()) }
+            if args.len() > 6u64 { args[6] = .Name("None") }
+            .Some(.Bool(false))
+        }
+        // @derived ShooterGameServer.pdb AShooterPlayerController::IsInputPressed PlayerInput: the keys are where the player sits
+        "isinputpressed" => if host.held(id, "PlayerInput").as_object().is_none() { .Some(.Bool(false)) } else { return .None }
+        // @derived ShooterGameServer.pdb APrimalStructureItemContainer::CanBeActivated bDisableActivationUnderwater, bUseBPCanBeActivated
+        // @runs APrimalStructureItemContainer::BPCanBeActivated
+        "canbeactivated" => {
+            if !host.is_a(id, "PrimalStructureItemContainer") { return .None }
+            if host.held_flag(id, "bDisableActivationUnderwater") && host.held_flag(id, "bIsUnderwater") && !host.held_flag(id, "bContainerActivated") { return .Some(.Some(.Bool(false))) }
+            if host.held_flag(id, "bUseBPCanBeActivated") && !(host.raise(id, "BPCanBeActivated", []) ?? .Bool(false)).as_bool() { return .Some(.Some(.Bool(false))) }
+            .Some(.Bool(true))
+        }
+        // @derived ShooterGameServer.pdb APrimalStructureItemContainer::TryActivation bContainerActivated
+        "tryactivation" => {
+            if host.held_flag(id, "bContainerActivated") { return .Some(.None) }
+            let .Some(may) = host.try_native(id, "CanBeActivated", []) else { return .None }
+            if may.as_bool() { let _ = host.try_native(id, "SetContainerActive", [.Bool(true)]) }
+            .None
+        }
+        // @derived ShooterGameServer.pdb AShooterHUD::ShowMultiUseUIFor
+        "showmultiuseuifor" => if who.is_none() { .None } else { return .None }
+        // @derived ShooterGameServer.pdb ASkyBoxLoader::SetSkyTextureIndices
+        "setskytextureindices" => if first.as_i32() == -1i32 || arg_at(args, 1).as_i32() == -1i32 { .Some(.Bool(false)) } else { return .None }
+        // @derived ShooterGameServer.pdb AController::LineOfSightTo
+        "lineofsightto" => if who.is_none() { .Some(.Bool(false)) } else { return .None }
+        // @derived ShooterGameServer.pdb APrimalDinoCharacter::IsPassengerSeatAvailable PassengerPerSeat
+        "ispassengerseatavailable" => {
+            let seat = first.as_i32()
+            let shut = !host.held_flag(id, "bSupportsPassengerSeats") || seat < 0i32 || host.is_dead(id) || host.held_flag(id, "bIsBaby") || host.held_flag(id, "bTargetEverything")
+            if shut { return .Some(.Some(.Bool(false))) }
+            let .Some(many) = host.try_native(id, "GetNumPassengerSeats", [.Bool(false)]) else { return .None }
+            .Some(.Bool(seat < many.as_i32() && host.held_at(id, "PassengerPerSeat", seat).as_object().is_none()))
+        }
+        // @derived ShooterGameServer.pdb APrimalDinoCharacter::GetPassengersAndSeatIndexes PassengerPerSeat
+        "getpassengersandseatindexes" => {
+            if host.held(id, "PassengerPerSeat") is .None && !host.lists_nobody { return .None }
+            let (seats, sit, at) = (held_many(host, id, "PassengerPerSeat"), Vec.new<Value>(), Vec.new<Value>())
+            for i in 0..seats.len() { if seats[i].as_object() is .Some(p) { sit.push(.Object(.Some(p))); at.push(.Int(i.to_i32())) } }
+            if args.len() > 0u64 { args[0] = .Array(move sit) }
+            if args.len() > 1u64 { args[1] = .Array(move at) }
+            .None
+        }
+        // @derived ShooterGameServer.pdb APrimalDinoCharacter::CanTakePassenger
+        "cantakepassenger" => if who.is_none() { .Some(.Bool(false)) } else { return .None }
+        // @derived ShooterGameServer.pdb APrimalDinoCharacter::GiveSaddle MyInventoryComponent
+        "givesaddle" => if host.held(id, "MyInventoryComponent").as_object().is_none() && host.lists_nobody { .Some(.Object(.None)) } else { return .None }
+        // @derived ShooterGameServer.pdb AShooterCharacter::HideWeapon CurrentWeapon
+        "hideweapon" => if host.is_a(id, "ShooterCharacter") && host.held(id, "CurrentWeapon").as_object().is_none() { .None } else { return .None }
+        // @derived ShooterGameServer.pdb AShooterCharacter::ShowWeapon PreRidingWeaponItemNetID
+        "showweapon" => if host.is_a(id, "ShooterCharacter") && host.held(id, "PreRidingWeaponItemNetID").get_struct_field("ItemID1").as_i32() == 0i32 { .None } else { return .None }
+        // @derived ShooterGameServer.pdb UNewMissionModuleBase::HandleMissionGetPerPlayerIndicators_Implementation
+        "handlemissiongetperplayerindicators" => .Some(.Array([]))
+        // @derived ShooterGameServer.pdb AShooterPlayerController::GetPlayerCharacterName AShooterCharacter PlayerName
+        "getplayercharactername" => .Some(.Str(match host.survivor_of(id) { .Some(s) => host.held(s, "PlayerName").as_str_value(), .None => "" }))
+        // @derived ShooterGameServer.pdb AShooterPlayerController::SetMissionWaypointVisible MissionWaypoint bWaypointActive
+        "setmissionwaypointvisible" => {
+            let way = host.held(id, "MissionWaypoint")
+            let whole: Value = if way is .None { .Struct { type_name: "MissionWaypointInfo", fields: [] } } else { way }
+            host.keep(id, "MissionWaypoint", whole.with_struct_field("bWaypointActive", .Bool(first.as_bool())))
+            .None
+        }
+        // Lines drawn for whoever looks: it only goes to the players' own screens.
+        // @derived ShooterGameServer.pdb UVictoryCore::MulticastDrawDebugCapsuleWithExtents
+        "multicastdrawdebugcapsulewithextents" => .None
+        // @derived ShooterGameServer.pdb AActor::TryMultiUse bBlueprintMultiUseEntries
+        // @runs AActor::BPTryMultiUse
+        "trymultiuse" => {
+            if !host.lists_nobody { return .None }
+            .Some(.Bool((host.raise_if(id, "bBlueprintMultiUseEntries", "BPTryMultiUse", [first.clone(), arg_at(args, 1)]) ?? .Bool(false)).as_bool()))
+        }
+        // Where no player sits at the other end, what it is told is heard here.
+        // @derived ShooterGameServer.pdb AActor::ServerSendExecCommandToPlayer, APlayerController::ClientProcessNetExecCommandBP_Implementation
+        // @runs AActor::BPClientHandleNetExecCommand
+        "serversendexeccommandtoplayer" => {
+            if !host.lists_nobody { return .None }
+            if who.is_some() && arg_at(args, 5).as_bool() { let _ = host.raise(id, "BPClientHandleNetExecCommand", [arg_at(args, 1), arg_at(args, 2)]) }
+            .None
+        }
+        // @derived ShooterGameServer.pdb AActor::GetOwnerController, APawn::GetOwnerController, UPrimalInventoryComponent::GetOwnerController Controller, Owner
+        "getownercontroller" => {
+            if !host.lists_nobody { return .None }
+            .Some(.Object(host.led_by(id)))
+        }
+        // @derived ShooterGameServer.pdb APrimalStructure::GetStructureColorValue StructureColors
+        "getstructurecolorvalue" => .Some(.Int(host.held_at(id, "StructureColors", first.as_i32()).as_i32()))
+        // @derived ShooterGameServer.pdb APrimalCharacter::GetVelocity, AController::GetVelocity, APawn::GetVelocity Velocity
+        "getvelocity" => {
+            if !host.lists_nobody { return .None }
+            let body: Option<ObjectId> = if host.is_a(id, "Controller") { host.held(id, "Pawn").as_object() } else { .Some(id) }
+            let part: Option<ObjectId> = match body { .Some(b) => host.mover_of(b), .None => .None }
+            .Some(.Vector(match part { .Some(p) => host.held(p, "Velocity").as_vector(), .None => Vec3.zero() }))
+        }
+        // @derived ShooterGameServer.pdb AActor::GetActorBounds, GetComponentsBoundingBox: only parts that stand in the world count
+        "getactorbounds" => {
+            if !host.lists_nobody { return .None }
+            if args.len() > 1u64 { args[1] = .Vector(Vec3.zero()) }
+            if args.len() > 2u64 { args[2] = .Vector(Vec3.zero()) }
+            .None
+        }
+        // @derived ShooterGameServer.pdb AActor::K2_DestroyActor, UWorld::DestroyActor, AActor::Destroyed bActorIsBeingDestroyed
+        // @runs AActor::ReceiveDestroyed
+        "k2_destroyactor" => {
+            if !host.lists_nobody || !host.is_a(id, "Actor") { return .None }
+            if host.held_flag(id, "bActorIsBeingDestroyed") { return .Some(.None) }
+            host.keep(id, "bActorIsBeingDestroyed", .Bool(true))
+            let _ = host.raise(id, "ReceiveDestroyed", [])
+            .None
+        }
+        // @derived ShooterGameServer.pdb APrimalDinoCharacter::SpawnDino, UVictoryCore::SpawnActorInWorld, UPrimalItem::AddNewItem: nothing comes of no class
+        "spawndino" | "spawnactorinworld" => if no_class(arg_at(args, 1)) && !(first is .Class(_)) { .Some(.Object(.None)) } else { return .None }
+        "addnewitem" => if no_class(first) { .Some(.Object(.None)) } else { return .None }
+        // @derived ShooterGameServer.pdb APrimalCharacter::GetCapsuleBottomLocation CapsuleComponent
+        "getcapsulebottomlocation" => {
+            if !host.lists_nobody { return .None }
+            let .Some(shape) = host.held(id, "CapsuleComponent").as_object() else { return .Some(.Some(.Vector(Vec3.zero()))) }
+            let (at, up) = (host.get_actor_location(shape), rotator_axes(host.get_actor_rotation(id)).2)
+            let half = host.shape_scale(shape) * host.held_or(shape, "CapsuleHalfHeight", 44.0f32)
+            .Some(.Vector(Vec3.new(at.x - up.x * half, at.y - up.y * half, at.z - up.z * half)))
+        }
+        _ => return .None
+    }
+    .Some(answer)
+}

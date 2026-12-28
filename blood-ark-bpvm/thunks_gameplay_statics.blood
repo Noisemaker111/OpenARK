@@ -159,7 +159,8 @@ pub fn call_gameplay_statics_thunk(
             .Some(.Bool(true))
         }
         "getcurrentlevelname" => .Some(.Str(host.map_name.clone()))
-        "getplatformname" => .Some(.Str("Linux"))
+        // @derived ShooterGameServer.pdb UGameplayStatics::GetPlatformName: the server ARK ships runs on Windows
+        "getplatformname" => .Some(.Str("Windows"))
         "doesgameexist" | "doessavegameexist" => .Some(.Bool(false))
         "createsavegameobject" => {
             let cls = match arg_at(args, 0) {

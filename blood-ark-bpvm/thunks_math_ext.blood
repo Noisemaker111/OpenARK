@@ -321,7 +321,7 @@ pub fn call_math_ext_thunk(
         "conv_doubletofloat" => .Some(.Float(arg_at(args, 0).as_f64().to_f32()))
         "conv_floattodouble" | "conv_inttodouble" => .Some(.Double(arg_at(args, 0).as_f64()))
         "conv_doubletoint" => .Some(.Int(arg_at(args, 0).as_f64().to_i32()))
-        "conv_doubletostring" => .Some(.Str("${arg_at(args, 0).as_f64()}"))
+        "conv_doubletostring" => .Some(.Str(with_places(arg_at(args, 0).as_f64(), 6u32)))
 
         // --- Array min/max/shuffle & string character helpers ---
         "maxofintarray" => {

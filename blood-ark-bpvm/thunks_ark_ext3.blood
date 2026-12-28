@@ -144,7 +144,7 @@ pub fn call_ark_ext3_thunk(
         }
 
         // --- APrimalStructure / Container / CropPlot / Inventory / UPrimalItem ---
-        "getstructurecolorvalue" | "getitemcustomcolor" => .Some(.Struct {
+        "getitemcustomcolor" => .Some(.Struct {
             type_name: "LinearColor",
             fields: [
                 StructFieldEntry { name: "R", val: .Float(1.0f32) },
@@ -229,7 +229,8 @@ pub fn call_ark_ext3_thunk(
             .None
         }
         "getchildcomponent" => .Some(.Object(.None))
-        "getdeepwaterstartz" => .Some(.Float(-14000.0f32))
+        // @derived ShooterGameServer.pdb ADayCycleManager::GetDeepWaterStartZ_Implementation APrimalWorldSettings DefaultDeepWaterStartZ
+        "getdeepwaterstartz" => .Some(.Float(host.held_or(host.singleton_world_settings, "DefaultDeepWaterStartZ", -34600.0f32)))
         "getoverlappedactornum" => .Some(.Int(0i32))
         // @derived ShooterGameServer.pdb UKismetMathLibrary::execAdd_VectorFloat (0x29cc570)
         "add_vectorfloat" => {
