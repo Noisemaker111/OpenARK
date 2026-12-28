@@ -1531,7 +1531,7 @@ priv fn show_island(cfg_in: IslandConfig, mixer: std.sync.Mutex<SoundMixer>, to_
             vm_slot, flame_core_slot, flame_aura_slot, arms_slot, implant_slot,
             dirs.content_root, dirs.seekfree_root, vm_hb, weapon_override, cfg.max_tex,
         )
-        bank.swing_phase = cfg.swing_phase
+        bank.show_use(cfg.swing_phase)
         total_verts += bank.total_verts
         total_tris += bank.total_tris
         write_line(
@@ -2117,7 +2117,7 @@ priv fn show_island(cfg_in: IslandConfig, mixer: std.sync.Mutex<SoundMixer>, to_
                 build.preview(ls.structures.clone(), cam.position, surv.yaw_rad, surv.pitch_rad, terrain, origin, dirs, cfg.max_tex)
             }
             if pause_menu.tpv_zoom_m <= 0.25f32 && std.mem.replace(mut vm_bank_opt, .None) is .Some(bank) {
-                bank.step_swing(dt)
+                bank.step_tool(dt)
                 bank.step_hands(surv.hands_motion(inv_ui_on), dt)
                 if bank.update_frame(cam, sim_t) is .Some((tx, ty, tz)) {
                     env_fx.set_held_torch_light(tx, ty, tz, bank.active_light_intensity())

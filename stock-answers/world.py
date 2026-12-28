@@ -5,7 +5,7 @@ import struct
 
 from ark_image import Ark, Unanswered
 from blueprints import Blueprints
-from cooked import CONTENT, Cooked, apply, class_package
+from cooked import CONTENT, Cooked, apply, class_package, put
 from engine_calls import class_of, construct, has_interfaces, register
 
 STATUS = "UPrimalCharacterStatusComponent"
@@ -21,7 +21,7 @@ class World:
     def __init__(self):
         a = self.ark = Ark()
         self.map_name = "TheIsland"
-        self.cooked, self.linked = Cooked(), set()
+        self.cooked, self.linked, self.tagged = Cooked(), set(), set()
         a.blueprint_class = self.blueprint_class
         self.blueprints = Blueprints(self)
         self.cooked.read([GAME_DATA])
@@ -42,6 +42,8 @@ class World:
         # The part of the map every actor is in.
         self.level = a.alloc(a.layouts.size("ULevel"), "ULevel", zero=False)
         a.set(self.level, "ULevel", "OwningWorld", self.world)
+        a.set(self.level, "ULevel", "ObjectFlags", 0)
+        a.set(self.level, "ULevel", "Outer", self.world)
         a.set_global("GWorld", struct.pack("<Q", self.world))
         # The switch translators test a build with, off unless the server is started with it.
         a.set_global("GTestLocalization", b"\0\0\0\0")
@@ -54,6 +56,18 @@ class World:
         # A server a thousand seconds old, ticking 30 times a second.
         for field, value in (("TimeSeconds", 1000.0), ("DeltaTimeSeconds", 1 / 30)):
             a.set(self.world, "UWorld", field, value)
+        a.set(self.world, "UWorld", "FrameCounter", 30000)
+        a.set_global("GFrameCounter", struct.pack("<Q", 30000))
+        a.set(self.world, "UWorld", "ParameterCollectionInstances", bytes(16))
+        a.set(self.level, "ULevel", "Actors", bytes(16))
+        a.set(self.world, "UWorld", "PersistentLevel", self.level)
+        # What waits: timers and the scripts' own delays, none so far.
+        timers = a.alloc(a.layouts.size("FTimerManager"), "FTimerManager")
+        a.call("??0FTimerManager@@QEAA@XZ", timers)
+        a.set(self.world, "UWorld", "TimerManager", timers)
+        delays = self.world + a.layouts.field("UWorld", "LatentActionManager")[0]
+        a.write(delays, bytes(a.layouts.size("FLatentActionManager")))
+        a.call("??0FLatentActionManager@@QEAA@XZ", delays)
         # The settings a map starts from. A map's own changes to them are not in any class.
         self.settings = construct(a, "APrimalWorldSettings")
         for name in ("UWorld::GetWorldSettings", "AActor::GetWorldSettings"):
@@ -122,6 +136,16 @@ class World:
         a.set(first, "UPrimalItem", "Class", kind)
         a.set(kind, "UClass", "ClassDefaultObject", first)
         return first
+
+    def default_dino(self, package):
+        """The class default object of a creature, as far as others ask it for its name tag."""
+        a, kind = self.ark, self.blueprint_class(package)
+        if package not in self.tagged:
+            obj = a.alloc(a.layouts.size(DINO), DINO, f"default {package}", zero=False, keep=True)
+            tag = self.cooked.defaults(package).get(("DinoNameTag", 0))
+            put(a, obj, DINO, "DinoNameTag", 0, tag["value"] if tag else "None")
+            a.set(kind, "UClass", "ClassDefaultObject", obj)
+            self.tagged.add(package)
 
     def blueprint_class(self, package):
         """The class of a Blueprint, with its parents up to the C++ class it extends."""
