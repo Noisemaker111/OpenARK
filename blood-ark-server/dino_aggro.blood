@@ -17,11 +17,15 @@ pub const AGGRO_BEYOND_SIGHT: f32 = -0.2f32
 /// A creature that has started on a target keeps at it a little past its attack's own range.
 pub const ATTACK_REACH_SLACK: f32 = 1.15f32
 
-pub const ATTACK_SKIP_UNTAMED: u8 = 1
-pub const ATTACK_SKIP_TAMED: u8 = 2
-pub const ATTACK_PLAYERS_ONLY: u8 = 4
-pub const ATTACK_SKIP_FLYERS: u8 = 8
-pub const ATTACK_HOLDS_STILL: u8 = 16
+pub const ATTACK_SKIP_UNTAMED: u32 = 1
+pub const ATTACK_SKIP_TAMED: u32 = 2
+pub const ATTACK_PLAYERS_ONLY: u32 = 4
+pub const ATTACK_SKIP_FLYERS: u32 = 8
+pub const ATTACK_HOLDS_STILL: u32 = 16
+/// @derived ShooterGameServer.pdb FDinoAttackInfo bRequiresWalking, bRequiresSwimming, bPreventWhenSwimming
+pub const ATTACK_NEEDS_WALKING: u32 = 32
+pub const ATTACK_NEEDS_SWIMMING: u32 = 64
+pub const ATTACK_NOT_SWIMMING: u32 = 128
 
 /// Cooked `AttackStateTypeClass` families the server runs beside the plain swing.
 /// @derived ShooterGameServer.pdb UPrimalAIStateDinoSpiderRangedWebState, UPrimalAIStateDinoSpiderRangedAcidState, UPrimalAIStateDinoSpiderMinions
@@ -114,7 +118,7 @@ pub struct AttackSpec {
     pub range: f32
     pub interval: f32
     pub damage: f32
-    pub flags: u8
+    pub flags: u32
     /// Its number in the cooked `AttackInfos`, and how many `AttackAnimations` it cooks.
     pub slot: u8
     pub anims: u8
@@ -133,7 +137,7 @@ pub struct AttackSpec {
 
 /// @derived ShooterGameServer.pdb FDinoAttackInfo
 pub fn AttackSpec.none() -> AttackSpec {
-    AttackSpec { weight: 0.0f32, min_range: 0.0f32, range: 0.0f32, interval: 0.0f32, damage: 0.0f32, flags: 0u8, slot: 0u8, anims: 0u8, special: SPECIAL_NONE, activate: 0.0f32, start_within: 0.0f32, weights: [0.0f32; 8], weighted: false, air_second: false }
+    AttackSpec { weight: 0.0f32, min_range: 0.0f32, range: 0.0f32, interval: 0.0f32, damage: 0.0f32, flags: 0u32, slot: 0u8, anims: 0u8, special: SPECIAL_NONE, activate: 0.0f32, start_within: 0.0f32, weights: [0.0f32; 8], weighted: false, air_second: false }
 }
 
 /// Which of an attack's animations plays: the second one in the air when the attack says so, a
@@ -220,6 +224,9 @@ pub fn read_ai_attacks(roots: ArkMapRoots, body: Vec<ChainLink>) -> ([AttackSpec
             else if name == "bAttackStopsMovement" && on { a.flags = a.flags | ATTACK_HOLDS_STILL }
             else if name == "bSkipUntamed" && on { a.flags = a.flags | ATTACK_SKIP_UNTAMED }
             else if (name == "bSkipTamed" || name == "bOnlyOnWildDinos") && on { a.flags = a.flags | ATTACK_SKIP_TAMED }
+            else if name == "bRequiresWalking" && on { a.flags = a.flags | ATTACK_NEEDS_WALKING }
+            else if name == "bRequiresSwimming" && on { a.flags = a.flags | ATTACK_NEEDS_SWIMMING }
+            else if name == "bPreventWhenSwimming" && on { a.flags = a.flags | ATTACK_NOT_SWIMMING }
             else if (name == "bOnlyUseWithPlayers" || name == "bOnlyUseWithPlayersOrRiders") && on { a.flags = a.flags | ATTACK_PLAYERS_ONLY }
         }
         a.weighted = weights_listed > 0u64 && weights_listed == a.anims.to_u64()
@@ -239,14 +246,16 @@ pub fn read_ai_attacks(roots: ArkMapRoots, body: Vec<ChainLink>) -> ([AttackSpec
 /// against this target; `.None` when all of them must wait. `roll` is uniform in `[0, 1)`.
 /// @derived ShooterGameServer.pdb APrimalDinoCharacter::GetWiegthedAttack
 @budget(max_heap_allocs: 0)
-pub fn choose_attack(ai: DinoAi, ready_in: [f32; 8], distance: f32, tamed: bool, at_player: bool, roll: f32) -> Option<u64> {
+pub fn choose_attack(ai: DinoAi, ready_in: [f32; 8], distance: f32, mode: u8, tamed: bool, at_player: bool, roll: f32) -> Option<u64> {
     let total = 0.0f32
     let mask = 0u32
     for k in 0..ai.attack_count.to_u64() {
         let a = ai.attacks[k]
         if ready_in[k] > 0.0f32 || distance < a.min_range || distance > a.range { continue }
-        if (tamed && (a.flags & ATTACK_SKIP_TAMED) != 0u8) || (!tamed && (a.flags & ATTACK_SKIP_UNTAMED) != 0u8) { continue }
-        if !at_player && (a.flags & ATTACK_PLAYERS_ONLY) != 0u8 { continue }
+        if (tamed && (a.flags & ATTACK_SKIP_TAMED) != 0u32) || (!tamed && (a.flags & ATTACK_SKIP_UNTAMED) != 0u32) { continue }
+        if !at_player && (a.flags & ATTACK_PLAYERS_ONLY) != 0u32 { continue }
+        let swims = mode == MODE_SWIMMING
+        if (mode != MODE_WALKING && (a.flags & ATTACK_NEEDS_WALKING) != 0u32) || (!swims && (a.flags & ATTACK_NEEDS_SWIMMING) != 0u32) || (swims && (a.flags & ATTACK_NOT_SWIMMING) != 0u32) { continue }
         total += a.weight
         mask = mask | (1u32 << k.to_u32())
     }
@@ -287,11 +296,11 @@ pub fn special_swing(mut gp: ActorGameplay.SoA, i: u64, mode: u8, target_kind: u
     let ready = gp.attack_ready[i]
     for k in 0..ai.attack_count.to_u64() {
         let a = ai.attacks[k]
-        let flown = target_kind == KIND_FLYER && (a.flags & ATTACK_SKIP_FLYERS) != 0u8
+        let flown = target_kind == KIND_FLYER && (a.flags & ATTACK_SKIP_FLYERS) != 0u32
         if a.special == SPECIAL_NONE || distance > a.activate || flown { ready[k] = 1.0f32 }
     }
     let roll = ai_hash_f32(tick_num.to_u32().wrapping_mul(2654435761u32) ^ i.to_u32())
-    let .Some(k) = choose_attack(ai, ready, distance, gp.is_tamed[i] != 0u8, target_kind == KIND_PLAYER, roll) else { return false }
+    let .Some(k) = choose_attack(ai, ready, distance, mode, gp.is_tamed[i] != 0u8, target_kind == KIND_PLAYER, roll) else { return false }
     start_special(mut gp, i, k, mode, tick_num)
     true
 }
@@ -383,9 +392,9 @@ pub fn melee_swing(mut actors: WorldActor.SoA, mut gp: ActorGameplay.SoA, i: u64
         let roll = ai_hash_f32(tick_num.to_u32().wrapping_mul(2654435761u32) ^ i.to_u32())
         let ready = gp.attack_ready[i]
         for n in 0..gp.ai[i].attack_count.to_u64() {
-            if actors.kind[target] == KIND_FLYER && (gp.ai[i].attacks[n].flags & ATTACK_SKIP_FLYERS) != 0u8 { ready[n] = 1.0f32 }
+            if actors.kind[target] == KIND_FLYER && (gp.ai[i].attacks[n].flags & ATTACK_SKIP_FLYERS) != 0u32 { ready[n] = 1.0f32 }
         }
-        let .Some(k) = choose_attack(gp.ai[i], ready, distance, gp.is_tamed[i] != 0u8, actors.kind[target] == KIND_PLAYER, roll) else { return false }
+        let .Some(k) = choose_attack(gp.ai[i], ready, distance, actors.mode[i], gp.is_tamed[i] != 0u8, actors.kind[target] == KIND_PLAYER, roll) else { return false }
         if distance >= gp.ai[i].attacks[k].start_within { return false }
         gp.picked[i] = k.to_u8() + 1u8
         return false
