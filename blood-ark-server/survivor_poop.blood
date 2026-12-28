@@ -94,6 +94,7 @@ fn ArkServer.poop_in_hand(mut srv: ArkServer, pi: u64, ai: u64, kind: u16) needs
 /// Does what scripts asked of the world this tick.
 /// @derived ShooterGameServer.pdb APrimalCharacter::Poop (0x005270c0) EmitPoop, APrimalDinoCharacter::ApplyMutagen (0x006ebf40), APrimalDinoCharacter::InterruptLanding (0x00657c80)
 fn ArkServer.do_asked(mut srv: ArkServer) needs { std.sys.Fs } {
+    srv.pay_missions()
     let asked = std.mem.take(mut srv.creature_scripts.asked)
     for i in 0..asked.len() {
         for at in 0..srv.creature_scripts.bodies.len() {

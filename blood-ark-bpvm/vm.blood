@@ -692,6 +692,8 @@ pub struct PropertyEntry {
 
 pub struct ClassDef {
     pub name: str
+    /// The cooked path, independent of the local name used for classes sharing a name.
+    pub path: str = ""
     pub super_class: Option<str>
     pub interfaces: Vec<str>
     pub defaults: Vec<PropertyEntry>

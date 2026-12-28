@@ -106,6 +106,13 @@ pub fn ArkNativeHost.leave_world(mut host: ArkNativeHost, who: ObjectId) {
     // Its own last script may ask for this again.
     if host.begun.remove(who.id) {
         let _ = host.raise(who, "ReceiveDestroyed", [])
+        // @derived ShooterGameServer.pdb AActor::Destroyed OnDestroyed
+        if host.held(who, "OnDestroyed") is .MulticastDelegate(_) {
+            let _ = Vm.new().broadcast_multicast_delegate(mut host, who, "OnDestroyed", []) catch { e => {
+                host.script_faults.push(ScriptFault { script: "AActor::OnDestroyed", detail: "$e" })
+                0u64
+            } }
+        }
         let _ = host.raise(who, "ReceiveEndPlay", [.Byte(0u8)])
     }
     host.destroy_actor(who)

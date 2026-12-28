@@ -1509,6 +1509,7 @@ pub fn load_classes_of(data: [u8], package: str, mut host: MemoryHost) -> Loaded
                 }
                 host.register_class(ClassDef {
                     name: df.name.clone(),
+                    path: if package.is_empty() { "" } else { "$package.${pkg_name(pkg, pkg.exports[i].object_name)}" },
                     super_class: move super_class,
                     interfaces: move ifaces,
                     defaults: move defaults,

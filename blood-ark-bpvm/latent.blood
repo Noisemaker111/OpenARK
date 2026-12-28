@@ -481,6 +481,7 @@ pub fn Vm.tick_world_events(
         dispatched.push("timer:${tm.owner.id}:${tm.func_name}")
     }
 
+    host.tick_missions(host.last_delta_seconds)
     let destroyed_actors = host.flush_pending_kill()
     TickDispatchReport {
         world_time: host.world_time,

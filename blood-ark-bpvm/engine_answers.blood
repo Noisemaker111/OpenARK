@@ -79,7 +79,7 @@ priv fn on_circle(radius: f32, degrees: f32) -> (f32, f32) {
 
 /// What one side of each pair on a mission is: `Character` or `Controller`.
 /// @derived ShooterGameServer.pdb AMissionType PlayersOnMission, FCharacterAndControllerPair
-priv fn ArkNativeHost.on_mission(host: ArkNativeHost, mission: ObjectId, side: str) -> Value {
+fn ArkNativeHost.on_mission(host: ArkNativeHost, mission: ObjectId, side: str) -> Value {
     let out = Vec.new<Value>()
     if host.held(mission, "PlayersOnMission") is .Array(pairs) { for i in 0..pairs.len() { out.push(pairs[i].get_struct_field(side)) } }
     .Array(move out)

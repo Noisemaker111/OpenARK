@@ -16,7 +16,7 @@ fn has_world_answer(lower: str) -> bool {
 }
 
 /// Everyone of a class near a spot.
-priv fn ArkNativeHost.near_of(host: ArkNativeHost, at: Vec3, reach: f32, class: str) -> Vec<Value> {
+fn ArkNativeHost.near_of(host: ArkNativeHost, at: Vec3, reach: f32, class: str) -> Vec<Value> {
     let out = Vec.new<Value>()
     let near = host.query_actors_in_radius(at, reach)
     for i in 0..near.len() { if host.is_a(near[i], class) { out.push(.Object(.Some(near[i]))) } }
@@ -57,8 +57,14 @@ fn ArkNativeHost.world_answer(mut host: ArkNativeHost, target: Option<ObjectId>,
             let to = arg_at(args, 3).as_vector()
             if first.as_object().is_none() { .Some(.Bool(false)) } else if arg_at(args, 1).as_object().is_some() { .Some(.Bool(true)) } else if to.x == 0.0f32 && to.y == 0.0f32 && to.z == 0.0f32 { .Some(.Bool(false)) } else { return .None }
         }
-        // @derived ShooterGameServer.pdb UNavigationSystem::GetRandomReachablePointInMinMaxRadius: no ways are laid out
-        "getrandomreachablepointinminmaxradius" => if host.lists_nobody { .Some(.Vector(Vec3.zero())) } else { return .None }
+        // @derived ShooterGameServer.pdb UNavigationSystem::GetRandomReachablePointInMinMaxRadius (0x02781eb0)
+        // Without a navigation system or a mesh the output remains FVector::ZeroVector.
+        "getrandomreachablepointinminmaxradius" => {
+            if host.held(host.singleton_world, "NavigationSystem").as_object() is .Some(nav) {
+                if arg_at(args, 7).as_object().is_some() || host.held(nav, "MainNavData").as_object().is_some() { return .None }
+            }
+            .Some(.Vector(Vec3.zero()))
+        }
         // Only whoever has a companion hears from it.
         // @derived ShooterGameServer.pdb UVictoryCore::StartCompanionEventForPlayer, StopCompanionEventForPlayer
         "startcompanioneventforplayer" | "stopcompanioneventforplayer" => {

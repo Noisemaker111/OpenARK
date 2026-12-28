@@ -5,7 +5,10 @@ namespace blood_ark_server
 /// One level's actors, as its file holds them.
 pub struct MapLevel {
     file: str
+    package: str
     actors: Vec<blood_ark_bpvm.PlacedActor>
+    /// The packages of the classes its settings name, when it has any.
+    named: Vec<str>
 }
 
 /// @derived ShooterGameServer.pdb UWorld::AddToWorld, ULevel::Actors over every level of the map
@@ -15,7 +18,7 @@ fn read_map_actors(roots: ArkMapRoots) -> Vec<MapLevel> needs { std.sys.Fs } {
     for l in 0..levels.len() {
         let raw = std.sys.Fs.read(levels[l].0) catch { std.sys.IoError { .. } => continue }
         let actors = try { blood_ark_bpvm.placed_actors(raw.view_of())? } catch { blood_ark_bpvm.LoaderError { .. } => continue }
-        if !actors.is_empty() { out.push(MapLevel { file: levels[l].0.clone(), actors: move actors }) }
+        if !actors.is_empty() { out.push(MapLevel { package: levels[l].1.clone(), file: levels[l].0.clone(), named: if holds_settings(actors) { imported_classes(raw) } else { Vec.new<str>() }, actors: move actors }) }
     }
     out
 }
@@ -40,6 +43,9 @@ fn ArkServer.start_map_actors(mut srv: ArkServer, roots: ArkMapRoots, levels: Ve
         let here = rt.host.place_actors(level)
         let missing: Option<str> = try { rt.load_rift_tiers(roots)?; .None } catch { BpRuntimeError { detail } => .Some(detail) }
         if missing is .Some(why) { srv.not_1to1("bp:rift-tier", why) }
+        for i in 0..here.len() {
+            if rt.host.is_a(here[i], "MissionDispatcher") { rt.host.keep(here[i], "LevelPackage", .Str(levels[l].package.clone())) }
+        }
         rt.host.begin_level(here)
         for i in 0..here.len() { if rt.host.is_valid_object(here[i]) { srv.creature_scripts.placed_actors.push(here[i]) } }
         for i in 0..level.len() {
@@ -47,6 +53,7 @@ fn ArkServer.start_map_actors(mut srv: ArkServer, roots: ArkMapRoots, levels: Ve
             for k in 0..here.len() { if rt.host.memory.objects.get_view(here[k].id) is .Some(o) { if o.name == level[i].name { srv.feel_with_placed(here[k], level[i].package, level[i].parts); break } } }
         }
     }
+    srv.learn_missions(roots, mut rt, levels)
     let _ = rt.host.flush_pending_kill()
     srv.tell_script_faults(mut rt)
     srv.creature_scripts.rt = .Some(move rt)
