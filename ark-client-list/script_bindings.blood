@@ -84,3 +84,27 @@ fn mesh_bindings(client: ark_server_list.Kept, runs: Set<str>, text: str) -> Set
     }
     found
 }
+
+/// The class must be a pawn the client can control. Only the default actions and axes for keys
+/// actually delivered by the window qualify. EnableInput on a different actor needs its own proof.
+fn input_bindings(text: str) -> Set<str> {
+    let out: Set<str> = Set.new()
+    for line in text.lines() {
+        let c = line.split("\t")
+        if c.len() != 5u64 || !c[0].starts_with("/Game/") || c[1].is_empty() || c[3].is_empty() || c[4].is_empty() { continue }
+        if c[2] != "IE_Pressed" && c[2] != "IE_Released" && c[2] != "Axis" { continue }
+        let _ = out.insert("${c[0]}::${c[4]}")
+    }
+    out
+}
+
+/// A screen object is counted only on a named mount in the live HUD or inventory.
+fn widget_bindings(text: str) -> Set<str> {
+    let out: Set<str> = Set.new()
+    for line in text.lines() {
+        let c = line.split("\t")
+        if c.len() != 4u64 || (c[0] != "hud" && c[0] != "inventory") || c[1].is_empty() || !c[2].starts_with("/Game/") { continue }
+        if c[3].starts_with("/Game/") && c[3].ends_with("::Construct") { let _ = out.insert(c[3].clone()) }
+    }
+    out
+}
