@@ -270,17 +270,20 @@ fn ArkServer.spend_round(mut srv: ArkServer, pi: u64, ai: u64) -> Option<u64> ne
     let state = srv.ranged.shooters.lookup(pi) ?? ShooterState.idle()
     if item.clip.rounds == 0u16 || now < state.ready_at || state.loaded_at >= 0.0 { return .None }
     if item_uses_stats(item.kind) && item.durability <= 0.0f32 { return .None }
+    let .Some(takes) = srv.weapon_grants_shot(pi, ai, s.per_shot) else { return .None }
+    if item.clip.rounds < takes { return .None }
     state.ready_at = now + s.time_between.to_f64()
     srv.ranged.shooters.insert(pi, state)
-    let rounds = item.clip.rounds - 1u16
+    let rounds = item.clip.rounds - takes
     srv.inventories[ai].items[slot].clip.rounds = rounds
     let _ = srv.send_char_rpc(pi, "NetSimulatedForceUpdateAimedActors", [RepPropValue.Float { v: 0.0f32 }])
     if item_uses_stats(item.kind) {
         let _ = srv.wear_item(ai, item.id, -s.durability_per_shot)
     }
-    if s.consume_on_use { srv.take_ammo(pi, ai, s.ammo_kind, 1u32) }
+    if s.consume_on_use { srv.take_ammo(pi, ai, s.ammo_kind, takes.to_u32()) }
     srv.send_clip(pi, rounds, true)
     srv.replicate_ammo(pi, ai)
+    srv.tell_weapon(pi, ai, .Fired)
     .Some(p)
 }
 
@@ -494,12 +497,20 @@ fn ArkServer.confirm_hit(mut srv: ArkServer, ai: u64, p: u64, eye: Vec3, point: 
         found
     }
     let .Some(j) = victim else { return }
-    if j >= srv.actors.len() || !srv.can_be_shot(ai, j) { return }
+    if j >= srv.actors.len() || j == ai || srv.gameplay.is_dead[j] != 0u8 || srv.actors.mode[j] == MODE_NONE { return }
     let (center, shape) = srv.body_of(j)
     let reach = shape.half_height + shape.radius + s.leeway
     if point.sub(center).len_sq() > reach * reach { return }
     if srv.collision.raycast(eye, point.sub(eye), 0.98f32).is_some() { return }
-    let raw = srv.ranged_damage(ai, p) * srv.inventories[ai].held_damage_factor()
+    let by = srv.ranged.profiles[p].structure
+    let (by_type, by_impulse) = (by.type_package.clone(), by.impulse)
+    let .Some(raw) = srv.weapon_deals(ai, j, point, srv.ranged_damage(ai, p) * srv.inventories[ai].held_damage_factor(), by_type, by_impulse) else { return }
+    // Below nothing it heals, its own side too.
+    if raw < 0.0f32 {
+        srv.actors.health[j] = std.f32.min(srv.actors.health[j] - raw, srv.actors.max_health[j])
+        return
+    }
+    if !srv.can_be_shot(ai, j) { return }
     // A survivor's armor comes from the piece over the hit bone; a creature keeps its saddle.
     let armored = if srv.actors.kind[j] == KIND_PLAYER { raw } else { armor_reduce(mut srv.gameplay, j, raw) }
     let dealt = srv.armored_damage(j, armored, s.armor, bone, true)
@@ -529,6 +540,11 @@ pub fn ArkServer.handle_ranged_weapon_rpc(mut srv: ArkServer, pi: u64, rpc: Deco
     if srv.handle_cryopod_rpc(pi, ai, name, rpc.args) { return true }
     // A weapon being put away no longer fires.
     if srv.ranged.shooters.lookup(pi) is .Some(state) && state.away_at >= 0.0 { return true }
+    if name == "ServerStartSecondaryAction" {
+        srv.tell_weapon(pi, ai, .SecondAction)
+        return true
+    }
+    if name == "ServerStartFire" { srv.tell_weapon(pi, ai, .TriggerPulled) } else if name == "ServerStopFire" { srv.tell_weapon(pi, ai, .TriggerReleased) }
     if srv.held_slot(ai).is_none() { return false }
     if srv.handle_fuel_weapon_rpc(pi, ai, srv.held_kind(ai), name) { return true }
     if name == "ServerStartReload" {

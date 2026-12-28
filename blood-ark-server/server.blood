@@ -357,6 +357,7 @@ pub struct ArkServer {
     pub script_values: ScriptValues
     pub creature_scripts: CreatureScripts
     pub shot_scripts: ShotScripts
+    pub weapon_scripts: WeaponScripts
     /// Cooked taming rules indexed by species; `.None` for players and unreadable classes.
     pub dino_rules: Vec<Option<DinoRules>>
     /// Cooked behaviour by species id.
@@ -652,6 +653,7 @@ pub fn ArkServer.new(
         script_values: ScriptValues.empty(),
         creature_scripts: CreatureScripts.none(),
         shot_scripts: ShotScripts.none(),
+        weapon_scripts: WeaponScripts.none(),
         dino_rules: Vec.new<Option<DinoRules>>(),
         dino_ai: Vec.new<Option<DinoAi>>(),
         player_spoil: SpoilProfile.none(),
@@ -1059,6 +1061,7 @@ pub fn ArkServer.step_simulation_tick(mut srv: ArkServer, dt: f32) -> AiTickCoun
     srv.step_shelter(dt)
     srv.step_body_temperature()
     srv.step_survivor_status(dt)
+    srv.step_weapon_scripts(dt)
     srv.step_ranged(dt)
     srv.step_cryo()
     srv.step_turrets()

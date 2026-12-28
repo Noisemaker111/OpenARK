@@ -7,6 +7,8 @@ pub struct RangedStats {
     pub ammo_kind: u16
     pub projectile: bool
     pub clip_size: u16
+    /// Rounds one shot takes.
+    pub per_shot: u16
     pub time_between: f32
     pub reload_secs: f32
     pub durability_per_shot: f32
@@ -86,7 +88,7 @@ pub fn RangedProfile.unusable(key: u32) -> RangedProfile {
         key,
         usable: false,
         stats: RangedStats {
-            ammo_kind: ITEM_NONE, projectile: false, clip_size: 0u16, time_between: 0.0f32, reload_secs: 0.0f32,
+            ammo_kind: ITEM_NONE, projectile: false, clip_size: 0u16, per_shot: 1u16, time_between: 0.0f32, reload_secs: 0.0f32,
             durability_per_shot: 0.0f32, consume_on_reload: true, consume_on_use: false, damage: 0.0f32,
             torpor_now: 0.0f32, torpor_later: 0.0f32, torpor_secs: 0.0f32, range: 0.0f32, leeway: 0.0f32,
             view_dot: 0.0f32, speed_min: 0.0f32, speed_max: 0.0f32, pull_secs: 0.0f32, gravity_scale: 1.0f32,
@@ -291,6 +293,7 @@ pub fn load_ranged_profile(roots: ArkMapRoots, key: u32, item_package: str, ammo
     let s = out.stats
     s.ammo_kind = ammo
     s.clip_size = member_f32(weapon, "WeaponConfig", "AmmoPerClip", 20.0f32).to_u16()
+    s.per_shot = std.f32.max(member_f32(weapon, "WeaponConfig", "AmmoPerShot", 1.0f32), 1.0f32).to_u16()
     s.time_between = member_f32(weapon, "WeaponConfig", "TimeBetweenShots", 0.2f32)
     s.reload_secs = member_f32(weapon, "WeaponConfig", "NoAnimReloadDuration", 1.0f32)
     s.durability_per_shot = member_f32(weapon, "WeaponConfig", "ItemDurabilityToConsumePerShot", 1.0f32)
