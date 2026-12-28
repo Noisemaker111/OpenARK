@@ -5,6 +5,7 @@
 use super::*;
 use ::ark_ui::paper_map::{self, INK, INK_FAINT, INK_SOFT, RED_INK, Rect, Word};
 use ::ark_ui::paper_map::marks::{self, Look};
+use game_toolkit::ptr::{DefaultUserAddr, Validity};
 
 /// Paper left between the sheet's edge, its columns and the map.
 const MARGIN: f32 = 16.0;
@@ -133,7 +134,7 @@ impl MapUiState {
             return;
         }
         let tile = tiles::resolve_zoomed_resource(&snap.map_name, cfg.fullmap.imagery, snap.native_map_tex_res, self.zoom);
-        if tile.tex_res >= 0x10000 {
+        if DefaultUserAddr::is_valid(tile.tex_res) {
             let (tu, tv, thw, thh) = remap_tile_uv(self.pan_u, self.pan_v, uv_half, tile.meta);
             wash_with_strength(ctx, rect, [tu, tv], [thw, thh], 0.0, false, cfg.fullmap.opacity, TextureRef::MapTile { native_res: tile.tex_res });
         }

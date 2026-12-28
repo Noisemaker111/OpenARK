@@ -676,6 +676,7 @@ mod live {
     use ark_server_abi::reflect;
     use ark_server_abi::ue::{FRotator, FVector, WeakPtr, is_valid_uobj, read_tarray, weak_get};
     use ark_server_abi::watch::Changed;
+    use game_toolkit::ptr::GamePtr;
     use ark_server_abi::world::{
         actor_location_yaw, actor_root_location, call_by_name, for_each_actor_while, game_world, get_world_from_actor,
     };
@@ -1124,8 +1125,9 @@ mod live {
         if !line_trace(world, hit.0.as_mut_ptr(), &start, &end, channel, params.0.as_ptr(), LINUX_DEFAULT_RESPONSE_PARAM, false, 0.0) {
             return None;
         }
-        let at = unsafe { *(hit.0.as_ptr().add(HIT_IMPACT_POINT_OFF) as *const [f32; 3]) };
-        let actor = weak_get(unsafe { &*(hit.0.as_ptr().add(HIT_ACTOR_OFF) as *const WeakPtr) });
+        let hit = GamePtr::<u8>::from_ptr(hit.0.as_ptr())?;
+        let at = hit.read_at::<[f32; 3]>(HIT_IMPACT_POINT_OFF)?;
+        let actor = weak_get(&hit.read_at::<WeakPtr>(HIT_ACTOR_OFF)?);
         (at[2].is_finite() && at[2].abs() < 1e6).then_some((at, actor))
     }
 

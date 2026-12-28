@@ -3,6 +3,7 @@
 
 use crate::map::atlas::MapAtlas;
 use crate::ue::sym;
+use game_toolkit::call::GameFn;
 use std::collections::HashSet;
 use std::time::{Duration, Instant};
 
@@ -24,11 +25,11 @@ impl KnownNotes {
             return;
         }
         self.asked = Some(now);
-        let Some(addr) = sym(SYM_HAS_NOTE) else { return };
+        type HasNote = unsafe extern "system" fn(i32) -> bool;
+        let Some(has_note) = sym(SYM_HAS_NOTE).and_then(GameFn::<HasNote>::from_addr) else { return };
         // SAFETY: the symbol names exactly this function; it reads the local player and may run
         // whenever the HUD draws.
-        let has_note: extern "C" fn(i32) -> bool = unsafe { std::mem::transmute(addr) };
-        self.ask(atlas, |n| has_note(n));
+        self.ask(atlas, |n| unsafe { (has_note.as_fn())(n) });
     }
 
     fn ask(&mut self, atlas: &MapAtlas, has_note: impl Fn(i32) -> bool) {

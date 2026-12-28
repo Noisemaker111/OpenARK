@@ -705,11 +705,12 @@ mod live {
     use ark_contracts::kv::{atomic_write_logged, now_unix_s};
     use ark_server_abi::offsets::{
         ACTOR_OWNED_COMPONENTS, CLASS_CDO, LEVEL_ACTORS, OBJ_CLASS, SCENE_COMP_CUSTOM_LOC_BYTE,
-        SCENE_COMP_LOC, WILD_TEAM_MAX,
+        SCENE_COMP_BOUNDS_EXTENT, SCENE_COMP_BOUNDS_ORIGIN, SCENE_COMP_LOC, WILD_TEAM_MAX,
     };
     use ark_server_abi::reflect;
     use ark_server_abi::ue::{fstring_non_empty, is_valid_uobj, read_tarray};
     use ark_server_abi::watch::Changed;
+    use game_toolkit::ptr::GamePtr;
     use ark_server_abi::world::{actor_location_arr, for_each_actor_while, game_world, persistent_world_settings, world_levels};
     use std::cell::RefCell;
     use std::collections::{HashMap, HashSet};
@@ -830,10 +831,10 @@ mod live {
         for_each_actor_while(world, |actor| {
             if reflect::is_a(actor, "BiomeZoneVolume")
                 && reflect::get_bool(actor, "bIsOutside") == Some(false)
-                && let Some(brush) = reflect::get::<usize>(actor, "BrushComponent").filter(|&c| c >= 0x10000)
+                && let Some(brush) = reflect::get::<usize>(actor, "BrushComponent").and_then(GamePtr::<u8>::new)
+                && let Some(at) = brush.read_at::<[f32; 3]>(SCENE_COMP_BOUNDS_ORIGIN)
+                && let Some(half) = brush.read_at::<[f32; 3]>(SCENE_COMP_BOUNDS_EXTENT)
             {
-                let at = unsafe { *((brush + SCENE_COMP_BOUNDS_OFF) as *const [f32; 3]) };
-                let half = unsafe { *((brush + SCENE_COMP_BOUNDS_OFF + 0x0c) as *const [f32; 3]) };
                 if at.iter().chain(&half).all(|v| v.is_finite() && v.abs() < 1e7) {
                     ground.caves.push([at[0] - half[0], at[1] - half[1], at[2] - half[2], at[0] + half[0], at[1] + half[1], at[2] + half[2]]);
                 }
@@ -848,7 +849,7 @@ mod live {
         let mut top = SKY_CM;
         for _ in 0..LOOKED_PAST {
             let Some((at, actor)) = hit_on(world, [x, y, top], [x, y, DEPTHS_CM], 0) else { return f32::NAN };
-            if actor < 0x10000 || !(reflect::is_a(actor, "PrimalStructure") || reflect::is_a(actor, "Pawn")) {
+            if actor == 0 || !(reflect::is_a(actor, "PrimalStructure") || reflect::is_a(actor, "Pawn")) {
                 return at[2];
             }
             top = at[2] - 5.0;
