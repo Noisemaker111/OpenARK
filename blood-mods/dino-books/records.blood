@@ -41,7 +41,7 @@ pub struct DinoBehavior {
 }
 
 /// What the book shows about a dino. The dino itself travels as the engine's own save bytes, beside this record.
-@derive(Eq, Show, std.Json)
+@derive(Eq, std.Json)
 pub struct DinoSnapshot {
     pub dino_id1: u32
     pub dino_id2: u32
@@ -83,7 +83,11 @@ pub struct DinoSnapshot {
     pub uploaded_from: str
     pub light_pet_charge: f64
     pub sheep_wool: f64
+    /// Orders, in records from before `saved`.
     pub behavior: DinoBehavior
+    /// Only in the record of a dino that is in a book.
+    @std.Json(default)
+    pub saved: Option<SavedDino>
     pub buffs: Vec<str>
     pub items: Vec<StoredItem>
     /// What restoring the bytes needs beside them.
@@ -110,7 +114,7 @@ pub enum SpellState {
 }
 
 /// One dino being carried. `spell_id` is the dino's own ID, so it is in one book at most.
-@derive(Eq, Show, std.Json)
+@derive(Eq, std.Json)
 pub struct StoredSpell {
     pub spell_id: u64
     /// The owner's player data ID, the same on every map of a cluster.
@@ -122,7 +126,7 @@ pub struct StoredSpell {
 }
 
 /// A dino this survivor has discovered, as it was last seen.
-@derive(Eq, Show, std.Json)
+@derive(Eq, std.Json)
 pub struct Known {
     pub favorite: bool
     pub discovered_unix_s: u64

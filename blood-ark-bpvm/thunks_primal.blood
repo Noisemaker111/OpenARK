@@ -1071,7 +1071,7 @@ pub fn call_primal_thunk(
         }))
         "isprimalcharwalking" => .Some(.Bool(match target {
             .Some(id) => match host.movement.get_view(id.id) {
-                .Some(m) => m.movement_mode == MOVE_WALKING || m.movement_mode == MOVE_NAV_WALKING
+                .Some(m) => m.movement_mode == MOVE_WALKING
                 .None => true
             }
             .None => true

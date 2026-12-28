@@ -1,0 +1,317 @@
+/// One of every kind of creature the game has, away and back: each saved value it can hold is filled in with something
+/// that is not what it starts as, and what comes back is held against it, value by value.
+///
+/// A mod that puts creatures away says how in its `actions.json`, under `every_creature`. The kinds come from the game's
+/// own files (`creature_kinds.txt`), so a creature nobody thought of is there too.
+namespace openark_mod_check
+
+@derive(Eq, Show, std.Json)
+pub struct EveryCreature {
+    pub name: str
+    pub starts: Vec<str> = []
+    /// What the player does to put it away and to bring it back. `this` is the creature.
+    pub away: Vec<str>
+    pub back: Vec<str>
+    /// Part of the answer for a creature the mod does not take: nothing is lost of one that stays.
+    pub refuses: str = ""
+    /// Values no creature that can be put away holds, or that say which creature it is and whose.
+    pub not_filled: Vec<Fields> = []
+    /// What may come back otherwise.
+    pub may_differ: Vec<Fields> = []
+}
+
+@derive(Eq, Show, std.Json)
+pub struct Fields {
+    pub fields: Vec<str>
+    /// These are times, and the only difference is the time the creature was away.
+    pub time_away: bool = false
+    pub because: str
+}
+
+@derive(Eq, Show, std.Json)
+pub struct KindResult {
+    pub kind: str
+    pub filled: u64
+    pub refused: bool = false
+    pub differs: Vec<Difference>
+    pub doubts: Vec<str>
+}
+
+@derive(Eq, Show, std.Json)
+pub struct Difference {
+    pub field: str
+    pub what: str
+    /// It is a number, and no further from what it was than the time that went by.
+    pub time_away: bool = false
+}
+
+/// The creature's own objects a save holds with it, and what stands before their values' names.
+priv const SAVED_PARTS: [(str, str); 4] = [("MyCharacterStatusComponent", ""), ("MyInventoryComponent", "Inventory "), ("SecondaryInventoryComponent", "Second inventory "), ("PaintingComponent", "Paint ")]
+priv const IN_A_SAVE: u64 = 0x10_0000_0100_0000
+
+/// Reads `creature_kinds.txt`.
+pub fn kinds_in(text: str) -> Vec<CreatureKind> {
+    let out: Vec<CreatureKind> = []
+    for line in text.lines() {
+        if line.starts_with("kind ") {
+            let w = line.split("'")
+            if w.len() < 8 { continue }
+            out.push(CreatureKind { name: w[0][5..w[0].len()].trim().clone(), path: w[1].clone(), parent: w[3].clone(), status: w[5].clone(), inventory: w[7].clone(), fields: [] })
+        } else if !out.is_empty() && field_line(line) is .Some(f) {
+            f.name = f.name.replace("\u{a0}", " ")
+            let last = out.len() - 1
+            out[last].fields.push(move f)
+        }
+    }
+    out
+}
+
+pub fn Game.learn_kinds(mut g: Game, kinds: Vec<CreatureKind>) {
+    for k in kinds {
+        let own: Vec<GameField> = [f.clone() for f in k.fields]
+        g.add_class(k.name, k.parent, k.path, move own)
+    }
+}
+
+/// Plays part `part` of `parts` of all the kinds.
+pub fn Stage.play_every(s: Stage, every: EveryCreature, kinds: Vec<CreatureKind>, part: u64, parts: u64) -> Vec<KindResult> needs { Jump, Answers, blood_mod_host.ModCalls, std.Unsafe, std.mem.Arena, std.sys.Fs } {
+    let by_name: Map<str, u64> = Map.new()
+    for i in 0..kinds.len() { by_name.insert(kinds[i].name.clone(), i) }
+    let out: Vec<KindResult> = []
+    s.wait(0.5)
+    let _ = s.say("arkmods hello v1026 mods=")
+    let wrong: Vec<str> = []
+    for step in every.starts { if s.do_step(step) is .Some(why) { wrong.push(why) } }
+    s.wait(0.5)
+    let n = 0u64
+    for k in kinds {
+        if !s.with({ g => g.is_kind_of(k.name, "PrimalDinoCharacter") }) { continue }
+        n += 1
+        if n % parts != part { continue }
+        let r = KindResult { kind: k.name.clone(), filled: 0, differs: [], doubts: [w.clone() for w in wrong] }
+        let follower = s.with { g =>
+            let one = g.make_one(k, kinds, by_name)
+            g.this = one
+            r.filled = g.fill_all(one, n, every.not_filled)
+            let other = g.nearest_other(one)
+            g.set_link(other, "TamedFollowTarget", one)
+            other
+        }
+        let began = s.with { g => g.time }
+        let before = s.with { g => g.saved_facts(g.this) }
+        let heard = s.with { g => g.sent.len() }
+        let key = s.with { g => g.creature_key(g.this) }
+        for step in every.away { if s.do_step(step) is .Some(why) { r.doubts.push(why) } }
+        let gone = s.with { g => g.creature_with(key) == 0 }
+        r.refused = !gone && !every.refuses.is_empty() && s.with({ g => g.last_answer(heard) }).contains(every.refuses)
+        if !gone && !r.refused { r.doubts.push("It was not put away: ${s.with({ g => g.last_answer(heard) })}") }
+        for step in if r.refused { [] } else { every.back.clone() } { if s.do_step(step) is .Some(why) { r.doubts.push(why) } }
+        let back = s.with { g => g.creature_with(key) }
+        if r.refused { r.filled = 0 } else if back == 0 { r.doubts.push("It never came back: ${s.with({ g => g.last_answer(heard) })}") } else {
+            let after = s.with { g => g.saved_facts(back) }
+            let passed = s.with({ g => g.time }) - began
+            for (field, was) in before {
+                let now = "gone".clone()
+                for (f, v) in after { if f == field { now = v.clone(); break } }
+                if now != was {
+                    let more = (std.num.parse_f64(now) ?? 1.0e18) - (std.num.parse_f64(was) ?? 0.0)
+                    r.differs.push(Difference { field: field.clone(), what: "$was, now $now", time_away: more >= 0.0 && more <= passed + 0.01 })
+                }
+            }
+            for (f, v) in after {
+                let known = false
+                for (field, _) in before { if f == field { known = true; break } }
+                if !known { r.differs.push(Difference { field: f.clone(), what: "nothing, now $v" }) }
+            }
+            if s.with({ g => g.link_of(follower, "TamedFollowTarget") }) != back { r.differs.push(Difference { field: "Follower", what: "a dino followed it, now it does not" }) }
+        }
+        for u in (s.with { g => std.mem.replace(mut g.unknown, []) }) { r.doubts.push("This check does not know $u.") }
+        s.with { g =>
+            for o in [back, g.this] { if o != 0 && get32(o + OBJECT_FLAGS) & DEAD == 0 { g.destroy(o) } }
+            g.sent = []
+        }
+        s.wait(0.2)
+        out.push(move r)
+    }
+    out
+}
+
+priv fn Game.last_answer(g: Game, from: u64) -> str {
+    let out = "the server said nothing".clone()
+    for i in from..g.sent.len() { if g.sent[i].contains(" res ") { out = g.sent[i].clone() } }
+    out
+}
+
+/// The living creature of that number.
+pub fn Game.creature_with(g: Game, key: str) -> u64 needs { std.Unsafe } {
+    for o in g.every("PrimalDinoCharacter") { if g.creature_key(o) == key { return o } }
+    0
+}
+
+priv fn Game.nearest_other(g: Game, one: u64) -> u64 needs { std.Unsafe } {
+    for o in g.every("PrimalDinoCharacter") { if o != one { return o } }
+    0
+}
+
+/// What a link of either sort leads to.
+pub fn Game.link_of(g: Game, object: u64, field: str) -> u64 needs { std.Unsafe } {
+    let .Some(s) = g.slot(g.class_of(object), field) else { return 0 }
+    if s.kind == "WeakObject" { g.weak_at(object + s.at) } else { get64(object + s.at) }
+}
+
+pub fn Game.set_link(mut g: Game, object: u64, field: str, to: u64) needs { std.Unsafe } {
+    let .Some(s) = g.slot(g.class_of(object), field) else { return }
+    if s.kind == "WeakObject" { g.put_weak(object + s.at, to) } else { put64(object + s.at, to) }
+}
+
+/// A tame of this kind beside the player, theirs, with a status, an inventory and paint of its own.
+priv fn Game.make_one(mut g: Game, kind: CreatureKind, kinds: Vec<CreatureKind>, by_name: Map<str, u64>) -> u64 needs { std.Unsafe } {
+    let (status, inventory) = ("", "")
+    let at = by_name.lookup(kind.name)
+    while at is .Some(i) {
+        if status.is_empty() { status = kinds[i].status.clone() }
+        if inventory.is_empty() { inventory = kinds[i].inventory.clone() }
+        at = by_name.lookup(kinds[i].parent)
+    }
+    let one = g.make(kind.name, "${kind.name}_${g.objects.len()}", g.level())
+    let body = g.get_pointer(g.controller, "Pawn")
+    let spot = g.spot_of(body)
+    g.put_place(one, [spot[0] + 300.0, spot[1], spot[2], 0.0, 0.0, 0.0])
+    for (field, class_name) in [("MyCharacterStatusComponent", if g.knows(status) { status } else { "DinoCharacterStatusComponent_BP_C".clone() }), ("MyInventoryComponent", if g.knows(inventory) { inventory } else { "PrimalInventoryComponent".clone() }), ("PaintingComponent", "StructurePaintingComponent".clone())] {
+        let real = if g.knows(class_name) { class_name } else { "PrimalCharacterStatusComponent".clone() }
+        let part = g.make(real, "${real}_${g.objects.len()}", one)
+        g.set_link(one, field, part)
+    }
+    let number = (g.objects.len() + 100_000).to_u32()
+    g.set(one, "DinoID1", "$number")
+    g.set(one, "DinoID2", "${number + 7}")
+    g.set(one, "TargetingTeam", g.value_in(g.controller, "TargetingTeam"))
+    g.set(one, "TamingTeamID", g.value_in(g.controller, "TargetingTeam"))
+    // as the game leaves a tame that is this player's
+    g.settle_tamed(one, g.controller, (std.num.parse_u64(g.value_in(one, "TargetingTeam")) ?? 0).to_u32())
+    g.add_actor(one)
+    g.settle_creature(one)
+    one
+}
+
+priv fn is_named(lists: Vec<Fields>, field: str) -> bool {
+    for l in lists { if l.fields.contains(field) { return true } }
+    false
+}
+
+priv fn may_be(lists: Vec<Fields>, field: str, time_away: bool) -> bool {
+    for l in lists { if l.fields.contains(field) && (time_away || !l.time_away) { return true } }
+    false
+}
+
+/// Every value a save holds of it, but for those named, is now something it did not start as.
+priv fn Game.fill_all(mut g: Game, one: u64, seed: u64, not_filled: Vec<Fields>) -> u64 needs { std.Unsafe } {
+    let done = 0u64
+    let parts: Vec<(u64, str)> = [(one, "")]
+    for (field, prefix) in SAVED_PARTS { let part = g.link_of(one, field); if part != 0 { parts.push((part, prefix.clone())) } }
+    for (object, prefix) in parts {
+        for s in g.all_slots(g.class_of(object)) {
+            if s.flags & IN_A_SAVE == 0 || is_named(not_filled, "$prefix${s.name}") { continue }
+            for i in 0..s.dim { g.fill(object + s.at + i * s.size, s, seed + done + i, one); }
+            done += 1
+        }
+    }
+    // APrimalDinoCharacter::SetFlight: a baby does not fly, so every other one is a baby and the rest are in the air
+    if g.flag(one, "bIsBaby") { g.set(one, if seed % 2 == 0 { "bIsBaby" } else { "bIsFlying" }, "false") }
+    // what a stat can come to is worked out from the levels
+    g.wake_stats(g.link_of(one, "MyCharacterStatusComponent"))
+    done
+}
+
+/// One value, other than what is there.
+priv fn Game.fill(mut g: Game, at: u64, s: Slot, seed: u64, one: u64) needs { std.Unsafe } {
+    if s.is_array {
+        let size = g.size_of(s.kind, s.of, false).0
+        let of_one = Slot { is_array: false, dim: 1, at: 0, mask: 1, size, ..s.clone() }
+        let data = g.heap.take(size * 2 + 16)
+        for i in 0..2u64 { g.fill(data + i * size, of_one, seed + i, one) }
+        put64(at, data)
+        put32(at + 8, 2)
+        put32(at + 12, 2)
+        return
+    }
+    match s.kind {
+        "Bool" => put8(at, get8(at) ^ s.mask)
+        "Byte" | "Int8" => put8(at, if get8(at) == 1 { 2 } else { 1 })
+        "Int16" | "UInt16" => put16(at, (3 + seed % 90).to_u16())
+        "Int" | "UInt32" => put32(at, (3 + seed % 90).to_u32() + get32(at) % 1000)
+        "Int64" | "UInt64" => put64(at, 1_000_000_007 + seed)
+        "Float" => put32(at, std.f32.to_bits((seed % 90).to_f32() + 0.375))
+        "Double" => put64(at, std.f64.to_bits(g.time - 1000.0 - seed.to_f64() * 1.5))
+        "Str" => g.put_string(at, "Word $seed")
+        "Name" => g.put_name(at, "Name$seed")
+        "Class" => put64(at, g.class_at(if s.of == "PrimalItem" { "/Game/PrimalEarth/CoreBlueprints/Items/Consumables/PrimalItemConsumable_CookedMeat.PrimalItemConsumable_CookedMeat_C" } else { "/Game/Unknown/Kind${s.of}.Kind${s.of}_C" }, s.of))
+        "Object" => put64(at, g.thing_to_link(s.of, one))
+        "WeakObject" => g.put_weak(at, g.thing_to_link(s.of, one))
+        "Struct" => {
+            let _ = g.shape_of(s.of)
+            for inner in g.all_slots(s.of) { for i in 0..inner.dim { g.fill(at + inner.at + i * inner.size, inner, seed + i, one) } }
+        }
+        _ => g.note_unknown("how to fill a ${s.kind}")
+    }
+}
+
+/// Something in the world a creature can be tied to: one there already, or one put there.
+priv fn Game.thing_to_link(mut g: Game, of: str, one: u64) -> u64 needs { std.Unsafe } {
+    let want = if of.is_empty() || of == "Object" { "Actor".clone() } else { of.clone() }
+    if g.linked.lookup(want) is .Some(o) && get32(o + OBJECT_FLAGS) & DEAD == 0 { return o }
+    let found = 0u64
+    for o in g.every(want) { if o != one && get64(o + OBJECT_OUTER) != one && g.name_at(o + OBJECT_NAME) != "" { found = o; break } }
+    if found == 0 {
+        found = g.make(want, "${want}_${g.objects.len()}", g.level())
+        if g.is_kind_of(want, "Actor") { let at = g.spot_of(one); g.put_place(found, [at[0], at[1], at[2], 0.0, 0.0, 0.0]); g.add_actor(found) }
+    }
+    g.linked.insert(want, found)
+    found
+}
+
+/// Every value a save holds of it, by name.
+priv fn Game.saved_facts(g: Game, one: u64) -> Vec<(str, str)> needs { std.Unsafe } {
+    let ids: Map<u64, str> = Map.new()
+    for o in g.alive() { if !g.is_record(o) { ids.insert(o, if o == one || get64(o + OBJECT_OUTER) == one { "its own ${g.class_of(o)}" } else { g.identity(o) }) } }
+    let facts: Vec<blood_ark_core.Fact> = []
+    g.facts_with(one, g.class_of(one), "", IN_A_SAVE, ids, mut facts)
+    for (field, prefix) in SAVED_PARTS { let part = g.link_of(one, field); if part != 0 { g.facts_with(part, g.class_of(part), prefix, IN_A_SAVE, ids, mut facts) } }
+    [(f.field.clone(), f.value.clone()) for f in facts]
+}
+
+/// What all of it came to, for whoever reads the check. The count is what stands in the way of the mod.
+pub fn every_report(every: EveryCreature, results: Vec<KindResult>) -> (str, u64) {
+    let bad = 0u64
+    let out = ""
+    let filled = 0u64
+    let order: Vec<str> = []
+    let seen: Map<str, (u64, str)> = Map.new()
+    let doubts: Map<str, (u64, str)> = Map.new()
+    let wondered: Vec<str> = []
+    let told: Set<str> = Set.new()
+    let refused = 0u64
+    for r in results {
+        if r.refused { refused += 1 }
+        filled += r.filled
+        let counted: Set<str> = Set.new()
+        for d in r.differs {
+            let (field, what) = (d.field.clone(), d.what.clone())
+            let plain = field[0..std.num.min(field.find("[") ?? field.len(), field.find(".") ?? field.len())].clone()
+            if may_be(every.may_differ, plain, d.time_away) { let _ = told.insert(plain.clone()); continue }
+            if !counted.insert(plain.clone()) { continue }
+            let (n, first) = seen.lookup(plain) ?? (0, "${r.kind}: $field was $what")
+            if n == 0 { order.push(plain.clone()) }
+            seen.insert(plain.clone(), (n + 1, first))
+        }
+        for d in r.doubts { let (n, first) = doubts.lookup(d) ?? (0, r.kind.clone()); if n == 0 { wondered.push(d.clone()) }; doubts.insert(d.clone(), (n + 1, first)) }
+    }
+    for field in order { if seen.lookup(field) is .Some((n, first)) { bad += 1; out.push("  - $field, on $n kinds. $first\n") } }
+    for d in wondered { if doubts.lookup(d) is .Some((n, first)) { bad += 1; out.push("  - could not be checked on $n kinds, $first among them: $d\n") } }
+    for l in every.may_differ { for f in l.fields { if !told.contains(f) { bad += 1; out.push("  - it says $f may differ (${l.because}), and it never did\n") } } }
+    let all = "${every.name}: ${results.len() - refused} kinds of creature, $filled saved values, and $refused kinds it does not take. "
+    if results.is_empty() { return ("${every.name}: nothing was looked at.\n", 1) }
+    let except = ""
+    for l in every.may_differ { except.push("  - ${std.text.join(l.fields, ", ")}: ${l.because}\n") }
+    if bad == 0 { ("${all}Every one comes back as it was, but for:\n$except", 0) } else { ("${all}What does not come back as it was:\n$out", bad) }
+}

@@ -2,8 +2,40 @@
 /// takes its ingredients as it starts and runs for its cooked craft time.
 namespace blood_ark_server
 
+/// How many entries of a queue the save has room for.
 /// @derived ShooterGameServer.pdb UPrimalInventoryComponent::UPrimalInventoryComponent MaxItemCraftQueueEntries
 pub const CRAFT_QUEUE_ENTRIES: u64 = 6u64
+
+/// How an inventory makes things, by its own class.
+@derive(Copy, Eq, Show)
+pub struct BenchTerms {
+    /// Entries its queue takes.
+    pub entries: u64
+    /// Stacks it may hold at all.
+    pub stacks: u64
+    /// What it makes from its own list costs this many times as much, and comes this many at a time.
+    pub cost: f32
+    pub count: u32
+}
+
+/// @derived ShooterGameServer.pdb UPrimalInventoryComponent::UPrimalInventoryComponent (0x00752610)
+pub fn BenchTerms.plain() -> BenchTerms { BenchTerms { entries: CRAFT_QUEUE_ENTRIES, stacks: 300u64, cost: 1.0f32, count: 1u32 } }
+
+/// @derived ShooterGameServer.pdb UPrimalInventoryComponent::MaxItemCraftQueueEntries, AbsoluteMaxInventoryItems, UPrimalItem::calcResourceQuantityRequired (0x007f1490) DefaultCraftingRequirementsMultiplier, UPrimalItem::FinishCraftingBlueprint (0x00803a20) DefaultCraftingQuantityMultiplier
+fn BenchTerms.of(s: ClassSettings) -> BenchTerms {
+    BenchTerms {
+        entries: std.num.min(std.num.max(s.whole("MaxItemCraftQueueEntries"), 0i32).to_u64(), CRAFT_QUEUE_ENTRIES),
+        stacks: std.num.max(s.whole("AbsoluteMaxInventoryItems"), 0i32).to_u64(),
+        cost: s.number("DefaultCraftingRequirementsMultiplier"),
+        count: std.num.max(s.whole("DefaultCraftingQuantityMultiplier"), 1i32).to_u32(),
+    }
+}
+
+/// What this bench asks of one ingredient for a recipe on its own list.
+/// @derived ShooterGameServer.pdb UPrimalItem::calcResourceQuantityRequired (0x007f1490)
+fn BenchTerms.asks(b: BenchTerms, ing: CookedIngredient) -> u32 {
+    if b.cost == 1.0f32 { ing.qty } else { std.num.max(std.f32.floor(ing.qty.to_f32() * b.cost).to_u32(), 1u32) }
+}
 /// @derived ShooterGameServer.pdb UPrimalItem::GetTimeToCraftBlueprint (0x0080a700) MinBlueprintTimeToCraft
 pub const CRAFT_MIN_SECONDS: f64 = 0.1
 
@@ -28,14 +60,15 @@ pub struct CraftJob {
 /// @derived ShooterGameServer.pdb UPrimalItem::GetTimeToCraftBlueprint (0x0080a700)
 pub fn craft_seconds(book: RecipeBook, kind: u16, speed: f32) -> f64 {
     let .Some(ri) = book.index_of(kind) else { return CRAFT_MIN_SECONDS }
-    std.f64.max((book.recipes[ri].seconds / speed).to_f64(), CRAFT_MIN_SECONDS)
+    std.f32.max(book.recipes[ri].seconds / speed, book.recipes[ri].least_seconds).to_f64()
 }
 
 /// @derived ShooterGameServer.pdb UPrimalItem::MeetBlueprintCraftingRequirements
 pub fn ActorInventory.has_ingredients(inv: ActorInventory, recipe: CookedRecipe) -> bool {
+    let bench = inv.bench ?? BenchTerms.plain()
     for i in 0..recipe.ingredients.len() {
         let ing = recipe.ingredients[i]
-        if inv.count_ingredient(ing) < ing.qty { return false }
+        if inv.count_ingredient(ing) < bench.asks(ing) { return false }
     }
     true
 }
@@ -51,9 +84,16 @@ pub fn ActorInventory.queue_craft(mut inv: ActorInventory, book: RecipeBook, kin
             return .Ok(true)
         }
     }
-    if inv.craft_queue.len() >= CRAFT_QUEUE_ENTRIES { return .Err("craft queue is full") }
+    if !inv.takes_an_entry() { return .Err("craft queue is full") }
     inv.craft_queue.push(CraftJob { kind, count: 1u16, remaining: craft_seconds(book, kind, 1.0f32), crafter, repair: .None, multiplier: 0.0f32, blueprint: .None, paid: false })
     .Ok(true)
+}
+
+/// Whether the queue takes one entry more: it has room, and so has the inventory for what comes of it.
+/// @derived ShooterGameServer.pdb UPrimalInventoryComponent::AddToCraftQueue (0x00779cc0) MaxItemCraftQueueEntries, AbsoluteMaxInventoryItems - 2
+fn ActorInventory.takes_an_entry(inv: ActorInventory) -> bool {
+    let bench = inv.bench ?? BenchTerms.plain()
+    inv.craft_queue.len() < bench.entries && inv.stacks_carried() + 2u64 < bench.stacks
 }
 
 /// @derived ShooterGameServer.pdb UPrimalInventoryComponent::TickCraftQueue (0x0077b6e0)
@@ -96,7 +136,7 @@ pub fn ActorInventory.queue_blueprint(mut inv: ActorInventory, book: RecipeBook,
             return .Ok(true)
         }
     }
-    if inv.craft_queue.len() >= CRAFT_QUEUE_ENTRIES { return .Err("craft queue is full") }
+    if !inv.takes_an_entry() { return .Err("craft queue is full") }
     inv.craft_queue.push(CraftJob { kind, count: 1u16, remaining: craft_seconds(book, kind, 1.0f32), crafter, repair: .None, multiplier: 0.0f32, blueprint: .Some(item), paid: false })
     .Ok(true)
 }
@@ -110,15 +150,16 @@ priv fn ActorInventory.pay_head(mut inv: ActorInventory, book: RecipeBook) -> Op
     let named = if job.repair.is_some() { job.repair } else { job.blueprint }
     let .Some(from) = named else {
         if !inv.has_engram(job.kind) || !inv.has_ingredients(book.recipes[ri]) { return .None }
+        let bench = inv.bench ?? BenchTerms.plain()
         for i in 0..book.recipes[ri].ingredients.len() {
-            let used = inv.consume_ingredient(book.recipes[ri].ingredients[i], book.recipes[ri].ingredients[i].qty)
+            let used = inv.consume_ingredient(book.recipes[ri].ingredients[i], bench.asks(book.recipes[ri].ingredients[i]))
             for k in 0..used.len() { spent.push(used[k]) }
         }
         return .Some(move spent)
     }
     let .Some(at) = inv.find_by_id(from) else { return .None }
     let cost = if job.repair.is_some() {
-        item_repair_cost(book.recipes[ri], job.multiplier, inv.items[at].durability, item_rolled_durability(job.kind, inv.items[at].roll))
+        item_repair_cost(book.recipes[ri], inv.items[at].roll, job.multiplier, inv.items[at].durability, item_rolled_durability(job.kind, inv.items[at].roll))
     } else {
         blueprint_cost(book.recipes[ri], job.kind, inv.items[at].roll)
     }
@@ -131,7 +172,8 @@ priv fn ActorInventory.pay_head(mut inv: ActorInventory, book: RecipeBook) -> Op
     .Some(move spent)
 }
 
-/// Makes what the head job has paid for. A new item takes no hotbar slot by itself.
+/// Makes what the head job has paid for. A new item takes no hotbar slot by itself. What it is worth is the item's own
+/// figure, or for a repair the share that was missing; `craft_worth` has the rest.
 /// @derived ShooterGameServer.pdb UPrimalItem::FinishCraftingBlueprint (0x00803a20), UPrimalItem::FinishRepairing (0x00810d10)
 priv fn ActorInventory.make_head(mut inv: ActorInventory, book: RecipeBook, mods: WorkshopModState) -> Option<CraftResult> {
     let job = inv.craft_queue[0]
@@ -139,15 +181,19 @@ priv fn ActorInventory.make_head(mut inv: ActorInventory, book: RecipeBook, mods
     let xp_gained = book.recipes[ri].craft_xp
     if job.repair is .Some(item) {
         let .Some(at) = inv.find_by_id(item) else { return .None }
-        inv.items[at].durability = item_rolled_durability(job.kind, inv.items[at].roll)
-        return .Some(CraftResult { crafted_kind: job.kind, crafted_id: item, crafted_qty: inv.items[at].quantity, was_new_stack: false, xp_gained })
+        let full = item_rolled_durability(job.kind, inv.items[at].roll)
+        let missing = 1.0f32 - inv.items[at].durability / full
+        inv.items[at].durability = full
+        return .Some(CraftResult { crafted_kind: job.kind, crafted_id: item, crafted_qty: inv.items[at].quantity, was_new_stack: false, xp_gained: missing })
     }
     let roll = ItemRoll.none()
     if job.blueprint is .Some(item) {
         let .Some(at) = inv.find_by_id(item) else { return .None }
         roll = inv.items[at].roll
     }
-    let (crafted_id, crafted_qty, was_new_stack) = inv.add_item_with_stack_cap(job.kind, book.recipes[ri].output_qty, -1i32, mods.effective_max_stack(job.kind))
+    if book.recipes[ri].gives_nothing { return .Some(CraftResult { crafted_kind: job.kind, crafted_id: ItemNetId.zero(), crafted_qty: 0u32, was_new_stack: false, xp_gained }) }
+    let times = if job.blueprint.is_none() { (inv.bench ?? BenchTerms.plain()).count } else { 1u32 }
+    let (crafted_id, crafted_qty, was_new_stack) = inv.add_item_with_stack_cap(job.kind, book.recipes[ri].output_qty * times, -1i32, mods.effective_max_stack(job.kind))
     if job.blueprint.is_some() && inv.find_by_id(crafted_id) is .Some(made) {
         inv.items[made].roll = roll
         inv.items[made].durability = item_rolled_durability(job.kind, roll)
@@ -242,6 +288,8 @@ pub fn load_craft_queue(save: ArkSave, obj: SaveObject, mut inv: ActorInventory)
 /// @derived ShooterGameServer.pdb UPrimalInventoryComponent::ServerCraftItem (0x007798e0)
 fn ArkServer.queue_player_craft(mut srv: ArkServer, pi: u64, ai: u64, target_ai: u64, kind: u16, item: ItemNetId) needs { std.sys.Fs } {
     let crafter = if ai < srv.metadata.len() { srv.metadata[ai].steam_id } else { 0u64 }
+    let at: InventoryRef = .Actor { i: target_ai }
+    if !srv.may_make_for(ai, at, kind) { srv.log_net("[net-craft] pi=$pi refused ${item_name(kind)}: not made here"); return }
     let queued = if srv.inventories[target_ai].is_rolled_blueprint(item) {
         srv.inventories[target_ai].queue_blueprint(srv.recipes, item, crafter)
     } else {
@@ -258,7 +306,7 @@ fn ArkServer.queue_player_craft(mut srv: ArkServer, pi: u64, ai: u64, target_ai:
 
 /// Runs the queue at `at` for `seconds` and tells everyone looking what happened; false when nothing did.
 /// @derived ShooterGameServer.pdb UPrimalInventoryComponent::TickCraftQueue (0x0077b6e0)
-fn ArkServer.run_craft_queue(mut srv: ArkServer, at: InventoryRef, seconds: f64) -> bool {
+fn ArkServer.run_craft_queue(mut srv: ArkServer, at: InventoryRef, seconds: f64) -> bool needs { std.sys.Fs } {
     let before_w = if at is .Actor { i } && i < srv.inventories.len() { srv.inventories[i].total_weight_modded(srv.workshop_mods) } else { 0.0f32 }
     let steps: Vec<CraftStep> = match at {
         .Actor { i } => srv.inventories[i].step_craft_queue(srv.recipes, srv.workshop_mods, 1.0f32, seconds)

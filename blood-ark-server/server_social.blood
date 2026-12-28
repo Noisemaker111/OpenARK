@@ -23,8 +23,12 @@ pub fn ArkServer.broadcast_server_chat(mut srv: ArkServer, msg: str, is_broadcas
     let delivered = 0u64
     for pi in 0..srv.peers.len() {
         if srv.peers[pi].handshake.state != .Joined { continue }
-        let args = encode_client_chat_message_args(payload)
-        if srv.send_pc_rpc(pi, "ClientChatMessage", args) {
+        // An announcement has a window of its own; the server's word in chat is a chat line.
+        // @derived ShooterGameServer.pdb UShooterCheatManager::Broadcast (0x00bc7100) SendServerChatMessage FLinearColor::Yellow, bIsBold
+        let sent = if is_broadcast {
+            srv.send_pc_rpc(pi, "ClientServerChatMessage", [RepPropValue.Str { v: msg.clone() }, server_yellow(), .Bool { v: true }].to_vec())
+        } else { srv.send_pc_rpc(pi, "ClientChatMessage", encode_client_chat_message_args(payload)) }
+        if sent {
             delivered += 1u64
         }
     }
@@ -164,4 +168,9 @@ fn ArkServer.learn_engram(mut srv: ArkServer, pi: u64, rpc: DecodedRpc) needs { 
     let steam_id = srv.peers[pi].handshake.steam_id
     let name = srv.peers[pi].handshake.player_name.clone()
     srv.save_peer_profile(steam_id, name, srv.peers[pi].profile_xp)
+}
+
+/// @derived ShooterGameServer.pdb FLinearColor::Yellow (1, 1, 0, 1)
+priv fn server_yellow() -> RepPropValue {
+    .Struct { fields: [RepPropValue.Float { v: 1.0f32 }, .Float { v: 1.0f32 }, .Float { v: 0.0f32 }, .Float { v: 1.0f32 }].to_vec() }
 }

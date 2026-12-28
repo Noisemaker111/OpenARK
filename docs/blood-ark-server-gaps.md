@@ -72,14 +72,14 @@ bunches wait stands in), per-actor net priority beyond distance, and viewers oth
    cooked `BlueprintTimeToCraft`; ingredients are consumed on completion and the queue survives an
    `.ark` reload (`craft_queue.blood`). Air temperature comes from The Island's cooked day cycle
    and biome volumes; worn armor, fortitude, campfires and air conditioners insulate; hypothermia and
-   hyperthermia cost health plus food or water; swimming refills water
+   hyperthermia cost health; water over the head quenches thirst
    (`environment_temperature.blood`). The Island's rain, fog, heat waves and cold fronts start, last and
    repeat as its cooked level script and matinees say, and move the air temperature (`weather.blood`).
    Stock clients are always sent the level's script actor, its replicated `MatineeActor`s where the save
    left them, and `DayCycleManager.bIsRaining`, proven with recorded sessions, not with a real client.
    Missing: weather and climate on other maps, wall and ceiling shelter insulation (The Island's cooked items give it only on
    Tek pieces, which cannot be placed yet),
-   the hot and cold status icons, biome volume shapes past their box,
+   biome volume shapes past their box,
    craft progress and queue counts on the client, crafting speed bonuses,
    other breathing buffs (a worn SCUBA tank gives air, and the wearer's client is given the mask,
    flippers and tank buff actors for sight and swim speed; no stock client has loaded one, the server
@@ -98,12 +98,15 @@ bunches wait stands in), per-actor net priority beyond distance, and viewers oth
    Any buff class runs on survivors and creatures by its own script and settings, on ARK's own order of
    events (`blood-ark-bpvm/buff_life.blood`, wired by `script_buffs.blood`): who may have it, stacking,
    time, changes to health, stamina, food, water, breath, torpor, melee and speed, areas that spread it,
-   and what follows when it ends. Foods give theirs, and the buff actor goes to a survivor's client. Missing: a buff's speed and crafting-speed raise, damage reduction and recoil on
+   and what follows when it ends. Its scripts change blows, hear of sleep, death and experience, stop running and flight,
+   hide its wearer from hunters and weigh prey (`script_strikes.blood`); not yet for tek turrets and mounted attacks. Foods give theirs, and the buff actor goes to a survivor's client. Missing: a buff's speed and crafting-speed raise and recoil on
    the server side, special effects (water walking, shields, shock immunity, repelling creatures),
    buffs through a restart, the minimum time between uses, and no stock client.
-   Stamina and weight (`survivor_stamina.blood`): sprinting and swimming drain cooked stamina, a jump
-   costs 5, it returns after the cooked delay at rest (slower while moving or dehydrated, not while
-   injured), and weight slows walking by `1 - (load / limit)^5` until it stops. A swing costs the
+   A survivor's body (`survivor_status.blood`) runs on ARK's own numbers and order: health, stamina,
+   breath, food, water and torpor change as `UPrimalCharacterStatusComponent::TickStatus` has them, each
+   change with what it costs the others, and clients are told all eight states. Missing: a chair's rest,
+   a sleeper nobody plays drowning, and what a buff's script does to the body's own changes.
+   Weight (`survivor_stamina.blood`) slows walking by `1 - (load / limit)^5` until it stops. A swing costs the
    weapon's cooked stamina and what is missing becomes torpor; a swing that connects wears the tool by
    its cooked amount (harvesting by the node rule's share), and a broken one leaves the hand until
    repaired (`swings.blood`). A slowed, winded or
@@ -481,9 +484,10 @@ entries for kills, tames and demolishes.
 A dead survivor is told so and gets the spawn screen when the client asks to be unfrozen
 (`player_death.blood`); whether stock asks after a death, not only on map entry, is unproven with a
 real client. Respawn gives the player a new pawn and leaves the old one as a lootable corpse for its
-cooked lifespan, after which the remaining items drop as `DeathItemCache_PlayerDeath`; both survive a
-save and restart (`player_remains.blood`). Missing: harvesting a survivor's corpse and ragdoll, a corpse or cache
-for a survivor killed while logged out, and weapons or armour shown on the corpse.
+cooked lifespan, then it goes with all it holds. Cut to pieces before that, it gives raw meat and drops
+the items as `DeathItemCache_PlayerDeath`, which lasts as long as the body had left and which only its
+owner's game marks with a beam; both survive a save and restart (`player_remains.blood`). Missing: a
+creature's bite on a survivor's corpse, its ragdoll, and weapons or armour shown on it.
 Simple Beds and Hide Sleeping Bags are listed on the respawn screen, wait their cooked cooldown
 (300 s / 180 s) and the bag is used up (`player_beds.blood`). Missing: tamed-dino beds, the respawn
 interval after PvP deaths, bed renaming and ownership transfer.

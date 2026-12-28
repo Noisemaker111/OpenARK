@@ -99,6 +99,13 @@ pub fn AggroList.add(mut list: AggroList, who: i32, amount: f32) {
     list.entries[slot] = AggroEntry { who, factor: amount, age: 0.0f32 }
 }
 
+/// The same for one it is made to go after: that is not forgotten before `secs` are over.
+/// @derived ShooterGameServer.pdb APrimalDinoCharacter::SetForcedAggro (0x005ed960) ForcedAggroTimeCounter
+fn AggroList.add_for(mut list: AggroList, who: i32, amount: f32, secs: f32) {
+    list.add(who, amount)
+    for k in 0..AGGRO_SLOTS { if who >= 0i32 && list.entries[k].who == who { list.entries[k].age = -secs } }
+}
+
 /// After the grace period a factor drifts to zero at `speed` per second and is dropped there.
 /// @derived ShooterGameServer.pdb APrimalDinoAIController::UpdateAggro (0x005b37a0)
 @budget(max_heap_allocs: 0)
@@ -435,10 +442,20 @@ pub fn facing_cos(actors: WorldActor.SoA, i: u64, j: u64) -> f32 {
     let dx = actors.px[j] - actors.px[i]
     let dy = actors.py[j] - actors.py[i]
     let dz = actors.pz[j] - actors.pz[i]
-    let far = std.f32.sqrt(dx * dx + dy * dy + dz * dz)
-    if !(far > 0.0f32) { return 0.0f32 }
+    let square = dx * dx + dy * dy + dz * dz
+    if !(square > 1.0e-8f32) { return 0.0f32 }
     let yaw = actors.yaw[i] * (std.f32.PI / 180.0f32)
-    (std.f32.cos(yaw) * dx + std.f32.sin(yaw) * dy) / far
+    let unit = ark_inverse_root(square)
+    std.f32.cos(yaw) * (dx * unit) + std.f32.sin(yaw) * (dy * unit)
+}
+
+/// ARK's `FMath::InvSqrt`: an estimate refined twice. A target dead ahead comes out at, just under or just over 1
+/// by its distance, and attacks are checked strictly between their two dot products.
+/// @derived ShooterGameServer.pdb FWindowsPlatformMath::InvSqrt, FVector::GetSafeNormal
+pub fn ark_inverse_root(x: f32) -> f32 {
+    let y = 1.0f32 / std.f32.sqrt(x)
+    for _ in 0..2 { y = (3.0f32 - y * y * x) * (0.5f32 * y) }
+    y
 }
 
 /// How much harder than its Blueprint's own `MeleeDamageAmount` this creature hits, by its level.

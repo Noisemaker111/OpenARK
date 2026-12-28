@@ -35,7 +35,9 @@ pub struct WeaponDamage {
     pub type_package: str
     pub type_ancestry: Vec<str>
     pub no_friendly: bool
-    /// Lowercased target class package and its multiplier (`TargetClassDamageScalers`).
+    /// How hard it throws a body.
+    pub impulse: f32
+    /// Lowercased target class (a Blueprint's package, a C++ class's name) and its multiplier (`TargetClassDamageScalers`).
     pub target_scalers: Vec<(str, f32)>
 }
 
@@ -84,6 +86,23 @@ priv fn read_adjusters(chain: Vec<ChainLink>, prop: str, mut out: Vec<DamageAdju
     }
 }
 
+/// The C++ classes under the last Blueprint of a chain, lowercased, most derived first.
+/// @derived ShooterGameServer.pdb UObjectBaseUtility::IsA over the native parents
+priv fn push_native_ancestry(chain: Vec<ChainLink>, mut out: Vec<str>) {
+    if chain.is_empty() { return }
+    let pkg = chain[chain.len() - 1u64].pkg
+    for i in 0..pkg.exports.len() {
+        if pkg.exports[i].super_index >= 0i32 || !pkg.name(pkg.exports[i].object_name).ends_with("_C") { continue }
+        let cur = import_object_name(pkg, pkg.exports[i].super_index)
+        while !cur.is_empty() {
+            out.push(ascii_lower_str(cur))
+            let .Some((base, _)) = native_class(cur) else { break }
+            cur = base
+        }
+        return
+    }
+}
+
 /// @derived ShooterGameServer.pdb APrimalTargetableActor::AdjustDamage (0x00a6aa10) UPrimalStructureSettings::BaseDamageTypeAdjusters, ExtraDamageTypeAdjusters
 pub fn load_structure_profile(roots: ArkMapRoots, class_path: str) -> Option<StructureProfile> needs { std.sys.Fs } {
     let package = package_of_class_path(class_path)
@@ -100,6 +119,7 @@ pub fn load_structure_profile(roots: ArkMapRoots, class_path: str) -> Option<Str
     read_adjusters(settings, "BaseDamageTypeAdjusters", mut out.adjusters)
     read_adjusters(settings, "ExtraDamageTypeAdjusters", mut out.adjusters)
     out.ancestry = cooked_class_ancestry(roots, package)
+    push_native_ancestry(body, mut out.ancestry)
     out.can_repair = read_cooked_class_bool(roots, package, "bCanBeRepaired") ?? true
     out.repair_percent = chain_f32(body, "RepairPercentPerInterval", 0i32, out.repair_percent)
     out.repair_interval = chain_f32(body, "RepairCheckInterval", 0i32, out.repair_interval)
@@ -121,7 +141,10 @@ pub fn load_weapon_damage(roots: ArkMapRoots, weapon_package: str) -> Option<Wea
         .None => 0.0f32
     }
     if type_package.is_empty() || amount <= 0.0f32 { return .None }
-    .Some(damage_of_type(roots, type_package, amount))
+    let out = damage_of_type(roots, type_package, amount)
+    let own = chain_f32(weapon, "MeleeDamageImpulse", 0i32, 0.0f32)
+    if own > 0.0f32 { out.impulse = own }
+    .Some(out)
 }
 
 /// `amount` of one cooked damage type, with what it multiplies against structures.
@@ -140,7 +163,11 @@ pub fn damage_of_type(roots: ArkMapRoots, type_package: str, amount: f32) -> Wea
                     let p = props.props[j]
                     let name = damage[c].pkg.name(p.name)
                     if name == "TargetClass" {
-                        if p.value is .Object { index } { target = ascii_lower_str(import_package_path(damage[c].pkg, index)) }
+                        if p.value is .Object { index } {
+                            let package = import_package_path(damage[c].pkg, index)
+                            // A C++ class goes by its own name: its package holds hundreds.
+                            target = ascii_lower_str(if package.starts_with("/Script/") { import_object_name(damage[c].pkg, index) } else { package })
+                        }
                     } else if name == "DamageScale" {
                         scale = cooked_f32(p.value) ?? 1.0f32
                     }
@@ -154,6 +181,7 @@ pub fn damage_of_type(roots: ArkMapRoots, type_package: str, amount: f32) -> Wea
         type_package: type_package.clone(),
         type_ancestry: cooked_class_ancestry(roots, type_package.clone()),
         no_friendly: read_cooked_class_bool(roots, type_package.clone(), "bNoFriendlyDamage") ?? false,
+        impulse: chain_f32(damage, "DefaultImpulse", 0i32, 0.0f32),
         target_scalers: move scalers,
     }
 }

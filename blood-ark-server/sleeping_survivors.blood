@@ -133,6 +133,7 @@ fn CollisionWorld.good_spot(w: CollisionWorld, feet: Vec3, half_height: f32, rad
 /// Stands a returning survivor up: over the feet of the body, on the ground below them.
 /// @derived ShooterGameServer.pdb APrimalCharacter::ClearRagdollPhysics (0x004ce0f0) mesh location into DoFindGoodSpot (0x004cedb0), ground + 1, half height, SetActorLocation Z + 1
 fn ArkServer.wake_survivor(mut srv: ArkServer, ai: u64) {
+    srv.tell_buffs_possessed(ai)
     // Logging out put the body to sleep; only torpor still keeps it there.
     if srv.gameplay.is_dead[ai] == 0u8 && srv.gameplay.torpor[ai] <= 0.0f32 {
         srv.gameplay.unconscious[ai] = 0u8
@@ -226,7 +227,7 @@ priv fn ArkServer.open_sleeper(mut srv: ArkServer, pi: u64, ai: u64) {
     rest.location = srv.sleeper_at(ai)
     rest.linear_velocity = Vec3.zero()
     let _ = srv.layout_char.set_by_name(mut vals, "ReplicatedMovement", .RepMovement { v: rest })
-    let _ = srv.layout_char.set_by_name(mut vals, "LinkedPlayerDataID", .UInt64 { v: srv.metadata[ai].steam_id })
+    let _ = srv.layout_char.set_by_name(mut vals, "LinkedPlayerDataID", .UInt64 { v: srv.survivor_id(srv.metadata[ai].steam_id).to_u64() })
     let linked_pid = srv.metadata[ai].steam_id
     let sent_profile_id = false
     if !srv.metadata[ai].platform_profile_id.is_empty() {

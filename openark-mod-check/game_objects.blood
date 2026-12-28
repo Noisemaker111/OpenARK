@@ -63,6 +63,11 @@ pub struct Game {
     pub next_item: u32
     /// The last thing a case gave somebody.
     pub given: u64
+    /// The one of every kind that is being looked at, and what such a one is tied to.
+    pub this: u64
+    pub linked: Map<str, u64>
+    /// Whether what is written down now names the things it is tied to.
+    pub links: bool
     /// The package items stand in.
     pub transient: u64
     /// The last answer a Blood mod was given, for one too long for the room it had.
@@ -119,34 +124,40 @@ pub fn lower(s: str) -> str {
     out.to_str() ?? s.clone()
 }
 
+/// ` Name kind[=of][xN] flags @place`.
+pub fn field_line(line: str) -> Option<GameField> {
+    let w = line.split(" ")
+    if w.len() < 3 { return .None }
+    let kind = w[2].clone()
+    let is_array = kind.starts_with("*")
+    if is_array { kind = kind[1..kind.len()].clone() }
+    let of = ""
+    let at = kind.find("=") ?? 0
+    if at > 0 {
+        of = kind[at + 1..kind.len()].clone()
+        kind = kind[0..at].clone()
+    }
+    let dim: u32 = 1
+    let tail = if of.is_empty() { kind.clone() } else { of.clone() }
+    let x = last_x(tail)
+    if x > 0 {
+        dim = (std.num.parse_u64(tail[x + 1..tail.len()]) ?? 1).to_u32()
+        if of.is_empty() { kind = tail[0..x].clone() } else { of = tail[0..x].clone() }
+    }
+    let flags = 0u64
+    if w.len() > 3 { for i in 0..w[3].len() { flags |= match w[3].byte(i) { 'g' => 1u64 << 24, 'd' => 1u64 << 52, 'o' => 0x100u64, 'r' => 0x400u64, _ => 0u64 } } }
+    .Some(GameField { name: w[1].clone(), kind: move kind, of: move of, is_array, dim, flags, place: if w.len() > 4 { place_in(w[4]) } else { .None } })
+}
+
 /// Reads `game_fields.txt`.
 pub fn read_fields(text: str) -> Vec<GameClass> {
     let out: Vec<GameClass> = []
     for line in text.lines() {
         if line.is_empty() { continue }
         if line.starts_with(" ") {
-            let w = line.split(" ")
-            if w.len() < 3 || out.is_empty() { continue }
-            let kind = w[2].clone()
-            let is_array = kind.starts_with("*")
-            if is_array { kind = kind[1..kind.len()].clone() }
-            let of = ""
-            let at = kind.find("=") ?? 0
-            if at > 0 {
-                of = kind[at + 1..kind.len()].clone()
-                kind = kind[0..at].clone()
-            }
-            let dim: u32 = 1
-            let tail = if of.is_empty() { kind.clone() } else { of.clone() }
-            let x = last_x(tail)
-            if x > 0 {
-                dim = (std.num.parse_u64(tail[x + 1..tail.len()]) ?? 1).to_u32()
-                if of.is_empty() { kind = tail[0..x].clone() } else { of = tail[0..x].clone() }
-            }
-            let flags = 0u64
-            if w.len() > 3 { for i in 0..w[3].len() { flags |= match w[3].byte(i) { 'g' => 1u64 << 24, 'd' => 1u64 << 52, 'o' => 0x100u64, 'r' => 0x400u64, _ => 0u64 } } }
+            if out.is_empty() { continue }
             let last = out.len() - 1
-            out[last].fields.push(GameField { name: w[1].clone(), kind: move kind, of: move of, is_array, dim, flags, place: if w.len() > 4 { place_in(w[4]) } else { .None } })
+            if field_line(line) is .Some(f) { out[last].fields.push(move f) }
         } else if line.starts_with("struct ") {
             let (name, size) = sized(line[7..line.len()])
             out.push(GameClass { name: move name, parent: "", what: .Struct, fields: [], size })
@@ -196,7 +207,7 @@ pub fn Game.new(fields: Vec<GameClass>) -> Game {
     }
     Game {
         heap: Heap.new(), code: CodeRoom.new(), names: Map.new(), spellings: [], fields: move known, functions: move functions, shapes: [], shape_ids: Map.new(), records: Map.new()
-        objects: [], standing: [], looked_at: 0, paths: Map.new(), vtable: 0, world: 0, game_mode: 0, controller: 0, net_id_vtable: 0, time: 0.0, started: 0.0, clock: 0.0, own_code: 0, native: Map.new(), next_item: 7_000_000, given: 0, transient: 0, answer: [], arrow: 0, later: [], memory: Map.new(), sent: [], called: Set.new(), addresses: [], unknown: [], log: []
+        objects: [], standing: [], looked_at: 0, paths: Map.new(), vtable: 0, world: 0, game_mode: 0, controller: 0, net_id_vtable: 0, time: 0.0, started: 0.0, clock: 0.0, own_code: 0, native: Map.new(), next_item: 7_000_000, given: 0, this: 0, linked: Map.new(), links: false, transient: 0, answer: [], arrow: 0, later: [], memory: Map.new(), sent: [], called: Set.new(), addresses: [], unknown: [], log: []
     }
 }
 

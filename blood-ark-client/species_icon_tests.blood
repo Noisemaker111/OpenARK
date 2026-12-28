@@ -1,0 +1,19 @@
+namespace blood_ark_client
+
+test "a creature's icon is the one its own name tag has in ARK's list" {
+    provide { std.sys.Host } {
+        let .Some(root) = dxbc_find_ark_root() else { return }
+        let icons = SpeciesIcons.new()
+        let content = "$root/ShooterGame/Content"
+        // The aberrant one has no tag of its own and takes its parent's.
+        for (class, want) in [
+            ("/Game/PrimalEarth/Dinos/Dodo/Dodo_Character_BP.Dodo_Character_BP_C", "/Game/PrimalEarth/Dinos/Icons/DinoEntryIcon_Dodo"),
+            ("/Game/PrimalEarth/Dinos/Dodo/Dodo_Character_BP_Aberrant.Dodo_Character_BP_Aberrant_C", "/Game/PrimalEarth/Dinos/Icons/DinoEntryIcon_Dodo"),
+        ] {
+            let got = icons.of(content, class)
+            assert got is .Ok(m) && m == want
+        }
+        assert icons.of(content, "Dodo_Character_BP_C") is .Err(_)
+        assert icons.of(content, "/Game/PrimalEarth/Dinos/Nothing/Nothing_BP.Nothing_BP_C") is .Err(_)
+    }
+}

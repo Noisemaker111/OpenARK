@@ -7,7 +7,7 @@
 //! its saddle and inventory on `pack.rs`.
 
 use super::vault::{Disk, Folder, Refusal, Vault};
-use ark_contracts::spell_book::{DinoSnapshot, ItemSlotKind, RulesSettings, StoredItem};
+use ark_contracts::spell_book::{DinoSnapshot, ItemSlotKind, Paint, RulesSettings, SavedDino, StoredItem};
 use std::cell::{Cell, RefCell};
 use std::collections::{BTreeMap, BTreeSet};
 use std::panic::{AssertUnwindSafe, catch_unwind, resume_unwind};
@@ -103,7 +103,7 @@ impl Map {
     fn recover(&mut self, disk: &MemDisk) {
         let boot = self.boot_name();
         let live = &self.live;
-        self.waiting = self.vault(disk, &boot).recover(|id| live.contains_key(&id));
+        self.waiting = self.vault(disk, &boot).recover(|id| live.contains_key(&id), |_| None);
     }
 
     /// The process dies: the world goes back to its last save, the books stay as written.
@@ -118,7 +118,7 @@ impl Map {
         let (boot, saved_at) = (self.boot_name(), self.saved_at);
         let vault = self.vault(disk, &boot);
         let mut waiting = std::mem::take(&mut self.waiting);
-        waiting.retain(|&id| vault.settle(id, |at| saved_at > at + 30));
+        waiting.retain(|&id| vault.settle(id, |at| saved_at > at + 30, |_| None));
         self.waiting = waiting;
     }
 
@@ -217,7 +217,7 @@ fn creatures() -> Vec<DinoSnapshot> {
                 cuddle_food_class: String::new(),
                 light_pet_charge: 0.0,
                 sheep_wool: 0.0,
-                kept: Vec::new(),
+                saved: None,
                 buffs: Vec::new(),
                 items: vec![StoredItem {
                     class_path: format!("Saddle_{id}"),
@@ -514,7 +514,7 @@ fn the_real_folder_keeps_a_book_across_processes() {
     let first = Vault { disk: &disk, map: "island", boot: "a" };
     first.store(7, dino, b"engine bytes", 100, SLOTS, || Ok(())).unwrap();
     let next = Vault { disk: &disk, map: "island", boot: "b" };
-    assert!(next.recover(|_| false).is_empty());
+    assert!(next.recover(|_| false, |_| None).is_empty());
     let spell = next.get(7, id).unwrap();
     let mut got = Vec::new();
     next.summon(7, id, 200, |_, bytes| {
@@ -523,11 +523,48 @@ fn the_real_folder_keeps_a_book_across_processes() {
     })
     .unwrap();
     assert_eq!(got, b"engine bytes");
-    assert!(next.settle(id, |_| false), "still waits for a save");
-    assert!(!next.settle(id, |_| true));
+    assert!(next.settle(id, |_| false, |_| None), "still waits for a save");
+    assert!(!next.settle(id, |_| true, |_| None));
     assert!(next.get(7, id).is_none() && disk.read(&format!("d/{}", spell.data_file)).is_none());
     assert_eq!(disk.read(&format!("released/{id}.bin")).as_deref(), Some(&b"engine bytes"[..]));
     let _ = std::fs::remove_dir_all(&root);
+}
+
+fn saved(paint: Option<Paint>) -> Option<SavedDino> {
+    Some(SavedDino { map: "island".into(), world_time: 50.0, at: [0.0; 3], parts: Vec::new(), followers: Vec::new(), paint })
+}
+
+#[test]
+fn a_painted_dinos_picture_is_in_the_book_once_the_map_has_saved_it() {
+    let disk = MemDisk::default();
+    let paint = Paint { id: 77, revision: 3 };
+    let dino = DinoSnapshot { saved: saved(Some(paint)), ..creatures().remove(0) };
+    let id = dino.dino_key();
+    let island = Vault { disk: &disk, map: "island", boot: "a" };
+    let picture = |p: Paint| (p == paint).then(|| b"stripes".to_vec());
+    island.store(7, dino, b"engine bytes", 100, SLOTS, || Ok(())).unwrap();
+    assert!(island.known(7, id).unwrap().dino.saved.is_none(), "what is learned of a dino does not need it");
+    assert!(island.settle(id, |_| false, picture));
+    assert!(island.painting(id).is_none());
+    assert!(!island.settle(id, |_| true, picture));
+    let ragnarok = Vault { disk: &disk, map: "ragnarok", boot: "b" };
+    assert_eq!(ragnarok.painting(id).as_deref(), Some(&b"stripes"[..]));
+    ragnarok.summon(7, id, 200, |_, _| Ok(())).unwrap();
+    assert!(!ragnarok.settle(id, |_| true, |_| None));
+    assert!(ragnarok.painting(id).is_none(), "it is the other map's now");
+}
+
+#[test]
+fn a_dino_placed_before_the_one_it_followed_follows_it_later() {
+    let disk = MemDisk::default();
+    let leader = DinoSnapshot { saved: saved(None), ..creatures().remove(0) };
+    let id = leader.dino_key();
+    let island = Vault { disk: &disk, map: "island", boot: "a" };
+    island.store(7, leader, b"engine bytes", 100, SLOTS, || Ok(())).unwrap();
+    island.will_follow(id, 5);
+    island.will_follow(id, 5);
+    island.will_follow(12_345, 5);
+    assert_eq!(island.get(7, id).unwrap().dino.saved.unwrap().followers, [5]);
 }
 
 #[test]

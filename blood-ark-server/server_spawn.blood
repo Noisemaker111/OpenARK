@@ -179,6 +179,8 @@ fn ArkServer.spawn_initial_channels(
             }
         }
     }
+    let wait = srv.respawn_wait(pi)
+    if wait.until > 0.0 { let _ = srv.layout_ps.set_by_name(mut ps_vals, "NextAllowedRespawnTime", .Double { v: wait.until }) }
     let ps_spawn = ActorSpawnHeader.dynamic(ps_guid, srv.stock_guids.shooter_player_state_archetype, Vec3.zero(), Rotator { pitch: 0.0f32, yaw: 0.0f32, roll: 0.0f32 })
     if (try {
         srv.peers[pi].ps_channel.replicate_properties(
@@ -287,10 +289,7 @@ fn ArkServer.spawn_own_pawn(mut srv: ArkServer, pi: u64, actor_idx: u64, player_
             srv.gameplay.temperature[actor_idx] = srv.climate.temperature_at(Vec3.new(px, py, pz), srv.day_time_secs)
         }
         let sv = build_live_player_status_values(srv.layout_player_status, srv.actors, srv.gameplay, actor_idx)
-        let (hypo, hyper) = srv.insulation(actor_idx)
-        if hypo != 0.0f32 { let _ = srv.layout_player_status.set_by_name(mut sv, "HypoCharacterInsulationValue", .Float { v: hypo }) }
-        if hyper != 0.0f32 { let _ = srv.layout_player_status.set_by_name(mut sv, "HyperCharacterInsulationValue", .Float { v: hyper }) }
-        let _ = srv.layout_player_status.set_by_name(mut sv, "CurrentStatusStates[6]", .Int8 { v: temperature_status_state(srv.gameplay.temperature[actor_idx], hypo, hyper) })
+        srv.set_status_states(mut sv, actor_idx)
         sv
     } else {
         build_initial_player_status_values(

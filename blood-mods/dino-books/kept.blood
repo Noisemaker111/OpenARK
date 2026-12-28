@@ -1,0 +1,222 @@
+/// All a world save would hold of a dino. The game's own bytes of a dino leave out most of what a world save writes, and
+/// the game writes on a dino as it makes one from them: it starts waits over, takes away stat points and forgets whom it
+/// followed. The book reads every saved field of the dino and of its own parts before the dino goes, and puts right each
+/// one that is not as it was once the game has made it again. No field is named here but those the game must write anew,
+/// so a class nobody thought of keeps its own fields too.
+namespace dino_books
+
+/// Everything of one stored dino, but for its items and what the game writes anew. The file is the stock add-on's too.
+@derive(Eq, std.Json)
+pub struct SavedDino {
+    pub map: str
+    /// That map's clock when it was stored.
+    pub world_time: f64
+    /// Where it stood.
+    pub at: Vec<f64>
+    pub parts: Vec<SavedPart>
+    /// Dinos that were following it.
+    @std.Json(default)
+    pub followers: Vec<u64>
+    @std.Json(default)
+    pub paint: Option<Paint>
+}
+
+/// The dino itself, or an object of its own that it links to.
+@derive(Eq, std.Json)
+pub struct SavedPart {
+    /// The dino's field with the link, empty for the dino itself.
+    pub field: str
+    /// `[name, value]` for every field that is not what its class starts with. One that is not here was. A value says what
+    /// it is, as `saved_fields` gives it (docs/blood-mods.md).
+    pub values: Vec<std.json.Value>
+}
+
+/// Which picture is painted on a dino. The picture is a file of the map's.
+@derive(Eq, Show, Copy, std.Json)
+pub struct Paint { pub id: i32, pub revision: i32 }
+
+/// Fields of the dino that are not as they were.
+priv const NOT_THE_SAME: [str; 11] = [
+    // Its own parts and its own body: a new one has its own.
+    "Owner", "Instigator", "PaintingComponent", "MyDeathHarvestingComponent",
+    // Whose it is now, as the game has just written.
+    "TargetingTeam", "TamingTeamID", "TribeName",
+    // The wall it held on to: it would hang in the air where it is set down.
+    "bIsLatched", "bIsLatchedDownward",
+    // The game works this out at every tick from the floor under it.
+    "bHadStaticBase",
+    // The game removes a dino that has this and no crate.
+    "bHadLinkedSupplyCrate",
+]
+/// Times that stand still in the book: no hunger to catch up on, no growing, no cuddle or egg missed, no mating over at
+/// once, not up for claiming for having been away.
+priv const STANDS_STILL: [str; 6] = ["LastEnterStasisTime", "LastUpdatedBabyAgeAtTime", "BabyNextCuddleTime", "LastUpdatedMatingAtTime", "LastEggSpawnChanceTime", "LastInAllyRangeTime"]
+/// Its owner within the tribe, as long as it is the same tribe's.
+priv const OWNER: [str; 2] = ["OwningPlayerID", "OwningPlayerName"]
+/// True of a dino that came from another server, as the game has just written.
+priv const ARRIVED: [str; 4] = ["DinoDownloadedAtTime", "UploadedFromServerName", "PreviousUploadedFromServerName", "LatestUploadedFromServerName"]
+/// These go on whatever the book's rules say of waits.
+priv const ALWAYS_COUNTED: [str; 3] = ["TamedAtTime", "OriginalCreationTime", "DinoDownloadedAtTime"]
+/// Where the walk a baby asks for began: as far from it as it was.
+priv const WALK_START: str = "BabyCuddleWalkStartingLocation"
+/// Put right by a call: a body that flies also moves as one.
+priv const FLYING: str = "bIsFlying"
+priv const FOLLOWS: str = "TamedFollowTarget"
+/// Of its parts: what it carries is in a bag, and with it what it was making. How much of each stat it can have is worked
+/// out from its levels, and what it has goes on in the book.
+priv const NOT_THE_SAME_OF_PARTS: [str; 8] = [
+    "InventoryItems", "EquippedItems", "ItemSlots", "CraftingItems", "ItemCraftQueueEntries", "MaxStatusValues", "BaseLevelMaxStatusValues", "CurrentStatusValues",
+]
+/// What its stats are worked out from.
+priv const POINTS: [str; 2] = ["NumberOfLevelUpPointsApplied", "NumberOfLevelUpPointsAppliedTamed"]
+
+/// A map's name and its clock.
+pub struct Here { pub map: str, pub now: f64 }
+
+/// One saved field as the game says it: in which part, what it holds, and what its class starts it as.
+priv struct SavedField { part: str, name: str, value: std.json.Value, start: Option<std.json.Value> }
+
+priv fn said_of(g: blood_mod.Game, creature: str) -> Vec<SavedField> needs { blood_mod.Door } fails { blood_mod.No } {
+    let words = g.ask(["saved_fields", creature.clone()])?
+    if words.len() % 4 != 0 { fail blood_mod.No { why: "the game's answer about what it saves of $creature is cut" } }
+    let out = Vec.new<SavedField>()
+    for row in 0..words.len() / 4 {
+        let (part, name) = (words[row * 4].clone(), words[row * 4 + 1].clone())
+        if if part.is_empty() { among(NOT_THE_SAME, name) } else { among(NOT_THE_SAME_OF_PARTS, name) } { continue }
+        let value = parsed(words[row * 4 + 2]) ?? { fail blood_mod.No { why: "$name of $creature is not JSON" } }
+        out.push(SavedField { part: part.clone(), name: name.clone(), value, start: parsed(words[row * 4 + 3]) })
+    }
+    out
+}
+priv fn among(names: [str], name: str) -> bool {
+    for i in 0..names.len() { if names[i] == name { return true } }
+    false
+}
+priv fn parsed(text: str) -> Option<std.json.Value> { if text.is_empty() { .None } else { .Some(std.json.Value.parse(text) catch { std.json.Bad { .. } => return .None }) } }
+
+/// Reads all there is to keep.
+pub fn keep(g: blood_mod.Game, id: u64, here: Here) -> SavedDino needs { blood_mod.Door, std.sys.Stdio } fails { blood_mod.No } {
+    let parts = Vec.new<SavedPart>()
+    for s in said_of(g, "creature:$id")? {
+        if parts.is_empty() || parts[parts.len() - 1].field != s.part { parts.push(SavedPart { field: s.part.clone(), values: Vec.new<std.json.Value>() }) }
+        if s.start == .Some(s.value.clone()) { continue }
+        if s.value.get_view("Left") is .Some(why) { if (why.as_str() ?? "") != "its own part" { std.sys.Stdio.eprintln("dino books: ${s.name} goes with the dino's own bytes alone: ${why.as_str() ?? ""}") } }
+        let last = parts.len() - 1
+        if parsed("[${std.json.encode(s.name)},${std.json.encode(s.value)}]") is .Some(row) { parts[last].values.push(row.clone()) }
+    }
+    let followers = Vec.new<u64>()
+    let all = g.each("creatures", ["@id", "$FOLLOWS.@id"])?
+    for i in 0..all.len() { if all[i].id("$FOLLOWS.@id") == id && all[i].id("@id") != id { followers.push(all[i].id("@id")) } }
+    let painted = g.ask(["painting", "creature:$id"])?
+    let paint = if painted.len() == 2 { Option<Paint>.Some(Paint { id: number(painted[0]).to_i32(), revision: number(painted[1]).to_i32() }) } else { Option<Paint>.None }
+    SavedDino { map: here.map.clone(), world_time: here.now, at: g.read("creature:$id", ["@at"])?.numbers("@at"), parts, followers, paint }
+}
+
+priv fn SavedPart.value_of(p: SavedPart, name: str) -> Option<std.json.Value> {
+    for i in 0..p.values.len() {
+        let (.Some(n), .Some(v)) = (p.values[i].at_view(0), p.values[i].at_view(1)) else { continue }
+        if (n.as_str() ?? "") == name { return .Some(v.to_owned()) }
+    }
+    .None
+}
+priv fn SavedDino.of_itself(s: SavedDino, name: str) -> Option<std.json.Value> {
+    for i in 0..s.parts.len() { if s.parts[i].field.is_empty() { return s.parts[i].value_of(name) } }
+    .None
+}
+
+/// How much later this map's clock has it than the clock the dino was stored by. A time may come out before the world began.
+pub fn clock_ahead(saved: SavedDino, here: Here, wall_seconds: f64) -> f64 {
+    // The same map's clock ran on, unless the map went back to an earlier save.
+    if saved.map == here.map && saved.world_time <= here.now { 0.0 } else { here.now - wall_seconds - saved.world_time }
+}
+
+/// The value with every time in it `later`.
+pub fn later_by(v: std.json.Value, later: f64) -> std.json.Value {
+    if later == 0.0 { return v.clone() }
+    if v.get_view("Moment") is .Some(t) { return parsed("{\"Moment\":${(t.as_f64() ?? 0.0) + later}}") ?? v.clone() }
+    if v.get_view("List") is .Some(all) {
+        let items = Vec.new<str>()
+        for i in 0..all.len() { if all.at_view(i) is .Some(one) { items.push(std.json.encode(later_by(one, later))) } }
+        return parsed("{\"List\":[${std.text.join(items, ",")}]}") ?? v.clone()
+    }
+    v.clone()
+}
+
+/// A spot as far from the dino as it was; all 0 is no spot at all.
+pub fn moved_by(spot: std.json.Value, by: [f64]) -> std.json.Value {
+    let .Some(fields) = spot.get_view("Fields") else { return spot.clone() }
+    if fields.len() != 3 || by.len() != 3 { return spot.clone() }
+    let out = Vec.new<str>()
+    let is_spot = false
+    for i in 0..3u64 {
+        let .Some(field) = fields.at_view(i) else { return spot.clone() }
+        let (.Some(name), .Some(value)) = (field.at_view(0), field.at_view(1)) else { return spot.clone() }
+        let .Some(real) = value.get_view("Real") else { return spot.clone() }
+        let x = real.as_f64() ?? 0.0
+        is_spot = is_spot || x != 0.0
+        out.push("[${std.json.encode(name.as_str() ?? "")},{\"Real\":${x + by[i]}}]")
+    }
+    if is_spot { parsed("{\"Fields\":[${std.text.join(out, ",")}]}") ?? spot.clone() } else { spot.clone() }
+}
+
+/// Puts right all that is not as it was. `wall_seconds` is how long the dino was in the book, and `waits_go_on` whether its
+/// waits went on there. The answer is the dino it was following, when that one is not in this world.
+pub fn put_right(g: blood_mod.Game, id: u64, saved: SavedDino, here: Here, wall_seconds: f64, waits_go_on: bool, same_tribe: bool) -> Option<u64> needs { blood_mod.Door, std.sys.Stdio } fails { blood_mod.No } {
+    let creature = "creature:$id"
+    let same_map = saved.map == here.map
+    let (ahead, stood_still) = (clock_ahead(saved, here, wall_seconds), here.now - saved.world_time)
+    let at = g.read(creature, ["@at"])?.numbers("@at")
+    let moved: [f64; 3] = if at.len() == 3 && saved.at.len() == 3 { [at[0] - saved.at[0], at[1] - saved.at[1], at[2] - saved.at[2]] } else { [0.0, 0.0, 0.0] }
+    let new_points = Vec.new<str>()
+    for now in said_of(g, creature)? {
+        let kept = for i in 0..saved.parts.len() { if saved.parts[i].field == now.part { break Option<SavedPart>.Some(saved.parts[i].clone()) } } else { Option<SavedPart>.None }
+        let .Some(kept) = kept else { continue }
+        let name = now.name.clone()
+        if now.part.is_empty() && (name == FLYING || (among(OWNER, name) && !same_tribe) || (among(ARRIVED, name) && !same_map)) { continue }
+        let value = if kept.value_of(name) is .Some(v) {
+            let still = among(STANDS_STILL, name) || (!waits_go_on && !among(ALWAYS_COUNTED, name))
+            let then = later_by(v, if still { stood_still } else { ahead })
+            Option<std.json.Value>.Some(if name == WALK_START { moved_by(then, moved) } else { then })
+        } else { now.start.clone() }
+        let .Some(value) = value else { continue }
+        // What stayed behind on another map is nothing here.
+        if value == now.value || value.get_view("Left").is_some() || (!same_map && value.get_view("Placed").is_some()) { continue }
+        if among(POINTS, name) && !new_points.contains(now.part) { new_points.push(now.part.clone()) }
+        let _ = g.ask(["put", creature.clone(), now.part.clone(), name.clone(), std.json.encode(value)]) catch { blood_mod.No { why } => { if name != FOLLOWS { std.sys.Stdio.eprintln("dino books: $name could not be put back: $why") }; Vec.new<str>() } }
+    }
+    for part in new_points { call(g, creature, part, "RescaleAllStats", []) }
+    if saved.of_itself(FLYING) == parsed("{\"Bool\":true}") { call(g, creature, "", "SetFlight", ["bFly=true", "bCancelForceLand=false", "SkipAnimsPreventInputCheck=true"]) }
+    stand_as_a_turret(g, creature)?
+    let f = g.read(creature, ["TargetingTeam", "$FOLLOWS.@id"])?
+    if !saved.followers.is_empty() {
+        let all = g.each("creatures", ["@id", "TargetingTeam", FOLLOWS])?
+        for i in 0..all.len() {
+            if saved.followers.contains(all[i].id("@id")) && !all[i].refers(FOLLOWS) && all[i].whole("TargetingTeam") == f.whole("TargetingTeam") { g.tell(["put", "creature:${all[i].id("@id")}", "", FOLLOWS, "{\"Dino\":$id}"]) }
+        }
+    }
+    if saved.of_itself(FOLLOWS) is .Some(v) { if v.get_view("Dino") is .Some(leader) { if leader.as_u64() is .Some(leader) { if f.id("$FOLLOWS.@id") != leader { return .Some(leader) } } } }
+    .None
+}
+
+priv fn call(g: blood_mod.Game, creature: str, part: str, what: str, args: [str]) needs { blood_mod.Door, std.sys.Stdio } {
+    let words = ["call", creature.clone(), part.clone(), what.clone()].to_vec()
+    for a in args { words.push(a.clone()) }
+    let _ = g.ask(words) catch { blood_mod.No { why } => { std.sys.Stdio.eprintln("dino books: $what: $why"); Vec.new<str>() } }
+}
+
+/// The game holds a dino saved in turret mode still as it makes it, and that was before it knew.
+priv fn stand_as_a_turret(g: blood_mod.Game, creature: str) needs { blood_mod.Door, std.sys.Stdio } fails { blood_mod.No } {
+    if g.read(creature, ["bIsInTurretMode"])?.yes("bIsInTurretMode") { call(g, creature, "", "SetTurretMode", ["enabled=true"]) }
+}
+
+/// The orders a record from before `keep` has. Its pregnancy is gone, so that starts over: from no time at all the game
+/// would count it done at once.
+pub fn put_back_orders(g: blood_mod.Game, id: u64, b: DinoBehavior, now: f64) needs { blood_mod.Door, std.sys.Stdio } fails { blood_mod.No } {
+    for (name, level) in [("FollowStoppingDistance", b.follow_distance), ("TamedAITargetingRange", b.target_range), ("TribeGroupInventoryRank", b.tribe_rank_group.to_i32())] { put(g, id, name, "${std.num.clamp(level, 0, 255)}") }
+    for (name, on) in [
+        ("bCollectVictimItems", b.victim_item_collection), ("bEnableTamedMating", b.enable_mating), ("bEnableTamedWandering", b.enable_wandering), ("bIsInTurretMode", b.turret_mode),
+        ("bIgnoreAllWhistles", b.ignore_whistles), ("bTamedAIAllowSpecialAttacks", b.ai_special_attacks),
+    ] { put(g, id, name, "$on") }
+    for name in ["LastUpdatedGestationAtTime", "LastUpdatedMatingAtTime"] { put(g, id, name, "$now") }
+    stand_as_a_turret(g, "creature:$id")?
+}

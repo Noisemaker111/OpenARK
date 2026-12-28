@@ -19,7 +19,7 @@ fn lone_survivor(name: str) -> ArkServer needs { std.sys.Env, std.sys.Fs } {
     srv
 }
 
-priv fn given(mut srv: ArkServer, kind: u16, count: u32) -> InventoryItem {
+fn given(mut srv: ArkServer, kind: u16, count: u32) -> InventoryItem {
     let (id, _, _) = srv.inventories[0].add_item(kind, count, -1i32)
     srv.inventories[0].items[srv.inventories[0].find_by_id(id) ?? 0u64]
 }

@@ -368,6 +368,7 @@ priv fn world_start(asked: str, at: str, size: str, steps: [str]) -> u8 needs { 
         "--ue-pos", "$at,0", "--ue-rot", "-35,0", "--width", wh[0].clone(), "--height", wh[1].clone(), "--max-tex", "512", "--no-far",
         "--radius", WORLD_NEAR_UU, "--prop-radius", WORLD_NEAR_UU, "--horizon-radius", WORLD_FAR_UU,
     ].to_vec()
+    if !m.library.is_empty() { for a in ["--mod-library", world_library(home, m.library)] { cargs.push(a.clone()) } }
     let clog = "$home/blood-ark-client.log"
     let kids = Vec.new_linear<std.sys.IoChild>()
     defer kids.drain_with { move k => k.abort() }

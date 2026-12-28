@@ -1,0 +1,155 @@
+/// What everyone sees and hears of a blow: the wound, the flinch and the cry, and the fall of whoever it kills.
+namespace blood_ark_server
+
+/// How a blow reached its victim.
+/// @derived ShooterGameServer.pdb FDamageEvent, FPointDamageEvent, FRadialDamageEvent GetTypeID
+@derive(Copy, Eq, Show)
+pub enum BlowWay {
+    /// Nothing is known of where it came from: a fall, a fuel burn.
+    Plain
+    /// Something met the body at one place.
+    Point
+    /// A blast from `from`, this far across.
+    Blast { reach: f32 }
+}
+
+/// One blow of this tick.
+/// @derived ShooterGameServer.pdb APrimalCharacter::TakeDamage (0x004bc940) DamageAmount, DamageEvent, EventInstigator, DamageCauser
+@derive(Eq, Show)
+pub struct Blow {
+    pub victim: u64
+    /// Whoever dealt it, or -1.
+    pub by: i32
+    /// What was struck with, and what the victim lost by it.
+    pub asked: f32
+    pub dealt: f32
+    /// Package of the damage type's class; empty for none.
+    pub kind: str
+    pub impulse: f32
+    pub way: BlowWay
+    pub from: Vec3
+    /// Where it met the body.
+    pub at: Vec3
+    pub bone: str
+}
+
+/// Remembers a blow that has just landed, for everyone who sees the victim.
+/// @derived ShooterGameServer.pdb UGameplayStatics::ApplyPointDamage, FPointDamageEvent::FPointDamageEvent (0x006f62c0)
+fn ArkServer.strike(mut srv: ArkServer, move blow: Blow) {
+    // The tick's own look at who was hurt need not tell of it again.
+    srv.gameplay.hurt[blow.victim] = std.f32.max(srv.gameplay.hurt[blow.victim] - blow.dealt, 0.0f32)
+    if srv.gameplay.hurt[blow.victim] < 0.001f32 { srv.gameplay.hurt[blow.victim] = 0.0f32 }
+    srv.blows.push(move blow)
+}
+
+/// The place on `victim`'s body that something from `from` meets first.
+/// @derived ShooterGameServer.pdb AShooterWeapon::TickMeleeSwing, APrimalDinoCharacter::DoMeleeAttackTrace FHitResult::ImpactPoint
+fn ArkServer.meets_body(srv: ArkServer, from: Vec3, victim: u64) -> Vec3 {
+    let (center, shape) = srv.body_of(victim)
+    let way = center.sub(from)
+    if melee_capsule_contact(from, way, center, shape, 0.0f32) is .Some(t) { from.add(way.scale(t)) } else { center }
+}
+
+/// A creature's own blow on `victim`, by the attack in its `slot`.
+/// @derived ShooterGameServer.pdb APrimalDinoCharacter::DealDamage, FDinoAttackInfo MeleeDamageType, MeleeAttackImpulse
+fn ArkServer.creature_blow(srv: ArkServer, by: u64, slot: u64, victim: u64, asked: f32, dealt: f32) -> Blow {
+    let (from, _) = srv.body_of(by)
+    let kind = ""
+    let impulse = 0.0f32
+    if srv.dino_registry.bites.get_view(srv.gameplay.species_id[by]) is .Some(own) && slot < own.attacks.len() {
+        impulse = own.attacks[slot].impulse
+        if !own.attacks[slot].types.is_empty() { kind = own.attacks[slot].types[0].clone() }
+    }
+    Blow { victim, by: by.to_i32(), asked, dealt, kind, impulse, way: .Point, from, at: srv.meets_body(from, victim), bone: "" }
+}
+
+/// One `FHitResult`; where it met the body is told from the body itself.
+/// @derived ShooterGameServer.pdb APrimalCharacter::TakeDamage (0x004bc940) HitInfo.Location -= GetActorLocation
+priv fn hit_result(b: Blow, body: Vec3, victim: NetworkGuid) -> RepPropValue {
+    let way = b.at.sub(b.from)
+    let far = std.f32.sqrt(way.len_sq())
+    let back = if far > 0.001f32 { way.scale(-1.0f32 / far) } else { Vec3.new(0.0f32, 0.0f32, 1.0f32) }
+    let bone: NetName = if b.bone.is_empty() { .Hardcoded { index: 0u32 } } else { .Dynamic { text: b.bone.clone(), number: 0i32 } }
+    .Struct { fields: [
+        RepPropValue.Bool { v: true }, .Bool { v: false }, .Float { v: 1.0f32 },
+        .Vector { v: b.at.sub(body) }, .Vector { v: back }, .Vector { v: b.at }, .Vector { v: back }, .Vector { v: b.from }, .Vector { v: b.at },
+        .Float { v: 0.0f32 }, .Int32 { v: 0i32 }, .Object { v: NetworkGuid.invalid() }, .Object { v: victim },
+        .Name { v: bone }, .Int32 { v: 0i32 },
+    ].to_vec() }
+}
+
+/// The blow as connection `q` can read it.
+/// @derived ShooterGameServer.pdb APrimalCharacter::PlayHitEffectPoint (0x01384a50), PlayDyingPoint DamageTaken, DamageEvent, PawnInstigator, DamageCauser
+priv fn ArkServer.blow_args(mut srv: ArkServer, q: u64, b: Blow) -> Vec<RepPropValue> {
+    let kind = if b.kind.is_empty() { NetworkGuid.invalid() } else { srv.group_class_guid(b.kind.clone()) }
+    let event = [RepPropValue.Float { v: b.impulse }, .Float { v: b.asked }, .Int32 { v: 0i32 }, .Object { v: kind }].to_vec()
+    let (body, _) = srv.body_of(b.victim)
+    let hit = hit_result(b, body, srv.shown_guid(q, b.victim))
+    match b.way {
+        .Plain => {}
+        .Point => {
+            let way = b.at.sub(b.from)
+            let far = std.f32.sqrt(way.len_sq())
+            event.push(.Vector { v: if far > 0.001f32 { way.scale(1.0f32 / far) } else { Vec3.new(0.0f32, 0.0f32, -1.0f32) } })
+            event.push(hit)
+        }
+        .Blast { reach } => {
+            event.push(.Struct { fields: [RepPropValue.Float { v: 0.0f32 }, .Float { v: 0.0f32 }, .Float { v: reach }, .Float { v: 1.0f32 }].to_vec() })
+            event.push(.Vector { v: b.from })
+            event.push(.Array { items: [hit].to_vec() })
+        }
+    }
+    let by = if b.by >= 0i32 { srv.shown_guid(q, b.by.to_u64()) } else { NetworkGuid.invalid() }
+    [RepPropValue.Float { v: b.dealt }, .Struct { fields: move event }, .Object { v: by }, .Object { v: by }].to_vec()
+}
+
+/// A call on body `i`, creature or survivor, for connection `q` alone.
+/// @derived ShooterGameServer.pdb UNetDriver::ProcessRemoteFunction NetMulticast
+fn ArkServer.send_on_body(mut srv: ArkServer, q: u64, i: u64, name: str, args: Vec<RepPropValue>) {
+    if srv.actors.kind[i] != KIND_PLAYER { let _ = srv.send_dino_rpc(q, i, name, args); return }
+    if srv.peers[q].player_actor_idx == .Some(i) { let _ = srv.send_char_rpc(q, name, args); return }
+    let .Some(p) = srv.peer_playing(i) else { return }
+    srv.send_pawn_rpc(q, srv.peers[p].char_guid, name, args)
+}
+
+/// Tells everyone who sees them of this tick's blow `b`: `PlayHitEffect` or `PlayDying`, by how it landed.
+/// @derived ShooterGameServer.pdb APrimalCharacter::TakeDamage (0x004bc940), Die (0x004c3490) FDamageEvent::GetTypeID
+priv fn ArkServer.show_blow(mut srv: ArkServer, b: Blow, what: str) {
+    let way = match b.way { .Plain => "Generic", .Point => "Point", .Blast { .. } => "Radial" }
+    for q in 0..srv.peers.len() {
+        if srv.peers[q].blood_compat || !srv.shown_guid(q, b.victim).is_valid() { continue }
+        srv.send_on_body(q, b.victim, "$what$way", srv.blow_args(q, b))
+    }
+}
+
+/// Shows every blow of this tick, those a creature's own Blueprint has just let through included.
+/// @derived ShooterGameServer.pdb APrimalCharacter::TakeDamage (0x004bc940) PlayHitEffectPoint, PlayHitEffectRadial, PlayHitEffectGeneric
+fn ArkServer.show_blows(mut srv: ArkServer) {
+    let n = std.num.min(srv.actors.len(), srv.gameplay.len())
+    for i in 0..n {
+        let hurt = srv.gameplay.hurt[i]
+        if !(hurt > 0.0f32) { continue }
+        srv.gameplay.hurt[i] = 0.0f32
+        let by = srv.gameplay.hurt_by[i]
+        if by < 0i32 || by.to_u64() >= n { continue }
+        // A blow held back for a Blueprint is known already but for what it cost.
+        let waiting: Option<u64> = for k in 0..srv.blows.len() { if srv.blows[k].victim == i && srv.blows[k].dealt == 0.0f32 { break .Some(k) } } else { .None }
+        if waiting is .Some(k) { srv.blows[k].dealt = hurt; continue }
+        let from = by.to_u64()
+        srv.blows.push(if srv.actors.kind[from] == KIND_PLAYER {
+            Blow { victim: i, by, asked: hurt, dealt: hurt, kind: "", impulse: 0.0f32, way: .Plain, from: Vec3.zero(), at: Vec3.zero(), bone: "" }
+        } else { srv.creature_blow(from, 0u64, i, hurt, hurt) })
+    }
+    let blows = move srv.blows
+    srv.blows = Vec.new<Blow>()
+    for k in 0..blows.len() { if blows[k].dealt > 0.0f32 { srv.show_blow(blows[k], "PlayHitEffect") } }
+    srv.blows = move blows
+}
+
+/// Shows `i` fall to the last blow it took.
+/// @derived ShooterGameServer.pdb APrimalCharacter::Die (0x004c3490) PlayDyingPoint, PlayDyingRadial, PlayDyingGeneric
+fn ArkServer.show_dying(mut srv: ArkServer, i: u64) {
+    let last = Blow { victim: i, by: -1i32, asked: 0.0f32, dealt: 0.0f32, kind: "", impulse: 0.0f32, way: .Plain, from: Vec3.zero(), at: Vec3.zero(), bone: "" }
+    for k in 0..srv.blows.len() { if srv.blows[k].victim == i { last = srv.blows[k].clone() } }
+    srv.show_blow(last, "PlayDying")
+}

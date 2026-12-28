@@ -169,7 +169,7 @@ test "ARK-LandscapePigmentMap blends instance tint from cooked landscape splatma
         gpu_mesh: GpuMeshBuffer { vertex_bytes: Vec.new<u8>(), index_bytes: Vec.new<u8>(), vertex_count: 0u32, index_count: 0u32 },
         instance_mat4x3_bytes: std.bytes.Bytes.into_vec(move ib),
         instance_count: 1u32, diffuse_tex: .None, normal_tex: .None,
-        alpha_cutoff: 0.0f32, roughness: 0.68f32, specular: 0.28f32, pigment_contrib: 0.65f32,
+        alpha_cutoff: 0.0f32, roughness: 0.68f32, specular: 0.28f32, pigment_contrib: 0.65f32, cut_m: std.f32.MAX,
         min_x: 0.0f32, min_y: 0.0f32, min_z: 0.0f32, max_x: 1.0f32, max_y: 1.0f32, max_z: 1.0f32,
     }
     let sp0 = Vec.filled(4u64, 0u8); sp0[0] = 255u8

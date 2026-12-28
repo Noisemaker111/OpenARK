@@ -1,0 +1,215 @@
+/// What the buffs on a character say when something happens to it: a blow, sleep, death, a new controller, a creature
+/// looking for prey. Each runs the buff's own script, in the order its wearer got them.
+namespace blood_ark_bpvm
+
+/// One blow: what kind, and who dealt it from where.
+/// @derived ShooterGameServer.pdb FDamageEvent, FPointDamageEvent, FRadialDamageEvent
+pub struct Blow {
+    /// The damage type's class; empty for ARK's plain `UDamageType`.
+    pub kind: str
+    pub causer: Option<ObjectId>
+    pub from: Vec3
+    /// Whether it is a blast, which has a middle and no direction.
+    pub blast: bool
+}
+
+/// @derived ShooterGameServer.pdb UGameplayStatics::ApplyDamage FDamageEvent
+pub fn Blow.plain(causer: Option<ObjectId>) -> Blow { Blow { kind: "", causer, from: Vec3.zero(), blast: false } }
+
+fn Blow.type_value(blow: Blow) -> Value { .Class(if blow.kind.is_empty() { .None } else { .Some(blow.kind.clone()) }) }
+
+fn Blow.controller(blow: Blow, host: ArkNativeHost) -> Value {
+    .Object(if blow.causer is .Some(by) { host.get_controller_of(by) } else { .None })
+}
+
+/// Where the blow met its victim, as ARK fills it in for a script.
+/// @derived ShooterGameServer.pdb FDamageEvent::GetBestHitInfo, FPointDamageEvent::GetBestHitInfo
+priv fn Blow.hit_on(blow: Blow, host: ArkNativeHost, victim: ObjectId) -> (Value, Vec3) {
+    if blow.causer.is_none() || blow.blast { return (empty_hit_result_value(), Vec3.zero()) }
+    let at = host.get_actor_location(victim)
+    let along = Vec3.new(at.x - blow.from.x, at.y - blow.from.y, at.z - blow.from.z)
+    let far = std.f32.sqrt(along.x * along.x + along.y * along.y + along.z * along.z)
+    let way = if far > 0.0f32 { Vec3.new(along.x / far, along.y / far, along.z / far) } else { Vec3.zero() }
+    let back = Vec3.new(-way.x, -way.y, -way.z)
+    (make_hit_result_value(PhysicsHitResult { blocking_hit: true, start_penetrating: false, time: 1.0f32, distance: far, location: at, impact_point: at, normal: back, impact_normal: back, user_id: 0u32, face_index: -1i32 }, .Some(victim)), way)
+}
+
+/// What is left of a blow once every buff on its victim, and the damage type's own script, have had their say.
+/// @derived ShooterGameServer.pdb APrimalDinoCharacter::AdjustDamage (0x006962f0), AShooterCharacter::AdjustDamage (0x00b8c170), APrimalCharacter::AdjustDamage (0x004b9f40) ReceiveDamageMultiplier, ExtraReceiveDamageMultiplier
+pub fn ArkNativeHost.buffs_meet_blow(mut host: ArkNativeHost, victim: ObjectId, damage: f32, blow: Blow) -> f32 {
+    let left = damage
+    let on = host.active_buff_actors(victim)
+    let (hit, way) = blow.hit_on(host, victim)
+    for i in 0..on.len() {
+        let said = if host.held_flag(on[i], "bUseBP_AdjustDamageEx") {
+            host.raise(on[i], "BPAdjustDamage_Ex", [.Float(left), hit.clone(), .Vector(way), blow.controller(host), .Object(blow.causer), blow.type_value()])
+        } else {
+            host.raise(on[i], "BuffAdjustDamage", [.Float(left), hit.clone(), blow.controller(host), .Object(blow.causer), blow.type_value()])
+        }
+        if said is .Some(v) { left = v.as_f32() }
+    }
+    if blow.blast {
+        for i in 0..on.len() {
+            if host.raise_if(on[i], "bUseBPAdjustRadialDamage", "BPAdjustRadialDamage", [.Float(left), .Vector(blow.from), .None]) is .Some(v) { left = v.as_f32() }
+        }
+    }
+    if left == 0.0f32 { return 0.0f32 }
+    if !blow.kind.is_empty() && host.memory.classes.contains(ascii_lower(blow.kind)) {
+        let own = host.default_object(blow.kind)
+        if host.raise_if(own, "bUseBPAdjustDamage", "BPAdjustDamage", [.Object(.Some(victim)), .Float(left), .None, blow.controller(host), .Object(blow.causer)]) is .Some(v) { left = v.as_f32() }
+    }
+    for i in 0..on.len() { left = left * host.held_num(on[i], "ReceiveDamageMultiplier") }
+    if host_get_prop_opt(host, victim, "ExtraReceiveDamageMultiplier") is .Some(v) { left = left * v.as_f32() }
+    left
+}
+
+/// Tells the buffs what a blow came to, before it is taken.
+/// @derived ShooterGameServer.pdb APrimalDinoCharacter::AdjustDamage (0x006962f0), AShooterCharacter::AdjustDamage (0x00b8c170) bUsePostAdjustDamage
+pub fn ArkNativeHost.buffs_see_blow(mut host: ArkNativeHost, victim: ObjectId, damage: f32, blow: Blow) {
+    let on = host.active_buff_actors(victim)
+    let (hit, _) = blow.hit_on(host, victim)
+    for i in 0..on.len() {
+        let _ = host.raise_if(on[i], "bUsePostAdjustDamage", "BuffPostAdjustDamage", [.Float(damage), hit.clone(), blow.controller(host), .Object(blow.causer), blow.type_value()])
+    }
+}
+
+/// Tells the buffs their wearer has been hurt.
+/// @derived ShooterGameServer.pdb APrimalCharacter::TakeDamage (0x004bc940) bNotifyDamage
+pub fn ArkNativeHost.buffs_feel_blow(mut host: ArkNativeHost, victim: ObjectId, damage: f32, blow: Blow) {
+    let on = host.active_buff_actors(victim)
+    for i in 0..on.len() {
+        let _ = host.raise_if(on[i], "bNotifyDamage", "NotifyDamage", [.Float(damage), blow.type_value(), blow.controller(host), .Object(blow.causer)])
+    }
+}
+
+/// Tells the buffs their wearer has died, the newest first.
+/// @derived ShooterGameServer.pdb APrimalCharacter::PlayDying
+pub fn ArkNativeHost.buffs_see_death(mut host: ArkNativeHost, who: ObjectId) {
+    let on = host.active_buff_actors(who)
+    for k in 0..on.len() { let _ = host.raise(on[on.len() - 1u64 - k], "BPInstigatorDied", []) }
+}
+
+/// Tells the buffs their wearer has fallen asleep or woken.
+/// @derived ShooterGameServer.pdb APrimalCharacter::SetSleeping
+pub fn ArkNativeHost.buffs_see_sleep(mut host: ArkNativeHost, who: ObjectId, sleeps: bool) {
+    let on = host.active_buff_actors(who)
+    for i in 0..on.len() { let _ = host.raise(on[i], "BPInstigatorSleeped", [.Bool(sleeps)]) }
+}
+
+/// Tells the buffs who controls their wearer now.
+/// @derived ShooterGameServer.pdb APrimalCharacter::PossessedBy bDeactivated
+pub fn ArkNativeHost.buffs_see_possession(mut host: ArkNativeHost, who: ObjectId, by: ObjectId) {
+    let on = host.active_buff_actors(who)
+    for i in 0..on.len() {
+        if !host.held_flag(on[i], "bDeactivated") { let _ = host.raise(on[i], "BPInstigatorPossessed", [.Object(.Some(by))]) }
+    }
+}
+
+/// Tells the buffs their wearer now walks, falls, swims or flies.
+/// @derived ShooterGameServer.pdb APrimalCharacter::OnMovementModeChanged bUseBPOnInstigatorMovementModeChangedNotify; EMovementMode
+pub fn ArkNativeHost.buffs_see_mode(mut host: ArkNativeHost, who: ObjectId, was: u8, now: u8) {
+    let on = host.active_buff_actors(who)
+    for i in 0..on.len() {
+        let _ = host.raise_if(on[i], "bUseBPOnInstigatorMovementModeChangedNotify", "BPOnInstigatorMovementModeChangedNotify", [.Byte(was), .Byte(0u8), .Byte(now), .Byte(0u8)])
+    }
+}
+
+/// Tells the buffs of experience their wearer earned: what it kept, what it was worth, and how it was earned (`EXPType`).
+/// @derived ShooterGameServer.pdb UPrimalCharacterStatusComponent::AddExperience (0x00580d10) bNotifyExperienceGained
+pub fn ArkNativeHost.buffs_see_experience(mut host: ArkNativeHost, who: ObjectId, kept: f32, worth: f32, how: u8) {
+    let on = host.active_buff_actors(who)
+    for i in 0..on.len() { let _ = host.raise_if(on[i], "bNotifyExperienceGained", "BPNotifyExperienceGained", [.Float(kept), .Float(worth), .Byte(how)]) }
+}
+
+/// How fast the wearer may go against its usual, by its own multiplier and what each buff makes of it.
+/// @derived ShooterGameServer.pdb APrimalCharacter::GetExtraMaxSpeedModifier (0x004fab60)
+pub fn ArkNativeHost.extra_max_speed(mut host: ArkNativeHost, who: ObjectId) -> f32 {
+    let out = match host_get_prop_opt(host, who, "ExtraMaxSpeedModifier") { .Some(v) => v.as_f32(), .None => 1.0f32 }
+    let on = host.active_buff_actors(who)
+    for i in 0..on.len() {
+        if host.held_flag(on[i], "bDeactivated") { continue }
+        if host.raise_if(on[i], "bUseBPOverrideExtraMaxSpeedModifier", "BPOverrideExtraMaxSpeedModifier", [.Float(out)]) is .Some(v) { out = v.as_f32() }
+    }
+    out
+}
+
+/// Whether a buff keeps its wearer from running.
+/// @derived ShooterGameServer.pdb AShooterCharacter::IsRunning (0x00b2b850), APrimalCharacter::IsRunning, APrimalBuff::PreventRunning (0x0043d6a0)
+pub fn ArkNativeHost.buffs_stop_running(mut host: ArkNativeHost, who: ObjectId) -> bool {
+    let on = host.active_buff_actors(who)
+    for i in 0..on.len() {
+        if host.raise_if(on[i], "bUseBPPreventRunning", "BPPreventRunning", []) is .Some(v) { if v.as_bool() { return true } }
+    }
+    false
+}
+
+/// Whether a buff keeps the creature that wears it on the ground.
+/// @derived ShooterGameServer.pdb APrimalDinoCharacter::SetFlight, APrimalDinoCharacter::HasBuffPreventingFlight (0x0065be50), APrimalBuff::PreventFlight (0x0043da20)
+pub fn ArkNativeHost.buffs_stop_flight(mut host: ArkNativeHost, who: ObjectId) -> bool {
+    let on = host.active_buff_actors(who)
+    for i in 0..on.len() {
+        if host.held_flag(on[i], "bDeactivated") { continue }
+        if host.raise_if(on[i], "bUseBPPreventFlight", "BPPreventflight", []) is .Some(v) { if v.as_bool() { return true } }
+    }
+    false
+}
+
+/// Whether a buff hides its wearer from `seeker`: by its script, or by the classes it hides from and how near each must come.
+/// @derived ShooterGameServer.pdb APrimalBuff::PreventActorTargeting_Implementation (0x0043ce60) PreventActorClassesTargeting, PreventActorClassesTargetingRanges
+priv fn ArkNativeHost.buff_hides(mut host: ArkNativeHost, buff: ObjectId, who: ObjectId, seeker: ObjectId) -> bool {
+    if host.raise(buff, "PreventActorTargeting", [.Object(.Some(seeker))]) is .Some(v) { return v.as_bool() }
+    // Of characters only a wild creature, a team under 50000, is fooled by its class alone.
+    if host.is_a(seeker, "PrimalCharacter") && host.held(seeker, "TargetingTeam").as_i32() > 49_999i32 { return false }
+    let classes = host.held_classes(buff, "PreventActorClassesTargeting")
+    let (there, here) = (host.get_actor_location(seeker), host.get_actor_location(who))
+    let gap = Vec3.new(there.x - here.x, there.y - here.y, there.z - here.z)
+    let far = std.f32.sqrt(gap.x * gap.x + gap.y * gap.y + gap.z * gap.z)
+    for i in 0..classes.len() {
+        if host.is_a(seeker, classes[i]) && far > host.held_row(buff, "PreventActorClassesTargetingRanges", i) { return true }
+    }
+    false
+}
+
+/// Whether any buff on `who` could hide it from somebody, so whoever looks at it has to ask.
+/// @derived ShooterGameServer.pdb APrimalBuff::PreventActorTargeting_Implementation (0x0043ce60)
+pub fn ArkNativeHost.buffs_may_hide(host: ArkNativeHost, who: ObjectId) -> bool {
+    let on = host.active_buff_actors(who)
+    for i in 0..on.len() {
+        if !host.held_classes(on[i], "PreventActorClassesTargeting").is_empty() { return true }
+        if host.memory.resolve_function(.Some(on[i]), .None, "PreventActorTargeting") is .Some(.Blueprint(_)) { return true }
+    }
+    false
+}
+
+/// Whether a buff on `who` changes what it wants to hunt.
+/// @derived ShooterGameServer.pdb APrimalDinoAIController::GetTargetingDesire (0x005aabd0) bUseBPOverrideTargetingDesire
+pub fn ArkNativeHost.buffs_choose_prey(host: ArkNativeHost, who: ObjectId) -> bool {
+    let on = host.active_buff_actors(who)
+    for i in 0..on.len() { if host.held_flag(on[i], "bUseBPOverrideTargetingDesire") { return true } }
+    false
+}
+
+/// Whether the buffs on `who` keep `seeker` from going for it at all.
+/// @derived ShooterGameServer.pdb APrimalDinoCharacter::GetBaseTargetingDesire, AShooterCharacter::GetBaseTargetingDesire bForceUsePreventTargeting; APrimalStructureTurret::FindTarget bForceUsePreventTargetingTurret
+pub fn ArkNativeHost.buffs_hide(mut host: ArkNativeHost, who: ObjectId, seeker: ObjectId) -> bool {
+    let turret = host.is_a(seeker, "PrimalStructureTurret")
+    let wild = host.is_dino(who) && host.held(who, "TargetingTeam").as_i32() < 50_000i32
+    let on = host.active_buff_actors(who)
+    for i in 0..on.len() {
+        if turret && !host.held_flag(on[i], "bForceUsePreventTargetingTurret") { continue }
+        if !turret && wild && !host.held_flag(on[i], "bForceUsePreventTargeting") { continue }
+        if host.buff_hides(on[i], who, seeker) { return true }
+    }
+    false
+}
+
+/// What a hunter makes of prey worth `desire` once the hunter's own buffs have had their say; under 0 is never.
+/// @derived ShooterGameServer.pdb APrimalDinoAIController::GetTargetingDesire (0x005aabd0) bUseBPOverrideTargetingDesire
+pub fn ArkNativeHost.buffs_weigh_prey(mut host: ArkNativeHost, hunter: ObjectId, prey: ObjectId, desire: f32) -> f32 {
+    let out = desire
+    let on = host.active_buff_actors(hunter)
+    for i in 0..on.len() {
+        if host.raise_if(on[i], "bUseBPOverrideTargetingDesire", "BPOverrideTargetingDesire", [.Object(.Some(prey)), .Float(out)]) is .Some(v) { out = v.as_f32() }
+    }
+    if out < 0.0f32 { -1.0f32 } else { out }
+}

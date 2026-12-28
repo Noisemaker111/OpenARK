@@ -20,13 +20,23 @@ if [ ! -x /opt/depotdownloader/DepotDownloader ]; then
   rm -f "$zip"
 fi
 mkdir -p "$part/ShooterGame/Content/Mods"
-# All at once: one after another the eight mods took a minute by themselves.
-(cd /opt/depotdownloader && ./DepotDownloader -app 376030 -os linux -dir "$part" ${ARK_FILES:+-filelist "$ARK_FILES"} -max-downloads "${ARK_DOWNLOADS:-32}" >/tmp/depot.log 2>&1) || { tail -5 /tmp/depot.log; exit 1; } &
+# All at once: one after another the eight mods took a minute by themselves. Started together one of them crashes now and then
+# before it fetches anything, so each gets three tries; what is already there is not fetched again.
+fetch() { # <log> <argument>...
+  local log=$1 try
+  shift
+  for try in 1 2 3; do
+    (cd /opt/depotdownloader && ./DepotDownloader "$@") >"$log" 2>&1 && return
+    echo "$(basename "$log") failed (try $try): $(grep -m3 -i 'exception\|error' "$log" || tail -3 "$log")"
+  done
+  return 1
+}
+fetch /tmp/depot.log -app 376030 -os linux -dir "$part" ${ARK_FILES:+-filelist "$ARK_FILES"} -max-downloads "${ARK_DOWNLOADS:-32}" &
 waits=$!
 for id in ${ARK_MODS:-1404697612 1967741708 1428596566 569786012 761535755 562231559 731604991 2016338122}; do
-  { /opt/depotdownloader/DepotDownloader -app 346110 -pubfile "$id" -dir "$part.mod-$id" >"/tmp/depot-mod-$id.log" 2>&1 &&
+  { fetch "/tmp/depot-mod-$id.log" -app 346110 -pubfile "$id" -dir "$part.mod-$id" &&
     bun "$(dirname "$0")/workshop-unpack.ts" "$part.mod-$id" "$part/ShooterGame/Content/Mods" "$id" &&
-    rm -rf "$part.mod-$id"; } || { tail -5 "/tmp/depot-mod-$id.log"; exit 1; } &
+    rm -rf "$part.mod-$id"; } &
   waits="$waits $!"
 done
 for pid in $waits; do wait "$pid"; done

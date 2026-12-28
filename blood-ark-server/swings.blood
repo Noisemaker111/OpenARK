@@ -230,17 +230,18 @@ fn ArkServer.land_swing(mut srv: ArkServer, pi: u64, ai: u64, is_alt: bool) need
         let eff_mults = eval_ini_multipliers(srv.bp_runtime, srv.multipliers)
         let kind = wspec.kind.to_u64()
         let reaches = if kind < srv.weapon_damage.len() && srv.weapon_damage[kind] is .Some(cooked) { srv.creature_damage_factor(vi, cooked.type_ancestry, .None) } else { 1.0f32 }
-        let _ = apply_damage_and_torpor(
-            mut srv.actors,
-            mut srv.gameplay,
-            vi,
-            ai.to_i32(),
-            wspec.melee_damage * reaches * srv.inventories[ai].held_damage_factor() * srv.buff_melee_factor(ai),
-            wspec.torpor_damage * reaches,
-            eff_mults,
-        )
+        let kind_of_blow = if kind < srv.weapon_damage.len() && srv.weapon_damage[kind] is .Some(cooked) { cooked.type_package.clone() } else { "" }
+        let power = reaches * attack_power(srv.actors, srv.gameplay, ai.to_i32(), eff_mults)
+        let dealt = armor_reduce(mut srv.gameplay, vi, wspec.melee_damage * power * srv.inventories[ai].held_damage_factor() * srv.buff_melee_factor(ai))
+        let hit = srv.take_blow(vi, ai.to_i32(), dealt, 0.0f32, wspec.torpor_damage * power, kind_of_blow, .None)
+        let what = ("", 0.0f32)
+        if kind < srv.weapon_damage.len() && srv.weapon_damage[kind] is .Some(cooked) && !cooked.type_ancestry.is_empty() { what = (cooked.type_ancestry[0].clone(), cooked.impulse) }
+        let from = srv.eye_of(ai)
+        let at = srv.meets_body(from, vi)
+        srv.strike(Blow { victim: vi, by: ai.to_i32(), asked: wspec.melee_damage, dealt: hit.damage_dealt, kind: what.0, impulse: what.1, way: .Point, from, at, bone: "" })
         srv.total_weapon_hits += 1u64
     } else {
+        if srv.swing_at_body(pi, ai, wspec.kind) { return }
         if srv.try_harvest_nearby_corpse(pi, ai, wspec.kind) { return }
         if !is_alt && srv.swing_at_structure(pi, ai, wspec.kind) {
             srv.wear_weapon(pi, ai, 1.0f32)

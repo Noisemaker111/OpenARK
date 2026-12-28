@@ -228,7 +228,7 @@ priv fn ArkServer.structure_strikes_back(mut srv: ArkServer, by: u64, damage: f3
     let armor = load_armor_facts(srv.dino_registry.roots, package_of_class_path(s.text("ReturnDamageType")))
     let amount = s.number("ReturnDamageAmount")
     let dealt = if armor.physical { armor_reduce(mut srv.gameplay, by, amount) } else { amount }
-    let _ = apply_final_damage(mut srv.actors, mut srv.gameplay, by, -1i32, dealt, 0.0f32)
+    let _ = srv.take_blow(by, -1i32, dealt, 0.0f32, 0.0f32, package_of_class_path(s.text("ReturnDamageType")), .None)
 }
 
 /// The marker on the screen of a survivor whose shot struck a structure.
@@ -289,12 +289,4 @@ priv fn ArkServer.log_structure_end(mut srv: ArkServer, si: u64, by: Option<u64>
         let owner = srv.structures.structures[si].owner_name.clone()
         srv.add_tribe_log(theirs, "<RichColor Color=\"1, 0.75, 0.3, 1\">$who destroyed their '$name ($owner)')!</>")
     }
-}
-
-/// @derived ShooterGameServer.pdb AShooterCharacter::GetDescriptiveName PlayerName " - Lvl ", APrimalDinoCharacter::GetDescriptiveName
-fn ArkServer.name_in_logs(mut srv: ArkServer, i: u64) -> str needs { std.sys.Fs } {
-    let level = srv.gameplay.base_level[i] + srv.gameplay.extra_level[i].to_i32()
-    if srv.actors.kind[i] == KIND_PLAYER { return "${srv.metadata[i].player_name} - Lvl $level" }
-    let species = srv.species_name(srv.metadata[i].class_name.clone())
-    if srv.metadata[i].tamed_name.is_empty() { "$species - Lvl $level" } else { "${srv.metadata[i].tamed_name} - Lvl $level ($species)" }
 }

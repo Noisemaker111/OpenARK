@@ -21,6 +21,15 @@ pub struct CookedIngredient {
     pub exact_class: bool
     /// Catalog items that are subclasses of the asked class (`RecipeBook::link_subclasses`).
     pub subkinds: Vec<u16>
+    /// How much more of it a better item takes, per point of rating, and the power that is raised to.
+    pub per_rating: f32
+    pub rating_power: f32
+}
+
+/// `qty` of one item, asked for as a plain resource is.
+/// @derived ShooterGameServer.pdb UPrimalItem::UPrimalItem (0x007a4cb0) ResourceRequirementRatingIncreasePercentage, ResourceRequirementIncreaseRatingPower
+fn CookedIngredient.of(kind: u16, qty: u32) -> CookedIngredient {
+    CookedIngredient { kind, class_name: "", qty, package_path: "", exact_class: false, subkinds: Vec.new<u16>(), per_rating: 0.5f32, rating_power: 1.0f32 }
 }
 
 @derive(Eq, Show)
@@ -33,6 +42,19 @@ pub struct CookedRecipe {
     pub seconds: f32
     /// A new stack goes to the first free hotbar slot (`UPrimalItem::AllowSlotting`).
     pub slots: bool
+    /// What mending one takes, when that is not what making one does, and whether its quality raises that too.
+    pub repairs: Option<Vec<CookedIngredient>>
+    pub repairs_scale: bool
+    /// No faster than this, however fast the bench.
+    pub least_seconds: f32
+    /// Making it leaves nothing in the bag: what it is for happens by itself.
+    pub gives_nothing: bool
+}
+
+/// A recipe of `ingredients` with everything else as a plain item has it.
+/// @derived ShooterGameServer.pdb UPrimalItem::UPrimalItem (0x007a4cb0)
+fn CookedRecipe.of(kind: u16, move ingredients: Vec<CookedIngredient>) -> CookedRecipe {
+    CookedRecipe { kind, ingredients, output_qty: STOCK_CRAFTING_GIVE_ITEM_COUNT, craft_xp: STOCK_BASE_CRAFTING_XP, auto_craft: false, seconds: 5.0f32, slots: false, repairs: .None, repairs_scale: false, least_seconds: 0.1f32, gives_nothing: false }
 }
 
 @derive(Eq, Show)
@@ -361,10 +383,10 @@ fn cooked_inventory_template(roots: ArkMapRoots, class_path: str) -> Option<(blo
 
 /// The two native inventory classes a Blueprint can extend.
 /// @derived ShooterGameServer.pdb UPrimalInventoryComponent, UPrimalInventoryComponent_Static
-priv fn is_native_inventory(name: str) -> bool { name == "PrimalInventoryComponent" || name == "PrimalInventoryComponent_Static" }
+fn is_native_inventory(name: str) -> bool { name == "PrimalInventoryComponent" || name == "PrimalInventoryComponent_Static" }
 
 /// @derived ShooterGameServer.pdb APrimalStructureItemContainer::PreInitializeComponents (0x009aed70), UObjectBaseUtility::IsA on UPrimalInventoryComponent
-priv fn is_cooked_inventory_class(roots: ArkMapRoots, package_path: str) -> bool needs { std.sys.Fs } {
+fn is_cooked_inventory_class(roots: ArkMapRoots, package_path: str) -> bool needs { std.sys.Fs } {
     let cur = package_path.clone()
     for _ in 0..12 {
         if !cur.starts_with("/Game/") { break }
@@ -414,35 +436,22 @@ fn cooked_f32(v: blood_ark_core.PropertyValue) -> Option<f32> {
     match v { .F32Bits { bits } => .Some(std.f32.from_bits(bits)), _ => .None }
 }
 
-/// @derived ShooterGameServer.pdb UPrimalItem::UPrimalItem (0x007a4cb0) cooked UPrimalItem::BaseCraftingResourceRequirements
-fn read_ingredients(roots: ArkMapRoots, pkg: blood_ark_core.UassetPackage, v: blood_ark_core.PropertyValue) -> Vec<CookedIngredient> {
+/// What a list of `FCraftingResourceRequirement` asks for.
+/// @derived ShooterGameServer.pdb FCraftingResourceRequirement BaseResourceRequirement, ResourceItemType, bCraftingRequireExactResourceType
+fn asked_items(roots: ArkMapRoots, mut book: ClassBook, s: ClassSettings, name: str) -> Vec<CookedIngredient> needs { std.sys.Fs } {
     let out = Vec.new<CookedIngredient>()
-    if v is .Array { items } {
-        for i in 0..items.len() {
-            if items[i] is .Struct { props } {
-                let amount = 0.0f32
-                let class_index = 0i32
-                let exact_class = false
-                for j in 0..props.props.len() {
-                    let p = props.props[j]
-                    let name = pkg.name(p.name)
-                    if name == "BaseResourceRequirement" {
-                        amount = cooked_f32(p.value) ?? 0.0f32
-                    } else if name == "ResourceItemType" {
-                        if p.value is .Object { index } { class_index = index }
-                    } else if name == "bCraftingRequireExactResourceType" && p.tag is .Bool { value } {
-                        exact_class = value != 0u8
-                    }
-                }
-                if amount <= 0.0f32 || class_index == 0i32 { continue }
-                out.push(CookedIngredient {
-                    kind: roots.item_kind(import_package_path(pkg, class_index)),
-                    class_name: import_object_name(pkg, class_index),
-                    qty: std.f32.floor(amount + 0.5f32).to_u32(),
-                    package_path: import_package_path(pkg, class_index), exact_class, subkinds: Vec.new<u16>(),
-                })
-            }
-        }
+    let rows = s.list(name)
+    for i in 0..rows.len() {
+        let amount = rows[i].field("BaseResourceRequirement").as_number()
+        let class = rows[i].field("ResourceItemType").as_text()
+        if amount <= 0.0f32 || class.is_empty() { continue }
+        let package = package_of_class_path(class)
+        let at = book.find(roots, package)
+        out.push(CookedIngredient {
+            kind: roots.item_kind(package), class_name: after_last_dot(class), qty: std.f32.floor(amount + 0.5f32).to_u32(),
+            package_path: package, exact_class: rows[i].field("bCraftingRequireExactResourceType").as_flag(), subkinds: Vec.new<u16>(),
+            per_rating: book.classes[at].number("ResourceRequirementRatingIncreasePercentage"), rating_power: book.classes[at].number("ResourceRequirementIncreaseRatingPower"),
+        })
     }
     out
 }
@@ -450,66 +459,39 @@ fn read_ingredients(roots: ArkMapRoots, pkg: blood_ark_core.UassetPackage, v: bl
 /// Reads one item Blueprint's effective crafting recipe. `.None` when the cooked asset is missing.
 /// @derived ShooterGameServer.pdb UPrimalItem::UPrimalItem (0x007a4cb0) cooked UPrimalItem::BaseCraftingResourceRequirements
 pub fn read_cooked_recipe(roots: ArkMapRoots, kind: u16) -> Option<CookedRecipe> needs { std.sys.Fs } {
-    read_cooked_recipe_of(roots, kind, item_spec(kind).blueprint_path)
+    let book = ClassBook.new()
+    read_cooked_recipe_of(roots, mut book, kind, item_spec(kind).blueprint_path)
 }
 
 /// The same for a class outside the catalog, by its path.
 /// @derived ShooterGameServer.pdb UPrimalItem::UPrimalItem (0x007a4cb0) cooked UPrimalItem::BaseCraftingResourceRequirements
-pub fn read_cooked_recipe_of(roots: ArkMapRoots, kind: u16, class_path: str) -> Option<CookedRecipe> needs { std.sys.Fs } {
-    let package_path = package_of_class_path(class_path)
-    let ingredients: Option<Vec<CookedIngredient>> = .None
-    let output: Option<i32> = .None
-    let xp: Option<f32> = .None
-    let auto: Option<bool> = .None
-    let seconds: Option<f32> = .None
-    let can_slot: Option<bool> = .None
-    let item_type: Option<str> = .None
-    let found = walk_class_defaults(roots, package_path) { pkg, props =>
-        for i in 0..props.props.len() {
-            let p = props.props[i]
-            let name = pkg.name(p.name)
-            if name == "BaseCraftingResourceRequirements" && ingredients.is_none() {
-                ingredients = .Some(read_ingredients(roots, pkg, p.value))
-            } else if name == "CraftingGiveItemCount" && output.is_none() {
-                output = cooked_i32(p.value)
-            } else if name == "BaseCraftingXP" && xp.is_none() {
-                xp = cooked_f32(p.value)
-            } else if name == "BlueprintTimeToCraft" && seconds.is_none() {
-                seconds = cooked_f32(p.value)
-            } else if name == "bCanSlot" && can_slot.is_none() && p.tag is .Bool { value } {
-                can_slot = .Some(value != 0u8)
-            } else if name == "MyItemType" && item_type.is_none() {
-                if p.value is .Enum { v } { item_type = .Some(pkg.name(v)) }
-                if p.value is .Name { v } { item_type = .Some(pkg.name(v)) }
-            } else if name == "bAutoCraftBlueprint" && auto.is_none() && p.tag is .Bool { value } {
-                auto = .Some(value != 0u8)
-            }
-        }
-        false
-    }
-    if found == 0u64 { return .None }
-    let out_qty = match output {
-        .Some(n) => if n > 0i32 { n.to_u32() } else { STOCK_CRAFTING_GIVE_ITEM_COUNT }
-        .None => STOCK_CRAFTING_GIVE_ITEM_COUNT
-    }
-    .Some(CookedRecipe {
-        kind,
-        ingredients: ingredients ?? Vec.new<CookedIngredient>(),
-        output_qty: out_qty,
-        craft_xp: xp ?? STOCK_BASE_CRAFTING_XP,
-        auto_craft: auto ?? false,
-        seconds: seconds ?? 5.0f32,
-        // Native `bCanSlot` is true (resources cook it false); equipment is worn, not slotted.
-        slots: (can_slot ?? true) && !((item_type ?? "").ends_with("::Equipment")),
-    })
+pub fn read_cooked_recipe_of(roots: ArkMapRoots, mut book: ClassBook, kind: u16, class_path: str) -> Option<CookedRecipe> needs { std.sys.Fs } {
+    let s = read_class_settings(roots, package_of_class_path(class_path))
+    if s.native.is_empty() { return .None }
+    let r = CookedRecipe.of(kind, asked_items(roots, mut book, s, "BaseCraftingResourceRequirements"))
+    // Made this many times over, each time as many as the class says one is.
+    let each = if s.whole("CraftingGivesItemQuantityOverride") != 0i32 { s.whole("CraftingGivesItemQuantityOverride") } else { std.num.max(s.whole("ItemQuantity"), 1i32) }
+    let made = s.whole("CraftingGiveItemCount") * each
+    r.output_qty = if made > 0i32 { made.to_u32() } else { STOCK_CRAFTING_GIVE_ITEM_COUNT }
+    r.craft_xp = s.number("BaseCraftingXP")
+    r.auto_craft = s.on("bAutoCraftBlueprint")
+    r.seconds = s.number("BlueprintTimeToCraft")
+    r.least_seconds = s.number("MinBlueprintTimeToCraft")
+    // Equipment is worn, not slotted.
+    r.slots = s.on("bCanSlot") && s.text("MyItemType") != "Equipment"
+    r.gives_nothing = s.on("bCraftDontActuallyGiveItem")
+    if s.on("bOverrideRepairingRequirements") { r.repairs = .Some(asked_items(roots, mut book, s, "OverrideRepairingRequirements")) }
+    r.repairs_scale = s.on("bScaleOverridenRepairingRequirements") || !s.text("WeaponTemplate").is_empty()
+    .Some(move r)
 }
 
 /// Loads the recipe of every catalog item that has one.
 /// @derived ShooterGameServer.pdb UPrimalItem::UPrimalItem (0x007a4cb0) cooked UPrimalItem::BaseCraftingResourceRequirements
 pub fn load_recipe_book(roots: ArkMapRoots) -> RecipeBook needs { std.sys.Fs } {
     let book = RecipeBook.empty()
+    let classes = ClassBook.new()
     for k in 1u16..=MAX_ITEM_KIND {
-        if read_cooked_recipe(roots, k) is .Some(r) {
+        if read_cooked_recipe_of(roots, mut classes, k, item_spec(k).blueprint_path) is .Some(r) {
             if !r.ingredients.is_empty() { book.recipes.push(move r) }
         }
     }

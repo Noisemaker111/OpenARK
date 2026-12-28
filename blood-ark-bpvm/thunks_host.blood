@@ -32,11 +32,10 @@ pub const STAT_CRAFTING: u64 = 11
 
 pub const MOVE_NONE: u8 = 0u8
 pub const MOVE_WALKING: u8 = 1u8
-pub const MOVE_NAV_WALKING: u8 = 2u8
-pub const MOVE_FALLING: u8 = 3u8
-pub const MOVE_SWIMMING: u8 = 4u8
-pub const MOVE_FLYING: u8 = 5u8
-pub const MOVE_CUSTOM: u8 = 6u8
+pub const MOVE_FALLING: u8 = 2u8
+pub const MOVE_SWIMMING: u8 = 3u8
+pub const MOVE_FLYING: u8 = 4u8
+pub const MOVE_CUSTOM: u8 = 5u8
 
 @derive(Copy, Eq, Show)
 pub struct CharacterMovementState {
@@ -46,6 +45,8 @@ pub struct CharacterMovementState {
     pub pending_impulse: Vec3
     pub movement_mode: u8
     pub custom_mode: u8
+    /// How much of the body is under water, 0 to 1.
+    pub immersion: f32
     pub max_speed: f32
     pub just_teleported: bool
 }
@@ -58,6 +59,7 @@ pub fn CharacterMovementState.at(loc: Vec3) -> CharacterMovementState {
         pending_impulse: Vec3.zero(),
         movement_mode: MOVE_WALKING,
         custom_mode: 0u8,
+        immersion: 0.0f32,
         max_speed: 600.0f32,
         just_teleported: false,
     }
@@ -506,6 +508,8 @@ pub struct ArkNativeHost {
     pub status_extras: Map<u64, StatusExtras> = Map.new()
     name_numbers: Map<str, i32> = Map.new()
     pub script_faults: Vec<ScriptFault> = []
+    /// What scripts want done that only the server's world can do; the server takes these each tick.
+    pub asked: Vec<AskedOfServer> = []
     nested_scripts: u32 = 0u32
     /// What every call named so far leads to, and copies of the functions called, both kept by `call_cache.blood`.
     known_calls: Map<str, KnownCall> = Map.new()
@@ -710,6 +714,10 @@ pub fn ArkNativeHost.resolve_function(
         }
         return .Some(.Native { class_hint: move eff_cls, func_name: func_name.clone() })
     }
+    // An event of ARK's own that no Blueprint here has: calling it does nothing.
+    if host.thunks_enabled && unanswered_event(ascii_lower(func_name)).is_some() {
+        return .Some(.Native { class_hint: match class_hint { .Some(c) => .Some(c.clone()), .None => .None }, func_name: func_name.clone() })
+    }
     .None
 }
 
@@ -862,6 +870,8 @@ pub fn ArkNativeHost.get_property(host: ArkNativeHost, obj: ObjectId, prop: str)
     if eq_ignore_ascii_case(prop, "CharacterMovement") && host.movement.contains(obj.id) {
         return .Object(.Some(obj))
     }
+    // A creature stands for its own movement component.
+    if eq_ignore_ascii_case(prop, "MovementMode") && host.movement.get_view(obj.id) is .Some(m) { return .Byte(m.movement_mode) }
     host.memory.get_property(obj, prop)?
 }
 
@@ -1227,17 +1237,16 @@ pub fn ArkNativeHost.lookup_item(host: ArkNativeHost, item_vm_id: ObjectId) -> O
     .None
 }
 
-/// What `base_damage` comes to for `victim`, after what they wear and every buff on them.
+/// What `base_damage` comes to for `victim`, after every buff on them and what they wear.
 /// @derived ShooterGameServer.pdb APrimalCharacter::AdjustDamage
-pub fn ArkNativeHost.adjusted_damage(host: ArkNativeHost, victim: ObjectId, base_damage: f32) -> f32 {
+fn ArkNativeHost.adjusted_damage(mut host: ArkNativeHost, victim: ObjectId, base_damage: f32, blow: Blow) -> f32 {
+    let dmg = host.buffs_meet_blow(victim, base_damage, blow)
     let armor = match host.inventories.get_view(victim.id) { .Some(inv) => inv.total_equipped_armor(), .None => 0.0f32 }
-    let dmg = base_damage
-    let on = host.active_buff_actors(victim)
-    for i in 0..on.len() { dmg = dmg * host.held_num(on[i], "ReceiveDamageMultiplier") }
     if armor > 0.0f32 {
         let divisor = if host.is_dino(victim) { 4.0f32 } else { 1.0f32 }
         dmg = dmg * (100.0f32 / (100.0f32 + divisor * armor))
     }
+    host.buffs_see_blow(victim, dmg, blow)
     dmg
 }
 
@@ -1246,16 +1255,24 @@ pub fn ArkNativeHost.apply_gameplay_damage(
     mut host: ArkNativeHost,
     victim: ObjectId,
     base_damage: f32,
-    _causer: Option<ObjectId>,
+    causer: Option<ObjectId>,
 ) -> f32 {
+    host.deal_blow(victim, base_damage, Blow.plain(causer))
+}
+
+/// A blow a script deals: what is left of it comes off the victim's health, and its buffs are told.
+/// @derived ShooterGameServer.pdb APrimalCharacter::TakeDamage (0x004bc940)
+pub fn ArkNativeHost.deal_blow(mut host: ArkNativeHost, victim: ObjectId, base_damage: f32, move blow: Blow) -> f32 {
     if base_damage <= 0.0f32 || !host.memory.has_object(victim) {
         return 0.0f32
     }
-    let dmg = host.adjusted_damage(victim, base_damage)
+    if blow.causer is .Some(by) && !blow.blast { blow.from = host.get_actor_location(by) }
+    let dmg = host.adjusted_damage(victim, base_damage, blow)
     let st = host.take_or_init_status(victim)
     let next_hp = st.current_values[STAT_HEALTH] - dmg
     st.current_values[STAT_HEALTH] = if next_hp < 0.0f32 { 0.0f32 } else { next_hp }
     host.statuses.insert(victim.id, move st)
+    host.buffs_feel_blow(victim, dmg, blow)
     dmg
 }
 
@@ -1567,6 +1584,9 @@ pub fn ArkNativeHost.resolve_object(mut host: ArkNativeHost, path: str) -> Optio
 pub fn has_native_thunk(_class_hint: Option<str>, func_name: str) -> bool {
     let lower = ascii_lower(func_name)
     has_buff_thunk(lower)
+        || has_body_thunk(lower)
+        || has_script_tool(lower)
+        || only_on_a_screen(lower)
         || has_math_ext_thunk(lower)
         || has_gameplay_statics_thunk(lower)
         || has_world_ops_thunk(lower)
@@ -1578,7 +1598,7 @@ pub fn has_native_thunk(_class_hint: Option<str>, func_name: str) -> bool {
 
 /// Returns true if `func_name` is implemented by either core Kismet builtins OR `ark-bp-thunks`.
 pub fn is_supported_thunk(class_hint: Option<str>, func_name: str) -> bool {
-    has_builtin_native(func_name) || has_native_thunk(class_hint, func_name)
+    has_builtin_native(func_name) || has_native_thunk(class_hint, func_name) || unanswered_event(ascii_lower(func_name)).is_some()
 }
 
 /// Dispatches a native thunk through `ArkNativeHost`:
@@ -1631,7 +1651,7 @@ fn ArkNativeHost.call_native_in(
 }
 
 /// The families of engine functions a call is looked for in, in this order.
-const ANSWERED_NOWHERE: u8 = 10u8
+const ANSWERED_NOWHERE: u8 = 13u8
 
 priv fn ArkNativeHost.ask_family(mut host: ArkNativeHost, family: u8, target: Option<ObjectId>, func_name: str, lower: str, mut args: Vec<Value>) -> Option<Option<Value>> {
     match family {
@@ -1650,6 +1670,9 @@ priv fn ArkNativeHost.ask_family(mut host: ArkNativeHost, family: u8, target: Op
         7u8 => call_primal_thunk(mut host, target, lower, mut args)
         8u8 => call_inventory_thunk(mut host, target, lower, mut args)
         9u8 => call_ark_ext_thunk(mut host, target, lower, mut args)
+        11u8 => call_body_thunk(mut host, target, lower, mut args)
+        12u8 => call_script_tool(mut host, target, lower, mut args)
+        10u8 => match unanswered_event(lower) { .Some(nothing) => .Some(.Some(nothing)), .None => .None }
         _ => .None
     }
 }

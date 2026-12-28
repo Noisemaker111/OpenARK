@@ -48,7 +48,7 @@ pub fn with_color(colors: u64, part: i32, color: u8) -> u64 {
 /// Whether the cooked class default of `prop[index]` is set, on the class or the nearest parent that
 /// writes it; off where none does.
 /// @derived UE4.5 tagged property inheritance over the cooked class defaults
-priv fn cooked_flag(roots: ArkMapRoots, class_path: str, prop: str, index: i32) -> bool needs { std.sys.Fs } {
+fn cooked_flag(roots: ArkMapRoots, class_path: str, prop: str, index: i32) -> bool needs { std.sys.Fs } {
     let chain = Vec.new<ChainLink>()
     push_class_chain(roots, package_of_class_path(class_path), mut chain)
     for c in 0..chain.len() {

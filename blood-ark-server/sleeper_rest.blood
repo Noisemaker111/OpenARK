@@ -168,7 +168,7 @@ priv fn first_key(pkg: blood_ark_core.UassetPackage, body: blood_ark_core.Export
 /// @derived ShooterGame/Content BaseHumanAnimBP Human-Idle, TPV_Female_NoWeapon_AnimBlueprint Female-Idle
 priv fn load_idle_hips(roots: ArkMapRoots, class: str) -> Option<IdleHips> needs { std.sys.Fs } {
     let package = "/Game/PrimalEarth/CoreBlueprints/${class[0u64..class.len() - 2u64]}"
-    let .Some((owner, .Object { index })) = mesh_property(roots, package, "SkeletalMesh") else { return .None }
+    let .Some((owner, .Object { index })) = mesh_property(roots, package, "CharacterMesh0", "SkeletalMesh") else { return .None }
     let .Some(raw) = read_cooked_package(roots, import_package_path(owner, index)) else { return .None }
     let .Some(mesh) = parse_cooked_package(raw.view_of()) else { return .None }
     let scale = Vec3.new(1.0f32, 1.0f32, 1.0f32)
@@ -215,7 +215,7 @@ priv fn idle_animation(roots: ArkMapRoots, class: str) -> Option<(blood_ark_core
 /// how a weapon snapped onto it lies on the mesh.
 /// @derived ShooterGameServer.pdb AShooterWeapon::AttachMeshToPawn AttachTo(SnapToTarget), UE4.5 USkeletalMeshSocket RelativeRotation, UAnimSequence tracks by skeleton bone
 priv fn load_grip(roots: ArkMapRoots, class: str, socket: str) -> Option<Turn> needs { std.sys.Fs } {
-    let .Some((owner, .Object { index })) = mesh_property(roots, "/Game/PrimalEarth/CoreBlueprints/${class[0u64..class.len() - 2u64]}", "SkeletalMesh") else { return .None }
+    let .Some((owner, .Object { index })) = mesh_property(roots, "/Game/PrimalEarth/CoreBlueprints/${class[0u64..class.len() - 2u64]}", "CharacterMesh0", "SkeletalMesh") else { return .None }
     let .Some((mesh, mesh_body)) = only_export(roots, import_package_path(owner, index), "SkeletalMesh") else { return .None }
     let .Some(props) = mesh_body.props else { return .None }
     let .Some(.Object { index: skeleton }) = prop_named(mesh, props, "Skeleton") else { return .None }

@@ -1,0 +1,233 @@
+/// The book in one survivor's hands: what its pages show, and what their keys and clicks do. It runs in that survivor's
+/// game; the server's half decides everything that happens to a dino.
+namespace dino_books
+
+/// How long a page takes to turn.
+priv const TURN_S: f64 = 0.45
+/// How far a book reaches.
+priv const REACH_UU: f64 = 2800.0
+/// How far a ping goes, and how much farther with the Tek book.
+priv const PING_UU: f64 = 100000.0
+priv const TEK_PING: f64 = 2.0
+/// How far ahead a dino is set down when nothing is aimed at.
+priv const AHEAD_UU: f64 = 500.0
+/// How long the server gets to answer before the book asks again.
+priv const ASK_AGAIN_S: f64 = 5.0
+/// How long a remark stays up.
+priv const NOTICE_S: f64 = 4.0
+
+/// What the holder is in the middle of.
+@derive(Copy)
+priv struct Motion { show: u64, action: u8, since: f64, seconds: f64, progress: f64 }
+
+pub struct Reader {
+    /// The server has said whether it has the books on.
+    told: bool
+    enabled: bool
+    /// Which book is in hand, 0 for none.
+    pub tier: u8
+    /// What the server said this survivor's best book is, and how many dinos it carries.
+    book_tier: u8
+    slots: u64
+    /// The carried first, then the learned.
+    pub pages: Vec<Page>
+    pub at: u64
+    /// The dino the pages show, so they stay on it when the list changes under them.
+    shown: u64
+    now: f64
+    asked_at: f64
+    turned_at: f64
+    /// When the book came into the hand.
+    held_since: f64
+    doing: Option<Motion>
+    notice: str
+    notice_until: f64
+    /// What was last put on the pages.
+    drawn: Vec<str>
+}
+
+pub fn Reader.new() -> Reader {
+    Reader { told: false, enabled: false, tier: 0, book_tier: 1, slots: 3, pages: Vec.new<Page>(), at: 0, shown: 0, now: 0.0, asked_at: -1.0e9, turned_at: -1.0e9, held_since: 0.0, doing: .None, notice: "", notice_until: 0.0, drawn: Vec.new<str>() }
+}
+
+pub fn Page.carried(p: Page) -> bool { p.flags & FLAG_IN_BOOK != 0 }
+
+/// The carried dinos first, each group in the order it came, and the pages still on the dino they showed.
+priv fn Reader.settle(mut r: Reader) {
+    let sorted = Vec.with_capacity<Page>(r.pages.len())
+    for carried in [true, false] { for i in 0..r.pages.len() { if r.pages[i].carried() == carried { sorted.push(r.pages[i].clone()) } } }
+    r.pages = sorted
+    r.at = for i in 0..r.pages.len() { if r.pages[i].id == r.shown { break i } } else { 0 }
+}
+
+/// A line the server's half sent.
+pub fn Reader.hear(mut r: Reader, g: blood_mod.Game, line: str) needs { blood_mod.Door } {
+    if !line.starts_with("arkmods $VERB ") { return }
+    let .Some(said) = read_said(line[9 + VERB.len()..line.len()].clone()) else { return }
+    match said {
+        .Config { enabled, .. } => {
+            if enabled && !r.enabled { g.tell(["send", "arkmods $VERB list"]) }
+            r.told = true
+            r.enabled = enabled
+        }
+        .Reset { slots, tier } => { r.pages.clear(); r.at = 0; r.slots = slots; r.book_tier = tier }
+        .Pages { all } => { for i in 0..all.len() { r.pages.push(all[i].clone()) }; r.settle() }
+        .Gone { id } => {
+            for p in mut r.pages { if p.id == id { p.flags = p.flags & ~FLAG_IN_BOOK } }
+            r.settle()
+        }
+        .Result { ok, text } => { r.notice = if !ok && text.contains("Clear a slot") { "Clear a slot in your dino book" } else { text.clone() }; r.notice_until = r.now + NOTICE_S }
+        .Showing { show } => r.act(g, show)
+        .Discover { progress, paused, show, .. } => {
+            if r.doing is .Some(d) && d.show == show { r.doing = .Some(Motion { progress, ..d }) }
+            // How far along it is shows round the dino; only a stop needs words.
+            if paused { r.notice = "Discovery paused"; r.notice_until = r.now + 2.0 } else if r.notice == "Discovery paused" { r.notice = "" }
+        }
+        _ => {}
+    }
+}
+
+/// The holder's own cast moves the book in their hands; a cancel names only the cast.
+priv fn Reader.act(mut r: Reader, g: blood_mod.Game, s: Cast) needs { blood_mod.Door } {
+    if s.action == SHOW_CANCEL {
+        if r.doing is .Some(d) && d.show == s.id { r.doing = .None }
+        return
+    }
+    if !s.mine { return }
+    if s.action == SHOW_SCAN { g.tell(["sound", "page", "1.6"]); return }
+    let cast = s.ms.to_f64() / 1000.0
+    // Learning lasts as long as the server says; the others need time to be seen.
+    let seconds = if s.action == SHOW_DISCOVER { cast } else if s.action == SHOW_DISCOVERED { 0.9 } else if s.action == SHOW_RECLAIM { std.f64.clamp(cast, 1.1, 1.6) } else { std.f64.clamp(cast, 1.5, 2.2) }
+    r.doing = .Some(Motion { show: s.id, action: s.action, since: r.now, seconds: std.f64.max(seconds, 0.1), progress: 0.0 })
+}
+
+/// What the book is doing: the running act, else being read.
+priv fn Reader.now_doing(mut r: Reader) -> Act {
+    if r.doing is .Some(d) {
+        let elapsed_s = r.now - d.since
+        let t = elapsed_s / d.seconds
+        // Learning whose end never came stops a while after its time ran out.
+        if t < if d.action == SHOW_DISCOVER { 4.0 } else { 1.0 } {
+            return if d.action == SHOW_DISCOVER { .Learn { progress: d.progress, elapsed_s } } else if d.action == SHOW_DISCOVERED { .Finish { t } } else if d.action == SHOW_RECLAIM { .Store { t } } else { .Place { t } }
+        }
+        r.doing = .None
+    }
+    .Read { held_s: r.now - r.held_since, turn: std.f64.clamp((r.now - r.turned_at) / TURN_S, 0.0, 1.0) }
+}
+
+/// The middle mouse button points a creature out. With a book in hand it is also read into it.
+priv fn Reader.ping(r: Reader, g: blood_mod.Game) -> bool needs { blood_mod.Door } {
+    let aim = g.ask(["aim", fixed(PING_UU * (if r.tier >= 3 { TEK_PING } else { 1.0 }), 0)]) catch { blood_mod.No { .. } => return false }
+    if aim.len() != 5 || aim[0] != "creature" { return false }
+    g.tell(["send", "arkmods $VERB ping ${aim[1]}"])
+    true
+}
+
+/// R turns to the next dino, round to the first after the last. True when the book takes the key from the game.
+pub fn Reader.press(mut r: Reader, g: blood_mod.Game, key: str) -> bool needs { blood_mod.Door } {
+    if r.enabled && key == "MiddleMouseButton" { return r.ping(g) }
+    if !r.enabled || r.tier == 0 || key != "R" { return false }
+    if r.pages.len() > 1 {
+        r.at = (r.at + 1) % r.pages.len()
+        r.shown = r.pages[r.at].id
+        r.turned_at = r.now
+        g.tell(["sound", "page", "1.3"])
+    }
+    true
+}
+
+/// Left takes in the dino aimed at; right sets down the one the pages show, when the book carries it.
+pub fn Reader.click(mut r: Reader, g: blood_mod.Game, left: bool) -> bool needs { blood_mod.Door } {
+    if !r.enabled || r.tier == 0 { return false }
+    let aim = g.ask(["aim", fixed(REACH_UU, 0)]) catch { blood_mod.No { .. } => return true }
+    if left {
+        if aim.len() == 5 && aim[0] == "creature" { g.tell(["send", "arkmods $VERB take ${aim[1]}"]) }
+        return true
+    }
+    if r.at >= r.pages.len() || !r.pages[r.at].carried() { return true }
+    if set_down(aim) is .Some(place) { g.tell(["send", "arkmods $VERB cast ${r.pages[r.at].id}|$place"]) }
+    true
+}
+
+/// Where a dino goes, by where the survivor looks: `ground <place> <up> <yaw>`, `creature <id> <feet> <up> <yaw>` or
+/// `nothing <feet> <up> <yaw>`. With no ground in sight it is set down ahead of them, facing them.
+priv fn set_down(aim: [str]) -> Option<str> {
+    if aim.len() < 4 { return .None }
+    let n = aim.len()
+    let yaw = std.num.parse_f64(aim[n - 1]) catch { std.Malformed { .. } => return .None }
+    if aim[0] == "ground" { return .Some("${aim[1]}|${aim[2]}|${fixed(yaw, 1)}") }
+    let .Some(feet) = parse_vec3(aim[n - 3]) else { return .None }
+    .Some("${ahead(feet, yaw)}|${aim[n - 2]}|${fixed(yaw + 180.0, 1)}")
+}
+
+test "a dino is set down where the survivor looks, and ahead of them when a creature or nothing is there" {
+    assert set_down(["ground", "1.0,2.0,3.0", "0,0,1", "90"]) == .Some("1.0,2.0,3.0|0,0,1|90.0")
+    assert set_down(["nothing", "100,0,5", "0,0,1", "0"]) == .Some("600.0,0.0,5.0|0,0,1|180.0")
+    assert set_down(["creature", "42", "100,0,5", "0,0,1", "0"]) == .Some("600.0,0.0,5.0|0,0,1|180.0")
+}
+
+priv fn ahead(from: [f64; 3], yaw: f64) -> str {
+    let turn = yaw * std.f64.PI / 180.0
+    vec3_text([from[0] + std.f64.cos(turn) * AHEAD_UU, from[1] + std.f64.sin(turn) * AHEAD_UU, from[2]], 1)
+}
+
+/// One picture's worth of time: what is in hand, and the pages when they changed.
+pub fn Reader.frame(mut r: Reader, g: blood_mod.Game, now: f64) needs { blood_mod.Door } fails { blood_mod.No } {
+    r.now = now
+    // Also after the mod itself was renewed, which leaves it knowing nothing.
+    if !r.told && now >= r.asked_at + ASK_AGAIN_S { r.asked_at = now; g.tell(["send", "arkmods hello"]) }
+    let hand = g.ask(["hand"])?
+    let tier = if r.enabled && hand.len() == 1 { book_tier(hand[0]) } else { 0 }
+    if tier != r.tier {
+        if r.tier == 0 { r.held_since = now }
+        if tier == 0 { r.doing = .None }
+        r.tier = tier
+        g.tell(["book", if tier > 0 { "open" } else { "shut" }, "$tier"])
+        if tier > 0 { g.tell(["sound", "page", "1.0"]); g.tell(["send", "arkmods $VERB list"]) }
+    }
+    if now >= r.notice_until { r.notice = "" }
+    r.draw(g)
+}
+
+/// Puts the pages where the book holds them. While a page turns a leaf swings from the right to the left, taking the book
+/// from the dino before to the shown one.
+priv fn Reader.draw(mut r: Reader, g: blood_mod.Game) needs { blood_mod.Door } {
+    let say = Vec.new<str>()
+    let doing = r.now_doing()
+    let pose = pose_of(doing)
+    if r.tier > 0 && pose.readable() {
+        let n = r.pages.len()
+        let turn = match doing { .Read { turn, .. } => turn, _ => 1.0 }
+        let turning = turn < 1.0 && n > 1
+        let from = if turning { (r.at + n - 1) % n } else { r.at }
+        // Under the leaf: the left page it has not reached yet, and the right page it has uncovered.
+        say.push("page ${corners_text(left_corners(pose))}")
+        for m in left_page(r.pages, from, r.tier) { say.push(m.clone()) }
+        say.push("page ${corners_text(right_corners(pose))}")
+        for m in right_page(r.pages, r.at, r.tier, r.slots) { say.push(m.clone()) }
+        if turning {
+            say.push("page ${corners_text(leaf_corners(pose, turn))}")
+            for m in if turn >= 0.5 { left_page(r.pages, r.at, r.tier) } else { right_page(r.pages, from, r.tier, r.slots) } { say.push(m.clone()) }
+        }
+    }
+    if !r.notice.is_empty() { say.push("notice ${r.notice}") }
+    if say == r.drawn { return }
+    r.drawn = say.clone()
+    let words = ["show"].to_vec()
+    for s in say { words.push(s.clone()) }
+    g.tell(words)
+}
+
+test "carried dinos come first and the pages stay on the dino they showed" {
+    let r = Reader.new()
+    for (id, carried) in [(1u64, true), (2u64, false), (3u64, true)] {
+        r.pages.push(Page { id, species_class: "Dodo_Character_BP_C", species_name: "Dodo", custom_name: "", level: 5, base_level: 5, flags: if carried { FLAG_IN_BOOK } else { 0 }, colors: [0, 0, 0, 0, 0, 0], lines: Vec.new<Line>(), species_path: "" })
+    }
+    r.shown = 3
+    r.settle()
+    assert r.pages[0].id == 1 && r.pages[1].id == 3 && r.pages[2].id == 2 && r.at == 1
+    // The shown one is set down: it drops behind the other, and the pages go with it.
+    r.pages[1].flags = 0
+    r.settle()
+    assert r.pages[0].id == 1 && r.pages[r.at].id == 3
+}

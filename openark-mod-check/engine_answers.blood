@@ -24,7 +24,8 @@ pub fn Game.every(g: Game, want: str) -> Vec<u64> needs { std.Unsafe } {
 
 pub fn Game.is_a(g: Game, object: u64, want: str) -> bool needs { std.Unsafe } { object != 0 && g.is_kind_of(g.class_of(object), want) }
 
-/// A field's value as a scene writes it. References to other objects are left out, as a saved form leaves them.
+/// A field's value as a scene writes it. References to other objects are left out, as an item's saved form leaves
+/// them; a creature's has them, by where they stand (`WorldSerializedObject::SerializeHeaders`).
 pub fn Game.text_of(g: Game, at: u64, s: Slot) -> str needs { std.Unsafe } {
     if s.is_array {
         let one = Slot { is_array: false, dim: 1, at: 0, mask: 1, ..s.clone() }
@@ -37,7 +38,12 @@ pub fn Game.text_of(g: Game, at: u64, s: Slot) -> str needs { std.Unsafe } {
     if s.kind == "Object" || s.kind == "Class" {
         let to = get64(at)
         let name = g.class_named(to)
+        if name.is_empty() && g.links && to != 0 { return "^${get32(to + OBJECT_NUMBER)}" }
         return if name.is_empty() { "0" } else { "'${g.paths.lookup(name) ?? "/Script/ShooterGame.$name"}'" }
+    }
+    if s.kind == "WeakObject" {
+        let to = g.weak_at(at)
+        return if g.links && to != 0 { "^${get32(to + OBJECT_NUMBER)}" } else { "0" }
     }
     number_text(at, s)
 }
@@ -121,6 +127,13 @@ pub fn Game.run(mut g: Game, object: u64, function: u64, block: u64) needs { std
     } else if name == "SetTurretMode" {
         let on = g.told(c, "enabled")
         put8(g.param(c, "ReturnValue"), if g.stand_as_turret(object, on) { 1 } else { 0 })
+    } else if name == "SetFlight" {
+        g.set_flight(object, g.told(c, "bFly"))
+    } else if name == "CopyPaintingComponentFrom" {
+        let _ = g.painted(object)
+        if get64(g.param(c, "Other")) != 0 { g.note_unknown("how a painting is copied to another dino") }
+    } else if name == "RescaleAllStats" {
+        g.rescale_all(object)
     } else if name == "K2_DestroyActor" {
         g.destroy(object)
     } else if name == "CanDrop" {
@@ -289,7 +302,7 @@ pub fn Game.place_in_struct(mut g: Game, name: str, field: str) -> u64 needs { s
 }
 
 /// APrimalDinoCharacter::InitDownloadedTamedDino: whose the creature is now, and what the game writes on it as it lands.
-priv fn Game.settle_tamed(mut g: Game, dino: u64, controller: u64, team: u32) needs { std.Unsafe } {
+pub fn Game.settle_tamed(mut g: Game, dino: u64, controller: u64, team: u32) needs { std.Unsafe } {
     let whose = if controller == 0 { "$team" } else { g.value_in(controller, "TargetingTeam") }
     g.set(dino, "TamingTeamID", whose)
     g.set(dino, "TargetingTeam", whose)
@@ -355,26 +368,63 @@ priv fn Game.save_dino(mut g: Game, dino: u64, out: u64) needs { std.Unsafe } {
 }
 
 /// The form a creature travels in.
-pub fn Game.dino_text(g: Game, dino: u64) -> str needs { std.Unsafe } {
+pub fn Game.dino_text(mut g: Game, dino: u64) -> str needs { std.Unsafe } {
+    g.links = true
     let text = "class=${g.class_of(dino)}\n{${std.text.join(g.fields_text(dino, g.class_of(dino), KEPT_WITH_DINO), ",")}}\n"
     for field in DINO_PARTS {
         let part = g.get_pointer(dino, field)
         if part != 0 { text.push("$field=${g.class_of(part)}\n{${std.text.join(g.fields_text(part, g.class_of(part), KEPT_WITH_DINO), ",")}}\n") }
     }
+    g.links = false
     text
 }
 
 priv const DINO_PARTS: [str; 2] = ["MyCharacterStatusComponent", "MyInventoryComponent"]
 
+/// The painting of a creature, made when it has none: APrimalCharacter::GetPaintingTexture makes it, and
+/// UStructurePaintingComponent::InitializeComponent its number.
+pub fn Game.painted(mut g: Game, dino: u64) -> u64 needs { std.Unsafe } {
+    let there = g.link_of(dino, "PaintingComponent")
+    if there != 0 { return there }
+    let part = g.make("StructurePaintingComponent", "StructurePaintingComponent_${g.objects.len()}", dino)
+    g.set(part, "UniquePaintingId", "${1_000_000 + g.objects.len()}")
+    g.set_link(dino, "PaintingComponent", part)
+    part
+}
+
 /// APrimalDinoCharacter::SetTurretMode_Implementation. What SetTurretModeMovementRestrictions does to its speed and its walk
 /// is no field that is looked at, but for the speed.
-priv fn Game.stand_as_turret(mut g: Game, dino: u64, on: bool) -> bool needs { std.Unsafe } {
+pub fn Game.stand_as_turret(mut g: Game, dino: u64, on: bool) -> bool needs { std.Unsafe } {
     if !g.flag(dino, "bAllowsTurretMode") { return false }
     if !on { g.note_unknown("how a dino goes on after turret mode"); return false }
     if g.flag(dino, "bIsBaby") || g.flag(dino, "bIsDead") || g.flag(dino, "bIsSleeping") || g.whole(dino, "TargetingTeam") < 50_000 { return false }
     g.set(dino, "bIsInTurretMode", "true")
     if !g.flag(dino, "bAllowRidingInTurretMode") || !g.flag(dino, "bHasRider") { g.set(dino, "ExtraTamedSpeedMultiplier", "0.0") }
     true
+}
+
+/// APrimalDinoCharacter::SetFlight, for a body in the world with nothing on it that forbids flying.
+pub fn Game.set_flight(mut g: Game, dino: u64, on: bool) needs { std.Unsafe } {
+    if on && g.flag(dino, "bIsBaby") { return }
+    g.set(dino, "bIsFlying", if on { "true" } else { "false" })
+}
+
+/// The end of SpawnFromDinoDataEx: levels in a stat its kind cannot raise are taken from it.
+priv fn Game.take_odd_points(mut g: Game, stats: u64) needs { std.Unsafe } {
+    let class_name = g.class_of(stats)
+    let .Some(may) = g.slot(class_name, "CanLevelUpValue") else { return }
+    let .Some(wild) = g.slot(class_name, "NumberOfLevelUpPointsApplied") else { return }
+    let .Some(tamed) = g.slot(class_name, "NumberOfLevelUpPointsAppliedTamed") else { return }
+    let (base, extra) = (g.whole(stats, "BaseCharacterLevel"), g.whole(stats, "ExtraCharacterLevel"))
+    for i in 0..may.dim {
+        if get8(stats + may.at + i) != 0 { continue }
+        base -= get8(stats + wild.at + i).to_i64()
+        extra -= get8(stats + tamed.at + i).to_i64()
+        put8(stats + wild.at + i, 0)
+        put8(stats + tamed.at + i, 0)
+    }
+    g.set(stats, "BaseCharacterLevel", "$base")
+    g.set(stats, "ExtraCharacterLevel", "${extra & 0xffff}")
 }
 
 /// APrimalDinoCharacter::SpawnFromDinoDataEx.

@@ -107,3 +107,23 @@ test "CollisionWorld Island fixture: zero-alloc sweeps, foundation landing, and 
     assert blocked
     assert pos.x < 1175.0f32
 }
+
+test "a survivor whose feet are under a slope gets up where they lay" {
+    // The land climbs 35 for every 100 along X. The body lies on it with its middle, its feet 88 below that.
+    let heights = Vec.with_capacity<i16>(1681u64)
+    for r in 0..41 {
+        for _ in 0..41 { heights.push(((40 - r).to_i32() * 560i32).to_i16()) }
+    }
+    let w = CollisionWorld.empty()
+    w.extra_tiles.push(LandscapeTile.new(Vec3.zero(), Vec3.new(1.0f32, 1.0f32, 8.0f32), PxHeightField.from_heights(41u32, 41u32, 100.0f32, heights)))
+    let above = Vec3.new(2000.0f32, 2000.0f32, 900.0f32)
+    let down = Vec3.new(0.0f32, 0.0f32, -400.0f32)
+    assert w.raycast(above, down, 1.0f32) is .Some(_)
+    assert w.raycast(above.add(down), down.neg(), 1.0f32) is .None
+    let feet = Vec3.new(2000.0f32, 2000.0f32, 622.0f32)
+    for side in [0u32, 32767u32] {
+        assert w.clear_spot(feet, 86.0f32, 45.0f32, [side, side, side, side]).is_none()
+    }
+    // On top of the land there is room a step down the slope.
+    assert w.clear_spot(Vec3.new(2000.0f32, 2000.0f32, 701.0f32), 86.0f32, 45.0f32, [0u32, 0u32, 0u32, 0u32]).is_some()
+}

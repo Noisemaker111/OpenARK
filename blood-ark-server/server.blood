@@ -40,6 +40,8 @@ pub const CH_IDX_PLAYER_WEAPON_POOL_BASE: u32 = 48u32
 pub struct PeerSession {
     pub addr: std.sys.SocketAddr
     pub preconnect_ok: bool
+    /// The player closed the connection, and nobody has called from this address since.
+    left: bool
     /// Set only for `blood-ark-client`'s zero-HMAC raw-UDP preconnect. Every peer gets the stock
     /// wire stream; this flag selects the three `[NOT-1:1]` shims the client still needs (preconnect
     /// ack, compact `FItemNetInfo`, compact structure `FRepLayout`).
@@ -317,6 +319,10 @@ pub struct ArkServer {
     pub creature_adjusters: Vec<Vec<CreatureAdjuster>>
     /// Per species id, what killing one is worth.
     pub kill_worth: Vec<KillWorth>
+    /// Who died while away, by account: what they are told when they are back, and when it was.
+    pub death_reasons: Map<u64, (str, f64)>
+    /// The wild creatures that carry the name of whoever is taming them.
+    pub being_tamed: Vec<u64>
     pub ranged: RangedState
     pub paint: PaintState
     pub charges: ChargeState
@@ -331,11 +337,15 @@ pub struct ArkServer {
     /// `is_indoors_at` for each egg, refreshed every few seconds.
     pub egg_indoors: Vec<bool>
     pub breeding: Vec<Option<BreedingFacts>>
+    /// Blows landed since everyone was last shown them.
+    pub blows: Vec<Blow>
     pub care_facts: Vec<Option<CareFacts>>
     /// Foods a baby may ask for.
     pub cuddle_foods: Vec<u16>
     pub wild: WildSpawner
     pub swaps: CreatureSwaps
+    /// The game data's `ColorDefinitions` names (`creature_colours.blood`).
+    pub colour_names: Vec<str>
     pub respawns: ResourceRespawns
     pub harvest: HarvestBook
     pub dino_anims: DinoAnims
@@ -608,6 +618,8 @@ pub fn ArkServer.new(
         weapon_damage: Vec.new<Option<WeaponDamage>>(),
         creature_adjusters: Vec.new<Vec<CreatureAdjuster>>(),
         kill_worth: Vec.new<KillWorth>(),
+        death_reasons: Map.new<u64, (str, f64)>(),
+        being_tamed: Vec.new<u64>(),
         ranged: RangedState.new(),
         paint: PaintState.new(),
         charges: ChargeState.new(),
@@ -617,7 +629,9 @@ pub fn ArkServer.new(
         environment: SurvivorEnvironment.empty(),
         wild: WildSpawner.off(),
         swaps: CreatureSwaps.empty(),
+        colour_names: Vec.new<str>(),
         breeding: Vec.new<Option<BreedingFacts>>(),
+        blows: Vec.new<Blow>(),
         care_facts: Vec.new<Option<CareFacts>>(),
         cuddle_foods: Vec.new<u16>(),
         climate: Climate.empty(),
@@ -709,6 +723,7 @@ fn ArkServer.find_or_create_peer(mut srv: ArkServer, addr: std.sys.SocketAddr) -
     srv.peers.push(PeerSession {
         addr,
         preconnect_ok: false,
+        left: false,
         silent_ms: 0u64,
         blood_compat: false,
         conn: NetConnection.new_ark_server(),
@@ -824,7 +839,7 @@ priv fn ArkServer.step_corpses(mut srv: ArkServer) {
         }
         let is_player = srv.actors.kind[ai] == KIND_PLAYER
         let species = if is_player { SPECIES_PLAYER } else { srv.gameplay.species_id[ai] }
-        let span = srv.corpse_lifespans.of(species, !is_player && srv.gameplay.is_tamed[ai] != 0u8)
+        let span = srv.body_span(species, !is_player && srv.gameplay.is_tamed[ai] != 0u8)
         srv.corpses.push(Corpse { actor_idx: ai, destroy_at: now + span.to_f64() })
     }
 }
@@ -857,6 +872,7 @@ fn ArkServer.reset_peer_session(mut srv: ArkServer, pi: u64) {
     srv.peers[pi] = PeerSession {
         addr: paddr,
         preconnect_ok: false,
+        left: false,
         silent_ms: 0u64,
         blood_compat: false,
         conn: NetConnection.new_ark_server(),
@@ -1028,10 +1044,10 @@ pub fn ArkServer.step_simulation_tick(mut srv: ArkServer, dt: f32) -> AiTickCoun
     let _ = srv.foliage.step_regrowth(dt)
     srv.step_structure_repairs(dt)
     srv.step_worn_armor()
-    srv.step_survivor_environment(dt)
     srv.step_weather(dt)
     srv.step_shelter(dt)
-    srv.step_body_temperature(dt)
+    srv.step_body_temperature()
+    srv.step_survivor_status(dt)
     srv.step_ranged(dt)
     srv.step_cryo()
     srv.step_turrets()
@@ -1072,9 +1088,11 @@ pub fn ArkServer.step_simulation_tick(mut srv: ArkServer, dt: f32) -> AiTickCoun
     srv.step_breeding(dt)
     srv.step_bosses(dt)
     srv.step_script_buffs(dt)
+    srv.do_asked()
     srv.step_consumption(dt)
     srv.step_laying()
     // Drain any eaten taming food back out of dino inventories & stamp tribe/tamer metadata on new tames
+    srv.step_tamers()
     if cnt.tame_checks > 0u32 { srv.tell_taming_food() }
     if !srv.with_taming_food.is_empty() { srv.tell_woken_without_food() }
     if cnt.tame_bites_eaten > 0u32 || cnt.tames_completed > 0u32 {
@@ -1098,7 +1116,9 @@ pub fn ArkServer.step_simulation_tick(mut srv: ArkServer, dt: f32) -> AiTickCoun
         srv.total_tames_completed += cnt.tames_completed.to_u64()
     }
     srv.step_bp_damage()
+    srv.show_blows()
     srv.settle_kills()
+    srv.blows.clear()
     srv.step_survivor_experience(dt)
     cnt
 }

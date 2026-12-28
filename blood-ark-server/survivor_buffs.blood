@@ -65,7 +65,7 @@ priv fn ArkServer.buffs_of(srv: ArkServer, ai: u64, joined: bool) -> Vec<(str, b
         let (kind, package) = srv.environment.worn_buffs[g]
         let worn = for i in 0..srv.inventories[ai].items.len() {
             let it = srv.inventories[ai].items[i]
-            if it.kind == kind && it.equipped && it.durability > 0.0f32 { break true }
+            if it.kind == kind && it.equipped && !it.is_spent() { break true }
         } else { false }
         if worn { out.push((package.clone(), true)) }
     }

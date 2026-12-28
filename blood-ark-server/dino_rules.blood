@@ -32,6 +32,22 @@ pub struct TameParams {
     /// Health regained per second, and the seconds unhurt before it starts to come back.
     pub heals: f32
     pub heals_after: f32
+    /// Tames on its feet, fed by hand within `waking_reach` by a survivor of at least `waking_level`.
+    pub waking: bool
+    pub waking_reach: f32
+    pub waking_level: i32
+    /// What the fed food's points and affinity are multiplied by.
+    pub waking_food: f32
+    pub waking_affinity: f32
+    /// Below this part of its food it loses trust.
+    pub waking_hungry_below: f32
+    pub waking_keeps_when_hurt: bool
+    /// The most of a stack one feeding takes.
+    pub waking_stack: u32
+    /// Takes whistled orders, follows whoever tamed it, and can be let go for another to claim.
+    pub orderable: bool
+    pub follows_when_tamed: bool
+    pub unclaimable: bool
 }
 
 /// Native constructor values, used for a row cooked content has not been applied to.
@@ -58,6 +74,17 @@ pub fn TameParams.native() -> TameParams {
         torpor_scale: 1.0f32,
         heals: 1.0f32,
         heals_after: 5.0f32,
+        waking: false,
+        waking_reach: 400.0f32,
+        waking_level: 0i32,
+        waking_food: 1.0f32,
+        waking_affinity: 1.6f32,
+        waking_hungry_below: 0.5f32,
+        waking_keeps_when_hurt: false,
+        waking_stack: 1u32,
+        orderable: true,
+        follows_when_tamed: true,
+        unclaimable: true,
     }
 }
 
@@ -90,6 +117,11 @@ pub struct DinoRules {
     pub foods: Vec<DinoFood>
     /// Name of the status component the dino's Blueprint builds on itself; empty when none is cooked.
     pub status_component: str
+    /// The montage it eats from the hand with while it tames awake.
+    pub waking_eats: str
+    /// The chance one born or spawned is female; below 0 for a species without sexes.
+    pub female_chance: f32
+    pub colours: CreatureColours
 }
 
 struct ChainLink {
@@ -176,6 +208,23 @@ fn chain_value(chain: Vec<ChainLink>, prop: str, index: i32) -> Option<(u64, blo
 fn chain_f32(chain: Vec<ChainLink>, prop: str, index: i32, native: f32) -> f32 {
     let .Some((_, v)) = chain_value(chain, prop, index) else { return native }
     cooked_f32(v) ?? native
+}
+
+/// @derived UE4.5 FBoolProperty cooked default, else the native constructor value passed in
+fn chain_mark(chain: Vec<ChainLink>, prop: str, native: bool) -> bool {
+    for c in 0..chain.len() {
+        for i in 0..chain[c].props.props.len() {
+            let p = chain[c].props.props[i]
+            if p.array_index == 0i32 && chain[c].pkg.name_is(p.name, prop) && p.tag is .Bool { value } { return value != 0u8 }
+        }
+    }
+    native
+}
+
+/// @derived UE4.5 FIntProperty cooked default, else the native constructor value passed in
+fn chain_count(chain: Vec<ChainLink>, prop: str, native: i32) -> i32 {
+    let .Some((_, v)) = chain_value(chain, prop, 0i32) else { return native }
+    match v { .I32 { v } => v, _ => native }
 }
 
 /// @derived UE4.5 FObjectProperty import reference (APrimalDinoCharacter::DinoSettingsClass)
@@ -352,6 +401,17 @@ pub fn load_dino_rules(roots: ArkMapRoots, dino: str, items: Vec<FoodItemFacts>)
         torpor_scale: 1.0f32,
         heals: chain_f32(status, "RecoveryRateStatusValue", 0i32, 100.0f32),
         heals_after: chain_f32(status, "TimeToRecoverAfterDecreaseStatusValue", 0i32, native.heals_after),
+        waking: chain_mark(body, "bSupportWakingTame", false) && !chain_mark(body, "bPreventWakingTameFeeding", false),
+        waking_reach: chain_f32(body, "WakingTameMaxDistance", 0i32, native.waking_reach),
+        waking_level: chain_count(body, "MinPlayerLevelForWakingTame", native.waking_level),
+        waking_food: chain_f32(body, "WakingTameFoodIncreaseMultiplier", 0i32, native.waking_food),
+        waking_affinity: chain_f32(body, "WakingTameFoodAffinityMultiplier", 0i32, native.waking_affinity),
+        waking_hungry_below: chain_f32(body, "WakingTameAffinityDecreaseFoodPercentage", 0i32, native.waking_hungry_below),
+        waking_keeps_when_hurt: chain_mark(body, "bKeepAffinityOnDamageRecievedWakingTame", false),
+        orderable: chain_mark(body, "bCanBeOrdered", true),
+        follows_when_tamed: !chain_mark(body, "bDontFollowOnTamed", false),
+        unclaimable: chain_mark(body, "bCanUnclaimTame", true),
+        waking_stack: if chain_mark(body, "bWakingTameConsumeEntireStack", false) { std.num.max(chain_count(body, "WakingTameConsumeEntireStackMaxQuantity", 1i32), 1i32).to_u32() } else { 1u32 },
     }
     .Some(DinoRules {
         params,
@@ -366,6 +426,9 @@ pub fn load_dino_rules(roots: ArkMapRoots, dino: str, items: Vec<FoodItemFacts>)
         growth: load_growth_rules(body, status),
         stats: load_stat_growth(status),
         status_component: status_component_name(roots, dino),
+        waking_eats: chain_object(body, "WakingConsumeFoodAnim"),
+        female_chance: if chain_mark(body, "bUsesGender", true) { chain_f32(body, "PercentChanceFemale", 0i32, 0.5f32) } else { -1.0f32 },
+        colours: load_creature_colours(roots, dino),
     })
 }
 
@@ -415,7 +478,7 @@ pub fn complete_tame(mut actors: WorldActor.SoA, mut gp: ActorGameplay.SoA, i: u
     } else if gp.owner_actor_idx[i] >= 0i32 {
         gp.targeting_team[i] = gp.targeting_team[gp.owner_actor_idx[i].to_u64()]
     }
-    gp.follow_target_idx[i] = gp.owner_actor_idx[i]
+    gp.follow_target_idx[i] = if p.follows_when_tamed { gp.owner_actor_idx[i] } else { -1i32 }
     gp.target_actor_idx[i] = -1i32
     gp.ai_state[i] = AI_STATE_TAMED_FOLLOW
     counters.tames_completed += 1u32

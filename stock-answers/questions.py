@@ -44,29 +44,43 @@ class Rows:
         self.some, self.share, self.shares = some, share, shares
         self.w, self.a = w, w.ark
         self.heads, self.answers, self.unanswered = [], [], Counter()
-        self.functions, self.missed = {}, []
+        self.functions, self.missed, self.facts = {}, [], {}
 
     def head(self, function, inputs, outputs):
         self.functions[function] = self.a.watch(function)
         self.heads.append(f"# {function}\t{' '.join(inputs)}\t{' '.join(outputs)}")
+
+    def given(self, name, text):
+        """Something many questions share, written once: `@ <name>` and what ARK's cooked files say of it."""
+        self.facts[name] = text
 
     def add(self, function, subject, inputs, outputs):
         text = lambda v: hexed(v) if isinstance(v, float) else str(v)
         line = "\t".join((function, subject, " ".join(map(text, inputs)), " ".join(map(text, outputs))))
         self.answers.append(((self.subject, len(self.answers)), line))
 
+    def _left_out(self, e, part=""):
+        why = part + str(e).split(" < ")[0]
+        self.unanswered[why] += 1
+        name = self.about if isinstance(self.about, str) else self.about[1]
+        self.missed.append(((self.subject, len(self.answers)), f"! {name}\t{why}"))
+
+    def part(self, name, ask):
+        """Asks about one part of a subject. When ARK's code cannot answer here, only this part is left out."""
+        try:
+            ask()
+        except Unanswered as e:
+            self._left_out(e, f"{name}: ")
+
     def each(self, subjects, ask):
         """Asks about every subject. One that ARK's code cannot answer here is counted by its reason and left out."""
         chosen = subjects[::self.some]
         for self.subject in range(self.share, len(chosen), self.shares):
-            mark = self.a.mark()
+            mark, self.about = self.a.mark(), chosen[self.subject]
             try:
-                ask(chosen[self.subject])
+                ask(self.about)
             except Unanswered as e:
-                why = str(e).split(" < ")[0]
-                self.unanswered[why] += 1
-                name = chosen[self.subject] if isinstance(chosen[self.subject], str) else chosen[self.subject][1]
-                self.missed.append(((self.subject, 0), f"! {name}\t{why}"))
+                self._left_out(e)
             self.a.rolls[:] = []
             self.a.release(mark)
             self.a.layouts.save()

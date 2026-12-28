@@ -208,6 +208,24 @@ priv fn find_chunk_for_vertex(chunks: [SkelChunk], vert_idx: u64) -> Option<u64>
     .None
 }
 
+/// @derived USkeletalMesh::Serialize FBoxSphereBounds (ShooterGame.pdb)
+priv fn read_skel_bounds(mut r: SkelReader, data: [u8]) -> BoxSphereBounds fails { Ue4Error } {
+    BoxSphereBounds {
+        origin_x: r.f32(data)?, origin_y: r.f32(data)?, origin_z: r.f32(data)?,
+        extent_x: r.f32(data)?, extent_y: r.f32(data)?, extent_z: r.f32(data)?,
+        sphere_radius: r.f32(data)?,
+    }
+}
+
+/// How big a skeletal mesh says it is, which the dedicated server's copy says too.
+pub fn skeletal_mesh_bounds(data: [u8]) -> BoxSphereBounds fails { Ue4Error } {
+    let pkg = parse_package(data)?
+    let .Some(ex_idx) = pkg.find_export_of_class("SkeletalMesh") else { fail uerr("package has no SkeletalMesh export") }
+    let ex = pkg.exports[ex_idx]
+    let r = SkelReader.at(skip_uobject_header(pkg, data, ex)? + 2u64, ex.serial_offset + ex.serial_size)
+    read_skel_bounds(mut r, data)?
+}
+
 /// Decodes a cooked UE 4.5 / ARK `USkeletalMesh` `.uasset` package (FReferenceSkeleton + LOD 0).
 pub fn decode_skeletal_mesh(data: [u8]) -> DecodedSkeletalMesh fails { Ue4Error } {
     let pkg = parse_package(data)?
@@ -222,19 +240,7 @@ pub fn decode_skeletal_mesh(data: [u8]) -> DecodedSkeletalMesh fails { Ue4Error 
     // FStripDataFlags (2 bytes)
     r.skip(2u64)?
 
-    // FBoxSphereBounds (28 bytes)
-    let origin_x = r.f32(data)?
-    let origin_y = r.f32(data)?
-    let origin_z = r.f32(data)?
-    let extent_x = r.f32(data)?
-    let extent_y = r.f32(data)?
-    let extent_z = r.f32(data)?
-    let sphere_radius = r.f32(data)?
-    let bounds = BoxSphereBounds {
-        origin_x, origin_y, origin_z,
-        extent_x, extent_y, extent_z,
-        sphere_radius,
-    }
+    let bounds = read_skel_bounds(mut r, data)?
 
     // Materials: TArray<FSkeletalMaterial> (4B obj_ref + 4B bEnableShadowCasting)
     let mat_count = r.count(data, 8u64)?
@@ -257,6 +263,8 @@ pub fn decode_skeletal_mesh(data: [u8]) -> DecodedSkeletalMesh fails { Ue4Error 
     }
 
     // Decode LOD 0 (`FStaticLODModel`)
+    r.ensure(1u64)?
+    if data[r.pos] & 2u8 != 0u8 { fail uerr("this is the dedicated server's copy of ${ex.object_name}, which ARK ships without its shape") }
     r.skip(2u64)? // FStripDataFlags
 
     let sec_count = r.count(data, 12u64)?
