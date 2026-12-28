@@ -41,6 +41,11 @@ A spawn list (`ANPCZoneManager::SpawnFromEntries`) is asked for the entry it pic
 where, at what level, in which colours. The place is given to both sides, so how a zone looks for room is not covered, nor
 is the table that swaps creatures on every map.
 
+A creature's settings class (`UPrimalDinoSettings`, families `diets` and `hides`) is given to one and the same creature: what
+it gets from an item of every kind the settings tell apart, in which order it takes them out of its own bag, what is left of
+its trust when it goes hungry, and what each kind of damage does to it. Not asked: food from a trough, and items only a
+creature's own class allows (`ForceAllowFoodAsConsumableList`).
+
 ## To close a function
 
 1. Run the command with its name.
