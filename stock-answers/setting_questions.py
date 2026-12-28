@@ -16,7 +16,7 @@ from setting_readers import inputs
 
 
 def subjects(content, package):
-    """The class default and native subobjects, including overrides on inherited components."""
+    """The class, native subobjects and components added by the construction script."""
     values = content.defaults(package)
     yield "", content.native(package), values
     parts = {}
@@ -27,6 +27,11 @@ def subjects(content, package):
                 cooked.Cooked._lay(parts.setdefault(key, {}), e["props"])
     for (name, kind), values in parts.items():
         yield name, kind, values
+    # Walk only the nodes reached from the roots. A template left in the file need
+    # not be constructed. A Blueprint component class needs its own defaults too.
+    for part in content.parts(package).values():
+        if part["added"] and not part["class"].endswith("_C"):
+            yield part["template"], part["class"], part["values"]
 
 
 def compatible(a, kind, base):
