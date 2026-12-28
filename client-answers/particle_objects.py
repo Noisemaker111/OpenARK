@@ -346,14 +346,16 @@ def built(a, emitter):
     return out
 
 
-def handed(a, emitter):
-    """What ARK hands the card for this tick: the particles just born, the tiles to wipe, and the numbers they are moved and drawn by."""
-    if not a.call(f"{GPU}::IsDynamicDataRequired", emitter, 0) & 0xFF:
-        return []
-    kind = "FGPUSpriteDynamicEmitterData"
-    d = a.call(f"{GPU}::GetDynamicData", emitter, 0)
+def hand_over(a, emitter):
+    """What ARK hands the card for this tick, once: 0 when there is nothing."""
+    return a.call(f"{GPU}::GetDynamicData", emitter, 0) if a.call(f"{GPU}::IsDynamicDataRequired", emitter, 0) & 0xFF else 0
+
+
+def handed(a, d):
+    """That as numbers: the particles just born, the tiles to wipe, and the numbers they are moved and drawn by."""
     if not d:
         return []
+    kind = "FGPUSpriteDynamicEmitterData"
     out = []
     for field, each in (("NewParticles", a.layouts.size("FNewParticle")), ("TilesToClear", 4)):
         at = d + a.layouts.field(kind, field)[0]

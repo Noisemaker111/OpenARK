@@ -1,0 +1,479 @@
+/// The graphics card's side of the particles it moves. Its memory is a picture: a spot in it is a particle, four across and four
+/// down make a tile, and an emitter owns whole tiles. Each frame ARK's own shaders move what is in the tiles that are owned,
+/// wipe the tiles that were just taken, and write in the particles that were just born.
+namespace blood_ark_client
+
+/// @derived ShooterGame.pdb FParticleStateTextures::InitRHI, FParticleAttributesTexture::InitRHI, FParticleCurveTexture::InitRHI
+const PARTICLE_MEMORY: u32 = 1024u32
+const PARTICLE_ROWS_WIDE: u32 = 256u32
+
+/// Tiles are drawn eight at a time, and what is left of the last eight lies outside the picture.
+/// @derived ShooterGame.pdb DrawAlignedParticleTiles, BuildTileVertexBuffer
+const PARTICLE_TILES_DRAWN: u64 = 8u64
+const PARTICLE_TILE_NOWHERE: f32 = 100.0f32
+
+/// @derived ShooterGame.pdb FNewParticle
+const PARTICLE_NEW_BYTES: u64 = 72u64
+
+/// @derived ShooterGame.pdb FParticlePerFrameSimulationParameters, FVectorFieldUniformParameters, FParticleSimulationParameters
+const PARTICLE_STEP_BYTES: u64 = 48u64
+const PARTICLE_FORCES_BYTES: u64 = 720u64
+const PARTICLE_SHEET_BYTES: u64 = 240u64
+
+/// Where a table lies among the packed rows. No size when it has none, or there was no room.
+@derive(Copy)
+pub struct ParticleRow {
+    pub x: u32
+    pub y: u32
+    pub size: u32
+}
+
+/// One picture the card draws into and reads from.
+@derive(Copy)
+pub struct ParticlePicture {
+    pub tex: u64
+    pub view: u64
+}
+
+/// What an emitter has on the card.
+/// @derived ShooterGame.pdb FParticleSimulationGPU, FGPUSpriteResources
+pub struct ParticleSeat {
+    pub taken: bool
+    pub color: ParticleRow
+    pub misc: ParticleRow
+    pub moves: ParticleRow
+    step: Vec<f32>
+    step_at: u64
+    forces_at: u64
+    sheet_at: u64
+    arrows: ParticlePicture
+    /// What the field's own file says of it.
+    field: Option<ParticleForces>
+    tiles: u64
+    tiles_at: u64
+    tiles_room: u64
+    /// Bound once for each of the two memories it can read from.
+    move_from: [u64; 2]
+    show_tiles: u64
+}
+
+pub struct ParticleMemory {
+    /// Which of the two memories holds the particles as they are now.
+    pub now: u64
+    pub place: [ParticlePicture; 2]
+    pub speed: [ParticlePicture; 2]
+    /// Size and turn, and drag, pull and orbit: written at birth, and never again.
+    pub looks: ParticlePicture
+    pub habits: ParticlePicture
+    pub rows: ParticlePicture
+    pub seats: Vec<ParticleSeat>
+    /// Free stretches of each row, `[first, how many]`.
+    free: Vec<Vec<[u32; 2]>>
+    fresh: bool
+    /// Gathered from every emitter for the next frame.
+    wipe: Vec<u32>
+    born: std.bytes.Bytes
+    corners: u64
+    order: u64
+    pixel: u64
+    spots: u64
+    nearest: u64
+    smooth: u64
+    nothing: ParticlePicture
+    move_kind: u64
+    tile_kind: u64
+    spot_kind: u64
+    moving: u64
+    wiping: u64
+    bearing: u64
+    pixel_bound: u64
+}
+
+priv fn particle_picture(size: u32, format: u32) -> ParticlePicture needs { WgpuFfi } {
+    let tex = WgpuFfi.create_texture(size, size, 1u32, 1u32, WGPU_DIM_2D, format, WGPU_TEX_RENDER_ATTACHMENT | WGPU_TEX_BINDING | WGPU_TEX_COPY_DST | WGPU_TEX_COPY_SRC, 0u32)
+    ParticlePicture { tex, view: WgpuFfi.create_view(tex, 0u32, 0u32, 0u32, 0u32, 0u32, 0u32, 0u32) }
+}
+
+priv fn particle_volume(across: u32, deep: u32, high: u32, arrows: [u8]) -> ParticlePicture needs { WgpuFfi } {
+    let tex = WgpuFfi.create_texture(across, deep, high, 1u32, WGPU_DIM_3D, WGPU_FMT_RGBA16_FLOAT, WGPU_TEX_BINDING | WGPU_TEX_COPY_DST, 0u32)
+    let _ = WgpuFfi.write_texture(tex, 0u32, 0u32, 0u32, 0u32, across, deep, high, across * 8u32, deep, arrows)
+    ParticlePicture { tex, view: WgpuFfi.create_view(tex, 0u32, WGPU_VDIM_3D, 0u32, 0u32, 0u32, 0u32, 0u32) }
+}
+
+/// One of ARK's own shaders, ready for the card.
+priv fn particle_shader(cache: str, name: str, entry: str, group: u32) -> u64 needs { std.sys.Env, std.sys.Fs, WgpuFfi } {
+    let .Some(code) = dxbc_find_in_global_cache(cache, name) else { return 0u64 }
+    let map = DxbcBindMap.default_map()
+    map.entry_name = entry.clone()
+    map.use_explicit_bindings = true
+    map.cb_group = group
+    map.tex_group = group
+    map.samp_group = group
+    let .Some(text) = dxbc_to_wgsl_cached(code.view_of(), map) else { return 0u64 }
+    wgpu_create_shader_str(text)
+}
+
+/// A way of drawing: ARK's vertex shader, its pixel shader, what the first reads and what the second writes.
+priv fn particle_pipeline(kinds: [u64], vs: u64, vs_entry: str, fs: u64, fs_entry: str, reads: std.bytes.Bytes, streams: u32, writes: [u32]) -> u64 needs { WgpuFfi } {
+    let b = std.bytes.Bytes.new()
+    for k in kinds { b.push_u64_le(k) }
+    let layout = WgpuFfi.create_pipeline_layout(b.view_of())
+    let d = std.bytes.Bytes.new()
+    wgpu_rpipe_push_hdr(mut d, WGPU_TOPO_TRI_LIST, WGPU_FRONT_CCW, WGPU_CULL_NONE, false, 0u32, false, 0u32, 0i32, 0.0f32, streams, writes.len().to_u32(), true)
+    d.push_bytes(reads.view_of())
+    for format in writes { wgpu_rpipe_push_target(mut d, format, WGPU_WRITE_ALL, false, 0u32, 0u32, 0u32, 0u32, 0u32, 0u32) }
+    let (a, c) = (std.bytes.of_str(vs_entry), std.bytes.of_str(fs_entry))
+    let made = WgpuFfi.create_render_pipeline(layout, vs, a.view_of(), fs, c.view_of(), d.view_of())
+    let _ = WgpuFfi.release(layout)
+    made
+}
+
+priv fn particle_stream(mut b: std.bytes.Bytes, stride: u32, each: u32, parts: [[u32; 3]]) {
+    b.push_u32_le(stride)
+    b.push_u32_le(each)
+    b.push_u32_le(parts.len().to_u32())
+    for p in parts { for x in p { b.push_u32_le(x) } }
+}
+
+/// The card's memory and ARK's shaders for it. Nothing when the game's shader file is not there or lacks one of them.
+/// @derived ShooterGame.pdb FFXSystem::InitGPUSimulation, FParticleSimulationResources::FParticleSimulationResources
+pub fn ParticleMemory.start(cache: str) -> Option<ParticleMemory> needs { std.sys.Env, std.sys.Fs, WgpuFfi } {
+    let tile_vs = particle_shader(cache, "FParticleTileVS", "tiles", 0u32)
+    let move_ps = particle_shader(cache, "TParticleSimulationPS<false>", "moves", 1u32)
+    let wipe_ps = particle_shader(cache, "FParticleSimulationClearPS", "wipes", 0u32)
+    let bear_vs = particle_shader(cache, "FParticleInjectionVS", "spots", 0u32)
+    let bear_ps = particle_shader(cache, "FParticleInjectionPS", "bears", 0u32)
+    for s in [tile_vs, move_ps, wipe_ps, bear_vs, bear_ps] { if s == 0u64 { return .None } }
+
+    let t = std.bytes.Bytes.new()
+    wgpu_bgl_push_storage_buf(mut t, 32u32, WGPU_STAGE_VERTEX)
+    let tile_kind = WgpuFfi.create_bgl(t.view_of())
+    let m = std.bytes.Bytes.new()
+    for i in 0u32..3u32 { wgpu_bgl_push_buf(mut m, i, WGPU_STAGE_FRAGMENT) }
+    for i in 0u32..5u32 { wgpu_bgl_push_samp(mut m, 16u32 + i, WGPU_STAGE_FRAGMENT, i > 2u32) }
+    for i in 0u32..4u32 { wgpu_bgl_push_tex(mut m, 32u32 + i, WGPU_STAGE_FRAGMENT, if i == 0u32 { WGPU_BGL_TEX_UNFILTERABLE_FLOAT } else { WGPU_BGL_TEX_FLOAT }, WGPU_VDIM_2D) }
+    for i in 4u32..8u32 { wgpu_bgl_push_tex(mut m, 32u32 + i, WGPU_STAGE_FRAGMENT, WGPU_BGL_TEX_FLOAT, WGPU_VDIM_3D) }
+    let move_kind = WgpuFfi.create_bgl(m.view_of())
+    let p = std.bytes.Bytes.new()
+    wgpu_bgl_push_buf(mut p, 0u32, WGPU_STAGE_VERTEX)
+    let spot_kind = WgpuFfi.create_bgl(p.view_of())
+
+    let corner = std.bytes.Bytes.new()
+    particle_stream(mut corner, 8u32, WGPU_STEP_VERTEX, [[WGPU_VTX_FLOAT32X2, 0u32, 2u32]])
+    let state = [WGPU_FMT_RGBA32_FLOAT, WGPU_FMT_RGBA16_FLOAT]
+    let newborn = std.bytes.Bytes.new()
+    particle_stream(mut newborn, PARTICLE_NEW_BYTES.to_u32(), WGPU_STEP_INSTANCE, [
+        [WGPU_VTX_FLOAT32X4, 0u32, 0u32], [WGPU_VTX_FLOAT32X4, 16u32, 1u32], [WGPU_VTX_FLOAT32X4, 32u32, 2u32], [WGPU_VTX_FLOAT32X4, 48u32, 3u32], [WGPU_VTX_FLOAT32X2, 64u32, 4u32],
+    ])
+    particle_stream(mut newborn, 8u32, WGPU_STEP_VERTEX, [[WGPU_VTX_FLOAT32X2, 0u32, 5u32]])
+
+    // The same four corners for every tile of eight, two triangles each.
+    let (corners, order) = (std.bytes.Bytes.new(), std.bytes.Bytes.new())
+    for i in 0u32..PARTICLE_TILES_DRAWN.to_u32() {
+        for c in [0.0f32, 0.0f32, 0.0f32, 1.0f32, 1.0f32, 1.0f32, 1.0f32, 0.0f32] { corners.push_u32_le(std.f32.to_bits(c)) }
+        for n in [0u32, 2u32, 3u32, 0u32, 1u32, 2u32] { order.push_u32_le(i * 4u32 + n) }
+    }
+    let mem = ParticleMemory {
+        now: 0u64
+        place: [particle_picture(PARTICLE_MEMORY, WGPU_FMT_RGBA32_FLOAT), particle_picture(PARTICLE_MEMORY, WGPU_FMT_RGBA32_FLOAT)]
+        speed: [particle_picture(PARTICLE_MEMORY, WGPU_FMT_RGBA16_FLOAT), particle_picture(PARTICLE_MEMORY, WGPU_FMT_RGBA16_FLOAT)]
+        looks: particle_picture(PARTICLE_MEMORY, WGPU_FMT_BGRA8_UNORM), habits: particle_picture(PARTICLE_MEMORY, WGPU_FMT_BGRA8_UNORM)
+        rows: particle_picture(PARTICLE_ROWS_WIDE, WGPU_FMT_BGRA8_UNORM), seats: [], free: [], fresh: true, wipe: [], born: std.bytes.Bytes.new()
+        corners: particle_buffer(corners, WGPU_BUF_VERTEX), order: particle_buffer(order, WGPU_BUF_INDEX), pixel: 0u64, spots: 0u64
+        nearest: WgpuFfi.create_sampler(WGPU_ADDR_CLAMP, WGPU_ADDR_CLAMP, WGPU_ADDR_CLAMP, WGPU_FILTER_NEAREST, WGPU_FILTER_NEAREST, WGPU_FILTER_NEAREST, 1u32, 0u32)
+        smooth: WgpuFfi.create_sampler(WGPU_ADDR_CLAMP, WGPU_ADDR_CLAMP, WGPU_ADDR_CLAMP, WGPU_FILTER_LINEAR, WGPU_FILTER_LINEAR, WGPU_FILTER_NEAREST, 1u32, 0u32)
+        nothing: particle_volume(1u32, 1u32, 1u32, Vec.filled(8u64, 0u8).view_of()), move_kind, tile_kind, spot_kind
+        moving: particle_pipeline([tile_kind, move_kind], tile_vs, "tiles", move_ps, "moves", corner, 1u32, state)
+        wiping: particle_pipeline([tile_kind], tile_vs, "tiles", wipe_ps, "wipes", corner, 1u32, state)
+        bearing: particle_pipeline([spot_kind], bear_vs, "spots", bear_ps, "bears", newborn, 2u32, [state[0u64], state[1u64], WGPU_FMT_BGRA8_UNORM, WGPU_FMT_BGRA8_UNORM])
+        pixel_bound: 0u64
+    }
+    for _ in 0u32..PARTICLE_ROWS_WIDE { mem.free.push([[0u32, PARTICLE_ROWS_WIDE]]) }
+    let one = std.bytes.Bytes.new()
+    for x in [1.0f32 / PARTICLE_MEMORY.to_f32(), 1.0f32 / PARTICLE_MEMORY.to_f32(), 0.0f32, 0.0f32] { one.push_u32_le(std.f32.to_bits(x)) }
+    mem.pixel = particle_buffer(one, WGPU_BUF_UNIFORM)
+    let bound = std.bytes.Bytes.new()
+    wgpu_bg_push_buf(mut bound, 0u32, mem.pixel, 0u64, 16u64)
+    mem.pixel_bound = WgpuFfi.create_bg(spot_kind, bound.view_of())
+    .Some(move mem)
+}
+
+priv fn particle_buffer(bytes: std.bytes.Bytes, usage: u64) -> u64 needs { WgpuFfi } {
+    let buf = WgpuFfi.create_buffer(bytes.len(), usage | WGPU_BUF_COPY_DST)
+    let _ = WgpuFfi.write_buffer(buf, 0u64, bytes.view_of())
+    buf
+}
+
+/// Puts a table's packed rows on the card.
+/// @derived ShooterGame.pdb FParticleCurveTexture::AddCurve, FTexelAllocator::Allocate
+priv fn ParticleMemory.put_row(mut m: ParticleMemory, packed: [u32]) -> ParticleRow needs { WgpuFfi } {
+    let size = packed.len().to_u32()
+    if size == 0u32 { return ParticleRow { x: 0u32, y: 0u32, size: 0u32 } }
+    for y in 0u64..m.free.len() {
+        for i in 0u64..m.free[y].len() {
+            let from = m.free[y][i][0u64]
+            let room = m.free[y][i][1u64]
+            if room < size { continue }
+            if room == size { let _ = m.free[y].try_remove(i) } else { m.free[y][i] = [from + size, room - size] }
+            let b = std.bytes.Bytes.new()
+            for w in packed { b.push_u32_le(w) }
+            let _ = WgpuFfi.write_texture(m.rows.tex, 0u32, from, y.to_u32(), 0u32, size, 1u32, 1u32, PARTICLE_ROWS_WIDE * 4u32, 1u32, b.view_of())
+            return ParticleRow { x: from, y: y.to_u32(), size }
+        }
+    }
+    ParticleRow { x: 0u32, y: 0u32, size: 0u32 }
+}
+
+/// @derived ShooterGame.pdb FTexelAllocator::Free
+priv fn ParticleMemory.free_row(mut m: ParticleMemory, r: ParticleRow) {
+    if r.size == 0u32 { return }
+    let (from, room) = (r.x, r.size)
+    // The stretches stay in order, and those that touch become one.
+    let kept = Vec.new<[u32; 2]>()
+    let after = Vec.new<[u32; 2]>()
+    for b in m.free[r.y.to_u64()] {
+        if b[0u64] + b[1u64] == from {
+            from = b[0u64]
+            room += b[1u64]
+        } else if from + room == b[0u64] {
+            room += b[1u64]
+        } else if b[0u64] < from {
+            kept.push(b)
+        } else {
+            after.push(b)
+        }
+    }
+    kept.push([from, room])
+    for b in after { kept.push(b) }
+    m.free[r.y.to_u64()] = move kept
+}
+
+/// Where a shader finds a row: its first texel, how long it is, and whether there is none.
+/// @derived ShooterGame.pdb SetGPUSpriteResourceData
+@budget(max_heap_allocs: 0)
+pub fn ParticleRow.reach(r: ParticleRow) -> [f32; 4] {
+    [(r.x.to_f32() + 0.5f32) * 0.00390625f32, (r.y.to_f32() + 0.5f32) * 0.00390625f32, (r.size.to_f32() - 1.0f32) * 0.00390625f32, if r.size == 0u32 { 1.0f32 } else { 0.0f32 }]
+}
+
+priv fn particle_floats(mut b: std.bytes.Bytes, n: [f32]) { for x in n { b.push_u32_le(std.f32.to_bits(x)) } }
+
+priv fn particle_four(mut b: std.bytes.Bytes, v: ParticleVec, w: f32) { particle_floats(mut b, [v.x, v.y, v.z, w]) }
+
+/// What the shader is told of an emitter once.
+/// @derived ShooterGame.pdb SetGPUSpriteResourceData, FParticleSimulationParameters
+priv fn ParticleSheet.moving(s: ParticleSheet, moves: ParticleRow, misc: ParticleRow) -> std.bytes.Bytes {
+    let b = std.bytes.Bytes.new()
+    particle_floats(mut b, moves.reach())
+    particle_floats(mut b, s.moves.scale)
+    particle_floats(mut b, s.moves.bias)
+    particle_floats(mut b, [s.drag_scale, s.field_scale, s.bounce_scale, 1.0f32])
+    particle_floats(mut b, [s.drag_bias, s.field_bias, s.bounce_bias, 0.0f32])
+    particle_floats(mut b, misc.reach())
+    particle_floats(mut b, s.misc.scale)
+    particle_floats(mut b, s.misc.bias)
+    for v in [s.acceleration, s.orbit_base, s.orbit_range, s.turns_base, s.turns_range, s.phase_base] { particle_four(mut b, v, 0.0f32) }
+    particle_four(mut b, s.phase_range, s.collision_radius_scale)
+    b
+}
+
+/// Gives an emitter its place on the card, with the field of forces that goes with it.
+/// @derived ShooterGame.pdb BeginCreateGPUSpriteResources, FParticleSimulationGPU::FParticleSimulationGPU
+pub fn ParticleMemory.seat(mut m: ParticleMemory, sheet: ParticleSheet, move forces: Option<ParticleForces>) -> u64 needs { WgpuFfi } {
+    let (color, misc, moves) = (m.put_row(sheet.color.packed), m.put_row(sheet.misc.packed), m.put_row(sheet.moves.packed))
+    let arrows = match forces {
+        .Some(f) => particle_volume(f.across, f.deep, f.high, f.arrows.view_of())
+        .None => m.nothing
+    }
+    let usage = WGPU_BUF_UNIFORM | WGPU_BUF_COPY_DST
+    let seat = ParticleSeat {
+        taken: true, color, misc, moves, step: Vec.filled(PARTICLE_STEP_BYTES / 4u64, 0.0f32), step_at: WgpuFfi.create_buffer(PARTICLE_STEP_BYTES, usage)
+        forces_at: WgpuFfi.create_buffer(PARTICLE_FORCES_BYTES, usage), sheet_at: particle_buffer(sheet.moving(moves, misc), WGPU_BUF_UNIFORM), arrows, field: move forces
+        tiles: 0u64, tiles_at: 0u64, tiles_room: 0u64, move_from: [0u64, 0u64], show_tiles: 0u64
+    }
+    for from in 0u64..2u64 {
+        let b = std.bytes.Bytes.new()
+        wgpu_bg_push_buf(mut b, 0u32, seat.step_at, 0u64, PARTICLE_STEP_BYTES)
+        wgpu_bg_push_buf(mut b, 1u32, seat.forces_at, 0u64, PARTICLE_FORCES_BYTES)
+        wgpu_bg_push_buf(mut b, 2u32, seat.sheet_at, 0u64, PARTICLE_SHEET_BYTES)
+        for i in 0u32..5u32 { wgpu_bg_push_samp(mut b, 16u32 + i, if i > 2u32 { m.smooth } else { m.nearest }) }
+        let views = [m.place[from].view, m.speed[from].view, m.habits.view, m.rows.view, seat.arrows.view, m.nothing.view, m.nothing.view, m.nothing.view]
+        for i in 0u64..views.len() { wgpu_bg_push_view(mut b, 32u32 + i.to_u32(), views[i]) }
+        seat.move_from[from] = WgpuFfi.create_bg(m.move_kind, b.view_of())
+    }
+    for i in 0u64..m.seats.len() {
+        if !m.seats[i].taken {
+            m.seats[i] = move seat
+            return i
+        }
+    }
+    m.seats.push(move seat)
+    m.seats.len() - 1u64
+}
+
+/// Takes an emitter off the card.
+pub fn ParticleMemory.leave(mut m: ParticleMemory, at: u64) needs { WgpuFfi } {
+    let s = m.seats[at]
+    let mine = [s.move_from[0u64], s.move_from[1u64], s.show_tiles, s.step_at, s.forces_at, s.sheet_at, s.tiles_at]
+    let field = if s.field.is_some() { s.arrows } else { ParticlePicture { tex: 0u64, view: 0u64 } }
+    for r in [s.color, s.misc, s.moves] { m.free_row(r) }
+    for h in mine { if h != 0u64 { let _ = WgpuFfi.release(h) } }
+    for h in [field.view, field.tex] { if h != 0u64 { let _ = WgpuFfi.release(h) } }
+    m.seats[at].taken = false
+    m.seats[at].tiles = 0u64
+}
+
+/// Where each tile lies in the memory, one pair a tile, filled up to whole eights.
+/// @derived ShooterGame.pdb BuildTileVertexBuffer, FParticleTileVertexBuffer::Init
+priv fn particle_tile_spots(tiles: [u32]) -> std.bytes.Bytes {
+    let b = std.bytes.Bytes.new()
+    for t in tiles {
+        let across = t.to_f32() * 0.00390625f32
+        let row = across.to_i32().to_f32()
+        let down = row * 0.00390625f32
+        particle_floats(mut b, [across - row, down - down.to_i32().to_f32(), 0.0f32, 0.0f32])
+    }
+    let left = tiles.len()
+    while left % PARTICLE_TILES_DRAWN != 0u64 {
+        particle_floats(mut b, [PARTICLE_TILE_NOWHERE, PARTICLE_TILE_NOWHERE, 0.0f32, 0.0f32])
+        left += 1u64
+    }
+    b
+}
+
+/// Takes over what an emitter hands the card for the coming frame.
+/// @derived ShooterGame.pdb FParticlePerFrameSimulationParameters, SetParametersForVectorField
+pub fn ParticleMemory.hand(mut m: ParticleMemory, at: u64, h: ParticleHanded, tiles: [u32]) needs { WgpuFfi } {
+    for n in h.born {
+        particle_floats(mut m.born, [
+            n.place.x, n.place.y, n.place.z, n.age, n.velocity.x, n.velocity.y, n.velocity.z, n.one_over_life, n.size[0u64], n.size[1u64], n.rotation, n.spin, n.drag, n.field_pull, n.bounce, n.orbit,
+            n.spot[0u64], n.spot[1u64],
+        ])
+    }
+    for t in h.wipe { m.wipe.push(t) }
+    m.seats[at].step = [h.attractor.x, h.attractor.y, h.attractor.z, h.attractor_square, 0.0f32, 0.0f32, 0.0f32, h.pull, h.size[0u64], h.size[1u64], h.seconds, 0.0f32]
+    let b = std.bytes.Bytes.new()
+    let on = match m.seats[at].field {
+        .Some(f) => std.f32.abs(f.intensity * h.field_intensity) > 0.0f32
+        .None => false
+    }
+    let (to_box, from_box) = match m.seats[at].field {
+        .Some(f) if on => (f.box(h.field_to_world).back(), h.field_to_world.unsized())
+        _ => (ParticleFrame.same(), ParticleFrame.same())
+    }
+    for first in [to_box, from_box] {
+        for i in 0u64..4u64 {
+            let f = if i == 0u64 { first } else { ParticleFrame.same() }
+            for v in [f.x, f.y, f.z] { particle_four(mut b, v, 0.0f32) }
+            particle_four(mut b, f.o, 1.0f32)
+        }
+    }
+    let (size, pull, tiled) = match m.seats[at].field {
+        .Some(f) if on => (
+            [f.across.to_f32(), f.deep.to_f32(), f.high.to_f32(), 0.0f32],
+            [h.field_intensity * f.intensity, std.f32.min(std.f32.max(h.field_tightness, 0.0f32), 1.0f32), 0.0f32, 0.0f32],
+            [yes(h.tiled[0u64]), yes(h.tiled[1u64]), yes(h.tiled[2u64]), 0.0f32],
+        )
+        _ => ([1.0f32, 1.0f32, 1.0f32, 0.0f32], [0.0f32, 0.0f32, 0.0f32, 0.0f32], [0.0f32, 0.0f32, 0.0f32, 0.0f32])
+    }
+    particle_floats(mut b, size)
+    for _ in 0u64..3u64 { particle_floats(mut b, [1.0f32, 1.0f32, 1.0f32, 0.0f32]) }
+    particle_floats(mut b, pull)
+    for _ in 0u64..12u64 { b.push_u32_le(0u32) }
+    b.push_u32_le(if on { 1u32 } else { 0u32 })
+    for _ in 0u64..3u64 { b.push_u32_le(0u32) }
+    particle_floats(mut b, tiled)
+    for _ in 0u64..12u64 { b.push_u32_le(0u32) }
+    let _ = WgpuFfi.write_buffer(m.seats[at].forces_at, 0u64, b.view_of())
+    m.show(at, tiles)
+}
+
+/// Tells the card which tiles are an emitter's.
+priv fn ParticleMemory.show(mut m: ParticleMemory, at: u64, tiles: [u32]) needs { WgpuFfi } {
+    m.seats[at].tiles = tiles.len()
+    if tiles.len() == 0u64 { return }
+    let spots = particle_tile_spots(tiles)
+    if m.seats[at].tiles_room < spots.len() {
+        for h in [m.seats[at].show_tiles, m.seats[at].tiles_at] { if h != 0u64 { let _ = WgpuFfi.release(h) } }
+        let room = spots.len() * 2u64
+        m.seats[at].tiles_at = WgpuFfi.create_buffer(room, WGPU_BUF_STORAGE | WGPU_BUF_COPY_DST)
+        m.seats[at].tiles_room = room
+        m.seats[at].show_tiles = m.bind_tiles(m.seats[at].tiles_at, room)
+    }
+    let _ = WgpuFfi.write_buffer(m.seats[at].tiles_at, 0u64, spots.view_of())
+}
+
+priv fn ParticleMemory.bind_tiles(m: ParticleMemory, buf: u64, size: u64) -> u64 needs { WgpuFfi } {
+    let b = std.bytes.Bytes.new()
+    wgpu_bg_push_buf(mut b, 32u32, buf, 0u64, size)
+    WgpuFfi.create_bg(m.tile_kind, b.view_of())
+}
+
+priv fn particle_pass(enc: u64, views: [u64], clear: bool) -> u64 needs { WgpuFfi } {
+    let b = std.bytes.Bytes.new()
+    b.push_u32_le(views.len().to_u32())
+    b.push_u32_le(0u32)
+    for v in views {
+        b.push_u64_le(v)
+        b.push_u32_le(if clear { WGPU_LOAD_CLEAR } else { WGPU_LOAD_LOAD })
+        b.push_u32_le(WGPU_STORE_STORE)
+        particle_floats(mut b, [0.0f32, 0.0f32, 0.0f32, 1.0f32])
+    }
+    WgpuFfi.begin_render_pass(enc, b.view_of())
+}
+
+/// One frame of every particle on the card, by ARK's own shaders and in its order.
+/// @derived ShooterGame.pdb FFXSystem::SimulateGPUParticles, ExecuteSimulationCommands, ClearTiles, InjectNewParticles
+pub fn ParticleMemory.frame(mut m: ParticleMemory, enc: u64) needs { WgpuFfi } {
+    let (before, now) = (m.now, 1u64 - m.now)
+    m.now = now
+    if m.fresh {
+        let all = [m.place[0u64].view, m.speed[0u64].view, m.place[1u64].view, m.speed[1u64].view, m.looks.view, m.habits.view]
+        for v in all { WgpuFfi.rpass_end(particle_pass(enc, [v], true)) }
+        m.fresh = false
+    }
+    let moving = particle_pass(enc, [m.place[now].view, m.speed[now].view], false)
+    WgpuFfi.rpass_set_pipeline(moving, m.moving)
+    WgpuFfi.rpass_set_vb(moving, 0u32, m.corners, 0u64, 0u64)
+    WgpuFfi.rpass_set_ib(moving, m.order, WGPU_IDX_UINT32, 0u64, 0u64)
+    for i in 0u64..m.seats.len() {
+        if m.seats[i].tiles == 0u64 { continue }
+        let _ = wgpu_write_f32s(m.seats[i].step_at, m.seats[i].step.view_of())
+        // Time passes once, however often the card draws before the emitter is heard from again.
+        m.seats[i].step[10u64] = 0.0f32
+        WgpuFfi.rpass_set_bg(moving, 0u32, m.seats[i].show_tiles)
+        WgpuFfi.rpass_set_bg(moving, 1u32, m.seats[i].move_from[before])
+        particle_draw_tiles(moving, m.seats[i].tiles)
+    }
+    let gone = Vec.new<u64>()
+    if m.wipe.len() > 0u64 {
+        let spots = particle_tile_spots(m.wipe.view_of())
+        let buf = particle_buffer(spots, WGPU_BUF_STORAGE)
+        let bound = m.bind_tiles(buf, spots.len())
+        WgpuFfi.rpass_set_pipeline(moving, m.wiping)
+        WgpuFfi.rpass_set_bg(moving, 0u32, bound)
+        particle_draw_tiles(moving, m.wipe.len())
+        gone.push(bound)
+        gone.push(buf)
+        m.wipe.clear()
+    }
+    WgpuFfi.rpass_end(moving)
+    if m.born.len() > 0u64 {
+        let buf = particle_buffer(m.born, WGPU_BUF_VERTEX)
+        let bearing = particle_pass(enc, [m.place[now].view, m.speed[now].view, m.looks.view, m.habits.view], false)
+        WgpuFfi.rpass_set_pipeline(bearing, m.bearing)
+        WgpuFfi.rpass_set_bg(bearing, 0u32, m.pixel_bound)
+        WgpuFfi.rpass_set_vb(bearing, 0u32, buf, 0u64, 0u64)
+        WgpuFfi.rpass_set_vb(bearing, 1u32, m.corners, 0u64, 0u64)
+        WgpuFfi.rpass_set_ib(bearing, m.order, WGPU_IDX_UINT32, 0u64, 0u64)
+        WgpuFfi.rpass_draw_indexed(bearing, 6u32, (m.born.len() / PARTICLE_NEW_BYTES).to_u32(), 0u32, 0i32, 0u32)
+        WgpuFfi.rpass_end(bearing)
+        gone.push(buf)
+        m.born.clear()
+    }
+    // The card keeps what it still needs of these until it has drawn.
+    for h in gone { let _ = WgpuFfi.release(h) }
+}
+
+priv fn particle_draw_tiles(pass: u64, tiles: u64) needs { WgpuFfi } {
+    WgpuFfi.rpass_draw_indexed(pass, 6u32 * PARTICLE_TILES_DRAWN.to_u32(), ((tiles + PARTICLE_TILES_DRAWN - 1u64) / PARTICLE_TILES_DRAWN).to_u32(), 0u32, 0i32, 0u32)
+}

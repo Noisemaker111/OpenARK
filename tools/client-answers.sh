@@ -12,6 +12,7 @@ if [ "${1:-}" = ask ]; then
   shift
   venv=${STOCK_ANSWERS_CACHE:-/var/tmp/stock-answers}/venv
   [ -x "$venv/bin/python" ] || { python3 -m venv "$venv" && "$venv/bin/pip" install -q unicorn==2.1.4 capstone==5.0.7; }
+  "$venv/bin/python" -c "import numpy" 2>/dev/null || "$venv/bin/pip" install -q numpy==2.5.5
   # The sky sequences the sky library is asked with, from ARK's free server: 30 MB.
   skies=$HOME/.cache/openark/sky/sequences
   if [[ "${1:-}" =~ ^(sky|clouds)$ ]] && [ ! -e "$skies" ]; then
