@@ -113,6 +113,7 @@ def install(a):
         a.handlers[f"{c}!{n}"] = _double(n, 2)
     a.handlers[f"{c}!memmove"] = _memcpy
     a.handlers[f"{c}!memset"] = _memset
+    a.handlers[f"{c}!_isnan"] = lambda a: int(math.isnan(a.darg(0)))
     # `errno`: no error, ever.
     fine = a.alloc(16, note="errno", keep=True)
     a.handlers[f"{c}!_errno"] = lambda a: fine
@@ -124,6 +125,8 @@ def install(a):
         # What is to be done when the program ends: it never does.
         a.answer("_onexit", lambda a: a.arg(0))
         a.handlers["SimulBase_MD!??0Referenced@base@simul@@QEAA@XZ"] = lambda a: a.arg(0)
+        # The sky library's part of a keyframe: its time, which every question gives.
+        a.handlers["SimulSky_MD!??0BaseKeyframe@sky@simul@@QEAA@XZ"] = lambda a: a.arg(0)
         return
     # What a sky inherits from the library's graph of nodes: who points at it, which no number here is made of.
     a.handlers["SimulMeta_MD!??0Node@meta@graph@simul@@QEAA@XZ"] = lambda a: a.arg(0)

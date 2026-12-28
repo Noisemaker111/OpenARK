@@ -1,0 +1,262 @@
+/// What a channel does with the bunches the server sends on it: each reliable one once and in order, split ones put back
+/// together, and what a closed channel carried gone from the world.
+namespace blood_ark_client
+
+/// A bunch as its packet carries it.
+pub struct RawBunch {
+    pub whole: ClientBunch
+    pub seq: i32
+    pub reliable: bool
+    pub partial: bool
+    pub partial_initial: bool
+    pub partial_final: bool
+}
+
+/// The parts of a split bunch so far.
+pub struct PartialBunch { priv whole: ClientBunch, priv bits: ClientBitWriter, priv seq: i32, priv reliable: bool }
+
+pub struct ChannelsIn {
+    /// The last reliable bunch taken from each channel.
+    priv reliable: Map<u32, i32>
+    /// Reliable bunches that came before one still missing.
+    priv waiting: Map<u32, Vec<RawBunch>>
+    priv partials: Map<u32, PartialBunch>
+}
+
+pub fn ChannelsIn.new() -> ChannelsIn {
+    ChannelsIn { reliable: Map.new<u32, i32>(), waiting: Map.new<u32, Vec<RawBunch>>(), partials: Map.new<u32, PartialBunch>() }
+}
+
+/// The names in a part of a split bunch, which are read at once and are no part of what it says.
+priv fn names_of(b: ClientBunch) -> ClientBunch {
+    ClientBunch { ch_index: b.ch_index, ch_type: b.ch_type, open: false, close: false, has_guids: true, has_must_be_mapped_guids: false, num_bits: b.num_bits, data: b.data.clone(), names_only: true }
+}
+
+/// Takes in one bunch; `out` gets what can be read now.
+/// @derived ShooterGame.pdb UNetConnection::ReceivedPacket, UChannel::ReceivedRawBunch
+pub fn ChannelsIn.take(mut c: ChannelsIn, move raw: RawBunch, mut out: Vec<ClientBunch>) {
+    let b = move raw
+    let ch = b.whole.ch_index
+    if b.reliable {
+        let last = c.reliable.lookup(ch) ?? 0i32
+        b.seq = whole_number(b.seq, last, NET_MAX_CH_SEQ)
+        if b.seq <= last { return }
+        if b.seq > last + 1i32 {
+            if b.whole.has_guids { out.push(names_of(b.whole)) }
+            let waiting = c.waiting.remove(ch) ?? Vec.new<RawBunch>()
+            let known = for i in 0..waiting.len() { if waiting[i].seq == b.seq { break true } } else { false }
+            if !known { waiting.push(move b) }
+            c.waiting.insert(ch, move waiting)
+            return
+        }
+    }
+    c.next(move b, mut out)
+    if c.waiting.remove(ch) is .Some(held) {
+        let waiting = move held
+        let more = true
+        while more {
+            let want = (c.reliable.lookup(ch) ?? 0i32) + 1i32
+            let left = Vec.new<RawBunch>()
+            let found = false
+            for i in 0..waiting.len() {
+                if waiting[i].seq == want { found = true; c.next(waiting[i].clone(), mut out) } else { left.push(waiting[i].clone()) }
+            }
+            waiting = move left
+            more = found && !waiting.is_empty()
+        }
+        if !waiting.is_empty() { c.waiting.insert(ch, move waiting) }
+    }
+}
+
+/// The next bunch of its channel, on its own or as a part of a split one.
+/// @derived ShooterGame.pdb UChannel::ReceivedNextBunch
+priv fn ChannelsIn.next(mut c: ChannelsIn, move raw: RawBunch, mut out: Vec<ClientBunch>) {
+    let b = move raw
+    let ch = b.whole.ch_index
+    if b.reliable { c.reliable.insert(ch, b.seq) }
+    if !b.partial { out.push(b.whole.clone()); return }
+    if b.whole.has_guids { out.push(names_of(b.whole)) }
+    let so_far = c.partials.remove(ch)
+    let part = if b.partial_initial {
+        if so_far is .Some(p) && p.reliable && !b.reliable { c.partials.insert(ch, p.clone()); return }
+        PartialBunch { whole: ClientBunch { ch_index: ch, ch_type: b.whole.ch_type, open: b.whole.open, close: false, has_guids: false, has_must_be_mapped_guids: false, num_bits: 0u64, data: Vec.new<u8>() }, bits: ClientBitWriter.new(), seq: b.seq, reliable: b.reliable }
+    } else {
+        let .Some(p) = so_far else { return }
+        if p.reliable && !b.reliable { c.partials.insert(ch, p.clone()); return }
+        if p.reliable != b.reliable || (p.seq + 1i32 - b.seq) % NET_MAX_CH_SEQ.to_i32() != 0i32 { return }
+        let grown = p.clone()
+        grown.seq = b.seq
+        grown
+    }
+    if !b.whole.has_guids { part.bits.write_bits(b.whole.data.view_of(), b.whole.num_bits) }
+    part.whole.has_must_be_mapped_guids = part.whole.has_must_be_mapped_guids || b.whole.has_must_be_mapped_guids
+    if !b.partial_final { c.partials.insert(ch, move part); return }
+    let whole = part.whole.clone()
+    whole.close = b.whole.close
+    whole.dormant = b.whole.dormant
+    whole.num_bits = part.bits.num_bits
+    whole.data = part.bits.buf.clone()
+    out.push(move whole)
+}
+
+/// A reliable bunch on its way: its bits as sent, the packet that carried it last, and whether that one was lost.
+pub struct SentBunch { priv bits: ClientBitWriter, priv packet: i32, priv lost: bool }
+
+/// A number that comes shortened to `size` values is the nearest one to `near`.
+/// @derived ShooterGame.pdb UNetConnection::ReceivedPacket MakeRelative
+priv fn whole_number(short: i32, near: i32, size: u32) -> i32 {
+    let n = size.to_i32()
+    near + ((((short - near + n / 2i32) % n) + n) % n) - n / 2i32
+}
+
+/// Whether this packet is new. One that comes after a later one is as good as lost: the server is told of neither.
+/// @derived ShooterGame.pdb UNetConnection::ReceivedPacket InPacketId
+fn ClientNetConn.is_new_packet(mut conn: ClientNetConn, short: i32) -> bool {
+    let id = whole_number(short, conn.in_packet_id, NET_MAX_PACKET_ID)
+    if id <= conn.in_packet_id { return false }
+    conn.in_packet_id = id
+    conn.pending_acks.push(id)
+    true
+}
+
+/// The server has this packet, and so not those before it that it never named.
+/// @derived ShooterGame.pdb UNetConnection::ReceivedPacket, UChannel::ReceivedNak, UChannel::ReceivedAcks
+fn ClientNetConn.server_has(mut conn: ClientNetConn, short: i32) {
+    let id = whole_number(short, conn.out_ack_packet_id, NET_MAX_PACKET_ID)
+    let left = Vec.new<SentBunch>()
+    for s in std.mem.take(mut conn.sent) {
+        if s.packet == id { continue }
+        left.push(SentBunch { bits: s.bits.clone(), packet: s.packet, lost: s.lost || (s.packet > conn.out_ack_packet_id && s.packet < id) })
+    }
+    conn.sent = move left
+    if id > conn.out_ack_packet_id { conn.out_ack_packet_id = id }
+}
+
+/// A new packet's number and as many acknowledgements as one carries.
+fn ClientNetConn.start_packet(mut conn: ClientNetConn) -> (i32, ClientBitWriter) {
+    let pid = conn.out_packet_id
+    conn.out_packet_id += 1i32
+    let w = ClientBitWriter.new()
+    w.write_int_wrapped(pid.to_u32() & (NET_MAX_PACKET_ID - 1u32), NET_MAX_PACKET_ID)
+    let n = std.num.min(conn.pending_acks.len(), 16u64)
+    for i in 0..n {
+        let ack = conn.pending_acks[i]
+        w.write_bit(true)
+        w.write_int_wrapped(ack.to_u32() & (NET_MAX_PACKET_ID - 1u32), NET_MAX_PACKET_ID)
+        // ARK's client says here whether a hash of its files follows.
+        if (ack & 15i32) == 0i32 { w.write_bit(false) }
+    }
+    conn.pending_acks = conn.pending_acks.slice(n, conn.pending_acks.len())
+    (pid, w)
+}
+
+/// The header after `bControl` and the body of a whole reliable bunch.
+fn write_reliable_bunch(mut w: ClientBitWriter, ch_index: u32, seq: i32, ch_type: u32, payload: ClientBitWriter) {
+    w.write_bit(true) // bReliable
+    w.write_int_wrapped(ch_index, NET_MAX_CHANNELS)
+    w.write_bit(false) // bHasPackageMapExports
+    w.write_bit(false) // bHasMustBeMappedGUIDs
+    w.write_bit(false) // bPartial
+    w.write_int_wrapped(seq.to_u32() & (NET_MAX_CH_SEQ - 1u32), NET_MAX_CH_SEQ)
+    w.write_int_wrapped(ch_type, NET_CHTYPE_MAX)
+    w.write_int_wrapped(payload.num_bits.to_u32(), (NET_MAX_PACKET_BYTES * 8u64).to_u32())
+    w.write_bits(payload.buf.view_of(), payload.num_bits)
+}
+
+/// Puts a reliable bunch in a packet of its own and keeps it until the server has it.
+fn ClientNetConn.frame_reliable(mut conn: ClientNetConn, bunch: ClientBitWriter) -> Vec<u8> {
+    let (pid, w) = conn.start_packet()
+    w.write_bit(false) // not an acknowledgement
+    w.write_bits(bunch.buf.view_of(), bunch.num_bits)
+    conn.sent.push(SentBunch { bits: bunch.clone(), packet: pid, lost: false })
+    w.finish_packet()
+}
+
+/// What the server never got, in new packets.
+fn ClientNetConn.frame_lost_again(mut conn: ClientNetConn) -> Vec<Vec<u8>> {
+    let out = Vec.new<Vec<u8>>()
+    let any = for i in 0..conn.sent.len() { if conn.sent[i].lost { break true } } else { false }
+    if !any { return out }
+    for s in std.mem.take(mut conn.sent) {
+        if s.lost { out.push(conn.frame_reliable(s.bits)) } else { conn.sent.push(s.clone()) }
+    }
+    out
+}
+
+/// The channels that hold bunches back for one that has not come, each as `<channel> waits for <number>`.
+fn ChannelsIn.stuck(c: ChannelsIn) -> Vec<str> {
+    let out = Vec.new<str>()
+    for ch in c.waiting.keys_view() { out.push("$ch waits for ${(c.reliable.lookup(ch) ?? 0i32) + 1i32}") }
+    out
+}
+
+/// The server closed a channel: what it carried is gone, unless it only fell asleep.
+/// @derived ShooterGame.pdb UActorChannel::CleanUp
+fn LiveUdpSession.channel_closed(mut sess: LiveUdpSession, b: ClientBunch) {
+    let .Some(guid) = sess.channel_actors.remove(b.ch_index) else { return }
+    if b.dormant || guid == 0u32 { return }
+    let _ = sess.actors.remove(guid)
+    let _ = sess.structures.remove(guid)
+    let _ = sess.dino_channels.remove(guid)
+    let _ = sess.rpc_events.creatures.remove(guid)
+    let _ = sess.rpc_events.unread_actors.remove(guid)
+    if guid == sess.rpc_events.held_weapon_guid {
+        sess.rpc_events.held_weapon_ch = 0u32
+        sess.rpc_events.held_weapon_guid = 0u32
+        sess.rpc_events.held_weapon_arch = ""
+        sess.rpc_events.held_item_class = ""
+        sess.rpc_events.held_item = (0u32, 0u32)
+    }
+}
+
+priv fn raw_of(seq: i32, byte: u8, part: bool, first: bool, last: bool, names: bool) -> RawBunch {
+    RawBunch {
+        whole: ClientBunch { ch_index: 9u32, ch_type: NET_CH_ACTOR, open: first, close: false, has_guids: names, has_must_be_mapped_guids: false, num_bits: 8u64, data: [byte].to_vec() },
+        seq, reliable: true, partial: part, partial_initial: part && first, partial_final: part && last,
+    }
+}
+
+test "reliable bunches come once and in order, however their packets came" {
+    let c = ChannelsIn.new()
+    let out = Vec.new<ClientBunch>()
+    for s in [2i32, 3i32, 1i32, 2i32, 4i32] { c.take(raw_of(s, s.to_u8(), false, false, true, false), mut out) }
+    assert out.len() == 4u64
+    for i in 0..out.len() { assert out[i].data[0].to_u64() == i + 1u64 }
+}
+
+test "a split bunch is whole again, with the names in any number of parts read on their own" {
+    let c = ChannelsIn.new()
+    let out = Vec.new<ClientBunch>()
+    c.take(raw_of(1i32, 11u8, true, true, false, true), mut out)
+    c.take(raw_of(3i32, 33u8, true, false, false, false), mut out)
+    c.take(raw_of(2i32, 22u8, true, false, false, true), mut out)
+    c.take(raw_of(4i32, 44u8, true, false, true, false), mut out)
+    let names = 0u64
+    let said = Vec.new<u8>()
+    let opened = false
+    for i in 0..out.len() {
+        if out[i].names_only { names += 1u64; continue }
+        opened = out[i].open
+        for k in 0..out[i].data.len() { said.push(out[i].data[k]) }
+    }
+    assert names == 2u64 && opened
+    assert said.len() == 2u64 && said[0] == 33u8 && said[1] == 44u8
+}
+
+test "a bunch the server never got goes out again until it has it" {
+    let conn = ClientNetConn.new()
+    let say = ClientBitWriter.new()
+    say.write_u8(7u8)
+    for _ in 0..3 { let _ = conn.frame_actor_rpc_packet(5u32, say) }
+    // The first arrived and the third, so the second was lost.
+    conn.server_has(0i32)
+    conn.server_has(2i32)
+    let again = conn.frame_lost_again()
+    assert again.len() == 1u64 && conn.frame_lost_again().is_empty()
+    let server = ClientNetConn.new()
+    let got = server.receive_server_packet(again[0].view_of())?
+    // It is the channel's second still, so a server that has only the first takes it next.
+    assert got.is_empty() && server.channels_in.stuck() == ["5 waits for 1"].to_vec()
+    conn.server_has(3i32)
+    assert conn.sent.is_empty()
+}

@@ -218,8 +218,7 @@ priv fn umg_text_size(n: UmgWidgetNode, bank: UmgAssetBank, ui_scale: f32) -> (f
     if bank.font_index.lookup(key) is .Some(fi) {
         let f = bank.fonts[fi]
         let sc = umg_compute_font_scale(f, n.font, ui_scale)
-        let w = umg_measure_text_line_px(f, sample, sc)
-        let h = f.native_line_height() * sc
+        let (w, h) = umg_measure_text_px(f, sample, sc)
         let pad_w = (n.content_padding.left + n.content_padding.right) * ui_scale
         let pad_h = (n.content_padding.top + n.content_padding.bottom) * ui_scale
         return (w + pad_w, h + pad_h)

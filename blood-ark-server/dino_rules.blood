@@ -112,6 +112,9 @@ pub struct DinoRules {
     pub status_component: str
     /// The montage it eats from the hand with while it tames awake.
     pub waking_eats: str
+    /// The chance one born or spawned is female; below 0 for a species without sexes.
+    pub female_chance: f32
+    pub colours: CreatureColours
 }
 
 struct ChainLink {
@@ -414,6 +417,8 @@ pub fn load_dino_rules(roots: ArkMapRoots, dino: str, items: Vec<FoodItemFacts>)
         stats: load_stat_growth(status),
         status_component: status_component_name(roots, dino),
         waking_eats: chain_object(body, "WakingConsumeFoodAnim"),
+        female_chance: if chain_mark(body, "bUsesGender", true) { chain_f32(body, "PercentChanceFemale", 0i32, 0.5f32) } else { -1.0f32 },
+        colours: load_creature_colours(roots, dino),
     })
 }
 

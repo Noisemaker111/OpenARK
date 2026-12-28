@@ -82,3 +82,94 @@ def noise(a, s):
         a.call(f"simul::clouds::{limit}", node)
         s.add(limit, "grid", [float(across), float(finest)], [a.u32(node + a.layouts.field(NODE, "NoiseOctaves")[0])])
     s.each([(across, finest) for across in (32, 64, 128, 256, 512) for finest in (4, 8, 16, 32)], octaves)
+
+
+KEYFRAME, KEYFRAMER = "simul::clouds::CloudKeyframe", "simul::clouds::CloudKeyframer"
+# What a keyframe holds, as the sky's own text calls it and as the library does.
+HELD = {"time": "time", "cloudiness": "cloudiness", "distributionBaseLayer": "distribution_base_layer", "distributionTransition": "distribution_transition",
+        "upperDensity": "upper_density", "persistence": "persistence", "diffusivity": "diffusivity", "cloud_base_km": "cloud_base_km",
+        "cloud_height_km": "cloud_height_km", "cloud_width_km": "cloud_width_km", "direct_light": "direct_light", "indirect_light": "indirect_light",
+        "ambient_light": "ambient_light", "light_asymmetry": "light_asymmetry", "extinction": "extinction", "fractal_amplitude": "fractal_amplitude",
+        "fractal_wavelength": "fractal_wavelength", "edgeSharpness": "edge_sharpness", "baseNoiseFactor": "base_noise_factor", "churn": "churn",
+        "wind_speed": "wind_speed", "wind_direction": "wind_direction", "offsetx": "offsetx", "offsety": "offsety"}
+
+
+def days():
+    """The keyframes of each different sky the game has, in the order of the day."""
+    out = {}
+    for file in sorted(SEQUENCES.rglob("*.uasset")):
+        text = file.read_bytes().decode("latin-1")
+        start = text.find('"cloudKeyframer"')
+        if start < 0:
+            continue
+        start = text.index('"keyframes"', start)
+        keys = []
+        # A rain cloud's keyframe has a list of its own in it: the ring it is cut to.
+        text = re.sub(r'"masks":\s*\[[^\]]*\]', "", text[start:])
+        for part in text[:text.index("]")].split("{")[1:]:
+            numbers = dict(re.findall(r'"([\w.]+)": "\s*([-\d.e+]+)"', part))
+            keys.append(tuple(float(numbers[name]) for name in HELD))
+        out.setdefault(tuple(keys), file.stem)
+    if not out:
+        raise ValueError(f"no cloud keyframes in {SEQUENCES}")
+    return [(name, keys) for keys, name in out.items()]
+
+
+@family("cloud_keys")
+def keys(a, s):
+    """How the clouds go from one keyframe of a sky to the next, and how far the wind has carried them by then."""
+    mix, drift = "CloudKeyframer::InterpolateKeyframe", "CloudKeyframer::CalcOffsets"
+    held = lambda k: " ".join(f"{k}.{name}" for name in HELD.values())
+    s.function(mix, f"time part {held('from')} {held('to')}", " ".join(list(HELD.values())[1:]),
+               "?InterpolateKeyframe@CloudKeyframer@clouds@simul@@IEBAXPEAUCloudKeyframe@23@PEBU423@1M@Z")
+    s.function(drift, " ".join(f"time{k} speed{k} heading{k}" for k in range(4)), "x1 y1 x2 y2 x3 y3", f"simul::clouds::{drift}")
+    names = list(HELD.values())
+    # The mark by which the game sees that a keyframe was changed and the drift is to be worked out again.
+    a.answer("simul::clouds::CloudKeyframer::GetOffsetChecksum", lambda a: 0)
+
+    def keyframer():
+        at = a.alloc(a.layouts.size(KEYFRAMER), KEYFRAMER)
+        # As its constructor leaves them; no sky changes them.
+        a.set(at, KEYFRAMER, "TimeFactor", 86400.0)
+        for flag in ("ExplicitOffsets", "OverrideWind"):
+            a.set(at, KEYFRAMER, flag, 0)
+        return at
+
+    def keyframe(values):
+        at = a.alloc(a.layouts.size(KEYFRAME), KEYFRAME)
+        a.call("??0CloudKeyframe@clouds@simul@@QEAA@XZ", at)
+        for name, value in zip(names, values):
+            a.set(at, KEYFRAME, name, value)
+        return at
+
+    def ask_mix(q):
+        name, one, two, time, part = q
+        out = keyframe([time] + [0.0] * (len(names) - 1))
+        a.call("?InterpolateKeyframe@CloudKeyframer@clouds@simul@@IEBAXPEAUCloudKeyframe@23@PEBU423@1M@Z",
+               keyframer(), out, keyframe(one), keyframe(two), part)
+        s.add(mix, name, [time, part, *one, *two], [read_floats(a, out + a.layouts.field(KEYFRAME, f)[0], 1)[0] for f in names[1:]])
+
+    def ask_drift(q):
+        name, four = q
+        at, frames = keyframer(), [keyframe(k) for k in four]
+        for axis in (0, 4):
+            a.write(at + a.layouts.field(KEYFRAMER, "initialOffset")[0] + axis, bytes(4))
+        table = a.alloc(8 * len(frames))
+        for k, frame in enumerate(frames):
+            a.write(table + 8 * k, frame.to_bytes(8, "little"))
+        vector = at + a.layouts.field(KEYFRAMER, "keyframes")[0]
+        for k, end in enumerate((table, table + 8 * len(frames), table + 8 * len(frames))):
+            a.write(vector + 8 * k, end.to_bytes(8, "little"))
+        a.call(f"simul::clouds::{drift}", at)
+        moved = [read_floats(a, f + a.layouts.field(KEYFRAME, "offsetx")[0], 2) for f in frames[1:]]
+        s.add(drift, name, [k[names.index(f)] for k in four for f in ("time", "wind_speed", "wind_direction")], [v for xy in moved for v in xy])
+
+    mixes, drifts = [], []
+    for name, day in days():
+        for k, one in enumerate(day):
+            two, last = day[(k + 1) % len(day)], k + 1 == len(day)
+            span = two[0] + (1.0 if last else 0.0) - one[0]
+            mixes += [(name, one, two, one[0] + span * part, part) for part in (0.0, 0.125, 0.4, 0.75, 1.0)]
+        drifts += [(name, day[k:k + 4]) for k in range(len(day) - 3)]
+    s.each(mixes, ask_mix)
+    s.each(drifts, ask_drift)

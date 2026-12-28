@@ -297,6 +297,6 @@ fn ArkServer.step_inventory_refresh(mut srv: ArkServer) needs { std.sys.Fs } {
     for i in 0..std.num.min(srv.inventories.len(), rows) {
         let fed = srv.gameplay.unconscious[i] != 0u8 && srv.gameplay.is_tamed[i] == 0u8
         if srv.actors.kind[i] == KIND_PLAYER || fed { srv.refresh_inventory(.Actor { i }, .None) }
-        if srv.actors.kind[i] == KIND_PLAYER { srv.wear_with_time(i) }
+        if srv.actors.kind[i] == KIND_PLAYER { srv.wear_with_time(i); srv.wear_while_worn(i) }
     }
 }

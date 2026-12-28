@@ -316,6 +316,7 @@ pub fn ArkServer.saddle_dino(mut srv: ArkServer, di: u64, item_id: ItemNetId) ne
     srv.prepare_ride(di)
     let old = ItemNetId { item_id1: srv.gameplay.saddle_item_id1[di], item_id2: srv.gameplay.saddle_item_id2[di] }
     let worn = srv.gameplay.saddle_item_kind[di] != ITEM_NONE
+    if srv.inventories[di].find_by_id(item_id) is .Some(at) && !srv.may_put_on(di, srv.inventories[di].items[at]) { return }
     if equip_dino_saddle(mut srv.inventories[di], mut srv.gameplay, di, item_id) is .None { return }
     if worn && old != item_id { srv.show_saddle(di, old, false) }
     srv.show_saddle(di, item_id, true)

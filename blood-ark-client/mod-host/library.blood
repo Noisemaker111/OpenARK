@@ -34,6 +34,8 @@ pub struct ModLibrary {
     priv keep_at: u64
     priv close_at: u64
     priv copies: u64
+    /// Says whose copies these are, for programs that load one build.
+    priv whose: str
 }
 
 pub struct ModLoadError { pub why: str }
@@ -58,28 +60,31 @@ priv fn load(path: str, kept: [u8]) -> ModLibrary needs { Libraries, ModCalls } 
     let keep_at = find_in(lib, c"mod_keep")
     let close_at = find_in(lib, c"mod_close")
     if open_at == 0 || tell_at == 0 || keep_at == 0 || close_at == 0 { fail ModLoadError { why: "$path lacks one of a mod's four functions" } }
-    ModLibrary { path: path.clone(), mod_: ModCalls.open(open_at, kept), tell_at, keep_at, close_at, copies: 0 }
+    ModLibrary { path: path.clone(), mod_: ModCalls.open(open_at, kept), tell_at, keep_at, close_at, copies: 0, whose: "" }
 }
 
 /// Copies the build at `path` to its next name beside it. A library that is open must not be written over, and cannot be
 /// loaded again under its own name, so only copies are ever loaded.
-priv fn next_copy(path: str, copies: u64) -> str needs { std.sys.Fs } fails { ModLoadError } {
-    let named = "$path.$copies"
+priv fn next_copy(path: str, whose: str, copies: u64) -> str needs { std.sys.Fs } fails { ModLoadError } {
+    let named = "$path$whose.$copies"
     // One an earlier run left may still be open there: its file is let go of, never written over.
     let _ = std.sys.Fs.remove_tree(named) catch { std.sys.IoError { .. } => {} }
     let _ = std.sys.Fs.copy_file(path, named) catch { std.sys.IoError { .. } => fail ModLoadError { why: "$path cannot be copied to $named" } }
     named
 }
 
-pub fn ModLibrary.open(path: str) -> ModLibrary needs { Libraries, ModCalls, std.sys.Fs } fails { ModLoadError } {
-    let m = load(next_copy(path, 0)?, [])?
+/// `who` is this program among those that load the build at `path`.
+pub fn ModLibrary.open(path: str, who: str) -> ModLibrary needs { Libraries, ModCalls, std.sys.Fs } fails { ModLoadError } {
+    let whose = ".$who"
+    let m = load(next_copy(path, whose, 0)?, [])?
     m.path = path.clone()
+    m.whose = whose
     m
 }
 
 /// Tells the mod something happened. While it runs it asks `ask`, the host's own function, about `host`.
 pub fn ModLibrary.tell(m: ModLibrary, ask: u64, host: u64, words: [str]) needs { ModCalls } {
-    let event = blood_mod.pack_words(words)
+    let event = pack_words(words)
     ModCalls.tell(m.tell_at, m.mod_, ask, host, event.view_of())
 }
 
@@ -95,13 +100,15 @@ priv fn ModLibrary.state(m: ModLibrary) -> Vec<u8> needs { ModCalls } {
 pub fn ModLibrary.swap(mut m: ModLibrary) needs { Libraries, ModCalls, std.sys.Fs } fails { ModLoadError } {
     let copies = m.copies + 1
     let path = m.path.clone()
-    let named = next_copy(path, copies)?
+    let whose = m.whose.clone()
+    let named = next_copy(path, whose, copies)?
     let kept = m.state()
     let next = load(named, kept.view_of())?
     ModCalls.close(m.close_at, m.mod_)
     m = move next
     m.path = path
     m.copies = copies
+    m.whose = whose
     // Windows keeps a file that is loaded; there it goes with the next run.
-    let _ = std.sys.Fs.remove_tree("${m.path}.${copies - 1}") catch { std.sys.IoError { .. } => {} }
+    let _ = std.sys.Fs.remove_tree("${m.path}${m.whose}.${copies - 1}") catch { std.sys.IoError { .. } => {} }
 }

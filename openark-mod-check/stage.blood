@@ -447,11 +447,11 @@ pub fn omc_ask(folder: u64, question: [u8], mut answer: [u8]) -> u64 {
     provide { std.Unsafe } {
         let g = game()
         if question.len() > 0 {
-            let said = match g.answer(c_text(folder), blood_mod.unpack_words(question) ?? []) {
+            let said = match g.answer(c_text(folder), blood_mod_host.unpack_words(question) ?? []) {
                 .Ok(words) => { let all = ["ok"].to_vec(); for w in words { all.push(w.clone()) }; all }
                 .Err(why) => ["no", why.clone()].to_vec()
             }
-            g.answer = std.bytes.Bytes.into_vec(blood_mod.pack_words(said))
+            g.answer = std.bytes.Bytes.into_vec(blood_mod_host.pack_words(said))
         }
         let size = g.answer.len()
         if size <= answer.len() { for i in 0..size { answer[i] = g.answer[i] } }
@@ -722,7 +722,7 @@ pub fn open_stage(library: str, dir: str, fields: str, defaults: Scene, addresse
         // the library is loaded from a copy beside it: each case has its own
         let own = std.path.join(dir, "mod.so")
         std.sys.Fs.copy_file(library, own) catch { std.sys.IoError { .. } => fail StageError { why: "the library cannot be copied to the case's folder" } }
-        let mod_ = blood_mod_host.ModLibrary.open(own) catch { blood_mod_host.ModLoadError { why } => fail StageError { why: why.clone() } }
+        let mod_ = blood_mod_host.ModLibrary.open(own, "check") catch { blood_mod_host.ModLoadError { why } => fail StageError { why: why.clone() } }
         return Stage { tick_at: 0, command_at: 0, dir: dir.clone(), folder_text, blood: .Some(move mod_), made: move made }
     }
     let tick_at = Machine.dlsym(at, c"livemods_tick_v2")

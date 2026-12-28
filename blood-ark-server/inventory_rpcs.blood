@@ -7,65 +7,18 @@ pub const TRANSFER_ALL_COOLDOWN_SECS: f64 = 2.0
 pub const DROP_ALL_COOLDOWN_SECS: f64 = 0.5
 /// @derived ShooterGameServer.pdb APrimalStructureItemContainer::ApplyPinCode (0x009ba170) wrong-code lockout
 pub const PIN_RETRY_SECS: f64 = 20.0
-/// @derived ShooterGameServer.pdb UPrimalItem::UPrimalItem RepairResourceRequirementMultiplier
-const STOCK_REPAIR_RESOURCE_MULTIPLIER: f32 = 0.5f32
-/// @derived ShooterGameServer.pdb UPrimalItem::UPrimalItem TimeForFullRepair
-const STOCK_TIME_FOR_FULL_REPAIR: f32 = 5.0f32
 
-/// What the cooked item Blueprint says about repairing it.
-@derive(Eq, Show)
-pub struct RepairFacts {
-    pub resource_multiplier: f32
-    pub full_seconds: f32
-    /// Inventory component classes that may repair it; empty means any that repairs.
-    pub inventories: Vec<str>
-}
-
-/// @derived ShooterGameServer.pdb UPrimalItem::CanRepairInInventory (0x008013f0), UPrimalItem::RepairItem (0x0080f640) cooked item defaults
-pub fn read_repair_facts(roots: ArkMapRoots, kind: u16) -> RepairFacts needs { std.sys.Fs } {
-    let package = package_of_class_path(item_spec(kind).blueprint_path)
-    RepairFacts {
-        resource_multiplier: read_cooked_class_f32(roots, package, "RepairResourceRequirementMultiplier") ?? STOCK_REPAIR_RESOURCE_MULTIPLIER,
-        full_seconds: read_cooked_class_f32(roots, package, "TimeForFullRepair") ?? STOCK_TIME_FOR_FULL_REPAIR,
-        inventories: cooked_object_names(roots, package, "CraftingRequiresInventoryComponent"),
-    }
-}
-
-/// Class names in the nearest cooked override of an array-of-classes property.
-/// @derived UE4.5 cooked package import/export tables (PrimalItem CraftingRequiresInventoryComponent)
-priv fn cooked_object_names(roots: ArkMapRoots, package_path: str, prop: str) -> Vec<str> needs { std.sys.Fs } {
-    let out = Vec.new<str>()
-    let cur = package_path.clone()
-    for _ in 0..12 {
-        if cur.is_empty() { break }
-        let .Some(raw) = read_cooked_package(roots, cur) else { break }
-        let .Some(pkg) = parse_cooked_package(raw.view_of()) else { break }
-        if default_object_props(pkg, raw.view_of()) is .Some(props) {
-            for i in 0..props.props.len() {
-                if !pkg.name_is(props.props[i].name, prop) { continue }
-                if props.props[i].value is .Array { items } {
-                    for k in 0..items.len() {
-                        if items[k] is .Object { index } { out.push(import_object_name(pkg, index)) }
-                    }
-                }
-                return out
-            }
-        }
-        cur = parent_blueprint_package(pkg)
-    }
-    out
-}
-
-/// What a repair from `durability` costs: each cooked ingredient times the multiplier times the
+/// What a repair from `durability` costs: what mending it whole takes, times the multiplier, times the
 /// missing share, rounded up.
 /// @derived ShooterGameServer.pdb UPrimalItem::RepairItem (0x0080f640) CeilToInt(requirement * RepairResourceRequirementMultiplier * (1 - percentage))
-pub fn item_repair_cost(recipe: CookedRecipe, multiplier: f32, durability: f32, full: f32) -> Vec<(u16, u32)> {
+pub fn item_repair_cost(recipe: CookedRecipe, roll: ItemRoll, multiplier: f32, durability: f32, full: f32) -> Vec<(u16, u32)> {
     let out = Vec.new<(u16, u32)>()
     if !(full > 0.0f32) { return out }
     let kept = std.f32.min(1.0f32, durability / full)
-    for i in 0..recipe.ingredients.len() {
-        let up = repair_cost(recipe.ingredients[i].qty, kept, multiplier)
-        if up > 0u32 { out.push((recipe.ingredients[i].kind, up)) }
+    let whole = recipe.mending(roll)
+    for i in 0..whole.len() {
+        let up = repair_cost(whole[i].1, kept, multiplier)
+        if up > 0u32 { out.push((whole[i].0, up)) }
     }
     out
 }
@@ -423,20 +376,24 @@ priv fn ArkServer.queue_repair(mut srv: ArkServer, pi: u64, ai: u64, comp: Netwo
         if inv.craft_queue[j].repair == .Some(item) { return }
     }
     if inv.craft_queue.len() >= CRAFT_QUEUE_ENTRIES { return }
-    let facts = read_repair_facts(srv.dino_registry.roots.clone(), it.kind)
-    if !facts.inventories.is_empty() && !facts.inventories.contains(class) {
-        srv.log_net("[net-repair] pi=$pi ${item_name(it.kind)} needs ${facts.inventories[0]}")
+    let s = srv.item_settings(it.kind)
+    if !s.on("bUseItemDurability") || !s.on("bAllowRepair") { return }
+    // Some things are only mended at the bench they are made at.
+    let benches = s.list("CraftingRequiresInventoryComponent")
+    let fits = for b in 0..benches.len() { if after_last_dot(benches[b].as_text()) == class { break true } } else { benches.is_empty() }
+    if !fits {
+        srv.log_net("[net-repair] pi=$pi ${item_name(it.kind)} needs ${benches[0].as_text()}")
         return
     }
     let .Some(ri) = srv.recipes.index_of(it.kind) else {
         srv.log_net("[net-repair] pi=$pi ${item_name(it.kind)} has no cooked recipe to repair from")
         return
     }
-    let cost = item_repair_cost(srv.recipes.recipes[ri], facts.resource_multiplier, it.durability, full)
+    let cost = item_repair_cost(srv.recipes.recipes[ri], it.roll, s.number("RepairResourceRequirementMultiplier"), it.durability, full)
     if !inv.has_all(cost) { return }
-    let seconds = std.f64.max((facts.full_seconds * (1.0f32 - it.durability / full)).to_f64(), CRAFT_MIN_SECONDS)
+    let seconds = std.f64.max((s.number("TimeForFullRepair") * (1.0f32 - it.durability / full)).to_f64(), CRAFT_MIN_SECONDS)
     let crafter = if ai < srv.metadata.len() { srv.metadata[ai].steam_id } else { 0u64 }
-    let job = CraftJob { kind: it.kind, count: 1u16, remaining: seconds, crafter, repair: .Some(item), multiplier: facts.resource_multiplier, blueprint: .None, paid: false }
+    let job = CraftJob { kind: it.kind, count: 1u16, remaining: seconds, crafter, repair: .Some(item), multiplier: s.number("RepairResourceRequirementMultiplier"), blueprint: .None, paid: false }
     match at {
         .Actor { i } => srv.inventories[i].craft_queue.push(job)
         .Structure { i } => {
@@ -464,7 +421,8 @@ priv fn ArkServer.request_pin(mut srv: ArkServer, pi: u64, ai: u64, target: Netw
     let friendly = is_structure_friendly(srv.structures.structures[si], srv.gameplay.targeting_team[ai], steam)
     let sid = srv.structures.structures[si].structure_id
     if setting {
-        if !friendly { return }
+        // The lock is for those whose rank may both use the thing and open it.
+        if !friendly || !srv.rank_allows_structure(pi, si, true) || !srv.rank_allows_structure(pi, si, false) { return }
         srv.structures.structures[si].pin_code = pin
         srv.structures.structures[si].pin_locked = true
         srv.environment.forget_pin_users(sid)

@@ -199,6 +199,7 @@ fn ArkServer.arrival_point(mut srv: ArkServer, pi: u64, ai: u64, spawn_point: i3
     }
     let team = srv.gameplay.targeting_team[ai]
     let account = srv.ark_account(pi, ai)
+    if !srv.wakes_in_bed(pi, ai, spawn_point) { return .None }
     match srv.structures.request_bed_respawn(spawn_point, team, account, srv.world_time_secs()) {
         .Allowed { loc, yaw, .. } => .Some((loc, yaw))
         .Denied { .. } => .None

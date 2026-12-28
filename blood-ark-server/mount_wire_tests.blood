@@ -247,7 +247,11 @@ test "over UDP a stock client saddles a Ptero, rides it into the air, attacks an
     assert srv.gameplay.saddle_item_kind[0] == ITEM_NONE
     assert srv.inventories[pai].count_kind(ITEM_PTERO_SADDLE) == 1u32
 
-    // Stock lets a survivor relieve themselves once, then not again until more food has gone through.
+    // Stock lets a survivor relieve themselves once enough food has gone through, then not again until more has.
+    assert !srv.ready_to_poop(pai)
+    srv.pass_food(pai, 0.0f32)
+    srv.gameplay.poop_in[pai] = 30.0f32
+    assert srv.ready_to_poop(pai)
     let pawn = srv.peers[0].char_guid
     let pawn_nc = build_shooter_character_net_cache()
     add_player_pref_rpcs(mut build_player_controller_net_cache(), mut build_player_state_net_cache(), mut pawn_nc)
@@ -260,7 +264,7 @@ test "over UDP a stock client saddles a Ptero, rides it into the air, attacks an
         assert replies(cfd, mut conn, CH_IDX_SHOOTER_CHARACTER, pawn, build_shooter_character_layout(), pawn_nc, mut pm, mut ccache).contains(answer)
         assert srv.structures.ground.len() == dropped + 1u64
     }
-    assert srv.gameplay.poop_in[pai] > 0.0f32 && srv.gameplay.poop_in[pai] <= 30.0f32
+    assert srv.gameplay.poop_in[pai] > 29.0f32 && srv.gameplay.poop_in[pai] <= 60.0f32
 
     // Hands full, it goes on the hotbar's first empty place instead. A spoiling stack is named once a unit.
     let bag = srv.peers[0].inv_comp_guid
@@ -314,7 +318,32 @@ test "over UDP a stock client saddles a Ptero, rides it into the air, attacks an
     assert press_drag(cfd, game_addr, mut conn, mut pawn_ch, pawn_nc, pawn, mut pm, ccache)
     srv.poll_udp(qfd, gfd, 6u64)
     assert srv.gameplay.dragging[pai] == other.to_i32()
+    // The one dragged is shown with who drags them.
+    let held = srv.build_char_props(other, NetworkGuid.invalid(), "Held")
+    assert srv.layout_char.get_by_name(held, "DraggingCharacter") is .Some(.Object { v: by }) && by == srv.peers[0].char_guid
+    assert srv.layout_char.get_by_name(held, "bIsBeingDragged") is .Some(.Bool { v: true })
     srv.gameplay.unconscious[other] = 0u8
+    // Others see a crouch on the ground and in the air, and lying down only on the ground.
+    for (stance, mode, crouched, prone) in [(POSTURE_CROUCHED, MODE_WALKING, true, false), (POSTURE_CROUCHED, MODE_FALLING, true, false), (POSTURE_PRONE, MODE_WALKING, false, true), (POSTURE_PRONE, MODE_FALLING, false, false)] {
+        srv.gameplay.posture[other] = stance
+        srv.actors.mode[other] = mode
+        let seen = srv.build_char_props(other, NetworkGuid.invalid(), "Held")
+        assert srv.layout_char.get_by_name(seen, "bIsCrouched") is .Some(.Bool { v: down }) && down == crouched
+        assert srv.layout_char.get_by_name(seen, "bIsProne") is .Some(.Bool { v: flat }) && flat == prone
+    }
+    srv.gameplay.posture[other] = POSTURE_STANDING
+    srv.actors.mode[other] = MODE_WALKING
+    // Dying to another tribe holds a survivor back a minute; dying to their own does not.
+    let sides = (srv.gameplay.targeting_team[pai], srv.gameplay.targeting_team[other])
+    srv.gameplay.targeting_team[other] = sides.0
+    srv.count_enemy_death(0u64, pai, other.to_i32())
+    assert srv.may_respawn(0u64)
+    srv.gameplay.targeting_team[other] = 1_000_777_001i32
+    srv.count_enemy_death(0u64, pai, other.to_i32())
+    let wait = srv.respawn_wait(0u64)
+    assert !srv.may_respawn(0u64) && wait.secs == 60.0f32 && wait.until == srv.world_time_secs() + 60.0
+    assert srv.layout_ps.get_by_name(srv.peers[0].ps_channel.rep_state.values, "NextAllowedRespawnTime") is .Some(.Double { v: told }) && told == wait.until
+    srv.gameplay.targeting_team[other] = sides.1
     let _ = srv.step_simulation_tick(FIXED_DT_30HZ)
     assert srv.gameplay.dragging[pai] == -1i32
 

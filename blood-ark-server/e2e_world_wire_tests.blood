@@ -507,6 +507,11 @@ priv fn die_and_respawn(cfd: std.os.Fd, cfd2: std.os.Fd, mut w: WireClient, mut 
     send_slice9_pc_rpc(cfd, mut w.conn, w.server, mut ps, build_player_state_net_cache(), srv.peers[0].ps_guid, "ServerRequestMySpawnPoints", ask, mut w.pm, w.cache)?
     wire_frames(cfd, mut w, mut srv, qfd, gfd, 5u64)
     assert w.beds.len() == 1u64 && w.beds[0].0 == bed_id && w.beds[0].1.contains("SleepingBag") && w.beds[0].2
+    // Nobody else wakes in it, not even of the same tribe.
+    let apart = srv.gameplay.targeting_team[second]
+    srv.gameplay.targeting_team[second] = srv.gameplay.targeting_team[ai]
+    assert srv.wakes_in_bed(0u64, ai, bed_id) && !srv.wakes_in_bed(1u64, second, bed_id)
+    srv.gameplay.targeting_team[second] = apart
 
     // Death: told once, the spawn screen on asking.
     assert !w.pc_rpcs.contains("ClientNotifyPlayerDeath")

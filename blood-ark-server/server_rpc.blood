@@ -103,7 +103,7 @@ fn ArkServer.handle_pc_rpc(mut srv: ArkServer, pi: u64, rpc: DecodedRpc) needs {
             if ai >= srv.inventories.len() { return }
             if srv.toggle_worn_armor(pi, ai, item_id) { return }
             let .Some(slot) = srv.inventories[ai].find_by_id(item_id) else { return }
-            if !srv.goes_in_hand(srv.inventories[ai].items[slot].kind) { return }
+            if !srv.goes_in_hand(srv.inventories[ai].items[slot].kind) || !srv.may_take_in_hand(ai, item_id) { return }
             srv.start_weapon_switch(pi)
             let _ = srv.inventories[ai].equip_item(item_id)
         }
@@ -123,7 +123,7 @@ fn ArkServer.handle_pc_rpc(mut srv: ArkServer, pi: u64, rpc: DecodedRpc) needs {
                 if it.is_engram || (target_ai == ai && srv.toggle_worn_armor(pi, ai, item_id)) { return }
                 if srv.goes_in_hand(it.kind) {
                     // Only a weapon the survivor carries comes to hand.
-                    if target_ai != ai || !srv.can_use_item(ai, it, false) { return }
+                    if target_ai != ai || !srv.can_use_item(ai, it, false) || !srv.may_take_in_hand(ai, item_id) { return }
                     // Stock `UPrimalItem::LocalUse` -> `ServerRequestInventoryUseItem` toggles
                     // equip/unequip on weapons/tools (`Stone Pick`, `Torch`, etc.) without consuming!
                     if srv.inventories[ai].equipped_item_id == .Some(item_id) {
@@ -205,6 +205,7 @@ fn ArkServer.handle_pc_rpc(mut srv: ArkServer, pi: u64, rpc: DecodedRpc) needs {
             if outcome is .Placed { snapped, .. } {
                 srv.total_structures_placed += 1u64
                 srv.structures.structures[srv.structures.structures.len() - 1u64].last_ally_secs = srv.world_time_secs()
+                srv.rank_new_structure(pi, srv.structures.structures.len() - 1u64)
                 if std.mem.take(mut srv.structures.replacing) is .Some(old) { srv.demolish_structure(pi, ai, srv.structures.structures[old].actor_guid, false) }
                 srv.snap_wiring(srv.structures.structures.len() - 1u64)
                 srv.piece_built(srv.structures.structures.len() - 1u64, snapped)
@@ -454,6 +455,7 @@ fn ArkServer.handle_pc_rpc(mut srv: ArkServer, pi: u64, rpc: DecodedRpc) needs {
         .CheckUnfreeze => { srv.check_unfreeze(pi) }
         .RespawnPlayer { spawn_point_id, spawn_region_index } => {
             if srv.peers[pi].player_actor_idx is .Some(ai) {
+                if !srv.may_respawn(pi) || !srv.wakes_in_bed(pi, ai, spawn_point_id) { return }
                 let respawn_pt: Option<(Vec3, f32)> = if spawn_point_id > 0i32 {
                     let team = if ai < srv.gameplay.len() { srv.gameplay.targeting_team[ai] } else { 0i32 }
                     let steam_id = if ai < srv.metadata.len() { srv.metadata[ai].steam_id } else { srv.peers[pi].handshake.steam_id }
