@@ -1,4 +1,9 @@
+exact	HUD	AShooterHUD::BPRemoveHUDRichTextOverlay
 there	HUD	AShooterHUD::DrawCrosshair
+exact	HUD	AShooterHUD::GetChatBoxWidget
+exact	HUD	AShooterHUD::GetPlayerOwner
+exact	HUD	AShooterHUD::GetSubtitlesWidget
+exact	HUD	AShooterHUD::IsChatBoxVisible
 exact	HUD	FCanvas::DrawItem
 exact	HUD	FCanvas::DrawTile
 there	HUD	FCanvas::Flush_RenderThread
@@ -8,6 +13,7 @@ there	HUD	UCanvas::DrawTextCentered
 there	HUD	UCanvas::DrawTextWrapped
 there	HUD	UCanvas::MeasureStringInternal
 there	HUD	UCanvas::WrappedPrintReal
+exact	HUD	UOverlaySlot::SetPadding
 there	HUD	UPlayerHUDUI::AddToViewport
 there	HUD	UPlayerHUDUI::Tick_Implementation
 there	HUD	UPlayerHUDUI::UpdateQuickBarScaling
@@ -134,6 +140,7 @@ exact	animation	UAnimInstance::BlendRotationOffset
 there	animation	UAnimInstance::ClearSlotNodeWeights
 there	animation	UAnimInstance::CreateUninitializedTickRecord
 exact	animation	UAnimInstance::EvaluateAnimation
+exact	animation	UAnimInstance::GetCurrentActiveMontage
 there	animation	UAnimInstance::GetSlotWeight
 there	animation	UAnimInstance::InitializeAnimation
 there	animation	UAnimInstance::Montage_Advance
@@ -193,8 +200,15 @@ there	animation	USkeletalMeshComponent::RefreshBoneTransforms
 there	animation	USkeletalMeshComponent::TickPose
 there	animation	USkeleton::BuildSlotToGroupMap
 there	animation	USkeleton::GetSlotGroupName
+exact	answering	AActor::ClientMultiUse
+exact	answering	AActor::GetInstigatorController
+there	answering	AActor::OnRep_ReplicatedMovement
 there	answering	AActor::PostNetReceiveLocationAndRotation
+exact	answering	AActor::TryMultiUse
+exact	answering	AHazardTrigger::Deactivate
+exact	answering	APrimalBotCharacter::IsUsingAlternateSkelMesh
 there	answering	APrimalDinoCharacter::Tick
+there	answering	APrimalStructureDoor::OnRep_DoorOpenState
 there	answering	APrimalStructureDoor::TryMultiUse
 there	answering	APrimalStructureItemContainer::TryMultiUse
 there	answering	APrimalWeaponBow::Tick
@@ -980,6 +994,9 @@ there	camera	AShooterPlayerController::GetPlayerViewPoint
 there	camera	FFinalPostProcessSettings::LerpTo
 there	camera	FSceneView::OverridePostProcessSettings
 there	camera	FSceneView::StartFinalPostprocessSettings
+exact	camera	UKismetMaterialLibrary::SetScalarParameterValue
+there	change it shows	AActor::OnRep_ReplicatedMovement
+there	change it shows	APrimalStructureDoor::OnRep_DoorOpenState
 there	clouds	Base2DCloudRenderer::SetDetail2DCloudConstants
 there	clouds	BaseAtmosphericsRenderer::SetAtmosphericsConstants
 there	clouds	BaseAtmosphericsRenderer::SetAtmosphericsPerViewConstants
@@ -1132,17 +1149,29 @@ there	drawing	UMaterialParameterCollectionInstance::GetParameterData
 there	drawing	UMeshComponent::GetMaterial
 there	drawing	USceneComponent::CalcBounds
 there	drawing	USceneComponent::CalcNewComponentToWorld
+exact	drawing	USceneComponent::DetachFromParent
+exact	drawing	USceneComponent::GetAttachParent
+exact	drawing	USceneComponent::GetChildComponent
 there	drawing	USceneComponent::GetRelativeTransform
+exact	drawing	USceneComponent::SetVisibility
 there	drawing	USceneComponent::UpdateComponentToWorld
 there	drawing	USkeletalMeshComponent::CalcBounds
+exact	drawing	USkeletalMeshComponent::GetAnimInstance
+exact	drawing	USkeletalMeshComponent::SetAnimInstanceClass
 there	drawing	USkeletalMeshComponent::SetSkeletalMesh
+exact	drawing	USkeletalMeshComponent::SetupBetweenAnimationBlueprintBlending
 there	drawing	USkeletalMeshComponent::ShouldTickPose
 there	drawing	USkinnedMeshComponent::CalcMeshBound
 there	drawing	USkinnedMeshComponent::GetSocketTransform
+exact	drawing	USkinnedMeshComponent::SetPhysicsAsset
+exact	drawing	USkinnedMeshComponent::SetSkeletalMesh
 there	movement	UCharacterMovementComponent::ClientAckGoodMove
 there	movement	UCharacterMovementComponent::ClientAckGoodMove_Implementation
 there	movement	UCharacterMovementComponent::ClientAdjustPosition
 there	movement	UCharacterMovementComponent::ClientAdjustPosition_Implementation
+exact	movement	UCharacterMovementComponent::ContextMoveReset
+exact	movement	UCharacterMovementComponent::GetMaxAcceleration
+exact	movement	UCharacterMovementComponent::GetMovementBase
 there	movement	UCharacterMovementComponent::PhysFalling
 there	movement	UCharacterMovementComponent::ServerMove
 exact	network	FClassNetCacheMgr::GetClassNetCache
@@ -1158,7 +1187,6 @@ exact	network	FRepLayout::ReceivePropertiesForRPC
 there	network	FRepLayout::ReceiveProperties_DynamicArray_r
 there	network	FRepLayout::ReceiveProperties_r
 exact	network	FRepLayout::SendPropertiesForRPC
-there	network	FRepLayout::SendProperties_DynamicArray_r
 there	network	FRepLayout::SerializeProperties_DynamicArray_r
 there	network	FRepLayout::SerializeProperties_r
 there	network	FRepMovement::NetSerialize
@@ -1272,8 +1300,13 @@ there	particles	UParticleSystemComponent::GetFloatParameter
 there	particles	UParticleSystemComponent::HasCompleted
 there	particles	UParticleSystemComponent::InitParticles
 there	particles	UParticleSystemComponent::InitializeSystem
+exact	particles	UParticleSystemComponent::SetColorParameter
+exact	particles	UParticleSystemComponent::SetEmitterEnable
+exact	particles	UParticleSystemComponent::SetFloatParameter
 there	particles	UParticleSystemComponent::SetLODLevel
+exact	particles	UParticleSystemComponent::SetVectorParameter
 there	particles	UParticleSystemComponent::TickComponent
+exact	player	AHUD::GetOwningPlayerController
 there	player	APrimalCharacter::GetPercentStatusValue
 there	player	APrimalDinoCharacter::ServerClearRider
 there	player	APrimalStructure::IsAllowedToBuild
@@ -1281,6 +1314,7 @@ there	player	APrimalStructure::PlacedStructure
 there	player	APrimalStructure::TickPlacingStructure
 there	player	APrimalStructurePlacer::CancelPlacingStructure
 there	player	APrimalStructurePlacer::ConfirmPlacingStructure
+exact	player	APrimalStructurePlacer::IsPlacingActive
 there	player	APrimalStructurePlacer::StartPlacingStructure
 there	player	APrimalWeaponBow::ServerSetPullString
 there	player	AShooterCharacter::SetCurrentWeapon
@@ -1294,27 +1328,55 @@ there	player	AShooterPlayerController::ServerRequestPlaceStructure
 there	player	AShooterPlayerController::ServerStartWeaponAltFire
 there	player	AShooterPlayerController::ServerStartWeaponFire
 there	player	AShooterPlayerController::SetupInputComponent
+exact	player	AShooterPlayerController::UseWasPressedFromGamepad
 there	player	AShooterWeapon::AttachMeshToPawn
+exact	player	AShooterWeapon::CanFire
+exact	player	AShooterWeapon::ClearClientReload
+exact	player	AShooterWeapon::GetCurrentAmmo
+exact	player	AShooterWeapon::GetCurrentAmmoInClip
 there	player	AShooterWeapon::GetMuzzleLocation
+exact	player	AShooterWeapon::GetPawnOwner
+exact	player	AShooterWeapon::GetWeaponDamageMultiplier
 there	player	AShooterWeapon::HandleFiring
+exact	player	AShooterWeapon::IsFiring
+exact	player	AShooterWeapon::IsLocallyOwned
 there	player	AShooterWeapon::OnEquip
 there	player	AShooterWeapon::PlayWeaponAnimation
-there	player	AShooterWeapon::PlayWeaponAnimationEx
-there	player	AShooterWeapon::PlayWeaponSound
+exact	player	AShooterWeapon::PlayWeaponAnimationEx
+exact	player	AShooterWeapon::PlayWeaponSound
 there	player	AShooterWeapon::SelectMeleeAttackAnim
+exact	player	AShooterWeapon::SetAccessoryEnabled
+exact	player	AShooterWeapon::SetAmmoInClip
+exact	player	AShooterWeapon::StopWeaponAnimation
 there	player	AShooterWeapon_Projectile::ServerFireProjectile
 there	player	AShooterWeapon_Projectile::ServerFireProjectileEx
 there	player	AShooterWeapon_Projectile::ServerFireProjectileEx_Implementation
 there	player	AShooterWeapon_Projectile::ServerFireProjectile_Implementation
 there	player	FRotationMatrix::Make
+exact	player	UPrimalCharacterStatusComponent::AddStatusValueModifier
+exact	player	UPrimalCharacterStatusComponent::BPGetMaxStatusValue
+exact	player	UPrimalCharacterStatusComponent::ClearAllLevelUpPoints
 there	player	UPrimalCharacterStatusComponent::DrawLocalPlayerHUD
+exact	player	UPrimalCharacterStatusComponent::GetExtraCharacterLevel
+exact	player	UPrimalCharacterStatusComponent::GetLevelUpPoints
+exact	player	UPrimalCharacterStatusComponent::SetBaseLevelNoStatChange
 there	player	UPrimalCharacterStatusComponent::UpdateStatusValue
+exact	player	UPrimalInventoryComponent::GetEquippedItemOfClass
+exact	player	UPrimalInventoryComponent::GetEquippedItemOfType
+exact	player	UPrimalInventoryComponent::GetInventoryUpdatedFrame
 there	player	UPrimalInventoryComponent::GetItemAtSlot
-there	player	UPrimalInventoryComponent::GetItemTemplateQuantity
+exact	player	UPrimalInventoryComponent::GetItemTemplateQuantity
 there	player	UPrimalInventoryComponent::ServerCraftItem
 there	player	UPrimalInventoryComponent::ServerSplitItemStack
 there	player	UPrimalInventoryComponent::ServerSplitItemStack_Implementation
+exact	player	UPrimalItem::BPSetWeaponClipAmmo
+exact	player	UPrimalItem::GetAttachedComponent
+exact	player	UPrimalItem::GetCustomItemData
+exact	player	UPrimalItem::GetItemColorID
 there	player	UPrimalItem::GetItemQuantity
+exact	player	UPrimalItem::GetWeaponTemplateHarvestDamageMultiplier
+exact	player	UPrimalItem::HasCustomItemData
+exact	player	UVictoryCore::GetClassDefaultObject
 there	reading	FArchiveFileReaderGeneric::Serialize
 there	reading	FColorVertexBuffer::Serialize
 there	reading	FFloatCurve::Serialize
@@ -1410,6 +1472,7 @@ there	screen	UAdminPlayerInfoEntryButton::DrawWidget
 there	screen	UAllPaintingsEntryButton::DrawWidget
 there	screen	UAllPlayersEntryButton::DrawWidget
 there	screen	UCheatFunctionInfoEntryButton::DrawWidget
+exact	screen	UContextMenu::GetActiveItem
 there	screen	UDataListEntryButton::CanBeClicked
 there	screen	UDataListEntryButton::DrawWidget
 exact	screen	UDataListEntryButton::GetTintColor
@@ -1419,8 +1482,11 @@ there	screen	UDataListEntryButton_PrimalFolder::DrawWidget_OldPath
 exact	screen	UDataListEntryButton_PrimalFolder::GetTintColor
 exact	screen	UDataListEntryButton_PrimalItem::DrawWidget
 exact	screen	UDataListEntryButton_PrimalItem::GetTintColor
+exact	screen	UDataListEntryWidget::GetDataListButton
 there	screen	UDataListPanel::RefreshDataList
+exact	screen	UHorizontalBoxSlot::SetPadding
 there	screen	UInventoryPanelWidget::Init
+exact	screen	UMissionRequirementEntryWidget::SetCustomTag
 exact	screen	URendererSettings::GetDPIScaleBasedOnSize
 there	screen	UServerInfoInfoEntryButton::DrawWidget
 there	screen	UShooterGameUserSettings::ApplySettings
@@ -1428,6 +1494,7 @@ there	screen	UShooterGameUserSettings::SetToDefaults
 there	screen	UUI_Hub::AddToViewport
 there	screen	UUI_Hub::RecenterHub
 there	screen	UUI_PreviewWidget::AddToViewport
+exact	screen	UVictoryCore::PlayCompanionReactionOnSolePlayer
 there	shader	FApplyLightShaftsPixelShader (LightShaftShader ApplyLightShaftsPixelMain)
 there	shader	FBlurLightShaftsPixelShader (LightShaftShader BlurLightShaftsMain)
 there	shader	FDistortionApplyScreenPS (DistortApplyScreenPS Main)
@@ -1489,15 +1556,53 @@ there	shader	TSlateElementPSDefaultfalsetruefalsefalse (SlateElementPixelShader 
 there	shader	TSlateElementPSDistanceFieldFontfalsetruetruefalse (SlateElementPixelShader Main)
 there	shader	TSlateElementPSFontfalsetruefalsefalse (SlateElementPixelShader Main)
 there	shader	TSlateMaterialShaderPSDefaultfalse (SlateElementPixelShader Main)
+exact	shared	AActor::ActorHasTag
 there	shared	AActor::ExecuteConstruction
+exact	shared	AActor::SetActorRelativeScale3D
+exact	shared	AActor::SetActorScale3D
+exact	shared	AActor::SetOwner
+exact	shared	ABasePlayerController::Say
+exact	shared	ADroppedItemMission::GetOwnerMission
 there	shared	ALandscapeProxy::LandscapeActorToWorld
+exact	shared	AMissionType::UpdateRequirements
+exact	shared	APlayerController::GetHUD
+exact	shared	APrimalBuff::ExtendBuffTime
+exact	shared	APrimalBuff::StaticAddBuff
+exact	shared	APrimalBuff_MissionData::GetActiveMission
+exact	shared	APrimalCharacter::AttachToOtherCharacter
+exact	shared	APrimalCharacter::ClearRidingDinoAsPassenger
+exact	shared	APrimalCharacter::DetachFromOtherCharacter
+exact	shared	APrimalCharacter::EnableIK
+exact	shared	APrimalCharacter::ForceUpdateAimedCharacters
+exact	shared	APrimalCharacter::GetBuff
 there	shared	APrimalCharacter::GetCurrentStatusValue
 there	shared	APrimalCharacter::GetMaxStatusValue
+exact	shared	APrimalCharacter::GetMyBiomeZoneVolume
+exact	shared	APrimalCharacter::HasBuff
+exact	shared	APrimalCharacter::HasBuffWithCustomTag
+exact	shared	APrimalCharacter::IsInStatusState
+exact	shared	APrimalCharacter::IsWildSlow
+exact	shared	APrimalDinoAIController::GetTarget
+exact	shared	APrimalDinoCharacter::ClearPassengers
+exact	shared	APrimalDinoCharacter::GetSeatIndexForPassenger
+exact	shared	APrimalDinoCharacter::RemovePassenger
+exact	shared	APrimalStructureElevatorPlatform::GetCurrentLiftedWeight
+exact	shared	APrimalStructureWaterPipe::RefreshHasSourceMaterials
+exact	shared	AShooterCharacter::IsTargeting
+exact	shared	AShooterCharacter::IsUsingShield
+exact	shared	AShooterGameState::GetNetworkTimeDelta
+exact	shared	AShooterPlayerController::GetShooterHUD
+exact	shared	AShooterPlayerController::IsInTribe
+exact	shared	AShooterPlayerController::IsTribeAdmin
 there	shared	AShooterPlayerController::ServerDropFromRemoteInventory
 there	shared	AShooterPlayerController::ServerMultiUse
 there	shared	AShooterPlayerController::ServerRequestActorItems
 there	shared	AShooterPlayerController::ServerTransferToRemoteInventory
+exact	shared	AShooterPlayerController::StartSurfaceCameraForPassenger
+exact	shared	AShooterPlayerState::HasEngram
 there	shared	AShooterPlayerState::ServerRequestCreateNewTribe
+exact	shared	AShooterPlayerState::ServerUnlockEngram
+exact	shared	AShooterProjectile::Colorize
 there	shared	AVolume::EncompassesPoint
 exact	shared	FArrangedChildren::AddWidget
 exact	shared	FAudioEffectsManager::SetReverbSettings
@@ -1577,19 +1682,31 @@ exact	shared	SWidget::CacheDesiredSize
 exact	shared	SWidget::Construct
 exact	shared	SWidget::SlatePrepass
 there	shared	TShaderMap<FGlobalShaderType>::SerializeInline
+exact	shared	UActorComponent::ComponentHasTag
+exact	shared	UActorComponent::IsActive
 there	shared	UAnimSequenceBase::GetAnimNotifies
 there	shared	UAnimSequenceBase::GetAnimNotifiesFromDeltaPositions
+exact	shared	UBorder::SetBrushFromMaterial
 exact	shared	UBorderSlot::BuildSlot
 exact	shared	UButtonSlot::BuildSlot
 exact	shared	UCanvasPanelSlot::BuildSlot
+exact	shared	UCanvasPanelSlot::SetAlignment
+exact	shared	UCanvasPanelSlot::SetPosition
 there	shared	UClass::GetDefaultObject
 there	shared	UClass::Link
 exact	shared	UCustomCanvasWidget::OnPaint
+exact	shared	UGameplayStatics::FinishSpawningActor
+exact	shared	UGameplayStatics::GetPlayerController
 exact	shared	UGameplayStatics::PlaySoundAtLocation
 exact	shared	UGameplayStatics::PlaySoundAttached
+exact	shared	UGameplayStatics::SpawnDecalAttached
+exact	shared	UGameplayStatics::SpawnEmitterAttached
+exact	shared	UImage::SetBrushFromMaterial
+there	shared	UObject::GetArchetypeFromRequiredInfo
 there	shared	UObject::SerializeScriptProperties
-exact	shared	UObjectBaseUtility::IsA
+exact	shared	UPanelWidget::ClearChildren
 there	shared	UPrimalGameData::GetDinoEntry
+exact	shared	UPrimitiveComponent::SetRenderCustomDepth
 there	shared	UProgressBarWidget::SetPercent
 there	shared	UProperty::Identical
 there	shared	UProperty::NetSerializeItem
@@ -1599,9 +1716,15 @@ there	shared	UStruct::FindPropertyByName
 there	shared	UStructProperty::Identical
 exact	shared	UVerticalBoxSlot::BuildSlot
 there	shared	UVictoryCore::FormatAsTime
+exact	shared	UVictoryCore::GetShooterCharacterFromPawn
+exact	shared	UVictoryCore::IsChildOfClasses
+exact	shared	UVictoryCore::IsDistanceLessThan
+exact	shared	UVictoryCore::IsTimeSince_Network
+exact	shared	UVictoryCore::TimeSince_Network
 there	shared	UWorld::GetMapName
 there	shared	UWorld::LineTraceSingle
 there	sky	ADayCycleManager::GetTemperatureAtLocation
+exact	sky	ADayCycleManager::IsDaytime
 there	sky	ADayCycleManager::Tick
 there	sky	FExpressionInput::Compile
 there	sky	FTrueSkyPlugin::RenderFrame
@@ -1708,113 +1831,666 @@ there	sound	USoundNodeVehicleEngine::ParseNodes
 there	sound	USoundNodeVehicleEngine::StoreCurrentRPM
 there	sound	USoundWave::GetDuration
 there	sound	USoundWave::Parse
-there	value it takes in	AActor::AttachmentReplication
-there	value it takes in	AActor::Owner
-there	value it takes in	AActor::RemoteRole
-there	value it takes in	AActor::ReplicatedMovement
-there	value it takes in	AActor::Role
-there	value it takes in	AActor::TargetingTeam
-there	value it takes in	ACharacter::LastMovementDesiredRotation
-there	value it takes in	ACharacter::RepRootMotion
-there	value it takes in	ACharacter::ReplicatedBasedMovement
-there	value it takes in	AController::Pawn
-there	value it takes in	ADroppedItem::MyItemInfo
-there	value it takes in	ADroppedItem::NetDroppedMeshOverrideScale3D
-there	value it takes in	AExponentialHeightFog::bEnabled
-there	value it takes in	ALight::bEnabled
-there	value it takes in	AMatineeActor::GroupActorInfos
-there	value it takes in	AMatineeActor::PlayRate
-there	value it takes in	AMatineeActor::bLooping
-there	value it takes in	AMissionType::PlayersOnMission
-there	value it takes in	APawn::Controller
-there	value it takes in	APawn::RemoteViewPitch
-there	value it takes in	APlayerController::TargetViewRotation
-there	value it takes in	APlayerState::Ping
-there	value it takes in	APlayerState::PlayerId
-there	value it takes in	APlayerState::StartTime
-there	value it takes in	APlayerState::UniqueID
-there	value it takes in	APrimalBuff_Grappled::OwnerInput_CurrentSynced
-there	value it takes in	APrimalBuff_Grappled::ReplicatedGrappleTethers
-there	value it takes in	APrimalBuff_MissionData::CurrentMissions
-there	value it takes in	APrimalCharacter::ReplicatedRagdollPositions
-there	value it takes in	APrimalCharacter::ReplicatedRagdollRotations
-there	value it takes in	APrimalCharacter::TribeName
-there	value it takes in	APrimalDinoCharacter::DinoID1
-there	value it takes in	APrimalDinoCharacter::DinoID2
-there	value it takes in	APrimalDinoCharacter::LastMovementDesiredRotation_MountedWeaponry
-there	value it takes in	APrimalDinoCharacter::PassengerPerSeat
-there	value it takes in	APrimalDinoCharacter::Rider
-there	value it takes in	APrimalDinoCharacter::SaddleStruct
-there	value it takes in	APrimalDinoCharacter::UploadEarliestValidTime
-there	value it takes in	APrimalDinoCharacter::bIsRepairing
-there	value it takes in	APrimalShip::ActorsToIgnoreOnTrace
-there	value it takes in	APrimalShip::CriticalShipStructures
-there	value it takes in	APrimalShip::CurFuelInfo
-there	value it takes in	APrimalShip::ReplicatedAnimVelocity
-there	value it takes in	APrimalShip::ReplicatedLocation
-there	value it takes in	APrimalShip::ReplicatedRotation
-there	value it takes in	APrimalStingerShip::CurFuelInfo
-there	value it takes in	APrimalStructure::LinkedStructuresID
-there	value it takes in	APrimalStructure::PlaceUsingItemID
-there	value it takes in	APrimalStructure::bIsRepairing
-there	value it takes in	APrimalStructureElevatorPlatform::CarriedActors
-there	value it takes in	APrimalStructureItemContainer::MapMarkerLocationInfo
-there	value it takes in	APrimalStructureMovingContainer::FinalLocation
-there	value it takes in	APrimalStructureMovingContainer::ItemBalloonLocation
-there	value it takes in	APrimalStructureSeating::CharacterPerSeat
-there	value it takes in	APrimalStructureUnderwaterBase::CurrentPinCodes
-there	value it takes in	APrimalStructureUnderwaterBase::PortholeLocked
-there	value it takes in	APrimalStructureUnderwaterBase::PortholeOpen
-there	value it takes in	APrimalWeaponGPS::ItemBalloonLocation
-there	value it takes in	AReverbVolume::bEnabled
-there	value it takes in	AShooterCharacter::BodyColors
-there	value it takes in	AShooterCharacter::PlatformProfileID
-there	value it takes in	AShooterCharacter::UploadEarliestValidTime
-there	value it takes in	AShooterGameState::DayNumber
-there	value it takes in	AShooterGameState::DayTime
-there	value it takes in	AShooterGameState::GameDataSets
-there	value it takes in	AShooterGameState::InventoryComponentAppends
-there	value it takes in	AShooterGameState::LevelExperienceRampOverrides
-there	value it takes in	AShooterGameState::LiveTuningOverloadChunks
-there	value it takes in	AShooterGameState::OverrideEngramEntries
-there	value it takes in	AShooterGameState::OverrideItemCraftingCosts
-there	value it takes in	AShooterGameState::OverrideItemMaxQuantity
-there	value it takes in	AShooterGameState::PreventBreedingForClassNames
-there	value it takes in	AShooterGameState::PreventDinoTameClassNames
-there	value it takes in	AShooterGameState::PreventOfflinePvPExpiringTeams
-there	value it takes in	AShooterGameState::PreventOfflinePvPExpiringTimes
-there	value it takes in	AShooterGameState::PreventOfflinePvPLiveTeams
-there	value it takes in	AShooterGameState::PreventTransferForClassNames
-there	value it takes in	AShooterGameState::ServerFramerate
-there	value it takes in	AShooterGameState::SupportedSpawnRegions
-there	value it takes in	AShooterGameState::UniqueDinos
-there	value it takes in	AShooterGameState::UniqueDownloads
-there	value it takes in	AShooterGameState::WorldBuffPersistantDatas
-there	value it takes in	AShooterPlayerController::CurrentPlayerCharacterLocation
-there	value it takes in	AShooterPlayerState::EngramItemBlueprints
-there	value it takes in	AShooterPlayerState::MyPlayerDataStruct
-there	value it takes in	AShooterPlayerState::MyTribeData
-there	value it takes in	AShooterProjectile::CustomColor
-there	value it takes in	AShooterProjectile::ReplicatedHitInfo
-there	value it takes in	AShooterWeapon::AssociatedItemNetInfo
-there	value it takes in	AShooterWeapon_Climb::ClimbingAnchorNormal
-there	value it takes in	AShooterWeapon_Climb::ClimbingAnchorPosition
-there	value it takes in	ASkyLight::bEnabled
-there	value it takes in	UInstancedStaticMeshComponent::InstancesVisibility
-there	value it takes in	UPrimalCharacterStatusComponent::CurrentStatusStates
-there	value it takes in	UPrimalCharacterStatusComponent::MaxStatusValues
-there	value it takes in	UPrimalCharacterStatusComponent::StatusValueModifierDescriptionIndices
-there	value it takes in	UPrimalShipAbilityComponent::CachedAbilityInfo
-there	value it takes in	UPrimalShipAbilityComponent::CooldownEntries
-there	value it takes in	USceneComponent::AttachParent
-there	value it takes in	USceneComponent::RelativeLocation
-there	value it takes in	USceneComponent::RelativeRotation
-there	value it takes in	USceneComponent::RelativeScale3D
-there	value it takes in	USceneComponent::bVisible
-there	value it takes in	UStaticMeshComponent::StaticMesh
-there	value it takes in	UTerrainComponent::ReplicatedTerrainInfo
-there	value it takes in	UTimelineComponent::TheTimeline
-there	value it takes in	UWheeledVehicleMovementComponent::ReplicatedState
+exact	value it takes in	AActor::AttachmentReplication
+exact	value it takes in	AActor::Instigator
+exact	value it takes in	AActor::Owner
+exact	value it takes in	AActor::RemoteRole
+exact	value it takes in	AActor::ReplicatedMovement
+exact	value it takes in	AActor::Role
+exact	value it takes in	AActor::TargetingTeam
+exact	value it takes in	AActor::bCanBeDamaged
+exact	value it takes in	AActor::bHidden
+exact	value it takes in	AActor::bReplicateMovement
+exact	value it takes in	AActor::bTearOff
+exact	value it takes in	ACharacter::JumpMaxHoldTime
+exact	value it takes in	ACharacter::LastMovementDesiredRotation
+exact	value it takes in	ACharacter::RepRootMotion
+exact	value it takes in	ACharacter::ReplicatedBasedMovement
+exact	value it takes in	ACharacter::ReplicatedMovementMode
+exact	value it takes in	ACharacter::bIsCrouched
+exact	value it takes in	ACharacter::bIsProne
+exact	value it takes in	AController::Pawn
+exact	value it takes in	AController::PlayerState
+exact	value it takes in	ADayCycleManager::bIsRaining
+exact	value it takes in	ADroppedItem::AssignedToTribeID
+exact	value it takes in	ADroppedItem::DroppedByName
+exact	value it takes in	ADroppedItem::DroppedItemDestructionTime
+exact	value it takes in	ADroppedItem::MyItemInfo
+exact	value it takes in	ADroppedItem::NetDroppedMeshMaterialOverride
+exact	value it takes in	ADroppedItem::NetDroppedMeshOverride
+exact	value it takes in	ADroppedItem::NetDroppedMeshOverrideScale3D
+exact	value it takes in	ADroppedItem::SpawnDropSoundTime
+exact	value it takes in	ADroppedItem::bAssignedToTribePickupOnly
+exact	value it takes in	ADroppedItemEgg::bIsEggTooCold
+exact	value it takes in	ADroppedItemEgg::bIsEggTooHot
+exact	value it takes in	ADroppedItemMission::OwnerMission
+exact	value it takes in	ADroppedItemTorch::FireIsOn
+exact	value it takes in	AEmitter::bCurrentlyActive
+exact	value it takes in	AExponentialHeightFog::bEnabled
+exact	value it takes in	AGameState::ElapsedTime
+exact	value it takes in	AGameState::GameModeClass
+exact	value it takes in	AGameState::MatchState
+exact	value it takes in	AGameState::SpectatorClass
+exact	value it takes in	AGameState::bServerAllowsAnsel
+exact	value it takes in	AHazardTrigger::LastActivationTime
+exact	value it takes in	ALight::bEnabled
+exact	value it takes in	AMatineeActor::GroupActorInfos
+exact	value it takes in	AMatineeActor::InterpPosition
+exact	value it takes in	AMatineeActor::PlayRate
+exact	value it takes in	AMatineeActor::ReplicationForceIsPlaying
+exact	value it takes in	AMatineeActor::bIsPlaying
+exact	value it takes in	AMatineeActor::bLooping
+exact	value it takes in	AMatineeActor::bPaused
+exact	value it takes in	AMatineeActor::bReversePlayback
+exact	value it takes in	AMissionType::MissionDispatcher
+exact	value it takes in	AMissionType::MissionPhaseIndex
+exact	value it takes in	AMissionType::MissionStartNetworkTime
+exact	value it takes in	AMissionType::MissionState
+exact	value it takes in	AMissionType::PlayersOnMission
+exact	value it takes in	AMissionType::PostSetupMissionStartNetworkTime
+exact	value it takes in	AMissionType_ModularMissionBase::CurrRequirementsTitle
+exact	value it takes in	AMissionType_ModularMissionBase::CurrentModuleStartTime
+exact	value it takes in	AMissionType_ModularMissionBase::CurrentModuleTimeLimit
+exact	value it takes in	APawn::Controller
+exact	value it takes in	APawn::PlayerState
+exact	value it takes in	APawn::RemoteViewPitch
+exact	value it takes in	APawn::TetherActor
+exact	value it takes in	APawn::TetherHeight
+exact	value it takes in	APawn::TetherRadius
+exact	value it takes in	APlayerController::TargetViewRotation
+exact	value it takes in	APlayerState::Ping
+exact	value it takes in	APlayerState::PlayerId
+exact	value it takes in	APlayerState::PlayerName
+exact	value it takes in	APlayerState::Score
+exact	value it takes in	APlayerState::StartTime
+exact	value it takes in	APlayerState::UniqueID
+exact	value it takes in	APlayerState::bFromPreviousLevel
+exact	value it takes in	APlayerState::bIsABot
+exact	value it takes in	APlayerState::bIsInactive
+exact	value it takes in	APlayerState::bIsSpectator
+exact	value it takes in	APlayerState::bOnlySpectator
+exact	value it takes in	APrimalBotCharacter::DinoBeingRidden
+exact	value it takes in	APrimalBotCharacter::bIsUsingAlternateMesh
+exact	value it takes in	APrimalBuff::BuffStartTime
+exact	value it takes in	APrimalBuff::DamageCauser
+exact	value it takes in	APrimalBuff::RelatedMission
+exact	value it takes in	APrimalBuff::bHasRelatedMission
+exact	value it takes in	APrimalBuff_Companion::CompanionState_Current
+exact	value it takes in	APrimalBuff_Companion::CompanionState_Previous
+exact	value it takes in	APrimalBuff_Grappled::GrappleState_Current
+exact	value it takes in	APrimalBuff_Grappled::OwnerInput_CurrentSynced
+exact	value it takes in	APrimalBuff_Grappled::ReplicatedGrappleTethers
+exact	value it takes in	APrimalBuff_Grappled::bHasAnyGrappledChars
+exact	value it takes in	APrimalBuff_Grappled::bHasAnyTethersAttachedToDynamicActors
+exact	value it takes in	APrimalBuff_Grappled::bIsOwnerAgainstSurface
+exact	value it takes in	APrimalBuff_Grappled::bLastIsOwnerSwinging
+exact	value it takes in	APrimalBuff_MissionData::ActiveMissionIndex
+exact	value it takes in	APrimalBuff_MissionData::CurrentMissions
+exact	value it takes in	APrimalBuff_MissionData::MissionIndicatorParticles
+exact	value it takes in	APrimalBuff_MissionData::PendingMission
+exact	value it takes in	APrimalCharacter::CorpseDestructionTime
+exact	value it takes in	APrimalCharacter::CurrentWaterPressureAcclimation
+exact	value it takes in	APrimalCharacter::CurrentWaterPressureZone
+exact	value it takes in	APrimalCharacter::DraggedCharacter
+exact	value it takes in	APrimalCharacter::DraggingCharacter
+exact	value it takes in	APrimalCharacter::MountedDino
+exact	value it takes in	APrimalCharacter::NetDynamicMusicSound
+exact	value it takes in	APrimalCharacter::PaintingComponent
+exact	value it takes in	APrimalCharacter::ReplicatedCurrentHealth
+exact	value it takes in	APrimalCharacter::ReplicatedCurrentTorpor
+exact	value it takes in	APrimalCharacter::ReplicatedMaxHealth
+exact	value it takes in	APrimalCharacter::ReplicatedMaxTorpor
+exact	value it takes in	APrimalCharacter::ReplicatedRagdollPositions
+exact	value it takes in	APrimalCharacter::ReplicatedRagdollRotations
+exact	value it takes in	APrimalCharacter::ServerTargetCarriedYaw
+exact	value it takes in	APrimalCharacter::TribeGroupInventoryRank
+exact	value it takes in	APrimalCharacter::TribeName
+exact	value it takes in	APrimalCharacter::bCanIgnoreWater
+exact	value it takes in	APrimalCharacter::bHasDynamicBase
+exact	value it takes in	APrimalCharacter::bIsAtMaxInventoryItems
+exact	value it takes in	APrimalCharacter::bIsBeingDragged
+exact	value it takes in	APrimalCharacter::bIsDead
+exact	value it takes in	APrimalCharacter::bIsDragging
+exact	value it takes in	APrimalCharacter::bIsDraggingWithGrapHook
+exact	value it takes in	APrimalCharacter::bIsImmobilized
+exact	value it takes in	APrimalCharacter::bIsSleeping
+exact	value it takes in	APrimalCharacter::bReadyToPoop
+exact	value it takes in	APrimalCharacter::bRemoteRunning
+exact	value it takes in	APrimalCharacter::bSleepingDisableRagdoll
+exact	value it takes in	APrimalCharacter::bUnderwaterWalkingEnabled
+exact	value it takes in	APrimalCharacter::bUnderwaterWalkingToggledOn
+exact	value it takes in	APrimalDinoCharacter::AttackMyTargetForPlayerController
+exact	value it takes in	APrimalDinoCharacter::BabyAge
+exact	value it takes in	APrimalDinoCharacter::BabyCuddleFood
+exact	value it takes in	APrimalDinoCharacter::BabyCuddleType
+exact	value it takes in	APrimalDinoCharacter::BabyGestationProgress
+exact	value it takes in	APrimalDinoCharacter::BabyNextCuddleTime
+exact	value it takes in	APrimalDinoCharacter::CarriedCharacter
+exact	value it takes in	APrimalDinoCharacter::ColorSetIndices
+exact	value it takes in	APrimalDinoCharacter::CurrentTameAffinity
+exact	value it takes in	APrimalDinoCharacter::CustomReplicatedData
+exact	value it takes in	APrimalDinoCharacter::DinoDownloadedAtTime
+exact	value it takes in	APrimalDinoCharacter::DinoID1
+exact	value it takes in	APrimalDinoCharacter::DinoID2
+exact	value it takes in	APrimalDinoCharacter::FollowStoppingDistance
+exact	value it takes in	APrimalDinoCharacter::GangCount
+exact	value it takes in	APrimalDinoCharacter::ImprinterName
+exact	value it takes in	APrimalDinoCharacter::ImprinterPlayerDataID
+exact	value it takes in	APrimalDinoCharacter::LastInAllyRangeTime
+exact	value it takes in	APrimalDinoCharacter::LastMatingNotificationTime
+exact	value it takes in	APrimalDinoCharacter::LastMovementDesiredRotation_MountedWeaponry
+exact	value it takes in	APrimalDinoCharacter::MatingProgress
+exact	value it takes in	APrimalDinoCharacter::MatingWithDino
+exact	value it takes in	APrimalDinoCharacter::MutagenApplied
+exact	value it takes in	APrimalDinoCharacter::NextAllowedBedUseTime
+exact	value it takes in	APrimalDinoCharacter::NextAllowedMatingTime
+exact	value it takes in	APrimalDinoCharacter::OwningPlayerID
+exact	value it takes in	APrimalDinoCharacter::OwningPlayerName
+exact	value it takes in	APrimalDinoCharacter::PassengerPerSeat
+exact	value it takes in	APrimalDinoCharacter::RequiredTameAffinity
+exact	value it takes in	APrimalDinoCharacter::Rider
+exact	value it takes in	APrimalDinoCharacter::RiderSocketName
+exact	value it takes in	APrimalDinoCharacter::SaddleItemClass
+exact	value it takes in	APrimalDinoCharacter::SaddleStruct
+exact	value it takes in	APrimalDinoCharacter::TameIneffectivenessModifier
+exact	value it takes in	APrimalDinoCharacter::TamedAITargetingRange
+exact	value it takes in	APrimalDinoCharacter::TamedAggressionLevel
+exact	value it takes in	APrimalDinoCharacter::TamedFollowTarget
+exact	value it takes in	APrimalDinoCharacter::TamedLandTarget
+exact	value it takes in	APrimalDinoCharacter::TamedName
+exact	value it takes in	APrimalDinoCharacter::TamerString
+exact	value it takes in	APrimalDinoCharacter::TamingTeamID
+exact	value it takes in	APrimalDinoCharacter::Target
+exact	value it takes in	APrimalDinoCharacter::TribeGroupPetOrderingRank
+exact	value it takes in	APrimalDinoCharacter::TribeGroupPetRidingRank
+exact	value it takes in	APrimalDinoCharacter::UploadEarliestValidTime
+exact	value it takes in	APrimalDinoCharacter::UploadedFromServerName
+exact	value it takes in	APrimalDinoCharacter::WildRandomScale
+exact	value it takes in	APrimalDinoCharacter::bAllowPublicSeating
+exact	value it takes in	APrimalDinoCharacter::bBonesHidden
+exact	value it takes in	APrimalDinoCharacter::bCheatForceTameRide
+exact	value it takes in	APrimalDinoCharacter::bCollectVictimItems
+exact	value it takes in	APrimalDinoCharacter::bDisableHarvesting
+exact	value it takes in	APrimalDinoCharacter::bEggBoosted
+exact	value it takes in	APrimalDinoCharacter::bEnableTamedMating
+exact	value it takes in	APrimalDinoCharacter::bEnableTamedWandering
+exact	value it takes in	APrimalDinoCharacter::bForceDisableClientGravitySim
+exact	value it takes in	APrimalDinoCharacter::bForcePreventInventoryAccess
+exact	value it takes in	APrimalDinoCharacter::bHasPlayerController
+exact	value it takes in	APrimalDinoCharacter::bIgnoreAllWhistles
+exact	value it takes in	APrimalDinoCharacter::bIgnoreAllyLook
+exact	value it takes in	APrimalDinoCharacter::bIsBaby
+exact	value it takes in	APrimalDinoCharacter::bIsCharging
+exact	value it takes in	APrimalDinoCharacter::bIsCloneDino
+exact	value it takes in	APrimalDinoCharacter::bIsFemale
+exact	value it takes in	APrimalDinoCharacter::bIsFlying
+exact	value it takes in	APrimalDinoCharacter::bIsHeldJumpSlowFalling
+exact	value it takes in	APrimalDinoCharacter::bIsHordeDino
+exact	value it takes in	APrimalDinoCharacter::bIsImprinting
+exact	value it takes in	APrimalDinoCharacter::bIsInTurretMode
+exact	value it takes in	APrimalDinoCharacter::bIsLatched
+exact	value it takes in	APrimalDinoCharacter::bIsLatchedDownward
+exact	value it takes in	APrimalDinoCharacter::bIsLatching
+exact	value it takes in	APrimalDinoCharacter::bIsNursing
+exact	value it takes in	APrimalDinoCharacter::bIsRepairing
+exact	value it takes in	APrimalDinoCharacter::bIsTemporaryMissionDino
+exact	value it takes in	APrimalDinoCharacter::bIsWakingTame
+exact	value it takes in	APrimalDinoCharacter::bNeutered
+exact	value it takes in	APrimalDinoCharacter::bOnlyTargetConscious
+exact	value it takes in	APrimalDinoCharacter::bPassiveFlee
+exact	value it takes in	APrimalDinoCharacter::bReachedMaxStructures
+exact	value it takes in	APrimalDinoCharacter::bRotateToFaceLatchingObject
+exact	value it takes in	APrimalDinoCharacter::bTamedAIAllowSpecialAttacks
+exact	value it takes in	APrimalDinoCharacter::bTamingHasFood
+exact	value it takes in	APrimalRaft::NetworkCreationTime
+exact	value it takes in	APrimalRift::CurrentRiftChargePercent
+exact	value it takes in	APrimalRift::CurrentRiftState
+exact	value it takes in	APrimalRift::CurrentRiftTierColor
+exact	value it takes in	APrimalShip::ActorsToIgnoreOnTrace
+exact	value it takes in	APrimalShip::AttachedDriverSeat
+exact	value it takes in	APrimalShip::AttachedDriverSeatInstance
+exact	value it takes in	APrimalShip::CriticalShipStructures
+exact	value it takes in	APrimalShip::CurFuelInfo
+exact	value it takes in	APrimalShip::CurSpeed
+exact	value it takes in	APrimalShip::CurrentGear
+exact	value it takes in	APrimalShip::Driver
+exact	value it takes in	APrimalShip::ReplicatedAnimVelocity
+exact	value it takes in	APrimalShip::ReplicatedLocation
+exact	value it takes in	APrimalShip::ReplicatedPitch
+exact	value it takes in	APrimalShip::ReplicatedRotation
+exact	value it takes in	APrimalShip::TargetPitch
+exact	value it takes in	APrimalShip::VerticalDirection
+exact	value it takes in	APrimalShip::bCurLightState
+exact	value it takes in	APrimalShip::bCurShieldState
+exact	value it takes in	APrimalShip::bIsMovingVertically
+exact	value it takes in	APrimalShip::bIsVulnerable
+exact	value it takes in	APrimalStingerShip::CurFuelInfo
+exact	value it takes in	APrimalStingerShip::ForwardInputMagnitude
+exact	value it takes in	APrimalStingerShip::StrafeInputMagnitude
+exact	value it takes in	APrimalStingerShip::bCurLightState
+exact	value it takes in	APrimalStingerShip::bIsFiring
+exact	value it takes in	APrimalStingerShip::bIsShieldActive
+exact	value it takes in	APrimalStructure::AttachedTo
+exact	value it takes in	APrimalStructure::AttachedToDinoID1
+exact	value it takes in	APrimalStructure::BedID
+exact	value it takes in	APrimalStructure::CurrentVariant
+exact	value it takes in	APrimalStructure::LastInAllyRangeTime
+exact	value it takes in	APrimalStructure::LinkedStructuresID
+exact	value it takes in	APrimalStructure::OwnerName
+exact	value it takes in	APrimalStructure::OwningPlayerID
+exact	value it takes in	APrimalStructure::OwningPlayerName
+exact	value it takes in	APrimalStructure::PlaceUsingItemID
+exact	value it takes in	APrimalStructure::PlacedOnFloorStructure
+exact	value it takes in	APrimalStructure::RuntimeMaxStructuresInRangeRadius
+exact	value it takes in	APrimalStructure::StructureColors
+exact	value it takes in	APrimalStructure::StructureID
+exact	value it takes in	APrimalStructure::TribeGroupStructureRank
+exact	value it takes in	APrimalStructure::UseBPOverrideTargetLocation
+exact	value it takes in	APrimalStructure::bIsFoundation
+exact	value it takes in	APrimalStructure::bIsRepairing
+exact	value it takes in	APrimalStructure::bManualPlacementOnShip
+exact	value it takes in	APrimalStructure::bUsingStructureColors
+exact	value it takes in	APrimalStructureBearTrap::CurrentTrapState
+exact	value it takes in	APrimalStructureBearTrap::ImmobilizedCharacter
+exact	value it takes in	APrimalStructureBed::BedName
+exact	value it takes in	APrimalStructureBed::LinkedPlayerID
+exact	value it takes in	APrimalStructureBed::LinkedPlayerName
+exact	value it takes in	APrimalStructureBed::NextAllowedUseTime
+exact	value it takes in	APrimalStructureDoor::DoorOpenState
+exact	value it takes in	APrimalStructureDoor::bAdminOnlyAccess
+exact	value it takes in	APrimalStructureDoor::bIsLocked
+exact	value it takes in	APrimalStructureDoor::bIsPinLocked
+exact	value it takes in	APrimalStructureElevatorPlatform::CarriedActors
+exact	value it takes in	APrimalStructureElevatorPlatform::CurrentLiftedWeight
+exact	value it takes in	APrimalStructureElevatorPlatform::CurrentState
+exact	value it takes in	APrimalStructureElevatorPlatform::bAdminOnlyAccess
+exact	value it takes in	APrimalStructureElevatorPlatform::bIsActivated
+exact	value it takes in	APrimalStructureElevatorPlatform::bIsLocked
+exact	value it takes in	APrimalStructureElevatorPlatform::bIsPinLocked
+exact	value it takes in	APrimalStructureElevatorTrack::ElevatorBase
+exact	value it takes in	APrimalStructureExplosive::ConstructorPawn
+exact	value it takes in	APrimalStructureExplosive::ConstructorPlayerDataID
+exact	value it takes in	APrimalStructureExplosive::ConstructorTargetingTeam
+exact	value it takes in	APrimalStructureItemContainer::BoxName
+exact	value it takes in	APrimalStructureItemContainer::CurrentItemCount
+exact	value it takes in	APrimalStructureItemContainer::DeathCacheCharacterID
+exact	value it takes in	APrimalStructureItemContainer::DeathCacheCreationTime
+exact	value it takes in	APrimalStructureItemContainer::LastActivatedTime
+exact	value it takes in	APrimalStructureItemContainer::LastDeactivatedTime
+exact	value it takes in	APrimalStructureItemContainer::LinkedPowerJunctionStructureID
+exact	value it takes in	APrimalStructureItemContainer::MapMarkerLocationInfo
+exact	value it takes in	APrimalStructureItemContainer::MaxItemCount
+exact	value it takes in	APrimalStructureItemContainer::NetDestructionTime
+exact	value it takes in	APrimalStructureItemContainer::ReplicatedFuelItemClass
+exact	value it takes in	APrimalStructureItemContainer::ReplicatedFuelItemColorIndex
+exact	value it takes in	APrimalStructureItemContainer::TribeGroupInventoryRank
+exact	value it takes in	APrimalStructureItemContainer::bAutoActivateWhenNoPower
+exact	value it takes in	APrimalStructureItemContainer::bContainerActivated
+exact	value it takes in	APrimalStructureItemContainer::bHasFuel
+exact	value it takes in	APrimalStructureItemContainer::bIsLocked
+exact	value it takes in	APrimalStructureItemContainer::bIsPinLocked
+exact	value it takes in	APrimalStructureItemContainer::bIsPowered
+exact	value it takes in	APrimalStructureItemContainer::bIsUsingAlternateFuel
+exact	value it takes in	APrimalStructureItemContainer::bPoweredHasBattery
+exact	value it takes in	APrimalStructureItemContainer::bPoweredUsingBattery
+exact	value it takes in	APrimalStructureItemContainer::bPoweredUsingSolar
+exact	value it takes in	APrimalStructureItemContainer_CropPlot::CurrentCropPhase
+exact	value it takes in	APrimalStructureItemContainer_CropPlot::FertilizerAmount
+exact	value it takes in	APrimalStructureItemContainer_CropPlot::NumGreenHouseStructures
+exact	value it takes in	APrimalStructureItemContainer_CropPlot::PlantedCrop
+exact	value it takes in	APrimalStructureItemContainer_CropPlot::WaterAmount
+exact	value it takes in	APrimalStructureItemContainer_CropPlot::bHasFruitItems
+exact	value it takes in	APrimalStructureItemContainer_CropPlot::bIsFertilized
+exact	value it takes in	APrimalStructureItemContainer_CropPlot::bIsInWaterVolume
+exact	value it takes in	APrimalStructureItemContainer_CropPlot::bIsSeeded
+exact	value it takes in	APrimalStructureItemContainer_CropPlot::bIsWatered
+exact	value it takes in	APrimalStructureItemContainer_CropPlot_VisualItems::bHasItems
+exact	value it takes in	APrimalStructureItemContainer_SupplyCrate::bAppliedBuff
+exact	value it takes in	APrimalStructureItemContainer_VisualItems::bHasItems
+exact	value it takes in	APrimalStructureLadder::bAllowPublicRetraction
+exact	value it takes in	APrimalStructureLadder::bHasLowerLaddersRetracted
+exact	value it takes in	APrimalStructureLadder::bIsRetracted
+exact	value it takes in	APrimalStructureMovingContainer::FinalLocation
+exact	value it takes in	APrimalStructureMovingContainer::ItemBalloonLocation
+exact	value it takes in	APrimalStructureMovingContainer::LocationName
+exact	value it takes in	APrimalStructureMovingContainer::bHasSetLocation
+exact	value it takes in	APrimalStructurePortableLadder::bisDonePlacing
+exact	value it takes in	APrimalStructureSeaMine::SeaMineTarget
+exact	value it takes in	APrimalStructureSeating::CharacterPerSeat
+exact	value it takes in	APrimalStructureSeating::SeatedCharacter
+exact	value it takes in	APrimalStructureSign::SignText
+exact	value it takes in	APrimalStructureTripwire::BoxName
+exact	value it takes in	APrimalStructureTripwire::ConnectedTo
+exact	value it takes in	APrimalStructureTripwire::bForceIgnoreAllies
+exact	value it takes in	APrimalStructureTripwire::bForceIgnoreWildDinos
+exact	value it takes in	APrimalStructureTripwire::bUnwiredTrap
+exact	value it takes in	APrimalStructureTurret::AISetting
+exact	value it takes in	APrimalStructureTurret::LastFireTime
+exact	value it takes in	APrimalStructureTurret::LastLongReloadStartTime
+exact	value it takes in	APrimalStructureTurret::NumBullets
+exact	value it takes in	APrimalStructureTurret::RangeSetting
+exact	value it takes in	APrimalStructureTurret::Target
+exact	value it takes in	APrimalStructureTurret::WarningSetting
+exact	value it takes in	APrimalStructureTurret::bIsTargeting
+exact	value it takes in	APrimalStructureTurretBallista::AmmoCount
+exact	value it takes in	APrimalStructureTurretBallista::CurrentAmmoItemTemplate
+exact	value it takes in	APrimalStructureTurretBallista::PitctViewRotation
+exact	value it takes in	APrimalStructureTurretBallista::YawViewRotation
+exact	value it takes in	APrimalStructureTurretBallista::bIsLoaded
+exact	value it takes in	APrimalStructureTurretBallista::bIsShooting
+exact	value it takes in	APrimalStructureTurretBallista::bIsTargeting
+exact	value it takes in	APrimalStructureTurretBallista::bIsTryingToShoot
+exact	value it takes in	APrimalStructureUnderwaterBase::CurrentPinCodes
+exact	value it takes in	APrimalStructureUnderwaterBase::PortholeLocked
+exact	value it takes in	APrimalStructureUnderwaterBase::PortholeOpen
+exact	value it takes in	APrimalStructureUnderwaterBase::bIsFlooded
+exact	value it takes in	APrimalStructureWaterPipe::bHasWater
+exact	value it takes in	APrimalTargetableActor::MaxHealth
+exact	value it takes in	APrimalTargetableActor::ReplicatedHealth
+exact	value it takes in	APrimalTargetableActor::bWithinPreventionVolume
+exact	value it takes in	APrimalWeaponBoomerang::bClientHideBoomerang
+exact	value it takes in	APrimalWeaponBow::bIsPullingString
+exact	value it takes in	APrimalWeaponGPS::ItemBalloonLocation
+exact	value it takes in	APrimalWeaponGPS::bUseCompassInsteadOfGPS
+exact	value it takes in	AReverbVolume::bEnabled
+exact	value it takes in	AShooterCharacter::BodyColors
+exact	value it takes in	AShooterCharacter::CurrentVoiceModeAsUInt32
+exact	value it takes in	AShooterCharacter::CurrentWeapon
+exact	value it takes in	AShooterCharacter::FacialHairIndex
+exact	value it takes in	AShooterCharacter::HeadHairIndex
+exact	value it takes in	AShooterCharacter::LinkedPlayerDataID
+exact	value it takes in	AShooterCharacter::LocalDiedAtTime
+exact	value it takes in	AShooterCharacter::MerpersonAttribute
+exact	value it takes in	AShooterCharacter::PercentOfFullFacialHairGrowth
+exact	value it takes in	AShooterCharacter::PercentOfFullHeadHairGrowth
+exact	value it takes in	AShooterCharacter::PlatformProfileID
+exact	value it takes in	AShooterCharacter::PlatformProfileName
+exact	value it takes in	AShooterCharacter::PlayerBadgeGroup
+exact	value it takes in	AShooterCharacter::PlayerHexagonCount
+exact	value it takes in	AShooterCharacter::PlayerName
+exact	value it takes in	AShooterCharacter::RawBoneModifiers
+exact	value it takes in	AShooterCharacter::ReplicatedWeight
+exact	value it takes in	AShooterCharacter::ServerSeatedViewRotationPitch
+exact	value it takes in	AShooterCharacter::ServerSeatedViewRotationYaw
+exact	value it takes in	AShooterCharacter::UniqueNetIdTypeHash
+exact	value it takes in	AShooterCharacter::UploadEarliestValidTime
+exact	value it takes in	AShooterCharacter::VivoxUsername
+exact	value it takes in	AShooterCharacter::VoiceModeForCullingTests
+exact	value it takes in	AShooterCharacter::bForceBuffAimOverride
+exact	value it takes in	AShooterCharacter::bHatHidden
+exact	value it takes in	AShooterCharacter::bIsClimbing
+exact	value it takes in	AShooterCharacter::bIsConnected
+exact	value it takes in	AShooterCharacter::bIsCrafting
+exact	value it takes in	AShooterCharacter::bIsServerAdmin
+exact	value it takes in	AShooterCharacter::bIsTargeting
+exact	value it takes in	AShooterCharacter::bIsViewingInventory
+exact	value it takes in	AShooterCharacter::bLockedToSeatingStructure
+exact	value it takes in	AShooterCharacter::bNoPhysics
+exact	value it takes in	AShooterCharacter::bPlayFirstSpawnAnim
+exact	value it takes in	AShooterCharacter::bPlaySpawnAnim
+exact	value it takes in	AShooterCharacter::bPreventAllWeapons
+exact	value it takes in	AShooterCharacter::bUseAlternateFallBlendspace
+exact	value it takes in	AShooterGameState::ActiveEvent
+exact	value it takes in	AShooterGameState::BaseHexagonRewardMultiplier
+exact	value it takes in	AShooterGameState::ClusterId
+exact	value it takes in	AShooterGameState::CustomRecipeEffectivenessMultiplier
+exact	value it takes in	AShooterGameState::CustomRecipeSkillMultiplier
+exact	value it takes in	AShooterGameState::DayCycleSpeedScale
+exact	value it takes in	AShooterGameState::DayNumber
+exact	value it takes in	AShooterGameState::DayTime
+exact	value it takes in	AShooterGameState::DayTimeSpeedScale
+exact	value it takes in	AShooterGameState::DestroyTamesOverLevelClamp
+exact	value it takes in	AShooterGameState::EggHatchSpeedMultiplier
+exact	value it takes in	AShooterGameState::EnvironmentIndex
+exact	value it takes in	AShooterGameState::ExtinctionEventSecondsRemaining
+exact	value it takes in	AShooterGameState::ExtinctionEventTimeInterval
+exact	value it takes in	AShooterGameState::FastDecayInterval
+exact	value it takes in	AShooterGameState::GameDataSets
+exact	value it takes in	AShooterGameState::GlobalCorpseDecompositionTimeMultiplier
+exact	value it takes in	AShooterGameState::GlobalItemDecompositionTimeMultiplier
+exact	value it takes in	AShooterGameState::GlobalSpoilingTimeMultiplier
+exact	value it takes in	AShooterGameState::GreaterRiftActivationMultiplier
+exact	value it takes in	AShooterGameState::HairGrowthSpeedMultiplier
+exact	value it takes in	AShooterGameState::HexagonCostMultiplier
+exact	value it takes in	AShooterGameState::HexagonRewardMultiplier
+exact	value it takes in	AShooterGameState::InventoryComponentAppends
+exact	value it takes in	AShooterGameState::ItemStackSizeMultiplier
+exact	value it takes in	AShooterGameState::LastServerSaveTime
+exact	value it takes in	AShooterGameState::LevelExperienceRampOverrides
+exact	value it takes in	AShooterGameState::LimitTurretsNum
+exact	value it takes in	AShooterGameState::LimitTurretsRange
+exact	value it takes in	AShooterGameState::ListenServerTetherDistanceMultiplier
+exact	value it takes in	AShooterGameState::LiveTuningOverloadChunks
+exact	value it takes in	AShooterGameState::LocalizedChatRadius
+exact	value it takes in	AShooterGameState::LocalizedChatRadiusUnconsiousScale
+exact	value it takes in	AShooterGameState::MaxAlliancesPerTribe
+exact	value it takes in	AShooterGameState::MaxNumberOfPlayersInTribe
+exact	value it takes in	AShooterGameState::MaxPersonalTamedDinos
+exact	value it takes in	AShooterGameState::MaxStructuresInRange
+exact	value it takes in	AShooterGameState::MaxStructuresInSmallRadius
+exact	value it takes in	AShooterGameState::MaxTamedDinos
+exact	value it takes in	AShooterGameState::MaxTribesPerAlliance
+exact	value it takes in	AShooterGameState::MaximumUniqueDownloadInterval
+exact	value it takes in	AShooterGameState::MinimumDinoReuploadInterval
+exact	value it takes in	AShooterGameState::MinimumTimebetweeninventoryRetrieval
+exact	value it takes in	AShooterGameState::MinimumUniqueDownloadInterval
+exact	value it takes in	AShooterGameState::NetworkTime
+exact	value it takes in	AShooterGameState::NextEnvironmentIndex
+exact	value it takes in	AShooterGameState::NextMutagenTime
+exact	value it takes in	AShooterGameState::NightTimeSpeedScale
+exact	value it takes in	AShooterGameState::NumActiveNPC
+exact	value it takes in	AShooterGameState::NumDeadNPC
+exact	value it takes in	AShooterGameState::NumHibernatedNPC
+exact	value it takes in	AShooterGameState::NumNPC
+exact	value it takes in	AShooterGameState::NumPlayerActors
+exact	value it takes in	AShooterGameState::NumPlayerConnected
+exact	value it takes in	AShooterGameState::NumTamedDinos
+exact	value it takes in	AShooterGameState::OverrideEngramEntries
+exact	value it takes in	AShooterGameState::OverrideItemCraftingCosts
+exact	value it takes in	AShooterGameState::OverrideItemMaxQuantity
+exact	value it takes in	AShooterGameState::OverrideMaxExperiencePointsDino
+exact	value it takes in	AShooterGameState::OverrideMaxExperiencePointsPlayer
+exact	value it takes in	AShooterGameState::PGMapName
+exact	value it takes in	AShooterGameState::PassiveTameIntervalMultiplier
+exact	value it takes in	AShooterGameState::PerPlatformMaxStructuresMultiplier
+exact	value it takes in	AShooterGameState::PlatformSaddleBuildAreaBoundsMultiplier
+exact	value it takes in	AShooterGameState::PlayerListString
+exact	value it takes in	AShooterGameState::PreventBreedingForClassNames
+exact	value it takes in	AShooterGameState::PreventDinoTameClassNames
+exact	value it takes in	AShooterGameState::PreventOfflinePvPExpiringTeams
+exact	value it takes in	AShooterGameState::PreventOfflinePvPExpiringTimes
+exact	value it takes in	AShooterGameState::PreventOfflinePvPLiveTeams
+exact	value it takes in	AShooterGameState::PreventTransferForClassNames
+exact	value it takes in	AShooterGameState::PvEDinoDecayPeriodMultiplier
+exact	value it takes in	AShooterGameState::PvEStructureDecayPeriodMultiplier
+exact	value it takes in	AShooterGameState::RTSMaxRangeFromPlayerCharacterScale
+exact	value it takes in	AShooterGameState::RTSModeNumSelectableDinosScale
+exact	value it takes in	AShooterGameState::RadiusStructuresInSmallRadius
+exact	value it takes in	AShooterGameState::ServerFramerate
+exact	value it takes in	AShooterGameState::ServerSaveInterval
+exact	value it takes in	AShooterGameState::ServerSessionName
+exact	value it takes in	AShooterGameState::ShowAnniversaryContent
+exact	value it takes in	AShooterGameState::StructureDamageRepairCooldown
+exact	value it takes in	AShooterGameState::StructurePickupHoldDuration
+exact	value it takes in	AShooterGameState::StructurePickupTimeAfterPlacement
+exact	value it takes in	AShooterGameState::SupportedSpawnRegions
+exact	value it takes in	AShooterGameState::TimeUTC
+exact	value it takes in	AShooterGameState::TribeNameChangeCooldown
+exact	value it takes in	AShooterGameState::TribeSlotReuseCooldown
+exact	value it takes in	AShooterGameState::TurretCopySettingsCooldown
+exact	value it takes in	AShooterGameState::UniqueDinos
+exact	value it takes in	AShooterGameState::UniqueDownloads
+exact	value it takes in	AShooterGameState::UseStructurePreventionVolumeTag
+exact	value it takes in	AShooterGameState::VivoxAttenuationModel
+exact	value it takes in	AShooterGameState::VivoxMinDistance
+exact	value it takes in	AShooterGameState::VivoxRolloff
+exact	value it takes in	AShooterGameState::VoiceSuperRangeRadius
+exact	value it takes in	AShooterGameState::VoiceWhisperRangeRadius
+exact	value it takes in	AShooterGameState::WorldBuffPersistantDatas
+exact	value it takes in	AShooterGameState::bAdminLogging
+exact	value it takes in	AShooterGameState::bAllowAnyoneBabyImprintCuddle
+exact	value it takes in	AShooterGameState::bAllowCaveBuildingPvE
+exact	value it takes in	AShooterGameState::bAllowCaveBuildingPvP
+exact	value it takes in	AShooterGameState::bAllowCustomRecipes
+exact	value it takes in	AShooterGameState::bAllowFlyerSpeedLeveling
+exact	value it takes in	AShooterGameState::bAllowHideDamageSourceFromLogs
+exact	value it takes in	AShooterGameState::bAllowIntegratedSPlusStructures
+exact	value it takes in	AShooterGameState::bAllowLowGravitySpin
+exact	value it takes in	AShooterGameState::bAllowMultipleAttachedC4
+exact	value it takes in	AShooterGameState::bAllowPaintingWithoutResources
+exact	value it takes in	AShooterGameState::bAllowPlatformSaddleMultiFloors
+exact	value it takes in	AShooterGameState::bAllowRaidDinoFeeding
+exact	value it takes in	AShooterGameState::bAllowThirdPersonPlayer
+exact	value it takes in	AShooterGameState::bAllowUnclaimDinosConfig
+exact	value it takes in	AShooterGameState::bAlwaysAllowStructurePickup
+exact	value it takes in	AShooterGameState::bAutoPvE
+exact	value it takes in	AShooterGameState::bCrossARKAllowForeignDinoDownloads
+exact	value it takes in	AShooterGameState::bDisableCustomFoldersInTributeInventories
+exact	value it takes in	AShooterGameState::bDisableDinoDecayClaiming
+exact	value it takes in	AShooterGameState::bDisableDinoDecayPvE
+exact	value it takes in	AShooterGameState::bDisableHexagonStore
+exact	value it takes in	AShooterGameState::bDisableImprintDinoBuff
+exact	value it takes in	AShooterGameState::bDisablePvEGamma
+exact	value it takes in	AShooterGameState::bDisableRailgunPVP
+exact	value it takes in	AShooterGameState::bDisableStructureDecayPvE
+exact	value it takes in	AShooterGameState::bDisableStructurePlacementCollision
+exact	value it takes in	AShooterGameState::bDoExtinctionEvent
+exact	value it takes in	AShooterGameState::bEnableExtraStructurePreventionVolumes
+exact	value it takes in	AShooterGameState::bEnablePvPGamma
+exact	value it takes in	AShooterGameState::bFlyerPlatformAllowUnalignedDinoBasing
+exact	value it takes in	AShooterGameState::bForceAllStructureLocking
+exact	value it takes in	AShooterGameState::bForceAllowAllStructures
+exact	value it takes in	AShooterGameState::bForceUseInventoryAppends
+exact	value it takes in	AShooterGameState::bHexStoreAllowOnlyEngramTradeOption
+exact	value it takes in	AShooterGameState::bIgnoreLimitMaxStructuresInRangeTypeFlag
+exact	value it takes in	AShooterGameState::bIgnoreStructuresPreventionVolumes
+exact	value it takes in	AShooterGameState::bIsArkDownloadsAllowed
+exact	value it takes in	AShooterGameState::bIsArkTributeAvailable
+exact	value it takes in	AShooterGameState::bIsDediServer
+exact	value it takes in	AShooterGameState::bIsLegacyServer
+exact	value it takes in	AShooterGameState::bIsListenServer
+exact	value it takes in	AShooterGameState::bIsOfficialServer
+exact	value it takes in	AShooterGameState::bIsServerRunningOnConsole
+exact	value it takes in	AShooterGameState::bLimitTurretsInRange
+exact	value it takes in	AShooterGameState::bMapPlayerLocation
+exact	value it takes in	AShooterGameState::bOverideStructurePlatformPrevention
+exact	value it takes in	AShooterGameState::bPreventDownloadDinos
+exact	value it takes in	AShooterGameState::bPreventDownloadItems
+exact	value it takes in	AShooterGameState::bPreventDownloadSurvivors
+exact	value it takes in	AShooterGameState::bPreventFloatingFoundationsInAir
+exact	value it takes in	AShooterGameState::bPreventMateBoost
+exact	value it takes in	AShooterGameState::bPreventOfflinePvP
+exact	value it takes in	AShooterGameState::bPreventOutOfTribePinCodeUse
+exact	value it takes in	AShooterGameState::bPreventSpawnAnimations
+exact	value it takes in	AShooterGameState::bPreventStructurePainting
+exact	value it takes in	AShooterGameState::bPreventTribeAlliances
+exact	value it takes in	AShooterGameState::bPreventUploadDinos
+exact	value it takes in	AShooterGameState::bPreventUploadItems
+exact	value it takes in	AShooterGameState::bPreventUploadSurvivors
+exact	value it takes in	AShooterGameState::bPvEAllowStructuresAtSupplyDrops
+exact	value it takes in	AShooterGameState::bPvEAllowTribeWar
+exact	value it takes in	AShooterGameState::bPvEAllowTribeWarCancel
+exact	value it takes in	AShooterGameState::bPvEDisableFriendlyFire
+exact	value it takes in	AShooterGameState::bPvPDinoDecay
+exact	value it takes in	AShooterGameState::bPvPStructureDecay
+exact	value it takes in	AShooterGameState::bReachedPlatformStructureLimit
+exact	value it takes in	AShooterGameState::bServerCrosshair
+exact	value it takes in	AShooterGameState::bServerForceNoHUD
+exact	value it takes in	AShooterGameState::bServerHardcore
+exact	value it takes in	AShooterGameState::bServerPVE
+exact	value it takes in	AShooterGameState::bServerUseLocalizedChat
+exact	value it takes in	AShooterGameState::bShowCreativeMode
+exact	value it takes in	AShooterGameState::bUseCorpseLocator
+exact	value it takes in	AShooterGameState::bUseSingleplayerSettings
+exact	value it takes in	AShooterGameState::bUseTameLimitForStructuresOnly
+exact	value it takes in	AShooterPlayerController::CurrentPlayerCharacterLocation
+exact	value it takes in	AShooterPlayerState::DefaultItemSlotClasses
+exact	value it takes in	AShooterPlayerState::DefaultItemSlotEngrams
+exact	value it takes in	AShooterPlayerState::EngramItemBlueprints
+exact	value it takes in	AShooterPlayerState::FreeEngramPoints
+exact	value it takes in	AShooterPlayerState::LastFlexPipeRefreshConnectionsNetworkTime
+exact	value it takes in	AShooterPlayerState::MyPlayerDataStruct
+exact	value it takes in	AShooterPlayerState::MyTribeData
+exact	value it takes in	AShooterPlayerState::NextAllowTurretCopySettingsTime
+exact	value it takes in	AShooterPlayerState::NextAllowedRespawnTime
+exact	value it takes in	AShooterPlayerState::TotalEngramPoints
+exact	value it takes in	AShooterProjectile::CustomColor
+exact	value it takes in	AShooterProjectile::ReplicatedHitInfo
+exact	value it takes in	AShooterProjectile::bHasImpacted
+exact	value it takes in	AShooterWeapon::AssociatedItemNetInfo
+exact	value it takes in	AShooterWeapon::AssociatedMission
+exact	value it takes in	AShooterWeapon::CurrentAmmo
+exact	value it takes in	AShooterWeapon::CurrentAmmoInClip
+exact	value it takes in	AShooterWeapon::MyPawn
+exact	value it takes in	AShooterWeapon::bCanAccessoryBeSetOn
+exact	value it takes in	AShooterWeapon::bIsAccessoryActive
+exact	value it takes in	AShooterWeapon::bNetLoopedSimulatingWeaponFire
+exact	value it takes in	AShooterWeapon_Climb::ClimbingAnchorNormal
+exact	value it takes in	AShooterWeapon_Climb::ClimbingAnchorPosition
+exact	value it takes in	AShooterWeapon_Climb::ClimbingMode
+exact	value it takes in	AShooterWeapon_Climb::ClimbingType
+exact	value it takes in	AShooterWeapon_InstantCharging::ChargeStartTime
+exact	value it takes in	AShooterWeapon_MeleeLock::LockValue
+exact	value it takes in	AShooterWeapon_MeleeLock::bSteppingEnabled
+exact	value it takes in	ASkeletalMeshActor::ReplicatedMaterial0
+exact	value it takes in	ASkeletalMeshActor::ReplicatedMaterial1
+exact	value it takes in	ASkeletalMeshActor::ReplicatedMesh
+exact	value it takes in	ASkeletalMeshActor::ReplicatedPhysAsset
+exact	value it takes in	ASkyLight::bEnabled
+exact	value it takes in	AWaterVolumeWithBuffs::bEnableBuffs
+exact	value it takes in	AWorldSettings::MatineeTimeDilation
+exact	value it takes in	AWorldSettings::Pauser
+exact	value it takes in	AWorldSettings::TimeDilation
+exact	value it takes in	AWorldSettings::WorldGravityZ
+exact	value it takes in	AWorldSettings::bHighPriorityLoading
+exact	value it takes in	UActorComponent::bIsActive
+exact	value it takes in	UActorComponent::bReplicates
+exact	value it takes in	UInstancedStaticMeshComponent::InstancesVisibility
+exact	value it takes in	UPrimalCharacterStatusComponent::AdditionalStatusValues
+exact	value it takes in	UPrimalCharacterStatusComponent::BaseCharacterLevel
+exact	value it takes in	UPrimalCharacterStatusComponent::CurrentStatusStates
+exact	value it takes in	UPrimalCharacterStatusComponent::DinoImprintingQuality
+exact	value it takes in	UPrimalCharacterStatusComponent::ExtraCharacterLevel
+exact	value it takes in	UPrimalCharacterStatusComponent::HyperCharacterInsulationValue
+exact	value it takes in	UPrimalCharacterStatusComponent::HypoCharacterInsulationValue
+exact	value it takes in	UPrimalCharacterStatusComponent::MaxStatusValues
+exact	value it takes in	UPrimalCharacterStatusComponent::ReplicatedBaseLevelMaxStatusValues
+exact	value it takes in	UPrimalCharacterStatusComponent::ReplicatedCurrentStatusValues
+exact	value it takes in	UPrimalCharacterStatusComponent::ReplicatedExperiencePoints
+exact	value it takes in	UPrimalCharacterStatusComponent::ReplicatedGlobalCurrentStatusValues
+exact	value it takes in	UPrimalCharacterStatusComponent::ReplicatedGlobalMaxStatusValues
+exact	value it takes in	UPrimalCharacterStatusComponent::StatusValueModifierDescriptionIndices
+exact	value it takes in	UPrimalCharacterStatusComponent::bAllowLevelUps
+exact	value it takes in	UPrimalInventoryComponent::MaxInventoryWeight
+exact	value it takes in	UPrimalShipAbilityComponent::CachedAbilityInfo
+exact	value it takes in	UPrimalShipAbilityComponent::CooldownEntries
+exact	value it takes in	UPrimalShipAbilityComponent::bAbilityAActive
+exact	value it takes in	UPrimalShipAbilityComponent::bAbilityAForceExited
+exact	value it takes in	UPrimalShipAbilityComponent::bAbilityAOnCooldown
+exact	value it takes in	UPrimalShipAbilityComponent::bAbilityBActive
+exact	value it takes in	UPrimalShipAbilityComponent::bAbilityBForceExited
+exact	value it takes in	UPrimalShipAbilityComponent::bAbilityBOnCooldown
+exact	value it takes in	UPrimalShipAbilityComponent::bAbilityCActive
+exact	value it takes in	UPrimalShipAbilityComponent::bAbilityCForceExited
+exact	value it takes in	UPrimalShipAbilityComponent::bAbilityCOnCooldown
+exact	value it takes in	UPrimalShipAbilityComponent::bAbilityDActive
+exact	value it takes in	UPrimalShipAbilityComponent::bAbilityDForceExited
+exact	value it takes in	UPrimalShipAbilityComponent::bAbilityDOnCooldown
+exact	value it takes in	USceneComponent::AttachParent
+exact	value it takes in	USceneComponent::RelativeLocation
+exact	value it takes in	USceneComponent::RelativeRotation
+exact	value it takes in	USceneComponent::RelativeScale3D
+exact	value it takes in	USceneComponent::attachSocketName
+exact	value it takes in	USceneComponent::bAbsoluteLocation
+exact	value it takes in	USceneComponent::bAbsoluteRotation
+exact	value it takes in	USceneComponent::bAbsoluteScale
+exact	value it takes in	USceneComponent::bVisible
+exact	value it takes in	UStaticMeshComponent::StaticMesh
+exact	value it takes in	UStructurePaintingComponent::PaintingRevision
+exact	value it takes in	UStructurePaintingComponent::UniquePaintingId
+exact	value it takes in	UTerrainComponent::ReplicatedTerrainInfo
+exact	value it takes in	UTimelineComponent::TheTimeline
+exact	value it takes in	UWheeledVehicleMovementComponent::ReplicatedState
 exact	widget	FCanvasSimpleBorderItem::Draw
 there	widget	FCoreStyle::Create
 exact	widget	FDefaultLayoutBlock::SetLocationOffset
@@ -1962,13 +2638,22 @@ there	widget	UTextBlock::SetString
 there	widget	UTextBlock::SetText
 exact	widget	UTextBlock::SynchronizeProperties
 there	widget	UUserWidget::Initialize
+exact	widget	UUserWidget::PlayAnimation
 exact	widget	UUserWidget::RebuildWidget
+exact	widget	UUserWidget::RemoveFromViewport
+exact	widget	UUserWidget::SetZOrderInViewport
 exact	widget	UVerticalBox::RebuildWidget
+exact	widget	UWidget::GetParent
+exact	widget	UWidget::RemoveFromParent
 there	widget	UWidget::SetVisibility
 there	widget	UWidget::SetVisible
 exact	widget	UWidget::SynchronizeProperties
 there	widget	UWidget::UpdateRenderTransform
 there	widget	UWidgetBlueprintGeneratedClass::InitializeWidget
+exact	widget	UWidgetBlueprintLibrary::SetInputMode_GameAndUI
+exact	widget	UWidgetBlueprintLibrary::SetInputMode_UIOnly
+exact	widget	UWidgetSwitcher::GetActiveWidgetIndex
+exact	widget	UWidgetSwitcher::SetActiveWidgetIndex
 exact	widget	UWidgetSwitcherSlot::BuildSlot
 there	widget	UWidgetTree::FindWidget
 11 there	material	of the content
