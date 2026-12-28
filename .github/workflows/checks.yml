@@ -13,6 +13,24 @@ concurrency:
   group: checks-${{ github.ref }}
   cancel-in-progress: true
 jobs:
+  changed:
+    if: github.event_name == 'push'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 2
+    outputs:
+      app: ${{ steps.diff.outputs.app }}
+    steps:
+      - id: diff
+        env:
+          GH_TOKEN: ${{ github.token }}
+          BASE: ${{ github.ref == 'refs/heads/main' && github.event.before || 'main' }}
+        run: |
+          files=$(gh api "repos/$GITHUB_REPOSITORY/compare/$BASE...$GITHUB_SHA" --jq '.files[].filename')
+          if grep -qE '^(openark-blood-ui/|blood-ark-client/|\.github/workflows/app\.yml$)' <<<"$files"; then echo app=true >> "$GITHUB_OUTPUT"; fi
+  app:
+    needs: changed
+    if: needs.changed.outputs.app == 'true'
+    uses: ./.github/workflows/app.yml
   checks:
     runs-on: ubuntu-24.04
     timeout-minutes: 3
