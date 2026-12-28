@@ -468,7 +468,7 @@ class Places:
         self.layouts, self.made, self.faces = layouts, {}, {}
 
     def size(self, t):
-        if t.endswith(("*", "&")):
+        if t.endswith(("*", "&")) or t == "std::nullptr_t":
             return 8
         if t.startswith("enum "):
             sizes = {n for kind, n, *_ in self.layouts._read(t[5:]) if kind == "enum" and n}
@@ -523,8 +523,8 @@ class Places:
             for i in range(count):
                 yield from self.parts(each, at + 8 * self.size(each) * i, f"{path}.{i}", depth + 1)
             return
-        if t.endswith("*"):
-            yield Leaf(at, 64, "obj", (path,), t[:-1].strip())
+        if t.endswith("*") or t == "std::nullptr_t":
+            yield Leaf(at, 64, "obj", (path,), "void" if t == "std::nullptr_t" else t[:-1].strip())
         elif t.endswith("&"):
             yield Leaf(at, 64, "obj", (path,), "")
         elif t in NUMBERS:
