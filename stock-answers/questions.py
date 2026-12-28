@@ -1,8 +1,9 @@
 """What every question needs: the list of families, the dice both sides roll, and the answers file."""
 
 from collections import Counter
-
 from contextlib import contextmanager
+from functools import cache
+from pathlib import Path
 
 import unicorn as U
 
@@ -21,6 +22,21 @@ def family(name, *functions):
 
 def hexed(v):
     return f"{bits(v):08x}"
+
+
+@cache
+def decisive_names():
+    """The values some thing of the content sets and the server reads: no other is worth noting."""
+    names = (Path(__file__).parent.parent / "ark-server-list" / "names.tsv").read_text().splitlines()
+    return {n.split("::")[1] for n in names if "::" in n}
+
+
+def text_number(text):
+    """A text as a number both sides can say (FNV-1a, its lowest 24 bits, which a float holds): nothing is 0."""
+    h = 0x811C9DC5
+    for b in text.encode():
+        h = (h ^ b) * 0x01000193 & 0xFFFFFFFF
+    return float(h & 0xFFFFFF) if text else 0.0
 
 
 def stats(a, status, field="MaxStatusValues"):
@@ -101,7 +117,7 @@ class Rows:
         for name, (at, size, _, bits, _) in self.a.layouts.of(kind)[1].items():
             if (not bits or name in marks) and any(at <= k < at + size for k in read):
                 names.append(name)
-        names.sort()
+        names = sorted(set(names) & decisive_names())
         self.answers.append(((self.subject, len(self.answers)), f"& {function}\t{subject}\t{' '.join(names)}"))
 
     def _left_out(self, e, part=""):

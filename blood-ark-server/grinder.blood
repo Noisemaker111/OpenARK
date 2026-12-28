@@ -68,12 +68,10 @@ priv fn ArkServer.grind_plan(mut srv: ArkServer, settings: GrinderSettings, item
     if item.is_engram || item.is_blueprint || !item.allow_removal { return .None }
     let .Some(ri) = srv.recipes.index_of(item.kind) else { return .None }
     let roots = srv.dino_registry.roots.clone()
-    let package = package_of_class_path(item_spec(item.kind).blueprint_path)
-    if read_cooked_class_bool(roots, package, "bForcePreventGrinding") ?? false { return .None }
-    // `UPrimalItem::UPrimalItem` turns `bCanBeBlueprint` on; `ItemQuantity` starts at 1.
-    let blueprintable = read_cooked_class_bool(roots, package, "bCanBeBlueprint") ?? true
-    if !blueprintable && !(read_cooked_class_bool(roots, package, "bForceAllowGrinding") ?? false) { return .None }
-    let per_craft = (read_cooked_class_i32(roots, package, "ItemQuantity") ?? 1i32).to_u32()
+    let class = srv.item_class(item.kind)
+    if set_up_item(srv.class_book.classes[class], false).never_ground { return .None }
+    if !srv.class_book.classes[class].on("bCanBeBlueprint") && !srv.class_book.classes[class].on("bForceAllowGrinding") { return .None }
+    let per_craft = srv.class_book.classes[class].whole("ItemQuantity").to_u32()
     if per_craft == 0u32 || item.quantity < per_craft { return .None }
     let big = for i in 0..srv.recipes.recipes[ri].ingredients.len() {
         if srv.recipes.recipes[ri].ingredients[i].qty > 1u32 { break true }

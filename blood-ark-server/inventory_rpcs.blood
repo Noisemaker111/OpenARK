@@ -186,16 +186,17 @@ fn ArkServer.named_inventory(srv: ArkServer, pi: u64, ai: u64, comp: NetworkGuid
 
 /// Stock matches the typed text against the item's cooked `DescriptiveNameBase`, ignoring case.
 /// @derived ShooterGameServer.pdb AShooterPlayerController::ServerTransferAllToRemoteInventory_Implementation (0x00e5bb20) CurrentNameFilter
-priv fn ArkServer.name_passes(srv: ArkServer, kind: u16, filter: str) -> bool needs { std.sys.Fs } {
+priv fn ArkServer.name_passes(mut srv: ArkServer, kind: u16, filter: str) -> bool needs { std.sys.Fs } {
     if filter.is_empty() { return true }
-    let package = package_of_class_path(item_spec(kind).blueprint_path)
-    let shown: str = if read_cooked_class_value(srv.dino_registry.roots.clone(), package, "DescriptiveNameBase") is .Some(.Str { v }) { v.to_string_lossy() } else { item_name(kind) }
+    let class = srv.item_class(kind)
+    let named = set_up_item(srv.class_book.classes[class], false).name
+    let shown = if named.is_empty() { srv.item_guids.name_of(kind) } else { named }
     ascii_lower_str(shown).contains(ascii_lower_str(filter))
 }
 
 /// Stacks a bulk verb may move: not engrams, not default items, nothing worn or held.
 /// @derived ShooterGameServer.pdb UPrimalInventoryComponent::DropInventoryDeposit (0x00783b00) bIgnorEquippedItems
-priv fn ArkServer.bulk_stacks(srv: ArkServer, inv: ActorInventory, folder: str, name_filter: str) -> Vec<ItemNetId> needs { std.sys.Fs } {
+priv fn ArkServer.bulk_stacks(mut srv: ArkServer, inv: ActorInventory, folder: str, name_filter: str) -> Vec<ItemNetId> needs { std.sys.Fs } {
     let out = Vec.new<ItemNetId>()
     let in_folder = inv.folder_items(folder)
     for i in 0..inv.items.len() {
