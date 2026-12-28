@@ -33,7 +33,22 @@ pub fn ArkServer.species_name(mut srv: ArkServer, class_name: str) -> str needs 
     }
 }
 
-/// One row, in `FTamingDinoInfo` order. The species icon entry is not looked up and goes empty.
+/// Which entry the game data has for each creature name tag; of two with one tag, the later.
+/// @derived ShooterGameServer.pdb UPrimalGameData::Initialize DinoEntries, DinoEntryMap; UPrimalGameData::GetDinoEntry (0x00732120)
+fn load_dino_entries(roots: ArkMapRoots) -> Map<str, str> needs { std.sys.Fs } {
+    let out = Map.new<str, str>()
+    let data = Vec.new<ChainLink>()
+    push_class_chain(roots, PRIMAL_GAME_DATA_PACKAGE, mut data)
+    let .Some((c, v)) = chain_value(data, "DinoEntries", 0i32) else { return out }
+    let all = cooked_packages(data[c].pkg, v)
+    for i in 0..all.len() { if entry_tag(roots, all[i]) is .Some(tag) { out.insert(move tag, all[i].clone()) } }
+    out
+}
+
+/// @derived cooked UPrimalDinoEntry::DinoNameTag
+fn entry_tag(roots: ArkMapRoots, entry: str) -> Option<str> needs { std.sys.Fs } { cooked_class_name(roots, entry, "DinoNameTag") }
+
+/// One row, in `FTamingDinoInfo` order.
 /// @derived ShooterGameServer.pdb AShooterPlayerController::ServerRequestTamingInfoList_Implementation (0x00e5ad50) affinity and effectiveness shares, TameEffectivenessLvlModifier
 fn ArkServer.taming_row(mut srv: ArkServer, i: u64) -> RepPropValue needs { std.sys.Fs } {
     let class_name = srv.metadata[i].class_name.clone()
@@ -63,7 +78,8 @@ fn ArkServer.taming_row(mut srv: ArkServer, i: u64) -> RepPropValue needs { std.
     row.push(.Bool { v: false })
     row.push(.UInt32 { v: srv.gameplay.dino_id1[i] })
     row.push(.UInt32 { v: srv.gameplay.dino_id2[i] })
-    row.push(.Object { v: NetworkGuid.invalid() })
+    let entry = srv.dino_registry.entries.lookup(cooked_class_name(roots, package, "DinoNameTag") ?? "") ?? ""
+    row.push(.Object { v: if entry.is_empty() { NetworkGuid.invalid() } else { srv.group_class_guid(entry) } })
     .Struct { fields: move row }
 }
 

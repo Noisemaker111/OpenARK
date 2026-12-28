@@ -52,6 +52,7 @@ jobs:
           name: programs
           path: programs
       - run: |
+          set -o pipefail # what fails before `tee` fails here too, so a part that lost scripts is no part
           chmod +x programs/*
           export PATH="$PWD/programs:$PATH" BPVM=$PWD/programs/bpvm STOCK_ANSWERS_CACHE=$CACHE
           bash tools/script-answers.sh --share ${{ matrix.part }} 10 | tee "$RUNNER_TEMP/said.txt"
