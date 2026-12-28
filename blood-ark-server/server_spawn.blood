@@ -117,7 +117,7 @@ fn ArkServer.spawn_initial_channels(
     let _ = srv.layout_ps.set_by_name(mut ps_vals, "MyPlayerDataStruct.UniqueID", .UniqueNetId { v: .Some("$sid") })
     let _ = srv.layout_ps.set_by_name(mut ps_vals, "MyPlayerDataStruct.PlayerName", .Str { v: ps_player_name.clone() })
     let _ = srv.layout_ps.set_by_name(mut ps_vals, "MyPlayerDataStruct.PlayerCharacterName", .Str { v: ps_char_name.clone() })
-    let _ = srv.layout_ps.set_by_name(mut ps_vals, "MyPlayerDataStruct.bFirstSpawned", .Bool { v: true })
+    let _ = srv.layout_ps.set_by_name(mut ps_vals, "MyPlayerDataStruct.bFirstSpawned", .Bool { v: !srv.creating.contains(actor_idx) })
     let _ = srv.layout_ps.set_by_name(mut ps_vals, "MyPlayerDataStruct.TribeId", .Int32 { v: ps_tribe_id })
     let _ = srv.layout_ps.set_by_name(mut ps_vals, "UniqueID", .UniqueNetId { v: .Some("$sid") })
     srv.set_engram_state(actor_idx, mut ps_vals)

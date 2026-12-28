@@ -6,9 +6,10 @@ namespace blood_ark_server
 const GPS_VIEW_PROPS: [str; 3] = ["TPV_MapOnlyIdle", "TPV_GPSOnlyIdle", "TPV_MapAndGPSIdle"]
 const GPS_NATIVE: str = "PrimalWeaponGPS"
 
-/// What one item kind's `WeaponTemplate` says; `package` is empty when it cooks none.
+/// The weapon one item kind is with a skin on, or none; `package` is empty when it is no weapon.
 pub struct HeldWeapon {
     pub kind: u16
+    pub skin: u16
     pub package: str
     pub native: str
     /// Third-person montages of the map, GPS and combined views.
@@ -43,21 +44,21 @@ fn native_class_of(roots: ArkMapRoots, package: str) -> str needs { std.sys.Fs }
     ""
 }
 
-/// The cached facts of item `kind`, read on first use.
+/// The cached facts of item `kind` with `skin` on it, read on first use.
 /// @derived ShooterGame/Content PrimalItem_Weapon* WeaponTemplate
-fn ArkServer.held_weapon(mut srv: ArkServer, kind: u16) -> Option<u64> needs { std.sys.Fs } {
+fn ArkServer.held_weapon(mut srv: ArkServer, kind: u16, skin: u16) -> Option<u64> needs { std.sys.Fs } {
     for i in 0..srv.held.weapons.len() {
-        if srv.held.weapons[i].kind == kind { return .Some(i) }
+        if srv.held.weapons[i].kind == kind && srv.held.weapons[i].skin == skin { return .Some(i) }
     }
     let roots = srv.dino_registry.roots.clone()
     if roots.content_root.is_empty() || (kind <= MAX_ITEM_KIND && !item_spec(kind).equippable) { return .None }
-    let package = read_cooked_class_reference(roots, srv.item_guids.class_path_of(kind), "WeaponTemplate")
-    .Some(srv.add_held_weapon(kind, package))
+    let package = srv.weapon_of_skin(kind, skin, ITEM_NONE) ?? read_cooked_class_reference(roots, srv.item_guids.class_path_of(kind), "WeaponTemplate")
+    .Some(srv.add_held_weapon(kind, skin, package))
 }
 
 /// Reads the facts of weapon class `package` for item `kind`; `ITEM_NONE` is the map, which no item gives.
 /// @derived ShooterGame/Content PrimalEarth/CoreBlueprints/Weapons class defaults
-fn ArkServer.add_held_weapon(mut srv: ArkServer, kind: u16, package: str) -> u64 needs { std.sys.Fs } {
+fn ArkServer.add_held_weapon(mut srv: ArkServer, kind: u16, skin: u16, package: str) -> u64 needs { std.sys.Fs } {
     let roots = srv.dino_registry.roots.clone()
     let native = if package.is_empty() { "" } else { native_class_of(roots.clone(), package.clone()) }
     let views = Vec.new<str>()
@@ -66,7 +67,7 @@ fn ArkServer.add_held_weapon(mut srv: ArkServer, kind: u16, package: str) -> u64
         push_class_chain(roots, package.clone(), mut chain)
         for i in 0..3 { views.push(chain_object(chain, GPS_VIEW_PROPS[i])) }
     }
-    srv.held.weapons.push(HeldWeapon { kind, package: package.clone(), native, views })
+    srv.held.weapons.push(HeldWeapon { kind, skin, package: package.clone(), native, views })
     srv.held.weapons.len() - 1u64
 }
 
@@ -74,9 +75,21 @@ fn ArkServer.add_held_weapon(mut srv: ArkServer, kind: u16, package: str) -> u64
 /// @derived ShooterGameServer.pdb AShooterCharacter::EquipWeapon spawns UPrimalItem::WeaponTemplate
 fn ArkServer.held_archetype(mut srv: ArkServer, kind: u16) -> Option<NetworkGuid> needs { std.sys.Fs } {
     if kind == ITEM_NONE || srv.stock_guids.weapon_archetype_for_item_kind(kind) != srv.stock_guids.bp_weap_fists_archetype { return .None }
-    let .Some(i) = srv.held_weapon(kind) else { return .None }
+    let .Some(i) = srv.held_weapon(kind, ITEM_NONE) else { return .None }
     let package = srv.held.weapons[i].package.clone()
     if package.is_empty() { return .None }
+    let class = class_name_of(package.clone())
+    let (_, _, archetype) = srv.guid_cache.register_class_and_archetype(package, class, Guid.zero())
+    .Some(archetype)
+}
+
+/// The actor class the skin on what `ai` holds puts in the hand, when it is another than the item's own.
+/// @derived ShooterGameServer.pdb UPrimalItem::InitializeItem (0x007eba00) WeaponTemplate of MyItemSkin
+fn ArkServer.skin_archetype(mut srv: ArkServer, ai: u64, kind: u16) -> Option<NetworkGuid> needs { std.sys.Fs } {
+    let .Some(slot) = srv.held_slot(ai) else { return .None }
+    let item = srv.inventories[ai].items[slot]
+    if item.kind != kind { return .None }
+    let .Some(package) = srv.weapon_of_skin(kind, item.skin, item.clip.ammo_kind) else { return .None }
     let class = class_name_of(package.clone())
     let (_, _, archetype) = srv.guid_cache.register_class_and_archetype(package, class, Guid.zero())
     .Some(archetype)
@@ -91,9 +104,9 @@ fn ArkServer.held_entry(srv: ArkServer, ai: u64) -> Option<u64> {
     }
     let .Some(id) = srv.inventories[ai].equipped_item_id else { return .None }
     let .Some(slot) = srv.inventories[ai].find_by_id(id) else { return .None }
-    let kind = srv.inventories[ai].items[slot].kind
+    let (kind, skin) = (srv.inventories[ai].items[slot].kind, srv.inventories[ai].items[slot].skin)
     for i in 0..srv.held.weapons.len() {
-        if srv.held.weapons[i].kind == kind { return .Some(i) }
+        if srv.held.weapons[i].kind == kind && srv.held.weapons[i].skin == skin { return .Some(i) }
     }
     .None
 }

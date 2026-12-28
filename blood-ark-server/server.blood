@@ -128,7 +128,6 @@ pub struct ArkServer {
     pub dino_bases: Map<u32, NetworkGuid>
     /// Creatures dropped from the taming list, by dino id pair.
     pub taming_unlisted: Set<u64>
-    /// Survivor rows whose character left the server: no pawn, no body, waiting on a new one.
     /// Ridden flyers the server has told to land.
     pub landing: Set<u64>
     pub turrets: GunnerSeats
@@ -137,7 +136,10 @@ pub struct ArkServer {
     /// Survivors on a ladder, by actor row.
     pub climbs: Map<u64, Climb>
     pub bear_traps: BearTraps
+    /// Rows waiting for a new character or a download, without a pawn or corpse.
     pub departed: Set<u64>
+    /// Of those, newcomers with no player data. Save nothing until creation.
+    pub creating: Set<u64>
     /// Rows whose player gave up the body to watch: no pawn until they come back.
     pub bodiless: Set<u64>
     pub bosses: BossWorld
@@ -485,6 +487,7 @@ pub fn ArkServer.new(
         dino_bases: Map.new<u32, NetworkGuid>(),
         taming_unlisted: Set.new<u64>(),
         departed: Set.new<u64>(),
+        creating: Set.new<u64>(),
         bodiless: Set.new<u64>(),
         landing: Set.new<u64>(),
         turrets: GunnerSeats.new(),

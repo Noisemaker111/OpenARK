@@ -16,6 +16,10 @@ Run `bash tools/playable.sh` from a checkout. The [published score](https://gith
 
 [The ordered list](../../playable/evening.py) names the observations needed for each action. Two fresh sessions must agree with stock. When either run stops, later steps cannot pass. The first step that has no live comparison is unasked. A step whose driver returns only some of the requested observations cannot pass. A result for spawning must cover all twelve regions. The driver must get its expected cases from ARK and its observed results from the headless client in the same session. Unit tests of the tally never feed the published result.
 
+## Joining
+
+On a loaded map a fresh stock-protocol account gets the creation screen and no pawn. The server waits for the player to make a survivor before it saves a profile. An uploaded survivor can still be downloaded, and an existing profile without a body gets the respawn screen. The loopback test in [protocol_tests.blood](../../blood-ark-server/protocol_tests.blood) checks the creation message on the wire. It does not establish agreement for the rest of the join.
+
 ## Spawn points
 
 The server reads each PlayerStart's region and root transform while loading the map. A bounded world only keeps starts inside its patch. Character creation, downloads and respawns without a bed use those points. A missing region cannot silently send a player to a different beach.

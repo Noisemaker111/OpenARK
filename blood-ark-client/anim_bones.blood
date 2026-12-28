@@ -13,7 +13,7 @@ pub struct AnimMade {
 pub struct AnimBones {
     pub content: DropContent
     pub made: Vec<AnimMade> = []
-    priv by_path: Map<str, u64> = Map.new()
+    by_path: Map<str, u64> = Map.new()
     priv skeletons: Map<str, AnimSkeleton> = Map.new()
 }
 
@@ -22,13 +22,19 @@ pub fn AnimBones.at(content_root: str) -> AnimBones needs { std.sys.Fs } { AnimB
 /// The bones of the skeleton in a file that has been read.
 pub fn AnimBones.body(f: AnimBones, skeleton: str) -> Vec<SkelBone> { (f.skeletons.lookup(skeleton) ?? AnimSkeleton { bones: [], places: [] }).bones.clone() }
 
+/// Reads the skeleton in the file `package`; gives how many bones it has.
+fn AnimBones.shape(mut f: AnimBones, package: str) -> Result<u64, str> needs { std.sys.Fs } {
+    if !f.skeletons.contains(package) {
+        let body = match drop_read(f.content, package) { .Ok(x) => x.clone(), .Err(e) => return .Err(e.clone()) }
+        f.skeletons.insert(package.clone(), try { AnimSkeleton.read(body.view_of())? } catch { Ue4Error { detail } => return .Err("$package: $detail") })
+    }
+    .Ok(f.body(package).len())
+}
+
 priv fn AnimBones.decoded(mut f: AnimBones, package: str) -> Result<(DecodedAnimSequence, str), str> needs { std.sys.Fs } {
     let raw = match drop_read(f.content, package) { .Ok(x) => x.clone(), .Err(e) => return .Err(e.clone()) }
     let made_on = try { anim_skeleton_of(raw.view_of())? } catch { Ue4Error { detail } => return .Err("$package: $detail") }
-    if !f.skeletons.contains(made_on) {
-        let body = match drop_read(f.content, made_on) { .Ok(x) => x.clone(), .Err(e) => return .Err(e.clone()) }
-        f.skeletons.insert(made_on.clone(), try { AnimSkeleton.read(body.view_of())? } catch { Ue4Error { detail } => return .Err("$made_on: $detail") })
-    }
+    if f.shape(made_on) is .Err(e) { return .Err(e.clone()) }
     let k = f.skeletons.lookup(made_on) ?? AnimSkeleton { bones: [], places: [] }
     try { .Ok((decode_anim_made_on(raw.view_of(), k)?, made_on)) } catch { Ue4Error { detail } => .Err("$package: $detail") }
 }
