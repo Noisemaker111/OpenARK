@@ -59,3 +59,9 @@ Run `bash tools/stock-answers.sh Blackboard` to compare the six key types that t
 The questioner constructs each key, a data asset with an array of entries, a component and a decorator in the emulator. ARK's InitializeBlackboard allocates and initializes the board. Each input goes to both the key's own operation and the decorator looking up the key by ID. Object inputs distinguish an empty reference from a registered object. The vector cases change one more coordinate at a time to the value returned by ARK's initializer. The numeric cases include values below, at and above thresholds and the operation outside the six arithmetic comparisons.
 
 The sheet keeps the key's words as hexadecimal bits, its operation and comparison operands, and each boolean result. The coverage lines show the blocks reached. These comparisons exercise the decision on a selected key. They leave changes to observed keys, execution requests and the order of tree steps open.
+
+### Mission checkpoints
+
+Run `blood test -k 'missions: crossing'` in the server package with the dedicated server files. This loads the Bog gameplay level, starts a cooked retrieval mission, then moves a survivor from a different trigger into a matching checkpoint and back. The test checks the character's collision capsule, the absence of an early event and both overlap scripts.
+
+Mission triggers listen on the native box even when there are no Blueprint component bindings. The game mode broadcasts the trigger and key with the other actor, component and body index. A mission subscribes at BeginPlay when its class requests trigger events and unsubscribes at destruction. Only a matching key forwards the overlap to the mission and its current module.

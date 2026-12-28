@@ -26,13 +26,47 @@ pub fn UmgSpring.glide(s: UmgSpring, target: f32, seconds: f32) -> UmgSpring {
 
 const UMG_SPRING_STILL: f32 = 0.01f32
 
-/// The place for the next letter glides to the end of what is written.
-/// @derived SEditableText::Tick (ShooterGame.pdb)
-pub fn UmgDocument.carets_glide(mut doc: UmgDocument, seconds: f32, bank: UmgAssetBank) {
+/// What goes on by itself while time passes: a list goes where the wheel sent it, and the caret to the letter it stands at. In a
+/// box of many lines it is there at once.
+/// @derived SWidget::TickWidgetsRecursively, SEditableText::Tick, SScrollBox::Tick (ShooterGame.pdb)
+pub fn UmgDocument.goes_on(mut doc: UmgDocument, painted: SlatePaint, seconds: f32, bank: UmgAssetBank) {
     for i in 0u64..doc.nodes.len() {
+        if doc.nodes[i].scroll is .Some(_) && painted.places[i] is .Some(g) {
+            let (long, room) = doc.scroll_room(i, painted, g)
+            let (seen, bar) = umg_scroll_on(doc.nodes[i].live.scrolled_seen, doc.nodes[i].live.scrolled, long, room, seconds)
+            doc.nodes[i].live.scrolled_seen = seen
+            doc.nodes[i].live.bar = bar
+        }
         if !doc.nodes[i].live.typed_in { continue }
-        let (wide, _) = if doc.nodes[i].text.is_empty() { (0.0f32, 0.0f32) } else { umg_text_size(doc.nodes[i], bank, 1.0f32) }
-        doc.nodes[i].live.caret = doc.nodes[i].live.caret.glide(wide, seconds)
+        let n = doc.nodes[i].clone()
+        let start = n.text[0u64..std.num.min(n.live.typed_at, n.text.len())].clone()
+        let before = start.split("\n")
+        let wide = bank.file_text_width(n.font, before[before.len() - 1u64], 1.0f32)
+        doc.nodes[i].live.caret_line = before.len() - 1u64
+        doc.nodes[i].live.caret = if n.class_name == "MultiLineEditableTextBox" { UmgSpring { at: wide, last_target: wide } } else { n.live.caret.glide(wide, seconds) }
+    }
+}
+
+/// How long a list is, and how much of it is seen at once.
+/// @derived SWidget::FindChildGeometry, SScrollPanel::ComputeDesiredSize (ShooterGame.pdb)
+priv fn UmgDocument.scroll_room(doc: UmgDocument, id: u64, painted: SlatePaint, g: SlateGeo) -> (f32, f32) {
+    let (w, h) = doc.scroll_content(id, painted)
+    let sideways = if doc.nodes[id].scroll is .Some(st) { st.sideways } else { false }
+    if sideways { (w, g.w - UMG_SCROLL_UNDER) } else { (h, g.h - UMG_SCROLL_UNDER) }
+}
+
+/// The wheel moves the innermost list under the mouse that is longer than its box and not at its end already.
+/// @derived FSlateApplication::OnMouseWheel, SScrollBox::OnMouseWheel, SScrollBox::ScrollBy (ShooterGame.pdb)
+pub fn UmgPointer.wheel(mut m: UmgPointer, mut doc: UmgDocument, painted: SlatePaint, turned: f32) {
+    for k in 0u64..m.over.len() {
+        let id = m.over[m.over.len() - 1u64 - k]
+        if doc.nodes[id].scroll.is_none() || !doc.nodes[id].live.bar.is_needed() { continue }
+        let .Some(g) = painted.places[id] else { continue }
+        let (long, room) = doc.scroll_room(id, painted, g)
+        let was = doc.nodes[id].live.scrolled
+        let now = std.f32.clamp(was - turned * UMG_SCROLL_WHEEL, 0.0f32, std.f32.max(long - room, 0.0f32))
+        doc.nodes[id].live.scrolled = now
+        if now != was { return }
     }
 }
 
@@ -40,6 +74,7 @@ pub fn UmgDocument.carets_glide(mut doc: UmgDocument, seconds: f32, bank: UmgAss
 @derive(Eq)
 pub enum UmgHeard {
     Clicked
+    Changed
     Committed
 }
 
@@ -135,16 +170,29 @@ pub fn UmgPointer.move_to(mut m: UmgPointer, mut doc: UmgDocument, painted: Slat
 
 /// @derived FSlateApplication::OnMouseDown, SButton::OnMouseButtonDown, SEditableText::OnFocusLost (ShooterGame.pdb)
 pub fn UmgPointer.press(mut m: UmgPointer, mut doc: UmgDocument, painted: SlatePaint, x: f32) -> Vec<(UmgHeard, u64)> {
-    let heard: Vec<(UmgHeard, u64)> = []
     let taken = m.takes(doc)
+    let heard: Vec<(UmgHeard, u64)> = []
     if m.typed_in is .Some(old) && taken != .Some(old) {
         heard.push((.Committed, old))
         doc.nodes[old].live.typed_in = false
         m.typed_in = .None
     }
-    let .Some(id) = taken else { return heard }
+    let more = m.press_on(mut doc, painted, x)
+    for k in 0u64..more.len() { heard.push((more[k].0.clone(), more[k].1)) }
+    heard
+}
+
+/// The second click of two is a press as well, but whoever is typed in stays so.
+/// @derived FSlateApplication::OnMouseDoubleClick (ShooterGame.pdb)
+pub fn UmgPointer.press_again(mut m: UmgPointer, mut doc: UmgDocument, painted: SlatePaint, x: f32) -> Vec<(UmgHeard, u64)> { m.press_on(mut doc, painted, x) }
+
+/// @derived SButton::OnMouseButtonDown, SSlider::OnMouseButtonDown, SEditableText::OnMouseButtonDown (ShooterGame.pdb)
+priv fn UmgPointer.press_on(mut m: UmgPointer, mut doc: UmgDocument, painted: SlatePaint, x: f32) -> Vec<(UmgHeard, u64)> {
+    let heard: Vec<(UmgHeard, u64)> = []
+    let .Some(id) = m.takes(doc) else { return heard }
     let cls = doc.nodes[id].class_name.clone()
     if umg_typed_in(cls) {
+        if m.typed_in != .Some(id) { doc.nodes[id].live.typed_at = doc.nodes[id].text.len() }
         m.typed_in = .Some(id)
         doc.nodes[id].live.typed_in = true
         return heard
@@ -176,5 +224,99 @@ pub fn UmgPointer.let_go(mut m: UmgPointer, mut doc: UmgDocument) -> Vec<(UmgHea
     }
     // One that stays down is put down by whoever hears the click.
     if !doc.nodes[id].live.clicks_when_pressed { heard.push((.Clicked, id)) }
+    heard
+}
+
+/// The keys that do something in a box, by Windows's own numbers.
+/// @derived FInputKeyManager::InitKeyMappings (ShooterGame.pdb)
+const KEY_ENTER: u32 = 13u32
+const KEY_END: u32 = 35u32
+const KEY_HOME: u32 = 36u32
+const KEY_LEFT: u32 = 37u32
+const KEY_RIGHT: u32 = 39u32
+const KEY_DELETE: u32 = 46u32
+const LETTER_BACK: u32 = 8u32
+
+/// Where the letter before a place in a text starts.
+priv fn letter_before(text: str, at: u64) -> u64 {
+    if at == 0u64 { return 0u64 }
+    let k = at - 1u64
+    while k > 0u64 && text.byte(k) & 0xC0u8 == 0x80u8 { k -= 1u64 }
+    k
+}
+
+/// Where the letter at a place in a text ends.
+priv fn letter_after(text: str, at: u64) -> u64 {
+    if at >= text.len() { return text.len() }
+    let k = at + 1u64
+    while k < text.len() && text.byte(k) & 0xC0u8 == 0x80u8 { k += 1u64 }
+    k
+}
+
+/// A letter by its number. The keyboard gives none past the first 65,536.
+priv fn letter_of(code: u32) -> str {
+    let out = std.bytes.Bytes.new()
+    if code < 0x80u32 { out.push_byte(code.to_u8()) } else if code < 0x800u32 {
+        out.push_byte((0xC0u32 | (code >> 6u32)).to_u8())
+        out.push_byte((0x80u32 | (code & 63u32)).to_u8())
+    } else {
+        out.push_byte((0xE0u32 | (code >> 12u32)).to_u8())
+        out.push_byte((0x80u32 | ((code >> 6u32) & 63u32)).to_u8())
+        out.push_byte((0x80u32 | (code & 63u32)).to_u8())
+    }
+    std.text.from_utf8_lossy(out.view_of())
+}
+
+/// Puts a text in the place of a part of another, and the caret behind it.
+priv fn UmgDocument.write_in(mut doc: UmgDocument, id: u64, from: u64, to: u64, letters: str) {
+    let was = doc.nodes[id].text.clone()
+    doc.nodes[id].text = "${was[0u64..from]}$letters${was[to..was.len()]}"
+    doc.nodes[id].live.typed_at = from + letters.len()
+}
+
+/// A letter goes in at the caret, and the one for going back takes out what is before it.
+/// @derived FSlateApplication::OnKeyChar, SEditableText::OnKeyChar, FTextEditHelper::OnKeyChar (ShooterGame.pdb)
+pub fn UmgPointer.letter(mut m: UmgPointer, mut doc: UmgDocument, code: u32) -> Vec<(UmgHeard, u64)> {
+    let heard: Vec<(UmgHeard, u64)> = []
+    let .Some(id) = m.typed_in else { return heard }
+    let text = doc.nodes[id].text.clone()
+    let at = std.num.min(doc.nodes[id].live.typed_at, text.len())
+    if code == LETTER_BACK {
+        if at == 0u64 { return heard }
+        doc.write_in(id, letter_before(text, at), at, "")
+    } else {
+        if code < 32u32 { return heard }
+        doc.write_in(id, at, at, letter_of(code))
+    }
+    heard.push((.Changed, id))
+    heard
+}
+
+/// @derived FSlateApplication::OnKeyDown, SEditableText::OnKeyDown, FTextEditHelper::OnKeyDown, SMultiLineEditableText::OnKeyDown (ShooterGame.pdb)
+pub fn UmgPointer.key(mut m: UmgPointer, mut doc: UmgDocument, key: u32) -> Vec<(UmgHeard, u64)> {
+    let heard: Vec<(UmgHeard, u64)> = []
+    let .Some(id) = m.typed_in else { return heard }
+    let text = doc.nodes[id].text.clone()
+    let at = std.num.min(doc.nodes[id].live.typed_at, text.len())
+    if key == KEY_LEFT { doc.nodes[id].live.typed_at = letter_before(text, at) }
+    if key == KEY_RIGHT { doc.nodes[id].live.typed_at = letter_after(text, at) }
+    if key == KEY_HOME { doc.nodes[id].live.typed_at = 0u64 }
+    if key == KEY_END { doc.nodes[id].live.typed_at = text.len() }
+    if key == KEY_DELETE && at < text.len() {
+        doc.write_in(id, at, letter_after(text, at), "")
+        heard.push((.Changed, id))
+    }
+    if key == KEY_ENTER {
+        if doc.nodes[id].class_name == "MultiLineEditableTextBox" {
+            doc.write_in(id, at, at, "\n")
+            heard.push((.Changed, id))
+        } else {
+            // Once for the key, and once because the box is left.
+            heard.push((.Committed, id))
+            heard.push((.Committed, id))
+            doc.nodes[id].live.typed_in = false
+            m.typed_in = .None
+        }
+    }
     heard
 }

@@ -37,3 +37,25 @@ test "a bush's use sphere and priority, and how nodes tire, are read from their 
         }
     }
 }
+
+@tag("game-files")
+test "emptying a bush uses the next harvest draw for its return" {
+    provide { std.sys.Host } {
+        let roots = find_ark_content_roots("")
+        let .Some(rule) = load_harvest_respawn(roots, "/Game/PrimalEarth/CoreBlueprints/HarvestComponents/SeedHarvestComponent") else { assert false; return }
+        let srv = ArkServer.new("Bush", "TheIsland", 0u16, WorldActor.SoA.with_capacity(0u64))
+        let guid = srv.guid_cache.register_static_path("/Game/Maps/Grove.Grove.PersistentLevel.InstancedFoliageActor_0.Plant", Guid.zero())
+        srv.respawns.by_component.insert(guid.val, .Some(rule))
+        let _ = srv.foliage.insert_raw(RawFoliageInstance {
+            component_guid: guid, instance_index: 0u32, x: 100.0f32, y: 0.0f32, z: 0.0f32,
+            scale: 1.0f32, harvest_scale: 1.0f32, kind: FOLIAGE_BUSH, blocking: 0u8, solid: FoliageSolid.none(),
+        }, 60.0f32)
+        // ARK's third hand pick drew 11756 after granting the last stack.
+        srv.harvest.seed = 8246168950030346676u64
+        assert srv.foliage.set_node_health(0u64, 0.0f32)
+        srv.time_depleted_nodes()
+        assert srv.foliage.nodes[0].regrow_timer == 137.93878173828125f32
+        srv.time_depleted_nodes()
+        assert srv.harvest.seed == 5745005264286065139u64
+    }
+}
