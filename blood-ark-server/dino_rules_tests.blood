@@ -97,7 +97,7 @@ test "a level 1 Dodo tames on cooked berries, loses effectiveness when hit and f
     }
 }
 
-priv fn step_until_bites(mut srv: ArkServer, bites: u32) -> bool {
+priv fn step_until_bites(mut srv: ArkServer, bites: u32) -> bool needs { std.sys.Fs } {
     let eaten = 0u32
     for _ in 0..600 {
         eaten += srv.step_simulation_tick(FIXED_DT_30HZ).tame_bites_eaten

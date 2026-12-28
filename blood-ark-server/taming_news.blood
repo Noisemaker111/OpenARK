@@ -1,0 +1,32 @@
+/// What a tribe is told when a creature becomes theirs.
+namespace blood_ark_server
+
+/// @derived FClassNetCache ShooterPlayerController field 154 ClientNotifyEditText(ForObjectClass, ExtraID1, ExtraID2, ForObject), field 165 ClientNotifyTamedDino(DinoClass)
+pub fn add_tamed_rpcs(mut c: ClassNetCache) {
+    c.add_rpc(154u32, "ClientNotifyEditText", 0x01020CC0u32, [
+        RpcParamDef { name: "ForObjectClass", ty: .Object }, RpcParamDef { name: "ExtraID1", ty: .Int32 },
+        RpcParamDef { name: "ExtraID2", ty: .Int32 }, RpcParamDef { name: "ForObject", ty: .Object },
+    ])
+    c.add_rpc(165u32, "ClientNotifyTamedDino", 0x01020CC0u32, [RpcParamDef { name: "DinoClass", ty: .Object }])
+}
+
+/// Every conscious member of the tribe is told of the tame, and the tamer is asked to name it.
+/// @derived ShooterGameServer.pdb APrimalDinoCharacter::TameDino, AShooterPlayerController::ClientNotifyTamedDino, ClientNotifyEditText
+fn ArkServer.tell_tamed(mut srv: ArkServer, i: u64) {
+    let .Some(asset) = srv.dino_asset(srv.gameplay.species_id[i]) else { return }
+    let (_, class, _) = srv.guid_cache.register_class_and_archetype(asset.bp_package, asset.class_name, Guid.zero())
+    let tamer = srv.gameplay.owner_actor_idx[i]
+    for pi in 0..srv.peers.len() {
+        let .Some(ai) = srv.peers[pi].player_actor_idx else { continue }
+        if srv.peers[pi].blood_compat || srv.gameplay.targeting_team[ai] != srv.gameplay.targeting_team[i] || srv.gameplay.unconscious[ai] != 0u8 { continue }
+        let _ = srv.send_pc_rpc(pi, "ClientNotifyTamedDino", [RepPropValue.Object { v: class }].to_vec())
+        if tamer < 0i32 || tamer.to_u64() != ai { continue }
+        let slot = 0u64
+        while slot < srv.peers[pi].dino_actor_indices.len() && srv.peers[pi].dino_actor_indices[slot] != i { slot += 1u64 }
+        if slot == srv.peers[pi].dino_actor_indices.len() { continue }
+        let _ = srv.send_pc_rpc(pi, "ClientNotifyEditText", [
+            RepPropValue.Object { v: class }, .Int32 { v: srv.gameplay.dino_id1[i].to_i32() },
+            .Int32 { v: srv.gameplay.dino_id2[i].to_i32() }, .Object { v: srv.peers[pi].dino_guids[slot] },
+        ].to_vec())
+    }
+}

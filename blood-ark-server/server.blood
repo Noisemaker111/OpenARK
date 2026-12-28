@@ -328,6 +328,8 @@ pub struct ArkServer {
     pub world_time_offset: f64
     pub container_blueprints: Vec<Vec<(NetworkGuid, u32)>>
     pub container_queues: Vec<bool>
+    /// By species, whether its creatures' inventories craft through a queue.
+    pub creature_queues: Map<u16, bool>
     pub craft_sounds: CraftSounds
     /// By structure kind: the cooked inventory opens for its own tribe only, locked or not.
     pub container_tribe_only: Vec<bool>
@@ -598,6 +600,7 @@ pub fn ArkServer.new(
         world_time_offset: 0.0,
         container_blueprints: Vec.new<Vec<(NetworkGuid, u32)>>(),
         container_queues: Vec.new<bool>(),
+        creature_queues: Map.new<u16, bool>(),
         craft_sounds: CraftSounds.none(),
         container_tribe_only: Vec.new<bool>(),
         character_shapes: Vec.new<CharacterCollisionShape>(),
@@ -926,7 +929,7 @@ priv fn ArkServer.sync_remote_inventory_quantities(mut srv: ArkServer, ai: u64, 
 /// Runs one 30 Hz grounded Dino AI, status, combat, torpor, taming, foliage regrowth & structure
 /// decay tick with zero-alloc SoA hot path, syncing dino taming food inventories, assigning tribe
 /// ownership on tame completion, and dropping grounded death bags when players die.
-pub fn ArkServer.step_simulation_tick(mut srv: ArkServer, dt: f32) -> AiTickCounters {
+pub fn ArkServer.step_simulation_tick(mut srv: ArkServer, dt: f32) -> AiTickCounters needs { std.sys.Fs } {
     let n = if srv.actors.len() < srv.gameplay.len() { srv.actors.len() } else { srv.gameplay.len() }
     // Every spawn path (summon, save load, egg, boss arena) gets its cooked rules here, once.
     for i in 0..n {
@@ -1052,6 +1055,10 @@ pub fn ArkServer.step_simulation_tick(mut srv: ArkServer, dt: f32) -> AiTickCoun
                 }
                 srv.metadata[i].tamer_string = move tamer_nm
                 srv.metadata[i].tribe_name = move tribe_nm
+            }
+            if srv.gameplay.is_tamed[i] != 0u8 && srv.gameplay.taming_team_id[i] > 0i32 && cnt.tames_completed > 0u32 {
+                srv.tell_tamed(i)
+                srv.gameplay.taming_team_id[i] = 0i32
             }
         }
         srv.total_tames_completed += cnt.tames_completed.to_u64()

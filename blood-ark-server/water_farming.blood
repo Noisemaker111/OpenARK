@@ -97,7 +97,7 @@ pub fn ArkServer.tap_multi_use(mut srv: ArkServer, ai: u64, target: NetworkGuid,
 
 /// A switched-on tap with water tops up every container left in it.
 /// @derived ShooterGame/Content PrimalEarth/CoreBlueprints/Inventories/PrimalInventoryBP_Tap "When the tap is active, put empty containers in here to fill them with water"
-priv fn ArkServer.fill_containers(mut srv: ArkServer, si: u64) {
+priv fn ArkServer.fill_containers(mut srv: ArkServer, si: u64) needs { std.sys.Fs } {
     if std.mem.take(mut srv.structures.structures[si].inventory) is .Some(inv) {
         let filled = false
         for i in 0..inv.items.len() {
@@ -324,7 +324,7 @@ priv fn phase_end(seed: CookedSeed, phase: u8) -> f64 {
 /// Water flows to plots from a wet tap within their cooked reach and from rain on those that see the
 /// sky, taps fill containers, and plants grow, faster inside a greenhouse.
 /// @derived ShooterGameServer.pdb APrimalStructureItemContainer_CropPlot::RefreshWatered (0x009d4070) WaterNearbyStructureRange
-pub fn ArkServer.step_farms(mut srv: ArkServer, seconds: f64) {
+pub fn ArkServer.step_farms(mut srv: ArkServer, seconds: f64) needs { std.sys.Fs } {
     if srv.devices.is_empty() { return }
     let farming = for i in 0..srv.structures.structures.len() {
         if water_role(srv.structures.structures[i].kind).is_some() { break true }
@@ -383,7 +383,7 @@ pub fn ArkServer.step_farms(mut srv: ArkServer, seconds: f64) {
 }
 
 /// @derived ShooterGameServer.pdb APrimalStructureItemContainer_CropPlot::RefreshCrop periodic timer
-pub fn ArkServer.step_farm_timer(mut srv: ArkServer) {
+pub fn ArkServer.step_farm_timer(mut srv: ArkServer) needs { std.sys.Fs } {
     if srv.tick_count % FARM_STEP_TICKS == 0u64 { srv.step_farms(FARM_STEP_TICKS.to_f64() * FIXED_DT_30HZ.to_f64()) }
 }
 
