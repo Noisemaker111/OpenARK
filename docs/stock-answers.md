@@ -119,6 +119,10 @@ engine is answered by a named handler (`engine_calls.py`, `ground.py`); a call o
 with its name, never a guess. The first `ask` on a T3 box fetches the server program with its symbols and the cooked files
 the questions read; elsewhere `ARK_DIR` and `ARK_CONTENT` say where they are. Those files never go in git.
 
+When an object needs its primary virtual table, the emulator looks for a table named for a base class at
+offset zero in the PDB. A class can also have an unnamed table for an interface at a later offset.
+Constructed objects use the table their constructor actually installed.
+
 When a missing global or class default makes the emulator retry a call, the writes it undoes include initialized
 globals in the server image. Without that, one Join could advance the player number once per retry.
 With `observe`, `Ark.call` hands the successful result to a reader and then undoes the attempt as well. Copy the values needed for comparison before it returns. A final ordinary call keeps the live state. Character creation also asks for a fresh stack on each attempt because the wire configuration omits the hair indices.
