@@ -70,7 +70,9 @@ pub fn api_choices(inst: ApiInstalls) -> Vec<ApiServer> needs { std.sys.Fs } {
             for line in ini.lines() {
                 let t = line.trim()
                 if !t.starts_with("LastJoinedSessionPerCategory=") { continue }
-                let v = ascii_lower(t[29u64..t.len()].replace("\"", "").trim())
+                let tail = t[29u64..t.len()].clone()
+                let bare = tail.replace("\"", "")
+                let v = ascii_lower(bare.trim().clone())
                 for s in api_cluster() {
                     if ascii_lower("${s.name} - ${s.map}") == v && !known_server(found, s.address, s.query) { found.push(s.copy_server()) }
                 }

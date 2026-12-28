@@ -406,11 +406,11 @@ pub fn api_sub(cur: std.json.Cursor, key: str) -> Option<std.json.Cursor> {
 /// The elements of the array at `cur` (empty for anything else).
 pub fn api_elems(cur: std.json.Cursor) -> Vec<std.json.Cursor> {
     let out: Vec<std.json.Cursor> = []
-    let walk = cur
+    let i = 0u64
     loop {
-        let next = try { walk.next_elem()? } catch { std.json.Bad { .. } => break }
-        let .Some(item) = next else { break }
+        let item = try { cur.index(i)? } catch { std.json.Bad { .. } => break }
         out.push(item)
+        i += 1u64
     }
     out
 }

@@ -201,7 +201,7 @@ pub fn api_game_status(ctx: ApiCtx, args: ApiArgs) -> Result<str, str>
             }
             // A state file from a finished session is not an app still launching.
             if running || snap.owner != "app" || now >= snap.started_unix_ms + PROCESS_START_GRACE_MS {
-                reconcile_join(mut snap, running, .None, move crash, now)
+                reconcile_join(mut snap, running, .None, crash, now)
             }
             .Ok(api_status_json(snap, running, true, join_line(snap), join_title(snap)))
         }

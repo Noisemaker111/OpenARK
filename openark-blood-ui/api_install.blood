@@ -191,8 +191,8 @@ priv const VERIFY_CHECKS: str = "Join/Launch refuse while any file OpenARK insta
 pub fn api_verify(ctx: ApiCtx) -> Result<str, str> needs { std.sys.Fs, WinHostSys } {
     let inst = api_installs(ctx)
     let bundled: Option<u64> = match held_files(ctx) { .Some(f) => .Some(f.code), .None => .None }
-    let full = if inst.perf_installed { payload_of(inst.game_dir) } else { .None }
-    let tiny = if inst.tiny_installed { payload_of(inst.tiny_dir) } else { .None }
+    let full: Option<u64> = if inst.perf_installed { payload_of(inst.game_dir) } else { Option.None }
+    let tiny: Option<u64> = if inst.tiny_installed { payload_of(inst.tiny_dir) } else { Option.None }
     let mismatch = false
     if bundled is .Some(b) {
         if full is .Some(v) && v < b { mismatch = true }
@@ -237,7 +237,7 @@ pub fn api_status(ctx: ApiCtx) -> Result<str, str> needs { std.sys.Fs, WinHostSy
     }
     let tiny_ready = inst.tiny_installed && gap.is_none()
     let full = payload_of(inst.game_dir)
-    let tiny_payload = if inst.tiny_installed { payload_of(inst.tiny_dir) } else { .None }
+    let tiny_payload: Option<u64> = if inst.tiny_installed { payload_of(inst.tiny_dir) } else { Option.None }
     let issues = api_issues(inst)
     let need = bundled ?? 0u64
     let full_fresh = if full is .Some(v) { v >= need } else { false }
@@ -312,27 +312,29 @@ pub fn api_status(ctx: ApiCtx) -> Result<str, str> needs { std.sys.Fs, WinHostSy
     .Ok(w.finish())
 }
 
+priv fn dash(s: str) -> str { if s.is_empty() { "-" } else { s.clone() } }
+
+priv fn payload_version(versions: Option<std.json.Cursor>, key: str) -> str {
+    let s = match versions { .Some(x) => api_field(x, key), .None => "" }
+    if s.is_empty() { "-" } else { "v${s}" }
+}
+
 pub fn api_status_text(v: std.json.Cursor) -> str {
     let pv = api_sub(v, "payload_versions")
     let tiny = api_sub(v, "tiny")
-    let ver = |c: Option<std.json.Cursor>, key: str| {
-        let s = match c { .Some(x) => api_field(x, key), .None => "" }
-        if s.is_empty() { "-" } else { "v${s}" }
-    }
     let tiny_dir = match tiny { .Some(t) => api_field(t, "dir"), .None => "" }
     let origin = match tiny { .Some(t) => api_field(t, "origin_url"), .None => "" }
     let ready = match tiny { .Some(t) => api_field(t, "runnable_ready") == "yes", .None => false }
     let installed = match tiny { .Some(t) => api_field(t, "installed") == "yes", .None => false }
     let preferred = match tiny { .Some(t) => api_field(t, "preferred") == "yes", .None => false }
     let state = if ready { "ready" } else if installed { "staged, not ready" } else { "not installed" }
-    let dash = |s: str| if s.is_empty() { "-" } else { s.clone() }
     let out = "OpenARK ${api_field(v, "app_version")}\n"
     out.push("  ARK running:   ${api_field(v, "game_running")}\n")
     out.push("  Steam:         ${dash(api_field(v, "steam_root"))} (${if api_field(v, "steam_running") == "yes" { "running" } else { "closed" }})\n")
     out.push("  Full install:  ${dash(api_field(v, "game_dir"))} (perf patch ${if api_field(v, "perf_installed") == "yes" { "installed" } else { "not installed" }})\n")
     out.push("  Tiny:          ${dash(tiny_dir)} [${state}]${if preferred { " (preferred)" } else { "" }}\n")
     out.push("  Tiny origin:   ${dash(origin)}\n")
-    out.push("  Payload:       bundled ${ver(pv, "bundled")}, full ${ver(pv, "full")}, tiny ${ver(pv, "tiny")}\n")
+    out.push("  Payload:       bundled ${payload_version(pv, "bundled")}, full ${payload_version(pv, "full")}, tiny ${payload_version(pv, "tiny")}\n")
     out.push("  Ready to join: ${api_field(v, "ready_to_join")}")
     if api_sub(v, "integrity_warnings") is .Some(list) {
         for item in api_elems(list) {
@@ -384,7 +386,7 @@ priv fn install_perf(ctx: ApiCtx, inst: ApiInstalls, mut r: ApiActionReport) -> 
     needs { std.sys.Fs, std.sys.Clock, WinHostSys }
 {
     let .Some(dir) = inst.game_dir else { return .Err("ARK's Steam folder was not found. Pick it with --game-dir.") }
-    let outcome = if ctx.payload_dir_override.is_some() {
+    let outcome: Result<PatchActionSummary, str> = if ctx.payload_dir_override.is_some() {
         match held_files(ctx) {
             .Some(files) => apply_client_files(dir, inst.steam_root.clone(), move files)
             .None => .Err("No signed payload in --payload-dir.")
@@ -613,7 +615,7 @@ pub fn api_mods_status(ctx: ApiCtx, args: ApiArgs) -> Result<str, str> needs { s
     if inst.steam_root.is_none() { return .Err("Steam isn't installed. Install Steam and sign in to the account that owns ARK first.") }
     let full = args.flag("full")
     let target: Option<str> = if full {
-        if inst.game_dir_valid { inst.game_dir.clone() } else { .None }
+        if inst.game_dir_valid { inst.game_dir.clone() } else { Option.None }
     } else {
         inst.tiny_dir.clone()
     }
