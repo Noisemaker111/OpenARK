@@ -50,7 +50,7 @@
     },
     {
       "name": "OpenARK client",
-      "matched": 3524,
+      "matched": 3529,
       "total": 11751,
       "of": "truth-pack/score.ts: "
     }
@@ -3368,6 +3368,10 @@
     "truth-pack/score.ts: functions.UWidgetSwitcher::GetSlotClass",
     "truth-pack/score.ts: functions.APartyBeaconHost::GetPartyBeaconHostClass",
     "truth-pack/score.ts: functions.USizeBox::GetSlotClass",
+    "truth-pack/score.ts: functions.FStreamingManagerCollection::IsTextureStreamingEnabled",
+    "truth-pack/score.ts: functions.FStreamingManagerCollection::NotifyPrimitiveDetached",
+    "truth-pack/score.ts: functions.FStreamingManagerCollection::NotifyPrimitiveUpdated",
+    "truth-pack/score.ts: functions.FStreamingManagerCollection::NotifyPrimitiveAttached",
     "truth-pack/score.ts: functions.FMinimalViewInfo::Equals",
     "truth-pack/score.ts: functions.UHUDCustomStatusWidget::SetHUDElementProgress",
     "truth-pack/score.ts: functions.UHUDCustomStatusWidget::SetHUDElementTextScale",
@@ -4053,6 +4057,7 @@
     "truth-pack/score.ts: functions.UFont::GetMaxCharHeight",
     "truth-pack/score.ts: functions.FKConvexElem::CalcAABB",
     "truth-pack/score.ts: functions.FKBoxElem::CalcAABB",
+    "truth-pack/score.ts: functions.FGenericPlatformTime::GetSecondsPerCycle",
     "truth-pack/score.ts: functions.UComboBoxString::GetSelectedIndex",
     "truth-pack/score.ts: functions.SButton::OnMouseMove",
     "truth-pack/score.ts: functions.FEditableTextBoxStyle::SetFont",
@@ -4442,6 +4447,18 @@
       ]
     },
     {
+      "commit": "3697b2b15b3eb6f8ae666281de46eb2f68b02fad",
+      "pr": 542,
+      "ids": [
+        "tests: the Blood tests that read the game's files"
+      ],
+      "owes": false,
+      "lines": [
+        "LOST tests: the Blood tests that read the game's files: `test -d /srv/ark/server/ShooterGame/Content || exit 127; blood pkg fetch && { BLOOD_TEST_TIMEOUT_MS=120000 timeout 210 blood test --tag game-files || { code=$?; timeout 80 blood check; exit $code; }; }` fails:\n      fail cases=1: blood failure: assert failed in blood_ark_server:blood_ark_server.over UDP fortitude and a powered air conditioner hold off heat, a heavy turret fires and a cancelled craft queue keeps one unit#3ffe9f8d201a (blood-ark-server/survival_gap_wire_tests.blood:131)\n      rerun: blood test 'blood_ark_server.over UDP fortitude and a powered air conditioner hold off heat, a heavy turret fires and a cancelled craft queue keeps one unit' --engine native\n    listed=0 picked=96 executed=96 passed=95 failed=1 skipped=0 refused=0"
+      ],
+      "job": "game-files"
+    },
+    {
       "ids": [
         "truth-pack/score.ts: functions.UCanvasPanelSlot::GetPosition",
         "truth-pack/score.ts: functions.UWidgetSwitcher::SetActiveWidgetIndex",
@@ -4504,26 +4521,14 @@
       "job": "client",
       "commit": "fe6d7f06d6be1cb7ae1727318c409100329ed5a7",
       "pr": 1007
-    },
-    {
-      "commit": "3697b2b15b3eb6f8ae666281de46eb2f68b02fad",
-      "pr": 542,
-      "ids": [
-        "tests: the Blood tests that read the game's files"
-      ],
-      "owes": false,
-      "lines": [
-        "LOST tests: the Blood tests that read the game's files: `test -d /srv/ark/server/ShooterGame/Content || exit 127; blood pkg fetch && { BLOOD_TEST_TIMEOUT_MS=120000 timeout 210 blood test --tag game-files || { code=$?; timeout 80 blood check; exit $code; }; }` fails:\n      fail cases=1: blood failure: assert failed in blood_ark_server:blood_ark_server.over UDP fortitude and a powered air conditioner hold off heat, a heavy turret fires and a cancelled craft queue keeps one unit#3ffe9f8d201a (blood-ark-server/survival_gap_wire_tests.blood:131)\n      rerun: blood test 'blood_ark_server.over UDP fortitude and a powered air conditioner hold off heat, a heavy turret fires and a cancelled craft queue keeps one unit' --engine native\n    listed=0 picked=96 executed=96 passed=95 failed=1 skipped=0 refused=0"
-      ],
-      "job": "game-files"
     }
   ],
   "judged": {
-    "client": "914dce5175a0c24b18c1e0e29bafa2a2643cb1bf",
+    "client": "9bbf5737f5fa017d330b11749ca7dca4235a0441",
     "server": "d550d2a82f01d8993480e0f3b3a1f80cffdc5850",
     "rust": "59e218c10914a7933f4c7a3d658721f40a1b4079",
     "game-files": "e4a3d29b33cfcacd9209b9d7b52ae52e41a336bd"
   },
   "commit": "d550d2a82f01d8993480e0f3b3a1f80cffdc5850",
-  "at": "2026-12-28T23:25:55.466Z"
+  "at": "2026-12-28T23:39:10.511Z"
 }
