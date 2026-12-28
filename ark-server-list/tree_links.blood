@@ -1,0 +1,121 @@
+/// The emulator needs both directions of each relationship. Read the child arrays
+/// directly from the cooked package, independently of the server's tree loader.
+namespace ark_server_list
+
+struct TreeLinks {
+    path: str
+    lines: std.bytes.Bytes = std.bytes.Bytes.new()
+    placed: Set<u64> = Set.new<u64>()
+    classes: Vec<str> = []
+    tasks: u64 = 0u64
+}
+
+priv fn link_number(v: blood_ark_core.PropertyValue, path: str) -> u64 fails { ReadFault } {
+    if v is .Object { index } && index > 0i32 { return index.to_u64() }
+    fail ReadFault { what: "invalid local node in $path" }
+}
+
+/// @derived ShooterGameServer.pdb FBTCompositeChild, UBehaviorTreeManager::LoadTree
+priv fn TreeLinks.visit(mut links: TreeLinks, bases: Map<str, str>, pkg: blood_ark_core.UassetPackage, data: [u8], number: u64, parent: u64, role: str, slot: u64, order: u64) fails { ReadFault } {
+    let path = links.path
+    if number == 0u64 || number > pkg.exports.len() || !links.placed.insert(number) { fail ReadFault { what: "invalid or repeated $path export $number" } }
+    let x = pkg.exports[number - 1u64]
+    let class = pkg.class_of(x)
+    let package = outer_package(pkg, x.class_index)
+    let home = if package.starts_with("/Game/") { package.clone() } else { "$package.$class" }
+    links.classes.push("$path.$number\t$home")
+    let native = if !package.starts_with("/Game/") { "U$class" } else { bases.lookup(home) ?? { fail ReadFault { what: "missing Blueprint base for $home" } } }
+    let values = node_values(pkg, data, number - 1u64)
+    let count = 0u64
+    for k in 0..values.len() {
+        if pkg.name(values[k].name) == "Children" && values[k].value is .Array { items } { count = items.len() }
+    }
+    if role == "task" { links.tasks += 1u64 }
+    links.lines.push_str("$number\t$parent\t$role\t$slot\t$order\t$count\t$native\t$home\n")
+    for k in 0..values.len() {
+        if pkg.name(values[k].name) != "Services" { continue }
+        let .Array { items } = values[k].value else { fail ReadFault { what: "bad service array in $path" } }
+        for i in 0..items.len() {
+            links.visit(bases, pkg, data, link_number(items[i], path)?, number, "service", 0u64, i)?
+        }
+    }
+    for k in 0..values.len() {
+        if pkg.name(values[k].name) != "Children" { continue }
+        let .Array { items } = values[k].value else { fail ReadFault { what: "bad child array in $path" } }
+        for i in 0..items.len() {
+            let .Struct { props } = items[i] else { fail ReadFault { what: "bad child in $path" } }
+            let child = 0u64
+            let kind = ""
+            for j in 0..props.props.len() {
+                let prop = props.props[j]
+                let name = pkg.name(prop.name)
+                if name == "Decorators" {
+                    let .Array { items: tests } = prop.value else { fail ReadFault { what: "bad decorators in $path" } }
+                    for d in 0..tests.len() {
+                        links.visit(bases, pkg, data, link_number(tests[d], path)?, number, "decorator", i, d)?
+                    }
+                } else if name == "ChildComposite" || name == "ChildTask" {
+                    if prop.value is .Object { index } && index == 0i32 { continue }
+                    if child != 0u64 { fail ReadFault { what: "ambiguous $path export $number child $i" } }
+                    child = link_number(prop.value, path)?
+                    kind = if name == "ChildComposite" { "composite" } else { "task" }
+                }
+            }
+            if child == 0u64 { fail ReadFault { what: "empty $path export $number child $i" } }
+            links.visit(bases, pkg, data, child, number, kind, i, 0u64)?
+        }
+    }
+}
+
+fn tree_links(table: str, root: str, output: str) needs { std.sys.Fs, std.sys.Stdio } fails { ReadFault } {
+    let lines = text_of(table)?.lines()
+    let bases = Map.new<str, str>()
+    let list = text_of("$FOLDER/content.tsv")?.lines()
+    for i in 0..list.len() {
+        let row = list[i].split("\t")
+        if row.len() >= 3u64 && (row[0] == "creature behaviour" || row[0] == "creature mind") { bases.insert(row[1].clone(), row[2].clone()) }
+    }
+    let trees = Set.new<str>()
+    let found = Set.new<str>()
+    let expected = Set.new<str>()
+    let tasks = 0u64
+    let out = std.bytes.Bytes.new()
+    for i in 0..lines.len() {
+        let c = lines[i].split("\t")
+        if c.len() == 3u64 && c[0] == "mind" && !c[2].is_empty() {
+            let owner = bases.lookup(c[1]) ?? { fail ReadFault { what: "missing controller base for ${c[1]}" } }
+            out.push_str("mind\t${c[1]}\t$owner\t${c[2]}\n")
+        }
+        if c.len() == 3u64 && (c[0] == "mind" || c[0] == "body") { continue }
+        if c.len() != 6u64 || c[0] != "node" { fail ReadFault { what: "invalid input row ${i + 1u64}" } }
+        let path = c[2]
+        if !path.starts_with("/Game/") { fail ReadFault { what: "unknown tree path $path" } }
+        if trees.insert(path.clone()) {
+            let file = std.path.join(root, "${path[6u64..path.len()]}.uasset")
+            let bytes = std.sys.Fs.read(file) catch { _ => fail ReadFault { what: "cannot read $file" } }
+            let pkg = blood_ark_core.parse_uasset(bytes.view_of()) catch { blood_ark_core.UassetError { detail } => fail ReadFault { what: "$path $detail" } }
+            let links = TreeLinks { path: path.clone() }
+            for j in 0..pkg.exports.len() {
+                if pkg.class_of(pkg.exports[j]) != "BehaviorTree" { continue }
+                let values = node_values(pkg, bytes.view_of(), j)
+                for k in 0..values.len() {
+                    if pkg.name(values[k].name) == "RootNode" {
+                        links.visit(bases, pkg, bytes.view_of(), link_number(values[k].value, path)?, 0u64, "root", 0u64, 0u64)?
+                    }
+                }
+            }
+            if links.placed.is_empty() { fail ReadFault { what: "missing root in $path" } }
+            let exports = links.classes
+            for n in 0..exports.len() { let _ = found.insert(exports[n].clone()) }
+            tasks += links.tasks
+            out.push_str("tree\t$path\n")
+            out.push_bytes(links.lines.view_of())
+        }
+        let key = "$path.${c[3]}\t${c[4]}"
+        if !found.contains(key) { fail ReadFault { what: "missing placement $key" } }
+        let _ = expected.insert(key.clone())
+    }
+    if found.is_empty() || expected.len() != found.len() { fail ReadFault { what: "found ${found.len()} of ${expected.len()} listed nodes" } }
+    say("${trees.len()} trees, ${found.len()} nodes, $tasks tasks")
+    save(output, move out)?
+}
