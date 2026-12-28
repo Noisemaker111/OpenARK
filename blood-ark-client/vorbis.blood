@@ -1,0 +1,992 @@
+/// Decodes the sounds of the game: Ogg Vorbis to the 16-bit samples the sound card gets. Every sum is done in the order and
+/// width of libvorbis 1.3.2, the library ARK ships, so that every sample is the same as ARK's.
+/// @derived libvorbis_64.dll, libvorbisfile_64.dll ov_read
+///
+/// Follows libvorbis, Copyright (c) 2002-2008 Xiph.org Foundation, under its BSD licence: redistribution in source and binary
+/// forms, with or without modification, is permitted provided that this notice is kept; it comes without any warranty.
+namespace blood_ark_client
+
+/// A sound as the sound card gets it: the samples of all channels in turn.
+pub struct SoundSamples {
+    pub rate: u32 = 0u32
+    pub channels: u64 = 0u64
+    pub samples: Vec<i16> = []
+}
+
+pub fn SoundSamples.seconds(s: SoundSamples) -> f32 { (s.samples.len() / s.channels).to_f32() / s.rate.to_f32() }
+
+/// How loud each of the 256 steps of a floor is.
+/// @derived libvorbis_64.dll FLOOR1_fromdB_LOOKUP
+priv const VORBIS_LOUDNESS: [f32; 256] = [
+    0.00000010649863f32, 0.00000011341951f32, 0.00000012079015f32, 0.00000012863978f32, 0.0000001369995f32, 0.0000001459025f32, 0.00000015538409f32, 0.00000016548181f32,
+    0.00000017623574f32, 0.00000018768856f32, 0.0000001998856f32, 0.0000002128753f32, 0.00000022670913f32, 0.00000024144197f32, 0.00000025713223f32, 0.00000027384212f32,
+    0.00000029163792f32, 0.00000031059022f32, 0.0000003307741f32, 0.00000035226967f32, 0.00000037516213f32, 0.0000003995423f32, 0.0000004255068f32, 0.00000045315863f32,
+    0.00000048260745f32, 0.00000051397f32, 0.00000054737063f32, 0.0000005829419f32, 0.0000006208247f32, 0.0000006611694f32, 0.0000007041359f32, 0.00000074989464f32,
+    0.000000798627f32, 0.0000008505263f32, 0.0000009057983f32, 0.0000009646621f32, 0.0000010273513f32, 0.0000010941144f32, 0.0000011652161f32, 0.0000012409384f32,
+    0.0000013215816f32, 0.0000014074654f32, 0.0000014989305f32, 0.0000015963394f32, 0.0000017000785f32, 0.0000018105592f32, 0.0000019282195f32, 0.000002053526f32,
+    0.0000021869757f32, 0.0000023290977f32, 0.0000024804558f32, 0.0000026416496f32, 0.000002813319f32, 0.0000029961443f32, 0.0000031908505f32, 0.00000339821f32,
+    0.000003619045f32, 0.0000038542307f32, 0.0000041047006f32, 0.000004371447f32, 0.0000046555283f32, 0.000004958071f32, 0.000005280274f32, 0.000005623416f32,
+    0.000005988857f32, 0.0000063780467f32, 0.0000067925284f32, 0.0000072339453f32, 0.000007704048f32, 0.0000082047f32, 0.000008737888f32, 0.000009305725f32,
+    0.000009910464f32, 0.000010554501f32, 0.000011240392f32, 0.000011970856f32, 0.000012748789f32, 0.000013577278f32, 0.000014459606f32, 0.000015399271f32,
+    0.000016400005f32, 0.000017465769f32, 0.000018600793f32, 0.000019809577f32, 0.000021096914f32, 0.000022467912f32, 0.000023928002f32, 0.000025482977f32,
+    0.000027139005f32, 0.00002890265f32, 0.00003078091f32, 0.000032781227f32, 0.000034911533f32, 0.00003718028f32, 0.000039596467f32, 0.000042169668f32,
+    0.00004491009f32, 0.000047828602f32, 0.000050936775f32, 0.00005424693f32, 0.000057772202f32, 0.00006152657f32, 0.00006552491f32, 0.000069783084f32,
+    0.000074317984f32, 0.00007914758f32, 0.00008429104f32, 0.00008976875f32, 0.00009560242f32, 0.00010181521f32, 0.00010843174f32, 0.00011547824f32,
+    0.00012298267f32, 0.00013097477f32, 0.00013948625f32, 0.00014855085f32, 0.00015820454f32, 0.00016848555f32, 0.00017943469f32, 0.00019109536f32,
+    0.00020351382f32, 0.0002167393f32, 0.00023082423f32, 0.00024582449f32, 0.00026179955f32, 0.00027881275f32, 0.00029693157f32, 0.00031622787f32,
+    0.00033677815f32, 0.00035866388f32, 0.00038197188f32, 0.00040679457f32, 0.00043323037f32, 0.0004613841f32, 0.0004913675f32, 0.00052329927f32,
+    0.0005573062f32, 0.0005935231f32, 0.0006320936f32, 0.0006731706f32, 0.000716917f32, 0.0007635063f32, 0.00081312325f32, 0.00086596457f32,
+    0.00092223985f32, 0.0009821722f32, 0.0010459992f32, 0.0011139743f32, 0.0011863665f32, 0.0012634633f32, 0.0013455702f32, 0.0014330129f32,
+    0.0015261382f32, 0.0016253153f32, 0.0017309374f32, 0.0018434235f32, 0.0019632196f32, 0.0020908006f32, 0.0022266726f32, 0.0023713743f32,
+    0.0025254795f32, 0.0026895993f32, 0.0028643848f32, 0.0030505287f32, 0.003248769f32, 0.0034598925f32, 0.0036847359f32, 0.0039241905f32,
+    0.0041792067f32, 0.004450795f32, 0.004740033f32, 0.005048067f32, 0.0053761187f32, 0.005725489f32, 0.0060975635f32, 0.0064938175f32,
+    0.0069158226f32, 0.0073652514f32, 0.007843887f32, 0.008353627f32, 0.008896492f32, 0.009474637f32, 0.010090352f32, 0.01074608f32,
+    0.011444421f32, 0.012188144f32, 0.012980198f32, 0.013823725f32, 0.014722068f32, 0.015678791f32, 0.016697686f32, 0.017782796f32,
+    0.018938422f32, 0.020169148f32, 0.021479854f32, 0.022875736f32, 0.02436233f32, 0.025945531f32, 0.027631618f32, 0.029427277f32,
+    0.031339627f32, 0.03337625f32, 0.035545226f32, 0.037855156f32, 0.0403152f32, 0.042935107f32, 0.045725275f32, 0.048696756f32,
+    0.05186135f32, 0.05523159f32, 0.05882085f32, 0.062643364f32, 0.06671428f32, 0.07104975f32, 0.075666964f32, 0.08058423f32,
+    0.08582105f32, 0.09139818f32, 0.097337745f32, 0.1036633f32, 0.11039993f32, 0.11757434f32, 0.12521498f32, 0.13335215f32,
+    0.14201812f32, 0.15124726f32, 0.16107617f32, 0.1715438f32, 0.18269168f32, 0.19456401f32, 0.20720787f32, 0.22067343f32,
+    0.23501402f32, 0.25028655f32, 0.26655158f32, 0.28387362f32, 0.3023213f32, 0.32196787f32, 0.34289113f32, 0.36517414f32,
+    0.3889052f32, 0.41417846f32, 0.44109413f32, 0.4697589f32, 0.50028646f32, 0.53279793f32, 0.5674221f32, 0.6042964f32,
+    0.64356697f32, 0.6853896f32, 0.72993004f32, 0.777365f32, 0.8278826f32, 0.88168305f32, 0.9389798f32, 1.0f32,
+]
+
+/// The bits of a packet, the lowest of each byte first.
+priv struct VorbisBits {
+    data: Vec<u8>
+    at: u64 = 0u64
+    over: bool = false
+}
+
+/// The next 32 bits without taking them; past the end they are 0.
+@budget(max_heap_allocs: 0)
+priv fn VorbisBits.look(b: VorbisBits) -> u32 {
+    let first = b.at >> 3u64
+    let left = b.data.len()
+    let word = 0u64
+    for k in 0u64..5u64 { if first + k < left { word |= b.data[first + k].to_u64() << (k * 8u64) } }
+    ((word >> (b.at & 7u64)) & 0xffffffffu64).to_u32()
+}
+
+@budget(max_heap_allocs: 0)
+priv fn VorbisBits.take(mut b: VorbisBits, count: u32) {
+    b.at += count.to_u64()
+    if b.at > b.data.len() * 8u64 { b.over = true }
+}
+
+@budget(max_heap_allocs: 0)
+priv fn VorbisBits.read(mut b: VorbisBits, count: u32) -> u32 {
+    if count == 0u32 { return 0u32 }
+    let v = b.look()
+    b.take(count)
+    if count == 32u32 { v } else { v & ((1u32 << count) - 1u32) }
+}
+
+priv fn VorbisBits.yes(mut b: VorbisBits) -> bool { b.read(1u32) == 1u32 }
+
+/// How many bits a number takes.
+@budget(max_heap_allocs: 0)
+priv fn bits_of(v: u32) -> u32 {
+    let n = 0u32
+    let left = v
+    while left > 0u32 {
+        n += 1u32
+        left >>= 1u32
+    }
+    n
+}
+
+/// How many bits of a code are looked up at once.
+priv const VORBIS_FAST: u32 = 10u32
+
+/// A book of codes: a number for each, or `width` values for each.
+/// @derived libvorbis_64.dll vorbis_book_init_decode
+priv struct VorbisBook {
+    width: u64
+    /// The entry and the length for the next `VORBIS_FAST` bits, `entry * 64 + length`; -1 for a longer code.
+    fast: Vec<i32>
+    /// The tree of the codes: what follows a 0 and a 1, or -1 - entry at an end.
+    after: Vec<i32>
+    values: Vec<f32>
+    empty: bool
+}
+
+/// The entry of the next code, -1 at the end of the packet.
+@budget(max_heap_allocs: 0)
+priv fn VorbisBook.next(b: VorbisBook, mut bits: VorbisBits) -> i64 {
+    if b.empty { return -1i64 }
+    let word = bits.look()
+    let quick = b.fast[(word & ((1u32 << VORBIS_FAST) - 1u32)).to_u64()]
+    if quick >= 0 {
+        bits.take((quick & 63).to_u32())
+        return if bits.over { -1i64 } else { (quick >> 6).to_i64() }
+    }
+    let at = 0i32
+    let used = 0u32
+    while used < 32u32 {
+        at = b.after[(at * 2 + ((word >> used) & 1u32).to_i32()).to_u64()]
+        used += 1u32
+        if at < 0 {
+            bits.take(used)
+            return if bits.over { -1i64 } else { (-1 - at).to_i64() }
+        }
+        if at == 0 { break }
+    }
+    -1i64
+}
+
+/// @derived libvorbis_64.dll _float32_unpack
+priv fn vorbis_number(v: u32) -> f32 {
+    let whole = (v & 0x1fffffu32).to_f64()
+    let power = ((v & 0x7fe00000u32) >> 21u32).to_i64() - 788i64
+    let scale = 1.0f64
+    for _ in 0i64..(if power < 0i64 { -power } else { power }) { scale *= if power < 0i64 { 0.5f64 } else { 2.0f64 } }
+    let size = whole * scale
+    (if (v & 0x80000000u32) != 0u32 { -size } else { size }).to_f32()
+}
+
+/// How many different values a book has when each of its `width` places takes any of them.
+/// @derived libvorbis_64.dll _book_maptype1_quantvals
+@overflow(wrap)
+priv fn vorbis_values(entries: u64, width: u64) -> u64 {
+    let n = 1u64
+    loop {
+        let all = 1u64
+        for _ in 0..width { if all <= entries { all *= n + 1u64 } }
+        if all > entries { return n }
+        n += 1u64
+    }
+}
+
+/// @derived libvorbis_64.dll vorbis_staticbook_unpack, _make_words, _book_unquantize
+priv fn VorbisBits.book(mut b: VorbisBits) -> Result<VorbisBook, str> {
+    if b.read(24u32) != 0x564342u32 { return .Err("a book of codes does not start as one") }
+    let width = b.read(16u32).to_u64()
+    let entries = b.read(24u32).to_u64()
+    if width == 0u64 || entries > 1000000u64 { return .Err("a book of codes of $entries entries, $width wide") }
+    let lengths: Vec<u32> = Vec.filled(entries, 0u32)
+    if b.yes() {
+        let length = b.read(5u32) + 1u32
+        let i = 0u64
+        while i < entries {
+            let many = b.read(bits_of((entries - i).to_u32())).to_u64()
+            if i + many > entries || length > 32u32 { return .Err("a book of codes with too many lengths") }
+            for k in 0..many { lengths[i + k] = length }
+            i += many
+            length += 1u32
+        }
+    } else {
+        let some = b.yes()
+        for i in 0..entries { if !some || b.yes() { lengths[i] = b.read(5u32) + 1u32 } }
+    }
+    // The codes are given out in order: each entry gets the first free one of its length.
+    let free: [u32; 33] = [0u32; 33]
+    let after: Vec<i32> = [0, 0]
+    let fast: Vec<i32> = Vec.filled(1u64 << VORBIS_FAST.to_u64(), -1)
+    let used = 0u64
+    for i in 0..entries {
+        let length = lengths[i]
+        if length == 0u32 { continue }
+        used += 1u64
+        let code = free[length.to_u64()]
+        if length < 32u32 && (code >> length) != 0u32 { return .Err("a book of codes with more codes than fit") }
+        let j = length
+        while j > 0u32 {
+            if (free[j.to_u64()] & 1u32) != 0u32 {
+                if j == 1u32 { free[1] += 1u32 } else { free[j.to_u64()] = free[j.to_u64() - 1u64] << 1u32 }
+                break
+            }
+            free[j.to_u64()] += 1u32
+            j -= 1u32
+        }
+        let from = code
+        for k in length.to_u64() + 1u64..33u64 {
+            if (free[k] >> 1u32) != from { break }
+            from = free[k]
+            free[k] = free[k - 1u64] << 1u32
+        }
+        let at = 0u64
+        let turned = 0u32
+        for k in 0u32..length {
+            let bit = (code >> (length - 1u32 - k)) & 1u32
+            turned |= bit << k
+            let slot = at * 2u64 + bit.to_u64()
+            if k + 1u32 == length {
+                after[slot] = -1 - i.to_i32()
+            } else {
+                if after[slot] == 0 {
+                    after[slot] = (after.len() / 2u64).to_i32()
+                    after.push(0)
+                    after.push(0)
+                }
+                at = after[slot].to_u64()
+            }
+        }
+        if length <= VORBIS_FAST {
+            for k in 0u32..1u32 << (VORBIS_FAST - length) { fast[(turned | (k << length)).to_u64()] = i.to_i32() * 64 + length.to_i32() }
+        }
+    }
+    let kind = b.read(4u32)
+    let values: Vec<f32> = []
+    if kind > 2u32 { return .Err("a book of codes of kind $kind") }
+    if kind > 0u32 {
+        let least = vorbis_number(b.read(32u32))
+        let step = vorbis_number(b.read(32u32))
+        let size = b.read(4u32) + 1u32
+        let grows = b.yes()
+        let many = if kind == 1u32 { vorbis_values(entries, width) } else { entries * width }
+        let marks: Vec<f32> = []
+        for _ in 0..many { marks.push(b.read(size).to_f32()) }
+        for i in 0..entries {
+            let (last, part) = (0.0f32, i)
+            for k in 0..width {
+                let mark = if kind == 1u32 { marks[part % many] } else { marks[i * width + k] }
+                part = part / many
+                let v = mark * step + least + last
+                if grows { last = v }
+                values.push(v)
+            }
+        }
+    }
+    .Ok(VorbisBook { width: width, fast: fast, after: after, values: values, empty: used == 0u64 })
+}
+
+/// The rough shape of the loudness over the pitches: a line through some points.
+/// @derived libvorbis_64.dll floor1_unpack, floor1_look
+priv struct VorbisFloor {
+    classes: Vec<u64> = []
+    widths: Vec<u64> = []
+    bits: Vec<u32> = []
+    leaders: Vec<u64> = []
+    books: Vec<Vec<i64>> = []
+    times: i32 = 1
+    places: Vec<i32> = []
+    /// The points from left to right, and for each the nearest earlier ones below and above.
+    order: Vec<u64> = []
+    below: Vec<u64> = []
+    above: Vec<u64> = []
+}
+
+priv fn VorbisBits.floor(mut b: VorbisBits) -> VorbisFloor {
+    let f = VorbisFloor {}
+    let most = 0u64
+    for _ in 0u32..b.read(5u32) {
+        let class = b.read(4u32).to_u64()
+        f.classes.push(class)
+        most = std.num.max(most, class + 1u64)
+    }
+    for _ in 0..most {
+        f.widths.push(b.read(3u32).to_u64() + 1u64)
+        let bits = b.read(2u32)
+        f.bits.push(bits)
+        f.leaders.push(if bits > 0u32 { b.read(8u32).to_u64() } else { 0u64 })
+        let books: Vec<i64> = []
+        for _ in 0u32..1u32 << bits { books.push(b.read(8u32).to_i64() - 1i64) }
+        f.books.push(books)
+    }
+    f.times = b.read(2u32).to_i32() + 1
+    let size = b.read(4u32)
+    f.places = [0, (1u32 << size).to_i32()]
+    for i in 0..f.classes.len() { for _ in 0..f.widths[f.classes[i]] { f.places.push(b.read(size).to_i32()) } }
+    for i in 0..f.places.len() {
+        let k = f.order.len()
+        f.order.push(i)
+        while k > 0u64 && f.places[f.order[k - 1u64]] > f.places[i] {
+            f.order[k] = f.order[k - 1u64]
+            k -= 1u64
+        }
+        f.order[k] = i
+        let (low, high) = (0u64, 1u64)
+        for j in 0..i {
+            if f.places[j] > f.places[low] && f.places[j] < f.places[i] { low = j }
+            if f.places[j] < f.places[high] && f.places[j] > f.places[i] { high = j }
+        }
+        f.below.push(low)
+        f.above.push(high)
+    }
+    f
+}
+
+/// How high a line is at `x`.
+/// @derived libvorbis_64.dll render_point
+@budget(max_heap_allocs: 0)
+priv fn vorbis_line_at(x0: i32, x1: i32, y0: i32, y1: i32, x: i32) -> i32 {
+    let up = y1 - y0
+    let off = (if up < 0 { -up } else { up }) * (x - x0) / (x1 - x0)
+    if up < 0 { y0 - off } else { y0 + off }
+}
+
+/// The heights of the points in this packet; `.None` when the channel is silent. A point that lies on the line of the
+/// others is -1 - height.
+/// @derived libvorbis_64.dll floor1_inverse1
+priv fn VorbisFloor.read(f: VorbisFloor, books: Vec<VorbisBook>, mut bits: VorbisBits) -> Option<Vec<i32>> {
+    if !bits.yes() || bits.over { return .None }
+    let ranges: [i32; 4] = [256, 128, 86, 64]
+    let range = ranges[(f.times - 1).to_u64()]
+    let size = bits_of((range - 1).to_u32())
+    let y: Vec<i32> = [bits.read(size).to_i32(), bits.read(size).to_i32()]
+    for i in 0..f.classes.len() {
+        let class = f.classes[i]
+        let code = 0u64
+        if f.bits[class] > 0u32 {
+            let c = books[f.leaders[class]].next(mut bits)
+            if c < 0i64 { return .None }
+            code = c.to_u64()
+        }
+        for _ in 0..f.widths[class] {
+            let book = f.books[class][code & ((1u64 << f.bits[class].to_u64()) - 1u64)]
+            code >>= f.bits[class].to_u64()
+            if book < 0i64 {
+                y.push(0)
+                continue
+            }
+            let v = books[book.to_u64()].next(mut bits)
+            if v < 0i64 { return .None }
+            y.push(v.to_i32())
+        }
+    }
+    for i in 2u64..f.places.len() {
+        let (low, high) = (f.below[i], f.above[i])
+        let line = vorbis_line_at(f.places[low], f.places[high], if y[low] < 0 { -1 - y[low] } else { y[low] }, if y[high] < 0 { -1 - y[high] } else { y[high] }, f.places[i])
+        let v = y[i]
+        if v == 0 {
+            y[i] = -1 - line
+            continue
+        }
+        let (over, under) = (range - line, line)
+        let room = std.num.min(over, under) * 2
+        let off = if v >= room { if over > under { v - under } else { -1 - (v - over) } } else if (v & 1) == 1 { -((v + 1) >> 1) } else { v >> 1 }
+        y[i] = (off + line) & 0x7fff
+        if y[low] < 0 { y[low] = -1 - y[low] }
+        if y[high] < 0 { y[high] = -1 - y[high] }
+    }
+    .Some(y)
+}
+
+/// Gives the loudness of every pitch its shape.
+/// @derived libvorbis_64.dll floor1_inverse2, render_line
+priv fn VorbisFloor.shape(f: VorbisFloor, y: Vec<i32>, mut out: Vec<f32>, count: i32) {
+    let x0: i32 = 0
+    let x1: i32 = 0
+    let y0 = y[0] * f.times
+    for k in 1u64..f.order.len() {
+        let i = f.order[k]
+        if y[i] < 0 { continue }
+        x1 = f.places[i]
+        let y1 = y[i] * f.times
+        let (up, wide) = (y1 - y0, x1 - x0)
+        let base = up / wide
+        let extra = (if up < 0 { -up } else { up }) - (if base < 0 { -base } else { base }) * wide
+        let end = std.num.min(count, x1)
+        let high = y0
+        let late: i32 = 0
+        for x in x0..end {
+            if x > x0 {
+                late += extra
+                high += base
+                if late >= wide {
+                    late -= wide
+                    high += if up < 0 { -1 } else { 1 }
+                }
+            }
+            out[x.to_u64()] *= VORBIS_LOUDNESS[high.to_u64()]
+        }
+        x0 = x1
+        y0 = y1
+    }
+    for x in x1..count { out[x.to_u64()] *= VORBIS_LOUDNESS[y0.to_u64()] }
+}
+
+/// The fine detail that the shape leaves out.
+/// @derived libvorbis_64.dll res0_unpack, res0_look
+priv struct VorbisDetail {
+    kind: u32
+    begin: u64
+    end: u64
+    part: u64
+    classes: u64
+    leader: u64
+    stages: u64
+    /// The book of each class and stage, -1 for none.
+    books: Vec<i64>
+}
+
+priv fn VorbisBits.detail(mut b: VorbisBits) -> VorbisDetail {
+    let d = VorbisDetail { kind: b.read(16u32), begin: b.read(24u32).to_u64(), end: b.read(24u32).to_u64(), part: b.read(24u32).to_u64() + 1u64, classes: b.read(6u32).to_u64() + 1u64, leader: b.read(8u32).to_u64(), stages: 0u64, books: [] }
+    let has: Vec<u32> = []
+    for _ in 0..d.classes {
+        let low = b.read(3u32)
+        let all = low | (if b.yes() { b.read(5u32) << 3u32 } else { 0u32 })
+        has.push(all)
+        d.stages = std.num.max(d.stages, bits_of(all).to_u64())
+    }
+    for i in 0..d.classes { for k in 0u32..8u32 { d.books.push(if ((has[i] >> k) & 1u32) == 1u32 { b.read(8u32).to_i64() } else { -1i64 }) } }
+    d
+}
+
+/// Adds the detail of the channels `of` to `out`.
+/// @derived libvorbis_64.dll _01inverse, res2_inverse, vorbis_book_decodevv_add, vorbis_book_decodev_add, vorbis_book_decodevs_add
+priv fn VorbisDetail.read(d: VorbisDetail, books: Vec<VorbisBook>, mut bits: VorbisBits, of: Vec<u64>, count: u64, mut out: Vec<Vec<f32>>) {
+    let together = d.kind == 2u32
+    let end = std.num.min(d.end, if together { count * of.len() } else { count })
+    if of.is_empty() || end <= d.begin { return }
+    let parts = (end - d.begin) / d.part
+    let words = books[d.leader].width
+    let rows = if together { 1u64 } else { of.len() }
+    let class: Vec<u64> = Vec.filled(rows * (parts + words), 0u64)
+    for stage in 0..d.stages {
+        let i = 0u64
+        while i < parts {
+            if stage == 0u64 {
+                for r in 0..rows {
+                    let code = books[d.leader].next(mut bits)
+                    if code < 0i64 { return }
+                    let left = code.to_u64()
+                    let k = words
+                    while k > 0u64 {
+                        k -= 1u64
+                        class[r * (parts + words) + i + k] = left % d.classes
+                        left = left / d.classes
+                    }
+                }
+            }
+            for _ in 0..words {
+                if i >= parts { break }
+                for r in 0..rows {
+                    let at = d.books[class[r * (parts + words) + i] * 8u64 + stage]
+                    if at < 0i64 { continue }
+                    let b = books[at.to_u64()]
+                    let from = d.begin + i * d.part
+                    let k = 0u64
+                    let rounds = if d.kind == 0u32 { d.part / b.width } else { (d.part + b.width - 1u64) / b.width }
+                    for n in 0..rounds {
+                        let e = b.next(mut bits)
+                        if e < 0i64 { return }
+                        let v = e.to_u64() * b.width
+                        for w in 0..b.width {
+                            if together {
+                                let place = (from + k) / of.len()
+                                if place < count { out[of[k % of.len()]][place] += b.values[v + w] }
+                            } else {
+                                let place = from + (if d.kind == 0u32 { n + w * rounds } else { k })
+                                if place < count { out[of[r]][place] += b.values[v + w] }
+                            }
+                            k += 1u64
+                        }
+                    }
+                }
+                i += 1u64
+            }
+        }
+    }
+}
+
+/// @derived libvorbis_64.dll mapping0_unpack
+priv struct VorbisMap {
+    /// Pairs of channels of which one says how the other differs.
+    loud: Vec<u64> = []
+    other: Vec<u64> = []
+    /// The part each channel belongs to, and the floor and the detail of each part.
+    part: Vec<u64> = []
+    floor: Vec<u64> = []
+    detail: Vec<u64> = []
+}
+
+/// From pitches to samples, for one length of block.
+/// @derived libvorbis_64.dll mdct_init
+priv struct VorbisTurn {
+    n: u64
+    turns: Vec<f32> = []
+    places: Vec<u64> = []
+    /// How a block fades in.
+    window: Vec<f32> = []
+}
+
+priv const VORBIS_PI: f64 = 3.14159265358979323846f64
+
+priv fn VorbisTurn.of(n: u64) -> VorbisTurn {
+    let t = VorbisTurn { n: n }
+    // The library works its angles out in single width, and only their sines in double.
+    let one = 3.1415926536f32 / n.to_f32()
+    let two = 3.1415926536f32 / (n * 2u64).to_f32()
+    for i in 0..n / 4u64 {
+        let angle = (one * (i * 4u64).to_f32()).to_f64()
+        t.turns.push(std.f64.cos(angle).to_f32())
+        t.turns.push((-std.f64.sin(angle)).to_f32())
+    }
+    for i in 0..n / 4u64 {
+        let angle = (two * (i * 2u64 + 1u64).to_f32()).to_f64()
+        t.turns.push(std.f64.cos(angle).to_f32())
+        t.turns.push(std.f64.sin(angle).to_f32())
+    }
+    for i in 0..n / 8u64 {
+        let angle = (one * (i * 4u64 + 2u64).to_f32()).to_f64()
+        t.turns.push((std.f64.cos(angle) * 0.5f64).to_f32())
+        t.turns.push((-std.f64.sin(angle) * 0.5f64).to_f32())
+    }
+    let bits = bits_of(n.to_u32() - 1u32).to_u64()
+    let mask = (1u64 << (bits - 1u64)) - 1u64
+    for i in 0..n / 8u64 {
+        let turned = 0u64
+        for j in 0..bits - 1u64 { if (((1u64 << (bits - 2u64)) >> j) & i) != 0u64 { turned |= 1u64 << j } }
+        t.places.push((mask - turned) - 1u64)
+        t.places.push(turned)
+    }
+    for i in 0..n / 2u64 {
+        let s = std.f64.sin((i.to_f64() + 0.5f64) / n.to_f64() * VORBIS_PI)
+        // The library has these as printed numbers of ten decimals.
+        t.window.push((std.f64.floor(std.f64.sin(0.5f64 * VORBIS_PI * s * s) * 10000000000.0f64 + 0.5f64) / 10000000000.0f64).to_f32())
+    }
+    t
+}
+
+/// The pair of numbers at `a` and `b`: `a` gets their sum, `b` their difference turned by `c` and `s`.
+/// @derived libvorbis_64.dll mdct_butterfly_generic
+@budget(max_heap_allocs: 0)
+priv fn vorbis_cross(mut x: Vec<f32>, a: u64, b: u64, c: f32, s: f32) {
+    let r0 = x[a] - x[b]
+    let r1 = x[a + 1u64] - x[b + 1u64]
+    x[a] += x[b]
+    x[a + 1u64] += x[b + 1u64]
+    x[b] = r1 * s + r0 * c
+    x[b + 1u64] = r1 * c - r0 * s
+}
+
+/// @derived libvorbis_64.dll mdct_butterfly_8
+@budget(max_heap_allocs: 0)
+priv fn vorbis_cross_8(mut x: Vec<f32>, o: u64) {
+    let r0 = x[o + 6u64] + x[o + 2u64]
+    let r1 = x[o + 6u64] - x[o + 2u64]
+    let r2 = x[o + 4u64] + x[o]
+    let r3 = x[o + 4u64] - x[o]
+    x[o + 6u64] = r0 + r2
+    x[o + 4u64] = r0 - r2
+    r0 = x[o + 5u64] - x[o + 1u64]
+    r2 = x[o + 7u64] - x[o + 3u64]
+    x[o] = r1 + r0
+    x[o + 2u64] = r1 - r0
+    r0 = x[o + 5u64] + x[o + 1u64]
+    r1 = x[o + 7u64] + x[o + 3u64]
+    x[o + 3u64] = r2 + r3
+    x[o + 1u64] = r2 - r3
+    x[o + 7u64] = r1 + r0
+    x[o + 5u64] = r1 - r0
+}
+
+priv const VORBIS_C1: f32 = 0.92387953f32
+priv const VORBIS_C2: f32 = 0.70710677f32
+priv const VORBIS_C3: f32 = 0.38268343f32
+
+/// @derived libvorbis_64.dll mdct_butterfly_16
+@budget(max_heap_allocs: 0)
+priv fn vorbis_cross_16(mut x: Vec<f32>, o: u64) {
+    let r0 = x[o + 1u64] - x[o + 9u64]
+    let r1 = x[o] - x[o + 8u64]
+    x[o + 8u64] += x[o]
+    x[o + 9u64] += x[o + 1u64]
+    x[o] = (r0 + r1) * VORBIS_C2
+    x[o + 1u64] = (r0 - r1) * VORBIS_C2
+    r0 = x[o + 3u64] - x[o + 11u64]
+    r1 = x[o + 10u64] - x[o + 2u64]
+    x[o + 10u64] += x[o + 2u64]
+    x[o + 11u64] += x[o + 3u64]
+    x[o + 2u64] = r0
+    x[o + 3u64] = r1
+    r0 = x[o + 12u64] - x[o + 4u64]
+    r1 = x[o + 13u64] - x[o + 5u64]
+    x[o + 12u64] += x[o + 4u64]
+    x[o + 13u64] += x[o + 5u64]
+    x[o + 4u64] = (r0 - r1) * VORBIS_C2
+    x[o + 5u64] = (r0 + r1) * VORBIS_C2
+    r0 = x[o + 14u64] - x[o + 6u64]
+    r1 = x[o + 15u64] - x[o + 7u64]
+    x[o + 14u64] += x[o + 6u64]
+    x[o + 15u64] += x[o + 7u64]
+    x[o + 6u64] = r0
+    x[o + 7u64] = r1
+    vorbis_cross_8(mut x, o)
+    vorbis_cross_8(mut x, o + 8u64)
+}
+
+/// @derived libvorbis_64.dll mdct_butterfly_32
+@budget(max_heap_allocs: 0)
+priv fn vorbis_cross_32(mut x: Vec<f32>, o: u64) {
+    let r0 = x[o + 30u64] - x[o + 14u64]
+    let r1 = x[o + 31u64] - x[o + 15u64]
+    x[o + 30u64] += x[o + 14u64]
+    x[o + 31u64] += x[o + 15u64]
+    x[o + 14u64] = r0
+    x[o + 15u64] = r1
+    r0 = x[o + 28u64] - x[o + 12u64]
+    r1 = x[o + 29u64] - x[o + 13u64]
+    x[o + 28u64] += x[o + 12u64]
+    x[o + 29u64] += x[o + 13u64]
+    x[o + 12u64] = r0 * VORBIS_C1 - r1 * VORBIS_C3
+    x[o + 13u64] = r0 * VORBIS_C3 + r1 * VORBIS_C1
+    r0 = x[o + 26u64] - x[o + 10u64]
+    r1 = x[o + 27u64] - x[o + 11u64]
+    x[o + 26u64] += x[o + 10u64]
+    x[o + 27u64] += x[o + 11u64]
+    x[o + 10u64] = (r0 - r1) * VORBIS_C2
+    x[o + 11u64] = (r0 + r1) * VORBIS_C2
+    r0 = x[o + 24u64] - x[o + 8u64]
+    r1 = x[o + 25u64] - x[o + 9u64]
+    x[o + 24u64] += x[o + 8u64]
+    x[o + 25u64] += x[o + 9u64]
+    x[o + 8u64] = r0 * VORBIS_C3 - r1 * VORBIS_C1
+    x[o + 9u64] = r1 * VORBIS_C3 + r0 * VORBIS_C1
+    r0 = x[o + 22u64] - x[o + 6u64]
+    r1 = x[o + 7u64] - x[o + 23u64]
+    x[o + 22u64] += x[o + 6u64]
+    x[o + 23u64] += x[o + 7u64]
+    x[o + 6u64] = r1
+    x[o + 7u64] = r0
+    r0 = x[o + 4u64] - x[o + 20u64]
+    r1 = x[o + 5u64] - x[o + 21u64]
+    x[o + 20u64] += x[o + 4u64]
+    x[o + 21u64] += x[o + 5u64]
+    x[o + 4u64] = r1 * VORBIS_C1 + r0 * VORBIS_C3
+    x[o + 5u64] = r1 * VORBIS_C3 - r0 * VORBIS_C1
+    r0 = x[o + 2u64] - x[o + 18u64]
+    r1 = x[o + 3u64] - x[o + 19u64]
+    x[o + 18u64] += x[o + 2u64]
+    x[o + 19u64] += x[o + 3u64]
+    x[o + 2u64] = (r1 + r0) * VORBIS_C2
+    x[o + 3u64] = (r1 - r0) * VORBIS_C2
+    r0 = x[o] - x[o + 16u64]
+    r1 = x[o + 1u64] - x[o + 17u64]
+    x[o + 16u64] += x[o]
+    x[o + 17u64] += x[o + 1u64]
+    x[o] = r1 * VORBIS_C3 + r0 * VORBIS_C1
+    x[o + 1u64] = r1 * VORBIS_C1 - r0 * VORBIS_C3
+    vorbis_cross_16(mut x, o)
+    vorbis_cross_16(mut x, o + 16u64)
+}
+
+/// The samples of a block from its `n / 2` pitches.
+/// @derived libvorbis_64.dll mdct_backward, mdct_butterflies, mdct_bitreverse
+@budget(max_heap_allocs: 0)
+priv fn VorbisTurn.samples(t: VorbisTurn, pitches: Vec<f32>, mut out: Vec<f32>) {
+    let n = t.n
+    let (half, quarter) = (n / 2u64, n / 4u64)
+    for i in 0..n / 16u64 {
+        let p = half - 8u64 * (i + 1u64)
+        let (o, k) = (half + quarter - 4u64 * (i + 1u64), quarter + 4u64 * i)
+        out[o] = -pitches[p + 3u64] * t.turns[k + 3u64] - pitches[p + 1u64] * t.turns[k + 2u64]
+        out[o + 1u64] = pitches[p + 1u64] * t.turns[k + 3u64] - pitches[p + 3u64] * t.turns[k + 2u64]
+        out[o + 2u64] = -pitches[p + 7u64] * t.turns[k + 1u64] - pitches[p + 5u64] * t.turns[k]
+        out[o + 3u64] = pitches[p + 5u64] * t.turns[k + 1u64] - pitches[p + 7u64] * t.turns[k]
+    }
+    for i in 0..n / 16u64 {
+        let p = half - 8u64 * (i + 1u64)
+        let (o, k) = (half + quarter + 4u64 * i, quarter - 4u64 * (i + 1u64))
+        out[o] = pitches[p + 4u64] * t.turns[k + 3u64] + pitches[p + 6u64] * t.turns[k + 2u64]
+        out[o + 1u64] = pitches[p + 4u64] * t.turns[k + 2u64] - pitches[p + 6u64] * t.turns[k + 3u64]
+        out[o + 2u64] = pitches[p] * t.turns[k + 1u64] + pitches[p + 2u64] * t.turns[k]
+        out[o + 3u64] = pitches[p] * t.turns[k] - pitches[p + 2u64] * t.turns[k + 1u64]
+    }
+    let (size, step) = (half, 4u64)
+    while size > 32u64 {
+        let from = half
+        while from < n {
+            for i in 0..size / 4u64 {
+                let k = i * step
+                vorbis_cross(mut out, from + size - 2u64 - 2u64 * i, from + size / 2u64 - 2u64 - 2u64 * i, t.turns[k], t.turns[k + 1u64])
+            }
+            from += size
+        }
+        size = size / 2u64
+        step = step * 2u64
+    }
+    let from = half
+    while from < n {
+        vorbis_cross_32(mut out, from)
+        from += 32u64
+    }
+    for i in 0..n / 16u64 {
+        let (low, high) = (i * 4u64, half - 4u64 * (i + 1u64))
+        for k in 0u64..2u64 {
+            let (a, b) = (half + t.places[i * 4u64 + k * 2u64], half + t.places[i * 4u64 + k * 2u64 + 1u64])
+            let (c, s) = (t.turns[n + i * 4u64 + k * 2u64], t.turns[n + i * 4u64 + k * 2u64 + 1u64])
+            let r0 = out[a + 1u64] - out[b + 1u64]
+            let r1 = out[a] + out[b]
+            let r2 = r1 * c + r0 * s
+            let r3 = r1 * s - r0 * c
+            r0 = (out[a + 1u64] + out[b + 1u64]) * 0.5f32
+            r1 = (out[a] - out[b]) * 0.5f32
+            out[low + k * 2u64] = r0 + r2
+            out[high + 2u64 - k * 2u64] = r0 - r2
+            out[low + k * 2u64 + 1u64] = r1 + r3
+            out[high + 3u64 - k * 2u64] = r3 - r1
+        }
+    }
+    for i in 0..quarter {
+        let (a, b) = (out[i * 2u64], out[i * 2u64 + 1u64])
+        let (c, s) = (t.turns[half + i * 2u64], t.turns[half + i * 2u64 + 1u64])
+        out[half + quarter - 1u64 - i] = a * s - b * c
+        out[half + quarter + i] = -(a * c + b * s)
+    }
+    for i in 0..quarter {
+        out[quarter - 1u64 - i] = out[half + quarter - 1u64 - i]
+        out[quarter + i] = -out[half + quarter - 1u64 - i]
+    }
+    for i in 0..quarter { out[half + quarter - 1u64 - i] = out[half + quarter + i] }
+}
+
+/// A sample for the sound card: the nearest whole number, an even one when two are as near.
+/// @derived libvorbisfile_64.dll ov_read
+@budget(max_heap_allocs: 0)
+priv fn vorbis_sample(v: f32) -> i16 {
+    let x = v * 32768.0f32
+    if x >= 32767.0f32 { return 32767i16 }
+    if x <= -32768.0f32 { return -32768i16 }
+    let low = std.f32.floor(x)
+    let whole = low.to_i32()
+    let over = x - low
+    (if over > 0.5f32 || (over == 0.5f32 && (whole & 1) == 1) { whole + 1 } else { whole }).to_i16()
+}
+
+/// A packet of the stream, with the time its page gives when it is the last that ends there.
+@derive(std.Default)
+priv struct VorbisPacket {
+    data: Vec<u8> = []
+    time: i64 = -1i64
+    last: bool = false
+}
+
+/// The packets of the pages.
+/// @derived libogg_64.dll ogg_stream_pagein, ogg_stream_packetout
+priv fn ogg_packets(raw: [u8]) -> Result<Vec<VorbisPacket>, str> {
+    let out: Vec<VorbisPacket> = []
+    let part = VorbisPacket {}
+    let at = 0u64
+    while at + 27u64 <= raw.len() {
+        if raw[at] != 79u8 || raw[at + 1u64] != 103u8 || raw[at + 2u64] != 103u8 || raw[at + 3u64] != 83u8 { return .Err("no page of sound at byte $at") }
+        let time = std.bytes.load_u64_le(raw, at + 6u64).to_i64()
+        let count = raw[at + 26u64].to_u64()
+        let from = at + 27u64 + count
+        if from > raw.len() { return .Err("the sound ends within a page") }
+        let ended: Option<u64> = .None
+        for i in 0..count {
+            let size = raw[at + 27u64 + i].to_u64()
+            if from + size > raw.len() { return .Err("the sound ends within a page") }
+            for k in from..from + size { part.data.push(raw[k]) }
+            from += size
+            if size < 255u64 {
+                ended = .Some(out.len())
+                out.push(std.mem.take(mut part))
+            }
+        }
+        if ended is .Some(i) {
+            out[i].time = time
+            out[i].last = (raw[at + 5u64] & 4u8) != 0u8
+        }
+        at = from
+    }
+    .Ok(out)
+}
+
+priv fn vorbis_header(p: VorbisPacket, kind: u8) -> bool {
+    let name = [kind, 118u8, 111u8, 114u8, 98u8, 105u8, 115u8]
+    if p.data.len() < 7u64 { return false }
+    for i in 0..7u64 { if p.data[i] != name[i] { return false } }
+    true
+}
+
+/// All that the first packets say.
+/// @derived libvorbis_64.dll _vorbis_unpack_info, _vorbis_unpack_books
+priv struct VorbisSetup {
+    channels: u64
+    rate: u32
+    short: VorbisTurn
+    long: VorbisTurn
+    books: Vec<VorbisBook> = []
+    floors: Vec<VorbisFloor> = []
+    details: Vec<VorbisDetail> = []
+    maps: Vec<VorbisMap> = []
+    modes: Vec<(bool, u64)> = []
+}
+
+priv fn vorbis_setup(packets: Vec<VorbisPacket>) -> Result<VorbisSetup, str> {
+    if packets.len() < 3u64 || !vorbis_header(packets[0], 1u8) || !vorbis_header(packets[2], 5u8) || packets[0].data.len() < 30u64 { return .Err("this is no Vorbis sound") }
+    let b = VorbisBits { data: packets[0].data.clone(), at: 88u64 }
+    let channels = b.read(8u32).to_u64()
+    let rate = b.read(32u32)
+    b.at += 96u64
+    let (short, long) = (1u64 << b.read(4u32).to_u64(), 1u64 << b.read(4u32).to_u64())
+    if channels == 0u64 || rate == 0u32 || short < 64u64 || long < short || long > 8192u64 { return .Err("a sound of $channels channels in blocks of $short and $long") }
+    let s = VorbisSetup { channels: channels, rate: rate, short: VorbisTurn.of(short), long: VorbisTurn.of(long) }
+    b = VorbisBits { data: packets[2].data.clone(), at: 56u64 }
+    for _ in 0u32..b.read(8u32) + 1u32 {
+        match b.book() {
+            .Ok(x) => { s.books.push(x) }
+            .Err(e) => { return .Err(e) }
+        }
+    }
+    for _ in 0u32..b.read(6u32) + 1u32 { if b.read(16u32) != 0u32 { return .Err("a sound of another kind of time") } }
+    for _ in 0u32..b.read(6u32) + 1u32 {
+        let kind = b.read(16u32)
+        if kind != 1u32 { return .Err("a sound with a floor of kind $kind, which no sound of the game has") }
+        s.floors.push(b.floor())
+    }
+    for _ in 0u32..b.read(6u32) + 1u32 { s.details.push(b.detail()) }
+    for _ in 0u32..b.read(6u32) + 1u32 {
+        if b.read(16u32) != 0u32 { return .Err("a sound with another kind of map") }
+        let m = VorbisMap {}
+        let parts = if b.yes() { b.read(4u32) + 1u32 } else { 1u32 }
+        if b.yes() {
+            let size = bits_of(channels.to_u32() - 1u32)
+            for _ in 0u32..b.read(8u32) + 1u32 {
+                m.loud.push(b.read(size).to_u64())
+                m.other.push(b.read(size).to_u64())
+            }
+        }
+        if b.read(2u32) != 0u32 { return .Err("a map with bits nobody knows") }
+        for _ in 0..channels { m.part.push(if parts > 1u32 { b.read(4u32).to_u64() } else { 0u64 }) }
+        for _ in 0u32..parts {
+            b.take(8u32)
+            m.floor.push(b.read(8u32).to_u64())
+            m.detail.push(b.read(8u32).to_u64())
+        }
+        s.maps.push(m)
+    }
+    for _ in 0u32..b.read(6u32) + 1u32 {
+        let long_block = b.yes()
+        b.take(32u32)
+        s.modes.push((long_block, b.read(8u32).to_u64()))
+    }
+    if b.over || !b.yes() { return .Err("the sound ends within what describes it") }
+    .Ok(s)
+}
+
+/// The pitches of a packet for every channel, and whether its block is a long one; `.None` when it holds no sound.
+/// @derived libvorbis_64.dll vorbis_synthesis, mapping0_inverse
+priv fn VorbisSetup.pitches(s: VorbisSetup, move data: Vec<u8>, mut out: Vec<Vec<f32>>) -> Option<bool> {
+    let b = VorbisBits { data: data }
+    if b.yes() || b.over { return .None }
+    let mode = b.read(bits_of(s.modes.len().to_u32() - 1u32)).to_u64()
+    if b.over || mode >= s.modes.len() { return .None }
+    let (long, at) = s.modes[mode]
+    if long { b.take(2u32) }
+    let m = s.maps[at]
+    let count = (if long { s.long.n } else { s.short.n }) / 2u64
+    let shapes: Vec<Option<Vec<i32>>> = []
+    let sounds: Vec<bool> = []
+    for c in 0..s.channels {
+        for i in 0..count { out[c][i] = 0.0f32 }
+        let y = s.floors[m.floor[m.part[c]]].read(s.books, mut b)
+        sounds.push(y is .Some(_))
+        shapes.push(y)
+    }
+    for i in 0..m.loud.len() {
+        let either = sounds[m.loud[i]] || sounds[m.other[i]]
+        sounds[m.loud[i]] = either
+        sounds[m.other[i]] = either
+    }
+    for p in 0..m.detail.len() {
+        let d = s.details[m.detail[p]]
+        let of: Vec<u64> = []
+        let any = false
+        for c in 0..s.channels {
+            if m.part[c] != p { continue }
+            any = any || sounds[c]
+            // Two channels in one are read together when either sounds; else each that does by itself.
+            if d.kind == 2u32 || sounds[c] { of.push(c) }
+        }
+        if any { d.read(s.books, mut b, of, count, mut out) }
+    }
+    let i = m.loud.len()
+    while i > 0u64 {
+        i -= 1u64
+        let (l, o) = (m.loud[i], m.other[i])
+        for k in 0..count {
+            let (loud, off) = (out[l][k], out[o][k])
+            if loud > 0.0f32 {
+                if off > 0.0f32 {
+                    out[o][k] = loud - off
+                } else {
+                    out[o][k] = loud
+                    out[l][k] = loud + off
+                }
+            } else if off > 0.0f32 {
+                out[o][k] = loud + off
+            } else {
+                out[o][k] = loud
+                out[l][k] = loud - off
+            }
+        }
+    }
+    for c in 0..s.channels {
+        if shapes[c] is .Some(y) {
+            s.floors[m.floor[m.part[c]]].shape(y, mut out[c], count.to_i32())
+        } else {
+            for k in 0..count { out[c][k] = 0.0f32 }
+        }
+    }
+    .Some(long)
+}
+
+/// The samples of a whole Ogg Vorbis file.
+/// @derived ShooterGame.pdb FVorbisAudioInfo::ReadCompressedInfo, FVorbisAudioInfo::ExpandFile; libvorbis_64.dll vorbis_synthesis_blockin
+pub fn decode_vorbis(raw: [u8]) -> Result<SoundSamples, str> {
+    let packets = match ogg_packets(raw) { .Ok(p) => p.clone(), .Err(e) => return .Err(e.clone()) }
+    let s = match vorbis_setup(packets) { .Ok(x) => x.clone(), .Err(e) => return .Err(e.clone()) }
+    let sound = SoundSamples { rate: s.rate, channels: s.channels }
+    let pitches: Vec<Vec<f32>> = []
+    let block: Vec<Vec<f32>> = []
+    let before: Vec<Vec<f32>> = []
+    for _ in 0..s.channels {
+        pitches.push(Vec.filled(s.long.n / 2u64, 0.0f32))
+        block.push(Vec.filled(s.long.n, 0.0f32))
+        before.push(Vec.filled(s.long.n / 2u64, 0.0f32))
+    }
+    let (was_long, first) = (false, true)
+    // How many samples there have been, and where the pages say that is.
+    let (made, time) = (0i64, -1i64)
+    let ready: Vec<f32> = Vec.filled(s.long.n / 2u64 * s.channels, 0.0f32)
+    for p in 3u64..packets.len() {
+        let .Some(long) = s.pitches(packets[p].data.clone(), mut pitches) else { continue }
+        let turn = if long { s.long } else { s.short }
+        let n = turn.n / 2u64
+        let fade = if long && was_long { s.long.window } else { s.short.window }
+        let count = if first { 0u64 } else { ((if was_long { s.long.n } else { s.short.n }) + turn.n) / 4u64 }
+        for c in 0..s.channels {
+            turn.samples(pitches[c], mut block[c])
+            // The two blocks lie over each other in the middle of the longer one.
+            let lap = fade.len()
+            let old = if was_long && !long { (s.long.n - s.short.n) / 4u64 } else { 0u64 }
+            let new = if long && !was_long { (s.long.n - s.short.n) / 4u64 } else { 0u64 }
+            for i in 0..count {
+                ready[i * s.channels + c] = if i < old {
+                    before[c][i]
+                } else if i - old < lap {
+                    before[c][i] * fade[lap - 1u64 - (i - old)] + block[c][new + i - old] * fade[i - old]
+                } else {
+                    block[c][new + i - old]
+                }
+            }
+            for i in 0..n { before[c][i] = block[c][n + i] }
+        }
+        // The first page can start late and the last one end early.
+        let (from, to) = (0u64, count)
+        made += count.to_i64()
+        if time < 0i64 {
+            if packets[p].time >= 0i64 {
+                time = packets[p].time
+                let extra = std.num.min(std.num.max(made - time, 0i64).to_u64(), count)
+                if packets[p].last { to -= extra } else { from = extra }
+            }
+        } else {
+            time += count.to_i64()
+            if packets[p].time >= 0i64 && time != packets[p].time {
+                if time > packets[p].time && packets[p].last { to -= std.num.min((time - packets[p].time).to_u64(), count) }
+                time = packets[p].time
+            }
+        }
+        for i in from * s.channels..to * s.channels { sound.samples.push(vorbis_sample(ready[i])) }
+        was_long = long
+        first = false
+    }
+    .Ok(sound)
+}

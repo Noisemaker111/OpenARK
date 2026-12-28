@@ -373,7 +373,7 @@ priv fn ArkServer.take_item(mut srv: ArkServer, name: str) needs { std.sys.Fs } 
     for k in 0..srv.inventories[owner].items.len() { if k != slot { left.push(srv.inventories[owner].items[k]) } }
     if srv.gameplay.saddle_item_id1[owner] == id.item_id1 && srv.gameplay.saddle_item_id2[owner] == id.item_id2 && unequip_dino_saddle(mut srv.inventories[owner], mut srv.gameplay, owner) is .Some(_) { srv.show_saddle(owner, id, false) }
     srv.inventories[owner].items = left
-    srv.gameplay.weight[owner] = srv.inventories[owner].total_weight()
+    srv.weigh(owner)
     srv.tell_item_gone(owner, id)
 }
 
@@ -398,7 +398,7 @@ priv fn ArkServer.give_item(mut srv: ArkServer, name: str, text: str, worn: bool
     cargo[0].equipped = false
     let now = srv.world_time_secs()
     let .Some(slot) = insert_transferred_item(mut srv.inventories[owner], cargo[0], now, now) else { return no<()>("there is no room for it")? }
-    srv.gameplay.weight[owner] = srv.inventories[owner].total_weight()
+    srv.weigh(owner)
     if !worn { return }
     let id = srv.inventories[owner].items[slot].id
     srv.saddle_dino(owner, id)
@@ -422,7 +422,7 @@ priv fn ArkServer.bag_up(mut srv: ArkServer, name: str, lasts: f64) fails { Refu
     srv.structures.death_bags[bag].remaining_lifetime = lasts.to_f32()
     for k in 0..carried.items.len() { worn.push(carried.items[k]) }
     srv.inventories[i].items = worn
-    srv.gameplay.weight[i] = srv.inventories[i].total_weight()
+    srv.weigh(i)
 }
 
 /// The creature as a cryopod holds it, without what it carries: that is the mod's to keep or drop.

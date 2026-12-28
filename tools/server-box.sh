@@ -10,8 +10,10 @@ export PATH="$HOME/.blood/bin:$HOME/.cargo/bin:$PATH"
 command -v rustc >/dev/null || curl -fsSL https://sh.rustup.rs | sh -s -- -y -q --no-modify-path --profile minimal --default-toolchain none
 ref=$(bun tools/pack-store.ts ref)
 server=$HOME/ark-server
-ready=$HOME/.cache/openark-server-box
-if [ "$(cat "$ready" 2>/dev/null)" != "$ref" ]; then
+# Beside what it speaks for: a cache is emptied on its own, and then everything here was fetched a second time.
+ready=$HOME/.local/share/OpenARK-accept/box-ready
+if [ "$(cat "$ready" 2>/dev/null)" != "$ref" ] || [ ! -d "$server" ]; then
+  mkdir -p "$HOME/.cache"
   pack=$(mktemp -d -p "$HOME/.cache")
   trap 'rm -rf "$pack"' EXIT
   git -C "$pack" init -q
@@ -25,6 +27,7 @@ if [ "$(cat "$ready" 2>/dev/null)" != "$ref" ]; then
   bun tools/pack-store.ts game "$pack" "$server"
   # A server can say hundreds of packets in one tick; the replay loses some without room for them. A container has its host's.
   [ ! -e /proc/sys/net/core/rmem_max ] || sudo sysctl -qw net.core.rmem_max=16777216
+  mkdir -p "$(dirname "$ready")"
   echo "$ref" >"$ready"
 fi
 # A run that was cut off leaves its worlds in /tmp, which is memory here.

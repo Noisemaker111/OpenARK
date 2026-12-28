@@ -1,0 +1,122 @@
+/// What an item becomes when it lies on the ground: the actor its own class names (a fertilized egg is one kind, a
+/// plain stack another), how long that lies, how far it is seen and reached, and picking up everything near it.
+namespace blood_ark_server
+
+/// `UPrimalGameData::GenericDroppedItemTemplate`, for an item that names none.
+/// @derived ShooterGameServer.pdb UPrimalInventoryComponent::StaticDropItem (0x00758220); cooked PrimalGameData_BP
+const PLAIN_LYING_PACKAGE: str = "/Game/PrimalEarth/Test/DroppedItemGeneric"
+/// `ADroppedItem::MaxPickUpDistance`, which no class changes.
+/// @derived ShooterGameServer.pdb ADroppedItem::ADroppedItem (0x002906e0)
+pub const DROPPED_ITEM_REACH: f32 = 500.0f32
+/// The use index that puts a dropped item in the user's inventory.
+/// @derived ShooterGameServer.pdb ADroppedItem::TryMultiUse (0x00295e80)
+pub const MULTI_USE_PICK_UP: i32 = 100
+/// The use index that takes everything lying near it too.
+/// @derived ShooterGameServer.pdb ADroppedItem::GetMultiUseEntries (0x00294530) "Pickup All Nearby"
+pub const MULTI_USE_PICK_UP_ALL: i32 = 101
+/// Pick up all leaves what fell this short a time ago.
+/// @derived ShooterGameServer.pdb ADroppedItem::TryMultiUse (0x00295e80) TimeSince(CreationTime) > 0.5
+const FRESH_SECS: f32 = 0.5f32
+/// How far over an item the lines of sight to its neighbours start.
+/// @derived ShooterGameServer.pdb ADroppedItem::TryMultiUse (0x00295e80) FVector(0, 0, 30)
+const LOOK_OVER: f32 = 30.0f32
+/// What lies until something takes it: a fertilized egg, or a class whose `InitialLifeSpan` is zero.
+/// @derived ShooterGameServer.pdb AActor::SetLifeSpan starts no timer at zero
+pub const LIES_FOREVER: f32 = 1.0e9f32
+
+/// What the class of a lying item says about it.
+@derive(Copy, Eq, Show)
+pub struct LyingRules {
+    /// Seconds until it is gone.
+    pub life: f32
+    /// `NetCullDistanceSquared`.
+    pub seen_sq: f32
+    pub reach: f32
+    /// `PickupAllRange`.
+    pub gathers: f32
+    /// `bPreventPickup`.
+    pub stuck: bool
+    /// It tells everyone whether it is too hot or too cold.
+    pub is_egg: bool
+}
+
+/// What the class of a lying egg says about warmth: what being indoors is worth, and how many degrees a point of
+/// insulation is.
+/// @derived ShooterGameServer.pdb ADroppedItemEgg::CalcInsulation (0x002a0650), ADroppedItemEgg::UpdateEgg (0x0029efc0)
+@derive(Copy, Eq, Show)
+pub struct EggShelter {
+    pub indoors_cold: f32
+    pub indoors_heat: f32
+    pub degrees: f32
+}
+
+/// @derived ShooterGameServer.pdb ADroppedItemEgg::ADroppedItemEgg (0x0029e4f0)
+pub fn EggShelter.native() -> EggShelter { EggShelter { indoors_cold: 100.0f32, indoors_heat: 50.0f32, degrees: 0.025f32 } }
+
+/// How an egg fares where it lies.
+/// @derived ShooterGameServer.pdb ADroppedItemEgg::UpdateEgg (0x0029efc0) bIsEggTooHot, bIsEggTooCold
+@derive(Copy, Eq, Show)
+pub enum EggWeather {
+    Fine
+    TooHot
+    TooCold
+}
+
+/// What the egg item in `package` says about warmth once it lies.
+/// @derived cooked UPrimalItem DroppedItemTemplateOverride, ADroppedItemEgg class defaults
+pub fn egg_shelter_of(roots: ArkMapRoots, package: str) -> EggShelter needs { std.sys.Fs } {
+    let native = EggShelter.native()
+    let lying = package_of_class_path(read_cooked_class_reference(roots, package, "DroppedItemTemplateOverride"))
+    if lying.is_empty() { return native }
+    EggShelter {
+        indoors_cold: read_cooked_class_f32(roots, lying, "IndoorsHypoThermalInsulation") ?? native.indoors_cold,
+        indoors_heat: read_cooked_class_f32(roots, lying, "IndoorsHyperThermalInsulation") ?? native.indoors_heat,
+        degrees: read_cooked_class_f32(roots, lying, "EggThermalInsulationTemperatureMultiplier") ?? native.degrees,
+    }
+}
+
+/// The package of the actor an item of `kind` becomes, and what it says. The owner's setting for how long dropped
+/// things last scales every life span; zero or less counts as one.
+/// @derived ShooterGameServer.pdb UPrimalInventoryComponent::StaticDropItem (0x00758220), ADroppedItem::SetupDroppedItemLifeSpan (0x0029a000)
+fn ArkServer.lying_as(mut srv: ArkServer, kind: u16) -> (str, LyingRules) needs { std.sys.Fs } {
+    let of = srv.item_class(kind)
+    let own_life = srv.class_book.classes[of].number("DroppedItemLifeSpanOverride")
+    let named = package_of_class_path(srv.class_book.classes[of].text("DroppedItemTemplateOverride"))
+    let package = if named.is_empty() { PLAIN_LYING_PACKAGE.clone() } else { named }
+    let at = srv.class_book.find(srv.dino_registry.roots, package)
+    let scale = srv.rule_value("GlobalItemDecompositionTimeMultiplier")
+    let s = srv.class_book.classes[at]
+    let life = if own_life > 0.0f32 { own_life } else { s.number("InitialLifeSpan") }
+    (package, LyingRules {
+        life: if life > 0.0f32 { life * (if scale > 0.0f32 { scale } else { 1.0f32 }) } else { LIES_FOREVER },
+        seen_sq: s.number("NetCullDistanceSquared"),
+        reach: s.number_or("MaxPickUpDistance", DROPPED_ITEM_REACH),
+        gathers: s.number("PickupAllRange"),
+        stuck: s.on("bPreventPickup"),
+        is_egg: s.is_a("DroppedItemEgg"),
+    })
+}
+
+/// Whether nothing of the world stands between two lying items, looking from just over the first.
+/// @derived ShooterGameServer.pdb ADroppedItem::TryMultiUse (0x00295e80) LineTraceSingle ECC_GameTraceChannel11
+priv fn ArkServer.lie_in_sight(srv: ArkServer, a: Vec3, b: Vec3) -> bool {
+    let from = Vec3.new(a.x, a.y, a.z + LOOK_OVER)
+    srv.collision.raycast(from, b.sub(from), 0.99f32).is_none() || srv.collision.raycast(from, Vec3.new(b.x, b.y, b.z + LOOK_OVER).sub(from), 1.0f32).is_none()
+}
+
+/// The other items one "Pickup All Nearby" on ground item `i` takes: near it and near the survivor, in sight, and not
+/// fallen just now.
+/// @derived ShooterGameServer.pdb ADroppedItem::TryMultiUse (0x00295e80) PickupAllRange, also each neighbour's MaxPickUpDistance
+fn ArkServer.lying_near(srv: ArkServer, ai: u64, i: u64) -> Vec<NetworkGuid> {
+    let from = Vec3.new(srv.structures.ground[i].x, srv.structures.ground[i].y, srv.structures.ground[i].z)
+    let hands = Vec3.new(srv.actors.px[ai], srv.actors.py[ai], srv.actors.pz[ai])
+    let reach = srv.structures.ground[i].rules.gathers
+    let out = Vec.new<NetworkGuid>()
+    for g in 0..srv.structures.ground.len() {
+        if g == i || srv.structures.ground[g].lain <= FRESH_SECS || srv.structures.ground[g].rules.stuck { continue }
+        let at = Vec3.new(srv.structures.ground[g].x, srv.structures.ground[g].y, srv.structures.ground[g].z)
+        if at.sub(from).len_sq() > reach * reach || at.sub(hands).len_sq() >= reach * reach { continue }
+        if srv.lie_in_sight(from, at) { out.push(srv.structures.ground[g].actor_guid) }
+    }
+    out
+}

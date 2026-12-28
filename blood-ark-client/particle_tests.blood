@@ -26,7 +26,7 @@ priv fn made_up_effect() -> ParticleEffect {
     spawn.bursts = [ParticleBurst { count: 5i32, low: -1i32, time: 0.0f32 }]
     let life = made_up_module(ParticleModuleKind.Lifetime, [], [made_up_value([0.2f32])])
     let speed = made_up_module(ParticleModuleKind.Velocity, [0.0f32, 0.0f32], [made_up_value([0.0f32, 0.0f32, 30.0f32]), made_up_value([0.0f32])])
-    let modules = [move spawn, move life, move speed]
+    let modules: Vec<ParticleModule> = [move spawn, move life, move speed]
     let required = ParticleRequired.of(Vec.new<f32>())
     required.duration = 0.1f32
     required.loops = 1i32

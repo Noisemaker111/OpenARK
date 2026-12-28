@@ -330,18 +330,15 @@ fn ArkServer.dino_species_from(mut srv: ArkServer, roots: ArkMapRoots, class_nam
     while srv.dino_rules.len() <= slot { srv.dino_rules.push(.None) }
     while srv.dino_ai.len() <= slot { srv.dino_ai.push(.None) }
     while srv.species_spoil.len() <= slot { srv.species_spoil.push(SpoilProfile.none()) }
+    while srv.loads.carriers.len() <= slot { srv.loads.carriers.push(Vec.new<SpoilMultiplier>()) }
+    srv.loads.carriers[slot] = read_item_multipliers(roots, package.clone(), WEIGHT_MULTIPLIERS)
     while srv.character_shapes.len() <= slot { srv.character_shapes.push(CharacterCollisionShape.native()) }
-    while srv.corpse_lifespans.wild.len() <= slot {
-        srv.corpse_lifespans.wild.push(STOCK_CORPSE_LIFESPAN)
-        srv.corpse_lifespans.tamed.push(STOCK_TAMED_CORPSE_LIFESPAN)
-    }
     srv.load_colour_names()
     srv.dino_rules[slot] = .Some(dino_rules)
     srv.dino_ai[slot] = ai
     srv.species_spoil[slot] = read_cooked_spoil_profile(roots, package.clone())
     srv.character_shapes[slot] = load_collision_shape(roots, package.clone())
-    srv.corpse_lifespans.wild[slot] = read_cooked_class_f32(roots, package.clone(), "CorpseLifespan") ?? STOCK_CORPSE_LIFESPAN
-    srv.corpse_lifespans.tamed[slot] = read_cooked_class_f32(roots, package, "TamedCorpseLifespan") ?? STOCK_TAMED_CORPSE_LIFESPAN
+    srv.corpse_lifespans.read_class(roots, species_id, package)
     .Some(species_id)
 }
 

@@ -109,6 +109,7 @@ priv fn ArkServer.open_weapon_ordered(mut srv: ArkServer, pi: u64, weapon_item_k
     } catch { NetError { .. } => .None }) is .Some((wb, wex)) {
         if srv.queue_peer_bunch(pi, move wb, wex) { srv.peers[pi].actor_spawns_sent += 1u64 }
     }
+    srv.wield(pi, actor_idx)
 }
 
 /// Publishes the new weapon on the open pawn channel.
@@ -543,9 +544,8 @@ pub fn ArkServer.grant_player_item_and_replicate(
 fn ArkServer.grant_item(mut srv: ArkServer, pi: u64, actor_idx: u64, kind: u16, qty: u32, counted_after: bool) needs { std.sys.Fs } {
     if actor_idx >= srv.inventories.len() { return }
     let inv_guid = srv.peers[pi].inv_comp_guid
-    let before_w = srv.inventories[actor_idx].total_weight_modded(srv.workshop_mods)
     let (iid, new_qty, is_new) = srv.inventories[actor_idx].add_item_modded(kind, qty, -1i32, srv.workshop_mods)
-    srv.apply_weight_delta(actor_idx, before_w, srv.inventories[actor_idx].total_weight_modded(srv.workshop_mods))
+    srv.weigh(actor_idx)
     if is_new {
         if srv.inventories[actor_idx].find_by_id(iid) is .Some(slot) { srv.inventories[actor_idx].items[slot].clip.rounds = srv.rounds_when_new(kind) }
         // Start the new stack's timer before it is sent.

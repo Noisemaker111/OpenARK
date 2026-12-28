@@ -273,8 +273,7 @@ priv fn ArkServer.hand_over_sleeper(mut srv: ArkServer, ai: u64, guid: NetworkGu
 /// How long a body lies, by the owner's `GlobalCorpseDecompositionTimeMultiplier`; zero or less counts as one.
 /// @derived ShooterGameServer.pdb APrimalCharacter::PlayDying (0x004c5600) OriginalCorpseLifespan
 pub fn ArkServer.body_span(srv: ArkServer, species: u16, tamed: bool) -> f32 {
-    let scale = srv.rule_value("GlobalCorpseDecompositionTimeMultiplier")
-    srv.corpse_lifespans.of(species, tamed) * (if scale > 0.0f32 { scale } else { 1.0f32 })
+    srv.corpse_lifespans.scaled(species, tamed, srv.rule_value("GlobalCorpseDecompositionTimeMultiplier"))
 }
 
 /// A body worked empty drops what it held as an item cache that lasts as long as the body would
@@ -582,7 +581,7 @@ priv fn ArkServer.possess_new_pawn(mut srv: ArkServer, pi: u64, ai: u64, pt: Vec
     srv.actors.yaw[ai] = yaw
     srv.actors.floor_z[ai] = pt.z
     srv.actors.mode[ai] = MODE_WALKING
-    srv.gameplay.weight[ai] = srv.inventories[ai].total_weight()
+    srv.weigh(ai)
 
     srv.rise(ai, false)
     srv.spawn_own_pawn(pi, ai, srv.peers[pi].handshake.player_name.clone())

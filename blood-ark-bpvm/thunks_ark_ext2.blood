@@ -320,7 +320,9 @@ priv fn call_ark_ext2_math_actor(
             }
             .None
         }
-        "givedefaultweapon" | "startcameratransition" | "startsurfacecamera" | "startsurfacecameraforpassenger" => .None
+        // @derived ShooterGameServer.pdb AShooterCharacter::GiveDefaultWeapon (0x00b1e9b0)
+        "givedefaultweapon" => { if target is .Some(id) { host.asked.push(AskedOfServer { what: "BareHands", who: id }) }; .None }
+        "startcameratransition" | "startsurfacecamera" | "startsurfacecameraforpassenger" => .None
         "isblockingwithshield" => {
             let blk = match target {
                 .Some(id) => {

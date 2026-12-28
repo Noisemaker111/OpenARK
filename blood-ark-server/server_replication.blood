@@ -22,7 +22,7 @@ fn ArkServer.build_char_props(srv: ArkServer, actor_idx: u64, pc_guid: NetworkGu
     let _ = srv.layout_char.set_by_name(mut vals, "RemoteRole", .Byte { v: 2u8 })
     let _ = srv.layout_char.set_by_name(mut vals, "Controller", .Object { v: pc_guid })
     let _ = srv.layout_char.set_by_name(mut vals, "ReplicatedMovement", .RepMovement { v: actor_rep_movement(srv.actors, actor_idx) })
-    let _ = srv.layout_char.set_by_name(mut vals, "ReplicatedMovementMode", .Byte { v: srv.actors.mode[actor_idx] })
+    let _ = srv.layout_char.set_by_name(mut vals, "ReplicatedMovementMode", .Byte { v: if srv.is_held_fast(actor_idx) { MODE_NONE } else { srv.actors.mode[actor_idx] } })
     let _ = srv.layout_char.set_by_name(mut vals, "ReplicatedCurrentHealth", .Float { v: srv.actors.health[actor_idx] })
     let _ = srv.layout_char.set_by_name(mut vals, "ReplicatedMaxHealth", .Float { v: srv.actors.max_health[actor_idx] })
     let _ = srv.layout_char.set_by_name(mut vals, "PlayerName", .Str { v: player_name.clone() })
@@ -51,6 +51,7 @@ fn ArkServer.build_char_props(srv: ArkServer, actor_idx: u64, pc_guid: NetworkGu
     srv.set_drag_props(srv.layout_char, mut vals, actor_idx)
     srv.set_look_props(mut vals, actor_idx)
     srv.set_player_call_props(mut vals, actor_idx)
+    srv.set_hexagon_prop(mut vals, actor_idx)
     srv.set_stance_values(mut vals, actor_idx)
     // A rider is carried by the dino's `Rider`. `MountedDino` is a shoulder pet: a stock client
     // told the ridden dino is one pins it to the survivor and stops its movement.
@@ -143,7 +144,8 @@ fn ArkServer.build_dino_props(srv: ArkServer, actor_idx: u64) -> Vec<RepPropValu
         movement.compressed_rotation = false
     }
     let _ = srv.layout_dino.set_by_name(mut vals, "ReplicatedMovement", .RepMovement { v: move movement })
-    let _ = srv.layout_dino.set_by_name(mut vals, "ReplicatedMovementMode", .Byte { v: wire_mode })
+    let _ = srv.layout_dino.set_by_name(mut vals, "ReplicatedMovementMode", .Byte { v: if srv.is_held_fast(actor_idx) { MODE_NONE } else { wire_mode } })
+    let _ = srv.layout_dino.set_by_name(mut vals, "bIsImmobilized", .Bool { v: srv.is_held_fast(actor_idx) })
     let _ = srv.layout_dino.set_by_name(mut vals, "ReplicatedCurrentHealth", .Float { v: srv.actors.health[actor_idx] })
     let _ = srv.layout_dino.set_by_name(mut vals, "ReplicatedMaxHealth", .Float { v: srv.actors.max_health[actor_idx] })
     if actor_idx < srv.gameplay.len() {

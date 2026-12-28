@@ -3,11 +3,11 @@ namespace blood_ark_server
 
 /// Whether survivor `ai` knows every engram the item asks for before it is put on, and has the emote a costume belongs to.
 /// @derived ShooterGameServer.pdb UPrimalItem::AllowEquipItem (0x007ab510), UPrimalItem::CanEquipWeapon (0x0082a7b0) EquippingRequiresEngrams AShooterPlayerState::HasEngram, FPrimalPersistentCharacterStatsStruct::IsEmoteUnlocked
-fn ArkServer.knows_how_to_equip(srv: ArkServer, ai: u64, s: ClassSettings) -> bool {
+fn ArkServer.knows_how_to_equip(mut srv: ArkServer, ai: u64, s: ClassSettings) -> bool needs { std.sys.Fs } {
     let engrams = s.list("EquippingRequiresEngrams")
     for i in 0..engrams.len() {
         let kind = srv.item_guids.kind_of_class(after_last_dot(engrams[i].as_text()))
-        if kind != ITEM_NONE && !srv.inventories[ai].has_engram(kind) { return false }
+        if kind != ITEM_NONE && !srv.knows_engram(ai, kind) { return false }
     }
     let emote = s.text("EquippingCosmeticRequiresUnlockedEmoteName")
     if emote.is_empty() || emote == "None" { return true }
@@ -45,7 +45,7 @@ fn ArkServer.may_put_on(mut srv: ArkServer, owner: u64, it: InventoryItem) -> bo
 fn ArkServer.may_take_in_hand(mut srv: ArkServer, ai: u64, id: ItemNetId) -> bool needs { std.sys.Fs } {
     let .Some(at) = srv.inventories[ai].find_by_id(id) else { return false }
     let s = srv.item_settings(srv.inventories[ai].items[at].kind)
-    s.native.is_empty() || srv.knows_how_to_equip(ai, s)
+    (s.native.is_empty() || srv.knows_how_to_equip(ai, s)) && srv.weapon_accepts(ai, at)
 }
 
 /// Loads the weapons just made among an inventory's items: a found or given one comes full, a crafted one does not.

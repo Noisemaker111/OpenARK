@@ -136,6 +136,7 @@ pub struct ArkServer {
     pub player_calls: PlayerCallState
     /// Survivors on a ladder, by actor row.
     pub climbs: Map<u64, Climb>
+    pub bear_traps: BearTraps
     pub departed: Set<u64>
     pub bosses: BossWorld
     /// Survivors that keep creatures awake, each with the tick it was last played.
@@ -184,6 +185,7 @@ pub struct ArkServer {
     pub fallen_sleepers: Vec<FallenSleeper>
     pub explorer_notes: ExplorerNoteState
     pub join_gifts: JoinGifts
+    pub hexagon_store: HexagonStore
     pub day_number: i32
     pub day_time_secs: f32
     /// World time of the last save, 0 before the first.
@@ -310,6 +312,7 @@ pub struct ArkServer {
     pub battery_floors: Map<str, Option<f32>>
     /// Cooked `SpoilingTime`/`SpoilingItem` per item and the multipliers of each inventory owner.
     pub spoil_book: SpoilBook
+    pub loads: LoadBook
     pub structure_spoil: Vec<SpoilProfile>
     pub species_spoil: Vec<SpoilProfile>
     /// Dino classes beyond the built-in ids, loaded on first sight.
@@ -340,6 +343,7 @@ pub struct ArkServer {
     pub weather: Weather
     /// `is_indoors_at` for each egg, refreshed every few seconds.
     pub egg_indoors: Vec<bool>
+    pub egg_weather: Vec<EggWeather>
     pub breeding: Vec<Option<BreedingFacts>>
     /// Blows landed since everyone was last shown them.
     pub blows: Vec<Blow>
@@ -356,6 +360,7 @@ pub struct ArkServer {
     pub script_values: ScriptValues
     pub creature_scripts: CreatureScripts
     pub shot_scripts: ShotScripts
+    pub weapon_scripts: WeaponScripts
     /// Cooked taming rules indexed by species; `.None` for players and unreadable classes.
     pub dino_rules: Vec<Option<DinoRules>>
     /// Cooked behaviour by species id.
@@ -480,6 +485,7 @@ pub fn ArkServer.new(
         held: HeldItems.new(),
         player_calls: PlayerCallState.new(),
         climbs: Map.new<u64, Climb>(),
+        bear_traps: BearTraps.new(),
         bosses: BossWorld.empty(),
         last_played: Vec.new<(u64, u64)>(),
         widest_stasis: 0.0f32,
@@ -510,6 +516,7 @@ pub fn ArkServer.new(
         fallen_sleepers: Vec.new<FallenSleeper>(),
         explorer_notes: ExplorerNoteState.new(),
         join_gifts: JoinGifts.new(),
+        hexagon_store: HexagonStore.new(),
         day_number: 1i32,
         day_time_secs: 43200.0f32,
         last_save_time: 0.0,
@@ -617,6 +624,7 @@ pub fn ArkServer.new(
         devices: Vec.new<DeviceSpec>(),
         battery_floors: Map.new<str, Option<f32>>(),
         spoil_book: SpoilBook.empty(),
+        loads: LoadBook.empty(),
         structure_spoil: Vec.new<SpoilProfile>(),
         species_spoil: Vec.new<SpoilProfile>(),
         dino_registry: DinoRegistry.empty(),
@@ -644,12 +652,14 @@ pub fn ArkServer.new(
         climate: Climate.empty(),
         weather: Weather.clear(),
         egg_indoors: Vec.new<bool>(),
+        egg_weather: Vec.new<EggWeather>(),
         respawns: ResourceRespawns.empty(),
         harvest: HarvestBook.empty(),
         dino_anims: DinoAnims.empty(),
         script_values: ScriptValues.empty(),
         creature_scripts: CreatureScripts.none(),
         shot_scripts: ShotScripts.none(),
+        weapon_scripts: WeaponScripts.none(),
         dino_rules: Vec.new<Option<DinoRules>>(),
         dino_ai: Vec.new<Option<DinoAi>>(),
         player_spoil: SpoilProfile.none(),
@@ -956,7 +966,7 @@ pub fn ArkServer.kill_player_actor(mut srv: ArkServer, ai: u64) -> Option<(Netwo
         }
     }
     let .Some((body_guid, inv_guid, moved)) = srv.leave_body(ai) else { return .None }
-    srv.gameplay.weight[ai] = srv.inventories[ai].total_weight()
+    srv.weigh(ai)
     srv.total_death_bags_dropped += 1u64
     // Notify owning peer that their inventory items now belong to the corpse
     for pi in 0..srv.peers.len() {
@@ -1057,10 +1067,12 @@ pub fn ArkServer.step_simulation_tick(mut srv: ArkServer, dt: f32) -> AiTickCoun
     srv.step_shelter(dt)
     srv.step_body_temperature()
     srv.step_survivor_status(dt)
+    srv.step_weapon_scripts(dt)
     srv.step_ranged(dt)
     srv.step_cryo()
     srv.step_turrets()
     srv.step_ladders()
+    srv.step_bear_traps()
     srv.step_structure_ally_range()
     // Tick death bag decay timers & Cave Artifact respawn timers (0 allocs)
     srv.structures.step_decay(dt)
@@ -1115,10 +1127,10 @@ pub fn ArkServer.step_simulation_tick(mut srv: ArkServer, dt: f32) -> AiTickCoun
                 drain_consumed_tame_food_from_inv(mut srv.inventories[i], mut srv.gameplay, i, srv.dino_rules)
                 srv.sync_remote_inventory_quantities(i, before_ids)
             }
+            if srv.gameplay.newly_tamed[i] != 0u8 { srv.grow_by_taming(i) }
             srv.name_tamer(i)
             if srv.gameplay.is_tamed[i] != 0u8 && srv.gameplay.taming_team_id[i] > 0i32 && cnt.tames_completed > 0u32 {
                 srv.tell_tamed(i)
-                srv.keep_base_maximums(i)
                 srv.tell_tame_maximums(i)
                 srv.gameplay.taming_team_id[i] = 0i32
             }

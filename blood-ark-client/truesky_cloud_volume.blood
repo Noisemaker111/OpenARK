@@ -39,7 +39,7 @@ pub struct TsCloudPasses {
 }
 
 /// @derived Engine/Binaries/ThirdParty/Simul/Win64/shaderbin/simul_gpu_clouds.fxo
-priv fn ts_cloud_kernel(fx: TsEffects, name: str, uav: str, wgsl: str, format: u32) -> Option<TsKernel> needs { WgpuFfi } {
+priv fn ts_cloud_kernel(fx: TsEffects, name: str, uav: str, wgsl: str, format: u32) -> Option<TsKernel> needs { std.sys.Env, std.sys.Fs, WgpuFfi } {
     for i in 0..fx.passes.len() {
         if fx.passes[i].name != name { continue }
         let uavs: Vec<TsUavFormat> = [TsUavFormat { name: uav.clone(), wgsl: wgsl.clone(), format }]
@@ -51,7 +51,7 @@ priv fn ts_cloud_kernel(fx: TsEffects, name: str, uav: str, wgsl: str, format: u
 /// The passes with their inputs that do not change: the storm mask (all ones without storms)
 /// and the random volume of seed 1. `.None` when the install lacks a pass or wgpu refuses one.
 /// @derived SimulClouds_MD.dll BaseGpuCloudGenerator::FillDensityGrid, CellularCloudGrid (RandomSeed)
-pub fn ts_cloud_passes(fx: TsEffects, grid: TsCloudGrid) -> Option<TsCloudPasses> needs { WgpuFfi } {
+pub fn ts_cloud_passes(fx: TsEffects, grid: TsCloudGrid) -> Option<TsCloudPasses> needs { std.sys.Env, std.sys.Fs, WgpuFfi } {
     let .Some(density) = ts_cloud_kernel(fx, "simul_gpu_clouds/gpu_density_compute/wrap", "targetTexture1", "r32float", WGPU_FMT_R32_FLOAT) else { return .None }
     let .Some(lighting) = ts_cloud_kernel(fx, "simul_gpu_clouds/gpu_lighting_compute/p0", "targetTexture1", "r32float", WGPU_FMT_R32_FLOAT) else { return .None }
     let .Some(transform) = ts_cloud_kernel(fx, "simul_gpu_clouds/gpu_transform_compute/p0", "targetTexture", "rgba8unorm", WGPU_FMT_RGBA8_UNORM) else { return .None }

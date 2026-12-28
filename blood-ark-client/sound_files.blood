@@ -41,6 +41,7 @@ priv fn SoundFiles.read_cue(mut f: SoundFiles, package: str) -> Result<SoundCue,
             if f.falloff(d.exports[i].props) is .Some(near) { cue.falloff = .Some(near) }
             cue.class = f.class(drop_ref(drop_prop(d.exports[i].props, "SoundClassObject")), package)
             if cue.class is .Some(k) { cue.group = .Some(f.board.now[k]) }
+            cue.reach = cue.reach_of(f.falloff_named(d.exports[i].props))
             return .Ok(cue)
         }
         if class_name == "SoundCue" { return f.cue_of(d, i, package) }
@@ -134,12 +135,12 @@ priv fn SoundFiles.node_settings(mut f: SoundFiles, mut n: SoundNode, mut cue: S
             n.pitch_dial = sound_dial(props, "PitchModulationParams")
         }
         .ParamCrossFade => {
-            n.param = drop_text(drop_prop(props, "ParamName"))
+            n.param = umg_ascii_lower(drop_text(drop_prop(props, "ParamName")))
             n.fades = sound_fades(props, "CrossFadeInput", "Distance", "Volume")
         }
         .DistanceCrossFade => { n.fades = sound_fades(props, "CrossFadeInput", "Distance", "Volume") }
         .Doppler => { n.doppler = drop_num(drop_prop(props, "DopplerIntensity"), 1.0f32) }
-        .Branch => { n.param = drop_text(drop_prop(props, "BoolParameterName")) }
+        .Branch => { n.param = umg_ascii_lower(drop_text(drop_prop(props, "BoolParameterName"))) }
         .VehicleEngine => {
             n.engine = drop_num(drop_prop(props, "CurrentRPM"), 0.0f32)
             n.engine_max = drop_num(drop_prop(props, "CurrentMaxRPM"), 0.0f32)
@@ -159,6 +160,10 @@ priv fn SoundFiles.node_settings(mut f: SoundFiles, mut n: SoundNode, mut cue: S
 /// @derived ShooterGame.pdb USoundBase::GetAttenuationSettingsToApply, USoundCue::GetAttenuationSettingsToApply
 priv fn SoundFiles.falloff(mut f: SoundFiles, props: Vec<DropProp>) -> Option<SoundFalloff> needs { std.sys.Fs } {
     if sound_yes(props, "bOverrideAttenuation", false) { return .Some(sound_falloff_of(drop_prop(props, "AttenuationOverrides"))) }
+    f.falloff_named(props)
+}
+
+priv fn SoundFiles.falloff_named(mut f: SoundFiles, props: Vec<DropProp>) -> Option<SoundFalloff> needs { std.sys.Fs } {
     let path = drop_object_path(drop_ref(drop_prop(props, "AttenuationSettings")))
     if path.is_empty() { return .None }
     if f.falloffs.lookup(path) is .Some(known) { return .Some(known) }
@@ -297,7 +302,7 @@ priv fn sound_dial(props: Vec<DropProp>, name: str) -> SoundDial {
     let k = sound_inside(drop_prop(props, name))
     let mode = drop_text(drop_prop(k, "ParamMode"))
     SoundDial {
-        name: drop_text(drop_prop(k, "ParameterName")), fallback: drop_num(drop_prop(k, "Default"), 1.0f32),
+        name: umg_ascii_lower(drop_text(drop_prop(k, "ParameterName"))), fallback: drop_num(drop_prop(k, "Default"), 1.0f32),
         min_in: drop_num(drop_prop(k, "MinInput"), 0.0f32), max_in: drop_num(drop_prop(k, "MaxInput"), 1.0f32),
         min_out: drop_num(drop_prop(k, "MinOutput"), 0.0f32), max_out: drop_num(drop_prop(k, "MaxOutput"), 1.0f32),
         mode: if mode == "MPM_Direct" { 2u8 } else if mode == "MPM_Abs" { 1u8 } else { 0u8 },

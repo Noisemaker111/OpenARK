@@ -1,0 +1,84 @@
+/// What an inventory weighs: each item by its own class, a glider or boot weights on top of what they are worn on, and
+/// what the carrier makes lighter. An Ankylosaurus carries metal at a fraction of its weight, an Argentavis at half.
+namespace blood_ark_server
+
+/// The list of an inventory component that makes items lighter or heavier to it.
+/// @derived ShooterGameServer.pdb UPrimalInventoryComponent::GetItemWeightMultiplier (0x007951c0)
+const WEIGHT_MULTIPLIERS: str = "ItemClassWeightMultipliers"
+/// `UPrimalItem::BlueprintWeight` of a class that sets none.
+/// @derived ShooterGameServer.pdb UPrimalItem::UPrimalItem (0x007a4cb0)
+const BLUEPRINT_WEIGHT: f32 = 0.05f32
+
+/// What the classes say about weight, read once.
+pub struct LoadBook {
+    /// `ItemClassWeightMultipliers` by species and by structure kind.
+    pub carriers: Vec<Vec<SpoilMultiplier>>
+    pub containers: Vec<Vec<SpoilMultiplier>>
+    /// Skins that weigh on what they are worn on (`bSkinAddWeightToSkinnedItem`), and blueprints with a weight of their own.
+    worn: Map<u16, f32>
+    blueprints: Map<u16, f32>
+}
+
+pub fn LoadBook.empty() -> LoadBook {
+    LoadBook { carriers: Vec.new<Vec<SpoilMultiplier>>(), containers: Vec.new<Vec<SpoilMultiplier>>(), worn: Map.new<u16, f32>(), blueprints: Map.new<u16, f32>() }
+}
+
+/// @derived cooked UPrimalItem bSkinAddWeightToSkinnedItem, BaseItemWeight, BlueprintWeight
+fn LoadBook.note_item(mut book: LoadBook, kind: u16, weighs_when_worn: bool, weight: f32, blueprint: f32) {
+    if weighs_when_worn { book.worn.insert(kind, weight) }
+    if blueprint != BLUEPRINT_WEIGHT { book.blueprints.insert(kind, blueprint) }
+}
+
+fn LoadBook.read_items(mut book: LoadBook, roots: ArkMapRoots) needs { std.sys.Fs } {
+    for kind in 1u16..=MAX_ITEM_KIND {
+        let package = package_of_class_path(item_spec(kind).blueprint_path)
+        book.note_item(
+            kind,
+            read_cooked_class_bool(roots, package, "bSkinAddWeightToSkinnedItem") ?? false,
+            item_spec(kind).weight_each,
+            read_cooked_class_f32(roots, package, "BlueprintWeight") ?? BLUEPRINT_WEIGHT,
+        )
+    }
+}
+
+/// What a carrier with `list` makes of the weight of item `kind`: the first entry its class falls under.
+/// @derived ShooterGameServer.pdb UPrimalInventoryComponent::GetItemWeightMultiplier (0x007951c0)
+fn SpoilBook.lightens(book: SpoilBook, list: Vec<SpoilMultiplier>, kind: u16) -> f32 {
+    if list.is_empty() || kind.to_u64() >= book.rules.len() { return 1.0f32 }
+    for i in 0..list.len() {
+        if list[i].covers(book.rules[kind.to_u64()]) { return list[i].multiplier }
+    }
+    1.0f32
+}
+
+/// What `inv` weighs to whoever holds it at `at`.
+/// @derived ShooterGameServer.pdb UPrimalInventoryComponent::GetInventoryWeight (0x0077c3f0), UPrimalItem::GetItemWeight (0x007cd430)
+fn ArkServer.load_of(srv: ArkServer, at: InventoryRef, inv: ActorInventory) -> f32 {
+    let list = match at {
+        .Actor { i } => {
+            let species = if i < srv.gameplay.len() { srv.gameplay.species_id[i].to_u64() } else { srv.loads.carriers.len() }
+            if species < srv.loads.carriers.len() { srv.loads.carriers[species].clone() } else { Vec.new<SpoilMultiplier>() }
+        }
+        .Structure { i } => {
+            let kind = srv.structures.structures[i].kind.to_u64()
+            if kind < srv.loads.containers.len() { srv.loads.containers[kind].clone() } else { Vec.new<SpoilMultiplier>() }
+        }
+        _ => Vec.new<SpoilMultiplier>()
+    }
+    let total = 0.0f32
+    for n in 0..inv.items.len() {
+        let it = inv.items[n]
+        if it.is_engram { continue }
+        if it.is_blueprint { total += srv.loads.blueprints.lookup(it.kind) ?? BLUEPRINT_WEIGHT; continue }
+        let worn = if it.skin == ITEM_NONE { 0.0f32 } else { srv.loads.worn.lookup(it.skin) ?? 0.0f32 }
+        total += (srv.workshop_mods.effective_item_weight(it.kind) + worn) * it.quantity.to_f32() * srv.spoil_book.lightens(list, it.kind)
+    }
+    total
+}
+
+/// Weighs what `ai` carries again, after it changed.
+/// @derived ShooterGameServer.pdb UPrimalCharacterStatusComponent::UpdateWeightStat (0x00564d60)
+fn ArkServer.weigh(mut srv: ArkServer, ai: u64) {
+    if ai >= srv.gameplay.len() || ai >= srv.inventories.len() { return }
+    srv.gameplay.weight[ai] = srv.load_of(.Actor { i: ai }, srv.inventories[ai])
+}

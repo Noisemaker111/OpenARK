@@ -169,7 +169,7 @@ fn ArkServer.upload_item(mut srv: ArkServer, pi: u64, ai: u64, id: ItemNetId, wa
     if info is .Some(shown) {
         let _ = srv.send_pc_rpc(pi, "ClientAddItemToArk", [RepPropValue.Object { v: inv }, shown, .Bool { v: false }])
     }
-    srv.gameplay.weight[ai] = srv.inventories[ai].total_weight()
+    srv.weigh(ai)
 }
 
 /// @derived ShooterGameServer.pdb AShooterPlayerController::ServerAddItemFromArkInventory_Implementation bServerAllowArkDownload, ClientFailedToAddItemFromArkInventory
@@ -195,7 +195,7 @@ fn ArkServer.download_item(mut srv: ArkServer, pi: u64, ai: u64, id: ItemNetId, 
         let args = srv.encode_client_add_item_for_peer(pi, inv, srv.inventories[ai], slot, ClientAddItemOptions { equip_item: false, show_hud: true })
         let _ = srv.send_pc_rpc(pi, "ClientAddActorItem", args)
     }
-    srv.gameplay.weight[ai] = srv.inventories[ai].total_weight()
+    srv.weigh(ai)
 }
 
 /// Everything the ARK would refuse goes into an item cache at the survivor's feet.

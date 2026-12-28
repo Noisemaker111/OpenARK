@@ -61,9 +61,8 @@ bunches wait stands in), per-actor net priority beyond distance, and viewers oth
    grab, roll), per-target targeting desire
    under the aggro (taken as equal), allied tribes' tames defending a survivor, the six-entry aggro cap,
    pack and Blueprint overrides.
-   Idle walking still circles the spot a dino loaded at with made-up pauses; branch `wander-from-game-data` has the real
-   destination pick, waits and restart on waking. It is not landed because the scorer counts which dinos a recorded random
-   walk brought to the edge of view, so any change to walking wins or loses a few of them by chance.
+   Idle wild walkers pick their next place, walk and pause as ARK's do (`wandering.blood`). The scorer
+   counts which creatures a random walk brought into view, so a change to walking moves a few features by chance.
 4. **Survival stats and crafting**: survivors take fall damage (cooked `MaxFallSpeed`,
    `FallDamageMultiplier`), lose breath under water and drown (`survivor_environment.blood`).
    Mortar and Pestle, Smithy and Fabricator craft from their cooked inventory lists through the
@@ -349,6 +348,13 @@ explosions on creatures, survivors and structures. Guns, launchers, ammunition a
 `gear_items.blood` (rebuilt with `bun blood-ark-server/gen-gear.ts`). Ammunition goes on a weapon by
 the ammunition Blueprint's own item list.
 
+A held weapon whose class has scripts gets a script object while it is in hand (`script_weapons.blood`,
+`blood-ark-bpvm/weapon_life.blood`): its scripts let it fire or not, set the rounds a shot takes, swing it, settle whom it hurts
+and how much, act on its second button, aiming, reload and flashlight, wear and load it, and put it away. Missing: calls its
+script makes to and from players' games (the Tek bow's choice of arrow, the glow stick's), another projectile chosen by script,
+what a script spawns, how long an animation a script plays lasts, script damage to structures, fists' scripts, and weapons
+outside the item catalog (`gear_items.blood`), which do not fire yet (the Tek sniper).
+
 A projectile flies by its class's own gravity, drag, top speed, bounce and chase (`shot_flight.blood`), and one whose class has
 scripts gets a script object that flies with it (`script_shots.blood`, `blood-ark-bpvm/shot_life.blood`): its scripts start it,
 turn it, let it pass, bounce, explode and end it. Missing: what those scripts spawn (oil slicks, clusters' fragments) is not in
@@ -408,8 +414,9 @@ Also the Chemistry Bench, Industrial Forge, Grill and Cooker, Beer Barrel, firep
 trough, bookshelf, large storage box, tree tap, trophy bases, lamps, double doors and doorframes,
 giant trapdoors, wood cage, large walls, fence supports, spike walls, flags, table, gravestone,
 painting canvas, war map and tree platforms; every engram item and ingredient is in the catalog.
+Bear traps close on whoever steps in, hold them and wear out (`bear_traps.blood`).
 Tames eat from their tribe's or an ally's feeding trough (babies from a tenth grown).
-Missing: elevators, seats, war drums, Modern and Tek beds, bear traps, sea mine, cannon, water
+Missing: elevators, seats, war drums, Modern and Tek beds, sea mine, cannon, water
 tanks, flex pipes and wires; spikes do no damage, the tree tap
 and beer barrel make nothing, trophies and paintings show nothing, and tree platforms only stand.
 A survivor stands on every placed piece but doors at the height of the collision its own mesh cooks
