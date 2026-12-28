@@ -1,0 +1,107 @@
+/// The hands with a tool in them: the montages its blueprint gives it, played over the sequence its animation blueprint rests in.
+/// How they play and what they make of the bones is asked of ARK's own functions (`docs/client-answers.md`, Animations).
+namespace blood_ark_client
+
+/// The slot every tool's montages are in.
+const TOOL_SLOT: str = "TheAnimSlot"
+
+/// What a tool does with the hands.
+@derive(Copy, Eq, Show)
+pub enum ToolMove { TakenOut, Fires, Strikes, Loads }
+
+/// @derived ShooterGame.pdb AShooterWeapon::Mesh1P
+pub struct ToolHands {
+    priv files: AnimFiles
+    priv bones: AnimBones
+    priv body: AnimBody
+    priv rests: PlayingAnim
+    priv rests_as: u64
+    /// How much of the slot is seen.
+    priv seen: f32 = 0.0f32
+    priv moves: Vec<(ToolMove, u64)> = []
+    /// Seconds from a shot to the next, after which one that is empty is loaded.
+    priv between_shots_s: f32 = 0.0f32
+    priv loads_in_s: Option<f32> = .None
+    /// The strikes are rolled among.
+    priv dice: u32 = 1u32
+}
+
+/// @derived ShooterGame.pdb AShooterWeapon::EquipAnim, AShooterWeapon::FireAnim, AShooterWeapon::MeleeAnimList, AShooterWeapon::ReloadAnim
+pub fn ToolHands.read(content_root: str, blueprint: str) -> Result<ToolHands, str> needs { std.sys.Fs } {
+    let content = drop_content(content_root)
+    let chain = match drop_chain(content, blueprint) { .Ok(x) => x.clone(), .Err(e) => return .Err(e.clone()) }
+    let nodes = drop_nodes(chain)
+    let graph = ""
+    for i in 0..nodes.len() { if nodes[i].name == "WeaponMesh1P" { graph = drop_ref_package(drop_ref(drop_prop(nodes[i].props, "AnimBlueprintGeneratedClass"))) } }
+    if graph.is_empty() { return .Err("$blueprint moves no hands") }
+    let g = match AnimGraph.read(content, graph) { .Ok(x) => x, .Err(e) => return .Err(e.clone()) }
+    let .Some((resting, rate)) = g.at_rest(TOOL_SLOT) else { return .Err("$graph rests in no sequence") }
+    let (files, bones) = (AnimFiles.at(content_root), AnimBones.at(content_root))
+    let of = match files.animation(resting) { .Ok(x) => x, .Err(e) => return .Err(e.clone()) }
+    let rests_as = match bones.sequence(resting) { .Ok(x) => x, .Err(e) => return .Err(e.clone()) }
+    let h = ToolHands {
+        rests: PlayingAnim.of(files.book, of, rate, true), rests_as, body: AnimBody { skeleton: files.book.pictures[of].skeleton.clone() }, files: move files, bones: move bones,
+        between_shots_s: drop_num(drop_class_field(chain, "WeaponConfig", "TimeBetweenShots"), 0.0f32),
+    }
+    let strikes = drop_items(drop_class_value(chain, "MeleeAnimList")).map { v => drop_ref(drop_prop(drop_inside(.Some(v.clone())), "Pawn1P")) }
+    if strikes.is_empty() { strikes = [drop_ref(drop_class_field(chain, "MeleeAnim", "Pawn1P"))] }
+    let all: Vec<(ToolMove, Vec<str>)> = [
+        (.TakenOut, [drop_ref(drop_class_field(chain, "EquipAnim", "Pawn1P"))]), (.Fires, [drop_ref(drop_class_field(chain, "FireAnim", "Pawn1P"))]),
+        (.Strikes, strikes), (.Loads, [drop_ref(drop_class_field(chain, "ReloadAnim", "Pawn1P"))]),
+    ]
+    for i in 0..all.len() {
+        for k in 0..all[i].1.len() {
+            let path = drop_ref_package(all[i].1[k])
+            if path.is_empty() { continue }
+            let montage = match h.files.animation(path) { .Ok(x) => x, .Err(e) => return .Err(e.clone()) }
+            if h.bones.montage(h.files.book, montage) is .Err(e) { return .Err(e.clone()) }
+            h.moves.push((all[i].0, montage))
+        }
+    }
+    .Ok(h)
+}
+
+/// Plays one of the montages for this; gives how many seconds it takes, 0 for a tool that has none.
+/// @derived ShooterGame.pdb AShooterWeapon::PlayWeaponAnimationEx, AShooterWeapon::SelectMeleeAttackAnim, AShooterWeapon::HandleFiring
+pub fn ToolHands.play(mut h: ToolHands, does: ToolMove) -> f32 {
+    let its: Vec<u64> = []
+    for i in 0..h.moves.len() { if h.moves[i].0 == does { its.push(h.moves[i].1) } }
+    if its.is_empty() { return 0.0f32 }
+    h.dice = std.u32.wrapping_add(std.u32.wrapping_mul(h.dice, 214013u32), 2531011u32)
+    let long = h.body.play_as_made(h.files.book, its[((h.dice >> 16u32) & 0x7FFFu32).to_u64() % its.len()], 1.0f32, false)
+    h.loads_in_s = .None
+    long
+}
+
+/// Another tool was in the hands before.
+/// @derived ShooterGame.pdb AShooterWeapon::OnEquip
+pub fn ToolHands.take_out(mut h: ToolHands) {
+    h.body.montages.clear()
+    let _ = h.play(.TakenOut)
+}
+
+/// A shot from a tool that holds only one is followed by the next being put in.
+pub fn ToolHands.shoot_last(mut h: ToolHands) {
+    let _ = h.play(.Fires)
+    h.loads_in_s = .Some(h.between_shots_s)
+}
+
+/// @derived ShooterGame.pdb UAnimInstance::UpdateAnimation
+pub fn ToolHands.step(mut h: ToolHands, dt: f32) {
+    if h.loads_in_s is .Some(left) { if left <= dt { let _ = h.play(.Loads) } else { h.loads_in_s = .Some(left - dt) } }
+    h.body.begin(dt)
+    let (seen, below) = h.body.slot(h.files.book, TOOL_SLOT)
+    h.seen = seen
+    if below > ANIM_WEIGHT_MIN { h.rests.step(h.files.book, dt, below, mut h.body.moments) }
+    let _ = h.body.finish(h.files.book, dt)
+}
+
+/// The bones of the skeleton the tool and its hands move on.
+pub fn ToolHands.skeleton(h: ToolHands) -> Vec<SkelBone> { h.bones.body(h.body.skeleton) }
+
+/// Where the tool's bones and the arms' are, in the space of the tool.
+/// @derived ShooterGame.pdb UAnimInstance::EvaluateAnimation, FAnimNode_Slot::Evaluate
+pub fn ToolHands.pose(h: ToolHands, bones: [SkelBone]) -> Vec<SkelTransform> {
+    let below = h.bones.pose(bones, h.rests_as, h.rests.at, AnimHold {})
+    pose_to_cs(bones, h.body.slot_pose(h.files.book, h.bones, bones, TOOL_SLOT, h.seen, below))
+}

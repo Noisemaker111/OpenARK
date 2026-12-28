@@ -276,7 +276,7 @@ priv fn trait_mark(column: f32, mark: u8) -> u8 { if column != 0.0f32 { mark } e
 priv fn attack_mark(column: f32, mark: u32) -> u32 { if column != 0.0f32 { mark } else { 0u32 } }
 
 /// Whether an input is a word or a whole number, and not one of ARK's floats: those have eight digits.
-priv fn is_plain(column: str, cell: str) -> bool { cell.len() != 8u64 || column == "target" || column == "mode" || column == "attacker" || column == "type" || column.ends_with(".who") }
+priv fn is_plain(column: str, cell: str) -> bool { cell.len() != 8u64 || cell.contains(",") || column == "target" || column == "mode" || column == "attacker" || column == "type" || column.ends_with(".who") }
 
 /// Whether a column is a place or a size: what a sum of places can be off by grows with these.
 priv fn is_place(column: str) -> bool { column.starts_with("at.") || column.starts_with("ground.") || column == "half_height" }
