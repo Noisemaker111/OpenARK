@@ -132,12 +132,32 @@ def class_of(a, name, parent=None):
 
 def _static_class(m):
     def make(a):
-        places = a.class_pointers.get(m[1], ())
+        # Classes of the same shape share one body, and then the place to fill says which it is.
+        kind = a.class_kept_at.get(a.arg(2), m[1])
+        places = a.class_pointers.get(kind, ())
         if len(places) != 1:
-            raise Unanswered(f"class {m[1]} is kept in {len(places)} globals")
+            raise Unanswered(f"class {kind} is kept in {len(places)} globals")
         for rva in places:
-            a.write(BASE + rva, struct.pack("<Q", class_of(a, m[1])))
+            a.write(BASE + rva, struct.pack("<Q", class_of(a, kind)))
     return make
+
+
+def _interface(a):
+    """`GetInterfaceAddress(Object, U<Name>)`: the part of the object whose functions are its class's own of `I<Name>`."""
+    obj, wanted = a.arg(0), a.class_names[a.arg(1)]
+    cls = a.u64(obj + 0x10)
+    while cls:
+        kind = a.class_names[cls]
+        table = a.by_mangled.get(f"??_7{kind}@@6BI{wanted[1:]}@@@")
+        if table:
+            pointer = struct.pack("<Q", BASE + (table if isinstance(table, int) else table[0]))
+            body = bytes(a.uc.mem_read(obj, a.layouts.size(kind)))
+            at = next((k for k in range(0, len(body), 8) if body[k:k + 8] == pointer), None)
+            if at is None:
+                raise Unanswered(f"no {wanted} in this {kind}")
+            return obj + at
+        cls = a.get(cls, "UClass", "SuperStruct")
+    return 0
 
 
 def constructor(name):
@@ -305,6 +325,7 @@ def install(a):
     a.answer("UObject::ProcessEvent", _event)
     a.answer("AActor::ProcessEvent", _event)
     a.answer_all(r"GetPrivateStaticClassBody<(\w+)>", _static_class)
+    a.answer("UObjectBaseUtility::GetInterfaceAddress", _interface)
     a.answer("FPostConstructInitializeProperties::AssertIfSubobjectSetupIsNotAllowed", lambda a: None)
     a.answer_all(r"FPostConstructInitializeProperties::CreateDefaultSubobject<(\w+),(\w+)>", _subobject)
     a.answer_all(r"FPostConstructInitializeProperties::SetDefaultSubobjectClass<(\w+)>", _subobject_class)
