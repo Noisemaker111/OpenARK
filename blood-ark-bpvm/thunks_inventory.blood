@@ -394,7 +394,7 @@ pub fn call_inventory_thunk(
         }
         "getweaponclipammo" => {
             let ammo = match target {
-                .Some(id) => match host_get_prop_opt(host, id, "ItemQuantity") { .Some(pv) => pv.as_i32(), .None => 0i32 }
+                .Some(id) => match host_get_prop_opt(host, id, "WeaponClipAmmo") { .Some(pv) => pv.as_i32(), .None => 0i32 }
                 .None => 0i32
             }
             .Some(.Int(ammo))
@@ -572,6 +572,9 @@ pub fn call_inventory_thunk(
                         }
                         host.inventories.insert(link.0.id, move inv)
                     }
+                } else {
+                    // An item outside the scripts' own inventories holds it itself.
+                    host.keep(obj_id, "ItemDurability", .Float(f32_max_val(host.held_num(obj_id, "ItemDurability") + delta, 0.0f32)))
                 }
             }
             .None

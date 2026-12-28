@@ -157,6 +157,7 @@ pub fn ArkServer.reload_held_weapon(mut srv: ArkServer, pi: u64) needs { std.sys
         let _ = srv.send_char_rpc(pi, "ClientPlayAnimation", args.clone())
         srv.multicast_pawn_rpc(pi, "ClientPlayAnimation", args)
     }
+    srv.tell_weapon(pi, ai, .Reloads)
 }
 
 /// How many rounds the clip in `slot` would take from what the survivor carries.
@@ -192,7 +193,7 @@ fn ArkServer.step_held_weapons(mut srv: ArkServer) needs { std.sys.Fs } {
 }
 
 /// @derived ShooterGameServer.pdb AShooterWeapon::ReloadWeapon (0x00f4d1b0) ClientSetClipAmmo, WeaponClipAmmo, ConsumeAmmoItem
-priv fn ArkServer.finish_reload(mut srv: ArkServer, pi: u64, ai: u64) {
+priv fn ArkServer.finish_reload(mut srv: ArkServer, pi: u64, ai: u64) needs { std.sys.Fs } {
     let .Some(slot) = srv.held_slot(ai) else { return }
     let .Some(p) = srv.loaded_profile(ai, slot) else { return }
     let s = srv.ranged.profiles[p].stats
@@ -202,11 +203,12 @@ priv fn ArkServer.finish_reload(mut srv: ArkServer, pi: u64, ai: u64) {
     srv.send_clip(pi, rounds, false)
     if s.consume_on_reload && add > 0u32 { srv.take_ammo(pi, ai, s.ammo_kind, if s.full_reload_single { 1u32 } else { add }) }
     srv.replicate_ammo(pi, ai)
+    srv.tell_weapon(pi, ai, .Reloaded)
 }
 
 /// Puts the held weapon away for bare hands: the clients play it, then the weapon goes.
 /// @derived ShooterGameServer.pdb AShooterCharacter::ServerGiveDefaultWeapon_Implementation (0x00b1fc70), StartWeaponSwitch StartUnequip, FinishWeaponSwitch after WeaponUnequipDelay
-fn ArkServer.put_weapon_away(mut srv: ArkServer, pi: u64, ai: u64) {
+fn ArkServer.put_weapon_away(mut srv: ArkServer, pi: u64, ai: u64) needs { std.sys.Fs } {
     if srv.inventories[ai].equipped_item_id is .None && !srv.player_calls.map_held.contains(ai) { return }
     for item_ref in mut srv.inventories[ai].items {
         if item_ref.is_held() { item_ref.equipped = false; item_ref.in_hand = false }
@@ -218,13 +220,14 @@ fn ArkServer.put_weapon_away(mut srv: ArkServer, pi: u64, ai: u64) {
 /// Starts putting away what is in survivor `pi`'s hands, fists included. Call it before the inventory
 /// names the next weapon: that one appears when the switch ends.
 /// @derived ShooterGameServer.pdb AShooterCharacter::StartWeaponSwitch (0x00b21060) StartUnequip, NextWeaponItemID, FinishWeaponSwitch after WeaponUnequipDelay
-fn ArkServer.start_weapon_switch(mut srv: ArkServer, pi: u64) {
+fn ArkServer.start_weapon_switch(mut srv: ArkServer, pi: u64) needs { std.sys.Fs } {
     if srv.ranged.shooters.lookup(pi) is .Some(state) && state.away_at >= 0.0 { return }
     let _ = srv.send_weapon_rpc(pi, "StartUnequip", Vec.new<RepPropValue>())
     srv.show_weapon_call(pi, srv.held_weapon_cache(pi), "StartUnequip", Vec.new<RepPropValue>())
     let state = ShooterState.idle()
     state.away_at = srv.world_time_secs() + UNEQUIP_DELAY
     srv.ranged.shooters.insert(pi, state)
+    if srv.peers[pi].player_actor_idx is .Some(ai) { srv.tell_weapon(pi, ai, .PutAway) }
 }
 
 /// Puts the weapon the inventory names in survivor `pi`'s hands, or leaves them bare.

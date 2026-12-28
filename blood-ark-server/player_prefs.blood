@@ -88,6 +88,7 @@ pub fn ArkServer.handle_pawn_pref_rpc(mut srv: ArkServer, pi: u64, rpc: DecodedR
         if rpc.args.is_empty() { return true }
         let .Bool { v: aiming } = rpc.args[0] else { return true }
         if aiming { srv.aiming.insert(ai) } else { let _ = srv.aiming.remove(ai) }
+        srv.tell_weapon(pi, ai, .Aimed { on: aiming })
     } else {
         srv.put_weapon_away(pi, ai)
         if srv.peers[pi].blood_compat {
