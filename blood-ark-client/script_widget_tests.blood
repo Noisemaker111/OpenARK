@@ -1,0 +1,21 @@
+namespace blood_ark_client
+
+@tag("game-files")
+test "widget scripts construct the actual Player HUD and release it with its controls" {
+    provide { std.sys.Host } {
+        let root = std.sys.Env.var("OPENARK_SCRIPT_CONTENT") ?? return
+        let files = drop_content(root)
+        let bank = UmgAssetBank.new()
+        let doc = decode_umg_blueprint_from_seekfree("$root/PrimalEarth/UI/PlayerHUDNew.uasset", "PlayerHUDNew_C", .None, mut bank)?
+        let s = ClientScripts.new("Test")
+        let tree = ScreenTree {}
+        tree.open(mut s, files, .None, doc, true)
+        assert(!tree.slots.is_empty() && !tree.members.is_empty())
+        assert(s.host.has_run("PlayerHUDNew_C", "Construct"))
+        let root_id = tree.members[0].id
+        let element = tree.slots[0].id
+        assert(s.host.get_owner(element) == .Some(root_id))
+        tree.close(mut s.host)
+        assert(!tree.opened && !s.host.is_valid_object(root_id) && !s.host.is_valid_object(element))
+    }
+}

@@ -1,0 +1,175 @@
+/// The player HUD and the screens the inventory actually mounts. Each scope owns one instance,
+/// even when many siblings use the same cooked class.
+namespace blood_ark_client
+
+struct ScreenStart {
+    package: str
+    scope: str
+    parent: str
+    field: str
+}
+
+struct ScreenMember {
+    id: blood_ark_bpvm.ObjectId
+    scope: str
+    package: str
+}
+
+struct ScreenSlot {
+    id: blood_ark_bpvm.ObjectId
+    node: u64
+    owner: blood_ark_bpvm.ObjectId
+}
+
+struct ScreenTree {
+    opened: bool = false
+    members: Vec<ScreenMember> = []
+    slots: Vec<ScreenSlot> = []
+    pressed: Option<u64> = .None
+    down: bool = false
+    clicks: Map<u64, str> = Map.new()
+}
+
+/// The same top-level classes that UmgHudUi.load and UmgInventoryUi.load mount in the viewport.
+/// @derived UUI_Hub::InventoryUITemplate, UUI_Inventory, UPlayerHUDUI::AddToViewport
+fn viewport_classes(hud: bool) -> Vec<ScreenStart> {
+    if hud { return [ScreenStart { package: "/Game/PrimalEarth/UI/PlayerHUDNew", scope: "playerhudnew_c", parent: "", field: "" }] }
+    [ScreenStart { package: "/Game/PrimalEarth/UI/Hub", scope: "hub_c", parent: "", field: "" },
+     ScreenStart { package: "/Game/PrimalEarth/UI/Inventory/InventoryMenu2", scope: "hub_c/submenuswitcher/inventorymenu2_c", parent: "", field: "" },
+     ScreenStart { package: "/Game/PrimalEarth/UI/Inventory/StructureStatsPanel", scope: "structurestatspanel", parent: "", field: "" }]
+}
+
+/// Find a dynamically mounted panel by its full scope in the decoded document.
+fn screen_scope(doc: UmgDocument, name: str) -> str {
+    for n in doc.nodes {
+        let end = n.scope_path.rfind("/") catch { NotFound => continue }
+        let owner = n.scope_path[0u64..end].clone()
+        if owner == name || owner.ends_with("/$name") { return owner }
+    }
+    ""
+}
+
+/// Every nested receiver is named by the imported widget class on its parent, never by a method name.
+/// @derived ShooterGame.pdb UWidgetBlueprintGeneratedClass::InitializeWidget, UUserWidget::RebuildWidget
+fn screen_classes(files: DropContent, hud: bool, doc: Option<UmgDocument>) -> Vec<ScreenStart> needs { std.sys.Fs } {
+    let todo = viewport_classes(hud)
+    let out = Vec.new<ScreenStart>()
+    let seen: Set<str> = Set.new()
+    let at = 0u64
+    while at < todo.len() {
+        let entry = todo[at].clone()
+        at += 1u64
+        if doc is .Some(live) { entry.scope = screen_scope(live, entry.scope) }
+        if entry.scope.is_empty() || !seen.insert(entry.scope.clone()) || entry.scope.split("/").len() > UMG_NEST_DEPTH.to_u64() { continue }
+        let .Ok(raw) = drop_read(files, entry.package) else { continue }
+        let inner = read_umg_blueprint(raw.view_of(), entry.package) catch { Ue4Error { .. } => continue }
+        for n in inner.nodes {
+            if mounted_blueprint(n.screen_package) {
+                todo.push(ScreenStart { package: n.screen_package.clone(), scope: "${entry.scope}/${n.scope_path}", parent: entry.scope.clone(), field: n.name.clone() })
+            }
+        }
+        out.push(move entry)
+    }
+    out
+}
+
+/// Only the named component and delegate on this class can call the bound function.
+/// @derived ShooterGame.pdb UComponentDelegateBinding::BindDynamicDelegates
+fn screen_buttons(files: DropContent, package: str) -> Map<str, str> needs { std.sys.Fs } {
+    let buttons: Map<str, str> = Map.new()
+    let .Ok(chain) = drop_chain(files, package) else { return buttons }
+    for d in chain {
+        for ex in d.exports {
+            if ex.class_name != "ComponentDelegateBinding" { continue }
+            for item in drop_items(drop_prop(ex.props, "ComponentDelegateBindings")) {
+                let p = drop_inside(.Some(item.clone()))
+                if drop_text(drop_prop(p, "DelegatePropertyName")) != "OnClicked" { continue }
+                let widget = drop_text(drop_prop(p, "ComponentPropertyName"))
+                let method = drop_text(drop_prop(p, "FunctionNameToBind"))
+                if widget.is_empty() || method.is_empty() || buttons.contains(widget) { continue }
+                buttons.insert(widget, method)
+            }
+        }
+    }
+    buttons
+}
+
+/// Build children and assign the named properties before any Construct can inspect them.
+/// @derived ShooterGame.pdb UWidgetBlueprintGeneratedClass::InitializeWidget, UUserWidget::Construct
+/// @runs UUserWidget::WidgetTree
+fn ScreenTree.open(mut tree: ScreenTree, mut scripts: ClientScripts, files: DropContent, pc: Option<blood_ark_bpvm.ObjectId>,
+                   doc: UmgDocument, hud: bool) needs { std.sys.Fs } {
+    tree.opened = true
+    let owners: Map<str, blood_ark_bpvm.ObjectId> = Map.new()
+    let starts = screen_classes(files, hud, .Some(doc.clone()))
+    for row in starts {
+        let class = scripts.load_class(files, row.package) ?? continue
+        let id = scripts.host.memory.spawn_object(row.scope, class)
+        if pc is .Some(owner) { scripts.host.set_owner(id, owner) }
+        owners.insert(row.scope.clone(), id)
+        if owners.lookup(row.parent) is .Some(parent) { scripts.host.keep(parent, row.field, .Object(.Some(id))) }
+        tree.members.push(ScreenMember { id, package: row.package.clone(), scope: row.scope.clone() })
+    }
+    for member in tree.members {
+        let buttons = screen_buttons(files, member.package)
+        for node in doc.nodes {
+            let end = node.scope_path.rfind("/") catch { NotFound => continue }
+            if node.scope_path[0u64..end] != member.scope || owners.contains(node.scope_path) { continue }
+            let id = scripts.host.memory.spawn_object(node.scope_path, node.class_name)
+            scripts.host.set_owner(id, member.id)
+            scripts.host.keep(member.id, node.name, .Object(.Some(id)))
+            scripts.host.keep(id, "Text", .Text(blood_ark_bpvm.FText.from_string(node.text)))
+            scripts.host.keep(id, "bIsEnabled", .Bool(!node.is_disabled))
+            if buttons.lookup(node.name) is .Some(method) { tree.clicks.insert(node.id, method.clone()) }
+            tree.slots.push(ScreenSlot { id, node: node.id, owner: member.id })
+        }
+    }
+    for i in 0..tree.members.len() {
+        let member = tree.members[tree.members.len() - 1u64 - i]
+        let _ = scripts.host.raise(member.id, "Construct", [])
+    }
+}
+
+fn ScreenTree.close(mut tree: ScreenTree, mut host: blood_ark_bpvm.ArkNativeHost) {
+    if !tree.opened { return }
+    for member in tree.members { host.destroy_actor(member.id) }
+    for slot in tree.slots { host.destroy_actor(slot.id) }
+    tree = ScreenTree {}
+}
+
+/// Listen to the same painted hit boxes that the inventory uses. Dragging off the button cancels a click.
+/// @derived ShooterGame.pdb SButton::OnMouseButtonUp, UButton::SlateHandleClicked
+fn ScreenTree.pointer(mut tree: ScreenTree, mut host: blood_ark_bpvm.ArkNativeHost, input: WindowPollState, hits: [UmgHitEntry]) {
+    let down = (input.key_mask & WIN_KEY_LMB) != 0u32
+    if tree.down == down { return }
+    tree.down = down
+    let was = std.mem.replace(mut tree.pressed, .None)
+    let hit = umg_hit_test(hits, input.mouse_x.to_f32(), input.mouse_y.to_f32()) ?? return
+    if !hit.scope_path.starts_with("hub_c/") { return }
+    let method = tree.clicks.lookup(hit.node_id) ?? return
+    if down { tree.pressed = .Some(hit.node_id); return }
+    if was != .Some(hit.node_id) { return }
+    for slot in tree.slots {
+        if slot.node == hit.node_id && host.held(slot.id, "bIsEnabled").as_bool() {
+            let _ = host.raise(slot.owner, method, [])
+            break
+        }
+    }
+}
+
+/// The screen owns its script objects for as long as it stays in the viewport.
+fn LiveUdpSession.screen_frame(mut sess: LiveUdpSession, ui: UmgInventoryUi, hud: UmgHudUi, show_hud: bool, inventory: bool,
+                               input: WindowPollState) needs { std.sys.Fs } {
+    if sess.files is .None { sess.files = .Some(drop_content(ui.content_root)) }
+    let .Some(files) = sess.files else { return }
+    let s = std.mem.replace(mut sess.scripts, .None) ?? ClientScripts.new(sess.welcome_level)
+    let pc = s.actors.lookup(sess.channel_actors.lookup(CLIENT_CH_PLAYER_CONTROLLER) ?? 0u32)
+    if show_hud && hud.base_doc is .Some(doc) {
+        if !sess.hud_scripts.opened { sess.hud_scripts.open(mut s, files, pc, doc, true) }
+    } else { sess.hud_scripts.close(mut s.host) }
+    if inventory && ui.base_doc is .Some(doc) {
+        if !sess.menu_scripts.opened { sess.menu_scripts.open(mut s, files, pc, doc, false) }
+        sess.menu_scripts.pointer(mut s.host, input, ui.last_hits.view_of())
+    } else { sess.menu_scripts.close(mut s.host) }
+    sess.scripts = .Some(move s)
+}
