@@ -241,7 +241,8 @@ priv fn ArkServer.mark_structure_hit(mut srv: ArkServer, ai: u64, team: i32, by:
     if !t.on("bDisplayHitMarker") { return }
     if !srv.mode_flag("ServerSettings", "AllowHitMarkers", true) { return }
     let .Some(pi) = srv.peer_of(ai) else { return }
-    let _ = srv.send_pc_rpc(pi, if team == by || srv.tribes_allied(team, by) { "PlayHitMarkerStructureAlly" } else { "PlayHitMarkerStructure" }, Vec.new<RepPropValue>())
+    let friendly = team == by || srv.tribes_allied(team, by)
+    let _ = srv.send_pc_rpc(pi, if friendly { "PlayHitMarkerStructureAlly" } else { "PlayHitMarkerStructure" }, Vec.new<RepPropValue>())
 }
 
 /// Whether the game's data names something to show where an enemy's structure fell.

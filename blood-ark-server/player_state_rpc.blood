@@ -21,7 +21,7 @@ fn ArkServer.handle_ps_rpc(mut srv: ArkServer, pi: u64, rpc: DecodedRpc) needs {
         srv.send_spawn_points(pi, ignore)
         return
     }
-    if srv.handle_order_group_rpc(pi, rpc) || srv.handle_governance_rpc(pi, rpc) || srv.handle_create_survivor_rpc(pi, rpc) { return }
+    if srv.handle_admin_list_call(pi, rpc.function_name) || srv.handle_order_group_rpc(pi, rpc) || srv.handle_governance_rpc(pi, rpc) || srv.handle_create_survivor_rpc(pi, rpc) { return }
     let my_id = srv.player_id(pi)
     if rpc.function_name == "ServerRequestCreateNewTribe" {
         srv.total_gameplay_rpcs += 1u64
