@@ -360,6 +360,15 @@ that cannot cross yet, none, and the log says why. Missing: picks that move item
 engine values other than its lock; actors a script spawns and messages it shows; commands a mod's own window sends back; and
 the script hearing of a pick the engine handles itself (switching on, locking).
 
+An item whose class has scripts is asked and told (`item_scripts.blood`, `blood-ark-bpvm/item_life.blood`): whether it may be used,
+what using it does, what putting it on and taking it off does, and what stands in the way of making it. Its scripts see what the
+survivor or creature carries, and what they take, give or wear down there is done to the real inventory. Mutagen raises a tame
+once (`mutagen.blood`). Missing: items that make a creature or a vehicle (`CanSpawnCustomDino`, `SpawnCustomDino`,
+`SetDinoSetupPointsPerStat`: the Mek, the Exosuit, the hover sail and skiff), looking at what the user aims at (`GetAimedActor`:
+the Sanguine Elixir), Miracle-Gro's regrowth, the question when a structure rather than a person makes the thing, what an item's
+script sends to or hears from its owner's game, and being made, spoiled or used on another item. Blueprints and recipes are not
+in the bag a script sees.
+
 A held weapon whose class has scripts gets a script object while it is in hand (`script_weapons.blood`,
 `blood-ark-bpvm/weapon_life.blood`): its scripts let it fire or not, set the rounds a shot takes, swing it, settle whom it hurts
 and how much, act on its second button, aiming, reload and flashlight, wear and load it, and put it away. Missing: calls its

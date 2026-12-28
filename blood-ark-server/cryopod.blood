@@ -434,6 +434,7 @@ priv fn pod_text(c: CryoCreature) -> str {
     b.push_byte(c.care.cuddle)
     b.push_u16_le(c.care.food)
     b.push_byte(if c.care.neutered { 1u8 } else { 0u8 })
+    b.push_byte(if c.care.mutagen { 1u8 } else { 0u8 })
     let digits = std.bytes.of_str("0123456789abcdef")
     let out = std.bytes.Bytes.with_capacity(b.len() * 2u64)
     let raw = b.view_of()
@@ -510,6 +511,7 @@ priv fn parse_pod(raw: [u8]) -> (DinoTransferRecord, Care, f64, f64) fails { Clu
     care.food = read_u16_at(raw, mut pos)?
     // Pods saved before this was kept end here.
     if pos < raw.len() { care.neutered = read_u8_at(raw, mut pos)? != 0u8 }
+    if pos < raw.len() { care.mutagen = read_u8_at(raw, mut pos)? != 0u8 }
     (move record, move care, captured_at, mating_ready)
 }
 

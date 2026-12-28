@@ -124,6 +124,7 @@ fn ArkServer.can_use_item(mut srv: ArkServer, owner: u64, it: InventoryItem, rem
     if s.on("bPreventUseWhenSleeping") && srv.gameplay.unconscious[owner] != 0u8 { return false }
     if s.on("bPreventUseByDinos") && !survivor { return false }
     if s.on("bPreventUseByHumans") && survivor { return false }
+    if !srv.item_class_allows_use(owner, it, s, remote) { return false }
     // Only a player who already owns as many as one may own is held to the world's most as well.
     if s.on("bPreventUseAtTameLimit") && (peer.is_none() || srv.rule_value("MaxPersonalTamedDinos") <= srv.tames_of_team(srv.gameplay.targeting_team[owner]).to_f32()) {
         if srv.rule_value("MaxTamedDinos") <= srv.tamed_dino_count().to_f32() { return false }
@@ -269,6 +270,7 @@ fn ArkServer.consume_item(mut srv: ArkServer, pi: u64, owner: u64, item_id: Item
         return
     }
     if s.is_broken(it) { return }
+    srv.item_script_before_use(owner, it)
     let fills = srv.fills_here(owner, s)
     if fills { srv.inventories[owner].items[found].durability = srv.item_guids.full_durability(it.kind, it.roll) }
     let survivor = srv.actors.kind[owner] == KIND_PLAYER
@@ -281,6 +283,7 @@ fn ArkServer.consume_item(mut srv: ArkServer, pi: u64, owner: u64, item_id: Item
     }
     srv.give_item_buff(owner, it.kind)
     if !s.text("Supply Crate Item Sets Class").is_empty() || !s.text("Single Supply Crate Item Set Class").is_empty() { srv.open_loot_item(pi, owner, package_of_class_path(srv.item_guids.class_path_of(it.kind))) }
+    srv.item_script_used(owner, it)
     let shown = s.text("PlayAnimationOnUse")
     if survivor && !shown.is_empty() { srv.play_montage(pi, package_of_class_path(shown)) }
     if s.on("bConsumeItemOnUse") {

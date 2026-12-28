@@ -1,0 +1,33 @@
+/// Mutagen: a tame given enough of it gains levels of its own in health, stamina, weight and melee, once in its life.
+namespace blood_ark_server
+
+/// Raises tame `i` by what the server's settings give one born wild, or one that has parents here.
+/// @derived ShooterGameServer.pdb UPrimalCharacterStatusComponent::ServerApplyMutagen (0x00584ad0) MutagenLevelBoost, MutagenLevelBoost_Bred, PerLevelStatsMultiplier_DinoTamed; APrimalDinoCharacter::ApplyMutagen (0x006ebf40) MutagenApplied
+fn ArkServer.apply_mutagen(mut srv: ArkServer, i: u64) {
+    if i >= srv.metadata.len() || srv.metadata[i].care.mutagen || srv.gameplay.is_dead[i] != 0u8 { return }
+    let bred = !srv.metadata[i].family.mothers.is_empty()
+    srv.metadata[i].care.mutagen = true
+    srv.multicast_tame(i, "MutagenApplied", [RepPropValue.Byte { v: 1u8 }].to_vec())
+    let species = srv.gameplay.species_id[i]
+    let slot = species.to_u64()
+    let gains = if slot < srv.dino_rules.len() && srv.dino_rules[slot] is .Some(r) { r.levels.gain } else { LevelRules.native().gain }
+    let percent = srv.level_rules(species).percent
+    let start = srv.level_one(species)
+    for stat in 0u64..12u64 {
+        let name = if bred { "MutagenLevelBoost_Bred" } else { "MutagenLevelBoost" }
+        let native = if stat == 0u64 || stat == 1u64 || stat == 7u64 || stat == 8u64 { if bred { 1.0f32 } else { 5.0f32 } } else { 0.0f32 }
+        let points = srv.mode_number("$name[$stat]", native).to_i32()
+        if points <= 0i32 { continue }
+        if bred { srv.gameplay.extra_level[i] += points.to_u32().to_u16() } else { srv.gameplay.base_level[i] += points }
+        // A stat nothing levels only counts towards the level.
+        let own: Option<u64> = for k in 0u64..7u64 { if status_index(k) == stat.to_u32().to_i32() { break .Some(k) } } else { .None }
+        let .Some(k) = own else { continue }
+        if bred { srv.metadata[i].tamed_points[k] += points.to_u32().to_u16() } else { srv.gameplay.wild_points[i][k] += points.to_u32().to_u16() }
+        let one = if k == POINT_MELEE || k == POINT_SPEED { 1.0f32 } else { 0.0f32 }
+        let scale = if srv.multipliers.tamed_level[stat] == 0.0f32 { 1.0f32 } else { srv.multipliers.tamed_level[stat] }
+        srv.raise_maximum(i, k, scale * points.to_f32() * gains[k] * (if percent[k] != 0u8 { start[stat] + one } else { 1.0f32 }))
+    }
+    srv.cheer_level(i)
+    share_now(srv.actors, mut srv.gameplay, i)
+    srv.tell_tame_maximums(i)
+}
