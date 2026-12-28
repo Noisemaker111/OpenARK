@@ -127,7 +127,7 @@ fn ArkServer.toggle_flight(mut srv: ArkServer, pi: u64, ai: u64) {
         srv.start_landing(pi, di)
         return
     }
-    if srv.actors.exhausted[di] != 0u8 || srv.actors.stamina[di] <= prof.jump_stamina_cost || mount_overloaded(srv.gameplay, ai, di) { return }
+    if srv.actors.exhausted[di] != 0u8 || srv.actors.stamina[di] <= prof.jump_stamina_cost || mount_overloaded(srv.gameplay, di) { return }
     let _ = srv.landing.remove(di)
     srv.actors.stamina[di] = srv.actors.stamina[di] - prof.jump_stamina_cost
     srv.actors.mode[di] = MODE_FLYING

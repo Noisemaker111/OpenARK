@@ -159,18 +159,17 @@ priv fn ArkServer.land_bite(mut srv: ArkServer, i: u64, k: u64, target: i32) -> 
     let attack = srv.gameplay.ai[i].attacks[k]
     // The swing's own trace reaches a little past the range the AI starts it from.
     if attack_distance(srv.actors, srv.gameplay, srv.character_shapes, i, t) > attack.range * ATTACK_REACH_SLACK { return false }
-    let share = 1.0f32
     let push = 0.0f32
     let kind = ""
     if srv.dino_registry.bites.get_view(srv.gameplay.species_id[i]) is .Some(own) && srv.dino_registry.bites.get_view(srv.gameplay.species_id[t]) is .Some(hide) && attack.slot.to_u64() < own.attacks.len() {
-        share = srv.creature_damage_factor(t, own.attacks[attack.slot.to_u64()].types, .Some(srv.gameplay.is_tamed[i] != 0u8))
         if !own.attacks[attack.slot.to_u64()].types.is_empty() { kind = own.attacks[attack.slot.to_u64()].types[0].clone() }
         push = pushed_speed(own.attacks[attack.slot.to_u64()], hide.heft)
     }
-    let damage = attack.damage * dino_power(srv.gameplay, i) * share
+    let damage = attack.damage * dino_power(srv.gameplay, i)
     let dealt = armor_reduce(mut srv.gameplay, t, damage * attack_power(srv.actors, srv.gameplay, i.to_i32(), srv.multipliers))
-    let hit = srv.take_blow(t, i.to_i32(), dealt, 0.0f32, 0.0f32, kind, .None)
-    srv.strike(srv.creature_blow(i, attack.slot.to_u64(), t, damage, hit.damage_dealt))
+    let hit = srv.take_blow(t, i.to_i32(), dealt, 0.0f32, 0.0f32, kind.clone(), .None)
+    let (before, after) = srv.share_of_hit(t, i.to_i32(), kind)
+    srv.strike(srv.creature_blow(i, attack.slot.to_u64(), t, damage * before * after, hit.damage_dealt))
     // A survivor's own client moves its body.
     let gap = std.f32.sqrt(dx * dx + dy * dy)
     if push > 0.0f32 && gap > 1.0f32 && srv.gameplay.is_dead[t] == 0u8 && srv.gameplay.unconscious[t] == 0u8 && srv.actors.kind[t] != KIND_PLAYER {

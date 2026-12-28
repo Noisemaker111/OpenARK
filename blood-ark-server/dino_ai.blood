@@ -35,6 +35,7 @@ pub struct DinoAi {
     /// Wild dinos of the same species within this range of one that is hit react with it.
     pub notify_range: f32
     pub flee_secs: f32
+    pub fear: FearRules
     /// Health fraction below which the dino runs instead of fighting; 0 means it never does.
     pub flee_health: f32
     pub walk_speed: f32
@@ -118,6 +119,7 @@ pub fn DinoAi.unread() -> DinoAi {
         impulse_only_melee: false,
         notify_range: 0.0f32,
         flee_secs: 6.0f32,
+        fear: FearRules.native(),
         flee_health: 0.0f32,
         walk_speed: 0.0f32,
         run_modifier: SPRINT_SPEED_MULT,
@@ -315,6 +317,7 @@ pub fn load_dino_ai(roots: ArkMapRoots, dino: str, teams: Vec<TeamRule>) -> Opti
         impulse_only_melee: impulse_only,
         notify_range: chain_f32(controller, "AggroNotifyNeighborsRange", 0i32, 3500.0f32),
         flee_secs: chain_f32(controller, "FleeFromAttackTimeLimit", 0i32, 30.0f32),
+        fear: read_fear(controller),
         flee_health: if flee_on_critical { chain_f32(body, "FleeHealthPercentage", 0i32, 0.15f32) } else { 0.0f32 },
         walk_speed: read_cooked_subobject_f32(roots, dino, "CharMoveComp", "MaxWalkSpeed") ?? 0.0f32,
         stasis_radius: cooked_stasis_radius(roots, dino, chain_f32(body, "OverrideStasisComponentRadius", 0i32, 0.0f32)),
@@ -567,6 +570,8 @@ priv fn start_reaction(actors: WorldActor.SoA, mut gp: ActorGameplay.SoA, i: u64
 
 /// @derived ShooterGameServer.pdb APrimalDinoAIController::SetTarget (0x005afe70)
 pub fn engage(mut gp: ActorGameplay.SoA, i: u64, target: i32, secs: f32) {
+    // The wait for its first attack begins when it had no enemy before.
+    if gp.target_actor_idx[i] < 0i32 { let f = gp.fear[i]; f.since_attack = 0.0f32; gp.fear[i] = f }
     gp.ai_state[i] = AI_STATE_AGGRO_CHASE
     gp.target_actor_idx[i] = target
     gp.ai_state_timer[i] = secs

@@ -70,19 +70,22 @@ priv fn read_adjusters(chain: Vec<ChainLink>, prop: str, mut out: Vec<DamageAdju
     for k in 0..items.len() {
         let .Struct { props } = items[k] else { continue }
         let rule = DamageAdjuster { type_package: "", multiplier: 1.0f32 }
+        // A row that names no class is for no damage at all.
+        let named = false
         for j in 0..props.props.len() {
             let p = props.props[j]
             let name = chain[c].pkg.name(p.name)
             if name == "DamageTypeClass" {
                 if p.value is .Object { index } {
                     let package = ascii_lower_str(import_package_path(chain[c].pkg, index))
+                    named = !package.is_empty()
                     rule.type_package = if package.starts_with("/script/") { "" } else { package }
                 }
             } else if name == "DamageMultiplier" {
                 rule.multiplier = cooked_f32(p.value) ?? 1.0f32
             }
         }
-        out.push(move rule)
+        if named { out.push(move rule) }
     }
 }
 

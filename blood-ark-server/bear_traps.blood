@@ -175,6 +175,7 @@ priv fn ArkServer.hold_fast(mut srv: ArkServer, t: u64, ai: u64, body: ClassSett
     if body.on("bPreventImmobilization") { return }
     if srv.peer_of(ai) is .Some(pi) { srv.let_go_of_ladder(pi, ai) }
     srv.gameplay.dragging[ai] = -1i32
+    srv.weigh(ai)
     let at = Vec3.new(srv.actors.px[ai], srv.actors.py[ai], srv.actors.pz[ai])
     srv.bear_traps.held.insert(ai, HeldFast { structure_id: srv.bear_traps.traps[t].structure_id, actor_id: srv.actors.actor_id[ai], at })
     srv.actors.vx[ai] = 0.0f32

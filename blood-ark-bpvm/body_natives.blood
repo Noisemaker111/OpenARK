@@ -16,7 +16,7 @@ fn has_body_thunk(lower_name: str) -> bool {
         | "getbuffstackcount" | "hasanybuffwithdisabledweapontag" | "updatehasbuffpreserialize" | "updatehasbuffpreventinguploading"
         | "docharacterdetachment" | "attachtoothercharacter" | "detachfromothercharacter" | "clearcarryingdino" | "clearmounteddino"
         | "getseatindexforpassenger" | "getcapsulebottomlocation" | "getshortname" | "getfloatinghudlocation"
-        | "enablebptimerserver" | "hascryosickness" | "canclearrider" | "enableik" | "setenableik" | "startforceskelupdate" | "clearcontrolinputvector" | "poop" | "interruptlanding"
+        | "enablebptimerserver" | "hascryosickness" | "canclearrider" | "enableik" | "setenableik" | "startforceskelupdate" | "clearcontrolinputvector" | "poop" | "interruptlanding" | "applymutagen"
         | "setpausewaterpressureacclimation" | "getwaterpressureacclimationpercent" | "haswaterpressureacclimation" | "toggleunderwaterwalking"
         | "setforcedisableclientgravitysim" | "setpreventsaving" | "forcesettamedaggressionlevel" | "getusescolorizationregion"
         | "getcolorsetinidcesasstring" | "getcolorsetnamesasarray" | "destroycontroller" | "oncryo" | "cancryo"
@@ -269,6 +269,14 @@ fn call_body_thunk(mut host: ArkNativeHost, target: Option<ObjectId>, lower_name
             host.keep(id, "bIsLanding", .Bool(false))
             host.keep(id, "LandingLocation", .Vector(Vec3.zero()))
             let _ = host.raise(id, "BP_OnLandingInterruptedNotify", [])
+            .None
+        }
+        // @derived ShooterGameServer.pdb APrimalDinoCharacter::ApplyMutagen (0x006ebf40): once, to a tame that is a living thing
+        "applymutagen" => {
+            if !host.held_flag(id, "MutagenApplied") && host.held(id, "TargetingTeam").as_i32() > 49_999i32 && !host.held_flag(id, "bIsVehicle") && !host.held_flag(id, "bIsRobot") {
+                host.keep(id, "MutagenApplied", .Bool(true))
+                host.asked.push(AskedOfServer { what: "Mutagen", who: id })
+            }
             .None
         }
         // --- Bought with hexagons ---

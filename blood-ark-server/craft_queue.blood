@@ -303,6 +303,7 @@ pub fn load_craft_queue(save: ArkSave, obj: SaveObject, mut inv: ActorInventory)
 /// @derived ShooterGameServer.pdb UPrimalInventoryComponent::ServerCraftItem (0x007798e0)
 fn ArkServer.queue_player_craft(mut srv: ArkServer, pi: u64, ai: u64, target_ai: u64, kind: u16, item: ItemNetId) needs { std.sys.Fs } {
     let crafter = if ai < srv.metadata.len() { srv.metadata[ai].steam_id } else { 0u64 }
+    if !srv.item_class_allows_craft(pi, ai, kind) { return }
     let at: InventoryRef = .Actor { i: target_ai }
     if !srv.may_make_for(ai, at, kind) { srv.log_net("[net-craft] pi=$pi refused ${item_name(kind)}: not made here"); return }
     if !srv.old_enough_for(ai, kind) { srv.log_net("[net-craft] pi=$pi refused ${item_name(kind)}: level too low"); return }

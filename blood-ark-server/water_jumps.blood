@@ -33,7 +33,7 @@ pub fn ArkServer.handle_water_jump(mut srv: ArkServer, ai: u64, di: u64, name: s
     let leap = name == "ServerRequestWaterSurfaceJump"
     if !leap && name != "ServerJumpOutOfWater" { return false }
     let prof = ride_of(srv.gameplay, di)
-    if mount_overloaded(srv.gameplay, ai, di) { return true }
+    if mount_overloaded(srv.gameplay, di) { return true }
     if !leap {
         if !prof.stays_in_water && srv.actors.mode[di] == MODE_SWIMMING {
             srv.actors.mode[di] = MODE_FALLING

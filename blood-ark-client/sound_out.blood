@@ -23,6 +23,32 @@ pub shareable extern service SoundOutSys {
     fn write(to: u64, @ptr from: [f32], bytes: u64) = "memmove"
 }
 
+// Each call stands behind the question which system this is, so that a program for another one holds none of them.
+priv fn windows_start_com(reserved: u64, model: u32) -> i32 needs { SoundOutSys } {
+    match std.os.target() { .Windows => SoundOutSys.start_com(reserved, model), _ => -1i32 }
+}
+priv fn windows_make(class: [u8], outer: u64, context: u32, kind: [u8], mut object: SoundAddress) -> i32 needs { SoundOutSys } {
+    match std.os.target() { .Windows => SoundOutSys.make(class, outer, context, kind, mut object), _ => -1i32 }
+}
+priv fn windows_free(address: u64) needs { SoundOutSys } {
+    match std.os.target() { .Windows => SoundOutSys.free(address), _ => {} }
+}
+priv fn windows_event(security: u64, by_hand: i32, set: i32, name: u64) -> u64 needs { SoundOutSys } {
+    match std.os.target() { .Windows => SoundOutSys.event(security, by_hand, set, name), _ => 0u64 }
+}
+priv fn windows_wait(handle: u64, ms: u32) -> u32 needs { SoundOutSys } {
+    match std.os.target() { .Windows => SoundOutSys.wait(handle, ms), _ => 0u32 }
+}
+priv fn windows_close(handle: u64) -> i32 needs { SoundOutSys } {
+    match std.os.target() { .Windows => SoundOutSys.close(handle), _ => 0i32 }
+}
+priv fn windows_read(mut into: [u8], from: u64, bytes: u64) needs { SoundOutSys } {
+    match std.os.target() { .Windows => SoundOutSys.read(mut into, from, bytes), _ => {} }
+}
+priv fn windows_write(to: u64, from: [f32], bytes: u64) needs { SoundOutSys } {
+    match std.os.target() { .Windows => SoundOutSys.write(to, from, bytes), _ => {} }
+}
+
 /// The methods of Windows' sound objects, called by their address.
 pub shareable extern service SoundOutCalls {
     @indirect
@@ -76,7 +102,7 @@ priv const SOUND_RENDER: [u8; 16] = [0xfc, 0xac, 0x94, 0xf2, 0x46, 0x31, 0x83, 0
 
 priv fn sound_address_at(from: u64) -> u64 needs { SoundOutSys } {
     let raw = std.bytes.Bytes.zeroed(8u64)
-    SoundOutSys.read(mut raw.slice_mut(0u64, 8u64), from, 8u64)
+    windows_read(mut raw.slice_mut(0u64, 8u64), from, 8u64)
     std.bytes.load_u64_le(raw.view_of(), 0u64)
 }
 
@@ -114,14 +140,14 @@ fn sound_out_format(own: [u8]) -> (u32, SoundCard, std.bytes.Bytes) {
 /// Opens the card the player has chosen in Windows; `.None` when there is none.
 priv fn SoundOut.open() -> Option<SoundOut> needs { SoundOutSys, SoundOutCalls } {
     let (cards, card, client) = (SoundAddress {}, SoundAddress {}, SoundAddress {})
-    if SoundOutSys.make(SOUND_CARDS_CLASS[..], 0u64, 23u32, SOUND_CARDS[..], mut cards) < 0i32 { return .None }
+    if windows_make(SOUND_CARDS_CLASS[..], 0u64, 23u32, SOUND_CARDS[..], mut cards) < 0i32 { return .None }
     let found = SoundOutCalls.default_card(sound_method(cards.value, 4u64), cards.value, 0u32, 0u32, mut card)
     sound_release(cards.value)
     if found < 0i32 { return .None }
     let given = SoundOutCalls.activate(sound_method(card.value, 3u64), card.value, SOUND_CLIENT[..], 23u32, 0u64, mut client)
     sound_release(card.value)
     if given < 0i32 { return .None }
-    let out = SoundOut { client: client.value, event: SoundOutSys.event(0u64, 0i32, 0i32, 0u64) }
+    let out = SoundOut { client: client.value, event: windows_event(0u64, 0i32, 0i32, 0u64) }
     if out.start() { return .Some(out) }
     out.shut()
     .None
@@ -131,11 +157,11 @@ priv fn SoundOut.start(mut o: SoundOut) -> bool needs { SoundOutSys, SoundOutCal
     let own = SoundAddress {}
     if SoundOutCalls.address(sound_method(o.client, 8u64), o.client, mut own) < 0i32 { return false }
     let head = std.bytes.Bytes.zeroed(18u64)
-    SoundOutSys.read(mut head.slice_mut(0u64, 18u64), own.value, 18u64)
+    windows_read(mut head.slice_mut(0u64, 18u64), own.value, 18u64)
     let size = 18u64 + std.bytes.load_u16_le(head.view_of(), 16u64).to_u64()
     let all = std.bytes.Bytes.zeroed(size)
-    SoundOutSys.read(mut all.slice_mut(0u64, size), own.value, size)
-    SoundOutSys.free(own.value)
+    windows_read(mut all.slice_mut(0u64, size), own.value, size)
+    windows_free(own.value)
     let (rate, card, format) = sound_out_format(all.view_of())
     o.rate = rate
     o.card = card
@@ -154,12 +180,12 @@ priv fn SoundOut.shut(o: SoundOut) needs { SoundOutSys, SoundOutCalls } {
     let _ = SoundOutCalls.plain(sound_method(o.client, 11u64), o.client)
     sound_release(o.render)
     sound_release(o.client)
-    if o.event != 0u64 { let _ = SoundOutSys.close(o.event) }
+    if o.event != 0u64 { let _ = windows_close(o.event) }
 }
 
 /// Waits until the card wants more and gives it; `false` when the card is gone.
 priv fn SoundOut.feed(o: SoundOut, mixer: std.sync.Mutex<SoundMixer>, mut piece: Vec<f32>) -> bool needs { SoundOutSys, SoundOutCalls } {
-    let _ = SoundOutSys.wait(o.event, 100u32)
+    let _ = windows_wait(o.event, 100u32)
     let (waiting, bytes) = (SoundNumber {}, SoundAddress {})
     if SoundOutCalls.number(sound_method(o.client, 6u64), o.client, mut waiting) < 0i32 { return false }
     let moments = o.holds - std.num.min(waiting.value, o.holds)
@@ -169,7 +195,7 @@ priv fn SoundOut.feed(o: SoundOut, mixer: std.sync.Mutex<SoundMixer>, mut piece:
     // A card nobody knows is mixed for as if it had two speakers, and its others stay silent.
     let per = o.card.channels.to_u64()
     if numbers != moments.to_u64() * per { sound_spread(mut piece, moments.to_u64(), per) }
-    SoundOutSys.write(bytes.value, piece.view_of(), moments.to_u64() * per * 4u64)
+    windows_write(bytes.value, piece.view_of(), moments.to_u64() * per * 4u64)
     SoundOutCalls.filled(sound_method(o.render, 4u64), o.render, moments, 0u32) >= 0i32
 }
 
@@ -191,7 +217,7 @@ fn sound_spread(mut piece: Vec<f32>, moments: u64, per: u64) {
 /// Plays what the game told the mixer until the game is `over`. Without a card the sounds go on unheard, and one plugged in later is found.
 pub fn play_sounds(mixer: std.sync.Mutex<SoundMixer>, over: std.sync.Atomic<bool>) needs { SoundOutSys, SoundOutCalls, std.sys.Clock } {
     let piece: Vec<f32> = []
-    match std.os.target() { .Windows => { let _ = SoundOutSys.start_com(0u64, 0u32) }, _ => {} }
+    match std.os.target() { .Windows => { let _ = windows_start_com(0u64, 0u32) }, _ => {} }
     while !over.load(.Acquire) {
         let played = match std.os.target() { .Windows => play_on_card(mixer, over, mut piece), _ => false }
         if played { continue }

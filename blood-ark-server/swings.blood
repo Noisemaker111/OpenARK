@@ -240,13 +240,12 @@ fn ArkServer.land_swing(mut srv: ArkServer, pi: u64, ai: u64, is_alt: bool) need
         let vi = best_dino.to_u64()
         let eff_mults = eval_ini_multipliers(srv.bp_runtime, srv.multipliers)
         let kind = wspec.kind.to_u64()
-        let reaches = if kind < srv.weapon_damage.len() && srv.weapon_damage[kind] is .Some(cooked) { srv.creature_damage_factor(vi, cooked.type_ancestry, .None) } else { 1.0f32 }
         let kind_of_blow = if kind < srv.weapon_damage.len() && srv.weapon_damage[kind] is .Some(cooked) { cooked.type_package.clone() } else { "" }
         let shove = if kind < srv.weapon_damage.len() && srv.weapon_damage[kind] is .Some(cooked) { cooked.impulse } else { 0.0f32 }
         let struck = srv.meets_body(srv.eye_of(ai), vi)
         let .Some(blow) = srv.weapon_deals(ai, vi, struck, wspec.melee_damage * srv.inventories[ai].held_damage_factor(), kind_of_blow, shove) else { return }
         srv.wear_weapon(pi, ai, 1.0f32)
-        let power = reaches * attack_power(srv.actors, srv.gameplay, ai.to_i32(), eff_mults)
+        let power = attack_power(srv.actors, srv.gameplay, ai.to_i32(), eff_mults)
         let dealt = armor_reduce(mut srv.gameplay, vi, blow * power * srv.buff_melee_factor(ai))
         let hit = srv.take_blow(vi, ai.to_i32(), dealt, 0.0f32, wspec.torpor_damage * power, kind_of_blow, .None)
         let what = ("", 0.0f32)

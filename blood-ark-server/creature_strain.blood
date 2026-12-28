@@ -19,6 +19,8 @@ pub struct CreatureStrain {
     pub injured: f32
     pub weight_power: f32
     pub rider_weight: f32
+    /// The least a bag of its holds, whatever its age.
+    pub least_bag: f32
     pub land_swim_learned: f32
     pub air_speed: f32
     pub first_air: f32
@@ -72,6 +74,7 @@ fn CreatureStrain.of(s: ClassSettings, body: ClassSettings) -> CreatureStrain {
         injured: s.number("InjuredSpeedModifier"),
         weight_power: s.number("WeightSpeedDecreasePower"),
         rider_weight: s.number("DinoRiderWeightMultiplier"),
+        least_bag: s.number("MinInventoryWeight"),
         land_swim_learned: s.number("TamedLandDinoSwimSpeedLevelUpEffectiveness"),
         air_speed: s.number("ExtraOxygenSpeedStatMultiplier"),
         first_air: s.number("MaxStatusValues[3]"),
@@ -100,13 +103,11 @@ fn ArkServer.strain_of(mut srv: ArkServer, i: u64) -> Option<CreatureStrain> nee
     if b.read { .Some(b) } else { .None }
 }
 
-/// What a creature carries of the most it can, its rider with it.
-/// @derived ShooterGameServer.pdb UPrimalCharacterStatusComponent::UpdateWeightStat (0x00564d60) DinoRiderWeightMultiplier
+/// What a creature carries of the most it can.
+/// @derived ShooterGameServer.pdb UPrimalCharacterStatusComponent::GetMovementSpeedModifier (0x0057ac90) CurrentStatusValues[7] / MaxStatusValues[7]
 @budget(max_heap_allocs: 0)
-fn load_share(gp: ActorGameplay.SoA, i: u64, b: CreatureStrain) -> f32 {
-    if !(gp.max_weight[i] > 0.0f32) { return 0.0f32 }
-    let rider = if gp.rider_actor_idx[i] >= 0i32 { gp.weight[gp.rider_actor_idx[i].to_u64()] * b.rider_weight } else { 0.0f32 }
-    std.f32.max(gp.weight[i] + rider, 0.0f32) / gp.max_weight[i]
+fn load_share(gp: ActorGameplay.SoA, i: u64) -> f32 {
+    if gp.max_weight[i] > 0.0f32 { std.f32.max(gp.weight[i], 0.0f32) / gp.max_weight[i] } else { 0.0f32 }
 }
 
 /// Whether creature `i` runs: asked to, moving, and neither spent, hurt nor loaded down.
@@ -114,7 +115,7 @@ fn load_share(gp: ActorGameplay.SoA, i: u64, b: CreatureStrain) -> f32 {
 @budget(max_heap_allocs: 0)
 fn creature_runs(actors: WorldActor.SoA, gp: ActorGameplay.SoA, i: u64, b: CreatureStrain) -> bool {
     (actors.flags[i] & FLAG_SPRINT) != 0u8 && (gp.held_back[i] & HOLDS_RUN) == 0u8 && is_under_way(actors, i) && actors.exhausted[i] == 0u8
-        && actors.health[i] > b.injured_at && load_share(gp, i, b) < b.loaded_at
+        && actors.health[i] > b.injured_at && load_share(gp, i) < b.loaded_at
 }
 
 /// @derived ShooterGameServer.pdb APrimalCharacter::IsMoving (0x004df060) speed over 1
@@ -138,7 +139,7 @@ fn creature_pace(actors: WorldActor.SoA, gp: ActorGameplay.SoA, i: u64, b: Creat
     let full = if b.speed_stat_unused { 1.0f32 } else if out_of_its_depth { (1.0f32 - b.land_swim_learned) + b.land_swim_learned * stat + 1.0f32 } else { own }
     let pace = full
     if owned || gp.weight[i] > 0.0f32 {
-        let load = load_share(gp, i, b)
+        let load = load_share(gp, i)
         let loaded = load >= b.loaded_at
         if actors.exhausted[i] != 0u8 { pace = pace * (if actors.mode[i] == MODE_WALKING { b.winded } else { b.winded_afloat }) }
         if actors.health[i] <= b.injured_at { pace = pace * b.injured }
@@ -168,11 +169,28 @@ fn ArkServer.step_creature_strain(mut srv: ArkServer, dt: f32) needs { std.sys.F
         let .Some(b) = srv.strain_of(i) else { continue }
         if owned {
             let secs = srv.gameplay.shared[i].ran
-            if secs > 0.0f32 && !b.raft { srv.creature_tires(i, b, secs) }
+            if secs > 0.0f32 {
+                srv.bear_load(i, b)
+                if !b.raft { srv.creature_tires(i, b, secs) }
+            }
             srv.see_if_spent(i, b)
         }
         srv.gameplay.body_speed[i] = creature_pace(srv.actors, srv.gameplay, i, b, owned, air_speed)
     }
+}
+
+/// Weighs a creature with what is on its back, or drags behind it, again, and one that just lost either; and sets what
+/// its bag holds: as much as its own weight stat, a baby less by its age.
+/// @derived ShooterGameServer.pdb UPrimalCharacterStatusComponent::UpdateStatusValue (0x005649d0) Weight, UpdateInventoryWeight (0x0056cdf0) bIsBaby, BabyAge, MinInventoryWeight
+fn ArkServer.bear_load(mut srv: ArkServer, i: u64, b: CreatureStrain) {
+    if srv.gameplay.rider_actor_idx[i] >= 0i32 || srv.gameplay.dragging[i] >= 0i32 {
+        let _ = srv.environment.bearers.insert(i)
+        srv.weigh(i)
+    } else if srv.environment.bearers.remove(i) { srv.weigh(i) }
+    if i >= srv.inventories.len() { return }
+    let grown = if srv.gameplay.is_baby[i] != 0u8 { srv.gameplay.baby_age[i] } else { 1.0f32 }
+    let room = std.f32.max(srv.gameplay.max_weight[i] * grown, b.least_bag)
+    if srv.inventories[i].max_weight != room { srv.inventories[i].max_weight = room }
 }
 
 /// Whether a creature is spent, whatever spent it: a leap, a bite, a charge or a run.

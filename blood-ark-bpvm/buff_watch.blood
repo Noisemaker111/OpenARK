@@ -14,8 +14,8 @@ pub struct Blow {
     pub blast: bool
     /// Whether it met its victim somewhere, as a swing or a bullet does.
     pub point: bool = true
-    /// What its damage type makes of a victim of this class.
-    pub scale: f32 = 1.0f32
+    /// What its damage type and the victim's class make of it once the type's script has spoken.
+    pub after: f32 = 1.0f32
 }
 
 /// @derived ShooterGameServer.pdb UGameplayStatics::ApplyDamage FDamageEvent
@@ -48,7 +48,7 @@ priv fn Blow.hit_on(blow: Blow, host: ArkNativeHost, victim: ObjectId) -> (Value
 }
 
 /// What is left of a blow once every buff on its victim, the damage type's own script and then the victim's have had their say.
-/// @derived ShooterGameServer.pdb APrimalDinoCharacter::AdjustDamage (0x006962f0), AShooterCharacter::AdjustDamage (0x00b8c170), APrimalCharacter::AdjustDamage (0x004b9f40) ReceiveDamageMultiplier, ExtraReceiveDamageMultiplier
+/// @derived ShooterGameServer.pdb APrimalDinoCharacter::AdjustDamage (0x006962f0), AShooterCharacter::AdjustDamage (0x00b8c170), APrimalCharacter::AdjustDamage (0x004b9f40) ReceiveDamageMultiplier
 pub fn ArkNativeHost.buffs_meet_blow(mut host: ArkNativeHost, victim: ObjectId, damage: f32, blow: Blow) -> f32 {
     let left = damage
     let on = host.active_buff_actors(victim)
@@ -71,10 +71,9 @@ pub fn ArkNativeHost.buffs_meet_blow(mut host: ArkNativeHost, victim: ObjectId, 
         let own = host.default_object(blow.kind)
         if host.raise_if(own, "bUseBPAdjustDamage", "BPAdjustDamage", [.Object(.Some(victim)), .Float(left), .None, blow.controller(host), .Object(blow.causer)]) is .Some(v) { left = v.as_f32() }
     }
-    left = left * blow.scale
+    left = left * blow.after
     if left == 0.0f32 { return 0.0f32 }
     for i in 0..on.len() { left = left * host.held_num(on[i], "ReceiveDamageMultiplier") }
-    if host_get_prop_opt(host, victim, "ExtraReceiveDamageMultiplier") is .Some(v) { left = left * v.as_f32() }
     let asked = left
     let origin = if blow.blast { hit.with_struct_field("Location", .Vector(blow.from)) } else { hit }
     if host.raise_if(victim, "bUseBPAdjustDamage", "BPAdjustDamage", [.Float(left), blow.event_value(damage), blow.controller(host), .Object(blow.causer), .Bool(blow.is_point()), origin]) is .Some(v) {

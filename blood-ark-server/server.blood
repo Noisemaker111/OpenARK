@@ -138,6 +138,8 @@ pub struct ArkServer {
     pub climbs: Map<u64, Climb>
     pub bear_traps: BearTraps
     pub departed: Set<u64>
+    /// Rows whose player gave up the body to watch: no pawn until they come back.
+    pub bodiless: Set<u64>
     pub bosses: BossWorld
     /// Survivors that keep creatures awake, each with the tick it was last played.
     pub last_played: Vec<(u64, u64)>
@@ -320,11 +322,9 @@ pub struct ArkServer {
     /// Cooked damage, repair and decay rules per structure kind, and swing damage per item kind.
     pub structure_profiles: Vec<Option<StructureProfile>>
     pub weapon_damage: Vec<Option<WeaponDamage>>
-    /// Per species id, what its cooked damage adjusters do to a survivor's hit.
-    /// Every damage type that struck somebody, and each species' classes down to the C++ ones, for what one multiplies on the other.
-    damage_types: Map<str, WeaponDamage>
-    victim_lines: Map<u64, Vec<str>>
-    pub creature_adjusters: Vec<Vec<CreatureAdjuster>>
+    /// Per species id, how its class takes a hit, and each damage type that hit anybody.
+    pub creature_hides: Map<u16, Hide>
+    pub damage_kinds: Map<str, WeaponDamage>
     /// Per species id, what killing one is worth.
     pub kill_worth: Vec<KillWorth>
     /// Who died while away, by account: what they are told when they are back, and when it was.
@@ -364,6 +364,7 @@ pub struct ArkServer {
     pub creature_scripts: CreatureScripts
     pub shot_scripts: ShotScripts
     pub weapon_scripts: WeaponScripts
+    pub item_scripts: ItemScripts
     /// Cooked taming rules indexed by species; `.None` for players and unreadable classes.
     pub dino_rules: Vec<Option<DinoRules>>
     /// Cooked behaviour by species id.
@@ -483,6 +484,7 @@ pub fn ArkServer.new(
         dino_bases: Map.new<u32, NetworkGuid>(),
         taming_unlisted: Set.new<u64>(),
         departed: Set.new<u64>(),
+        bodiless: Set.new<u64>(),
         landing: Set.new<u64>(),
         turrets: GunnerSeats.new(),
         held: HeldItems.new(),
@@ -633,9 +635,8 @@ pub fn ArkServer.new(
         dino_registry: DinoRegistry.empty(),
         structure_profiles: Vec.new<Option<StructureProfile>>(),
         weapon_damage: Vec.new<Option<WeaponDamage>>(),
-        damage_types: Map.new<str, WeaponDamage>(),
-        victim_lines: Map.new<u64, Vec<str>>(),
-        creature_adjusters: Vec.new<Vec<CreatureAdjuster>>(),
+        creature_hides: Map.new<u16, Hide>(),
+        damage_kinds: Map.new<str, WeaponDamage>(),
         kill_worth: Vec.new<KillWorth>(),
         death_reasons: Map.new<u64, (str, f64)>(),
         being_tamed: Vec.new<u64>(),
@@ -665,6 +666,7 @@ pub fn ArkServer.new(
         creature_scripts: CreatureScripts.none(),
         shot_scripts: ShotScripts.none(),
         weapon_scripts: WeaponScripts.none(),
+        item_scripts: ItemScripts.none(),
         dino_rules: Vec.new<Option<DinoRules>>(),
         dino_ai: Vec.new<Option<DinoAi>>(),
         player_spoil: SpoilProfile.none(),
