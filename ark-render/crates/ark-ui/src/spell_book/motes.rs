@@ -1,8 +1,9 @@
-//! Wisps, embers, sparks and dust in the world around a Dino Book's seal, in stages.
+//! Wisps, embers and sparks in the world around a Dino Book's seal, in stages.
 //!
 //! Every mote is a pure function of its seed and the stage's clock, projected onto the HUD canvas as a
-//! soft sprite or a tapered streak. Light adds (its colour already carries its strength, because the
-//! canvas's additive blend ignores alpha); dust covers.
+//! soft sprite or a tapered streak. Light only adds (its colour already carries its strength, because the
+//! canvas's additive blend ignores alpha). Nothing here covers the scene: the canvas is not lit by the
+//! world, so dust is stock's own particles.
 
 use crate::color::Color;
 use crate::draw_cmd::{BlendMode, DrawCmd, DrawList, TextureRef, TriVert};
@@ -40,7 +41,6 @@ pub type ViewProjection = [[f32; 4]; 4];
 
 const EMBER: [f32; 3] = [1.0, 0.5, 0.12];
 const WHITE: [f32; 3] = [1.0, 0.97, 0.9];
-const DUST: [f32; 3] = [0.42, 0.36, 0.27];
 const TAU: f32 = core::f32::consts::TAU;
 const NEAR_W: f32 = 12.0;
 /// A sprite never covers more than this share of the screen's height, however close it passes.
@@ -73,7 +73,6 @@ struct Painter<'a> {
     list: &'a mut DrawList,
     vp: ViewProjection,
     light: Vec<[([f32; 2], Color); 3]>,
-    dust: Vec<[([f32; 2], Color); 3]>,
 }
 
 impl Painter<'_> {
@@ -168,23 +167,10 @@ impl Painter<'_> {
         self.glow(points[last], size_uu, color, strength);
     }
 
-    /// A soft puff of dust, which hides what is behind it.
-    fn puff(&mut self, p: [f32; 3], size_uu: f32, cover: f32) {
-        if cover <= 0.01 {
-            return;
-        }
-        let Some((s, px)) = self.project(p) else { return };
-        let r = (size_uu * px).min(self.list.clip_y * MAX_SPRITE * 2.5);
-        let c = Color::rgba(DUST[0], DUST[1], DUST[2], cover.min(1.0));
-        Self::disc(&mut self.dust, s, r.max(1.0), c, Color::rgba(DUST[0], DUST[1], DUST[2], 0.0));
-    }
-
     fn finish(self) {
-        for (tris, blend) in [(self.dust, BlendMode::Translucent), (self.light, BlendMode::Additive)] {
-            if !tris.is_empty() {
-                let tris = tris.into_iter().map(|t| t.map(|(at, color)| TriVert::new(at[0], at[1], 0.0, 0.0, color))).collect();
-                self.list.cmds.push(DrawCmd::Triangle { tex: TextureRef::White, blend, tris });
-            }
+        if !self.light.is_empty() {
+            let tris = self.light.into_iter().map(|t| t.map(|(at, color)| TriVert::new(at[0], at[1], 0.0, 0.0, color))).collect();
+            self.list.cmds.push(DrawCmd::Triangle { tex: TextureRef::White, blend: BlendMode::Additive, tris });
         }
     }
 }
@@ -223,7 +209,7 @@ fn wisp(p: &mut Painter<'_>, path: impl Fn(f32) -> [f32; 3], head: f32, size: f3
 
 /// Draws one seal's motes into `list`.
 pub fn draw_motes(list: &mut DrawList, m: &Motes, vp: ViewProjection) {
-    let mut p = Painter { list, vp, light: Vec::new(), dust: Vec::new() };
+    let mut p = Painter { list, vp, light: Vec::new() };
     let t = m.time_s;
     match m.stage {
         MoteStage::Aim { from } => {
@@ -261,15 +247,6 @@ pub fn draw_motes(list: &mut DrawList, m: &Motes, vp: ViewProjection) {
                 embers(&mut p, m, 24, 160.0, k);
             } else {
                 let s = t - LANDING_S;
-                // The weight of it: dust thrown out low along the ground, slowing as it spreads.
-                let spread = 1.0 - (-s * 3.2).exp();
-                for i in 0..70u64 {
-                    let a = (i as f32 + hash(m.seed, i, 41)) / 70.0 * TAU;
-                    let r = m.radius_uu * (0.35 + (0.75 + 0.5 * hash(m.seed, i, 42)) * spread);
-                    let rise = 6.0 + s * (18.0 + 55.0 * hash(m.seed, i, 43));
-                    let cover = 0.45 * ease(0.0, 0.05, s) * (1.0 - ease(0.35, 1.5, s));
-                    p.puff(add(m.pos, [a.cos() * r, a.sin() * r, rise]), 16.0 + 46.0 * spread * (0.5 + hash(m.seed, i, 44)), cover);
-                }
                 // Sparks struck from the impact, falling back.
                 for i in 0..90u64 {
                     let a = hash(m.seed, i, 51) * TAU;
