@@ -328,3 +328,22 @@ test "a volume's change of the picture starts nothing on a server, and a script 
     let out = k.under_rules(Map.new(), Map.new(), [], Map.new(), natives, calls, Set.new())
     assert(out[0].names == ["Native"].to_vec())
 }
+
+test "tree inputs keep the placed asset, resolve inherited controller choices and stop at cycles" {
+    let classes: Vec<ClassFacts> = [
+        ClassFacts { package: "/Game/Mind", name: "Mind_C", parent: "Base_C", sets: [], scripts: [] },
+        ClassFacts { package: "/Game/Base", name: "Base_C", parent: "Controller", sets: [], scripts: [],
+        objects: [("BehaviourTree", "/Game/Root"), ("Choice", "/Game/Back")] }]
+    let trees = Map.new<str, Vec<TreeNode>>()
+    let task = TreeNode { number: 5u64, home: "/Script/AIModule", class: "BTTask_RunBehavior", property: "choice", asset: "" }
+    trees.insert("/Game/Root", [task.clone(), TreeNode { number: 8u64, asset: "/Game/Direct", ..task.clone() }])
+    trees.insert("/Game/Back", [TreeNode { asset: "/Game/Root", ..task.clone() }])
+    trees.insert("/Game/Direct", [TreeNode { home: "/Game/Task", property: "", ..task.clone() }])
+    let out = TreeInputs {}
+    out.walk("/Game/Mind", [0u64, 1u64], classes, trees)
+    assert(out.pairs == 3u64 && out.classes.len() == 2u64 && out.missing.is_empty())
+    assert(out.classes.contains("/Game/Task"))
+    let text = out.lines.to_str() catch { std.Malformed { .. } => "" }
+    assert(text.contains("/Game/Root\t5\t/Script/AIModule.BTTask_RunBehavior\t/Game/Back\n"))
+    assert(text.contains("/Game/Root\t8\t/Script/AIModule.BTTask_RunBehavior\t/Game/Direct\n"))
+}
