@@ -4,6 +4,35 @@ namespace blood_ark_functions
 
 priv fn widget_tied_1(function: str, mut f: Frame) -> bool {
     match function {
+        "APlayerController::GetSplitscreenPlayerCount" => {
+            let this = APlayerController { object_flags: f.number(["this.ObjectFlags"]).to_u32(), player: f.thing(["this.Player"]) }
+            let program = ArkProgram {}
+            let this_outer = ULevel { object_flags: f.number(["this.Outer.ObjectFlags"]).to_u32(), owning_world: f.thing(["this.Outer.OwningWorld"]) }
+            let this_player = UChildConnection { class: f.thing(["this.Player.Class"]), children_count: f.number(["this.Player.Children#num"]).to_i32() }
+            let this_player_parent = UNetConnection { children_count: f.number(["this.Player.Parent.Children#num"]).to_i32() }
+            let this_player_u_local_player = ULocalPlayer { class: f.thing(["this.Player~ULocalPlayer.Class"]), outer: f.thing(["this.Player~ULocalPlayer.Outer"]) }
+            let this_player_u_local_player_outer = UEngine { world_list_array_count: f.number(["this.Player~ULocalPlayer.Outer.WorldList.Array#num"]).to_i32() }
+            let this_player_u_local_player_outer_world_list_array_each_at: Vec<FWorldContext> = []
+            for i in 0..f.count("this.Player~ULocalPlayer.Outer.WorldList.Array") {
+                this_player_u_local_player_outer_world_list_array_each_at.push(FWorldContext { owning_game_instance: f.thing(["this.Player~ULocalPlayer.Outer.WorldList.Array.$i*.OwningGameInstance"]), this_current_world: f.thing(["this.Player~ULocalPlayer.Outer.WorldList.Array.$i*.ThisCurrentWorld"]) })
+            }
+            let this_player_u_local_player_outer_world_list_array_each_at_owning_game_instance_at: Vec<UGameInstance> = []
+            for i in 0..f.count("this.Player~ULocalPlayer.Outer.WorldList.Array") {
+                this_player_u_local_player_outer_world_list_array_each_at_owning_game_instance_at.push(UGameInstance { local_players_count: f.number(["this.Player~ULocalPlayer.Outer.WorldList.Array.$i*.OwningGameInstance*.LocalPlayers#num"]).to_i32() })
+            }
+            let this_player_u_local_player_viewport_client = UGameViewportClient { outer: f.thing(["this.Player~ULocalPlayer.ViewportClient.Outer"]) }
+            let this_player_u_local_player_viewport_client_outer = UEngine { world_list_array_count: f.number(["this.Player~ULocalPlayer.ViewportClient.Outer.WorldList.Array#num"]).to_i32() }
+            let this_player_u_local_player_viewport_client_outer_world_list_array_each_at: Vec<FWorldContext> = []
+            for i in 0..f.count("this.Player~ULocalPlayer.ViewportClient.Outer.WorldList.Array") {
+                this_player_u_local_player_viewport_client_outer_world_list_array_each_at.push(FWorldContext { owning_game_instance: f.thing(["this.Player~ULocalPlayer.ViewportClient.Outer.WorldList.Array.$i*.OwningGameInstance"]), this_current_world: f.thing(["this.Player~ULocalPlayer.ViewportClient.Outer.WorldList.Array.$i*.ThisCurrentWorld"]) })
+            }
+            let this_player_u_local_player_viewport_client_outer_world_list_array_each_at_owning_game_instance_at: Vec<UGameInstance> = []
+            for i in 0..f.count("this.Player~ULocalPlayer.ViewportClient.Outer.WorldList.Array") {
+                this_player_u_local_player_viewport_client_outer_world_list_array_each_at_owning_game_instance_at.push(UGameInstance { local_players_count: f.number(["this.Player~ULocalPlayer.ViewportClient.Outer.WorldList.Array.$i*.OwningGameInstance*.LocalPlayers#num"]).to_i32() })
+            }
+            let given = APlayerController.get_splitscreen_player_count(this, program, this_outer, this_player, this_player_parent, this_player_u_local_player, this_player_u_local_player_outer, this_player_u_local_player_outer_world_list_array_each_at, this_player_u_local_player_outer_world_list_array_each_at_owning_game_instance_at, this_player_u_local_player_viewport_client, this_player_u_local_player_viewport_client_outer, this_player_u_local_player_viewport_client_outer_world_list_array_each_at, this_player_u_local_player_viewport_client_outer_world_list_array_each_at_owning_game_instance_at, mut f.heard)
+            f.give("${given}")
+        }
         "FButtonStyle::SetNormalPadding" => {
             let this = FButtonStyle { normal_padding_left: f.f32(["this.NormalPadding.Left"]), normal_padding_top: f.f32(["this.NormalPadding.Top"]), normal_padding_right: f.f32(["this.NormalPadding.Right"]), normal_padding_bottom: f.f32(["this.NormalPadding.Bottom"]) }
             let arg0 = FMargin { left: f.f32(["arg0.Left"]), top: f.f32(["arg0.Top"]), right: f.f32(["arg0.Right"]), bottom: f.f32(["arg0.Bottom"]) }
@@ -76,6 +105,18 @@ priv fn widget_tied_1(function: str, mut f: Frame) -> bool {
             f.put(["this.TabPadding.Top"], f.heard.f32(this.tab_padding_top))
             f.put(["this.TabPadding.Right"], f.heard.f32(this.tab_padding_right))
             f.put(["this.TabPadding.Bottom"], f.heard.f32(this.tab_padding_bottom))
+            f.give(f.heard.thing(given))
+        }
+        "FEditableTextBoxStyle::SetFont" => {
+            let this = FEditableTextBoxStyle { font_font_object: f.thing(["this.Font.FontObject"]), font_font_draw_scalar: f.f32(["this.Font.FontDrawScalar"]), font_enable_outline_and_glow_in_shader: f.bool(["this.Font.EnableOutlineAndGlowInShader"]), font_font_name: f.name(["this.Font.FontName"]), font_size: f.number(["this.Font.Size"]).to_i32(), font_hinting: f.number(["this.Font.Hinting"]).to_u8() }
+            let arg0 = FSlateFontInfo { font_object: f.thing(["arg0.FontObject"]), font_draw_scalar: f.f32(["arg0.FontDrawScalar"]), enable_outline_and_glow_in_shader: f.bool(["arg0.EnableOutlineAndGlowInShader"]), font_name: f.name(["arg0.FontName"]), size: f.number(["arg0.Size"]).to_i32(), hinting: f.number(["arg0.Hinting"]).to_u8() }
+            let given = FEditableTextBoxStyle.set_font(mut this, arg0)
+            f.put(["this.Font.FontObject"], f.heard.thing(this.font_font_object))
+            f.put(["this.Font.FontDrawScalar"], f.heard.f32(this.font_font_draw_scalar))
+            f.put(["this.Font.EnableOutlineAndGlowInShader"], if this.font_enable_outline_and_glow_in_shader { "T" } else { "F" })
+            f.put(["this.Font.FontName"], f.heard.name(this.font_font_name))
+            f.put(["this.Font.Size"], "${this.font_size}")
+            f.put(["this.Font.Hinting"], "${this.font_hinting}")
             f.give(f.heard.thing(given))
         }
         "FGeometry::AppendTransform" => {
@@ -442,6 +483,13 @@ priv fn widget_tied_1(function: str, mut f: Frame) -> bool {
             f.put(["this.ShadowColorAndOpacity.A"], f.heard.f32(this.shadow_color_and_opacity_a))
             f.give(f.heard.thing(given))
         }
+        _ => return false
+    }
+    true
+}
+
+priv fn widget_tied_2(function: str, mut f: Frame) -> bool {
+    match function {
         "FTextBlockStyle::SetShadowOffset" => {
             let this = FTextBlockStyle { shadow_offset_x: f.f32(["this.ShadowOffset.X"]), shadow_offset_y: f.f32(["this.ShadowOffset.Y"]) }
             let arg0 = FVector2D { x: f.f32(["arg0.X"]), y: f.f32(["arg0.Y"]) }
@@ -460,13 +508,6 @@ priv fn widget_tied_1(function: str, mut f: Frame) -> bool {
             let given = FTextLayout_FRunModel.binary_search_for_begin_index(arg0, arg1, mut f.heard)
             f.give("${given}")
         }
-        _ => return false
-    }
-    true
-}
-
-priv fn widget_tied_2(function: str, mut f: Frame) -> bool {
-    match function {
         "FTextLayout::FRunModel::BinarySearchForEndIndex" => {
             let row1: Vec<FTextRange> = []
             for i in 0..f.count("arg0") {
@@ -633,6 +674,24 @@ priv fn widget_tied_2(function: str, mut f: Frame) -> bool {
             let given = SBorder_FArguments.v_align(mut this, arg0, mut f.heard)
             f.put(["this._VAlign"], "${this.v_align}")
             f.give(f.heard.thing(given))
+        }
+        "SButton::OnMouseLeave" => {
+            let this = SButton { b_is_hovered: f.bool(["this.bIsHovered"]), b_force_handle_mouse_down: f.bool(["this.bForceHandleMouseDown"]), click_method: f.number(["this.ClickMethod"]).to_u32(), b_is_pressed: f.bool(["this.bIsPressed"]), b_is_secondary_pressed: f.bool(["this.bIsSecondaryPressed"]), touch_method: f.number(["this.TouchMethod"]).to_u32() }
+            let arg0 = FPointerEvent { b_is_touch_event: f.bool(["arg0.bIsTouchEvent"]) }
+            SButton.on_mouse_leave(mut this, arg0)
+            f.put(["this.bIsHovered"], if this.b_is_hovered { "T" } else { "F" })
+            f.put(["this.bIsPressed"], if this.b_is_pressed { "T" } else { "F" })
+            f.put(["this.bIsSecondaryPressed"], if this.b_is_secondary_pressed { "T" } else { "F" })
+            f.give("-")
+        }
+        "SButton::OnMouseMove" => {
+            let this = SButton { b_is_pressed: f.bool(["this.bIsPressed"]), b_is_secondary_pressed: f.bool(["this.bIsSecondaryPressed"]), touch_method: f.number(["this.TouchMethod"]).to_u32() }
+            let arg0 = FGeometry {  }
+            let arg1 = FPointerEvent { cursor_delta_x: f.f32(["arg1.CursorDelta.X"]), cursor_delta_y: f.f32(["arg1.CursorDelta.Y"]), b_is_touch_event: f.bool(["arg1.bIsTouchEvent"]) }
+            let given = SButton.on_mouse_move(mut this, arg0, arg1)
+            f.put(["this.bIsPressed"], if this.b_is_pressed { "T" } else { "F" })
+            f.put(["this.bIsSecondaryPressed"], if this.b_is_secondary_pressed { "T" } else { "F" })
+            f.give("(Reply RequestedMousePos=(TOptional<FIntPoint> bIsSet=${if given.requested_mouse_pos_b_is_set { "T" } else { "F" }},Value=(TTypeCompatibleBytes<FIntPoint> Padding=(TAlignedBytes<8,4>::TPadding Pad=[${given.requested_mouse_pos_value_padding_pad_0},${given.requested_mouse_pos_value_padding_pad_1},${given.requested_mouse_pos_value_padding_pad_2},${given.requested_mouse_pos_value_padding_pad_3},${given.requested_mouse_pos_value_padding_pad_4},${given.requested_mouse_pos_value_padding_pad_5},${given.requested_mouse_pos_value_padding_pad_6},${given.requested_mouse_pos_value_padding_pad_7}]))),EventHandler=${f.heard.thing(given.event_handler_object)},MouseCaptor=${f.heard.thing(given.mouse_captor_object)},JoystickCaptor=${f.heard.thing(given.joystick_captor_object)},FocusRecipient=${f.heard.thing(given.focus_recipient_object)},MouseLockWidget=${f.heard.thing(given.mouse_lock_widget_object)},DetectDragForWidget=${f.heard.thing(given.detect_drag_for_widget_object)},DetectDragForMouseButton=(Key KeyName=${f.heard.name(given.detect_drag_for_mouse_button_key_name)},KeyDetails=${f.heard.thing(given.detect_drag_for_mouse_button_key_details_object)}),DragDropContent=${f.heard.thing(given.drag_drop_content_object)},FocusChangeReason=${given.focus_change_reason},bIsHandled=${if given.b_is_handled { "T" } else { "F" }},bReleaseMouseCapture=${if given.b_release_mouse_capture { "T" } else { "F" }},bReleaseJoystickCapture=${if given.b_release_joystick_capture { "T" } else { "F" }},bAllJoysticks=${if given.b_all_joysticks { "T" } else { "F" }},bShouldReleaseMouseLock=${if given.b_should_release_mouse_lock { "T" } else { "F" }},bUseHighPrecisionMouse=${if given.b_use_high_precision_mouse { "T" } else { "F" }},bPreventThrottling=${if given.b_prevent_throttling { "T" } else { "F" }},bEndDragDrop=${if given.b_end_drag_drop { "T" } else { "F" }})")
         }
         "SCheckBox::OnMouseLeave" => {
             let this = SCheckBox { b_is_hovered: f.bool(["this.bIsHovered"]), b_is_pressed: f.bool(["this.bIsPressed"]), click_method: f.number(["this.ClickMethod"]).to_u32() }
@@ -814,6 +873,11 @@ priv fn widget_tied_2(function: str, mut f: Frame) -> bool {
             f.put(["this.bIsHovered"], if this.b_is_hovered { "T" } else { "F" })
             f.give("-")
         }
+        "SWindow::IsVisible" => {
+            let this = SWindow { native_window_object: f.thing(["this.NativeWindow.Object"]) }
+            let given = SWindow.is_visible(this, mut f.heard)
+            f.give(if given { "T" } else { "F" })
+        }
         "TShaderMap<FGlobalShaderType>::GetShader<FScreenPS>" => {
             let row1: Vec<TSetElement_TPair_FShaderType_TRefCountPtr_FShader> = []
             for i in 0..f.count("this.Shaders.Pairs.Elements.Data") {
@@ -839,6 +903,315 @@ priv fn widget_tied_2(function: str, mut f: Frame) -> bool {
             let this = TShaderMap_FGlobalShaderType { shaders_pairs_elements_data: row1, shaders_pairs_hash_inline_data_0: f.number(["this.Shaders.Pairs.Hash.InlineData.0"]).to_i32(), shaders_pairs_hash_secondary_data_data_: row2, shaders_pairs_hash_secondary_data_data: f.thing(["this.Shaders.Pairs.Hash.SecondaryData.Data"]), shaders_pairs_hash_size: f.number(["this.Shaders.Pairs.HashSize"]).to_i32() }
             let given = TShaderMap_FGlobalShaderType.get_shader_f_slate_element_vs(this, mut f.heard)
             f.give(f.heard.thing(given))
+        }
+        "TShaderMap<FGlobalShaderType>::GetShader<TSlateElementPS<0,0,0,0,0>_>" => {
+            let row1: Vec<TSetElement_TPair_FShaderType_TRefCountPtr_FShader> = []
+            for i in 0..f.count("this.Shaders.Pairs.Elements.Data") {
+                row1.push(TSetElement_TPair_FShaderType_TRefCountPtr_FShader { value_key: f.thing(["this.Shaders.Pairs.Elements.Data.$i.Value.Key"]), value_value_reference: f.thing(["this.Shaders.Pairs.Elements.Data.$i.Value.Value.Reference"]), hash_next_id_index: f.number(["this.Shaders.Pairs.Elements.Data.$i.HashNextId.Index"]).to_i32() })
+            }
+            let row2: Vec<FSetElementId> = []
+            for i in 0..f.count("this.Shaders.Pairs.Hash.SecondaryData.Data") {
+                row2.push(FSetElementId { index: f.number(["this.Shaders.Pairs.Hash.SecondaryData.Data.$i.Index"]).to_i32() })
+            }
+            let this = TShaderMap_FGlobalShaderType { shaders_pairs_elements_data: row1, shaders_pairs_hash_inline_data_0: f.number(["this.Shaders.Pairs.Hash.InlineData.0"]).to_i32(), shaders_pairs_hash_secondary_data_data_: row2, shaders_pairs_hash_secondary_data_data: f.thing(["this.Shaders.Pairs.Hash.SecondaryData.Data"]), shaders_pairs_hash_size: f.number(["this.Shaders.Pairs.HashSize"]).to_i32() }
+            let given = TShaderMap_FGlobalShaderType.get_shader_t_slate_element_ps_0_0_0_0_0(this, mut f.heard)
+            f.give(f.heard.thing(given))
+        }
+        "TShaderMap<FGlobalShaderType>::GetShader<TSlateElementPS<0,0,1,0,0>_>" => {
+            let row1: Vec<TSetElement_TPair_FShaderType_TRefCountPtr_FShader> = []
+            for i in 0..f.count("this.Shaders.Pairs.Elements.Data") {
+                row1.push(TSetElement_TPair_FShaderType_TRefCountPtr_FShader { value_key: f.thing(["this.Shaders.Pairs.Elements.Data.$i.Value.Key"]), value_value_reference: f.thing(["this.Shaders.Pairs.Elements.Data.$i.Value.Value.Reference"]), hash_next_id_index: f.number(["this.Shaders.Pairs.Elements.Data.$i.HashNextId.Index"]).to_i32() })
+            }
+            let row2: Vec<FSetElementId> = []
+            for i in 0..f.count("this.Shaders.Pairs.Hash.SecondaryData.Data") {
+                row2.push(FSetElementId { index: f.number(["this.Shaders.Pairs.Hash.SecondaryData.Data.$i.Index"]).to_i32() })
+            }
+            let this = TShaderMap_FGlobalShaderType { shaders_pairs_elements_data: row1, shaders_pairs_hash_inline_data_0: f.number(["this.Shaders.Pairs.Hash.InlineData.0"]).to_i32(), shaders_pairs_hash_secondary_data_data_: row2, shaders_pairs_hash_secondary_data_data: f.thing(["this.Shaders.Pairs.Hash.SecondaryData.Data"]), shaders_pairs_hash_size: f.number(["this.Shaders.Pairs.HashSize"]).to_i32() }
+            let given = TShaderMap_FGlobalShaderType.get_shader_t_slate_element_ps_0_0_1_0_0(this, mut f.heard)
+            f.give(f.heard.thing(given))
+        }
+        "TShaderMap<FGlobalShaderType>::GetShader<TSlateElementPS<0,1,0,0,0>_>" => {
+            let row1: Vec<TSetElement_TPair_FShaderType_TRefCountPtr_FShader> = []
+            for i in 0..f.count("this.Shaders.Pairs.Elements.Data") {
+                row1.push(TSetElement_TPair_FShaderType_TRefCountPtr_FShader { value_key: f.thing(["this.Shaders.Pairs.Elements.Data.$i.Value.Key"]), value_value_reference: f.thing(["this.Shaders.Pairs.Elements.Data.$i.Value.Value.Reference"]), hash_next_id_index: f.number(["this.Shaders.Pairs.Elements.Data.$i.HashNextId.Index"]).to_i32() })
+            }
+            let row2: Vec<FSetElementId> = []
+            for i in 0..f.count("this.Shaders.Pairs.Hash.SecondaryData.Data") {
+                row2.push(FSetElementId { index: f.number(["this.Shaders.Pairs.Hash.SecondaryData.Data.$i.Index"]).to_i32() })
+            }
+            let this = TShaderMap_FGlobalShaderType { shaders_pairs_elements_data: row1, shaders_pairs_hash_inline_data_0: f.number(["this.Shaders.Pairs.Hash.InlineData.0"]).to_i32(), shaders_pairs_hash_secondary_data_data_: row2, shaders_pairs_hash_secondary_data_data: f.thing(["this.Shaders.Pairs.Hash.SecondaryData.Data"]), shaders_pairs_hash_size: f.number(["this.Shaders.Pairs.HashSize"]).to_i32() }
+            let given = TShaderMap_FGlobalShaderType.get_shader_t_slate_element_ps_0_1_0_0_0(this, mut f.heard)
+            f.give(f.heard.thing(given))
+        }
+        "TShaderMap<FGlobalShaderType>::GetShader<TSlateElementPS<0,1,1,0,0>_>" => {
+            let row1: Vec<TSetElement_TPair_FShaderType_TRefCountPtr_FShader> = []
+            for i in 0..f.count("this.Shaders.Pairs.Elements.Data") {
+                row1.push(TSetElement_TPair_FShaderType_TRefCountPtr_FShader { value_key: f.thing(["this.Shaders.Pairs.Elements.Data.$i.Value.Key"]), value_value_reference: f.thing(["this.Shaders.Pairs.Elements.Data.$i.Value.Value.Reference"]), hash_next_id_index: f.number(["this.Shaders.Pairs.Elements.Data.$i.HashNextId.Index"]).to_i32() })
+            }
+            let row2: Vec<FSetElementId> = []
+            for i in 0..f.count("this.Shaders.Pairs.Hash.SecondaryData.Data") {
+                row2.push(FSetElementId { index: f.number(["this.Shaders.Pairs.Hash.SecondaryData.Data.$i.Index"]).to_i32() })
+            }
+            let this = TShaderMap_FGlobalShaderType { shaders_pairs_elements_data: row1, shaders_pairs_hash_inline_data_0: f.number(["this.Shaders.Pairs.Hash.InlineData.0"]).to_i32(), shaders_pairs_hash_secondary_data_data_: row2, shaders_pairs_hash_secondary_data_data: f.thing(["this.Shaders.Pairs.Hash.SecondaryData.Data"]), shaders_pairs_hash_size: f.number(["this.Shaders.Pairs.HashSize"]).to_i32() }
+            let given = TShaderMap_FGlobalShaderType.get_shader_t_slate_element_ps_0_1_1_0_0(this, mut f.heard)
+            f.give(f.heard.thing(given))
+        }
+        "TShaderMap<FGlobalShaderType>::GetShader<TSlateElementPS<1,0,0,0,0>_>" => {
+            let row1: Vec<TSetElement_TPair_FShaderType_TRefCountPtr_FShader> = []
+            for i in 0..f.count("this.Shaders.Pairs.Elements.Data") {
+                row1.push(TSetElement_TPair_FShaderType_TRefCountPtr_FShader { value_key: f.thing(["this.Shaders.Pairs.Elements.Data.$i.Value.Key"]), value_value_reference: f.thing(["this.Shaders.Pairs.Elements.Data.$i.Value.Value.Reference"]), hash_next_id_index: f.number(["this.Shaders.Pairs.Elements.Data.$i.HashNextId.Index"]).to_i32() })
+            }
+            let row2: Vec<FSetElementId> = []
+            for i in 0..f.count("this.Shaders.Pairs.Hash.SecondaryData.Data") {
+                row2.push(FSetElementId { index: f.number(["this.Shaders.Pairs.Hash.SecondaryData.Data.$i.Index"]).to_i32() })
+            }
+            let this = TShaderMap_FGlobalShaderType { shaders_pairs_elements_data: row1, shaders_pairs_hash_inline_data_0: f.number(["this.Shaders.Pairs.Hash.InlineData.0"]).to_i32(), shaders_pairs_hash_secondary_data_data_: row2, shaders_pairs_hash_secondary_data_data: f.thing(["this.Shaders.Pairs.Hash.SecondaryData.Data"]), shaders_pairs_hash_size: f.number(["this.Shaders.Pairs.HashSize"]).to_i32() }
+            let given = TShaderMap_FGlobalShaderType.get_shader_t_slate_element_ps_1_0_0_0_0(this, mut f.heard)
+            f.give(f.heard.thing(given))
+        }
+        "TShaderMap<FGlobalShaderType>::GetShader<TSlateElementPS<1,0,1,0,0>_>" => {
+            let row1: Vec<TSetElement_TPair_FShaderType_TRefCountPtr_FShader> = []
+            for i in 0..f.count("this.Shaders.Pairs.Elements.Data") {
+                row1.push(TSetElement_TPair_FShaderType_TRefCountPtr_FShader { value_key: f.thing(["this.Shaders.Pairs.Elements.Data.$i.Value.Key"]), value_value_reference: f.thing(["this.Shaders.Pairs.Elements.Data.$i.Value.Value.Reference"]), hash_next_id_index: f.number(["this.Shaders.Pairs.Elements.Data.$i.HashNextId.Index"]).to_i32() })
+            }
+            let row2: Vec<FSetElementId> = []
+            for i in 0..f.count("this.Shaders.Pairs.Hash.SecondaryData.Data") {
+                row2.push(FSetElementId { index: f.number(["this.Shaders.Pairs.Hash.SecondaryData.Data.$i.Index"]).to_i32() })
+            }
+            let this = TShaderMap_FGlobalShaderType { shaders_pairs_elements_data: row1, shaders_pairs_hash_inline_data_0: f.number(["this.Shaders.Pairs.Hash.InlineData.0"]).to_i32(), shaders_pairs_hash_secondary_data_data_: row2, shaders_pairs_hash_secondary_data_data: f.thing(["this.Shaders.Pairs.Hash.SecondaryData.Data"]), shaders_pairs_hash_size: f.number(["this.Shaders.Pairs.HashSize"]).to_i32() }
+            let given = TShaderMap_FGlobalShaderType.get_shader_t_slate_element_ps_1_0_1_0_0(this, mut f.heard)
+            f.give(f.heard.thing(given))
+        }
+        _ => return false
+    }
+    true
+}
+
+priv fn widget_tied_3(function: str, mut f: Frame) -> bool {
+    match function {
+        "TShaderMap<FGlobalShaderType>::GetShader<TSlateElementPS<1,1,0,0,0>_>" => {
+            let row1: Vec<TSetElement_TPair_FShaderType_TRefCountPtr_FShader> = []
+            for i in 0..f.count("this.Shaders.Pairs.Elements.Data") {
+                row1.push(TSetElement_TPair_FShaderType_TRefCountPtr_FShader { value_key: f.thing(["this.Shaders.Pairs.Elements.Data.$i.Value.Key"]), value_value_reference: f.thing(["this.Shaders.Pairs.Elements.Data.$i.Value.Value.Reference"]), hash_next_id_index: f.number(["this.Shaders.Pairs.Elements.Data.$i.HashNextId.Index"]).to_i32() })
+            }
+            let row2: Vec<FSetElementId> = []
+            for i in 0..f.count("this.Shaders.Pairs.Hash.SecondaryData.Data") {
+                row2.push(FSetElementId { index: f.number(["this.Shaders.Pairs.Hash.SecondaryData.Data.$i.Index"]).to_i32() })
+            }
+            let this = TShaderMap_FGlobalShaderType { shaders_pairs_elements_data: row1, shaders_pairs_hash_inline_data_0: f.number(["this.Shaders.Pairs.Hash.InlineData.0"]).to_i32(), shaders_pairs_hash_secondary_data_data_: row2, shaders_pairs_hash_secondary_data_data: f.thing(["this.Shaders.Pairs.Hash.SecondaryData.Data"]), shaders_pairs_hash_size: f.number(["this.Shaders.Pairs.HashSize"]).to_i32() }
+            let given = TShaderMap_FGlobalShaderType.get_shader_t_slate_element_ps_1_1_0_0_0(this, mut f.heard)
+            f.give(f.heard.thing(given))
+        }
+        "TShaderMap<FGlobalShaderType>::GetShader<TSlateElementPS<1,1,1,0,0>_>" => {
+            let row1: Vec<TSetElement_TPair_FShaderType_TRefCountPtr_FShader> = []
+            for i in 0..f.count("this.Shaders.Pairs.Elements.Data") {
+                row1.push(TSetElement_TPair_FShaderType_TRefCountPtr_FShader { value_key: f.thing(["this.Shaders.Pairs.Elements.Data.$i.Value.Key"]), value_value_reference: f.thing(["this.Shaders.Pairs.Elements.Data.$i.Value.Value.Reference"]), hash_next_id_index: f.number(["this.Shaders.Pairs.Elements.Data.$i.HashNextId.Index"]).to_i32() })
+            }
+            let row2: Vec<FSetElementId> = []
+            for i in 0..f.count("this.Shaders.Pairs.Hash.SecondaryData.Data") {
+                row2.push(FSetElementId { index: f.number(["this.Shaders.Pairs.Hash.SecondaryData.Data.$i.Index"]).to_i32() })
+            }
+            let this = TShaderMap_FGlobalShaderType { shaders_pairs_elements_data: row1, shaders_pairs_hash_inline_data_0: f.number(["this.Shaders.Pairs.Hash.InlineData.0"]).to_i32(), shaders_pairs_hash_secondary_data_data_: row2, shaders_pairs_hash_secondary_data_data: f.thing(["this.Shaders.Pairs.Hash.SecondaryData.Data"]), shaders_pairs_hash_size: f.number(["this.Shaders.Pairs.HashSize"]).to_i32() }
+            let given = TShaderMap_FGlobalShaderType.get_shader_t_slate_element_ps_1_1_1_0_0(this, mut f.heard)
+            f.give(f.heard.thing(given))
+        }
+        "TShaderMap<FGlobalShaderType>::GetShader<TSlateElementPS<2,0,1,0,0>_>" => {
+            let row1: Vec<TSetElement_TPair_FShaderType_TRefCountPtr_FShader> = []
+            for i in 0..f.count("this.Shaders.Pairs.Elements.Data") {
+                row1.push(TSetElement_TPair_FShaderType_TRefCountPtr_FShader { value_key: f.thing(["this.Shaders.Pairs.Elements.Data.$i.Value.Key"]), value_value_reference: f.thing(["this.Shaders.Pairs.Elements.Data.$i.Value.Value.Reference"]), hash_next_id_index: f.number(["this.Shaders.Pairs.Elements.Data.$i.HashNextId.Index"]).to_i32() })
+            }
+            let row2: Vec<FSetElementId> = []
+            for i in 0..f.count("this.Shaders.Pairs.Hash.SecondaryData.Data") {
+                row2.push(FSetElementId { index: f.number(["this.Shaders.Pairs.Hash.SecondaryData.Data.$i.Index"]).to_i32() })
+            }
+            let this = TShaderMap_FGlobalShaderType { shaders_pairs_elements_data: row1, shaders_pairs_hash_inline_data_0: f.number(["this.Shaders.Pairs.Hash.InlineData.0"]).to_i32(), shaders_pairs_hash_secondary_data_data_: row2, shaders_pairs_hash_secondary_data_data: f.thing(["this.Shaders.Pairs.Hash.SecondaryData.Data"]), shaders_pairs_hash_size: f.number(["this.Shaders.Pairs.HashSize"]).to_i32() }
+            let given = TShaderMap_FGlobalShaderType.get_shader_t_slate_element_ps_2_0_1_0_0(this, mut f.heard)
+            f.give(f.heard.thing(given))
+        }
+        "TShaderMap<FGlobalShaderType>::GetShader<TSlateElementPS<2,0,1,1,0>_>" => {
+            let row1: Vec<TSetElement_TPair_FShaderType_TRefCountPtr_FShader> = []
+            for i in 0..f.count("this.Shaders.Pairs.Elements.Data") {
+                row1.push(TSetElement_TPair_FShaderType_TRefCountPtr_FShader { value_key: f.thing(["this.Shaders.Pairs.Elements.Data.$i.Value.Key"]), value_value_reference: f.thing(["this.Shaders.Pairs.Elements.Data.$i.Value.Value.Reference"]), hash_next_id_index: f.number(["this.Shaders.Pairs.Elements.Data.$i.HashNextId.Index"]).to_i32() })
+            }
+            let row2: Vec<FSetElementId> = []
+            for i in 0..f.count("this.Shaders.Pairs.Hash.SecondaryData.Data") {
+                row2.push(FSetElementId { index: f.number(["this.Shaders.Pairs.Hash.SecondaryData.Data.$i.Index"]).to_i32() })
+            }
+            let this = TShaderMap_FGlobalShaderType { shaders_pairs_elements_data: row1, shaders_pairs_hash_inline_data_0: f.number(["this.Shaders.Pairs.Hash.InlineData.0"]).to_i32(), shaders_pairs_hash_secondary_data_data_: row2, shaders_pairs_hash_secondary_data_data: f.thing(["this.Shaders.Pairs.Hash.SecondaryData.Data"]), shaders_pairs_hash_size: f.number(["this.Shaders.Pairs.HashSize"]).to_i32() }
+            let given = TShaderMap_FGlobalShaderType.get_shader_t_slate_element_ps_2_0_1_1_0(this, mut f.heard)
+            f.give(f.heard.thing(given))
+        }
+        "TShaderMap<FGlobalShaderType>::GetShader<TSlateElementPS<2,1,1,0,0>_>" => {
+            let row1: Vec<TSetElement_TPair_FShaderType_TRefCountPtr_FShader> = []
+            for i in 0..f.count("this.Shaders.Pairs.Elements.Data") {
+                row1.push(TSetElement_TPair_FShaderType_TRefCountPtr_FShader { value_key: f.thing(["this.Shaders.Pairs.Elements.Data.$i.Value.Key"]), value_value_reference: f.thing(["this.Shaders.Pairs.Elements.Data.$i.Value.Value.Reference"]), hash_next_id_index: f.number(["this.Shaders.Pairs.Elements.Data.$i.HashNextId.Index"]).to_i32() })
+            }
+            let row2: Vec<FSetElementId> = []
+            for i in 0..f.count("this.Shaders.Pairs.Hash.SecondaryData.Data") {
+                row2.push(FSetElementId { index: f.number(["this.Shaders.Pairs.Hash.SecondaryData.Data.$i.Index"]).to_i32() })
+            }
+            let this = TShaderMap_FGlobalShaderType { shaders_pairs_elements_data: row1, shaders_pairs_hash_inline_data_0: f.number(["this.Shaders.Pairs.Hash.InlineData.0"]).to_i32(), shaders_pairs_hash_secondary_data_data_: row2, shaders_pairs_hash_secondary_data_data: f.thing(["this.Shaders.Pairs.Hash.SecondaryData.Data"]), shaders_pairs_hash_size: f.number(["this.Shaders.Pairs.HashSize"]).to_i32() }
+            let given = TShaderMap_FGlobalShaderType.get_shader_t_slate_element_ps_2_1_1_0_0(this, mut f.heard)
+            f.give(f.heard.thing(given))
+        }
+        "TShaderMap<FGlobalShaderType>::GetShader<TSlateElementPS<2,1,1,1,0>_>" => {
+            let row1: Vec<TSetElement_TPair_FShaderType_TRefCountPtr_FShader> = []
+            for i in 0..f.count("this.Shaders.Pairs.Elements.Data") {
+                row1.push(TSetElement_TPair_FShaderType_TRefCountPtr_FShader { value_key: f.thing(["this.Shaders.Pairs.Elements.Data.$i.Value.Key"]), value_value_reference: f.thing(["this.Shaders.Pairs.Elements.Data.$i.Value.Value.Reference"]), hash_next_id_index: f.number(["this.Shaders.Pairs.Elements.Data.$i.HashNextId.Index"]).to_i32() })
+            }
+            let row2: Vec<FSetElementId> = []
+            for i in 0..f.count("this.Shaders.Pairs.Hash.SecondaryData.Data") {
+                row2.push(FSetElementId { index: f.number(["this.Shaders.Pairs.Hash.SecondaryData.Data.$i.Index"]).to_i32() })
+            }
+            let this = TShaderMap_FGlobalShaderType { shaders_pairs_elements_data: row1, shaders_pairs_hash_inline_data_0: f.number(["this.Shaders.Pairs.Hash.InlineData.0"]).to_i32(), shaders_pairs_hash_secondary_data_data_: row2, shaders_pairs_hash_secondary_data_data: f.thing(["this.Shaders.Pairs.Hash.SecondaryData.Data"]), shaders_pairs_hash_size: f.number(["this.Shaders.Pairs.HashSize"]).to_i32() }
+            let given = TShaderMap_FGlobalShaderType.get_shader_t_slate_element_ps_2_1_1_1_0(this, mut f.heard)
+            f.give(f.heard.thing(given))
+        }
+        "TShaderMap<FGlobalShaderType>::GetShader<TSlateElementPS<3,0,1,0,0>_>" => {
+            let row1: Vec<TSetElement_TPair_FShaderType_TRefCountPtr_FShader> = []
+            for i in 0..f.count("this.Shaders.Pairs.Elements.Data") {
+                row1.push(TSetElement_TPair_FShaderType_TRefCountPtr_FShader { value_key: f.thing(["this.Shaders.Pairs.Elements.Data.$i.Value.Key"]), value_value_reference: f.thing(["this.Shaders.Pairs.Elements.Data.$i.Value.Value.Reference"]), hash_next_id_index: f.number(["this.Shaders.Pairs.Elements.Data.$i.HashNextId.Index"]).to_i32() })
+            }
+            let row2: Vec<FSetElementId> = []
+            for i in 0..f.count("this.Shaders.Pairs.Hash.SecondaryData.Data") {
+                row2.push(FSetElementId { index: f.number(["this.Shaders.Pairs.Hash.SecondaryData.Data.$i.Index"]).to_i32() })
+            }
+            let this = TShaderMap_FGlobalShaderType { shaders_pairs_elements_data: row1, shaders_pairs_hash_inline_data_0: f.number(["this.Shaders.Pairs.Hash.InlineData.0"]).to_i32(), shaders_pairs_hash_secondary_data_data_: row2, shaders_pairs_hash_secondary_data_data: f.thing(["this.Shaders.Pairs.Hash.SecondaryData.Data"]), shaders_pairs_hash_size: f.number(["this.Shaders.Pairs.HashSize"]).to_i32() }
+            let given = TShaderMap_FGlobalShaderType.get_shader_t_slate_element_ps_3_0_1_0_0(this, mut f.heard)
+            f.give(f.heard.thing(given))
+        }
+        "TShaderMap<FGlobalShaderType>::GetShader<TSlateElementPS<3,1,1,0,0>_>" => {
+            let row1: Vec<TSetElement_TPair_FShaderType_TRefCountPtr_FShader> = []
+            for i in 0..f.count("this.Shaders.Pairs.Elements.Data") {
+                row1.push(TSetElement_TPair_FShaderType_TRefCountPtr_FShader { value_key: f.thing(["this.Shaders.Pairs.Elements.Data.$i.Value.Key"]), value_value_reference: f.thing(["this.Shaders.Pairs.Elements.Data.$i.Value.Value.Reference"]), hash_next_id_index: f.number(["this.Shaders.Pairs.Elements.Data.$i.HashNextId.Index"]).to_i32() })
+            }
+            let row2: Vec<FSetElementId> = []
+            for i in 0..f.count("this.Shaders.Pairs.Hash.SecondaryData.Data") {
+                row2.push(FSetElementId { index: f.number(["this.Shaders.Pairs.Hash.SecondaryData.Data.$i.Index"]).to_i32() })
+            }
+            let this = TShaderMap_FGlobalShaderType { shaders_pairs_elements_data: row1, shaders_pairs_hash_inline_data_0: f.number(["this.Shaders.Pairs.Hash.InlineData.0"]).to_i32(), shaders_pairs_hash_secondary_data_data_: row2, shaders_pairs_hash_secondary_data_data: f.thing(["this.Shaders.Pairs.Hash.SecondaryData.Data"]), shaders_pairs_hash_size: f.number(["this.Shaders.Pairs.HashSize"]).to_i32() }
+            let given = TShaderMap_FGlobalShaderType.get_shader_t_slate_element_ps_3_1_1_0_0(this, mut f.heard)
+            f.give(f.heard.thing(given))
+        }
+        "TShaderMap<FGlobalShaderType>::GetShader<TSlateElementPS<4,0,1,0,0>_>" => {
+            let row1: Vec<TSetElement_TPair_FShaderType_TRefCountPtr_FShader> = []
+            for i in 0..f.count("this.Shaders.Pairs.Elements.Data") {
+                row1.push(TSetElement_TPair_FShaderType_TRefCountPtr_FShader { value_key: f.thing(["this.Shaders.Pairs.Elements.Data.$i.Value.Key"]), value_value_reference: f.thing(["this.Shaders.Pairs.Elements.Data.$i.Value.Value.Reference"]), hash_next_id_index: f.number(["this.Shaders.Pairs.Elements.Data.$i.HashNextId.Index"]).to_i32() })
+            }
+            let row2: Vec<FSetElementId> = []
+            for i in 0..f.count("this.Shaders.Pairs.Hash.SecondaryData.Data") {
+                row2.push(FSetElementId { index: f.number(["this.Shaders.Pairs.Hash.SecondaryData.Data.$i.Index"]).to_i32() })
+            }
+            let this = TShaderMap_FGlobalShaderType { shaders_pairs_elements_data: row1, shaders_pairs_hash_inline_data_0: f.number(["this.Shaders.Pairs.Hash.InlineData.0"]).to_i32(), shaders_pairs_hash_secondary_data_data_: row2, shaders_pairs_hash_secondary_data_data: f.thing(["this.Shaders.Pairs.Hash.SecondaryData.Data"]), shaders_pairs_hash_size: f.number(["this.Shaders.Pairs.HashSize"]).to_i32() }
+            let given = TShaderMap_FGlobalShaderType.get_shader_t_slate_element_ps_4_0_1_0_0(this, mut f.heard)
+            f.give(f.heard.thing(given))
+        }
+        "TShaderMap<FGlobalShaderType>::GetShader<TSlateElementPS<4,0,1,0,1>_>" => {
+            let row1: Vec<TSetElement_TPair_FShaderType_TRefCountPtr_FShader> = []
+            for i in 0..f.count("this.Shaders.Pairs.Elements.Data") {
+                row1.push(TSetElement_TPair_FShaderType_TRefCountPtr_FShader { value_key: f.thing(["this.Shaders.Pairs.Elements.Data.$i.Value.Key"]), value_value_reference: f.thing(["this.Shaders.Pairs.Elements.Data.$i.Value.Value.Reference"]), hash_next_id_index: f.number(["this.Shaders.Pairs.Elements.Data.$i.HashNextId.Index"]).to_i32() })
+            }
+            let row2: Vec<FSetElementId> = []
+            for i in 0..f.count("this.Shaders.Pairs.Hash.SecondaryData.Data") {
+                row2.push(FSetElementId { index: f.number(["this.Shaders.Pairs.Hash.SecondaryData.Data.$i.Index"]).to_i32() })
+            }
+            let this = TShaderMap_FGlobalShaderType { shaders_pairs_elements_data: row1, shaders_pairs_hash_inline_data_0: f.number(["this.Shaders.Pairs.Hash.InlineData.0"]).to_i32(), shaders_pairs_hash_secondary_data_data_: row2, shaders_pairs_hash_secondary_data_data: f.thing(["this.Shaders.Pairs.Hash.SecondaryData.Data"]), shaders_pairs_hash_size: f.number(["this.Shaders.Pairs.HashSize"]).to_i32() }
+            let given = TShaderMap_FGlobalShaderType.get_shader_t_slate_element_ps_4_0_1_0_1(this, mut f.heard)
+            f.give(f.heard.thing(given))
+        }
+        "TShaderMap<FGlobalShaderType>::GetShader<TSlateElementPS<4,0,1,1,0>_>" => {
+            let row1: Vec<TSetElement_TPair_FShaderType_TRefCountPtr_FShader> = []
+            for i in 0..f.count("this.Shaders.Pairs.Elements.Data") {
+                row1.push(TSetElement_TPair_FShaderType_TRefCountPtr_FShader { value_key: f.thing(["this.Shaders.Pairs.Elements.Data.$i.Value.Key"]), value_value_reference: f.thing(["this.Shaders.Pairs.Elements.Data.$i.Value.Value.Reference"]), hash_next_id_index: f.number(["this.Shaders.Pairs.Elements.Data.$i.HashNextId.Index"]).to_i32() })
+            }
+            let row2: Vec<FSetElementId> = []
+            for i in 0..f.count("this.Shaders.Pairs.Hash.SecondaryData.Data") {
+                row2.push(FSetElementId { index: f.number(["this.Shaders.Pairs.Hash.SecondaryData.Data.$i.Index"]).to_i32() })
+            }
+            let this = TShaderMap_FGlobalShaderType { shaders_pairs_elements_data: row1, shaders_pairs_hash_inline_data_0: f.number(["this.Shaders.Pairs.Hash.InlineData.0"]).to_i32(), shaders_pairs_hash_secondary_data_data_: row2, shaders_pairs_hash_secondary_data_data: f.thing(["this.Shaders.Pairs.Hash.SecondaryData.Data"]), shaders_pairs_hash_size: f.number(["this.Shaders.Pairs.HashSize"]).to_i32() }
+            let given = TShaderMap_FGlobalShaderType.get_shader_t_slate_element_ps_4_0_1_1_0(this, mut f.heard)
+            f.give(f.heard.thing(given))
+        }
+        "TShaderMap<FGlobalShaderType>::GetShader<TSlateElementPS<4,0,1,1,1>_>" => {
+            let row1: Vec<TSetElement_TPair_FShaderType_TRefCountPtr_FShader> = []
+            for i in 0..f.count("this.Shaders.Pairs.Elements.Data") {
+                row1.push(TSetElement_TPair_FShaderType_TRefCountPtr_FShader { value_key: f.thing(["this.Shaders.Pairs.Elements.Data.$i.Value.Key"]), value_value_reference: f.thing(["this.Shaders.Pairs.Elements.Data.$i.Value.Value.Reference"]), hash_next_id_index: f.number(["this.Shaders.Pairs.Elements.Data.$i.HashNextId.Index"]).to_i32() })
+            }
+            let row2: Vec<FSetElementId> = []
+            for i in 0..f.count("this.Shaders.Pairs.Hash.SecondaryData.Data") {
+                row2.push(FSetElementId { index: f.number(["this.Shaders.Pairs.Hash.SecondaryData.Data.$i.Index"]).to_i32() })
+            }
+            let this = TShaderMap_FGlobalShaderType { shaders_pairs_elements_data: row1, shaders_pairs_hash_inline_data_0: f.number(["this.Shaders.Pairs.Hash.InlineData.0"]).to_i32(), shaders_pairs_hash_secondary_data_data_: row2, shaders_pairs_hash_secondary_data_data: f.thing(["this.Shaders.Pairs.Hash.SecondaryData.Data"]), shaders_pairs_hash_size: f.number(["this.Shaders.Pairs.HashSize"]).to_i32() }
+            let given = TShaderMap_FGlobalShaderType.get_shader_t_slate_element_ps_4_0_1_1_1(this, mut f.heard)
+            f.give(f.heard.thing(given))
+        }
+        "TShaderMap<FGlobalShaderType>::GetShader<TSlateElementPS<4,1,1,0,0>_>" => {
+            let row1: Vec<TSetElement_TPair_FShaderType_TRefCountPtr_FShader> = []
+            for i in 0..f.count("this.Shaders.Pairs.Elements.Data") {
+                row1.push(TSetElement_TPair_FShaderType_TRefCountPtr_FShader { value_key: f.thing(["this.Shaders.Pairs.Elements.Data.$i.Value.Key"]), value_value_reference: f.thing(["this.Shaders.Pairs.Elements.Data.$i.Value.Value.Reference"]), hash_next_id_index: f.number(["this.Shaders.Pairs.Elements.Data.$i.HashNextId.Index"]).to_i32() })
+            }
+            let row2: Vec<FSetElementId> = []
+            for i in 0..f.count("this.Shaders.Pairs.Hash.SecondaryData.Data") {
+                row2.push(FSetElementId { index: f.number(["this.Shaders.Pairs.Hash.SecondaryData.Data.$i.Index"]).to_i32() })
+            }
+            let this = TShaderMap_FGlobalShaderType { shaders_pairs_elements_data: row1, shaders_pairs_hash_inline_data_0: f.number(["this.Shaders.Pairs.Hash.InlineData.0"]).to_i32(), shaders_pairs_hash_secondary_data_data_: row2, shaders_pairs_hash_secondary_data_data: f.thing(["this.Shaders.Pairs.Hash.SecondaryData.Data"]), shaders_pairs_hash_size: f.number(["this.Shaders.Pairs.HashSize"]).to_i32() }
+            let given = TShaderMap_FGlobalShaderType.get_shader_t_slate_element_ps_4_1_1_0_0(this, mut f.heard)
+            f.give(f.heard.thing(given))
+        }
+        "TShaderMap<FGlobalShaderType>::GetShader<TSlateElementPS<4,1,1,0,1>_>" => {
+            let row1: Vec<TSetElement_TPair_FShaderType_TRefCountPtr_FShader> = []
+            for i in 0..f.count("this.Shaders.Pairs.Elements.Data") {
+                row1.push(TSetElement_TPair_FShaderType_TRefCountPtr_FShader { value_key: f.thing(["this.Shaders.Pairs.Elements.Data.$i.Value.Key"]), value_value_reference: f.thing(["this.Shaders.Pairs.Elements.Data.$i.Value.Value.Reference"]), hash_next_id_index: f.number(["this.Shaders.Pairs.Elements.Data.$i.HashNextId.Index"]).to_i32() })
+            }
+            let row2: Vec<FSetElementId> = []
+            for i in 0..f.count("this.Shaders.Pairs.Hash.SecondaryData.Data") {
+                row2.push(FSetElementId { index: f.number(["this.Shaders.Pairs.Hash.SecondaryData.Data.$i.Index"]).to_i32() })
+            }
+            let this = TShaderMap_FGlobalShaderType { shaders_pairs_elements_data: row1, shaders_pairs_hash_inline_data_0: f.number(["this.Shaders.Pairs.Hash.InlineData.0"]).to_i32(), shaders_pairs_hash_secondary_data_data_: row2, shaders_pairs_hash_secondary_data_data: f.thing(["this.Shaders.Pairs.Hash.SecondaryData.Data"]), shaders_pairs_hash_size: f.number(["this.Shaders.Pairs.HashSize"]).to_i32() }
+            let given = TShaderMap_FGlobalShaderType.get_shader_t_slate_element_ps_4_1_1_0_1(this, mut f.heard)
+            f.give(f.heard.thing(given))
+        }
+        "TShaderMap<FGlobalShaderType>::GetShader<TSlateElementPS<4,1,1,1,0>_>" => {
+            let row1: Vec<TSetElement_TPair_FShaderType_TRefCountPtr_FShader> = []
+            for i in 0..f.count("this.Shaders.Pairs.Elements.Data") {
+                row1.push(TSetElement_TPair_FShaderType_TRefCountPtr_FShader { value_key: f.thing(["this.Shaders.Pairs.Elements.Data.$i.Value.Key"]), value_value_reference: f.thing(["this.Shaders.Pairs.Elements.Data.$i.Value.Value.Reference"]), hash_next_id_index: f.number(["this.Shaders.Pairs.Elements.Data.$i.HashNextId.Index"]).to_i32() })
+            }
+            let row2: Vec<FSetElementId> = []
+            for i in 0..f.count("this.Shaders.Pairs.Hash.SecondaryData.Data") {
+                row2.push(FSetElementId { index: f.number(["this.Shaders.Pairs.Hash.SecondaryData.Data.$i.Index"]).to_i32() })
+            }
+            let this = TShaderMap_FGlobalShaderType { shaders_pairs_elements_data: row1, shaders_pairs_hash_inline_data_0: f.number(["this.Shaders.Pairs.Hash.InlineData.0"]).to_i32(), shaders_pairs_hash_secondary_data_data_: row2, shaders_pairs_hash_secondary_data_data: f.thing(["this.Shaders.Pairs.Hash.SecondaryData.Data"]), shaders_pairs_hash_size: f.number(["this.Shaders.Pairs.HashSize"]).to_i32() }
+            let given = TShaderMap_FGlobalShaderType.get_shader_t_slate_element_ps_4_1_1_1_0(this, mut f.heard)
+            f.give(f.heard.thing(given))
+        }
+        "TShaderMap<FGlobalShaderType>::GetShader<TSlateElementPS<4,1,1,1,1>_>" => {
+            let row1: Vec<TSetElement_TPair_FShaderType_TRefCountPtr_FShader> = []
+            for i in 0..f.count("this.Shaders.Pairs.Elements.Data") {
+                row1.push(TSetElement_TPair_FShaderType_TRefCountPtr_FShader { value_key: f.thing(["this.Shaders.Pairs.Elements.Data.$i.Value.Key"]), value_value_reference: f.thing(["this.Shaders.Pairs.Elements.Data.$i.Value.Value.Reference"]), hash_next_id_index: f.number(["this.Shaders.Pairs.Elements.Data.$i.HashNextId.Index"]).to_i32() })
+            }
+            let row2: Vec<FSetElementId> = []
+            for i in 0..f.count("this.Shaders.Pairs.Hash.SecondaryData.Data") {
+                row2.push(FSetElementId { index: f.number(["this.Shaders.Pairs.Hash.SecondaryData.Data.$i.Index"]).to_i32() })
+            }
+            let this = TShaderMap_FGlobalShaderType { shaders_pairs_elements_data: row1, shaders_pairs_hash_inline_data_0: f.number(["this.Shaders.Pairs.Hash.InlineData.0"]).to_i32(), shaders_pairs_hash_secondary_data_data_: row2, shaders_pairs_hash_secondary_data_data: f.thing(["this.Shaders.Pairs.Hash.SecondaryData.Data"]), shaders_pairs_hash_size: f.number(["this.Shaders.Pairs.HashSize"]).to_i32() }
+            let given = TShaderMap_FGlobalShaderType.get_shader_t_slate_element_ps_4_1_1_1_1(this, mut f.heard)
+            f.give(f.heard.thing(given))
+        }
+        "UButton::IsPressed" => {
+            let this = UButton { my_button_object: f.thing(["this.MyButton.Object"]) }
+            let this_my_button_object = SButton { b_is_pressed: f.bool(["this.MyButton.Object.bIsPressed"]) }
+            let given = UButton.is_pressed(this, this_my_button_object, mut f.heard)
+            f.give(if given { "T" } else { "F" })
+        }
+        "UComboBoxString::RefreshOptions" => {
+            let this = UComboBoxString { my_combo_box_object: f.thing(["this.MyComboBox.Object"]) }
+            let this_my_combo_box_object = SComboBox_TSharedPtr_FString_0 { combo_list_view_object: f.thing(["this.MyComboBox.Object.ComboListView.Object"]) }
+            let this_my_combo_box_object_combo_list_view_object = SListView_TSharedPtr_FString_0 { b_items_need_refresh: f.bool(["this.MyComboBox.Object.ComboListView.Object.bItemsNeedRefresh"]) }
+            let this_my_combo_box_object_combo_list_view_object_items_panel_object = SListPanel { b_is_refresh_pending: f.bool(["this.MyComboBox.Object.ComboListView.Object.ItemsPanel.Object.bIsRefreshPending"]) }
+            UComboBoxString.refresh_options(this, this_my_combo_box_object, mut this_my_combo_box_object_combo_list_view_object, mut this_my_combo_box_object_combo_list_view_object_items_panel_object, mut f.heard)
+            f.put(["this.MyComboBox.Object.ComboListView.Object.bItemsNeedRefresh"], if this_my_combo_box_object_combo_list_view_object.b_items_need_refresh { "T" } else { "F" })
+            f.put(["this.MyComboBox.Object.ComboListView.Object.ItemsPanel.Object.bIsRefreshPending"], if this_my_combo_box_object_combo_list_view_object_items_panel_object.b_is_refresh_pending { "T" } else { "F" })
+            f.give("-")
         }
         "UEngine::GetSmallFont" => {
             let program_g_engine = UEngine { small_font: f.thing(["program.GEngine.SmallFont"]) }
@@ -913,13 +1286,6 @@ priv fn widget_tied_2(function: str, mut f: Frame) -> bool {
             let given = UUserWidget.get_full_screen_z_order(this)
             f.give("${given}")
         }
-        _ => return false
-    }
-    true
-}
-
-priv fn widget_tied_3(function: str, mut f: Frame) -> bool {
-    match function {
         "UUserWidget::GetHandleFromFName" => {
             let row1: Vec<u64> = []
             for i in 0..f.count("this.Components") {

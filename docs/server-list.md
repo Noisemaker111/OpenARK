@@ -111,3 +111,16 @@ cmp /var/tmp/tree-aggro.tsv stock-answers/answers/tree-aggro.tsv
 The caller constructs each controller in the emulator, reads its aggro settings and joins them to the service interval and deviation on each placement. Each distinct combination runs through both the controller and the tree service. Five registered attackers carry positive, negative and zero factors. The cases test the grace boundary, removal of all entries, stable order, the time when the list last held an entry and the next interval from the supplied draw. The caller checks that ARK updates the list before scheduling the service. The output uses the original attacker indices and both 16-bit halves of each factor and timer.
 
 This covers the controller with an attached tree component. It leaves the missing-component branch, target selection, lists beyond the server’s six slots and whole-tree execution open.
+
+## Component stack and child order
+
+Use the private tree inputs and the same emulator environment as for node names. Keep both tables on the box.
+
+```sh
+blood run ark-server-list -- tree-links /var/tmp/tree-inputs.tsv "$ARK_CONTENT" /var/tmp/tree-links.tsv
+PYTHONHOME="$home" PYTHONPATH="$PWD/stock-answers:/var/tmp/stock-answers/venv/lib/python3.12/site-packages" \
+    /var/tmp/tree-questions "$home/lib/libpython3.12.so" --component /var/tmp/tree-inputs.tsv /var/tmp/tree-links.tsv > /var/tmp/tree-frames.tsv
+blood run stock-answers -- tree-inputs /var/tmp/tree-inputs.tsv /var/tmp/tree-frames.tsv
+```
+
+The questioner constructs each controller and its tree component. It checks child slots with ARK’s GetChildIndex and instance ownership with FindInstanceContainingNode. The server compares its loaded parents, child slots, service and decorator order and nested frames against that walk. Recursive references are reported at the first repeated ancestor. This checks structure only and gives no execution credit.

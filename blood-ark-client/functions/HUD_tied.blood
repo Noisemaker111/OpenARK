@@ -4,6 +4,16 @@ namespace blood_ark_functions
 
 priv fn HUD_tied_1(function: str, mut f: Frame) -> bool {
     match function {
+        "AActor::DrawBasicFloatingHUD" => {
+            let this = AActor { object_flags: f.number(["this.ObjectFlags"]).to_u32() }
+            let arg0 = f.thing(["arg0"])
+            let program = ArkProgram {}
+            let this_outer = ULevel { object_flags: f.number(["this.Outer.ObjectFlags"]).to_u32(), owning_world: f.thing(["this.Outer.OwningWorld"]) }
+            let this_outer_owning_world = UWorld { persistent_level: f.thing(["this.Outer.OwningWorld.PersistentLevel"]), b_actors_initialized: f.bool(["this.Outer.OwningWorld.bActorsInitialized"]) }
+            let this_outer_owning_world_persistent_level = ULevel { actors_items_data_count: f.number(["this.Outer.OwningWorld.PersistentLevel.Actors.Items.Data#num"]).to_i32() }
+            AActor.draw_basic_floating_hud(this, arg0, program, this_outer, this_outer_owning_world, this_outer_owning_world_persistent_level, mut f.heard)
+            f.give("-")
+        }
         "AActor::ModifyHudMultiUseLoc" => {
             let this = AActor { object_flags: f.number(["this.ObjectFlags"]).to_u32() }
             let arg0 = FVector2D { x: f.f32(["arg0.X"]), y: f.f32(["arg0.Y"]) }
@@ -432,6 +442,13 @@ priv fn HUD_tied_1(function: str, mut f: Frame) -> bool {
             let given = AShooterHUD.try_create_chat_widget(this)
             f.give(if given { "T" } else { "F" })
         }
+        "AShooterSpectatorPawn::GetOcclusionAlpha" => {
+            let this = AShooterSpectatorPawn { object_flags: f.number(["this.ObjectFlags"]).to_u32(), last_teleport_time: f.f32(["this.LastTeleportTime"]) }
+            let this_outer = ULevel { object_flags: f.number(["this.Outer.ObjectFlags"]).to_u32(), owning_world: f.thing(["this.Outer.OwningWorld"]) }
+            let this_outer_owning_world = UWorld { time_seconds: f.f64(["this.Outer.OwningWorld.TimeSeconds"]) }
+            let given = AShooterSpectatorPawn.get_occlusion_alpha(this, this_outer, this_outer_owning_world, mut f.heard)
+            f.give(f.heard.f32(given))
+        }
         "FCanvas::SetAllowedModes" => {
             let this = FCanvas { allowed_modes: f.number(["this.AllowedModes"]).to_u32() }
             let arg0 = f.number(["arg0"]).to_u32()
@@ -513,6 +530,13 @@ priv fn HUD_tied_1(function: str, mut f: Frame) -> bool {
             let given = TShaderMap_FGlobalShaderType.get_shader_f_simple_element_alpha_only_ps(this, mut f.heard)
             f.give(f.heard.thing(given))
         }
+        _ => return false
+    }
+    true
+}
+
+priv fn HUD_tied_2(function: str, mut f: Frame) -> bool {
+    match function {
         "TShaderMap<FGlobalShaderType>::GetShader<FSimpleElementColorChannelMaskPS>" => {
             let row1: Vec<TSetElement_TPair_FShaderType_TRefCountPtr_FShader> = []
             for i in 0..f.count("this.Shaders.Pairs.Elements.Data") {
@@ -539,13 +563,6 @@ priv fn HUD_tied_1(function: str, mut f: Frame) -> bool {
             let given = TShaderMap_FGlobalShaderType.get_shader_f_simple_element_distance_field_gamma_old_ps(this, mut f.heard)
             f.give(f.heard.thing(given))
         }
-        _ => return false
-    }
-    true
-}
-
-priv fn HUD_tied_2(function: str, mut f: Frame) -> bool {
-    match function {
         "TShaderMap<FGlobalShaderType>::GetShader<FSimpleElementDistanceFieldGammaPS>" => {
             let row1: Vec<TSetElement_TPair_FShaderType_TRefCountPtr_FShader> = []
             for i in 0..f.count("this.Shaders.Pairs.Elements.Data") {

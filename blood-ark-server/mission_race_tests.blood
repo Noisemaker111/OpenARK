@@ -1,0 +1,50 @@
+namespace blood_ark_server
+
+@tag("game-files")
+test "missions: race rankings ask the active race on a tie and use final times after the finish" {
+    provide { std.sys.Host } {
+        let roots = find_ark_content_roots("")
+        let rt = ServerBpRuntime.new(true)
+        rt.load_class_chain(roots, SURVIVOR_PAWN)?
+        rt.load_with_needs(roots, "/Game/Genesis/Missions/Buff_MissionData")?
+        rt.host.keep(rt.host.singleton_world_settings, "MissionDataBuff", .Class(.Some("Buff_MissionData_C")))
+        let package = "/Game/Genesis2/Missions/Race2/MissionType_Race2"
+        rt.load_with_needs(roots, package)?
+        let race = class_name_of(package)
+        let controllers = Vec.new<blood_ark_bpvm.Value>()
+        let people = Vec.new<blood_ark_bpvm.ObjectId>()
+        for i in 0..2u64 {
+            let player = rt.spawn_bp_actor(class_name_of(SURVIVOR_PAWN), Vec3.new((i + 1u64).to_f32() * 50.0f32, 10.0f32, 0.0f32), .None)
+            let pc = rt.host.memory.spawn_object("Controller_$i", "ShooterPlayerController")
+            rt.host.controllers.insert(player.id, pc)
+            rt.host.pawns.insert(pc.id, player)
+            controllers.push(.Object(.Some(pc)))
+            people.push(player)
+        }
+        let start = rt.host.get_actor_location(people[0])
+        let .Ok(mission) = rt.host.start_mission(race, .Some(people[0]), start, .None, true) else { assert false; return }
+        let gate = rt.spawn_bp_actor("MissionTrigger", Vec3.new(150.0f32, 10.0f32, 0.0f32), .None)
+        let init: Vec<blood_ark_bpvm.Value> = [.Array([]), .Array(move controllers), .Int(1i32)]
+        let _ = rt.host.call_native(.Some(mission), .None, "RacePlayerData_Initialize", mut init)?
+        let gates: blood_ark_bpvm.Value = .Array([.Object(.Some(gate))])
+        let args: Vec<blood_ark_bpvm.Value> = [init[0].clone(), .Array([]), .Vector(start), gates.clone()]
+        assert !rt.host.has_run(race, "RaceClosestPlayerToCheckpoint")
+        let _ = rt.host.call_native(.Some(mission), .None, "RacePlayerData_GetAllPlayerRankings", mut args)?
+        assert rt.host.has_run(race, "RaceClosestPlayerToCheckpoint")
+        let .Array(order) = args[1] else { assert false; return }
+        assert order.len() == 2u64 && order[0].as_i32() != order[1].as_i32()
+        let rows = init[0].clone()
+        for i in 0..2i32 {
+            let reached: Vec<blood_ark_bpvm.Value> = [rows.clone(), .Int(i), .Int(0i32), .Bool(true), .Float(9.0f32 - i.to_f32())]
+            let _ = rt.host.call_native(.Some(mission), .None, "RacePlayerData_SetCheckpointData", mut reached)?
+            let next: Vec<blood_ark_bpvm.Value> = [reached[0].clone(), .Int(i), .Int(1i32)]
+            let _ = rt.host.call_native(.Some(mission), .None, "RacePlayerData_SetTargetCheckpoint", mut next)?
+            rows = next[0].clone()
+        }
+        let rank: Vec<blood_ark_bpvm.Value> = [rows.clone(), .Vector(start), gates.clone(), .Int(1i32)]
+        let .Some(.Int(place)) = rt.host.call_native(.Some(mission), .None, "RacePlayerData_GetPlayerRanking", mut rank)? else { assert false; return }
+        assert place == 0i32
+        for i in 0..rt.host.script_faults.len() { std.sys.Stdio.eprintln("${rt.host.script_faults[i].script} ${rt.host.script_faults[i].detail}") }
+        assert rt.host.script_faults.is_empty()
+    }
+}

@@ -27,6 +27,7 @@ def options():
     parser.add_argument("--filter", default="")
     parser.add_argument("--family", action="append", help="limit a batch to these list families")
     parser.add_argument("--overloads", action="store_true", help="only names with multiple bodies")
+    parser.add_argument("--slate", type=Path, help="boot client styles twice using this private Engine folder")
     parser.add_argument("--skeleton", type=Path, help="private cooked skeleton to sample its reference pose")
     return parser.parse_args()
 
@@ -1081,7 +1082,7 @@ def sheet(out, name, rows, total, covered):
         print(name, i, " ".join(map(str, args)), " ".join(map(str, result)), sep="\t", file=out)
 
 
-def main(args):
+def main(args, destination=None, fill=0):
     start = time.monotonic()
     if args.side == "client":
         image.PROGRAM = image.PROGRAM.with_name("ShooterGame.exe")
@@ -1096,6 +1097,9 @@ def main(args):
         engine_calls.name_index(a, "None")
     p = Program(a)
     ask = Ask(p, args.skeleton)
+    if args.slate:
+        from native_style import start as start_style
+        start_style(ask, args.slate, fill)
     server = args.side == "server"
     family = families("client" if library else args.side, library, p.funcs if server else None, args.family)
     space = ""
@@ -1119,7 +1123,7 @@ def main(args):
                 and (not args.overloads or len(p.variants(n)) > 1)]
     wanted = list(ranked(p, eligible, {} if args.program else family))[:args.limit]
     reasons, count, complete, answered = Counter(), 0, 0, 0
-    with args.output.open("w") as out:
+    with (destination or args.output).open("w") as out:
         for symbol in wanted:
             name = symbol.removeprefix(space)
             places = p.variants(symbol)
@@ -1170,5 +1174,25 @@ def main(args):
         print(n, cause)
 
 
+def repeat_style(args):
+    """Never publish a result, trace or coverage claim that depends on uninitialized style storage."""
+    import filecmp
+    import gc
+    import tempfile
+    if args.side != "client":
+        raise SystemExit("--slate needs the client program")
+    with tempfile.TemporaryDirectory(dir=args.output.parent) as tmp:
+        first, second = Path(tmp) / "first", Path(tmp) / "second"
+        main(args, first)
+        gc.collect()
+        main(args, second, 0xa5)
+        if not filecmp.cmp(first, second, shallow=False):
+            raise Unanswered("client results changed with initial style storage")
+        first.replace(args.output)
+
+
 if __name__ == "__main__":
-    main(request)
+    if request.slate:
+        repeat_style(request)
+    else:
+        main(request)
