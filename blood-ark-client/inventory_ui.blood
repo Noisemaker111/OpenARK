@@ -742,7 +742,7 @@ priv fn inv_append_primal_item_tile(
         child_tint: UmgColor.white()
         hover_child_tint: UmgColor.white()
         pressed_child_tint: UmgColor.white()
-        disabled_child_tint: UmgColor.rgba(1.0f32, 1.0f32, 1.0f32, 0.5f32)
+        disabled_child_tint: UmgColor.rgba(1.0f32, 1.0f32, 1.0f32, 0.5f32), inside_tint: UmgColor.white(), bar_fill: .LeftToRight, undimmed: false, fills_up: false
         is_hovered: false
         is_pressed: false
         is_selected: spec.selected
@@ -1211,7 +1211,6 @@ pub fn UmgInventoryUi.build_quads_and_hits(
             mut quads,
             mut rects,
             mut hits,
-            0u32,
         )
     }
 

@@ -82,6 +82,8 @@ test "a file is exact only when every part of it was compared, and a part that d
     assert(compared(content_parts("/Game/A (AnimSequence)"), proofs.lookup("/Game/A") ?? []) == [true, false])
     assert(compared(content_parts("/Game/B (AnimSequence)"), proofs.lookup("/Game/B") ?? []) == [false, false])
     assert(compared(content_parts("/Game/D (ParticleSystem)"), proofs.lookup("/Game/D") ?? []) == [false, true])
+    assert(compared(content_parts("/Game/E (WidgetBlueprintGeneratedClass Image)"), ["SWidget::Paint"]) == [true])
+    assert(compared(content_parts("/Game/E (WidgetBlueprintGeneratedClass Image MovieScene)"), ["SWidget::Paint"]) == [true, false])
     assert(compared(content_parts("/Game/C (SoundCue)"), proofs.lookup("/Game/C") ?? []) == [true])
     assert(compared(content_parts("/Game/C (SoundWave)"), proofs.lookup("/Game/C") ?? []) == [true, false])
 }

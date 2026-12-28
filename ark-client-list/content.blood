@@ -34,6 +34,8 @@ pub struct ContentPart {
 
 /// All there is to compare about a file of this kind. A file is exact only when every part of it is.
 pub fn content_parts(key: str) -> Vec<ContentPart> {
+    // The kinds in a screen are its elements, and one of them can be called like a kind of another family.
+    if screen_parts(key) is .Some(parts) { return parts }
     if acoustic_parts(key) is .Some(parts) { return parts }
     if animation_parts(key) is .Some(parts) { return parts }
     if blend_space_parts(key) is .Some(parts) { return parts }
