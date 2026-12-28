@@ -835,7 +835,7 @@ pub fn MemoryHost.add_blueprint_function(mut host: MemoryHost, class_name: str, 
     fn_id
 }
 
-priv fn class_super_lower(host: MemoryHost, cls_key: str) -> Option<str> {
+fn class_super_lower(host: MemoryHost, cls_key: str) -> Option<str> {
     let .Some(def) = host.classes.get_view(cls_key) else { return .None }
     let sc = def.super_class.clone()
     match sc {

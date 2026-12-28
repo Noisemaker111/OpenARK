@@ -38,7 +38,7 @@ pub fn content_parts(key: str) -> Vec<ContentPart> {
     let moments = ContentPart { name: "when its moments come", by: ["UAnimSequenceBase::TickAssetPlayerInstance", "FAnimMontageInstance::Advance"] }
     if key.contains("SoundCue") { return [played] }
     if key.contains("SoundWave") { return [played, ContentPart { name: "the samples of its recording", by: [] }] }
-    if key.contains("AnimSequence") { return [moments, ContentPart { name: "how its bones move", by: ["UAnimSequence::GetBonePose"] }] }
+    if key.contains("AnimSequence") { return [moments, ContentPart { name: "how its bones move", by: ["UAnimSequence::GetAnimationPose"] }] }
     if key.contains("AnimMontage") { return [moments, ContentPart { name: "how the bones of its sequences are laid together", by: [] }] }
     if key.contains("ParticleSystem") { return [ContentPart { name: "how its particles are born, move and die", by: ["UParticleSystemComponent::TickComponent"] }, ContentPart { name: "how they are drawn", by: [] }] }
     []

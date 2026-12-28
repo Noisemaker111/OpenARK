@@ -1,0 +1,50 @@
+/// Our poses of the game's own animations, from their own files as ARK's were (`docs/client-answers.md`).
+namespace blood_ark_client
+
+/// Where `tools/pose-files.sh` puts the game's own files.
+const POSE_FILES: str = "/var/tmp/openark-poses"
+
+/// Files the last questions were about: many animations share a skeleton.
+struct PoseFiles { skeletons: Map<str, AnimSkeleton> = Map.new() }
+
+priv fn pose_file(package: str) -> str { "$POSE_FILES${package.replace("/Game/", "/ShooterGame/Content/").replace("/Engine/", "/Engine/Content/")}.uasset" }
+
+priv fn PoseFiles.sequence(mut f: PoseFiles, package: str) -> (DecodedAnimSequence, AnimSkeleton) needs { std.sys.Fs } fails { std.sys.IoError, Ue4Error } {
+    let raw = std.sys.Fs.read(pose_file(package))?
+    let made_on = anim_skeleton_of(raw.view_of())?
+    if !f.skeletons.contains(made_on) { f.skeletons.insert(made_on.clone(), AnimSkeleton.read(std.sys.Fs.read(pose_file(made_on))?.view_of())?) }
+    let k = f.skeletons.lookup(made_on) ?? AnimSkeleton { bones: [], places: [] }
+    (decode_anim_made_on(raw.view_of(), k)?, k)
+}
+
+/// How many bones there are, then at each moment asked for the three sums of the pose. Nothing for a file we cannot read.
+/// @derived client-answers/pose_questions.py summed
+fn PoseFiles.like_ark(mut f: PoseFiles, package: str, parts: Vec<f32>) -> Vec<f32> needs { std.sys.Fs, std.sys.Stdio } fails { std.sys.IoError } {
+    let (anim, body) = try { f.sequence(package)? } catch { Ue4Error { detail } => { std.sys.Stdio.eprintln("$package: $detail"); return [] }, _ => ? }
+    let over: Option<DecodedAnimSequence> = .None
+    if anim.adds is .Some(a) && !a.over.is_empty() {
+        let (o, _) = try { f.sequence(a.over)? } catch { Ue4Error { detail } => { std.sys.Stdio.eprintln("${a.over}: $detail"); return [] }, _ => ? }
+        over = .Some(o)
+    }
+    let out = [body.bones.len().to_f32()]
+    for k in 0..parts.len() {
+        // ARK is told the seconds, and finds the part again from those.
+        let at = (parts[k].to_f64() * anim.length.to_f64()).to_f32() / anim.length
+        let pose = match anim.adds { .Some(a) => anim_added_at(body.bones.view_of(), anim, a, over, at), .None => anim_pose_at(body.bones.view_of(), anim, at) }
+        let sums = [0.0f64, 0.0f64, 0.0f64]
+        let sizes = [0.0f64, 0.0f64, 0.0f64]
+        let seed = 1u32
+        for i in 0..pose.len() {
+            let t = pose[i]
+            let twelve = [t.rot_x, t.rot_y, t.rot_z, t.rot_w, t.pos_x, t.pos_y, t.pos_z, 0.0f32, t.scale_x, t.scale_y, t.scale_z, 0.0f32]
+            for n in 0u64..12u64 {
+                seed = std.u32.wrapping_add(std.u32.wrapping_mul(seed, 214013u32), 2531011u32)
+                let v = twelve[n].to_f64() * (((seed >> 16u32) & 0x7FFFu32).to_f64() / 16383.5f64 - 1.0f64)
+                sums[n / 4u64] += v
+                sizes[n / 4u64] += std.f64.abs(v)
+            }
+        }
+        for n in 0u64..3u64 { out.push(if sizes[n] != 0.0f64 { (sums[n] / sizes[n]).to_f32() } else { 0.0f32 }) }
+    }
+    out
+}

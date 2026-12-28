@@ -141,7 +141,7 @@ fn ArkServer.may_put_in(mut srv: ArkServer, ai: u64, at: InventoryRef, it: Inven
         if !stacks || it.is_blueprint || size < 2u32 || !onto { return 0u32 }
     }
     let carried = srv.load_of(at, inv)
-    let each = if it.is_blueprint { srv.class_book.classes[c].number("BlueprintWeight") } else { srv.workshop_mods.effective_item_weight(it.kind) }
+    let each = if it.is_blueprint { weight_of_one(srv.class_book.classes[c], true) } else { srv.workshop_mods.effective_item_weight(it.kind) }
     let some = fits_under(srv.weight_allowed(s, at), carried, each, it.quantity, want)
     if some == 0u32 { return 0u32 }
     let only = s.list("RemoteAddItemOnlyAllowItemClasses")
@@ -182,12 +182,9 @@ fn ArkServer.can_make_at(mut srv: ArkServer, at: InventoryRef, kind: u16, repair
         let named = for i in 0..only.len() { if ascii_lower_str(package_of_class_path(only[i].as_text())) == item.line[0] { break true } } else { false }
         if !named { return false }
     }
-    let benches = item.list("CraftingRequiresInventoryComponent")
-    if benches.is_empty() || s.is_listed(benches) { return true }
-    if !extended && !(at is .Terminal { .. }) { return false }
-    let stands_in = s.list("ForceAllowCraftingForInventoryComponents")
-    for i in 0..benches.len() { for k in 0..stands_in.len() { if stands_in[k] == benches[i] { return true } } }
-    false
+    // A bench stands in for those it names, and so do a survivor's hands; a creature's do not.
+    let survivor = if at is .Actor { i } { srv.actors.kind[i] == KIND_PLAYER } else { false }
+    bench_will_do(item, s, !extended || survivor, s.list("ForceAllowCraftingForInventoryComponents"))
 }
 
 /// Whether survivor `ai` may have item `kind` made at `at` now; it also readies the bench.

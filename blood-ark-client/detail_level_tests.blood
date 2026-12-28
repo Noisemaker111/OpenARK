@@ -42,5 +42,6 @@ test "Epic draws what a map cuts off two and a half times as far, and never touc
 
 test "The Island's land is whole out to 449 metres and every second point to 808" {
     let of: [(f32, u64)] = [(0.0f32, 0u64), (448.0f32, 0u64), (450.0f32, 1u64), (807.0f32, 1u64), (809.0f32, 2u64), (1.0e6f32, 4u64)]
-    for i in 0..of.len() { assert detail_level_land(of[i].0, 0.0f32, 127.0f32, false, 1.0f32, 4.0f32) == of[i].1 }
+    let l = LandLevels { by_root: false, factor: 1.0f32, deepest: 4i64 }
+    for i in 0..of.len() { assert land_level(land_one_piece(127i64), l, of[i].0 + 63.5f32, 63.5f32, 0i64, 0i64).own.to_u64() == of[i].1 }
 }

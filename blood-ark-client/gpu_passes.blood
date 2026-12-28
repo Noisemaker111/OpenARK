@@ -12,7 +12,6 @@ pub struct GpuWorldPasses {
     pub ssr: GpuSsrState
     pub refl: GpuReflCubes
     pub env: GpuEnvState
-    pub land: GpuLandState
     pub world: GpuWorldState
     pub shadow: GpuShadowState
     pub eye: GpuEyeState
@@ -32,7 +31,6 @@ pub fn gpu_passes_empty() -> GpuWorldPasses {
         ssr: gpu_ssr_empty(),
         refl: gpu_refl_cubes_empty(),
         env: gpu_env_empty(),
-        land: gpu_land_empty(),
         world: gpu_world_empty(),
         shadow: gpu_shadow_empty(),
         eye: gpu_eye_empty(),
@@ -43,7 +41,7 @@ pub fn gpu_passes_empty() -> GpuWorldPasses {
 
 /// Initializes all pure-Blood world render passes (`M_Sky_Panning_Clouds2`, `MM_CheapDistantWater`,
 /// `FExponentialHeightFogPS<1>`, `TDeferredLightPSfalsetruefalsefalsefalse`, High Bloom/LensFlares,
-/// SSR/IBL, Env CBs, `MI_NewIsland` Landscape, World/Foliage/FX, and CSM Shadows).
+/// SSR/IBL, Env CBs, World/Foliage/FX, and CSM Shadows).
 /// @derived FDeferredShadingSceneRenderer::Render (ShooterGame.pdb)
 pub fn gpu_passes_init(pp: [u8], reach: ReflReach) -> GpuWorldPasses needs { std.sys.Env, std.sys.Fs, WgpuFfi, ArkWgpuHost } {
     let world = gpu_world_init()
@@ -59,7 +57,6 @@ pub fn gpu_passes_init(pp: [u8], reach: ReflReach) -> GpuWorldPasses needs { std
         ssr: move ssr,
         refl: move refl,
         env: gpu_env_init(pp),
-        land: gpu_land_init(),
         world: move world,
         shadow: gpu_shadow_init(),
         eye: gpu_eye_frame_state(pp),
@@ -106,7 +103,6 @@ pub fn gpu_passes_rebuild_bgs(mut p: GpuWorldPasses) needs { WgpuFfi, ArkWgpuHos
     gpu_ehf_rebuild_bg(mut p.ehf)
     gpu_pt_rebuild_bg(mut p.pt)
     gpu_ssr_rebuild_bgs(mut p.ssr)
-    gpu_land_sync_resources(mut p.land)
 }
 
 /// Inverts a column-major 4x4 float matrix (matching `mat4_inv` in `wgpu_shim.c`).
@@ -171,7 +167,6 @@ pub fn gpu_passes_update_frame(mut p: GpuWorldPasses, uniforms: [u8]) needs { Wg
         gpu_pt_update_cb(p.pt, uniforms, p.cached_inv_vp.view_of())
         gpu_ssr_update_cb(mut p.ssr, uniforms, vp.view_of(), p.cached_inv_vp.view_of())
         gpu_env_write_frame_cbs(p.env, uniforms, p.cached_inv_vp.view_of())
-        gpu_land_update_cb(p.land, uniforms)
         gpu_world_update_cb(p.world, uniforms)
         gpu_shadow_update_cascades(p.shadow, uniforms, p.cached_inv_vp.view_of(), gr_shadow_distance_m(p.env.pp_cfg.view_of()))
     }

@@ -15,13 +15,14 @@ pub fn placer_weapon_net_cache() -> ClassNetCache {
     c
 }
 
-/// Damage without falloff to everyone and every structure a blast at `at` reaches.
-/// @derived ShooterGameServer.pdb AShooterProjectile::ApplyExplosionDamageAndVFX (0x00f22ff0): ApplyRadialDamageIgnoreDamageActors(ExplosionDamage, ExplosionRadius, DamageType), no falloff
-fn ArkServer.blast(mut srv: ArkServer, ai: u64, at: Vec3, amount: f32, radius: f32, armor: ArmorFacts, structure: WeaponDamage, script: Option<blood_ark_bpvm.ObjectId>) needs { std.sys.Fs } {
+/// Damage to everyone and every structure a blast at `at` reaches, by the rules of what went off there.
+/// @derived ShooterGameServer.pdb AShooterProjectile::ApplyExplosionDamageAndVFX (0x00f22ff0), UGameplayStatics::ApplyRadialDamageIgnoreDamageActors (0x02543da0)
+fn ArkServer.blast(mut srv: ArkServer, ai: u64, at: Vec3, amount: f32, radius: f32, armor: ArmorFacts, structure: WeaponDamage, script: Option<blood_ark_bpvm.ObjectId>, rules: BlastRules, struck: ShotVictim) needs { std.sys.Fs } {
     let mults = eval_ini_multipliers(srv.bp_runtime, srv.multipliers)
     let scale = if srv.actors.kind[ai] == KIND_PLAYER { mults.player_damage_mult } else { mults.dino_damage_mult }
     for j in 0..srv.actors.len() {
         if j != ai && !srv.can_be_shot(ai, j) { continue }
+        if (rules.spares_thrower && j == ai) || (rules.spares_struck && struck.actor == .Some(j)) { continue }
         // A creature's blast spares its own side, itself included (the Dragon and its flyers).
         if srv.actors.kind[ai] != KIND_PLAYER && srv.gameplay.targeting_team[j] == srv.gameplay.targeting_team[ai] { continue }
         if j >= srv.gameplay.is_dead.len() || srv.gameplay.is_dead[j] != 0u8 { continue }
@@ -29,16 +30,23 @@ fn ArkServer.blast(mut srv: ArkServer, ai: u64, at: Vec3, amount: f32, radius: f
         let reach = radius + shape.radius
         let ray = center.sub(at)
         if ray.len_sq() > reach * reach || srv.collision.raycast(at, ray, 0.95f32).is_some() || srv.shot_spares(script, j) { continue }
-        let dealt = if armor.physical { armor_reduce(mut srv.gameplay, j, amount * scale) } else { amount * scale }
+        let asked = amount * scale * rules.share(blast_gap(at, srv.meets_body(at, j), std.f32.max(shape.half_height, shape.radius)), radius)
+        if asked <= 0.0f32 { continue }
+        let dealt = if armor.physical { armor_reduce(mut srv.gameplay, j, asked) } else { asked }
         let hit = srv.take_blow(j, ai.to_i32(), dealt, 0.0f32, 0.0f32, structure.type_package.clone(), .Some(at))
         let kind = if structure.type_ancestry.is_empty() { "" } else { structure.type_ancestry[0].clone() }
-        srv.strike(Blow { victim: j, by: ai.to_i32(), asked: amount * scale, dealt: hit.damage_dealt, kind, impulse: structure.impulse, way: .Blast { reach: radius }, from: at, at: srv.meets_body(at, j), bone: "" })
+        srv.strike(Blow { victim: j, by: ai.to_i32(), asked, dealt: hit.damage_dealt, kind, impulse: structure.impulse, way: .Blast { reach: radius }, from: at, at: srv.meets_body(at, j), bone: "" })
         if j != ai { srv.total_weapon_hits += 1u64 }
     }
     for k in 0..srv.structures.structures.len() {
         let st = srv.structures.structures[k]
-        if st.destroyed || Vec3.new(st.x, st.y, st.z).sub(at).len_sq() > radius * radius { continue }
-        let _ = srv.strike_structure(k, structure, 1.0f32, .Some(ai), .Radial { centre: at, radius })
+        if st.destroyed || (rules.spares_struck && struck.structure == .Some(k)) { continue }
+        let way = Vec3.new(st.x, st.y, st.z).sub(at)
+        let point = at.add(way.scale(srv.structure_on_segment(at, way, k) ?? 1.0f32))
+        if point.sub(at).len_sq() > radius * radius { continue }
+        let spec = structure_spec(st.kind)
+        let share = rules.share(blast_gap(at, point, Vec3.new(spec.half_x, spec.half_y, spec.half_z).len()), radius)
+        let _ = srv.strike_structure(k, structure, share, .Some(ai), .Radial { centre: at, radius, fades: !rules.full })
     }
 }
 
@@ -75,6 +83,6 @@ pub fn ArkServer.detonate_charges(mut srv: ArkServer, pi: u64) needs { std.sys.F
         srv.damage_structure(i, left)
         let armor = load_armor_facts(roots, damage_type.clone())
         let structure = damage_of_type(roots, damage_type, amount ?? 0.0f32)
-        srv.blast(ai, at, amount ?? 0.0f32, radius ?? 0.0f32, armor, structure, .None)
+        srv.blast(ai, at, amount ?? 0.0f32, radius ?? 0.0f32, armor, structure, .None, BlastRules.native(), ShotVictim { actor: .None, structure: .None })
     }
 }

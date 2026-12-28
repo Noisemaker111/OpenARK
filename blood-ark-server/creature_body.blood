@@ -16,6 +16,10 @@ pub struct CreatureBody {
     pub rests_after: f32
     pub rests_moving: f32
     pub rests_starving: bool
+    /// The part of that rate it regains under water (`SwimmingStaminaRecoveryRateMultiplier`), 0 for no change, and how long it
+    /// waits after running out altogether (`TimeToRecoverAfterDepletionStatusValue`).
+    pub rests_afloat: f32
+    pub rests_after_empty: f32
     /// Rests in the water too.
     pub at_home_in_water: bool
     /// Food each point of health or stamina regained costs, and each point of stamina spent.
@@ -47,7 +51,7 @@ pub struct CreatureBody {
 /// @derived ShooterGameServer.pdb UPrimalCharacterStatusComponent::UPrimalCharacterStatusComponent
 pub fn CreatureBody.native() -> CreatureBody {
     CreatureBody {
-        heals: 1.0f32, heals_after: 5.0f32, rests: 0.0f32, rests_share: false, rests_after: 0.0f32, rests_moving: 1.0f32, rests_starving: true, at_home_in_water: false,
+        heals: 1.0f32, heals_after: 5.0f32, rests: 0.0f32, rests_share: false, rests_after: 0.0f32, rests_moving: 1.0f32, rests_starving: true, rests_afloat: 0.0f32, rests_after_empty: 0.0f32, at_home_in_water: false,
         heal_food: 0.0f32, rest_food: 0.0f32, tire_food: 0.0f32, hunger: 0.0f32, asleep_hunger: 1.0f32, starves: 0.0f32, starving_sleep: 0.0f32, newborn_starves: 1.0f32, newborn_share: 1.0f32,
         waking_hunger: 1.0f32, never_hungry: false, can_be_torpid: true, lives_as_tame: false, untouched_by_time: false,
     }
@@ -66,6 +70,8 @@ fn load_creature_body(body: Vec<ChainLink>, status: Vec<ChainLink>) -> CreatureB
         rests_moving: chain_f32(status, "MovingStaminaRecoveryRateMultiplier", 0i32, 0.25f32),
         rests_starving: !chain_mark(status, "bNoStaminaRecoveryWhenStarving", false),
         at_home_in_water: chain_mark(body, "bIsWaterDino", false) || chain_mark(body, "bCanLandOnWater", false) || chain_mark(body, "bIsAmphibious", false) || chain_mark(body, "bUseAmphibiousTargeting", false),
+        rests_afloat: chain_f32(status, "SwimmingStaminaRecoveryRateMultiplier", 0i32, 0.0f32),
+        rests_after_empty: chain_f32(status, "TimeToRecoverAfterDepletionStatusValue", 1i32, 0.0f32),
         heal_food: chain_f32(status, "HealthRecoveryDecreaseFoodMultiplier", 0i32, 0.0f32),
         rest_food: chain_f32(status, "StaminaRecoveryDecreaseFoodMultiplier", 0i32, 0.0f32) * more,
         tire_food: chain_f32(status, "StaminaConsumptionDecreaseFoodMultiplier", 0i32, 0.0f32) * more,
@@ -109,6 +115,9 @@ fn live_on(mut actors: WorldActor.SoA, mut gp: ActorGameplay.SoA, i: u64, dt: f3
     let awake = gp.unconscious[i] == 0u8
     gp.unhurt[i] = if actors.health[i] < gp.health_was[i] { 0.0f32 } else { gp.unhurt[i] + dt }
     gp.untired[i] = if actors.stamina[i] < gp.stamina_was[i] { 0.0f32 } else { gp.untired[i] + dt }
+    // Run dry, it waits the longer of its two times: the shorter one is counted from below nought.
+    // @derived ShooterGameServer.pdb UPrimalCharacterStatusComponent::UpdateStatusValue (0x005649d0) LastDepletedStatusValuesTimes
+    if actors.stamina[i] <= 0.0f32 && gp.stamina_was[i] > 0.0f32 { gp.untired[i] = -std.f32.max(b.rests_after_empty - b.rests_after, 0.0f32) }
     if all_of_it && actors.stamina[i] < gp.stamina_was[i] { spend_food(mut gp, i, (gp.stamina_was[i] - actors.stamina[i]) * b.tire_food, mults) }
 
     if awake && gp.food[i] > 0.0f32 && settled && actors.health[i] < actors.max_health[i] && gp.unhurt[i] > b.heals_after {
@@ -122,7 +131,11 @@ fn live_on(mut actors: WorldActor.SoA, mut gp: ActorGameplay.SoA, i: u64, dt: f3
         if gp.is_baby[i] != 0u8 { whole *= (1.0f32 - gp.baby_age[i]) * b.newborn_share + gp.baby_age[i] }
         let rate = b.rests * (actors.health[i] / whole)
         let (x, y) = (actors.vx[i], actors.vy[i])
-        if x * x + y * y > 1.0f32 { rate *= b.rests_moving }
+        let moving = x * x + y * y > 1.0f32
+        if moving { rate *= b.rests_moving }
+        // A buff that lets it rest afloat does so only while it keeps still.
+        // @derived ShooterGameServer.pdb UPrimalCharacterStatusComponent::GetStatusValueRecoveryRate IsSubmerged, IsUnderwaterWalking, IsMoving, APrimalBuff bAllowSwimmingStaminaRecovery
+        if mode == MODE_SWIMMING && b.rests_afloat != 0.0f32 && (moving || (gp.held_back[i] & RESTS_AFLOAT) == 0u8) { rate *= b.rests_afloat }
         let back = rate * s * (if b.rests_share { actors.max_stamina[i] } else { 1.0f32 })
         let had = actors.stamina[i]
         actors.stamina[i] = std.f32.min(had + back, actors.max_stamina[i])

@@ -477,6 +477,8 @@ pub struct ArkNativeHost {
     pub float_curves: Map<u64, Vec<(f32, f32)>>
     pub pending_deferred_spawns: Map<u64, Transform>
     pub pending_kill: Set<u64>
+    /// The actors `begin_life` has put in the world.
+    begun: Set<u64> = Set.new<u64>()
 
     // Named timers & UE4 FLatentActionManager
     pub active_timers: Map<str, NamedTimerEntry>
@@ -1016,6 +1018,7 @@ pub fn ArkNativeHost.flush_pending_kill(mut host: ArkNativeHost) -> u64 {
     for i in 0..ids.len() {
         let id = ids[i]
         let _ = host.transforms.remove(id)
+        let _ = host.begun.remove(id)
         let _ = host.owners.remove(id)
         let _ = host.controllers.remove(id)
         let _ = host.pawns.remove(id)

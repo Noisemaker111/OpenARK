@@ -595,12 +595,12 @@ pub fn ArkServer.choose_ammo(mut srv: ArkServer, pi: u64, args: Vec<RepPropValue
 }
 
 /// @derived ShooterGameServer.pdb AShooterProjectile::ApplyExplosionDamageAndVFX (0x00f22ff0)
-fn ArkServer.explode(mut srv: ArkServer, ai: u64, p: u64, at: Vec3, script: Option<blood_ark_bpvm.ObjectId>) needs { std.sys.Fs } {
+fn ArkServer.explode(mut srv: ArkServer, ai: u64, p: u64, at: Vec3, script: Option<blood_ark_bpvm.ObjectId>, struck: ShotVictim) needs { std.sys.Fs } {
     let s = srv.ranged.profiles[p].stats
     let structure = srv.ranged.profiles[p].blast_structure.clone()
     // A creature's projectile carries its damage stat (`bScaleProjDamageByDinoDamage`).
     let power = if ai < srv.actors.len() && srv.actors.kind[ai] != KIND_PLAYER { dino_power(srv.gameplay, ai) } else { 1.0f32 }
-    srv.blast(ai, at, s.blast_damage * power, s.blast_radius, s.blast_armor, structure, script)
+    srv.blast(ai, at, s.blast_damage * power, s.blast_radius, s.blast_armor, structure, script, srv.ranged.profiles[p].rules.blast, struck)
 }
 
 /// Where the step of a projectile `girth` in radius first touches actor `j`. Stock weapons hit a creature's mesh bodies, not
@@ -694,13 +694,13 @@ pub fn ArkServer.step_ranged(mut srv: ArkServer, dt: f32) needs { std.sys.Fs } {
             // A creature's spit passes its own side (cooked `IgnoreNonBlockingHitClasses`).
             if shot.from_structure == 0u32 && srv.actors.kind[shot.owner] != KIND_PLAYER && srv.gameplay.targeting_team[j] == srv.gameplay.targeting_team[shot.owner] { continue }
             if srv.projectile_entry(j, shot.pos, delta, s.girth) is .Some(t) {
-                if t < best_t { best_t = t; actor = .Some(j) }
+                if t < best_t && !srv.passes_class(shot.profile, srv.actor_class(j)) { best_t = t; actor = .Some(j) }
             }
         }
         for k in 0..srv.structures.structures.len() {
             if shot.from_structure != 0u32 && srv.structures.structures[k].structure_id == shot.from_structure { continue }
             if srv.structure_on_segment(shot.pos, delta, k) is .Some(t) {
-                if t < best_t { best_t = t; actor = .None; structure = .Some(k); normal = Vec3.zero() }
+                if t < best_t && !srv.passes_class(shot.profile, package_of_class_path(structure_spec(srv.structures.structures[k].kind).blueprint_path)) { best_t = t; actor = .None; structure = .Some(k); normal = Vec3.zero() }
             }
         }
         if srv.ranged.profiles[shot.profile].pierce_radius > 0.0f32 { srv.pass_through(shot, delta, std.f32.min(best_t, 1.0f32)) }
@@ -732,8 +732,9 @@ pub fn ArkServer.step_ranged(mut srv: ArkServer, dt: f32) needs { std.sys.Fs } {
             let ended = if actor is .Some(j) { "actor $j (now hp=${srv.actors.health[j]} torpor=${srv.gameplay.torpor[j]})" } else if structure is .Some(k) { "structure $k" } else if best_t <= 1.0f32 { "world" } else { "expired" }
             srv.log_net("[net-shot] ended on $ended after x=${shot.pos.x} y=${shot.pos.y} z=${shot.pos.z}")
             if s.blast_radius > 0.0f32 && (best_t <= 1.0f32 || s.explodes_on_expiry) {
-                let at = shot.pos.add(delta.scale(std.f32.min(best_t, 1.0f32) * 0.98f32))
-                srv.explode(shot.owner, shot.profile, at, srv.shot_script(shot.guid))
+                let far = delta.len()
+                let off = if normal.len_sq() > 0.0f32 { normal } else if far > 0.0f32 { delta.scale(-1.0f32 / far) } else { Vec3.zero() }
+                srv.explode(shot.owner, shot.profile, there.add(off.scale(srv.ranged.profiles[shot.profile].rules.blast.nudge)), srv.shot_script(shot.guid), ShotVictim { actor, structure })
             }
             if best_t <= 1.0f32 { srv.stick_arrow(srv.ranged.profiles[shot.profile].pickup, shot.pos.add(delta.scale(best_t)), actor, shot.left) }
             let _ = srv.ranged.projectiles.swap_remove(i) catch { std.NotFound { .. } => break }
