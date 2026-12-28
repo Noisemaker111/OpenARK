@@ -588,6 +588,7 @@ priv fn ArkServer.make_at_terminal(mut srv: ArkServer, pi: u64, ai: u64, t: u64,
         srv.log_net("[net-craft] pi=$pi refused ${item_name(kind)}: engram not learned")
         return
     }
+    if !srv.may_make_for(ai, .Terminal { i: t }, kind) { srv.log_net("[net-craft] pi=$pi refused ${item_name(kind)}: not made here"); return }
     let crafter = if ai < srv.metadata.len() { srv.metadata[ai].steam_id } else { 0u64 }
     let _ = srv.bosses.terminals[t].inventory.unlock_engram(kind)
     match srv.bosses.terminals[t].inventory.queue_craft(srv.recipes, kind, crafter) {

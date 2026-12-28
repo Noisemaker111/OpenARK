@@ -64,6 +64,18 @@ test "a wooden wall takes cooked health, adjusted weapon damage and a paid repai
 }
 
 @tag("game-files")
+test "a tek hit does ten times its damage to every structure, whichever C++ class it is made of" {
+    provide { std.sys.Host } {
+        let srv = ArkServer.new("Tek", "TheIsland", 17793u16, WorldActor.SoA.with_capacity(0u64))
+        srv.load_cooked_content("")
+        let .Some(wall) = srv.structure_profiles[STRUCT_WOOD_WALL.to_u64()] else { assert false; return }
+        assert wall.ancestry.contains("primalstructure")
+        let hit = damage_of_type(srv.dino_registry.roots, "/Game/PrimalEarth/CoreBlueprints/DamageTypes/DmgType_TEK", 1.0f32)
+        assert hit.target_scalers.contains(("primalstructure", 10.0f32))
+    }
+}
+
+@tag("game-files")
 test "a harvested rock waits its own cooked replenish time and survives a save" {
     provide { std.sys.Host } {
         let srv = ArkServer.new("Rocks", "TheIsland", 17792u16, WorldActor.SoA.with_capacity(0u64))

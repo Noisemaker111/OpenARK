@@ -1,0 +1,139 @@
+/// Who is told of a death and of players coming and going, as their clients read it.
+namespace blood_ark_server
+
+@tag("game-files")
+test "over UDP tribemates hear who came, who died of what and who left, strangers only who came, and the dead why when they are back" {
+    provide { std.sys.Host } {
+    let ip = std.sys.Ipv4Addr.from_bits(0x7F00_0001u32)
+    let local = std.sys.SocketAddr.V4 { ip, port: 0u16 }
+    let done = try {
+        let qfd = std.sys.bind_udp(local)?
+        defer std.sys.Net.close_quiet(move qfd)
+        let gfd = std.sys.bind_udp(local)?
+        defer std.sys.Net.close_quiet(move gfd)
+        let one = std.sys.bind_udp(local)?
+        defer std.sys.Net.close_quiet(move one)
+        let two = std.sys.bind_udp(local)?
+        defer std.sys.Net.close_quiet(move two)
+        let three = std.sys.bind_udp(local)?
+        defer std.sys.Net.close_quiet(move three)
+        let four = std.sys.bind_udp(local)?
+        defer std.sys.Net.close_quiet(move four)
+        std.sys.Net.set_nonblocking(qfd, true)?
+        std.sys.Net.set_nonblocking(gfd, true)?
+        std.sys.Net.set_nonblocking(one, true)?
+        std.sys.Net.set_nonblocking(two, true)?
+        std.sys.Net.set_nonblocking(three, true)?
+        std.sys.Net.set_nonblocking(four, true)?
+        let game = std.sys.SocketAddr.V4 { ip, port: std.sys.Net.local_port(gfd)? }
+        let srv = ArkServer.new("News", "TheIsland", std.sys.Net.local_port(gfd)?, WorldActor.SoA.with_capacity(0u64))
+        srv.on_fixture = true
+        srv.load_cooked_content("")
+        let ember = join_as(one, mut srv, qfd, gfd, game, "Ember", "76561198000000801")?
+        srv.peers[0].blood_compat = false
+        let birch = join_as(two, mut srv, qfd, gfd, game, "Birch", "76561198000000802")?
+        srv.peers[1].blood_compat = false
+        let _ = srv.flush_peer(0u64, gfd)
+        ember.listen(one)
+        assert ember.last("NotifyPlayerJoined") == .Some([RepPropValue.Str { v: "Birch" }].to_vec())
+        let _ = join_as(three, mut srv, qfd, gfd, game, "Stray", "76561198000000803")?
+        srv.peers[2].blood_compat = false
+
+        let (a, b, c) = (srv.peers[0].player_actor_idx ?? 0u64, srv.peers[1].player_actor_idx ?? 0u64, srv.peers[2].player_actor_idx ?? 0u64)
+        let tid = srv.found_tribe(0u64, "Ash") ?? 0i32
+        assert tid > TEAM_OF_TRIBES
+        srv.gameplay.targeting_team[b] = tid
+        let polls = 10u64
+
+        // Rising torpor is told, at most every 0.4 s.
+        srv.gameplay.torpor[a] = 5.0f32
+        polls += 1u64; srv.poll_udp(qfd, gfd, polls)
+        srv.replicate_tick(gfd)
+        let _ = srv.flush_peer(0u64, gfd)
+        ember.listen(one)
+        assert ember.last("ClientNotifyTorpidityIncrease").is_some()
+
+        // A tame of the tribe falls to a wild creature.
+        let near = Vec3.new(srv.actors.px[a] + 9000.0f32, srv.actors.py[a], srv.actors.pz[a])
+        let raptor = srv.spawn_wild_dino(SPECIES_RAPTOR, near, -200.0f32, 5i32, 0.0f32)
+        let pet = srv.spawn_wild_dino(SPECIES_DODO, near, -200.0f32, 3i32, 0.0f32)
+        assert srv.name_in_logs(raptor) == "a Raptor - Lvl 5"
+        srv.gameplay.targeting_team[pet] = tid
+        srv.gameplay.is_tamed[pet] = 1u8
+        srv.metadata[pet].tamed_name = "Pip"
+        srv.metadata[pet].tribe_name = "Ash"
+        let _ = apply_final_damage(mut srv.actors, mut srv.gameplay, pet, raptor.to_i32(), 100000.0f32, 0.0f32)
+        srv.settle_kills()
+        polls += 1u64; srv.poll_udp(qfd, gfd, polls)
+        let _ = srv.flush_peer(0u64, gfd)
+        let _ = srv.flush_peer(2u64, gfd)
+        ember.listen(one)
+        assert ember.last("ClientNotifyDinoDeath") == .Some([RepPropValue.Str { v: "Pip - Lvl 3 (Dodo)" }, .Str { v: "a Raptor - Lvl 5" }, .Bool { v: false }].to_vec())
+        assert srv.last_log(tid).ends_with("<RichColor Color=\"1, 0, 0, 1\">Your Pip - Lvl 3 (Dodo) was killed by a Raptor - Lvl 5!</>")
+
+        // A member falls to the stranger: the other member hears it and the log keeps it.
+        let _ = apply_final_damage(mut srv.actors, mut srv.gameplay, b, c.to_i32(), 100000.0f32, 0.0f32)
+        srv.settle_kills()
+        polls += 1u64; srv.poll_udp(qfd, gfd, polls)
+        let _ = srv.flush_peer(0u64, gfd)
+        let _ = srv.flush_peer(1u64, gfd)
+        ember.listen(one); birch.listen(two)
+        let fallen = srv.name_in_logs(b)
+        assert ember.last("ClientNotifyRemotePlayerDeath") == .Some([RepPropValue.Str { v: fallen.clone() }, .Str { v: srv.name_in_logs(c) }].to_vec())
+        assert birch.last("ClientNotifyRemotePlayerDeath").is_none()
+        assert srv.last_log(tid).ends_with("Tribemember $fallen was killed by ${srv.name_in_logs(c)}!</>")
+
+        // Birch stands again.
+        srv.gameplay.is_dead[b] = 0u8
+        srv.actors.health[b] = 100.0f32
+        srv.settle_kills()
+
+        let _ = srv.broadcast_server_chat("Storm at dusk", true)
+        let _ = srv.flush_peer(0u64, gfd)
+        ember.listen(one)
+        let said = ember.last("ClientServerChatMessage") ?? Vec.new<RepPropValue>()
+        assert said.len() == 3u64 && said[0] is .Str { v: words } && words == "Storm at dusk" && said[2] is .Bool { v: bold } && bold
+
+        // Birch leaves, only the tribe hears it; dying meanwhile is told when they are back.
+        srv.disconnect_peer(1u64)
+        let _ = srv.flush_peer(0u64, gfd)
+        ember.listen(one)
+        assert ember.last("NotifyTribememberLeft") == .Some([RepPropValue.Str { v: "Birch" }].to_vec()) && ember.last("NotifyPlayerLeft").is_none()
+        assert srv.peer_playing(b).is_none()
+        let _ = apply_final_damage(mut srv.actors, mut srv.gameplay, b, raptor.to_i32(), 100000.0f32, 0.0f32)
+        srv.settle_kills()
+        let kept = srv.death_reasons.get_view(76561198000000802u64)
+        assert kept is .Some(told) && told.0 == "You were killed by a Raptor - Lvl 5!"
+        let back = join_as(four, mut srv, qfd, gfd, game, "Birch", "76561198000000802")?
+        assert srv.death_reasons.is_empty()
+        // Joining read what came with it, so the call itself is read here.
+        for i in 0..srv.peers.len() {
+            if srv.peers[i].handshake.player_name != "Birch" { continue }
+            srv.death_reasons.insert(76561198000000802u64, ("You died!", srv.world_time_secs()))
+            srv.tell_death_reason(i)
+            let _ = srv.flush_peer(i, gfd)
+        }
+        back.listen(four)
+        assert back.last("ClientNotifyPlayerDeathReason") == .Some([RepPropValue.Str { v: "You died!" }].to_vec())
+
+        // What a member kills is the tribe's news, and a boss is everybody's near it.
+        srv.kill_worth[SPECIES_RAPTOR.to_u64()].boss_range = 21000.0f32
+        let _ = apply_final_damage(mut srv.actors, mut srv.gameplay, raptor, a.to_i32(), 100000.0f32, 0.0f32)
+        srv.settle_kills()
+        let _ = srv.flush_peer(0u64, gfd)
+        ember.listen(one)
+        assert srv.last_log(tid).ends_with("<RichColor Color=\"1, 0, 1, 1\">Your Tribe killed a Raptor - Lvl 5!</>")
+        let boss = ember.last("ClientNotifyDefeatedDino") ?? Vec.new<RepPropValue>()
+        assert boss.len() == 1u64 && boss[0] is .Object { v: class } && (srv.guid_cache.full_path(class) ?? "").contains("Raptor_Character_BP_C")
+        true
+    } catch { std.sys.IoError { .. } => false }
+    assert done
+    }
+}
+
+/// The newest line of a tribe's log.
+fn ArkServer.last_log(srv: ArkServer, tid: i32) -> str {
+    let .Some(ti) = srv.tribes.find_tribe_idx(tid) else { return "" }
+    let lines = srv.tribes.tribes[ti].ark_tribe.tribe_log()
+    if lines.is_empty() { "" } else { lines[lines.len() - 1u64].clone() }
+}

@@ -291,7 +291,7 @@ pub fn ArkServer.armored_damage(mut srv: ArkServer, victim: u64, raw: f32, facts
 
 /// The cooked package of a creature's character class.
 /// @derived ShooterGame/Content Dinos/*_Character_BP class path of the replicated actor
-priv fn ArkServer.character_package(srv: ArkServer, victim: u64) -> str {
+fn ArkServer.character_package(srv: ArkServer, victim: u64) -> str {
     let species = srv.gameplay.species_id[victim]
     (srv.dino_asset(species) ?? species_asset(species)).bp_package
 }

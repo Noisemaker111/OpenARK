@@ -96,6 +96,12 @@ pub struct PeerView {
     pub weapon_archetype: NetworkGuid
     /// The client has been told its survivor is dead.
     pub death_told: bool
+    /// The torpor its survivor had when last looked at, and when the client was told it rises.
+    pub torpor_seen: f32
+    pub torpor_told_ms: u64
+    /// When it was last asked whether it is still there, and how many tames it was told its side has.
+    pub stay_alive_ms: u64
+    pub tames_told: i32
     /// The mount this client has been given control of.
     pub ridden: Option<u64>
     /// Moves left in which a client that just got off a mount is corrected to where it stands.
@@ -127,6 +133,10 @@ pub fn PeerView.new() -> PeerView {
         observed: Vec.new<SeenActor>(),
         weapon_archetype: NetworkGuid.invalid(),
         death_told: false,
+        torpor_seen: 0.0f32,
+        torpor_told_ms: 0u64,
+        stay_alive_ms: 0u64,
+        tames_told: 0i32,
         ridden: .None,
         resync_moves: 0u32,
         teleport_resync: false,

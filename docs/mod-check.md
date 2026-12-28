@@ -41,6 +41,7 @@ What there is to check is read from the mod's folder (`blood-ark-core/what_a_mod
 | `game_habits.json` | What the game's own functions always do to a thing, whoever calls them. Anything a player would mind does not belong here. |
 | `stage.blood`, `engine_answers.blood` | The library's calls into the game, each answered as the stock function does it. |
 | `blood_mod_answers.blood` | What a mod in Blood asks, answered out of the small world by ARK's own field names: any field works, and one it does not have is "could not be checked". |
+| `saved_fields.blood` | All a save writes of a creature, as a mod in Blood asks for it, and back. |
 | `stat_answers.blood` | Health, weight and the rest, worked out from a creature's levels as the game does: a save holds the levels, never the most. |
 | `blood-ark-core/change_check.blood` | The comparison and the judgement. |
 

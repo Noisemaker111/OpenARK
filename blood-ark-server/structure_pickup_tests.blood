@@ -53,7 +53,7 @@ test "over UDP two foundations are joined and announced, and one comes back whol
 
         // A tribe's new name reaches everything it owns, and whoever sees it is told.
         let team = srv.gameplay.targeting_team[ai]
-        srv.hand_over_property(team, team, "Raiders")
+        srv.hand_over_property(team, team, .None, "Raiders")
         for _ in 0..2 {
             let _ = srv.step_simulation_tick(FIXED_DT_30HZ)
             srv.replicate_tick(gfd)

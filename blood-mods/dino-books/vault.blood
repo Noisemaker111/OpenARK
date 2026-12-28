@@ -146,12 +146,36 @@ priv fn Vault.discover(v: Vault, owner: u64, dino: DinoSnapshot, now: u64) -> Kn
     let id = dino.key()
     if id == 0 { fail blood_mod.No { why: "Dino Book: this dino cannot be discovered" } }
     let known = Known { favorite: false, discovered_unix_s: now, dino: dino.clone() }
+    known.dino.saved = .None
     if v.known(owner, id) is .Some(before) {
         known.favorite = before.favorite
         known.discovered_unix_s = before.discovered_unix_s
     }
     save<Known>(known_path(owner, id), known)?
     known
+}
+
+/// What is painted on a stored dino, as the map kept it.
+priv fn picture_path(id: u64) -> str { "d/$id.pnt" }
+pub fn Vault.picture(v: Vault, id: u64) -> Option<Vec<u8>> needs { Shelf } { Shelf.read(picture_path(id)) }
+pub fn Vault.keep_picture(v: Vault, id: u64, picture: [u8]) needs { Shelf } fails { blood_mod.No } { Shelf.write(picture_path(id), picture)? }
+
+/// The paint of dino `id` when it is in a book for good: the map's last save has written its picture.
+pub fn Vault.paint_of_stored(v: Vault, id: u64) -> Option<Paint> needs { Shelf, std.sys.Stdio } {
+    let .Some(spell) = v.record(id) else { return .None }
+    if spell.state != .Stored { return .None }
+    if spell.dino.saved is .Some(saved) { saved.paint } else { .None }
+}
+
+/// `follower` was following `leader`, which is in a book: it does again when `leader` is placed.
+pub fn Vault.will_follow(v: Vault, leader: u64, follower: u64) needs { Shelf, std.sys.Stdio } {
+    let .Some(spell) = v.record(leader) else { return }
+    if spell.state is .Summoned { .. } { return }
+    let .Some(saved) = spell.dino.saved.clone() else { return }
+    if saved.followers.contains(follower) { return }
+    saved.followers.push(follower)
+    spell.dino.saved = .Some(saved)
+    quietly_save(record_path(leader), std.bytes.of_str(std.json.encode(spell)))
 }
 
 pub fn Vault.toggle_favorite(v: Vault, owner: u64, id: u64) needs { Shelf, std.sys.Stdio } fails { blood_mod.No } {
@@ -228,6 +252,7 @@ priv fn Vault.retire(v: Vault, spell: StoredSpell) needs { Shelf, std.sys.Stdio 
     }
     Shelf.remove(record_path(id))
     Shelf.remove(marker_path(spell.owner, id))
+    Shelf.remove(picture_path(id))
     for name in Shelf.list("d") { if name.ends_with(".bin") && name.starts_with("$id-") { Shelf.remove("d/$name") } }
 }
 
@@ -264,9 +289,10 @@ priv fn Vault.keep_stored(v: Vault, spell: StoredSpell) -> bool needs { Shelf, s
 
 /// Run once the world is loaded. Records an earlier process of this map left marked are settled against that world: a dino
 /// in it wins over its record, a dino missing from it stays in the book. Returns this process's own marked records (a new
-/// build of the mod keeps the world).
-pub fn Vault.recover(v: Vault, alive: Set<u64>) -> Vec<u64> needs { Shelf, std.sys.Stdio } {
+/// build of the mod keeps the world), and the dinos that are now in a book for good.
+pub fn Vault.recover(v: Vault, alive: Set<u64>) -> (Vec<u64>, Vec<u64>) needs { Shelf, std.sys.Stdio } {
     let waiting = Vec.new<u64>()
+    let stored = Vec.new<u64>()
     for name in Shelf.list("d") {
         let .Some(id) = numbered(name, ".json") else { continue }
         let .Some(spell) = v.record(id) else { continue }
@@ -280,7 +306,7 @@ pub fn Vault.recover(v: Vault, alive: Set<u64>) -> Vec<u64> needs { Shelf, std.s
         else if alive.contains(id) {
             std.sys.Stdio.eprintln("dino books: $id is in the loaded world; taken out of p${spell.owner}'s book")
             v.retire(spell)
-        } else { let _ = v.keep_stored(spell) }
+        } else if !v.keep_stored(spell) { stored.push(id) }
     }
-    waiting
+    (waiting, stored)
 }

@@ -44,6 +44,10 @@ pub struct TameParams {
     pub waking_keeps_when_hurt: bool
     /// The most of a stack one feeding takes.
     pub waking_stack: u32
+    /// Takes whistled orders, follows whoever tamed it, and can be let go for another to claim.
+    pub orderable: bool
+    pub follows_when_tamed: bool
+    pub unclaimable: bool
 }
 
 /// Native constructor values, used for a row cooked content has not been applied to.
@@ -78,6 +82,9 @@ pub fn TameParams.native() -> TameParams {
         waking_hungry_below: 0.5f32,
         waking_keeps_when_hurt: false,
         waking_stack: 1u32,
+        orderable: true,
+        follows_when_tamed: true,
+        unclaimable: true,
     }
 }
 
@@ -401,6 +408,9 @@ pub fn load_dino_rules(roots: ArkMapRoots, dino: str, items: Vec<FoodItemFacts>)
         waking_affinity: chain_f32(body, "WakingTameFoodAffinityMultiplier", 0i32, native.waking_affinity),
         waking_hungry_below: chain_f32(body, "WakingTameAffinityDecreaseFoodPercentage", 0i32, native.waking_hungry_below),
         waking_keeps_when_hurt: chain_mark(body, "bKeepAffinityOnDamageRecievedWakingTame", false),
+        orderable: chain_mark(body, "bCanBeOrdered", true),
+        follows_when_tamed: !chain_mark(body, "bDontFollowOnTamed", false),
+        unclaimable: chain_mark(body, "bCanUnclaimTame", true),
         waking_stack: if chain_mark(body, "bWakingTameConsumeEntireStack", false) { std.num.max(chain_count(body, "WakingTameConsumeEntireStackMaxQuantity", 1i32), 1i32).to_u32() } else { 1u32 },
     }
     .Some(DinoRules {
@@ -468,7 +478,7 @@ pub fn complete_tame(mut actors: WorldActor.SoA, mut gp: ActorGameplay.SoA, i: u
     } else if gp.owner_actor_idx[i] >= 0i32 {
         gp.targeting_team[i] = gp.targeting_team[gp.owner_actor_idx[i].to_u64()]
     }
-    gp.follow_target_idx[i] = gp.owner_actor_idx[i]
+    gp.follow_target_idx[i] = if p.follows_when_tamed { gp.owner_actor_idx[i] } else { -1i32 }
     gp.target_actor_idx[i] = -1i32
     gp.ai_state[i] = AI_STATE_TAMED_FOLLOW
     counters.tames_completed += 1u32

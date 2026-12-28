@@ -73,7 +73,7 @@ priv fn on_slope(x: f32, y: f32, z: f32, rise_x: f32, rise_y: f32, dx: f32, dy: 
 }
 
 /// What this server answers to a question ARK's `function` was asked: its outputs in the same order.
-priv fn answer_like_ark(function: str, q: StockAnswer, kinds: Map<str, u16>) -> Option<Vec<f32>> {
+priv fn answer_like_ark(function: str, q: StockAnswer, kinds: Map<str, u16>, facts: Map<str, str>) -> Option<Vec<f32>> {
     let n = Vec.new<f32>()
     for i in 0..q.inputs.len() { n.push(if q.inputs[i].len() == 8u64 { answer_f32(q.inputs[i]) } else { answer_int(q.inputs[i]).to_f32() }) }
     let seed = answer_int(q.inputs[0])
@@ -132,6 +132,20 @@ priv fn answer_like_ark(function: str, q: StockAnswer, kinds: Map<str, u16>) -> 
         }
         return .Some([chosen])
     }
+    if function == "APrimalDinoCharacter::AdjustDamage" {
+        let rows = adjusters_given(facts.lookup("damage ${q.subject}") ?? "")
+        let types = ascii_lower_str((facts.lookup("type ${q.inputs[0]}") ?? "").split(" ")[0]).split(",")
+        let by_dino: Option<bool> = if q.inputs[1] == "Rex" { .Some(n[2] != 0.0f32) } else { .None }
+        return .Some([n[4] * share_taken(rows, types, by_dino, n[3] != 0.0f32)])
+    }
+    if function == "APrimalTargetableActor::AdjustDamage" {
+        let weapon = damage_given(facts.lookup("type ${q.inputs[0]}") ?? "", n[3])
+        let target = StructureProfile.native()
+        target.ancestry = ascii_lower_str(facts.lookup("class ${q.subject}") ?? "").split(" ")
+        let rows = adjusters_given(facts.lookup("damage ${q.subject}") ?? "")
+        for i in 0..rows.len() { target.adjusters.push(DamageAdjuster { type_package: rows[i].type_package.clone(), multiplier: rows[i].multiplier }) }
+        return .Some([structure_damage_of(weapon, target, n[2] != 0.0f32)])
+    }
     if function == "UPrimalItem::GetSpoilingTime" { return .None }
     if function.starts_with("UPrimalItem::") {
         // An item we do not have has no numbers.
@@ -170,6 +184,38 @@ priv fn answer_like_ark(function: str, q: StockAnswer, kinds: Map<str, u16>) -> 
         return .Some([if picked.is_some() { 1.0f32 } else { 0.0f32 }])
     }
     .None
+}
+
+/// A creature's cooked rows, as an answers file gives them: `type,multiplier` and whose hits each is for.
+/// @derived stock-answers/damage_questions.py adjusters
+priv fn adjusters_given(text: str) -> Vec<CreatureAdjuster> {
+    let rows = Vec.new<CreatureAdjuster>()
+    if text.is_empty() { return rows }
+    let each = text.split(" ")
+    for i in 0..each.len() {
+        let parts = each[i].split(",")
+        let package = ascii_lower_str(parts[0])
+        rows.push(CreatureAdjuster {
+            type_package: if package.starts_with("/script/") { "" } else { package },
+            multiplier: std.num.parse_f64(parts[1]).to_f32() catch { std.Malformed { .. } => std.f32.NAN },
+            tamed_only: parts.contains("if_tamed"), not_from_wild: parts.contains("not_wild"), not_from_tamed: parts.contains("not_tamed"),
+            only_from_wild: parts.contains("only_wild"), only_from_tamed: parts.contains("only_tamed"),
+        })
+    }
+    rows
+}
+
+/// `amount` of a damage type as an answers file gives it: itself and its parents, whom it hurts more or less, its marks.
+/// @derived stock-answers/damage_questions.py kinds_of_damage
+priv fn damage_given(text: str, amount: f32) -> WeaponDamage {
+    let parts = text.split(" ")
+    let scalers = Vec.new<(str, f32)>()
+    for i in 1..parts.len() {
+        let of = parts[i].split(",")
+        if of.len() == 2u64 { scalers.push((ascii_lower_str(of[0]), std.num.parse_f64(of[1]).to_f32() catch { std.Malformed { .. } => std.f32.NAN })) }
+    }
+    let types = ascii_lower_str(parts[0]).split(",")
+    WeaponDamage { amount, type_package: types[0].clone(), type_ancestry: types.clone(), no_friendly: parts.contains("no_friendly"), target_scalers: move scalers, impulse: 0.0f32 }
 }
 
 /// What this server answers about an item of `kind`.
@@ -212,7 +258,7 @@ priv fn trait_mark(column: f32, mark: u8) -> u8 { if column != 0.0f32 { mark } e
 priv fn attack_mark(column: f32, mark: u32) -> u32 { if column != 0.0f32 { mark } else { 0u32 } }
 
 /// Whether an input is a word or a whole number, and not one of ARK's floats: those have eight digits.
-priv fn is_plain(column: str, cell: str) -> bool { cell.len() != 8u64 || column == "target" || column == "mode" || column.ends_with(".who") }
+priv fn is_plain(column: str, cell: str) -> bool { cell.len() != 8u64 || column == "target" || column == "mode" || column == "attacker" || column == "type" || column.ends_with(".who") }
 
 /// Whether a column is a place or a size: what a sum of places can be off by grows with these.
 priv fn is_place(column: str) -> bool { column.starts_with("at.") || column.starts_with("ground.") || column == "half_height" }
@@ -279,12 +325,17 @@ priv fn compare_every(answers: str, lists: str, wanted: str) -> u64 needs { std.
             for _ in 0..outputs.len() { none.push(0u64) }
             let sheet = AnswerSheet { function: function.clone(), outputs: outputs.clone(), same: none.clone(), rounded: none.clone(), differ: move none, lines: Vec.new<str>(), subjects: Map.new<str, (u64, u64)>() }
             let inputs = head[1].split(" ")
+            let facts = Map.new<str, str>()
+            for i in 0..lines.len() {
+                let fact = lines[i].split("\t")
+                if lines[i].starts_with("@ ") && fact.len() == 2u64 { facts.insert(fact[0].replace("@ ", ""), fact[1].clone()) }
+            }
             let asked = 0u64
             for i in 0..lines.len() {
                 let cells = lines[i].split("\t")
                 if cells.len() != 4u64 || cells[0] != function { continue }
                 let q = StockAnswer { function: cells[0].clone(), subject: cells[1].clone(), inputs: cells[2].split(" "), outputs: cells[3].split(" ") }
-                let .Some(ours) = answer_like_ark(function, q, kinds) else { break }
+                let .Some(ours) = answer_like_ark(function, q, kinds, facts) else { break }
                 sheet.compare(q, inputs, ours)
                 asked += 1u64
             }

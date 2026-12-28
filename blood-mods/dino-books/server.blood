@@ -216,7 +216,7 @@ priv fn snapshot(g: blood_mod.Game, id: u64, t: Now) -> DinoSnapshot needs { blo
             turret_mode: f.yes("bIsInTurretMode"), ignore_whistles: f.yes("bIgnoreAllWhistles"), ally_looking: !f.yes("bIgnoreAllyLook"), ai_special_attacks: f.yes("bTamedAIAllowSpecialAttacks"),
             tribe_rank_group: f.whole("TribeGroupInventoryRank").to_u8(),
         },
-        buffs: Vec.new<str>(), items: Vec.new<StoredItem>(), dino_name: "", name_in_map: "", captured_unix_s: t.unix,
+        saved: .None, buffs: Vec.new<str>(), items: Vec.new<StoredItem>(), dino_name: "", name_in_map: "", captured_unix_s: t.unix,
     }
 }
 
@@ -224,17 +224,17 @@ priv fn put(g: blood_mod.Game, id: u64, what: str, value: str) needs { blood_mod
     let _ = g.ask(["set", "creature:$id", what.clone(), value.clone()]) catch { blood_mod.No { why } => { std.sys.Stdio.eprintln("dino books: $what of dino $id did not come back: $why"); Vec.new<str>() } }
 }
 
-/// Puts back what the game changes on a dino as it places one, then the rules' extras. ARK starts a new mating wait and
-/// rewrites where it was uploaded from, and the save bytes do not hold when it was tamed.
-priv fn put_back(g: blood_mod.Game, id: u64, stored: DinoSnapshot, t: Now, r: Rules) needs { blood_mod.Door, std.sys.Stdio } fails { blood_mod.No } {
+/// Puts back what the game changes on a dino as it places one, then the rules' extras. The answer is the dino it was
+/// following, when that one is not in this world.
+priv fn put_back(g: blood_mod.Game, id: u64, stored: DinoSnapshot, t: Now, map: str, r: Rules) -> Option<u64> needs { blood_mod.Door, std.sys.Stdio } fails { blood_mod.No } {
     let rest = rested(stored, t.unix, r)
-    if stored.is_baby && stored.next_cuddle_secs > 0.0 { put(g, id, "BabyNextCuddleTime", "${t.network + stored.next_cuddle_secs}") }
-    put(g, id, "NextAllowedMatingTime", "${mating_time(rest.mating_ready_unix_s, t.unix, t.world)}")
-    // A world younger than the taming has it tamed as it began.
-    if stored.tamed_unix_s != 0 { put(g, id, "TamedAtTime", "${std.f64.max(t.world - (t.unix - std.num.min(t.unix, stored.tamed_unix_s)).to_f64(), 1.0)}") }
-    let f = g.read("creature:$id", ["UploadedFromServerName", "MyCharacterStatusComponent.CurrentStatusValues"])?
-    // Text the game wrote itself, on arriving from another server, stands.
-    if !stored.uploaded_from.trim().is_empty() && f.has("UploadedFromServerName") && f.text("UploadedFromServerName").trim().is_empty() { put(g, id, "UploadedFromServerName", std.json.encode(stored.uploaded_from)) }
+    let leader: Option<u64> = .None
+    if stored.saved is .Some(saved) {
+        // A pregnancy goes on in the book as the mating wait does, or stands still with it.
+        let same_tribe = g.read("creature:$id", ["TargetingTeam"])?.whole("TargetingTeam") == stored.tribe_id.to_i64()
+        leader = put_right(g, id, saved, Here { map: map.clone(), now: t.world }, (t.unix - std.num.min(t.unix, stored.captured_unix_s)).to_f64(), r.mating_cooldown_ticks_in_book, same_tribe)?
+    } else { before_saved(g, id, stored, rest, t)? }
+    let f = g.read("creature:$id", ["MyCharacterStatusComponent.CurrentStatusValues"])?
     if rest.xp != stored.xp { put(g, id, "MyCharacterStatusComponent.ExperiencePoints", "${rest.xp}") }
     let values = f.numbers("MyCharacterStatusComponent.CurrentStatusValues")
     if values.len() > 2 {
@@ -246,6 +246,37 @@ priv fn put_back(g: blood_mod.Game, id: u64, stored: DinoSnapshot, t: Now, r: Ru
         }
         if moved { put(g, id, "MyCharacterStatusComponent.CurrentStatusValues", std.json.encode(values)) }
     }
+    leader
+}
+
+/// The same for a record from before `DinoSnapshot.saved`, which holds these few alone.
+priv fn before_saved(g: blood_mod.Game, id: u64, stored: DinoSnapshot, rest: DinoSnapshot, t: Now) needs { blood_mod.Door, std.sys.Stdio } fails { blood_mod.No } {
+    put_back_orders(g, id, stored.behavior, t.world)?
+    if stored.is_baby && stored.next_cuddle_secs != 0.0 { put(g, id, "BabyNextCuddleTime", "${t.network + stored.next_cuddle_secs}") }
+    put(g, id, "NextAllowedMatingTime", "${mating_time(rest.mating_ready_unix_s, t.unix, t.world)}")
+    // A world younger than the taming has it tamed as it began.
+    if stored.tamed_unix_s != 0 { put(g, id, "TamedAtTime", "${std.f64.max(t.world - (t.unix - std.num.min(t.unix, stored.tamed_unix_s)).to_f64(), 1.0)}") }
+    let f = g.read("creature:$id", ["UploadedFromServerName"])?
+    // Text the game wrote itself, on arriving from another server, stands.
+    if !stored.uploaded_from.trim().is_empty() && f.has("UploadedFromServerName") && f.text("UploadedFromServerName").trim().is_empty() { put(g, id, "UploadedFromServerName", std.json.encode(stored.uploaded_from)) }
+}
+
+/// Paints a dino just placed as it was. The map finds its picture by number, or is given the book's copy of it.
+priv fn repaint(g: blood_mod.Game, v: Vault, id: u64, stored: DinoSnapshot) needs { blood_mod.Door, Shelf } fails { blood_mod.No } {
+    let .Some(saved) = stored.saved else { return }
+    let .Some(paint) = saved.paint else { return }
+    let picture = if saved.map == v.map { "" } else if v.picture(id) is .Some(p) { std.enc.base64_str(p, .Standard) } else { "" }
+    let _ = g.ask(["paint", "creature:$id", "${paint.id}", "${paint.revision}", picture])?
+}
+
+/// Copies the picture of a dino that is now in a book for good.
+priv fn keep_picture(g: blood_mod.Game, v: Vault, id: u64) needs { blood_mod.Door, Shelf, std.sys.Stdio } {
+    let .Some(paint) = v.paint_of_stored(id) else { return }
+    try {
+        let said = one(g.ask(["picture", "${paint.id}"])?)?
+        if said.is_empty() { return }
+        v.keep_picture(id, std.enc.base64_decode_vec(std.bytes.of_str(said), .Standard) catch { std.Malformed { .. } => fail blood_mod.No { why: "it cannot be read" } })?
+    } catch { blood_mod.No { why } => std.sys.Stdio.eprintln("dino books: what is painted on $id is not in the book: $why") }
 }
 
 /// Where the dino's centre goes for a ground point the player picked: lifted by its own height, and pushed out far enough
@@ -414,6 +445,7 @@ priv fn Server.put_in_book(mut s: Server, g: blood_mod.Game, t: Now, who: Sender
     if taken.len() != 3 { fail blood_mod.No { why: "could not read the dino" } }
     d.dino_name = taken[1].clone()
     d.name_in_map = taken[2].clone()
+    d.saved = .Some(keep(g, id, Here { map: v.map.clone(), now: t.world })?)
     let plan = plan_pack(creature)?
     d.items = plan.keep.clone()
     let bytes = std.enc.base64_decode_vec(std.bytes.of_str(taken[0]), .Standard) catch { std.Malformed { .. } => fail blood_mod.No { why: "could not read the dino" } }
@@ -471,7 +503,10 @@ priv fn Server.bring_out(mut s: Server, g: blood_mod.Game, t: Now, who: Sender, 
             fail blood_mod.No { why: why.clone() }
         } }
     } catch { blood_mod.No { why } => { v.undo(change); fail blood_mod.No { why: "Dino Book: $why" } } }
-    put_back(g, id, d, t, s.settings.rules) catch { blood_mod.No { why } => std.sys.Stdio.eprintln("dino books: ${d.title()}: $why") }
+    try {
+        if put_back(g, id, d, t, v.map, s.settings.rules)? is .Some(leader) { v.will_follow(leader, id) }
+        repaint(g, v, id, d)?
+    } catch { blood_mod.No { why } => std.sys.Stdio.eprintln("dino books: ${d.title()}: $why") }
     s.waiting.push(id)
     s.placed_at.insert(who.id, t.ms)
     send(g, who.id, encode_gone(id))
@@ -597,7 +632,9 @@ pub fn Server.tick(mut s: Server, g: blood_mod.Game, map: str, boot: str) needs 
         let all = g.each("creatures", ["@id", "bIsDead"])?
         for i in 0..all.len() { if !all[i].yes("bIsDead") { let _ = alive.insert(all[i].id("@id")) } }
         let v = Vault { map: map.clone(), boot: boot.clone() }
-        s.waiting = v.recover(alive)
+        let (waiting, stored) = v.recover(alive)
+        for id in stored { keep_picture(g, v, id) }
+        s.waiting = waiting
         s.vault = .Some(v)
     }
     let .Some(v) = s.vault.clone() else { return }
@@ -605,7 +642,7 @@ pub fn Server.tick(mut s: Server, g: blood_mod.Game, map: str, boot: str) needs 
         s.settled_at = t.ms
         let saved = whole(one(g.ask(["saved"])?)?)
         let still = Vec.new<u64>()
-        for id in s.waiting { if v.settle(id, saved) { still.push(id) } }
+        for id in s.waiting { if v.settle(id, saved) { still.push(id) } else { keep_picture(g, v, id) } }
         s.waiting = still
     }
     s.step_findings(g, t)

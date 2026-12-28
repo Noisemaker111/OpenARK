@@ -1,0 +1,187 @@
+/// Puts what a mod shows (docs/blood-mods.md) into the picture: sheets held up in front of the survivor, each somewhere
+/// in space by its four corners, and the marks on them, which lean and turn with it.
+namespace blood_ark_client
+
+/// A sheet is laid out on this many units, whatever its size in the hands.
+const SHEET_W: f32 = 600.0f32
+const SHEET_H: f32 = 800.0f32
+
+/// The four corners of a sheet as its reader sees them, top left first and clockwise, each forward, right and up of the
+/// eye in centimetres.
+@derive(Copy)
+pub struct Sheet { corners: [[f32; 3]; 4] }
+
+/// How the eye sees: the middle of the picture and how far apart a thing one unit off and one unit ahead is drawn.
+@derive(Copy)
+pub struct Eye { mid_x: f32, mid_y: f32, focal: f32 }
+
+pub fn Eye.new(width: u32, height: u32, fov_deg: f32) -> Eye {
+    Eye { mid_x: width.to_f32() * 0.5f32, mid_y: height.to_f32() * 0.5f32, focal: width.to_f32() * 0.5f32 / std.f32.tan(fov_deg * std.f32.PI / 360.0f32) }
+}
+
+/// Where a place on the sheet is in the picture; none when it is not ahead of the eye.
+pub fn Eye.sees(e: Eye, s: Sheet, x: f32, y: f32) -> Option<(f32, f32)> {
+    let (u, v) = (x / SHEET_W, y / SHEET_H)
+    let p: [f32; 3] = [0.0f32, 0.0f32, 0.0f32]
+    for i in 0u64..3u64 {
+        let top = s.corners[0][i] + (s.corners[1][i] - s.corners[0][i]) * u
+        let bottom = s.corners[3][i] + (s.corners[2][i] - s.corners[3][i]) * u
+        p[i] = top + (bottom - top) * v
+    }
+    if p[0] < 1.0f32 { return .None }
+    .Some((e.mid_x + p[1] / p[0] * e.focal, e.mid_y - p[2] / p[0] * e.focal))
+}
+
+/// Moves every quad from `from` on from the sheet into the picture.
+fn lay_on_sheet(mut quads: Vec<UmgDrawQuad>, from: u64, e: Eye, s: Sheet, width: u32, height: u32) {
+    for i in from..quads.len() {
+        let q = quads[i]
+        let xs: [f32; 4] = [q.x0, q.x1, q.x1, q.x0]
+        let ys: [f32; 4] = [q.y0, q.y0, q.y1, q.y1]
+        for k in 0u64..4u64 {
+            let (x, y) = e.sees(s, xs[k], ys[k]) ?? (-10.0f32, -10.0f32)
+            quads[i].turned_x[k] = x
+            quads[i].turned_y[k] = y
+        }
+        quads[i].turned = true
+        quads[i].clip_x0 = 0.0f32
+        quads[i].clip_y0 = 0.0f32
+        quads[i].clip_x1 = width.to_f32()
+        quads[i].clip_y1 = height.to_f32()
+    }
+}
+
+/// `rrggbb a`, as it is shown.
+priv fn ink_of(rgb: str, a: str) -> UmgColor {
+    let v = 0u32
+    for i in 0u64..rgb.len() {
+        let b = rgb.byte(i)
+        v = v * 16u32 + (if b >= 97u8 { b - 87u8 } else if b >= 65u8 { b - 55u8 } else { b - 48u8 }).to_u32()
+    }
+    UmgColor.rgba(((v >> 16u32) & 255u32).to_f32() / 255.0f32, ((v >> 8u32) & 255u32).to_f32() / 255.0f32, (v & 255u32).to_f32() / 255.0f32, sheet_number(a))
+}
+priv fn sheet_number(text: str) -> f32 { (std.num.parse_f64(text) catch { std.Malformed { .. } => 0.0 }).to_f32() }
+
+priv fn sheet_place(text: str) -> [f32; 3] {
+    let p = text.split(",")
+    if p.len() != 3u64 { return [0.0f32, 0.0f32, 0.0f32] }
+    [sheet_number(p[0]), sheet_number(p[1]), sheet_number(p[2])]
+}
+
+/// What a line says from its `n`th word on.
+priv fn words_from(line: str, n: u64) -> str {
+    let left = n
+    for i in 0u64..line.len() {
+        if left == 0u64 { return line[i..line.len()].clone() }
+        if line.byte(i) == 32u8 { left -= 1u64 }
+    }
+    ""
+}
+
+const SHEET_PARTS: u64 = 8u64
+
+/// Draws everything on the sheets over the picture. `lacks` gets what could not be drawn, by name.
+fn pages_submit(content_root: str, marks: [str], width: u32, height: u32, fov_deg: f32, mut bank: UmgAssetBank, mut icons: SpeciesIcons, mut lacks: Vec<str>) needs { std.sys.Fs, ArkWgpuHost } {
+    let _ = ArkWgpuHost.umg_clear_batches()
+    let quads = Vec.new<UmgDrawQuad>()
+    let e = Eye.new(width, height, fov_deg)
+    let paper = UmgRect.new(-1000.0f32, -1000.0f32, 4000.0f32, 4000.0f32)
+    let sheet: Option<Sheet> = .None
+    for m in 0u64..marks.len() {
+        let line = marks[m]
+        let w = line.split(" ")
+        let from = quads.len()
+        let z = m.to_i32()
+        if w[0] == "page" && w.len() == 5u64 {
+            sheet = .Some(Sheet { corners: [sheet_place(w[1]), sheet_place(w[2]), sheet_place(w[3]), sheet_place(w[4])] })
+            continue
+        }
+        if w[0] == "notice" {
+            let .Some(fi) = bank.get_or_load_font(content_root, "/Game/PrimalEarth/UI/Fonts/OpenSansRegular30-em34") else { continue }
+            let k = std.f32.max(std.f32.min(width.to_f32() / 1920.0f32, height.to_f32() / 1080.0f32), 0.5f32)
+            let row = UmgRect.new(0.0f32, height.to_f32() * 0.72f32 - 20.0f32, width.to_f32(), 40.0f32)
+            umg_emit_text_quads(mut quads, z, row, words_from(line, 1u64), bank.fonts[fi], fi, bank, 0.8f32 * k, UmgColor.rgba(0.91f32, 0.98f32, 1.0f32, 1.0f32), UmgTextStyleOpts {
+                justify: .Center, center_vertically: true, auto_wrap: false, line_height_pct: 1.0f32, has_shadow: true, shadow_off_x: 1.0f32, shadow_off_y: 1.0f32, shadow_color: UmgColor.rgba(0.0f32, 0.0f32, 0.0f32, 0.8f32),
+            })
+            continue
+        }
+        let .Some(on) = sheet else { continue }
+        if w[0] == "wash" && w.len() == 10u64 {
+            let (x, y, wide, tall) = (sheet_number(w[1]), sheet_number(w[2]), sheet_number(w[3]), sheet_number(w[4]))
+            let (a, b) = (ink_of(w[5], w[6]), ink_of(w[7], w[8]))
+            let even = w[5] == w[7] && w[6] == w[8]
+            let parts = if even { 1u64 } else { SHEET_PARTS }
+            for i in 0u64..parts {
+                let k = i.to_f32() / parts.to_f32()
+                let step = 1.0f32 / parts.to_f32()
+                let t = if even { 0.0f32 } else { k + step * 0.5f32 }
+                let c = UmgColor.rgba(a.r + (b.r - a.r) * t, a.g + (b.g - a.g) * t, a.b + (b.b - a.b) * t, a.a + (b.a - a.a) * t)
+                let (x0, y0, x1, y1) = if w[9] == "down" { (x, y + tall * k, x + wide, y + tall * (k + step)) } else { (x + wide * k, y, x + wide * (k + step), y + tall) }
+                umg_push_quad_clipped(mut quads, z, bank.white_tex_slot, 0u32, 0.5f32, 0.5f32, 0.0f32, 0.0f32, x0, y0, x1, y1, 0.0f32, 0.0f32, 1.0f32, 1.0f32, c, paper)
+            }
+        } else if w[0] == "picture" && w.len() >= 12u64 {
+            let path = words_from(line, 11u64)
+            let why = ""
+            if path.starts_with("icon:") {
+                match icons.of(content_root, path[5..path.len()].clone()) {
+                    .Ok(material) => path = material.clone()
+                    .Err(e) => why = ": $e"
+                }
+            }
+            let found: Option<u32> = if why.is_empty() { bank.get_or_load_texture(content_root, path, false) } else { .None }
+            let .Some(slot) = found else {
+                if !lacks.contains("$path$why") { lacks.push("$path$why") }
+                continue
+            }
+            let (x, y, wide, tall) = (sheet_number(w[1]), sheet_number(w[2]), sheet_number(w[3]), sheet_number(w[4]))
+            let (u0, v0, u1, v1) = (sheet_number(w[5]), sheet_number(w[6]), sheet_number(w[7]), sheet_number(w[8]))
+            let tint = ink_of(w[9], w[10])
+            // In parts, so it bends into the sheet's shape without creasing.
+            for i in 0u64..SHEET_PARTS { for k in 0u64..SHEET_PARTS {
+                let (a, b) = (i.to_f32() / SHEET_PARTS.to_f32(), k.to_f32() / SHEET_PARTS.to_f32())
+                let step = 1.0f32 / SHEET_PARTS.to_f32()
+                umg_push_quad_clipped(
+                    mut quads, z, slot, 0u32, 0.5f32, 0.5f32, 0.0f32, 0.0f32,
+                    x + wide * a, y + tall * b, x + wide * (a + step), y + tall * (b + step),
+                    u0 + (u1 - u0) * a, v0 + (v1 - v0) * b, u0 + (u1 - u0) * (a + step), v0 + (v1 - v0) * (b + step), tint, paper,
+                )
+            } }
+        } else if w[0] == "text" && w.len() >= 9u64 {
+            let font = if w[7] == "title" { "GoBoldRegular30" } else { "OpenSansSemiBold30-em34" }
+            let .Some(fi) = bank.get_or_load_font(content_root, "/Game/PrimalEarth/UI/Fonts/$font") else {
+                if !lacks.contains(font) { lacks.push(font) }
+                continue
+            }
+            let (x, y) = (sheet_number(w[1]), sheet_number(w[2]))
+            let side: UmgTextJustify = if w[6] == "left" { .Left } else if w[6] == "right" { .Right } else { .Center }
+            let left = if w[6] == "left" { x } else if w[6] == "right" { x - 2000.0f32 } else { x - 1000.0f32 }
+            // ARK's lettering is 30 units tall.
+            umg_emit_text_quads(mut quads, z, UmgRect.new(left, y - 100.0f32, 2000.0f32, 200.0f32), words_from(line, 8u64), bank.fonts[fi], fi, bank, sheet_number(w[3]) / 30.0f32, ink_of(w[4], w[5]), UmgTextStyleOpts {
+                justify: side, center_vertically: true, auto_wrap: false, line_height_pct: 1.0f32, has_shadow: false, shadow_off_x: 0.0f32, shadow_off_y: 0.0f32, shadow_color: UmgColor.rgba(0.0f32, 0.0f32, 0.0f32, 0.0f32),
+            })
+        } else {
+            if !lacks.contains(line) { lacks.push(line.clone()) }
+            continue
+        }
+        lay_on_sheet(mut quads, from, e, on, width, height)
+    }
+    let batches = umg_build_gpu_batches(mut quads, width, height)
+    let _ = bank.sync_gpu_textures()
+    for i in 0u64..batches.len() {
+        let b = batches[i]
+        let _ = umg_submit_batch_clipped(b.tex_slot, b.shader_kind, b.clip_x, b.clip_y, b.clip_w, b.clip_h, b.vertices.view_of(), b.indices.view_of(), b.index_count)
+    }
+    let _ = ArkWgpuHost.umg_set_enabled(if batches.len() > 0u64 { 1u32 } else { 0u32 })
+}
+
+test "a sheet straight ahead is drawn upright, and one leaning away is narrower at its top" {
+    let e = Eye.new(1920u32, 1080u32, 90.0f32)
+    let flat = Sheet { corners: [[50.0f32, -10.0f32, 10.0f32], [50.0f32, 10.0f32, 10.0f32], [50.0f32, 10.0f32, -10.0f32], [50.0f32, -10.0f32, -10.0f32]] }
+    assert e.sees(flat, 300.0f32, 400.0f32) is .Some((x, y)) && std.f32.abs(x - 960.0f32) < 0.01f32 && std.f32.abs(y - 540.0f32) < 0.01f32
+    assert e.sees(flat, 0.0f32, 0.0f32) is .Some((x, y)) && std.f32.abs(x - 768.0f32) < 0.01f32 && std.f32.abs(y - 348.0f32) < 0.01f32
+    let away = Sheet { corners: [[60.0f32, -10.0f32, 10.0f32], [60.0f32, 10.0f32, 10.0f32], [40.0f32, 10.0f32, -10.0f32], [40.0f32, -10.0f32, -10.0f32]] }
+    let .Some((tl, _)) = e.sees(away, 0.0f32, 0.0f32) else { assert false; return }
+    let .Some((bl, _)) = e.sees(away, 0.0f32, SHEET_H) else { assert false; return }
+    assert tl > bl
+    assert words_from("text 1 2 the rest of it", 3u64) == "the rest of it"
+}
