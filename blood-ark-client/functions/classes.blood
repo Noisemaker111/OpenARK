@@ -829,6 +829,7 @@ pub struct ArkProgram {
     pub actor_cross_thread_properties_active_sequences_count: i32 = 0
     pub temp_owner_inventory: u64 = 0
     pub u_victory_core_b_force_return_is_xbox_one_build_on_pc: bool = false
+    pub f_generic_platform_time_seconds_per_cycle: f64 = 0.0
     pub g_is_client: bool = false
     pub g_is_console_server: bool = false
     pub g_engine: u64 = 0
@@ -3651,6 +3652,9 @@ pub struct FGenericPlatformChunkInstall {}
 
 /// @derived ShooterGame.pdb FGenericPlatformString
 pub struct FGenericPlatformString {}
+
+/// @derived ShooterGame.pdb FGenericPlatformTime
+pub struct FGenericPlatformTime {}
 
 /// @derived ShooterGame.pdb FGenericSaveGameSystem
 pub struct FGenericSaveGameSystem {}
@@ -8717,6 +8721,12 @@ pub struct UClass {
     pub super_struct: u64 = 0
 }
 
+/// @derived ShooterGame.pdb UCollisionProfile
+pub struct UCollisionProfile {
+    pub channel_display_names: Vec<u64> = []
+    pub channel_display_names_count: i32 = 0
+}
+
 /// @derived ShooterGame.pdb UComboBoxString
 pub struct UComboBoxString {
     pub options: Vec<TSharedPtr_FString_0> = []
@@ -10300,6 +10310,8 @@ pub struct UShooterGameInstance {
     pub b_is_online: bool = false
     pub day_cycle_manager_object_index: i32 = 0
     pub day_cycle_manager_object_serial_number: i32 = 0
+    pub sotf_notification_manager_object_index: i32 = 0
+    pub sotf_notification_manager_object_serial_number: i32 = 0
 }
 
 /// @derived ShooterGame.pdb UShooterGameUserSettings

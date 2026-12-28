@@ -1736,6 +1736,11 @@ priv fn shared_tied_4(function: str, mut f: Frame) -> bool {
             let given = FGenericPlatformString.is_valid_char_wchar_t(arg0)
             f.give(if given { "T" } else { "F" })
         }
+        "FGenericPlatformTime::GetSecondsPerCycle" => {
+            let program = ArkProgram {}
+            let given = FGenericPlatformTime.get_seconds_per_cycle(program)
+            f.give(f.heard.f64(given))
+        }
         "FGenericSaveGameSystem::GetSavedFiles" => {
             let this = FGenericSaveGameSystem {  }
             let arg0 = f.thing(["arg0"])
@@ -2228,12 +2233,6 @@ priv fn shared_tied_4(function: str, mut f: Frame) -> bool {
             let given = FPingData.is_valid_ping_data(this)
             f.give(if given { "T" } else { "F" })
         }
-        "FPointDamageEvent::IsOfType" => {
-            let this = FPointDamageEvent {  }
-            let arg0 = f.number(["arg0"]).to_i32()
-            let given = FPointDamageEvent.is_of_type(this, arg0)
-            f.give(if given { "T" } else { "F" })
-        }
         _ => return false
     }
     true
@@ -2241,6 +2240,12 @@ priv fn shared_tied_4(function: str, mut f: Frame) -> bool {
 
 priv fn shared_tied_5(function: str, mut f: Frame) -> bool {
     match function {
+        "FPointDamageEvent::IsOfType" => {
+            let this = FPointDamageEvent {  }
+            let arg0 = f.number(["arg0"]).to_i32()
+            let given = FPointDamageEvent.is_of_type(this, arg0)
+            f.give(if given { "T" } else { "F" })
+        }
         "FPointerEvent::GetScreenSpacePosition" => {
             let this = FPointerEvent {  }
             let given = FPointerEvent.get_screen_space_position(this)
@@ -2633,11 +2638,6 @@ priv fn shared_tied_5(function: str, mut f: Frame) -> bool {
             let given = FUniqueNetIdUInt64.get_size(this)
             f.give("${given}")
         }
-        "FUniqueNetIdUInt64::IsValid" => {
-            let this = FUniqueNetIdUInt64 { unique_net_id: f.number(["this.UniqueNetId"]) }
-            let given = FUniqueNetIdUInt64.is_valid(this)
-            f.give(if given { "T" } else { "F" })
-        }
         _ => return false
     }
     true
@@ -2645,6 +2645,11 @@ priv fn shared_tied_5(function: str, mut f: Frame) -> bool {
 
 priv fn shared_tied_6(function: str, mut f: Frame) -> bool {
     match function {
+        "FUniqueNetIdUInt64::IsValid" => {
+            let this = FUniqueNetIdUInt64 { unique_net_id: f.number(["this.UniqueNetId"]) }
+            let given = FUniqueNetIdUInt64.is_valid(this)
+            f.give(if given { "T" } else { "F" })
+        }
         "FVector::FindBestAxisVectors" => {
             let this = FVector { x: f.f32(["this.X"]), y: f.f32(["this.Y"]), z: f.f32(["this.Z"]) }
             let arg0 = FVector { x: f.f32(["arg0.X"]), y: f.f32(["arg0.Y"]), z: f.f32(["arg0.Z"]) }
@@ -3012,6 +3017,16 @@ priv fn shared_tied_6(function: str, mut f: Frame) -> bool {
             let given = UClass.get_super_class(this)
             f.give(f.heard.thing(given))
         }
+        "UCollisionProfile::ReturnChannelNameFromContainerIndex" => {
+            let row1: Vec<u64> = []
+            for i in 0..f.count("this.ChannelDisplayNames") {
+                row1.push(f.name(["this.ChannelDisplayNames.$i"]))
+            }
+            let this = UCollisionProfile { channel_display_names: row1, channel_display_names_count: f.number(["this.ChannelDisplayNames#num"]).to_i32() }
+            let arg0 = f.number(["arg0"]).to_i32()
+            let given = UCollisionProfile.return_channel_name_from_container_index(this, arg0, mut f.heard)
+            f.give("${f.heard.name(given)}")
+        }
         "UContentWidget::GetContentSlot" => {
             let row1: Vec<u64> = []
             for i in 0..f.count("this.Slots") {
@@ -3132,6 +3147,13 @@ priv fn shared_tied_6(function: str, mut f: Frame) -> bool {
             let given = UMissionMetaTagInfo.get_meta_tag_type_from_id(this, arg0, mut f.heard)
             f.give("${given}")
         }
+        _ => return false
+    }
+    true
+}
+
+priv fn shared_tied_7(function: str, mut f: Frame) -> bool {
+    match function {
         "UMovementComponent::TwoWallAdjust" => {
             let this = UMovementComponent {  }
             let arg0 = FVector { x: f.f32(["arg0.X"]), y: f.f32(["arg0.Y"]), z: f.f32(["arg0.Z"]) }
@@ -3148,13 +3170,6 @@ priv fn shared_tied_6(function: str, mut f: Frame) -> bool {
             let given = UMovieScene.get_possessable_count(this)
             f.give("${given}")
         }
-        _ => return false
-    }
-    true
-}
-
-priv fn shared_tied_7(function: str, mut f: Frame) -> bool {
-    match function {
         "UNavigationComponent::GenerateSimplePath" => {
             let this = UNavigationComponent { outer: f.thing(["this.Outer"]), b_has_cached_owner: f.bool(["this.bHasCachedOwner"]) }
             let arg0 = FVector {  }
@@ -3172,6 +3187,11 @@ priv fn shared_tied_7(function: str, mut f: Frame) -> bool {
             let this = UNavigationSystem { main_nav_data: f.thing(["this.MainNavData"]) }
             let given = UNavigationSystem.get_main_nav_data_1(this)
             f.give(f.heard.thing(given))
+        }
+        "UObject::GetExporterName" => {
+            let this = UObject {  }
+            let given = UObject.get_exporter_name(this, mut f.heard)
+            f.give("${f.heard.name(given)}")
         }
         "UObjectBase::GetFName" => {
             let this = UObjectBase { name: f.name(["this.Name"]) }
@@ -3364,6 +3384,24 @@ priv fn shared_tied_7(function: str, mut f: Frame) -> bool {
             let arg0_at_owning_game_instance = UShooterGameInstance { day_cycle_manager_object_index: f.number(["arg0*.OwningGameInstance.DayCycleManager.ObjectIndex"]).to_i32(), day_cycle_manager_object_serial_number: f.number(["arg0*.OwningGameInstance.DayCycleManager.ObjectSerialNumber"]).to_i32() }
             let program = ArkProgram {}
             let given = UPrimalGlobals.get_day_cycle_manager(arg0, every_a_day_cycle_manager, every_fu_object_item, arg0_at, arg0_at_owning_game_instance, program, mut f.heard)
+            f.give(f.heard.thing(given))
+        }
+        "UPrimalGlobals::GetSOTFNotificationManager" => {
+            let arg0 = f.thing(["arg0"])
+            let every_asotf_notification: Map<u64, ASOTFNotification> = Map.new()
+            for n in 0..f.named.len() {
+                let who = f.named[n].clone()
+                every_asotf_notification.insert(f.thing(["$who"]), ASOTFNotification { object_flags: f.number(["this.$who.ObjectFlags"]).to_u32() })
+            }
+            let every_fu_object_item: Map<u64, FUObjectItem> = Map.new()
+            for n in 0..f.named.len() {
+                let who = f.named[n].clone()
+                every_fu_object_item.insert(f.thing(["$who"]), FUObjectItem { object: f.thing(["this.$who.Object"]), serial_number: f.number(["this.$who.SerialNumber"]).to_i32() })
+            }
+            let arg0_at = UWorld { owning_game_instance: f.thing(["arg0*.OwningGameInstance"]) }
+            let arg0_at_owning_game_instance = UShooterGameInstance { sotf_notification_manager_object_index: f.number(["arg0*.OwningGameInstance.SOTFNotificationManager.ObjectIndex"]).to_i32(), sotf_notification_manager_object_serial_number: f.number(["arg0*.OwningGameInstance.SOTFNotificationManager.ObjectSerialNumber"]).to_i32() }
+            let program = ArkProgram {}
+            let given = UPrimalGlobals.get_sotf_notification_manager(arg0, every_asotf_notification, every_fu_object_item, arg0_at, arg0_at_owning_game_instance, program, mut f.heard)
             f.give(f.heard.thing(given))
         }
         "UPrimalItem_Radio::IsRadioActive" => {
@@ -3746,6 +3784,13 @@ priv fn shared_tied_7(function: str, mut f: Frame) -> bool {
             f.put(["this.SuperStruct"], f.heard.thing(this.super_struct))
             f.give("-")
         }
+        _ => return false
+    }
+    true
+}
+
+priv fn shared_tied_8(function: str, mut f: Frame) -> bool {
+    match function {
         "UStructurePaintingComponent::PaintingCache" => {
             let this = UStructurePaintingComponent { outer: f.thing(["this.Outer"]), b_has_cached_owner: f.bool(["this.bHasCachedOwner"]), cached_owner: f.thing(["this.CachedOwner"]), world: f.thing(["this.World"]) }
             let every_a_game_state: Map<u64, AShooterGameState> = Map.new()
@@ -3795,13 +3840,6 @@ priv fn shared_tied_7(function: str, mut f: Frame) -> bool {
             UVictoryCore.disable_gcm(arg0, mut f.heard)
             f.give("-")
         }
-        _ => return false
-    }
-    true
-}
-
-priv fn shared_tied_8(function: str, mut f: Frame) -> bool {
-    match function {
         "UVictoryCore::GetShooterCharacterFromController" => {
             let arg0 = f.thing(["arg0"])
             let every_a_shooter_character: Map<u64, AShooterCharacter> = Map.new()

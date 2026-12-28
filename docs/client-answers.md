@@ -46,6 +46,8 @@ What a function reads beyond its own fields comes in as arguments:
 - A list is a `Vec` in the struct that holds it. A loop over it is a loop in Blood; one whose rounds are known is written out.
 - Objects that point at each other, such as a class and the class it is made from, are a `Map` by address (`every_u_class`).
 - The program's globals are the fields of `ArkProgram`. Each begins as it is when ARK has started.
+- The name table and collision profile startup flags come from the same initialized engine as the questions.
+  These single bytes have no declaration in the PDB. The reader leaves neighboring bytes alone.
 - A name or a class of the program's own has a fixed number, listed in `things.blood`.
 
 An object is often of a class below the one its pointer is declared with. The reader takes it for the class the code makes sure of

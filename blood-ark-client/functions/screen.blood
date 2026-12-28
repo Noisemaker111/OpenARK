@@ -99,7 +99,7 @@ pub fn FControllerEvent.get_analog_value(this: FControllerEvent) -> f32 {
 pub fn FDragDropEvent.get_operation_as_f_item_widget_drag_drop_op(this: FDragDropEvent, mut heard: Heard) -> TSharedPtr_FItemWidgetDragDropOp_0 {
     if this.content_object != 0u64 {
         heard.call(">FItemWidgetDragDropOp::GetTypeId()")
-        heard.call(">FDragDropOperation::IsOfTypeImpl(${heard.thing(this.content_object)},${heard.thing(ark_place(3, 51))})")
+        heard.call(">FDragDropOperation::IsOfTypeImpl(${heard.thing(this.content_object)},${heard.thing(ark_place(3, 52))})")
     }
     TSharedPtr_FItemWidgetDragDropOp_0 { object: 0u64, shared_reference_count_reference_controller: 0u64 }
 }
@@ -390,6 +390,17 @@ pub fn UDataListEntryEngramList.get_engram_level(this: UDataListEntryEngramList)
 /// @derived ShooterGame.exe UDataListEntryEngramList::IsFull
 pub fn UDataListEntryEngramList.is_full(this: UDataListEntryEngramList) -> bool {
     !(this.entry_count < this.widget_limit)
+}
+
+/// @derived ShooterGame.exe UDataListEntryWidget::AllowDragging
+/// Holds where a `UDataListEntryButton` is taken to be of that class itself: one of a class made from it may do something else.
+pub fn UDataListEntryWidget.allow_dragging(this: UDataListEntryWidget, mut heard: Heard) -> bool {
+    if this.my_data_list_button == 0u64 {
+        heard.call(">one of several functions with the same code()")
+    } else {
+        heard.call(">folded%5bAPrimalBuff::IsBuff/+759%5d(${heard.thing(this.my_data_list_button)})")
+    }
+    true
 }
 
 /// @derived ShooterGame.exe UDataListEntryWidget::DoesDataListPanelUseListWidgets
