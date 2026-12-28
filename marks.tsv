@@ -140,7 +140,7 @@ exact	animation	FAnimNode_LayeredBoneBlend::Evaluate
 exact	animation	FAnimNode_LayeredBoneBlend::Initialize
 exact	animation	FAnimNode_LayeredBoneBlend::Update
 exact	animation	FAnimNode_LookAt::EvaluateBoneTransforms
-there	animation	FAnimNode_LookAt::GetAlignVector
+exact	animation	FAnimNode_LookAt::GetAlignVector
 exact	animation	FAnimNode_MeshSpaceRefPose::EvaluateComponentSpace
 exact	animation	FAnimNode_ModifyBone::EvaluateBoneTransforms
 exact	animation	FAnimNode_ModifyBone::EvaluateComponentSpace
@@ -379,6 +379,7 @@ exact	answering	AShooterProjectile_Swarm::GetNumberOfBoidsInFlight
 exact	answering	AShooterProjectile_Swarm::TimeSinceProjectileSpawn
 exact	answering	AShooterWeapon_MeleeLock::OnRep_LockValue
 exact	answering	AShooterWeapon_PlacerTransGPS::ClientShowTransponders_Implementation
+exact	answering	FAvoidanceArea::GetWorldLocation
 exact	answering	FAvoidanceArea::IsPointNear
 exact	answering	FCollisionObjectQueryParams::IsValid
 exact	answering	FCurrentLoginAuthCheck::IsFinished
@@ -406,6 +407,7 @@ exact	answering	UHUDPingWidget::IsPingValid
 exact	answering	UHUDPingWidget::OnPingHovered_Implementation
 exact	answering	UHUDPingWidget::OnPingUnhovered_Implementation
 exact	answering	ULevel::IsPersistentLevel
+exact	answering	UNavMovementComponent::UpdateNavAgent
 exact	answering	UPartyBeaconState::DoesReservationFit
 exact	answering	UPartyBeaconState::IsBeaconFull
 exact	answering	UPawnActionsComponent::CacheControlledPawn
@@ -1323,6 +1325,7 @@ exact	drawing	FDirectionalLightSceneProxy::GetParameters
 there	drawing	FDirectionalLightSceneProxy::GetShadowSplitBounds
 exact	drawing	FDirectionalLightSceneProxy::GetShadowSplitBoundsDepthRange
 there	drawing	FDirectionalLightSceneProxy::GetSplitDistance
+exact	drawing	FDirectionalLightSceneProxy::ShouldCreatePerObjectShadowsForDynamicObjects
 exact	drawing	FDistanceFieldSceneData::HasPendingRemovePrimitive
 exact	drawing	FDrawFrustumSceneProxy::GetMemoryFootprint
 exact	drawing	FDynamicSkelMeshObjectDataGPUSkin::ActiveVertexAnimsEqual
@@ -1408,6 +1411,7 @@ exact	drawing	FPrimitiveSceneProxy::GetViewRelevance
 exact	drawing	FPrimitiveSceneProxy::IsSelected
 exact	drawing	FPrimitiveSceneProxy::IsShown
 there	drawing	FProjectedShadowInfo::AddSubjectPrimitive
+exact	drawing	FProjectedShadowInfo::GetWorldToShadowMatrix
 there	drawing	FProjectedShadowInfo::RenderDepth
 there	drawing	FProjectedShadowInfo::UpdateShaderDepthBias
 exact	drawing	FRCPassPostProcessAmbient::ComputeOutputDesc
@@ -1440,12 +1444,14 @@ exact	drawing	FScene::GetWindParameters
 exact	drawing	FScene::GetWindSources_RenderThread
 exact	drawing	FScene::HasAnyLights
 exact	drawing	FScene::SetFXSystem
+exact	drawing	FScene::UpdateLightTransform
 there	drawing	FScene::UpdateReflectionCaptureContents
 exact	drawing	FSceneInterface::GetFeatureLevel
 there	drawing	FSceneRenderTargets::Allocate
 exact	drawing	FSceneRenderTargets::GetSceneColorForCurrentShadingPath
 there	drawing	FSceneRenderTargets::ReleaseDynamicRHI
 exact	drawing	FSceneRenderer::ShouldRenderTranslucency
+exact	drawing	FScopedMovementUpdate::IsTransformDirty
 exact	drawing	FSimpleElementCollector::SetHitProxy
 exact	drawing	FSkeletalMeshObjectCPUSkin::GetLOD
 exact	drawing	FSkeletalMeshObjectCPUSkin::HaveValidDynamicData
@@ -2055,6 +2061,7 @@ exact	drawing	UMaterial::FixupTerrainLayerWeightNodes
 exact	drawing	UMaterial::GetBlendMode_Internal
 exact	drawing	UMaterial::GetDownsampleFactor_Internal
 exact	drawing	UMaterial::GetExpressionInputForProperty
+exact	drawing	UMaterial::GetMaterialResource
 exact	drawing	UMaterial::GetOpacityMaskClipValue_Internal
 exact	drawing	UMaterial::GetPhysicalMaterial
 exact	drawing	UMaterial::GetRefractionSettings
@@ -2119,7 +2126,7 @@ exact	drawing	UPlaneReflectionCaptureComponent::GetInfluenceBoundingRadius
 exact	drawing	UReflectionCaptureComponent::CalcAmbientShadowCaptureProjMatrix
 exact	drawing	USceneComponent::CalcBoundingCylinder
 exact	drawing	USceneComponent::CalcBounds
-there	drawing	USceneComponent::CalcNewComponentToWorld
+exact	drawing	USceneComponent::CalcNewComponentToWorld
 exact	drawing	USceneComponent::CanEverRender
 exact	drawing	USceneComponent::DetachFromParent
 exact	drawing	USceneComponent::GetAttachParent
@@ -2130,7 +2137,7 @@ exact	drawing	USceneComponent::GetCurrentScopedMovement
 exact	drawing	USceneComponent::GetMeshScaleMultiplier
 exact	drawing	USceneComponent::GetPhysicsVolume
 exact	drawing	USceneComponent::GetPlacementExtent
-there	drawing	USceneComponent::GetRelativeTransform
+exact	drawing	USceneComponent::GetRelativeTransform
 exact	drawing	USceneComponent::GetRightVector
 exact	drawing	USceneComponent::GetSocketLocation
 exact	drawing	USceneComponent::GetSocketQuaternion
@@ -2165,6 +2172,7 @@ exact	drawing	USkeletalMeshComponent::SetupBetweenAnimationBlueprintBlending
 exact	drawing	USkeletalMeshComponent::ShouldBlendPhysicsBones
 there	drawing	USkeletalMeshComponent::ShouldTickPose
 exact	drawing	USkeletalMeshComponent::ShouldUpdateTransform
+exact	drawing	USkeletalMeshSocket::GetSocketLocalTransform
 exact	drawing	USkinnedMeshComponent::AdditionalStatObject
 there	drawing	USkinnedMeshComponent::CalcMeshBound
 exact	drawing	USkinnedMeshComponent::DeallocateTransformData
@@ -2175,6 +2183,7 @@ exact	drawing	USkinnedMeshComponent::GetNumMaterials
 exact	drawing	USkinnedMeshComponent::GetPhysicsAsset
 exact	drawing	USkinnedMeshComponent::GetSkeletalMeshResource
 there	drawing	USkinnedMeshComponent::GetSocketTransform
+exact	drawing	USkinnedMeshComponent::GetStreamingTextureInfo
 exact	drawing	USkinnedMeshComponent::HasAnySockets
 exact	drawing	USkinnedMeshComponent::SetPhysicsAsset
 exact	drawing	USkinnedMeshComponent::SetSkeletalMesh
@@ -2214,6 +2223,7 @@ there	movement	UCharacterMovementComponent::ClientAckGoodMove_Implementation
 there	movement	UCharacterMovementComponent::ClientAdjustPosition
 there	movement	UCharacterMovementComponent::ClientAdjustPosition_Implementation
 exact	movement	UCharacterMovementComponent::ComputeAnalogInputModifier
+exact	movement	UCharacterMovementComponent::ComputeSlideVector
 exact	movement	UCharacterMovementComponent::ContextMoveReset
 exact	movement	UCharacterMovementComponent::DisableMovement
 exact	movement	UCharacterMovementComponent::GetImpartedMovementBaseVelocity
@@ -2248,6 +2258,7 @@ there	movement	UCharacterMovementComponent::PhysFalling
 exact	movement	UCharacterMovementComponent::ScaleInputAcceleration
 there	movement	UCharacterMovementComponent::ServerMove
 exact	movement	UCharacterMovementComponent::SetBase
+exact	movement	UCharacterMovementComponent::ShouldComputePerchResult
 exact	movement	UCharacterMovementComponent::ShouldForceDedicatedTickEveryFrame
 exact	movement	UCharacterMovementComponent::StopActiveMovement
 exact	movement	UCharacterMovementComponent::VerifyClientTimeStamp
@@ -2260,7 +2271,6 @@ exact	network	FNetGUIDCache::IsNetGUIDAuthority
 there	network	FPlane::NetSerialize
 exact	network	FQuat::NetSerialize
 exact	network	FRepLayout::AddPropertyCmd
-exact	network	FRepLayout::AddReturnCmd
 there	network	FRepLayout::InitFromObjectClass
 exact	network	FRepLayout::InitFromProperty_r
 exact	network	FRepLayout::PostReceivedNak_Range
@@ -2274,6 +2284,7 @@ exact	network	FRepLayout::ReceivedNak
 exact	network	FRepLayout::SendPropertiesForRPC
 exact	network	FRepLayout::SerializeProperties_DynamicArray_r
 there	network	FRepLayout::SerializeProperties_r
+exact	network	FRepMovement::CopyTo
 there	network	FRepMovement::NetSerialize
 exact	network	FRotator::SerializeCompressedShort
 there	network	FRotator_NetQuantize::NetSerialize
@@ -2414,6 +2425,7 @@ exact	particles	FParticleRibbonEmitterInstance::OnEmitterInstanceKilled
 exact	particles	FParticleSpriteEmitterInstance::GetAllocatedSize
 exact	particles	FParticleSpriteVertexFactory::GetType
 exact	particles	FParticleSystemOcclusionSceneProxy::CanBeOccluded
+exact	particles	FParticleSystemOcclusionSceneProxy::GetCustomOcclusionBounds
 exact	particles	FParticleSystemOcclusionSceneProxy::HasCustomOcclusionBounds
 there	particles	FParticleSystemSceneProxy::GatherSimpleLights
 exact	particles	FParticleSystemSceneProxy::GetMemoryFootprint
@@ -2560,6 +2572,7 @@ there	particles	UParticleModuleTypeDataGpu::Build
 exact	particles	UParticleModuleTypeDataGpu::CreateInstance
 exact	particles	UParticleModuleTypeDataMesh::CreateInstance
 exact	particles	UParticleModuleVectorFieldGlobal::CompileModule
+exact	particles	UParticleModuleVectorFieldLocal::CompileModule
 exact	particles	UParticleModuleVectorFieldRotation::CompileModule
 exact	particles	UParticleModuleVectorFieldRotationRate::CompileModule
 exact	particles	UParticleModuleVectorFieldScale::CompileModule
@@ -2575,6 +2588,7 @@ exact	particles	UParticleModuleVelocity_Seeded::Spawn
 there	particles	UParticleSystemComponent::ActivateSystem
 exact	particles	UParticleSystemComponent::AdditionalStatObject
 exact	particles	UParticleSystemComponent::BeginTrails
+exact	particles	UParticleSystemComponent::CalcBounds
 there	particles	UParticleSystemComponent::ComputeTickComponent_Concurrent
 exact	particles	UParticleSystemComponent::CreateDynamicData
 there	particles	UParticleSystemComponent::DeactivateSystem
@@ -3194,6 +3208,7 @@ there	screen	UCheatFunctionInfoEntryButton::DrawWidget
 exact	screen	UCheckBox::IsChecked
 exact	screen	UCheckBox::SetCheckedState
 exact	screen	UCheckBox::SetIsChecked
+exact	screen	UComboBoxString::GetOptionAtIndex
 exact	screen	UContextMenu::GetActiveItem
 exact	screen	UContextMenu::InitializeMe
 there	screen	UDataListEntryButton::CanBeClicked
@@ -3275,8 +3290,8 @@ exact	screen	UScrollBox::GetScrollContentSize
 exact	screen	UScrollBox::GetScrollMax
 exact	screen	UScrollBox::GetScrollOffset
 exact	screen	UScrollBox::GetVisibleChildrenCount
-exact	screen	UScrollBox::ScrollBy
-exact	screen	UScrollBox::SetScrollOffset
+there	screen	UScrollBox::ScrollBy
+there	screen	UScrollBox::SetScrollOffset
 there	screen	UServerInfoInfoEntryButton::DrawWidget
 there	screen	UShooterGameUserSettings::ApplySettings
 exact	screen	UShooterGameUserSettings::BPGetScreenResolution
@@ -3980,6 +3995,7 @@ exact	shared	ADroppedItemMission::SetupDroppedItemLifeSpan
 there	shared	ALandscapeProxy::LandscapeActorToWorld
 exact	shared	AMatineeActor::FindGroupInst
 exact	shared	AMissionType::AddPlayerToMission
+exact	shared	AMissionType::GetDifficultyString
 exact	shared	AMissionType::GetRemainingTime
 exact	shared	AMissionType::GetTeleportedCharactersIndex
 exact	shared	AMissionType::IsActive
@@ -4152,8 +4168,9 @@ exact	shared	FBodyInstance::GetWalkableSlopeOverride
 exact	shared	FBodyInstance::IsValidBodyInstance
 exact	shared	FBox2D::Init
 exact	shared	FBox::BuildAABB
+exact	shared	FBox::TransformBy
 exact	shared	FBoxSphereBounds::GetBox
-there	shared	FBoxSphereBounds::TransformBy
+exact	shared	FBoxSphereBounds::TransformBy
 exact	shared	FBufferReader::AtEnd
 exact	shared	FBufferReader::Seek
 exact	shared	FBufferReader::Tell
@@ -4216,6 +4233,10 @@ exact	shared	FInterpCurve<float>::CalcBounds
 exact	shared	FInterpCurve<float>::Eval
 exact	shared	FInterpCurve<float>::GetPointIndexForInputValue
 exact	shared	FItemStatInfo::GetItemStatModifier
+exact	shared	FKBoxElem::CalcAABB
+exact	shared	FKConvexElem::CalcAABB
+exact	shared	FKSphereElem::CalcAABB
+exact	shared	FKSphylElem::CalcAABB
 exact	shared	FLevelUtils::FindStreamingLevel
 exact	shared	FLinearColor::IsAlmostBlack
 exact	shared	FLinearColor::ToFColor
@@ -4259,6 +4280,7 @@ exact	shared	FPaintGeometry::GetLocalSize
 exact	shared	FPingData::IsValidPingData
 exact	shared	FPointDamageEvent::IsOfType
 exact	shared	FPointerEvent::GetScreenSpacePosition
+exact	shared	FPostConstructInitializeProperties::AssertIfInConstructor
 exact	shared	FPrecomputedVisibilityHandler::UpdateVisibilityStats
 exact	shared	FPrimalPersistentCharacterStatsStruct::IsEmoteUnlocked
 exact	shared	FPrimalPersistentCharacterStatsStruct::IsPerMapExplorerNoteUnlocked
@@ -4290,6 +4312,7 @@ exact	shared	FReply::Handled
 exact	shared	FReply::Unhandled
 exact	shared	FRichCurve::Eval
 exact	shared	FRichTextLayoutMarshaller::Create
+exact	shared	FRootMotionMovementParams::Accumulate
 exact	shared	FRotationMatrix::MakeFromX
 exact	shared	FRotator::Quaternion
 exact	shared	FRotator::RotateVector
@@ -4326,6 +4349,8 @@ exact	shared	FTickFunction::IsTickFunctionEnabled
 exact	shared	FTickFunction::IsTickFunctionRegistered
 exact	shared	FTransform2D::Concatenate
 exact	shared	FTransform2D::GetTranslation
+exact	shared	FTransform::ContainsNaN
+exact	shared	FTransform::Equals
 exact	shared	FTransform::GetRelativeTransform
 exact	shared	FTribeData::FindTribeAlliance
 exact	shared	FTribeData::GetDefaultRankGroupIndex
@@ -4353,9 +4378,8 @@ exact	shared	SBorder::Construct
 exact	shared	SBorder::FArguments::BorderImage<SMultiLineEditableTextBox>
 exact	shared	SBox::Construct
 exact	shared	SButton::Construct
-exact	shared	SButton::GetBorder
-exact	shared	SButton::GetCombinedPadding
-exact	shared	SButton::IsPressed
+there	shared	SButton::GetBorder
+there	shared	SButton::GetCombinedPadding
 exact	shared	SCheckBox::Construct
 exact	shared	SCheckBox::OnGetCheckImage
 exact	shared	SColorThemesViewer::OnCurrentThemeChanged
@@ -4461,14 +4485,18 @@ exact	shared	UHUDPointOfInterestWidget::GetPointOfInterestData
 exact	shared	UImage::SetColorAndOpacity
 exact	shared	UInputComponent::GetAxisValue
 exact	shared	UInterpGroup::HasMoveTrack
+exact	shared	ULightComponent::GetDirection
 exact	shared	UMissionMetaTagInfo::GetMetaTagTypeFromID
 exact	shared	UMovementComponent::TwoWallAdjust
 exact	shared	UMovieScene::GetPossessableCount
 exact	shared	UNavigationComponent::GenerateSimplePath
 there	shared	UObject::GetArchetypeFromRequiredInfo
+exact	shared	UObject::IsAsset
 there	shared	UObject::SerializeScriptProperties
 exact	shared	UObjectBase::GetFName
 exact	shared	UObjectBase::IsValidLowLevel
+exact	shared	UObjectBaseUtility::GetLinker
+exact	shared	UObjectBaseUtility::GetLinkerIndex
 exact	shared	UObjectBaseUtility::GetTypedOuter<AActor>
 exact	shared	UObjectBaseUtility::IsA
 exact	shared	UObjectBaseUtility::IsIn
@@ -5487,7 +5515,7 @@ there	widget	SButton::ComputeDesiredSize
 exact	widget	SButton::OnMouseButtonDown
 there	widget	SButton::OnMouseButtonUp
 exact	widget	SButton::OnMouseEnter
-exact	widget	SButton::OnMouseLeave
+there	widget	SButton::OnMouseLeave
 there	widget	SCheckBox::OnMouseButtonUp
 exact	widget	SCheckBox::OnMouseLeave
 exact	widget	SCircularThrobber::ComputeDesiredSize
