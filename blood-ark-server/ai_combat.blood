@@ -1052,17 +1052,20 @@ pub fn step_ai_and_status_tick(
             actors.ay[i] = 0.0f32
             actors.az[i] = 0.0f32
             actors.flags[i] = FLAG_NONE
-            if gp.dont_wander[i] == 0u8 && gp.ai_state_timer[i] <= 0.0f32 {
-                // Pick a new wander destination around home (3D underwater volume for marine AI!)
+            // @derived ShooterGameServer.pdb APrimalDinoAIController::GetRandomWanderDestination (0x0058ed80) bDontWander
+            let stays = gp.ai[i].dont_wander && gp.is_tamed[i] == 0u8
+            if gp.dont_wander[i] == 0u8 && !stays && gp.ai_state_timer[i] <= 0.0f32 {
                 let seed = (i.to_u32() + 1u32).wrapping_mul(1664525u32).wrapping_add(tick_num.to_u32().wrapping_mul(1013904223u32))
-                let picked = wander_place(gp.home_x[i], gp.home_y[i], gp.ai[i].wander_min, gp.ai[i].wander_extra, ai_hash_f32(seed ^ 0xA5A5u32), ai_hash_f32(seed))
-                let gx = picked.x
-                let gy = picked.y
-                let gz = if is_aquatic {
+                let picked = if is_aquatic {
+                    // Swimmers still pick around home, between the seabed and the surface.
+                    let angle = ai_hash_f32(seed) * 2.0f32 * std.f32.PI
+                    let far = gp.ai[i].wander_min + ai_hash_f32(seed ^ 0xA5A5u32) * gp.ai[i].wander_extra
+                    let gx = gp.home_x[i] + std.f32.cos(angle) * far
+                    let gy = gp.home_y[i] + std.f32.sin(angle) * far
                     let seabed = collision.ground_z_at(gx, gy, actors.water_z[i], actors.floor_z[i])
                     let lo_z = seabed + 60.0f32
                     let hi_z = actors.water_z[i] - 80.0f32
-                    if lo_z < hi_z {
+                    let gz = if lo_z < hi_z {
                         let zfrac = ai_hash_f32(seed ^ 0x3C3Cu32)
                         // Mosasaurus patrols deeper ocean band; Coelacanth higher; Megalodon mid-band
                         let biased = if gp.species_id[i] == SPECIES_MOSA {
@@ -1076,14 +1079,24 @@ pub fn step_ai_and_status_tick(
                     } else {
                         (seabed + actors.water_z[i]) * 0.5f32
                     }
+                    Option.Some(Vec3.new(gx, gy, gz))
                 } else {
-                    collision.ground_z_at(gx, gy, actors.pz[i] + 500.0f32, actors.floor_z[i])
+                    let rolls = [0.0f32; 12]
+                    for k in 0..12u32 { rolls[k.to_u64()] = ai_hash_f32(seed.wrapping_add(k.wrapping_mul(2654435761u32))) }
+                    let half = character_collision_shape(shapes, gp.species_id[i]).half_height
+                    // ARK looks from the body's centre; `pz` is where its feet are.
+                    let at = Vec3.new(actors.px[i], actors.py[i], actors.pz[i] + half + CHARACTER_FLOOR_DIST)
+                    collision.wander_place(at, half, gp.ai[i].wander_min, gp.ai[i].wander_extra, rolls)
                 }
-                gp.goal_x[i] = gx
-                gp.goal_y[i] = gy
-                gp.goal_z[i] = gz
-                gp.ai_state[i] = AI_STATE_WANDER
-                gp.ai_state_timer[i] = 4.0f32 + ai_hash_f32(seed ^ 0x5A5Au32) * 4.0f32
+                if picked is .Some(goal) {
+                    gp.goal_x[i] = goal.x
+                    gp.goal_y[i] = goal.y
+                    gp.goal_z[i] = goal.z
+                    gp.ai_state[i] = AI_STATE_WANDER
+                    gp.ai_state_timer[i] = 4.0f32 + ai_hash_f32(seed ^ 0x5A5Au32) * 4.0f32
+                } else {
+                    gp.ai_state_timer[i] = 1.5f32 + ai_hash_f32(seed ^ 0x5A5Au32) * 2.0f32
+                }
             }
         } else if st == AI_STATE_WANDER {
             let dx = gp.goal_x[i] - actors.px[i]
