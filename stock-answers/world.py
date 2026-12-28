@@ -44,6 +44,11 @@ def make_timers(a, world):
     timers = a.alloc(a.layouts.size("FTimerManager"), "FTimerManager")
     a.call("??0FTimerManager@@QEAA@XZ", timers)
     a.set(world, "UWorld", "TimerManager", timers)
+    # UWorld constructs the embedded manager on zeroed UObject storage.
+    # Its two sets need the constructor's free lists before the first actor tick.
+    delays = world + a.layouts.field("UWorld", "LatentActionManager")[0]
+    a.write(delays, bytes(a.layouts.size("FLatentActionManager")))
+    a.call("??0FLatentActionManager@@QEAA@XZ", delays)
     return timers
 
 
@@ -112,9 +117,6 @@ class World:
             self._tree("InternalSpecializedPrimitiveOctree", k, "UPrimitiveComponent *,FInternalPrimitiveOctreeSemantics")
         # What waits: timers and the scripts' own delays, none so far.
         make_timers(a, self.world)
-        delays = self.world + a.layouts.field("UWorld", "LatentActionManager")[0]
-        a.write(delays, bytes(a.layouts.size("FLatentActionManager")))
-        a.call("??0FLatentActionManager@@QEAA@XZ", delays)
         # The settings a map starts from. A map's own changes to them are not in any class.
         self.settings = construct(a, "APrimalWorldSettings")
         # A level's first actor is its settings.

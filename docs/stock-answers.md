@@ -40,6 +40,12 @@ To regenerate the replies with the private server image and symbols, run this at
 cmp /var/tmp/replicated.tsv stock-answers/replicated.tsv
 ```
 
+## Tick inputs
+
+The offline level constructs both the timer manager and the world's latent action manager before a tick. A fresh manager can be described as empty only while every byte matches the constructor result. A tick that adds actions still needs their contents. Weak object lookups must use the emulator's registered chunk and an intact object and serial number for a known object.
+
+A tilde in a nested call can mean the caller supplied no such register argument. In a straight line from the caller's entry to its first direct call, the questioner checks the caller's signature and all writes to the integer and vector argument registers. Both scratch runs must still agree on the inputs, effects and execution path.
+
 ## Server network calls and timed updates
 
 Run the following from the repository root with the private server executable and symbols. Keep the full working sheet private.
