@@ -2,7 +2,7 @@
 
 # OpenARK client: 1389 of 1714 recorded features match
 
-Written by the merge queue from the locked scorer's own output at [`19991acdc`](https://github.com/Noisemaker111/OpenARK/commit/19991acdc89d320895c17a921d7595bd75502276), 2026-12-28 10:16 UTC. Run on a GitHub machine; not independently audited. Do not edit: the queue overwrites it.
+Written by the merge queue from the locked scorer's own output at [`19991acdc`](https://github.com/Noisemaker111/OpenARK/commit/19991acdc89d320895c17a921d7595bd75502276), 2026-12-28 10:17 UTC. Run on a GitHub machine; not independently audited. Do not edit: the queue overwrites it.
 
 | Part | Matched |
 |---|---|
@@ -18,4 +18,4 @@ Written by the merge queue from the locked scorer's own output at [`19991acdc`](
 
 Trunk is missing, and still expected to have:
 
-- tests: the Blood tests that read the game's files, since a merge that is being looked for
+- tests: the Blood tests that read the game's files, since #542
