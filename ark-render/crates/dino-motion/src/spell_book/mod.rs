@@ -1,8 +1,8 @@
-//! The held Dino Book in first person: hands and book keyframed together for learning, storing and
-//! placing a dino, on the cooked book mesh (stock's arm bones with the book under the right wrist).
-//!
-//! Outside an act nothing is touched, so stock's own animations carry the closed book. During one the
-//! book is moved, its cover and pages are turned on their bones, and both arms are solved to hold it.
+//! The held Dino Book in first person, on the cooked book mesh (stock's arm bones with the book under
+//! the right wrist). Taking it in hand wakes it: it rises, opens and stays open in both hands, facing
+//! the reader, and every act (turning a page, learning, storing and placing a dino) starts and ends
+//! there. The book is moved, its cover and pages are turned on their bones, and both arms are solved to
+//! hold it. [`page_corners`] says where the two open pages are, so their text can be drawn on them.
 
 use crate::math::{Quat, Transform, Vec3, smoothstep};
 use crate::skeleton::{ArmIkTarget, ArmRig, Skeleton, SurvivorRig, solve_arm_ik};
@@ -11,10 +11,17 @@ use crate::skeleton::{ArmIkTarget, ArmRig, Skeleton, SurvivorRig, solve_arm_ik};
 const HINGE_Y: f32 = 9.0;
 /// How far the cover turns from shut to fully open (`books.py` `pose`).
 const OPEN_TURN: f32 = core::f32::consts::PI * 0.985;
+/// The cooker's scale for the held book (`cook.ts` `HELD.scale`).
+const HELD_SCALE: f32 = 0.66;
+/// How long the book takes to wake once it is in hand.
+pub const WAKE_S: f32 = 1.1;
 
 /// What the holder is doing. `t` runs 0..1 over the act; `elapsed_s` drives page turns and breathing.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub enum BookAct {
+    /// Held open: `held_s` since it was taken in hand (it wakes over the first [`WAKE_S`]), `turn`
+    /// 0..1 through a page turn, 1 when the page lies flat.
+    Read { held_s: f32, turn: f32 },
     /// Reading a dino into the book: open, pages turning, for as long as it takes.
     Learn { progress: f32, elapsed_s: f32 },
     /// Learned: the book claps shut and lifts.
@@ -79,7 +86,7 @@ pub fn book_light(act: BookAct) -> BookLight {
     let snap = match act {
         BookAct::Finish { t } => span(0.0, 0.5, t),
         BookAct::Store { t } => span(0.62, 0.95, t),
-        BookAct::Learn { .. } | BookAct::Place { .. } => None,
+        BookAct::Read { .. } | BookAct::Learn { .. } | BookAct::Place { .. } => None,
     };
     let all = (f.channel + f.clasp + f.cast).max(1e-3);
     let palm = core::array::from_fn(|i| (CHANNEL_LIGHT[i] * f.channel + CLASP_LIGHT[i] * f.clasp + CAST_PALM[i] * f.cast) / all);
@@ -88,7 +95,10 @@ pub fn book_light(act: BookAct) -> BookLight {
 }
 
 const SHUT: Frame = Frame { at: [28.0, 11.0, -8.0], turn: -18.0, lean: 12.0, open: 0.0, weight: 0.0, left: 0.0, cast: 0.0, flip: 0.0, channel: 0.0, clasp: 0.0, wave: 0.0 };
-const READ: Frame = Frame { at: [30.0, 2.0, -3.0], turn: 0.0, lean: 34.0, open: 1.0, weight: 1.0, left: 1.0, cast: 0.0, flip: 0.0, channel: 1.0, clasp: 0.0, wave: 0.0 };
+/// Held open to be read: the spine centred ahead, the pages tipped back a little.
+const READ: Frame = Frame { at: [24.0, 0.0, -2.5], turn: 0.0, lean: 20.0, open: 1.0, weight: 1.0, left: 1.0, cast: 0.0, flip: 0.0, channel: 0.0, clasp: 0.0, wave: 0.0 };
+/// Reading a dino in: the same, with the free hand raised beside the pages.
+const DRAWING: Frame = Frame { at: [30.0, 2.0, -3.0], lean: 34.0, channel: 1.0, ..READ };
 
 fn mix(a: Frame, b: Frame, k: f32) -> Frame {
     let k = smoothstep(k.clamp(0.0, 1.0));
@@ -121,9 +131,23 @@ fn along(keys: &[(f32, Frame)], t: f32) -> Frame {
 
 fn frame(act: BookAct) -> Frame {
     match act {
+        BookAct::Read { held_s, turn } => {
+            // Out of the hotbar shut, raised, then the cover swings over and the leaves riffle.
+            let raised = Frame { at: [25.0, 6.0, -5.0], turn: -12.0, lean: 14.0, open: 0.0, weight: 1.0, left: 1.0, ..SHUT };
+            let wide = Frame { at: [23.0, 0.0, -1.5], lean: 14.0, ..READ };
+            let mut f = along(&[(0.0, SHUT), (0.3, raised), (0.72, wide), (WAKE_S, READ)], held_s);
+            f.flip = if turn < 1.0 {
+                turn
+            } else if (0.5..WAKE_S).contains(&held_s) {
+                ((held_s - 0.5) * 3.3).fract()
+            } else {
+                0.0
+            };
+            f
+        }
         BookAct::Learn { progress, elapsed_s } => {
-            // Opens in the first 0.45 s, whatever the dino's level.
-            let mut f = mix(SHUT, READ, elapsed_s / 0.45);
+            // The hand is up beside the pages in the first 0.45 s, whatever the dino's level.
+            let mut f = mix(READ, DRAWING, elapsed_s / 0.45);
             let breath = (elapsed_s * 2.2).sin();
             f.at[2] += 0.5 * breath * f.weight + 2.0 * progress.clamp(0.0, 1.0);
             f.flip = (elapsed_s * 1.7).fract();
@@ -132,29 +156,29 @@ fn frame(act: BookAct) -> Frame {
         }
         BookAct::Finish { t } => {
             // The covers clap shut and the free hand slaps down on them.
-            let clapped = Frame { open: 0.0, channel: 0.0, clasp: 1.0, ..READ };
+            let clapped = Frame { open: 0.0, channel: 0.0, clasp: 1.0, ..DRAWING };
             along(
                 &[
-                    (0.0, READ),
+                    (0.0, DRAWING),
                     (0.16, Frame { at: [28.0, 4.0, -4.0], lean: 20.0, ..clapped }),
                     (0.5, Frame { at: [29.0, 3.0, -1.5], lean: 6.0, turn: -8.0, ..clapped }),
-                    (1.0, SHUT),
+                    (1.0, READ),
                 ],
                 t,
             )
         }
         BookAct::Store { t } => {
-            let offer = Frame { at: [29.0, 3.0, -3.0], lean: 20.0, ..READ };
-            let reach = Frame { at: [31.0, 3.0, -1.0], lean: 10.0, wave: 1.0, ..READ };
+            let offer = Frame { at: [29.0, 3.0, -3.0], lean: 20.0, ..DRAWING };
+            let reach = Frame { at: [31.0, 3.0, -1.0], lean: 10.0, wave: 1.0, ..DRAWING };
             let clapped = Frame { open: 0.0, channel: 0.0, clasp: 1.0, ..reach };
             along(
                 &[
-                    (0.0, SHUT),
+                    (0.0, READ),
                     (0.22, offer),
                     (0.55, reach),
                     (0.62, clapped),
                     (0.74, Frame { at: [27.0, 4.0, -4.0], lean: 18.0, wave: 0.0, ..clapped }),
-                    (1.0, SHUT),
+                    (1.0, READ),
                 ],
                 t,
             )
@@ -164,12 +188,12 @@ fn frame(act: BookAct) -> Frame {
             let thrown = Frame { at: [33.0, 10.0, -3.0], turn: -24.0, lean: 14.0, open: 1.0, weight: 1.0, left: 1.0, cast: 1.0, ..SHUT };
             along(
                 &[
-                    (0.0, SHUT),
+                    (0.0, READ),
                     (0.18, drawn),
                     (0.36, thrown),
                     (0.66, Frame { at: [34.0, 10.0, -2.0], flip: 1.0, ..thrown }),
                     (0.82, Frame { open: 0.0, left: 0.8, cast: 0.5, ..thrown }),
-                    (1.0, SHUT),
+                    (1.0, READ),
                 ],
                 t,
             )
@@ -230,6 +254,51 @@ fn hand(grip: Vec3, fingers: Vec3, palm: Vec3, left: bool, curl: f32, weight: f3
     }
 }
 
+/// The two open pages in camera centimetres (forward, right, up), each as the reader sees its
+/// corners: top left, top right, bottom right, bottom left.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct Pages {
+    pub left: [[f32; 3]; 4],
+    pub right: [[f32; 3]; 4],
+    /// 0..1 how far the book is open.
+    pub open: f32,
+    /// 0..1 through a page turn, 1 when both pages lie flat.
+    pub turn: f32,
+}
+
+/// Where the open pages are during `act`; `None` while the book is shut or still in stock's hand.
+pub fn page_corners(act: BookAct) -> Option<Pages> {
+    let f = frame(act);
+    if f.weight < 0.98 || f.open < 0.6 {
+        return None;
+    }
+    // The paper in `books.py`: from the spine at y -9 to y 8.55, and 23.4 cm tall.
+    const SPINE_Y: f32 = -8.9;
+    const EDGE_Y: f32 = 8.5;
+    const TOP: f32 = 11.6;
+    let turn = book_turn(&f);
+    let root = rig(f.at) - turn.rotate(Vec3::new(0.0, -HINGE_Y * HELD_SCALE * f.open, 0.0));
+    let view = |p: Vec3| {
+        let c = root + turn.rotate(p * HELD_SCALE);
+        [c.y, -c.x, c.z]
+    };
+    // The left page rides the cover round the hinge.
+    let hinge = Vec3::new(0.0, -HINGE_Y, 0.0);
+    let swing = Quat::from_axis_angle(Vec3::Z, -f.open * f.weight * OPEN_TURN);
+    let lid = |y: f32, z: f32| view(swing.rotate(Vec3::new(0.4, y, z) - hinge) + hinge);
+    let back = |y: f32, z: f32| view(Vec3::new(-0.4, y, z));
+    let flip = match act {
+        BookAct::Read { turn, .. } => turn.clamp(0.0, 1.0),
+        _ => 1.0,
+    };
+    Some(Pages {
+        left: [lid(EDGE_Y, TOP), lid(SPINE_Y, TOP), lid(SPINE_Y, -TOP), lid(EDGE_Y, -TOP)],
+        right: [back(SPINE_Y, TOP), back(EDGE_Y, TOP), back(EDGE_Y, -TOP), back(SPINE_Y, -TOP)],
+        open: f.open,
+        turn: flip,
+    })
+}
+
 fn solve(skel: &Skeleton, arm: &ArmRig, local: &mut [Transform], cs: &mut Vec<Transform>, target: &ArmIkTarget, ref_cs: &[Transform]) {
     solve_arm_ik(skel, arm, local, cs, target, ref_cs);
     skel.fill_space_bases(local, cs);
@@ -261,7 +330,7 @@ pub fn pose_held_book(skel: &Skeleton, arms: &SurvivorRig, ref_cs: &[Transform],
 
     if f.left > 1e-3 {
         // Under the open cover, mirrored, unless the act calls it elsewhere.
-        let support = point([8.5, -(2.0 * HINGE_Y + 7.0) * f.open + 4.0 * (1.0 - f.open), -10.5]);
+        let support = point([10.0, -(2.0 * HINGE_Y + 7.0) * f.open + 4.0 * (1.0 - f.open), -10.5]);
         let mut grip = support;
         let mut fingers = dir([0.1, 0.35, 1.0]);
         let mut palm = dir([-1.0, 0.15, 0.1]);
@@ -355,11 +424,33 @@ mod tests {
     }
 
     #[test]
-    fn every_act_starts_and_ends_on_stocks_own_pose() {
+    fn waking_starts_on_stocks_pose_and_every_act_ends_open_in_the_hands() {
         let (skel, rig) = rig_and_skeleton();
-        for act in [BookAct::Store { t: 0.0 }, BookAct::Place { t: 1.0 }, BookAct::Finish { t: 1.0 }, BookAct::Learn { progress: 0.0, elapsed_s: 0.0 }] {
-            let mut local = skel.ref_pose.clone();
-            assert!(!pose_held_book(&skel, &rig, &skel.ref_space_bases(), &mut local, act), "{act:?}");
+        let mut local = skel.ref_pose.clone();
+        assert!(!pose_held_book(&skel, &rig, &skel.ref_space_bases(), &mut local, BookAct::Read { held_s: 0.0, turn: 1.0 }));
+        let reading = page_corners(BookAct::Read { held_s: WAKE_S, turn: 1.0 }).unwrap();
+        for act in [BookAct::Store { t: 0.0 }, BookAct::Store { t: 1.0 }, BookAct::Place { t: 1.0 }, BookAct::Finish { t: 1.0 }, BookAct::Learn { progress: 0.0, elapsed_s: 0.0 }] {
+            assert_eq!(page_corners(act), Some(reading), "{act:?}");
+        }
+        assert!(page_corners(BookAct::Read { held_s: 0.2, turn: 1.0 }).is_none(), "shut pages show nothing");
+    }
+
+    /// Both pages lie whole inside a 16:9 view at ARK's 90 degrees, big enough to read, and facing
+    /// the reader at a slight angle.
+    #[test]
+    fn the_open_pages_fill_the_readers_view() {
+        let p = page_corners(BookAct::Read { held_s: 5.0, turn: 1.0 }).unwrap();
+        // On a 1920x1080 screen.
+        let screen = |[f, r, u]: [f32; 3]| [960.0 + r / f * 960.0, 540.0 - u / f * 960.0];
+        for (page, side) in [(p.left, -1.0_f32), (p.right, 1.0)] {
+            let [tl, tr, br, bl] = page.map(screen);
+            for [x, y] in [tl, tr, br, bl] {
+                assert!((0.0..=1920.0).contains(&x) && (0.0..=1080.0).contains(&y), "{x},{y}");
+            }
+            assert!(tl[0] < tr[0] && bl[0] < br[0] && tl[1] < bl[1] && ((tl[0] + tr[0]) * 0.5 - 960.0) * side > 0.0);
+            assert!(tr[0] - tl[0] > 360.0 && bl[1] - tl[1] > 500.0, "{} x {}", tr[0] - tl[0], bl[1] - tl[1]);
+            // Rows of text stay level.
+            assert!((tl[1] - tr[1]).abs() < 12.0 && (bl[1] - br[1]).abs() < 12.0, "{tl:?} {tr:?} {bl:?} {br:?}");
         }
     }
 
@@ -377,7 +468,7 @@ mod tests {
     fn both_hands_are_seen_acting_at_every_beat() {
         let (skel, rig) = rig_and_skeleton();
         let learn = |elapsed_s| BookAct::Learn { progress: 0.5, elapsed_s };
-        let acts = [learn(0.6), learn(2.0), learn(3.3)]
+        let acts = [learn(0.6), learn(2.0), learn(3.3), BookAct::Read { held_s: 0.5, turn: 1.0 }, BookAct::Read { held_s: 3.0, turn: 1.0 }]
             .into_iter()
             .chain([0.2, 0.4].map(|t| BookAct::Finish { t }))
             .chain([0.22, 0.55, 0.65, 0.7].map(|t| BookAct::Store { t }))
@@ -419,6 +510,7 @@ mod tests {
     fn no_finger_lies_across_the_pages_the_reader_sees() {
         let (skel, rig) = rig_and_skeleton();
         let acts = [
+            BookAct::Read { held_s: 3.0, turn: 1.0 },
             BookAct::Learn { progress: 0.5, elapsed_s: 2.0 },
             BookAct::Store { t: 0.22 },
             BookAct::Store { t: 0.55 },

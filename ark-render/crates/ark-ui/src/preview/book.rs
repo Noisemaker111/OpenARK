@@ -1,36 +1,25 @@
-//! The open Spell Book with real dinos: each scene reads the shown dino's model, paint and saddle
-//! from the local install and draws it where the game will put its preview render target.
-//! `OPENARK_SPELL_DINO=<n>` opens the book on the n-th sample dino instead of the first.
+//! The held Dino Book as the survivor sees it, offline: the cooked book mesh posed by the same code
+//! the game runs, seen by a 90 degree first-person eye, with its pages drawn where the game draws
+//! them. No arms: they are the survivor's own mesh. No species icon: the game reads it at run time,
+//! so the page shows the glyph it falls back to. `OPENARK_SPELL_DINO=<n>` turns to the n-th sample dino.
 
 use crate::color::Color;
-use crate::draw_cmd::{DrawList, TextAlign, TextStyle, TextureRef};
+use crate::draw_cmd::{DrawCmd, DrawList, TextAlign, TextStyle, TextureRef};
 use crate::geom::FontKind;
-use crate::preview::{Fonts, Textures, ark, render};
+use crate::preview::ark;
 use crate::spell_book::glyph_draw::GroundPreviewProjector;
 use crate::spell_book::rune::{DEFAULT_STAGE_LEVELS, Rune, draw_rune};
-use crate::spell_book::{BookModel, PageLayout, SpellEntry, glyph_spec_for, pages, sample_book};
-use std::path::Path;
+use crate::spell_book::{BookModel, glyph_spec_for, pages, sample_book};
 use ark_mesh_preview::content::Content;
 use ark_mesh_preview::material::COLORS;
-use ark_mesh_preview::{Dino, DinoSpec, View};
+use ark_mesh_preview::mesh::Mesh;
+use ark_mesh_preview::package::Package;
+use ark_mesh_preview::texture::Texture;
+use dino_motion::math::{Quat, Transform, Vec3};
+use dino_motion::skeleton::{BoneInfo, Skeleton, SurvivorRig};
+use dino_motion::spell_book::{BookAct, page_corners, pose_held_book};
+use std::path::PathBuf;
 use ui_raster::Image;
-
-const SADDLES: &str = "/Game/PrimalEarth/CoreBlueprints/Items/Armor/Saddles";
-
-/// Where each sample species lives, and the saddle its sample wears.
-fn assets(class: &str) -> Option<(&'static str, Option<&'static str>)> {
-    Some(match class {
-        "Rex_Character_BP_C" => ("/Game/PrimalEarth/Dinos/Rex/Rex_Character_BP", Some("RexSaddle")),
-        "Dodo_Character_BP_C" => ("/Game/PrimalEarth/Dinos/Dodo/Dodo_Character_BP", None),
-        "Sauropod_Character_BP_C" => ("/Game/PrimalEarth/Dinos/Sauropod/Sauropod_Character_BP", None),
-        "Argent_Character_BP_C" => ("/Game/PrimalEarth/Dinos/Argentavis/Argent_Character_BP", Some("ArgentavisSaddle")),
-        "Megalodon_Character_BP_C" => ("/Game/PrimalEarth/Dinos/Megalodon/Megalodon_Character_BP", None),
-        "RockDrake_Character_BP_C" => ("/Game/Aberration/Dinos/RockDrake/RockDrake_Character_BP", None),
-        "Tusoteuthis_Character_BP_C" => ("/Game/PrimalEarth/Dinos/Tusoteuthis/Tusoteuthis_Character_BP", None),
-        "Ankylo_Character_BP_C" => ("/Game/PrimalEarth/Dinos/Ankylo/Ankylo_Character_BP", Some("AnkyloSaddle")),
-        _ => return None,
-    })
-}
 
 /// ARK's colour table is linear; a swatch shows it gamma-encoded, as the game's UI does.
 fn swatch_color(id: u8) -> Option<Color> {
@@ -39,66 +28,208 @@ fn swatch_color(id: u8) -> Option<Color> {
     Some(Color::rgba(srgb(c[0]), srgb(c[1]), srgb(c[2]), 1.0))
 }
 
-fn load(content: &Content, e: &SpellEntry) -> Result<Dino, String> {
-    let (bp, saddle) = assets(&e.species_class).ok_or_else(|| format!("no preview assets for {}", e.species_class))?;
-    let name = bp.rsplit('/').next().unwrap_or(bp);
-    let mut spec = DinoSpec::new(&format!("{bp}.{name}_C"));
-    spec.colors = e.color_regions.map(|s| s.map_or(0, |s| s.id));
-    spec.saddle = saddle.map(|s| format!("{SADDLES}/PrimalItemArmor_{s}.PrimalItemArmor_{s}_C"));
-    spec.growth = e.baby_age;
-    Dino::load(content, &spec)
+/// The book mesh and its colour texture as `cook.ts` cooked them, from the repo.
+fn book_mesh(tier: u8) -> Result<(Mesh, Texture), String> {
+    let name = ["Metal", "Fab", "Tek"][usize::from(tier.clamp(1, 3) - 1)];
+    let dir = PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../../tools/mod/spell-book/dist/999000095");
+    let mesh = Mesh::read(&Package::read(&dir.join(format!("SK_DinoBook_{name}.uasset")))?)?;
+    let tex = Texture::read(&Package::read(&dir.join(format!("T_DinoBook_{name}_D.uasset")))?, 1024)?;
+    Ok((mesh, tex))
 }
 
-/// The dino as its page shows it, `w` x `h` output pixels rendered at 2x, the canvas's own
-/// supersampling, so it stays sharp.
-fn picture(dino: &Dino, w: f32, h: f32, time_s: f32) -> Image {
-    let (tall, long) = dino.size_m();
-    dino.render(time_s, &View { width: (w * 2.0) as u32, height: (h * 2.0) as u32, yaw_deg: pages::portrait_yaw(tall, long), pitch_deg: 12.0, ..View::default() })
+/// The posed book, `w` x `h`, clear where it is not: component space is (-right, forward, up) from
+/// the eye.
+fn held_book(tier: u8, act: BookAct, w: usize, h: usize) -> Result<Image, String> {
+    let (mesh, tex) = book_mesh(tier)?;
+    let mut skel = Skeleton { bones: Vec::new(), ref_pose: Vec::new() };
+    for b in &mesh.bones {
+        skel.bones.push(BoneInfo { name: b.name.clone(), parent: b.parent.map_or(-1, |p| p as i32) });
+        let l = &b.local;
+        skel.ref_pose.push(Transform::new(Quat::from_arr(l.rot), Vec3::new(l.pos[0], l.pos[1], l.pos[2]), Vec3::new(l.scale[0], l.scale[1], l.scale[2])));
+    }
+    let arms = SurvivorRig::from_skeleton(&skel).ok_or("the book mesh has no arm bones")?;
+    let ref_cs = skel.ref_space_bases();
+    let mut local = skel.ref_pose.clone();
+    pose_held_book(&skel, &arms, &ref_cs, &mut local, act);
+    let mut posed = Vec::new();
+    skel.fill_space_bases(&local, &mut posed);
+
+    let points: Vec<(Vec3, Vec3)> = mesh
+        .vertices
+        .iter()
+        .map(|v| {
+            let (mut at, mut normal) = (Vec3::new(0.0, 0.0, 0.0), Vec3::new(0.0, 0.0, 0.0));
+            for &(bone, weight) in v.bones.iter().filter(|b| b.1 > 0.0) {
+                let (to, from) = (posed[usize::from(bone)], ref_cs[usize::from(bone)]);
+                let back = from.quat().conj();
+                let inside = back.rotate(Vec3::new(v.pos[0], v.pos[1], v.pos[2]) - from.translation());
+                at = at + to.transform_point(inside) * weight;
+                normal = normal + to.quat().rotate(back.rotate(Vec3::new(v.normal[0], v.normal[1], v.normal[2]))) * weight;
+            }
+            (at, normal)
+        })
+        .collect();
+
+    let mut rgba = vec![0u8; w * h * 4];
+    let mut depth = vec![0.0f32; w * h];
+    let half = w as f32 * 0.5;
+    let light = Vec3::new(0.35, -0.6, 0.72);
+    for tri in mesh.indices.chunks_exact(3) {
+        let i = [tri[0] as usize, tri[1] as usize, tri[2] as usize];
+        if i.iter().any(|&i| points[i].0.y < 2.0) {
+            continue;
+        }
+        let s = i.map(|i| {
+            let p = points[i].0;
+            [half - p.x / p.y * half, h as f32 * 0.5 - p.z / p.y * half, 1.0 / p.y]
+        });
+        let area = (s[1][0] - s[0][0]) * (s[2][1] - s[0][1]) - (s[2][0] - s[0][0]) * (s[1][1] - s[0][1]);
+        if area.abs() < 1e-6 {
+            continue;
+        }
+        let span = |axis: usize, max: usize| {
+            let lo = s.iter().map(|p| p[axis]).fold(f32::MAX, f32::min).floor().max(0.0) as usize;
+            let hi = s.iter().map(|p| p[axis]).fold(f32::MIN, f32::max).ceil().clamp(0.0, max as f32) as usize;
+            lo..hi
+        };
+        for y in span(1, h) {
+            for x in span(0, w) {
+                let (px, py) = (x as f32 + 0.5, y as f32 + 0.5);
+                let edge = |a: [f32; 3], b: [f32; 3]| ((b[0] - a[0]) * (py - a[1]) - (px - a[0]) * (b[1] - a[1])) / area;
+                let k = [edge(s[1], s[2]), edge(s[2], s[0]), edge(s[0], s[1])];
+                if k.iter().any(|&k| k < 0.0) {
+                    continue;
+                }
+                let z = k[0] * s[0][2] + k[1] * s[1][2] + k[2] * s[2][2];
+                if z <= depth[y * w + x] {
+                    continue;
+                }
+                depth[y * w + x] = z;
+                let c = [0, 1, 2].map(|n| k[n] * s[n][2] / z);
+                let uv = |a: usize| c[0] * mesh.vertices[i[0]].uv[a] + c[1] * mesh.vertices[i[1]].uv[a] + c[2] * mesh.vertices[i[2]].uv[a];
+                let texel = tex.sample(uv(0), uv(1), 0);
+                let normal = (points[i[0]].1 * c[0] + points[i[1]].1 * c[1] + points[i[2]].1 * c[2]).normalized_or(light);
+                let lit = 0.55 + 0.45 * normal.dot(light).abs();
+                for n in 0..3 {
+                    rgba[(y * w + x) * 4 + n] = (texel[n] * lit * 255.0).clamp(0.0, 255.0) as u8;
+                }
+                rgba[(y * w + x) * 4 + 3] = 255;
+            }
+        }
+    }
+    Ok(Image { w: w as u32, h: h as u32, rgba })
 }
 
-fn book_model(layout: PageLayout) -> BookModel {
+fn book_model(tier: u8) -> BookModel {
     let mut m = sample_book();
-    m.layout = layout;
+    m.book_tier = tier;
+    m.max_capacity = if tier == 3 { 7 } else { 5 };
     for e in &mut m.entries {
         for s in e.color_regions.iter_mut().flatten() {
             s.color = swatch_color(s.id);
         }
     }
+    m.selected = std::env::var("OPENARK_SPELL_DINO").ok().and_then(|v| v.parse().ok()).unwrap_or(0).min(m.entries.len() - 1);
     m
 }
 
-pub fn scene(list: &mut DrawList, layout: PageLayout) {
-    let mut m = book_model(layout);
-    m.selected = std::env::var("OPENARK_SPELL_DINO").ok().and_then(|v| v.parse().ok()).unwrap_or(0).min(m.entries.len() - 1);
-    let [_, _, w, h] = pages::portrait_rect(layout, list.clip_x, list.clip_y);
-    match Content::find().and_then(|c| load(&c, &m.entries[m.selected])) {
-        Ok(dino) => {
-            ark::set_portrait(1, picture(&dino, w, h, m.anim_time_s));
-            m.portrait = Some(TextureRef::InspectRenderTarget { native_res: 1 });
+/// The book in the hands during `act`, showing `m`, with the pages on it once they are open.
+fn show(list: &mut DrawList, mut m: BookModel, act: BookAct) {
+    let (w, h) = (list.clip_x, list.clip_y);
+    match held_book(m.book_tier, act, w as usize, h as usize) {
+        Ok(book) => {
+            ark::set_portrait(2, book);
+            list.draw_textured_rect(0.0, 0.0, w, h, 0.5, 0.5, 0.5, 0.5, 0.0, Color::hex(0xFFFFFF, 1.0), TextureRef::InspectRenderTarget { native_res: 2 });
         }
         Err(e) => eprintln!("preview: {e}"),
     }
-    pages::draw_book(list, &m);
+    let Some(at) = page_corners(act) else { return };
+    let screen = |p: [f32; 3]| [w * 0.5 + p[1] / p[0] * w * 0.5, h * 0.5 - p[2] / p[0] * w * 0.5];
+    m.turn = at.turn;
+    pages::draw_pages(list, &m, [at.left.map(screen), at.right.map(screen)]);
+    paper_where_art_is_missing(list);
 }
 
-pub fn slots_scene(list: &mut DrawList) {
-    let mut m = book_model(PageLayout::Index);
-    m.tab = crate::spell_book::BookTab::Slots;
-    let [_, _, w, h] = pages::portrait_rect(PageLayout::Index, list.clip_x, list.clip_y);
-    match Content::find().and_then(|c| load(&c, &m.entries[0])) {
-        Ok(dino) => {
-            ark::set_portrait(1, picture(&dino, w, h, m.anim_time_s));
-            m.portrait = Some(TextureRef::InspectRenderTarget { native_res: 1 });
-        }
-        Err(e) => eprintln!("preview: {e}"),
+/// ARK's explorer-note art is stripped from the free server's files. Where it is not installed, the
+/// sheet is shown as flat paper so its lettering can still be judged.
+fn paper_where_art_is_missing(list: &mut DrawList) {
+    if Content::find().is_ok_and(|c| c.file("/Game/PrimalEarth/ExplorerNotes/Elimisha/T_ElimishaNote_D").is_ok_and(|f| f.metadata().is_ok_and(|m| m.len() > 10_000))) {
+        return;
     }
-    pages::draw_book(list, &m);
+    let note = crate::tex::tex_ref(crate::tex::ArkUiTex::ExplorerNote);
+    for cmd in &mut list.cmds {
+        if let DrawCmd::Triangle { tex, tris, .. } = cmd
+            && *tex == note
+        {
+            *tex = TextureRef::White;
+            for t in tris {
+                let paper = Color::hex(0xD6C49C, 1.0);
+                for v in t {
+                    v.color = paper;
+                }
+            }
+        }
+    }
 }
 
-pub fn slot_wheel_scene(list: &mut DrawList) {
-    let entries = crate::spell_book::sample_entries();
-    let carried: Vec<&SpellEntry> = entries.iter().filter(|e| e.in_book).collect();
-    crate::spell_book::wheel::draw_slot_wheel(list, &carried, carried[0].spell_id, Some(1), 2, 5, 1.4);
+const OPEN: BookAct = BookAct::Read { held_s: 9.0, turn: 1.0 };
+
+pub fn metal_scene(list: &mut DrawList) {
+    show(list, book_model(1), OPEN);
+}
+
+pub fn fab_scene(list: &mut DrawList) {
+    show(list, book_model(2), OPEN);
+}
+
+pub fn tek_scene(list: &mut DrawList) {
+    show(list, book_model(3), OPEN);
+}
+
+pub fn empty_scene(list: &mut DrawList) {
+    let mut m = book_model(1);
+    m.entries.clear();
+    m.selected = 0;
+    show(list, m, OPEN);
+}
+
+/// Waking and turning, as four frames of one picture.
+fn strip(list: &mut DrawList, m: &BookModel, acts: [(&str, BookAct); 4]) {
+    let (w, h) = (list.clip_x * 0.5, list.clip_y * 0.5);
+    for (i, (label, act)) in acts.into_iter().enumerate() {
+        let (x, y) = ((i % 2) as f32 * w, (i / 2) as f32 * h);
+        let mut frame = DrawList::new(list.clip_x, list.clip_y);
+        let mut model = m.clone();
+        model.anim_time_s += i as f32;
+        match held_book(model.book_tier, act, w as usize, h as usize) {
+            Ok(book) => {
+                ark::set_portrait(10 + i, book);
+                list.draw_textured_rect(x, y, w, h, 0.5, 0.5, 0.5, 0.5, 0.0, Color::hex(0xFFFFFF, 1.0), TextureRef::InspectRenderTarget { native_res: 10 + i });
+            }
+            Err(e) => eprintln!("preview: {e}"),
+        }
+        if let Some(at) = page_corners(act) {
+            let screen = |p: [f32; 3]| [w * 0.5 + p[1] / p[0] * w * 0.5, h * 0.5 - p[2] / p[0] * w * 0.5];
+            model.turn = at.turn;
+            pages::draw_pages(&mut frame, &model, [at.left.map(screen), at.right.map(screen)]);
+            paper_where_art_is_missing(&mut frame);
+            pages::transform(&mut frame, |px, py| (x + px, y + py));
+            list.cmds.extend(frame.cmds);
+        }
+        list.draw_styled_text(x + 24.0, y + 28.0, label, TextStyle::HeaderGoBold, FontKind::Big, 1.0, Color::hex(0xFFFFFF, 1.0), TextAlign::Left, true);
+    }
+}
+
+pub fn wake_scene(list: &mut DrawList) {
+    let at = |held_s| BookAct::Read { held_s, turn: 1.0 };
+    strip(list, &book_model(1), [("0.00 s", at(0.0)), ("0.30 s", at(0.3)), ("0.72 s", at(0.72)), ("1.10 s", at(1.1))]);
+}
+
+pub fn turn_scene(list: &mut DrawList) {
+    let at = |turn| BookAct::Read { held_s: 9.0, turn };
+    let mut m = book_model(1);
+    m.selected = 1;
+    strip(list, &m, [("turn 0.15", at(0.15)), ("turn 0.40", at(0.4)), ("turn 0.70", at(0.7)), ("flat", at(1.0))]);
 }
 
 /// One dino's rune at all five stages, and the shiny one, laid on the ground.
@@ -125,126 +256,3 @@ pub fn rune_sheet(list: &mut DrawList) {
     }
 }
 
-fn ease(t: f32) -> f32 {
-    let t = t.clamp(0.0, 1.0);
-    t * t * (3.0 - 2.0 * t)
-}
-
-/// Zooms a whole drawn book about the screen's middle and fades it, for opening and closing.
-fn zoom(list: &mut DrawList, scale: f32, alpha: f32) {
-    let (cx, cy) = (list.clip_x * 0.5, list.clip_y * 0.5);
-    pages::transform(list, |x, y| (cx + (x - cx) * scale, cy + (y - cy) * scale));
-    list.fade_from(0, alpha);
-}
-
-/// Frames per second of the exported clip.
-pub const CLIP_FPS: f32 = 24.0;
-
-/// Dino Book flow with one real ARK dino (Cinderjaw the Rex):
-///   1. Discover (black "?" ground rune sweeping 0 -> 100%, reveal to Stage 4 rune)
-///   2. Reclaim (pull Rex down into the Stage 4 ground rune into slot 1)
-///   3. Open Layout B book (`Slots` tab -> `Discovered` tab) + hold-RMB radial slot wheel
-///   4. Deploy (aim Stage 4 rune on the ground, summon Rex back out of the rune)
-/// Writes `dir/f####.png`. Note: offline preview over real backdrop + real ARK model/textures,
-/// not captured from a running client.
-pub fn export_clip(dir: &Path, textures: &Textures, fonts: &Fonts, backdrop: Option<&Image>) -> Result<usize, String> {
-    const W: f32 = 1280.0;
-    const H: f32 = 720.0;
-    let content = Content::find()?;
-    let mut m = book_model(PageLayout::Index);
-    let rex = load(&content, &m.entries[0])?;
-    let rex_entry = m.entries[0].clone();
-    let rex_spec = rex_entry.glyph_spec();
-    let rex_stage = crate::spell_book::rune::stage_for_level(rex_entry.level, DEFAULT_STAGE_LEVELS);
-    let [_, _, pw, ph] = pages::portrait_rect(PageLayout::Index, W, H);
-    std::fs::create_dir_all(dir).map_err(|e| format!("{}: {e}", dir.display()))?;
-
-    let (t_disc_end, t_reclaim_end, t_book_end, t_wheel_end, t_end) = (3.0, 4.9, 7.6, 9.2, 12.2);
-    let frames = (t_end * CLIP_FPS) as usize;
-    let k = W / pages::SCREEN_W;
-    let (cx, ground) = (960.0 * k, 855.0 * k);
-    let (dw, dh) = (860.0 * k, 660.0 * k);
-    let (tall, long) = rex.size_m();
-
-    for frame in 0..frames {
-        let t = frame as f32 / CLIP_FPS;
-        let mut list = DrawList::new(W, H);
-        m.anim_time_s = t;
-
-        if t < t_disc_end {
-            // 1. Discover: black "?" ground rune sweeping 0 -> 100%, then flashing into Stage 4.
-            let p = (t / 2.2).clamp(0.0, 1.0);
-            let proj = GroundPreviewProjector { cx, cy: ground, radius: 390.0 * k, cam_pitch_deg: 24.0, slope_pitch_deg: 0.0, slope_roll_deg: 0.0 };
-            if t < 2.25 {
-                draw_rune(&mut list, Rune::Unknown { progress: ease(p) }, &proj, 390.0 * k, t, 0.96);
-            } else {
-                let reveal = ease((t - 2.25) / 0.55);
-                draw_rune(&mut list, Rune::Dino { spec: &rex_spec, stage: rex_stage, shiny: false }, &proj, 390.0 * k, t, reveal);
-            }
-            let img = rex.render(t, &View { width: (dw * 2.0) as u32, height: (dh * 2.0) as u32, yaw_deg: pages::portrait_yaw(tall, long), pitch_deg: 12.0, ..View::default() });
-            ark::set_portrait(3, img);
-            list.draw_textured_rect(cx - dw * 0.5, ground + dh * 0.04 - dh, dw, dh, 0.5, 0.5, 0.5, 0.5, 0.0, Color::rgba(1.0, 1.0, 1.0, 1.0), TextureRef::InspectRenderTarget { native_res: 3 });
-            let notice = if t < 2.25 {
-                format!("Discovering Cinderjaw  {:.0}%", ease(p) * 100.0)
-            } else {
-                "Discovered! Reclaiming into slot 1...".into()
-            };
-            crate::spell_book::wheel::draw_hud_notice(&mut list, &notice, 0.14, Color::hex(0xE8FAFF, 1.0));
-        } else if t < t_reclaim_end {
-            // 2. Reclaim: pull Rex down into the glowing Stage 4 ground rune.
-            let local = (t - t_disc_end) / (t_reclaim_end - t_disc_end);
-            let sink = ease((local - 0.15) / 0.65);
-            let left = (1.0 - sink).clamp(0.0, 1.0);
-            let r_fade = (1.0 - ease((local - 0.72) / 0.28)).clamp(0.0, 1.0);
-            let proj = GroundPreviewProjector { cx, cy: ground, radius: 390.0 * k * (1.0 - 0.28 * sink), cam_pitch_deg: 24.0, slope_pitch_deg: 0.0, slope_roll_deg: 0.0 };
-            draw_rune(&mut list, Rune::Dino { spec: &rex_spec, stage: rex_stage, shiny: false }, &proj, 390.0 * k, t, r_fade);
-            if left > 0.01 {
-                let img = rex.render(t, &View { width: (dw * 2.0) as u32, height: (dh * 2.0) as u32, yaw_deg: pages::portrait_yaw(tall, long), pitch_deg: 12.0, ..View::default() });
-                ark::set_portrait(3, img);
-                let top = ground + dh * 0.04 - dh * left;
-                list.draw_textured_rect(cx - dw * 0.5, top, dw, dh * left, 0.5, left * 0.5, 0.5, left * 0.5, 0.0, Color::rgba(1.0, 1.0, 1.0, left.min(1.0)), TextureRef::InspectRenderTarget { native_res: 3 });
-            }
-            crate::spell_book::wheel::draw_hud_notice(&mut list, "Reclaimed Cinderjaw (3/5 slots)", 0.14, Color::hex(0xFFE08A, 1.0));
-        } else if t < t_book_end {
-            // 3a. Open Layout B book (`Slots` tab -> `Discovered` tab).
-            let local = t - t_reclaim_end;
-            m.tab = if local < 1.35 { crate::spell_book::BookTab::Slots } else { crate::spell_book::BookTab::Discovered };
-            ark::set_portrait(1, picture(&rex, pw, ph, t));
-            m.portrait = Some(TextureRef::InspectRenderTarget { native_res: 1 });
-            pages::draw_book(&mut list, &m);
-            if local < 0.35 {
-                let p = ease(local / 0.35);
-                zoom(&mut list, 0.88 + 0.12 * p, p);
-            } else if local > 2.35 {
-                let p = ease((local - 2.35) / 0.35);
-                zoom(&mut list, 1.0 - 0.12 * p, 1.0 - p);
-            }
-        } else if t < t_wheel_end {
-            // 3b. Hold RMB radial slot picker highlighting Cinderjaw.
-            let carried: Vec<&SpellEntry> = m.entries.iter().filter(|e| e.in_book).collect();
-            let hover = if t < t_book_end + 0.75 { Some(1) } else { Some(0) };
-            crate::spell_book::wheel::draw_slot_wheel(&mut list, &carried, rex_entry.spell_id, hover, 2, 5, t);
-        } else {
-            // 4. Deploy: aim Stage 4 rune on ground, summon Rex back out of it.
-            let local = t - t_wheel_end;
-            let grow = ease(local / 0.75);
-            let proj = GroundPreviewProjector { cx, cy: ground, radius: 410.0 * k * (0.45 + 0.55 * grow), cam_pitch_deg: 24.0, slope_pitch_deg: 0.0, slope_roll_deg: 0.0 };
-            draw_rune(&mut list, Rune::Dino { spec: &rex_spec, stage: rex_stage, shiny: false }, &proj, 410.0 * k, t, grow.max(0.25));
-            let risen = ease((local - 0.82) / 1.15);
-            if risen > 0.01 {
-                let img = rex.render(t, &View { width: (dw * 2.0) as u32, height: (dh * 2.0) as u32, yaw_deg: pages::portrait_yaw(tall, long), pitch_deg: 12.0, ..View::default() });
-                ark::set_portrait(3, img);
-                let top = ground + dh * 0.04 - dh * risen;
-                list.draw_textured_rect(cx - dw * 0.5, top, dw, dh * risen, 0.5, risen * 0.5, 0.5, risen * 0.5, 0.0, Color::rgba(1.0, 1.0, 1.0, 1.0), TextureRef::InspectRenderTarget { native_res: 3 });
-            }
-            let notice = if local < 0.82 {
-                "Deploying Cinderjaw..."
-            } else {
-                "Cinderjaw - Lvl 284  (slot freed: 2/5)"
-            };
-            crate::spell_book::wheel::draw_hud_notice(&mut list, notice, 0.14, Color::hex(0xBCF4FF, 1.0));
-        }
-        render(&list, textures, fonts, backdrop).write_png(&dir.join(format!("f{frame:04}.png")))?;
-    }
-    Ok(frames)
-}
