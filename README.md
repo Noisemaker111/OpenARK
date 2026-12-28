@@ -1,6 +1,6 @@
-# Release v0.4.13: what goes live
+# Release v0.4.14: what goes live
 
-Nothing here is live yet. **Jon says "release" and it all goes out at once.** Today players have v0.1.26 in ARK and v0.1.20 of the app. This page is about build v0.4.13 and nothing merged after it.
+Nothing here is live yet. **Jon says "release" and it all goes out at once.** Today players have v0.1.26 in ARK and v0.1.20 of the app. This page is about build v0.4.14 and nothing merged after it.
 
 **Eggs:** hatching goes to 120x. You had 40x and asked for three times faster; 120x is what is saved now.
 
@@ -55,15 +55,18 @@ Minimap, before and after:
 - A stored dino keeps its saddle, and the rest of its inventory drops in a bag. Before, both were lost. Dinos stored before this release stay without theirs. *(No picture.)*
 - A placed dino that was ready to mate is still ready. Before, it waited 18 hours or more. *(Nothing to picture.)*
 - **A dino comes out of the book as it went in.** A pregnant one is still pregnant, with the same egg. Its orders come back: wandering, mating, turret mode, follow distance, targeting range and the like. So do the tribe's permissions for riding, ordering and inventory. A baby asks for the same cuddle. *(Nothing to picture.)*
+- It follows whom it followed before, and dinos that followed it follow it again. *(Nothing to picture.)*
+- A painted dino keeps its paint, also when it is placed on another map. *(No picture: only ARK can draw it.)*
+- A dino that was flying is placed flying, unless it is a baby. *(Nothing to picture.)*
 - A pregnancy goes on inside the book, so a mother kept past her time gives birth when placed.
 - Placing a dino carves a glowing rune into the ground, with dust and light. *(No picture was kept.)*
 
 **What the book on your server loses today**
 
-- The book your server runs now has this same loss. By the code of v0.1.26, the last release given to it, every dino stored and placed loses its pregnancy, orders, tribe permissions and cuddle ask. This was read in the code, not on the server. It goes on until this release.
+- The book your server runs now has this same loss. By the code of v0.1.26, the last release given to it, every dino stored and placed loses its pregnancy, orders, tribe permissions, cuddle ask, paint and whom it followed. This was read in the code, not on the server. It goes on until this release.
 - A pregnancy already lost inside a stored dino cannot come back. It starts over from nothing.
 - Other dinos already in a book get back the orders their record holds: wandering, mating, turret mode, follow distance, targeting range, whistles, special attacks and the inventory rank. The riding and ordering ranks were never written down.
-- **Still lost with this release:** who a dino was following, and its paint.
+- For dinos already in a book, their paint and whom they followed cannot come back either: the old book never wrote them down.
 
 ### The OpenARK app
 
@@ -109,7 +112,7 @@ Minimap, before and after:
 - **A real player's ARK** taking the new files while playing.
 - **The new paper map** on a player's screen: the arms holding it, thumbs on the paper, walking with it, its cost per frame, and the server working out what is under ground.
 - **The book**: pages staying on the paper while moving, reading at night, the dino model on the page, saddle and bag, the mating wait, and what learning tames costs a busy map.
-- **The repaired book**: storing and placing a pregnant dino, a baby, or one with orders or in turret mode. All but turret mode passed in a small test world that runs ARK's own functions; that a placed turret dino stands still was tried nowhere.
+- **The repaired book**: storing and placing a pregnant dino, a baby, or one with orders, paint, someone to follow or in turret mode. All but turret mode passed in a small test world that runs ARK's own functions; that a placed turret dino stands still was tried nowhere.
 - **Skins and smaller stacks**: a dyed skin on joining, and a stack change with a full inventory.
 - **The app**: a real join into ARK, a join into an ARK that is already open, and a real Workshop download. v0.1.20 updating itself was tried on a Windows test machine, not on a player's PC.
 - **Bringing a lost creature back** into a running map.
@@ -120,7 +123,7 @@ Minimap, before and after:
 
 ```
 curl -fsSLO https://raw.githubusercontent.com/Noisemaker111/OpenARK/main/ark-render/crates/panel/deploy/take-releases.sh
-sudo bash take-releases.sh v0.4.13
+sudo bash take-releases.sh v0.4.14
 ```
 
 After that:
@@ -130,7 +133,7 @@ Players stay on. The website is away for about a second. If the new server code 
 ## How it is undone
 
 - **By itself:** if any part fails, or the map crashes afterwards, the server goes back to what it runs now, settings included, and is not tried again. If players cannot get their files, everything is taken back. On the dummy server a release that failed halfway was back in 42 seconds, 30 of them waiting for the website.
-- **By you:** say "take the release back", at any time. The server returns to what it runs today, eggs included, and players are offered what they have today. Players who already took the new files keep them. This was tested in code only. Players with the new files on a server that went back were never tried. Dinos stored after the release stay in the book, but the old book loses their saddle, pregnancy and orders when it places them.
+- **By you:** say "take the release back", at any time. The server returns to what it runs today, eggs included, and players are offered what they have today. Players who already took the new files keep them. This was tested in code only. Players with the new files on a server that went back were never tried. Dinos stored after the release stay in the book, but the old book loses their saddle, pregnancy, orders, paint and whom they followed when it places them.
 
 ## Settings: what the release sets, next to the Island now
 
