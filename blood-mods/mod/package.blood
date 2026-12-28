@@ -1,0 +1,6 @@
+/// What a mod is written against: one library, loaded alike by our Blood server, our Blood client and the add-ons
+/// inside stock ARK, which asks whoever loaded it about the game and tells it what to do (docs/blood-mods.md).
+Package {
+    name: "blood_mod"
+    ffi: Ffi { symbols: ["@indirect"] }
+}

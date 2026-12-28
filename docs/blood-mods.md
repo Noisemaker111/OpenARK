@@ -1,0 +1,67 @@
+# Mods in Blood
+
+A mod's code is one Blood package, built once per system as a library. Everything that runs the mod loads that library:
+our Blood server, our Blood client, and, for players on stock ARK, the add-ons inside their game and server. There is no
+second copy for a preview, so what works in Mod Studio's local world is the code players get.
+
+| Who loads it | State |
+|---|---|
+| Our server (`--mod-library`, `--mod-folder`; `blood-ark-server/mod_host.blood`) | Runs Dino Books |
+| Our client | Not yet: the book in the hand, its pages and its keys are still Rust inside stock ARK |
+| Stock server and stock client add-ons (`livemods`, the payload) | Not yet: they still run the Rust Dino Books |
+
+## The library
+
+`cd blood-mods/<mod> && blood build --emit cdylib -o <file>`. It exports `mod_v1` and four functions
+(`blood-mod-host/library.blood` loads them):
+
+- `mod_open(kept) -> me`: starts it, with what the last build handed over.
+- `mod_tell(me, ask, host, event)`: something happened. While it runs it may ask.
+- `mod_keep(me, mut kept) -> size`: what the next build should know.
+- `mod_close(me)`.
+
+A saved change is a new build of the library: the host sees the newer file within 50 ms and goes on with it, in a running
+world. Words between the two are a `u32` count, then for each a `u32` length and its bytes.
+
+Events: `tick`, and `say <player> <line>` for each line a survivor's game sends the mod (`arkmods ...` on ARK's console
+call).
+
+## What a mod may ask
+
+By ARK's own names, so the same question works in the real game. `Game.read`, `Game.each`, `Game.ask` and `Game.tell`
+in `blood-mods/mod/game.blood`. An answer is JSON; what the game does not have is `null`, never a made-up value, and our
+server names it as not ARK yet.
+
+| Question | Answer |
+|---|---|
+| `get <object> <name>...` | One value for each name |
+| `each creatures` / `players` / `items <object>` `<name>...` | For each: the object, then its values |
+| `each bags @items @at @lasts` | The bags on the ground (our server only) |
+| `set <object> <name> <json>` | |
+| `clock`, `place`, `saved` | The times; the map, this run, its own folder, the cluster's; when the world was last saved |
+| `tell <player> <text>` | A line to that survivor's half of the mod |
+| `item_bytes <item>`, `item_take <item>`, `item_give <object> <bytes> worn` or `carried` | |
+| `drop_bag <object> <seconds>` | What it carries goes in a bag on the ground |
+| `capture <creature>`, `destroy <creature>`, `spawn <class> <x,y,z> <yaw> <player> <bytes> <name> <name in map>` | |
+| `engram <class> <level> <points> <item class> <item name>` | |
+
+Objects: `creature:<id>`, `player:<id>`, `item:<owner>:<id>`, `class:<path>`, `rules` (the server's rates).
+`MyCharacterStatusComponent.` reaches into a creature's stats. In a class, `Name[2]` is one of a fixed list,
+`Name.Field` reaches into a struct, `#` counts a list and `@parents` lists what it comes from. Names that start with `@`
+are answers ARK keeps in no single property: `@id @class @path @at @yaw @team @worn @can_drop @built_on @weapon_damage`.
+
+Try any of them on the running world: `bash tools/world.sh do "server:get|creature:{Raptor}|TamedName|@at"`.
+
+## A mod in the local world
+
+Its `mod.json` names the package (`"library": "blood-mods/dino-books"`). The world builds it, starts the server with it
+and gives it the settings in its `actions.json`. Started without steps it stays up: save a file of the
+mod and the world runs it, about a second later (0.8 s of that is the build). A change that does not build is explained and
+the last build goes on. What the mod held in memory goes over through `mod_keep`. `bash blood-mods/dino-books/world_test.sh` is the example: it stores and
+places a dino as a survivor would and checks that nothing was lost.
+
+## What it must not lose
+
+`actions.json` beside the package says what the mod can be asked to do and what each of those does.
+`bash tools/mod-check.sh` builds the library, does all of it in a small real world and compares everything there before and
+after (`docs/mod-check.md`). A mod that loses, changes or copies something it does not say is not merged or packed.

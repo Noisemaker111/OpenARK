@@ -29,6 +29,10 @@ priv fn umg_compute_desired_size(
         return (n.brush.image_w * ui_scale, n.brush.image_h * ui_scale)
     }
     if cls == "TextBlock" || cls == "PrimalRichTextBlock" || cls == "EditableTextBox" || cls == "MultiLineEditableTextBox" {
+        if bank.asked_text_size is .Some((w, h)) {
+            let p = n.content_padding
+            return ((w + p.left + p.right) * ui_scale, (h + p.top + p.bottom) * ui_scale)
+        }
         let key = umg_ascii_lower(n.font.font_path)
         let sample = if !n.text.is_empty() { n.text } else { n.hint_text }
         if bank.font_index.lookup(key) is .Some(fi) {
@@ -499,7 +503,8 @@ priv fn umg_emit_straight(
         return
     }
     let eff_opacity = inherited_tint.a * n.render_opacity
-    if eff_opacity <= 0.002f32 {
+    let asked = bank.asked_text_size.is_some()
+    if !asked && eff_opacity <= 0.002f32 {
         return
     }
     let rect = umg_render_rect(n, rect_in, ui_scale)
@@ -507,10 +512,10 @@ priv fn umg_emit_straight(
     let child_ui_scale = ui_scale * std.f32.min(std.f32.abs(eff_sx), std.f32.abs(eff_sy))
     let child_scale_x = ui_scale * std.f32.abs(eff_sx)
     let child_scale_y = ui_scale * std.f32.abs(eff_sy)
-    if rect.w <= 0.25f32 || rect.h <= 0.25f32 {
+    if !asked && (rect.w <= 0.25f32 || rect.h <= 0.25f32) {
         return
     }
-    if clip_in.w <= 0.5f32 || clip_in.h <= 0.5f32 {
+    if !asked && (clip_in.w <= 0.5f32 || clip_in.h <= 0.5f32) {
         return
     }
     out_rects.insert(umg_ascii_lower(n.name), rect)
@@ -524,7 +529,8 @@ priv fn umg_emit_straight(
     let cls = n.class_name
     let node_tint = UmgColor.rgba(inherited_tint.r, inherited_tint.g, inherited_tint.b, eff_opacity)
 
-    if n.is_interactive && n.visibility == .Visible {
+    let answers = if n.entry is .Some(e) { umg_entry_can_click(e, n.entry_live.is_some()) } else { true }
+    if n.is_interactive && answers && n.visibility == .Visible {
         let hit_rect = rect.intersect(clip_in)
         if hit_rect.w > 0.5f32 && hit_rect.h > 0.5f32 {
             let hit_seq = out_hits.len()
@@ -541,7 +547,8 @@ priv fn umg_emit_straight(
     }
 
     // Resolve active brush & child tint for interactive buttons
-    let is_btn = cls == "Button" || cls == "CustomButtonWidget" || cls == "DataListEntryButton_PrimalItem"
+    let is_entry = umg_is_entry(cls)
+    let is_btn = cls == "Button" || cls == "CustomButtonWidget" || cls == "DataListEntryButton_PrimalItem" || is_entry
     let active_brush = if is_btn {
         if n.is_disabled && n.brush_disabled.present {
             n.brush_disabled
@@ -571,7 +578,9 @@ priv fn umg_emit_straight(
         n.child_tint
     }
 
-    if cls == "Image" || cls == "Border" || cls == "InventoryPanelContainerWidget" || is_btn || cls == "DataListPanel" || cls == "EditableTextBox" || cls == "MultiLineEditableTextBox" {
+    if is_entry {
+        umg_draw_entry(n, rect, z, node_tint, child_ui_scale, content_root, mut bank, mut quads, clip_in)
+    } else if cls == "Image" || cls == "Border" || cls == "InventoryPanelContainerWidget" || is_btn || cls == "DataListPanel" || cls == "EditableTextBox" || cls == "MultiLineEditableTextBox" {
         if umg_is_panel_bg_material(active_brush) {
             let bt = if active_brush.use_foreground { foreground_col } else if active_brush.has_tint { active_brush.tint } else { UmgColor.white() }
             let ct = if n.has_color_and_opacity { n.color_and_opacity } else { UmgColor.white() }
@@ -592,7 +601,7 @@ priv fn umg_emit_straight(
             umg_emit_primal_item_slot_overlay(n, rect, z, ui_scale, node_tint, content_root, mut bank, mut quads, item_clip)
         }
     } else if cls == "ProgressBarWidget" {
-        umg_draw_bar(n, rect, z, node_tint, content_root, mut bank, mut quads, clip_in)
+        umg_draw_bar(n, rect, z, node_tint, child_ui_scale, content_root, mut bank, mut quads, clip_in)
     } else if cls == "ProgressBar" {
         // Exact UE 4.5 SProgressBar::OnPaint @ 0x1424f57c0:
         // BackgroundImage drawn across full rect; FillImage drawn at FULL rect size and SCISSOR-CLIPPED
@@ -694,7 +703,7 @@ priv fn umg_emit_straight(
 
     let inside = rect.inset(umg_scale_margin(umg_inner_padding(n), child_ui_scale)).inset(umg_scale_margin(doc.nodes[n.children[0]].slot.padding, child_ui_scale))
     let child_clip = umg_inside_clip(n, is_btn, clip_in, rect, inside)
-    if child_clip.w <= 0.5f32 || child_clip.h <= 0.5f32 {
+    if !asked && (child_clip.w <= 0.5f32 || child_clip.h <= 0.5f32) {
         return
     }
     umg_layout_panel_children(
@@ -913,7 +922,7 @@ priv fn umg_layout_panel_children(
             vis_idx += 1u64
             let cx = inner_rect.x + ml + wrap_off_x + c.to_f32() * (iw + px)
             let cy = inner_rect.y + mt + wrap_off_y + r.to_f32() * (ih + py)
-            if cy >= dl_clip.y + dl_clip.h || cx >= dl_clip.x + dl_clip.w {
+            if bank.asked_text_size.is_none() && (cy >= dl_clip.y + dl_clip.h || cx >= dl_clip.x + dl_clip.w) {
                 continue
             }
             if cn.visibility.is_drawn() {

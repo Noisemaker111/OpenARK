@@ -243,6 +243,80 @@ def animation_keys(a, s):
                         if keys > 1 or part == "Rotation" or form != 3], ask)
 
 
+@family("light")
+def light(a, s):
+    """What decides how bright the picture is and how far the sun's shadows reach."""
+    split = "FDirectionalLightSceneProxy::ComputeAccumulatedScale"
+    s.function(split, "exponent index count", "part")
+    s.each([(exponent, index, count) for exponent in (1.0, 2.0, 3.0, 4.0) for count in range(1, 11) for index in range(count + 1)],
+           lambda q: s.add(split, "slice", [q[0], float(q[1]), float(q[2])], [a.call(split, *q, returns="float")]))
+
+    name, view = "FRCPassPostProcessEyeAdaptation::ComputeExposureScaleValue", "FViewInfo"
+    s.function(name, "darkest brightest bias", "scale")
+
+    def exposure(q):
+        family = a.alloc(a.layouts.size("FSceneViewFamily"), "FSceneViewFamily")
+        # The flag that lets the eye adapt, as in every picture of the game, and the graphics cards of today.
+        a.write(family + a.layouts.field("FSceneViewFamily", "EngineShowFlags")[0], bytes([0x20]))
+        at = a.alloc(a.layouts.size(view), view)
+        a.set(at, view, "Family", family)
+        a.set(at, view, "FeatureLevel", a.layouts.enum("ERHIFeatureLevel::Type")["SM5"])
+        final = at + a.layouts.field(view, "FinalPostProcessSettings")[0]
+        for field, value in zip(("AutoExposureMinBrightness", "AutoExposureMaxBrightness", "AutoExposureBias"), q):
+            a.set(final, "FPostProcessSettings", field, value)
+        s.add(name, "exposure", list(q), [a.call(name, at, returns="float")])
+    s.each([(low, high, bias) for low in (0.0, 0.00005, 0.03, 0.4, 1.0, 2.9) for high in (0.0, 0.03, 0.995, 2.0, 8.0) for bias in (-3.0, 0.0, 0.5, 1.0, 2.7)], exposure)
+
+
+@family("matrices")
+def matrices(a, s):
+    """Turning a matrix round, from the screen back into the world, and how far a placed object reaches."""
+    inverse, longest = "FMatrix::Inverse", "FMatrix::GetMaximumAxisScale"
+    s.function(inverse, "matrix...", " ".join(f"m{r}{c}" for r in range(4) for c in range(4)))
+    s.function(longest, "matrix...", "scale")
+
+    def ask(m):
+        out = a.alloc(64)
+        a.call(inverse, floats(a, *m), out)
+        s.add(inverse, "matrix", list(m), read_floats(a, out, 16))
+        s.add(longest, "matrix", list(m), [a.call(longest, floats(a, *m), returns="float")])
+    placed = []
+    for pitch in (-60.0, 0.0, 25.0):
+        for yaw in YAWS[::3]:
+            for place in ((0.0, 0.0, 0.0), (-512.0, 800.0, -135.0)):
+                for scale in ((1.0, 1.0, 1.0), (0.4, 2.5, 1.2), (30.0, 30.0, 6.0)):
+                    x, y, z, w = quaternion(pitch, yaw, 15.0)
+                    rows = [(1 - 2 * (y * y + z * z), 2 * (x * y + z * w), 2 * (x * z - y * w)), (2 * (x * y - z * w), 1 - 2 * (x * x + z * z), 2 * (y * z + x * w)),
+                            (2 * (x * z + y * w), 2 * (y * z - x * w), 1 - 2 * (x * x + y * y))]
+                    placed.append([v for k in range(3) for v in (*(n * scale[k] for n in rows[k]), 0.0)] + [*place, 1.0])
+    s.each(placed, ask)
+
+
+@family("biomes")
+def biomes(a, s):
+    """How warm a part of the map is, from the day's temperature: what a survivor feels, and what the HUD shows."""
+    name, kind = "ABiomeZoneVolume::GetBiomeTemperature", "ABiomeZoneVolume"
+    fields = ("PreOffsetTemperatureMultiplier", "PreOffsetTemperatureExponent", "PreOffsetTemperatureAddition", "AboveTemperatureOffsetThreshold",
+              "AboveTemperatureOffsetMultiplier", "AboveTemperatureOffsetExponent", "BelowTemperatureOffsetThreshold", "BelowTemperatureOffsetMultiplier",
+              "BelowTemperatureOffsetExponent", "FinalTemperatureMultiplier", "FinalTemperatureExponent", "FinalTemperatureAddition", "AbsoluteTemperatureOverride",
+              "AbsoluteMaxTemperature", "AbsoluteMinTemperature", "MaxMultiplier")
+    s.function(name, "day " + " ".join(fields), "temperature")
+    native = dict(zip(fields, (1.0, 1.0, 0.0, 1e6, 1.0, 1.0, -1e6, 1.0, 1.0, 1.0, 1.0, 0.0, -1e6, 70.0, -999.0, 1.4)))
+    zones = [{}, {"PreOffsetTemperatureAddition": -35.0}, {"PreOffsetTemperatureAddition": 12.0, "AboveTemperatureOffsetThreshold": 30.0, "AboveTemperatureOffsetMultiplier": 1.25},
+             {"AboveTemperatureOffsetThreshold": 20.0, "AboveTemperatureOffsetExponent": 1.3, "BelowTemperatureOffsetThreshold": 10.0, "BelowTemperatureOffsetExponent": 1.2, "BelowTemperatureOffsetMultiplier": 1.9},
+             {"PreOffsetTemperatureMultiplier": 1.7, "FinalTemperatureMultiplier": 0.6, "FinalTemperatureAddition": 5.0}, {"FinalTemperatureExponent": 1.1},
+             {"AbsoluteTemperatureOverride": 24.0}, {"AbsoluteMaxTemperature": 25.0, "AbsoluteMinTemperature": 12.0}, {"MaxMultiplier": 1.0, "PreOffsetTemperatureMultiplier": 1.3}]
+
+    def ask(zone):
+        at = a.alloc(a.layouts.size(kind), kind)
+        values = [zone.get(f, native[f]) for f in fields]
+        for f, v in zip(fields, values):
+            a.set(at, kind, f, v)
+        for day in (-60.0, -5.0, 0.0, 8.0, 14.0, 21.5, 33.0, 48.0, 90.0):
+            s.add(name, "zone", [day, *values], [a.call(name, at, day, returns="float")])
+    s.each(zones, ask)
+
+
 @family("curves")
 def curves(a, s):
     """A number or a place at a moment of a curve: the day's light, a door that opens, the colour of the sky. Every way a
@@ -275,3 +349,61 @@ def curves(a, s):
     times = ([0.0], [0.0, 5.0], [-2.0, 0.5, 0.5, 4.0], [0.0, 3.0, 7.5, 12.0, 24.0])
     s.each([(name, t, [mode] * len(t)) for name in (scene, place, rich) for t in times for mode in range(3 if name == rich else 6)]
            + [(name, times[3], modes) for name in (scene, place, rich) for modes in ((0, 1, 2, 1, 0), (2, 1, 0, 2, 1))], ask)
+
+
+@family("weights")
+def weights(a, s):
+    """How much of each animation shows while one slides into another."""
+    tick, state = "FAnimationRuntime::TickBlendWeight", "FAnimNode_StateMachine::GetStateWeight"
+    s.function(tick, "seconds wanted weight left", "weight left")
+
+    def step(q):
+        weight, left = floats(a, q[2]), floats(a, q[3])
+        a.call(tick, q[0], q[1], weight, left)
+        s.add(tick, "step", list(q), read_floats(a, weight, 1) + read_floats(a, left, 1))
+    s.each([(seconds, wanted, weight, left) for seconds in (1 / 144, 1 / 60, 0.1, 0.5) for wanted in (0.0, 0.35, 1.0) for weight in (0.0, 0.2, 0.5, 0.99, 1.0)
+            for left in (0.0, 0.004, 0.15, 0.4)], step)
+
+    # Up to three slides at once, each from one of four states to another, with how far it is.
+    s.function(state, "state now from1 to1 part1 from2 to2 part2 from3 to3 part3", "weight")
+    entry, machine = "FAnimationActiveTransitionEntry", "FAnimNode_StateMachine"
+
+    def show(q):
+        now, slides = q
+        size = a.layouts.size(entry)
+        block = a.alloc(size * 3, entry)
+        for k, (from_, to, part) in enumerate(slides):
+            for field, value in (("PreviousState", from_), ("NextState", to), ("Alpha", part)):
+                a.set(block + size * k, entry, field, value)
+        at = a.alloc(a.layouts.size(machine), machine)
+        a.set(at, machine, "CurrentState", now)
+        a.set(at, machine, "ActiveTransitionArray", struct.pack("<Qii", block, len(slides), 3))
+        # A slide that is not there is -1.
+        shown = [float(v) for k in range(3) for v in (slides[k] if k < len(slides) else (-1, -1, 0.0))]
+        for which in range(4):
+            s.add(state, "graph", [float(which), float(now), *shown], [a.call(state, at, which, returns="float")])
+    slides = [[], [(0, 1, 0.0)], [(0, 1, 0.3)], [(1, 0, 1.0)], [(2, 2, 0.4)], [(0, 1, 0.8), (1, 2, 0.25)], [(0, 1, 0.5), (1, 0, 0.5)], [(3, 1, 0.9), (1, 2, 0.6), (2, 3, 0.1)],
+              [(0, 1, 0.7), (1, 0, 0.35), (0, 1, 0.05)], [(0, 1, 1.0), (1, 2, 1.0), (2, 3, 1.0)]]
+    s.each([(k[-1][1] if k else 2, k) for k in slides], show)
+
+
+@family("shadows")
+def shadows(a, s):
+    """The ball each of the sun's shadow maps covers, of the view between two depths: its size is how fine the shadow is."""
+    name, view, sun = "FDirectionalLightSceneProxy::GetShadowSplitBoundsDepthRange", "FSceneView", "FDirectionalLightSceneProxy"
+    s.function(name, "near far fov width height", "depth radius")
+
+    def ask(q):
+        near, far, (across, wide, high) = q
+        sx = 1 / math.tan(math.radians(across) / 2)
+        at = a.alloc(a.layouts.size(view), view)
+        matrices = at + a.layouts.field(view, "ShadowViewMatrices")[0]
+        for field, m in (("ProjMatrix", [sx, 0, 0, 0, 0, sx * wide / high, 0, 0, 0, 0, 0, 1, 0, 0, 10, 0]), ("ViewMatrix", [0, 0, 1, 0, 1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 0, 1])):
+            a.set(matrices, "FViewMatrices", field, struct.pack("<16f", *m))
+        light, out = a.alloc(a.layouts.size(sun), sun), a.alloc(16)
+        a.write(light + a.layouts.field(sun, "WorldToLight")[0], struct.pack("<16f", 0.6, 0, 0.8, 0, 0, 1, 0, 0, -0.8, 0, 0.6, 0, 0, 0, 0, 1))
+        a.call(name, light, out, at, floats(a, 0.0, 0.0, 0.0), near, far, 0)
+        x, _, _, radius = read_floats(a, out, 4)
+        s.add(name, "slice", [near, far, across, float(wide), float(high)], [x, radius])
+    s.each([(near, far, screen) for near, far in ((10.0, 300.0), (10.0, 1500.0), (800.0, 2400.0), (2300.0, 9500.0), (9000.0, 26000.0), (25000.0, 30000.0), (26000.0, 52000.0))
+            for screen in ((90.0, 1920, 1080), (70.0, 2560, 1440), (110.0, 3440, 1440), (100.0, 1280, 1024), (40.0, 1920, 1080))], ask)

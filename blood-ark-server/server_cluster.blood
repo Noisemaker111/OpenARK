@@ -241,6 +241,17 @@ pub fn ArkServer.dino_record(mut srv: ArkServer, dino_idx: u64, steam_id: u64, u
         mating_enabled: srv.gameplay.mating_enabled[dino_idx],
         colors: if dino_idx < srv.metadata.len() { srv.metadata[dino_idx].colors } else { 0u64 },
         family: if dino_idx < srv.metadata.len() { srv.metadata[dino_idx].family.duplicate() } else { Family.none() },
+        more: DinoTransferMore {
+            owning_player_id: srv.metadata[dino_idx].owning_player_id,
+            owning_player_name: srv.metadata[dino_idx].owning_player_name.clone(),
+            wild_random_scale: srv.metadata[dino_idx].wild_random_scale,
+            tamed_points: srv.metadata[dino_idx].tamed_points,
+            base_max_status: srv.metadata[dino_idx].base_max_status,
+            torpor: srv.gameplay.torpor[dino_idx], max_torpor: srv.gameplay.max_torpor[dino_idx],
+            oxygen: srv.gameplay.oxygen[dino_idx], max_oxygen: srv.gameplay.max_oxygen[dino_idx],
+            water: srv.gameplay.water[dino_idx], max_water: srv.gameplay.max_water[dino_idx],
+            speed_mult: srv.gameplay.speed_mult[dino_idx],
+        },
         items: srv.pack_pods(snapshot_inventory_for_cluster(srv.inventories[dino_idx], srv.world_events.eggs, srv.world_time_secs(), utc)),
     }
 }
@@ -317,6 +328,16 @@ pub fn ArkServer.spawn_dino_record(mut srv: ArkServer, ai: u64, record: DinoTran
     row.follow_level = record.follow_level
     row.passive_flee = record.passive_flee
     row.mating_enabled = record.mating_enabled
+    let m = record.more
+    if m.max_torpor > 0.0f32 {
+        row.torpor = m.torpor
+        row.max_torpor = m.max_torpor
+        row.oxygen = m.oxygen
+        row.max_oxygen = m.max_oxygen
+        row.water = m.water
+        row.max_water = m.max_water
+        row.speed_mult = m.speed_mult
+    }
     srv.gameplay.push(row)
 
     let dg = srv.guid_cache.assign_dynamic(NetworkGuid.invalid(), "ClusterDino_$aid")
@@ -350,13 +371,29 @@ pub fn ArkServer.spawn_dino_record(mut srv: ArkServer, ai: u64, record: DinoTran
         original_creation_time: 0.0,
         uploaded_from_server_name: "",
         saved_pitch: 0.0f32,
-        wild_random_scale: 1.0f32,
-        owning_player_id: 0i32,
-        owning_player_name: "",
-        tamed_points: [0u16; 7],
-        base_max_status: [0.0f32; 10],
+        wild_random_scale: m.wild_random_scale,
+        owning_player_id: m.owning_player_id,
+        owning_player_name: m.owning_player_name.clone(),
+        tamed_points: m.tamed_points,
+        base_max_status: m.base_max_status,
         unique_painting_id: 0i32,
         saved_targeting_team: 0i32,
     })
     new_idx
+}
+
+test "a tame keeps its owner, its size, its own levels and all its stats in a record" {
+    let srv = ArkServer.new("Record", "TheIsland", 7777u16, spawn_dino_herd(1u64))
+    srv.gameplay.is_tamed[0] = 1u8
+    srv.gameplay.torpor[0] = 12.0f32
+    srv.gameplay.max_torpor[0] = 340.0f32
+    srv.gameplay.speed_mult[0] = 1.4f32
+    srv.metadata[0].owning_player_id = 7i32
+    srv.metadata[0].owning_player_name = "Bob"
+    srv.metadata[0].wild_random_scale = 1.1f32
+    srv.metadata[0].tamed_points = [3u16, 0u16, 0u16, 0u16, 9u16, 0u16, 1u16]
+    let rec = srv.dino_record(0u64, 1u64, 0.0)
+    let back = decode_dino_transfer(encode_dino_transfer(rec).view_of()) catch { ClusterError { .. } => { assert false; return } }
+    assert back == rec
+    assert back.more.tamed_points[4] == 9u16 && back.more.owning_player_name == "Bob" && back.more.max_torpor == 340.0f32
 }

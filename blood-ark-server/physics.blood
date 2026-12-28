@@ -1329,330 +1329,73 @@ priv fn closest_point_on_triangle(p: Vec3, a: Vec3, b: Vec3, c: Vec3) -> Vec3 {
         return b.add(c.sub(b).scale(w))
     }
 
-    let denom = 1.0f32 / (va + vb + vc)
-    let v = vb * denom
-    let w = vc * denom
-    a.add(ab.scale(v)).add(ac.scale(w))
+    // Straight onto the face: along two long edges the same point comes out rounded.
+    let face = ab.cross(ac)
+    p.sub(face.scale(ap.dot(face) / face.len_sq()))
 }
 
+/// How far a capsule is from a triangle.
 @derive(Copy)
-priv struct SupportPt {
-    priv p: Vec3
-    priv b: Vec3
-}
-
-/// @derived ShooterGameServer.pdb UWorld::SweepSingle (0x028293d0)
-priv fn tri_support(v0: Vec3, v1: Vec3, v2: Vec3, dir: Vec3) -> Vec3 {
-    let d0 = v0.dot(dir)
-    let d1 = v1.dot(dir)
-    let d2 = v2.dot(dir)
-    if d0 >= d1 && d0 >= d2 {
-        v0
-    } else if d1 >= d2 {
-        v1
-    } else {
-        v2
-    }
-}
-
-/// @derived ShooterGameServer.pdb UWorld::SweepSingle (0x028293d0)
-priv fn cap_core_support(center: Vec3, half_height: f32, dir: Vec3) -> Vec3 {
-    if half_height <= 0.0f32 {
-        return center
-    }
-    if dir.z >= 0.0f32 {
-        Vec3 { x: center.x, y: center.y, z: center.z + half_height }
-    } else {
-        Vec3 { x: center.x, y: center.y, z: center.z - half_height }
-    }
-}
-
-/// @derived ShooterGameServer.pdb UWorld::SweepSingle (0x028293d0)
-priv fn minkowski_cap_tri(center: Vec3, half_height: f32, v0: Vec3, v1: Vec3, v2: Vec3, dir: Vec3) -> SupportPt {
-    let a = cap_core_support(center, half_height, dir)
-    let b = tri_support(v0, v1, v2, dir.neg())
-    SupportPt { p: a.sub(b), b }
-}
-
-priv struct SimplexRes {
-    priv inside: bool
-    priv len: u32
-    priv s0: SupportPt
-    priv s1: SupportPt
-    priv s2: SupportPt
-    priv s3: SupportPt
-    priv p: Vec3
-    priv b: Vec3
-}
-
-/// @derived ShooterGameServer.pdb UWorld::SweepSingle (0x028293d0)
-priv fn simplex_closest_2(s0: SupportPt, s1: SupportPt, s2: SupportPt, s3: SupportPt) -> SimplexRes {
-    let ab = s1.p.sub(s0.p)
-    let ab_len2 = ab.len_sq()
-    if ab_len2 < 1.0e-14f32 {
-        return SimplexRes { inside: false, len: 1u32, s0, s1, s2, s3, p: s0.p, b: s0.b }
-    }
-    let t = (-(s0.p.dot(ab))) / ab_len2
-    if t <= 0.0f32 {
-        SimplexRes { inside: false, len: 1u32, s0, s1, s2, s3, p: s0.p, b: s0.b }
-    } else if t >= 1.0f32 {
-        SimplexRes { inside: false, len: 1u32, s0: s1, s1, s2, s3, p: s1.p, b: s1.b }
-    } else {
-        SimplexRes {
-            inside: false,
-            len: 2u32,
-            s0,
-            s1,
-            s2,
-            s3,
-            p: s0.p.add(ab.scale(t)),
-            b: s0.b.lerp_to(s1.b, t),
-        }
-    }
-}
-
-/// @derived ShooterGameServer.pdb UWorld::SweepSingle (0x028293d0)
-priv fn simplex_closest_3(sa: SupportPt, sb: SupportPt, sc: SupportPt, sd: SupportPt) -> SimplexRes {
-    let a = sa.p
-    let b = sb.p
-    let c = sc.p
-    let ab = b.sub(a)
-    let ac = c.sub(a)
-    let ap = a.neg()
-    let d1 = ab.dot(ap)
-    let d2 = ac.dot(ap)
-    if d1 <= 0.0f32 && d2 <= 0.0f32 {
-        return SimplexRes { inside: false, len: 1u32, s0: sa, s1: sb, s2: sc, s3: sd, p: a, b: sa.b }
-    }
-
-    let bp = b.neg()
-    let d3 = ab.dot(bp)
-    let d4 = ac.dot(bp)
-    if d3 >= 0.0f32 && d4 <= d3 {
-        return SimplexRes { inside: false, len: 1u32, s0: sb, s1: sb, s2: sc, s3: sd, p: b, b: sb.b }
-    }
-
-    let vc = d1 * d4 - d3 * d2
-    if vc <= 0.0f32 && d1 >= 0.0f32 && d3 <= 0.0f32 {
-        let v = d1 / (d1 - d3)
-        return SimplexRes {
-            inside: false,
-            len: 2u32,
-            s0: sa,
-            s1: sb,
-            s2: sc,
-            s3: sd,
-            p: a.add(ab.scale(v)),
-            b: sa.b.lerp_to(sb.b, v),
-        }
-    }
-
-    let cp = c.neg()
-    let d5 = ab.dot(cp)
-    let d6 = ac.dot(cp)
-    if d6 >= 0.0f32 && d5 <= d6 {
-        return SimplexRes { inside: false, len: 1u32, s0: sc, s1: sb, s2: sc, s3: sd, p: c, b: sc.b }
-    }
-
-    let vb = d5 * d2 - d1 * d6
-    if vb <= 0.0f32 && d2 >= 0.0f32 && d6 <= 0.0f32 {
-        let w = d2 / (d2 - d6)
-        return SimplexRes {
-            inside: false,
-            len: 2u32,
-            s0: sa,
-            s1: sc,
-            s2: sc,
-            s3: sd,
-            p: a.add(ac.scale(w)),
-            b: sa.b.lerp_to(sc.b, w),
-        }
-    }
-
-    let va = d3 * d6 - d5 * d4
-    if va <= 0.0f32 && (d4 - d3) >= 0.0f32 && (d5 - d6) >= 0.0f32 {
-        let w = (d4 - d3) / ((d4 - d3) + (d5 - d6))
-        return SimplexRes {
-            inside: false,
-            len: 2u32,
-            s0: sb,
-            s1: sc,
-            s2: sc,
-            s3: sd,
-            p: b.add(c.sub(b).scale(w)),
-            b: sb.b.lerp_to(sc.b, w),
-        }
-    }
-
-    let denom = 1.0f32 / (va + vb + vc)
-    let v = vb * denom
-    let w = vc * denom
-    let u = 1.0f32 - v - w
-    SimplexRes {
-        inside: false,
-        len: 3u32,
-        s0: sa,
-        s1: sb,
-        s2: sc,
-        s3: sd,
-        p: a.scale(u).add(b.scale(v)).add(c.scale(w)),
-        b: sa.b.scale(u).add(sb.b.scale(v)).add(sc.b.scale(w)),
-    }
-}
-
-/// @derived ShooterGameServer.pdb UWorld::SweepSingle (0x028293d0)
-priv fn simplex_closest_4(p0: SupportPt, p1: SupportPt, p2: SupportPt, p3: SupportPt) -> SimplexRes {
-    let vol6 = p1.p.sub(p0.p).cross(p2.p.sub(p0.p)).dot(p3.p.sub(p0.p))
-    let deg = f32_abs(vol6) < 1.0e-6f32
-    let best_d2 = std.f32.INFINITY
-    let best = SimplexRes { inside: true, len: 4u32, s0: p0, s1: p1, s2: p2, s3: p3, p: Vec3.zero(), b: p0.b }
-    let outside_any = deg
-
-    // Test all 4 faces of tetrahedron
-    let f_a = [p0, p0, p0, p1]
-    let f_b = [p1, p2, p3, p3]
-    let f_c = [p2, p3, p1, p2]
-    let f_opp = [p3, p1, p2, p0]
-    for fi in 0..4 {
-        let a = f_a[fi]
-        let b = f_b[fi]
-        let c = f_c[fi]
-        let opp = f_opp[fi]
-        let n = b.p.sub(a.p).cross(c.p.sub(a.p))
-        let sign_o = a.p.neg().dot(n)
-        let sign_opp = opp.p.sub(a.p).dot(n)
-        if deg || sign_o * sign_opp <= 0.0f32 {
-            if !deg { outside_any = true }
-            let sub = simplex_closest_3(a, b, c, p0)
-            let d2 = sub.p.len_sq()
-            if d2 < best_d2 {
-                best_d2 = d2
-                best = sub
-            }
-        }
-    }
-    if !outside_any || (deg && best_d2 < 1.0e-7f32) {
-        return SimplexRes { inside: true, len: 4u32, s0: p0, s1: p1, s2: p2, s3: p3, p: Vec3.zero(), b: p0.b }
-    }
-    best
-}
-
-@derive(Copy)
-priv struct GjkDist {
-    priv kind: u8 // 0 = Separated, 1 = MarginOverlap, 2 = CoreIntersecting
+priv struct StemGap {
+    /// 0 apart, 1 the round skin reaches it, 2 the stem itself goes through it.
+    priv kind: u8
+    /// Between skin and triangle when apart, else how deep.
     priv dist_or_depth: f32
     priv point_b: Vec3
     priv normal: Vec3
 }
 
-/// Zero-alloc Johnson/Voronoi GJK distance between a Z-aligned capsule core segment
-/// `(center, half_height)` + spherical `radius` margin and triangle `(v0, v1, v2)`.
+/// The closest points of a capsule's upright stem and a triangle's edge.
 /// @derived ShooterGameServer.pdb UWorld::SweepSingle (0x028293d0)
-priv fn gjk_capsule_triangle(
-    center: Vec3,
-    radius: f32,
-    half_height: f32,
-    v0: Vec3,
-    v1: Vec3,
-    v2: Vec3,
-) -> GjkDist {
-    // Fast exact closed-form for pure sphere (half_height == 0)!
-    if half_height <= 1.0e-6f32 {
-        let pt = closest_point_on_triangle(center, v0, v1, v2)
-        let diff = center.sub(pt)
-        let d2 = diff.len_sq()
-        if d2 < 1.0e-12f32 {
-            let fnrm = v1.sub(v0).cross(v2.sub(v0)).normalize_or(Vec3.unit_z())
-            return GjkDist { kind: 2u8, dist_or_depth: radius, point_b: pt, normal: fnrm }
-        }
-        let d = std.f32.sqrt(d2)
-        let n = diff.scale(1.0f32 / d)
-        if d > radius {
-            return GjkDist { kind: 0u8, dist_or_depth: d - radius, point_b: pt, normal: n }
-        }
-        return GjkDist { kind: 1u8, dist_or_depth: radius - d, point_b: pt, normal: n }
-    }
+@budget(max_heap_allocs: 0)
+priv fn stem_to_edge(center: Vec3, half: f32, a: Vec3, b: Vec3) -> (Vec3, Vec3) {
+    let along = b.sub(a)
+    let from = center.sub(a)
+    let len = along.len_sq()
+    // The edge's own direction less its upright part: nothing is left of an upright edge.
+    let flat = along.x * along.x + along.y * along.y
+    let share = if flat > len * 1.0e-12f32 { (from.x * along.x + from.y * along.y) / flat } else { 0.5f32 }
+    let on = a.add(along.scale(clamp_f32(share, 0.0f32, 1.0f32)))
+    let z = clamp_f32(on.z, center.z - half, center.z + half)
+    let stem = Vec3.new(center.x, center.y, z)
+    // Past the stem's end the nearest of the edge moves with it.
+    let back = if len > 0.0f32 { clamp_f32(stem.sub(a).dot(along) / len, 0.0f32, 1.0f32) } else { 0.0f32 }
+    (stem, a.add(along.scale(back)))
+}
 
-    let tri_c = v0.add(v1).add(v2).scale(0.33333334f32)
-    let init = center.sub(tri_c)
-    let start_dir = if init.len_sq() > 1.0e-12f32 { init } else { Vec3.unit_z() }
-
-    let s0 = minkowski_cap_tri(center, half_height, v0, v1, v2, start_dir.neg())
-    let s1 = s0
-    let s2 = s0
-    let s3 = s0
-    let slen = 1u32
-    let closest_p = s0.p
-    let closest_b = s0.b
-
-    for _ in 0..32 {
-        let d2 = closest_p.len_sq()
-        if d2 < 1.0e-10f32 {
-            let fnrm = v1.sub(v0).cross(v2.sub(v0)).normalize_or(Vec3.unit_z())
-            return GjkDist { kind: 2u8, dist_or_depth: radius, point_b: closest_b, normal: fnrm }
-        }
-        let d = std.f32.sqrt(d2)
-        let unit_dir = closest_p.scale(-1.0f32 / d)
-        let next = minkowski_cap_tri(center, half_height, v0, v1, v2, unit_dir)
-        let imp = next.p.sub(closest_p).dot(unit_dir)
-        let tol = 1.0e-6f32 * f32_max(d, 1.0f32)
-        let dup = (s0.p.sub(next.p).len_sq() < 1.0e-10f32)
-            || (slen >= 2u32 && s1.p.sub(next.p).len_sq() < 1.0e-10f32)
-            || (slen >= 3u32 && s2.p.sub(next.p).len_sq() < 1.0e-10f32)
-            || (slen >= 4u32 && s3.p.sub(next.p).len_sq() < 1.0e-10f32)
-        if imp <= tol || dup {
-            let n = unit_dir.neg()
-            if d > radius {
-                return GjkDist { kind: 0u8, dist_or_depth: d - radius, point_b: closest_b, normal: n }
+/// How far the capsule round the upright stem `center` +- `half` is from triangle `(v0, v1, v2)`, exactly: the stem's
+/// ends against the face, the stem against the edges, and the stem through the face.
+/// @derived ShooterGameServer.pdb UWorld::SweepSingle (0x028293d0)
+@budget(max_heap_allocs: 0)
+priv fn capsule_gap(center: Vec3, radius: f32, half: f32, v0: Vec3, v1: Vec3, v2: Vec3) -> StemGap {
+    let face = v1.sub(v0).cross(v2.sub(v0))
+    let low = Vec3.new(center.x, center.y, center.z - half)
+    let near = closest_point_on_triangle(low, v0, v1, v2)
+    let away = low.sub(near)
+    let best = away.len_sq()
+    if half > 1.0e-6f32 {
+        let high = Vec3.new(center.x, center.y, center.z + half)
+        let under = face.dot(low.sub(v0))
+        let over = face.dot(high.sub(v0))
+        if (under < 0.0f32) != (over < 0.0f32) {
+            let through = low.add(high.sub(low).scale(under / (under - over)))
+            let on = closest_point_on_triangle(through, v0, v1, v2)
+            if on.sub(through).len_sq() < 1.0e-8f32 {
+                return StemGap { kind: 2u8, dist_or_depth: radius, point_b: on, normal: face.normalize_or(Vec3.unit_z()) }
             }
-            return GjkDist { kind: 1u8, dist_or_depth: f32_max(radius - d, 0.0f32), point_b: closest_b, normal: n }
         }
-
-        if slen == 1u32 {
-            s1 = next
-            slen = 2u32
-        } else if slen == 2u32 {
-            s2 = next
-            slen = 3u32
-        } else if slen == 3u32 {
-            s3 = next
-            slen = 4u32
-        } else {
-            let fnrm = v1.sub(v0).cross(v2.sub(v0)).normalize_or(Vec3.unit_z())
-            return GjkDist { kind: 2u8, dist_or_depth: radius, point_b: closest_b, normal: fnrm }
+        let top = closest_point_on_triangle(high, v0, v1, v2)
+        if high.sub(top).len_sq() < best { best = high.sub(top).len_sq(); near = top; away = high.sub(top) }
+        for i in 0..3 {
+            let (stem, on) = stem_to_edge(center, half, if i == 0 { v0 } else if i == 1 { v1 } else { v2 }, if i == 0 { v1 } else if i == 1 { v2 } else { v0 })
+            let gap = stem.sub(on)
+            if gap.len_sq() < best { best = gap.len_sq(); near = on; away = gap }
         }
-
-        let res = if slen == 2u32 {
-            simplex_closest_2(s0, s1, s2, s3)
-        } else if slen == 3u32 {
-            simplex_closest_3(s0, s1, s2, s3)
-        } else {
-            simplex_closest_4(s0, s1, s2, s3)
-        }
-        if res.inside {
-            let fnrm = v1.sub(v0).cross(v2.sub(v0)).normalize_or(Vec3.unit_z())
-            return GjkDist { kind: 2u8, dist_or_depth: radius, point_b: closest_b, normal: fnrm }
-        }
-        slen = res.len
-        s0 = res.s0
-        s1 = res.s1
-        s2 = res.s2
-        s3 = res.s3
-        closest_p = res.p
-        closest_b = res.b
     }
-
-    let dist = closest_p.len()
-    if dist < 1.0e-5f32 {
-        let fnrm = v1.sub(v0).cross(v2.sub(v0)).normalize_or(Vec3.unit_z())
-        return GjkDist { kind: 2u8, dist_or_depth: radius, point_b: closest_b, normal: fnrm }
-    }
-    let n = closest_p.scale(1.0f32 / dist)
-    if dist > radius {
-        GjkDist { kind: 0u8, dist_or_depth: dist - radius, point_b: closest_b, normal: n }
-    } else {
-        GjkDist { kind: 1u8, dist_or_depth: f32_max(radius - dist, 0.0f32), point_b: closest_b, normal: n }
-    }
+    if best < 1.0e-12f32 { return StemGap { kind: 2u8, dist_or_depth: radius, point_b: near, normal: face.normalize_or(Vec3.unit_z()) } }
+    let d = std.f32.sqrt(best)
+    let normal = away.scale(1.0f32 / d)
+    if d > radius { StemGap { kind: 0u8, dist_or_depth: d - radius, point_b: near, normal } } else { StemGap { kind: 1u8, dist_or_depth: radius - d, point_b: near, normal } }
 }
 
 /// Zero-alloc Conservative Advancement sweep of a Z-aligned capsule (`half_height == 0` for sphere)
@@ -1686,21 +1429,27 @@ pub fn sweep_capsule_triangle(
 
     for iter in 0..40 {
         let cur = start.add(delta.scale(t))
-        let g = gjk_capsule_triangle(cur, radius, half_height, v0, v1, v2)
+        let g = capsule_gap(cur, radius, half_height, v0, v1, v2)
         if g.kind == 1u8 || g.kind == 2u8 {
+            let sinks = -(delta.dot(g.normal))
             if iter == 0 {
                 let n = if g.kind == 1u8 { g.normal } else { opp_face_n }
+                // Resting on it, give or take rounding, is touching it and not being inside it.
+                let rests = g.kind == 1u8 && g.dist_or_depth <= eps
+                if rests && sinks <= 1.0e-8f32 { return .None }
                 return .Some(PhysHit {
                     t: 0.0f32,
                     impact_point: start,
                     normal: n,
                     impact_normal: n,
                     penetration_depth: g.dist_or_depth,
-                    start_penetrating: true,
+                    start_penetrating: !rests,
                     face_index,
                     material_index,
                 })
             }
+            // The last step went a rounding too far.
+            if g.kind == 1u8 && sinks > 1.0e-8f32 { t = t - g.dist_or_depth / sinks }
             let n = if g.kind == 1u8 { g.normal } else if has_last { last_normal } else { opp_face_n }
             let imp_n = if opp_face_n.dot(n) >= 0.0f32 { opp_face_n } else { opp_face_n.neg() }
             let pt = if g.kind == 1u8 { g.point_b } else if has_last { last_point_b } else { g.point_b }
@@ -1725,7 +1474,7 @@ pub fn sweep_capsule_triangle(
             let n = if iter > 0 && has_last && g.dist_or_depth < 1.0e-3f32 { last_normal } else { g.normal }
             let imp_n = if opp_face_n.dot(n) >= 0.0f32 { opp_face_n } else { opp_face_n.neg() }
             return .Some(PhysHit {
-                t,
+                t: if approach > 1.0e-8f32 { f32_min(t + g.dist_or_depth / approach, t_max) } else { t },
                 impact_point: g.point_b,
                 normal: n,
                 impact_normal: imp_n,

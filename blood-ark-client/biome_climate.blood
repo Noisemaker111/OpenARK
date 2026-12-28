@@ -39,6 +39,16 @@ pub struct BiomeZone {
     pub below_threshold: f32
     pub below_multiplier: f32
     pub final_add: f32
+    pub pre_multiplier: f32 = 1.0f32
+    pub pre_exponent: f32 = 1.0f32
+    pub above_exponent: f32 = 1.0f32
+    pub below_exponent: f32 = 1.0f32
+    pub final_multiplier: f32 = 1.0f32
+    pub final_exponent: f32 = 1.0f32
+    /// No multiplier counts for more than this.
+    pub max_multiplier: f32 = 1.4f32
+    pub hottest: f32 = 70.0f32
+    pub coldest: f32 = -999.0f32
 }
 
 /// The map's temperature over a day and its biome volumes. Without either there is no temperature.
@@ -61,19 +71,31 @@ priv fn BiomeZone.read(props: UmgProps) -> BiomeZone {
         below_threshold: props.float_opt("BelowTemperatureOffsetThreshold") ?? -1000000.0f32,
         below_multiplier: props.float_opt("BelowTemperatureOffsetMultiplier") ?? 1.0f32,
         final_add: props.float_opt("FinalTemperatureAddition") ?? 0.0f32,
+        pre_multiplier: props.float_opt("PreOffsetTemperatureMultiplier") ?? 1.0f32,
+        pre_exponent: props.float_opt("PreOffsetTemperatureExponent") ?? 1.0f32,
+        above_exponent: props.float_opt("AboveTemperatureOffsetExponent") ?? 1.0f32,
+        below_exponent: props.float_opt("BelowTemperatureOffsetExponent") ?? 1.0f32,
+        final_multiplier: props.float_opt("FinalTemperatureMultiplier") ?? 1.0f32,
+        final_exponent: props.float_opt("FinalTemperatureExponent") ?? 1.0f32,
+        max_multiplier: props.float_opt("MaxMultiplier") ?? 1.4f32,
+        hottest: props.float_opt("AbsoluteMaxTemperature") ?? 70.0f32,
+        coldest: props.float_opt("AbsoluteMinTemperature") ?? -999.0f32,
     }
 }
 
-/// @derived ABiomeZoneVolume::GetBiomeTemperature (ShooterGame.exe rva 0x16fb20), MaxMultiplier 1.4, AbsoluteMax 70, AbsoluteMin -999
+/// @derived ABiomeZoneVolume::GetBiomeTemperature (ShooterGame.exe rva 0x16fb20)
 pub fn BiomeZone.adjust(z: BiomeZone, base: f32) -> f32 {
     if z.override_temperature != -1000000.0f32 { return z.override_temperature }
-    let t = base + z.pre_add
+    let most = z.max_multiplier
+    let t = std.f32.min(z.pre_multiplier, most) * std.f32.pow(base, z.pre_exponent) + z.pre_add
     if t > z.above_threshold {
-        t = z.above_threshold + std.f32.min(z.above_multiplier, 1.4f32) * (t - z.above_threshold)
+        t = z.above_threshold + std.f32.min(z.above_multiplier, most) * std.f32.pow(t - z.above_threshold, z.above_exponent)
     } else if t < z.below_threshold {
-        t = z.below_threshold - std.f32.min(z.below_multiplier, 1.4f32) * (z.below_threshold - t)
+        t = z.below_threshold - std.f32.min(z.below_multiplier, most) * std.f32.pow(z.below_threshold - t, z.below_exponent)
     }
-    std.f32.min(std.f32.max(t + z.final_add, -999.0f32), 70.0f32)
+    let warmth = std.f32.min(z.final_multiplier, most) * std.f32.pow(t, z.final_exponent) + z.final_add
+    // Below zero with a broken exponent there is no number: ARK then takes the coldest too.
+    if z.coldest <= warmth { std.f32.min(warmth, z.hottest) } else { z.coldest }
 }
 
 /// Degrees at `p` (world centimetres) at `hours` o'clock: the highest priority volume holding the point decides.

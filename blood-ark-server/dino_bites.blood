@@ -156,11 +156,9 @@ priv fn ArkServer.land_bite(mut srv: ArkServer, i: u64, k: u64, target: i32) -> 
     let t = target.to_u64()
     let dx = srv.actors.px[t] - srv.actors.px[i]
     let dy = srv.actors.py[t] - srv.actors.py[i]
-    let upright = srv.actors.mode[i] == MODE_WALKING && srv.actors.kind[i] != KIND_FLYER && srv.actors.kind[t] != KIND_FLYER
-    let dz = if upright { 0.0f32 } else { srv.actors.pz[t] - srv.actors.pz[i] }
     let attack = srv.gameplay.ai[i].attacks[k]
-    let reach = attack.range * ATTACK_REACH_SLACK
-    if dx * dx + dy * dy + dz * dz > reach * reach { return false }
+    // The swing's own trace reaches a little past the range the AI starts it from.
+    if attack_distance(srv.actors, srv.gameplay, srv.character_shapes, i, t) > attack.range * ATTACK_REACH_SLACK { return false }
     let share = 1.0f32
     let push = 0.0f32
     if srv.dino_registry.bites.get_view(srv.gameplay.species_id[i]) is .Some(own) && srv.dino_registry.bites.get_view(srv.gameplay.species_id[t]) is .Some(hide) && attack.slot.to_u64() < own.attacks.len() {

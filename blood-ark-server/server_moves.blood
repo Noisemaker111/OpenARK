@@ -96,6 +96,8 @@ fn ArkServer.handle_server_move(mut srv: ArkServer, pi: u64, mv: ServerMoveArgs)
         } else {
             SURVIVOR_CAPSULE_HALF_HEIGHT
         }
+        let crouch_flag = if srv.peers[pi].blood_compat { FLAG_CROUCH } else { 0x02u8 }
+        srv.gameplay.posture[ai] = if (mv.compressed_move_flags & 0x20u8) != 0u8 { POSTURE_PRONE } else if (mv.compressed_move_flags & crouch_flag) != 0u8 { POSTURE_CROUCHED } else { POSTURE_STANDING }
         if has_geometry {
             let (auth_c, gz, swim_wz, adj) = srv.collision.resolve_stock_character_move(
                 from,

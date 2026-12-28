@@ -30,3 +30,41 @@ fn ArkServer.tell_tamed(mut srv: ArkServer, i: u64) {
         ].to_vec())
     }
 }
+
+/// Writes on a new tame who tamed it and for which tribe.
+fn ArkServer.name_tamer(mut srv: ArkServer, i: u64) {
+    if srv.gameplay.is_tamed[i] != 0u8 && i < srv.metadata.len() && srv.metadata[i].tamer_string.is_empty() {
+        let owner_i = srv.gameplay.owner_actor_idx[i]
+        let tamer_nm = if owner_i >= 0i32 && owner_i.to_u64() < srv.metadata.len() && !srv.metadata[owner_i.to_u64()].player_name.is_empty() {
+            srv.metadata[owner_i.to_u64()].player_name.clone()
+        } else {
+            "Survivor"
+        }
+        let tribe_nm = if owner_i >= 0i32 && owner_i.to_u64() < srv.metadata.len() && !srv.metadata[owner_i.to_u64()].tribe_name.is_empty() {
+            srv.metadata[owner_i.to_u64()].tribe_name.clone()
+        } else {
+            "Tribe of $tamer_nm"
+        }
+        srv.metadata[i].tamer_string = move tamer_nm
+        srv.metadata[i].tribe_name = move tribe_nm
+    }
+}
+
+/// `cheat SummonTamed <class>`: a dino in front of the survivor who asked, tame and theirs at once.
+/// @derived ShooterGameServer.pdb UShooterCheatManager::SummonTamed, APrimalDinoCharacter::TameDino
+pub fn ArkServer.summon_tamed(mut srv: ArkServer, i: u64) {
+    let owner: Option<u64> = for pi in 0..srv.peers.len() {
+        if srv.peers[pi].handshake.state == .Joined && srv.peers[pi].player_actor_idx is .Some(ai) { break .Some(ai) }
+    } else {
+        .None
+    }
+    let .Some(ai) = owner else { return }
+    srv.gameplay.owner_actor_idx[i] = ai.to_i32()
+    srv.gameplay.taming_team_id[i] = srv.gameplay.targeting_team[ai]
+    let cnt = AiTickCounters { attacks_landed: 0u32, tames_completed: 0u32, tame_bites_eaten: 0u32, tame_checks: 0u32, wakeups: 0u32 }
+    complete_tame(mut srv.actors, mut srv.gameplay, i, srv.multipliers, mut cnt)
+    srv.name_tamer(i)
+    srv.gameplay.taming_team_id[i] = 0i32
+    srv.total_tames_completed += 1u64
+    srv.not_1to1("cheat:SummonTamed", "ARK also lets the one who summoned it ride without a saddle (bCheatForceTameRide), and asks for its name")
+}

@@ -264,3 +264,13 @@ test "a hit animal starts and its packmates only when their controller cooks it;
         assert gp.startled[2] == 1u8
     }
 }
+
+test "a wild creature walks and runs at its class's own parts of its speed" {
+    let speeds = CreatureSpeeds.plain()
+    speeds.run_wild = 0.9f32
+    speeds.walk_tamed = 0.7f32
+    let (walk, run) = speeds.walk_and_run(2.3f32, false, false, false)
+    assert walk == 1.0f32 && f32_abs(run - 2.07f32) < 0.001f32
+    let (tame_walk, tame_run) = speeds.walk_and_run(2.3f32, true, false, false)
+    assert tame_walk == 0.7f32 && f32_abs(tame_run - 2.3f32) < 0.001f32
+}

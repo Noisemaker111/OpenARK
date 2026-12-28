@@ -18,3 +18,19 @@ test "ARK's own fire buff burns a creature by a fifth of its health, and ends" {
         assert srv.actors.health[dodo] > 790.0f32 && srv.actors.health[dodo] < 810.0f32
     }
 }
+
+@tag("game-files")
+test "a survivor burns too, whoever set them alight" {
+    provide { std.sys.Host } {
+        let srv = lone_survivor("Burns")
+        let .Some(kind) = srv.ensure_dino_species("Dodo_Character_BP_C") else { assert false; return }
+        let dodo = srv.spawn_wild_dino(kind, Vec3.new(900.0f32, 600.0f32, 9000.0f32), -1.0e9f32, 10i32, 0.0f32)
+        let .Some(fire) = srv.buff_of_class("/Game/PrimalEarth/CoreBlueprints/Buffs/Buff_OnFire") else { assert false; return }
+        srv.give_buff(0u64, fire, .Some(dodo))
+        assert srv.script_buff_packages(0u64).len() == 1u64
+        srv.actors.health[0] = srv.actors.max_health[0]
+        srv.step_script_buffs(1.0f32)
+        let left = srv.actors.health[0] / srv.actors.max_health[0]
+        assert left > 0.979f32 && left < 0.981f32
+    }
+}

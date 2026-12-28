@@ -207,6 +207,8 @@ test "over UDP stations craft from cooked recipes, and a survivor takes fall dam
         srv.poll_udp(qfd, gfd, polls)
         assert srv.inventories[ai].find_by_id(bowl).is_none()
     }
+    // What a buff adds is on its wearer from the next tick.
+    srv.step_script_buffs(1.0f32 / 30.0f32)
     let brawn = srv.gameplay.melee_damage_mult[ai]
     let (warmer, _) = srv.insulation(ai)
     assert srv.script_buff_packages(ai).len() == 2u64 && std.f32.abs(srv.buff_melee_factor(ai) - (brawn + 0.3f32) / brawn) < 0.001f32 && warmer > cold + 40.0f32

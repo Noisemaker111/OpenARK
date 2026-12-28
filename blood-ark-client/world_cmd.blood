@@ -27,7 +27,13 @@ const WORLD_USAGE: str = "steps:
   look:<yaw>,<pitch>    move:<forward>,<right> (Unreal units)    wait:<milliseconds>
   shot:<file.png>    clip:<file.png>=<seconds> (an animated picture)
   get:<what>, as in get:player, get:items, get:creatures, get:structures, get:world, get:said
+  put:<item>=<creature id>[=on] (moves it there; `on` also puts it on, as a saddle)
+  say:<mod line> (what a mod's own keys and buttons send)    hear:<text> (waits for the mod to answer that)
+  server:<question> (anything a mod may ask the server, as in `server:each|creatures|@id|TamedName`)
+  want:<text>    lacks:<text> (what the step before answered has it, or has not)
   cheat:<console command>    gaps    quit
+  in a step, `{Raptor}` is the id of the creature that was the newest of that class when first named
+  and `{at 300,0}` is the ground that far ahead and to the right, as x,y,z
   and every step of `blood-ark-client drive`: gather craft learn level place open close ignite toggle-door transfer-to transfer-from"
 
 /// A class's meshes on the GPU: `sections` slots from `slot` on, none when it could not be drawn.
@@ -53,6 +59,12 @@ priv struct LocalWorld {
     priv adjusts: u64
     priv password: str
     priv is_admin: bool
+    /// How many of the server's console lines had come when this client last said something to a mod.
+    priv heard: u64
+    /// What the last step answered.
+    priv answer: str
+    /// The creatures named in steps so far.
+    priv named: Map<str, str>
     priv sky_hour: f32
     priv gaps: ParityAuditLog
 }
@@ -99,6 +111,7 @@ priv fn LocalWorld.rows(w: LocalWorld, sess: LiveUdpSession) -> Vec<(str, str)> 
     world_row(mut rows, "world.hour", hour)
     world_row(mut rows, "world.map", sess.welcome_level)
     for i in 0..sess.rpc_events.console_lines.len() { world_row(mut rows, "said.console", sess.rpc_events.console_lines[i]) }
+    for i in 0..sess.rpc_events.local_commands.len() { world_row(mut rows, "said.mod", sess.rpc_events.local_commands[i]) }
     for i in 0..sess.rpc_events.chat_messages.len() {
         let m = sess.rpc_events.chat_messages[i]
         world_row(mut rows, "said.chat", "${m.sender_name}: ${m.message}")
@@ -198,6 +211,90 @@ priv fn LocalWorld.give(mut w: LocalWorld, mut sess: LiveUdpSession, spec: str) 
     .Ok(said)
 }
 
+/// Asks the server's own values, as a mod does.
+priv fn LocalWorld.ask_server(mut w: LocalWorld, mut sess: LiveUdpSession, question: str) -> Result<str, str> needs { std.sys.Net, std.sys.Clock } {
+    let said = w.cheat(mut sess, "ask $question")
+    if said is .Ok(s) && s.starts_with("no: ") { return .Err(s[4u64..s.len()].clone()) }
+    said
+}
+
+/// `line` with the ids of the creatures it names in braces.
+priv fn LocalWorld.with_ids(mut w: LocalWorld, mut sess: LiveUdpSession, line: str) -> Result<str, str> needs { std.sys.Net, std.sys.Clock } {
+    let out = line.clone()
+    loop () {
+        let from = out.find("{") catch { std.NotFound { .. } => break }
+        let to = out.find_from("}", from) catch { std.NotFound { .. } => break }
+        let name = out[(from + 1u64)..to].lower()
+        if name.starts_with("at ") {
+            let .Some((ahead, right)) = world_pair(name[3u64..name.len()].clone()) else { return .Err("{at} wants <ahead>,<right>") }
+            let yaw = w.yaw * (std.f32.PI / 180.0f32)
+            let x = w.at.x + std.f32.cos(yaw) * ahead - std.f32.sin(yaw) * right
+            let y = w.at.y + std.f32.sin(yaw) * ahead + std.f32.cos(yaw) * right
+            out = "${out[0u64..from]}$x,$y,${w.ground_at(x, y)}${out[(to + 1u64)..out.len()]}"
+            continue()
+        }
+        if w.named.lookup(name) is .Some(known) {
+            out = "${out[0u64..from]}$known${out[(to + 1u64)..out.len()]}"
+            continue()
+        }
+        let id = match w.ask_server(mut sess, "newest|$name") {
+            .Ok(s) => s.clone()
+            .Err(e) => return .Err(e.clone())
+        }
+        w.named.insert(name.clone(), id.clone())
+        out = "${out[0u64..from]}$id${out[(to + 1u64)..out.len()]}"
+        continue()
+    }
+    .Ok(out)
+}
+
+/// Moves a held item into a creature's inventory, as dragging it there does.
+/// @derived ShooterGame.pdb AShooterPlayerController::ServerTransferToRemoteInventory
+priv fn LocalWorld.put(mut w: LocalWorld, mut sess: LiveUdpSession, spec: str) -> Result<str, str> needs { std.sys.Net, std.sys.Clock } {
+    let parts = spec.split("=")
+    if parts.len() < 2u64 { return .Err("put wants <item>=<creature id>[=on]") }
+    let want = parts[0].lower()
+    let found: Option<ReplicatedInventoryItem> = .None
+    for i in 0..sess.rpc_events.inventory_items.len() {
+        let it = sess.rpc_events.inventory_items[i]
+        if it.quantity > 0u32 && drive_item_label(it.class_name).lower().contains(want) { found = .Some(it.clone()); break }
+    }
+    let .Some(item) = found else { return .Err("no ${parts[0]} is held") }
+    // This client does not keep a creature's own inventory name yet, so the server says it.
+    let guid = match w.ask_server(mut sess, "get|creature:${parts[1]}|@inventory") {
+        .Ok(s) => std.num.parse_u64(s) catch { std.Malformed { .. } => 0u64, std.Overflow { .. } => 0u64 }
+        .Err(e) => return .Err(e.clone())
+    }
+    if guid == 0u64 { return .Err("that creature has no inventory") }
+    let before = world_items_line(sess)
+    let on = parts.len() > 2u64 && parts[2] == "on"
+    if !sess.send_transfer_to_remote_rpc(guid.to_u32(), item.item_id1, item.item_id2, on, item.quantity.to_i32()) { return .Err("the move was not sent") }
+    if !w.items_change(mut sess, before) { return .Err("the server did not move ${drive_item_label(item.class_name)}") }
+    .Ok("moved ${drive_item_label(item.class_name)}")
+}
+
+/// Sends a mod's server half what its client half says, on the console call it uses.
+/// @derived ShooterGame.pdb APlayerController::ServerCheat
+priv fn LocalWorld.say(mut w: LocalWorld, mut sess: LiveUdpSession, line: str) -> Result<str, str> needs { std.sys.Net } {
+    w.heard = sess.rpc_events.local_commands.len()
+    if !sess.send_drive_rpc(CLIENT_CH_PLAYER_CONTROLLER, build_console_rpc_bunch(RPC_PC_SERVER_CHEAT, "arkmods $line")) { return .Err("the line was not sent") }
+    .Ok("")
+}
+
+/// The first answer since `say` that holds `text`.
+priv fn LocalWorld.hear(mut w: LocalWorld, mut sess: LiveUdpSession, text: str) -> Result<str, str> needs { std.sys.Net, std.sys.Clock } {
+    let end = std.sys.Clock.now() + WORLD_ANSWER_NS
+    while std.sys.Clock.now() < end {
+        w.follow(mut sess)
+        for i in w.heard..sess.rpc_events.local_commands.len() {
+            if sess.rpc_events.local_commands[i].contains(text) { return .Ok(sess.rpc_events.local_commands[i].clone()) }
+        }
+        std.sys.Clock.sleep(std.time.millis(2i64))
+    }
+    let last = sess.rpc_events.local_commands
+    .Err(if last.len() > w.heard { "the mod said only: ${std.text.join(last.slice(w.heard, last.len()), "\n")}" } else { "the mod said nothing" })
+}
+
 /// Uses an item from the inventory, as the player's Use does.
 priv fn LocalWorld.use_item(mut w: LocalWorld, mut sess: LiveUdpSession, name: str) -> Result<str, str> needs { std.sys.Net, std.sys.Clock } {
     let want = name.lower()
@@ -259,7 +356,21 @@ priv fn LocalWorld.ground_at(w: LocalWorld, x: f32, y: f32) -> f32 {
 }
 
 /// @derived ShooterGame.pdb AShooterPlayerController::SetupInputComponent (one player input)
-priv fn LocalWorld.step(mut w: LocalWorld, mut sess: LiveUdpSession, line: str) -> Result<str, str> needs { std.sys.Net, std.sys.Clock, std.sys.Stdio, std.sys.Fs, ArkWgpuHost, WgpuFfi } {
+priv fn LocalWorld.step(mut w: LocalWorld, mut sess: LiveUdpSession, asked: str) -> Result<str, str> needs { std.sys.Net, std.sys.Clock, std.sys.Stdio, std.sys.Fs, ArkWgpuHost, WgpuFfi } {
+    let line = match w.with_ids(mut sess, asked) {
+        .Ok(s) => s.clone()
+        .Err(e) => return .Err(e.clone())
+    }
+    for (head, has) in [("want:", true), ("lacks:", false)] {
+        if !line.starts_with(head) { continue }
+        return if w.answer.contains(line[head.len()..line.len()].clone()) == has { .Ok("") } else { .Err("the answer was: ${w.answer}") }
+    }
+    let done = w.do_step(mut sess, line)
+    w.answer = match done { .Ok(s) => s.clone(), .Err(e) => e.clone() }
+    done
+}
+
+priv fn LocalWorld.do_step(mut w: LocalWorld, mut sess: LiveUdpSession, line: str) -> Result<str, str> needs { std.sys.Net, std.sys.Clock, std.sys.Stdio, std.sys.Fs, ArkWgpuHost, WgpuFfi } {
     let colon = for i in 0u64..line.len() {
         if line.byte(i) == 58u8 { break i }
     } else {
@@ -269,6 +380,10 @@ priv fn LocalWorld.step(mut w: LocalWorld, mut sess: LiveUdpSession, line: str) 
     let rest = if colon < line.len() { line[(colon + 1u64)..line.len()].clone() } else { "" }
     if head == "give" { return w.give(mut sess, rest) }
     if head == "use" { return w.use_item(mut sess, rest) }
+    if head == "put" { return w.put(mut sess, rest) }
+    if head == "say" { return w.say(mut sess, rest) }
+    if head == "hear" { return w.hear(mut sess, rest) }
+    if head == "server" { return w.ask_server(mut sess, rest) }
     if head == "cheat" { return w.cheat(mut sess, rest) }
     if head == "get" {
         // What a step before this one made may still be on its way.
@@ -677,11 +792,11 @@ fn cmd_world(args: [str]) -> u8 needs { std.sys.Env, std.sys.Fs, std.sys.Stdio, 
     let w = LocalWorld {
         build: BuildMode.new(0u32, 0u64, 0u32), models: Map.new<str, WorldModel>(), next_slot: first_slot,
         at: math.Vec3.new(st.spawn_ue_x, st.spawn_ue_y, st.spawn_ue_z), stand: 0.0f32, yaw: cfg.yaw_deg, pitch: cfg.pitch_deg,
-        move_clock: 0.0f32, adjusts: 0u64, password, is_admin: false, sky_hour: cfg.time_of_day, gaps: ParityAuditLog.new(),
+        move_clock: 0.0f32, adjusts: 0u64, password, is_admin: false, heard: 0u64, answer: "", named: Map.new<str, str>(), sky_hour: cfg.time_of_day, gaps: ParityAuditLog.new(),
         cfg: move cfg, sc: move sc,
     }
     w.stand = w.at.z - w.ground_at(w.at.x, w.at.y)
-    write_line("WORLD-READY after ${(std.sys.Clock.now() - t0) / 1_000_000u64} ms: the patch took ${(t_scene - t0) / 1_000_000u64} ms, survivor at ${w.at.x},${w.at.y},${w.at.z}")
+    write_line("WORLD-READY after ${(std.sys.Clock.now() - t0) / 1_000_000u64} ms: the patch took ${(t_scene - t0) / 1_000_000u64} ms (renderer ${w.sc.init_ns / 1_000_000u64}, sky ${w.sc.sky_ns / 1_000_000u64}, ground and things ${w.sc.load_ns / 1_000_000u64}), survivor at ${w.at.x},${w.at.y},${w.at.z}")
     w.serve(mut sess, listener)
     0u8
 }

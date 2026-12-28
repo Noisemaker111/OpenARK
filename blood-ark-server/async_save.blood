@@ -223,6 +223,7 @@ priv fn clone_placed_structure(s: PlacedStructure) -> PlacedStructure {
         crop: s.crop,
         new_links: s.new_links.clone(),
         processor: s.processor,
+        carries: s.carries,
     }
 }
 
@@ -355,6 +356,7 @@ priv fn clone_actor_gameplay_soa(src: ActorGameplay.SoA) -> ActorGameplay.SoA {
             startled: src.startled[i],
             poop_in: src.poop_in[i],
             stance: src.stance[i],
+            posture: src.posture[i],
             follow_level: src.follow_level[i],
             passive_flee: src.passive_flee[i],
             tame_flags: src.tame_flags[i],
@@ -409,6 +411,8 @@ priv fn clone_actor_gameplay_soa(src: ActorGameplay.SoA) -> ActorGameplay.SoA {
             rest: src.rest[i],
             bp_pending: src.bp_pending[i],
             bp_attacker: src.bp_attacker[i],
+            killed_by: src.killed_by[i],
+            kill_settled: src.kill_settled[i],
             saddle_item_id1: src.saddle_item_id1[i],
             saddle_item_id2: src.saddle_item_id2[i],
             ride: src.ride[i],

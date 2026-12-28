@@ -24,16 +24,7 @@ pub fn ArkServer.wear_weapon(mut srv: ArkServer, pi: u64, ai: u64, share: f32) n
     // The chainsaw pays in fuel and durability on its own.
     if !(it.durability > 0.0f32) || is_chainsaw(it.kind) { return }
     let .Some(t) = srv.weapon_tool(it.kind) else { return }
-    let left = std.f32.max(it.durability - srv.harvest.tools[t].wear * share, 0.0f32)
-    srv.inventories[ai].items[at].durability = left
-    if !(left > 0.0f32) {
-        srv.inventories[ai].items[at].equipped = false
-        srv.inventories[ai].equipped_item_id = .None
-        srv.resend_item(pi, ai, at)
-        srv.equip_stock_weapon_kind(pi, ITEM_NONE, .None)
-    } else {
-        let _ = srv.send_pc_rpc(pi, "ClientUpdateItemDurability", [RepPropValue.Object { v: srv.peers[pi].inv_comp_guid }, id.to_prop_value(), .Float { v: left }])
-    }
+    let _ = srv.wear_item(ai, id, -srv.harvest.tools[t].wear * share)
 }
 
 /// A third-person swing: its montage, when in it the blow starts, and how long it lasts.
@@ -239,7 +230,7 @@ fn ArkServer.land_swing(mut srv: ArkServer, pi: u64, ai: u64, is_alt: bool) need
         let eff_mults = eval_ini_multipliers(srv.bp_runtime, srv.multipliers)
         let kind = wspec.kind.to_u64()
         let reaches = if kind < srv.weapon_damage.len() && srv.weapon_damage[kind] is .Some(cooked) { srv.creature_damage_factor(vi, cooked.type_ancestry, .None) } else { 1.0f32 }
-        let hit = apply_damage_and_torpor(
+        let _ = apply_damage_and_torpor(
             mut srv.actors,
             mut srv.gameplay,
             vi,
@@ -249,7 +240,6 @@ fn ArkServer.land_swing(mut srv: ArkServer, pi: u64, ai: u64, is_alt: bool) need
             eff_mults,
         )
         srv.total_weapon_hits += 1u64
-        if hit.killed { srv.credit_kill(ai, vi) }
     } else {
         if srv.try_harvest_nearby_corpse(pi, ai, wspec.kind) { return }
         if !is_alt && srv.swing_at_structure(pi, ai, wspec.kind) {
@@ -281,8 +271,7 @@ fn ArkServer.land_swing(mut srv: ArkServer, pi: u64, ai: u64, is_alt: bool) need
                 srv.grant_player_item_and_replicate(pi, ai, ITEM_STONE, 4u32 * hm)
                 srv.grant_player_item_and_replicate(pi, ai, ITEM_MEJOBERRY, 8u32 * hm)
             }
-            srv.gameplay.xp[ai] = srv.gameplay.xp[ai] + 2.0f32 * srv.multipliers.xp_mult
-            srv.peers[pi].profile_xp = srv.gameplay.xp[ai]
+            let _ = srv.add_experience(ai, 2.0f32, true, .Harvest)
         }
     }
 }

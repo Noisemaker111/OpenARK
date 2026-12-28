@@ -26,6 +26,13 @@ pub struct DinoAnimFacts {
     /// Seconds between looks for food; 0 never grazes.
     pub graze_min: f32
     pub graze_max: f32
+    /// Its own cheer for a level, else how it takes a cuddle, on land and in the water.
+    pub level_up_own: str
+    pub cuddled: str
+    pub cuddled_swimming: str
+    /// It cheers in the air as well, and in the water.
+    pub cheers_flying: bool
+    pub swims: bool
 }
 
 /// What one creature last did.
@@ -69,6 +76,11 @@ pub fn read_dino_anims(roots: ArkMapRoots, package: str) -> Option<DinoAnimFacts
         graze_reach: chain_f32(body, "WildAmbientHarvestingRadius", 0i32, 0.0f32),
         graze_min: chain_f32(body, "CheckForWildAmbientHarvestingIntervalMin", 0i32, 0.0f32),
         graze_max: chain_f32(body, "CheckForWildAmbientHarvestingIntervalMax", 0i32, 0.0f32),
+        level_up_own: package_of_class_path(chain_object(body, "DinoLevelUpAnimationOverride")),
+        cuddled: package_of_class_path(chain_object(body, "BabyCuddledAnimation")),
+        cuddled_swimming: package_of_class_path(chain_object(body, "BabySwimmingCuddledAnimation")),
+        cheers_flying: chain_bool(body, "bIsFlyerDino", false) && !chain_bool(body, "bRiderJumpTogglesFlight", false),
+        swims: chain_bool(body, "bIsWaterDino", false),
     })
 }
 
@@ -101,7 +113,7 @@ pub fn DinoAnimFacts.startle_for(f: DinoAnimFacts, on_left: bool, flying: bool, 
 
 /// Shows `montage` on creature `i` to every client that has it.
 /// @derived ShooterGameServer.pdb APrimalCharacter::PlayAnimEx (0x004f2a80) bReplicate, ClientPlayAnimation NetMulticast
-priv fn ArkServer.show_dino_anim(mut srv: ArkServer, i: u64, montage: str, to_owner: bool) {
+fn ArkServer.show_dino_anim(mut srv: ArkServer, i: u64, montage: str, to_owner: bool) {
     if montage.is_empty() { return }
     let guid = srv.montage_guid(montage)
     for q in 0..srv.peers.len() {

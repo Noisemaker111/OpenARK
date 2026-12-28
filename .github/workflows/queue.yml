@@ -19,7 +19,7 @@ permissions:
   contents: write
   pull-requests: write
   statuses: write
-  actions: write # starts warm.yml after a merge
+  actions: write # starts warm.yml and server-list.yml after a merge
   checks: read
 jobs:
   # A pull request only starts the queue: judged here, a run replaced by a newer one would show on it as a failed check.
@@ -62,6 +62,18 @@ jobs:
           node-version: 24
       - id: merge
         run: node .queue-tools/tools/merge-queue.mjs main merge
+        env:
+          GH_TOKEN: ${{ github.token }}
+      - name: Mark the whole lists that read what merged
+        if: ${{ !cancelled() }}
+        run: |
+          git fetch -q origin main whole-list client-list
+          sides=
+          # Whether main differs from what a list was last marked at, in what that list is made from.
+          moved() { ! git diff --quiet "$(git show "origin/$1:score.json" | jq -r .commit)" origin/main -- "${@:2}"; }
+          if moved whole-list blood-ark-server blood-ark-bpvm blood-ark-core ark-server-list stock-answers; then sides='"server"'; fi
+          if moved client-list blood-ark-client blood-ark-core ark-client-list ark-server-list client-answers; then sides=$sides${sides:+,}'"client"'; fi
+          [ -z "$sides" ] || gh workflow run server-list.yml --ref main -f sides="[$sides]"
         env:
           GH_TOKEN: ${{ github.token }}
   score:

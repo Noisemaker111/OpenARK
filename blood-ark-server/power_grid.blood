@@ -57,6 +57,8 @@ pub struct DeviceSpec {
     pub uses_greenhouse: bool
     pub max_greenhouse: u32
     pub greenhouse_growth: f32
+    pub switch: SwitchSpec
+    pub activation_cooldown: f64
 }
 
 /// Live turret settings and timers.
@@ -128,7 +130,7 @@ priv fn read_turret(chain: Vec<ChainLink>) -> Option<TurretSpec> {
 }
 
 /// @derived ShooterGame/Content PrimalEarth/Structures class defaults bActiveRequiresPower, bIsPowerJunction, SnapPoints, InsulationRange
-fn load_device_spec(roots: ArkMapRoots, class_path: str) -> DeviceSpec needs { std.sys.Fs } {
+fn load_device_spec(roots: ArkMapRoots, class_path: str, game_battery: str) -> DeviceSpec needs { std.sys.Fs } {
     let chain = Vec.new<ChainLink>()
     if !class_path.is_empty() { push_class_chain(roots, package_of_class_path(class_path), mut chain) }
     DeviceSpec {
@@ -151,6 +153,9 @@ fn load_device_spec(roots: ArkMapRoots, class_path: str) -> DeviceSpec needs { s
         uses_greenhouse: chain_value(chain, "bCropUsesGreenhouse", 0i32).is_none() || chain_flag(chain, "bCropUsesGreenhouse"),
         max_greenhouse: std.num.max(chain_int(chain, "MaxGreenHouseStructures", 20i32), 1i32).to_u32(),
         greenhouse_growth: chain_f32(chain, "MaxGreenHouseCropGrowthMultiplier", 0i32, 4.0f32),
+        switch: read_switch_spec(chain, game_battery),
+        // Native value from APrimalStructureItemContainer's constructor.
+        activation_cooldown: chain_f32(chain, "ActivationCooldownTime", 0i32, 0.4f32).to_f64(),
     }
 }
 
@@ -175,13 +180,14 @@ fn chain_flag(chain: Vec<ChainLink>, prop: str) -> bool {
 /// @derived ShooterGame/Content cooked structure class defaults, read once per server
 fn ArkServer.load_device_specs(mut srv: ArkServer, roots: ArkMapRoots) needs { std.sys.Fs } {
     srv.devices.clear()
+    let battery = read_game_battery(roots)
     for kind in STRUCT_NONE..=MAX_STRUCT_KIND {
-        srv.devices.push(load_device_spec(roots, structure_spec(kind).blueprint_path))
+        srv.devices.push(load_device_spec(roots, structure_spec(kind).blueprint_path, battery))
     }
 }
 
 /// @derived ShooterGame/Content PrimalEarth/Structures/Electric ElectricGenerator, ElectricJunction, ElectricCable* classes
-priv fn is_generator(kind: u16) -> bool {
+fn is_generator(kind: u16) -> bool {
     if cooked_station(kind) is .Some(st) { st.role == ROLE_GENERATOR } else { false }
 }
 
@@ -242,9 +248,9 @@ pub fn ArkServer.snap_wiring(mut srv: ArkServer, si: u64) {
     srv.structures.structures[si].parent_structure_id = parent
 }
 
-/// Junctions that current from a running generator reaches.
-/// @derived ShooterGameServer.pdb APrimalStructureItemContainer::RefreshPowerJunctionLink (0x009c46d0)
-priv fn ArkServer.live_junctions(srv: ArkServer) -> Vec<u64> {
+/// Cables and junctions that current from a running generator reaches.
+/// @derived ShooterGameServer.pdb APrimalStructureWaterPipe::ParseGraphForWater, PushWaterState bHasWater
+priv fn ArkServer.live_wires(srv: ArkServer) -> Vec<u64> {
     let wires = Vec.new<u64>()
     let live = Vec.new<u64>()
     for i in 0..srv.structures.structures.len() {
@@ -252,7 +258,7 @@ priv fn ArkServer.live_junctions(srv: ArkServer) -> Vec<u64> {
         if s.destroyed || !is_wire(s.kind) { continue }
         if is_generator(s.kind) { if s.processor.active { live.push(i) } } else { wires.push(i) }
     }
-    let out = Vec.new<u64>()
+    let first_wire = live.len()
     let reached = 0u64
     while reached < live.len() {
         let from = live[reached]
@@ -263,41 +269,54 @@ priv fn ArkServer.live_junctions(srv: ArkServer) -> Vec<u64> {
             let .Some((gap, _)) = srv.snap_gap(from, to) else { continue }
             if gap > WIRE_LINK_CM { continue }
             live.push(to)
-            if srv.devices[srv.structures.structures[to].kind.to_u64()].is_junction { out.push(to) }
         }
+    }
+    let out = Vec.new<u64>()
+    for i in first_wire..live.len() { out.push(live[i]) }
+    out
+}
+
+/// Every junction, live or not.
+/// @derived ShooterGameServer.pdb APrimalStructureItemContainer::RefreshPowered (0x009c2b30) PoweredNearbyStructureTemplate
+priv fn ArkServer.all_junctions(srv: ArkServer) -> Vec<u64> {
+    let out = Vec.new<u64>()
+    for i in 0..srv.structures.structures.len() {
+        let s = srv.structures.structures[i]
+        if !s.destroyed && is_wire(s.kind) && srv.devices[s.kind.to_u64()].is_junction { out.push(i) }
     }
     out
 }
 
-/// Switches every powered structure with its supply, then lets live turrets act.
-/// @derived ShooterGameServer.pdb APrimalStructureItemContainer::RefreshPowered (0x009c2b30), SetContainerActive (0x009b6480)
-pub fn ArkServer.step_power_grid(mut srv: ArkServer, dt: f32) {
+/// Carries the current from generators to junctions, switches every powered structure with its supply,
+/// then lets live turrets act.
+/// @derived ShooterGameServer.pdb APrimalStructureWaterPipe::SetHasWater (0x00a68250), APrimalStructureItemContainer::RefreshPowered (0x009c2b30)
+pub fn ArkServer.step_power_grid(mut srv: ArkServer, dt: f32) needs { std.sys.Fs } {
     if srv.devices.is_empty() || srv.structures.structures.is_empty() { return }
-    let junctions = srv.live_junctions()
+    let live = srv.live_wires()
+    let junctions = Vec.new<u64>()
+    let powered = Vec.new<u64>()
+    let dark = Vec.new<u64>()
     for i in 0..srv.structures.structures.len() {
         let s = srv.structures.structures[i]
         let k = s.kind.to_u64()
-        if s.destroyed || k >= srv.devices.len() || !srv.devices[k].requires_power { continue }
-        let reach = srv.devices[k].power_range
-        let powered = for j in 0..junctions.len() {
-            let w = srv.structures.structures[junctions[j]]
-            if w.owner_tribe_id == s.owner_tribe_id && Vec3.new(w.x - s.x, w.y - s.y, w.z - s.z).len_sq() <= reach * reach { break true }
-        } else { false }
-        // A toggled device stays as its owner left it while powered; the rest run whenever powered.
-        let was_powered = s.processor.powered
-        let was_active = s.processor.active
-        let kind = s.kind
-        let active = powered && (!srv.devices[k].can_toggle || was_active)
-        if powered != was_powered {
-            srv.structures.structures[i].processor.powered = powered
-            srv.log_net("[net-struct] structure $i kind=$kind powered=$powered outlets=${junctions.len()}")
-            srv.multicast_structure_flag(i, "bIsPowered")
+        if s.destroyed || k >= srv.devices.len() { continue }
+        if srv.devices[k].requires_power { powered.push(i) }
+        if !is_wire(s.kind) || is_generator(s.kind) { continue }
+        let carries = live.contains(i)
+        if srv.devices[k].is_junction {
+            junctions.push(i)
+            if s.processor.active != carries { srv.set_container_active(i, carries) }
         }
-        if active != was_active {
-            srv.structures.structures[i].processor.active = active
-            srv.structures.rep_revision += 1u64
-        }
-        if active && srv.devices[k].turret.is_some() { srv.step_turret(i, dt) }
+        if carries == srv.structures.structures[i].carries { continue }
+        srv.structures.structures[i].carries = carries
+        srv.structures.rep_revision += 1u64
+        if !carries && !srv.devices[k].is_junction { dark.push(i) }
+    }
+    srv.start_backup_generators(dark)
+    for n in 0..powered.len() {
+        let i = powered[n]
+        srv.step_powered(i, junctions)
+        if srv.structures.structures[i].processor.active && srv.devices[srv.structures.structures[i].kind.to_u64()].turret.is_some() { srv.step_turret(i, dt) }
     }
 }
 
@@ -379,7 +398,7 @@ priv fn ArkServer.step_turret(mut srv: ArkServer, si: u64, dt: f32) {
 /// Turning a powered device on or off, and the turret's settings. False leaves the use to others.
 /// Stock answers an accepted pick with `ClientDoMultiUse`; a turret's submenus only open on that answer.
 /// @derived ShooterGameServer.pdb APrimalStructureTurret::TryMultiUse, APrimalStructureItemContainer::TryMultiUse (0x009ae320), AShooterPlayerController::ServerMultiUse_Implementation (0x00e65460)
-pub fn ArkServer.device_multi_use(mut srv: ArkServer, pi: u64, ai: u64, target: NetworkGuid, use_idx: i32) -> bool {
+pub fn ArkServer.device_multi_use(mut srv: ArkServer, pi: u64, ai: u64, target: NetworkGuid, use_idx: i32) -> bool needs { std.sys.Fs } {
     let found: Option<u64> = match srv.structures.find_by_guid(target) { .Some(i) => .Some(i), .None => srv.structures.find_storage_by_inv_guid(target) }
     let .Some(si) = found else { return false }
     let s = srv.structures.structures[si]
@@ -389,8 +408,12 @@ pub fn ArkServer.device_multi_use(mut srv: ArkServer, pi: u64, ai: u64, target: 
     let steam = if ai < srv.metadata.len() { srv.metadata[ai].steam_id } else { 0u64 }
     if !is_structure_friendly(s, team, steam) { return true }
     if use_idx == MULTI_USE_TOGGLE_CONTAINER {
-        // Switching on only sticks while a junction supplies it; the grid clears it otherwise.
-        srv.structures.structures[si].processor.active = !s.processor.active
+        let now = srv.world_time_secs()
+        if now - s.processor.set_at <= srv.devices[k].activation_cooldown { return true }
+        // Its link to a junction is as fresh as the last tick; one just built has none yet.
+        srv.refresh_powered(si, srv.all_junctions())
+        srv.set_container_active(si, !srv.structures.structures[si].processor.active)
+        srv.structures.structures[si].processor.last_toggle_on = srv.structures.structures[si].processor.active
     } else if srv.devices[k].turret.is_some() && use_idx >= MULTI_USE_TURRET_WARNING && use_idx < MULTI_USE_TURRET_RANGE {
         srv.structures.structures[si].turret.warning = (use_idx - MULTI_USE_TURRET_WARNING).to_u8()
     } else if srv.devices[k].turret.is_some() && use_idx >= MULTI_USE_TURRET_RANGE && use_idx < MULTI_USE_TURRET_AI {
@@ -416,7 +439,7 @@ priv fn is_turret_client_pick(use_idx: i32) -> bool {
 
 /// Gives every friendly turret in range this one's targeting, range, warning and on/off state.
 /// @derived ShooterGameServer.pdb APrimalStructureTurret::CopySettingsToTurrentsInRange (0x00a43100), AShooterGameState::LimitTurretsRange 10000
-fn ArkServer.copy_turret_settings(mut srv: ArkServer, from: u64, team: i32, steam: u64) {
+fn ArkServer.copy_turret_settings(mut srv: ArkServer, from: u64, team: i32, steam: u64) needs { std.sys.Fs } {
     let from_structure = srv.structures.structures[from]
     let (x, y, z) = (from_structure.x, from_structure.y, from_structure.z)
     let settings = (from_structure.turret.range, from_structure.turret.ai, from_structure.turret.warning)
@@ -432,7 +455,7 @@ fn ArkServer.copy_turret_settings(mut srv: ArkServer, from: u64, team: i32, stea
         srv.structures.structures[i].turret.range = settings.0
         srv.structures.structures[i].turret.ai = settings.1
         srv.structures.structures[i].turret.warning = settings.2
-        srv.structures.structures[i].processor.active = active
+        srv.set_container_active(i, active)
     }
 }
 

@@ -55,6 +55,9 @@ pub struct MountProfile {
     pub can_jump: bool
     pub walk_speed: f32
     pub sprint_speed: f32
+    /// What the class does to those speeds while somebody rides it: walking (and swimming at a walk), and running.
+    pub walk_part: f32
+    pub run_part: f32
     pub swim_speed: f32
     /// A water creature: its client swims in the flying movement mode.
     pub water_dino: bool
@@ -97,7 +100,7 @@ pub struct MountProfile {
 pub fn MountProfile.unread() -> MountProfile {
     MountProfile {
         species_id: SPECIES_PLAYER, rideable: false, can_fly: false, can_jump: false,
-        walk_speed: 0.0f32, sprint_speed: 0.0f32, swim_speed: 0.0f32, water_dino: false, stays_in_water: false, fly_speed: 0.0f32, jump_z: 0.0f32,
+        walk_speed: 0.0f32, sprint_speed: 0.0f32, walk_part: 1.0f32, run_part: 1.0f32, swim_speed: 0.0f32, water_dino: false, stays_in_water: false, fly_speed: 0.0f32, jump_z: 0.0f32,
         sprint_stamina_per_sec: 0.0f32, fly_stamina_per_sec: 0.0f32, jump_stamina_cost: 0.0f32,
         rider_ahead: 0.0f32, rider_right: 0.0f32, rider_up: 0.0f32, capsule_radius: 34.0f32, capsule_half_height: 88.0f32,
         primary_anims: 0u8, secondary_anims: 0u8,
@@ -223,6 +226,12 @@ pub fn load_mount_profile(roots: ArkMapRoots, species: u16, pkg: str) -> Option<
     prof.can_jump = jump_z > 0.0f32
     prof.walk_speed = walk
     prof.sprint_speed = walk * run
+    // @derived ShooterGameServer.pdb APrimalDinoCharacter::GetMaxSpeedModifier (0x0064ceb0) RiderMaxSpeedModifier, RiderExtraMaxSpeedModifier, RiderMaxRunSpeedModifier, ExtraTamedSpeedMultiplier, TamedWalkingSpeedModifier
+    let ridden = chain_f32(chain, "RiderMaxSpeedModifier", 0i32, 1.0f32) * chain_f32(chain, "RiderExtraMaxSpeedModifier", 0i32, 1.0f32)
+        * chain_f32(chain, "ExtraTamedSpeedMultiplier", 0i32, 1.0f32)
+    prof.walk_part = ridden * chain_f32(chain, "TamedWalkingSpeedModifier", 0i32, 1.0f32)
+    // @derived ShooterGameServer.pdb APrimalDinoCharacter::GetRunningSpeedModifier (0x00679890) TamedRunningSpeedModifier
+    prof.run_part = ridden * chain_f32(chain, "RiderMaxRunSpeedModifier", 0i32, 1.0f32) * chain_f32(chain, "TamedRunningSpeedModifier", 0i32, 1.0f32)
     // `UCharacterMovementComponent` starts at 300 when a Blueprint sets no swim speed.
     prof.swim_speed = read_cooked_subobject_f32(roots, pkg, "CharMoveComp", "MaxSwimSpeed") ?? 300.0f32
     prof.water_dino = read_cooked_class_bool(roots, pkg, "bIsWaterDino") ?? false
