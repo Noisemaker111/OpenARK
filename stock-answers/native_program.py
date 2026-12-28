@@ -281,7 +281,15 @@ class Program:
             sigs = [self.prototype(r, k, m) for k, m in candidates]
         except Unanswered:
             return None
-        if len({(s.member, "*" if s.result.endswith(("*", "&")) else s.result, s.params) for s in sigs}) != 1:
+        # A reference argument always carries the identity of its storage.
+        # The folded call trace uses that identity, never a guessed pointee
+        # type. By-value parameters and event-block pointers must still agree.
+        def shape(s):
+            result = "*" if s.result.endswith(("*", "&")) else s.result
+            params = tuple("&" if t.endswith("&") else t for t in s.params)
+            return s.member, result, params
+
+        if len({shape(s) for s in sigs}) != 1:
             return None
         # Prefer a decorated name, which can be read without a private name key.
         symbol = next((m for k, m in candidates if m in self.signatures), None)
