@@ -1,0 +1,13 @@
+namespace blood_ark_server
+
+/// @derived ShooterGameServer.pdb APrimalDinoAIController::FindTarget (0x005a7d40) TamedAITargetingRangeMultipliers
+test "a tame looks as far as its class's tamed range by the level its menu picked" {
+    let (_, gp) = herd(2u64)
+    gp.ai[1] = DinoAi.unread()
+    gp.ai[1].tamed_range = 4000.0f32
+    assert tame_reach(gp, 1u64) == 4000.0f32
+    gp.targeting_range[1] = 2u8
+    assert tame_reach(gp, 1u64) == 1000.0f32
+    gp.targeting_range[1] = 3u8
+    assert tame_reach(gp, 1u64) == 6680.0f32
+}

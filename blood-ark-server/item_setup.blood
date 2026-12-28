@@ -32,7 +32,8 @@ pub struct ItemSetup {
 
 /// The item of class `c`, new or with its skin just taken off: both leave what the class says.
 /// @derived ShooterGameServer.pdb UPrimalItem::InitializeItem (0x007eba00), UPrimalItem::CacheFolderPath (0x007ac970), UPrimalItem::GetStructureToBuild (0x00833010), UPrimalItem::GetEngramRequirementLevel (0x0082b3d0)
-fn set_up_item(c: ClassSettings, is_blueprint: bool) -> ItemSetup {
+fn set_up_item(c: ClassSettings, asked_as_blueprint: bool) -> ItemSetup {
+    let is_blueprint = asked_as_blueprint || c.on("bIsBlueprint")
     let folders = Vec.new<str>()
     let listed = c.list("DefaultFolderPaths")
     for i in 0..listed.len() { folders.push(listed[i].as_text()) }

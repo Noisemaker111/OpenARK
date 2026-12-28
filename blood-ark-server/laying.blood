@@ -125,6 +125,14 @@ priv fn ArkServer.has_mate(srv: ArkServer, i: u64, range: f32) -> bool {
     false
 }
 
+/// A grown tame of a kind with sexes has the mate boost while one of the other sex is near.
+/// @derived ShooterGameServer.pdb APrimalDinoCharacter::UpdateMateBoost (0x00695cd0) bUsesGender, bIsBaby, MateBoostRange, bPreventMateBoost
+fn ArkServer.look_for_mate(mut srv: ArkServer, i: u64, f: LayFacts) {
+    let boosted = f.uses_gender && srv.gameplay.is_baby[i] == 0u8 && srv.rule_value("PreventMateBoost") == 0.0f32 && srv.has_mate(i, f.mate_range)
+    let was = srv.gameplay.held_back[i]
+    srv.gameplay.held_back[i] = if boosted { was | HAS_MATE } else { was & (255u8 - HAS_MATE) }
+}
+
 /// Whether another egg may lie at actor `i`.
 /// @derived ShooterGameServer.pdb APrimalDinoCharacter::AllowNewEggAtLocation (0x00678310)
 priv fn ArkServer.room_for_egg(srv: ArkServer, i: u64, own: Vec<(u16, f32)>) -> bool {
@@ -194,6 +202,7 @@ pub fn ArkServer.step_laying(mut srv: ArkServer) needs { std.sys.Fs } {
         let species = srv.gameplay.species_id[i].to_u64()
         if species >= srv.laying.facts.len() { continue }
         let .Some(f) = srv.laying.facts[species] else { continue }
+        srv.look_for_mate(i, f)
         srv.try_lay(i, f)
         if f.dung_max > 0.0f32 {
             let eaten = srv.gameplay.food_drain_rate[i] * srv.multipliers.food_drain_mult

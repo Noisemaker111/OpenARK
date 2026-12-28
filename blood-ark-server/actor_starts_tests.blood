@@ -1,0 +1,56 @@
+namespace blood_ark_server
+
+// The server's code names none of these classes: it finds what they run by their own cooked scripts.
+
+@tag("game-files")
+test "starts: a structure's own script runs as it is first shown, once" {
+    provide { std.sys.Host } {
+        let srv = lone_survivor("Starts")
+        srv.load_structure_class("BeeHive_C")
+        let kind = srv.structures.loaded_kind("BeeHive_C")
+        assert kind != STRUCT_NONE && srv.structure_starts(kind)
+        let set = srv.structures.place_structure(PlaceStructureRequest {
+            kind, build_location: Vec3.new(srv.actors.px[0], srv.actors.py[0], srv.actors.pz[0]), build_yaw: 0.0f32,
+            parent_guid: NetworkGuid.invalid(), snap_point_cycle: 0i32, want_snap: false,
+            owner_tribe_id: srv.gameplay.targeting_team[0], owner_steam_id: 0u64,
+        }, "Builder", "", srv.collision, mut srv.guid_cache)
+        let .Placed { structure_idx: si, .. } = set else { assert false; return }
+        srv.start_structure(si)
+        let ran = match srv.creature_scripts.rt { .Some(rt) => rt.host.memory.objects.len(), .None => 0u64 }
+        assert srv.structure_scripts.begun.contains(srv.structures.structures[si].structure_id)
+        srv.start_structure(si)
+        assert (match srv.creature_scripts.rt { .Some(rt) => rt.host.memory.objects.len(), .None => 0u64 }) == ran
+    }
+}
+
+@tag("game-files")
+test "starts: what a script spawns runs its own start scripts when its spawning is finished" {
+    provide { std.sys.Host } {
+        let srv = lone_survivor("Spawns")
+        let rt = ServerBpRuntime.new(true)
+        rt.load_with_needs(srv.dino_registry.roots.clone(), "/Game/PrimalEarth/Structures/BeeHive/BeeHive")?
+        let maker = rt.host.memory.spawn_object("Maker", "Actor")
+        let begin: Vec<blood_ark_bpvm.Value> = [.Object(.Some(maker)), .Class(.Some("BeeHive_C")), .None]
+        let .Some(hive) = rt.call_function(maker, "BeginSpawningActorFromClass", begin)?.return_value.as_object() else { assert false; return }
+        assert rt.host.held(hive, "Health").as_f32() != 100.0f32
+        let finish: Vec<blood_ark_bpvm.Value> = [.Object(.Some(hive)), .None]
+        let _ = rt.call_function(maker, "FinishSpawningActor", finish)?
+        // Its script fills its health from its class's most.
+        assert rt.host.held(hive, "Health").as_f32() == 100.0f32
+    }
+}
+
+@tag("game-files")
+test "starts: a creature and its controller begin, the creature first" {
+    provide { std.sys.Host } {
+        let srv = lone_survivor("Creature")
+        let .Some(kind) = srv.ensure_dino_species("BogSpider_Character_BP_C") else { assert false; return }
+        let spider = srv.spawn_wild_dino(kind, Vec3.new(500.0f32, 700.0f32, 9000.0f32), -1.0e9f32, 10i32, 0.0f32)
+        srv.start_creature_script(spider)
+        let .Some(object) = srv.known_body(spider) else { assert false; return }
+        let .Some(rt) = srv.creature_scripts.rt else { assert false; return }
+        // Its start script writes down where it stands.
+        let kept = rt.host.held(object, "Climber_CurrReplicatedLoc").as_vector()
+        assert kept.x == 500.0f32 && kept.y == 700.0f32
+    }
+}

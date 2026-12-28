@@ -412,7 +412,7 @@ pub fn Vm.tick_world_events(
     for i in 0..fired_timers.len() {
         let tm = fired_timers[i]
         if eq_ignore_ascii_case(tm.func_name, "__lifespan_destroy") {
-            if host.is_a(tm.owner, "PrimalBuff") { host.lose_buff(tm.owner) } else if host.is_a(tm.owner, "ShooterProjectile") { host.end_shot(tm.owner) } else { host.destroy_actor(tm.owner) }
+            if host.is_a(tm.owner, "PrimalBuff") { host.lose_buff(tm.owner) } else if host.is_a(tm.owner, "ShooterProjectile") { host.end_shot(tm.owner) } else { host.leave_world(tm.owner) }
             timers_fired += 1
             dispatched.push("lifespan_destroy:${tm.owner.id}")
             continue

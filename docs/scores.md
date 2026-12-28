@@ -40,7 +40,7 @@ In a T3 box run `bash tools/server-box.sh` instead, with the same arguments: the
 
 ## Everything the real server does
 
-Everything the real server does, and which of it the Blood server has: `blood run ark-server-list -- match [--missing] [--families]`, from this checkout's source in under a second.
+Everything the real server does, and which of it the Blood server has: `blood run ark-server-list -- match [--missing] [--families] [--starts]`, from this checkout's source in under a second. `--starts` ranks the events nothing raises yet by how many scripts each would start.
 `bash tools/ark-server-list.sh` makes the list anew in under a minute from ARK's own program, decompiled code and cooked content (the first run fetches 17 GB).
 A program makes it, never a hand: calls both ways by the flags they are registered with, values kept in step with clients (`GetLifetimeReplicatedProps`), timed updates (ticks and the function each timer fires), every creature, item, structure, buff, engram and so on with the values it sets that the server's code reads, each such value once (`setting`), and every Blueprint function the server runs; mods the same way, under `mods:`.
 What no player can reach is left out by a rule read from the code (`content.blood`, `list.blood`), printed with its count and reason.

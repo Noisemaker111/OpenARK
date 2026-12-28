@@ -135,7 +135,7 @@ pub fn ArkNativeHost.raise(mut host: ArkNativeHost, object: ObjectId, event: str
 }
 
 /// As `raise`, for a script ARK only runs when the class says to.
-fn ArkNativeHost.raise_if(mut host: ArkNativeHost, object: ObjectId, flag: str, event: str, move args: Vec<Value>) -> Option<Value> {
+pub fn ArkNativeHost.raise_if(mut host: ArkNativeHost, object: ObjectId, flag: str, event: str, move args: Vec<Value>) -> Option<Value> {
     if !host.held_flag(object, flag) { return .None }
     host.raise(object, event, move args)
 }
