@@ -81,12 +81,12 @@ def player_status(a, status):
     return values
 
 
-def advance(world, frame):
+def advance(world, frame, seconds=1 / 30):
     a = world.ark
     a.set_global('GFrameCounter', struct.pack('<Q', frame))
     a.set(world.world, 'UWorld', 'FrameCounter', frame)
     a.set(world.world, 'UWorld', 'TimeSeconds', frame / 30)
-    a.call('FTimerManager::Tick', a.get(world.world, 'UWorld', 'TimerManager'), 1 / 30)
+    a.call('FTimerManager::Tick', a.get(world.world, 'UWorld', 'TimerManager'), seconds)
 
 
 def wake(session):
@@ -133,6 +133,7 @@ def wake(session):
         if tick == 2:
             a.call('AShooterCharacter::ServerGiveDefaultWeapon_Implementation', pawn)
         advance(world, start + tick)
+        a.call('UPrimalCharacterStatusComponent::TickStatus', get('MyCharacterStatusComponent'), 1 / 30, 1)
     if flags() != strings('rise', False, False) or first == flags():
         raise Unanswered('stock did not begin and finish getting up')
     weapon = get('CurrentWeapon')

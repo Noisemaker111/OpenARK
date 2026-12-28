@@ -158,6 +158,41 @@ class Program:
         return found
 
     @cached_property
+    def virtual_slots(self):
+        return image.cached("native-virtual-slots", native_codeview.virtual_slots)
+
+    @lru_cache(maxsize=8192)
+    def virtual_target(self, table, slot, r):
+        """Match the observed slot to one declaration and the implementation in this class or a base."""
+        label = self.a.names.get(table, "")
+        if not label.endswith("::`vftable'"):
+            return None
+        kind = label.rsplit("::", 1)[0]
+        if not self.a.layouts.known(kind) or self.a.u64(BASE+table+slot) != BASE+r:
+            return None
+        chain = [kind] + [t for offset, t in self.a.layouts.of(kind)[2] if offset == 0]
+        entries = {entry for t in chain for entry in self.virtual_slots.get((t, slot), ())}
+        if len(entries) != 1:
+            return None
+        method, (_, result, params, declared, _) = entries.pop()
+        for t in chain:
+            matches = []
+            for name, m in self.folded[r]:
+                if name != t+"::"+method:
+                    continue
+                try:
+                    sig = self.prototype(r, name, m)
+                except Unanswered:
+                    continue
+                if sig.member and clean(result) == clean(sig.result) and tuple(map(clean, params)) == tuple(map(clean, sig.params)):
+                    matches.append((name, m))
+            if len(matches) == 1:
+                return matches[0]
+            if matches or t == declared:
+                break
+        return None
+
+    @cached_property
     def layout_aliases(self):
         names = defaultdict(list)
         for t in self.a.layouts.places:
@@ -199,17 +234,42 @@ class Program:
         for obj, kind, size in frame.buffers.values():
             if obj <= this < obj + size:
                 kinds = self.receivers(kind, this-obj)
+        if not kinds and frame.level:
+            for obj, size, _, kind in frame.level.regions:
+                if obj <= this < obj + size:
+                    kinds = self.receivers(kind, this-obj)
+                    break
         if not kinds and frame.trace.parent:
             caller, base = frame.trace.parent
             if base and 0 <= this-base <= 1024*1024:
                 kinds = self.shared_receivers(caller, this-base)
-        choices = [(name, m) for name, m in self.folded[r] if m and name.rpartition("::")[0] in kinds]
-        if len(choices) == 1 and signature(self.signatures.get(choices[0][1], "")).member:
-            return choices[0]
+        if kinds:
+            choice = self.member_at(r, frozenset(kinds))
+            if choice:
+                return choice
         result = self.common_call(r)
         if not result:
             raise Unanswered("shared call address for " + self.names[r][0])
         return result
+
+    @lru_cache(maxsize=8192)
+    def member_at(self, r, kinds):
+        """Private procedure records also identify methods without a public symbol."""
+        choices = []
+        for name, m in self.folded[r]:
+            # A conversion's target may itself contain a namespace separator.
+            kind = name.partition("::operator ")[0] if "::operator " in name else name.rpartition("::")[0]
+            if kind not in kinds:
+                continue
+            try:
+                sig = self.prototype(r, name, m)
+            except Unanswered:
+                return None
+            if not sig.member or sig.owner and sig.owner != kind:
+                return None
+            choices.append((name, m))
+        if len(choices) == 1:
+            return choices[0]
 
     @lru_cache(maxsize=4096)
     def common_call(self, r):

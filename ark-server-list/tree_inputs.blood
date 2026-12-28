@@ -1,0 +1,98 @@
+/// Which creature uses which controller, and which trees it enters, resolved for that controller.
+/// The same subtree may lead to different trees on two controllers.
+namespace ark_server_list
+
+fn TreeNode.key(n: TreeNode) -> str {
+    if n.home.starts_with("/Game/") { n.home.clone() } else { "${n.home}.${n.class}" }
+}
+
+/// @derived ShooterGameServer.pdb UBTTask_RunBehavior::InjectNodes (0x0227a630) keeps an explicit
+/// BehaviorAsset and otherwise looks for the controller property, including its parents.
+fn TreeNode.subtree(n: TreeNode, classes: Vec<ClassFacts>, controller: Vec<u64>) -> str {
+    if !n.asset.is_empty() { return n.asset.clone() }
+    if n.property.is_empty() { return "" }
+    inherited(classes, controller, n.property)
+}
+
+struct TreeInputs {
+    controllers: Set<str> = Set.new<str>()
+    trees: Set<str> = Set.new<str>()
+    classes: Set<str> = Set.new<str>()
+    missing: Set<str> = Set.new<str>()
+    pairs: u64 = 0u64
+    lines: std.bytes.Bytes = std.bytes.Bytes.new()
+}
+
+fn TreeInputs.walk(mut out: TreeInputs, mind: str, chain: Vec<u64>, classes: Vec<ClassFacts>, trees: Map<str, Vec<TreeNode>>) {
+    let root = inherited(classes, chain, "BehaviourTree")
+    if !mind.is_empty() { out.lines.push_str("mind\t$mind\t$root\n") }
+    if chain.is_empty() { let _ = out.missing.insert(mind.clone()); return }
+    if root.is_empty() { return }
+    let todo: Vec<str> = [root.clone()]
+    let seen = Set.new<str>()
+    while !todo.is_empty() {
+        let path = todo.pop() catch { NotFound => break }
+        if !seen.insert(path.clone()) { continue }
+        let .Some(nodes) = trees.get_view(path) else { let _ = out.missing.insert(path.clone()); continue }
+        out.pairs += 1u64
+        let _ = out.trees.insert(path.clone())
+        for i in 0..nodes.len() {
+            let key = nodes[i].key()
+            let _ = out.classes.insert(key.clone())
+            let next = nodes[i].subtree(classes, chain)
+            if !mind.is_empty() { out.lines.push_str("node\t$mind\t$path\t${nodes[i].number}\t$key\t$next\n") }
+            if !next.is_empty() { todo.push(move next) }
+        }
+    }
+}
+
+/// Run from the kept list. A controller with no creature on the list still gets asked, and a creature
+/// whose controller inherits everything still uses it even when the controller sets nothing itself.
+fn tree_inputs(root: str, file: str) needs { std.sys.Fs, std.sys.Stdio, std.tasks.Tasks } fails { ReadFault } {
+    let kept = read_content_list(FOLDER)?
+    let all = read_content(root)
+    let trees = trees_of(all)
+    let classes = Vec.new<ClassFacts>()
+    let names = Map.new<str, u64>()
+    let packages = Map.new<str, u64>()
+    for i in 0..all.len() {
+        for j in 0..all[i].classes.len() {
+            let c = all[i].classes[j]
+            names.insert(c.name.clone(), classes.len())
+            packages.insert(c.package.clone(), classes.len())
+            classes.push(c.clone())
+        }
+    }
+    let out = TreeInputs {}
+    let bodies = 0u64
+    for i in 0..kept.entries.len() {
+        let e = kept.entries[i]
+        if e.from != "ARK" || !e.left_out.is_empty() { continue }
+        if e.kind == "creature mind" { let _ = out.controllers.insert(e.key.clone()) }
+        if e.kind != "creature" { continue }
+        let body = class_line(classes, names, packages, e.key)
+        if body.is_empty() { let _ = out.missing.insert(e.key.clone()) }
+        let mind = inherited(classes, body, "AIControllerClass")
+        out.lines.push_str("body\t${e.key}\t$mind\n")
+        if mind.starts_with("/Game/") { let _ = out.controllers.insert(move mind) }
+        bodies += 1u64
+    }
+    let minds = out.controllers.items_view()
+    for i in 0..minds.len() {
+        let line = class_line(classes, names, packages, minds[i])
+        out.walk(minds[i], line, classes, trees)
+    }
+    for i in 0..kept.entries.len() {
+        let e = kept.entries[i]
+        if e.kind == "tree node" && e.left_out.is_empty() && !out.classes.contains(e.key) { let _ = out.missing.insert(e.key.clone()) }
+    }
+    let used = out.classes.items_view()
+    for i in 0..used.len() {
+        if used[i].starts_with("/Game/") && !packages.contains(used[i]) { let _ = out.missing.insert(used[i].clone()) }
+    }
+    let absent = out.missing.items_view()
+    for i in 0..absent.len() { say("unresolved\t${absent[i]}") }
+    say("$bodies creatures, ${minds.len()} controllers, ${out.trees.len()} trees, ${out.pairs} controller/tree pairs, ${out.classes.len()} node classes")
+    if !absent.is_empty() { fail ReadFault { what: "${absent.len()} packages or classes unresolved, no inputs written" } }
+    save(file, std.mem.take(mut out.lines))?
+}

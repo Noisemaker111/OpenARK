@@ -764,8 +764,8 @@ priv fn ArkServer.refresh_stasis(mut srv: ArkServer) {
             for p in 0..players.len() {
                 if past_any_bounds(players[p], here, srv.widest_stasis, WAKE_HALF_SIZE_CM) { continue }
                 let species = srv.gameplay.species_id[i].to_u64()
-                let range = if species < srv.dino_ai.len() && srv.dino_ai[species] is .Some(a) { a.net_range } else { 0.0f32 }
-                if in_wake_box(players[p], here, stasis_extent(srv.gameplay.ai[i].stasis_radius, srv.actors.yaw[i]), range) { asleep = false }
+                let range = if species < srv.dino_ai.len() && srv.dino_ai[species] is .Some(a) { a.told.range } else { 0.0f32 }
+                if in_wake_box(players[p], here, stasis_extent(srv.gameplay.ai[i].told.size(), srv.actors.yaw[i]), range) { asleep = false }
             }
         }
         if asleep && srv.gameplay.stasis[i] == 0u8 && srv.ask_creature(i, "BPPreventStasis", .StaysAwake) == .Some(true) { asleep = false }

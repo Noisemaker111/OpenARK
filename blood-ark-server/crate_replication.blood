@@ -79,8 +79,8 @@ priv fn ArkServer.crate_relevant(srv: ArkServer, pi: u64, i: u64) -> bool {
     if srv.world_events.crates[i].state == SUPPLY_STATE_EXPIRED { return false }
     let .Some(ai) = srv.peers[pi].player_actor_idx else { return false }
     let .Some(ri) = srv.crate_rules(srv.world_events.crates[i].package) else { return false }
-    if srv.drops.rules[ri].always_relevant { return true }
-    srv.in_net_range(ai, srv.world_events.crates[i].x, srv.world_events.crates[i].y, srv.world_events.crates[i].ground_z, srv.drops.rules[ri].cull_squared)
+    let far_sq = srv.dist_sq_from(ai, srv.world_events.crates[i].x, srv.world_events.crates[i].y, srv.world_events.crates[i].ground_z)
+    srv.drops.rules[ri].told.tells(Onlooker { far_sq, solid: true })
 }
 
 /// The slot in which peer `pi` has crate `id` open.
