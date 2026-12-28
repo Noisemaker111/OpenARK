@@ -28,20 +28,69 @@ exact	animation	AEFVariableKeyLerp<4>::GetBoneAtomRotation
 exact	animation	AEFVariableKeyLerp<5>::GetBoneAtomRotation
 exact	animation	AEFVariableKeyLerp<6>::GetBoneAtomRotation
 exact	animation	AEFVariableKeyLerp<6>::GetBoneAtomTranslation
+exact	animation	FAnimMontageInstance::Advance
+there	animation	FAnimMontageInstance::HandleEvents
+there	animation	FAnimMontageInstance::JumpToSectionName
+there	animation	FAnimMontageInstance::RefreshNextPrevSections
+there	animation	FAnimMontageInstance::SetNextSectionID
+there	animation	FAnimMontageInstance::Stop
+there	animation	FAnimMontageInstance::Terminate
 there	animation	FAnimNode_BlendListBase::Initialize
 there	animation	FAnimNode_BlendListBase::Update
+there	animation	FAnimNode_SequencePlayer::Initialize
 there	animation	FAnimNode_SequencePlayer::Update
+there	animation	FAnimNode_Slot::Update
 there	animation	FAnimNode_StateMachine::Evaluate
 there	animation	FAnimNode_StateMachine::EvaluateTransitionStandardBlend
 exact	animation	FAnimNode_StateMachine::GetStateWeight
 there	animation	FAnimNode_StateMachine::SetState
 there	animation	FAnimNode_StateMachine::Update
+there	animation	FAnimSegment::ConvertTrackPosToAnimPos
+there	animation	FAnimSegment::GetAnimNotifiesFromTrackPositions
+there	animation	FAnimSegment::GetLength
+there	animation	FAnimSegment::GetValidPlayRate
 there	animation	FAnimationRuntime::BlendPosesTogether
 there	animation	FAnimationRuntime::NormalizeRotations
 exact	animation	FAnimationRuntime::TickBlendWeight
 there	animation	FQuatFloat32NoW::ToQuat
 there	animation	FQuatIntervalFixed32NoW::ToQuat
+there	animation	UAnimInstance::AddAnimNotifies
+there	animation	UAnimInstance::ClearSlotNodeWeights
+there	animation	UAnimInstance::GetSlotWeight
+there	animation	UAnimInstance::Montage_Advance
+exact	animation	UAnimInstance::Montage_GetIsStopped
+exact	animation	UAnimInstance::Montage_GetPlayRate
+exact	animation	UAnimInstance::Montage_GetPosition
+exact	animation	UAnimInstance::Montage_IsActive
+exact	animation	UAnimInstance::Montage_IsPlaying
+exact	animation	UAnimInstance::Montage_JumpToSection
+exact	animation	UAnimInstance::Montage_JumpToSectionsEnd
+exact	animation	UAnimInstance::Montage_Play
+exact	animation	UAnimInstance::Montage_Play_WithBlending
+exact	animation	UAnimInstance::Montage_SetNextSection
+exact	animation	UAnimInstance::Montage_SetPlayRate
+exact	animation	UAnimInstance::Montage_SetPosition
+exact	animation	UAnimInstance::Montage_Stop
+there	animation	UAnimInstance::Montage_UpdateWeight
+exact	animation	UAnimInstance::StopAllMontages
+exact	animation	UAnimInstance::StopAllMontagesByGroupName
+there	animation	UAnimInstance::TriggerAnimNotifies
+there	animation	UAnimInstance::UpdateAnimation
+there	animation	UAnimInstance::UpdateSlotNodeWeight
+there	animation	UAnimMontage::FindFirstBranchingPoint
+there	animation	UAnimMontage::GetAnimCompositeSectionIndexFromPos
+there	animation	UAnimMontage::GetGroupName
+there	animation	UAnimMontage::GetSectionIndex
+there	animation	UAnimMontage::GetSectionLength
+there	animation	UAnimMontage::GetSectionStartAndEndTime
+there	animation	UAnimMontage::HasValidSlotSetup
+there	animation	UAnimMontage::IsValidAdditive
+there	animation	UAnimMontage::IsValidSlot
+there	animation	UAnimMontage::IsWithinPos
+there	animation	UAnimSequence::IsValidAdditive
 there	animation	USkeletalMeshComponent::RefreshBoneTransforms
+there	animation	USkeleton::BuildSlotToGroupMap
+there	animation	USkeleton::GetSlotGroupName
 there	answering	AActor::PostNetReceiveLocationAndRotation
 there	answering	APrimalDinoCharacter::Tick
 there	answering	APrimalStructureDoor::TryMultiUse
@@ -534,6 +583,8 @@ there	shared	SScrollBar::ShouldBeVisible
 there	shared	SScrollBox::Construct
 there	shared	SScrollBox::ConstructScrollBar
 there	shared	SWidget::CacheDesiredSize
+there	shared	UAnimSequenceBase::GetAnimNotifies
+there	shared	UAnimSequenceBase::GetAnimNotifiesFromDeltaPositions
 there	shared	UBorderSlot::BuildSlot
 there	shared	UClass::GetDefaultObject
 exact	shared	UGameplayStatics::PlaySoundAtLocation
@@ -662,6 +713,7 @@ there	value it takes in	AMatineeActor::bLooping
 there	value it takes in	APawn::Controller
 there	value it takes in	APawn::RemoteViewPitch
 there	value it takes in	APlayerState::Ping
+there	value it takes in	APlayerState::StartTime
 there	value it takes in	APrimalDinoCharacter::DinoID1
 there	value it takes in	APrimalDinoCharacter::DinoID2
 there	value it takes in	APrimalDinoCharacter::Rider
@@ -755,7 +807,8 @@ there	widget	UWidgetBlueprintGeneratedClass::InitializeWidget
 there	widget	UWidgetTree::FindWidget
 16287 there	material	of the content
 12504 there	mesh	of the content
-5511 there	moving picture	of the content
+1 there	moving picture	of the content
 12952 there	sound	of the content
+15045 exact	moving picture	proven of the content
 1899 exact	particle system	proven of the content
 5549 exact	sound	proven of the content
