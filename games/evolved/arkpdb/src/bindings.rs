@@ -329,6 +329,8 @@ pub const GAME_FIELDS: &[(&str, &str)] = &[
     ("AShooterCharacter", "RidingDino"),
     ("AShooterCharacter", "MountedDino"),
     ("AShooterCharacter", "CurrentWeapon"),
+    ("AActor", "bHidden"),
+    ("UPrimitiveComponent", "bOwnerNoSee"),
     ("AShooterCharacter", "MyCharacterStatusComponent"),
     ("AShooterCharacter", "MyInventoryComponent"),
     ("AShooterCharacter", "TribeName"),
