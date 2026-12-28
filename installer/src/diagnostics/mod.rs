@@ -30,6 +30,8 @@ pub const FIRST_COLLECT: Duration = Duration::from_secs(1);
 pub const POLL_EVERY: Duration = Duration::from_secs(5);
 pub const COLLECT_EVERY: Duration = Duration::from_secs(60);
 const SEND_TIMEOUT_SECS: u64 = 10;
+/// How far an eventless log may grow before its cursor is saved.
+const SAVE_CURSOR_EVERY: u64 = 64 * 1024;
 
 static WAKE: OnceLock<(Mutex<u64>, Condvar)> = OnceLock::new();
 
@@ -364,7 +366,9 @@ pub fn run_once(insts: &[Install], scrubber: &Scrubber) -> Result<usize, String>
     }
     let now_sys = SystemTime::now();
     let now = collect::unix(now_sys);
+    let read_before: u64 = st.cursors.values().sum();
     let mut built = collect_into(&mut st, insts, scrubber, now_sys, true);
+    let read_far = st.cursors.values().sum::<u64>().abs_diff(read_before) >= SAVE_CURSOR_EVERY;
     if let Some(log_path) = crate::app_crash::log_path() {
         if let Some(r) = collect_app_log(&mut st, &log_path, scrubber, now, true) {
             built.push(r);
@@ -379,8 +383,9 @@ pub fn run_once(insts: &[Install], scrubber: &Scrubber) -> Result<usize, String>
     }
     let will_send = st.send_budget(now) > 0;
     let res = if will_send { send_queued(&mut st, now) } else { Ok(0) };
-    // Avoid rewriting diagnostics.json every 5 s when completely idle.
-    if (collected || will_send) && load().enabled {
+    // Nothing to write when idle. A log that grew without an event still moves the cursor on, or every
+    // pass would read it all again.
+    if (collected || will_send || read_far) && load().enabled {
         save(&st)?;
     }
     res
