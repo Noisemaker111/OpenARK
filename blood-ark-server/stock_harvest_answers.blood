@@ -3,6 +3,18 @@ namespace blood_ark_server
 
 const HARVEST_HIT: str = "FAttachedInstancedHarvestingElement::ReceiveComponentDamage"
 
+const LEFT_BY_DEAD: str = "APrimalCharacter::Die"
+
+/// What a dead creature is harvested as and how much of it there is, by what the server reads of its class.
+fn remains_of(roots: ArkMapRoots, q: StockAnswer) -> Vec<f32> needs { std.sys.Fs } {
+    let (package, sizing) = read_dead_body(roots, q.subject)
+    let full = load_harvest_class(roots, package)
+    let .Some(class) = full else { return [-1.0f32, 0.0f32] }
+    let (tamed, age, says) = (q.inputs[2] == "1", answer_f32(q.inputs[1]), answer_f32(q.inputs[4]))
+    let least: Option<f32> = if sizing.asks_least && says >= 0.0f32 { .Some(says) } else { .None }
+    [name_number(package), sizing.holds(class.health, answer_f32(q.inputs[0]), if tamed && age < 1.0f32 { .Some(age) } else { .None }, answer_f32(q.inputs[3]), least)]
+}
+
 /// The component asked about, as the server's own loader reads it.
 struct AskedHarvest {
     book: HarvestBook
