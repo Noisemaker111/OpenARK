@@ -118,6 +118,72 @@ pub fn AActor.find_component_by_class(this: AActor, arg0: TSubclassOf_UActorComp
     (if (way3 == 1u8) { 0u64 } else { v16 })
 }
 
+/// @derived ShooterGame.exe AActor::GetActorForwardVector
+pub fn AActor.get_actor_forward_vector(this: AActor, program: ArkProgram, this_root_component: USceneComponent) -> FVector {
+    let v1 = this.root_component == 0u64
+    let v2 = if v1 { 0.0f32 } else { this_root_component.component_to_world_rotation_x }
+    let v3 = 0.0f32 * v2
+    let v4 = if v1 { 1.0f32 } else { this_root_component.component_to_world_rotation_w }
+    let v5 = if v1 { 0.0f32 } else { this_root_component.component_to_world_rotation_y }
+    let v6 = 0.0f32 * v5
+    let v7 = if v1 { 0.0f32 } else { this_root_component.component_to_world_rotation_z }
+    let v8 = 0.0f32 * v7
+    let v9 = (((v3 * program.qmulti_sign_mask0_m128_f32_0) + (v4 * std.f32.from_bits((std.f32.to_bits(program.xyz_mask_m128_f32_0) & 0x3f800000u32)))) + (v6 * program.qmulti_sign_mask1_m128_f32_0)) + (v8 * program.qmulti_sign_mask2_m128_f32_0)
+    let v10 = program.qinv_sign_mask_m128_f32_3 * v4
+    let v11 = v4 * 0.0f32
+    let v12 = ((((std.f32.from_bits((std.f32.to_bits(program.xyz_mask_m128_f32_0) & 0x3f800000u32)) * v2) * program.qmulti_sign_mask0_m128_f32_3) + v11) + (v6 * program.qmulti_sign_mask1_m128_f32_3)) + (v8 * program.qmulti_sign_mask2_m128_f32_3)
+    let v13 = program.qinv_sign_mask_m128_f32_0 * v2
+    let v14 = (((v3 * program.qmulti_sign_mask0_m128_f32_1) + v11) + (v6 * program.qmulti_sign_mask1_m128_f32_1)) + ((std.f32.from_bits((std.f32.to_bits(program.xyz_mask_m128_f32_0) & 0x3f800000u32)) * v7) * program.qmulti_sign_mask2_m128_f32_1)
+    let v15 = program.qinv_sign_mask_m128_f32_2 * v7
+    let v16 = (((v3 * program.qmulti_sign_mask0_m128_f32_2) + v11) + ((std.f32.from_bits((std.f32.to_bits(program.xyz_mask_m128_f32_0) & 0x3f800000u32)) * v5) * program.qmulti_sign_mask1_m128_f32_2)) + (v8 * program.qmulti_sign_mask2_m128_f32_2)
+    let v17 = program.qinv_sign_mask_m128_f32_1 * v5
+    FVector { x: ((((((v9 * v10) * program.qmulti_sign_mask0_m128_f32_0) + (v12 * v13)) + ((v14 * v15) * program.qmulti_sign_mask1_m128_f32_0)) + ((v16 * v17) * program.qmulti_sign_mask2_m128_f32_0)) + (0.0f32 * (if v1 { 0.0f32 } else { this_root_component.component_to_world_translation_x }))), y: ((((((v9 * v15) * program.qmulti_sign_mask0_m128_f32_1) + (v12 * v17)) + ((v14 * v10) * program.qmulti_sign_mask1_m128_f32_1)) + ((v16 * v13) * program.qmulti_sign_mask2_m128_f32_1)) + (0.0f32 * (if v1 { 0.0f32 } else { this_root_component.component_to_world_translation_y }))), z: ((((((v9 * v17) * program.qmulti_sign_mask0_m128_f32_2) + (v12 * v15)) + ((v14 * v13) * program.qmulti_sign_mask1_m128_f32_2)) + ((v16 * v10) * program.qmulti_sign_mask2_m128_f32_2)) + (0.0f32 * (if v1 { 0.0f32 } else { this_root_component.component_to_world_translation_z }))) }
+}
+
+/// @derived ShooterGame.exe AActor::GetActorRightVector
+pub fn AActor.get_actor_right_vector(this: AActor, program: ArkProgram, this_root_component: USceneComponent) -> FVector {
+    let v1 = this.root_component == 0u64
+    let v2 = if v1 { 0.0f32 } else { this_root_component.component_to_world_rotation_x }
+    let v3 = 0.0f32 * v2
+    let v4 = if v1 { 1.0f32 } else { this_root_component.component_to_world_rotation_w }
+    let v5 = v4 * 0.0f32
+    let v6 = if v1 { 0.0f32 } else { this_root_component.component_to_world_rotation_y }
+    let v7 = 0.0f32 * v6
+    let v8 = if v1 { 0.0f32 } else { this_root_component.component_to_world_rotation_z }
+    let v9 = (((v3 * program.qmulti_sign_mask0_m128_f32_0) + v5) + (v7 * program.qmulti_sign_mask1_m128_f32_0)) + ((std.f32.from_bits((std.f32.to_bits(program.xyz_mask_m128_f32_1) & 0x3f800000u32)) * v8) * program.qmulti_sign_mask2_m128_f32_0)
+    let v10 = program.qinv_sign_mask_m128_f32_3 * v4
+    let v11 = 0.0f32 * v8
+    let v12 = (((v3 * program.qmulti_sign_mask0_m128_f32_3) + v5) + ((std.f32.from_bits((std.f32.to_bits(program.xyz_mask_m128_f32_1) & 0x3f800000u32)) * v6) * program.qmulti_sign_mask1_m128_f32_3)) + (v11 * program.qmulti_sign_mask2_m128_f32_3)
+    let v13 = program.qinv_sign_mask_m128_f32_0 * v2
+    let v14 = (((v3 * program.qmulti_sign_mask0_m128_f32_1) + (v4 * std.f32.from_bits((std.f32.to_bits(program.xyz_mask_m128_f32_1) & 0x3f800000u32)))) + (v7 * program.qmulti_sign_mask1_m128_f32_1)) + (v11 * program.qmulti_sign_mask2_m128_f32_1)
+    let v15 = program.qinv_sign_mask_m128_f32_2 * v8
+    let v16 = ((((std.f32.from_bits((std.f32.to_bits(program.xyz_mask_m128_f32_1) & 0x3f800000u32)) * v2) * program.qmulti_sign_mask0_m128_f32_2) + v5) + (v7 * program.qmulti_sign_mask1_m128_f32_2)) + (v11 * program.qmulti_sign_mask2_m128_f32_2)
+    let v17 = program.qinv_sign_mask_m128_f32_1 * v6
+    FVector { x: ((((((v9 * v10) * program.qmulti_sign_mask0_m128_f32_0) + (v12 * v13)) + ((v14 * v15) * program.qmulti_sign_mask1_m128_f32_0)) + ((v16 * v17) * program.qmulti_sign_mask2_m128_f32_0)) + (0.0f32 * (if v1 { 0.0f32 } else { this_root_component.component_to_world_translation_x }))), y: ((((((v9 * v15) * program.qmulti_sign_mask0_m128_f32_1) + (v12 * v17)) + ((v14 * v10) * program.qmulti_sign_mask1_m128_f32_1)) + ((v16 * v13) * program.qmulti_sign_mask2_m128_f32_1)) + (0.0f32 * (if v1 { 0.0f32 } else { this_root_component.component_to_world_translation_y }))), z: ((((((v9 * v17) * program.qmulti_sign_mask0_m128_f32_2) + (v12 * v15)) + ((v14 * v13) * program.qmulti_sign_mask1_m128_f32_2)) + ((v16 * v10) * program.qmulti_sign_mask2_m128_f32_2)) + (0.0f32 * (if v1 { 0.0f32 } else { this_root_component.component_to_world_translation_z }))) }
+}
+
+/// @derived ShooterGame.exe AActor::GetActorUpVector
+pub fn AActor.get_actor_up_vector(this: AActor, program: ArkProgram, this_root_component: USceneComponent) -> FVector {
+    let v1 = this.root_component == 0u64
+    let v2 = if v1 { 0.0f32 } else { this_root_component.component_to_world_rotation_x }
+    let v3 = 0.0f32 * v2
+    let v4 = if v1 { 1.0f32 } else { this_root_component.component_to_world_rotation_w }
+    let v5 = v4 * 0.0f32
+    let v6 = if v1 { 0.0f32 } else { this_root_component.component_to_world_rotation_y }
+    let v7 = if v1 { 0.0f32 } else { this_root_component.component_to_world_rotation_z }
+    let v8 = 0.0f32 * v7
+    let v9 = (((v3 * program.qmulti_sign_mask0_m128_f32_0) + v5) + ((std.f32.from_bits((std.f32.to_bits(program.xyz_mask_m128_f32_2) & 0x3f800000u32)) * v6) * program.qmulti_sign_mask1_m128_f32_0)) + (v8 * program.qmulti_sign_mask2_m128_f32_0)
+    let v10 = program.qinv_sign_mask_m128_f32_3 * v4
+    let v11 = 0.0f32 * v6
+    let v12 = (((v3 * program.qmulti_sign_mask0_m128_f32_3) + v5) + (v11 * program.qmulti_sign_mask1_m128_f32_3)) + ((std.f32.from_bits((std.f32.to_bits(program.xyz_mask_m128_f32_2) & 0x3f800000u32)) * v7) * program.qmulti_sign_mask2_m128_f32_3)
+    let v13 = program.qinv_sign_mask_m128_f32_0 * v2
+    let v14 = ((((std.f32.from_bits((std.f32.to_bits(program.xyz_mask_m128_f32_2) & 0x3f800000u32)) * v2) * program.qmulti_sign_mask0_m128_f32_1) + v5) + (v11 * program.qmulti_sign_mask1_m128_f32_1)) + (v8 * program.qmulti_sign_mask2_m128_f32_1)
+    let v15 = program.qinv_sign_mask_m128_f32_2 * v7
+    let v16 = (((v3 * program.qmulti_sign_mask0_m128_f32_2) + (v4 * std.f32.from_bits((std.f32.to_bits(program.xyz_mask_m128_f32_2) & 0x3f800000u32)))) + (v11 * program.qmulti_sign_mask1_m128_f32_2)) + (v8 * program.qmulti_sign_mask2_m128_f32_2)
+    let v17 = program.qinv_sign_mask_m128_f32_1 * v6
+    FVector { x: ((((((v9 * v10) * program.qmulti_sign_mask0_m128_f32_0) + (v12 * v13)) + ((v14 * v15) * program.qmulti_sign_mask1_m128_f32_0)) + ((v16 * v17) * program.qmulti_sign_mask2_m128_f32_0)) + (0.0f32 * (if v1 { 0.0f32 } else { this_root_component.component_to_world_translation_x }))), y: ((((((v9 * v15) * program.qmulti_sign_mask0_m128_f32_1) + (v12 * v17)) + ((v14 * v10) * program.qmulti_sign_mask1_m128_f32_1)) + ((v16 * v13) * program.qmulti_sign_mask2_m128_f32_1)) + (0.0f32 * (if v1 { 0.0f32 } else { this_root_component.component_to_world_translation_y }))), z: ((((((v9 * v17) * program.qmulti_sign_mask0_m128_f32_2) + (v12 * v15)) + ((v14 * v13) * program.qmulti_sign_mask1_m128_f32_2)) + ((v16 * v10) * program.qmulti_sign_mask2_m128_f32_2)) + (0.0f32 * (if v1 { 0.0f32 } else { this_root_component.component_to_world_translation_z }))) }
+}
+
 /// @derived ShooterGame.exe AActor::GetComponentByCustomTag
 pub fn AActor.get_component_by_custom_tag(this: AActor, arg0: u64, this_owned_components_each_at: Vec<UActorComponent>, mut heard: Heard) -> u64 {
     let x1: u32 = 0
@@ -2857,9 +2923,107 @@ pub fn FBox.build_aabb(arg0: FVector, arg1: FVector) -> FBox {
     FBox { min_x: (arg0.x - arg1.x), min_y: (arg0.y - arg1.y), min_z: (arg0.z - arg1.z), max_x: (arg1.x + arg0.x), max_y: (arg1.y + arg0.y), max_z: (arg1.z + arg0.z), is_valid: 1u8 }
 }
 
+/// @derived ShooterGame.exe FBox::TransformBy#1
+pub fn FBox.transform_by_1(this: FBox, arg0: FMatrix, program: ArkProgram) -> FBox {
+    let v1 = this.is_valid == 0u8
+    let v2 = (this.max_y + this.min_y) * 0.5f32
+    let v3 = (this.max_x + this.min_x) * 0.5f32
+    let v4 = (this.max_z + this.min_z) * 0.5f32
+    let v5 = (((v2 * arg0.m_4) + (v3 * arg0.m_0)) + (v4 * arg0.m_8)) + arg0.m_12
+    let v6 = (this.max_y - this.min_y) * 0.5f32
+    let v7 = (this.max_x - this.min_x) * 0.5f32
+    let v8 = (this.max_z - this.min_z) * 0.5f32
+    let v9 = (std.f32.from_bits((std.f32.to_bits((v6 * arg0.m_4)) & std.f32.to_bits(program.sign_mask_m128_f32_0))) + std.f32.from_bits((std.f32.to_bits(program.sign_mask_m128_f32_0) & std.f32.to_bits((v7 * arg0.m_0))))) + std.f32.from_bits((std.f32.to_bits(program.sign_mask_m128_f32_0) & std.f32.to_bits((v8 * arg0.m_8))))
+    let v10 = (((v2 * arg0.m_5) + (v3 * arg0.m_1)) + (v4 * arg0.m_9)) + arg0.m_13
+    let v11 = (std.f32.from_bits((std.f32.to_bits((v6 * arg0.m_5)) & std.f32.to_bits(program.sign_mask_m128_f32_1))) + std.f32.from_bits((std.f32.to_bits(program.sign_mask_m128_f32_1) & std.f32.to_bits((v7 * arg0.m_1))))) + std.f32.from_bits((std.f32.to_bits(program.sign_mask_m128_f32_1) & std.f32.to_bits((v8 * arg0.m_9))))
+    let v12 = (((v2 * arg0.m_6) + (v3 * arg0.m_2)) + (v4 * arg0.m_10)) + arg0.m_14
+    let v13 = (std.f32.from_bits((std.f32.to_bits((v6 * arg0.m_6)) & std.f32.to_bits(program.sign_mask_m128_f32_2))) + std.f32.from_bits((std.f32.to_bits(program.sign_mask_m128_f32_2) & std.f32.to_bits((v7 * arg0.m_2))))) + std.f32.from_bits((std.f32.to_bits(program.sign_mask_m128_f32_2) & std.f32.to_bits((v8 * arg0.m_10))))
+    FBox { min_x: (if v1 { 0.0f32 } else { (v5 - v9) }), min_y: (if v1 { 0.0f32 } else { (v10 - v11) }), min_z: (if v1 { 0.0f32 } else { (v12 - v13) }), max_x: (if v1 { 0.0f32 } else { (v9 + v5) }), max_y: (if v1 { 0.0f32 } else { (v11 + v10) }), max_z: (if v1 { 0.0f32 } else { (v13 + v12) }), is_valid: (if v1 { 0u8 } else { 1u8 }) }
+}
+
+/// @derived ShooterGame.exe FBox::TransformBy#2
+pub fn FBox.transform_by_2(this: FBox, arg0: FTransform, program: ArkProgram, mut heard: Heard) -> FBox {
+    let v1 = this.is_valid == 0u8
+    let v2 = (this.max_y + this.min_y) * 0.5f32
+    let v3 = arg0.rotation_y + arg0.rotation_y
+    let v4 = arg0.rotation_x * v3
+    let v5 = arg0.rotation_z + arg0.rotation_z
+    let v6 = arg0.rotation_w * v5
+    let v7 = arg0.scale3_d_y * (v4 - v6)
+    let v8 = (this.max_x + this.min_x) * 0.5f32
+    let v9 = arg0.rotation_z * v5
+    let v10 = arg0.rotation_y * v3
+    let v11 = std.f32.to_bits(((program.float_one_m128_f32_0 - (v9 + v10)) * arg0.scale3_d_x)) & std.f32.to_bits(program.xyz_mask_m128_f32_0_)
+    let v12 = (this.max_z + this.min_z) * 0.5f32
+    let v13 = arg0.rotation_w * v3
+    let v14 = arg0.rotation_x * v5
+    let v15 = (v13 + v14) * arg0.scale3_d_z
+    let v16 = (((v2 * v7) + (v8 * std.f32.from_bits(v11))) + (v12 * v15)) + arg0.translation_x
+    let v17 = (this.max_y - this.min_y) * 0.5f32
+    let v18 = (this.max_x - this.min_x) * 0.5f32
+    let v19 = (this.max_z - this.min_z) * 0.5f32
+    let v20 = (std.f32.from_bits((std.f32.to_bits(program.sign_mask_m128_f32_0) & std.f32.to_bits((v17 * v7)))) + std.f32.from_bits((std.f32.to_bits(program.sign_mask_m128_f32_0) & std.f32.to_bits((v18 * std.f32.from_bits(v11)))))) + std.f32.from_bits((std.f32.to_bits(program.sign_mask_m128_f32_0) & std.f32.to_bits((v19 * v15))))
+    let v21 = arg0.rotation_x + arg0.rotation_x
+    let v22 = arg0.rotation_x * v21
+    let v23 = std.f32.to_bits(((program.float_one_m128_f32_1 - (v9 + v22)) * arg0.scale3_d_y)) & std.f32.to_bits(program.xyz_mask_m128_f32_1_)
+    let v24 = (v6 + v4) * arg0.scale3_d_x
+    let v25 = arg0.rotation_y * v5
+    let v26 = arg0.rotation_w * v21
+    let v27 = arg0.scale3_d_z * (v25 - v26)
+    let v28 = (((v2 * std.f32.from_bits(v23)) + (v8 * v24)) + (v12 * v27)) + arg0.translation_y
+    let v29 = (std.f32.from_bits((std.f32.to_bits(program.sign_mask_m128_f32_1) & std.f32.to_bits((v17 * std.f32.from_bits(v23))))) + std.f32.from_bits((std.f32.to_bits(program.sign_mask_m128_f32_1) & std.f32.to_bits((v18 * v24))))) + std.f32.from_bits((std.f32.to_bits(program.sign_mask_m128_f32_1) & std.f32.to_bits((v19 * v27))))
+    let v30 = (v26 + v25) * arg0.scale3_d_y
+    let v31 = arg0.scale3_d_x * (v14 - v13)
+    let v32 = std.f32.to_bits(((program.float_one_m128_f32_2 - (v10 + v22)) * arg0.scale3_d_z)) & std.f32.to_bits(program.xyz_mask_m128_f32_2_)
+    let v33 = (((v2 * v30) + (v8 * v31)) + (v12 * std.f32.from_bits(v32))) + arg0.translation_z
+    let v34 = (std.f32.from_bits((std.f32.to_bits(program.sign_mask_m128_f32_2) & std.f32.to_bits((v17 * v30)))) + std.f32.from_bits((std.f32.to_bits(program.sign_mask_m128_f32_2) & std.f32.to_bits((v18 * v31))))) + std.f32.from_bits((std.f32.to_bits(program.sign_mask_m128_f32_2) & std.f32.to_bits((v19 * std.f32.from_bits(v32)))))
+    heard.call(">FBox::TransformBy(${heard.thing(ark_place(1, 0))},${heard.thing(ark_place(2, 0))},${"@stack65624;"})")
+    FBox { min_x: (if v1 { 0.0f32 } else { (v16 - v20) }), min_y: (if v1 { 0.0f32 } else { (v28 - v29) }), min_z: (if v1 { 0.0f32 } else { (v33 - v34) }), max_x: (if v1 { 0.0f32 } else { (v20 + v16) }), max_y: (if v1 { 0.0f32 } else { (v29 + v28) }), max_z: (if v1 { 0.0f32 } else { (v34 + v33) }), is_valid: (if v1 { 0u8 } else { 1u8 }) }
+}
+
 /// @derived ShooterGame.exe FBoxSphereBounds::GetBox
 pub fn FBoxSphereBounds.get_box(this: FBoxSphereBounds) -> FBox {
     FBox { min_x: (this.origin_x - this.box_extent_x), min_y: (this.origin_y - this.box_extent_y), min_z: (this.origin_z - this.box_extent_z), max_x: (this.origin_x + this.box_extent_x), max_y: (this.origin_y + this.box_extent_y), max_z: (this.origin_z + this.box_extent_z), is_valid: 1u8 }
+}
+
+/// @derived ShooterGame.exe FBoxSphereBounds::TransformBy#1
+pub fn FBoxSphereBounds.transform_by_1(this: FBoxSphereBounds, arg0: FMatrix, program: ArkProgram) -> FBoxSphereBounds {
+    let v1 = ((arg0.m_6 * arg0.m_6) + (arg0.m_2 * arg0.m_2)) + (arg0.m_10 * arg0.m_10)
+    let v2 = ((arg0.m_5 * arg0.m_5) + (arg0.m_1 * arg0.m_1)) + (arg0.m_9 * arg0.m_9)
+    let v3 = ((arg0.m_4 * arg0.m_4) + (arg0.m_0 * arg0.m_0)) + (arg0.m_8 * arg0.m_8)
+    let v4 = if (v2 < v3) { v3 } else { v2 }
+    FBoxSphereBounds { origin_x: ((((this.origin_y * arg0.m_4) + (this.origin_x * arg0.m_0)) + (this.origin_z * arg0.m_8)) + arg0.m_12), origin_y: ((((this.origin_y * arg0.m_5) + (this.origin_x * arg0.m_1)) + (this.origin_z * arg0.m_9)) + arg0.m_13), origin_z: ((((this.origin_y * arg0.m_6) + (this.origin_x * arg0.m_2)) + (this.origin_z * arg0.m_10)) + arg0.m_14), box_extent_x: ((std.f32.from_bits((std.f32.to_bits(program.sign_mask_m128_f32_0) & std.f32.to_bits((this.box_extent_y * arg0.m_4)))) + std.f32.from_bits((std.f32.to_bits(program.sign_mask_m128_f32_0) & std.f32.to_bits((this.box_extent_x * arg0.m_0))))) + std.f32.from_bits((std.f32.to_bits(program.sign_mask_m128_f32_0) & std.f32.to_bits((this.box_extent_z * arg0.m_8))))), box_extent_y: ((std.f32.from_bits((std.f32.to_bits(program.sign_mask_m128_f32_1) & std.f32.to_bits((this.box_extent_y * arg0.m_5)))) + std.f32.from_bits((std.f32.to_bits(program.sign_mask_m128_f32_1) & std.f32.to_bits((this.box_extent_x * arg0.m_1))))) + std.f32.from_bits((std.f32.to_bits(program.sign_mask_m128_f32_1) & std.f32.to_bits((this.box_extent_z * arg0.m_9))))), box_extent_z: ((std.f32.from_bits((std.f32.to_bits(program.sign_mask_m128_f32_2) & std.f32.to_bits((this.box_extent_y * arg0.m_6)))) + std.f32.from_bits((std.f32.to_bits(program.sign_mask_m128_f32_2) & std.f32.to_bits((this.box_extent_x * arg0.m_2))))) + std.f32.from_bits((std.f32.to_bits(program.sign_mask_m128_f32_2) & std.f32.to_bits((this.box_extent_z * arg0.m_10))))), sphere_radius: (std.f32.sqrt((if (v1 < v4) { v4 } else { v1 })) * this.sphere_radius) }
+}
+
+/// @derived ShooterGame.exe FBoxSphereBounds::TransformBy#2
+pub fn FBoxSphereBounds.transform_by_2(this: FBoxSphereBounds, arg0: FTransform, program: ArkProgram, mut heard: Heard) -> FBoxSphereBounds {
+    let v1 = arg0.rotation_z + arg0.rotation_z
+    let v2 = arg0.rotation_z * v1
+    let v3 = arg0.rotation_x + arg0.rotation_x
+    let v4 = arg0.rotation_x * v3
+    let v5 = std.f32.to_bits(((program.float_one_m128_f32_1 - (v2 + v4)) * arg0.scale3_d_y)) & std.f32.to_bits(program.xyz_mask_m128_f32_1_)
+    let v6 = arg0.rotation_w * v1
+    let v7 = arg0.rotation_y + arg0.rotation_y
+    let v8 = arg0.rotation_x * v7
+    let v9 = (v6 + v8) * arg0.scale3_d_x
+    let v10 = arg0.rotation_y * v1
+    let v11 = arg0.rotation_w * v3
+    let v12 = arg0.scale3_d_z * (v10 - v11)
+    let v13 = arg0.scale3_d_y * (v8 - v6)
+    let v14 = arg0.rotation_y * v7
+    let v15 = std.f32.to_bits(((program.float_one_m128_f32_0 - (v2 + v14)) * arg0.scale3_d_x)) & std.f32.to_bits(program.xyz_mask_m128_f32_0_)
+    let v16 = arg0.rotation_w * v7
+    let v17 = arg0.rotation_x * v1
+    let v18 = (v16 + v17) * arg0.scale3_d_z
+    let v19 = (v11 + v10) * arg0.scale3_d_y
+    let v20 = arg0.scale3_d_x * (v17 - v16)
+    let v21 = std.f32.to_bits(((program.float_one_m128_f32_2 - (v14 + v4)) * arg0.scale3_d_z)) & std.f32.to_bits(program.xyz_mask_m128_f32_2_)
+    let v22 = ((v19 * v19) + (v20 * v20)) + (std.f32.from_bits(v21) * std.f32.from_bits(v21))
+    let v23 = ((std.f32.from_bits(v5) * std.f32.from_bits(v5)) + (v9 * v9)) + (v12 * v12)
+    let v24 = ((v13 * v13) + (std.f32.from_bits(v15) * std.f32.from_bits(v15))) + (v18 * v18)
+    let v25 = if (v23 < v24) { v24 } else { v23 }
+    heard.call(">FBoxSphereBounds::TransformBy(${heard.thing(ark_place(1, 0))},${heard.thing(ark_place(2, 0))},${"@stack65624;"})")
+    FBoxSphereBounds { origin_x: ((((this.origin_y * v13) + (this.origin_x * std.f32.from_bits(v15))) + (this.origin_z * v18)) + arg0.translation_x), origin_y: ((((this.origin_y * std.f32.from_bits(v5)) + (this.origin_x * v9)) + (this.origin_z * v12)) + arg0.translation_y), origin_z: ((((this.origin_y * v19) + (this.origin_x * v20)) + (this.origin_z * std.f32.from_bits(v21))) + arg0.translation_z), box_extent_x: ((std.f32.from_bits((std.f32.to_bits(program.sign_mask_m128_f32_0) & std.f32.to_bits((this.box_extent_y * v13)))) + std.f32.from_bits((std.f32.to_bits(program.sign_mask_m128_f32_0) & std.f32.to_bits((this.box_extent_x * std.f32.from_bits(v15)))))) + std.f32.from_bits((std.f32.to_bits(program.sign_mask_m128_f32_0) & std.f32.to_bits((this.box_extent_z * v18))))), box_extent_y: ((std.f32.from_bits((std.f32.to_bits(program.sign_mask_m128_f32_1) & std.f32.to_bits((this.box_extent_y * std.f32.from_bits(v5))))) + std.f32.from_bits((std.f32.to_bits(program.sign_mask_m128_f32_1) & std.f32.to_bits((this.box_extent_x * v9))))) + std.f32.from_bits((std.f32.to_bits(program.sign_mask_m128_f32_1) & std.f32.to_bits((this.box_extent_z * v12))))), box_extent_z: ((std.f32.from_bits((std.f32.to_bits(program.sign_mask_m128_f32_2) & std.f32.to_bits((this.box_extent_y * v19)))) + std.f32.from_bits((std.f32.to_bits(program.sign_mask_m128_f32_2) & std.f32.to_bits((this.box_extent_x * v20))))) + std.f32.from_bits((std.f32.to_bits(program.sign_mask_m128_f32_2) & std.f32.to_bits((this.box_extent_z * std.f32.from_bits(v21)))))), sphere_radius: (std.f32.sqrt((if (v22 < v25) { v25 } else { v22 })) * this.sphere_radius) }
 }
 
 /// @derived ShooterGame.exe FBufferReader::AtEnd
@@ -3176,6 +3340,11 @@ pub fn FGenericPlatformString.converted_length_wchar_t_char(arg0: u64, arg1: i32
 /// @derived ShooterGame.exe FGenericPlatformString::IsValidChar<wchar_t>
 pub fn FGenericPlatformString.is_valid_char_wchar_t(arg0: u16) -> bool {
     true
+}
+
+/// @derived ShooterGame.exe FGenericPlatformTime::GetSecondsPerCycle
+pub fn FGenericPlatformTime.get_seconds_per_cycle(program: ArkProgram) -> f64 {
+    program.f_generic_platform_time_seconds_per_cycle
 }
 
 /// @derived ShooterGame.exe FGenericSaveGameSystem::GetSavedFiles
@@ -4616,6 +4785,197 @@ pub fn FItemStatInfo.get_item_stat_modifier(this: FItemStatInfo, arg0: u16) -> f
     (if ((this.absolute_max_value == 0.0f32) || std.f32.is_nan(this.absolute_max_value)) { v2 } else { (if (this.absolute_max_value < v2) { this.absolute_max_value } else { v2 }) })
 }
 
+/// @derived ShooterGame.exe FKBoxElem::CalcAABB
+pub fn FKBoxElem.calc_aabb(this: FKBoxElem, arg0: FTransform, arg1: f32, program: ArkProgram, mut heard: Heard) -> FBox {
+    let v1 = arg1 * 0.5f32
+    let v2 = v1 * this.y
+    let v3 = std.f32.from_bits(std.f32.to_bits(v2) ^ 0x80000000u32)
+    let v4 = (v2 + v3) * 0.5f32
+    let v5 = 1.0f32 * arg0.scale3_d_y
+    let v6 = ((((this.orientation_z * arg0.rotation_x) * program.qmulti_sign_mask0_m128_f32_1) + (arg0.rotation_w * this.orientation_y)) + ((this.orientation_w * arg0.rotation_y) * program.qmulti_sign_mask1_m128_f32_1)) + ((this.orientation_x * arg0.rotation_z) * program.qmulti_sign_mask2_m128_f32_1)
+    let v7 = v6 + v6
+    let v8 = ((((this.orientation_w * arg0.rotation_x) * program.qmulti_sign_mask0_m128_f32_0) + (arg0.rotation_w * this.orientation_x)) + ((this.orientation_z * arg0.rotation_y) * program.qmulti_sign_mask1_m128_f32_0)) + ((this.orientation_y * arg0.rotation_z) * program.qmulti_sign_mask2_m128_f32_0)
+    let v9 = v7 * v8
+    let v10 = ((((this.orientation_y * arg0.rotation_x) * program.qmulti_sign_mask0_m128_f32_2) + (arg0.rotation_w * this.orientation_z)) + ((this.orientation_x * arg0.rotation_y) * program.qmulti_sign_mask1_m128_f32_2)) + ((this.orientation_w * arg0.rotation_z) * program.qmulti_sign_mask2_m128_f32_2)
+    let v11 = v10 + v10
+    let v12 = ((((this.orientation_x * arg0.rotation_x) * program.qmulti_sign_mask0_m128_f32_3) + (arg0.rotation_w * this.orientation_w)) + ((this.orientation_y * arg0.rotation_y) * program.qmulti_sign_mask1_m128_f32_3)) + ((this.orientation_z * arg0.rotation_z) * program.qmulti_sign_mask2_m128_f32_3)
+    let v13 = v11 * v12
+    let v14 = v5 * (v9 - v13)
+    let v15 = v1 * this.x
+    let v16 = std.f32.from_bits(std.f32.to_bits(v15) ^ 0x80000000u32)
+    let v17 = (v15 + v16) * 0.5f32
+    let v18 = v11 * v10
+    let v19 = v7 * v6
+    let v20 = 1.0f32 * arg0.scale3_d_x
+    let v21 = std.f32.to_bits(program.xyz_mask_m128_f32_0_) & std.f32.to_bits(((program.float_one_m128_f32_0 - (v18 + v19)) * v20))
+    let v22 = v1 * this.z
+    let v23 = std.f32.from_bits(std.f32.to_bits(v22) ^ 0x80000000u32)
+    let v24 = (v22 + v23) * 0.5f32
+    let v25 = v7 * v12
+    let v26 = v11 * v8
+    let v27 = 1.0f32 * arg0.scale3_d_z
+    let v28 = (v25 + v26) * v27
+    let v29 = (0.0f32 * 0.0f32) * arg0.scale3_d_w
+    let v30 = (this.center_x * arg1) * arg0.scale3_d_x
+    let v31 = (this.center_z * arg1) * arg0.scale3_d_z
+    let v32 = (this.center_y * arg1) * arg0.scale3_d_y
+    let v33 = ((((v29 * arg0.rotation_x) * program.qmulti_sign_mask0_m128_f32_0) + (arg0.rotation_w * v30)) + ((v31 * arg0.rotation_y) * program.qmulti_sign_mask1_m128_f32_0)) + ((v32 * arg0.rotation_z) * program.qmulti_sign_mask2_m128_f32_0)
+    let v34 = arg0.rotation_w * program.qinv_sign_mask_m128_f32_3
+    let v35 = ((((v30 * arg0.rotation_x) * program.qmulti_sign_mask0_m128_f32_3) + (arg0.rotation_w * v29)) + ((v32 * arg0.rotation_y) * program.qmulti_sign_mask1_m128_f32_3)) + ((v31 * arg0.rotation_z) * program.qmulti_sign_mask2_m128_f32_3)
+    let v36 = arg0.rotation_x * program.qinv_sign_mask_m128_f32_0
+    let v37 = ((((v31 * arg0.rotation_x) * program.qmulti_sign_mask0_m128_f32_1) + (arg0.rotation_w * v32)) + ((v29 * arg0.rotation_y) * program.qmulti_sign_mask1_m128_f32_1)) + ((v30 * arg0.rotation_z) * program.qmulti_sign_mask2_m128_f32_1)
+    let v38 = arg0.rotation_z * program.qinv_sign_mask_m128_f32_2
+    let v39 = ((((v32 * arg0.rotation_x) * program.qmulti_sign_mask0_m128_f32_2) + (arg0.rotation_w * v31)) + ((v30 * arg0.rotation_y) * program.qmulti_sign_mask1_m128_f32_2)) + ((v29 * arg0.rotation_z) * program.qmulti_sign_mask2_m128_f32_2)
+    let v40 = arg0.rotation_y * program.qinv_sign_mask_m128_f32_1
+    let v41 = (((v4 * v14) + (v17 * std.f32.from_bits(v21))) + (v24 * v28)) + ((((((v33 * v34) * program.qmulti_sign_mask0_m128_f32_0) + (v35 * v36)) + ((v37 * v38) * program.qmulti_sign_mask1_m128_f32_0)) + ((v39 * v40) * program.qmulti_sign_mask2_m128_f32_0)) + arg0.translation_x)
+    let v42 = (v2 - v3) * 0.5f32
+    let v43 = (v15 - v16) * 0.5f32
+    let v44 = (v22 - v23) * 0.5f32
+    let v45 = (std.f32.from_bits((std.f32.to_bits(program.sign_mask_m128_f32_0) & std.f32.to_bits((v42 * v14)))) + std.f32.from_bits((std.f32.to_bits(program.sign_mask_m128_f32_0) & std.f32.to_bits((v43 * std.f32.from_bits(v21)))))) + std.f32.from_bits((std.f32.to_bits(program.sign_mask_m128_f32_0) & std.f32.to_bits((v44 * v28))))
+    let v46 = v8 + v8
+    let v47 = v46 * v8
+    let v48 = std.f32.to_bits(program.xyz_mask_m128_f32_1_) & std.f32.to_bits(((program.float_one_m128_f32_1 - (v18 + v47)) * v5))
+    let v49 = (v13 + v9) * v20
+    let v50 = v11 * v6
+    let v51 = v46 * v12
+    let v52 = v27 * (v50 - v51)
+    let v53 = (((v4 * std.f32.from_bits(v48)) + (v17 * v49)) + (v24 * v52)) + ((((((v33 * v38) * program.qmulti_sign_mask0_m128_f32_1) + (v35 * v40)) + ((v37 * v34) * program.qmulti_sign_mask1_m128_f32_1)) + ((v39 * v36) * program.qmulti_sign_mask2_m128_f32_1)) + arg0.translation_y)
+    let v54 = (std.f32.from_bits((std.f32.to_bits(program.sign_mask_m128_f32_1) & std.f32.to_bits((v42 * std.f32.from_bits(v48))))) + std.f32.from_bits((std.f32.to_bits(program.sign_mask_m128_f32_1) & std.f32.to_bits((v43 * v49))))) + std.f32.from_bits((std.f32.to_bits(program.sign_mask_m128_f32_1) & std.f32.to_bits((v44 * v52))))
+    let v55 = (v51 + v50) * v5
+    let v56 = v20 * (v26 - v25)
+    let v57 = std.f32.to_bits(program.xyz_mask_m128_f32_2_) & std.f32.to_bits(((program.float_one_m128_f32_2 - (v19 + v47)) * v27))
+    let v58 = (((v4 * v55) + (v17 * v56)) + (v24 * std.f32.from_bits(v57))) + ((((((v33 * v40) * program.qmulti_sign_mask0_m128_f32_2) + (v35 * v38)) + ((v37 * v36) * program.qmulti_sign_mask1_m128_f32_2)) + ((v39 * v34) * program.qmulti_sign_mask2_m128_f32_2)) + arg0.translation_z)
+    let v59 = (std.f32.from_bits((std.f32.to_bits(program.sign_mask_m128_f32_2) & std.f32.to_bits((v42 * v55)))) + std.f32.from_bits((std.f32.to_bits(program.sign_mask_m128_f32_2) & std.f32.to_bits((v43 * v56))))) + std.f32.from_bits((std.f32.to_bits(program.sign_mask_m128_f32_2) & std.f32.to_bits((v44 * std.f32.from_bits(v57)))))
+    heard.call(">FBox::TransformBy(${"@stack65736;"},${heard.thing(ark_place(2, 0))},${"@stack65704;"})")
+    FBox { min_x: (v41 - v45), min_y: (v53 - v54), min_z: (v58 - v59), max_x: (v45 + v41), max_y: (v54 + v53), max_z: (v59 + v58), is_valid: 1u8 }
+}
+
+/// @derived ShooterGame.exe FKConvexElem::CalcAABB
+pub fn FKConvexElem.calc_aabb(this: FKConvexElem, arg0: FTransform, arg1: FVector, program: ArkProgram, mut heard: Heard) -> FBox {
+    let v1 = this.elem_box_is_valid == 0u8
+    let v2 = (this.elem_box_max_y + this.elem_box_min_y) * 0.5f32
+    let v3 = arg0.scale3_d_y * arg1.y
+    let v4 = arg0.rotation_w * 0.0f32
+    let v5 = 0.0f32 * arg0.rotation_y
+    let v6 = 0.0f32 * arg0.rotation_z
+    let v7 = ((((1.0f32 * arg0.rotation_x) * program.qmulti_sign_mask0_m128_f32_0) + v4) + (v5 * program.qmulti_sign_mask1_m128_f32_0)) + (v6 * program.qmulti_sign_mask2_m128_f32_0)
+    let v8 = 0.0f32 * arg0.rotation_x
+    let v9 = (((v8 * program.qmulti_sign_mask0_m128_f32_1) + v4) + ((1.0f32 * arg0.rotation_y) * program.qmulti_sign_mask1_m128_f32_1)) + (v6 * program.qmulti_sign_mask2_m128_f32_1)
+    let v10 = v9 + v9
+    let v11 = v7 * v10
+    let v12 = (((v8 * program.qmulti_sign_mask0_m128_f32_3) + (arg0.rotation_w * 1.0f32)) + (v5 * program.qmulti_sign_mask1_m128_f32_3)) + (v6 * program.qmulti_sign_mask2_m128_f32_3)
+    let v13 = (((v8 * program.qmulti_sign_mask0_m128_f32_2) + v4) + (v5 * program.qmulti_sign_mask1_m128_f32_2)) + ((1.0f32 * arg0.rotation_z) * program.qmulti_sign_mask2_m128_f32_2)
+    let v14 = v13 + v13
+    let v15 = v12 * v14
+    let v16 = v3 * (v11 - v15)
+    let v17 = (this.elem_box_max_x + this.elem_box_min_x) * 0.5f32
+    let v18 = v13 * v14
+    let v19 = v9 * v10
+    let v20 = arg0.scale3_d_x * arg1.x
+    let v21 = std.f32.to_bits(program.xyz_mask_m128_f32_0_) & std.f32.to_bits(((program.float_one_m128_f32_0 - (v18 + v19)) * v20))
+    let v22 = (this.elem_box_max_z + this.elem_box_min_z) * 0.5f32
+    let v23 = v12 * v10
+    let v24 = v7 * v14
+    let v25 = arg0.scale3_d_z * arg1.z
+    let v26 = (v23 + v24) * v25
+    let v27 = arg0.scale3_d_w * 0.0f32
+    let v28 = arg0.scale3_d_x * 0.0f32
+    let v29 = arg0.scale3_d_z * 0.0f32
+    let v30 = arg0.scale3_d_y * 0.0f32
+    let v31 = ((((v27 * arg0.rotation_x) * program.qmulti_sign_mask0_m128_f32_0) + (arg0.rotation_w * v28)) + ((v29 * arg0.rotation_y) * program.qmulti_sign_mask1_m128_f32_0)) + ((v30 * arg0.rotation_z) * program.qmulti_sign_mask2_m128_f32_0)
+    let v32 = arg0.rotation_w * program.qinv_sign_mask_m128_f32_3
+    let v33 = ((((v28 * arg0.rotation_x) * program.qmulti_sign_mask0_m128_f32_3) + (arg0.rotation_w * v27)) + ((v30 * arg0.rotation_y) * program.qmulti_sign_mask1_m128_f32_3)) + ((v29 * arg0.rotation_z) * program.qmulti_sign_mask2_m128_f32_3)
+    let v34 = arg0.rotation_x * program.qinv_sign_mask_m128_f32_0
+    let v35 = ((((v29 * arg0.rotation_x) * program.qmulti_sign_mask0_m128_f32_1) + (arg0.rotation_w * v30)) + ((v27 * arg0.rotation_y) * program.qmulti_sign_mask1_m128_f32_1)) + ((v28 * arg0.rotation_z) * program.qmulti_sign_mask2_m128_f32_1)
+    let v36 = arg0.rotation_z * program.qinv_sign_mask_m128_f32_2
+    let v37 = ((((v30 * arg0.rotation_x) * program.qmulti_sign_mask0_m128_f32_2) + (arg0.rotation_w * v29)) + ((v28 * arg0.rotation_y) * program.qmulti_sign_mask1_m128_f32_2)) + ((v27 * arg0.rotation_z) * program.qmulti_sign_mask2_m128_f32_2)
+    let v38 = arg0.rotation_y * program.qinv_sign_mask_m128_f32_1
+    let v39 = (((v2 * v16) + (v17 * std.f32.from_bits(v21))) + (v22 * v26)) + ((((((v31 * v32) * program.qmulti_sign_mask0_m128_f32_0) + (v33 * v34)) + ((v35 * v36) * program.qmulti_sign_mask1_m128_f32_0)) + ((v37 * v38) * program.qmulti_sign_mask2_m128_f32_0)) + arg0.translation_x)
+    let v40 = (this.elem_box_max_y - this.elem_box_min_y) * 0.5f32
+    let v41 = (this.elem_box_max_x - this.elem_box_min_x) * 0.5f32
+    let v42 = (this.elem_box_max_z - this.elem_box_min_z) * 0.5f32
+    let v43 = (std.f32.from_bits((std.f32.to_bits(program.sign_mask_m128_f32_0) & std.f32.to_bits((v40 * v16)))) + std.f32.from_bits((std.f32.to_bits(program.sign_mask_m128_f32_0) & std.f32.to_bits((v41 * std.f32.from_bits(v21)))))) + std.f32.from_bits((std.f32.to_bits(program.sign_mask_m128_f32_0) & std.f32.to_bits((v42 * v26))))
+    let v44 = v7 + v7
+    let v45 = v7 * v44
+    let v46 = std.f32.to_bits(program.xyz_mask_m128_f32_1_) & std.f32.to_bits(((program.float_one_m128_f32_1 - (v18 + v45)) * v3))
+    let v47 = (v15 + v11) * v20
+    let v48 = v9 * v14
+    let v49 = v12 * v44
+    let v50 = v25 * (v48 - v49)
+    let v51 = (((v2 * std.f32.from_bits(v46)) + (v17 * v47)) + (v22 * v50)) + ((((((v31 * v36) * program.qmulti_sign_mask0_m128_f32_1) + (v33 * v38)) + ((v35 * v32) * program.qmulti_sign_mask1_m128_f32_1)) + ((v37 * v34) * program.qmulti_sign_mask2_m128_f32_1)) + arg0.translation_y)
+    let v52 = (std.f32.from_bits((std.f32.to_bits(program.sign_mask_m128_f32_1) & std.f32.to_bits((v40 * std.f32.from_bits(v46))))) + std.f32.from_bits((std.f32.to_bits(program.sign_mask_m128_f32_1) & std.f32.to_bits((v41 * v47))))) + std.f32.from_bits((std.f32.to_bits(program.sign_mask_m128_f32_1) & std.f32.to_bits((v42 * v50))))
+    let v53 = (v49 + v48) * v3
+    let v54 = v20 * (v24 - v23)
+    let v55 = std.f32.to_bits(program.xyz_mask_m128_f32_2_) & std.f32.to_bits(((program.float_one_m128_f32_2 - (v19 + v45)) * v25))
+    let v56 = (((v2 * v53) + (v17 * v54)) + (v22 * std.f32.from_bits(v55))) + ((((((v31 * v38) * program.qmulti_sign_mask0_m128_f32_2) + (v33 * v36)) + ((v35 * v34) * program.qmulti_sign_mask1_m128_f32_2)) + ((v37 * v32) * program.qmulti_sign_mask2_m128_f32_2)) + arg0.translation_z)
+    let v57 = (std.f32.from_bits((std.f32.to_bits(program.sign_mask_m128_f32_2) & std.f32.to_bits((v40 * v53)))) + std.f32.from_bits((std.f32.to_bits(program.sign_mask_m128_f32_2) & std.f32.to_bits((v41 * v54))))) + std.f32.from_bits((std.f32.to_bits(program.sign_mask_m128_f32_2) & std.f32.to_bits((v42 * std.f32.from_bits(v55)))))
+    heard.call(">FBox::TransformBy(${heard.thing(ark_place(1, 16))},${heard.thing(ark_place(2, 0))},${"@stack65688;"})")
+    heard.call(">FBox::TransformBy(${heard.thing(ark_place(1, 16))},${heard.thing(ark_place(2, 0))},${"@stack65816;"})")
+    FBox { min_x: (if v1 { 0.0f32 } else { (v39 - v43) }), min_y: (if v1 { 0.0f32 } else { (v51 - v52) }), min_z: (if v1 { 0.0f32 } else { (v56 - v57) }), max_x: (if v1 { 0.0f32 } else { (v43 + v39) }), max_y: (if v1 { 0.0f32 } else { (v52 + v51) }), max_z: (if v1 { 0.0f32 } else { (v57 + v56) }), is_valid: (if v1 { 0u8 } else { 1u8 }) }
+}
+
+/// @derived ShooterGame.exe FKSphereElem::CalcAABB
+pub fn FKSphereElem.calc_aabb(this: FKSphereElem, arg0: FTransform, arg1: f32, program: ArkProgram) -> FBox {
+    let v1 = (0.0f32 * 0.0f32) * arg0.scale3_d_w
+    let v2 = (this.center_x * arg1) * arg0.scale3_d_x
+    let v3 = (this.center_z * arg1) * arg0.scale3_d_z
+    let v4 = (this.center_y * arg1) * arg0.scale3_d_y
+    let v5 = ((((v1 * arg0.rotation_x) * program.qmulti_sign_mask0_m128_f32_0) + (arg0.rotation_w * v2)) + ((v3 * arg0.rotation_y) * program.qmulti_sign_mask1_m128_f32_0)) + ((v4 * arg0.rotation_z) * program.qmulti_sign_mask2_m128_f32_0)
+    let v6 = arg0.rotation_w * program.qinv_sign_mask_m128_f32_3
+    let v7 = ((((v2 * arg0.rotation_x) * program.qmulti_sign_mask0_m128_f32_3) + (arg0.rotation_w * v1)) + ((v4 * arg0.rotation_y) * program.qmulti_sign_mask1_m128_f32_3)) + ((v3 * arg0.rotation_z) * program.qmulti_sign_mask2_m128_f32_3)
+    let v8 = arg0.rotation_x * program.qinv_sign_mask_m128_f32_0
+    let v9 = ((((v3 * arg0.rotation_x) * program.qmulti_sign_mask0_m128_f32_1) + (arg0.rotation_w * v4)) + ((v1 * arg0.rotation_y) * program.qmulti_sign_mask1_m128_f32_1)) + ((v2 * arg0.rotation_z) * program.qmulti_sign_mask2_m128_f32_1)
+    let v10 = arg0.rotation_z * program.qinv_sign_mask_m128_f32_2
+    let v11 = ((((v4 * arg0.rotation_x) * program.qmulti_sign_mask0_m128_f32_2) + (arg0.rotation_w * v3)) + ((v2 * arg0.rotation_y) * program.qmulti_sign_mask1_m128_f32_2)) + ((v1 * arg0.rotation_z) * program.qmulti_sign_mask2_m128_f32_2)
+    let v12 = arg0.rotation_y * program.qinv_sign_mask_m128_f32_1
+    let v13 = (((((v5 * v6) * program.qmulti_sign_mask0_m128_f32_0) + (v7 * v8)) + ((v9 * v10) * program.qmulti_sign_mask1_m128_f32_0)) + ((v11 * v12) * program.qmulti_sign_mask2_m128_f32_0)) + arg0.translation_x
+    let v14 = arg1 * this.radius
+    let v15 = (((((v5 * v10) * program.qmulti_sign_mask0_m128_f32_1) + (v7 * v12)) + ((v9 * v6) * program.qmulti_sign_mask1_m128_f32_1)) + ((v11 * v8) * program.qmulti_sign_mask2_m128_f32_1)) + arg0.translation_y
+    let v16 = (((((v5 * v12) * program.qmulti_sign_mask0_m128_f32_2) + (v7 * v10)) + ((v9 * v8) * program.qmulti_sign_mask1_m128_f32_2)) + ((v11 * v6) * program.qmulti_sign_mask2_m128_f32_2)) + arg0.translation_z
+    FBox { min_x: (v13 - v14), min_y: (v15 - v14), min_z: (v16 - v14), max_x: (v13 + v14), max_y: (v15 + v14), max_z: (v16 + v14), is_valid: 1u8 }
+}
+
+/// @derived ShooterGame.exe FKSphylElem::CalcAABB
+pub fn FKSphylElem.calc_aabb(this: FKSphylElem, arg0: FTransform, arg1: f32, program: ArkProgram) -> FBox {
+    let v1 = (0.0f32 * 0.0f32) * arg0.scale3_d_w
+    let v2 = (this.center_x * arg1) * arg0.scale3_d_x
+    let v3 = (this.center_z * arg1) * arg0.scale3_d_z
+    let v4 = (this.center_y * arg1) * arg0.scale3_d_y
+    let v5 = ((((v1 * arg0.rotation_x) * program.qmulti_sign_mask0_m128_f32_0) + (arg0.rotation_w * v2)) + ((v3 * arg0.rotation_y) * program.qmulti_sign_mask1_m128_f32_0)) + ((v4 * arg0.rotation_z) * program.qmulti_sign_mask2_m128_f32_0)
+    let v6 = arg0.rotation_w * program.qinv_sign_mask_m128_f32_3
+    let v7 = ((((v2 * arg0.rotation_x) * program.qmulti_sign_mask0_m128_f32_3) + (arg0.rotation_w * v1)) + ((v4 * arg0.rotation_y) * program.qmulti_sign_mask1_m128_f32_3)) + ((v3 * arg0.rotation_z) * program.qmulti_sign_mask2_m128_f32_3)
+    let v8 = arg0.rotation_x * program.qinv_sign_mask_m128_f32_0
+    let v9 = ((((v3 * arg0.rotation_x) * program.qmulti_sign_mask0_m128_f32_1) + (arg0.rotation_w * v4)) + ((v1 * arg0.rotation_y) * program.qmulti_sign_mask1_m128_f32_1)) + ((v2 * arg0.rotation_z) * program.qmulti_sign_mask2_m128_f32_1)
+    let v10 = arg0.rotation_z * program.qinv_sign_mask_m128_f32_2
+    let v11 = ((((v4 * arg0.rotation_x) * program.qmulti_sign_mask0_m128_f32_2) + (arg0.rotation_w * v3)) + ((v2 * arg0.rotation_y) * program.qmulti_sign_mask1_m128_f32_2)) + ((v1 * arg0.rotation_z) * program.qmulti_sign_mask2_m128_f32_2)
+    let v12 = arg0.rotation_y * program.qinv_sign_mask_m128_f32_1
+    let v13 = (((((v5 * v6) * program.qmulti_sign_mask0_m128_f32_0) + (v7 * v8)) + ((v9 * v10) * program.qmulti_sign_mask1_m128_f32_0)) + ((v11 * v12) * program.qmulti_sign_mask2_m128_f32_0)) + arg0.translation_x
+    let v14 = ((((this.orientation_w * arg0.rotation_x) * program.qmulti_sign_mask0_m128_f32_0) + (this.orientation_x * arg0.rotation_w)) + ((this.orientation_z * arg0.rotation_y) * program.qmulti_sign_mask1_m128_f32_0)) + ((this.orientation_y * arg0.rotation_z) * program.qmulti_sign_mask2_m128_f32_0)
+    let v15 = 0.0f32 * (0.0f32 * arg0.scale3_d_w)
+    let v16 = ((((this.orientation_x * arg0.rotation_x) * program.qmulti_sign_mask0_m128_f32_3) + (this.orientation_w * arg0.rotation_w)) + ((this.orientation_y * arg0.rotation_y) * program.qmulti_sign_mask1_m128_f32_3)) + ((this.orientation_z * arg0.rotation_z) * program.qmulti_sign_mask2_m128_f32_3)
+    let v17 = 0.0f32 * (1.0f32 * arg0.scale3_d_x)
+    let v18 = ((((this.orientation_z * arg0.rotation_x) * program.qmulti_sign_mask0_m128_f32_1) + (this.orientation_y * arg0.rotation_w)) + ((this.orientation_w * arg0.rotation_y) * program.qmulti_sign_mask1_m128_f32_1)) + ((this.orientation_x * arg0.rotation_z) * program.qmulti_sign_mask2_m128_f32_1)
+    let v19 = std.f32.from_bits((std.f32.to_bits(program.xyz_mask_m128_f32_2__) & 0x3f800000u32)) * (1.0f32 * arg0.scale3_d_z)
+    let v20 = ((((this.orientation_y * arg0.rotation_x) * program.qmulti_sign_mask0_m128_f32_2) + (this.orientation_z * arg0.rotation_w)) + ((this.orientation_x * arg0.rotation_y) * program.qmulti_sign_mask1_m128_f32_2)) + ((this.orientation_w * arg0.rotation_z) * program.qmulti_sign_mask2_m128_f32_2)
+    let v21 = 0.0f32 * (1.0f32 * arg0.scale3_d_y)
+    let v22 = ((((v14 * v15) * program.qmulti_sign_mask0_m128_f32_0) + (v16 * v17)) + ((v18 * v19) * program.qmulti_sign_mask1_m128_f32_0)) + ((v20 * v21) * program.qmulti_sign_mask2_m128_f32_0)
+    let v23 = v16 * program.qinv_sign_mask_m128_f32_3_
+    let v24 = ((((v14 * v17) * program.qmulti_sign_mask0_m128_f32_3) + (v16 * v15)) + ((v18 * v21) * program.qmulti_sign_mask1_m128_f32_3)) + ((v20 * v19) * program.qmulti_sign_mask2_m128_f32_3)
+    let v25 = v14 * program.qinv_sign_mask_m128_f32_0_
+    let v26 = ((((v14 * v19) * program.qmulti_sign_mask0_m128_f32_1) + (v16 * v21)) + ((v18 * v15) * program.qmulti_sign_mask1_m128_f32_1)) + ((v20 * v17) * program.qmulti_sign_mask2_m128_f32_1)
+    let v27 = v20 * program.qinv_sign_mask_m128_f32_2_
+    let v28 = ((((v14 * v21) * program.qmulti_sign_mask0_m128_f32_2) + (v16 * v19)) + ((v18 * v17) * program.qmulti_sign_mask1_m128_f32_2)) + ((v20 * v15) * program.qmulti_sign_mask2_m128_f32_2)
+    let v29 = v18 * program.qinv_sign_mask_m128_f32_1_
+    let v30 = (arg1 * 0.5f32) * this.length
+    let v31 = std.f32.from_bits(std.f32.to_bits(((((((v22 * v23) * program.qmulti_sign_mask0_m128_f32_0) + (v24 * v25)) + ((v26 * v27) * program.qmulti_sign_mask1_m128_f32_0)) + ((v28 * v29) * program.qmulti_sign_mask2_m128_f32_0)) + (0.0f32 * v13))) & 0x7fffffffu32) * v30
+    let v32 = arg1 * this.radius
+    let v33 = (((((v5 * v10) * program.qmulti_sign_mask0_m128_f32_1) + (v7 * v12)) + ((v9 * v6) * program.qmulti_sign_mask1_m128_f32_1)) + ((v11 * v8) * program.qmulti_sign_mask2_m128_f32_1)) + arg0.translation_y
+    let v34 = std.f32.from_bits(std.f32.to_bits(((((((v22 * v27) * program.qmulti_sign_mask0_m128_f32_1) + (v24 * v29)) + ((v26 * v23) * program.qmulti_sign_mask1_m128_f32_1)) + ((v28 * v25) * program.qmulti_sign_mask2_m128_f32_1)) + (0.0f32 * v33))) & 0x7fffffffu32) * v30
+    let v35 = (((((v5 * v12) * program.qmulti_sign_mask0_m128_f32_2) + (v7 * v10)) + ((v9 * v8) * program.qmulti_sign_mask1_m128_f32_2)) + ((v11 * v6) * program.qmulti_sign_mask2_m128_f32_2)) + arg0.translation_z
+    let v36 = std.f32.from_bits(std.f32.to_bits(((((((v22 * v29) * program.qmulti_sign_mask0_m128_f32_2) + (v24 * v27)) + ((v26 * v25) * program.qmulti_sign_mask1_m128_f32_2)) + ((v28 * v23) * program.qmulti_sign_mask2_m128_f32_2)) + (0.0f32 * v35))) & 0x7fffffffu32) * v30
+    FBox { min_x: ((v13 - v31) - v32), min_y: ((v33 - v34) - v32), min_z: ((v35 - v36) - v32), max_x: ((v13 + v31) + v32), max_y: ((v33 + v34) + v32), max_z: ((v35 + v36) + v32), is_valid: 1u8 }
+}
+
 /// @derived ShooterGame.exe FLevelUtils::FindStreamingLevel
 pub fn FLevelUtils.find_streaming_level(arg0: u64, arg0_at: ULevel, arg0_at_owning_world: UWorld, arg0_at_owning_world_streaming_levels_each_at: Vec<ULevelStreaming>, mut heard: Heard) -> u64 {
     let round1: u64 = 0
@@ -5157,6 +5517,9 @@ pub fn FPointerEvent.get_screen_space_position(this: FPointerEvent) -> u64 {
     ark_place(1, 32)
 }
 
+/// @derived ShooterGame.exe FPostConstructInitializeProperties::AssertIfInConstructor
+pub fn FPostConstructInitializeProperties.assert_if_in_constructor(arg0: u64, arg1: u64) {}
+
 /// @derived ShooterGame.exe FPrecomputedVisibilityHandler::UpdateVisibilityStats
 pub fn FPrecomputedVisibilityHandler.update_visibility_stats(this: FPrecomputedVisibilityHandler, arg0: bool, mut heard: Heard) {}
 
@@ -5278,6 +5641,125 @@ pub fn FReply.handled() -> FReply {
 /// Holds where nobody reads what ARK leaves unwritten in the result, here nothing: RequestedMousePos.Value.Padding.Pad.0, RequestedMousePos.Value.Padding.Pad.1, RequestedMousePos.Value.Padding.Pad.2, RequestedMousePos.Value.Padding.Pad.3, RequestedMousePos.Value.Padding.Pad.4, RequestedMousePos.Value.Padding.Pad.5, RequestedMousePos.Value.Padding.Pad.6, RequestedMousePos.Value.Padding.Pad.7.
 pub fn FReply.unhandled() -> FReply {
     FReply { requested_mouse_pos_b_is_set: false, event_handler_object: 0u64, event_handler_shared_reference_count_reference_controller: 0u64, mouse_captor_object: 0u64, mouse_captor_shared_reference_count_reference_controller: 0u64, joystick_captor_object: 0u64, joystick_captor_shared_reference_count_reference_controller: 0u64, focus_recipient_object: 0u64, focus_recipient_shared_reference_count_reference_controller: 0u64, mouse_lock_widget_object: 0u64, mouse_lock_widget_shared_reference_count_reference_controller: 0u64, detect_drag_for_widget_object: 0u64, detect_drag_for_widget_shared_reference_count_reference_controller: 0u64, detect_drag_for_mouse_button_key_name: 0u64, detect_drag_for_mouse_button_key_details_object: 0u64, detect_drag_for_mouse_button_key_details_shared_reference_count_reference_controller: 0u64, drag_drop_content_object: 0u64, drag_drop_content_shared_reference_count_reference_controller: 0u64, focus_change_reason: 2u32, b_is_handled: false, b_release_mouse_capture: false, b_release_joystick_capture: false, b_all_joysticks: false, b_should_release_mouse_lock: false, b_use_high_precision_mouse: false, b_prevent_throttling: false, b_end_drag_drop: false }
+}
+
+/// @derived ShooterGame.exe FRootMotionMovementParams::Accumulate#1
+pub fn FRootMotionMovementParams.accumulate_1(mut this: FRootMotionMovementParams, arg0: FTransform, program: ArkProgram) {
+    let was_b_has_root_motion = this.b_has_root_motion
+    let was_root_motion_transform_rotation_x = this.root_motion_transform_rotation_x
+    let was_root_motion_transform_rotation_y = this.root_motion_transform_rotation_y
+    let was_root_motion_transform_rotation_z = this.root_motion_transform_rotation_z
+    let was_root_motion_transform_rotation_w = this.root_motion_transform_rotation_w
+    let was_root_motion_transform_translation_x = this.root_motion_transform_translation_x
+    let was_root_motion_transform_translation_y = this.root_motion_transform_translation_y
+    let was_root_motion_transform_translation_z = this.root_motion_transform_translation_z
+    let was_root_motion_transform_translation_w = this.root_motion_transform_translation_w
+    let was_root_motion_transform_scale3_d_x = this.root_motion_transform_scale3_d_x
+    let was_root_motion_transform_scale3_d_y = this.root_motion_transform_scale3_d_y
+    let was_root_motion_transform_scale3_d_z = this.root_motion_transform_scale3_d_z
+    let was_root_motion_transform_scale3_d_w = this.root_motion_transform_scale3_d_w
+    let v1 = arg0.translation_w * was_root_motion_transform_scale3_d_w
+    let v2 = arg0.translation_x * was_root_motion_transform_scale3_d_x
+    let v3 = arg0.translation_z * was_root_motion_transform_scale3_d_z
+    let v4 = arg0.translation_y * was_root_motion_transform_scale3_d_y
+    let v5 = ((((v1 * was_root_motion_transform_rotation_x) * program.qmulti_sign_mask0_m128_f32_0) + (was_root_motion_transform_rotation_w * v2)) + ((v3 * was_root_motion_transform_rotation_y) * program.qmulti_sign_mask1_m128_f32_0)) + ((v4 * was_root_motion_transform_rotation_z) * program.qmulti_sign_mask2_m128_f32_0)
+    let v6 = program.qinv_sign_mask_m128_f32_3 * was_root_motion_transform_rotation_w
+    let v7 = ((((v2 * was_root_motion_transform_rotation_x) * program.qmulti_sign_mask0_m128_f32_3) + (was_root_motion_transform_rotation_w * v1)) + ((v4 * was_root_motion_transform_rotation_y) * program.qmulti_sign_mask1_m128_f32_3)) + ((v3 * was_root_motion_transform_rotation_z) * program.qmulti_sign_mask2_m128_f32_3)
+    let v8 = program.qinv_sign_mask_m128_f32_0 * was_root_motion_transform_rotation_x
+    let v9 = ((((v3 * was_root_motion_transform_rotation_x) * program.qmulti_sign_mask0_m128_f32_1) + (was_root_motion_transform_rotation_w * v4)) + ((v1 * was_root_motion_transform_rotation_y) * program.qmulti_sign_mask1_m128_f32_1)) + ((v2 * was_root_motion_transform_rotation_z) * program.qmulti_sign_mask2_m128_f32_1)
+    let v10 = program.qinv_sign_mask_m128_f32_2 * was_root_motion_transform_rotation_z
+    let v11 = ((((v4 * was_root_motion_transform_rotation_x) * program.qmulti_sign_mask0_m128_f32_2) + (was_root_motion_transform_rotation_w * v3)) + ((v2 * was_root_motion_transform_rotation_y) * program.qmulti_sign_mask1_m128_f32_2)) + ((v1 * was_root_motion_transform_rotation_z) * program.qmulti_sign_mask2_m128_f32_2)
+    let v12 = program.qinv_sign_mask_m128_f32_1 * was_root_motion_transform_rotation_y
+    this.b_has_root_motion = true
+    if was_b_has_root_motion {
+        this.root_motion_transform_rotation_x = (((((arg0.rotation_w * was_root_motion_transform_rotation_x) * program.qmulti_sign_mask0_m128_f32_0) + (was_root_motion_transform_rotation_w * arg0.rotation_x)) + ((arg0.rotation_z * was_root_motion_transform_rotation_y) * program.qmulti_sign_mask1_m128_f32_0)) + ((arg0.rotation_y * was_root_motion_transform_rotation_z) * program.qmulti_sign_mask2_m128_f32_0))
+        this.root_motion_transform_rotation_y = (((((arg0.rotation_z * was_root_motion_transform_rotation_x) * program.qmulti_sign_mask0_m128_f32_1) + (was_root_motion_transform_rotation_w * arg0.rotation_y)) + ((arg0.rotation_w * was_root_motion_transform_rotation_y) * program.qmulti_sign_mask1_m128_f32_1)) + ((arg0.rotation_x * was_root_motion_transform_rotation_z) * program.qmulti_sign_mask2_m128_f32_1))
+        this.root_motion_transform_rotation_z = (((((arg0.rotation_y * was_root_motion_transform_rotation_x) * program.qmulti_sign_mask0_m128_f32_2) + (was_root_motion_transform_rotation_w * arg0.rotation_z)) + ((arg0.rotation_x * was_root_motion_transform_rotation_y) * program.qmulti_sign_mask1_m128_f32_2)) + ((arg0.rotation_w * was_root_motion_transform_rotation_z) * program.qmulti_sign_mask2_m128_f32_2))
+        this.root_motion_transform_rotation_w = (((((arg0.rotation_x * was_root_motion_transform_rotation_x) * program.qmulti_sign_mask0_m128_f32_3) + (was_root_motion_transform_rotation_w * arg0.rotation_w)) + ((arg0.rotation_y * was_root_motion_transform_rotation_y) * program.qmulti_sign_mask1_m128_f32_3)) + ((arg0.rotation_z * was_root_motion_transform_rotation_z) * program.qmulti_sign_mask2_m128_f32_3))
+        this.root_motion_transform_translation_x = ((((((v5 * v6) * program.qmulti_sign_mask0_m128_f32_0) + (v7 * v8)) + ((v9 * v10) * program.qmulti_sign_mask1_m128_f32_0)) + ((v11 * v12) * program.qmulti_sign_mask2_m128_f32_0)) + was_root_motion_transform_translation_x)
+        this.root_motion_transform_translation_y = ((((((v5 * v10) * program.qmulti_sign_mask0_m128_f32_1) + (v7 * v12)) + ((v9 * v6) * program.qmulti_sign_mask1_m128_f32_1)) + ((v11 * v8) * program.qmulti_sign_mask2_m128_f32_1)) + was_root_motion_transform_translation_y)
+        this.root_motion_transform_translation_z = ((((((v5 * v12) * program.qmulti_sign_mask0_m128_f32_2) + (v7 * v10)) + ((v9 * v8) * program.qmulti_sign_mask1_m128_f32_2)) + ((v11 * v6) * program.qmulti_sign_mask2_m128_f32_2)) + was_root_motion_transform_translation_z)
+        this.root_motion_transform_translation_w = ((((((v5 * v8) * program.qmulti_sign_mask0_m128_f32_3) + (v7 * v6)) + ((v9 * v12) * program.qmulti_sign_mask1_m128_f32_3)) + ((v11 * v10) * program.qmulti_sign_mask2_m128_f32_3)) + was_root_motion_transform_translation_w)
+        this.root_motion_transform_scale3_d_x = (arg0.scale3_d_x * was_root_motion_transform_scale3_d_x)
+        this.root_motion_transform_scale3_d_y = (arg0.scale3_d_y * was_root_motion_transform_scale3_d_y)
+        this.root_motion_transform_scale3_d_z = (arg0.scale3_d_z * was_root_motion_transform_scale3_d_z)
+        this.root_motion_transform_scale3_d_w = (arg0.scale3_d_w * was_root_motion_transform_scale3_d_w)
+    } else {
+        this.root_motion_transform_rotation_x = arg0.rotation_x
+        this.root_motion_transform_rotation_y = arg0.rotation_y
+        this.root_motion_transform_rotation_z = arg0.rotation_z
+        this.root_motion_transform_rotation_w = arg0.rotation_w
+        this.root_motion_transform_translation_x = arg0.translation_x
+        this.root_motion_transform_translation_y = arg0.translation_y
+        this.root_motion_transform_translation_z = arg0.translation_z
+        this.root_motion_transform_translation_w = arg0.translation_w
+        this.root_motion_transform_scale3_d_x = arg0.scale3_d_x
+        this.root_motion_transform_scale3_d_y = arg0.scale3_d_y
+        this.root_motion_transform_scale3_d_z = arg0.scale3_d_z
+        this.root_motion_transform_scale3_d_w = arg0.scale3_d_w
+    }
+}
+
+/// @derived ShooterGame.exe FRootMotionMovementParams::Accumulate#2
+pub fn FRootMotionMovementParams.accumulate_2(mut this: FRootMotionMovementParams, arg0: FRootMotionMovementParams, program: ArkProgram, mut heard: Heard) {
+    let was_b_has_root_motion = this.b_has_root_motion
+    let was_root_motion_transform_rotation_x = this.root_motion_transform_rotation_x
+    let was_root_motion_transform_rotation_y = this.root_motion_transform_rotation_y
+    let was_root_motion_transform_rotation_z = this.root_motion_transform_rotation_z
+    let was_root_motion_transform_rotation_w = this.root_motion_transform_rotation_w
+    let was_root_motion_transform_translation_x = this.root_motion_transform_translation_x
+    let was_root_motion_transform_translation_y = this.root_motion_transform_translation_y
+    let was_root_motion_transform_translation_z = this.root_motion_transform_translation_z
+    let was_root_motion_transform_translation_w = this.root_motion_transform_translation_w
+    let was_root_motion_transform_scale3_d_x = this.root_motion_transform_scale3_d_x
+    let was_root_motion_transform_scale3_d_y = this.root_motion_transform_scale3_d_y
+    let was_root_motion_transform_scale3_d_z = this.root_motion_transform_scale3_d_z
+    let was_root_motion_transform_scale3_d_w = this.root_motion_transform_scale3_d_w
+    let v1 = arg0.root_motion_transform_translation_w * was_root_motion_transform_scale3_d_w
+    let v2 = arg0.root_motion_transform_translation_x * was_root_motion_transform_scale3_d_x
+    let v3 = arg0.root_motion_transform_translation_z * was_root_motion_transform_scale3_d_z
+    let v4 = arg0.root_motion_transform_translation_y * was_root_motion_transform_scale3_d_y
+    let v5 = ((((v1 * was_root_motion_transform_rotation_x) * program.qmulti_sign_mask0_m128_f32_0) + (was_root_motion_transform_rotation_w * v2)) + ((v3 * was_root_motion_transform_rotation_y) * program.qmulti_sign_mask1_m128_f32_0)) + ((v4 * was_root_motion_transform_rotation_z) * program.qmulti_sign_mask2_m128_f32_0)
+    let v6 = program.qinv_sign_mask_m128_f32_3 * was_root_motion_transform_rotation_w
+    let v7 = ((((v2 * was_root_motion_transform_rotation_x) * program.qmulti_sign_mask0_m128_f32_3) + (was_root_motion_transform_rotation_w * v1)) + ((v4 * was_root_motion_transform_rotation_y) * program.qmulti_sign_mask1_m128_f32_3)) + ((v3 * was_root_motion_transform_rotation_z) * program.qmulti_sign_mask2_m128_f32_3)
+    let v8 = program.qinv_sign_mask_m128_f32_0 * was_root_motion_transform_rotation_x
+    let v9 = ((((v3 * was_root_motion_transform_rotation_x) * program.qmulti_sign_mask0_m128_f32_1) + (was_root_motion_transform_rotation_w * v4)) + ((v1 * was_root_motion_transform_rotation_y) * program.qmulti_sign_mask1_m128_f32_1)) + ((v2 * was_root_motion_transform_rotation_z) * program.qmulti_sign_mask2_m128_f32_1)
+    let v10 = program.qinv_sign_mask_m128_f32_2 * was_root_motion_transform_rotation_z
+    let v11 = ((((v4 * was_root_motion_transform_rotation_x) * program.qmulti_sign_mask0_m128_f32_2) + (was_root_motion_transform_rotation_w * v3)) + ((v2 * was_root_motion_transform_rotation_y) * program.qmulti_sign_mask1_m128_f32_2)) + ((v1 * was_root_motion_transform_rotation_z) * program.qmulti_sign_mask2_m128_f32_2)
+    let v12 = program.qinv_sign_mask_m128_f32_1 * was_root_motion_transform_rotation_y
+    if arg0.b_has_root_motion {
+        heard.call(">FRootMotionMovementParams::Accumulate(${heard.thing(ark_place(1, 0))},${heard.thing(ark_place(16, 16))})")
+    }
+    this.b_has_root_motion = (arg0.b_has_root_motion || was_b_has_root_motion)
+    if arg0.b_has_root_motion {
+        if was_b_has_root_motion {
+            this.root_motion_transform_rotation_x = (((((arg0.root_motion_transform_rotation_w * was_root_motion_transform_rotation_x) * program.qmulti_sign_mask0_m128_f32_0) + (was_root_motion_transform_rotation_w * arg0.root_motion_transform_rotation_x)) + ((arg0.root_motion_transform_rotation_z * was_root_motion_transform_rotation_y) * program.qmulti_sign_mask1_m128_f32_0)) + ((arg0.root_motion_transform_rotation_y * was_root_motion_transform_rotation_z) * program.qmulti_sign_mask2_m128_f32_0))
+            this.root_motion_transform_rotation_y = (((((arg0.root_motion_transform_rotation_z * was_root_motion_transform_rotation_x) * program.qmulti_sign_mask0_m128_f32_1) + (was_root_motion_transform_rotation_w * arg0.root_motion_transform_rotation_y)) + ((arg0.root_motion_transform_rotation_w * was_root_motion_transform_rotation_y) * program.qmulti_sign_mask1_m128_f32_1)) + ((arg0.root_motion_transform_rotation_x * was_root_motion_transform_rotation_z) * program.qmulti_sign_mask2_m128_f32_1))
+            this.root_motion_transform_rotation_z = (((((arg0.root_motion_transform_rotation_y * was_root_motion_transform_rotation_x) * program.qmulti_sign_mask0_m128_f32_2) + (was_root_motion_transform_rotation_w * arg0.root_motion_transform_rotation_z)) + ((arg0.root_motion_transform_rotation_x * was_root_motion_transform_rotation_y) * program.qmulti_sign_mask1_m128_f32_2)) + ((arg0.root_motion_transform_rotation_w * was_root_motion_transform_rotation_z) * program.qmulti_sign_mask2_m128_f32_2))
+            this.root_motion_transform_rotation_w = (((((arg0.root_motion_transform_rotation_x * was_root_motion_transform_rotation_x) * program.qmulti_sign_mask0_m128_f32_3) + (was_root_motion_transform_rotation_w * arg0.root_motion_transform_rotation_w)) + ((arg0.root_motion_transform_rotation_y * was_root_motion_transform_rotation_y) * program.qmulti_sign_mask1_m128_f32_3)) + ((arg0.root_motion_transform_rotation_z * was_root_motion_transform_rotation_z) * program.qmulti_sign_mask2_m128_f32_3))
+            this.root_motion_transform_translation_x = ((((((v5 * v6) * program.qmulti_sign_mask0_m128_f32_0) + (v7 * v8)) + ((v9 * v10) * program.qmulti_sign_mask1_m128_f32_0)) + ((v11 * v12) * program.qmulti_sign_mask2_m128_f32_0)) + was_root_motion_transform_translation_x)
+            this.root_motion_transform_translation_y = ((((((v5 * v10) * program.qmulti_sign_mask0_m128_f32_1) + (v7 * v12)) + ((v9 * v6) * program.qmulti_sign_mask1_m128_f32_1)) + ((v11 * v8) * program.qmulti_sign_mask2_m128_f32_1)) + was_root_motion_transform_translation_y)
+            this.root_motion_transform_translation_z = ((((((v5 * v12) * program.qmulti_sign_mask0_m128_f32_2) + (v7 * v10)) + ((v9 * v8) * program.qmulti_sign_mask1_m128_f32_2)) + ((v11 * v6) * program.qmulti_sign_mask2_m128_f32_2)) + was_root_motion_transform_translation_z)
+            this.root_motion_transform_translation_w = ((((((v5 * v8) * program.qmulti_sign_mask0_m128_f32_3) + (v7 * v6)) + ((v9 * v12) * program.qmulti_sign_mask1_m128_f32_3)) + ((v11 * v10) * program.qmulti_sign_mask2_m128_f32_3)) + was_root_motion_transform_translation_w)
+            this.root_motion_transform_scale3_d_x = (arg0.root_motion_transform_scale3_d_x * was_root_motion_transform_scale3_d_x)
+            this.root_motion_transform_scale3_d_y = (arg0.root_motion_transform_scale3_d_y * was_root_motion_transform_scale3_d_y)
+            this.root_motion_transform_scale3_d_z = (arg0.root_motion_transform_scale3_d_z * was_root_motion_transform_scale3_d_z)
+            this.root_motion_transform_scale3_d_w = (arg0.root_motion_transform_scale3_d_w * was_root_motion_transform_scale3_d_w)
+        } else {
+            this.root_motion_transform_rotation_x = arg0.root_motion_transform_rotation_x
+            this.root_motion_transform_rotation_y = arg0.root_motion_transform_rotation_y
+            this.root_motion_transform_rotation_z = arg0.root_motion_transform_rotation_z
+            this.root_motion_transform_rotation_w = arg0.root_motion_transform_rotation_w
+            this.root_motion_transform_translation_x = arg0.root_motion_transform_translation_x
+            this.root_motion_transform_translation_y = arg0.root_motion_transform_translation_y
+            this.root_motion_transform_translation_z = arg0.root_motion_transform_translation_z
+            this.root_motion_transform_translation_w = arg0.root_motion_transform_translation_w
+            this.root_motion_transform_scale3_d_x = arg0.root_motion_transform_scale3_d_x
+            this.root_motion_transform_scale3_d_y = arg0.root_motion_transform_scale3_d_y
+            this.root_motion_transform_scale3_d_z = arg0.root_motion_transform_scale3_d_z
+            this.root_motion_transform_scale3_d_w = arg0.root_motion_transform_scale3_d_w
+        }
+    }
 }
 
 /// @derived ShooterGame.exe FRotationMatrix::MakeFromX
@@ -5772,6 +6254,20 @@ pub fn FTransform2D.concatenate(this: FTransform2D, arg0: FTransform2D) -> FTran
 /// @derived ShooterGame.exe FTransform2D::GetTranslation
 pub fn FTransform2D.get_translation(this: FTransform2D) -> u64 {
     ark_place(1, 16)
+}
+
+/// @derived ShooterGame.exe FTransform::ContainsNaN
+pub fn FTransform.contains_na_n(this: FTransform, program: ArkProgram) -> bool {
+    !((((((this.rotation_x == this.rotation_x) || (this.rotation_y == this.rotation_y)) || (this.rotation_z == this.rotation_z)) || (this.rotation_w == this.rotation_w)) && (((!(std.f32.from_bits((std.f32.to_bits(this.rotation_x) & std.f32.to_bits(program.sign_mask_m128_f32_0_))) == program.float_infinity_m128_f32_0) && !(std.f32.from_bits((std.f32.to_bits(this.rotation_y) & std.f32.to_bits(program.sign_mask_m128_f32_1_))) == program.float_infinity_m128_f32_1)) && !(std.f32.from_bits((std.f32.to_bits(this.rotation_z) & std.f32.to_bits(program.sign_mask_m128_f32_2_))) == program.float_infinity_m128_f32_2)) && !(std.f32.from_bits((std.f32.to_bits(this.rotation_w) & std.f32.to_bits(program.sign_mask_m128_f32_3))) == program.float_infinity_m128_f32_3))) && ((((((this.translation_x == this.translation_x) || (this.translation_y == this.translation_y)) || (this.translation_z == this.translation_z)) || (this.translation_w == this.translation_w)) && (((!(std.f32.from_bits((std.f32.to_bits(program.sign_mask_m128_f32_0_) & std.f32.to_bits(this.translation_x))) == program.float_infinity_m128_f32_0) && !(std.f32.from_bits((std.f32.to_bits(program.sign_mask_m128_f32_1_) & std.f32.to_bits(this.translation_y))) == program.float_infinity_m128_f32_1)) && !(std.f32.from_bits((std.f32.to_bits(program.sign_mask_m128_f32_2_) & std.f32.to_bits(this.translation_z))) == program.float_infinity_m128_f32_2)) && !(std.f32.from_bits((std.f32.to_bits(program.sign_mask_m128_f32_3) & std.f32.to_bits(this.translation_w))) == program.float_infinity_m128_f32_3))) && (((((this.scale3_d_x == this.scale3_d_x) || (this.scale3_d_y == this.scale3_d_y)) || (this.scale3_d_z == this.scale3_d_z)) || (this.scale3_d_w == this.scale3_d_w)) && (((!(std.f32.from_bits((std.f32.to_bits(program.sign_mask_m128_f32_0_) & std.f32.to_bits(this.scale3_d_x))) == program.float_infinity_m128_f32_0) && !(std.f32.from_bits((std.f32.to_bits(program.sign_mask_m128_f32_1_) & std.f32.to_bits(this.scale3_d_y))) == program.float_infinity_m128_f32_1)) && !(std.f32.from_bits((std.f32.to_bits(program.sign_mask_m128_f32_2_) & std.f32.to_bits(this.scale3_d_z))) == program.float_infinity_m128_f32_2)) && !(std.f32.from_bits((std.f32.to_bits(program.sign_mask_m128_f32_3) & std.f32.to_bits(this.scale3_d_w))) == program.float_infinity_m128_f32_3)))))
+}
+
+/// @derived ShooterGame.exe FTransform::Equals
+pub fn FTransform.equals(this: FTransform, arg0: FTransform, arg1: f32, program: ArkProgram) -> bool {
+    let v1 = this.scale3_d_z - arg0.scale3_d_z
+    let v2 = this.scale3_d_y - arg0.scale3_d_y
+    let v3 = this.scale3_d_x - arg0.scale3_d_x
+    let v4 = if ((((arg1 < std.f32.from_bits((std.f32.to_bits(program.sign_mask_m128_f32_0__) & std.f32.to_bits((this.translation_x - arg0.translation_x))))) || (arg1 < std.f32.from_bits((std.f32.to_bits(program.sign_mask_m128_f32_1__) & std.f32.to_bits((this.translation_y - arg0.translation_y)))))) || (arg1 < std.f32.from_bits((std.f32.to_bits(program.sign_mask_m128_f32_2__) & std.f32.to_bits((this.translation_z - arg0.translation_z)))))) || (arg1 < std.f32.from_bits((std.f32.to_bits(program.sign_mask_m128_f32_3_) & std.f32.to_bits((this.translation_w - arg0.translation_w)))))) { 0u8 } else { (if ((arg1 * arg1) < (((v1 * v1) + (v2 * v2)) + (v3 * v3))) { 0u8 } else { 1u8 }) }
+    ((if (((!(arg1 < std.f32.from_bits((std.f32.to_bits(program.sign_mask_m128_f32_0__) & std.f32.to_bits((this.rotation_x - arg0.rotation_x))))) && !(arg1 < std.f32.from_bits((std.f32.to_bits(program.sign_mask_m128_f32_1__) & std.f32.to_bits((this.rotation_y - arg0.rotation_y)))))) && !(arg1 < std.f32.from_bits((std.f32.to_bits(program.sign_mask_m128_f32_2__) & std.f32.to_bits((this.rotation_z - arg0.rotation_z)))))) && !(arg1 < std.f32.from_bits((std.f32.to_bits(program.sign_mask_m128_f32_3_) & std.f32.to_bits((this.rotation_w - arg0.rotation_w)))))) { v4 } else { (if ((((arg1 < std.f32.from_bits((std.f32.to_bits(program.sign_mask_m128_f32_0__) & std.f32.to_bits((arg0.rotation_x + this.rotation_x))))) || (arg1 < std.f32.from_bits((std.f32.to_bits(program.sign_mask_m128_f32_1__) & std.f32.to_bits((arg0.rotation_y + this.rotation_y)))))) || (arg1 < std.f32.from_bits((std.f32.to_bits(program.sign_mask_m128_f32_2__) & std.f32.to_bits((arg0.rotation_z + this.rotation_z)))))) || (arg1 < std.f32.from_bits((std.f32.to_bits(program.sign_mask_m128_f32_3_) & std.f32.to_bits((arg0.rotation_w + this.rotation_w)))))) { 0u8 } else { v4 }) }) != 0u8)
 }
 
 /// @derived ShooterGame.exe FTribeData::FindTribeAlliance
@@ -6546,6 +7042,23 @@ pub fn UInterpGroup.has_move_track(this: UInterpGroup, every_u_class: Map<u64, U
     (v1 && (way2 != 1u8))
 }
 
+/// @derived ShooterGame.exe ULightComponent::GetDirection
+pub fn ULightComponent.get_direction(this: ULightComponent, program: ArkProgram) -> FVector {
+    let v1 = this.component_to_world_rotation_x * 0.0f32
+    let v2 = this.component_to_world_rotation_y * 0.0f32
+    let v3 = this.component_to_world_rotation_z * 0.0f32
+    let v4 = (((v1 * program.qmulti_sign_mask0_m128_f32_0) + (this.component_to_world_rotation_w * std.f32.from_bits((std.f32.to_bits(program.xyz_mask_m128_f32_0) & 0x3f800000u32)))) + (v2 * program.qmulti_sign_mask1_m128_f32_0)) + (v3 * program.qmulti_sign_mask2_m128_f32_0)
+    let v5 = this.component_to_world_rotation_w * program.qinv_sign_mask_m128_f32_3
+    let v6 = this.component_to_world_rotation_w * 0.0f32
+    let v7 = ((((this.component_to_world_rotation_x * std.f32.from_bits((std.f32.to_bits(program.xyz_mask_m128_f32_0) & 0x3f800000u32))) * program.qmulti_sign_mask0_m128_f32_3) + v6) + (v2 * program.qmulti_sign_mask1_m128_f32_3)) + (v3 * program.qmulti_sign_mask2_m128_f32_3)
+    let v8 = this.component_to_world_rotation_x * program.qinv_sign_mask_m128_f32_0
+    let v9 = (((v1 * program.qmulti_sign_mask0_m128_f32_1) + v6) + (v2 * program.qmulti_sign_mask1_m128_f32_1)) + ((this.component_to_world_rotation_z * std.f32.from_bits((std.f32.to_bits(program.xyz_mask_m128_f32_0) & 0x3f800000u32))) * program.qmulti_sign_mask2_m128_f32_1)
+    let v10 = this.component_to_world_rotation_z * program.qinv_sign_mask_m128_f32_2
+    let v11 = (((v1 * program.qmulti_sign_mask0_m128_f32_2) + v6) + ((this.component_to_world_rotation_y * std.f32.from_bits((std.f32.to_bits(program.xyz_mask_m128_f32_0) & 0x3f800000u32))) * program.qmulti_sign_mask1_m128_f32_2)) + (v3 * program.qmulti_sign_mask2_m128_f32_2)
+    let v12 = this.component_to_world_rotation_y * program.qinv_sign_mask_m128_f32_1
+    FVector { x: ((((((v4 * v5) * program.qmulti_sign_mask0_m128_f32_0) + (v7 * v8)) + ((v9 * v10) * program.qmulti_sign_mask1_m128_f32_0)) + ((v11 * v12) * program.qmulti_sign_mask2_m128_f32_0)) + (0.0f32 * this.component_to_world_translation_x)), y: ((((((v4 * v10) * program.qmulti_sign_mask0_m128_f32_1) + (v7 * v12)) + ((v9 * v5) * program.qmulti_sign_mask1_m128_f32_1)) + ((v11 * v8) * program.qmulti_sign_mask2_m128_f32_1)) + (0.0f32 * this.component_to_world_translation_y)), z: ((((((v4 * v12) * program.qmulti_sign_mask0_m128_f32_2) + (v7 * v10)) + ((v9 * v8) * program.qmulti_sign_mask1_m128_f32_2)) + ((v11 * v5) * program.qmulti_sign_mask2_m128_f32_2)) + (0.0f32 * this.component_to_world_translation_z)) }
+}
+
 /// @derived ShooterGame.exe UMissionMetaTagInfo::GetMetaTagTypeFromID
 /// Holds where a number that picks one of a row of a known length picks one that is there.
 pub fn UMissionMetaTagInfo.get_meta_tag_type_from_id(this: UMissionMetaTagInfo, arg0: i32, mut heard: Heard) -> u32 {
@@ -6653,6 +7166,29 @@ pub fn UNavigationSystem.get_main_nav_data_1(this: UNavigationSystem) -> u64 {
     this.main_nav_data
 }
 
+/// @derived ShooterGame.exe UObject::IsAsset
+pub fn UObject.is_asset(this: UObject, every_u_class: Map<u64, UClass>, program: ArkProgram, this_outer: UObject, mut heard: Heard) -> bool {
+    let x1: u64 = 0
+    let way1: u8 = 0
+    let v1 = ((this.object_flags & 0x10u32) != 0u32) || ((this.object_flags & 0x40u32) != 0u32)
+    let v2 = this_outer.class == 0u64
+    if !v1 {
+        if (this.object_flags & 0x1u32) != 0u32 {
+            if this_outer.class != 0u64 {
+                x1 = this_outer.class
+                loop {
+                    let v3 = x1 == ark_place(5, 15)
+                    let v4 = (every_u_class.lookup(x1) ?? UClass {}).super_struct
+                    way1 = if v3 { 1u8 } else if (x1 != ark_place(5, 15)) && (v4 == 0u64) { 2u8 } else { 0u8 }
+                    if way1 != 0u8 { break }
+                    x1 = v4
+                }
+            }
+        }
+    }
+    (!v1 && (((this.object_flags & 0x1u32) != 0u32) && ((this_outer.class != 0u64) && ((way1 == 1u8) && (this.outer != program.g_obj_transient_pkg)))))
+}
+
 /// @derived ShooterGame.exe UObjectBase::GetFName
 pub fn UObjectBase.get_f_name(this: UObjectBase) -> u64 {
     this.name
@@ -6667,6 +7203,16 @@ pub fn UObjectBase.is_valid_low_level(this: UObjectBase, every_fu_object_item: M
         heard.call(">FUObjectArray::IsValid(${heard.thing(ark_place(1, 0))},${heard.thing(ark_place(1, 0))})")
     }
     !(v1 || ((this.internal_index == (-1i32)) || !((this.internal_index < program.gu_object_array_obj_objects_num_elements) && (!(this.internal_index < 0i32) && ((v3 != 0u64) && (v3 == ark_place(1, 0)))))))
+}
+
+/// @derived ShooterGame.exe UObjectBaseUtility::GetLinker
+pub fn UObjectBaseUtility.get_linker(this: UObjectBaseUtility, program: ArkProgram) -> u64 {
+    (if (this.internal_index < program.linker_annotation_annotation_array_count) { (program.linker_annotation_annotation_array.get_cloned(this.internal_index.to_i64().to_u64()) ?? FLinkerIndexPair {}).linker } else { 0u64 })
+}
+
+/// @derived ShooterGame.exe UObjectBaseUtility::GetLinkerIndex
+pub fn UObjectBaseUtility.get_linker_index(this: UObjectBaseUtility, program: ArkProgram) -> i32 {
+    (if (this.internal_index < program.linker_annotation_annotation_array_count) { (program.linker_annotation_annotation_array.get_cloned(this.internal_index.to_i64().to_u64()) ?? FLinkerIndexPair {}).linker_index } else { (-1i32) })
 }
 
 /// @derived ShooterGame.exe UObjectBaseUtility::GetTypedOuter<AActor>
@@ -6686,9 +7232,9 @@ pub fn UObjectBaseUtility.get_typed_outer_a_actor(this: UObjectBaseUtility, ever
                 if v2 != 0u64 {
                     x3 = v2
                     loop {
-                        let v4 = x3 == ark_place(5, 15)
+                        let v4 = x3 == ark_place(5, 16)
                         let v5 = (every_u_class.lookup(x3) ?? UClass {}).super_struct
-                        way1 = if v4 { 1u8 } else if (x3 != ark_place(5, 15)) && (v5 == 0u64) { 2u8 } else { 0u8 }
+                        way1 = if v4 { 1u8 } else if (x3 != ark_place(5, 16)) && (v5 == 0u64) { 2u8 } else { 0u8 }
                         if way1 != 0u8 { break }
                         x3 = v5
                     }
@@ -6698,9 +7244,9 @@ pub fn UObjectBaseUtility.get_typed_outer_a_actor(this: UObjectBaseUtility, ever
             if v2 != 0u64 {
                 x3 = v2
                 loop {
-                    let v6 = x3 == ark_place(5, 15)
+                    let v6 = x3 == ark_place(5, 16)
                     let v7 = (every_u_class.lookup(x3) ?? UClass {}).super_struct
-                    way1 = if v6 { 1u8 } else if (x3 != ark_place(5, 15)) && (v7 == 0u64) { 2u8 } else { 0u8 }
+                    way1 = if v6 { 1u8 } else if (x3 != ark_place(5, 16)) && (v7 == 0u64) { 2u8 } else { 0u8 }
                     if way1 != 0u8 { break }
                     x3 = v7
                 }
@@ -6968,6 +7514,22 @@ pub fn UPrimalGlobals.get_day_cycle_manager(arg0: u64, every_a_day_cycle_manager
         heard.call(">FWeakObjectPtr::IsValid(${heard.thing(arg0_at.owning_game_instance.wrapping_add(500u64))},${(if true { "T" } else { "F" })},${(if false { "T" } else { "F" })})")
     }
     (if v1 { 0u64 } else { (if (((arg0_at_owning_game_instance.day_cycle_manager_object_serial_number == 0i32) || ((arg0_at_owning_game_instance.day_cycle_manager_object_index < 0i32) || (!v2 || (((every_fu_object_item.lookup(v5) ?? FUObjectItem {}).serial_number != arg0_at_owning_game_instance.day_cycle_manager_object_serial_number) || (((v3 & 0xffffu32).to_i32().wrapping_sub((if (arg0_at_owning_game_instance.day_cycle_manager_object_index < 0i32) { -1i16 } else { 0i16 }).to_u16().to_u32().to_i32()).to_i64().to_u64() << 4u64).wrapping_add(v4) == 0u64))))) || ((v6 != 0u64) && (((every_a_day_cycle_manager.lookup(v6) ?? ADayCycleManager {}).object_flags & 0x100u32) != 0u32))) { 0u64 } else { (if ((if (!v2 || (v7 == 0u64)) { v8 } else { (if v10 { v8 } else { (if (v10 || !(((every_a_day_cycle_manager.lookup(v9) ?? ADayCycleManager {}).object_flags & 0x4000u32) != 0u32)) { v8 } else { 0u64 }) }) }) == 0u64) { 0u64 } else { v9 }) }) })
+}
+
+/// @derived ShooterGame.exe UPrimalGlobals::GetSOTFNotificationManager
+pub fn UPrimalGlobals.get_sotf_notification_manager(arg0: u64, every_asotf_notification: Map<u64, ASOTFNotification>, every_fu_object_item: Map<u64, FUObjectItem>, arg0_at: UWorld, arg0_at_owning_game_instance: UShooterGameInstance, program: ArkProgram, mut heard: Heard) -> u64 {
+    let v1 = arg0_at_owning_game_instance.sotf_notification_manager_object_index < program.gu_object_array_obj_objects_num_elements
+    let v2 = arg0_at_owning_game_instance.sotf_notification_manager_object_index.to_u32().wrapping_add((if (arg0_at_owning_game_instance.sotf_notification_manager_object_index < 0i32) { -1i16 } else { 0i16 }).to_u16().to_u32())
+    let v3 = program.gu_object_array_obj_objects_objects.get_cloned((v2 >> 16u32).to_u16().to_i16().to_i64().to_u64()) ?? 0u64
+    let v4 = v3.wrapping_add(((v2 & 0xffffu32).to_i32().wrapping_sub((if (arg0_at_owning_game_instance.sotf_notification_manager_object_index < 0i32) { -1i16 } else { 0i16 }).to_u16().to_u32().to_i32()).to_i64().to_u64() << 4u64))
+    let v5 = (every_fu_object_item.lookup(v4) ?? FUObjectItem {}).object
+    let v6 = (program.gu_object_array_obj_objects_objects.get_cloned(((v2 >> 16u32).to_u16().to_u32() | ((if ((v2 & 0x80000000u32) != 0u32) { -1i8 } else { 0i8 }).to_u8().to_u32() << 16u32) | ((if ((v2 & 0x80000000u32) != 0u32) { -1i8 } else { 0i8 }).to_u8().to_u32() << 24u32)).to_i32().to_i64().to_u64()) ?? 0u64).wrapping_add(((v2 & 0xffffu32).to_i32().wrapping_sub((if (arg0_at_owning_game_instance.sotf_notification_manager_object_index < 0i32) { -1i16 } else { 0i16 }).to_u16().to_u32().to_i32()).to_i64().to_u64() << 4u64))
+    let v7 = if v1 { v6 } else { 0u64 }
+    let v8 = (every_fu_object_item.lookup(v6) ?? FUObjectItem {}).object
+    let v9 = v8 == 0u64
+    heard.call(">folded%5bUFoliageType_InstancedStaticMesh::GetStaticMesh/UWorld::GetGameInstance%5d(${heard.thing(arg0)})")
+    heard.call(">FWeakObjectPtr::IsValid(${heard.thing(arg0_at.owning_game_instance.wrapping_add(508u64))},${(if true { "T" } else { "F" })},${(if false { "T" } else { "F" })})")
+    (if (((arg0_at_owning_game_instance.sotf_notification_manager_object_serial_number == 0i32) || ((arg0_at_owning_game_instance.sotf_notification_manager_object_index < 0i32) || (!v1 || (((every_fu_object_item.lookup(v4) ?? FUObjectItem {}).serial_number != arg0_at_owning_game_instance.sotf_notification_manager_object_serial_number) || (((v2 & 0xffffu32).to_i32().wrapping_sub((if (arg0_at_owning_game_instance.sotf_notification_manager_object_index < 0i32) { -1i16 } else { 0i16 }).to_u16().to_u32().to_i32()).to_i64().to_u64() << 4u64).wrapping_add(v3) == 0u64))))) || ((v5 != 0u64) && (((every_asotf_notification.lookup(v5) ?? ASOTFNotification {}).object_flags & 0x100u32) != 0u32))) { 0u64 } else { (if ((if (!v1 || (v6 == 0u64)) { v7 } else { (if v9 { v7 } else { (if (v9 || !(((every_asotf_notification.lookup(v8) ?? ASOTFNotification {}).object_flags & 0x4000u32) != 0u32)) { v7 } else { 0u64 }) }) }) == 0u64) { 0u64 } else { v8 }) })
 }
 
 /// @derived ShooterGame.exe UPrimalItem_Radio::IsRadioActive
@@ -7449,9 +8011,9 @@ pub fn UProperty.should_serialize_value(this: UProperty, arg0: FArchive, every_u
             } else {
                 x1 = this_outer.class
                 loop {
-                    let v9 = x1 == ark_place(5, 16)
+                    let v9 = x1 == ark_place(5, 17)
                     let v10 = (every_u_class.lookup(x1) ?? UClass {}).super_struct
-                    way1 = if v9 { 1u8 } else if (x1 != ark_place(5, 16)) && (v10 == 0u64) { 2u8 } else { 0u8 }
+                    way1 = if v9 { 1u8 } else if (x1 != ark_place(5, 17)) && (v10 == 0u64) { 2u8 } else { 0u8 }
                     if way1 != 0u8 { break }
                     x1 = v10
                 }
@@ -7655,9 +8217,9 @@ pub fn UProperty.should_serialize_value(this: UProperty, arg0: FArchive, every_u
         } else {
             x2 = this_outer.class
             loop {
-                let v12 = x2 == ark_place(5, 16)
+                let v12 = x2 == ark_place(5, 17)
                 let v13 = (every_u_class.lookup(x2) ?? UClass {}).super_struct
-                way2 = if v12 { 1u8 } else if (x2 != ark_place(5, 16)) && (v13 == 0u64) { 2u8 } else { 0u8 }
+                way2 = if v12 { 1u8 } else if (x2 != ark_place(5, 17)) && (v13 == 0u64) { 2u8 } else { 0u8 }
                 if way2 != 0u8 { break }
                 x2 = v13
             }
@@ -8200,9 +8762,9 @@ pub fn UStructurePaintingComponent.painting_cache(mut this: UStructurePaintingCo
                 if this_outer.class != 0u64 {
                     x2 = this_outer.class
                     loop {
-                        let v12 = x2 == ark_place(5, 17)
+                        let v12 = x2 == ark_place(5, 18)
                         let v13 = (every_u_class.lookup(x2) ?? UClass {}).super_struct
-                        way1 = if v12 { 1u8 } else if (x2 != ark_place(5, 17)) && (v13 == 0u64) { 2u8 } else { 0u8 }
+                        way1 = if v12 { 1u8 } else if (x2 != ark_place(5, 18)) && (v13 == 0u64) { 2u8 } else { 0u8 }
                         if way1 != 0u8 { break }
                         x2 = v13
                     }
@@ -8215,9 +8777,9 @@ pub fn UStructurePaintingComponent.painting_cache(mut this: UStructurePaintingCo
                     if this_outer.class != 0u64 {
                         x3 = this_outer.class
                         loop {
-                            let v14 = x3 == ark_place(5, 17)
+                            let v14 = x3 == ark_place(5, 18)
                             let v15 = (every_u_class.lookup(x3) ?? UClass {}).super_struct
-                            way2 = if v14 { 1u8 } else if (x3 != ark_place(5, 17)) && (v15 == 0u64) { 2u8 } else { 0u8 }
+                            way2 = if v14 { 1u8 } else if (x3 != ark_place(5, 18)) && (v15 == 0u64) { 2u8 } else { 0u8 }
                             if way2 != 0u8 { break }
                             x3 = v15
                         }
@@ -8231,9 +8793,9 @@ pub fn UStructurePaintingComponent.painting_cache(mut this: UStructurePaintingCo
                         if this_outer.class != 0u64 {
                             x4 = this_outer.class
                             loop {
-                                let v16 = x4 == ark_place(5, 17)
+                                let v16 = x4 == ark_place(5, 18)
                                 let v17 = (every_u_class.lookup(x4) ?? UClass {}).super_struct
-                                way3 = if v16 { 1u8 } else if (x4 != ark_place(5, 17)) && (v17 == 0u64) { 2u8 } else { 0u8 }
+                                way3 = if v16 { 1u8 } else if (x4 != ark_place(5, 18)) && (v17 == 0u64) { 2u8 } else { 0u8 }
                                 if way3 != 0u8 { break }
                                 x4 = v17
                             }
@@ -8334,13 +8896,13 @@ pub fn UVictoryCore.get_shooter_character_from_controller(arg0: u64, every_a_sho
             if arg0_at.pawn != 0u64 {
                 heard.call(">AShooterCharacter::StaticClass()")
                 heard.call(">AShooterCharacter::GetPrivateStaticClass(${heard.thing(ark_place(3, 0))})")
-                heard.call(">UObjectBaseUtility::IsA(${heard.thing(arg0_at.pawn)},${heard.thing(ark_place(5, 18))})")
+                heard.call(">UObjectBaseUtility::IsA(${heard.thing(arg0_at.pawn)},${heard.thing(ark_place(5, 19))})")
                 if arg0_at_pawn.class != 0u64 {
                     x2 = arg0_at_pawn.class
                     loop {
-                        let v20 = x2 == ark_place(5, 18)
+                        let v20 = x2 == ark_place(5, 19)
                         let v21 = (every_u_class.lookup(x2) ?? UClass {}).super_struct
-                        way2 = if v20 { 1u8 } else if (x2 != ark_place(5, 18)) && (v21 == 0u64) { 2u8 } else { 0u8 }
+                        way2 = if v20 { 1u8 } else if (x2 != ark_place(5, 19)) && (v21 == 0u64) { 2u8 } else { 0u8 }
                         if way2 != 0u8 { break }
                         x2 = v21
                     }
@@ -8409,13 +8971,13 @@ pub fn UVictoryCore.get_shooter_character_from_pawn(arg0: u64, every_a_shooter_c
         if arg0 != 0u64 {
             heard.call(">AShooterCharacter::StaticClass()")
             heard.call(">AShooterCharacter::GetPrivateStaticClass(${heard.thing(ark_place(3, 0))})")
-            heard.call(">UObjectBaseUtility::IsA(${heard.thing(arg0)},${heard.thing(ark_place(5, 18))})")
+            heard.call(">UObjectBaseUtility::IsA(${heard.thing(arg0)},${heard.thing(ark_place(5, 19))})")
             if arg0_at.class != 0u64 {
                 x1 = arg0_at.class
                 loop {
-                    let v15 = x1 == ark_place(5, 18)
+                    let v15 = x1 == ark_place(5, 19)
                     let v16 = (every_u_class.lookup(x1) ?? UClass {}).super_struct
-                    way1 = if v15 { 1u8 } else if (x1 != ark_place(5, 18)) && (v16 == 0u64) { 2u8 } else { 0u8 }
+                    way1 = if v15 { 1u8 } else if (x1 != ark_place(5, 19)) && (v16 == 0u64) { 2u8 } else { 0u8 }
                     if way1 != 0u8 { break }
                     x1 = v16
                 }
@@ -8473,13 +9035,13 @@ pub fn UVictoryCore.is_child_of_classes(arg0: TSubclassOf_UObject, arg1: TArray_
     let v1 = arg0.class == 0u64
     if arg0.class != 0u64 {
         heard.call(">one of several functions with the same code()")
-        heard.call(">UStruct::IsChildOf(${heard.thing(arg0.class)},${heard.thing(ark_place(5, 19))})")
+        heard.call(">UStruct::IsChildOf(${heard.thing(arg0.class)},${heard.thing(ark_place(5, 20))})")
         if arg0.class != 0u64 {
             x1 = arg0.class
             loop {
-                let v2 = x1 == ark_place(5, 19)
+                let v2 = x1 == ark_place(5, 20)
                 let v3 = (every_u_class.lookup(x1) ?? UClass {}).super_struct
-                way1 = if v2 { 1u8 } else if (x1 != ark_place(5, 19)) && (v3 == 0u64) { 2u8 } else { 0u8 }
+                way1 = if v2 { 1u8 } else if (x1 != ark_place(5, 20)) && (v3 == 0u64) { 2u8 } else { 0u8 }
                 if way1 != 0u8 { break }
                 x1 = v3
             }
@@ -8495,13 +9057,13 @@ pub fn UVictoryCore.is_child_of_classes(arg0: TSubclassOf_UObject, arg1: TArray_
             if v5 {
                 if v6 != 0u64 {
                     heard.call(">one of several functions with the same code()")
-                    heard.call(">UStruct::IsChildOf(${heard.thing(v6)},${heard.thing(ark_place(5, 19))})")
+                    heard.call(">UStruct::IsChildOf(${heard.thing(v6)},${heard.thing(ark_place(5, 20))})")
                     if v6 != 0u64 {
                         x3 = v6
                         loop {
-                            let v8 = x3 == ark_place(5, 19)
+                            let v8 = x3 == ark_place(5, 20)
                             let v9 = (every_u_class.lookup(x3) ?? UClass {}).super_struct
-                            way2 = if v8 { 1u8 } else if (x3 != ark_place(5, 19)) && (v9 == 0u64) { 2u8 } else { 0u8 }
+                            way2 = if v8 { 1u8 } else if (x3 != ark_place(5, 20)) && (v9 == 0u64) { 2u8 } else { 0u8 }
                             if way2 != 0u8 { break }
                             x3 = v9
                         }
@@ -8510,13 +9072,13 @@ pub fn UVictoryCore.is_child_of_classes(arg0: TSubclassOf_UObject, arg1: TArray_
                 let v10 = if v7 { 0u64 } else { (if ((v6 != 0u64) && (way2 == 1u8)) { v6 } else { 0u64 }) }
                 if arg0.class != 0u64 {
                     heard.call(">one of several functions with the same code()")
-                    heard.call(">UStruct::IsChildOf(${heard.thing(arg0.class)},${heard.thing(ark_place(5, 19))})")
+                    heard.call(">UStruct::IsChildOf(${heard.thing(arg0.class)},${heard.thing(ark_place(5, 20))})")
                     if arg0.class != 0u64 {
                         x4 = arg0.class
                         loop {
-                            let v11 = x4 == ark_place(5, 19)
+                            let v11 = x4 == ark_place(5, 20)
                             let v12 = (every_u_class.lookup(x4) ?? UClass {}).super_struct
-                            way3 = if v11 { 1u8 } else if (x4 != ark_place(5, 19)) && (v12 == 0u64) { 2u8 } else { 0u8 }
+                            way3 = if v11 { 1u8 } else if (x4 != ark_place(5, 20)) && (v12 == 0u64) { 2u8 } else { 0u8 }
                             if way3 != 0u8 { break }
                             x4 = v12
                         }

@@ -23,6 +23,15 @@ fn imported_classes(raw: Vec<u8>) -> Vec<str> {
 /// @derived ShooterGameServer.pdb APrimalWorldSettings MissionDataBuff, AvailableMissions
 fn ArkServer.learn_missions(mut srv: ArkServer, roots: ArkMapRoots, mut rt: ServerBpRuntime, levels: Vec<MapLevel>) needs { std.sys.Fs } {
     for l in 0..levels.len() { for i in 0..levels[l].named.len() { note_class_package(mut srv.creature_scripts.packages, levels[l].named[i]) } }
+    let tags = settled_class(rt.host.held(rt.host.singleton_world_settings, "MetaTagInfoClass"))
+    if srv.creature_scripts.package_named(ascii_lower_str(tags)) is .Some(info) {
+        let failed: Option<str> = try {
+            rt.load_class_chain(roots, info)?
+            rt.load_class_chain(roots, "/Game/PrimalEarth/CoreBlueprints/PrimalGlobalsBlueprint")?
+            .None
+        } catch { BpRuntimeError { detail } => .Some(detail) }
+        if failed is .Some(detail) { srv.not_1to1("bp:$tags", detail) }
+    }
     let book = settled_class(rt.host.held(rt.host.singleton_world_settings, "MissionDataBuff"))
     let .Some(package) = srv.creature_scripts.package_named(ascii_lower_str(book)) else { return }
     let failed: Option<str> = try { rt.load_with_needs(roots, package)?; .None } catch { BpRuntimeError { detail } => .Some(detail) }

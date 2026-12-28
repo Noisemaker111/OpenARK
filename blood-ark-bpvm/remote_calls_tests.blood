@@ -64,3 +64,51 @@ test "the list of reachable scripts is read class by class, what ARK starts apar
     assert(c.len() == 2u64 && c[0].package == "/Game/A" && c[0].events == ["BuffTickServer"] && c[0].others == ["Helper"])
     assert(c[1].native == "AActor" && c[1].from == "Mod" && c[1].events == ["ReceiveBeginPlay"])
 }
+
+test "client start log needs an entered body and keeps each nested call under its defining package" {
+    let (host, buff) = told_host(0u32)?
+    let args: Vec<Value> = []
+    host.memory.functions[0].package = "/Game/Base"
+    host.memory.functions[1].package = "/Game/Child"
+    let vm = Vm.new()
+    host.record_client_starts()
+    let _ = vm.call_by_name_native(mut host, buff, "Ask", mut args)?
+    assert(host.client_start_rows().is_empty())
+    host.is_dedicated_server = false
+    host.record_client_starts()
+    assert(host.client_start_rows().is_empty())
+    for _ in 0..2u64 { let _ = vm.call_by_name_native(mut host, buff, "Ask", mut args)? }
+    assert(host.client_start_rows() == "/Game/Base\tTell\n/Game/Child\tAsk\n")
+    host.record_client_starts()
+    host.watched.on = true
+    let _ = vm.call_by_name_native(mut host, buff, "Ask", mut args)?
+    assert(host.client_start_rows().is_empty())
+}
+
+test "client start log reads the cooked package on eager and lazy loads" {
+    provide { std.sys.Host } {
+        let .Some(dir) = std.sys.Env.var("ARK_DIR") else { return }
+        let package = "/Game/PrimalEarth/CoreBlueprints/Buffs/Buff_HealAura_Passive"
+        let path = "$dir/ShooterGame/Content/${package[6u64..package.len()]}.uasset"
+        if !fs_exists_quiet(path) { return }
+        let parent = "/Game/PrimalEarth/CoreBlueprints/Buffs/Buff_HealAura"
+        let base_path = "$dir/ShooterGame/Content/${parent[6u64..parent.len()]}.uasset"
+        if !fs_exists_quiet(base_path) { return }
+        let data = std.sys.Fs.read(path)?
+        let base = std.sys.Fs.read(base_path)?
+        for lazy in [false, true] {
+            let host = ArkNativeHost.new()
+            host.is_dedicated_server = false
+            host.memory.compiles_when_called = lazy
+            host.record_client_starts()
+            let _ = host.load_package_named(base.view_of(), parent)?
+            let _ = host.load_package_named(data.view_of(), package)?
+            let obj = host.spawn_actor_at(host.memory.class_of_package(package), Vec3.zero(), .None)
+            assert(host.client_start_rows().is_empty())
+            let args: Vec<Value> = []
+            let _ = Vm.new().call_by_name_native(mut host, obj, "ReceiveBeginPlay", mut args)?
+            assert(host.client_start_rows().contains("$package\tReceiveBeginPlay\n"))
+            assert(host.client_start_rows().contains("$parent\tFadeInPulse\n"))
+        }
+    }
+}
