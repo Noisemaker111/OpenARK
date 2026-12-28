@@ -43,6 +43,6 @@ fn AskedSpeeds.answer(mut a: AskedSpeeds, roots: ArkMapRoots, function: str, q: 
     if function == "APrimalDinoCharacter::GetRunningSpeedModifier" { return [a.speeds.running_part(s, false)] }
     if function == "APrimalDinoCharacter::GetMaxSpeedModifier" { return [a.speeds.modifier(s)] }
     if function == "UShooterCharacterMovement::GetMaxSpeed" { return [a.speeds.own(mode, POSTURE_STANDING) * a.speeds.modifier(s) * a.speeds.top] }
-    let part = a.turning.modifier(TurnScene { mode, tamed: s.tamed, runs: s.runs, fights: asked(q, 8u64), ridden: s.ridden, charges: s.charges, held: asked(q, 9u64), pace: a.speeds.pace(s) })
+    let part = a.turning.modifier(TurnScene { mode, tamed: s.tamed, runs: s.runs, fights: asked(q, 8u64), ridden: s.ridden, charges: s.charges, held: asked(q, 9u64), said: 1.0f32, pace: a.speeds.pace(s) })
     [if std.f32.is_nan(part) { -1.0f32 } else { part }]
 }
