@@ -1320,6 +1320,13 @@ priv fn drawing_tied_3(function: str, mut f: Frame) -> bool {
             f.put(["arg0"], f.heard.f32(arg0))
             f.give(if given { "T" } else { "F" })
         }
+        "UMaterial::GetRenderProxy" => {
+            let this = UMaterial { default_material_instances_0: f.thing(["this.DefaultMaterialInstances.0"]), default_material_instances_2: f.thing(["this.DefaultMaterialInstances.2"]) }
+            let arg0 = f.bool(["arg0"])
+            let arg1 = f.bool(["arg1"])
+            let given = UMaterial.get_render_proxy(this, arg0, arg1)
+            f.give(f.heard.thing(given))
+        }
         "UMaterial::GetShadingModel_Internal" => {
             let this = UMaterial { material_domain: f.number(["this.MaterialDomain"]).to_u8(), shading_model: f.number(["this.ShadingModel"]).to_u8() }
             let given = UMaterial.get_shading_model_internal(this)
@@ -1446,6 +1453,13 @@ priv fn drawing_tied_3(function: str, mut f: Frame) -> bool {
             f.put(["arg0"], f.heard.f32(arg0))
             f.give(if given { "T" } else { "F" })
         }
+        "UMaterialInstance::GetRenderProxy" => {
+            let this = UMaterialInstance { resources_0: f.thing(["this.Resources.0"]), resources_2: f.thing(["this.Resources.2"]) }
+            let arg0 = f.bool(["arg0"])
+            let arg1 = f.bool(["arg1"])
+            let given = UMaterialInstance.get_render_proxy(this, arg0, arg1)
+            f.give(f.heard.thing(given))
+        }
         "UMaterialInstance::GetShadingModelOverride" => {
             let this = UMaterialInstance { b_override_base_properties: f.bool(["this.bOverrideBaseProperties"]), base_property_overrides_b_override_shading_model: f.bool(["this.BasePropertyOverrides.bOverride_ShadingModel"]), base_property_overrides_shading_model: f.number(["this.BasePropertyOverrides.ShadingModel"]).to_u8() }
             let arg0 = f.number(["arg0"]).to_u32()
@@ -1478,6 +1492,13 @@ priv fn drawing_tied_3(function: str, mut f: Frame) -> bool {
             let given = UMaterialInstance.get_used_with_flag_optimizations_opt_out_internal(this)
             f.give(if given { "T" } else { "F" })
         }
+        _ => return false
+    }
+    true
+}
+
+priv fn drawing_tied_4(function: str, mut f: Frame) -> bool {
+    match function {
         "UMaterialInstance::IsMaskedOverride" => {
             let this = UMaterialInstance { b_override_base_properties: f.bool(["this.bOverrideBaseProperties"]), base_property_overrides_blend_mode: f.number(["this.BasePropertyOverrides.BlendMode"]).to_u8() }
             let arg0 = f.bool(["arg0"])
@@ -1492,13 +1513,6 @@ priv fn drawing_tied_3(function: str, mut f: Frame) -> bool {
             f.put(["arg0"], if arg0 { "T" } else { "F" })
             f.give(if given { "T" } else { "F" })
         }
-        _ => return false
-    }
-    true
-}
-
-priv fn drawing_tied_4(function: str, mut f: Frame) -> bool {
-    match function {
         "UMaterialInstance::NeedsSetMaterialUsage_Concurrent" => {
             let this = UMaterialInstance { b_override_used_with_flags: f.bool(["this.bOverrideUsedWithFlags"]), used_with_overrides_b_used_with_skeletal_mesh: f.bool(["this.UsedWithOverrides.bUsedWithSkeletalMesh"]), used_with_overrides_b_used_with_landscape: f.bool(["this.UsedWithOverrides.bUsedWithLandscape"]), used_with_overrides_b_used_with_particle_sprites: f.bool(["this.UsedWithOverrides.bUsedWithParticleSprites"]), used_with_overrides_b_used_with_beam_trails: f.bool(["this.UsedWithOverrides.bUsedWithBeamTrails"]), used_with_overrides_b_used_with_mesh_particles: f.bool(["this.UsedWithOverrides.bUsedWithMeshParticles"]), used_with_overrides_b_used_with_instanced_static_meshes: f.bool(["this.UsedWithOverrides.bUsedWithInstancedStaticMeshes"]), used_with_overrides_b_used_with_ground_clutter: f.bool(["this.UsedWithOverrides.bUsedWithGroundClutter"]) }
             let arg0 = f.bool(["arg0"])
@@ -2099,6 +2113,13 @@ priv fn drawing_tied_4(function: str, mut f: Frame) -> bool {
             f.put(["this.bHasCachedOwner"], if this.b_has_cached_owner { "T" } else { "F" })
             f.give(if given { "T" } else { "F" })
         }
+        _ => return false
+    }
+    true
+}
+
+priv fn drawing_tied_5(function: str, mut f: Frame) -> bool {
+    match function {
         "USkinnedMeshComponent::ShouldUpdateTransform" => {
             let this = USkinnedMeshComponent { outer: f.thing(["this.Outer"]), b_has_cached_owner: f.bool(["this.bHasCachedOwner"]), cached_owner: f.thing(["this.CachedOwner"]), mesh_component_update_flag: f.number(["this.MeshComponentUpdateFlag"]).to_u8(), b_force_update_mesh: f.bool(["this.bForceUpdateMesh"]), b_recently_rendered: f.bool(["this.bRecentlyRendered"]) }
             let arg0 = f.bool(["arg0"])
@@ -2118,13 +2139,6 @@ priv fn drawing_tied_4(function: str, mut f: Frame) -> bool {
             let given = USplineMeshComponent.get_body_setup(this, this_body_setup)
             f.give(f.heard.thing(given))
         }
-        _ => return false
-    }
-    true
-}
-
-priv fn drawing_tied_5(function: str, mut f: Frame) -> bool {
-    match function {
         "UStaticMeshComponent::GetBodySetup" => {
             let this = UStaticMeshComponent { static_mesh: f.thing(["this.StaticMesh"]) }
             let this_static_mesh = UStaticMesh { body_setup: f.thing(["this.StaticMesh.BodySetup"]) }

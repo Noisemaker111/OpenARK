@@ -37,6 +37,12 @@ priv fn particles_tied_1(function: str, mut f: Frame) -> bool {
             let given = FDynamicSpriteEmitterData.get_dynamic_vertex_stride(this, arg0)
             f.give("${given}")
         }
+        "FDynamicSpriteEmitterDataBase::GetMaterialRenderProxy" => {
+            let this = FDynamicSpriteEmitterDataBase { material_resource_0: f.thing(["this.MaterialResource.0"]), material_resource_1: f.thing(["this.MaterialResource.1"]) }
+            let arg0 = f.bool(["arg0"])
+            let given = FDynamicSpriteEmitterDataBase.get_material_render_proxy(this, arg0)
+            f.give(f.heard.thing(given))
+        }
         "FInterpCurve<FTwoVectors>::Eval" => {
             let row1: Vec<FInterpCurvePoint_FTwoVectors> = []
             for i in 0..f.count("this.Points") {
@@ -499,12 +505,6 @@ priv fn particles_tied_1(function: str, mut f: Frame) -> bool {
             let given = UParticleModuleLight_Seeded.get_random_seed_info(this)
             f.give(f.heard.thing(given))
         }
-        "UParticleModuleLight_Seeded::RequiredBytesPerInstance" => {
-            let this = UParticleModuleLight_Seeded { random_seed_info_random_seeds_count: f.number(["this.RandomSeedInfo.RandomSeeds#num"]).to_i32() }
-            let arg0 = f.thing(["arg0"])
-            let given = UParticleModuleLight_Seeded.required_bytes_per_instance(this, arg0)
-            f.give("${given}")
-        }
         _ => return false
     }
     true
@@ -512,6 +512,12 @@ priv fn particles_tied_1(function: str, mut f: Frame) -> bool {
 
 priv fn particles_tied_2(function: str, mut f: Frame) -> bool {
     match function {
+        "UParticleModuleLight_Seeded::RequiredBytesPerInstance" => {
+            let this = UParticleModuleLight_Seeded { random_seed_info_random_seeds_count: f.number(["this.RandomSeedInfo.RandomSeeds#num"]).to_i32() }
+            let arg0 = f.thing(["arg0"])
+            let given = UParticleModuleLight_Seeded.required_bytes_per_instance(this, arg0)
+            f.give("${given}")
+        }
         "UParticleModuleLocationBoneSocket::RequiredBytesPerInstance" => {
             let this = UParticleModuleLocationBoneSocket { source_locations_count: f.number(["this.SourceLocations#num"]).to_i32() }
             let arg0 = f.thing(["arg0"])

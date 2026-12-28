@@ -20,13 +20,13 @@ pub fn ABiomeZoneVolume.egg_get_override_interval_between_unstasis_chances(this:
             if v3 != 0u64 {
                 heard.call(">APrimalDinoCharacter::StaticClass()")
                 heard.call(">APrimalDinoCharacter::GetPrivateStaticClass(${heard.thing(ark_place(3, 0))})")
-                heard.call(">UStruct::IsChildOf(${heard.thing(v3)},${heard.thing(ark_place(5, 17))})")
+                heard.call(">UStruct::IsChildOf(${heard.thing(v3)},${heard.thing(ark_place(5, 12))})")
                 if v3 != 0u64 {
                     x2 = v3
                     loop {
-                        let v5 = x2 == ark_place(5, 17)
+                        let v5 = x2 == ark_place(5, 12)
                         let v6 = (every_u_class.lookup(x2) ?? UClass {}).super_struct
-                        way1 = if v5 { 1u8 } else if (x2 != ark_place(5, 17)) && (v6 == 0u64) { 2u8 } else { 0u8 }
+                        way1 = if v5 { 1u8 } else if (x2 != ark_place(5, 12)) && (v6 == 0u64) { 2u8 } else { 0u8 }
                         if way1 != 0u8 { break }
                         x2 = v6
                     }
@@ -70,13 +70,13 @@ pub fn ABiomeZoneVolume.egg_override_chance_to_spawn(this: ABiomeZoneVolume, arg
             if v3 != 0u64 {
                 heard.call(">APrimalDinoCharacter::StaticClass()")
                 heard.call(">APrimalDinoCharacter::GetPrivateStaticClass(${heard.thing(ark_place(3, 0))})")
-                heard.call(">UStruct::IsChildOf(${heard.thing(v3)},${heard.thing(ark_place(5, 17))})")
+                heard.call(">UStruct::IsChildOf(${heard.thing(v3)},${heard.thing(ark_place(5, 12))})")
                 if v3 != 0u64 {
                     x2 = v3
                     loop {
-                        let v5 = x2 == ark_place(5, 17)
+                        let v5 = x2 == ark_place(5, 12)
                         let v6 = (every_u_class.lookup(x2) ?? UClass {}).super_struct
-                        way1 = if v5 { 1u8 } else if (x2 != ark_place(5, 17)) && (v6 == 0u64) { 2u8 } else { 0u8 }
+                        way1 = if v5 { 1u8 } else if (x2 != ark_place(5, 12)) && (v6 == 0u64) { 2u8 } else { 0u8 }
                         if way1 != 0u8 { break }
                         x2 = v6
                     }
@@ -3790,6 +3790,12 @@ pub fn UMaterial.get_refraction_settings(this: UMaterial, mut arg0: f32) -> bool
     true
 }
 
+/// @derived ShooterGame.exe UMaterial::GetRenderProxy
+/// Holds where a number that picks one of a row of a known length picks one that is there.
+pub fn UMaterial.get_render_proxy(this: UMaterial, arg0: bool, arg1: bool) -> u64 {
+    (if arg1 { this.default_material_instances_2 } else { this.default_material_instances_0 })
+}
+
 /// @derived ShooterGame.exe UMaterial::GetShadingModel_Internal
 pub fn UMaterial.get_shading_model_internal(this: UMaterial) -> u32 {
     (if (1i32 < this.material_domain.to_u32().to_i32()) { 0u8 } else { this.shading_model }).to_u32()
@@ -3990,6 +3996,12 @@ pub fn UMaterialInstance.get_opacity_mask_clip_value_override(this: UMaterialIns
         }
     }
     (this.b_override_base_properties && this.base_property_overrides_b_override_opacity_mask_clip_value)
+}
+
+/// @derived ShooterGame.exe UMaterialInstance::GetRenderProxy
+/// Holds where a number that picks one of a row of a known length picks one that is there.
+pub fn UMaterialInstance.get_render_proxy(this: UMaterialInstance, arg0: bool, arg1: bool) -> u64 {
+    (if arg1 { this.resources_2 } else { this.resources_0 })
 }
 
 /// @derived ShooterGame.exe UMaterialInstance::GetShadingModelOverride
@@ -4373,9 +4385,9 @@ pub fn USceneComponent.can_ever_render(mut this: USceneComponent, every_u_class:
                 if this_outer.class != 0u64 {
                     x2 = this_outer.class
                     loop {
-                        let v9 = x2 == ark_place(5, 15)
+                        let v9 = x2 == ark_place(5, 16)
                         let v10 = (every_u_class.lookup(x2) ?? UClass {}).super_struct
-                        way1 = if v9 { 1u8 } else if (x2 != ark_place(5, 15)) && (v10 == 0u64) { 2u8 } else { 0u8 }
+                        way1 = if v9 { 1u8 } else if (x2 != ark_place(5, 16)) && (v10 == 0u64) { 2u8 } else { 0u8 }
                         if way1 != 0u8 { break }
                         x2 = v10
                     }
@@ -4388,9 +4400,9 @@ pub fn USceneComponent.can_ever_render(mut this: USceneComponent, every_u_class:
                     if this_outer.class != 0u64 {
                         x3 = this_outer.class
                         loop {
-                            let v11 = x3 == ark_place(5, 15)
+                            let v11 = x3 == ark_place(5, 16)
                             let v12 = (every_u_class.lookup(x3) ?? UClass {}).super_struct
-                            way2 = if v11 { 1u8 } else if (x3 != ark_place(5, 15)) && (v12 == 0u64) { 2u8 } else { 0u8 }
+                            way2 = if v11 { 1u8 } else if (x3 != ark_place(5, 16)) && (v12 == 0u64) { 2u8 } else { 0u8 }
                             if way2 != 0u8 { break }
                             x3 = v12
                         }
@@ -4404,9 +4416,9 @@ pub fn USceneComponent.can_ever_render(mut this: USceneComponent, every_u_class:
                         if this_outer.class != 0u64 {
                             x4 = this_outer.class
                             loop {
-                                let v13 = x4 == ark_place(5, 15)
+                                let v13 = x4 == ark_place(5, 16)
                                 let v14 = (every_u_class.lookup(x4) ?? UClass {}).super_struct
-                                way3 = if v13 { 1u8 } else if (x4 != ark_place(5, 15)) && (v14 == 0u64) { 2u8 } else { 0u8 }
+                                way3 = if v13 { 1u8 } else if (x4 != ark_place(5, 16)) && (v14 == 0u64) { 2u8 } else { 0u8 }
                                 if way3 != 0u8 { break }
                                 x4 = v14
                             }
@@ -4532,9 +4544,9 @@ pub fn USceneComponent.get_physics_volume(mut this: USceneComponent, every_u_cla
                     if this_outer.class != 0u64 {
                         x2 = this_outer.class
                         loop {
-                            let v19 = x2 == ark_place(5, 15)
+                            let v19 = x2 == ark_place(5, 16)
                             let v20 = (every_u_class.lookup(x2) ?? UClass {}).super_struct
-                            way1 = if v19 { 1u8 } else if (x2 != ark_place(5, 15)) && (v20 == 0u64) { 2u8 } else { 0u8 }
+                            way1 = if v19 { 1u8 } else if (x2 != ark_place(5, 16)) && (v20 == 0u64) { 2u8 } else { 0u8 }
                             if way1 != 0u8 { break }
                             x2 = v20
                         }
@@ -4547,9 +4559,9 @@ pub fn USceneComponent.get_physics_volume(mut this: USceneComponent, every_u_cla
                         if this_outer.class != 0u64 {
                             x3 = this_outer.class
                             loop {
-                                let v21 = x3 == ark_place(5, 15)
+                                let v21 = x3 == ark_place(5, 16)
                                 let v22 = (every_u_class.lookup(x3) ?? UClass {}).super_struct
-                                way2 = if v21 { 1u8 } else if (x3 != ark_place(5, 15)) && (v22 == 0u64) { 2u8 } else { 0u8 }
+                                way2 = if v21 { 1u8 } else if (x3 != ark_place(5, 16)) && (v22 == 0u64) { 2u8 } else { 0u8 }
                                 if way2 != 0u8 { break }
                                 x3 = v22
                             }
@@ -4563,9 +4575,9 @@ pub fn USceneComponent.get_physics_volume(mut this: USceneComponent, every_u_cla
                             if this_outer.class != 0u64 {
                                 x4 = this_outer.class
                                 loop {
-                                    let v23 = x4 == ark_place(5, 15)
+                                    let v23 = x4 == ark_place(5, 16)
                                     let v24 = (every_u_class.lookup(x4) ?? UClass {}).super_struct
-                                    way3 = if v23 { 1u8 } else if (x4 != ark_place(5, 15)) && (v24 == 0u64) { 2u8 } else { 0u8 }
+                                    way3 = if v23 { 1u8 } else if (x4 != ark_place(5, 16)) && (v24 == 0u64) { 2u8 } else { 0u8 }
                                     if way3 != 0u8 { break }
                                     x4 = v24
                                 }
@@ -4629,9 +4641,9 @@ pub fn USceneComponent.get_physics_volume(mut this: USceneComponent, every_u_cla
                         if this_outer.class != 0u64 {
                             x7 = this_outer.class
                             loop {
-                                let v29 = x7 == ark_place(5, 15)
+                                let v29 = x7 == ark_place(5, 16)
                                 let v30 = (every_u_class.lookup(x7) ?? UClass {}).super_struct
-                                way4 = if v29 { 1u8 } else if (x7 != ark_place(5, 15)) && (v30 == 0u64) { 2u8 } else { 0u8 }
+                                way4 = if v29 { 1u8 } else if (x7 != ark_place(5, 16)) && (v30 == 0u64) { 2u8 } else { 0u8 }
                                 if way4 != 0u8 { break }
                                 x7 = v30
                             }
@@ -4644,9 +4656,9 @@ pub fn USceneComponent.get_physics_volume(mut this: USceneComponent, every_u_cla
                             if this_outer.class != 0u64 {
                                 x8 = this_outer.class
                                 loop {
-                                    let v31 = x8 == ark_place(5, 15)
+                                    let v31 = x8 == ark_place(5, 16)
                                     let v32 = (every_u_class.lookup(x8) ?? UClass {}).super_struct
-                                    way5 = if v31 { 1u8 } else if (x8 != ark_place(5, 15)) && (v32 == 0u64) { 2u8 } else { 0u8 }
+                                    way5 = if v31 { 1u8 } else if (x8 != ark_place(5, 16)) && (v32 == 0u64) { 2u8 } else { 0u8 }
                                     if way5 != 0u8 { break }
                                     x8 = v32
                                 }
@@ -4660,9 +4672,9 @@ pub fn USceneComponent.get_physics_volume(mut this: USceneComponent, every_u_cla
                                 if this_outer.class != 0u64 {
                                     x9 = this_outer.class
                                     loop {
-                                        let v33 = x9 == ark_place(5, 15)
+                                        let v33 = x9 == ark_place(5, 16)
                                         let v34 = (every_u_class.lookup(x9) ?? UClass {}).super_struct
-                                        way6 = if v33 { 1u8 } else if (x9 != ark_place(5, 15)) && (v34 == 0u64) { 2u8 } else { 0u8 }
+                                        way6 = if v33 { 1u8 } else if (x9 != ark_place(5, 16)) && (v34 == 0u64) { 2u8 } else { 0u8 }
                                         if way6 != 0u8 { break }
                                         x9 = v34
                                     }
@@ -4837,9 +4849,9 @@ pub fn USceneComponent.should_render(mut this: USceneComponent, every_u_class: M
                 if this_outer.class != 0u64 {
                     x2 = this_outer.class
                     loop {
-                        let v9 = x2 == ark_place(5, 15)
+                        let v9 = x2 == ark_place(5, 16)
                         let v10 = (every_u_class.lookup(x2) ?? UClass {}).super_struct
-                        way1 = if v9 { 1u8 } else if (x2 != ark_place(5, 15)) && (v10 == 0u64) { 2u8 } else { 0u8 }
+                        way1 = if v9 { 1u8 } else if (x2 != ark_place(5, 16)) && (v10 == 0u64) { 2u8 } else { 0u8 }
                         if way1 != 0u8 { break }
                         x2 = v10
                     }
@@ -4852,9 +4864,9 @@ pub fn USceneComponent.should_render(mut this: USceneComponent, every_u_class: M
                     if this_outer.class != 0u64 {
                         x3 = this_outer.class
                         loop {
-                            let v11 = x3 == ark_place(5, 15)
+                            let v11 = x3 == ark_place(5, 16)
                             let v12 = (every_u_class.lookup(x3) ?? UClass {}).super_struct
-                            way2 = if v11 { 1u8 } else if (x3 != ark_place(5, 15)) && (v12 == 0u64) { 2u8 } else { 0u8 }
+                            way2 = if v11 { 1u8 } else if (x3 != ark_place(5, 16)) && (v12 == 0u64) { 2u8 } else { 0u8 }
                             if way2 != 0u8 { break }
                             x3 = v12
                         }
@@ -4868,9 +4880,9 @@ pub fn USceneComponent.should_render(mut this: USceneComponent, every_u_class: M
                         if this_outer.class != 0u64 {
                             x4 = this_outer.class
                             loop {
-                                let v13 = x4 == ark_place(5, 15)
+                                let v13 = x4 == ark_place(5, 16)
                                 let v14 = (every_u_class.lookup(x4) ?? UClass {}).super_struct
-                                way3 = if v13 { 1u8 } else if (x4 != ark_place(5, 15)) && (v14 == 0u64) { 2u8 } else { 0u8 }
+                                way3 = if v13 { 1u8 } else if (x4 != ark_place(5, 16)) && (v14 == 0u64) { 2u8 } else { 0u8 }
                                 if way3 != 0u8 { break }
                                 x4 = v14
                             }
@@ -5345,9 +5357,9 @@ pub fn USkinnedMeshComponent.should_tick_pose(mut this: USkinnedMeshComponent, e
                                     if this_outer.class != 0u64 {
                                         x2 = this_outer.class
                                         loop {
-                                            let v39 = x2 == ark_place(5, 15)
+                                            let v39 = x2 == ark_place(5, 16)
                                             let v40 = (every_u_class.lookup(x2) ?? UClass {}).super_struct
-                                            way1 = if v39 { 1u8 } else if (x2 != ark_place(5, 15)) && (v40 == 0u64) { 2u8 } else { 0u8 }
+                                            way1 = if v39 { 1u8 } else if (x2 != ark_place(5, 16)) && (v40 == 0u64) { 2u8 } else { 0u8 }
                                             if way1 != 0u8 { break }
                                             x2 = v40
                                         }
@@ -5360,9 +5372,9 @@ pub fn USkinnedMeshComponent.should_tick_pose(mut this: USkinnedMeshComponent, e
                                         if this_outer.class != 0u64 {
                                             x3 = this_outer.class
                                             loop {
-                                                let v41 = x3 == ark_place(5, 15)
+                                                let v41 = x3 == ark_place(5, 16)
                                                 let v42 = (every_u_class.lookup(x3) ?? UClass {}).super_struct
-                                                way2 = if v41 { 1u8 } else if (x3 != ark_place(5, 15)) && (v42 == 0u64) { 2u8 } else { 0u8 }
+                                                way2 = if v41 { 1u8 } else if (x3 != ark_place(5, 16)) && (v42 == 0u64) { 2u8 } else { 0u8 }
                                                 if way2 != 0u8 { break }
                                                 x3 = v42
                                             }
@@ -5376,9 +5388,9 @@ pub fn USkinnedMeshComponent.should_tick_pose(mut this: USkinnedMeshComponent, e
                                             if this_outer.class != 0u64 {
                                                 x4 = this_outer.class
                                                 loop {
-                                                    let v43 = x4 == ark_place(5, 15)
+                                                    let v43 = x4 == ark_place(5, 16)
                                                     let v44 = (every_u_class.lookup(x4) ?? UClass {}).super_struct
-                                                    way3 = if v43 { 1u8 } else if (x4 != ark_place(5, 15)) && (v44 == 0u64) { 2u8 } else { 0u8 }
+                                                    way3 = if v43 { 1u8 } else if (x4 != ark_place(5, 16)) && (v44 == 0u64) { 2u8 } else { 0u8 }
                                                     if way3 != 0u8 { break }
                                                     x4 = v44
                                                 }
@@ -5423,9 +5435,9 @@ pub fn USkinnedMeshComponent.should_tick_pose(mut this: USkinnedMeshComponent, e
                                         if this_outer.class != 0u64 {
                                             x6 = this_outer.class
                                             loop {
-                                                let v47 = x6 == ark_place(5, 15)
+                                                let v47 = x6 == ark_place(5, 16)
                                                 let v48 = (every_u_class.lookup(x6) ?? UClass {}).super_struct
-                                                way4 = if v47 { 1u8 } else if (x6 != ark_place(5, 15)) && (v48 == 0u64) { 2u8 } else { 0u8 }
+                                                way4 = if v47 { 1u8 } else if (x6 != ark_place(5, 16)) && (v48 == 0u64) { 2u8 } else { 0u8 }
                                                 if way4 != 0u8 { break }
                                                 x6 = v48
                                             }
@@ -5438,9 +5450,9 @@ pub fn USkinnedMeshComponent.should_tick_pose(mut this: USkinnedMeshComponent, e
                                             if this_outer.class != 0u64 {
                                                 x7 = this_outer.class
                                                 loop {
-                                                    let v49 = x7 == ark_place(5, 15)
+                                                    let v49 = x7 == ark_place(5, 16)
                                                     let v50 = (every_u_class.lookup(x7) ?? UClass {}).super_struct
-                                                    way5 = if v49 { 1u8 } else if (x7 != ark_place(5, 15)) && (v50 == 0u64) { 2u8 } else { 0u8 }
+                                                    way5 = if v49 { 1u8 } else if (x7 != ark_place(5, 16)) && (v50 == 0u64) { 2u8 } else { 0u8 }
                                                     if way5 != 0u8 { break }
                                                     x7 = v50
                                                 }
@@ -5454,9 +5466,9 @@ pub fn USkinnedMeshComponent.should_tick_pose(mut this: USkinnedMeshComponent, e
                                                 if this_outer.class != 0u64 {
                                                     x8 = this_outer.class
                                                     loop {
-                                                        let v51 = x8 == ark_place(5, 15)
+                                                        let v51 = x8 == ark_place(5, 16)
                                                         let v52 = (every_u_class.lookup(x8) ?? UClass {}).super_struct
-                                                        way6 = if v51 { 1u8 } else if (x8 != ark_place(5, 15)) && (v52 == 0u64) { 2u8 } else { 0u8 }
+                                                        way6 = if v51 { 1u8 } else if (x8 != ark_place(5, 16)) && (v52 == 0u64) { 2u8 } else { 0u8 }
                                                         if way6 != 0u8 { break }
                                                         x8 = v52
                                                     }
@@ -5487,9 +5499,9 @@ pub fn USkinnedMeshComponent.should_tick_pose(mut this: USkinnedMeshComponent, e
                                         if this_outer.class != 0u64 {
                                             x9 = this_outer.class
                                             loop {
-                                                let v54 = x9 == ark_place(5, 15)
+                                                let v54 = x9 == ark_place(5, 16)
                                                 let v55 = (every_u_class.lookup(x9) ?? UClass {}).super_struct
-                                                way7 = if v54 { 1u8 } else if (x9 != ark_place(5, 15)) && (v55 == 0u64) { 2u8 } else { 0u8 }
+                                                way7 = if v54 { 1u8 } else if (x9 != ark_place(5, 16)) && (v55 == 0u64) { 2u8 } else { 0u8 }
                                                 if way7 != 0u8 { break }
                                                 x9 = v55
                                             }
@@ -5502,9 +5514,9 @@ pub fn USkinnedMeshComponent.should_tick_pose(mut this: USkinnedMeshComponent, e
                                             if this_outer.class != 0u64 {
                                                 x10 = this_outer.class
                                                 loop {
-                                                    let v56 = x10 == ark_place(5, 15)
+                                                    let v56 = x10 == ark_place(5, 16)
                                                     let v57 = (every_u_class.lookup(x10) ?? UClass {}).super_struct
-                                                    way8 = if v56 { 1u8 } else if (x10 != ark_place(5, 15)) && (v57 == 0u64) { 2u8 } else { 0u8 }
+                                                    way8 = if v56 { 1u8 } else if (x10 != ark_place(5, 16)) && (v57 == 0u64) { 2u8 } else { 0u8 }
                                                     if way8 != 0u8 { break }
                                                     x10 = v57
                                                 }
@@ -5518,9 +5530,9 @@ pub fn USkinnedMeshComponent.should_tick_pose(mut this: USkinnedMeshComponent, e
                                                 if this_outer.class != 0u64 {
                                                     x11 = this_outer.class
                                                     loop {
-                                                        let v58 = x11 == ark_place(5, 15)
+                                                        let v58 = x11 == ark_place(5, 16)
                                                         let v59 = (every_u_class.lookup(x11) ?? UClass {}).super_struct
-                                                        way9 = if v58 { 1u8 } else if (x11 != ark_place(5, 15)) && (v59 == 0u64) { 2u8 } else { 0u8 }
+                                                        way9 = if v58 { 1u8 } else if (x11 != ark_place(5, 16)) && (v59 == 0u64) { 2u8 } else { 0u8 }
                                                         if way9 != 0u8 { break }
                                                         x11 = v59
                                                     }
