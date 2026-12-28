@@ -7,6 +7,7 @@ One sentence a line, so that two changes rarely meet.
 How much of the real server the Blood server matches: `bun truth/score.ts` plays a recording or two of what your change touches, in under half a minute, and says what that lost against the score the merge queue keeps of trunk;
 `--json` or `--base <commit>` is the full score, which replays 30 sessions of the real game on the real server (taming, building, crafting, storage, tribes, a boss, a mod's station and crafting at it, a four-minute stay, leaving and coming back, and coming back after the server saved and started again; played by our own rig from a script, as one survivor from saved worlds, all without our livemods add-on).
 The second half of a session that comes back (`<scene>-take1-after`, whose `after.txt` names the first) is played on the same server, or on a new one started from what this server saved.
+A player who closed their connection in the recording closes it here at the same moment, so the world goes on without them.
 As many worlds and sessions play at once as the machine has cores and memory for.
 `bun truth/record.ts stage <scene> ...` swaps a scene for its new recordings.
 A replayed player joins a world that has been up as long as the recorded one had, and takes as long to load the map.
