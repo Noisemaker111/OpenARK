@@ -122,6 +122,12 @@ priv fn movement_tied_1(function: str, mut f: Frame) -> bool {
             let given = UCharacterMovementComponent.is_flying(this, mut f.heard)
             f.give(if given { "T" } else { "F" })
         }
+        "UCharacterMovementComponent::IsFlyingOrControlledFalling" => {
+            let this = UCharacterMovementComponent { character_owner: f.thing(["this.CharacterOwner"]), movement_mode: f.number(["this.MovementMode"]).to_u8() }
+            let this_character_owner = ACharacter { b_override_new_fall_velocity: f.bool(["this.CharacterOwner.bOverrideNewFallVelocity"]) }
+            let given = UCharacterMovementComponent.is_flying_or_controlled_falling(this, this_character_owner, mut f.heard)
+            f.give(if given { "T" } else { "F" })
+        }
         "UCharacterMovementComponent::IsMovingOnGround" => {
             let this = UCharacterMovementComponent { updated_component: f.thing(["this.UpdatedComponent"]), character_owner: f.thing(["this.CharacterOwner"]), movement_mode: f.number(["this.MovementMode"]).to_u8() }
             let given = UCharacterMovementComponent.is_moving_on_ground(this, mut f.heard)

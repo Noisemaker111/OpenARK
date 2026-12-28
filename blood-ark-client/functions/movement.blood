@@ -177,6 +177,21 @@ pub fn UCharacterMovementComponent.is_flying(this: UCharacterMovementComponent, 
     !(v1 || (v2 || (this.movement_mode != 4u8)))
 }
 
+/// @derived ShooterGame.exe UCharacterMovementComponent::IsFlyingOrControlledFalling
+pub fn UCharacterMovementComponent.is_flying_or_controlled_falling(this: UCharacterMovementComponent, this_character_owner: ACharacter, mut heard: Heard) -> bool {
+    let v1 = this.character_owner == 0u64
+    let v2 = this.movement_mode == 4u8
+    if v1 {
+        heard.call(">TEnumAsByte<enum EMovementMode%3e::operator%3d%3d(${heard.thing(ark_place(1, 384))},${"${4u32}"})")
+    } else {
+        heard.call(">TEnumAsByte<enum EMovementMode%3e::operator%3d%3d(${heard.thing(ark_place(1, 384))},${"${4u32}"})")
+        if this.movement_mode != 4u8 {
+            heard.call(">TEnumAsByte<enum EMovementMode%3e::operator%3d%3d(${heard.thing(ark_place(1, 384))},${"${2u32}"})")
+        }
+    }
+    ((if v1 { (if v2 { 1u8 } else { 0u8 }) } else { (if v2 { 1u8 } else { (if (this.movement_mode == 2u8) { (if this_character_owner.b_override_new_fall_velocity { 1u8 } else { 0u8 }) } else { 0u8 }) }) }) != 0u8)
+}
+
 /// @derived ShooterGame.exe UCharacterMovementComponent::IsMovingOnGround
 pub fn UCharacterMovementComponent.is_moving_on_ground(this: UCharacterMovementComponent, mut heard: Heard) -> bool {
     let v1 = this.character_owner == 0u64

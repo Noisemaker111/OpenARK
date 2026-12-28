@@ -25,6 +25,7 @@ pub struct ACharacter {
     pub left_dynamic_actor_base_time: f32 = 0.0
     pub b_is_crouched: bool = false
     pub b_is_prone: bool = false
+    pub b_override_new_fall_velocity: bool = false
     pub b_use_modify_saved_move_acceleration_pre_rep: bool = false
     pub extra_max_acceleration_modifier: f32 = 0.0
 }
@@ -574,6 +575,7 @@ pub struct ArkProgram {
     pub actor_cross_thread_properties_active_sequences_count: i32 = 0
     pub g_is_client: bool = false
     pub g_is_console_server: bool = false
+    pub g_world_is_save_game: bool = false
     pub gu_object_array_obj_objects_objects: Vec<u64> = []
     pub gu_object_array_obj_objects_num_elements: i32 = 32768
     pub u_collision_profile_custom_collision_profile_name: u64 = 0x80000008u64
@@ -3096,6 +3098,7 @@ pub struct FScale2D {
 pub struct FScene {
     pub fx_system: u64 = 0
     pub atmospheric_fog: u64 = 0
+    pub speed_tree_default_uniform_buffer_uniform_buffer_rhi_reference: u64 = 0
     pub num_visible_lights: i32 = 0
     pub b_has_sky_light: bool = false
     pub feature_level: u32 = 0
@@ -5216,6 +5219,7 @@ pub struct UStaticMesh {
 
 /// @derived ShooterGame.pdb UStaticMeshComponent
 pub struct UStaticMeshComponent {
+    pub mobility: u8 = 0
     pub materials: Vec<u64> = []
     pub materials_count: i32 = 0
     pub static_mesh: u64 = 0

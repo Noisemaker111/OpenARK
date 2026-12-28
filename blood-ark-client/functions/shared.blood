@@ -68,6 +68,12 @@ pub fn AActor.get_transform(this: AActor, this_root_component: USceneComponent) 
     FTransform { rotation_x: (if v1 { 0.0f32 } else { this_root_component.component_to_world_rotation_x }), rotation_y: (if v1 { 0.0f32 } else { this_root_component.component_to_world_rotation_y }), rotation_z: (if v1 { 0.0f32 } else { this_root_component.component_to_world_rotation_z }), rotation_w: (if v1 { 1.0f32 } else { this_root_component.component_to_world_rotation_w }), translation_x: (if v1 { 0.0f32 } else { this_root_component.component_to_world_translation_x }), translation_y: (if v1 { 0.0f32 } else { this_root_component.component_to_world_translation_y }), translation_z: (if v1 { 0.0f32 } else { this_root_component.component_to_world_translation_z }), translation_w: (if v1 { 0.0f32 } else { this_root_component.component_to_world_translation_w }), scale3_d_x: (if v1 { 1.0f32 } else { this_root_component.component_to_world_scale3_d_x }), scale3_d_y: (if v1 { 1.0f32 } else { this_root_component.component_to_world_scale3_d_y }), scale3_d_z: (if v1 { 1.0f32 } else { this_root_component.component_to_world_scale3_d_z }), scale3_d_w: (if v1 { 0.0f32 } else { this_root_component.component_to_world_scale3_d_w }) }
 }
 
+/// @derived ShooterGame.exe AActor::HasAuthority
+pub fn AActor.has_authority(this: AActor, mut heard: Heard) -> bool {
+    heard.call(">TEnumAsByte<enum ENetRole%3e::operator%3d%3d(${heard.thing(ark_place(1, 304))},${"${3u32}"})")
+    (this.role == 3u8)
+}
+
 /// @derived ShooterGame.exe AActor::IsInGameplayWorld
 /// Holds where a `AActor` is taken to be of that class itself: one of a class made from it may do something else.
 pub fn AActor.is_in_gameplay_world(this: AActor, every_u_world: Map<u64, UWorld>, this_outer: ULevel, mut heard: Heard) -> bool {

@@ -2489,6 +2489,12 @@ pub fn FScene.get_atmospheric_fog_scene_info(this: FScene) -> u64 {
     this.atmospheric_fog
 }
 
+/// @derived ShooterGame.exe FScene::GetDefaultSpeedTreeUniformBuffer
+pub fn FScene.get_default_speed_tree_uniform_buffer(this: FScene, mut heard: Heard) -> u64 {
+    heard.call(">TRefCountPtr<FRHIUniformBuffer%3e::operator FRHIUniformBuffer * __ptr64(${heard.thing(ark_place(1, 7352))})")
+    this.speed_tree_default_uniform_buffer_uniform_buffer_rhi_reference
+}
+
 /// @derived ShooterGame.exe FScene::GetFeatureLevel
 pub fn FScene.get_feature_level(this: FScene) -> u32 {
     this.feature_level
@@ -4138,6 +4144,12 @@ pub fn UStaticMeshComponent.get_shadow_indirect_only(this: UStaticMeshComponent)
 /// @derived ShooterGame.exe UStaticMeshComponent::HasAnySockets
 pub fn UStaticMeshComponent.has_any_sockets(this: UStaticMeshComponent, this_static_mesh: UStaticMesh) -> bool {
     ((this.static_mesh != 0u64) && (0i32 < this_static_mesh.sockets_count))
+}
+
+/// @derived ShooterGame.exe UStaticMeshComponent::ShouldRecreateProxyOnUpdateTransform
+pub fn UStaticMeshComponent.should_recreate_proxy_on_update_transform(this: UStaticMeshComponent, mut heard: Heard) -> bool {
+    heard.call(">TEnumAsByte<enum EComponentMobility::Type%3e::operator enum EComponentMobility::Type(${heard.thing(ark_place(1, 276))})")
+    (this.mobility != 2u8)
 }
 
 /// @derived ShooterGame.exe UTexture2DDynamic::GetSurfaceHeight

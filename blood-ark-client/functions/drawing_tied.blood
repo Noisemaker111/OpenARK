@@ -826,6 +826,11 @@ priv fn drawing_tied_2(function: str, mut f: Frame) -> bool {
             let given = FScene.get_atmospheric_fog_scene_info(this)
             f.give(f.heard.thing(given))
         }
+        "FScene::GetDefaultSpeedTreeUniformBuffer" => {
+            let this = FScene { speed_tree_default_uniform_buffer_uniform_buffer_rhi_reference: f.thing(["this.SpeedTreeDefaultUniformBuffer.UniformBufferRHI.Reference"]) }
+            let given = FScene.get_default_speed_tree_uniform_buffer(this, mut f.heard)
+            f.give(f.heard.thing(given))
+        }
         "FScene::GetFeatureLevel" => {
             let this = FScene { feature_level: f.number(["this.FeatureLevel"]).to_u32() }
             let given = FScene.get_feature_level(this)
@@ -996,12 +1001,6 @@ priv fn drawing_tied_2(function: str, mut f: Frame) -> bool {
             let given = FStaticMeshSceneProxy.get_memory_footprint(this, mut f.heard)
             f.give("${given}")
         }
-        "FStaticMeshSceneProxy::GetStaticMesh" => {
-            let this = FStaticMeshSceneProxy { static_mesh: f.thing(["this.StaticMesh"]) }
-            let arg0 = f.thing(["arg0"])
-            let given = FStaticMeshSceneProxy.get_static_mesh(this, arg0)
-            f.give(f.heard.thing(given))
-        }
         _ => return false
     }
     true
@@ -1009,6 +1008,12 @@ priv fn drawing_tied_2(function: str, mut f: Frame) -> bool {
 
 priv fn drawing_tied_3(function: str, mut f: Frame) -> bool {
     match function {
+        "FStaticMeshSceneProxy::GetStaticMesh" => {
+            let this = FStaticMeshSceneProxy { static_mesh: f.thing(["this.StaticMesh"]) }
+            let arg0 = f.thing(["arg0"])
+            let given = FStaticMeshSceneProxy.get_static_mesh(this, arg0)
+            f.give(f.heard.thing(given))
+        }
         "FStaticMeshSceneProxy::IsOverDirectionalShadowDistanceLimit" => {
             let this = FStaticMeshSceneProxy { directional_shadow_distance_limit_squared: f.f32(["this.DirectionalShadowDistanceLimitSquared"]) }
             let arg0 = f.f32(["arg0"])
@@ -1451,12 +1456,6 @@ priv fn drawing_tied_3(function: str, mut f: Frame) -> bool {
             let given = UMeshComponent.get_material(this, arg0)
             f.give(f.heard.thing(given))
         }
-        "UMeshComponent::GetMaterialRelevance" => {
-            let this = UMeshComponent {  }
-            let arg0 = f.number(["arg0"]).to_u32()
-            let given = UMeshComponent.get_material_relevance(this, arg0, mut f.heard)
-            f.give("(MaterialRelevance bOpaque=${if given.b_opaque { "T" } else { "F" }},bMasked=${if given.b_masked { "T" } else { "F" }},bDistortion=${if given.b_distortion { "T" } else { "F" }},bSeparateTranslucency=${if given.b_separate_translucency { "T" } else { "F" }},bNormalTranslucency=${if given.b_normal_translucency { "T" } else { "F" }},bDisableDepthTest=${if given.b_disable_depth_test { "T" } else { "F" }},bSubsurfaceProfile=${if given.b_subsurface_profile { "T" } else { "F" }})")
-        }
         _ => return false
     }
     true
@@ -1464,6 +1463,12 @@ priv fn drawing_tied_3(function: str, mut f: Frame) -> bool {
 
 priv fn drawing_tied_4(function: str, mut f: Frame) -> bool {
     match function {
+        "UMeshComponent::GetMaterialRelevance" => {
+            let this = UMeshComponent {  }
+            let arg0 = f.number(["arg0"]).to_u32()
+            let given = UMeshComponent.get_material_relevance(this, arg0, mut f.heard)
+            f.give("(MaterialRelevance bOpaque=${if given.b_opaque { "T" } else { "F" }},bMasked=${if given.b_masked { "T" } else { "F" }},bDistortion=${if given.b_distortion { "T" } else { "F" }},bSeparateTranslucency=${if given.b_separate_translucency { "T" } else { "F" }},bNormalTranslucency=${if given.b_normal_translucency { "T" } else { "F" }},bDisableDepthTest=${if given.b_disable_depth_test { "T" } else { "F" }},bSubsurfaceProfile=${if given.b_subsurface_profile { "T" } else { "F" }})")
+        }
         "UMeshComponent::GetUsedMaterials" => {
             let this = UMeshComponent {  }
             let arg0 = TArray_UMaterialInterface_TSizedDefaultAllocator_32 {  }
@@ -1924,6 +1929,11 @@ priv fn drawing_tied_4(function: str, mut f: Frame) -> bool {
             let this = UStaticMeshComponent { static_mesh: f.thing(["this.StaticMesh"]) }
             let this_static_mesh = UStaticMesh { sockets_count: f.number(["this.StaticMesh.Sockets#num"]).to_i32() }
             let given = UStaticMeshComponent.has_any_sockets(this, this_static_mesh)
+            f.give(if given { "T" } else { "F" })
+        }
+        "UStaticMeshComponent::ShouldRecreateProxyOnUpdateTransform" => {
+            let this = UStaticMeshComponent { mobility: f.number(["this.Mobility"]).to_u8() }
+            let given = UStaticMeshComponent.should_recreate_proxy_on_update_transform(this, mut f.heard)
             f.give(if given { "T" } else { "F" })
         }
         "UTexture2DDynamic::GetSurfaceHeight" => {

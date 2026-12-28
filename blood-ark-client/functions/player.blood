@@ -1027,6 +1027,79 @@ pub fn UPrimalInventoryComponent.allow_owner_stasis(this: UPrimalInventoryCompon
     (this.crafting_items_count == 0i32)
 }
 
+/// @derived ShooterGame.exe UPrimalInventoryComponent::BPFindItemWithID
+pub fn UPrimalInventoryComponent.bp_find_item_with_id(this: UPrimalInventoryComponent, arg0: i32, arg1: i32, program: ArkProgram, this_equipped_items_each_at: Vec<UPrimalItem>, this_inventory_items_each_at: Vec<UPrimalItem>, mut heard: Heard) -> u64 {
+    let x1: u32 = 0
+    let way1: u8 = 0
+    let x2: u32 = 0
+    let way2: u8 = 0
+    let x3: u32 = 0
+    let way3: u8 = 0
+    let x4: u32 = 0
+    let way4: u8 = 0
+    heard.call(">UPrimalInventoryComponent::FindItem(${heard.thing(ark_place(1, 0))},${"@stack65560;"},${(if false { "T" } else { "F" })},${(if true { "T" } else { "F" })},${heard.thing(0u64)})")
+    if program.g_world_is_save_game {
+        x1 = 0u32
+        loop {
+            let v1 = this.equipped_items_.get_cloned(x1.to_i32().to_i64().to_u64()) ?? 0u64
+            let v2 = x1.to_i32() == this.equipped_items_count
+            if x1.to_i32() != this.equipped_items_count {
+                heard.call(">folded%5bTIndexedContainerIterator<TArray<FName%2cTSizedDefaultAllocator<32%3e %3e%2cFName%2cint%3e::operator*/+81%5d(${"@stack66224;"})")
+            }
+            way1 = if v2 { 1u8 } else if (x1.to_i32() != this.equipped_items_count) && ((v1 != 0u64) && (((this_equipped_items_each_at.get_cloned(x1.to_i32().to_i64().to_u64()) ?? UPrimalItem {}).item_id_item_id1.to_i32() == arg0) && ((this_equipped_items_each_at.get_cloned(x1.to_i32().to_i64().to_u64()) ?? UPrimalItem {}).item_id_item_id2.to_i32() == arg1))) { 2u8 } else { 0u8 }
+            if way1 != 0u8 { break }
+            x1 = x1.wrapping_add(1u32)
+        }
+        let v3 = way1 == 1u8
+        if v3 {
+            x2 = 0u32
+            loop {
+                let v4 = this.inventory_items.get_cloned(x2.to_i32().to_i64().to_u64()) ?? 0u64
+                let v5 = x2.to_i32() == this.inventory_items_count
+                if x2.to_i32() != this.inventory_items_count {
+                    heard.call(">folded%5bTIndexedContainerIterator<TArray<FName%2cTSizedDefaultAllocator<32%3e %3e%2cFName%2cint%3e::operator*/+81%5d(${"@stack66192;"})")
+                }
+                way2 = if v5 { 1u8 } else if (x2.to_i32() != this.inventory_items_count) && ((v4 != 0u64) && (((this_inventory_items_each_at.get_cloned(x2.to_i32().to_i64().to_u64()) ?? UPrimalItem {}).item_id_item_id1.to_i32() == arg0) && ((this_inventory_items_each_at.get_cloned(x2.to_i32().to_i64().to_u64()) ?? UPrimalItem {}).item_id_item_id2.to_i32() == arg1))) { 2u8 } else { 0u8 }
+                if way2 != 0u8 { break }
+                x2 = x2.wrapping_add(1u32)
+            }
+        }
+    } else {
+        x3 = 0u32
+        loop {
+            let v6 = this.equipped_items_.get_cloned(x3.to_i32().to_i64().to_u64()) ?? 0u64
+            let v7 = x3.to_i32() == this.equipped_items_count
+            if x3.to_i32() != this.equipped_items_count {
+                heard.call(">folded%5bTIndexedContainerIterator<TArray<FName%2cTSizedDefaultAllocator<32%3e %3e%2cFName%2cint%3e::operator*/+81%5d(${"@stack66240;"})")
+            }
+            way3 = if v7 { 1u8 } else if (x3.to_i32() != this.equipped_items_count) && ((v6 != 0u64) && (((this_equipped_items_each_at.get_cloned(x3.to_i32().to_i64().to_u64()) ?? UPrimalItem {}).item_id_item_id1.to_i32() == arg0) && ((this_equipped_items_each_at.get_cloned(x3.to_i32().to_i64().to_u64()) ?? UPrimalItem {}).item_id_item_id2.to_i32() == arg1))) { 2u8 } else { 0u8 }
+            if way3 != 0u8 { break }
+            x3 = x3.wrapping_add(1u32)
+        }
+        let v8 = way3 == 1u8
+        if v8 {
+            x4 = 0u32
+            loop {
+                let v9 = this.inventory_items.get_cloned(x4.to_i32().to_i64().to_u64()) ?? 0u64
+                let v10 = x4.to_i32() == this.inventory_items_count
+                if x4.to_i32() != this.inventory_items_count {
+                    heard.call(">folded%5bTIndexedContainerIterator<TArray<FName%2cTSizedDefaultAllocator<32%3e %3e%2cFName%2cint%3e::operator*/+81%5d(${"@stack66080;"})")
+                }
+                way4 = if v10 { 1u8 } else if (x4.to_i32() != this.inventory_items_count) && ((v9 != 0u64) && (((this_inventory_items_each_at.get_cloned(x4.to_i32().to_i64().to_u64()) ?? UPrimalItem {}).item_id_item_id1.to_i32() == arg0) && ((this_inventory_items_each_at.get_cloned(x4.to_i32().to_i64().to_u64()) ?? UPrimalItem {}).item_id_item_id2.to_i32() == arg1))) { 2u8 } else { 0u8 }
+                if way4 != 0u8 { break }
+                x4 = x4.wrapping_add(1u32)
+            }
+        }
+    }
+    let v11 = way1 == 1u8
+    let v12 = this.inventory_items.get_cloned(x2.to_i32().to_i64().to_u64()) ?? 0u64
+    let v13 = this.equipped_items_.get_cloned(x1.to_i32().to_i64().to_u64()) ?? 0u64
+    let v14 = way3 == 1u8
+    let v15 = this.inventory_items.get_cloned(x4.to_i32().to_i64().to_u64()) ?? 0u64
+    let v16 = this.equipped_items_.get_cloned(x3.to_i32().to_i64().to_u64()) ?? 0u64
+    (if program.g_world_is_save_game { (if v11 { (if (way2 == 1u8) { 0u64 } else { v12 }) } else { v13 }) } else { (if v14 { (if (way4 == 1u8) { 0u64 } else { v15 }) } else { v16 }) })
+}
+
 /// @derived ShooterGame.exe UPrimalInventoryComponent::CanEquipItems
 pub fn UPrimalInventoryComponent.can_equip_items(this: UPrimalInventoryComponent) -> bool {
     this.b_can_equip_items
