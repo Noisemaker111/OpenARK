@@ -3,8 +3,8 @@ namespace ark_server_list
 
 const FOLDER: str = "ark-server-list"
 const LIST: str = "ark-server-list/stock.tsv"
-/// The same check's word on each creature, item and so on.
-const BY_SUBJECT: str = "stock-answers/verdicts-by-subject.tsv"
+/// The same check's word on each value of each creature, item and so on.
+const BY_VALUE: str = "stock-answers/verdicts-by-value.tsv"
 /// What the check that runs ARK's own functions says of ours, when it has run in this checkout.
 const VERDICTS: str = "stock-answers/verdicts.tsv"
 
@@ -109,8 +109,11 @@ fn show_match(args: Vec<str>) needs { std.sys.Fs, std.sys.Stdio } fails { ReadFa
     let ours = read_our_code(".")?
     // No verdicts here means nothing is proven here: every match stays "present but unproven".
     let exact = exact_in(text_or_empty(VERDICTS))
+    let proven = proven_in(text_or_empty(BY_VALUE))
+    let settings = kept.exact_settings(proven).items_view()
+    for i in 0..settings.len() { let _ = exact.insert(settings[i].clone()) }
     let show = args.contains("--missing")
-    let marks = kept.marks(ours, exact, subjects_in(text_or_empty(BY_SUBJECT)))
+    let marks = kept.marks(ours, exact, proven)
     if show {
         for i in 0..entries.len() {
             if entries[i].left_out.is_empty() && state_of(entries[i], ours, exact) == .Missing { say("${entries[i].kind}\t${entries[i].key}") }

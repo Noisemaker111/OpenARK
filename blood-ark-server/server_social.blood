@@ -145,6 +145,12 @@ fn ArkServer.learn_engram(mut srv: ArkServer, pi: u64, rpc: DecodedRpc) needs { 
     }
     let level = srv.gameplay.extra_level[ai]
     let learned = srv.inventories[ai].unlocked_engrams.clone()
+    // What nobody has to learn counts as learned, for the engram itself and for those it asks for.
+    if srv.engrams.index_of(kind) is .Some(asked) {
+        let sets = srv.engrams.entries[asked].requirement_sets.clone()
+        sets.push([kind].to_vec())
+        for s in 0..sets.len() { for m in 0..sets[s].len() { if sets[s][m] != ITEM_NONE && !learned.contains(sets[s][m]) && srv.knows_engram(ai, sets[s][m]) { learned.push(sets[s][m]) } } }
+    }
     let cost = match srv.engrams.check_unlock(kind, level, learned, srv.bought_engram_points(pi)) {
         .Ok(c) => c
         .Err(why) => {

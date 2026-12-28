@@ -3,22 +3,15 @@
 #   bash tools/stock-answers.sh                                       every function
 #   bash tools/stock-answers.sh APrimalCharacter::DoFindGoodSpot      one, by its name or a part of it
 # It prints the inputs where ours differs, with both answers. Needs no game files and starts no game.
+#   bash tools/stock-answers.sh files                                 fetches the cooked files the things of the content are loaded from
 #   bash tools/stock-answers.sh ask [family ...]                      asks ARK again (docs/stock-answers.md)
 set -euo pipefail
 cd "$(dirname "$0")/.."
 export PATH="$HOME/.blood/bin:$PATH"
-if [ "${1:-}" = ask ]; then
-  shift
-  venv=${STOCK_ANSWERS_CACHE:-/var/tmp/stock-answers}/venv
-  [ -x "$venv/bin/python" ] || { python3 -m venv "$venv" && "$venv/bin/pip" install -q unicorn==2.1.4 capstone==5.0.7; }
-  # ARK's server program with its symbols and the cooked files the questions read, from the free server on Steam. A machine
-  # that has them says where with ARK_DIR and ARK_CONTENT.
-  cache=${STOCK_ANSWERS_CACHE:-/var/tmp/stock-answers}
-  want=$(mktemp)
-  trap 'rm -f "$want" "$want.before" "$want.log"' EXIT
-  steam() { # <windows|linux> <folder>: the files $want lists
-    (cd "$cache/steam" && ./DepotDownloader -app 376030 -os "$1" -dir "$2" -filelist "$want" -max-downloads 64) >"$want.log" 2>&1 || { tail -5 "$want.log"; exit 1; }
-  }
+cache=${STOCK_ANSWERS_CACHE:-/var/tmp/stock-answers}
+want=$(mktemp)
+trap 'rm -f "$want" "$want.before" "$want.log"' EXIT
+steam() { # <windows|linux> <folder>: the files $want lists, from the free server on Steam
   if [ ! -x "$cache/steam/DepotDownloader" ]; then
     mkdir -p "$cache/steam"
     curl -fsSL -o "$cache/steam.zip" https://github.com/SteamRE/DepotDownloader/releases/download/DepotDownloader_3.4.0/DepotDownloader-linux-x64.zip
@@ -26,6 +19,26 @@ if [ "${1:-}" = ask ]; then
     python3 -I -m zipfile -e "$cache/steam.zip" "$cache/steam"
     chmod +x "$cache/steam/DepotDownloader"
   fi
+  (cd "$cache/steam" && ./DepotDownloader -app 376030 -os "$1" -dir "$2" -filelist "$want" -max-downloads 64) >"$want.log" 2>&1 || { tail -5 "$want.log"; exit 1; }
+}
+content() { # what is asked about, by name in the answers, with the game's own data and what it is made from
+  [ -z "${ARK_CONTENT:-}" ] || return 0
+  grep -ohE '^& [^[:space:]]+[[:space:]]/Game/[^[:space:]]+' stock-answers/answers/*.tsv | sed -E 's#^.*[[:space:]]/Game/(.*)$#ShooterGame/Content/\1.uasset#' | sort -u >"$want"
+  printf '%s\n' ShooterGame/Content/PrimalEarth/CoreBlueprints/{COREMEDIA_,}PrimalGameData_BP.uasset 'regex:^ShooterGame/Content/(?!Mods/).*/(Base)?(EngramEntry|DinoColorSet)[^/]*\.uasset$' >>"$want"
+  cmp -s "$want" "$cache/content/.asked" && return 0
+  steam linux "$cache/content"
+  cp "$want" "$cache/content/.asked"
+}
+if [ "${1:-}" = files ]; then
+  content
+  exit
+fi
+if [ "${1:-}" = ask ]; then
+  shift
+  venv=$cache/venv
+  [ -x "$venv/bin/python" ] || { python3 -m venv "$venv" && "$venv/bin/pip" install -q unicorn==2.1.4 capstone==5.0.7; }
+  # ARK's server program with its symbols and the cooked files the questions read. A machine that has them says where with
+  # ARK_DIR and ARK_CONTENT.
   if [ -z "${ARK_DIR:-}" ]; then
     export ARK_DIR=$cache/server
     if [ ! -e "$ARK_DIR/.whole" ]; then
@@ -34,7 +47,7 @@ if [ "${1:-}" = ask ]; then
     fi
   fi
   if [ -z "${ARK_CONTENT:-}" ] && [ ! -e "$cache/content/.whole" ]; then
-    printf '%s\n' 'regex:^ShooterGame/Content/(?!Mods/).*(Character_BP|StatusComponent|PrimalItem|PrimalGameData|DmgType|Proj|Weap|Buff|GameMode|Inventory|Settings|Dino|AIController|AIState|Library|Hazard).*\.uasset$' \
+    printf '%s\n' 'regex:^ShooterGame/Content/(?!Mods/).*(Character_BP|Engram|ColorSet|SpawnEntries|TradeOption|DinoEntry|ItemSet|SupplyCrate|StatusComponent|PrimalItem|PrimalGameData|DmgType|Proj|Weap|Buff|GameMode|Inventory|Settings|Dino|AIController|AIState|Library|Hazard).*\.uasset$' \
       'regex:^ShooterGame/Content/PrimalEarth/CoreBlueprints/.*\.uasset$' 'regex:.*/P_Chupa_unburrow_debris\.uasset$' >"$want"
     steam linux "$cache/content"
     # A structure's file is known by the item that builds it, and a parent's by its child.
