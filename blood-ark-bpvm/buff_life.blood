@@ -30,13 +30,27 @@ priv fn buff_constructor_values() -> Vec<PropertyEntry> {
 }
 
 /// Tells the host the native classes every cooked buff comes from.
-/// @derived ShooterGameServer.pdb APrimalBuff::StaticClass, APrimalBuff_Companion, APrimalBuff_Grappled, APrimalBuff_MissionData
+/// @derived ShooterGameServer.pdb APrimalBuff::StaticClass, the constructors of APrimalBuff_Companion, APrimalBuff_Grappled and APrimalBuff_MissionData, run
 fn MemoryHost.know_buff_classes(mut host: MemoryHost) {
     let base = ClassDef.new("PrimalBuff", .Some("Actor"))
     base.defaults = buff_constructor_values()
     host.register_class(move base)
-    let kinds: [str; 3] = ["PrimalBuff_Companion", "PrimalBuff_Grappled", "PrimalBuff_MissionData"]
-    for i in 0..kinds.len() { host.register_class(ClassDef.new(kinds[i], .Some("PrimalBuff"))) }
+    let kinds: [(str, str); 3] = [
+        ("PrimalBuff_Companion", "bOnlyRelevantToOwner bOnlyInitialReplication bDestroyOnTargetStasis bHideBuffFromHUD bHideTimerFromHUD bRequireController"),
+        ("PrimalBuff_Grappled", "bHideBuffFromHUD bHideTimerFromHUD bUseBPShouldForceOwnerDedicatedMovementTickPerFrame"),
+        ("PrimalBuff_MissionData", "bOnlyRelevantToOwner bOnlyInitialReplication bNetworkSpatializationForceRelevancyCheck bDestroyOnTargetStasis bHideBuffFromHUD bIsBuffPersistent bAllowBuffStasis bPreventOnDino bPreventOnBigDino bPreventOnBossDino bPreventOnRobotDino bPersistentBuffSurvivesLevelUp bOnlyTickWhenPossessed"),
+    ]
+    for i in 0..kinds.len() {
+        let kind = ClassDef.new(kinds[i].0, .Some("PrimalBuff"))
+        for flag in kinds[i].1.split(" ") { kind.defaults.push(PropertyEntry { name: flag.clone(), val: .Bool(true) }) }
+        if i == 2u64 {
+            kind.defaults.push(PropertyEntry { name: "bAddResetsBuffTime", val: .Bool(false) })
+            kind.defaults.push(PropertyEntry { name: "DeactivationLifespan", val: .Float(0.0f32) })
+            kind.defaults.push(PropertyEntry { name: "AddBuffMaxNumStacks", val: .Int(1i32) })
+            kind.defaults.push(PropertyEntry { name: "BuffPersistentDataClass", val: .Class(.Some("PrimalBuffPersistentData_MissionData")) })
+        }
+        host.register_class(move kind)
+    }
 }
 
 /// One change a buff or an item works into a character's value over time.
@@ -164,9 +178,10 @@ pub fn StatusExtras.total_of(extras: StatusExtras, description: i32) -> f32 {
     sum
 }
 
-/// Starts a change: over an old one of the same description when `resets`, and not at all past `limit`.
+/// Starts a change: over an old one of the same description when `resets`, and not at all past `limit`. Where they are sorted, ARK
+/// sorts them again after each new one, which decides between two that are alike.
 /// @derived ShooterGameServer.pdb UPrimalCharacterStatusComponent::AddStatusValueModifier (0x00560f80)
-pub fn StatusExtras.start(mut extras: StatusExtras, move change: StatusModifier, resets: bool, limit: f32) {
+pub fn StatusExtras.start(mut extras: StatusExtras, move change: StatusModifier, resets: bool, limit: f32, sorts: bool) {
     if change.amount == 0.0f32 { return }
     if limit > 0.0f32 && change.description >= 1i32 && extras.total_of(change.description) > limit { return }
     if resets {
@@ -175,6 +190,13 @@ pub fn StatusExtras.start(mut extras: StatusExtras, move change: StatusModifier,
         }
     }
     extras.modifiers.push(move change)
+    if sorts { extras.sort() }
+}
+
+/// Whether the changes of a character's values are kept in ARK's order: a creature's only when it is tame and its class says so.
+/// @derived ShooterGameServer.pdb UPrimalCharacterStatusComponent::AddStatusValueModifier (0x00560f80) bForceAllowStatusModifierSortingWhenTamed
+fn ArkNativeHost.sorts_changes(host: ArkNativeHost, who: ObjectId) -> bool {
+    !host.is_dino(who) || (host.held_flag(who, "bForceAllowStatusModifierSortingWhenTamed") && host.held(who, "TargetingTeam").as_i32() > 49_999i32)
 }
 
 /// Whether ARK's game data fills this value on a level up; it also does as a change that set the value ends.
@@ -483,6 +505,7 @@ priv fn ArkNativeHost.start_buff_changes(mut host: ArkNativeHost, buff: ObjectId
     let number = host.held(buff, "FNameInt").as_i32()
     let extras = host.status_extras.remove(who.id) ?? StatusExtras.none()
     let st = host.take_or_init_status(who)
+    let sorts = host.sorts_changes(who)
     for i in 0..list.len() {
         let m = list[i]
         let stat = stat_index_of(m.get_struct_field("ValueType"))
@@ -501,10 +524,8 @@ priv fn ArkNativeHost.start_buff_changes(mut host: ArkNativeHost, buff: ObjectId
             sets_additional: m.get_struct_field("bSetAdditionalValue").as_bool(),
             description: if known == 0i32 { number + i.to_i32() } else { known },
             from: .Some(buff),
-        }, over || m.get_struct_field("bResetExistingModifierDescriptionIndex").as_bool(), m.get_struct_field("LimitExistingModifierDescriptionToMaxAmount").as_f32())
+        }, over || m.get_struct_field("bResetExistingModifierDescriptionIndex").as_bool(), m.get_struct_field("LimitExistingModifierDescriptionToMaxAmount").as_f32(), sorts)
     }
-    let sorted = !host.is_dino(who) || (host.held_flag(who, "bForceAllowStatusModifierSortingWhenTamed") && host.held(who, "TargetingTeam").as_i32() > 49_999i32)
-    if sorted { extras.sort() }
     host.statuses.insert(who.id, move st)
     host.status_extras.insert(who.id, move extras)
 }
@@ -571,7 +592,7 @@ fn ArkNativeHost.set_up_buff(mut host: ArkNativeHost, buff: ObjectId) {
     if !spared { host.start_buff_changes(buff, w, false) }
     host.lend_buff_values(buff, w, false)
     if host.held_flag(buff, "bImmobilizeTarget") {
-        if host.held_flag(buff, "bForcePlayerProne") && host.is_player(w) { host.keep(w, "bIsProned", .Bool(true)) }
+        if host.held_flag(buff, "bForcePlayerProne") && host.may_lie_down(w) { host.keep(w, "bIsCrouched", .Bool(false)); host.keep(w, "bIsProne", .Bool(true)) }
         host.immobilize(w, true, .Some(buff))
     }
     if host.held_flag(buff, "bOverrideInventoryWeightMultipliers") || host.held_flag(buff, "bUseInventoryWeightMultipliers") { host.keep(w, "bForceRefreshWeight", .Bool(true)) }
@@ -583,6 +604,14 @@ fn ArkNativeHost.set_up_buff(mut host: ArkNativeHost, buff: ObjectId) {
         for i in 0..others.len() { if others[i] != buff { let _ = host.raise_if(others[i], "bUseBPNotifyOtherBuffActivated", "BPNotifyOtherBuffActivated", [.Object(.Some(buff))]) } }
     }
     if host.held_flag(buff, "bEnableUnderwaterWalking") { host.walk_under_water(w, true) }
+}
+
+/// Whether a survivor can lie down: alive and on their feet, riding nothing and carried by nothing.
+/// @derived ShooterGameServer.pdb AShooterCharacter::CanProne (0x00b27e90), ACharacter::CanProne
+priv fn ArkNativeHost.may_lie_down(host: ArkNativeHost, who: ObjectId) -> bool {
+    let walks = match host.movement.get_view(who.id) { .Some(m) => m.movement_mode == MOVE_WALKING, .None => true }
+    host.is_player(who) && !host.is_dead(who) && walks && !host.held_flag(who, "bIsProne")
+        && host.held(who, "RidingDino").as_object().is_none() && host.held(who, "CarryingDino").as_object().is_none()
 }
 
 /// Ends the wearer's other buffs of the classes one of this buff's lists names.

@@ -156,8 +156,15 @@ class Cooked:
         for p in reversed(self.chain(package)):
             for e in self.packages[p]["exports"]:
                 if e["default"]:
-                    self._lay(out, e["props"])
+                    self._lay(out, [{**prop, "value": self._own_class(p, prop["value"])} for prop in e["props"]])
         return out
+
+    def _own_class(self, package, value):
+        """A class that names itself, or a list of classes with itself in it, does so without saying in which file it is."""
+        if isinstance(value, list):
+            return [self._own_class(package, v) for v in value]
+        name = package.rsplit("/", 1)[-1] + "_C"
+        return f"BlueprintGeneratedClass'{package}.{name}'" if value == f"{name} (BlueprintGeneratedClass)" else value
 
     @staticmethod
     def _lay(out, props):
