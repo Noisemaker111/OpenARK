@@ -1,0 +1,273 @@
+/// Rolling loot: which sets, which entries of each, how many, how good. Crates, bodies, loot items and missions all
+/// roll it here, with ARK's dice in ARK's order.
+namespace blood_ark_server
+
+/// What a list handed over by a script or a mission makes of its quality, over what a crate's own does.
+/// @derived ShooterGameServer.pdb UPrimalInventoryComponent::GenerateCustomCrateItems (0x0078cbc0) param_8 * 1.44, param_9 * 1.44
+const CUSTOM_LOOT_QUALITY: f32 = 1.44f32
+
+/// @derived ShooterGameServer.pdb FSupplyCrateItemEntry
+pub struct LootEntry {
+    pub weight: f32
+    pub items: Vec<str>
+    pub item_weights: Vec<f32>
+    /// How many of each item at once, where above nothing.
+    pub item_counts: Vec<i32>
+    pub min_quantity: f32
+    pub max_quantity: f32
+    pub quantity_power: f32
+    /// The whole quantity is of the first item picked.
+    pub one_kind: bool
+    pub force_blueprint: bool
+    pub never_ground: bool
+    pub blueprint_chance: f32
+    pub give_chance: f32
+    pub min_quality: f32
+    pub max_quality: f32
+    pub quality_power: f32
+    pub min_random_quality: f32
+    pub stat_clamps: f32
+    /// Left out of loot rolled at a lower quality than this.
+    pub needs_quality: f32
+}
+
+/// @derived ShooterGameServer.pdb FSupplyCrateItemSet
+pub struct LootSet {
+    pub weight: f32
+    /// Its weight from its second pick on, when it stands in a class of its own.
+    pub weight_again: f32
+    pub min_items: f32
+    pub max_items: f32
+    pub items_power: f32
+    pub without_replacement: bool
+    pub entries: Vec<LootEntry>
+}
+
+/// The sets something may hold, how many of them it does, and how good what is in them is.
+/// @derived ShooterGameServer.pdb UPrimalInventoryComponent::GenerateCrateItems (0x00789ea0), GenerateCustomCrateItems (0x0078cbc0)
+pub struct LootRules {
+    pub min_sets: f32
+    pub max_sets: f32
+    pub sets_power: f32
+    pub sets_without_replacement: bool
+    pub min_quality: f32
+    pub max_quality: f32
+    pub sets: Vec<LootSet>
+}
+
+/// One item that came out.
+/// @derived ShooterGameServer.pdb UPrimalItem::AddNewItem, ItemStatClampsMultiplier, bForcePreventGrinding, bIsBlueprint
+pub struct LootPick {
+    pub package: str
+    pub quality: f32
+    pub min_random_quality: f32
+    pub blueprint: bool
+    pub stat_clamps: f32
+    pub never_ground: bool
+}
+
+/// `rand()` as the fraction stock takes of it.
+/// @derived ShooterGameServer.pdb UPrimalInventoryComponent::GenerateCrateItems (0x00789ea0) rand() / 32767
+fn crate_frand(mut state: u64) -> f32 {
+    ((we_next_rand(mut state) >> 33u64) & 0x7FFFu64).to_f32() / 32767.0f32
+}
+
+/// The place in a list that a roll falls on, by weight. A list without any weight gives its first. None of an empty one.
+/// @derived ShooterGameServer.pdb UVictoryCore::GetWeightedRandomIndex
+fn crate_pick(weights: Vec<f32>, mut rng: u64) -> Option<u64> {
+    if weights.is_empty() { return .None }
+    let total = 0.0f32
+    for i in 0..weights.len() { total += weights[i] }
+    let at = ((we_next_rand(mut rng) >> 33u64) & 0x7FFFu64).to_f32() * 3.051851e-5f32 * total
+    let sum = 0.0f32
+    for i in 0..weights.len() {
+        sum += weights[i]
+        if at <= sum { return .Some(i) }
+    }
+    .Some(weights.len() - 1u64)
+}
+
+/// `trunc(min + round((max - min) * frand^power))`, how stock counts sets, picks and quantities.
+/// @derived ShooterGameServer.pdb UPrimalInventoryComponent::GenerateCrateItems (0x00789ea0) disasm
+priv fn roll_count(min: f32, max: f32, power: f32, mut rng: u64) -> u32 {
+    let spread = std.f32.round((max - min) * std.f32.pow(crate_frand(mut rng), power))
+    let n = min + spread
+    if n > 0.0f32 { n.to_u32() } else { 0u32 }
+}
+
+/// @derived ShooterGameServer.pdb UPrimalInventoryComponent::GenerateCrateItems RemoveAt
+priv fn without(list: Vec<u64>, at: u64) -> Vec<u64> {
+    let rest = Vec.new<u64>()
+    for i in 0..list.len() { if i != at { rest.push(list[i]) } }
+    rest
+}
+
+/// Everything the rules roll once. `better` multiplies the quality of all of it.
+/// @derived ShooterGameServer.pdb UPrimalInventoryComponent::GenerateCustomCrateItems (0x0078cbc0), GenerateCrateItems (0x00789ea0)
+pub fn LootRules.roll(l: LootRules, better: f32, mut rng: u64) -> Vec<LootPick> {
+    let out = Vec.new<LootPick>()
+    let least = l.min_quality * better
+    let most = l.max_quality * better
+    let sets = Vec.new<u64>()
+    for i in 0..l.sets.len() { sets.push(i) }
+    let weight = Vec.new<f32>()
+    for i in 0..l.sets.len() { weight.push(l.sets[i].weight) }
+    for _ in 0..roll_count(l.min_sets, l.max_sets, l.sets_power, mut rng) {
+        let weights = Vec.new<f32>()
+        for i in 0..sets.len() { weights.push(weight[sets[i]]) }
+        let .Some(chosen) = crate_pick(weights, mut rng) else { break }
+        let set = l.sets[sets[chosen]]
+        weight[sets[chosen]] = set.weight_again
+        if l.sets_without_replacement { sets = without(sets, chosen) }
+        let left = Vec.new<u64>()
+        for i in 0..set.entries.len() { left.push(i) }
+        for _ in 0..roll_count(set.min_items, set.max_items, set.items_power, mut rng) {
+            let chances = Vec.new<f32>()
+            for i in 0..left.len() {
+                let e = set.entries[left[i]]
+                chances.push(if least < e.needs_quality { 0.0f32 } else { e.weight })
+            }
+            let .Some(pick) = crate_pick(chances, mut rng) else { break }
+            set.entries[left[pick]].roll(least, most, mut rng, mut out)
+            if set.without_replacement { left = without(left, pick) }
+        }
+    }
+    out
+}
+
+/// One chosen entry: its quantity, each picking among the entry's items.
+/// @derived ShooterGameServer.pdb UPrimalInventoryComponent::GenerateCustomCrateItems (0x0078cbc0) RandInt, ItemsWeights, ItemQuantityOverrides, bApplyQuantityToSingleItem
+priv fn LootEntry.roll(e: LootEntry, least: f32, most: f32, mut rng: u64, mut out: Vec<LootPick>) {
+    let left = roll_count(e.min_quantity, e.max_quantity, e.quantity_power, mut rng)
+    while left > 0u32 {
+        left -= 1u32
+        if e.items.is_empty() { continue }
+        let k = ((we_next_rand(mut rng) >> 33u64) & 0x7FFFu64) % e.items.len()
+        if crate_pick(e.item_weights, mut rng) is .Some(w) { k = w }
+        if k >= e.items.len() { continue }
+        let count = 1u32
+        if e.one_kind {
+            count = left + 1u32
+            left = 0u32
+        }
+        if k < e.item_counts.len() && e.item_counts[k] > 0i32 { count = e.item_counts[k].to_u32() }
+        for _ in 0..count {
+            let low = e.min_quality * least
+            let quality = low + std.f32.pow(crate_frand(mut rng), e.quality_power) * (most * e.max_quality - low)
+            if crate_frand(mut rng) > e.give_chance { continue }
+            let blueprint = e.force_blueprint || crate_frand(mut rng) < e.blueprint_chance
+            out.push(LootPick { package: e.items[k].clone(), quality, min_random_quality: e.min_random_quality, blueprint, stat_clamps: e.stat_clamps, never_ground: e.never_ground })
+        }
+    }
+}
+
+/// Puts what was rolled in a bag. An item no blueprint can be of comes as itself.
+/// @derived ShooterGameServer.pdb UPrimalInventoryComponent::GenerateCrateItems (0x00789ea0) bCanBeBlueprint, bPreventItemBlueprint, AddItem; UPrimalItem::InitNewItem (0x007aaa10)
+fn ArkServer.give_loot(mut srv: ArkServer, picks: Vec<LootPick>, mut inv: ActorInventory, mut rng: u64) needs { std.sys.Fs } {
+    for i in 0..picks.len() {
+        let known = item_kind_for_class_path(crate_class_path(picks[i].package.clone()))
+        let kind = if known == ITEM_NONE { srv.load_item_class(class_name_of(picks[i].package)) } else { known }
+        if kind == ITEM_NONE {
+            srv.not_1to1("supply-item:${picks[i].package}", "a crate item no content has is left out")
+            continue
+        }
+        let quality = quality_for_difficulty(picks[i].quality, srv.multipliers.difficulty, 0.0f32)
+        let roll = roll_item(kind, quality, picks[i].min_random_quality, mut rng)
+        let c = srv.item_class(kind)
+        if picks[i].blueprint && srv.class_book.classes[c].on("bCanBeBlueprint") && !srv.class_book.classes[c].on("bPreventItemBlueprint") {
+            inv.add_blueprint(kind, roll)
+            continue
+        }
+        let (id, _, _) = inv.add_item(kind, 1u32, -1i32)
+        if roll != ItemRoll.none() && inv.find_by_id(id) is .Some(at) {
+            inv.items[at].roll = roll
+            inv.items[at].durability = item_rolled_durability(kind, roll)
+        }
+    }
+}
+
+// ---- reading them ----
+
+/// A number of a row, or what its constructor starts it at when the row does not say.
+fn Setting.number_in(row: Setting, name: str, native: f32) -> f32 {
+    match row.field(name) { .Number { v } => v, .Whole { v } => v.to_f32(), _ => native }
+}
+
+fn Setting.flag_in(row: Setting, name: str, native: bool) -> bool { if row.field(name) is .Flag { v } { v } else { native } }
+
+/// The packages of the classes a row lists.
+fn Setting.packages_in(row: Setting, name: str) -> Vec<str> {
+    let out = Vec.new<str>()
+    let listed = row.field(name).as_list()
+    for i in 0..listed.len() { out.push(package_of_class_path(listed[i].as_text())) }
+    out
+}
+
+/// @derived ShooterGameServer.pdb FSupplyCrateItemEntry::FSupplyCrateItemEntry
+priv fn read_entry(row: Setting) -> LootEntry {
+    let items = row.packages_in("Items")
+    let named = row.packages_in("ItemClassStrings")
+    let weights = Vec.new<f32>()
+    let weighed = row.field("ItemsWeights").as_list()
+    for i in 0..weighed.len() { weights.push(weighed[i].as_number()) }
+    let counts = Vec.new<i32>()
+    let counted = row.field("ItemQuantityOverrides").as_list()
+    for i in 0..counted.len() { counts.push(counted[i].as_whole()) }
+    LootEntry {
+        weight: row.number_in("EntryWeight", 1.0f32),
+        // A list by name stands in for the other one.
+        items: if named.is_empty() { items } else { named },
+        item_weights: weights,
+        item_counts: counts,
+        min_quantity: row.number_in("MinQuantity", 0.0f32),
+        max_quantity: row.number_in("MaxQuantity", 1.0f32),
+        quantity_power: row.number_in("QuantityPower", 1.0f32),
+        one_kind: row.flag_in("bApplyQuantityToSingleItem", false),
+        force_blueprint: row.flag_in("bForceBlueprint", true),
+        never_ground: row.flag_in("bForcePreventGrinding", false),
+        blueprint_chance: row.number_in("ChanceToBeBlueprintOverride", 0.0f32),
+        give_chance: row.number_in("ChanceToActuallyGiveItem", 1.0f32),
+        min_quality: row.number_in("MinQuality", 0.0f32),
+        max_quality: row.number_in("MaxQuality", 1.0f32),
+        quality_power: row.number_in("QualityPower", 1.0f32),
+        min_random_quality: row.number_in("MinRandomQuality", 0.0f32),
+        stat_clamps: row.number_in("ItemStatClampsMultiplier", 0.0f32),
+        needs_quality: row.number_in("RequiresMinQuality", 0.0f32),
+    }
+}
+
+/// @derived ShooterGameServer.pdb FSupplyCrateItemSet
+fn read_set(row: Setting) -> LootSet {
+    let rows = row.field("ItemEntries").as_list()
+    let entries = Vec.new<LootEntry>()
+    for r in 0..rows.len() { entries.push(read_entry(rows[r])) }
+    let weight = row.number_in("SetWeight", 1.0f32)
+    LootSet {
+        weight,
+        weight_again: weight,
+        min_items: row.number_in("MinNumItems", 1.0f32),
+        max_items: row.number_in("MaxNumItems", 1.0f32),
+        items_power: row.number_in("NumItemsPower", 1.0f32),
+        without_replacement: row.flag_in("bItemsRandomWithoutReplacement", false),
+        entries,
+    }
+}
+
+/// An `ItemSetOverride` class stands in for the set, which only its first pick still weighs by its own weight.
+/// @derived ShooterGameServer.pdb UPrimalInventoryComponent::GenerateCrateItems (0x00789ea0) SetWeight, ItemSetOverride default object
+fn read_sets(roots: ArkMapRoots, rows: Vec<Setting>) -> Vec<LootSet> needs { std.sys.Fs } {
+    let out = Vec.new<LootSet>()
+    for r in 0..rows.len() {
+        let stands_in = package_of_class_path(rows[r].field("ItemSetOverride").as_text())
+        if stands_in.is_empty() {
+            out.push(read_set(rows[r]))
+            continue
+        }
+        let class = read_class_settings(roots, stands_in)
+        let .Some(row) = class.value("ItemSet") else { continue }
+        let set = read_set(row)
+        set.weight = rows[r].number_in("SetWeight", 1.0f32)
+        out.push(move set)
+    }
+    out
+}

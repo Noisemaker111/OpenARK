@@ -9,13 +9,14 @@ struct AskedContent {
     engrams: EngramBook
     subject: str
     colours: Vec<Vec<ColourChoice>>
+    mission: Option<MissionPay>
     book: ClassBook
 }
 
 /// The content folder `ARK_CONTENT` names, or the one `bash tools/stock-answers.sh files` fills.
 fn AskedContent.open() -> AskedContent needs { std.sys.Host } {
     let folder = std.sys.Env.var("ARK_CONTENT") ?? "/var/tmp/stock-answers/content/ShooterGame/Content"
-    let out = AskedContent { roots: ArkMapRoots.empty(), colour_names: Vec.new<str>(), engrams: EngramBook.empty(), subject: "", colours: Vec.new<Vec<ColourChoice>>(), book: ClassBook.new() }
+    let out = AskedContent { roots: ArkMapRoots.empty(), colour_names: Vec.new<str>(), engrams: EngramBook.empty(), subject: "", colours: Vec.new<Vec<ColourChoice>>(), mission: .None, book: ClassBook.new() }
     if !fs_path_exists(std.path.join(folder, "PrimalEarth/CoreBlueprints/PrimalGameData_BP.uasset")) { return out }
     out.roots.content_root = move folder
     out.roots = out.roots.remembering()
@@ -27,7 +28,7 @@ fn AskedContent.open() -> AskedContent needs { std.sys.Host } {
 fn asks_of_content(function: str) -> bool {
     function == "UPrimalColorSet::GetRandomColorDefinitionIndex" || function == "UPrimalEngramEntry::MeetsEngramRequirements"
         || function == "UPrimalItem::InitializeItem" || function == "UPrimalItem::GetStructureToBuild" || function == "UPrimalItem::GetEngramRequirementLevel"
-        || asks_an_item_rule(function)
+        || function == MISSION_REWARDS || asks_an_item_rule(function)
 }
 
 /// @derived stock-answers/item_rule_questions.py FUNCTIONS
@@ -37,6 +38,44 @@ const ITEM_RULES_ASKED: [str; 12] = ["UPrimalItem::GetItemWeight", "UPrimalItem:
 priv fn asks_an_item_rule(function: str) -> bool {
     for i in 0..ITEM_RULES_ASKED.len() { if ITEM_RULES_ASKED[i] == function { return true } }
     false
+}
+
+const MISSION_REWARDS: str = "AMissionType::GenerateMissionRewardsForPlayer"
+
+/// One number for a row of names, which both sides work out the same way (FNV-1a, its lowest 24 bits).
+fn named_as_number(names: Vec<str>) -> f32 {
+    let h = 0x811C9DC5u32
+    let all = std.text.join(names, "|")
+    for i in 0..all.len() { h = (h ^ all.byte(i).to_u32()).wrapping_mul(0x01000193u32) }
+    (h & 0xFFFFFFu32).to_f32()
+}
+
+/// What a mission pays, in the columns the questions have.
+fn AskedContent.mission_answer(mut c: AskedContent, q: StockAnswer) -> Vec<f32> needs { std.sys.Fs } {
+    if c.subject != q.subject {
+        c.subject = q.subject.clone()
+        c.mission = .Some(read_mission_pay(c.roots, q.subject))
+    }
+    let .Some(m) = c.mission else { return [std.f32.NAN; 10].to_vec() }
+    if c.engrams.ramps.is_empty() { return [std.f32.NAN; 10].to_vec() }
+    let paid = MissionReward { hexagons: 0i32, experience: 0.0f32, loot: Vec.new<LootPick>() }
+    let dice = answer_int(q.inputs[6]).to_u64()
+    if answer_int(q.inputs[0]) != 0i64 {
+        paid = m.reward(c.engrams.ramps[0], answer_int(q.inputs[3]).to_i32(), answer_int(q.inputs[1]).to_i32(), answer_int(q.inputs[2]).to_i32(), answer_f32(q.inputs[4]), answer_f32(q.inputs[5]), mut dice)
+    }
+    let names = Vec.new<str>()
+    let (quality, least, blueprints, clamps, kept) = (0.0f64, 0.0f64, 0.0f32, 0.0f64, 0.0f32)
+    for i in 0..paid.loot.len() {
+        let p = paid.loot[i]
+        names.push(p.package.clone())
+        quality += p.quality.to_f64()
+        least += p.min_random_quality.to_f64()
+        clamps += p.stat_clamps.to_f64()
+        if p.blueprint { blueprints += 1.0f32 }
+        if p.never_ground { kept += 1.0f32 }
+    }
+    let n = paid.loot.len().to_f32()
+    [paid.hexagons.to_f32(), paid.experience, n, named_as_number(names), quality.to_f32(), least.to_f32(), blueprints, clamps.to_f32(), kept, n]
 }
 
 /// The answer, or not-a-number where the server does not have the thing at all.
@@ -51,6 +90,7 @@ fn AskedContent.answer(mut c: AskedContent, function: str, q: StockAnswer) -> Ve
         // The server keeps a colour's number one higher, with 0 for none.
         return [pick_colour(c.colours[part], c.colour_names, answer_int(q.inputs[1]).to_i32(), roll).to_f32() - 1.0f32]
     }
+    if function == MISSION_REWARDS { return c.mission_answer(q) }
     if asks_an_item_rule(function) {
         let class = c.book.find(c.roots, q.subject)
         let first = if function == "UPrimalItem::CanBeArkTributeItem" && q.inputs[1] != "0" { c.book.first_listed_item(c.roots) } else { "" }
