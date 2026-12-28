@@ -40,6 +40,8 @@ pub const CH_IDX_PLAYER_WEAPON_POOL_BASE: u32 = 48u32
 pub struct PeerSession {
     pub addr: std.sys.SocketAddr
     pub preconnect_ok: bool
+    /// The player closed the connection, and nobody has called from this address since.
+    left: bool
     /// Set only for `blood-ark-client`'s zero-HMAC raw-UDP preconnect. Every peer gets the stock
     /// wire stream; this flag selects the three `[NOT-1:1]` shims the client still needs (preconnect
     /// ack, compact `FItemNetInfo`, compact structure `FRepLayout`).
@@ -317,6 +319,8 @@ pub struct ArkServer {
     pub creature_adjusters: Vec<Vec<CreatureAdjuster>>
     /// Per species id, what killing one is worth.
     pub kill_worth: Vec<KillWorth>
+    /// Who died while away, by account: what they are told when they are back, and when it was.
+    pub death_reasons: Map<u64, (str, f64)>
     pub ranged: RangedState
     pub paint: PaintState
     pub charges: ChargeState
@@ -612,6 +616,7 @@ pub fn ArkServer.new(
         weapon_damage: Vec.new<Option<WeaponDamage>>(),
         creature_adjusters: Vec.new<Vec<CreatureAdjuster>>(),
         kill_worth: Vec.new<KillWorth>(),
+        death_reasons: Map.new<u64, (str, f64)>(),
         ranged: RangedState.new(),
         paint: PaintState.new(),
         charges: ChargeState.new(),
@@ -715,6 +720,7 @@ fn ArkServer.find_or_create_peer(mut srv: ArkServer, addr: std.sys.SocketAddr) -
     srv.peers.push(PeerSession {
         addr,
         preconnect_ok: false,
+        left: false,
         silent_ms: 0u64,
         blood_compat: false,
         conn: NetConnection.new_ark_server(),
@@ -863,6 +869,7 @@ fn ArkServer.reset_peer_session(mut srv: ArkServer, pi: u64) {
     srv.peers[pi] = PeerSession {
         addr: paddr,
         preconnect_ok: false,
+        left: false,
         silent_ms: 0u64,
         blood_compat: false,
         conn: NetConnection.new_ark_server(),
@@ -1078,6 +1085,7 @@ pub fn ArkServer.step_simulation_tick(mut srv: ArkServer, dt: f32) -> AiTickCoun
     srv.step_breeding(dt)
     srv.step_bosses(dt)
     srv.step_script_buffs(dt)
+    srv.do_asked()
     srv.step_consumption(dt)
     srv.step_laying()
     // Drain any eaten taming food back out of dino inventories & stamp tribe/tamer metadata on new tames

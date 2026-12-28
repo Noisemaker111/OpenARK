@@ -20,6 +20,7 @@ fn ArkServer.process_ue_datagram(
         }
         if build_ok {
             srv.peers[pi].preconnect_ok = true
+            srv.peers[pi].left = false
             srv.peers[pi].conn.using_per_packet_tiny_token = pre.tiny_token != 0u32
             // Stock `ShooterGame.exe` sends HMAC/TinyToken and expects silent preconnect
             // acceptance; zero-HMAC Blood clients wait for the 8-byte `"OK36"` ack.
@@ -58,6 +59,20 @@ fn ArkServer.process_ue_datagram(
         }
     }
 
+    // Whoever calls says so on the control channel first. What a player who left still had on the way, their goodbye said again
+    // among it, is nobody's: answered, it would start a second conversation, numbered from the beginning, with a game that is gone.
+    if srv.peers[pi].left {
+        let calls = false
+        for bi in 0..pkt.delivered_bunches.len() {
+            if pkt.delivered_bunches[bi].ch_index == CONTROL_CHANNEL_INDEX && !pkt.delivered_bunches[bi].close { calls = true }
+        }
+        if !calls {
+            srv.peers[pi].conn = NetConnection.new_ark_server()
+            return 0u64
+        }
+        srv.peers[pi].left = false
+    }
+
     // Propagate packet ACKs/NAKs to PackageMapClient export cache!
     for ai in 0..pkt.acked_packets.len() {
         srv.peers[pi].package_map.on_packet_acked(pkt.acked_packets[ai])
@@ -76,6 +91,7 @@ fn ArkServer.process_ue_datagram(
             srv.log_net("[net-ctrl] pi=$pi the client closed the connection")
             srv.close_control_channel(pi, game_fd)
             srv.disconnect_peer(pi)
+            srv.peers[pi].left = true
             return 1u64
         }
         if bunch.ch_index == CONTROL_CHANNEL_INDEX && bunch.ch_type == CH_TYPE_CONTROL {
@@ -213,6 +229,8 @@ fn ArkServer.process_ue_datagram(
                             cur_joined = srv.joined_count()
                             srv.save_peer_profile(steam_id, player_name.clone(), srv.peers[pi].profile_xp)
                             srv.spawn_initial_channels(pi, p_idx, player_name, cur_joined, existing_idx.is_some())
+                            srv.tell_death_reason(pi)
+                            srv.tell_joined(pi)
                         }
                         .Disconnect { reason } => {
                             srv.log_net("[net-ctrl] pi=$pi disconnect reason=$reason")

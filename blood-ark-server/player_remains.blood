@@ -311,6 +311,27 @@ fn ArkServer.body_worked_empty(mut srv: ArkServer, i: u64) {
     }
 }
 
+/// A creature's body worked empty leaves what it held as an item cache for as long as the body would have
+/// lain, and fades as a survivor's does.
+/// @derived ShooterGameServer.pdb APrimalDinoCharacter::DoDeathHarvestingFadeOut, APrimalCharacter::DeathHarvestingFadeOut_Implementation (0x005289d0)
+fn ArkServer.creature_body_worked_empty(mut srv: ArkServer, di: u64) {
+    let now = srv.world_time_secs()
+    let fades = now + EMPTIED_BODY_SECS.to_f64()
+    for i in 0..srv.corpses.len() {
+        if srv.corpses[i].actor_idx != di { continue }
+        let left = (srv.corpses[i].destroy_at - now).to_f32()
+        if left > CACHE_WORTH_SECS && di < srv.inventories.len() && srv.inventories[di].has_droppable_items() {
+            let pos = Vec3.new(srv.actors.px[di], srv.actors.py[di], srv.actors.pz[di])
+            let team = srv.gameplay.targeting_team[di]
+            let name = if di < srv.metadata.len() { srv.metadata[di].class_name.clone() } else { "" }
+            if srv.structures.spawn_death_bag(pos, srv.collision, 0u64, team, name, mut srv.inventories[di], mut srv.guid_cache) is .Some((made, _, _, _)) {
+                srv.structures.death_bags[made].remaining_lifetime = left
+            }
+        }
+        if fades < srv.corpses[i].destroy_at { srv.corpses[i] = Corpse { actor_idx: di, destroy_at: fades } }
+    }
+}
+
 /// The survivor's body the swing of `ai` meets first, unless the world is in the way. It lies along
 /// the ground, so anywhere it can reach from where it fell counts.
 /// @derived ShooterGameServer.pdb AShooterWeapon::DoMeleeAttack (0x00f47700), UWorld::LineTraceSingle and UWorld::SweepSingle
