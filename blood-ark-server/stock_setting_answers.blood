@@ -1,0 +1,94 @@
+/// What this server makes of a creature's settings class, asked as ARK's functions were (`stock-answers/creature_setting_questions.py`):
+/// what it eats, what it takes first, how it forgets, and what each kind of damage does to it.
+namespace blood_ark_server
+
+const SETTINGS_WORN_BY: str = "/Game/PrimalEarth/Dinos/Dodo/Dodo_Character_BP"
+
+/// One settings class as the server's own loaders read it.
+struct AskedSettings {
+    subject: str
+    base: Vec<FoodRule>
+    extra: Vec<FoodRule>
+    params: TameParams
+    hide: Hide
+    /// Every item and kind of damage asked about so far.
+    items: Map<str, FoodItemFacts>
+    damage: Map<str, WeaponDamage>
+    /// What is left in its bag, and what it takes from it.
+    bag: Vec<str>
+}
+
+fn AskedSettings.new() -> AskedSettings {
+    let nothing = Hide { rows: Vec.new<CreatureAdjuster>(), always: 1.0f32, own: Vec.new<CreatureAdjuster>(), extra: 1.0f32, line: Vec.new<str>() }
+    AskedSettings { subject: "", base: Vec.new<FoodRule>(), extra: Vec.new<FoodRule>(), params: TameParams.native(), hide: move nothing, items: Map.new<str, FoodItemFacts>(), damage: Map.new<str, WeaponDamage>(), bag: Vec.new<str>() }
+}
+
+fn asks_of_settings(function: str) -> bool {
+    function == "APrimalDinoCharacter::ConsumeInventoryFoodItem" || function == "APrimalDinoCharacter::GetBestInventoryFoodItem" || function == "APrimalDinoCharacter::UpdateWakingTame"
+}
+
+priv fn AskedSettings.open(mut s: AskedSettings, roots: ArkMapRoots, subject: str) needs { std.sys.Fs } {
+    if s.subject == subject { return }
+    s.subject = subject.clone()
+    let settings = Vec.new<ChainLink>()
+    push_class_chain(roots, subject, mut settings)
+    s.base = read_food_rules(settings, "FoodEffectivenessMultipliers")
+    s.extra = read_food_rules(settings, "ExtraFoodEffectivenessMultipliers")
+    s.params.no_food_decay = no_food_decay_of(settings)
+    s.hide = load_hide(roots, SETTINGS_WORN_BY)
+    let rows = Vec.new<CreatureAdjuster>()
+    read_settings_adjusters(settings, mut rows)
+    s.hide.rows = move rows
+}
+
+fn AskedSettings.answer(mut s: AskedSettings, roots: ArkMapRoots, q: StockAnswer, facts: Map<str, str>) -> Vec<f32> needs { std.sys.Fs } {
+    s.open(roots, q.subject)
+    if q.function == "APrimalDinoCharacter::UpdateWakingTame" { return [s.params.trust_left(answer_f32(q.inputs[0]), answer_f32(q.inputs[1]), answer_f32(q.inputs[2]))].to_vec() }
+    if q.function == "APrimalDinoCharacter::AdjustDamage" {
+        if !s.damage.contains(q.inputs[0]) { s.damage.insert(q.inputs[0].clone(), damage_of_type(roots, q.inputs[0], 1.0f32)) }
+        let .Some(kind) = s.damage.get_view(q.inputs[0]) else { return [std.f32.NAN].to_vec() }
+        let by_dino: Option<bool> = if q.inputs[1] == "Rex" { .Some(q.inputs[2] != "0") } else { .None }
+        let (before, after) = s.hide.shares(kind, by_dino, q.inputs[3] != "0", q.inputs[5] != "0")
+        let n = Vec.new<f32>()
+        for i in 0..q.inputs.len() { n.push(if i < 6u64 { 0.0f32 } else { answer_f32(q.inputs[i]) }) }
+        return [scripts_change(answer_f32(q.inputs[4]) * before * after, n, 6u64)].to_vec()
+    }
+    let named = facts.lookup("bag ${q.subject}") ?? ""
+    if q.function == "APrimalDinoCharacter::GetBestInventoryFoodItem" && q.inputs[1] == "0" { s.bag = named.split(",") }
+    let wanted = if q.function == "APrimalDinoCharacter::GetBestInventoryFoodItem" { s.bag.clone() } else { [q.inputs[0].clone()].to_vec() }
+    for i in 0..wanted.len() { if !s.items.contains(wanted[i]) { s.items.insert(wanted[i].clone(), food_item_facts(roots, 0u16, wanted[i])) } }
+    if q.function == "APrimalDinoCharacter::ConsumeInventoryFoodItem" {
+        let .Some(item) = s.items.get_view(wanted[0]) else { return Vec.new<f32>() }
+        return if meal_of(s.base, s.extra, item) is .Some(m) { [m.food, m.health, m.affinity].to_vec() } else { [0.0f32; 3].to_vec() }
+    }
+    let taken: Option<u64> = .None
+    if q.inputs[0] == "eat" {
+        let lies = Vec.new<Option<EatenFood>>()
+        for i in 0..s.bag.len() {
+            let .Some(item) = s.items.get_view(s.bag[i]) else { continue }
+            lies.push(match eaten_food(s.base, s.extra, item, false, Vec.new<str>()) {
+                .Some(e) => if e.by_itself && !e.left_alone { .Some(e) } else { .None }
+                .None => .None
+            })
+        }
+        taken = eaten_next(lies)
+    } else {
+        let bag = ActorInventory.new(0u64, NetworkGuid.invalid(), 0.0f32)
+        let foods = Vec.new<DinoFood>()
+        for i in 0..s.bag.len() {
+            let .Some(item) = s.items.get_view(s.bag[i]) else { continue }
+            let kind = i.to_u32().to_u16() + 1u16
+            let _ = bag.add_item(kind, 1u32, -1i32)
+            if !item.looked_at(Vec.new<str>()) { continue }
+            if food_for(s.base, s.extra, item, false) is .Some(f) { foods.push(DinoFood { kind, ..f }) }
+        }
+        let best = best_tame_food(bag, foods)
+        if best.kind != ITEM_NONE { taken = .Some(best.kind.to_u64() - 1u64) }
+    }
+    let .Some(at) = taken else { return [-1.0f32].to_vec() }
+    let gone = s.bag[at].clone()
+    let left = Vec.new<str>()
+    for i in 0..s.bag.len() { if i != at { left.push(s.bag[i].clone()) } }
+    s.bag = move left
+    [name_number(gone)].to_vec()
+}
