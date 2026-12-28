@@ -249,69 +249,92 @@ GIVEN = ["came", "as", "quality", "least_random", "clamp", "blueprint", "ungrind
 INVENTORY = "UPrimalInventoryComponent"
 
 
-@family("loot", "UPrimalInventoryComponent::GenerateCrateItems")
-def loot(w, rows):
-    """Everything a crate that holds one set, or one list of sets, puts in itself: which items, how good, which as blueprints.
+class CrateItems:
+    """What `UPrimalInventoryComponent::GenerateCrateItems` puts in an inventory: which items, how good, which as blueprints.
     What a new item then rolls for itself is `UPrimalItem::InitNewItem`, asked about by itself."""
-    a, function = w.ark, "UPrimalInventoryComponent::GenerateCrateItems"
-    rows.head(function, ["seed", "sets", "worst", "best", "amount", "even", "nth"], ["count", "order", *GIVEN])
-    real = lambda k: struct.unpack("<f", struct.pack("<I", a.arg(k) & 0xFFFFFFFF))[0]
-    given, made = [], {}
 
-    def new_item(a):
-        """`AddNewItem(Class, Inventory, .., Quality, .., MaxItemDifficultyClamp, .., MinRandomQuality, ..)` without an inventory."""
-        cls = a.arg(0)
-        if not cls:
-            return 0  # An item the game no longer has.
-        item = w.copy("UPrimalItem", a.get(cls, "UClass", "ClassDefaultObject"))
-        made[item] = [name_number(a.class_names[cls]), real(4), real(11), real(8)]
-        return item
+    def __init__(self, w):
+        self.w, a = w, w.ark
+        self.given, self.made, self.ready = [], {}, set()
+        real = lambda k: struct.unpack("<f", struct.pack("<I", a.arg(k) & 0xFFFFFFFF))[0]
 
-    def info(a):
-        made["last"] = a.arg(0)
-        return a.arg(1)
+        def new_item(a):
+            """`AddNewItem(Class, Inventory, .., Quality, .., MaxItemDifficultyClamp, .., MinRandomQuality, ..)` without an inventory."""
+            cls = a.arg(0)
+            if not cls:
+                return 0  # An item the game no longer has.
+            item = w.copy("UPrimalItem", a.get(cls, "UClass", "ClassDefaultObject"))
+            self.made[item] = [name_number(a.class_names[cls]), real(4), real(11), real(8)]
+            return item
 
-    def add(a):
-        item = made["last"]
-        get = lambda field: float(a.get(item, "UPrimalItem", field))
-        given.append([1.0, *made[item], get("bIsBlueprint"), get("bForcePreventGrinding"), get("ItemStatClampsMultiplier"), get("ItemQuantity")])
-        return 0
+        def info(a):
+            self.made["last"] = a.arg(0)
+            return a.arg(1)
 
-    a.notes.append(given)
-    a.answer("UActorComponent::GetWorld", lambda a: w.world)
-    # The copy sets its two yes-or-no values one at a time in a word of new memory, whose other bits nobody uses.
-    marks = a.layouts.field("FSupplyCrateItemEntry", "bForceBlueprint")[0]
-    a.hear("??0FSupplyCrateItemEntry@@QEAA@AEBU0@@Z", lambda a: a.write(a.arg(0) + marks, bytes(4)), lambda *_: None)
-    a.answer("UPrimalItem::AddNewItem", new_item)
-    a.answer("UPrimalItem::ClampStats", lambda a: None)
-    a.answer("UPrimalItem::GetItemNetInfo", info)
-    a.answer("UPrimalInventoryComponent::AddItem", add)
-    a.answer("FItemNetInfo::~FItemNetInfo", lambda a: None)
-    a.answer("UVictoryCore::RandInt", lambda a: a.rolls.pop(0) % (a.arg(0) & 0xFFFFFFFF))
-    ready = set()
+        def add(a):
+            item = self.made["last"]
+            get = lambda field: float(a.get(item, "UPrimalItem", field))
+            self.given.append([1.0, *self.made[item], get("bIsBlueprint"), get("bForcePreventGrinding"), get("ItemStatClampsMultiplier"), get("ItemQuantity")])
+            return 0
 
+        a.notes.append(self.given)
+        a.answer("UActorComponent::GetWorld", lambda a: w.world)
+        # The copy sets its two yes-or-no values one at a time in a word of new memory, whose other bits nobody uses.
+        marks = a.layouts.field("FSupplyCrateItemEntry", "bForceBlueprint")[0]
+        a.hear("??0FSupplyCrateItemEntry@@QEAA@AEBU0@@Z", lambda a: a.write(a.arg(0) + marks, bytes(4)), lambda *_: None)
+        a.answer("UPrimalItem::AddNewItem", new_item)
+        a.answer("UPrimalItem::ClampStats", lambda a: None)
+        a.answer("UPrimalItem::GetItemNetInfo", info)
+        a.answer("UPrimalInventoryComponent::AddItem", add)
+        a.answer("FItemNetInfo::~FItemNetInfo", lambda a: None)
+        a.answer("UVictoryCore::RandInt", lambda a: a.rolls.pop(0) % (a.arg(0) & 0xFFFFFFFF))
+
+    def done(self):
+        self.w.ark.answer("UVictoryCore::RandInt", lambda a: a.rolls.pop(0))
+
+    def fresh(self):
+        self.given.clear()
+        self.made.clear()
+
+    @staticmethod
     def sets_of(props, field):
         value = props.get((field, 0), {"value": []})["value"]
         return value if isinstance(value, list) else [value]
 
-    def prepare(sets):
+    def prepare(self, sets):
+        """Loads every item the sets can give."""
+        w = self.w
         for one in sets:
             for entry in one.get("ItemEntries", []):
                 for item in filter(None, map(class_package, entry.get("Items", []))):
-                    if item not in ready:
+                    if item not in self.ready:
                         w.cooked.all_here(item)
                         w.default_item(item)
-                        ready.add(item)
+                        self.ready.add(item)
             if inner := class_package(one.get("ItemSetOverride")):
                 w.cooked.all_here(inner)
-                prepare(sets_of(w.cooked.defaults(inner), "ItemSet"))
+                self.prepare(self.sets_of(w.cooked.defaults(inner), "ItemSet"))
                 default_object(w, "UPrimalSupplyCrateItemSet", inner)
+
+    def answers(self):
+        """Every item counts, by its place and its class; eight of them are looked at whole: each its place and its numbers."""
+        given = self.given
+        order = float(sum((n + 1) * int(one[1]) for n, one in enumerate(given)) % 1000003)
+        for nth in sorted({k * max(len(given) - 1, 0) // 7 for k in range(8)}):
+            yield nth, [float(len(given)), order, *(given[nth] if given else [0.0] * len(GIVEN))]
+
+
+@family("loot", "UPrimalInventoryComponent::GenerateCrateItems")
+def loot(w, rows):
+    """Everything a crate that holds one set, or one list of sets, puts in itself."""
+    a, function = w.ark, "UPrimalInventoryComponent::GenerateCrateItems"
+    rows.head(function, ["seed", "sets", "worst", "best", "amount", "even", "nth"], ["count", "order", *GIVEN])
+    crate = CrateItems(w)
 
     def ask_of(kind, field):
         def ask(package):
-            ready.clear()
-            props = w.cooked.defaults(package)
-            prepare(sets_of(props, field))
+            crate.ready.clear()
+            crate.prepare(crate.sets_of(w.cooked.defaults(package), field))
             obj = default_object(w, kind, package)
             box = w.made(INVENTORY, {})
             if kind.endswith("Sets"):
@@ -323,8 +346,7 @@ def loot(w, rows):
             with rows.reading(function, package, obj, kind):
                 for seed in range(1, 13):
                     again()
-                    given.clear()
-                    made.clear()
+                    crate.fresh()
                     few = dice(seed * 7919, 4)
                     count, worst, best = 1 + few[0] % 3, [1.0, 0.5, 2.5][few[1] % 3], [1.0, 3.0, 0.75][few[2] % 3]
                     amount, even = [(1.0, 1.0), (1.0, 1.0), (2.5, 1.0), (1.0, 0.5)][few[3] % 4]
@@ -332,17 +354,15 @@ def loot(w, rows):
                         a.set(box, INVENTORY, name, value)
                     a.rolls[:] = dice(seed, 30000)
                     a.call(function, box, worst, best, 1, amount, even, 0.0)
-                    # Every item counts, by its place and its class; eight of them are looked at whole.
-                    order = float(sum((n + 1) * int(one[1]) for n, one in enumerate(given)) % 1000003)
-                    for nth in sorted({k * max(len(given) - 1, 0) // 7 for k in range(8)}):
-                        rows.add(function, package, [seed, count, worst, best, amount, even, nth], [float(len(given)), order, *(given[nth] if given else [0.0] * len(GIVEN))])
+                    for nth, got in crate.answers():
+                        rows.add(function, package, [seed, count, worst, best, amount, even, nth], got)
         return ask
 
     try:
         rows.each(listed("loot", "UPrimalSupplyCrateItemSet"), ask_of("UPrimalSupplyCrateItemSet", "ItemSet"))
         rows.each(listed("loot", "UPrimalSupplyCrateItemSets"), ask_of("UPrimalSupplyCrateItemSets", "ItemSets"))
     finally:
-        a.answer("UVictoryCore::RandInt", lambda a: a.rolls.pop(0))
+        crate.done()
 
 
 SURVIVOR = "AShooterCharacter"

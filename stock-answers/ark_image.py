@@ -835,6 +835,23 @@ class Ark:
                         self.journal.setdefault(place, held)
         raise Unanswered(f"{target}: its globals never settle")
 
+    def stretch(self, name, begin, end, holds):
+        """Runs the part of ARK function `name` from `begin` up to `end`, for one whose other parts need a whole world. `holds` is
+        what its stack has there: place from the stack pointer to number. The part has to leave the stack as deep as it was."""
+        at = BASE + self.rva(name)
+        size = max(n for rva, n, *_ in self.by_name[name] if BASE + rva == at)
+        if not at <= begin < end < at + size:
+            raise Unanswered(f"{name} does not hold {begin:x} to {end:x}")
+        if self.running:
+            raise Unanswered(f"{name}: a part is asked from outside only")
+        label = f"{name} up to {end:x}"
+        if label not in self.handlers:
+            # Whatever it called may have used the place a return address would be in.
+            self._divert(end - BASE, label, lambda a: GoOn(TRAPS + TRAPS_SIZE - 16))
+        for place, value in holds.items():
+            self.uc.mem_write(STACK + STACK_SIZE - 0x10000 + place, struct.pack("<Q", value))
+        self.call(begin)
+
     def _initialise(self, e):
         """Runs the start-up code that sets a global, once. A constant without any is the zeros the file gives it, and so
         is the flag that says whether a function's own static was set up yet."""

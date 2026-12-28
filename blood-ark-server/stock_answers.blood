@@ -103,8 +103,8 @@ pub fn compare_stock_answers() -> u8 needs { std.sys.Host } {
     if args.len() < 2u64 { std.sys.Stdio.eprintln("stock_answers <answers folder> <folder for the full lists> [ARK function]"); return 2u8 }
     let wanted = if args.len() > 2u64 { args[2].clone() } else { "" }
     let done = try { compare_every(args[0], args[1], wanted)? } catch {
-        std.sys.IoError { .. } => 0u64
-        std.Malformed { .. } => 0u64
+        std.sys.IoError { .. } => { std.sys.Stdio.eprintln("the comparison could not read or write one of its files"); return 1u8 }
+        std.Malformed { .. } => { std.sys.Stdio.eprintln("the comparison made text that is not text"); return 1u8 }
     }
     if done == 0u64 { std.sys.Stdio.eprintln("no answers from an ARK function called \"$wanted\""); return 1u8 }
     0u8
@@ -206,13 +206,18 @@ priv fn AnswerSheet.verdict(s: AnswerSheet, asked: u64, lines: Vec<str>, mut ver
 /// For each value of a thing that ARK's function read while it answered, how those answers compare.
 priv fn AnswerSheet.values(s: AnswerSheet, lines: Vec<str>, mut out: std.bytes.Bytes) {
     let left_out: Set<str> = Set.new()
+    let said: Set<str> = Set.new()
     for i in 0..lines.len() { if lines[i].starts_with("! ") { let _ = left_out.insert(lines[i].split("\t")[0].replace("! ", "")) } }
     for i in 0..lines.len() {
         let cells = lines[i].split("\t")
         if cells.len() != 3u64 || cells[0] != "& ${s.function}" || cells[2].is_empty() { continue }
         let (same, differ) = s.subjects.lookup(cells[1]) ?? (0u64, 0u64)
         let values = cells[2].split(" ")
-        for v in 0..values.len() { out.push_str("${cells[1]}\t${values[v]}\t${s.function}\t$same\t$differ\t${if left_out.contains(cells[1]) { 1u64 } else { 0u64 }}\n") }
+        for v in 0..values.len() {
+            // Some families say it with every question: once is enough.
+            if !said.insert("${cells[1]}\t${values[v]}") { continue }
+            out.push_str("${cells[1]}\t${values[v]}\t${s.function}\t$same\t$differ\t${if left_out.contains(cells[1]) { 1u64 } else { 0u64 }}\n")
+        }
     }
 }
 

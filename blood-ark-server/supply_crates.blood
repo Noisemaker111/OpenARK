@@ -158,7 +158,7 @@ priv fn sets_of_class(roots: ArkMapRoots, package: str, chain: Vec<ChainLink>, n
 }
 
 /// @derived ShooterGameServer.pdb APrimalStructureItemContainer_SupplyCrate constructor defaults and LoseHealth (first call at `InitialTimeToLoseHealth`, then every interval)
-priv fn read_crate_rules(roots: ArkMapRoots, move package: str) -> Option<CrateRules> needs { std.sys.Fs } {
+fn read_crate_rules(roots: ArkMapRoots, move package: str) -> Option<CrateRules> needs { std.sys.Fs } {
     let chain = Vec.new<ChainLink>()
     push_class_chain(roots, package.clone(), mut chain)
     if chain.is_empty() { return .None }
@@ -322,8 +322,15 @@ pub fn ArkServer.load_crate_rules(mut srv: ArkServer, package: str) needs { std.
 /// Fills a bag with what the rules at `ri` roll. `better` is the server's own multiplier of a crate's quality.
 /// @derived ShooterGameServer.pdb UPrimalInventoryComponent::GenerateCrateItems (0x00789ea0)
 pub fn ArkServer.roll_crate_loot(mut srv: ArkServer, ri: u64, better: f32, mut inv: ActorInventory) needs { std.sys.Fs } {
+    let loot = srv.drops.rules[ri].loot
+    srv.roll_bag_loot(ri, loot.min_quality * better, loot.max_quality * better, mut inv)
+}
+
+/// The same for one who says how good it is: `least` at worst, `most` at best.
+/// @derived ShooterGameServer.pdb UPrimalInventoryComponent::GenerateCrateItems (0x00789ea0)
+fn ArkServer.roll_bag_loot(mut srv: ArkServer, ri: u64, least: f32, most: f32, mut inv: ActorInventory) needs { std.sys.Fs } {
     let rng = srv.world_events.rng_state
-    let picks = srv.drops.rules[ri].loot.roll(better, mut rng)
+    let picks = srv.drops.rules[ri].loot.roll_between(least, most, mut rng)
     srv.give_loot(picks, mut inv, mut rng)
     srv.world_events.rng_state = rng
     srv.begin_new_items(mut inv)
