@@ -454,7 +454,7 @@ fn ArkServer.next_food(mut srv: ArkServer, bags: Vec<InventoryRef>, eats: Vec<Ea
             if !food.by_itself || own && food.left_alone { continue }
             if !food.no_wait {
                 let s = srv.item_settings(food.kind)
-                if !srv.cooldown_over(eater_key(at), s) { continue }
+                if !srv.cooldown_over(eater_key(at), s, s.number("MinimumUseInterval")) { continue }
             }
             lies.push((at, food))
         }
