@@ -122,8 +122,8 @@ class Calls:
             if not dest and not (address >= TRAPS and (address-TRAPS)//16 < len(self.a.traps)
                                  and self.a.traps[(address-TRAPS)//16].startswith("GMalloc->")):
                 return
-        if len(self.heard) >= 128:
-            raise Unanswered("more than 128 calls")
+        # Each transfer already consumes the frame's block budget. Keep
+        # the complete trace even when a serializer makes hundreds of calls.
         if not dest:
             if address >= TRAPS and (i := (address-TRAPS)//16) < len(self.a.traps):
                 if self.a.traps[i].startswith("GMalloc->"):

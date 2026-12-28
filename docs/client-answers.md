@@ -246,6 +246,14 @@ Heap calls go through the emulator's existing allocator. The PDB's FMalloc metho
 with the live receiver and table slot before the asker records the arguments. An unsupported alignment
 or unknown allocation stops the input. If the call grows an array field, its contents, capacity and storage
 identity are read while the allocation is still live and compared with the field after rollback.
+The same comparison applies when a function reads a container header and writes its elements
+without changing the header. A returned object allocated during the call keeps the identity
+seen in the trace. Its output includes the virtual table and the initialized fields written,
+such as `.object1.IndexBuffer`. The table, allocation size and declared base must agree.
+When several types share that table, every compatible layout must describe the same written
+fields and values. Unknown stores and partially initialized fields stop the question.
+The execution budget bounds the entire call tree. Long serializers keep every nested call
+through the final return, including calls beyond the previous limit of 128.
 
 When a Blood native forwards a reference, use host.native_arg_ref(args, source, slot) or
 host.native_field_ref(id, field, offset, slot) while preparing the next call. Both return the actual value.

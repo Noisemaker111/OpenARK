@@ -44,6 +44,7 @@ import engine_calls
 from native_program import Program, layout_key
 from native_inputs import Samples, contents
 from native_ranges import byte_range, index_limits
+from native_results import returned_fields
 from native_shader_map import GlobalShaders
 from native_calls import Calls
 from native_outside import Outside
@@ -648,17 +649,14 @@ class Ask:
             calls = self.trace.heard
             written = set(a.journal)
             changes = {(at, size): a.read(at, size) for at, size in written}
+            created = returned_fields(self, raw, mark, written)
             outputs = {i: self.buffer(i) for i in buffers if i not in sparse}
             targets = [buffers[i] for i in sparse]
             if self.obj and not string:
                 targets.append((self.obj, self.kind, self.size(self.kind)))
             if self.level:
                 targets.extend((p, t, n) for p, n, _, t in self.level.regions if p != self.obj)
-            fields = self.container_fields(targets, written) if written else set()
-            if self.level:
-                # The context and actor lists can be traversed without writing their headers.
-                lists = [(p, t, n) for p, n, _, t in self.level.regions if t in ("ULevel", "UShooterEngine")]
-                fields.update(self.container_fields(lists, self.reads))
+            fields = self.container_fields(targets, written | self.reads)
             containers = {field: self.container_value(*field) for field in sorted(fields)}
             if string:
                 after = self.aggregate("FString", a.read(self.obj, 16))
@@ -667,7 +665,7 @@ class Ask:
             self.wrote = set(a.journal or ())
             a._start_over(mark, [], [])
             a.began = 0
-        writes = [f"arg{i}={now}" for i, now in outputs.items() if now != before[i+1]]
+        writes = created + [f"arg{i}={now}" for i, now in outputs.items() if now != before[i+1]]
         self.containers = {key: (self.container_value(*key), end) for key, end in containers.items()}
         payloads, self.payloads = self.payloads, None
         if string and ".Data="+after != before[-1]:
