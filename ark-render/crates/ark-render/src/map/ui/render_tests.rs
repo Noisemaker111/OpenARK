@@ -1,7 +1,8 @@
 //! Draws the map screen to PNGs without the game, to look at it at full size:
 //! `OPENARK_MAP_PREVIEW_OUT=<dir> cargo test -p ark-render render_map_screens`, with
 //! `OPENARK_UI_TEXTURES` (ARK's UI art, `openark mod ui` exports it) and `OPENARK_PREVIEW_MAP`
-//! (a `<Map>_terrain.png` from `gen-map-art`). The dino counts here are test data.
+//! (a `<Map>_relief.png` from `gen-map-art-terrain`) and `OPENARK_PREVIEW_MAP_DETAIL` (its
+//! `_relief_detail.png`, used for the zoomed screens). The dino counts here are test data.
 
 use super::super::{MapDrawExtras, WorldHudSnapshot};
 use super::*;
@@ -46,9 +47,6 @@ fn render_map_screens() {
     let Some(out) = std::env::var_os("OPENARK_MAP_PREVIEW_OUT").map(PathBuf::from) else { return };
     let env = |key: &str| std::env::var_os(key).map(PathBuf::from);
     let mut textures = Textures::load(env("OPENARK_UI_TEXTURES").as_deref());
-    if let Some(map) = env("OPENARK_PREVIEW_MAP") {
-        textures = textures.with_map(Image::read_png(&map).expect("map png"));
-    }
     let fonts = Fonts::system();
     let snap = WorldHudSnapshot { map_name: "TheIsland".into(), steam_id: 1, tribe_id: 50001, ..Default::default() };
     let atlas = builtin_fallback_atlas("TheIsland");
@@ -91,6 +89,10 @@ fn render_map_screens() {
         }
         let mut list = DrawList::new(1920.0, 1080.0);
         ui.draw_to_list(&mut list, &snap, &cfg, &atlas, &[], &[], &[], &[], &extras, &|_| false);
+        let sharp = env("OPENARK_PREVIEW_MAP_DETAIL").filter(|_| zoom >= 2.0);
+        if let Some(map) = sharp.or_else(|| env("OPENARK_PREVIEW_MAP")) {
+            textures = textures.with_map(Image::read_png(&map).expect("map png"));
+        }
         let path = out.join(format!("{name}.png"));
         render(&list, &textures, &fonts, None).write_png(&path).expect("write preview");
         println!("PREVIEW {}", path.display());
