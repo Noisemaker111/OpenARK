@@ -86,7 +86,7 @@ fn play_one(library: str, sources: str, actions: ModActions, data: str, case_: u
     let habits = std.json.decode<GameHabits>(file_in(data, "game_habits.json")) catch { std.json.Bad { .. } => { say("the game's habits cannot be read"); return 1 } }
     let s = open_stage(library, folder, file_in(data, "game_fields.txt"), read_scene(file_in(data, "game_defaults.txt")), addresses_in(sources), read_scene(file_in(data, "scene.txt")), PLAYER) catch { StageError { why } => { say(why); return 1 } }
     for r in s.play_case(actions.cases[case_], habits) { say("$RESULT${std.json.encode(r)}") }
-    if std.sys.Env.var("OPENARK_MOD_CHECK_SENT").is_some() { for line in (s.with { g => g.sent.clone() }) { say("sent: $line") } }
+    if std.sys.Env.var("OPENARK_MOD_CHECK_SENT").is_some() { for line in (s.with { g => g.sent.clone() }) { std.sys.Stdio.eprintln("sent: $line") } }
     0
 }
 
