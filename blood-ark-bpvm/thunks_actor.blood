@@ -101,6 +101,19 @@ priv fn host_set_prop_quiet(mut host: ArkNativeHost, id: ObjectId, prop: str, mo
     let _ = host.try_set_property(id, prop, move val)
 }
 
+/// What a name stands for in a collection that materials share: what was last set, or what its file says.
+priv fn shared_value(host: ArkNativeHost, args: Vec<Value>, list: str) -> Option<Value> {
+    let of = arg_at(args, 1).as_object()?
+    let name = arg_at(args, 2).as_str_value()
+    let .Array(items) = host.held(of, list) else { return .None }
+    for i in 0..items.len() {
+        if !eq_ignore_ascii_case(items[i].get_struct_field("ParameterName").as_str_value(), name) { continue }
+        let now = host.held(of, "$list ${ascii_lower(name)}")
+        return .Some(if now is .None { items[i].get_struct_field("DefaultValue") } else { now })
+    }
+    .None
+}
+
 pub fn call_actor_thunk(
     mut host: ArkNativeHost,
     target: Option<ObjectId>,
@@ -594,8 +607,19 @@ pub fn call_actor_thunk(
         }
         "getcamerarotation" => .Some(.Rotator(match target { .Some(id) => host.get_actor_rotation(id), .None => Rotator.zero() }))
         "getlastmovementinputvector" => .Some(.Vector(Vec3.zero()))
-        "getscalarparametervalue" | "k2_getscalarparametervalue" => .Some(.Float(0.0f32))
-        "getvectorparametervalue" | "k2_getvectorparametervalue" => .Some(make_linear_color(0.0f32, 0.0f32, 0.0f32, 1.0f32))
+        // Asked of a collection of numbers and colours that materials share, or of one material.
+        // @derived ShooterGameServer.pdb UKismetMaterialLibrary::GetScalarParameterValue, UMaterialParameterCollectionInstance::GetScalarParameterValue
+        "getscalarparametervalue" | "k2_getscalarparametervalue" => .Some(.Float((shared_value(host, args, "ScalarParameters") ?? .None).as_f32()))
+        // @derived ShooterGameServer.pdb UKismetMaterialLibrary::GetVectorParameterValue: black when nobody has it
+        "getvectorparametervalue" | "k2_getvectorparametervalue" => .Some(shared_value(host, args, "VectorParameters") ?? make_linear_color(0.0f32, 0.0f32, 0.0f32, 1.0f32))
+        // @derived ShooterGameServer.pdb UMaterialParameterCollectionInstance::SetScalarParameterValue, SetVectorParameterValue
+        "setscalarparametervalue" | "setvectorparametervalue" => {
+            let list = if lower_name == "setscalarparametervalue" { "ScalarParameters" } else { "VectorParameters" }
+            if args.len() > 3u64 && shared_value(host, args, list) is .Some(_) && arg_at(args, 1).as_object() is .Some(of) {
+                host.keep(of, "$list ${ascii_lower(arg_at(args, 2).as_str_value())}", arg_at(args, 3))
+            }
+            .None
+        }
 
         // --- Pawn / Controller / Character ---
         "getcontroller" => .Some(.Object(match target { .Some(id) => host.get_controller_of(id), .None => .None }))
@@ -717,8 +741,7 @@ pub fn call_actor_thunk(
             .None
         }
         "setstaticmesh" | "setskeletalmesh" | "setmasterposecomponent"
-        | "setscalarparametervalue" | "setvectorparametervalue" | "settextureparametervalue"
-        | "settemplate" | "setvectorparameter" | "setfloatparameter" | "setcolorparameter"
+        | "settextureparametervalue" | "settemplate" | "setvectorparameter" | "setfloatparameter" | "setcolorparameter"
         | "play" | "stop" | "fadein" | "fadeout" | "setvolumemultiplier" | "setpitchmultiplier"
         | "setsound" | "setlightcolor" | "setintensity" | "playfromstart" | "reverse"
         | "reversefromend" | "setplayrate" | "setnewtime" | "setposition"

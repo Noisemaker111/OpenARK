@@ -138,14 +138,20 @@ class Code:
             yield from self.inside(s)
 
     def _always(self, n):
-        """What a condition is on every dedicated server, or nothing: only what asks which kind of program it is in."""
+        """What a condition is on every dedicated server, or nothing: only what asks which kind of program it is in, and what
+        the script itself writes down as the condition."""
+        if n.op in (TRUE, FALSE):
+            return n.op == TRUE
+        if n.op == LOCAL and (made := [m.subs[1] for m in self.statements.values() if m.op in LETS and m.subs[0].op == LOCAL and m.subs[0].text == n.text]) and all(m.op == FALSE for m in made) and not self._handed(n):
+            return False  # nothing else than no is ever put there
         if not self.server:
             return None
         while n.op in (CONTEXT, CONTEXT_SILENT):
             n = n.subs[1]
         if n.op == LOCAL:
             made = [m.subs[1] for m in self.statements.values() if m.op in LETS and m.subs[0].op == LOCAL and m.subs[0].text == n.text]
-            return self._always(made[0]) if len(made) == 1 and made[0].op != LOCAL else None
+            each = {self._always(m) if m.op != LOCAL else None for m in made}
+            return each.pop() if len(each) == 1 else None
         if n.op not in (FINAL, VIRTUAL):
             return None
         name = called(n)
@@ -153,6 +159,10 @@ class Code:
             inside = self._always(n.subs[0])
             return None if inside is None else not inside
         return ON_A_SERVER.get(name)
+
+    def _handed(self, n):
+        """Whether a variable is given to a call, which may put its own answer there."""
+        return any(c.op in (FINAL, VIRTUAL) and any(x.op == LOCAL and x.text == n.text for x in c.subs) for m in self.statements.values() for c in self.inside(m))
 
     def reach(self, entry=0):
         """The statements that can run from `entry` on. A jump to a computed place goes nowhere here: who calls with the

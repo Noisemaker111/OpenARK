@@ -11,8 +11,8 @@ echo 'regex:^ShooterGame/Content/PrimalEarth/UI/Fonts/[^/]*\.uasset$' >>"$want"
 echo 'regex:^Engine/Content/EngineFonts/[^/]*\.uasset$' >>"$want"
 echo 'regex:^ShooterGame/Content/OldAssets/UI/HUD/(Roboto18|Roboto51|SansationBold18)\.uasset$' >>"$want"
 # What a list's button draws around itself is cut by the picture's own size.
-echo 'ShooterGame/Content/PrimalEarth/UI/Inventory/Textures/ItemNormalBox.uasset' >>"$want"
-echo 'ShooterGame/Content/PrimalEarth/UI/Textures/BaseBorderNormal.uasset' >>"$want"
+echo 'regex:^ShooterGame/Content/PrimalEarth/UI/Inventory/Textures/Item[A-Za-z]*Box\.uasset$' >>"$want"
+echo 'regex:^ShooterGame/Content/PrimalEarth/UI/Textures/BaseBorder[A-Za-z]*\.uasset$' >>"$want"
 echo 'regex:^Engine/Content/Slate/Fonts/[^/]*\.ttf$' >>"$want"
 if ! cmp -s "$want" "$at/wanted"; then
   # What fetches leaves a folder it finds as it is.

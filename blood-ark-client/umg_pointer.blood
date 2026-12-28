@@ -1,0 +1,180 @@
+/// The mouse over a screen: what is under it, what it holds, and what the screen's script is told
+/// (`client-answers/pointer_questions.py` asks ARK's own application the same).
+namespace blood_ark_client
+
+/// Something that comes to where it should be after a moment.
+@derive(Copy)
+pub struct UmgSpring {
+    pub at: f32
+    pub last_target: f32
+}
+
+/// A step longer than an eighth of a second ends where it should.
+/// @derived TSpring1D<float>::Tick, SEditableText::SEditableText (ShooterGame.pdb)
+pub fn UmgSpring.glide(s: UmgSpring, target: f32, seconds: f32) -> UmgSpring {
+    if seconds > 0.125f32 { return UmgSpring { at: target, last_target: target } }
+    let at = s.at
+    let left = target - at
+    let far = std.f32.abs(left)
+    if far > UMG_SPRING_STILL {
+        let step = (std.f32.abs(left - (target - s.last_target) * seconds) * 0.5f32 + far * 20.0f32) * seconds
+        at += std.num.min(step, far) * (if left < 0.0f32 { -1.0f32 } else { 1.0f32 })
+    }
+    if std.f32.abs(at - target) < UMG_SPRING_STILL { at = target }
+    UmgSpring { at, last_target: target }
+}
+
+const UMG_SPRING_STILL: f32 = 0.01f32
+
+/// The place for the next letter glides to the end of what is written.
+/// @derived SEditableText::Tick (ShooterGame.pdb)
+pub fn UmgDocument.carets_glide(mut doc: UmgDocument, seconds: f32, bank: UmgAssetBank) {
+    for i in 0u64..doc.nodes.len() {
+        if !doc.nodes[i].live.typed_in { continue }
+        let (wide, _) = if doc.nodes[i].text.is_empty() { (0.0f32, 0.0f32) } else { umg_text_size(doc.nodes[i], bank, 1.0f32) }
+        doc.nodes[i].live.caret = doc.nodes[i].live.caret.glide(wide, seconds)
+    }
+}
+
+/// What a script hears of an element.
+@derive(Eq)
+pub enum UmgHeard {
+    Clicked
+    Committed
+}
+
+pub struct UmgPointer {
+    /// Everything under the mouse, from the screen down to what is on top.
+    pub over: Vec<u64>,
+    /// The element the mouse was pressed on, until it is let go.
+    pub held: Option<u64>,
+    /// The text box that is typed in.
+    pub typed_in: Option<u64>,
+}
+
+pub fn UmgPointer.new() -> UmgPointer { UmgPointer { over: [], held: .None, typed_in: .None } }
+
+/// Whether a point of the glass is on the part of an element its cut leaves, wherever that is turned and moved to.
+/// @derived FHittestGrid::GetBubblePath, FSlateRotatedRect::IsUnderLocation (ShooterGame.pdb)
+pub fn SlateGeo.holds(g: SlateGeo, cut: SlateClip, x: f32, y: f32) -> bool {
+    let whole = g.m00 * g.m11 - g.m01 * g.m10
+    if whole == 0.0f32 { return false }
+    let left = cut.both(g.clip(UmgMargin.zero()))
+    let (dx, dy) = (x - g.tx, y - g.ty)
+    let (u, v) = (g.x + (dx * g.m11 - dy * g.m10) / whole * g.scale, g.y + (dy * g.m00 - dx * g.m01) / whole * g.scale)
+    left.right > left.left && left.bottom > left.top && u >= left.left && u <= left.right && v >= left.top && v <= left.bottom
+}
+
+/// The elements under a point, from the screen down to the one drawn last, without the first that is switched off and all in it.
+/// @derived FHittestGrid::GetBubblePath, FHittestGrid::InsertWidget (ShooterGame.pdb)
+pub fn SlatePaint.under(p: SlatePaint, doc: UmgDocument, x: f32, y: f32) -> Vec<u64> {
+    let found: Option<u64> = .None
+    for k in 0u64..p.order.len() {
+        let id = p.order[k]
+        if !p.takes_the_mouse(doc, id) { continue }
+        if p.places[id] is .Some(g) && g.holds(p.clips[id], x, y) { found = .Some(id) }
+    }
+    let way: Vec<u64> = []
+    let at = found
+    while at is .Some(id) {
+        way.push(id)
+        at = doc.nodes[id].parent_id
+    }
+    let path: Vec<u64> = []
+    for k in 0u64..way.len() {
+        let id = way[way.len() - 1u64 - k]
+        if doc.nodes[id].is_disabled { break }
+        path.push(id)
+    }
+    path
+}
+
+/// Whether the mouse can be over an element at all: it is there for the mouse, and so is all around it.
+/// @derived FHittestGrid::InsertWidget, EVisibility::IsHitTestVisible (ShooterGame.pdb)
+fn SlatePaint.takes_the_mouse(p: SlatePaint, doc: UmgDocument, id: u64) -> bool {
+    let n = doc.nodes[id]
+    // What scrolls stands on a panel of its own, which is there for the mouse even when the element is not.
+    if n.visibility != .Visible && !(n.scroll is .Some(_) && n.visibility == .SelfHitTestInvisible) { return false }
+    doc.lets_the_mouse_in(id)
+}
+
+/// Whether everything around an element lets the mouse at what is in it.
+/// @derived EVisibility::AreChildrenHitTestVisible (ShooterGame.pdb)
+priv fn UmgDocument.lets_the_mouse_in(doc: UmgDocument, id: u64) -> bool {
+    let at = doc.nodes[id].parent_id
+    while at is .Some(up) {
+        let v = doc.nodes[up].visibility
+        if v != .Visible && v != .SelfHitTestInvisible { return false }
+        at = doc.nodes[up].parent_id
+    }
+    true
+}
+
+priv fn umg_takes_the_press(cls: str) -> bool {
+    umg_inner_is_button(cls) || cls == "ProgressBarWidget" || cls == "HUDOVerlayWidget" || cls == "UI_PreviewWidget" || cls == "SpawnMapWidget" || cls == "CheckBox" || cls == "Slider"
+}
+
+/// The innermost of those under the mouse that takes a press.
+/// @derived FSlateApplication::RoutePointerDownEvent, SSlider::PositionToValue (ShooterGame.pdb)
+priv fn UmgPointer.takes(m: UmgPointer, doc: UmgDocument) -> Option<u64> {
+    for k in 0u64..m.over.len() {
+        let id = m.over[m.over.len() - 1u64 - k]
+        if umg_takes_the_press(doc.nodes[id].class_name) || umg_typed_in(doc.nodes[id].class_name) { return .Some(id) }
+    }
+    .None
+}
+
+priv fn umg_typed_in(cls: str) -> bool { umg_is_edit(cls) || cls == "EditableText" }
+
+/// @derived FSlateApplication::OnMouseMove, SButton::OnMouseEnter, SButton::OnMouseLeave (ShooterGame.pdb)
+pub fn UmgPointer.move_to(mut m: UmgPointer, mut doc: UmgDocument, painted: SlatePaint, x: f32, y: f32) {
+    for k in 0u64..m.over.len() { doc.nodes[m.over[k]].is_hovered = false }
+    m.over = painted.under(doc, x, y)
+    for k in 0u64..m.over.len() { doc.nodes[m.over[k]].is_hovered = true }
+}
+
+/// @derived FSlateApplication::OnMouseDown, SButton::OnMouseButtonDown, SEditableText::OnFocusLost (ShooterGame.pdb)
+pub fn UmgPointer.press(mut m: UmgPointer, mut doc: UmgDocument, painted: SlatePaint, x: f32) -> Vec<(UmgHeard, u64)> {
+    let heard: Vec<(UmgHeard, u64)> = []
+    let taken = m.takes(doc)
+    if m.typed_in is .Some(old) && taken != .Some(old) {
+        heard.push((.Committed, old))
+        doc.nodes[old].live.typed_in = false
+        m.typed_in = .None
+    }
+    let .Some(id) = taken else { return heard }
+    let cls = doc.nodes[id].class_name.clone()
+    if umg_typed_in(cls) {
+        m.typed_in = .Some(id)
+        doc.nodes[id].live.typed_in = true
+        return heard
+    }
+    m.held = .Some(id)
+    if cls == "Slider" {
+        let handle = doc.nodes[id].fill_brush.image_w
+        if painted.places[id] is .Some(g) && g.w > handle { doc.set_slider(id, std.f32.clamp(((x - g.tx) / g.m00 - handle * 0.5f32) / (g.w - handle), 0.0f32, 1.0f32)) }
+        return heard
+    }
+    doc.nodes[id].is_pressed = true
+    if doc.nodes[id].live.clicks_when_pressed { heard.push((.Clicked, id)) }
+    heard
+}
+
+/// What was pressed is clicked when the mouse is let go over it.
+/// @derived FSlateApplication::OnMouseUp, SButton::OnMouseButtonUp, SCheckBox::OnMouseButtonUp (ShooterGame.pdb)
+pub fn UmgPointer.let_go(mut m: UmgPointer, mut doc: UmgDocument) -> Vec<(UmgHeard, u64)> {
+    let heard: Vec<(UmgHeard, u64)> = []
+    let .Some(id) = m.held else { return heard }
+    m.held = .None
+    doc.nodes[id].is_pressed = false
+    if !m.over.contains(id) { return heard }
+    let cls = doc.nodes[id].class_name.clone()
+    if cls == "Slider" { return heard }
+    if cls == "CheckBox" {
+        doc.set_checked(id, if doc.nodes[id].live.check.state == 1u32 { 0u32 } else { 1u32 })
+        return heard
+    }
+    // One that stays down is put down by whoever hears the click.
+    if !doc.nodes[id].live.clicks_when_pressed { heard.push((.Clicked, id)) }
+    heard
+}

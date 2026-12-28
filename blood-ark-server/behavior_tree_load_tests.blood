@@ -61,3 +61,23 @@ test "each Blueprint placement keeps its own node name and runs the class loaded
         assert named > 0u64
     }
 }
+
+@tag("game-files")
+test "a subtree asset opens without a controller property and keeps its own export numbers" {
+    provide { std.sys.Host } {
+        let roots = find_ark_content_roots("")
+        let root = "/Game/Fjordur/Dinos/Fjordhawk/DinoFlyerAttack_BT_Fjordhawk"
+        let .Some(loaded) = read_behavior_tree(roots, root, { property => "" }) else { assert false; return }
+        let tree = loaded.tree
+        let linked = false
+        for i in 0..tree.nodes.len() {
+            let n = tree.nodes[i]
+            assert n.export_number > 0u64
+            if n.kind != .Subtree || n.source_tree != root || n.package.is_empty() { continue }
+            assert n.children.len() == 1u64
+            assert tree.nodes[n.children[0].node].source_tree == n.package
+            linked = true
+        }
+        assert linked
+    }
+}
