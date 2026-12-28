@@ -1,0 +1,7 @@
+/// The in-game map: an old paper map in the hands, with the survivor and everyone they may see on it (docs/map.md).
+Package {
+    name: "island_map"
+    entry: "island_map"
+    deps: [Dep { name: "blood_mod", source: .Path { path: "../mod" }, allow_ffi: true }]
+    ffi: Ffi { symbols: ["mod_*"] }
+}

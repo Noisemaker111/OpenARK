@@ -6,6 +6,10 @@ namespace blood_ark_client
 pub const MAX_UMG_TEXTURES: u64 = 256u64
 pub const MAX_UMG_BATCHES: u64 = 1024u64
 
+/// Pictures laid on what is under them: multiplied onto it as ink is, or added to it as light is.
+pub const UMG_KIND_INK: u32 = 5u32
+pub const UMG_KIND_LIGHT: u32 = 6u32
+
 pub struct UmgTexSlot {
     pub tex: u64
     pub view: u64
@@ -37,6 +41,8 @@ pub struct GpuUmgState {
     pub pipe_font: u64
     pub pipe_border: u64
     pub pipe_pba: u64
+    pub pipe_ink: u64
+    pub pipe_light: u64
     pub mod_default: u64
     pub mod_sdf: u64
     pub mod_font: u64
@@ -75,7 +81,7 @@ pub fn gpu_umg_empty() -> GpuUmgState {
     }
     GpuUmgState {
         umg_bgl: 0u64, pba_bgl: 0u64, umg_cb0: 0u64, vs_bg: 0u64,
-        pipe_default: 0u64, pipe_sdf: 0u64, pipe_font: 0u64, pipe_border: 0u64, pipe_pba: 0u64,
+        pipe_default: 0u64, pipe_sdf: 0u64, pipe_font: 0u64, pipe_border: 0u64, pipe_pba: 0u64, pipe_ink: 0u64, pipe_light: 0u64,
         mod_default: 0u64, mod_sdf: 0u64, mod_font: 0u64, mod_border: 0u64, mod_pba: 0u64,
         pba_tex0: 0u64, pba_tex1: 0u64, pba_tex2: 0u64,
         pba_view0: 0u64, pba_view1: 0u64, pba_view2: 0u64,
@@ -137,7 +143,7 @@ pub fn gpu_umg_init(mut u: GpuUmgState, skip_ui: bool) needs { std.sys.Env, std.
 }
 
 /// @derived Engine/GlobalShaderCache-PCD3D_SM5.bin FSlateElementVS
-priv fn umg_make_pipe(play: u64, vs_m: u64, fs_m: u64, fs_ep: str) -> u64 needs { WgpuFfi } {
+priv fn umg_make_pipe(play: u64, vs_m: u64, fs_m: u64, fs_ep: str, over: u32, under: u32) -> u64 needs { WgpuFfi } {
     if play == 0u64 || vs_m == 0u64 || fs_m == 0u64 { return 0u64 }
     let d = std.bytes.Bytes.with_capacity(200u64)
     wgpu_rpipe_push_hdr(mut d, WGPU_TOPO_TRI_LIST, WGPU_FRONT_CCW, WGPU_CULL_NONE,
@@ -149,7 +155,7 @@ priv fn umg_make_pipe(play: u64, vs_m: u64, fs_m: u64, fs_ep: str) -> u64 needs 
     d.push_u32_le(WGPU_VTX_FLOAT32X4); d.push_u32_le(32u32); d.push_u32_le(3u32)
     d.push_u32_le(WGPU_VTX_FLOAT32X4); d.push_u32_le(48u32); d.push_u32_le(4u32)
     wgpu_rpipe_push_target(mut d, WGPU_FMT_BGRA8_UNORM, WGPU_WRITE_ALL, true,
-        WGPU_BLEND_ADD, WGPU_BF_SRC_ALPHA, WGPU_BF_ONE_MINUS_SRC_ALPHA,
+        WGPU_BLEND_ADD, over, under,
         WGPU_BLEND_ADD, WGPU_BF_ONE, WGPU_BF_ONE_MINUS_SRC_ALPHA)
     let ve = std.bytes.of_str("vs_slate_dxbc"); let fe = std.bytes.of_str(fs_ep)
     WgpuFfi.create_render_pipeline(play, vs_m, ve.view_of(), fs_m, fe.view_of(), d.view_of())
@@ -161,13 +167,15 @@ pub fn gpu_umg_set_slate_vs(mut u: GpuUmgState, vs_mod: u64, vs_bgl: u64, vs_bg:
     u.vs_bg = vs_bg
     if vs_mod == 0u64 || vs_bgl == 0u64 || u.umg_bgl == 0u64 { return -1i32 }
     let upl = wgpu_create_pipeline_layout_2(u.umg_bgl, vs_bgl)
-    u.pipe_default = umg_make_pipe(upl, vs_mod, u.mod_default, "fs_umg_ui")
-    u.pipe_sdf = umg_make_pipe(upl, vs_mod, u.mod_sdf, "fs_umg_ui")
-    u.pipe_font = umg_make_pipe(upl, vs_mod, u.mod_font, "fs_umg_ui")
-    u.pipe_border = umg_make_pipe(upl, vs_mod, u.mod_border, "fs_umg_ui")
+    u.pipe_default = umg_make_pipe(upl, vs_mod, u.mod_default, "fs_umg_ui", WGPU_BF_SRC_ALPHA, WGPU_BF_ONE_MINUS_SRC_ALPHA)
+    u.pipe_sdf = umg_make_pipe(upl, vs_mod, u.mod_sdf, "fs_umg_ui", WGPU_BF_SRC_ALPHA, WGPU_BF_ONE_MINUS_SRC_ALPHA)
+    u.pipe_font = umg_make_pipe(upl, vs_mod, u.mod_font, "fs_umg_ui", WGPU_BF_SRC_ALPHA, WGPU_BF_ONE_MINUS_SRC_ALPHA)
+    u.pipe_border = umg_make_pipe(upl, vs_mod, u.mod_border, "fs_umg_ui", WGPU_BF_SRC_ALPHA, WGPU_BF_ONE_MINUS_SRC_ALPHA)
+    u.pipe_ink = umg_make_pipe(upl, vs_mod, u.mod_default, "fs_umg_ui", WGPU_BF_DST, WGPU_BF_ZERO)
+    u.pipe_light = umg_make_pipe(upl, vs_mod, u.mod_default, "fs_umg_ui", WGPU_BF_ONE, WGPU_BF_ONE)
     if u.mod_pba != 0u64 && u.pba_bgl != 0u64 {
         let ppl = wgpu_create_pipeline_layout_2(u.pba_bgl, vs_bgl)
-        u.pipe_pba = umg_make_pipe(ppl, vs_mod, u.mod_pba, "fs_umg_panel_bg")
+        u.pipe_pba = umg_make_pipe(ppl, vs_mod, u.mod_pba, "fs_umg_panel_bg", WGPU_BF_SRC_ALPHA, WGPU_BF_ONE_MINUS_SRC_ALPHA)
     }
     0i32
 }
@@ -330,6 +338,8 @@ pub fn gpu_umg_draw_batches(u: GpuUmgState, rp: u64, width: u32, height: u32) ->
         else if b.shader_kind == 2u32 && u.pipe_sdf != 0u64 { want = 2u32; p_use = u.pipe_sdf }
         else if b.shader_kind == 3u32 && u.pipe_font != 0u64 { want = 3u32; p_use = u.pipe_font }
         else if b.shader_kind == 4u32 && u.pipe_border != 0u64 { want = 4u32; p_use = u.pipe_border }
+        else if b.shader_kind == UMG_KIND_INK { want = UMG_KIND_INK; p_use = u.pipe_ink }
+        else if b.shader_kind == UMG_KIND_LIGHT { want = UMG_KIND_LIGHT; p_use = u.pipe_light }
         if p_use == 0u64 { continue }
         if want != cur_pipe {
             WgpuFfi.rpass_set_pipeline(rp, p_use)

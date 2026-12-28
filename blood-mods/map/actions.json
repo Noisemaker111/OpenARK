@@ -1,0 +1,38 @@
+{
+ "mod_": "The in-game map, in Blood",
+ "settings": [],
+ "always": [],
+ "not_asked": [],
+ "cases": [
+  {
+   "name": "The map",
+   "starts": [],
+   "actions": [
+    {
+     "name": "Join with the map",
+     "does": [
+      "say arkmods hello v1026 mods=",
+      "wait 1"
+     ],
+     "says": [],
+     "answers": [
+      "arkmods mapmeta all|0|0",
+      "arkmods mapplayers 1/1"
+     ]
+    },
+    {
+     "name": "Ask where everyone is",
+     "does": [
+      "say arkmods players_req",
+      "wait 1"
+     ],
+     "says": [],
+     "answers": [
+      "arkmods mapmeta all|0|0",
+      "arkmods mapplayers 1/1"
+     ]
+    }
+   ]
+  }
+ ]
+}

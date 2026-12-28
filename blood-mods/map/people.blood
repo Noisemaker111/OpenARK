@@ -1,0 +1,164 @@
+/// Who is where: the lines the server's half sends each survivor about the others, the same as today's add-on sends
+/// (`helpers/ark-contracts/src/map_social.rs`), so either half works with the other's.
+namespace island_map
+
+/// The longest line ARK's console call carries whole.
+priv const MOST_IN_A_LINE: u64 = 840
+/// Teams from here on are survivors' and tribes'.
+pub const FIRST_TRIBE: i64 = 50000
+
+pub const FLAG_ALIVE: u64 = 1
+pub const FLAG_RIDING: u64 = 2
+pub const FLAG_SHOULDER_PET: u64 = 4
+pub const FLAG_CARRIED: u64 = 8
+pub const FLAG_ALLY: u64 = 16
+
+/// Which others a survivor sees on the map.
+@derive(Copy, Eq, Show)
+pub enum Seen { Nobody, Tribe, Everyone }
+
+pub fn seen_of(text: str) -> Option<Seen> {
+    let t = text.trim().lower()
+    if any_of(["off", "none", "false", "0"], t) { return .Some(.Nobody) }
+    if any_of(["tribe", "allies", "team", "1"], t) { return .Some(.Tribe) }
+    if any_of(["all", "everyone", "true", "2"], t) { return .Some(.Everyone) }
+    .None
+}
+pub fn Seen.text(s: Seen) -> str { match s { .Nobody => "off", .Tribe => "tribe", .Everyone => "all" } }
+
+@derive(Eq, Show)
+pub struct Person {
+    pub steam: u64
+    pub id: u64
+    pub team: i64
+    pub at: [f64; 3]
+    pub yaw: f64
+    /// Of a hundred.
+    pub health: u64
+    pub flags: u64
+    pub name: str
+}
+
+pub fn Person.has(p: Person, flag: u64) -> bool { p.flags & flag != 0 }
+
+/// Whether `viewer` sees `other`: never themselves, who are on their own map already.
+pub fn sees(rule: Seen, viewer: Person, other: Person, allied: bool) -> bool {
+    if (viewer.steam != 0 && viewer.steam == other.steam) || (viewer.id != 0 && viewer.id == other.id) { return false }
+    match rule {
+        .Nobody => false
+        .Tribe => allied || (viewer.team >= FIRST_TRIBE && viewer.team == other.team)
+        .Everyone => true
+    }
+}
+
+/// Whether anything about them is worth telling again.
+pub fn Person.moved(p: Person, was: Person) -> bool {
+    if p.id != was.id || p.steam != was.steam || p.team != was.team || p.flags != was.flags || p.health != was.health || p.name != was.name { return true }
+    let far = 0.0
+    for i in 0..3u64 { far += (p.at[i] - was.at[i]) * (p.at[i] - was.at[i]) }
+    let turn = std.f64.abs(p.yaw - was.yaw)
+    far > 225.0 || std.f64.min(turn, 360.0 - turn) > 3.0
+}
+
+/// A name without what would end a field or a line, 32 letters at most.
+priv fn clean_name(raw: str) -> str {
+    let out = ""
+    let count = 0u64
+    let from = 0u64
+    let text = raw.trim()
+    for i in 1..=text.len() {
+        if !text.is_char_boundary(i) { continue }
+        let one = text[from..i].clone()
+        from = i
+        if any_of(["\"", "|", ";", "\\"], one) || one.byte(0) < 32u8 || one.byte(0) == 127u8 { continue }
+        if count == 32 { break }
+        count += 1
+        out.push(one)
+    }
+    out.trim()
+}
+
+pub fn person_text(p: Person) -> str {
+    let f = blood_mod.fixed(p.at[0], 0)
+    let turn = p.yaw - std.f64.floor(p.yaw / 360.0) * 360.0
+    "${p.steam}|${p.id}|${p.team}|$f|${blood_mod.fixed(p.at[1], 0)}|${blood_mod.fixed(p.at[2], 0)}|${blood_mod.fixed(turn, 0)}|${std.num.min(p.health, 100u64)}|${p.flags}|${clean_name(p.name)}"
+}
+
+/// `mapplayers <part>/<parts> <person>;<person>...`, in as many lines as it takes.
+pub fn people_lines(all: Vec<Person>) -> Vec<str> {
+    let groups = [""].to_vec()
+    for p in all {
+        let one = person_text(p)
+        let last = groups.len() - 1
+        if groups[last].is_empty() { groups[last] = one }
+        else if groups[last].len() + 1 + one.len() > MOST_IN_A_LINE - 24 { groups.push(one) }
+        else { groups[last] = "${groups[last]};$one" }
+    }
+    let out = Vec.new<str>()
+    for i in 0..groups.len() { out.push("mapplayers ${i + 1}/${groups.len()} ${groups[i]}") }
+    out
+}
+
+priv fn number(text: str) -> Option<f64> { .Some(std.num.parse_f64(text.trim()) catch { std.Malformed { .. } => return .None }) }
+priv fn count(text: str) -> Option<u64> { .Some(std.num.parse_u64(text.trim()) catch { std.Malformed { .. } => return .None, std.Overflow { .. } => return .None }) }
+
+priv fn read_person(text: str) -> Option<Person> {
+    let c = text.split("|")
+    if c.len() < 10 { return .None }
+    let (.Some(steam), .Some(id), .Some(team), .Some(health), .Some(flags)) = (count(c[0]), count(c[1]), number(c[2]), count(c[7]), count(c[8])) else { return .None }
+    let (.Some(x), .Some(y), .Some(z), .Some(yaw)) = (number(c[3]), number(c[4]), number(c[5]), number(c[6])) else { return .None }
+    .Some(Person { steam, id, team: team.to_i64(), at: [x, y, z], yaw, health: std.num.min(health, 100u64), flags, name: c[9].trim() })
+}
+
+/// One line's people, with which part of how many it is.
+pub struct Part { pub at: u64, pub of: u64, pub people: Vec<Person> }
+
+pub fn read_people(line: str) -> Option<Part> {
+    if !line.starts_with("mapplayers ") { return .None }
+    let rest = line[11..line.len()].clone()
+    let space = rest.find(" ") catch { std.NotFound { .. } => rest.len() }
+    let which = rest[0..space].clone().split("/")
+    if which.len() != 2 { return .None }
+    let (.Some(at), .Some(of)) = (count(which[0]), count(which[1])) else { return .None }
+    if at < 1 || at > of || of > 64 { return .None }
+    let people = Vec.new<Person>()
+    for one in rest[space..rest.len()].clone().split(";") { if read_person(one) is .Some(p) { people.push(p) } }
+    .Some(Part { at, of, people })
+}
+
+priv fn someone(id: u64, team: i64, name: str) -> Person { Person { steam: 0, id, team, at: [1000.4, -2000.6, 50.0], yaw: -90.0, health: 95, flags: FLAG_ALIVE, name: name.clone() } }
+
+test "a survivor sees who the server's rule lets them see, and never themselves" {
+    let me = someone(1, 100001, "Jon")
+    let mate = someone(2, 100001, "Mate")
+    let other = someone(3, 200002, "Other")
+    for rule in [Seen.Nobody, Seen.Tribe, Seen.Everyone] { assert !sees(rule, me, me, false) }
+    assert !sees(.Nobody, me, mate, false) && sees(.Tribe, me, mate, false) && !sees(.Tribe, me, other, false) && sees(.Tribe, me, other, true) && sees(.Everyone, me, other, false)
+    // Two without a tribe are not each other's.
+    assert !sees(.Tribe, someone(1, 0, "a"), someone(2, 0, "b"), false)
+}
+
+test "the lines are today's to the letter, stay short, and come back whole" {
+    assert person_text(someone(7, 100001, " J|o;n\"\\ ")) == "0|7|100001|1000|-2001|50|270|95|1|Jon"
+    assert people_lines(Vec.new<Person>()) == ["mapplayers 1/1 "].to_vec()
+    let all = Vec.new<Person>()
+    for i in 1..=40u64 { all.push(Person { at: [1000.0, -2000.0, 50.0], yaw: 270.0, ..someone(i, 100001, "Survivor number $i") }) }
+    let lines = people_lines(all)
+    assert lines.len() > 1
+    let back = Vec.new<Person>()
+    for i in 0..lines.len() {
+        assert lines[i].len() <= 840
+        assert read_people(lines[i]) is .Some(p) && p.at == i + 1 && p.of == lines.len()
+        if read_people(lines[i]) is .Some(p) { for one in p.people { back.push(one.clone()) } }
+    }
+    assert back == all
+    assert read_people("mapplayers 3/2 ") is .None && read_people("mapmeta all|0|0") is .None
+}
+
+test "a small step is not told, a turn, a wound and a longer walk are" {
+    let was = someone(1, 100001, "Jon")
+    assert !(Person { at: [1008.0, -2000.6, 50.0], ..someone(1, 100001, "Jon") }).moved(was)
+    assert (Person { at: [1020.0, -2000.6, 50.0], ..someone(1, 100001, "Jon") }).moved(was)
+    assert (Person { yaw: -80.0, ..someone(1, 100001, "Jon") }).moved(was) && (Person { health: 94, ..someone(1, 100001, "Jon") }).moved(was)
+    assert !(Person { yaw: 359.0, ..someone(1, 100001, "Jon") }).moved(Person { yaw: 1.0, ..someone(1, 100001, "Jon") })
+}

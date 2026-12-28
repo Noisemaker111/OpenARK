@@ -509,6 +509,8 @@ priv fn read_rep_movement_c(mut r: ClientBitReader, buf: [u8]) -> (f32, f32, f32
 @derive(Eq, Show)
 pub struct ReplicatedPlayerStatus {
     pub received_subobject: bool
+    /// The survivor's own TargetingTeam: their tribe, or themselves.
+    pub team: i32
     pub base_level: i32
     pub extra_level: u16
     pub experience_points: f32
@@ -542,6 +544,7 @@ pub struct ReplicatedPlayerStatus {
 pub fn ReplicatedPlayerStatus.default_empty() -> ReplicatedPlayerStatus {
     ReplicatedPlayerStatus {
         received_subobject: false,
+        team: 0i32,
         base_level: 1i32,
         extra_level: 0u16,
         experience_points: 0.0f32,
@@ -888,6 +891,7 @@ fn read_character_actor_props(
             let _ = read_net_name_c(mut r, buf)?
         } else if h == 15u32 {
             let team = r.read_i32(buf)?
+            if is_player { status.team = team }
             out_vitals.has_team = true; out_vitals.is_tamed = team >= 50000i32; out_vitals.who.team = team
         } else if h == 18u32 {
             // @derived ShooterGameServer.pdb APawn::RemoteViewPitch (FRotator::DecompressAxisFromByte)
