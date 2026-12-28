@@ -124,11 +124,14 @@ fn StructureScripts.extend_values(scripts: StructureScripts, s: PlacedStructure,
     if scripts.filled.get_view(s.kind) is .Some(rule) {
         vals.push(.Bool { v: if s.inventory is .Some(inv) { rule.filled_by(inv) } else { false } })
     }
-    let .Some(props) = scripts.kinds.get_view(s.kind) else { return }
-    for i in 0..props.len() { vals.push(props[i].default.dup()) }
+    let own = scripts.kinds.get_view(s.kind)
+    if own is .Some(props) {
+        for i in 0..props.len() { vals.push(props[i].default.dup()) }
+    }
     if scripts.saved.get_view(s.structure_id) is .Some(saved) {
         for i in 0..saved.len() { let _ = layout.set_by_name(mut vals, saved[i].0, saved[i].1.dup()) }
     }
+    let .Some(props) = own else { return }
     for i in 0..props.len() {
         if props[i].started is .Some(v) { let _ = layout.set_by_name(mut vals, props[i].name, v.dup()) }
     }
@@ -158,20 +161,34 @@ priv fn read_filled_rule(roots: ArkMapRoots, package: str) -> FilledRule needs {
     FilledRule { ignores_blueprints: chain_bool(chain, "bIgnoreBlueprints", false), ignores_engrams: chain_bool(chain, "bIgnoreEngrams", false), kinds: move kinds }
 }
 
-/// Keeps what the save says of every structure whose Blueprint has something to send.
+/// The creature an actor in the save calls its maker, by the name clients know that creature by.
+/// @derived ShooterGameServer.pdb AActor::Instigator CPF_SaveGame, UPackageMapClient::SerializeObject
+priv fn ArkServer.saved_maker(mut srv: ArkServer, save: ArkSave, obj: SaveObject) -> Option<NetworkGuid> {
+    let .Some(maker) = ws_read_obj_index(save, obj, "Instigator") else { return .None }
+    for i in 0..srv.actors.len() {
+        if i >= srv.gameplay.len() || srv.actors.kind[i] == KIND_PLAYER || srv.gameplay.save_object_index[i] != maker.to_i64() { continue }
+        return .Some(srv.guid_cache.get_or_assign_dynamic(NetworkGuid.invalid(), "Dino_${srv.actors.actor_id[i]}"))
+    }
+    .None
+}
+
+/// Keeps what the save says of every structure whose Blueprint has something to send, and which creature built it: a
+/// beaver's dam names the beaver.
 /// @derived ShooterGameServer.pdb AActor::Serialize CPF_SaveGame properties
 fn ArkServer.load_structure_script_values(mut srv: ArkServer, save: ArkSave) {
     srv.structure_scripts.saved.clear()
     for i in 0..srv.structures.structures.len() {
         let at = srv.structures.structures[i].save_object_index
         if at < 0i64 || at.to_u64() >= save.objects.len() { continue }
-        let .Some(props) = srv.structure_scripts.kinds.get_view(srv.structures.structures[i].kind) else { continue }
         let kept = Vec.new<(str, RepPropValue)>()
         let obj = save.objects[at.to_u64()]
-        for p in 0..obj.properties.len() {
-            for k in 0..props.len() {
-                if !save.name_is(obj.properties[p].name, props[k].name) { continue }
-                if saved_value(save, obj.properties[p], props[k].ty) is .Some(v) { kept.push((props[k].name.clone(), v)) }
+        if srv.saved_maker(save, obj) is .Some(maker) { kept.push(("Instigator", .Object { v: maker })) }
+        if srv.structure_scripts.kinds.get_view(srv.structures.structures[i].kind) is .Some(props) {
+            for p in 0..obj.properties.len() {
+                for k in 0..props.len() {
+                    if !save.name_is(obj.properties[p].name, props[k].name) { continue }
+                    if saved_value(save, obj.properties[p], props[k].ty) is .Some(v) { kept.push((props[k].name.clone(), v)) }
+                }
             }
         }
         if !kept.is_empty() { srv.structure_scripts.saved.insert(srv.structures.structures[i].structure_id, kept) }

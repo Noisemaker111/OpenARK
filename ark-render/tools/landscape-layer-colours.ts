@@ -38,10 +38,11 @@ export interface TextureMip {
 /** Bytes per pixel of the cooked formats read here. */
 const PIXEL_BYTES: Record<string, number> = { PF_B8G8R8A8: 4, PF_DXT5: 1, PF_DXT1: 0.5 };
 
-/** The top mip of a cooked texture export (`UTexture2D` platform data, as `checkCookedTexture` reads it).
+/** One mip of a cooked texture export (`UTexture2D` platform data, as `checkCookedTexture` reads it): the top one, or the
+ * largest `packed` in the export itself, a small copy that has the texture's mean colour.
  * A `SeekFreeContent` package keeps its pixels in the `Content` package of the same name: bulk flag
  * 0x80, offset from the start of that file (`separate`). */
-export function topMip(pkg: ParsedPackage, e: UassetExport, bulkStart: number, separate: () => Buffer): TextureMip {
+export function readMip(pkg: ParsedPackage, e: UassetExport, bulkStart: number, separate: () => Buffer, packed = false): TextureMip {
   const buf = pkg.buffer;
   const formats = new Map(Object.keys(PIXEL_BYTES).map((f) => [pkg.names.indexOf(f), f] as const));
   formats.delete(-1);
@@ -55,19 +56,26 @@ export function topMip(pkg: ParsedPackage, e: UassetExport, bulkStart: number, s
     p += 4 + chars + 4;
     const mips = buf.readInt32LE(p);
     if (mips < 1 || mips > 16) continue;
-    p += 4 + 4; // count, bCooked
-    const flags = buf.readUInt32LE(p);
-    const bytes = buf.readInt32LE(p + 8);
-    const offset = Number(buf.readBigInt64LE(p + 12));
-    p += 20;
-    const elsewhere = (flags & 0x80) !== 0;
-    const inline = !elsewhere && (flags & 0x21) === 0;
-    const source = elsewhere ? separate() : buf;
-    const from = elsewhere ? offset : inline ? p : bulkStart + offset;
-    if (inline) p += bytes;
-    const [width, height] = [buf.readInt32LE(p), buf.readInt32LE(p + 4)];
-    if (bytes !== width * height * PIXEL_BYTES[format]! || from + bytes > source.length) throw new Error(`${e.objectName}: mip of ${bytes} bytes for ${width}x${height}`);
-    return { format, width, height, data: source.subarray(from, from + bytes) };
+    p += 4;
+    for (let m = 0; m < mips; m++) {
+      p += 4; // bCooked
+      const flags = buf.readUInt32LE(p);
+      const bytes = buf.readInt32LE(p + 8);
+      const offset = Number(buf.readBigInt64LE(p + 12));
+      p += 20;
+      const elsewhere = (flags & 0x80) !== 0;
+      const inline = !elsewhere && (flags & 0x21) === 0;
+      const at = p;
+      if (inline) p += bytes;
+      const [width, height] = [buf.readInt32LE(p), buf.readInt32LE(p + 4)];
+      p += 8;
+      if (packed && !inline) continue;
+      const source = elsewhere ? separate() : buf;
+      const from = elsewhere ? offset : inline ? at : bulkStart + offset;
+      if (bytes !== width * height * PIXEL_BYTES[format]! || from + bytes > source.length) throw new Error(`${e.objectName}: mip of ${bytes} bytes for ${width}x${height}`);
+      return { format, width, height, data: source.subarray(from, from + bytes) };
+    }
+    break;
   }
   throw new Error(`${e.objectName} has no pixels (the dedicated server's files are stripped of them: extract from the client's)`);
 }
@@ -82,25 +90,22 @@ export function layerColours(content: string, pkg: ParsedPackage, mip: (e: Uasse
     return m ? pkg.exports[Number(m[1]) - 1] : undefined;
   };
 
-  /** The `Content` file of a texture. `ref` is an export (its outer names the package) or an import. */
-  const textureFile = (ref: UPropVal | undefined) => {
-    const e = target(ref);
-    const path = e ? pkg.exports[e.outerIndex - 1]?.objectName : String(obj(ref)?.packagePath ?? "");
-    return path?.startsWith("/Game/") ? cooked(content, `${path.slice(6)}.uasset`) : null;
-  };
-  const images = new Map<string, ReturnType<typeof extractTexture2DFromUasset>>();
-  const image = (file: string) => images.get(file) ?? images.set(file, extractTexture2DFromUasset(readFileSync(file))).get(file)!;
+  const decoded = ({ format, width, height, data }: TextureMip) =>
+    (format === "PF_DXT1" ? decodeDxt1 : format === "PF_DXT5" ? decodeDxt5 : decodeBgra8)(data, width, height);
   const means = new Map<string, RGB>();
-  /** Mean of a texture's pixels, linear. */
+  /** Mean of a texture's pixels, linear: from the small copy packed in the level, or its own file when it is not packed. */
   const mean = (ref: UPropVal | undefined): RGB | null => {
-    const file = textureFile(ref);
-    if (!file) return null;
-    let colour = means.get(file);
+    const e = target(ref);
+    const path = String((e ? obj(ref)?.$ref : obj(ref)?.packagePath) ?? "");
+    if (!e && !path.startsWith("/Game/")) return null;
+    let colour = means.get(path);
     if (!colour) {
-      const { rgba } = image(file);
+      const rgba = e
+        ? decoded(readMip(pkg, e, 0, () => Buffer.alloc(0), true))
+        : extractTexture2DFromUasset(readFileSync(cooked(content, `${path.slice(6)}.uasset`))).rgba;
       const sum = [0, 0, 0];
       for (let i = 0; i < rgba.length; i += 4) for (let c = 0; c < 3; c++) sum[c] += rgba[i + c]!;
-      means.set(file, (colour = sum.map((v) => toLinear(v / (rgba.length / 4))) as RGB));
+      means.set(path, (colour = sum.map((v) => toLinear(v / (rgba.length / 4))) as RGB));
     }
     return colour;
   };
@@ -108,9 +113,8 @@ export function layerColours(content: string, pkg: ParsedPackage, mip: (e: Uasse
   const mask = (ref: UPropVal | undefined, scale: number): Paint => {
     const e = target(ref);
     if (!e) throw new Error(`a landscape mask is not packed in ${pkg.filePath}`);
-    const { format, width, height, data } = mip(e);
-    const decode = format === "PF_DXT1" ? decodeDxt1 : format === "PF_DXT5" ? decodeDxt5 : decodeBgra8;
-    const rgba = decode(data, width, height);
+    const { width, height, ...rest } = mip(e);
+    const rgba = decoded({ width, height, ...rest });
     const clamp = (v: number, n: number) => Math.min(n - 1, Math.max(0, Math.floor((v / scale) * n)));
     return (x, y) => {
       const at = (clamp(y, height) * width + clamp(x, width)) * 4;

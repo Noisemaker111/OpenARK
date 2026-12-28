@@ -1,11 +1,12 @@
 #!/usr/bin/env bun
 // How much of the real ARK server this checkout's Blood server matches. Prints "ARK server: N of M recorded features match".
 //
-//   bun truth/score.ts                    the score
-//   bun truth/score.ts --why <text>       what each matching feature name still gets wrong
+//   bun truth/score.ts                    what your change does, in seconds: plays a recording or two of what it touches and says
+//                                         what is lost or won against trunk's score, which the merge queue keeps. Never refuses
+//   bun truth/score.ts --why <text>       the full score, and       what each matching feature name still gets wrong
 //   bun truth/score.ts --family <name> [--server <exe>]   a quick look at one family while you work on it: plays only its
 //                                         recordings, beside anyone else's, on your own build when you name one. Not the score
-//   bun truth/score.ts --json            the score as one JSON line, every feature with its family, for HQ
+//   bun truth/score.ts --json            the full score as one JSON line, every feature with its family, for HQ
 //   bun truth/score.ts --base <commit>    also refuses (exit 1) any feature that commit matches and this checkout does not;
 //                                         `door` runs this on every server change
 //
@@ -150,10 +151,14 @@ function buildAlone(tree: string, kept: string): string {
   run(["compute", "--here", "--", "blood", "build", "-o", fresh.replaceAll("\\", "/")], join(source, "blood-ark-server"));
   renameSync(fresh, kept);
   // The newest builds are the ones trunk and its open branches score with.
-  const dir = join(STORE, "servers");
-  const old = readdirSync(dir).map((f) => ({ f, at: statSync(join(dir, f)).mtimeMs })).sort((a, b) => b.at - a.at).slice(40);
-  for (const { f } of old) rmSync(join(dir, f), { force: true });
+  newest(join(STORE, "servers"), 40);
   return kept;
+}
+
+/** Keeps only the newest `count` files of a folder. */
+function newest(dir: string, count: number): void {
+  const old = readdirSync(dir).map((f) => ({ f, at: statSync(join(dir, f)).mtimeMs })).sort((a, b) => b.at - a.at).slice(count);
+  for (const { f } of old) rmSync(join(dir, f), { force: true });
 }
 
 /** A score belongs to one build, one pack and one scorer, so it is the same every time and kept. */
@@ -193,22 +198,115 @@ function recordingsOf(family: string, pack: Pack): string[] {
   throw new Error(`no family is called ${family}: ${[...scenes, "joining", "shows", "state"].join(", ")}`);
 }
 
-/** What one family still gets wrong, in seconds. Stock stands in for the recordings it does not play, so this is no score. */
+/** Plays only `names`. Stock stands in for the other recordings, so this is no score. Kept: asked twice, or by two at once, it is played once. */
+async function playOnly(names: string[], exe: string, pack: Pack): Promise<Score> {
+  const asked = sha256(JSON.stringify([sha256(readFileSync(exe)), scorer(), pack.files, pack.content, names])).slice(0, 24);
+  const dir = join(STORE, "looks");
+  const kept = join(dir, `${asked}.json`);
+  mkdirSync(dir, { recursive: true });
+  const done = existsSync(kept) ? () => {} : await turn(`turn-${asked}`);
+  try {
+    if (!existsSync(kept)) {
+      run([scorer(), "score", "--pack", packDir(pack.files), "--server", exe, "--content", contentDir(pack.content), "--only", names.join(","), "--out", `${kept}.new`]);
+      renameSync(`${kept}.new`, kept);
+      newest(dir, 100);
+    }
+    return JSON.parse(readFileSync(kept, "utf8")) as Score;
+  } finally {
+    done();
+  }
+}
+
+/** What one family still gets wrong, in seconds. */
 async function look(family: string, server: string | undefined, pack: Pack): Promise<number> {
   const t0 = performance.now();
   const names = recordingsOf(family, pack);
-  const exe = server ? resolve(server) : await build(treeOf(), sourceKey(treeOf()));
-  const out = join(tmpdir(), `truth-look-${process.pid}.json`);
-  try {
-    run([scorer(), "score", "--pack", packDir(pack.files), "--server", exe, "--content", contentDir(pack.content), "--only", names.join(","), "--out", out]);
-    const { features } = JSON.parse(readFileSync(out, "utf8")) as Score;
-    const wrong = Object.entries(features).filter(([, bad]) => bad !== null);
-    for (const [name, bad] of wrong) console.log(`DIFFER ${name}: ${bad}`);
-    console.log(`${names.join(", ")}: ${wrong.length} features differ (a quick look, not the score; ${((performance.now() - t0) / 1000).toFixed(1)} s)`);
-    return 0;
-  } finally {
-    rmSync(out, { force: true });
+  const { features } = await playOnly(names, server ? resolve(server) : await serverHere(), pack);
+  const wrong = Object.entries(features).filter(([, bad]) => bad !== null);
+  for (const [name, bad] of wrong) console.log(`DIFFER ${name}: ${bad}`);
+  console.log(`${names.join(", ")}: ${wrong.length} features differ (a quick look, not the score; ${((performance.now() - t0) / 1000).toFixed(1)} s)`);
+  return 0;
+}
+
+/** What the merge queue keeps on the `score` branch of each trunk commit it made. */
+type Published = { commit: string; matched: number; total: number; passed: string[] };
+
+const git = (...args: string[]): string | null => {
+  const r = Bun.spawnSync(["git", ...args], { cwd: ROOT, stderr: "ignore", windowsHide: true });
+  return r.exitCode === 0 ? r.stdout.toString().trim() : null;
+};
+
+/** Trunk's kept score of the newest commit that this checkout has in its history. */
+function published(): Published | null {
+  git("fetch", "-q", "--depth", "60", "origin", "+refs/heads/score:refs/remotes/origin/score");
+  for (const at of git("log", "--format=%H", "origin/score")?.split("\n") ?? []) {
+    const score = JSON.parse(git("show", `${at}:score.json`) ?? "null") as Published | null;
+    if (score?.passed && git("merge-base", "--is-ancestor", score.commit, "HEAD") !== null) return score;
   }
+  return null;
+}
+
+/** A name's words in small letters: `ServerCraftItem` is server, craft, item. */
+const words = (text: string): string[] => (text.match(/[A-Z]?[a-z]{2,}|[A-Z]{2,}(?![a-z])/g) ?? []).map((w) => w.toLowerCase());
+/** `taming` and `tame`, `crafted` and `crafting`: one thing. */
+const stem = (word: string): string => word.replace(/(ing|ed|es|e|s)$/, "");
+
+/**
+ * The scenes a change is about, at most two: those its changed lines and their functions name (`craft_queue` is about `crafting`),
+ * or whose requests they name whole (`answers ServerCraftItem (station)`); one that many scenes send says little. With none, `walk`.
+ */
+export function scenesOf(diff: string, features: string[], scenes: string[]): string[] {
+  const said = new Map<string, number>();
+  const count = (w: string) => said.set(w, (said.get(w) ?? 0) + 1);
+  for (const line of diff.split("\n")) {
+    if (!/^(@@|\+\+\+|[+-](?![+-]))/.test(line)) continue;
+    for (const w of new Set([...words(line).map(stem), ...(line.match(/\bServer[A-Z]\w+/g) ?? [])])) count(w);
+  }
+  const sends = new Map<string, string[]>();
+  for (const f of features) {
+    const [, request, scene] = /^answers (\w+) \(([\w-]+)\)$/.exec(f) ?? [];
+    if (request && scene) sends.set(request, [...(sends.get(request) ?? []), scene]);
+  }
+  const weight = (s: string) => (said.get(stem(s)) ?? 0) + [...sends].reduce((n, [request, by]) => n + (by.includes(s) ? (said.get(request) ?? 0) / by.length : 0), 0);
+  const best = scenes.map((s) => ({ s, n: weight(s) })).filter(({ n }) => n >= 1).sort((a, b) => b.n - a.n);
+  // A second one only when it is about as near as the first.
+  return best.length ? best.filter(({ n }, i) => i < 2 && n * 3 >= best[0]!.n).map(({ s }) => s) : ["walk"];
+}
+
+/** The plain command. Trunk is not played: the queue keeps what it matches. It plays every recording itself before a merge, so nothing is refused here. */
+async function change(pack: Pack): Promise<number> {
+  const t0 = performance.now();
+  const trunk = published();
+  if (!trunk) {
+    console.log("no kept score of a trunk commit this checkout has: merge trunk, or name a family (--family)");
+    return 0;
+  }
+  const count = `trunk at ${trunk.commit.slice(0, 9)} matches ${trunk.matched} of ${trunk.total}`;
+  const tree = treeOf();
+  if (listed(tree) === listed(trunk.commit)) {
+    console.log(`ARK server: nothing it is built from has changed, so the score is trunk's (${count})`);
+    return 0;
+  }
+  const kept = keptScore(sourceKey(tree), pack);
+  let names: string[] = [];
+  let now: Score;
+  if (existsSync(kept)) now = JSON.parse(readFileSync(kept, "utf8")) as Score;
+  else {
+    const scenes = [...new Set(Object.keys(pack.files).flatMap((f) => /^sessions\/([^/]+)-take1\/stock\.jsonl$/.exec(f)?.[1] ?? []))].sort();
+    names = scenesOf(run(["git", "diff", "-U0", trunk.commit, tree, "--", ...SOURCES]), trunk.passed, scenes).map((s) => `${s}-take1`);
+    now = await playOnly(names, await serverHere(), pack);
+  }
+  const was = new Set(trunk.passed);
+  const lost = Object.entries(now.features).filter(([f, bad]) => bad !== null && was.has(f));
+  const wrong = Object.entries(now.features).filter(([f, bad]) => bad !== null && !was.has(f));
+  // Where stock stood in, a feature matches by itself: only what a whole score says is won.
+  const won = names.length ? [] : Object.entries(now.features).filter(([f, bad]) => bad === null && !was.has(f)).map(([f]) => f);
+  for (const [f, bad] of wrong) console.log(`DIFFER ${f}: ${bad}`);
+  for (const f of won) console.log(`  won ${f}`);
+  for (const [f, bad] of lost) console.log(`  LOST ${f}: ${bad}`);
+  const what = names.length ? `played ${names.join(" and ")}, which this change is nearest to (another: --family)` : `${now.matched} of ${now.total} recorded features match, ${won.length} won`;
+  console.log(`ARK server: ${what}: ${lost.length} lost, ${wrong.length} wrong as on trunk (${count}). The queue plays the rest (${((performance.now() - t0) / 1000).toFixed(1)} s)`);
+  return 0;
 }
 
 async function main(args: string[]): Promise<number> {
@@ -218,6 +316,7 @@ async function main(args: string[]): Promise<number> {
   const family = flag("--family");
   if (family !== undefined) return look(family, flag("--server"), pack);
   const base = flag("--base");
+  if (!["--base", "--json", "--why"].some((n) => args.includes(n))) return change(pack);
   // The commit that brings the pack in has nothing before it to compare with.
   const compared = base !== undefined && Bun.spawnSync(["git", "cat-file", "-e", `${base}:truth/score.ts`], { cwd: ROOT, windowsHide: true, stderr: "ignore" }).exitCode === 0;
   // Reading scores that are already kept builds and plays nothing, so it waits for no one. The pack is checked either way.
