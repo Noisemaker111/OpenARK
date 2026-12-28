@@ -311,11 +311,6 @@ fn passed_by() -> Vec<PassedBy> {
         PassedBy { value: "UPrimalHarvestingComponent::AdditionalComponentAttachments", why: "a dedicated server gives a node none of its extra parts", shown_by: node_parts.clone() },
         PassedBy { value: "UPrimalHarvestingComponent::UseHarvestString", why: words.clone(), shown_by: [("UPrimalHarvestingComponent::WantsInstanceRotation", "(this->UseHarvestString).Data.ArrayNum < 1")].to_vec() },
         PassedBy { value: "UPrimalHarvestingComponent::UnequipWeaponToUseHarvestString", why: words.clone(), shown_by: [("UPrimalHarvestingComponent::WantsInstanceRotation", "(this->UnequipWeaponToUseHarvestString).Data.ArrayNum < 1")].to_vec() },
-        // Its name is asked for by those panels, and by the words of a tooltip that say where something is made.
-        PassedBy {
-            value: "UPrimalInventoryComponent::InventoryNameOverride", why: "only the panel beside an open inventory and the tooltip of an item name it",
-            shown_by: [("UPrimalInventoryComponent::GetInventoryName", "InventoryNameOverride"), ("UStatsPanelWidget_Structure::SetInventoryComp", "UPrimalInventoryComponent::GetInventoryName("), ("UStatsPanelWidget_Obelisk::SetInventoryComp", "UPrimalInventoryComponent::GetInventoryName("), ("UPrimalItem::GetCraftRepairInvReqString", "UPrimalInventoryComponent::GetInventoryName(")].to_vec(),
-        },
         // `SetStructureCollisionChannels` reads the mesh too, by its place alone: the text does not name it.
         PassedBy { value: "APrimalTargetableActor::DestroyedMesh", why: pieces.clone(), shown_by: mesh.clone() },
         PassedBy { value: "APrimalTargetableActor::DestroyedMeshActorClass", why: pieces.clone(), shown_by: breaks.clone() },
