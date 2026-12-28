@@ -1297,7 +1297,10 @@ priv fn run_frame(
             break
         }
         let stmt_id = func.stmts[pc]
-        if host.watched.on { host.watch_step(mut frames[depth], func.nodes[stmt_id.to_u64()].mem_offset, stmt_id) }
+        if host.watched.on {
+            host.watch_step(mut frames[depth], func.nodes[stmt_id.to_u64()].mem_offset, stmt_id)
+            turn_branch(vm, mut host, mut frames, mut steps, depth, object, func, stmt_id)
+        }
         let stmt = func.nodes[stmt_id.to_u64()]
         let stok = stmt.token
 

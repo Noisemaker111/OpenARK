@@ -254,7 +254,7 @@ priv fn field_of(v: Value, name: str, at: u64) -> Value {
     }
 }
 
-priv fn is_nothing(v: Value) -> bool {
+fn is_nothing(v: Value) -> bool {
     match v {
         .None => true
         .Bool(b) => !b
@@ -406,10 +406,14 @@ fn AskedClass.run(mut k: AskedClass, asked: Vec<str>, did: Vec<str>, gave: Vec<s
     k.fresh()
     let .Some(self_id) = k.cast.ids.lookup("self") else { return .Some(("broken", "no object", "")) }
     let given: Map<str, Value> = Map.new()
+    let gifts: Map<str, Value> = Map.new()
+    let turns: Map<str, bool> = Map.new()
     for i in 4..asked.len() {
         let at = asked[i].find("=") catch { NotFound => continue }
         let name = unquoted(asked[i][2u64..at].clone())
+        if asked[i].starts_with("t:") { turns.insert(ascii_lower(name), asked[i].ends_with("=T")); continue }
         let v = k.cast.value(mut k.host, told_in(asked[i][at + 1u64..asked[i].len()].clone()))
+        if asked[i].starts_with("g:") { gifts.insert(ascii_lower(name), move v); continue }
         if asked[i].starts_with("v:") { let _ = k.host.memory.try_set_property(self_id, name, move v) } else { given.insert(ascii_lower(name), move v) }
     }
     let function = asked[1].clone()
@@ -424,6 +428,8 @@ fn AskedClass.run(mut k: AskedClass, asked: Vec<str>, did: Vec<str>, gave: Vec<s
         k.host.put_function(id, move f)
     } else { return .Some(("missing", "the script itself", function)) }
     k.host.watched = Watched.new(true)
+    k.host.watched.gifts = move gifts
+    k.host.watched.turns = move turns
     k.host.dice = dice_from(asked[3])
     let ended: Result<CallResult, VmError> = try { .Ok(Vm.new().call_by_name_native(mut k.host, self_id, function, mut args)?) } catch { e => .Err(e) }
     let watched = std.mem.replace(mut k.host.watched, Watched.new(false))
