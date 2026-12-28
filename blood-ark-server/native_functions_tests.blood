@@ -1,0 +1,99 @@
+namespace blood_ark_server
+
+test "native server RPC dispatch validates and mutates live actor fields" {
+    let actors = spawn_dino_herd(4u64)
+    let srv = ArkServer.new("NativeTest", "TheIsland", 17777u16, move actors)
+    let pc_guid = NetworkGuid.from_u32(101u32)
+    let char_guid = NetworkGuid.from_u32(102u32)
+    let weap_guid = NetworkGuid.from_u32(103u32)
+
+    let pc_classes: Vec<str> = ["AShooterPlayerController", "APlayerController", "ABasePlayerController", "AActor"]
+    let ack_rpc = DecodedRpc {
+        field_net_index: 0u32,
+        reliable: true,
+        function_name: "ServerAcknowledgePossession",
+        args: [RepPropValue.Object { v: char_guid }],
+    }
+    assert srv.validate_native_rpc(pc_classes.clone(), pc_guid, ack_rpc.clone())
+    assert srv.exec_native_rpc(pc_classes.clone(), pc_guid, ack_rpc)
+    assert srv.native_runtime.get_field(pc_guid, "AcknowledgedPawn") == .Some("@obj102;")
+
+    let admin_rpc = DecodedRpc {
+        field_net_index: 0u32,
+        reliable: true,
+        function_name: "ServerSetSupressAdminIcon",
+        args: [RepPropValue.Bool { v: true }],
+    }
+    assert srv.exec_native_rpc(pc_classes, pc_guid, admin_rpc)
+    assert srv.native_runtime.get_field(pc_guid, "bSuppressAdminIcon") == .Some("T")
+
+    let weap_classes: Vec<str> = ["APrimalWeaponGPS", "AShooterWeapon"]
+    let gps_rpc = DecodedRpc {
+        field_net_index: 0u32,
+        reliable: true,
+        function_name: "ServerSetUseCompassInsteadOfGPS",
+        args: [RepPropValue.Bool { v: true }],
+    }
+    assert srv.exec_native_rpc(weap_classes, weap_guid, gps_rpc)
+    assert srv.native_runtime.get_field(weap_guid, "bUseCompassInsteadOfGPS") == .Some("T")
+
+    let move_rpc = DecodedRpc {
+        field_net_index: 0u32,
+        reliable: true,
+        function_name: "ServerMove",
+        args: [
+            RepPropValue.Float { v: 1.0f32 },
+            .Vector { v: Vec3.zero() },
+            .Vector { v: Vec3.zero() },
+            .Byte { v: 0u8 },
+            .Byte { v: 0u8 },
+            .UInt32 { v: 0u32 },
+            .Object { v: NetworkGuid.invalid() },
+            .Name { v: .Hardcoded { index: 0u32 } },
+            .Byte { v: 1u8 },
+        ],
+    }
+    assert srv.validate_native_rpc(["UCharacterMovementComponent"], char_guid, move_rpc)
+    assert srv.native_runtime.calls_run >= 5u64
+}
+
+test "native outbound RPCs and scheduled timers execute generated server Blood" {
+    let actors = spawn_dino_herd(4u64)
+    let srv = ArkServer.new("NativeTimerTest", "TheIsland", 17777u16, move actors)
+    let char_guid = NetworkGuid.from_u32(201u32)
+    let weap_guid = NetworkGuid.from_u32(202u32)
+    let dino_guid = NetworkGuid.from_u32(203u32)
+    let turret_guid = NetworkGuid.from_u32(204u32)
+
+    srv.apply_native_outbound_rpc(
+        ["APrimalDinoCharacter"],
+        dino_guid,
+        "UpdateTribeGroupRanks",
+        [RepPropValue.Byte { v: 3u8 }, .Byte { v: 5u8 }],
+    )
+    assert srv.native_runtime.get_field(dino_guid, "TribeGroupPetOrderingRank") == .Some("3")
+    assert srv.native_runtime.get_field(dino_guid, "TribeGroupPetRidingRank") == .Some("5")
+
+    srv.native_runtime.set_field(char_guid, "bPlaySpawnAnim", "T")
+    srv.native_runtime.set_field(char_guid, "bPlayFirstSpawnAnim", "T")
+    srv.schedule_native_timer(char_guid, "AShooterCharacter::ClearSpawnAnim", 0.5)
+
+    srv.native_runtime.set_field(weap_guid, "bDoMeleeSwing", "T")
+    srv.schedule_native_timer(weap_guid, "AShooterWeapon::EndDoMeleeSwing", 0.25)
+
+    srv.schedule_turret_warning_finish(turret_guid, 0.25)
+    assert srv.native_runtime.get_field(turret_guid, "bWarned") == .Some("F")
+
+    // Advance world time past all scheduled timers and step the server's timer runner.
+    srv.tick_count = 30u64
+    srv.step_native_timers()
+    assert srv.native_runtime.timers_fired == 3u64
+    assert srv.native_runtime.get_field(char_guid, "bPlaySpawnAnim") == .Some("F")
+    assert srv.native_runtime.get_field(char_guid, "bPlayFirstSpawnAnim") == .Some("F")
+    assert srv.native_runtime.get_field(weap_guid, "bDoMeleeSwing") == .Some("F")
+    assert srv.native_runtime.get_field(turret_guid, "bWarned") == .Some("T")
+
+    // Unwired classes are refused by the native frame comparer bridge.
+    assert !is_server_wired_native("ATestBeaconClient::ServerPong_Implementation")
+    assert answer_server_native_frame("ATestBeaconClient::ServerPong_Implementation", "member").is_none()
+}

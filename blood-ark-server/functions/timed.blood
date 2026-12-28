@@ -1,0 +1,272 @@
+/// Made by `stock-answers/native_blood.py` from the machine code of ARK's own server: the functions of the part "timed".
+/// Do not edit: change the reader and run it again.
+namespace blood_ark_server_functions
+
+/// @derived ShooterGameServer.exe AFadingDestructibleActor::SetupFade
+/// Holds where a `UMeshComponent` is taken to be of that class itself: one of a class made from it may do something else.
+pub fn AFadingDestructibleActor.setup_fade(this: AFadingDestructibleActor, every_u_class: Map<u64, UClass>, this_root_component: UMeshComponent, mut heard: Heard) {
+    let x1: u64 = 0
+    let way1: u8 = 0
+    let v1 = this.root_component == 0u64
+    let v2 = this_root_component.class == 0u64
+    if this.root_component != 0u64 {
+        heard.call(">Cast<UMeshComponent%3e(${heard.thing(this.root_component)})")
+        if this.root_component != 0u64 {
+            heard.call(">one of several functions with the same code()")
+            heard.call(">UObjectBaseUtility::IsA(${heard.thing(this.root_component)},${heard.thing(ark_place(5, 0))})")
+            if this_root_component.class != 0u64 {
+                x1 = this_root_component.class
+                loop {
+                    let v3 = x1 == ark_place(5, 0)
+                    let v4 = (every_u_class.lookup(x1) ?? UClass {}).super_struct
+                    way1 = if v3 { 1u8 } else if (x1 != ark_place(5, 0)) && (v4 == 0u64) { 2u8 } else { 0u8 }
+                    if way1 != 0u8 { break }
+                    x1 = v4
+                }
+            }
+        }
+        let v5 = v2 || (way1 != 1u8)
+        if !(v1 || (v5 || v1)) {
+            heard.call(">UMeshComponent::GetNumMaterials(${heard.thing((if v1 { 0u64 } else { (if v5 { 0u64 } else { this.root_component }) }))})")
+        }
+    }
+}
+
+/// @derived ShooterGameServer.exe APrimalCharacter::PlayFootstep
+pub fn APrimalCharacter.play_footstep(this: APrimalCharacter, mut heard: Heard) {
+    heard.call(">one of several functions with the same code()")
+    heard.call(">__security_check_cookie(@symbol __security_cookie;)")
+}
+
+/// @derived ShooterGameServer.exe APrimalDinoCharacter::ResetTakingOff
+pub fn APrimalDinoCharacter.reset_taking_off(mut this: APrimalDinoCharacter) {
+    this.b_taking_off = false
+}
+
+/// @derived ShooterGameServer.exe APrimalDinoCharacter::UpdateAttackTargets
+/// Holds where a `AController` is taken to be of that class itself: one of a class made from it may do something else.
+pub fn APrimalDinoCharacter.update_attack_targets(this: APrimalDinoCharacter, mut heard: Heard) {
+    if this.controller != 0u64 {
+        heard.call(">AController::IsPlayerController(${heard.thing(this.controller)})")
+    }
+}
+
+/// @derived ShooterGameServer.exe APrimalProjectileNetGun::StartDissolveFX
+pub fn APrimalProjectileNetGun.start_dissolve_fx(mut this: APrimalProjectileNetGun) {
+    this.b_start_dissolve_fx = true
+}
+
+/// @derived ShooterGameServer.exe APrimalStructurePortableLadder::PlaySetupAnimation
+pub fn APrimalStructurePortableLadder.play_setup_animation(this: APrimalStructurePortableLadder) {}
+
+/// @derived ShooterGameServer.exe APrimalStructureTurret::FinishWarning
+pub fn APrimalStructureTurret.finish_warning(mut this: APrimalStructureTurret) {
+    this.b_warned = true
+}
+
+/// @derived ShooterGameServer.exe APrimalWeaponBoomerang::UnHideArrow
+pub fn APrimalWeaponBoomerang.un_hide_arrow(this: APrimalWeaponBoomerang, this_my_pawn: AShooterCharacter, mut heard: Heard) {
+    heard.call(">APrimalWeaponBoomerang::IsValidBoomerangAirborn(${heard.thing(ark_place(1, 0))})")
+    if (this.my_pawn == 0u64) || (this_my_pawn.last_fired_boomerang == 0u64) {
+        heard.call(">APrimalWeaponBow::UnHideArrow(${heard.thing(ark_place(1, 0))})")
+        heard.call(">one of several functions with the same code()")
+    }
+}
+
+/// @derived ShooterGameServer.exe APrimalWeaponBow::UnHideArrow
+pub fn APrimalWeaponBow.un_hide_arrow(this: APrimalWeaponBow, mut heard: Heard) {
+    heard.call(">one of several functions with the same code()")
+}
+
+/// @derived ShooterGameServer.exe ASOTFNotification::Tick
+/// Holds where a `ASOTFNotification` is taken to be of that class itself: one of a class made from it may do something else.
+pub fn ASOTFNotification.tick(this: ASOTFNotification, arg0: f32, mut heard: Heard) {
+    heard.call(">AActor::GetWorld(${heard.thing(ark_place(1, 0))})")
+    heard.call(">one of several functions with the same code()")
+}
+
+/// @derived ShooterGameServer.exe AShooterCharacter::ClearSpawnAnim
+pub fn AShooterCharacter.clear_spawn_anim(mut this: AShooterCharacter) {
+    this.b_play_spawn_anim = false
+    this.b_play_first_spawn_anim = false
+}
+
+/// @derived ShooterGameServer.exe AShooterCharacter::PlayFootstep
+pub fn AShooterCharacter.play_footstep(this: AShooterCharacter, mut heard: Heard) {
+    heard.call(">one of several functions with the same code()")
+    heard.call(">__security_check_cookie(@symbol __security_cookie;)")
+}
+
+/// @derived ShooterGameServer.exe AShooterCharacter::UnlockHeadPosition
+pub fn AShooterCharacter.unlock_head_position(mut this: AShooterCharacter) {
+    this.b_normalize_head_position = false
+}
+
+/// @derived ShooterGameServer.exe AShooterWeapon::ClearClientReload
+pub fn AShooterWeapon.clear_client_reload(mut this: AShooterWeapon) {
+    this.b_client_already_reloaded = false
+}
+
+/// @derived ShooterGameServer.exe AShooterWeapon::EndDoMeleeSwing
+pub fn AShooterWeapon.end_do_melee_swing(mut this: AShooterWeapon) {
+    this.b_do_melee_swing = false
+}
+
+/// @derived ShooterGameServer.exe AShooterWeapon_Placer::RefreshLeftArmVisibility
+pub fn AShooterWeapon_Placer.refresh_left_arm_visibility(mut this: AShooterWeapon_Placer) {
+    this.b_hide_left_arm_fpv = (this.b_hide_left_arm_fpv_when_no_ammo && (this.b_waiting_for_placement || (this.current_ammo_in_clip == 0i32)))
+}
+
+/// @derived ShooterGameServer.exe AShooterWeapon_Placer::UnHideLeftArm
+pub fn AShooterWeapon_Placer.un_hide_left_arm(mut this: AShooterWeapon_Placer) {
+    this.b_hide_left_arm_fpv = false
+}
+
+/// @derived ShooterGameServer.exe UChannel::Tick
+/// Holds where a `UChannel` is taken to be of that class itself: one of a class made from it may do something else.
+pub fn UChannel.tick(this: UChannel, mut heard: Heard) {
+    if this.b_pending_dormancy {
+        heard.call(">UChannel::ReadyForDormancy(${heard.thing(ark_place(1, 0))},${(if false { "T" } else { "F" })})")
+    }
+}
+
+/// @derived ShooterGameServer.exe UChildConnection::Tick
+pub fn UChildConnection.tick(mut this: UChildConnection, this_parent: UNetConnection) {
+    this.state = this_parent.state
+}
+
+/// @derived ShooterGameServer.exe UE4Function_Private::TFunctionRefAsserter<void___cdecl(void)>::Call
+pub fn UE4Function_Private_TFunctionRefAsserter_void_cdecl_void.call(arg0: u64) {}
+
+/// @derived ShooterGameServer.exe UShooterGameInstance::Tick
+pub fn UShooterGameInstance.tick(this: UShooterGameInstance, arg0: f32) -> bool {
+    true
+}
+
+/// @derived ShooterGameServer.exe UStructurePaintingComponent::TryPaintExtraPaintingComponent
+/// Holds where a `AActor` is taken to be of that class itself: one of a class made from it may do something else.
+/// Holds where a `UObject` is taken to be of that class itself: one of a class made from it may do something else.
+/// Holds where a `UStructurePaintingComponent` is taken to be of that class itself: one of a class made from it may do something else.
+pub fn UStructurePaintingComponent.try_paint_extra_painting_component(mut this: UStructurePaintingComponent, every_u_class: Map<u64, UClass>, every_u_object: Map<u64, UObject>, this_cached_owner: AActor, this_cached_owner_outer: ULevel, this_outer: UObject, mut heard: Heard) {
+    let was_b_has_cached_owner = this.b_has_cached_owner
+    let x1: u64 = 0
+    let x2: u64 = 0
+    let way1: u8 = 0
+    let x3: u64 = 0
+    let way2: u8 = 0
+    let x4: u64 = 0
+    let way3: u8 = 0
+    let x5: u64 = 0
+    let v1 = this.world == 0u64
+    let v2 = this.cached_owner == 0u64
+    let v3 = !was_b_has_cached_owner || v2
+    let v4 = this.outer == 0u64
+    let v5 = this_outer.class == 0u64
+    let v6 = ((this_cached_owner_outer.object_flags & 0x100u32) != 0u32) || ((this_cached_owner_outer.object_flags & 0x8000u32) != 0u32)
+    let v7 = ((this_cached_owner.object_flags & 0x10u32) != 0u32) || (v6 || (this_cached_owner_outer.owning_world == 0u64))
+    let v8 = v1 || was_b_has_cached_owner
+    if this.b_is_extra_dino_saddle_canvas {
+        heard.call(">UActorComponent::GetWorld(${heard.thing(ark_place(1, 0))})")
+        if v1 {
+            heard.call(">UActorComponent::GetOwner(${heard.thing(ark_place(1, 0))})")
+            if !was_b_has_cached_owner {
+                if this.outer != 0u64 {
+                    x1 = this.outer
+                    loop {
+                        let v9 = (every_u_object.lookup(x1) ?? UObject {}).outer
+                        heard.call(">UObject::IsActor(${heard.thing(x1)})")
+                        if v9 == 0u64 { break }
+                        x1 = v9
+                    }
+                }
+            }
+            if v3 {
+                heard.call(">Cast<UWorld%3e(${heard.thing(this.outer)})")
+                if this.outer != 0u64 {
+                    if this_outer.class != 0u64 {
+                        x2 = this_outer.class
+                        loop {
+                            let v10 = x2 == ark_place(5, 4)
+                            let v11 = (every_u_class.lookup(x2) ?? UClass {}).super_struct
+                            way1 = if v10 { 1u8 } else if (x2 != ark_place(5, 4)) && (v11 == 0u64) { 2u8 } else { 0u8 }
+                            if way1 != 0u8 { break }
+                            x2 = v11
+                        }
+                    }
+                }
+            } else {
+                if (this_cached_owner.object_flags & 0x10u32) != 0u32 {
+                    heard.call(">Cast<UWorld%3e(${heard.thing(this.outer)})")
+                    if this.outer != 0u64 {
+                        if this_outer.class != 0u64 {
+                            x3 = this_outer.class
+                            loop {
+                                let v12 = x3 == ark_place(5, 4)
+                                let v13 = (every_u_class.lookup(x3) ?? UClass {}).super_struct
+                                way2 = if v12 { 1u8 } else if (x3 != ark_place(5, 4)) && (v13 == 0u64) { 2u8 } else { 0u8 }
+                                if way2 != 0u8 { break }
+                                x3 = v13
+                            }
+                        }
+                    }
+                } else {
+                    heard.call(">AActor::GetWorld(${heard.thing((if was_b_has_cached_owner { this.cached_owner } else { 0u64 }))})")
+                    if v7 {
+                        heard.call(">Cast<UWorld%3e(${heard.thing(this.outer)})")
+                        if this.outer != 0u64 {
+                            if this_outer.class != 0u64 {
+                                x4 = this_outer.class
+                                loop {
+                                    let v14 = x4 == ark_place(5, 4)
+                                    let v15 = (every_u_class.lookup(x4) ?? UClass {}).super_struct
+                                    way3 = if v14 { 1u8 } else if (x4 != ark_place(5, 4)) && (v15 == 0u64) { 2u8 } else { 0u8 }
+                                    if way3 != 0u8 { break }
+                                    x4 = v15
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+        }
+        let v16 = (if v1 { (if v3 { (if v4 { 0u64 } else { (if v5 { 0u64 } else { (if (way1 == 1u8) { this.outer } else { 0u64 }) }) }) } else { (if ((this_cached_owner.object_flags & 0x10u32) != 0u32) { (if v4 { 0u64 } else { (if v5 { 0u64 } else { (if (way2 == 1u8) { this.outer } else { 0u64 }) }) }) } else { (if v7 { (if v4 { 0u64 } else { (if v5 { 0u64 } else { (if (way3 == 1u8) { this.outer } else { 0u64 }) }) }) } else { (if ((this_cached_owner.object_flags & 0x10u32) != 0u32) { 0u64 } else { (if v6 { 0u64 } else { this_cached_owner_outer.owning_world }) }) }) }) }) } else { this.world }) == 0u64
+        if (if v1 { (if v3 { (if v4 { 0u64 } else { (if v5 { 0u64 } else { (if (way1 == 1u8) { this.outer } else { 0u64 }) }) }) } else { (if ((this_cached_owner.object_flags & 0x10u32) != 0u32) { (if v4 { 0u64 } else { (if v5 { 0u64 } else { (if (way2 == 1u8) { this.outer } else { 0u64 }) }) }) } else { (if v7 { (if v4 { 0u64 } else { (if v5 { 0u64 } else { (if (way3 == 1u8) { this.outer } else { 0u64 }) }) }) } else { (if ((this_cached_owner.object_flags & 0x10u32) != 0u32) { 0u64 } else { (if v6 { 0u64 } else { this_cached_owner_outer.owning_world }) }) }) }) }) } else { this.world }) != 0u64 {
+            heard.call(">UActorComponent::GetWorld(${heard.thing(ark_place(1, 0))})")
+            if v1 {
+                heard.call(">UActorComponent::GetOwner(${heard.thing(ark_place(1, 0))})")
+                if !v8 {
+                    if this.outer != 0u64 {
+                        x5 = this.outer
+                        loop {
+                            let v17 = (every_u_object.lookup(x5) ?? UObject {}).outer
+                            heard.call(">UObject::IsActor(${heard.thing(x5)})")
+                            if v17 == 0u64 { break }
+                            x5 = v17
+                        }
+                    }
+                }
+                if !v8 || v2 {
+                    heard.call(">Cast<UWorld%3e(${heard.thing(this.outer)})")
+                } else {
+                    if (this_cached_owner.object_flags & 0x10u32) != 0u32 {
+                        heard.call(">Cast<UWorld%3e(${heard.thing(this.outer)})")
+                    } else {
+                        heard.call(">AActor::GetWorld(${heard.thing((if v8 { this.cached_owner } else { 0u64 }))})")
+                        if v7 {
+                            heard.call(">Cast<UWorld%3e(${heard.thing(this.outer)})")
+                        }
+                    }
+                }
+            }
+            heard.call(">one of several functions with the same code()")
+        }
+    }
+    let v18 = (if v1 { (if v3 { (if v4 { 0u64 } else { (if v5 { 0u64 } else { (if (way1 == 1u8) { this.outer } else { 0u64 }) }) }) } else { (if ((this_cached_owner.object_flags & 0x10u32) != 0u32) { (if v4 { 0u64 } else { (if v5 { 0u64 } else { (if (way2 == 1u8) { this.outer } else { 0u64 }) }) }) } else { (if v7 { (if v4 { 0u64 } else { (if v5 { 0u64 } else { (if (way3 == 1u8) { this.outer } else { 0u64 }) }) }) } else { (if ((this_cached_owner.object_flags & 0x10u32) != 0u32) { 0u64 } else { (if v6 { 0u64 } else { this_cached_owner_outer.owning_world }) }) }) }) }) } else { this.world }) == 0u64
+    if this.b_is_extra_dino_saddle_canvas {
+        if v18 {
+            this.b_has_cached_owner = v8
+        } else {
+            this.b_has_cached_owner = (v1 || v8)
+        }
+    }
+}

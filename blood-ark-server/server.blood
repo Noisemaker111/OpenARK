@@ -399,6 +399,8 @@ pub struct ArkServer {
     pub corpses: Vec<Corpse>
     /// Every `[NOT-1:1]` shortcut taken so far.
     pub shortcuts: ShortcutTally
+    /// Live native actor fields and timer callbacks executed by generated server functions.
+    pub native_runtime: NativeServerRuntime
 }
 
 pub fn ArkServer.new(
@@ -705,6 +707,7 @@ pub fn ArkServer.new(
         corpse_lifespans: CorpseLifespans.stock(),
         corpses: Vec.new<Corpse>(),
         shortcuts: ShortcutTally.new(),
+        native_runtime: NativeServerRuntime.new(),
         total_tek_turret_shots: 0u64,
         total_artifacts_picked_up: 0u64,
         total_explorer_notes_unlocked: 0u64,
@@ -1062,6 +1065,7 @@ pub fn ArkServer.step_simulation_tick(mut srv: ArkServer, dt: f32) -> AiTickCoun
         srv.gameplay.bp_hooked[i] = if dino { 1u8 } else { 0u8 }
     }
     srv.step_bp_events()
+    srv.step_native_timers()
     srv.tick_forced_player_falls(dt)
     let is_day = srv.day_clock.is_day(srv.day_time_secs)
     for i in 0..n {

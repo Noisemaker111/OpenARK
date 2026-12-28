@@ -995,15 +995,15 @@ class Made:
 
 HEAD = """/// Made by `stock-answers/native_blood.py` from the machine code of ARK's own {side}: {what}.
 /// Do not edit: change the reader and run it again.
-namespace blood_ark_functions
+namespace {namespace}
 """
 
 
-def package(made, families):
+def package(made, families, namespace="blood_ark_functions", include_lookup=False):
     """One file for the classes, and for each family one of functions and one that ties them to the comparer."""
     side = "server" if image.PROGRAM.name == "ShooterGameServer.exe" else "client"
     def header(what):
-        return HEAD.format(side=side, what=what)
+        return HEAD.format(side=side, what=what, namespace=namespace)
 
     pdb = image.PROGRAM.with_suffix(".pdb").name
     out = {}
@@ -1028,7 +1028,12 @@ def package(made, families):
             text.append(f"priv fn {family}_tied_{i + 1}(function: str, mut f: Frame) -> bool {{\n    match function {{\n{arms}\n        _ => return false\n    }}\n    true\n}}")
             ties.append(f"{family}_tied_{i + 1}")
         out[f"{family}_tied.blood"] = header(f"how the general comparer calls the functions of the part \"{family}\"") + "\n" + "\n\n".join(text) + "\n"
-    out["tied.blood"] = header("which function answers a frame") + "\npriv fn tied(function: str, mut f: Frame) -> bool {\n    " + "\n        || ".join(f"{t}(function, mut f)" for t in ties) + "\n}\n"
+    tied_body = "\npriv fn tied(function: str, mut f: Frame) -> bool {\n    " + "\n        || ".join(f"{t}(function, mut f)" for t in ties) + "\n}\n"
+    if include_lookup:
+        all_names = sorted({f.m.name for functions in families.values() for f in functions})
+        arms = "\n".join(f'        "{name}" => true' for name in all_names)
+        tied_body += f"\npub fn has_function(function: str) -> bool {{\n    match function {{\n{arms}\n        _ => false\n    }}\n}}\n"
+    out["tied.blood"] = header("which function answers a frame") + tied_body
     return out
 
 

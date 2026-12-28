@@ -1,0 +1,328 @@
+/// General runtime bridge between the live Blood dedicated server and the generated
+/// `blood_ark_server_functions` package: incoming RPC validation and execution,
+/// outgoing RPC local state effects, and native timer callbacks.
+namespace blood_ark_server
+
+/// One scheduled native timer callback waiting on an actor or component.
+pub struct NativeTimer {
+    pub actor_guid: NetworkGuid
+    pub callback: str
+    pub fire_at: f64
+}
+
+/// Live native field storage and scheduled timer callbacks for actors running
+/// generated server functions.
+pub struct NativeServerRuntime {
+    pub actors: Map<u32, Map<str, str>>
+    pub timers: Vec<NativeTimer>
+    pub calls_run: u64
+    pub validations_rejected: u64
+    pub timers_fired: u64
+}
+
+/// @derived ShooterGameServer.pdb UObject::ProcessEvent, FTimerManager::Tick
+pub fn NativeServerRuntime.new() -> NativeServerRuntime {
+    NativeServerRuntime {
+        actors: Map.new(),
+        timers: Vec.new<NativeTimer>(),
+        calls_run: 0u64,
+        validations_rejected: 0u64,
+        timers_fired: 0u64,
+    }
+}
+
+priv fn hex_digits_u64(bits: u64, count: u64) -> str {
+    let digits = "0123456789abcdef"
+    let out = ""
+    for i in 0..count {
+        let d = (bits >> (4u64 * (count - 1u64 - i))) & 15u64
+        out.push(digits[d..d + 1u64])
+    }
+    out
+}
+
+priv fn frame_f32(v: f32) -> str { "f${hex_digits_u64(std.f32.to_bits(v).to_u64(), 8u64)}" }
+priv fn frame_f64(v: f64) -> str { "d${hex_digits_u64(std.f64.to_bits(v), 16u64)}" }
+
+/// Formats a decoded wire RPC argument for `blood_ark_server_functions`.
+/// @derived ShooterGameServer.pdb FObjectReplicator::ReceivedRPC argument marshalling
+pub fn rep_value_to_frame(val: RepPropValue) -> str {
+    match val {
+        .Bool { v } => if v { "T" } else { "F" }
+        .Byte { v } => "${v}"
+        .Int8 { v } => "${v}"
+        .Int16 { v } => "${v}"
+        .Int32 { v } => "${v}"
+        .Int64 { v } => "${v}"
+        .UInt16 { v } => "${v}"
+        .UInt32 { v } => "${v}"
+        .UInt64 { v } => "${v}"
+        .Float { v } => frame_f32(v)
+        .Double { v } => frame_f64(v)
+        .Name { v } => match v {
+            .Dynamic { text, .. } => "n${text};"
+            .Hardcoded { .. } => "nNone;"
+        }
+        .Str { v } => "s${v};"
+        .Object { v } => if v.is_valid() { "@obj${v.val};" } else { "@;" }
+        .NetworkGuid { v } => if v.is_valid() { "@obj${v.val};" } else { "@;" }
+        .Vector { v } => "(Vector X=${frame_f32(v.x)},Y=${frame_f32(v.y)},Z=${frame_f32(v.z)})"
+        .Vector2D { x, y } => "(Vector2D X=${frame_f32(x)},Y=${frame_f32(y)})"
+        .Rotator { v } => "(Rotator Pitch=${frame_f32(v.pitch)},Yaw=${frame_f32(v.yaw)},Roll=${frame_f32(v.roll)})"
+        .Struct { fields } => {
+            if fields.len() == 2u64 {
+                if fields[0] is .UInt32 { v: id1 } && fields[1] is .UInt32 { v: id2 } {
+                    return "(ItemNetID ItemID1=${id1},ItemID2=${id2})"
+                }
+            }
+            "0"
+        }
+        _ => "0"
+    }
+}
+
+/// Returns the live field value stored for `actor_guid`, if any.
+/// @derived ShooterGameServer.pdb UObject property storage
+pub fn NativeServerRuntime.get_field(rt: NativeServerRuntime, actor_guid: NetworkGuid, field: str) -> Option<str> {
+    let fields = rt.actors.lookup(actor_guid.val) ?? return .None
+    fields.lookup(field)
+}
+
+/// Sets a live field value for `actor_guid` before invoking a generated function.
+/// @derived ShooterGameServer.pdb UObject property storage
+pub fn NativeServerRuntime.set_field(mut rt: NativeServerRuntime, actor_guid: NetworkGuid, field: str, value: str) {
+    let fields = rt.actors.remove(actor_guid.val) ?? Map.new<str, str>()
+    fields.insert(field.clone(), value.clone())
+    rt.actors.insert(actor_guid.val, move fields)
+}
+
+/// Runs one generated server function on `actor_guid`'s live native state and writes
+/// every mutated field back into `rt.actors`.
+/// @derived ShooterGameServer.pdb UObject::ProcessEvent
+pub fn NativeServerRuntime.run_call(
+    mut rt: NativeServerRuntime,
+    function: str,
+    actor_guid: NetworkGuid,
+    args: Vec<RepPropValue>,
+) -> Option<str> {
+    if !blood_ark_server_functions.has_function(function) { return .None }
+    let frame = std.bytes.Bytes.new()
+    frame.push_str("member")
+    for i in 0..args.len() {
+        frame.push_str("|${rep_value_to_frame(args[i])}")
+    }
+    if rt.actors.lookup(actor_guid.val) is .Some(fields) {
+        let keys = fields.keys_view()
+        for i in 0..keys.len() {
+            if fields.lookup(keys[i]) is .Some(val) {
+                frame.push_str("|.${keys[i]}=$val")
+            }
+        }
+    }
+    let text = frame.to_str() catch { std.Malformed { .. } => return .None }
+    let out = blood_ark_server_functions.run_live(function, text) ?? return .None
+    rt.calls_run += 1u64
+    let parts = out.split("|")
+    let updated = rt.actors.remove(actor_guid.val) ?? Map.new<str, str>()
+    for i in 1..parts.len() {
+        let p = parts[i]
+        if !p.starts_with(".") { continue }
+        let eq = p.find("=") catch { NotFound => continue }
+        if eq <= 1u64 { continue }
+        updated.insert(p[1u64..eq].clone(), p[eq + 1u64..p.len()].clone())
+    }
+    rt.actors.insert(actor_guid.val, move updated)
+    .Some(if parts.is_empty() { "-".clone() } else { parts[0].clone() })
+}
+
+/// Schedules a native timer callback on `actor_guid` for `delay_secs` from `now_secs`.
+/// @derived ShooterGameServer.pdb FTimerManager::InternalSetTimer
+pub fn NativeServerRuntime.schedule_timer(
+    mut rt: NativeServerRuntime,
+    actor_guid: NetworkGuid,
+    callback: str,
+    now_secs: f64,
+    delay_secs: f64,
+) {
+    let fire_at = now_secs + delay_secs
+    for i in 0..rt.timers.len() {
+        if rt.timers[i].actor_guid == actor_guid && rt.timers[i].callback == callback {
+            rt.timers[i].fire_at = fire_at
+            return
+        }
+    }
+    rt.timers.push(NativeTimer { actor_guid, callback: callback.clone(), fire_at })
+}
+
+/// Fires every native timer whose time has come.
+/// @derived ShooterGameServer.pdb FTimerManager::Tick
+pub fn NativeServerRuntime.step_timers(mut rt: NativeServerRuntime, now_secs: f64) {
+    if rt.timers.is_empty() { return }
+    let due = Vec.new<NativeTimer>()
+    let kept = Vec.with_capacity<NativeTimer>(rt.timers.len())
+    for i in 0..rt.timers.len() {
+        if now_secs >= rt.timers[i].fire_at {
+            due.push(NativeTimer {
+                actor_guid: rt.timers[i].actor_guid,
+                callback: rt.timers[i].callback.clone(),
+                fire_at: rt.timers[i].fire_at,
+            })
+        } else {
+            kept.push(NativeTimer {
+                actor_guid: rt.timers[i].actor_guid,
+                callback: rt.timers[i].callback.clone(),
+                fire_at: rt.timers[i].fire_at,
+            })
+        }
+    }
+    rt.timers = move kept
+    for i in 0..due.len() {
+        if rt.run_call(due[i].callback, due[i].actor_guid, Vec.new<RepPropValue>()).is_some() {
+            rt.timers_fired += 1u64
+        }
+    }
+}
+
+/// Validates an incoming client RPC against generated `_Validate` bodies along `classes`.
+/// Returns false only when a generated validator explicitly rejects the call.
+/// @derived ShooterGameServer.pdb FObjectReplicator::ReceivedRPC validate before dispatch
+pub fn ArkServer.validate_native_rpc(
+    mut srv: ArkServer,
+    classes: Vec<str>,
+    actor_guid: NetworkGuid,
+    rpc: DecodedRpc,
+) -> bool {
+    for i in 0..classes.len() {
+        let name = "${classes[i]}::${rpc.function_name}_Validate"
+        if srv.native_runtime.run_call(name, actor_guid, rpc.args.clone()) is .Some(ret) {
+            if ret == "F" {
+                srv.native_runtime.validations_rejected += 1u64
+                return false
+            }
+            return true
+        }
+    }
+    true
+}
+
+/// Runs a generated `_Implementation` body for an incoming client RPC along `classes`.
+/// @derived ShooterGameServer.pdb FObjectReplicator::ReceivedRPC
+pub fn ArkServer.exec_native_rpc(
+    mut srv: ArkServer,
+    classes: Vec<str>,
+    actor_guid: NetworkGuid,
+    rpc: DecodedRpc,
+) -> bool {
+    for i in 0..classes.len() {
+        let name = "${classes[i]}::${rpc.function_name}_Implementation"
+        if srv.native_runtime.run_call(name, actor_guid, rpc.args.clone()).is_some() {
+            return true
+        }
+    }
+    false
+}
+
+/// Applies the server-side `_Implementation` of an outgoing RPC along `classes`.
+/// @derived ShooterGameServer.pdb UNetDriver::InternalProcessRemoteFunction local execution
+pub fn ArkServer.apply_native_outbound_rpc(
+    mut srv: ArkServer,
+    classes: Vec<str>,
+    actor_guid: NetworkGuid,
+    func_name: str,
+    args: Vec<RepPropValue>,
+) {
+    for i in 0..classes.len() {
+        let name = "${classes[i]}::${func_name}_Implementation"
+        if srv.native_runtime.run_call(name, actor_guid, args.clone()).is_some() {
+            return
+        }
+    }
+}
+
+/// Schedules a native timer callback on the server's clock.
+/// @derived ShooterGameServer.pdb FTimerManager::InternalSetTimer
+pub fn ArkServer.schedule_native_timer(
+    mut srv: ArkServer,
+    actor_guid: NetworkGuid,
+    callback: str,
+    delay_secs: f64,
+) {
+    let now = srv.world_time_secs()
+    srv.native_runtime.schedule_timer(actor_guid, callback, now, delay_secs)
+}
+
+/// Steps all scheduled native timers in the server simulation loop.
+/// @derived ShooterGameServer.pdb FTimerManager::Tick
+pub fn ArkServer.step_native_timers(mut srv: ArkServer) {
+    let now = srv.world_time_secs()
+    srv.native_runtime.step_timers(now)
+}
+
+/// Schedules a turret's warning-end callback when it begins warning.
+/// @derived ShooterGameServer.pdb APrimalStructureTurret::FinishWarning
+pub fn ArkServer.schedule_turret_warning_finish(mut srv: ArkServer, structure_guid: NetworkGuid, delay_secs: f64) {
+    srv.native_runtime.set_field(structure_guid, "bWarned", "F")
+    srv.schedule_native_timer(structure_guid, "APrimalStructureTurret::FinishWarning", delay_secs)
+}
+
+/// Schedules a rider or survivor's head-position unlock callback.
+/// @derived ShooterGameServer.pdb AShooterCharacter::UnlockHeadPosition
+pub fn ArkServer.schedule_unlock_head_position(mut srv: ArkServer, char_guid: NetworkGuid, delay_secs: f64) {
+    srv.schedule_native_timer(char_guid, "AShooterCharacter::UnlockHeadPosition", delay_secs)
+}
+
+/// Schedules a placer weapon's left-arm unhide callback.
+/// @derived ShooterGameServer.pdb AShooterWeapon_Placer::UnHideLeftArm
+pub fn ArkServer.schedule_unhide_left_arm(mut srv: ArkServer, weapon_guid: NetworkGuid, delay_secs: f64) {
+    srv.schedule_native_timer(weapon_guid, "AShooterWeapon_Placer::UnHideLeftArm", delay_secs)
+}
+
+/// Schedules a net-gun projectile's dissolve callback.
+/// @derived ShooterGameServer.pdb APrimalProjectileNetGun::StartDissolveFX
+pub fn ArkServer.schedule_netgun_dissolve(mut srv: ArkServer, projectile_guid: NetworkGuid, delay_secs: f64) {
+    srv.schedule_native_timer(projectile_guid, "APrimalProjectileNetGun::StartDissolveFX", delay_secs)
+}
+
+/// Whether `function` belongs to an actor/component class whose runtime path on
+/// `ArkServer` actually invokes `blood_ark_server_functions`.
+/// @derived ShooterGameServer.pdb FObjectReplicator::ReceivedRPC, FTimerManager::Tick
+pub fn is_server_wired_native(function: str) -> bool {
+    let prefixes = [
+        "AActor::",
+        "ABasePlayerController::",
+        "AMissionType::",
+        "APlayerController::",
+        "APrimalBuff::",
+        "APrimalBuff_Companion::",
+        "APrimalCharacter::",
+        "APrimalDinoCharacter::",
+        "APrimalProjectileNetGun::",
+        "APrimalStructure::",
+        "APrimalStructureElevatorTrack::",
+        "APrimalStructureExplosive::",
+        "APrimalStructureTurret::",
+        "APrimalWeaponGPS::",
+        "AShooterCharacter::",
+        "AShooterPlayerController::",
+        "AShooterPlayerState::",
+        "AShooterWeapon::",
+        "AShooterWeapon_Climb::",
+        "AShooterWeapon_InstantCharging::",
+        "AShooterWeapon_Placer::",
+        "AShooterWeapon_PlacerTransGPS::",
+        "UCharacterMovementComponent::",
+        "UPrimalInventoryComponent::",
+    ]
+    for i in 0..prefixes.len() {
+        if function.starts_with(prefixes[i]) { return true }
+    }
+    false
+}
+
+/// Answers a native frame in `stock_native_frames.blood` using the same generated
+/// function the live server runs, refusing functions not on a wired server path.
+/// @derived ShooterGameServer.pdb UObject::ProcessEvent
+pub fn answer_server_native_frame(function: str, frame: str) -> Option<str> {
+    if !is_server_wired_native(function) { return .None }
+    blood_ark_server_functions.answer(function, frame)
+}
