@@ -276,7 +276,7 @@ def loot(w, rows):
                     amount, even = [(1.0, 1.0), (1.0, 1.0), (2.5, 1.0), (1.0, 0.5)][few[3] % 4]
                     for name, value in (("MinItemSets", float(count)), ("MaxItemSets", float(count)), ("NumItemSetsPower", 1.0), ("bSetsRandomWithoutReplacement", seed % 2)):
                         a.set(box, INVENTORY, name, value)
-                    a.rolls[:] = dice(seed, 200000 if package.endswith("_BeaverDam") else 30000)
+                    a.rolls[:] = dice(seed, 30000)
                     a.call(function, box, worst, best, 1, amount, even, 0.0)
                     # Every item counts, by its place and its class; eight of them are looked at whole.
                     order = float(sum((n + 1) * int(one[1]) for n, one in enumerate(given)) % 1000003)
