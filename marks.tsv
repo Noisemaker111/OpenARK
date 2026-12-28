@@ -345,6 +345,7 @@ there	player	AShooterPlayerController::SetupInputComponent
 there	player	AShooterWeapon::AttachMeshToPawn
 there	player	AShooterWeapon::GetMuzzleLocation
 there	player	AShooterWeapon::PlayWeaponAnimation
+there	player	AShooterWeapon::PlayWeaponSound
 there	player	AShooterWeapon::StartReload
 there	player	AShooterWeapon_Projectile::ServerFireProjectile
 there	player	AShooterWeapon_Projectile::ServerFireProjectileEx
@@ -541,6 +542,7 @@ there	shared	UObject::SerializeScriptProperties
 there	shared	UPrimalGameData::GetDinoEntry
 there	shared	UProgressBarWidget::SetPercent
 there	shared	USoundBase::IsAudibleSimple
+there	shared	USoundBase::PostInitProperties
 there	shared	UStruct::FindPropertyByName
 there	shared	UVictoryCore::FormatAsTime
 there	shared	UWorld::GetMapName
@@ -557,6 +559,7 @@ there	sound	FActiveSound::SetIntParameter
 there	sound	FActiveSound::SetWaveParameter
 there	sound	FActiveSound::Stop
 exact	sound	FActiveSound::UpdateWaveInstances
+there	sound	FAsyncAudioDecompressWorker::DoWork
 there	sound	FAttenuationSettings::ApplyAttenuation
 there	sound	FAttenuationSettings::GetMaxDimension
 exact	sound	FAudioDevice::ActivateReverbEffect
@@ -576,7 +579,6 @@ there	sound	FAudioDevice::InitSoundSources
 there	sound	FAudioDevice::LocationIsAudible
 there	sound	FAudioDevice::ParseSoundClasses
 there	sound	FAudioDevice::PopSoundMixModifier
-there	sound	FAudioDevice::Precache
 there	sound	FAudioDevice::PushSoundMixModifier
 there	sound	FAudioDevice::RecurseIntoSoundClasses
 there	sound	FAudioDevice::RecursiveApplyAdjuster
@@ -605,6 +607,7 @@ there	sound	FSoundSource::Stop
 exact	sound	FVorbisAudioInfo::ExpandFile
 there	sound	FVorbisAudioInfo::ReadCompressedInfo
 exact	sound	FXAudio2Device::GetOutputMatrix
+there	sound	FXAudio2Device::InitializeHardware
 there	sound	FXAudio2EffectsManager::SetReverbEffectParameters
 there	sound	FXAudio2SoundSource::GetChannelVolumes
 there	sound	FXAudio2SoundSource::Init
@@ -612,6 +615,7 @@ there	sound	FXAudio2SoundSource::IsFinished
 there	sound	FXAudio2SoundSource::RouteDryToSpeakers
 there	sound	FXAudio2SoundSource::RouteToRadio
 there	sound	FXAudio2SoundSource::RouteToReverb
+there	sound	FXAudio2SoundSource::Stop
 exact	sound	FXAudio2SoundSource::Update
 exact	sound	UAudioComponent::Activate
 exact	sound	UAudioComponent::AdjustAttenuation
