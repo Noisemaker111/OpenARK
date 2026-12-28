@@ -238,25 +238,32 @@ priv fn waves_as_met(cue: SoundCue, node: u64, mut order: Vec<i64>) {
 /// Plays the cues of ARK's answers from the game's own files instead of the numbers of the question, and prints those that
 /// are not heard as ARK's were: `cue-files <Content folder> <cues.tsv>`.
 fn cmd_cue_files(content_root: str, answers: str) -> u8 needs { std.sys.Fs, std.sys.Stdio } {
+    let (played, wrong) = play_cue_files(content_root, answers, [])
+    std.sys.Stdio.eprintln("$played cues played from their files, $wrong not as ARK's")
+    if wrong > 0u64 || played == 0u64 { 1u8 } else { 0u8 }
+}
+
+/// How many cues were played, and how many of them not as ARK's; `only` names the ones to play, all when it is empty.
+fn play_cue_files(content_root: str, answers: str, only: Vec<str>) -> (u64, u64) needs { std.sys.Fs, std.sys.Stdio } {
     let text = std.sys.Fs.read_text(answers) catch {
         std.sys.IoError { .. } => ""
         std.Malformed { .. } => ""
     }
     let files = SoundFiles.at(content_root)
     let lines = text.lines()
-    let (played, wrong, missing) = (0u64, 0u64, 0u64)
+    let (played, wrong) = (0u64, 0u64)
     for i in 0..lines.len() {
         let c = lines[i].split("\t")
-        if c.len() != 4u64 || c[0] != "FActiveSound::UpdateWaveInstances" { continue }
+        if c.len() != 4u64 || c[0] != "FActiveSound::UpdateWaveInstances" || (!only.is_empty() && !only.contains(c[1])) { continue }
+        played += 1u64
         let at = match files.cue(c[1]) {
             .Ok(k) => k
             .Err(e) => {
-                missing += 1u64
+                wrong += 1u64
                 std.sys.Stdio.eprintln("${c[1]}: $e")
                 continue
             }
         }
-        played += 1u64
         let ours = cue_like_ark(c[2].split(" ").map { x => answer_number(x) }, .Some(files.cues[at].clone()))
         let ark = c[3].split(" ").map { x => answer_number(x) }
         let same = ours.len() == ark.len()
@@ -269,6 +276,5 @@ fn cmd_cue_files(content_root: str, answers: str) -> u8 needs { std.sys.Fs, std.
         wrong += 1u64
         std.sys.Stdio.eprintln("${c[1]}: ${ours.len()} numbers, ARK ${ark.len()}; number $k differs: ${if k < ours.len() { ours[k] } else { 0.0f32 }}, ARK ${if k < ark.len() { ark[k] } else { 0.0f32 }}")
     }
-    std.sys.Stdio.eprintln("$played cues played from their files, $wrong not as ARK's, $missing not read")
-    if wrong + missing > 0u64 || played == 0u64 { 1u8 } else { 0u8 }
+    (played, wrong)
 }

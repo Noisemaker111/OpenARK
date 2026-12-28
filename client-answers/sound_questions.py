@@ -188,14 +188,14 @@ def play(a, files, cue_name, cue_props, parts, k):
                 keys = props.pop(field, {}).get("EditorCurveData", {}).get("Keys", [])
                 size, block = a.layouts.size("FRichCurveKey"), a.alloc(max(16, a.layouts.size("FRichCurveKey") * len(keys)))
                 for n, key in enumerate(keys):
-                    for name in KEY:
-                        a.set(block + size * n, "FRichCurveKey", name, key[name])
+                    for part in KEY:
+                        a.set(block + size * n, "FRichCurveKey", part, key[part])
                 at = obj + a.layouts.field(cls, field)[0] + a.layouts.field("FRuntimeFloatCurve", "EditorCurveData")[0]
                 a.write(at + a.layouts.field("FRichCurve", "Keys")[0], struct.pack("<Qii", block, len(keys), len(keys)))
                 curves += [len(keys), *(v if n in KEY[:3] else float(v) for key in keys for n, v in ((n, key[n]) for n in KEY))]
-        for name in list(props):
-            if name != "PreselectAtLevelLoad":
-                a.set(obj, cls, name, props.pop(name))
+        for field in list(props):
+            if field != "PreselectAtLevelLoad":
+                a.set(obj, cls, field, props.pop(field))
         numbers = {"Modulator": ["VolumeMin", "VolumeMax", "PitchMin", "PitchMax"], "Random": ["bRandomizeWithoutReplacement"], "Delay": ["DelayMin", "DelayMax"],
                    "Enveloper": ["LoopStart", "LoopEnd", "DurationAfterLoop", "LoopCount", "bLoopIndefinitely", "bLoop", "VolumeMin", "VolumeMax", "PitchMin", "PitchMax"],
                    "Doppler": ["DopplerIntensity"], "VehicleEngine": ["CurrentRPM", "CurrentMaxRPM"],
@@ -324,13 +324,15 @@ def cues(a, s):
                 sound, over = start(), False
         s.add(name, cue_name, numbers, heard)
 
-    seen, every = set(), []
+    alike, every = {}, []
     for cue_name, props, parts in sorted(files.cues, key=lambda c: c[0]):
-        key = graph(files, props, parts)
-        if key not in seen:
-            seen.add(key)
+        same = alike.setdefault(graph(files, props, parts), [])
+        if not same:
             every.append((cue_name, props, parts, len(every)))
+        same.append(cue_name)
     s.each(every, ask)
+    for same in alike.values():
+        s.proves(name, same[0], same)
 
 
 def c_rolls(seed, count):

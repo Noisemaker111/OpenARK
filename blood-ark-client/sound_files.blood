@@ -67,9 +67,11 @@ priv fn SoundFiles.cue_of(mut f: SoundFiles, d: DropDump, at: u64) -> Result<Sou
     .Ok(cue)
 }
 
+/// In the order of `SOUND_NODE_KINDS`.
+priv const SOUND_NODE_CLASSES: [str; 17] = ["SoundNodeWavePlayer", "SoundNodeModulator", "SoundNodeRandom", "SoundNodeMixer", "SoundNodeDelay", "SoundNodeLooping", "SoundNodeConcatenator", "SoundNodeEnveloper", "SoundNodeAttenuation", "SoundNodeModulatorContinuous", "SoundNodeParamCrossFade", "SoundNodeDistanceCrossFade", "SoundNodeDoppler", "SoundNodeLocalPlayer", "SoundNodeBranch", "SoundNodeVehicleEngine", "SoundNodeOscillator"]
+
 priv fn sound_node_kind(class_name: str) -> Option<SoundNodeKind> {
-    let names = ["WavePlayer", "Modulator", "Random", "Mixer", "Delay", "Looping", "Concatenator", "Enveloper", "Attenuation", "ModulatorContinuous", "ParamCrossFade", "DistanceCrossFade", "Doppler", "LocalPlayer", "Branch", "VehicleEngine", "Oscillator"]
-    for i in 0..names.len() { if class_name == "SoundNode${names[i]}" { return .Some(SOUND_NODE_KINDS[i]) } }
+    for i in 0..SOUND_NODE_CLASSES.len() { if class_name == SOUND_NODE_CLASSES[i] { return .Some(SOUND_NODE_KINDS[i]) } }
     .None
 }
 
