@@ -37,6 +37,11 @@ pub extern service Answers {
     @c_symbol("omc_most") fn most_() -> std.ffi.CFn<Code>
     @c_symbol("omc_split") fn split_() -> std.ffi.CFn<Code>
     @c_symbol("omc_put_text") fn put_text_() -> std.ffi.CFn<Code>
+    @c_symbol("omc_spawn") fn spawn_() -> std.ffi.CFn<Code>
+    @c_symbol("omc_load_record") fn load_record_() -> std.ffi.CFn<Code>
+    @c_symbol("omc_yes") fn yes_() -> std.ffi.CFn<Code>
+    @c_symbol("omc_loaded") fn loaded_() -> std.ffi.CFn<Code>
+    @c_symbol("omc_begin") fn begin_() -> std.ffi.CFn<Code>
     @c_symbol("omc_unknown") fn unknown_() -> std.ffi.CFn<Code>
 }
 
@@ -161,13 +166,73 @@ pub fn omc_run_text(object: u64, text: u64) -> u64 {
 
 /// StaticFindObject: what is loaded already.
 @c_fn("omc_find")
-pub fn omc_find(_base: u64, _outer: u64, text: u64) -> u64 {
+pub fn omc_find(_base: u64, outer: u64, text: u64) -> u64 {
     provide { std.Unsafe } {
         let g = game()
-        let name = class_in_path(text_at(text, 1000))
-        let at = if g.knows(name) { g.class_at(name, "") } else { 0 }
+        let path = text_at(text, 1000)
+        let name = class_in_path(path)
+        let at = if path == "/Engine/Transient" { g.transient } else if outer != 0 && outer != std.u64.MAX { g.named_in(outer, path) } else if g.knows(name) { g.class_at(name, "") } else { 0 }
         keep(move g)
         at
+    }
+}
+
+/// UWorld::SpawnActor.
+@c_fn("omc_spawn")
+pub fn omc_spawn(_world: u64, kind: u64, spot: u64, turn: u64, _how: u64) -> u64 {
+    provide { std.Unsafe } {
+        let g = game()
+        let class_name = g.class_named(kind)
+        let actor = g.make(class_name, "${class_name}_${g.objects.len()}", 0)
+        g.put_place(actor, place_at(spot, turn))
+        g.add_actor(actor)
+        keep(move g)
+        actor
+    }
+}
+
+/// UObjectSerializer::DeSerializeObject. The reader holds where the bytes are.
+@c_fn("omc_load_record")
+pub fn omc_load_record(reader: u64, _world: u64, actor: u64, _name: u64, _same: u64) -> u32 {
+    provide { std.Unsafe } {
+        let g = game()
+        let bytes = get64(reader + READER_BYTES)
+        let record: Vec<u8> = [get8(get64(bytes) + i) for i in 0..get32(bytes + 8).to_u64()]
+        let done = g.load_record(actor, record)
+        keep(move g)
+        if done { 1 } else { 0 }
+    }
+}
+
+/// FObjectReader: its byte array.
+priv const READER_BYTES: u64 = 0x78
+
+/// UObject::AreAllOutersValid: nothing here stands inside something that is gone.
+@c_fn("omc_yes")
+pub fn omc_yes() -> u32 { 1 }
+
+/// UObject::LoadedFromSaveGame.
+@c_fn("omc_loaded")
+pub fn omc_loaded(object: u64) {
+    provide { std.Unsafe } {
+        let g = game()
+        g.loaded_from_save(object)
+        keep(move g)
+    }
+}
+
+/// AActor::BeginPlay.
+@c_fn("omc_begin")
+pub fn omc_begin(actor: u64) {
+    provide { std.Unsafe } {
+        let g = game()
+        if g.is_a(actor, "PrimalDinoCharacter") {
+            g.begin_creature(actor)
+            g.settle_creature(actor)
+        } else {
+            g.note_unknown("how a ${g.class_of(actor)} starts")
+        }
+        keep(move g)
     }
 }
 
@@ -389,6 +454,12 @@ pub fn omc_unknown(which: u64) -> u64 {
 }
 
 priv const VTABLE_SLOTS: u64 = 1024
+/// Places in an object's own list of functions that a load goes through. The last, FinalLoadedFromSaveGame, seats riders
+/// and gives what is worn its buffs: neither is in the small world.
+priv const OUTERS_VALID: u64 = 58
+priv const LOADED_FROM_SAVE: u64 = 59
+priv const ALL_LOADED: u64 = 112
+priv const BEGIN_PLAY: u64 = 143
 /// UProperty::ImportText_Internal, among a property's own functions.
 priv const IMPORT_TEXT: u64 = 79
 
@@ -457,6 +528,11 @@ priv fn Game.place_functions(mut g: Game) needs { std.Unsafe, Answers } {
     answers.insert("GET_MAX_ITEM_QUANTITY", Answers.most_().raw())
     answers.insert("SERVER_SPLIT_ITEM_STACK", Answers.split_().raw())
     answers.insert("SET_MODS", Answers.set_mods_().raw())
+    answers.insert("SPAWN_ACTOR", Answers.spawn_().raw())
+    answers.insert("DESERIALIZE_OBJECT", Answers.load_record_().raw())
+    // what a record is read with is told by the record itself
+    answers.insert("ARCHIVE_CTOR", Answers.ready_().raw())
+    answers.insert("ARCHIVE_DTOR", Answers.ready_().raw())
     let unknown = Answers.unknown_().raw()
     // Some addresses are places inside a function, close to the start of another: the ones answered are written last.
     for turn in 0..3 {
@@ -475,12 +551,16 @@ priv fn Game.place_functions(mut g: Game) needs { std.Unsafe, Answers } {
             write_at(end, go_to(Answers.weak_get_().raw()))
             write_at(end + 0x60, go_to(Answers.weak_get_().raw()))
         }
+        // AActor::UpdateOverlaps: nothing here reaches into anything. Its first bytes end inside an instruction, and lead on
+        // to the root component, or past it when there is none
+        if f.name == "ACTOR_UPDATE_OVERLAPS" { write_at(end, [0xb6, 0xf6, 0xc3]); write_at(end + 8, [0xc3]) }
         if f.name == "GET_GAME_WORLD" { write_at(end + 9, go_to(Answers.world_().raw())) }
         if f.name == "FNAME_INIT_ANSI" { write_at(end, go_to(Answers.name_().raw())) }
     }
     g.vtable = g.heap.take(VTABLE_SLOTS * 8)
     for i in 0..VTABLE_SLOTS {
-        let code = if i == 34 { go_to(Answers.world_().raw()) } else if i == IMPORT_TEXT { go_to(Answers.put_text_().raw()) } else { go_to_with(unknown, i) }
+        let answer = if i == 34 { Answers.world_().raw() } else if i == IMPORT_TEXT { Answers.put_text_().raw() } else if i == OUTERS_VALID { Answers.yes_().raw() } else if i == LOADED_FROM_SAVE { Answers.loaded_().raw() } else if i == BEGIN_PLAY { Answers.begin_().raw() } else if i == ALL_LOADED { Answers.ready_().raw() } else { 0 }
+        let code = if answer != 0 { go_to(answer) } else { go_to_with(unknown, i) }
         let at = g.code.here()
         g.code.write(code)
         put64(g.vtable + i * 8, at)
@@ -500,6 +580,7 @@ priv fn Game.build_world(mut g: Game, scene: Scene, player: u64) -> Map<u64, u64
     g.time = scene.time
     g.started = scene.time
     g.world = g.make("World", "TheIsland", 0)
+    g.transient = g.make("Package", "Transient", 0)
     let level = g.make("Level", "PersistentLevel", g.world)
     put64(g.world + 0xf8, level)
     g.put_list(g.world + 0x270, [level])
@@ -518,8 +599,7 @@ priv fn Game.build_world(mut g: Game, scene: Scene, player: u64) -> Map<u64, u64
         if g.is_a(actor, "PrimalStructure") && g.slot(g.class_of(actor), "StructureID") is .Some(s) { numbered += 1; put32(actor + s.at, numbered) }
     }
     for actor in actors { if g.is_a(actor, "PrimalStructureBed") { g.list_bed(actor) } }
-    // UPrimalItem::InitItemPostLoad: a save says how worn a thing is as a share of what it can take
-    for item in g.every("PrimalItem") { if g.flag(item, "bUseItemDurability") && g.holding(item) != 0 { g.set(item, "ItemDurability", "${g.real(item, "SavedDurability") * g.quality_of(item, 2)}") } }
+    for item in g.every("PrimalItem") { if g.holding(item) != 0 { g.settle_worn(item) } }
     let body = made.lookup(player) ?? 0
     let mode = g.make("ShooterGameMode", "TestGameMode_C_0", 0)
     let state = g.make("ShooterGameState", "ShooterGameState_0", 0)
@@ -596,7 +676,7 @@ pub fn omc_id_text(out: u64, id: u64) {
 }
 
 /// A library loaded in its world, ready to be told what a player does.
-pub struct Stage { priv tick_at: u64, priv command_at: u64, priv dir: str, pub made: Map<u64, u64> }
+pub struct Stage { priv tick_at: u64, priv command_at: u64, priv dir: str, pub beside: str = "", pub made: Map<u64, u64> }
 
 pub fn open_stage(library: str, dir: str, fields: str, defaults: Scene, addresses: Vec<ProgramFunction>, scene: Scene, player: u64) -> Stage needs { Machine, Answers, std.Unsafe, std.mem.Arena, std.sys.Fs } fails { StageError } {
     if !map_program() { fail StageError { why: "the game's addresses are taken in this process" } }

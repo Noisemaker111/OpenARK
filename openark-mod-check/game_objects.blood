@@ -63,6 +63,8 @@ pub struct Game {
     pub next_item: u32
     /// The last thing a case gave somebody.
     pub given: u64
+    /// The package items stand in.
+    pub transient: u64
     /// The last arrow shot.
     pub arrow: u64
     pub later: Vec<Later>
@@ -192,8 +194,14 @@ pub fn Game.new(fields: Vec<GameClass>) -> Game {
     }
     Game {
         heap: Heap.new(), code: CodeRoom.new(), names: Map.new(), spellings: [], fields: move known, functions: move functions, shapes: [], shape_ids: Map.new(), records: Map.new()
-        objects: [], standing: [], looked_at: 0, paths: Map.new(), vtable: 0, world: 0, game_mode: 0, controller: 0, net_id_vtable: 0, time: 0.0, started: 0.0, clock: 0.0, own_code: 0, native: Map.new(), next_item: 7_000_000, given: 0, arrow: 0, later: [], memory: Map.new(), sent: [], called: Set.new(), addresses: [], unknown: [], log: []
+        objects: [], standing: [], looked_at: 0, paths: Map.new(), vtable: 0, world: 0, game_mode: 0, controller: 0, net_id_vtable: 0, time: 0.0, started: 0.0, clock: 0.0, own_code: 0, native: Map.new(), next_item: 7_000_000, given: 0, transient: 0, arrow: 0, later: [], memory: Map.new(), sent: [], called: Set.new(), addresses: [], unknown: [], log: []
     }
+}
+
+/// The living thing of that name inside another.
+pub fn Game.named_in(g: Game, outer: u64, name: str) -> u64 needs { std.Unsafe } {
+    for o in g.alive() { if get64(o + OBJECT_OUTER) == outer && g.name_at(o + OBJECT_NAME) == name { return o } }
+    0
 }
 
 /// The records every other one is made of, once there is memory to put them in.
@@ -201,6 +209,8 @@ pub fn Game.start_records(mut g: Game) needs { std.Unsafe } {
     put64(NAMES_AT, g.heap.take(256 * 8))
     let _ = g.name("None")
     for s in ["Object", "Field", "Struct", "Class", "ScriptStruct", "Function", "BlueprintGeneratedClass", "Package"] { let _ = g.record_of(s) }
+    // a Blueprint's class is a class
+    put64(g.record_of("BlueprintGeneratedClass") + STRUCT_SUPER, g.record_of("Class"))
 }
 
 /// A name's number. As in the game, a name has one spelling, the first it was seen with.
