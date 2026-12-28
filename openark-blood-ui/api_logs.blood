@@ -1,0 +1,568 @@
+namespace openark_ui
+
+// `logs`, `stream-stats`, `game status|crash|log` and the offline half of `game settings`: reads of
+// the payload's files in an install's `ShooterGame\Binaries\Win64\`.
+
+pub const PAYLOAD_LOG_FILE: str = "ark-render.log"
+priv const LOG_MAX_SCAN: u64 = 67108864u64
+
+priv fn mtime_ms(path: str) -> u64 needs { std.sys.Fs } {
+    let ns = try { std.sys.Fs.stat(path)?.modified.ns } catch { std.sys.IoError { .. } => 0i64 }
+    if ns <= 0i64 { 0u64 } else { (ns / 1_000_000i64).to_u64() }
+}
+
+/// `--tiny`/`--full`, else whichever install wrote a log or join state last.
+pub fn api_pick_win64(ctx: ApiCtx, tiny: bool, full: bool) -> Result<str, str> needs { std.sys.Fs, WinHostSys } {
+    if tiny && full { return .Err("Pick --tiny or --full, not both.") }
+    let inst = api_installs(ctx)
+    let t: Option<str> = .None
+    let f: Option<str> = .None
+    if inst.tiny_installed && inst.tiny_dir is .Some(d) { t = .Some(api_win64(d)) }
+    if inst.game_dir_valid && inst.game_dir is .Some(d) { f = .Some(api_win64(d)) }
+    let chosen: Option<str> = .None
+    if tiny {
+        chosen = t
+    } else if full {
+        chosen = f
+    } else {
+        let best = 0u64
+        for cand in [t ?? "", f ?? ""] {
+            if cand.is_empty() { continue }
+            let at = std.num.max(std.num.max(mtime_ms("${cand}\\${PAYLOAD_LOG_FILE}"), mtime_ms("${cand}\\${DIAG_LOG_FILE}")), mtime_ms("${cand}\\${JOIN_STATE_FILENAME}"))
+            if chosen.is_none() || at >= best {
+                chosen = .Some(cand.clone())
+                best = at
+            }
+        }
+    }
+    match chosen {
+        .Some(c) => .Ok(c.clone())
+        .None => .Err("No OpenARK install found (run `OpenARK.exe status`).")
+    }
+}
+
+/// The last `LOG_MAX_SCAN` bytes of a log as text; "" when unreadable.
+pub fn api_read_log(path: str) -> str needs { std.sys.Fs } {
+    let data = try { std.sys.Fs.read(path)? } catch { std.sys.IoError { .. } => return "" }
+    let start = if data.len() > LOG_MAX_SCAN { data.len() - LOG_MAX_SCAN } else { 0u64 }
+    let copy = std.bytes.Bytes.new()
+    copy.push_bytes(data.view_of()[start..data.len()])
+    copy.into_str_lossy()
+}
+
+/// Non-blank lines, oldest first.
+pub fn api_log_lines(text: str) -> Vec<str> {
+    let out: Vec<str> = []
+    for line in text.lines() {
+        if !line.trim().is_empty() { out.push(line.clone()) }
+    }
+    out
+}
+
+pub fn api_tail(lines: Vec<str>, n: u64) -> Vec<str> {
+    let out: Vec<str> = []
+    let start = if lines.len() > n { lines.len() - n } else { 0u64 }
+    for i in start..lines.len() { out.push(lines[i].clone()) }
+    out
+}
+
+pub fn api_is_json(line: str) -> bool {
+    try {
+        let _ = std.json.format_pretty(line)?
+        true
+    } catch { std.json.Bad { .. } => false }
+}
+
+priv fn age_field(mut w: std.json.Writer, name: str, path: str, now_ms: u64) needs { std.sys.Fs } {
+    let at = mtime_ms(path)
+    if at == 0u64 { w.field_null(name) } else { w.field_u64(name, if now_ms > at { (now_ms - at) / 1000u64 } else { 0u64 }) }
+}
+
+pub fn api_logs(ctx: ApiCtx, args: ApiArgs) -> Result<str, str> needs { std.sys.Fs, std.sys.Clock, WinHostSys } {
+    let dir = match api_pick_win64(ctx, args.flag("tiny"), args.flag("full")) {
+        .Ok(d) => d
+        .Err(e) => return .Err(e)
+    }
+    let n = std.num.min(args.number("tail") ?? 40u64, 5000u64)
+    let log_path = "${dir}\\${PAYLOAD_LOG_FILE}"
+    let diag_path = "${dir}\\${DIAG_LOG_FILE}"
+    let log = api_tail(api_log_lines(api_read_log(log_path)), n)
+    let events = api_tail(api_log_lines(api_read_log(diag_path)), n)
+    let now = unix_now_ms()
+    let w = std.json.Writer.with_capacity(8192u64)
+    w.object { mut w =>
+        w.field_str("dir", dir)
+        w.field_str("log_path", log_path)
+        age_field(mut w, "log_age_secs", log_path, now)
+        w.field_array("log") { mut w =>
+            for l in log { w.str(l) }
+        }
+        w.field_str("diag_path", diag_path)
+        age_field(mut w, "diag_age_secs", diag_path, now)
+        w.field_array("events") { mut w =>
+            for l in events {
+                if api_is_json(l) { mcp_raw(mut w, l) } else { w.str(l) }
+            }
+        }
+    }
+    .Ok(w.finish())
+}
+
+/// The newest diag line of `kind`.
+pub fn api_latest_event(lines: Vec<str>, kind: str) -> Option<str> {
+    let i = lines.len()
+    while i > 0u64 {
+        i -= 1u64
+        if !lines[i].contains(kind) || !api_is_json(lines[i]) { continue }
+        let bytes = std.bytes.of_str(lines[i])
+        if api_field(std.json.Cursor.new(bytes.view_of()), "kind") == kind { return .Some(lines[i].clone()) }
+    }
+    .None
+}
+
+pub fn api_stream_stats(ctx: ApiCtx, args: ApiArgs) -> Result<str, str> needs { std.sys.Fs, std.sys.Clock, WinHostSys } {
+    let dir = match api_pick_win64(ctx, args.flag("tiny"), args.flag("full")) {
+        .Ok(d) => d
+        .Err(e) => return .Err(e)
+    }
+    let diag_path = "${dir}\\${DIAG_LOG_FILE}"
+    let lines = api_log_lines(api_read_log(diag_path))
+    let w = std.json.Writer.with_capacity(2048u64)
+    w.object { mut w =>
+        w.field_str("diag_path", diag_path)
+        age_field(mut w, "diag_age_secs", diag_path, unix_now_ms())
+        w.field_bool("game_running", win_process_running("ShooterGame.exe"))
+        for kind in ["stream_stats", "heartbeat"] {
+            match api_latest_event(lines, kind) {
+                .Some(l) => {
+                    w.key(kind)
+                    mcp_raw(mut w, l)
+                }
+                .None => w.field_null(kind)
+            }
+        }
+    }
+    .Ok(w.finish())
+}
+
+// ---------- game status / crash ----------
+
+priv fn explicit_or_picked(ctx: ApiCtx, args: ApiArgs) -> Result<str, str> needs { std.sys.Fs, WinHostSys } {
+    let w = args.str_or_empty("win64")
+    if !w.trim().is_empty() { return .Ok(w.trim()) }
+    api_pick_win64(ctx, args.flag("tiny"), args.flag("full"))
+}
+
+pub fn api_status_json(snap: JoinSnapshot, running: bool, typed: bool, line: str, title: str) -> str {
+    let w = std.json.Writer.with_capacity(128u64)
+    w.object { mut w =>
+        w.field_bool("typed", typed)
+        w.field_bool("running", running)
+        w.field_str("line", line)
+        w.field_str("title", title)
+    }
+    let head = w.finish()
+    let body = std.json.encode(snap)
+    "${head[0u64..(head.len() - 1u64)]},${body[1u64..body.len()]}"
+}
+
+pub fn api_game_status(ctx: ApiCtx, args: ApiArgs) -> Result<str, str>
+    needs { std.sys.Fs, std.sys.Env, std.sys.Clock, WinHostSys }
+{
+    let explicit = !args.str_or_empty("win64").trim().is_empty()
+    let app_state = ""
+    if !explicit && !args.flag("full") && app_data_dir() is .Some(d) { app_state = "${d}\\${JOIN_STATE_FILENAME}" }
+    let win64 = ""
+    match explicit_or_picked(ctx, args) {
+        .Ok(w) => { win64 = w }
+        .Err(e) => {
+            if app_state.is_empty() || !api_exists(app_state) { return .Err(e) }
+        }
+    }
+    let pids = api_pids_named("ShooterGame.exe")
+    let running = pids.len() > 0u64
+    // The newest of the install's state file and the app's own.
+    let found: Option<JoinSnapshot> = .None
+    let paths: Vec<str> = []
+    if !win64.is_empty() { paths.push("${win64}\\${JOIN_STATE_FILENAME}") }
+    if !app_state.is_empty() { paths.push(app_state.clone()) }
+    for path in paths {
+        let .Some(raw) = fs_try_read_text(path) else { continue }
+        let .Some(snap) = parse_join_snapshot(raw) else { continue }
+        let newer = match found { .Some(f) => snap.updated_unix_ms > f.updated_unix_ms, .None => true }
+        if newer { found = .Some(move snap) }
+    }
+    let now = unix_now_ms()
+    match move found {
+        .Some(snap) => {
+            let crash: Option<GameCrash> = .None
+            if !running && !win64.is_empty() {
+                crash = read_game_crash(crash_logs_dir(win64), if snap.started_unix_ms > 5000u64 { snap.started_unix_ms - 5000u64 } else { 0u64 }, now)
+            }
+            // A state file from a finished session is not an app still launching.
+            if running || snap.owner != "app" || now >= snap.started_unix_ms + PROCESS_START_GRACE_MS {
+                reconcile_join(mut snap, running, .None, move crash, now)
+            }
+            .Ok(api_status_json(snap, running, true, join_line(snap), join_title(snap)))
+        }
+        .None => {
+            let snap = JoinSnapshot {}
+            if pids.len() > 0u64 { snap.pid = .Some(pids[0u64].to_u64()) }
+            if running {
+                snap.stage = "boot_game"
+                .Ok(api_status_json(snap, true, false, "ARK is running; no join state yet.", "Starting ARK"))
+            } else {
+                .Ok(api_status_json(snap, false, false, "ARK is closed.", "Idle"))
+            }
+        }
+    }
+}
+
+pub fn api_game_crash(ctx: ApiCtx, args: ApiArgs) -> Result<str, str> needs { std.sys.Fs, std.sys.Clock, WinHostSys } {
+    let win64 = match explicit_or_picked(ctx, args) {
+        .Ok(w) => w
+        .Err(e) => return .Err(e)
+    }
+    let logs = crash_logs_dir(win64)
+    if logs.is_empty() { return .Err("No Saved/Logs folder beside this install.") }
+    let now = unix_now_ms()
+    let found = read_game_crash(logs, 0u64, now)
+    let w = std.json.Writer.with_capacity(1024u64)
+    w.object { mut w =>
+        w.field_str("win64", win64)
+        match found {
+            .Some(c) => {
+                w.field_object("crash") { mut w =>
+                    w.field_str("headline", c.headline)
+                    w.field_u64("exception_code", c.code)
+                    w.field_array("frames") { mut w =>
+                        for f in c.frames { w.str(f) }
+                    }
+                    w.field_bool("symbolized", false)
+                }
+                w.field_u64("age_secs", if now > c.at_ms { (now - c.at_ms) / 1000u64 } else { 0u64 })
+                w.field_str("note", "Frames are module+offset: this app has no ShooterGame.pdb symbols.")
+            }
+            .None => {
+                w.field_null("crash")
+                w.field_null("age_secs")
+                w.field_str("note", "No crash files in ${logs}.")
+            }
+        }
+    }
+    .Ok(w.finish())
+}
+
+// ---------- game log ----------
+
+priv fn days_from_civil(year: i64, month: i64, day: i64) -> i64 {
+    let y = if month <= 2i64 { year - 1i64 } else { year }
+    let era = y / 400i64
+    let yoe = y - era * 400i64
+    let mp = if month > 2i64 { month - 3i64 } else { month + 9i64 }
+    let doy = (153i64 * mp + 2i64) / 5i64 + day - 1i64
+    era * 146097i64 + yoe * 365i64 + yoe / 4i64 - yoe / 100i64 + doy - 719468i64
+}
+
+priv fn digits(n: u64, width: u64) -> str {
+    let s = "${n}"
+    while s.len() < width { s = "0${s}" }
+    s
+}
+
+/// `2026-12-14T18:55:12.345Z` for unix ms.
+pub fn api_iso_utc(ms: u64) -> str {
+    let z = ms / 86400000u64 + 719468u64
+    let rem = ms % 86400000u64
+    let era = z / 146097u64
+    let doe = z - era * 146097u64
+    let yoe = (doe - doe / 1460u64 + doe / 36524u64 - doe / 146096u64) / 365u64
+    let doy = doe - (365u64 * yoe + yoe / 4u64 - yoe / 100u64)
+    let mp = (5u64 * doy + 2u64) / 153u64
+    let d = doy - (153u64 * mp + 2u64) / 5u64 + 1u64
+    let m = if mp < 10u64 { mp + 3u64 } else { mp - 9u64 }
+    let y = yoe + era * 400u64 + (if m <= 2u64 { 1u64 } else { 0u64 })
+    "${digits(y, 4u64)}-${digits(m, 2u64)}-${digits(d, 2u64)}T${digits(rem / 3600000u64, 2u64)}:${digits(rem / 60000u64 % 60u64, 2u64)}:${digits(rem / 1000u64 % 60u64, 2u64)}.${digits(rem % 1000u64, 3u64)}Z"
+}
+
+/// `10m`/`2h`/`30s`/`1d` before `now_ms`, an ISO UTC time, or unix seconds.
+pub fn api_parse_when(raw: str, now_ms: u64) -> Result<u64, str> {
+    let s = raw.trim()
+    let bad = "not a time: \"${s}\" (use 10m, 2h, 1d, 2026-12-14T18:00:00Z or unix seconds)"
+    if s.is_empty() { return .Err(bad) }
+    let last = s.byte(s.len() - 1u64)
+    if last == 's' || last == 'm' || last == 'h' || last == 'd' {
+        if api_parse_u64(s[0u64..(s.len() - 1u64)].clone()) is .Some(n) {
+            let mult = if last == 's' { 1000u64 } else if last == 'm' { 60000u64 } else if last == 'h' { 3600000u64 } else { 86400000u64 }
+            let back = n * mult
+            return .Ok(if now_ms > back { now_ms - back } else { 0u64 })
+        }
+    }
+    if s.len() == 10u64 && api_parse_u64(s) is .Some(secs) { return .Ok(secs * 1000u64) }
+    let t = if s.ends_with("Z") { s[0u64..(s.len() - 1u64)].clone() } else { s.clone() }
+    let halves = t.replace(" ", "T").split("T")
+    let date = halves[0u64].split("-")
+    if date.len() != 3u64 || halves.len() > 2u64 { return .Err(bad) }
+    let time = if halves.len() == 2u64 { halves[1u64].clone() } else { "00:00:00" }
+    let frac_parts = time.split(".")
+    let hms = frac_parts[0u64].split(":")
+    if hms.len() > 3u64 { return .Err(bad) }
+    let nums: Vec<u64> = []
+    for p in [date[0u64].clone(), date[1u64].clone(), date[2u64].clone()] {
+        let .Some(n) = api_parse_u64(p) else { return .Err(bad) }
+        nums.push(n)
+    }
+    let secs = 0u64
+    for i in 0..3u64 {
+        let v = 0u64
+        if i < hms.len() {
+            let .Some(n) = api_parse_u64(hms[i]) else { return .Err(bad) }
+            v = n
+        }
+        secs = secs * 60u64 + v
+    }
+    let ms = 0u64
+    if frac_parts.len() > 1u64 {
+        let f = "${frac_parts[1u64]}000"
+        let .Some(n) = api_parse_u64(f[0u64..3u64].clone()) else { return .Err(bad) }
+        ms = n
+    }
+    let days = days_from_civil(nums[0u64].to_i64(), nums[1u64].to_i64(), nums[2u64].to_i64())
+    if days < 0i64 { return .Err(bad) }
+    .Ok((days.to_u64() * 86400u64 + secs) * 1000u64 + ms)
+}
+
+/// `[+   1234ms] text` -> (1234, "text").
+pub fn api_split_stamp(line: str) -> Option<(u64, str)> {
+    if !line.starts_with("[+") { return .None }
+    let parts = line.split("ms]")
+    if parts.len() < 2u64 { return .None }
+    let .Some(ms) = api_parse_u64(parts[0u64][2u64..parts[0u64].len()].trim()) else { return .None }
+    let cut = parts[0u64].len() + 3u64
+    .Some((ms, line[cut..line.len()].trim()))
+}
+
+pub fn api_grep_matches(line: str, pattern: str) -> bool {
+    if pattern.is_empty() { return true }
+    let l = ascii_lower(line)
+    for p in pattern.split("|") {
+        if !p.is_empty() && l.contains(ascii_lower(p)) { return true }
+    }
+    false
+}
+
+priv fn diag_stamp(line: str) -> Option<u64> {
+    let bytes = std.bytes.of_str(line)
+    api_parse_u64(api_field(std.json.Cursor.new(bytes.view_of()), "t_ms"))
+}
+
+/// The newest session: everything after the last drop in the stamp, as parallel (ms, line) lists.
+pub fn api_current_session(lines: Vec<str>, diag: bool, mut stamps: Vec<u64>, mut kept: Vec<str>) {
+    let last: Option<u64> = .None
+    for line in lines {
+        let own: Option<u64> = if diag { diag_stamp(line) } else { match api_split_stamp(line) { .Some(p) => .Some(p.0), .None => .None } }
+        let ms = match own {
+            .Some(v) => v
+            .None => match last { .Some(v) => v, .None => continue }
+        }
+        if last is .Some(prev) && ms < prev {
+            stamps.clear()
+            kept.clear()
+        }
+        last = .Some(ms)
+        stamps.push(ms)
+        kept.push(line.clone())
+    }
+}
+
+pub fn api_game_log(ctx: ApiCtx, args: ApiArgs) -> Result<str, str> needs { std.sys.Fs, std.sys.Clock, WinHostSys } {
+    let dir = match api_pick_win64(ctx, args.flag("tiny"), args.flag("full")) {
+        .Ok(d) => d
+        .Err(e) => return .Err(e)
+    }
+    let diag = args.flag("diag")
+    let path = "${dir}\\${if diag { DIAG_LOG_FILE } else { PAYLOAD_LOG_FILE }}"
+    if !api_exists(path) { return .Err("${path}: file not found") }
+    let stamps: Vec<u64> = []
+    let kept: Vec<str> = []
+    api_current_session(api_log_lines(api_read_log(path)), diag, mut stamps, mut kept)
+    let end = mtime_ms(path)
+    let tail_stamp = if stamps.len() > 0u64 { stamps[stamps.len() - 1u64] } else { 0u64 }
+    let start = if end > tail_stamp { end - tail_stamp } else { 0u64 }
+    let now = unix_now_ms()
+    let from = 0u64
+    let to = 0xFFFF_FFFF_FFFFu64
+    if args.text("since") is .Some(s) {
+        match api_parse_when(s, now) {
+            .Ok(v) => { from = v }
+            .Err(e) => return .Err(e)
+        }
+    }
+    if args.text("until") is .Some(s) {
+        match api_parse_when(s, now) {
+            .Ok(v) => { to = v }
+            .Err(e) => return .Err(e)
+        }
+    }
+    let pattern = args.str_or_empty("grep")
+    let hits: Vec<str> = []
+    for i in 0..kept.len() {
+        let at = start + stamps[i]
+        if at < from || at > to || !api_grep_matches(kept[i], pattern) { continue }
+        let body = match api_split_stamp(kept[i]) { .Some(p) => p.1.clone(), .None => kept[i].clone() }
+        hits.push("${api_iso_utc(at)}  ${body}")
+    }
+    let shown = api_tail(hits, std.num.min(args.number("tail") ?? 200u64, 20000u64))
+    let w = std.json.Writer.with_capacity(8192u64)
+    w.object { mut w =>
+        w.field_str("path", path)
+        w.field_str("session_start", api_iso_utc(start))
+        w.field_bool("game_running", win_process_running("ShooterGame.exe"))
+        w.field_array("lines") { mut w =>
+            for l in shown { w.str(l) }
+        }
+        w.field_u64("matched", hits.len())
+    }
+    .Ok(w.finish())
+}
+
+// ---------- GameUserSettings.ini ----------
+
+priv fn section_of(line: str) -> Option<str> {
+    let t = line.trim()
+    if t.len() >= 2u64 && t.starts_with("[") && t.ends_with("]") { .Some(t[1u64..(t.len() - 1u64)].trim()) } else { .None }
+}
+
+priv fn key_of(line: str) -> Option<(str, str)> {
+    let t = line.trim()
+    if t.is_empty() || t.starts_with(";") || t.starts_with("#") || !t.contains("=") { return .None }
+    let k = t.split("=")[0u64].clone()
+    .Some((k.trim(), t[(k.len() + 1u64)..t.len()].trim()))
+}
+
+pub fn api_ini_pairs(text: str) -> Vec<(str, str)> {
+    let out: Vec<(str, str)> = []
+    let section = ""
+    for raw in text.lines() {
+        if section_of(raw) is .Some(s) {
+            section = s
+            continue
+        }
+        if key_of(raw) is .Some(kv) { out.push(("${section}.${kv.0}", kv.1.clone())) }
+    }
+    out
+}
+
+priv fn find_ini_line(lines: Vec<str>, any_section: bool, section: str, key: str) -> Option<u64> {
+    let current = ""
+    for i in 0..lines.len() {
+        if section_of(lines[i]) is .Some(s) {
+            current = s
+            continue
+        }
+        if key_of(lines[i]) is .Some(kv) && kv.0 == key && (any_section || current == section) { return .Some(i) }
+    }
+    .None
+}
+
+/// `text` with `Section.Key` (or a bare key already present) set to `value`, CRLF line ends.
+pub fn api_ini_set(text: str, key: str, value: str) -> Result<str, str> {
+    if key.is_empty() || value.contains("\n") || value.contains("\r") { return .Err("Bad settings key/value.") }
+    let lines: Vec<str> = []
+    for l in text.lines() { lines.push(l.clone()) }
+    let replace: Option<u64> = .None
+    let insert: Option<u64> = .None
+    let written = ""
+    let dots = key.split(".")
+    let section = ""
+    for cut in 0..(dots.len() - 1u64) {
+        section = if cut == 0u64 { dots[0u64].clone() } else { "${section}.${dots[cut]}" }
+        let known = false
+        for l in lines {
+            if section_of(l) is .Some(s) && s == section { known = true }
+        }
+        if !known { continue }
+        let k = key[(section.len() + 1u64)..key.len()].clone()
+        written = "${k}=${value}"
+        replace = find_ini_line(lines, false, section, k)
+        if replace.is_none() {
+            let at = lines.len()
+            let inside = false
+            for i in 0..lines.len() {
+                if section_of(lines[i]) is .Some(s) {
+                    if inside {
+                        at = i
+                        break
+                    }
+                    inside = s == section
+                }
+            }
+            insert = .Some(at)
+        }
+        break
+    }
+    if replace.is_none() && insert.is_none() {
+        replace = find_ini_line(lines, true, "", key)
+        written = "${key}=${value}"
+        if replace.is_none() { return .Err("No '${key}' in this file. Keys look like Section.Key; run `OpenARK.exe game settings` to list them.") }
+    }
+    let out = ""
+    for i in 0..lines.len() {
+        if insert is .Some(at) && at == i {
+            out.push(written)
+            out.push("\r\n")
+        }
+        if replace is .Some(at) && at == i { out.push(written) } else { out.push(lines[i]) }
+        out.push("\r\n")
+    }
+    if insert is .Some(at) && at == lines.len() {
+        out.push(written)
+        out.push("\r\n")
+    }
+    .Ok(out)
+}
+
+pub fn api_settings_json(source: str, pairs: Vec<(str, str)>, file: str) -> str {
+    let w = std.json.Writer.with_capacity(2048u64)
+    w.object { mut w =>
+        w.field_str("source", source)
+        w.field_array("settings") { mut w =>
+            for p in pairs {
+                w.array { mut w =>
+                    w.str(p.0)
+                    w.str(p.1)
+                }
+            }
+        }
+        if file.is_empty() { w.field_null("file") } else { w.field_str("file", file) }
+    }
+    w.finish()
+}
+
+pub fn api_settings_file(ctx: ApiCtx, args: ApiArgs, key: str, value: str) -> Result<str, str>
+    needs { std.sys.Fs, WinHostSys }
+{
+    let path = args.str_or_empty("ini")
+    if path.is_empty() {
+        let tiny = args.flag("tiny")
+        let full = args.flag("full")
+        if tiny && full { return .Err("Pick --tiny or --full, not both.") }
+        let inst = api_installs(ctx)
+        let t: Option<str> = if inst.tiny_installed { inst.tiny_dir.clone() } else { .None }
+        let f: Option<str> = if inst.game_dir_valid { inst.game_dir.clone() } else { .None }
+        let root = if tiny { t } else if full { f } else if t.is_some() { t } else { f }
+        let .Some(root) = root else { return .Err("No OpenARK install found (run `OpenARK.exe status`), or pass --ini <path>.") }
+        path = "${root}\\ShooterGame\\Saved\\Config\\WindowsNoEditor\\GameUserSettings.ini"
+    }
+    let .Some(text) = fs_try_read_text(path) else { return .Err("Could not read ${path}.") }
+    if !key.is_empty() {
+        match api_ini_set(text, key, value) {
+            .Ok(next) => {
+                if !atomic_write_json_file(path, next) { return .Err("Could not write ${path}.") }
+                text = next
+            }
+            .Err(e) => return .Err(e)
+        }
+    }
+    .Ok(api_settings_json("ini", api_ini_pairs(text), path))
+}

@@ -1,0 +1,194 @@
+namespace openark_ui
+
+// The command API: parsing and the MCP table, then commands against temp installs, recorded diag
+// lines and recorded agent replies. Nothing here reads this PC's Steam or talks to a game.
+
+priv fn parsed(name: str, tokens: Vec<str>) -> Result<ApiArgs, str> {
+    let .Some(c) = api_find(name) else { return .Err("no such command") }
+    api_parse_args(c, tokens)
+}
+
+priv fn put(path: str, text: str) -> bool needs { std.sys.Fs } {
+    try {
+        if parent_dir_of(path) is .Some(dir) { std.sys.Fs.make_dir_all(dir)? }
+        std.sys.Fs.write(path, std.bytes.of_str(text))?
+        true
+    } catch { std.sys.IoError { .. } => false }
+}
+
+priv fn at(json: str, key: str) -> str {
+    let bytes = std.bytes.of_str(json)
+    api_field(std.json.Cursor.new(bytes.view_of()), key)
+}
+
+priv fn count(json: str, key: str) -> u64 {
+    let bytes = std.bytes.of_str(json)
+    match api_sub(std.json.Cursor.new(bytes.view_of()), key) {
+        .Some(c) => api_elems(c).len()
+        .None => 0u64
+    }
+}
+
+priv fn temp_ctx(root: str) -> ApiCtx {
+    ApiCtx { globals_steam_root: .Some("${root}\\steam"), game_dir_override: .Some("${root}\\ARK"), stream_dir_override: .Some("${root}\\tiny"), stdin_free: false }
+}
+
+test "every command parses its own row, and the MCP tools come from the same table" {
+    let commands = api_commands()
+    assert commands.len() == 48u64
+    for c in commands {
+        for a in api_arg_specs(c) { assert a.kind == "p" || a.kind == "f" || a.kind == "t" || a.kind == "n" }
+        let schema = api_input_schema(c)
+        assert api_is_json(schema)
+    }
+    let tools = mcp_tools_list()
+    assert api_is_json(tools) && count(tools, "tools") == commands.len()
+    assert api_mcp_name("game level-up") == "game_level_up"
+    assert api_mcp_name("stream-stats") == "stream_stats"
+
+    assert parsed("join", ["The Island", "--tiny", "--no-launch"]) is .Ok(a) && a.str_or_empty("server") == "The Island" && a.flag("tiny") && a.flag("no_launch") && !a.flag("full")
+    assert parsed("logs", ["--tail=5"]) is .Ok(a) && a.number("tail") == .Some(5u64)
+    assert parsed("logs", ["--tail", "x"]) is .Err(e) && e.contains("needs a number")
+    assert parsed("logs", ["--nope"]) is .Err(e) && e.contains("Unknown argument")
+    assert parsed("join", []) is .Err(e) && e == "Missing <server>"
+    assert parsed("stop", ["extra"]) is .Err(_)
+    assert parsed("stop", ["--force=yes"]) is .Err(_)
+
+    let obj = std.bytes.of_str("{\"server\":\"a:1\",\"tiny\":true,\"full\":false}")
+    let .Some(join) = api_find("join") else { assert false; return }
+    assert api_args_from_json(join, std.json.Cursor.new(obj.view_of())) is .Ok(a) && a.flag("tiny") && !a.flag("full") && a.str_or_empty("server") == "a:1"
+    let bad = std.bytes.of_str("{\"server\":\"a:1\",\"mode\":1}")
+    assert api_args_from_json(join, std.json.Cursor.new(bad.view_of())) is .Err(e) && e.contains("unknown field `mode`")
+}
+
+test "the command line is claimed only for commands, and old shortcut flags still open the window" {
+    assert api_claims(["status", "--json"])
+    assert api_claims(["--game", "ase", "game", "state"])
+    assert api_claims(["mcp"])
+    assert api_claims(["--help"])
+    assert api_claims(["--cli", "--json"])
+    assert api_claims(["diagnostics"])
+    assert !api_claims([])
+    assert !api_claims(["--page", "mods"])
+    assert !api_claims(["--game", "ase"])
+    assert !api_claims(["--stream-url", "steam://x", "--simulate-steam-running"])
+    assert !api_claims(["openark://join/1.2.3.4:27015"])
+    assert api_app_argv(["--game", "ase", "--stream-url", "u", "--page", "mods"]).len() == 2u64
+    let shot = api_app_argv(["--screenshot", "a.png", "--screenshot-tab", "servers"])
+    assert shot.len() == 2u64 && shot[0u64] == "--screenshot-servers" && shot[1u64] == "a.png"
+    assert api_match_words(["game", "state"]) is .Some(m) && m.0 == "game state" && m.1 == 2u64
+    assert api_match_words(["diagnostics"]) is .Some(m) && m.0 == "diagnostics status"
+    assert api_match_words(["game"]).is_none()
+}
+
+test "commands about installs and logs answer from the folders they are pointed at" {
+    provide { std.sys.Host, std.tasks.PoolTasks, WinHostSys, WinDpapiSys, WinApiSys } {
+        let tmp = try { std.r#test.TempDir.with_prefix("openark-api")? } catch { std.sys.IoError { .. } => { assert false; return } }
+        defer std.r#test.TempDir.close_quiet(move tmp)
+        let root = tmp.path()
+        let ctx = temp_ctx(root)
+        let win64 = api_win64("${root}\\ARK")
+        assert put("${win64}\\ShooterGame.exe", "x")
+        assert put("${win64}\\ark-render.log", "[+   10ms] old session\n[+    5ms] boot\n[+   20ms] mods ready\n")
+        assert put("${win64}\\ark-render-diag.jsonl", "{\"t_ms\":1,\"kind\":\"heartbeat\",\"n\":1}\n{\"t_ms\":2,\"kind\":\"stream_stats\",\"bytes\":7}\n")
+
+        let none = ApiArgs {}
+        assert api_run(ctx, "status", none) is .Ok(j) && at(j, "game_dir_valid") == "yes" && at(j, "perf_installed") == "no" && at(j, "ready_to_join") == "no" && at(j, "app_version") == APP_VERSION
+        assert api_run(ctx, "verify", none) is .Ok(j) && at(j, "ok") == "yes" && count(j, "issues") == 0u64
+        assert api_run(ctx, "tiny status", none) is .Ok(j) && api_is_json(j)
+
+        assert parsed("logs", ["--full", "--tail", "2"]) is .Ok(a)
+        assert api_run(ctx, "logs", a) is .Ok(j) && count(j, "log") == 2u64 && count(j, "events") == 2u64
+        assert parsed("stream-stats", ["--full"]) is .Ok(a)
+        assert api_run(ctx, "stream-stats", a) is .Ok(j) && j.contains("\"bytes\":7")
+        assert parsed("game log", ["--full", "--grep", "MODS"]) is .Ok(a)
+        assert api_run(ctx, "game log", a) is .Ok(j) && at(j, "matched") == "1" && j.contains("mods ready") && !j.contains("old session")
+
+        assert parsed("servers", ["--no-query"]) is .Ok(a)
+        assert api_run(ctx, "servers", a) is .Ok(j) && j.starts_with("[")
+        assert api_run(ctx, "mods install", none) is .Err(e) && e.contains("not in this build")
+    }
+}
+
+test "offline game settings edit the named ini and keep the other keys" {
+    provide { std.sys.Host, std.tasks.PoolTasks, WinHostSys, WinDpapiSys, WinApiSys } {
+        let tmp = try { std.r#test.TempDir.with_prefix("openark-ini")? } catch { std.sys.IoError { .. } => { assert false; return } }
+        defer std.r#test.TempDir.close_quiet(move tmp)
+        let ini = "${tmp.path()}\\GameUserSettings.ini"
+        assert put(ini, "[ScalabilityGroups]\nsg.ViewDistanceQuality=3\n[Other]\nKeep=1\n")
+        assert parsed("game settings", ["--ini", ini, "--set", "ScalabilityGroups.sg.ViewDistanceQuality=0"]) is .Ok(a)
+        assert api_run(temp_ctx(tmp.path()), "game settings", a) is .Ok(j) && at(j, "source") == "ini"
+        let after = fs_try_read_text(ini) ?? ""
+        assert after.contains("sg.ViewDistanceQuality=0") && after.contains("Keep=1")
+        assert parsed("game settings", ["--ini", ini, "--set", "Nope=1"]) is .Ok(a)
+        assert api_run(temp_ctx(tmp.path()), "game settings", a) is .Err(e) && e.contains("No 'Nope'")
+    }
+}
+
+test "launch helpers, server names and times read as v0.1.x did" {
+    assert api_local_game("TheIsland", "1,22") == .Ok("TheIsland?GameModIds=1,22")
+    assert api_local_game("The Island", "") is .Err(_)
+    assert api_resolve_in(api_cluster(), "example.org:27015") is .Ok(s) && s.query == 27015u16
+    assert api_resolve_in(api_cluster(), "nonsense") is .Err(_)
+    assert api_pick_tiny(true, true, false, true, true, true) is .Err(_)
+    assert api_pick_tiny(false, false, true, true, true, true) == .Ok(true)
+    assert api_iso_utc(0u64) == "1970-01-01T00:00:00.000Z"
+    assert api_parse_when("1970-01-02T00:00:00Z", 0u64) == .Ok(86400000u64)
+    assert api_parse_when("2m", 200000u64) == .Ok(80000u64)
+    assert api_parse_when("soon", 0u64) is .Err(_)
+}
+
+test "agent requests, recorded replies, diag events and goto steps" {
+    assert parsed("game move", []) is .Ok(a)
+    assert api_build_request("game move", a) is .Ok(r) && r.0.starts_with("{\"op\":\"move\"") && r.0.contains("\"ms\":1000")
+    assert parsed("game browser", ["--filter", "nope"]) is .Ok(a)
+    assert api_build_request("game browser", a) is .Err(e) && e.contains("not a server type")
+    assert parsed("game click", ["resume"]) is .Ok(a)
+    assert api_build_request("game click", a) == .Ok(("{\"op\":\"ui_click\",\"target\":\"resume\"}", 10u64))
+
+    let reply = "{\"ok\":true,\"state\":{\"phase\":\"in_world\",\"map\":\"TheIsland\",\"fps\":60}}"
+    assert api_checked_reply(reply) is .Ok(_)
+    assert api_checked_reply("{\"ok\":false,\"error\":\"no pawn\"}") == .Err("no pawn")
+    assert api_checked_reply("garbage") is .Err(_)
+    assert api_reply_phase(reply) == "in_world"
+    let out = api_response_json(reply, "")
+    assert api_is_json(out) && at(out, "ok") == "yes" && out.contains("\"ui\":null")
+    let bytes = std.bytes.of_str(out)
+    assert api_agent_text(std.json.Cursor.new(bytes.view_of())).contains("phase: in_world")
+
+    let .Some(e) = api_event_from_diag("{\"t_ms\":9,\"kind\":\"ui_dialog\",\"dialog\":{\"kind\":\"password\",\"title\":\"Enter\",\"message\":\"Password\"}}") else { assert false; return }
+    assert e.kind == "dialog" && api_event_matches(e, "dialog:password") && api_event_matches(e, "any") && !api_event_matches(e, "death")
+    assert api_event_from_diag("{\"t_ms\":9,\"kind\":\"frame\"}").is_none()
+    assert api_until_valid("screen:main_menu") is .Ok(_)
+    assert api_until_valid("nonsense") is .Err(_)
+
+    assert api_goto_goal("server:1.2.3.4:27015") == .Ok(("in-world", "1.2.3.4:27015"))
+    assert api_goto_goal("moon") is .Err(_)
+    assert api_next_edge("main-menu", "in-world") == .Some(("join", "in-world"))
+    assert api_next_edge("dialog:error", "main-menu") == .Some(("close", "main-menu"))
+    assert api_next_edge("in-world", "in-world").is_none()
+    assert api_screen_key("main_menu", "") == "main-menu"
+}
+
+test "PNG screenshots carry correct CRCs" {
+    assert api_crc32(std.bytes.of_str("123456789").view_of()) == 0xCBF4_3926u32
+    let bgra: Vec<u8> = [1u8, 2u8, 3u8, 255u8]
+    let png = api_png_from_bgra(1u64, 1u64, bgra.view_of())
+    // signature + IHDR(25) + IDAT(12 + 2 + 5 + 4 + 4) + IEND(12)
+    assert png.len() == 8u64 + 25u64 + 27u64 + 12u64
+    assert png[0u64] == 0x89u8 && png[1u64] == 'P'
+}
+
+test "the MCP server answers initialize, tools/list, tools/call and unknown methods" {
+    provide { std.sys.Host, std.tasks.PoolTasks, WinHostSys, WinDpapiSys, WinApiSys } {
+        let tmp = try { std.r#test.TempDir.with_prefix("openark-mcp")? } catch { std.sys.IoError { .. } => { assert false; return } }
+        defer std.r#test.TempDir.close_quiet(move tmp)
+        let ctx = temp_ctx(tmp.path())
+        assert mcp_handle(ctx, "{\"jsonrpc\":\"2.0\",\"method\":\"notifications/initialized\"}").is_none()
+        assert mcp_handle(ctx, "{\"jsonrpc\":\"2.0\",\"id\":1,\"method\":\"initialize\",\"params\":{}}") is .Some(r) && r.contains("\"protocolVersion\":\"2025-06-18\"")
+        assert mcp_handle(ctx, "{\"jsonrpc\":\"2.0\",\"id\":2,\"method\":\"tools/list\"}") is .Some(r) && r.contains("\"game_screenshot\"")
+        assert mcp_handle(ctx, "{\"jsonrpc\":\"2.0\",\"id\":3,\"method\":\"tools/call\",\"params\":{\"name\":\"verify\",\"arguments\":{}}}") is .Some(r) && r.contains("\"isError\":false") && r.contains("structuredContent")
+        assert mcp_handle(ctx, "{\"jsonrpc\":\"2.0\",\"id\":4,\"method\":\"nope\"}") is .Some(r) && r.contains("-32601")
+        assert mcp_handle(ctx, "not json") is .Some(r) && r.contains("-32700")
+    }
+}

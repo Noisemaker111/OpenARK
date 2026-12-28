@@ -1,0 +1,506 @@
+namespace openark_ui
+
+// `servers`, `join`, `launch` and `stop`: the v0.1.20 command API's checks and arguments, with the
+// game started detached so it survives the CLI or agent that asked.
+
+pub struct ApiServer {
+    pub name: str
+    pub address: str
+    pub query: u16
+    pub map: str = ""
+    pub last_played: u64 = 0u64
+}
+
+pub fn ApiServer.copy_server(s: ApiServer) -> ApiServer {
+    ApiServer { name: s.name.clone(), address: s.address.clone(), query: s.query, map: s.map.clone(), last_played: s.last_played }
+}
+
+pub fn api_cluster() -> Vec<ApiServer> {
+    let out: Vec<ApiServer> = []
+    let maps: [str; 6] = ["The Island", "Ragnarok", "Aberration", "Extinction", "Genesis", "Genesis 2"]
+    let ports: [u16; 6] = [7777u16, 7783u16, 7785u16, 7787u16, 7791u16, 7795u16]
+    let queries: [u16; 6] = [27015u16, 27018u16, 27019u16, 27020u16, 27022u16, 27024u16]
+    for i in 0..6u64 {
+        out.push(ApiServer { name: "Noisemakerjon", address: "play.ark.noisemakerjon.com:${ports[i]}", query: queries[i], map: maps[i].clone() })
+    }
+    out
+}
+
+priv fn known_server(list: Vec<ApiServer>, address: str, query: u16) -> bool {
+    for s in list {
+        if s.address == address && s.query == query { return true }
+    }
+    false
+}
+
+priv fn vdf_value(doc: VdfDoc, node: i64, key: str) -> str {
+    if doc.find_child(node, key) is .Some(i) { return doc.nodes[i.to_u64()].str_val.clone() }
+    ""
+}
+
+/// Steam's `serverbrowser_hist.vdf`: history entries that were played, and every favorite.
+pub fn api_parse_history(raw: str, mut out: Vec<ApiServer>) {
+    let doc = parse_vdf(raw)
+    for i in 0..doc.nodes.len() {
+        let section = doc.nodes[i].parent
+        if section < 0i64 || !doc.nodes[i].is_map { continue }
+        let kind = ascii_lower(doc.nodes[section.to_u64()].key)
+        if kind != "history" && kind != "favorites" { continue }
+        let node = i.to_i64()
+        if vdf_value(doc, node, "appid") != "346110" { continue }
+        let address = vdf_value(doc, node, "address")
+        let parts = address.split(":")
+        if parts.len() != 2u64 || parts[0u64].split(".").len() != 4u64 { continue }
+        let port = api_parse_u64(parts[1u64]) ?? 0u64
+        let time = api_parse_u64(vdf_value(doc, node, "LastPlayed")) ?? 0u64
+        if port == 0u64 || port > 65535u64 || (kind == "history" && time == 0u64) { continue }
+        let name = vdf_value(doc, node, "name")
+        if name.len() > 80u64 { name = name[0u64..name.floor_char_boundary(80u64)].clone() }
+        let host = "${parts[0u64]}:0"
+        if known_server(out, host, port.to_u16()) { continue }
+        out.push(ApiServer { name: if name.is_empty() { address.clone() } else { name }, address: host, query: port.to_u16(), last_played: time })
+    }
+}
+
+/// Recent servers first (newest played), then the cluster maps not already listed.
+pub fn api_choices(inst: ApiInstalls) -> Vec<ApiServer> needs { std.sys.Fs } {
+    let found: Vec<ApiServer> = []
+    if inst.game_dir is .Some(game) {
+        if fs_try_read_text("${game}\\ShooterGame\\Saved\\Config\\WindowsNoEditor\\GameUserSettings.ini") is .Some(ini) {
+            for line in ini.lines() {
+                let t = line.trim()
+                if !t.starts_with("LastJoinedSessionPerCategory=") { continue }
+                let v = ascii_lower(t[29u64..t.len()].replace("\"", "").trim())
+                for s in api_cluster() {
+                    if ascii_lower("${s.name} - ${s.map}") == v && !known_server(found, s.address, s.query) { found.push(s.copy_server()) }
+                }
+            }
+        }
+    }
+    if inst.steam_root is .Some(root) {
+        let newest = ""
+        let newest_ns = 0i64
+        let users = try { std.sys.Fs.list("${root}\\userdata")? } catch { std.sys.IoError { .. } => [] }
+        for user in users {
+            let path = "${root}\\userdata\\${user.name}\\7\\remote\\serverbrowser_hist.vdf"
+            let ns = try { std.sys.Fs.stat(path)?.modified.ns } catch { std.sys.IoError { .. } => continue }
+            if newest.is_empty() || ns > newest_ns {
+                newest = path
+                newest_ns = ns
+            }
+        }
+        if !newest.is_empty() && fs_try_read_text(newest) is .Some(raw) {
+            let history: Vec<ApiServer> = []
+            api_parse_history(raw, mut history)
+            for s in history {
+                if !known_server(found, s.address, s.query) { found.push(s.copy_server()) }
+            }
+        }
+    }
+    // Newest first; equal times keep their order.
+    let out: Vec<ApiServer> = []
+    let taken: Vec<bool> = []
+    for _ in 0..found.len() { taken.push(false) }
+    for _ in 0..found.len() {
+        let best: Option<u64> = .None
+        for i in 0..found.len() {
+            if taken[i] { continue }
+            match best {
+                .Some(b) => if found[i].last_played > found[b].last_played { best = .Some(i) }
+                .None => { best = .Some(i) }
+            }
+        }
+        if best is .Some(b) {
+            taken[b] = true
+            out.push(found[b].copy_server())
+        }
+    }
+    for s in api_cluster() {
+        if !known_server(out, s.address, s.query) { out.push(s.copy_server()) }
+    }
+    out
+}
+
+pub fn api_host_of(address: str) -> str {
+    address.split(":")[0u64].clone()
+}
+
+/// `host:query_port`: what `join` accepts.
+pub fn api_target_of(s: ApiServer) -> str { "${api_host_of(s.address)}:${s.query}" }
+
+/// A map or server name, `Name - Map`, a listed address, or any `host:query_port`.
+pub fn api_resolve_in(list: Vec<ApiServer>, raw: str) -> Result<ApiServer, str> {
+    let want = raw.trim()
+    let low = ascii_lower(want)
+    for s in list {
+        let listed = !s.address.ends_with(":0") && ascii_lower(s.address) == low
+        if (!s.map.is_empty() && ascii_lower(s.map) == low) || ascii_lower("${s.name} - ${s.map}") == low || listed || ascii_lower(api_target_of(s)) == low {
+            return .Ok(s.copy_server())
+        }
+    }
+    let parts = want.split(":")
+    if parts.len() != 2u64 { return .Err("Unknown server '${want}'. Use a map name from `OpenARK.exe servers` or host:query_port.") }
+    let port = api_parse_u64(parts[1u64]) ?? 0u64
+    if port == 0u64 || port > 65535u64 { return .Err("Bad port in '${want}'.") }
+    let host = parts[0u64].clone()
+    let ok = !host.is_empty()
+    for i in 0..host.len() {
+        let c = host.byte(i)
+        if !((c >= 'a' && c <= 'z') || (c >= 'A' && c <= 'Z') || (c >= '0' && c <= '9') || c == '.' || c == '-') { ok = false }
+    }
+    if !ok { return .Err("Bad server address '${want}'.") }
+    .Ok(ApiServer { name: want, address: "${host}:0", query: port.to_u16() })
+}
+
+pub fn api_resolve(ctx: ApiCtx, raw: str) -> Result<ApiServer, str> needs { std.sys.Fs, WinHostSys } {
+    api_resolve_in(api_choices(api_installs(ctx)), raw)
+}
+
+pub fn api_servers(ctx: ApiCtx, args: ApiArgs) -> Result<str, str>
+    needs { std.tasks.Tasks, std.sys.Fs, std.sys.Net, std.sys.Dns, std.sys.Poll, std.sys.Clock, WinHostSys }
+{
+    let list = api_choices(api_installs(ctx))
+    let query = !args.flag("no_query")
+    let replies: Vec<Option<LiveServerReply>> = []
+    if query {
+        let targets: Vec<ServerTarget> = []
+        for s in list {
+            let port = api_parse_u64(s.address.split(":")[1u64]) ?? 0u64
+            targets.push(ServerTarget { host: api_host_of(s.address), game_port: port.to_u16(), query_port: s.query })
+        }
+        replies = query_servers_parallel(targets, 1600u64)
+    }
+    let cluster = api_cluster()
+    let w = std.json.Writer.with_capacity(4096u64)
+    w.array { mut w =>
+        for i in 0..list.len() {
+            w.object { mut w =>
+                let s = list[i]
+                let map = s.map.clone()
+                let online = false
+                let players = 0u64
+                let max_players = 0u64
+                let ping = 0u64
+                let locked = false
+                if query && i < replies.len() && replies[i] is .Some(r) {
+                    online = true
+                    if !r.info.map_raw.is_empty() { map = r.info.map_raw.clone() }
+                    players = r.info.players
+                    max_players = r.info.max_players
+                    ping = r.info.ping_ms
+                    locked = r.info.locked
+                }
+                w.field_str("name", s.name)
+                w.field_str("map", map)
+                w.field_str("target", api_target_of(s))
+                w.field_str("address", s.address)
+                w.field_u64("query_port", s.query.to_u64())
+                w.field_bool("cluster", known_server(cluster, s.address, s.query))
+                w.field_u64("last_played", s.last_played)
+                if query { w.field_bool("online", online) } else { w.field_null("online") }
+                if online {
+                    w.field_u64("players", players)
+                    w.field_u64("max_players", max_players)
+                    w.field_u64("ping_ms", ping)
+                    w.field_bool("locked", locked)
+                } else {
+                    w.field_null("players")
+                    w.field_null("max_players")
+                    w.field_null("ping_ms")
+                    w.field_null("locked")
+                }
+            }
+        }
+    }
+    .Ok(w.finish())
+}
+
+// ---------- launch arguments ----------
+
+priv fn name_chars(s: str, extra: u8) -> bool {
+    if s.is_empty() || s.len() > 64u64 { return false }
+    for i in 0..s.len() {
+        let c = s.byte(i)
+        if !((c >= 'a' && c <= 'z') || (c >= 'A' && c <= 'Z') || (c >= '0' && c <= '9') || c == '_' || c == extra) { return false }
+    }
+    true
+}
+
+/// `<Map>` or `<Map>?GameModIds=<ids>`.
+pub fn api_local_game(map: str, mods: str) -> Result<str, str> {
+    if !name_chars(map, '_') { return .Err("Bad map name '${map}' (example: TheIsland).") }
+    let ids = mods.trim()
+    if ids.is_empty() { return .Ok(map.clone()) }
+    for id in ids.split(",") {
+        if id.is_empty() || id.len() > 20u64 || api_parse_u64(id).is_none() { return .Err("Bad mod list '${ids}' (example: 1404697612,731604991).") }
+    }
+    .Ok("${map}?GameModIds=${ids}")
+}
+
+/// The exact ShooterGame.exe arguments; a password never goes here.
+pub fn api_game_args(skip_intro: bool, origin: str, map: str, offline: bool, unattended: bool) -> Vec<str> {
+    let args: Vec<str> = []
+    if !map.is_empty() { args.push("${map}?listen") }
+    if offline { args.push("-arkoffline") }
+    if unattended { args.push("-unattended") }
+    if !origin.is_empty() { args.push("-arkstream=${origin}") }
+    args.push("-NoBattlEye")
+    if skip_intro { args.push("-nosplash") }
+    args
+}
+
+/// Explicit flags first, then the Tiny setting, then whatever is ready. True = Tiny.
+pub fn api_pick_tiny(tiny: bool, full: bool, preferred: bool, tiny_ready: bool, full_ready: bool, game_dir_valid: bool) -> Result<bool, str> {
+    if tiny && full { return .Err("Pick --tiny or --full, not both.") }
+    if tiny { return .Ok(true) }
+    if full { return .Ok(false) }
+    if preferred && tiny_ready { return .Ok(true) }
+    if full_ready { return .Ok(false) }
+    if tiny_ready { return .Ok(true) }
+    if game_dir_valid { return .Ok(false) }
+    .Err("Nothing to start: install OpenARK (`OpenARK.exe install --perf`) or Tiny (`OpenARK.exe tiny install`).")
+}
+
+/// ARK started from this OpenARK's own installs; another install's game is not listed.
+pub fn api_own_game_pids(ctx: ApiCtx) -> Vec<u32> needs { std.sys.Fs, WinHostSys, WinApiSys } {
+    let inst = api_installs(ctx)
+    let roots: Vec<str> = []
+    if inst.game_dir is .Some(d) { roots.push(ascii_lower(api_win64(d))) }
+    if inst.tiny_dir is .Some(d) { roots.push(ascii_lower(api_win64(d))) }
+    let out: Vec<u32> = []
+    for pid in api_pids_named("ShooterGame.exe") {
+        if api_exe_of(pid) is .Some(exe) && parent_dir_of(exe) is .Some(dir) && roots.contains(ascii_lower(dir)) { out.push(pid) }
+    }
+    out
+}
+
+struct ApiStart {
+    tiny_flag: bool
+    full_flag: bool
+    map: str = ""
+    server: Option<ApiServer> = .None
+    password: str = ""
+    desktop: str = ""
+    unattended: bool = false
+    no_launch: bool = false
+}
+
+priv fn started_json(pid: u32, via: str, no_launch: bool, tiny: bool, exe: str, args: Vec<str>, server: str, join_id: str, ticket: bool) -> str {
+    let w = std.json.Writer.with_capacity(1024u64)
+    w.object { mut w =>
+        w.field_u64("pid", pid.to_u64())
+        w.field_str("via", via)
+        w.field_bool("no_launch", no_launch)
+        w.field_str("install", if tiny { "tiny" } else { "full" })
+        w.field_str("exe", exe)
+        w.field_array("args") { mut w =>
+            for a in args { w.str(a) }
+        }
+        if server.is_empty() { w.field_null("server") } else { w.field_str("server", server) }
+        if !join_id.is_empty() { w.field_str("join_id", join_id) }
+        if ticket { w.field_str("password_ticket", JOIN_REQUEST_FILENAME) } else { w.field_null("password_ticket") }
+    }
+    w.finish()
+}
+
+priv fn start(ctx: ApiCtx, req: ApiStart) -> Result<str, str> needs { std.sys.Fs, std.sys.Env, std.sys.Stdio, std.sys.Clock, WinHostSys, WinApiSys } {
+    if !req.desktop.is_empty() && !name_chars(req.desktop, '-') { return .Err("Bad desktop name '${req.desktop}' (example: openark-accept).") }
+    let inst = api_installs(ctx)
+    let tiny_ready = inst.tiny_installed && inst.tiny_dir is .Some(d) && readiness_gap(d).is_none()
+    let full_ready = inst.perf_installed && inst.game_dir_valid
+    let tiny = match api_pick_tiny(req.tiny_flag, req.full_flag, api_tiny_preferred(ctx), tiny_ready, full_ready, inst.game_dir_valid) {
+        .Ok(t) => t
+        .Err(e) => return .Err(e)
+    }
+    let origin = ""
+    let root: Option<str> = .None
+    if tiny {
+        if !tiny_ready {
+            let why = match inst.tiny_dir {
+                .Some(d) => if inst.tiny_installed { readiness_gap(d) ?? "readiness check failed" } else { "no readiness report (Tiny was never installed here)" }
+                .None => "the Tiny folder is missing or not a Tiny install"
+            }
+            return .Err("Tiny is not ready: ${why}. Run `OpenARK.exe tiny status` for the full report.")
+        }
+        root = inst.tiny_dir.clone()
+        if inst.tiny_dir is .Some(d) {
+            let .Some(url) = api_tiny_origin(d) else { return .Err("Tiny installation unavailable.") }
+            if !url.starts_with("https://") && !url.starts_with("steam://") { return .Err("Run `OpenARK.exe tiny install` again to update Tiny.") }
+            origin = url
+        }
+    } else {
+        if !inst.game_dir_valid { return .Err("ARK's Steam folder was not found. Pick it in the app (Folder…) or use --tiny.") }
+        root = inst.game_dir.clone()
+    }
+    let .Some(dir) = root else { return .Err("Game folder not found.") }
+    let win64 = api_win64(dir)
+    for pid in api_pids_named("ShooterGame.exe") {
+        if api_exe_of(pid) is .Some(exe) && parent_dir_of(exe) is .Some(p) && ascii_lower(p) == ascii_lower(win64) {
+            return .Err("ARK is already running from this install. Run `OpenARK.exe stop` first.")
+        }
+    }
+    // Check, install or repair the patch before anything starts.
+    if ensure_launch_ready(api_fix_env(ctx), dir, inst.steam_root.clone()) is .Err(e) { return .Err(e) }
+    let issues = api_issues(api_installs(ctx))
+    if issues.len() > 0u64 {
+        return .Err("Patch files changed (${issues[0u64].message}). Run `OpenARK.exe verify`, then `OpenARK.exe repair`.")
+    }
+    let exe = "${win64}\\ShooterGame.exe"
+    let skip_intro = if resolve_game_options_path() is .Some(p) { !parse_game_options(fs_try_read_text(p) ?? "")[7u64] } else { api_launcher_bool(ctx, "skip_intro", true) }
+    let server = match req.server { .Some(s) => api_target_of(s), .None => "" }
+    let args = api_game_args(skip_intro, origin, req.map, false, req.unattended)
+    if req.no_launch {
+        return .Ok(started_json(0u32, "not_launched", true, tiny, exe, args, server, "", false))
+    }
+    if !(ctx.steam_running_override ?? win_process_running("steam.exe")) {
+        if inst.steam_root is .Some(steam) && api_exists("${steam}\\steam.exe") {
+            let _ = api_spawn_detached("${steam}\\steam.exe", [], steam, "")
+            return .Err("Steam was closed; opening it now. Run this again once Steam is signed in.")
+        }
+        return .Err("Open Steam and sign in first.")
+    }
+    let join_id = ""
+    let has_password = !req.password.is_empty()
+    let request_path = "${win64}\\${JOIN_REQUEST_FILENAME}"
+    if req.server is .Some(s) {
+        join_id = "j-${unix_now_ms()}-${WinHostSys.current_process_id()}"
+        let json = api_join_request_json(join_id, s, req.password, unix_now_ms())
+        if !atomic_write_json_file(request_path, json) { return .Err("Could not queue this join. Check the game folder.") }
+    }
+    let spawned = match api_spawn_detached(exe, args, win64, req.desktop) {
+        .Ok(p) => p
+        .Err(e) => {
+            if !join_id.is_empty() { let _ = fs_try_remove(request_path) }
+            return .Err(e)
+        }
+    }
+    if req.server is .Some(s) {
+        let snap = launch_snapshot(join_id, unix_now_ms(), if s.map.is_empty() { s.name } else { s.map }, s.map, tiny, unix_now_ms())
+        snap.source = "cli_join"
+        snap.pid = .Some(spawned.pid.to_u64())
+        let _ = write_join_snapshot("${win64}\\${JOIN_STATE_FILENAME}", snap)
+        if has_password {
+            // The password leaves the disk once the game has read it, exited, or 120 s passed.
+            for _ in 0u64..480u64 {
+                if !api_exists(request_path) || api_wait_exit(spawned.pid, 250u32) { break }
+            }
+            let _ = fs_try_remove(request_path)
+        }
+    }
+    let via = if spawned.broke_away { "breakaway_from_job" } else { "explorer_parent" }
+    .Ok(started_json(spawned.pid, via, false, tiny, exe, args, server, join_id, has_password))
+}
+
+/// `openark-join-request.json`, as the payload reads it.
+pub fn api_join_request_json(join_id: str, s: ApiServer, password: str, started_ms: u64) -> str {
+    let label = if !s.map.is_empty() { s.map.clone() } else if !s.name.is_empty() { s.name.clone() } else { s.address.clone() }
+    let w = std.json.Writer.with_capacity(256u64)
+    w.object { mut w =>
+        w.field_u64("schema", 1u64)
+        w.field_str("join_id", join_id)
+        w.field_str("source", "cli_join")
+        w.field_str("server_label", label)
+        w.field_str("address", s.address)
+        w.field_u64("query_port", s.query.to_u64())
+        if !s.map.is_empty() { w.field_str("expected_map", s.map) }
+        if !password.is_empty() { w.field_str("password", password) }
+        w.field_u64("started_unix_ms", started_ms)
+    }
+    w.finish()
+}
+
+/// The password the app saved for this server, "" when none.
+pub fn api_saved_password(s: ApiServer) -> str needs { std.sys.Fs, std.sys.Env, WinDpapiSys } {
+    let .Some(path) = resolve_password_store_path() else { return "" }
+    let parts = s.address.split(":")
+    if parts.len() != 2u64 { return "" }
+    let port = api_parse_u64(parts[1u64]) ?? 0u64
+    let map = load_passwords_from(path)
+    // The app keys by `host:game_port|query_port`, the v0.1.x launcher by `address|query_port`.
+    map.lookup(server_key(parts[0u64], port.to_u16(), s.query)) ?? (map.lookup("${s.address}|${s.query}") ?? "")
+}
+
+pub fn api_stdin_line(ctx: ApiCtx, flag: str) -> Result<str, str> needs { std.sys.Stdio, WinHostSys } {
+    if !ctx.stdin_free { return .Err("--${flag} is CLI only (MCP uses stdin for the protocol).") }
+    .Ok(api_read_line() ?? "")
+}
+
+pub fn api_check_password(pw: str) -> Result<(), str> {
+    if pw.contains("|") || pw.contains("\n") { return .Err("Server passwords cannot contain '|'.") }
+    .Ok(())
+}
+
+pub fn api_join(ctx: ApiCtx, args: ApiArgs) -> Result<str, str>
+    needs { std.sys.Fs, std.sys.Env, std.sys.Stdio, std.sys.Clock, WinHostSys, WinDpapiSys, WinApiSys }
+{
+    let server = match api_resolve(ctx, args.str_or_empty("server")) {
+        .Ok(s) => move s
+        .Err(e) => return .Err(e)
+    }
+    let password = ""
+    if args.flag("password_stdin") {
+        match api_stdin_line(ctx, "password-stdin") {
+            .Ok(p) => { password = p }
+            .Err(e) => return .Err(e)
+        }
+        if api_check_password(password) is .Err(e) { return .Err(e) }
+    } else {
+        password = api_saved_password(server)
+    }
+    start(ctx, ApiStart { tiny_flag: args.flag("tiny"), full_flag: args.flag("full"), server: .Some(move server), password, desktop: args.str_or_empty("desktop"), no_launch: args.flag("no_launch") })
+}
+
+pub fn api_launch(ctx: ApiCtx, args: ApiArgs) -> Result<str, str>
+    needs { std.sys.Fs, std.sys.Env, std.sys.Stdio, std.sys.Clock, WinHostSys, WinApiSys }
+{
+    if args.flag("mods") && !args.flag("map") { return .Err("--mods needs --map (a local game).") }
+    let local = ""
+    if args.text("map") is .Some(map) {
+        match api_local_game(map, args.str_or_empty("mods")) {
+            .Ok(l) => { local = l }
+            .Err(e) => return .Err(e)
+        }
+    }
+    start(ctx, ApiStart { tiny_flag: args.flag("tiny"), full_flag: args.flag("full"), map: local, desktop: args.str_or_empty("desktop"), unattended: args.flag("unattended"), no_launch: args.flag("no_launch") })
+}
+
+pub fn api_stop(ctx: ApiCtx, args: ApiArgs) -> Result<str, str> needs { std.sys.Fs, WinHostSys, WinApiSys } {
+    let pids: Vec<u32> = []
+    if args.number("pid") is .Some(p) {
+        if p > 4294967295u64 { return .Err("--pid ${p} is out of range.") }
+        let pid = p.to_u32()
+        let named = match api_exe_of(pid) { .Some(e) => ascii_lower(e).ends_with("\\shootergame.exe"), .None => false }
+        if win_process_alive(pid) && !named { return .Err("pid ${pid} is not ShooterGame.exe.") }
+        if named { pids.push(pid) }
+    } else {
+        pids = api_own_game_pids(ctx)
+    }
+    let forced = false
+    if pids.len() > 0u64 {
+        let ms = std.num.min(args.number("timeout") ?? 20u64, 600u64).to_u32() * 1000u32
+        for p in pids { api_request_close(p) }
+        let closed = true
+        for p in pids {
+            if !api_wait_exit(p, ms) { closed = false }
+        }
+        if !closed && args.flag("force") {
+            for p in pids {
+                if win_process_alive(p) && win_terminate_process(p) { forced = true }
+            }
+            closed = true
+            for p in pids {
+                if !api_wait_exit(p, 5000u32) { closed = false }
+            }
+        }
+        if !closed { return .Err("ARK is still running. Use `OpenARK.exe stop --force`.") }
+    }
+    let w = std.json.Writer.with_capacity(128u64)
+    w.object { mut w =>
+        w.field_array("pids") { mut w =>
+            for p in pids { w.u64(p.to_u64()) }
+        }
+        w.field_bool("closed", true)
+        w.field_bool("forced", forced)
+    }
+    .Ok(w.finish())
+}

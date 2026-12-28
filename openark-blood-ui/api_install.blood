@@ -1,0 +1,882 @@
+namespace openark_ui
+
+// API commands about what is installed: status, verify, repair, install, uninstall, tiny,
+// mods status, update and diagnostics. JSON keys are the v0.1.20 command API's.
+
+/// Everything a command needs besides its own arguments.
+pub struct ApiCtx {
+    pub globals_steam_root: Option<str> = .None
+    pub game_dir_override: Option<str> = .None
+    pub stream_dir_override: Option<str> = .None
+    pub payload_dir_override: Option<str> = .None
+    pub stream_url: Option<str> = .None
+    pub steam_running_override: Option<bool> = .None
+    pub local_app_data: Option<str> = .None
+    /// False under MCP, where stdin carries the protocol.
+    pub stdin_free: bool = true
+}
+
+pub fn api_context(g: ApiGlobals, stdin_free: bool) -> ApiCtx needs { std.sys.Env } {
+    ApiCtx {
+        globals_steam_root: g.steam_root.clone()
+        game_dir_override: g.game_dir.clone()
+        stream_dir_override: g.stream_dir.clone()
+        payload_dir_override: g.payload_dir.clone()
+        stream_url: g.stream_url.clone()
+        steam_running_override: g.steam_running
+        local_app_data: std.sys.Env.var("LOCALAPPDATA")
+        stdin_free
+    }
+}
+
+pub fn api_exists(path: str) -> bool needs { std.sys.Fs } {
+    try { std.sys.Fs.exists(path)? } catch { std.sys.IoError { .. } => false }
+}
+
+pub fn api_win64(root: str) -> str { "${root}\\ShooterGame\\Binaries\\Win64" }
+
+/// The installs this call acts on.
+pub struct ApiInstalls {
+    pub steam_root: Option<str> = .None
+    pub libraries: Vec<str> = []
+    pub game_dir: Option<str> = .None
+    pub game_dir_valid: bool = false
+    pub tiny_dir: Option<str> = .None
+    pub tiny_installed: bool = false
+    pub perf_installed: bool = false
+}
+
+pub fn api_installs(ctx: ApiCtx) -> ApiInstalls needs { std.sys.Fs, WinHostSys } {
+    let out = ApiInstalls {}
+    out.steam_root = match ctx.globals_steam_root {
+        .Some(r) => .Some(r.clone())
+        .None => resolve_steam_root_live()
+    }
+    if out.steam_root is .Some(root) { out.libraries = steam_libraries(root) }
+    match ctx.game_dir_override {
+        .Some(d) => { out.game_dir = .Some(d.clone()) }
+        .None => {
+            for lib in out.libraries {
+                let cand = "${lib}\\steamapps\\common\\ARK"
+                if api_exists("${api_win64(cand)}\\ShooterGame.exe") {
+                    out.game_dir = .Some(cand)
+                    break
+                }
+            }
+        }
+    }
+    if out.game_dir is .Some(d) { out.game_dir_valid = api_exists("${api_win64(d)}\\ShooterGame.exe") }
+    match ctx.stream_dir_override {
+        .Some(d) => { out.tiny_dir = .Some(d.clone()) }
+        .None => {
+            if api_saved_tiny_folder(ctx) is .Some(d) {
+                out.tiny_dir = .Some(d)
+            } else if out.steam_root is .Some(root) {
+                out.tiny_dir = .Some(default_tiny_dir(root, out.libraries, out.game_dir ?? ""))
+            }
+        }
+    }
+    if out.tiny_dir is .Some(d) { out.tiny_installed = api_exists("${d}\\${TINY_RECEIPT}") }
+    if out.game_dir_valid && out.game_dir is .Some(d) {
+        out.perf_installed = api_exists("${api_win64(d)}\\${PATCHER_RECEIPT_FILE}") && api_exists("${api_win64(d)}\\d3d11.dll")
+    }
+    out
+}
+
+/// The Tiny folder the app remembered, while it still holds a Tiny Install.
+priv fn api_saved_tiny_folder(ctx: ApiCtx) -> Option<str> needs { std.sys.Fs } {
+    let .Some(lad) = ctx.local_app_data else { return .None }
+    let .Some(raw) = fs_try_read_text("${lad}\\OpenARK\\tiny-folder.json") else { return .None }
+    let bytes = std.bytes.of_str(raw)
+    let dir = try { std.json.Cursor.new(bytes.view_of()).as_str()? } catch { std.json.Bad { .. } => return .None }
+    if api_exists("${dir}\\${TINY_RECEIPT}") { .Some(dir) } else { .None }
+}
+
+pub fn api_tiny_preferred(ctx: ApiCtx) -> bool needs { std.sys.Fs } {
+    api_launcher_bool(ctx, "tiny_install", false)
+}
+
+pub fn api_launcher_bool(ctx: ApiCtx, key: str, fallback: bool) -> bool needs { std.sys.Fs } {
+    let .Some(lad) = ctx.local_app_data else { return fallback }
+    let .Some(raw) = fs_try_read_text("${lad}\\OpenARK\\launcher.json") else { return fallback }
+    let bytes = std.bytes.of_str(raw)
+    std.json.Cursor.new(bytes.view_of()).bool_or(key, fallback) catch { std.json.Bad { .. } => fallback }
+}
+
+pub fn api_tiny_origin(dir: str) -> Option<str> needs { std.sys.Fs } {
+    let .Some(raw) = fs_try_read_text("${dir}\\${TINY_RECEIPT}") else { return .None }
+    let bytes = std.bytes.of_str(raw)
+    let url = std.json.Cursor.new(bytes.view_of()).str_or("stream_origin_url", "") catch { std.json.Bad { .. } => return .None }
+    if url.is_empty() { .None } else { .Some(url) }
+}
+
+priv fn payload_of(dir: Option<str>) -> Option<u64> needs { std.sys.Fs } {
+    let .Some(d) = dir else { return .None }
+    let active = read_loader_versions(api_win64(d)).1
+    if active == 0u64 { .None } else { .Some(active) }
+}
+
+pub fn api_fix_env(ctx: ApiCtx) -> FixEnv needs { WinHostSys } {
+    live_fix_env(ctx.local_app_data.clone())
+}
+
+/// The payload files this exe ships or holds (`--payload-dir` overrides).
+priv fn held_files(ctx: ApiCtx) -> Option<ClientFiles> needs { std.sys.Fs, WinHostSys } {
+    if ctx.payload_dir_override is .Some(dir) { return files_from_dir(dir, owner_pubkey()) }
+    local_client_files(api_fix_env(ctx))
+}
+
+priv fn json_opt_text(mut w: std.json.Writer, name: str, v: Option<str>) {
+    match v {
+        .Some(s) => w.field_str(name, s)
+        .None => w.field_null(name)
+    }
+}
+
+priv fn json_opt_num(mut w: std.json.Writer, name: str, v: Option<u64>) {
+    match v {
+        .Some(n) => w.field_u64(name, n)
+        .None => w.field_null(name)
+    }
+}
+
+priv fn json_strs(mut w: std.json.Writer, name: str, v: Vec<str>) {
+    w.field_array(name) { mut w =>
+        for s in v { w.str(s) }
+    }
+}
+
+// ---------- verify ----------
+
+pub struct ApiIssue {
+    pub scope: str
+    pub kind: str
+    pub rel_path: str
+    pub path: str
+    pub message: str
+}
+
+priv fn scope_issues(scope: str, dir: str) -> Vec<ApiIssue> needs { std.sys.Fs } {
+    let out: Vec<ApiIssue> = []
+    let report = verify_openark_patch(dir)
+    for message in report.issues {
+        let kind = "invalid_loader_state"
+        let rel = ""
+        if message.starts_with("Missing file: ") {
+            kind = "missing"
+            rel = message[14u64..message.len()].clone()
+        } else if message.starts_with("Changed file: ") {
+            kind = "modified"
+            rel = message[14u64..message.len()].clone()
+        }
+        let path = if rel.is_empty() { "" } else { "${api_win64(dir)}\\${rel.replace("/", "\\")}" }
+        out.push(ApiIssue { scope: scope.clone(), kind, rel_path: rel, path, message: message.clone() })
+    }
+    out
+}
+
+pub fn api_issues(inst: ApiInstalls) -> Vec<ApiIssue> needs { std.sys.Fs } {
+    let out: Vec<ApiIssue> = []
+    if inst.perf_installed && inst.game_dir is .Some(d) {
+        for i in scope_issues("perf", d) { out.push(ApiIssue { scope: i.scope.clone(), kind: i.kind.clone(), rel_path: i.rel_path.clone(), path: i.path.clone(), message: i.message.clone() }) }
+    }
+    if inst.tiny_installed && inst.tiny_dir is .Some(d) {
+        for i in scope_issues("tiny", d) { out.push(ApiIssue { scope: i.scope.clone(), kind: i.kind.clone(), rel_path: i.rel_path.clone(), path: i.path.clone(), message: i.message.clone() }) }
+    }
+    out
+}
+
+priv const VERIFY_CHECKS: str = "Join/Launch refuse while any file OpenARK installed differs from its install receipt: every file listed in <ARK>/ShooterGame/Binaries/Win64/.ark-patcher-state.json (full install) and <Tiny>/.ark-patcher-stream.json (Tiny) must exist with the recorded SHA-256 (size only for Tiny core game files); ark-payload/state.json must point at a payload-v<N>.dll whose signed manifest matches. A hand-copied dev payload or d3d11.dll fails this check."
+
+pub fn api_verify(ctx: ApiCtx) -> Result<str, str> needs { std.sys.Fs, WinHostSys } {
+    let inst = api_installs(ctx)
+    let bundled: Option<u64> = match held_files(ctx) { .Some(f) => .Some(f.code), .None => .None }
+    let full = if inst.perf_installed { payload_of(inst.game_dir) } else { .None }
+    let tiny = if inst.tiny_installed { payload_of(inst.tiny_dir) } else { .None }
+    let mismatch = false
+    if bundled is .Some(b) {
+        if full is .Some(v) && v < b { mismatch = true }
+        if tiny is .Some(v) && v < b { mismatch = true }
+    }
+    let issues = api_issues(inst)
+    let ok = issues.len() == 0u64 && !mismatch
+    let w = std.json.Writer.with_capacity(1024u64)
+    w.object { mut w =>
+        w.field_bool("ok", ok)
+        w.field_str("checks", VERIFY_CHECKS)
+        w.field_array("issues") { mut w =>
+            for i in issues {
+                w.object { mut w =>
+                    w.field_str("scope", i.scope)
+                    w.field_str("kind", i.kind)
+                    w.field_str("rel_path", i.rel_path)
+                    if i.path.is_empty() { w.field_null("path") } else { w.field_str("path", i.path) }
+                    w.field_str("message", i.message)
+                    w.field_str("repair", if i.scope == "perf" { "OpenARK.exe repair --full" } else { "OpenARK.exe repair --tiny" })
+                }
+            }
+        }
+        json_opt_num(mut w, "bundled_payload", bundled)
+        json_opt_num(mut w, "full_payload", full)
+        json_opt_num(mut w, "tiny_payload", tiny)
+        w.field_bool("payload_mismatch", mismatch)
+        if ok { w.field_null("repair_command") } else { w.field_str("repair_command", "OpenARK.exe repair") }
+    }
+    .Ok(w.finish())
+}
+
+// ---------- status ----------
+
+pub fn api_status(ctx: ApiCtx) -> Result<str, str> needs { std.sys.Fs, WinHostSys } {
+    let inst = api_installs(ctx)
+    let files = held_files(ctx)
+    let bundled: Option<u64> = match files { .Some(f) => .Some(f.code), .None => .None }
+    let gap: Option<str> = match inst.tiny_dir {
+        .Some(d) => if inst.tiny_installed { readiness_gap(d) } else { .Some("Tiny is not installed") }
+        .None => .Some("No Tiny folder")
+    }
+    let tiny_ready = inst.tiny_installed && gap.is_none()
+    let full = payload_of(inst.game_dir)
+    let tiny_payload = if inst.tiny_installed { payload_of(inst.tiny_dir) } else { .None }
+    let issues = api_issues(inst)
+    let need = bundled ?? 0u64
+    let full_fresh = if full is .Some(v) { v >= need } else { false }
+    let tiny_fresh = if tiny_payload is .Some(v) { v >= need } else { false }
+    let ready = issues.len() == 0u64 && ((tiny_ready && tiny_fresh) || (inst.perf_installed && inst.game_dir_valid && full_fresh))
+    let origin: Option<str> = match inst.tiny_dir { .Some(d) => api_tiny_origin(d), .None => .None }
+    let steam_running = ctx.steam_running_override ?? win_process_running("steam.exe")
+    let missing: Vec<str> = []
+    if inst.tiny_installed && gap is .Some(g) { missing.push(g.clone()) }
+    let w = std.json.Writer.with_capacity(4096u64)
+    w.object { mut w =>
+        w.field_str("app_version", APP_VERSION)
+        w.field_bool("game_running", win_process_running("ShooterGame.exe"))
+        w.field_bool("ready_to_join", ready)
+        w.field_object("payload_versions") { mut w =>
+            json_opt_num(mut w, "bundled", bundled)
+            json_opt_num(mut w, "full", full)
+            json_opt_num(mut w, "tiny", tiny_payload)
+        }
+        w.field_object("tiny") { mut w =>
+            json_opt_text(mut w, "dir", inst.tiny_dir.clone())
+            w.field_bool("installed", inst.tiny_installed)
+            w.field_bool("runnable_ready", tiny_ready)
+            json_strs(mut w, "missing", missing)
+            json_opt_text(mut w, "origin_url", origin.clone())
+            w.field_bool("preferred", api_tiny_preferred(ctx))
+        }
+        w.field_str("game", "ase")
+        w.field_str("display_name", "ARK: Survival Evolved")
+        w.field_u64("steam_app_id", 346110u64)
+        json_opt_text(mut w, "steam_root", inst.steam_root.clone())
+        json_opt_text(mut w, "game_dir", inst.game_dir.clone())
+        w.field_bool("game_dir_valid", inst.game_dir_valid)
+        if inst.game_dir_valid { w.field_null("game_dir_error") } else { w.field_str("game_dir_error", "ShooterGame.exe was not found in an ARK folder.") }
+        json_opt_text(mut w, "stream_dir", inst.tiny_dir.clone())
+        w.field_bool("stream_dir_valid", inst.tiny_dir.is_some())
+        if inst.tiny_dir.is_some() { w.field_null("stream_dir_error") } else { w.field_str("stream_dir_error", "No Tiny folder available.") }
+        match inst.tiny_dir {
+            .Some(d) => if inst.tiny_installed { w.field_str("stream_launcher_path", "${d}\\${TINY_LAUNCHER}") } else { w.field_null("stream_launcher_path") }
+            .None => w.field_null("stream_launcher_path")
+        }
+        if inst.tiny_installed {
+            w.field_object("stream_readiness") { mut w =>
+                w.field_bool("runnable_ready", tiny_ready)
+                w.field_bool("core_hydrated", tiny_ready)
+                json_strs(mut w, "missing_items", missing)
+            }
+        } else {
+            w.field_null("stream_readiness")
+        }
+        w.field_bool("steam_running", steam_running)
+        w.field_bool("perf_installed", inst.perf_installed)
+        w.field_bool("stream_installed", inst.tiny_installed)
+        w.field_array("integrity_warnings") { mut w =>
+            for i in issues { w.str(i.message) }
+        }
+        w.field_array("integrity_issues") { mut w =>
+            for i in issues {
+                w.object { mut w =>
+                    w.field_str("scope", i.scope)
+                    w.field_str("kind", i.kind)
+                    w.field_str("rel_path", i.rel_path)
+                    w.field_str("message", i.message)
+                }
+            }
+        }
+        w.field_object("payloads") { mut w =>
+            w.field_bool("perf_ready", bundled.is_some())
+            w.field_bool("stream_ready", bundled.is_some())
+        }
+    }
+    .Ok(w.finish())
+}
+
+pub fn api_status_text(v: std.json.Cursor) -> str {
+    let pv = api_sub(v, "payload_versions")
+    let tiny = api_sub(v, "tiny")
+    let ver = |c: Option<std.json.Cursor>, key: str| {
+        let s = match c { .Some(x) => api_field(x, key), .None => "" }
+        if s.is_empty() { "-" } else { "v${s}" }
+    }
+    let tiny_dir = match tiny { .Some(t) => api_field(t, "dir"), .None => "" }
+    let origin = match tiny { .Some(t) => api_field(t, "origin_url"), .None => "" }
+    let ready = match tiny { .Some(t) => api_field(t, "runnable_ready") == "yes", .None => false }
+    let installed = match tiny { .Some(t) => api_field(t, "installed") == "yes", .None => false }
+    let preferred = match tiny { .Some(t) => api_field(t, "preferred") == "yes", .None => false }
+    let state = if ready { "ready" } else if installed { "staged, not ready" } else { "not installed" }
+    let dash = |s: str| if s.is_empty() { "-" } else { s.clone() }
+    let out = "OpenARK ${api_field(v, "app_version")}\n"
+    out.push("  ARK running:   ${api_field(v, "game_running")}\n")
+    out.push("  Steam:         ${dash(api_field(v, "steam_root"))} (${if api_field(v, "steam_running") == "yes" { "running" } else { "closed" }})\n")
+    out.push("  Full install:  ${dash(api_field(v, "game_dir"))} (perf patch ${if api_field(v, "perf_installed") == "yes" { "installed" } else { "not installed" }})\n")
+    out.push("  Tiny:          ${dash(tiny_dir)} [${state}]${if preferred { " (preferred)" } else { "" }}\n")
+    out.push("  Tiny origin:   ${dash(origin)}\n")
+    out.push("  Payload:       bundled ${ver(pv, "bundled")}, full ${ver(pv, "full")}, tiny ${ver(pv, "tiny")}\n")
+    out.push("  Ready to join: ${api_field(v, "ready_to_join")}")
+    if api_sub(v, "integrity_warnings") is .Some(list) {
+        for item in api_elems(list) {
+            let s = try { item.as_str()? } catch { std.json.Bad { .. } => continue }
+            out.push("\n  Patch files changed: ${s} (run `OpenARK.exe verify`)")
+        }
+    }
+    out
+}
+
+// ---------- install / uninstall / repair ----------
+
+priv fn modules_of(args: ApiArgs) -> Result<(bool, bool), str> {
+    let perf = args.flag("all") || args.flag("perf")
+    let stream = args.flag("all") || args.flag("stream")
+    if !perf && !stream { return .Err("Pick --perf, --stream, or --all.") }
+    .Ok((perf, stream))
+}
+
+struct ApiActionReport {
+    action: str
+    modules: Vec<str> = []
+    files_written: u64 = 0u64
+    files_removed: u64 = 0u64
+    files_restored: u64 = 0u64
+    vdfs_updated: u64 = 0u64
+}
+
+priv fn report_json(ctx: ApiCtx, r: ApiActionReport) -> str needs { std.sys.Fs, WinHostSys } {
+    let inst = api_installs(ctx)
+    let w = std.json.Writer.with_capacity(512u64)
+    w.object { mut w =>
+        w.field_str("game", "ase")
+        w.field_str("action", r.action)
+        json_strs(mut w, "modules_changed", r.modules)
+        w.field_u64("files_written", r.files_written)
+        w.field_u64("files_removed", r.files_removed)
+        w.field_u64("files_restored", r.files_restored)
+        w.field_u64("vdfs_updated", r.vdfs_updated)
+        w.field_bool("steam_running_warning", r.vdfs_updated > 0u64 && win_process_running("steam.exe"))
+        w.field_bool("perf_installed", inst.perf_installed)
+        w.field_bool("stream_installed", inst.tiny_installed)
+        json_opt_text(mut w, "stream_dir", inst.tiny_dir.clone())
+    }
+    w.finish()
+}
+
+priv fn install_perf(ctx: ApiCtx, inst: ApiInstalls, mut r: ApiActionReport) -> Result<(), str>
+    needs { std.sys.Fs, std.sys.Clock, WinHostSys }
+{
+    let .Some(dir) = inst.game_dir else { return .Err("ARK's Steam folder was not found. Pick it with --game-dir.") }
+    let outcome = if ctx.payload_dir_override.is_some() {
+        match held_files(ctx) {
+            .Some(files) => apply_client_files(dir, inst.steam_root.clone(), move files)
+            .None => .Err("No signed payload in --payload-dir.")
+        }
+    } else {
+        install_latest_fixes(dir, inst.steam_root.clone(), ctx.local_app_data.clone())
+    }
+    match outcome {
+        .Ok(s) => {
+            r.files_written += s.files_written
+            r.vdfs_updated += s.vdfs_updated
+            r.modules.push("perf")
+            .Ok(())
+        }
+        .Err(e) => .Err(e)
+    }
+}
+
+pub fn api_install(ctx: ApiCtx, args: ApiArgs) -> Result<str, str>
+    needs { std.tasks.Tasks, std.sys.Fs, std.sys.Env, std.sys.Stdio, std.sys.Clock, WinHostSys, WinApiSys }
+{
+    let (perf, stream) = match modules_of(args) {
+        .Ok(m) => m
+        .Err(e) => return .Err(e)
+    }
+    let r = ApiActionReport { action: "install" }
+    if perf && install_perf(ctx, api_installs(ctx), mut r) is .Err(e) { return .Err(e) }
+    if stream {
+        if api_tiny_install(ctx) is .Err(e) { return .Err(e) }
+        r.modules.push("stream")
+    }
+    .Ok(report_json(ctx, r))
+}
+
+pub fn api_uninstall(ctx: ApiCtx, args: ApiArgs) -> Result<str, str> needs { std.sys.Fs, WinHostSys } {
+    let (perf, stream) = match modules_of(args) {
+        .Ok(m) => m
+        .Err(e) => return .Err(e)
+    }
+    let inst = api_installs(ctx)
+    let r = ApiActionReport { action: "uninstall" }
+    if perf && inst.perf_installed && inst.game_dir is .Some(d) {
+        match uninstall_openark_patch(d, inst.steam_root.clone()) {
+            .Ok(s) => {
+                r.files_removed += s.files_removed
+                r.files_restored += s.files_restored
+                r.vdfs_updated += s.vdfs_updated
+                r.modules.push("perf")
+            }
+            .Err(e) => return .Err(e)
+        }
+    }
+    if stream && inst.tiny_installed && inst.tiny_dir is .Some(d) {
+        if uninstall_tiny(d, inst.libraries, inst.game_dir ?? "", ctx.local_app_data.clone(), win_process_running("ShooterGame.exe")) is .Err(e) { return .Err(e) }
+        r.modules.push("stream")
+    }
+    .Ok(report_json(ctx, r))
+}
+
+pub fn api_repair(ctx: ApiCtx, args: ApiArgs) -> Result<str, str> needs { std.sys.Fs, std.sys.Clock, WinHostSys, WinApiSys } {
+    if api_own_game_pids(ctx).len() > 0u64 { return .Err("Close ARK first (`OpenARK.exe stop`).") }
+    let inst = api_installs(ctx)
+    let both = !args.flag("full") && !args.flag("tiny")
+    let repaired: Vec<str> = []
+    let written = 0u64
+    if (args.flag("full") || both) && inst.perf_installed {
+        let r = ApiActionReport { action: "repair" }
+        if install_perf(ctx, inst, mut r) is .Err(e) { return .Err(e) }
+        written += r.files_written
+        repaired.push("perf")
+    }
+    if (args.flag("tiny") || both) && inst.tiny_installed && inst.tiny_dir is .Some(d) {
+        match held_files(ctx) {
+            .Some(files) => match apply_client_files(d, inst.steam_root.clone(), move files) {
+                .Ok(s) => { written += s.files_written }
+                .Err(e) => return .Err(e)
+            }
+            .None => match install_latest_fixes(d, inst.steam_root.clone(), ctx.local_app_data.clone()) {
+                .Ok(s) => { written += s.files_written }
+                .Err(e) => return .Err(e)
+            }
+        }
+        repaired.push("tiny")
+    }
+    if repaired.len() == 0u64 { return .Err("Nothing to repair: OpenARK is not installed there (see `OpenARK.exe status`).") }
+    let after = match api_verify(ctx) {
+        .Ok(j) => j
+        .Err(e) => return .Err(e)
+    }
+    let w = std.json.Writer.with_capacity(2048u64)
+    w.object { mut w =>
+        json_strs(mut w, "repaired", repaired)
+        w.field_u64("files_written", written)
+        w.key("after")
+        mcp_raw(mut w, after)
+    }
+    .Ok(w.finish())
+}
+
+// ---------- tiny ----------
+
+struct ApiTiny {
+    inst: ApiInstalls
+    seen: Option<TinySteam>
+    ready: bool
+    next: str
+    action: str
+}
+
+priv fn tiny_observe(ctx: ApiCtx) -> ApiTiny needs { std.sys.Fs, WinHostSys } {
+    let inst = api_installs(ctx)
+    let ready = inst.tiny_installed && inst.tiny_dir is .Some(d) && readiness_gap(d).is_none()
+    let seen: Option<TinySteam> = .None
+    if inst.steam_root is .Some(root) && inst.tiny_dir is .Some(dir) {
+        seen = .Some(observe_tiny_steam(root, inst.libraries, dir))
+    }
+    let next = "install_steam"
+    let action = "Install Steam and sign in to the account that owns ARK."
+    if seen is .Some(s) {
+        let unlocked = s.has_key && s.gid > 0
+        if ready {
+            next = "ready"
+            action = "Tiny is ready: `OpenARK.exe launch --tiny` or `OpenARK.exe join <server> --tiny`."
+        } else if s.app == .Installed {
+            if unlocked {
+                next = "install"
+                action = "Run `OpenARK.exe tiny install` (copies the core from the full install)."
+            } else {
+                next = "verify_in_steam"
+                action = TINY_FILE_LIST_MISSING
+            }
+        } else if unlocked {
+            next = "install"
+            action = if s.app == .Absent { "Run `OpenARK.exe tiny install` (downloads about 0.6 GB from Steam)." } else { "Run `OpenARK.exe tiny install`, then uninstall ARK in Steam (steam://uninstall/346110) to free the download space." }
+        } else {
+            next = "unlock_in_steam"
+            action = "In Steam, start installing ARK (steam://install/346110) until the download begins, then run `OpenARK.exe tiny install`."
+        }
+    }
+    ApiTiny { inst: move inst, seen: move seen, ready, next, action }
+}
+
+priv fn tiny_app_name(app: TinyApp) -> str {
+    match app {
+        .Absent => "absent"
+        .Downloading => "downloading"
+        .Paused => "paused"
+        .Installed => "fully_installed"
+    }
+}
+
+pub fn api_tiny_status(ctx: ApiCtx) -> Result<str, str> needs { std.sys.Fs, WinHostSys } {
+    let t = tiny_observe(ctx)
+    let origin: Option<str> = match t.inst.tiny_dir { .Some(d) => api_tiny_origin(d), .None => .None }
+    let missing: Vec<str> = []
+    if t.inst.tiny_installed && t.inst.tiny_dir is .Some(d) && readiness_gap(d) is .Some(g) { missing.push(g) }
+    let w = std.json.Writer.with_capacity(1024u64)
+    w.object { mut w =>
+        json_opt_text(mut w, "dir", t.inst.tiny_dir.clone())
+        if t.inst.tiny_dir.is_some() { w.field_null("dir_error") } else { w.field_str("dir_error", "No Tiny folder available.") }
+        w.field_bool("installed", t.inst.tiny_installed)
+        w.field_bool("runnable_ready", t.ready)
+        json_strs(mut w, "missing", missing)
+        json_opt_text(mut w, "origin_url", origin.clone())
+        match t.seen {
+            .Some(s) => w.field_object("steam") { mut w =>
+                json_opt_text(mut w, "root", t.inst.steam_root.clone())
+                w.field_bool("has_key", s.has_key)
+                json_opt_num(mut w, "manifest_gid", if s.gid > 0 { .Some(s.gid) } else { .None })
+                w.field_str("app", tiny_app_name(s.app))
+            }
+            .None => w.field_null("steam")
+        }
+        w.field_str("next_step", t.next)
+        w.field_str("action", t.action)
+    }
+    .Ok(w.finish())
+}
+
+pub fn api_tiny_install(ctx: ApiCtx) -> Result<str, str>
+    needs { std.tasks.Tasks, std.sys.Fs, std.sys.Env, std.sys.Stdio, std.sys.Clock, WinHostSys, WinApiSys }
+{
+    if api_own_game_pids(ctx).len() > 0u64 { return .Err("Close ARK before installing Tiny (`OpenARK.exe stop`).") }
+    let t = tiny_observe(ctx)
+    let .Some(tiny_dir) = t.inst.tiny_dir else { return .Err("No Tiny folder available.") }
+    let .Some(steam_root) = t.inst.steam_root else { return .Err("Steam isn't installed. Install Steam and sign in first.") }
+    let .Some(seen) = t.seen else { return .Err("Steam isn't installed. Install Steam and sign in first.") }
+    let unlocked = seen.has_key && seen.gid > 0
+    if !unlocked { return .Err("Steam step needed (${t.next}): ${t.action}") }
+    let from_full = seen.app == .Installed
+    let request = TinyRequest {
+        tiny_dir: tiny_dir.clone()
+        steam_root: steam_root.clone()
+        libraries: steam_libraries(steam_root)
+        full_dir: seen.full_dir.clone()
+        gid: seen.gid
+        from_full
+        // A `--stream-dir` run never changes which ARK the player launches.
+        local_app_data: if ctx.stream_dir_override.is_none() { ctx.local_app_data.clone() } else { .None }
+    }
+    let cancel = std.sync.Atomic.new(false)
+    // Progress goes to stderr: stdout carries the result or the MCP protocol.
+    let shown = 0u64
+    if install_tiny(request, cancel, |p: TinyProgress| {
+        if !p.setting_up && p.done >= shown + 50_000_000u64 {
+            shown = p.done
+            std.sys.Stdio.eprintln("tiny install: ${p.done / 1_000_000u64} / ${p.total / 1_000_000u64} MB")
+        }
+    }) is .Err(e) { return .Err(e) }
+    let ready = readiness_gap(tiny_dir).is_none()
+    if !ready { return .Err("Tiny installation incomplete.") }
+    let w = std.json.Writer.with_capacity(512u64)
+    w.object { mut w =>
+        w.field_str("dir", tiny_dir)
+        json_opt_text(mut w, "origin_url", api_tiny_origin(tiny_dir))
+        w.field_bool("from_full_install", from_full)
+        w.field_bool("runnable_ready", ready)
+    }
+    .Ok(w.finish())
+}
+
+// ---------- mods status ----------
+
+pub fn api_mods_status(ctx: ApiCtx, args: ApiArgs) -> Result<str, str> needs { std.sys.Fs, WinHostSys } {
+    let inst = api_installs(ctx)
+    if inst.steam_root.is_none() { return .Err("Steam isn't installed. Install Steam and sign in to the account that owns ARK first.") }
+    let full = args.flag("full")
+    let target: Option<str> = if full {
+        if inst.game_dir_valid { inst.game_dir.clone() } else { .None }
+    } else {
+        inst.tiny_dir.clone()
+    }
+    let .Some(target_dir) = target else {
+        return .Err(if full { "No full ARK install found." } else { "No Tiny folder available. Run `OpenARK.exe tiny install` first." })
+    }
+    let items: Vec<InstalledModInfo> = []
+    for lib in inst.libraries {
+        if fs_try_read_text("${lib}\\steamapps\\workshop\\appworkshop_346110.acf") is .Some(raw) {
+            for m in parse_appworkshop_acf(raw) { items.push(InstalledModInfo { id: m.id, name: m.name.clone(), local_bytes: m.local_bytes, in_workshop_dir: m.in_workshop_dir, in_game_mods_dir: m.in_game_mods_dir, updated: m.updated, outdated: m.outdated }) }
+        }
+    }
+    let ids: Vec<u64> = []
+    for m in items { ids.push(m.id) }
+    let details: Vec<WorkshopDetail> = []
+    if !args.flag("offline") && ids.len() > 0u64 { details = fetch_workshop_details(ids) }
+    let total_download = 0u64
+    let total_local = 0u64
+    let w = std.json.Writer.with_capacity(4096u64)
+    w.object { mut w =>
+        json_opt_text(mut w, "steam_root", inst.steam_root.clone())
+        json_opt_text(mut w, "tiny_dir", inst.tiny_dir.clone())
+        json_opt_text(mut w, "game_dir", inst.game_dir.clone())
+        w.field_str("target_dir", target_dir)
+        w.field_str("target_kind", if full { "full" } else { "tiny" })
+        w.field_array("mods") { mut w =>
+            for m in items {
+                let title = m.name.clone()
+                let size = 0u64
+                for d in details {
+                    if d.id == m.id {
+                        title = d.title.clone()
+                        size = d.file_size
+                    }
+                }
+                let have = api_exists("${target_dir}\\ShooterGame\\Content\\Mods\\${m.id}")
+                if !have { total_download += size } else { total_local += m.local_bytes }
+                let state = if have && m.outdated { "update available" } else if have { "installed" } else if m.local_bytes > 0u64 { "downloaded in Steam, not installed here" } else { "not installed here — downloads anonymously on install" }
+                w.object { mut w =>
+                    w.field_u64("id", m.id)
+                    w.field_str("title", title)
+                    w.field_u64("download_bytes", size)
+                    w.field_bool("outdated", m.outdated)
+                    w.field_bool("downloaded_in_steam", m.local_bytes > 0u64)
+                    w.field_bool("installed_locally", have)
+                    w.field_u64("local_bytes", if have { m.local_bytes } else { 0u64 })
+                    w.field_u64("steam_bytes", m.local_bytes)
+                    w.field_str("state", state)
+                    w.field_null("pending_reason")
+                }
+            }
+        }
+        w.field_u64("total_download_bytes", total_download)
+        w.field_u64("total_local_bytes", total_local)
+        w.field_u64("pending_count", 0u64)
+    }
+    .Ok(w.finish())
+}
+
+// ---------- update ----------
+
+priv fn latest_release(ctx: ApiCtx) -> Result<Option<ReleaseMeta>, str> needs { std.sys.Fs, WinHostSys } {
+    let .Some(meta) = fetch_latest_release_meta(ctx.local_app_data.clone()) else { return .Err("Update check unavailable.") }
+    if is_newer_release_tag(meta.tag, APP_VERSION) { .Ok(.Some(move meta)) } else { .Ok(.None) }
+}
+
+priv fn latest_json(mut w: std.json.Writer, meta: ReleaseMeta) {
+    let payload = meta.asset_url.is_empty()
+    w.field_object("latest") { mut w =>
+        w.field_str("tag", meta.tag)
+        w.field_str("kind", if payload { "payload" } else { "app" })
+        w.field_str("asset", if payload { meta.payload_asset } else { meta.asset_name })
+        w.field_str("url", if payload { meta.payload_url } else { meta.asset_url })
+        w.field_u64("size", if payload { meta.payload_size } else { meta.asset_size })
+        w.field_str("sha256", if payload { meta.payload_sha256 } else { meta.asset_sha256 })
+    }
+}
+
+pub fn api_update_check(ctx: ApiCtx) -> Result<str, str> needs { std.sys.Fs, WinHostSys } {
+    let latest = match latest_release(ctx) {
+        .Ok(l) => move l
+        .Err(e) => return .Err(e)
+    }
+    let w = std.json.Writer.with_capacity(512u64)
+    w.object { mut w =>
+        w.field_str("current_version", APP_VERSION)
+        w.field_bool("update_available", latest.is_some())
+        match latest {
+            .Some(m) => latest_json(mut w, m)
+            .None => w.field_null("latest")
+        }
+    }
+    .Ok(w.finish())
+}
+
+pub fn api_update_install(ctx: ApiCtx) -> Result<str, str> needs { std.sys.Fs, std.sys.Clock, WinHostSys } {
+    let latest = match latest_release(ctx) {
+        .Ok(l) => move l
+        .Err(e) => return .Err(e)
+    }
+    let installed: Option<str> = .None
+    let restart = false
+    let live: Vec<str> = []
+    let exe = win_current_exe_path()
+    match latest {
+        .Some(m) => {
+            if m.asset_url.is_empty() {
+                // A signed game-fixes release: fetch it and bring the patched installs up to it.
+                let inst = api_installs(ctx)
+                match sync_fixes(api_fix_env(ctx), patched_installs(inst.game_dir.clone(), inst.tiny_dir.clone()), inst.steam_root.clone()) {
+                    .Ok(.Some(line)) => live.push(line)
+                    .Ok(.None) => {}
+                    .Err(e) => return .Err(e)
+                }
+            } else {
+                if !is_valid_sha256_hex(m.asset_sha256) { return .Err("Latest release ${m.tag} has no SHA-256 pinned Windows asset.") }
+                let .Some(current) = win_current_exe_path() else { return .Err("Could not locate running executable path for self-update.") }
+                if download_probe_and_stage(SelfUpdate { url: m.asset_url.clone(), sha256: m.asset_sha256.clone(), current_exe: current, tag: m.tag.clone(), state_path: update_state_path(ctx.local_app_data.clone()) }) is .Err(e) { return .Err(e) }
+                restart = true
+            }
+            installed = .Some(m.tag.clone())
+        }
+        .None => {}
+    }
+    let w = std.json.Writer.with_capacity(512u64)
+    w.object { mut w =>
+        w.field_str("previous_version", APP_VERSION)
+        json_opt_text(mut w, "installed", installed.clone())
+        json_opt_text(mut w, "exe", exe.clone())
+        w.field_bool("relaunched", false)
+        w.field_bool("restart_required", restart)
+        json_strs(mut w, "live_swap", live)
+    }
+    .Ok(w.finish())
+}
+
+pub fn api_update_live(ctx: ApiCtx) -> Result<str, str> needs { std.sys.Fs, std.sys.Clock, WinHostSys, WinApiSys } {
+    let .Some(files) = held_files(ctx) else { return .Err("This OpenARK holds no signed payload.") }
+    let running = api_own_game_pids(ctx).len() > 0u64
+    let lines: Vec<str> = []
+    if running {
+        let inst = api_installs(ctx)
+        for dir in patched_installs(inst.game_dir.clone(), inst.tiny_dir.clone()) {
+            if !wants_live(api_win64(dir), files.code, files.sha256) {
+                lines.push("${dir}: already current")
+                continue
+            }
+            match stage_live(files, dir) {
+                .Ok(_) => lines.push("${dir}: sent ${version_label(files.code)} for a live swap")
+                .Err(e) => lines.push("${dir}: not sent: ${e}")
+            }
+        }
+    }
+    let w = std.json.Writer.with_capacity(512u64)
+    w.object { mut w =>
+        w.field_str("payload", version_label(files.code))
+        w.field_bool("ark_running", running)
+        json_strs(mut w, "installs", lines)
+    }
+    .Ok(w.finish())
+}
+
+pub fn api_update_auto(ctx: ApiCtx, args: ApiArgs) -> Result<str, str> needs { std.sys.Fs, std.sys.Env, WinHostSys } {
+    let path = match resolve_game_options_path() {
+        .Some(p) => p
+        .None => return .Err("LOCALAPPDATA is not set.")
+    }
+    let was = parse_live_updates(fs_try_read_text(path) ?? "")
+    let now = was
+    if args.text("set") is .Some(v) {
+        let word = ascii_lower(v.trim())
+        let want = if word == "on" || word == "true" || word == "1" || word == "yes" { true }
+            else if word == "off" || word == "false" || word == "0" || word == "no" { false }
+            else { return .Err("--set takes on or off, not '${word}'") }
+        if want != was && !save_live_updates_to(path, want) { return .Err("Could not save the setting.") }
+        now = parse_live_updates(fs_try_read_text(path) ?? "")
+    }
+    .Ok("{\"live_updates\":${now},\"changed\":${now != was}}")
+}
+
+// ---------- diagnostics ----------
+
+pub fn api_diagnostics(ctx: ApiCtx, name: str, args: ApiArgs) -> Result<str, str>
+    needs { std.sys.Fs, std.sys.Env, WinHostSys, std.sys.Clock }
+{
+    let .Some(dir) = app_data_dir() else { return .Err("LOCALAPPDATA is not set.") }
+    let inst = api_installs(ctx)
+    let full: Option<str> = if inst.game_dir_valid { inst.game_dir.clone() } else { .None }
+    let tiny: Option<str> = if inst.tiny_installed { inst.tiny_dir.clone() } else { .None }
+    let dctx = diag_context(dir, full, tiny, inst.steam_root.clone(), host_names())
+    let url = diag_ingest_url()
+    let st = load_diag_state(dir)
+    let now = unix_now_ms() / 1000u64
+    if name == "diagnostics on" {
+        if !st.enabled {
+            diag_turn_on(mut st, dctx, now)
+            let _ = diag_send_queued(mut st, now, url)
+        }
+        if !save_diag_state(dir, st) { return .Err("Could not save diagnostics settings.") }
+    } else if name == "diagnostics off" {
+        st.turn_off()
+        if !save_diag_state(dir, st) { return .Err("Could not save diagnostics settings.") }
+    } else if name == "diagnostics send-now" {
+        if !st.enabled { return .Err("Diagnostics are off. Run `OpenARK.exe diagnostics on` first.") }
+        let dry = args.flag("dry_run")
+        let before = st.sent_total
+        if dry {
+            let built = diag_collect_all(mut st, dctx, now, win_process_running("ShooterGame.exe"))
+            for r in built { st.enqueue(try { std.json.decode<DiagReport>(std.json.encode(r))? } catch { std.json.Bad { .. } => continue }) }
+        } else {
+            diag_run_once(dctx, url)
+            st = load_diag_state(dir)
+        }
+        let sent = st.sent_total - before
+        let line = if dry {
+            "Dry run: ${st.queue.len()} report(s) would be sent. Nothing was sent."
+        } else if st.last_error is .Some(e) {
+            "Could not send diagnostics: ${e}"
+        } else if sent > 0u64 {
+            "Sent ${sent} report(s); ${st.queue.len()} waiting."
+        } else if st.queue.len() == 0u64 {
+            "Nothing new to send."
+        } else {
+            "${st.queue.len()} report(s) waiting; the rate limit allows the next send in ${st.wait_secs(now)} s."
+        }
+        let w = std.json.Writer.with_capacity(2048u64)
+        w.object { mut w =>
+            w.field_u64("sent", sent)
+            w.field_str("line", line)
+            w.field_u64("queued_reports", st.queue.len())
+            w.field_u64("next_send_in_secs", st.wait_secs(now))
+            json_opt_text(mut w, "last_error", st.last_error.clone())
+            if dry {
+                w.field_array("preview") { mut w =>
+                    for r in st.queue { mcp_raw(mut w, std.json.encode(r)) }
+                }
+            } else {
+                w.field_null("preview")
+            }
+        }
+        return .Ok(w.finish())
+    }
+    let line = if st.enabled {
+        "Diagnostics are on: app steps, crashes, freezes, join stages, mods, hitches and stream stats go to the OpenARK servers (scrubbed). ${st.queue.len()} report(s) waiting."
+    } else {
+        "Diagnostics are off. Nothing is collected or sent. Turn on with `OpenARK.exe diagnostics on`."
+    }
+    let events = 0u64
+    for r in st.queue { events += r.events.len() }
+    let w = std.json.Writer.with_capacity(1024u64)
+    w.object { mut w =>
+        w.field_bool("enabled", st.enabled)
+        json_opt_text(mut w, "install_id", if st.install_id.is_empty() { .None } else { .Some(st.install_id.clone()) })
+        w.field_str("endpoint", url)
+        w.field_u64("queued_reports", st.queue.len())
+        w.field_u64("queued_events", events)
+        w.field_u64("sent_last_day", st.sends_last_day(now))
+        w.field_u64("daily_limit", DIAG_MAX_SENDS_PER_DAY)
+        w.field_u64("sent_total", st.sent_total)
+        w.field_u64("next_send_in_secs", st.wait_secs(now))
+        json_opt_num(mut w, "last_attempt_secs_ago", if st.last_attempt == 0u64 || st.last_attempt > now { .None } else { .Some(now - st.last_attempt) })
+        json_opt_text(mut w, "last_error", st.last_error.clone())
+        w.field_str("line", line)
+    }
+    .Ok(w.finish())
+}
