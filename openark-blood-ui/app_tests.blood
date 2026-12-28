@@ -453,7 +453,11 @@ test "winhttp downloader verifies sha256 against local loopback server, rejects 
                 serve_one_http_response(lfd, std.bytes.of_str("MZ_OPENARK_NEW_EXE_PAYLOAD_V040_DATA"))
             }
             let r_bad = download_verified_asset(url, fake_exe, bad_sha, 1048576u64, 5000u32)
-            let r_good = download_and_stage_self_update(url, good_sha, fake_exe, 1048576u64, 5000u32)
+            let staged = "${fake_exe}.new"
+            let r_good: Result<str, str> = match download_verified_asset(url, staged, good_sha, 1048576u64, 5000u32) {
+                .Ok(_) => stage_self_update_swap(fake_exe, staged, good_sha)
+                .Err(e) => .Err(e)
+            }
             let _ = std.tasks.Task.join_ok(move srv)
             (r_bad, r_good)
         }

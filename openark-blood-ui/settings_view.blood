@@ -107,7 +107,20 @@ pub fn draw_settings_page(s: AppState, mut v: ui.View<Msg>) {
                     }
                     v.text("d", trunc_label(tiny_sub, path_lim + 14u64), st_body(mut v, if wide { 12.5 } else { 11.5 }, ui.FACE_REGULAR, c_ink3()))
                 }
-                draw_small_btn(mut v, "btn_tiny", if s.steam.tiny_dir.is_some() { "Repair Tiny" } else { "Install Tiny ARK" }, false, false, .Tiny(.Open))
+                if s.tiny.remove_armed {
+                    draw_small_btn(mut v, "btn_tiny_rm_ok", "Confirm remove", false, true, .Tiny(.Remove))
+                    draw_small_btn(mut v, "btn_tiny_rm_no", "Keep", false, false, .Tiny(.KeepInstall))
+                } else {
+                    draw_small_btn(mut v, "btn_tiny", if s.steam.tiny_dir.is_some() { "Repair Tiny" } else { "Install Tiny ARK" }, false, false, .Tiny(.Open))
+                    if s.steam.tiny_dir.is_some() {
+                        if s.steam.ark_kind == "tiny" {
+                            draw_small_btn(mut v, "btn_tiny_full", "Use full ARK", false, false, .Tiny(.UseFull))
+                        } else {
+                            draw_small_btn(mut v, "btn_tiny_use", "Use Tiny", false, false, .Tiny(.UseTiny))
+                        }
+                        draw_small_btn(mut v, "btn_tiny_rm", "Remove Tiny", false, false, .Tiny(.AskRemove))
+                    }
+                }
             }
             v.rect("pdt", ui.Box { w: .Fill, h: .Fixed(1.0), style: div_st })
 
@@ -169,7 +182,7 @@ pub fn draw_settings_page(s: AppState, mut v: ui.View<Msg>) {
                 v.col("txt", ui.Box { w: .Fill, h: .Hug, gap: 3.0 }) { mut v =>
                     v.text("t", "Uninstall OpenARK", st_body(mut v, if wide { 15.0 } else { 13.5 }, ui.FACE_MEDIUM, c_ink()))
                     let rm_sub = if s.steam.ark_kind == "tiny" {
-                        "A Tiny Install is its own folder: delete that folder to remove it."
+                        "A Tiny Install is its own folder: use Remove Tiny above."
                     } else if s.uninstall_confirm_armed {
                         "Removes managed files & restores Steam LaunchOptions."
                     } else {

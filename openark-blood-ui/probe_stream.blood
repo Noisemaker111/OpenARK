@@ -189,7 +189,7 @@ priv fn run_public_discovery_and_probes(
         let t_rel = fork {
             if fetch_release {
                 let tk = reserve_ticket(inbox, ep)
-                let rel = fetch_latest_release_meta()
+                let rel = fetch_latest_release_meta(local_app_data.clone())
                 let _ = sink.try_send(.ReleaseReady(move rel))
                 finish_ticket(inbox, tk, INBOX_TAG_RELEASE, 0u64)
             }

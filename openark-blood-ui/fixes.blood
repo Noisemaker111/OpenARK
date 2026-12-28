@@ -1,0 +1,675 @@
+namespace openark_ui
+
+// Keeping ARK's OpenARK files current: the signed payload channel (`payload-vX.Y.Z` releases,
+// no new exe), the copy of them this PC already holds, the check before every join, and the
+// live swap into a running game. Same rules, files and records as the v0.1.20 app
+// (`installer/src/{payload_release,releases}.rs`, `api/preflight.rs`, `gui/mod.rs`).
+
+pub const RELEASE_ORIGIN: str = "https://github.com/Noisemaker111/OpenARK/releases/download"
+pub const PAYLOAD_CHANNEL_LINE: str = "channel: payload-only"
+/// `ark-loader-abi` of the `d3d11.dll` OpenARK ships.
+pub const PAYLOAD_LOADER_ABI: u64 = 1
+pub const SHIPPED_LOADER_VERSION: u64 = 1
+/// The loader watcher's trigger file.
+pub const SWAP_TRIGGER: str = "swap-now.txt"
+priv const OWNER_PUBKEY_HEX: str = "b8a1f590202cc78369a8e33567d8833cf53f3534cc045b7f266e6181d2103a96"
+priv const MAX_DLL: u64 = 64 * 1024 * 1024
+priv const MAX_MANIFEST: u64 = 64 * 1024
+priv const MAX_SYMBOLS: u64 = 16 * 1024 * 1024
+
+priv fn hex_value(b: u8) -> Option<u8> {
+    if b >= '0' && b <= '9' { return .Some(b - '0') }
+    if b >= 'a' && b <= 'f' { return .Some(10u8 + (b - 'a')) }
+    if b >= 'A' && b <= 'F' { return .Some(10u8 + (b - 'A')) }
+    .None
+}
+
+priv fn hex_decode(s: str) -> Option<Vec<u8>> {
+    if s.len() % 2u64 != 0u64 { return .None }
+    let out: Vec<u8> = Vec.with_capacity(s.len() / 2u64)
+    for i in 0..(s.len() / 2u64) {
+        let .Some(hi) = hex_value(s.byte(i * 2u64)) else { return .None }
+        let .Some(lo) = hex_value(s.byte(i * 2u64 + 1u64)) else { return .None }
+        out.push((hi << 4u8) | lo)
+    }
+    .Some(out)
+}
+
+/// The key every released payload is signed with.
+pub fn owner_pubkey() -> [u8; 32] {
+    let key: [u8; 32] = [0u8; 32]
+    if hex_decode(OWNER_PUBKEY_HEX) is .Some(bytes) {
+        for i in 0..32u64 { key[i] = bytes[i] }
+    }
+    key
+}
+
+/// `X*1_000_000 + Y*1_000 + Z`: the one number a tag, a manifest and a payload file share.
+pub fn version_code(tag: str) -> Option<u64> {
+    let bare = if tag.starts_with("v") { tag[1u64..tag.len()].clone() } else { tag.clone() }
+    let parts = bare.split(".")
+    if parts.len() != 3u64 { return .None }
+    let code: u64 = 0u64
+    for part in parts {
+        let n = try { std.num.parse_u64(part)? } catch {
+            std.Malformed { .. } => return .None
+            std.Overflow { .. } => return .None
+        }
+        if n >= 1000u64 { return .None }
+        code = code * 1000u64 + n
+    }
+    .Some(code)
+}
+
+pub fn version_label(code: u64) -> str {
+    "v${code / 1_000_000u64}.${(code / 1000u64) % 1000u64}.${code % 1000u64}"
+}
+
+/// Checks a payload manifest the way `ark-loader` does (Ed25519 over the canonical message, ABI,
+/// loader version) and that it is version `code`. Returns the signed `(sha256, size)` of the DLL.
+pub fn verify_payload_manifest(manifest: [u8], code: u64, key: [u8; 32]) -> Result<(str, u64), str> {
+    try {
+        let cur = std.json.Cursor.new(manifest)
+        let version = cur.u64_or("version", 0u64)?
+        let sha = ascii_lower(cur.str_or("sha256", "")?.trim())
+        let size = cur.u64_or("size", 0u64)?
+        let abi = cur.u64_or("abi", 0u64)?
+        let min_loader = cur.u64_or("min_loader", 1u64)?
+        let built_at = cur.u64_or("built_at", 0u64)?
+        let note = cur.str_or("note", "")?
+        let sig = cur.str_or("sig", "")?
+        if version != code { return .Err("payload manifest says ${version}, release says ${code}") }
+        if abi != PAYLOAD_LOADER_ABI { return .Err("payload ABI ${abi} is not this loader's") }
+        if min_loader == 0u64 || min_loader > SHIPPED_LOADER_VERSION {
+            return .Err("payload needs loader v${min_loader}; update OpenARK")
+        }
+        if size == 0u64 || size > MAX_DLL { return .Err("payload size out of bounds") }
+        if !is_valid_sha256_hex(sha) || note.contains("\n") || note.contains("\r") {
+            return .Err("payload manifest fields are malformed")
+        }
+        let message = std.bytes.of_str("ark-render-payload-v1\nversion=${version}\nsha256=${sha}\nsize=${size}\nabi=${abi}\nmin_loader=${min_loader}\nbuilt_at=${built_at}\nnote=${note}\n")
+        let .Some(signature) = hex_decode(sig.trim()) else { return .Err("payload signature is not hex") }
+        if std.crypto.ed25519_verify_bytes(key, message.view_of(), signature.view_of()) != .Valid {
+            return .Err("payload signature is not the owner's; refused")
+        }
+        .Ok((sha, size))
+    } catch {
+        std.json.Bad { .. } => .Err("payload manifest unreadable")
+    }
+}
+
+/// [`verify_payload_manifest`] plus the DLL's own size and hash.
+pub fn verify_signed_pair(manifest: [u8], dll: [u8], code: u64, key: [u8; 32]) -> Result<(), str> {
+    match verify_payload_manifest(manifest, code, key) {
+        .Err(e) => .Err(e)
+        .Ok(signed) => {
+            if dll.len() != signed.1 || sha256_bytes_hex(dll) != signed.0 {
+                .Err("payload bytes do not match the signed manifest; refused")
+            } else {
+                .Ok(())
+            }
+        }
+    }
+}
+
+/// One verified set of client files this PC holds: the signed payload pair, the symbol table and,
+/// when the source carries it, the `d3d11.dll` loader. `rel_path`s are relative to `Win64`.
+pub struct ClientFiles {
+    pub code: u64
+    pub sha256: str
+    pub files: Vec<PatchPayloadFile>
+}
+
+pub fn ClientFiles.find(c: ClientFiles, rel: str) -> Option<u64> {
+    for i in 0..c.files.len() {
+        if c.files[i].rel_path == rel { return .Some(i) }
+    }
+    .None
+}
+
+priv fn read_bytes(path: str) -> Option<Vec<u8>> needs { std.sys.Fs } {
+    try { .Some(std.sys.Fs.read(path)?) } catch { std.sys.IoError { .. } => .None }
+}
+
+priv fn dir_names(path: str) -> Vec<str> needs { std.sys.Fs } {
+    let out: Vec<str> = []
+    let entries = try { std.sys.Fs.list(path)? } catch { std.sys.IoError { .. } => [] }
+    for ent in entries { out.push(ent.name.clone()) }
+    out
+}
+
+priv fn manifest_code_of(name: str) -> Option<u64> {
+    let head = "payload-v"
+    let tail = ".manifest.json"
+    if !name.starts_with(head) || !name.ends_with(tail) || name.len() <= head.len() + tail.len() { return .None }
+    let digits = name[head.len()..(name.len() - tail.len())].clone()
+    try { .Some(std.num.parse_u64(digits)?) } catch {
+        std.Malformed { .. } => .None
+        std.Overflow { .. } => .None
+    }
+}
+
+/// The newest verified pair under `root` (`ark-payload\`, `ark_symbols.bin`, maybe `d3d11.dll`).
+pub fn files_from_dir(root: str, key: [u8; 32]) -> Option<ClientFiles> needs { std.sys.Fs } {
+    if root.is_empty() { return .None }
+    let codes: Vec<u64> = []
+    for name in dir_names("${root}\\ark-payload") {
+        if manifest_code_of(name) is .Some(c) { codes.push(c) }
+    }
+    codes.sort()
+    let i = codes.len()
+    while i > 0u64 {
+        i -= 1u64
+        let code = codes[i]
+        let .Some(manifest) = read_bytes("${root}\\ark-payload\\payload-v${code}.manifest.json") else { continue }
+        let .Some(dll) = read_bytes("${root}\\ark-payload\\payload-v${code}.dll") else { continue }
+        if verify_signed_pair(manifest.view_of(), dll.view_of(), code, key) is .Err(_) { continue }
+        let .Some(symbols) = read_bytes("${root}\\ark_symbols.bin") else { continue }
+        let sha = sha256_bytes_hex(dll.view_of())
+        let files: Vec<PatchPayloadFile> = []
+        if read_bytes("${root}\\d3d11.dll") is .Some(loader) {
+            files.push(PatchPayloadFile { rel_path: "d3d11.dll", data: loader, expected_sha256: "" })
+        }
+        files.push(PatchPayloadFile { rel_path: "ark_symbols.bin", data: symbols, expected_sha256: "" })
+        files.push(PatchPayloadFile { rel_path: "ark-payload/payload-v${code}.dll", data: dll, expected_sha256: "" })
+        files.push(PatchPayloadFile { rel_path: "ark-payload/payload-v${code}.manifest.json", data: manifest, expected_sha256: "" })
+        return .Some(ClientFiles { code, sha256: sha, files })
+    }
+    .None
+}
+
+/// Writes verified files into the download cache and drops older pairs.
+pub fn store_in_cache(cache_dir: str, files: ClientFiles) -> Result<(), str> needs { std.sys.Fs, WinHostSys } {
+    // The manifest goes last: a pair without one is not picked up.
+    for file in files.files {
+        let dest = "${cache_dir}\\${file.rel_path.replace("/", "\\")}"
+        if atomic_write_verified(dest, file.data.view_of(), .None) is .Err(e) { return .Err(e) }
+    }
+    for name in dir_names("${cache_dir}\\ark-payload") {
+        if name.starts_with("payload-v") && !name.starts_with("payload-v${files.code}.") {
+            let _ = fs_try_remove("${cache_dir}\\ark-payload\\${name}")
+        }
+    }
+    .Ok(())
+}
+
+/// Where this call finds files and the feed. The app uses [`live_fix_env`]; tests point it at
+/// temp folders and a loopback server.
+pub struct FixEnv {
+    /// `%LOCALAPPDATA%\OpenARK\payloads`, or "" when there is nowhere to keep downloads.
+    pub cache_dir: str
+    /// `update-state.json`, or "".
+    pub state_path: str
+    /// The release list, or "" to stay offline.
+    pub feed_url: str
+    pub origin: str
+    pub key: [u8; 32]
+    /// The exe whose appended offline bundle counts as held files, or "".
+    pub bundle_exe: str
+    pub ark_running: bool
+}
+
+pub fn live_fix_env(local_app_data: Option<str>) -> FixEnv needs { WinHostSys } {
+    let cache_dir = match local_app_data {
+        .Some(lad) => "${lad}\\OpenARK\\payloads"
+        .None => ""
+    }
+    FixEnv {
+        cache_dir
+        state_path: update_state_path(local_app_data)
+        feed_url: GITHUB_BUNDLE_API.clone()
+        origin: RELEASE_ORIGIN.clone()
+        key: owner_pubkey()
+        bundle_exe: win_current_exe_path() ?? ""
+        ark_running: win_process_running("ShooterGame.exe")
+    }
+}
+
+/// The newest files this PC holds: the download cache or the exe's own offline bundle.
+pub fn local_client_files(env: FixEnv) -> Option<ClientFiles> needs { std.sys.Fs } {
+    let cached = files_from_dir(env.cache_dir, env.key)
+    let built_in = embedded_client_files(env.bundle_exe, env.key)
+    match (move cached, move built_in) {
+        (.None, b) => b
+        (c, .None) => c
+        (.Some(c), .Some(b)) => {
+            let (newer, older) = if b.code > c.code { (move b, move c) } else { (move c, move b) }
+            // A payload-only download carries no loader; the other source's still fits.
+            if newer.find("d3d11.dll").is_none() {
+                if older.find("d3d11.dll") is .Some(i) {
+                    let data: Vec<u8> = Vec.with_capacity(older.files[i].data.len())
+                    for byte in older.files[i].data { data.push(byte) }
+                    newer.files.push(PatchPayloadFile { rel_path: "d3d11.dll", data, expected_sha256: "" })
+                }
+            }
+            .Some(newer)
+        }
+    }
+}
+
+// ---------- update-state.json (shared with the v0.1.20 app) ----------
+
+pub fn update_state_path(local_app_data: Option<str>) -> str {
+    match local_app_data {
+        .Some(lad) => "${lad}\\OpenARK\\update-state.json"
+        .None => ""
+    }
+}
+
+pub struct UpdateState {
+    /// A release whose exe did not report its own version: never offered again.
+    pub blocked_tag: str = ""
+    /// Newest payload a feed has shown, so an offline join still knows what it needs.
+    pub last_payload: u64 = 0u64
+}
+
+pub fn load_update_state(path: str) -> UpdateState needs { std.sys.Fs } {
+    let out = UpdateState {}
+    if path.is_empty() { return out }
+    let .Some(raw) = fs_try_read_text(path) else { return out }
+    let bytes = std.bytes.of_str(raw)
+    let cur = std.json.Cursor.new(bytes.view_of())
+    out.blocked_tag = json_opt_str_field(cur, "blocked_update_tag") ?? ""
+    out.last_payload = try { cur.u64_or("last_known_payload", 0u64)? } catch { std.json.Bad { .. } => 0u64 }
+    out
+}
+
+pub fn save_update_state(path: str, state: UpdateState) needs { std.sys.Fs, WinHostSys } {
+    if path.is_empty() { return }
+    let w = std.json.Writer.with_capacity(128u64)
+    w.object { mut w =>
+        if !state.blocked_tag.is_empty() { w.field_str("blocked_update_tag", state.blocked_tag) }
+        if state.last_payload > 0u64 { w.field_u64("last_known_payload", state.last_payload) }
+    }
+    let body = std.bytes.of_str(w.finish())
+    let _ = atomic_write_verified(path, body.view_of(), .None)
+}
+
+// ---------- payload-only releases ----------
+
+pub struct FeedAsset {
+    pub url: str = ""
+    pub size: u64 = 0u64
+    pub sha256: str = ""
+}
+
+pub struct PayloadRelease {
+    pub code: u64
+    pub dll: FeedAsset
+    pub manifest: FeedAsset
+    pub symbols: FeedAsset
+}
+
+priv fn note_value(body: str, key: str) -> str {
+    let head = "${key}:"
+    for line in body.split("\n") {
+        let t = line.trim()
+        if t.starts_with(head) { return t[head.len()..t.len()].trim().clone() }
+    }
+    ""
+}
+
+priv fn has_line(body: str, want: str) -> bool {
+    for line in body.split("\n") {
+        if line.trim() == want { return true }
+    }
+    false
+}
+
+/// The named asset of release `tag`, only from that release's own download URL and with GitHub's digest.
+priv fn pinned_asset(release: std.json.Cursor, origin: str, tag: str, name: str, max: u64) -> Option<FeedAsset> fails { std.json.Bad } {
+    let .Some(list) = release.opt_field("assets")? else { return .None }
+    let assets = list
+    loop {
+        let .Some(asset) = assets.next_elem()? else { break }
+        if asset.str_or("name", "")? != name { continue }
+        let url = asset.str_or("browser_download_url", "")?
+        let size = asset.u64_or("size", 0u64)?
+        let digest = json_opt_str_field(asset, "digest") ?? ""
+        if url != "${origin}/${tag}/${name}" || size == 0u64 || size > max || !digest.starts_with("sha256:") { continue }
+        let sha = digest[7u64..digest.len()].clone()
+        if !is_valid_sha256_hex(sha) { continue }
+        return .Some(FeedAsset { url, size, sha256: ascii_lower(sha) })
+    }
+    .None
+}
+
+/// Newest payload-only release above `floor` that app `app_version` may run (`min_app`).
+pub fn select_payload_release(body: str, origin: str, floor: u64, app_version: str) -> Option<PayloadRelease> {
+    let .Some(running) = version_code(app_version) else { return .None }
+    let bytes = std.bytes.of_str(body)
+    let best: Option<PayloadRelease> = .None
+    let best_code = floor
+    try {
+        let releases = std.json.Cursor.new(bytes.view_of())
+        loop {
+            let .Some(rel) = releases.next_elem()? else { break }
+            if rel.bool_or("draft", true)? { continue }
+            let tag = rel.str_or("tag_name", "")?
+            if !tag.starts_with("payload-v") { continue }
+            let .Some(code) = version_code(tag[8u64..tag.len()].clone()) else { continue }
+            let notes = json_opt_str_field(rel, "body") ?? ""
+            if code <= best_code || !has_line(notes, PAYLOAD_CHANNEL_LINE) { continue }
+            let .Some(min_app) = version_code(note_value(notes, "min_app")) else { continue }
+            if running < min_app { continue }
+            let .Some(dll) = pinned_asset(rel, origin, tag, "payload-v${code}.dll", MAX_DLL)? else { continue }
+            let .Some(manifest) = pinned_asset(rel, origin, tag, "payload-v${code}.manifest.json", MAX_MANIFEST)? else { continue }
+            let .Some(symbols) = pinned_asset(rel, origin, tag, "ark_symbols.bin", MAX_SYMBOLS)? else { continue }
+            best_code = code
+            best = .Some(PayloadRelease { code, dll, manifest, symbols })
+        }
+    } catch {
+        std.json.Bad { .. } => return .None
+    }
+    best
+}
+
+priv fn fetch_asset(asset: FeedAsset, dest: str) -> Result<Vec<u8>, str> needs { std.sys.Fs, WinHostSys } {
+    if download_verified_asset(asset.url, dest, asset.sha256, asset.size, 60000u32) is .Err(e) { return .Err(e) }
+    let got = read_bytes(dest)
+    let _ = fs_try_remove(dest)
+    match move got {
+        .Some(data) => if data.len() == asset.size { .Ok(data) } else { .Err("The download's size is wrong; kept your current files.") }
+        .None => .Err("Could not read the download.")
+    }
+}
+
+/// Downloads, checks (digest, size, owner signature) and caches one payload-only release.
+pub fn download_payload_release(release: PayloadRelease, cache_dir: str, key: [u8; 32]) -> Result<(), str> needs { std.sys.Fs, WinHostSys } {
+    if cache_dir.is_empty() { return .Err("LOCALAPPDATA is not set.") }
+    let manifest = match fetch_asset(release.manifest, "${cache_dir}\\download\\manifest") {
+        .Ok(b) => move b
+        .Err(e) => return .Err(e)
+    }
+    let dll = match fetch_asset(release.dll, "${cache_dir}\\download\\payload") {
+        .Ok(b) => move b
+        .Err(e) => return .Err(e)
+    }
+    let symbols = match fetch_asset(release.symbols, "${cache_dir}\\download\\symbols") {
+        .Ok(b) => move b
+        .Err(e) => return .Err(e)
+    }
+    if verify_signed_pair(manifest.view_of(), dll.view_of(), release.code, key) is .Err(e) { return .Err(e) }
+    let code = release.code
+    let sha = sha256_bytes_hex(dll.view_of())
+    let files: Vec<PatchPayloadFile> = []
+    files.push(PatchPayloadFile { rel_path: "ark_symbols.bin", data: symbols, expected_sha256: "" })
+    files.push(PatchPayloadFile { rel_path: "ark-payload/payload-v${code}.dll", data: dll, expected_sha256: "" })
+    files.push(PatchPayloadFile { rel_path: "ark-payload/payload-v${code}.manifest.json", data: manifest, expected_sha256: "" })
+    store_in_cache(cache_dir, ClientFiles { code, sha256: sha, files })
+}
+
+/// Caches the newest payload-only release above `floor`, if the feed has one. `.None` = nothing newer.
+pub fn refresh_payload(env: FixEnv, floor: u64) -> Result<Option<u64>, str> needs { std.sys.Fs, WinHostSys } {
+    if env.feed_url.is_empty() { return .Ok(.None) }
+    let headers = "Accept: application/vnd.github+json\r\n"
+    let reply = win_https_request(HttpRequest { method: "GET", url: env.feed_url.clone(), headers, body: "", timeout_ms: 3000u32, max_bytes: 4194304u64 })
+    let .Some(r) = reply else { return .Err("Update check unavailable.") }
+    if r.status != 200u64 { return .Err("Update check unavailable (HTTP ${r.status}).") }
+    let .Some(release) = select_payload_release(r.body, env.origin, floor, APP_VERSION) else { return .Ok(.None) }
+    let state = load_update_state(env.state_path)
+    if release.code > state.last_payload {
+        state.last_payload = release.code
+        save_update_state(env.state_path, state)
+    }
+    match download_payload_release(release, env.cache_dir, env.key) {
+        .Ok(_) => .Ok(.Some(release.code))
+        .Err(e) => .Err(e)
+    }
+}
+
+// ---------- live swap into a running ARK ----------
+
+/// Whether an install should take payload `code` (dll `sha256`) live: above what it runs, or the
+/// same code with other bytes. Never one the loader rolled back from, never below what it ran.
+pub fn wants_live(win64: str, code: u64, sha256: str) -> bool needs { std.sys.Fs } {
+    let (highest, active) = read_loader_versions(win64)
+    if highest > code { return false }
+    if fs_try_read_text("${win64}\\ark-payload\\state.json") is .Some(raw) {
+        let bytes = std.bytes.of_str(raw)
+        let cur = std.json.Cursor.new(bytes.view_of())
+        let failed = try {
+            let hit = false
+            if cur.opt_field("failed_versions")? is .Some(list) {
+                let lc = list
+                loop {
+                    let .Some(v) = lc.next_elem()? else { break }
+                    if v.as_u64()? == code { hit = true }
+                }
+            }
+            hit
+        } catch { std.json.Bad { .. } => false }
+        if failed { return false }
+    }
+    if code != active { return code > active }
+    let .Some(raw) = fs_try_read_text("${win64}\\ark-payload\\payload-v${active}.manifest.json") else { return true }
+    let bytes = std.bytes.of_str(raw)
+    let have = std.json.Cursor.new(bytes.view_of()).str_or("sha256", "") catch { std.json.Bad { .. } => return true }
+    ascii_lower(have) != ascii_lower(sha256)
+}
+
+/// Sets `sha256`/`bytes` of the receipt entry for one of `keys`, leaving everything else as written.
+pub fn rewrite_receipt_entry(raw: str, keys: Vec<str>, sha256: str, size: u64) -> Option<str> {
+    let low = ascii_lower(raw)
+    for key in keys {
+        let needle = "\"${key}\":"
+        let at = low.find(needle) catch { NotFound { .. } => continue }
+        let open = low.find_from("{", at + needle.len()) catch { NotFound { .. } => continue }
+        let close = low.find_from("}", open) catch { NotFound { .. } => continue }
+        let body = raw[open..close].clone()
+        let sha_at = body.find("\"sha256\"") catch { NotFound { .. } => continue }
+        let q1 = body.find_from("\"", sha_at + 8u64) catch { NotFound { .. } => continue }
+        let q2 = body.find_from("\"", q1 + 1u64) catch { NotFound { .. } => continue }
+        let with_sha = "${body[0u64..(q1 + 1u64)]}${sha256}${body[q2..body.len()]}"
+        let size_at = with_sha.find("\"bytes\"") catch { NotFound { .. } => continue }
+        let from = size_at + 7u64
+        while from < with_sha.len() && (with_sha.byte(from) < '0' || with_sha.byte(from) > '9') { from += 1u64 }
+        let to = from
+        while to < with_sha.len() && with_sha.byte(to) >= '0' && with_sha.byte(to) <= '9' { to += 1u64 }
+        let entry = "${with_sha[0u64..from]}${size}${with_sha[to..with_sha.len()]}"
+        return .Some("${raw[0u64..open]}${entry}${raw[close..raw.len()]}")
+    }
+    .None
+}
+
+/// Records a `Win64` file a live drop rewrote in whichever record owns it, so Join still accepts it.
+pub fn record_live_file(ark_dir: str, name: str, data: [u8]) needs { std.sys.Fs, WinHostSys } {
+    let sha = sha256_bytes_hex(data)
+    let records = [
+        ("${ark_dir}\\ShooterGame\\Binaries\\Win64\\${PATCHER_RECEIPT_FILE}", ascii_lower(name)),
+        ("${ark_dir}\\${TINY_RECEIPT}", "shootergame/binaries/win64/${ascii_lower(name)}"),
+    ]
+    for record in records {
+        let .Some(raw) = fs_try_read_text(record.0) else { continue }
+        if rewrite_receipt_entry(raw, [record.1.clone()], sha, data.len()) is .Some(updated) {
+            let body = std.bytes.of_str(updated)
+            let _ = atomic_write_verified(record.0, body.view_of(), .None)
+            return
+        }
+    }
+}
+
+/// Puts the pair into `Win64\ark-payload\` of a running install and writes `swap-now.txt` last, so
+/// the loader's watcher swaps it in. Symbols first: the new payload resolves engine names from them.
+pub fn stage_live(files: ClientFiles, ark_dir: str) -> Result<(), str> needs { std.sys.Fs, WinHostSys } {
+    let win64 = "${ark_dir}\\ShooterGame\\Binaries\\Win64"
+    let (highest, _) = read_loader_versions(win64)
+    if highest > files.code { return .Err("it already ran a newer payload (${version_label(highest)})") }
+    if files.find("ark_symbols.bin") is .Some(i) {
+        let want = sha256_bytes_hex(files.files[i].data.view_of())
+        let have = sha256_file_hex("${win64}\\ark_symbols.bin") is .Ok(pair) && pair.0 == want
+        if !have {
+            if atomic_write_verified("${win64}\\ark_symbols.bin", files.files[i].data.view_of(), .None) is .Err(e) { return .Err(e) }
+            record_live_file(ark_dir, "ark_symbols.bin", files.files[i].data.view_of())
+        }
+    }
+    for file in files.files {
+        if !file.rel_path.starts_with("ark-payload/") { continue }
+        let dest = "${win64}\\${file.rel_path.replace("/", "\\")}"
+        if sha256_file_hex(dest) is .Ok(pair) && pair.0 == sha256_bytes_hex(file.data.view_of()) { continue }
+        if atomic_write_verified(dest, file.data.view_of(), .None) is .Err(e) { return .Err(e) }
+    }
+    let trigger = std.bytes.of_str("${files.code}")
+    if atomic_write_verified("${win64}\\ark-payload\\${SWAP_TRIGGER}", trigger.view_of(), .None) is .Err(e) { return .Err(e) }
+    .Ok(())
+}
+
+// ---------- before every join, and at startup ----------
+
+/// The installs this PC has patched: the only ones startup sync and live swaps may touch.
+pub fn patched_installs(full_dir: Option<str>, tiny_dir: Option<str>) -> Vec<str> needs { std.sys.Fs } {
+    let out: Vec<str> = []
+    if full_dir is .Some(d) {
+        if fs_try_read_text("${d}\\ShooterGame\\Binaries\\Win64\\${PATCHER_RECEIPT_FILE}").is_some() { out.push(d.clone()) }
+    }
+    if tiny_dir is .Some(d) {
+        if fs_try_read_text("${d}\\${TINY_RECEIPT}").is_some() && !out.contains(d.clone()) { out.push(d.clone()) }
+    }
+    out
+}
+
+priv fn loader_differs(files: ClientFiles, win64: str) -> bool needs { std.sys.Fs } {
+    let .Some(i) = files.find("d3d11.dll") else { return false }
+    let want = sha256_bytes_hex(files.files[i].data.view_of())
+    !(sha256_file_hex("${win64}\\d3d11.dll") is .Ok(pair) && pair.0 == want)
+}
+
+/// The newest feed bundle's files, downloaded into the cache.
+priv fn download_bundle_files(env: FixEnv) -> Result<ClientFiles, str> needs { std.sys.Fs, WinHostSys } {
+    if env.feed_url.is_empty() || env.cache_dir.is_empty() { return .Err("Could not reach the OpenARK release feed.") }
+    let .Some(bundle) = fetch_client_bundle_at(env.feed_url) else {
+        return .Err("Could not reach the OpenARK release feed. Check your connection and try again.")
+    }
+    let zip_path = "${env.cache_dir}\\download\\openark-bundle-v${bundle.code}.zip"
+    if download_verified_asset(bundle.url, zip_path, bundle.sha256, MAX_RELEASE_ASSET_BYTES, 60000u32) is .Err(e) {
+        return .Err(e)
+    }
+    let data = read_bytes(zip_path)
+    let _ = fs_try_remove(zip_path)
+    let .Some(data) = data else { return .Err("Could not read ${zip_path}.") }
+    let files = match client_files_from_zip(data.view_of(), bundle.code, env.key) {
+        .Ok(f) => move f
+        .Err(e) => return .Err(e)
+    }
+    if store_in_cache(env.cache_dir, files) is .Err(e) { return .Err(e) }
+    .Ok(files)
+}
+
+/// Checks, installs or repairs the patch in `ark_dir` before ARK starts or joins. `.Ok` = current
+/// (the text says what was done, "" for nothing); `.Err` = why this join must not go ahead.
+pub fn ensure_launch_ready(env: FixEnv, ark_dir: str, steam_root: Option<str>) -> Result<str, str>
+    needs { std.sys.Fs, std.sys.Clock, WinHostSys }
+{
+    let win64 = match validate_ark_dir(ark_dir) {
+        .Ok(w) => w
+        .Err(e) => return .Err(e)
+    }
+    let (highest, active) = read_loader_versions(win64)
+    let held = local_client_files(env)
+    let floor = std.num.max(highest, match held { .Some(h) => h.code, .None => 0u64 })
+    // A dead feed never blocks a join: the files already held and the last payload seen decide.
+    let _ = refresh_payload(env, floor)
+    let files = local_client_files(env)
+    let have_code = match files { .Some(f) => f.code, .None => 0u64 }
+    let needed = std.num.max(have_code, load_update_state(env.state_path).last_payload)
+    let report = verify_openark_patch(ark_dir)
+    let tiny = fs_try_read_text("${ark_dir}\\${TINY_RECEIPT}").is_some()
+    let recorded = tiny || fs_try_read_text("${win64}\\${PATCHER_RECEIPT_FILE}").is_some()
+    let same_bytes = match files {
+        .Some(f) => f.code != active || !wants_live(win64, f.code, f.sha256)
+        .None => true
+    }
+    if report.ok && recorded && active > 0u64 && active >= needed && same_bytes { return .Ok("") }
+
+    let has_loader = fs_try_read_text("${win64}\\d3d11.dll").is_some()
+    let usable: Result<ClientFiles, str> = match move files {
+        .Some(f) => if f.code >= needed && f.code >= highest && (has_loader || f.find("d3d11.dll").is_some()) { .Ok(f) } else { download_bundle_files(env) }
+        .None => download_bundle_files(env)
+    }
+    let files = match move usable {
+        .Ok(f) => move f
+        .Err(e) => return .Err("The OpenARK patch needs ${version_label(std.num.max(needed, active))} and could not be installed: ${e}")
+    }
+    if files.code < needed {
+        return .Err("The newest OpenARK files here are ${version_label(files.code)}, but ${version_label(needed)} is out. Check your connection and try again.")
+    }
+    if env.ark_running {
+        if loader_differs(files, win64) {
+            return .Err("Close ARK first: its OpenARK loader has to be replaced before you can join.")
+        }
+        return match stage_live(files, ark_dir) {
+            .Ok(_) => .Ok("Game fixes ${version_label(files.code)} sent to the running ARK.")
+            .Err(e) => .Err("Could not update the running ARK: ${e}")
+        }
+    }
+    if apply_client_files(ark_dir, steam_root, files) is .Err(e) { return .Err(e) }
+    let after = verify_openark_patch(ark_dir)
+    if !after.ok {
+        return .Err("The OpenARK patch is damaged: ${std.text.join(after.issues, "; ")}")
+    }
+    .Ok("OpenARK ${version_label(read_loader_versions(win64).1)} installed.")
+}
+
+/// Startup and the five-minute check: fetch a newer payload, swap it into a running ARK, or bring
+/// the patched installs up to what this PC holds. `.Some` = something to tell the player.
+pub fn sync_fixes(env: FixEnv, installs: Vec<str>, steam_root: Option<str>) -> Result<Option<str>, str>
+    needs { std.sys.Fs, std.sys.Clock, WinHostSys }
+{
+    let floor = match local_client_files(env) { .Some(h) => h.code, .None => 0u64 }
+    for dir in installs {
+        floor = std.num.max(floor, read_loader_versions("${dir}\\ShooterGame\\Binaries\\Win64").0)
+    }
+    let fetched = refresh_payload(env, floor)
+    let .Some(files) = local_client_files(env) else {
+        return match fetched { .Err(e) => .Err(e), .Ok(_) => .Ok(.None) }
+    }
+    let label = version_label(files.code)
+    let changed = 0u64
+    for dir in installs {
+        let win64 = "${dir}\\ShooterGame\\Binaries\\Win64"
+        if !wants_live(win64, files.code, files.sha256) { continue }
+        if env.ark_running {
+            if stage_live(files, dir) is .Err(e) { return .Err("Game fixes ${label} were not sent: ${e}") }
+        } else {
+            if files.find("d3d11.dll").is_none() && fs_try_read_text("${win64}\\d3d11.dll").is_none() { continue }
+            let copy = copy_client_files(files)
+            if apply_client_files(dir, steam_root, copy) is .Err(e) { return .Err(e) }
+        }
+        changed += 1u64
+    }
+    if changed > 0u64 && env.ark_running {
+        return .Ok(.Some("Game fixes ${label} sent to the running ARK; they apply within seconds."))
+    }
+    if changed > 0u64 { return .Ok(.Some("Game fixes ${label} installed.")) }
+    match fetched {
+        .Ok(.Some(code)) => .Ok(.Some("Game fixes ${version_label(code)} downloaded."))
+        _ => .Ok(.None)
+    }
+}
+
+priv fn copy_client_files(files: ClientFiles) -> ClientFiles {
+    let out: Vec<PatchPayloadFile> = []
+    for f in files.files {
+        let data: Vec<u8> = Vec.with_capacity(f.data.len())
+        for byte in f.data { data.push(byte) }
+        out.push(PatchPayloadFile { rel_path: f.rel_path.clone(), data, expected_sha256: f.expected_sha256.clone() })
+    }
+    ClientFiles { code: files.code, sha256: files.sha256.clone(), files: out }
+}
+
+/// The check every Steam join runs first (the app and `--join`).
+pub fn preflight_join(ark_dir: Option<str>, local_app_data: Option<str>) -> Result<str, str>
+    needs { std.sys.Fs, std.sys.Clock, WinHostSys }
+{
+    let .Some(dir) = ark_dir else { return .Err("Select your ARK folder, or turn on Tiny Install.") }
+    ensure_launch_ready(live_fix_env(local_app_data), dir, resolve_steam_root_live())
+}
+
+/// [`sync_fixes`] on this PC's installs.
+pub fn sync_this_pc(custom_ark_dir: Option<str>, local_app_data: Option<str>) -> Result<Option<str>, str>
+    needs { std.sys.Fs, std.sys.Clock, WinHostSys }
+{
+    let det = detect_steam_install_with_override(local_app_data, custom_ark_dir)
+    let installs = patched_installs(det.ark_dir, det.tiny_dir)
+    sync_fixes(live_fix_env(local_app_data), installs, det.steam_root)
+}
