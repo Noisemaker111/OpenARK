@@ -197,11 +197,11 @@ pub fn save_egg(mut save: ArkSave, mut idx: SavePatchIndex, obj_idx: u64, e: Fer
     ws_set_bool(mut save, mut idx, obj_idx, "bEggSpoiled", 0i32, e.spoiled)
     ws_set_bool(mut save, mut idx, obj_idx, "bEggGestation", 0i32, e.gestating)
     ws_set_bool(mut save, mut idx, obj_idx, "bEggCarried", 0i32, e.carried)
-    // Five points, the mutation count, then oxygen and speed, so older saves keep their order.
-    let inh_arr = Vec.with_capacity<u16>(8u64)
+    // Five points, the mutation count, then oxygen, speed and crafting, so older saves keep their order.
+    let inh_arr = Vec.with_capacity<u16>(9u64)
     for k in 0..5u64 { inh_arr.push(e.inherited.points[k]) }
     inh_arr.push(e.inherited.mutations.to_u16())
-    for k in 5u64..7u64 { inh_arr.push(e.inherited.points[k]) }
+    for k in 5u64..8u64 { inh_arr.push(e.inherited.points[k]) }
     ws_set_u16_array(mut save, mut idx, obj_idx, "InheritedStats", inh_arr)
 }
 
@@ -216,8 +216,8 @@ pub fn load_egg(save: ArkSave, obj: SaveObject, oi: u64, mut guid_cache: NetGuid
     let sp_id = (ws_read_u64(save, obj, "EggSpeciesID", 0i32) ?? SPECIES_DODO.to_u64()).to_u16()
     let loc = obj.location ?? ActorTransform { x: 0.0f32, y: 0.0f32, z: 0.0f32, pitch: 0.0f32, yaw: 0.0f32, roll: 0.0f32 }
     let inh_arr = ws_read_u16_array(save, obj, "InheritedStats")
-    let inh = InheritedDinoStats { points: [0u16; 7], mutations: if inh_arr.len() > 5u64 { inh_arr[5].to_u8() } else { 0u8 }, ineffectiveness: ws_read_f32(save, obj, "EggTamedIneffectivenessModifier", 0i32) ?? 0.0f32 }
-    for k in 0u64..std.num.min(inh_arr.len(), 8u64) {
+    let inh = InheritedDinoStats { points: [0u16; 8], mutations: if inh_arr.len() > 5u64 { inh_arr[5].to_u8() } else { 0u8 }, ineffectiveness: ws_read_f32(save, obj, "EggTamedIneffectivenessModifier", 0i32) ?? 0.0f32 }
+    for k in 0u64..std.num.min(inh_arr.len(), 9u64) {
         if k != 5u64 { inh.points[if k < 5u64 { k } else { k - 1u64 }] = inh_arr[k] }
     }
     .Some(FertilizedEggActor {
@@ -265,14 +265,16 @@ pub fn push_egg_cargo(mut b: std.bytes.Bytes, e: FertilizedEggActor) {
     push_len_str(mut b, e.owner_name.clone())
     push_len_str(mut b, e.tribe_name.clone())
     push_family(mut b, e.family)
+    b.push_u16_le(e.inherited.points[7])
 }
 
+/// `crafts`: whether it was packed with its points in crafting, which older ones leave out.
 /// @derived ShooterGameServer.pdb FArkTributeInventoryItem::operator=
-pub fn read_egg_cargo(raw: [u8], mut pos: u64) -> FertilizedEggActor fails { ClusterError } {
+pub fn read_egg_cargo(raw: [u8], mut pos: u64, crafts: bool) -> FertilizedEggActor fails { ClusterError } {
     let species_class = read_len_str_at(raw, mut pos)?
     let numbers = Vec.with_capacity<f32>(5u64)
     for _ in 0..5 { numbers.push(std.f32.from_bits(read_u32_at(raw, mut pos)?)) }
-    let inherited = InheritedDinoStats { points: [0u16; 7], mutations: 0u8, ineffectiveness: 0.0f32 }
+    let inherited = InheritedDinoStats { points: [0u16; 8], mutations: 0u8, ineffectiveness: 0.0f32 }
     for k in 0..7u64 {
         let low = read_u8_at(raw, mut pos)?.to_u16()
         inherited.points[k] = low | (read_u8_at(raw, mut pos)?.to_u16() << 8u16)
@@ -288,6 +290,7 @@ pub fn read_egg_cargo(raw: [u8], mut pos: u64) -> FertilizedEggActor fails { Clu
     let owner_name = read_len_str_at(raw, mut pos)?
     let tribe_name = read_len_str_at(raw, mut pos)?
     let family = read_family_at(raw, mut pos)?
+    if crafts { inherited.points[7] = read_u8_at(raw, mut pos)?.to_u16() | (read_u8_at(raw, mut pos)?.to_u16() << 8u16) }
     FertilizedEggActor {
         egg_id: 0u32, species_id: 0u16, species_class: move species_class, actor_guid: NetworkGuid.invalid(),
         x: 0.0f32, y: 0.0f32, z: 0.0f32,

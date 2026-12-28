@@ -1346,6 +1346,7 @@ pub struct UmgWidgetNode {
     pub undimmed: bool
     /// A bar that fills up to its value from empty, once the screen is there.
     pub fills_up: bool
+    pub live: UmgLive
     pub is_hovered: bool
     pub is_pressed: bool
     pub is_selected: bool
@@ -1601,13 +1602,19 @@ priv fn umg_parse_brush_tile_type(s: str) -> UmgBrushTileType {
 
 /// Parses an `ESlateVisibility` enum string (handles UE 4.5 `Visiblity` spelling).
 /// @derived ESlateVisibility (PrimalEarth/UI/CookingUI.uasset)
-priv fn umg_parse_visibility(props: UmgProps) -> UmgVisibility {
+priv fn umg_parse_visibility(cls: str, props: UmgProps) -> UmgVisibility {
     let raw = props.text_opt("Visiblity") ?? (props.text_opt("Visibility") ?? "")
     let lo = umg_ascii_lower(raw)
     if lo.contains("collapsed") { return .Collapsed }
     if lo.contains("hidden") { return .Hidden }
     if lo.contains("selfhittestinvisible") { return .SelfHitTestInvisible }
     if lo.contains("hittestinvisible") { return .HitTestInvisible }
+    // What only shows or only arranges lets the pointer through unless its asset says otherwise.
+    // @derived UTextBlock::UTextBlock, UImage::UImage, UCanvasPanel::UCanvasPanel, UOverlay::UOverlay, UHorizontalBox::UHorizontalBox (ShooterGame.pdb)
+    if raw.is_empty() {
+        if slate_is_text(cls) || cls == "Image" { return .HitTestInvisible }
+        if umg_is_many(cls) { return .SelfHitTestInvisible }
+    }
     .Visible
 }
 
@@ -1942,7 +1949,7 @@ priv fn umg_build_widget_node_from_props(
     props: UmgProps,
     mut doc_fonts: Vec<str>,
 ) -> UmgWidgetNode {
-    let visibility = umg_parse_visibility(props)
+    let visibility = umg_parse_visibility(cls, props)
     let render_opacity = std.f32.clamp(props.float_opt("RenderOpacity") ?? 1.0f32, 0.0f32, 1.0f32)
     let render_tx = 0.0f32
     let render_ty = 0.0f32
@@ -1984,6 +1991,7 @@ priv fn umg_build_widget_node_from_props(
     let child_tint = UmgColor.white()
     let hover_child_tint = UmgColor.white()
     let inside_tint = UmgColor.white()
+    let check = UmgCheck { state: 0u32, pictures: [] }
     let bar_fill: UmgBarFill = .LeftToRight
     let pressed_child_tint = UmgColor.white()
     let disabled_child_tint = UmgColor.rgba(0.6f32, 0.7f32, 0.75f32, 0.45f32)
@@ -2318,8 +2326,11 @@ priv fn umg_build_widget_node_from_props(
         // As large as the picture of its state. The engine's own pictures are 16 by 16; one an asset writes brings its size.
         let ws = umg_struct_of(props, "WidgetStyle")
         let state = umg_ascii_lower(props.text_opt("CheckedState") ?? "")
-        let image = if state.ends_with("_checked") || state.ends_with(":checked") || state == "checked" { "CheckedImage" } else if state.contains("undetermined") { "UndeterminedImage" } else { "UncheckedImage" }
-        let picture = umg_brush_of(ws, image, umg_scroll_picture(if image == "CheckedImage" { "CheckBox_Checked" } else if image == "UncheckedImage" { "CheckBox" } else { "CheckBox_Undetermined" }, .Image, 0.0f32, 16.0f32, 16.0f32).in_foreground())
+        check.state = if state.ends_with("_checked") || state.ends_with(":checked") || state == "checked" { 1u32 } else if state.contains("undetermined") { 2u32 } else { 0u32 }
+        for (image, own) in [("UncheckedImage", "CheckBox"), ("CheckedImage", "CheckBox_Checked"), ("UndeterminedImage", "CheckBox_Undetermined")] {
+            check.pictures.push(umg_brush_of(ws, image, umg_scroll_picture(own, .Image, 0.0f32, 16.0f32, 16.0f32).in_foreground()))
+        }
+        let picture = check.pictures[check.state.to_u64()].clone()
         own_size = .Some((picture.image_w, picture.image_h))
         brush = move picture
     } else if cls == "SizeBox" {
@@ -2457,8 +2468,9 @@ priv fn umg_build_widget_node_from_props(
         disabled_child_tint
         inside_tint
         bar_fill
-        undimmed: props.bool_opt("bUseDisabledStyle") ?? false
+        undimmed: (props.bool_opt("bUseDisabledStyle") ?? false) || !(props.bool_opt("EnableDefaultDisabledEffect") ?? true)
         fills_up: cls == "ProgressBar" && (props.bool_opt("bInterpolatePercent") ?? false)
+        live: UmgLive.read(cls, props, move check)
         is_hovered: false
         is_pressed: false
         is_selected
@@ -2763,7 +2775,8 @@ pub fn umg_align_rect_in_slot_padded(
     let vc = match v_align { .Fill => 0u32, .Top => 1u32, .Center => 2u32, .Bottom => 3u32 }
     let (ox, w) = umg_align_child_1d(allotted.w, desired_w, pad.left, pad.right, hc)
     let (oy, h) = umg_align_child_1d(allotted.h, desired_h, pad.top, pad.bottom, vc)
-    UmgRect.new(allotted.x + ox, allotted.y + oy, w, h)
+    // A size below nothing stays so: ARK draws such a one inside out.
+    UmgRect { x: allotted.x + ox, y: allotted.y + oy, w, h }
 }
 
 /// Aligns a desired child size inside an already-inset available slot cell according to `EHorizontalAlignment` & `EVerticalAlignment`.

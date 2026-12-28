@@ -144,6 +144,14 @@ priv fn IslandClient.receive(mut c: IslandClient, b: Bunch) fails { NetError } {
             let .Int32 { v: selected } = rpc.args[2] else { fail nerr("missing selected group") }
             if !name.is_empty() || !classes.is_empty() || !dinos.is_empty() { fail nerr("new survivor inherited a group") }
             c.events.push("group\t$index\t$selected\t${name.len()}\t${classes.len()}\t${dinos.len()}")
+        } else if rpc.function_name == "ClientNotifyRespawned" {
+            if ch != CH_IDX_PLAYER_CONTROLLER || rpc.args.len() != 2u64 { fail nerr("invalid spawn notification") }
+            let .Object { v: target } = rpc.args[0] else { fail nerr("missing new pawn") }
+            let .Bool { v: first } = rpc.args[1] else { fail nerr("missing first spawn option") }
+            c.events.push("notify\t${target == c.pawn && target.is_valid()}\t$first")
+        } else if rpc.function_name == "ClientClearTribeRequest" {
+            if ch != CH_IDX_SHOOTER_CHARACTER || !rpc.args.is_empty() { fail nerr("invalid tribe reset") }
+            c.events.push("clear")
         } else if rpc.function_name == "ClientRestart" {
             let .Object { v } = rpc.args[0] else { fail nerr("missing possession target") }
             c.possessed = v == c.pawn && v.is_valid()
@@ -181,6 +189,38 @@ priv fn IslandClient.identity(mut c: IslandClient, label: str) fails { NetError 
     let .Some(.Str { v: character }) = layout.get_by_name(c.state, "MyPlayerDataStruct.PlayerCharacterName") else { fail nerr("missing character name") }
     let .Some(.Int32 { v: tribe }) = layout.get_by_name(c.state, "MyPlayerDataStruct.TribeId") else { fail nerr("missing tribe") }
     c.events.push("$label\t$data\t${account.is_some()}\t$user\t$character\t$tribe")
+}
+
+priv fn IslandClient.possession(mut c: IslandClient) fails { NetError } {
+    c.identity("created")?
+    let ps = build_player_state_layout()
+    let pc = build_player_controller_layout()
+    let pawn = build_shooter_character_layout()
+    let .Some(.Int32 { v: zone }) = ps.get_by_name(c.state, "MyPlayerDataStruct.PlayerSpawnRegionIndex") else { fail nerr("missing chosen region") }
+    let .Some(.Bool { v: female }) = ps.get_by_name(c.state, "MyPlayerDataStruct.bIsFemale") else { fail nerr("missing character sex") }
+    let .Some(.Bool { v: first }) = ps.get_by_name(c.state, "MyPlayerDataStruct.bFirstSpawned") else { fail nerr("missing spawn history") }
+    let .Some(.UniqueNetId { v: .Some(id) }) = ps.get_by_name(c.state, "MyPlayerDataStruct.UniqueID") else { fail nerr("missing account") }
+    c.events.push("selection\t$zone\t$female\t$first\t$id")
+    let .Some(.Int32 { v: ct }) = pc.get_by_name(c.controller, "TargetingTeam") else { fail nerr("missing controller team") }
+    let .Some(.Int32 { v: st }) = ps.get_by_name(c.state, "TargetingTeam") else { fail nerr("missing survivor team") }
+    let .Some(.Int32 { v: team }) = pawn.get_by_name(c.body, "TargetingTeam") else { fail nerr("missing pawn team") }
+    let .Some(.UInt64 { v: linked }) = pawn.get_by_name(c.body, "LinkedPlayerDataID") else { fail nerr("missing linked survivor") }
+    let .Some(.Object { v: state }) = pawn.get_by_name(c.body, "PlayerState") else { fail nerr("missing pawn state") }
+    let .Some(.Object { v: owner }) = pawn.get_by_name(c.body, "Controller") else { fail nerr("missing pawn controller") }
+    let .Some(.Object { v: body }) = pc.get_by_name(c.controller, "Pawn") else { fail nerr("missing controller pawn") }
+    c.events.push("links\t$ct\t$st\t$team\t$linked\t${state == c.ps}\t${owner == c.pc}\t${body == c.pawn}")
+    let .Some(.Str { v: name }) = pawn.get_by_name(c.body, "PlayerName") else { fail nerr("missing pawn name") }
+    let .Some(.Str { v: user }) = pawn.get_by_name(c.body, "PlatformProfileName") else { fail nerr("missing player profile") }
+    let .Some(.UniqueNetId { v: platform }) = pawn.get_by_name(c.body, "PlatformProfileID") else { fail nerr("missing profile ID field") }
+    let .Some(.UInt32 { v: hash }) = pawn.get_by_name(c.body, "UniqueNetIdTypeHash") else { fail nerr("missing account type") }
+    let .Some(.Str { v: voice }) = pawn.get_by_name(c.body, "VivoxUsername") else { fail nerr("missing voice identity") }
+    c.events.push("profile\t$name\t$user\t${platform ?? ""}\t$hash\t$voice")
+    let .Some(.Byte { v: role }) = pawn.get_by_name(c.body, "Role") else { fail nerr("missing pawn role") }
+    let .Some(.Byte { v: remote }) = pawn.get_by_name(c.body, "RemoteRole") else { fail nerr("missing remote pawn role") }
+    let .Some(.Bool { v: dead }) = pawn.get_by_name(c.body, "bIsDead") else { fail nerr("missing pawn life") }
+    let .Some(.Bool { v: sleeping }) = pawn.get_by_name(c.body, "bIsSleeping") else { fail nerr("missing sleep state") }
+    let .Some(.Bool { v: connected }) = pawn.get_by_name(c.body, "bIsConnected") else { fail nerr("missing connection state") }
+    c.events.push("body\t$remote\t$role\t$dead\t$sleeping\t$connected")
 }
 
 priv fn IslandClient.create(mut c: IslandClient) fails { NetError } {
@@ -238,7 +278,7 @@ priv fn IslandClient.play(mut c: IslandClient) needs { std.sys.Net, std.sys.Fs, 
             let packet = c.conn.received_packet(rx.view_of())?
             for i in 0..packet.delivered_bunches.len() { c.receive(packet.delivered_bunches[i])? }
         }
-        if c.pawn.is_valid() && c.possessed && c.stage == 3u8 { c.identity("created")?; return }
+        if c.pawn.is_valid() && c.possessed && c.stage == 3u8 { c.possession()?; return }
         if c.stage == 2u8 && c.pc.is_valid() && c.ps.is_valid() && c.creation { c.create()? }
     }
     fail nerr("no possessed pawn after 60 network turns")

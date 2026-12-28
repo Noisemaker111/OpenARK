@@ -60,8 +60,9 @@ def let_run(ark, code, pattern):
     ark.uc.ctl_flush_tb()
 
 
-def drawn(ark, placed, screen, classes, rubbish):
-    """What ARK draws of one screen, one after the other."""
+def drawn(ark, placed, screen, classes, rubbish, change=None):
+    """What ARK draws of one screen, one after the other. `change` is told of the screen once it stands, and what is drawn after it
+    is the answer."""
     ark.rubbish, ark.texts_read = rubbish, 0
     s = placed.Screen(ark, screen["objects"], classes)
     root = s.make(screen["root"])
@@ -88,7 +89,9 @@ def drawn(ark, placed, screen, classes, rubbish):
     ark.write(args, struct.pack("<8xQQii2f4iQ", parent, grid, -1, 0, 0, 0, 0, 0, 1920, 1080, glass))
     out = ark.alloc(ark.layouts.size("FSlateWindowElementList"), "FSlateWindowElementList")
     # A text that wraps knows how wide it is only once it was drawn: ARK's second frame is the one that stays.
-    for _ in range(2):
+    for frame in range(4 if change else 2):
+        if frame == 2:
+            change(s)
         ark.call("SWidget::SlatePrepass", top)
         ark.write(out, bytes(0x60))
         ark.call(PAINT, top, args, geometry, glass, glass, out, 0, style, 1)
@@ -202,18 +205,19 @@ def prepare(placed, screens):
     ark = placed.image.Ark()
     ark.names_at = ark.call("FName::GetNames")
 
-    def add_name(a):
+    def add_name(a, after=True):
         """A name is in ARK's own table when ARK made it, and in the emulator's when that did."""
         index, number = struct.unpack("<ii", a.read(a.arg(0), 8))
         text = a.name_of_index[index] if index in getattr(a, "name_of_index", ()) and index >= 100000 else name_text(a, index)
         text += f"_{number - 1}" if number else ""
-        if a.i32(a.arg(1) + 8):
+        if after and a.i32(a.arg(1) + 8):
             text = a.wide(a.u64(a.arg(1))) + text
         raw = text.encode("utf-16-le") + b"\0\0"
         letters = a.alloc(len(raw), note="text")
         a.write(letters, raw)
         a.write(a.arg(1), struct.pack("<Qii", letters, len(text) + 1, len(text) + 1))
     ark.answer("?AppendString@FName@@QEBAXAEAVFString@@@Z", add_name)
+    ark.answer("?ToString@FName@@QEBAXAEAVFString@@@Z", lambda a: add_name(a, False))
     ark.call("FCoreStyle::ResetToDefault")
     let_run(ark, code[0], r"(STextBlock|SEditableText|SMultiLineEditableText|SRichTextBlock)::ComputeDesiredSize|FSlateTextRun::(GetMaxHeight|GetBaseLine|Measure)|FICU.*BreakIterator::.*|FSlateApplication::Get")
     ark.answer("UObjectBaseUtility::GetInterfaceAddress", placed.engine._interface)

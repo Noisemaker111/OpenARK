@@ -1,5 +1,5 @@
 if [[ $phase == ask ]]; then
   [[ " ${*:-screens} " != *" screens "* ]] || bash tools/screen-files.sh
-else
-  if [[ "SWidget::Paint" == *"${1:-}"* ]]; then bash tools/screen-files.sh; fi
+elif grep -hoP '^# \K\S+' client-answers/answers/{screens,changes}.tsv | grep -qF -- "${1:-}"; then
+  bash tools/screen-files.sh
 fi

@@ -26,7 +26,7 @@ priv fn level_rules_given(said: str) -> LevelRules {
     let percent = numbers_named(said, "MaxGainedPerLevelUpValueIsPercent")
     let can = numbers_named(said, "CanLevelUpValue")
     let unused = numbers_named(said, "DontUseValue")
-    for slot in 0u64..7u64 {
+    for slot in 0u64..8u64 {
         let stat = status_index(slot).to_i64().to_u64()
         r.gain[slot] = gain[stat]
         r.tamed_gain[slot] = tamed[stat]
@@ -109,9 +109,9 @@ fn level_like_ark(function: str, q: StockAnswer, n: Vec<f32>, facts: Map<str, st
     let effective = p.effectiveness(n[10])
     let gained = points_at(n, 11u64)
     let after = born
-    for k in 0u64..7u64 { after[k] += gained[k] }
+    for k in 0u64..8u64 { after[k] += gained[k] }
     let at = level + p.levels_gained(level, effective)
-    let tamed = tame_maximums(start, rules, p, grows, GameplayMultipliers.stock(), at, after, [0u16; 7], effective, 0.0f32)
+    let tamed = tame_maximums(start, rules, p, grows, GameplayMultipliers.stock(), at, after, [0u16; 8], effective, 0.0f32)
     if function == "UPrimalCharacterStatusComponent::SetTamed" {
         let out: Vec<f32> = [at.to_f32()]
         let each = counted(tamed.most)
@@ -140,8 +140,8 @@ fn level_like_ark(function: str, q: StockAnswer, n: Vec<f32>, facts: Map<str, st
 }
 
 /// The points of a question, whose nine columns start at `first`.
-priv fn points_at(n: Vec<f32>, first: u64) -> [u16; 7] {
-    let points: [u16; 7] = [0u16; 7]
+priv fn points_at(n: Vec<f32>, first: u64) -> [u16; 8] {
+    let points: [u16; 8] = [0u16; 8]
     for slot in 0u64..7u64 { points[slot] = n[first + SLOT_COLUMN[slot]].to_u32().to_u16() }
     points
 }
