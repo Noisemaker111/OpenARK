@@ -299,6 +299,7 @@ fn ArkServer.handle_pc_rpc(mut srv: ArkServer, pi: u64, rpc: DecodedRpc) needs {
                 }
                 return
             }
+            if srv.structures.find_by_guid(for_obj) is .Some(si) && srv.is_caught_in(ai, si) { return }
             if use_idx == MULTI_USE_DEMOLISH || use_idx == MULTI_USE_PICKUP_STRUCTURE || use_idx == MULTI_USE_REPAIR {
                 let known = srv.structures.find_by_guid(for_obj).is_some()
                 srv.take_down_structure(pi, ai, for_obj, use_idx)
