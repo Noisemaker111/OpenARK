@@ -38,7 +38,7 @@ fn ArkServer.pick_structure_option(mut srv: ArkServer, pi: u64, ai: u64, si: u64
         if soap == ITEM_NONE || srv.inventories[ai].count_kind(soap) == 0u32 { return true }
         let used = srv.inventories[ai].consume_kind(soap, 1u32)
         srv.tell_spent(.Actor { i: ai }, used, false)
-        srv.structures.structures[si].dyes = 0u32
+        srv.structures.structures[si].colors = ItemColors.none()
         srv.structures.rep_revision += 1u64
         let _ = srv.say_of_structure(si, "ClearCustomColors", Vec.new<RepPropValue>())
         return true
