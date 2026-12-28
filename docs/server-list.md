@@ -82,3 +82,17 @@ cmp /var/tmp/tree-ticks.tsv stock-answers/answers/tree-ticks.tsv
 The list opens each asset once. The questioner collects each distinct wait time and each service interval and deviation pair, including class defaults and placement overrides. The emulator constructs a controller in the world and attaches a tree component. ARK supplies the memory sizes. The questioner follows Wait from ExecuteTask until OnTaskFinished, checking that FindTemplateNode resolves the task first. At step 1024 a wait still running gets exactly its remaining time. Some cooked waits are so long that a frame does not change their float.
 
 Each wait row names the duration index and step. The input is the previous timer and frame delta. The output is the two 16-bit halves of the new timer and the task result. A service row names the interval pair and draw index. ARK consumes the given draw and writes the next interval into the auxiliary memory before the node. Comparing the two halves detects even a one-bit difference. The sheet tests native scheduling, leaving each service's own actions and the controller's choice of branch for separate comparisons.
+
+## Aggro updates
+
+Run `bash tools/stock-answers.sh UpdateAggro`. To regenerate, use the same environment and executable as for node names and both local tables from the tree loader and timer checks.
+
+```sh
+PYTHONHOME="$home" PYTHONPATH="$PWD/stock-answers:/var/tmp/stock-answers/venv/lib/python3.12/site-packages" \
+    /var/tmp/tree-questions "$home/lib/libpython3.12.so" --aggro /var/tmp/tree-inputs.tsv /var/tmp/tree-timers.tsv > /var/tmp/tree-aggro.tsv
+cmp /var/tmp/tree-aggro.tsv stock-answers/answers/tree-aggro.tsv
+```
+
+The caller constructs each controller in the emulator, reads its aggro settings and joins them to the service interval and deviation on each placement. Each distinct combination runs through both the controller and the tree service. Five registered attackers carry positive, negative and zero factors. The cases test the grace boundary, removal of all entries, stable order, the time when the list last held an entry and the next interval from the supplied draw. The caller checks that ARK updates the list before scheduling the service. The output uses the original attacker indices and both 16-bit halves of each factor and timer.
+
+This covers the controller with an attached tree component. It leaves the missing-component branch, target selection, lists beyond the server’s six slots and whole-tree execution open.
