@@ -11,6 +11,7 @@ A player who closed their connection in the recording closes it here at the same
 As many worlds and sessions play at once as the machine has cores and memory for.
 `bun truth/record.ts stage <scene> ...` swaps a scene for its new recordings.
 A replayed player joins a world that has been up as long as the recorded one had, and takes as long to load the map.
+It answers each packet as late as the recorded player answered one sent then.
 A session that loses packets on the scoring machine is played again (the score line says how many were); after three tries there is no score, only the reason.
 The replay goes into this checkout's server and compares every message by feature: what the world shows, what it says about itself from first to last, where the player is at every move, and every value of every answer, decimals and items included.
 Both sides are read by the field layouts the real server itself had in that recording (`net-layout.txt`), mods included, and what that recording never met by those of every recording ever made (`layouts.txt`).
