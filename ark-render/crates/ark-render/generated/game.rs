@@ -243,6 +243,14 @@ pub mod field {
     pub const APrimalDinoCharacter_TamedName: usize = 4824;
     pub const APrimalDinoCharacter_TamerString: usize = 4808;
     pub const APrimalDinoCharacter_ColorSetIndices: usize = 5608;
+    pub const APrimalCharacter_bIsFlyerDino: usize = 2241;
+    pub const APrimalCharacter_bIsFlyerDino_MASK: u32 = 0x20;
+    pub const APrimalCharacter_bIsWaterDino: usize = 2241;
+    pub const APrimalCharacter_bIsWaterDino_MASK: u32 = 0x10;
+    pub const APrimalDinoCharacter_bIsCarnivore: usize = 5360;
+    pub const APrimalDinoCharacter_bIsCarnivore_MASK: u32 = 0x100;
+    pub const APrimalDinoCharacter_ColorizationIntensity: usize = 4676;
+    pub const APrimalDinoCharacter_ColorSetIntensityMultipliers: usize = 5664;
     pub const APrimalDinoCharacter_bIsFemale: usize = 5348;
     pub const APrimalDinoCharacter_bIsFemale_MASK: u32 = 0x200000;
     pub const APrimalDinoCharacter_bIsBaby: usize = 5376;
