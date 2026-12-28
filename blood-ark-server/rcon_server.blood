@@ -485,6 +485,25 @@ priv fn gfi_item_kind(roots: ArkMapRoots, query: str) -> u16 needs { std.sys.Fs 
     if best == ITEM_NONE && query.contains("/") { item_kind_from_blueprint_name(query) } else { best }
 }
 
+/// The same among the items the active mods bring, against the catalog's best match `found`.
+/// @derived ShooterGameServer.pdb AShooterPlayerController::GiveFast shortest UPrimalItem class name, skipping bIsMapOverrideItemSkin
+fn ArkServer.gfi_kind(mut srv: ArkServer, query: str) -> u16 needs { std.sys.Fs } {
+    let want = ascii_lower_str(query)
+    let found = gfi_item_kind(srv.dino_registry.roots, query)
+    let best = if found == ITEM_NONE { "" } else { item_class_name(found) }
+    let from_mod = false
+    for i in 0..srv.dino_registry.mod_classes.len() {
+        let class = srv.dino_registry.mod_classes[i].clone()
+        if !ascii_lower_str(class).contains(want) || (!best.is_empty() && class.len() >= best.len()) { continue }
+        let .Some(package) = srv.dino_registry.package_of(class) else { continue }
+        let roots = srv.dino_registry.roots.clone()
+        if !is_item_class(roots, package) || read_cooked_class_bool(roots, package, "bIsMapOverrideItemSkin") is .Some(true) { continue }
+        best = move class
+        from_mod = true
+    }
+    if from_mod { srv.load_item_class(best) } else { found }
+}
+
 /// One `PerLevelStatsMultiplier_Dino...[stat]` line.
 /// @derived ShooterGameServer.pdb AShooterGameMode::InitGame Game.ini PerLevelStatsMultiplier_DinoWild/_DinoTamed/_Add/_Affinity
 priv fn use_dino_stat_line(mut mults: GameplayMultipliers, key: str, value: f32) -> bool {
@@ -742,7 +761,7 @@ pub fn execute_rcon_command(
             }
             id_u64.to_u16()
         } else {
-            let k = gfi_item_kind(srv.dino_registry.roots, tokens[0])
+            let k = srv.gfi_kind(tokens[0])
             if k == ITEM_NONE {
                 return "Unknown GFI blueprint: ${tokens[0]}"
             }
@@ -758,7 +777,7 @@ pub fn execute_rcon_command(
                 given_to += 1u64
             }
         }
-        return "Gave ${clamped_qty}x ${item_name(kind)} to $given_to player(s)"
+        return "Gave ${clamped_qty}x ${srv.item_guids.name_of(kind)} to $given_to player(s)"
     }
 
     if verb == "summon" {

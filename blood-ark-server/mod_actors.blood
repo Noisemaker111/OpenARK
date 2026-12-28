@@ -136,6 +136,7 @@ priv fn ArkServer.add_mod_actor(mut srv: ArkServer, roots: ArkMapRoots, package:
 /// Runs the singleton's `ReceiveBeginPlay` in a world that already has a survivor, and keeps the actors
 /// it spawned and the buffs it put on them: every body read from the save gets the same.
 /// @derived ShooterGameServer.pdb AActor::BeginPlay ReceiveBeginPlay, AShooterGameState::BaseGetAllShooterCharacters
+/// @runs mods AActor::ReceiveBeginPlay AActor::UserConstructionScript
 priv fn ArkServer.start_mod_singleton(mut srv: ArkServer, roots: ArkMapRoots, package: str, swaps: ItemSwaps) needs { std.sys.Fs } {
     let class = class_name_of(package)
     let .Some(path) = resolve_game_uasset_path(roots, package) else {

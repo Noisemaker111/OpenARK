@@ -1,0 +1,23 @@
+namespace blood_ark_client
+
+test "an animated picture keeps every frame's own data and numbers its parts in order" {
+    let one = image.png_encode(image.Image { w: 2u32, h: 2u32, pixels: Vec.filled(16u64, 200u8) })?
+    let frames = [one.clone(), one.clone(), one.clone()]
+    let out = animated_png(frames, [40u32, 50u32, 60u32], 2u32, 2u32)
+    let kinds = Vec.new<str>()
+    let next = 0u32
+    let at = 8u64
+    while at + 12u64 <= out.len() {
+        let n = std.bytes.load_u32_be(out.view_of(), at).to_u64()
+        let kind = std.text.from_utf8_slice(out.view_of()[(at + 4u64)..(at + 8u64)])?
+        if kind == "fcTL" || kind == "fdAT" {
+            assert std.bytes.load_u32_be(out.view_of(), at + 8u64) == next
+            next += 1u32
+        }
+        assert std.hash.crc32(out.view_of()[(at + 4u64)..(at + 8u64 + n)]) == std.bytes.load_u32_be(out.view_of(), at + 8u64 + n)
+        kinds.push(kind)
+        at += 12u64 + n
+    }
+    assert at == out.len()
+    assert std.text.join(kinds, " ") == "IHDR acTL fcTL IDAT fcTL fdAT fcTL fdAT IEND"
+}

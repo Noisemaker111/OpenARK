@@ -59,24 +59,9 @@ pub fn gpu_world_empty() -> GpuWorldState {
     }
 }
 
-/// @derived FArchiveFileReaderGeneric::Seek (ShooterGame.pdb)
-priv fn wd_read_at(path: str, off: u64, len: u64) -> Option<Vec<u8>> needs { std.sys.Fs } {
-    try {
-        let fd = std.sys.Fs.open(path, std.sys.OpenHow.Read)?
-        let res = try std.sys.Fs.read_exact_at(fd, off, len)
-        std.sys.Fs.close_quiet(move fd)
-        match res {
-            .Ok(data) => .Some(move data)
-            .Err(_) => .None
-        }
-    } catch {
-        std.sys.IoError { .. } => .None
-    }
-}
-
 /// @derived ShooterGame/SeekFreeContent/Maps/TheIslandSubMaps/c3_near_wip.umap
-priv fn wd_compile(path: str, off: u64, len: u64, entry: str, is_vs: bool) -> u64 needs { std.sys.Fs, WgpuFfi } {
-    let .Some(dx) = wd_read_at(path, off, len) else { return 0u64 }
+priv fn wd_compile(path: str, off: u64, len: u64, entry: str, is_vs: bool) -> u64 needs { std.sys.Env, std.sys.Fs, WgpuFfi } {
+    let .Some(dx) = kept_range(path, off, len) else { return 0u64 }
     let bm = DxbcBindMap {
         cb_group: if is_vs { 1u32 } else { 0u32 },
         cb_binding_base: 0u32,
@@ -88,7 +73,7 @@ priv fn wd_compile(path: str, off: u64, len: u64, entry: str, is_vs: bool) -> u6
         use_explicit_bindings: is_vs,
         preserve_cb_layout: true,
     }
-    let .Some((wgsl0, _info)) = dxbc_to_wgsl(dx.view_of(), bm) else { return 0u64 }
+    let .Some(wgsl0) = dxbc_to_wgsl_cached(dx.view_of(), bm) else { return 0u64 }
     let wgsl = if entry == "fs_world_msk_dxbc" {
         wgsl0
             .replace("dx_out.out2 = v_out2;", "dx_out.out2 = vec4<f32>(v_out2.xyz, 0.392857);")

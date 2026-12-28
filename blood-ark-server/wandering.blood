@@ -1,0 +1,15 @@
+/// Where an idle creature sets off for next.
+namespace blood_ark_server
+
+/// A place on the level around `(from_x, from_y)`: `far` and `turn` are rolls from 0 to 1.
+/// Not yet ARK's, which `bash tools/stock-answers.sh GetRandomWanderDestination` shows. For a walker it rolls three times a
+/// try, each `rand / 32767`: distance = fixed + first * random, then the direction (2 * second - 1, 2 * third - 1) made
+/// one long, from where the creature stands and not from its home. It looks for the ground from 600 above, asks whether
+/// it can be walked, and tries up to four times.
+/// @derived ShooterGameServer.pdb APrimalDinoAIController::GetRandomWanderDestination (0x0058ed80) WanderFixedDistanceAmount, WanderRandomDistanceAmount
+@budget(max_heap_allocs: 0)
+fn wander_place(from_x: f32, from_y: f32, fixed: f32, random: f32, far: f32, turn: f32) -> Vec3 {
+    let angle = turn * 2.0f32 * std.f32.PI
+    let distance = fixed + far * random
+    Vec3.new(from_x + std.f32.cos(angle) * distance, from_y + std.f32.sin(angle) * distance, 0.0f32)
+}

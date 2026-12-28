@@ -941,6 +941,30 @@ pub fn UmgBrush.empty() -> UmgBrush {
     }
 }
 
+/// The brush an image or a border has before its asset writes anything: a plain white picture. ARK draws it, tinted like any other.
+/// @derived UImage::UImage, UBorder::UBorder (ShooterGame.pdb)
+pub fn UmgBrush.plain() -> UmgBrush {
+    let b = UmgBrush.empty()
+    b.present = true
+    b.draw_as = .Image
+    b
+}
+
+/// A brush of the engine's own style, which an element has before its asset writes anything: one of the pictures beside the
+/// engine, stretched between its margins. What an asset leaves out of a brush it does write keeps these values.
+/// @derived FSlateCoreStyle, UButton::UButton, UProgressBar::UProgressBar (ShooterGame.pdb)
+pub fn UmgBrush.engine(picture: str, margin: f32, alpha: f32) -> UmgBrush {
+    let b = UmgBrush.empty()
+    b.present = true
+    b.draw_as = .Box
+    b.margin = UmgMargin { left: margin, top: margin, right: margin, bottom: margin }
+    b.resource_path = "/Engine/Slate/Common/$picture.png"
+    b.resource_name = b.resource_path.clone()
+    b.tint = UmgColor.rgba(1.0f32, 1.0f32, 1.0f32, alpha)
+    b.has_tint = alpha != 1.0f32
+    b
+}
+
 /// Constructs an image or 9-slice box `FSlateBrush` referencing a real cooked Steam ARK `.uasset`.
 /// @derived FSlateBrush (PrimalEarth/UI/Inventory/Textures/ItemNormalBox.uasset)
 pub fn UmgBrush.from_asset(vpath: str, draw_as: UmgBrushDrawType, margin: UmgMargin) -> UmgBrush {
@@ -1093,6 +1117,9 @@ pub struct UmgSlotData {
     pub grid_col: i32
     pub grid_row_span: i32
     pub grid_col_span: i32
+    /// What the asset writes. ARK builds every grid place at layer 0 and never sets this one.
+    /// @derived UGridSlot::BuildSlot, UGridSlot::SynchronizeProperties (ShooterGame.pdb)
+    pub grid_layer: i32
 }
 
 pub const UMG_SLOT_NONE: u32 = 0u32
@@ -1134,12 +1161,18 @@ pub fn UmgSlotData.default_canvas() -> UmgSlotData {
         grid_col: 0i32
         grid_row_span: 1i32
         grid_col_span: 1i32
+        grid_layer: 0i32
     }
 }
 
-/// Default non-canvas panel slot.
-/// @derived UPanelSlot (PrimalEarth/UI/CookingUI.uasset)
+/// A place in a panel as its constructor leaves it, which is what counts for every value an asset does not write: inside an
+/// overlay or an even grid at the left top, inside a scale box in the middle, inside a button in the middle and padded, inside
+/// a border padded the same and filling, anywhere else filling.
+/// @derived UOverlaySlot, UUniformGridSlot, UScaleBoxSlot, UButtonSlot, UBorderSlot, UPanelSlot (ShooterGame.pdb)
 pub fn UmgSlotData.default_panel(kind_code: u32) -> UmgSlotData {
+    let padded = kind_code == UMG_SLOT_BORDER || kind_code == UMG_SLOT_BUTTON
+    let middle = kind_code == UMG_SLOT_BUTTON || kind_code == UMG_SLOT_SCALEBOX
+    let corner = kind_code == UMG_SLOT_OVERLAY || kind_code == UMG_SLOT_GRID
     UmgSlotData {
         kind_code
         anchor_min_x: 0.0f32
@@ -1154,15 +1187,16 @@ pub fn UmgSlotData.default_panel(kind_code: u32) -> UmgSlotData {
         align_y: 0.0f32
         auto_size: false
         z_order: 0i32
-        padding: UmgMargin.zero()
-        h_align: .Fill
-        v_align: .Fill
+        padding: if padded { UmgMargin { left: 4.0f32, top: 2.0f32, right: 4.0f32, bottom: 2.0f32 } } else { UmgMargin.zero() }
+        h_align: if middle { .Center } else if corner { .Left } else { .Fill }
+        v_align: if middle { .Center } else if corner { .Top } else { .Fill }
         size_rule: .Auto
         size_value: 1.0f32
         grid_row: 0i32
         grid_col: 0i32
         grid_row_span: 1i32
         grid_col_span: 1i32
+        grid_layer: 0i32
     }
 }
 
@@ -1178,6 +1212,23 @@ pub const UMG_STRETCH_SCALE_TO_FILL: u32 = 3u32
 pub const UMG_STRETCH_DIR_BOTH: u32 = 0u32
 pub const UMG_STRETCH_DIR_DOWN_ONLY: u32 = 1u32
 pub const UMG_STRETCH_DIR_UP_ONLY: u32 = 2u32
+
+/// The sizes a size box's asset writes, whether or not it switches them on.
+/// @derived USizeBox (ShooterGame.pdb)
+@derive(Copy)
+pub struct UmgSizeValues {
+    pub width: f32
+    pub height: f32
+    pub min_w: f32
+    pub min_h: f32
+    pub max_w: f32
+    pub max_h: f32
+}
+
+/// @derived USizeBox::USizeBox (ShooterGame.pdb)
+pub fn UmgSizeValues.none() -> UmgSizeValues {
+    UmgSizeValues { width: 0.0f32, height: 0.0f32, min_w: 0.0f32, min_h: 0.0f32, max_w: 0.0f32, max_h: 0.0f32 }
+}
 
 /// One decoded widget node inside a cooked `UWidgetTree`.
 /// @derived UWidget / UPanelWidget / UImage / UTextBlock / UProgressBar / UDataListPanel (PrimalEarth/UI/CookingUI.uasset)
@@ -1196,6 +1247,9 @@ pub struct UmgWidgetNode {
     pub render_ty: f32
     pub render_sx: f32
     pub render_sy: f32
+    /// Degrees, clockwise on the screen, around the pivot.
+    /// @derived UWidget::UpdateRenderTransform (ShooterGame.pdb)
+    pub render_angle: f32
     pub render_pivot_x: f32
     pub render_pivot_y: f32
     pub brush: UmgBrush
@@ -1216,9 +1270,18 @@ pub struct UmgWidgetNode {
     pub is_interactive: bool
     pub action_tag: str
     pub content_padding: UmgMargin
+    pub pressed_padding: UmgMargin
+    /// A border's own places for its content. ARK keeps them and its own padding for its editor: the content's slot alone places it.
+    /// @derived UBorder::SynchronizeProperties, UBorderSlot::BuildSlot (ShooterGame.pdb)
+    pub content_h_align: UmgHAlign
+    pub content_v_align: UmgVAlign
     pub text: str
     pub hint_text: str
     pub font: UmgFontInfo
+    /// A text's own font and its style's; `font` is the one of the two ARK shows.
+    /// @derived STextBlock::GetComputedTextStyle (ShooterGame.pdb)
+    pub own_font: UmgFontInfo
+    pub style_font: UmgFontInfo
     pub justify: UmgTextJustify
     pub center_vertically: bool
     pub auto_wrap: bool
@@ -1228,6 +1291,7 @@ pub struct UmgWidgetNode {
     pub shadow_color: UmgColor
     pub has_shadow: bool
     pub percent: f32
+    pub size_values: UmgSizeValues
     pub width_override: Option<f32>
     pub height_override: Option<f32>
     pub min_desired_w: Option<f32>
@@ -1255,7 +1319,11 @@ pub struct UmgWidgetNode {
     pub data_list_v_align: UmgVAlign
     pub data_list_horizontal: bool
     pub use_foreground_color: bool
+    /// @derived UPanelWidget::ClipChildren (ShooterGame.pdb)
     pub clip_children: bool
+    /// Text whose glyphs may leave its own box and every box around it.
+    /// @derived UTextBlock::bDisableInternalClipping (ShooterGame.pdb)
+    pub text_unclipped: bool
     pub display_string: str
     pub display_string_color: UmgColor
     pub display_string_off_x: f32
@@ -1413,7 +1481,7 @@ priv fn umg_read_margin_struct(props: UmgProps, def: UmgMargin) -> UmgMargin {
 /// @derived ESlateBrushDrawType (PrimalEarth/UI/CookingUI.uasset)
 priv fn umg_parse_brush_draw_type(s: str) -> UmgBrushDrawType {
     let lo = umg_ascii_lower(s)
-    if lo.contains("none") || lo.contains("noimage") { return .None }
+    if lo.contains("nodraw") || lo.contains("none") || lo.contains("noimage") { return .None }
     if lo.contains("border") { return .Border }
     if lo.contains("box") { return .Box }
     .Image
@@ -1472,41 +1540,29 @@ priv fn umg_parse_text_justify(s: str) -> UmgTextJustify {
     .Left
 }
 
-/// Decodes a UE4 `FSlateBrush` struct property.
-/// @derived FSlateBrush (PrimalEarth/UI/CookingUI.uasset)
-priv fn umg_decode_slate_brush(bp: UmgProps, default_draw_as: UmgBrushDrawType) -> UmgBrush {
-    let b = UmgBrush.empty()
+/// Reads a UE4 `FSlateBrush` onto the one its element's constructor made: a value the asset leaves out stays as it was.
+/// @derived FSlateBrush, UStruct::SerializeTaggedProperties (ShooterGame.pdb)
+priv fn umg_decode_slate_brush(bp: UmgProps, before: UmgBrush) -> UmgBrush {
+    let b = before.clone()
     b.present = true
     if bp.vec_opt("ImageSize") is .Some((sx, sy, _)) {
-        if sx > 0.0f32 { b.image_w = sx }
-        if sy > 0.0f32 { b.image_h = sy }
+        b.image_w = sx
+        b.image_h = sy
     }
-    let has_margin = false
     if bp.get_idx("Margin") is .Some(mi) {
-        if bp.entries[mi].value is .Struct { props: mp } {
-            b.margin = umg_read_margin_struct(mp, UmgMargin.zero())
-            if b.margin.left > 0.0f32 || b.margin.top > 0.0f32 || b.margin.right > 0.0f32 || b.margin.bottom > 0.0f32 {
-                has_margin = true
-            }
-        }
+        if bp.entries[mi].value is .Struct { props: mp } { b.margin = umg_read_margin_struct(mp, b.margin) }
     }
     if bp.get_idx("TintColor") is .Some(ti) {
         if bp.entries[ti].value is .Struct { props: sc } {
-            if sc.text_opt("ColorUseRule") is .Some(rule) {
-                if umg_ascii_lower(rule).contains("foreground") {
-                    b.use_foreground = true
-                }
-            }
+            if sc.text_opt("ColorUseRule") is .Some(rule) { b.use_foreground = umg_ascii_lower(rule).contains("foreground") }
         }
     }
-    if !b.use_foreground {
-        if umg_prop_slate_color(bp, "TintColor") is .Some(tc) {
-            b.tint = tc
-            b.has_tint = true
-        } else if umg_prop_linear_color(bp, "Tint_DEPRECATED") is .Some(tc) {
-            b.tint = tc
-            b.has_tint = true
-        }
+    if umg_prop_slate_color(bp, "TintColor") is .Some(tc) {
+        b.tint = tc
+        b.has_tint = true
+    } else if umg_prop_linear_color(bp, "Tint_DEPRECATED") is .Some(tc) {
+        b.tint = tc
+        b.has_tint = true
     }
     if bp.obj_opt("ResourceObject") is .Some(ro) {
         b.resource_path = ro.package.clone()
@@ -1514,19 +1570,36 @@ priv fn umg_decode_slate_brush(bp: UmgProps, default_draw_as: UmgBrushDrawType) 
         b.resource_class = ro.class_name.clone()
         b.resource_export_idx = ro.export_idx
     }
-    if bp.text_opt("DrawAs") is .Some(da) {
-        b.draw_as = umg_parse_brush_draw_type(da)
-    } else if has_margin {
-        b.draw_as = .Box
-    } else if !b.resource_path.is_empty() || !b.resource_name.is_empty() || b.resource_export_idx > 0u64 || b.has_tint {
-        b.draw_as = default_draw_as
-    } else {
-        b.draw_as = .None
-    }
-    if bp.text_opt("Tiling") is .Some(tl) {
-        b.tiling = umg_parse_brush_tile_type(tl)
-    }
+    if bp.text_opt("DrawAs") is .Some(da) { b.draw_as = umg_parse_brush_draw_type(da) }
+    if bp.text_opt("Tiling") is .Some(tl) { b.tiling = umg_parse_brush_tile_type(tl) }
     b
+}
+
+/// The values inside the struct called `name`, none when the asset does not write it.
+/// @derived UStruct::SerializeTaggedProperties (ShooterGame.pdb)
+priv fn umg_struct_of(props: UmgProps, name: str) -> UmgProps {
+    if props.get_idx(name) is .Some(i) {
+        if props.entries[i].value is .Struct { props: inner } { return inner.clone() }
+    }
+    UmgProps.empty()
+}
+
+/// The brush called `name` in `props`, on top of the constructor's.
+/// @derived FSlateBrush (ShooterGame.pdb)
+priv fn umg_brush_of(props: UmgProps, name: str, before: UmgBrush) -> UmgBrush {
+    if props.get_idx(name) is .Some(i) {
+        if props.entries[i].value is .Struct { props: bp } { return umg_decode_slate_brush(bp, before) }
+    }
+    before.clone()
+}
+
+/// The margin called `name` in `props`, on top of the constructor's.
+/// @derived FMargin (ShooterGame.pdb)
+priv fn umg_margin_of(props: UmgProps, name: str, before: UmgMargin) -> UmgMargin {
+    if props.get_idx(name) is .Some(i) {
+        if props.entries[i].value is .Struct { props: mp } { return umg_read_margin_struct(mp, before) }
+    }
+    before
 }
 
 /// Decodes a UE4 `FSlateFontInfo` struct property, overlaying onto `dst`.
@@ -1650,23 +1723,10 @@ priv fn umg_decode_slot_props(cls: str, props: UmgProps) -> (UmgSlotData, Option
     }
 
     let sd = UmgSlotData.default_panel(kind_code)
-    if props.get_idx("Padding") is .Some(pi) {
-        if props.entries[pi].value is .Struct { props: mp } {
-            sd.padding = umg_read_margin_struct(mp, UmgMargin.zero())
-        }
-    }
-    let def_h: UmgHAlign = if kind_code == UMG_SLOT_BUTTON { .Center } else { .Fill }
-    let def_v: UmgVAlign = if kind_code == UMG_SLOT_BUTTON { .Center } else { .Fill }
-    if props.text_opt("HorizontalAlignment") is .Some(ha) {
-        sd.h_align = umg_parse_h_align(ha, def_h)
-    } else {
-        sd.h_align = def_h
-    }
-    if props.text_opt("VerticalAlignment") is .Some(va) {
-        sd.v_align = umg_parse_v_align(va, def_v)
-    } else {
-        sd.v_align = def_v
-    }
+    sd.padding = umg_margin_of(props, "Padding", sd.padding)
+    if props.text_opt("HorizontalAlignment") is .Some(ha) { sd.h_align = umg_parse_h_align(ha, sd.h_align) }
+    if props.text_opt("VerticalAlignment") is .Some(va) { sd.v_align = umg_parse_v_align(va, sd.v_align) }
+    sd.grid_layer = (props.int_opt("Layer") ?? 0i64).to_i32()
     if props.get_idx("Size") is .Some(si) {
         if props.entries[si].value is .Struct { props: sp } {
             if sp.text_opt("SizeRule") is .Some(sr) {
@@ -1781,6 +1841,7 @@ priv fn umg_build_widget_node_from_props(
     let render_ty = 0.0f32
     let render_sx = 1.0f32
     let render_sy = 1.0f32
+    let render_angle = 0.0f32
     let render_pivot_x = 0.5f32
     let render_pivot_y = 0.5f32
     if props.get_idx("RenderTransform") is .Some(rti) {
@@ -1793,6 +1854,7 @@ priv fn umg_build_widget_node_from_props(
                 render_sx = sx
                 render_sy = sy
             }
+            render_angle = rt.float_opt("Angle") ?? 0.0f32
         }
     }
     if props.vec_opt("RenderTransformPivot") is .Some((px, py, _)) {
@@ -1814,9 +1876,15 @@ priv fn umg_build_widget_node_from_props(
     let is_selected = false
     let is_interactive = false
     let content_padding = UmgMargin.zero()
+    let pressed_padding = UmgMargin.zero()
+    let content_h_align: UmgHAlign = .Fill
+    let content_v_align: UmgVAlign = .Fill
+    let size_values = UmgSizeValues.none()
     let text = ""
     let hint_text = ""
     let font = UmgFontInfo.default_ark()
+    let own_font = UmgFontInfo.default_ark()
+    let style_font = UmgFontInfo.default_ark()
     let justify: UmgTextJustify = .Left
     let center_vertically = false
     let auto_wrap = false
@@ -1853,7 +1921,10 @@ priv fn umg_build_widget_node_from_props(
     let data_list_v_align: UmgVAlign = .Top
     let data_list_horizontal = false
     let use_foreground_color = false
-    let clip_children = cls == "Border" || cls == "ScrollBox" || cls == "DataListPanel" || cls == "EditableTextBox" || cls == "MultiLineEditableTextBox" || cls == "InventoryPanelContainerWidget"
+    // `UPanelWidget`'s constructor turns it on, and so does `SWidget`'s for everything else.
+    let clip_children = props.bool_opt("ClipChildren") ?? true
+    // `UTextBlock`'s constructor turns its text's own clipping off.
+    let text_unclipped = cls == "TextBlock" && (props.bool_opt("bDisableInternalClipping") ?? true)
     let display_string = props.text_opt("DisplayStringOverride") ?? ""
     let display_string_color = UmgColor.rgba(0.502f32, 0.906f32, 1.0f32, 1.0f32)
     let display_string_off_x = 5.0f32
@@ -1862,49 +1933,25 @@ priv fn umg_build_widget_node_from_props(
     let explicit_slot_index = (props.int_opt("ExistingButtonExplicitIndexType") ?? -1i64).to_i32()
 
     if cls == "Image" {
-        if props.get_idx("Brush") is .Some(bi) {
-            if props.entries[bi].value is .Struct { props: bp } {
-                brush = umg_decode_slate_brush(bp, .Image)
-            }
-        } else if props.get_idx("Brush_DEPRECATED") is .Some(bi) {
-            if props.entries[bi].value is .Struct { props: bp } {
-                brush = umg_decode_slate_brush(bp, .Image)
-            }
-        }
+        brush = umg_brush_of(props, "Brush", UmgBrush.plain())
         if umg_prop_linear_color(props, "ColorAndOpacity") is .Some(c) {
             color_and_opacity = c
             has_color_and_opacity = true
         }
-        if !brush.present && has_color_and_opacity {
-            brush.present = true
-            brush.draw_as = .Image
-        }
     } else if cls == "Border" || cls == "InventoryPanelContainerWidget" || cls == "DataListPanel" {
-        if props.get_idx("Background") is .Some(bi) {
-            if props.entries[bi].value is .Struct { props: bp } {
-                brush = umg_decode_slate_brush(bp, .Box)
-            }
-        } else if props.get_idx("Brush") is .Some(bi) {
-            if props.entries[bi].value is .Struct { props: bp } {
-                brush = umg_decode_slate_brush(bp, .Box)
-            }
+        if cls != "DataListPanel" {
+            brush = umg_brush_of(props, "Background", UmgBrush.plain())
+            content_h_align = umg_parse_h_align(props.text_opt("HorizontalAlignment") ?? "", .Fill)
+            content_v_align = umg_parse_v_align(props.text_opt("VerticalAlignment") ?? "", .Fill)
         }
         if umg_prop_linear_color(props, "BrushColor") is .Some(bc) {
             color_and_opacity = bc
             has_color_and_opacity = true
-            if !brush.present {
-                brush.present = true
-                brush.draw_as = .Image
-            }
         }
         if umg_prop_linear_color(props, "ContentColorAndOpacity") is .Some(cc) {
             child_tint = cc
         }
-        if props.get_idx("Padding") is .Some(pi) {
-            if props.entries[pi].value is .Struct { props: mp } {
-                content_padding = umg_read_margin_struct(mp, UmgMargin.zero())
-            }
-        }
+        content_padding = umg_margin_of(props, "Padding", if cls == "DataListPanel" { UmgMargin.zero() } else { UmgSlotData.default_panel(UMG_SLOT_BORDER).padding })
         if cls == "DataListPanel" {
             let nw = props.int_opt("NumWidgetsBeforeWrapping") ?? 0i64
             if nw > 0i64 { data_list_cols = nw.to_u32() }
@@ -1916,7 +1963,7 @@ priv fn umg_build_widget_node_from_props(
                 data_list_pad_x = wpx
                 data_list_pad_y = wpy
             }
-            data_list_use_pad_as_margin = props.bool_opt("UseWidgetPaddingAsMargin") ?? false
+            data_list_use_pad_as_margin = props.bool_opt("UseWidgetPaddingAsMargin") ?? true
             if props.get_idx("WidgetMargin") is .Some(wmi) {
                 if props.entries[wmi].value is .Struct { props: mp } {
                     data_list_margin = umg_read_margin_struct(mp, UmgMargin.zero())
@@ -1936,35 +1983,13 @@ priv fn umg_build_widget_node_from_props(
         }
     } else if cls == "Button" || cls == "CustomButtonWidget" || cls == "DataListEntryButton_PrimalItem" {
         is_interactive = true
-        if props.get_idx("WidgetStyle") is .Some(wsi) {
-            if props.entries[wsi].value is .Struct { props: ws } {
-                if ws.get_idx("Normal") is .Some(ni) {
-                    if ws.entries[ni].value is .Struct { props: np } {
-                        brush = umg_decode_slate_brush(np, .Box)
-                    }
-                }
-                if ws.get_idx("Hovered") is .Some(hi) {
-                    if ws.entries[hi].value is .Struct { props: hp } {
-                        brush_hovered = umg_decode_slate_brush(hp, .Box)
-                    }
-                }
-                if ws.get_idx("Pressed") is .Some(pi) {
-                    if ws.entries[pi].value is .Struct { props: pp } {
-                        brush_pressed = umg_decode_slate_brush(pp, .Box)
-                    }
-                }
-                if ws.get_idx("Disabled") is .Some(di) {
-                    if ws.entries[di].value is .Struct { props: dp } {
-                        brush_disabled = umg_decode_slate_brush(dp, .Box)
-                    }
-                }
-                if ws.get_idx("NormalPadding") is .Some(npi) {
-                    if ws.entries[npi].value is .Struct { props: np } {
-                        content_padding = umg_read_margin_struct(np, UmgMargin.zero())
-                    }
-                }
-            }
-        }
+        let ws = umg_struct_of(props, "WidgetStyle")
+        brush = umg_brush_of(ws, "Normal", UmgBrush.engine("Button", 0.25f32, 0.5f32))
+        brush_hovered = umg_brush_of(ws, "Hovered", UmgBrush.engine("Button_Hovered", 0.25f32, 0.7f32))
+        brush_pressed = umg_brush_of(ws, "Pressed", UmgBrush.engine("Button_Pressed", 0.25f32, 0.85f32))
+        brush_disabled = umg_brush_of(ws, "Disabled", UmgBrush.engine("Button_Disabled", 0.25f32, 0.5f32))
+        content_padding = umg_margin_of(ws, "NormalPadding", UmgMargin { left: 2.0f32, top: 2.0f32, right: 2.0f32, bottom: 2.0f32 })
+        pressed_padding = umg_margin_of(ws, "PressedPadding", UmgMargin { left: 2.0f32, top: 3.0f32, right: 2.0f32, bottom: 1.0f32 })
         let is_toggle_btn = props.bool_opt("IsToggleButton") ?? false
         let is_toggled_on = props.bool_opt("IsToggledOn") ?? false
         if is_toggle_btn && is_toggled_on {
@@ -2018,31 +2043,33 @@ priv fn umg_build_widget_node_from_props(
         }
     } else if cls == "TextBlock" || cls == "PrimalRichTextBlock" {
         text = props.text_opt("Text") ?? ""
+        shadow_color = UmgColor.rgba(0.0f32, 0.0f32, 0.0f32, 0.0f32)
         let has_ws_font_obj = false
         if props.get_idx("WidgetStyle") is .Some(wsi) {
             if props.entries[wsi].value is .Struct { props: ws } {
                 if ws.get_idx("Font") is .Some(fi) {
                     if ws.entries[fi].value is .Struct { props: fp } {
                         umg_overlay_font_info(mut font, fp)
+                        umg_overlay_font_info(mut style_font, fp)
                         if font.has_font_obj { has_ws_font_obj = true }
                     }
                 }
-                if umg_prop_slate_color(ws, "ColorAndOpacity") is .Some(sc) {
-                    color_and_opacity = sc
-                    has_color_and_opacity = true
-                }
-                if ws.vec_opt("ShadowOffset") is .Some((sox, soy, _)) {
-                    shadow_off_x = sox
-                    shadow_off_y = soy
-                    if std.f32.abs(sox) > 0.01f32 || std.f32.abs(soy) > 0.01f32 {
-                        has_shadow = true
+                // `UTextBlock::SynchronizeProperties` always hands over the element's own colour and
+                // shadow, so only rich text shows its style's.
+                if cls == "PrimalRichTextBlock" {
+                    if umg_prop_slate_color(ws, "ColorAndOpacity") is .Some(sc) {
+                        color_and_opacity = sc
+                        has_color_and_opacity = true
                     }
-                }
-                if umg_prop_linear_color(ws, "ShadowColorAndOpacity") is .Some(shc) {
-                    shadow_color = shc
+                    if ws.vec_opt("ShadowOffset") is .Some((sox, soy, _)) {
+                        shadow_off_x = sox
+                        shadow_off_y = soy
+                    }
+                    if umg_prop_linear_color(ws, "ShadowColorAndOpacity") is .Some(shc) { shadow_color = shc }
                 }
             }
         }
+        umg_overlay_font_info(mut own_font, umg_struct_of(props, "Font"))
         // Exact STextBlock::GetComputedTextStyle @ 0x142507620 (ShooterGame.pdb):
         // WidgetStyle.Font takes precedence whenever WidgetStyle.Font.FontObject != NULL;
         // only fall back to UTextBlock::Font when WidgetStyle.Font.FontObject == NULL.
@@ -2068,21 +2095,15 @@ priv fn umg_build_widget_node_from_props(
                 has_color_and_opacity = true
             }
         }
-        if props.vec_opt("ShadowOffset") is .Some((sox, soy, _)) {
+        if cls == "TextBlock" {
+            // The constructor's shadow: one unit right and down, and transparent.
+            let (sox, soy, _z) = props.vec_opt("ShadowOffset") ?? (1.0f32, 1.0f32, 0.0f32)
             shadow_off_x = sox
             shadow_off_y = soy
-            if std.f32.abs(sox) > 0.01f32 || std.f32.abs(soy) > 0.01f32 {
-                has_shadow = true
-            }
+            if umg_prop_linear_color(props, "ShadowColorAndOpacity") is .Some(shc) { shadow_color = shc }
         }
-        if umg_prop_linear_color(props, "ShadowColorAndOpacity") is .Some(shc) {
-            shadow_color = shc
-            if shc.a > 0.01f32 && !has_shadow {
-                shadow_off_x = 1.0f32
-                shadow_off_y = 1.0f32
-                has_shadow = true
-            }
-        }
+        // `FSlateTextRun::OnPaint` draws a shadow for any offset; a transparent one leaves nothing.
+        has_shadow = (shadow_off_x != 0.0f32 || shadow_off_y != 0.0f32) && shadow_color.a > 0.0f32
         if props.text_opt("Justification") is .Some(j) {
             justify = umg_parse_text_justify(j)
         }
@@ -2090,21 +2111,10 @@ priv fn umg_build_widget_node_from_props(
         auto_wrap = props.bool_opt("AutoWrapText") ?? (cls == "PrimalRichTextBlock")
         line_height_pct = props.float_opt("LineHeightPercentage") ?? 1.0f32
     } else if cls == "ProgressBar" {
-        percent = std.f32.clamp(props.float_opt("Percent") ?? 0.5f32, 0.0f32, 1.0f32)
-        if props.get_idx("WidgetStyle") is .Some(wsi) {
-            if props.entries[wsi].value is .Struct { props: ws } {
-                if ws.get_idx("BackgroundImage") is .Some(bi) {
-                    if ws.entries[bi].value is .Struct { props: bp } {
-                        brush = umg_decode_slate_brush(bp, .Box)
-                    }
-                }
-                if ws.get_idx("FillImage") is .Some(fi) {
-                    if ws.entries[fi].value is .Struct { props: fp } {
-                        fill_brush = umg_decode_slate_brush(fp, .Image)
-                    }
-                }
-            }
-        }
+        percent = props.float_opt("Percent") ?? 0.0f32
+        let ws = umg_struct_of(props, "WidgetStyle")
+        brush = umg_brush_of(ws, "BackgroundImage", UmgBrush.engine("ProgressBar_Background", 5.0f32 / 12.0f32, 1.0f32))
+        fill_brush = umg_brush_of(ws, "FillImage", UmgBrush.engine("ProgressBar_Fill", 5.0f32 / 12.0f32, 1.0f32))
         if umg_prop_linear_color(props, "FillColorAndOpacity") is .Some(fc) {
             color_and_opacity = fc
             has_color_and_opacity = true
@@ -2115,7 +2125,7 @@ priv fn umg_build_widget_node_from_props(
         }
     } else if cls == "ProgressBarWidget" {
         // Exact ARK UProgressBarWidget properties (UProgressBarWidget::DrawWidget @ 0x140ceef80, ShooterGame.pdb)
-        percent = std.f32.clamp(props.float_opt("CurrentPercent") ?? 1.0f32, 0.0f32, 1.0f32)
+        percent = props.float_opt("CurrentPercent") ?? 0.0f32
         has_shadow = props.bool_opt("bUseOutlineDropShadow") ?? true
         if props.obj_opt("ProgressBarBackground") is .Some(bgo) {
             brush.present = true
@@ -2142,19 +2152,11 @@ priv fn umg_build_widget_node_from_props(
             fill_brush.has_tint = true
         }
     } else if cls == "Slider" {
-        percent = std.f32.clamp(props.float_opt("Value") ?? 0.5f32, 0.0f32, 1.0f32)
+        percent = props.float_opt("Value") ?? 0.0f32
         if props.get_idx("WidgetStyle") is .Some(wsi) {
             if props.entries[wsi].value is .Struct { props: ws } {
-                if ws.get_idx("NormalBarImage") is .Some(bi) {
-                    if ws.entries[bi].value is .Struct { props: bp } {
-                        brush = umg_decode_slate_brush(bp, .Box)
-                    }
-                }
-                if ws.get_idx("NormalThumbImage") is .Some(ti) {
-                    if ws.entries[ti].value is .Struct { props: tp } {
-                        fill_brush = umg_decode_slate_brush(tp, .Image)
-                    }
-                }
+                brush = umg_brush_of(ws, "NormalBarImage", UmgBrush.plain())
+                fill_brush = umg_brush_of(ws, "NormalThumbImage", UmgBrush.plain())
             }
         }
         if umg_prop_linear_color(props, "SliderBarColor") is .Some(sc) {
@@ -2162,36 +2164,20 @@ priv fn umg_build_widget_node_from_props(
             has_color_and_opacity = true
         }
     } else if cls == "SizeBox" {
-        if props.bool_opt("bOverride_WidthOverride") ?? false {
-            if props.float_opt("WidthOverride") is .Some(w) {
-                if w > 0.0f32 { width_override = .Some(w) }
-            }
-        }
-        if props.bool_opt("bOverride_HeightOverride") ?? false {
-            if props.float_opt("HeightOverride") is .Some(h) {
-                if h > 0.0f32 { height_override = .Some(h) }
-            }
-        }
-        if props.bool_opt("bOverride_MinDesiredWidth") ?? false {
-            if props.float_opt("MinDesiredWidth") is .Some(w) {
-                if w > 0.0f32 { min_desired_w = .Some(w) }
-            }
-        }
-        if props.bool_opt("bOverride_MinDesiredHeight") ?? false {
-            if props.float_opt("MinDesiredHeight") is .Some(h) {
-                if h > 0.0f32 { min_desired_h = .Some(h) }
-            }
-        }
-        if props.bool_opt("bOverride_MaxDesiredWidth") ?? false {
-            if props.float_opt("MaxDesiredWidth") is .Some(w) {
-                if w > 0.0f32 { max_desired_w = .Some(w) }
-            }
-        }
-        if props.bool_opt("bOverride_MaxDesiredHeight") ?? false {
-            if props.float_opt("MaxDesiredHeight") is .Some(h) {
-                if h > 0.0f32 { max_desired_h = .Some(h) }
-            }
-        }
+        // `USizeBox::SynchronizeProperties` sets each switched-on size whatever its value; one the
+        // asset does not write is the constructor's 0.
+        size_values.width = props.float_opt("WidthOverride") ?? 0.0f32
+        if props.bool_opt("bOverride_WidthOverride") ?? false { width_override = .Some(size_values.width) }
+        size_values.height = props.float_opt("HeightOverride") ?? 0.0f32
+        if props.bool_opt("bOverride_HeightOverride") ?? false { height_override = .Some(size_values.height) }
+        size_values.min_w = props.float_opt("MinDesiredWidth") ?? 0.0f32
+        if props.bool_opt("bOverride_MinDesiredWidth") ?? false { min_desired_w = .Some(size_values.min_w) }
+        size_values.min_h = props.float_opt("MinDesiredHeight") ?? 0.0f32
+        if props.bool_opt("bOverride_MinDesiredHeight") ?? false { min_desired_h = .Some(size_values.min_h) }
+        size_values.max_w = props.float_opt("MaxDesiredWidth") ?? 0.0f32
+        if props.bool_opt("bOverride_MaxDesiredWidth") ?? false { max_desired_w = .Some(size_values.max_w) }
+        size_values.max_h = props.float_opt("MaxDesiredHeight") ?? 0.0f32
+        if props.bool_opt("bOverride_MaxDesiredHeight") ?? false { max_desired_h = .Some(size_values.max_h) }
     } else if cls == "ScaleBox" {
         if props.text_opt("Stretch") is .Some(st) {
             scale_stretch = umg_parse_stretch(st)
@@ -2234,16 +2220,8 @@ priv fn umg_build_widget_node_from_props(
         center_vertically = true
         if props.get_idx("WidgetStyle") is .Some(wsi) {
             if props.entries[wsi].value is .Struct { props: ws } {
-                if ws.get_idx("BackgroundImageNormal") is .Some(bi) {
-                    if ws.entries[bi].value is .Struct { props: bp } {
-                        brush = umg_decode_slate_brush(bp, .Box)
-                    }
-                }
-                if ws.get_idx("BackgroundImageHovered") is .Some(bi) {
-                    if ws.entries[bi].value is .Struct { props: bp } {
-                        brush_hovered = umg_decode_slate_brush(bp, .Box)
-                    }
-                }
+                brush = umg_brush_of(ws, "BackgroundImageNormal", UmgBrush.engine("TextBox", 0.25f32, 1.0f32))
+                brush_hovered = umg_brush_of(ws, "BackgroundImageHovered", UmgBrush.engine("TextBox_Hovered", 0.25f32, 1.0f32))
                 if ws.get_idx("Padding") is .Some(pi) {
                     if ws.entries[pi].value is .Struct { props: mp } {
                         content_padding = umg_read_margin_struct(mp, UmgMargin.zero())
@@ -2306,6 +2284,7 @@ priv fn umg_build_widget_node_from_props(
         render_ty
         render_sx
         render_sy
+        render_angle
         render_pivot_x
         render_pivot_y
         brush: move brush
@@ -2326,9 +2305,14 @@ priv fn umg_build_widget_node_from_props(
         is_interactive
         action_tag: ""
         content_padding
+        pressed_padding
+        content_h_align
+        content_v_align
         text: move text
         hint_text: move hint_text
         font: move font
+        own_font: move own_font
+        style_font: move style_font
         justify
         center_vertically
         auto_wrap
@@ -2338,6 +2322,7 @@ priv fn umg_build_widget_node_from_props(
         shadow_color
         has_shadow
         percent
+        size_values
         width_override
         height_override
         min_desired_w
@@ -2366,6 +2351,7 @@ priv fn umg_build_widget_node_from_props(
         data_list_horizontal
         use_foreground_color
         clip_children
+        text_unclipped
         display_string: move display_string
         display_string_color
         display_string_off_x
@@ -2832,6 +2818,13 @@ priv fn umg_resolve_material_texture(content_root: str, pkg: Ue4Package, data: [
 /// An icon, or the picture of an icon's material, from its own file. The free server's files are shells with no pixels: `.None`.
 /// @derived UObject::StaticLoadObject (ShooterGame.pdb)
 priv fn umg_load_loose_icon(content_root: str, vpath: str) -> Option<TextureMip> needs { std.sys.Fs } {
+    if vpath.starts_with("/Engine/Slate/") {
+        // The engine's own style draws picture files that lie beside its content, not assets.
+        let file = std.path.join(content_root, "../../Engine/Content${vpath[7..vpath.len()].clone()}")
+        let bytes: Vec<u8> = try { std.sys.Fs.read(file)? } catch { std.sys.IoError { .. } => return .None }
+        let .Ok(img) = try image.decode(bytes.view_of(), image.Caps.default()) else { return .None }
+        return .Some(TextureMip { width: img.w.to_u64(), height: img.h.to_u64(), rgba: img.pixels.clone() })
+    }
     let .Some(disk) = umg_resolve_vpath(content_root, vpath) else { return .None }
     let raw: Vec<u8> = try { std.sys.Fs.read(disk)? } catch { std.sys.IoError { .. } => return .None }
     let .Ok(pkg) = try parse_package(raw.view_of()) else { return .None }

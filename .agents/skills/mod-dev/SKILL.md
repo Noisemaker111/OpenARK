@@ -15,7 +15,9 @@ Making an ARK mod works like web development: save a file and see the real resul
 - **Light.** Its targets are a cold start under 10 s, a saved change on screen under 1 s, and under 1 GB of memory.
 - **It is where a mod is proven.** A change works here before its pull request opens. Main holds only proven work, and a release only sends it. Nobody finds a mod's faults in the live game.
 
-Not there yet: the local world is separate commands (`docs/blood-ark-client.md`), its first render takes 54 s and 4.8 GB (`docs/openark-app-parity.md`), and Dino Books and the map still ship as Rust inside stock ARK, so the Blood world cannot run them. Close these; do not work around them.
+Start it with `bash tools/world.sh "dino books" [step...]` (a mod's name, folder or id, or `none`). With steps it does them and stops; without, it stays up, `bash tools/world.sh do <step>...` drives it and `bash tools/world.sh stop` ends it. Steps: `give:Campfire=1`, `use:Campfire`, `key:1`, `look:-35,0`, `move:300,0`, `cheat:Summon Raptor_Character_BP_C`, `get:creatures`, `shot:a.png`, `clip:a.png=4`; `do help` lists all. It ends by naming what is not ARK yet. The first run builds the programs and prepares the patch of map; later ones start from both.
+
+Not there yet: a mod's item is given and held as its stock parent's weapon, but its recipe and engram are not checked here; pictures leave out the heads-up display, menus and held things, and creatures stand still in plain colours; a clip has a picture every few seconds without a graphics card; the two programs together peak just over 1 GB; and Dino Books and the map still ship as Rust inside stock ARK, so the Blood world cannot run them. Close these; do not work around them.
 
 > **Blood era: the Rust trees are paused.** New menus, tools, client and server work are Blood. Everything under the "Rust shim loop" heading below is only for maintaining features already shipped inside stock `ShooterGame.exe` / `ShooterGameServer`.
 

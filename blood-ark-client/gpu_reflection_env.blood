@@ -89,10 +89,10 @@ priv fn re_shader(ark_root: str) -> Option<str> needs { std.sys.Env, std.sys.Fs 
 
 /// Builds the pass, loads the island's captures and hands all of it to the renderer.
 /// @derived FScene::AllocateReflectionCaptures (ShooterGame.pdb)
-pub fn gpu_refl_env_init(brdf_view: u64) -> GpuReflCubes needs { std.sys.Env, std.sys.Fs, WgpuFfi, ArkWgpuHost } {
+pub fn gpu_refl_env_init(brdf_view: u64, reach: ReflReach) -> GpuReflCubes needs { std.sys.Env, std.sys.Fs, WgpuFfi, ArkWgpuHost } {
     let out = gpu_refl_cubes_empty()
     let .Some(root) = dxbc_find_ark_root() else { return out }
-    let scene = load_reflection_scene(root)
+    let scene = refl_within(kept_reflection_scene(root), reach)
     let count = scene.cubes.len() / REFL_SNAPSHOTS
     if scene.captures.is_empty() || count == 0u64 || brdf_view == 0u64 { return out }
     let .Some(wgsl) = re_shader(root) else { return out }
@@ -273,6 +273,12 @@ pub fn re_view_rows(vp: [f32], ox: f32, oy: f32, oz: f32, cam: (f32, f32, f32)) 
     let ex = cx * 100.0f32 + ox
     let ey = cz * 100.0f32 + oy
     let ez = cy * 100.0f32 + oz
+    // Rows 0..3, translated world to clip, in stock's `10 / distance` depth.
+    for k in 0u64..3u64 {
+        let col = [0u64, 8u64, 4u64][k]
+        v[k * 4u64 + 0u64] = vp[col + 0u64]; v[k * 4u64 + 1u64] = vp[col + 1u64]; v[k * 4u64 + 3u64] = vp[col + 3u64]
+    }
+    v[3u64 * 4u64 + 2u64] = 10.0f32
     // Rows 8..11, world to view: the clip rows of `vp` without their projection scale.
     let up = [0u64, 2u64, 1u64]
     let px = std.f32.sqrt(vp[0u64] * vp[0u64] + vp[4u64] * vp[4u64] + vp[8u64] * vp[8u64])
@@ -304,9 +310,11 @@ pub fn re_view_rows(vp: [f32], ox: f32, oy: f32, oz: f32, cam: (f32, f32, f32)) 
     }
     v[39u64 * 4u64 + 2u64] = 0.1f32
     v[39u64 * 4u64 + 3u64] = 0.00000001f32
+    v[40u64 * 4u64 + 0u64] = 0.5f32; v[40u64 * 4u64 + 1u64] = -0.5f32; v[40u64 * 4u64 + 2u64] = 0.5f32; v[40u64 * 4u64 + 3u64] = 0.5f32
     v[43u64 * 4u64 + 0u64] = ex; v[43u64 * 4u64 + 1u64] = ey; v[43u64 * 4u64 + 2u64] = ez
     v[46u64 * 4u64 + 3u64] = 1.0f32
     v[47u64 * 4u64 + 3u64] = 1.0f32
+    v[48u64 * 4u64 + 3u64] = 1.0f32
     v[50u64 * 4u64 + 0u64] = 0.0f32 - ex; v[50u64 * 4u64 + 1u64] = 0.0f32 - ey; v[50u64 * 4u64 + 2u64] = 0.0f32 - ez
     v
 }
@@ -318,6 +326,7 @@ pub fn gpu_refl_env_update(st: GpuReflEnv, uf: [f32], ox: f32, oy: f32, oz: f32)
     if st.bg == 0u64 || uf.len() < 35u64 { return }
     let vp = uf[0u64..16u64]
     let view = re_view_rows(vp, ox, oy, oz, (uf[32u64], uf[33u64], uf[34u64]))
+    if uf.len() > 39u64 { view[52u64 * 4u64 + 2u64] = uf[39u64] }
     let _ = wgpu_write_f32s(st.sky_cb, view.view_of())
     let ex = view[172u64]
     let ey = view[173u64]

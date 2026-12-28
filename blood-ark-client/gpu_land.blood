@@ -69,26 +69,11 @@ priv fn land_f32(b: [u8], off: u64) -> f32 {
     std.f32.from_bits(std.bytes.load_u32_le(b, off))
 }
 
-/// @derived FArchiveFileReaderGeneric::Seek (ShooterGame.pdb)
-priv fn land_read_range(path: str, off: u64, len: u64) -> Option<Vec<u8>> needs { std.sys.Fs } {
-    try {
-        let fd = std.sys.Fs.open(path, std.sys.OpenHow.Read)?
-        let res = try std.sys.Fs.read_exact_at(fd, off, len)
-        std.sys.Fs.close_quiet(move fd)
-        match res {
-            .Ok(data) => .Some(move data)
-            .Err(_) => .None
-        }
-    } catch {
-        std.sys.IoError { .. } => .None
-    }
-}
-
 /// Parses all 23 vector & 85 scalar `FMaterialUniformExpression` defaults from
 /// `LandscapeMaterialInstanceConstant_1872` and applies `MI_NewIsland` overrides from `landscapesublevel.umap`.
 /// @derived UMaterialInstanceConstant::GetScalarParameterValue / FMaterialUniformExpression (ShooterGame.pdb)
-priv fn gpu_land_load_cooked_cb4(path: str, mut st: GpuLandState) needs { std.sys.Fs } {
-    let .Some(hdr) = land_read_range(path, 0u64, 65536u64) else { return }
+priv fn gpu_land_load_cooked_cb4(path: str, mut st: GpuLandState) needs { std.sys.Env, std.sys.Fs } {
+    let .Some(hdr) = kept_range(path, 0u64, 65536u64) else { return }
     let hv = hdr.view_of()
     let legacy = land_i32(hv, 4u64)
     let pos = 20u64
@@ -138,7 +123,7 @@ priv fn gpu_land_load_cooked_cb4(path: str, mut st: GpuLandState) needs { std.sy
         }
     }
 
-    let .Some(ubuf) = land_read_range(path, 269539204u64, 6400u64) else { return }
+    let .Some(ubuf) = kept_range(path, 269539204u64, 6400u64) else { return }
     let uv = ubuf.view_of()
     let first_vec = 0u64
     let fi = 4u64
@@ -186,7 +171,7 @@ priv fn gpu_land_load_cooked_cb4(path: str, mut st: GpuLandState) needs { std.sy
     }
 
     if pn_id >= 0i32 && pv_id >= 0i32 {
-        if land_read_range(path, 675717799u64, 8184u64) is .Some(mibuf) {
+        if kept_range(path, 675717799u64, 8184u64) is .Some(mibuf) {
             let mv = mibuf.view_of()
             let off = 0u64
             while off + 80u64 <= 8184u64 {
@@ -257,8 +242,8 @@ pub fn gpu_land_init() -> GpuLandState needs { std.sys.Env, std.sys.Fs, WgpuFfi,
     let path = "$root/ShooterGame/SeekFreeContent/Maps/TheIslandSubMaps/landscapesublevel.umap"
     gpu_land_load_cooked_cb4(path, mut st)
 
-    let .Some(vdx) = land_read_range(path, 269593313u64, 1672u64) else { return st }
-    let .Some(pdx) = land_read_range(path, 269603525u64, 30152u64) else { return st }
+    let .Some(vdx) = kept_range(path, 269593313u64, 1672u64) else { return st }
+    let .Some(pdx) = kept_range(path, 269603525u64, 30152u64) else { return st }
     let vbm = DxbcBindMap {
         cb_group: 1u32, cb_binding_base: 0u32, tex_group: 1u32, tex_binding_base: 32u32,
         samp_group: 1u32, samp_binding_base: 16u32, entry_name: "vs_land_dxbc",

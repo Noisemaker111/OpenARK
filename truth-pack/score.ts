@@ -11,6 +11,7 @@ import { spawnSync } from "node:child_process";
 import { chmodSync, copyFileSync, existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, renameSync, rmSync, writeFileSync } from "node:fs";
 import { homedir, tmpdir } from "node:os";
 import { dirname, join, resolve } from "node:path";
+import { elementsOf, screenFeatures, type Element } from "./screens.ts";
 
 const ROOT = resolve(import.meta.dir, "..");
 const STORE = join(homedir(), ".cache", "openark-client-score");
@@ -18,7 +19,8 @@ const sha256 = (b: string | Uint8Array): string => new Bun.CryptoHasher("sha256"
 
 /** What nothing here judges yet. Said with every score, so that a full one is never taken for a finished client. */
 export const NOT_JUDGED = [
-  "every screen and the HUD",
+  "a screen or the HUD in use: where each element lands on the glass, what it shows of the game, and how it is drawn",
+  "the values of a screen that ARK leaves to the defaults of its code",
   "any hour but noon, 20:00 and 23:30, and any place but the six recorded",
   "the clouds, the stars and the fog",
   "what the open inventory does to the picture behind it",
@@ -36,7 +38,7 @@ type Scene = {
   };
 };
 type Place = { sun_dir?: number[]; sun_rgb?: number[]; sky_light?: number[]; saturation?: number; vignette?: number; bloom?: number; exposure?: number; film?: number[]; film_slope?: number };
-type Said = { places?: Record<string, Place>; biomes_poses?: { fov_vert_rad?: Record<string, number>; cameras?: Record<string, { dir?: number[] }> } };
+type Said = { places?: Record<string, Place>; biomes_poses?: { fov_vert_rad?: Record<string, number>; cameras?: Record<string, { dir?: number[] }> }; screens?: Record<string, Element[]> };
 export type Feature = { id: string; family: string; pass: boolean; ours: string; stock: string };
 
 const near = (a: unknown, b: number, by: number): boolean => typeof a === "number" && Number.isFinite(a) && Math.abs(a - b) <= by;
@@ -99,9 +101,11 @@ function run(cmd: string[], cwd: string, env: Record<string, string> = {}): stri
   return r.stdout.trim();
 }
 
+const listed = (file: string): string[] => readFileSync(file, "utf8").split("\n").map((l) => l.trim()).filter((l) => l && !l.startsWith("#"));
+
 /** The listed files of ARK's free dedicated server, laid out as an ARK install and spelled as the client opens them. */
-async function gameFiles(): Promise<string> {
-  const wanted = readFileSync(join(ROOT, "tools", "client-score-files.txt"), "utf8").split("\n").map((l) => l.trim()).filter((l) => l && !l.startsWith("#"));
+async function gameFiles(screens: string[]): Promise<string> {
+  const wanted = [...new Set([...listed(join(ROOT, "tools", "client-score-files.txt")), ...screens])];
   const dir = join(STORE, "ark", sha256(wanted.join("\n")).slice(0, 16));
   if (existsSync(dir)) return dir;
   mkdirSync(dirname(dir), { recursive: true });
@@ -145,9 +149,9 @@ function treeHere(): string {
   }
 }
 
-/** What the client of one tree says of these places. The same client and files always say the same, so it is kept. */
-function ask(tree: string, ark: string, places: string): Said {
-  const kept = join(STORE, "said", `${git("rev-parse", `${tree}:blood-ark-client`)}-${ark.slice(-16)}-${sha256(places).slice(0, 8)}.json`);
+/** What the client of one tree says of these places and screens. The same client and files always say the same, so it is kept. */
+function ask(tree: string, ark: string, places: string, screens: string): Said {
+  const kept = join(STORE, "said", `${git("rev-parse", `${tree}:blood-ark-client`)}-${ark.slice(-16)}-${sha256(`${places}\n\n${screens}`).slice(0, 8)}.json`);
   if (!existsSync(kept)) {
     mkdirSync(dirname(kept), { recursive: true });
     const work = mkdtempSync(join(STORE, "build-"));
@@ -157,7 +161,8 @@ function ask(tree: string, ark: string, places: string): Said {
       run(["blood", "pkg", "fetch"], src);
       run(["blood", "build", "-o", join(work, "client")], src);
       writeFileSync(join(work, "places.txt"), places);
-      run([join(work, "client"), "truth-probe", join(work, "said.json"), join(work, "places.txt")], work, { ARK_DIR: ark });
+      writeFileSync(join(work, "screens.txt"), screens);
+      run([join(work, "client"), "truth-probe", join(work, "said.json"), join(work, "places.txt"), join(work, "screens.txt")], work, { ARK_DIR: ark });
       JSON.parse(readFileSync(join(work, "said.json"), "utf8"));
       renameSync(join(work, "said.json"), kept);
     } finally {
@@ -172,8 +177,14 @@ async function main(args: string[]): Promise<number> {
   const flag = (n: string) => (args.includes(n) ? args[args.indexOf(n) + 1] : undefined);
   const { scenes } = JSON.parse(readFileSync(join(import.meta.dir, "recordings", "stock_ark_client.json"), "utf8")) as { scenes: Scene[] };
   mkdirSync(STORE, { recursive: true });
-  const ark = await gameFiles();
-  const now = features(ask(treeHere(), ark, asked(scenes)), scenes);
+  const files = listed(join(import.meta.dir, "screens.txt"));
+  const ark = await gameFiles(files);
+  const screens = Object.fromEntries(files.map((f) => [f, elementsOf(readFileSync(join(ark, f)))]));
+  const judge = (tree: string): Feature[] => {
+    const said = ask(tree, ark, asked(scenes), files.join("\n"));
+    return [...features(said, scenes), ...screenFeatures(said.screens ?? {}, screens)];
+  };
+  const now = judge(treeHere());
   const matched = now.filter((f) => f.pass).length;
   if (args.includes("--json")) {
     console.log(JSON.stringify({ product: "OpenARK client", matched, total: now.length, features: now, not_judged: NOT_JUDGED }));
@@ -182,9 +193,9 @@ async function main(args: string[]): Promise<number> {
   const why = flag("--why");
   if (why !== undefined) for (const f of now.filter((x) => x.id.includes(why))) console.log(`${f.pass ? "match " : "DIFFER"} ${f.id}: ours ${f.ours}, stock ${f.stock}`);
   const base = flag("--base");
-  const was = base === undefined ? [] : features(ask(git("rev-parse", `${base}^{tree}`), ark, asked(scenes)), scenes).filter((f) => f.pass);
+  const was = base === undefined ? [] : judge(git("rev-parse", `${base}^{tree}`)).filter((f) => f.pass);
   const lost = now.filter((f) => !f.pass && was.some((w) => w.id === f.id));
-  console.log(`OpenARK client: ${matched} of ${now.length} recorded features match${lost.length ? ` (REFUSED: ${lost.length} that matched no longer do)` : base === undefined ? "" : ` (trunk: ${was.length})`}`);
+  console.log(`OpenARK client: ${matched} of ${now.length} features match${lost.length ? ` (REFUSED: ${lost.length} that matched no longer do)` : base === undefined ? "" : ` (trunk: ${was.length})`}`);
   for (const [family, of] of Object.entries(Object.groupBy(now, (f) => f.family))) console.log(`  ${family.padEnd(18)} ${of!.filter((f) => f.pass).length}/${of!.length}`);
   for (const f of lost) console.log(`  LOST ${f.id}: ours ${f.ours}, stock ${f.stock}`);
   console.log(`Not judged yet: ${NOT_JUDGED.join("; ")}.`);

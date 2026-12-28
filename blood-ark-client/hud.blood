@@ -307,7 +307,7 @@ priv fn hud_append_hotbar_tile(
         is_disabled: false
         is_interactive: true
         action_tag: "hotbar_slot:$slot_idx"
-        content_padding: UmgMargin.zero()
+        content_padding: UmgMargin.zero(), pressed_padding: UmgMargin.zero(), content_h_align: .Fill, content_v_align: .Fill, size_values: UmgSizeValues.none(), render_angle: 0.0f32, own_font: UmgFontInfo.default_ark(), style_font: UmgFontInfo.default_ark()
         text: ""
         hint_text: ""
         font: UmgFontInfo.default_ark()
@@ -347,7 +347,8 @@ priv fn hud_append_hotbar_tile(
         data_list_v_align: .Top
         data_list_horizontal: false
         use_foreground_color: false
-        clip_children: false
+        clip_children: true
+        text_unclipped: true
         display_string: move key_str
         display_string_color: UmgColor.rgba(0.502f32, 0.906f32, 1.0f32, 1.0f32)
         display_string_off_x: 84.0f32

@@ -1277,7 +1277,7 @@ priv fn cmd_island(cfg_in: IslandConfig) -> u8 needs { std.sys.Env, std.sys.Fs, 
     }
     let map_sky = load_map_sky_settings(dirs.seekfree_root); apply_day_cycle_into(mut map_sky, dirs.seekfree_root, cfg.time_of_day)
     load_ark_sky_curves_into(mut map_sky, dirs.content_root, cfg.time_of_day)
-    let gpu_passes = upload_ark_post_process_and_clouds(map_sky, dirs.content_root, cfg.max_tex)
+    let gpu_passes = upload_ark_post_process_and_clouds(map_sky, dirs.content_root, cfg.max_tex, ReflReach { x: 0.0f32, y: 0.0f32, radius: 0.0f32 })
     let post_volumes = load_post_volumes(dirs.seekfree_root)
     let post_volume_last = 0u64
     if map_sky.loaded {
@@ -2365,6 +2365,7 @@ pub fn main() -> u8 {
             return cmd_audio_check(ark_dir, wav_out)
         }
         if cmd == "truth-probe" { return cmd_truth_probe(args.view_of()) }
+        if cmd == "stock-answers" { return cmd_stock_answers(args) }
         if dispatch_slice_cmd(cmd, args.view_of()) is .Some(rc) { return rc }
         if cmd == "island" {
             let cfg = IslandConfig {

@@ -51,6 +51,7 @@ Measured across **68,818 real unmodified cooked ARK: Survival Evolved, Official 
 blood-ark-bpvm self-check
 blood-ark-bpvm census [--limit N] <file-or-dir>...
 blood-ark-bpvm thunk-audit [--limit N] [--top K] <file-or-dir>...
+blood-ark-bpvm real-scripts <ShooterGame/Content> ark-server-list/scripts.tsv [part of a path]   # every event of every class a player can reach
 blood-ark-bpvm inspect <file.uasset>
 blood-ark-bpvm disasm <file.uasset> [FuncNameFilter]   # what a Blueprint does, one statement a line under its jump offset
 blood-ark-bpvm run <file.uasset> <FuncName> [--aot-cache DIR] [args...]
@@ -60,6 +61,10 @@ blood-ark-bpvm aot-hybrid-bench <file.uasset> <FuncName> [iters] [--cache DIR] [
 blood-ark-bpvm aot-graph-bench <file.uasset> <FuncName> [iters] [--max-deps N] [--cache DIR] [-- args...]
 blood-ark-bpvm runtime-probe <file.uasset> [--aot-cache DIR] [--max-deps N] [--scenario] [--buff FILE] [--damage F] [--event Name] [--multi-use] [--tick dt]
 ```
+
+## How many of ARK's own scripts run
+
+`real-scripts` takes the list of what a player can reach (`ark-server-list/scripts.tsv`), makes one object of every class and raises every event ARK raises into it, on the cooked script itself. It prints what ran to its end, what the rest stop on, and which engine functions no code of ours answers, most scripts first; all 4,019 classes take 23 s. On 2026-12-28: 16,204 events, 14,473 run to their end, 1,725 stop. The world is empty and every argument is nothing, so many take their shortest way: running to the end here is needed, not enough. No opcode stops any of them; engine functions do.
 
 ## What Is Still Missing
 

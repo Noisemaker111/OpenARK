@@ -551,6 +551,9 @@ pub struct MapSkySettings {
     pub shadow_tint_g: f32
     pub shadow_tint_b: f32
     pub shadow_tint_amount: f32
+    /// `SceneColorTint` and `FilmWhitePoint`.
+    pub scene_tint: (f32, f32, f32)
+    pub white_point: (f32, f32, f32)
     pub bloom_intensity: f32
     pub bloom_threshold: f32
     /// 5 rows of `{ BloomNSize, tint r, g, b }` for N = 1..5.
@@ -619,6 +622,8 @@ pub fn MapSkySettings.neutral() -> MapSkySettings {
         film_contrast: 0.0f32,
         shadow_tint_r: 1.0f32, shadow_tint_g: 1.0f32, shadow_tint_b: 1.0f32,
         shadow_tint_amount: 0.0f32,
+        scene_tint: (1.0f32, 1.0f32, 1.0f32),
+        white_point: (1.0f32, 1.0f32, 1.0f32),
         bloom_intensity: 1.0f32,
         bloom_threshold: 1.0f32,
         bloom_stages: [1.0f32, 0.5f32, 0.5f32, 0.5f32, 4.0f32, 0.5f32, 0.5f32, 0.5f32, 16.0f32, 0.5f32, 0.5f32, 0.5f32,
@@ -1102,8 +1107,8 @@ priv const FILM_GRAIN_OPTION: bool = false
 /// Packs the 80 f32 cooked PostProcess / DayCycleManager3 / TrueSky / AtmosphericFog + USkyLightData L0..L2 SH parameters.
 /// @derived Global_PostProcess_Blueprint_C / DayCycleManager3 / TrueSkySequenceActor_0 / USkyLightData
 pub fn pack_ark_post_process_params(ms: MapSkySettings) -> Vec<u8> {
-    let pp = Vec.filled(432u64, 0u8)
-    let ps = pp.items.slice_mut(0u64, 432u64)
+    let pp = Vec.filled(472u64, 0u8)
+    let ps = pp.items.slice_mut(0u64, 472u64)
     write_f32_le(mut ps, 0u64,  ms.film_saturation)
     write_f32_le(mut ps, 4u64,  ms.film_contrast)
     write_f32_le(mut ps, 8u64,  ms.shadow_tint_r)
@@ -1138,6 +1143,12 @@ pub fn pack_ark_post_process_params(ms: MapSkySettings) -> Vec<u8> {
     for i in 0u64..28u64 { write_f32_le(mut ps, 320u64 + i * 4u64, ms.cooked_sky_sh_next[i]) }
     write_f32_le(mut ps, 312u64, ms.shadow_distance_m)
     write_f32_le(mut ps, 316u64, ms.auto_exposure_bias)
+    write_f32_le(mut ps, 432u64, ms.dir_color_r)
+    write_f32_le(mut ps, 436u64, ms.dir_color_g)
+    write_f32_le(mut ps, 440u64, ms.dir_color_b)
+    write_f32_le(mut ps, 444u64, ms.raw_sun_intensity)
+    let tints: Vec<f32> = [ms.scene_tint.0, ms.scene_tint.1, ms.scene_tint.2, ms.white_point.0, ms.white_point.1, ms.white_point.2]
+    for i in 0u64..6u64 { write_f32_le(mut ps, 448u64 + i * 4u64, tints[i]) }
     pp
 }
 
@@ -1161,6 +1172,7 @@ pub fn upload_ark_post_process_and_clouds(
     ms: MapSkySettings,
     content_root: str,
     max_tex: u64,
+    reach: ReflReach,
 ) -> GpuWorldPasses needs { std.sys.Env, std.sys.Fs, ArkWgpuHost, WgpuFfi } {
     let pp = pack_ark_post_process_params(ms)
 
@@ -1197,7 +1209,7 @@ pub fn upload_ark_post_process_and_clouds(
         }
     }
 
-    let gpu_passes = gpu_passes_init(pp.view_of())
+    let gpu_passes = gpu_passes_init(pp.view_of(), reach)
     // Load real cooked Engine/Content/EngineSky/T_Sky_Clouds_M.uasset
     let cl_path = std.path.join(ark_root, "Engine/Content/EngineSky/T_Sky_Clouds_M.uasset")
     let cl_opt: Option<Vec<u8>> = try { .Some(std.sys.Fs.read(cl_path)?) } catch { std.sys.IoError { .. } => .None }
