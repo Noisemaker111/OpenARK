@@ -232,10 +232,22 @@ static void wf_release_raw(void *p, uint8_t k) {
     WGPUBufferDescriptor bd = WGPU_BUFFER_DESCRIPTOR_INIT; bd.size = size; bd.usage = (WGPUBufferUsage)usage;
     return wf_alloc_h(g_wf_api.wgpuDeviceCreateBuffer(g_wf_dev, &bd), WF_H_BUF);
 }
+/* Every write waits in a copy of its own until the next submit, so a load that writes hundreds of megabytes before its
+   first frame held all of them twice. Handing them over every 32 MB lets the same copies serve again; a frame never
+   writes that much. */
+static size_t g_wf_waiting = 0u;
+static void wf_wrote(size_t len) {
+    g_wf_waiting += len;
+    if (g_wf_waiting < (size_t)32u * 1024u * 1024u) return;
+    g_wf_waiting = 0u;
+    g_wf_api.wgpuQueueSubmit(g_wf_queue, 0u, NULL);
+    g_wf_api.wgpuDevicePoll(g_wf_dev, 1u, NULL);
+}
 /* @derived FD3D11DynamicRHI::Init */ int32_t wgpu_ffi_write_buffer(uint64_t buf_h, uint64_t offset, const uint8_t *data, size_t len) {
     WGPUBuffer b = (WGPUBuffer)wf_get_h(buf_h, WF_H_BUF);
     if (!g_wf_queue || !b || !data || !len) return -1;
     g_wf_api.wgpuQueueWriteBuffer(g_wf_queue, b, offset, data, len);
+    wf_wrote(len);
     return 0;
 }
 /* @derived FD3D11DynamicRHI::Init */ uint64_t wgpu_ffi_create_texture(uint32_t w, uint32_t h, uint32_t d, uint32_t mips, uint32_t dim, uint32_t fmt, uint64_t usage, uint32_t view_fmt) {
@@ -256,6 +268,7 @@ static void wf_release_raw(void *p, uint8_t k) {
     lay.bytesPerRow = bpr; lay.rowsPerImage = rpi;
     WGPUExtent3D ext = { w, h, d ? d : 1u };
     g_wf_api.wgpuQueueWriteTexture(g_wf_queue, &dst, data, len, &lay, &ext);
+    wf_wrote(len);
     return 0;
 }
 /* @derived FD3D11DynamicRHI::Init */ uint64_t wgpu_ffi_create_view(uint64_t tex_h, uint32_t fmt, uint32_t dim, uint32_t base_mip, uint32_t mip_cnt, uint32_t base_layer, uint32_t layer_cnt, uint32_t aspect) {
@@ -481,6 +494,7 @@ static void wf_release_raw(void *p, uint8_t k) {
     wgpu_ffi_release(enc_h);
     if (!cb) return -2;
     g_wf_api.wgpuQueueSubmit(g_wf_queue, 1u, &cb);
+    g_wf_waiting = 0u;
     g_wf_api.wgpuCommandBufferRelease(cb);
     return 0;
 }

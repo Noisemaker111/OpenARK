@@ -1,6 +1,6 @@
 # OpenARK Blood Client (`blood-ark-client`)
 
-Pure-Blood native ARK: Survival Evolved (UE 4.5) client backed ONLY by thin C11 OS/audio/WebGPU FFI bridges (`c/wgpu_ffi.c`, `c/win32_window.c`, `c/vorbis_shim.c` — zero custom C renderer/transpiler code) and a pure-Blood DXBC→WGSL transpiler (`dxbc_decode.blood`, `dxbc_emit.blood`, `dxbc_cache.blood`). Decodes real read-only cooked `.uasset`, `.umap`, `UWidgetBlueprint`, `USkeletalMesh`, `UAnimSequence`, `UTexture2D` (BGRA8/G8/DXT1/DXT5/BC5), `USoundWave`, and cooked DXBC (`GlobalShaderCache-PCD3D_SM5.bin` + material `.uasset`s) assets directly from a Steam ARK install and connects live over UDP to `blood-ark-server`.
+Pure-Blood native ARK: Survival Evolved (UE 4.5) client backed ONLY by thin C11 OS/audio/WebGPU FFI bridges (`c/wgpu_ffi.c`, `c/win32_window.c`, `c/sound_card.c` — zero custom C renderer/transpiler code) and a pure-Blood DXBC→WGSL transpiler (`dxbc_decode.blood`, `dxbc_emit.blood`, `dxbc_cache.blood`). Decodes real read-only cooked `.uasset`, `.umap`, `UWidgetBlueprint`, `USkeletalMesh`, `UAnimSequence`, `UTexture2D` (BGRA8/G8/DXT1/DXT5/BC5), `USoundWave`, and cooked DXBC (`GlobalShaderCache-PCD3D_SM5.bin` + material `.uasset`s) assets directly from a Steam ARK install and connects live over UDP to `blood-ark-server`.
 
 ## What Works Today
 

@@ -1,0 +1,153 @@
+/// A bear trap closes on whoever steps in, holds them, and lets go when it is worn out.
+namespace blood_ark_server
+
+@tag("game-files")
+test "over UDP a bear trap holds the survivor who steps in, hurts them, and lets go when it has worn out" {
+    provide { std.sys.Host } {
+    let ip = std.sys.Ipv4Addr.from_bits(0x7F00_0001u32)
+    let local = std.sys.SocketAddr.V4 { ip, port: 0u16 }
+    let done = try {
+        let qfd = std.sys.bind_udp(local)?
+        defer std.sys.Net.close_quiet(move qfd)
+        let gfd = std.sys.bind_udp(local)?
+        defer std.sys.Net.close_quiet(move gfd)
+        let one = std.sys.bind_udp(local)?
+        defer std.sys.Net.close_quiet(move one)
+        std.sys.Net.set_nonblocking(qfd, true)?
+        std.sys.Net.set_nonblocking(gfd, true)?
+        std.sys.Net.set_nonblocking(one, true)?
+        let game = std.sys.SocketAddr.V4 { ip, port: std.sys.Net.local_port(gfd)? }
+        let srv = ArkServer.new("Traps", "TheIsland", std.sys.Net.local_port(gfd)?, WorldActor.SoA.with_capacity(0u64))
+        srv.on_fixture = true
+        srv.load_cooked_content("")
+        let caller = join_as(one, mut srv, qfd, gfd, game, "Ember", "76561198000000821")?
+        srv.peers[0].blood_compat = false
+        let ai = srv.peers[0].player_actor_idx ?? 0u64
+        srv.actors.mode[ai] = MODE_WALKING
+        srv.load_structure_class("BearTrap_C")
+        let trap = srv.structures.loaded_kind("BearTrap_C")
+        assert trap != STRUCT_NONE
+        let (x, y, z) = (srv.actors.px[ai] + 300.0f32, srv.actors.py[ai], srv.actors.pz[ai])
+        let set = srv.structures.place_structure(PlaceStructureRequest {
+            kind: trap, build_location: Vec3.new(x, y, z - 88.0f32), build_yaw: 0.0f32,
+            parent_guid: NetworkGuid.invalid(), snap_point_cycle: 0i32, want_snap: false,
+            owner_tribe_id: 0i32, owner_steam_id: 0u64,
+        }, "", "", srv.collision, mut srv.guid_cache)
+        if set is .Rejected { reason } { srv.log_net("trap refused: $reason") }
+        assert srv.structures.active_count() == 1u64
+        srv.structures.structures[0].x = x
+        srv.structures.structures[0].y = y
+        srv.structures.structures[0].z = z - 88.0f32 + srv.structures.structures[0].lift
+        srv.step_bear_traps()
+        assert srv.bear_traps.traps.len() == 1u64 && !srv.structures.structures[0].sprung && !srv.is_held_fast(ai)
+
+        // Stepping in closes it: 50 damage at once, and they cannot leave.
+        let whole = srv.actors.health[ai]
+        srv.actors.px[ai] = x
+        srv.step_bear_traps()
+        assert srv.structures.structures[0].sprung && srv.is_held_fast(ai)
+        assert std.f32.abs(whole - srv.actors.health[ai] - 50.0f32) < 0.01f32
+        srv.handle_server_move(0u64, ServerMoveArgs {
+            timestamp: 5.0f32, in_accel: Vec3.zero(), client_loc: Vec3.new(x + 60.0f32, y, z), compressed_move_flags: 0u8, client_roll: 0u8,
+            view: 0u32, client_movement_base: NetworkGuid.invalid(), client_movement_mode: MODE_WALKING,
+        })
+        assert srv.actors.px[ai] == x && srv.wire_movement_mode(ai) == MODE_NONE
+        let vals = srv.build_char_props(ai, caller.pc, "Ember")
+        assert srv.layout_char.get_by_name(vals, "bIsImmobilized") is .Some(.Bool { v: true })
+        assert srv.layout_char.get_by_name(vals, "ReplicatedMovementMode") is .Some(.Byte { v: 0u8 })
+        let layout = stock_layout_for(trap)
+        srv.extend_turret_layout(trap, mut layout)
+        let shown = layout.default_values()
+        srv.set_trap_values(layout, mut shown, 0u64)
+        assert layout.get_by_name(shown, "CurrentTrapState") is .Some(.Int8 { v: 1i8 })
+        assert layout.get_by_name(shown, "ImmobilizedCharacter") == .Some(.Object { v: srv.peers[0].char_guid })
+
+        // It wears by one health every six seconds, and lets go when nothing is left.
+        let health = srv.structures.structures[0].health
+        assert health == 100.0f32
+        srv.bear_traps.traps[0].next_wear = srv.world_time_secs()
+        srv.step_bear_traps()
+        assert srv.structures.structures[0].health == health - 1.0f32
+        assert std.f64.abs(srv.bear_traps.traps[0].wear_every - 6.0) < 0.1
+        srv.structures.structures[0].health = 1.0f32
+        srv.bear_traps.traps[0].next_wear = srv.world_time_secs()
+        srv.step_bear_traps()
+        srv.step_bear_traps()
+        assert srv.structures.structures[0].destroyed && srv.bear_traps.traps.is_empty() && !srv.is_held_fast(ai)
+        true
+    } catch { std.sys.IoError { .. } => false }
+    assert done
+    }
+}
+
+@tag("game-files")
+test "a small bear trap holds a dodo and lets a rex be; the large one takes the rex" {
+    provide { std.sys.Host } {
+        let srv = lone_survivor("Traps")
+        let .Some(dodo) = srv.ensure_dino_species("Dodo_Character_BP_C") else { assert false; return }
+        let .Some(rex) = srv.ensure_dino_species("Rex_Character_BP_C") else { assert false; return }
+        for (class, species, holds) in [("BearTrap_C", dodo, true), ("BearTrap_C", rex, false), ("BearTrapLarge_C", rex, true), ("BearTrapLarge_C", dodo, false)] {
+            let x = 5000.0f32 + srv.actors.len().to_f32() * 3000.0f32
+            srv.load_structure_class(class)
+            let kind = srv.structures.loaded_kind(class)
+            assert kind != STRUCT_NONE
+            let n = srv.structures.structures.len()
+            let set = srv.structures.place_structure(PlaceStructureRequest {
+                kind, build_location: Vec3.new(x, 600.0f32, 9000.0f32), build_yaw: 0.0f32,
+                parent_guid: NetworkGuid.invalid(), snap_point_cycle: 0i32, want_snap: false,
+                owner_tribe_id: 0i32, owner_steam_id: 0u64,
+            }, "", "", srv.collision, mut srv.guid_cache)
+            if set is .Rejected { reason } { srv.log_net("trap refused: $reason") }
+            assert srv.structures.structures.len() == n + 1u64
+            srv.structures.structures[n].x = x
+            srv.structures.structures[n].y = 600.0f32
+            srv.structures.structures[n].z = 9000.0f32 + srv.structures.structures[n].lift
+            srv.step_bear_traps()
+            let who = srv.spawn_wild_dino(species, Vec3.new(x, 600.0f32, 9000.0f32), -1.0e9f32, 10i32, 0.0f32)
+            // More than the trap bites off.
+            srv.actors.health[who] = 10000.0f32
+            srv.step_bear_traps()
+            assert srv.structures.structures[n].sprung == holds && srv.is_held_fast(who) == holds
+            if !holds { continue }
+            // Pushed or walking, it stays.
+            srv.actors.px[who] += 80.0f32
+            srv.step_bear_traps()
+            assert srv.actors.px[who] == x
+        }
+    }
+}
+
+@tag("game-files")
+test "a closed bear trap is still closed after a restart and holds nobody" {
+    provide { std.sys.Host } {
+        let ok = try {
+            let tmp = std.r#test.TempDir.with_prefix("blood_ark_trap_")?
+            defer { let _ = try { std.r#test.TempDir.close(move tmp)?; true } catch { std.sys.IoError { .. } => false } }
+            let save_path = "${tmp.path()}/Trap.ark"
+            let srv = lone_survivor("Traps")
+            srv.attach_world_save(save_path, .Some(create_empty_ark_save("TheIsland")), 0u64)
+            srv.load_structure_class("BearTrap_C")
+            for n in 0u64..2u64 {
+                let _ = srv.structures.place_structure(PlaceStructureRequest {
+                    kind: srv.structures.loaded_kind("BearTrap_C"), build_location: Vec3.new(5000.0f32 + n.to_f32() * 2000.0f32, 600.0f32, 9000.0f32), build_yaw: 0.0f32,
+                    parent_guid: NetworkGuid.invalid(), snap_point_cycle: 0i32, want_snap: false,
+                    owner_tribe_id: 0i32, owner_steam_id: 0u64,
+                }, "", "", srv.collision, mut srv.guid_cache)
+            }
+            assert srv.structures.active_count() == 2u64
+            srv.structures.structures[0].sprung = true
+            let closed = srv.structures.structures[0].structure_id
+            let _ = srv.save_world_sync()?
+            let next = ArkServer.new("Traps again", "TheIsland", 0u16, WorldActor.SoA.with_capacity(0u64))
+            next.on_fixture = true
+            next.load_cooked_content("")
+            let loaded = try { next.load_world_from_save_file(save_path, 0u64, 0u64)?.is_some() } catch { SaveError { .. } => false }
+            assert loaded && next.structures.active_count() == 2u64
+            next.step_bear_traps()
+            assert next.bear_traps.traps.len() == 2u64 && next.bear_traps.held.is_empty()
+            for i in 0u64..2u64 { assert next.structures.structures[i].sprung == (next.structures.structures[i].structure_id == closed) }
+            true
+        } catch { std.sys.IoError { .. } => false }
+        assert ok
+    }
+}
