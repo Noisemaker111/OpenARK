@@ -252,6 +252,8 @@ pub struct Ue4Package {
     pub total_header_size: u64
     pub package_id: Option<u64>
     pub bulk_data_start: u64
+    /// Where a map file says how it is loaded as a tile; 0 when it does not.
+    pub world_tile_at: u64
     pub names: Vec<str>
     pub imports: Vec<ImportItem>
     pub exports: Vec<ExportItem>
@@ -411,8 +413,10 @@ pub fn parse_package_header(data: [u8], file_size: u64) -> Ue4Package fails { Ue
     } else {
         max_bulk
     }
+    let world_tile_at = 0u64
     if ver >= VER_WORLD_LEVEL_INFO {
-        r.skip(4u64)?
+        let at = r.i32(data)?
+        if at > 0i32 { world_tile_at = at.to_u64() }
     }
     if ver >= VER_CHUNK_ID_ARRAY {
         let cid_count = r.count(data, 4u64)?
@@ -497,6 +501,7 @@ pub fn parse_package_header(data: [u8], file_size: u64) -> Ue4Package fails { Ue
         total_header_size,
         package_id,
         bulk_data_start,
+        world_tile_at,
         names: move names,
         imports: move imports,
         exports: move exports,
