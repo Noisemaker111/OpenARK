@@ -7,9 +7,7 @@ The list comes from reading `git show v0.1.20:installer/src/` against trunk. Rem
 
 | Gap | What the player loses |
 |---|---|
-| Diagnostics, app crash log, `app.log` | Opt-in problem reports stop silently. |
-| Join and game status | No stages, mod download, failure or crash after "Launched Steam". |
-| "Live updates" switch | Live updates cannot be turned off in the app. |
+| App crash message box; Tiny setup as a join stage | A crash is announced at the next start; a join shows nothing about Tiny setup. |
 | Workshop mod download and install, join-time fetch, copy into Tiny | Mods can be browsed, not installed. |
 | Commands, `mcp`, legacy flags | `join`, `servers`, `mods`, `game *` and the rest are gone; `--game ase` exits without a window. |
 | Close-ARK guard on Install, Repair and Uninstall | Uninstall can fail on a locked DLL after removing some files. |
@@ -44,4 +42,4 @@ The list comes from reading `git show v0.1.20:installer/src/` against trunk. Rem
 
 ## Built but never tried as a player would
 
-No join into a running ARK, no live swap into a running game, no upgrade from an installed v0.1.20, no client download from a release, and the folder picker was never opened.
+No real ARK join with the game status screen, no join into a running ARK, no live swap into a running game, no upgrade from an installed v0.1.20, no client download from a release, and the folder picker was never opened.
