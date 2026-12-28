@@ -10,6 +10,7 @@ const VERDICTS: str = "client-answers/verdicts.tsv"
 const MOVING_BODY_VERDICTS: str = "stock-answers/script-verdicts.tsv"
 
 pub fn run_command(args: Vec<str>) -> u8 needs { std.sys.Fs, std.sys.Stdio, std.tasks.Tasks } fails { ark_server_list.ReadFault } {
+    if args.len() == 2u64 && args[0] == "script-field-types" { missing_field_types(args[1]); return 0u8 }
     if args.len() == 2u64 && args[0] == "script-bases" {
         save_script_bases(ark_server_list.read_types(args[1])?.bases)?
         return 0u8
@@ -28,7 +29,7 @@ pub fn run_command(args: Vec<str>) -> u8 needs { std.sys.Fs, std.sys.Stdio, std.
     if args.len() == 1u64 && args[0u64] == "wire" { renew_wire()?; return 0u8 }
     if args.len() == 1u64 && args[0u64] == "reasons" { renew_reasons()?; return 0u8 }
     if args.len() > 0u64 && args[0u64] == "match" { show_match(args)?; return 0u8 }
-    ark_server_list.say("usage: ark-client-list build <decompiled client folder> <ShooterGame.exe> <its function tables> <sky library symbols folder> <content notes folder> | scripts <decompiled client folder> <ShooterGame.exe> <types> <tables> <registered events> <Content>... | script-bases <types> | script-targets <Content>... | audit-scripts | note <server folder> <file> | wire | reasons | match [--missing [family]] [--json <file>] [--marks <file>] [--since <file>]")
+    ark_server_list.say("usage: ark-client-list build <decompiled client folder> <ShooterGame.exe> <its function tables> <sky library symbols folder> <content notes folder> | scripts <decompiled client folder> <ShooterGame.exe> <types> <tables> <registered events> <Content>... | script-bases <types> | script-field-types <Content> | script-targets <Content>... | audit-scripts | note <server folder> <file> | wire | reasons | match [--missing [family]] [--json <file>] [--marks <file>] [--since <file>]")
     2u8
 }
 
