@@ -233,6 +233,10 @@ pub mod field {
     pub const AShooterCharacter_RidingDino: usize = 5440;
     pub const AShooterCharacter_MountedDino: usize = 3008;
     pub const AShooterCharacter_CurrentWeapon: usize = 6024;
+    pub const AActor_bHidden: usize = 128;
+    pub const AActor_bHidden_MASK: u32 = 0x1;
+    pub const UPrimitiveComponent_bOwnerNoSee: usize = 508;
+    pub const UPrimitiveComponent_bOwnerNoSee_MASK: u32 = 0x20;
     pub const AShooterCharacter_MyCharacterStatusComponent: usize = 3312;
     pub const AShooterCharacter_MyInventoryComponent: usize = 3328;
     pub const AShooterCharacter_TribeName: usize = 1960;
