@@ -103,6 +103,7 @@ fn ArkServer.do_asked(mut srv: ArkServer) needs { std.sys.Fs } {
             if asked[i].what == "Mutagen" { srv.apply_mutagen(row) }
             if asked[i].what == "RemovePassenger" { srv.leave_back_seat(row, false) }
             if asked[i].what == "ClearPassengers" { srv.empty_back_seats(row) }
+            if asked[i].what == "UpdateMateBoost" { srv.mates_before_blow(row) }
             if asked[i].what == "EndCharge" { let _ = srv.stop_charge(row) }
             if asked[i].what == "ToggleCharge" { srv.toggle_charging(row) }
             if asked[i].what == "StopAttack" { srv.break_off_attack(row) }

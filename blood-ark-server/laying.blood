@@ -139,11 +139,19 @@ fn ArkServer.mates_before_blow(mut srv: ArkServer, i: u64) {
 }
 
 /// A grown creature of a kind with sexes has the mate boost while one of the other sex is near.
-/// @derived ShooterGameServer.pdb APrimalDinoCharacter::UpdateMateBoost (0x00695cd0) bUsesGender, bIsBaby, MateBoostRange, bPreventMateBoost
+/// @derived ShooterGameServer.pdb APrimalDinoCharacter::UpdateMateBoost (0x00695cd0) bUsesGender, bIsBaby, MateBoostRange, bPreventMateBoost, bUseBPNotifyMateBoostChanged
+/// @runs APrimalDinoCharacter::BPNotifyMateBoostChanged
 fn ArkServer.look_for_mate(mut srv: ArkServer, i: u64, f: LayFacts) {
     let boosted = f.uses_gender && srv.gameplay.is_baby[i] == 0u8 && srv.rule_value("PreventMateBoost") == 0.0f32 && srv.has_mate(i, f.mate_range)
     let was = srv.gameplay.held_back[i]
     srv.gameplay.held_back[i] = if boosted { was | HAS_MATE } else { was & (255u8 - HAS_MATE) }
+    if boosted == ((was & HAS_MATE) != 0u8) || !f.uses_gender || srv.gameplay.is_baby[i] != 0u8 || !srv.creature_hears(i, "BPNotifyMateBoostChanged") { return }
+    let .Some(rt) = std.mem.take(mut srv.creature_scripts.rt) else { return }
+    let at = srv.script_body(mut rt, i)
+    rt.host.keep(srv.creature_scripts.bodies[at].object, "bHasMateBoost", .Bool(boosted))
+    let _ = srv.class_says_in(mut rt, i, "bUseBPNotifyMateBoostChanged", "BPNotifyMateBoostChanged", [])
+    srv.take_all_changes(mut rt)
+    srv.creature_scripts.rt = .Some(move rt)
 }
 
 /// Whether another egg may lie at actor `i`.

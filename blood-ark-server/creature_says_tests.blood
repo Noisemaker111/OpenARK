@@ -138,11 +138,10 @@ test "a survivor sits behind a rider, goes where the creature goes, and gets dow
         srv.gameplay.targeting_team[hopper] = 60001i32
         assert srv.takes_passenger(hopper, 0u64, 0u64) && !srv.takes_passenger(hopper, 0u64, 1u64)
         srv.gameplay.weight[0] = 100.0f32
+        assert srv.creature_rules(hopper).passenger_weight > 0.0f32 && srv.environment.body.carried_share > 0.0f32
         let bare = srv.gameplay.weight[hopper]
         assert srv.pick_seat(0u64, hopper, 7000i32) && srv.is_carried(0u64)
         assert srv.ran(hopper, "BPNotifyAddPassenger") && srv.gameplay.weight[hopper] > bare
-        let vals = srv.layout_dino.default_values()
-        srv.set_passenger_props(mut vals, hopper)
         let ahead = srv.actors.px[0] - srv.actors.px[hopper]
         srv.actors.px[hopper] = srv.actors.px[hopper] + 400.0f32
         srv.keep_seated(srv.passengers.sitting[0])
