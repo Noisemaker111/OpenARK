@@ -1,12 +1,33 @@
 namespace ark_client_list
 
-test "script proof needs an actual client start and the exact verdict for that package and event" {
-    let starts = client_starts("/Game/B\tReceiveTick\n/Game/A\tReceiveBeginPlay\n/Game/C\tReceiveTick\texact\n")
-    let exact = ark_server_list.exact_scripts("/Game/A\tReceiveTick\texact\n/Game/B\tReceiveTick\texact\n/Game/A\tReceiveBeginPlay\tpartly\n/Game/C\tReceiveTick\texact\n")
-    assert(script_mark("/Game/A::ReceiveTick", starts, exact) == "missing")
-    assert(script_mark("/Game/B::ReceiveTick", starts, exact) == "exact")
-    assert(script_mark("/Game/A::ReceiveBeginPlay", starts, exact) == "there")
-    assert(script_mark("/Game/C::ReceiveTick", starts, exact) == "missing")
+fn client_entry(key: str, native: str, event: bool) -> ark_server_list.KeptEntry {
+    ark_server_list.KeptEntry { key: key.clone(), kind: "script", native: native.clone(), from: "ARK", left_out: "", names: [], is_event: event }
+}
+
+test "only client dispatch and its qualified calls count, and the client verdict wins" {
+    let client = ark_server_list.Kept { names: [], bases: Map.new(), left_out: [], entries: [
+        client_entry("/Game/A::Begin", "APawn", true), client_entry("/Game/B::Begin", "UWidget", true),
+        client_entry("/Game/C::Begin", "AActor", false), client_entry("/Game/D::Begin", "AExcluded", true),
+        client_entry("/Game/A::Helper", "APawn", false), client_entry("/Game/B::Helper", "UWidget", false),
+        client_entry("/Game/B::Next", "UWidget", false), client_entry("/Game/B::Bound", "UWidget", false),
+    ] }
+    client.bases.insert("APawn", "AActor")
+    client.bases.insert("AExcluded", "AActor")
+    let targets = "/Game/A::Begin\t/Game/B::Helper\tcontext /Game/B.B_C\n/Game/B::Helper\t/Game/B::Next\tself\n/Game/B::Next\t/Game/B::Helper\tself\n/Game/A::Begin\tHelper\tself\n/Game/A::Begin\t/Game/Server::Only\tfinal\n/Game/Server::Only\t/Game/A::Helper\tfinal\n/Game/A::Helper\t/Game/A::Helper\tself\n"
+    let ours = OurClient { cites: Map.new(), names: Map.new(), texts: Map.new(), numbers: Map.new() }
+    read_line("/// @derived AActor::Begin", "file", mut ours)
+    read_line("let example = \"@runs UWidget::Begin\"", "file", mut ours)
+    assert(client_starts(client, ours.runs, targets).is_empty())
+    read_line("/// @runs AActor::Begin except AExcluded", "file", mut ours)
+    read_line("// @runs /Game/B::Bound", "file", mut ours)
+    let starts = client_starts(client, ours.runs, targets)
+    assert(starts.len() == 4u64 && starts.contains("/Game/B::Bound"))
+    let exact = client_exact("/Game/A\tBegin\texact\n/Game/A\tHelper\texact\n/Game/B\tHelper\texact\n/Game/B\tBegin\texact\n", "/Game/B\tHelper\tdiffers\n/Game/B\tNext\texact\n")
+    assert(script_mark("/Game/A::Begin", starts, exact) == "exact")
+    assert(script_mark("/Game/B::Begin", starts, exact) == "missing")
+    assert(script_mark("/Game/A::Helper", starts, exact) == "missing")
+    assert(script_mark("/Game/B::Helper", starts, exact) == "there")
+    assert(script_mark("/Game/B::Next", starts, exact) == "exact")
 }
 
 fn cooked_script(name: str, flags: u32, calls: Vec<str>) -> ark_server_list.ScriptFacts {
@@ -48,4 +69,11 @@ test "every cooked script in the two shipped lists is accounted for" {
         } catch { ark_server_list.ReadFault { what } => what.clone() }
         assert(result.contains("excluded on both with reasons"))
     }
+}
+
+test "generated event dispatch stays within its class and exact binding kind" {
+    assert(generated_event("BndEvt__Play_K2Node_ComponentBoundEvent_92_OnButtonClickedEvent__DelegateSignature") == "BndEvt__*_OnButtonClickedEvent__DelegateSignature")
+    assert(generated_event("BndEvt__Play_K2Node_ActorBoundEvent_92_OnButtonClickedEvent__DelegateSignature").is_empty())
+    assert(generated_event("OnRep_State") == "OnRep_*" && generated_event("State").is_empty())
+    assert(generated_event("InpAxisEvt_Forward_K2Node_InputAxisEvent_91") == "InpAxisEvt_*")
 }

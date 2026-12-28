@@ -262,7 +262,7 @@ test "a class looked up beside a value is no value, and a value filled by a held
 
 test "a script is started for every class below the one a line names, but not for those it leaves out" {
     let ours = OurCode { answers: Map.new(), sends: Map.new(), fills: Map.new(), cites: Map.new(), runs: Set.new() }
-    note_runs("/// @runs AActor::ReceiveBeginPlay except AMissionType", mut ours)
+    note_runs("/// @runs AActor::ReceiveBeginPlay except AMissionType", mut ours.runs)
     let bases: Map<str, str> = Map.new()
     bases.insert("AVent", "AActor")
     bases.insert("AMissionType", "AActor")
@@ -273,7 +273,7 @@ test "a script is started for every class below the one a line names, but not fo
     ] }
     assert(k.is_started(ours, k.entries[0]) && !k.is_started(ours, k.entries[1]))
     // What another line says of the class itself stands.
-    note_runs("/// @runs AMissionType::ReceiveBeginPlay", mut ours)
+    note_runs("/// @runs AMissionType::ReceiveBeginPlay", mut ours.runs)
     assert(k.is_started(ours, k.entries[1]))
 }
 

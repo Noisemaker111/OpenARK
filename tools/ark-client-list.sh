@@ -39,6 +39,7 @@ PYTHON
     fi
   fi
   blood run ark-client-list -- scripts "$cache/decompiled/client" "$engine/ShooterGame.exe" "$types" "$tables" "$regs" "$@"
+  blood run ark-client-list -- script-targets "$@"
 }
 if [ "${1:-}" = scripts ]; then shift; client_scripts "$@"; exit; fi
 

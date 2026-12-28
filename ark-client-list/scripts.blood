@@ -164,4 +164,13 @@ fn build_scripts(args: Vec<str>) needs { std.sys.Fs, std.sys.Stdio, std.tasks.Ta
     if !content.faults.is_empty() { fail ark_server_list.ReadFault { what: content.faults[0].clone() } }
     if !events.contains("AActor::ReceiveBeginPlay") { fail ark_server_list.ReadFault { what: "missing client event registrations" } }
     save_scripts(client_scripts(content, events))?
+    save_script_bases(content.bases)?
+}
+
+/// Inherited event roots use the client executable's own class hierarchy.
+fn save_script_bases(bases: Map<str, str>) needs { std.sys.Fs } fails { ark_server_list.ReadFault } {
+    let client = ark_server_list.read_script_list(CLIENT_LIST)?
+    let used: Set<str> = Set.new()
+    for e in client.entries { let _ = used.insert(e.native.clone()) }
+    ark_server_list.write_bases(CLIENT_LIST, used, bases)?
 }

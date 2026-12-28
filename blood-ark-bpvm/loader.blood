@@ -1193,6 +1193,68 @@ pub fn list_package_scripts(data: [u8]) -> ScriptListing fails { LoaderError } {
     ScriptListing { names: pkg.names.clone(), imports: move imports, exports: move exports, functions: move functions }
 }
 
+/// The scorer needs the full owner of each call, including the package. Keep the script bytes in memory only.
+pub struct ScriptTypes {
+    pub names: Vec<str>
+    pub paths: Map<i32, str>
+    pub classes: Vec<(str, str, Vec<str>)>
+    pub holds: Map<i32, str>
+    pub returns: Map<i32, str>
+    pub functions: Vec<(str, str, RawScript)>
+}
+
+fn owned_path(pkg: ParsedPkg, package: str, idx: i32) -> str {
+    let path = pkg_full_path(pkg, idx)
+    if idx > 0i32 { "$package.$path" } else { path }
+}
+
+/// Read the class named by each object or interface property, including a function's return parameter.
+/// @derived UClass::Serialize, UObjectProperty::Serialize, UInterfaceProperty::Serialize, CPF_ReturnParm
+pub fn list_script_types(data: [u8], package: str) -> ScriptTypes fails { LoaderError } {
+    let pkg = parse_pkg_header(data)?
+    let t = ScriptTypes { names: [], paths: Map.new(), classes: [], holds: Map.new(), returns: Map.new(), functions: [] }
+    for i in 0..pkg.exports.len() {
+        let e = pkg.exports[i]
+        if export_layout(pkg, e) != LAYOUT_CLASS { continue }
+        let c = decode_field_export(pkg, data, e, LAYOUT_CLASS)?
+        let faces = Vec.new<str>()
+        for j in 0..c.interfaces.len() { faces.push(owned_path(pkg, package, c.interfaces[j])) }
+        t.classes.push((owned_path(pkg, package, i.to_i32() + 1i32), owned_path(pkg, package, c.super_struct), move faces))
+    }
+    if t.classes.is_empty() { return t }
+    for i in 0..pkg.exports.len() {
+        let idx = i.to_i32() + 1i32
+        let e = pkg.exports[i]
+        let layout = export_layout(pkg, e)
+        if layout == LAYOUT_FUNCTION {
+            let f = decode_field_export(pkg, data, e, layout)?
+            t.functions.push((owned_path(pkg, package, e.outer), f.name, f.script))
+        } else if layout == LAYOUT_PROP_OBJ {
+            let kind = pkg_class_of(pkg, e)
+            if kind != "ObjectProperty" && kind != "InterfaceProperty" && kind != "WeakObjectProperty" { continue }
+            let v = decode_field_export(pkg, data, e, layout)?
+            let held = owned_path(pkg, package, v.holds)
+            if (v.prop_flags & 0x400u64) != 0u64 { t.returns.insert(e.outer, held.clone()) }
+            t.holds.insert(idx, move held)
+        }
+    }
+    if t.functions.is_empty() { return t }
+    for i in 0..pkg.imports.len() {
+        let idx = -1i32 - i.to_i32()
+        t.paths.insert(idx, owned_path(pkg, package, idx))
+    }
+    for i in 0..pkg.exports.len() {
+        let idx = i.to_i32() + 1i32
+        let e = pkg.exports[i]
+        if e.class_idx > 0i32 { t.holds.insert(idx, owned_path(pkg, package, e.class_idx)) }
+        if export_layout(pkg, e) == LAYOUT_FUNCTION || export_layout(pkg, e) == LAYOUT_CLASS {
+            t.paths.insert(idx, owned_path(pkg, package, idx))
+        }
+    }
+    t.names = pkg.names.clone()
+    t
+}
+
 priv fn build_pkg_compile_symbols(pkg: ParsedPkg) -> CompileSymbols {
     let syms: Map<i32, SymbolRef> = Map.new()
     for i in 0..pkg.imports.len() {

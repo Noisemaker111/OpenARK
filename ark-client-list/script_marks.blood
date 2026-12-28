@@ -2,22 +2,66 @@
 namespace ark_client_list
 
 const CLIENT_SCRIPT_VERDICTS: str = "client-answers/script-verdicts.tsv"
-const CLIENT_STARTS: str = "client-answers/script-starts.tsv"
+const SCRIPT_TARGETS: str = "ark-server-list/script-targets.tsv"
 
 fn optional_script_file(path: str) -> str needs { std.sys.Fs } {
     std.sys.Fs.read_text(path) catch { std.sys.IoError { .. } => "", std.Malformed { .. } => "" }
 }
 
-/// A production dispatch records the actual package and function that entered the VM. Include nested starts
-/// individually. Neither an ARK caller in the inventory nor a start on a server counts as one of these.
-pub fn client_starts(text: str) -> Set<str> {
-    let out: Set<str> = Set.new()
-    let lines = text.lines()
+/// Generated event names contain a property, key or node number. A dispatch can cover a specific UE
+/// event kind on a class. Component handlers also need the exact delegate signature.
+fn generated_event(name: str) -> str {
+    for prefix in ["AnimNotify_", "OnRep_", "InpActEvt_", "InpAxisEvt_", "InpKeyEvt_", "InpTchEvt_"] {
+        if name.starts_with(prefix) && name.len() > prefix.len() { return "${prefix}*" }
+    }
+    if name.starts_with("BndEvt__") && name.ends_with("__DelegateSignature") {
+        let parts = name.split("_K2Node_ComponentBoundEvent_")
+        if parts.len() == 2u64 {
+            let at = parts[1].find("_") catch { NotFound => return "" }
+            return "BndEvt__*${parts[1][at..parts[1].len()]}"
+        }
+    }
+    ""
+}
+
+/// Only a dispatch in the shipped client can start a chain. A helper with the same name as a native event
+/// is not an event. An explicit package hook can also start a bound function by its full key.
+fn client_starts(client: ark_server_list.Kept, runs: Set<str>, targets: str) -> Set<str> {
+    let allowed: Set<str> = Set.new()
+    let roots: Set<str> = Set.new()
+    for i in 0..client.entries.len() {
+        let e = client.entries[i]
+        if e.kind != "script" || !e.left_out.is_empty() { continue }
+        let _ = allowed.insert(e.key.clone())
+        if runs.contains(e.key) { let _ = roots.insert(e.key.clone()); continue }
+        if !e.is_event { continue }
+        let event = e.key.split("::")[1].clone()
+        let kind = generated_event(event)
+        let at = e.native.clone()
+        for _ in 0..64u64 {
+            if runs.contains("$at::$event") || !kind.is_empty() && runs.contains("$at::$kind") || e.from != "ARK" && runs.contains("mods $at::$event") {
+                let _ = roots.insert(e.key.clone())
+                break
+            }
+            if runs.contains("not $at::$event") || !kind.is_empty() && runs.contains("not $at::$kind") { break }
+            at = client.bases.lookup(at) ?? break
+        }
+    }
+    ark_server_list.script_reach(roots, allowed, targets)
+}
+
+/// Shared interpreter results are keyed by package and function. A client run supersedes a shared result,
+/// including when that run failed, stopped early or found a difference.
+fn client_exact(common: str, specific: str) -> Set<str> {
+    let exact = ark_server_list.exact_scripts(common)
+    let lines = specific.lines()
     for i in 0..lines.len() {
         let c = lines[i].split("\t")
-        if c.len() == 2u64 && c[0].starts_with("/Game/") && !c[1].is_empty() { let _ = out.insert("${c[0]}::${c[1]}") }
+        if c.len() < 3u64 { continue }
+        let key = "${c[0]}::${c[1]}"
+        if c[2] == "exact" { let _ = exact.insert(move key) } else { let _ = exact.remove(key) }
     }
-    out
+    exact
 }
 
 pub fn script_mark(key: str, starts: Set<str>, exact: Set<str>) -> str {
@@ -31,10 +75,11 @@ fn script_list() -> ark_server_list.Kept needs { std.sys.Fs } fails { ark_server
     client
 }
 
-fn mark_scripts(missing: bool, mut lines: std.bytes.Bytes, mut marks: Map<str, str>) -> Tally needs { std.sys.Fs } fails { ark_server_list.ReadFault } {
+fn mark_scripts(runs: Set<str>, missing: bool, mut lines: std.bytes.Bytes, mut marks: Map<str, str>) -> Tally needs { std.sys.Fs } fails { ark_server_list.ReadFault } {
     let client = script_list()?
-    let starts = client_starts(optional_script_file(CLIENT_STARTS))
-    let exact = ark_server_list.exact_scripts(optional_script_file(CLIENT_SCRIPT_VERDICTS))
+    client.bases = ark_server_list.read_bases(CLIENT_LIST)?
+    let starts = client_starts(client, runs, script_text(SCRIPT_TARGETS)?)
+    let exact = client_exact(optional_script_file(MOVING_BODY_VERDICTS), optional_script_file(CLIENT_SCRIPT_VERDICTS))
     let t = Tally { family: "script", total: client.entries.len(), present: 0u64, partly: 0u64, exact: 0u64, left_out: 0u64 }
     for i in 0..client.left_out.len() { t.left_out += client.left_out[i].count }
     for i in 0..client.entries.len() {

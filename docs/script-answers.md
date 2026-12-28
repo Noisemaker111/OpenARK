@@ -4,16 +4,25 @@
 interpreter, inside the emulator of [stock-answers](stock-answers.md), and in ours (`blood-ark-bpvm`). Both start from the
 same object in the same state with the same inputs and the same dice. Nobody names a script to it: it walks the list.
 
-## Evidence that the client started a script
+## Which scripts the client starts
 
-A comparison can call a script directly. The client list also needs evidence that gameplay entered it.
-On the client gameplay host call `record_client_starts()` before the run and load each cooked class with
-`load_package_named` using its mounted `/Game/...` name. Save `client_start_rows()` from that host in
-`client-answers/script-starts.tsv`. It returns tab-separated package and function pairs in sorted order.
-A fresh recording clears previous entries. Each interpreter frame counts once per pair, including nested
-calls and inherited functions under their defining package. Entering a body says nothing about whether it
-finished or matched. Dedicated servers, watched comparisons and anonymous loads supply no starts.
-This observes the interpreter only. The ahead-of-time compiler has a separate entry path.
+Put `/// @runs Class::Event` on the shipped client code that dispatches the event. This covers event
+implementations in derived classes. Use `except Class` for an excluded branch or `/Game/Package::Function`
+for a dispatch specific to one package. A class hook for generated events can name the particular
+kind it dispatches, such as `AActor::AnimNotify_*` or `UUserWidget::BndEvt__*_OnButtonClickedEvent__DelegateSignature`.
+There is no general wildcard. The client scans its own sources. Server hooks, test code,
+interpreter comparisons and gameplay logs cannot start a chain for it.
+
+Run `blood run ark-client-list -- script-targets <Content>...` with the same cooked roots as the lists to rebuild
+`ark-server-list/script-targets.tsv` for both games. Each row gives the caller, target and how the receiver was
+resolved. A final call names a function export or import. Virtual calls use self, a typed property, a cast,
+a typed return or a class default object. Overrides and interface implementations follow the cooked class
+tables. The extractor follows the entry offset of each event in a shared graph. An unresolved receiver supplies
+no edge. The inventory deliberately includes more candidates than the scorer can prove.
+
+Each side follows the calls only through its own list. The client also needs an exact interpreter result for
+that package and function. A client-specific result replaces the shared one even if the two disagree.
+The optional VM entry trace is a debugging aid and plays no part in scoring.
 
 ## What is asked
 

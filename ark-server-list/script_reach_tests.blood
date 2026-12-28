@@ -1,0 +1,60 @@
+namespace ark_server_list
+
+test "final calls stay on the declared class, virtual calls reach overrides and interface calls stay with implementers" {
+    let idx = ScriptIndex { parent: Map.new(), faces: Map.new(), defined: Map.new(), below: Map.new() }
+    idx.parent.insert("Child", "Parent")
+    idx.faces.insert("Parent", ["Face"])
+    idx.add("Parent", "Run", "/Game/P::Run")
+    idx.add("Child", "Run", "/Game/C::Run")
+    idx.add("Other", "Run", "/Game/O::Run")
+    let call = TypedCall { owner: "Parent", name: "Run", how: "final" }
+    let direct = idx.resolve(call)
+    assert(direct.len() == 1u64 && direct[0] == "/Game/P::Run")
+    call.how = "self"
+    assert(idx.resolve(call).len() == 2u64)
+    call.owner = "Face"
+    let face = idx.resolve(call)
+    assert(face.len() == 2u64 && !face.contains("/Game/O::Run"))
+    call.owner = ""
+    assert(idx.resolve(call).is_empty())
+}
+
+fn typed_test_types() -> blood_ark_bpvm.ScriptTypes {
+    blood_ark_bpvm.ScriptTypes { names: ["Run", "Other"], paths: Map.new(), classes: [], holds: Map.new(), returns: Map.new(), functions: [] }
+}
+
+test "an unresolved explicit receiver cannot become self and a typed variable supplies its own class" {
+    let t = typed_test_types()
+    let calls = Vec.new<TypedCall>()
+    let graphs = Vec.new<(str, u64)>()
+    let obj = blood_ark_bpvm.RawExpr { token: 0x00u8, args: [.Obj(1i32)] }
+    let body = blood_ark_bpvm.RawExpr { token: 0x1bu8, args: [named(0i32), .Exprs([])] }
+    let e = blood_ark_bpvm.RawExpr { token: 0x19u8, args: [.Expr(Box.new(move obj)), .U32(0u32), .Obj(0i32), .U8(0u8), .Expr(Box.new(move body))] }
+    typed_calls(e, t, "Self", "Self", mut calls, mut graphs)
+    assert(calls.is_empty())
+    t.holds.insert(1i32, "/Game/B.B_C")
+    typed_calls(e, t, "Self", "Self", mut calls, mut graphs)
+    assert(calls.len() == 1u64 && calls[0].owner == "/Game/B.B_C" && calls[0].name == "Run")
+}
+
+test "an event reaches only its own part of a shared graph" {
+    let t = typed_test_types()
+    t.paths.insert(1i32, "/Game/A.A_C.ExecuteUbergraph_A")
+    let entry = blood_ark_bpvm.RawExpr { token: 0x1du8, args: [.U32(15u32)] }
+    let call = blood_ark_bpvm.RawExpr { token: 0x1cu8, args: [.Obj(1i32), .Exprs([move entry])] }
+    t.functions.push(("/Game/A.A_C", "Begin", blood_ark_bpvm.RawScript { memory_size: 14i32, exprs: [move call] }))
+    let other = blood_ark_bpvm.RawExpr { token: 0x1bu8, args: [named(1i32), .Exprs([])] }
+    let run = blood_ark_bpvm.RawExpr { token: 0x1bu8, args: [named(0i32), .Exprs([])] }
+    let stop = blood_ark_bpvm.RawExpr { token: 0x53u8, args: [] }
+    t.functions.push(("/Game/A.A_C", "ExecuteUbergraph_A", blood_ark_bpvm.RawScript { memory_size: 28i32, exprs: [move other, move stop, move run] }))
+    let by_name: Map<str, u64> = Map.new()
+    by_name.insert("/Game/A.A_C::Begin", 0u64)
+    by_name.insert("/Game/A.A_C::ExecuteUbergraph_A", 1u64)
+    let offsets: Vec<Map<u64, u64>> = [Map.new(), Map.new()]
+    offsets[0].insert(0u64, 0u64)
+    offsets[1].insert(0u64, 0u64)
+    offsets[1].insert(13u64, 1u64)
+    offsets[1].insert(15u64, 2u64)
+    let calls = calls_from(t, 0u64, by_name, offsets)
+    assert(calls.len() == 1u64 && calls[0].name == "Run")
+}
