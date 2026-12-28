@@ -84,8 +84,8 @@ What that means:
 
 Built, none of it seen in the real game: parts 1 to 6, the numbers of part 7, and on the pages the old paper (cut
 from `ExplorerNote_Helena_15`), the stat bars, the box per carried dino with R and "Right Click to Place", and the
-dinos tab. Not built: the dino's own model standing off the left page (its ARK species icon is inked there
-instead), and learning made of the dino's own symbol.
+dinos tab; and learning made of the dino's own symbol (see Learning). Not built: the dino's own model standing off
+the left page (its ARK species icon is inked there instead).
 
 ## Rules
 
@@ -229,11 +229,15 @@ book's angle. Others see a holder's book because the server says once a second w
 
 ## Learning
 
-The dino is read with script circling its body (`motes.rs` `circling`): from six marks to forty-eight in three
-bands turning opposite ways, faster and brighter with progress, the bands themselves lighting from a quarter of
-the way. It follows the dino, whose body hides the far side. A pause dims it and says "Discovery paused". At the
-end the marks draw in to the skin, flash and are thrown off (`learned`). Nothing is put on the ground and there
-is no progress figure. `openark mod ui dinobook-learning` renders four moments of it.
+A dino is learned from its own symbol, ARK's species icon (`GetDinoEntryIcon`, so modded species have one), each
+on a scrap of old paper in lamp light (`motes.rs` `circling`). The species' seed picks one of six ways of moving
+(tilted rings, a coil up the body, pouncing in at the skin, swimming, two wing-like wheels, stamping down) and its
+pace and direction; each symbol leaves the line it came by. The level (stages 1 to 5) adds symbols and longer
+lines, a small ring over the head from stage 4, and a larger symbol inking in above it. Progress brings more,
+faster and brighter. At the end they draw together into one above the dino, which flashes and lifts away
+(`learned`); a ping's quick reading is one band of five sweeping up. A pause dims it and says "Discovery paused".
+Nothing is put on the ground and there is no progress figure. `openark mod ui dinobook-learning` shows six
+species, `dinobook-learning-steps` one of them from start to finish.
 
 ## Pinging and the three books
 
