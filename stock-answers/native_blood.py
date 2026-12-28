@@ -428,7 +428,9 @@ class Function:
         m = self.m
         self.variables = {}
         w = Writer(self)
-        writes = dict(m.writes)
+        # What nobody wrote stays as our own result begins, which is nothing: ARK leaves whatever lay there.
+        blank = {k for k, v in m.writes.items() if k[0] == "result" and v.op == "unk" and v.a and v.a[0] != "xor"} if m.result else set()
+        writes = {k: v for k, v in m.writes.items() if k not in blank}
         for (base, leaf), v in writes.items():
             if v.op == "unk" or leaf.kind == "clash":
                 raise NotPlain("leaves something undefined in " + (leaf.paths[0] or base))
@@ -572,13 +574,18 @@ class Function:
         if m.result:
             kind = m.result
             leaves = [x for x in self.made.places.of(kind) if x.width]
-            if any(x not in result for x in leaves):
-                raise NotPlain("leaves part of its result undefined")
             if any(x.kind == "clash" for x in leaves):
                 raise NotPlain("gives a type of several faces")
+            if not result:
+                raise NotPlain("leaves its result undefined")
+            if left := [x.paths[0].lstrip(".") for x in leaves if x not in result]:
+                if len(leaves) == 1:
+                    raise NotPlain("leaves its result undefined")
+                self.made.reader.assumed.add("nobody reads what ARK leaves unwritten in the result, here nothing: " + ", ".join(left))
+            leaves = [x for x in leaves if x in result]
             for x in leaves:
                 self.touched["result"][x] = True
-            if len(leaves) == 1 and simple(leaves[0]):
+            if len(leaves) == 1 and not left and simple(leaves[0]):
                 lines.append(w.as_kind(result[leaves[0]], leaves[0]))
                 self.gives = blood_kind(leaves[0])
             else:
@@ -974,6 +981,9 @@ class Made:
             num = "given." + self.field(fn.m.result, leaves[path + "#num"])
             return "${f.empty(" + num + ', "' + ("s;" if t == "FString" else "[]") + '")}'
         parts = []
+        if t.startswith(("TSharedPtr<", "TSharedRef<", "TWeakPtr<")) and path + ".Object" in leaves:
+            # The frame says what it holds, not who else does.
+            return self.spelled(t, path + ".Object", fn)
         if t.startswith(("TWeakObjectPtr<", "TSharedPtr<", "TWeakPtr<", "TSharedRef<")):
             raise NotPlain("gives a shared pointer")
         for name, (_, _, _, _, decl) in self.places.layouts.of(t)[1].items():
