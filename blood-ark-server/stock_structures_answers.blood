@@ -20,8 +20,6 @@ fn asks_a_structure(function: str) -> bool {
     false
 }
 
-priv fn one_if(on: bool) -> f32 { if on { 1.0f32 } else { 0.0f32 } }
-
 /// How a piece of the questions stands while someone asks to take it up.
 priv fn piece_given(how: str) -> TakeBack {
     TakeBack { share: if how == "damaged" { 0.5f32 } else { 1.0f32 }, always: how == "always", ever: how != "never", in_time: how != "late" && how != "old" && how != "shut" }
