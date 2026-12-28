@@ -82,3 +82,18 @@ cmp /var/tmp/tree-ticks.tsv stock-answers/answers/tree-ticks.tsv
 The list opens each asset once. The questioner collects each distinct wait time and each service interval and deviation pair, including class defaults and placement overrides. The emulator constructs a controller in the world and attaches a tree component. ARK supplies the memory sizes. The questioner follows Wait from ExecuteTask until OnTaskFinished, checking that FindTemplateNode resolves the task first. At step 1024 a wait still running gets exactly its remaining time. Some cooked waits are so long that a frame does not change their float.
 
 Each wait row names the duration index and step. The input is the previous timer and frame delta. The output is the two 16-bit halves of the new timer and the task result. A service row names the interval pair and draw index. ARK consumes the given draw and writes the next interval into the auxiliary memory before the node. Comparing the two halves detects even a one-bit difference. The sheet tests native scheduling, leaving each service's own actions and the controller's choice of branch for separate comparisons.
+
+## Inputs for comparing settings
+
+After running the stock answers, run `blood run ark-server-list -- match --setting-inputs /var/tmp/setting-inputs.tsv` from the repository root. The table lists every cooked package that sets each open setting. It includes packages that already matched so a new reader can ask the same question of all classes. A script that names a setting does not set it.
+
+The first column is the setting's owner and name. The second says whether the list found a reader in the Blood server. The next two identify the package and its native class when known. A component's setting can belong to a different class than the package. The last column describes the evidence for that package.
+
+| Evidence | What the list found |
+| --- | --- |
+| matched | ARK read the setting and every recorded comparison for it passed. |
+| failed | A comparison differed, was incomplete or had no successful question. This takes precedence over a match. |
+| switched | The checked switch rules show why ARK passes over this setting on the package. |
+| unasked | Neither a comparison nor a checked switch covers this pair. |
+
+Missing local verdicts leave comparisons open. Exporting this table changes no scores.
