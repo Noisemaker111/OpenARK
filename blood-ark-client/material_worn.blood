@@ -2,18 +2,62 @@
 /// gives those, the nearest first.
 namespace blood_ark_client
 
+/// The kinds of parameter a material has.
+/// @derived UMaterialInterface (ShooterGame.pdb)
+@derive(Copy, Eq)
+pub enum WornKind { Scalar, Vector, Texture, Font, Switch, Mask }
+
+/// The value of a parameter: numbers (one, four, or each 0 or 1 for what is on or off), or a texture or font and its page.
+pub struct WornValue {
+    pub numbers: [f32; 4]
+    pub object: Option<UmgObjRef>
+    pub page: i32
+}
+
+/// A parameter with its value, and the mark by which an instance knows it under any name.
+/// @derived FScalarParameterValue, FStaticSwitchParameter, UMaterialExpressionParameter (ShooterGame.pdb)
+pub struct WornParameter {
+    pub kind: WornKind
+    pub name: str
+    pub value: WornValue
+    guid: Vec<u8>
+}
+
+/// What a master is made of, in its order: a parameter of its own, or a call, with the parameters of each function that brings in.
+priv enum WornStep {
+    One { p: WornParameter }
+    Call { functions: Vec<(u64, u64)> }
+}
+
+/// A material that hangs on no other.
+/// @derived UMaterial (ShooterGame.pdb)
+pub struct WornMaster {
+    pub props: UmgProps
+    /// Its textures, in the order its shaders count them.
+    pub own: Vec<UmgObjRef>
+    steps: Vec<WornStep>
+}
+
+/// One instance of the line from a material up to its master.
+/// @derived UMaterialInstance (ShooterGame.pdb)
+pub struct WornLayer {
+    pub file: u64
+    pub export: u64
+    pub props: UmgProps
+    pub own: Vec<WornParameter>
+    /// Compiled apart from what it hangs on.
+    pub compiled: bool
+}
+
 /// @derived UMaterialInstance, FMaterialResource (ShooterGame.pdb)
 pub struct WornMaterial {
     pub name: str
-    /// The object of the map that holds the compiled shaders, counted from one; everything wearing it is drawn by the same ones.
+    /// The object that holds the compiled shaders, counted from one, and its file; everything wearing it is drawn by the same ones.
     pub shaders_of: u64
-    pub numbers: Vec<MicParameter>
-    pub textures: Vec<(str, UmgObjRef)>
-    /// The master material's textures, in the order its shaders count them.
-    pub own: Vec<UmgObjRef>
-    /// The master material itself, for what only it says (blending, sides, shading).
-    pub master: UmgProps
-    pub overrides: Vec<UmgProps>
+    pub shaders_file: u64
+    /// Its instances, the nearest first.
+    pub layers: Vec<WornLayer>
+    pub master: WornMaster
 }
 
 /// A package some material came from.
@@ -23,12 +67,16 @@ pub struct WornFile {
     pub pkg: Ue4Package
 }
 
-/// The map whose materials are read, first, and the files of the functions they share with other maps.
+/// The map or material that is read, first, and the files it shares with others.
 pub struct WornFiles {
     content_root: str
+    /// The files' names have small letters alone.
+    small: bool
     pub files: Vec<WornFile>
-    /// The masters followed so far, by which object of the map each is, and the textures of its own.
-    masters: Vec<(u64, UmgProps, Vec<UmgObjRef>)>
+    opened: Map<str, u64>
+    /// What was read of each master and function, by its file and which object there it is.
+    masters: Map<(u64, u64), WornMaster>
+    functions: Map<(u64, u64), Vec<WornParameter>>
 }
 
 /// What a material says before its compiled shaders, which are most of it.
@@ -49,36 +97,55 @@ priv fn worn_open(package: str, path: str) -> WornFile needs { std.sys.Fs } fail
 
 /// @derived ULinkerLoad::CreateLoader (ShooterGame.pdb)
 pub fn WornFiles.open(content_root: str, path: str) -> WornFiles needs { std.sys.Fs } fails { Ue4Error } {
-    let files = Vec.new<WornFile>()
-    files.push(worn_open("", path)?)
-    WornFiles { content_root: content_root.clone(), files: move files, masters: Vec.new<(u64, UmgProps, Vec<UmgObjRef>)>() }
+    let w = WornFiles.none(content_root, false)
+    w.files.push(worn_open("", path)?)
+    w
+}
+
+/// No file yet: each is opened when it is asked for by its name.
+pub fn WornFiles.none(content_root: str, small: bool) -> WornFiles {
+    WornFiles { content_root: content_root.clone(), small, files: Vec.new<WornFile>(), opened: Map.new(), masters: Map.new(), functions: Map.new() }
+}
+
+/// Which of the open files a package is, opening it when it is new. They name each other without minding capitals.
+/// @derived FPackageName::LongPackageNameToFilename, ULinkerLoad::CreateImport (ShooterGame.pdb)
+pub fn WornFiles.package(mut w: WornFiles, package: str) -> u64 needs { std.sys.Fs } fails { Ue4Error } {
+    let key = umg_ascii_lower(package)
+    if w.opened.lookup(key) is .Some(at) { return at }
+    let engine = key.starts_with("/engine/")
+    if !engine && !key.starts_with("/game/") { fail uerr("$package is no file of the game") }
+    let named = if w.small { key.clone() } else { package.clone() }
+    let rel = std.text.from_utf8_lossy(std.bytes.of_str(named)[(if engine { 8u64 } else { 6u64 })..named.len()])
+    let above = if engine { if w.small { "/../../engine/content" } else { "/../../Engine/Content" } } else { "" }
+    let at = w.files.len()
+    w.files.push(worn_open(package, "${w.content_root}$above/$rel.uasset")?)
+    w.opened.insert(key, at)
+    at
 }
 
 /// An object some file names: in which open file it is, and which one there, counted from one.
-/// @derived FPackageName::LongPackageNameToFilename, ULinkerLoad::CreateImport (ShooterGame.pdb)
+/// @derived ULinkerLoad::CreateImport (ShooterGame.pdb)
 pub fn WornFiles.find(mut w: WornFiles, from: u64, o: UmgObjRef) -> (u64, u64) needs { std.sys.Fs } fails { Ue4Error } {
     if o.export_idx != 0u64 { return (from, o.export_idx) }
-    let at = w.files.len()
-    for i in 1..w.files.len() { if w.files[i].package == o.package { at = i } }
-    if at == w.files.len() {
-        let rel = std.text.from_utf8_lossy(std.bytes.of_str(o.package)[(if o.package.starts_with("/Engine/") { 8u64 } else { 6u64 })..o.package.len()])
-        let path = if o.package.starts_with("/Engine/") { "${w.content_root}/../../Engine/Content/$rel.uasset" } else { "${w.content_root}/$rel.uasset" }
-        w.files.push(worn_open(o.package, path)?)
-    }
+    let at = w.package(o.package)?
     for i in 0..w.files[at].pkg.exports.len() {
-        if w.files[at].pkg.exports[i].object_name == o.name { return (at, i + 1u64) }
+        if str_eq_nocase(w.files[at].pkg.exports[i].object_name, o.name) { return (at, i + 1u64) }
     }
     fail uerr("${o.package} holds no ${o.name}")
 }
 
-pub fn WornFiles.props(w: WornFiles, file: u64, export: u64) -> (UmgProps, Vec<MicParameter>) needs { std.sys.Fs } fails { Ue4Error } {
+pub fn WornFiles.props(w: WornFiles, file: u64, export: u64) -> UmgProps needs { std.sys.Fs } fails { Ue4Error } {
     let ex = w.files[file].pkg.exports[export - 1u64]
     let n = if ex.serial_size < WORN_HEAD { ex.serial_size } else { WORN_HEAD }
     let d = worn_read(w.files[file].path, ex.serial_offset, n)?
     let r = Reader.new(d.len())
-    let props = umg_read_tagged(w.files[file].pkg, d.view_of(), mut r, 0u32)?
-    let numbers = mic_parameters(w.files[file].pkg, d.view_of()[0u64..r.pos])
-    (move props, move numbers)
+    umg_read_tagged(w.files[file].pkg, d.view_of(), mut r, 0u32)?
+}
+
+/// A reference as every file understands it: one inside a file of its own gets that file's name.
+priv fn WornFiles.abroad(w: WornFiles, file: u64, o: UmgObjRef) -> UmgObjRef {
+    if o.export_idx == 0u64 || w.files[file].package.is_empty() { return o.clone() }
+    UmgObjRef { name: o.name.clone(), package: w.files[file].package.clone(), class_name: o.class_name.clone(), export_idx: 0u64 }
 }
 
 /// The items of a list of references.
@@ -93,15 +160,70 @@ priv fn worn_refs(p: UmgProps, name: str) -> Vec<UmgObjRef> {
     out
 }
 
+/// What a node of a material declares, if it is a parameter.
+/// @derived UMaterial::GetScalarParameterValue, UMaterial::GetTextureParameterValue, UMaterial::GetStaticSwitchParameterValue (ShooterGame.pdb)
+priv fn worn_node_kind(class_name: str) -> Option<WornKind> {
+    if class_name == "MaterialExpressionScalarParameter" { return .Some(WornKind.Scalar) }
+    if class_name == "MaterialExpressionVectorParameter" { return .Some(WornKind.Vector) }
+    if class_name.starts_with("MaterialExpressionTextureSampleParameter") || class_name == "MaterialExpressionTextureObjectParameter" || class_name == "MaterialExpressionAntialiasedTextureMask" {
+        return .Some(WornKind.Texture)
+    }
+    if class_name == "MaterialExpressionFontSampleParameter" { return .Some(WornKind.Font) }
+    if class_name == "MaterialExpressionStaticBoolParameter" || class_name == "MaterialExpressionStaticSwitchParameter" { return .Some(WornKind.Switch) }
+    if class_name == "MaterialExpressionStaticComponentMaskParameter" { return .Some(WornKind.Mask) }
+    .None
+}
+
+priv fn worn_guid(p: UmgProps) -> Vec<u8> {
+    let out = Vec.new<u8>()
+    if p.get_idx("ExpressionGUID") is .Some(i) {
+        if p.entries[i].value is .Guid { v } { for k in 0..v.len() { if v[k] != 0u8 { return v.clone() } } }
+    }
+    out
+}
+
+priv fn worn_yes(p: UmgProps, name: str) -> f32 { if p.bool_opt(name) ?? false { 1.0f32 } else { 0.0f32 } }
+
+/// The texture of a node. A parameter or a texture on its own that says none keeps its class's.
+/// @derived UMaterialExpressionTextureSampleParameter2D::UMaterialExpressionTextureSampleParameter2D, UMaterialExpressionTextureSampleParameterCube::UMaterialExpressionTextureSampleParameterCube, UMaterialExpressionTextureObject::UMaterialExpressionTextureObject (ShooterGame.pdb)
+priv fn worn_node_picture(w: WornFiles, file: u64, class_name: str, p: UmgProps) -> Option<UmgObjRef> {
+    if p.get_idx("Texture") is .Some(i) {
+        if p.entries[i].value is .Obj { v: .Some(o) } { return .Some(w.abroad(file, o)) }
+        return .None
+    }
+    if !class_name.contains("Parameter") && class_name != "MaterialExpressionTextureObject" { return .None }
+    let cube = class_name == "MaterialExpressionTextureSampleParameterCube"
+    let name = if cube { "DefaultTextureCube" } else { "DefaultTexture" }
+    .Some(UmgObjRef { name, package: "/Engine/EngineResources/$name", class_name: if cube { "TextureCube" } else { "Texture2D" }, export_idx: 0u64 })
+}
+
+priv fn worn_node(w: WornFiles, file: u64, node: UmgObjRef) -> Option<WornParameter> needs { std.sys.Fs } fails { Ue4Error } {
+    let .Some(kind) = worn_node_kind(node.class_name) else { return .None }
+    let p = w.props(file, node.export_idx)?
+    let v = WornValue { numbers: [0.0f32, 0.0f32, 0.0f32, 0.0f32], object: .None, page: 0i32 }
+    match kind {
+        .Scalar => { v.numbers[0u64] = p.float_opt("DefaultValue") ?? 0.0f32 }
+        .Vector => { if umg_prop_linear_color(p, "DefaultValue") is .Some(c) { v.numbers = [c.r, c.g, c.b, c.a] } }
+        .Texture => { v.object = worn_node_picture(w, file, node.class_name, p) }
+        .Font => {
+            if p.obj_opt("Font") is .Some(o) { v.object = .Some(w.abroad(file, o)) }
+            v.page = (p.int_opt("FontTexturePage") ?? 0i64).to_i32()
+        }
+        .Switch => { v.numbers[0u64] = worn_yes(p, "DefaultValue") }
+        .Mask => { v.numbers = [worn_yes(p, "DefaultR"), worn_yes(p, "DefaultG"), worn_yes(p, "DefaultB"), worn_yes(p, "DefaultA")] }
+    }
+    .Some(WornParameter { kind, name: p.text_opt("ParameterName") ?? "None", value: move v, guid: worn_guid(p) })
+}
+
 /// The functions a function calls, deepest first, each once.
 /// @derived UMaterialFunction::GetDependentFunctions (ShooterGame.pdb)
 priv fn worn_functions(mut w: WornFiles, file: u64, function: u64, mut out: Vec<(u64, u64)>, depth: u32) needs { std.sys.Fs } fails { Ue4Error } {
     if depth > 32u32 { fail uerr("material functions call each other without end") }
-    let (p, _) = w.props(file, function)?
+    let p = w.props(file, function)?
     let es = worn_refs(p, "FunctionExpressions")
     for i in 0..es.len() {
         if es[i].class_name != "MaterialExpressionMaterialFunctionCall" { continue }
-        let (c, _) = w.props(file, es[i].export_idx)?
+        let c = w.props(file, es[i].export_idx)?
         let .Some(o) = c.obj_opt("MaterialFunction") else { continue }
         let (ff, fe) = w.find(file, o)?
         worn_functions(mut w, ff, fe, mut out, depth + 1u32)?
@@ -115,95 +237,219 @@ priv fn worn_functions(mut w: WornFiles, file: u64, function: u64, mut out: Vec<
 /// @derived UMaterialExpressionTextureBase::GetReferencedTexture, UMaterialExpressionLandscapeLayerBlend::GetReferencedTexture (ShooterGame.pdb)
 priv fn worn_node_texture(w: WornFiles, file: u64, node: UmgObjRef, mut own: Vec<UmgObjRef>) needs { std.sys.Fs } fails { Ue4Error } {
     let c = node.class_name
+    // One of the pages its font's own file lists.
+    if c.starts_with("MaterialExpressionFontSample") { fail uerr("a material takes a texture of a font, which nothing here reads yet") }
     let t = if c.starts_with("MaterialExpressionLandscapeLayer") && c != "MaterialExpressionLandscapeLayerCoords" || c == "MaterialExpressionLandscapeVisibilityMask" {
         UmgObjRef { name: "WeightMapPlaceholderTexture", package: "/Engine/EngineResources/WeightMapPlaceholderTexture", class_name: "Texture2D", export_idx: 0u64 }
     } else if c.contains("Texture") && c != "MaterialExpressionTextureCoordinate" || c.contains("ParticleSubUV") {
-        let (e, _) = w.props(file, node.export_idx)?
-        // A parameter or a texture on its own that says none keeps its class's.
-        let o = match e.obj_opt("Texture") {
-            .Some(t) => move t
-            .None => {
-                if !c.contains("Parameter") && c != "MaterialExpressionTextureObject" { return }
-                UmgObjRef { name: "DefaultTexture", package: "/Engine/EngineResources/DefaultTexture", class_name: "Texture2D", export_idx: 0u64 }
-            }
-        }
-        // Of a file of its own, only its name is known here.
-        if file != 0u64 && o.export_idx != 0u64 { fail uerr("${w.files[file].package} keeps texture ${o.name} inside") }
+        let e = w.props(file, node.export_idx)?
+        let .Some(o) = worn_node_picture(w, file, c, e) else { return }
         move o
     } else { return }
-    for i in 0..own.len() { if own[i].name == t.name && own[i].package == t.package && own[i].export_idx == t.export_idx { return } }
+    for i in 0..own.len() { if str_eq_nocase(own[i].name, t.name) && str_eq_nocase(own[i].package, t.package) && own[i].export_idx == t.export_idx { return } }
     own.push(move t)
 }
 
-/// The textures a master material reads, in the order its shaders count them: those of its nodes, and at a call those of the
-/// function called and of all that it calls.
-/// @derived UMaterial::AppendReferencedTextures, UMaterialFunction::AppendReferencedTextures (ShooterGame.pdb)
-priv fn worn_own_textures(mut w: WornFiles, master: UmgProps) -> Vec<UmgObjRef> needs { std.sys.Fs } fails { Ue4Error } {
-    let own = Vec.new<UmgObjRef>()
-    let es = worn_refs(master, "Expressions")
+/// Reads a master: its parameters and textures, those of its nodes and, at a call, those of the function called and of all that it calls.
+/// @derived UMaterial::PostLoad, UMaterial::AppendReferencedTextures, UMaterialFunction::AppendReferencedTextures (ShooterGame.pdb)
+priv fn worn_master(mut w: WornFiles, file: u64, export: u64) -> WornMaster needs { std.sys.Fs } fails { Ue4Error } {
+    if w.masters.lookup((file, export)) is .Some(m) { return m }
+    let out = WornMaster { props: w.props(file, export)?, own: Vec.new<UmgObjRef>(), steps: Vec.new<WornStep>() }
+    let es = worn_refs(out.props, "Expressions")
     for i in 0..es.len() {
         if es[i].class_name != "MaterialExpressionMaterialFunctionCall" {
-            worn_node_texture(w, 0u64, es[i], mut own)?
+            worn_node_texture(w, file, es[i], mut out.own)?
+            if worn_node(w, file, es[i])? is .Some(p) { out.steps.push(.One { p: move p }) }
             continue
         }
-        let (c, _) = w.props(0u64, es[i].export_idx)?
+        let c = w.props(file, es[i].export_idx)?
         let .Some(o) = c.obj_opt("MaterialFunction") else { continue }
-        let (ff, fe) = w.find(0u64, o)?
+        let (ff, fe) = w.find(file, o)?
         let all = Vec.new<(u64, u64)>()
         all.push((ff, fe))
         worn_functions(mut w, ff, fe, mut all, 0u32)?
         for k in 0..all.len() {
             let (kf, ke) = all[k]
-            let (p, _) = w.props(kf, ke)?
+            let p = w.props(kf, ke)?
             let nodes = worn_refs(p, "FunctionExpressions")
-            for j in 0..nodes.len() { worn_node_texture(w, kf, nodes[j], mut own)? }
+            let mine = Vec.new<WornParameter>()
+            let known = w.functions.lookup((kf, ke)) is .Some(_)
+            for j in 0..nodes.len() {
+                worn_node_texture(w, kf, nodes[j], mut out.own)?
+                if !known { if worn_node(w, kf, nodes[j])? is .Some(q) { mine.push(move q) } }
+            }
+            if !known { w.functions.insert((kf, ke), move mine) }
         }
+        out.steps.push(.Call { functions: move all })
     }
-    own
+    w.masters.insert((file, export), out.clone())
+    out
 }
 
-/// Follows a material of the map up to its master.
-/// @derived UMaterialInstance::GetTextureParameterValue, UMaterialInstance::GetMaterialResource (ShooterGame.pdb)
-pub fn WornFiles.worn(mut w: WornFiles, export: u64) -> WornMaterial needs { std.sys.Fs } fails { Ue4Error } {
-    let out = WornMaterial {
-        name: w.files[0u64].pkg.exports[export - 1u64].object_name.clone(), shaders_of: 0u64, numbers: Vec.new<MicParameter>(),
-        textures: Vec.new<(str, UmgObjRef)>(), own: Vec.new<UmgObjRef>(), master: UmgProps.empty(), overrides: Vec.new<UmgProps>(),
+/// An instance's own list of one kind.
+/// @derived FScalarParameterValue, FVectorParameterValue, FTextureParameterValue, FFontParameterValue (ShooterGame.pdb)
+priv fn worn_list(w: WornFiles, file: u64, p: UmgProps, name: str, kind: WornKind, mut out: Vec<WornParameter>) {
+    let .Some(i) = p.get_idx(name) else { return }
+    if p.entries[i].value is .Array { items } {
+        for k in 0..items.len() {
+            if items[k] is .Struct { props } {
+                let v = WornValue { numbers: [0.0f32, 0.0f32, 0.0f32, 0.0f32], object: .None, page: 0i32 }
+                match kind {
+                    .Scalar => { v.numbers[0u64] = props.float_opt("ParameterValue") ?? 0.0f32 }
+                    .Vector => { if umg_prop_linear_color(props, "ParameterValue") is .Some(c) { v.numbers = [c.r, c.g, c.b, c.a] } }
+                    _ => {
+                        if props.obj_opt(if kind == WornKind.Font { "FontValue" } else { "ParameterValue" }) is .Some(o) { v.object = .Some(w.abroad(file, o)) }
+                        v.page = (props.int_opt("FontPage") ?? 0i64).to_i32()
+                    }
+                }
+                out.push(WornParameter { kind, name: props.text_opt("ParameterName") ?? "None", value: move v, guid: worn_guid(props) })
+            }
+        }
     }
+}
+
+/// Reads an instance: its own parameters, those it was compiled with too, each by the name its master has for it today.
+/// @derived UMaterialInstance::Serialize, UMaterialInstance::PostLoad, UpdateParameterSet (ShooterGame.pdb)
+priv fn worn_layer(w: WornFiles, file: u64, export: u64) -> WornLayer needs { std.sys.Fs } fails { Ue4Error } {
+    let pkg = w.files[file].pkg
+    let ex = pkg.exports[export - 1u64]
+    let n = if ex.serial_size < WORN_HEAD { ex.serial_size } else { WORN_HEAD }
+    let raw = worn_read(w.files[file].path, ex.serial_offset, n)?
+    let d = raw.view_of()
+    let r = Reader.new(d.len())
+    let p = umg_read_tagged(pkg, d, mut r, 0u32)?
+    let own = Vec.new<WornParameter>()
+    worn_list(w, file, p, "ScalarParameterValues", WornKind.Scalar, mut own)
+    worn_list(w, file, p, "VectorParameterValues", WornKind.Vector, mut own)
+    worn_list(w, file, p, "TextureParameterValues", WornKind.Texture, mut own)
+    worn_list(w, file, p, "FontParameterValues", WornKind.Font, mut own)
+    let fixed = 0u64
+    if p.bool_opt("bHasStaticPermutationResource") ?? false {
+        r.skip(4u64)?
+        for list in 0u64..3u64 {
+            let values = if list == 1u64 { 4u64 } else { 1u64 }
+            let n = r.count(d, 28u64 + values * 4u64)?
+            for _ in 0..n {
+                fixed += 1u64
+                let ni = r.i32(d)?
+                let nn = r.i32(d)?
+                let v = WornValue { numbers: [0.0f32, 0.0f32, 0.0f32, 0.0f32], object: .None, page: 0i32 }
+                for k in 0..values { v.numbers[k] = if r.i32(d)? != 0i32 { 1.0f32 } else { 0.0f32 } }
+                r.skip(4u64)?
+                let at = r.pos
+                r.skip(16u64)?
+                if list == 2u64 { continue }
+                let guid = Vec.new<u8>()
+                for k in at..r.pos { if d[k] != 0u8 && guid.is_empty() { guid = d[at..r.pos].to_vec() } }
+                own.push(WornParameter { kind: if list == 0u64 { WornKind.Switch } else { WornKind.Mask }, name: pkg.resolve_name(ni, nn)?, value: move v, guid: move guid })
+            }
+        }
+    }
+    let compiled = fixed > 0u64 || (p.bool_opt("bOverrideBaseProperties") ?? false) || (p.bool_opt("bOverrideUsedWithFlags") ?? false)
+    WornLayer { file, export, props: move p, own: move own, compiled }
+}
+
+/// Follows a material up to its master.
+/// @derived UMaterialInstance::GetMaterial, UMaterialInstance::GetMaterialResource (ShooterGame.pdb)
+pub fn WornFiles.worn(mut w: WornFiles, first: u64, export: u64) -> WornMaterial needs { std.sys.Fs } fails { Ue4Error } {
+    let name = w.files[first].pkg.exports[export - 1u64].object_name.clone()
+    let layers = Vec.new<WornLayer>()
+    let file = first
     let at = export
-    for _ in 0u32..32u32 {
-        for i in 0..w.masters.len() {
-            let (of, p, own) = w.masters[i]
-            if of != at { continue }
-            if out.shaders_of == 0u64 { out.shaders_of = at }
-            out.own = own.clone()
-            out.master = p.clone()
-            return out
+    while w.files[file].pkg.class_of(w.files[file].pkg.exports[at - 1u64]) != "Material" {
+        if layers.len() == 32u64 { fail uerr("material $name hangs on itself") }
+        let l = worn_layer(w, file, at)?
+        let .Some(parent) = l.props.obj_opt("Parent") else { fail uerr("material $name has no parent") }
+        layers.push(move l)
+        let (f, e) = w.find(file, parent)?
+        file = f
+        at = e
+    }
+    let master = worn_master(mut w, file, at)?
+    let out = WornMaterial { name: move name, shaders_of: at, shaders_file: file, layers: move layers, master: move master }
+    for i in 0..out.layers.len() {
+        let l = out.layers.len() - 1u64 - i
+        if out.layers[l].compiled { out.shaders_of = out.layers[l].export; out.shaders_file = out.layers[l].file }
+        for k in 0..out.layers[l].own.len() {
+            let mine = out.layers[l].own[k]
+            if mine.guid.is_empty() { continue }
+            for s in 0..out.master.steps.len() {
+                if out.master.steps[s] is .One { p } {
+                    if p.kind == mine.kind && p.guid.view_of() == mine.guid.view_of() { out.layers[l].own[k].name = p.name.clone(); break }
+                }
+            }
         }
-        let (p, numbers) = w.props(0u64, at)?
-        if out.shaders_of == 0u64 && (p.bool_opt("bHasStaticPermutationResource") ?? false) { out.shaders_of = at }
-        if w.files[0u64].pkg.class_of(w.files[0u64].pkg.exports[at - 1u64]) == "Material" {
-            if out.shaders_of == 0u64 { out.shaders_of = at }
-            out.own = worn_own_textures(mut w, p)?
-            w.masters.push((at, p.clone(), out.own.clone()))
-            out.master = move p
-            return out
+    }
+    out
+}
+
+/// A parameter's value: the nearest instance's that has one, or the master's. There, a node of its own ends the search; of what a call
+/// brings in, the last function's first counts, unless a node of its own follows.
+/// @derived UMaterialInstance::GetScalarParameterValue, UMaterialInstance::GetTextureParameterValue, UMaterial::GetScalarParameterValue (ShooterGame.pdb)
+pub fn WornFiles.value(w: WornFiles, m: WornMaterial, kind: WornKind, name: str) -> Option<WornValue> {
+    let thing = kind == WornKind.Texture || kind == WornKind.Font
+    for l in 0..m.layers.len() {
+        for i in 0..m.layers[l].own.len() {
+            let p = m.layers[l].own[i]
+            if p.kind != kind || !str_eq_nocase(p.name, name) { continue }
+            // Only the first of a name counts, and one without a texture leaves it to what this hangs on.
+            if thing && p.value.object is .None { break }
+            return .Some(p.value.clone())
         }
-        for i in 0..numbers.len() { out.numbers.push(numbers[i].clone()) }
-        if p.get_idx("TextureParameterValues") is .Some(i) {
-            if p.entries[i].value is .Array { items } {
-                for k in 0..items.len() {
-                    if items[k] is .Struct { props } {
-                        if props.obj_opt("ParameterValue") is .Some(t) { out.textures.push((props.text_opt("ParameterName") ?? "", move t)) }
+    }
+    let found: Option<WornValue> = .None
+    for s in 0..m.master.steps.len() {
+        match m.master.steps[s] {
+            .One { p } => { if p.kind == kind && str_eq_nocase(p.name, name) { return .Some(p.value.clone()) } }
+            .Call { functions } => {
+                for f in 0..functions.len() {
+                    let .Some(ps) = w.functions.lookup(functions[f]) else { continue }
+                    for i in 0..ps.len() {
+                        if ps[i].kind == kind && str_eq_nocase(ps[i].name, name) { found = .Some(ps[i].value.clone()); break }
                     }
                 }
             }
         }
-        let .Some(parent) = p.obj_opt("Parent") else { fail uerr("material ${out.name} has no parent") }
-        if parent.export_idx == 0u64 { fail uerr("material ${out.name} hangs on ${parent.name}, which is in ${parent.package}") }
-        at = parent.export_idx
-        out.overrides.push(move p)
     }
-    fail uerr("material ${out.name} hangs on itself")
+    found
+}
+
+/// The names of all parameters of a kind that a material or anything it hangs on has, in small letters and in order.
+pub fn WornFiles.parameters(w: WornFiles, m: WornMaterial, kind: WornKind) -> Vec<str> {
+    let seen: Set<str> = Set.new()
+    let out = Vec.new<str>()
+    for l in 0..m.layers.len() { worn_names(m.layers[l].own, kind, mut seen, mut out) }
+    for s in 0..m.master.steps.len() {
+        match m.master.steps[s] {
+            .One { p } => { worn_names([p.clone()], kind, mut seen, mut out) }
+            .Call { functions } => {
+                for f in 0..functions.len() { if w.functions.lookup(functions[f]) is .Some(ps) { worn_names(ps, kind, mut seen, mut out) } }
+            }
+        }
+    }
+    out.sort()
+    out
+}
+
+priv fn worn_names(ps: Vec<WornParameter>, kind: WornKind, mut seen: Set<str>, mut out: Vec<str>) {
+    for i in 0..ps.len() {
+        if ps[i].kind != kind { continue }
+        let name = umg_ascii_lower(ps[i].name)
+        if seen.insert(name.clone()) { out.push(name) }
+    }
+}
+
+/// The numbers its instances set, the nearest first.
+pub fn WornMaterial.numbers(m: WornMaterial) -> Vec<MicParameter> {
+    let out = Vec.new<MicParameter>()
+    for l in 0..m.layers.len() {
+        for i in 0..m.layers[l].own.len() {
+            let p = m.layers[l].own[i]
+            if p.kind != WornKind.Scalar && p.kind != WornKind.Vector { continue }
+            out.push(MicParameter { name: p.name.clone(), is_vector: p.kind == WornKind.Vector, r: p.value.numbers[0u64], g: p.value.numbers[1u64], b: p.value.numbers[2u64], a: p.value.numbers[3u64] })
+        }
+    }
+    out
 }
 
 /// The compiled shaders of a material of the map, and the bytes they lie in.
@@ -223,13 +469,8 @@ pub fn WornFiles.compiled(w: WornFiles, export: u64) -> (Vec<u8>, Vec<MaterialMa
 
 /// The texture a shader reads in one of its places.
 /// @derived FMaterialUniformExpressionTexture::GetTextureValue, FMaterialUniformExpressionTextureParameter::GetTextureValue (ShooterGame.pdb)
-pub fn WornMaterial.texture(w: WornMaterial, t: MatTexture) -> Option<UmgObjRef> {
-    if !t.name.is_empty() {
-        for i in 0..w.textures.len() {
-            let (name, texture) = w.textures[i]
-            if str_eq_nocase(name, t.name) { return .Some(texture.clone()) }
-        }
-    }
-    if t.index < 0i32 || t.index.to_u64() >= w.own.len() { return .None }
-    .Some(w.own[t.index.to_u64()].clone())
+pub fn WornFiles.texture(w: WornFiles, m: WornMaterial, t: MatTexture) -> Option<UmgObjRef> {
+    if !t.name.is_empty() { if w.value(m, WornKind.Texture, t.name) is .Some(v) { return v.object.clone() } }
+    if t.index < 0i32 || t.index.to_u64() >= m.master.own.len() { return .None }
+    .Some(m.master.own[t.index.to_u64()].clone())
 }

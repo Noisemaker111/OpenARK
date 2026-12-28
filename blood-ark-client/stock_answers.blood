@@ -295,6 +295,8 @@ priv fn compare_every(answers: str, lists: str, wanted: str) -> u64 needs { std.
     let screen = AskedScreen { package: "", rows: [] }
     let card = EffectCard.none()
     let poses = PoseFiles.here()
+    let game = "${std.sys.Env.var("HOME") ?? ""}/$MATERIAL_FILES"
+    let materials = WornFiles.none(game, true)
     let files = std.sys.Fs.list(answers)?
     for f in 0..files.len() {
         if !files[f].name.ends_with(".tsv") { continue }
@@ -345,6 +347,9 @@ priv fn compare_every(answers: str, lists: str, wanted: str) -> u64 needs { std.
                 } else if asks_a_graph(function) {
                     if !std.sys.Fs.exists(POSE_FILES)? { break }
                     ours = poses.graph_like_ark(function, c[1], n[1].to_u32())
+                } else if function == "UMaterialInstance::GetScalarParameterValue" {
+                    if !std.sys.Fs.exists(game)? { break }
+                    ours = material_like_ark(mut materials, c[1])
                 } else if asks_nodes(function) {
                     if !std.sys.Fs.exists(POSE_FILES)? { break }
                     ours = poses.node_like_ark(function, c[1], n)

@@ -60,6 +60,8 @@ pub fn content_parts(key: str) -> Vec<ContentPart> {
         ]
     }
     if key.contains("ParticleSystem") { return [ContentPart { name: "how its particles are born, move and die", by: ["UParticleSystemComponent::TickComponent", "FFXSystem::SimulateGPUParticles"] }, ContentPart { name: "how they are drawn", by: ["FParticleSystemSceneProxy::GetDynamicMeshElements", "FParticleSystemSceneProxy::GatherSimpleLights"] }] }
+    // What its compiled shaders paint is not a material's own: the list has the shaders and the drawing apart.
+    if key.contains("(Material") { return [ContentPart { name: "its parameters and textures, how it blends and is shaded, and whose shaders draw it", by: ["UMaterialInstance::GetScalarParameterValue"] }] }
     []
 }
 
