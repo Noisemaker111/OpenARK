@@ -426,7 +426,7 @@ priv fn ge_encode_base_passes(enc: u64, mut r: GpuRenderer, cam_frust: CFrustum,
     (r.base_bnd_has_vm, exec_bits)
 }
 
-/// Encodes Pass 1.25: 3-Cascade CSM Shadow Depth (via per-instance culled RenderBundles) + R32 Resolve + `FShadowProjectionPS3false` PCF16.
+/// Encodes Pass 1.25: CSM Shadow Depth (via per-instance culled RenderBundles) + R32 Resolve + `FShadowProjectionPS5true` 6x6 PCF.
 /// @derived FDeferredShadingSceneRenderer::RenderShadowDepthMaps (ShooterGame.pdb)
 priv fn ge_encode_shadows(enc: u64, mut r: GpuRenderer, mut fs: FrameRenderStats) -> u32 needs { WgpuFfi } {
     let ism_p = r.sh_h[0u64]; let land_p = r.sh_h[1u64]; let msk_p = r.sh_h[2u64]
@@ -437,8 +437,9 @@ priv fn ge_encode_shadows(enc: u64, mut r: GpuRenderer, mut fs: FrameRenderStats
     let sh_ch = ge_frustum_hash(r.cached_c_frusts[0u64], ge_frustum_hash(r.cached_c_frusts[1u64], ge_frustum_hash(r.cached_c_frusts[2u64], ge_frustum_hash(r.cached_c_frusts[3u64], r.scene_gen))))
     if r.last_sh_cull_hash != sh_ch {
         for ci in 0u64..4u64 {
-            // Stock UE4 [ShadowQuality@2] r.Shadow.RadiusThreshold=0.04: keep tree crowns in CSM 1/2/3
-            let min_r = if ci == 0u64 { 0.8f32 } else if ci == 1u64 { 1.5f32 } else if ci == 2u64 { 3.5f32 } else { 6.0f32 }
+            // Stock's `r.Shadow.RadiusThreshold` culls whole clusters, so every plant in a cascade
+            // casts, ground cover included; the far slice keeps only large casters.
+            let min_r = if ci < 3u64 { 0.0f32 } else { 6.0f32 }
             let cf = r.cached_c_frusts[ci]
             for i in 0u64..r.max_slot_used {
                 if r.meshes[i].active && r.meshes[i].slot_kind == SLOT_KIND_WORLD && r.meshes[i].has_inst_cpu {
@@ -452,7 +453,10 @@ priv fn ge_encode_shadows(enc: u64, mut r: GpuRenderer, mut fs: FrameRenderStats
     let empty_fmts = std.bytes.Bytes.new()
     let r32_fmt = std.bytes.Bytes.with_capacity(4u64); r32_fmt.push_u32_le(WGPU_FMT_R32_FLOAT)
     let sh_exec_all = 0u32
-    for ci in 0u64..4u64 {
+    // Farthest slice first: each nearer cascade overwrites the pixels inside its split, then
+    // takes the darker of the two across the overlap into the next one, as stock's `Min` blend does.
+    for k in 0u64..4u64 {
+        let ci = 3u64 - k
         let ism_bg = r.sh_h[6u64 + ci]; let land_bg = r.sh_h[10u64 + ci]; let msk_vs_bg = r.sh_h[14u64 + ci]
         if ism_bg == 0u64 || sp_bgs[ci] == 0u64 { continue }
         let sh_h = ge_fnv_mix(sh_ch, ci + 1u64)
@@ -468,7 +472,7 @@ priv fn ge_encode_shadows(enc: u64, mut r: GpuRenderer, mut fs: FrameRenderStats
                     let ms = r.meshes[i]
                     if !ms.active || ms.ibo == 0u64 || ms.index_count == 0u32 { continue }
                     if ms.slot_kind == SLOT_KIND_LANDSCAPE {
-                        if ci >= 2u64 && ms.vbo != 0u64 && frustum_accepts_aabb(cf, ms.has_bounds, ms.bmin_x, ms.bmin_y, ms.bmin_z, ms.bmax_x, ms.bmax_y, ms.bmax_z) { lnd_s.push(i) }
+                        if ms.vbo != 0u64 && frustum_accepts_aabb(cf, ms.has_bounds, ms.bmin_x, ms.bmin_y, ms.bmin_z, ms.bmax_x, ms.bmax_y, ms.bmax_z) { lnd_s.push(i) }
                         continue
                     }
                     if ms.slot_kind != SLOT_KIND_WORLD || ms.dxbc_vbo == 0u64 { continue }
@@ -528,15 +532,23 @@ priv fn ge_encode_shadows(enc: u64, mut r: GpuRenderer, mut fs: FrameRenderStats
         fs.shadow_draw_calls += r.sh_bnd_draws[ci]
         let eye_vbg0 = gr_eye_vs_bg(r, false)
         let _ = ge_fs_pass(enc, mut r.scratch_rp, r.shadow_r32_view, WGPU_LOAD_CLEAR, res_p, res_bg, eye_vbg0, vs_vbo)
-        let proj_pipe = if ci == 0u64 || shproj_min_p == 0u64 { shproj_p } else { shproj_min_p }
-        let proj_load = if ci == 0u64 { WGPU_LOAD_CLEAR } else { WGPU_LOAD_LOAD }
+        let proj_load = if k == 0u64 { WGPU_LOAD_CLEAR } else { WGPU_LOAD_LOAD }
         r.scratch_rp.clear()
         r.scratch_rp.push_u32_le(1u32); r.scratch_rp.push_u32_le(2u32)
         ge_push_ca(mut r.scratch_rp, r.targets.light_atten_view, proj_load, 1.0f32, 1.0f32, 1.0f32, 1.0f32)
         ge_push_da(mut r.scratch_rp, r.targets.depth_view, WGPU_LOAD_LOAD, 1.0f32)
         let shp = WgpuFfi.begin_render_pass(enc, r.scratch_rp.view_of())
-        WgpuFfi.rpass_set_pipeline(shp, proj_pipe); WgpuFfi.rpass_set_bg(shp, 0u32, sp_bgs[ci]); WgpuFfi.rpass_set_bg(shp, 1u32, sp_vs_bg)
+        // The fullscreen triangle sits at the split depth; `Greater` keeps only nearer pixels.
+        let split = r.csm_far_depth[ci]
+        WgpuFfi.rpass_set_viewport(shp, 0.0f32, 0.0f32, r.targets.width.to_f32(), r.targets.height.to_f32(), split, split)
+        WgpuFfi.rpass_set_pipeline(shp, shproj_p); WgpuFfi.rpass_set_bg(shp, 0u32, sp_bgs[ci]); WgpuFfi.rpass_set_bg(shp, 1u32, sp_vs_bg)
         WgpuFfi.rpass_set_vb(shp, 0u32, ndc_vbo, 0u64, 0u64); WgpuFfi.rpass_draw(shp, 3u32, 1u32, 0u32, 0u32)
+        if shproj_min_p != 0u64 {
+            let reach = r.csm_reach_depth[ci]
+            WgpuFfi.rpass_set_viewport(shp, 0.0f32, 0.0f32, r.targets.width.to_f32(), r.targets.height.to_f32(), reach, reach)
+            WgpuFfi.rpass_set_pipeline(shp, shproj_min_p); WgpuFfi.rpass_draw(shp, 3u32, 1u32, 0u32, 0u32)
+            fs.main_draw_calls += 1u32
+        }
         WgpuFfi.rpass_end(shp); fs.main_draw_calls += 1u32; sh_exec_all |= (1u32 << 9u32)
     }
     sh_exec_all
@@ -690,12 +702,14 @@ pub fn gpu_encode_and_submit(mut r: GpuRenderer, target_view: u64, uni: [u8], do
     }
 
     let ao_int = if r.pp_cfg_set { r.pp_cfg[16u64] } else { 0.72f32 }
-    let csm_h = ge_fnv_mix(ge_frustum_hash(cam_frust, ao_int.to_bits().to_u64()), r.scratch_uf[36u64].to_bits().to_u64() ^ (r.scratch_uf[37u64].to_bits().to_u64() << 32u64))
+    let shadow_m = gr_shadow_distance_m(r.pp_cfg.view_of())
+    let csm_h = ge_fnv_mix(ge_frustum_hash(cam_frust, ao_int.to_bits().to_u64() ^ (shadow_m.to_bits().to_u64() << 32u64)), r.scratch_uf[36u64].to_bits().to_u64() ^ (r.scratch_uf[37u64].to_bits().to_u64() << 32u64))
     if r.last_csm_cb_hash != csm_h {
         r.cached_c_frusts = gc_update_csm_and_ssao_cbs(
             r.scratch_uf.view_of(), r.targets.width, r.targets.height, ao_int,
             r.pvs_h[59u64], r.pvs_h[60u64], r.pvs_h[61u64], r.pvs_h[77u64], r.pvs_h[62u64],
             r.pvs_h[47u64], r.pvs_h[48u64], r.pvs_h[51u64], r.pvs_h[52u64], r.pvs_h[55u64],
+            shadow_m, mut r.csm_far_depth, mut r.csm_reach_depth,
         )
         r.last_csm_cb_hash = csm_h
     }
@@ -931,7 +945,7 @@ pub fn gpu_encode_and_submit_prof(mut r: GpuRenderer, target_view: u64, uni: [u8
             if is_vm || frustum_accepts_aabb(cam_frust, ms.has_bounds, ms.bmin_x, ms.bmin_y, ms.bmin_z, ms.bmax_x, ms.bmax_y, ms.bmax_z) { r.scratch_vis[i] = 1u8; fs.visible_slots += 1u32 } else { fs.culled_slots += 1u32 }
         }
         let ao_int = if r.pp_cfg_set { r.pp_cfg[16u64] } else { 0.72f32 }
-        r.cached_c_frusts = gc_update_csm_and_ssao_cbs(u_f.view_of(), r.targets.width, r.targets.height, ao_int, r.pvs_h[59u64], r.pvs_h[60u64], r.pvs_h[61u64], r.pvs_h[77u64], r.pvs_h[62u64], r.pvs_h[47u64], r.pvs_h[48u64], r.pvs_h[51u64], r.pvs_h[52u64], r.pvs_h[55u64])
+        r.cached_c_frusts = gc_update_csm_and_ssao_cbs(u_f.view_of(), r.targets.width, r.targets.height, ao_int, r.pvs_h[59u64], r.pvs_h[60u64], r.pvs_h[61u64], r.pvs_h[77u64], r.pvs_h[62u64], r.pvs_h[47u64], r.pvs_h[48u64], r.pvs_h[51u64], r.pvs_h[52u64], r.pvs_h[55u64], gr_shadow_distance_m(r.pp_cfg.view_of()), mut r.csm_far_depth, mut r.csm_reach_depth)
         let t1 = std.sys.Clock.now()
         let old_b = r.base_bnd; let (has_vm, _bb) = ge_encode_base_passes(enc, mut r, cam_frust, u_f[32u64], u_f[33u64], u_f[34u64], mut fs); let hit_b = if old_b != 0u64 && old_b == r.base_bnd { 1u32 } else { 0u32 }
         let t2 = std.sys.Clock.now()
@@ -997,7 +1011,7 @@ pub fn gpu_encode_and_submit_prof(mut r: GpuRenderer, target_view: u64, uni: [u8
         } else { fs.culled_slots += 1u32 }
     }
     let ao_int = if r.pp_cfg_set { r.pp_cfg[16u64] } else { 0.72f32 }
-    r.cached_c_frusts = gc_update_csm_and_ssao_cbs(u_f.view_of(), r.targets.width, r.targets.height, ao_int, r.pvs_h[59u64], r.pvs_h[60u64], r.pvs_h[61u64], r.pvs_h[77u64], r.pvs_h[62u64], r.pvs_h[47u64], r.pvs_h[48u64], r.pvs_h[51u64], r.pvs_h[52u64], r.pvs_h[55u64])
+    r.cached_c_frusts = gc_update_csm_and_ssao_cbs(u_f.view_of(), r.targets.width, r.targets.height, ao_int, r.pvs_h[59u64], r.pvs_h[60u64], r.pvs_h[61u64], r.pvs_h[77u64], r.pvs_h[62u64], r.pvs_h[47u64], r.pvs_h[48u64], r.pvs_h[51u64], r.pvs_h[52u64], r.pvs_h[55u64], gr_shadow_distance_m(r.pp_cfg.view_of()), mut r.csm_far_depth, mut r.csm_reach_depth)
     if pm == 3u32 {
         let tb0 = std.sys.Clock.now()
         let el = WgpuFfi.begin_encoder(); let lp = ge_begin_6mrt(el, mut r, r.targets.depth_view, true, true)
@@ -1071,4 +1085,11 @@ pub fn gpu_encode_and_submit_prof(mut r: GpuRenderer, target_view: u64, uni: [u8
 
     write_line("prof2: cull_cb=${(t1-t0).to_f64()/1000000.0} base=${(t2-t1).to_f64()/1000000.0} shadow=${(t3-t2).to_f64()/1000000.0} light_ssao=${(t4-t3).to_f64()/1000000.0} atmo_sky_ssr=${(t5-t4).to_f64()/1000000.0} post=${(t6-t5).to_f64()/1000000.0} sum=${(t6-t0).to_f64()/1000000.0}")
     0i32
+}
+
+/// The sun's cooked `DynamicShadowDistanceMovableLight` in metres (post-process slot 78), else the
+/// component default of 20000 UU.
+/// @derived UDirectionalLightComponent::UDirectionalLightComponent (ShooterGame.pdb)
+pub fn gr_shadow_distance_m(pp_cfg: [f32]) -> f32 {
+    if pp_cfg.len() > 78u64 && pp_cfg[78u64] > 0.0f32 { pp_cfg[78u64] } else { 200.0f32 }
 }

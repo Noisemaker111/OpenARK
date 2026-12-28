@@ -177,7 +177,7 @@ pub struct GpuRenderer {
     pub shadow_r32_fmt: u32
     pub shadow_map_size: u32
     pub shadow_cascades: u32
-    // WebGPU RenderBundle cache (pre-validated BasePass + 3-Cascade Shadow bundles, keyed by scene_gen + visibility hash)
+    // WebGPU RenderBundle cache (pre-validated BasePass + Cascade Shadow bundles, keyed by scene_gen + visibility hash)
     pub scene_gen: u64
     pub base_bnd: u64
     pub base_bnd_hash: u64
@@ -200,6 +200,8 @@ pub struct GpuRenderer {
     pub last_sh_cull_hash: u64
     pub last_csm_cb_hash: u64
     pub cached_c_frusts: Vec<CFrustum>
+    pub csm_far_depth: Vec<f32>
+    pub csm_reach_depth: Vec<f32>
     pub inst_cpu: Vec<Vec<u8>>
     pub sh_inst_buf: Vec<u64>
     pub sh_inst_count: Vec<u32>
@@ -284,7 +286,7 @@ pub fn gpu_renderer_empty() -> GpuRenderer {
         atmo_trans_view: 0u64, atmo_irrad_view: 0u64, atmo_inscat_view: 0u64, atmo_luts_ready: false,
         land_pipe: 0u64, land_ps_bg: 0u64, land_vs_bg: 0u64, land_cb4_ok: false, land_cb4_trace: Vec.filled(4u64, 0.0f32),
         sh_h: Vec.filled(19u64, 0u64), world_h: Vec.filled(30u64, 0u64),
-        pp_cfg: Vec.filled(48u64, 0.0f32), pp_cfg_set: false,
+        pp_cfg: Vec.filled(80u64, 0.0f32), pp_cfg_set: false, csm_far_depth: Vec.filled(4u64, 1.0f32), csm_reach_depth: Vec.filled(4u64, 1.0f32),
         preview_enabled: false, preview_vp: Vec.filled(4u64, 0.0f32), preview_vp_mat: Vec.filled(16u64, 0.0f32),
         last_stats: FrameRenderStats { main_draw_calls: 0u32, shadow_draw_calls: 0u32, total_draw_calls: 0u32, visible_slots: 0u32, culled_slots: 0u32, total_active_slots: 0u32, drawn_instances: 0u64, drawn_triangles: 0u64 },
         env_trace: Vec.filled(48u64, 0.0f32), trace_snap: Vec.filled(84u64, 0u32), trace_ready: false,
@@ -826,7 +828,7 @@ pub layer ArkWgpuHostBlood: ArkWgpuHost needs { std.sys.Env, std.sys.Fs, std.sys
         state.with { mut r =>
             if pp_params.len() >= 4u64 {
                 let nf = pp_params.len() / 4u64
-                let lim = if nf > 48u64 { 48u64 } else { nf }
+                let lim = if nf > 80u64 { 80u64 } else { nf }
                 for i in 0u64..lim { r.pp_cfg[i] = std.f32.from_bits(std.bytes.load_u32_le(pp_params, i * 4u64)) }
                 r.pp_cfg_set = true
                 r.lut_done = false

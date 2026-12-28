@@ -168,7 +168,6 @@ pub fn drive_effects(s: AppState) -> Vec<str> {
     if s.pending_host_restart is .Some(_) { out.push("host-restart") }
     if s.pending_host_stop_pid is .Some(_) { out.push("host-stop") }
     if s.pending_rcon_exec is .Some(_) { out.push("rcon") }
-    if s.pending_studio_launch is .Some(_) { out.push("studio-launch") }
     if s.pending_mod_audit is .Some(_) { out.push("mod-audit") }
     if s.refresh_requested { out.push("refresh") }
     if s.patch_install_requested { out.push("patch-install") }
@@ -189,7 +188,7 @@ priv fn drive_state_json(s: AppState) -> str {
         if s.toggles[i] { toggles_on += 1u64 }
     }
     let host_map = if s.host_map_idx < 7u64 { HOST_MAPS[s.host_map_idx] } else { s.host_custom_map_input.clone() }
-    let studio_map = canonical_ark_map_id(s.current_studio_map_raw())
+    let studio_map = STUDIO_MAP
     let studio_tod = if s.studio.tod_idx < 4u64 { STUDIO_TOD_HOURS[s.studio.tod_idx] } else { "12.0" }
     let w = std.json.Writer.with_capacity(768u64)
     w.object { mut w =>
@@ -255,7 +254,7 @@ priv fn print_line(line: str) -> bool needs { std.sys.Stdio } {
     try { std.sys.Stdio.write_out(bytes.view_of())?; true } catch { std.sys.IoError { .. } => false }
 }
 
-priv fn draw_headless(mut s: AppState, mut scene: ui.Scene<Msg>, mut sh: ui.Window) needs { ui.WindowHost } {
+pub fn draw_headless(mut s: AppState, mut scene: ui.Scene<Msg>, mut sh: ui.Window) needs { ui.WindowHost } {
     scene.invalidate()
     let kind = scene.step_host_with(s, mut sh, draw_app)
     let _ = sh.present_offscreen(mut scene, kind, false)
@@ -401,9 +400,9 @@ test "headless --drive E2E public player flow: browse -> add IP & favorite -> li
         let _ = try { std.sys.Fs.write("${dino_dir}\\Raptor_Character_BP.uasset", [0xC1u8, 0x83u8, 0x2Au8, 0x9Eu8])?; true } catch { std.sys.IoError { .. } => false }
         let _ = try { std.sys.Fs.write("${mod_dir}\\SPlus_Foundation_SM.uasset", [0xC1u8, 0x83u8, 0x2Au8, 0x9Eu8])?; true } catch { std.sys.IoError { .. } => false }
 
-        let scanned = scan_cooked_studio_assets(.Some(ark_root.clone()), .None, [731604991u64], 64u64)
-        // Filters out _D texture noise while keeping real structure, dino, and Workshop mod .uassets
-        assert scanned.len() == 3u64
+        let scanned = scan_studio_library(.Some(ark_root.clone()), .None)
+        // Every cooked file is listed, textures included: nothing is guessed away by name
+        assert scanned.items.len() == 4u64
 
         let sh = ui.Window.open(WIN_W, WIN_H, "OpenARK", ui.tokens.Theme.Dark, ui.SurfaceMode.Headless {})
         assert sh.is_open()
@@ -470,18 +469,21 @@ test "headless --drive E2E public player flow: browse -> add IP & favorite -> li
         // 4. View Mods tab -> click Inspect Mod -> opens Mod Studio with mod selected
         assert drive_step(mut state, mut scene, mut sh, "click:MODS").is_ok()
         assert state.page == .Mods
+        assert drive_step(mut state, mut scene, mut sh, "click:This server").is_ok()
         assert drive_step(mut state, mut scene, mut sh, "click:Inspect Mod").is_ok()
         assert state.page == .Studio
         assert state.studio.selected_mod is .Some(mid) && mid == 731604991u64
 
         // 5. Browse real cooked assets in Studio -> filter Structures -> pick CampFire_SM -> set placement -> launch world slice
+        assert drive_step(mut state, mut scene, mut sh, "click:Clear search").is_ok()
         assert drive_step(mut state, mut scene, mut sh, "click:Structures").is_ok()
         assert drive_step(mut state, mut scene, mut sh, "click:CampFire_SM").is_ok()
         assert state.studio.asset_input == "PrimalEarth/Structures/Campfire/CampFire_SM.uasset"
         assert drive_step(mut state, mut scene, mut sh, "click:12 m").is_ok()
         assert drive_step(mut state, mut scene, mut sh, "click:90°").is_ok()
-        assert drive_step(mut state, mut scene, mut sh, "click:Fjordur").is_ok()
         assert drive_step(mut state, mut scene, mut sh, "click:Noon (12:00)").is_ok()
+        // A held weapon only draws in a connected session, so the choice appears with the connection
+        assert drive_step(mut state, mut scene, mut sh, "click:Connect local server").is_ok()
         assert drive_step(mut state, mut scene, mut sh, "click:Torch").is_ok()
         assert drive_step(mut state, mut scene, mut sh, "click:Show in-game HUD").is_ok()
         assert drive_step(mut state, mut scene, mut sh, "click:Show Inventory UI").is_ok()
@@ -489,7 +491,7 @@ test "headless --drive E2E public player flow: browse -> add IP & favorite -> li
         assert state.studio.slice_running
         assert drive_effects(state).contains("world-slice-launch")
         assert state.studio.pending_slice is .Some(ws)
-            && ws.map_id == "Fjordur"
+            && ws.map_id == "TheIsland"
             && ws.drop_asset == "PrimalEarth/Structures/Campfire/CampFire_SM.uasset"
             && ws.command_preview.contains("--drop-dist 12.0")
             && ws.command_preview.contains("--drop-yaw 90")

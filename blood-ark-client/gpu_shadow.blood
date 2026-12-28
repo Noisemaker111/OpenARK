@@ -1,16 +1,16 @@
-/// Pure-Blood Cooked UE 4.5 3-Cascade CSM Shadow Depth DXBC (`gpu_shadow.blood`).
+/// Pure-Blood Cooked UE 4.5 CSM Shadow Depth DXBC (`gpu_shadow.blood`).
 /// Replaces `c/wgpu_shadow_dxbc.h` (deleted): transpiles `TDepthOnlyVS<FInstancedStaticMeshVertexFactory>`,
 /// `TShadowDepthVS<FLocalVertexFactory>`, and `TShadowDepthPS Masked` (`sphere_bushe_leaf_matinst_3`)
-/// + Depth32F->R32F unpack and manages all 3 cascade CBs via `WgpuFfi`.
+/// + Depth32F->R32F unpack and manages all four cascade CBs via `WgpuFfi`.
 /// @derived ShooterGame/SeekFreeContent/Maps/TheIslandSubMaps/c3_near_wip.umap
 namespace blood_ark_client
 
-/// Minimal hardware Depth32Float -> R32Float unpack for `FShadowProjectionPS3false` (driven by cooked `FScreenVS`).
-/// @derived Engine/GlobalShaderCache-PCD3D_SM5.bin FScreenVS, FShadowProjectionPS3false
+/// Minimal hardware Depth32Float -> R32Float unpack for `FShadowProjectionPS5true` (driven by cooked `FScreenVS`).
+/// @derived Engine/GlobalShaderCache-PCD3D_SM5.bin FScreenVS, FShadowProjectionPS5true
 priv const SHADOW_DEPTH_UNPACK_FS: str =
     "@group(0) @binding(0) var t_sh_dep: texture_depth_2d;\n@fragment fn fs_sh_depth_unpack(@builtin(position) pos: vec4<f32>) -> @location(0) f32 {\n  return textureLoad(t_sh_dep, vec2<i32>(pos.xy), 0);\n}\n"
 
-/// Pure-Blood GPU state for 3-cascade CSM shadow depth & unpack passes.
+/// Pure-Blood GPU state for CSM shadow depth & unpack passes.
 pub struct GpuShadowState {
     pub ism_pipeline: u64
     pub land_pipeline: u64
@@ -78,7 +78,7 @@ priv fn gpu_shadow_publish(st: GpuShadowState) needs { ArkWgpuHost } {
     let _ = ArkWgpuHost.set_shadow_pass(pkt.view_of())
 }
 
-/// Initializes cooked UE 4.5 3-cascade CSM shadow depth & unpack pipelines via `WgpuFfi`.
+/// Initializes cooked UE 4.5 CSM shadow depth & unpack pipelines via `WgpuFfi`.
 /// @derived ShooterGame/SeekFreeContent/Maps/TheIslandSubMaps/c3_near_wip.umap
 pub fn gpu_shadow_init() -> GpuShadowState needs { std.sys.Env, std.sys.Fs, WgpuFfi, ArkWgpuHost } {
     let st = gpu_shadow_empty()
@@ -228,51 +228,9 @@ pub fn gpu_shadow_init() -> GpuShadowState needs { std.sys.Env, std.sys.Fs, Wgpu
     st
 }
 
-/// @derived FProjectedShadowInfo::SetupWholeSceneProjection (ShooterGame.pdb)
-priv fn sh_floor(x: f32) -> f32 {
-    let i = x.to_i32().to_f32()
-    if x < i { i - 1.0f32 } else { i }
-}
-
-/// Builds one texel-snapped orthographic cascade shadow ViewProjection matrix (exact match to `build_ortho_light_vp_c`).
-/// @derived FProjectedShadowInfo::SetupWholeSceneProjection (ShooterGame.pdb)
-priv fn sh_build_ortho_vp(cx: f32, cy: f32, cz: f32, sx: f32, sy: f32, sz: f32, radius: f32, depth_span: f32) -> Vec<f32> {
-    let sl = std.f32.sqrt(sx * sx + sy * sy + sz * sz)
-    let sx0 = sx; let sy0 = sy; let sz0 = sz
-    if sl < 0.000001f32 { sx0 = 0.4f32; sy0 = 0.8f32; sz0 = 0.4f32; sl = std.f32.sqrt(sx0 * sx0 + sy0 * sy0 + sz0 * sz0) }
-    let fx = -sx0 / sl; let fy = -sy0 / sl; let fz = -sz0 / sl
-    let ay = if fy < 0.0f32 { -fy } else { fy }
-    let ux = 0.0f32; let uy = if ay > 0.96f32 { 0.0f32 } else { 1.0f32 }; let uz = if ay > 0.96f32 { 1.0f32 } else { 0.0f32 }
-    let rx = fy * uz - fz * uy; let ry = fz * ux - fx * uz; let rz = fx * uy - fy * ux
-    let rl = std.f32.sqrt(rx * rx + ry * ry + rz * rz)
-    if rl > 0.000001f32 { rx = rx / rl; ry = ry / rl; rz = rz / rl }
-    let tux = ry * fz - rz * fy; let tuy = rz * fx - rx * fz; let tuz = rx * fy - ry * fx
-    let texel = (2.0f32 * radius) / 2048.0f32
-    let lr = sh_floor((cx * rx + cy * ry + cz * rz) / texel) * texel
-    let lu = sh_floor((cx * tux + cy * tuy + cz * tuz) / texel) * texel
-    let lf = cx * fx + cy * fy + cz * fz
-    let scx = lr * rx + lu * tux + lf * fx
-    let scy = lr * ry + lu * tuy + lf * fy
-    let scz = lr * rz + lu * tuz + lf * fz
-    let ex = scx - fx * (depth_span * 0.5f32)
-    let ey = scy - fy * (depth_span * 0.5f32)
-    let ez = scz - fz * (depth_span * 0.5f32)
-    let inv_r = 1.0f32 / radius
-    let inv_d = 1.0f32 / depth_span
-    let out = Vec.filled(16u64, 0.0f32)
-    out[0u64] = rx * inv_r;  out[1u64] = tux * inv_r; out[2u64] = fx * inv_d
-    out[4u64] = ry * inv_r;  out[5u64] = tuy * inv_r; out[6u64] = fy * inv_d
-    out[8u64] = rz * inv_r;  out[9u64] = tuz * inv_r; out[10u64] = fz * inv_d
-    out[12u64] = -(ex * rx + ey * ry + ez * rz) * inv_r
-    out[13u64] = -(ex * tux + ey * tuy + ez * tuz) * inv_r
-    out[14u64] = -(ex * fx + ey * fy + ez * fz) * inv_d
-    out[15u64] = 1.0f32
-    out
-}
-
-/// Uploads all 3 cascade shadow ViewProjection matrices into cooked ISM + Landscape shadow-depth CBs via `WgpuFfi`.
+/// Uploads all four cascade shadow ViewProjection matrices into cooked ISM + Landscape shadow-depth CBs via `WgpuFfi`.
 /// @derived ShooterGame/SeekFreeContent/Maps/TheIslandSubMaps/c3_near_wip.umap
-pub fn gpu_shadow_update_cascades(st: GpuShadowState, uniforms: [u8], inv_vp: [f32]) needs { WgpuFfi } {
+pub fn gpu_shadow_update_cascades(st: GpuShadowState, uniforms: [u8], inv_vp: [f32], shadow_distance_m: f32) needs { WgpuFfi } {
     if uniforms.len() < 160u64 || inv_vp.len() < 16u64 { return }
     let camx = std.f32.from_bits(std.bytes.load_u32_le(uniforms, 32u64 * 4u64))
     let camy = std.f32.from_bits(std.bytes.load_u32_le(uniforms, 33u64 * 4u64))
@@ -281,25 +239,10 @@ pub fn gpu_shadow_update_cascades(st: GpuShadowState, uniforms: [u8], inv_vp: [f
     let sy = std.f32.from_bits(std.bytes.load_u32_le(uniforms, 37u64 * 4u64))
     let sz = std.f32.from_bits(std.bytes.load_u32_le(uniforms, 38u64 * 4u64))
 
-    let fx = 0.0f32; let fy = 0.0f32; let fz = 1.0f32
-    let w0w = inv_vp[11u64] + inv_vp[15u64]
-    let w0w_a = if w0w < 0.0f32 { -w0w } else { w0w }
-    if w0w_a > 0.000001f32 {
-        let p0x = (inv_vp[8u64] + inv_vp[12u64]) / w0w - camx
-        let p0y = (inv_vp[9u64] + inv_vp[13u64]) / w0w - camy
-        let p0z = (inv_vp[10u64] + inv_vp[14u64]) / w0w - camz
-        let fl = std.f32.sqrt(p0x * p0x + p0y * p0y + p0z * p0z)
-        if fl > 0.00001f32 { fx = p0x / fl; fy = p0y / fl; fz = p0z / fl }
-    }
-
-    let c_rad: [f32; 4] = [28.0f32, 95.0f32, 260.0f32, 520.0f32]
-    let c_fwd: [f32; 4] = [14.0f32, 52.0f32, 135.0f32, 270.0f32]
-    let c_dep: [f32; 4] = [260.0f32, 380.0f32, 520.0f32, 720.0f32]
+    let csm = gc_csm_cascades(camx, camy, camz, sx, sy, sz, inv_vp, shadow_distance_m)
+    if csm.vps.len() < 4u64 { return }
     for ci in 0u64..4u64 {
-        let vp = sh_build_ortho_vp(
-            camx + fx * c_fwd[ci], camy + fy * c_fwd[ci], camz + fz * c_fwd[ci],
-            sx, sy, sz, c_rad[ci], c_dep[ci],
-        )
+        let vp = csm.vps[ci].view_of()
         if st.ism_cb1[ci] != 0u64 {
             let cb1 = Vec.filled(204u64, 0.0f32)
             for i in 0u64..16u64 { cb1[i] = vp[i] }

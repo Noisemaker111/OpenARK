@@ -1,0 +1,186 @@
+namespace openark_ui
+
+// The Workshop browser's network and disk work, on its own worker so a search never waits behind
+// server probes. Everything here is read-only towards Steam and ARK; only OpenARK's own preview
+// cache is written.
+
+priv const USER_AGENT_HEADER: str = "User-Agent: OpenARK-launcher\r\n"
+
+pub struct ThumbJob {
+    pub id: u64
+    pub url: str
+}
+
+pub enum WorkshopCmd {
+    Page { query: str, page: u64, generation: u64 }
+    /// Read the install state again, then fetch facts for items not in `known`.
+    Scan { custom_ark_dir: Option<str>, known: Vec<u64> }
+    Thumbs(Vec<ThumbJob>)
+}
+
+pub fn fetch_workshop_page(query: str, page: u64) -> Result<WorkshopPage, str> needs { WinHostSys } {
+    let url = workshop_browse_url(query, page)
+    let req = HttpRequest { method: "GET", url, headers: USER_AGENT_HEADER, body: "", timeout_ms: 12000u32, max_bytes: WORKSHOP_MAX_HTML }
+    let .Some(reply) = win_https_request(req) else { return .Err("Steam Workshop did not answer. Check your connection and search again.") }
+    if reply.status != 200 { return .Err("Steam Workshop answered HTTP ${reply.status}. Search again in a moment.") }
+    match parse_workshop_browse(reply.body) {
+        .Some(found) => .Ok(move found)
+        .None => .Err("Steam Workshop sent a page OpenARK cannot read.")
+    }
+}
+
+/// Facts for any number of items, 32 to a request.
+pub fn fetch_workshop_items(ids: Vec<u64>) -> Vec<WorkshopMod> needs { WinHostSys } {
+    let out: Vec<WorkshopMod> = []
+    let pos: u64 = 0
+    while pos < ids.len() {
+        let chunk: Vec<u64> = []
+        for i in pos..std.num.min<u64>(ids.len(), pos + 32) { chunk.push(ids[i]) }
+        pos += chunk.len()
+        let headers = "Content-Type: application/x-www-form-urlencoded\r\nAccept: application/json\r\n"
+        let req = HttpRequest { method: "POST", url: STEAM_WORKSHOP_DETAILS_URL, headers, body: workshop_details_form(chunk), timeout_ms: 12000u32, max_bytes: WORKSHOP_MAX_HTML }
+        let .Some(reply) = win_https_request(req) else { continue }
+        if reply.status != 200 { continue }
+        for item in parse_workshop_item_details(reply.body) { out.push(item.copy_of()) }
+    }
+    out
+}
+
+/// One decoded preview. `.None` for a foreign host, a failed download or bytes that are no image.
+priv fn load_thumbnail(job: ThumbJob, cache_dir: Option<str>) -> Option<BackendEvent> needs { std.sys.Fs, std.sys.Stdio, WinHostSys } {
+    let cached: Option<Vec<u8>> = .None
+    if cache_dir is .Some(dir) {
+        for ext in ["jpg", "png", "gif", "webp"] {
+            let path = "${dir}\\${job.id}.$ext"
+            let got: Option<Vec<u8>> = try { .Some(std.bytes.Bytes.into_vec(std.sys.Fs.read_regular_bounded(path, WORKSHOP_MAX_THUMB)?)) } catch {
+                std.sys.IoError { .. } => .None
+            }
+            if got is .Some(b) && !b.is_empty() {
+                cached = .Some(move b)
+                break
+            }
+        }
+    }
+    let fresh = cached.is_none()
+    let bytes = match move cached {
+        .Some(b) => move b
+        .None => {
+            if !thumbnail_url_allowed(job.url) { return .None }
+            let .Some(b) = win_https_get_bytes(thumbnail_request_url(job.url), WORKSHOP_MAX_THUMB, 12000u32) else { return .None }
+            move b
+        }
+    }
+    let .Some(ext) = thumbnail_ext(bytes.view_of()) else { return .None }
+    let picture = try { image.decode(bytes.view_of(), image.Caps.default())? } catch {
+        err => {
+            std.sys.Stdio.eprintln("Workshop preview ${job.id} is not readable: ${std.text.show(err)}")
+            return .None
+        }
+    }
+    if fresh && cache_dir is .Some(dir) {
+        let _ = try {
+            std.sys.Fs.make_dir_all(dir)?
+            std.sys.Fs.write("${dir}\\${job.id}.$ext", bytes)?
+            true
+        } catch {
+            std.sys.IoError { .. } => false
+        }
+    }
+    let w = picture.w.to_u64()
+    let h = picture.h.to_u64()
+    .Some(.WorkshopThumb { id: job.id, rgba: std.mem.take(mut picture.pixels), w, h })
+}
+
+pub fn workshop_cache_dir(local_app_data: Option<str>) -> Option<str> {
+    let .Some(base) = local_app_data else { return .None }
+    .Some("$base\\OpenARK\\workshop-cache")
+}
+
+/// Runs one command and returns what the window should apply.
+pub fn run_workshop_cmd(move cmd: WorkshopCmd, local_app_data: Option<str>) -> Vec<BackendEvent>
+    needs { std.tasks.Tasks, std.sys.Fs, std.sys.Stdio, WinHostSys }
+{
+    let out: Vec<BackendEvent> = []
+    match move cmd {
+        .Page { query, page, generation } => {
+            let result = fetch_workshop_page(query, page)
+            out.push(.WorkshopPageReady { generation, page, result: move result })
+        }
+        .Scan { custom_ark_dir, known } => {
+            let found = detect_steam_install_with_override(local_app_data, custom_ark_dir)
+            let missing: Vec<u64> = []
+            for m in found.installed_mods {
+                if !known.contains(m.id) { missing.push(m.id) }
+            }
+            out.push(.SteamReady(move found))
+            if !missing.is_empty() { out.push(.WorkshopKnown(fetch_workshop_items(missing))) }
+        }
+        .Thumbs(jobs) => {
+            let dir = workshop_cache_dir(local_app_data)
+            let loaded = std.tasks.par_map(jobs, |job: ThumbJob| { load_thumbnail(job, dir) })
+            for one in move loaded {
+                if one is .Some(ev) { out.push(move ev) }
+            }
+        }
+    }
+    out
+}
+
+pub fn run_workshop_worker(
+    cmds: std.sync.Channel<WorkshopCmd>,
+    events: std.sync.Sink<BackendEvent>,
+    local_app_data: Option<str>,
+) needs { std.tasks.Tasks, std.sys.Fs, std.sys.Stdio, WinHostSys } {
+    loop {
+        let cmd = try { cmds.recv()? } catch { std.sync.ChannelClosed { .. } => break }
+        for ev in move run_workshop_cmd(move cmd, local_app_data) {
+            let _ = events.try_send(move ev)
+        }
+    }
+}
+
+/// What the browser is waiting for, taken from the model: a disk rescan, the next batch and the
+/// previews of the cards on screen.
+pub fn workshop_commands(mut s: AppState) -> Vec<WorkshopCmd> {
+    let out: Vec<WorkshopCmd> = []
+    if s.workshop.rescan {
+        s.workshop.rescan = false
+        let known: Vec<u64> = []
+        for m in s.workshop.known { known.push(m.id) }
+        out.push(.Scan { custom_ark_dir: s.config.custom_ark_dir.clone(), known: move known })
+    }
+    if std.mem.replace(mut s.workshop.pending, .None) is .Some(req) {
+        out.push(.Page { query: req.query.clone(), page: req.page, generation: req.generation })
+    }
+    let jobs = s.wanted_thumbs()
+    if !jobs.is_empty() {
+        for job in jobs { s.workshop.thumbs_asked.insert(job.id) }
+        out.push(.Thumbs(move jobs))
+    }
+    out
+}
+
+/// Uploads a decoded preview, or passes any other event on to the model.
+pub fn apply_app_event(mut s: AppState, mut sh: ui.Window, move ev: BackendEvent) needs { ui.WindowHost } {
+    match move ev {
+        .WorkshopThumb { id, rgba, w, h } => {
+            let image_id = sh.upload_image(rgba.view_of(), w, h)
+            if !image_id.is_none() { s.workshop.thumbs.insert(id, image_id) }
+        }
+        other => apply_backend_event(mut s, move other)
+    }
+}
+
+/// Frees previews that are off screen once many have piled up.
+pub fn trim_thumbnails(mut s: AppState, mut sh: ui.Window) needs { ui.WindowHost } {
+    if s.workshop.thumbs.len() <= 96 { return }
+    let shown = s.visible_mod_ids()
+    let drop: Vec<u64> = []
+    for id in s.workshop.thumbs.keys_view() {
+        if !shown.contains(id) { drop.push(id) }
+    }
+    for id in drop {
+        if s.workshop.thumbs.remove(id) is .Some(image_id) { sh.release_image(image_id) }
+        let _ = s.workshop.thumbs_asked.remove(id)
+    }
+}

@@ -1092,6 +1092,7 @@ priv fn pack_ark_post_process_params(ms: MapSkySettings) -> Vec<u8> {
     write_f32_le(mut ps, 188u64, ms.vignette_intensity)
     write_f32_le(mut ps, 192u64, if ms.has_cooked_sky_sh { 1.0f32 } else { 0.0f32 })
     for i in 0u64..28u64 { write_f32_le(mut ps, 196u64 + i * 4u64, ms.cooked_sky_sh[i]) }
+    write_f32_le(mut ps, 312u64, ms.shadow_distance_m)
     pp
 }
 
@@ -1101,7 +1102,7 @@ priv fn pack_ark_post_process_params(ms: MapSkySettings) -> Vec<u8> {
 pub fn update_ark_post_process_for_scene(mut gpu_passes: GpuWorldPasses, ms: MapSkySettings) needs { ArkWgpuHost, WgpuFfi } {
     let pp = pack_ark_post_process_params(ms)
     let empty = Vec.new<u8>()
-    let _ = ArkWgpuHost.set_post_process(empty.view_of(), 0u32, 0u32, pp.view_of()[0u64..192u64])
+    let _ = ArkWgpuHost.set_post_process(empty.view_of(), 0u32, 0u32, pp.view_of())
     let cr = if ms.has_cloud_curve { ms.curve_cloud_r } else { 1.0f32 }
     let cg = if ms.has_cloud_curve { ms.curve_cloud_g } else { 1.0f32 }
     let cbl = if ms.has_cloud_curve { ms.curve_cloud_b } else { 1.0f32 }
@@ -1136,7 +1137,7 @@ pub fn upload_ark_post_process_and_clouds(
             }
         }
     }
-    let _ = ArkWgpuHost.set_post_process(lut_rgba.view_of(), lut_w, lut_h, pp.view_of()[0u64..192u64])
+    let _ = ArkWgpuHost.set_post_process(lut_rgba.view_of(), lut_w, lut_h, pp.view_of())
 
     let ark_root = std.path.parent(sg_dir) ?? ""
     // BloomDirtMask referenced by Global_PostProcess_Blueprint_C

@@ -27,6 +27,7 @@ pub enum SortBy {
 
 @derive(Copy, Eq, Show)
 pub enum ModTab {
+    Workshop
     SelectedServer
     Missing
     Installed
@@ -107,6 +108,17 @@ pub enum Msg {
     ClusterImportClear
     ClusterImportSubmit
     SetModTab(ModTab)
+    SetModSort(ModSort)
+    SetModFilter(ModStatusFilter)
+    ModSearchFocus
+    ModSearchBlur
+    ModSearchChar(u32)
+    ModSearchBackspace
+    ModSearchClear
+    ModSearchSubmit
+    ModSearchPaste
+    OpenModDetail(u64)
+    CloseModDetail
     ModPagePrev
     ModPageNext
     OpenWorkshopMod(u64)
@@ -465,7 +477,8 @@ pub struct AppState {
     pub server_page: u64 = 0u64
 
     // Universal Mods Manager & Server Mod Sync Queue
-    pub mod_tab: ModTab = .SelectedServer
+    pub mod_tab: ModTab = .Workshop
+    pub workshop: WorkshopBrowser = WorkshopBrowser {}
     pub mod_page: u64 = 0u64
     pub copied_mod_ids: bool = false
     pub copied_single_mod: Option<u64> = .None
@@ -564,7 +577,6 @@ pub struct AppState {
     pub pending_host_stop_pid: Option<u32> = .None
     pub pending_host_status_pid: Option<u32> = .None
     pub pending_rcon_exec: Option<PendingRconExec> = .None
-    pub pending_studio_launch: Option<StudioLaunchPlan> = .None
     pub pending_mod_audit: Option<AuditPackPlan> = .None
     pub pw_paste_requested: bool = false
     pub add_paste_requested: bool = false
@@ -586,7 +598,7 @@ pub struct AppState {
 }
 
 pub fn AppState.has_text_modal_or_focus(s: AppState) -> bool {
-    s.tiny.open || s.battleye_join.is_some() || s.pw_modal_open || s.add_modal_open || s.cluster_modal_open || s.panel_modal_open || s.search_focused || s.host_focus != .None || s.studio.focus != .None
+    s.tiny.open || s.battleye_join.is_some() || s.pw_modal_open || s.add_modal_open || s.cluster_modal_open || s.panel_modal_open || s.search_focused || s.workshop.focused || s.host_focus != .None || s.studio.focus != .None
 }
 
 pub fn AppState.server_key_at(s: AppState, idx: u64) -> str {
@@ -1155,6 +1167,80 @@ pub fn AppState.play_rail_indices(s: AppState) -> Vec<u64> {
     out
 }
 
+/// What opening the current Mods tab needs: the first Workshop batch, and a fresh look at disk.
+pub fn AppState.enter_mod_tab(mut s: AppState) {
+    if s.mod_tab == .Workshop {
+        s.workshop.rescan = true
+        if s.workshop.page == 0 && !s.workshop.loading { s.workshop.search() }
+    } else if s.mod_tab == .Installed {
+        s.workshop.rescan = true
+    }
+}
+
+/// The browser list of the Workshop or Installed tab, filtered and sorted.
+pub fn AppState.browser_rows(s: AppState) -> Vec<WorkshopMod> {
+    if s.mod_tab == .Workshop {
+        filter_sort_mods(s.workshop.rows, s.steam.installed_mods, s.workshop.filter, s.workshop.sort, "")
+    } else {
+        let mine = local_workshop_rows(s.steam.installed_mods, s.workshop.known)
+        filter_sort_mods(mine, s.steam.installed_mods, s.workshop.filter, s.workshop.sort, s.workshop.query)
+    }
+}
+
+/// Ids of the cards (and open item) the Mods page is showing.
+pub fn AppState.visible_mod_ids(s: AppState) -> Vec<u64> {
+    let ids: Vec<u64> = []
+    if s.page != .Mods { return ids }
+    if s.workshop.detail is .Some(id) {
+        ids.push(id)
+        return ids
+    }
+    if !s.shows_mod_browser() { return ids }
+    let rows = s.browser_rows()
+    let start = s.clamped_mod_page(rows.len()) * MODS_PER_PAGE
+    for i in start..std.num.min<u64>(rows.len(), start + MODS_PER_PAGE) { ids.push(rows[i].id) }
+    ids
+}
+
+pub fn AppState.clamped_mod_page(s: AppState, total: u64) -> u64 {
+    let max_page = if total == 0 { 0u64 } else { (total - 1) / MODS_PER_PAGE }
+    std.num.min<u64>(s.mod_page, max_page)
+}
+
+pub fn AppState.wanted_thumbs(s: AppState) -> Vec<ThumbJob> {
+    let jobs: Vec<ThumbJob> = []
+    for id in s.visible_mod_ids() {
+        if s.workshop.thumbs.contains(id) || s.workshop.thumbs_asked.contains(id) { continue }
+        let item = s.workshop_item(id)
+        if !item.preview_url.is_empty() { jobs.push(ThumbJob { id, url: item.preview_url.clone() }) }
+    }
+    jobs
+}
+
+pub fn AppState.shows_mod_browser(s: AppState) -> bool {
+    s.mod_tab == .Workshop || s.mod_tab == .Installed
+}
+
+pub fn AppState.mod_row_count(s: AppState) -> u64 {
+    if s.shows_mod_browser() { s.browser_rows().len() } else { s.ordered_matching_mod_indices().len() }
+}
+
+/// Steam's facts for one item: the browsed row, else what was fetched for a local mod.
+pub fn AppState.workshop_item(s: AppState, id: u64) -> WorkshopMod {
+    for m in s.workshop.rows {
+        if m.id == id { return m.copy_of() }
+    }
+    for m in s.workshop.known {
+        if m.id == id { return m.copy_of() }
+    }
+    let item = WorkshopMod { id, name: "Workshop item ${id}" }
+    if find_mod_idx(s.mods, id) is .Some(i) { item.name = s.mods[i].name.clone() }
+    for m in s.steam.installed_mods {
+        if m.id == id { item.updated = m.updated }
+    }
+    item
+}
+
 pub fn AppState.selected_server_has_mod(s: AppState, mod_id: u64) -> bool {
     if s.selected_server >= s.servers.len() { return false }
     for mid in s.servers[s.selected_server].mod_ids {
@@ -1171,6 +1257,7 @@ pub fn AppState.mod_matches(s: AppState, idx: u64) -> bool {
         .Missing => s.selected_server_has_mod(m.id) && !m.installed
         .Installed => m.installed
         .AllDiscovered => true
+        .Workshop => false
     }
 }
 
@@ -1217,6 +1304,8 @@ pub fn AppState.selected_server_mod_sync_stats(s: AppState) -> ModSyncStats {
 pub fn AppState.ordered_matching_mod_indices(s: AppState) -> Vec<u64> {
     let out: Vec<u64> = []
     match s.mod_tab {
+        // The Workshop tab lists `AppState.browser_rows`.
+        .Workshop => {}
         .SelectedServer => {
             if s.selected_server < s.servers.len() {
                 let sv = s.servers[s.selected_server]
@@ -1321,6 +1410,9 @@ pub fn AppState.mod_ids_for_audit_pack(s: AppState) -> Vec<u64> {
 /// Returns Workshop mod IDs for the active `ModTab` (used by one-click Copy Mod IDs).
 pub fn AppState.visible_mod_ids_for_copy(s: AppState) -> Vec<u64> {
     let ids: Vec<u64> = []
+    if s.mod_tab == .Workshop {
+        for m in s.browser_rows() { ids.push(m.id) }
+    }
     for mi in s.ordered_matching_mod_indices() {
         ids.push(s.mods[mi].id)
     }
@@ -1522,6 +1614,10 @@ priv fn recompute_server_downloads(mut s: AppState) {
 }
 
 priv fn merge_steam_detection(mut s: AppState, move det: SteamDetection) {
+    // A mod removed since the last look is no longer installed.
+    for old in s.steam.installed_mods {
+        if find_mod_idx(s.mods, old.id) is .Some(mi) { s.mods[mi].installed = false }
+    }
     for im in det.installed_mods {
         if find_mod_idx(s.mods, im.id) is .Some(mi) {
             s.mods[mi].installed = true
@@ -1613,8 +1709,18 @@ priv fn apply_a2s_reply_to_idx(mut s: AppState, idx: u64, move reply: Option<Liv
 pub fn apply_backend_event(mut s: AppState, move ev: BackendEvent) {
     match move ev {
         .SteamReady(det) => merge_steam_detection(mut s, move det)
+        .WorkshopPageReady { generation, page, result } => s.workshop.apply_page(generation, page, move result)
+        .WorkshopKnown(items) => s.workshop.remember(move items)
+        // The window uploads pixels before events reach the model.
+        .WorkshopThumb { id, rgba, w, h } => {}
         .LocalToolsReady { client_tool, server_tool, studio_tool } => { s.client_tool = move client_tool; s.server_tool = move server_tool; s.studio_tool = move studio_tool }
-        .StudioAssetsReady(items) => { s.studio.assets = move items; s.studio.assets_scanned = true }
+        .StudioAssetsReady(scan) => {
+            s.studio.not_installed_mods = scan.not_installed_mods
+            s.studio.assets = scan.items.clone()
+            s.studio.assets_scanned = true
+            s.refilter_studio_assets()
+        }
+        .BloodClientReady(tool) => { s.client_tool = move tool }
         .WorldSliceFinished(res) => apply_world_slice_result(mut s, move res)
         .ModValidated(rep) => apply_mod_validation_result(mut s, move rep)
         .PublicServersReady(records) => {
@@ -2026,6 +2132,7 @@ pub fn resume_pending_join(mut s: AppState) -> bool {
 pub fn update_state(mut s: AppState, move msg: Msg, move cmds: ui.Cmds<Msg>) -> ui.Cmds<Msg> {
     match msg {
         .OpenPage(p) => {
+            if p == .Studio { s.request_studio_scan() }
             s.page = p
             s.selected_feature = .None
             s.search_focused = false
@@ -2033,6 +2140,9 @@ pub fn update_state(mut s: AppState, move msg: Msg, move cmds: ui.Cmds<Msg>) -> 
             s.uninstall_confirm_armed = false
             s.copied_invite_server = .None
             s.host_copied_kind = 0u8
+            s.workshop.focused = false
+            s.workshop.detail = .None
+            if p == .Mods { s.enter_mod_tab() }
         }
         .SelectServer(i) => {
             if i < s.servers.len() {
@@ -2421,14 +2531,58 @@ pub fn update_state(mut s: AppState, move msg: Msg, move cmds: ui.Cmds<Msg>) -> 
             s.mod_page = 0u64
             s.copied_mod_ids = false
             s.copied_single_mod = .None
+            s.workshop.detail = .None
+            s.workshop.focused = false
+            s.enter_mod_tab()
         }
+        .SetModSort(sort) => { s.workshop.sort = sort; s.mod_page = 0 }
+        .SetModFilter(filter) => { s.workshop.filter = filter; s.mod_page = 0 }
+        .ModSearchFocus => { s.workshop.focused = true }
+        .ModSearchBlur => { s.workshop.focused = false }
+        .ModSearchChar(ch) => {
+            if s.workshop.focused {
+                s.workshop.query = append_text_scalar(s.workshop.query, ch, 64u64)
+                s.workshop.typed = true
+                s.mod_page = 0
+            }
+        }
+        .ModSearchBackspace => {
+            if s.workshop.focused {
+                s.workshop.query = pop_last_byte(s.workshop.query)
+                s.workshop.typed = true
+                s.mod_page = 0
+            }
+        }
+        .ModSearchClear => {
+            s.workshop.query = ""
+            s.workshop.typed = false
+            s.workshop.focused = false
+            s.mod_page = 0
+            if s.mod_tab == .Workshop && !s.workshop.loaded_query.is_empty() { s.workshop.search() }
+        }
+        .ModSearchSubmit => {
+            s.workshop.focused = false
+            s.mod_page = 0
+            if s.mod_tab == .Workshop {
+                s.workshop.search()
+                s.workshop.rescan = true
+            }
+        }
+        .ModSearchPaste => { s.workshop.paste_requested = true }
+        .OpenModDetail(mod_id) => {
+            s.workshop.detail = .Some(mod_id)
+            s.workshop.focused = false
+        }
+        .CloseModDetail => { s.workshop.detail = .None }
         .ModPagePrev => {
             if s.mod_page > 0u64 { s.mod_page -= 1u64 }
         }
         .ModPageNext => {
-            let total = s.ordered_matching_mod_indices().len()
+            let total = s.mod_row_count()
             let max_page = if total == 0u64 { 0u64 } else { (total - 1u64) / MODS_PER_PAGE }
             if s.mod_page < max_page { s.mod_page += 1u64 }
+            // Fetch the next Steam batch before the player reaches the last loaded page.
+            if s.mod_tab == .Workshop && (s.mod_page + 2) * MODS_PER_PAGE >= total { s.workshop.load_more() }
         }
         .OpenWorkshopMod(mod_id) => {
             if mod_id > 0u64 {
@@ -2473,6 +2627,7 @@ pub fn update_state(mut s: AppState, move msg: Msg, move cmds: ui.Cmds<Msg>) -> 
                     .SelectedServer => "${ids.len()} server mod ID(s)"
                     .Installed => "${ids.len()} installed mod ID(s)"
                     .AllDiscovered => "${ids.len()} discovered mod ID(s)"
+                    .Workshop => "${ids.len()} Workshop mod ID(s)"
                 }
                 s.copied_mod_ids = true
                 s.copied_single_mod = .None
@@ -2499,6 +2654,8 @@ pub fn update_state(mut s: AppState, move msg: Msg, move cmds: ui.Cmds<Msg>) -> 
             }
         }
         .InspectServerMods => {
+            s.workshop.focused = false
+            s.workshop.detail = .None
             s.page = .Mods
             s.mod_tab = .SelectedServer
             s.mod_page = 0u64

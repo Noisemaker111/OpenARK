@@ -21,7 +21,8 @@ pub const INBOX_TAG_AUDIT: u32 = 12u32
 pub enum BackendEvent {
     SteamReady(SteamDetection)
     LocalToolsReady { client_tool: DetectedTool, server_tool: DetectedTool, studio_tool: DetectedTool }
-    StudioAssetsReady(Vec<CookedAssetItem>)
+    StudioAssetsReady(StudioScan)
+    BloodClientReady(DetectedTool)
     WorldSliceFinished(WorldSliceResult)
     ModValidated(BuiltinModValidation)
     PublicServersReady(Vec<PublicServerRecord>)
@@ -56,6 +57,11 @@ pub enum BackendEvent {
     UpdateStaged { tag: str, message: str }
     ModPackAuditReady(ModPackAuditSummary)
     Tiny(TinyEvent)
+    WorkshopPageReady { generation: u64, page: u64, result: Result<WorkshopPage, str> }
+    /// Steam's facts for items on this PC.
+    WorkshopKnown(Vec<WorkshopMod>)
+    /// A decoded preview, ready to upload.
+    WorkshopThumb { id: u64, rgba: Vec<u8>, w: u64, h: u64 }
 }
 
 /// One live-verified server entry in `LiveSnapshot` (used by `--status --json` and `--screenshot-all`).

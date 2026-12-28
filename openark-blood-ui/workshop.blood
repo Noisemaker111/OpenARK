@@ -1,0 +1,503 @@
+namespace openark_ui
+
+// The Mods tab's Steam Workshop browser, as the v0.1.x app had it (`installer/src/workshop.rs`,
+// `gui/{library,scroll}.rs`): public browse pages over HTTPS with no API key, search, sorting,
+// item details, and each item's install state from the player's own Steam files. Read-only: Steam
+// owns subscribing, downloading and removing.
+
+/// Rows Steam returns per browse page.
+pub const WORKSHOP_PAGE_SIZE: u64 = 30
+/// Wait after the last keystroke before asking Steam.
+pub const WORKSHOP_SEARCH_DEBOUNCE_NS: u64 = 400_000_000
+pub const WORKSHOP_MAX_HTML: u64 = 2_097_152
+pub const WORKSHOP_MAX_THUMB: u64 = 1_048_576
+
+pub struct WorkshopMod {
+    pub id: u64
+    pub name: str = ""
+    pub summary: str = ""
+    pub categories: str = ""
+    pub preview_url: str = ""
+    /// Steam-published file size. Never mixed with the bytes on disk.
+    pub download_bytes: u64 = 0
+    pub published: u64 = 0
+    pub updated: u64 = 0
+    pub subscribers: u64 = 0
+    pub favorites: u64 = 0
+}
+
+pub fn WorkshopMod.copy_of(m: WorkshopMod) -> WorkshopMod {
+    WorkshopMod {
+        id: m.id
+        name: m.name.clone()
+        summary: m.summary.clone()
+        categories: m.categories.clone()
+        preview_url: m.preview_url.clone()
+        download_bytes: m.download_bytes
+        published: m.published
+        updated: m.updated
+        subscribers: m.subscribers
+        favorites: m.favorites
+    }
+}
+
+pub struct WorkshopPage {
+    pub rows: Vec<WorkshopMod>
+    /// Steam's result count for the query, when it sends one.
+    pub total: Option<u64>
+    /// Records Steam sent, before other games' and banned items are dropped.
+    pub received: u64
+}
+
+@derive(Copy, Eq, Show)
+pub enum ModSort {
+    Popular
+    Name
+    Updated
+}
+
+@derive(Copy, Eq, Show)
+pub enum ModStatusFilter {
+    All
+    Installed
+    Updates
+}
+
+@derive(Copy, Eq, Show)
+pub enum ModStatus {
+    UpdateAvailable
+    Installed
+    LocalCopy
+    Downloaded
+    NotInstalled
+}
+
+pub fn ModStatus.label(s: ModStatus) -> str {
+    match s {
+        .UpdateAvailable => "UPDATE AVAILABLE"
+        .Installed => "INSTALLED"
+        .LocalCopy => "LOCAL COPY"
+        .Downloaded => "DOWNLOADED"
+        .NotInstalled => "NOT INSTALLED"
+    }
+}
+
+/// An item's state from what Steam and the ARK folder hold.
+pub fn mod_status(local: Vec<InstalledModInfo>, id: u64) -> ModStatus {
+    for m in local {
+        if m.id != id { continue }
+        if m.outdated { return .UpdateAvailable }
+        if m.in_game_mods_dir && m.in_workshop_dir { return .Installed }
+        if m.in_game_mods_dir { return .LocalCopy }
+        if m.in_workshop_dir { return .Downloaded }
+    }
+    .NotInstalled
+}
+
+pub fn workshop_browse_url(query: str, page: u64) -> str {
+    let p = if page == 0 { 1u64 } else { page }
+    let url = "https://steamcommunity.com/workshop/browse/?appid=${ASE_APP_ID}&browsesort=trend&section=readytouseitems&p=${p}&numperpage=${WORKSHOP_PAGE_SIZE}"
+    let q = query.trim()
+    if q.is_empty() { return url }
+    "${url}&searchtext=${percent_encode(q)}"
+}
+
+priv fn percent_encode(s: str) -> str {
+    let out = std.bytes.Bytes.with_capacity(s.len())
+    let digits = "0123456789ABCDEF"
+    for i in 0..s.len() {
+        let b = s.byte(i)
+        let plain = (b >= 'a' && b <= 'z') || (b >= 'A' && b <= 'Z') || (b >= '0' && b <= '9')
+            || b == '-' || b == '_' || b == '.' || b == '~'
+        if plain {
+            out.push_byte(b)
+        } else {
+            out.push_byte('%')
+            out.push_byte(digits.byte((b >> 4u8).to_u64()))
+            out.push_byte(digits.byte((b & 15u8).to_u64()))
+        }
+    }
+    out.into_str_lossy()
+}
+
+/// Whitespace collapsed, `[bbcode]` and control characters dropped, at most `max` bytes.
+priv fn plain_text(raw: str, max: u64) -> str {
+    let out = std.bytes.Bytes.with_capacity(std.num.min<u64>(raw.len(), max + 4))
+    let in_tag = false
+    let space = false
+    for i in 0..raw.len() {
+        let b = raw.byte(i)
+        if in_tag {
+            if b == ']' { in_tag = false }
+            continue
+        }
+        if b == '[' {
+            in_tag = true
+            space = true
+            continue
+        }
+        if b <= 32u8 || b == 127u8 {
+            space = true
+            continue
+        }
+        // Stop on a character boundary once full.
+        if out.len() >= max && (b & 0xC0u8) != 0x80u8 { break }
+        if space && !out.is_empty() { out.push_byte(' ') }
+        space = false
+        out.push_byte(b)
+    }
+    out.into_str_lossy()
+}
+
+/// The result page a browse response embeds as `valve-ssr-data`. Links in descriptions point at
+/// unrelated items, so only this data is read. `.None` when Steam sent anything else.
+pub fn parse_workshop_browse(html: str) -> Option<WorkshopPage> {
+    let at = html.find("id=\"valve-ssr-data\"") catch { NotFound { .. } => return .None }
+    let open = html.find_from(">", at) catch { NotFound { .. } => return .None }
+    let close = html.find_from("</script>", open) catch { NotFound { .. } => return .None }
+    let raw = html[(open + 1)..close].clone()
+    try {
+        let outer_bytes = std.bytes.of_str(raw)
+        let outer = std.json.Cursor.new(outer_bytes.view_of())
+        let query_data = outer.field("renderContext")?.field("queryData")?.as_str()?
+        let inner_bytes = std.bytes.of_str(query_data)
+        let queries = std.json.Cursor.new(inner_bytes.view_of()).field("queries")?
+        loop {
+            let .Some(query) = queries.next_elem()? else { break }
+            let .Some(state) = query.opt_field("state")? else { continue }
+            let .Some(data) = state.opt_field("data")? else { continue }
+            let has_page = try { data.opt_field("current_page")?.is_some() } catch { std.json.Bad { .. } => false }
+            if !has_page { continue }
+            let .Some(results) = data.opt_field("results")? else { continue }
+            let total: Option<u64> = if data.opt_field("total_count")? is .Some(t) { .Some(t.as_u64()?) } else { .None }
+            let page = WorkshopPage { rows: [], total, received: 0 }
+            let list = results
+            loop {
+                let .Some(row) = list.next_elem()? else { break }
+                page.received += 1
+                if parse_browse_row(row) is .Some(m) { page.rows.push(move m) }
+            }
+            return .Some(move page)
+        }
+        .None
+    } catch {
+        std.json.Bad { .. } => .None
+    }
+}
+
+priv fn parse_browse_row(row: std.json.Cursor) -> Option<WorkshopMod> {
+    if parse_u64_json_field(row, "consumer_appid") != ASE_APP_ID { return .None }
+    let banned = try { row.bool_or("banned", false)? } catch { std.json.Bad { .. } => false }
+    if banned { return .None }
+    let id = parse_u64_json_field(row, "publishedfileid")
+    let name = plain_text_title(json_opt_str_field(row, "title") ?? "")
+    if id == 0 || name.is_empty() { return .None }
+    .Some(WorkshopMod {
+        id
+        name
+        summary: plain_text(json_opt_str_field(row, "short_description") ?? "", 700)
+        categories: row_categories(row, "display_name")
+        preview_url: json_opt_str_field(row, "preview_url") ?? ""
+        download_bytes: parse_u64_json_field(row, "file_size")
+        published: parse_u64_json_field(row, "time_created")
+        updated: parse_u64_json_field(row, "time_updated")
+        subscribers: parse_u64_json_field(row, "subscriptions")
+        favorites: parse_u64_json_field(row, "favorited")
+    })
+}
+
+/// A title keeps its `[5x]` style brackets; only control characters and extra space go.
+priv fn plain_text_title(raw: str) -> str {
+    let out = std.bytes.Bytes.with_capacity(raw.len())
+    for i in 0..raw.len() {
+        let b = raw.byte(i)
+        if out.len() >= 160 && (b & 0xC0u8) != 0x80u8 { break }
+        if b >= 32u8 && b != 127u8 { out.push_byte(b) }
+    }
+    out.into_str_lossy().trim()
+}
+
+/// Up to three category tags, without the `Mod` every item carries.
+priv fn row_categories(row: std.json.Cursor, key: str) -> str {
+    let names: Vec<str> = []
+    try {
+        if row.opt_field("tags")? is .Some(tags) {
+            let list = tags
+            loop {
+                let .Some(tag) = list.next_elem()? else { break }
+                let name = json_opt_str_field(tag, key) ?? ""
+                if !name.is_empty() && name != "Mod" && names.len() < 3 { names.push(name) }
+            }
+        }
+    } catch {
+        std.json.Bad { .. } => return ""
+    }
+    std.text.join(names, " · ")
+}
+
+/// The same facts for items already on this PC, from `ISteamRemoteStorage/GetPublishedFileDetails`.
+pub fn parse_workshop_item_details(body: str) -> Vec<WorkshopMod> {
+    let out: Vec<WorkshopMod> = []
+    try {
+        let bytes = std.bytes.of_str(body)
+        let root = std.json.Cursor.new(bytes.view_of())
+        let list = root.field("response")?.field("publishedfiledetails")?
+        loop {
+            let .Some(item) = list.next_elem()? else { break }
+            if parse_u64_json_field(item, "result") != 1 { continue }
+            let id = parse_u64_json_field(item, "publishedfileid")
+            let name = plain_text_title(json_opt_str_field(item, "title") ?? "")
+            if id == 0 || name.is_empty() { continue }
+            out.push(WorkshopMod {
+                id
+                name
+                summary: plain_text(json_opt_str_field(item, "description") ?? "", 700)
+                categories: row_categories(item, "tag")
+                preview_url: json_opt_str_field(item, "preview_url") ?? ""
+                download_bytes: parse_u64_json_field(item, "file_size")
+                published: parse_u64_json_field(item, "time_created")
+                updated: parse_u64_json_field(item, "time_updated")
+                subscribers: parse_u64_json_field(item, "subscriptions")
+                favorites: parse_u64_json_field(item, "favorited")
+            })
+        }
+    } catch {
+        std.json.Bad { .. } => return []
+    }
+    out
+}
+
+/// One POST's form body for up to 32 ids.
+pub fn workshop_details_form(ids: Vec<u64>) -> str {
+    let form = std.bytes.Bytes.with_capacity(256)
+    form.push_str("itemcount=")
+    form.push_u64(ids.len())
+    for i in 0..ids.len() {
+        form.push_str("&publishedfileids[")
+        form.push_u64(i)
+        form.push_str("]=")
+        form.push_u64(ids[i])
+    }
+    form.into_str_lossy()
+}
+
+/// Another batch exists while Steam's total (or, without one, a full page) says so.
+pub fn workshop_has_more(loaded: u64, total: Option<u64>, received: u64) -> bool {
+    if received == 0 { return false }
+    match total {
+        .Some(t) => loaded < t
+        .None => received >= WORKSHOP_PAGE_SIZE
+    }
+}
+
+pub fn thumbnail_url_allowed(url: str) -> bool {
+    if !url.starts_with("https://") { return false }
+    let rest = url[8..url.len()].clone()
+    let end = rest.find("/") catch { NotFound { .. } => rest.len() }
+    let host = rest[0..end].clone()
+    host.ends_with(".steamusercontent.com") || host.ends_with(".steamstatic.com")
+}
+
+/// Steam's image server scales the preview to the card's size.
+pub fn thumbnail_request_url(url: str) -> str {
+    let end = url.find("?") catch { NotFound { .. } => url.len() }
+    "${url[0..end]}?imw=160&imh=160&ima=fit&impolicy=Letterbox"
+}
+
+/// The cache file extension for real image bytes; `.None` for anything else.
+pub fn thumbnail_ext(b: [u8]) -> Option<str> {
+    if b.len() > 3 && b[0] == 0xFFu8 && b[1] == 0xD8u8 && b[2] == 0xFFu8 { return .Some("jpg") }
+    if b.len() > 4 && b[0] == 0x89u8 && b[1] == 'P' && b[2] == 'N' && b[3] == 'G' { return .Some("png") }
+    if b.len() > 4 && b[0] == 'G' && b[1] == 'I' && b[2] == 'F' && b[3] == '8' { return .Some("gif") }
+    if b.len() > 12 && b[0] == 'R' && b[1] == 'I' && b[2] == 'F' && b[3] == 'F'
+        && b[8] == 'W' && b[9] == 'E' && b[10] == 'B' && b[11] == 'P' { return .Some("webp") }
+    .None
+}
+
+/// "Mon YYYY" (UTC) for a Unix time, "—" when unknown.
+pub fn mon_year(ts: u64) -> str {
+    if ts == 0 { return "—" }
+    // Civil-from-days (Howard Hinnant), counted from 0000-03-01.
+    let z = ts / 86400 + 719468
+    let era = z / 146097
+    let doe = z - era * 146097
+    let yoe = (doe - doe / 1460 + doe / 36524 - doe / 146096) / 365
+    let doy = doe - (365 * yoe + yoe / 4 - yoe / 100)
+    let mp = (5 * doy + 2) / 153
+    let month = if mp < 10 { mp + 3 } else { mp - 9 }
+    let year = yoe + era * 400 + (if month <= 2 { 1u64 } else { 0u64 })
+    let names = "JanFebMarAprMayJunJulAugSepOctNovDec"
+    "${names[((month - 1) * 3)..(month * 3)]} ${year}"
+}
+
+/// Full counts to 999,999, then millions.
+pub fn count_label(n: u64) -> str {
+    if n == 0 { return "—" }
+    if n >= 1_000_000 {
+        let hundredths = (n % 1_000_000) / 10_000
+        let pad = if hundredths < 10 { "0" } else { "" }
+        return "${n / 1_000_000}.${pad}${hundredths}M"
+    }
+    if n >= 1_000 {
+        let low = n % 1_000
+        let pad = if low < 10 { "00" } else if low < 100 { "0" } else { "" }
+        return "${n / 1_000},${pad}${low}"
+    }
+    "$n"
+}
+
+priv fn name_less(a: WorkshopMod, b: WorkshopMod) -> std.Ordering {
+    ascii_lower(a.name).cmp(ascii_lower(b.name))
+}
+
+/// Filters by install state and (for the player's own mods) name or id, then sorts. `Popular`
+/// keeps the order the rows arrived in: Steam's trend order, or subscribers for local mods.
+pub fn filter_sort_mods(
+    rows: Vec<WorkshopMod>,
+    local: Vec<InstalledModInfo>,
+    filter: ModStatusFilter,
+    sort: ModSort,
+    name_query: str,
+) -> Vec<WorkshopMod> {
+    let q = ascii_lower(name_query.trim())
+    let out: Vec<WorkshopMod> = []
+    for m in rows {
+        let status = mod_status(local, m.id)
+        let keep = match filter {
+            .All => true
+            .Installed => status != .NotInstalled
+            .Updates => status == .UpdateAvailable
+        }
+        if !keep { continue }
+        if !q.is_empty() && !ascii_lower(m.name).contains(q) && "${m.id}" != q { continue }
+        out.push(m.copy_of())
+    }
+    match sort {
+        .Popular => {}
+        .Name => out.sort_by(|a: WorkshopMod, b: WorkshopMod| name_less(a, b))
+        .Updated => out.sort_by(|a: WorkshopMod, b: WorkshopMod| {
+            let by_time = b.updated.cmp(a.updated)
+            if by_time == .Equal { name_less(a, b) } else { by_time }
+        })
+    }
+    out
+}
+
+/// One batch to fetch; `generation` drops replies to a query the player has moved past.
+pub struct WorkshopRequest {
+    pub query: str
+    pub page: u64
+    pub generation: u64
+}
+
+/// The Mods tab's browser state.
+pub struct WorkshopBrowser {
+    /// The search box. Shared by the Workshop and Installed tabs.
+    pub query: str = ""
+    pub focused: bool = false
+    /// Query the loaded rows belong to.
+    pub loaded_query: str = ""
+    pub rows: Vec<WorkshopMod> = []
+    pub total: Option<u64> = .None
+    /// Last batch loaded; 0 before the first.
+    pub page: u64 = 0
+    pub more: bool = false
+    pub loading: bool = false
+    pub error: str = ""
+    pub generation: u64 = 0
+    pub sort: ModSort = .Popular
+    pub filter: ModStatusFilter = .All
+    pub pending: Option<WorkshopRequest> = .None
+    /// The query changed by typing; the main loop asks Steam once typing pauses.
+    pub typed: bool = false
+    /// Look at Steam's mod files and the ARK folder again.
+    pub rescan: bool = false
+    pub detail: Option<u64> = .None
+    /// Facts for items on this PC, by Workshop id.
+    pub known: Vec<WorkshopMod> = []
+    pub paste_requested: bool = false
+    /// Uploaded previews, and ids already asked for.
+    pub thumbs: Map<u64, ui.ImageId> = Map.new()
+    pub thumbs_asked: Set<u64> = Set.new()
+}
+
+/// Asks for page one of the typed query, replacing the loaded rows.
+pub fn WorkshopBrowser.search(mut b: WorkshopBrowser) {
+    b.generation += 1
+    b.loaded_query = b.query.trim()
+    b.rows.clear()
+    b.total = .None
+    b.page = 0
+    b.more = false
+    b.loading = true
+    b.error = ""
+    b.typed = false
+    b.detail = .None
+    b.pending = .Some(WorkshopRequest { query: b.loaded_query.clone(), page: 1, generation: b.generation })
+}
+
+/// Asks for the batch after the last one, once.
+pub fn WorkshopBrowser.load_more(mut b: WorkshopBrowser) {
+    if b.loading || !b.more || b.page == 0 { return }
+    b.loading = true
+    b.error = ""
+    b.pending = .Some(WorkshopRequest { query: b.loaded_query.clone(), page: b.page + 1, generation: b.generation })
+}
+
+/// Applies one batch. A stale reply changes nothing; a failed later batch keeps the loaded rows.
+pub fn WorkshopBrowser.apply_page(mut b: WorkshopBrowser, generation: u64, page: u64, move result: Result<WorkshopPage, str>) {
+    if generation != b.generation { return }
+    b.loading = false
+    match move result {
+        .Ok(batch) => {
+            if page <= 1 { b.rows.clear() }
+            for m in batch.rows {
+                let seen = for have in b.rows {
+                    if have.id == m.id { break true }
+                } else { false }
+                if !seen { b.rows.push(m.copy_of()) }
+            }
+            b.page = page
+            b.total = batch.total
+            b.more = workshop_has_more((page - 1) * WORKSHOP_PAGE_SIZE + batch.received, batch.total, batch.received)
+        }
+        .Err(why) => {
+            b.more = false
+            b.error = why
+        }
+    }
+}
+
+pub fn WorkshopBrowser.remember(mut b: WorkshopBrowser, move items: Vec<WorkshopMod>) {
+    for item in items {
+        let at = for i in 0..b.known.len() {
+            if b.known[i].id == item.id { break Option.Some(i) }
+        } else { .None }
+        match at {
+            .Some(i) => { b.known[i] = item.copy_of() }
+            .None => { b.known.push(item.copy_of()) }
+        }
+    }
+}
+
+/// The player's own mods as browser rows: Steam's facts where known, the local name otherwise.
+pub fn local_workshop_rows(local: Vec<InstalledModInfo>, known: Vec<WorkshopMod>) -> Vec<WorkshopMod> {
+    let out: Vec<WorkshopMod> = []
+    for m in local {
+        if !m.in_workshop_dir && !m.in_game_mods_dir { continue }
+        let row = for k in known {
+            if k.id == m.id { break Option.Some(k.copy_of()) }
+        } else { .None }
+        let item = match move row {
+            .Some(r) => move r
+            .None => WorkshopMod { id: m.id, name: if m.name.is_empty() { "Workshop item ${m.id}" } else { m.name.clone() } }
+        }
+        if item.updated == 0 { item.updated = m.updated }
+        out.push(move item)
+    }
+    out.sort_by(|a: WorkshopMod, b: WorkshopMod| {
+        let by_subs = b.subscribers.cmp(a.subscribers)
+        if by_subs == .Equal { name_less(a, b) } else { by_subs }
+    })
+    out
+}

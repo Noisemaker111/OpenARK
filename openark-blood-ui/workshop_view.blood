@@ -1,0 +1,215 @@
+namespace openark_ui
+
+// The Workshop browser on the Mods page: search bar, cards and the item view.
+
+priv fn status_color(status: ModStatus) -> ui.Color {
+    match status {
+        .UpdateAvailable => c_amber()
+        .Installed => c_good()
+        .LocalCopy => c_good()
+        .Downloaded => c_good()
+        .NotInstalled => c_ink3()
+    }
+}
+
+/// Published size for a download, bytes on disk once it is here; never mixed.
+priv fn honest_size(item: WorkshopMod, disk_bytes: u64) -> str {
+    if disk_bytes > 0 { return "${format_bytes_compact(disk_bytes)} on disk" }
+    if item.download_bytes > 0 { return "${format_bytes_compact(item.download_bytes)} download" }
+    "Size unknown"
+}
+
+priv fn disk_bytes(s: AppState, id: u64) -> u64 {
+    for m in s.steam.installed_mods {
+        if m.id == id { return m.local_bytes }
+    }
+    0
+}
+
+priv fn draw_thumb(s: AppState, mut v: ui.View<Msg>, id: u64, side: f32) {
+    match s.workshop.thumbs.lookup(id) {
+        .Some(image_id) => v.image("thumb", ui.Size { w: side, h: side }, image_id)
+        .None => {
+            let st = v.style(ui.Style { bg: .Some(c_bg()), border: .Some(c_line()), border_w: 1.0 })
+            v.rect("thumb_none", ui.Box { w: .Fixed(side), h: .Fixed(side), style: st })
+        }
+    }
+}
+
+priv fn draw_browser_bar(s: AppState, mut v: ui.View<Msg>, shown: u64) {
+    let b_query = s.workshop.query
+    let workshop = s.mod_tab == .Workshop
+    let box_st = v.style(ui.Style {
+        bg: .Some(c_bg())
+        border: .Some(if s.workshop.focused { c_cyan() } else { c_line_bright() })
+        border_w: 1.0
+        radius: 2.0
+        pad: ui.Insets.xy(10.0, 6.0)
+    })
+    v.row("ws_bar", ui.Box { w: .Fill, h: .Hug, gap: 8.0, align: .Center }) { mut v =>
+        v.row("ws_search", ui.Box { w: .Fixed(300.0), h: .Fixed(32.0), gap: 6.0, align: .Center, style: box_st }) { mut v =>
+            v.on_click(.ModSearchFocus)
+            if b_query.is_empty() {
+                v.text("ph", if workshop { "Search Workshop" } else { "Search my mods" }, st_body(mut v, 12.5, ui.FACE_REGULAR, if s.workshop.focused { c_ink2() } else { c_ink3() }))
+            } else {
+                v.text("q", trunc_label(b_query, 34), st_body(mut v, 12.5, ui.FACE_MEDIUM, c_ink()))
+            }
+        }
+        if workshop { draw_small_btn(mut v, "ws_go", "Search", true, false, .ModSearchSubmit) }
+        if !b_query.is_empty() { draw_small_btn(mut v, "ws_clear", "Clear", false, false, .ModSearchClear) }
+        draw_filter_pill(mut v, "wf_all", "All", s.workshop.filter == .All, .SetModFilter(.All))
+        draw_filter_pill(mut v, "wf_inst", "Installed", s.workshop.filter == .Installed, .SetModFilter(.Installed))
+        draw_filter_pill(mut v, "wf_upd", "Updates", s.workshop.filter == .Updates, .SetModFilter(.Updates))
+        v.spacer("ws_gap", .Fixed(10.0), .Fixed(1.0))
+        draw_filter_pill(mut v, "so_pop", "Popular", s.workshop.sort == .Popular, .SetModSort(.Popular))
+        draw_filter_pill(mut v, "so_name", "Name", s.workshop.sort == .Name, .SetModSort(.Name))
+        draw_filter_pill(mut v, "so_upd", "Updated", s.workshop.sort == .Updated, .SetModSort(.Updated))
+        v.space()
+        let count = if workshop && s.workshop.loading {
+            if s.workshop.page == 0 { "Loading Workshop…" } else { "Loading more…" }
+        } else if workshop && s.workshop.total is .Some(total) {
+            "${count_label(s.workshop.rows.len())} of ${count_label(total)} mods"
+        } else {
+            "$shown mods"
+        }
+        v.text("ws_count", count, st_mono(mut v, 11.5, c_ink2()))
+    }
+}
+
+priv fn draw_browser_card(s: AppState, mut v: ui.View<Msg>, item: WorkshopMod, wide: bool) {
+    let status = mod_status(s.steam.installed_mods, item.id)
+    let card_st = v.style(ui.Style {
+        bg: .Some(c_panel())
+        hover_bg: .Some(c_panel_hover())
+        border: .Some(if status == .UpdateAvailable { c_amber() } else { c_line() })
+        border_w: 1.0
+        radius: 2.0
+        clip_children: true
+    })
+    v.col_ix(item.id, ui.Box { w: .Fill, h: .Fill, gap: 6.0, justify: .SpaceBetween, pad: ui.Insets.all(if wide { 14.0 } else { 9.0 }), style: card_st }) { mut v =>
+        v.row("head", ui.Box { w: .Fill, h: .Hug, gap: 10.0 }) { mut v =>
+            draw_thumb(s, mut v, item.id, if wide { 72.0 } else { 48.0 })
+            v.col("t", ui.Box { w: .Fill, h: .Hug, gap: 4.0 }) { mut v =>
+                v.text("nm", trunc_label(item.name, if wide { 28 } else { 18 }), st_display_semi(mut v, if wide { 17.0 } else { 14.0 }, c_ink()))
+                draw_mod_status_pill(mut v, "st", status.label(), status_color(status))
+                v.text("sz", honest_size(item, disk_bytes(s, item.id)), st_mono(mut v, 11.0, c_ink2()))
+            }
+        }
+        if wide {
+            v.col("facts", ui.Box { w: .Fill, h: .Hug, gap: 4.0 }) { mut v =>
+                v.text("subs", "${count_label(item.subscribers)} subscribers · Updated ${mon_year(item.updated)}", st_body(mut v, 11.5, ui.FACE_REGULAR, c_ink3()))
+                v.text("sum", trunc_label(item.summary, 44), st_body(mut v, 11.5, ui.FACE_REGULAR, c_ink3()))
+            }
+        }
+        v.row("foot", ui.Box { w: .Fill, h: .Hug, gap: 6.0, align: .Center }) { mut v =>
+            draw_small_btn(mut v, "det", "Details", true, false, .OpenModDetail(item.id))
+            v.space()
+            draw_small_btn(mut v, "ws", "Workshop ↗", false, false, .OpenWorkshopMod(item.id))
+        }
+    }
+}
+
+priv fn draw_empty(mut v: ui.View<Msg>, title: str, body: str) {
+    let st = v.style(ui.Style { bg: .Some(c_panel()), border: .Some(c_line()), border_w: 1.0, radius: 2.0, pad: ui.Insets.all(24.0) })
+    v.col("mod_empty", ui.Box { w: .Fill, h: .Hug, gap: 6.0, style: st }) { mut v =>
+        v.text("et", title, st_display_semi(mut v, 16.0, c_ink()))
+        v.text("eb", body, st_body(mut v, 12.5, ui.FACE_REGULAR, c_ink3()))
+    }
+}
+
+/// The Workshop tab, and the player's own mods on the Installed tab.
+pub fn draw_mod_browser(s: AppState, mut v: ui.View<Msg>, rows: Vec<WorkshopMod>, row_h: f32, wide: bool) {
+    if s.workshop.focused {
+        v.key(ui.KeyIn.Escape, ui.Mods {}, .ModSearchBlur)
+        v.key(ui.KeyIn.Enter, ui.Mods {}, .ModSearchSubmit)
+        v.key(ui.KeyIn.Backspace, ui.Mods {}, .ModSearchBackspace)
+        v.key(ui.KeyIn.Space, ui.Mods {}, .ModSearchChar(32u32))
+        v.key(ui.KeyIn.Char { ch: 118u32 }, ui.Mods { ctrl: true }, .ModSearchPaste)
+        for ch in 33..127u32 {
+            v.key(ui.KeyIn.Char { ch }, ui.Mods {}, .ModSearchChar(ch))
+            v.key(ui.KeyIn.Char { ch }, ui.Mods { shift: true }, .ModSearchChar(ch))
+        }
+    } else if !s.has_text_modal_or_focus() {
+        v.key(ui.KeyIn.Char { ch: 47u32 }, ui.Mods {}, .ModSearchFocus)
+    }
+    draw_browser_bar(s, mut v, rows.len())
+    if s.mod_tab == .Workshop && !s.workshop.error.is_empty() {
+        v.row("ws_err", ui.Box { w: .Fill, h: .Hug, gap: 10.0, align: .Center }) { mut v =>
+            v.text("m", s.workshop.error, st_body(mut v, 12.5, ui.FACE_MEDIUM, c_bad()))
+            draw_small_btn(mut v, "ws_retry", "Try again", false, false, .ModSearchSubmit)
+            draw_small_btn(mut v, "ws_mine", "Show my mods", false, false, .SetModTab(.Installed))
+        }
+    }
+    if rows.is_empty() {
+        if s.mod_tab == .Workshop && s.workshop.loading {
+            draw_empty(mut v, "Loading Workshop…", "Asking Steam's public Workshop for ARK mods.")
+        } else if s.workshop.filter == .Updates {
+            draw_empty(mut v, "No mods with updates available", "Steam updates subscribed mods on its own while it runs.")
+        } else if s.workshop.filter == .Installed {
+            draw_empty(mut v, "No installed mods here", "Subscribe in the Steam Workshop and Steam downloads them.")
+        } else if s.mod_tab == .Installed && s.workshop.query.trim().is_empty() {
+            draw_empty(mut v, "No mods downloaded yet", "Switch to Workshop to browse.")
+        } else {
+            draw_empty(mut v, "No matching mods", "Try another search.")
+        }
+        return
+    }
+    let start = s.clamped_mod_page(rows.len()) * MODS_PER_PAGE
+    let count = std.num.min<u64>(rows.len() - start, MODS_PER_PAGE)
+    let gap = if wide { 16.0 } else { 12.0 }
+    let first = std.num.min<u64>(count, 4)
+    v.row("ws_row_1", ui.Box { w: .Fill, h: .Fixed(row_h), gap }) { mut v =>
+        for k in 0..first { draw_browser_card(s, mut v, rows[start + k], wide) }
+        for k in first..4u64 { v.spacer("a$k", .Fill, .Fixed(1.0)) }
+    }
+    // A narrow window has no room for a second row beside the audit card.
+    if count > 4 && (wide || (!s.mod_audit_running && s.mod_audit_report.is_none())) {
+        v.row("ws_row_2", ui.Box { w: .Fill, h: .Fixed(row_h), gap }) { mut v =>
+            for k in 4..count { draw_browser_card(s, mut v, rows[start + k], wide) }
+            for k in count..8u64 { v.spacer("b$k", .Fill, .Fixed(1.0)) }
+        }
+    }
+}
+
+/// One item: its facts, state and summary.
+pub fn draw_mod_detail(s: AppState, mut v: ui.View<Msg>, id: u64) {
+    let item = s.workshop_item(id)
+    let status = mod_status(s.steam.installed_mods, id)
+    let on_disk = disk_bytes(s, id)
+    v.key(ui.KeyIn.Escape, ui.Mods {}, .CloseModDetail)
+    let card_st = v.style(ui.Style { bg: .Some(c_panel()), border: .Some(c_line()), border_w: 1.0, radius: 2.0, pad: ui.Insets.all(20.0), clip_children: true })
+    v.col("mod_detail", ui.Box { w: .Fill, h: .Fill, gap: 16.0, style: card_st }) { mut v =>
+        v.row("acts", ui.Box { w: .Fill, h: .Hug, gap: 10.0, align: .Center }) { mut v =>
+            draw_small_btn(mut v, "back", "‹ Back", false, false, .CloseModDetail)
+            v.space()
+            if status != .NotInstalled { draw_small_btn(mut v, "inspect", "Inspect Mod", false, false, .InspectModInStudio(id)) }
+            draw_small_btn(mut v, "copy", if s.copied_single_mod is .Some(c) && c == id { "Copied ✓" } else { "Copy ID" }, false, false, .CopySingleModId(id))
+            draw_small_btn(mut v, "open", "Open in Steam Workshop ↗", true, false, .OpenWorkshopMod(id))
+        }
+        v.row("head", ui.Box { w: .Fill, h: .Hug, gap: 20.0 }) { mut v =>
+            draw_thumb(s, mut v, id, 128.0)
+            v.col("t", ui.Box { w: .Fill, h: .Hug, gap: 8.0 }) { mut v =>
+                v.text("nm", trunc_label(item.name, 70), st_display(mut v, 24.0, c_ink()))
+                draw_mod_status_pill(mut v, "st", status.label(), status_color(status))
+                v.text("cat", item.categories, st_body(mut v, 12.5, ui.FACE_REGULAR, c_ink3()))
+                v.text("id", "Workshop ID  $id", st_mono(mut v, 12.0, c_ink3()))
+            }
+        }
+        v.row("facts_1", ui.Box { w: .Fill, h: .Hug, gap: 36.0 }) { mut v =>
+            draw_stat_cell(mut v, "dl", "Download", format_bytes_compact(item.download_bytes), c_ink())
+            draw_stat_cell(mut v, "disk", "On disk", format_bytes_compact(on_disk), c_ink())
+            draw_stat_cell(mut v, "pub", "Published", mon_year(item.published), c_ink())
+            draw_stat_cell(mut v, "upd", "Updated", mon_year(item.updated), c_ink())
+            draw_stat_cell(mut v, "sub", "Subscribers", count_label(item.subscribers), c_ink())
+            draw_stat_cell(mut v, "fav", "Favorites", count_label(item.favorites), c_ink())
+        }
+        let lines = wrap_mono_lines(item.summary, 110, 7)
+        v.col("summary", ui.Box { w: .Fill, h: .Hug, gap: 4.0 }) { mut v =>
+            for i in 0..lines.len() {
+                v.col_ix(i, ui.Box { w: .Fill, h: .Hug }) { mut v =>
+                    v.text("l", lines[i], st_body(mut v, 13.0, ui.FACE_REGULAR, c_ink2()))
+                }
+            }
+        }
+    }
+}

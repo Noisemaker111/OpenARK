@@ -337,6 +337,8 @@ priv struct LandscapeTileMeta {
     priv weightmap_allocs: Vec<WeightmapAlloc>
     priv weightmap_tex_exports: Vec<u64>
     priv names: Vec<str>
+    // `LayerInfo` package of each allocation: two biomes each have a `Pine_Needles_LayerInfo`.
+    priv packages: Vec<str>
     priv material_export_idx: Option<u64>
 }
 
@@ -406,6 +408,7 @@ priv fn parse_landscape_component_meta(pkg: Ue4Package, d: [u8]) -> Option<Lands
     let weightmap_allocs = Vec.new<WeightmapAlloc>()
     let weightmap_tex_exports = Vec.new<u64>()
     let names = Vec.new<str>()
+    let packages = Vec.new<str>()
     let material: Option<u64> = .None
     loop () {
         if r.remaining() < 8u64 { break }
@@ -466,6 +469,7 @@ priv fn parse_landscape_component_meta(pkg: Ue4Package, d: [u8]) -> Option<Lands
                 let ch_idx = 0u8
                 let has_info = false
                 let info_name = ""
+                let info_package = ""
                 loop () {
                     if ar.remaining() < 8u64 { break }
                     let sni = ar.i32(d) catch { Ue4Error { .. } => break }
@@ -493,6 +497,7 @@ priv fn parse_landscape_component_meta(pkg: Ue4Package, d: [u8]) -> Option<Lands
                             lslot = classify_landscape_layer(lname)
                             has_info = true
                             info_name = lname
+                            info_package = referenced_object_package(pkg, oi)
                         }
                     } else if sn == "WeightmapTextureIndex" && ssz >= 1i32 {
                         tex_idx = d[sp0]
@@ -508,6 +513,7 @@ priv fn parse_landscape_component_meta(pkg: Ue4Package, d: [u8]) -> Option<Lands
                         channel: ch_idx,
                     })
                     names.push(info_name)
+                    packages.push(info_package)
                 }
             }
         }
@@ -523,6 +529,7 @@ priv fn parse_landscape_component_meta(pkg: Ue4Package, d: [u8]) -> Option<Lands
         weightmap_allocs: move weightmap_allocs,
         weightmap_tex_exports: move weightmap_tex_exports,
         names: move names,
+        packages: move packages,
         material_export_idx: material,
     })
 }
