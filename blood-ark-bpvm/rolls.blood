@@ -9,6 +9,9 @@ fn ArkNativeHost.roll(mut host: ArkNativeHost) -> f32 {
     r.to_f32()
 }
 
+/// Gives the host the rolls it takes before its own, last first.
+pub fn ArkNativeHost.take_dice(mut host: ArkNativeHost, rolls: Vec<u32>) { host.dice = rolls.clone() }
+
 /// From 0 to 1, both included.
 fn ArkNativeHost.chance(mut host: ArkNativeHost) -> f32 { host.roll() * 3.051851e-05f32 }
 

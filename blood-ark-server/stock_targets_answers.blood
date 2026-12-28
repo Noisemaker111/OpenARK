@@ -18,7 +18,7 @@ priv fn AskedHunters.of(mut h: AskedHunters, roots: ArkMapRoots, package: str) -
     if h.known.lookup(package) is .Some(a) { return a }
     if h.rules.is_empty() { h.rules = load_team_rules(roots) }
     let a = load_dino_ai(roots, package, h.rules) ?? DinoAi.unread()
-    h.known.insert(package, a)
+    h.known.insert(package.clone(), a)
     a
 }
 
@@ -26,17 +26,18 @@ priv fn AskedHunters.side(mut h: AskedHunters, roots: ArkMapRoots, package: str)
     if h.sides.lookup(package) is .Some(t) { return t }
     if h.teams.is_empty() { h.teams = load_named_teams(roots) }
     let team = untamed_team(roots, h.teams, package)
-    h.sides.insert(package, team)
+    h.sides.insert(package.clone(), team)
     team
 }
 
 fn AskedHunters.answer(mut h: AskedHunters, roots: ArkMapRoots, function: str, q: StockAnswer) -> Vec<f32> needs { std.sys.Fs } {
     if function == ATTACK_CHOICE { return [one_if(may_attack(h.of(roots, q.subject), q))] }
-    let name = q.inputs[0].clone()
+    let hunted = q.inputs[0].starts_with("by_")
+    let name = q.inputs[0].replace("by_", "")
     let player = name == "Player" || name == "Asleep"
     let met = if name == "itself" || player { q.subject.clone() } else { "/Game/PrimalEarth/Dinos/$name/${name}_Character_BP" }
     // A question about one that is hunted names who hunts it.
-    let (hunter, prey) = if q.columns[0] == "hunter" { (met, q.subject.clone()) } else { (q.subject.clone(), met) }
+    let (hunter, prey) = if hunted { (met, q.subject.clone()) } else { (q.subject.clone(), met) }
     let ai = h.of(roots, hunter)
     ai.traits.weighs_anger = q.inputs[5] != "0"
     let worth = if name == "Player" { TargetTraits.plain() } else if player { TargetTraits { desirability: LOGGED_OUT_DESIRABILITY, ..TargetTraits.plain() } } else { h.of(roots, prey).traits }
@@ -45,7 +46,7 @@ fn AskedHunters.answer(mut h: AskedHunters, roots: ArkMapRoots, function: str, q
     let (given, says) = (answer_f32(q.inputs[6]), answer_f32(q.inputs[7]))
     // The script's word is part of the question. It is handed what the target is worth before distance counts.
     if says < 0.0f32 && given >= 0.0f32 { return [-1.0f32] }
-    let desire = target_desire(allowed, answer_f32(q.inputs[1]), answer_f32(q.inputs[4]), ai.traits, worth, player, false)
+    let desire = target_desire(ai.traits, worth, TargetView { allowed, distance: answer_f32(q.inputs[1]), anger: answer_f32(q.inputs[4]), wild: true, player, tamed: false, flies_off: answer_f32(q.inputs[8]), own_health: if hunted { 1.0f32 } else { answer_f32(q.inputs[9]) }, its_health: if hunted { answer_f32(q.inputs[9]) } else { 1.0f32 } })
     [if given > 0.0f32 && desire > 0.0f32 { desire * (says / given) } else { desire }]
 }
 

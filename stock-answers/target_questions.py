@@ -9,7 +9,7 @@ from ground import Ground
 from nearby import Nearby
 from place_questions import CONTROLLER, SURVIVOR, SURVIVOR_PACKAGE, Body, brain_of
 from questions import Scripts, family
-from world import DINO
+from world import DINO, STATUS
 
 DESIRE = "APrimalDinoAIController::GetTargetingDesire"
 DINOS = "/Game/PrimalEarth/Dinos/"
@@ -75,7 +75,7 @@ def angry_targets(w, rows):
 
 @family("hunted", DESIRE)
 def hunted(w, rows):
-    """The same turned round: how much a hunter wants each creature, whose own class says what it is worth and who leaves it alone."""
+    """The same turned round: how much a hunter (`by_Raptor`) wants each creature, whose own class says what it is worth and who leaves it alone."""
     wanted(w, rows, [(name, 600.0) for name in HUNTERS], [(0.0, 0), (3.0, 0)], hunters=True)
 
 
@@ -83,7 +83,7 @@ def wanted(w, rows, places, moods, hunters=False):
     """Who looks at whom, each creature of the list on one side and the same few on the other. What a script says of the
     target is given to both sides: `script_given` is what ARK hands it and `script_says` its answer."""
     a = w.ark
-    rows.head(DESIRE, ["hunter" if hunters else "target", "distance", "teams_allow", "hunter_flies", "anger", "bUseImprovedAggroFalloffBehavior", "script_given", "script_says"], ["desire"])
+    rows.head(DESIRE, ["target", "distance", "teams_allow", "hunter_flies", "anger", "bUseImprovedAggroFalloffBehavior", "script_given", "script_says", "flies_off", "health"], ["desire"])
     scripts = Scripts(a, [], [(ASKS, 2)])
     ground = Ground(w)
     ground.lay((0.0, 0.0, 0.0, 0.0, 0.0))
@@ -107,11 +107,16 @@ def wanted(w, rows, places, moods, hunters=False):
         own = creature(package)
         if not hunters and a.get(own.who, DINO, "bIsWaterDino"):
             raise Unanswered("a swimmer: no water is laid yet")
+        # One that hides when it is hurt is asked about whole and hurt.
+        hides = a.get(own.who, DINO, "PlayAnimBelowHealthPercent") > 0
+        status = w.give_status(own.who, package) if hides else 0
         nearby.clear()
         nearby.add(own, package)
         fresh = a.between_questions(start, as_they_were)
-        for (name, away), (anger, weighs) in product(places, moods):
+        for (name, away), (anger, weighs), health in product(places, moods, (1.0, 0.1) if hides else (1.0,)):
             fresh()
+            if hides:
+                a.set(status, STATUS, "CurrentStatusValues", health * a.get(status, STATUS, "MaxStatusValues", 0), 0)
             other = creature(package) if name == "itself" else others[name]
             hunter, target = (other, own) if hunters else (own, other)
             brain = a.get(hunter.who, DINO, "Controller")
@@ -129,9 +134,9 @@ def wanted(w, rows, places, moods, hunters=False):
             scripts.fresh()
             mind = class_package(w.cooked.defaults(package)[("AIControllerClass", 0)]["value"])
             looks = nullcontext() if hunters else rows.reading(DESIRE, mind, brain, CONTROLLER, marks=BRAIN_MARKS)
-            with rows.reading(DESIRE, package, own.who, DINO, marks=TARGET_MARKS if hunters else HUNTER_MARKS, unsaid=("PlayAnimBelowHealthPercent",)), looks:
+            with rows.reading(DESIRE, package, own.who, DINO, marks=TARGET_MARKS if hunters else HUNTER_MARKS), looks:
                 desire = a.call(DESIRE, brain, target.who, returns="float")
-            rows.add(DESIRE, package, [name, math.dist(hunter.at(), target.at()), float(allow), a.get(hunter.who, DINO, "bIsFlyerDino"), angry, int(weighs), *scripts.number(ASKS)], [desire])
+            rows.add(DESIRE, package, [f"by_{name}" if hunters else name, math.dist(hunter.at(), target.at()), float(allow), a.get(hunter.who, DINO, "bIsFlyerDino"), angry, int(weighs), *scripts.number(ASKS), abs(hunter.at()[2] - target.at()[2]) if name != "Asleep" and target.kind == DINO and a.get(target.who, DINO, "bIsFlyerDino") else 0.0, health], [desire])
             nearby.bodies.pop()
 
     rows.each(w.creatures(), one)

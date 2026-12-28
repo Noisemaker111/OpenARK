@@ -134,9 +134,9 @@ test "damage builds aggro that packmates share by distance and that fades; a Rap
     provide { std.sys.Host } {
         let roots = find_ark_content_roots("")
         let .Some(raptor) = load_dino_ai(roots, species_asset(SPECIES_RAPTOR).bp_package, load_team_rules(roots)) else { assert false; return }
-        // Bite and Pounce; the roar does no damage and the fourth entry is `bSkipAI`.
-        assert raptor.attack_count == 2u8 && raptor.attacks[0].damage == 15.0f32 && raptor.attacks[1].interval == 9.0f32 && raptor.attacks[0].anims > 0u8 && raptor.attacks[0].slot == 0u8
-        let ready = [0.0f32, 0.0f32, 0.0f32, 0.0f32, 0.0f32, 0.0f32, 0.0f32, 0.0f32]
+        // Bite, Pounce and a roar that hurts nobody; the fourth entry is `bSkipAI`.
+        assert raptor.attack_count == 3u8 && raptor.attacks[2].damage == 0.0f32 && raptor.attacks[0].damage == 15.0f32 && raptor.attacks[1].interval == 9.0f32 && raptor.attacks[0].anims > 0u8 && raptor.attacks[0].slot == 0u8
+        let ready: [f32; 16] = [0.0f32; 16]
         // Pounce cooks `bSkipUntamed`: only a tame picks it, and not again inside its interval.
         assert choose_attack(raptor, ready, AttackScene { distance: 200.0f32, mode: MODE_WALKING, facing: 1.0f32, tamed: false, at_player: true, at_sleeper: false, at_wild: false, female: false }, 0.99f32) == .Some(0u64)
         assert choose_attack(raptor, ready, AttackScene { distance: 200.0f32, mode: MODE_WALKING, facing: 1.0f32, tamed: true, at_player: false, at_sleeper: false, at_wild: false, female: false }, 0.99f32) == .Some(1u64)

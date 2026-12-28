@@ -71,6 +71,12 @@ Who is told of an actor, from how far, how its moves are written and what it is 
 start, family `told`) is asked for every actor class, the way each class really asks it: a pawn and a structure have rules of their
 own. On our side `ToldRules` (`blood-ark-server/who_is_told.blood`) is the one reader: what sends an actor to players asks it.
 
+Whom a creature goes for (`GetTargetingDesire`, families `targets`, `angry_targets` and `hunted`) and which attack it may use
+(`GetWiegthedAttack`, family `attacks`) say only who stands where and what scripts said; what the class says of either, our side
+reads with `load_dino_ai`. `hunted` asks each creature as the one looked at (`by_Raptor`, `by_Rex`). Not asked: swimmers as the
+hunter, as no water is laid. A creature whose own script says what it is worth (`bUseBPGetTargetingDesirability`) still differs:
+the server does not run that script.
+
 Where parts stand (`USceneComponent::UpdateComponentToWorldWithParent`, family `parts`) is asked for every part that the files of
 every actor class of the list say something of: the actor is put somewhere and turned every way, and each part hangs on what C++
 or its Blueprint hangs it on. `Cooked.parts` is the one reader of a class's parts, and on our side `ClassParts`; ask what else a

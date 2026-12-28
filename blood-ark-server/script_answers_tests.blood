@@ -47,7 +47,7 @@ test "a creature's targeting script answers in our interpreter what it answers i
             }
             if !(known.lookup(package) ?? false) || !srv.gameplay.ai[i].asks_script { continue }
             let q = cells[2].split(" ")
-            let (away, allowed, ark) = (answer_f32(q[4]), answer_f32(q[3]) != 0.0f32, answer_f32(cells[3]))
+            let (away, allowed, ark) = (answer_f32(q[1]), answer_f32(q[2]) != 0.0f32, answer_f32(cells[3]))
             let who = q[0].clone()
             let j = if who == "Player" || who == "Asleep" { 0u64 } else if who == "itself" { twin } else { bodies.lookup(who) ?? 0u64 }
             srv.gameplay.unconscious[0] = if who == "Asleep" { 1u8 } else { 0u8 }
@@ -55,17 +55,17 @@ test "a creature's targeting script answers in our interpreter what it answers i
             srv.actors.px[i] = 0.0f32
             srv.actors.px[j] = away
             // ARK's flyers ask and are asked about in the air.
-            if answer_f32(q[17]) != 0.0f32 { srv.actors.mode[i] = MODE_FLYING }
+            if q[3] != "0" { srv.actors.mode[i] = MODE_FLYING }
             if who == "Ptero" { srv.actors.mode[j] = MODE_FLYING }
             srv.tick_count += 1u64
             let .Some(rt) = std.mem.take(mut srv.creature_scripts.rt) else { assert false; return }
             rt.host.world_time = 1000.0
             let hunter_now = srv.gameplay.ai[i].traits
-            let anger = if q.len() > 28u64 { answer_f32(q[27]) } else { 0.0f32 }
-            if q.len() > 28u64 { hunter_now.weighs_anger = answer_f32(q[28]) != 0.0f32 }
+            let anger = answer_f32(q[4])
+            hunter_now.weighs_anger = q[5] != "0"
             srv.gameplay.aggro[i] = AggroList.empty()
             if anger > 0.0f32 { let list = srv.gameplay.aggro[i]; list.add(j.to_i32(), anger); srv.gameplay.aggro[i] = list }
-            let native = target_desire((allowed || srv.gameplay.ai[i].hunts == std.u64.MAX) && who != "itself", away, anger, hunter_now, traits_of(srv.actors, srv.gameplay, j), j == 0u64, false)
+            let native = target_desire(hunter_now, traits_of(srv.actors, srv.gameplay, j), TargetView { allowed: (allowed || srv.gameplay.ai[i].hunts == std.u64.MAX) && who != "itself", distance: away, anger, wild: true, player: j == 0u64, tamed: false, flies_off: answer_f32(q[8]), own_health: answer_f32(q[9]), its_health: 1.0f32 })
             let ours = if native < 0.0f32 { -1.0f32 } else { native * srv.script_desire(mut rt, i, j) }
             if ours < 0.0f32 { ours = -1.0f32 }
             srv.creature_scripts.rt = .Some(move rt)
@@ -121,13 +121,11 @@ test "an attack's scripts allow in our interpreter what they allow in ARK's" {
             for d in 0..q[0].len() { slot = slot * 10u8 + (q[0].byte(d) - '0') }
             let known: Option<AskedAttack> = for k in 0..asked_here.len() { if asked_here[k].slot == slot { break .Some(asked_here[k].clone()) } } else { .None }
             let .Some(attack) = known else { continue }
-            let kinds = Map.new<str, u16>()
             // What the scripts said to ARK is left out: they are what is asked here.
             let unsaid = q.clone()
-            for c in 37u64..unsaid.len() { unsaid[c] = "bf800000" }
+            for c in 11u64..unsaid.len() { unsaid[c] = "bf800000" }
             let question = StockAnswer { function: cells[0].clone(), subject: hunter.clone(), inputs: move unsaid, outputs: cells[3].split(" ") }
-            let .Some(native) = answer_like_ark(cells[0], question, kinds, Map.new<str, str>()) else { continue }
-            if native[0] == 0.0f32 { continue }
+            if !may_attack(srv.gameplay.ai[i], question) { continue }
             let who = q[1].clone()
             let j = if who == "Player" || who == "Asleep" { 0u64 } else { bodies.lookup(who) ?? 0u64 }
             srv.gameplay.unconscious[0] = if who == "Asleep" { 1u8 } else { 0u8 }
@@ -138,29 +136,32 @@ test "an attack's scripts allow in our interpreter what they allow in ARK's" {
                 srv.actors.py[r] = 0.0f32
                 srv.actors.pz[r] = 0.0f32
             }
-            srv.actors.px[j] = answer_f32(q[27]) * answer_f32(q[29])
+            srv.actors.px[j] = answer_f32(q[2]) * answer_f32(q[4])
             if who == "Ptero" { srv.actors.mode[j] = MODE_FLYING }
-            srv.actors.mode[i] = match q[31] { "Swimming" => MODE_SWIMMING, "Flying" => MODE_FLYING, "Falling" => MODE_FALLING, _ => MODE_WALKING }
+            srv.actors.mode[i] = match q[6] { "Swimming" => MODE_SWIMMING, "Flying" => MODE_FLYING, "Falling" => MODE_FALLING, _ => MODE_WALKING }
             // The sheet's creatures have no stamina and carry nothing, not even as a limit.
             srv.actors.stamina[i] = 0.0f32
             srv.gameplay.max_weight[i] = 0.0f32
-            srv.gameplay.is_tamed[i] = if answer_f32(q[32]) != 0.0f32 { 1u8 } else { 0u8 }
-            srv.gameplay.targeting_team[i] = if answer_f32(q[32]) != 0.0f32 { 1000001i32 } else { wild_team }
+            srv.gameplay.is_tamed[i] = if q[7] != "0" { 1u8 } else { 0u8 }
+            srv.gameplay.targeting_team[i] = if q[7] != "0" { 1000001i32 } else { wild_team }
             if j != 0u64 {
-                srv.gameplay.is_tamed[j] = if answer_f32(q[34]) != 0.0f32 { 1u8 } else { 0u8 }
-                srv.gameplay.targeting_team[j] = if answer_f32(q[34]) != 0.0f32 { 1000001i32 } else { teams.lookup(j) ?? 0i32 }
+                srv.gameplay.is_tamed[j] = if q[9] != "0" { 1u8 } else { 0u8 }
+                srv.gameplay.targeting_team[j] = if q[9] != "0" { 1000001i32 } else { teams.lookup(j) ?? 0i32 }
             }
-            srv.gameplay.is_female[i] = if answer_f32(q[33]) != 0.0f32 { 1u8 } else { 0u8 }
+            srv.gameplay.is_female[i] = if q[8] != "0" { 1u8 } else { 0u8 }
             srv.tick_count += 1u64
             let .Some(rt) = std.mem.take(mut srv.creature_scripts.rt) else { assert false; return }
-            rt.host.world_time = 1000.0
+            // Long after the question before: a thief's script waits once it has stolen, and ARK's are all asked afresh.
+            rt.host.world_time = 1000.0 + asked.to_f64() * 1000.0
             if rt.host.physics.is_none() { rt.host.set_physics_scene(blood_ark_bpvm.PhysicsScene.new()) }
-            let ours = srv.script_attack_weight(mut rt, i, attack, j, answer_f32(q[27]), answer_f32(q[28])) > 0.0f32
+            // ARK rolled nothing but noughts for every question.
+            rt.host.take_dice([0u32; 20].to_vec())
+            let ours = srv.script_attack_weight(mut rt, i, attack, j, answer_f32(q[2]), answer_f32(q[3])) > 0.0f32
             srv.creature_scripts.rt = .Some(move rt)
             let ark = answer_f32(cells[3]) != 0.0f32
             asked += 1u64
             if !ark { no += 1u64 }
-            if ours == ark { same += 1u64 } else { std.sys.Stdio.eprintln("$hunter, attack $slot, $who at ${answer_f32(q[27])}, ${q[31]}: ARK $ark, ours $ours") }
+            if ours == ark { same += 1u64 } else { std.sys.Stdio.eprintln("$hunter, attack $slot, $who at ${answer_f32(q[2])}, ${q[6]}: ARK $ark, ours $ours") }
         }
         // A box holds three in four of the creatures on the sheet; the whole game answers over 12,000.
         assert asked > 8000u64 && no > 3000u64
