@@ -272,7 +272,6 @@ pub fn ts_raster_new(
     let .Some((vw, _vi)) = dxbc_to_wgsl(pass.vs.view_of(), DxbcBindMap.default_map()) else { return .None }
     let .Some((pw, _pi)) = dxbc_to_wgsl(pass.ps.view_of(), DxbcBindMap.default_map()) else { return .None }
     let block = pass.blend.clone()
-    // Without independent blending, D3D11 applies target 0's settings to every target.
     let enabled = !block.is_empty() && ts_setting(states, block.clone(), 37u32, 0u32, 0u32) != 0u32
     let src = ts_setting(states, block.clone(), 38u32, 0u32, 2u32)
     let dst = ts_setting(states, block.clone(), 39u32, 0u32, 1u32)
@@ -294,7 +293,9 @@ pub fn ts_raster_new(
         false, 0u32, false, 0u32, 0i32, 0.0f32, 0u32, formats.len().to_u32(), true)
     for t in 0..formats.len() {
         let mask = if block.is_empty() { WGPU_WRITE_ALL } else { ts_setting(states, block.clone(), 44u32, t.to_u32(), WGPU_WRITE_ALL) }
-        wgpu_rpipe_push_target(mut desc, formats[t], mask, enabled,
+        // Effects11 blend states blend independently: a target blends only if it says so.
+        let blends = enabled && ts_setting(states, block.clone(), 37u32, t.to_u32(), 0u32) != 0u32
+        wgpu_rpipe_push_target(mut desc, formats[t], mask, blends,
             op, ts_blend_factor(src), ts_blend_factor(dst), aop, ts_blend_factor(asrc), ts_blend_factor(adst))
     }
     let pl = wgpu_create_pipeline_layout_1(program.bgl)
