@@ -24,7 +24,7 @@ test "every creature of ARK is loaded from its own files, but for the parents th
                 assert std.f32.is_finite(st.max_health) && st.max_health >= 0.0f32
                 continue
             }
-            // A machine with only a part of ARK's files (`tools/ark-test-files.txt`) asks about that part.
+            // A machine with only a part of ARK's files (`tools/ark-test-files.sh`) asks about that part.
             if resolve_game_uasset_path(roots, c[1]) is .None { absent += 1u64; continue }
             if status_chain(roots, c[1]).is_empty() { bare += 1u64 } else { left.push(c[1].clone()) }
         }
