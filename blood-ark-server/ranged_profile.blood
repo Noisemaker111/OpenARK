@@ -69,6 +69,8 @@ pub struct RangedProfile {
     pub client_shots: bool
     /// It spends its round when the projectile is fired, not at the trigger, so the server tells clients to show the fire.
     pub spends_on_projectile: bool
+    /// The creature throwing it hits as much harder as its melee stat says (`bScaleProjDamageByDinoDamage`).
+    pub grows_with_shooter: bool
     /// Its holder's client counts the loaded rounds itself, so it is told them once.
     pub clip_told_once: bool
     /// Cooked `ReloadAnim.Pawn3P` montage package path.
@@ -104,6 +106,7 @@ pub fn RangedProfile.unusable(key: u32) -> RangedProfile {
         pierce_radius: 0.0f32,
         client_shots: false,
         spends_on_projectile: false,
+        grows_with_shooter: false,
         clip_told_once: false,
         reload_anim_3p: "",
         pickup: ArrowPickup.native(),

@@ -324,11 +324,13 @@ fn ArkServer.can_be_shot(srv: ArkServer, ai: u64, j: u64) -> bool {
     !(srv.gameplay.targeting_team[j] == srv.gameplay.targeting_team[ai] && (srv.gameplay.is_tamed[j] != 0u8 || srv.actors.kind[j] == KIND_PLAYER))
 }
 
-/// A ranged hit's damage before armor: the server's damage setting, never the melee stat.
-/// @derived ShooterGameServer.pdb AShooterGameMode::PlayerDamageMultiplier, DinoDamageMultiplier
+/// A ranged hit's damage before armor: the server's damage setting, and a creature's melee stat only where
+/// the attack that throws it says so.
+/// @derived ShooterGameServer.pdb AShooterGameMode::PlayerDamageMultiplier, DinoDamageMultiplier; APrimalDinoCharacter::FireProjectileLocal (0x00652970) GetMeleeDamageModifier
 fn ArkServer.ranged_damage(mut srv: ArkServer, ai: u64, p: u64) -> f32 {
     let mults = eval_ini_multipliers(srv.bp_runtime, srv.multipliers)
-    srv.ranged.profiles[p].stats.damage * (if srv.actors.kind[ai] == KIND_PLAYER { mults.player_damage_mult } else { mults.dino_damage_mult })
+    let power = if srv.ranged.profiles[p].grows_with_shooter && srv.actors.kind[ai] != KIND_PLAYER { srv.gameplay.melee_damage_mult[ai] } else { 1.0f32 }
+    srv.ranged.profiles[p].stats.damage * power * (if srv.actors.kind[ai] == KIND_PLAYER { mults.player_damage_mult } else { mults.dino_damage_mult })
 }
 
 /// Damage, torpor and kill credit for one hit that already went through armor.
