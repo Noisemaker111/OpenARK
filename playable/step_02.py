@@ -131,7 +131,8 @@ def compare_region(session, zone, prepared):
     state = (((utc ^ ms) + stream) * 0x5851f42d4c957f2d + stream) % (1 << 64)
     a.set_global('UVictoryCore::PCGRandom', struct.pack('<QQ', state, stream))
     rng = random.Random(utc ^ ms)
-    draws = [pick, *(rng.randrange(32768) for _ in range(128))]
+    # The continuing player also rolls during periodic status updates while resting.
+    draws = [pick, *(rng.randrange(32768) for _ in range(512 if zone == 0 else 128))]
     ground, starts, counts, writes, calls = prepared
     if set(counts) != set(REGIONS) or calls or writes:
         raise Unanswered('not a fresh Island choice')
