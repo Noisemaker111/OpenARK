@@ -13,12 +13,27 @@ struct AskedContent {
     book: ClassBook
     rules: Option<MissionRules>
     list: Option<SpawnContainer>
+    loot: LootRules
+    /// What the last question gave: the next ones look at other items of the same crate.
+    rolled: (str, Vec<LootPick>)
 }
 
 /// The content folder `ARK_CONTENT` names, or the one `bash tools/stock-answers.sh files` fills.
 fn AskedContent.open() -> AskedContent needs { std.sys.Host } {
     let folder = std.sys.Env.var("ARK_CONTENT") ?? "/var/tmp/stock-answers/content/ShooterGame/Content"
-    let out = AskedContent { roots: ArkMapRoots.empty(), colour_names: Vec.new<str>(), engrams: EngramBook.empty(), subject: "", colours: Vec.new<Vec<ColourChoice>>(), mission: .None, book: ClassBook.new(), rules: .None, list: .None }
+    let out = AskedContent {
+        roots: ArkMapRoots.empty(),
+        colour_names: Vec.new<str>(),
+        engrams: EngramBook.empty(),
+        subject: "",
+        colours: Vec.new<Vec<ColourChoice>>(),
+        mission: .None,
+        book: ClassBook.new(),
+        rules: .None,
+        list: .None,
+        loot: LootRules.new(),
+        rolled: ("", Vec.new<LootPick>()),
+    }
     if !fs_path_exists(std.path.join(folder, "PrimalEarth/CoreBlueprints/PrimalGameData_BP.uasset")) { return out }
     out.roots.content_root = move folder
     out.roots = out.roots.with_mod_folders().remembering()
@@ -33,6 +48,8 @@ fn asks_of_content(function: str) -> bool {
         || function == MISSION_REWARDS || function == MISSION_ENDS || function == MISSION_TIME || function == MISSION_WORDS || asks_an_item_rule(function)
         || function == "UPrimalItem::CanUse"
         || function == "ANPCZoneManager::SpawnFromEntries"
+        || function == "UPrimalInventoryComponent::GenerateCrateItems"
+        || function == HEXAGON_TRADE
 }
 
 /// @derived stock-answers/item_rule_questions.py FUNCTIONS, item_made_questions.py
@@ -178,6 +195,8 @@ fn AskedContent.answer(mut c: AskedContent, function: str, q: StockAnswer) -> Ve
         return item_setup_answer(function, q, c.book.classes[class], it)
     }
     if function == "ANPCZoneManager::SpawnFromEntries" { return c.spawned(q) }
+    if function == "UPrimalInventoryComponent::GenerateCrateItems" { return c.given(q) }
+    if function == HEXAGON_TRADE { return bought(read_trade_option(c.roots, q.subject), q) }
     let entry: Option<u64> = for i in 0..c.engrams.entries.len() { if c.engrams.entries[i].package == q.subject { break .Some(i) } } else { .None }
     let .Some(e) = entry else { return [std.f32.NAN] }
     let learned = Vec.new<u16>()
@@ -335,6 +354,49 @@ fn AskedContent.spawned(mut c: AskedContent, q: StockAnswer) -> Vec<f32> needs {
     let named = match m.becomes { .Some((r, to)) => entry.swaps[r].to[to].clone(), .None => entry.classes[m.k].clone() }
     push_all(mut out, [1.0f32, answer_f32(q.inputs[6]) + m.offset.x, answer_f32(q.inputs[7]) + m.offset.y, answer_f32(q.inputs[8]) + m.offset.z, name_number(named), if m.level.forced { 1.0f32 } else { 0.0f32 }, m.level.offset.to_f32(), m.level.scale, if m.level.offset_first { 1.0f32 } else { 0.0f32 }, name_number(entry.colour_set)])
     out
+}
+
+/// Everything a crate that holds one set or list puts in itself, and item `nth` of it, as `stock-answers/content_questions.py` lists its numbers.
+fn AskedContent.given(mut c: AskedContent, q: StockAnswer) -> Vec<f32> needs { std.sys.Fs } {
+    if c.subject != q.subject {
+        c.subject = q.subject.clone()
+        let s = read_class_settings(c.roots, q.subject)
+        c.loot.sets = if s.value("ItemSet") is .Some(one) { [read_set(one)].to_vec() } else { read_sets(c.roots, s.list("ItemSets")) }
+    }
+    let asked = "${q.subject} ${q.inputs[0]}"
+    if c.rolled.0 != asked {
+        c.loot.min_sets = answer_int(q.inputs[1]).to_f32()
+        c.loot.max_sets = c.loot.min_sets
+        c.loot.sets_without_replacement = answer_int(q.inputs[0]) % 2i64 == 1i64
+        c.loot.min_quality = answer_f32(q.inputs[2])
+        c.loot.max_quality = answer_f32(q.inputs[3])
+        c.loot.amount = answer_f32(q.inputs[4])
+        c.loot.even = answer_f32(q.inputs[5])
+        let dice = answer_int(q.inputs[0]).to_u64()
+        c.rolled = (move asked, c.loot.roll(1.0f32, mut dice))
+    }
+    let given = c.rolled.1
+    let order = 0u64
+    for i in 0..given.len() { order = (order + (i + 1u64) * name_number(given[i].package).to_u64()) % 1000003u64 }
+    let nth = answer_int(q.inputs[6]).to_u64()
+    if nth >= given.len() { return [given.len().to_f32(), order.to_f32(), 0.0f32, 0.0f32, 0.0f32, 0.0f32, 0.0f32, 0.0f32, 0.0f32, 0.0f32, 0.0f32] }
+    let g = given[nth]
+    let class = c.book.classes[c.book.find(c.roots, g.package)]
+    [given.len().to_f32(), order.to_f32(), 1.0f32, name_number(g.package), g.quality, g.min_random_quality, 0.0f32, one_if(g.blueprint && can_be_blueprint(class)), one_if(g.never_ground || class.on("bForcePreventGrinding")), g.stat_clamps, 1.0f32]
+}
+
+const HEXAGON_TRADE: str = "AShooterCharacter::ServerRequestHexagonTrade_Implementation"
+
+/// What asking for an offer comes to. One that acts by its own script is not asked about, so nothing here stands for it.
+priv fn bought(o: TradeOption, q: StockAnswer) -> Vec<f32> {
+    let (have, times) = (answer_int(q.inputs[0]).to_i32(), answer_int(q.inputs[1]).to_i32())
+    if o.asks_allowed || o.asks_cost || o.acts_itself { return [std.f32.NAN, std.f32.NAN, std.f32.NAN, std.f32.NAN] }
+    if !o.may_be_asked(times, q.inputs[3] == "1") { return [have.to_f32(), 0.0f32, 0.0f32, 0.0f32] }
+    match sale(have, o.cost, times, answer_f32(q.inputs[2])) {
+        .Left { hexagons } => [hexagons.to_f32(), if o.item.is_empty() { 0.0f32 } else { name_number(o.item) }, o.gives(times).to_f32(), 0.0f32]
+        .TooDear => [have.to_f32(), 0.0f32, 0.0f32, 0.0f32]
+        .NoneLeft => [have.to_f32(), 0.0f32, 0.0f32, 1.0f32]
+    }
 }
 
 /// A class as a number both sides can work out: its name in small letters.
