@@ -5,6 +5,18 @@ description: How to build an ARK mod in OpenARK without launching ARK. New work 
 
 # Mod dev loop
 
+## What Mod Studio is
+
+Making an ARK mod works like web development: save a file and see the real result, on the machine you are on.
+
+- **Local and whole.** One command starts a small local world: our Blood server and our Blood client, on ARK's real cooked files, with the mod loaded. It needs no ARK, no live server, no test map on the live machine and no GPU.
+- **Headless first.** An agent drives it with commands (give an item, use it, look, read any value) and gets values, pictures and clips back. The window in the desktop app is the same thing with a screen.
+- **1:1 because it is the same code.** The mod code that runs here is the code that ships. A second copy of a mod's drawing or rules made for the preview is a bug. Where the Blood client or server does not yet match ARK, Mod Studio says so by name; it never fakes it.
+- **Light.** Its targets are a cold start under 10 s, a saved change on screen under 1 s, and under 1 GB of memory.
+- **It is where a mod is proven.** A change works here before its pull request opens. Main holds only proven work, and a release only sends it. Nobody finds a mod's faults in the live game.
+
+Not there yet: the local world is separate commands (`docs/blood-ark-client.md`), its first render takes 54 s and 4.8 GB (`docs/openark-app-parity.md`), and Dino Books and the map still ship as Rust inside stock ARK, so the Blood world cannot run them. Close these; do not work around them.
+
 > **Blood era: the Rust trees are paused.** New menus, tools, client and server work are Blood. Everything under the "Rust shim loop" heading below is only for maintaining features already shipped inside stock `ShooterGame.exe` / `ShooterGameServer`.
 
 ## Blood (new work)
@@ -15,7 +27,7 @@ description: How to build an ARK mod in OpenARK without launching ARK. New work 
 
 ## Rust shim loop (maintenance only)
 
-During work, verify offline only. Before building anything new, run `bun tools/openark.ts have <words>` (reusable crates, scripts, overlaps, unlanded branches). Start any engine research with `bun tools/openark.ts lookup <Class|Class::Method|field> [--match <re>] [--src]` (<350 ms unified client + server + linux + OpenARK bindings). After every edit, run `bun tools/openark.ts dev-check` (auto-detects touched files and checks the real game API, hygiene, Windows client, Linux server + tests, and TS in parallel off Jon's PC, reporting all errors at once) or `bun tools/openark.ts mod check [filter]` (also auto-checks dirty `ark-render`/`live.rs`/`arkfix` cross-platform). For UI, `bun tools/openark.ts mod ui [scene]` renders PNG screenshots over a real ARK in-game HUD backdrop in ~0.3 s cached (~0.2 s `--fast`, ~2–4 s after an edit; `--backdrop none` for flat gradient). Both take seconds warm and never start ARK. Never reload into Jon's game or The Island mid-work: landing (`door`) queues the one end-of-work in-game reload that puts the change into his game and records whether it worked in play.
+During work, verify offline only. Before building anything new, run `bun tools/openark.ts have <words>` (reusable crates, scripts, overlaps, unlanded branches). Start any engine research with `bun tools/openark.ts lookup <Class|Class::Method|field> [--match <re>] [--src]` (<350 ms unified client + server + linux + OpenARK bindings). After every edit, run `bun tools/openark.ts dev-check` (auto-detects touched files and checks the real game API, hygiene, Windows client, Linux server + tests, and TS in parallel off Jon's PC, reporting all errors at once) or `bun tools/openark.ts mod check [filter]` (also auto-checks dirty `ark-render`/`live.rs`/`arkfix` cross-platform). For UI, `bun tools/openark.ts mod ui [scene]` renders PNG screenshots over a real ARK in-game HUD backdrop in ~0.3 s cached (~0.2 s `--fast`, ~2–4 s after an edit; `--backdrop none` for flat gradient). Both take seconds warm and never start ARK. Never reload into Jon's game or The Island: players get a change only by release.
 
 ## Where the code goes
 
@@ -30,5 +42,4 @@ During work, verify offline only. Before building anything new, run `bun tools/o
 - `mod check`, first its static pass against the real game API (the installed PDBs, no game): a UPROPERTY name the server reads (`reflect::get_bool(obj, "bIsOnSeatingStructure")`) must exist in ShooterGameServer and fit the Rust type, with did-you-mean on a typo; every engine symbol and `GAME_FIELDS` binding the client names must be in ShooterGame.pdb (minutes sooner than the payload build); an `arkmods <verb>` one side sends that the other never names is a warning. A Blueprint-only property is invisible to the PDB: mark its line `// bp-field`. `--api` runs this pass alone. A `SKIP` line means that PDB is not on this PC, not that the check passed.
 - `mod check`, then: the pure rules and the draw code's own assertions.
 - **3D world preview.** For a mod that sits in the 3D world, never build flat grey mockups: render it on real cooked assets with `openark-blood-studio` (`render3d <out_dir> --asset <asset>`, see Assets and previews above) and look at every output.
-- Needs a server: real actors (scale, capsule, collision) on an isolated test server with `openark sim run <scenario> --testmap <map>` during work.
-- Needs Jon's game: replication to other players and feel. That is the landing reload's job, not a mid-work step.
+- Neither proves a mod in play: replication to other players, collision and feel. That is what Mod Studio's local world is for. Until it runs the mod, name in the pull request what was not proven; Jon's game and the live maps are never the test.
