@@ -1,0 +1,37 @@
+namespace blood_ark_server
+
+@tag("game-files")
+test "missions: module interval script ends its module and advances the mission once" {
+    provide { std.sys.Host } {
+        let roots = find_ark_content_roots("")
+        let rt = ServerBpRuntime.new(true)
+        let package = "/Game/Genesis2/Missions/ModularMission/Gauntlet2/STA/Gauntlet2_MissionType_STA"
+        rt.load_with_needs(roots, package)?
+        let mission = rt.spawn_bp_actor(class_name_of(package), Vec3.zero(), .None)
+        let .Array(modules) = rt.host.held(mission, "Modules") else { assert false; return }
+        assert !modules.is_empty()
+        let final = modules.len() - 1u64
+        let .Class(.Some(class)) = modules[final] else { assert false; return }
+        rt.host.keep(mission, "CurrModule", .Int(final.to_i32()))
+        let args = [modules[final].clone()].to_vec()
+        let .Some(.Object(.Some(piece))) = rt.host.call_native(.Some(mission), .None, "RunMissionModule", mut args)? else { assert false; return }
+        for i in 0..rt.host.script_faults.len() { std.sys.Stdio.eprintln("${rt.host.script_faults[i].script} ${rt.host.script_faults[i].detail}") }
+        let interval = rt.host.named_timer_remaining(piece, "EndModuleAfterInterval")
+        std.sys.Stdio.eprintln("$class interval=$interval")
+        assert interval > 0.0f32
+        let _ = rt.vm.tick_world_events(mut rt.host, interval * 0.5f32)?
+        assert !rt.host.has_run(class, "HandleMissionModuleEnd")
+        let _ = rt.vm.tick_world_events(mut rt.host, interval * 0.5f32 + 0.01f32)?
+        for i in 0..rt.host.script_faults.len() { std.sys.Stdio.eprintln("${rt.host.script_faults[i].script} ${rt.host.script_faults[i].detail}") }
+        assert rt.host.has_run(class, "EndModuleAfterInterval")
+        assert rt.host.has_run(class, "HandleMissionModuleEnd")
+        assert rt.host.held(piece, "ModuleEndedBefore").as_bool()
+        assert !rt.host.held(mission, "MissionCompleted").as_bool()
+        let after = rt.host.named_timer_remaining(mission, "ExecuteNextMissionModule")
+        assert after > 0.0f32
+        let _ = rt.vm.tick_world_events(mut rt.host, after + 0.01f32)?
+        assert rt.host.held(mission, "MissionCompleted").as_bool()
+        assert rt.host.held(mission, "CurrModule").as_i32() == modules.len().to_i32()
+        assert rt.host.script_faults.is_empty()
+    }
+}
