@@ -517,6 +517,12 @@ priv fn answering_tied_2(function: str, mut f: Frame) -> bool {
             f.put(["this.bShowTranspondersInfo"], if this.b_show_transponders_info { "T" } else { "F" })
             f.give("-")
         }
+        "FAvoidanceArea::GetWorldLocation" => {
+            let this = FAvoidanceArea { location_x: f.f32(["this.Location.X"]), location_y: f.f32(["this.Location.Y"]), location_z: f.f32(["this.Location.Z"]), transform_rotation_x: f.f32(["this.Transform.Rotation.X"]), transform_rotation_y: f.f32(["this.Transform.Rotation.Y"]), transform_rotation_z: f.f32(["this.Transform.Rotation.Z"]), transform_rotation_w: f.f32(["this.Transform.Rotation.W"]), transform_translation_x: f.f32(["this.Transform.Translation.X"]), transform_translation_y: f.f32(["this.Transform.Translation.Y"]), transform_translation_z: f.f32(["this.Transform.Translation.Z"]), transform_scale3_d_x: f.f32(["this.Transform.Scale3D.X"]), transform_scale3_d_y: f.f32(["this.Transform.Scale3D.Y"]), transform_scale3_d_z: f.f32(["this.Transform.Scale3D.Z"]), transform_scale3_d_w: f.f32(["this.Transform.Scale3D.W"]) }
+            let program = ArkProgram {}
+            let given = FAvoidanceArea.get_world_location(this, program)
+            f.give("(Vector X=${f.heard.f32(given.x)},Y=${f.heard.f32(given.y)},Z=${f.heard.f32(given.z)})")
+        }
         "FAvoidanceArea::IsPointNear" => {
             let this = FAvoidanceArea { location_x: f.f32(["this.Location.X"]), location_y: f.f32(["this.Location.Y"]), location_z: f.f32(["this.Location.Z"]), box_extents_x: f.f32(["this.BoxExtents.X"]), box_extents_y: f.f32(["this.BoxExtents.Y"]), box_extents_z: f.f32(["this.BoxExtents.Z"]), sphere_radius: f.f32(["this.SphereRadius"]), b_block_box: f.bool(["this.bBlockBox"]), b_block_sphere: f.bool(["this.bBlockSphere"]) }
             let arg0 = FVector { x: f.f32(["arg0.X"]), y: f.f32(["arg0.Y"]), z: f.f32(["arg0.Z"]) }
@@ -569,6 +575,15 @@ priv fn answering_tied_2(function: str, mut f: Frame) -> bool {
             let arg3 = f.f32(["arg3"])
             let given = FMath.c_interp_to(arg0, arg1, arg2, arg3)
             f.give("(LinearColor R=${f.heard.f32(given.r)},G=${f.heard.f32(given.g)},B=${f.heard.f32(given.b)},A=${f.heard.f32(given.a)})")
+        }
+        "FMath::RInterpConstantTo#1" => {
+            let arg0 = FRotator { pitch: f.f32(["arg0.Pitch"]), yaw: f.f32(["arg0.Yaw"]), roll: f.f32(["arg0.Roll"]) }
+            let arg1 = FRotator { pitch: f.f32(["arg1.Pitch"]), yaw: f.f32(["arg1.Yaw"]), roll: f.f32(["arg1.Roll"]) }
+            let arg2 = f.f32(["arg2"])
+            let arg3 = f.f32(["arg3"])
+            let program = ArkProgram {}
+            let given = FMath.r_interp_constant_to_1(arg0, arg1, arg2, arg3, program)
+            f.give("(Rotator Pitch=${f.heard.f32(given.pitch)},Yaw=${f.heard.f32(given.yaw)},Roll=${f.heard.f32(given.roll)})")
         }
         "FMath::UnwindRadians" => {
             let arg0 = f.f32(["arg0"])
@@ -734,6 +749,16 @@ priv fn answering_tied_2(function: str, mut f: Frame) -> bool {
             let this_owning_world = UWorld { persistent_level: f.thing(["this.OwningWorld.PersistentLevel"]) }
             let given = ULevel.is_persistent_level(this, this_owning_world)
             f.give(if given { "T" } else { "F" })
+        }
+        "UNavMovementComponent::UpdateNavAgent" => {
+            let this = UNavMovementComponent { nav_agent_props_agent_radius: f.f32(["this.NavAgentProps.AgentRadius"]), nav_agent_props_agent_height: f.f32(["this.NavAgentProps.AgentHeight"]), b_update_nav_agent_with_owners_collision: f.bool(["this.bUpdateNavAgentWithOwnersCollision"]) }
+            let arg0 = f.thing(["arg0"])
+            let arg0_at = UCapsuleComponent { component_to_world_scale3_d_x: f.f32(["arg0*.ComponentToWorld.Scale3D.X"]), component_to_world_scale3_d_y: f.f32(["arg0*.ComponentToWorld.Scale3D.Y"]), component_to_world_scale3_d_z: f.f32(["arg0*.ComponentToWorld.Scale3D.Z"]), capsule_half_height: f.f32(["arg0*.CapsuleHalfHeight"]), capsule_radius: f.f32(["arg0*.CapsuleRadius"]) }
+            let program = ArkProgram {}
+            UNavMovementComponent.update_nav_agent(mut this, arg0, arg0_at, program)
+            f.put(["this.NavAgentProps.AgentRadius"], f.heard.f32(this.nav_agent_props_agent_radius))
+            f.put(["this.NavAgentProps.AgentHeight"], f.heard.f32(this.nav_agent_props_agent_height))
+            f.give("-")
         }
         "UPartyBeaconState::DoesReservationFit" => {
             let this = UPartyBeaconState { num_consumed_reservations: f.number(["this.NumConsumedReservations"]).to_i32(), max_reservations: f.number(["this.MaxReservations"]).to_i32(), num_players_per_team: f.number(["this.NumPlayersPerTeam"]).to_i32() }

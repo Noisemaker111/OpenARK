@@ -1,0 +1,87 @@
+/// Mission items share the world's ground channels, stacks and use requests.
+namespace blood_ark_server
+
+priv fn ServerBpRuntime.drop_asset(rt: ServerBpRuntime, actor: blood_ark_bpvm.ObjectId, name: str) -> str {
+    let .Some(asset) = rt.host.held(actor, name).as_object() else { return "" }
+    rt.host.memory.asset_paths.lookup(asset.id) ?? ""
+}
+
+/// @derived ShooterGameServer.pdb AMissionType::SpawnMissionItem, UPrimalInventoryComponent::StaticDropItem, ADroppedItem::SetupDroppedItemLifeSpan
+fn ArkServer.place_mission_drops(mut srv: ArkServer, mut rt: ServerBpRuntime) needs { std.sys.Fs } {
+    let drops = std.mem.take(mut rt.host.mission_drops)
+    for i in 0..drops.len() {
+        let actor = drops[i].actor
+        if !rt.host.is_valid_object(actor) { continue }
+        let class = rt.host.memory.get_class_name(actor) ?? ""
+        let package = srv.script_package(rt, class)
+        let source = srv.script_package(rt, drops[i].item)
+        if !source.is_empty() { srv.dino_registry.note(drops[i].item, source) }
+        let kind = srv.load_item_class(drops[i].item)
+        if kind == ITEM_NONE || package.is_empty() {
+            srv.not_1to1("mission-drop:$class", "cannot resolve the drop or its item ${drops[i].item}")
+            rt.host.leave_world(actor)
+            continue
+        }
+        let of = srv.item_class(kind)
+        let rules = srv.lying_rules(of, package)
+        let shown = ShownAs.of(srv.class_book.classes[of])
+        let mesh = rt.drop_asset(actor, "NetDroppedMeshOverride")
+        let material = rt.drop_asset(actor, "NetDroppedMeshMaterialOverride")
+        let scale = rt.host.held(actor, "NetDroppedMeshOverrideScale3D").as_vector()
+        if !mesh.is_empty() { shown.mesh = mesh }
+        if !material.is_empty() { shown.material = material }
+        if scale.len_sq() > 0.0f32 { shown.size = Vec3.new(scale.x, scale.y, scale.z) }
+        let life = if drops[i].life > 0.0f32 { drops[i].life } else { rules.life }
+        rt.host.clear_named_timer(actor, "__lifespan_destroy")
+        if life < LIES_FOREVER { let _ = rt.host.set_named_timer(actor, "__lifespan_destroy", life, false) }
+        let p = rt.host.get_actor_location(actor)
+        let r = rt.host.get_actor_rotation(actor)
+        let n = srv.structures.next_ground_id
+        srv.structures.next_ground_id += 1u32
+        let actor_guid = srv.guid_cache.assign_dynamic(NetworkGuid.invalid(), "${class}_$n")
+        let stack = ActorInventory.new(0u64, NetworkGuid.invalid(), 0.0f32)
+        stack.next_item_seq = n
+        let _ = stack.add_item_modded(kind, drops[i].count, -1i32, srv.workshop_mods)
+        let item = stack.items[0]
+        item.roll = roll_item(kind, drops[i].quality, 0.0f32, mut srv.world_events.rng_state)
+        item.durability = item_rolled_durability(kind, item.roll)
+        item.is_blueprint = drops[i].force_blueprint && !drops[i].forbid_blueprint && can_be_blueprint(srv.class_book.classes[of])
+        srv.structures.ground.push(GroundItem {
+            actor_guid, item, x: p.x, y: p.y, z: p.z, rotation: Rotator { pitch: r.pitch, yaw: r.yaw, roll: r.roll },
+            seconds_left: life, lain: 0.0f32, dropped_by: "", package, rules, shown, mission_actor: .Some(actor),
+        })
+    }
+}
+
+/// @derived ShooterGameServer.pdb ADroppedItem::TryMultiUse, ADroppedItemMission::IsAllowedToPickupItem
+fn ArkServer.may_pick_up_mission_drop(mut srv: ArkServer, ai: u64, actor: blood_ark_bpvm.ObjectId) -> bool {
+    let .Some(rt) = std.mem.take(mut srv.creature_scripts.rt) else { return false }
+    let at = srv.script_body(mut rt, ai)
+    let who = srv.creature_scripts.bodies[at].object
+    let allowed = match rt.host.get_controller_of(who) { .Some(pc) => rt.host.can_pick_up_drop(actor, pc), .None => false }
+    srv.take_all_changes(mut rt)
+    srv.creature_scripts.rt = .Some(move rt)
+    allowed
+}
+
+/// @derived ShooterGameServer.pdb ADroppedItem::TryMultiUse AddItem before OnItemPickedUp
+fn ArkServer.took_mission_drop(mut srv: ArkServer, ai: u64, actor: blood_ark_bpvm.ObjectId, id: ItemNetId) needs { std.sys.Fs } {
+    let .Some(k) = srv.inventories[ai].find_by_id(id) else { return }
+    let it = srv.inventories[ai].items[k]
+    let .Some(rt) = std.mem.take(mut srv.creature_scripts.rt) else { return }
+    let at = srv.script_body(mut rt, ai)
+    let who = srv.creature_scripts.bodies[at].object
+    if rt.host.get_controller_of(who) is .Some(pc) {
+        let class = class_name_of(package_of_class_path(srv.item_guids.class_path_of(it.kind)))
+        let item = rt.host.hand_item(class, (id.item_id1, id.item_id2), who, item_facts(it))
+        let (loose, worn) = srv.entries_of(srv.inventories[ai])
+        rt.host.lend_bag(item, who, move loose, move worn)
+        rt.host.picked_up_drop(actor, pc, item)
+        let bag = rt.host.take_bag_back(item, who)
+        srv.take_all_changes(mut rt)
+        srv.creature_scripts.rt = .Some(move rt)
+        srv.take_bag_changes(ai, bag)
+        return
+    }
+    srv.creature_scripts.rt = .Some(move rt)
+}

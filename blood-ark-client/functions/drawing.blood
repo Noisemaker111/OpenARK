@@ -212,6 +212,11 @@ pub fn FDirectionalLightSceneProxy.get_parameters(this: FDirectionalLightScenePr
     arg6 = this.min_roughness
 }
 
+/// @derived ShooterGame.exe FDirectionalLightSceneProxy::ShouldCreatePerObjectShadowsForDynamicObjects
+pub fn FDirectionalLightSceneProxy.should_create_per_object_shadows_for_dynamic_objects(this: FDirectionalLightSceneProxy, program: ArkProgram) -> bool {
+    (this.b_static_shadowing && !(this.b_static_lighting || (!(this.whole_scene_dynamic_shadow_radius < program.g_max_csm_radius_to_allow_per_object_shadows) || !this.b_use_inset_shadows_for_movable_objects)))
+}
+
 /// @derived ShooterGame.exe FDistanceFieldSceneData::HasPendingRemovePrimitive
 pub fn FDistanceFieldSceneData.has_pending_remove_primitive(this: FDistanceFieldSceneData, arg0: u64, mut heard: Heard) -> bool {
     let round1: u64 = 0
@@ -2103,9 +2108,9 @@ pub fn FMatineeUtils.property_matches_class_requirements(arg0: u64, arg1: u64, a
                     if arg0_at.class != 0u64 {
                         x3 = arg0_at.class
                         loop {
-                            let v7 = x3 == ark_place(5, 22)
+                            let v7 = x3 == ark_place(5, 23)
                             let v8 = (every_u_class.lookup(x3) ?? UClass {}).super_struct
-                            way1 = if v7 { 1u8 } else if (x3 != ark_place(5, 22)) && (v8 == 0u64) { 2u8 } else { 0u8 }
+                            way1 = if v7 { 1u8 } else if (x3 != ark_place(5, 23)) && (v8 == 0u64) { 2u8 } else { 0u8 }
                             if way1 != 0u8 { break }
                             x3 = v8
                         }
@@ -2144,9 +2149,9 @@ pub fn FMatineeUtils.property_matches_class_requirements(arg0: u64, arg1: u64, a
                     if (arg0_at.class != 0u64) && (if (way1 == 1u8) { v5 } else { ((arg0_at.class != 0u64) && (way3 == 1u8)) }) {
                         x3 = arg0_at.class
                         loop {
-                            let v16 = x3 == ark_place(5, 22)
+                            let v16 = x3 == ark_place(5, 23)
                             let v17 = (every_u_class.lookup(x3) ?? UClass {}).super_struct
-                            way1 = if v16 { 1u8 } else if (x3 != ark_place(5, 22)) && (v17 == 0u64) { 2u8 } else { 0u8 }
+                            way1 = if v16 { 1u8 } else if (x3 != ark_place(5, 23)) && (v17 == 0u64) { 2u8 } else { 0u8 }
                             if way1 != 0u8 { break }
                             x3 = v17
                         }
@@ -2165,9 +2170,9 @@ pub fn FMatineeUtils.property_matches_class_requirements(arg0: u64, arg1: u64, a
                         if arg0_at.class != 0u64 {
                             x3 = arg0_at.class
                             loop {
-                                let v21 = x3 == ark_place(5, 22)
+                                let v21 = x3 == ark_place(5, 23)
                                 let v22 = (every_u_class.lookup(x3) ?? UClass {}).super_struct
-                                way1 = if v21 { 1u8 } else if (x3 != ark_place(5, 22)) && (v22 == 0u64) { 2u8 } else { 0u8 }
+                                way1 = if v21 { 1u8 } else if (x3 != ark_place(5, 23)) && (v22 == 0u64) { 2u8 } else { 0u8 }
                                 if way1 != 0u8 { break }
                                 x3 = v22
                             }
@@ -2814,6 +2819,82 @@ pub fn FPrimitiveSceneProxy.is_shown(this: FPrimitiveSceneProxy, arg0: u64, arg0
     (this.draw_in_game && ((if this.b_requires_visible_level_to_render { (if this.b_is_component_level_visible { (if this.b_only_owner_see { (if v1 { 0u8 } else { (if v16 { (if this.b_owner_no_see { (if v1 { 1u8 } else { (if (way6 == 1u8) { 0u8 } else { 1u8 }) }) } else { 1u8 }) } else { 0u8 }) }) } else { (if this.b_owner_no_see { (if v1 { 1u8 } else { (if (way4 == 1u8) { 0u8 } else { 1u8 }) }) } else { 1u8 }) }) } else { 0u8 }) } else { (if this.b_only_owner_see { (if v1 { 0u8 } else { (if v17 { (if this.b_owner_no_see { (if v1 { 1u8 } else { (if (way3 == 1u8) { 0u8 } else { 1u8 }) }) } else { 1u8 }) } else { 0u8 }) }) } else { (if this.b_owner_no_see { (if v1 { 1u8 } else { (if (way1 == 1u8) { 0u8 } else { 1u8 }) }) } else { 1u8 }) }) }) != 0u8))
 }
 
+/// @derived ShooterGame.exe FProjectedShadowInfo::GetWorldToShadowMatrix
+pub fn FProjectedShadowInfo.get_world_to_shadow_matrix(this: FProjectedShadowInfo, mut arg0: FVector4, arg1: u64, arg2: bool, program: ArkProgram) -> FMatrix {
+    let v1 = 0.0f32 * this.subject_and_receiver_matrix_m_5
+    let v2 = 0.0f32 * this.subject_and_receiver_matrix_m_9
+    let v3 = 0.0f32 * this.subject_and_receiver_matrix_m_13
+    let v4 = (((1.0f32 * this.subject_and_receiver_matrix_m_1) + v1) + v2) + v3
+    let v5 = v4 * 0.0f32
+    let v6 = 0.0f32 * this.subject_and_receiver_matrix_m_4
+    let v7 = 0.0f32 * this.subject_and_receiver_matrix_m_8
+    let v8 = 0.0f32 * this.subject_and_receiver_matrix_m_12
+    let v9 = (((1.0f32 * this.subject_and_receiver_matrix_m_0) + v6) + v7) + v8
+    let v10 = this.resolution_x.to_u64().to_i64().to_f32()
+    let v11 = if program.b_is_overriden { program.override_cached_scalability_c_vars_max_shadow_resolution.to_u32() } else { program.g_cached_scalability_c_vars_max_shadow_resolution.to_u32() }
+    let v12 = (if program.b_is_overriden { program.override_cached_scalability_c_vars_max_shadow_resolution } else { program.g_cached_scalability_c_vars_max_shadow_resolution }) < 1i32
+    let v13 = (if program.b_is_overriden { program.override_cached_scalability_c_vars_max_shadow_resolution } else { program.g_cached_scalability_c_vars_max_shadow_resolution }) < program.g_max_shadow_depth_buffer_size_x
+    let v14 = if program.b_is_overriden { ((program.override_cached_scalability_c_vars_max_shadow_resolution.to_u32() & 0x1u32) != 0u32) } else { ((program.g_cached_scalability_c_vars_max_shadow_resolution.to_u32() & 0x1u32) != 0u32) }
+    let v15 = if program.b_is_overriden { (program.override_cached_scalability_c_vars_max_shadow_resolution.to_u32() >> 1u32) } else { (program.g_cached_scalability_c_vars_max_shadow_resolution.to_u32() >> 1u32) }
+    let v16 = 1.0f32 / ((if (v12 || (if v13 { v14 } else { ((program.g_max_shadow_depth_buffer_size_x.to_u32() & 0x1u32) != 0u32) })) { 1u8 } else { 0u8 }).to_u32() | ((if v12 { 0u32 } else { (if v13 { v15 } else { (program.g_max_shadow_depth_buffer_size_x.to_u32() >> 1u32) }) }) << 1u32)).to_i32().to_f32()
+    let v17 = (v10 * 0.5f32) * v16
+    let v18 = 0.0f32 * this.subject_and_receiver_matrix_m_6
+    let v19 = 0.0f32 * this.subject_and_receiver_matrix_m_10
+    let v20 = 0.0f32 * this.subject_and_receiver_matrix_m_14
+    let v21 = (((1.0f32 * this.subject_and_receiver_matrix_m_2) + v18) + v19) + v20
+    let v22 = v21 * 0.0f32
+    let v23 = 0.0f32 * this.subject_and_receiver_matrix_m_7
+    let v24 = 0.0f32 * this.subject_and_receiver_matrix_m_11
+    let v25 = 0.0f32 * this.subject_and_receiver_matrix_m_15
+    let v26 = (((1.0f32 * this.subject_and_receiver_matrix_m_3) + v23) + v24) + v25
+    let v27 = this.x.to_u64().to_i64().to_f32()
+    let v28 = (v27 + 4.0f32) * v16
+    let v29 = v28 + v17
+    let v30 = this.resolution_y.to_u64().to_i64().to_f32()
+    let v31 = (if program.b_is_overriden { program.override_cached_scalability_c_vars_max_shadow_resolution } else { program.g_cached_scalability_c_vars_max_shadow_resolution }) < program.g_max_shadow_depth_buffer_size_y
+    let v32 = 1.0f32 / ((if (v12 || (if v31 { v14 } else { ((program.g_max_shadow_depth_buffer_size_y.to_u32() & 0x1u32) != 0u32) })) { 1u8 } else { 0u8 }).to_u32() | ((if v12 { 0u32 } else { (if v31 { v15 } else { (program.g_max_shadow_depth_buffer_size_y.to_u32() >> 1u32) }) }) << 1u32)).to_i32().to_f32()
+    let v33 = (v30 * 0.5f32) * v32
+    let v34 = std.f32.from_bits(std.f32.to_bits(v33) ^ 0x80000000u32)
+    let v35 = v9 * 0.0f32
+    let v36 = this.y.to_u64().to_i64().to_f32()
+    let v37 = (v36 + 4.0f32) * v32
+    let v38 = v37 + v33
+    let v39 = v5 + v35
+    let v40 = 0.0f32 * this.subject_and_receiver_matrix_m_1
+    let v41 = ((v40 + (1.0f32 * this.subject_and_receiver_matrix_m_5)) + v2) + v3
+    let v42 = v41 * 0.0f32
+    let v43 = 0.0f32 * this.subject_and_receiver_matrix_m_0
+    let v44 = ((v43 + (1.0f32 * this.subject_and_receiver_matrix_m_4)) + v7) + v8
+    let v45 = 0.0f32 * this.subject_and_receiver_matrix_m_2
+    let v46 = ((v45 + (1.0f32 * this.subject_and_receiver_matrix_m_6)) + v19) + v20
+    let v47 = v46 * 0.0f32
+    let v48 = 0.0f32 * this.subject_and_receiver_matrix_m_3
+    let v49 = ((v48 + (1.0f32 * this.subject_and_receiver_matrix_m_7)) + v24) + v25
+    let v50 = v44 * 0.0f32
+    let v51 = v42 + v50
+    let v52 = ((v40 + v1) + (1.0f32 * this.subject_and_receiver_matrix_m_9)) + v3
+    let v53 = v52 * 0.0f32
+    let v54 = ((v43 + v6) + (1.0f32 * this.subject_and_receiver_matrix_m_8)) + v8
+    let v55 = ((v45 + v18) + (1.0f32 * this.subject_and_receiver_matrix_m_10)) + v20
+    let v56 = v55 * 0.0f32
+    let v57 = ((v48 + v23) + (1.0f32 * this.subject_and_receiver_matrix_m_11)) + v25
+    let v58 = v54 * 0.0f32
+    let v59 = v53 + v58
+    let v60 = (((this.pre_shadow_translation_x * this.subject_and_receiver_matrix_m_1) + (this.pre_shadow_translation_y * this.subject_and_receiver_matrix_m_5)) + (this.pre_shadow_translation_z * this.subject_and_receiver_matrix_m_9)) + (1.0f32 * this.subject_and_receiver_matrix_m_13)
+    let v61 = v60 * 0.0f32
+    let v62 = (((this.pre_shadow_translation_x * this.subject_and_receiver_matrix_m_0) + (this.pre_shadow_translation_y * this.subject_and_receiver_matrix_m_4)) + (this.pre_shadow_translation_z * this.subject_and_receiver_matrix_m_8)) + (1.0f32 * this.subject_and_receiver_matrix_m_12)
+    let v63 = (((this.pre_shadow_translation_x * this.subject_and_receiver_matrix_m_2) + (this.pre_shadow_translation_y * this.subject_and_receiver_matrix_m_6)) + (this.pre_shadow_translation_z * this.subject_and_receiver_matrix_m_10)) + (1.0f32 * this.subject_and_receiver_matrix_m_14)
+    let v64 = v63 * 0.0f32
+    let v65 = (((this.pre_shadow_translation_x * this.subject_and_receiver_matrix_m_3) + (this.pre_shadow_translation_y * this.subject_and_receiver_matrix_m_7)) + (this.pre_shadow_translation_z * this.subject_and_receiver_matrix_m_11)) + (1.0f32 * this.subject_and_receiver_matrix_m_15)
+    let v66 = v62 * 0.0f32
+    let v67 = v61 + v66
+    arg0.x = v28
+    arg0.y = v37
+    arg0.z = (((v27 + 8.0f32) + v10) * v16)
+    arg0.w = (((v36 + 8.0f32) + v30) * v32)
+    FMatrix { m_0: (((v5 + (v9 * v17)) + v22) + (v26 * v29)), m_1: ((((v4 * v34) + v35) + v22) + (v26 * v38)), m_2: ((v39 + (v21 * this.inv_max_subject_depth)) + (v26 * 0.0f32)), m_3: ((v39 + v22) + (v26 * 1.0f32)), m_4: (((v42 + (v44 * v17)) + v47) + (v49 * v29)), m_5: ((((v41 * v34) + v50) + v47) + (v49 * v38)), m_6: ((v51 + (v46 * this.inv_max_subject_depth)) + (v49 * 0.0f32)), m_7: ((v51 + v47) + (v49 * 1.0f32)), m_8: (((v53 + (v54 * v17)) + v56) + (v57 * v29)), m_9: ((((v52 * v34) + v58) + v56) + (v57 * v38)), m_10: ((v59 + (v55 * this.inv_max_subject_depth)) + (v57 * 0.0f32)), m_11: ((v59 + v56) + (v57 * 1.0f32)), m_12: (((v61 + (v62 * v17)) + v64) + (v65 * v29)), m_13: ((((v60 * v34) + v66) + v64) + (v65 * v38)), m_14: ((v67 + (v63 * this.inv_max_subject_depth)) + (v65 * 0.0f32)), m_15: ((v67 + v64) + (v65 * 1.0f32)) }
+}
+
 /// @derived ShooterGame.exe FProjectedShadowInfo::SubjectsVisible
 /// Holds where a number that picks one of a row of a known length picks one that is there.
 pub fn FProjectedShadowInfo.subjects_visible(this: FProjectedShadowInfo, arg0: FViewInfo, this_subject_primitives_each_at: Vec<FPrimitiveSceneInfo>, mut heard: Heard) -> bool {
@@ -2883,6 +2964,630 @@ pub fn FRCPassPostProcessRoot.compute_output_desc(this: FRCPassPostProcessRoot, 
     heard.call(">FPooledRenderTargetDesc::FPooledRenderTargetDesc(${heard.thing(ark_place(2, 0))})")
     heard.call(">FPooledRenderTargetDesc::IsValid(${heard.thing(ark_place(2, 0))})")
     FPooledRenderTargetDesc { clear_value_color_binding: 1u32, clear_value_value_color_0: 0.0f32, clear_value_value_color_1: 0.0f32, clear_value_value_color_2: 0.0f32, clear_value_value_color_3: 0.0f32, extent_x: 0i32, extent_y: 0i32, depth: 0u32, array_size: 1u32, b_is_array: false, num_mips: 0u16, num_samples: 1u16, format: 0u32, flags: 0u32, targetable_flags: 0u32, b_force_separate_target_and_shader_resource: false, debug_name: ark_place(3, 0) }
+}
+
+/// @derived ShooterGame.exe FReflectionCaptureProxy::GetWholeSceneProjectedShadowInitializer
+/// Holds where a `UReflectionCaptureComponent` is taken to be of that class itself: one of a class made from it may do something else.
+/// Holds where its statics are taken as set up, as they are from the second call on.
+pub fn FReflectionCaptureProxy.get_whole_scene_projected_shadow_initializer(this: FReflectionCaptureProxy, arg0: FSceneViewFamily, mut arg1: FWholeSceneProjectedShadowInitializer, arg0_views_each_at: Vec<FSceneView>, program: ArkProgram, this_component: UReflectionCaptureComponent, mut heard: Heard) -> bool {
+    let was_pre_shadow_translation_x = arg1.pre_shadow_translation_x
+    let was_pre_shadow_translation_y = arg1.pre_shadow_translation_y
+    let was_pre_shadow_translation_z = arg1.pre_shadow_translation_z
+    let was_world_to_light_m_0 = arg1.world_to_light_m_0
+    let was_world_to_light_m_1 = arg1.world_to_light_m_1
+    let was_world_to_light_m_2 = arg1.world_to_light_m_2
+    let was_world_to_light_m_3 = arg1.world_to_light_m_3
+    let was_world_to_light_m_4 = arg1.world_to_light_m_4
+    let was_world_to_light_m_5 = arg1.world_to_light_m_5
+    let was_world_to_light_m_6 = arg1.world_to_light_m_6
+    let was_world_to_light_m_7 = arg1.world_to_light_m_7
+    let was_world_to_light_m_8 = arg1.world_to_light_m_8
+    let was_world_to_light_m_9 = arg1.world_to_light_m_9
+    let was_world_to_light_m_10 = arg1.world_to_light_m_10
+    let was_world_to_light_m_11 = arg1.world_to_light_m_11
+    let was_world_to_light_m_12 = arg1.world_to_light_m_12
+    let was_world_to_light_m_13 = arg1.world_to_light_m_13
+    let was_world_to_light_m_14 = arg1.world_to_light_m_14
+    let was_world_to_light_m_15 = arg1.world_to_light_m_15
+    let was_scales_x = arg1.scales_x
+    let was_scales_y = arg1.scales_y
+    let was_scales_z = arg1.scales_z
+    let was_face_direction_x = arg1.face_direction_x
+    let was_face_direction_y = arg1.face_direction_y
+    let was_face_direction_z = arg1.face_direction_z
+    let was_subject_bounds_origin_x = arg1.subject_bounds_origin_x
+    let was_subject_bounds_origin_y = arg1.subject_bounds_origin_y
+    let was_subject_bounds_origin_z = arg1.subject_bounds_origin_z
+    let was_subject_bounds_box_extent_x = arg1.subject_bounds_box_extent_x
+    let was_subject_bounds_box_extent_y = arg1.subject_bounds_box_extent_y
+    let was_subject_bounds_box_extent_z = arg1.subject_bounds_box_extent_z
+    let was_subject_bounds_sphere_radius = arg1.subject_bounds_sphere_radius
+    let was_w_axis_x = arg1.w_axis_x
+    let was_w_axis_y = arg1.w_axis_y
+    let was_w_axis_z = arg1.w_axis_z
+    let was_w_axis_w = arg1.w_axis_w
+    let was_min_light_w = arg1.min_light_w
+    let was_max_distance_to_cast_in_light_w = arg1.max_distance_to_cast_in_light_w
+    let was_b_directional_light = arg1.b_directional_light
+    let was_split_index = arg1.split_index
+    let was_b_one_pass_point_light_shadow = arg1.b_one_pass_point_light_shadow
+    let was_b_ray_traced_distance_field_shadow = arg1.b_ray_traced_distance_field_shadow
+    let was_b_shadowmap_caches_dynamic_geometry = arg1.b_shadowmap_caches_dynamic_geometry
+    let was_b_only_cast_shadowmaps_when_cached = arg1.b_only_cast_shadowmaps_when_cached
+    let was_b_shadowmaps_with_ray_traced_dfs = arg1.b_shadowmaps_with_ray_traced_dfs
+    let was_light_priority = arg1.light_priority
+    let round1: u64 = 0
+    let x1: bool = false
+    let x2: u32 = 0
+    let v1 = this.ambient_shadow_capture == 0u64
+    let v2 = (arg0.views_count < 0i32) || (arg0.views_count == 0i32)
+    let v3 = std.f32.from_bits(std.f32.to_bits((if ((this_component.ambient_shadow_near == 0.0f32) || std.f32.is_nan(this_component.ambient_shadow_near)) { 0.0f32 } else { std.f32.from_bits(std.f32.to_bits(this_component.ambient_shadow_near) ^ 0x80000000u32) })) ^ 0x80000000u32)
+    let v4 = program.divide_by_2 * 0.0f32
+    let v5 = v4 * 0.15915494f32
+    let v6 = v4 - (ark_whole_32_32((if (0.0f32 <= v4) { (v5 + 0.5f32) } else { (v5 - 0.5f32) })).to_f32() * 6.2831855f32)
+    let v7 = 1.5707964f32 < v6
+    let v8 = (-1.5707964f32) <= v6
+    let v9 = if v7 { (3.1415927f32 - v6) } else { (if v8 { v6 } else { ((-3.1415927f32) - v6) }) }
+    let v10 = v9 * v9
+    let v11 = (((((((((0.000024760495f32 - (v10 * 0.00000026051615f32)) * v10) - 0.0013888378f32) * v10) + 0.041666638f32) * v10) - 0.5f32) * v10) + 1.0f32) * (if v7 { (-1.0f32) } else { (if v8 { 1.0f32 } else { (-1.0f32) }) })
+    let v12 = program.divide_by_2 * (-90.0f32)
+    let v13 = v12 * 0.15915494f32
+    let v14 = v12 - (ark_whole_32_32((if (0.0f32 <= v12) { (v13 + 0.5f32) } else { (v13 - 0.5f32) })).to_f32() * 6.2831855f32)
+    let v15 = 1.5707964f32 < v14
+    let v16 = (-1.5707964f32) <= v14
+    let v17 = if v15 { (3.1415927f32 - v14) } else { (if v16 { v14 } else { ((-3.1415927f32) - v14) }) }
+    let v18 = v17 * v17
+    let v19 = (((((((((0.000024760495f32 - (v18 * 0.00000026051615f32)) * v18) - 0.0013888378f32) * v18) + 0.041666638f32) * v18) - 0.5f32) * v18) + 1.0f32) * (if v15 { (-1.0f32) } else { (if v16 { 1.0f32 } else { (-1.0f32) }) })
+    let v20 = v11 * v19
+    let v21 = (((((((((0.0000027525562f32 - (v10 * 0.000000023889859f32)) * v10) - 0.00019840874f32) * v10) + 0.008333331f32) * v10) - 0.16666667f32) * v10) + 1.0f32) * v9
+    let v22 = (((((((((0.0000027525562f32 - (v18 * 0.000000023889859f32)) * v18) - 0.00019840874f32) * v18) + 0.008333331f32) * v18) - 0.16666667f32) * v18) + 1.0f32) * v17
+    let v23 = v21 * v22
+    let v24 = (v20 * v11) + (v23 * v21)
+    let v25 = v11 * v22
+    let v26 = v21 * v19
+    let v27 = (v25 * v21) - (v26 * v11)
+    let v28 = (v20 * v21) - (v23 * v11)
+    let v29 = std.f32.from_bits(std.f32.to_bits((v25 * v11)) ^ 0x80000000u32) - (v26 * v21)
+    let v30 = ((((this_component.component_to_world_rotation_x * v24) * program.qmulti_sign_mask0_m128_f32_0) + (this_component.component_to_world_rotation_w * v27)) + ((this_component.component_to_world_rotation_y * v28) * program.qmulti_sign_mask1_m128_f32_0)) + ((this_component.component_to_world_rotation_z * v29) * program.qmulti_sign_mask2_m128_f32_0)
+    let v31 = v19 * v21
+    let v32 = v22 * v11
+    let v33 = (v31 * v21) - (v32 * v11)
+    let v34 = ((((this_component.component_to_world_rotation_x * v27) * program.qmulti_sign_mask0_m128_f32_3) + (this_component.component_to_world_rotation_w * v24)) + ((this_component.component_to_world_rotation_y * v29) * program.qmulti_sign_mask1_m128_f32_3)) + ((this_component.component_to_world_rotation_z * v28) * program.qmulti_sign_mask2_m128_f32_3)
+    let v35 = v19 * v11
+    let v36 = v22 * v21
+    let v37 = (v35 * v11) + (v36 * v21)
+    let v38 = ((((this_component.component_to_world_rotation_x * v28) * program.qmulti_sign_mask0_m128_f32_1) + (this_component.component_to_world_rotation_w * v29)) + ((this_component.component_to_world_rotation_y * v24) * program.qmulti_sign_mask1_m128_f32_1)) + ((this_component.component_to_world_rotation_z * v27) * program.qmulti_sign_mask2_m128_f32_1)
+    let v39 = std.f32.from_bits(std.f32.to_bits((v31 * v11)) ^ 0x80000000u32) - (v32 * v21)
+    let v40 = ((((this_component.component_to_world_rotation_x * v29) * program.qmulti_sign_mask0_m128_f32_2) + (this_component.component_to_world_rotation_w * v28)) + ((this_component.component_to_world_rotation_y * v27) * program.qmulti_sign_mask1_m128_f32_2)) + ((this_component.component_to_world_rotation_z * v24) * program.qmulti_sign_mask2_m128_f32_2)
+    let v41 = (v35 * v21) - (v36 * v11)
+    let v42 = ((((v30 * v33) * program.qmulti_sign_mask0_m128_f32_3) + (v34 * v37)) + ((v38 * v39) * program.qmulti_sign_mask1_m128_f32_3)) + ((v40 * v41) * program.qmulti_sign_mask2_m128_f32_3)
+    let v43 = ((((v30 * v37) * program.qmulti_sign_mask0_m128_f32_0) + (v34 * v33)) + ((v38 * v41) * program.qmulti_sign_mask1_m128_f32_0)) + ((v40 * v39) * program.qmulti_sign_mask2_m128_f32_0)
+    let v44 = ((((v30 * v41) * program.qmulti_sign_mask0_m128_f32_1) + (v34 * v39)) + ((v38 * v37) * program.qmulti_sign_mask1_m128_f32_1)) + ((v40 * v33) * program.qmulti_sign_mask2_m128_f32_1)
+    let v45 = ((((v30 * v39) * program.qmulti_sign_mask0_m128_f32_2) + (v34 * v41)) + ((v38 * v33) * program.qmulti_sign_mask1_m128_f32_2)) + ((v40 * v37) * program.qmulti_sign_mask2_m128_f32_2)
+    let v46 = (v42 * v42) - (((v43 * v43) + (v44 * v44)) + (v45 * v45))
+    let v47 = v44 * 0.0f32
+    let v48 = v45 * 0.0f32
+    let v49 = v42 * 2.0f32
+    let v50 = (((v3 * v43) + v47) + v48) * 2.0f32
+    let v51 = (((v3 * v46) + ((v47 - v48) * v49)) + (v43 * v50)) + this_component.component_to_world_translation_x
+    let v52 = v46 * 0.0f32
+    let v53 = v43 * 0.0f32
+    let v54 = ((v52 + (((v3 * v45) - v53) * v49)) + (v44 * v50)) + this_component.component_to_world_translation_y
+    let v55 = ((v52 + ((v53 - (v3 * v44)) * v49)) + (v45 * v50)) + this_component.component_to_world_translation_z
+    let v56 = v45 + v45
+    let v57 = v45 * v56
+    let v58 = v44 + v44
+    let v59 = v44 * v58
+    let v60 = std.f32.to_bits(program.xyz_mask_m128_f32_0_) & std.f32.to_bits(((program.float_one_m128_f32_0 - (v57 + v59)) * this_component.component_to_world_scale3_d_x))
+    let v61 = 0.00000001f32 <= std.f32.from_bits(std.f32.to_bits(std.f32.from_bits(v60)) & 0x7fffffffu32)
+    let v62 = v43 + v43
+    let v63 = v43 * v62
+    let v64 = std.f32.to_bits(program.xyz_mask_m128_f32_1_) & std.f32.to_bits(((program.float_one_m128_f32_1 - (v57 + v63)) * this_component.component_to_world_scale3_d_y))
+    let v65 = std.f32.to_bits(program.xyz_mask_m128_f32_2_) & std.f32.to_bits(((program.float_one_m128_f32_2 - (v59 + v63)) * this_component.component_to_world_scale3_d_z))
+    let v66 = std.f32.to_bits(program.xyz_mask_m128_f32_3) & std.f32.to_bits(((program.float_one_m128_f32_3 - (v63 + v63)) * this_component.component_to_world_scale3_d_w))
+    let v67 = std.f32.from_bits(v66) * v55
+    let v68 = (std.f32.from_bits(v65) * program.float_one_m128_f32_3_) - v67
+    let v69 = std.f32.from_bits(v64) * v68
+    let v70 = v56 * v44
+    let v71 = v62 * v42
+    let v72 = this_component.component_to_world_scale3_d_z * (v70 - v71)
+    let v73 = (v71 + v70) * this_component.component_to_world_scale3_d_y
+    let v74 = (v73 * program.float_one_m128_f32_3_) - v67
+    let v75 = std.f32.from_bits(v66) * std.f32.from_bits(v65)
+    let v76 = (v73 * std.f32.from_bits(v66)) - v75
+    let v77 = v56 * v42
+    let v78 = v58 * v43
+    let v79 = (v77 + v78) * this_component.component_to_world_scale3_d_x
+    let v80 = v56 * v43
+    let v81 = v58 * v42
+    let v82 = this_component.component_to_world_scale3_d_x * (v80 - v81)
+    let v83 = (v82 * program.float_one_m128_f32_3_) - v67
+    let v84 = v82 * std.f32.from_bits(v66)
+    let v85 = v84 - v75
+    let v86 = this_component.component_to_world_scale3_d_y * (v78 - v77)
+    let v87 = std.f32.from_bits(v66) * v73
+    let v88 = v84 - v87
+    let v89 = v88 * v54
+    let v90 = (v81 + v80) * this_component.component_to_world_scale3_d_z
+    let v91 = v88 * v72
+    let v92 = (((((v69 - (v72 * v74)) + (v54 * v76)) * std.f32.from_bits(v60)) - ((((v79 * v68) - (v83 * v72)) + (v85 * v54)) * v86)) + ((((v79 * v74) - (v83 * std.f32.from_bits(v64))) + v89) * v90)) - ((((v79 * v76) - (v85 * std.f32.from_bits(v64))) + v91) * v51)
+    let v93 = (v92 == 0.0f32) || std.f32.is_nan(v92)
+    let v94 = v55 * std.f32.from_bits(v66)
+    let v95 = (program.float_one_m128_f32_3_ * v73) - v94
+    let v96 = std.f32.from_bits(v65) * std.f32.from_bits(v66)
+    let v97 = v87 - v96
+    let v98 = (v69 - (v72 * v95)) + (v54 * v97)
+    let v99 = (program.float_one_m128_f32_3_ * v82) - v94
+    let v100 = (std.f32.from_bits(v66) * v82) - v96
+    let v101 = ((v68 * v79) - (v99 * v72)) + (v100 * v54)
+    let v102 = ((v79 * v95) - (std.f32.from_bits(v64) * v99)) + v89
+    let v103 = ((v79 * v97) - (std.f32.from_bits(v64) * v100)) + v91
+    let v104 = 1.0f32 / ((((v98 * std.f32.from_bits(v60)) - (v101 * v86)) + (v102 * v90)) - (v103 * v51))
+    let v105 = if v93 { 1.0f32 } else { (v98 * v104) }
+    let v106 = 0.00000001f32 <= std.f32.from_bits(std.f32.to_bits(v79) & 0x7fffffffu32)
+    let v107 = 0.00000001f32 <= std.f32.from_bits(std.f32.to_bits(v82) & 0x7fffffffu32)
+    let v108 = 0.00000001f32 <= std.f32.from_bits(std.f32.to_bits(v86) & 0x7fffffffu32)
+    let v109 = 0.00000001f32 <= std.f32.from_bits(std.f32.to_bits(std.f32.from_bits(v64)) & 0x7fffffffu32)
+    let v110 = 0.00000001f32 <= std.f32.from_bits(std.f32.to_bits(v73) & 0x7fffffffu32)
+    let v111 = 0.00000001f32 <= std.f32.from_bits(std.f32.to_bits(v90) & 0x7fffffffu32)
+    let v112 = 0.00000001f32 <= std.f32.from_bits(std.f32.to_bits(v72) & 0x7fffffffu32)
+    let v113 = 0.00000001f32 <= std.f32.from_bits(std.f32.to_bits(std.f32.from_bits(v65)) & 0x7fffffffu32)
+    let v114 = if v93 { 0.0f32 } else { std.f32.from_bits(std.f32.to_bits((v101 * v104)) ^ 0x80000000u32) }
+    let v115 = if v93 { 0.0f32 } else { (v102 * v104) }
+    let v116 = if v93 { 0.0f32 } else { std.f32.from_bits(std.f32.to_bits((v103 * v104)) ^ 0x80000000u32) }
+    let v117 = if v93 { 0.0f32 } else { std.f32.from_bits(std.f32.to_bits(((((v68 * v86) - (v90 * v95)) + (v51 * v97)) * v104)) ^ 0x80000000u32) }
+    let v118 = if v93 { 1.0f32 } else { ((((v68 * std.f32.from_bits(v60)) - (v90 * v99)) + (v51 * v100)) * v104) }
+    let v119 = if v93 { 0.0f32 } else { std.f32.from_bits(std.f32.to_bits(((((std.f32.from_bits(v60) * v95) - (v86 * v99)) + (v51 * v88)) * v104)) ^ 0x80000000u32) }
+    let v120 = if v93 { 0.0f32 } else { ((((std.f32.from_bits(v60) * v97) - (v86 * v100)) + (v90 * v88)) * v104) }
+    let v121 = std.f32.from_bits(v66) * v54
+    let v122 = (program.float_one_m128_f32_3_ * v72) - v121
+    let v123 = (std.f32.from_bits(v64) * program.float_one_m128_f32_3_) - (v54 * std.f32.from_bits(v66))
+    let v124 = std.f32.from_bits(v64) * std.f32.from_bits(v66)
+    let v125 = v124 - (v72 * std.f32.from_bits(v66))
+    let v126 = if v93 { 0.0f32 } else { ((((v122 * v86) - (v123 * v90)) + (v125 * v51)) * v104) }
+    let v127 = (program.float_one_m128_f32_3_ * v79) - v121
+    let v128 = (std.f32.from_bits(v66) * v79) - (std.f32.from_bits(v66) * v72)
+    let v129 = if v93 { 0.0f32 } else { std.f32.from_bits(std.f32.to_bits(((((std.f32.from_bits(v60) * v122) - (v127 * v90)) + (v128 * v51)) * v104)) ^ 0x80000000u32) }
+    let v130 = (v79 * std.f32.from_bits(v66)) - v124
+    let v131 = if v93 { 1.0f32 } else { ((((std.f32.from_bits(v60) * v123) - (v127 * v86)) + (v130 * v51)) * v104) }
+    let v132 = if v93 { 0.0f32 } else { std.f32.from_bits(std.f32.to_bits(((((std.f32.from_bits(v60) * v125) - (v128 * v86)) + (v130 * v90)) * v104)) ^ 0x80000000u32) }
+    let v133 = if v93 { 1.0f32 } else { ((((std.f32.from_bits(v60) * ((std.f32.from_bits(v64) * std.f32.from_bits(v65)) - (v72 * v73))) - (((std.f32.from_bits(v65) * v79) - (v82 * v72)) * v86)) + (((v79 * v73) - (std.f32.from_bits(v64) * v82)) * v90)) * v104) }
+    let v134 = 1.0f32 / this.influence_radius
+    let v135 = 1.0f32 * 0.0f32
+    let v136 = this_component.component_to_world_rotation_y + this_component.component_to_world_rotation_y
+    let v137 = v136 * this_component.component_to_world_rotation_w
+    let v138 = this_component.component_to_world_rotation_z + this_component.component_to_world_rotation_z
+    let v139 = v138 * this_component.component_to_world_rotation_x
+    let v140 = v136 * this_component.component_to_world_rotation_x
+    let v141 = v138 * this_component.component_to_world_rotation_w
+    let v142 = v138 * this_component.component_to_world_rotation_z
+    let v143 = v136 * this_component.component_to_world_rotation_y
+    let v144 = v138 * this_component.component_to_world_rotation_y
+    let v145 = this_component.component_to_world_rotation_x + this_component.component_to_world_rotation_x
+    let v146 = v145 * this_component.component_to_world_rotation_w
+    let v147 = v145 * this_component.component_to_world_rotation_x
+    let v148 = (this.ambient_shadow_near == 0.0f32) || std.f32.is_nan(this.ambient_shadow_near)
+    let v149 = this.influence_radius * 2.0f32
+    let v150 = this.ambient_shadow_far - this.ambient_shadow_near
+    let v151 = if v148 { v149 } else { v150 }
+    let v152 = 0.1f32 < v151
+    if !v2 {
+        round1 = 0u64
+        x1 = false
+        x2 = 0u32
+        loop {
+            let v153 = x1 || (arg0_views_each_at.get_cloned(round1) ?? FSceneView {}).b_is_ambient_shadow_capture
+            let v154 = x2.wrapping_add(1u32)
+            if !(x2.to_i32().wrapping_add(1i32) < arg0.views_count) { break }
+            let next_round1 = round1.wrapping_add(1u64)
+            let next_x1 = v153
+            let next_x2 = v154
+            round1 = next_round1
+            x1 = next_x1
+            x2 = next_x2
+        }
+    }
+    let v155 = x1 || (arg0_views_each_at.get_cloned(round1) ?? FSceneView {}).b_is_ambient_shadow_capture
+    let v156 = !v2 && v155
+    if this.b_capture_ambient_shadow {
+        if this.ambient_shadow_capture != 0u64 {
+            if v2 || !v155 {
+                heard.call(">UReflectionCaptureComponent::CalcAmbientShadowCaptureViewTransform(${heard.thing(this.component)},${"@stack65752;"},${(if true { "T" } else { "F" })})")
+                heard.call(">UReflectionCaptureComponent::GetInfluenceBoundingRadius(${heard.thing(this.component)})")
+                heard.call(">FRotator::Quaternion(${"@stack66040;"},${"@stack66024;"})")
+                heard.call(">FRotator::Quaternion(${"@stack66040;"},${"@stack66024;"})")
+                heard.call(">FMatrix::Inverse(${"@stack65688;"},${"@stack65752;"})")
+                if v61 {
+                    heard.call(">FMatrix::Determinant(${"@stack65688;"})")
+                } else {
+                    if v106 {
+                        heard.call(">FMatrix::Determinant(${"@stack65688;"})")
+                    } else {
+                        if v107 {
+                            heard.call(">FMatrix::Determinant(${"@stack65688;"})")
+                        } else {
+                            if v108 {
+                                heard.call(">FMatrix::Determinant(${"@stack65688;"})")
+                            } else {
+                                if v109 {
+                                    heard.call(">FMatrix::Determinant(${"@stack65688;"})")
+                                } else {
+                                    if v110 {
+                                        heard.call(">FMatrix::Determinant(${"@stack65688;"})")
+                                    } else {
+                                        if v111 {
+                                            heard.call(">FMatrix::Determinant(${"@stack65688;"})")
+                                        } else {
+                                            if v112 {
+                                                heard.call(">FMatrix::Determinant(${"@stack65688;"})")
+                                            } else {
+                                                if v113 {
+                                                    heard.call(">FMatrix::Determinant(${"@stack65688;"})")
+                                                }
+                                            }
+                                        }
+                                    }
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+        }
+    }
+    arg1.max_distance_to_cast_in_light_w = std.f32.from_bits(((if (if this.b_capture_ambient_shadow { (if v1 { ((std.f32.to_bits(was_max_distance_to_cast_in_light_w) & 0x1u32) != 0u32) } else { (if v156 { ((std.f32.to_bits(was_max_distance_to_cast_in_light_w) & 0x1u32) != 0u32) } else { (!v152 || (if v148 { ((std.f32.to_bits(v149) & 0x1u32) != 0u32) } else { ((std.f32.to_bits(v150) & 0x1u32) != 0u32) })) }) }) } else { ((std.f32.to_bits(was_max_distance_to_cast_in_light_w) & 0x1u32) != 0u32) }) { 1u8 } else { 0u8 }).to_u32() | ((if (if this.b_capture_ambient_shadow { (if v1 { ((std.f32.to_bits(was_max_distance_to_cast_in_light_w) & 0x2u32) != 0u32) } else { (if v156 { ((std.f32.to_bits(was_max_distance_to_cast_in_light_w) & 0x2u32) != 0u32) } else { (v152 && (if v148 { ((std.f32.to_bits(v149) & 0x2u32) != 0u32) } else { ((std.f32.to_bits(v150) & 0x2u32) != 0u32) })) }) }) } else { ((std.f32.to_bits(was_max_distance_to_cast_in_light_w) & 0x2u32) != 0u32) }) { 1u8 } else { 0u8 }).to_u32() << 1u32) | ((if this.b_capture_ambient_shadow { (if v1 { ((std.f32.to_bits(was_max_distance_to_cast_in_light_w) >> 2u32) & 0x7fffffu32) } else { (if v156 { ((std.f32.to_bits(was_max_distance_to_cast_in_light_w) >> 2u32) & 0x7fffffu32) } else { (if v152 { (if v148 { ((std.f32.to_bits(v149) >> 2u32) & 0x7fffffu32) } else { ((std.f32.to_bits(v150) >> 2u32) & 0x7fffffu32) }) } else { 0x733333u32 }) }) }) } else { ((std.f32.to_bits(was_max_distance_to_cast_in_light_w) >> 2u32) & 0x7fffffu32) }) << 2u32) | ((if (if this.b_capture_ambient_shadow { (if v1 { ((std.f32.to_bits(was_max_distance_to_cast_in_light_w) & 0x2000000u32) != 0u32) } else { (if v156 { ((std.f32.to_bits(was_max_distance_to_cast_in_light_w) & 0x2000000u32) != 0u32) } else { (v152 && (if v148 { ((std.f32.to_bits(v149) & 0x2000000u32) != 0u32) } else { ((std.f32.to_bits(v150) & 0x2000000u32) != 0u32) })) }) }) } else { ((std.f32.to_bits(was_max_distance_to_cast_in_light_w) & 0x2000000u32) != 0u32) }) { 1u8 } else { 0u8 }).to_u32() << 25u32) | ((if this.b_capture_ambient_shadow { (if v1 { (std.f32.to_bits(was_max_distance_to_cast_in_light_w) >> 26u32).to_u8() } else { (if v156 { (std.f32.to_bits(was_max_distance_to_cast_in_light_w) >> 26u32).to_u8() } else { (if v152 { (if v148 { (std.f32.to_bits(v149) >> 26u32).to_u8() } else { (std.f32.to_bits(v150) >> 26u32).to_u8() }) } else { 15u8 }) }) }) } else { (std.f32.to_bits(was_max_distance_to_cast_in_light_w) >> 26u32).to_u8() }).to_u32() << 26u32)))
+    if this.b_capture_ambient_shadow {
+        if this.ambient_shadow_capture != 0u64 {
+            arg1.b_ray_traced_distance_field_shadow = (v156 && was_b_ray_traced_distance_field_shadow)
+            arg1.b_shadowmap_caches_dynamic_geometry = ((v2 || !v155) || was_b_shadowmap_caches_dynamic_geometry)
+            arg1.b_only_cast_shadowmaps_when_cached = (v156 && was_b_only_cast_shadowmaps_when_cached)
+            arg1.b_shadowmaps_with_ray_traced_dfs = (v156 && was_b_shadowmaps_with_ray_traced_dfs)
+            if !v156 {
+                arg1.pre_shadow_translation_x = std.f32.from_bits(std.f32.to_bits(v51) ^ 0x80000000u32)
+                arg1.pre_shadow_translation_y = std.f32.from_bits(std.f32.to_bits(v54) ^ 0x80000000u32)
+                arg1.pre_shadow_translation_z = std.f32.from_bits(std.f32.to_bits(v55) ^ 0x80000000u32)
+                arg1.world_to_light_m_12 = 0.0f32
+                arg1.world_to_light_m_13 = 0.0f32
+                arg1.world_to_light_m_14 = 0.0f32
+                arg1.scales_x = 1.0f32
+                arg1.scales_y = v134
+                arg1.scales_z = v134
+                arg1.face_direction_x = 1.0f32
+                arg1.face_direction_y = 0.0f32
+                arg1.face_direction_z = 0.0f32
+                arg1.subject_bounds_origin_x = ((v135 + (0.0f32 * ((v137 + v139) * this_component.component_to_world_scale3_d_z))) + ((0.0f32 * (this_component.component_to_world_scale3_d_y * (v140 - v141))) + (this.influence_radius * std.f32.from_bits((std.f32.to_bits(program.xyz_mask_m128_f32_0_) & std.f32.to_bits(((program.float_one_m128_f32_0 - (v142 + v143)) * this_component.component_to_world_scale3_d_x)))))))
+                arg1.subject_bounds_origin_y = ((v135 + (0.0f32 * (this_component.component_to_world_scale3_d_z * (v144 - v146)))) + ((0.0f32 * std.f32.from_bits((std.f32.to_bits(program.xyz_mask_m128_f32_1_) & std.f32.to_bits(((program.float_one_m128_f32_1 - (v142 + v147)) * this_component.component_to_world_scale3_d_y))))) + (this.influence_radius * ((v141 + v140) * this_component.component_to_world_scale3_d_x))))
+                arg1.subject_bounds_origin_z = ((v135 + (0.0f32 * std.f32.from_bits((std.f32.to_bits(program.xyz_mask_m128_f32_2_) & std.f32.to_bits(((program.float_one_m128_f32_2 - (v143 + v147)) * this_component.component_to_world_scale3_d_z)))))) + ((0.0f32 * ((v146 + v144) * this_component.component_to_world_scale3_d_y)) + (this.influence_radius * (this_component.component_to_world_scale3_d_x * (v139 - v137)))))
+                arg1.subject_bounds_box_extent_x = this.influence_radius
+                arg1.subject_bounds_box_extent_y = this.influence_radius
+                arg1.w_axis_x = 0.0f32
+                arg1.w_axis_y = 0.0f32
+                arg1.w_axis_z = 0.0f32
+                arg1.w_axis_w = 1.0f32
+                arg1.min_light_w = 0.0f32
+                arg1.b_directional_light = v156
+                arg1.split_index = (-1i32)
+                arg1.b_one_pass_point_light_shadow = v156
+                arg1.light_priority = 1.0f32
+                if v61 {
+                    if v93 {
+                        arg1.world_to_light_m_0 = 1.0f32
+                        arg1.world_to_light_m_1 = 0.0f32
+                        arg1.world_to_light_m_2 = 0.0f32
+                        arg1.world_to_light_m_3 = 0.0f32
+                        arg1.world_to_light_m_4 = 0.0f32
+                        arg1.world_to_light_m_5 = 1.0f32
+                        arg1.world_to_light_m_6 = 0.0f32
+                        arg1.world_to_light_m_7 = 0.0f32
+                        arg1.world_to_light_m_8 = 0.0f32
+                        arg1.world_to_light_m_9 = 0.0f32
+                        arg1.world_to_light_m_10 = 1.0f32
+                        arg1.world_to_light_m_11 = 0.0f32
+                        arg1.world_to_light_m_15 = 1.0f32
+                    } else {
+                        arg1.world_to_light_m_0 = (v98 * v104)
+                        arg1.world_to_light_m_1 = std.f32.from_bits(std.f32.to_bits((v101 * v104)) ^ 0x80000000u32)
+                        arg1.world_to_light_m_2 = (v102 * v104)
+                        arg1.world_to_light_m_3 = std.f32.from_bits(std.f32.to_bits((v103 * v104)) ^ 0x80000000u32)
+                        arg1.world_to_light_m_4 = std.f32.from_bits(std.f32.to_bits(((((v68 * v86) - (v90 * v95)) + (v51 * v97)) * v104)) ^ 0x80000000u32)
+                        arg1.world_to_light_m_5 = ((((v68 * std.f32.from_bits(v60)) - (v90 * v99)) + (v51 * v100)) * v104)
+                        arg1.world_to_light_m_6 = std.f32.from_bits(std.f32.to_bits(((((std.f32.from_bits(v60) * v95) - (v86 * v99)) + (v51 * v88)) * v104)) ^ 0x80000000u32)
+                        arg1.world_to_light_m_7 = ((((std.f32.from_bits(v60) * v97) - (v86 * v100)) + (v90 * v88)) * v104)
+                        arg1.world_to_light_m_8 = ((((v122 * v86) - (v123 * v90)) + (v125 * v51)) * v104)
+                        arg1.world_to_light_m_9 = std.f32.from_bits(std.f32.to_bits(((((std.f32.from_bits(v60) * v122) - (v127 * v90)) + (v128 * v51)) * v104)) ^ 0x80000000u32)
+                        arg1.world_to_light_m_10 = ((((std.f32.from_bits(v60) * v123) - (v127 * v86)) + (v130 * v51)) * v104)
+                        arg1.world_to_light_m_11 = std.f32.from_bits(std.f32.to_bits(((((std.f32.from_bits(v60) * v125) - (v128 * v86)) + (v130 * v90)) * v104)) ^ 0x80000000u32)
+                        arg1.world_to_light_m_15 = ((((std.f32.from_bits(v60) * ((std.f32.from_bits(v64) * std.f32.from_bits(v65)) - (v72 * v73))) - (((std.f32.from_bits(v65) * v79) - (v82 * v72)) * v86)) + (((v79 * v73) - (std.f32.from_bits(v64) * v82)) * v90)) * v104)
+                    }
+                } else {
+                    if v106 {
+                        if v93 {
+                            arg1.world_to_light_m_0 = 1.0f32
+                            arg1.world_to_light_m_1 = 0.0f32
+                            arg1.world_to_light_m_2 = 0.0f32
+                            arg1.world_to_light_m_3 = 0.0f32
+                            arg1.world_to_light_m_4 = 0.0f32
+                            arg1.world_to_light_m_5 = 1.0f32
+                            arg1.world_to_light_m_6 = 0.0f32
+                            arg1.world_to_light_m_7 = 0.0f32
+                            arg1.world_to_light_m_8 = 0.0f32
+                            arg1.world_to_light_m_9 = 0.0f32
+                            arg1.world_to_light_m_10 = 1.0f32
+                            arg1.world_to_light_m_11 = 0.0f32
+                            arg1.world_to_light_m_15 = 1.0f32
+                        } else {
+                            arg1.world_to_light_m_0 = (v98 * v104)
+                            arg1.world_to_light_m_1 = std.f32.from_bits(std.f32.to_bits((v101 * v104)) ^ 0x80000000u32)
+                            arg1.world_to_light_m_2 = (v102 * v104)
+                            arg1.world_to_light_m_3 = std.f32.from_bits(std.f32.to_bits((v103 * v104)) ^ 0x80000000u32)
+                            arg1.world_to_light_m_4 = std.f32.from_bits(std.f32.to_bits(((((v68 * v86) - (v90 * v95)) + (v51 * v97)) * v104)) ^ 0x80000000u32)
+                            arg1.world_to_light_m_5 = ((((v68 * std.f32.from_bits(v60)) - (v90 * v99)) + (v51 * v100)) * v104)
+                            arg1.world_to_light_m_6 = std.f32.from_bits(std.f32.to_bits(((((std.f32.from_bits(v60) * v95) - (v86 * v99)) + (v51 * v88)) * v104)) ^ 0x80000000u32)
+                            arg1.world_to_light_m_7 = ((((std.f32.from_bits(v60) * v97) - (v86 * v100)) + (v90 * v88)) * v104)
+                            arg1.world_to_light_m_8 = ((((v122 * v86) - (v123 * v90)) + (v125 * v51)) * v104)
+                            arg1.world_to_light_m_9 = std.f32.from_bits(std.f32.to_bits(((((std.f32.from_bits(v60) * v122) - (v127 * v90)) + (v128 * v51)) * v104)) ^ 0x80000000u32)
+                            arg1.world_to_light_m_10 = ((((std.f32.from_bits(v60) * v123) - (v127 * v86)) + (v130 * v51)) * v104)
+                            arg1.world_to_light_m_11 = std.f32.from_bits(std.f32.to_bits(((((std.f32.from_bits(v60) * v125) - (v128 * v86)) + (v130 * v90)) * v104)) ^ 0x80000000u32)
+                            arg1.world_to_light_m_15 = ((((std.f32.from_bits(v60) * ((std.f32.from_bits(v64) * std.f32.from_bits(v65)) - (v72 * v73))) - (((std.f32.from_bits(v65) * v79) - (v82 * v72)) * v86)) + (((v79 * v73) - (std.f32.from_bits(v64) * v82)) * v90)) * v104)
+                        }
+                    } else {
+                        if v107 {
+                            if v93 {
+                                arg1.world_to_light_m_0 = 1.0f32
+                                arg1.world_to_light_m_1 = 0.0f32
+                                arg1.world_to_light_m_2 = 0.0f32
+                                arg1.world_to_light_m_3 = 0.0f32
+                                arg1.world_to_light_m_4 = 0.0f32
+                                arg1.world_to_light_m_5 = 1.0f32
+                                arg1.world_to_light_m_6 = 0.0f32
+                                arg1.world_to_light_m_7 = 0.0f32
+                                arg1.world_to_light_m_8 = 0.0f32
+                                arg1.world_to_light_m_9 = 0.0f32
+                                arg1.world_to_light_m_10 = 1.0f32
+                                arg1.world_to_light_m_11 = 0.0f32
+                                arg1.world_to_light_m_15 = 1.0f32
+                            } else {
+                                arg1.world_to_light_m_0 = (v98 * v104)
+                                arg1.world_to_light_m_1 = std.f32.from_bits(std.f32.to_bits((v101 * v104)) ^ 0x80000000u32)
+                                arg1.world_to_light_m_2 = (v102 * v104)
+                                arg1.world_to_light_m_3 = std.f32.from_bits(std.f32.to_bits((v103 * v104)) ^ 0x80000000u32)
+                                arg1.world_to_light_m_4 = std.f32.from_bits(std.f32.to_bits(((((v68 * v86) - (v90 * v95)) + (v51 * v97)) * v104)) ^ 0x80000000u32)
+                                arg1.world_to_light_m_5 = ((((v68 * std.f32.from_bits(v60)) - (v90 * v99)) + (v51 * v100)) * v104)
+                                arg1.world_to_light_m_6 = std.f32.from_bits(std.f32.to_bits(((((std.f32.from_bits(v60) * v95) - (v86 * v99)) + (v51 * v88)) * v104)) ^ 0x80000000u32)
+                                arg1.world_to_light_m_7 = ((((std.f32.from_bits(v60) * v97) - (v86 * v100)) + (v90 * v88)) * v104)
+                                arg1.world_to_light_m_8 = ((((v122 * v86) - (v123 * v90)) + (v125 * v51)) * v104)
+                                arg1.world_to_light_m_9 = std.f32.from_bits(std.f32.to_bits(((((std.f32.from_bits(v60) * v122) - (v127 * v90)) + (v128 * v51)) * v104)) ^ 0x80000000u32)
+                                arg1.world_to_light_m_10 = ((((std.f32.from_bits(v60) * v123) - (v127 * v86)) + (v130 * v51)) * v104)
+                                arg1.world_to_light_m_11 = std.f32.from_bits(std.f32.to_bits(((((std.f32.from_bits(v60) * v125) - (v128 * v86)) + (v130 * v90)) * v104)) ^ 0x80000000u32)
+                                arg1.world_to_light_m_15 = ((((std.f32.from_bits(v60) * ((std.f32.from_bits(v64) * std.f32.from_bits(v65)) - (v72 * v73))) - (((std.f32.from_bits(v65) * v79) - (v82 * v72)) * v86)) + (((v79 * v73) - (std.f32.from_bits(v64) * v82)) * v90)) * v104)
+                            }
+                        } else {
+                            if v108 {
+                                if v93 {
+                                    arg1.world_to_light_m_0 = 1.0f32
+                                    arg1.world_to_light_m_1 = 0.0f32
+                                    arg1.world_to_light_m_2 = 0.0f32
+                                    arg1.world_to_light_m_3 = 0.0f32
+                                    arg1.world_to_light_m_4 = 0.0f32
+                                    arg1.world_to_light_m_5 = 1.0f32
+                                    arg1.world_to_light_m_6 = 0.0f32
+                                    arg1.world_to_light_m_7 = 0.0f32
+                                    arg1.world_to_light_m_8 = 0.0f32
+                                    arg1.world_to_light_m_9 = 0.0f32
+                                    arg1.world_to_light_m_10 = 1.0f32
+                                    arg1.world_to_light_m_11 = 0.0f32
+                                    arg1.world_to_light_m_15 = 1.0f32
+                                } else {
+                                    arg1.world_to_light_m_0 = (v98 * v104)
+                                    arg1.world_to_light_m_1 = std.f32.from_bits(std.f32.to_bits((v101 * v104)) ^ 0x80000000u32)
+                                    arg1.world_to_light_m_2 = (v102 * v104)
+                                    arg1.world_to_light_m_3 = std.f32.from_bits(std.f32.to_bits((v103 * v104)) ^ 0x80000000u32)
+                                    arg1.world_to_light_m_4 = std.f32.from_bits(std.f32.to_bits(((((v68 * v86) - (v90 * v95)) + (v51 * v97)) * v104)) ^ 0x80000000u32)
+                                    arg1.world_to_light_m_5 = ((((v68 * std.f32.from_bits(v60)) - (v90 * v99)) + (v51 * v100)) * v104)
+                                    arg1.world_to_light_m_6 = std.f32.from_bits(std.f32.to_bits(((((std.f32.from_bits(v60) * v95) - (v86 * v99)) + (v51 * v88)) * v104)) ^ 0x80000000u32)
+                                    arg1.world_to_light_m_7 = ((((std.f32.from_bits(v60) * v97) - (v86 * v100)) + (v90 * v88)) * v104)
+                                    arg1.world_to_light_m_8 = ((((v122 * v86) - (v123 * v90)) + (v125 * v51)) * v104)
+                                    arg1.world_to_light_m_9 = std.f32.from_bits(std.f32.to_bits(((((std.f32.from_bits(v60) * v122) - (v127 * v90)) + (v128 * v51)) * v104)) ^ 0x80000000u32)
+                                    arg1.world_to_light_m_10 = ((((std.f32.from_bits(v60) * v123) - (v127 * v86)) + (v130 * v51)) * v104)
+                                    arg1.world_to_light_m_11 = std.f32.from_bits(std.f32.to_bits(((((std.f32.from_bits(v60) * v125) - (v128 * v86)) + (v130 * v90)) * v104)) ^ 0x80000000u32)
+                                    arg1.world_to_light_m_15 = ((((std.f32.from_bits(v60) * ((std.f32.from_bits(v64) * std.f32.from_bits(v65)) - (v72 * v73))) - (((std.f32.from_bits(v65) * v79) - (v82 * v72)) * v86)) + (((v79 * v73) - (std.f32.from_bits(v64) * v82)) * v90)) * v104)
+                                }
+                            } else {
+                                if v109 {
+                                    if v93 {
+                                        arg1.world_to_light_m_0 = 1.0f32
+                                        arg1.world_to_light_m_1 = 0.0f32
+                                        arg1.world_to_light_m_2 = 0.0f32
+                                        arg1.world_to_light_m_3 = 0.0f32
+                                        arg1.world_to_light_m_4 = 0.0f32
+                                        arg1.world_to_light_m_5 = 1.0f32
+                                        arg1.world_to_light_m_6 = 0.0f32
+                                        arg1.world_to_light_m_7 = 0.0f32
+                                        arg1.world_to_light_m_8 = 0.0f32
+                                        arg1.world_to_light_m_9 = 0.0f32
+                                        arg1.world_to_light_m_10 = 1.0f32
+                                        arg1.world_to_light_m_11 = 0.0f32
+                                        arg1.world_to_light_m_15 = 1.0f32
+                                    } else {
+                                        arg1.world_to_light_m_0 = (v98 * v104)
+                                        arg1.world_to_light_m_1 = std.f32.from_bits(std.f32.to_bits((v101 * v104)) ^ 0x80000000u32)
+                                        arg1.world_to_light_m_2 = (v102 * v104)
+                                        arg1.world_to_light_m_3 = std.f32.from_bits(std.f32.to_bits((v103 * v104)) ^ 0x80000000u32)
+                                        arg1.world_to_light_m_4 = std.f32.from_bits(std.f32.to_bits(((((v68 * v86) - (v90 * v95)) + (v51 * v97)) * v104)) ^ 0x80000000u32)
+                                        arg1.world_to_light_m_5 = ((((v68 * std.f32.from_bits(v60)) - (v90 * v99)) + (v51 * v100)) * v104)
+                                        arg1.world_to_light_m_6 = std.f32.from_bits(std.f32.to_bits(((((std.f32.from_bits(v60) * v95) - (v86 * v99)) + (v51 * v88)) * v104)) ^ 0x80000000u32)
+                                        arg1.world_to_light_m_7 = ((((std.f32.from_bits(v60) * v97) - (v86 * v100)) + (v90 * v88)) * v104)
+                                        arg1.world_to_light_m_8 = ((((v122 * v86) - (v123 * v90)) + (v125 * v51)) * v104)
+                                        arg1.world_to_light_m_9 = std.f32.from_bits(std.f32.to_bits(((((std.f32.from_bits(v60) * v122) - (v127 * v90)) + (v128 * v51)) * v104)) ^ 0x80000000u32)
+                                        arg1.world_to_light_m_10 = ((((std.f32.from_bits(v60) * v123) - (v127 * v86)) + (v130 * v51)) * v104)
+                                        arg1.world_to_light_m_11 = std.f32.from_bits(std.f32.to_bits(((((std.f32.from_bits(v60) * v125) - (v128 * v86)) + (v130 * v90)) * v104)) ^ 0x80000000u32)
+                                        arg1.world_to_light_m_15 = ((((std.f32.from_bits(v60) * ((std.f32.from_bits(v64) * std.f32.from_bits(v65)) - (v72 * v73))) - (((std.f32.from_bits(v65) * v79) - (v82 * v72)) * v86)) + (((v79 * v73) - (std.f32.from_bits(v64) * v82)) * v90)) * v104)
+                                    }
+                                } else {
+                                    if v110 {
+                                        if v93 {
+                                            arg1.world_to_light_m_0 = 1.0f32
+                                            arg1.world_to_light_m_1 = 0.0f32
+                                            arg1.world_to_light_m_2 = 0.0f32
+                                            arg1.world_to_light_m_3 = 0.0f32
+                                            arg1.world_to_light_m_4 = 0.0f32
+                                            arg1.world_to_light_m_5 = 1.0f32
+                                            arg1.world_to_light_m_6 = 0.0f32
+                                            arg1.world_to_light_m_7 = 0.0f32
+                                            arg1.world_to_light_m_8 = 0.0f32
+                                            arg1.world_to_light_m_9 = 0.0f32
+                                            arg1.world_to_light_m_10 = 1.0f32
+                                            arg1.world_to_light_m_11 = 0.0f32
+                                            arg1.world_to_light_m_15 = 1.0f32
+                                        } else {
+                                            arg1.world_to_light_m_0 = (v98 * v104)
+                                            arg1.world_to_light_m_1 = std.f32.from_bits(std.f32.to_bits((v101 * v104)) ^ 0x80000000u32)
+                                            arg1.world_to_light_m_2 = (v102 * v104)
+                                            arg1.world_to_light_m_3 = std.f32.from_bits(std.f32.to_bits((v103 * v104)) ^ 0x80000000u32)
+                                            arg1.world_to_light_m_4 = std.f32.from_bits(std.f32.to_bits(((((v68 * v86) - (v90 * v95)) + (v51 * v97)) * v104)) ^ 0x80000000u32)
+                                            arg1.world_to_light_m_5 = ((((v68 * std.f32.from_bits(v60)) - (v90 * v99)) + (v51 * v100)) * v104)
+                                            arg1.world_to_light_m_6 = std.f32.from_bits(std.f32.to_bits(((((std.f32.from_bits(v60) * v95) - (v86 * v99)) + (v51 * v88)) * v104)) ^ 0x80000000u32)
+                                            arg1.world_to_light_m_7 = ((((std.f32.from_bits(v60) * v97) - (v86 * v100)) + (v90 * v88)) * v104)
+                                            arg1.world_to_light_m_8 = ((((v122 * v86) - (v123 * v90)) + (v125 * v51)) * v104)
+                                            arg1.world_to_light_m_9 = std.f32.from_bits(std.f32.to_bits(((((std.f32.from_bits(v60) * v122) - (v127 * v90)) + (v128 * v51)) * v104)) ^ 0x80000000u32)
+                                            arg1.world_to_light_m_10 = ((((std.f32.from_bits(v60) * v123) - (v127 * v86)) + (v130 * v51)) * v104)
+                                            arg1.world_to_light_m_11 = std.f32.from_bits(std.f32.to_bits(((((std.f32.from_bits(v60) * v125) - (v128 * v86)) + (v130 * v90)) * v104)) ^ 0x80000000u32)
+                                            arg1.world_to_light_m_15 = ((((std.f32.from_bits(v60) * ((std.f32.from_bits(v64) * std.f32.from_bits(v65)) - (v72 * v73))) - (((std.f32.from_bits(v65) * v79) - (v82 * v72)) * v86)) + (((v79 * v73) - (std.f32.from_bits(v64) * v82)) * v90)) * v104)
+                                        }
+                                    } else {
+                                        if v111 {
+                                            if v93 {
+                                                arg1.world_to_light_m_0 = 1.0f32
+                                                arg1.world_to_light_m_1 = 0.0f32
+                                                arg1.world_to_light_m_2 = 0.0f32
+                                                arg1.world_to_light_m_3 = 0.0f32
+                                                arg1.world_to_light_m_4 = 0.0f32
+                                                arg1.world_to_light_m_5 = 1.0f32
+                                                arg1.world_to_light_m_6 = 0.0f32
+                                                arg1.world_to_light_m_7 = 0.0f32
+                                                arg1.world_to_light_m_8 = 0.0f32
+                                                arg1.world_to_light_m_9 = 0.0f32
+                                                arg1.world_to_light_m_10 = 1.0f32
+                                                arg1.world_to_light_m_11 = 0.0f32
+                                                arg1.world_to_light_m_15 = 1.0f32
+                                            } else {
+                                                arg1.world_to_light_m_0 = (v98 * v104)
+                                                arg1.world_to_light_m_1 = std.f32.from_bits(std.f32.to_bits((v101 * v104)) ^ 0x80000000u32)
+                                                arg1.world_to_light_m_2 = (v102 * v104)
+                                                arg1.world_to_light_m_3 = std.f32.from_bits(std.f32.to_bits((v103 * v104)) ^ 0x80000000u32)
+                                                arg1.world_to_light_m_4 = std.f32.from_bits(std.f32.to_bits(((((v68 * v86) - (v90 * v95)) + (v51 * v97)) * v104)) ^ 0x80000000u32)
+                                                arg1.world_to_light_m_5 = ((((v68 * std.f32.from_bits(v60)) - (v90 * v99)) + (v51 * v100)) * v104)
+                                                arg1.world_to_light_m_6 = std.f32.from_bits(std.f32.to_bits(((((std.f32.from_bits(v60) * v95) - (v86 * v99)) + (v51 * v88)) * v104)) ^ 0x80000000u32)
+                                                arg1.world_to_light_m_7 = ((((std.f32.from_bits(v60) * v97) - (v86 * v100)) + (v90 * v88)) * v104)
+                                                arg1.world_to_light_m_8 = ((((v122 * v86) - (v123 * v90)) + (v125 * v51)) * v104)
+                                                arg1.world_to_light_m_9 = std.f32.from_bits(std.f32.to_bits(((((std.f32.from_bits(v60) * v122) - (v127 * v90)) + (v128 * v51)) * v104)) ^ 0x80000000u32)
+                                                arg1.world_to_light_m_10 = ((((std.f32.from_bits(v60) * v123) - (v127 * v86)) + (v130 * v51)) * v104)
+                                                arg1.world_to_light_m_11 = std.f32.from_bits(std.f32.to_bits(((((std.f32.from_bits(v60) * v125) - (v128 * v86)) + (v130 * v90)) * v104)) ^ 0x80000000u32)
+                                                arg1.world_to_light_m_15 = ((((std.f32.from_bits(v60) * ((std.f32.from_bits(v64) * std.f32.from_bits(v65)) - (v72 * v73))) - (((std.f32.from_bits(v65) * v79) - (v82 * v72)) * v86)) + (((v79 * v73) - (std.f32.from_bits(v64) * v82)) * v90)) * v104)
+                                            }
+                                        } else {
+                                            if v112 {
+                                                if v93 {
+                                                    arg1.world_to_light_m_0 = 1.0f32
+                                                    arg1.world_to_light_m_1 = 0.0f32
+                                                    arg1.world_to_light_m_2 = 0.0f32
+                                                    arg1.world_to_light_m_3 = 0.0f32
+                                                    arg1.world_to_light_m_4 = 0.0f32
+                                                    arg1.world_to_light_m_5 = 1.0f32
+                                                    arg1.world_to_light_m_6 = 0.0f32
+                                                    arg1.world_to_light_m_7 = 0.0f32
+                                                    arg1.world_to_light_m_8 = 0.0f32
+                                                    arg1.world_to_light_m_9 = 0.0f32
+                                                    arg1.world_to_light_m_10 = 1.0f32
+                                                    arg1.world_to_light_m_11 = 0.0f32
+                                                    arg1.world_to_light_m_15 = 1.0f32
+                                                } else {
+                                                    arg1.world_to_light_m_0 = (v98 * v104)
+                                                    arg1.world_to_light_m_1 = std.f32.from_bits(std.f32.to_bits((v101 * v104)) ^ 0x80000000u32)
+                                                    arg1.world_to_light_m_2 = (v102 * v104)
+                                                    arg1.world_to_light_m_3 = std.f32.from_bits(std.f32.to_bits((v103 * v104)) ^ 0x80000000u32)
+                                                    arg1.world_to_light_m_4 = std.f32.from_bits(std.f32.to_bits(((((v68 * v86) - (v90 * v95)) + (v51 * v97)) * v104)) ^ 0x80000000u32)
+                                                    arg1.world_to_light_m_5 = ((((v68 * std.f32.from_bits(v60)) - (v90 * v99)) + (v51 * v100)) * v104)
+                                                    arg1.world_to_light_m_6 = std.f32.from_bits(std.f32.to_bits(((((std.f32.from_bits(v60) * v95) - (v86 * v99)) + (v51 * v88)) * v104)) ^ 0x80000000u32)
+                                                    arg1.world_to_light_m_7 = ((((std.f32.from_bits(v60) * v97) - (v86 * v100)) + (v90 * v88)) * v104)
+                                                    arg1.world_to_light_m_8 = ((((v122 * v86) - (v123 * v90)) + (v125 * v51)) * v104)
+                                                    arg1.world_to_light_m_9 = std.f32.from_bits(std.f32.to_bits(((((std.f32.from_bits(v60) * v122) - (v127 * v90)) + (v128 * v51)) * v104)) ^ 0x80000000u32)
+                                                    arg1.world_to_light_m_10 = ((((std.f32.from_bits(v60) * v123) - (v127 * v86)) + (v130 * v51)) * v104)
+                                                    arg1.world_to_light_m_11 = std.f32.from_bits(std.f32.to_bits(((((std.f32.from_bits(v60) * v125) - (v128 * v86)) + (v130 * v90)) * v104)) ^ 0x80000000u32)
+                                                    arg1.world_to_light_m_15 = ((((std.f32.from_bits(v60) * ((std.f32.from_bits(v64) * std.f32.from_bits(v65)) - (v72 * v73))) - (((std.f32.from_bits(v65) * v79) - (v82 * v72)) * v86)) + (((v79 * v73) - (std.f32.from_bits(v64) * v82)) * v90)) * v104)
+                                                }
+                                            } else {
+                                                if v113 {
+                                                    if v93 {
+                                                        arg1.world_to_light_m_0 = 1.0f32
+                                                        arg1.world_to_light_m_1 = 0.0f32
+                                                        arg1.world_to_light_m_2 = 0.0f32
+                                                        arg1.world_to_light_m_3 = 0.0f32
+                                                        arg1.world_to_light_m_4 = 0.0f32
+                                                        arg1.world_to_light_m_5 = 1.0f32
+                                                        arg1.world_to_light_m_6 = 0.0f32
+                                                        arg1.world_to_light_m_7 = 0.0f32
+                                                        arg1.world_to_light_m_8 = 0.0f32
+                                                        arg1.world_to_light_m_9 = 0.0f32
+                                                        arg1.world_to_light_m_10 = 1.0f32
+                                                        arg1.world_to_light_m_11 = 0.0f32
+                                                        arg1.world_to_light_m_15 = 1.0f32
+                                                    } else {
+                                                        arg1.world_to_light_m_0 = (v98 * v104)
+                                                        arg1.world_to_light_m_1 = std.f32.from_bits(std.f32.to_bits((v101 * v104)) ^ 0x80000000u32)
+                                                        arg1.world_to_light_m_2 = (v102 * v104)
+                                                        arg1.world_to_light_m_3 = std.f32.from_bits(std.f32.to_bits((v103 * v104)) ^ 0x80000000u32)
+                                                        arg1.world_to_light_m_4 = std.f32.from_bits(std.f32.to_bits(((((v68 * v86) - (v90 * v95)) + (v51 * v97)) * v104)) ^ 0x80000000u32)
+                                                        arg1.world_to_light_m_5 = ((((v68 * std.f32.from_bits(v60)) - (v90 * v99)) + (v51 * v100)) * v104)
+                                                        arg1.world_to_light_m_6 = std.f32.from_bits(std.f32.to_bits(((((std.f32.from_bits(v60) * v95) - (v86 * v99)) + (v51 * v88)) * v104)) ^ 0x80000000u32)
+                                                        arg1.world_to_light_m_7 = ((((std.f32.from_bits(v60) * v97) - (v86 * v100)) + (v90 * v88)) * v104)
+                                                        arg1.world_to_light_m_8 = ((((v122 * v86) - (v123 * v90)) + (v125 * v51)) * v104)
+                                                        arg1.world_to_light_m_9 = std.f32.from_bits(std.f32.to_bits(((((std.f32.from_bits(v60) * v122) - (v127 * v90)) + (v128 * v51)) * v104)) ^ 0x80000000u32)
+                                                        arg1.world_to_light_m_10 = ((((std.f32.from_bits(v60) * v123) - (v127 * v86)) + (v130 * v51)) * v104)
+                                                        arg1.world_to_light_m_11 = std.f32.from_bits(std.f32.to_bits(((((std.f32.from_bits(v60) * v125) - (v128 * v86)) + (v130 * v90)) * v104)) ^ 0x80000000u32)
+                                                        arg1.world_to_light_m_15 = ((((std.f32.from_bits(v60) * ((std.f32.from_bits(v64) * std.f32.from_bits(v65)) - (v72 * v73))) - (((std.f32.from_bits(v65) * v79) - (v82 * v72)) * v86)) + (((v79 * v73) - (std.f32.from_bits(v64) * v82)) * v90)) * v104)
+                                                    }
+                                                } else {
+                                                    arg1.world_to_light_m_0 = 1.0f32
+                                                    arg1.world_to_light_m_1 = 0.0f32
+                                                    arg1.world_to_light_m_2 = 0.0f32
+                                                    arg1.world_to_light_m_3 = 0.0f32
+                                                    arg1.world_to_light_m_4 = 0.0f32
+                                                    arg1.world_to_light_m_5 = 1.0f32
+                                                    arg1.world_to_light_m_6 = 0.0f32
+                                                    arg1.world_to_light_m_7 = 0.0f32
+                                                    arg1.world_to_light_m_8 = 0.0f32
+                                                    arg1.world_to_light_m_9 = 0.0f32
+                                                    arg1.world_to_light_m_10 = 1.0f32
+                                                    arg1.world_to_light_m_11 = 0.0f32
+                                                    arg1.world_to_light_m_15 = 1.0f32
+                                                }
+                                            }
+                                        }
+                                    }
+                                }
+                            }
+                        }
+                    }
+                }
+                if v148 {
+                    arg1.subject_bounds_box_extent_z = v149
+                } else {
+                    arg1.subject_bounds_box_extent_z = v150
+                }
+                if v151 <= this.influence_radius {
+                    arg1.subject_bounds_sphere_radius = this.influence_radius
+                } else {
+                    if v148 {
+                        arg1.subject_bounds_sphere_radius = v149
+                    } else {
+                        arg1.subject_bounds_sphere_radius = v150
+                    }
+                }
+            }
+        }
+    }
+    (this.b_capture_ambient_shadow && !(v1 || v156))
 }
 
 /// @derived ShooterGame.exe FReflectionCaptureProxy::SetTransform
@@ -3647,6 +4352,10 @@ pub fn FScene.set_fx_system(mut this: FScene, arg0: u64) {
     this.fx_system = arg0
 }
 
+/// @derived ShooterGame.exe FScene::UpdateLightTransform
+/// Holds where a `ULightComponent` is taken to be of that class itself: one of a class made from it may do something else.
+pub fn FScene.update_light_transform(this: FScene, arg0: u64) {}
+
 /// @derived ShooterGame.exe FSceneInterface::GetFeatureLevel
 pub fn FSceneInterface.get_feature_level(this: FSceneInterface, program: ArkProgram) -> u32 {
     program.g_max_rhi_feature_level
@@ -3687,6 +4396,15 @@ pub fn FSceneRenderer.should_render_translucency(this: FSceneRenderer, mut heard
         }
     }
     (v1 && (way1 == 1u8))
+}
+
+/// @derived ShooterGame.exe FScopedMovementUpdate::IsTransformDirty
+pub fn FScopedMovementUpdate.is_transform_dirty(this: FScopedMovementUpdate, program: ArkProgram, this_owner: USceneComponent) -> bool {
+    let v1 = this.initial_transform_scale3_d_z - this_owner.component_to_world_scale3_d_z
+    let v2 = this.initial_transform_scale3_d_y - this_owner.component_to_world_scale3_d_y
+    let v3 = this.initial_transform_scale3_d_x - this_owner.component_to_world_scale3_d_x
+    let v4 = if ((((0.0001f32 < std.f32.from_bits((std.f32.to_bits(program.sign_mask_m128_f32_0__) & std.f32.to_bits((this.initial_transform_translation_x - this_owner.component_to_world_translation_x))))) || (0.0001f32 < std.f32.from_bits((std.f32.to_bits(program.sign_mask_m128_f32_1__) & std.f32.to_bits((this.initial_transform_translation_y - this_owner.component_to_world_translation_y)))))) || (0.0001f32 < std.f32.from_bits((std.f32.to_bits(program.sign_mask_m128_f32_2__) & std.f32.to_bits((this.initial_transform_translation_z - this_owner.component_to_world_translation_z)))))) || (0.0001f32 < std.f32.from_bits((std.f32.to_bits(program.sign_mask_m128_f32_3_) & std.f32.to_bits((this.initial_transform_translation_w - this_owner.component_to_world_translation_w)))))) { 0u8 } else { (if ((0.0001f32 * 0.0001f32) < (((v1 * v1) + (v2 * v2)) + (v3 * v3))) { 0u8 } else { 1u8 }) }
+    !((this.owner == 0u64) || (((this_owner.object_flags & 0x4000u32) != 0u32) || ((if (((!(0.0001f32 < std.f32.from_bits((std.f32.to_bits(program.sign_mask_m128_f32_0__) & std.f32.to_bits((this.initial_transform_rotation_x - this_owner.component_to_world_rotation_x))))) && !(0.0001f32 < std.f32.from_bits((std.f32.to_bits(program.sign_mask_m128_f32_1__) & std.f32.to_bits((this.initial_transform_rotation_y - this_owner.component_to_world_rotation_y)))))) && !(0.0001f32 < std.f32.from_bits((std.f32.to_bits(program.sign_mask_m128_f32_2__) & std.f32.to_bits((this.initial_transform_rotation_z - this_owner.component_to_world_rotation_z)))))) && !(0.0001f32 < std.f32.from_bits((std.f32.to_bits(program.sign_mask_m128_f32_3_) & std.f32.to_bits((this.initial_transform_rotation_w - this_owner.component_to_world_rotation_w)))))) { v4 } else { (if ((((0.0001f32 < std.f32.from_bits((std.f32.to_bits(program.sign_mask_m128_f32_0__) & std.f32.to_bits((this.initial_transform_rotation_x + this_owner.component_to_world_rotation_x))))) || (0.0001f32 < std.f32.from_bits((std.f32.to_bits(program.sign_mask_m128_f32_1__) & std.f32.to_bits((this.initial_transform_rotation_y + this_owner.component_to_world_rotation_y)))))) || (0.0001f32 < std.f32.from_bits((std.f32.to_bits(program.sign_mask_m128_f32_2__) & std.f32.to_bits((this.initial_transform_rotation_z + this_owner.component_to_world_rotation_z)))))) || (0.0001f32 < std.f32.from_bits((std.f32.to_bits(program.sign_mask_m128_f32_3_) & std.f32.to_bits((this.initial_transform_rotation_w + this_owner.component_to_world_rotation_w)))))) { 0u8 } else { v4 }) }) != 0u8)))
 }
 
 /// @derived ShooterGame.exe FSimpleElementCollector::SetHitProxy
@@ -4210,9 +4928,9 @@ pub fn UInterpGroupDirector.get_audio_master_track(this: UInterpGroupDirector, e
                     if v5 != 0u64 {
                         x2 = v5
                         loop {
-                            let v8 = x2 == ark_place(5, 23)
+                            let v8 = x2 == ark_place(5, 24)
                             let v9 = (every_u_class.lookup(x2) ?? UClass {}).super_struct
-                            way1 = if v8 { 1u8 } else if (x2 != ark_place(5, 23)) && (v9 == 0u64) { 2u8 } else { 0u8 }
+                            way1 = if v8 { 1u8 } else if (x2 != ark_place(5, 24)) && (v9 == 0u64) { 2u8 } else { 0u8 }
                             if way1 != 0u8 { break }
                             x2 = v9
                         }
@@ -4222,9 +4940,9 @@ pub fn UInterpGroupDirector.get_audio_master_track(this: UInterpGroupDirector, e
                 if (v2 != 0u64) && ((v5 != 0u64) && ((way1 == 1u8) && !v7)) {
                     x2 = v5
                     loop {
-                        let v10 = x2 == ark_place(5, 23)
+                        let v10 = x2 == ark_place(5, 24)
                         let v11 = (every_u_class.lookup(x2) ?? UClass {}).super_struct
-                        way1 = if v10 { 1u8 } else if (x2 != ark_place(5, 23)) && (v11 == 0u64) { 2u8 } else { 0u8 }
+                        way1 = if v10 { 1u8 } else if (x2 != ark_place(5, 24)) && (v11 == 0u64) { 2u8 } else { 0u8 }
                         if way1 != 0u8 { break }
                         x2 = v11
                     }
@@ -4233,9 +4951,9 @@ pub fn UInterpGroupDirector.get_audio_master_track(this: UInterpGroupDirector, e
                         if v5 != 0u64 {
                             x2 = v5
                             loop {
-                                let v12 = x2 == ark_place(5, 23)
+                                let v12 = x2 == ark_place(5, 24)
                                 let v13 = (every_u_class.lookup(x2) ?? UClass {}).super_struct
-                                way1 = if v12 { 1u8 } else if (x2 != ark_place(5, 23)) && (v13 == 0u64) { 2u8 } else { 0u8 }
+                                way1 = if v12 { 1u8 } else if (x2 != ark_place(5, 24)) && (v13 == 0u64) { 2u8 } else { 0u8 }
                                 if way1 != 0u8 { break }
                                 x2 = v13
                             }
@@ -4292,82 +5010,6 @@ pub fn UMaterial.find_expression_by_guid_u_material_expression_font_sample_param
                     if v5 != 0u64 {
                         x2 = v5
                         loop {
-                            let v13 = x2 == ark_place(5, 24)
-                            let v14 = (every_u_class.lookup(x2) ?? UClass {}).super_struct
-                            way1 = if v13 { 1u8 } else if (x2 != ark_place(5, 24)) && (v14 == 0u64) { 2u8 } else { 0u8 }
-                            if way1 != 0u8 { break }
-                            x2 = v14
-                        }
-                    }
-                }
-            } else {
-                if (v2 != 0u64) && ((v5 != 0u64) && ((way1 == 1u8) && (((((v7 | v8) | v9) | v10) != 0u32) && v12))) {
-                    x2 = v5
-                    loop {
-                        let v15 = x2 == ark_place(5, 24)
-                        let v16 = (every_u_class.lookup(x2) ?? UClass {}).super_struct
-                        way1 = if v15 { 1u8 } else if (x2 != ark_place(5, 24)) && (v16 == 0u64) { 2u8 } else { 0u8 }
-                        if way1 != 0u8 { break }
-                        x2 = v16
-                    }
-                } else {
-                    if v2 != 0u64 {
-                        if v5 != 0u64 {
-                            x2 = v5
-                            loop {
-                                let v17 = x2 == ark_place(5, 24)
-                                let v18 = (every_u_class.lookup(x2) ?? UClass {}).super_struct
-                                way1 = if v17 { 1u8 } else if (x2 != ark_place(5, 24)) && (v18 == 0u64) { 2u8 } else { 0u8 }
-                                if way1 != 0u8 { break }
-                                x2 = v18
-                            }
-                        }
-                    }
-                }
-            }
-            let v19 = way1 == 1u8
-            let v20 = if v3 { !(x1.to_i32().wrapping_add(1i32) < this.expressions_count) } else { (if v6 { !(x1.to_i32().wrapping_add(1i32) < this.expressions_count) } else { (if v19 { (if v11 { !(x1.to_i32().wrapping_add(1i32) < this.expressions_count) } else { ((((((arg0.c ^ v8) | (arg0.d ^ v7)) | (arg0.b ^ v9)) | (arg0.a ^ v10)) != 0u32) && !(x1.to_i32().wrapping_add(1i32) < this.expressions_count)) }) } else { !(x1.to_i32().wrapping_add(1i32) < this.expressions_count) }) }) }
-            let v21 = (v2 != 0u64) && ((v5 != 0u64) && (v19 && (((((v7 | v8) | v9) | v10) != 0u32) && v12)))
-            way2 = if v20 { 1u8 } else if v21 { 2u8 } else { 0u8 }
-            if way2 != 0u8 { break }
-            let next_round1 = round1.wrapping_add(1u64)
-            let next_x1 = v4
-            round1 = next_round1
-            x1 = next_x1
-        }
-    }
-    let v22 = this.expressions.get_cloned(round1) ?? 0u64
-    (if v1 { (if (way2 == 1u8) { 0u64 } else { v22 }) } else { 0u64 })
-}
-
-/// @derived ShooterGame.exe UMaterial::FindExpressionByGUID<UMaterialExpressionLandscapeLayerWeight>
-pub fn UMaterial.find_expression_by_guid_u_material_expression_landscape_layer_weight(this: UMaterial, arg0: FGuid, every_u_class: Map<u64, UClass>, this_expressions_each_at: Vec<UMaterialExpressionLandscapeLayerWeight>, mut heard: Heard) -> u64 {
-    let round1: u64 = 0
-    let x1: u32 = 0
-    let x2: u64 = 0
-    let way1: u8 = 0
-    let way2: u8 = 0
-    let v1 = 0i32 < this.expressions_count
-    if v1 {
-        round1 = 0u64
-        x1 = 0u32
-        loop {
-            let v2 = this.expressions.get_cloned(round1) ?? 0u64
-            let v3 = v2 == 0u64
-            let v4 = x1.wrapping_add(1u32)
-            let v5 = (this_expressions_each_at.get_cloned(round1) ?? UMaterialExpressionLandscapeLayerWeight {}).class
-            let v6 = v5 == 0u64
-            let v7 = (this_expressions_each_at.get_cloned(round1) ?? UMaterialExpressionLandscapeLayerWeight {}).expression_guid_d
-            let v8 = (this_expressions_each_at.get_cloned(round1) ?? UMaterialExpressionLandscapeLayerWeight {}).expression_guid_c
-            let v9 = (this_expressions_each_at.get_cloned(round1) ?? UMaterialExpressionLandscapeLayerWeight {}).expression_guid_b
-            let v10 = (this_expressions_each_at.get_cloned(round1) ?? UMaterialExpressionLandscapeLayerWeight {}).expression_guid_a
-            let v11 = (((v7 | v8) | v9) | v10) == 0u32
-            let v12 = ((((arg0.c ^ v8) | (arg0.d ^ v7)) | (arg0.b ^ v9)) | (arg0.a ^ v10)) == 0u32
-            if if v3 { !(x1.to_i32().wrapping_add(1i32) < this.expressions_count) } else { (if v6 { !(x1.to_i32().wrapping_add(1i32) < this.expressions_count) } else { (if (way1 == 1u8) { (if v11 { !(x1.to_i32().wrapping_add(1i32) < this.expressions_count) } else { ((((((arg0.c ^ v8) | (arg0.d ^ v7)) | (arg0.b ^ v9)) | (arg0.a ^ v10)) != 0u32) && !(x1.to_i32().wrapping_add(1i32) < this.expressions_count)) }) } else { !(x1.to_i32().wrapping_add(1i32) < this.expressions_count) }) }) } {
-                if v2 != 0u64 {
-                    if v5 != 0u64 {
-                        x2 = v5
-                        loop {
                             let v13 = x2 == ark_place(5, 25)
                             let v14 = (every_u_class.lookup(x2) ?? UClass {}).super_struct
                             way1 = if v13 { 1u8 } else if (x2 != ark_place(5, 25)) && (v14 == 0u64) { 2u8 } else { 0u8 }
@@ -4416,8 +5058,8 @@ pub fn UMaterial.find_expression_by_guid_u_material_expression_landscape_layer_w
     (if v1 { (if (way2 == 1u8) { 0u64 } else { v22 }) } else { 0u64 })
 }
 
-/// @derived ShooterGame.exe UMaterial::FindExpressionByGUID<UMaterialExpressionScalarParameter>
-pub fn UMaterial.find_expression_by_guid_u_material_expression_scalar_parameter(this: UMaterial, arg0: FGuid, every_u_class: Map<u64, UClass>, this_expressions_each_at: Vec<UMaterialExpressionScalarParameter>, mut heard: Heard) -> u64 {
+/// @derived ShooterGame.exe UMaterial::FindExpressionByGUID<UMaterialExpressionLandscapeLayerWeight>
+pub fn UMaterial.find_expression_by_guid_u_material_expression_landscape_layer_weight(this: UMaterial, arg0: FGuid, every_u_class: Map<u64, UClass>, this_expressions_each_at: Vec<UMaterialExpressionLandscapeLayerWeight>, mut heard: Heard) -> u64 {
     let round1: u64 = 0
     let x1: u32 = 0
     let x2: u64 = 0
@@ -4431,12 +5073,12 @@ pub fn UMaterial.find_expression_by_guid_u_material_expression_scalar_parameter(
             let v2 = this.expressions.get_cloned(round1) ?? 0u64
             let v3 = v2 == 0u64
             let v4 = x1.wrapping_add(1u32)
-            let v5 = (this_expressions_each_at.get_cloned(round1) ?? UMaterialExpressionScalarParameter {}).class
+            let v5 = (this_expressions_each_at.get_cloned(round1) ?? UMaterialExpressionLandscapeLayerWeight {}).class
             let v6 = v5 == 0u64
-            let v7 = (this_expressions_each_at.get_cloned(round1) ?? UMaterialExpressionScalarParameter {}).expression_guid_d
-            let v8 = (this_expressions_each_at.get_cloned(round1) ?? UMaterialExpressionScalarParameter {}).expression_guid_c
-            let v9 = (this_expressions_each_at.get_cloned(round1) ?? UMaterialExpressionScalarParameter {}).expression_guid_b
-            let v10 = (this_expressions_each_at.get_cloned(round1) ?? UMaterialExpressionScalarParameter {}).expression_guid_a
+            let v7 = (this_expressions_each_at.get_cloned(round1) ?? UMaterialExpressionLandscapeLayerWeight {}).expression_guid_d
+            let v8 = (this_expressions_each_at.get_cloned(round1) ?? UMaterialExpressionLandscapeLayerWeight {}).expression_guid_c
+            let v9 = (this_expressions_each_at.get_cloned(round1) ?? UMaterialExpressionLandscapeLayerWeight {}).expression_guid_b
+            let v10 = (this_expressions_each_at.get_cloned(round1) ?? UMaterialExpressionLandscapeLayerWeight {}).expression_guid_a
             let v11 = (((v7 | v8) | v9) | v10) == 0u32
             let v12 = ((((arg0.c ^ v8) | (arg0.d ^ v7)) | (arg0.b ^ v9)) | (arg0.a ^ v10)) == 0u32
             if if v3 { !(x1.to_i32().wrapping_add(1i32) < this.expressions_count) } else { (if v6 { !(x1.to_i32().wrapping_add(1i32) < this.expressions_count) } else { (if (way1 == 1u8) { (if v11 { !(x1.to_i32().wrapping_add(1i32) < this.expressions_count) } else { ((((((arg0.c ^ v8) | (arg0.d ^ v7)) | (arg0.b ^ v9)) | (arg0.a ^ v10)) != 0u32) && !(x1.to_i32().wrapping_add(1i32) < this.expressions_count)) }) } else { !(x1.to_i32().wrapping_add(1i32) < this.expressions_count) }) }) } {
@@ -4492,8 +5134,8 @@ pub fn UMaterial.find_expression_by_guid_u_material_expression_scalar_parameter(
     (if v1 { (if (way2 == 1u8) { 0u64 } else { v22 }) } else { 0u64 })
 }
 
-/// @derived ShooterGame.exe UMaterial::FindExpressionByGUID<UMaterialExpressionStaticBoolParameter>
-pub fn UMaterial.find_expression_by_guid_u_material_expression_static_bool_parameter(this: UMaterial, arg0: FGuid, every_u_class: Map<u64, UClass>, this_expressions_each_at: Vec<UMaterialExpressionStaticBoolParameter>, mut heard: Heard) -> u64 {
+/// @derived ShooterGame.exe UMaterial::FindExpressionByGUID<UMaterialExpressionScalarParameter>
+pub fn UMaterial.find_expression_by_guid_u_material_expression_scalar_parameter(this: UMaterial, arg0: FGuid, every_u_class: Map<u64, UClass>, this_expressions_each_at: Vec<UMaterialExpressionScalarParameter>, mut heard: Heard) -> u64 {
     let round1: u64 = 0
     let x1: u32 = 0
     let x2: u64 = 0
@@ -4507,12 +5149,12 @@ pub fn UMaterial.find_expression_by_guid_u_material_expression_static_bool_param
             let v2 = this.expressions.get_cloned(round1) ?? 0u64
             let v3 = v2 == 0u64
             let v4 = x1.wrapping_add(1u32)
-            let v5 = (this_expressions_each_at.get_cloned(round1) ?? UMaterialExpressionStaticBoolParameter {}).class
+            let v5 = (this_expressions_each_at.get_cloned(round1) ?? UMaterialExpressionScalarParameter {}).class
             let v6 = v5 == 0u64
-            let v7 = (this_expressions_each_at.get_cloned(round1) ?? UMaterialExpressionStaticBoolParameter {}).expression_guid_d
-            let v8 = (this_expressions_each_at.get_cloned(round1) ?? UMaterialExpressionStaticBoolParameter {}).expression_guid_c
-            let v9 = (this_expressions_each_at.get_cloned(round1) ?? UMaterialExpressionStaticBoolParameter {}).expression_guid_b
-            let v10 = (this_expressions_each_at.get_cloned(round1) ?? UMaterialExpressionStaticBoolParameter {}).expression_guid_a
+            let v7 = (this_expressions_each_at.get_cloned(round1) ?? UMaterialExpressionScalarParameter {}).expression_guid_d
+            let v8 = (this_expressions_each_at.get_cloned(round1) ?? UMaterialExpressionScalarParameter {}).expression_guid_c
+            let v9 = (this_expressions_each_at.get_cloned(round1) ?? UMaterialExpressionScalarParameter {}).expression_guid_b
+            let v10 = (this_expressions_each_at.get_cloned(round1) ?? UMaterialExpressionScalarParameter {}).expression_guid_a
             let v11 = (((v7 | v8) | v9) | v10) == 0u32
             let v12 = ((((arg0.c ^ v8) | (arg0.d ^ v7)) | (arg0.b ^ v9)) | (arg0.a ^ v10)) == 0u32
             if if v3 { !(x1.to_i32().wrapping_add(1i32) < this.expressions_count) } else { (if v6 { !(x1.to_i32().wrapping_add(1i32) < this.expressions_count) } else { (if (way1 == 1u8) { (if v11 { !(x1.to_i32().wrapping_add(1i32) < this.expressions_count) } else { ((((((arg0.c ^ v8) | (arg0.d ^ v7)) | (arg0.b ^ v9)) | (arg0.a ^ v10)) != 0u32) && !(x1.to_i32().wrapping_add(1i32) < this.expressions_count)) }) } else { !(x1.to_i32().wrapping_add(1i32) < this.expressions_count) }) }) } {
@@ -4568,8 +5210,8 @@ pub fn UMaterial.find_expression_by_guid_u_material_expression_static_bool_param
     (if v1 { (if (way2 == 1u8) { 0u64 } else { v22 }) } else { 0u64 })
 }
 
-/// @derived ShooterGame.exe UMaterial::FindExpressionByGUID<UMaterialExpressionStaticComponentMaskParameter>
-pub fn UMaterial.find_expression_by_guid_u_material_expression_static_component_mask_parameter(this: UMaterial, arg0: FGuid, every_u_class: Map<u64, UClass>, this_expressions_each_at: Vec<UMaterialExpressionStaticComponentMaskParameter>, mut heard: Heard) -> u64 {
+/// @derived ShooterGame.exe UMaterial::FindExpressionByGUID<UMaterialExpressionStaticBoolParameter>
+pub fn UMaterial.find_expression_by_guid_u_material_expression_static_bool_parameter(this: UMaterial, arg0: FGuid, every_u_class: Map<u64, UClass>, this_expressions_each_at: Vec<UMaterialExpressionStaticBoolParameter>, mut heard: Heard) -> u64 {
     let round1: u64 = 0
     let x1: u32 = 0
     let x2: u64 = 0
@@ -4583,12 +5225,12 @@ pub fn UMaterial.find_expression_by_guid_u_material_expression_static_component_
             let v2 = this.expressions.get_cloned(round1) ?? 0u64
             let v3 = v2 == 0u64
             let v4 = x1.wrapping_add(1u32)
-            let v5 = (this_expressions_each_at.get_cloned(round1) ?? UMaterialExpressionStaticComponentMaskParameter {}).class
+            let v5 = (this_expressions_each_at.get_cloned(round1) ?? UMaterialExpressionStaticBoolParameter {}).class
             let v6 = v5 == 0u64
-            let v7 = (this_expressions_each_at.get_cloned(round1) ?? UMaterialExpressionStaticComponentMaskParameter {}).expression_guid_d
-            let v8 = (this_expressions_each_at.get_cloned(round1) ?? UMaterialExpressionStaticComponentMaskParameter {}).expression_guid_c
-            let v9 = (this_expressions_each_at.get_cloned(round1) ?? UMaterialExpressionStaticComponentMaskParameter {}).expression_guid_b
-            let v10 = (this_expressions_each_at.get_cloned(round1) ?? UMaterialExpressionStaticComponentMaskParameter {}).expression_guid_a
+            let v7 = (this_expressions_each_at.get_cloned(round1) ?? UMaterialExpressionStaticBoolParameter {}).expression_guid_d
+            let v8 = (this_expressions_each_at.get_cloned(round1) ?? UMaterialExpressionStaticBoolParameter {}).expression_guid_c
+            let v9 = (this_expressions_each_at.get_cloned(round1) ?? UMaterialExpressionStaticBoolParameter {}).expression_guid_b
+            let v10 = (this_expressions_each_at.get_cloned(round1) ?? UMaterialExpressionStaticBoolParameter {}).expression_guid_a
             let v11 = (((v7 | v8) | v9) | v10) == 0u32
             let v12 = ((((arg0.c ^ v8) | (arg0.d ^ v7)) | (arg0.b ^ v9)) | (arg0.a ^ v10)) == 0u32
             if if v3 { !(x1.to_i32().wrapping_add(1i32) < this.expressions_count) } else { (if v6 { !(x1.to_i32().wrapping_add(1i32) < this.expressions_count) } else { (if (way1 == 1u8) { (if v11 { !(x1.to_i32().wrapping_add(1i32) < this.expressions_count) } else { ((((((arg0.c ^ v8) | (arg0.d ^ v7)) | (arg0.b ^ v9)) | (arg0.a ^ v10)) != 0u32) && !(x1.to_i32().wrapping_add(1i32) < this.expressions_count)) }) } else { !(x1.to_i32().wrapping_add(1i32) < this.expressions_count) }) }) } {
@@ -4644,8 +5286,8 @@ pub fn UMaterial.find_expression_by_guid_u_material_expression_static_component_
     (if v1 { (if (way2 == 1u8) { 0u64 } else { v22 }) } else { 0u64 })
 }
 
-/// @derived ShooterGame.exe UMaterial::FindExpressionByGUID<UMaterialExpressionTextureSampleParameter>
-pub fn UMaterial.find_expression_by_guid_u_material_expression_texture_sample_parameter(this: UMaterial, arg0: FGuid, every_u_class: Map<u64, UClass>, this_expressions_each_at: Vec<UMaterialExpressionTextureSampleParameter>, mut heard: Heard) -> u64 {
+/// @derived ShooterGame.exe UMaterial::FindExpressionByGUID<UMaterialExpressionStaticComponentMaskParameter>
+pub fn UMaterial.find_expression_by_guid_u_material_expression_static_component_mask_parameter(this: UMaterial, arg0: FGuid, every_u_class: Map<u64, UClass>, this_expressions_each_at: Vec<UMaterialExpressionStaticComponentMaskParameter>, mut heard: Heard) -> u64 {
     let round1: u64 = 0
     let x1: u32 = 0
     let x2: u64 = 0
@@ -4659,12 +5301,12 @@ pub fn UMaterial.find_expression_by_guid_u_material_expression_texture_sample_pa
             let v2 = this.expressions.get_cloned(round1) ?? 0u64
             let v3 = v2 == 0u64
             let v4 = x1.wrapping_add(1u32)
-            let v5 = (this_expressions_each_at.get_cloned(round1) ?? UMaterialExpressionTextureSampleParameter {}).class
+            let v5 = (this_expressions_each_at.get_cloned(round1) ?? UMaterialExpressionStaticComponentMaskParameter {}).class
             let v6 = v5 == 0u64
-            let v7 = (this_expressions_each_at.get_cloned(round1) ?? UMaterialExpressionTextureSampleParameter {}).expression_guid_d
-            let v8 = (this_expressions_each_at.get_cloned(round1) ?? UMaterialExpressionTextureSampleParameter {}).expression_guid_c
-            let v9 = (this_expressions_each_at.get_cloned(round1) ?? UMaterialExpressionTextureSampleParameter {}).expression_guid_b
-            let v10 = (this_expressions_each_at.get_cloned(round1) ?? UMaterialExpressionTextureSampleParameter {}).expression_guid_a
+            let v7 = (this_expressions_each_at.get_cloned(round1) ?? UMaterialExpressionStaticComponentMaskParameter {}).expression_guid_d
+            let v8 = (this_expressions_each_at.get_cloned(round1) ?? UMaterialExpressionStaticComponentMaskParameter {}).expression_guid_c
+            let v9 = (this_expressions_each_at.get_cloned(round1) ?? UMaterialExpressionStaticComponentMaskParameter {}).expression_guid_b
+            let v10 = (this_expressions_each_at.get_cloned(round1) ?? UMaterialExpressionStaticComponentMaskParameter {}).expression_guid_a
             let v11 = (((v7 | v8) | v9) | v10) == 0u32
             let v12 = ((((arg0.c ^ v8) | (arg0.d ^ v7)) | (arg0.b ^ v9)) | (arg0.a ^ v10)) == 0u32
             if if v3 { !(x1.to_i32().wrapping_add(1i32) < this.expressions_count) } else { (if v6 { !(x1.to_i32().wrapping_add(1i32) < this.expressions_count) } else { (if (way1 == 1u8) { (if v11 { !(x1.to_i32().wrapping_add(1i32) < this.expressions_count) } else { ((((((arg0.c ^ v8) | (arg0.d ^ v7)) | (arg0.b ^ v9)) | (arg0.a ^ v10)) != 0u32) && !(x1.to_i32().wrapping_add(1i32) < this.expressions_count)) }) } else { !(x1.to_i32().wrapping_add(1i32) < this.expressions_count) }) }) } {
@@ -4720,8 +5362,8 @@ pub fn UMaterial.find_expression_by_guid_u_material_expression_texture_sample_pa
     (if v1 { (if (way2 == 1u8) { 0u64 } else { v22 }) } else { 0u64 })
 }
 
-/// @derived ShooterGame.exe UMaterial::FindExpressionByGUID<UMaterialExpressionVectorParameter>
-pub fn UMaterial.find_expression_by_guid_u_material_expression_vector_parameter(this: UMaterial, arg0: FGuid, every_u_class: Map<u64, UClass>, this_expressions_each_at: Vec<UMaterialExpressionVectorParameter>, mut heard: Heard) -> u64 {
+/// @derived ShooterGame.exe UMaterial::FindExpressionByGUID<UMaterialExpressionTextureSampleParameter>
+pub fn UMaterial.find_expression_by_guid_u_material_expression_texture_sample_parameter(this: UMaterial, arg0: FGuid, every_u_class: Map<u64, UClass>, this_expressions_each_at: Vec<UMaterialExpressionTextureSampleParameter>, mut heard: Heard) -> u64 {
     let round1: u64 = 0
     let x1: u32 = 0
     let x2: u64 = 0
@@ -4735,12 +5377,12 @@ pub fn UMaterial.find_expression_by_guid_u_material_expression_vector_parameter(
             let v2 = this.expressions.get_cloned(round1) ?? 0u64
             let v3 = v2 == 0u64
             let v4 = x1.wrapping_add(1u32)
-            let v5 = (this_expressions_each_at.get_cloned(round1) ?? UMaterialExpressionVectorParameter {}).class
+            let v5 = (this_expressions_each_at.get_cloned(round1) ?? UMaterialExpressionTextureSampleParameter {}).class
             let v6 = v5 == 0u64
-            let v7 = (this_expressions_each_at.get_cloned(round1) ?? UMaterialExpressionVectorParameter {}).expression_guid_d
-            let v8 = (this_expressions_each_at.get_cloned(round1) ?? UMaterialExpressionVectorParameter {}).expression_guid_c
-            let v9 = (this_expressions_each_at.get_cloned(round1) ?? UMaterialExpressionVectorParameter {}).expression_guid_b
-            let v10 = (this_expressions_each_at.get_cloned(round1) ?? UMaterialExpressionVectorParameter {}).expression_guid_a
+            let v7 = (this_expressions_each_at.get_cloned(round1) ?? UMaterialExpressionTextureSampleParameter {}).expression_guid_d
+            let v8 = (this_expressions_each_at.get_cloned(round1) ?? UMaterialExpressionTextureSampleParameter {}).expression_guid_c
+            let v9 = (this_expressions_each_at.get_cloned(round1) ?? UMaterialExpressionTextureSampleParameter {}).expression_guid_b
+            let v10 = (this_expressions_each_at.get_cloned(round1) ?? UMaterialExpressionTextureSampleParameter {}).expression_guid_a
             let v11 = (((v7 | v8) | v9) | v10) == 0u32
             let v12 = ((((arg0.c ^ v8) | (arg0.d ^ v7)) | (arg0.b ^ v9)) | (arg0.a ^ v10)) == 0u32
             if if v3 { !(x1.to_i32().wrapping_add(1i32) < this.expressions_count) } else { (if v6 { !(x1.to_i32().wrapping_add(1i32) < this.expressions_count) } else { (if (way1 == 1u8) { (if v11 { !(x1.to_i32().wrapping_add(1i32) < this.expressions_count) } else { ((((((arg0.c ^ v8) | (arg0.d ^ v7)) | (arg0.b ^ v9)) | (arg0.a ^ v10)) != 0u32) && !(x1.to_i32().wrapping_add(1i32) < this.expressions_count)) }) } else { !(x1.to_i32().wrapping_add(1i32) < this.expressions_count) }) }) } {
@@ -4796,6 +5438,82 @@ pub fn UMaterial.find_expression_by_guid_u_material_expression_vector_parameter(
     (if v1 { (if (way2 == 1u8) { 0u64 } else { v22 }) } else { 0u64 })
 }
 
+/// @derived ShooterGame.exe UMaterial::FindExpressionByGUID<UMaterialExpressionVectorParameter>
+pub fn UMaterial.find_expression_by_guid_u_material_expression_vector_parameter(this: UMaterial, arg0: FGuid, every_u_class: Map<u64, UClass>, this_expressions_each_at: Vec<UMaterialExpressionVectorParameter>, mut heard: Heard) -> u64 {
+    let round1: u64 = 0
+    let x1: u32 = 0
+    let x2: u64 = 0
+    let way1: u8 = 0
+    let way2: u8 = 0
+    let v1 = 0i32 < this.expressions_count
+    if v1 {
+        round1 = 0u64
+        x1 = 0u32
+        loop {
+            let v2 = this.expressions.get_cloned(round1) ?? 0u64
+            let v3 = v2 == 0u64
+            let v4 = x1.wrapping_add(1u32)
+            let v5 = (this_expressions_each_at.get_cloned(round1) ?? UMaterialExpressionVectorParameter {}).class
+            let v6 = v5 == 0u64
+            let v7 = (this_expressions_each_at.get_cloned(round1) ?? UMaterialExpressionVectorParameter {}).expression_guid_d
+            let v8 = (this_expressions_each_at.get_cloned(round1) ?? UMaterialExpressionVectorParameter {}).expression_guid_c
+            let v9 = (this_expressions_each_at.get_cloned(round1) ?? UMaterialExpressionVectorParameter {}).expression_guid_b
+            let v10 = (this_expressions_each_at.get_cloned(round1) ?? UMaterialExpressionVectorParameter {}).expression_guid_a
+            let v11 = (((v7 | v8) | v9) | v10) == 0u32
+            let v12 = ((((arg0.c ^ v8) | (arg0.d ^ v7)) | (arg0.b ^ v9)) | (arg0.a ^ v10)) == 0u32
+            if if v3 { !(x1.to_i32().wrapping_add(1i32) < this.expressions_count) } else { (if v6 { !(x1.to_i32().wrapping_add(1i32) < this.expressions_count) } else { (if (way1 == 1u8) { (if v11 { !(x1.to_i32().wrapping_add(1i32) < this.expressions_count) } else { ((((((arg0.c ^ v8) | (arg0.d ^ v7)) | (arg0.b ^ v9)) | (arg0.a ^ v10)) != 0u32) && !(x1.to_i32().wrapping_add(1i32) < this.expressions_count)) }) } else { !(x1.to_i32().wrapping_add(1i32) < this.expressions_count) }) }) } {
+                if v2 != 0u64 {
+                    if v5 != 0u64 {
+                        x2 = v5
+                        loop {
+                            let v13 = x2 == ark_place(5, 31)
+                            let v14 = (every_u_class.lookup(x2) ?? UClass {}).super_struct
+                            way1 = if v13 { 1u8 } else if (x2 != ark_place(5, 31)) && (v14 == 0u64) { 2u8 } else { 0u8 }
+                            if way1 != 0u8 { break }
+                            x2 = v14
+                        }
+                    }
+                }
+            } else {
+                if (v2 != 0u64) && ((v5 != 0u64) && ((way1 == 1u8) && (((((v7 | v8) | v9) | v10) != 0u32) && v12))) {
+                    x2 = v5
+                    loop {
+                        let v15 = x2 == ark_place(5, 31)
+                        let v16 = (every_u_class.lookup(x2) ?? UClass {}).super_struct
+                        way1 = if v15 { 1u8 } else if (x2 != ark_place(5, 31)) && (v16 == 0u64) { 2u8 } else { 0u8 }
+                        if way1 != 0u8 { break }
+                        x2 = v16
+                    }
+                } else {
+                    if v2 != 0u64 {
+                        if v5 != 0u64 {
+                            x2 = v5
+                            loop {
+                                let v17 = x2 == ark_place(5, 31)
+                                let v18 = (every_u_class.lookup(x2) ?? UClass {}).super_struct
+                                way1 = if v17 { 1u8 } else if (x2 != ark_place(5, 31)) && (v18 == 0u64) { 2u8 } else { 0u8 }
+                                if way1 != 0u8 { break }
+                                x2 = v18
+                            }
+                        }
+                    }
+                }
+            }
+            let v19 = way1 == 1u8
+            let v20 = if v3 { !(x1.to_i32().wrapping_add(1i32) < this.expressions_count) } else { (if v6 { !(x1.to_i32().wrapping_add(1i32) < this.expressions_count) } else { (if v19 { (if v11 { !(x1.to_i32().wrapping_add(1i32) < this.expressions_count) } else { ((((((arg0.c ^ v8) | (arg0.d ^ v7)) | (arg0.b ^ v9)) | (arg0.a ^ v10)) != 0u32) && !(x1.to_i32().wrapping_add(1i32) < this.expressions_count)) }) } else { !(x1.to_i32().wrapping_add(1i32) < this.expressions_count) }) }) }
+            let v21 = (v2 != 0u64) && ((v5 != 0u64) && (v19 && (((((v7 | v8) | v9) | v10) != 0u32) && v12)))
+            way2 = if v20 { 1u8 } else if v21 { 2u8 } else { 0u8 }
+            if way2 != 0u8 { break }
+            let next_round1 = round1.wrapping_add(1u64)
+            let next_x1 = v4
+            round1 = next_round1
+            x1 = next_x1
+        }
+    }
+    let v22 = this.expressions.get_cloned(round1) ?? 0u64
+    (if v1 { (if (way2 == 1u8) { 0u64 } else { v22 }) } else { 0u64 })
+}
+
 /// @derived ShooterGame.exe UMaterial::FixupTerrainLayerWeightNodes
 pub fn UMaterial.fixup_terrain_layer_weight_nodes(this: UMaterial, mut heard: Heard) {}
 
@@ -4814,6 +5532,20 @@ pub fn UMaterial.get_expression_input_for_property(this: UMaterial, arg0: u32) -
     let v1 = arg0.wrapping_add(0xffffffeau32)
     let v2 = if (7u32 < v1) { 0u64 } else { ark_place(1, 0).wrapping_add(((arg0.to_i32().wrapping_add((-22i32)).to_i64().to_u64() << 3u64).wrapping_add(197u64).wrapping_add(arg0.to_i32().wrapping_add((-22i32)).to_i64().to_u64()) << 3u64)) }
     (if (30u32 < arg0) { v2 } else { (if (arg0 == 0u32) { ark_place(1, 624) } else { (if (arg0 == 1u32) { ark_place(1, 688) } else { (if (arg0 == 2u32) { ark_place(1, 752) } else { (if (arg0 == 3u32) { ark_place(1, 104) } else { (if (arg0 == 4u32) { ark_place(1, 168) } else { (if (arg0 == 5u32) { ark_place(1, 232) } else { (if (arg0 == 6u32) { ark_place(1, 296) } else { (if (arg0 == 7u32) { ark_place(1, 360) } else { (if (arg0 == 8u32) { ark_place(1, 488) } else { (if (arg0 == 9u32) { ark_place(1, 552) } else { (if (arg0 == 10u32) { ark_place(1, 856) } else { (if (arg0 == 11u32) { ark_place(1, 928) } else { (if (arg0 == 12u32) { ark_place(1, 1000) } else { (if (arg0 == 13u32) { ark_place(1, 1064) } else { (if (arg0 == 14u32) { ark_place(1, 1128) } else { (if (arg0 == 15u32) { ark_place(1, 1192) } else { (if (arg0 == 16u32) { ark_place(1, 1256) } else { (if (arg0 == 17u32) { ark_place(1, 1320) } else { (if (arg0 == 18u32) { ark_place(1, 1384) } else { (if (arg0 == 19u32) { ark_place(1, 1448) } else { (if (arg0 == 20u32) { ark_place(1, 1512) } else { (if (arg0 == 21u32) { ark_place(1, 2216) } else { (if ((((((((arg0 == 22u32) || (arg0 == 23u32)) || (arg0 == 24u32)) || (arg0 == 25u32)) || (arg0 == 26u32)) || (arg0 == 27u32)) || (arg0 == 28u32)) || (arg0 == 29u32)) { v2 } else { ark_place(1, 2152) }) }) }) }) }) }) }) }) }) }) }) }) }) }) }) }) }) }) }) }) }) }) }) })
+}
+
+/// @derived ShooterGame.exe UMaterial::GetMaterialResource#1
+/// Holds where a number that picks one of a row of a known length picks one that is there.
+pub fn UMaterial.get_material_resource_1(this: UMaterial, arg0: u32, arg1: u32, arg2: u32, program: ArkProgram) -> u64 {
+    let v1 = (if (arg2 == 2u32) { (if program.b_is_overriden { program.override_cached_scalability_c_vars_material_surface_level.to_i32() } else { program.g_cached_scalability_c_vars_material_surface_level.to_i32() }) } else { arg2.to_i32() }).to_i64().to_u64().wrapping_add(((if (arg1 == 2u32) { (if program.b_is_overriden { program.override_cached_scalability_c_vars_material_quality_level.to_i32() } else { program.g_cached_scalability_c_vars_material_quality_level.to_i32() }) } else { arg1.to_i32() }).to_i64().to_u64() << 3u64).wrapping_add((arg0.to_i32().to_i64().to_u64() << 1u64)))
+    (if (v1 == 0u64) { this.material_resources_0 } else { (if (v1 == 1u64) { this.material_resources_1 } else { (if (v1 == 2u64) { this.material_resources_2 } else { (if (v1 == 3u64) { this.material_resources_3 } else { (if (v1 == 4u64) { this.material_resources_4 } else { (if (v1 == 5u64) { this.material_resources_5 } else { (if (v1 == 6u64) { this.material_resources_6 } else { (if (v1 == 7u64) { this.material_resources_7 } else { (if (v1 == 8u64) { this.material_resources_8 } else { (if (v1 == 9u64) { this.material_resources_9 } else { (if (v1 == 10u64) { this.material_resources_10 } else { (if (v1 == 11u64) { this.material_resources_11 } else { (if (v1 == 12u64) { this.material_resources_12 } else { (if (v1 == 13u64) { this.material_resources_13 } else { (if (v1 == 14u64) { this.material_resources_14 } else { this.material_resources_15 }) }) }) }) }) }) }) }) }) }) }) }) }) }) })
+}
+
+/// @derived ShooterGame.exe UMaterial::GetMaterialResource#2
+/// Holds where a number that picks one of a row of a known length picks one that is there.
+pub fn UMaterial.get_material_resource_2(this: UMaterial, arg0: u32, arg1: u32, arg2: u32, program: ArkProgram) -> u64 {
+    let v1 = (if (arg2 == 2u32) { (if program.b_is_overriden { program.override_cached_scalability_c_vars_material_surface_level.to_i32() } else { program.g_cached_scalability_c_vars_material_surface_level.to_i32() }) } else { arg2.to_i32() }).to_i64().to_u64().wrapping_add(((if (arg1 == 2u32) { (if program.b_is_overriden { program.override_cached_scalability_c_vars_material_quality_level.to_i32() } else { program.g_cached_scalability_c_vars_material_quality_level.to_i32() }) } else { arg1.to_i32() }).to_i64().to_u64() << 3u64).wrapping_add((arg0.to_i32().to_i64().to_u64() << 1u64)))
+    (if (v1 == 0u64) { this.material_resources_0 } else { (if (v1 == 1u64) { this.material_resources_1 } else { (if (v1 == 2u64) { this.material_resources_2 } else { (if (v1 == 3u64) { this.material_resources_3 } else { (if (v1 == 4u64) { this.material_resources_4 } else { (if (v1 == 5u64) { this.material_resources_5 } else { (if (v1 == 6u64) { this.material_resources_6 } else { (if (v1 == 7u64) { this.material_resources_7 } else { (if (v1 == 8u64) { this.material_resources_8 } else { (if (v1 == 9u64) { this.material_resources_9 } else { (if (v1 == 10u64) { this.material_resources_10 } else { (if (v1 == 11u64) { this.material_resources_11 } else { (if (v1 == 12u64) { this.material_resources_12 } else { (if (v1 == 13u64) { this.material_resources_13 } else { (if (v1 == 14u64) { this.material_resources_14 } else { this.material_resources_15 }) }) }) }) }) }) }) }) }) }) }) }) }) }) })
 }
 
 /// @derived ShooterGame.exe UMaterial::GetOpacityMaskClipValue_Internal
@@ -4875,9 +5607,9 @@ pub fn UMaterial.has_duplicate_dynamic_parameters(this: UMaterial, arg0: u64, ev
         if arg0_at.class != 0u64 {
             x1 = arg0_at.class
             loop {
-                let v4 = x1 == ark_place(5, 31)
+                let v4 = x1 == ark_place(5, 32)
                 let v5 = (every_u_class.lookup(x1) ?? UClass {}).super_struct
-                way1 = if v4 { 1u8 } else if (x1 != ark_place(5, 31)) && (v5 == 0u64) { 2u8 } else { 0u8 }
+                way1 = if v4 { 1u8 } else if (x1 != ark_place(5, 32)) && (v5 == 0u64) { 2u8 } else { 0u8 }
                 if way1 != 0u8 { break }
                 x1 = v5
             }
@@ -4896,9 +5628,9 @@ pub fn UMaterial.has_duplicate_dynamic_parameters(this: UMaterial, arg0: u64, ev
                             if v9 != 0u64 {
                                 x3 = v9
                                 loop {
-                                    let v12 = x3 == ark_place(5, 31)
+                                    let v12 = x3 == ark_place(5, 32)
                                     let v13 = (every_u_class.lookup(x3) ?? UClass {}).super_struct
-                                    way2 = if v12 { 1u8 } else if (x3 != ark_place(5, 31)) && (v13 == 0u64) { 2u8 } else { 0u8 }
+                                    way2 = if v12 { 1u8 } else if (x3 != ark_place(5, 32)) && (v13 == 0u64) { 2u8 } else { 0u8 }
                                     if way2 != 0u8 { break }
                                     x3 = v13
                                 }
@@ -5459,6 +6191,68 @@ pub fn UReflectionCaptureComponent.calc_ambient_shadow_capture_proj_matrix(this:
     FMatrix { m_0: 1.0f32, m_1: 0.0f32, m_2: 0.0f32, m_3: 0.0f32, m_4: 0.0f32, m_5: 1.0f32, m_6: 0.0f32, m_7: 0.0f32, m_8: 0.0f32, m_9: 0.0f32, m_10: std.f32.from_bits(std.f32.to_bits(v5) ^ 0x80000000u32), m_11: 0.0f32, m_12: 0.0f32, m_13: 0.0f32, m_14: (1.0f32 - (v5 * 0.0f32)), m_15: 1.0f32 }
 }
 
+/// @derived ShooterGame.exe UReflectionCaptureComponent::CalcAmbientShadowCaptureViewTransform
+/// Holds where a `UReflectionCaptureComponent` is taken to be of that class itself: one of a class made from it may do something else.
+/// Holds where its statics are taken as set up, as they are from the second call on.
+pub fn UReflectionCaptureComponent.calc_ambient_shadow_capture_view_transform(this: UReflectionCaptureComponent, arg0: bool, program: ArkProgram, mut heard: Heard) -> FTransform {
+    let v1 = program.divide_by_2 * 0.0f32
+    let v2 = v1 * 0.15915494f32
+    let v3 = v1 - (ark_whole_32_32((if (0.0f32 <= v1) { (v2 + 0.5f32) } else { (v2 - 0.5f32) })).to_f32() * 6.2831855f32)
+    let v4 = 1.5707964f32 < v3
+    let v5 = (-1.5707964f32) <= v3
+    let v6 = if v4 { (3.1415927f32 - v3) } else { (if v5 { v3 } else { ((-3.1415927f32) - v3) }) }
+    let v7 = v6 * v6
+    let v8 = (((((((((0.000024760495f32 - (v7 * 0.00000026051615f32)) * v7) - 0.0013888378f32) * v7) + 0.041666638f32) * v7) - 0.5f32) * v7) + 1.0f32) * (if v4 { (-1.0f32) } else { (if v5 { 1.0f32 } else { (-1.0f32) }) })
+    let v9 = program.divide_by_2 * (-90.0f32)
+    let v10 = v9 * 0.15915494f32
+    let v11 = v9 - (ark_whole_32_32((if (0.0f32 <= v9) { (v10 + 0.5f32) } else { (v10 - 0.5f32) })).to_f32() * 6.2831855f32)
+    let v12 = 1.5707964f32 < v11
+    let v13 = (-1.5707964f32) <= v11
+    let v14 = if v12 { (3.1415927f32 - v11) } else { (if v13 { v11 } else { ((-3.1415927f32) - v11) }) }
+    let v15 = v14 * v14
+    let v16 = (((((((((0.000024760495f32 - (v15 * 0.00000026051615f32)) * v15) - 0.0013888378f32) * v15) + 0.041666638f32) * v15) - 0.5f32) * v15) + 1.0f32) * (if v12 { (-1.0f32) } else { (if v13 { 1.0f32 } else { (-1.0f32) }) })
+    let v17 = v8 * v16
+    let v18 = (((((((((0.0000027525562f32 - (v7 * 0.000000023889859f32)) * v7) - 0.00019840874f32) * v7) + 0.008333331f32) * v7) - 0.16666667f32) * v7) + 1.0f32) * v6
+    let v19 = (((((((((0.0000027525562f32 - (v15 * 0.000000023889859f32)) * v15) - 0.00019840874f32) * v15) + 0.008333331f32) * v15) - 0.16666667f32) * v15) + 1.0f32) * v14
+    let v20 = v18 * v19
+    let v21 = (v17 * v8) + (v20 * v18)
+    let v22 = v8 * v19
+    let v23 = v18 * v16
+    let v24 = (v22 * v18) - (v23 * v8)
+    let v25 = (v17 * v18) - (v20 * v8)
+    let v26 = std.f32.from_bits(std.f32.to_bits((v22 * v8)) ^ 0x80000000u32) - (v23 * v18)
+    let v27 = ((((this.component_to_world_rotation_x * v21) * program.qmulti_sign_mask0_m128_f32_0) + (this.component_to_world_rotation_w * v24)) + ((this.component_to_world_rotation_y * v25) * program.qmulti_sign_mask1_m128_f32_0)) + ((this.component_to_world_rotation_z * v26) * program.qmulti_sign_mask2_m128_f32_0)
+    let v28 = v16 * v8
+    let v29 = v19 * v18
+    let v30 = (v28 * v8) + (v29 * v18)
+    let v31 = ((((this.component_to_world_rotation_x * v24) * program.qmulti_sign_mask0_m128_f32_3) + (this.component_to_world_rotation_w * v21)) + ((this.component_to_world_rotation_y * v26) * program.qmulti_sign_mask1_m128_f32_3)) + ((this.component_to_world_rotation_z * v25) * program.qmulti_sign_mask2_m128_f32_3)
+    let v32 = v16 * v18
+    let v33 = v19 * v8
+    let v34 = (v32 * v18) - (v33 * v8)
+    let v35 = ((((this.component_to_world_rotation_x * v25) * program.qmulti_sign_mask0_m128_f32_1) + (this.component_to_world_rotation_w * v26)) + ((this.component_to_world_rotation_y * v21) * program.qmulti_sign_mask1_m128_f32_1)) + ((this.component_to_world_rotation_z * v24) * program.qmulti_sign_mask2_m128_f32_1)
+    let v36 = (v28 * v18) - (v29 * v8)
+    let v37 = ((((this.component_to_world_rotation_x * v26) * program.qmulti_sign_mask0_m128_f32_2) + (this.component_to_world_rotation_w * v25)) + ((this.component_to_world_rotation_y * v24) * program.qmulti_sign_mask1_m128_f32_2)) + ((this.component_to_world_rotation_z * v21) * program.qmulti_sign_mask2_m128_f32_2)
+    let v38 = std.f32.from_bits(std.f32.to_bits((v32 * v8)) ^ 0x80000000u32) - (v33 * v18)
+    let v39 = if arg0 { (((((v27 * v30) * program.qmulti_sign_mask0_m128_f32_0) + (v31 * v34)) + ((v35 * v36) * program.qmulti_sign_mask1_m128_f32_0)) + ((v37 * v38) * program.qmulti_sign_mask2_m128_f32_0)) } else { v27 }
+    let v40 = if arg0 { (((((v27 * v36) * program.qmulti_sign_mask0_m128_f32_1) + (v31 * v38)) + ((v35 * v30) * program.qmulti_sign_mask1_m128_f32_1)) + ((v37 * v34) * program.qmulti_sign_mask2_m128_f32_1)) } else { v35 }
+    let v41 = if arg0 { (((((v27 * v38) * program.qmulti_sign_mask0_m128_f32_2) + (v31 * v36)) + ((v35 * v34) * program.qmulti_sign_mask1_m128_f32_2)) + ((v37 * v30) * program.qmulti_sign_mask2_m128_f32_2)) } else { v37 }
+    let v42 = if arg0 { (((((v27 * v34) * program.qmulti_sign_mask0_m128_f32_3) + (v31 * v30)) + ((v35 * v38) * program.qmulti_sign_mask1_m128_f32_3)) + ((v37 * v36) * program.qmulti_sign_mask2_m128_f32_3)) } else { v31 }
+    let v43 = std.f32.from_bits(std.f32.to_bits((if ((this.ambient_shadow_near == 0.0f32) || std.f32.is_nan(this.ambient_shadow_near)) { 0.0f32 } else { std.f32.from_bits(std.f32.to_bits(this.ambient_shadow_near) ^ 0x80000000u32) })) ^ 0x80000000u32)
+    let v44 = (v42 * v42) - (((v39 * v39) + (v40 * v40)) + (v41 * v41))
+    let v45 = v40 * 0.0f32
+    let v46 = v41 * 0.0f32
+    let v47 = v42 * 2.0f32
+    let v48 = (((v43 * v39) + v45) + v46) * 2.0f32
+    let v49 = v44 * 0.0f32
+    let v50 = v39 * 0.0f32
+    heard.call(">UReflectionCaptureComponent::GetInfluenceBoundingRadius(${heard.thing(ark_place(1, 0))})")
+    heard.call(">FRotator::Quaternion(${"@stack65736;"},${"@stack65720;"})")
+    if arg0 {
+        heard.call(">FRotator::Quaternion(${"@stack65736;"},${"@stack65720;"})")
+    }
+    FTransform { rotation_x: v39, rotation_y: v40, rotation_z: v41, rotation_w: v42, translation_x: ((((v43 * v44) + ((v45 - v46) * v47)) + (v39 * v48)) + this.component_to_world_translation_x), translation_y: (((v49 + (((v43 * v41) - v50) * v47)) + (v40 * v48)) + this.component_to_world_translation_y), translation_z: (((v49 + ((v50 - (v43 * v40)) * v47)) + (v41 * v48)) + this.component_to_world_translation_z), translation_w: (0.0f32 + this.component_to_world_translation_w), scale3_d_x: this.component_to_world_scale3_d_x, scale3_d_y: this.component_to_world_scale3_d_y, scale3_d_z: this.component_to_world_scale3_d_z, scale3_d_w: this.component_to_world_scale3_d_w }
+}
+
 /// @derived ShooterGame.exe USceneComponent::CalcBoundingCylinder
 pub fn USceneComponent.calc_bounding_cylinder(this: USceneComponent, mut arg0: f32, mut arg1: f32) {
     arg0 = std.f32.sqrt(((this.bounds_box_extent_y * this.bounds_box_extent_y) + (this.bounds_box_extent_x * this.bounds_box_extent_x)))
@@ -5468,6 +6262,46 @@ pub fn USceneComponent.calc_bounding_cylinder(this: USceneComponent, mut arg0: f
 /// @derived ShooterGame.exe USceneComponent::CalcBounds
 pub fn USceneComponent.calc_bounds(this: USceneComponent, arg0: FTransform) -> FBoxSphereBounds {
     FBoxSphereBounds { origin_x: arg0.translation_x, origin_y: arg0.translation_y, origin_z: arg0.translation_z, box_extent_x: 0.0f32, box_extent_y: 0.0f32, box_extent_z: 0.0f32, sphere_radius: 0.0f32 }
+}
+
+/// @derived ShooterGame.exe USceneComponent::CalcNewComponentToWorld
+/// Holds where a `USceneComponent` is taken to be of that class itself: one of a class made from it may do something else.
+pub fn USceneComponent.calc_new_component_to_world(this: USceneComponent, arg0: FTransform, arg1: u64, arg1_at: USceneComponent, program: ArkProgram, this_attach_parent: USceneComponent, mut heard: Heard) -> FTransform {
+    let v1 = arg1 == 0u64
+    let v2 = this.attach_parent == 0u64
+    let v3 = arg0.translation_w * this_attach_parent.component_to_world_scale3_d_w
+    let v4 = arg0.translation_x * this_attach_parent.component_to_world_scale3_d_x
+    let v5 = arg0.translation_z * this_attach_parent.component_to_world_scale3_d_z
+    let v6 = arg0.translation_y * this_attach_parent.component_to_world_scale3_d_y
+    let v7 = ((((v3 * this_attach_parent.component_to_world_rotation_x) * program.qmulti_sign_mask0_m128_f32_0) + (this_attach_parent.component_to_world_rotation_w * v4)) + ((v5 * this_attach_parent.component_to_world_rotation_y) * program.qmulti_sign_mask1_m128_f32_0)) + ((v6 * this_attach_parent.component_to_world_rotation_z) * program.qmulti_sign_mask2_m128_f32_0)
+    let v8 = this_attach_parent.component_to_world_rotation_w * program.qinv_sign_mask_m128_f32_3
+    let v9 = ((((v4 * this_attach_parent.component_to_world_rotation_x) * program.qmulti_sign_mask0_m128_f32_3) + (this_attach_parent.component_to_world_rotation_w * v3)) + ((v6 * this_attach_parent.component_to_world_rotation_y) * program.qmulti_sign_mask1_m128_f32_3)) + ((v5 * this_attach_parent.component_to_world_rotation_z) * program.qmulti_sign_mask2_m128_f32_3)
+    let v10 = this_attach_parent.component_to_world_rotation_x * program.qinv_sign_mask_m128_f32_0
+    let v11 = ((((v5 * this_attach_parent.component_to_world_rotation_x) * program.qmulti_sign_mask0_m128_f32_1) + (this_attach_parent.component_to_world_rotation_w * v6)) + ((v3 * this_attach_parent.component_to_world_rotation_y) * program.qmulti_sign_mask1_m128_f32_1)) + ((v4 * this_attach_parent.component_to_world_rotation_z) * program.qmulti_sign_mask2_m128_f32_1)
+    let v12 = this_attach_parent.component_to_world_rotation_z * program.qinv_sign_mask_m128_f32_2
+    let v13 = ((((v6 * this_attach_parent.component_to_world_rotation_x) * program.qmulti_sign_mask0_m128_f32_2) + (this_attach_parent.component_to_world_rotation_w * v5)) + ((v4 * this_attach_parent.component_to_world_rotation_y) * program.qmulti_sign_mask1_m128_f32_2)) + ((v3 * this_attach_parent.component_to_world_rotation_z) * program.qmulti_sign_mask2_m128_f32_2)
+    let v14 = this_attach_parent.component_to_world_rotation_y * program.qinv_sign_mask_m128_f32_1
+    let v15 = arg0.translation_w * arg1_at.component_to_world_scale3_d_w
+    let v16 = arg0.translation_x * arg1_at.component_to_world_scale3_d_x
+    let v17 = arg0.translation_z * arg1_at.component_to_world_scale3_d_z
+    let v18 = arg0.translation_y * arg1_at.component_to_world_scale3_d_y
+    let v19 = ((((v15 * arg1_at.component_to_world_rotation_x) * program.qmulti_sign_mask0_m128_f32_0) + (arg1_at.component_to_world_rotation_w * v16)) + ((v17 * arg1_at.component_to_world_rotation_y) * program.qmulti_sign_mask1_m128_f32_0)) + ((v18 * arg1_at.component_to_world_rotation_z) * program.qmulti_sign_mask2_m128_f32_0)
+    let v20 = arg1_at.component_to_world_rotation_w * program.qinv_sign_mask_m128_f32_3
+    let v21 = ((((v16 * arg1_at.component_to_world_rotation_x) * program.qmulti_sign_mask0_m128_f32_3) + (arg1_at.component_to_world_rotation_w * v15)) + ((v18 * arg1_at.component_to_world_rotation_y) * program.qmulti_sign_mask1_m128_f32_3)) + ((v17 * arg1_at.component_to_world_rotation_z) * program.qmulti_sign_mask2_m128_f32_3)
+    let v22 = arg1_at.component_to_world_rotation_x * program.qinv_sign_mask_m128_f32_0
+    let v23 = ((((v17 * arg1_at.component_to_world_rotation_x) * program.qmulti_sign_mask0_m128_f32_1) + (arg1_at.component_to_world_rotation_w * v18)) + ((v15 * arg1_at.component_to_world_rotation_y) * program.qmulti_sign_mask1_m128_f32_1)) + ((v16 * arg1_at.component_to_world_rotation_z) * program.qmulti_sign_mask2_m128_f32_1)
+    let v24 = arg1_at.component_to_world_rotation_z * program.qinv_sign_mask_m128_f32_2
+    let v25 = ((((v18 * arg1_at.component_to_world_rotation_x) * program.qmulti_sign_mask0_m128_f32_2) + (arg1_at.component_to_world_rotation_w * v17)) + ((v16 * arg1_at.component_to_world_rotation_y) * program.qmulti_sign_mask1_m128_f32_2)) + ((v15 * arg1_at.component_to_world_rotation_z) * program.qmulti_sign_mask2_m128_f32_2)
+    let v26 = arg1_at.component_to_world_rotation_y * program.qinv_sign_mask_m128_f32_1
+    if arg1 != 0u64 {
+        heard.call(">USceneComponent::GetSocketTransform(${heard.thing(arg1)},${"@stack65704;"},${heard.name(this.attach_socket_name)},${"${0u32}"})")
+    } else {
+        if this.attach_parent != 0u64 {
+            heard.call(">USceneComponent::GetSocketTransform(${heard.thing(this.attach_parent)},${"@stack65704;"},${heard.name(this.attach_socket_name)},${"${0u32}"})")
+        }
+    }
+    heard.call(">__security_check_cookie(@symbol __security_cookie;)")
+    FTransform { rotation_x: (if v1 { (if v2 { arg0.rotation_x } else { (if this.b_absolute_rotation { arg0.rotation_x } else { (((((arg0.rotation_w * this_attach_parent.component_to_world_rotation_x) * program.qmulti_sign_mask0_m128_f32_0) + (this_attach_parent.component_to_world_rotation_w * arg0.rotation_x)) + ((arg0.rotation_z * this_attach_parent.component_to_world_rotation_y) * program.qmulti_sign_mask1_m128_f32_0)) + ((arg0.rotation_y * this_attach_parent.component_to_world_rotation_z) * program.qmulti_sign_mask2_m128_f32_0)) }) }) } else { (if this.b_absolute_rotation { arg0.rotation_x } else { (((((arg0.rotation_w * arg1_at.component_to_world_rotation_x) * program.qmulti_sign_mask0_m128_f32_0) + (arg1_at.component_to_world_rotation_w * arg0.rotation_x)) + ((arg0.rotation_z * arg1_at.component_to_world_rotation_y) * program.qmulti_sign_mask1_m128_f32_0)) + ((arg0.rotation_y * arg1_at.component_to_world_rotation_z) * program.qmulti_sign_mask2_m128_f32_0)) }) }), rotation_y: (if v1 { (if v2 { arg0.rotation_y } else { (if this.b_absolute_rotation { arg0.rotation_y } else { (((((arg0.rotation_z * this_attach_parent.component_to_world_rotation_x) * program.qmulti_sign_mask0_m128_f32_1) + (this_attach_parent.component_to_world_rotation_w * arg0.rotation_y)) + ((arg0.rotation_w * this_attach_parent.component_to_world_rotation_y) * program.qmulti_sign_mask1_m128_f32_1)) + ((arg0.rotation_x * this_attach_parent.component_to_world_rotation_z) * program.qmulti_sign_mask2_m128_f32_1)) }) }) } else { (if this.b_absolute_rotation { arg0.rotation_y } else { (((((arg0.rotation_z * arg1_at.component_to_world_rotation_x) * program.qmulti_sign_mask0_m128_f32_1) + (arg1_at.component_to_world_rotation_w * arg0.rotation_y)) + ((arg0.rotation_w * arg1_at.component_to_world_rotation_y) * program.qmulti_sign_mask1_m128_f32_1)) + ((arg0.rotation_x * arg1_at.component_to_world_rotation_z) * program.qmulti_sign_mask2_m128_f32_1)) }) }), rotation_z: (if v1 { (if v2 { arg0.rotation_z } else { (if this.b_absolute_rotation { arg0.rotation_z } else { (((((arg0.rotation_y * this_attach_parent.component_to_world_rotation_x) * program.qmulti_sign_mask0_m128_f32_2) + (this_attach_parent.component_to_world_rotation_w * arg0.rotation_z)) + ((arg0.rotation_x * this_attach_parent.component_to_world_rotation_y) * program.qmulti_sign_mask1_m128_f32_2)) + ((arg0.rotation_w * this_attach_parent.component_to_world_rotation_z) * program.qmulti_sign_mask2_m128_f32_2)) }) }) } else { (if this.b_absolute_rotation { arg0.rotation_z } else { (((((arg0.rotation_y * arg1_at.component_to_world_rotation_x) * program.qmulti_sign_mask0_m128_f32_2) + (arg1_at.component_to_world_rotation_w * arg0.rotation_z)) + ((arg0.rotation_x * arg1_at.component_to_world_rotation_y) * program.qmulti_sign_mask1_m128_f32_2)) + ((arg0.rotation_w * arg1_at.component_to_world_rotation_z) * program.qmulti_sign_mask2_m128_f32_2)) }) }), rotation_w: (if v1 { (if v2 { arg0.rotation_w } else { (if this.b_absolute_rotation { arg0.rotation_w } else { (((((arg0.rotation_x * this_attach_parent.component_to_world_rotation_x) * program.qmulti_sign_mask0_m128_f32_3) + (this_attach_parent.component_to_world_rotation_w * arg0.rotation_w)) + ((arg0.rotation_y * this_attach_parent.component_to_world_rotation_y) * program.qmulti_sign_mask1_m128_f32_3)) + ((arg0.rotation_z * this_attach_parent.component_to_world_rotation_z) * program.qmulti_sign_mask2_m128_f32_3)) }) }) } else { (if this.b_absolute_rotation { arg0.rotation_w } else { (((((arg0.rotation_x * arg1_at.component_to_world_rotation_x) * program.qmulti_sign_mask0_m128_f32_3) + (arg1_at.component_to_world_rotation_w * arg0.rotation_w)) + ((arg0.rotation_y * arg1_at.component_to_world_rotation_y) * program.qmulti_sign_mask1_m128_f32_3)) + ((arg0.rotation_z * arg1_at.component_to_world_rotation_z) * program.qmulti_sign_mask2_m128_f32_3)) }) }), translation_x: (if v1 { (if v2 { arg0.translation_x } else { (if this.b_absolute_location { arg0.translation_x } else { ((((((v7 * v8) * program.qmulti_sign_mask0_m128_f32_0) + (v9 * v10)) + ((v11 * v12) * program.qmulti_sign_mask1_m128_f32_0)) + ((v13 * v14) * program.qmulti_sign_mask2_m128_f32_0)) + this_attach_parent.component_to_world_translation_x) }) }) } else { (if this.b_absolute_location { arg0.translation_x } else { ((((((v19 * v20) * program.qmulti_sign_mask0_m128_f32_0) + (v21 * v22)) + ((v23 * v24) * program.qmulti_sign_mask1_m128_f32_0)) + ((v25 * v26) * program.qmulti_sign_mask2_m128_f32_0)) + arg1_at.component_to_world_translation_x) }) }), translation_y: (if v1 { (if v2 { arg0.translation_y } else { (if this.b_absolute_location { arg0.translation_y } else { ((((((v7 * v12) * program.qmulti_sign_mask0_m128_f32_1) + (v9 * v14)) + ((v11 * v8) * program.qmulti_sign_mask1_m128_f32_1)) + ((v13 * v10) * program.qmulti_sign_mask2_m128_f32_1)) + this_attach_parent.component_to_world_translation_y) }) }) } else { (if this.b_absolute_location { arg0.translation_y } else { ((((((v19 * v24) * program.qmulti_sign_mask0_m128_f32_1) + (v21 * v26)) + ((v23 * v20) * program.qmulti_sign_mask1_m128_f32_1)) + ((v25 * v22) * program.qmulti_sign_mask2_m128_f32_1)) + arg1_at.component_to_world_translation_y) }) }), translation_z: (if v1 { (if v2 { arg0.translation_z } else { (if this.b_absolute_location { arg0.translation_z } else { ((((((v7 * v14) * program.qmulti_sign_mask0_m128_f32_2) + (v9 * v12)) + ((v11 * v10) * program.qmulti_sign_mask1_m128_f32_2)) + ((v13 * v8) * program.qmulti_sign_mask2_m128_f32_2)) + this_attach_parent.component_to_world_translation_z) }) }) } else { (if this.b_absolute_location { arg0.translation_z } else { ((((((v19 * v26) * program.qmulti_sign_mask0_m128_f32_2) + (v21 * v24)) + ((v23 * v22) * program.qmulti_sign_mask1_m128_f32_2)) + ((v25 * v20) * program.qmulti_sign_mask2_m128_f32_2)) + arg1_at.component_to_world_translation_z) }) }), translation_w: (if v1 { (if v2 { arg0.translation_w } else { (if this.b_absolute_location { 0.0f32 } else { ((((((v7 * v10) * program.qmulti_sign_mask0_m128_f32_3) + (v9 * v8)) + ((v11 * v14) * program.qmulti_sign_mask1_m128_f32_3)) + ((v13 * v12) * program.qmulti_sign_mask2_m128_f32_3)) + this_attach_parent.component_to_world_translation_w) }) }) } else { (if this.b_absolute_location { 0.0f32 } else { ((((((v19 * v22) * program.qmulti_sign_mask0_m128_f32_3) + (v21 * v20)) + ((v23 * v26) * program.qmulti_sign_mask1_m128_f32_3)) + ((v25 * v24) * program.qmulti_sign_mask2_m128_f32_3)) + arg1_at.component_to_world_translation_w) }) }), scale3_d_x: (if v1 { (if v2 { arg0.scale3_d_x } else { (if this.b_absolute_scale { arg0.scale3_d_x } else { (arg0.scale3_d_x * this_attach_parent.component_to_world_scale3_d_x) }) }) } else { (if this.b_absolute_scale { arg0.scale3_d_x } else { (arg0.scale3_d_x * arg1_at.component_to_world_scale3_d_x) }) }), scale3_d_y: (if v1 { (if v2 { arg0.scale3_d_y } else { (if this.b_absolute_scale { arg0.scale3_d_y } else { (arg0.scale3_d_y * this_attach_parent.component_to_world_scale3_d_y) }) }) } else { (if this.b_absolute_scale { arg0.scale3_d_y } else { (arg0.scale3_d_y * arg1_at.component_to_world_scale3_d_y) }) }), scale3_d_z: (if v1 { (if v2 { arg0.scale3_d_z } else { (if this.b_absolute_scale { arg0.scale3_d_z } else { (arg0.scale3_d_z * this_attach_parent.component_to_world_scale3_d_z) }) }) } else { (if this.b_absolute_scale { arg0.scale3_d_z } else { (arg0.scale3_d_z * arg1_at.component_to_world_scale3_d_z) }) }), scale3_d_w: (if v1 { (if v2 { arg0.scale3_d_w } else { (if this.b_absolute_scale { 0.0f32 } else { (arg0.scale3_d_w * this_attach_parent.component_to_world_scale3_d_w) }) }) } else { (if this.b_absolute_scale { 0.0f32 } else { (arg0.scale3_d_w * arg1_at.component_to_world_scale3_d_w) }) }) }
 }
 
 /// @derived ShooterGame.exe USceneComponent::CanEverRender
@@ -5511,9 +6345,9 @@ pub fn USceneComponent.can_ever_render(mut this: USceneComponent, every_u_class:
                 if this_outer.class != 0u64 {
                     x2 = this_outer.class
                     loop {
-                        let v9 = x2 == ark_place(5, 17)
+                        let v9 = x2 == ark_place(5, 18)
                         let v10 = (every_u_class.lookup(x2) ?? UClass {}).super_struct
-                        way1 = if v9 { 1u8 } else if (x2 != ark_place(5, 17)) && (v10 == 0u64) { 2u8 } else { 0u8 }
+                        way1 = if v9 { 1u8 } else if (x2 != ark_place(5, 18)) && (v10 == 0u64) { 2u8 } else { 0u8 }
                         if way1 != 0u8 { break }
                         x2 = v10
                     }
@@ -5526,9 +6360,9 @@ pub fn USceneComponent.can_ever_render(mut this: USceneComponent, every_u_class:
                     if this_outer.class != 0u64 {
                         x3 = this_outer.class
                         loop {
-                            let v11 = x3 == ark_place(5, 17)
+                            let v11 = x3 == ark_place(5, 18)
                             let v12 = (every_u_class.lookup(x3) ?? UClass {}).super_struct
-                            way2 = if v11 { 1u8 } else if (x3 != ark_place(5, 17)) && (v12 == 0u64) { 2u8 } else { 0u8 }
+                            way2 = if v11 { 1u8 } else if (x3 != ark_place(5, 18)) && (v12 == 0u64) { 2u8 } else { 0u8 }
                             if way2 != 0u8 { break }
                             x3 = v12
                         }
@@ -5542,9 +6376,9 @@ pub fn USceneComponent.can_ever_render(mut this: USceneComponent, every_u_class:
                         if this_outer.class != 0u64 {
                             x4 = this_outer.class
                             loop {
-                                let v13 = x4 == ark_place(5, 17)
+                                let v13 = x4 == ark_place(5, 18)
                                 let v14 = (every_u_class.lookup(x4) ?? UClass {}).super_struct
-                                way3 = if v13 { 1u8 } else if (x4 != ark_place(5, 17)) && (v14 == 0u64) { 2u8 } else { 0u8 }
+                                way3 = if v13 { 1u8 } else if (x4 != ark_place(5, 18)) && (v14 == 0u64) { 2u8 } else { 0u8 }
                                 if way3 != 0u8 { break }
                                 x4 = v14
                             }
@@ -5670,9 +6504,9 @@ pub fn USceneComponent.get_physics_volume(mut this: USceneComponent, every_u_cla
                     if this_outer.class != 0u64 {
                         x2 = this_outer.class
                         loop {
-                            let v19 = x2 == ark_place(5, 17)
+                            let v19 = x2 == ark_place(5, 18)
                             let v20 = (every_u_class.lookup(x2) ?? UClass {}).super_struct
-                            way1 = if v19 { 1u8 } else if (x2 != ark_place(5, 17)) && (v20 == 0u64) { 2u8 } else { 0u8 }
+                            way1 = if v19 { 1u8 } else if (x2 != ark_place(5, 18)) && (v20 == 0u64) { 2u8 } else { 0u8 }
                             if way1 != 0u8 { break }
                             x2 = v20
                         }
@@ -5685,9 +6519,9 @@ pub fn USceneComponent.get_physics_volume(mut this: USceneComponent, every_u_cla
                         if this_outer.class != 0u64 {
                             x3 = this_outer.class
                             loop {
-                                let v21 = x3 == ark_place(5, 17)
+                                let v21 = x3 == ark_place(5, 18)
                                 let v22 = (every_u_class.lookup(x3) ?? UClass {}).super_struct
-                                way2 = if v21 { 1u8 } else if (x3 != ark_place(5, 17)) && (v22 == 0u64) { 2u8 } else { 0u8 }
+                                way2 = if v21 { 1u8 } else if (x3 != ark_place(5, 18)) && (v22 == 0u64) { 2u8 } else { 0u8 }
                                 if way2 != 0u8 { break }
                                 x3 = v22
                             }
@@ -5701,9 +6535,9 @@ pub fn USceneComponent.get_physics_volume(mut this: USceneComponent, every_u_cla
                             if this_outer.class != 0u64 {
                                 x4 = this_outer.class
                                 loop {
-                                    let v23 = x4 == ark_place(5, 17)
+                                    let v23 = x4 == ark_place(5, 18)
                                     let v24 = (every_u_class.lookup(x4) ?? UClass {}).super_struct
-                                    way3 = if v23 { 1u8 } else if (x4 != ark_place(5, 17)) && (v24 == 0u64) { 2u8 } else { 0u8 }
+                                    way3 = if v23 { 1u8 } else if (x4 != ark_place(5, 18)) && (v24 == 0u64) { 2u8 } else { 0u8 }
                                     if way3 != 0u8 { break }
                                     x4 = v24
                                 }
@@ -5767,9 +6601,9 @@ pub fn USceneComponent.get_physics_volume(mut this: USceneComponent, every_u_cla
                         if this_outer.class != 0u64 {
                             x7 = this_outer.class
                             loop {
-                                let v29 = x7 == ark_place(5, 17)
+                                let v29 = x7 == ark_place(5, 18)
                                 let v30 = (every_u_class.lookup(x7) ?? UClass {}).super_struct
-                                way4 = if v29 { 1u8 } else if (x7 != ark_place(5, 17)) && (v30 == 0u64) { 2u8 } else { 0u8 }
+                                way4 = if v29 { 1u8 } else if (x7 != ark_place(5, 18)) && (v30 == 0u64) { 2u8 } else { 0u8 }
                                 if way4 != 0u8 { break }
                                 x7 = v30
                             }
@@ -5782,9 +6616,9 @@ pub fn USceneComponent.get_physics_volume(mut this: USceneComponent, every_u_cla
                             if this_outer.class != 0u64 {
                                 x8 = this_outer.class
                                 loop {
-                                    let v31 = x8 == ark_place(5, 17)
+                                    let v31 = x8 == ark_place(5, 18)
                                     let v32 = (every_u_class.lookup(x8) ?? UClass {}).super_struct
-                                    way5 = if v31 { 1u8 } else if (x8 != ark_place(5, 17)) && (v32 == 0u64) { 2u8 } else { 0u8 }
+                                    way5 = if v31 { 1u8 } else if (x8 != ark_place(5, 18)) && (v32 == 0u64) { 2u8 } else { 0u8 }
                                     if way5 != 0u8 { break }
                                     x8 = v32
                                 }
@@ -5798,9 +6632,9 @@ pub fn USceneComponent.get_physics_volume(mut this: USceneComponent, every_u_cla
                                 if this_outer.class != 0u64 {
                                     x9 = this_outer.class
                                     loop {
-                                        let v33 = x9 == ark_place(5, 17)
+                                        let v33 = x9 == ark_place(5, 18)
                                         let v34 = (every_u_class.lookup(x9) ?? UClass {}).super_struct
-                                        way6 = if v33 { 1u8 } else if (x9 != ark_place(5, 17)) && (v34 == 0u64) { 2u8 } else { 0u8 }
+                                        way6 = if v33 { 1u8 } else if (x9 != ark_place(5, 18)) && (v34 == 0u64) { 2u8 } else { 0u8 }
                                         if way6 != 0u8 { break }
                                         x9 = v34
                                     }
@@ -5881,6 +6715,61 @@ pub fn USceneComponent.get_placement_extent(this: USceneComponent, mut heard: He
     FBoxSphereBounds { origin_x: 0.0f32, origin_y: 0.0f32, origin_z: 0.0f32, box_extent_x: 0.0f32, box_extent_y: 0.0f32, box_extent_z: 0.0f32, sphere_radius: 0.0f32 }
 }
 
+/// @derived ShooterGame.exe USceneComponent::GetRelativeTransform
+/// Holds where its statics are taken as set up, as they are from the second call on.
+pub fn USceneComponent.get_relative_transform(this: USceneComponent, program: ArkProgram, mut heard: Heard) -> FTransform {
+    let v1 = program.divide_by_2 * this.relative_rotation_roll
+    let v2 = v1 * 0.15915494f32
+    let v3 = v1 - (ark_whole_32_32((if (0.0f32 <= v1) { (v2 + 0.5f32) } else { (v2 - 0.5f32) })).to_f32() * 6.2831855f32)
+    let v4 = 1.5707964f32 < v3
+    let v5 = (-1.5707964f32) <= v3
+    let v6 = if v4 { (3.1415927f32 - v3) } else { (if v5 { v3 } else { ((-3.1415927f32) - v3) }) }
+    let v7 = v6 * v6
+    let v8 = (((((((((0.000024760495f32 - (v7 * 0.00000026051615f32)) * v7) - 0.0013888378f32) * v7) + 0.041666638f32) * v7) - 0.5f32) * v7) + 1.0f32) * (if v4 { (-1.0f32) } else { (if v5 { 1.0f32 } else { (-1.0f32) }) })
+    let v9 = program.divide_by_2 * this.relative_rotation_pitch
+    let v10 = v9 * 0.15915494f32
+    let v11 = v9 - (ark_whole_32_32((if (0.0f32 <= v9) { (v10 + 0.5f32) } else { (v10 - 0.5f32) })).to_f32() * 6.2831855f32)
+    let v12 = 1.5707964f32 < v11
+    let v13 = (-1.5707964f32) <= v11
+    let v14 = if v12 { (3.1415927f32 - v11) } else { (if v13 { v11 } else { ((-3.1415927f32) - v11) }) }
+    let v15 = v14 * v14
+    let v16 = (((((((((0.0000027525562f32 - (v15 * 0.000000023889859f32)) * v15) - 0.00019840874f32) * v15) + 0.008333331f32) * v15) - 0.16666667f32) * v15) + 1.0f32) * v14
+    let v17 = v8 * v16
+    let v18 = program.divide_by_2 * this.relative_rotation_yaw
+    let v19 = v18 * 0.15915494f32
+    let v20 = v18 - (ark_whole_32_32((if (0.0f32 <= v18) { (v19 + 0.5f32) } else { (v19 - 0.5f32) })).to_f32() * 6.2831855f32)
+    let v21 = 1.5707964f32 < v20
+    let v22 = (-1.5707964f32) <= v20
+    let v23 = if v21 { (3.1415927f32 - v20) } else { (if v22 { v20 } else { ((-3.1415927f32) - v20) }) }
+    let v24 = v23 * v23
+    let v25 = (((((((((0.0000027525562f32 - (v24 * 0.000000023889859f32)) * v24) - 0.00019840874f32) * v24) + 0.008333331f32) * v24) - 0.16666667f32) * v24) + 1.0f32) * v23
+    let v26 = (((((((((0.0000027525562f32 - (v7 * 0.000000023889859f32)) * v7) - 0.00019840874f32) * v7) + 0.008333331f32) * v7) - 0.16666667f32) * v7) + 1.0f32) * v6
+    let v27 = (((((((((0.000024760495f32 - (v15 * 0.00000026051615f32)) * v15) - 0.0013888378f32) * v15) + 0.041666638f32) * v15) - 0.5f32) * v15) + 1.0f32) * (if v12 { (-1.0f32) } else { (if v13 { 1.0f32 } else { (-1.0f32) }) })
+    let v28 = v26 * v27
+    let v29 = (((((((((0.000024760495f32 - (v24 * 0.00000026051615f32)) * v24) - 0.0013888378f32) * v24) + 0.041666638f32) * v24) - 0.5f32) * v24) + 1.0f32) * (if v21 { (-1.0f32) } else { (if v22 { 1.0f32 } else { (-1.0f32) }) })
+    let v30 = v8 * v27
+    let v31 = v26 * v16
+    heard.call(">FRotator::Quaternion(${heard.thing(ark_place(1, 356))},${"@stack65560;"})")
+    FTransform { rotation_x: ((v17 * v25) - (v28 * v29)), rotation_y: (std.f32.from_bits(std.f32.to_bits((v17 * v29)) ^ 0x80000000u32) - (v28 * v25)), rotation_z: ((v30 * v25) - (v31 * v29)), rotation_w: ((v30 * v29) + (v31 * v25)), translation_x: this.relative_location_x, translation_y: this.relative_location_y, translation_z: this.relative_location_z, translation_w: 0.0f32, scale3_d_x: this.relative_scale3_d_x, scale3_d_y: this.relative_scale3_d_y, scale3_d_z: this.relative_scale3_d_z, scale3_d_w: 0.0f32 }
+}
+
+/// @derived ShooterGame.exe USceneComponent::GetRightVector
+pub fn USceneComponent.get_right_vector(this: USceneComponent, program: ArkProgram) -> FVector {
+    let v1 = 0.0f32 * this.component_to_world_rotation_x
+    let v2 = this.component_to_world_rotation_w * 0.0f32
+    let v3 = 0.0f32 * this.component_to_world_rotation_y
+    let v4 = (((v1 * program.qmulti_sign_mask0_m128_f32_0) + v2) + (v3 * program.qmulti_sign_mask1_m128_f32_0)) + ((std.f32.from_bits((std.f32.to_bits(program.xyz_mask_m128_f32_1) & 0x3f800000u32)) * this.component_to_world_rotation_z) * program.qmulti_sign_mask2_m128_f32_0)
+    let v5 = this.component_to_world_rotation_w * program.qinv_sign_mask_m128_f32_3
+    let v6 = 0.0f32 * this.component_to_world_rotation_z
+    let v7 = (((v1 * program.qmulti_sign_mask0_m128_f32_3) + v2) + ((std.f32.from_bits((std.f32.to_bits(program.xyz_mask_m128_f32_1) & 0x3f800000u32)) * this.component_to_world_rotation_y) * program.qmulti_sign_mask1_m128_f32_3)) + (v6 * program.qmulti_sign_mask2_m128_f32_3)
+    let v8 = this.component_to_world_rotation_x * program.qinv_sign_mask_m128_f32_0
+    let v9 = (((v1 * program.qmulti_sign_mask0_m128_f32_1) + (this.component_to_world_rotation_w * std.f32.from_bits((std.f32.to_bits(program.xyz_mask_m128_f32_1) & 0x3f800000u32)))) + (v3 * program.qmulti_sign_mask1_m128_f32_1)) + (v6 * program.qmulti_sign_mask2_m128_f32_1)
+    let v10 = this.component_to_world_rotation_z * program.qinv_sign_mask_m128_f32_2
+    let v11 = ((((std.f32.from_bits((std.f32.to_bits(program.xyz_mask_m128_f32_1) & 0x3f800000u32)) * this.component_to_world_rotation_x) * program.qmulti_sign_mask0_m128_f32_2) + v2) + (v3 * program.qmulti_sign_mask1_m128_f32_2)) + (v6 * program.qmulti_sign_mask2_m128_f32_2)
+    let v12 = this.component_to_world_rotation_y * program.qinv_sign_mask_m128_f32_1
+    FVector { x: ((((((v4 * v5) * program.qmulti_sign_mask0_m128_f32_0) + (v7 * v8)) + ((v9 * v10) * program.qmulti_sign_mask1_m128_f32_0)) + ((v11 * v12) * program.qmulti_sign_mask2_m128_f32_0)) + (0.0f32 * this.component_to_world_translation_x)), y: ((((((v4 * v10) * program.qmulti_sign_mask0_m128_f32_1) + (v7 * v12)) + ((v9 * v5) * program.qmulti_sign_mask1_m128_f32_1)) + ((v11 * v8) * program.qmulti_sign_mask2_m128_f32_1)) + (0.0f32 * this.component_to_world_translation_y)), z: ((((((v4 * v12) * program.qmulti_sign_mask0_m128_f32_2) + (v7 * v10)) + ((v9 * v8) * program.qmulti_sign_mask1_m128_f32_2)) + ((v11 * v5) * program.qmulti_sign_mask2_m128_f32_2)) + (0.0f32 * this.component_to_world_translation_z)) }
+}
+
 /// @derived ShooterGame.exe USceneComponent::GetSocketLocation
 /// Holds where a `USceneComponent` is taken to be of that class itself: one of a class made from it may do something else.
 pub fn USceneComponent.get_socket_location(this: USceneComponent, arg0: u64, mut heard: Heard) -> FVector {
@@ -5895,6 +6784,23 @@ pub fn USceneComponent.get_socket_quaternion(this: USceneComponent, arg0: u64, m
     heard.call(">USceneComponent::GetSocketTransform(${heard.thing(ark_place(1, 0))},${"@stack65608;"},${heard.name(arg0)},${"${0u32}"})")
     heard.call(">__security_check_cookie(@symbol __security_cookie;)")
     FQuat { x: this.component_to_world_rotation_x, y: this.component_to_world_rotation_y, z: this.component_to_world_rotation_z, w: this.component_to_world_rotation_w }
+}
+
+/// @derived ShooterGame.exe USceneComponent::GetUpVector
+pub fn USceneComponent.get_up_vector(this: USceneComponent, program: ArkProgram) -> FVector {
+    let v1 = 0.0f32 * this.component_to_world_rotation_x
+    let v2 = this.component_to_world_rotation_w * 0.0f32
+    let v3 = 0.0f32 * this.component_to_world_rotation_z
+    let v4 = (((v1 * program.qmulti_sign_mask0_m128_f32_0) + v2) + ((std.f32.from_bits((std.f32.to_bits(program.xyz_mask_m128_f32_2) & 0x3f800000u32)) * this.component_to_world_rotation_y) * program.qmulti_sign_mask1_m128_f32_0)) + (v3 * program.qmulti_sign_mask2_m128_f32_0)
+    let v5 = this.component_to_world_rotation_w * program.qinv_sign_mask_m128_f32_3
+    let v6 = 0.0f32 * this.component_to_world_rotation_y
+    let v7 = (((v1 * program.qmulti_sign_mask0_m128_f32_3) + v2) + (v6 * program.qmulti_sign_mask1_m128_f32_3)) + ((std.f32.from_bits((std.f32.to_bits(program.xyz_mask_m128_f32_2) & 0x3f800000u32)) * this.component_to_world_rotation_z) * program.qmulti_sign_mask2_m128_f32_3)
+    let v8 = this.component_to_world_rotation_x * program.qinv_sign_mask_m128_f32_0
+    let v9 = ((((std.f32.from_bits((std.f32.to_bits(program.xyz_mask_m128_f32_2) & 0x3f800000u32)) * this.component_to_world_rotation_x) * program.qmulti_sign_mask0_m128_f32_1) + v2) + (v6 * program.qmulti_sign_mask1_m128_f32_1)) + (v3 * program.qmulti_sign_mask2_m128_f32_1)
+    let v10 = this.component_to_world_rotation_z * program.qinv_sign_mask_m128_f32_2
+    let v11 = (((v1 * program.qmulti_sign_mask0_m128_f32_2) + (this.component_to_world_rotation_w * std.f32.from_bits((std.f32.to_bits(program.xyz_mask_m128_f32_2) & 0x3f800000u32)))) + (v6 * program.qmulti_sign_mask1_m128_f32_2)) + (v3 * program.qmulti_sign_mask2_m128_f32_2)
+    let v12 = this.component_to_world_rotation_y * program.qinv_sign_mask_m128_f32_1
+    FVector { x: ((((((v4 * v5) * program.qmulti_sign_mask0_m128_f32_0) + (v7 * v8)) + ((v9 * v10) * program.qmulti_sign_mask1_m128_f32_0)) + ((v11 * v12) * program.qmulti_sign_mask2_m128_f32_0)) + (0.0f32 * this.component_to_world_translation_x)), y: ((((((v4 * v10) * program.qmulti_sign_mask0_m128_f32_1) + (v7 * v12)) + ((v9 * v5) * program.qmulti_sign_mask1_m128_f32_1)) + ((v11 * v8) * program.qmulti_sign_mask2_m128_f32_1)) + (0.0f32 * this.component_to_world_translation_y)), z: ((((((v4 * v12) * program.qmulti_sign_mask0_m128_f32_2) + (v7 * v10)) + ((v9 * v8) * program.qmulti_sign_mask1_m128_f32_2)) + ((v11 * v5) * program.qmulti_sign_mask2_m128_f32_2)) + (0.0f32 * this.component_to_world_translation_z)) }
 }
 
 /// @derived ShooterGame.exe USceneComponent::GetWorldLocation
@@ -5975,9 +6881,9 @@ pub fn USceneComponent.should_render(mut this: USceneComponent, every_u_class: M
                 if this_outer.class != 0u64 {
                     x2 = this_outer.class
                     loop {
-                        let v9 = x2 == ark_place(5, 17)
+                        let v9 = x2 == ark_place(5, 18)
                         let v10 = (every_u_class.lookup(x2) ?? UClass {}).super_struct
-                        way1 = if v9 { 1u8 } else if (x2 != ark_place(5, 17)) && (v10 == 0u64) { 2u8 } else { 0u8 }
+                        way1 = if v9 { 1u8 } else if (x2 != ark_place(5, 18)) && (v10 == 0u64) { 2u8 } else { 0u8 }
                         if way1 != 0u8 { break }
                         x2 = v10
                     }
@@ -5990,9 +6896,9 @@ pub fn USceneComponent.should_render(mut this: USceneComponent, every_u_class: M
                     if this_outer.class != 0u64 {
                         x3 = this_outer.class
                         loop {
-                            let v11 = x3 == ark_place(5, 17)
+                            let v11 = x3 == ark_place(5, 18)
                             let v12 = (every_u_class.lookup(x3) ?? UClass {}).super_struct
-                            way2 = if v11 { 1u8 } else if (x3 != ark_place(5, 17)) && (v12 == 0u64) { 2u8 } else { 0u8 }
+                            way2 = if v11 { 1u8 } else if (x3 != ark_place(5, 18)) && (v12 == 0u64) { 2u8 } else { 0u8 }
                             if way2 != 0u8 { break }
                             x3 = v12
                         }
@@ -6006,9 +6912,9 @@ pub fn USceneComponent.should_render(mut this: USceneComponent, every_u_class: M
                         if this_outer.class != 0u64 {
                             x4 = this_outer.class
                             loop {
-                                let v13 = x4 == ark_place(5, 17)
+                                let v13 = x4 == ark_place(5, 18)
                                 let v14 = (every_u_class.lookup(x4) ?? UClass {}).super_struct
-                                way3 = if v13 { 1u8 } else if (x4 != ark_place(5, 17)) && (v14 == 0u64) { 2u8 } else { 0u8 }
+                                way3 = if v13 { 1u8 } else if (x4 != ark_place(5, 18)) && (v14 == 0u64) { 2u8 } else { 0u8 }
                                 if way3 != 0u8 { break }
                                 x4 = v14
                             }
@@ -6159,6 +7065,52 @@ pub fn UScriptStruct_TCppStructOps_FSplineMeshParams.construct(this: UScriptStru
         arg0_at.end_offset_x = 0.0f32
         arg0_at.end_offset_y = 0.0f32
     }
+}
+
+/// @derived ShooterGame.exe USkeletalMeshComponent::CalcNewComponentToWorld
+/// Holds where a `USceneComponent` is taken to be of that class itself: one of a class made from it may do something else.
+pub fn USkeletalMeshComponent.calc_new_component_to_world(this: USkeletalMeshComponent, arg0: FTransform, arg1: u64, arg1_at: USceneComponent, program: ArkProgram, this_attach_parent: USceneComponent, this_skeletal_mesh: USkeletalMesh, mut heard: Heard) -> FTransform {
+    let v1 = arg1 == 0u64
+    let v2 = this.attach_parent == 0u64
+    let v3 = arg0.translation_w * this_attach_parent.component_to_world_scale3_d_w
+    let v4 = arg0.translation_x * this_attach_parent.component_to_world_scale3_d_x
+    let v5 = arg0.translation_z * this_attach_parent.component_to_world_scale3_d_z
+    let v6 = arg0.translation_y * this_attach_parent.component_to_world_scale3_d_y
+    let v7 = ((((v3 * this_attach_parent.component_to_world_rotation_x) * program.qmulti_sign_mask0_m128_f32_0) + (this_attach_parent.component_to_world_rotation_w * v4)) + ((v5 * this_attach_parent.component_to_world_rotation_y) * program.qmulti_sign_mask1_m128_f32_0)) + ((v6 * this_attach_parent.component_to_world_rotation_z) * program.qmulti_sign_mask2_m128_f32_0)
+    let v8 = this_attach_parent.component_to_world_rotation_w * program.qinv_sign_mask_m128_f32_3
+    let v9 = ((((v4 * this_attach_parent.component_to_world_rotation_x) * program.qmulti_sign_mask0_m128_f32_3) + (this_attach_parent.component_to_world_rotation_w * v3)) + ((v6 * this_attach_parent.component_to_world_rotation_y) * program.qmulti_sign_mask1_m128_f32_3)) + ((v5 * this_attach_parent.component_to_world_rotation_z) * program.qmulti_sign_mask2_m128_f32_3)
+    let v10 = this_attach_parent.component_to_world_rotation_x * program.qinv_sign_mask_m128_f32_0
+    let v11 = ((((v5 * this_attach_parent.component_to_world_rotation_x) * program.qmulti_sign_mask0_m128_f32_1) + (this_attach_parent.component_to_world_rotation_w * v6)) + ((v3 * this_attach_parent.component_to_world_rotation_y) * program.qmulti_sign_mask1_m128_f32_1)) + ((v4 * this_attach_parent.component_to_world_rotation_z) * program.qmulti_sign_mask2_m128_f32_1)
+    let v12 = this_attach_parent.component_to_world_rotation_z * program.qinv_sign_mask_m128_f32_2
+    let v13 = ((((v6 * this_attach_parent.component_to_world_rotation_x) * program.qmulti_sign_mask0_m128_f32_2) + (this_attach_parent.component_to_world_rotation_w * v5)) + ((v4 * this_attach_parent.component_to_world_rotation_y) * program.qmulti_sign_mask1_m128_f32_2)) + ((v3 * this_attach_parent.component_to_world_rotation_z) * program.qmulti_sign_mask2_m128_f32_2)
+    let v14 = this_attach_parent.component_to_world_rotation_y * program.qinv_sign_mask_m128_f32_1
+    let v15 = arg0.translation_w * arg1_at.component_to_world_scale3_d_w
+    let v16 = arg0.translation_x * arg1_at.component_to_world_scale3_d_x
+    let v17 = arg0.translation_z * arg1_at.component_to_world_scale3_d_z
+    let v18 = arg0.translation_y * arg1_at.component_to_world_scale3_d_y
+    let v19 = ((((v15 * arg1_at.component_to_world_rotation_x) * program.qmulti_sign_mask0_m128_f32_0) + (arg1_at.component_to_world_rotation_w * v16)) + ((v17 * arg1_at.component_to_world_rotation_y) * program.qmulti_sign_mask1_m128_f32_0)) + ((v18 * arg1_at.component_to_world_rotation_z) * program.qmulti_sign_mask2_m128_f32_0)
+    let v20 = arg1_at.component_to_world_rotation_w * program.qinv_sign_mask_m128_f32_3
+    let v21 = ((((v16 * arg1_at.component_to_world_rotation_x) * program.qmulti_sign_mask0_m128_f32_3) + (arg1_at.component_to_world_rotation_w * v15)) + ((v18 * arg1_at.component_to_world_rotation_y) * program.qmulti_sign_mask1_m128_f32_3)) + ((v17 * arg1_at.component_to_world_rotation_z) * program.qmulti_sign_mask2_m128_f32_3)
+    let v22 = arg1_at.component_to_world_rotation_x * program.qinv_sign_mask_m128_f32_0
+    let v23 = ((((v17 * arg1_at.component_to_world_rotation_x) * program.qmulti_sign_mask0_m128_f32_1) + (arg1_at.component_to_world_rotation_w * v18)) + ((v15 * arg1_at.component_to_world_rotation_y) * program.qmulti_sign_mask1_m128_f32_1)) + ((v16 * arg1_at.component_to_world_rotation_z) * program.qmulti_sign_mask2_m128_f32_1)
+    let v24 = arg1_at.component_to_world_rotation_z * program.qinv_sign_mask_m128_f32_2
+    let v25 = ((((v18 * arg1_at.component_to_world_rotation_x) * program.qmulti_sign_mask0_m128_f32_2) + (arg1_at.component_to_world_rotation_w * v17)) + ((v16 * arg1_at.component_to_world_rotation_y) * program.qmulti_sign_mask1_m128_f32_2)) + ((v15 * arg1_at.component_to_world_rotation_z) * program.qmulti_sign_mask2_m128_f32_2)
+    let v26 = arg1_at.component_to_world_rotation_y * program.qinv_sign_mask_m128_f32_1
+    let v27 = this.skeletal_mesh == 0u64
+    let v28 = if v1 { (if v2 { arg0.scale3_d_x } else { (if this.b_absolute_scale { arg0.scale3_d_x } else { (arg0.scale3_d_x * this_attach_parent.component_to_world_scale3_d_x) }) }) } else { (if this.b_absolute_scale { arg0.scale3_d_x } else { (arg0.scale3_d_x * arg1_at.component_to_world_scale3_d_x) }) }
+    let v29 = if v1 { (if v2 { arg0.scale3_d_y } else { (if this.b_absolute_scale { arg0.scale3_d_y } else { (arg0.scale3_d_y * this_attach_parent.component_to_world_scale3_d_y) }) }) } else { (if this.b_absolute_scale { arg0.scale3_d_y } else { (arg0.scale3_d_y * arg1_at.component_to_world_scale3_d_y) }) }
+    let v30 = if v1 { (if v2 { arg0.scale3_d_z } else { (if this.b_absolute_scale { arg0.scale3_d_z } else { (arg0.scale3_d_z * this_attach_parent.component_to_world_scale3_d_z) }) }) } else { (if this.b_absolute_scale { arg0.scale3_d_z } else { (arg0.scale3_d_z * arg1_at.component_to_world_scale3_d_z) }) }
+    let v31 = if v1 { (if v2 { arg0.scale3_d_w } else { (if this.b_absolute_scale { 0.0f32 } else { (arg0.scale3_d_w * this_attach_parent.component_to_world_scale3_d_w) }) }) } else { (if this.b_absolute_scale { 0.0f32 } else { (arg0.scale3_d_w * arg1_at.component_to_world_scale3_d_w) }) }
+    heard.call(">USceneComponent::CalcNewComponentToWorld(${heard.thing(ark_place(1, 0))},${heard.thing(ark_place(2, 0))},${heard.thing(ark_place(16, 0))},${heard.thing(arg1)})")
+    if arg1 != 0u64 {
+        heard.call(">USceneComponent::GetSocketTransform(${heard.thing(arg1)},${"@stack65752;"},${heard.name(this.attach_socket_name)},${"${0u32}"})")
+    } else {
+        if this.attach_parent != 0u64 {
+            heard.call(">USceneComponent::GetSocketTransform(${heard.thing(this.attach_parent)},${"@stack65752;"},${heard.name(this.attach_socket_name)},${"${0u32}"})")
+        }
+    }
+    heard.call(">__security_check_cookie(@symbol __security_cookie;)")
+    FTransform { rotation_x: (if v1 { (if v2 { arg0.rotation_x } else { (if this.b_absolute_rotation { arg0.rotation_x } else { (((((arg0.rotation_w * this_attach_parent.component_to_world_rotation_x) * program.qmulti_sign_mask0_m128_f32_0) + (this_attach_parent.component_to_world_rotation_w * arg0.rotation_x)) + ((arg0.rotation_z * this_attach_parent.component_to_world_rotation_y) * program.qmulti_sign_mask1_m128_f32_0)) + ((arg0.rotation_y * this_attach_parent.component_to_world_rotation_z) * program.qmulti_sign_mask2_m128_f32_0)) }) }) } else { (if this.b_absolute_rotation { arg0.rotation_x } else { (((((arg0.rotation_w * arg1_at.component_to_world_rotation_x) * program.qmulti_sign_mask0_m128_f32_0) + (arg1_at.component_to_world_rotation_w * arg0.rotation_x)) + ((arg0.rotation_z * arg1_at.component_to_world_rotation_y) * program.qmulti_sign_mask1_m128_f32_0)) + ((arg0.rotation_y * arg1_at.component_to_world_rotation_z) * program.qmulti_sign_mask2_m128_f32_0)) }) }), rotation_y: (if v1 { (if v2 { arg0.rotation_y } else { (if this.b_absolute_rotation { arg0.rotation_y } else { (((((arg0.rotation_z * this_attach_parent.component_to_world_rotation_x) * program.qmulti_sign_mask0_m128_f32_1) + (this_attach_parent.component_to_world_rotation_w * arg0.rotation_y)) + ((arg0.rotation_w * this_attach_parent.component_to_world_rotation_y) * program.qmulti_sign_mask1_m128_f32_1)) + ((arg0.rotation_x * this_attach_parent.component_to_world_rotation_z) * program.qmulti_sign_mask2_m128_f32_1)) }) }) } else { (if this.b_absolute_rotation { arg0.rotation_y } else { (((((arg0.rotation_z * arg1_at.component_to_world_rotation_x) * program.qmulti_sign_mask0_m128_f32_1) + (arg1_at.component_to_world_rotation_w * arg0.rotation_y)) + ((arg0.rotation_w * arg1_at.component_to_world_rotation_y) * program.qmulti_sign_mask1_m128_f32_1)) + ((arg0.rotation_x * arg1_at.component_to_world_rotation_z) * program.qmulti_sign_mask2_m128_f32_1)) }) }), rotation_z: (if v1 { (if v2 { arg0.rotation_z } else { (if this.b_absolute_rotation { arg0.rotation_z } else { (((((arg0.rotation_y * this_attach_parent.component_to_world_rotation_x) * program.qmulti_sign_mask0_m128_f32_2) + (this_attach_parent.component_to_world_rotation_w * arg0.rotation_z)) + ((arg0.rotation_x * this_attach_parent.component_to_world_rotation_y) * program.qmulti_sign_mask1_m128_f32_2)) + ((arg0.rotation_w * this_attach_parent.component_to_world_rotation_z) * program.qmulti_sign_mask2_m128_f32_2)) }) }) } else { (if this.b_absolute_rotation { arg0.rotation_z } else { (((((arg0.rotation_y * arg1_at.component_to_world_rotation_x) * program.qmulti_sign_mask0_m128_f32_2) + (arg1_at.component_to_world_rotation_w * arg0.rotation_z)) + ((arg0.rotation_x * arg1_at.component_to_world_rotation_y) * program.qmulti_sign_mask1_m128_f32_2)) + ((arg0.rotation_w * arg1_at.component_to_world_rotation_z) * program.qmulti_sign_mask2_m128_f32_2)) }) }), rotation_w: (if v1 { (if v2 { arg0.rotation_w } else { (if this.b_absolute_rotation { arg0.rotation_w } else { (((((arg0.rotation_x * this_attach_parent.component_to_world_rotation_x) * program.qmulti_sign_mask0_m128_f32_3) + (this_attach_parent.component_to_world_rotation_w * arg0.rotation_w)) + ((arg0.rotation_y * this_attach_parent.component_to_world_rotation_y) * program.qmulti_sign_mask1_m128_f32_3)) + ((arg0.rotation_z * this_attach_parent.component_to_world_rotation_z) * program.qmulti_sign_mask2_m128_f32_3)) }) }) } else { (if this.b_absolute_rotation { arg0.rotation_w } else { (((((arg0.rotation_x * arg1_at.component_to_world_rotation_x) * program.qmulti_sign_mask0_m128_f32_3) + (arg1_at.component_to_world_rotation_w * arg0.rotation_w)) + ((arg0.rotation_y * arg1_at.component_to_world_rotation_y) * program.qmulti_sign_mask1_m128_f32_3)) + ((arg0.rotation_z * arg1_at.component_to_world_rotation_z) * program.qmulti_sign_mask2_m128_f32_3)) }) }), translation_x: (if v1 { (if v2 { arg0.translation_x } else { (if this.b_absolute_location { arg0.translation_x } else { ((((((v7 * v8) * program.qmulti_sign_mask0_m128_f32_0) + (v9 * v10)) + ((v11 * v12) * program.qmulti_sign_mask1_m128_f32_0)) + ((v13 * v14) * program.qmulti_sign_mask2_m128_f32_0)) + this_attach_parent.component_to_world_translation_x) }) }) } else { (if this.b_absolute_location { arg0.translation_x } else { ((((((v19 * v20) * program.qmulti_sign_mask0_m128_f32_0) + (v21 * v22)) + ((v23 * v24) * program.qmulti_sign_mask1_m128_f32_0)) + ((v25 * v26) * program.qmulti_sign_mask2_m128_f32_0)) + arg1_at.component_to_world_translation_x) }) }), translation_y: (if v1 { (if v2 { arg0.translation_y } else { (if this.b_absolute_location { arg0.translation_y } else { ((((((v7 * v12) * program.qmulti_sign_mask0_m128_f32_1) + (v9 * v14)) + ((v11 * v8) * program.qmulti_sign_mask1_m128_f32_1)) + ((v13 * v10) * program.qmulti_sign_mask2_m128_f32_1)) + this_attach_parent.component_to_world_translation_y) }) }) } else { (if this.b_absolute_location { arg0.translation_y } else { ((((((v19 * v24) * program.qmulti_sign_mask0_m128_f32_1) + (v21 * v26)) + ((v23 * v20) * program.qmulti_sign_mask1_m128_f32_1)) + ((v25 * v22) * program.qmulti_sign_mask2_m128_f32_1)) + arg1_at.component_to_world_translation_y) }) }), translation_z: (if v1 { (if v2 { arg0.translation_z } else { (if this.b_absolute_location { arg0.translation_z } else { ((((((v7 * v14) * program.qmulti_sign_mask0_m128_f32_2) + (v9 * v12)) + ((v11 * v10) * program.qmulti_sign_mask1_m128_f32_2)) + ((v13 * v8) * program.qmulti_sign_mask2_m128_f32_2)) + this_attach_parent.component_to_world_translation_z) }) }) } else { (if this.b_absolute_location { arg0.translation_z } else { ((((((v19 * v26) * program.qmulti_sign_mask0_m128_f32_2) + (v21 * v24)) + ((v23 * v22) * program.qmulti_sign_mask1_m128_f32_2)) + ((v25 * v20) * program.qmulti_sign_mask2_m128_f32_2)) + arg1_at.component_to_world_translation_z) }) }), translation_w: (if v1 { (if v2 { arg0.translation_w } else { (if this.b_absolute_location { 0.0f32 } else { ((((((v7 * v10) * program.qmulti_sign_mask0_m128_f32_3) + (v9 * v8)) + ((v11 * v14) * program.qmulti_sign_mask1_m128_f32_3)) + ((v13 * v12) * program.qmulti_sign_mask2_m128_f32_3)) + this_attach_parent.component_to_world_translation_w) }) }) } else { (if this.b_absolute_location { 0.0f32 } else { ((((((v19 * v22) * program.qmulti_sign_mask0_m128_f32_3) + (v21 * v20)) + ((v23 * v26) * program.qmulti_sign_mask1_m128_f32_3)) + ((v25 * v24) * program.qmulti_sign_mask2_m128_f32_3)) + arg1_at.component_to_world_translation_w) }) }), scale3_d_x: (if v27 { v28 } else { (this_skeletal_mesh.scale_multiplier_x * v28) }), scale3_d_y: (if v27 { v29 } else { (this_skeletal_mesh.scale_multiplier_y * v29) }), scale3_d_z: (if v27 { v30 } else { (this_skeletal_mesh.scale_multiplier_z * v30) }), scale3_d_w: (if v27 { v31 } else { (0.0f32 * v31) }) }
 }
 
 /// @derived ShooterGame.exe USkeletalMeshComponent::CanEditSimulatePhysics
@@ -6327,6 +7279,45 @@ pub fn USkeletalMeshComponent.should_update_transform(mut this: USkeletalMeshCom
     (arg0 || !(this.b_no_skeleton_update || (v1 || (v2 || !(this.b_recently_rendered || (v3 || this.b_force_update_mesh))))))
 }
 
+/// @derived ShooterGame.exe USkeletalMeshSocket::GetSocketLocalTransform
+/// Holds where its statics are taken as set up, as they are from the second call on.
+pub fn USkeletalMeshSocket.get_socket_local_transform(this: USkeletalMeshSocket, arg0: u64, arg0_at: FVector, program: ArkProgram, mut heard: Heard) -> FTransform {
+    let v1 = program.divide_by_2 * this.relative_rotation_roll
+    let v2 = v1 * 0.15915494f32
+    let v3 = v1 - (ark_whole_32_32((if (0.0f32 <= v1) { (v2 + 0.5f32) } else { (v2 - 0.5f32) })).to_f32() * 6.2831855f32)
+    let v4 = 1.5707964f32 < v3
+    let v5 = (-1.5707964f32) <= v3
+    let v6 = if v4 { (3.1415927f32 - v3) } else { (if v5 { v3 } else { ((-3.1415927f32) - v3) }) }
+    let v7 = v6 * v6
+    let v8 = (((((((((0.000024760495f32 - (v7 * 0.00000026051615f32)) * v7) - 0.0013888378f32) * v7) + 0.041666638f32) * v7) - 0.5f32) * v7) + 1.0f32) * (if v4 { (-1.0f32) } else { (if v5 { 1.0f32 } else { (-1.0f32) }) })
+    let v9 = program.divide_by_2 * this.relative_rotation_pitch
+    let v10 = v9 * 0.15915494f32
+    let v11 = v9 - (ark_whole_32_32((if (0.0f32 <= v9) { (v10 + 0.5f32) } else { (v10 - 0.5f32) })).to_f32() * 6.2831855f32)
+    let v12 = 1.5707964f32 < v11
+    let v13 = (-1.5707964f32) <= v11
+    let v14 = if v12 { (3.1415927f32 - v11) } else { (if v13 { v11 } else { ((-3.1415927f32) - v11) }) }
+    let v15 = v14 * v14
+    let v16 = (((((((((0.0000027525562f32 - (v15 * 0.000000023889859f32)) * v15) - 0.00019840874f32) * v15) + 0.008333331f32) * v15) - 0.16666667f32) * v15) + 1.0f32) * v14
+    let v17 = v8 * v16
+    let v18 = program.divide_by_2 * this.relative_rotation_yaw
+    let v19 = v18 * 0.15915494f32
+    let v20 = v18 - (ark_whole_32_32((if (0.0f32 <= v18) { (v19 + 0.5f32) } else { (v19 - 0.5f32) })).to_f32() * 6.2831855f32)
+    let v21 = 1.5707964f32 < v20
+    let v22 = (-1.5707964f32) <= v20
+    let v23 = if v21 { (3.1415927f32 - v20) } else { (if v22 { v20 } else { ((-3.1415927f32) - v20) }) }
+    let v24 = v23 * v23
+    let v25 = (((((((((0.0000027525562f32 - (v24 * 0.000000023889859f32)) * v24) - 0.00019840874f32) * v24) + 0.008333331f32) * v24) - 0.16666667f32) * v24) + 1.0f32) * v23
+    let v26 = (((((((((0.0000027525562f32 - (v7 * 0.000000023889859f32)) * v7) - 0.00019840874f32) * v7) + 0.008333331f32) * v7) - 0.16666667f32) * v7) + 1.0f32) * v6
+    let v27 = (((((((((0.000024760495f32 - (v15 * 0.00000026051615f32)) * v15) - 0.0013888378f32) * v15) + 0.041666638f32) * v15) - 0.5f32) * v15) + 1.0f32) * (if v12 { (-1.0f32) } else { (if v13 { 1.0f32 } else { (-1.0f32) }) })
+    let v28 = v26 * v27
+    let v29 = (((((((((0.000024760495f32 - (v24 * 0.00000026051615f32)) * v24) - 0.0013888378f32) * v24) + 0.041666638f32) * v24) - 0.5f32) * v24) + 1.0f32) * (if v21 { (-1.0f32) } else { (if v22 { 1.0f32 } else { (-1.0f32) }) })
+    let v30 = v8 * v27
+    let v31 = v26 * v16
+    let v32 = arg0 == 0u64
+    heard.call(">FRotator::Quaternion(${heard.thing(ark_place(1, 68))},${"@stack65560;"})")
+    FTransform { rotation_x: ((v17 * v25) - (v28 * v29)), rotation_y: (std.f32.from_bits(std.f32.to_bits((v17 * v29)) ^ 0x80000000u32) - (v28 * v25)), rotation_z: ((v30 * v25) - (v31 * v29)), rotation_w: ((v30 * v29) + (v31 * v25)), translation_x: this.relative_location_x, translation_y: this.relative_location_y, translation_z: this.relative_location_z, translation_w: 0.0f32, scale3_d_x: (if v32 { this.relative_scale_x } else { (this.relative_scale_x / arg0_at.x) }), scale3_d_y: (if v32 { this.relative_scale_y } else { (this.relative_scale_y / arg0_at.y) }), scale3_d_z: (if v32 { this.relative_scale_z } else { (this.relative_scale_z / arg0_at.z) }), scale3_d_w: 0.0f32 }
+}
+
 /// @derived ShooterGame.exe USkinnedMeshComponent::AdditionalStatObject
 pub fn USkinnedMeshComponent.additional_stat_object(this: USkinnedMeshComponent) -> u64 {
     this.skeletal_mesh
@@ -6431,6 +7422,27 @@ pub fn USkinnedMeshComponent.get_skeletal_mesh_resource(mut this: USkinnedMeshCo
     (if v1 { (if v2 { 0u64 } else { this_skeletal_mesh.imported_resource_object }) } else { this_mesh_object.skeletal_mesh_resource })
 }
 
+/// @derived ShooterGame.exe USkinnedMeshComponent::GetStreamingTextureInfo
+/// Holds where a `UMaterialInterface` is taken to be of that class itself: one of a class made from it may do something else.
+/// Holds where a `USkinnedMeshComponent` is taken to be of that class itself: one of a class made from it may do something else.
+pub fn USkinnedMeshComponent.get_streaming_texture_info(this: USkinnedMeshComponent, arg0: TArray_FStreamingTexturePrimitiveInfo_TSizedDefaultAllocator_32, this_skeletal_mesh: USkeletalMesh, mut heard: Heard) {
+    let x1: u32 = 0
+    let v1 = this_skeletal_mesh.materials_count < this.materials_count
+    let v2 = if v1 { this.materials_count.to_u32() } else { this_skeletal_mesh.materials_count.to_u32() }
+    if this.skeletal_mesh != 0u64 {
+        heard.call(">USkeletalMesh::GetStreamingTextureFactor(${heard.thing(this.skeletal_mesh)},${"${ark_place(16, 0).to_u32().to_i32()}"})")
+        if !((if v1 { (this.materials_count < 0i32) } else { (this_skeletal_mesh.materials_count < 0i32) }) || (v2 == 0u32)) {
+            x1 = 0u32
+            loop {
+                let v3 = x1.wrapping_add(1u32)
+                heard.call(">USkinnedMeshComponent::GetMaterial(${heard.thing(ark_place(1, 0))},${"${x1.to_i32()}"})")
+                if !(x1.to_i32().wrapping_add(1i32) < (if v1 { this.materials_count } else { this_skeletal_mesh.materials_count })) { break }
+                x1 = v3
+            }
+        }
+    }
+}
+
 /// @derived ShooterGame.exe USkinnedMeshComponent::HasAnySockets
 pub fn USkinnedMeshComponent.has_any_sockets(this: USkinnedMeshComponent, this_skeletal_mesh: USkeletalMesh) -> bool {
     ((this.skeletal_mesh != 0u64) && (0i32 < this_skeletal_mesh.ref_skeleton_ref_bone_info_count))
@@ -6531,9 +7543,9 @@ pub fn USkinnedMeshComponent.should_tick_pose(mut this: USkinnedMeshComponent, e
                                     if this_outer.class != 0u64 {
                                         x2 = this_outer.class
                                         loop {
-                                            let v39 = x2 == ark_place(5, 17)
+                                            let v39 = x2 == ark_place(5, 18)
                                             let v40 = (every_u_class.lookup(x2) ?? UClass {}).super_struct
-                                            way1 = if v39 { 1u8 } else if (x2 != ark_place(5, 17)) && (v40 == 0u64) { 2u8 } else { 0u8 }
+                                            way1 = if v39 { 1u8 } else if (x2 != ark_place(5, 18)) && (v40 == 0u64) { 2u8 } else { 0u8 }
                                             if way1 != 0u8 { break }
                                             x2 = v40
                                         }
@@ -6546,9 +7558,9 @@ pub fn USkinnedMeshComponent.should_tick_pose(mut this: USkinnedMeshComponent, e
                                         if this_outer.class != 0u64 {
                                             x3 = this_outer.class
                                             loop {
-                                                let v41 = x3 == ark_place(5, 17)
+                                                let v41 = x3 == ark_place(5, 18)
                                                 let v42 = (every_u_class.lookup(x3) ?? UClass {}).super_struct
-                                                way2 = if v41 { 1u8 } else if (x3 != ark_place(5, 17)) && (v42 == 0u64) { 2u8 } else { 0u8 }
+                                                way2 = if v41 { 1u8 } else if (x3 != ark_place(5, 18)) && (v42 == 0u64) { 2u8 } else { 0u8 }
                                                 if way2 != 0u8 { break }
                                                 x3 = v42
                                             }
@@ -6562,9 +7574,9 @@ pub fn USkinnedMeshComponent.should_tick_pose(mut this: USkinnedMeshComponent, e
                                             if this_outer.class != 0u64 {
                                                 x4 = this_outer.class
                                                 loop {
-                                                    let v43 = x4 == ark_place(5, 17)
+                                                    let v43 = x4 == ark_place(5, 18)
                                                     let v44 = (every_u_class.lookup(x4) ?? UClass {}).super_struct
-                                                    way3 = if v43 { 1u8 } else if (x4 != ark_place(5, 17)) && (v44 == 0u64) { 2u8 } else { 0u8 }
+                                                    way3 = if v43 { 1u8 } else if (x4 != ark_place(5, 18)) && (v44 == 0u64) { 2u8 } else { 0u8 }
                                                     if way3 != 0u8 { break }
                                                     x4 = v44
                                                 }
@@ -6609,9 +7621,9 @@ pub fn USkinnedMeshComponent.should_tick_pose(mut this: USkinnedMeshComponent, e
                                         if this_outer.class != 0u64 {
                                             x6 = this_outer.class
                                             loop {
-                                                let v47 = x6 == ark_place(5, 17)
+                                                let v47 = x6 == ark_place(5, 18)
                                                 let v48 = (every_u_class.lookup(x6) ?? UClass {}).super_struct
-                                                way4 = if v47 { 1u8 } else if (x6 != ark_place(5, 17)) && (v48 == 0u64) { 2u8 } else { 0u8 }
+                                                way4 = if v47 { 1u8 } else if (x6 != ark_place(5, 18)) && (v48 == 0u64) { 2u8 } else { 0u8 }
                                                 if way4 != 0u8 { break }
                                                 x6 = v48
                                             }
@@ -6624,9 +7636,9 @@ pub fn USkinnedMeshComponent.should_tick_pose(mut this: USkinnedMeshComponent, e
                                             if this_outer.class != 0u64 {
                                                 x7 = this_outer.class
                                                 loop {
-                                                    let v49 = x7 == ark_place(5, 17)
+                                                    let v49 = x7 == ark_place(5, 18)
                                                     let v50 = (every_u_class.lookup(x7) ?? UClass {}).super_struct
-                                                    way5 = if v49 { 1u8 } else if (x7 != ark_place(5, 17)) && (v50 == 0u64) { 2u8 } else { 0u8 }
+                                                    way5 = if v49 { 1u8 } else if (x7 != ark_place(5, 18)) && (v50 == 0u64) { 2u8 } else { 0u8 }
                                                     if way5 != 0u8 { break }
                                                     x7 = v50
                                                 }
@@ -6640,9 +7652,9 @@ pub fn USkinnedMeshComponent.should_tick_pose(mut this: USkinnedMeshComponent, e
                                                 if this_outer.class != 0u64 {
                                                     x8 = this_outer.class
                                                     loop {
-                                                        let v51 = x8 == ark_place(5, 17)
+                                                        let v51 = x8 == ark_place(5, 18)
                                                         let v52 = (every_u_class.lookup(x8) ?? UClass {}).super_struct
-                                                        way6 = if v51 { 1u8 } else if (x8 != ark_place(5, 17)) && (v52 == 0u64) { 2u8 } else { 0u8 }
+                                                        way6 = if v51 { 1u8 } else if (x8 != ark_place(5, 18)) && (v52 == 0u64) { 2u8 } else { 0u8 }
                                                         if way6 != 0u8 { break }
                                                         x8 = v52
                                                     }
@@ -6673,9 +7685,9 @@ pub fn USkinnedMeshComponent.should_tick_pose(mut this: USkinnedMeshComponent, e
                                         if this_outer.class != 0u64 {
                                             x9 = this_outer.class
                                             loop {
-                                                let v54 = x9 == ark_place(5, 17)
+                                                let v54 = x9 == ark_place(5, 18)
                                                 let v55 = (every_u_class.lookup(x9) ?? UClass {}).super_struct
-                                                way7 = if v54 { 1u8 } else if (x9 != ark_place(5, 17)) && (v55 == 0u64) { 2u8 } else { 0u8 }
+                                                way7 = if v54 { 1u8 } else if (x9 != ark_place(5, 18)) && (v55 == 0u64) { 2u8 } else { 0u8 }
                                                 if way7 != 0u8 { break }
                                                 x9 = v55
                                             }
@@ -6688,9 +7700,9 @@ pub fn USkinnedMeshComponent.should_tick_pose(mut this: USkinnedMeshComponent, e
                                             if this_outer.class != 0u64 {
                                                 x10 = this_outer.class
                                                 loop {
-                                                    let v56 = x10 == ark_place(5, 17)
+                                                    let v56 = x10 == ark_place(5, 18)
                                                     let v57 = (every_u_class.lookup(x10) ?? UClass {}).super_struct
-                                                    way8 = if v56 { 1u8 } else if (x10 != ark_place(5, 17)) && (v57 == 0u64) { 2u8 } else { 0u8 }
+                                                    way8 = if v56 { 1u8 } else if (x10 != ark_place(5, 18)) && (v57 == 0u64) { 2u8 } else { 0u8 }
                                                     if way8 != 0u8 { break }
                                                     x10 = v57
                                                 }
@@ -6704,9 +7716,9 @@ pub fn USkinnedMeshComponent.should_tick_pose(mut this: USkinnedMeshComponent, e
                                                 if this_outer.class != 0u64 {
                                                     x11 = this_outer.class
                                                     loop {
-                                                        let v58 = x11 == ark_place(5, 17)
+                                                        let v58 = x11 == ark_place(5, 18)
                                                         let v59 = (every_u_class.lookup(x11) ?? UClass {}).super_struct
-                                                        way9 = if v58 { 1u8 } else if (x11 != ark_place(5, 17)) && (v59 == 0u64) { 2u8 } else { 0u8 }
+                                                        way9 = if v58 { 1u8 } else if (x11 != ark_place(5, 18)) && (v59 == 0u64) { 2u8 } else { 0u8 }
                                                         if way9 != 0u8 { break }
                                                         x11 = v59
                                                     }
