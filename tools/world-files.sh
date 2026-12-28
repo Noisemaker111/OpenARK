@@ -1,6 +1,8 @@
 #!/usr/bin/env bash
 # Runs a command that needs an ARK client's files on a machine without ARK, with $ARK_DIR on them:
 #   bash tools/world-files.sh <command>
+#   bash tools/world-files.sh --whole     brings the big maps here whole (7 GB, some half an hour; run it again until it says so),
+#                                         for work on the world itself: from then on nothing of them is read from afar
 # Nothing starts ARK. The ARK files the client opens may never go on GitHub, so they stay in T3's private folder on
 # Jon's server (~/private-files/noisemaker111/openark) and a box reads them through T3's gateway:
 #   client.tar.zst     the files a drawn scene reads, and the scenes already decoded (OSLC cache)
@@ -77,6 +79,22 @@ if [ ! -e "$home/bundle/files/$land" ]; then
   mv "$home/land.part" "$home/bundle/files/$land"
 fi
 
+if [ "${1:-}" = --whole ]; then
+  export RCLONE_CONFIG_MAPS_TYPE=http RCLONE_CONFIG_MAPS_URL=$from/ark-client-maps/
+  whole() { # <map>: put in its place once all of it is here
+    [ ! -e "$home/bundle/files/$1" ] || return 0
+    mkdir -p "$(dirname "$home/bundle/files/$1")"
+    pieces "ark-client-maps/$1" "$(length "ark-client-maps/$1")" >"$home/bundle/files/$1.part"
+    mv "$home/bundle/files/$1.part" "$home/bundle/files/$1"
+    echo "$1"
+  }
+  export -f whole pieces length
+  export home from
+  rclone lsf maps: -R --files-only --http-no-head --checkers 64 --include '*.umap' 2>/dev/null | xargs -P4 -I{} bash -euo pipefail -c 'whole {}'
+  echo "every map is here"
+  exit 0
+fi
+
 # What the bundle lacks and ARK's free dedicated server has: the sky's shaders, the cubemaps baked for reflections, the
 # maps that place the island-wide ones and the graph of ARK's colour enhancer. Steam gives that server to anyone, so these come from there.
 free=$home/bundle/free
@@ -86,6 +104,7 @@ regex:(?i)^Engine[/\\]Binaries[/\\]ThirdParty[/\\]Simul[/\\]Win64[/\\]shaderbin[
 regex:(?i)^ShooterGame[/\\]Content[/\\]ReflectionCaptures[/\\]TheIsland[/\\].*\.uasset$
 regex:(?i)^ShooterGame[/\\]Content[/\\]Maps[/\\]TheIslandSubMaps[/\\]MasterIBL.*\.umap$
 regex:(?i)^ShooterGame[/\\]Content[/\\]PrimalEarth[/\\]CoreBlueprints[/\\]ARK_PostProcess(_MIC)?\.uasset$
+regex:(?i)^ShooterGame[/\\]Content[/\\]PrimalEarth[/\\]Environment[/\\]Materials[/\\](Snow)?IslandParameters\.uasset$
 FILES
 )
 if [ "$(cat "$free/done" 2>/dev/null)" != "$wanted" ]; then
@@ -142,14 +161,17 @@ export RCLONE_CONFIG_ARK_UPSTREAMS="$home/bundle/files:ro $free:ro $maps:ro$serv
 mounts=()
 trap 'fusermount3 -uz "$ark" 2>/dev/null || true; fusermount3 -uz "$far" 2>/dev/null || true; kill "${mounts[@]}" 2>/dev/null || true' EXIT
 rclone mount maps: "$far" --read-only --dir-cache-time 24h --attr-timeout 1h --log-file "$home/mount.log" \
-  --cache-dir "$HOME/.cache/openark-client-box" --vfs-cache-mode full --vfs-cache-max-age 720h --vfs-cache-max-size 3G --vfs-fast-fingerprint \
+  --checkers 64 --cache-dir "$HOME/.cache/openark-client-box" --vfs-cache-mode full --vfs-cache-max-age 720h --vfs-cache-max-size 3G --vfs-fast-fingerprint \
   --vfs-read-chunk-size 4M --vfs-read-chunk-size-limit 64M --vfs-read-ahead 32M --buffer-size 4M &
 mounts+=($!)
 for _ in $(seq 100); do [ ! -d "$far/shootergame" ] || break; sleep 0.2; done
 if [ -z "$(find "$maps/done" -mmin -1440 2>/dev/null)" ]; then
   rm -rf "$maps"
   mkdir -p "$maps"
-  cp -rs "$far/." "$maps/"
+  # Names alone, many folders at once: asking for every file's size as well took minutes.
+  rclone lsf maps: -R --files-only --http-no-head --checkers 64 --log-file "$home/mount.log" >"$home/maps.names"
+  sed 's|/[^/]*$||' "$home/maps.names" | sort -u | (cd "$maps" && xargs -d '\n' mkdir -p)
+  while IFS= read -r name; do printf '%s\0%s\0' "$far/$name" "$maps/$name"; done <"$home/maps.names" | xargs -0 -n2 -P8 ln -s
   touch "$maps/done"
 fi
 rclone mount ark: "$ark" --copy-links --read-only --vfs-case-insensitive --dir-cache-time 24h --attr-timeout 1h --log-file "$home/mount.log" &
