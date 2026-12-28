@@ -210,6 +210,7 @@ pub struct ArkServer {
     pub collision: CollisionWorld
     pub world_bounds: Aabb
     pub map_boot: Option<MapBootSummary>
+    pub player_starts: Vec<PlayerStart>
     /// Survivors stand on `CollisionWorld.build_island_beach_fixture()` around the origin (tests
     /// and benches) instead of at the real Island beach coordinates a client renders.
     pub on_fixture: bool
@@ -542,6 +543,7 @@ pub fn ArkServer.new(
         collision: move col,
         world_bounds: wb,
         map_boot: .None,
+        player_starts: Vec.new<PlayerStart>(),
         on_fixture: false,
         patch: MapPatch.whole(),
         bp_runtime: ServerBpRuntime.new(true),
