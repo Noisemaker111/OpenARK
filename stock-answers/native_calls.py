@@ -21,6 +21,40 @@ class Calls:
         self.names = {}
         self.entered = []
         self.parent = None
+        self.service_reads = set()
+
+    @lru_cache(maxsize=16)
+    def service_method(self, name):
+        possible = [(slot, sig) for (kind, slot), entries in self.p.virtual_slots.items()
+                    if kind == "FMalloc" for method, sig in entries if method == name]
+        if len(possible) != 1:
+            raise Unanswered("ambiguous allocator method " + name)
+        return possible[0]
+
+    def allocator(self, address, label):
+        """Observe the emulator's existing heap service using the executable's FMalloc declaration."""
+        from native_program import Signature
+        a = self.a
+        obj = a.u64(BASE + a.rva("GMalloc"))
+        if not obj or a.arg(0) != obj:
+            raise Unanswered("allocator receiver mismatch")
+        table = a.u64(obj)
+        name = label.split("->", 1)[1]
+        slot, sig = self.service_method(name)
+        if a.u64(table+slot) != address:
+            raise Unanswered("allocator slot mismatch " + name)
+        if name in ("Malloc", "Realloc"):
+            alignment = a.arg(len(sig[2])) & 0xffffffff
+            if alignment and (alignment > 16 or alignment & (alignment-1)):
+                raise Unanswered(f"unsupported heap alignment {alignment}")
+        if name in ("Realloc", "Free") and a.arg(1):
+            old = a.arg(1)
+            if not any(start == old for start, *_ in reversed(a.objects)):
+                raise Unanswered("unowned allocator input")
+        self.service_reads.update(((obj, 8), (table+slot, 8)))
+        self.frame.labels[obj] = "GMalloc"
+        args = list(self.arguments(Signature(*sig), 4))
+        self.heard.append(">FMalloc::" + name + "(" + ",".join(args) + ")")
 
     @lru_cache(maxsize=65536)
     def transfer(self, address, length):
@@ -51,12 +85,18 @@ class Calls:
         how = self.transfer(*last)
         dest = self.p.names.get(address-BASE)
         if how not in (FlowControl.CALL, FlowControl.INDIRECT_CALL):
-            if how not in (FlowControl.UNCONDITIONAL_BRANCH, FlowControl.INDIRECT_BRANCH) or not dest:
+            if how not in (FlowControl.UNCONDITIONAL_BRANCH, FlowControl.INDIRECT_BRANCH):
+                return
+            if not dest and not (address >= TRAPS and (address-TRAPS)//16 < len(self.a.traps)
+                                 and self.a.traps[(address-TRAPS)//16].startswith("GMalloc->")):
                 return
         if len(self.heard) >= 128:
             raise Unanswered("more than 128 calls")
         if not dest:
             if address >= TRAPS and (i := (address-TRAPS)//16) < len(self.a.traps):
+                if self.a.traps[i].startswith("GMalloc->"):
+                    self.allocator(address, self.a.traps[i])
+                    return
                 if "!" in self.a.traps[i]:
                     # The trap records the arguments and response in order.
                     return
