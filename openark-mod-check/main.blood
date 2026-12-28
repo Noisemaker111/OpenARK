@@ -47,6 +47,14 @@ pub fn main() -> u8 {
             say(text)
             return 0
         }
+        // the crate a mod's actions run in; whatever else stands in its way or is worth knowing goes beside it
+        if args.len() == 2 && args[0] == "runs" {
+            let runs = blood_ark_core.what_a_mod_runs(args[1])
+            let held = runs.held_because()
+            if !held.is_empty() { std.sys.Stdio.eprintln(held.trim()); return 1 }
+            if runs.only_values() { std.sys.Stdio.eprintln(runs.values_only_words().trim()) } else { say(runs.code) }
+            return 0
+        }
         if args.len() == 5 && args[0] == "mod" { return check_mod(args[1], args[2], args[3], args[4]) }
         if args.len() == 7 && args[0] == "case" {
             let actions = std.json.decode<ModActions>(file(args[3])) catch { std.json.Bad { .. } => { say("not a list of actions"); return 1 } }
@@ -199,7 +207,7 @@ fn check_mod(library: str, sources: str, actions_file: str, data: str) -> u8 nee
         }
         for k in 0..actions.cases[i].actions.len() {
             // a case that broke off says nothing about the actions it never reached
-            let r = if k < results.len() { results[k].clone() } else { ActionResult { name: actions.cases[i].actions[k].name.clone(), surprises: [], doubts: ["The mod stopped before this was done.${last_words(done[i].stderr)}"] } }
+            let r = if k < results.len() { results[k].clone() } else { ActionResult { name: actions.cases[i].actions[k].name.clone(), surprises: [], doubts: [if done[i].timed_out { "The mod did not come back within a minute." } else { "The mod stopped before this was done.${last_words(done[i].stderr)}" }] } }
             if !r.is_fine() { bad += 1 }
             std.sys.Stdio.write_out("${actions.cases[i].name}. ${r.report()}") catch { std.sys.IoError { .. } => {} }
         }

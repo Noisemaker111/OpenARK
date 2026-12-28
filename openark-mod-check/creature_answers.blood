@@ -29,12 +29,17 @@ pub fn Game.move_to(mut g: Game, actor: u64, spot: u64, turn: u64) -> bool needs
 }
 
 /// UWorld::LineTraceSingle straight down. The small world's ground is as high as what stands nearest.
-pub fn Game.ground_under(g: Game, from: u64, to: u64) -> Option<f64> needs { std.Unsafe } {
+pub fn Game.ground_under(mut g: Game, from: u64, to: u64) -> Option<f64> needs { std.Unsafe } {
     let line = place_at(from, to)
     let nearest = 1.0e18
     let ground = 0.0f64
-    for actor in g.every("Actor") {
-        if g.get_pointer(actor, "RootComponent") == 0 { continue }
+    while g.looked_at < g.objects.len() {
+        let o = g.objects[g.looked_at]
+        if g.is_a(o, "Actor") { g.standing.push(o) }
+        g.looked_at += 1
+    }
+    for actor in g.standing {
+        if get32(actor + OBJECT_FLAGS) & (DEAD | 0x10) != 0 || g.get_pointer(actor, "RootComponent") == 0 { continue }
         let at = g.spot_of(actor)
         let far = (at[0] - line[0]) * (at[0] - line[0]) + (at[1] - line[1]) * (at[1] - line[1])
         if far < nearest { nearest = far; ground = at[2] }
