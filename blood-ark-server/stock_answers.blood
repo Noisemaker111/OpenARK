@@ -153,7 +153,7 @@ priv fn answer_like_ark(function: str, q: StockAnswer, kinds: Map<str, u16>) -> 
         a.facing_min = n[6]
         a.facing_max = n[7]
         a.flags = attack_mark(n[9], ATTACK_SKIP_TAMED) | attack_mark(n[10], ATTACK_SKIP_UNTAMED) | attack_mark(n[11], ATTACK_WILD_PREY_ONLY)
-            | attack_mark(n[12], ATTACK_PLAYERS_ONLY | ATTACK_SPARES_SLEEPERS) | attack_mark(n[13], ATTACK_PLAYERS_ONLY | ATTACK_SPARES_SLEEPERS) | attack_mark(n[22], ATTACK_SPARES_SLEEPERS) | attack_mark(n[23], ATTACK_SKIP_TAMED)
+            | attack_mark(n[12], ATTACK_PLAYERS_ONLY | ATTACK_SPARES_SLEEPERS) | attack_mark(n[13], ATTACK_PLAYERS_ONLY | ATTACK_SPARES_SLEEPERS) | attack_mark(n[22], ATTACK_SPARES_SLEEPERS) | (if n[22] != 0.0f32 { attack_mark(n[36], ATTACK_SPARES_WILD) } else { 0u32 }) | attack_mark(n[23], ATTACK_SKIP_TAMED)
             | attack_mark(n[15], ATTACK_NOT_FEMALE) | attack_mark(n[16], ATTACK_NOT_MALE) | attack_mark(n[14], ATTACK_SKIP_FLYERS)
             | attack_mark(n[17], ATTACK_NEEDS_WALKING) | attack_mark(n[18], ATTACK_NEEDS_SWIMMING) | attack_mark(n[19], ATTACK_NOT_SWIMMING) | attack_mark(n[24], ATTACK_CHECKS_FACING)
             | attack_mark(n[20], ATTACK_HOLDS_STILL) | attack_mark(n[21], ATTACK_HOLDS_FALLING)
