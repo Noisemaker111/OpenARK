@@ -80,7 +80,10 @@ fn ArkServer.spawn_initial_channels(
     }
 
     // The controller's calls go out before the pawn they name has a channel.
+    let fresh = srv.creating.contains(actor_idx)
     if srv.departed.contains(actor_idx) {
+        // @derived ShooterGameServer.pdb AShooterGameMode::StartNewShooterPlayer, before HandleNewPlayer
+        if fresh { let _ = srv.send_pc_rpc(pi, "ClientSetHUD", encode_client_set_hud_args(srv.stock_guids.bp_shooter_hud_class)) }
         srv.show_character_creation(pi)
     } else if srv.bodiless.contains(actor_idx) {
         // @derived ShooterGameServer.pdb AShooterGameMode::HandleNewPlayer_Implementation (0x00d2da60) ClientShowSpawnUI(0.5)
@@ -95,11 +98,23 @@ fn ArkServer.spawn_initial_channels(
     let _ = srv.send_pc_rpc(pi, "ClientCapBandwidth", encode_client_cap_bandwidth_args(srv.peers[pi].conn.current_net_speed.to_i32()))
     let _ = srv.send_pc_rpc(pi, "ClientVoiceHandshakeComplete", encode_empty_rpc_args())
     let _ = srv.send_pc_rpc(pi, "ClientEnableNetworkVoice", encode_client_enable_network_voice_args(false))
+    // @derived ShooterGameServer.pdb AShooterGameMode::PostLogin, a fresh controller's view before possession
+    if fresh {
+        let _ = srv.send_pc_rpc(pi, "ClientSetSpectatorCamera", [
+            RepPropValue.Vector { v: Vec3.new(px, py, pz + 1.0f32) },
+            RepPropValue.Rotator { v: Rotator { pitch: 0.0f32, yaw: 0.0f32, roll: 0.0f32 } },
+        ].to_vec())
+    }
     let _ = srv.send_pc_rpc(pi, "ClientGameStarted", encode_empty_rpc_args())
     let _ = srv.send_pc_rpc(pi, "ClientStartOnlineGame", encode_empty_rpc_args())
 
-    // 5. ShooterPlayerState (ch 6) — opened before ShooterCharacter so `PlayerState` resolves on spawn.
     let sid = srv.peers[pi].handshake.steam_id
+    // @derived ShooterGameServer.pdb AShooterPlayerController::ServerLoginToVivox_Implementation
+    if fresh {
+        let _ = srv.send_pc_rpc(pi, "ClientLoginToVivox", [RepPropValue.Str { v: "$sid" }].to_vec())
+    }
+
+    // 5. ShooterPlayerState (ch 6) — opened before ShooterCharacter so `PlayerState` resolves on spawn.
     let prof_opt = srv.profiles.get_view(sid)
     let ps_player_name = match prof_opt { .Some(p) => p.player_name() ?? player_name.clone(), .None => player_name.clone() }
     let ps_char_name = match prof_opt { .Some(p) => p.character_name() ?? ps_player_name.clone(), .None => player_name.clone() }
