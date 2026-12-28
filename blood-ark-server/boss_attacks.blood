@@ -1,5 +1,5 @@
-/// The attack states a creature runs beside its swing: the Broodmother's web and acid sprays and
-/// egg-laid spiders, Megapithecus's thrown rock and called apes. Every number is the cooked attack
+/// The attack states a creature runs beside its swing: spits, breaths and thrown rocks, the
+/// Broodmother's web and acid sprays and egg-laid spiders, Megapithecus's called apes. Every number is the cooked attack
 /// state, montage and projectile.
 namespace blood_ark_server
 
@@ -241,8 +241,8 @@ fn ArkServer.read_special(mut srv: ArkServer, species: u16, slot: u8, state_slot
         out.every = chain_f32(state, "TimeBetweenProjectile", 0i32, chain_f32(state, "SpawnProjectileInterval", 0i32, 0.0f32))
         out.spread_pitch = chain_f32(state, "SpreadOffsetPitch", 0i32, 0.0f32)
         out.spread_yaw = chain_f32(state, "SpreadOffset", 0i32, 0.0f32)
-        // A throw leads its target by its whole flight (`UVictoryCore::LeadTargetPosition`).
-        out.lead = chain_f32(state, "LeadTime", 0i32, if out.every > 0.0f32 { 0.0f32 } else { 1.0f32 })
+        // A state that leads its target (`bLeadTarget`) does so by the whole flight (`UVictoryCore::LeadTargetPosition`).
+        out.lead = chain_f32(state, "LeadTime", 0i32, if out.every == 0.0f32 && chain_bool(state, "bLeadTarget", false) { 1.0f32 } else { 0.0f32 })
         if chain_value(state, "CharacterTargetLocOffset", 0i32) is .Some((_, v)) {
             out.aim_lift = (cooked_vec3(v) ?? Vec3.zero()).z
         }

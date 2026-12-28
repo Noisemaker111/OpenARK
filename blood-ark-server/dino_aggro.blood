@@ -198,6 +198,17 @@ fn special_of(state: str) -> u8 {
     else { SPECIAL_NONE }
 }
 
+/// Whether an attack's state is one of ARK's ranged states with something to throw: a Dilo's spit,
+/// a wyvern's breath, a thrown rock.
+/// @derived ShooterGameServer.pdb UPrimalAIStateDinoRangedState::EndAnimationState; cooked FDinoAttackInfo AttackStateTypeClass, ProjectileClass, SpawnProjectileClass
+fn throws_projectiles(roots: ArkMapRoots, body: Vec<ChainLink>, slot: u8, state_class: str) -> bool needs { std.sys.Fs } {
+    if native_base_class(roots, state_class) != "PrimalAIStateDinoRangedState" { return false }
+    if !attack_field(body, slot, "ProjectileClass").is_empty() { return true }
+    let state = Vec.new<ChainLink>()
+    push_class_chain(roots, state_class, mut state)
+    !chain_object(state, "SpawnProjectileClass").is_empty()
+}
+
 /// The attacks the AI may use: not `bSkipAI`, and doing damage or running a simulated attack
 /// state (roars and stance changes are not). Returns them with their number.
 /// @derived cooked APrimalDinoCharacter::AttackInfos (PrimalEarth/Dinos/Raptor/Raptor_Character_BP.uasset)
@@ -214,6 +225,7 @@ pub fn read_ai_attacks(roots: ArkMapRoots, body: Vec<ChainLink>) -> ([AttackSpec
         a.slot = i.to_u8()
         let skip_ai = false
         let has_state = false
+        let state_class = ""
         let null_damage_type = false
         let weights_listed = 0u64
         for j in 0..props.props.len() {
@@ -245,7 +257,8 @@ pub fn read_ai_attacks(roots: ArkMapRoots, body: Vec<ChainLink>) -> ([AttackSpec
             else if name == "ActivateAttackRange" { a.activate = cooked_f32(p.value) ?? 0.0f32 }
             else if name == "AttackStateTypeClass" && p.value is .Object { index } {
                 has_state = index != 0i32
-                a.special = special_of(import_package_path(body[c].pkg, index))
+                state_class = import_package_path(body[c].pkg, index)
+                a.special = special_of(state_class)
             }
             else if name == "bSkipOnFlyers" && on { a.flags = a.flags | ATTACK_SKIP_FLYERS }
             else if name == "bAttackStopsMovement" && on { a.flags = a.flags | ATTACK_HOLDS_STILL }
@@ -266,6 +279,7 @@ pub fn read_ai_attacks(roots: ArkMapRoots, body: Vec<ChainLink>) -> ([AttackSpec
             else if name == "bHighQualityAttackOnlyPlayerOrTamed" && on { a.flags = a.flags | ATTACK_SPARES_WILD }
         }
         a.weighted = weights_listed > 0u64 && weights_listed == a.anims.to_u64()
+        if a.special == SPECIAL_NONE && has_state && throws_projectiles(roots, body, a.slot, state_class) { a.special = SPECIAL_SPRAY }
         if null_damage_type && a.special == SPECIAL_NONE {
             a.damage = 0.0f32
             if a.activate > 0.0f32 && a.anims > 0u8 { a.special = SPECIAL_TAUNT }
@@ -357,8 +371,8 @@ fn start_special(mut gp: ActorGameplay.SoA, i: u64, k: u64, mode: u8, tick_num: 
     gp.attack_cooldown[i] = 1.1f32
 }
 
-/// While still closing in: one of the attack states that starts from this distance, picked by its
-/// weight.
+/// While still closing in: one of the attack states that starts from this distance
+/// (`ActivateAttackRange`, or the attack's own range: a Dilo spits on the way), picked by its weight.
 /// @derived ShooterGameServer.pdb APrimalDinoCharacter::GetWiegthedAttack, FDinoAttackInfo ActivateAttackRange
 @budget(max_heap_allocs: 0)
 pub fn special_swing(mut gp: ActorGameplay.SoA, i: u64, mode: u8, target_kind: u8, distance: f32, facing: f32, at_sleeper: bool, at_wild: bool, tick_num: u64) -> bool {
@@ -372,7 +386,7 @@ pub fn special_swing(mut gp: ActorGameplay.SoA, i: u64, mode: u8, target_kind: u
     for k in 0..ai.attack_count.to_u64() {
         let a = ai.attacks[k]
         let flown = target_kind == KIND_FLYER && (a.flags & ATTACK_SKIP_FLYERS) != 0u32
-        if a.special == SPECIAL_NONE || distance > a.activate || flown || gp.attack_weight[i][k] == 0.0f32 { ready[k] = 1.0f32 }
+        if a.special == SPECIAL_NONE || distance > a.start_within || flown || gp.attack_weight[i][k] == 0.0f32 { ready[k] = 1.0f32 }
     }
     let roll = ai_hash_f32(tick_num.to_u32().wrapping_mul(2654435761u32) ^ i.to_u32())
     let .Some(k) = choose_attack(ai.weighing(gp.attack_weight[i]), ready, AttackScene { distance, mode, facing, tamed: gp.is_tamed[i] != 0u8, at_player: target_kind == KIND_PLAYER, at_sleeper, at_wild, female: gp.is_female[i] != 0u8 }, roll) else { return false }
