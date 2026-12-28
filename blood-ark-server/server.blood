@@ -257,6 +257,8 @@ pub struct ArkServer {
     pub total_gameplay_rpcs: u64
     pub total_world_saves: u64
     pub total_tames_completed: u64
+    /// Knocked-out creatures whose clients were told they have food to tame on.
+    pub with_taming_food: Vec<u64>
     pub total_items_crafted: u64
     pub total_harvests: u64
     pub total_foliage_depletions: u64
@@ -547,6 +549,7 @@ pub fn ArkServer.new(
         total_gameplay_rpcs: 0u64,
         total_world_saves: 0u64,
         total_tames_completed: 0u64,
+        with_taming_food: Vec.new<u64>(),
         total_items_crafted: 0u64,
         total_harvests: 0u64,
         total_foliage_depletions: 0u64,
@@ -1031,6 +1034,8 @@ pub fn ArkServer.step_simulation_tick(mut srv: ArkServer, dt: f32) -> AiTickCoun
     srv.step_consumption(dt)
     srv.step_laying()
     // Drain any eaten taming food back out of dino inventories & stamp tribe/tamer metadata on new tames
+    if cnt.tame_checks > 0u32 { srv.tell_taming_food() }
+    if !srv.with_taming_food.is_empty() { srv.tell_woken_without_food() }
     if cnt.tame_bites_eaten > 0u32 || cnt.tames_completed > 0u32 {
         for i in 0..n {
             if srv.gameplay.tame_bites_consumed[i] > 0u32 && i < srv.inventories.len() {
