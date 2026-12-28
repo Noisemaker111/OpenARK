@@ -379,6 +379,10 @@ script makes to and from players' games (the Tek bow's choice of arrow, the glow
 what a script spawns, how long an animation a script plays lasts, script damage to structures, fists' scripts, and weapons
 outside the item catalog (`gear_items.blood`), which do not fire yet (the Tek sniper).
 
+A container whose class listens is told what comes into it, what goes, what grows and what trades places (`bag_news.blood`),
+once a tick rather than in the middle of the change. Missing: the same news for the scripts of the inventory itself
+(`BPNotifyItemAdded`, `BPInventoryRefresh`), and what a structure's script moves in or out of its own inventory.
+
 A projectile flies by its class's own gravity, drag, top speed, bounce and chase (`shot_flight.blood`), and one whose class has
 scripts gets a script object that flies with it (`script_shots.blood`, `blood-ark-bpvm/shot_life.blood`): its scripts start it,
 turn it, let it pass, bounce, explode and end it. Missing: what those scripts spawn (oil slicks, clusters' fragments) is not in

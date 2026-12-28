@@ -163,7 +163,7 @@ fn ArkServer.structure_has(mut srv: ArkServer, kind: u16, event: str) -> bool ne
 /// Whether a class's scripts hear of anything after its start, so that what they hold must be kept until then.
 /// @derived ShooterGameServer.pdb UObject::FindFunctionChecked over the Blueprint classes
 priv fn listens_on(rt: ServerBpRuntime, class: str) -> bool {
-    let heard = ["BPSetPlayerConstructor", "BPPlacedStructure", "BPContainerActivated", "BPContainerDeactivated", "BPServerHandleNetExecCommand"]
+    let heard = ["BPSetPlayerConstructor", "BPPlacedStructure", "BPContainerActivated", "BPContainerDeactivated", "BPServerHandleNetExecCommand", "BPNotifyInventoryItemChange"]
     for i in 0..heard.len() { if rt.host.class_has_script(class, heard[i]) { return true } }
     rt.host.hears_its_end(class) || rt.host.class_feels(class)
 }
@@ -189,7 +189,7 @@ priv fn ArkServer.tell_structure(mut srv: ArkServer, si: u64, flag: str, event: 
 
 /// Brings what scripts did to structure `si` to the world, and lets its script object go when nothing will ask it again. Whether it crossed.
 /// @derived ShooterGameServer.pdb UObject::ProcessEvent
-priv fn ArkServer.close_structure(mut srv: ArkServer, mut rt: ServerBpRuntime, si: u64) -> bool {
+fn ArkServer.close_structure(mut srv: ArkServer, mut rt: ServerBpRuntime, si: u64) -> bool {
     let id = srv.structures.structures[si].structure_id
     let at: Option<u64> = for k in 0..srv.structure_scripts.bodies.len() { if srv.structure_scripts.bodies[k].id == id { break .Some(k) } } else { .None }
     let .Some(k) = at else { return false }
@@ -279,11 +279,11 @@ priv fn ArkServer.show_structure(mut srv: ArkServer, mut rt: ServerBpRuntime, k:
     if srv.structures.structures[si].inventory is .Some(inv) {
         for i in 0..inv.items.len() {
             if inv.items[i].is_engram { continue }
-            let entry = blood_ark_bpvm.PrimalItemEntry.resource(i + 1u64, class_name_of(package_of_class_path(item_spec(inv.items[i].kind).blueprint_path)), inv.items[i].quantity, item_spec(inv.items[i].kind).max_stack, item_spec(inv.items[i].kind).weight_each)
+            let entry = blood_ark_bpvm.PrimalItemEntry.resource(blood_ark_bpvm.combine_item_id(inv.items[i].id.item_id1, inv.items[i].id.item_id2), class_name_of(package_of_class_path(item_spec(inv.items[i].kind).blueprint_path)), inv.items[i].quantity, item_spec(inv.items[i].kind).max_stack, item_spec(inv.items[i].kind).weight_each)
             entry.is_blueprint = inv.items[i].is_blueprint
             held.items.push(entry)
         }
-        held.next_item_id = inv.items.len() + 1u64
+        held.next_item_id = blood_ark_bpvm.FIRST_NEW_ITEM
     }
     rt.host.inventories.insert(bag.id, move held)
     srv.structure_scripts.bodies[k].native = move native
@@ -313,6 +313,7 @@ fn ArkServer.structure_body(mut srv: ArkServer, mut rt: ServerBpRuntime, si: u64
     let object = rt.spawn_bp_actor(class, Vec3.new(st.x, st.y, st.z - st.lift), .None)
     let bag = rt.host.memory.spawn_object("Bag_$id", "PrimalInventoryComponent")
     let _ = rt.host.memory.try_set_property(object, "MyInventoryComponent", .Object(.Some(bag)))
+    rt.host.set_owner(bag, object)
     let k = srv.structure_scripts.bodies.len()
     srv.structure_scripts.bodies.push(StructureBody { id, at: si, waits: true, object, bag, own: Vec.new<blood_ark_bpvm.Value>(), native: Vec.new<(str, blood_ark_bpvm.Value)>(), items: Vec.new<(str, u32)>() })
     srv.show_structure(mut rt, k, si)
@@ -331,6 +332,7 @@ fn ArkServer.structure_body(mut srv: ArkServer, mut rt: ServerBpRuntime, si: u64
 /// Forgets the script object of body `k`; the next use makes it anew from the world.
 priv fn ArkServer.drop_structure_body(mut srv: ArkServer, mut rt: ServerBpRuntime, k: u64) {
     rt.host.destroy_actor(srv.structure_scripts.bodies[k].object)
+    rt.host.forget_items_of(srv.structure_scripts.bodies[k].bag, .None)
     rt.host.destroy_actor(srv.structure_scripts.bodies[k].bag)
     let _ = srv.structure_scripts.bodies.swap_remove(k) catch { std.NotFound { .. } => return }
 }
