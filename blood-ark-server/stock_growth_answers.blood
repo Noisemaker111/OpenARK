@@ -1,0 +1,101 @@
+/// What each status class makes of levels, taming, experience and its hits (`stock-answers/growth_questions.py`), read from
+/// its cooked file by the loaders the server itself uses.
+namespace blood_ark_server
+
+struct AskedGrowth {
+    subject: str
+    start: [f32; 12]
+    levels: LevelRules
+    survivor: PlayerLevelRules
+    taming: TameParams
+    stats: StatGrowth
+    growth: GrowthRules
+    priority: f32
+}
+
+fn AskedGrowth.new() -> AskedGrowth { AskedGrowth.of("", []) }
+
+priv fn AskedGrowth.of(subject: str, status: Vec<ChainLink>) -> AskedGrowth {
+    let start: [f32; 12] = [0.0f32; 12]
+    for i in 0u64..12u64 { start[i] = chain_f32(status, "MaxStatusValues", i.to_u32().to_i32(), if i < 6u64 || i == 7u64 { 100.0f32 } else { 0.0f32 }) }
+    let levels = load_level_rules([], status)
+    levels.scale(GameplayMultipliers.stock())
+    AskedGrowth {
+        subject: subject.clone(), start, levels, survivor: PlayerLevelRules.of_body(status), taming: TameParams.of_body(status), stats: load_stat_growth(status), growth: load_growth_rules([], status),
+        priority: chain_number(status, "CharacterStatusComponentPriority"),
+    }
+}
+
+/// Which questions of these are about a body, and not about a creature as a whole.
+fn asks_of_growth(function: str, q: StockAnswer) -> bool {
+    if function == "UPrimalCharacterStatusComponent::AddExperience" || function == "APrimalCharacter::GetKillXP" || function == "UPrimalCharacterStatusComponent::GetMeleeDamageModifier" || function == "APrimalCharacter::PreInitializeComponents" { return true }
+    (function == "UPrimalCharacterStatusComponent::SetBaseLevel" || function == "UPrimalCharacterStatusComponent::SetTamed" || function == "UPrimalCharacterStatusComponent::ServerApplyLevelUp") && (q.inputs[0] == "creature" || q.inputs[0] == "survivor")
+}
+
+priv fn whole(q: StockAnswer, at: u64) -> i32 { std.num.parse_i64(q.inputs[at]).to_i32() catch { std.Malformed { .. } => 0i32, std.Overflow { .. } => 0i32 } }
+
+/// The points of the twelve columns that start at `first`, by point slot.
+priv fn points_from(q: StockAnswer, first: u64) -> [u16; 8] {
+    let points: [u16; 8] = [0u16; 8]
+    for slot in 0u64..8u64 { points[slot] = whole(q, first + status_index(slot).to_i64().to_u64()).to_u32().to_u16() }
+    points
+}
+
+fn AskedGrowth.answer(mut a: AskedGrowth, roots: ArkMapRoots, book: EngramBook, function: str, q: StockAnswer) -> Vec<f32> needs { std.sys.Fs } {
+    if a.subject != q.subject {
+        let status = Vec.new<ChainLink>()
+        push_class_chain(roots, q.subject, mut status)
+        a = AskedGrowth.of(q.subject, status)
+    }
+    let survivor = q.inputs[0] == "survivor"
+    if function == "APrimalCharacter::PreInitializeComponents" {
+        let rival = answer_f32(q.inputs[1])
+        return [if q.inputs[2] == "1" { if is_chosen_over(rival, .Some(a.priority)) { 0.0f32 } else { 1.0f32 } } else if is_chosen_over(a.priority, .Some(rival)) { 1.0f32 } else { 0.0f32 }]
+    }
+    if function == "APrimalCharacter::GetKillXP" { return [a.growth.worth(10.0f32, whole(q, 1u64))] }
+    if function == "UPrimalCharacterStatusComponent::GetMeleeDamageModifier" {
+        let own = 1.0f32 + answer_f32(q.inputs[2])
+        return [if survivor { own } else { a.taming.hits_of(own, q.inputs[1] == "1") }]
+    }
+    if function == "UPrimalCharacterStatusComponent::AddExperience" {
+        let from = if q.inputs[1] == "XP_GENERIC" { XpFrom.Generic } else if q.inputs[1] == "XP_HARVEST" { XpFrom.Harvest } else if q.inputs[1] == "XP_CRAFT" { XpFrom.Craft } else if q.inputs[1] == "XP_SPECIAL" { XpFrom.Special } else { XpFrom.Kill }
+        let ramp = if a.growth.ramp.to_u64() < book.ramps.len() { book.ramps[a.growth.ramp.to_u64()].clone() } else { Vec.new<f32>() }
+        let most = if !survivor { a.growth.most_xp } else if ramp.is_empty() { std.f32.NAN } else { ramp[ramp.len() - 1u64] }
+        let had = if q.inputs[2] == "none" { 0.0f32 } else { most - 1.0f32 }
+        let has = a.growth.earned(had, answer_f32(q.inputs[3]), 4.0f32 * a.growth.takes(from), most)
+        let cost = next_level_cost(ramp, 0u16) ?? std.f32.NAN
+        return [has, if had < cost && has >= cost { 1.0f32 } else { 0.0f32 }, a.growth.heard_within()]
+    }
+    if function == "UPrimalCharacterStatusComponent::ServerApplyLevelUp" {
+        let stat = whole(q, 1u64).to_u32().to_u64()
+        let now = a.start[stat]
+        for _ in 0..whole(q, 2u64) {
+            if survivor {
+                if a.survivor.one_more(stat, a.start) is .Some(add) { now += add }
+                continue
+            }
+            let .Some(k) = slot_of_stat(stat) else { break }
+            if a.levels.levelled[k] == 0u8 || a.levels.unused[k] != 0u8 { break }
+            let one = over_one(stat)
+            if a.levels.own_level(k, a.start[stat] + one, now + one, a.growth.most_raised[k]) is .Some(add) { now += add }
+        }
+        return [now]
+    }
+    let level = whole(q, 1u64)
+    let born = points_from(q, 2u64)
+    let out: Vec<f32> = []
+    if function == "UPrimalCharacterStatusComponent::SetBaseLevel" {
+        let most = a.levels.born_maximums(a.start, born)
+        most[2u64] = a.start[2u64] * (1.0f32 + (level - 1i32).to_f32() * a.taming.torpor_per_level)
+        for i in 0u64..12u64 { out.push(most[i]) }
+        return out
+    }
+    let effective = a.taming.effectiveness(answer_f32(q.inputs[14]))
+    let gained = points_from(q, 15u64)
+    for k in 0u64..8u64 { born[k] += gained[k] }
+    let at = level + a.taming.levels_gained(level, effective)
+    out.push(at.to_f32())
+    let tamed = tame_maximums(a.start, a.levels, a.taming, a.stats, GameplayMultipliers.stock(), at, born, [0u16; 8], effective, 0.0f32)
+    for i in 0u64..12u64 { out.push(tamed.most[i]) }
+    out
+}

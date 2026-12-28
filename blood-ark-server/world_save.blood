@@ -731,8 +731,8 @@ pub fn sync_live_world_into_save_indexed(
             ws_set_f32(mut save, mut idx, obj_idx, "NextAllowedMatingTime", 0i32, gp.next_allowed_mating_time[i])
             ws_set_bool(mut save, mut idx, obj_idx, "bIsBaby", 0i32, gp.is_baby[i] != 0u8)
             ws_set_f32(mut save, mut idx, obj_idx, "BabyAge", 0i32, gp.baby_age[i])
-            let spts = Vec.with_capacity<u16>(7u64)
-            for k in 0..7u64 { spts.push(gp.wild_points[i][k]) }
+            let spts = Vec.with_capacity<u16>(8u64)
+            for k in 0..8u64 { spts.push(gp.wild_points[i][k]) }
             ws_set_u16_array(mut save, mut idx, obj_idx, "WildStatPoints", spts)
         }
         if i < metadata.len() {
@@ -747,8 +747,8 @@ pub fn sync_live_world_into_save_indexed(
                 ws_set_str(mut save, mut idx, obj_idx, "TribeName", 0i32, metadata[i].tribe_name.clone())
             }
             if actors.kind[i] != KIND_PLAYER {
-                let own = Vec.with_capacity<u16>(7u64)
-                for k in 0..7u64 { own.push(metadata[i].tamed_points[k]) }
+                let own = Vec.with_capacity<u16>(8u64)
+                for k in 0..8u64 { own.push(metadata[i].tamed_points[k]) }
                 ws_set_u16_array(mut save, mut idx, obj_idx, "TamedStatPoints", own)
             }
             save_dino_colors(mut save, mut idx, obj_idx, metadata[i].colors)
@@ -1177,11 +1177,11 @@ pub fn hydrate_full_world_from_save(
             gprow.baby_age = ws_read_f32(save, obj, "BabyAge", 0i32) ?? (if gprow.is_baby != 0u8 { 0.0f32 } else { 1.0f32 })
             let spts = ws_read_u16_array(save, obj, "WildStatPoints")
             if !spts.is_empty() {
-                for k in 0u64..std.num.min(spts.len(), 7u64) { gprow.wild_points[k] = spts[k] }
+                for k in 0u64..std.num.min(spts.len(), 8u64) { gprow.wild_points[k] = spts[k] }
             } else {
                 // Real `.ark` saves store wild level-up points as ByteProperty `NumberOfLevelUpPointsApplied[EPrimalCharacterStatusValue]` on `MyCharacterStatusComponent`.
-                let stat_indices: [i32; 7] = [0i32, 1i32, 4i32, 7i32, 8i32, 3i32, 9i32]
-                for k in 0u64..7u64 {
+                let stat_indices: [i32; 8] = [0i32, 1i32, 4i32, 7i32, 8i32, 3i32, 9i32, 11i32]
+                for k in 0u64..8u64 {
                     if ws_read_u64(save, status_obj, "NumberOfLevelUpPointsApplied", stat_indices[k]) is .Some(pt) {
                         gprow.wild_points[k] = pt.to_u16()
                     }
@@ -1226,17 +1226,17 @@ pub fn hydrate_full_world_from_save(
         }
         gameplay.push(gprow)
         inventories.push(move inv)
-        let tamed_pts: [u16; 7] = [0u16; 7]
+        let tamed_pts: [u16; 8] = [0u16; 8]
         if !is_player_obj {
-            let stat_indices: [i32; 7] = [0i32, 1i32, 4i32, 7i32, 8i32, 3i32, 9i32]
-            for k in 0u64..7u64 {
+            let stat_indices: [i32; 8] = [0i32, 1i32, 4i32, 7i32, 8i32, 3i32, 9i32, 11i32]
+            for k in 0u64..8u64 {
                 if ws_read_u64(save, status_obj, "NumberOfLevelUpPointsAppliedTamed", stat_indices[k]) is .Some(pt) {
                     tamed_pts[k] = pt.to_u16()
                 }
             }
             // A Blood save counts them on the creature itself, those spent since included.
             let own = ws_read_u16_array(save, obj, "TamedStatPoints")
-            for k in 0u64..std.num.min(own.len(), 7u64) { tamed_pts[k] = own[k] }
+            for k in 0u64..std.num.min(own.len(), 8u64) { tamed_pts[k] = own[k] }
         }
         let saved_paint_id = match ws_read_obj_index(save, obj, "StructurePainting1") {
             .Some(pi) => (ws_read_i64(save, save.objects[pi], "UniquePaintingId", 0i32) ?? 0i64).to_i32()
@@ -1267,7 +1267,7 @@ pub fn hydrate_full_world_from_save(
             order_rank: (ws_read_u64(save, obj, "TribeGroupPetOrderingRank", 0i32) ?? 0u64).to_u8(),
             ride_rank: (ws_read_u64(save, obj, "TribeGroupPetRidingRank", 0i32) ?? 0u64).to_u8(),
             tamed_points: tamed_pts,
-            base_max_status: [0.0f32; 10],
+            base_max_status: [0.0f32; 12],
             unique_painting_id: saved_paint_id,
             saved_targeting_team: team,
             saved_player_id: if is_player_obj { steam_id } else { 0u64 },
