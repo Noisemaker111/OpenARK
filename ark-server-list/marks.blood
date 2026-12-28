@@ -47,12 +47,14 @@ pub fn Kept.exact_settings(k: Kept, proven: Proven) -> Set<str> {
     out
 }
 
-/// Whether our code says it runs this script: for its package, its native class or one that descends from.
+/// Whether our code says it runs this script: for its package, its native class or one that descends from. A line may leave out
+/// classes our server never puts in the world: `@runs AActor::ReceiveBeginPlay except AMissionType`.
 fn Kept.is_started(k: Kept, ours: OurCode, e: KeptEntry) -> bool {
     if ours.runs.contains(e.key) { return true }
     let event = e.name()
     let at = e.native.clone()
     for _ in 0..64u64 {
+        if ours.runs.contains("not $at::$event") { return false }
         if ours.runs.contains("$at::$event") || e.from != "ARK" && ours.runs.contains("mods $at::$event") { return true }
         at = k.bases.lookup(at) ?? return false
     }
