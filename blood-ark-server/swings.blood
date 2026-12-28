@@ -24,16 +24,7 @@ pub fn ArkServer.wear_weapon(mut srv: ArkServer, pi: u64, ai: u64, share: f32) n
     // The chainsaw pays in fuel and durability on its own.
     if !(it.durability > 0.0f32) || is_chainsaw(it.kind) { return }
     let .Some(t) = srv.weapon_tool(it.kind) else { return }
-    let left = std.f32.max(it.durability - srv.harvest.tools[t].wear * share, 0.0f32)
-    srv.inventories[ai].items[at].durability = left
-    if !(left > 0.0f32) {
-        srv.inventories[ai].items[at].equipped = false
-        srv.inventories[ai].equipped_item_id = .None
-        srv.resend_item(pi, ai, at)
-        srv.equip_stock_weapon_kind(pi, ITEM_NONE, .None)
-    } else {
-        let _ = srv.send_pc_rpc(pi, "ClientUpdateItemDurability", [RepPropValue.Object { v: srv.peers[pi].inv_comp_guid }, id.to_prop_value(), .Float { v: left }])
-    }
+    let _ = srv.wear_item(ai, id, -srv.harvest.tools[t].wear * share)
 }
 
 /// A third-person swing: its montage, when in it the blow starts, and how long it lasts.
