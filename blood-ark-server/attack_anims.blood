@@ -25,7 +25,7 @@ pub fn add_attack_anim_rpc(mut c: ClassNetCache) {
 /// Sends each waiting swing to every client that has the creature.
 /// @derived ShooterGameServer.pdb APrimalDinoCharacter::ServerToClientsPlayAttackAnimation NetMulticast, InPlayRate 1, StartSectionName None
 fn ArkServer.step_attack_anims(mut srv: ArkServer) {
-    for i in 0..srv.gameplay.len() {
+    for i in 0..srv.gameplay.is_dead.len() {
         let swing = srv.gameplay.swing[i]
         if swing == 0u32 { continue }
         srv.gameplay.swing[i] = 0u32

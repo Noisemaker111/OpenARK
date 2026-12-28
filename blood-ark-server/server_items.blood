@@ -33,7 +33,7 @@ fn ArkServer.equip_stock_weapon_kind(
 ) needs { std.sys.Fs } {
     let .Some(ai) = srv.peers[pi].player_actor_idx else { return }
     if !srv.peers[pi].char_guid.is_valid() { return }
-    let team = if ai < srv.gameplay.len() { srv.gameplay.targeting_team[ai] } else { TEAM_PLAYER_BASE + srv.peers[pi].handshake.client_id }
+    let team = if ai < srv.gameplay.is_dead.len() { srv.gameplay.targeting_team[ai] } else { TEAM_PLAYER_BASE + srv.peers[pi].handshake.client_id }
     srv.open_weapon_ordered(pi, weapon_item_kind, assoc_item_prop, team, true)
     srv.log_net("[net-rpc] pi=$pi equip_stock_weapon kind=${if weapon_item_kind == ITEM_NONE { "fists" } else { item_name(weapon_item_kind) }} wg=${srv.peers[pi].weapon_guid.val} ch=${srv.peers[pi].weapon_channel.ch_index}")
     srv.ranged_equipped(pi)
@@ -169,7 +169,7 @@ fn ArkServer.encode_client_add_item_for_peer(
 /// @derived ShooterGameServer.pdb UPrimalInventoryComponent::RemoteInventoryAllowViewing
 fn ArkServer.inventory_access(srv: ArkServer, ai: u64, inv_guid: NetworkGuid) -> Option<bool> {
     if !inv_guid.is_valid() { return .None }
-    let team = if ai < srv.gameplay.len() { srv.gameplay.targeting_team[ai] } else { 0i32 }
+    let team = if ai < srv.gameplay.is_dead.len() { srv.gameplay.targeting_team[ai] } else { 0i32 }
     let steam_id = if ai < srv.metadata.len() { srv.metadata[ai].steam_id } else { 0u64 }
     if srv.structures.find_storage_by_inv_guid(inv_guid) is .Some(si) {
         return .Some(srv.may_open_structure(si, ai))
@@ -178,13 +178,13 @@ fn ArkServer.inventory_access(srv: ArkServer, ai: u64, inv_guid: NetworkGuid) ->
     if srv.bosses.terminal_by_inv(inv_guid) is .Some(t) { return .Some(srv.terminal_access(ai, t)) }
     for ci in 0..srv.world_events.crates.len() {
         if srv.world_events.crates[ci].inv_guid == inv_guid {
-            let level = if ai < srv.gameplay.len() { srv.gameplay.base_level[ai] + srv.gameplay.extra_level[ai].to_i32() } else { 1i32 }
+            let level = if ai < srv.gameplay.is_dead.len() { srv.gameplay.base_level[ai] + srv.gameplay.extra_level[ai].to_i32() } else { 1i32 }
             return .Some(srv.world_events.can_access_crate(ci, level))
         }
     }
     let .Some(oi) = srv.find_inventory_actor_by_guid(inv_guid) else { return .None }
     if oi == ai { return .Some(true) }
-    if oi >= srv.gameplay.len() { return .Some(false) }
+    if oi >= srv.gameplay.is_dead.len() { return .Some(false) }
     let tamed_mate = srv.gameplay.is_tamed[oi] != 0u8 && srv.gameplay.targeting_team[oi] == team
     .Some(tamed_mate || srv.gameplay.unconscious[oi] != 0u8 || srv.gameplay.is_dead[oi] != 0u8)
 }

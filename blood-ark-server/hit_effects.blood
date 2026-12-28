@@ -125,7 +125,7 @@ priv fn ArkServer.show_blow(mut srv: ArkServer, b: Blow, what: str) {
 /// Shows every blow of this tick, those a creature's own Blueprint has just let through included.
 /// @derived ShooterGameServer.pdb APrimalCharacter::TakeDamage (0x004bc940) PlayHitEffectPoint, PlayHitEffectRadial, PlayHitEffectGeneric
 fn ArkServer.show_blows(mut srv: ArkServer) {
-    let n = std.num.min(srv.actors.len(), srv.gameplay.len())
+    let n = std.num.min(srv.actors.len(), srv.gameplay.is_dead.len())
     for i in 0..n {
         let hurt = srv.gameplay.hurt[i]
         if !(hurt > 0.0f32) { continue }

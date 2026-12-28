@@ -495,7 +495,7 @@ pub fn step_tek_power_and_structures(
     }
 
     // Pass 4: AutoTurretTek target tracking, BVH LOS & Element-fueled plasma firing
-    let n_actors = if actors.len() < gp.len() { actors.len() } else { gp.len() }
+    let n_actors = if actors.len() < gp.is_dead.len() { actors.len() } else { gp.is_dead.len() }
     for i in 0..s_len {
         if sw.structures[i].destroyed || sw.structures[i].kind != STRUCT_AUTO_TURRET_TEK {
             continue
@@ -662,7 +662,7 @@ pub fn execute_tek_teleport(
     }
 
     let r2 = TEK_TELEPORTER_PAD_RADIUS_CM * TEK_TELEPORTER_PAD_RADIUS_CM
-    let n = if actors.len() < gp.len() { actors.len() } else { gp.len() }
+    let n = if actors.len() < gp.is_dead.len() { actors.len() } else { gp.is_dead.len() }
     let moved_indices = Vec.new<u64>()
     let players_moved = 0u64
     let dinos_moved = 0u64

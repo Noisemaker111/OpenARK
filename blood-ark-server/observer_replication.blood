@@ -63,7 +63,7 @@ priv fn ArkServer.wanted_actors(srv: ArkServer, pi: u64, viewer: u64) -> Vec<Wan
         let pawn: NetworkGuid = for q in 0..srv.peers.len() {
             if srv.peers[q].player_actor_idx == .Some(shot.owner) { break srv.peers[q].char_guid }
         } else { NetworkGuid.invalid() }
-        let team = if shot.owner < srv.gameplay.len() { srv.gameplay.targeting_team[shot.owner] } else { 0i32 }
+        let team = if shot.owner < srv.gameplay.is_dead.len() { srv.gameplay.targeting_team[shot.owner] } else { 0i32 }
         out.push(Wanted { guid: shot.guid, archetype: shot.archetype, pawn, at: shot.pos, vel: shot.vel, team, weapon: false, buff: false, active: false, from_gear: false, replicates_char_refs: false })
     }
     for q in 0..srv.peers.len() {
@@ -72,7 +72,7 @@ priv fn ArkServer.wanted_actors(srv: ArkServer, pi: u64, viewer: u64) -> Vec<Wan
         let shown = for k in 0..srv.peers[pi].view.pawns.len() {
             if srv.peers[pi].view.pawns[k].char_guid == srv.peers[q].char_guid { break true }
         } else { false }
-        if !shown || actor >= srv.gameplay.len() { continue }
+        if !shown || actor >= srv.gameplay.is_dead.len() { continue }
         out.push(Wanted {
             guid: srv.peers[q].weapon_guid, archetype: srv.peers[q].view.weapon_archetype, pawn: srv.peers[q].char_guid,
             at: Vec3.new(srv.actors.px[actor], srv.actors.py[actor], srv.actors.pz[actor]), vel: Vec3.zero(),

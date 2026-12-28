@@ -440,7 +440,7 @@ pub fn run_island_stress_bench(
         srv.actors.py[di] = dy
         srv.actors.floor_z[di] = gz
         srv.actors.pz[di] = if srv.actors.mode[di] == MODE_FLYING { gz + 600.0f32 } else { gz }
-        if di < srv.gameplay.len() {
+        if di < srv.gameplay.is_dead.len() {
             srv.gameplay.home_x[di] = dx
             srv.gameplay.home_y[di] = dy
             srv.gameplay.home_z[di] = gz

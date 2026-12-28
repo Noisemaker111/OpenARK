@@ -569,7 +569,7 @@ pub fn sync_live_world_into_save_indexed(
 ) -> (u64, u64) {
     save.game_time = game_time_secs
     save.save_count += 1i32
-    let n = if actors.len() < gp.len() { actors.len() } else { gp.len() }
+    let n = if actors.len() < gp.is_dead.len() { actors.len() } else { gp.is_dead.len() }
     let actors_synced = 0u64
     let items_synced = 0u64
 

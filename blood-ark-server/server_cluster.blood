@@ -11,7 +11,7 @@ pub fn ArkServer.upload_survivor_to_cluster(mut srv: ArkServer, pi: u64) -> Resu
         return .Err("invalid peer")
     }
     let .Some(ai) = srv.peers[pi].player_actor_idx else { return .Err("peer has no player actor") }
-    if ai >= srv.actors.len() || ai >= srv.gameplay.len() || ai >= srv.inventories.len() {
+    if ai >= srv.actors.len() || ai >= srv.gameplay.is_dead.len() || ai >= srv.inventories.len() {
         return .Err("player actor out of range")
     }
     if srv.gameplay.mounted_dino_idx[ai] >= 0i32 {
@@ -135,7 +135,7 @@ pub fn ArkServer.upload_dino_to_cluster(mut srv: ArkServer, pi: u64, dino_idx: u
         return .Err("cluster transfer disabled")
     }
     let .Some(ai) = srv.peers[pi].player_actor_idx else { return .Err("peer has no player") }
-    if dino_idx >= srv.actors.len() || dino_idx >= srv.gameplay.len() || dino_idx >= srv.inventories.len() {
+    if dino_idx >= srv.actors.len() || dino_idx >= srv.gameplay.is_dead.len() || dino_idx >= srv.inventories.len() {
         return .Err("invalid dino")
     }
     if srv.actors.kind[dino_idx] == KIND_PLAYER || srv.gameplay.is_tamed[dino_idx] == 0u8 || srv.gameplay.is_dead[dino_idx] != 0u8 {

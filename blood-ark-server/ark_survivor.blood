@@ -71,7 +71,7 @@ pub fn ArkServer.retire_survivor(mut srv: ArkServer, pi: u64, ai: u64) needs { s
 /// A survivor row nobody plays yet: no pawn until one is downloaded or made.
 /// @derived ShooterGameServer.pdb AShooterGameMode::HandleStartingNewPlayer_Implementation a player with no data gets the creation screen
 pub fn ArkServer.await_new_survivor(mut srv: ArkServer, ai: u64) {
-    if ai >= srv.gameplay.len() { return }
+    if ai >= srv.gameplay.is_dead.len() { return }
     srv.gameplay.is_dead[ai] = 1u8
     srv.gameplay.ai_state[ai] = AI_STATE_DEAD
     srv.actors.mode[ai] = MODE_NONE
@@ -256,7 +256,7 @@ pub fn ArkServer.handle_ark_survivor_rpc(mut srv: ArkServer, pi: u64, rpc: Decod
     srv.total_gameplay_rpcs += 1u64
     srv.peers[pi].gameplay_rpcs_handled += 1u64
     let .Some(ai) = srv.peers[pi].player_actor_idx else { return true }
-    if ai >= srv.gameplay.len() { return true }
+    if ai >= srv.gameplay.is_dead.len() { return true }
     let account = srv.ark_account(pi, ai)
     if carried || quiet {
         if srv.gameplay.is_dead[ai] == 0u8 && srv.upload_current_survivor(pi, ai) {

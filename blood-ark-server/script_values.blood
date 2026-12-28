@@ -353,7 +353,7 @@ fn ArkServer.turn_night_eyes(mut srv: ArkServer) {
     for pi in 0..srv.peers.len() {
         for k in 0..srv.peers[pi].dino_actor_indices.len() {
             let ai = srv.peers[pi].dino_actor_indices[k]
-            if ai == NO_ACTOR || ai >= srv.gameplay.len() || srv.gameplay.stasis[ai] != 0u8 || srv.gameplay.is_dead[ai] != 0u8 { continue }
+            if ai == NO_ACTOR || ai >= srv.gameplay.is_dead.len() || srv.gameplay.stasis[ai] != 0u8 || srv.gameplay.is_dead[ai] != 0u8 { continue }
             let sent = srv.peers[pi].dino_channels[k].rep_state.values.clone()
             let .Some((layout, vals, _)) = srv.with_script_values(ai, sent) else { continue }
             let .Some(.Bool { v: lit }) = layout.get_by_name(vals, NIGHT_EYES) else { continue }

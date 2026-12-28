@@ -203,7 +203,7 @@ pub fn ArkServer.step_bp_events(mut srv: ArkServer) {
 /// off the dino.
 /// @derived ShooterGameServer.pdb APrimalCharacter::TakeDamage calls AdjustDamage before health changes
 pub fn ArkServer.step_bp_damage(mut srv: ArkServer) {
-    let n = if srv.actors.len() < srv.gameplay.len() { srv.actors.len() } else { srv.gameplay.len() }
+    let n = if srv.actors.len() < srv.gameplay.is_dead.len() { srv.actors.len() } else { srv.gameplay.is_dead.len() }
     for i in 0..n {
         let pending = srv.gameplay.bp_pending[i]
         if !(pending > 0.0f32) { continue }

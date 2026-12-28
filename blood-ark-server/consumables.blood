@@ -174,7 +174,7 @@ pub fn ArkServer.step_consumption(mut srv: ArkServer, dt: f32) {
     let moved = Vec.new<(u64, u8)>()
     for k in 0..waiting.len() {
         let u = waiting[k]
-        if u.actor >= srv.gameplay.len() || u.actor >= srv.actors.len() || srv.gameplay.is_dead[u.actor] != 0u8 { continue }
+        if u.actor >= srv.gameplay.is_dead.len() || u.actor >= srv.actors.len() || srv.gameplay.is_dead[u.actor] != 0u8 { continue }
         let busy = false
         for m in 0..moved.len() {
             let (actor, status) = moved[m]

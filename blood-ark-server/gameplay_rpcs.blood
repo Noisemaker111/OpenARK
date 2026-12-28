@@ -1310,7 +1310,7 @@ priv fn best_tame_food(inv: ActorInventory, foods: Vec<DinoFood>) -> DinoFood {
 /// (called before `step_ai_and_status_tick`), and drains any bites consumed during the tick back out
 /// of the `ActorInventory` (called after `step_ai_and_status_tick`). `rules` is indexed by species.
 pub fn sync_dino_inventory_to_soa(inv: ActorInventory, mut gp: ActorGameplay.SoA, actor_idx: u64, rules: Vec<Option<DinoRules>>) {
-    if actor_idx >= gp.len() {
+    if actor_idx >= gp.is_dead.len() {
         return
     }
     let best = DinoFood { kind: ITEM_NONE, food: 0.0f32, affinity: 0.0f32 }
@@ -1325,7 +1325,7 @@ pub fn sync_dino_inventory_to_soa(inv: ActorInventory, mut gp: ActorGameplay.SoA
 }
 
 pub fn drain_consumed_tame_food_from_inv(mut inv: ActorInventory, mut gp: ActorGameplay.SoA, actor_idx: u64, rules: Vec<Option<DinoRules>>) {
-    if actor_idx >= gp.len() {
+    if actor_idx >= gp.is_dead.len() {
         return
     }
     let bites = gp.tame_bites_consumed[actor_idx]

@@ -265,7 +265,7 @@ pub fn ArkServer.apply_stat_points(mut srv: ArkServer, i: u64, points: [u16; 7])
 /// Gives each creature read from a save the maximums its levels make, without touching what it holds of each.
 /// @derived ShooterGameServer.pdb UPrimalCharacterStatusComponent::InitializeStatusValues
 pub fn ArkServer.apply_hydrated_wild_stats(mut srv: ArkServer, save: ArkSave) {
-    let n = std.num.min(srv.actors.len(), srv.gameplay.len())
+    let n = std.num.min(srv.actors.len(), srv.gameplay.is_dead.len())
     for i in 0..n {
         if srv.actors.kind[i] == KIND_PLAYER { continue }
         let is_tamed = srv.gameplay.is_tamed[i] != 0u8
@@ -428,7 +428,7 @@ pub fn ArkServer.apply_player_level(mut srv: ArkServer, ai: u64, stat: u8) -> bo
 pub fn ArkServer.apply_hydrated_player_stats(mut srv: ArkServer, save: ArkSave) {
     let .Some(rules) = srv.player_levels else { return }
     let st = srv.species_stats.get_stats(SPECIES_PLAYER)
-    let n = std.num.min(srv.actors.len(), srv.gameplay.len())
+    let n = std.num.min(srv.actors.len(), srv.gameplay.is_dead.len())
     for i in 0..n {
         if srv.actors.kind[i] != KIND_PLAYER || srv.gameplay.save_object_index[i] < 0i64 { continue }
         let oi = srv.gameplay.save_object_index[i].to_u64()

@@ -97,7 +97,7 @@ priv fn client_runs_pick(use_idx: i32) -> bool {
 pub fn ArkServer.take_dino_pick(mut srv: ArkServer, pi: u64, di: u64, for_obj: NetworkGuid, use_idx: i32) -> bool needs { std.sys.Fs } {
     if !srv.dino_menu_pick(pi, di, use_idx) {
         let .Some(me) = srv.peers[pi].player_actor_idx else { return false }
-        if !client_runs_pick(use_idx) || me >= srv.gameplay.len() || di >= srv.gameplay.len() { return false }
+        if !client_runs_pick(use_idx) || me >= srv.gameplay.is_dead.len() || di >= srv.gameplay.is_dead.len() { return false }
         if srv.gameplay.is_tamed[di] == 0u8 || srv.gameplay.is_dead[di] != 0u8 || srv.gameplay.targeting_team[di] != srv.gameplay.targeting_team[me] { return false }
     }
     let args = Vec.with_capacity<RepPropValue>(2u64)
@@ -112,7 +112,7 @@ pub fn ArkServer.take_dino_pick(mut srv: ArkServer, pi: u64, di: u64, for_obj: N
 /// @derived ShooterGameServer.pdb APrimalDinoCharacter::TryMultiUse (0x00672d20)
 pub fn ArkServer.dino_menu_pick(mut srv: ArkServer, pi: u64, di: u64, use_idx: i32) -> bool needs { std.sys.Fs } {
     let .Some(me) = srv.peers[pi].player_actor_idx else { return false }
-    if me >= srv.gameplay.len() || di >= srv.gameplay.len() || di >= srv.actors.len() { return false }
+    if me >= srv.gameplay.is_dead.len() || di >= srv.gameplay.is_dead.len() || di >= srv.actors.len() { return false }
     if use_idx == MULTI_USE_WAKING_FEED { return srv.feed_waking_tame(pi, me, di) }
     if srv.gameplay.is_tamed[di] == 0u8 || srv.gameplay.is_dead[di] != 0u8 { return false }
     if use_idx == MULTI_USE_DINO_CLAIM {
@@ -194,7 +194,7 @@ fn ArkServer.multicast_tame(mut srv: ArkServer, di: u64, name: str, value: Vec<R
 /// Tells clients as a knocked-out creature that has just looked for food finds some, or none.
 /// @derived ShooterGameServer.pdb APrimalDinoCharacter::ServerSleepingTick (0x00631e00) bTamingHasFood, AActor::MulticastProperty
 fn ArkServer.tell_taming_food(mut srv: ArkServer) {
-    for i in 0..srv.gameplay.len() {
+    for i in 0..srv.gameplay.is_dead.len() {
         // The one that ate its last bite of the taming this tick is awake and tamed already.
         let just_tamed = srv.gameplay.is_tamed[i] != 0u8 && srv.gameplay.tame_bites_consumed[i] > 0u32
         if !just_tamed && (srv.gameplay.unconscious[i] == 0u8 || srv.gameplay.eat_cooldown[i] != srv.gameplay.tame[i].consume_interval) { continue }
@@ -211,7 +211,7 @@ fn ArkServer.tell_woken_without_food(mut srv: ArkServer) {
     let kept = Vec.new<u64>()
     for k in 0..srv.with_taming_food.len() {
         let i = srv.with_taming_food[k]
-        if i < srv.gameplay.len() && srv.gameplay.unconscious[i] != 0u8 && srv.gameplay.tame_food_count[i] > 0u32 {
+        if i < srv.gameplay.is_dead.len() && srv.gameplay.unconscious[i] != 0u8 && srv.gameplay.tame_food_count[i] > 0u32 {
             kept.push(i)
         } else {
             srv.multicast_tame(i, "bTamingHasFood", bool_bytes(false))
@@ -287,7 +287,7 @@ fn ArkServer.copy_tame_settings(mut srv: ArkServer, me: u64, from: u64, use_idx:
     if from >= srv.metadata.len() { return }
     let class = srv.metadata[from].class_name.clone()
     let flags = srv.gameplay.tame_flags[from]
-    for di in 0..srv.gameplay.len() {
+    for di in 0..srv.gameplay.is_dead.len() {
         if di == from || di >= srv.actors.len() || di >= srv.metadata.len() || srv.actors.kind[di] == KIND_PLAYER { continue }
         if srv.gameplay.is_tamed[di] == 0u8 || srv.gameplay.is_dead[di] != 0u8 { continue }
         if srv.gameplay.targeting_team[di] != srv.gameplay.targeting_team[from] || srv.metadata[di].class_name != class { continue }
@@ -327,7 +327,7 @@ fn ArkServer.copy_tame_settings(mut srv: ArkServer, me: u64, from: u64, use_idx:
 pub fn tame_settings_tick(actors: WorldActor.SoA, mut gp: ActorGameplay.SoA, i: u64, st: u8) -> u8 {
     if gp.is_tamed[i] == 0u8 { return st }
     let t = gp.target_actor_idx[i]
-    if (gp.tame_flags[i] & TAME_ONLY_CONSCIOUS) != 0u8 && t >= 0i32 && t.to_u64() < gp.len() && gp.unconscious[t.to_u64()] != 0u8 {
+    if (gp.tame_flags[i] & TAME_ONLY_CONSCIOUS) != 0u8 && t >= 0i32 && t.to_u64() < gp.is_dead.len() && gp.unconscious[t.to_u64()] != 0u8 {
         gp.target_actor_idx[i] = -1i32
         gp.ai_state[i] = AI_STATE_TAMED_FOLLOW
         return AI_STATE_TAMED_FOLLOW
@@ -342,7 +342,7 @@ pub fn tame_settings_tick(actors: WorldActor.SoA, mut gp: ActorGameplay.SoA, i: 
 
 /// @derived ShooterGameServer.pdb APrimalDinoCharacter::GetLifetimeReplicatedProps tamed settings
 pub fn ArkServer.set_tame_setting_props(srv: ArkServer, mut vals: Vec<RepPropValue>, i: u64) {
-    if i >= srv.gameplay.len() || srv.gameplay.is_tamed[i] == 0u8 { return }
+    if i >= srv.gameplay.is_dead.len() || srv.gameplay.is_tamed[i] == 0u8 { return }
     let bit = TAME_WANDERING
     for _ in 0..6u8 {
         let _ = srv.layout_dino.set_by_name(mut vals, tame_flag_property(bit), .Bool { v: (srv.gameplay.tame_flags[i] & bit) != 0u8 })
