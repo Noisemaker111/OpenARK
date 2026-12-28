@@ -15,6 +15,8 @@ fn sound_answers_wrong(file: str) -> (u64, u64) needs { std.sys.Fs } {
         asked += 1u64
         let ark = c[3].split(" ").map { x => answer_number(x) }
         let ours = sounds_like_ark(c[0], c[2].split(" ").map { x => answer_number(x) }) ?? []
+        // Every answer of the file is as long as the longest: a shorter one ends in zeros.
+        while ours.len() < ark.len() { ours.push(0.0f32) }
         let same = ours.len() == ark.len()
         for k in 0..ark.len() { if same && std.f32.abs(ours[k] - ark[k]) > 0.00001f32 { same = false } }
         if !same { wrong += 1u64 }
