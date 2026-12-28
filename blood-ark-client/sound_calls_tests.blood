@@ -1,0 +1,34 @@
+/// What the game does with sounds: ARK's own answers in this repository, and what a script sees of it.
+namespace blood_ark_client
+
+test "sounds that are held, faded, moved and let go play as ARK's do" {
+    provide { std.sys.Host } {
+        let (asked, wrong) = sound_answers_wrong("calls.tsv")
+        assert(asked == 76u64)
+        assert(wrong == 0u64)
+    }
+}
+
+priv fn one_wave() -> SoundCue { SoundCue { first: 0i64, nodes: [SoundNode { kind: .WavePlayer, wave: 0i64 }], waves: [SoundCueWave { path: "a", lasts: 1.0f32 }] } }
+
+test "a sound that hangs on something is gone once it is over, and one that is held can play again" {
+    let cues: Vec<SoundCue> = [one_wave()]
+    let (p, board, ears) = (SoundPlayer.of(4u64), SoundBoard {}, SoundEars {})
+    let kept = p.hold(HeldSound { cue: .Some(0u64) })
+    p.play(cues, kept, 0.0f32, ears)
+    let .Some(once) = p.play_on(cues, 0u64, ears.at, ears.at, SoundShot {}, false, ears) else { assert(false); return }
+    p.step(mut cues, mut board, ears, 0.1f32, 1.0f64, false, [])
+    p.step(mut cues, mut board, ears, 0.1f32, 1.1f64, false, [1u64, 2u64])
+    assert(p.sounds.is_empty() && p.over.len() == 2u64)
+    assert(p.held_at(once) is .None && p.held_at(kept) is .Some(_))
+    p.play(cues, kept, 0.0f32, ears)
+    assert(p.sounds.len() == 1u64)
+}
+
+test "a number is told by its name in small or capital letters" {
+    let p = SoundPlayer.of(1u64)
+    let id = p.hold(HeldSound {})
+    p.tell(id, "RPM", .Number(5.0f32))
+    p.tell(id, "rpm", .Yes(true))
+    assert(p.held[0].params.len() == 1u64 && p.held[0].params[0].number == 5.0f32 && p.held[0].params[0].yes)
+}

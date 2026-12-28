@@ -1,0 +1,278 @@
+/// What the game does with sounds: something holds one in its hand, plays it, fades it, moves it, sets its numbers and lets it
+/// go, or a sound is played somewhere and forgotten.
+namespace blood_ark_client
+
+/// A sound that an actor, a weapon or a script holds and can play, again and again.
+/// @derived ShooterGame.pdb UAudioComponent
+pub struct HeldSound {
+    pub id: u64 = 0u64
+    pub cue: Option<u64> = .None
+    /// The class it is in instead of its cue's.
+    pub class: Option<u64> = .None
+    pub at: math.Vec3 = math.Vec3 { x: 0.0f32, y: 0.0f32, z: 0.0f32 }
+    pub turn: SoundTurn = SoundTurn {}
+    pub volume: f32 = 1.0f32
+    pub pitch: f32 = 1.0f32
+    pub high: f32 = 1.0f32
+    /// Every play draws a share of the volume and of the pitch between these.
+    pub volume_between: SoundRange = SoundRange { least: 1.0f32, most: 1.0f32 }
+    pub pitch_between: SoundRange = SoundRange { least: 1.0f32, most: 1.0f32 }
+    /// It has a place; without one it is as loud everywhere.
+    pub spatial: bool = true
+    pub ui: bool = false
+    pub stays: bool = false
+    pub always: bool = false
+    pub music: bool = false
+    pub centre_only: bool = false
+    /// How it gets quieter with distance, instead of what its cue says.
+    pub falloff: Option<SoundFalloff> = .None
+    pub params: Vec<SoundParam> = []
+    /// It is gone when it has been played once.
+    pub once: bool = false
+    /// It plays on when what held it is gone.
+    pub outlives: bool = false
+    pub plays: bool = false
+}
+
+/// How a sound is played that nobody holds.
+/// @derived ShooterGame.pdb UGameplayStatics::PlaySoundAtLocation
+@derive(Copy)
+pub struct SoundShot {
+    pub volume: f32 = 1.0f32
+    pub pitch: f32 = 1.0f32
+    /// Seconds into it to start at.
+    pub start: f32 = 0.0f32
+    /// Instead of what its cue says.
+    pub falloff: Option<SoundFalloff> = .None
+    /// It is played however far away it is, and always gets a voice.
+    pub anyway: bool = false
+    /// It is played in the world of a screen, not of the game.
+    pub ui: bool = false
+}
+
+/// Whether anybody hears `cue` played at `at`. One nobody hears is not started at all.
+/// @derived ShooterGame.pdb USoundBase::IsAudibleSimple, FAudioDevice::LocationIsAudible
+@budget(max_heap_allocs: 0)
+pub fn SoundCue.audible(c: SoundCue, at: math.Vec3, falloff: Option<SoundFalloff>, ears: SoundEars) -> bool {
+    let far = c.reach
+    if falloff is .Some(f) {
+        if !f.attenuate { return true }
+        far = f.reach()
+    }
+    far >= SOUND_EVERYWHERE || sound_far(at, ears) < far * far
+}
+
+/// Plays a sound somewhere and forgets it.
+/// @derived ShooterGame.pdb UGameplayStatics::PlaySoundAtLocation
+pub fn SoundPlayer.play_at(mut p: SoundPlayer, cues: Vec<SoundCue>, cue: u64, at: math.Vec3, how: SoundShot, ears: SoundEars) {
+    if !how.anyway && !cues[cue].audible(at, how.falloff, ears) { return }
+    let s = PlayingSound { at: at, volume: how.volume, pitch: how.pitch, start: std.f32.max(how.start, 0.0f32), ui: how.ui, always: how.anyway }
+    if !how.ui { s.falloff = if how.falloff is .Some(f) { .Some(f) } else { cues[cue].falloff } }
+    let _ = p.start(cues, cue, s, ears)
+}
+
+/// Plays a sound once that hangs on something at `on`, and sounds from `at`. It gives the number of the held sound, which goes
+/// with what it hangs on (`move_to`).
+/// @derived ShooterGame.pdb UGameplayStatics::PlaySoundAttached, FAudioDevice::CreateComponent
+pub fn SoundPlayer.play_on(mut p: SoundPlayer, cues: Vec<SoundCue>, cue: u64, on: math.Vec3, at: math.Vec3, how: SoundShot, outlives: bool, ears: SoundEars) -> Option<u64> {
+    if !cues[cue].audible(on, how.falloff, ears) { return .None }
+    let id = p.hold(HeldSound {
+        cue: .Some(cue), at: at, volume: how.volume, pitch: how.pitch, spatial: !how.ui, ui: how.ui, stays: how.anyway, always: how.anyway,
+        falloff: how.falloff, once: true, outlives: outlives,
+    })
+    p.play_over(cues, id, how.start, 0.0f32, 1.0f32, ears)
+    .Some(id)
+}
+
+/// Somebody holds a sound from now on: its number.
+pub fn SoundPlayer.hold(mut p: SoundPlayer, move sound: HeldSound) -> u64 {
+    p.next_held += 1u64
+    let h = sound
+    h.id = p.next_held
+    p.held.push(h)
+    p.next_held
+}
+
+/// Where a held sound is among them; `.None` when it is gone.
+pub fn SoundPlayer.held_at(p: SoundPlayer, id: u64) -> Option<u64> {
+    for i in 0..p.held.len() { if p.held[i].id == id { return .Some(i) } }
+    .None
+}
+
+/// The playing sound of one that is held.
+/// @derived ShooterGame.pdb FAudioDevice::FindActiveSound
+priv fn SoundPlayer.playing(p: SoundPlayer, id: u64) -> Option<u64> {
+    for i in 0..p.sounds.len() { if p.sounds[i].held is .Some(h) { if h == id { return .Some(i) } } }
+    .None
+}
+
+/// @derived ShooterGame.pdb UAudioComponent::Play
+pub fn SoundPlayer.play(mut p: SoundPlayer, cues: Vec<SoundCue>, id: u64, start: f32, ears: SoundEars) { p.play_over(cues, id, start, 0.0f32, 1.0f32, ears) }
+
+/// Plays it from silence to `level` in `over` seconds.
+/// @derived ShooterGame.pdb UAudioComponent::FadeIn
+pub fn SoundPlayer.fade_in(mut p: SoundPlayer, cues: Vec<SoundCue>, id: u64, over: f32, level: f32, start: f32, ears: SoundEars) { p.play_over(cues, id, start, over, level, ears) }
+
+/// @derived ShooterGame.pdb UAudioComponent::PlayInternal
+priv fn SoundPlayer.play_over(mut p: SoundPlayer, cues: Vec<SoundCue>, id: u64, start: f32, over: f32, level: f32, ears: SoundEars) {
+    p.hush_to_go_on(id)
+    let .Some(i) = p.held_at(id) else { return }
+    let .Some(cue) = p.held[i].cue else { return }
+    let from = std.f32.max(start, 0.0f32)
+    let (volumes, pitches) = (p.held[i].volume_between, p.held[i].pitch_between)
+    let volume = p.dice.between(volumes) * p.held[i].volume
+    let pitch = p.dice.between(pitches) * p.held[i].pitch
+    let s = PlayingSound {
+        at: p.held[i].at, turn: p.held[i].turn, spatial: p.held[i].spatial, volume: volume, pitch: pitch, high: p.held[i].high, start: from,
+        fade: if over > 0.0f32 { 0.0f32 } else { level }, fade_to: level, fade_until: if over > 0.0f32 { over + from } else { -1.0f32 },
+        ui: p.held[i].ui, music: p.held[i].music, always: p.held[i].always, stays: p.held[i].stays, centre_only: p.held[i].centre_only,
+        class: p.held[i].class, params: p.held[i].params.clone(),
+    }
+    if p.held[i].spatial { s.falloff = if p.held[i].falloff is .Some(f) { .Some(f) } else { cues[cue].falloff } }
+    if p.start(cues, cue, s, ears) is .None {
+        p.held_ended(id, false)
+        return
+    }
+    p.sounds[p.sounds.len() - 1u64].held = .Some(id)
+    // Another held sound may have given way to it, and be gone.
+    if p.held_at(id) is .Some(k) { p.held[k].plays = true }
+}
+
+/// A held sound plays no longer: by itself, stopped or refused. One that is played only once is gone then.
+/// @derived ShooterGame.pdb FActiveSound::Stop, FAudioDevice::AddNewActiveSound
+fn SoundPlayer.held_ended(mut p: SoundPlayer, id: u64, played: bool) {
+    let .Some(i) = p.held_at(id) else { return }
+    p.held[i].plays = false
+    if played { p.over.push(id) }
+    if p.held[i].once { let _ = p.held.remove(i) catch { NotFound { .. } => return } }
+}
+
+/// Stops it but keeps it, whatever it is: it is about to play again.
+priv fn SoundPlayer.hush_to_go_on(mut p: SoundPlayer, id: u64) {
+    let .Some(i) = p.held_at(id) else { return }
+    let once = p.held[i].once
+    p.held[i].once = false
+    p.hush(id)
+    p.held[i].once = once
+}
+
+/// @derived ShooterGame.pdb UAudioComponent::Stop, UAudioComponent::Deactivate
+pub fn SoundPlayer.hush(mut p: SoundPlayer, id: u64) { if p.playing(id) is .Some(s) { p.end_sound(s) } }
+
+/// Fades it to `level` in `over` seconds, where it stops.
+/// @derived ShooterGame.pdb UAudioComponent::FadeOut
+pub fn SoundPlayer.fade_out(mut p: SoundPlayer, id: u64, over: f32, level: f32) {
+    let .Some(s) = p.playing(id) else { return }
+    if over <= 0.0f32 {
+        p.end_sound(s)
+        return
+    }
+    p.sounds[s].play.ending = true
+    p.sounds[s].play.fade_to = level
+    p.sounds[s].play.fade_until = over + p.sounds[s].play.time
+}
+
+/// Fades it to `level` in `over` seconds, and it plays on.
+/// @derived ShooterGame.pdb UAudioComponent::AdjustVolume
+pub fn SoundPlayer.fade_to(mut p: SoundPlayer, id: u64, over: f32, level: f32) {
+    let .Some(s) = p.playing(id) else { return }
+    p.sounds[s].play.ending = false
+    p.sounds[s].play.fade_to = level
+    if over > 0.0f32 {
+        p.sounds[s].play.fade_until = over + p.sounds[s].play.time
+        return
+    }
+    p.sounds[s].play.fade = level
+    p.sounds[s].play.fade_until = -1.0f32
+}
+
+/// What a sound is told by name while it plays, and the next time it does.
+/// @derived ShooterGame.pdb UAudioComponent::SetFloatParameter, UAudioComponent::SetBoolParameter, UAudioComponent::SetIntParameter, UAudioComponent::SetWaveParameter
+@derive(Copy)
+pub enum SoundWord { Number(f32), Yes(bool), Whole(i64), Wave(Option<u64>) }
+
+pub fn SoundPlayer.tell(mut p: SoundPlayer, id: u64, called: str, word: SoundWord) {
+    if called.is_empty() { return }
+    // Small and capital letters are the same in ARK's names; those of the files are read in small ones too.
+    let name = umg_ascii_lower(called)
+    if p.held_at(id) is .Some(i) { set_sound_param(mut p.held[i].params, name, word) }
+    if p.playing(id) is .Some(s) { set_sound_param(mut p.sounds[s].play.params, name, word) }
+}
+
+/// @derived ShooterGame.pdb FActiveSound::SetFloatParameter, FActiveSound::SetBoolParameter, FActiveSound::SetIntParameter, FActiveSound::SetWaveParameter
+priv fn set_sound_param(mut params: Vec<SoundParam>, name: str, word: SoundWord) {
+    let i = sound_param_at(mut params, name)
+    match word {
+        .Number(v) => { params[i].number = v }
+        .Yes(v) => { params[i].yes = v }
+        .Whole(v) => { params[i].whole = v }
+        .Wave(v) => { params[i].wave = v }
+    }
+}
+
+/// @derived ShooterGame.pdb UAudioComponent::SetVolumeMultiplier
+pub fn SoundPlayer.set_volume(mut p: SoundPlayer, id: u64, volume: f32) {
+    let .Some(i) = p.held_at(id) else { return }
+    if p.held[i].volume == volume { return }
+    p.held[i].volume = volume
+    p.held[i].volume_between = SoundRange { least: 1.0f32, most: 1.0f32 }
+    if p.playing(id) is .Some(s) { p.sounds[s].play.volume = volume }
+}
+
+/// @derived ShooterGame.pdb UAudioComponent::SetPitchMultiplier
+pub fn SoundPlayer.set_pitch(mut p: SoundPlayer, id: u64, pitch: f32) {
+    let .Some(i) = p.held_at(id) else { return }
+    if p.held[i].pitch == pitch { return }
+    p.held[i].pitch = pitch
+    p.held[i].pitch_between = SoundRange { least: 1.0f32, most: 1.0f32 }
+    if p.playing(id) is .Some(s) { p.sounds[s].play.pitch = pitch }
+}
+
+/// What holds it has moved.
+/// @derived ShooterGame.pdb UAudioComponent::OnUpdateTransform
+pub fn SoundPlayer.move_to(mut p: SoundPlayer, id: u64, at: math.Vec3, turn: SoundTurn) {
+    let .Some(i) = p.held_at(id) else { return }
+    p.held[i].at = at
+    p.held[i].turn = turn
+    let .Some(s) = p.playing(id) else { return }
+    p.sounds[s].play.at = at
+    p.sounds[s].play.turn = turn
+}
+
+/// It gets quieter with distance in another way from now on. One that plays the same everywhere goes on so.
+/// @derived ShooterGame.pdb UAudioComponent::AdjustAttenuation
+pub fn SoundPlayer.set_falloff(mut p: SoundPlayer, id: u64, falloff: SoundFalloff) {
+    let .Some(i) = p.held_at(id) else { return }
+    p.held[i].falloff = .Some(falloff)
+    let .Some(s) = p.playing(id) else { return }
+    if p.sounds[s].play.falloff is .Some(_) { p.sounds[s].play.falloff = .Some(falloff) }
+}
+
+/// Another sound from now on; when it played, the new one does.
+/// @derived ShooterGame.pdb UAudioComponent::SetSound
+pub fn SoundPlayer.set_sound(mut p: SoundPlayer, cues: Vec<SoundCue>, id: u64, cue: Option<u64>, ears: SoundEars) {
+    let .Some(i) = p.held_at(id) else { return }
+    let played = p.held[i].plays
+    p.hush_to_go_on(id)
+    p.held[i].cue = cue
+    if played { p.play(cues, id, 0.0f32, ears) }
+}
+
+/// Plays it unless it does; `again` starts it anew.
+/// @derived ShooterGame.pdb UAudioComponent::Activate
+pub fn SoundPlayer.activate(mut p: SoundPlayer, cues: Vec<SoundCue>, id: u64, again: bool, ears: SoundEars) {
+    let .Some(i) = p.held_at(id) else { return }
+    if again || !p.held[i].plays { p.play(cues, id, 0.0f32, ears) }
+}
+
+/// What held it is gone: it stops, or plays to its end when it may.
+/// @derived ShooterGame.pdb UAudioComponent::OnUnregister
+pub fn SoundPlayer.let_go(mut p: SoundPlayer, id: u64) {
+    let .Some(i) = p.held_at(id) else { return }
+    p.held[i].once = true
+    if !p.held[i].plays {
+        let _ = p.held.remove(i) catch { NotFound { .. } => return }
+        return
+    }
+    if !p.held[i].outlives { p.hush(id) }
+}

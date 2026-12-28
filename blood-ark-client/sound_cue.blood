@@ -160,7 +160,13 @@ pub struct SoundCue {
     pub crowd: SoundCrowd = .RefuseNew
     /// It may play once more than `most`, and the farthest one gives way then.
     pub one_more: bool = false
+    /// How far away it is still worth starting.
+    pub reach: f32 = SOUND_EVERYWHERE
 }
+
+/// What reaches this far is heard everywhere.
+/// @derived ShooterGame.pdb USoundBase::IsAudibleSimple
+priv const SOUND_EVERYWHERE: f32 = 786432.0f32
 
 /// The two streams of random numbers a sound draws from.
 @derive(Copy, Eq, Show)
@@ -206,6 +212,9 @@ pub struct SoundParam {
     pub name: str
     pub number: f32 = 0.0f32
     pub yes: bool = false
+    pub whole: i64 = 0i64
+    /// A wave to play in the place of a cue's own.
+    pub wave: Option<u64> = .None
 }
 
 /// A wave that is heard, with what the mixer needs of it.
@@ -296,8 +305,14 @@ pub struct PlayingSound {
     pub always: bool = false
     /// Without a voice it goes on unheard, instead of ending.
     pub stays: bool = false
-    /// It may echo, when its class lets it.
+    /// It may echo, when its class lets it: `SoundPlayer.start` decides that.
     pub reverb: bool = false
+    /// Only the speaker in the middle plays it.
+    pub centre_only: bool = false
+    /// How it gets quieter with distance; without that it is as loud everywhere.
+    pub falloff: Option<SoundFalloff> = .None
+    /// The class it is in instead of its cue's.
+    pub class: Option<u64> = .None
     pub group: Option<SoundGroup> = .None
     pub params: Vec<SoundParam> = []
     /// It comes from the player at this computer.
@@ -384,7 +399,11 @@ pub fn SoundFalloff.loudness(f: SoundFalloff, at: math.Vec3, turn: SoundTurn, ea
         let far = sound_apart(ear, tip)
         let near = sound_loudness(f.model, std.f32.max(far - e.x, 0.0f32), f.falloff, f.db_at_max)
         if near <= 0.0f32 || far < 0.0001f32 { return near }
-        let facing = ((ear.x - tip.x) * ahead.x + (ear.y - tip.y) * ahead.y + (ear.z - tip.z) * ahead.z) / far
+        // One long first, then compared: straight behind the cone the last digit of this is heard.
+        let guess = 1.0f32 / far
+        let (x, y, z) = (ear.x - tip.x, ear.y - tip.y, ear.z - tip.z)
+        let one = 0.5f32 * guess * (3.0f32 - (y * y + x * x + z * z) * guess * guess)
+        let facing = y * one * ahead.y + x * one * ahead.x + z * one * ahead.z
         let off = std.f32.acos(std.f32.clamp(facing, -1.0f32, 1.0f32)) * 57.295776f32
         return near * sound_loudness(f.model, off - e.y, e.z, f.db_at_max)
     }
@@ -401,10 +420,51 @@ pub fn SoundFalloff.high_left(f: SoundFalloff, at: math.Vec3, ear: math.Vec3) ->
     1.0f32 - (far - f.lowpass_min) / (f.lowpass_max - f.lowpass_min)
 }
 
+/// How far from it a sound can still be heard.
+/// @derived ShooterGame.pdb FAttenuationSettings::GetMaxDimension
+@budget(max_heap_allocs: 0)
+pub fn SoundFalloff.reach(f: SoundFalloff) -> f32 {
+    let e = f.extents
+    if f.shape == 1u8 { return f.falloff + std.f32.sqrt(e.y * e.y + e.x * e.x) }
+    if f.shape == 2u8 { return f.falloff + std.f32.sqrt(e.y * e.y + e.x * e.x + e.z * e.z) }
+    f.falloff + e.x
+}
+
+/// How far a cue can be heard: as far as the settings it names say, `named`, else as far as its nodes do.
+/// @derived ShooterGame.pdb USoundBase::IsAudibleSimple, USoundCue::GetMaxAudibleDistance, USoundNode::GetAllNodes
+pub fn SoundCue.reach_of(c: SoundCue, named: Option<SoundFalloff>) -> f32 {
+    if named is .Some(f) { return f.reach() }
+    if c.first < 0i64 { return 0.0f32 }
+    let far = c.node_reach(c.first.to_u64(), 0.0f32)
+    if far < 0.00000001f32 { SOUND_EVERYWHERE } else { far }
+}
+
+/// @derived ShooterGame.pdb USoundNodeAttenuation::MaxAudibleDistance, USoundNodeLooping::MaxAudibleDistance, USoundNodeDistanceCrossFade::MaxAudibleDistance
+priv fn SoundCue.node_reach(c: SoundCue, node: u64, before: f32) -> f32 {
+    let far = before
+    if c.nodes[node].kind == .Looping { far = SOUND_EVERYWHERE }
+    if c.nodes[node].kind == .Attenuation { far = std.f32.max(if c.nodes[node].falloff is .Some(f) { f.reach() } else { SOUND_EVERYWHERE }, before) }
+    // ARK reads the numbers of a fade by a number as distances too, so such a cue is only started next to who listens.
+    if c.nodes[node].kind == .DistanceCrossFade || c.nodes[node].kind == .ParamCrossFade {
+        far = 0.0f32
+        for i in 0..c.nodes[node].fades.len() { far = std.f32.max(far, std.f32.max(c.nodes[node].fades[i].in_end, c.nodes[node].fades[i].out_end)) }
+    }
+    for k in 0..c.nodes[node].kids.len() { if c.nodes[node].kids[k] >= 0i64 { far = c.node_reach(c.nodes[node].kids[k].to_u64(), far) } }
+    far
+}
+
 /// @derived ShooterGame.pdb FActiveSound::GetFloatParameter, GetBoolParameter
 priv fn PlayingSound.param(p: PlayingSound, name: str) -> Option<(f32, bool)> {
     for i in 0..p.params.len() { if p.params[i].name == name { return .Some((p.params[i].number, p.params[i].yes)) } }
     .None
+}
+
+/// The place in `params` of the one with this name, made when there is none.
+/// @derived ShooterGame.pdb UAudioComponent::SetFloatParameter, FActiveSound::SetFloatParameter
+fn sound_param_at(mut params: Vec<SoundParam>, name: str) -> u64 {
+    for i in 0..params.len() { if params[i].name == name { return i } }
+    params.push(SoundParam { name: name.clone() })
+    params.len() - 1u64
 }
 
 /// @derived ShooterGame.pdb FModulatorContinuousParams::GetValue
@@ -701,7 +761,7 @@ priv fn PlayingSound.hear(mut p: PlayingSound, cue: SoundCue, wave: u64, place: 
         radio_volume: if full { say.multiplier } else { g.radio_volume * say.multiplier },
         radio_threshold: if full { say.multiplier } else { g.radio_threshold * say.multiplier },
         centre_volume: g.centre_volume, stereo_bleed: g.stereo_bleed, bass_bleed: g.bass_bleed, target: g.target,
-        effects: g.effects, ui: p.ui || g.ui, music: p.music || g.music, reverb: p.reverb && g.reverb, centre_only: g.centre_only,
+        effects: g.effects, ui: p.ui || g.ui, music: p.music || g.music, reverb: p.reverb && g.reverb, centre_only: p.centre_only || g.centre_only,
         tell: p.tell.clone(),
     }
     h.priority = (if p.always || g.always_play { 100000.0f32 } else { 0.0f32 }) + h.volume + h.radio_volume
@@ -732,7 +792,7 @@ pub fn PlayingSound.step(mut p: PlayingSound, mut cue: SoundCue, mut dice: Sound
     }
     p.silent = true
     if !p.ending || p.time <= p.fade_until {
-        if cue.falloff is .Some(f) {
+        if p.falloff is .Some(f) {
             if f.attenuate { say.volume *= f.loudness(p.at, p.turn, ears.at) }
             if f.lowpass { say.high = f.high_left(p.at, ears.at) }
             say.omni_radius = f.omni_radius
