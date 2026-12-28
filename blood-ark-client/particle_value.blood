@@ -1,0 +1,330 @@
+/// The numbers an effect is made of. A setting is rarely one number: it is a rule for one, fixed, rolled between two ends, or
+/// drawn as a curve over a life, and ARK bakes most of those rules into small tables when it cooks an effect.
+namespace blood_ark_client
+
+/// A place, a size or a colour.
+@derive(Copy, Eq, Show)
+pub struct ParticleVec {
+    pub x: f32
+    pub y: f32
+    pub z: f32
+}
+
+/// @derived ShooterGame.pdb FVector::ZeroVector
+pub const PARTICLE_ZERO: ParticleVec = ParticleVec { x: 0.0f32, y: 0.0f32, z: 0.0f32 }
+
+/// The next roll, 0 to 1: ARK's own dice, so that the same seed gives the same effect.
+/// @derived ShooterGame.pdb FMath::SRand, FRandomStream::GetFraction
+@overflow(wrap)
+@budget(max_heap_allocs: 0)
+pub fn particle_roll(mut seed: u32) -> f32 {
+    seed = seed * 196314165u32 + 907633515u32
+    let f = std.f32.from_bits((seed & 0x7fffffu32) ^ 0x3f800000u32)
+    f - f.to_i32().to_f32()
+}
+
+/// The C library's dice, which ARK rolls for how long an emitter lasts and waits.
+/// @derived ShooterGame.exe rand
+@overflow(wrap)
+@budget(max_heap_allocs: 0)
+pub fn particle_roll_c(mut seed: u32) -> f32 {
+    seed = seed * 214013u32 + 2531011u32
+    ((seed >> 16u32) & 0x7fffu32).to_f32()
+}
+
+/// How a baked table is read.
+/// @derived ShooterGame.pdb ERawDistributionOperation
+pub const PARTICLE_TABLE_CURVE: u8 = 1u8
+pub const PARTICLE_TABLE_RANDOM: u8 = 2u8
+pub const PARTICLE_TABLE_EXTREME: u8 = 3u8
+
+/// One key of a rule's curve. `low` and `high` are the same unless the rule rolls between two curves.
+@derive(Copy)
+pub struct ParticleKey {
+    pub at: f32
+    pub mode: u8
+    pub low: ParticleVec
+    pub high: ParticleVec
+    pub arrive_low: ParticleVec
+    pub arrive_high: ParticleVec
+    pub leave_low: ParticleVec
+    pub leave_high: ParticleVec
+}
+
+/// @derived ShooterGame.pdb UDistributionFloat, UDistributionVector and what derives from them
+@derive(Copy, Eq, Show)
+pub enum ParticleRuleKind {
+    Fixed
+    Between
+    Curve
+    BetweenCurves
+    Named
+}
+
+/// The rule itself, for the settings ARK did not bake.
+/// `low` is the number of a fixed rule, and what a named one is when nobody has named it.
+pub struct ParticleRule {
+    pub kind: ParticleRuleKind
+    pub name: str
+    pub low: ParticleVec
+    pub high: ParticleVec
+    pub keys: Vec<ParticleKey>
+    pub extremes: bool
+    /// Which axes follow another.
+    /// @derived ShooterGame.pdb EDistributionVectorLockFlags
+    pub locked: u8
+    pub locked_high: u8
+    /// @derived ShooterGame.pdb EDistributionVectorMirrorFlags
+    pub mirror: [u8; 3]
+    /// A named rule: how its number is brought from what it goes in as to what it comes out as.
+    /// @derived ShooterGame.pdb DistributionParamMode
+    pub modes: [u8; 3]
+    pub from_low: ParticleVec
+    pub from_high: ParticleVec
+    pub to_low: ParticleVec
+    pub to_high: ParticleVec
+}
+
+/// A setting: the table ARK baked, and the rule it was baked from.
+/// @derived ShooterGame.pdb FRawDistribution, FDistributionLookupTable
+pub struct ParticleValue {
+    pub op: u8
+    pub lock: u8
+    pub entries: u64
+    pub stride: u64
+    pub sub: u64
+    pub scale: f32
+    pub bias: f32
+    pub table: Vec<f32>
+    pub rule: Vec<ParticleRule>
+}
+
+/// A number the game gives a running effect by name.
+/// @derived ShooterGame.pdb FParticleSysParam, EParticleSysParamType
+pub struct ParticleParam {
+    pub name: str
+    pub kind: u8
+    pub number: f32
+    pub number_low: f32
+    pub vector: ParticleVec
+    pub color: ParticleVec
+}
+
+/// A setting that nothing sets: always 0.
+pub fn ParticleValue.none() -> ParticleValue {
+    ParticleValue { op: 0u8, lock: 0u8, entries: 0u64, stride: 0u64, sub: 0u64, scale: 0.0f32, bias: 0.0f32, table: [], rule: [] }
+}
+
+/// Where in the table `t` falls: two rows, and how far from the first to the second.
+/// @derived ShooterGame.pdb FRawDistribution::GetEntry
+@budget(max_heap_allocs: 0)
+priv fn ParticleValue.rows(v: ParticleValue, t: f32) -> (u64, u64, f32) {
+    let at = (t - v.bias) * v.scale
+    if !(at > 0.0f32) { at = 0.0f32 }
+    let last = v.entries - 1u64
+    let whole = at.to_u64()
+    let a = if whole < last { whole } else { last }
+    let b = if whole + 1u64 < last { whole + 1u64 } else { last }
+    (a * v.stride, b * v.stride, at - whole.to_f32())
+}
+
+@budget(max_heap_allocs: 0)
+priv fn ParticleValue.between(v: ParticleValue, a: u64, b: u64, part: f32, k: u64) -> f32 {
+    (v.table[b + k] - v.table[a + k]) * part + v.table[a + k]
+}
+
+/// Whether the rule has to be asked, because no table was baked from it.
+@budget(max_heap_allocs: 0)
+priv fn ParticleValue.unbaked(v: ParticleValue) -> bool { (v.entries == 0u64 || v.op == 0u8) && v.rule.len() > 0u64 }
+
+/// The number this setting has at `t`.
+/// @derived ShooterGame.pdb FRawDistributionFloat::GetValue
+@budget(max_heap_allocs: 0)
+pub fn ParticleValue.one(v: ParticleValue, t: f32, params: [ParticleParam], mut seed: u32) -> f32 {
+    if v.unbaked() { return v.rule[0u64].one(t, params, mut seed) }
+    if v.entries == 0u64 || v.op == 0u8 || v.op > PARTICLE_TABLE_EXTREME { return 0.0f32 }
+    let (a, b, part) = v.rows(t)
+    let low = v.between(a, b, part, 0u64)
+    if v.op == PARTICLE_TABLE_CURVE { return low }
+    if v.op == PARTICLE_TABLE_RANDOM {
+        let high = v.between(a, b, part, v.sub)
+        return (high - low) * particle_roll(mut seed) + low
+    }
+    if particle_roll(mut seed) > 0.5f32 { v.between(a, b, part, v.sub) } else { low }
+}
+
+/// The three numbers this setting has at `t`.
+/// @derived ShooterGame.pdb FRawDistributionVector::GetValue
+@budget(max_heap_allocs: 0)
+pub fn ParticleValue.three(v: ParticleValue, t: f32, params: [ParticleParam], mut seed: u32) -> ParticleVec {
+    if v.unbaked() { return v.rule[0u64].three(t, params, mut seed) }
+    if v.entries == 0u64 || v.op == 0u8 || v.op > PARTICLE_TABLE_EXTREME { return PARTICLE_ZERO }
+    let (a, b, part) = v.rows(t)
+    if v.op == PARTICLE_TABLE_EXTREME {
+        let half = if particle_roll(mut seed) > 0.5f32 { v.sub } else { 0u64 }
+        return ParticleVec { x: v.between(a, b, part, half), y: v.between(a, b, part, half + 1u64), z: v.between(a, b, part, half + 2u64) }
+    }
+    let low = ParticleVec { x: v.between(a, b, part, 0u64), y: v.between(a, b, part, 1u64), z: v.between(a, b, part, 2u64) }
+    if v.op == PARTICLE_TABLE_CURVE { return low }
+    let high = ParticleVec { x: v.between(a, b, part, v.sub), y: v.between(a, b, part, v.sub + 1u64), z: v.between(a, b, part, v.sub + 2u64) }
+    let rz = particle_roll(mut seed)
+    let ry = particle_roll(mut seed)
+    let rx = particle_roll(mut seed)
+    if v.lock == 1u8 || v.lock == 4u8 { ry = rx }
+    if v.lock == 2u8 || v.lock == 4u8 { rz = rx }
+    if v.lock == 3u8 { rz = ry }
+    ParticleVec { x: (high.x - low.x) * rx + low.x, y: (high.y - low.y) * ry + low.y, z: (high.z - low.z) * rz + low.z }
+}
+
+/// The two ends of a rule, for the module that spreads its particles evenly between them.
+/// @derived ShooterGame.pdb UDistributionVector::GetRange
+@budget(max_heap_allocs: 0)
+pub fn ParticleValue.ends(v: ParticleValue) -> (ParticleVec, ParticleVec) {
+    if v.rule.len() == 0u64 { return (PARTICLE_ZERO, PARTICLE_ZERO) }
+    let r = v.rule[0u64]
+    if r.kind == ParticleRuleKind.Fixed { return (r.low, r.low) }
+    if r.kind == ParticleRuleKind.Between { return (r.low, r.high) }
+    (PARTICLE_ZERO, PARTICLE_ZERO)
+}
+
+/// The curve at `t`: its low side and its high side.
+@budget(max_heap_allocs: 0)
+priv fn ParticleRule.curve(r: ParticleRule, t: f32) -> (ParticleVec, ParticleVec) {
+    if r.keys.len() == 0u64 { return (PARTICLE_ZERO, PARTICLE_ZERO) }
+    let (i, j, a) = scene_curve_place(r.keys.len(), t) { k => (r.keys[k].at, r.keys[k].mode) }
+    let p = r.keys[i]
+    if i == j { return (p.low, p.high) }
+    let q = r.keys[j]
+    let span = q.at - p.at
+    (
+        ParticleVec {
+            x: scene_curve_between(p.mode, a, span, p.low.x, p.leave_low.x, q.low.x, q.arrive_low.x)
+            y: scene_curve_between(p.mode, a, span, p.low.y, p.leave_low.y, q.low.y, q.arrive_low.y)
+            z: scene_curve_between(p.mode, a, span, p.low.z, p.leave_low.z, q.low.z, q.arrive_low.z)
+        },
+        ParticleVec {
+            x: scene_curve_between(p.mode, a, span, p.high.x, p.leave_high.x, q.high.x, q.arrive_high.x)
+            y: scene_curve_between(p.mode, a, span, p.high.y, p.leave_high.y, q.high.y, q.arrive_high.y)
+            z: scene_curve_between(p.mode, a, span, p.high.z, p.leave_high.z, q.high.z, q.arrive_high.z)
+        },
+    )
+}
+
+/// @derived ShooterGame.pdb UDistributionFloatConstant::GetValue, UDistributionFloatUniform::GetValue, UDistributionFloatConstantCurve::GetValue, UDistributionFloatUniformCurve::GetValue, UDistributionFloatParameterBase::GetValue
+@budget(max_heap_allocs: 0)
+pub fn ParticleRule.one(r: ParticleRule, t: f32, params: [ParticleParam], mut seed: u32) -> f32 {
+    match r.kind {
+        .Fixed => r.low.x
+        .Between => (r.low.x - r.high.x) * particle_roll(mut seed) + r.high.x
+        .Curve => r.curve(t).0.x
+        .BetweenCurves => {
+            let (low, high) = r.curve(t)
+            (high.x - low.x) * particle_roll(mut seed) + low.x
+        }
+        .Named => {
+            let n = particle_param_number(params, r.name, mut seed) ?? r.low.x
+            particle_brought(n, r.modes[0u64], r.from_low.x, r.from_high.x, r.to_low.x, r.to_high.x)
+        }
+    }
+}
+
+/// A named number, brought from the range it goes in as to the one it comes out as.
+@budget(max_heap_allocs: 0)
+priv fn particle_brought(given: f32, mode: u8, from_low: f32, from_high: f32, to_low: f32, to_high: f32) -> f32 {
+    if mode == 2u8 { return given }
+    let n = if mode == 1u8 { std.f32.max(given, -given) } else { given }
+    let slope = if from_low < from_high { (to_high - to_low) / (from_high - from_low) } else { 0.0f32 }
+    if n < from_low { n = from_low } else if from_high <= n { n = from_high }
+    (n - from_low) * slope + to_low
+}
+
+/// Makes the axes that follow another the same as it.
+@budget(max_heap_allocs: 0)
+priv fn particle_locked(v: ParticleVec, lock: u8) -> ParticleVec {
+    if lock == 1u8 { return ParticleVec { x: v.x, y: v.x, z: v.z } }
+    if lock == 2u8 { return ParticleVec { x: v.x, y: v.y, z: v.x } }
+    if lock == 3u8 { return ParticleVec { x: v.x, y: v.y, z: v.y } }
+    if lock == 4u8 { return ParticleVec { x: v.x, y: v.x, z: v.x } }
+    v
+}
+
+@budget(max_heap_allocs: 0)
+priv fn particle_mirrored(mirror: u8, low: f32, high: f32) -> f32 {
+    if mirror == 1u8 { low } else if mirror == 2u8 { -high } else { high }
+}
+
+/// @derived ShooterGame.pdb UDistributionVectorConstant::GetValue, UDistributionVectorUniform::GetValue, UDistributionVectorConstantCurve::GetValue, UDistributionVectorUniformCurve::GetValue, UDistributionVectorParameterBase::GetValue
+@budget(max_heap_allocs: 0)
+pub fn ParticleRule.three(r: ParticleRule, t: f32, params: [ParticleParam], mut seed: u32) -> ParticleVec {
+    match r.kind {
+        .Fixed => particle_locked(r.low, r.locked)
+        .Curve => particle_locked(r.curve(t).0, r.locked)
+        .Between => {
+            let high = r.high
+            let low = ParticleVec {
+                x: particle_mirrored(r.mirror[0u64], r.low.x, high.x)
+                y: particle_mirrored(r.mirror[1u64], r.low.y, high.y)
+                z: particle_mirrored(r.mirror[2u64], r.low.z, high.z)
+            }
+            if r.extremes { return particle_locked(if particle_roll(mut seed) > 0.5f32 { high } else { low }, r.locked) }
+            let x = (low.x - high.x) * particle_roll(mut seed) + high.x
+            if r.locked == 4u8 { return ParticleVec { x, y: x, z: x } }
+            if r.locked == 1u8 { return ParticleVec { x, y: x, z: (low.z - high.z) * particle_roll(mut seed) + high.z } }
+            let y = (low.y - high.y) * particle_roll(mut seed) + high.y
+            if r.locked == 2u8 { return ParticleVec { x, y, z: x } }
+            if r.locked == 3u8 { return ParticleVec { x, y, z: y } }
+            ParticleVec { x, y, z: (low.z - high.z) * particle_roll(mut seed) + high.z }
+        }
+        .BetweenCurves => {
+            let (low, high) = r.curve(t)
+            let first = !r.extremes || !(particle_roll(mut seed) > 0.5f32)
+            if r.mirror[0u64] == 0u8 { high.x = low.x } else if r.mirror[0u64] == 2u8 { high.x = -low.x }
+            if r.mirror[1u64] == 0u8 { high.y = low.y } else if r.mirror[1u64] == 2u8 { high.y = -low.y }
+            if r.mirror[2u64] == 0u8 { high.z = low.z } else if r.mirror[2u64] == 2u8 { high.z = -low.z }
+            low = particle_locked(low, r.locked)
+            high = particle_locked(high, r.locked)
+            if r.extremes { return if first { high } else { low } }
+            let rz = particle_roll(mut seed)
+            let ry = particle_roll(mut seed)
+            let rx = particle_roll(mut seed)
+            ParticleVec { x: (high.x - low.x) * rx + low.x, y: (high.y - low.y) * ry + low.y, z: (high.z - low.z) * rz + low.z }
+        }
+        .Named => {
+            let n = particle_param_vector(params, r.name, mut seed) ?? r.low
+            ParticleVec {
+                x: particle_brought(n.x, r.modes[0u64], r.from_low.x, r.from_high.x, r.to_low.x, r.to_high.x)
+                y: particle_brought(n.y, r.modes[1u64], r.from_low.y, r.from_high.y, r.to_low.y, r.to_high.y)
+                z: particle_brought(n.z, r.modes[2u64], r.from_low.z, r.from_high.z, r.to_low.z, r.to_high.z)
+            }
+        }
+    }
+}
+
+/// @derived ShooterGame.pdb EParticleSysParamType
+pub const PARTICLE_PARAM_NUMBER: u8 = 1u8
+pub const PARTICLE_PARAM_NUMBER_BETWEEN: u8 = 2u8
+pub const PARTICLE_PARAM_VECTOR: u8 = 3u8
+pub const PARTICLE_PARAM_COLOR: u8 = 4u8
+
+/// @derived ShooterGame.pdb UParticleSystemComponent::GetFloatParameter
+@budget(max_heap_allocs: 0)
+priv fn particle_param_number(params: [ParticleParam], name: str, mut seed: u32) -> Option<f32> {
+    if name == "" || name == "None" { return .None }
+    for p in params {
+        if p.name == name {
+            if p.kind == PARTICLE_PARAM_NUMBER { return .Some(p.number) }
+            if p.kind == PARTICLE_PARAM_NUMBER_BETWEEN { return .Some((p.number_low - p.number) * particle_roll(mut seed) + p.number) }
+        }
+    }
+    .None
+}
+
+/// @derived ShooterGame.pdb UDistributionVectorParticleParameter::GetParamValue
+@budget(max_heap_allocs: 0)
+priv fn particle_param_vector(params: [ParticleParam], name: str, mut seed: u32) -> Option<ParticleVec> {
+    if name == "" || name == "None" { return .None }
+    for p in params { if p.name == name && p.kind == PARTICLE_PARAM_VECTOR { return .Some(p.vector) } }
+    for p in params { if p.name == name && p.kind == PARTICLE_PARAM_COLOR { return .Some(p.color) } }
+    if particle_param_number(params, name, mut seed) is .Some(n) { return .Some(ParticleVec { x: n, y: n, z: n }) }
+    .None
+}

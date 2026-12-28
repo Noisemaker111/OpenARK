@@ -102,6 +102,8 @@ pub struct PeerView {
     /// When it was last asked whether it is still there, and how many tames it was told its side has.
     pub stay_alive_ms: u64
     pub tames_told: i32
+    /// When its survivor last used something.
+    pub used_ms: Option<u64>
     /// The mount this client has been given control of.
     pub ridden: Option<u64>
     /// Moves left in which a client that just got off a mount is corrected to where it stands.
@@ -137,6 +139,7 @@ pub fn PeerView.new() -> PeerView {
         torpor_told_ms: 0u64,
         stay_alive_ms: 0u64,
         tames_told: 0i32,
+        used_ms: .None,
         ridden: .None,
         resync_moves: 0u32,
         teleport_resync: false,

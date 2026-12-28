@@ -203,6 +203,7 @@ pub struct SoundEars {
     pub moving: math.Vec3 = math.Vec3 { x: 0.0f32, y: 0.0f32, z: 0.0f32 }
     /// The volume of everything, which a loading screen turns down.
     pub master: f32 = 1.0f32
+    pub room: SoundRoomNow = SoundRoomNow {}
 }
 
 /// A number or a yes-or-no the game sets on a playing sound by name.
@@ -332,6 +333,12 @@ pub struct PlayingSound {
     /// Whether it goes through a radio is decided once, at its first wave.
     priv radio: Option<bool> = .None
     priv silent: bool = true
+    /// How much the room leaves of it now, how much it left when the room last changed, and when that was seen.
+    priv room_volume: f32 = 1.0f32
+    priv room_high: f32 = 1.0f32
+    priv old_volume: f32 = 1.0f32
+    priv old_high: f32 = 1.0f32
+    priv room_seen: f64 = 0.0f64
 }
 
 /// How loud a sound is `distance` from where it is full, when it ends at `falloff`.
@@ -790,6 +797,11 @@ pub fn PlayingSound.step(mut p: PlayingSound, mut cue: SoundCue, mut dice: Sound
         p.moving = math.Vec3 { x: (p.at.x - p.last_at.x) * per_s, y: (p.at.y - p.last_at.y) * per_s, z: (p.at.z - p.last_at.z) * per_s }
         p.last_at = p.at
     }
+    if p.group is .Some(_) && p.spatial && p.falloff is .Some(_) {
+        p.hear_room(ears.room)
+        say.multiplier *= p.room_volume
+        say.high *= p.room_high
+    }
     p.silent = true
     if !p.ending || p.time <= p.fade_until {
         if p.falloff is .Some(f) {
@@ -801,6 +813,20 @@ pub fn PlayingSound.step(mut p: PlayingSound, mut cue: SoundCue, mut dice: Sound
         p.walk(mut cue, mut dice, ears, cue.first.to_u64(), 0u64, say)
     }
     p.over = p.silent
+}
+
+/// What the room of who listens leaves of it.
+/// @derived ShooterGame.pdb FActiveSound::HandleInteriorVolumes
+@budget(max_heap_allocs: 0)
+fn PlayingSound.hear_room(mut p: PlayingSound, r: SoundRoomNow) {
+    if p.room_seen < r.since {
+        p.old_volume = p.room_volume
+        p.old_high = p.room_high
+        p.room_seen = r.time
+    }
+    p.room_volume = (1.0f32 - r.volume_part) * p.old_volume + r.volume_part
+    let high = if p.spatial && p.falloff is .Some(_) { r.high_part * r.high } else { r.high_part }
+    p.room_high = (1.0f32 - r.high_part) * p.old_high + high
 }
 
 /// The mixer has played wave `i` to its end: the nodes that asked are told, the last first, until one goes on.

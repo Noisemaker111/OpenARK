@@ -36,10 +36,26 @@ fn ArkServer.mark_buff_hunters(mut srv: ArkServer) {
 /// @runs APrimalBuff::BuffAdjustDamage APrimalBuff::BPAdjustDamage_Ex APrimalBuff::BPAdjustRadialDamage APrimalBuff::BuffPostAdjustDamage APrimalBuff::NotifyDamage
 /// @runs UShooterDamageType::BPAdjustDamage
 fn ArkServer.take_blow(mut srv: ArkServer, victim: u64, attacker: i32, damage: f32, torpor_share: f32, torpor: f32, kind: str, blast: Option<Vec3>) -> CombatHitOutcome needs { std.sys.Fs } {
+    let health = if victim < srv.actors.len() { std.num.max(srv.actors.health[victim], 0.0f32) } else { 0.0f32 }
     let hit = srv.land_blow(victim, attacker, damage, torpor_share, torpor, kind.clone(), blast)
+    if attacker >= 0i32 && attacker.to_u64() != victim && hit.damage_dealt > 0.0f32 { srv.strike_back(victim, attacker.to_u64(), std.num.min(hit.damage_dealt, health), kind.clone()) }
     // A creature whose own script settles its damage takes it at the end of the tick.
     if !hit.killed { srv.leave_changes(victim, attacker, if srv.gameplay.bp_hooked[victim] != 0u8 { damage } else { hit.damage_dealt }, kind) }
     hit
+}
+
+/// A creature whose class says so hurts whoever hit it with a melee damage type, and wears what they hit it with.
+/// @derived ShooterGameServer.pdb APrimalCharacter::TakeDamage (0x004bc940) DamageTheMeleeDamageCauserPercent, DurabilityDegrateTheMeleeDamageCauserPercent, UShooterDamageType::bIsMeleeDamage
+priv fn ArkServer.strike_back(mut srv: ArkServer, victim: u64, attacker: u64, dealt: f32, kind: str) needs { std.sys.Fs } {
+    if kind.is_empty() || victim >= srv.gameplay.len() || srv.actors.kind[victim] == KIND_PLAYER || attacker >= srv.gameplay.len() { return }
+    let species = srv.gameplay.species_id[victim].to_u64()
+    if species >= srv.dino_rules.len() { return }
+    let .Some(rules) = srv.dino_rules[species] else { return }
+    if rules.strikes_back <= 0.0f32 || !(read_cooked_class_bool(srv.dino_registry.roots.clone(), kind, "bIsMeleeDamage") ?? false) { return }
+    if rules.wears_striker > 0.0f32 && attacker < srv.inventories.len() && srv.inventories[attacker].equipped_item_id is .Some(id) {
+        let _ = srv.wear_item(attacker, id, -rules.wears_striker * dealt)
+    }
+    let _ = srv.take_blow(attacker, victim.to_i32(), dealt * rules.strikes_back, 0.0f32, 0.0f32, rules.strikes_with.clone(), .None)
 }
 
 /// The blow itself.
