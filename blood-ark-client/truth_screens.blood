@@ -1,0 +1,244 @@
+/// What the client made of ARK's own screens, for the score: each element as our decoder keeps it, under the names ARK gives
+/// its values. It says what the drawing code will use, never what the file holds, so a value the decoder drops shows as missing.
+namespace blood_ark_client
+
+/// One element's values, written as they come.
+/// @derived UWidget (PrimalEarth/UI/CookingUI.uasset)
+priv struct ScreenValues {
+    out: std.bytes.Bytes
+    first: bool
+}
+
+/// @derived UWidget (PrimalEarth/UI/CookingUI.uasset)
+priv fn sv_raw(mut v: ScreenValues, name: str, value: str) {
+    if !v.first { v.out.push_str(", ") }
+    v.first = false
+    v.out.push_str("${oa_tp_str(name)}: $value")
+}
+
+/// @derived UWidget (PrimalEarth/UI/CookingUI.uasset)
+priv fn sv_num(mut v: ScreenValues, name: str, value: f32) { sv_raw(mut v, name, "$value") }
+
+/// @derived UWidget (PrimalEarth/UI/CookingUI.uasset)
+priv fn sv_int(mut v: ScreenValues, name: str, value: i64) { sv_raw(mut v, name, "$value") }
+
+/// @derived UWidget (PrimalEarth/UI/CookingUI.uasset)
+priv fn sv_yes(mut v: ScreenValues, name: str, value: bool) { sv_raw(mut v, name, oa_tp_bool(value)) }
+
+/// @derived UWidget (PrimalEarth/UI/CookingUI.uasset)
+priv fn sv_text(mut v: ScreenValues, name: str, value: str) { sv_raw(mut v, name, oa_tp_str(value)) }
+
+/// @derived FVector2D (PrimalEarth/UI/CookingUI.uasset)
+priv fn sv_pair(mut v: ScreenValues, name: str, x: f32, y: f32) {
+    sv_num(mut v, "$name.X", x)
+    sv_num(mut v, "$name.Y", y)
+}
+
+/// @derived FMargin (PrimalEarth/UI/CookingUI.uasset)
+priv fn sv_margin(mut v: ScreenValues, name: str, m: UmgMargin) {
+    sv_num(mut v, "$name.Left", m.left)
+    sv_num(mut v, "$name.Top", m.top)
+    sv_num(mut v, "$name.Right", m.right)
+    sv_num(mut v, "$name.Bottom", m.bottom)
+}
+
+/// @derived FLinearColor (PrimalEarth/UI/CookingUI.uasset)
+priv fn sv_colour(mut v: ScreenValues, name: str, c: UmgColor) {
+    sv_num(mut v, "$name.R", c.r)
+    sv_num(mut v, "$name.G", c.g)
+    sv_num(mut v, "$name.B", c.b)
+    sv_num(mut v, "$name.A", c.a)
+}
+
+/// @derived FSlateColor (PrimalEarth/UI/CookingUI.uasset)
+priv fn sv_slate_colour(mut v: ScreenValues, name: str, c: UmgColor, foreground: bool) {
+    sv_colour(mut v, "$name.SpecifiedColor", c)
+    sv_text(mut v, "$name.ColorUseRule", if foreground { "UseColor_Foreground" } else { "UseColor_Specified" })
+}
+
+/// `/Game/Folder/File.Object`, as ARK writes an object of another file.
+/// @derived FPackageIndex::ToObjectRef (PrimalEarth/UI/CookingUI.uasset)
+priv fn sv_object(mut v: ScreenValues, name: str, package: str, object: str) {
+    sv_text(mut v, name, if object.is_empty() { "None" } else if package.is_empty() { object } else { "$package.$object" })
+}
+
+/// @derived FSlateBrush (PrimalEarth/UI/CookingUI.uasset)
+priv fn sv_brush(mut v: ScreenValues, name: str, b: UmgBrush) {
+    if !b.present { return }
+    sv_pair(mut v, "$name.ImageSize", b.image_w, b.image_h)
+    sv_margin(mut v, "$name.Margin", b.margin)
+    sv_slate_colour(mut v, "$name.TintColor", b.tint, b.use_foreground)
+    sv_object(mut v, "$name.ResourceObject", b.resource_path, b.resource_name)
+    sv_text(mut v, "$name.DrawAs", match b.draw_as { .None => "NoDrawType", .Box => "Box", .Border => "Border", .Image => "Image" })
+    sv_text(mut v, "$name.Tiling", match b.tiling { .NoTile => "NoTile", .Horizontal => "Horizontal", .Vertical => "Vertical", .Both => "Both" })
+}
+
+/// @derived FSlateFontInfo (PrimalEarth/UI/CookingUI.uasset)
+priv fn sv_font(mut v: ScreenValues, name: str, f: UmgFontInfo) {
+    sv_object(mut v, "$name.FontObject", f.font_path, f.font_name)
+    sv_int(mut v, "$name.Size", f.size.to_i64())
+    sv_num(mut v, "$name.FontDrawScalar", f.draw_scalar)
+}
+
+/// Where the element's parent puts it.
+/// @derived UCanvasPanelSlot / UPanelSlot (PrimalEarth/UI/CookingUI.uasset)
+priv fn sv_slot(mut v: ScreenValues, s: UmgSlotData) {
+    if s.kind_code == UMG_SLOT_CANVAS {
+        sv_num(mut v, "Slot.LayoutData.Offsets.Left", s.off_left)
+        sv_num(mut v, "Slot.LayoutData.Offsets.Top", s.off_top)
+        sv_num(mut v, "Slot.LayoutData.Offsets.Right", s.off_right)
+        sv_num(mut v, "Slot.LayoutData.Offsets.Bottom", s.off_bottom)
+        sv_pair(mut v, "Slot.LayoutData.Anchors.Minimum", s.anchor_min_x, s.anchor_min_y)
+        sv_pair(mut v, "Slot.LayoutData.Anchors.Maximum", s.anchor_max_x, s.anchor_max_y)
+        sv_pair(mut v, "Slot.LayoutData.Alignment", s.align_x, s.align_y)
+        sv_yes(mut v, "Slot.bAutoSize", s.auto_size)
+        sv_int(mut v, "Slot.ZOrder", s.z_order.to_i64())
+        return
+    }
+    sv_margin(mut v, "Slot.Padding", s.padding)
+    sv_text(mut v, "Slot.HorizontalAlignment", match s.h_align { .Fill => "HAlign_Fill", .Left => "HAlign_Left", .Center => "HAlign_Center", .Right => "HAlign_Right" })
+    sv_text(mut v, "Slot.VerticalAlignment", match s.v_align { .Fill => "VAlign_Fill", .Top => "VAlign_Top", .Center => "VAlign_Center", .Bottom => "VAlign_Bottom" })
+    sv_text(mut v, "Slot.Size.SizeRule", match s.size_rule { .Auto => "Automatic", .Fill => "Fill" })
+    sv_num(mut v, "Slot.Size.Value", s.size_value)
+    sv_int(mut v, "Slot.Row", s.grid_row.to_i64())
+    sv_int(mut v, "Slot.Column", s.grid_col.to_i64())
+    sv_int(mut v, "Slot.RowSpan", s.grid_row_span.to_i64())
+    sv_int(mut v, "Slot.ColumnSpan", s.grid_col_span.to_i64())
+}
+
+/// @derived USizeBox (PrimalEarth/UI/CookingUI.uasset)
+priv fn sv_size(mut v: ScreenValues, name: str, size: Option<f32>) {
+    sv_yes(mut v, "bOverride_$name", size.is_some())
+    if size is .Some(s) { sv_num(mut v, name, s) }
+}
+
+/// @derived UWidget and its kinds (PrimalEarth/UI/CookingUI.uasset)
+priv fn sv_element(mut v: ScreenValues, n: UmgWidgetNode) {
+    let k = n.class_name
+    sv_slot(mut v, n.slot)
+    sv_text(mut v, "Visiblity", match n.visibility {
+        .Visible => "Visible", .SelfHitTestInvisible => "SelfHitTestInvisible", .HitTestInvisible => "HitTestInvisible", .Hidden => "Hidden", .Collapsed => "Collapsed",
+    })
+    sv_num(mut v, "RenderOpacity", n.render_opacity)
+    sv_pair(mut v, "RenderTransform.Translation", n.render_tx, n.render_ty)
+    sv_pair(mut v, "RenderTransform.Scale", n.render_sx, n.render_sy)
+    sv_pair(mut v, "RenderTransformPivot", n.render_pivot_x, n.render_pivot_y)
+    sv_yes(mut v, "ClipChildren", n.clip_children)
+    if k == "Image" {
+        sv_brush(mut v, "Brush", n.brush)
+        sv_colour(mut v, "ColorAndOpacity", n.color_and_opacity)
+    } else if k == "Border" || k == "InventoryPanelContainerWidget" || k == "DataListPanel" {
+        sv_brush(mut v, "Background", n.brush)
+        sv_colour(mut v, "BrushColor", n.color_and_opacity)
+        sv_colour(mut v, "ContentColorAndOpacity", n.child_tint)
+        sv_margin(mut v, "Padding", n.content_padding)
+        if k == "DataListPanel" {
+            sv_int(mut v, "NumWidgetsBeforeWrapping", n.data_list_cols.to_i64())
+            sv_pair(mut v, "WidgetSize", n.data_list_item_w, n.data_list_item_h)
+            sv_pair(mut v, "WidgetPadding", n.data_list_pad_x, n.data_list_pad_y)
+            sv_yes(mut v, "UseWidgetPaddingAsMargin", n.data_list_use_pad_as_margin)
+            sv_margin(mut v, "WidgetMargin", n.data_list_margin)
+        }
+    } else if k == "Button" || k == "CustomButtonWidget" || k == "DataListEntryButton_PrimalItem" {
+        sv_brush(mut v, "WidgetStyle.Normal", n.brush)
+        sv_brush(mut v, "WidgetStyle.Hovered", n.brush_hovered)
+        sv_brush(mut v, "WidgetStyle.Pressed", n.brush_pressed)
+        sv_brush(mut v, "WidgetStyle.Disabled", n.brush_disabled)
+        sv_margin(mut v, "WidgetStyle.NormalPadding", n.content_padding)
+        sv_colour(mut v, "BackgroundColor", n.color_and_opacity)
+        sv_colour(mut v, "ExtendedWidgetStyle.NormalChildTintColor", n.child_tint)
+        sv_colour(mut v, "ExtendedWidgetStyle.HoveredChildTintColor", n.hover_child_tint)
+        sv_colour(mut v, "ExtendedWidgetStyle.PressedChildTintColor", n.pressed_child_tint)
+        sv_colour(mut v, "ExtendedWidgetStyle.DisabledChildTintColor", n.disabled_child_tint)
+    } else if k == "TextBlock" || k == "PrimalRichTextBlock" {
+        sv_text(mut v, "Text", n.text)
+        sv_font(mut v, "Font", n.font)
+        sv_slate_colour(mut v, "ColorAndOpacity", n.color_and_opacity, n.use_foreground_color)
+        sv_text(mut v, "Justification", match n.justify { .Left => "Left", .Center => "Center", .Right => "Right" })
+        sv_yes(mut v, "CenterVertically", n.center_vertically)
+        sv_yes(mut v, "AutoWrapText", n.auto_wrap)
+        sv_num(mut v, "LineHeightPercentage", n.line_height_pct)
+        sv_pair(mut v, "ShadowOffset", n.shadow_off_x, n.shadow_off_y)
+        sv_colour(mut v, "ShadowColorAndOpacity", n.shadow_color)
+    } else if k == "ProgressBar" {
+        sv_num(mut v, "Percent", n.percent)
+        sv_brush(mut v, "WidgetStyle.BackgroundImage", n.brush)
+        sv_brush(mut v, "WidgetStyle.FillImage", n.fill_brush)
+        sv_colour(mut v, "FillColorAndOpacity", n.color_and_opacity)
+        sv_pair(mut v, "BorderPadding", n.bar_border_pad_x, n.bar_border_pad_y)
+    } else if k == "ProgressBarWidget" {
+        sv_num(mut v, "CurrentPercent", n.percent)
+        sv_object(mut v, "ProgressBarBackground", n.brush.resource_path, n.brush.resource_name)
+        sv_object(mut v, "ProgressBarForeground", n.fill_brush.resource_path, n.fill_brush.resource_name)
+        sv_colour(mut v, "BarBackgroundColor", n.brush.tint)
+        sv_colour(mut v, "BarForegroundColor", n.fill_brush.tint)
+    } else if k == "Slider" {
+        sv_num(mut v, "Value", n.percent)
+        sv_brush(mut v, "WidgetStyle.NormalBarImage", n.brush)
+        sv_brush(mut v, "WidgetStyle.NormalThumbImage", n.fill_brush)
+        sv_colour(mut v, "SliderBarColor", n.color_and_opacity)
+    } else if k == "SizeBox" {
+        sv_size(mut v, "WidthOverride", n.width_override)
+        sv_size(mut v, "HeightOverride", n.height_override)
+        sv_size(mut v, "MinDesiredWidth", n.min_desired_w)
+        sv_size(mut v, "MinDesiredHeight", n.min_desired_h)
+        sv_size(mut v, "MaxDesiredWidth", n.max_desired_w)
+        sv_size(mut v, "MaxDesiredHeight", n.max_desired_h)
+    } else if k == "ScaleBox" {
+        sv_text(mut v, "Stretch", if n.scale_stretch == UMG_STRETCH_NONE { "None" } else if n.scale_stretch == UMG_STRETCH_FILL { "Fill" } else if n.scale_stretch == UMG_STRETCH_SCALE_TO_FILL { "ScaleToFill" } else { "ScaleToFit" })
+        sv_text(mut v, "StretchDirection", if n.scale_stretch_dir == UMG_STRETCH_DIR_DOWN_ONLY { "DownOnly" } else if n.scale_stretch_dir == UMG_STRETCH_DIR_UP_ONLY { "UpOnly" } else { "Both" })
+    } else if k == "Spacer" {
+        sv_pair(mut v, "Size", n.spacer_w, n.spacer_h)
+    } else if k == "WidgetSwitcher" {
+        sv_int(mut v, "ActiveWidgetIndex", n.active_widget_index.to_i64())
+    } else if k == "UniformGridPanel" {
+        sv_margin(mut v, "SlotPadding", n.grid_slot_padding)
+    } else if k == "GridPanel" {
+        for i in 0u64..n.grid_col_fill.len() { sv_num(mut v, "ColumnFill[$i]", n.grid_col_fill[i]) }
+        for i in 0u64..n.grid_row_fill.len() { sv_num(mut v, "RowFill[$i]", n.grid_row_fill[i]) }
+    } else if k == "EditableTextBox" || k == "MultiLineEditableTextBox" {
+        sv_text(mut v, "Text", n.text)
+        sv_text(mut v, "HintText", n.hint_text)
+        sv_brush(mut v, "WidgetStyle.BackgroundImageNormal", n.brush)
+        sv_brush(mut v, "WidgetStyle.BackgroundImageHovered", n.brush_hovered)
+        sv_font(mut v, "Font", n.font)
+        sv_colour(mut v, "ForegroundColor", n.color_and_opacity)
+        sv_margin(mut v, "Padding", n.content_padding)
+    } else {
+        sv_colour(mut v, "ColorAndOpacity", n.child_tint)
+    }
+}
+
+/// Every element of every asked screen, in the order it is drawn. `asked` names a file of the ARK install on each line.
+/// A screen our decoder cannot read is said with no element.
+/// @derived UWidgetBlueprintGeneratedClass::WidgetTree (PrimalEarth/UI/CookingUI.uasset)
+pub fn emit_oa_screens(mut sb: std.bytes.Bytes, dirs: ArkGameDirs, asked: str) needs { std.sys.Fs } {
+    let content = "ShooterGame/Content/"
+    sb.push_str("  \"screens\": {")
+    let first = true
+    for line in asked.split("\n") {
+        let file = line.trim().clone()
+        if !file.starts_with(content) { continue }
+        let path = std.path.join(dirs.content_root, file[content.len()..file.len()].clone())
+        let doc: Option<UmgDocument> = try { .Some(decode_umg_blueprint(std.sys.Fs.read(path)?.view_of(), file)?) } catch {
+            std.sys.IoError { .. } => .None
+            Ue4Error { .. } => .None
+        }
+        if !first { sb.push_str(",") }
+        first = false
+        sb.push_str("\n    ${oa_tp_str(file)}: [")
+        if doc is .Some(d) {
+            for i in 0u64..d.nodes.len() {
+                let n = d.nodes[i]
+                let parent = match n.parent_id { .Some(p) => d.nodes[p].name.clone(), .None => "" }
+                let v = ScreenValues { out: std.bytes.Bytes.with_capacity(1024u64), first: true }
+                sv_element(mut v, n)
+                let values = try { v.out.to_str()? } catch { std.Malformed { .. } => "" }
+                sb.push_str(if i == 0u64 { "\n" } else { ",\n" })
+                sb.push_str("      {\"name\": ${oa_tp_str(n.name)}, \"kind\": ${oa_tp_str(n.class_name)}, \"parent\": ${oa_tp_str(parent)}, \"values\": {$values}}")
+            }
+        }
+        sb.push_str("]")
+    }
+    sb.push_str("\n  },\n")
+}
