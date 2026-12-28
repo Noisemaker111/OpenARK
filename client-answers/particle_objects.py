@@ -55,6 +55,12 @@ def _assets(v):
         yield v
 
 
+def virtual_functions(a, kind):
+    """Where the table of an engine object's own virtual functions is: a class may have more, one for each interface."""
+    tables = a.by_name[f"{kind}::`vftable'"]
+    return BASE + next(rva for rva, *_, mangled in tables if len(tables) == 1 or mangled.endswith("6BUObject@@@"))
+
+
 class Effect:
     """A cooked effect in the emulator's memory."""
 
@@ -68,6 +74,8 @@ class Effect:
             a.write(at + 8, bytes(4))
             if reference.startswith("StaticMesh'"):
                 a.set(at, "UStaticMesh", "RenderData", 0)
+            if reference.startswith("VectorField"):
+                a.write(at, struct.pack("<Q", virtual_functions(a, "U" + reference.split("'")[0])))
         self.at = [templates.new(f"U{e['class']}") if not e["default"] else 0 for e in self.exports]
         self.named = {}
         for k, e in enumerate(self.exports):
@@ -175,9 +183,19 @@ def answer_engine(a):
         return 0
     a.answer("UCollisionProfile::ConvertToObjectType", object_type)
     # Handing something to the graphics card: what is handed over is asked, not what the card does with it.
-    a.answer("BeginInitResource", lambda a: None)
+    for name in ("BeginInitResource", "FRenderResource::InitResource", "FRenderResource::UpdateRHI", "FFXSystem::AddGPUSimulation"):
+        a.answer(name, lambda a: None)
+    def tiles_known(a):
+        # The card is told which tiles it draws, and ARK notes that it was.
+        for flag in ("bDirty_GameThread", "bReleased_GameThread"):
+            a.set(a.arg(0), "FParticleSimulationGPU", flag, 0)
+    a.answer("FParticleSimulationGPU::InitResources", tiles_known)
+    # What a field of forces holds is read by the card alone.
+    for kind in ("UVectorFieldStatic", "UVectorFieldAnimated"):
+        a.answer(f"{kind}::InitInstance", lambda a: None)
     # A mesh is only pointed at: its vertices are asked for by nothing that moves.
     a.answer("UStaticMesh::HasValidRenderData", lambda a: 0)
+    a.answer("FParticleEmitterInstance::GetCurrentMaterial", lambda a: 0)
     # Which passes its materials are drawn in is asked apart from how it moves.
     a.answer("UParticleSystemComponent::ConditionalCacheViewRelevanceFlags", lambda a: None)
 
@@ -190,15 +208,18 @@ def answer_engine(a):
     for name, by in (("sinf", math.sin), ("cosf", math.cos)):
         a.handlers[f"MSVCR120!{name}"] = lambda a, by=by: by(a.farg(0))
     # Console variables that start as nothing: the file gives them no value of their own.
-    a.set_global("FXConsoleVariables::bFreezeParticleSimulation", bytes(4))
+    for name in ("bFreezeParticleSimulation", "bFreezeGPUSimulation"):
+        a.set_global(f"FXConsoleVariables::{name}", bytes(4))
     # Where the effect stands is what we say. ARK works it out again from the thing it hangs on when its bounds change: the same place.
     a.answer("USceneComponent::UpdateComponentToWorld", lambda a: None)
     engine = a.alloc(a.layouts.size("UEngine"), "UEngine", zero=False, keep=True)
     # The game's own engine, not the editor's.
-    a.write(engine, struct.pack("<Q", BASE + next(rva for rva, *_, mangled in a.by_name["UGameEngine::`vftable'"] if mangled.endswith("6BUObject@@@"))))
+    a.write(engine, struct.pack("<Q", virtual_functions(a, "UGameEngine")))
     # BaseEngine.ini: MaxParticleResize=0, no limit.
     a.set(engine, "UEngine", "MaxParticleResize", 0)
     a.set_global("GEngine", struct.pack("<Q", engine))
+    # A drawn world of the kind the game picks for today's graphics cards, and one thread that does everything.
+    a.set_global("GIsThreadedRendering", bytes(1))
     roll(a, 1)
 
 
@@ -223,6 +244,13 @@ def load(a, effect):
     a.call("UObject::ConditionalPostLoad", effect.at[effect.system])
 
 
+def graphics_card(a):
+    """What runs the graphics card's particles, made by ARK's own constructor: which of its 65,536 tiles are free."""
+    at = a.alloc(a.layouts.size("FFXSystem"), "FFXSystem", zero=False)
+    a.call("FFXSystem::FFXSystem", at, a.layouts.enum("ERHIFeatureLevel::Type")["SM5"])
+    return at
+
+
 class World:
     """An empty game world with nobody in it."""
 
@@ -232,6 +260,10 @@ class World:
         # Nor any level that could slow time down.
         for field in ("MyParticleEventManager", "NetDriver", "PersistentLevel", "bStartup"):
             a.set(self.at, "UWorld", field, 0)
+        scene = a.alloc(a.layouts.size("FScene"), "FScene", zero=False, keep=True)
+        a.write(scene, struct.pack("<Q", BASE + a.rva("FScene::`vftable'")))
+        a.set(scene, "FScene", "FeatureLevel", a.layouts.enum("ERHIFeatureLevel::Type")["SM5"])
+        a.set(self.at, "UWorld", "Scene", scene)
         self.seconds(0.0)
         a.set(self.at, "UWorld", "OriginLocation", bytes(12))
         for field in ("PlayerControllerList", "ViewLocationsRenderedLastFrame"):
@@ -265,8 +297,7 @@ class World:
         for owner, field, value in (("UActorComponent", "World", self.at), ("UActorComponent", "bRegistered", 1), ("UActorComponent", "bIsActive", 1), ("UActorComponent", "bHasCachedOwner", 1), (kind, "bJustRegistered", 1), (kind, "bSkipUpdateDynamicDataDuringTick", 1)):
             a.set(c, owner, field, value)
         self.stand(c, *stand)
-        # What runs the graphics card's particles: something to point at, so a read of it is an error.
-        a.set(c, kind, "FXSystem", a.alloc(0x100, note="what runs the graphics card's particles", zero=False))
+        a.set(c, kind, "FXSystem", graphics_card(a))
         a.call(f"{kind}::InitializeSystem", c)
         return c
 
@@ -285,3 +316,53 @@ class World:
         a = self.a
         at = component + a.layouts.field(COMPONENT, "EmitterInstances")[0]
         return [a.u64(a.u64(at) + 8 * k) for k in range(a.i32(at + 8))]
+
+
+GPU = "FGPUSpriteParticleEmitterInstance"
+
+
+def words(a, at, size):
+    return struct.unpack(f"<{size // 4}I", a.read(at, size))
+
+
+def on_card(a, emitter):
+    """Whether the graphics card moves this emitter's particles."""
+    return a.u64(emitter) == BASE + a.rva(f"{GPU}::`vftable'")
+
+
+def built(a, emitter):
+    """What ARK made of the emitter's modules when it loaded them: every number the card is given once, and the curves it reads."""
+    kind = "FGPUSpriteResourceData"
+    module = a.get(emitter, GPU, "EmitterInfo") - a.layouts.field("UParticleModuleTypeDataGpu", "EmitterInfo")[0]
+    data = module + a.layouts.field("UParticleModuleTypeDataGpu", "ResourceData")[0]
+    first, last = (a.layouts.field(kind, f)[0] for f in ("ColorScale", "ScreenAlignment"))
+    out = [*words(a, data + first, last - first), a.get(data, kind, "ScreenAlignment"), a.get(data, kind, "LockAxisFlag")]
+    out += words(a, data + a.layouts.field(kind, "PivotOffset")[0], 8)
+    for field in ("QuantizedColorSamples", "QuantizedMiscSamples", "QuantizedSimulationAttrSamples"):
+        at = data + a.layouts.field(kind, field)[0]
+        count = a.i32(at + 8)
+        out += [count, *(words(a, a.u64(at), 4 * count) if count else ())]
+    return out
+
+
+def handed(a, emitter):
+    """What ARK hands the card for this tick: the particles just born, the tiles to wipe, and the numbers they are moved and drawn by."""
+    if not a.call(f"{GPU}::IsDynamicDataRequired", emitter, 0) & 0xFF:
+        return []
+    kind = "FGPUSpriteDynamicEmitterData"
+    d = a.call(f"{GPU}::GetDynamicData", emitter, 0)
+    if not d:
+        return []
+    out = []
+    for field, each in (("NewParticles", a.layouts.size("FNewParticle")), ("TilesToClear", 4)):
+        at = d + a.layouts.field(kind, field)[0]
+        count = a.i32(at + 8)
+        out += [count, *(words(a, a.u64(at), each * count) if count else ())]
+    at = lambda field: d + a.layouts.field(kind, field)[0]
+    out += words(a, at("LocalVectorFieldToWorld"), 72)
+    out += words(a, at("PerFrameSimulationParameters"), 44)
+    dynamic = "FGPUSpriteEmitterDynamicUniformParameters"
+    out += words(a, at("EmitterDynamicParameters"), 8)
+    for field in ("AxisLockRight", "AxisLockUp", "DynamicColor"):
+        out += words(a, at("EmitterDynamicParameters") + a.layouts.field(dynamic, field)[0], 16)
+    return out + [a.get(d, kind, f) for f in ("SortMode", "bUseLocalSpace", "bLocalVectorFieldTileX", "bLocalVectorFieldTileY", "bLocalVectorFieldTileZ")]
