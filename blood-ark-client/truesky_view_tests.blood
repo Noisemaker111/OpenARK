@@ -1,0 +1,370 @@
+/// Checks the camera half of the TrueSKY frame against the stock snow capture's replay export
+/// (`TRUESKY_REPLAY_DIR`): every constant the shaders read, float for float, and the whole pass
+/// chain's targets, texel for texel. The camera is recovered from the captured `invViewProj` and
+/// `viewPosition`; the sky and cloud state stand in for the weather stage.
+/// @derived Engine/Binaries/ThirdParty/Simul/Win64/shaderbin/*.fxo (stock ShooterGame.exe RenderDoc frame)
+namespace blood_ark_client
+
+/// @derived Engine/Binaries/ThirdParty/Simul/Win64/shaderbin/*.fxo (stock ShooterGame.exe RenderDoc frame)
+priv fn tv_read(path: str) -> Vec<u8> needs { std.sys.Fs } {
+    try { std.sys.Fs.read(path)? } catch { std.sys.IoError { .. } => [] }
+}
+
+/// @derived DXGI_FORMAT_R32_FLOAT (stock constant buffers)
+priv fn tv_f(d: [u8], off: u64) -> f32 {
+    if off + 4 > d.len() { return 0.0f32 }
+    std.f32.from_bits(std.bytes.load_u32_le(d, off))
+}
+
+/// @derived DXGI_FORMAT_R32G32B32_FLOAT (stock constant buffers)
+priv fn tv_f3(d: [u8], off: u64) -> (f32, f32, f32) {
+    (tv_f(d, off), tv_f(d, off + 4), tv_f(d, off + 8))
+}
+
+/// The capture's camera: `invViewProj` rows are `tan_x * right`, `tan_y * up`,
+/// `(0, 0, 0, 1 / near)` and forward.
+/// @derived SimulCrossPlatform_MD.dll simul::crossplatform::MakeInvViewProjMatrix
+priv fn tv_camera(per_view: [u8]) -> TsCamera {
+    let right = tv_f3(per_view, 0)
+    let up = tv_f3(per_view, 16)
+    let tx = std.f32.sqrt(ts_dot(right, right))
+    let ty = std.f32.sqrt(ts_dot(up, up))
+    ts_camera(
+        tv_f3(per_view, 304),
+        (right.0 / tx, right.1 / tx, right.2 / tx),
+        (up.0 / ty, up.1 / ty, up.2 / ty),
+        tv_f3(per_view, 48),
+        1.0f32 / tx,
+        1.0f32 / ty,
+        0.0f32,
+        1.0f32 / tv_f(per_view, 44),
+    )
+}
+
+/// @derived UTrueSkySequenceAsset::SequenceText, ATrueSkySequenceActor (the capture's weather)
+priv fn tv_sky(dir: str) -> TsViewSky needs { std.sys.Env, std.sys.Fs } {
+    let illum = tv_read("$dir/2740/cb9.bin")
+    let insc = tv_read("$dir/2787/cb11.bin")
+    let shadow = tv_read("$dir/2786/cb11.bin")
+    let moon = tv_read("$dir/2783/cb10.bin")
+    let cloud = tv_read("$dir/2789/cb9.bin")
+    let hdr = tv_read("$dir/2790/cb12.bin")
+    let moon_at = tv_cloud_offset("directionToMoon")
+    let corner = tv_cloud_offset("cornerPos")
+    TsViewSky {
+        sun_dir: tv_f3(illum.view_of(), 0),
+        moon_dir: (tv_f(cloud.view_of(), moon_at), tv_f(cloud.view_of(), moon_at + 4), tv_f(cloud.view_of(), moon_at + 8)),
+        mie_rayleigh_ratio: tv_f3(insc.view_of(), 16),
+        haze_eccentricity: tv_f(insc.view_of(), 40),
+        sun_irradiance: (38.7501f32, 38.7501f32, 38.7501f32),
+        moon_colour: tv_f3(moon.view_of(), 640),
+        sun_radius_arcmin: 15.0f32,
+        moon_radius_arcmin: 450.0f32,
+        max_fade_distance_km: 341.525f32,
+        planet_radius_km: 6378.0f32,
+        cloud_corner: (tv_f(cloud.view_of(), corner), tv_f(cloud.view_of(), corner + 4), tv_f(cloud.view_of(), corner + 8)),
+        cloud_width_km: 45.74f32,
+        cloud_height_km: 11.0f32,
+        cloud_base_km: 2.0f32,
+        grid_width: 128u32,
+        grid_height: 16u32,
+        num_slices: 255u32,
+        max_cloud_distance_km: 500.0f32,
+        shadow_range_m: 500.0f32,
+        shadow_texture_size: 16u32,
+        godrays_steps: 60u32,
+        overcast: tv_f(shadow.view_of(), 96),
+        precipitation: 0.0f32,
+        min_cloud_shadowing: 0.1f32,
+        max_cloud_shadowing: 0.1f32,
+        min_cloud_shadowing_distance: 0.00001f32,
+        max_cloud_shadowing_distance: 0.008f32,
+        cloud_shadow_sharpness: 0.0f32,
+        exposure: tv_f(hdr.view_of(), 200),
+        gamma: 1.0f32,
+        colour_multiplier: (1.0f32, 1.0f32, 1.0f32),
+    }
+}
+
+/// The offset of a `CloudConstants` member in the capture's raytrace.
+/// @derived Engine/Binaries/ThirdParty/Simul/Win64/shaderbin/clouds.fxo (DXBC RDEF)
+priv fn tv_cloud_offset(name: str) -> u64 needs { std.sys.Env, std.sys.Fs } {
+    let .Some(root) = dxbc_find_ark_root() else { return 0 }
+    let fx = ts_fx_load(root)
+    for i in 0..fx.passes.len() {
+        if fx.passes[i].name != "clouds/raytrace/no_rain/depth_reverse" { continue }
+        let .Some(r) = ts_reflect(fx.passes[i].ps.view_of()) else { return 0 }
+        for c in 0..r.consts.len() {
+            if r.consts[c].name == name { return r.consts[c].offset.to_u64() }
+        }
+    }
+    0
+}
+
+/// The capture's jitter, read back from `mixedResolutionTransformXYWH`, with the history axes
+/// of this camera so that standing still keeps it.
+/// @derived SimulCrossPlatform_MD.dll TwoResFramebuffer::UpdatePixelOffset
+priv fn tv_history(per_view: [u8], cam: TsCamera) -> TsViewHistory {
+    let h = TsViewHistory.first()
+    ts_update_pixel_offset(mut h, cam, 1920u32, 1080u32, 4u32)
+    h.x = (0.0f32 - tv_f(per_view, 272)) * 1920.0f32
+    h.y = (0.0f32 - tv_f(per_view, 276)) * 1080.0f32
+    h
+}
+
+/// @derived Engine/Binaries/ThirdParty/Simul/Win64/shaderbin/*.fxo (DXBC RDEF)
+priv struct TvTally {
+    checked: u64
+    wrong: u64
+    worst: f32
+}
+
+/// Compares every constant the pass reads from a camera buffer with the captured bytes.
+/// @derived Engine/Binaries/ThirdParty/Simul/Win64/shaderbin/*.fxo (DXBC RDEF)
+priv fn tv_check(mut t: TvTally, dir: str, seq: str, pass: TsPass, params: [TsParam]) needs { std.sys.Fs } {
+    let owned: Vec<str> = [
+        "CloudPerViewConstants", "AtmosphericsPerViewConstants", "AtmosphericsUniforms",
+        "MixedResolutionConstants", "HdrConstants", "EarthShadowUniforms", "SkyConstants",
+    ]
+    let stages: Vec<Vec<u8>> = [pass.vs.clone(), pass.ps.clone()]
+    for s in 0..stages.len() {
+        let .Some(r) = ts_reflect(stages[s].view_of()) else { continue }
+        for c in 0..r.consts.len() {
+            if !r.consts[c].used { continue }
+            let buffer = r.consts[c].buffer.clone()
+            let mine = false
+            for i in 0..owned.len() {
+                if owned[i] == buffer { mine = true }
+            }
+            if !mine { continue }
+            let name = r.consts[c].name.clone()
+            let cb = tv_read("$dir/$seq/cb${r.consts[c].slot}.bin")
+            let found = false
+            for p in 0..params.len() {
+                if params[p].name != name { continue }
+                found = true
+                let integer = name == "halfClipSize" || name.ends_with("_dims") || name.ends_with("Dims")
+                    || name == "source_offset" || name == "cornerOffset" || name == "shadowTextureSize"
+                let words = params[p].words.len()
+                let count = r.consts[c].bytes.to_u64() / 4
+                for w in 0..(if words < count { words } else { count }) {
+                    let at = r.consts[c].offset.to_u64() + w * 4
+                    t.checked += 1
+                    let got = std.f32.from_bits(params[p].words[w])
+                    let want = tv_f(cb.view_of(), at)
+                    let error = if integer {
+                        if params[p].words[w] == want.to_bits() { 0.0f32 } else { 1.0f32 }
+                    } else if got == want { 0.0f32 } else {
+                        std.f32.abs(got - want) / std.f32.max(std.f32.abs(want), 0.01f32)
+                    }
+                    if error > t.worst { t.worst = error }
+                    // Matrix entries from a recovered camera and the capture's slightly older sun.
+                    if error > 0.0002f32 {
+                        t.wrong += 1
+                        dbg("$seq $buffer.$name[$w]: ours $got stock $want")
+                    }
+                }
+            }
+            if !found {
+                t.wrong += 1
+                dbg("$seq $buffer.$name: not computed")
+            }
+        }
+    }
+}
+
+/// @derived Engine/Binaries/ThirdParty/Simul/Win64/shaderbin/*.fxo (stock ShooterGame.exe RenderDoc frame)
+test "camera constants match the stock cbuffers" {
+    provide { std.sys.Host } {
+        let .Some(dir) = std.sys.Env.var("TRUESKY_REPLAY_DIR") else { return }
+        let .Some(root) = dxbc_find_ark_root() else { return }
+        let fx = ts_fx_load(root)
+        let per_view = tv_read("$dir/2787/cb12.bin")
+        let cam = tv_camera(per_view.view_of())
+        let sky = tv_sky(dir.clone())
+        let history = tv_history(per_view.view_of(), cam)
+        let mixed = ts_mixed_res(1920u32, 1080u32, 4u32, history)
+        assert mixed.low_width == 481u32 && mixed.low_height == 271u32
+        let t = TvTally { checked: 0, wrong: 0, worst: 0.0f32 }
+        let seqs: Vec<str> = ["2778", "2779", "2740", "2773", "2783", "2784", "2786", "2787", "2789", "2790"]
+        let names = ts_view_pass_names(true)
+        let order: Vec<u64> = [0, 1, 2, 3, 4, 5, 6, 7, 8, 9]
+        for n in 0..order.len() {
+            let params = if n == 0 {
+                ts_mixed_resolution_constants(cam, sky, (1920u32, 1080u32), (962u32, 542u32), (history.x.to_u64().to_u32(), history.y.to_u64().to_u32()))
+            } else if n == 1 {
+                ts_mixed_resolution_constants(cam, sky, (962u32, 542u32), (481u32, 271u32), (0u32, 0u32))
+            } else if n == 2 { ts_earth_shadow_constants(cam, sky, 32u32) }
+            else if n == 3 { ts_cloud_shadow_constants(cam, sky) }
+            else if n == 4 { ts_moon_constants(cam, sky) }
+            else if n == 5 { ts_sun_constants(cam, sky) }
+            else if n == 8 { ts_cloud_view_constants(cam, sky, mixed) }
+            else if n == 9 { ts_hdr_constants(cam, sky, mixed) }
+            else {
+                let both = ts_atmosphere_uniforms(sky, n == 6)
+                let view = ts_atmosphere_view_constants(cam, sky, mixed)
+                for i in 0..view.len() { both.push(view[i].clone()) }
+                both
+            }
+            for i in 0..fx.passes.len() {
+                if fx.passes[i].name != names[n] { continue }
+                tv_check(mut t, dir.clone(), seqs[n].clone(), fx.passes[i], params.view_of())
+                break
+            }
+        }
+        dbg("constants: ${t.checked} words read by shaders, ${t.wrong} off, worst relative error ${t.worst}")
+        assert t.checked > 150
+        assert t.wrong == 0
+    }
+}
+
+/// @derived ID3D11Device::CreateTexture2D, CreateTexture3D (stock TrueSKY frame)
+priv fn tv_texture(path: str, w: u32, h: u32, d: u32, format: u32, bpp: u32) -> u64 needs { std.sys.Fs, WgpuFfi } {
+    let size = (w * h * (if d == 0u32 { 1u32 } else { d }) * bpp).to_u64()
+    let data = if path.is_empty() { Vec.filled(size, 0u8) } else { tv_read(path) }
+    assert data.len() == size
+    let depth = if d == 0u32 { 1u32 } else { d }
+    let usage = WGPU_TEX_BINDING | WGPU_TEX_COPY_DST | WGPU_TEX_RENDER_ATTACHMENT | WGPU_TEX_COPY_SRC
+    let dim = if d == 0u32 { WGPU_DIM_2D } else { WGPU_DIM_3D }
+    let usage3 = if d == 0u32 { usage } else { WGPU_TEX_BINDING | WGPU_TEX_COPY_DST }
+    let tex = WgpuFfi.create_texture(w, h, depth, 1u32, dim, format, usage3, 0u32)
+    let _ = WgpuFfi.write_texture(tex, 0u32, 0u32, 0u32, 0u32, w, h, depth, w * bpp, h, data.view_of())
+    WgpuFfi.create_view(tex, 0u32, 0u32, 0u32, 0u32, 0u32, 0u32, 0u32)
+}
+
+/// @derived DXGI_FORMAT_R16G16B16A16_FLOAT (IEEE 754 binary16)
+priv fn tv_half(d: [u8], at: u64) -> f32 {
+    let bits = d[at].to_u32() | (d[at + 1].to_u32() << 8u32)
+    let sign = (bits & 0x8000u32) << 16u32
+    let exp = (bits >> 10u32) & 31u32
+    let man = bits & 1023u32
+    if exp == 0u32 {
+        let tiny = man.to_f32() / 16777216.0f32
+        return if sign != 0u32 { 0.0f32 - tiny } else { tiny }
+    }
+    let e = if exp == 31u32 { 255u32 } else { exp + 112u32 }
+    std.f32.from_bits(sign | (e << 23u32) | (man << 13u32))
+}
+
+/// Per mille of texels within 2% of stock's (within 2/255 for UNORM); 0 without a stock image.
+/// @derived Engine/Binaries/ThirdParty/Simul/Win64/shaderbin/*.fxo (stock ShooterGame.exe RenderDoc frame)
+priv fn tv_compare(target: TsTarget, path: str, bpp: u32) -> u64 needs { std.sys.Fs, WgpuFfi } {
+    let want = tv_read(path)
+    if want.len() != (target.w * target.h * bpp).to_u64() { return 0 }
+    let row = ((target.w * bpp + 255u32) / 256u32) * 256u32
+    let size = (row * target.h).to_u64()
+    let buf = WgpuFfi.create_buffer(size, WGPU_BUF_MAP_READ | WGPU_BUF_COPY_DST)
+    let enc = WgpuFfi.begin_encoder()
+    WgpuFfi.copy_tex_to_buf(enc, target.tex, buf, target.w, target.h, 1u32, row)
+    let _ = WgpuFfi.submit_encoder(enc)
+    let got = Vec.filled(size, 0u8)
+    let _ = WgpuFfi.readback_buffer(buf, mut got.items.slice_mut(0, got.len()))
+    let _ = WgpuFfi.release(buf)
+    let close: u64 = 0
+    let channel: u64 = if bpp == 8u32 { 2 } else if bpp == 16u32 { 4 } else { 1 }
+    for y in 0..target.h.to_u64() {
+        for x in 0..target.w.to_u64() {
+            let a = y * row.to_u64() + x * bpp.to_u64()
+            let e = (y * target.w.to_u64() + x) * bpp.to_u64()
+            let ok = true
+            for c in 0..bpp.to_u64() / channel {
+                let at = c * channel
+                if channel == 1 {
+                    let g = got[a + at].to_u32()
+                    let w = want[e + at].to_u32()
+                    if (if g > w { g - w } else { w - g }) > 2u32 { ok = false }
+                } else {
+                    let g = if channel == 2 { tv_half(got.view_of(), a + at) } else { tv_f(got.view_of(), a + at) }
+                    let w = if channel == 2 { tv_half(want.view_of(), e + at) } else { tv_f(want.view_of(), e + at) }
+                    if std.f32.abs(g - w) > 0.02f32 * std.f32.abs(w) + 0.002f32 { ok = false }
+                }
+            }
+            if ok { close += 1 }
+        }
+    }
+    close * 1000 / (target.w * target.h).to_u64()
+}
+
+/// @derived Engine/Binaries/ThirdParty/Simul/Win64/shaderbin/*.fxo (stock ShooterGame.exe RenderDoc frame)
+test "the view frame reproduces stock's targets and records at another size" {
+    provide { std.sys.Host, WgpuFfi } {
+        let .Some(dir) = std.sys.Env.var("TRUESKY_REPLAY_DIR") else { return }
+        let .Some(root) = dxbc_find_ark_root() else { return }
+        let fx = ts_fx_load(root)
+        assert WgpuFfi.init() == 0i32
+        let per_view = tv_read("$dir/2787/cb12.bin")
+        let cam = tv_camera(per_view.view_of())
+        let sky = tv_sky(dir.clone())
+        let cloud = tv_read("$dir/2789/cb9.bin")
+        let textures = TsViewTextures {
+            noise_3d: tv_texture("$dir/2789/noiseTexture3D.bin", 64u32, 64u32, 64u32, 0x18u32, 4u32),
+            cloud_density: tv_texture("$dir/2789/cloudDensity.bin", 128u32, 128u32, 16u32, WGPU_FMT_RGBA8_UNORM, 4u32),
+            light_table: tv_texture("$dir/2789/lightTableTexture.bin", 1024u32, 4u32, 0u32, 0x29u32, 16u32),
+            loss_2d: tv_texture("$dir/2789/lossTexture.bin", 32u32, 32u32, 0u32, WGPU_FMT_RGBA16_FLOAT, 8u32),
+            insc_2d: tv_texture("$dir/2787/inscTexture.bin", 32u32, 32u32, 0u32, WGPU_FMT_RGBA16_FLOAT, 8u32),
+            skyl_2d: tv_texture("$dir/2787/skylTexture.bin", 32u32, 32u32, 0u32, WGPU_FMT_RGBA16_FLOAT, 8u32),
+            moon: tv_texture("", 4u32, 4u32, 0u32, WGPU_FMT_RGBA8_UNORM, 4u32),
+            scene_depth: tv_texture("$dir/2790/depthTexture.bin", 1920u32, 1080u32, 0u32, WGPU_FMT_R32_FLOAT, 4u32),
+            scene_colour: tv_texture("", 1920u32, 1080u32, 0u32, WGPU_FMT_RGBA16_FLOAT, 8u32),
+        }
+        let .Some(frame) = ts_view_new(fx, 1920u32, 1080u32, WGPU_FMT_RGBA16_FLOAT, 16u32, 60u32, true) else {
+            assert false
+            return
+        }
+        frame.history = tv_history(per_view.view_of(), cam)
+        let enc = WgpuFfi.begin_encoder()
+        let ran = ts_view_record(mut frame, enc, cam, sky, textures, cloud.view_of())
+        let _ = WgpuFfi.submit_encoder(enc)
+        assert ran
+        let shadow = tv_compare(frame.targets[1], "$dir/2773/rt0.bin", 4u32)
+        let illum = tv_compare(frame.targets[0], "$dir/2740/rt0.bin", 8u32)
+        let double = tv_compare(frame.targets[2], "$dir/2780/rt0.bin", 8u32)
+        let low = tv_compare(frame.targets[3], "$dir/2781/rt0.bin", 8u32)
+        let near_far = tv_compare(frame.targets[4], "$dir/2786/rt0.bin", 8u32)
+        dbg("per mille: cloud shadow $shadow, illumination $illum, depth x2 $double, depth $low, near/far $near_far")
+        let volume: u64 = 1000
+        for z in 0u64..8u64 {
+            let score = tv_compare(frame.targets[9 + z], "$dir/2787/rt$z.bin", 8u32)
+            if score < volume { volume = score }
+        }
+        let far = tv_compare(frame.targets[6], "$dir/2789/rt0.bin", 8u32)
+        let near = tv_compare(frame.targets[7], "$dir/2789/rt1.bin", 8u32)
+        let near_far_cloud = tv_compare(frame.targets[8], "$dir/2789/rt2.bin", 16u32)
+        dbg("per mille: worst inscatter slice $volume, clouds $far, near $near, near/far $near_far_cloud")
+        assert double >= 990 && low >= 990 && near_far >= 990 && volume >= 990 && illum >= 990
+        assert far >= 990 && near >= 990 && near_far_cloud >= 990
+
+        ts_view_resize(mut frame, 1283u32, 717u32)
+        let other = TsViewTextures {
+            noise_3d: textures.noise_3d,
+            cloud_density: textures.cloud_density,
+            light_table: textures.light_table,
+            loss_2d: textures.loss_2d,
+            insc_2d: textures.insc_2d,
+            skyl_2d: textures.skyl_2d,
+            moon: textures.moon,
+            scene_depth: tv_texture("", 1283u32, 717u32, 0u32, WGPU_FMT_R32_FLOAT, 4u32),
+            scene_colour: tv_texture("", 1283u32, 717u32, 0u32, WGPU_FMT_RGBA16_FLOAT, 8u32),
+        }
+        let again = WgpuFfi.begin_encoder()
+        let resized = ts_view_record(mut frame, again, cam, sky, other, cloud.view_of())
+        let _ = WgpuFfi.submit_encoder(again)
+        assert resized
+        assert frame.targets[3].w == 322u32 && frame.targets[3].h == 181u32
+        ts_view_release(move frame)
+    }
+}
+
+/// @derived ShooterGame.exe AdaptViewMatrix (UE to TrueSKY axes)
+test "the client camera lands where stock hands it to TrueSKY" {
+    // UE yaw 0 looks along +X: the client's +x, TrueSKY's +y. Right is UE +Y: TrueSKY +x.
+    let cam = Camera.from_ue_pose(1000.0f32, 2000.0f32, 300.0f32, 0.0f32, 0.0f32, 0.0f32, 90.0f32, 0.0f32, 0.0f32, 0.0f32, 0.01f32, 1920u32, 1080u32, 1000.0f32)
+    let sky = ts_camera_from_client(cam, (0.0f32, 0.0f32, 0.0f32))
+    let eye = ts_eye(sky)
+    let f = ts_forward(sky)
+    assert std.f32.abs(eye.0 - 20.0f32) < 0.001f32 && std.f32.abs(eye.1 - 10.0f32) < 0.001f32 && std.f32.abs(eye.2 - 3.0f32) < 0.001f32
+    assert std.f32.abs(f.1 - 1.0f32) < 0.001f32 && std.f32.abs(sky.view[0] - 1.0f32) < 0.001f32
+    let frustum = ts_frustum(sky)
+    assert !frustum.reverse && std.f32.abs(frustum.near - 0.12f32) < 0.001f32
+    assert std.f32.abs(frustum.tan_x - 1.0f32) < 0.001f32
+}

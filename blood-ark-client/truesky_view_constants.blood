@@ -1,0 +1,397 @@
+/// The camera-dependent constant buffers of the stock TrueSKY frame, each value computed the
+/// way Simul's renderers compute it and addressed by the name its shaders compiled in.
+/// @derived SimulClouds_MD.dll, SimulSky_MD.dll (Set*Constants of the cloud, atmosphere, sky and weather renderers)
+namespace blood_ark_client
+
+/// What the camera does not decide: the weather sequence's sky and cloud state at this time of
+/// day, the sequence actor's render settings, and the plugin's per-frame values.
+/// @derived UTrueSkySequenceAsset::SequenceText, ATrueSkySequenceActor, FTrueSkyPlugin::RenderFrame
+pub struct TsViewSky {
+    /// Sky interface's direction to the sun (z up).
+    pub sun_dir: (f32, f32, f32)
+    pub moon_dir: (f32, f32, f32)
+    pub mie_rayleigh_ratio: (f32, f32, f32)
+    pub haze_eccentricity: f32
+    pub sun_irradiance: (f32, f32, f32)
+    pub moon_colour: (f32, f32, f32)
+    pub sun_radius_arcmin: f32
+    pub moon_radius_arcmin: f32
+    /// `skyKeyframer.MaxDistanceKm`.
+    pub max_fade_distance_km: f32
+    pub planet_radius_km: f32
+    /// Cloud grid origin in metres, wind applied (`CloudConstants.cornerPos`).
+    pub cloud_corner: (f32, f32, f32)
+    /// Interpolated keyframe `cloud_width_km`, `cloud_height_km`, `cloud_base_km`.
+    pub cloud_width_km: f32
+    pub cloud_height_km: f32
+    pub cloud_base_km: f32
+    /// `cloudKeyframer` settings.
+    pub grid_width: u32
+    pub grid_height: u32
+    pub num_slices: u32
+    pub max_cloud_distance_km: f32
+    pub shadow_range_m: f32
+    pub shadow_texture_size: u32
+    pub godrays_steps: u32
+    pub overcast: f32
+    pub precipitation: f32
+    /// `ATrueSkySequenceActor` Min/Max SimpleCloudShadowing, their distances and sharpness.
+    pub min_cloud_shadowing: f32
+    pub max_cloud_shadowing: f32
+    pub min_cloud_shadowing_distance: f32
+    pub max_cloud_shadowing_distance: f32
+    pub cloud_shadow_sharpness: f32
+    pub exposure: f32
+    pub gamma: f32
+    pub colour_multiplier: (f32, f32, f32)
+}
+
+/// One named constant, as the 32-bit words the cbuffer holds.
+/// @derived Engine/Binaries/ThirdParty/Simul/Win64/shaderbin/*.fxo (DXBC RDEF)
+pub struct TsParam {
+    pub name: str
+    pub words: Vec<u32>
+}
+
+/// @derived Engine/Binaries/ThirdParty/Simul/Win64/shaderbin/*.fxo (DXBC RDEF)
+priv fn ts_floats(mut out: Vec<TsParam>, name: str, values: [f32]) {
+    let words = Vec.with_capacity<u32>(values.len())
+    for i in 0..values.len() { words.push(values[i].to_bits()) }
+    out.push(TsParam { name: name.clone(), words })
+}
+
+/// @derived Engine/Binaries/ThirdParty/Simul/Win64/shaderbin/*.fxo (DXBC RDEF)
+priv fn ts_one(mut out: Vec<TsParam>, name: str, value: f32) {
+    let v: Vec<f32> = [value]
+    ts_floats(mut out, name, v.view_of())
+}
+
+/// @derived Engine/Binaries/ThirdParty/Simul/Win64/shaderbin/*.fxo (DXBC RDEF)
+priv fn ts_three(mut out: Vec<TsParam>, name: str, value: (f32, f32, f32)) {
+    let v: Vec<f32> = [value.0, value.1, value.2]
+    ts_floats(mut out, name, v.view_of())
+}
+
+/// @derived Engine/Binaries/ThirdParty/Simul/Win64/shaderbin/*.fxo (DXBC RDEF)
+priv fn ts_uints(mut out: Vec<TsParam>, name: str, x: u32, y: u32) {
+    let words: Vec<u32> = [x, y]
+    out.push(TsParam { name: name.clone(), words })
+}
+
+/// `(near-field numerator, max distance, depth scale, 0)`: the shaders' distance is
+/// `x / (depth * y + z)`, for reverse or forward projections alike.
+/// @derived SimulCrossPlatform_MD.dll simul::crossplatform::GetDepthToDistanceParameters
+pub fn ts_depth_to_distance(cam: TsCamera, max_distance_m: f32) -> Vec<f32> {
+    [cam.proj[14], max_distance_m, cam.proj[10] * max_distance_m, 0.0f32]
+}
+
+/// The light-space axes of the atmosphere's volumes: across, along and toward the light.
+/// @derived SimulSky_MD.dll BaseAtmosphericsRenderer::SetAtmosphericsConstants
+priv fn ts_light_axes(sun: (f32, f32, f32)) -> ((f32, f32, f32), (f32, f32, f32), (f32, f32, f32)) {
+    let light = ts_normalize(sun)
+    let x = ts_normalize(ts_cross((0.0f32, 1.0f32, 0.0f32), light))
+    let y = ts_normalize(ts_cross(light, x))
+    (x, y, light)
+}
+
+/// Clip space into the light-space volume: `invViewProj * [x y light]`.
+/// @derived SimulClouds_MD.dll BaseCloudRenderer::SetCloudPerViewConstants (ScatteringVolume matrix)
+priv fn ts_clip_to_volume(cam: TsCamera, sun: (f32, f32, f32)) -> Vec<f32> {
+    let (x, y, l) = ts_light_axes(sun)
+    let m: Vec<f32> = [
+        x.0, y.0, l.0, 0.0f32,
+        x.1, y.1, l.1, 0.0f32,
+        x.2, y.2, l.2, 0.0f32,
+        0.0f32, 0.0f32, 0.0f32, 1.0f32,
+    ]
+    let inv = ts_inv_view_proj(cam)
+    ts_mat_mul(inv.view_of(), m.view_of())
+}
+
+/// Vertical slices of the raymarch: the smallest count whose exponential spacing covers the
+/// cloud distance, made even.
+/// @derived SimulClouds_MD.dll BaseCloudRenderer::SetCloudPerViewConstants (halfClipSize)
+pub fn ts_half_clip_size(slices: u32, max_distance_m: f32, grid_step_m: f32) -> u32 {
+    let n = 4u32
+    for _i in 0u32..25u32 {
+        let size = n.to_f32()
+        let reach = size * (std.f32.pow(2.0f32, (slices.to_f32() / 1.42f32) / size) - 1.0f32)
+        if reach <= max_distance_m / grid_step_m { break }
+        n += 1u32
+    }
+    n + n % 2u32
+}
+
+/// `CloudPerViewConstants` of the raytrace pass.
+/// @derived SimulClouds_MD.dll BaseCloudRenderer::SetCloudPerViewConstants
+pub fn ts_cloud_view_constants(cam: TsCamera, sky: TsViewSky, mixed: TsMixedRes) -> Vec<TsParam> {
+    let out: Vec<TsParam> = []
+    let frustum = ts_frustum(cam)
+    let eye = ts_eye(cam)
+    let max_fade_m = sky.max_fade_distance_km * 1000.0f32
+    let max_cloud_m = sky.max_cloud_distance_km * 1000.0f32
+    let scale: Vec<f32> = [1.0f32, 1.0f32, 0.0f32, 0.0f32]
+    ts_floats(mut out, "viewportToTexRegionScaleBias", scale.view_of())
+    let step = 0.65f32 * 1000.0f32 * sky.cloud_width_km / sky.grid_width.to_f32()
+    let up_step = 1000.0f32 * sky.cloud_height_km / sky.grid_height.to_f32()
+    ts_three(mut out, "scaleOfGridCoords", (step, step, if up_step < step { up_step } else { step }))
+    let half: Vec<u32> = [ts_half_clip_size(sky.num_slices, max_cloud_m, step)]
+    out.push(TsParam { name: "halfClipSize", words: half })
+    let origin = sky.cloud_corner
+    ts_three(mut out, "gridOriginPos", (origin.0, origin.1, origin.2 + sky.cloud_height_km * 0.25f32))
+    ts_three(mut out, "viewPos", eye)
+    ts_floats(mut out, "invViewProj", ts_inv_view_proj(cam).view_of())
+    ts_floats(mut out, "clipPosToScatteringVolumeMatrix", ts_clip_to_volume(cam, sky.sun_dir).view_of())
+    let vp = ts_view_proj_at_origin(cam)
+    ts_floats(mut out, "worldViewProj", ts_transpose(vp.view_of()).view_of())
+    ts_floats(mut out, "depthToLinFadeDistParams", ts_depth_to_distance(cam, max_fade_m).view_of())
+    let tan: Vec<f32> = [frustum.tan_x, frustum.tan_y]
+    ts_floats(mut out, "tanHalfFov", tan.view_of())
+    ts_one(mut out, "exposure", 1.0f32)
+    ts_one(mut out, "maxCloudDistanceMetres", max_cloud_m)
+    ts_one(mut out, "nearZ", frustum.near / max_fade_m)
+    ts_one(mut out, "farZ", frustum.far / max_fade_m)
+    ts_one(mut out, "depthMix", 1.0f32 - std.f32.exp((0.0f32 - 10.0f32) * (sky.max_cloud_distance_km / sky.num_slices.to_f32())))
+    ts_floats(mut out, "mixedResTransformXYWH", ts_mixed_transform(mixed).view_of())
+    let centre: Vec<f32> = [eye.0, eye.1]
+    ts_floats(mut out, "rainCentre", centre.view_of())
+    ts_one(mut out, "rainRadius", 1000000.0f32)
+    out
+}
+
+/// World metres to the cloud shadow map: a sheared box `shadow_range_m` across, standing on the
+/// camera's line to the sun at cloud base and `cloud_height_km` tall.
+/// @derived SimulClouds_MD.dll BaseCloudRenderer::GetCloudShadowTexture, Matrix4x4::ObliqueToCartesianTransform
+pub fn ts_shadow_matrix(cam: TsCamera, sky: TsViewSky) -> Vec<f32> {
+    let eye = ts_eye(cam)
+    let s = sky.sun_dir
+    let clamped = ts_normalize((s.0, s.1, if s.2 > 0.1f32 { s.2 } else { 0.1f32 }))
+    let z = (clamped.0 / clamped.2, clamped.1 / clamped.2, 1.0f32)
+    let rise = sky.cloud_base_km * 1000.0f32 - eye.2
+    let at = (eye.0 + z.0 * rise, eye.1 + z.1 * rise, eye.2 + rise)
+    let up = (0.0f32, 0.0f32, 1.0f32)
+    let y = ts_normalize(ts_cross(z, up))
+    let x = ts_normalize(ts_cross(y, up))
+    let r = sky.shadow_range_m
+    let h = sky.cloud_height_km * 1000.0f32
+    [
+        x.0 * r, x.1 * r, 0.0f32, 0.0f32,
+        y.0 * r, y.1 * r, 0.0f32, 0.0f32,
+        z.0 * h, z.1 * h, h, 0.0f32,
+        at.0, at.1, at.2, 1.0f32,
+    ]
+}
+
+/// `CloudPerViewConstants` of the cloud shadow pass.
+/// @derived SimulClouds_MD.dll BaseCloudRenderer::SetCloudShadowPerViewConstants
+pub fn ts_cloud_shadow_constants(cam: TsCamera, sky: TsViewSky) -> Vec<TsParam> {
+    let out: Vec<TsParam> = []
+    ts_floats(mut out, "shadowMatrix", ts_shadow_matrix(cam, sky).view_of())
+    ts_one(mut out, "shadowRange", sky.shadow_range_m)
+    let size: Vec<u32> = [sky.shadow_texture_size]
+    out.push(TsParam { name: "shadowTextureSize", words: size })
+    out
+}
+
+/// `AtmosphericsUniforms`; `shadowing` is the near/far shadow pass, the only one that passes the
+/// cloud shadowing settings in.
+/// @derived SimulSky_MD.dll BaseAtmosphericsRenderer::SetAtmosphericsConstants, RenderLoss
+pub fn ts_atmosphere_uniforms(sky: TsViewSky, shadowing: bool) -> Vec<TsParam> {
+    let out: Vec<TsParam> = []
+    let (x, y, light) = ts_light_axes(sky.sun_dir)
+    ts_three(mut out, "lightDir", light)
+    ts_three(mut out, "mieRayleighRatio", sky.mie_rayleigh_ratio)
+    let zero: Vec<f32> = [0.0f32, 0.0f32]
+    ts_floats(mut out, "texelOffsets", zero.view_of())
+    ts_one(mut out, "hazeEccentricity", sky.haze_eccentricity)
+    ts_one(mut out, "mincloudShadowing", if shadowing { sky.min_cloud_shadowing } else { 0.0f32 })
+    ts_one(mut out, "maxcloudShadowing", if shadowing { sky.max_cloud_shadowing } else { 0.0f32 })
+    ts_one(mut out, "mincloudShadowingdistance", if shadowing { sky.min_cloud_shadowing_distance } else { 0.0f32 })
+    ts_one(mut out, "maxcloudShadowingdistance", if shadowing { sky.max_cloud_shadowing_distance } else { 0.0f32 })
+    ts_one(mut out, "cloudShadowSharpness", if shadowing { sky.cloud_shadow_sharpness } else { 0.0f32 })
+    ts_three(mut out, "cloudOrigin", sky.cloud_corner)
+    let across = 1.0f32 / (sky.cloud_width_km * 1000.0f32)
+    ts_three(mut out, "cloudScale", (across, across, 1.0f32 / (sky.cloud_height_km * 1000.0f32)))
+    ts_one(mut out, "overcast", sky.overcast)
+    ts_one(mut out, "maxFadeDistanceMetres", sky.max_fade_distance_km * 1000.0f32)
+    ts_three(mut out, "yAxis", y)
+    ts_three(mut out, "xAxis", x)
+    out
+}
+
+/// `AtmosphericsPerViewConstants`.
+/// @derived SimulSky_MD.dll BaseAtmosphericsRenderer::SetAtmosphericsPerViewConstants
+pub fn ts_atmosphere_view_constants(cam: TsCamera, sky: TsViewSky, mixed: TsMixedRes) -> Vec<TsParam> {
+    let out: Vec<TsParam> = []
+    let frustum = ts_frustum(cam)
+    let max_fade_m = sky.max_fade_distance_km * 1000.0f32
+    ts_floats(mut out, "invViewProj", ts_inv_view_proj(cam).view_of())
+    let width = sky.cloud_width_km * 1000.0f32
+    let cloud_to_world: Vec<f32> = [
+        width, 0.0f32, 0.0f32, 0.0f32,
+        0.0f32, width, 0.0f32, 0.0f32,
+        0.0f32, 0.0f32, sky.cloud_height_km * 1000.0f32, 0.0f32,
+        sky.cloud_corner.0, sky.cloud_corner.1, sky.cloud_corner.2, 1.0f32,
+    ]
+    let world_to_cloud = ts_inverse(cloud_to_world.view_of())
+    ts_floats(mut out, "invShadowMatrix", world_to_cloud.view_of())
+    ts_floats(mut out, "worldToCloudMatrix", world_to_cloud.view_of())
+    let uv: Vec<f32> = [1.0f32, 1.0f32, 0.0f32, 0.0f32]
+    ts_floats(mut out, "viewportToTexRegionScaleBias", uv.view_of())
+    ts_floats(mut out, "mixedResolutionTransformXYWH", ts_mixed_transform(mixed).view_of())
+    ts_floats(mut out, "depthToLinFadeDistParams", ts_depth_to_distance(cam, max_fade_m).view_of())
+    ts_three(mut out, "viewPosition", ts_eye(cam))
+    ts_one(mut out, "exposure", 1.0f32)
+    let tan: Vec<f32> = [frustum.tan_x, frustum.tan_y]
+    ts_floats(mut out, "tanHalfFov", tan.view_of())
+    ts_one(mut out, "nearZ", frustum.near / max_fade_m)
+    ts_one(mut out, "farZ", frustum.far / max_fade_m)
+    ts_one(mut out, "godraysIntensity", 0.0f32)
+    out
+}
+
+/// `MixedResolutionConstants` of one depth downscale step. The first step shifts its source by
+/// the jitter's whole pixels.
+/// @derived SimulClouds_MD.dll MixedResolutionCompositor::DownscaleDepth
+pub fn ts_mixed_resolution_constants(
+    cam: TsCamera,
+    sky: TsViewSky,
+    source: (u32, u32),
+    target: (u32, u32),
+    corner: (u32, u32),
+) -> Vec<TsParam> {
+    let out: Vec<TsParam> = []
+    let two: Vec<f32> = [2.0f32, 2.0f32]
+    ts_floats(mut out, "scale", two.view_of())
+    ts_floats(mut out, "depthToLinFadeDistParams", ts_depth_to_distance(cam, sky.max_fade_distance_km * 1000.0f32).view_of())
+    ts_uints(mut out, "source_dims", source.0, source.1)
+    ts_uints(mut out, "target_dims", target.0, target.1)
+    ts_uints(mut out, "source_offset", 0u32, 0u32)
+    ts_uints(mut out, "cornerOffset", corner.0, corner.1)
+    out
+}
+
+/// `HdrConstants` of the atmosphere composite.
+/// @derived SimulClouds_MD.dll BaseWeatherRenderer::CompositeCloudsToScreen
+pub fn ts_hdr_constants(cam: TsCamera, sky: TsViewSky, mixed: TsMixedRes) -> Vec<TsParam> {
+    let out: Vec<TsParam> = []
+    ts_floats(mut out, "clipPosToScatteringVolumeMatrix", ts_clip_to_volume(cam, sky.sun_dir).view_of())
+    ts_floats(mut out, "invViewProj", ts_inv_view_proj(cam).view_of())
+    let uv: Vec<f32> = [1.0f32, 1.0f32, 0.0f32, 0.0f32]
+    ts_floats(mut out, "viewportToTexRegionScaleBias", uv.view_of())
+    ts_floats(mut out, "fullResToLowResTransformXYWH", ts_full_to_low(mixed).view_of())
+    ts_one(mut out, "exposure", sky.exposure)
+    ts_one(mut out, "gamma", sky.gamma)
+    let colour: Vec<f32> = [sky.colour_multiplier.0, sky.colour_multiplier.1, sky.colour_multiplier.2, 1.0f32]
+    ts_floats(mut out, "colorMultiplier", colour.view_of())
+    ts_floats(mut out, "depthToLinFadeDistParams", ts_depth_to_distance(cam, sky.max_fade_distance_km * 1000.0f32).view_of())
+    ts_uints(mut out, "lowResDims", mixed.low_width, mixed.low_height)
+    ts_uints(mut out, "fullResDims", mixed.width, mixed.height)
+    out
+}
+
+/// `EarthShadowUniforms` of the illumination buffer (`illumination_height` rows).
+/// @derived SimulSky_MD.dll BaseSkyRenderer::SetIlluminationConstants, Sky::GetEarthShadow
+pub fn ts_earth_shadow_constants(cam: TsCamera, sky: TsViewSky, illumination_height: u32) -> Vec<TsParam> {
+    let out: Vec<TsParam> = []
+    let sun = sky.sun_dir
+    let alt_km = ts_eye(cam).2 / 1000.0f32
+    let radius = sky.planet_radius_km
+    let normal = ts_normalize(ts_cross(ts_cross(sun, (0.0f32, 0.0f32, 1.0f32)), sun))
+    let below = (alt_km / radius + 1.0f32) * normal.2
+    let terminator = if sun.2 < 0.0f32 { (1.0f32 - below) * radius }
+        else { -1.0e23f32 }
+    let horizon = if alt_km > 0.0f32 { 0.0f32 - std.f32.acos(radius / (radius + alt_km)) } else { 0.0f32 }
+    let night = sun.2 <= 0.0f32 - std.f32.sin(horizon)
+    let from_sun = (0.0f32 - (radius + alt_km)) * std.f32.sin(std.f32.asin(sun.2))
+    let distance = if sun.2 < 0.0f32 && terminator > from_sun { terminator } else { from_sun }
+    ts_three(mut out, "sunDir", sun)
+    ts_one(mut out, "radiusOnCylinder", if night { below } else { 1.1f32 })
+    ts_three(mut out, "earthShadowNormal", normal)
+    ts_one(mut out, "maxFadeDistance", sky.max_fade_distance_km / radius)
+    let size: Vec<f32> = [180.0f32, illumination_height.to_f32()]
+    ts_floats(mut out, "targetTextureSize", size.view_of())
+    ts_one(mut out, "terminatorDistance", distance / sky.max_fade_distance_km)
+    out
+}
+
+/// The frame of a disc in direction `d`: across, up and toward it.
+/// @derived SimulSky_MD.dll BaseSkyRenderer::SetConstantsForPlanet
+priv fn ts_disc_rows(d: (f32, f32, f32)) -> Vec<f32> {
+    let n = ts_normalize(d)
+    let azimuth = std.f32.atan2(n.0, n.1)
+    let elevation = std.f32.asin(n.2)
+    let turn = 3.14159f32 - azimuth
+    let tilt = 1.570795f32 - elevation
+    let c = std.f32.cos(turn)
+    let s = std.f32.sin(turn)
+    let ct = std.f32.cos(tilt)
+    let st = std.f32.sin(tilt)
+    [
+        c, s, 0.0f32, 0.0f32,
+        (0.0f32 - ct) * s, ct * c, st, 0.0f32,
+        st * s, (0.0f32 - st) * c, ct, 0.0f32,
+        0.0f32, 0.0f32, 0.0f32, 1.0f32,
+    ]
+}
+
+/// `SkyConstants` of a disc at direction `at`, lit from the sun.
+/// @derived SimulSky_MD.dll BaseSkyRenderer::SetConstantsForPlanet
+priv fn ts_disc_constants(
+    cam: TsCamera,
+    at: (f32, f32, f32),
+    light: (f32, f32, f32),
+    colour: (f32, f32, f32),
+    colour_w: f32,
+    radius_arcmin: f32,
+    glow: f32,
+) -> Vec<TsParam> {
+    let out: Vec<TsParam> = []
+    let rows = ts_disc_rows(at)
+    let vp = ts_view_proj_at_origin(cam)
+    ts_floats(mut out, "worldViewProj", ts_mat_mul(rows.view_of(), vp.view_of()).view_of())
+    let local: Vec<f32> = [
+        rows[0] * light.0 + rows[1] * light.1 + rows[2] * light.2,
+        rows[4] * light.0 + rows[5] * light.1 + rows[6] * light.2,
+        rows[8] * light.0 + rows[9] * light.1 + rows[10] * light.2,
+        1.0e15f32,
+    ]
+    ts_floats(mut out, "lightDir", local.view_of())
+    let uv: Vec<f32> = [1.0f32, 1.0f32, 0.0f32, 0.0f32]
+    ts_floats(mut out, "viewportToTexRegionScaleBias", uv.view_of())
+    ts_three(mut out, "eyePosition", ts_eye(cam))
+    let c: Vec<f32> = [colour.0, colour.1, colour.2, colour_w]
+    ts_floats(mut out, "colour", c.view_of())
+    ts_one(mut out, "radiusRadians", radius_arcmin / 60.0f32 * 3.1415927f32 / 180.0f32)
+    ts_one(mut out, "isForwardDepth", if ts_frustum(cam).reverse { 0.0f32 } else { 1.0f32 })
+    ts_one(mut out, "glowRadiusMultiple", glow)
+    out
+}
+
+/// The sun's disc: its radiance scaled so the brightest channel does not exceed `1 / exposure`,
+/// with the scale that was taken out kept in `colour.w` (at most 150000).
+/// @derived SimulSky_MD.dll BaseSkyRenderer::RenderSun
+pub fn ts_sun_constants(cam: TsCamera, sky: TsViewSky) -> Vec<TsParam> {
+    let r = sky.sun_irradiance.0 * 14556.041f32
+    let g = sky.sun_irradiance.1 * 14556.041f32
+    let b = sky.sun_irradiance.2 * 14556.041f32
+    let top = std.f32.max(r, std.f32.max(g, b))
+    let scale = sky.exposure * top
+    let colour = if scale <= 1.0f32 { (r, g, b) } else { (r / scale, g / scale, b / scale) }
+    let w = std.f32.min(if scale <= 1.0f32 { 1.0f32 } else { scale }, 150000.0f32)
+    ts_disc_constants(cam, sky.sun_dir, sky.sun_dir, colour, w, sky.sun_radius_arcmin, 12.0f32)
+}
+
+/// The moon's disc.
+/// @derived SimulSky_MD.dll BaseSkyRenderer::RenderPlanet
+pub fn ts_moon_constants(cam: TsCamera, sky: TsViewSky) -> Vec<TsParam> {
+    ts_disc_constants(cam, sky.moon_dir, sky.sun_dir, sky.moon_colour, 1.0f32, sky.moon_radius_arcmin, 1.0f32)
+}
+
+/// Writes each constant the program has; names it lacks are other passes' members of the buffer.
+/// @derived ID3D11DeviceContext::PSSetConstantBuffers (stock TrueSKY frame)
+pub fn ts_apply(mut k: TsProgram, params: [TsParam]) {
+    for i in 0..params.len() {
+        let _ = ts_set_words(mut k, params[i].name.clone(), params[i].words.view_of())
+    }
+}
