@@ -10,7 +10,7 @@ out=$(bash tools/world.sh "dino books" \
   give:DinoBook_Metal "cheat:SummonTamed Raptor_Character_BP" give:RaptorSaddle give:PrimalItemResource_Wood=20 \
   "put:RaptorSaddle={Raptor}=on" "put:Wood={Raptor}" \
   'server:put|creature:{Raptor}||TamedAggressionLevel|{"Int":2}' 'server:put|creature:{Raptor}||FollowStoppingDistance|{"UInt":3}' \
-  'server:put|creature:{Raptor}||bIgnoreAllWhistles|{"Bool":true}' 'server:put|creature:{Raptor}||TamedFollowTarget|"Nothing"' \
+  'server:put|creature:{Raptor}||bIgnoreAllWhistles|{"Bool":true}' \
   "$items" 'want:RaptorSaddle_C" | true' want:Wood_C \
   "$values" \
   use:DinoBook_Metal wait:700 get:player.holding want:DinoBook_Metal get:mod.book "want:open 1" \
