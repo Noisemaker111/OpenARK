@@ -29,22 +29,17 @@ priv fn umg_compute_desired_size(
         return (n.brush.image_w * ui_scale, n.brush.image_h * ui_scale)
     }
     if cls == "TextBlock" || cls == "PrimalRichTextBlock" || cls == "EditableTextBox" || cls == "MultiLineEditableTextBox" {
-        if bank.asked_text_size is .Some((w, h)) {
-            let p = n.content_padding
-            return ((w + p.left + p.right) * ui_scale, (h + p.top + p.bottom) * ui_scale)
-        }
-        let key = umg_ascii_lower(n.font.font_path)
-        let sample = if !n.text.is_empty() { n.text } else { n.hint_text }
-        if bank.font_index.lookup(key) is .Some(fi) {
-            let f = bank.fonts[fi]
-            let sc = umg_compute_font_scale(f, n.font, ui_scale)
-            let w = umg_measure_text_line_px(f, sample, sc)
-            let h = f.native_line_height() * sc
-            let pad_w = (n.content_padding.left + n.content_padding.right) * ui_scale
-            let pad_h = (n.content_padding.top + n.content_padding.bottom) * ui_scale
-            return (w + pad_w, h + pad_h)
-        }
-        return (48.0f32 * ui_scale, 24.0f32 * ui_scale)
+        return umg_text_size(n, bank, ui_scale)
+    }
+    if cls == "ComboBoxString" {
+        // The chosen words beside the arrow, both in a button.
+        let (w, h) = umg_text_size(n, bank, ui_scale)
+        let arrow = 2.0f32 * UMG_COMBO_ARROW_EDGE
+        let b = n.button_padding
+        return (
+            w + (n.fill_brush.image_w + arrow + b.left + b.right) * ui_scale,
+            std.f32.max(h, (n.fill_brush.image_h + arrow) * ui_scale) + (b.top + b.bottom) * ui_scale,
+        )
     }
     if cls == "SizeBox" {
         // SBox::ComputeDesiredSize @ 0x1424cc5b0: if child is Collapsed, return (0, 0)
@@ -132,25 +127,20 @@ priv fn umg_compute_desired_size(
         let cn = doc.nodes[cid]
         if !cn.visibility.takes_layout_space() { return (0.0f32, 0.0f32) }
         let (cw, ch) = umg_compute_desired_size(doc, cid, bank, ui_scale, depth + 1u32)
-        let p = cn.slot.padding
-        return (cw + (p.left + p.right) * ui_scale, ch + (p.top + p.bottom) * ui_scale)
+        // ARK leaves the padding of the shown one's place out here, though it does set it that far in.
+        return (cw, ch)
     }
-    if cls == "DataListPanel" && n.data_list_cols > 0u32 {
-        let vis_n = 0u64
-        for i in 0..n.children.len() {
-            if doc.nodes[n.children[i]].visibility.takes_layout_space() { vis_n += 1u64 }
-        }
-        let cols = n.data_list_cols.to_u64()
-        let rows = if vis_n == 0u64 { 1u64 } else { (vis_n + cols - 1u64) / cols }
-        let ml = if n.data_list_use_pad_as_margin { n.data_list_pad_x } else { n.data_list_margin.left }
-        let mr = if n.data_list_use_pad_as_margin { n.data_list_pad_x } else { n.data_list_margin.right }
-        let mt = if n.data_list_use_pad_as_margin { n.data_list_pad_y } else { n.data_list_margin.top }
-        let mb = if n.data_list_use_pad_as_margin { n.data_list_pad_y } else { n.data_list_margin.bottom }
-        let gw = (cols.to_f32() * n.data_list_item_w + ml + mr + (cols - 1u64).to_f32() * n.data_list_pad_x) * ui_scale
-        let gh = (rows.to_f32() * n.data_list_item_h + mt + mb + (rows - 1u64).to_f32() * n.data_list_pad_y) * ui_scale
-        return (gw, gh)
+    if cls == "DataListPanel" { return umg_scroll_inside(doc, n, umg_child_sizes(doc, n, bank, ui_scale, depth), ui_scale) }
+    if n.scroll is .Some(st) {
+        return umg_scroll_size(st, umg_scroll_inside(doc, n, umg_child_sizes(doc, n, bank, ui_scale, depth), ui_scale), ui_scale)
     }
-    if cls == "VerticalBox" || cls == "ScrollBox" {
+    if cls == "UniformGridPanel" { return umg_even_grid_size(doc, n, umg_child_sizes(doc, n, bank, ui_scale, depth), ui_scale) }
+    if cls == "GridPanel" {
+        let cells = umg_grid_cells(doc, n, umg_child_sizes(doc, n, bank, ui_scale, depth), ui_scale)
+        return (umg_grid_reach(cells.cols, 0i32, cells.cols.len().to_i32()).1, umg_grid_reach(cells.rows, 0i32, cells.rows.len().to_i32()).1)
+    }
+    if n.own_size is .Some((w, h)) { return (w * ui_scale, h * ui_scale) }
+    if cls == "VerticalBox" {
         // ComputeDesiredSizeForBox<1> @ 0x1423d6cf0
         let max_w = 0.0f32
         let sum_h = 0.0f32
@@ -192,10 +182,65 @@ priv fn umg_compute_desired_size(
         }
         let (cw, ch) = umg_compute_desired_size(doc, cid, bank, ui_scale, depth + 1u32)
         let pad = umg_inner_padding(n)
-        let spad = cn.slot.padding
+        let spad = umg_slot_padding(n, cn)
         return (cw + (pad.left + pad.right + spad.left + spad.right) * ui_scale, ch + (pad.top + pad.bottom + spad.top + spad.bottom) * ui_scale)
     }
-    (n.brush.image_w * ui_scale, n.brush.image_h * ui_scale)
+    // Nothing inside: a button is as large as its picture, a border as its own padding, anything else has no size.
+    if umg_inner_is_button(cls) { return (n.brush.image_w * ui_scale, n.brush.image_h * ui_scale) }
+    if cls == "Border" || cls == "InventoryPanelContainerWidget" {
+        return (2.0f32 * UMG_EMPTY_BORDER_EDGE * ui_scale, 2.0f32 * UMG_EMPTY_BORDER_EDGE * ui_scale)
+    }
+    (0.0f32, 0.0f32)
+}
+
+/// A border's padding on each side until its content's place sets another.
+/// @derived SBorder::FArguments::FArguments, SBorder::Construct (ShooterGame.pdb)
+pub const UMG_EMPTY_BORDER_EDGE: f32 = 2.0f32
+
+/// @derived SButton::ComputeDesiredSize (ShooterGame.pdb)
+priv fn umg_inner_is_button(cls: str) -> bool {
+    cls == "Button" || cls == "CustomButtonWidget" || cls == "DataListEntryButton_PrimalItem" || umg_is_entry(cls)
+}
+
+/// Around the arrow of a combo box.
+/// @derived SComboButton::Construct (ShooterGame.pdb)
+const UMG_COMBO_ARROW_EDGE: f32 = 2.0f32
+
+/// What an element's words ask for in its font, with its padding.
+/// @derived STextBlock::ComputeDesiredSize (ShooterGame.pdb)
+priv fn umg_text_size(n: UmgWidgetNode, bank: UmgAssetBank, ui_scale: f32) -> (f32, f32) {
+    if bank.asked_text_size is .Some((w, h)) {
+        let p = n.content_padding
+        return ((w + p.left + p.right) * ui_scale, (h + p.top + p.bottom) * ui_scale)
+    }
+    let key = umg_ascii_lower(n.font.font_path)
+    let sample = if !n.text.is_empty() { n.text } else { n.hint_text }
+    if bank.font_index.lookup(key) is .Some(fi) {
+        let f = bank.fonts[fi]
+        let sc = umg_compute_font_scale(f, n.font, ui_scale)
+        let w = umg_measure_text_line_px(f, sample, sc)
+        let h = f.native_line_height() * sc
+        let pad_w = (n.content_padding.left + n.content_padding.right) * ui_scale
+        let pad_h = (n.content_padding.top + n.content_padding.bottom) * ui_scale
+        return (w + pad_w, h + pad_h)
+    }
+    (48.0f32 * ui_scale, 24.0f32 * ui_scale)
+}
+
+/// What each child asks for, in order.
+/// @derived SWidget::CacheDesiredSize (ShooterGame.pdb)
+priv fn umg_child_sizes(doc: UmgDocument, n: UmgWidgetNode, bank: UmgAssetBank, ui_scale: f32, depth: u32) -> Vec<(f32, f32)> {
+    let out = Vec.with_capacity<(f32, f32)>(n.children.len())
+    for i in 0..n.children.len() { out.push(umg_compute_desired_size(doc, n.children[i], bank, ui_scale, depth + 1u32)) }
+    out
+}
+
+/// The padding of a child's place, where its parent heeds it: a scale box never hands it over, and neither does a list's button,
+/// which takes only how its content is aligned.
+/// @derived UScaleBoxSlot::BuildSlot, UCustomCanvasWidget::RebuildWidget (ShooterGame.pdb)
+pub fn umg_slot_padding(n: UmgWidgetNode, child: UmgWidgetNode) -> UmgMargin {
+    if n.class_name == "ScaleBox" || n.class_name == "DataListEntryButton_PrimalItem" || umg_is_entry(n.class_name) { return UmgMargin.zero() }
+    child.slot.padding
 }
 
 /// Exact ARK `URendererSettings::GetDPIScaleBasedOnSize @ 0x142c3e3f0` (`UIScaleRule=SmallestCurve`).
@@ -701,7 +746,7 @@ priv fn umg_emit_straight(
         return
     }
 
-    let inside = rect.inset(umg_scale_margin(umg_inner_padding(n), child_ui_scale)).inset(umg_scale_margin(doc.nodes[n.children[0]].slot.padding, child_ui_scale))
+    let inside = rect.inset(umg_scale_margin(umg_inner_padding(n), child_ui_scale)).inset(umg_scale_margin(umg_slot_padding(n, doc.nodes[n.children[0]]), child_ui_scale))
     let child_clip = umg_inside_clip(n, is_btn, clip_in, rect, inside)
     if !asked && (child_clip.w <= 0.5f32 || child_clip.h <= 0.5f32) {
         return
@@ -738,6 +783,12 @@ priv fn umg_layout_panel_children(
     let child_base_tint = UmgColor.mul(node_tint, active_child_tint)
     let child_fg = if cls == "Border" || is_btn { UmgColor.mul(foreground_col, active_child_tint) } else { foreground_col }
     let inner_rect = rect.inset(umg_scale_margin(umg_inner_padding(n), child_ui_scale))
+    // What scrolls stands one after the other, or in lines when its asset says how many go in one.
+    let stacked = (n.scroll.is_some() || cls == "DataListPanel") && n.data_list_cols == 0u32
+    if n.scroll is .Some(st) {
+        let inside = umg_scroll_inside(doc, n, umg_child_sizes(doc, n, bank, child_ui_scale, depth), child_ui_scale)
+        inner_rect = umg_scroll_parts(st, inner_rect, inside, child_ui_scale).0
+    }
     if cls == "CanvasPanel" {
         // Exact SConstraintCanvas::OnArrangeChildren @ 0x14287bda0:
         // Stable-sort children by Slot.ZOrder before arranging!
@@ -782,7 +833,7 @@ priv fn umg_layout_panel_children(
         return
     }
 
-    if cls == "VerticalBox" || cls == "ScrollBox" {
+    if cls == "VerticalBox" || (stacked && !n.data_list_horizontal) {
         // Exact SBoxPanel::OnArrangeChildren @ 0x1423c7a10 -> ArrangeChildrenAlong<1> @ 0x1423d6520
         let non_fill_total = 0.0f32
         let fill_weight = 0.0f32
@@ -827,7 +878,7 @@ priv fn umg_layout_panel_children(
         return
     }
 
-    if cls == "HorizontalBox" {
+    if cls == "HorizontalBox" || stacked {
         // Exact SBoxPanel::OnArrangeChildren @ 0x1423c7a10 -> ArrangeChildrenAlong<0> @ 0x1423d5f00
         let non_fill_total = 0.0f32
         let fill_weight = 0.0f32
@@ -872,7 +923,7 @@ priv fn umg_layout_panel_children(
         return
     }
 
-    if cls == "DataListPanel" && n.data_list_cols > 0u32 {
+    if cls == "DataListPanel" || n.scroll.is_some() {
         // Exact SScrollPanel::OnArrangeChildren @ 0x1424d4d10 +
         // CalculateWrappingAlignment @ 0x1424d55a0 + CalculateItemPosition @ 0x1424d4b70
         let cols = n.data_list_cols.to_u64()
@@ -960,93 +1011,18 @@ priv fn umg_layout_other_panels(
 ) needs { std.sys.Fs } {
     if cls == "GridPanel" {
         // Exact SGridPanel::OnArrangeChildren @ 0x1424cf9c0
-        let max_row = 0i32
-        let max_col = 0i32
-        for i in 0..n.children.len() {
-            let cn = doc.nodes[n.children[i]]
-            if !cn.visibility.takes_layout_space() { continue }
-            let er = cn.slot.grid_row + cn.slot.grid_row_span - 1i32
-            let ec = cn.slot.grid_col + cn.slot.grid_col_span - 1i32
-            if er > max_row { max_row = er }
-            if ec > max_col { max_col = ec }
-        }
-        let num_rows = (max_row + 1i32).to_u64()
-        let num_cols = (max_col + 1i32).to_u64()
-        let col_auto = Vec.filled(num_cols, 0.0f32)
-        let row_auto = Vec.filled(num_rows, 0.0f32)
-        let child_des_w = Vec.with_capacity<f32>(n.children.len())
-        let child_des_h = Vec.with_capacity<f32>(n.children.len())
-        for i in 0..n.children.len() {
-            let cid = n.children[i]
-            let cn = doc.nodes[cid]
-            let (dw, dh) = umg_compute_desired_size(doc, cid, bank, child_ui_scale, depth + 1u32)
-            child_des_w.push(dw)
-            child_des_h.push(dh)
-            if !cn.visibility.takes_layout_space() { continue }
-            let pad = umg_scale_margin(cn.slot.padding, child_ui_scale)
-            let c_idx = cn.slot.grid_col.to_u64()
-            let r_idx = cn.slot.grid_row.to_u64()
-            if cn.slot.grid_col_span == 1i32 && c_idx < num_cols {
-                let tw = dw + pad.left + pad.right
-                if tw > col_auto[c_idx] { col_auto[c_idx] = tw }
-            }
-            if cn.slot.grid_row_span == 1i32 && r_idx < num_rows {
-                let th = dh + pad.top + pad.bottom
-                if th > row_auto[r_idx] { row_auto[r_idx] = th }
-            }
-        }
-        let rem_w = inner_rect.w
-        let sum_cf = 0.0f32
-        for c in 0..num_cols {
-            let cf = if c < n.grid_col_fill.len() { n.grid_col_fill[c] } else { 0.0f32 }
-            if cf > 0.0f32 { sum_cf += cf } else { rem_w -= col_auto[c] }
-        }
-        if rem_w < 0.0f32 { rem_w = 0.0f32 }
-        let col_w = Vec.with_capacity<f32>(num_cols)
-        let col_x = Vec.with_capacity<f32>(num_cols)
-        let acc_x = inner_rect.x
-        for c in 0..num_cols {
-            let cf = if c < n.grid_col_fill.len() { n.grid_col_fill[c] } else { 0.0f32 }
-            let w = if cf > 0.0f32 && sum_cf > 0.0f32 { (cf / sum_cf) * rem_w } else { col_auto[c] }
-            col_x.push(acc_x)
-            col_w.push(w)
-            acc_x += w
-        }
-        let rem_h = inner_rect.h
-        let sum_rf = 0.0f32
-        for r in 0..num_rows {
-            let rf = if r < n.grid_row_fill.len() { n.grid_row_fill[r] } else { 0.0f32 }
-            if rf > 0.0f32 { sum_rf += rf } else { rem_h -= row_auto[r] }
-        }
-        if rem_h < 0.0f32 { rem_h = 0.0f32 }
-        let row_h = Vec.with_capacity<f32>(num_rows)
-        let row_y = Vec.with_capacity<f32>(num_rows)
-        let acc_y = inner_rect.y
-        for r in 0..num_rows {
-            let rf = if r < n.grid_row_fill.len() { n.grid_row_fill[r] } else { 0.0f32 }
-            let h = if rf > 0.0f32 && sum_rf > 0.0f32 { (rf / sum_rf) * rem_h } else { row_auto[r] }
-            row_y.push(acc_y)
-            row_h.push(h)
-            acc_y += h
-        }
+        let sizes = umg_child_sizes(doc, n, bank, child_ui_scale, depth)
+        let needs = umg_grid_cells(doc, n, sizes, child_ui_scale)
+        let cols = umg_grid_share(needs.cols, n.grid_col_fill, inner_rect.w)
+        let rows = umg_grid_share(needs.rows, n.grid_row_fill, inner_rect.h)
         for i in 0..n.children.len() {
             let cid = n.children[i]
             let cn = doc.nodes[cid]
             if !cn.visibility.is_drawn() { continue }
-            let c0 = cn.slot.grid_col.to_u64()
-            let r0 = cn.slot.grid_row.to_u64()
-            let span_w = 0.0f32
-            for sc in 0..cn.slot.grid_col_span.to_u64() {
-                if c0 + sc < num_cols { span_w += col_w[c0 + sc] }
-            }
-            let span_h = 0.0f32
-            for sr in 0..cn.slot.grid_row_span.to_u64() {
-                if r0 + sr < num_rows { span_h += row_h[r0 + sr] }
-            }
-            let sx = if c0 < num_cols { col_x[c0] } else { inner_rect.x }
-            let sy = if r0 < num_rows { row_y[r0] } else { inner_rect.y }
+            let (dx, w) = umg_grid_reach(cols, cn.slot.grid_col, cn.slot.grid_col_span)
+            let (dy, h) = umg_grid_reach(rows, cn.slot.grid_row, cn.slot.grid_row_span)
             let pad = umg_scale_margin(cn.slot.padding, child_ui_scale)
-            let crect = umg_align_rect_in_slot_padded(UmgRect.new(sx, sy, span_w, span_h), child_des_w[i], child_des_h[i], pad, cn.slot.h_align, cn.slot.v_align)
+            let crect = umg_align_rect_in_slot_padded(UmgRect.new(inner_rect.x + dx, inner_rect.y + dy, w, h), sizes[i].0, sizes[i].1, pad, cn.slot.h_align, cn.slot.v_align)
             umg_layout_and_emit_clipped(doc, cid, crect, umg_child_clip(n, cn, child_clip, crect, child_ui_scale), child_base_tint, child_fg, z, child_ui_scale, content_root, mut bank, mut quads, mut out_rects, mut out_hits, depth + 1u32)
         }
         return
@@ -1084,21 +1060,17 @@ priv fn umg_layout_other_panels(
     }
 
     if cls == "ScaleBox" {
-        // Exact SScaleBox::OnArrangeChildren @ 0x142884fa0:
-        // Computes content_scale honoring Stretch + StretchDirection, multiplies child's Geometry.Scale by content_scale,
-        // and aligns the scaled child via exact HAlign/VAlign + slot padding!
+        // SScaleBox::OnArrangeChildren @ 0x142884fa0: the child keeps the size it asks for and is enlarged or shrunk as one picture.
         let cid = n.children[0]
         let cn = doc.nodes[cid]
         if !cn.visibility.is_drawn() { return }
-        let pad = umg_scale_margin(cn.slot.padding, child_ui_scale)
         if n.scale_stretch == UMG_STRETCH_FILL {
-            let avail = inner_rect.inset(pad)
-            umg_layout_and_emit_clipped(doc, cid, avail, child_clip, child_base_tint, child_fg, z, child_ui_scale, content_root, mut bank, mut quads, mut out_rects, mut out_hits, depth + 1u32)
+            umg_layout_and_emit_clipped(doc, cid, inner_rect, child_clip, child_base_tint, child_fg, z, child_ui_scale, content_root, mut bank, mut quads, mut out_rects, mut out_hits, depth + 1u32)
             return
         }
         let (dw, dh) = umg_compute_desired_size(doc, cid, bank, child_ui_scale, depth + 1u32)
         let content_scale = 1.0f32
-        if dw > 0.001f32 && dh > 0.001f32 {
+        if dw != 0.0f32 && dh != 0.0f32 {
             if n.scale_stretch == UMG_STRETCH_SCALE_TO_FIT {
                 content_scale = std.f32.min(inner_rect.w / dw, inner_rect.h / dh)
             } else if n.scale_stretch == UMG_STRETCH_SCALE_TO_FILL {
@@ -1110,23 +1082,11 @@ priv fn umg_layout_other_panels(
                 content_scale = 1.0f32
             }
         }
-        let scaled_w = dw * content_scale
-        let scaled_h = dh * content_scale
-        let ox = match cn.slot.h_align {
-            .Left => pad.left
-            .Center => (inner_rect.w - scaled_w) * 0.5f32 + pad.left - pad.right
-            .Right => inner_rect.w - scaled_w - pad.right
-            .Fill => pad.left
-        }
-        let oy = match cn.slot.v_align {
-            .Top => pad.top
-            .Center => (inner_rect.h - scaled_h) * 0.5f32 + pad.top - pad.bottom
-            .Bottom => inner_rect.h - scaled_h - pad.bottom
-            .Fill => pad.top
-        }
-        let fw = if cn.slot.h_align == .Fill && n.scale_stretch == UMG_STRETCH_NONE { inner_rect.w - pad.left - pad.right } else { scaled_w }
-        let fh = if cn.slot.v_align == .Fill && n.scale_stretch == UMG_STRETCH_NONE { inner_rect.h - pad.top - pad.bottom } else { scaled_h }
-        let crect = UmgRect.new(inner_rect.x + ox, inner_rect.y + oy, fw, fh)
+        let w = dw * content_scale
+        let h = dh * content_scale
+        let ox = match cn.slot.h_align { .Left | .Fill => 0.0f32, .Center => (inner_rect.w - w) * 0.5f32, .Right => inner_rect.w - w }
+        let oy = match cn.slot.v_align { .Top | .Fill => 0.0f32, .Center => (inner_rect.h - h) * 0.5f32, .Bottom => inner_rect.h - h }
+        let crect = UmgRect.new(inner_rect.x + ox, inner_rect.y + oy, w, h)
         umg_layout_and_emit_clipped(doc, cid, crect, umg_child_clip(n, cn, child_clip, crect, child_ui_scale * content_scale), child_base_tint, child_fg, z, child_ui_scale * content_scale, content_root, mut bank, mut quads, mut out_rects, mut out_hits, depth + 1u32)
         return
     }
@@ -1157,7 +1117,7 @@ priv fn umg_layout_other_panels(
         let cid = n.children[i]
         let cn = doc.nodes[cid]
         if !cn.visibility.is_drawn() { continue }
-        let pad = umg_scale_margin(cn.slot.padding, child_ui_scale)
+        let pad = umg_scale_margin(umg_slot_padding(n, cn), child_ui_scale)
         let (dw, dh) = if cn.slot.h_align != .Fill || cn.slot.v_align != .Fill {
             umg_compute_desired_size(doc, cid, bank, child_ui_scale, depth + 1u32)
         } else {
