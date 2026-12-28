@@ -18,6 +18,8 @@ struct Object {
     spawn_location: Option<[f64; 3]>,
     /// Where it was last said to be.
     at: Option<[f64; 3]>,
+    /// Which way it was last said to face, in degrees.
+    facing: Option<f64>,
     previous_weapon: Option<u32>,
     channel: Option<u32>,
     component: Option<(u32, String)>,
@@ -50,6 +52,8 @@ struct World {
     /// The game's own files the server gave a number, by number and by path in lower case.
     files: HashMap<u32, String>,
     numbers: HashMap<String, u32>,
+    /// The creature the shot being sent struck in the recording.
+    struck: Option<u32>,
 }
 
 struct Item {
@@ -184,6 +188,7 @@ impl World {
         if let Some(obj) = self.objects.get_mut(&id) {
             if event.kind == "spawn" { obj.at = obj.spawn_location; }
             if let Some(at) = event.props.get("ReplicatedMovement").and_then(moved_to) { obj.at = Some(at); }
+            if let Some(yaw) = event.props.get("ReplicatedMovement").and_then(turned_to) { obj.facing = Some(yaw); }
             for (name, value) in &event.props {
                 if matches!(
                     name.as_str(),
@@ -275,23 +280,35 @@ impl World {
             && retiring.channel.is_some() && retiring.component.is_none()).then_some(old)
     }
 
-    /// A player aims at the creature they see. A shot the recorded player sent at one goes to the same one where the server under
-    /// test has it by then, missing its middle by as much as theirs did. A shot at nothing goes where it went.
+    /// A player aims at the creature they see. A shot that struck one in the recording goes for the thick of the same one's body,
+    /// where the server under test has it by then and facing as it faces there. One that only passed near a creature passes the same
+    /// one as near. A shot at nothing goes where it went.
     fn aim(&self, live: &World, name: &str, args: &mut [PropValue]) {
         if name != "ServerFireProjectile" { return }
         let [PropValue::Vector(from), PropValue::Vector(way), ..] = args else { return };
         let eye = [from.x, from.y, from.z].map(f64::from);
         let dir = [way.x, way.y, way.z].map(f64::from);
-        let hit = self.objects.iter().filter(|(_, o)| o.component.is_none() && o.class.contains("Character_BP")).filter_map(|(id, o)| {
-            let at = o.at?;
-            let along: f64 = (0..3).map(|k| (at[k] - eye[k]) * dir[k]).sum();
-            let on: [f64; 3] = std::array::from_fn(|k| eye[k] + dir[k] * along);
-            let off = (0..3).map(|k| (at[k] - on[k]).powi(2)).sum::<f64>().sqrt();
-            (along > 0.0 && off < AIMED_CM).then_some((off, *id, at, on))
-        }).min_by(|a, b| a.0.total_cmp(&b.0));
-        let Some((_, id, theirs, on)) = hit else { return };
-        let Some(ours) = self.resolve(id, live).and_then(|id| live.objects.get(&id)?.at) else { return };
-        let to: [f64; 3] = std::array::from_fn(|k| on[k] + ours[k] - theirs[k] - eye[k]);
+        let in_replay = |id: u32| self.resolve(id, live).and_then(|id| live.objects.get(&id));
+        let at_the_body = self.struck.and_then(|id| {
+            let ours = in_replay(id)?;
+            let (at, [ahead, right, up]) = (ours.at?, thick_of(&self.objects.get(&id)?.class)?);
+            // One that never said which way it faces is aimed at through its middle.
+            let (sin, cos) = ours.facing.map_or((0.0, 0.0), |yaw| yaw.to_radians().sin_cos());
+            Some([at[0] + ahead * cos - right * sin, at[1] + ahead * sin + right * cos, at[2] + up])
+        });
+        let as_near = || {
+            let (_, id, theirs, on) = self.objects.iter().filter(|(_, o)| o.component.is_none() && o.class.contains("Character_BP")).filter_map(|(id, o)| {
+                let at = o.at?;
+                let along: f64 = (0..3).map(|k| (at[k] - eye[k]) * dir[k]).sum();
+                let on: [f64; 3] = std::array::from_fn(|k| eye[k] + dir[k] * along);
+                let off = (0..3).map(|k| (at[k] - on[k]).powi(2)).sum::<f64>().sqrt();
+                (along > 0.0 && off < AIMED_CM).then_some((off, *id, at, on))
+            }).min_by(|a, b| a.0.total_cmp(&b.0))?;
+            let ours = in_replay(id)?.at?;
+            Some(std::array::from_fn(|k| on[k] + ours[k] - theirs[k]))
+        };
+        let Some(target) = at_the_body.or_else(as_near) else { return };
+        let to: [f64; 3] = std::array::from_fn(|k| target[k] - eye[k]);
         let far = to.iter().map(|x| x * x).sum::<f64>().sqrt();
         if far > 0.0 { (way.x, way.y, way.z) = ((to[0] / far) as f32, (to[1] / far) as f32, (to[2] / far) as f32); }
     }
@@ -673,6 +690,29 @@ fn moved_to(v: &WireValue) -> Option<[f64; 3]> {
     let WireValue::Str(s) = v else { return None };
     let at = s.split_once("location: Vec3 {")?.1.split_once('}')?.0;
     at.split(',').filter_map(|p| p.split_once(':')?.1.trim().parse().ok()).collect::<Vec<f64>>().try_into().ok()
+}
+
+fn turned_to(v: &WireValue) -> Option<f64> {
+    let WireValue::Str(s) = v else { return None };
+    s.split_once("rotation: Rotator {")?.1.split_once("yaw:")?.1.split([',', '}']).next()?.trim().parse().ok()
+}
+
+/// The middle of the thickest body of a creature: ahead of, right of and above its own middle, in cm.
+fn thick_of(class: &str) -> Option<[f64; 3]> {
+    let row = include_str!("bodies.txt").lines().find_map(|l| l.strip_prefix(class)?.strip_prefix(' '))?;
+    row.split(' ').filter_map(|n| n.parse().ok()).collect::<Vec<f64>>().try_into().ok()
+}
+
+/// The creature a shot struck: the first the server says this player hurt before they fired again.
+fn struck_next<'a>(later: impl Iterator<Item = &'a ParsedEvent>, shooter: Option<u32>) -> Option<u32> {
+    later
+        .take_while(|e| e.name.as_deref() != Some("ServerFireProjectile"))
+        .find(|e| {
+            e.dir == Some(WireDir::S2C)
+                && e.name.as_deref().is_some_and(|n| n.starts_with("PlayHitEffect"))
+                && matches!((e.args.get("PawnInstigator"), shooter), (Some(WireValue::Guid(by)), Some(me)) if *by == me)
+        })?
+        .guid
 }
 
 fn references(v: &WireValue, ids: &mut Vec<u32>) {
@@ -1081,7 +1121,7 @@ fn replay(
     let mut skipped = 0;
     let mut unsent = Vec::new();
     let mut waited_for_world = false;
-    for (e, typed) in &events {
+    for (n, (e, typed)) in events.iter().enumerate() {
         original.observe(e, None);
         original.name_component(e);
         if e.dir != Some(WireDir::C2S) || e.kind != "rpc" {
@@ -1097,6 +1137,7 @@ fn replay(
         }
         let index = count + skipped + 1;
         let name = e.name.as_deref().unwrap_or("?");
+        original.struck = (name == "ServerFireProjectile").then(|| struck_next(events[n + 1..].iter().map(|(e, _)| e), original.pawn)).flatten();
         let before_dispatch = clock::now();
         let missing = client
             .dispatch(
@@ -1376,6 +1417,35 @@ mod tests {
         let half = std::f32::consts::FRAC_1_SQRT_2;
         assert_eq!(shot(v(0.0, 1.0)), v(half, half));
         assert_eq!(shot(v(0.0, -1.0)), v(0.0, -1.0), "at nothing");
+    }
+
+    #[test]
+    fn a_shot_that_struck_goes_for_the_body_whichever_way_the_creature_faces() {
+        let (mut src, mut dst) = (World::default(), World::default());
+        for (world, g) in [(&mut src, 4), (&mut dst, 22)] {
+            actor(world, g, "Dodo_Character_BP_C", g);
+            let mut said = ParsedEvent { dir: Some(WireDir::S2C), kind: "props".into(), guid: Some(g), ..Default::default() };
+            said.props.insert("ReplicatedMovement".into(), WireValue::Str("RepMovement(RepMovement { location: Vec3 { x: 1000.0, y: 0.0, z: 0.0 }, rotation: Rotator { pitch: 0.0, yaw: 90.0, roll: 0.0 } })".into()));
+            said.props.insert("DinoID1".into(), WireValue::Int(10));
+            said.props.insert("DinoID2".into(), WireValue::Int(17));
+            world.observe(&said, None);
+        }
+        let hit = |guid, by| {
+            let mut e = ParsedEvent { dir: Some(WireDir::S2C), kind: "rpc".into(), guid: Some(guid), name: Some("PlayHitEffectPoint".into()), ..Default::default() };
+            e.args.insert("PawnInstigator".into(), WireValue::Guid(by));
+            e
+        };
+        let fired = ParsedEvent { name: Some("ServerFireProjectile".into()), ..Default::default() };
+        assert_eq!(struck_next([hit(9, 7), hit(4, 8)].iter(), Some(8)), Some(4));
+        assert_eq!(struck_next([fired, hit(4, 8)].iter(), Some(8)), None, "the next shot's");
+        src.struck = Some(4);
+        let v = |x, y, z| PropValue::Vector(crate::bitstream::Vec3 { x, y, z });
+        let mut args = vec![v(0.0, 0.0, 0.0), v(1.0, 0.0, 0.0)];
+        src.aim(&dst, "ServerFireProjectile", &mut args);
+        let PropValue::Vector(way) = &args[1] else { panic!() };
+        let [ahead, right, up] = thick_of("Dodo_Character_BP_C").unwrap();
+        let along = (1000.0 - right) / f64::from(way.x);
+        assert!((f64::from(way.y) * along - ahead).abs() < 0.01 && (f64::from(way.z) * along - up).abs() < 0.01, "{way:?}");
     }
 
     #[test]
