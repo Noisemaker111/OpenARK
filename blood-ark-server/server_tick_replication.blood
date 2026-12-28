@@ -119,6 +119,7 @@ pub fn ArkServer.replicate_tick(mut srv: ArkServer, game_fd: std.os.Fd) needs { 
 pub fn ArkServer.replicate_tick_ms(mut srv: ArkServer, game_fd: std.os.Fd, now_ms: u64) needs { std.sys.Net, std.sys.Fs } {
     srv.last_now_ms = now_ms
     srv.step_attack_anims()
+    srv.gather_script_tells()
     // Always keep SNS links alive (including peers in AwaitingJoin while loading TheIsland!).
     let sns_ka = srv.sns.tick_keepalives(now_ms)
     for ki in 0..sns_ka.len() {
@@ -251,6 +252,7 @@ pub fn ArkServer.replicate_tick_ms(mut srv: ArkServer, game_fd: std.os.Fd, now_m
             srv.replicate_structures(pi, spawned, sim_flags)
         }
         srv.tell_piece_news(pi)
+        let _ = srv.send_script_tells(pi)
         srv.replicate_terminals(pi)
         // 5. Harvested foliage: hide, show, and the hidden set for actors newly in range.
         srv.replicate_foliage(pi)
