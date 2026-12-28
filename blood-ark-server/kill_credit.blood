@@ -64,6 +64,7 @@ pub fn ArkServer.settle_kills(mut srv: ArkServer) {
         if srv.gameplay.killed_by[i] < 0i32 { continue }
         let by = srv.gameplay.killed_by[i].to_u64()
         if by >= srv.gameplay.is_dead.len() || by == i { continue }
+        srv.tell_creature_kill(by, i)
         srv.gameplay.tame_food_count[i] = 2u32
         let _ = srv.add_experience(by, srv.kill_experience(i), true, .Kill)
         srv.tell_kill(by, i)

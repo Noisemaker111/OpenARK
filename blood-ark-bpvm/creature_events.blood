@@ -6,6 +6,22 @@ namespace blood_ark_bpvm
 /// The scripts an actor can have for a blow.
 const BLOW_EVENTS: [str; 3] = ["ReceiveAnyDamage", "ReceivePointDamage", "ReceiveRadialDamage"]
 
+/// The scripts a creature or its controller can have that the server runs only when something happens to it, besides those of
+/// `creature_life.blood`.
+const CREATURE_EVENTS: [str; 24] = [
+    "ReceiveAnyDamage", "ReceivePointDamage", "ReceiveRadialDamage", "BPOnLethalDamage", "BPPlayDying", "BlueprintPlayDying", "BPKilledSomethingEvent",
+    "BlueprintAdjustOutputDamage", "BPNotifyTargetSet", "BPOnFleeEvent", "ReceivePossessed", "OnPossess", "BPBecomeBaby", "BPBecomeAdult", "BPNotifyBabyAgeIncrement",
+    "BP_OnSetRunning", "BPOnSetFlight", "OnLanded", "BPChangedActorTeam", "ReceiveTick", "RidingTick", "OverrideRandomWanderLocation", "BPAdjustDamage", "BPTimerServer",
+]
+
+/// Which of them a class has, and no others: what is not in here needs no script object.
+/// @derived ShooterGameServer.pdb UObject::FindFunctionChecked over the Blueprint classes
+pub fn ArkNativeHost.creature_events_of(host: ArkNativeHost, class: str) -> Vec<str> {
+    let out: Vec<str> = []
+    for i in 0..CREATURE_EVENTS.len() { if host.class_has_script(class, CREATURE_EVENTS[i]) { out.push(CREATURE_EVENTS[i].clone()) } }
+    out
+}
+
 /// Whether a class has a script for a blow on it.
 /// @derived ShooterGameServer.pdb UObject::FindFunctionChecked over the Blueprint classes
 pub fn ArkNativeHost.class_hears_blows(host: ArkNativeHost, class: str) -> bool {
@@ -138,11 +154,10 @@ pub fn ArkNativeHost.actor_ticks(mut host: ArkNativeHost, who: ObjectId, dt: f32
 /// @runs APrimalDinoCharacter::RidingTick
 pub fn ArkNativeHost.creature_ticks_ridden(mut host: ArkNativeHost, who: ObjectId, dt: f32) { let _ = host.raise(who, "RidingTick", [.Float(dt)]) }
 
-/// Where a creature about to stroll goes instead, when its class says.
-/// @derived ShooterGameServer.pdb APrimalDinoAIController::GetRandomWanderDestination (0x0058ed80) FVector::ZeroVector
+/// Where a creature about to stroll goes instead, when its class says: the script is given the place and may change it.
+/// @derived ShooterGameServer.pdb APrimalDinoAIController::GetRandomWanderDestination (0x0058ed80), APrimalDinoCharacter::OverrideRandomWanderLocation (0x013a8070) originalDestination, inVec
 /// @runs APrimalDinoCharacter::OverrideRandomWanderLocation
 pub fn ArkNativeHost.creature_strolls_to(mut host: ArkNativeHost, who: ObjectId, goal: Vec3) -> Vec3 {
-    let .Some(said) = host.raise(who, "OverrideRandomWanderLocation", [.Vector(goal)]) else { return goal }
-    let to = said.as_vector()
-    if to.x == 0.0f32 && to.y == 0.0f32 && to.z == 0.0f32 { goal } else { to }
+    let .Some(said) = host.raise_whole(who, "OverrideRandomWanderLocation", [.Vector(goal), .Vector(goal)]) else { return goal }
+    match said.out_params.lookup("inVec") { .Some(.Vector(to)) => to, _ => goal }
 }

@@ -483,6 +483,8 @@ pub struct ArkNativeHost {
     pub pending_kill: Set<u64>
     /// The actors `begin_life` has put in the world.
     begun: Set<u64> = Set.new<u64>()
+    /// Those of them that have a script for every tick and nobody else to run it.
+    tickers: Vec<ObjectId> = []
 
     // Named timers & UE4 FLatentActionManager
     pub active_timers: Map<str, NamedTimerEntry>

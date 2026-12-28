@@ -162,4 +162,7 @@ test "a script is started for every class below the one a line names, but not fo
         KeptEntry { kind: "script", key: "/Game/Race::ReceiveBeginPlay", native: "ARace", from: "ARK", left_out: "", names: [], is_event: true },
     ] }
     assert(k.is_started(ours, k.entries[0]) && !k.is_started(ours, k.entries[1]))
+    // What another line says of the class itself stands.
+    note_runs("/// @runs AMissionType::ReceiveBeginPlay", mut ours)
+    assert(k.is_started(ours, k.entries[1]))
 }
