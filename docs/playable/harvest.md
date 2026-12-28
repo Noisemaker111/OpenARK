@@ -4,6 +4,8 @@ After spending a point the same survivor can use the first loose stone on a smal
 
 The client announces the sublevel and names the foliage actor by its full outer chain in ServerMultiUse. ARK's hand action has no ForComponent. Its controller accepts the owner and rejects a request naming just the mesh. Blood resolves that name against the map's existing IDs. The same call can name an inventory on a known actor. In that case the actor ID must reach the inventory lookup, which checks access before opening it. A harvest needs a live node. An empty world gives no resources or experience.
 
+When a resource empties, its next draw sets the return interval between the class limits, scaled by the game mode's resource respawn period. A second node harvested on the same turn draws after that interval. A nearby survivor or structure can still prevent the return. Checking the interval alone cannot prove the resource reappears for the client.
+
 The client learns the foliage actor's channel from the opening bunch. It reads the instance visibility words and hide or show calls there. Item additions, stack updates, the held weapon's use animation and experience come from the player's channels. A successful hand harvest starts the controller's use delay and the separate 0.8 second wait for another hand harvest.
 
 One pickup alone leaves harvesting open. The step needs the hits, yields, inventory changes, depletion and regrowth across common resources, twice in a row. No game data or messages go on the score branch.

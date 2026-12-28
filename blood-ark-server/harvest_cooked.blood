@@ -765,7 +765,8 @@ priv fn ArkServer.strike_cooked(mut srv: ArkServer, node_idx: u64, class: u64, d
     }
     let .Some(struck) = srv.work_harvest(class, damage_type, damage, quantity, rate, health, banked, .None) else { return .None }
     srv.harvest.banked.insert(node.node_id, (struck.damage_bank, struck.effect_bank))
-    let _ = srv.foliage.set_node_health(node_idx, struck.health)
+    // Each depleted instance draws its interval before another node can be harvested.
+    if srv.foliage.set_node_health(node_idx, struck.health) { srv.time_depleted_nodes() }
     let gain = move struck.gain
     // A use action can have its own hit effect even while the node has health.
     // @derived ShooterGameServer.pdb FAttachedInstancedHarvestingElement::ApplyHarvestDamageEntryDamage, FHarvestDamageTypeEntry::HarvestDamageFXOverride
