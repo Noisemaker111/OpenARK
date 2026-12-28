@@ -379,6 +379,8 @@ priv fn cmd_slice(move cfg: SliceConfig) -> u8 needs { std.sys.Env, std.sys.Fs, 
     let offline_hud_batches = 0u64
     let offline_inv_quads = 0u64
     let offline_inv_widgets = 0u64
+    // A live session draws the weapon with its other entities; without one it is drawn here.
+    if live_sess_opt.is_none() { upload_held_weapon(cfg, dirs, cam, mut slot, mut env_fx) }
     if std.mem.replace(mut live_sess_opt, .None) is .Some(sess) {
         defer sess.close()
         let (hurt_dodo_guid, melee_swings, ignited_campfire, cooked_meat_seen) = run_live_slice_session(mut sess, cfg, slice, cam)
@@ -531,6 +533,23 @@ priv fn cmd_slice(move cfg: SliceConfig) -> u8 needs { std.sys.Env, std.sys.Fs, 
         }
     }
     0u8
+}
+
+/// The first-person weapon `--weapon` names, in the survivor's hands, and its torch light if it has one.
+/// @derived AShooterWeapon::AttachMeshToPawn (ShooterGame.pdb)
+priv fn upload_held_weapon(cfg: SliceConfig, dirs: ArkGameDirs, cam: Camera, mut slot: u32, mut env_fx: EnvironmentFx)
+    needs { std.sys.Fs, ArkWgpuHost, WgpuFfi }
+{
+    if cfg.weapon_name.is_empty() || slot + 8u32 >= 4080u32 { return }
+    let hb_s = weapon_name_to_hotbar_slot(cfg.weapon_name)
+    let vm_bank = load_multi_tool_viewmodel_bank(
+        slot, slot + 1u32, slot + 2u32, slot + 3u32, slot + 4u32,
+        dirs.content_root, dirs.seekfree_root, hb_s, .Some(cfg.weapon_name.clone()), cfg.max_tex,
+    )
+    if vm_bank.update_frame(cam, cfg.anim_time, 0.0f32) is .Some((tx, ty, tz)) {
+        env_fx.set_held_torch_light(tx, ty, tz, vm_bank.active_light_intensity())
+    }
+    slot += 8u32
 }
 
 /// Drives live UE 4.5 UDP gameplay on `blood-ark-server` for `cmd_slice` (smooth capsule-space walking,
@@ -928,17 +947,7 @@ priv fn upload_live_slice_entities(
             }
         }
     }
-    if !cfg.weapon_name.is_empty() && slot + 8u32 < 4080u32 {
-        let hb_s = weapon_name_to_hotbar_slot(cfg.weapon_name)
-        let vm_bank = load_multi_tool_viewmodel_bank(
-            slot, slot + 1u32, slot + 2u32, slot + 3u32, slot + 4u32,
-            dirs.content_root, dirs.seekfree_root, hb_s, .Some(cfg.weapon_name.clone()), cfg.max_tex,
-        )
-        if vm_bank.update_frame(cam, cfg.anim_time, 0.0f32) is .Some((tx, ty, tz)) {
-            env_fx.set_held_torch_light(tx, ty, tz, vm_bank.active_light_intensity())
-        }
-        slot += 8u32
-    }
+    upload_held_weapon(cfg, dirs, cam, mut slot, mut env_fx)
     if cfg.show_hud {
         let bank = UmgAssetBank.new()
         let umg_hud = UmgHudUi.load(dirs, mut bank)
