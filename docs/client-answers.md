@@ -39,7 +39,10 @@ bash tools/native-answers.sh client /var/tmp/native/answers/batch.tsv --limit 15
 
 The client walks distinct function names on the player-facing list, excluding packages, wire records, shaders and the
 separate cloud library. Existing answer sheets win. The server uses its own list with the same command and server in
-place of client. Use --filter for part of a name. Add --program to search beyond the list and to include functions
+place of client. Use --filter for part of a name. Use --listed to recheck the whole player list, including
+functions with earlier answers. Successful questions run twice with different contents in unused registers
+and the stack area around the call. The inputs, effects and path through the function must be identical.
+A difference means the frame was incomplete. It cannot be published. Add --program to search beyond the list and to include functions
 already covered by other sheets. Where several functions share an address, the receiver's type, base classes and embedded fields can
 identify the callee. A remaining ambiguity, an assertion in the game, a missing type or a value the emulator
 cannot read stops that input. The report groups failures by their first cause. The first functions are leaves with the most distinct direct callers.
@@ -47,11 +50,24 @@ A %! line says exactly what stopped one. A %? line lists conditional edges no su
 the function, from the end of the jump to the next instruction. The two coverage counts here are entry plus edges.
 No coverage claim is made about untried inputs.
 
+Alongside null pointers the asker tries the receiver or its class when the types fit, and separate storage for
+small values and structures. As with references, those inputs carry the initial value and any changed value
+is part of the answer. It varies scalar references and numeric members too. A comparison with a floating constant
+gets neighbours of the same precision as the instruction. A missing enum width, a stale heap pointer in an
+integer call argument or conflicting results from the same input stop that sample.
+
+A void pointer can still have a fixed range of bytes. In a straight-line leaf the asker follows its argument
+register through copies and stack slots. If the function addresses one contiguous range at constant offsets,
+only that range is initialized. The frame holds its offset and byte values before and after. An indexed access
+or a call cannot supply a fixed range this way.
+
 The frame... column carries a length and pairs of bytes, low byte first, through the existing numeric sheet. An input
 starts with its binding, then arguments and .field=value entries separated by |. Values use the script comparer's
 notation, including the raw bits of a float. The output starts with the return (- for void), then changes in fields and
 reference arguments, then calls in execution order. Each >name(...) holds the callee's actual register and stack arguments,
-including this and any hidden return buffer. Pointer values name objects and offsets. Fields come from the PDB, and
+including this and any hidden return buffer. Compiler stack checks run in the original image too. The stack probe
+takes its size in RAX. The cookie check must receive the image's own cookie, recorded by symbol only. These calls
+remain in the expected trace, so a matching return alone cannot pass. Pointer values name objects and offsets. Fields come from the PDB, and
 the constructor or the program's identity constant supplies initial values where available. If a native object
 cannot answer as an ordinary instance, the asker also tries its class default. The class points to it before
 ARK's constructor runs, with the public and class-default flags set from the PDB. This tests what an unplaced

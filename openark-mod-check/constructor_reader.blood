@@ -20,7 +20,7 @@ priv const ALLOCATE: u64 = 0x6_0000_0000
 priv const DONE: u64 = 0xdead_0000
 
 /// What a called function is for, when it is not simply followed.
-priv enum Known { Nothing, Give, Copy, Fill, Name, Class(str) }
+priv enum Known { Nothing, Give, Copy, Fill, Name, Words, Class(str) }
 
 pub struct Follower {
     priv p: Program
@@ -74,6 +74,8 @@ priv fn known_call(name: str) -> Option<Known> {
     if name == "memcpy" || name == "memmove" || name == "FMemory::Memcpy" || name == "FMemory::Memmove" { return .Some(.Copy) }
     if name == "memset" || name == "FMemory::Memset" { return .Some(.Fill) }
     if name == "FName::FName" { return .Some(.Name) }
+    // text a player reads, looked up in the language of the game: as it stands in the program
+    if name == "LoadStringCacheProperty" { return .Some(.Words) }
     // the one that makes it, not the one that wraps it for the caller
     if name.starts_with("FPostConstructInitializeProperties::Create") { return if name.contains(",") { .Some(.Give) } else { .None } }
     for start in ["UObject::UObject", "UObjectBase::", "UObjectBaseUtility::", "FPostConstructInitializeProperties::", "ConstructorHelpers", "StaticLoadObject", "StaticFindObject", "StaticConstructObject", "LoadObject<", "GetPrivateStaticClass", "FOutputDevice", "FError", "FMsg", "FPlatform", "FWindowsPlatform", "FCoreDelegates", "UClass::", "UStruct::", "FConfig", "_Init_thread", "__security", "FDelegate", "FGenericPlatform", "FMath::Rand", "Z_Construct_", "FName::Init"] {
@@ -207,6 +209,15 @@ priv fn Follower.call(mut f: Follower, at: u64, depth: u64) {
                 }
                 f.put(f.r[1], 8, n)
                 f.r[0] = f.r[1]
+            }
+            .Words => {
+                let length = 0u64
+                while length < 512 && f.get(f.r[1] + length * 2, 2) != 0 { length += 1 }
+                let words = f.r[1]
+                f.r[0] = f.give(16)
+                f.put(f.r[0], 8, words)
+                f.put(f.r[0] + 8, 4, length + 1)
+                f.put(f.r[0] + 12, 4, length + 1)
             }
             .Class(name) => {
                 f.classes.push(name.clone())

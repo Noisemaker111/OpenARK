@@ -324,7 +324,7 @@ priv fn ArkServer.hatch(mut srv: ArkServer, ei: u64, nth: u64) {
     let z = srv.world_events.eggs[ei].z
     let inh = srv.world_events.eggs[ei].inherited
     let level = 1i32
-    for k in 0..7u64 { level += inh.points[k].to_u32().to_i32() }
+    for k in 0..8u64 { level += inh.points[k].to_u32().to_i32() }
     let floor = srv.collision.ground_z_at(x, y, z + 150.0f32, z)
     let water = srv.collision.water_z_at(x, y, floor + 1.0f32) ?? -200.0f32
     let i = srv.spawn_wild_dino(egg, Vec3.new(x, y, floor), water, level, 0.0f32)

@@ -3,14 +3,39 @@ namespace blood_ark_server
 
 struct AskedBuffs {
     rt: ServerBpRuntime
+    /// What the last question was about and what came of it: the next one looks at another change of the same buff.
+    about: str
+    rows: Vec<Vec<f32>>
 }
 
-fn AskedBuffs.new() -> AskedBuffs { AskedBuffs { rt: ServerBpRuntime.new(false) } }
+fn AskedBuffs.new() -> AskedBuffs { AskedBuffs { rt: ServerBpRuntime.new(false), about: "", rows: [] } }
 
 /// The answer, or not-a-number where its file cannot be read.
 fn AskedBuffs.answer(mut a: AskedBuffs, roots: ArkMapRoots, q: StockAnswer) -> Vec<f32> needs { std.sys.Fs } {
     let read = try { a.rt.load_class_chain(roots, q.subject)?; true } catch { BpRuntimeError { .. } => false }
     if !read { return [std.f32.NAN] }
-    let buff = a.rt.host.default_object(class_name_of(q.subject))
+    if q.function == "APrimalBuff::BeginPlay" { return a.as_it_starts(roots, q) }
+    let buff = a.rt.host.default_object(a.rt.host.memory.class_of_package(q.subject))
     [a.rt.host.buff_type(buff).to_f32()]
+}
+
+/// How a buff goes on somebody, with its change number `q.inputs[2]`; not-a-number where a class cannot be read.
+fn AskedBuffs.as_it_starts(mut a: AskedBuffs, roots: ArkMapRoots, q: StockAnswer) -> Vec<f32> needs { std.sys.Fs } {
+    let about = "${q.subject} ${q.inputs[0]} ${q.inputs[1]} ${q.inputs[3]}"
+    if a.about != about {
+        a.about = about
+        a.rows = []
+        let wears: Vec<str> = []
+        if q.inputs[3] != "-" {
+            for package in q.inputs[3].split(",") {
+                let read = try { a.rt.load_class_chain(roots, package)?; true } catch { BpRuntimeError { .. } => false }
+                if !read { return [std.f32.NAN] }
+                wears.push(a.rt.host.memory.class_of_package(package))
+            }
+        }
+        let on: blood_ark_bpvm.AskedWearer = if q.inputs[0] == "creature" { .Creature } else { .Survivor }
+        a.rows = a.rt.host.buff_as_it_starts(a.rt.host.memory.class_of_package(q.subject), on, answer_int(q.inputs[1]).to_u32(), wears, q.inputs[0] == "falling")
+    }
+    let k = answer_int(q.inputs[2]).to_u64()
+    if k < a.rows.len() { a.rows[k].clone() } else { [std.f32.NAN] }
 }
