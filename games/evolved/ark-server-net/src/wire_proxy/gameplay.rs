@@ -468,7 +468,7 @@ impl Answered {
         let mut sent: Vec<(u64, Option<u64>)> = Vec::new();
         // An answer names its packet by the last 14 bits of its number.
         let mut latest: HashMap<i64, usize> = HashMap::new();
-        let short = |v: &WireValue| match v { WireValue::Int(id) => i64::try_from(*id).ok().map(|id| id & 0x3fff), _ => None };
+        let short = |v: &WireValue| match v { WireValue::Int(id) => Some(id & 0x3fff), _ => None };
         events.retain(|e| {
             if e.kind != "packet" { return true }
             for (name, v) in &e.args {
