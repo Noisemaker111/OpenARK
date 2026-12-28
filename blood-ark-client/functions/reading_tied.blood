@@ -1940,6 +1940,12 @@ priv fn reading_tied_2(function: str, mut f: Frame) -> bool {
             f.put(["this.XYOffsetTextureParameterSampler.NumResources"], "${this.xy_offset_texture_parameter_sampler_num_resources}")
             f.give("-")
         }
+        "FLegacyLightMap1D::GetInteraction" => {
+            let this = FLegacyLightMap1D {  }
+            let arg0 = f.number(["arg0"]).to_u32()
+            let given = FLegacyLightMap1D.get_interaction(this, arg0)
+            f.give("(LightMapInteraction HighQualityCoefficientScales=[(Vector4 X=${f.heard.f32(given.high_quality_coefficient_scales_0_x)},Y=${f.heard.f32(given.high_quality_coefficient_scales_0_y)},Z=${f.heard.f32(given.high_quality_coefficient_scales_0_z)},W=${f.heard.f32(given.high_quality_coefficient_scales_0_w)}),(Vector4 X=${f.heard.f32(given.high_quality_coefficient_scales_1_x)},Y=${f.heard.f32(given.high_quality_coefficient_scales_1_y)},Z=${f.heard.f32(given.high_quality_coefficient_scales_1_z)},W=${f.heard.f32(given.high_quality_coefficient_scales_1_w)})],HighQualityCoefficientAdds=[(Vector4 X=${f.heard.f32(given.high_quality_coefficient_adds_0_x)},Y=${f.heard.f32(given.high_quality_coefficient_adds_0_y)},Z=${f.heard.f32(given.high_quality_coefficient_adds_0_z)},W=${f.heard.f32(given.high_quality_coefficient_adds_0_w)}),(Vector4 X=${f.heard.f32(given.high_quality_coefficient_adds_1_x)},Y=${f.heard.f32(given.high_quality_coefficient_adds_1_y)},Z=${f.heard.f32(given.high_quality_coefficient_adds_1_z)},W=${f.heard.f32(given.high_quality_coefficient_adds_1_w)})],HighQualityTexture=${f.heard.thing(given.high_quality_texture)},SkyOcclusionTexture=${f.heard.thing(given.sky_occlusion_texture)},LowQualityCoefficientScales=[(Vector4 X=${f.heard.f32(given.low_quality_coefficient_scales_0_x)},Y=${f.heard.f32(given.low_quality_coefficient_scales_0_y)},Z=${f.heard.f32(given.low_quality_coefficient_scales_0_z)},W=${f.heard.f32(given.low_quality_coefficient_scales_0_w)}),(Vector4 X=${f.heard.f32(given.low_quality_coefficient_scales_1_x)},Y=${f.heard.f32(given.low_quality_coefficient_scales_1_y)},Z=${f.heard.f32(given.low_quality_coefficient_scales_1_z)},W=${f.heard.f32(given.low_quality_coefficient_scales_1_w)})],LowQualityCoefficientAdds=[(Vector4 X=${f.heard.f32(given.low_quality_coefficient_adds_0_x)},Y=${f.heard.f32(given.low_quality_coefficient_adds_0_y)},Z=${f.heard.f32(given.low_quality_coefficient_adds_0_z)},W=${f.heard.f32(given.low_quality_coefficient_adds_0_w)}),(Vector4 X=${f.heard.f32(given.low_quality_coefficient_adds_1_x)},Y=${f.heard.f32(given.low_quality_coefficient_adds_1_y)},Z=${f.heard.f32(given.low_quality_coefficient_adds_1_z)},W=${f.heard.f32(given.low_quality_coefficient_adds_1_w)})],LowQualityTexture=${f.heard.thing(given.low_quality_texture)},bAllowHighQualityLightMaps=${if given.b_allow_high_quality_light_maps { "T" } else { "F" }},NumLightmapCoefficients=${given.num_lightmap_coefficients},Type=${given.type_},CoordinateScale=(Vector2D X=${f.heard.f32(given.coordinate_scale_x)},Y=${f.heard.f32(given.coordinate_scale_y)}),CoordinateBias=(Vector2D X=${f.heard.f32(given.coordinate_bias_x)},Y=${f.heard.f32(given.coordinate_bias_y)}))")
+        }
         "FLegacyTextureLookup::Serialize" => {
             let this = FLegacyTextureLookup { tex_coord_index: f.number(["this.TexCoordIndex"]).to_i32(), texture_index: f.number(["this.TextureIndex"]).to_i32(), u_scale: f.f32(["this.UScale"]), v_scale: f.f32(["this.VScale"]) }
             let arg0 = FArchive { ar_force_byte_swapping: f.bool(["arg0.ArForceByteSwapping"]) }
@@ -2644,6 +2650,13 @@ priv fn reading_tied_2(function: str, mut f: Frame) -> bool {
             f.put(["arg1"], if arg1 { "T" } else { "F" })
             f.give("-")
         }
+        _ => return false
+    }
+    true
+}
+
+priv fn reading_tied_3(function: str, mut f: Frame) -> bool {
+    match function {
         "FRuntimeMeshSectionInternal<5,0>::GetInternalVertexComponents" => {
             let this = FRuntimeMeshSectionInternal_5_0 {  }
             let arg0 = f.number(["arg0"]).to_i32()
@@ -2653,13 +2666,6 @@ priv fn reading_tied_2(function: str, mut f: Frame) -> bool {
             f.put(["arg1"], if arg1 { "T" } else { "F" })
             f.give("-")
         }
-        _ => return false
-    }
-    true
-}
-
-priv fn reading_tied_3(function: str, mut f: Frame) -> bool {
-    match function {
         "FRuntimeMeshSectionInternal<5,1>::GetInternalVertexComponents" => {
             let this = FRuntimeMeshSectionInternal_5_1 {  }
             let arg0 = f.number(["arg0"]).to_i32()
@@ -3666,6 +3672,15 @@ priv fn reading_tied_3(function: str, mut f: Frame) -> bool {
             let given = UFont.get_kerning(this, arg0, arg1, arg2)
             f.give("${given}")
         }
+        "UFont::GetMaxCharHeight" => {
+            let row1: Vec<i32> = []
+            for i in 0..f.count("this.MaxCharHeight") {
+                row1.push(f.number(["this.MaxCharHeight.$i"]).to_i32())
+            }
+            let this = UFont { max_char_height: row1, max_char_height_count: f.number(["this.MaxCharHeight#num"]).to_i32() }
+            let given = UFont.get_max_char_height(this, mut f.heard)
+            f.give(f.heard.f32(given))
+        }
         "UFont::SetFontScalingFactor" => {
             let this = UFont { scaling_factor: f.f32(["this.ScalingFactor"]) }
             let arg0 = f.f32(["arg0"])
@@ -3768,6 +3783,13 @@ priv fn reading_tied_3(function: str, mut f: Frame) -> bool {
             let given = ULevelStreamingKismet.should_be_visible(this, arg0)
             f.give(if given { "T" } else { "F" })
         }
+        _ => return false
+    }
+    true
+}
+
+priv fn reading_tied_4(function: str, mut f: Frame) -> bool {
+    match function {
         "UObjectBaseUtility::GetTypedOuter<UClass>" => {
             let this = UObjectBaseUtility { outer: f.thing(["this.Outer"]) }
             let every_u_class: Map<u64, UClass> = Map.new()
@@ -3794,13 +3816,6 @@ priv fn reading_tied_3(function: str, mut f: Frame) -> bool {
             f.put(["arg1*.Ticks"], "${arg1_at.ticks}")
             f.give(if given { "T" } else { "F" })
         }
-        _ => return false
-    }
-    true
-}
-
-priv fn reading_tied_4(function: str, mut f: Frame) -> bool {
-    match function {
         "UScriptStruct::TCppStructOps<FRichCurveKey>::Construct" => {
             let this = UScriptStruct_TCppStructOps_FRichCurveKey {  }
             let arg0 = f.thing(["arg0"])

@@ -25,6 +25,8 @@ pub struct ClassFacts {
     /// `Class.Value` of each value the class and its parts set.
     pub sets: Vec<str>
     pub scripts: Vec<ScriptFacts>
+    /// Functions named by this widget class's FDelegateRuntimeBinding records.
+    pub bindings: Vec<str> = []
     /// Object defaults by property and external package. An explicit null or local object has no external package.
     pub objects: Vec<(str, str)> = []
     /// It is an item that hangs pieces on who wears it, and none of them is marked for a dedicated server.
@@ -259,6 +261,30 @@ fn read_package(f: ContentFile) -> PackageFacts needs { std.sys.Fs } {
     out
 }
 
+/// A widget need not call its own text or visibility functions. The viewport asks for them by bound name.
+/// @derived ShooterGame.pdb UWidgetBlueprintGeneratedClass::InitializeWidget, FDelegateRuntimeBinding::FunctionName
+fn widget_bindings(pkg: blood_ark_core.UassetPackage, data: [u8], i: u64) -> Vec<str> {
+    let e = pkg.exports[i]
+    let start = e.serial_offset.to_u64()
+    let body = pkg.read_body(data[start..start + e.serial_size.to_u64()], e.class_index, e.object_flags) catch { blood_ark_core.UassetError { .. } => return [] }
+    let props = body.props ?? return []
+    let out = Vec.new<str>()
+    for p in props.props {
+        if pkg.name(p.name) != "Bindings" { continue }
+        if p.value is .Array { items } {
+            for j in 0..items.len() {
+                if items[j] is .Struct { props: record } {
+                    for k in 0..record.props.len() {
+                        let field = record.props[k]
+                        if pkg.name(field.name) == "FunctionName" && field.value is .Name { v } { out.push(pkg.name(v)) }
+                    }
+                }
+            }
+        }
+    }
+    out
+}
+
 fn read_mapped(data: [u8], mut out: PackageFacts) {
     let pkg = blood_ark_core.parse_uasset(data) catch { blood_ark_core.UassetError { detail } => { out.fault = detail.clone(); return } }
     let uses: Set<str> = Set.new()
@@ -275,6 +301,7 @@ fn read_mapped(data: [u8], mut out: PackageFacts) {
         if !pkg.class_of(e).ends_with("GeneratedClass") { continue }
         let c = ClassFacts { package: out.package.clone(), name: pkg.name(e.object_name), parent: object_name(pkg, e.super_index), sets: [], scripts: [] }
         if !out.is_map { read_values(pkg, data, mut c) }
+        if pkg.class_of(e) == "WidgetBlueprintGeneratedClass" { c.bindings = widget_bindings(pkg, data, i) }
         out.classes.push(move c)
     }
     out.tree = read_tree(pkg, data)
