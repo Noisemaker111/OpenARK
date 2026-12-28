@@ -59,6 +59,7 @@ test "over UDP a player hears what a plant's menu answers, that their item's wai
         // The last level there is, and not the one before it.
         srv.engrams.level_xp = [10.0f32, 20.0f32].to_vec()
         srv.gameplay.xp[ai] = 50.0f32
+        srv.player_levels = .Some(PlayerLevelRules { gain: [10.0f32; 12], percent: [0u8; 12], levelled: [1u8; 12], stat_mult: [1.0f32; 12] })
         for level in 1u16..3u16 {
             ember.on_controller(one, game, "ServerRequestLevelUp", encode_server_request_level_up_args(srv.peers[0].status_comp_guid, 0u8))?
             polls += 1u64; srv.poll_udp(qfd, gfd, polls)
