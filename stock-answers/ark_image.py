@@ -24,6 +24,8 @@ KEEP = Path(os.environ.get("STOCK_ANSWERS_CACHE", "/var/tmp/stock-answers"))
 BASE = 0x140000000
 HEAP, HEAP_SIZE = 0x20000000, 0x8000000
 STACK, STACK_SIZE = 0x7F0000000, 0x200000
+# How many of the functions around it a stop names.
+TOLD_DEEP = 7
 TRAPS, TRAPS_SIZE = BASE + 0x8000000, 0x200000
 THREAD = 0x7D0000000
 # Beside the program: what an instruction names by its distance has to stay within two gigabytes of it.
@@ -357,7 +359,7 @@ class Ark:
             v = struct.unpack_from("<Q", stack, k)[0]
             if BASE + 0x1000 <= v < BASE + 0x391B000 and bytes(self.uc.mem_read(v - 5, 1)) == b"\xe8":
                 out.append(self.name_of(v))
-        return " < ".join(out[:7])
+        return " < ".join(out[:TOLD_DEEP])
 
     def _initialisers(self):
         """The start-up code that sets each global: every address one of the program's dynamic initialisers names."""

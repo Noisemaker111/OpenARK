@@ -1,0 +1,60 @@
+/// What the mouse does to every screen, asked as ARK's own application was (`client-answers/pointer_questions.py`).
+namespace blood_ark_client
+
+/// How many elements the answers name of those under a point.
+const MOUSE_DEEPEST: u64 = 16u64
+
+fn moves_the_mouse(function: str) -> bool {
+    function == "FHittestGrid::GetBubblePath" || function.starts_with("FSlateApplication::OnMouse") || function == "UButton::SlateHandleClicked" || function == "SEditableText::OnFocusLost"
+}
+
+/// `subject` is a screen and every place the mouse goes to, where it is pressed and let go; for the question of what is under a
+/// point it is the screen alone.
+fn AskedScreen.pointed(mut s: AskedScreen, function: str, subject: str, n: Vec<f32>) -> Option<Vec<f32>> needs { std.sys.Fs, std.sys.Env } fails { std.sys.IoError } {
+    let words = subject.split(" ")
+    if s.package != "mouse $subject" {
+        let .Some((doc, bank)) = screen_as_it_opens(words[0])? else { return .Some([NOT_OURS]) }
+        s.told = []
+        s.heard = []
+        s.pointed_at = .Some(screen_painted(doc, bank))
+        let mouse = UmgPointer.new()
+        for k in 1u64..words.len() {
+            let at = words[k].split(",")
+            let (x, y) = (answer_decimal(at[0]), answer_decimal(at[1]))
+            for what in 0u64..3u64 {
+                let painted = screen_painted(doc, bank)
+                let heard: Vec<(UmgHeard, u64)> = []
+                if what == 0u64 { mouse.move_to(mut doc, painted, x, y) } else if what == 1u64 { heard = mouse.press(mut doc, painted, x) } else { heard = mouse.let_go(mut doc) }
+                s.heard.push(heard)
+                s.told.push(told_screen(doc, mut bank))
+            }
+        }
+        s.doc = .Some(doc)
+        s.package = "mouse $subject"
+    }
+    let .Some(doc) = s.doc else { return .Some([NOT_OURS]) }
+    if function == "FHittestGrid::GetBubblePath" {
+        let .Some(p) = s.pointed_at else { return .Some([NOT_OURS]) }
+        let path = p.under(doc, n[0], n[1])
+        let said: Vec<f32> = []
+        for k in 0u64..path.len() { if number_in_file(doc.nodes[path[k]]) is .Some(v) { said.push(v) } }
+        while said.len() < MOUSE_DEEPEST { said.push(0.0f32) }
+        return .Some(said)
+    }
+    let step = n[0].to_u64()
+    if function == "UButton::SlateHandleClicked" || function == "SEditableText::OnFocusLost" {
+        let want: UmgHeard = if function == "UButton::SlateHandleClicked" { .Clicked } else { .Committed }
+        for k in 0u64..s.heard[step].len() {
+            let (what, id) = s.heard[step][k]
+            if what == want { return .Some([number_in_file(doc.nodes[id]) ?? -1.0f32]) }
+        }
+        return .Some([0.0f32])
+    }
+    let row = n[1].to_u64()
+    .Some(if row < s.told[step].len() { s.told[step][row].clone() } else { [] })
+}
+
+/// An element of a screen within the screen has no number in this one's file.
+fn number_in_file(n: UmgWidgetNode) -> Option<f32> {
+    if n.name.contains("/") { .None } else { .Some((n.export_idx + 1u64).to_f32()) }
+}
