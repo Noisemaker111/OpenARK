@@ -129,6 +129,10 @@ priv fn pv_make_shproj_pipe(play: u64, vs_m: u64, vs_ep: str, fs_m: u64, fs_ep: 
     WgpuFfi.create_render_pipeline(play, vs_m, ve.view_of(), fs_m, fe.view_of(), d.view_of())
 }
 
+/// The preview world's scene colour with gamma only.
+pub const PREVIEW_GAMMA_FS: str =
+    "@group(0) @binding(33) var t_scene: texture_2d<f32>;\n@fragment fn fs_preview_gamma(@builtin(position) pos: vec4<f32>) -> @location(0) vec4<f32> {\n  let c = textureLoad(t_scene, vec2<i32>(pos.xy), 0).rgb;\n  return vec4<f32>(pow(max(c, vec3<f32>(0.0)), vec3<f32>(1.0 / 2.2)), 1.0);\n}\n"
+
 /// Initializes all 9 cooked fullscreen/post-process VS shaders, shared BGLs/VBOs/CBs, and
 /// the BloomSetup, Downsample, SkyLight, SSAO (3 stages), ShadowProjection, DeferredLight, and AtmoFog pipelines.
 /// @derived Engine/GlobalShaderCache-PCD3D_SM5.bin
@@ -383,7 +387,7 @@ pub fn gpu_post_vs_init() -> GpuPostVsState needs { std.sys.Env, std.sys.Fs, Wgp
         pd.push_u32_le(WGPU_VTX_FLOAT32X4); pd.push_u32_le(16u32); pd.push_u32_le(1u32)
         wgpu_rpipe_push_target(mut pd, WGPU_FMT_BGRA8_UNORM, WGPU_WRITE_ALL, false, 0u32,0u32,0u32,0u32,0u32,0u32)
         // The preview world's scene colour is composited with gamma only: no tonemapper, no exposure.
-        let gamma_ps = wgpu_create_shader_str("@group(0) @binding(33) var t_scene: texture_2d<f32>;\n@fragment fn fs_preview_gamma(@builtin(position) pos: vec4<f32>) -> @location(0) vec4<f32> {\n  let c = textureLoad(t_scene, vec2<i32>(pos.xy), 0).rgb;\n  return vec4<f32>(pow(max(c, vec3<f32>(0.0)), vec3<f32>(1.0 / 2.2)), 1.0);\n}\n")
+        let gamma_ps = wgpu_create_shader_str(PREVIEW_GAMMA_FS)
         let tve = std.bytes.of_str("vs_tm_dxbc"); let tfe = std.bytes.of_str("fs_preview_gamma")
         p_h[39u64] = WgpuFfi.create_render_pipeline(pl, st.vs_shader, tve.view_of(), gamma_ps, tfe.view_of(), pd.view_of())
     }

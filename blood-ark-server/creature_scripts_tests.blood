@@ -61,7 +61,7 @@ test "a creature hunts only what its own script lets it" {
             srv.gameplay.target_actor_idx[i] = -1i32
             srv.gameplay.aggro[i] = AggroList.empty()
             srv.gameplay.ai_state[i] = AI_STATE_IDLE
-            let hunts = cases[c].3 && prey_distance(srv.actors, srv.gameplay, i, j).is_some()
+            let hunts = cases[c].3 && prey_desire(srv.actors, srv.gameplay, i, j) >= 0.0f32
             for _ in 0u64..8u64 { srv.tick_count += 1u64; srv.step_script_targets() }
             assert (srv.gameplay.target_actor_idx[i] == j.to_i32()) == hunts
         }

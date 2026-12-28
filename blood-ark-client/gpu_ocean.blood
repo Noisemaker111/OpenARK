@@ -228,6 +228,10 @@ pub fn gpu_water_upload_vbo(slot: u32, verts: [u8]) needs { WgpuFfi, ArkWgpuHost
     }
 }
 
+/// The nearer of the world's and the view model's depth, and its reverse.
+pub const DEPTH_RESOLVE_FS: str =
+    "@group(0) @binding(0) var t_hw_dep: texture_depth_2d;\n@group(0) @binding(1) var t_vm_dep: texture_depth_2d;\nstruct DOut { @location(0) dep: f32, @location(1) hzb: f32, };\n@fragment fn fs_hw_depth_resolve(@builtin(position) pos: vec4<f32>) -> DOut { let p = vec2<i32>(pos.xy); let d = min(textureLoad(t_hw_dep, p, 0), textureLoad(t_vm_dep, p, 0)); return DOut(d, 1.0 - d); }\n"
+
 /// Initializes `MM_CheapDistantWater` VS[4]+PS[0] and the `FScreenVS` hardware depth resolve pass in pure Blood.
 /// @derived PrimalEarth/Environment/Water/MM_CheapDistantWater.uasset
 pub fn gpu_water_init() -> GpuWaterState needs { std.sys.Env, std.sys.Fs, WgpuFfi, ArkWgpuHost } {
@@ -322,8 +326,7 @@ pub fn gpu_water_init() -> GpuWaterState needs { std.sys.Env, std.sys.Fs, WgpuFf
         let scr_vs = std.bytes.load_u64_le(sb, 136u64)
         let eye_vs_bgl = std.bytes.load_u64_le(sb, 144u64)
         if scr_vs != 0u64 && eye_vs_bgl != 0u64 {
-            let res_wgsl = "@group(0) @binding(0) var t_hw_dep: texture_depth_2d;\n@group(0) @binding(1) var t_vm_dep: texture_depth_2d;\nstruct DOut { @location(0) dep: f32, @location(1) hzb: f32, };\n@fragment fn fs_hw_depth_resolve(@builtin(position) pos: vec4<f32>) -> DOut { let p = vec2<i32>(pos.xy); let d = min(textureLoad(t_hw_dep, p, 0), textureLoad(t_vm_dep, p, 0)); return DOut(d, 1.0 - d); }\n"
-            st.res_fs_mod = wgpu_create_shader_str(res_wgsl)
+            st.res_fs_mod = wgpu_create_shader_str(DEPTH_RESOLVE_FS)
             let rbgl = std.bytes.Bytes.with_capacity(48u64)
             wgpu_bgl_push_tex(mut rbgl, 0u32, WGPU_STAGE_FRAGMENT, WGPU_BGL_TEX_DEPTH, WGPU_VDIM_2D)
             wgpu_bgl_push_tex(mut rbgl, 1u32, WGPU_STAGE_FRAGMENT, WGPU_BGL_TEX_DEPTH, WGPU_VDIM_2D)

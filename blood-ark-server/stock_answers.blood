@@ -106,10 +106,23 @@ priv fn answer_like_ark(function: str, q: StockAnswer) -> Option<Vec<f32>> {
     }
     if function == "APrimalDinoAIController::GetTargetingDesire" {
         // Its own kind it never attacks; the teams say the rest.
-        return .Some([target_desire(n[3] != 0.0f32 && q.inputs[0] != "itself", n[4])])
+        let kind = q.inputs[0]
+        let hunter = TargetTraits {
+            desirability: 1.0f32, player_multiplier: n[6], range: n[7], linear: n[8], exponent: n[9], beyond: n[10], aggro_multiplier: n[11],
+            marks: trait_mark(n[13], TRAIT_SPARES_CARNIVORES) | trait_mark(n[14], TRAIT_IGNORES_WILD) | trait_mark(n[15], TRAIT_IGNORES_LIVE_UNRIDDEN)
+                | trait_mark(n[19], TRAIT_ONLY_PLAYERS_OR_TAMED) | trait_mark(n[20], TRAIT_ONLY_PLAYERS),
+        }
+        let prey = TargetTraits { desirability: n[5], player_multiplier: 1.0f32, range: 0.0f32, linear: 1.0f32, exponent: 1.0f32, beyond: 0.0f32, aggro_multiplier: 0.0f32,
+            marks: trait_mark(n[22], TRAIT_CARNIVORE) | trait_mark(n[23], TRAIT_IGNORED_BY_WILD) }
+        let player = kind == "Player" || kind == "Away"
+        return .Some([target_desire(n[3] != 0.0f32 && kind != "itself", n[4], hunter, prey, player, false)])
     }
     .None
 }
+
+/// The mark a question's column of 0 or 1 stands for.
+/// @derived stock-answers/target_questions.py HUNTER_MARKS, BRAIN_MARKS, TARGET_MARKS
+priv fn trait_mark(column: f32, mark: u8) -> u8 { if column != 0.0f32 { mark } else { 0u8 } }
 
 /// Whether a column is a word or a whole number and not one of ARK's floats.
 priv fn is_plain(column: str) -> bool { column == "seed" || column == "target" }

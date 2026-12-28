@@ -1,0 +1,114 @@
+/// A package's name table, kept as the file has it: one block of strings and where each begins.
+/// A content load opens packages by the thousand, and one table can hold thousands of names.
+namespace blood_ark_core
+
+@derive(Eq, Show)
+pub struct NameTable {
+    /// Each name as it is on disk: its length, then its characters with their NUL.
+    priv bytes: Vec<u8>
+    priv starts: Vec<u64>
+    /// What each name means as a property tag's type, or as the end of a tag list.
+    priv kinds: Vec<PropKind>
+}
+
+/// Reads `count` names from `data` at `r`.
+/// @derived UE4.5 FLinkerLoad::SerializeNameMap (FString per name in cooked packages, PrimalEarth/CoreBlueprints/PrimalGameData_BP.uasset)
+fn NameTable.read(mut r: BinReader, data: [u8], count: u64) -> NameTable fails { UassetError } {
+    let base = r.pos
+    let room = std.num.min(count, r.remaining() / 4u64 + 1u64)
+    let starts = Vec.with_capacity<u64>(room)
+    let kinds = Vec.with_capacity<PropKind>(room)
+    for _ in 0..count {
+        let start = r.pos
+        let again = r
+        starts.push(start - base)
+        kinds.push(match r.skip_ark_str(data)? {
+            .Empty => .Other
+            .Narrow => word_kind(data[start + 4u64..r.pos])
+            .Wide => text_kind(again.ark_str(data)?)
+        })
+    }
+    NameTable { bytes: r.copy_of(data, base), starts: move starts, kinds: move kinds }
+}
+
+pub fn NameTable.of(names: Vec<ArkStr>) -> NameTable {
+    let t = NameTable { bytes: Vec.new<u8>(), starts: Vec.new<u64>(), kinds: Vec.new<PropKind>() }
+    for i in 0..names.len() { t.push(names[i]) }
+    t
+}
+
+pub fn NameTable.len(t: NameTable) -> u64 { t.starts.len() }
+
+pub fn NameTable.push(mut t: NameTable, name: ArkStr) {
+    let b = std.bytes.Bytes.new()
+    write_ark_str(mut b, name)
+    t.starts.push(t.bytes.len())
+    t.kinds.push(text_kind(name))
+    for i in 0..b.len() { t.bytes.push(b.view_of()[i]) }
+}
+
+/// Where the characters of a one-byte name are, NUL included; nothing for an empty or two-byte one.
+priv fn NameTable.narrow(t: NameTable, i: u64) -> (u64, u64) {
+    let start = t.starts[i]
+    let len = std.bytes.load_i32_le(t.bytes.view_of(), start)
+    if len <= 0i32 { (0u64, 0u64) } else { (start + 4u64, start + 4u64 + len.to_u64()) }
+}
+
+/// Name `i` as its own string.
+pub fn NameTable.at(t: NameTable, i: u64) -> ArkStr {
+    let r = BinReader.at(t.starts[i], t.bytes.len())
+    // Each name was read or written whole when it came in.
+    r.ark_str(t.bytes.view_of()) catch { UassetError { .. } => .Empty }
+}
+
+/// The text of name `i`.
+pub fn NameTable.text(t: NameTable, i: u64) -> str {
+    let (from, to) = t.narrow(i)
+    if to > from { narrow_text(t.bytes[from..to]) } else { t.at(i).to_string_lossy() }
+}
+
+/// Whether name `i` is `target`, ignoring ASCII case.
+/// @derived UE4.5 FName comparison ignores ASCII case
+pub fn NameTable.is_like(t: NameTable, i: u64, target: str) -> bool {
+    let (from, to) = t.narrow(i)
+    if to > from { is_word(t.bytes[from..to], target) } else { t.at(i).eq_ignore_ascii_case(target) }
+}
+
+/// Whether the text of name `i` is exactly `target`; `.None` when only the whole text can tell.
+fn NameTable.is_exactly(t: NameTable, i: u64, target: str) -> Option<bool> {
+    let (from, to) = t.narrow(i)
+    if to == from { return .None }
+    let len = target.len()
+    for k in 0..len {
+        let c = target.byte(k)
+        // Latin-1 names widen to UTF-8, so only an ASCII target compares byte for byte.
+        if c == 0u8 || c >= 0x80u8 { return .None }
+        if from + k >= to || t.bytes[from + k] != c { return .Some(false) }
+    }
+    .Some(from + len == to || t.bytes[from + len] == 0u8)
+}
+
+fn NameTable.kind(t: NameTable, i: u64) -> PropKind { t.kinds[i] }
+
+/// Writes the names as the file has them.
+fn NameTable.write_into(t: NameTable, mut b: std.bytes.Bytes) { b.push_bytes(t.bytes.view_of()) }
+
+/// Whether `b`, a name with its NUL, is `target`, ignoring ASCII case.
+/// @derived UE4.5 FName comparison ignores ASCII case
+fn is_word(b: [u8], target: str) -> bool {
+    let n = target.len()
+    if b.len() != n + 1u64 { return false }
+    // Names that differ mostly do so at the end: `IntProperty` and `StrProperty` do not, `Vector` and `Matrix` do.
+    for i in 0..n {
+        let x = b[i]
+        let y = target.byte(i)
+        if x != y && ascii_lower_byte(x) != ascii_lower_byte(y) { return false }
+    }
+    true
+}
+
+priv fn text_kind(s: ArkStr) -> PropKind {
+    let b = std.bytes.of_str(s.to_string_lossy())
+    b.push(0u8)
+    word_kind(b.view_of())
+}

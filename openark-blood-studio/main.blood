@@ -1470,7 +1470,7 @@ priv fn cmd_validate_mod(
     print_json: bool,
     strict: bool,
     max_issues: u64,
-) -> u8 needs { std.sys.Env, std.sys.Fs, std.sys.Stdio, std.sys.Clock } {
+) -> u8 needs { std.sys.Env, std.sys.Fs, std.sys.Stdio, std.sys.Clock, std.sys.Process } {
     if mod_id.is_empty() && mod_dir is .None && mod_file is .None {
         write_line("usage: openark-blood-studio validate-mod [--mod-id <id> | --mod-dir <path> | --mod <file.mod>] [--ark-dir <dir>] [--out <report.json>] [--json] [--strict] [--max-issues N]")
         return 2u8
@@ -1507,8 +1507,10 @@ priv fn cmd_validate_mod(
     }
 
     let ok = rep.passed(strict)
+    let does = blood_ark_core.judge_mod(rep.disk_dir)
     if print_json {
         write_line(json_str)
+        std.sys.Stdio.eprintln(does.words.trim())
     } else {
         let status_tag = if ok { "PASS" } else { "FAIL" }
         let secs = if rep.elapsed_ms > 0.001 { rep.elapsed_ms / 1000.0 } else { 0.001 }
@@ -1537,8 +1539,9 @@ priv fn cmd_validate_mod(
         if out_json is .Some(out_p) {
             write_line("  json:      $out_p (${json_str.len()} B)")
         }
+        write_line("\n${does.words.trim()}")
     }
-    if ok { 0u8 } else { 1u8 }
+    if ok && does.may_pack { 0u8 } else { 1u8 }
 }
 
 priv fn cmd_audit_pack(

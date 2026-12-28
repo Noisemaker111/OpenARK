@@ -6,14 +6,15 @@ namespace blood_ark_server
 /// @runs APrimalDinoAIController::BPGetTargetingDesire
 const ASKS_TARGET: str = "BPGetTargetingDesire"
 
-/// What the target is worth before distance counts, to the script and after it; under 0 is never.
-/// @derived ShooterGameServer.pdb APrimalDinoAIController::GetTargetingDesire (0x005aabd0) calls BPGetTargetingDesire when bUseBPTargetingDesire
+/// How many times over the script wants `j` against what it is worth; under 0 is never.
+/// @derived ShooterGameServer.pdb APrimalDinoAIController::GetTargetingDesire (0x005aabd0) calls BPGetTargetingDesire when bUseBPTargetingDesire, before distance counts
 fn ArkServer.script_desire(mut srv: ArkServer, mut rt: ServerBpRuntime, i: u64, j: u64) -> f32 {
     srv.place_script_bodies(mut rt)
     let target = srv.creature_scripts.bodies[srv.script_body(mut rt, j)].object
     let mind = srv.creature_scripts.bodies[srv.script_body(mut rt, i)].controller
-    let args: Vec<blood_ark_bpvm.Value> = [.Object(.Some(target)), .Float(1.0f32)]
-    match srv.ask_script(mut rt, mind, ASKS_TARGET, args) { .Some(.Float(v)) => v, _ => 1.0f32 }
+    let worth = traits_of(srv.actors, srv.gameplay, j).desirability
+    let args: Vec<blood_ark_bpvm.Value> = [.Object(.Some(target)), .Float(worth)]
+    match srv.ask_script(mut rt, mind, ASKS_TARGET, args) { .Some(.Float(v)) => if v < 0.0f32 || worth <= 0.0f32 { v } else { v / worth }, _ => 1.0f32 }
 }
 
 /// Picks the targets of every awake creature whose script is asked, as often as `acquire_targets` does the others.
@@ -67,8 +68,9 @@ priv fn ArkServer.pick_script_target(mut srv: ArkServer, mut rt: ServerBpRuntime
         let dz = srv.actors.pz[j] - srv.actors.pz[i]
         let far = dx * dx + dy * dy + dz * dz
         if far >= reach * reach { continue }
-        if wild { if prey_distance(srv.actors, srv.gameplay, i, j).is_none() { continue } } else if !tame_turns_on(srv.actors, srv.gameplay, i, j) { continue }
-        let desire = target_desire(true, std.f32.sqrt(far)) * srv.script_desire(mut rt, i, j)
+        let own = if wild { prey_desire(srv.actors, srv.gameplay, i, j) } else if tame_turns_on(srv.actors, srv.gameplay, i, j) { 1.0f32 / (1.0f32 + std.f32.sqrt(far)) } else { -1.0f32 }
+        if own < 0.0f32 { continue }
+        let desire = own * srv.script_desire(mut rt, i, j)
         if desire <= best_desire || (wild && !in_sight(srv.actors, srv.gameplay, srv.collision, srv.character_shapes, i, j)) { continue }
         best_desire = desire
         best = j.to_i32()

@@ -39,6 +39,9 @@ static int32_t vk_to_bit(WPARAM vk) {
 
 static void clear_all_inputs(void) { g_win.key_mask = g_win.key_latched = g_win.drag_active = g_win.mouse_dx = g_win.mouse_dy = 0; }
 
+/* A held H is told as text: 'H' when it goes down, 'h' when it comes up. */
+static void h_released(void) { if (!g_win.chat_mode && g_win.text_len < 128) g_win.text_buf[g_win.text_len++] = 'h'; }
+
 static LRESULT CALLBACK ark_wnd_proc(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp) {
     switch (msg) {
         case WM_CLOSE: case WM_DESTROY: clear_all_inputs(); g_win.running = 0; PostQuitMessage(0); return 0;
@@ -58,7 +61,7 @@ static LRESULT CALLBACK ark_wnd_proc(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp) 
                 g_win.text_buf[g_win.text_len++] = (uint8_t)wp;
             }
             return 0;
-        case WM_KEYUP: g_win.key_mask &= ~vk_to_bit(wp); return 0;
+        case WM_KEYUP: if (wp == 'H') h_released(); g_win.key_mask &= ~vk_to_bit(wp); return 0;
         case WM_RBUTTONDOWN: g_win.drag_active = 1; g_win.key_mask |= (1 << 7); g_win.last_mx = (int16_t)(lp & 0xFFFFu); g_win.last_my = (int16_t)((lp >> 16) & 0xFFFFu); SetCapture(hwnd); return 0;
         case WM_RBUTTONUP: g_win.drag_active = 0; g_win.key_mask &= ~(1 << 7); if (GetCapture() == hwnd) ReleaseCapture(); return 0;
         case WM_LBUTTONDOWN: g_win.key_mask |= (1 << 21); g_win.key_latched |= (1 << 21); g_win.mouse_x = (int16_t)(lp & 0xFFFFu); g_win.mouse_y = (int16_t)((lp >> 16) & 0xFFFFu); if (g_win.lmb_clicks < 1) g_win.lmb_clicks = 1; return 0;
@@ -71,7 +74,7 @@ static LRESULT CALLBACK ark_wnd_proc(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp) 
             if (g_win.drag_active) { g_win.mouse_dx += mx - g_win.last_mx; g_win.mouse_dy += my - g_win.last_my; g_win.last_mx = mx; g_win.last_my = my; }
             return 0;
         }
-        case WM_KILLFOCUS: case WM_CAPTURECHANGED: clear_all_inputs(); if (msg == WM_KILLFOCUS && GetCapture() == hwnd) ReleaseCapture(); return 0;
+        case WM_KILLFOCUS: case WM_CAPTURECHANGED: clear_all_inputs(); if (msg == WM_KILLFOCUS) h_released(); if (msg == WM_KILLFOCUS && GetCapture() == hwnd) ReleaseCapture(); return 0;
         case WM_ACTIVATEAPP: if (wp == FALSE) { clear_all_inputs(); if (GetCapture() == hwnd) ReleaseCapture(); } return 0;
         default: return DefWindowProcA(hwnd, msg, wp, lp);
     }

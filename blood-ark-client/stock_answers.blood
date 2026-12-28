@@ -8,7 +8,7 @@ struct AnswerSheet {
     function: str
     outputs: Vec<str>
     same: Vec<u64>
-    /// Equal to a millionth of the largest number in the question: the same sum in another order.
+    /// Equal to a millionth of the largest number in the question or its answer: the same sum in another order.
     rounded: Vec<u64>
     differ: Vec<u64>
     /// Every input whose answer differs, both answers beside it, one tab-separated line each.
@@ -51,25 +51,90 @@ priv fn answer_like_ark(function: str, n: Vec<f32>) -> Option<Vec<f32>> {
         return .Some(out)
     }
     if function == "URendererSettings::GetDPIScaleBasedOnSize" { return .Some([umg_dpi_scale_for_viewport(n[0].to_u32(), n[1].to_u32())]) }
+    // The size of a bone is decoded nowhere in the client yet.
+    if function.starts_with("AEF") && !function.ends_with("Scale") { return .Some(bone_like_ark(function, n)) }
+    sky_like_ark(function, n)
+}
+
+/// Where a bone is at a moment, from the track in the question. Not numbers at all when we cannot read the track.
+priv fn bone_like_ark(function: str, n: Vec<f32>) -> Vec<f32> {
+    let packed = function.starts_with("AEFPerTrack")
+    let stream = std.bytes.Bytes.new()
+    for i in (if packed { 2u64 } else { 3u64 })..n.len() { stream.push_u32_le(n[i].to_bits()) }
+    let frames = n[1].to_u64()
+    let turn = function.ends_with("Rotation")
+    let nothing = std.f32.from_bits(0x7FC0_0000u32)
+    let unread: Vec<f32> = Vec.filled(if turn { 4u64 } else { 3u64 }, nothing)
+    let open = function.find("<") catch { NotFound => 0u64 }
+    let format = if packed { 0u32 } else { (function.byte(open + 1u64) - '0').to_u32() }
+    let timed = function.contains("Variable")
+    if turn {
+        let keys = try { if packed { read_packed_rot_track(stream.view_of(), 0i64, frames)? } else { read_unpacked_rot_track(stream.view_of(), 0i64, n[2].to_i64(), format, frames, timed)? } } catch { Ue4Error { .. } => return unread }
+        let .Some(q) = sample_anim_rot(keys.view_of(), n[0], packed) else { return unread }
+        return [q.x, q.y, q.z, q.w]
+    }
+    let keys = try { if packed { read_packed_pos_track(stream.view_of(), 0i64, frames)? } else { read_unpacked_pos_track(stream.view_of(), 0i64, n[2].to_i64(), format, frames, timed)? } } catch { Ue4Error { .. } => return unread }
+    let .Some((x, y, z)) = sample_anim_pos(keys.view_of(), n[0]) else { return unread }
+    [x, y, z]
+}
+
+/// The same for the functions of the sky library, asked of a sky as its constructor makes it.
+priv fn sky_like_ark(function: str, n: Vec<f32>) -> Option<Vec<f32>> {
+    let made = TsAtmosphere {}
+    let none = ts_f4(0.0f32, 0.0f32, 0.0f32, 0.0f32)
+    let air = TsSkyAir {
+        atmosphere: made.clone(), haze: 0.0f32, haze_base_km: 0.0f32, haze_scale_km: 1.0f32, eccentricity: 0.0f32, mie: none, rayleigh: none, ozone: none,
+        sun_irradiance: none, starlight: none, sun_dir: (0.0f32, 0.0f32, 1.0f32), moon_dir: (0.0f32, 0.0f32, 1.0f32),
+    }
+    if function == "Sky::GetTemperatureKelvins" { return .Some([ts_temperature_k(made, n[0])]) }
+    if function == "Sky::GetDensityFactorAtAltitude" { return .Some([ts_density_factor(n[0])]) }
+    if function == "Sky::GetOzoneAtAltitude" { return .Some([ts_ozone(made, n[0])]) }
+    if function == "Sky::GetOpticalLength" { return .Some([ts_optical_length(made, n[0], n[1]).0]) }
+    if function == "Sky::GetOzoneOpticalLength" { return .Some([ts_optical_length(made, n[0], n[1]).1]) }
+    if function == "Sky::Blackbody" { return .Some([ts_blackbody(n[0], n[1])]) }
+    if function == "BaseSky::GetDistanceToAltitude" { return .Some([ts_to_space(air, n[0], n[1])]) }
+    if function == "BaseSky::GetOvercastAtAltitudeRange" {
+        air.overcast = n[0]
+        air.overcast_base_km = n[1]
+        air.overcast_height_km = n[2]
+        return .Some([ts_overcast_between(air, n[3], n[4])])
+    }
+    if n.len() < 11u64 { return .None }
+    air.haze = n[0]
+    air.haze_base_km = n[1]
+    air.haze_scale_km = n[2]
+    air.eccentricity = n[3]
+    air.mie = ts_f4(n[4], n[5], n[6], 0.0f32)
+    air.rayleigh = ts_f4(n[7], n[8], n[9], 0.0f32)
+    if function == "BaseSky::GetHazeFactorAtAltitude" { return .Some([ts_haze_at(air, n[10])]) }
+    if function == "Sky::GetHazeOpticalLength" { return .Some([ts_haze_length(air, n[10], n[11])]) }
+    if function == "Sky::GetInscatterAngularMultiplier" {
+        let v = ts_angular(air, n[10], n[11])
+        return .Some([v.x, v.y, v.z])
+    }
     .None
 }
 
 priv fn AnswerSheet.compare(mut s: AnswerSheet, subject: str, names: Vec<str>, asked: Vec<f32>, answers: Vec<str>, ours: Vec<f32>) {
     let line = std.bytes.Bytes.new()
     let largest = 0.0f32
-    for i in 0..asked.len() { largest = std.num.max(largest, std.f32.abs(asked[i])) }
+    // A last name `track...` stands for all the numbers that follow: they are bytes, not sizes to round by.
+    let words = names[names.len() - 1u64].ends_with("...")
+    let sizes = if words { names.len() - 1u64 } else { asked.len() }
+    for i in 0..sizes { largest = std.num.max(largest, std.f32.abs(asked[i])) }
     for i in 0..s.outputs.len() {
         let ark = answer_number(answers[i])
         let mine = ours[i]
-        if ark == mine { s.same[i] += 1u64; continue }
+        // Both "not a number" is the same answer too.
+        if ark == mine || (ark != ark && mine != mine) { s.same[i] += 1u64; continue }
         // A yes or no, and a whole number, are the same or they are not.
-        if answers[i].len() == 8u64 && std.f32.abs(ark - mine) <= largest * 0.000001f32 { s.rounded[i] += 1u64; continue }
+        if answers[i].len() == 8u64 && std.f32.abs(ark - mine) <= std.num.max(largest, std.f32.abs(ark)) * 0.000001f32 { s.rounded[i] += 1u64; continue }
         s.differ[i] += 1u64
         line.push_str("\t${s.outputs[i]}: ARK $ark, ours $mine")
     }
     if line.is_empty() { return }
     let q = Vec.new<str>()
-    for i in 0..asked.len() { q.push("${names[i]}=${asked[i]}") }
+    for i in 0..sizes { q.push("${names[i]}=${asked[i]}") }
     s.lines.push("$subject\t${std.text.join(q, " ")}${line.to_str() catch { std.Malformed { .. } => "" }}")
 }
 

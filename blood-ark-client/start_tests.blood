@@ -1,0 +1,21 @@
+/// The client starts: every shader it writes itself compiles, its renderer comes up and draws one frame, on Vulkan in
+/// software here. A shader the driver refuses ends the test's process, as it ends the client. The game's own shaders come
+/// from its files, which a push has none of: the score compiles those.
+/// Needs the driver and `wgpu-native`: `bash tools/gpu-setup.sh` puts both in place.
+namespace blood_ark_client
+
+test "the client starts and draws one frame" {
+    provide { std.sys.Host, WgpuFfi } {
+        provide { ArkWgpuHostBlood } {
+            assert init_gpu_renderer(320u32, 180u32, 0u32) == 0i32
+            let own: Vec<str> = [SEA_SCENE_FS, LIGHT_FN_VS, DEPTH_RESOLVE_FS, PREVIEW_GAMMA_FS, SHADOW_DEPTH_UNPACK_FS, taa_resolve_wgsl()]
+            for i in 0u64..own.len() { assert wgpu_create_shader_str(own[i]) != 0u64 }
+            let cam = Camera.look_at(math.Vec3.new(0.0f32, 2.0f32, 6.0f32), math.Vec3.new(0.0f32, 1.0f32, 0.0f32), 320u32, 180u32, 0.8f32, 100.0f32)
+            let uni: Vec<u8> = Vec.filled(UNIFORM_BYTES, 0u8)
+            pack_frame_uniforms_into(cam, SkyParams.from_time_of_day(14.5f32, 1.0f32), mut uni.items.slice_mut(0u64, UNIFORM_BYTES))
+            let bgra: Vec<u8> = Vec.filled(1_280u64 * 180u64, 0u8)
+            assert ArkWgpuHost.render_frame(uni.view_of(), mut bgra.items.slice_mut(0u64, bgra.len()), 1_280u32) == 0i32
+            let _ = ArkWgpuHost.shutdown()
+        }
+    }
+}
