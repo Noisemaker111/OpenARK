@@ -88,7 +88,9 @@ priv fn ArkServer.tell_boss_fell(mut srv: ArkServer, i: u64, range: f32) {
         let .Some(me) = srv.peers[q].player_actor_idx else { continue }
         if srv.peers[q].blood_compat || me >= srv.actors.len() { continue }
         let far = std.f32.abs(srv.actors.px[me] - srv.actors.px[i]) > range || std.f32.abs(srv.actors.py[me] - srv.actors.py[i]) > range || std.f32.abs(srv.actors.pz[me] - srv.actors.pz[i]) > range
-        if !far { let _ = srv.send_pc_rpc(q, "ClientNotifyDefeatedDino", [RepPropValue.Object { v: class }].to_vec()) }
+        if far { continue }
+        let _ = srv.send_pc_rpc(q, "ClientNotifyDefeatedDino", [RepPropValue.Object { v: class }].to_vec())
+        srv.class_hears_defeat(i, me)
     }
 }
 

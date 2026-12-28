@@ -3,6 +3,7 @@
 /// about every candidate the native rules let through.
 namespace blood_ark_server
 
+/// @runs APrimalDinoCharacter::BPGetTargetingDesirability APrimalDinoAIController::BPSetupFindTarget APrimalDinoAIController::BPUpdateBestTarget
 /// @runs APrimalDinoAIController::BPGetTargetingDesire APrimalBuff::PreventActorTargeting APrimalBuff::BPOverrideTargetingDesire
 const ASKS_TARGET: str = "BPGetTargetingDesire"
 
@@ -16,8 +17,9 @@ fn ArkServer.script_desire(mut srv: ArkServer, mut rt: ServerBpRuntime, i: u64, 
     if (srv.gameplay.held_back[j] & HOLDS_HIDDEN) != 0u8 && rt.host.buffs_hide(target, hunter) { return -1.0f32 }
     let worth = traits_of(srv.actors, srv.gameplay, j).desirability
     let desire = worth
-    if srv.gameplay.ai[i].asks_script {
-        let args: Vec<blood_ark_bpvm.Value> = [.Object(.Some(target)), .Float(worth)]
+    if srv.class_says_in(mut rt, j, "bUseBPGetTargetingDesirability", "BPGetTargetingDesirability", [.Body { i }]) is .Some(said) { desire = said.return_value.as_f32() }
+    if desire >= 0.0f32 && srv.gameplay.ai[i].asks_script && rt.host.held(mind, "bUseBPTargetingDesire").as_bool() {
+        let args: Vec<blood_ark_bpvm.Value> = [.Object(.Some(target)), .Float(desire)]
         match srv.ask_script(mut rt, mind, ASKS_TARGET, args) { .Some(.Float(v)) => { desire = v }, .Some(_) => { desire = 0.0f32 }, .None => {} }
     }
     if desire >= 0.0f32 && (srv.gameplay.held_back[i] & HOLDS_CHOICE) != 0u8 { desire = rt.host.buffs_weigh_prey(hunter, target, desire) }
@@ -42,6 +44,9 @@ fn ArkServer.step_script_targets(mut srv: ArkServer) {
 }
 
 priv fn ArkServer.pick_script_target(mut srv: ArkServer, mut rt: ServerBpRuntime, i: u64, n: u64) {
+    let _ = srv.class_says_in(mut rt, i, "bUseBPSetupFindTarget", "BPSetupFindTarget", [])
+    let mind = srv.creature_scripts.bodies[srv.script_body(mut rt, i)].controller
+    if rt.host.held(mind, "bNotAllowedToFindTargets").as_bool() { return }
     let st = srv.gameplay.ai_state[i]
     if st == AI_STATE_AGGRO_CHASE || st == AI_STATE_MELEE_ATTACK {
         if mid_attack(srv.gameplay, i) { return }
@@ -86,6 +91,16 @@ priv fn ArkServer.pick_script_target(mut srv: ArkServer, mut rt: ServerBpRuntime
         best_desire = desire
         best = j.to_i32()
     }
+    best = srv.best_by_script(mut rt, i, best)
     if best < 0i32 { return }
     if wild { let _ = take_prey(mut srv.gameplay, i, best) } else { tame_attacks(mut srv.gameplay, i, best) }
+}
+
+/// Whom the mind of `i` goes for once it is told whom the search settled on.
+/// @derived ShooterGameServer.pdb APrimalDinoAIController::FindTarget (0x005a7010) bUseBPUpdateBestTarget
+priv fn ArkServer.best_by_script(mut srv: ArkServer, mut rt: ServerBpRuntime, i: u64, best: i32) -> i32 {
+    let found: ToldClass = if best >= 0i32 { .Body { i: best.to_u64() } } else { .It { v: .Object(.None) } }
+    let .Some(said) = srv.class_says_in(mut rt, i, "bUseBPUpdateBestTarget", "BPUpdateBestTarget", [found, .It { v: .Bool(false) }, .It { v: .Bool(false) }]) else { return best }
+    let .Some(who) = said.return_value.as_object() else { return -1i32 }
+    match srv.creature_scripts.by_object.lookup(who.id) { .Some(at) => srv.creature_scripts.bodies[at].row.to_i32(), .None => best }
 }

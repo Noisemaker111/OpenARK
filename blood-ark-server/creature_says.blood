@@ -1,0 +1,176 @@
+/// What a creature's own class is told and asked as the server does something with it: which animation of an attack plays, how fast
+/// it turns, whether it runs, what it is worth to a hunter, whom it goes for, what a bite brings home, what came into its bag, a
+/// level gained, a meal, its taming. No class is named here: one that has a script for the event is heard, any other costs a lookup.
+namespace blood_ark_server
+
+/// What a class is handed.
+enum ToldClass { It { v: blood_ark_bpvm.Value }, Body { i: u64 }, Player { i: u64 } }
+
+/// What the class of creature `i`, or its controller's, says to `event`; none when it has no script for it or its `flag` is off.
+/// @derived ShooterGameServer.pdb UObject::ProcessEvent
+fn ArkServer.class_says(mut srv: ArkServer, i: u64, flag: str, event: str, told: Vec<ToldClass>) -> Option<blood_ark_bpvm.CallResult> {
+    if i >= srv.gameplay.is_dead.len() || !srv.creature_hears(i, event) { return .None }
+    let .Some(rt) = std.mem.take(mut srv.creature_scripts.rt) else { return .None }
+    let said = srv.class_says_in(mut rt, i, flag, event, told)
+    srv.take_all_changes(mut rt)
+    srv.creature_scripts.rt = .Some(move rt)
+    said
+}
+
+/// The same while the scripts are already in hand.
+/// @derived ShooterGameServer.pdb UObject::ProcessEvent
+fn ArkServer.class_says_in(mut srv: ArkServer, mut rt: ServerBpRuntime, i: u64, flag: str, event: str, told: Vec<ToldClass>) -> Option<blood_ark_bpvm.CallResult> {
+    if !srv.creature_hears(i, event) { return .None }
+    let args = Vec.new<blood_ark_bpvm.Value>()
+    for k in 0..told.len() {
+        match told[k] {
+            .It { v } => args.push(v.clone())
+            .Body { i: other } => { let at = srv.script_body(mut rt, other); args.push(.Object(.Some(srv.creature_scripts.bodies[at].object))) }
+            .Player { i: other } => { let at = srv.script_body(mut rt, other); args.push(.Object(.Some(srv.creature_scripts.bodies[at].controller))) }
+        }
+    }
+    let own = srv.script_body(mut rt, i)
+    let (body, mind) = (srv.creature_scripts.bodies[own].object, srv.creature_scripts.bodies[own].controller)
+    let class = rt.host.memory.get_class_name(body) ?? ""
+    let who = if rt.host.class_has_script(class, event) { body } else { mind }
+    if !flag.is_empty() && !rt.host.held(who, flag).as_bool() { return .None }
+    rt.host.raise_whole(who, event, args)
+}
+
+/// What a creature's class last said of how it moves.
+@derive(Copy, Eq, Show)
+pub struct ClassPace {
+    /// How many times as fast it turns.
+    pub turns: f32
+    pub runs: RunWord
+}
+
+/// Whether its class has it run whatever its mind wants.
+@derive(Copy, Eq, Show)
+pub enum RunWord { AsItLikes, Runs, Walks }
+
+/// @derived ShooterGameServer.pdb APrimalDinoCharacter::GetRotationRateModifier (0x0064db00), Tick (0x005d6820) bIsRunning as its controller left it
+pub fn ClassPace.plain() -> ClassPace { ClassPace { turns: 1.0f32, runs: .AsItLikes } }
+
+/// Asks every awake creature whose class has a say in it how fast it turns, while it does, and whether it runs.
+/// @derived ShooterGameServer.pdb APrimalDinoCharacter::GetRotationRateModifier (0x0064db00) bUseBP_CustomModifier_RotationRate, APrimalDinoCharacter::Tick (0x005d6820) bUseBPOverrideWantsToRun
+/// @runs APrimalDinoCharacter::BP_GetCustomModifier_RotationRate APrimalDinoCharacter::BlueprintOverrideWantsToRun
+fn ArkServer.step_class_paces(mut srv: ArkServer) {
+    for at in 0..srv.creature_scripts.bodies.len() {
+        let i = srv.creature_scripts.bodies[at].row
+        if i >= srv.gameplay.is_dead.len() || srv.actors.kind[i] == KIND_PLAYER || srv.gameplay.is_dead[i] != 0u8 || srv.gameplay.stasis[i] != 0u8 || srv.gameplay.unconscious[i] != 0u8 { continue }
+        let (turns, runs) = match srv.creature_scripts.species.get_view(srv.gameplay.species_id[i].to_u64()) { .Some(kind) => (kind.says_turn, kind.says_run), .None => continue }
+        if !turns && !runs || srv.script_key(i) != srv.creature_scripts.bodies[at].key { continue }
+        let pace = srv.gameplay.class_pace[i]
+        if turns && srv.gameplay.to_turn[i] != 0.0f32 {
+            if srv.class_says(i, "bUseBP_CustomModifier_RotationRate", "BP_GetCustomModifier_RotationRate", []) is .Some(said) { pace.turns = said.return_value.as_f32() } else { pace.turns = 1.0f32 }
+        }
+        if runs {
+            let wants = srv.actors.flags[i] & FLAG_SPRINT != 0u8
+            let word = srv.class_says(i, "bUseBPOverrideWantsToRun", "BlueprintOverrideWantsToRun", [.It { v: .Bool(wants) }])
+            pace.runs = match word { .Some(said) => if said.return_value.as_bool() { .Runs } else { .Walks }, .None => .AsItLikes }
+        }
+        srv.gameplay.class_pace[i] = pace
+    }
+}
+
+/// Lets the class of `i` choose which animation of the attack it begins plays; one past the last leaves the usual choice, and one
+/// from a thousand up plays none.
+/// @derived ShooterGameServer.pdb APrimalDinoCharacter::PlayWeightedAttackAnimation AttackInfos AttackAnimations
+/// @runs APrimalDinoCharacter::BPOverrideGetAttackAnimationIndex
+fn ArkServer.class_picks_swing(mut srv: ArkServer, i: u64) {
+    let swing = srv.gameplay.swing[i]
+    if swing == 0u32 || !srv.creature_hears(i, "BPOverrideGetAttackAnimationIndex") { return }
+    let .Some(rt) = std.mem.take(mut srv.creature_scripts.rt) else { return }
+    let slot = (swing >> 8u32) & 255u32
+    let own = srv.script_body(mut rt, i)
+    let shown = match rt.host.held(srv.creature_scripts.bodies[own].object, "AttackInfos") {
+        .Array(attacks) => if slot.to_u64() < attacks.len() { attacks[slot.to_u64()].get_struct_field("AttackAnimations") } else { blood_ark_bpvm.Value.None }
+        _ => blood_ark_bpvm.Value.None
+    }
+    let count = if shown is .Array(all) { all.len() } else { 0u64 }
+    if count > 0u64 && srv.class_says_in(mut rt, i, "", "BPOverrideGetAttackAnimationIndex", [.It { v: .Int(slot.to_i32()) }, .It { v: shown }]) is .Some(said) {
+        let pick = said.return_value.as_i32()
+        if pick > 999i32 { srv.gameplay.swing[i] = 0u32 } else if pick >= 0i32 && pick.to_u64() < count { srv.gameplay.swing[i] = 65536u32 | (slot << 8u32) | pick.to_u32() }
+    }
+    srv.take_all_changes(mut rt)
+    srv.creature_scripts.rt = .Some(move rt)
+}
+
+/// How much of `kind` creature `i` brings home from what it bit, when that would be `amount`.
+/// @derived ShooterGameServer.pdb UPrimalHarvestingComponent::GiveHarvestResource (0x0074d4a0) bUseBPModifyHarvestingQuantity
+/// @runs APrimalDinoCharacter::BPModifyHarvestingQuantity
+fn ArkServer.class_weighs_harvest(mut srv: ArkServer, i: u64, kind: u16, amount: u32) -> u32 {
+    if !srv.creature_hears(i, "BPModifyHarvestingQuantity") { return amount }
+    let class = class_name_of(package_of_class_path(srv.item_guids.class_path_of(kind)))
+    match srv.class_says(i, "bUseBPModifyHarvestingQuantity", "BPModifyHarvestingQuantity", [.It { v: .Float(amount.to_f32()) }, .It { v: .Class(.Some(class)) }]) {
+        .Some(said) => std.num.max(said.return_value.as_f32().to_i32(), 0i32).to_u32()
+        .None => amount
+    }
+}
+
+/// Tells creature `i` of an item, as `event` of its class takes one.
+/// @derived ShooterGameServer.pdb UObject::ProcessEvent
+priv fn ArkServer.class_meets_item(mut srv: ArkServer, i: u64, flag: str, event: str, before: Vec<blood_ark_bpvm.Value>, it: InventoryItem, after: Vec<blood_ark_bpvm.Value>) needs { std.sys.Fs } {
+    if !srv.creature_hears(i, event) { return }
+    let .Some((package, _)) = srv.item_mind(it.kind) else { return }
+    let .Some(rt) = std.mem.take(mut srv.creature_scripts.rt) else { return }
+    let own = srv.script_body(mut rt, i)
+    let item = rt.host.hand_item(class_name_of(package), (it.id.item_id1, it.id.item_id2), srv.creature_scripts.bodies[own].object, item_facts(it))
+    let told = Vec.new<ToldClass>()
+    for k in 0..before.len() { told.push(.It { v: before[k].clone() }) }
+    told.push(.It { v: .Object(.Some(item)) })
+    for k in 0..after.len() { told.push(.It { v: after[k].clone() }) }
+    let _ = srv.class_says_in(mut rt, i, flag, event, told)
+    rt.host.put_item_away(item)
+    srv.take_all_changes(mut rt)
+    srv.creature_scripts.rt = .Some(move rt)
+}
+
+/// Creature `i` ate one of `it`.
+/// @derived ShooterGameServer.pdb APrimalDinoCharacter::ConsumeInventoryFoodItem (0x006358d0) TargetingTeam < 50000
+/// @runs APrimalDinoCharacter::BPUntamedConsumeFoodItem APrimalDinoCharacter::BPTamedConsumeFoodItem
+fn ArkServer.class_hears_meal(mut srv: ArkServer, i: u64, it: InventoryItem) needs { std.sys.Fs } {
+    srv.class_meets_item(i, "", if srv.gameplay.targeting_team[i] < TEAM_KEPT_IN_LOGS { "BPUntamedConsumeFoodItem" } else { "BPTamedConsumeFoodItem" }, [], it, [])
+}
+
+/// Tells every creature whose class listens what came into its bag and what went, since it was last told.
+/// @derived ShooterGameServer.pdb APrimalCharacter::NotifyItemAdded, NotifyItemRemoved, NotifyItemQuantityUpdated bServerBPNotifyInventoryItemChanges, bServerBPNotifyInventoryItemChangesUseQuantity
+/// @runs APrimalCharacter::BPNotifyInventoryItemChange
+fn ArkServer.step_creature_bags(mut srv: ArkServer) needs { std.sys.Fs } {
+    for at in 0..srv.creature_scripts.bodies.len() {
+        let (i, key) = (srv.creature_scripts.bodies[at].row, srv.creature_scripts.bodies[at].key)
+        if i >= srv.inventories.len() || i >= srv.gameplay.is_dead.len() || !srv.creature_hears(i, "BPNotifyInventoryItemChange") || srv.script_key(i) != key { continue }
+        let same = match srv.bag_news.carried.get_view(key) { .Some(was) => same_bag(was, srv.inventories[i].items), .None => false }
+        if same { continue }
+        let now = srv.inventories[i].items.clone()
+        let changes = match srv.bag_news.carried.remove(key) { .Some(was) => bag_changes(was, now), .None => Vec.new<BagChange>() }
+        srv.bag_news.carried.insert(key, move now)
+        for k in 0..changes.len() {
+            srv.class_meets_item(i, changes[k].flag, "BPNotifyInventoryItemChange", [.Bool(changes[k].came)], changes[k].item, [.Bool(changes[k].worn)])
+        }
+    }
+}
+
+/// Tame `i` has just gained a level.
+/// @derived ShooterGameServer.pdb UPrimalCharacterStatusComponent::ServerApplyLevelUp (0x0057be10) ExtraCharacterLevel
+/// @runs APrimalCharacter::BPNotifyLevelUp
+fn ArkServer.class_hears_level(mut srv: ArkServer, i: u64) { let _ = srv.class_says(i, "", "BPNotifyLevelUp", [.It { v: .Int(srv.gameplay.extra_level[i].to_i32()) }]) }
+
+/// Survivor `near` was told that `i` fell.
+/// @derived ShooterGameServer.pdb APrimalDinoCharacter::PlayDying (0x005edb60) ClientNotifyDefeatedDino
+/// @runs APrimalDinoCharacter::BPSentKilledNotification
+fn ArkServer.class_hears_defeat(mut srv: ArkServer, i: u64, near: u64) { let _ = srv.class_says(i, "", "BPSentKilledNotification", [.Player { i: near }]) }
+
+/// Survivor `by` puts `i` in a cryopod.
+/// @derived ShooterGameServer.pdb APrimalDinoCharacter::OnCryo (0x005fe9e0)
+/// @runs APrimalDinoCharacter::BP_OnCryo
+fn ArkServer.class_hears_cryo(mut srv: ArkServer, i: u64, by: u64) { let _ = srv.class_says(i, "", "BP_OnCryo", [.Player { i: by }]) }
+
+/// Wild creature `i` can be tamed from now on, or no longer.
+/// @derived ShooterGameServer.pdb APrimalDinoCharacter::SetCharacterStatusTameable (0x00663170) bCanBeTamed, bIsTrapTamed
+/// @runs APrimalDinoCharacter::BSetupDinoTameable APrimalDinoCharacter::BPUnsetupDinoTameable
+fn ArkServer.class_hears_tameable(mut srv: ArkServer, mut rt: ServerBpRuntime, i: u64, on: bool) {
+    let flag = if rt.host.held(srv.creature_scripts.bodies[srv.script_body(mut rt, i)].object, "bIsTrapTamed").as_bool() { "bIsTrapTamed" } else { "bCanBeTamed" }
+    let _ = srv.class_says_in(mut rt, i, flag, if on { "BSetupDinoTameable" } else { "BPUnsetupDinoTameable" }, [])
+}

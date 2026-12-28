@@ -14,12 +14,17 @@ const ASKS_BUFFS: u8 = 16u8
 /// A buff lets it regain stamina afloat.
 const RESTS_AFLOAT: u8 = 32u8
 
-/// Marks every hunter whose choice a buff has a say in: `script_desire` asks for those, and the native search leaves them alone.
+/// Marks every hunter whose choice a buff, or the class of somebody near, has a say in: `script_desire` asks for those, and the native search leaves them alone.
 /// @derived ShooterGameServer.pdb APrimalDinoAIController::GetTargetingDesire (0x005aabd0) calls GetBaseTargetingDesire of the prey and each buff's BPOverrideTargetingDesire
 fn ArkServer.mark_buff_hunters(mut srv: ArkServer) {
     let n = std.num.min(srv.actors.len(), srv.gameplay.is_dead.len())
     let hidden = Vec.new<u64>()
     for i in 0..n { if (srv.gameplay.held_back[i] & HOLDS_HIDDEN) != 0u8 { hidden.push(i) } }
+    for at in 0..srv.creature_scripts.bodies.len() {
+        let i = srv.creature_scripts.bodies[at].row
+        if i >= n || srv.actors.kind[i] == KIND_PLAYER || srv.gameplay.is_dead[i] != 0u8 { continue }
+        if srv.creature_scripts.species.get_view(srv.gameplay.species_id[i].to_u64()) is .Some(kind) && kind.says_worth { hidden.push(i) }
+    }
     for i in 0..n {
         let was = srv.gameplay.held_back[i]
         if hidden.is_empty() && was == 0u8 { continue }

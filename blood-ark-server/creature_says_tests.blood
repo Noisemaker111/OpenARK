@@ -1,0 +1,62 @@
+namespace blood_ark_server
+
+// The server's code names none of these classes: each is asked because its own cooked parents have the script.
+
+@tag("game-files")
+test "a class has its say in how a creature turns, whether it runs, how it falls and what it brings home" {
+    provide { std.sys.Host } {
+        let srv = lone_survivor("Says")
+        let wolf = srv.stands_here("CaveWolf_Character_BP_C")
+        assert !srv.ran(wolf, "BlueprintOverrideWantsToRun") && !srv.ran(wolf, "BPModifyHarvestingQuantity")
+        srv.step_class_paces()
+        assert srv.ran(wolf, "BlueprintOverrideWantsToRun")
+        let _ = srv.class_weighs_harvest(wolf, srv.load_item_class("PrimalItemResource_Hide_C"), 10u32)
+        assert srv.ran(wolf, "BPModifyHarvestingQuantity")
+        let drake = srv.stands_here("RockDrake_Character_BP_C")
+        srv.step_class_paces()
+        assert !srv.ran(drake, "BP_GetCustomModifier_RotationRate")
+        srv.gameplay.to_turn[drake] = 90.0f32
+        srv.step_class_paces()
+        assert srv.ran(drake, "BP_GetCustomModifier_RotationRate") && srv.gameplay.class_pace[drake].turns > 0.0f32
+        let bat = srv.stands_here("Desmodus_Character_BP_C")
+        srv.step_script_buffs(1.0f32 / 30.0f32)
+        assert srv.ran(bat, "BPGetGravityZScale")
+    }
+}
+
+@tag("game-files")
+test "a class hears what comes into a creature's bag, and a level gained" {
+    provide { std.sys.Host } {
+        let srv = lone_survivor("Hears")
+        let pet = srv.stands_here("Basilisk_Character_BP_C")
+        srv.step_creature_bags()
+        assert !srv.ran(pet, "BPNotifyInventoryItemChange")
+        let _ = put_item(mut srv, pet, "PrimalItem_WeaponStonePick_C", 1u32)
+        srv.step_creature_bags()
+        assert srv.ran(pet, "BPNotifyInventoryItemChange")
+        let turtle = srv.stands_here("GiantTurtle_Character_BP_C")
+        assert !srv.ran(turtle, "BPNotifyLevelUp")
+        srv.class_hears_level(turtle)
+        assert srv.ran(turtle, "BPNotifyLevelUp")
+    }
+}
+
+@tag("game-files")
+test "a class says what a creature is worth to a hunter, and hears that it can be tamed and no longer" {
+    provide { std.sys.Host } {
+        let srv = lone_survivor("Worth")
+        let prey = srv.stands_here("Vulcanithys_Character_BP_C")
+        let hunter = srv.stands_here("Raptor_Character_BP_C")
+        srv.mark_buff_hunters()
+        assert (srv.gameplay.held_back[hunter] & ASKS_BUFFS) != 0u8
+        srv.gameplay.ai_state[hunter] = AI_STATE_AGGRO_CHASE
+        srv.gameplay.target_actor_idx[hunter] = prey.to_i32()
+        assert !srv.ran(prey, "BPGetTargetingDesirability")
+        for _ in 0u64..8u64 { srv.tick_count += 1u64; srv.step_script_targets() }
+        assert srv.ran(prey, "BPGetTargetingDesirability")
+        let dolphin = srv.stands_here("SpaceDolphin_Character_BP_C")
+        srv.gameplay.unconscious[dolphin] = 1u8
+        srv.script_ticks(1u64)
+        assert srv.ran(dolphin, "BSetupDinoTameable")
+    }
+}

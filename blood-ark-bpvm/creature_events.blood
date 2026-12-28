@@ -8,13 +8,17 @@ const BLOW_EVENTS: [str; 3] = ["ReceiveAnyDamage", "ReceivePointDamage", "Receiv
 
 /// The scripts a creature or its controller can have that the server runs only when something happens to it, besides those of
 /// `creature_life.blood`.
-const CREATURE_EVENTS: [str; 40] = [
+const CREATURE_EVENTS: [str; 63] = [
     "ReceiveAnyDamage", "ReceivePointDamage", "ReceiveRadialDamage", "BPOnLethalDamage", "BPPlayDying", "BlueprintPlayDying", "BPKilledSomethingEvent",
     "BlueprintAdjustOutputDamage", "BPNotifyTargetSet", "BPOnFleeEvent", "ReceivePossessed", "OnPossess", "BPBecomeBaby", "BPBecomeAdult", "BPNotifyBabyAgeIncrement",
     "BP_OnSetRunning", "BPOnSetFlight", "OnLanded", "BPChangedActorTeam", "ReceiveTick", "RidingTick", "OverrideRandomWanderLocation", "BPAdjustDamage", "BPTimerServer",
     "BP_OnTamedOrderReceived", "BPPreventOrderAllowed", "BPOnTamedProcessOrder", "BPOverrideMoveToOrder", "BPOrderedMoveToLoc", "BPDisplayTamedMessage", "BPShouldForceFlee",
     "BPShouldNotifyAnyNeighbor", "BPShouldNotifyNeighbor", "BPPreventStasis", "BPOnEndCharging",
     "BlueprintAnimNotifyCustomEvent", "BPAnimNotifyCustomState_Begin", "BPAnimNotifyCustomState_End", "BPOnAnimPlayedNotify", "AllowPlayMontage",
+    "BPOverrideGetAttackAnimationIndex", "BP_GetCustomModifier_RotationRate", "BlueprintOverrideWantsToRun", "BPNotifyInventoryItemChange", "BPModifyHarvestingQuantity",
+    "BPNotifyLevelUp", "BPSentKilledNotification", "BPOnStaminaDrained", "BPUntamedConsumeFoodItem", "BPTamedConsumeFoodItem", "BPFedWakingTameEvent", "AllowWakingTame",
+    "BSetupDinoTameable", "BPUnsetupDinoTameable", "BP_OnCryo", "BPGetTargetingDesirability", "BPSetupFindTarget", "BPUpdateBestTarget", "OnLosingTargetEvent",
+    "BPGetGravityZScale", "BP_PreventMovementMode", "BPOverrideCharacterNewFallVelocity", "BP_OverrideTerminalVelocity",
 ]
 
 /// Which of them a class has, and no others: what is not in here needs no script object.
@@ -101,6 +105,16 @@ pub fn ArkNativeHost.actor_falls_dead(mut host: ArkNativeHost, who: ObjectId, da
 /// @derived ShooterGameServer.pdb APrimalDinoAIController::SetTarget (0x005afe70) bNotifyBPTargetSet
 /// @runs APrimalDinoAIController::BPNotifyTargetSet
 pub fn ArkNativeHost.controller_targets_anew(mut host: ArkNativeHost, mind: ObjectId) { let _ = host.raise_if(mind, "bNotifyBPTargetSet", "BPNotifyTargetSet", []) }
+
+/// Tells a controller it has nobody to go for any more, before it forgets whom it had.
+/// @derived ShooterGameServer.pdb APrimalDinoAIController::SetTarget (0x005afe70) bCanUseAttackStateOnTargetChange, UPrimalAIState bShouldResetInLosingTarget
+/// @runs APrimalDinoAIController::OnLosingTargetEvent
+pub fn ArkNativeHost.controller_loses_target(mut host: ArkNativeHost, mind: ObjectId) { let _ = host.raise_if(mind, "bCanUseAttackStateOnTargetChange", "OnLosingTargetEvent", []) }
+
+/// Its stamina has just run out.
+/// @derived ShooterGameServer.pdb APrimalCharacter::UpdateStatusComponent (0x004df170) bUseBPOnStaminaDrained, LastTickStaminaValue
+/// @runs APrimalCharacter::BPOnStaminaDrained
+pub fn ArkNativeHost.creature_spent(mut host: ArkNativeHost, who: ObjectId) { let _ = host.raise_if(who, "bUseBPOnStaminaDrained", "BPOnStaminaDrained", []) }
 
 /// Tells a controller its creature runs away.
 /// @derived ShooterGameServer.pdb APrimalDinoAIController::ShouldForceFlee

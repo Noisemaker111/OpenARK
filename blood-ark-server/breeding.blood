@@ -406,9 +406,11 @@ priv fn ArkServer.feed_tame(mut srv: ArkServer, i: u64, troughs: Vec<u64>) needs
                 for k in 0..inv.items.len() { if inv.items[k].kind == food.kind { srv.tell_item_used(at, s, inv.items[k].id); break } }
             }
         }
+        let eaten: Option<InventoryItem> = match srv.copy_inventory(at) { .Some(inv) => for k in 0..inv.items.len() { if inv.items[k].kind == food.kind { break .Some(inv.items[k]) } } else { .None }, .None => .None }
         if !srv.eat_one(at, food.kind) { return }
         srv.gameplay.food[i] = std.f32.min(srv.gameplay.food[i] + food.food, most)
         if food.health != 0.0f32 { srv.actors.health[i] = std.f32.max(std.f32.min(srv.actors.health[i] + food.health, srv.actors.max_health[i]), 1.0f32) }
+        if eaten is .Some(it) { srv.class_hears_meal(i, it) }
     }
 }
 
