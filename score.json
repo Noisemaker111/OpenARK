@@ -2239,6 +2239,23 @@
       "pr": 631
     },
     {
+      "broken": true,
+      "tracing": true,
+      "from": "976dbbc50026c4188f8e04d43c63e45975c11a09",
+      "to": "0789861d85681412b743873044edb67c6f989383",
+      "tip": "0789861d85681412b743873044edb67c6f989383",
+      "lines": [
+        "tool failure: the scorer ended with exit 2",
+        "building the server (this source has not been scored before)",
+        "truth: compute --here -- blood failed:",
+        "[load] rejected unbound_name: lone_survivor (blood-ark-server/companion_stats.blood) at blood-ark-server/companion_stats.blood:47:19",
+        "  --> blood-ark-server/companion_stats.blood:47:19",
+        "   |",
+        "47 |         let srv = lone_survivor(\"Companion\")"
+      ],
+      "job": "client"
+    },
+    {
       "ids": [
         "answers ServerActorCloseRemoteInventory (tame)",
         "answers ServerRequestInventoryUseItem (tame)",
@@ -2262,7 +2279,8 @@
         "c9a3df5eba90af74768db041f6a069b4173ad3af",
         "4c2827ce3e6b6cad3e1ebbca589699e16c6a0c4f",
         "b887a674c9eb78302abeefab2119e97d89e9c252",
-        "3697b2b15b3eb6f8ae666281de46eb2f68b02fad"
+        "3697b2b15b3eb6f8ae666281de46eb2f68b02fad",
+        "c1b9bc0055b438b83a56c23d17b1bfabd5bd589d"
       ]
     },
     {
@@ -2286,23 +2304,6 @@
       "by": "5206e16283ee",
       "why": {},
       "job": "server"
-    },
-    {
-      "broken": true,
-      "tracing": true,
-      "from": "976dbbc50026c4188f8e04d43c63e45975c11a09",
-      "to": "0789861d85681412b743873044edb67c6f989383",
-      "tip": "0789861d85681412b743873044edb67c6f989383",
-      "lines": [
-        "tool failure: the scorer ended with exit 2",
-        "building the server (this source has not been scored before)",
-        "truth: compute --here -- blood failed:",
-        "[load] rejected unbound_name: lone_survivor (blood-ark-server/companion_stats.blood) at blood-ark-server/companion_stats.blood:47:19",
-        "  --> blood-ark-server/companion_stats.blood:47:19",
-        "   |",
-        "47 |         let srv = lone_survivor(\"Companion\")"
-      ],
-      "job": "client"
     }
   ],
   "judged": {
@@ -2312,5 +2313,5 @@
     "game-files": "76fd98b09f95dc9d22038398d90f2ac69067136d"
   },
   "commit": "976dbbc50026c4188f8e04d43c63e45975c11a09",
-  "at": "2026-12-28T13:03:25.717Z"
+  "at": "2026-12-28T13:03:29.909Z"
 }
