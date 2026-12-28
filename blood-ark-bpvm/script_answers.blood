@@ -496,7 +496,10 @@ fn AskedClass.run(mut k: AskedClass, asked: Vec<str>, did: Vec<str>, gave: Vec<s
     k.host.watched.turns = move turns
     k.host.watched.holds = move holds
     k.host.dice = dice_from(asked[3])
-    let ended: Result<CallResult, VmError> = try { .Ok(Vm.new().call_by_name_native(mut k.host, self_id, function, mut args)?) } catch { e => .Err(e) }
+    let vm = Vm.new()
+    // ARK's side is asked for runs of up to 3,000 steps: one of ours that goes on for far longer does not end.
+    vm.step_limit = 100_000u64
+    let ended: Result<CallResult, VmError> = try { .Ok(vm.call_by_name_native(mut k.host, self_id, function, mut args)?) } catch { e => .Err(e) }
     let watched = std.mem.replace(mut k.host.watched, Watched.new(false))
     if k.compare(did, watched.steps, mut unseen) is .Some(d) {
         // Steps that end early because ours stopped are what stopped it, not a difference.

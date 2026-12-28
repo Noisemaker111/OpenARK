@@ -172,6 +172,7 @@ fn ArkServer.strike_structure(mut srv: ArkServer, si: u64, weapon: WeaponDamage,
     }
     if by.is_some() && !by_creature { damage = damage * eval_ini_multipliers(srv.bp_runtime, srv.multipliers).player_damage_mult }
     if team >= TEAM_KEPT_IN_LOGS { damage = damage * (parse_bp_ini_f32(srv.bp_runtime.host, "ServerSettings", "StructureResistanceMultiplier") ?? 1.0f32) }
+    damage = srv.class_adjusts_blow(si, by, damage, weapon.type_package, shape)
     if by is .Some(a) && t.on("bDamageInstigator") && t.number("DamageInstigatorPercentage") > 0.0f32 && (damage > 0.0f32 || !s.on("bPreventZeroDamageInstigatorSelfDamage")) {
         let _ = apply_final_damage(mut srv.actors, mut srv.gameplay, a, a.to_i32(), std.f32.max(damage, 1.0f32) * t.number("DamageInstigatorPercentage"), 0.0f32)
     }

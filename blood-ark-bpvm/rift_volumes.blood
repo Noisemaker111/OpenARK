@@ -1,0 +1,173 @@
+/// The level holds the links and any tier overrides. Each volume rolls among
+/// its own links. The chosen rift then runs on the world timer manager.
+namespace blood_ark_bpvm
+
+/// @derived ShooterGameServer.pdb ERiftType, APrimalRift::APrimalRift
+fn ArkNativeHost.greater_rift(host: ArkNativeHost, id: ObjectId) -> bool {
+    match host.held(id, "RiftType") {
+        .Name(kind) => kind == "ERiftType::Greater"
+        v => v.as_u8() == 0u8
+    }
+}
+
+fn rift_list(v: Value) -> Vec<Value> { match v { .Array(items) => items.clone(), _ => [] } }
+
+priv fn ArkNativeHost.rift_delay(mut host: ArkNativeHost, volume: ObjectId, name: str) {
+    let low = host.held_num(volume, name)
+    let high = host.held_num(volume, "Max$name")
+    let delay = host.between(low, if high > 0.0f32 { high } else { low })
+    let _ = host.set_named_timer(volume, "CheckRiftSpawn", delay, false)
+}
+
+/// @derived ShooterGameServer.pdb ARiftSpawningVolume::BeginPlay, CheckForRiftStart
+fn ArkNativeHost.begin_rift_volume(mut host: ArkNativeHost, volume: ObjectId) {
+    if !host.held_flag(volume, "bIsEnabled") { return }
+    let links = rift_list(host.held(volume, "LinkedRifts"))
+    for i in 0..links.len() {
+        let .Some(id) = links[i].get_struct_field("LinkedRift").as_object() else { continue }
+        if host.greater_rift(id) {
+            host.keep(volume, "bHasGreaterRift", .Bool(true))
+            host.next_greater_rift(volume)
+            break
+        }
+    }
+    host.rift_delay(volume, "DelayBeforeFirstRift")
+}
+
+/// @derived ShooterGameServer.pdb ARiftSpawningVolume::SetNextGreaterRiftSpawnDay
+priv fn ArkNativeHost.next_greater_rift(mut host: ArkNativeHost, volume: ObjectId) {
+    let low = host.held(volume, "GreaterRiftSpawnIntervalInGameDaysMin").as_i32()
+    let high = host.held(volume, "GreaterRiftSpawnIntervalInGameDaysMax").as_i32()
+    if low <= 0i32 || high < low { return }
+    if host.held(volume, "NextGreaterRiftSpawnDay").as_i32() < 1i32 {
+        let rate = match host.held(host.singleton_game_mode, "GreaterRiftActivationMultiplier") { .None => 1.0f32, v => std.f32.max(0.1f32, v.as_f32()) }
+        let days = std.f32.ceil((low + host.one_of(high - low + 1i32)).to_f32() * rate).to_i32()
+        host.keep(volume, "NextGreaterRiftSpawnDay", .Int(host.held(host.singleton_game_state, "DayNumber").as_i32() + days))
+    }
+    if host.held_num(volume, "NextGreaterRiftSpawnTime") <= 0.0f32 {
+        let t = host.chance() * 86398.0f32 + 1.0f32
+        host.keep(volume, "NextGreaterRiftSpawnTime", .Float(t))
+    }
+}
+
+/// @derived ShooterGameServer.pdb ADayCycleManager::IsGreaterRiftActive
+priv fn ArkNativeHost.any_greater_rift(host: ArkNativeHost) -> bool {
+    let volumes = host.find_actors_by_class("RiftSpawningVolume")
+    for i in 0..volumes.len() {
+        if host.held(volumes[i], "MyGreaterRifts") is .Array(all) && !all.is_empty() { return true }
+    }
+    false
+}
+
+/// @derived ShooterGameServer.pdb ARiftSpawningVolume::CanActivateRift,
+/// ADayCycleManager::BPAllowSpawningRift_Implementation
+priv fn ArkNativeHost.may_open_rift(mut host: ArkNativeHost, volume: ObjectId, entry: Value, rift: ObjectId) -> bool {
+    if !host.is_valid_object(rift) || host.held(rift, "CurrentRiftState").as_u8() != 0u8 { return false }
+    let last = match entry.get_struct_field("LastTimeSpawned") { .None => -100000.0, v => v.as_f64() }
+    if host.world_time_seconds() - last < host.held_time(volume, "MinTimeBetweenRiftSpawnsAtSamePoint") { return false }
+    let at = host.get_actor_location(rift)
+    let build = host.held_num(rift, "NoBuildRadius")
+    let distance = host.held_num(volume, "MinRiftDistanceFromPlayer")
+    let near = host.query_actors_in_radius(at, std.f32.max(build, distance))
+    for i in 0..near.len() {
+        let away = plus(at, host.get_actor_location(near[i]), -1.0f32).len_sq()
+        if build > 0.0f32 && away <= build * build && host.is_a(near[i], "PrimalStructure") { return false }
+        if distance > 0.0f32 && away <= distance * distance && host.is_a(near[i], "ShooterCharacter") && host.get_controller_of(near[i]).is_some() { return false }
+    }
+    let clock = host.singleton_day_cycle
+    if host.raise(clock, "BPAllowSpawningRift", [.Object(.Some(rift))]) is .Some(ok) { return ok.as_bool() }
+    host.greater_rift(rift) || !host.any_greater_rift()
+}
+
+/// @derived ShooterGameServer.pdb ARiftSpawningVolume::ActivateRandomRift, SpawnGreaterRifts
+priv fn ArkNativeHost.open_link(mut host: ArkNativeHost, volume: ObjectId, mut links: Vec<Value>, i: u64, rift: ObjectId, greater: bool) -> bool {
+    let custom = rift_list(links[i].get_struct_field("OverrideRiftTierEntries"))
+    let weights = if custom.is_empty() { host.held(rift, "RiftTierWeights") } else { links[i].get_struct_field("OverrideRiftTierWeights") }
+    let tiers = if custom.is_empty() { rift_list(host.held(rift, "RiftTiers")) } else { custom }
+    let .Array(w) = weights else { return false }
+    let sum = 0.0f32
+    for k in 0..w.len() { sum += w[k].as_f32() }
+    if sum <= 0.0f32 { return false }
+    let choice = weighted_random_pick(mut host, [weights.clone()], -1i32, false)
+    if choice < 0i32 || choice.to_u64() >= tiers.len() { return false }
+    let .Some(tier) = tiers[choice.to_u64()].as_object() else { return false }
+    let key = if greater { "MyGreaterRifts" } else { "MyActiveRifts" }
+    let on = rift_list(host.held(volume, key))
+    on.push(.Object(.Some(rift)))
+    host.keep(volume, key, .Array(move on))
+    if !greater {
+        links[i] = links[i].with_struct_field("LastTimeSpawned", .Double(host.world_time_seconds()))
+        host.keep(volume, "LinkedRifts", .Array(links.clone()))
+    }
+    host.activate_rift(rift, tier, false)
+    true
+}
+
+/// @derived ShooterGameServer.pdb ARiftSpawningVolume::GetValidRiftEntry, CheckRiftSpawn, CheckForGreaterRiftStart
+fn ArkNativeHost.check_rift_spawn(mut host: ArkNativeHost, volume: ObjectId) {
+    if !host.held_flag(volume, "bIsEnabled") { return }
+    let links = rift_list(host.held(volume, "LinkedRifts"))
+    if links.is_empty() { return }
+    let day = host.held(volume, "NextGreaterRiftSpawnDay").as_i32()
+    let time = host.held_num(volume, "NextGreaterRiftSpawnTime")
+    let now = host.held(host.singleton_game_state, "DayNumber").as_i32()
+    if host.held_flag(volume, "bHasGreaterRift") && day > 0i32 && time > 0.0f32 && (now > day || (now == day && host.held_num(host.singleton_game_state, "DayTime") >= time)) {
+        host.keep(volume, "NextGreaterRiftSpawnDay", .Int(0i32))
+        host.keep(volume, "NextGreaterRiftSpawnTime", .Float(0.0f32))
+        for i in 0..links.len() {
+            let .Some(rift) = links[i].get_struct_field("LinkedRift").as_object() else { continue }
+            if host.greater_rift(rift) { let _ = host.open_link(volume, mut links, i, rift, true) }
+        }
+        host.next_greater_rift(volume)
+        host.rift_delay(volume, "IntervalBetweenRiftSpawns")
+        return
+    }
+    if rift_list(host.held(volume, "MyActiveRifts")).len().to_i32() >= host.held(volume, "MaxNumActiveRifts").as_i32() {
+        host.rift_delay(volume, "IntervalBetweenMaxedRiftSpawns")
+        return
+    }
+    let weights = Vec.new<Value>()
+    for i in 0..links.len() { weights.push(match links[i].get_struct_field("ActivateWeight") { .None => .Float(1.0f32), v => v.clone() }) }
+    let args: Vec<Value> = [.Array(move weights)]
+    for _ in 0..50u64 {
+        let choice = weighted_random_pick(mut host, args, -1i32, false)
+        if choice < 0i32 { continue }
+        let i = choice.to_u64()
+        let .Some(rift) = links[i].get_struct_field("LinkedRift").as_object() else { continue }
+        if host.greater_rift(rift) || !host.may_open_rift(volume, links[i], rift) { continue }
+        if host.open_link(volume, mut links, i, rift, false) {
+            let _ = host.set_named_timer(volume, "CheckRiftSpawn", host.held_num(volume, "NoValidSpawnReCheckInterval"), false)
+            return
+        }
+        break
+    }
+    host.rift_delay(volume, "IntervalBetweenRiftSpawns")
+}
+
+/// @derived ShooterGameServer.pdb APrimalRift::GetRiftSpawningVolume, ARiftSpawningVolume::RiftDeactivated
+fn ArkNativeHost.rift_volume(host: ArkNativeHost, rift: ObjectId) -> Option<ObjectId> {
+    let volumes = host.find_actors_by_class("RiftSpawningVolume")
+    for i in 0..volumes.len() {
+        let links = rift_list(host.held(volumes[i], "LinkedRifts"))
+        for k in 0..links.len() { if links[k].get_struct_field("LinkedRift").as_object() == .Some(rift) { return .Some(volumes[i]) } }
+    }
+    .None
+}
+
+fn ArkNativeHost.rift_closed(mut host: ArkNativeHost, rift: ObjectId) {
+    let .Some(volume) = host.rift_volume(rift) else { return }
+    let key = if host.greater_rift(rift) { "MyGreaterRifts" } else { "MyActiveRifts" }
+    let full = rift_list(host.held(volume, "MyActiveRifts")).len().to_i32() >= host.held(volume, "MaxNumActiveRifts").as_i32()
+    let active = rift_list(host.held(volume, key))
+    active.retain { a => a.as_object() != .Some(rift) }
+    host.keep(volume, key, .Array(move active))
+    let links = rift_list(host.held(volume, "LinkedRifts"))
+    for i in 0..links.len() {
+        if links[i].get_struct_field("LinkedRift").as_object() == .Some(rift) {
+            links[i] = links[i].with_struct_field("LastTimeSpawned", .Double(host.world_time_seconds()))
+            break
+        }
+    }
+    host.keep(volume, "LinkedRifts", .Array(move links))
+    if full { host.rift_delay(volume, "IntervalBetweenMaxedRiftSpawns") }
+}

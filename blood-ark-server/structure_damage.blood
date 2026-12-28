@@ -39,6 +39,14 @@ pub struct WeaponDamage {
     pub impulse: f32
     /// Lowercased target class (a Blueprint's package, a C++ class's name) and its multiplier (`TargetClassDamageScalers`).
     pub target_scalers: Vec<(str, f32)>
+    /// It does nothing to a survivor who rides, or to a creature somebody rides.
+    pub spares_riders: bool = false
+    pub spares_ridden: bool = false
+    pub from_turret: bool = false
+    /// Nothing about whoever is hit makes it more or less.
+    pub outright: bool = false
+    /// Seconds before a blow of such a kind can hurt the same body again.
+    pub rest: f32 = 0.0f32
 }
 
 /// A repair in progress.
@@ -150,7 +158,7 @@ pub fn load_weapon_damage(roots: ArkMapRoots, weapon_package: str) -> Option<Wea
 }
 
 /// `amount` of one cooked damage type, with what it multiplies against structures.
-/// @derived ShooterGameServer.pdb UShooterDamageType::TargetClassDamageScalers
+/// @derived ShooterGameServer.pdb UShooterDamageType::TargetClassDamageScalers, bRiderIgnoreDamage, bHasRiderIgnoreDamage, bIsTurretDamage, bDestroyOnKill, UseSpecialDamageInterval
 pub fn damage_of_type(roots: ArkMapRoots, type_package: str, amount: f32) -> WeaponDamage needs { std.sys.Fs } {
     let damage = Vec.new<ChainLink>()
     push_class_chain(roots, type_package, mut damage)
@@ -185,6 +193,11 @@ pub fn damage_of_type(roots: ArkMapRoots, type_package: str, amount: f32) -> Wea
         no_friendly: read_cooked_class_bool(roots, type_package.clone(), "bNoFriendlyDamage") ?? false,
         impulse: chain_f32(damage, "DefaultImpulse", 0i32, 0.0f32),
         target_scalers: move scalers,
+        spares_riders: read_cooked_class_bool(roots, type_package.clone(), "bRiderIgnoreDamage") ?? false,
+        spares_ridden: read_cooked_class_bool(roots, type_package.clone(), "bHasRiderIgnoreDamage") ?? false,
+        from_turret: read_cooked_class_bool(roots, type_package.clone(), "bIsTurretDamage") ?? false,
+        outright: read_cooked_class_bool(roots, type_package.clone(), "bDestroyOnKill") ?? false,
+        rest: chain_f32(damage, "UseSpecialDamageInterval", 0i32, 0.0f32),
     }
 }
 

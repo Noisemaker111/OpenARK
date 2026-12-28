@@ -16,6 +16,8 @@ pub struct PlacedActor {
     pub set: Vec<PropertyEntry>
     /// What the map sets on the parts of it that something can come into.
     pub parts: Vec<PlacedPart>
+    /// Imported data assets have local indices above the level exports until placement.
+    assets: Vec<(u64, str, str)> = []
 }
 
 /// Reads the actors of a level whose class is a Blueprint, those something listens on, and those either of them names.
@@ -23,6 +25,11 @@ pub struct PlacedActor {
 pub fn placed_actors(data: [u8]) -> Vec<PlacedActor> fails { LoaderError } {
     let pkg = parse_pkg_header(data)?
     pkg.keeps_places = true
+    for i in 0..pkg.imports.len() {
+        if pkg_name(pkg, pkg.imports[i].class_name) == "RiftTierDataAsset" {
+            pkg.stands_for.insert(-1i32 - i.to_i32(), ObjectId { id: pkg.exports.len() + i + 1u64 })
+        }
+    }
     let out: Vec<PlacedActor> = []
     let todo: Vec<u64> = []
     let known: Set<u64> = Set.new()
@@ -44,11 +51,17 @@ pub fn placed_actors(data: [u8]) -> Vec<PlacedActor> fails { LoaderError } {
         let set = placed_props(pkg, data, i)?
         let named: Vec<u64> = []
         for k in 0..set.len() { objects_named(set[k].val, mut named) }
+        let assets = Vec.new<(u64, str, str)>()
         for k in 0..named.len() {
+            if named[k] > pkg.exports.len() {
+                let a = named[k] - pkg.exports.len() - 1u64
+                if a < pkg.imports.len() { assets.push((named[k], pkg_full_path(pkg, -1i32 - a.to_i32()), pkg_name(pkg, pkg.imports[a].class_name))) }
+                continue
+            }
             let other = named[k] - 1u64
             if other < pkg.exports.len() && stands_in_level(pkg, other) && known.insert(other) { todo.push(other) }
         }
-        out.push(PlacedActor { index: i + 1u64, name: pkg_name(pkg, e.object_name), class: pkg_class_of(pkg, e), package: blueprint_of(pkg, i) ?? "", at: placed_actor_transform(pkg, data, set)?, parts: touched_parts(pkg, data, set)?, set: move set })
+        out.push(PlacedActor { assets: move assets, index: i + 1u64, name: pkg_name(pkg, e.object_name), class: pkg_class_of(pkg, e), package: blueprint_of(pkg, i) ?? "", at: placed_actor_transform(pkg, data, set)?, parts: touched_parts(pkg, data, set)?, set: move set })
     }
     out
 }
@@ -173,6 +186,7 @@ priv fn ArkNativeHost.scripts_reach(host: ArkNativeHost, level: Vec<PlacedActor>
                 let class = level[i].class
                 let k = host.has_more_than_construction(class) || host.class_is_child_of(class, "MissionDispatcher")
                     || host.class_is_child_of(class, "MissionTrigger") || host.class_is_child_of(class, "MissionServerSidePoint")
+                    || host.class_is_child_of(class, "RiftSpawningVolume")
                 runs.insert(class.clone(), k)
                 k
             }
@@ -201,6 +215,10 @@ pub fn ArkNativeHost.place_actors(mut host: ArkNativeHost, level: Vec<PlacedActo
     for i in 0..level.len() {
         if level[i].class == WORLD_SETTINGS { here.insert(level[i].index, host.singleton_world_settings); settings.push(i); continue }
         if !reached[i] { continue }
+        for a in 0..level[i].assets.len() {
+            let (index, path, kind) = level[i].assets[a]
+            here.insert(index, host.memory.asset(path, kind))
+        }
         from.push(i)
         let id = host.memory.spawn_object(level[i].name, level[i].class)
         host.transforms.insert(id.id, level[i].at)

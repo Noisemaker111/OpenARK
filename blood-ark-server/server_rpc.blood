@@ -227,6 +227,10 @@ fn ArkServer.handle_pc_rpc(mut srv: ArkServer, pi: u64, rpc: DecodedRpc) needs {
             let team = if ai < srv.gameplay.is_dead.len() { srv.gameplay.targeting_team[ai] } else { 0i32 }
             let steam_id = if ai < srv.metadata.len() { srv.metadata[ai].steam_id } else { 0u64 }
             if srv.tribe_pick(pi, for_obj, use_idx) || srv.script_multi_use(pi, ai, for_obj, use_idx) { srv.note_use(pi); return }
+            if use_idx == MULTI_USE_TOGGLE_CONTAINER {
+                let asked: Option<u64> = match srv.structures.find_by_guid(for_obj) { .Some(i) => .Some(i), .None => srv.structures.find_storage_by_inv_guid(for_obj) }
+                if asked is .Some(i) && !srv.class_lets_toggle(pi, ai, i) { return }
+            }
             if srv.pick_up_ground_item(pi, ai, for_obj, use_idx) || srv.tap_multi_use(ai, for_obj, use_idx) || srv.start_itself_multi_use(ai, for_obj, use_idx) || srv.device_multi_use(pi, ai, for_obj, use_idx) || srv.seat_multi_use(pi, ai, for_obj, use_idx) || srv.lock_multi_use(ai, for_obj, use_idx) || srv.ladder_multi_use(pi, ai, for_obj, use_idx) { srv.note_use(pi); return }
             if use_idx == MULTI_USE_TOGGLE_CONTAINER {
                 let si = srv.structures.find_by_guid(for_obj) ?? (srv.structures.find_storage_by_inv_guid(for_obj) ?? srv.structures.structures.len())
@@ -254,7 +258,7 @@ fn ArkServer.handle_pc_rpc(mut srv: ArkServer, pi: u64, rpc: DecodedRpc) needs {
             // 1. Mount / Dismount / Toggle Mating on a tamed dino!
             if use_idx == MULTI_USE_DISMOUNT && ai < srv.gameplay.is_dead.len() && srv.gameplay.mounted_dino_idx[ai] >= 0i32 {
                 srv.note_use(pi)
-                if request_dismount_dino(mut srv.actors, mut srv.gameplay, srv.collision, srv.structures, ai, 1i32) is .Dismounted { .. } {
+                if !srv.held_in_saddle(ai) && request_dismount_dino(mut srv.actors, mut srv.gameplay, srv.collision, srv.structures, ai, 1i32) is .Dismounted { .. } {
                     let char_guid = srv.peers[pi].char_guid
                     let _ = srv.send_pc_rpc(pi, "ClientSetViewTarget", encode_client_set_view_target_args(char_guid, ViewTargetTransitionParams.instant()))
                 }
@@ -264,7 +268,7 @@ fn ArkServer.handle_pc_rpc(mut srv: ArkServer, pi: u64, rpc: DecodedRpc) needs {
                 if srv.take_dino_pick(pi, di, for_obj, use_idx) { srv.note_use(pi); return }
                 if ai < srv.gameplay.is_dead.len() && srv.gameplay.mounted_dino_idx[ai] == di.to_i32() {
                     srv.note_use(pi)
-                    if request_dismount_dino(mut srv.actors, mut srv.gameplay, srv.collision, srv.structures, ai, 1i32) is .Dismounted { .. } {
+                    if !srv.held_in_saddle(ai) && request_dismount_dino(mut srv.actors, mut srv.gameplay, srv.collision, srv.structures, ai, 1i32) is .Dismounted { .. } {
                         let char_guid = srv.peers[pi].char_guid
                         let _ = srv.send_pc_rpc(pi, "ClientSetViewTarget", encode_client_set_view_target_args(char_guid, ViewTargetTransitionParams.instant()))
                     }

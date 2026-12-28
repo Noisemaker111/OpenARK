@@ -3,7 +3,7 @@
 namespace blood_ark_bpvm
 
 /// The scripts of an actor's start.
-const START_EVENTS: [str; 3] = ["UserConstructionScript", "BPPostInitializeComponents", "ReceiveBeginPlay"]
+const START_EVENTS: [str; 5] = ["UserConstructionScript", "BPPreInitializeComponents", "BPPostInitializeComponents", "ReceiveBeginPlay", "BPPostSetStructureCollisionChannels"]
 
 /// Whether a class has a script for its start.
 /// @derived ShooterGameServer.pdb UObject::FindFunctionChecked over the Blueprint classes
@@ -22,7 +22,8 @@ pub fn ArkNativeHost.ready_start(mut host: ArkNativeHost, class: str) -> bool {
 
 /// Puts an actor in the world, once: it is constructed, set up, and begins play. One its class keeps off servers is gone before it
 /// begins. Whether it is still there.
-/// @derived ShooterGameServer.pdb AActor::ExecuteConstruction, AActor::PostActorConstruction, AActor::PostInitializeComponents bBPPostInitializeComponents, AActor::BeginPlay bPreventOnDedicatedServer, InitialLifeSpan, ReceiveBeginPlay
+/// @derived ShooterGameServer.pdb AActor::ExecuteConstruction, AActor::PostActorConstruction, AActor::PreInitializeComponents (0x02473e20) bBPPreInitializeComponents, AActor::PostInitializeComponents bBPPostInitializeComponents, AActor::BeginPlay bPreventOnDedicatedServer, InitialLifeSpan, ReceiveBeginPlay
+/// @runs AActor::BPPreInitializeComponents except APrimalStructure AMissionType AMissionDispatcher AHordeCrateManager AShooterGameMode APlayerController APrimalRift
 /// @runs AActor::UserConstructionScript except AMissionType AMissionDispatcher APrimalStructureItemContainer_HordeCrate AHordeCrateManager AShooterGameMode APlayerController APrimalRift
 pub fn ArkNativeHost.begin_life(mut host: ArkNativeHost, who: ObjectId) -> bool {
     if !host.is_valid_object(who) { return false }
@@ -30,6 +31,7 @@ pub fn ArkNativeHost.begin_life(mut host: ArkNativeHost, who: ObjectId) -> bool 
     if host.lists_nobody { return true }
     if !host.begun.insert(who.id) { return true }
     let _ = host.raise(who, "UserConstructionScript", [])
+    let _ = host.raise_if(who, "bBPPreInitializeComponents", "BPPreInitializeComponents", [])
     let _ = host.raise_if(who, "bBPPostInitializeComponents", "BPPostInitializeComponents", [])
     host.begin_play(who)
 }
@@ -38,6 +40,7 @@ pub fn ArkNativeHost.begin_life(mut host: ArkNativeHost, who: ObjectId) -> bool 
 /// @derived ShooterGameServer.pdb ULevel::RouteActorInitialize (0x025c73e0); UE4.5 UWorld::AddToWorld bRerunConstructionScript is false for cooked data
 /// @runs AActor::BPPostInitializeComponents AActor::ReceiveBeginPlay except AMissionType AMissionDispatcher APrimalStructureItemContainer_HordeCrate AHordeCrateManager AShooterGameMode APlayerController APrimalRift
 pub fn ArkNativeHost.begin_level(mut host: ArkNativeHost, actors: Vec<ObjectId>) {
+    for i in 0..actors.len() { let _ = host.raise_if(actors[i], "bBPPreInitializeComponents", "BPPreInitializeComponents", []) }
     for i in 0..actors.len() { let _ = host.raise_if(actors[i], "bBPPostInitializeComponents", "BPPostInitializeComponents", []) }
     for i in 0..actors.len() { if host.is_valid_object(actors[i]) && host.begun.insert(actors[i].id) { let _ = host.begin_play(actors[i]) } }
 }
@@ -51,7 +54,10 @@ priv fn ArkNativeHost.begin_play(mut host: ArkNativeHost, who: ObjectId) -> bool
     let class = host.memory.get_class_name(who) ?? ""
     if host.class_feels(class) && !host.class_is_child_of(class, "PrimalStructure") && !host.class_is_child_of(class, "PrimalBuff") && !host.class_is_child_of(class, "PrimalCharacter") && !host.class_is_child_of(class, "ShooterProjectile") { host.newly_feeling.push(who) }
     if host.is_a(who, "MissionType") { host.listen_for_triggers(who, true) }
+    // @derived ShooterGameServer.pdb APrimalRift::BeginPlay, ARiftSpawningVolume::BeginPlay
+    // @runs APrimalRift::ReceiveBeginPlay
     let _ = host.raise(who, "ReceiveBeginPlay", [])
+    if host.is_a(who, "RiftSpawningVolume") { host.begin_rift_volume(who) }
     host.is_valid_object(who)
 }
 

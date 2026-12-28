@@ -103,13 +103,12 @@ pub trait BtHost {
     fn abort_task(mut h: Self, tree: BehaviorTree, node: u64)
     fn tell(mut h: Self, tree: BehaviorTree, node: u64, notice: BtNotice)
     /// A number from 0 to 1.
-    fn roll(mut h: Self) -> f32
+    fn roll(mut h: Self) -> Option<f32>
     fn key_value(mut h: Self, key: str) -> Option<blood_ark_bpvm.Value>
-    fn key_float(mut h: Self, key: str) -> f32
     /// Differs when the value of `key` has changed.
     fn key_stamp(mut h: Self, key: str) -> u64
-    /// The services a script asked to tick again at once (`UBTService::ResetInterval`).
-    fn take_resets(mut h: Self, tree: BehaviorTree) -> Vec<u64>
+    /// The last draw a script took to reset this service, if any.
+    fn take_reset(mut h: Self, node: u64) -> Option<f32>
 }
 
 /// One composite that is being run, and which of its children.
@@ -119,8 +118,6 @@ struct BtStep {
     child: u64
     /// The child's decorators let it in and it is under way.
     entered: bool
-    /// When it was let in, for `TimeLimit`.
-    since: f32
     /// Runs of this child still to come, for `Loop`, and whether this is one of them.
     loops: u32
     again: bool
@@ -138,9 +135,8 @@ pub struct BtRun {
     /// Seconds a `Wait` still has.
     waiting: f32 = 0.0f32
     pub clock: f32 = 0.0f32
-    /// Seconds to a service's next tick, by node, and since its last.
-    due: Map<u64, f32> = Map.new<u64, f32>()
-    quiet: Map<u64, f32> = Map.new<u64, f32>()
+    /// Each auxiliary node has its own time left and accumulated delta.
+    timers: Map<u64, BtInterval> = Map.new<u64, BtInterval>()
     /// When a `Cooldown` child last ended.
     ended: Map<u64, f32> = Map.new<u64, f32>()
     /// What an aborting decorator last saw: its keys, and its answer.
@@ -220,10 +216,12 @@ fn BtRun.allows<H: BtHost>(mut run: BtRun, tree: BehaviorTree, mut host: H, node
     true
 }
 
-/// A time limit or cooldown: its own number, or the blackboard's when that is 0.
+/// @derived ShooterGameServer.pdb UBTDecorator_Cooldown::CalculateRawConditionValue, UBTDecorator_TimeLimit::OnBecomeRelevant
 fn BtRun.seconds<H: BtHost>(run: BtRun, tree: BehaviorTree, mut host: H, node: u64) -> f32 {
-    if tree.nodes[node].value > 0.0f32 || tree.nodes[node].keys.is_empty() { return tree.nodes[node].value }
-    host.key_float(tree.nodes[node].keys[0].clone())
+    let d = tree.nodes[node]
+    if d.kind == .Cooldown && d.value != 0.0f32 { return d.value }
+    if !d.keys.is_empty() && host.key_value(d.keys[0].clone()) is .Some(.Float(seconds)) { return seconds }
+    d.value
 }
 
 fn BtRun.watch<H: BtHost>(run: BtRun, tree: BehaviorTree, mut host: H, node: u64) -> u64 {
@@ -252,11 +250,40 @@ fn BtRun.remember<H: BtHost>(mut run: BtRun, tree: BehaviorTree, mut host: H, no
     run.held.insert(node, answer)
 }
 
+@derive(Copy, Eq, Show)
+struct BtInterval {
+    remaining: f32
+    elapsed: f32 = 0.0f32
+}
+
+/// @derived ShooterGameServer.pdb UBTAuxiliaryNode::WrappedTickNode
+fn BtInterval.advance(mut timer: BtInterval, dt: f32) -> Option<f32> {
+    timer.remaining -= dt
+    timer.elapsed += dt
+    if timer.remaining > 0.0f32 { return .None }
+    let seconds = timer.elapsed
+    timer.elapsed = 0.0f32
+    .Some(seconds)
+}
+
+fn BtRun.advance_timer(mut run: BtRun, node: u64, dt: f32) -> Option<f32> {
+    let timer = run.timers.lookup(node) ?? return .None
+    let due = timer.advance(dt)
+    run.timers.insert(node, timer)
+    due
+}
+
+/// @derived ShooterGameServer.pdb UBTService::TickNode
+fn bt_service_interval(seconds: f32, deviation: f32, draw: f32) -> f32 {
+    let low = if seconds > deviation { seconds - deviation } else { 0.0f32 }
+    draw * (deviation + seconds - low) + low
+}
+
 /// @derived ShooterGameServer.pdb UBTService::TickNode, UBTService_BlueprintBase::TickNode
 fn BtRun.service_tick<H: BtHost>(mut run: BtRun, tree: BehaviorTree, mut host: H, s: u64, dt: f32) {
-    let low = std.f32.max(tree.nodes[s].value - tree.nodes[s].spread, 0.0f32)
-    run.due.insert(s, low + host.roll() * (tree.nodes[s].value + tree.nodes[s].spread - low))
-    run.quiet.insert(s, 0.0f32)
+    let draw = host.roll() ?? return
+    let remaining = bt_service_interval(tree.nodes[s].value, tree.nodes[s].spread, draw)
+    run.timers.insert(s, BtInterval { remaining })
     host.tell(tree, s, .Tick(dt))
 }
 
@@ -267,12 +294,12 @@ fn BtRun.enter_composite<H: BtHost>(mut run: BtRun, tree: BehaviorTree, mut host
         host.push_instance(tree, tree.nodes[node].children[0].node)
     }
     let first = bt_next_child(tree.nodes[node].kind, tree.nodes[node].children.len(), .None, BT_RUNNING) ?? return
-    run.path.push(BtStep { composite: node, child: first, entered: false, since: 0.0f32, loops: 0u32, again: false, main: MAIN_NONE })
+    run.path.push(BtStep { composite: node, child: first, entered: false, loops: 0u32, again: false, main: MAIN_NONE })
     for k in 0..tree.nodes[node].services.len() {
         let s = tree.nodes[node].services[k]
+        let _ = host.take_reset(s)
         if tree.nodes[s].search_start {
-            run.due.insert(s, 0.0f32)
-            run.quiet.insert(s, 0.0f32)
+            run.timers.insert(s, BtInterval { remaining: 0.0f32 })
             host.tell(tree, s, .Search)
         } else if tree.nodes[s].ticks {
             run.service_tick(tree, mut host, s, 0.0f32)
@@ -287,10 +314,10 @@ fn BtRun.enter_composite<H: BtHost>(mut run: BtRun, tree: BehaviorTree, mut host
 fn BtRun.leave_composite<H: BtHost>(mut run: BtRun, tree: BehaviorTree, mut host: H) {
     let step = run.path.pop() catch { NotFound => return }
     if step.main == MAIN_RUNNING { run.stop_task(tree, mut host, tree.nodes[step.composite].children[0].node) }
+    if step.main != MAIN_NONE { run.clear_limits(tree, step.composite, 0u64) }
     for k in 0..tree.nodes[step.composite].services.len() {
         let s = tree.nodes[step.composite].services[k]
-        let _ = run.due.remove(s)
-        let _ = run.quiet.remove(s)
+        let _ = run.timers.remove(s)
         host.tell(tree, s, .Deactivate)
     }
     let here = tree.nodes[step.composite]
@@ -323,12 +350,21 @@ fn bt_can_push_subtree(parent: BtKind, child: u64) -> bool {
     parent != .Parallel || child != 0u64
 }
 
+fn BtRun.clear_limits(mut run: BtRun, tree: BehaviorTree, parent: u64, child: u64) {
+    if child >= tree.nodes[parent].children.len() { return }
+    for k in 0..tree.nodes[parent].children[child].decorators.len() {
+        let d = tree.nodes[parent].children[child].decorators[k]
+        if tree.nodes[d].kind == .TimeLimit { let _ = run.timers.remove(d) }
+    }
+}
+
 /// Ends the child of the last step: its decorators hear of it and may change the result.
 fn BtRun.close_child<H: BtHost>(mut run: BtRun, tree: BehaviorTree, mut host: H, result: u8) -> u8 {
     // @derived ShooterGameServer.pdb UBTCompositeNode::OnChildDeactivation skips all decorator notifications on abort.
-    if result == BT_ABORTED { return result }
     let at = run.path.len() - 1u64
     let step = run.path[at]
+    run.clear_limits(tree, step.composite, step.child)
+    if result == BT_ABORTED || step.child >= tree.nodes[step.composite].children.len() { return result }
     let out = result
     for k in 0..tree.nodes[step.composite].children[step.child].decorators.len() {
         let d = tree.nodes[step.composite].children[step.child].decorators[k]
@@ -367,7 +403,7 @@ fn BtRun.finish<H: BtHost>(mut run: BtRun, tree: BehaviorTree, mut host: H, resu
         }
         if step.main != MAIN_NONE { now = if step.main == MAIN_SUCCEEDED { BT_SUCCEEDED } else { BT_FAILED } }
         if bt_next_child(tree.nodes[step.composite].kind, tree.nodes[step.composite].children.len(), .Some(step.child), now) is .Some(next) {
-            run.path[at] = BtStep { composite: step.composite, child: next, entered: false, since: 0.0f32, loops: 0u32, again: false, main: MAIN_NONE }
+            run.path[at] = BtStep { composite: step.composite, child: next, entered: false, loops: 0u32, again: false, main: MAIN_NONE }
             return
         }
         run.leave_composite(tree, mut host)
@@ -410,7 +446,6 @@ fn BtRun.search<H: BtHost>(mut run: BtRun, tree: BehaviorTree, mut host: H) {
             }
             let entered = step
             entered.entered = true
-            entered.since = run.clock
             for k in 0..tree.nodes[step.composite].children[step.child].decorators.len() {
                 let d = tree.nodes[step.composite].children[step.child].decorators[k]
                 // @derived ShooterGameServer.pdb UBTDecorator_Loop::OnNodeActivation (0x02275260)
@@ -419,6 +454,10 @@ fn BtRun.search<H: BtHost>(mut run: BtRun, tree: BehaviorTree, mut host: H) {
                     entered.loops = if times == 0u32 { std.u32.MAX } else { times - 1u32 }
                 }
                 if tree.nodes[d].kind == .Decorator { host.tell(tree, d, .Begins) }
+                if tree.nodes[d].kind == .TimeLimit {
+                    let remaining = run.seconds(tree, mut host, d)
+                    run.timers.insert(d, BtInterval { remaining })
+                }
             }
             run.path[at] = entered
         }
@@ -441,7 +480,7 @@ fn BtRun.search<H: BtHost>(mut run: BtRun, tree: BehaviorTree, mut host: H) {
         if tree.nodes[parent.composite].kind == .Parallel && parent.child == 0u64 && tree.nodes[parent.composite].children.len() > 1u64 {
             let held = tree.nodes[parent.composite].delayed && result == BT_SUCCEEDED
             if result == BT_RUNNING || held {
-                let beside = BtStep { composite: parent.composite, child: 1u64, entered: false, since: 0.0f32, loops: 0u32, again: false, main: if held { MAIN_SUCCEEDED } else { MAIN_RUNNING } }
+                let beside = BtStep { composite: parent.composite, child: 1u64, entered: false, loops: 0u32, again: false, main: if held { MAIN_SUCCEEDED } else { MAIN_RUNNING } }
                 // The task's own decorators hear of its end when it ends, not now.
                 beside.main_wait = run.waiting
                 run.path[at_parallel] = beside
@@ -473,10 +512,11 @@ pub fn BtRun.stop<H: BtHost>(mut run: BtRun, tree: BehaviorTree, mut host: H) {
     run.leave_composite(tree, mut host)
 }
 
+/// @node BTDecorator_TimeLimit UBTDecorator_TimeLimit::OnBecomeRelevant UBTDecorator_TimeLimit::TickNode
 /// The first decorator that stops what is running, from the root down: a higher child that may now start, a
 /// running child that no longer may, or one out of time.
 /// @derived ShooterGameServer.pdb UBehaviorTreeComponent::RequestExecution, UBTDecorator_TimeLimit::TickNode (0x02275860)
-fn BtRun.aborts<H: BtHost>(mut run: BtRun, tree: BehaviorTree, mut host: H) {
+fn BtRun.aborts<H: BtHost>(mut run: BtRun, tree: BehaviorTree, mut host: H, dt: f32) {
     for depth in 0..run.path.len() {
         if depth >= run.path.len() { return }
         let step = run.path[depth]
@@ -498,7 +538,19 @@ fn BtRun.aborts<H: BtHost>(mut run: BtRun, tree: BehaviorTree, mut host: H) {
                 if !all { continue }
                 run.unwind(tree, mut host, depth)
                 let _ = run.close_child(tree, mut host, BT_ABORTED)
-                run.path[depth] = BtStep { composite, child: c, entered: false, since: 0.0f32, loops: 0u32, again: false, main: MAIN_NONE }
+                run.path[depth] = BtStep { composite, child: c, entered: false, loops: 0u32, again: false, main: MAIN_NONE }
+                return
+            }
+        }
+        if step.main == MAIN_RUNNING {
+            for k in 0..tree.nodes[composite].children[0].decorators.len() {
+                let d = tree.nodes[composite].children[0].decorators[k]
+                if tree.nodes[d].kind != .TimeLimit || run.advance_timer(d, dt).is_none() { continue }
+                run.stop_task(tree, mut host, tree.nodes[composite].children[0].node)
+                run.unwind(tree, mut host, depth)
+                let _ = run.close_child(tree, mut host, BT_ABORTED)
+                run.path[depth] = BtStep { composite, child: 0u64, entered: true, loops: 0u32, again: false, main: MAIN_NONE }
+                run.finish(tree, mut host, BT_FAILED)
                 return
             }
         }
@@ -506,8 +558,7 @@ fn BtRun.aborts<H: BtHost>(mut run: BtRun, tree: BehaviorTree, mut host: H) {
         for k in 0..tree.nodes[composite].children[step.child].decorators.len() {
             let d = tree.nodes[composite].children[step.child].decorators[k]
             let stops = if tree.nodes[d].kind == .TimeLimit {
-                let limit = run.seconds(tree, mut host, d)
-                limit > 0.0f32 && run.clock - step.since >= limit
+                run.advance_timer(d, dt).is_some()
             } else {
                 (tree.nodes[d].abort & BT_ABORT_SELF) != 0u8 && run.changed(tree, mut host, d) == .Some(false)
             }
@@ -535,13 +586,15 @@ fn BtRun.tick_parallel<H: BtHost>(mut run: BtRun, tree: BehaviorTree, mut host: 
             host.tick_task(tree, task, dt)
         }
         if result == BT_RUNNING { continue }
+        run.clear_limits(tree, step.composite, 0u64)
         let over = step
         over.main = if result == BT_SUCCEEDED { MAIN_SUCCEEDED } else { MAIN_FAILED }
         run.path[depth] = over
         if tree.nodes[step.composite].delayed { return }
         run.unwind(tree, mut host, depth)
+        let _ = run.close_child(tree, mut host, BT_ABORTED)
         let done = run.path[depth]
-        run.path[depth] = BtStep { composite: done.composite, child: 0u64, entered: true, since: done.since, loops: 0u32, again: false, main: MAIN_NONE }
+        run.path[depth] = BtStep { composite: done.composite, child: 0u64, entered: true, loops: 0u32, again: false, main: MAIN_NONE }
         run.finish(tree, mut host, result)
         return
     }
@@ -551,20 +604,16 @@ fn BtRun.tick_parallel<H: BtHost>(mut run: BtRun, tree: BehaviorTree, mut host: 
 /// @derived ShooterGameServer.pdb UBehaviorTreeComponent::TickComponent, UBTService::TickNode, UBTTask_Wait::TickTask (0x0227bda0)
 pub fn BtRun.tick<H: BtHost>(mut run: BtRun, tree: BehaviorTree, mut host: H, dt: f32) {
     run.clock = run.clock + dt
-    let resets = host.take_resets(tree)
-    for k in 0..resets.len() { if run.due.contains(resets[k]) { run.due.insert(resets[k], 0.0f32) } }
     for depth in 0..run.path.len() {
         let step = run.path[depth]
         for k in 0..tree.nodes[step.composite].services.len() {
             let s = tree.nodes[step.composite].services[k]
             if !tree.nodes[s].ticks { continue }
-            let left = (run.due.lookup(s) ?? 0.0f32) - dt
-            let since = (run.quiet.lookup(s) ?? 0.0f32) + dt
-            if left > 0.0f32 {
-                run.due.insert(s, left)
-                run.quiet.insert(s, since)
-                continue
+            if host.take_reset(s) is .Some(draw) && run.timers.lookup(s) is .Some(timer) {
+                timer.remaining = bt_service_interval(tree.nodes[s].value, tree.nodes[s].spread, draw)
+                run.timers.insert(s, timer)
             }
+            let since = run.advance_timer(s, dt) ?? continue
             run.service_tick(tree, mut host, s, since)
         }
         if !step.entered { continue }
@@ -573,7 +622,7 @@ pub fn BtRun.tick<H: BtHost>(mut run: BtRun, tree: BehaviorTree, mut host: H, dt
             if tree.nodes[d].ticks { host.tell(tree, d, .Tick(dt)) }
         }
     }
-    run.aborts(tree, mut host)
+    run.aborts(tree, mut host, dt)
     run.tick_parallel(tree, mut host, dt)
     if run.task(tree) is .Some(task) {
         let result = if tree.nodes[task].kind == .Wait {

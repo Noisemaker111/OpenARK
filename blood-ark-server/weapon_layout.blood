@@ -1,7 +1,7 @@
 /// What a weapon actor tells its holder and everyone else.
 namespace blood_ark_server
 
-/// Full stock v361.7 `FRepLayout` for `/Script/ShooterGame.ShooterWeapon` (23 handles).
+/// Stock `FRepLayout` for `/Script/ShooterGame.ShooterWeapon`.
 /// @derived ShooterGameServer.pdb AShooterWeapon::GetLifetimeReplicatedProps (0x00fa5e80)
 pub fn build_shooter_weapon_layout() -> RepLayout {
     build_weapon_layout(false)
@@ -17,7 +17,8 @@ pub fn build_weapon_layout(clip_shown: bool) -> RepLayout {
     l.add(19u16, "MyPawn", .Object, .None)
     l.add(20u16, "CurrentAmmo", .Int32, .OwnerOnly)
     l.add(21u16, "CurrentAmmoInClip", .Int32, if clip_shown { .SimulatedOnly } else { .OwnerOnly })
-    l.add(22u16, "bIsAccessoryActive", .Bool, .None)
+    // UClass::Link assigns 22 to bCanAccessoryBeSetOn. GetLifetimeReplicatedProps omits it.
     l.add(23u16, "bNetLoopedSimulatingWeaponFire", .Bool, .None)
+    l.add(24u16, "bIsAccessoryActive", .Bool, .None)
     l
 }

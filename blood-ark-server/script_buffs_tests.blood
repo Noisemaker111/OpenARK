@@ -41,7 +41,7 @@ test "a creature's buffs change the blows it takes and what it can do, by their 
         let srv = lone_survivor("Blows")
         let .Some(kind) = srv.ensure_dino_species("Dodo_Character_BP_C") else { assert false; return }
         // Its scripts read: ten times the damage while newly summoned, none while a boss calls its minions, the usual in oil.
-        for (path, share, held) in [("Extinction/CoreBlueprints/Buffs/Buff_SummoningSickness", 10.0f32, 0u8), ("PrimalEarth/CoreBlueprints/Buffs/Buff_EndBossSpawningMinions", 0.0f32, 0u8), ("PrimalEarth/CoreBlueprints/Buffs/Buff_OilSlow", 1.0f32, HOLDS_RUN | HOLDS_FLIGHT)] {
+        for (path, share, held) in [("Extinction/CoreBlueprints/Buffs/Buff_SummoningSickness", 10.0f32, 0u8), ("PrimalEarth/CoreBlueprints/Buffs/Buff_EndBossSpawningMinions", 0.0f32, 0u8), ("PrimalEarth/CoreBlueprints/Buffs/Buff_OilSlow", 1.0f32, HOLDS_RUN | HOLDS_FLIGHT | HOLDS_JUMP)] {
             let dodo = srv.spawn_wild_dino(kind, Vec3.new(900.0f32, 600.0f32, 9000.0f32), -1.0e9f32, 10i32, 0.0f32)
             srv.actors.max_health[dodo] = 10000.0f32
             srv.actors.health[dodo] = 10000.0f32
@@ -75,5 +75,66 @@ test "two buffs of one name in two folders each do their own" {
         assert srv.gameplay.torpor[dodo] == 0.0f32
         assert srv.gameplay.buff_speed[0] == 1.0f32
         assert srv.gameplay.buff_speed[dodo] < 1.0f32
+    }
+}
+
+// The server names none of these: each is asked because its own cooked class has the script, in the place ARK's code asks it.
+@tag("game-files")
+test "buffs are asked how their wearer moves, jumps, sees, rides and dies" {
+    provide { std.sys.Host } {
+        let srv = lone_survivor("Asked")
+        let mount = srv.stands_here("Raptor_Character_BP_C")
+        let missed = ""
+        // The first buff that holds a rider in the saddle is the only one that hears of it.
+        let stego = srv.buff_of_class("/Game/PrimalEarth/Dinos/Stego/Buff_StegoRider") ?? 0u64
+        srv.gameplay.mounted_dino_idx[0] = mount.to_i32()
+        srv.give_buff(0u64, stego, .None)
+        assert srv.held_in_saddle(0u64)
+        if srv.creature_scripts.rt is .Some(r) { if !r.host.has_run("Buff_StegoRider_C", "BPNotifyPreventDismounting") { missed = "$missed BPNotifyPreventDismounting" } }
+        srv.gameplay.mounted_dino_idx[0] = -1i32
+        for (path, event, mode) in [
+            ("Extinction/CoreBlueprints/Buffs/Buff_Encapsulated", "PreventJump", MODE_WALKING),
+            ("Genesis/CoreBlueprints/Buffs/Buff_BubbleHazard", "BP_OverrideCharacterSwimmingVelocity", MODE_SWIMMING),
+            ("Genesis/CoreBlueprints/Buffs/Buff_BubbleHazard", "BP_OverrideCharacterFlyingVelocity", MODE_FLYING),
+            ("Genesis2/Dinos/BrainSlug/Buff_BrainSlug_HumanControl", "BP_OverrideCharacterWalkingVelocity", MODE_WALKING),
+            ("Abyss/CoreBlueprints/Buffs/Buff_InfectedUnderwaterBreathing", "BP_OverrideCharacterSwimmingBuoyancy", MODE_SWIMMING),
+            ("Aberration/CoreBlueprints/Buffs/Buff_Glider", "AllowPostProcessEffect", MODE_WALKING),
+            ("Aberration/CoreBlueprints/Buffs/Buff_Glider", "BP_ModifyCharacterFOV", MODE_WALKING),
+            ("Aberration/CoreBlueprints/Buffs/Buff_NamelessPreggers", "HandleBuffAnimNotify", MODE_WALKING),
+        ] {
+            let .Some(kind) = srv.buff_of_class("/Game/$path") else { assert false; return }
+            srv.tick_count += 1u64
+            srv.give_buff(0u64, kind, .None)
+            srv.actors.mode[0] = mode
+            srv.step_script_buffs(1.0f32 / 30.0f32)
+            let who = srv.known_body(0u64) ?? blood_ark_bpvm.ObjectId { id: 0u64 }
+            let .Some(rt) = std.mem.take(mut srv.creature_scripts.rt) else { assert false; return }
+            let _ = rt.host.camera_looks(who)
+            if event == "HandleBuffAnimNotify" {
+                rt.load_with_needs(srv.dino_registry.roots, "/Game/PrimalEarth/CoreBlueprints/AnimNotify_BuffEvent")?
+                let mark = rt.host.memory.spawn_object("Mark", "AnimNotify_BuffEvent_C")
+                let mesh = rt.host.held(who, "Mesh")
+                let _ = rt.host.raise(mark, "Received_Notify", [mesh, .None])
+            }
+            let ran = rt.host.has_run(class_name_of("/Game/$path"), event)
+            srv.creature_scripts.rt = .Some(move rt)
+            if !ran { missed = "$missed $event" }
+        }
+        // On the mount and off it, and struck dead.
+        let slug = srv.buff_of_class("/Game/Genesis2/CoreBlueprints/Buffs/AreaBuffs/Gen2_AreaBuff_Space") ?? 0u64
+        let killed = srv.buff_of_class("/Game/Genesis2/Dinos/BrainSlug/Buff_BrainSlugPostProccess") ?? 0u64
+        srv.give_buff(mount, slug, .None)
+        let .Some(rt) = std.mem.take(mut srv.creature_scripts.rt) else { assert false; return }
+        let (m, a) = (srv.script_body(mut rt, mount), srv.script_body(mut rt, 0u64))
+        let (ridden, rider) = (srv.creature_scripts.bodies[m].object, srv.creature_scripts.bodies[a].object)
+        rt.host.creature_ridden(ridden, rider, true)
+        rt.host.creature_ridden(ridden, rider, false)
+        for event in ["DinoInstigatorReceivedRider", "DinoInstigatorClearedRider"] { if !rt.host.has_run("Gen2_AreaBuff_Space_C", event) { missed = "$missed $event" } }
+        srv.creature_scripts.rt = .Some(move rt)
+        srv.give_buff(0u64, killed, .None)
+        let _ = srv.take_blow(0u64, mount.to_i32(), 100000.0f32, 0.0f32, 0.0f32, "/Game/PrimalEarth/CoreBlueprints/DamageTypes/DmgType_Melee_Human", .None)
+        let .Some(after) = srv.creature_scripts.rt else { assert false; return }
+        if !after.host.has_run("Buff_BrainSlugPostProccess_C", "BPInstigatorReceivedKillingDamage") { missed = "$missed BPInstigatorReceivedKillingDamage" }
+        assert missed == ""
     }
 }
