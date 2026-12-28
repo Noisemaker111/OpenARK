@@ -88,6 +88,13 @@ test "a behaviour whose script does not run is missing however many of its value
     assert(k.marks(ours, exact_in(""), proven_in("")) == [State.Missing, State.Present, State.Missing])
     let _ = ours.runs.insert("UBTDecorator_BlueprintBase::PerformConditionCheck")
     assert(k.marks(ours, exact_in(""), proven_in("")) == [State.Present, State.Present, State.Present])
+    let proven = proven_in("/Game/Deco\tNodeName\tF\t1\t0\t0\n")
+    assert(k.marks(ours, exact_in(""), proven)[0] == .Present)
+    let scripts = exact_scripts("/Game/Deco\tPerformConditionCheck\texact\n")
+    assert(k.marks(ours, scripts, proven)[0] == .Exact)
+    k.entries[0].kind = "creature mind"
+    assert(k.marks(ours, exact_in(""), proven)[0] == .Present)
+    assert(k.marks(ours, scripts, proven)[0] == .Exact)
 }
 
 test "a script is exact by its own class and name, not by another's of the same C++ class" {
