@@ -961,11 +961,14 @@ pub fn call_primal_thunk(
             .None
         }
         "canpickupstructurefromrecentplacement" => {
-            let can = match target {
-                .Some(id) => match host_get_prop_opt(host, id, "bAllowPickingUpStructureAfterPlacement") { .Some(pv) => pv.as_bool(), .None => false }
-                .None => false
-            }
-            .Some(.Bool(can))
+            // @derived ShooterGameServer.pdb APrimalStructure::CanPickupStructureFromRecentPlacement bAllowPickingUpStructureAfterPlacement, PickupAllowedBeforeNetworkTime; AShooterGameState bAlwaysAllowStructurePickup, StructurePickupTimeAfterPlacement, NetworkTime
+            let .Some(id) = target else { return .Some(.Some(.Bool(false))) }
+            let may = host.held_flag(id, "bAllowPickingUpStructureAfterPlacement")
+            if !host.lists_nobody { return .Some(.Some(.Bool(may))) }
+            let state = host.singleton_game_state
+            if host.held_flag(state, "bAlwaysAllowStructurePickup") { return .Some(.Some(.Bool(may))) }
+            let until = host.held_time(id, "PickupAllowedBeforeNetworkTime")
+            .Some(.Bool(may && host.held_num(state, "StructurePickupTimeAfterPlacement") > 0.0f32 && until > 0.0f64 && until >= host.held_time(state, "NetworkTime")))
         }
         // @derived ShooterGameServer.pdb APrimalStructure::AllowStructureAccess (0x00960350) bBPOverrideAllowStructureAccess
         "allowstructureaccess" => {

@@ -12,6 +12,7 @@ fn has_thing_answer(lower: str) -> bool {
         | "createdynamicmaterials" | "setupdynamicmeshmaterials" | "updatedhealth" | "stopmovement" | "stopmissionmusic" | "startfiring" | "startcharging" | "startchargingbeams"
         | "setpainvolumeenabled" | "stopactorsound" | "drawdebugarrow" | "setcameramode" | "getcomponentsbyclass" | "getblackboard"
         | "getobjectname" | "getdisplayname" | "doattack" | "setflight" | "istargetwithintether" | "getnummaterials" | "bpiswithinanystructurepreventionvolume"
+        | "verifypincode" | "flattendirectionvectorinlocalspace" | "getinterpolatedrotation"
         | "allowtribegrouppermission" | "setphasestarteddelegate" | "setphaseendeddelegate" | "getmovestatus" => true
         _ => has_path_answer(lower) || has_list_answer(lower) || has_carry_answer(lower) || has_deed_answer(lower) || has_measure_answer(lower) || has_world_answer(lower) || has_body_answer(lower) || has_mission_answer(lower)
     }
@@ -400,6 +401,22 @@ priv fn ArkNativeHost.thing_answer(mut host: ArkNativeHost, id: ObjectId, lower:
         "setphasestarteddelegate" | "setphaseendeddelegate" => {
             host.keep(id, "${if lower == "setphasestarteddelegate" { "MissionPhaseStarted" } else { "MissionPhaseEnded" }}:${ascii_lower(first.as_str_value())}", arg_at(args, 1))
             .None
+        }
+        // @derived ShooterGameServer.pdb APrimalStructureItemContainer::VerifyPinCode CurrentPinCode
+        "verifypincode" => .Some(.Bool(first.as_i32() == host.held(id, "CurrentPinCode").as_i32()))
+        // The way the camera or the ground turns a direction, without what of it goes up.
+        // @derived ShooterGameServer.pdb UVictoryCore::FlattenDirectionVectorInLocalSpace
+        "flattendirectionvectorinlocalspace" => {
+            let turn = arg_at(args, 1).as_rotator()
+            let own = unrotate_vector_by_rotator(first.as_vector().direction(), turn)
+            let flat = Vec3.new(own.x, own.y, own.z * 0.0f32)
+            if flat.x * flat.x + flat.y * flat.y > 0.00000001f32 { flat = flat.direction() }
+            .Some(.Vector(rotate_vector_by_rotator(flat, turn)))
+        }
+        // @derived ShooterGameServer.pdb APrimalCharacter::GetInterpolatedRotation CurrentAimRot, Role; AActor::GetInterpolatedRotation
+        "getinterpolatedrotation" => {
+            if !host.lists_nobody { return .None }
+            .Some(.Rotator(if host.stands(id) { quat_to_rotator(host.get_actor_transform(id).rotation) } else { Rotator.zero() }))
         }
         // A made-up body has no other parts, and no head of its own.
         "getcomponentsbyclass" => if host.lists_nobody { .Some(.Array([])) } else { return .None }
