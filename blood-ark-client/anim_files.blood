@@ -38,13 +38,18 @@ pub fn AnimFiles.animation(mut f: AnimFiles, path: str) -> Result<u64, str> need
 priv fn AnimFiles.picture_of(mut f: AnimFiles, d: DropDump, at: u64, package: str) -> AnimPicture needs { std.sys.Fs } {
     let props = d.exports[at].props.clone()
     let plain = AnimPicture {}
+    let held = drop_text(drop_prop(props, "RootMotionRootLock"))
+    let hold = AnimHold {
+        place: drop_yes(props, "bEnableRootMotionTranslation", false), turn: drop_yes(props, "bEnableRootMotionRotation", false),
+        to: if held.ends_with("AnimFirstFrame") { AnimHeld.AtItsStart } else if held.ends_with("Zero") { AnimHeld.AtNothing } else { AnimHeld.AtRest },
+    }
     let p = AnimPicture {
         path: package.clone(), skeleton: drop_ref_package(drop_ref(drop_prop(props, "Skeleton"))), montage: d.exports[at].class_name == "AnimMontage",
         long: drop_num(drop_prop(props, "SequenceLength"), plain.long), rate: drop_num(drop_prop(props, "RateScale"), plain.rate),
         blend_in: drop_num(drop_prop(props, "BlendInTime"), plain.blend_in), blend_out: drop_num(drop_prop(props, "BlendOutTime"), plain.blend_out),
         stays: drop_yes(props, "bAnimPauseOnFinish", false),
-        carries: drop_yes(props, "bEnableRootMotionTranslation", false) || drop_yes(props, "bEnableRootMotionRotation", false),
-        adds: anim_adds(props),
+        carries: hold.place || hold.turn, hold,
+        adds: anim_adds(props), adds_in_body: drop_text(drop_prop(props, "AdditiveAnimType")) == "AAT_RotationOffsetMeshSpace",
     }
     let moments = drop_items(drop_prop(props, "Notifies"))
     for i in 0..moments.len() {
@@ -108,7 +113,7 @@ priv fn AnimFiles.montage_of(mut f: AnimFiles, mut p: AnimPicture, props: Vec<Dr
 }
 
 /// The animation a piece names; one that cannot be read is written down in `missing`.
-priv fn AnimFiles.named(mut f: AnimFiles, reference: str) -> Option<u64> needs { std.sys.Fs } {
+fn AnimFiles.named(mut f: AnimFiles, reference: str) -> Option<u64> needs { std.sys.Fs } {
     if reference.is_empty() || reference == "None" { return .None }
     let path = drop_ref_package(reference)
     match f.animation(path) {

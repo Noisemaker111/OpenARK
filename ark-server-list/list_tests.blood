@@ -49,16 +49,48 @@ test "a script is left out only for a reason its own flags, steps or callers giv
     assert(script_reason(ScriptFacts { flags: FUNC_NET | FUNC_NET_CLIENT, ..s.clone() }, "", native, silent, called) != "")
 }
 
-test "a creature is there only when every value it sets is read, exact only when its answers are ARK's" {
+test "a creature is there only when every value it sets is read, exact only when ARK read each and the answers are ours" {
     let k = Kept { names: ["APrimalDinoCharacter::A1", "APrimalDinoCharacter::B1"], bases: Map.new(), left_out: [], entries: [
         KeptEntry { kind: "creature", key: "/Game/One", native: "APrimalDinoCharacter", from: "ARK", left_out: "", names: [0u64], is_event: false },
         KeptEntry { kind: "creature", key: "/Game/Both", native: "APrimalDinoCharacter", from: "ARK", left_out: "", names: [0u64, 1u64], is_event: false },
     ] }
     let ours = OurCode { answers: Map.new(), sends: Map.new(), fills: Map.new(), cites: Map.new(), runs: Set.new() }
     ours.sends.insert("A1", "here")
-    let all_good = subjects_in("/Game/One\tF\t5\t0\t0\n/Game/Both\tF\t5\t0\t0\n")
-    assert(k.marks(ours, exact_in(""), subjects_in("")) == [State.Present, State.Missing])
-    assert(k.marks(ours, exact_in(""), all_good) == [State.Exact, State.Missing])
+    let one = proven_in("/Game/One\tA1\tF\t5\t0\t0\n")
+    assert(k.marks(ours, exact_in(""), proven_in("")) == [State.Present, State.Missing])
+    assert(k.marks(ours, exact_in(""), one) == [State.Exact, State.Missing])
+    // Another function that read it and gave another answer takes it back, and a value ARK read nowhere stays open.
+    assert(k.marks(ours, exact_in(""), proven_in("/Game/One\tA1\tF\t5\t0\t0\n/Game/One\tA1\tG\t5\t1\t0\n")) == [State.Present, State.Missing])
+    ours.sends.insert("B1", "here")
+    assert(k.marks(ours, exact_in(""), one) == [State.Exact, State.Present])
+    // A setting is exact when it is for everything that sets it.
+    assert(k.exact_settings(one).len() == 0u64)
+    assert(k.exact_settings(proven_in("/Game/One\tA1\tF\t5\t0\t0\n/Game/Both\tA1\tF\t5\t0\t0\n")).contains("APrimalDinoCharacter::A1"))
+}
+
+test "a behaviour whose script does not run is missing however many of its values are read" {
+    let k = Kept { names: ["UBTNode::NodeName"], bases: Map.new(), left_out: [], entries: [
+        KeptEntry { kind: "creature behaviour", key: "/Game/Deco", native: "UBTDecorator_BlueprintBase", from: "ARK", left_out: "", names: [0u64], is_event: false },
+        KeptEntry { kind: "other thing", key: "/Game/Between", native: "AActor", from: "ARK", left_out: "", names: [], is_event: false },
+        KeptEntry { kind: "script", key: "/Game/Deco::PerformConditionCheck", native: "UBTDecorator_BlueprintBase", from: "ARK", left_out: "", names: [], is_event: true },
+    ] }
+    let ours = OurCode { answers: Map.new(), sends: Map.new(), fills: Map.new(), cites: Map.new(), runs: Set.new() }
+    ours.sends.insert("NodeName", "here")
+    assert(k.marks(ours, exact_in(""), proven_in("")) == [State.Missing, State.Present, State.Missing])
+    let _ = ours.runs.insert("UBTDecorator_BlueprintBase::PerformConditionCheck")
+    assert(k.marks(ours, exact_in(""), proven_in("")) == [State.Present, State.Present, State.Present])
+}
+
+test "a script is exact by its own class and name, not by another's of the same C++ class" {
+    let k = Kept { names: [], bases: Map.new(), left_out: [], entries: [
+        KeptEntry { kind: "script", key: "/Game/One::ReceiveBeginPlay", native: "APrimalDinoCharacter", from: "ARK", left_out: "", names: [], is_event: true },
+        KeptEntry { kind: "script", key: "/Game/Two::ReceiveBeginPlay", native: "APrimalDinoCharacter", from: "ARK", left_out: "", names: [], is_event: true },
+    ] }
+    let ours = OurCode { answers: Map.new(), sends: Map.new(), fills: Map.new(), cites: Map.new(), runs: Set.new() }
+    let _ = ours.runs.insert("APrimalDinoCharacter::ReceiveBeginPlay")
+    let proven = exact_scripts("/Game/One\tReceiveBeginPlay\texact\t3\t3\t4\n/Game/Two\tReceiveBeginPlay\tdiffers\t3\t3\t4\n")
+    assert(k.marks(ours, proven, proven_in("")) == [State.Exact, State.Present])
+    assert(k.marks(ours, exact_in("APrimalDinoCharacter::ReceiveBeginPlay\tz\t5\t0\t0\t"), proven_in("")) == [State.Present, State.Present])
 }
 
 test "a count in base 36 comes back as it was" {
@@ -79,6 +111,25 @@ test "a part that is only drawn is found from the code, and one with a body is n
     assert(screen_reason(bases, "USkinnedMeshComponent").is_empty())
 }
 
+test "a server never makes an effect, but makes a buff, which decides for itself" {
+    let bases: Map<str, str> = Map.new()
+    bases.insert("APrimalEmitterSpawnable", "AEmitter")
+    bases.insert("AFlash", "APrimalEmitterSpawnable")
+    bases.insert("APrimalBuff", "APrimalEmitterSpawnable")
+    bases.insert("APrimalBuff_Grappled", "APrimalBuff")
+    let functions = Vec.new<StockFunction>()
+    let owners = ["APrimalEmitterSpawnable", "APrimalBuff"]
+    for i in 0..owners.len() { functions.push(StockFunction { name: "${owners[i]}::TemplateAllowActorSpawn", address: 0u64, file: "", line: 1u64, lines: 1u64 }) }
+    let deciders = own_spawn_rules(functions)
+    assert(!unmade_reason(bases, deciders, "APrimalEmitterSpawnable").is_empty() && !unmade_reason(bases, deciders, "AFlash").is_empty())
+    assert(unmade_reason(bases, deciders, "APrimalBuff").is_empty() && unmade_reason(bases, deciders, "APrimalBuff_Grappled").is_empty() && unmade_reason(bases, deciders, "AEmitter").is_empty())
+}
+
+test "which part is which decides nothing, alone or in a list" {
+    assert(!type_reason("USCS_Node*").is_empty() && !type_reason("TArray<USCS_Node *,TSizedDefaultAllocator<32> >").is_empty())
+    assert(type_reason("TArray<FName,TSizedDefaultAllocator<32> >").is_empty() && type_reason("float").is_empty())
+}
+
 test "a virtual timer's slot is read from its jump, and a class's main table is its engine base's" {
     assert(slot_of([0x48u8, 0x8bu8, 0x01u8, 0xffu8, 0xa0u8, 0x50u8, 0x0au8, 0x00u8, 0x00u8]) == .Some(2640u64))
     assert(slot_of([0x48u8, 0x89u8, 0x5cu8, 0x24u8, 0x08u8, 0x48u8, 0x89u8, 0x74u8, 0x24u8]) == .None)
@@ -97,4 +148,18 @@ test "a class looked up beside a value is no value, and a value filled by a held
     assert(!names_a_class("GetPrivateStaticClassBody<APawn>(L\"/Script/Engine\",L\"Pawn\",a,b);\n pwVar6 = L\"PlayerState\""))
     assert(fills_by_held_name("let _ = layout.set_by_name(mut vals, rules[i].prop, move out)"))
     assert(!fills_by_held_name("let _ = layout.set_by_name(mut vals, \"bHidden\", v)"))
+}
+
+test "a script is started for every class below the one a line names, but not for those it leaves out" {
+    let ours = OurCode { answers: Map.new(), sends: Map.new(), fills: Map.new(), cites: Map.new(), runs: Set.new() }
+    note_runs("/// @runs AActor::ReceiveBeginPlay except AMissionType", mut ours)
+    let bases: Map<str, str> = Map.new()
+    bases.insert("AVent", "AActor")
+    bases.insert("AMissionType", "AActor")
+    bases.insert("ARace", "AMissionType")
+    let k = Kept { names: ["ReceiveBeginPlay"], bases: move bases, left_out: [], entries: [
+        KeptEntry { kind: "script", key: "/Game/Vent::ReceiveBeginPlay", native: "AVent", from: "ARK", left_out: "", names: [], is_event: true },
+        KeptEntry { kind: "script", key: "/Game/Race::ReceiveBeginPlay", native: "ARace", from: "ARK", left_out: "", names: [], is_event: true },
+    ] }
+    assert(k.is_started(ours, k.entries[0]) && !k.is_started(ours, k.entries[1]))
 }

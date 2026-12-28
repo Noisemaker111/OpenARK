@@ -72,17 +72,14 @@ fn ArkServer.ark_account(srv: ArkServer, pi: u64, ai: u64) -> u64 {
     if ai < srv.metadata.len() && srv.metadata[ai].steam_id != 0u64 { srv.metadata[ai].steam_id } else { srv.peers[pi].handshake.steam_id }
 }
 
-/// Cooked rules of what may leave the server. An item that asks its Blueprint is refused, as that
-/// check is not run here.
-/// @derived ShooterGameServer.pdb UPrimalItem::CanBeArkTributeItem (0x0081a6d0) bPreventUpload, bCanBeArkTributeItem, bUseBPPreventUpload
-fn ArkServer.may_upload_item(srv: ArkServer, kind: u16) -> bool needs { std.sys.Fs } {
-    let roots = srv.dino_registry.roots.clone()
+/// Whether the item may leave the server. One that asks its Blueprint is refused, as that check is not run here.
+/// @derived ShooterGameServer.pdb UPrimalItem::CanBeArkTributeItem (0x0081a6d0) bUseBPPreventUpload
+fn ArkServer.may_upload_item(mut srv: ArkServer, kind: u16) -> bool needs { std.sys.Fs } {
     // An upload names its item by catalog number, which a class outside it does not have.
     if kind > MAX_ITEM_KIND { return false }
-    let package = package_of_class_path(item_spec(kind).blueprint_path)
-    !(read_cooked_class_bool(roots, package.clone(), "bPreventUpload") ?? false)
-        && (read_cooked_class_bool(roots, package.clone(), "bCanBeArkTributeItem") ?? true)
-        && !(read_cooked_class_bool(roots, package, "bUseBPPreventUpload") ?? false)
+    let at = srv.item_class(kind)
+    let first = srv.class_book.first_listed_item(srv.dino_registry.roots)
+    may_go_up(srv.class_book.classes[at], first) && !srv.class_book.classes[at].on("bUseBPPreventUpload")
 }
 
 /// The item as the client shows it on the ARK, in the form an `ClientAddActorItem` carries it.
@@ -268,6 +265,8 @@ fn ArkServer.upload_tame(mut srv: ArkServer, pi: u64, ai: u64, guid: NetworkGuid
     let last: Option<u64> = try { .Some(srv.ark_changed_ms.get(player)?) } catch { std.NotFound { .. } => .None }
     if last is .Some(at) && srv.last_now_ms < at + DINO_UPLOAD_AGAIN_MS { return }
     let .Some(di) = srv.find_dino_actor_by_guid(pi, guid) else { return }
+    // @derived ShooterGameServer.pdb AShooterPlayerController::IsTamedDinoNearBy bPreventUploading
+    if srv.gameplay.ai[di].stays_here { return }
     if cluster_list_uploaded_dinos(srv.cluster_cfg, srv.ark_account(pi, ai)).len() >= ARK_DINO_LIMIT { return }
     if srv.upload_dino_to_cluster(pi, di) is .Ok(_) {
         let _ = srv.ark_changed_ms.insert(player, srv.last_now_ms)

@@ -31,6 +31,10 @@ priv fn screen_package(path: str) -> str {
     low[0u64..end].clone()
 }
 
+fn screens_here() -> bool needs { std.sys.Fs, std.sys.Env } fails { std.sys.IoError } {
+    std.sys.Fs.exists("${std.sys.Env.var("HOME") ?? ""}/$SCREEN_FILES")?
+}
+
 priv fn asked_screen(package: str) -> AskedScreen needs { std.sys.Fs, std.sys.Env } fails { std.sys.IoError } {
     let root = "${std.sys.Env.var("HOME") ?? ""}/$SCREEN_FILES"
     let out = AskedScreen { package: package.clone(), rows: [] }

@@ -208,7 +208,7 @@ fn ArkServer.map_archetype(mut srv: ArkServer, ai: u64) -> Option<NetworkGuid> n
     let package = read_cooked_class_reference(srv.dino_registry.roots.clone(), PLAYER_PAWN_CLASS, "MapWeapon")
     if package.is_empty() { srv.not_1to1("map-weapon", "the cooked map was not read: bare hands instead"); return .None }
     let read = for i in 0..srv.held.weapons.len() { if srv.held.weapons[i].kind == ITEM_NONE { break true } } else { false }
-    if !read { let _ = srv.add_held_weapon(ITEM_NONE, package) }
+    if !read { let _ = srv.add_held_weapon(ITEM_NONE, ITEM_NONE, package) }
     let class = class_name_of(package.clone())
     let (_, _, archetype) = srv.guid_cache.register_class_and_archetype(package, class, Guid.zero())
     .Some(archetype)
@@ -228,7 +228,7 @@ priv fn ArkServer.bare_hands(mut srv: ArkServer, ai: u64) {
 fn ArkServer.held_package(mut srv: ArkServer, ai: u64) -> str needs { std.sys.Fs } {
     let .Some(id) = srv.inventories[ai].equipped_item_id else { return "" }
     let .Some(slot) = srv.inventories[ai].find_by_id(id) else { return "" }
-    let .Some(i) = srv.held_weapon(srv.inventories[ai].items[slot].kind) else { return "" }
+    let .Some(i) = srv.held_weapon(srv.inventories[ai].items[slot].kind, srv.inventories[ai].items[slot].skin) else { return "" }
     srv.held.weapons[i].package.clone()
 }
 
@@ -389,9 +389,10 @@ priv fn ArkServer.grind_in_station(mut srv: ArkServer, pi: u64, ai: u64, args: V
 }
 
 /// The calls ARK itself answers with nothing on a dedicated server: `ServerStayAlive` has an empty
-/// body and `ServerPause` asks `SetPause`, which always says no.
-/// @derived ShooterGameServer.pdb AShooterPlayerController::ServerStayAlive_Implementation (0x0023db50), APlayerController::ServerPause_Implementation (0x0262bc20), APlayerController::SetPause (0x0262bb80)
-priv fn ark_answers_nothing(name: str) -> bool { name == "ServerStayAlive" || name == "ServerPause" }
+/// body, `ServerPause` asks `SetPause`, which always says no, and `ServerCamera` only names the
+/// server's own view of the player.
+/// @derived ShooterGameServer.pdb APlayerController::ServerCamera_Implementation, SetCameraMode CameraStyle, AShooterPlayerController::ServerStayAlive_Implementation (0x0023db50), APlayerController::ServerPause_Implementation (0x0262bc20), APlayerController::SetPause (0x0262bb80)
+priv fn ark_answers_nothing(name: str) -> bool { name == "ServerStayAlive" || name == "ServerPause" || name == "ServerCamera" }
 
 /// The cooked switch that must be on before ARK does anything for `name`.
 /// @derived ShooterGameServer.pdb AShooterPlayerController::Server_Ping_Implementation, Server_RespondToPing_Implementation bEnablePingSystem; ServerDPC_Implementation bAllowDPC

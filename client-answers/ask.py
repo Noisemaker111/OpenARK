@@ -127,7 +127,6 @@ def main():
         print(f"{name}: {len(sheet.lines)} answers, {len(sheet.missed)} not answered, {time.time() - start:.0f} s")
         for line in sheet.missed[:5]:
             print("  ", line)
-    ark.layouts.save()
 
 
 if __name__ == "__main__":

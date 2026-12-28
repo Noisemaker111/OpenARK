@@ -1,0 +1,69 @@
+/// Our poses of the game's own animations, from their own files as ARK's were (`docs/client-answers.md`).
+namespace blood_ark_client
+
+/// Where `tools/pose-files.sh` puts the game's own files.
+const POSE_FILES: str = "/var/tmp/openark-poses"
+
+/// The files that questions were about: many animations share a skeleton.
+struct PoseFiles {
+    bones: AnimBones
+    files: AnimFiles
+    spaces: Vec<AnimSpace> = []
+}
+
+fn PoseFiles.here() -> PoseFiles needs { std.sys.Fs } {
+    let content = "$POSE_FILES/ShooterGame/Content"
+    PoseFiles { bones: AnimBones.at(content), files: AnimFiles.at(content) }
+}
+
+/// How many bones there are, then at each moment asked for the three sums of the pose. Nothing for a file we cannot read.
+/// @derived client-answers/pose_questions.py summed
+fn PoseFiles.like_ark(mut f: PoseFiles, package: str, parts: Vec<f32>) -> Vec<f32> needs { std.sys.Fs, std.sys.Stdio } {
+    let at = match f.bones.sequence(package) { .Ok(x) => x, .Err(e) => { std.sys.Stdio.eprintln(e); return [] } }
+    let body = f.bones.body(f.bones.made[at].made_on)
+    let out = [body.len().to_f32()]
+    for k in 0..parts.len() {
+        // ARK is told the seconds, and finds the part again from those.
+        let long = f.bones.made[at].anim.length
+        pose_sums(f.bones.pose(body.view_of(), at, (parts[k].to_f64() * long.to_f64()).to_f32(), AnimHold {}), mut out)
+    }
+    out
+}
+
+/// How many bones there are, then for each time somebody was looked at the three sums of what the montage's slot shows over
+/// a body at rest: `parts` are twos of how far into the montage it plays and how much of it is seen, two plays at once.
+/// @derived client-answers/pose_questions.py Poser.montage
+fn PoseFiles.montage_like_ark(mut f: PoseFiles, package: str, asked: Vec<f32>) -> Vec<f32> needs { std.sys.Fs, std.sys.Stdio } {
+    let of = match f.files.animation(package) { .Ok(x) => x, .Err(e) => { std.sys.Stdio.eprintln(e); return [] } }
+    if f.bones.montage(f.files.book, of) is .Err(e) { std.sys.Stdio.eprintln("$package: $e"); return [] }
+    let a = f.files.book.pictures[of]
+    let body = f.bones.body(a.skeleton)
+    let rest = body.map { b => b.local }
+    let out = [body.len().to_f32()]
+    for k in 0..asked.len() / 4u64 {
+        let who = AnimBody { skeleton: a.skeleton.clone() }
+        for m in 0u64..2u64 {
+            let (at, seen) = (asked[k * 4u64 + m * 2u64], asked[k * 4u64 + m * 2u64 + 1u64])
+            if seen > 0.0f32 { who.montages.push(PlayingMontage { of: .Some(of), at: at, seen: seen }) }
+        }
+        pose_sums(who.slot_pose(f.files.book, f.bones, body.view_of(), a.slots[0].name, 1.0f32, rest), mut out)
+    }
+    out
+}
+
+fn pose_sums(pose: Vec<SkelTransform>, mut out: Vec<f32>) {
+    let sums = [0.0f64, 0.0f64, 0.0f64]
+    let sizes = [0.0f64, 0.0f64, 0.0f64]
+    let seed = 1u32
+    for i in 0..pose.len() {
+        let t = pose[i]
+        let twelve = [t.rot_x, t.rot_y, t.rot_z, t.rot_w, t.pos_x, t.pos_y, t.pos_z, 0.0f32, t.scale_x, t.scale_y, t.scale_z, 0.0f32]
+        for n in 0u64..12u64 {
+            seed = std.u32.wrapping_add(std.u32.wrapping_mul(seed, 214013u32), 2531011u32)
+            let v = twelve[n].to_f64() * (((seed >> 16u32) & 0x7FFFu32).to_f64() / 16383.5f64 - 1.0f64)
+            sums[n / 4u64] += v
+            sizes[n / 4u64] += std.f64.abs(v)
+        }
+    }
+    for n in 0u64..3u64 { out.push(if sizes[n] != 0.0f64 { (sums[n] / sizes[n]).to_f32() } else { 0.0f32 }) }
+}

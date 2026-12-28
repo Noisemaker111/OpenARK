@@ -27,6 +27,12 @@ pub fn SoundFiles.cue(mut f: SoundFiles, path: str) -> Result<u64, str> needs { 
     .Ok(at)
 }
 
+/// Whether the file at `path` is a wave.
+fn SoundFiles.is_wave(mut f: SoundFiles, path: str) -> bool needs { std.sys.Fs } {
+    let .Ok(at) = f.cue(path) else { return false }
+    f.cues[at].waves.len() == 1u64 && f.cues[at].waves[0].path == drop_object_path(path)
+}
+
 priv fn SoundFiles.read_cue(mut f: SoundFiles, package: str) -> Result<SoundCue, str> needs { std.sys.Fs } {
     let d = match drop_dump(f.content, package) { .Ok(x) => x.clone(), .Err(e) => return .Err(e.clone()) }
     for i in 0..d.exports.len() {

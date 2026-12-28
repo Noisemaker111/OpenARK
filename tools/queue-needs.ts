@@ -3,7 +3,9 @@
 //
 //   bun tools/queue-needs.ts packs         writes the refs of the recordings to score the server with to $GITHUB_OUTPUT, and
 //                                          the open changes to what scores it to $RUNNER_TEMP/scorers
-//   bun tools/queue-needs.ts scorers       builds the scorer of each of those as main would have it, before the clock of its judgement runs
+//   bun tools/queue-needs.ts scorers       builds the scorer of each of those as main would have it, and of all together, as the
+//                                          queue judges them, before the clock of the judgement runs
+//   bun tools/queue-needs.ts newest        checks out what main is now, and builds its server and its scorer
 //   bun tools/queue-needs.ts build <dir>   compiles every live crate's tests in <dir> (rust-warm.sh, for warm.yml)
 import { appendFileSync, readFileSync, writeFileSync } from "node:fs";
 import { join, resolve } from "node:path";
@@ -39,20 +41,56 @@ function packs(): void {
   appendFileSync(process.env.GITHUB_OUTPUT!, `packs=${JSON.stringify([...refs])}\n`);
 }
 
+/** Commit `head` merged into commit `base`; throws when they conflict. */
+function mergedInto(base: string, head: string): string {
+  const tree = run("git", "merge-tree", "--write-tree", base, head).trim();
+  return run("git", "-c", "user.name=queue", "-c", "user.email=queue@localhost", "commit-tree", tree, "-p", base, "-p", head, "-m", "judged").trim();
+}
+
+function buildScorer(commit: string, name: string): void {
+  const dir = join(process.env.RUNNER_TEMP!, `scorer-${name.replaceAll(/\W+/g, "-")}`);
+  run("git", "worktree", "add", "-q", "--detach", dir, commit);
+  const made = Bun.spawnSync(["bun", "-e", 'import { scorer } from "./truth/score.ts"; console.log(scorer())'], { cwd: dir, stdout: "inherit", stderr: "inherit" });
+  console.log(`${name}: its scorer ${made.exitCode === 0 ? "is built" : "does not build"}`);
+}
+
 /** A judgement has five minutes, and compiling another scorer takes most of them. One that does not build is for its judgement to say. */
 function scorers(): void {
-  for (const pr of readFileSync(scorersFile(), "utf8").split("\n").filter(Boolean)) {
-    const dir = join(process.env.RUNNER_TEMP!, `scorer-${pr}`);
+  const main = run("git", "rev-parse", "HEAD").trim();
+  let all = main;
+  const joined: string[] = [];
+  const attempt = (name: string, make: () => void) => {
     try {
-      run("git", "fetch", "-q", "origin", `refs/pull/${pr}/head`);
-      const tree = run("git", "merge-tree", "--write-tree", "HEAD", "FETCH_HEAD").trim();
-      const merged = run("git", "-c", "user.name=queue", "-c", "user.email=queue@localhost", "commit-tree", tree, "-p", "HEAD", "-m", `#${pr} in main`).trim();
-      run("git", "worktree", "add", "-q", "--detach", dir, merged);
-      const made = Bun.spawnSync(["bun", "-e", 'import { scorer } from "./truth/score.ts"; console.log(scorer())'], { cwd: dir, stdout: "inherit", stderr: "inherit" });
-      console.log(`#${pr}: its scorer ${made.exitCode === 0 ? "is built" : "does not build"}`);
+      make();
     } catch (e) {
-      console.log(`#${pr}: ${(e as Error).message}`);
+      console.log(`${name}: ${(e as Error).message}`);
     }
+  };
+  for (const pr of readFileSync(scorersFile(), "utf8").split("\n").filter(Boolean)) {
+    attempt(`#${pr}`, () => {
+      run("git", "fetch", "-q", "origin", `refs/pull/${pr}/head`);
+      const head = run("git", "rev-parse", "FETCH_HEAD").trim();
+      buildScorer(mergedInto(main, head), `#${pr}`);
+      all = mergedInto(all, head);
+      joined.push(`#${pr}`);
+    });
+  }
+  // The queue asks about all of them at once first.
+  if (joined.length > 1) attempt(joined.join(" "), () => buildScorer(all, joined.join(" ")));
+}
+
+/** Main moves on while a machine is set up, and what it became would be built on the judgement's clock. What is built already is kept. */
+function newest(): void {
+  // Three times at most: main may move faster than it builds.
+  for (let i = 0; i < 3; i++) {
+    run("git", "fetch", "-q", "origin", "main");
+    const tip = run("git", "rev-parse", "FETCH_HEAD").trim();
+    if (i > 0 && run("git", "rev-parse", "HEAD").trim() === tip) return;
+    run("git", "checkout", "-q", "--detach", tip);
+    // Main may have come to need a package the machine was set up without.
+    const made = Bun.spawnSync(["bash", "-c", `blood pkg fetch && bun -e 'import { scorer, serverHere } from "./truth/score.ts"; scorer(); await serverHere()'`], { cwd: ROOT, stdout: "inherit", stderr: "inherit" });
+    console.log(`main at ${tip.slice(0, 9)}: its server and scorer ${made.exitCode === 0 ? "are built" : "do not build"}`);
+    if (made.exitCode !== 0) return;
   }
 }
 
@@ -71,6 +109,7 @@ if (import.meta.main) {
   const [verb, arg] = process.argv.slice(2);
   if (verb === "packs") packs();
   else if (verb === "scorers") scorers();
+  else if (verb === "newest") newest();
   else if (verb === "build" && arg) build(arg);
-  else throw new Error("usage: bun tools/queue-needs.ts packs | scorers | build <dir>");
+  else throw new Error("usage: bun tools/queue-needs.ts packs | scorers | newest | build <dir>");
 }

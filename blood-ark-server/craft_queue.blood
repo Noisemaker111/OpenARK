@@ -69,7 +69,7 @@ pub struct CraftJob {
 /// @derived ShooterGameServer.pdb UPrimalItem::GetTimeToCraftBlueprint (0x0080a700)
 pub fn craft_seconds(book: RecipeBook, kind: u16, speed: f32) -> f64 {
     let .Some(ri) = book.index_of(kind) else { return CRAFT_MIN_SECONDS }
-    std.f32.max(book.recipes[ri].seconds / speed, book.recipes[ri].least_seconds).to_f64()
+    time_to_make(book.recipes[ri].seconds, book.recipes[ri].least_seconds, speed).to_f64()
 }
 
 /// @derived ShooterGameServer.pdb UPrimalItem::MeetBlueprintCraftingRequirements
@@ -176,7 +176,7 @@ priv fn ActorInventory.pay_head(mut inv: ActorInventory, book: RecipeBook) -> Op
     }
     let .Some(at) = inv.find_by_id(from) else { return .None }
     let cost = if job.repair.is_some() {
-        item_repair_cost(book.recipes[ri], inv.items[at].roll, job.multiplier, inv.items[at].durability, item_rolled_durability(job.kind, inv.items[at].roll))
+        item_repair_cost(book.recipes[ri], inv.items[at].roll, job.multiplier, durability_kept(inv.items[at].durability, item_rolled_durability(job.kind, inv.items[at].roll)))
     } else {
         blueprint_cost(book.recipes[ri], job.kind, inv.items[at].roll)
     }

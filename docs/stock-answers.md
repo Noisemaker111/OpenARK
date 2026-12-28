@@ -8,8 +8,8 @@ bash tools/stock-answers.sh                                     # every function
 bash tools/stock-answers.sh APrimalCharacter::DoFindGoodSpot    # one, by its name or a part of it
 ```
 
-It prints the inputs where ours differs from ARK, with both answers, and names the file with all of them. It needs no
-game files. The first run builds it (about 20 s); after that only what you changed is built.
+It prints the inputs where ours differs from ARK, with both answers, and names the file with all of them. Most of it
+needs no game files. The first run builds it (about 20 s); after that only what you changed is built.
 
 Without a name it also writes two tables for other programs, next to `answers/` and not in git:
 
@@ -18,6 +18,28 @@ Without a name it also writes two tables for other programs, next to `answers/` 
   `reason` says why. The blocks are how much of ARK's function the questions went through: with some missing, no
   difference means exact on what was asked, and not that the function is right.
 - `stock-answers/verdicts-by-subject.tsv`: `subject, function, same, differ, not_asked`, one line for each creature.
+- `stock-answers/verdicts-by-value.tsv`: `subject, value, function, same, differ, not_asked`, one line for each value of
+  a thing that ARK's function read while it answered.
+
+## What makes a thing of the content count
+
+`ark-server-list` counts a creature, item, engram and so on as exact when each value it sets that decides something was
+read by an ARK function whose every answer about that thing is ours too. A setting (`Class::Value`) is exact when it is
+for everything that sets it. A question notes what was read with `rows.reading` (`content_questions.py`), which also
+takes its subjects from the list itself (`listed`), so nobody keeps a list of names. An array counts as read when its
+length was: what is in it is only as proven as the questions are varied.
+
+Our side of those questions (`blood-ark-server/stock_content_answers.blood`) loads the thing from its cooked file with
+the loader the server uses. `bash tools/stock-answers.sh files` fetches those files (from the free server on
+Steam). Without them these functions are not compared and prove nothing; everything else still needs no game files.
+
+A loader that starts to open another kind of file needs it in `content` in `tools/stock-answers.sh`, or the queue's marks
+lose what depends on it. To see it as the queue does, fetch into an empty folder (`STOCK_ANSWERS_CACHE=<folder>`), compare
+with `ARK_CONTENT=<folder>/content/ShooterGame/Content`, and expect the same number of differences.
+
+A spawn list (`ANPCZoneManager::SpawnFromEntries`) is asked for the entry it picks and every creature of the group: who,
+where, at what level, in which colours. The place is given to both sides, so how a zone looks for room is not covered, nor
+is the table that swaps creatures on every map.
 
 ## To close a function
 
@@ -32,7 +54,8 @@ rows: `answer_like_ark` gets it by its name.
 ## To add a function
 
 `ask.py` loads the server program into an x64 emulator, builds the objects the function reads from the symbol file and
-the cooked values, and calls it. Add a `@family` to one of the `*_questions.py` files, run
+the cooked values, and calls it. Add a `@family` in a `*_questions.py` file (a new one is found by itself, and what cooked
+files it needs goes in a `files/*.txt` of its own), run
 `bash tools/stock-answers.sh ask <family>`, and add the function to `answer_like_ark`. What the function asks of the
 engine is answered by a named handler (`engine_calls.py`, `ground.py`); a call or a value nobody filled in is an error
 with its name, never a guess. The first `ask` on a T3 box fetches the server program with its symbols and the cooked files

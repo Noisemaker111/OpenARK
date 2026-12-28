@@ -596,6 +596,8 @@ pub struct Frame {
     pub pc: u64
     /// Last evaluated addressable location.
     pub most_recent_lvalue: Option<LValue>
+    /// The step this frame is in, among those written down when its host is watched.
+    step: u64
 }
 
 fn read_lvalue(frames: Vec<Frame>, host: ArkNativeHost, lval: LValue) -> Value fails { VmError } {
@@ -671,6 +673,7 @@ pub enum FunctionTarget {
     Native { class_hint: Option<str>, func_name: str }
 }
 
+@derive(Eq, Show)
 pub struct PropertyEntry {
     pub name: str
     pub val: Value
@@ -713,6 +716,8 @@ pub struct TraceEntry {
 pub struct MemoryHost {
     priv next_id: u64
     pub classes: Map<str, ClassDef>
+    /// What a new object of a class starts with, its bases' values first. Only `register_class` changes a class's own.
+    starts: Map<str, Vec<PropertyEntry>>
     pub objects: Map<u64, ObjectInstance>
     pub named_objects: Map<str, ObjectId>
     pub structs: Map<str, Vec<StructFieldDef>>
@@ -733,6 +738,7 @@ priv fn memory_host_empty() -> MemoryHost {
     MemoryHost {
         next_id: 1u64,
         classes: Map.new(),
+        starts: Map.new(),
         objects: Map.new(),
         named_objects: Map.new(),
         structs: Map.new(),
@@ -748,21 +754,7 @@ priv fn memory_host_empty() -> MemoryHost {
 }
 
 pub fn MemoryHost.new() -> MemoryHost {
-    let host = MemoryHost {
-        next_id: 1u64,
-        classes: Map.new(),
-        objects: Map.new(),
-        named_objects: Map.new(),
-        structs: Map.new(),
-        functions: [],
-        compiles_when_called: false,
-        sources: [],
-        uncompiled: Map.new(),
-        localized_strings: Map.new(),
-        print_log: [],
-        trace_log: [],
-        fail_on_assert: true,
-    }
+    let host = memory_host_empty()
     host.register_struct("Vector", [
         StructFieldDef { name: "X", is_array: false },
         StructFieldDef { name: "Y", is_array: false },
@@ -815,6 +807,7 @@ pub fn MemoryHost.register_struct(mut host: MemoryHost, name: str, move fields: 
 
 pub fn MemoryHost.register_class(mut host: MemoryHost, move def: ClassDef) {
     let key = ascii_lower(def.name)
+    host.starts = Map.new()
     host.classes.insert(move key, move def)
 }
 
@@ -845,7 +838,7 @@ pub fn MemoryHost.add_blueprint_function(mut host: MemoryHost, class_name: str, 
     fn_id
 }
 
-priv fn class_super_lower(host: MemoryHost, cls_key: str) -> Option<str> {
+fn class_super_lower(host: MemoryHost, cls_key: str) -> Option<str> {
     let .Some(def) = host.classes.get_view(cls_key) else { return .None }
     let sc = def.super_class.clone()
     match sc {
@@ -854,13 +847,11 @@ priv fn class_super_lower(host: MemoryHost, cls_key: str) -> Option<str> {
     }
 }
 
-pub fn MemoryHost.spawn_object(mut host: MemoryHost, name: str, class_name: str) -> ObjectId {
-    let oid = ObjectId { id: host.next_id }
-    host.next_id += 1
-
+/// The values a new object of a class has.
+priv fn starts_with(host: MemoryHost, key: str) -> Vec<PropertyEntry> {
     // Collect inheritance chain (derived -> base), then apply defaults base -> derived.
     let chain: Vec<str> = []
-    let cur: Option<str> = .Some(ascii_lower(class_name))
+    let cur: Option<str> = .Some(key.clone())
     while cur is .Some(c) && chain.len() < 64 {
         if host.classes.contains(c) {
             chain.push(c.clone())
@@ -877,10 +868,36 @@ pub fn MemoryHost.spawn_object(mut host: MemoryHost, name: str, class_name: str)
         idx -= 1
         if host.classes.get_view(chain[idx]) is .Some(def) {
             for j in 0..def.defaults.len() {
-                set_prop_in_vec(mut props, def.defaults[j].name, def.defaults[j].val.clone())
+                let d = def.defaults[j]
+                let over = match get_prop_in_vec(props, d.name) { .Some(under) => laid_over(under, d.val), .None => d.val.clone() }
+                set_prop_in_vec(mut props, d.name, move over)
             }
         }
     }
+    props
+}
+
+/// What a class holds for a value its parent has too. A Blueprint writes only the fields of a struct it changes.
+/// @derived UE4.5 UStructProperty::SerializeItem with the parent's struct as its defaults
+priv fn laid_over(under: Value, own: Value) -> Value {
+    let .Struct { type_name: _, fields: had } = under else { return own.clone() }
+    let .Struct { type_name, fields: given } = own else { return own.clone() }
+    let out = had.clone()
+    for i in 0..given.len() {
+        let g = given[i]
+        let at: Option<u64> = for k in 0..out.len() { if eq_ignore_ascii_case(out[k].name, g.name) { break .Some(k) } } else { .None }
+        if at is .Some(k) { out[k].val = laid_over(had[k].val, g.val) } else { out.push(g.clone()) }
+    }
+    .Struct { type_name: type_name.clone(), fields: move out }
+}
+
+pub fn MemoryHost.spawn_object(mut host: MemoryHost, name: str, class_name: str) -> ObjectId {
+    let oid = ObjectId { id: host.next_id }
+    host.next_id += 1
+
+    let key = ascii_lower(class_name)
+    if !host.starts.contains(key) { host.starts.insert(key.clone(), starts_with(host, key)) }
+    let props = host.starts.lookup(key) ?? []
 
     host.named_objects.insert(ascii_lower(name), oid)
     host.objects.insert(oid.id, ObjectInstance {
@@ -960,6 +977,8 @@ pub fn MemoryHost.get_default_property(host: MemoryHost, obj: ObjectId, prop: st
     }
     let cur: Option<str> = .Some(ascii_lower(inst.class_name))
     let depth: u64 = 0
+    // The fields of a struct that a class leaves out are its parent's.
+    let own: Option<Value> = .None
     while cur is .Some(c) && depth < 64 {
         depth += 1
         let found: Option<Value> = if host.classes.get_view(c) is .Some(def) {
@@ -968,12 +987,13 @@ pub fn MemoryHost.get_default_property(host: MemoryHost, obj: ObjectId, prop: st
             break
         }
         if found is .Some(v) {
-            return v
+            own = .Some(match own { .Some(o) => laid_over(v, o), .None => v.clone() })
+            if !(v is .Struct { .. }) { break }
         }
         let next_c = class_super_lower(host, c)
         cur = move next_c
     }
-    .None
+    own ?? .None
 }
 
 pub fn MemoryHost.class_is_child_of(host: MemoryHost, class_name: str, parent_class: str) -> bool {
@@ -1280,7 +1300,9 @@ priv fn run_frame(
         flow_stack: [],
         pc: 0,
         most_recent_lvalue: .None,
+        step: 0u64,
     })
+    host.watch_enter(func.name)
 
     let return_value: Value = .None
     let err_opt: Option<VmError> = .None
@@ -1288,11 +1310,13 @@ priv fn run_frame(
     let step_limit = vm.step_limit
 
     loop {
+        if host.watched.on { settle_step(vm, mut host, mut frames, mut steps, depth, object, func) }
         let pc = frames[depth].pc
         if pc >= stmt_count {
             break
         }
         let stmt_id = func.stmts[pc]
+        if host.watched.on { host.watch_step(mut frames[depth], func.nodes[stmt_id.to_u64()].mem_offset, stmt_id) }
         let stmt = func.nodes[stmt_id.to_u64()]
         let stok = stmt.token
 
@@ -1405,6 +1429,7 @@ priv fn run_frame(
     if err_opt is .Some(e) {
         fail e
     }
+    host.watch_leave()
 
     // Collect out parameters & write back into `args` for top-level callers.
     let out_params: Map<str, Value> = Map.new()
@@ -2361,6 +2386,7 @@ priv fn invoke_call(
     let (call_args, call_lvals) = eval_call_args(
         vm, mut host, mut frames, mut steps, depth, func, list_start, list_len, strip_array_meta,
     )?
+    host.watch_call(frames[depth].step, callee_name, call_args)
     let before = call_args.clone()
     let .Some((key, target)) = host.find_call(ctx_obj, class_hint, callee_name) else {
         if host.thunks_enabled {

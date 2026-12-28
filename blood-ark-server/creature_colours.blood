@@ -16,10 +16,12 @@ pub struct ColourChoice {
 pub struct CreatureColours {
     pub male: Vec<Vec<ColourChoice>>
     pub female: Vec<Vec<ColourChoice>>
+    /// 1 for each part that may be coloured at all.
+    pub open: [u8; 6]
 }
 
 pub fn CreatureColours.none() -> CreatureColours {
-    CreatureColours { male: Vec.new<Vec<ColourChoice>>(), female: Vec.new<Vec<ColourChoice>>() }
+    CreatureColours { male: Vec.new<Vec<ColourChoice>>(), female: Vec.new<Vec<ColourChoice>>(), open: [0u8; 6] }
 }
 
 /// A field of one part's definition, from the most derived class of the set that writes it.
@@ -81,15 +83,20 @@ pub fn load_creature_colours(roots: ArkMapRoots, package: str) -> CreatureColour
     for part in 0u64..6u64 {
         if cooked_flag(roots, package, "PreventColorizationRegions", part.to_u32().to_i32()) { open[part] = 0u8 }
     }
-    CreatureColours { male: load_colour_set(roots, male, open), female: load_colour_set(roots, if female.is_empty() { male.clone() } else { female }, open) }
+    CreatureColours { male: load_colour_set(roots, male, open), female: load_colour_set(roots, if female.is_empty() { male.clone() } else { female }, open), open }
 }
 
 /// The game data's colour names in order: a creature's colour number is one past its place here.
 /// @derived ShooterGameServer.pdb UPrimalGameData::GetDefinitionIndexForColorName ColorDefinitions
 pub fn ArkServer.load_colour_names(mut srv: ArkServer) needs { std.sys.Fs } {
-    if !srv.colour_names.is_empty() { return }
+    if srv.colour_names.is_empty() { srv.colour_names = read_colour_names(srv.dino_registry.roots) }
+}
+
+/// @derived ShooterGameServer.pdb UPrimalGameData::GetDefinitionIndexForColorName ColorDefinitions
+fn read_colour_names(roots: ArkMapRoots) -> Vec<str> needs { std.sys.Fs } {
+    let out = Vec.new<str>()
     let data = Vec.new<ChainLink>()
-    push_class_chain(srv.dino_registry.roots.clone(), "/Game/PrimalEarth/CoreBlueprints/COREMEDIA_PrimalGameData_BP", mut data)
+    push_class_chain(roots, "/Game/PrimalEarth/CoreBlueprints/COREMEDIA_PrimalGameData_BP", mut data)
     if chain_value(data, "ColorDefinitions", 0i32) is .Some((c, v)) && v is .Array { items } {
         for i in 0..items.len() {
             let name = ""
@@ -98,9 +105,10 @@ pub fn ArkServer.load_colour_names(mut srv: ArkServer) needs { std.sys.Fs } {
                     if data[c].pkg.name_is(props.props[k].name, "ColorName") && props.props[k].value is .Name { v: n } { name = data[c].pkg.name(n) }
                 }
             }
-            srv.colour_names.push(move name)
+            out.push(move name)
         }
     }
+    out
 }
 
 /// One choice of a part by weight among those its level allows, as the number ARK stores; 0 when none may.
@@ -108,25 +116,58 @@ pub fn ArkServer.load_colour_names(mut srv: ArkServer) needs { std.sys.Fs } {
 pub fn pick_colour(choices: Vec<ColourChoice>, names: Vec<str>, level: i32, roll: f32) -> u8 {
     let numbers = Vec.new<u8>()
     let weights = Vec.new<f32>()
-    let total = 0.0f32
     let at = level.to_f32()
     for i in 0..choices.len() {
         if (choices[i].from_level > 0.0f32 && choices[i].from_level > at) || (choices[i].to_level > 0.0f32 && choices[i].to_level > at) { continue }
         for n in 0..names.len() {
-            if names[n] == choices[i].name {
+            // A name is the same whatever its letters' case, as every `FName` is.
+            if names[n].eq_ignore_ascii_case(choices[i].name) {
                 numbers.push((n + 1u64).to_u8())
                 weights.push(choices[i].weight)
-                total += choices[i].weight
                 break
             }
         }
     }
-    let left = roll * total
-    for i in 0..numbers.len() {
-        left -= weights[i]
-        if left <= 0.0f32 { return numbers[i] }
+    match weighted_place(weights, roll) { .Some(i) => numbers[i], .None => 0u8 }
+}
+
+/// The place `roll` (0 to 1) falls on when each weight is as wide as it is heavy; nothing for no weights at all.
+/// @derived ShooterGameServer.pdb UVictoryCore::GetWeightedRandomIndex (0x003c0100): eight running sums added in the order its machine code adds them, then the rest one by one
+pub fn weighted_place(weights: Vec<f32>, roll: f32) -> Option<u64> {
+    let n = weights.len()
+    if n == 0u64 { return .None }
+    let total = 0.0f32
+    let i = 0u64
+    if n > 7u64 {
+        let lanes: [f32; 8] = [0.0f32; 8]
+        while i < n - n % 8u64 {
+            for k in 0u64..8u64 { lanes[k] = lanes[k] + weights[i + k] }
+            i += 8u64
+        }
+        total = ((lanes[0] + lanes[4]) + (lanes[2] + lanes[6])) + ((lanes[1] + lanes[5]) + (lanes[3] + lanes[7]))
     }
-    0u8
+    while i < n { total += weights[i]; i += 1u64 }
+    let passed = 0.0f32
+    for k in 0..n {
+        passed += weights[k]
+        if roll * total <= passed { return .Some(k) }
+    }
+    .Some(n - 1u64)
+}
+
+/// Colours a creature from the set its spawn list brings it in, leaving out the parts its species never colours.
+/// @derived ShooterGameServer.pdb APrimalDinoCharacter::SetupColorization (0x006800c0) SpawnerColorSets, bUseColorization, PreventColorizationRegions
+fn ArkServer.colour_from(mut srv: ArkServer, i: u64, set: Vec<Vec<ColourChoice>>) {
+    let species = srv.gameplay.species_id[i].to_u64()
+    if i >= srv.metadata.len() || species >= srv.dino_rules.len() { return }
+    let .Some(rules) = srv.dino_rules[species] else { return }
+    if rules.colours.male.is_empty() { return }
+    let colours = 0u64
+    for part in 0..set.len() {
+        let roll = ((we_next_rand(mut srv.world_events.rng_state) >> 33u64) % 32768u64).to_f32() * 3.051851e-5f32
+        if rules.colours.open[part] != 0u8 { colours = with_color(colours, part.to_u32().to_i32(), pick_colour(set[part], srv.colour_names, srv.gameplay.base_level[i], roll)) }
+    }
+    srv.metadata[i].colors = colours
 }
 
 /// Colours a creature that has none yet from its species' set for its sex.
@@ -139,7 +180,7 @@ pub fn ArkServer.colour_creature(mut srv: ArkServer, i: u64) {
     let female = srv.gameplay.is_female[i] != 0u8
     let regions = if female { rules.colours.female.len() } else { rules.colours.male.len() }
     for part in 0..regions {
-        let roll = ((we_next_rand(mut srv.world_events.rng_state) >> 33u64) % 32768u64).to_f32() / 32767.0f32
+        let roll = ((we_next_rand(mut srv.world_events.rng_state) >> 33u64) % 32768u64).to_f32() * 3.051851e-5f32
         let choices = if female { rules.colours.female[part].clone() } else { rules.colours.male[part].clone() }
         colours = with_color(colours, part.to_u32().to_i32(), pick_colour(choices, srv.colour_names, srv.gameplay.base_level[i], roll))
     }

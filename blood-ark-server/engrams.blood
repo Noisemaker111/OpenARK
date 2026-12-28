@@ -23,7 +23,39 @@ pub struct CookedEngram {
     /// `EngramRequirementSets`: any one set learned in full. `ITEM_NONE` marks an engram outside
     /// the catalog, which no survivor can have learned.
     pub requirement_sets: Vec<Vec<u16>>
+    /// `EngramGroup` and `AdditionalEngramGroups` as the bits a map's `ValidEngramGroupsBitMask` is held against.
+    pub groups: i32
+    /// One of Tek, which is learned from a boss and never bought.
+    pub is_tek: bool
+    /// The engram's own class.
+    pub package: str
 }
+
+/// What a map that says nothing else has: the engrams of every map.
+/// @derived ShooterGameServer.pdb APrimalWorldSettings::APrimalWorldSettings ValidEngramGroupsBitMask 2
+pub const NATIVE_ENGRAM_GROUPS: i32 = 2i32
+
+/// The group an engram that names none is of, and the one of Tek.
+/// @derived ShooterGameServer.pdb UPrimalEngramEntry::UPrimalEngramEntry EngramGroup 2; EEngramGroup::ARK_TEK 8
+const NATIVE_ENGRAM_GROUP: i32 = 2i32
+const ENGRAM_GROUP_TEK: i32 = 8i32
+
+/// @derived ShooterGameServer.pdb EEngramGroup::Type
+priv fn engram_group_of(pk: Packages, file: u64, v: blood_ark_core.PropertyValue) -> Option<i32> {
+    let name = match v {
+        .Enum { v: n } => pk.files[file].pkg.name(n)
+        .Name { v: n } => pk.files[file].pkg.name(n)
+        .Byte { v: b } => return .Some(b.to_i32())
+        .BoolItem { v: b } => return .Some(b.to_i32())
+        _ => return .None
+    }
+    let groups = [("ARK_PRIME", 2i32), ("ARK_SCORCHEDEARTH", 4i32), ("ARK_TEK", 8i32), ("ARK_UNLEARNED", 16i32), ("ARK_ABERRATION", 32i32), ("ARK_EXTINCTION", 64i32), ("ARK_GENESIS", 128i32), ("ARK_GEN2", 129i32), ("ARK_AQUATICA", 130i32)]
+    for i in 0..groups.len() { if name == groups[i].0 || name.ends_with("::${groups[i].0}") { return .Some(groups[i].1) } }
+    .None
+}
+
+/// @derived ShooterGameServer.pdb UPrimalEngramEntry::GetEngramBitFlag (0x00726770): 0x82 stands for 0x100
+priv fn engram_group_bit(group: i32) -> i32 { if group == 0x82i32 { 0x100i32 } else { group } }
 
 /// @derived ShooterGameServer.pdb UPrimalGameData::GetPlayerLevelEngramPoints (0x00734060)
 pub struct EngramBook {
@@ -40,6 +72,8 @@ pub struct EngramBook {
     pub remapped_from: Map<str, bool>
     /// Where `MULTIPLAYER_HIDDEN_ENGRAM` stands in the game's list, -1 when it is not there.
     pub hidden_index: i32
+    /// The groups of engrams the map has, 0 for all: its settings' `ValidEngramGroupsBitMask`.
+    pub map_groups: i32
 }
 
 /// @derived ShooterGameServer.pdb UPrimalGameData::GetPlayerLevelEngramPoints (0x00734060)
@@ -52,6 +86,7 @@ pub fn EngramBook.empty() -> EngramBook {
         points_by_package: Map.new<str, i32>(),
         remapped_from: Map.new<str, bool>(),
         hidden_index: -1i32,
+        map_groups: 0i32,
     }
 }
 
@@ -117,12 +152,17 @@ pub fn EngramBook.free_points(book: EngramBook, extra_level: u16, learned: Vec<u
 /// @derived ShooterGameServer.pdb UPrimalEngramEntry::MeetsEngramRequirements
 pub fn EngramBook.check_unlock(book: EngramBook, kind: u16, extra_level: u16, learned: Vec<u16>, bought: i32) -> Result<i32, str> {
     let .Some(e) = book.index_of(kind) else { return .Err("no cooked engram entry") }
-    if learned.contains(kind) { return .Err("already learned") }
-    let level = extra_level.to_u32().to_i32() + 1i32
+    book.meets_requirements(e, extra_level.to_u32().to_i32() + 1i32, book.free_points(extra_level, learned, bought), learned)
+}
+
+/// Whether a survivor of `level` with `free` points who learned `learned` may buy entry `e`, as `check_unlock` says it.
+/// @derived ShooterGameServer.pdb UPrimalEngramEntry::MeetsEngramRequirements (0x007230b0), APrimalWorldSettings::IsEngramGroupValid (0x00726e30)
+fn EngramBook.meets_requirements(book: EngramBook, e: u64, level: i32, free: i32, learned: Vec<u16>) -> Result<i32, str> {
+    if book.entries[e].is_tek { return .Err("a Tek engram, which no points buy") }
+    if learned.contains(book.entries[e].kind) { return .Err("already learned") }
     let need_level = book.entries[e].required_level
     if level < need_level { return .Err("needs level $need_level, survivor is level $level") }
     let cost = book.entries[e].required_points
-    let free = book.free_points(extra_level, learned, bought)
     if free < cost { return .Err("costs $cost engram points, survivor has $free") }
     let sets = book.entries[e].requirement_sets.len()
     if sets > 0u64 {
@@ -138,6 +178,7 @@ pub fn EngramBook.check_unlock(book: EngramBook, kind: u16, extra_level: u16, le
         }
         if !met { return .Err("prerequisite engrams not learned") }
     }
+    if book.map_groups != 0i32 && (book.entries[e].groups & book.map_groups) == 0i32 { return .Err("not an engram of this map") }
     .Ok(cost)
 }
 
@@ -331,6 +372,9 @@ priv fn read_engram(mut pk: Packages, roots: ArkMapRoots, values: Vec<CookedProp
     let level = STOCK_ENGRAM_REQUIRED_LEVEL
     let gives = true
     let sets = Vec.new<Vec<u16>>()
+    let group = NATIVE_ENGRAM_GROUP
+    let more = 0i32
+    let forced_tek = false
     for i in 0..values.len() {
         if values[i].name == "RequiredEngramPoints" {
             points = cooked_i32(values[i].prop.value) ?? points
@@ -338,11 +382,19 @@ priv fn read_engram(mut pk: Packages, roots: ArkMapRoots, values: Vec<CookedProp
             level = cooked_i32(values[i].prop.value) ?? level
         } else if values[i].name == "bGiveBlueprintToPlayerInventory" {
             if values[i].prop.tag is .Bool { value } { gives = value != 0u8 }
+        } else if values[i].name == "EngramGroup" {
+            group = engram_group_of(pk, values[i].file, values[i].prop.value) ?? group
+        } else if values[i].name == "AdditionalEngramGroups" {
+            if values[i].prop.value is .Array { items } {
+                for k in 0..items.len() { more += engram_group_bit(engram_group_of(pk, values[i].file, items[k]) ?? 0i32) }
+            }
+        } else if values[i].name == "bForceIsTekEngram" {
+            if values[i].prop.tag is .Bool { value } { forced_tek = value != 0u8 }
         } else if values[i].name == "EngramRequirementSets" {
             sets = read_requirement_sets(mut pk, roots, values[i])
         }
     }
-    CookedEngram { kind, required_level: level, required_points: points, gives_blueprint: gives, requirement_sets: move sets }
+    CookedEngram { kind, required_level: level, required_points: points, gives_blueprint: gives, requirement_sets: move sets, groups: engram_group_bit(group) + more, is_tek: forced_tek || group == ENGRAM_GROUP_TEK, package: "" }
 }
 
 /// @derived cooked UPrimalEngramEntry::EngramRequirementSets (FEngramRequirementSet::EngramEntries)
@@ -422,6 +474,7 @@ pub fn load_engram_book(roots: ArkMapRoots) -> EngramBook needs { std.sys.Fs } {
         let kind = entry_item_kind(roots, pk, values)
         if kind == ITEM_NONE || book.index_of(kind).is_some() { continue }
         let entry = read_engram(mut pk, roots, values, kind)
+        entry.package = object_package(pk, classes[i].file, classes[i].index)
         book.entries.push(move entry)
     }
     book

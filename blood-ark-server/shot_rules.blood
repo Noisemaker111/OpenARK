@@ -1,0 +1,87 @@
+/// What a projectile's class says of whom it hurts, whom it passes and what it does as it bounces, read once for every class.
+namespace blood_ark_server
+
+struct ShotRules {
+    /// What the class ties to its bounce: `ProjectileBounced` is ARK's own, any other an event of its own scripts.
+    bounce_calls: Vec<str>
+    /// A bounce counts as an impact too.
+    impact_on_bounce: bool
+    blast: BlastRules
+    /// Classes it flies through, when `passes_listed`.
+    passes: Vec<Setting>
+    passes_listed: bool
+}
+
+/// @derived ShooterGameServer.pdb AShooterProjectile::AShooterProjectile (0x00f14d80), UProjectileMovementComponent::UProjectileMovementComponent (0x02657010): all off, nothing tied to a bounce
+fn ShotRules.native() -> ShotRules {
+    ShotRules { bounce_calls: Vec.new<str>(), impact_on_bounce: false, blast: BlastRules.native(), passes: Vec.new<Setting>(), passes_listed: false }
+}
+
+/// How a blast shares out its damage.
+@derive(Copy)
+struct BlastRules {
+    /// The same damage all the way out; otherwise it fades to nothing at the edge.
+    full: bool
+    /// It leaves out whoever set it off.
+    spares_thrower: bool
+    /// It leaves out whom the projectile itself struck.
+    spares_struck: bool
+    /// It starts this far off the surface that was struck.
+    nudge: f32
+}
+
+fn BlastRules.native() -> BlastRules { BlastRules { full: false, spares_thrower: false, spares_struck: false, nudge: 1.0f32 } }
+
+/// The share of a blast's damage left `far` from its middle.
+/// `far` is what `blast_gap` gives.
+/// @derived ShooterGameServer.pdb UGameplayStatics::ApplyRadialDamageIgnoreDamageActors (0x02543da0) DamageFalloff 0 or 1, AActor::InternalTakeRadialDamage (0x0246ca00) (1 - far / OuterRadius) ^ DamageFalloff
+fn BlastRules.share(r: BlastRules, far: f32, radius: f32) -> f32 {
+    if r.full { return 1.0f32 }
+    if radius <= 0.0f32 || far >= radius { return 0.0f32 }
+    1.0f32 - std.f32.max(far, 0.0f32) / radius
+}
+
+/// Whom the projectile itself struck.
+@derive(Copy)
+struct ShotVictim {
+    actor: Option<u64>
+    structure: Option<u64>
+}
+
+/// Whether a projectile by these rules flies through a thing of the class in `package`.
+/// @derived ShooterGameServer.pdb AShooterProjectile::OnTouch (0x00f1d100), AShooterProjectile::Tick (0x00f190a0) bForceIgnoreBlockingHitClasses, UVictoryCore::IsChildOfClasses
+fn ArkServer.passes_class(mut srv: ArkServer, p: u64, package: str) -> bool needs { std.sys.Fs } {
+    if !srv.ranged.profiles[p].rules.passes_listed || srv.ranged.profiles[p].rules.passes.is_empty() || package.is_empty() { return false }
+    let at = srv.class_book.find(srv.dino_registry.roots, package)
+    srv.class_book.classes[at].is_listed(srv.ranged.profiles[p].rules.passes)
+}
+
+/// The class of actor `j`.
+/// @derived ShooterGameServer.pdb UObject::GetClass
+fn ArkServer.actor_class(srv: ArkServer, j: u64) -> str {
+    if srv.actors.kind[j] == KIND_PLAYER { return SURVIVOR_CLASS }
+    if srv.dino_asset(srv.gameplay.species_id[j]) is .Some(asset) { asset.bp_package.clone() } else { "" }
+}
+
+/// How far a blast at `from` is from something it meets at `point`, whose bounds are a ball `ball` wide.
+/// @derived ShooterGameServer.pdb AActor::InternalTakeRadialDamage (0x0246ca00) FHitResult::ImpactPoint, UPrimitiveComponent Bounds.SphereRadius
+fn blast_gap(from: Vec3, point: Vec3, ball: f32) -> f32 { std.f32.max(point.sub(from).len() - ball, 0.0f32) }
+
+/// @derived cooked AShooterProjectile defaults and its ProjectileComp, over what the constructors set
+fn read_shot_rules(roots: ArkMapRoots, package: str) -> ShotRules needs { std.sys.Fs } {
+    let s = read_class_settings(roots, package)
+    let moves = read_part_settings(roots, package, "ProjectileComp")
+    let calls = Vec.new<str>()
+    let tied = moves.list("OnProjectileBounce")
+    for i in 0..tied.len() { calls.push(tied[i].as_text()) }
+    ShotRules {
+        bounce_calls: move calls,
+        impact_on_bounce: moves.on("bTriggerBounceImpactNotification"),
+        blast: BlastRules {
+            full: s.on("bDoFullRadialDamage"), spares_thrower: s.on("bRadialDamageIgnoreDamageCauser"),
+            spares_struck: s.on("bIgnoreDirectImpactRadialDamage"), nudge: s.number("NudgedImpactDistance"),
+        },
+        passes: s.list("IgnoreNonBlockingHitClasses"),
+        passes_listed: s.on("bForceIgnoreBlockingHitClasses"),
+    }
+}

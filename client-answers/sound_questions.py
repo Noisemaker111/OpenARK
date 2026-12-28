@@ -23,6 +23,8 @@ FADES = ["FadeInDistanceStart", "FadeInDistanceEnd", "FadeOutDistanceStart", "Fa
 ENGINE = ["FadeInRPMStart", "FadeInRPMEnd", "FadeOutRPMStart", "FadeOutRPMEnd", "MaxPitchMultiplier"]
 PARAM = ["Default", "MinInput", "MaxInput", "MinOutput", "MaxOutput", "ParamMode"]
 KEY = ["InterpMode", "TangentMode", "TangentWeightMode", "Time", "Value", "ArriveTangent", "ArriveTangentWeight", "LeaveTangent", "LeaveTangentWeight"]
+# What a wave says of how it is heard.
+WAVE = ["Volume", "Pitch", "bLooping", "bApplyRadioFilterOverride", "SoundClassObject", "AttenuationSettings"]
 # What a wave is heard with after each step, and which of the flags are asked.
 HEARD = ["Volume", "VolumeMultiplier", "Pitch", "PlayPriority", "HighFrequencyGain", "StartTime", "OmniRadius", "VoiceCenterChannelVolume",
          "RadioFilterVolume", "RadioFilterVolumeThreshold", "StereoBleed", "LFEBleed"]
@@ -43,7 +45,7 @@ class Cooked:
     """The sound files of the game, by the name others call them by."""
 
     def __init__(self):
-        self.cues, self.things = [], {}
+        self.cues, self.waves, self.things = [], [], {}
         for file in ("all.jsonl", "waves.jsonl"):
             for d in read(file):
                 path = re.sub(r"^.*?(ShooterGame|Engine)/Content/", lambda m: "/Game/" if m[1] == "ShooterGame" else "/Engine/", d["path"])[:-7]
@@ -51,6 +53,8 @@ class Cooked:
                 for name, (kind, props) in parts.items():
                     if kind == "SoundCue":
                         self.cues.append((path, props, parts))
+                    if kind == "SoundWave":
+                        self.waves.append((path, props, name))
                     if kind in ("SoundWave", "SoundClass", "SoundAttenuation"):
                         self.things[f"{path}.{name}".lower()] = (kind, props)
 
@@ -116,7 +120,7 @@ def told(a, w):
 
 def play(a, files, cue_name, cue_props, parts, k, params=None):
     """Everything one question says: the numbers for our side, and ARK's objects. `params`, when cues share them, are the
-    names of the numbers the game sets, which both sides number."""
+    names of the numbers the game sets, which both sides number. `parts` is the name of a wave that is played by itself."""
     b = Builder(a, files)
     params = [] if params is None else params
     waves, order, made = [], {}, []
@@ -220,24 +224,32 @@ def play(a, files, cue_name, cue_props, parts, k, params=None):
         return order[name]
 
     cue_props = dict(cue_props)
-    root = node(cue_props.get("FirstNode"))
-    cue = construct(a, "USoundCue")
-    a.set(cue, "USoundCue", "FirstNode", made[root][0] if root >= 0 else 0)
-    for name in ("VolumeMultiplier", "PitchMultiplier"):
-        if name in cue_props:
-            a.set(cue, "USoundCue", name, cue_props[name])
+    alone = isinstance(parts, str)
+    if alone:
+        # On our side a cue of one node, which repeats when the wave says so.
+        cue, root = waves[wave(f"SoundWave'{cue_name}.{parts}'")][1], 0
+        made.append((cue, [KINDS.index("WavePlayer"), 0, 0, a.get(cue, "USoundWave", "bLooping")]))
+        multipliers = [1.0, 1.0]
+    else:
+        root = node(cue_props.get("FirstNode"))
+        cue = construct(a, "USoundCue")
+        a.set(cue, "USoundCue", "FirstNode", made[root][0] if root >= 0 else 0)
+        for name in ("VolumeMultiplier", "PitchMultiplier"):
+            if name in cue_props:
+                a.set(cue, "USoundCue", name, cue_props[name])
+        b.struct(cue + a.layouts.field("USoundCue", "AttenuationOverrides")[0], "FAttenuationSettings", cue_props.get("AttenuationOverrides", {}))
+        a.set(cue, "USoundCue", "bOverrideAttenuation", cue_props.get("bOverrideAttenuation", False))
+        multipliers = [a.get(cue, "USoundCue", "VolumeMultiplier"), a.get(cue, "USoundCue", "PitchMultiplier")]
     if cue_props.get("AttenuationSettings"):
-        a.set(cue, "USoundCue", "AttenuationSettings", asset(cue_props["AttenuationSettings"]))
-    b.struct(cue + a.layouts.field("USoundCue", "AttenuationOverrides")[0], "FAttenuationSettings", cue_props.get("AttenuationOverrides", {}))
-    a.set(cue, "USoundCue", "bOverrideAttenuation", cue_props.get("bOverrideAttenuation", False))
+        a.set(cue, "USoundBase", "AttenuationSettings", asset(cue_props["AttenuationSettings"]))
     of_class = [0]
     if cue_props.get("SoundClassObject"):
         cls = construct(a, "USoundClass")
         at = cls + a.layouts.field("USoundClass", "Properties")[0]
         b.struct(at, "FSoundClassProperties", files.named(cue_props["SoundClassObject"]).get("Properties", {}))
-        a.set(cue, "USoundCue", "SoundClassObject", cls)
+        a.set(cue, "USoundBase", "SoundClassObject", cls)
         of_class = [1, *(a.get(at, "FSoundClassProperties", n) for n in CLASS)]
-    settings = a.call("USoundCue::GetAttenuationSettingsToApply", cue)
+    settings = a.call("USoundBase::GetAttenuationSettingsToApply" if alone else "USoundCue::GetAttenuationSettingsToApply", cue)
     near = [0]
     reach = 3000.0
     if settings:
@@ -252,14 +264,15 @@ def play(a, files, cue_name, cue_props, parts, k, params=None):
     given = [(1.0 if k % 2 else 0.0), 0.35 * (k % 4), k % 2] if params else [0.0, 0.0, 0]
     seeds = [17 + 31 * k, 5 + 13 * k]
     of_waves = [v for _, w in waves for v in (a.get(w, "USoundWave", "Volume"), a.get(w, "USoundWave", "Pitch"), a.get(w, "USoundWave", "bLooping"), a.get(w, "USoundWave", "bApplyRadioFilterOverride"))]
-    numbers = [*own[:3], a.get(cue, "USoundCue", "VolumeMultiplier"), a.get(cue, "USoundCue", "PitchMultiplier"), *own[3:], *seeds, *listener, *place, *given,
+    numbers = [*own[:3], *multipliers, *own[3:], *seeds, *listener, *place, *given,
                *near, *of_class, len(waves), *of_waves, len(made), root, *(v for _, line in made for v in line)]
     return cue, waves, params, given, seeds, listener, place, own, settings, numbers
 
 
 @family("cues")
 def cues(a, s):
-    """Every different sound cue of the game, played for some seconds, its waves ending in between, and played again."""
+    """Every different sound of the game, a cue or a wave by itself, played for some seconds, its waves ending in between, and
+    played again."""
     name = "FActiveSound::UpdateWaveInstances"
     s.function(name, "volume pitch fade.to cue.volume cue.pitch cue...", "over waves heard...")
     files = Cooked()
@@ -341,6 +354,12 @@ def cues(a, s):
         if not same:
             every.append((cue_name, props, parts, len(every)))
         same.append(cue_name)
+    # Waves that say the same of all that a playing one is told are played the same.
+    for path, props, own in sorted(files.waves, key=lambda w: w[0]):
+        same = alike.setdefault(json.dumps([props.get(p) for p in WAVE], sort_keys=True), [])
+        if not same:
+            every.append((path, props, own, len(every)))
+        same.append(path)
     s.each(every, ask)
     for same in alike.values():
         s.proves(name, same[0], same)

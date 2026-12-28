@@ -40,6 +40,10 @@ pub struct UmgDrawQuad {
     pub turned: bool
     pub turned_x: [f32; 4]
     pub turned_y: [f32; 4]
+    /// A piece cut out of its picture: the place in the picture of each of those corners.
+    pub cut: bool
+    pub cut_u: [f32; 4]
+    pub cut_v: [f32; 4]
 }
 
 /// A point turned by `angle` degrees around (cx, cy), clockwise on the screen.
@@ -190,6 +194,9 @@ pub fn umg_push_quad_clipped(
         turned: false
         turned_x: [0.0f32, 0.0f32, 0.0f32, 0.0f32]
         turned_y: [0.0f32, 0.0f32, 0.0f32, 0.0f32]
+        cut: false
+        cut_u: [0.0f32, 0.0f32, 0.0f32, 0.0f32]
+        cut_v: [0.0f32, 0.0f32, 0.0f32, 0.0f32]
     })
 }
 
@@ -643,8 +650,8 @@ pub fn umg_build_gpu_batches(mut quads: Vec<UmgDrawQuad>, width: u32, height: u3
         }
         let xs: [f32; 4] = if q.turned { q.turned_x } else { [q.x0, q.x1, q.x1, q.x0] }
         let ys: [f32; 4] = if q.turned { q.turned_y } else { [q.y0, q.y0, q.y1, q.y1] }
-        let us: [f32; 4] = [q.u0, q.u1, q.u1, q.u0]
-        let vs: [f32; 4] = [q.v0, q.v0, q.v1, q.v1]
+        let us: [f32; 4] = if q.cut { q.cut_u } else { [q.u0, q.u1, q.u1, q.u0] }
+        let vs: [f32; 4] = if q.cut { q.cut_v } else { [q.v0, q.v0, q.v1, q.v1] }
         for vi in 0..4u64 {
             umg_push_f32_le(mut vbuf, xs[vi] * inv_w - 1.0f32)
             umg_push_f32_le(mut vbuf, 1.0f32 - ys[vi] * inv_h)

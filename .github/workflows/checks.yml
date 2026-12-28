@@ -26,7 +26,7 @@ jobs:
         run: |
           files=$(gh api "repos/$GITHUB_REPOSITORY/compare/main...$GITHUB_SHA" --jq '.files[].filename')
           if grep -qE '^(openark-blood-ui/|\.github/(workflows/app\.yml$|actions/app-blood/))' <<<"$files"; then echo app=true >> "$GITHUB_OUTPUT"; fi
-          if grep -qE '^blood-ark-client/' <<<"$files"; then echo client=true >> "$GITHUB_OUTPUT"; fi
+          if grep -qE '^(blood-ark-client|blood-ark-bpvm)/' <<<"$files"; then echo client=true >> "$GITHUB_OUTPUT"; fi
           if grep -qE '^(ark-render/(crates/livemods/|tools/mod/|Cargo\.)|games/evolved/ark-server-abi/|helpers/|openark-mod-check/|blood-mods/|blood-ark-client/mod-host/|blood-ark-core/(change_check|what_a_mod_runs)\.blood|tools/mod-check\.sh)' <<<"$files"; then echo mods=true >> "$GITHUB_OUTPUT"; fi
   app:
     needs: changed
@@ -46,10 +46,6 @@ jobs:
       - uses: actions/checkout@v5
         with:
           persist-credentials: false
-          sparse-checkout: |
-            blood-ark-client
-            client-answers/answers
-            tools
       - run: |
           bash tools/gpu-setup.sh & gpu=$!
           command -v ld.lld || sudo ln -s "$(ls /usr/bin/ld.lld-* | tail -1)" /usr/local/bin/ld.lld
@@ -57,7 +53,7 @@ jobs:
           sh "$RUNNER_TEMP/blood.sh" --version 0.0.19
           export PATH="$HOME/.blood/bin:$PATH"
           # Built as a program too, as the judges do: the tests and `blood check` pass a Windows symbol reached on Linux, and a test's helper in the program.
-          wait $gpu && cd blood-ark-client && blood pkg fetch && blood build --dev -o "$RUNNER_TEMP/client" && { blood test --skip-tag game-files || { timeout 60 blood check; exit 1; }; }
+          wait $gpu && cd blood-ark-client && blood pkg fetch && blood build --dev -o "$RUNNER_TEMP/client" && { blood test --skip-tag game-files . || { timeout 60 blood check .; exit 1; }; }
   # A mod that loses, changes or copies something it does not say never reaches trunk, and only trunk is released.
   mods:
     needs: changed
@@ -76,7 +72,7 @@ jobs:
           bash tools/mod-check.sh
   checks:
     runs-on: ubuntu-24.04
-    timeout-minutes: 3
+    timeout-minutes: 5 # a server change takes 2 to 3 minutes, most of it building
     steps:
       - id: changed
         # A change to none of these leaves the Blood tests as they came out on trunk. No answer, or more files than GitHub lists, runs them.
@@ -123,7 +119,9 @@ jobs:
           export PATH="$HOME/.blood/bin:$PATH"
           fail=0
           # Code that does not compile makes `blood test` hang without a word; `blood check` names the error.
-          blood pkg fetch && (cd blood-ark-server && blood build --dev -o "$RUNNER_TEMP/server") && { timeout 150 blood test --skip-tag game-files || { timeout 60 blood check; false; }; } || fail=1
+          # The client's tests have a job of their own, above.
+          packages=$(grep -o '"[^"]*"' workspace.blood | tr -d '"' | grep -vx blood-ark-client)
+          blood pkg fetch && (cd blood-ark-server && blood build --dev -o "$RUNNER_TEMP/server") && { timeout 150 blood test --skip-tag game-files $packages || { timeout 60 blood check $packages; false; }; } || fail=1
           # The mods are a workspace of their own.
           (cd blood-mods && { timeout 90 blood test || { timeout 60 blood check; false; }; }) || fail=1
           wait $ts || fail=1

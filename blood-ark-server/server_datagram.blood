@@ -125,13 +125,16 @@ fn ArkServer.process_ue_datagram(
                             srv.log_net("[net-join] pi=$pi SpawnPlayer name=$player_name sid=$steam_id blood_compat=${srv.peers[pi].blood_compat}")
                             // Reuse saved player actor hydrated from `.ark` save if one matches!
                             let existing_idx = srv.find_saved_player_actor(steam_id, player_name)
+                            // A stock arrival on a cooked map has no pawn until the player
+                            // creates one, downloads one or requests a respawn.
+                            let choose = srv.map_boot.is_some() && !srv.peers[pi].blood_compat
                             let p_idx = if existing_idx is .Some(si) {
                                 si
                             } else {
                                 let on_island = srv.a2s_state.map_name == "TheIsland" && !srv.on_fixture
                                 let use_island_beach = on_island || srv.map_boot.is_some()
                                 let on_patch = srv.patch.radius > 0.0f32
-                                let spawn_x = if on_patch {
+                                let spawn_x = if choose { 0.0f32 } else if on_patch {
                                     srv.patch.x + cur_joined.to_f32() * 120.0f32
                                 } else if on_island {
                                     65_745.0f32 + cur_joined.to_f32() * 120.0f32
@@ -140,7 +143,7 @@ fn ArkServer.process_ue_datagram(
                                 } else {
                                     240.0f32 + cur_joined.to_f32() * 30.0f32
                                 }
-                                let spawn_y = if on_patch {
+                                let spawn_y = if choose { 0.0f32 } else if on_patch {
                                     srv.patch.y
                                 } else if on_island {
                                     249_266.0f32
@@ -149,19 +152,19 @@ fn ArkServer.process_ue_datagram(
                                 } else {
                                     0.0f32
                                 }
-                                if use_island_beach {
+                                if !choose && use_island_beach {
                                     srv.not_1to1("fixed-spawn-point", "survivors wake at a fixed beach spot, not a stock spawn-region point")
                                 }
                                 let trace_z = if srv.map_boot.is_some() { 50_000.0f32 } else { 300.0f32 }
                                 let fallback_z = if use_island_beach { -14_150.0f32 } else { 0.0f32 }
-                                let gz = if srv.map_boot.is_some() {
+                                let gz = if choose { 0.0f32 } else if srv.map_boot.is_some() {
                                     srv.collision.ground_z_at(spawn_x, spawn_y, trace_z, fallback_z)
                                 } else if use_island_beach {
                                     -14_150.0f32
                                 } else {
                                     srv.collision.ground_z_at(spawn_x, spawn_y, trace_z, fallback_z)
                                 }
-                                let spawn_z = gz + 88.0f32
+                                let spawn_z = if choose { 0.0f32 } else { gz + 88.0f32 }
                                 let spawn_wz = if srv.map_boot.is_some() {
                                     srv.collision.water_z_at(spawn_x, spawn_y, gz) ?? -14_350.0f32
                                 } else if use_island_beach {
@@ -200,7 +203,7 @@ fn ArkServer.process_ue_datagram(
                                 srv.gameplay.push(make_actor_gameplay_row(pst, spawn_x, spawn_y, spawn_z, 1i32, true, aid))
                                 srv.inventories.push(ActorInventory.new(new_idx, NetworkGuid.invalid(), pst.max_weight))
                                 srv.metadata.push(ActorMetadata.player(player_name, steam_id, "Tribe of $player_name"))
-                                if use_island_beach && cur_joined == 0u64 {
+                                if !choose && use_island_beach && cur_joined == 0u64 {
                                     srv.stage_beach_dodos(spawn_x, spawn_y, gz)
                                 }
                                 new_idx
@@ -212,7 +215,7 @@ fn ArkServer.process_ue_datagram(
                             if srv.species_stats.uassets_loaded == 0u64 {
                                 srv.not_1to1("handwritten-species-stats", "no cooked status components loaded; serve with --map-dir")
                             }
-                            if p_idx < srv.inventories.len() {
+                            if !srv.has_no_body(p_idx) && p_idx < srv.inventories.len() {
                                 srv.inventories[p_idx].seed_stock_survivor_defaults()
                             }
                             if p_idx < srv.gameplay.is_dead.len() {
@@ -228,7 +231,7 @@ fn ArkServer.process_ue_datagram(
                             })
                             // Counted after `settle_arrival`, which ends an older session of the account.
                             cur_joined = srv.joined_count()
-                            if existing_idx.is_none() { srv.rise(p_idx, srv.profiles.get_view(steam_id).is_none()) }
+                            if existing_idx.is_none() && !srv.has_no_body(p_idx) { srv.rise(p_idx, srv.profiles.get_view(steam_id).is_none()) }
                             srv.save_peer_profile(steam_id, player_name.clone(), srv.peers[pi].profile_xp)
                             srv.spawn_initial_channels(pi, p_idx, player_name, cur_joined, existing_idx.is_some())
                             srv.tell_death_reason(pi)
@@ -504,9 +507,18 @@ fn ArkServer.settle_arrival(mut srv: ArkServer, pi: u64, p_idx: u64, new_here: b
     srv.drop_other_sessions(pi, steam_id)
     if srv.joined_count() == 1u64 { srv.restore_sleepers() }
     srv.go_to_rest(p_idx)
-    // A new arrival with a character on the ARK picks it, or a new one, on screen.
-    if new_here && srv.has_uploaded_survivor(steam_id) { srv.await_new_survivor(p_idx) }
-    let _ = srv.load_peer_profile_from_disk(steam_id, p_idx)
+    let loaded = srv.load_peer_profile_from_disk(steam_id, p_idx)
+    if new_here && srv.has_uploaded_survivor(steam_id) {
+        srv.await_new_survivor(p_idx)
+    } else if new_here && srv.map_boot.is_some() && !srv.peers[pi].blood_compat {
+        srv.await_new_survivor(p_idx)
+        if loaded || srv.profiles.get_view(steam_id).is_some() {
+            let _ = srv.departed.remove(p_idx)
+            let _ = srv.bodiless.insert(p_idx)
+        } else {
+            let _ = srv.creating.insert(p_idx)
+        }
+    }
     // There is no respawn screen yet: a survivor killed while logged out wakes up
     // where they fell instead of loading in as an unplayable corpse.
     if p_idx < srv.gameplay.is_dead.len() && srv.gameplay.is_dead[p_idx] != 0u8 && !srv.has_no_body(p_idx) {

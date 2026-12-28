@@ -323,11 +323,11 @@ priv fn ArkNativeHost.free_tool(mut host: ArkNativeHost, lower_name: str, mut ar
         // @derived ShooterGameServer.pdb UVictoryCore::KillTargetCharacterOrStructure (0x0128b5b0)
         "killtargetcharacterorstructure" => {
             let .Some(who) = first.as_object() else { return .Some(.Some(.Bool(false))) }
-            if arg_at(args, 2).as_bool() { host.destroy_actor(who); return .Some(.Some(.Bool(true))) }
+            if arg_at(args, 2).as_bool() { host.leave_world(who); return .Some(.Some(.Bool(true))) }
             if host.is_a(who, "PrimalCharacter") {
                 if host.statuses.contains(who.id) { let st = host.take_or_init_status(who); st.current_values[STAT_HEALTH] = 1.0f32; host.statuses.insert(who.id, move st) }
                 let _ = host.apply_gameplay_damage(who, 10_000_000.0f32, arg_at(args, 1).as_object())
-            } else if host.is_a(who, "PrimalStructure") { host.destroy_actor(who) } else { return .Some(.Some(.Bool(false))) }
+            } else if host.is_a(who, "PrimalStructure") { host.leave_world(who) } else { return .Some(.Some(.Bool(false))) }
             .Some(.Bool(true))
         }
         // --- Shapes ---
@@ -452,7 +452,7 @@ priv fn ArkNativeHost.part_tool(mut host: ArkNativeHost, id: ObjectId, lower_nam
         "getlifespan" => { let left = host.named_timer_remaining(id, "__lifespan_destroy"); .Some(.Float(if left == -1.0f32 { 0.0f32 } else { left })) }
         // @derived ShooterGameServer.pdb AActor::ClientMultiUse
         "clientmultiuse" => { let _ = host.raise_if(id, "bBlueprintMultiUseEntries", "BPClientDoMultiUse", [first, arg_at(args, 1)]); .None }
-        "forcedestroy" => { host.destroy_actor(id); .None }
+        "forcedestroy" => { host.leave_world(id); .None }
         // @derived ShooterGameServer.pdb AActor::GetActorEyesViewPoint, APawn::GetPawnViewLocation BaseEyeHeight
         "bpgetactoreyesviewpoint" => {
             let eyes = plus(host.get_actor_location(id), Vec3.new(0.0f32, 0.0f32, 1.0f32), host.held_num(id, "BaseEyeHeight"))

@@ -960,6 +960,15 @@ priv fn dxbc_emit_tex_op(
         let m = dxbc_dst_mask_of(ops[0u64])
         let tslot = ops[2u64].idx0.imm
         dxbc_emit_assign_open(mut sb, ops[0u64], sat, m)
+        // A buffer has no texels: its address is one whole number.
+        if tslot.to_u64() < tex_dim.len() && tex_dim[tslot.to_u64()] == 1u32 {
+            sb.push_str("t$tslot[")
+            dxbc_emit_vec_ctor_f(mut sb, ops[1u64], 0x1u8, true, false)
+            sb.push_str("]")
+            dxbc_push_swiz_for_mask(mut sb, ops[2u64], m)
+            dxbc_emit_assign_close(mut sb, ops[0u64], sat, m)
+            return true
+        }
         sb.push_str("textureLoad(t$tslot, ")
         // `ld` address: texel in .xy (.xyz for a volume), mip in the last lane.
         let volume = tslot.to_u64() < tex_dim.len() && tex_dim[tslot.to_u64()] == 5u32
@@ -1031,6 +1040,10 @@ priv fn dxbc_emit_header(
     for i in 0..64u32 {
         if (info.tex_mask & (1u64 << i.to_u64())) != 0u64 {
             let d = tex_dim[i.to_u64()]
+            if d == 1u32 {
+                sb.push_str("@group($tex_grp) @binding(${tex_base + i}) var<storage, read> t$i: array<vec4<f32>>;\n")
+                continue
+            }
             let t_type = if d == 5u32 { "texture_3d<f32>" }
                 else if d == 6u32 { "texture_cube<f32>" }
                 else if d == 8u32 { "texture_2d_array<f32>" }

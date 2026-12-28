@@ -1,0 +1,44 @@
+/// What starting each event would bring: the scripts that lack nothing else.
+namespace ark_server_list
+
+pub struct Start {
+    /// `NativeClass::Event`, the class being the last native one the Blueprint descends from.
+    pub event: str
+    /// The scripts it would make present, and in how many classes.
+    pub brings: u64
+    pub classes: u64
+}
+
+/// Every event our code does not start, the one that brings most first.
+pub fn Kept.starts(k: Kept, ours: OurCode) -> Vec<Start> {
+    let runs = k.has_natives()
+    let own: Set<str> = Set.new()
+    for i in 0..k.entries.len() { if k.entries[i].kind == "script" { let _ = own.insert(k.entries[i].name()) } }
+    let brings: Map<str, (u64, u64)> = Map.new()
+    let i = 0u64
+    while i < k.entries.len() {
+        if k.entries[i].kind != "script" { i += 1u64; continue }
+        let end = i
+        while end < k.entries.len() && k.entries[end].kind == "script" && k.entries[end].package() == k.entries[i].package() { end += 1u64 }
+        let now = Vec.new<bool>()
+        for s in i..end { now.push(k.is_started(ours, k.entries[s])) }
+        k.follow_calls(i, mut now)
+        for s in i..end {
+            if now[s - i] || !k.entries[s].is_event { continue }
+            let then = now.clone()
+            then[s - i] = true
+            k.follow_calls(i, mut then)
+            let more = 0u64
+            for n in i..end { if then[n - i] && !now[n - i] && k.lacks_nothing(n, runs, own) { more += 1u64 } }
+            let name = "${if k.entries[s].from == "ARK" { "" } else { "mods " }}${k.entries[s].native}::${k.entries[s].name()}"
+            let (scripts, classes) = brings.lookup(name) ?? (0u64, 0u64)
+            brings.insert(name, (scripts + more, classes + 1u64))
+        }
+        i = end
+    }
+    let out = Vec.new<Start>()
+    let names = brings.keys_view()
+    for n in 0..names.len() { let (scripts, classes) = brings.lookup(names[n]) ?? (0u64, 0u64); out.push(Start { event: names[n].clone(), brings: scripts, classes }) }
+    out.sort_by { a, b => if a.brings != b.brings { if a.brings > b.brings { .Less } else { .Greater } } else if a.event < b.event { .Less } else if a.event > b.event { .Greater } else { .Equal } }
+    out
+}

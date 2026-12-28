@@ -1,0 +1,152 @@
+/// What the numbers and marks of an item's class come to: its weight, how many stack, whether it spoils, wears out, is
+/// ground up or goes to another ARK, how long it takes to make and where, what it counts as, and who wears it. One rule
+/// each, for any item, from its cooked class alone.
+namespace blood_ark_server
+
+/// @derived ShooterGameServer.pdb UPrimalItem::GetItemWeight (0x007cd430)
+fn weight_of_one(c: ClassSettings, is_blueprint: bool) -> f32 {
+    if is_blueprint || c.on("bIsBlueprint") { return c.number("BlueprintWeight") }
+    c.number("BaseItemWeight") * stat_rule_of(c, ITEM_STAT_WEIGHT).modifier(0u16)
+}
+
+/// The same with a skin of class `skin` on it, which some skins make heavier.
+/// @derived ShooterGameServer.pdb UPrimalItem::GetItemWeight (0x007cd430) bSkinAddWeightToSkinnedItem
+fn weight_with_skin(c: ClassSettings, skin: ClassSettings) -> f32 {
+    if c.on("bIsBlueprint") { return c.number("BlueprintWeight") }
+    let more = if skin.on("bSkinAddWeightToSkinnedItem") { skin.number("BaseItemWeight") } else { 0.0f32 }
+    (c.number("BaseItemWeight") + more) * stat_rule_of(c, ITEM_STAT_WEIGHT).modifier(0u16)
+}
+
+/// How many of it one stack holds on a server that multiplies stacks by `multiplier`.
+/// @derived ShooterGameServer.pdb UPrimalItem::GetMaxItemQuantity (0x007a8750)
+fn stack_of(most: i32, multiplier: f32) -> i32 {
+    if most < 2i32 { return most }
+    std.num.max(std.f32.floor(most.to_f32() * multiplier).to_i32(), 1i32)
+}
+
+/// @derived ShooterGameServer.pdb UPrimalItem::CanSpoil (0x0081aa90)
+fn can_spoil(c: ClassSettings, is_blueprint: bool) -> bool { !is_blueprint && !c.on("bIsBlueprint") && c.number("SpoilingTime") > 0.0f32 }
+
+/// The least time making it takes. What asks for a level has none.
+/// @derived ShooterGameServer.pdb UPrimalItem::GetTimeToCraftBlueprint (0x0080a700) CraftingMinLevelRequirement, MinBlueprintTimeToCraft
+fn least_time_to_make(c: ClassSettings) -> f32 { if c.whole("CraftingMinLevelRequirement") < 2i32 { c.number("MinBlueprintTimeToCraft") } else { 0.0f32 } }
+
+/// Seconds to make one at `speed`.
+/// @derived ShooterGameServer.pdb UPrimalItem::GetTimeToCraftBlueprint (0x0080a700)
+fn time_to_make(seconds: f32, least: f32, speed: f32) -> f32 { std.f32.max(seconds / speed, least) }
+
+/// @derived ShooterGameServer.pdb UPrimalItem::UsesDurability (0x007ffe60)
+fn wears_out(c: ClassSettings) -> bool { c.on("bUseItemDurability") || c.on("bIsEgg") && !c.text("EggDinoClassToSpawn").is_empty() }
+
+/// Whether it may go up to another ARK. `first` is the first item of the game's list of all items: servers that share an
+/// ARK take that one for an item that is not listed at all.
+/// @derived ShooterGameServer.pdb UPrimalItem::CanBeArkTributeItem (0x0081a6d0) bPreventUpload, bCanBeArkTributeItem, UPrimalGameData::MasterItemList
+fn may_go_up(c: ClassSettings, first: str) -> bool {
+    !c.on("bPreventUpload") && c.on("bCanBeArkTributeItem") && ascii_lower_str(package_of_class_path(first)) != ascii_lower_str(c.package)
+}
+
+/// @derived cooked BASE_PrimalGameData_BP MasterItemList
+fn ClassBook.first_listed_item(mut b: ClassBook, roots: ArkMapRoots) -> str needs { std.sys.Fs } {
+    let game = b.find(roots, "/Game/PrimalEarth/CoreBlueprints/PrimalGameData_BP")
+    let every = b.classes[game].list("MasterItemList")
+    if every.is_empty() { "" } else { every[0].as_text() }
+}
+
+/// Whether a grinder takes it: something can be got back from it, or its class says so.
+/// @derived ShooterGameServer.pdb UVictoryCore::IsValidItemForGrinding (0x012c28d0), UVictoryCore::HasCraftingRequirementsGreaterThanOne (0x012c2a90)
+fn can_be_ground(c: ClassSettings, is_blueprint: bool) -> bool {
+    if is_blueprint || c.on("bIsBlueprint") || set_up_item(c, false).never_ground { return false }
+    if !c.on("bForceAllowGrinding") && !c.on("bCanBeBlueprint") { return false }
+    let needs = c.list("BaseCraftingResourceRequirements")
+    for i in 0..needs.len() { if needs[i].field("BaseResourceRequirement").as_number() > 1.0f32 { return true } }
+    false
+}
+
+/// What comes of making one: how many times over it is handed over, each time how many, and what stands there instead.
+@derive(Eq, Show)
+pub struct Made {
+    pub times: i32
+    pub each: i32
+    pub stands: str
+}
+
+/// @derived ShooterGameServer.pdb UPrimalItem::FinishCraftingBlueprint (0x00803a20) CraftingActorToSpawn, bCraftDontActuallyGiveItem, CraftingGiveItemCount, CraftingGivesItemQuantityOverride
+fn made_of(c: ClassSettings) -> Made {
+    let stands = c.text("CraftingActorToSpawn")
+    let times = c.whole("CraftingGiveItemCount")
+    if !stands.is_empty() || c.on("bCraftDontActuallyGiveItem") || times < 1i32 { return Made { times: 0i32, each: 0i32, stands } }
+    let instead = c.whole("CraftingGivesItemQuantityOverride")
+    Made { times, each: if instead != 0i32 { instead } else { std.num.max(c.whole("ItemQuantity"), 1i32) }, stands }
+}
+
+/// The most durability it holds, whole, when its stat for that is worth `stat`.
+/// @derived ShooterGameServer.pdb UPrimalItem::GetDurabilityPercentage (0x00801750) MaxDurabiltiyOverride
+fn whole_durability(c: ClassSettings, stat: f32) -> f32 { if c.number("MaxDurabiltiyOverride") != 0.0f32 { c.number("MaxDurabiltiyOverride") } else { stat } }
+
+/// Whether it counts where `wanted` is asked for: itself or a kind of it, and where the very thing is asked for only the
+/// kinds that say they do.
+/// @derived ShooterGameServer.pdb UPrimalInventoryComponent::GetItemTemplateQuantity (0x00777e70) bOverrideExactClassCraftingRequirement
+fn counts_as(c: ClassSettings, wanted: str, exact: bool) -> bool {
+    if exact && !c.on("bOverrideExactClassCraftingRequirement") { return ascii_lower_str(package_of_class_path(wanted)) == ascii_lower_str(c.package) }
+    c.is_a(wanted)
+}
+
+/// Whether the bench whose class line is `bag` is one it asks for, or may stand in for one (`may_stand_in`) and names it.
+/// @derived ShooterGameServer.pdb UPrimalItem::CanCraftInInventory (0x00817fd0) CraftingRequiresInventoryComponent, ForceAllowCraftingForInventoryComponents
+fn bench_will_do(c: ClassSettings, bag: ClassSettings, may_stand_in: bool, stands_in: Vec<Setting>) -> bool {
+    let benches = c.list("CraftingRequiresInventoryComponent")
+    if benches.is_empty() || bag.is_listed(benches) { return true }
+    if !may_stand_in { return false }
+    for i in 0..benches.len() { for k in 0..stands_in.len() { if stands_in[k] == benches[i] { return true } } }
+    false
+}
+
+/// Whoever something is put on.
+pub struct Wearer {
+    pub survivor: bool
+    pub awake: bool
+    pub tag: str
+}
+
+/// Whether it can be worn, and by this one: a saddle, a costume and an augment go only on what they name, and what names
+/// its wearers goes on them or on any survivor.
+/// @derived ShooterGameServer.pdb UPrimalItem::AllowEquipItem (0x007ab510) bAllowEquppingItem, MyItemType, bOnlyEquipWhenUnconscious, bEquipRequiresDLC_ScorchedEarth, EquippingRequiresEngrams, EquippingCosmeticRequiresUnlockedEmoteName, EquipRequiresExplicitOwnerClasses, EquipRequiresExplicitOwnerTags
+fn can_be_worn(c: ClassSettings, class: ClassSettings, who: Wearer) -> bool {
+    if c.on("bOnlyEquipWhenUnconscious") && who.awake { return false }
+    if !c.on("bAllowEquppingItem") || c.text("MyItemType") != "Equipment" { return false }
+    if !who.survivor {
+        // Only a survivor owns an expansion, learns an engram or unlocks an emote.
+        for i in 0..EXPANSIONS.len() { if c.on(EXPANSIONS[i]) { return false } }
+        let emote = c.text("EquippingCosmeticRequiresUnlockedEmoteName")
+        if !c.list("EquippingRequiresEngrams").is_empty() || !emote.is_empty() && emote != "None" { return false }
+    }
+    let kinds = c.list("EquipRequiresExplicitOwnerClasses")
+    let tags = c.list("EquipRequiresExplicitOwnerTags")
+    let place = c.text("MyEquipmentType")
+    let fitted = place == "DinoSaddle" && c.text("WeaponTemplate").is_empty() || place == "Costume" || place == "Augment"
+    if !fitted { return kinds.is_empty() && tags.is_empty() || who.survivor }
+    if class.is_listed(kinds) { return true }
+    for i in 0..tags.len() { if ascii_lower_str(tags[i].as_text()) == ascii_lower_str(who.tag) { return true } }
+    false
+}
+
+/// @derived ShooterGameServer.pdb UPrimalItem::AllowEquipItem (0x007ab510)
+const EXPANSIONS: [str; 6] = ["bEquipRequiresDLC_ScorchedEarth", "bEquipRequiresDLC_Aberration", "bEquipRequiresDLC_Extinction", "bEquipRequiresDLC_Genesis", "bEquipRequiresDLC_Aquatica", "bEquipRequiresDLC_LuminatiSuns"]
+
+/// Takes every catalog item's weights and stack from its own class.
+/// @derived ShooterGameServer.pdb UPrimalItem::GetItemWeight (0x007cd430), UPrimalItem::GetMaxItemQuantity (0x007a8750)
+fn ArkServer.take_item_numbers(mut srv: ArkServer) needs { std.sys.Fs } {
+    for kind in 1u16..=MAX_ITEM_KIND {
+        let at = srv.item_class(kind)
+        if srv.class_book.classes[at].native.is_empty() { continue }
+        srv.loads.note_item(kind, srv.class_book.classes[at].on("bSkinAddWeightToSkinnedItem"), srv.class_book.classes[at].number("BaseItemWeight"), weight_of_one(srv.class_book.classes[at], true))
+        // A mod that changes the item has the last word.
+        if srv.workshop_mods.item_overrides.contains(kind) { continue }
+        srv.workshop_mods.item_overrides.insert(kind, ModItemOverride {
+            item_kind: kind, max_stack: std.num.max(srv.class_book.classes[at].whole("MaxItemQuantity"), 1i32).to_u32(),
+            weight_each: weight_of_one(srv.class_book.classes[at], false), has_weight_override: true, source_mod_id: 0u64, override_asset: "",
+        })
+        srv.item_guids.most_in_stack.insert(kind, srv.workshop_mods.effective_max_stack(kind))
+        srv.item_guids.weight_each.insert(kind, srv.workshop_mods.effective_item_weight(kind))
+    }
+}

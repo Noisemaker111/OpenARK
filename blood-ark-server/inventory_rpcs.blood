@@ -8,16 +8,18 @@ pub const DROP_ALL_COOLDOWN_SECS: f64 = 0.5
 /// @derived ShooterGameServer.pdb APrimalStructureItemContainer::ApplyPinCode (0x009ba170) wrong-code lockout
 pub const PIN_RETRY_SECS: f64 = 20.0
 
-/// What a repair from `durability` costs: what mending it whole takes, times the multiplier, times the
+/// The share of its durability a thing has left.
+/// @derived ShooterGameServer.pdb UPrimalItem::GetDurabilityPercentage (0x00801750)
+fn durability_kept(durability: f32, full: f32) -> f32 { if full > 0.0f32 { std.f32.min(1.0f32, durability / full) } else { 0.0f32 } }
+
+/// What mending costs when `kept` of the durability is left: what mending it whole takes, times the multiplier, times the
 /// missing share, rounded up.
 /// @derived ShooterGameServer.pdb UPrimalItem::RepairItem (0x0080f640) CeilToInt(requirement * RepairResourceRequirementMultiplier * (1 - percentage))
-pub fn item_repair_cost(recipe: CookedRecipe, roll: ItemRoll, multiplier: f32, durability: f32, full: f32) -> Vec<(CookedIngredient, u32)> {
+pub fn item_repair_cost(recipe: CookedRecipe, roll: ItemRoll, multiplier: f32, kept: f32) -> Vec<(CookedIngredient, u32)> {
     let out = Vec.new<(CookedIngredient, u32)>()
-    if !(full > 0.0f32) { return out }
-    let kept = std.f32.min(1.0f32, durability / full)
     let whole = recipe.mending(roll)
     for i in 0..whole.len() {
-        let up = repair_cost(whole[i].1, kept, multiplier)
+        let up = std.f32.ceil(whole[i].1.to_f32() * multiplier * (1.0f32 - kept)).to_u32()
         if up > 0u32 { out.push((whole[i].0.clone(), up)) }
     }
     out
@@ -186,16 +188,17 @@ fn ArkServer.named_inventory(srv: ArkServer, pi: u64, ai: u64, comp: NetworkGuid
 
 /// Stock matches the typed text against the item's cooked `DescriptiveNameBase`, ignoring case.
 /// @derived ShooterGameServer.pdb AShooterPlayerController::ServerTransferAllToRemoteInventory_Implementation (0x00e5bb20) CurrentNameFilter
-priv fn ArkServer.name_passes(srv: ArkServer, kind: u16, filter: str) -> bool needs { std.sys.Fs } {
+priv fn ArkServer.name_passes(mut srv: ArkServer, kind: u16, filter: str) -> bool needs { std.sys.Fs } {
     if filter.is_empty() { return true }
-    let package = package_of_class_path(item_spec(kind).blueprint_path)
-    let shown: str = if read_cooked_class_value(srv.dino_registry.roots.clone(), package, "DescriptiveNameBase") is .Some(.Str { v }) { v.to_string_lossy() } else { item_name(kind) }
+    let class = srv.item_class(kind)
+    let named = set_up_item(srv.class_book.classes[class], false).name
+    let shown = if named.is_empty() { srv.item_guids.name_of(kind) } else { named }
     ascii_lower_str(shown).contains(ascii_lower_str(filter))
 }
 
 /// Stacks a bulk verb may move: not engrams, not default items, nothing worn or held.
 /// @derived ShooterGameServer.pdb UPrimalInventoryComponent::DropInventoryDeposit (0x00783b00) bIgnorEquippedItems
-priv fn ArkServer.bulk_stacks(srv: ArkServer, inv: ActorInventory, folder: str, name_filter: str) -> Vec<ItemNetId> needs { std.sys.Fs } {
+priv fn ArkServer.bulk_stacks(mut srv: ArkServer, inv: ActorInventory, folder: str, name_filter: str) -> Vec<ItemNetId> needs { std.sys.Fs } {
     let out = Vec.new<ItemNetId>()
     let in_folder = inv.folder_items(folder)
     for i in 0..inv.items.len() {
@@ -376,7 +379,7 @@ priv fn ArkServer.queue_repair(mut srv: ArkServer, pi: u64, ai: u64, comp: Netwo
         srv.log_net("[net-repair] pi=$pi ${item_name(it.kind)} has no cooked recipe to repair from")
         return
     }
-    let cost = item_repair_cost(srv.recipes.recipes[ri], it.roll, s.number("RepairResourceRequirementMultiplier"), it.durability, full)
+    let cost = item_repair_cost(srv.recipes.recipes[ri], it.roll, s.number("RepairResourceRequirementMultiplier"), durability_kept(it.durability, full))
     if !inv.can_mend_for(cost) { return }
     let seconds = std.f64.max((s.number("TimeForFullRepair") * (1.0f32 - it.durability / full)).to_f64(), CRAFT_MIN_SECONDS)
     let crafter = if ai < srv.metadata.len() { srv.metadata[ai].steam_id } else { 0u64 }

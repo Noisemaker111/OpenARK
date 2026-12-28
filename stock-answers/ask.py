@@ -12,19 +12,17 @@ import sys
 import time
 from collections import Counter
 from concurrent.futures import ProcessPoolExecutor
+from importlib import import_module
 from multiprocessing import get_context
 from pathlib import Path
 
-import attack_questions  # noqa: F401
-import damage_questions  # noqa: F401
-import item_questions  # noqa: F401
-import level_questions  # noqa: F401
-import place_questions  # noqa: F401 - each file adds its families
-import status_questions  # noqa: F401
-import target_questions  # noqa: F401
 from blueprints import reader
 from questions import FAMILIES, Rows
 from world import World
+
+# Each `*_questions.py` beside this file adds its families.
+for questions in sorted(Path(__file__).parent.glob("*_questions.py")):
+    import_module(questions.stem)
 
 ANSWERS = Path(__file__).parent / "answers"
 
@@ -38,7 +36,6 @@ def ask_share(wanted, some, share, shares):
         rows = Rows(w, some, share, shares)
         FAMILIES[name][0](w, rows)
         out[name] = (rows.heads, rows.answers, rows.unanswered, time.time() - start, rows.missed, rows.functions, rows.facts)
-    w.ark.layouts.save()
     return out, w.ark.unreadable
 
 

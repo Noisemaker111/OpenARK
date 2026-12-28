@@ -25,6 +25,61 @@ pub fn content_families() -> Vec<(str, Vec<str>)> {
     ]
 }
 
+/// One thing there is to compare about a file of ARK's, and the functions of ARK's whose answers compare it: none when
+/// nothing asks it yet.
+pub struct ContentPart {
+    pub name: str
+    pub by: Vec<str>
+}
+
+/// All there is to compare about a file of this kind. A file is exact only when every part of it is.
+pub fn content_parts(key: str) -> Vec<ContentPart> {
+    let played = ContentPart { name: "how it is played", by: ["FActiveSound::UpdateWaveInstances"] }
+    let moments = ContentPart { name: "when its moments come", by: ["UAnimSequenceBase::TickAssetPlayerInstance", "FAnimMontageInstance::Advance"] }
+    if key.contains("SoundCue") { return [played] }
+    if key.contains("SoundWave") { return [played, ContentPart { name: "the samples of its recording", by: [] }] }
+    if key.contains("AnimSequence") { return [moments, ContentPart { name: "how its bones move", by: ["UAnimSequence::GetAnimationPose"] }] }
+    if key.contains("AnimMontage") { return [moments, ContentPart { name: "how the bones of its sequences are laid together", by: ["UAnimInstance::SlotEvaluatePose"] }] }
+    if key.contains("BlendSpace") {
+        return [
+            ContentPart { name: "which of its animations are seen, how far on, and when their moments come", by: ["UBlendSpaceBase::TickAssetPlayerInstance"] },
+            ContentPart { name: "how their bones are laid together", by: ["FAnimationRuntime::GetPoseFromBlendSpace"] },
+        ]
+    }
+    if key.contains("ParticleSystem") { return [ContentPart { name: "how its particles are born, move and die", by: ["UParticleSystemComponent::TickComponent", "FFXSystem::SimulateGPUParticles"] }, ContentPart { name: "how they are drawn", by: [] }] }
+    []
+}
+
+/// Which functions' answers say something of each of ARK's files, from the text of `verdicts.tsv`: `!` before those that differ.
+pub fn proofs_in(text: str) -> Map<str, Vec<str>> {
+    let out: Map<str, Vec<str>> = Map.new()
+    let lines = text.lines()
+    for i in 0..lines.len() {
+        if !lines[i].starts_with("/") { continue }
+        let c = lines[i].split("\t")
+        if c.len() < 5u64 { continue }
+        let by = out.lookup(c[0]) ?? []
+        by.push(if c[2] == "0" || c[3] != "0" || c[4] != "0" { "!${c[1]}" } else { c[1].clone() })
+        out.insert(c[0].clone(), by)
+    }
+    out
+}
+
+/// Which parts of a file those functions compared. Where two say something of one part, both have to be the same: an effect on the
+/// graphics card is handed over by one function and moved by another.
+pub fn compared(parts: Vec<ContentPart>, by: Vec<str>) -> Vec<bool> {
+    let out: Vec<bool> = []
+    for i in 0..parts.len() {
+        let yes = false
+        for k in 0..parts[i].by.len() {
+            if by.contains("!${parts[i].by[k]}") { yes = false; break }
+            if by.contains(parts[i].by[k]) { yes = true }
+        }
+        out.push(yes)
+    }
+    out
+}
+
 fn find_files(dir: str, game: str, mut out: Vec<(str, str)>) needs { std.sys.Fs } {
     let here = std.sys.Fs.list(dir) catch { std.sys.IoError { .. } => return }
     for i in 0..here.len() {

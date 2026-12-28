@@ -50,6 +50,8 @@ fn ServerBpRuntime.load_with_needs(mut rt: ServerBpRuntime, roots: ArkMapRoots, 
         for i in 0..loaded.super_packages.len() { todo.push(loaded.super_packages[i].clone()) }
         for i in 0..loaded.dep_packages.len() { todo.push(loaded.dep_packages[i].clone()) }
     }
+    // What a script makes of any of them starts with what the game's own constructors say.
+    for i in 0..todo.len() { rt.know_native_base(class_name_of(todo[i])) }
 }
 
 /// The script object of row `i` as it is this tick, made when it has none yet.
@@ -63,6 +65,8 @@ fn ArkServer.script_body(mut srv: ArkServer, mut rt: ServerBpRuntime, i: u64) ->
         srv.creature_scripts.bodies[at].row = i
         srv.creature_scripts.bodies[at].shown = srv.tick_count
         srv.show_creature(mut rt, at)
+        // @derived ShooterGameServer.pdb APrimalCharacter::BeginPlay (0x004b8690); a creature begins as it is first shown
+        if srv.actors.kind[i] == KIND_PLAYER { let _ = rt.host.begin_life(srv.creature_scripts.bodies[at].object) }
     }
     at
 }
@@ -209,6 +213,7 @@ fn ArkServer.ask_script(mut srv: ArkServer, mut rt: ServerBpRuntime, object: blo
 
 /// Lets go of the script objects of those who have left the world.
 /// @derived ShooterGameServer.pdb UWorld::DestroyActor
+/// @runs APrimalDinoCharacter::ReceiveDestroyed APrimalDinoCharacter::ReceiveEndPlay APrimalDinoAIController::ReceiveDestroyed APrimalDinoAIController::ReceiveEndPlay
 fn ArkServer.drop_script_bodies(mut srv: ArkServer, mut rt: ServerBpRuntime) {
     let here = Map.new<u64, u64>()
     for i in 0..srv.actors.len() { if i < srv.gameplay.is_dead.len() { here.insert(srv.script_key(i), i) } }
@@ -228,9 +233,8 @@ fn ArkServer.drop_script_bodies(mut srv: ArkServer, mut rt: ServerBpRuntime) {
                 for slot in 0u64..256u64 {
                     if srv.creature_scripts.states.remove((b.object.id << 8u32) | slot) is .Some(state) { rt.host.destroy_actor(state) }
                 }
-                if b.started { rt.host.creature_gone(b.object) }
-                rt.host.destroy_actor(b.object)
-                rt.host.destroy_actor(b.controller)
+                rt.host.leave_world(b.object)
+                rt.host.leave_world(b.controller)
             }
         }
     }

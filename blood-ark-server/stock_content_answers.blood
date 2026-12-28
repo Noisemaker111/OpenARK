@@ -1,0 +1,270 @@
+/// What the server answers about a thing of the cooked content (`stock-answers/content_questions.py`): each is loaded from
+/// its cooked file by the loader the server itself uses, so a value read wrong shows as a wrong answer.
+namespace blood_ark_server
+
+/// What the questions share: the game's files here, and what the last one was about, as many are about one thing.
+struct AskedContent {
+    roots: ArkMapRoots
+    colour_names: Vec<str>
+    engrams: EngramBook
+    subject: str
+    colours: Vec<Vec<ColourChoice>>
+    mission: Option<MissionPay>
+    book: ClassBook
+    list: Option<SpawnContainer>
+}
+
+/// The content folder `ARK_CONTENT` names, or the one `bash tools/stock-answers.sh files` fills.
+fn AskedContent.open() -> AskedContent needs { std.sys.Host } {
+    let folder = std.sys.Env.var("ARK_CONTENT") ?? "/var/tmp/stock-answers/content/ShooterGame/Content"
+    let out = AskedContent { roots: ArkMapRoots.empty(), colour_names: Vec.new<str>(), engrams: EngramBook.empty(), subject: "", colours: Vec.new<Vec<ColourChoice>>(), mission: .None, book: ClassBook.new(), list: .None }
+    if !fs_path_exists(std.path.join(folder, "PrimalEarth/CoreBlueprints/PrimalGameData_BP.uasset")) { return out }
+    out.roots.content_root = move folder
+    out.roots = out.roots.remembering()
+    out.colour_names = read_colour_names(out.roots)
+    out.engrams = load_engram_book(out.roots)
+    out
+}
+
+fn asks_of_content(function: str) -> bool {
+    function == "UPrimalColorSet::GetRandomColorDefinitionIndex" || function == "UPrimalEngramEntry::MeetsEngramRequirements"
+        || function == "UPrimalItem::InitializeItem" || function == "UPrimalItem::GetStructureToBuild" || function == "UPrimalItem::GetEngramRequirementLevel"
+        || function == MISSION_REWARDS || asks_an_item_rule(function)
+        || function == "ANPCZoneManager::SpawnFromEntries"
+}
+
+/// @derived stock-answers/item_rule_questions.py FUNCTIONS, item_made_questions.py
+const ITEM_RULES_ASKED: [str; 14] = ["UPrimalItem::FinishCraftingBlueprint", "UPrimalItem::FinishRepairing", "UPrimalItem::GetItemWeight", "UPrimalItem::GetMaxItemQuantity", "UPrimalItem::GetSpoilingTime", "UPrimalItem::CanSpoil", "UPrimalItem::GetTimeToCraftBlueprint", "UPrimalItem::GetItemStatModifier", "UPrimalItem::UsesDurability",
+    "UPrimalItem::CanBeArkTributeItem", "UPrimalItem::CanCraftInInventory", "UPrimalItem::AllowEquipItem", "UPrimalInventoryComponent::GetItemTemplateQuantity", "UVictoryCore::IsValidItemForGrinding"]
+
+priv fn asks_an_item_rule(function: str) -> bool {
+    for i in 0..ITEM_RULES_ASKED.len() { if ITEM_RULES_ASKED[i] == function { return true } }
+    false
+}
+
+const MISSION_REWARDS: str = "AMissionType::GenerateMissionRewardsForPlayer"
+
+/// One number for a row of names, which both sides work out the same way (FNV-1a, its lowest 24 bits).
+fn named_as_number(names: Vec<str>) -> f32 {
+    let h = 0x811C9DC5u32
+    let all = std.text.join(names, "|")
+    for i in 0..all.len() { h = (h ^ all.byte(i).to_u32()).wrapping_mul(0x01000193u32) }
+    (h & 0xFFFFFFu32).to_f32()
+}
+
+/// What a mission pays, in the columns the questions have.
+fn AskedContent.mission_answer(mut c: AskedContent, q: StockAnswer) -> Vec<f32> needs { std.sys.Fs } {
+    if c.subject != q.subject {
+        c.subject = q.subject.clone()
+        c.mission = .Some(read_mission_pay(c.roots, q.subject))
+    }
+    let .Some(m) = c.mission else { return [std.f32.NAN; 10].to_vec() }
+    if c.engrams.ramps.is_empty() { return [std.f32.NAN; 10].to_vec() }
+    let paid = MissionReward { hexagons: 0i32, experience: 0.0f32, loot: Vec.new<LootPick>() }
+    let dice = answer_int(q.inputs[6]).to_u64()
+    if answer_int(q.inputs[0]) != 0i64 {
+        paid = m.reward(c.engrams.ramps[0], answer_int(q.inputs[3]).to_i32(), answer_int(q.inputs[1]).to_i32(), answer_int(q.inputs[2]).to_i32(), answer_f32(q.inputs[4]), answer_f32(q.inputs[5]), mut dice)
+    }
+    let names = Vec.new<str>()
+    let (quality, least, blueprints, clamps, kept) = (0.0f64, 0.0f64, 0.0f32, 0.0f64, 0.0f32)
+    for i in 0..paid.loot.len() {
+        let p = paid.loot[i]
+        names.push(p.package.clone())
+        quality += p.quality.to_f64()
+        least += p.min_random_quality.to_f64()
+        clamps += p.stat_clamps.to_f64()
+        if p.blueprint { blueprints += 1.0f32 }
+        if p.never_ground { kept += 1.0f32 }
+    }
+    let n = paid.loot.len().to_f32()
+    [paid.hexagons.to_f32(), paid.experience, n, named_as_number(names), quality.to_f32(), least.to_f32(), blueprints, clamps.to_f32(), kept, n]
+}
+
+/// The answer, or not-a-number where the server does not have the thing at all.
+fn AskedContent.answer(mut c: AskedContent, function: str, q: StockAnswer) -> Vec<f32> needs { std.sys.Fs } {
+    if function == "UPrimalColorSet::GetRandomColorDefinitionIndex" {
+        if c.subject != q.subject {
+            c.subject = q.subject.clone()
+            c.colours = load_colour_set(c.roots, q.subject, [1u8; 6])
+        }
+        let part = answer_int(q.inputs[0]).to_u64()
+        let roll = answer_int(q.inputs[2]).to_f32() * 3.051851e-5f32
+        // The server keeps a colour's number one higher, with 0 for none.
+        return [pick_colour(c.colours[part], c.colour_names, answer_int(q.inputs[1]).to_i32(), roll).to_f32() - 1.0f32]
+    }
+    if function == MISSION_REWARDS { return c.mission_answer(q) }
+    if asks_an_item_rule(function) {
+        let class = c.book.find(c.roots, q.subject)
+        if function.starts_with("UPrimalItem::Finish") {
+            let path = "${q.subject}.${class_name_of(q.subject)}"
+            let recipe = read_cooked_recipe_of(c.roots, mut c.book, ITEM_NONE, path) ?? CookedRecipe.of(ITEM_NONE, Vec.new<CookedIngredient>())
+            return item_made_answer(function, q, c.book.classes[class], recipe)
+        }
+        let first = if function == "UPrimalItem::CanBeArkTributeItem" && q.inputs[1] != "0" { c.book.first_listed_item(c.roots) } else { "" }
+        return item_rule_answer(function, q, c.book.classes[class], first)
+    }
+    if function.starts_with("UPrimalItem::") {
+        let class = c.book.find(c.roots, q.subject)
+        // `on:<map>:<item>` is this skin on that item, `map:<map>:<item>` what that map makes of the item with this look.
+        let how = q.inputs[0].split(":")
+        if how.len() == 3u64 {
+            let host = c.book.find(c.roots, how[2])
+            let it = set_up_item(c.book.classes[host], false)
+            let skin = if how[0] == "on" { q.subject.clone() } else { "" }
+            let under = c.book.classes[host].clone()
+            let there = c.roots.clone()
+            there.map_name = how[1].clone()
+            let worn = c.book.worn_on(there, how[2].clone(), skin)
+            worn.dress(mut it, under, "")
+            return item_setup_answer(function, q, worn.priced_by(under), it)
+        }
+        let it = set_up_item(c.book.classes[class], how[0] == "blueprint")
+        return item_setup_answer(function, q, c.book.classes[class], it)
+    }
+    if function == "ANPCZoneManager::SpawnFromEntries" { return c.spawned(q) }
+    let entry: Option<u64> = for i in 0..c.engrams.entries.len() { if c.engrams.entries[i].package == q.subject { break .Some(i) } } else { .None }
+    let .Some(e) = entry else { return [std.f32.NAN] }
+    let learned = Vec.new<u16>()
+    if q.inputs[3] != "nothing" {
+        let named = q.inputs[3].split(",")
+        for i in 0..named.len() {
+            let kind = c.roots.item_kind(named[i])
+            if kind != ITEM_NONE { learned.push(kind) }
+        }
+    }
+    c.engrams.map_groups = answer_int(q.inputs[2]).to_i32()
+    [if c.engrams.meets_requirements(e, answer_int(q.inputs[0]).to_i32(), answer_int(q.inputs[1]).to_i32(), learned) is .Ok(_) { 1.0f32 } else { 0.0f32 }]
+}
+
+/// What the server answers about an item set up from class `c`.
+priv fn item_setup_answer(function: str, q: StockAnswer, c: ClassSettings, it: ItemSetup) -> Vec<f32> {
+    if function == "UPrimalItem::GetStructureToBuild" { return [text_number(it.structure)] }
+    if function == "UPrimalItem::GetEngramRequirementLevel" {
+        let asked = answer_int(q.inputs[0]).to_f32()
+        return [if asked < 1.0f32 { it.sort_level.to_f32() } else { asked }]
+    }
+    let parts = 0.0f32
+    let bit = 1.0f32
+    for i in 0..6u64 {
+        if it.coloured[i] { parts += bit }
+        bit = bit * 2.0f32
+    }
+    [text_number(it.name), text_number(it.description), text_number(std.text.join(it.folders, "|")), text_number(it.weapon), one_if(it.takes_colours), parts, one_if(it.slots), one_if(it.equips), it.spoils_in, one_if(it.never_ground), text_number(recipe_text(c))]
+}
+
+/// What the server answers about making an item of class `c`, or mending one.
+priv fn item_made_answer(function: str, q: StockAnswer, c: ClassSettings, recipe: CookedRecipe) -> Vec<f32> {
+    let roll = ItemRoll.none()
+    roll.quality = answer_int(q.inputs[0]).to_u32().to_u8()
+    if function == "UPrimalItem::FinishRepairing" {
+        let left = answer_f32(q.inputs[1])
+        let full = whole_durability(c, stat_rule_of(c, ITEM_STAT_DURABILITY).modifier(0u16))
+        let kept = if c.on("bUseBPGetItemDurabilityPercentage") { left } else { durability_kept(stat_rule_of(c, ITEM_STAT_DURABILITY).modifier(0u16) * left, full) }
+        let cost = item_repair_cost(recipe, roll, c.number("RepairResourceRequirementMultiplier"), kept)
+        return [craft_worth(c, true, roll.quality, 1.0f32 - kept), text_number(cost_text(cost))]
+    }
+    let made = made_of(c)
+    // Only a tribute's portal is stood up by the server.
+    let stands = if c.text("BossArenaManagerClass").is_empty() { "" } else { package_of_class_path(made.stands) }
+    let along = Vec.new<str>()
+    let listed = c.list("CraftingAdditionalItemsToGive")
+    for i in 0..listed.len() { along.push(package_of_class_path(listed[i].as_text())) }
+    [craft_worth(c, false, roll.quality, recipe.craft_xp), made.times.to_f32(), made.each.to_f32(), text_number(stands), text_number(std.text.join(along, "|")), text_number(cost_text(blueprint_cost(recipe, ITEM_NONE, roll)))]
+}
+
+/// A cost as the question writes it: `<class>*<how many>` each.
+priv fn cost_text(cost: Vec<(CookedIngredient, u32)>) -> str {
+    let out = Vec.new<str>()
+    for i in 0..cost.len() { out.push("${cost[i].0.package_path}*${cost[i].1}") }
+    std.text.join(out, "|")
+}
+
+/// What the server answers about the rules of an item of class `c`.
+priv fn item_rule_answer(function: str, q: StockAnswer, c: ClassSettings, first: str) -> Vec<f32> {
+    let how = q.inputs[0]
+    let blueprint = how == "blueprint"
+    if function == "UPrimalItem::GetItemStatModifier" {
+        let out = Vec.new<f32>()
+        for stat in 0u8..8u8 { out.push(stat_rule_of(c, stat).modifier(answer_int(how).to_u32().to_u16())) }
+        return out
+    }
+    [match function {
+        "UPrimalItem::GetItemWeight" => if how == "engram" { 0.0f32 } else if how == "as_skin" { weight_with_skin(c, c) } else { weight_of_one(c, blueprint) },
+        "UPrimalItem::GetMaxItemQuantity" => stack_of(c.whole("MaxItemQuantity"), answer_f32(how)).to_f32(),
+        "UPrimalItem::GetSpoilingTime" => set_up_item(c, false).spoils_in,
+        "UPrimalItem::CanSpoil" => one_if(can_spoil(c, blueprint)),
+        "UPrimalItem::GetTimeToCraftBlueprint" => time_to_make(c.number("BlueprintTimeToCraft"), least_time_to_make(c), answer_f32(how)),
+        "UPrimalItem::UsesDurability" => one_if(wears_out(c)),
+        "UPrimalItem::CanBeArkTributeItem" => one_if(may_go_up(c, first)),
+        "UPrimalItem::CanCraftInInventory" => {
+            let named = if q.inputs[2] == "none" { Vec.new<Setting>() } else { [Setting.Text { v: "${q.inputs[2]}.${class_name_of(q.inputs[2])}" }].to_vec() }
+            one_if(q.inputs[1] != "0" && bench_will_do(c, line_given(how), q.inputs[3] != "creature", named))
+        }
+        "UPrimalItem::AllowEquipItem" => one_if(can_be_worn(c, line_given(how), Wearer { survivor: false, awake: true, tag: q.inputs[1].replace("_", " ") })),
+        "UPrimalInventoryComponent::GetItemTemplateQuantity" => if counts_as(c, how, q.inputs[1] != "0") { c.whole("ItemQuantity").to_f32() } else { 0.0f32 },
+        "UVictoryCore::IsValidItemForGrinding" => one_if(can_be_ground(c, blueprint)),
+        _ => std.f32.NAN,
+    }]
+}
+
+/// A class a question names by all it descends from, itself first.
+priv fn line_given(text: str) -> ClassSettings { ClassSettings.known_by(if text == "none" { Vec.new<str>() } else { ascii_lower_str(text).split(",") }) }
+
+priv fn one_if(on: bool) -> f32 { if on { 1.0f32 } else { 0.0f32 } }
+
+/// What a new item of class `c` asks for, as the question writes it: `<class>*<how many>` each.
+priv fn recipe_text(c: ClassSettings) -> str {
+    let out = Vec.new<str>()
+    let needs = c.list("BaseCraftingResourceRequirements")
+    for i in 0..needs.len() {
+        let of = needs[i].field("ResourceItemType").as_text()
+        let asked = if of.is_empty() { 0i32 } else { std.num.max(std.f32.floor(needs[i].field("BaseResourceRequirement").as_number()).to_i32(), 1i32) }
+        out.push("$of*$asked")
+    }
+    std.text.join(out, "|")
+}
+
+priv fn push_all(mut out: Vec<f32>, more: [f32]) { for i in 0..more.len() { out.push(more[i]) } }
+
+/// Which entry a zone brings and the creature `nth` of it, as `stock-answers/content_questions.py` lists its numbers.
+fn AskedContent.spawned(mut c: AskedContent, q: StockAnswer) -> Vec<f32> needs { std.sys.Fs } {
+    if c.subject != q.subject || c.list.is_none() {
+        c.subject = q.subject.clone()
+        c.list = .Some(read_spawn_container(c.roots, q.subject))
+    }
+    let out = Vec.new<f32>()
+    let .Some(list) = c.list else { return out }
+    let w = WildSpawner.off()
+    let dice = dice_of(answer_int(q.inputs[0]), 400u64)
+    for i in 0..dice.len() { w.given.push(dice[dice.len() - 1u64 - i]) }
+    let there = Vec.new<u64>()
+    if q.inputs[4] != "none" { let counts = q.inputs[4].split(","); for i in 0..counts.len() { there.push(answer_int(counts[i]).to_u64()) } }
+    let .Some(e) = list.pick_entry(answer_int(q.inputs[1]).to_u32(), there, mut w) else {
+        out.push(-1.0f32)
+        for _ in 1..q.outputs.len() { out.push(0.0f32) }
+        return out
+    }
+    let entry = list.entries[e]
+    push_all(mut out, [e.to_f32(), entry.extent.x, entry.extent.y, entry.extent.z, entry.spread, entry.min_water, entry.max_water, entry.keeps.0, entry.keeps.1, entry.keeps.2, entry.open_water.0, entry.open_water.1])
+    let group = list.group(e, answer_int(q.inputs[3]).to_i32(), 1.0f32, answer_f32(q.inputs[2]), mut w)
+    let nth = answer_int(q.inputs[5]).to_u64()
+    if nth >= group.len() {
+        for _ in out.len()..q.outputs.len() { out.push(0.0f32) }
+        return out
+    }
+    let m = group[nth]
+    let named = match m.becomes { .Some((r, to)) => entry.swaps[r].to[to].clone(), .None => entry.classes[m.k].clone() }
+    push_all(mut out, [1.0f32, answer_f32(q.inputs[6]) + m.offset.x, answer_f32(q.inputs[7]) + m.offset.y, answer_f32(q.inputs[8]) + m.offset.z, name_number(named), if m.level.forced { 1.0f32 } else { 0.0f32 }, m.level.offset.to_f32(), m.level.scale, if m.level.offset_first { 1.0f32 } else { 0.0f32 }, name_number(entry.colour_set)])
+    out
+}
+
+/// A class as a number both sides can work out: its name in small letters.
+/// @derived stock-answers/content_questions.py name_number
+fn name_number(class: str) -> f32 {
+    let name = ascii_lower_str(class)
+    let from = for i in 0..name.len() { let c = name.byte(name.len() - 1u64 - i); if c == '/' || c == '.' { break name.len() - i } } else { 0u64 }
+    let end = if name.ends_with("_c") { name.len() - 2u64 } else { name.len() }
+    let n = 0u64
+    for i in from..end { n = (n * 31u64 + name.byte(i).to_u64()) % 1000003u64 }
+    n.to_f32()
+}

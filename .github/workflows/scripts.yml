@@ -1,0 +1,90 @@
+name: scripts
+# Runs every script of ARK's list in ARK's own interpreter and in ours (tools/script-answers.sh, docs/script-answers.md), in
+# ten parts beside each other, and keeps what came of each on the branch `script-verdicts`, which the whole list reads
+# (server-list.yml). ARK's files come from its free server on Steam each time; only the verdicts leave a runner.
+on:
+  workflow_dispatch: # queue.yml starts it after a merge that touched either interpreter or what is asked
+  push:
+    branches: ["scripts/**"] # tries a change of the comparer out before it merges; publishes nothing
+permissions:
+  contents: write
+  actions: write # has the list marked anew
+concurrency:
+  group: scripts-${{ github.ref }}
+  cancel-in-progress: false
+env:
+  CACHE: /home/runner/stock-answers
+jobs:
+  programs:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v5
+      - run: |
+          command -v ld.lld || sudo ln -s "$(ls /usr/bin/ld.lld-* | tail -1)" /usr/local/bin/ld.lld
+          curl -fsSL --retry 6 --retry-all-errors https://raw.githubusercontent.com/anomalyco/blood/v0.0.19/tools/install/install.sh -o "$RUNNER_TEMP/blood.sh"
+          sh "$RUNNER_TEMP/blood.sh" --version 0.0.19
+          export PATH="$HOME/.blood/bin:$PATH"
+          mkdir -p programs
+          git clone -q --depth 1 https://github.com/Noisemaker111/binary-decompile "$RUNNER_TEMP/binary-decompile"
+          build() { (cd "$1" && { blood pkg fetch || true; } && blood build --release -o "$GITHUB_WORKSPACE/programs/$2"); }
+          build blood-ark-bpvm bpvm
+          # From the root: the workspace in blood/ is the panel's alone.
+          blood pkg fetch && blood build --release blood/cli -o "$PWD/programs/openark"
+          build "$RUNNER_TEMP/binary-decompile" binary-decompile
+      - uses: actions/upload-artifact@v4
+        with:
+          name: programs
+          path: programs
+          retention-days: 1
+  ask:
+    needs: programs
+    strategy:
+      fail-fast: false
+      matrix:
+        part: [0, 1, 2, 3, 4, 5, 6, 7, 8, 9]
+    runs-on: ubuntu-24.04
+    timeout-minutes: 12
+    steps:
+      - uses: actions/checkout@v5
+      - uses: actions/download-artifact@v4
+        with:
+          name: programs
+          path: programs
+      - run: |
+          chmod +x programs/*
+          export PATH="$PWD/programs:$PATH" BPVM=$PWD/programs/bpvm STOCK_ANSWERS_CACHE=$CACHE
+          bash tools/script-answers.sh --share ${{ matrix.part }} 10 | tee "$RUNNER_TEMP/said.txt"
+          { echo '```'; head -40 "$RUNNER_TEMP/said.txt"; echo '```'; } >>"$GITHUB_STEP_SUMMARY"
+          cp stock-answers/script-verdicts.tsv "part-${{ matrix.part }}.tsv"
+      - uses: actions/upload-artifact@v4
+        with:
+          name: part-${{ matrix.part }}
+          path: part-${{ matrix.part }}.tsv
+          retention-days: 7
+  keep:
+    needs: ask
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    env:
+      GH_TOKEN: ${{ github.token }}
+    steps:
+      - uses: actions/checkout@v5
+      - uses: actions/download-artifact@v4
+        with:
+          path: parts
+          merge-multiple: true
+      - run: |
+          chmod +x parts/bpvm
+          cat parts/part-*.tsv | sort >"$RUNNER_TEMP/verdicts.tsv"
+          parts/bpvm script-verdicts "$RUNNER_TEMP/verdicts.tsv" >"$RUNNER_TEMP/sum.txt"
+          { echo '```'; cat "$RUNNER_TEMP/sum.txt"; echo '```'; } >>"$GITHUB_STEP_SUMMARY"
+          head -1 "$RUNNER_TEMP/sum.txt"
+          [ "$GITHUB_REF" = refs/heads/main ] || exit 0
+          commit=$(git rev-parse HEAD)
+          jq -n --arg commit "$commit" --arg at "$(date -u +%FT%TZ)" --arg said "$(head -1 "$RUNNER_TEMP/sum.txt")" '{commit: $commit, at: $at, said: $said}' >"$RUNNER_TEMP/score.json"
+          tree=$(for name in score.json sum.txt verdicts.tsv; do printf '100644 blob %s\t%s\n' "$(git hash-object -w "$RUNNER_TEMP/$name")" "$name"; done | git mktree)
+          git fetch -q origin script-verdicts && parent=$(git rev-parse FETCH_HEAD) || parent=
+          new=$(git -c user.name=scripts -c user.email=scripts@users.noreply.github.com commit-tree "$tree" ${parent:+-p "$parent"} -m "$(head -1 "$RUNNER_TEMP/sum.txt") at ${commit:0:9}")
+          git push -q origin "$new:refs/heads/script-verdicts"
+          gh workflow run server-list.yml --ref main -f sides='["server"]'
