@@ -114,7 +114,7 @@ pub fn as_linear_color(v: Value) -> (f32, f32, f32, f32) {
             let alpha = if a_field is .None { 1.0f32 } else { a_field.as_f32() }
             (v.get_struct_field("R").as_f32(), v.get_struct_field("G").as_f32(), v.get_struct_field("B").as_f32(), alpha)
         }
-        _ => (0.0f32, 0.0f32, 0.0f32, 1.0f32)
+        _ => (0.0f32, 0.0f32, 0.0f32, 0.0f32)
     }
 }
 
@@ -667,7 +667,8 @@ pub fn call_math_ext_thunk(
             let fb = if std.f32.abs(z.z) < 0.99f32 { Vec3.new(0.0f32, 0.0f32, 1.0f32) } else { Vec3.new(1.0f32, 0.0f32, 0.0f32) }
             .Some(.Rotator(vec_to_rotator(fb.cross(z).normalized(1.0e-6f32))))
         }
-        "makerotfromyx" | "makerotfromzx" => .Some(.Rotator(vec_to_rotator(arg_at(args, 1).as_vector())))
+        "makerotfromzx" => .Some(.Rotator(rotator_from_zx(arg_at(args, 0).as_vector(), arg_at(args, 1).as_vector())))
+        "makerotfromyx" => .Some(.Rotator(vec_to_rotator(arg_at(args, 1).as_vector())))
         "makerotfromyz" => .Some(.Rotator(vec_to_rotator(arg_at(args, 0).as_vector().cross(arg_at(args, 1).as_vector()))))
         "makerotfromzy" => .Some(.Rotator(vec_to_rotator(arg_at(args, 1).as_vector().cross(arg_at(args, 0).as_vector()))))
         "composerotators" => {

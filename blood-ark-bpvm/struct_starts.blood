@@ -5,6 +5,11 @@ namespace blood_ark_bpvm
 /// @derived ShooterGameServer.exe UScriptStruct::TCppStructOps<...>::Construct
 fn struct_start(kind: str, field: str) -> Option<Value> {
     match kind {
+        "transform" => match field {
+            "rotation" => .Some(.Quat(Quat.identity()))
+            "scale3d" => .Some(.Vector(Vec3.one()))
+            _ => .None
+        }
         "abrikchainlink" => match field {
             "boneindex" => .Some(.Int(-1i32))
             "transformindex" => .Some(.Int(-1i32))

@@ -156,7 +156,7 @@ class Teller:
         count = re.search(r"\[(\d+)\]$", decl)
         if count:
             n = int(count[1])
-            return "[" + ",".join(self.typed(decl, at + offset + size // n * k, size // n) for k in range(n)) + "]" if n <= 64 else QUIET
+            return "{" + ",".join(self.typed(decl, at + offset + size // n * k, size // n) for k in range(n)) + "}" if n <= 64 else QUIET
         return self.typed(decl, at + offset, size)
 
     def thing(self, at):
@@ -481,12 +481,13 @@ class Asker:
         a.set(cls, "UClass", "ClassDefaultObject", made)
         self.t.names[made] = "default " + name
         # What a script reads of it is there on both sides, and is told where every run that sees it starts from.
-        if name.startswith("/"):
-            try:
+        blueprint = name if name.startswith("/") else ""
+        try:
+            if blueprint:
                 self.met(name)
-                self.tell_state("default " + name, made, self.b.native_class(self.w.cooked.native(name)), name)
-            except FAULTS as e:
-                self.say("without", "default " + name, reason(e))
+            self.tell_state("default " + name, made, self.b.native_class(self.w.cooked.native(name)) if blueprint else name, blueprint)
+        except FAULTS as e:
+            self.say("without", "default " + name, reason(e))
 
     def _new(self, cls):
         """An object a script makes, with its parts knowing whose they are."""

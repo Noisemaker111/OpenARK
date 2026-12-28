@@ -133,7 +133,7 @@ fn turned_about(v: Vec3, degrees: f32, axis: Vec3) -> Vec3 {
     let angle = degrees * 3.1415927f32 * 0.0055555557f32
     let (s, c) = (std.f32.sin(angle), std.f32.cos(angle))
     let rest = 1.0f32 - c
-    let (xy, zx, yz) = (rest * (k.x * k.y), rest * k.z * k.x, rest * k.z * k.y)
+    let (xy, zx, yz) = (rest * k.x * k.y, rest * k.z * k.x, rest * k.z * k.y)
     Vec3.new(
         (k.x * k.x * rest + c) * v.x + (xy - k.z * s) * v.y + (zx + k.y * s) * v.z,
         (k.y * k.y * rest + c) * v.y + (xy + k.z * s) * v.x + (yz - k.x * s) * v.z,
@@ -260,4 +260,24 @@ pub fn rotator_from_x(along: Vec3) -> Rotator {
     let up = if std.f32.abs(x.z) >= 0.9999f32 { Vec3.new(1.0f32, 0.0f32, 0.0f32) } else { Vec3.new(0.0f32, 0.0f32, 1.0f32) }
     let y = Vec3.new(x.z * 0.0f32 - up.z * x.y, up.z * x.x - up.x * x.z, up.x * x.y - x.x * 0.0f32).direction()
     axes_to_rotator(x, y, Vec3.new(y.z * x.y - y.y * x.z, y.x * x.z - y.z * x.x, y.y * x.x - y.x * x.y))
+}
+
+/// `FRotationMatrix::MakeFromZX`, as a rotation: `up` stays, `ahead` only leans.
+/// @derived ShooterGameServer.pdb FRotationMatrix::MakeFromZX
+pub fn rotator_from_zx(up: Vec3, ahead: Vec3) -> Rotator {
+    let (z, near) = (up.direction(), ahead.direction())
+    let lean = if std.f32.abs(std.f32.abs(near.x * z.x + near.y * z.y + near.z * z.z) - 1.0f32) >= 1.0e-8f32 { near }
+        else if std.f32.abs(z.z) >= 0.9999f32 { Vec3.new(1.0f32, 0.0f32, 0.0f32) } else { Vec3.new(0.0f32, 0.0f32, 1.0f32) }
+    let y = Vec3.new(z.y * lean.z - lean.y * z.z, lean.x * z.z - z.x * lean.z, lean.y * z.x - lean.x * z.y).direction()
+    axes_to_rotator(Vec3.new(y.y * z.z - y.z * z.y, y.z * z.x - y.x * z.z, y.x * z.y - y.y * z.x), y, z)
+}
+
+/// `FRotationMatrix::MakeFromXZ`, as a rotation: `ahead` stays, `up` only leans.
+/// @derived ShooterGameServer.pdb FRotationMatrix::MakeFromXZ
+pub fn rotator_from_xz(ahead: Vec3, up: Vec3) -> Rotator {
+    let (x, near) = (ahead.direction(), up.direction())
+    let lean = if std.f32.abs(std.f32.abs(near.x * x.x + near.y * x.y + near.z * x.z) - 1.0f32) >= 1.0e-8f32 { near }
+        else if std.f32.abs(x.z) >= 0.9999f32 { Vec3.new(1.0f32, 0.0f32, 0.0f32) } else { Vec3.new(0.0f32, 0.0f32, 1.0f32) }
+    let y = Vec3.new(lean.y * x.z - lean.z * x.y, lean.z * x.x - lean.x * x.z, lean.x * x.y - lean.y * x.x).direction()
+    axes_to_rotator(x, y, Vec3.new(x.y * y.z - x.z * y.y, x.z * y.x - x.x * y.z, x.x * y.y - x.y * y.x))
 }

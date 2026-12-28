@@ -869,6 +869,9 @@ pub fn ArkNativeHost.get_property(host: ArkNativeHost, obj: ObjectId, prop: str)
     }
     // A creature stands for its own movement component.
     if eq_ignore_ascii_case(prop, "MovementMode") && host.movement.get_view(obj.id) is .Some(m) { return .Byte(m.movement_mode) }
+    // How many steps the world has taken.
+    // @derived ShooterGameServer.pdb UWorld::Tick FrameCounter
+    if obj.id == host.singleton_world.id && eq_ignore_ascii_case(prop, "FrameCounter") { return .Int((host.world_time_seconds() * 30.0).to_i64().to_i32()) }
     host.memory.get_property(obj, prop)?
 }
 
