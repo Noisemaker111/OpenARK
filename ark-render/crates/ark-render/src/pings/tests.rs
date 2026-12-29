@@ -183,6 +183,12 @@
                 cur_torpor: 0.0,
                 max_torpor: 0.0,
                 tameable: true,
+                tame_method: TameMethod::Knockout,
+                cur_health: 0.0,
+                max_health: 0.0,
+                capture: None,
+                class_name: String::new(),
+                is_carnivore: true,
             })
         );
 
@@ -469,21 +475,54 @@
                 cur_torpor: 315.0,
                 max_torpor: 14_560.0,
                 tameable: true,
+                tame_method: TameMethod::Knockout,
+                cur_health: 1100.0,
+                max_health: 1100.0,
+                capture: None,
+                class_name: "Rex_Character_BP_C".into(),
+                is_carnivore: true,
             }),
             bounds: CreatureBounds { radius_uu: 180.0, half_height_uu: 220.0 },
         };
         let mut list = DrawList::new(1920.0, 1080.0);
         let cfg = crate::map::settings::PingSettings::default();
         let bracket = project_creature_bracket(rp.active.ping.pos, rp.bounds, &vp, 1920.0, 1080.0).unwrap();
-        let drawn = draw_render_pings_to_list(&mut list, &[rp], &vp, Some([0.0, 0.0, 0.0]), &cfg);
+        let drawn = draw_render_pings_to_list(&mut list, &[rp], &vp, Some([0.0, 0.0, 0.0]), &cfg, &[], TamingRates::default());
         assert_eq!(drawn.len(), 1);
         let line_count = list.cmds.iter().filter(|c| matches!(c, DrawCmd::Line { .. })).count();
         assert_eq!(line_count, 16, "4 corner brackets = 8 shadow lines + 8 crisp accent lines");
-        // Brackets, who pinged and how far: nothing about the creature itself.
-        let said: Vec<&str> = list.cmds.iter().filter_map(|c| if let DrawCmd::Text { text, .. } = c { Some(text.as_str()) } else { None }).collect();
-        assert!(said.iter().any(|t| t.starts_with("Jon")) && !said.iter().any(|t| t.contains("Rex")), "{said:?}");
-        assert!(bracket.half_w > 0.0);
-        assert!(!list.cmds.iter().any(|c| matches!(c, DrawCmd::TexturedQuad { tex, .. } if tex.ark_tex() == Some(ArkUiTex::CircleGlow))), "CircleGlow must NEVER be emitted");
+        assert!(
+            list.cmds.iter().any(|c| matches!(c, DrawCmd::Text { text, .. } if text == "Rex  Lv 145")),
+            "creature title must be drawn in taming card"
+        );
+        assert!(
+            list.cmds.iter().any(|c| matches!(c, DrawCmd::Text { text, .. } if text == "F")),
+            "female sex badge must be drawn"
+        );
+        assert!(
+            list.cmds.iter().any(|c| matches!(c, DrawCmd::Text { text, .. } if text.contains("Exceptional Kibble"))),
+            "preferred food/kibble must be drawn on taming card"
+        );
+        // Live remaining tranq shots (14245 torpor left): 159 bow, 91 crossbow, 65 longneck, each after its weapon icon.
+        for n in ["159", "91", "65"] {
+            assert!(list.cmds.iter().any(|c| matches!(c, DrawCmd::Text { text, .. } if text == n)), "shot count {n} drawn");
+        }
+        for icon in [ArkUiTex::ItemBow, ArkUiTex::ItemCrossbow, ArkUiTex::ItemLongneck] {
+            assert!(list.cmds.iter().any(|c| matches!(c, DrawCmd::TexturedQuad { tex, .. } if tex.ark_tex() == Some(icon))), "{icon:?} drawn");
+        }
+        for cmd in &list.cmds {
+            if let DrawCmd::Rect { x, y, w, h, .. } = cmd {
+                let outside_right = *x >= bracket.cx + bracket.half_w;
+                let outside_above = *y + *h <= bracket.cy - bracket.half_h;
+                assert!(
+                    outside_right || outside_above,
+                    "taming card rect ({x},{y},{w}x{h}) must NEVER overlap dino bracket"
+                );
+            }
+            if let DrawCmd::TexturedQuad { tex, .. } | DrawCmd::NineSlice { tex, .. } | DrawCmd::Triangle { tex, .. } = cmd {
+                assert_ne!(tex.ark_tex(), Some(ArkUiTex::CircleGlow), "CircleGlow must NEVER be emitted");
+            }
+        }
     }
 
     #[test]
@@ -634,12 +673,14 @@
             &vp,
             Some([0.0, 0.0, 0.0]),
             &crate::map::settings::PingSettings::default(),
+            &[],
+            TamingRates::default(),
         );
         assert_eq!(drawn.len(), 1);
-        // A tribe mate's ping only highlights the dino: nothing about it is written beside it.
         let said: Vec<&str> = list.cmds.iter().filter_map(|c| if let DrawCmd::Text { text, .. } = c { Some(text.as_str()) } else { None }).collect();
-        assert!(said.iter().all(|t| !t.contains("Rex") && !t.contains("HOSTILE")), "{said:?}");
-        assert!(!list.cmds.iter().any(|c| matches!(c, DrawCmd::TexturedQuad { .. })), "no panel icons");
+        assert!(said.iter().any(|t| t.contains("Rex")), "taming card title drawn: {said:?}");
+        assert!(said.iter().any(|t| t.contains("Exceptional Kibble")), "taming food drawn: {said:?}");
+        assert!(list.cmds.iter().any(|c| matches!(c, DrawCmd::TexturedQuad { .. })), "weapon icons drawn");
 
         // 5. Plain ground quick-click ping encodes & decodes cleanly without creature metadata.
         let ground_cmd = encode_send_cmd([1200.0, -3400.0, 50.0], "FFB020", 20);
@@ -793,10 +834,119 @@
             &vp,
             Some([0.0, 0.0, 0.0]),
             &crate::map::settings::PingSettings::default(),
+            &[],
+            TamingRates::default(),
         );
         assert_eq!(drawn.len(), MAX_VISIBLE_PINGS);
         let lowered = lower(&list, |_| true);
         let tris_batches = lowered.iter().filter(|l| matches!(l, Lowered::Tris { .. })).count();
         assert_eq!(tris_batches, 1, "all 32 ground pings must batch into 1 single FCanvas Tris draw call (got {tris_batches})");
+    }
 
+    #[test]
+    fn mega_prefix_tameable_species_are_not_misclassified_as_alphas() {
+        for (desc, cls, carn) in [
+            ("Megalodon", "Megalodon_Character_BP_C", true),
+            ("Megatherium", "Megatherium_Character_BP_C", false),
+            ("Megalosaurus", "Megalosaurus_Character_BP_C", true),
+            ("Megaloceros", "Megaloceros_Character_BP_C", false),
+            ("Megalania", "Megalania_Character_BP_C", true),
+            ("Megachelon", "Megachelon_Character_BP_C", false),
+        ] {
+            let kind = classify_creature_status(DinoStatusInput {
+                is_carnivore: carn,
+                descriptive: desc,
+                class_name: cls,
+                ..Default::default()
+            });
+            assert_ne!(kind, CreatureKind::Alpha, "{cls} must NOT be classified as Alpha");
+            assert_eq!(
+                classify_tame_method(true, false, false, false, false, kind),
+                TameMethod::Knockout,
+                "{cls} must be Knockout-tameable"
+            );
+        }
+
+        // Real Alphas (`Mega` + uppercase) still classify as Alpha and Untameable.
+        for (desc, cls) in [
+            ("Alpha Raptor", "MegaRaptor_Character_BP_C"),
+            ("Alpha Rex", "MegaRex_Character_BP_C"),
+            ("Alpha Megalodon", "MegaMegalodon_Character_BP_C"),
+        ] {
+            let kind = classify_creature_status(DinoStatusInput {
+                is_carnivore: true,
+                descriptive: desc,
+                class_name: cls,
+                ..Default::default()
+            });
+            assert_eq!(kind, CreatureKind::Alpha, "{cls} must be Alpha");
+            assert_eq!(
+                classify_tame_method(true, false, false, false, false, kind),
+                TameMethod::Untameable
+            );
+        }
+    }
+
+    #[test]
+    fn variant_species_names_and_passive_or_modded_creature_cards_work() {
+        assert_eq!(clean_species_name("BionicRex_Character_BP_C"), "Tek Rex");
+        assert_eq!(clean_species_name("Raptor_Character_BP_AB_C"), "Aberrant Raptor");
+        assert_eq!(clean_species_name("Rex_Character_BP_Volcano_C"), "X-Rex");
+        assert_eq!(clean_species_name("Para_Character_BP_Eden_C"), "R-Para");
+        assert_eq!(clean_species_name("Wyvern_Character_BP_Fire_C"), "Fire Wyvern");
+
+        // Passive tame (Basilosaurus): never labeled Untameable, shows Passive Tame + kibble!
+        let passive_tag = CreatureTag {
+            dino_id1: 1,
+            dino_id2: 2,
+            label: "Lv 150 Basilosaurus".into(),
+            kind: CreatureKind::Passive,
+            sex: DinoSex::Female,
+            cur_torpor: 0.0,
+            max_torpor: 0.0,
+            tameable: false,
+            tame_method: classify_tame_method(true, false, true, true, false, CreatureKind::Passive),
+            cur_health: 2400.0,
+            max_health: 2400.0,
+            capture: None,
+            class_name: "Basilosaurus_Character_BP_C".into(),
+            is_carnivore: true,
+        };
+        assert_eq!(passive_tag.tame_method, TameMethod::Passive);
+        let pcard = creature_card(&passive_tag, "20 m", Color::hex(0xF2B84B, 1.0), &[], TamingRates::default());
+        assert!(matches!(pcard.row, Some(Row::Passive { .. })));
+        assert!(pcard.tame_line.as_deref().is_some_and(|l| l.contains("Exceptional Kibble")));
+
+        // Special tame (e.g. cannon KO / egg steal): labeled Special Tame, not Untameable.
+        assert_eq!(
+            classify_tame_method(true, false, true, false, false, CreatureKind::Hostile),
+            TameMethod::Special
+        );
+
+        // Unlisted modded carnivore: KO card + Raw Meat fallback from live `is_carnivore`.
+        let mod_tag = CreatureTag {
+            dino_id1: 3,
+            dino_id2: 4,
+            label: "Lv 200 Apex Drake".into(),
+            kind: CreatureKind::Hostile,
+            sex: DinoSex::Male,
+            cur_torpor: 0.0,
+            max_torpor: 10_000.0,
+            tameable: true,
+            tame_method: TameMethod::Knockout,
+            cur_health: 5000.0,
+            max_health: 5000.0,
+            capture: None,
+            class_name: "PrimalFear_ApexDrake_Character_BP_C".into(),
+            is_carnivore: true,
+        };
+        let mcard = creature_card(&mod_tag, "35 m", Color::hex(0xE84D4D, 1.0), &[], TamingRates::default());
+        assert!(matches!(mcard.row, Some(Row::Tranq { .. })));
+        assert_eq!(mcard.tame_line.as_deref(), Some("Raw Meat"));
+
+        // Live server rate decoding (`ping_rates`) scales tame card output.
+        let rates = decode_rates("15.000|1.000|1.300|0.800").expect("decode rates");
+        assert!((rates.taming_speed - 15.0).abs() < 1e-3);
+        assert!((rates.wild_food_drain - 1.3).abs() < 1e-3);
+        assert!(decode_rates("0|1|1|1").is_none());
     }

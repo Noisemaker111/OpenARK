@@ -25,8 +25,9 @@ pub struct CreatureMeta {
     pub sex: Option<String>,
     /// Optional max torpor (rounded integer), preserved verbatim over the wire.
     pub max_torpor: Option<u32>,
-    /// Optional knockout-tameable flag (`1` / `0`), preserved verbatim over the wire.
-    pub tameable: Option<bool>,
+    /// Optional tame method code (`0`=untameable, `1`=knockout, `2`=passive, `3`=special),
+    /// preserved verbatim over the wire.
+    pub tame_mode: Option<u8>,
 }
 
 #[derive(Clone, Debug, PartialEq)]
@@ -124,12 +125,14 @@ fn parse_creature_suffix(raw: &str) -> Option<CreatureMeta> {
     };
     let sex = parts.next().map(parse_creature_sex);
     let max_torpor = parts.next().and_then(|s| s.trim().parse::<u32>().ok());
-    let tameable = parts.next().and_then(|s| match s.trim().to_ascii_lowercase().as_str() {
-        "1" | "true" | "t" | "yes" => Some(true),
-        "0" | "false" | "f" | "no" => Some(false),
+    let tame_mode = parts.next().and_then(|s| match s.trim().to_ascii_lowercase().as_str() {
+        "1" | "true" | "t" | "yes" | "ko" | "knockout" => Some(1),
+        "2" | "passive" | "waking" => Some(2),
+        "3" | "special" => Some(3),
+        "0" | "false" | "f" | "no" | "none" => Some(0),
         _ => None,
     });
-    Some(CreatureMeta { dino_id1, dino_id2, label, kind, sex, max_torpor, tameable })
+    Some(CreatureMeta { dino_id1, dino_id2, label, kind, sex, max_torpor, tame_mode })
 }
 
 /// Parses `arkmods ping <x> <y> <z> [color] [dur_s|style] [style|dur_s] [dino=<id1>:<id2>:<kind>:<level>:<name>]`.
@@ -203,10 +206,10 @@ pub fn encode(p: &Ping) -> String {
     let ext = format!("{base}|{color}|{dur_s}|{}|{style}", p.steam64);
     if let Some(c) = &p.creature {
         let base_c = format!("{ext}|dino={}:{}|{}|{}", c.dino_id1, c.dino_id2, c.label, c.kind);
-        if c.sex.is_some() || c.max_torpor.is_some() || c.tameable.is_some() {
+        if c.sex.is_some() || c.max_torpor.is_some() || c.tame_mode.is_some() {
             let sex = c.sex.as_deref().unwrap_or("-");
             let torp = c.max_torpor.unwrap_or(0);
-            let tame = if c.tameable.unwrap_or(false) { 1 } else { 0 };
+            let tame = c.tame_mode.unwrap_or(0);
             format!("{base_c}|{sex}|{torp}|{tame}")
         } else {
             base_c
@@ -214,6 +217,18 @@ pub fn encode(p: &Ping) -> String {
     } else {
         ext
     }
+}
+
+/// Encodes live server taming multipliers for the client ping tame card (`ping_rates <tame>|<food>|<wild_food>|<wild_torpor>`).
+pub fn encode_rates(taming_speed: f32, dino_food_drain: f32, wild_food_drain: f32, wild_torpor_drain: f32) -> String {
+    let clean_f = |v: f32| if v.is_finite() && v > 0.0 { v } else { 1.0 };
+    format!(
+        "ping_rates {:.3}|{:.3}|{:.3}|{:.3}",
+        clean_f(taming_speed),
+        clean_f(dino_food_drain),
+        clean_f(wild_food_drain),
+        clean_f(wild_torpor_drain),
+    )
 }
 
 #[derive(Default)]
@@ -354,6 +369,24 @@ mod live {
         std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map_or(0, |d| d.as_millis() as u64)
     }
 
+    fn read_live_rates_msg() -> Option<String> {
+        let world = game_world();
+        if !unsafe { is_valid_uobj(world) } {
+            return None;
+        }
+        let gm = unsafe { ark_server_abi::ue::read::<usize>(world + ark_server_abi::offsets::WORLD_AUTH_GAME_MODE) };
+        if !unsafe { is_valid_uobj(gm) } {
+            return None;
+        }
+        let f = |name: &'static str| reflect::get::<f32>(gm, name).filter(|v| v.is_finite() && *v > 0.0).unwrap_or(1.0);
+        Some(encode_rates(
+            f("TamingSpeedMultiplier"),
+            f("DinoCharacterFoodDrainMultiplier"),
+            f("WildDinoCharacterFoodDrainMultiplier"),
+            f("WildDinoTorporDrainMultiplier"),
+        ))
+    }
+
     fn broadcast(l: &Live, msgs: &[String]) {
         for p in &l.synced {
             for m in msgs {
@@ -491,6 +524,9 @@ mod live {
 
         for &p in capable {
             if l.synced.insert(p) {
+                if let Some(rates_msg) = read_live_rates_msg() {
+                    players::send(p, &rates_msg);
+                }
                 for q in &l.board.pings {
                     players::send(p, &encode(q));
                 }
@@ -598,7 +634,7 @@ mod tests {
                 kind: "passive".into(),
                 sex: None,
                 max_torpor: None,
-                tameable: None,
+                tame_mode: None,
             })
         );
 
@@ -689,7 +725,7 @@ mod tests {
         assert_eq!(meta.kind, "hostile");
         assert_eq!(meta.sex.as_deref(), Some("F"));
         assert_eq!(meta.max_torpor, Some(14560));
-        assert_eq!(meta.tameable, Some(true));
+        assert_eq!(meta.tame_mode, Some(1));
 
         let mut b = Board::default();
         let (id, _) = b.add_with_creature(
@@ -728,6 +764,17 @@ mod tests {
             encode(p2),
             "pinged 2|10|20|30|Jon|ff7a26|20|76561198000000001|creature|dino=777:888|Lv 120 Alpha Rex|alpha|-|0|0"
         );
+
+        // Passive-tame mode (`2`) and special-tame mode (`3`) also preserve verbatim over the wire.
+        let passive_cmd = "arkmods ping 50 60 70 f2b84b 20 dino=901:902:passive:150:Basilosaurus:F:0:2";
+        let cp3 = parse_client_full(passive_cmd).expect("parse passive creature ping");
+        assert_eq!(cp3.creature.as_ref().and_then(|c| c.tame_mode), Some(2));
+        let (id3, _) = b.add_with_creature(cp3.pos, "Sam", 76561198000000003, cp3.color, cp3.style, cp3.dur_s, cp3.creature, 0, 7_000);
+        assert_eq!(
+            encode(b.pings.iter().find(|q| q.id == id3).unwrap()),
+            "pinged 3|50|60|70|Sam|f2b84b|20|76561198000000003|creature|dino=901:902|Lv 150 Basilosaurus|passive|F|0|2"
+        );
+        assert_eq!(encode_rates(15.0, 1.0, 1.3, 0.8), "ping_rates 15.000|1.000|1.300|0.800");
     }
 
     #[test]

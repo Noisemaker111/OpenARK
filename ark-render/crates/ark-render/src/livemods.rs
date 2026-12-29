@@ -304,7 +304,7 @@ pub fn tick(live_pc: Option<*mut c_void>) {
                     }
                 }
             }
-            "pinged" | "unping" => crate::pings::on_message(verb, arg),
+            "pinged" | "unping" | "ping_rates" => crate::pings::on_message(verb, arg),
             "shrink" => crate::shrink_gate::on_message(arg),
             "spellbook" => {
                 if crate::spell_book::dino_books_enabled() {

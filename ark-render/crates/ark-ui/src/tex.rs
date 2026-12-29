@@ -91,6 +91,14 @@ pub enum ArkUiTex {
     IconRename,
     IconTribeRank,
     ArrowDown,
+    // Item icons on the tame card (each item's cooked `ItemIcon`)
+    ItemBow,
+    ItemCrossbow,
+    ItemLongneck,
+    ItemBola,
+    ItemNet,
+    ItemBearTrap,
+    ItemLargeBearTrap,
     // Leather and paper of the explorer notes (the Spell Book's covers and pages)
     OldPaper,
     /// Rockwell's note atlas: a blank torn sheet, a strip of paper and two wax seals.
@@ -99,7 +107,7 @@ pub enum ArkUiTex {
 
 impl ArkUiTex {
     /// Every catalog texture, in declaration order (the preview loads them all).
-    pub const ALL: [ArkUiTex; 62] = [
+    pub const ALL: [ArkUiTex; 69] = [
         Self::BigBackground,
         Self::BorderBg,
         Self::PanelBorderHighlight,
@@ -160,6 +168,13 @@ impl ArkUiTex {
         Self::IconRename,
         Self::IconTribeRank,
         Self::ArrowDown,
+        Self::ItemBow,
+        Self::ItemCrossbow,
+        Self::ItemLongneck,
+        Self::ItemBola,
+        Self::ItemNet,
+        Self::ItemBearTrap,
+        Self::ItemLargeBearTrap,
         Self::OldPaper,
         Self::RockwellNote,
     ];
@@ -227,6 +242,13 @@ impl ArkUiTex {
             Self::IconRename => "/Game/PrimalEarth/UI/Inventory/Textures/IconRename.IconRename",
             Self::IconTribeRank => "/Game/PrimalEarth/UI/Inventory/Textures/IconTribeRank.IconTribeRank",
             Self::ArrowDown => "/Game/PrimalEarth/UI/Textures/ArrowDown.ArrowDown",
+            Self::ItemBow => "/Game/PrimalEarth/CoreBlueprints/Weapons/Icons/Bow_Icon.Bow_Icon",
+            Self::ItemCrossbow => "/Game/PrimalEarth/CoreBlueprints/Weapons/Icons/ForgedCrossbow_Icon.ForgedCrossbow_Icon",
+            Self::ItemLongneck => "/Game/PrimalEarth/CoreBlueprints/Weapons/Icons/SSR_Icon.SSR_Icon",
+            Self::ItemBola => "/Game/PrimalEarth/CoreBlueprints/Weapons/Icons/Bolas_Icon.Bolas_Icon",
+            Self::ItemNet => "/Game/Genesis2/Icons/Items/HUD_Gen2_NetAmmo_Icon.HUD_Gen2_NetAmmo_Icon",
+            Self::ItemBearTrap => "/Game/PrimalEarth/CoreBlueprints/Weapons/Icons/SmallBearTrap_Icon.SmallBearTrap_Icon",
+            Self::ItemLargeBearTrap => "/Game/PrimalEarth/CoreBlueprints/Weapons/Icons/LargeBearTrap_Icon.LargeBearTrap_Icon",
             Self::OldPaper => "/Game/PrimalEarth/CoreBlueprints/DinoEntries/Dossiers/ExplorerNote_Helena_15.ExplorerNote_Helena_15",
             Self::RockwellNote => "/Game/PrimalEarth/ExplorerNotes/Rockwell/T_RockwellNote_D.T_RockwellNote_D",
         }

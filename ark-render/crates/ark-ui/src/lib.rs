@@ -31,6 +31,8 @@ pub mod reload_card;
 pub mod settings_math;
 pub mod settings_viz;
 pub mod spell_book;
+pub mod tame_card;
+pub mod tame_data;
 pub mod tex;
 pub mod wheel;
 pub mod widgets;

@@ -14,7 +14,10 @@ use crate::ue::{
     FString, TArray, actor_location, ark_has_focus, gframe_counter, is_key_down, pawn_of,
     player_location, read, read_fstring, sym,
 };
+use ark_ui::tame_card::{self, Card, CaptureFacts, HotbarWeapon, Row, TranqWeapon};
+use ark_ui::tame_data::{self, TamingRates};
 use core::ffi::c_void;
+use game_toolkit::call::GameFn;
 use game_toolkit::ptr::GamePtr;
 use std::collections::VecDeque;
 use std::sync::atomic::{AtomicBool, AtomicU32, Ordering::Relaxed};
@@ -97,6 +100,8 @@ const DINO_B_CAN_BE_TAMED_MASK: u32 = 1 << 23;
 /// `APrimalDinoCharacter::bPreventSleepingTame` (`+0x14f8` bit 9, verified in `FDetermineBitMask_APrimalDinoCharacter_bPreventSleepingTame` & `CanTame`).
 const DINO_B_PREVENT_SLEEPING_TAME_OFF: usize = 0x14f8;
 const DINO_B_PREVENT_SLEEPING_TAME_MASK: u32 = 1 << 9;
+/// `APrimalDinoCharacter::bSupportWakingTame` (`+0x14f8` bit 4, verified in `FDetermineBitMask_APrimalDinoCharacter_bSupportWakingTame`).
+const DINO_B_SUPPORT_WAKING_TAME_MASK: u32 = 1 << 4;
 /// `APrimalDinoCharacter::bForceDisablingTaming` (`+0x1500` bit 30, verified in `FDetermineBitMask_APrimalDinoCharacter_bForceDisablingTaming` & `CanTame`).
 const DINO_B_FORCE_DISABLE_TAMING_OFF: usize = 0x1500;
 const DINO_B_FORCE_DISABLE_TAMING_MASK: u32 = 1 << 30;
@@ -122,8 +127,13 @@ pub const LOCAL_PING_ID_BIT: u32 = 0x8000_0000;
 pub const MAX_VISIBLE_PINGS: usize = 32;
 /// Maximum simultaneous creature pings with UE4 CustomDepth 3D outlines (caps extra GPU skinning passes).
 pub const MAX_CUSTOM_DEPTH_OUTLINES: usize = 8;
+/// When more than this many creature pings are on screen, only the closest few / nearby draw full knockout cards.
+pub const CROWDED_CREATURE_THRESHOLD: usize = 4;
+pub const MAX_FULL_CARDS_WHEN_CROWDED: usize = 3;
+pub const FULL_CARD_CROWDED_DIST_M: f32 = 120.0;
 /// Cache TTLs that keep idle frames free of `FName::ToString` / `FMemory::Free` churn.
 pub const ACTION_MAPPINGS_TTL_MS: u64 = 2_000;
+pub const HOTBAR_CACHE_TTL_MS: u64 = 250;
 /// Backoff for resolving an out-of-replication-range creature ping's `FWeakObjectPtr`.
 pub const RESOLVE_BACKOFF_BASE_MS: u64 = 500;
 pub const RESOLVE_BACKOFF_MAX_MS: u64 = 4_000;
@@ -246,6 +256,14 @@ pub fn rough_ray_sphere_hit(
     perp_sq <= slack * slack
 }
 
+/// Crowded-base LOD: always show full knockout cards when `<= 4` creature pings exist,
+/// otherwise keep full cards for the closest 3 or any creature within 120 m.
+pub fn should_show_full_card(rank_by_dist: usize, total_creatures: usize, dist_m: f32) -> bool {
+    total_creatures <= CROWDED_CREATURE_THRESHOLD
+        || rank_by_dist < MAX_FULL_CARDS_WHEN_CROWDED
+        || dist_m <= FULL_CARD_CROWDED_DIST_M
+}
+
 /// Keeps at most `max_count` visible pings, always preserving local optimistic pings and newest entries.
 pub fn select_visible_pings(pings: &mut Vec<RenderPing>, max_count: usize) {
     if pings.len() <= max_count {
@@ -322,6 +340,19 @@ impl CreatureKind {
         }
     }
 
+    /// Status chip label shown in the creature taming card header.
+    pub fn card_chip_label(self) -> &'static str {
+        match self {
+            Self::Tamed => "TAMED",
+            Self::Ally => "ALLY",
+            Self::Enemy => "ENEMY",
+            Self::Unconscious => "UNCONSCIOUS",
+            Self::Alpha => "ALPHA",
+            Self::Hostile => "HOSTILE",
+            Self::Passive => "PASSIVE",
+        }
+    }
+
     /// Encodes `AShooterPlayerCameraManager::GetColorCodedStencil(EStencilAlliance, 1.0)`
     /// (`(31 << 3) | (alliance & 7)`) for vanilla `ESPMaterialOutline` / Awesome Spyglass `PP_OutlineEffect`:
     /// `1` = Green (Tribe), `5` = Cyan (Ally), `4` = Red (Enemy/Hostile/Alpha), `3` = Yellow (Passive), `2` = White (KO).
@@ -363,6 +394,22 @@ impl DinoSex {
             _ => Self::None,
         }
     }
+
+    pub fn badge_label(self) -> Option<&'static str> {
+        match self {
+            Self::Male => Some("M"),
+            Self::Female => Some("F"),
+            Self::None => None,
+        }
+    }
+
+    pub fn badge_color(self, alpha: f32) -> Color {
+        match self {
+            Self::Male => Color::hex(0x7CC4FF, alpha),
+            Self::Female => Color::hex(0xFF8FC7, alpha),
+            Self::None => palette::TEXT_MUTED.with_alpha(alpha),
+        }
+    }
 }
 
 /// Pure classifier combining `bUsesGender` and `bIsFemale`.
@@ -376,6 +423,59 @@ pub fn classify_dino_sex(uses_gender: bool, is_female: bool) -> DinoSex {
     }
 }
 
+/// How a wild creature is tamed, derived directly from `APrimalDinoCharacter` flags.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub enum TameMethod {
+    #[default]
+    Knockout,
+    Passive,
+    Special,
+    Untameable,
+}
+
+impl TameMethod {
+    pub fn wire(self) -> u8 {
+        match self {
+            Self::Untameable => 0,
+            Self::Knockout => 1,
+            Self::Passive => 2,
+            Self::Special => 3,
+        }
+    }
+
+    pub fn parse(raw: &str, default_method: Self) -> Self {
+        match raw.trim().to_ascii_lowercase().as_str() {
+            "1" | "true" | "t" | "yes" | "ko" | "knockout" => Self::Knockout,
+            "2" | "passive" | "waking" => Self::Passive,
+            "3" | "special" => Self::Special,
+            "0" | "false" | "f" | "no" | "none" => Self::Untameable,
+            _ => default_method,
+        }
+    }
+}
+
+/// Classifies a dino's taming method from its real `APrimalDinoCharacter` flags so passive tames
+/// (`bSupportWakingTame`) and special tames are never falsely labeled `"Untameable"`.
+pub fn classify_tame_method(
+    can_be_tamed: bool,
+    force_disable_taming: bool,
+    prevent_sleeping_tame: bool,
+    support_waking_tame: bool,
+    is_boss: bool,
+    kind: CreatureKind,
+) -> TameMethod {
+    if !can_be_tamed || force_disable_taming || is_boss || kind == CreatureKind::Alpha {
+        return TameMethod::Untameable;
+    }
+    if !prevent_sleeping_tame {
+        TameMethod::Knockout
+    } else if support_waking_tame {
+        TameMethod::Passive
+    } else {
+        TameMethod::Special
+    }
+}
+
 /// Pure knockout-tameability check: false for Alphas, Bosses, untameables, and passive-only tames.
 pub fn is_dino_knockout_tameable(
     can_be_tamed: bool,
@@ -384,11 +484,8 @@ pub fn is_dino_knockout_tameable(
     is_boss: bool,
     kind: CreatureKind,
 ) -> bool {
-    can_be_tamed
-        && !force_disable_taming
-        && !prevent_sleeping_tame
-        && !is_boss
-        && kind != CreatureKind::Alpha
+    classify_tame_method(can_be_tamed, force_disable_taming, prevent_sleeping_tame, false, is_boss, kind)
+        == TameMethod::Knockout
 }
 
 #[derive(Clone, Debug, PartialEq)]
@@ -401,6 +498,16 @@ pub struct CreatureTag {
     pub cur_torpor: f32,
     pub max_torpor: f32,
     pub tameable: bool,
+    pub tame_method: TameMethod,
+    /// Live `ReplicatedCurrentHealth` / `ReplicatedMaxHealth` (or `StatusComponent` fallback).
+    pub cur_health: f32,
+    pub max_health: f32,
+    /// What decides bola, net and trap holds, read live (None until the dino is in range).
+    pub capture: Option<CaptureFacts>,
+    /// Live `UClass` name (e.g. `BionicRex_Character_BP_C`) for data-driven food/kibble lookup.
+    pub class_name: String,
+    /// Live `APrimalDinoCharacter::bIsCarnivore` for modded/unlisted creature diet fallback.
+    pub is_carnivore: bool,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -501,16 +608,19 @@ pub fn decode_full(arg: &str) -> Option<DecodedPing> {
                 .and_then(|s| s.trim().parse::<f32>().ok())
                 .filter(|v| v.is_finite() && *v >= 0.0)
                 .unwrap_or(0.0);
-            let default_tameable =
-                !matches!(kind, CreatureKind::Alpha | CreatureKind::Tamed | CreatureKind::Ally | CreatureKind::Enemy);
-            let tameable = parts
+            let default_method = if matches!(
+                kind,
+                CreatureKind::Alpha | CreatureKind::Tamed | CreatureKind::Ally | CreatureKind::Enemy
+            ) {
+                TameMethod::Untameable
+            } else {
+                TameMethod::Knockout
+            };
+            let tame_method = parts
                 .get(idx + 5)
-                .map(|s| match s.trim().to_ascii_lowercase().as_str() {
-                    "1" | "true" | "t" | "yes" => true,
-                    "0" | "false" | "f" | "no" => false,
-                    _ => default_tameable,
-                })
-                .unwrap_or(default_tameable);
+                .map(|s| TameMethod::parse(s, default_method))
+                .unwrap_or(default_method);
+            let tameable = tame_method == TameMethod::Knockout;
             Some(CreatureTag {
                 dino_id1,
                 dino_id2,
@@ -520,6 +630,12 @@ pub fn decode_full(arg: &str) -> Option<DecodedPing> {
                 cur_torpor: 0.0,
                 max_torpor,
                 tameable,
+                tame_method,
+                cur_health: 0.0,
+                max_health: 0.0,
+                capture: None,
+                class_name: String::new(),
+                is_carnivore: kind == CreatureKind::Hostile,
             })
         });
 
@@ -575,9 +691,9 @@ pub fn encode_creature_send_cmd(
 }
 
 /// Formats a creature ping command with optional trailing taming metadata
-/// (`ping x y z rrggbb dur_s dino=id1:id2:kind:lv:name:sex:max_torpor:tameable`).
+/// (`ping x y z rrggbb dur_s dino=id1:id2:kind:lv:name:sex:max_torpor:tame_mode`).
 #[allow(clippy::too_many_arguments)]
-pub fn encode_creature_send_cmd_with_taming(
+pub fn encode_creature_send_cmd_with_mode(
     pos: [f32; 3],
     color_hex: &str,
     duration_s: u32,
@@ -588,7 +704,7 @@ pub fn encode_creature_send_cmd_with_taming(
     display_name: &str,
     sex: DinoSex,
     max_torpor: f32,
-    tameable: bool,
+    tame_method: TameMethod,
 ) -> String {
     let base = encode_creature_send_cmd(
         pos,
@@ -605,28 +721,108 @@ pub fn encode_creature_send_cmd_with_taming(
     } else {
         0
     };
-    let tame_flag = if tameable { 1 } else { 0 };
-    format!("{base}:{}:{torpor_int}:{tame_flag}", sex.wire())
+    format!("{base}:{}:{torpor_int}:{}", sex.wire(), tame_method.wire())
 }
 
-/// Cleans a UE4 dino Blueprint class name (e.g. `Rex_Character_BP_C`, `MegaRaptor_Character_BP_C`)
-/// into a readable species name (`Rex`, `Alpha Raptor`).
+/// Formats a creature ping command with optional trailing taming metadata
+/// (`ping x y z rrggbb dur_s dino=id1:id2:kind:lv:name:sex:max_torpor:tameable`).
+#[allow(clippy::too_many_arguments)]
+pub fn encode_creature_send_cmd_with_taming(
+    pos: [f32; 3],
+    color_hex: &str,
+    duration_s: u32,
+    dino_id1: u32,
+    dino_id2: u32,
+    kind: CreatureKind,
+    level: u32,
+    display_name: &str,
+    sex: DinoSex,
+    max_torpor: f32,
+    tameable: bool,
+) -> String {
+    encode_creature_send_cmd_with_mode(
+        pos,
+        color_hex,
+        duration_s,
+        dino_id1,
+        dino_id2,
+        kind,
+        level,
+        display_name,
+        sex,
+        max_torpor,
+        if tameable { TameMethod::Knockout } else { TameMethod::Untameable },
+    )
+}
+
+/// True ONLY for real ARK Alpha/Boss Blueprint class names (`MegaRaptor`, `MegaRex`,
+/// `MegaMegalodon`, `*Alpha*`, `*Boss*`), never for normal tameable `Mega*` species
+/// (`Megalodon`, `Megatherium`, `Megalosaurus`, `Megaloceros`, `Megalania`, `Megachelon`).
+pub fn is_alpha_class_name(class_name: &str) -> bool {
+    let stem = class_name
+        .trim()
+        .rsplit('/')
+        .next()
+        .unwrap_or(class_name.trim());
+    let stem = stem.rsplit('.').next().unwrap_or(stem);
+    let mega_alpha = stem
+        .strip_prefix("Mega")
+        .is_some_and(|rest| rest.chars().next().is_some_and(|c| c.is_ascii_uppercase()));
+    let lo = stem.to_ascii_lowercase();
+    mega_alpha || lo.contains("alpha") || lo.contains("boss")
+}
+
+/// Cleans a UE4 dino Blueprint class name (e.g. `Rex_Character_BP_C`, `MegaRaptor_Character_BP_C`,
+/// `BionicRex_Character_BP_C`, `Raptor_Character_BP_AB_C`, `Rex_Character_BP_Volcano_C`,
+/// `Para_Character_BP_Eden_C`) into a readable species name (`Rex`, `Alpha Raptor`, `Tek Rex`,
+/// `Aberrant Raptor`, `X-Rex`, `R-Para`).
 pub fn clean_species_name(raw: &str) -> String {
     let mut s = raw.trim();
-    for suffix in ["_Character_BP_C", "_Character_BP", "Character_BP_C", "_BP_C", "_C"] {
-        if let Some(stripped) = s.strip_suffix(suffix) {
-            s = stripped;
-            break;
-        }
+    if let Some(after_slash) = s.rsplit('/').next() {
+        s = after_slash;
     }
-    let alpha_prefix = s
-        .strip_prefix("Mega")
-        .filter(|rest| rest.chars().next().is_some_and(|c| c.is_ascii_uppercase()));
-    let owned = if let Some(rest) = alpha_prefix {
-        format!("Alpha {rest}")
+    if let Some(after_dot) = s.rsplit('.').next() {
+        s = after_dot;
+    }
+    s = s.strip_suffix("_C").unwrap_or(s);
+    let (base, variant) = if let Some(idx) = s.find("_Character_BP") {
+        let rest = s[idx + "_Character_BP".len()..].trim_matches('_');
+        (&s[..idx], rest)
+    } else if let Some(idx) = s.find("Character_BP") {
+        let rest = s[idx + "Character_BP".len()..].trim_matches('_');
+        (&s[..idx], rest)
     } else {
-        s.to_string()
+        (s.strip_suffix("_BP").unwrap_or(s), "")
     };
+
+    let (prefix, core) = if let Some(rest) = base
+        .strip_prefix("Mega")
+        .filter(|r| r.chars().next().is_some_and(|c| c.is_ascii_uppercase()))
+    {
+        ("Alpha ", rest)
+    } else if let Some(rest) = base
+        .strip_prefix("Bionic")
+        .filter(|r| r.chars().next().is_some_and(|c| c.is_ascii_uppercase()))
+    {
+        ("Tek ", rest)
+    } else {
+        ("", base)
+    };
+
+    let var_prefix = match variant.to_ascii_lowercase().as_str() {
+        "" => "",
+        "ab" | "aberrant" => "Aberrant ",
+        "bog" | "ocean" | "volcano" | "snow" | "lunar" => "X-",
+        "eden" | "rockwell" | "gen2" => "R-",
+        "corrupt" | "corrupted" => "Corrupted ",
+        "fire" => "Fire ",
+        "ice" => "Ice ",
+        "poison" => "Poison ",
+        "lightning" => "Lightning ",
+        _ => "",
+    };
+
+    let owned = format!("{var_prefix}{prefix}{core}");
     owned
         .replace('_', " ")
         .split_whitespace()
@@ -675,15 +871,9 @@ pub fn classify_creature_status(input: DinoStatusInput<'_>) -> CreatureKind {
         return if input.is_allied { CreatureKind::Ally } else { CreatureKind::Tamed };
     }
 
-    // 3. Wild Alpha / Boss creatures.
+    // 3. Wild Alpha / Boss creatures (never match normal tameable `Megalodon` / `Megatherium` / etc.).
     let desc_lo = input.descriptive.to_ascii_lowercase();
-    let cls_lo = input.class_name.to_ascii_lowercase();
-    if input.is_boss
-        || desc_lo.contains("alpha")
-        || cls_lo.starts_with("mega")
-        || cls_lo.contains("alpha")
-        || cls_lo.contains("boss")
-    {
+    if input.is_boss || desc_lo.contains("alpha") || is_alpha_class_name(input.class_name) {
         return CreatureKind::Alpha;
     }
 
@@ -1181,6 +1371,7 @@ struct State {
     local_name: String,
     key_down: bool,
     queued_map_pings: Vec<[f32; 3]>,
+    taming_rates: TamingRates,
 }
 
 static STATE: Mutex<State> = Mutex::new(State {
@@ -1194,6 +1385,12 @@ static STATE: Mutex<State> = Mutex::new(State {
     local_name: String::new(),
     key_down: false,
     queued_map_pings: Vec::new(),
+    taming_rates: TamingRates {
+        taming_speed: 1.0,
+        dino_food_drain: 1.0,
+        wild_food_drain: 1.0,
+        wild_torpor_drain: 1.0,
+    },
 });
 
 struct ActionMappingsCache {
@@ -1211,8 +1408,17 @@ struct FrameGateCache {
     gate: PingGateState,
 }
 
+struct HotbarCache {
+    pc: usize,
+    inv_ptr: usize,
+    slot_ptrs: [usize; 10],
+    fetched_at: Instant,
+    weapons: Vec<HotbarWeapon>,
+}
+
 static ACTION_MAPPINGS_CACHE: Mutex<Option<ActionMappingsCache>> = Mutex::new(None);
 static FRAME_GATE_CACHE: Mutex<Option<FrameGateCache>> = Mutex::new(None);
+static HOTBAR_CACHE: Mutex<Option<HotbarCache>> = Mutex::new(None);
 static BENCH_TRIGGER: AtomicBool = AtomicBool::new(false);
 static LAST_DRAWN_ID: AtomicU32 = AtomicU32::new(0);
 static LOGGED_DRAWN_IDS: Mutex<Vec<u64>> = Mutex::new(Vec::new());
@@ -1356,6 +1562,36 @@ pub fn install() {
     crate::log("pings: crosshair Weapon/PawnMesh/capsule dino detection + status-colored 3D CustomDepth & HUD brackets ready");
 }
 
+/// Converts `"Lv 145 Rex"` into `"Rex  Lv 145"` for crisp taming card headers while preserving
+/// custom labels that do not begin with `"Lv "`.
+pub fn format_card_title(label: &str) -> String {
+    let trimmed = label.trim();
+    if let Some(rest) = trimmed.strip_prefix("Lv ") {
+        if let Some((lv, species)) = rest.split_once(' ') {
+            if !lv.is_empty() && lv.bytes().all(|b| b.is_ascii_digit()) && !species.trim().is_empty() {
+                return format!("{}  Lv {lv}", species.trim());
+            }
+        }
+    }
+    if trimmed.is_empty() {
+        "Creature".to_string()
+    } else {
+        trimmed.to_string()
+    }
+}
+
+/// Extracts `(level, species_display)` from a ping label such as `"Lv 145 Tek Rex"`.
+fn parse_label_level_and_species(label: &str) -> (u32, &str) {
+    let trimmed = label.trim();
+    if let Some(rest) = trimmed.strip_prefix("Lv ")
+        && let Some((lv_s, species)) = rest.split_once(' ')
+        && let Ok(lv) = lv_s.parse::<u32>()
+    {
+        return (lv, species.trim());
+    }
+    (0, trimmed)
+}
+
 /// Replaces the `"Lv <N>"` prefix in `label` if the creature's live level changed (e.g. post-tame).
 fn update_label_level(label: &mut String, live_level: u32) {
     if live_level == 0 {
@@ -1372,6 +1608,121 @@ fn update_label_level(label: &mut String, live_level: u32) {
 
 /// Positions the compact dino taming card cleanly to the right of the dino's corner brackets
 /// (or neatly above when near the right viewport edge) so it NEVER covers the dino body or crosshair.
+pub fn layout_taming_card(
+    bracket: CreatureBracket,
+    card_w: f32,
+    card_h: f32,
+    clip_x: f32,
+    clip_y: f32,
+) -> (f32, f32) {
+    let margin = 12.0;
+    let right_x = bracket.cx + bracket.half_w + 10.0;
+    if right_x + card_w + margin <= clip_x {
+        let y = (bracket.cy - card_h * 0.5).clamp(margin, (clip_y - card_h - margin).max(margin));
+        (right_x, y)
+    } else {
+        let x = (bracket.cx - card_w * 0.5).clamp(margin, (clip_x - card_w - margin).max(margin));
+        let above_y = bracket.cy - bracket.half_h - card_h - 24.0;
+        let y = if above_y >= margin {
+            above_y
+        } else {
+            (bracket.cy + bracket.half_h + 10.0).min((clip_y - card_h - margin).max(margin))
+        };
+        (x, y)
+    }
+}
+
+/// Builds the card beside a pinged dino (`ark_ui::tame_card`) from what the ping and the live
+/// actor read say, including knockout shots / passive-tame indicator, captures, and preferred food/kibble.
+pub fn creature_card(
+    creature: &CreatureTag,
+    dist_text: &str,
+    accent: Color,
+    hotbar: &[HotbarWeapon],
+    rates: TamingRates,
+) -> Card {
+    let wild = matches!(creature.kind, CreatureKind::Hostile | CreatureKind::Passive);
+    let holds = || creature.capture.as_ref().map(tame_card::captures).unwrap_or_default();
+    let (level, species_display) = parse_label_level_and_species(&creature.label);
+
+    let effective_method = if creature.kind == CreatureKind::Alpha {
+        TameMethod::Untameable
+    } else if creature.tame_method == TameMethod::Knockout && !creature.tameable {
+        TameMethod::Untameable
+    } else {
+        creature.tame_method
+    };
+
+    let row = if creature.kind == CreatureKind::Unconscious {
+        Some(Row::Unconscious(if creature.max_torpor > 0.5 {
+            format!("UNCONSCIOUS  Torpor {:.0} / {:.0}", creature.cur_torpor.max(0.0), creature.max_torpor)
+        } else {
+            "UNCONSCIOUS".to_string()
+        }))
+    } else if wild {
+        match effective_method {
+            TameMethod::Knockout => Some(Row::Tranq {
+                shots: tame_card::tranq_shots(creature.cur_torpor, creature.max_torpor, hotbar),
+                captures: holds(),
+            }),
+            TameMethod::Passive => Some(Row::Passive { captures: holds() }),
+            TameMethod::Special => Some(Row::Special { captures: holds() }),
+            TameMethod::Untameable => Some(Row::Untameable { captures: holds() }),
+        }
+    } else if creature.kind == CreatureKind::Alpha {
+        Some(Row::Untameable { captures: holds() })
+    } else {
+        None
+    };
+
+    let show_food = (creature.kind == CreatureKind::Unconscious && effective_method != TameMethod::Untameable)
+        || (wild && matches!(effective_method, TameMethod::Knockout | TameMethod::Passive));
+    let tame_line = if show_food {
+        let summary = tame_data::estimate_taming(
+            &creature.class_name,
+            species_display,
+            level.max(1),
+            creature.is_carnivore,
+            creature.max_torpor,
+            rates,
+        );
+        Some(summary.format_line(effective_method == TameMethod::Passive))
+    } else {
+        None
+    };
+
+    let ratio = |cur: f32, max: f32| (max.is_finite() && max > 0.5 && cur.is_finite()).then(|| (cur / max).clamp(0.0, 1.0));
+    Card {
+        title: format_card_title(&creature.label),
+        sex: creature.sex.badge_label().map(|l| (l, creature.sex.badge_color(1.0))),
+        chip: creature.kind.card_chip_label(),
+        accent,
+        dist: dist_text.to_string(),
+        row,
+        tame_line,
+        health: ratio(creature.cur_health, creature.max_health),
+        torpor: ratio(creature.cur_torpor, creature.max_torpor),
+    }
+}
+
+#[allow(clippy::too_many_arguments)]
+fn draw_creature_taming_card(
+    list: &mut DrawList,
+    bracket: CreatureBracket,
+    creature: &CreatureTag,
+    dist_text: &str,
+    accent: Color,
+    fade: f32,
+    scale: f32,
+    hotbar: &[HotbarWeapon],
+    rates: TamingRates,
+) {
+    let card = creature_card(creature, dist_text, accent, hotbar, rates);
+    let (w, h) = tame_card::size(list, &card, scale);
+    let (x, y) = layout_taming_card(bracket, w, h, list.clip_x, list.clip_y);
+    tame_card::draw(list, &card, x, y, w, h, fade, scale);
+}
+
 /// Pure platform-independent ping renderer emitting `DrawCmd` primitives into `DrawList`
 /// (shared identically between live UE4 `AShooterHUD::DrawHUD` and offline tests).
 ///
@@ -1385,6 +1736,8 @@ pub fn draw_render_pings_to_list(
     vp: &[[f32; 4]; 4],
     player_pos: Option<[f32; 3]>,
     cfg: &PingSettings,
+    hotbar: &[HotbarWeapon],
+    rates: TamingRates,
 ) -> Vec<(Ping, f32, f32, String)> {
     if pings.is_empty() {
         return Vec::new();
@@ -1393,6 +1746,7 @@ pub fn draw_render_pings_to_list(
         rp: &'a RenderPing,
         proj: ProjectedPing,
         bracket: Option<CreatureBracket>,
+        metres: f32,
         dist_text: String,
         fade: f32,
         fill: Color,
@@ -1402,6 +1756,7 @@ pub fn draw_render_pings_to_list(
     }
     let scale = cfg.scale.clamp(0.6, 2.0);
     let mut prepared: Vec<Prepared<'_>> = Vec::with_capacity(pings.len());
+    let mut creature_dists: Vec<(usize, f32)> = Vec::new();
 
     for rp in pings {
         let p = &rp.active.ping;
@@ -1439,10 +1794,14 @@ pub fn draw_render_pings_to_list(
             ),
             _ => None,
         };
+        if matches!(proj, ProjectedPing::OnScreen { .. }) && rp.creature.is_some() {
+            creature_dists.push((prepared.len(), metres));
+        }
         prepared.push(Prepared {
             rp,
             proj,
             bracket,
+            metres,
             dist_text,
             fade,
             fill,
@@ -1453,6 +1812,14 @@ pub fn draw_render_pings_to_list(
     }
     if prepared.is_empty() {
         return Vec::new();
+    }
+
+    // Rank on-screen creature pings by distance so crowded bases only render the closest few full cards.
+    creature_dists.sort_by(|a, b| a.1.total_cmp(&b.1));
+    let total_creatures = creature_dists.len();
+    let mut dist_rank = vec![usize::MAX; prepared.len()];
+    for (rank, (idx, _)) in creature_dists.iter().enumerate() {
+        dist_rank[*idx] = rank;
     }
 
     list.cmds.reserve(prepared.len() * 6);
@@ -1486,26 +1853,52 @@ pub fn draw_render_pings_to_list(
         }
     }
 
-    // Pass 2: who pinged and how far, and off-screen edge captions. A creature is only highlighted:
-    // what it is belongs to the Dino Books.
-    for pr in &prepared {
+    // Pass 2: text labels, knockout/taming cards (LOD-gated when crowded), and off-screen edge captions.
+    for (i, pr) in prepared.iter().enumerate() {
         let p = &pr.rp.active.ping;
         let age = pr.rp.active.age_s;
         match pr.proj {
             ProjectedPing::OnScreen { x, y } => {
-                if let Some(bracket) = pr.bracket {
-                    let said = if p.by.is_empty() { pr.dist_text.clone() } else { format!("{}  {}", p.by, pr.dist_text) };
-                    list.draw_styled_text(
-                        bracket.cx,
-                        bracket.cy + bracket.half_h + 11.0 * scale,
-                        &said,
-                        TextStyle::HudShadowed,
-                        FontKind::Small,
-                        0.68 * scale,
-                        pr.dist_col,
-                        TextAlign::Center,
-                        true,
-                    );
+                if let (Some(creature), Some(bracket)) = (&pr.rp.creature, pr.bracket) {
+                    if should_show_full_card(dist_rank[i], total_creatures, pr.metres) {
+                        draw_creature_taming_card(
+                            list,
+                            bracket,
+                            creature,
+                            &pr.dist_text,
+                            pr.fill,
+                            pr.fade,
+                            scale,
+                            hotbar,
+                            rates,
+                        );
+                    } else {
+                        let compact = format!("{}  {}", creature.label, pr.dist_text);
+                        list.draw_styled_text(
+                            bracket.cx,
+                            bracket.cy - bracket.half_h - 20.0 * scale,
+                            &compact,
+                            TextStyle::UiSemiBold,
+                            FontKind::Small,
+                            0.74 * scale,
+                            pr.text_col,
+                            TextAlign::Center,
+                            true,
+                        );
+                    }
+                    if !p.by.is_empty() {
+                        list.draw_styled_text(
+                            bracket.cx,
+                            bracket.cy + bracket.half_h + 11.0 * scale,
+                            &p.by,
+                            TextStyle::HudShadowed,
+                            FontKind::Small,
+                            0.68 * scale,
+                            pr.dist_col,
+                            TextAlign::Center,
+                            true,
+                        );
+                    }
                     drawn.push((p.clone(), bracket.cx, bracket.cy, pr.dist_text.clone()));
                 } else {
                     let bob = (age * 4.5).sin().abs() * 3.5 * scale;
@@ -1543,7 +1936,9 @@ pub fn draw_render_pings_to_list(
                     let nudge_y = (list.clip_y * 0.5 - y).signum() * 14.0;
                     let lx = (x + nudge_x).clamp(48.0, list.clip_x - 48.0);
                     let ly = (y + nudge_y).clamp(24.0, list.clip_y - 24.0);
-                    let edge_lbl = if p.by.is_empty() {
+                    let edge_lbl = if let Some(creature) = &pr.rp.creature {
+                        format!("{}  {}", creature.label, pr.dist_text)
+                    } else if p.by.is_empty() {
                         pr.dist_text.clone()
                     } else {
                         format!("{}  {}", p.by, pr.dist_text)
@@ -1584,7 +1979,7 @@ pub fn draw_pings_to_list(
             bounds: CreatureBounds::default(),
         })
         .collect();
-    draw_render_pings_to_list(list, &wrapped, vp, player_pos, cfg)
+    draw_render_pings_to_list(list, &wrapped, vp, player_pos, cfg, &[], TamingRates::default())
 }
 
 unsafe fn read_actor_bounds(actor: *const c_void) -> CreatureBounds {
@@ -1642,6 +2037,122 @@ unsafe fn apply_custom_depth_outline(f: &TraceFns, mesh: *mut c_void, enable: bo
 /// updates EVERY active creature ping straight from the matching live replicated
 /// `APrimalDinoCharacter` in `UWorld` (zero work when no creature ping or outline is active,
 /// zero cached raw actor pointers across frames).
+/// What decides a bola, net or trap hold on `actor` (see `ark_ui::tame_card::captures`).
+fn read_capture_facts(actor: *mut c_void, is_boss: bool) -> CaptureFacts {
+    use crate::wheel::game::obj;
+    let Some(a) = obj(actor as usize) else { return CaptureFacts::default() };
+    let bit = |off: usize, mask: u32| a.read_at::<u8>(off).is_some_and(|b| u32::from(b) & mask != 0);
+    let finite = |v: Option<f32>| v.filter(|v| v.is_finite()).unwrap_or(0.0);
+    let movement = a.read_at::<usize>(ACharacter_CharacterMovement).and_then(obj);
+    CaptureFacts {
+        drag_weight: finite(a.read_at(APrimalCharacter_DragWeight)),
+        movement_mass: finite(movement.and_then(|m| m.read_at(UCharacterMovementComponent_Mass))),
+        is_boss,
+        prevents_all_buffs: bit(APrimalCharacter_bPreventAllBuffs, APrimalCharacter_bPreventAllBuffs_MASK),
+        ignores_traps: bit(APrimalCharacter_bIgnoreAllImmobilizationTraps, APrimalCharacter_bIgnoreAllImmobilizationTraps_MASK)
+            || bit(APrimalCharacter_bPreventImmobilization, APrimalCharacter_bPreventImmobilization_MASK),
+    }
+}
+
+/// Reads `(cur_torpor, max_torpor, cur_health, max_health)` from replicated fields on `actor`,
+/// falling back to `MyCharacterStatusComponent::CurrentStatusValues` / `MaxStatusValues`
+/// (index 0 = Health, index 2 = Torpidity) when replicated values are 0 or unpopulated.
+unsafe fn read_torpor_and_health(actor: *const c_void, status: *const c_void) -> (f32, f32, f32, f32) {
+    let mut cur_torpor: f32 = unsafe { read(actor, APRIMAL_CHAR_REP_TORPOR_OFF) };
+    let mut max_torpor: f32 = unsafe { read(actor, APRIMAL_CHAR_REP_MAX_TORPOR_OFF) };
+    let mut cur_health: f32 = unsafe { read(actor, APrimalCharacter_ReplicatedCurrentHealth) };
+    let mut max_health: f32 = unsafe { read(actor, APrimalCharacter_ReplicatedMaxHealth) };
+    if GamePtr::<c_void>::from_ptr(status).is_some() {
+        let need_torpor = !max_torpor.is_finite() || max_torpor <= 0.5;
+        let need_health = !max_health.is_finite() || max_health <= 0.5;
+        if need_torpor || need_health {
+            let max_vals: [f32; 12] = unsafe { read(status, UPrimalCharacterStatusComponent_MaxStatusValues) };
+            let cur_vals: [f32; 12] = unsafe { read(status, UPrimalCharacterStatusComponent_CurrentStatusValues) };
+            if need_torpor && max_vals[2].is_finite() && max_vals[2] > 0.5 {
+                max_torpor = max_vals[2];
+                if (!cur_torpor.is_finite() || cur_torpor <= 0.0) && cur_vals[2].is_finite() && cur_vals[2] >= 0.0 {
+                    cur_torpor = cur_vals[2];
+                }
+            }
+            if need_health && max_vals[0].is_finite() && max_vals[0] > 0.5 {
+                max_health = max_vals[0];
+                if (!cur_health.is_finite() || cur_health <= 0.0) && cur_vals[0].is_finite() && cur_vals[0] >= 0.0 {
+                    cur_health = cur_vals[0];
+                }
+            }
+        }
+    }
+    let clean = |v: f32| if v.is_finite() && v > 0.0 { v } else { 0.0 };
+    (clean(cur_torpor), clean(max_torpor), clean(cur_health), clean(max_health))
+}
+
+/// `EPrimalItemStat::WeaponDamagePercent`, the stat `AShooterWeapon::GetWeaponDamageMultiplier`
+/// asks `UPrimalItem::GetItemStatModifier` for.
+const ITEM_STAT_WEAPON_DAMAGE: i32 = 3;
+/// Hotbar slots (`UPrimalInventoryComponent::ItemSlots`, keys 1..0).
+const HOTBAR_SLOTS: i32 = 10;
+type ItemStatModifierFn = unsafe extern "system" fn(*mut c_void, i32) -> f32;
+
+/// The bows, crossbows and longnecks on the local player's hotbar, with their damage multiplier
+/// and quality (game thread). Cached for `HOTBAR_CACHE_TTL_MS` or until any hotbar slot pointer changes
+/// so creature pings never call `FName::ToString` + `FMemory::Free` 10× per frame.
+unsafe fn hotbar_tranq_weapons(f: &TraceFns, pc: *mut c_void) -> Vec<HotbarWeapon> {
+    use crate::wheel::game::{class_of, obj, player_character, read_tarray};
+    let Some(inv) = player_character(pc)
+        .and_then(|ch| ch.read_at::<usize>(AShooterCharacter_MyInventoryComponent))
+        .and_then(obj)
+    else {
+        return Vec::new();
+    };
+    let Some((data, num)) = read_tarray(inv, UPrimalInventoryComponent_ItemSlots, HOTBAR_SLOTS) else {
+        return Vec::new();
+    };
+    let mut slot_ptrs = [0usize; 10];
+    for (i, slot) in slot_ptrs.iter_mut().take((num as usize).min(10)).enumerate() {
+        *slot = obj(data + i * 8).and_then(|p| p.read_at::<usize>(0)).unwrap_or(0);
+    }
+    let now = Instant::now();
+    if let Ok(cache) = HOTBAR_CACHE.try_lock()
+        && let Some(c) = cache.as_ref()
+        && c.pc == (pc as usize)
+        && c.inv_ptr == inv.addr()
+        && c.slot_ptrs == slot_ptrs
+        && now.saturating_duration_since(c.fetched_at).as_millis() as u64 <= HOTBAR_CACHE_TTL_MS
+    {
+        return c.weapons.clone();
+    }
+    let mut out = Vec::new();
+    for &item_addr in slot_ptrs.iter().take((num as usize).min(10)) {
+        let Some(item) = obj(item_addr) else {
+            continue;
+        };
+        let Some(class) = obj(class_of(item)) else { continue };
+        let Some(fname) = GamePtr::<u8>::new(class.addr() + UObjectBase_Name) else { continue };
+        let name = unsafe { read_fname(f, fname.as_ptr()) };
+        let Some(weapon) = TranqWeapon::from_item_class(&name) else { continue };
+        let Some(stat) = item
+            .vcall::<usize>(crate::game::slot::UPrimalItem_GetItemStatModifier * 8)
+            .and_then(GameFn::<ItemStatModifierFn>::from_addr)
+            .map(GameFn::as_fn)
+        else {
+            continue;
+        };
+        let damage_mult = unsafe { stat(item.as_mut_ptr().cast(), ITEM_STAT_WEAPON_DAMAGE) };
+        let quality = item.read_at::<u8>(UPrimalItem_ItemQualityIndex).unwrap_or(0);
+        out.push(HotbarWeapon { weapon, damage_mult, quality });
+    }
+    if let Ok(mut cache) = HOTBAR_CACHE.try_lock() {
+        *cache = Some(HotbarCache {
+            pc: pc as usize,
+            inv_ptr: inv.addr(),
+            slot_ptrs,
+            fetched_at: now,
+            weapons: out.clone(),
+        });
+    }
+    out
+}
+
 /// One-shot lookup returning the `FWeakObjectPtr` (`[ObjectIndex, ObjectSerialNumber]`) of a
 /// live dino matching `(dino_id1, dino_id2)` (or closest alive within 6.5 m if IDs are 0).
 /// Only called once when a *remote* creature ping arrives (or on exponential backoff when out of
@@ -1757,8 +2268,8 @@ unsafe fn refresh_single_creature_entry(
     let team: i32 = unsafe { read(actor, AActor_TargetingTeam) };
     let is_sleeping =
         (unsafe { read::<u8>(actor, APRIMAL_CHAR_B_IS_SLEEPING_OFF) } & APRIMAL_CHAR_B_IS_SLEEPING_MASK) != 0;
-    let cur_torpor: f32 = unsafe { read(actor, APRIMAL_CHAR_REP_TORPOR_OFF) };
-    let max_torpor: f32 = unsafe { read(actor, APRIMAL_CHAR_REP_MAX_TORPOR_OFF) };
+    let status: *const c_void = unsafe { read(actor, APrimalDinoCharacter_MyCharacterStatusComponent) };
+    let (cur_torpor, max_torpor, cur_health, max_health) = unsafe { read_torpor_and_health(actor, status) };
     let flags_14e4: u32 = unsafe { read(actor, DINO_B_IS_FEMALE_OFF) };
     let flags_14f0: u32 = unsafe { read(actor, DINO_B_USES_GENDER_OFF) };
     let flags_14f8: u32 = unsafe { read(actor, DINO_B_PREVENT_SLEEPING_TAME_OFF) };
@@ -1769,8 +2280,8 @@ unsafe fn refresh_single_creature_entry(
     let is_female = (flags_14e4 & DINO_B_IS_FEMALE_MASK) != 0;
     let can_be_tamed = (flags_14e4 & DINO_B_CAN_BE_TAMED_MASK) != 0;
     let prevent_sleeping_tame = (flags_14f8 & DINO_B_PREVENT_SLEEPING_TAME_MASK) != 0;
+    let support_waking_tame = (flags_14f8 & DINO_B_SUPPORT_WAKING_TAME_MASK) != 0;
     let force_disable_taming = (flags_1500 & DINO_B_FORCE_DISABLE_TAMING_MASK) != 0;
-    let status: *const c_void = unsafe { read(actor, APrimalDinoCharacter_MyCharacterStatusComponent) };
     let level = if (status as usize) >= 0x10000 {
         let base = unsafe { read::<i32>(status, UPrimalCharacterStatusComponent_BaseCharacterLevel) }.max(0) as u32;
         let extra = unsafe { read::<u16>(status, UPrimalCharacterStatusComponent_ExtraCharacterLevel) } as u32;
@@ -1784,7 +2295,21 @@ unsafe fn refresh_single_creature_entry(
     if max_torpor.is_finite() && max_torpor > 0.0 {
         tag.max_torpor = max_torpor;
     }
+    if cur_health.is_finite() && max_health.is_finite() && max_health > 0.0 {
+        tag.cur_health = cur_health.max(0.0);
+        tag.max_health = max_health;
+    }
+    tag.is_carnivore = is_carnivore;
     tag.sex = classify_dino_sex(uses_gender, is_female);
+    tag.capture = Some(read_capture_facts(actor, is_boss));
+    if tag.class_name.is_empty()
+        && let Some(f) = FNS.get()
+        && let Some(a_obj) = crate::wheel::game::obj(actor as usize)
+        && let Some(cls) = crate::wheel::game::obj(crate::wheel::game::class_of(a_obj))
+        && let Some(fname) = GamePtr::<u8>::new(cls.addr() + UObjectBase_Name)
+    {
+        tag.class_name = unsafe { read_fname(f, fname.as_ptr()) };
+    }
     update_label_level(&mut tag.label, level);
     let torpor_ratio = if cur_torpor.is_finite() && max_torpor.is_finite() && max_torpor > 1.0 {
         (cur_torpor / max_torpor).clamp(0.0, 1.0)
@@ -1806,13 +2331,15 @@ unsafe fn refresh_single_creature_entry(
             CreatureKind::Passive
         };
     }
-    tag.tameable = is_dino_knockout_tameable(
+    tag.tame_method = classify_tame_method(
         can_be_tamed,
         force_disable_taming,
         prevent_sleeping_tame,
+        support_waking_tame,
         is_boss,
         tag.kind,
     );
+    tag.tameable = tag.tame_method == TameMethod::Knockout;
     let mesh: *mut c_void = unsafe { read(actor, ACharacter_Mesh) };
     ((mesh as usize) >= 0x10000).then_some((mesh, tag.kind.stencil_value()))
 }
@@ -2014,8 +2541,13 @@ pub unsafe fn draw_on_hud(ctx: &CanvasCtx) {
         return;
     };
     let me = player_location(pc);
+    let hotbar = match FNS.get() {
+        Some(f) if pings.iter().any(|p| p.creature.is_some()) => unsafe { hotbar_tranq_weapons(f, pc) },
+        _ => Vec::new(),
+    };
+    let rates = STATE.try_lock().map_or_else(|_| TamingRates::default(), |st| st.taming_rates);
     let mut list = DrawList::new(ctx.clip_x, ctx.clip_y);
-    let drawn = draw_render_pings_to_list(&mut list, &pings, &vp, me, &cfg);
+    let drawn = draw_render_pings_to_list(&mut list, &pings, &vp, me, &cfg, &hotbar, rates);
     ctx.submit_draw_list(&list);
 
     if !drawn.is_empty() {
@@ -2116,6 +2648,17 @@ pub fn on_message(verb: &str, arg: &str) {
                         if incoming.sex == DinoSex::None && prev.sex != DinoSex::None {
                             incoming.sex = prev.sex;
                         }
+                        if incoming.cur_health <= 0.0 && prev.cur_health > 0.0 {
+                            incoming.cur_health = prev.cur_health;
+                            incoming.max_health = prev.max_health;
+                        }
+                        if incoming.capture.is_none() {
+                            incoming.capture = prev.capture;
+                        }
+                        if incoming.class_name.is_empty() && !prev.class_name.is_empty() {
+                            incoming.class_name = prev.class_name.clone();
+                            incoming.is_carnivore = prev.is_carnivore;
+                        }
                         if prev.kind == CreatureKind::Unconscious {
                             incoming.kind = prev.kind;
                         }
@@ -2201,8 +2744,34 @@ pub fn on_message(verb: &str, arg: &str) {
                 st.pings.retain(|e| e.ping.id != id);
             }
         }
+        "ping_rates" => {
+            if let Some(rates) = decode_rates(arg) {
+                st.taming_rates = rates;
+            }
+        }
         _ => {}
     }
+}
+
+/// Decodes server `ping_rates <tame>|<food>|<wild_food>|<wild_torpor>` payload.
+pub fn decode_rates(arg: &str) -> Option<TamingRates> {
+    let mut parts = arg.trim().split('|');
+    let taming_speed = parts.next()?.trim().parse::<f32>().ok()?;
+    let dino_food_drain = parts.next()?.trim().parse::<f32>().ok()?;
+    let wild_food_drain = parts.next()?.trim().parse::<f32>().ok()?;
+    let wild_torpor_drain = parts.next()?.trim().parse::<f32>().ok()?;
+    if !taming_speed.is_finite() || taming_speed <= 0.0 {
+        return None;
+    }
+    Some(
+        TamingRates {
+            taming_speed,
+            dino_food_drain,
+            wild_food_drain,
+            wild_torpor_drain,
+        }
+        .sanitized(),
+    )
 }
 
 /// Why the middle-mouse hold wheel may not open now, None when it may. Game thread.
@@ -2285,7 +2854,13 @@ fn build_optimistic_entry(
             sex: c.sex,
             cur_torpor: c.cur_torpor,
             max_torpor: c.max_torpor,
-            tameable: c.tameable,
+            tameable: c.tame_method == TameMethod::Knockout,
+            tame_method: c.tame_method,
+            cur_health: c.cur_health,
+            max_health: c.max_health,
+            capture: Some(c.capture),
+            class_name: c.class_name.clone(),
+            is_carnivore: c.is_carnivore,
         };
         (c.center, Some(tag), c.weak_actor, c.bounds, true, c.source)
     } else {
@@ -2329,7 +2904,7 @@ fn build_optimistic_entry(
 fn encode_aim_send_cmd(aim: &CapturedAim, cfg: &PingSettings) -> Option<(String, Option<(u32, u32)>, [f32; 3], &'static str)> {
     if let Some(c) = &aim.creature {
         Some((
-            encode_creature_send_cmd_with_taming(
+            encode_creature_send_cmd_with_mode(
                 c.center,
                 c.kind.accent_hex(),
                 cfg.duration_s,
@@ -2340,7 +2915,7 @@ fn encode_aim_send_cmd(aim: &CapturedAim, cfg: &PingSettings) -> Option<(String,
                 &c.display,
                 c.sex,
                 c.max_torpor,
-                c.tameable,
+                c.tame_method,
             ),
             Some((c.dino_id1, c.dino_id2)),
             c.center,
@@ -2635,12 +3210,17 @@ struct TracedCreature {
     kind: CreatureKind,
     level: u32,
     display: String,
+    class_name: String,
+    is_carnivore: bool,
     sex: DinoSex,
     cur_torpor: f32,
     max_torpor: f32,
+    cur_health: f32,
+    max_health: f32,
+    capture: CaptureFacts,
     bounds: CreatureBounds,
     weak_actor: Option<[i32; 2]>,
-    tameable: bool,
+    tame_method: TameMethod,
     center: [f32; 3],
     source: &'static str,
 }
@@ -2756,10 +3336,11 @@ unsafe fn inspect_dino_actor(
 
     let is_sleeping =
         (unsafe { read::<u8>(actor, APRIMAL_CHAR_B_IS_SLEEPING_OFF) } & APRIMAL_CHAR_B_IS_SLEEPING_MASK) != 0;
-    let cur_torpor: f32 = unsafe { read(actor, APRIMAL_CHAR_REP_TORPOR_OFF) };
-    let max_torpor: f32 = unsafe { read(actor, APRIMAL_CHAR_REP_MAX_TORPOR_OFF) };
-    let torpor_ratio = if cur_torpor.is_finite() && max_torpor.is_finite() && max_torpor > 1.0 {
-        (cur_torpor / max_torpor).clamp(0.0, 1.0)
+    let status: *const c_void = unsafe { read(actor, APrimalDinoCharacter_MyCharacterStatusComponent) };
+    let (clean_cur_torpor, clean_max_torpor, clean_cur_hp, clean_max_hp) =
+        unsafe { read_torpor_and_health(actor, status) };
+    let torpor_ratio = if clean_cur_torpor.is_finite() && clean_max_torpor.is_finite() && clean_max_torpor > 1.0 {
+        (clean_cur_torpor / clean_max_torpor).clamp(0.0, 1.0)
     } else {
         0.0
     };
@@ -2774,6 +3355,7 @@ unsafe fn inspect_dino_actor(
     let is_female = (flags_14e4 & DINO_B_IS_FEMALE_MASK) != 0;
     let can_be_tamed = (flags_14e4 & DINO_B_CAN_BE_TAMED_MASK) != 0;
     let prevent_sleeping_tame = (flags_14f8 & DINO_B_PREVENT_SLEEPING_TAME_MASK) != 0;
+    let support_waking_tame = (flags_14f8 & DINO_B_SUPPORT_WAKING_TAME_MASK) != 0;
     let force_disable_taming = (flags_1500 & DINO_B_FORCE_DISABLE_TAMING_MASK) != 0;
     let sex = classify_dino_sex(uses_gender, is_female);
     let is_aggroed = f
@@ -2829,7 +3411,6 @@ unsafe fn inspect_dino_actor(
     });
     let display = format_creature_display(&tamed_name, &desc, &name_tag, &class_name);
 
-    let status: *const c_void = unsafe { read(actor, APrimalDinoCharacter_MyCharacterStatusComponent) };
     let level = if (status as usize) >= 0x10000 {
         let base = unsafe { read::<i32>(status, UPrimalCharacterStatusComponent_BaseCharacterLevel) }.max(0) as u32;
         let extra = unsafe { read::<u16>(status, UPrimalCharacterStatusComponent_ExtraCharacterLevel) } as u32;
@@ -2840,16 +3421,16 @@ unsafe fn inspect_dino_actor(
     let center = actor_location(actor)
         .filter(|p| p.iter().all(|v| v.is_finite()))
         .unwrap_or(fallback_pos);
-    let tameable = is_dino_knockout_tameable(
+    let tame_method = classify_tame_method(
         can_be_tamed,
         force_disable_taming,
         prevent_sleeping_tame,
+        support_waking_tame,
         is_boss,
         kind,
     );
-    let clean_max_torpor = if max_torpor.is_finite() && max_torpor > 0.0 { max_torpor } else { 0.0 };
-    let clean_cur_torpor = if cur_torpor.is_finite() && cur_torpor >= 0.0 { cur_torpor } else { 0.0 };
     let bounds = unsafe { read_actor_bounds(actor) };
+    let capture = read_capture_facts(actor.cast_mut(), is_boss);
     let weak_actor = f.weak_assign.and_then(|wa| {
         let mut wk = [-1i32, 0i32];
         unsafe { wa(&mut wk, actor) };
@@ -2862,12 +3443,17 @@ unsafe fn inspect_dino_actor(
         kind,
         level,
         display,
+        class_name,
+        is_carnivore,
         sex,
         cur_torpor: clean_cur_torpor,
         max_torpor: clean_max_torpor,
+        cur_health: clean_cur_hp,
+        max_health: clean_max_hp,
+        capture,
         bounds,
         weak_actor,
-        tameable,
+        tame_method,
         center,
         source,
     })
@@ -2954,7 +3540,7 @@ unsafe fn find_dino_by_capsule_cone(
             continue;
         };
         // Fast bounding-sphere pre-filter skips >99% of dinos before chasing bIsDead or CapsuleComponent.
-        if !rough_ray_sphere_hit(ray_origin, ray_dir, max_dist_cm, center, 650.0, CROSSHAIR_CONE_DEG) {
+        if !rough_ray_sphere_hit(ray_origin, ray_dir, max_dist_cm, center, 1200.0, CROSSHAIR_CONE_DEG) {
             continue;
         }
         if (unsafe { read::<u8>(actor, APRIMAL_CHAR_B_IS_DEAD_OFF) } & APRIMAL_CHAR_B_IS_DEAD_MASK) != 0 {
@@ -3353,6 +3939,9 @@ pub fn forget() {
     if let Ok(mut c) = FRAME_GATE_CACHE.lock() {
         *c = None;
     }
+    if let Ok(mut c) = HOTBAR_CACHE.lock() {
+        *c = None;
+    }
     let outlined = if let Ok(mut st) = STATE.lock() {
         st.pings.clear();
         st.queued_map_pings.clear();
@@ -3360,6 +3949,7 @@ pub fn forget() {
         st.own_server_id = None;
         st.local_ps_ptr = 0;
         st.key_down = false;
+        st.taming_rates = TamingRates::default();
         std::mem::take(&mut st.outlined_meshes)
     } else {
         Vec::new()
