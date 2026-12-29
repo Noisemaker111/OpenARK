@@ -792,9 +792,14 @@ pub fn call_actor_thunk(
             if args.len() > 1 { args[1] = .Array(out.clone()) }
             .Some(.Array(move out))
         }
+        // @derived ShooterGameServer.pdb AMissionType::IsActive (0x37ad20), UActorComponent::IsActive
         "isactive" => {
             let act = match target {
-                .Some(id) => match host_get_prop_opt(host, id, "bIsActive") { .Some(pv) => pv.as_bool(), .None => true }
+                .Some(id) => if host.is_a(id, "MissionType") {
+                    host.held(id, "MissionState").as_u8() == 1u8
+                } else {
+                    match host_get_prop_opt(host, id, "bIsActive") { .Some(pv) => pv.as_bool(), .None => true }
+                }
                 .None => false
             }
             .Some(.Bool(act))

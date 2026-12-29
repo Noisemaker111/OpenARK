@@ -26,7 +26,7 @@ fn has_seldom_answer(lower: str) -> bool {
         | "canspoil" | "canownergrappleswing" | "candragcharacter" | "canbestoredbyexosuit" | "canattachtoexosuit" | "canbegrappledagainstsurface"
         | "calculateandsetwonderingaistate" | "boidsetalive" | "bpvalidbonetounhide" | "bpgetbiometemperature" | "addtomeleeswinghurtlist"
         | "addrelevantpoiactor" | "activateweapon" | "syncgrappletetherlengths" | "getaveragetetherendlocation" | "isownerlookingatagainstsurface"
-        | "getplayerdata" | "applycolorstomesh" | "refreshbabyscaling" | "flocktickleaders" | "flocktickfollowersandfreeagents" | "generatecrateitems" | "explode" | "spawnnewaicontroller" | "setphysicsasset" | "firebeams" | "setunreplicatedeggdata"
+        | "getplayerdata" | "applycolorstomesh" | "refreshbabyscaling" | "flocktickleaders" | "flocktickfollowersandfreeagents" | "generatecrateitems" | "explode" | "spawnnewaicontroller" | "setphysicsasset" | "firebeams" | "setunreplicatedeggdata" | "bpisspawnpointpreferred"
         | "serverrequeststructuresplacedonfloor" | "servertrypoop" | "getpointofinterestworldlocation" | "isvalidatedpincodeplayercontroller" | "getvolumezatposition2d" | "setdinosetuppointsperstat" | "initgrapplebuff" | "asyncloadassetfrompath" | "onjumped"
         | "isgrappledcharhardattached" | "getuntamedtargetingteam" | "getphysmattypefromhit" | "getmintetherlength" | "getlastinventoryretrievaltime" | "getgameworld" | "getallattachedchars" | "findsocketclosesttodirection" | "allowdinotame" | "vnewobjectfromblueprintouter" | "tinterpto" | "shouldtetherbreak" | "isvalidailocation" | "isrepairallowed" | "isfriendly" | "hasreachedmaxweight" | "getuniquename" | "getrootyawspeed" | "getkillxp" | "getgrappletetherroottag" | "getcapsuletoplocation" | "getactorenablecollision" | "getactorrelativescale3d" | "convertrotatorfromworldtolocal" | "conv_vector2dtostring" | "converttransformtorelative" | "mapanglerangetocurveclamped" | "calcxpratio" | "manualaddpointofinterestactor" | "addgrappletether" | "canpullchar" | "allowwakingtame" | "canorder" | "getdescriptivename" | "getexplorernoteentry" | "arevector2dsnearlyequal" | "bpisdinoidequal" | "bpflerpfastpure" | "conv_vectortovectornetquantizenormal" | "canconsumefuel" | "raceplayerdata_fixupcontrollers" | "getqualitylevelpostprocessing" => true
         _ => false
@@ -244,8 +244,10 @@ fn ArkNativeHost.seldom_answer(mut host: ArkNativeHost, id: ObjectId, lower: str
         // @derived ShooterGameServer.pdb APrimalBuff_MissionData::GetBiomeMissionTag, ABiomeZoneVolume::GetBiomeZoneVolume
         "getbiomemissiontag" => if alone { .Some(.Name("None")) } else { return .None }
         "bpgetbiometemperature" => if who.is_none() { .Some(.Float(0.0f32)) } else { return .None }
-        // @runs APrimalStructure::BPIsAllowedToBuildEx
-        "bpisallowedtobuildex" => .Some(host.raise(id, "BPIsAllowedToBuildEx", args.clone()) ?? .Int(0i32))
+        // @derived ShooterGameServer.pdb APrimalStructure::BPIsAllowedToBuildEx_Implementation (0x74d480): returns InAllowed (arg 1)
+        "bpisallowedtobuildex" => .Some(.Int(arg_at(args, 1).as_i32()))
+        // @derived ShooterGameServer.pdb AShooterGameMode::BPIsSpawnpointPreferred_Implementation (0xd3f280) -> IsSpawnpointPreferred
+        "bpisspawnpointpreferred" => .Some(.Bool(who.is_some()))
         "vinterpto_snappastdist" => if first.as_vector() == arg_at(args, 1).as_vector() { .Some(arg_at(args, 1)) } else { return .None }
         // @derived ShooterGameServer.pdb UActorComponent::ToggleActive bIsActive
         "toggleactive" => { host.keep(id, "bIsActive", .Bool(!host.held_flag(id, "bIsActive"))); .None }
@@ -667,7 +669,8 @@ fn ArkNativeHost.seldom_answer(mut host: ArkNativeHost, id: ObjectId, lower: str
             .Some(.Bool(short))
         }
         // @derived ShooterGameServer.pdb UShooterGameUserSettings::GetQualityLevelPostprocessing ScalabilityQuality PostProcessQuality
-        "getqualitylevelpostprocessing" => .Some(.Int(host.held(id, "ScalabilityQuality").get_struct_field("PostProcessQuality").as_i32()))
+        // @derived ShooterGameServer.pdb UGameUserSettings::GetQualityLevelPostprocessing (default ScalabilityQuality.PostProcessQuality = 2)
+        "getqualitylevelpostprocessing" => .Some(.Int(match host.held(id, "ScalabilityQuality").get_struct_field("PostProcessQuality") { .Int(q) => q, _ => 2i32 }))
         "addtomeleeswinghurtlist" => if who.is_none() { .Some(.Bool(false)) } else { return .None }
         // @derived ShooterGameServer.pdb AShooterGameState::AddRelevantPOIActor ForcedRelevantPOIActors
         "addrelevantpoiactor" => {

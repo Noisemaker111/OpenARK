@@ -1582,7 +1582,11 @@ priv fn call_system_native(mut host: MemoryHost, f: str, args: Vec<Value>) -> Op
         }
         // @derived ShooterGameServer.pdb UKismetTextLibrary::Conv_FloatToText
         "conv_floattotext" => .Some(.Some(.Text(FText.from_string(number_for_people(arg_at(args, 0).as_f32().to_f64(), number_rules(args, 1u64), false)))))
-        "conv_nametotext" => .Some(.Some(.Text(FText.from_string(arg_str_at(args, 0)))))
+        // @derived ShooterGameServer.pdb UKismetTextLibrary::Conv_NameToText (0x25c15e0) -> FText::FromName -> FName::ToString
+        "conv_nametotext" => {
+            let s = arg_str_at(args, 0)
+            .Some(.Some(.Text(FText.from_string(if s.is_empty() { "None" } else { s }))))
+        }
         "equalequal_texttext" => .Some(.Some(.Bool(arg_str_at(args, 0) == arg_str_at(args, 1))))
         "equalequal_ignorecase_texttext" => .Some(.Some(.Bool(eq_ignore_ascii_case(arg_str_at(args, 0), arg_str_at(args, 1)))))
         "notequal_texttext" => .Some(.Some(.Bool(arg_str_at(args, 0) != arg_str_at(args, 1))))

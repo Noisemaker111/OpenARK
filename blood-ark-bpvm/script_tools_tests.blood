@@ -73,3 +73,51 @@ test "a character hears its buttons, lets go of who holds it, and stays off a sc
     // A widget's function on a real object is a hole, never an answer.
     assert ask(mut host, .Some(who), "SetHintText", mut runs).as_str_value().starts_with("fault")
 }
+
+test "wave 22 vm parity: view angle offset, mesh bounds, mission state, name-to-text, ambient sound" {
+    let host = ArkNativeHost.new()
+    let nobody: Option<ObjectId> = .None
+    // ViewDirectionAngleOffset tilts a horizontal view vector upward by AngleOffsetDegrees
+    let vdao: Vec<Value> = [.Vector(Vec3.new(1.0f32, 0.0f32, 0.0f32)), .Vector(Vec3.new(0.0f32, 1.0f32, 0.0f32)), .Float(45.0f32), .Float(60.0f32)]
+    let tilted = ask(mut host, nobody, "ViewDirectionAngleOffset", mut vdao).as_vector()
+    assert tilted.x > 0.70f32 && tilted.x < 0.72f32
+    assert tilted.z > 0.70f32 && tilted.z < 0.72f32
+    // GetStaticMeshBounds returns a BoxSphereBounds struct even for null mesh
+    let smb: Vec<Value> = [.Object(.None)]
+    let bounds = ask(mut host, nobody, "GetStaticMeshBounds", mut smb)
+    assert bounds.get_struct_field("SphereRadius").as_f32() == 0.0f32
+    // Conv_NameToText maps empty/None FName to "None"
+    let cnt: Vec<Value> = [.None]
+    assert ask(mut host, nobody, "Conv_NameToText", mut cnt).as_str_value() == "None"
+    // AMissionType::IsActive checks MissionState == 1
+    let mission = host.spawn_actor_at("MissionType", Vec3.zero(), .None)
+    let empty: Vec<Value> = []
+    assert ask(mut host, .Some(mission), "IsActive", mut empty) == .Bool(false)
+    host.keep(mission, "MissionState", .Byte(1u8))
+    assert ask(mut host, .Some(mission), "IsActive", mut empty) == .Bool(true)
+    // ReverseTeleportCharacter returns false when character was not teleported by mission
+    let pawn = host.spawn_actor_at("PrimalCharacter", Vec3.zero(), .None)
+    host.keep(mission, "Role", .Byte(3u8))
+    let rtc: Vec<Value> = [.Object(.Some(pawn))]
+    assert ask(mut host, .Some(mission), "ReverseTeleportCharacter", mut rtc) == .Bool(false)
+    // BPIsAllowedToBuildEx_Implementation returns InAllowed (arg 1)
+    let wall = host.spawn_actor_at("PrimalStructure", Vec3.zero(), .None)
+    let build_args: Vec<Value> = [.None, .Int(2i32), .Object(.None), .Bool(false), .Bool(false)]
+    assert ask(mut host, .Some(wall), "BPIsAllowedToBuildEx", mut build_args) == .Int(2i32)
+    // AmbientSound and ShooterProjectile default subobjects wire RootComponent
+    let snd = host.spawn_actor_at("AmbientSound", Vec3.zero(), .None)
+    assert host.held(snd, "AudioComponent").as_object().is_some()
+    assert host.held(snd, "RootComponent").as_object() == host.held(snd, "AudioComponent").as_object()
+    let proj = host.spawn_actor_at("ShooterProjectile", Vec3.zero(), .None)
+    assert host.held(proj, "CollisionComp").as_object().is_some()
+    assert host.held(proj, "RootComponent").as_object() == host.held(proj, "CollisionComp").as_object()
+    // Wave 23: GetAttachedComponentsNum, GetMissionDisplayName, GetRandomWeightedDinoSetup, GetLastMapPlayed
+    let item = host.memory.spawn_object("ChibiItem", "PrimalItem")
+    assert ask(mut host, .Some(item), "GetAttachedComponentsNum", mut empty) == .Int(-1i32)
+    let disp_args: Vec<Value> = [.Object(.None)]
+    assert ask(mut host, .Some(mission), "GetMissionDisplayName", mut disp_args) == .Str("Unnamed Mission")
+    let entry: Value = .Struct { type_name: "DinoSetup", fields: [StructFieldEntry { name: "RandomWeight", val: .Float(3.0f32) }] }
+    let rwd: Vec<Value> = [.Array([entry]), .None]
+    assert ask(mut host, nobody, "GetRandomWeightedDinoSetup", mut rwd) == .Bool(true)
+    assert ask(mut host, nobody, "GetLastMapPlayed", mut empty) == .Str("")
+}

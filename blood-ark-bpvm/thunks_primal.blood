@@ -870,6 +870,7 @@ pub fn call_primal_thunk(
             .Some(.Float(val))
         }
         "getbooloptionini" => {
+            if target.is_none() { return .Some(.Some(.Bool(false))) }
             let sec = arg_at(args, 0).as_str_value()
             let opt = arg_at(args, 1).as_str_value()
             let def_v = if args.len() > 2 { args[2].as_bool() } else { false }

@@ -19,7 +19,7 @@ fn has_script_tool(lower_name: str) -> bool {
         | "getlifespan" | "clientmultiuse" | "forcedestroy" | "bpgetactoreyesviewpoint" | "settickfunctionenabled" | "addactorlocalrotation" | "getviewtarget"
         | "componenthastag" | "k2_getcomponentscale" | "addworldoffset" | "addrelativelocation" | "addrelativerotation" | "addlocalrotation" | "setworldlocationandrotation" | "togglevisibility"
         | "setcapsuleradius" | "setcapsulehalfheight" | "getscaledboxextent" | "unregistercomponentbp" | "reregisterallcomponents"
-        | "issplitscreen" | "isconsolebuild" | "isxboxonebuild" | "isps4build" | "getobjectfname" | "multicastdrawdebugarrow" | "multicastdrawdebugstring" | "getfirstplayercontroller" | "enablebptimernondedicated" | "isjumpinputpressed" | "hasplayerseengen2intro" | "markgen2introasseen" | "forcescreencolorfade" | "inlineloadlevels" | "settickgroupbp" | "addtickprerequisitecomponent" => true
+        | "issplitscreen" | "isconsolebuild" | "isxboxonebuild" | "isps4build" | "getobjectfname" | "getstaticmeshbounds" | "getlastmapplayed" | "multicastdrawdebugarrow" | "multicastdrawdebugstring" | "getfirstplayercontroller" | "enablebptimernondedicated" | "isjumpinputpressed" | "hasplayerseengen2intro" | "markgen2introasseen" | "forcescreencolorfade" | "inlineloadlevels" | "settickgroupbp" | "addtickprerequisitecomponent" => true
         _ => false
     }
 }
@@ -487,11 +487,38 @@ priv fn ArkNativeHost.free_tool(mut host: ArkNativeHost, lower_name: str, mut ar
             .Some(.Float(if r <= 0.0f32 || h <= 0.0f32 { -1.0f32 } else { r * r * 3.1415927f32 * (r * 1.3333334f32 + (h * 2.0f32 - r * 2.0f32)) }))
         }
         // The way one looks, tilted up by so many degrees, and never past a height.
-        // @derived ShooterGameServer.pdb UVictoryCore::ViewDirectionAngleOffset
+        // @derived ShooterGameServer.pdb UVictoryCore::ViewDirectionAngleOffset (0x127f8e0)
         "viewdirectionangleoffset" => {
-            let ahead = first.as_vector()
-            if ahead.x * ahead.x + ahead.y * ahead.y + ahead.z * ahead.z <= 1.0e-8f32 { return .Some(.Some(.Vector(Vec3.zero()))) }
-            return .None
+            let view = first.as_vector()
+            let v_sq = view.x * view.x + view.y * view.y + view.z * view.z
+            if v_sq <= 1.0e-8f32 { return .Some(.Some(.Vector(Vec3.zero()))) }
+            let inv_v = 1.0f32 / std.f32.sqrt(v_sq)
+            let v = Vec3.new(view.x * inv_v, view.y * inv_v, view.z * inv_v)
+            let right_in = arg_at(args, 1).as_vector()
+            let r_sq = right_in.x * right_in.x + right_in.y * right_in.y + right_in.z * right_in.z
+            let right = if r_sq > 1.0e-8f32 { let inv_r = 1.0f32 / std.f32.sqrt(r_sq); Vec3.new(right_in.x * inv_r, right_in.y * inv_r, right_in.z * inv_r) } else { right_in }
+            let f_sq = v.x * v.x + v.y * v.y
+            let flat = if f_sq == 1.0f32 {
+                Vec3.new(v.x, v.y, 0.0f32)
+            } else if f_sq >= 1.0e-8f32 {
+                let inv_f = 1.0f32 / std.f32.sqrt(f_sq)
+                Vec3.new(v.x * inv_f, v.y * inv_f, 0.0f32)
+            } else {
+                Vec3.zero()
+            }
+            let deg = single_acos(clamp_f32_safe(v.x * flat.x + v.y * flat.y + v.z * flat.z, -1.0f32, 1.0f32)) * 57.295776f32
+            let side = (v.y * flat.z - v.z * flat.y) * right.x + (v.z * flat.x - v.x * flat.z) * right.y + (v.x * flat.y - v.y * flat.x) * right.z
+            let angle = if side < 0.0f32 { deg * -1.0f32 } else { deg }
+            let offset_deg = arg_at(args, 2).as_f32()
+            let max_deg = arg_at(args, 3).as_f32()
+            let eff = if angle <= max_deg {
+                offset_deg
+            } else {
+                let span = 90.0f32 - max_deg
+                let t = if span != 0.0f32 { clamp_f32_safe((angle - max_deg) / span, 0.0f32, 1.0f32) } else { 1.0f32 }
+                offset_deg + (0.0f32 - offset_deg) * t
+            }
+            .Some(.Vector(turned_about(v, eff * -1.0f32, right)))
         }
         // @derived ShooterGameServer.pdb UKismetMathLibrary::execRInterpTo_PerAxis, execRInterpTo_Constant_PerAxis
         "rinterpto_peraxis" | "rinterpto_constant_peraxis" => {
@@ -547,6 +574,27 @@ priv fn ArkNativeHost.free_tool(mut host: ArkNativeHost, lower_name: str, mut ar
         // --- What a server with no screen says ---
         // @derived ShooterGameServer.pdb UVictoryCore::IsSplitscreen, IsConsoleBuild, IsXboxOneBuild, HasPlayerSeenGen2Intro: no local player
         "issplitscreen" | "isconsolebuild" | "isxboxonebuild" | "isps4build" | "hasplayerseengen2intro" => .Some(.Bool(false))
+        // @derived ShooterGameServer.pdb UVictoryCore::GetStaticMeshBounds (0x12e4820)
+        "getstaticmeshbounds" => {
+            let (origin, extent, radius) = match first.as_object() {
+                .Some(m) => {
+                    let b = host.held(m, "ExtendedBounds")
+                    if b is .Struct { .. } {
+                        (b.get_struct_field("Origin").as_vector(), b.get_struct_field("BoxExtent").as_vector(), b.get_struct_field("SphereRadius").as_f32())
+                    } else {
+                        (Vec3.zero(), Vec3.zero(), 0.0f32)
+                    }
+                }
+                .None => (Vec3.zero(), Vec3.zero(), 0.0f32)
+            }
+            .Some(.Struct { type_name: "BoxSphereBounds", fields: [
+                StructFieldEntry { name: "Origin", val: .Vector(origin) },
+                StructFieldEntry { name: "BoxExtent", val: .Vector(extent) },
+                StructFieldEntry { name: "SphereRadius", val: .Float(radius) },
+            ] })
+        }
+        // @derived ShooterGameServer.pdb UVictoryCore::GetLastMapPlayed (0x12948f0) [Player.Info] LastMapPlayed
+        "getlastmapplayed" => .Some(.Str(host.lookup_ini_str("Player.Info", "LastMapPlayed") ?? ""))
         // @derived ShooterGameServer.pdb UVictoryCore::GetObjectFName (0x129f290)
         "getobjectfname" => {
             let name = match first.as_object() {
