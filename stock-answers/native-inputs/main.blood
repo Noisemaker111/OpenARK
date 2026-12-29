@@ -1,0 +1,68 @@
+namespace native_inputs
+
+/// Only headers name a function. Skip payloads as bytes without decoding the frame words.
+fn headers(raw: [u8], mut asked: Set<str>) fails { std.Malformed } {
+    let i = 0u64
+    while i < raw.len() {
+        i = std.bytes.find_byte(raw, i, raw.len(), 35u8)
+        if i == raw.len() { break }
+        if (i == 0u64 || raw[i-1u64] == 10u8 || raw[i-1u64] == 13u8) && i+1u64 < raw.len() && raw[i+1u64] == 32u8 {
+            i += 2u64
+            let start = i
+            while i < raw.len() && raw[i] != 9u8 && raw[i] != 10u8 && raw[i] != 13u8 { i += 1u64 }
+            if i == raw.len() || raw[i] == 9u8 {
+                let _ = asked.insert(std.text.from_utf8_slice(raw[start..i])?)
+            }
+        }
+        i += 1u64
+    }
+}
+
+fn select(args: Vec<str>) needs { std.sys.Fs, std.sys.Stdio } fails { std.sys.IoError, std.Malformed } {
+    let families: Set<str> = Set.new()
+    let asked: Set<str> = Set.new()
+    let i = 2u64
+    while i < args.len() && args[i] != "--" {
+        let _ = families.insert(args[i].clone())
+        i += 1u64
+    }
+    i += 1u64
+    while i < args.len() {
+        let raw = std.sys.Fs.read(args[i])?
+        headers(raw.view_of(), mut asked)?
+        i += 1u64
+    }
+    let text = std.sys.Fs.read_text(args[0])?
+    let out = std.bytes.Bytes.new()
+    let start = 0u64
+    while start < text.len() {
+        let end = text.find_from("\n", start) catch { NotFound => text.len() }
+        let line = text[start..end]
+        start = end + 1u64
+        let tab = line.find("\t") catch { NotFound => continue }
+        let family = line[0u64..tab]
+        if !families.contains(family) { continue }
+        let last = line.find_from("\t",tab+1u64) catch { NotFound => line.len() }
+        if last == line.len() && line.ends_with("\r") { last -= 1u64 }
+        let name = line[tab+1u64..last]
+        if asked.contains(name) && (args[1].is_empty() || name.contains(args[1])) {
+            out.push_str(family)
+            out.push_byte(9u8)
+            out.push_str(name)
+            out.push_byte(10u8)
+        }
+    }
+    std.sys.Stdio.write_out(out.view_of())?
+}
+
+pub fn main() -> u8 {
+    provide { std.sys.Host } {
+        try {
+            select(std.os.args())?
+            0u8
+        } catch {
+            std.sys.IoError { .. } => 1u8
+            std.Malformed { .. } => 2u8
+        }
+    }
+}

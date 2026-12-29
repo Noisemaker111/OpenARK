@@ -100,12 +100,34 @@ class TestNativeDiagnostics(unittest.TestCase):
         self.assertEqual(made.rdata_tables, {1: "one"})
         self.assertEqual(made.why, {"bad": "rejected"})
 
+    def test_instruction_stream_stops_at_branch_and_resumes_across_windows(self):
+        import capstone
+        from types import SimpleNamespace
+        md = capstone.Cs(capstone.CS_ARCH_X86, capstone.CS_MODE_64)
+        md.detail = True
+        reader = SimpleNamespace(p=SimpleNamespace(md=md))
+        data = bytes.fromhex("90" * 239 + "4889c1" + "75fb" + "c3")
+        expected = list(md.disasm(data, 4096))
+        actual = list(nb.Reader.along(reader, data, 4096, 4096))
+        self.assertEqual([(i.address, i.bytes) for i in expected], [(i.address, i.bytes) for i in actual])
+        self.assertEqual(actual[-2].operands[0].imm, expected[-2].operands[0].imm)
+        self.assertEqual(list(nb.Reader.along(reader, b"\x0f", 0, 0)), [])
+        def decode(code, at):
+            yield expected[-1]
+            self.fail("read beyond the return")
+        reader.p.md = SimpleNamespace(disasm=decode)
+        self.assertEqual(next(nb.Reader.along(reader, data, 4096, 4096)).mnemonic, "ret")
+
     def test_selection_preserves_requested_order_duplicates_and_filter(self):
         with tempfile.TemporaryDirectory() as tmp, mock.patch.object(nb, "ROOT", Path(tmp)):
             stock = Path(tmp) / "ark-client-list"
             stock.mkdir()
             (stock / "stock.tsv").write_text("a\tAsk1\nb\tAsk2\na\tOther\na\tAsk1\nb\tAsk3\n")
-            names = nb.family_names(["b", "a", "empty"], {"Ask1", "Ask2", "Other"}, "Ask")
+            answers = Path(tmp) / "client-answers" / "answers"
+            answers.mkdir(parents=True)
+            (answers / "native-a.tsv").write_bytes(b"# Ask1\tX\r\n# Other\tY\nAsk3\t# Ask3\tignored\n")
+            (answers / "native-b.tsv").write_text("# Ask2\tZ\n")
+            names = nb.family_names(["b", "a", "empty"], "Ask")
             self.assertEqual(list(names.items()), [("b", ["Ask2"]), ("a", ["Ask1", "Ask1"]), ("empty", [])])
 
     def test_same_sources_keep_their_dates_and_deleted_family_is_a_loss(self):
