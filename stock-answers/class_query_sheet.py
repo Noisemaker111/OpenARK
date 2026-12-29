@@ -12,7 +12,7 @@ from native_questions import Ask, FAULTS
 from native_registry import Functions
 from registry import text_functions
 from server_queries import queries
-from setting_questions import ask_one, compatible, subjects
+from setting_questions import ask_one, compatible, subjects, targets
 from setting_readers import touched
 
 
@@ -82,8 +82,16 @@ def contexts(fn, field):
         name = leaf.paths[0].removeprefix(".")
         if name == field or name.endswith("#num"):
             continue
-        values = {"bool": ("F", "T"), "i32": ("i0", "i1"), "f32": ("f00000000", "f3f800000")}[leaf.kind]
-        choices.append([((name, v), name + "=" + token) for v, token in enumerate(values)])
+        if leaf.kind.startswith("u"):
+            layouts = fn.made.reader.a.layouts
+            decl = layouts.field(fn.m.kind, name)[-1]
+            tag = re.search(r"\b(E[\w:]+)\b", decl)
+            labels = layouts.enum(tag[1]) if tag else {}
+            values = sorted({v for k, v in labels.items() if not k.endswith("MAX")} or {0, 1})
+            choices.append([((name, v), f"{name}=i{v}") for v in values])
+        else:
+            values = {"bool": ("F", "T"), "i32": ("i0", "i1"), "f32": ("f00000000", "f3f800000")}[leaf.kind]
+            choices.append([((name, v), name + "=" + token) for v, token in enumerate(values)])
     for count in (1, 2):
         for fields in combinations(choices, count):
             for trial in product(*fields):
@@ -106,12 +114,12 @@ def change(content, pairs, a, fn, key, prop):
     raise image.Unanswered("no populated class array to compare")
 
 
-def trials(ask, objects, fn, kind, props, key, values, alternate):
-    field = key.partition("::")[2]
-    for state, extra in contexts(fn, field):
-        rows = list(ask_one(ask, objects, fn, kind, props, key, values, state, include_unread=True, alternate=alternate))
-        if len(rows) != 1 or rows[0][0] not in ("." + field, "." + field + "#num"):
-            raise image.Unanswered("not a direct class setting")
+def trials(ask, objects, fn, kind, props, key, values, alternate, target):
+    for state, extra in contexts(fn, target[1:]):
+        rows = list(ask_one(ask, objects, fn, kind, props, key, values, state, include_unread=True,
+                            alternate=alternate, selected=target))
+        if len(rows) != 1 or rows[0][0] != target:
+            raise image.Unanswered("wrong receiver field")
         _, samples, why = rows[0]
         if samples is None:
             raise image.Unanswered(why)
@@ -143,7 +151,7 @@ def record():
     a = image.Ark()
     program = Program(a)
     made = Made(Reader(program))
-    methods = [made.add(name) for name in sorted(queries(program, pairs, expanded=True))]
+    methods = [made.add(name) for name in sorted(queries(program, pairs, expanded=True, registered=True))]
     if made.why or not made.functions:
         raise ValueError("could not reproduce the translated methods")
     wanted = {fn.m.name: sorted(touched(fn, a.layouts, pairs)) for fn in methods}
@@ -174,22 +182,28 @@ def record():
                     found = True
                     try:
                         prop = props[field, 0]
-                        changed, alternate = change(content, pairs, a, fn, key, prop)
-                        read = False
-                        for values, given in arguments(fn, props):
-                            for extra, results, observed in trials(ask, objects, fn, kind, props, key, values, alternate):
-                                read |= observed
-                                args = [part or "-", cls, field, prop["type"], changed, *given, *extra]
-                                if any(len(v.split()) != 1 or v.strip() != v for v in args):
-                                    raise image.Unanswered("not a single name")
-                                lines.append(f"{label}\t{path}\t{' '.join(args)}\t{' '.join(results)}")
-                                counts["asked"] += 1
-                                if results[1] != results[2]:
-                                    lines.append(f"& {label}\t{path}\t{field}")
-                                    counts["changed"] += 1
-                                    dependencies.discard(path)
-                        if not read:
-                            raise image.Unanswered("no tested branch read the setting")
+                        change_token, alternate = change(content, pairs, a, fn, key, prop)
+                        for target, (_, _, _, leaf, value) in sorted(targets(fn, kind, key, props, a.layouts, a).items()):
+                            member = target[1:].removesuffix("#num")
+                            typed = prop["type"]
+                            if member != field:
+                                typed = {"bool": "BoolProperty", "f32": "FloatProperty", "i32": "IntProperty"}[leaf.kind]
+                            changed = change_token if target.endswith("#num") else str(int(not value))
+                            read = False
+                            for values, given in arguments(fn, props):
+                                for extra, results, observed in trials(ask, objects, fn, kind, props, key, values, alternate, target):
+                                    read |= observed
+                                    args = [part or "-", cls, member, typed, changed, *given, *extra]
+                                    if any(len(v.split()) != 1 or v.strip() != v for v in args):
+                                        raise image.Unanswered("not a single name")
+                                    lines.append(f"{label}\t{path}\t{' '.join(args)}\t{' '.join(results)}")
+                                    counts["asked"] += 1
+                                    if results[1] != results[2]:
+                                        lines.append(f"& {label}\t{path}\t{field}")
+                                        counts["changed"] += 1
+                                        dependencies.discard(path)
+                            if not read:
+                                raise image.Unanswered("no tested branch read the setting")
                     except FAULTS as e:
                         lines.append(f"! {path}\t{field}: {' '.join(str(e).split())}")
                         counts["open"] += 1
