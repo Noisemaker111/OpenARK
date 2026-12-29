@@ -308,9 +308,9 @@ fn item_widget_overlay(mut host: blood_ark_bpvm.ArkNativeHost, item_id: blood_ar
     (text, color)
 }
 
-/// Forward keyboard presses to mounted UMG screens via UUserWidget::OnKeyDown.
-/// @derived ShooterGame.pdb SObjectWidget::OnKeyDown, UUserWidget::OnKeyDown, APrimalCharacter::BPNotifyToggleHUD
-/// @runs UUserWidget::OnKeyDown APrimalCharacter::BPNotifyToggleHUD
+/// Forward keyboard presses/releases and controller releases to mounted UMG screens, plus POI widget data queries.
+/// @derived ShooterGame.pdb SObjectWidget::OnKeyDown, UUserWidget::OnKeyDown, UUserWidget::OnKeyUp, UUserWidget::OnControllerButtonReleased, UHUDPointOfInterestWidget::GetPointOfInterestData, APrimalCharacter::BPNotifyToggleHUD
+/// @runs UUserWidget::OnKeyDown UUserWidget::OnKeyUp UUserWidget::OnControllerButtonReleased UHUDPointOfInterestWidget::GetPointOfInterestData APrimalCharacter::BPNotifyToggleHUD
 fn ScreenTree.key_down(tree: ScreenTree, mut host: blood_ark_bpvm.ArkNativeHost, key_name: str) {
     if !tree.opened { return }
     let geo = blood_ark_bpvm.Value.Struct { type_name: "Geometry", fields: [] }
@@ -318,6 +318,22 @@ fn ScreenTree.key_down(tree: ScreenTree, mut host: blood_ark_bpvm.ArkNativeHost,
     let ev = blood_ark_bpvm.Value.Struct { type_name: "KeyEvent", fields: [blood_ark_bpvm.StructFieldEntry { name: "Key", val: move key }] }
     for member in tree.members {
         if host.is_valid_object(member.id) { let _ = host.raise(member.id, "OnKeyDown", [geo.clone(), ev.clone()]) }
+    }
+}
+
+fn ScreenTree.key_up(tree: ScreenTree, mut host: blood_ark_bpvm.ArkNativeHost, key_name: str) {
+    if !tree.opened { return }
+    let geo = blood_ark_bpvm.Value.Struct { type_name: "Geometry", fields: [] }
+    let key = blood_ark_bpvm.Value.Struct { type_name: "Key", fields: [blood_ark_bpvm.StructFieldEntry { name: "KeyName", val: .Name(key_name.clone()) }] }
+    let ev = blood_ark_bpvm.Value.Struct { type_name: "KeyEvent", fields: [blood_ark_bpvm.StructFieldEntry { name: "Key", val: key.clone() }] }
+    let ce = blood_ark_bpvm.Value.Struct { type_name: "ControllerEvent", fields: [blood_ark_bpvm.StructFieldEntry { name: "EffectingButton", val: move key }] }
+    for member in tree.members {
+        if !host.is_valid_object(member.id) { continue }
+        let _ = host.raise(member.id, "OnKeyUp", [geo.clone(), ev.clone()])
+        let _ = host.raise(member.id, "OnControllerButtonReleased", [geo.clone(), ce.clone()])
+        if host.is_a(member.id, "HUDPointOfInterestWidget") {
+            let _ = host.raise(member.id, "GetPointOfInterestData", [])
+        }
     }
 }
 
@@ -348,6 +364,7 @@ fn LiveUdpSession.screen_frame(mut sess: LiveUdpSession, ui: UmgInventoryUi, hud
         if !sess.menu_scripts.opened { sess.menu_scripts.open(mut s, files, pc, doc, false) }
         sess.menu_scripts.pointer(mut s.host, input, ui.last_hits.view_of())
         if (input.key_mask & WIN_KEY_E) != 0u32 { sess.menu_scripts.key_down(mut s.host, "E") }
+        else { sess.menu_scripts.key_up(mut s.host, "E") }
         sess.menu_scripts.tick(mut s.host, dt)
     } else { sess.menu_scripts.close(mut s.host) }
     sess.scripts = .Some(move s)

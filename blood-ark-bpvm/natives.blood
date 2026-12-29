@@ -265,7 +265,7 @@ priv fn has_string_native(f: str) -> bool {
         | "joinstringarray" | "trim" | "trimtrailing" | "isnumeric"
         | "conv_inttostring" | "conv_floattostring" | "conv_bytetostring"
         | "conv_booltostring" | "conv_nametostring" | "conv_vectortostring"
-        | "conv_rotatortostring" | "conv_objecttostring"
+        | "conv_rotatortostring" | "conv_transformtostring" | "conv_objecttostring"
         | "conv_stringtoint" | "conv_stringtofloat" | "conv_stringtoname"
         | "buildstring_int" | "buildstring_float" | "buildstring_bool"
         | "buildstring_vector" | "buildstring_name" | "buildstring_object" => true
@@ -1188,6 +1188,14 @@ priv fn call_string_native(f: str, mut args: Vec<Value>) -> Option<Value> {
         }
         "conv_vectortostring" => .Str(place_text(arg_at(args, 0).as_vector()))
         "conv_rotatortostring" => .Str(turn_text(arg_at(args, 0).as_rotator()))
+        // @derived ShooterGame.pdb UKismetStringLibrary::Conv_TransformToString (0x142b68e90)
+        "conv_transformtostring" => {
+            let t = match arg_at(args, 0) {
+                .Transform(x) => x
+                _ => Transform.identity()
+            }
+            .Str("Translation: ${place_text(t.translation)} Rotation: ${turn_text(quat_to_rotator(t.rotation))} Scale ${place_text(t.scale3d)}")
+        }
         "conv_stringtoint" => .Int(parse_c_i32(arg_str_at(args, 0)))
         "conv_stringtofloat" => .Float(parse_c_f32(arg_str_at(args, 0)))
         "conv_stringtoname" => .Name(arg_str_at(args, 0))
