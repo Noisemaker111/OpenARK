@@ -165,7 +165,7 @@ priv fn timed_tied_1(function: str, mut f: Frame) -> bool {
             f.give("-")
         }
         "AShooterWeapon_PlacerTransGPS::HideTranspondersInfo" => {
-            let this = AShooterWeapon_PlacerTransGPS { object_flags: f.number(["this.ObjectFlags"]).to_u32(), remote_role: f.number(["this.RemoteRole"]).to_u8(), owner: f.thing(["this.Owner"]), role: f.number(["this.Role"]).to_u8(), my_pawn: f.thing(["this.MyPawn"]), b_show_transponders_info: f.bool(["this.bShowTranspondersInfo"]) }
+            let this = AShooterWeapon_PlacerTransGPS { object_flags: f.number(["this.ObjectFlags"]).to_u32(), owner: f.thing(["this.Owner"]), role: f.number(["this.Role"]).to_u8(), my_pawn: f.thing(["this.MyPawn"]), b_show_transponders_info: f.bool(["this.bShowTranspondersInfo"]) }
             let every_a_actor: Map<u64, AActor> = Map.new()
             for who in f.holders() {
                 every_a_actor.insert(f.holder(who), AActor { owner: f.thing(["$who.Owner"]), role: f.number(["$who.Role"]).to_u8() })

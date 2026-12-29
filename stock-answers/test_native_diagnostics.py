@@ -446,6 +446,80 @@ class TestNativeDiagnostics(unittest.TestCase):
         made.bind(fn)
         made.places.of.assert_called_once_with("FVec")
 
+    @unittest.skipUnless(hasattr(os, "fork"), "the parallel reader forks workers")
+    def test_parallel_meanings_cache_hits_byte_identical_and_invalidates(self):
+        import time
+
+        class CountingReader:
+            def __init__(self):
+                self.bodies = {}
+                self.assumed = set()
+                self.calls = 0
+
+            def meaning(self, name, receiver=None, self_arg=None):
+                self.calls += 1
+                time.sleep(0.002)
+                idx = int(name.split("_")[-1])
+                self.assumed = {f"a{idx}"}
+                if idx % 11 == 0:
+                    raise nb.NotPlain(f"stop_{idx}")
+                return {"name": name, "receiver": receiver, "self_arg": self_arg, "val": idx * 3}
+
+        tasks = [f"fn_{i}" for i in range(60)]
+        with tempfile.TemporaryDirectory() as tmp, \
+                mock.patch.object(nb.image, "KEEP", Path(tmp)), \
+                mock.patch.object(nb.image, "PROGRAM", Path(tmp) / "ShooterGame.exe"), \
+                mock.patch.object(nb, "native_flow", lambda: None):
+            nb.image.PROGRAM.write_bytes(b"exe")
+            pdb = nb.image.PROGRAM.with_suffix(".pdb")
+            pdb.write_bytes(b"pdb-v1")
+
+            # Cold run populates the content-addressed MeaningCache.
+            reader1 = CountingReader()
+            t0 = time.perf_counter()
+            first = nb.parallel_meanings(mock.Mock(reader=reader1), tasks, None)
+            cold_s = time.perf_counter() - t0
+            self.assertEqual(len(first), 60)
+
+            # Warm run returns 100% identical payloads with zero forks and zero meaning() calls.
+            reader2 = CountingReader()
+            t1 = time.perf_counter()
+            with mock.patch.object(os, "fork", side_effect=AssertionError("should not fork on full cache hit")):
+                second = nb.parallel_meanings(mock.Mock(reader=reader2), tasks, None)
+            warm_s = time.perf_counter() - t1
+            self.assertEqual(first, second)
+            self.assertEqual(reader2.calls, 0)
+            self.assertLess(warm_s, cold_s)
+
+            # Incremental run with 5 new names computes only those 5 inline without forking.
+            reader3 = CountingReader()
+            extended = tasks + [f"fn_{i}" for i in range(60, 65)]
+            with mock.patch.object(os, "fork", side_effect=AssertionError("should not fork for <=40 misses")):
+                third = nb.parallel_meanings(mock.Mock(reader=reader3), extended, None)
+            self.assertEqual(reader3.calls, 5)
+            self.assertEqual({k: third[k] for k in tasks}, first)
+            self.assertEqual(third["fn_64"], (True, ({"name": "fn_64", "receiver": None, "self_arg": None, "val": 192}, ("a64",))))
+
+            # Changing the PDB content (even with same mtime) invalidates the cache automatically.
+            stamp = pdb.stat()
+            pdb.write_bytes(b"pdb-v22")
+            os.utime(pdb, ns=(stamp.st_atime_ns, stamp.st_mtime_ns))
+            self.assertEqual(nb.MeaningCache().known, {})
+
+            # Changing the reader source hash invalidates the cache automatically.
+            fp_before = nb.reader_fingerprint()
+            with mock.patch.object(nb, "READER_MODULES", nb.READER_MODULES[:-1]):
+                fp_after = nb.reader_fingerprint()
+            self.assertNotEqual(fp_before, fp_after)
+
+            # Truncated tail in the cache file is ignored while preserving valid earlier batches.
+            cache = nb.MeaningCache()
+            cache.append([(("fn_0", None, None), True, ({"ok": 1}, ()))])
+            with cache.path.open("ab") as f:
+                f.write(b"\x80\x05corrupt-tail")
+            reloaded = nb.MeaningCache()
+            self.assertEqual(reloaded.known[("fn_0", None, None)], (True, ({"ok": 1}, ())))
+
 
 if __name__ == "__main__":
     unittest.main()

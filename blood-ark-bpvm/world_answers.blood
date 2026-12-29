@@ -15,7 +15,7 @@ fn has_world_answer(lower: str) -> bool {
         | "sethudelementprogress" | "sethudelementprogressbarpadding" | "sethudelementprogressbarscale" | "sethudelementiconcolor" | "sethudelementiconscale"
         | "sethudelementiconpadding" | "sethudelementiconrotation" | "sethudelementimage"
         | "sortpointsbydistance" | "canattachtoexosuit" | "canbestoredbyexosuit" | "notifyoutofammo" | "bpdie" | "setendscale"
-        | "getdinosetupdinotype" | "getrandomweighteddinosetup"
+        | "getdinosetupdinotype" | "getdinosetupcapsulesize" | "getrandomweighteddinosetup"
         | "ecc_to_bitfield_bp" | "randomfloatfromstream" | "randomfloatinrangefromstream" | "makerotfromxz" | "getstreaminglevel" | "visuallog_location" | "drawdebugconeindegrees" | "drawdebugcapsule"
         | "drawdebuglinetracehitresult" | "deactivatemissionforplayercharacter" | "movecomponentto" | "actorhaslineofsight" | "getrandomreachablepointinminmaxradius"
         | "startcompanioneventforplayer" | "stopcompanioneventforplayer" | "getitemcoloridfromdyeitemid" | "staticgetdinocolorsetindexforitemcolorid"
@@ -461,6 +461,27 @@ fn ArkNativeHost.world_answer(mut host: ArkNativeHost, target: Option<ObjectId>,
                 if host.lists_nobody && soft_name.starts_with("/") { "" } else { soft_name }
             }
             .Some(.Class(if cls.is_empty() { .None } else { .Some(cls) }))
+        }
+        // @derived ShooterGameServer.pdb UVictoryCore::GetDinoSetupCapsuleSize (0x12ac710) -> GetDinoStaticClass + GetCharacterCapsuleSize
+        "getdinosetupcapsulesize" => {
+            let dt = class_arg_name(first.get_struct_field("DinoType"))
+            let cls = if !dt.is_empty() {
+                dt
+            } else {
+                let soft = first.get_struct_field("DinoSoftReference")
+                let soft_name = match soft {
+                    .Struct { .. } => soft.get_struct_field("AssetLongPathname").as_str_value()
+                    _ => class_arg_name(soft)
+                }
+                if host.lists_nobody && soft_name.starts_with("/") { "" } else { soft_name }
+            }
+            if cls.is_empty() {
+                .Some(.Bool(false))
+            } else {
+                if args.len() > 1u64 { args[1] = .Float(250.0f32) }
+                if args.len() > 2u64 { args[2] = .Float(400.0f32) }
+                .Some(.Bool(true))
+            }
         }
         // @derived ShooterGameServer.pdb UVictoryCore::GetRandomWeightedDinoSetup (0x12b04d0) FDinoSetup::RandomWeight
         "getrandomweighteddinosetup" => {
@@ -1049,7 +1070,7 @@ fn ArkNativeHost.world_answer(mut host: ArkNativeHost, target: Option<ObjectId>,
                 if host.held(id, "CharacterMovement").as_object() is .Some(mc) {
                     host.keep(mc, "MovementMode", .Byte(3u8))
                 }
-                let _ = host.raise_if(id, "bUseBP_OnJumpPressed", "BP_OnJumpPressed", [])
+                let _ = host.raise(id, "BP_OnJumpPressed", [])
             }
             .None
         }
@@ -1412,15 +1433,9 @@ fn ArkNativeHost.world_answer(mut host: ArkNativeHost, target: Option<ObjectId>,
             }
             .None
         }
-        // @derived ShooterGameServer.pdb APrimalWeaponGrenade::DoFireProjectileCustom, BPTryFireWeapon
-        // @runs APrimalWeaponGrenade::DoFireProjectileCustom APrimalWeaponGrenade::BPTryFireWeapon
-        "dofireprojectilecustom" => {
-            if target is .Some(id) {
-                let _ = host.raise(id, "BPTryFireWeapon", [])
-                let _ = host.raise(id, "DoFireProjectileCustom", [first.clone(), arg_at(args, 1)])
-            }
-            .None
-        }
+        // @derived ShooterGameServer.pdb APrimalWeaponGrenade::DoFireProjectileCustom (0x13cd9b0):
+        // BlueprintImplementableEvent; native base does not call BPTryFireWeapon.
+        "dofireprojectilecustom" => .None
         // @derived ShooterGameServer.pdb APrimalDinoCharacter::TamedDinoCheckAutoImprint (0x6a9720)
         "tameddinocheckautoimprint" => {
             let ok = match target { .Some(id) => host.held_flag(id, "bIsBaby") && host.held_num(id, "DinoImprintingQuality") < 1.0f32, .None => false }
@@ -2160,12 +2175,13 @@ fn ArkNativeHost.world_answer(mut host: ArkNativeHost, target: Option<ObjectId>,
         }
         // @derived ShooterGameServer.pdb APrimalBuff::NetSyncBuffLifetime (0x43fe90), BP_OnBuffLifetimeUpdated (0x01391df0)
         // @runs APrimalBuff::BP_OnBuffLifetimeUpdated
+        // @derived ShooterGameServer.pdb APrimalBuff::NetSyncBuffLifetime (0x43fe90), Multi_SyncBuffLifetime_Implementation (0x43ff00): OnBuffLifetimeUpdated only runs on clients (Role < 3)
         "netsyncbufflifetime" => {
             if target is .Some(id) {
+                let role = match host_get_prop_opt(host, id, "Role") { .Some(v) => v.as_i32(), .None => 3i32 }
                 let deact = host.held(id, "DeactivateAfterTime").as_f32()
-                if deact > 0.0f32 {
+                if role == 3i32 && deact > 0.0f32 {
                     host.keep(id, "LastSyncedBuffLifetime", .Float(deact))
-                    let _ = host.raise(id, "BP_OnBuffLifetimeUpdated", [])
                 }
             }
             .None

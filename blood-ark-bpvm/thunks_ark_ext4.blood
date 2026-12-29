@@ -22,7 +22,7 @@ pub fn has_ark_ext4_thunk(lower_name: str) -> bool {
         | "getaifollowstoppingdistancemultiplier"
         // PrimalItem
         | "getitembytes" | "createfrombytes" | "hascustomitemdata"
-        | "getitemstatstring"
+        | "getitemstatstring" | "serversenditemexeccommandtoplayer"
         // ShooterGameMode / ShooterGameState / ShooterPlayerController / PrimalCharacter
         | "printtoservergamelog" | "addtotribelog" | "basegetallshootercontrollers"
         | "unlockemote" | "isemoteunlocked" | "isintribe" | "istribeid" | "baseistribeid" | "isoutside"
@@ -349,7 +349,23 @@ priv fn call_ark_ext4_dino_status_item(
             }
             .Some(.Bool(has))
         }
-        "getitemstatstring" => .Some(.Str("100.0%"))
+        // @derived ShooterGameServer.pdb UPrimalItem::GetItemStatString (0x7ff770)
+        "getitemstatstring" => {
+            let stat_u8 = arg_at(args, 0).as_u8()
+            if stat_u8 >= 8u8 { return .Some(.Some(.Str(""))) }
+            let .Some(id) = target else { return .Some(.Some(.Str(""))) }
+            let at = stat_u8.to_i32()
+            let info = host.held_at(id, "ItemStatInfos", at)
+            if info is .Struct { .. } && !info.get_struct_field("bUsed").as_bool() {
+                return .Some(.Some(.Str("")))
+            }
+            let as_pct = info.get_struct_field("bDisplayAsPercent").as_bool()
+            let rolled = host.held_at(id, "ItemStatValues", at).as_i32() & 0xffffi32
+            let mod_val = stat_of_item_at(info, at, rolled)
+            let scaled = (if as_pct { 100.0f32 } else { 1.0f32 }) * mod_val
+            let s = fmt_f32_1(scaled)
+            .Some(.Str(if as_pct { "${s}%" } else { s }))
+        }
 
         // --- AShooterGameMode / AShooterGameState / AShooterPlayerController / APrimalCharacter ---
         // @derived ShooterGameServer.pdb AShooterGameMode::PrintToServerGameLog (0xd2dd00)
@@ -400,6 +416,22 @@ priv fn call_ark_ext4_dino_status_item(
                 }
                 if can_dispatch {
                     let _ = host.raise(item_obj, "BPServerHandleItemNetExecCommand", [.Object(target), arg_at(args, 1), arg_at(args, 2)])
+                }
+            }
+            .None
+        }
+        // @derived ShooterGameServer.pdb UPrimalItem::ServerSendItemExecCommandToPlayer (0x82dad0):
+        // forwards to ClientProcessItemNetExecCommandBP / ClientProcessItemNetExecCommandUnreliableBP when OwnerInventory, owner Role == 3, and ToPC are valid.
+        "serversenditemexeccommandtoplayer" => {
+            if host.is_server && target is .Some(item_id) {
+                if host.held(item_id, "OwnerInventory").as_object() is .Some(inv) {
+                    if host.get_owner(inv) is .Some(owner) && host.held(owner, "Role").as_u8() == 3u8 {
+                        if arg_at(args, 0).as_object() is .Some(pc) {
+                            let reliable = arg_at(args, 3).as_bool()
+                            let rpc = if reliable { "ClientProcessItemNetExecCommandBP" } else { "ClientProcessItemNetExecCommandUnreliableBP" }
+                            host.remote_calls.push(RemoteCall { object: pc, function: rpc, everyone: false, args: [.Object(.Some(inv)), arg_at(args, 1), arg_at(args, 2)] })
+                        }
+                    }
                 }
             }
             .None
@@ -1493,9 +1525,36 @@ priv fn call_ark_ext4_world_math_ui(
             }
             .Some(.Int(m))
         }
+        // @derived ShooterGameServer.pdb AShooterPlayerController::GetBestScoreForMission (0xe9ca40)
         "getbestscoreformission" => {
-            let s = match target { .Some(id) => host.held_num(id, "BestMissionScore"), .None => 0.0f32 }
-            .Some(.Float(s))
+            let tag = arg_at(args, 0).as_str_value()
+            if target is .Some(pc) {
+                if host.held(pc, "PlayerState").as_object() is .Some(ps) {
+                    if host.held(ps, "MyPlayerData").as_object() is .Some(pd) {
+                        if host.held(pd, "LatestMissionScores") is .Array(scores) {
+                            for i in 0..scores.len() {
+                                let best = scores[i].get_struct_field("BestScore")
+                                if eq_ignore_ascii_case(best.get_struct_field("MissionTag").as_str_value(), tag) {
+                                    return .Some(.Some(best))
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+            .Some(.Struct {
+                type_name: "LeaderboardRow",
+                fields: [
+                    StructFieldEntry { name: "MissionTag", val: .Name("None") },
+                    StructFieldEntry { name: "PlayerNetId", val: .Str("") },
+                    StructFieldEntry { name: "TribeId", val: .Int(0i32) },
+                    StructFieldEntry { name: "TimestampUtc", val: .Double(0.0f64) },
+                    StructFieldEntry { name: "FloatValue", val: .Float(0.0f32) },
+                    StructFieldEntry { name: "IntValue", val: .Int(0i32) },
+                    StructFieldEntry { name: "NameValue", val: .Name("None") },
+                    StructFieldEntry { name: "StringValue", val: .Str("") },
+                ],
+            })
         }
         "playslotanimation" => {
             let dur = match arg_at(args, 0).as_object() { .Some(a) => host.held_num(a, "SequenceLength"), .None => 0.0f32 }
@@ -1750,13 +1809,29 @@ priv fn call_ark_ext4_world_math_ui(
                 ],
             })
         }
-        // @derived ShooterGameServer.pdb APrimalDinoCharacter::GetWiegthedAttack: returns 255 (uint8 INDEX_NONE) when no attack matches
+        // @derived ShooterGameServer.pdb APrimalDinoCharacter::GetWiegthedAttack (0x64ff80)
         "getwiegthedattack" => {
-            let list_empty = match target {
-                .Some(id) => match host.held(id, "AttackInfos") { .Array(l) => l.is_empty(), _ => true }
-                .None => true
+            let dist = arg_at(args, 0).as_f32()
+            let offset = arg_at(args, 1).as_f32()
+            let picked: u8 = 255u8
+            if target is .Some(id) {
+                if host.held(id, "AttackInfos") is .Array(list) {
+                    let best_w = 0.0f32
+                    for i in 0..list.len() {
+                        let ai = list[i]
+                        let w = ai.get_struct_field("AttackWeight").as_f32()
+                        if w <= 0.0f32 { continue }
+                        let min_r = ai.get_struct_field("MinAttackRange").as_f32()
+                        let max_r = ai.get_struct_field("AttackRange").as_f32()
+                        if dist < min_r || (max_r > 0.0f32 && dist > max_r + offset) { continue }
+                        if w > best_w {
+                            best_w = w
+                            picked = i.to_u8()
+                        }
+                    }
+                }
             }
-            .Some(.Byte(if list_empty { 255u8 } else { 0u8 }))
+            .Some(.Byte(picked))
         }
         "getmypointofinterestcompanionbehavior" | "addinstanceworldspace" => {
             let v = match target { .Some(id) => host.held(id, "LastIndexValue").as_i32(), .None => 0i32 }
@@ -1896,4 +1971,13 @@ fn fmt_f32_6(x: f32) -> str {
     let fs = "${frac}"
     let pad = if fs.len() == 1u64 { "00000" } else if fs.len() == 2u64 { "0000" } else if fs.len() == 3u64 { "000" } else if fs.len() == 4u64 { "00" } else if fs.len() == 5u64 { "0" } else { "" }
     if neg { "-${whole}.${pad}${fs}" } else { "${whole}.${pad}${fs}" }
+}
+
+fn fmt_f32_1(x: f32) -> str {
+    let neg = x < 0.0f32
+    let ax = if neg { -x } else { x }
+    let scaled = (ax.to_f64() * 10.0f64 + 0.5f64).to_i64()
+    let whole = scaled / 10i64
+    let frac = scaled % 10i64
+    if neg { "-${whole}.${frac}" } else { "${whole}.${frac}" }
 }

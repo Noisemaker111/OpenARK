@@ -1,0 +1,22 @@
+namespace blood_ark_bpvm
+
+// Wave 138 parity tests:
+// - UPrimalCharacterStatusComponent::CanLevelUp (0x57b820) checks bCheckExperience & Owner consciousness
+// - UVictoryCore::ClassToStringReference (0x12a0bf0) does not prepend /Script/ShooterGame. to Blueprint _C classes
+
+test "wave138 can_level_up_checks_experience_and_owner" {
+    let host = ArkNativeHost.new()
+    let sc = host.memory.spawn_object("PrimalCharacterStatusComponent", "Status")
+    let a1: Vec<Value> = [.Byte(0u8), .Bool(true)]
+    assert (host.call_native(.Some(sc), .Some("PrimalCharacterStatusComponent"), "CanLevelUp", mut a1) catch { _ => .None }) == .Some(.Bool(false))
+    host.keep(sc, "ExperiencePoints", .Float(50.0f32))
+    let a2: Vec<Value> = [.Byte(0u8), .Bool(true)]
+    assert (host.call_native(.Some(sc), .Some("PrimalCharacterStatusComponent"), "CanLevelUp", mut a2) catch { _ => .None }) == .Some(.Bool(true))
+}
+
+test "wave138 class_to_string_reference_preserves_bp_class_name" {
+    let host = ArkNativeHost.new()
+    host.lists_nobody = true
+    let args: Vec<Value> = [.Class(.Some("Dodo_Character_BP_C"))]
+    assert (host.call_native(.None, .Some("VictoryCore"), "ClassToStringReference", mut args) catch { _ => .None }) == .Some(.Str("Dodo_Character_BP_C"))
+}

@@ -65,6 +65,7 @@ fn AskedHunters.answer(mut h: AskedHunters, roots: ArkMapRoots, function: str, q
 fn found_target(q: StockAnswer, n: Vec<f32>) -> Vec<f32> {
     // One whose class does not search goes for nobody by itself, as `seeks_prey` has it.
     if n[4] == 0.0f32 || n[6] != 0.0f32 || n[7] != 0.0f32 { return [0.0f32] }
+    let only_players_or_tamed = n[8] != 0.0f32 || n[9] != 0.0f32
     // Whoever it notices and wants most, by ARK's own number for how much.
     let chosen = 0.0f32
     let most = -1.0f32
@@ -72,7 +73,7 @@ fn found_target(q: StockAnswer, n: Vec<f32>) -> Vec<f32> {
         let at = 13u64 + 5u64 * k
         let who = q.inputs[at]
         let is_wild = who != "Player" && who != "Crouched" && who != "Prone" && who != "Asleep"
-        if who == "nobody" || n[at + 4u64] <= most { continue }
+        if who == "nobody" || (only_players_or_tamed && is_wild) || n[at + 4u64] <= most { continue }
         let posture = if who == "Crouched" { POSTURE_CROUCHED } else if who == "Prone" { POSTURE_PRONE } else { POSTURE_STANDING }
         if !notices(n[0], seen_part(who == "Asleep", posture), n[1], n[2], n[3], is_wild, n[11] == 0.0f32 && n[12] == 0.0f32, Vec3.new(n[at + 1u64], n[at + 2u64], n[at + 3u64])) { continue }
         most = n[at + 4u64]

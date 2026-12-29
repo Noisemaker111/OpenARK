@@ -392,6 +392,7 @@ priv fn load_game_data_defaults(mut shelf: ScriptShelf) -> Vec<PropertyEntry> ne
             || n == "NamedTeamDefinitions"
             || n == "ColorDefinitions"
             || n == "ItemQualityDefinitions"
+            || n == "EngramPointPurchaseRanges"
         {
             out.push(props[j].clone())
         }
@@ -710,10 +711,12 @@ pub fn compare_scripts(content: str, questions: str) -> Vec<str> needs { std.sys
     let asked = Vec.new<str>()
     let did = Vec.new<str>()
     let dirty = false
+    let item_lines = 0u64
     for i in 0..lines.len() {
         let c = cells(lines[i])
         match c[0] {
             "package" => {
+                item_lines = 0u64
                 if !script.is_empty() { out.push(v.line(k.package, script, unseen, k.hidden)); script = "" }
                 k.package = c[1].clone()
                 k.chain = c[3].split("|")
@@ -755,8 +758,31 @@ pub fn compare_scripts(content: str, questions: str) -> Vec<str> needs { std.sys
                 if of is .Object(.Some(id)) { k.load_animation(content, c[1], id); dirty = true }
             }
             // A class somebody speaks of, with its parents: enough to tell what kind of thing it is.
+            // Dye and buff classes carry CDO defaults (`DyeColor`, `bRequireController`, etc.) read by native thunks.
             "line" => {
                 let line = c[1].split("|")
+                if line.len() >= 2u64 {
+                    let root = line[line.len() - 1u64]
+                    let is_item = eq_ignore_ascii_case(root, "UPrimalItem")
+                    if is_item { item_lines += 1u64 }
+                    if eq_ignore_ascii_case(root, "UPrimalItem_Dye")
+                        || (is_item && item_lines <= 64u64)
+                        || eq_ignore_ascii_case(root, "UPrimalBuff")
+                        || eq_ignore_ascii_case(root, "APrimalBuff")
+                        || eq_ignore_ascii_case(root, "UShooterDamageType")
+                        || eq_ignore_ascii_case(root, "UDamageType")
+                        || root.starts_with("UShooterWeapon")
+                        || root.starts_with("AShooterWeapon")
+                        || root.starts_with("UShooterProjectile")
+                        || root.starts_with("AShooterProjectile")
+                        || c[1].contains("PrimalItemWeaponGeneric")
+                        || line[0].contains("PrimalItem_Weapon")
+                    {
+                        let to_load = Vec.new<str>()
+                        for j in 0..line.len() - 1u64 { to_load.push(line[j].clone()) }
+                        k.load_files(to_load)
+                    }
+                }
                 for i in 0..line.len() - 1u64 {
                     let name = class_text(line[i])
                     if !k.host.memory.classes.contains(ascii_lower(name)) { k.host.memory.register_class(ClassDef.new(name, .Some(class_text(line[i + 1u64])))) }

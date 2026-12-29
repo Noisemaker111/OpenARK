@@ -1,0 +1,29 @@
+namespace blood_ark_bpvm
+
+// Wave 145 parity tests:
+// - APrimalBuff::StaticAddBuff (0x43c800) returns null when ForCharacter.Role != 3 and !bForceOnClient
+// - APrimalBuff::NetSyncBuffLifetime (0x43fe90) requires Role == 3
+
+test "wave145 static_add_buff_checks_role_and_force_on_client" {
+    let host = ArkNativeHost.new()
+    host.memory.register_class(ClassDef.new("Buff_TestRole", .Some("PrimalBuff")))
+    let dino = host.spawn_actor_at("PrimalDinoCharacter", Vec3.zero(), .None)
+    host.keep(dino, "Role", .Byte(0u8))
+    let a1: Vec<Value> = [.Class(.Some("Buff_TestRole")), .Object(.Some(dino)), .Object(.None), .Object(.None), .Bool(false)]
+    assert (host.call_native(.None, .Some("PrimalBuff"), "StaticAddBuff", mut a1) catch { _ => .None }) == .Some(.Object(.None))
+    let a2: Vec<Value> = [.Class(.Some("Buff_TestRole")), .Object(.Some(dino)), .Object(.None), .Object(.None), .Bool(true)]
+    assert (host.call_native(.None, .Some("PrimalBuff"), "StaticAddBuff", mut a2) catch { _ => .None }) is .Some(.Object(.Some(_)))
+}
+
+test "wave145 net_sync_buff_lifetime_requires_role_authority" {
+    let host = ArkNativeHost.new()
+    let buff = host.spawn_actor_at("PrimalBuff", Vec3.zero(), .None)
+    host.keep(buff, "Role", .Byte(0u8))
+    host.keep(buff, "DeactivateAfterTime", .Float(30.0f32))
+    let args: Vec<Value> = []
+    let _ = host.call_native(.Some(buff), .Some("PrimalBuff"), "NetSyncBuffLifetime", mut args) catch { _ => .None }
+    assert host.held(buff, "LastSyncedBuffLifetime") is .None
+    host.keep(buff, "Role", .Byte(3u8))
+    let _ = host.call_native(.Some(buff), .Some("PrimalBuff"), "NetSyncBuffLifetime", mut args) catch { _ => .None }
+    assert host.held(buff, "LastSyncedBuffLifetime") == .Float(30.0f32)
+}

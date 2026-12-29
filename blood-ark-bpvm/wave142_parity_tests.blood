@@ -1,0 +1,20 @@
+namespace blood_ark_bpvm
+
+// Wave 142 parity test: UPrimalItem::GetItemStatString (0x7ff770) formats ItemStatInfos[stat]
+// with %.1f (and % suffix when bDisplayAsPercent is true), returning "" when bUsed is false.
+
+test "wave142 get_item_stat_string_formats_armor_and_percent" {
+    let host = ArkNativeHost.new()
+    let saddle = host.memory.spawn_object("PrimalItem", "Saddle")
+    let armor_info = Value.Struct {
+        type_name: "ItemStatInfo",
+        fields: [
+            StructFieldEntry { name: "bUsed", val: .Bool(true) },
+            StructFieldEntry { name: "bDisplayAsPercent", val: .Bool(false) },
+            StructFieldEntry { name: "InitialValueConstant", val: .Float(25.0f32) },
+        ],
+    }
+    host.keep(saddle, "ItemStatInfos[1]", armor_info)
+    let a1: Vec<Value> = [.Byte(1u8)]
+    assert (host.call_native(.Some(saddle), .Some("PrimalItem"), "GetItemStatString", mut a1) catch { _ => .None }) == .Some(.Str("25.0"))
+}

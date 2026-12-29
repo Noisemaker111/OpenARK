@@ -1,0 +1,24 @@
+/// Wave 152 parity tests:
+/// - `UActorComponent::K2_DestroyComponent(Object)` destroys `target` component, NOT `Object` (arg 0), and does not destroy the owning actor.
+/// - `UTextRenderComponent::CreateDynamicMaterialInstance` reads/writes `TextMaterial` at slot 0.
+/// - `APrimalWeaponGrenade::DoFireProjectileCustom` (`0x13cd9b0`) native base is a no-op (does not fire `BPTryFireWeapon`).
+namespace blood_ark_bpvm
+
+test "wave152_k2_destroy_component_destroys_target_not_owner" {
+    let host = ArkNativeHost.new()
+    let actor = host.spawn_actor_at("Actor", Vec3.zero(), .None)
+    let comp = host.memory.spawn_object("MyComp", "SceneComponent")
+    let args: Vec<Value> = [.Object(.Some(actor))]
+    let _ = host.call_native(.Some(comp), .Some("ActorComponent"), "K2_DestroyComponent", mut args) catch { _ => .None }
+    assert(host.is_valid_object(actor))
+    assert(!host.is_valid_object(comp))
+}
+
+test "wave152_text_render_component_create_dynamic_material" {
+    let host = ArkNativeHost.new()
+    let trc = host.memory.spawn_object("OverseerText1", "TextRenderComponent")
+    let mat = host.memory.spawn_object("MIC_OverseerFont", "MaterialInstanceConstant")
+    let args: Vec<Value> = [.Int(0i32), .Object(.Some(mat))]
+    let got = host.call_native(.Some(trc), .Some("PrimitiveComponent"), "CreateDynamicMaterialInstance", mut args) catch { _ => .None }
+    assert(got is .Some(.Object(.Some(_))))
+}

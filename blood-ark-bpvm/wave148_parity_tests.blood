@@ -1,0 +1,23 @@
+/// Wave 148 parity tests:
+/// - `UPrimalItem::ServerSendItemExecCommandToPlayer` (`0x82dad0`) is handled as a dedicated-server no-op.
+/// - `APrimalBuff::StaticAddBuff` (`0x43c800`) / `AddBuff` (`0x43a5c0`) rejects `bRequireController = true` buffs on controllerless characters.
+namespace blood_ark_bpvm
+
+test "wave148_server_send_item_exec_command_to_player" {
+    let host = ArkNativeHost.new()
+    let item = host.memory.spawn_object("Item_0", "PrimalItem")
+    let args: Vec<Value> = [.Object(.None), .Name("UpdateLevelInfo"), .None, .Bool(true), .Bool(false), .Bool(false)]
+    let res = host.call_native(.Some(item), .Some("PrimalItem"), "ServerSendItemExecCommandToPlayer", mut args) catch { _ => .Some(.Int(1i32)) }
+    assert(res is .None)
+}
+
+test "wave148_static_add_buff_requires_controller" {
+    let host = ArkNativeHost.new()
+    let cdo = host.default_object("Buff_InflatableRex_C")
+    host_set_prop_quiet(mut host, cdo, "bRequireController", .Bool(true))
+    let ch = host.memory.spawn_object("Char_0", "ShooterCharacter")
+    host_set_prop_quiet(mut host, ch, "Role", .Byte(3u8))
+    let args: Vec<Value> = [.Class(.Some("Buff_InflatableRex_C")), .Object(.Some(ch)), .Object(.None), .Object(.None), .Bool(false)]
+    let got = host.call_native(.None, .Some("PrimalBuff"), "StaticAddBuff", mut args) catch { _ => .None }
+    assert(got is .Some(.Object(.None)))
+}

@@ -137,7 +137,7 @@ fn ArkNativeHost.measure_answer(mut host: ArkNativeHost, id: ObjectId, lower: st
         "getrelativetransform" => {
             let (at, turned, size) = (host.held(id, "RelativeLocation"), host.held(id, "RelativeRotation"), host.held(id, "RelativeScale3D"))
             if !host.lists_nobody && at is .None && turned is .None && size is .None { return .None }
-            let rot = if turned is .None { Quat.identity() } else { rotator_to_quat(turned.as_rotator()) }
+            let rot = rotator_to_quat(turned.as_rotator())
             .Some(.Transform(Transform { rotation: rot, translation: at.as_vector(), scale3d: if size is .None { Vec3.one() } else { size.as_vector() } }))
         }
         "getsockettransform" => .Some(.Transform(host.socket_place(id, arg_at(args, 1).as_u8())))

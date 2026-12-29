@@ -1,0 +1,24 @@
+namespace blood_ark_bpvm
+
+// Wave 137 parity tests:
+// - AShooterGameMode::InitOptionBool (0xcc3fb0) does not inject into unloaded GGameUserSettingsIni in lists_nobody
+// - UWidgetLayoutLibrary::GetViewportSize (1 arg) returns Vector2D struct
+
+test "wave137 init_option_bool_unloaded_ini_in_lists_nobody" {
+    let host = ArkNativeHost.new()
+    host.lists_nobody = true
+    let gm = host.spawn_actor_at("ShooterGameMode", Vec3.zero(), .None)
+    let init_args: Vec<Value> = [.Str(""), .Str("AwesomeSpyGlass"), .Str("AllowGPS"), .Bool(true)]
+    let _ = host.call_native(.Some(gm), .Some("ShooterGameMode"), "InitOptionBool", mut init_args) catch { _ => .None }
+    let get_args: Vec<Value> = [.Str("AwesomeSpyGlass"), .Str("AllowGPS"), .Bool(false)]
+    assert (host.call_native(.Some(gm), .Some("ShooterGameMode"), "GetBoolOptionIni", mut get_args) catch { _ => .None }) == .Some(.Bool(false))
+}
+
+test "wave137 widget_layout_get_viewport_size_returns_vector2d" {
+    let host = ArkNativeHost.new()
+    let args: Vec<Value> = [.Object(.None)]
+    let out = host.call_native(.None, .Some("WidgetLayoutLibrary"), "GetViewportSize", mut args) catch { _ => .None }
+    let v = out ?? .None
+    assert v.get_struct_field("X") == .Float(0.0f32)
+    assert v.get_struct_field("Y") == .Float(0.0f32)
+}

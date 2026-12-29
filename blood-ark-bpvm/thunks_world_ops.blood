@@ -740,9 +740,13 @@ pub fn call_world_ops_thunk(
         "stringreferencetoclass" | "bploadclass" => {
             .Some(.Class(host.class_from_reference(arg_at(args, 0).as_str_value())))
         }
+        // @derived ShooterGameServer.pdb UVictoryCore::ClassToStringReference (0x12a0bf0)
         "classtostringreference" => {
             let path = match arg_at(args, 0) {
-                .Class(c) => match c { .Some(s) => if !s.is_empty() { "/Script/ShooterGame.$s" } else { "" }, .None => "" }
+                .Class(c) => match c {
+                    .Some(s) => if s.is_empty() { "" } else if s.starts_with("/") || (host.lists_nobody && s.ends_with("_C")) { s } else { "/Script/ShooterGame.$s" }
+                    .None => ""
+                }
                 .Object(o) => match o { .Some(id) => host.get_object_path_name(id), .None => "" }
                 other => other.as_str_value()
             }

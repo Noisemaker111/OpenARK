@@ -51,6 +51,61 @@ fn MemoryHost.know_buff_classes(mut host: MemoryHost) {
         }
         host.register_class(move kind)
     }
+    // @derived ShooterGameServer.pdb UCharacterMovementComponent::UCharacterMovementComponent:
+    // CDO subobject templates omit properties equal to C++ constructor defaults.
+    let cmc = ClassDef.new("CharacterMovementComponent", .Some("PawnMovementComponent"))
+    cmc.defaults = [
+        PropertyEntry { name: "GravityScale", val: .Float(1.0f32) },
+        PropertyEntry { name: "GroundFriction", val: .Float(8.0f32) },
+        PropertyEntry { name: "RotationRate", val: .Rotator(Rotator { pitch: 0.0f32, yaw: 360.0f32, roll: 0.0f32 }) },
+        PropertyEntry { name: "MaxStepHeight", val: .Float(45.0f32) },
+        PropertyEntry { name: "JumpZVelocity", val: .Float(420.0f32) },
+        PropertyEntry { name: "WalkableFloorAngle", val: .Float(44.765083f32) },
+        PropertyEntry { name: "WalkableFloorZ", val: .Float(0.71f32) },
+        PropertyEntry { name: "AirControl", val: .Float(0.05f32) },
+        PropertyEntry { name: "MaxWalkSpeed", val: .Float(600.0f32) },
+        PropertyEntry { name: "MaxSwimSpeed", val: .Float(300.0f32) },
+        PropertyEntry { name: "MaxFlySpeed", val: .Float(600.0f32) },
+        PropertyEntry { name: "Buoyancy", val: .Float(1.0f32) },
+        PropertyEntry { name: "bRequireAccelerationForUseControllerDesiredRotation", val: .Bool(true) },
+    ]
+    host.register_class(move cmc)
+    // @derived ShooterGameServer.pdb UShooterCharacterMovement::UShooterCharacterMovement
+    let scm = ClassDef.new("ShooterCharacterMovement", .Some("CharacterMovementComponent"))
+    scm.defaults = [
+        PropertyEntry { name: "Buoyancy", val: .Float(0.94f32) },
+        PropertyEntry { name: "MaxSpeedMultiplier", val: .Float(1.0f32) },
+        PropertyEntry { name: "DinoClientPositionErrorToleranceMovingFlying", val: .Float(122500.0f32) },
+        PropertyEntry { name: "DinoClientPositionErrorToleranceStopped", val: .Float(3600.0f32) },
+    ]
+    host.register_class(move scm)
+    host.register_class(ClassDef.new("PrimalCharacter", .Some("Character")))
+    host.register_class(ClassDef.new("PrimalDinoCharacter", .Some("PrimalCharacter")))
+    host.register_class(ClassDef.new("ShooterCharacter", .Some("PrimalCharacter")))
+    // @derived ShooterGameServer.pdb AShooterPlayerCameraManager::AShooterPlayerCameraManager: ViewPitchMin=-87, ViewPitchMax=87
+    let pcm = ClassDef.new("PlayerCameraManager", .Some("Actor"))
+    pcm.defaults = [
+        PropertyEntry { name: "ViewPitchMin", val: .Float(-89.9f32) },
+        PropertyEntry { name: "ViewPitchMax", val: .Float(89.9f32) },
+        PropertyEntry { name: "ViewYawMin", val: .Float(0.0f32) },
+        PropertyEntry { name: "ViewYawMax", val: .Float(359.999f32) },
+        PropertyEntry { name: "ViewRollMin", val: .Float(-89.9f32) },
+        PropertyEntry { name: "ViewRollMax", val: .Float(89.9f32) },
+    ]
+    host.register_class(move pcm)
+    let spcm = ClassDef.new("ShooterPlayerCameraManager", .Some("PlayerCameraManager"))
+    spcm.defaults = [
+        PropertyEntry { name: "ViewPitchMin", val: .Float(-87.0f32) },
+        PropertyEntry { name: "ViewPitchMax", val: .Float(87.0f32) },
+    ]
+    host.register_class(move spcm)
+    // @derived ShooterGameServer.pdb Z_Construct_UEnum_ShooterGame_EHUDElement*, Z_Construct_UEnum_Slate_ETextJustify, EProgressBarFillType
+    host.choices.insert("ehudelementtype", Choices { names: ["EHUDElementType::Text", "EHUDElementType::ProgressBar", "EHUDElementType::Image"], shown: [] })
+    host.choices.insert("ehudelementhorizontalalignment", Choices { names: ["EHUDElementHorizontalAlignment::Center", "EHUDElementHorizontalAlignment::Left", "EHUDElementHorizontalAlignment::Right"], shown: [] })
+    host.choices.insert("ehudelementverticalalignment", Choices { names: ["EHUDElementVerticalAlignment::Center", "EHUDElementVerticalAlignment::Top", "EHUDElementVerticalAlignment::Bottom"], shown: [] })
+    host.choices.insert("ehudelementanchormode", Choices { names: ["EHUDElementAnchorMode::Specified", "EHUDElementAnchorMode::QuickbarLeft", "EHUDElementAnchorMode::QuickbarRight", "EHUDElementAnchorMode::QuickbarTop"], shown: [] })
+    host.choices.insert("etextjustify", Choices { names: ["ETextJustify::Left", "ETextJustify::Center", "ETextJustify::Right"], shown: [] })
+    host.choices.insert("eprogressbarfilltype", Choices { names: ["EProgressBarFillType::LeftToRight", "EProgressBarFillType::RightToLeft", "EProgressBarFillType::FillFromCenter", "EProgressBarFillType::TopToBottom", "EProgressBarFillType::BottomToTop"], shown: [] })
 }
 
 /// One change a buff or an item works into a character's value over time.
@@ -1302,9 +1357,17 @@ pub fn ArkNativeHost.buff_type(mut host: ArkNativeHost, buff: ObjectId) -> i32 {
 /// @derived ShooterGameServer.pdb APrimalBuff::exec* natives
 pub fn call_buff_thunk(mut host: ArkNativeHost, target: Option<ObjectId>, lower_name: str, mut args: Vec<Value>) -> Option<Option<Value>> {
     if !has_buff_thunk(lower_name) { return .None }
+    // @derived ShooterGameServer.pdb APrimalBuff::StaticAddBuff (0x43c800): Role != ROLE_Authority && !bForceOnClient => null
     if lower_name == "staticaddbuff" {
         let given: Option<ObjectId> = match arg_at(args, 1).as_object() {
-            .Some(who) => host.add_buff(class_arg_name(arg_at(args, 0)), who, arg_at(args, 2).as_object(), arg_at(args, 3).as_object())
+            .Some(who) => {
+                let role = match host_get_prop_opt(host, who, "Role") { .Some(v) => v.as_i32(), .None => 3i32 }
+                if role != 3i32 && !arg_at(args, 4).as_bool() {
+                    .None
+                } else {
+                    host.add_buff(class_arg_name(arg_at(args, 0)), who, arg_at(args, 2).as_object(), arg_at(args, 3).as_object())
+                }
+            }
             .None => .None
         }
         return .Some(.Some(.Object(given)))

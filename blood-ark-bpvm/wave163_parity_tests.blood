@@ -1,0 +1,24 @@
+/// Wave 163 parity tests:
+/// - `AShooterPlayerState::GetHexCostToPurchaseNextEngramPoint` (`0xf0c620`) reads `PrimalGameData.EngramPointPurchaseRanges`.
+/// - `UVictoryCore::GetAllLocalPlayerCameraManagers` (`0x128c960`) returns empty on dedicated server (`lists_nobody`).
+namespace blood_ark_bpvm
+
+test "wave163_get_hex_cost_to_purchase_next_engram_point" {
+    let host = ArkNativeHost.new()
+    let t0 = Value.Struct { type_name: "IntPoint", fields: [StructFieldEntry { name: "Range", val: .Int(100i32) }, StructFieldEntry { name: "Value", val: .Int(1000i32) }] }
+    let t1 = Value.Struct { type_name: "IntPoint", fields: [StructFieldEntry { name: "Range", val: .Int(200i32) }, StructFieldEntry { name: "Value", val: .Int(1200i32) }] }
+    host_set_prop_quiet(mut host, host.singleton_game_data, "EngramPointPurchaseRanges", .Array([move t0, move t1]))
+    let ps = host.memory.spawn_object("PS_0", "ShooterPlayerState")
+    let args: Vec<Value> = []
+    let got = host.call_native(.Some(ps), .Some("ShooterPlayerState"), "GetHexCostToPurchaseNextEngramPoint", mut args) catch { _ => .None }
+    assert(got == .Some(.Int(1000i32)))
+}
+
+test "wave163_get_all_local_player_camera_managers_dedicated" {
+    let host = ArkNativeHost.new()
+    host.lists_nobody = true
+    let cam = host.spawn_actor_at("ShooterPlayerCameraManager", Vec3.zero(), .None)
+    let args: Vec<Value> = [.Object(.Some(cam))]
+    let got = host.call_native(.None, .Some("VictoryCore"), "GetAllLocalPlayerCameraManagers", mut args) catch { _ => .None }
+    assert(got == .Some(.Array([])))
+}

@@ -1922,8 +1922,55 @@ pub fn ArkNativeHost.named_timer_elapsed(host: ArkNativeHost, owner: ObjectId, f
     }
 }
 
+priv fn set_cdo_default_if_unset(mut host: ArkNativeHost, id: ObjectId, prop: str, move val: Value) {
+    if host.held(id, prop) is .None { let _ = host.memory.try_set_property(id, prop, move val) }
+}
+
+priv fn ensure_cdo_subobjects(mut host: ArkNativeHost, id: ObjectId, short: str) {
+    if host.is_a(id, "Character") || host.is_a(id, "PrimalCharacter") {
+        if host.held(id, "CharacterMovement").as_object().is_none() {
+            let cm = host.memory.spawn_object("${short}.CharacterMovement", "ShooterCharacterMovement")
+            let _ = host.memory.try_set_property(id, "CharacterMovement", .Object(.Some(cm)))
+        }
+        if host.held(id, "Mesh").as_object().is_none() {
+            let mesh = host.memory.spawn_object("${short}.Mesh", "SkeletalMeshComponent")
+            let _ = host.memory.try_set_property(id, "Mesh", .Object(.Some(mesh)))
+        }
+        if host.held(id, "CapsuleComponent").as_object().is_none() {
+            let cap = host.memory.spawn_object("${short}.CapsuleComponent", "CapsuleComponent")
+            let _ = host.memory.try_set_property(id, "CapsuleComponent", .Object(.Some(cap)))
+        }
+        // @derived ShooterGameServer.pdb APrimalCharacter::APrimalCharacter constructor defaults
+        let pc_ones: [str; 10] = [
+            "ExtraMeleeDamageMultiplier", "ExtraReceiveDamageMultiplier", "ExtraMaxSpeedModifier",
+            "ExtraRotationRateModifier", "ExtraMaxAccelerationModifier", "ExtraFrictionModifier",
+            "CharacterDamageImpulseMultiplier", "CustomTimeDilation", "BuffedDamageMult", "BuffedResistanceMult",
+        ]
+        for i in 0..pc_ones.len() { set_cdo_default_if_unset(mut host, id, pc_ones[i], .Float(1.0f32)) }
+        set_cdo_default_if_unset(mut host, id, "BPTimerServerMin", .Float(2.5f32))
+        set_cdo_default_if_unset(mut host, id, "BPTimerServerMax", .Float(5.0f32))
+        set_cdo_default_if_unset(mut host, id, "BPTimerNonDedicatedMin", .Float(0.25f32))
+        set_cdo_default_if_unset(mut host, id, "BPTimerNonDedicatedMax", .Float(0.5f32))
+        set_cdo_default_if_unset(mut host, id, "ClientLocationInterpSpeed", .Float(5.0f32))
+        set_cdo_default_if_unset(mut host, id, "bCanBeDamaged", .Bool(true))
+        set_cdo_default_if_unset(mut host, id, "bCollectVictimItems", .Bool(true))
+        set_cdo_default_if_unset(mut host, id, "bDeathUseRagdoll", .Bool(true))
+        set_cdo_default_if_unset(mut host, id, "bEnableMultiUse", .Bool(true))
+        if host.is_a(id, "PrimalDinoCharacter") {
+            let pdc_ones: [str; 8] = [
+                "RiderMaxSpeedModifier", "RiderExtraMaxSpeedModifier", "RiderMaxRunSpeedModifier", "RiderRotationRateModifier",
+                "UntamedWalkingSpeedModifier", "TamedWalkingSpeedModifier", "UntamedRunningSpeedModifier", "TamedRunningSpeedModifier",
+            ]
+            for i in 0..pdc_ones.len() { set_cdo_default_if_unset(mut host, id, pdc_ones[i], .Float(1.0f32)) }
+            set_cdo_default_if_unset(mut host, id, "bCanBeOrdered", .Bool(true))
+        }
+    }
+}
+
 pub fn ArkNativeHost.resolve_object(mut host: ArkNativeHost, path: str) -> Option<ObjectId> {
     if host.memory.resolve_object(path) is .Some(id) {
+        let short = short_object_name(path)
+        if ascii_lower(short).starts_with("default__") { ensure_cdo_subobjects(mut host, id, short) }
         return .Some(id)
     }
     let short = short_object_name(path)
@@ -1943,6 +1990,7 @@ pub fn ArkNativeHost.resolve_object(mut host: ArkNativeHost, path: str) -> Optio
     }
     let id = host.memory.spawn_object(short, cls)
     host.memory.named_objects.insert(ascii_lower(path), id)
+    if low_short.starts_with("default__") { ensure_cdo_subobjects(mut host, id, short) }
     if path.starts_with("/Game/") { host.actor_paths.insert(id.id, path.clone()) }
     .Some(id)
 }

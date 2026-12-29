@@ -1,0 +1,15 @@
+namespace blood_ark_bpvm
+
+// Wave 144 parity test: AShooterPlayerController::GetBestScoreForMission (0xe9ca40) returns
+// an FLeaderboardRow struct (matching LatestMissionScores.BestScore or default empty row).
+
+test "wave144 get_best_score_for_mission_returns_leaderboard_row" {
+    let host = ArkNativeHost.new()
+    let pc = host.spawn_actor_at("ShooterPlayerController", Vec3.zero(), .None)
+    let args: Vec<Value> = [.Name("Race_Bog")]
+    let out = host.call_native(.Some(pc), .Some("ShooterPlayerController"), "GetBestScoreForMission", mut args) catch { _ => .None }
+    let row = out ?? .None
+    assert row.get_struct_field("MissionTag") == .Name("None")
+    assert row.get_struct_field("FloatValue") == .Float(0.0f32)
+    assert row.get_struct_field("IntValue") == .Int(0i32)
+}

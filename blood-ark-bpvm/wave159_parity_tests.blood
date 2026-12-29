@@ -1,0 +1,15 @@
+/// Wave 159 parity tests:
+/// - `UVictoryCore::GetScreenPercentage` (`0x12d55c0`) returns `-0.01f` (`r.ScreenPercentage = -1.0 / 100.0`) on dedicated server and `1.0f` otherwise.
+namespace blood_ark_bpvm
+
+test "wave159_get_screen_percentage" {
+    let host = ArkNativeHost.new()
+    host.is_dedicated_server = false
+    let args: Vec<Value> = []
+    let client_val = host.call_native(.None, .Some("VictoryCore"), "GetScreenPercentage", mut args) catch { _ => .None }
+    assert(client_val == .Some(.Float(1.0f32)))
+    host.is_dedicated_server = true
+    let args2: Vec<Value> = []
+    let srv_val = host.call_native(.None, .Some("VictoryCore"), "GetScreenPercentage", mut args2) catch { _ => .None }
+    assert(srv_val == .Some(.Float(-0.01f32)))
+}

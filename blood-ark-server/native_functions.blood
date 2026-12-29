@@ -421,6 +421,7 @@ fn ArkServer.dispatch_generated_outbound_rpc(mut srv: ArkServer, actor_guid: Net
         ("MultiSetParticleSystemActive", ["AMissionDispatcher", "AActor"]),
         ("MultiMissionPhaseEnded", ["AMissionType", "AActor"]),
         ("MultiMissionPhaseStarted", ["AMissionType", "AActor"]),
+        ("SetMissionMusic", ["AMissionType", "AActor"]),
         ("MultiMissionSpawnCosmetic", ["AMissionType_ModularMissionBase", "AMissionType", "AActor"]),
         ("ClientReservationResponse", ["APartyBeaconClient", "AActor"]),
         ("ClientMessage", ["APlayerController", "AActor"]),
@@ -441,6 +442,7 @@ fn ArkServer.dispatch_generated_outbound_rpc(mut srv: ArkServer, actor_guid: Net
         ("MultiClearParticleIndicator", ["APrimalBuff_MissionData", "APrimalBuff", "AActor"]),
         ("NetUpdateTribeName", ["APrimalCharacter", "AActor"]),
         ("ClientShouldNotifyLanded", ["APrimalDinoCharacter", "APrimalCharacter", "AActor"]),
+        ("Multi_OnCryo", ["APrimalDinoCharacter", "APrimalCharacter", "AActor"]),
         ("MulticastSetMovementSpeedVariables", ["APrimalDinoCharacter", "APrimalCharacter", "AActor"]),
         ("NetUpdateDinoNameStrings", ["APrimalDinoCharacter", "APrimalCharacter", "AActor"]),
         ("NetUpdateDinoOwnerData", ["APrimalDinoCharacter", "APrimalCharacter", "AActor"]),
@@ -451,14 +453,18 @@ fn ArkServer.dispatch_generated_outbound_rpc(mut srv: ArkServer, actor_guid: Net
         ("MultiAddStructuresPlacedOnFloor", ["APrimalStructure", "AActor"]),
         ("NetResetClientReceivedStructuersPlacedOnFloors", ["APrimalStructure", "AActor"]),
         ("NetUpdateOriginalOwnerNameAndID", ["APrimalStructure", "AActor"]),
+        ("NetGotoTrapState", ["APrimalStructureBearTrap", "APrimalStructure", "AActor"]),
+        ("NetGotoDoorState", ["APrimalStructureDoor", "APrimalStructure", "AActor"]),
         ("ClientHasPlatform", ["APrimalStructureElevatorTrack", "APrimalStructure", "AActor"]),
         ("NetIgnoreDestructionEvents", ["APrimalStructureExplosive", "APrimalStructure", "AActor"]),
         ("NetSetFuelEmitter", ["APrimalStructureItemContainer", "APrimalStructure", "AActor"]),
         ("NetUpdateBoxName", ["APrimalStructureTripwire", "APrimalStructureItemContainer", "APrimalStructure", "AActor"]),
         ("SetPortholeLocked", ["APrimalStructureUnderwaterBase", "APrimalStructure", "AActor"]),
+        ("ClientInviteToAlliance", ["AShooterCharacter", "APrimalCharacter", "AActor"]),
         ("ClientNotifyTribeRequest", ["AShooterCharacter", "APrimalCharacter", "AActor"]),
         ("ClientReceiveNextWeaponID", ["AShooterCharacter", "APrimalCharacter", "AActor"]),
         ("ClientSetExpectedBase", ["AShooterCharacter", "APrimalCharacter", "AActor"]),
+        ("ClientUpdateTranspondersInfo", ["AShooterCharacter", "APrimalCharacter", "AActor"]),
         ("ClientsSpawnHexagonVFX", ["AShooterCharacter", "APrimalCharacter", "AActor"]),
         ("GameStateHandleEvent", ["AShooterCharacter", "APrimalCharacter", "AActor"]),
         ("NetSetOverrideFacialHairColor", ["AShooterCharacter", "APrimalCharacter", "AActor"]),
@@ -482,25 +488,33 @@ fn ArkServer.dispatch_generated_outbound_rpc(mut srv: ArkServer, actor_guid: Net
         ("ClientProcessItemNetExecCommandBP", ["AShooterPlayerController", "APlayerController", "AActor"]),
         ("ClientProcessItemNetExecCommandUnreliableBP", ["AShooterPlayerController", "APlayerController", "AActor"]),
         ("ClientReceiveActiveMissionTags", ["AShooterPlayerController", "APlayerController", "AActor"]),
+        ("ClientReceiveDinoCharStats", ["AShooterPlayerController", "APlayerController", "AActor"]),
         ("ClientResetRespawningFlag", ["AShooterPlayerController", "APlayerController", "AActor"]),
         ("ClientServerNotification", ["AShooterPlayerController", "APlayerController", "AActor"]),
         ("ClientServerNotificationSingle", ["AShooterPlayerController", "APlayerController", "AActor"]),
         ("ClientServerSOTFNotificationCustom", ["AShooterPlayerController", "APlayerController", "AActor"]),
+        ("ClientUpdateInventoryCraftQueue", ["AShooterPlayerController", "APlayerController", "AActor"]),
         ("ClientUpdateItemWeaponClipAmmo", ["AShooterPlayerController", "APlayerController", "AActor"]),
         ("Client_ReceivePing", ["AShooterPlayerController", "APlayerController", "AActor"]),
         ("Client_ReceivePingResponse", ["AShooterPlayerController", "APlayerController", "AActor"]),
         ("TryToForceUploadCharacter", ["AShooterPlayerController", "APlayerController", "AActor"]),
         ("BroadcastDeath", ["AShooterPlayerState", "AActor"]),
+        ("ClientGetAllPlayerNamesAndLocations", ["AShooterPlayerState", "AActor"]),
+        ("ClientNotifyLevelUpAvailable", ["AShooterPlayerState", "AActor"]),
         ("ClientNetImpactFX", ["AShooterProjectile", "AActor"]),
         ("MultiSyncSwarm", ["AShooterProjectile_Swarm", "AShooterProjectile", "AActor"]),
         ("ClientSpawnMeleeEffects", ["AShooterWeapon", "AActor"]),
+        ("ClientStopSimulatingWeaponFire", ["AShooterWeapon", "AActor"]),
         ("ClientActivateWeapon", ["AShooterWeapon_Activated", "AShooterWeapon", "AActor"]),
         ("ClientHandleActivation", ["AShooterWeapon_Activated", "AShooterWeapon", "AActor"]),
+        ("ClientSimulateChangeFireAnim", ["AShooterWeapon_ChainSaw", "AShooterWeapon", "AActor"]),
         ("ClientNotifyNoClimbSurface", ["AShooterWeapon_Climb", "AShooterWeapon", "AActor"]),
         ("NetSimulateForceShot", ["AShooterWeapon_Instant", "AShooterWeapon", "AActor"]),
         ("SimulateInstantHit", ["AShooterWeapon_Instant", "AShooterWeapon", "AActor"]),
         ("ClientShowTransponders", ["AShooterWeapon_PlacerTransGPS", "AShooterWeapon_Placer", "AShooterWeapon", "AActor"]),
         ("ClientPing", ["ATestBeaconClient", "AActor"]),
+        ("ClientSyncMaxStatusValues", ["UPrimalCharacterStatusComponent"]),
+        ("NetSyncMaxStatusValues", ["UPrimalCharacterStatusComponent"]),
         ("ClientUpdateFreeCraftingMode", ["UPrimalInventoryComponent"]),
         ("Multicast_UpdateAbilityState", ["UPrimalShipAbilityComponent"]),
         ("ClientPaint", ["UStructurePaintingComponent"]),
@@ -565,6 +579,18 @@ pub fn ArkServer.schedule_world_buff_tick(mut srv: ArkServer, buff_guid: Network
     srv.schedule_native_timer(buff_guid, "UPrimalWorldBuffCustomImplement::Tick", delay_secs)
 }
 
+/// Schedules a flamethrower's end-FX delay callback.
+/// @derived ShooterGameServer.pdb AShooterWeapon_FlameThrower::EndFXDelay
+pub fn ArkServer.schedule_flamethrower_end_fx_delay(mut srv: ArkServer, weapon_guid: NetworkGuid, delay_secs: f64) {
+    srv.schedule_native_timer(weapon_guid, "AShooterWeapon_FlameThrower::EndFXDelay", delay_secs)
+}
+
+/// Schedules a structure painting component's extra painting retry callback.
+/// @derived ShooterGameServer.pdb UStructurePaintingComponent::TryPaintExtraPaintingComponent
+pub fn ArkServer.schedule_try_paint_extra_painting_component(mut srv: ArkServer, comp_guid: NetworkGuid, delay_secs: f64) {
+    srv.schedule_native_timer(comp_guid, "UStructurePaintingComponent::TryPaintExtraPaintingComponent", delay_secs)
+}
+
 /// Whether `function` belongs to an actor/component class whose runtime path on
 /// `ArkServer` actually invokes `blood_ark_server_functions`.
 /// @derived ShooterGameServer.pdb FObjectReplicator::ReceivedRPC, FTimerManager::Tick
@@ -589,6 +615,8 @@ pub fn is_server_wired_native(function: str) -> bool {
         "APrimalProjectileNetGun::",
         "APrimalShip::",
         "APrimalStructure::",
+        "APrimalStructureBearTrap::",
+        "APrimalStructureDoor::",
         "APrimalStructureElevatorTrack::",
         "APrimalStructureExplosive::",
         "APrimalStructureItemContainer::",
@@ -608,6 +636,7 @@ pub fn is_server_wired_native(function: str) -> bool {
         "AShooterProjectile_Swarm::",
         "AShooterWeapon::",
         "AShooterWeapon_Activated::",
+        "AShooterWeapon_ChainSaw::",
         "AShooterWeapon_Climb::",
         "AShooterWeapon_FlameThrower::",
         "AShooterWeapon_Instant::",
@@ -625,6 +654,7 @@ pub fn is_server_wired_native(function: str) -> bool {
         "UInstancedStaticMeshComponent::",
         "UPaintingStreamingComponent::",
         "UPawnAction_BlueprintBase::",
+        "UPrimalCharacterStatusComponent::",
         "UPrimalInventoryComponent::",
         "UPrimalShipAbilityComponent::",
         "UPrimalWorldBuffCustomImplement::",

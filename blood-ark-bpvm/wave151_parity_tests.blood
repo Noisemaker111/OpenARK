@@ -1,0 +1,16 @@
+/// Wave 151 parity tests:
+/// - `APrimalCharacter` C++ constructor defaults `BPTimerServerMin = 2.5f` and `BPTimerServerMax = 5.0f`.
+namespace blood_ark_bpvm
+
+test "wave151_primal_character_bp_timer_server_defaults" {
+    let host = ArkNativeHost.new()
+    let cdo = host.resolve_object("Default__PrimalDinoCharacter") ?? ObjectId { id: 0 }
+    assert(host.held(cdo, "BPTimerServerMin") == .Float(2.5f32))
+    assert(host.held(cdo, "BPTimerServerMax") == .Float(5.0f32))
+    let .Some(cm) = host.held(cdo, "CharacterMovement").as_object() else { assert(false); return }
+    assert(host.held_flag(cm, "bRequireAccelerationForUseControllerDesiredRotation"))
+
+    let cam = host.resolve_object("Default__ShooterPlayerCameraManager") ?? ObjectId { id: 0 }
+    assert(host.held(cam, "ViewPitchMax") == .Float(87.0f32))
+    assert(host.held(cam, "ViewPitchMin") == .Float(-87.0f32))
+}
