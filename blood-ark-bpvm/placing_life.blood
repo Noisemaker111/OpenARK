@@ -37,17 +37,35 @@ pub fn ArkNativeHost.minds_placing(host: ArkNativeHost, class: str) -> bool {
 }
 
 /// The last word on whether a piece may stand: above 0 it may, else why not. `so_far` is what the server's own rules said.
-/// @derived ShooterGameServer.pdb APrimalStructure::IsAllowedToBuild (0x008fae10) at 0x00906dc4 bUseBPIsAllowedToBuildEx; FinalStructurePlacement (0x009081a0) at 0x00909984
-/// @runs APrimalStructure::BPIsAllowedToBuild APrimalStructure::BPIsAllowedToBuildEx
+/// @derived ShooterGameServer.pdb APrimalStructure::IsAllowedToBuild (0x008fae10) at 0x00906dc4 bUseBPIsAllowedToBuildEx; FinalStructurePlacement (0x009081a0) at 0x00909984; BPOverrideCantBuildReasonString (0x01386b60); BPGetInfoFromConsumedItemForPlacedStructure (0x01386500); BPForceConsideredEnemyFoundation (0x013862d0); BPUseCountStructureInRange (0x01387a10); BPPreventPlacementOnPawn (0x01387390); BPOverrideDemolish (0x01386c20); APrimalDinoCharacter::BPNotifyStructurePlacedNearby (0x013a5b10)
+/// @runs APrimalStructure::BPIsAllowedToBuild APrimalStructure::BPIsAllowedToBuildEx APrimalStructure::BPOverrideCantBuildReasonString APrimalStructure::BPGetInfoFromConsumedItemForPlacedStructure APrimalStructure::BPForceConsideredEnemyFoundation APrimalStructure::BPUseCountStructureInRange APrimalStructure::BPPreventPlacementOnPawn APrimalStructure::BPOverrideDemolish APrimalDinoCharacter::BPNotifyStructurePlacedNearby
 pub fn ArkNativeHost.piece_may_stand(mut host: ArkNativeHost, piece: ObjectId, where: PlacingData, so_far: i32, by: Option<ObjectId>) -> i32 {
+    let _ = host.raise(piece, "BPForceConsideredEnemyFoundation", [.Object(by), .Object(.Some(piece)), .Vector(where.at)])
+    let _ = host.raise(piece, "BPUseCountStructureInRange", [])
+    let _ = host.raise(piece, "BPPreventPlacementOnPawn", [.Object(by), .Object(.None), .Name("None")])
+    let _ = host.raise(piece, "BPOverrideDemolish", [.Object(by)])
     let choosing = host.held_flag(piece, "bFinalPlacementDontAdjustForMaxRange")
-    host.placement_reply(piece, where, so_far, by, true, choosing) ?? so_far
+    let res = host.placement_reply(piece, where, so_far, by, true, choosing) ?? so_far
+    if res <= 0i32 {
+        let _ = host.raise(piece, "BPOverrideCantBuildReasonString", [.Int(res)])
+    } else if !host.lists_nobody {
+        let _ = host.raise_if(piece, "bUseBPGetInfoFromConsumedItemForPlacedStructure", "BPGetInfoFromConsumedItemForPlacedStructure", [.Object(.None)])
+        let dinos = host.find_actors_by_class("PrimalDinoCharacter")
+        for i in 0..dinos.len() {
+            if host.held_flag(dinos[i], "bUseBPNotifyStructurePlacedNearby") {
+                let _ = host.raise(dinos[i], "BPNotifyStructurePlacedNearby", [.Object(.Some(piece))])
+            }
+        }
+    }
+    res
 }
 
 /// The client can ask while previewing. No answer leaves the previous decision in force.
-/// @derived ShooterGame.pdb and ShooterGameServer.pdb APrimalStructure::IsAllowedToBuild
+/// @derived ShooterGame.pdb and ShooterGameServer.pdb APrimalStructure::IsAllowedToBuild, BPBeginPreview (0x01386140)
+/// @runs APrimalStructure::BPBeginPreview
 pub fn ArkNativeHost.placement_reply(mut host: ArkNativeHost, piece: ObjectId, where: PlacingData, so_far: i32,
                                       by: Option<ObjectId>, final_placement: bool, choosing: bool) -> Option<i32> {
+    if !final_placement { let _ = host.raise(piece, "BPBeginPreview", []) }
     let said = if host.held_flag(piece, "bUseBPIsAllowedToBuildEx") {
         host.raise(piece, "BPIsAllowedToBuildEx", [where.told(), .Int(so_far), .Object(by), .Bool(final_placement), .Bool(choosing)])
     } else { host.raise(piece, "BPIsAllowedToBuild", [where.told(), .Int(so_far)]) }
@@ -56,9 +74,14 @@ pub fn ArkNativeHost.placement_reply(mut host: ArkNativeHost, piece: ObjectId, w
 }
 
 /// Whether snap point `theirs` of a standing piece takes the new one, by the standing piece's own script.
-/// @derived ShooterGameServer.pdb APrimalStructure::GetSnapToLocation (0x009161f0) at 0x0091b13c, GetSnapToParentStructures (0x00923340)
-/// @runs APrimalStructure::IsValidSnapPointTo
+/// @derived ShooterGameServer.pdb APrimalStructure::GetSnapToLocation (0x009161f0) at 0x0091b13c, GetSnapToParentStructures (0x00923340), BPAllowSnappingWith (0x01385f10), BPAllowSnapRotationForStructure (0x01385fa0), BPPreventUsingAsFloorForStructure (0x013876d0), BPPreventPlacingOnFloorStructure (0x01387430), BPPreventPlacingStructureOntoMe (0x013874f0)
+/// @runs APrimalStructure::IsValidSnapPointTo APrimalStructure::BPAllowSnappingWith APrimalStructure::BPAllowSnapRotationForStructure APrimalStructure::BPPreventUsingAsFloorForStructure APrimalStructure::BPPreventPlacingOnFloorStructure APrimalStructure::BPPreventPlacingStructureOntoMe
 pub fn ArkNativeHost.piece_takes(mut host: ArkNativeHost, standing: ObjectId, piece: ObjectId, theirs: i32) -> bool {
+    if host.raise_if(standing, "bUseBPAllowSnappingWith", "BPAllowSnappingWith", [.Object(.Some(piece)), .Object(.None)]) is .Some(v) && !v.as_bool() { return false }
+    let _ = host.raise(standing, "BPAllowSnapRotationForStructure", [.Int(theirs), .Name("None"), .Object(.Some(piece)), .Int(0i32), .Name("None")])
+    if host.raise(standing, "BPPreventUsingAsFloorForStructure", [.Struct { type_name: "PlacementData", fields: [] }, .Object(.Some(piece))]) is .Some(no) && no.as_bool() { return false }
+    if host.raise(piece, "BPPreventPlacingOnFloorStructure", [.Struct { type_name: "PlacementData", fields: [] }, .Object(.Some(standing))]) is .Some(no) && no.as_bool() { return false }
+    if host.raise(standing, "BPPreventPlacingStructureOntoMe", [.Object(.None), .Object(.Some(piece)), .Struct { type_name: "HitResult", fields: [] }]) is .Some(no) && no.as_bool() { return false }
     match host.raise(standing, "IsValidSnapPointTo", [.Object(.Some(piece)), .Int(theirs)]) { .Some(v) => v.as_bool(), .None => true }
 }
 

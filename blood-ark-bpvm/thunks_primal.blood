@@ -1298,7 +1298,30 @@ pub fn call_primal_thunk(
             let rot = match target { .Some(id) => host.get_actor_rotation(id), .None => Rotator.zero() }
             .Some(.Vector(rotator_axes(rot).0))
         }
-        "getviewlocation" => .Some(.Vector(match target { .Some(id) => host.get_actor_location(id), .None => Vec3.zero() }))
+        // @derived ShooterGameServer.pdb APrimalCharacter::BPOverrideFPVViewLocation (0x0139e0e0), BPGetFPVViewLocation (0x0139cfb0), APrimalDinoCharacter::BPOverrideFloatingHUDLocation (0x013a61e0), APrimalStructure::BPOverrideTargetLocation (0x013870d0), AActor::BPOverrideUILocation (0x029fc370)
+        // @runs APrimalCharacter::BPOverrideFPVViewLocation APrimalCharacter::BPGetFPVViewLocation APrimalDinoCharacter::BPOverrideFloatingHUDLocation APrimalStructure::BPOverrideTargetLocation AActor::BPOverrideUILocation
+        "getviewlocation" => {
+            let loc = match target {
+                .Some(id) => {
+                    let base = host.get_actor_location(id)
+                    if host.is_a(id, "PrimalCharacter") {
+                        if host.raise(id, "BPOverrideFPVViewLocation", [.Object(.Some(id))]) is .Some(yes) && yes.as_bool() {
+                            if host.raise(id, "BPGetFPVViewLocation", [.Object(.Some(id))]) is .Some(.Vector(v)) { base = v }
+                        }
+                    }
+                    if host.is_a(id, "PrimalDinoCharacter") {
+                        let _ = host.raise_if(id, "bUseBPOverrideFloatingHUDLocation", "BPOverrideFloatingHUDLocation", [])
+                    }
+                    if host.is_a(id, "PrimalStructure") {
+                        if host.raise(id, "BPOverrideTargetLocation", [.Vector(base)]) is .Some(.Vector(v)) { base = v }
+                    }
+                    let _ = host.raise(id, "BPOverrideUILocation", [.Object(.None)])
+                    base
+                }
+                .None => Vec3.zero()
+            }
+            .Some(.Vector(loc))
+        }
         "setboundsscale" => {
             if target is .Some(id) { host_set_prop_quiet(mut host, id, "BoundsScale", .Float(arg_at(args, 0).as_f32())) }
             .None
@@ -1408,14 +1431,25 @@ pub fn call_primal_thunk(
             }
             .None
         }
-        // @derived ShooterGameServer.pdb APrimalDinoCharacter::SetBabyAge, RefreshBabyScaling
-        // @runs APrimalDinoCharacter::BlueprintExtraBabyScaling
-        // @derived ShooterGameServer.pdb APrimalDinoCharacter::SetBabyAge (0x6c52c0): returns immediately when !bIsBaby
+        // @derived ShooterGameServer.pdb APrimalDinoCharacter::SetBabyAge (0x6c52c0), RefreshBabyScaling
+        // @runs APrimalDinoCharacter::BlueprintExtraBabyScaling APrimalDinoCharacter::BPBecomeBaby
         "setbabyage" => {
             if target is .Some(dino_id) {
-                if !host.held_flag(dino_id, "bIsBaby") { return .Some(.None) }
-                host_set_prop_quiet(mut host, dino_id, "BabyAge", .Float(clamp_f32_safe(arg_at(args, 0).as_f32(), 0.0f32, 1.0f32)))
-                let _ = host.raise_if(dino_id, "bUseBlueprintExtraBabyScale", "BlueprintExtraBabyScaling", [])
+                let raw_age = arg_at(args, 0).as_f32()
+                let age = clamp_f32_safe(raw_age, 0.0f32, 1.0f32)
+                let was_baby = host.held_flag(dino_id, "bIsBaby")
+                host_set_prop_quiet(mut host, dino_id, "BabyAge", .Float(age))
+                host_set_prop_quiet(mut host, dino_id, "LastBabyAge", .Float(age))
+                if raw_age < 1.0f32 {
+                    if !was_baby {
+                        host_set_prop_quiet(mut host, dino_id, "bIsBaby", .Bool(true))
+                        let _ = host.raise(dino_id, "BPBecomeBaby", [])
+                    }
+                    let _ = host.raise_if(dino_id, "bUseBlueprintExtraBabyScale", "BlueprintExtraBabyScaling", [])
+                } else if was_baby {
+                    host_set_prop_quiet(mut host, dino_id, "bIsBaby", .Bool(false))
+                    let _ = host.raise_if(dino_id, "bUseBlueprintExtraBabyScale", "BlueprintExtraBabyScaling", [])
+                }
             }
             .None
         }
@@ -1468,9 +1502,13 @@ pub fn call_primal_thunk(
             let has_sfx = false
             if reaction.get_struct_field("ReactionSFXArray") is .Array(arr) {
                 if !arr.is_empty() {
-                    let s0 = arr[0].as_str_value()
-                    let p0 = if s0.is_empty() { arr[0].get_struct_field("AssetLongPathname").as_str_value() } else { s0 }
-                    if !p0.is_empty() { has_sfx = true }
+                    if arr[0].as_object().is_some() {
+                        has_sfx = true
+                    } else {
+                        let s0 = arr[0].as_str_value()
+                        let p0 = if s0.is_empty() { arr[0].get_struct_field("AssetLongPathname").as_str_value() } else { s0 }
+                        if !p0.is_empty() { has_sfx = true }
+                    }
                 }
             }
             if !has_sfx {
@@ -1478,9 +1516,13 @@ pub fn call_primal_thunk(
                     if !arr.is_empty() {
                         if arr[0].get_struct_field("SoundWavePaths") is .Array(paths) {
                             if !paths.is_empty() {
-                                let s0 = paths[0].as_str_value()
-                                let p0 = if s0.is_empty() { paths[0].get_struct_field("AssetLongPathname").as_str_value() } else { s0 }
-                                if !p0.is_empty() { has_sfx = true }
+                                if paths[0].as_object().is_some() {
+                                    has_sfx = true
+                                } else {
+                                    let s0 = paths[0].as_str_value()
+                                    let p0 = if s0.is_empty() { paths[0].get_struct_field("AssetLongPathname").as_str_value() } else { s0 }
+                                    if !p0.is_empty() { has_sfx = true }
+                                }
                             }
                         }
                     }

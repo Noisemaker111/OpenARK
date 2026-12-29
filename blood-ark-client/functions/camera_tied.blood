@@ -164,6 +164,15 @@ priv fn camera_tied_1(function: str, mut f: Frame) -> bool {
             let given = APrimalCharacter.get_buff_for_post_effect(this, arg0, this_buffs_each_at, mut f.heard)
             f.give(f.heard.thing(given))
         }
+        "AShooterCharacter::GetRecoilMultiplier" => {
+            let this = AShooterCharacter { buffs_count: f.number(["this.Buffs#num"]).to_i32() }
+            let this_buffs_each_at: Vec<APrimalBuff> = []
+            for i in 0..f.count("this.Buffs") {
+                this_buffs_each_at.push(APrimalBuff { weapon_recoil_multiplier: f.f32(["this.Buffs.$i*.WeaponRecoilMultiplier"]) })
+            }
+            let given = AShooterCharacter.get_recoil_multiplier(this, this_buffs_each_at, mut f.heard)
+            f.give(f.heard.f32(given))
+        }
         "AShooterCharacter::ServerSetBallistaNewRotation" => {
             let this = AShooterCharacter { object_flags: f.number(["this.ObjectFlags"]).to_u32(), remote_role: f.number(["this.RemoteRole"]).to_u8(), owner: f.thing(["this.Owner"]), role: f.number(["this.Role"]).to_u8(), controller: f.thing(["this.Controller"]), b_is_carried_as_passenger: f.bool(["this.bIsCarriedAsPassenger"]), carrying_dino_object_index: f.number(["this.CarryingDino.ObjectIndex"]).to_i32(), carrying_dino_object_serial_number: f.number(["this.CarryingDino.ObjectSerialNumber"]).to_i32(), server_seated_view_rotation_yaw: f.f32(["this.ServerSeatedViewRotationYaw"]), server_seated_view_rotation_pitch: f.f32(["this.ServerSeatedViewRotationPitch"]), seating_structure_object_index: f.number(["this.SeatingStructure.ObjectIndex"]).to_i32(), seating_structure_object_serial_number: f.number(["this.SeatingStructure.ObjectSerialNumber"]).to_i32() }
             let arg0 = f.f32(["arg0"])

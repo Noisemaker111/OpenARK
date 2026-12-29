@@ -269,9 +269,33 @@ priv fn call_ark_ext2_math_actor(
         "dealdirectdamage" => .Some(.Bool(false))
         "setcastshadows" | "setownernosee" | "setemitterenable" | "setmotorstate" => .None
         "spawnfx" => .Some(.Object(.None))
+        // @derived ShooterGameServer.pdb ACharacter::SetBase, APrimalCharacter::BPCanBaseOnCharacter (0x139cb90), BPNotifyBumpedPawn (0x0139d9c0), BPNotifyBumpedByPawn (0x0139d960), APrimalStructure::BPPreventCharacterBasing (0x01387300), APrimalDinoCharacter::BPIsBasedOnActor (0x013a5140), BP_OnBasedPawnRemovedNotify (0x013a2d70), BP_OnBasedPawnAddedNotify (0x013a2d10)
+        // @runs APrimalCharacter::BPCanBaseOnCharacter APrimalCharacter::BPNotifyBumpedPawn APrimalCharacter::BPNotifyBumpedByPawn APrimalStructure::BPPreventCharacterBasing APrimalDinoCharacter::BPIsBasedOnActor APrimalDinoCharacter::BP_OnBasedPawnRemovedNotify APrimalDinoCharacter::BP_OnBasedPawnAddedNotify
         "setbase" => {
             if target is .Some(id) {
-                let _ = host.memory.try_set_property(id, "BasedOnActor", arg_at(args, 0))
+                let prev_base = host.held(id, "BasedOnActor").as_object()
+                let base_val = arg_at(args, 0)
+                if base_val.as_object() is .Some(base_obj) && host.is_a(id, "PrimalCharacter") {
+                    if host.is_a(base_obj, "PrimalStructure") && host.raise(base_obj, "BPPreventCharacterBasing", [.Object(.Some(id)), .Object(.None)]) is .Some(no) && no.as_bool() {
+                        return .None
+                    }
+                    if host.is_a(id, "PrimalDinoCharacter") { let _ = host.raise(id, "BPIsBasedOnActor", [.Object(.Some(base_obj))]) }
+                    let base_actor: Option<ObjectId> = if host.is_a(base_obj, "PrimalCharacter") { .Some(base_obj) } else { host.get_owner(base_obj) }
+                    if base_actor is .Some(other) && host.is_a(other, "PrimalCharacter") {
+                        if host.raise_if(id, "bUseBPCanBaseOnCharacter", "BPCanBaseOnCharacter", [.Object(.Some(other))]) is .Some(ok) && !ok.as_bool() {
+                            return .None
+                        }
+                        let _ = host.raise_if(id, "bUseBPNotifyBumpedPawn", "BPNotifyBumpedPawn", [.Object(.Some(other))])
+                        let _ = host.raise(other, "BPNotifyBumpedByPawn", [.Object(.Some(id))])
+                    }
+                    if base_actor is .Some(new_b) && prev_base != .Some(new_b) && host.is_a(new_b, "PrimalDinoCharacter") {
+                        let _ = host.raise(new_b, "BP_OnBasedPawnAddedNotify", [.Object(.Some(id))])
+                    }
+                }
+                if prev_base is .Some(old_b) && prev_base != base_val.as_object() && host.is_a(old_b, "PrimalDinoCharacter") {
+                    let _ = host.raise(old_b, "BP_OnBasedPawnRemovedNotify", [.Object(.Some(id))])
+                }
+                let _ = host.memory.try_set_property(id, "BasedOnActor", base_val)
             }
             .None
         }
@@ -610,11 +634,12 @@ priv fn call_ark_ext2_game_ai_ui(
                 ],
             })
         }
-        // @derived ShooterGameServer.pdb UVictoryCore::ProjectWorldLocationToScreenOrScreenEdgePosition (0x12d6840)
+        // @derived ShooterGame.pdb UVictoryCore::ProjectWorldLocationToScreenOrScreenEdgePosition (0x141708c10)
         "projectworldlocationtoscreenorscreenedgeposition" => {
+            let has_pc = arg_at(args, 0).as_object().is_some()
             if args.len() > 2 { args[2] = make_vector2d(0.0f32, 0.0f32) }
             if args.len() > 5 { args[5] = .Bool(false) }
-            .Some(.Bool(false))
+            .Some(.Bool(has_pc))
         }
         "registercomponentbp" => .Some(.Bool(true))
         // @derived ShooterGameServer.pdb UVictoryCore::BPFormatAsTime (0x12845b0)

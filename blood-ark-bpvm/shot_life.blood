@@ -27,8 +27,8 @@ fn ArkNativeHost.show_shot(mut host: ArkNativeHost, shot: ObjectId, at: Vec3, sp
 }
 
 /// Makes a projectile of `class` at `at`, thrown by `by` at `speed` and flying by `flight`, and lets its scripts start.
-/// @derived ShooterGameServer.pdb UWorld::SpawnActorDeferred, AActor::PostInitializeComponents bBPPostInitializeComponents, AActor::BeginPlay, AShooterProjectile::InitVelocity (0x00f18d60)
-/// @runs AShooterProjectile::UserConstructionScript AShooterProjectile::BPPostInitializeComponents AShooterProjectile::ReceiveBeginPlay AShooterProjectile::BPInitializedVelocity
+/// @derived ShooterGameServer.pdb UWorld::SpawnActorDeferred, AActor::PreInitializeComponents bBPPreInitializeComponents, AActor::PostInitializeComponents bBPPostInitializeComponents, AActor::BeginPlay, AShooterProjectile::InitVelocity (0x00f18d60)
+/// @runs AShooterProjectile::UserConstructionScript AShooterProjectile::BPPreInitializeComponents AShooterProjectile::BPPostInitializeComponents AShooterProjectile::ReceiveBeginPlay AShooterProjectile::BPInitializedVelocity
 pub fn ArkNativeHost.throw_shot(mut host: ArkNativeHost, class: str, at: Vec3, speed: Vec3, by: Option<ObjectId>, lasts: f32, flight: Vec<PropertyEntry>) -> ObjectId {
     let shot = host.spawn_actor_at(class, at, by)
     // The flight is the projectile's own here, so what a script asks of the movement it asks of the projectile.
@@ -40,6 +40,7 @@ pub fn ArkNativeHost.throw_shot(mut host: ArkNativeHost, class: str, at: Vec3, s
     if by is .Some(thrower) { host.keep(shot, "TargetingTeam", host.held(thrower, "TargetingTeam")) }
     host.show_shot(shot, at, speed)
     let _ = host.raise(shot, "UserConstructionScript", [])
+    let _ = host.raise_if(shot, "bBPPreInitializeComponents", "BPPreInitializeComponents", [])
     let _ = host.raise_if(shot, "bBPPostInitializeComponents", "BPPostInitializeComponents", [])
     if lasts > 0.0f32 { let _ = host.set_named_timer(shot, "__lifespan_destroy", lasts + LIFE_MARGIN, false) }
     host.joins_slow_ticks(shot)
@@ -99,9 +100,10 @@ priv fn ArkNativeHost.bounced_itself(mut host: ArkNativeHost, shot: ObjectId, mo
 }
 
 /// Lets the projectile's script do its part as it explodes, before anyone is hurt.
-/// @derived ShooterGameServer.pdb AShooterProjectile::Explode_Implementation (0x00f283c0)
-/// @runs AShooterProjectile::OnExplode
+/// @derived ShooterGameServer.pdb AShooterProjectile::Explode_Implementation (0x00f283c0), GetSocketForFinalTraceCheckFromInstigatorToDirectDamageVictim (0x013c7600)
+/// @runs AShooterProjectile::OnExplode AShooterProjectile::GetSocketForFinalTraceCheckFromInstigatorToDirectDamageVictim
 pub fn ArkNativeHost.shot_explodes(mut host: ArkNativeHost, shot: ObjectId, hit: PhysicsHitResult, met: Option<ObjectId>) {
+    let _ = host.raise(shot, "GetSocketForFinalTraceCheckFromInstigatorToDirectDamageVictim", [])
     if met is .Some(victim) { host.actor_hit(victim, .Some(shot), hit) }
     host.shot_blows_up(shot, hit.location, make_hit_result_value(hit, met))
 }

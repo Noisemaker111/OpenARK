@@ -64,7 +64,7 @@ pub fn has_math_ext_thunk(lower_name: str) -> bool {
         | "texttrimpreceding" | "texttrimtrailing" | "texttrimprecedingandtrailing"
         | "findtextinlocalizationtable"
         // KismetInputLibrary & KismetNodeHelperLibrary
-        | "equalequal_keykey" | "notequal_keykey" | "getkey" | "controllerevent_geteffectingbutton" | "key_isvalid"
+        | "equalequal_keykey" | "notequal_keykey" | "getkey" | "controllerevent_geteffectingbutton" | "pointerevent_geteffectingbutton" | "key_isvalid"
         | "getvalidindex" | "getenumeratorvaluefromindex" | "getenumeratorname"
         | "getenumeratoruserfriendlyname"
         // Additional bitwise / shift / date-time / misc math
@@ -787,12 +787,26 @@ pub fn call_math_ext_thunk(
                 scale3d: Vec3.new(isx, isy, isz),
             }))
         }
+        // @derived ShooterGame.pdb UKismetMathLibrary::TLerp, FQuat::FastLerp, FQuat::GetNormalized
         "tlerp" => {
             let ta = arg_at(args, 0).as_transform()
             let tb = arg_at(args, 1).as_transform()
             let alpha = arg_at(args, 2).as_f32()
+            let dot = ta.rotation.x * tb.rotation.x + ta.rotation.y * tb.rotation.y + ta.rotation.z * tb.rotation.z + ta.rotation.w * tb.rotation.w
+            let bias = if dot >= 0.0f32 { 1.0f32 } else { -1.0f32 }
+            let rx = ta.rotation.x + (tb.rotation.x * bias - ta.rotation.x) * alpha
+            let ry = ta.rotation.y + (tb.rotation.y * bias - ta.rotation.y) * alpha
+            let rz = ta.rotation.z + (tb.rotation.z * bias - ta.rotation.z) * alpha
+            let rw = ta.rotation.w + (tb.rotation.w * bias - ta.rotation.w) * alpha
+            let sq = rx * rx + ry * ry + rz * rz + rw * rw
+            let rot = if sq > 0.00000001f32 {
+                let inv = 1.0f32 / std.f32.sqrt(sq)
+                Quat { x: rx * inv, y: ry * inv, z: rz * inv, w: rw * inv }
+            } else {
+                Quat.identity()
+            }
             .Some(.Transform(Transform {
-                rotation: ta.rotation,
+                rotation: rot,
                 translation: Vec3.new(
                     ta.translation.x + (tb.translation.x - ta.translation.x) * alpha,
                     ta.translation.y + (tb.translation.y - ta.translation.y) * alpha,
@@ -981,6 +995,16 @@ pub fn call_math_ext_thunk(
             let k = if k0 is .None { ev.get_struct_field("EffectingButton") } else { k0 }
             if k is .None {
                 .Some(.Struct { type_name: "Key", fields: [StructFieldEntry { name: "KeyName", val: .Name("SpaceBar") }] })
+            } else {
+                .Some(move k)
+            }
+        }
+        // @derived ShooterGame.pdb UKismetInputLibrary::PointerEvent_GetEffectingButton
+        "pointerevent_geteffectingbutton" => {
+            let ev = arg_at(args, 0)
+            let k = ev.get_struct_field("EffectingButton")
+            if k is .None {
+                .Some(.Struct { type_name: "Key", fields: [StructFieldEntry { name: "KeyName", val: .Name("None") }] })
             } else {
                 .Some(move k)
             }

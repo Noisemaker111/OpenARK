@@ -1218,8 +1218,8 @@ priv fn call_plain_native(mut host: ArkNativeHost, id: ObjectId, lower: str, arg
         }
         "setcontaineractive" => {
             if host.is_a(id, "PrimalStructureItemContainer_SupplyCrate") { return .None }
-            // @derived ShooterGameServer.pdb APrimalStructureItemContainer::SetContainerActive bContainerActivated, bUseBPActivated
-            // @runs APrimalStructureItemContainer::BPContainerActivated APrimalStructureItemContainer::BPContainerDeactivated
+            // @derived ShooterGameServer.pdb APrimalStructureItemContainer::SetContainerActive bContainerActivated, bUseBPActivated, BPGetFuelConsumptionMultiplier (0x1388910)
+            // @runs APrimalStructureItemContainer::BPContainerActivated APrimalStructureItemContainer::BPContainerDeactivated APrimalStructureItemContainer::BPGetFuelConsumptionMultiplier
             if host.is_a(id, "PrimalStructureItemContainer") {
                 if !host.lists_nobody { return .None }
                 let on = arg_at(args, 0).as_bool()
@@ -1233,7 +1233,12 @@ priv fn call_plain_native(mut host: ArkNativeHost, id: ObjectId, lower: str, arg
                 host.keep(id, "LastActiveStateChangeTime", .Double(now))
                 if other { host.keep(id, if on { "LastActivatedTime" } else { "LastDeactivatedTime" }, .Double(now)) }
                 host.keep(id, "bContainerActivated", .Bool(on))
-                if other { let _ = host.raise_if(id, "bUseBPActivated", if on { "BPContainerActivated" } else { "BPContainerDeactivated" }, []) }
+                if other {
+                    let _ = host.raise_if(id, "bUseBPActivated", if on { "BPContainerActivated" } else { "BPContainerDeactivated" }, [])
+                    if on && host.held_flag(id, "bUseBPGetFuelConsumptionMultiplier") {
+                        let _ = host.raise(id, "BPGetFuelConsumptionMultiplier", [])
+                    }
+                }
                 return .Some(.None)
             }
             if host.is_a(id, "PrimalStructure") { return .Some(.None) }

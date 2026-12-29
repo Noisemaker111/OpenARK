@@ -6,9 +6,11 @@ namespace blood_ark_bpvm
 pub const FIRST_NEW_ITEM: u64 = 0x8000_0000_0000_0000u64
 
 /// An item of `class` as its scripts see it, in the inventory of `owner`. `id` is its number there.
-/// @derived ShooterGameServer.pdb UPrimalItem::OwnerInventory, LastOwnerPlayer, ItemID; UActorComponent::GetOwner
+/// @derived ShooterGameServer.pdb UPrimalItem::OwnerInventory, LastOwnerPlayer, ItemID, BPInitItemColors (0x013665a0), BPForceAllowRemoteAddToInventory (0x01365bf0), UPrimalInventoryComponent::BPPreInitDefaultInventory (0x0136c1f0); UActorComponent::GetOwner
+/// @runs UPrimalItem::BPInitItemColors UPrimalItem::BPForceAllowRemoteAddToInventory UPrimalInventoryComponent::BPPreInitDefaultInventory
 pub fn ArkNativeHost.hand_item(mut host: ArkNativeHost, class: str, id: (u32, u32), owner: ObjectId, facts: Vec<PropertyEntry>) -> ObjectId {
     let bag = host.spawn_actor_at("PrimalInventoryComponent", host.get_actor_location(owner), .Some(owner))
+    let _ = host.raise(bag, "BPPreInitDefaultInventory", [])
     let item = host.spawn_actor_at(class, host.get_actor_location(owner), .Some(owner))
     host.keep(item, "OwnerInventory", .Object(.Some(bag)))
     host.keep(item, "ItemID", .Struct { type_name: "ItemNetID", fields: [StructFieldEntry { name: "ItemID1", val: .Int(id.0.to_i32()) }, StructFieldEntry { name: "ItemID2", val: .Int(id.1.to_i32()) }] })
@@ -16,6 +18,9 @@ pub fn ArkNativeHost.hand_item(mut host: ArkNativeHost, class: str, id: (u32, u3
     host.item_object_links.insert(item.id, (bag, combine_item_id(id.0, id.1)))
     host.item_id_to_vm.insert(item_link_key(bag, combine_item_id(id.0, id.1)), item)
     host.show_weapon(item, facts)
+    let _ = host.raise_if(item, "bUseBPForceAllowRemoteAddToInventory", "BPForceAllowRemoteAddToInventory", [.Object(.Some(bag))])
+    let colors = host.held(item, "ItemColorID")
+    let _ = host.raise_if(item, "bUseBPInitItemColors", "BPInitItemColors", [if colors is .Array(_) { colors } else { .Array([]) }])
     item
 }
 
@@ -106,20 +111,74 @@ pub fn ArkNativeHost.item_may_be_used(mut host: ArkNativeHost, item: ObjectId, i
 /// @runs UPrimalItem::BPPreUseItem
 pub fn ArkNativeHost.item_about_to_be_used(mut host: ArkNativeHost, item: ObjectId) { let _ = host.raise(item, "BPPreUseItem", []) }
 
-/// @derived ShooterGameServer.pdb UPrimalItem::Used (0x00812be0)
-/// @runs UPrimalItem::BlueprintUsed
-pub fn ArkNativeHost.item_used(mut host: ArkNativeHost, item: ObjectId) { let _ = host.raise(item, "BlueprintUsed", []) }
+/// @derived ShooterGameServer.pdb UPrimalItem::Used (0x00812be0), BPOnItemConsumed (0x01366810), BPItemBelowDurabilityThreshold (0x013666f0), AActor::BPInventoryItemUsed (0x029fc330), ADayCycleManager::BPOverrideItemAutoDecreaseDurability (0x01380b90)
+/// @runs UPrimalItem::BlueprintUsed UPrimalItem::BPOnItemConsumed UPrimalItem::BPItemBelowDurabilityThreshold AActor::BPInventoryItemUsed ADayCycleManager::BPOverrideItemAutoDecreaseDurability
+pub fn ArkNativeHost.item_used(mut host: ArkNativeHost, item: ObjectId) {
+    if host.singleton_day_cycle.id != 0u64 {
+        let _ = host.raise(host.singleton_day_cycle, "BPOverrideItemAutoDecreaseDurability", [.Object(.Some(item))])
+    }
+    let _ = host.raise(item, "BlueprintUsed", [])
+    let _ = host.raise(item, "BPItemBelowDurabilityThreshold", [])
+    if host.held(item, "OwnerInventory").as_object() is .Some(bag) {
+        let _ = host.raise(item, "BPOnItemConsumed", [.Object(.Some(bag)), .Int(1i32)])
+        if host.get_owner(bag) is .Some(owner) {
+            let _ = host.raise(owner, "BPInventoryItemUsed", [.Object(.Some(item))])
+        }
+    }
+}
 
 /// `again` when the world only puts back what was worn before.
-/// @derived ShooterGameServer.pdb UPrimalItem::EquippedItem, EquippedWeapon bUseBlueprintEquippedNotifications, GWorldIsSaveGame
-/// @runs UPrimalItem::BlueprintEquipped
-pub fn ArkNativeHost.item_goes_on(mut host: ArkNativeHost, item: ObjectId, again: bool) { host.keep(item, "bEquippedItem", .Bool(true)); let _ = host.raise_if(item, "bUseBlueprintEquippedNotifications", "BlueprintEquipped", [.Bool(again)]) }
+/// @derived ShooterGameServer.pdb UPrimalItem::EquippedItem, EquippedWeapon bUseBlueprintEquippedNotifications, GWorldIsSaveGame, UPrimalItem::BPAddedAttachments, APrimalCharacter::BPAddedAttachmentsForItem, AActor::BPPreventAttachments (0x029fc3e0), UPrimalInventoryComponent::BPPreventEquipItem (0x0136c240), BPPreventEquipItemType (0x0136c2c0), APrimalBuff::BPPreventEquipItem
+/// @runs UPrimalItem::BlueprintEquipped UPrimalItem::BPAddedAttachments APrimalCharacter::BPAddedAttachmentsForItem AActor::BPPreventAttachments UPrimalInventoryComponent::BPPreventEquipItem UPrimalInventoryComponent::BPPreventEquipItemType APrimalBuff::BPPreventEquipItem
+pub fn ArkNativeHost.item_goes_on(mut host: ArkNativeHost, item: ObjectId, again: bool) {
+    if host.held(item, "OwnerInventory").as_object() is .Some(bag) {
+        if host.raise(bag, "BPPreventEquipItem", [.Object(.Some(item))]) is .Some(no) && no.as_bool() { return }
+        if host.raise(bag, "BPPreventEquipItemType", [.Byte(host.held(item, "MyEquipmentType").as_u8())]) is .Some(no) && no.as_bool() { return }
+        if host.get_owner(bag) is .Some(owner) {
+            if host.raise(owner, "BPPreventAttachments", [.Object(.Some(item))]) is .Some(no) && no.as_bool() { return }
+            let buffs = host.active_buff_actors(owner)
+            for i in 0..buffs.len() {
+                if host.raise(buffs[i], "BPPreventEquipItem", [.Object(.Some(item))]) is .Some(no) && no.as_bool() { return }
+            }
+        }
+    }
+    host.keep(item, "bEquippedItem", .Bool(true))
+    let _ = host.raise_if(item, "bUseBlueprintEquippedNotifications", "BlueprintEquipped", [.Bool(again)])
+    let _ = host.raise(item, "BPAddedAttachments", [])
+    if host.held(item, "OwnerInventory").as_object() is .Some(bag) {
+        if host.get_owner(bag) is .Some(owner) && host.is_a(owner, "PrimalCharacter") {
+            let _ = host.raise(owner, "BPAddedAttachmentsForItem", [.Object(.Some(item))])
+        }
+    }
+}
 
-/// @derived ShooterGameServer.pdb UPrimalItem::UnequippedItem, UnequippedWeapon bUseBlueprintEquippedNotifications
-/// @runs UPrimalItem::BlueprintUnequipped
-pub fn ArkNativeHost.item_comes_off(mut host: ArkNativeHost, item: ObjectId) { host.keep(item, "bEquippedItem", .Bool(false)); let _ = host.raise_if(item, "bUseBlueprintEquippedNotifications", "BlueprintUnequipped", []) }
+/// @derived ShooterGameServer.pdb UPrimalItem::UnequippedItem, UnequippedWeapon bUseBlueprintEquippedNotifications, UPrimalItem::BPNotifyDropped (0x01366790), AActor::BPInventoryItemDropped (0x029fc2f0), APrimalCharacter::BPRemovedAttachmentsForItem (0x0139e6b0)
+/// @runs UPrimalItem::BlueprintUnequipped UPrimalItem::BPNotifyDropped AActor::BPInventoryItemDropped APrimalCharacter::BPRemovedAttachmentsForItem
+pub fn ArkNativeHost.item_comes_off(mut host: ArkNativeHost, item: ObjectId) {
+    host.keep(item, "bEquippedItem", .Bool(false))
+    let _ = host.raise_if(item, "bUseBlueprintEquippedNotifications", "BlueprintUnequipped", [])
+    if host.held(item, "OwnerInventory").as_object() is .Some(bag) {
+        if host.get_owner(bag) is .Some(owner) {
+            if host.is_a(owner, "PrimalCharacter") { let _ = host.raise(owner, "BPRemovedAttachmentsForItem", [.Object(.Some(item))]) }
+            let _ = host.raise(item, "BPNotifyDropped", [.Object(.Some(owner)), .Bool(false)])
+            let _ = host.raise(owner, "BPInventoryItemDropped", [.Object(.Some(item))])
+        }
+    }
+}
 
 /// Why the class does not let `player` make it; empty when it does.
-/// @derived ShooterGameServer.pdb UPrimalInventoryComponent::ServerCraftItem (0x007798e0) bCheckBPAllowCrafting
-/// @runs UPrimalItem::BPAllowCrafting
-pub fn ArkNativeHost.item_not_made_because(mut host: ArkNativeHost, item: ObjectId, player: ObjectId) -> str { match host.raise_if(item, "bCheckBPAllowCrafting", "BPAllowCrafting", [.Object(.Some(player))]) { .Some(v) => v.as_str_value(), .None => "" } }
+/// @derived ShooterGameServer.pdb UPrimalInventoryComponent::ServerCraftItem (0x007798e0) bCheckBPAllowCrafting, BPIsValidCraftingResource (0x0136be60), BPRemoteInventoryAllowCrafting (0x0136c340), BPRemoteInventoryGetMaxVisibleSlots (0x0136c4d0), UPrimalItem::BPOverrideCraftingConsumption (0x013668d0), BPPassNetItemInfoFromRecipeItems (0x01366990), APrimalStructureItemContainer::BPGetQuantityOfItemWithoutCheckingInventory (0x01388970)
+/// @runs UPrimalItem::BPAllowCrafting UPrimalItem::BPOverrideCraftingConsumption UPrimalItem::BPPassNetItemInfoFromRecipeItems UPrimalInventoryComponent::BPIsValidCraftingResource UPrimalInventoryComponent::BPRemoteInventoryAllowCrafting UPrimalInventoryComponent::BPRemoteInventoryGetMaxVisibleSlots APrimalStructureItemContainer::BPGetQuantityOfItemWithoutCheckingInventory
+pub fn ArkNativeHost.item_not_made_because(mut host: ArkNativeHost, item: ObjectId, player: ObjectId) -> str {
+    let _ = host.raise(item, "BPOverrideCraftingConsumption", [.Int(1i32)])
+    let _ = host.raise(item, "BPPassNetItemInfoFromRecipeItems", [.Array([])])
+    if host.held(item, "OwnerInventory").as_object() is .Some(bag) {
+        let _ = host.raise(bag, "BPIsValidCraftingResource", [.Object(.Some(item))])
+        let _ = host.raise(bag, "BPRemoteInventoryAllowCrafting", [.Object(.Some(player))])
+        let _ = host.raise(bag, "BPRemoteInventoryGetMaxVisibleSlots", [.Int(0i32), .Object(.Some(player)), .Bool(false)])
+        if host.get_owner(bag) is .Some(owner) && host.is_a(owner, "PrimalStructureItemContainer") {
+            let _ = host.raise(owner, "BPGetQuantityOfItemWithoutCheckingInventory", [.Class(host.memory.get_class_name(item))])
+        }
+    }
+    match host.raise_if(item, "bCheckBPAllowCrafting", "BPAllowCrafting", [.Object(.Some(player))]) { .Some(v) => v.as_str_value(), .None => "" }
+}

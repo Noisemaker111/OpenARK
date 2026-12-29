@@ -283,10 +283,11 @@ priv fn ParticleFlow.bear_card(mut f: ParticleFlow, e: ParticleEffect, card: Par
     let modules = e.emitters[card.from].lods[0u64].modules
     let gone = if r.local { PARTICLE_ZERO } else { f.old.minus(f.place) }
     let ago = since
+    let no_siblings: Vec<ParticleFlow> = []
     for n in 0i32..count {
         for k in 0u64..f.stride { f.data[k] = 0.0f32 }
         f.set(PARTICLE_PLACE, f.to_stage.o)
-        for m in card.at_spawn { f.born(e, e.modules[modules[m]], m, mut s, 0u64, ago) }
+        for m in card.at_spawn { f.born(e, e.modules[modules[m]], m, mut s, no_siblings.view_of(), 0u64, ago) }
         let orbit = f.card.roll()
         let part = (count - n).to_f32() / count.to_f32()
         let velocity = f.vec(PARTICLE_VELOCITY_BASE)

@@ -8383,6 +8383,26 @@ priv fn reading_tied_5(function: str, mut f: Frame) -> bool {
             f.put(["this.ClothBlendWeightParameter.NumBytes"], "${this.cloth_blend_weight_parameter_num_bytes}")
             f.give("-")
         }
+        "UEngine::CancelPendingMapChange" => {
+            let this = UEngine {  }
+            let arg0 = FWorldContext { levels_to_load_for_pending_map_change_data: f.thing(["arg0.LevelsToLoadForPendingMapChange#data"]), levels_to_load_for_pending_map_change_count: f.number(["arg0.LevelsToLoadForPendingMapChange#num"]).to_i32(), levels_to_load_for_pending_map_change_room: f.number(["arg0.LevelsToLoadForPendingMapChange#max"]).to_i32(), loaded_levels_for_pending_map_change_data: f.thing(["arg0.LoadedLevelsForPendingMapChange#data"]), loaded_levels_for_pending_map_change_count: f.number(["arg0.LoadedLevelsForPendingMapChange#num"]).to_i32(), loaded_levels_for_pending_map_change_room: f.number(["arg0.LoadedLevelsForPendingMapChange#max"]).to_i32(), pending_map_change_failure_description_data: f.thing(["arg0.PendingMapChangeFailureDescription#data"]), pending_map_change_failure_description_count: f.number(["arg0.PendingMapChangeFailureDescription#num"]).to_i32(), pending_map_change_failure_description_room: f.number(["arg0.PendingMapChangeFailureDescription#max"]).to_i32(), b_should_commit_pending_map_change: f.bool(["arg0.bShouldCommitPendingMapChange"]), this_current_world: f.thing(["arg0.ThisCurrentWorld"]) }
+            let arg0_this_current_world = UWorld { preparing_level_names_data: f.thing(["arg0.ThisCurrentWorld.PreparingLevelNames#data"]), preparing_level_names_count: f.number(["arg0.ThisCurrentWorld.PreparingLevelNames#num"]).to_i32(), preparing_level_names_room: f.number(["arg0.ThisCurrentWorld.PreparingLevelNames#max"]).to_i32() }
+            UEngine.cancel_pending_map_change(this, mut arg0, mut arg0_this_current_world, mut f.heard)
+            f.put(["arg0.LevelsToLoadForPendingMapChange#data"], f.heard.thing(arg0.levels_to_load_for_pending_map_change_data))
+            f.put(["arg0.LevelsToLoadForPendingMapChange#num"], "${arg0.levels_to_load_for_pending_map_change_count}")
+            f.put(["arg0.LevelsToLoadForPendingMapChange#max"], "${arg0.levels_to_load_for_pending_map_change_room}")
+            f.put(["arg0.LoadedLevelsForPendingMapChange#data"], f.heard.thing(arg0.loaded_levels_for_pending_map_change_data))
+            f.put(["arg0.LoadedLevelsForPendingMapChange#num"], "${arg0.loaded_levels_for_pending_map_change_count}")
+            f.put(["arg0.LoadedLevelsForPendingMapChange#max"], "${arg0.loaded_levels_for_pending_map_change_room}")
+            f.put(["arg0.PendingMapChangeFailureDescription#data"], f.heard.thing(arg0.pending_map_change_failure_description_data))
+            f.put(["arg0.PendingMapChangeFailureDescription#num"], "${arg0.pending_map_change_failure_description_count}")
+            f.put(["arg0.PendingMapChangeFailureDescription#max"], "${arg0.pending_map_change_failure_description_room}")
+            f.put(["arg0.bShouldCommitPendingMapChange"], if arg0.b_should_commit_pending_map_change { "T" } else { "F" })
+            f.put(["arg0.ThisCurrentWorld.PreparingLevelNames#data"], f.heard.thing(arg0_this_current_world.preparing_level_names_data))
+            f.put(["arg0.ThisCurrentWorld.PreparingLevelNames#num"], "${arg0_this_current_world.preparing_level_names_count}")
+            f.put(["arg0.ThisCurrentWorld.PreparingLevelNames#max"], "${arg0_this_current_world.preparing_level_names_room}")
+            f.give("-")
+        }
         "UEnum::GetEnum" => {
             let row1: Vec<u64> = []
             for i in 0..f.count("this.Names") {
@@ -8568,6 +8588,13 @@ priv fn reading_tied_5(function: str, mut f: Frame) -> bool {
             f.put(["arg0*.KeyHandlesToIndices.KeyHandlesToIndices.Pairs.HashSize"], "${arg0_at.key_handles_to_indices_key_handles_to_indices_pairs_hash_size}")
             f.give("-")
         }
+        _ => return false
+    }
+    true
+}
+
+priv fn reading_tied_6(function: str, mut f: Frame) -> bool {
+    match function {
         "UScriptStruct::TCppStructOps<FIntegralCurve>::Destruct" => {
             let this = UScriptStruct_TCppStructOps_FIntegralCurve {  }
             let arg0 = f.thing(["arg0"])
@@ -8584,13 +8611,6 @@ priv fn reading_tied_5(function: str, mut f: Frame) -> bool {
             f.put(["arg0*.KeyHandlesToIndices.KeyHandlesToIndices.Pairs.HashSize"], "${arg0_at.key_handles_to_indices_key_handles_to_indices_pairs_hash_size}")
             f.give("-")
         }
-        _ => return false
-    }
-    true
-}
-
-priv fn reading_tied_6(function: str, mut f: Frame) -> bool {
-    match function {
         "UScriptStruct::TCppStructOps<FKeyHandleMap>::Destruct" => {
             let this = UScriptStruct_TCppStructOps_FKeyHandleMap {  }
             let arg0 = f.thing(["arg0"])

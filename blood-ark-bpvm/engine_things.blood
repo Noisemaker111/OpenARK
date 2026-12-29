@@ -352,11 +352,13 @@ priv fn ArkNativeHost.thing_answer(mut host: ArkNativeHost, id: ObjectId, lower:
             host.keep(id, "WalkableFloorZ", .Float(single_cos(a * 0.017453292f32)))
             .None
         }
-        // @derived ShooterGameServer.pdb APrimalTargetableActor::UpdatedHealth ReplicatedHealth, LastReplicatedHealth
+        // @derived ShooterGameServer.pdb APrimalTargetableActor::UpdatedHealth ReplicatedHealth, LastReplicatedHealth, APrimalStructure::BPUpdatedHealth (0x013879a0)
+        // @runs APrimalStructure::BPUpdatedHealth
         "updatedhealth" => {
             let health = host.held_num(id, "Health")
             host.keep(id, "ReplicatedHealth", .Float(health))
             if first.as_bool() && std.f32.abs(host.held_num(id, "LastReplicatedHealth") - health) > 1.0f32 { host.keep(id, "LastReplicatedHealth", .Float(health)) }
+            if host.is_a(id, "PrimalStructure") { let _ = host.raise_if(id, "bUseBPUpdatedHealth", "BPUpdatedHealth", [first.clone()]) }
             .None
         }
         // @derived ShooterGameServer.pdb AMissionType::StopMissionMusic, SetMissionMusic

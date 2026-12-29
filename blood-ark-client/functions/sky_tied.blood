@@ -435,6 +435,16 @@ priv fn sky_tied_1(function: str, mut f: Frame) -> bool {
             let given = FTrueSkyPlugin.get_asset_index(this, arg0, program, mut f.heard)
             f.give("${given}")
         }
+        "FTrueSkyPlugin::HasSequenceChanged" => {
+            let row1: Vec<u64> = []
+            for i in 0..f.count("this.sequenceInUses") {
+                row1.push(f.thing(["this.sequenceInUses.$i"]))
+            }
+            let this = FTrueSkyPlugin { sequence_in_uses: row1, sequence_in_uses_count: f.number(["this.sequenceInUses#num"]).to_i32() }
+            let program = ArkProgram {}
+            let given = FTrueSkyPlugin.has_sequence_changed(this, program, mut f.heard)
+            f.give(if given { "T" } else { "F" })
+        }
         "FTrueSkyPlugin::HasValidSequence" => {
             let this = FTrueSkyPlugin {  }
             let program = ArkProgram {}

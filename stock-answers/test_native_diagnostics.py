@@ -183,6 +183,91 @@ class TestNativeDiagnostics(unittest.TestCase):
             [(i.address, i.size, i.mnemonic, i.prefix, i.operands) for i in expected],
         )
 
+    def test_capstone_stream_avoids_redundant_copies_and_revisits(self):
+        import capstone
+        from types import SimpleNamespace
+        from native_meaning import OffTheEnd, Reader, Ways
+        md = capstone.Cs(capstone.CS_ARCH_X86, capstone.CS_MODE_64)
+        md.detail = True
+        # Conditional jump to fallthrough, then fallthrough into already-decoded block, plus embedded NUL bytes.
+        # 0x1000: test eax,eax (2); je +0 (2) -> targets both 0x1004; 0x1004: mov eax, 0 (5); ret (1)
+        code = bytes.fromhex("85c0 7400 b800000000 c3")
+        reader = Reader.__new__(Reader)
+        reader.p = SimpleNamespace(md=md)
+        reader.a = SimpleNamespace(read=lambda addr, size: code, u32=lambda addr: 0)
+        flow = reader.ways(0x1000, len(code))
+        self.assertEqual(set(flow.blocks), {0x1000, 0x1004})
+        self.assertEqual(flow.meet[0x1000], 0x1004)
+        self.assertEqual(flow.loops, {})
+        # Non-bytes buffer fallback (bytearray) produces the same result and clears cached buffer after ways().
+        buf = bytearray(code)
+        reader.a = SimpleNamespace(read=lambda addr, size: buf, u32=lambda addr: 0)
+        flow_ba = reader.ways(0x1000, len(buf))
+        self.assertEqual(set(flow_ba.blocks), {0x1000, 0x1004})
+        self.assertIsNone(reader._cs_stream._code)
+        self.assertIsNone(reader._cs_stream._buf)
+        # Running off the end without a trailing call/ret/jump still raises OffTheEnd.
+        trunc = bytes.fromhex("9090")
+        reader.a = SimpleNamespace(read=lambda addr, size: trunc, u32=lambda addr: 0)
+        with self.assertRaises(OffTheEnd):
+            reader.ways(0x2000, len(trunc))
+        # Single-block fast path in Ways handles both straight return and self-loop.
+        self.assertEqual(Ways(0, {0: ((), ())}, {}).loops, {})
+        self.assertEqual(Ways(0, {0: ((), (0,))}, {}).loops, {0: ({0}, frozenset())})
+        # stop_at halts iter_from cleanly when hitting an already-decoded address.
+        stream = reader._cs_stream
+        stopped = list(stream.iter_from(code, 0x1000, 0x1000, stop_at={0x1002}))
+        self.assertEqual([i.address for i in stopped], [0x1000])
+        self.assertTrue(stream.hit_stop)
+
+    def test_capstone_stream_does_not_alias_shared_ids_across_orders(self):
+        import capstone
+        from types import SimpleNamespace
+        from native_meaning import Reader, _CapstoneStream
+        md = capstone.Cs(capstone.CS_ARCH_X86, capstone.CS_MODE_64)
+        md.detail = True
+        # Capstone 5.0.7 assigns id=108,pfx=0 to cmpsb, cmpleps, cmplesd, and cmpless,
+        # and id=8,pfx=0xf0000000 to both xacquire and xrelease lock add.
+        samples = [
+            ("cmpsb", bytes.fromhex("a6")),
+            ("cmpleps", bytes.fromhex("0fc284240007000002")),
+            ("cmplesd", bytes.fromhex("f2480fc2c102")),
+            ("cmpless", bytes.fromhex("f30fc2c102")),
+            ("xacquire lock add", bytes.fromhex("f2f00100")),
+            ("xrelease lock add", bytes.fromhex("f3f00100")),
+        ]
+        # Verify alternating orders through both iter_from and actual Reader.ways/scan_ways.
+        for order in (samples, list(reversed(samples)), samples[::2] + samples[1::2], samples[1::2] + samples[::2]):
+            code = b"".join(raw for _, raw in order) + b"\xc3"
+            expected = [i.mnemonic for i in md.disasm(code, 0x3000)]
+            self.assertEqual(expected[:-1], [name for name, _ in order])
+
+            reader = Reader.__new__(Reader)
+            reader.p = SimpleNamespace(md=md)
+            reader.a = SimpleNamespace(read=lambda addr, size, c=code: c, u32=lambda addr: 0)
+            flow = reader.ways(0x3000, len(code))
+            self.assertIsNotNone(reader._cs_stream._layout)
+            ways_mnems = [i.mnemonic for i in flow.blocks[0x3000][0]]
+            self.assertEqual(ways_mnems, expected)
+
+            stream = _CapstoneStream(md, reader.register_name)
+            iter_mnems = [i.mnemonic for i in stream.iter_from(code, 0x3000, 0x3000)]
+            self.assertEqual(iter_mnems, expected)
+
+        # Explicitly verify scan_ways directly (not just fallback) handles aliased pairs back-to-back.
+        for a, b in (("a6", "0fc284240007000002"), ("0fc284240007000002", "a6"),
+                     ("f2f00100", "f3f00100"), ("f3f00100", "f2f00100")):
+            code = bytes.fromhex(a + b + "c3")
+            expected = [i.mnemonic for i in md.disasm(code, 0x4000)]
+            reader = Reader.__new__(Reader)
+            reader.p = SimpleNamespace(md=md)
+            reader.a = SimpleNamespace(read=lambda addr, size, c=code: c, u32=lambda addr: 0)
+            stream = _CapstoneStream(md, reader.register_name)
+            insns, heads, todo, tables, straight = {}, {0x4000}, [0x4000], {}, set()
+            self.assertTrue(stream.scan_ways(reader, code, 0x4000, 0x4000 + len(code),
+                                             insns, heads, todo, tables, straight))
+            self.assertEqual([insns[a_addr].mnemonic for a_addr in sorted(insns)], expected)
+
     def test_native_refs_matches_python_scan(self):
         import ctypes
         from array import array

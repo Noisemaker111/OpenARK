@@ -47,6 +47,13 @@ pub fn has_ark_ext4_thunk(lower_name: str) -> bool {
         | "getselectedcustomwheelentry" | "showspawnui"
         | "startcustomwheelradialselector" | "getbrush"
         | "bpistemplate" | "bpremovehudrichtextoverlaysbyinstigator"
+        | "bpaddhudrichtextoverlay" | "bpaddhudrichtextoverlayatindex"
+        | "bpgethudrichtextoverlays" | "bpsethudrichtextoverlayinstigator"
+        | "bpsethudrichtextoverlaydisplaytext" | "forcehudhidden"
+        | "closewithanimation" | "setdesiredsizeinviewport"
+        | "stopanimation" | "addcontrollerpitchinput"
+        | "giveplayerxp" | "calculatemissionexperienceforplayer"
+        | "formatrichtextwithkeybindings" | "starthonk" | "stophonk"
         | "islogicpaused" | "serverforceupdatedaimedactors" => true
         _ => false
     }
@@ -119,9 +126,13 @@ priv fn call_ark_ext4_dino_status_item(
             }
             .Some(.Str(fmt_fixed2(mx.to_f64())))
         }
-        // @derived ShooterGameServer.pdb UPrimalCharacterStatusComponent::GetDebugString (0x584540)
+        // @derived ShooterGameServer.pdb UPrimalCharacterStatusComponent::GetDebugString (0x584540), BPGetDebugInfoString (0x1393020)
+        // @runs APrimalBuff::BPGetDebugInfoString APrimalCharacter::BPGetDebugInfoString AShooterWeapon::BPGetDebugInfoString UPrimalAIState::BPGetDebugInfoString
         "getdebugstring" => {
             let .Some(id) = target else { return .Some(.Some(.Str(""))) }
+            if host.is_a(id, "PrimalBuff") || host.is_a(id, "PrimalCharacter") || host.is_a(id, "ShooterWeapon") || host.is_a(id, "PrimalAIState") {
+                return .Some(.Some(host.raise(id, "BPGetDebugInfoString", []) ?? .Str("")))
+            }
             let owner_name = match host.get_owner(id) {
                 .Some(o) => host.engine_name(o)
                 .None => "None"
@@ -272,7 +283,15 @@ priv fn call_ark_ext4_dino_status_item(
             }
             .Some(.Array(pcs))
         }
-        "unlockemote" | "startweaponswitch" | "clientsenditemnetexeccommandtoserver"
+        // @derived ShooterGameServer.pdb AShooterPlayerController::ClientSendItemNetExecCommandToServer, UPrimalItem::BPServerHandleItemNetExecCommand
+        // @runs UPrimalItem::BPServerHandleItemNetExecCommand
+        "clientsenditemnetexeccommandtoserver" => {
+            if arg_at(args, 0).as_object() is .Some(item_obj) {
+                let _ = host.raise(item_obj, "BPServerHandleItemNetExecCommand", [.Object(target), arg_at(args, 1), arg_at(args, 2)])
+            }
+            .None
+        }
+        "unlockemote" | "startweaponswitch"
         | "resetflexpipeglobalcooldown" => .None
         "isemoteunlocked" | "characteriscarriedaspassenger" => .Some(.Bool(false))
         // @derived ShooterGameServer.pdb AShooterPlayerController::IsInTribe (0xeafe80)
@@ -517,6 +536,113 @@ priv fn call_ark_ext4_world_math_ui(
                 for i in 0..l.len() { if l[i].get_struct_field("Instigator").as_object() != by { left.push(l[i].clone()) } }
                 host.keep(screen, "RichTextOverlayData", .Array(move left))
             }
+            .None
+        }
+        // @derived ShooterGame.pdb AShooterHUD::BPAddHUDRichTextOverlay (0x1410c2b30)
+        "bpaddhudrichtextoverlay" => {
+            if target is .Some(id) && host.held(id, "MyPlayerHUD").as_object() is .Some(screen) {
+                let items = match host.held(screen, "RichTextOverlayData") { .Array(l) => l, _ => Vec.new<Value>() }
+                items.push(arg_at(args, 0))
+                host.keep(screen, "RichTextOverlayData", .Array(move items))
+            }
+            .None
+        }
+        // @derived ShooterGame.pdb AShooterHUD::BPAddHUDRichTextOverlayAtIndex (0x1410c2b80)
+        "bpaddhudrichtextoverlayatindex" => {
+            if target is .Some(id) && host.held(id, "MyPlayerHUD").as_object() is .Some(screen) {
+                let items = match host.held(screen, "RichTextOverlayData") { .Array(l) => l, _ => Vec.new<Value>() }
+                let idx = arg_at(args, 1).as_i32()
+                let next = Vec.new<Value>()
+                let ins = if idx < 0i32 { 0u64 } else if idx.to_u64() > items.len() { items.len() } else { idx.to_u64() }
+                for i in 0..ins { next.push(items[i].clone()) }
+                next.push(arg_at(args, 0))
+                for i in ins..items.len() { next.push(items[i].clone()) }
+                host.keep(screen, "RichTextOverlayData", .Array(move next))
+            }
+            .None
+        }
+        // @derived ShooterGame.pdb AShooterHUD::BPGetHUDRichTextOverlays (0x1410c2cc0)
+        "bpgethudrichtextoverlays" => {
+            let res: Value = if target is .Some(id) && host.held(id, "MyPlayerHUD").as_object() is .Some(screen) {
+                match host.held(screen, "RichTextOverlayData") { .Array(l) => .Array(move l), _ => .Array([]) }
+            } else { .Array([]) }
+            .Some(move res)
+        }
+        // @derived ShooterGame.pdb AShooterHUD::BPSetHUDRichTextOverlayInstigator (0x1410c3140)
+        "bpsethudrichtextoverlayinstigator" => {
+            let data = arg_at(args, 0)
+            let updated = data.with_struct_field("Instigator", arg_at(args, 1))
+            if args.len() > 2u64 { args[2u64] = updated }
+            .None
+        }
+        // @derived ShooterGame.pdb AShooterHUD::BPSetHUDRichTextOverlayDisplayText (0x1410c2db0)
+        "bpsethudrichtextoverlaydisplaytext" => {
+            let data = arg_at(args, 0)
+            let updated = data.with_struct_field("DisplayText", .Str(arg_at(args, 1).as_str_value()))
+            if args.len() > 2u64 { args[2u64] = updated }
+            .None
+        }
+        // @derived ShooterGame.pdb AShooterHUD::ForceHUDHidden
+        "forcehudhidden" => {
+            if target is .Some(id) { host.keep(id, "bForceHUDHidden", .Bool(arg_at(args, 0).as_bool())) }
+            .None
+        }
+        // @derived ShooterGame.pdb UPrimalUI::CloseWithAnimation (0x141adf1a0)
+        "closewithanimation" => {
+            if target is .Some(id) { host.keep(id, "bIsInViewport", .Bool(false)) }
+            .None
+        }
+        // @derived ShooterGame.pdb UUserWidget::SetDesiredSizeInViewport
+        "setdesiredsizeinviewport" => {
+            if target is .Some(id) { host.keep(id, "DesiredSizeInViewport", arg_at(args, 0)) }
+            .None
+        }
+        // @derived ShooterGame.pdb UUserWidget::StopAnimation
+        "stopanimation" => {
+            if target is .Some(id) { host.keep(id, "bAnimationPlaying", .Bool(false)) }
+            .None
+        }
+        // @derived ShooterGame.pdb APawn::AddControllerPitchInput
+        "addcontrollerpitchinput" => {
+            if target is .Some(id) {
+                let delta = arg_at(args, 0).as_f32()
+                let cur = host.held(id, "ControlRotation").as_rotator()
+                host.keep(id, "ControlRotation", .Rotator(Rotator.new(cur.pitch + delta, cur.yaw, cur.roll)))
+            }
+            .None
+        }
+        // @derived ShooterGame.pdb AMissionType::GivePlayerXP (0x14031f0c0)
+        "giveplayerxp" => {
+            let xp = arg_at(args, 1).as_f32()
+            if arg_at(args, 0).as_object() is .Some(ch) && xp > 0.0f32 && host.held(ch, "Role").as_u8() == 3u8 {
+                if host.held(ch, "MyCharacterStatusComponent").as_object() is .Some(st) {
+                    let cur = host.held(st, "ExperiencePoints").as_f32()
+                    host.keep(st, "ExperiencePoints", .Float(cur + xp))
+                }
+            }
+            .None
+        }
+        // @derived ShooterGame.pdb AMissionType::CalculateMissionExperienceForPlayer (0x14032e460)
+        "calculatemissionexperienceforplayer" => {
+            let xp = if arg_at(args, 0).as_object() is .Some(ch) && host.held(ch, "MyCharacterStatusComponent").as_object() is .Some(_) {
+                if target is .Some(id) { host.held(id, "RewardXPRatio").as_f32() } else { 0.0f32 }
+            } else { 0.0f32 }
+            .Some(.Float(xp))
+        }
+        // @derived ShooterGame.pdb AShooterHUD::FormatRichTextWithKeyBindings (0x1410bccd0)
+        "formatrichtextwithkeybindings" => {
+            let res = if target is .Some(id) && host.held(id, "PlayerOwner").as_object().is_some() {
+                arg_at(args, 0).as_str_value()
+            } else { "" }
+            .Some(.Str(move res))
+        }
+        // @derived ShooterGame.pdb APrimalWheeledVehicleCharacter::StartHonk (0x140cd4050) / StopHonk (0x140cd43e0)
+        "starthonk" => {
+            if target is .Some(id) { host.keep(id, "bIsHonking", .Bool(true)) }
+            .None
+        }
+        "stophonk" => {
+            if target is .Some(id) { host.keep(id, "bIsHonking", .Bool(false)) }
             .None
         }
         // @derived ShooterGame.pdb APrimalDinoAIController::IsLogicPaused BrainComponent, UBehaviorTreeComponent::IsPaused bIsPaused

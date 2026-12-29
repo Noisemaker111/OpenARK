@@ -11,10 +11,13 @@ pub fn ArkNativeHost.structure_set_up(mut host: ArkNativeHost, who: ObjectId) {
 }
 
 /// What a structure's own script leaves of a blow, `damage` being what everything before it left.
-/// @derived ShooterGameServer.pdb APrimalTargetableActor::AdjustDamage (0x00a6aa10) bUseBPAdjustDamage
-/// @runs APrimalTargetableActor::BPAdjustDamage
+/// @derived ShooterGameServer.pdb APrimalTargetableActor::AdjustDamage (0x00a6aa10) bUseBPAdjustDamage, APrimalStructure::BPImpactEffect (0x01386660)
+/// @runs APrimalTargetableActor::BPAdjustDamage APrimalStructure::BPImpactEffect
 pub fn ArkNativeHost.structure_adjusts_blow(mut host: ArkNativeHost, who: ObjectId, damage: f32, blow: Blow) -> f32 {
-    let (hit, _) = blow.hit_on(host, who)
+    let (hit, way) = blow.hit_on(host, who)
+    if host.is_a(who, "PrimalStructure") && host.held_flag(who, "bUseBPImpactEffect") {
+        let _ = host.raise(who, "BPImpactEffect", [hit.clone(), .Vector(way)])
+    }
     match host.raise_if(who, "bUseBPAdjustDamage", "BPAdjustDamage", [.Float(damage), blow.event_value(damage), blow.controller(host), .Object(blow.causer), .Bool(blow.is_point()), hit]) {
         .Some(v) => v.as_f32()
         .None => damage
