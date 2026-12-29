@@ -8,7 +8,7 @@ fn has_mission_native(lower: str) -> bool {
         | "raceclosestplayertocheckpoint"
         | "gettargetingteamsofallplayersonmission" | "getallplayercontrollersinvolvedinmission" | "resetmissiontimer" | "setmissiondeactivationtimer"
         | "setreverseteleportreturnlocation" | "getreverseteleportreturnlocation" | "clearreverseteleportreturnlocation" | "reverseteleportcharacter" | "getmissionbuff" | "getmissiondataforcharacter"
-        | "updaterequirements" | "updateworldindicators" | "spawnmission" | "startmission" | "spawnmissionitem" | "teleportcharacterformission" | "fireprojectiles" | "multideactivatemissionactors" | "isallowedtopickupitem" | "spawnmissiondino" | "spawnmissionstructure" | "getallmissiontriggerswithkey" | "getallmissionserversidepointswithkey"
+        | "updaterequirements" | "updateworldindicators" | "generateperplayerphaserequirements" | "spawnmission" | "startmission" | "spawnmissionitem" | "teleportcharacterformission" | "fireprojectiles" | "multideactivatemissionactors" | "isallowedtopickupitem" | "spawnmissiondino" | "spawnmissionstructure" | "getallmissiontriggerswithkey" | "getallmissionserversidepointswithkey"
         | "getphasedisplaytext" | "bpgetphasedisplaytext" | "getmissiondisplayname"
         | "setmissiondata_bool" | "setmissiondata_int" | "setmissiondata_float" | "setmissiondata_double" | "setmissiondata_string" | "setmissiondata_vector" | "setmissiondata_rotator" | "setmissiondata_struct"
         | "getmissiondata_bool" | "getmissiondata_int" | "getmissiondata_float" | "getmissiondata_double" | "getmissiondata_string" | "getmissiondata_vector" | "getmissiondata_rotator" | "getmissiondata_struct"
@@ -260,9 +260,13 @@ fn ArkNativeHost.mission_native(mut host: ArkNativeHost, id: ObjectId, lower: st
         "getmissiondataforcharacter" => .Some(.Object(match who { .Some(w) => host.mission_book(w, arg_at(args, 1).as_bool() && !host.lists_nobody), .None => .None }))
         "updaterequirements" => { host.mission_requirements(id); .None }
         "updateworldindicators" => { host.mission_places(id); .None }
+        // @derived ShooterGameServer.pdb AMissionType::GeneratePerPlayerPhaseRequirements_Implementation (0x36a510)
+        "generateperplayerphaserequirements" => {
+            give_back(mut args, 3u64, .Array([]))
+            .None
+        }
         // @derived ShooterGameServer.pdb AMissionType::SpawnMission (0x00377f70), AMissionDispatcher::StartMission (0x00354530)
         "spawnmission" => {
-            if host.lists_nobody { return .None }
             .Some(.Object(match host.start_mission(class_arg_name(arg_at(args, 1)), arg_at(args, 2).as_object(), arg_at(args, 3).as_vector(), arg_at(args, 5).as_object(), arg_at(args, 6).as_bool()) {
                 .Ok(m) => .Some(m)
                 .Err(why) => { give_back(mut args, 4u64, .Str(why)); .None }
@@ -306,15 +310,16 @@ fn ArkNativeHost.mission_native(mut host: ArkNativeHost, id: ObjectId, lower: st
         }
         "isallowedtopickupitem" => { if !host.is_a(id, "DroppedItemMission") { return .None }; .Some(.Bool(host.may_take_drop(id, who))) }
         "startmission" => {
-            if host.lists_nobody || !host.is_a(id, "MissionDispatcher") { return .None }
+            if !host.is_a(id, "MissionDispatcher") { return .Some(.Some(.Object(.None))) }
             .Some(.Object(match host.dispatch_mission(id, class_arg_name(first), arg_at(args, 1).as_object()) { .Ok(m) => .Some(m), .Err(why) => { give_back(mut args, 2u64, .Str(why)); .None } }))
         }
         // @derived ShooterGameServer.pdb AMissionType::SpawnMissionDino (0x0038a840), UVictoryCore::SpawnCustomDino FDinoSetup DinoType, DinoLevel, bUseFixedSpawnLevel; MissionDinos, OwnerMission
         "spawnmissiondino" => {
             let setup = arg_at(args, 2)
-            let class = class_arg_name(setup.get_struct_field("DinoType"))
+            let dt = class_arg_name(setup.get_struct_field("DinoType"))
+            let dc = if !dt.is_empty() { dt } else { class_arg_name(setup.get_struct_field("DinoClass")) }
+            let class = if !dc.is_empty() { dc } else { setup.get_struct_field("DinoSoftReference").get_struct_field("AssetLongPathname").as_str_value() }
             if host.mission_is(id, MISSION_OVER) || class.is_empty() { return .Some(.Some(.Object(.None))) }
-            if host.lists_nobody { return .None }
             let made = host.spawn_actor_at(class, first.as_vector(), .None)
             host.set_actor_rotation(made, arg_at(args, 1).as_rotator())
             let marks: [str; 5] = ["bIsHordeDino", "bPreventUploading", "bIsTemporaryMissionDino", "bPreventHibernation", "bSuppressDeathNotification"]
@@ -324,7 +329,7 @@ fn ArkNativeHost.mission_native(mut host: ArkNativeHost, id: ObjectId, lower: st
             host.keep(made, "OwnerMission", .Object(.Some(id)))
             host.keep(made, "AIRangeMultiplier", .Float(arg_at(args, 10).as_f32()))
             host.made_for(id, "MissionDinos", made)
-            let _ = host.begin_life(made)
+            if !host.lists_nobody { let _ = host.begin_life(made) }
             .Some(.Object(.Some(made)))
         }
         // @derived ShooterGameServer.pdb AMissionType::SpawnMissionStructure (0x0038d750) MissionStructures, OwnerMission
