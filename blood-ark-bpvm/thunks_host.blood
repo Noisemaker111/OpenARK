@@ -1518,6 +1518,7 @@ pub fn ArkNativeHost.deal_blow(mut host: ArkNativeHost, victim: ObjectId, base_d
             if host.is_a(victim, "PrimalDinoCharacter") && host.held_flag(victim, "bUseBPClampMaxHarvestHealth") {
                 let _ = host.raise(victim, "BPClampMaxHarvestHealth", [])
             }
+            if host.is_a(victim, "PrimalCharacter") { host.detach_character(victim, true, true, .None) }
             host.creature_dies(victim)
             if host.is_a(victim, "PrimalTargetableActor") {
                 let _ = host.raise(victim, "BPDied", [.Float(dmg), ev.clone(), blow.controller(host), .Object(blow.causer)])
