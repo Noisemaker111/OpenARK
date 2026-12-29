@@ -261,3 +261,97 @@ pub fn MovieSceneTrack.eval_margin(tr: MovieSceneTrack, t: f32) -> MovieSceneMar
     let bottom = if tr.curves.len() > 3u64 { eval_rich_curve(tr.curves[3].view_of(), t) ?? 0.0f32 } else { 0.0f32 }
     MovieSceneMarginEval { left, top, right, bottom }
 }
+
+/// Cached cooked `DropPackage` for `movie_scenes.tsv` stock-answer comparisons.
+pub struct MovieSceneAnswers {
+    pkg_name: str
+    exports: Vec<DropExport>
+}
+
+pub fn MovieSceneAnswers.none() -> MovieSceneAnswers {
+    MovieSceneAnswers { pkg_name: "", exports: [] }
+}
+
+priv fn ms_screen_root() -> Option<str> needs { std.sys.Fs, std.sys.Env } fails { std.sys.IoError } {
+    let home = std.sys.Env.var("HOME") ?? ""
+    let ci_root = "$home/$SCREEN_FILES"
+    if std.sys.Fs.exists(ci_root)? { return .Some(ci_root) }
+    let content = std.sys.Env.var("OPENARK_CONTENT") ?? ""
+    if !content.is_empty() && std.sys.Fs.exists(content)? { return .Some(content) }
+    .None
+}
+
+priv fn MovieSceneAnswers.load(mut m: MovieSceneAnswers, pkg: str) -> bool needs { std.sys.Fs, std.sys.Env } fails { std.sys.IoError } {
+    if m.pkg_name == pkg { return !m.exports.is_empty() }
+    m.pkg_name = pkg.clone()
+    m.exports = []
+    let .Some(root) = ms_screen_root()? else { return false }
+    let path = "$root/${pkg.replace("/Game/", "")}.uasset"
+    if !std.sys.Fs.exists(path)? { return false }
+    let raw = std.sys.Fs.read(path)?
+    let dump = drop_dump_package(raw.view_of()) catch { Ue4Error { .. } => return false }
+    m.exports = move dump.exports
+    !m.exports.is_empty()
+}
+
+/// Evaluates `UMovieSceneColorSection::Eval`, `FMovieScene2DTransformTrackInstance::Update`,
+/// and `FMovieSceneMarginTrackInstance::Update` against cooked UMG screen assets.
+/// @derived ShooterGame.pdb UMovieSceneColorSection::Eval, FMovieScene2DTransformTrackInstance::Update, FMovieSceneMarginTrackInstance::Update
+pub fn MovieSceneAnswers.answer(mut m: MovieSceneAnswers, function: str, subject: str, n: Vec<f32>) -> Option<Vec<f32>> needs { std.sys.Fs, std.sys.Env } fails { std.sys.IoError } {
+    if function != "UMovieSceneColorSection::Eval"
+        && function != "FMovieScene2DTransformTrackInstance::Update"
+        && function != "FMovieSceneMarginTrackInstance::Update" {
+        return .None
+    }
+    if ms_screen_root()?.is_none() { return .None }
+    let parts = subject.split(":")
+    if parts.len() < 3u64 { return .None }
+    let pkg = parts[0u64]
+    let outer = parts[1u64]
+    let tail = parts[2u64].split("#")
+    let sec_name = tail[0u64]
+    let sec_idx_opt: Option<u64> = if tail.len() >= 2u64 {
+        let parsed = std.num.parse_u64(tail[1u64]) catch { _ => 999999999u64 }
+        if parsed < 999999999u64 { .Some(parsed) } else { .None }
+    } else { .None }
+    if !m.load(pkg)? { return .Some([]) }
+    let ex_idx: Option<u64> = match sec_idx_opt {
+        .Some(idx) => if idx >= 1u64 && (idx - 1u64) < m.exports.len() && m.exports[idx - 1u64].name == sec_name {
+            .Some(idx - 1u64)
+        } else if idx < m.exports.len() && m.exports[idx].name == sec_name {
+            .Some(idx)
+        } else {
+            ms_find_export(m.exports.view_of(), sec_name, outer)
+        }
+        .None => ms_find_export(m.exports.view_of(), sec_name, outer)
+    }
+    let .Some(idx) = ex_idx else { return .Some([]) }
+    let sp = m.exports[idx].props.view_of()
+    let t = if n.len() > 0u64 { n[0u64] } else { 0.0f32 }
+    if function == "UMovieSceneColorSection::Eval" {
+        let dr = if n.len() > 1u64 { n[1u64] } else { 1.0f32 }
+        let dg = if n.len() > 2u64 { n[2u64] } else { 1.0f32 }
+        let db = if n.len() > 3u64 { n[3u64] } else { 1.0f32 }
+        let da = if n.len() > 4u64 { n[4u64] } else { 1.0f32 }
+        let r = eval_rich_curve(ms_rich_curve(ms_prop(sp, "RedCurve")).view_of(), t) ?? dr
+        let g = eval_rich_curve(ms_rich_curve(ms_prop(sp, "GreenCurve")).view_of(), t) ?? dg
+        let b = eval_rich_curve(ms_rich_curve(ms_prop(sp, "BlueCurve")).view_of(), t) ?? db
+        let a = eval_rich_curve(ms_rich_curve(ms_prop(sp, "AlphaCurve")).view_of(), t) ?? da
+        return .Some([r, g, b, a])
+    }
+    if function == "FMovieScene2DTransformTrackInstance::Update" {
+        let tx = eval_rich_curve(ms_rich_curve(ms_prop(sp, "Translation")).view_of(), t) ?? 0.0f32
+        let ty = eval_rich_curve(ms_rich_curve(ms_prop(sp, "Translation[1]")).view_of(), t) ?? 0.0f32
+        let sx = eval_rich_curve(ms_rich_curve(ms_prop(sp, "Scale")).view_of(), t) ?? 1.0f32
+        let sy = eval_rich_curve(ms_rich_curve(ms_prop(sp, "Scale[1]")).view_of(), t) ?? 1.0f32
+        let shx = eval_rich_curve(ms_rich_curve(ms_prop(sp, "Shear")).view_of(), t) ?? 0.0f32
+        let shy = eval_rich_curve(ms_rich_curve(ms_prop(sp, "Shear[1]")).view_of(), t) ?? 0.0f32
+        let angle = eval_rich_curve(ms_rich_curve(ms_prop(sp, "Rotation")).view_of(), t) ?? 0.0f32
+        return .Some([tx, ty, sx, sy, shx, shy, angle])
+    }
+    let left = eval_rich_curve(ms_rich_curve(ms_prop(sp, "LeftCurve")).view_of(), t) ?? 0.0f32
+    let top = eval_rich_curve(ms_rich_curve(ms_prop(sp, "TopCurve")).view_of(), t) ?? 0.0f32
+    let right = eval_rich_curve(ms_rich_curve(ms_prop(sp, "RightCurve")).view_of(), t) ?? 0.0f32
+    let bottom = eval_rich_curve(ms_rich_curve(ms_prop(sp, "BottomCurve")).view_of(), t) ?? 0.0f32
+    .Some([left, top, right, bottom])
+}

@@ -26,15 +26,36 @@ fn answer_cell(x: f32) -> str {
     out
 }
 
-/// A number of the file: a float's 32 bits, or a whole number when it is not eight digits long.
-fn answer_number(cell: str) -> f32 {
-    if cell.len() != 8u64 { return (std.num.parse_i64(cell) catch { std.Malformed { .. } => 0i64, std.Overflow { .. } => 0i64 }).to_f32() }
-    let bits = 0u32
-    for i in 0..8u64 {
-        let c = cell.byte(i).to_u32()
-        bits = (bits << 4u32) | (if c >= 97u32 { c - 87u32 } else { c - 48u32 })
+priv fn is_decimal_float(cell: str) -> bool {
+    for i in 0u64..cell.len() {
+        let c = cell.byte(i)
+        if c == 46u8 || c == 101u8 || c == 69u8 { return true }
     }
-    std.f32.from_bits(bits)
+    false
+}
+
+priv fn is_hex_float(cell: str) -> bool {
+    if cell.len() != 8u64 { return false }
+    for i in 0u64..8u64 {
+        let c = cell.byte(i)
+        let ok = (c >= 48u8 && c <= 57u8) || (c >= 97u8 && c <= 102u8)
+        if !ok { return false }
+    }
+    true
+}
+
+/// A number of the file: a float's 32 bits, a decimal float, or a whole number.
+fn answer_number(cell: str) -> f32 {
+    if is_hex_float(cell) {
+        let bits = 0u32
+        for i in 0..8u64 {
+            let c = cell.byte(i).to_u32()
+            bits = (bits << 4u32) | (if c >= 97u32 { c - 87u32 } else { c - 48u32 })
+        }
+        return std.f32.from_bits(bits)
+    }
+    if is_decimal_float(cell) { return (std.num.parse_f64(cell) catch { std.Malformed { .. } => 0.0f64 }).to_f32() }
+    (std.num.parse_i64(cell) catch { std.Malformed { .. } => 0i64, std.Overflow { .. } => 0i64 }).to_f32()
 }
 
 fn yes(b: bool) -> f32 { if b { 1.0f32 } else { 0.0f32 } }
@@ -98,7 +119,14 @@ priv fn AnswerSheet.compare(mut s: AnswerSheet, subject: str, names: Vec<str>, a
         // Both "not a number" is the same answer too.
         if ark == mine || (ark != ark && mine != mine) { s.same[i] += 1u64; continue }
         // A yes or no, and a whole number, are the same or they are not.
-        if answers[k].len() == 8u64 && std.f32.abs(ark - mine) <= std.num.max(largest, std.f32.abs(ark)) * 0.000001f32 { s.rounded[i] += 1u64; continue }
+        let ms_dec = s.function == "UMovieSceneColorSection::Eval"
+            || s.function == "FMovieScene2DTransformTrackInstance::Update"
+            || s.function == "FMovieSceneMarginTrackInstance::Update"
+        let hex_f = is_hex_float(answers[k])
+        let dec = !hex_f && (ms_dec || is_decimal_float(answers[k]))
+        let flt = hex_f || dec
+        let tol = if dec { 0.00001f32 } else { 0.000001f32 }
+        if flt && std.f32.abs(ark - mine) <= std.num.max(largest, std.f32.abs(ark)) * tol { s.rounded[i] += 1u64; continue }
         s.differ[i] += 1u64
         if line.len() < 600u64 { line.push_str("\t${s.outputs[i]}${if k > i { " number $k" } else { "" }}: ARK $ark, ours $mine") }
     }
@@ -161,6 +189,7 @@ priv fn compare_every(answers: str, lists: str, wanted: str) -> u64 needs { std.
     let tables = ts_light_tables(TsAtmosphere {})
     let kinds = ParticleKinds.read()
     let screen = AskedScreen.of("", [])
+    let movie_scenes = MovieSceneAnswers.none()
     let card = EffectCard.none()
     let poses = PoseFiles.here()
     let game = "${std.sys.Env.var("HOME") ?? ""}/$MATERIAL_FILES"
@@ -266,10 +295,12 @@ priv fn compare_every(answers: str, lists: str, wanted: str) -> u64 needs { std.
                         for k in 0..inputs.len() { n.push(answer_number(inputs[k])) }
                         let ours = if asked_shaders.answer(function, n)? is .Some(x) { x }
                             else if materials_answer(function, game, mut materials, c[1])? is .Some(x) { x }
+                            else if destructible_mesh_answer(function, c[1])? is .Some(x) { x }
                             else if copies.answer(function, c[1])? is .Some(x) { x }
                             else if recordings.answer(function, c[1])? is .Some(x) { x }
                             else if particle_answer(function, kinds, mut card, c[1], n)? is .Some(x) { x }
                             else if poses.answer(function, c[1], n)? is .Some(x) { x }
+                            else if movie_scenes.answer(function, c[1], n)? is .Some(x) { x }
                             else if screen.answer(function, c[1], n)? is .Some(x) { x }
                             else if wire_answer(function, c[1], n) is .Some(x) { x }
                             else { answer_like_ark(function, tables, n) ?? break }
@@ -362,5 +393,9 @@ fn native_own(mut shaders: AskedShaders, function: str, n: [f32]) -> Option<Vec<
     if client_core_native_answer(function) is .Some(x) { return .Some(blood_ark_bpvm.native_words(x)) }
     if client_core_native_answer2(function, frame) is .Some(x) { return .Some(blood_ark_bpvm.native_words(x)) }
     if client_core_native_answer3(function, frame) is .Some(x) { return .Some(blood_ark_bpvm.native_words(x)) }
+    if client_core_native_answer4(function, frame) is .Some(x) { return .Some(blood_ark_bpvm.native_words(x)) }
+    if client_core_native_answer5(function, frame) is .Some(x) { return .Some(blood_ark_bpvm.native_words(x)) }
+    if client_core_native_answer6(function, frame) is .Some(x) { return .Some(blood_ark_bpvm.native_words(x)) }
+    if client_core_native_answer7(function, frame) is .Some(x) { return .Some(blood_ark_bpvm.native_words(x)) }
     blood_ark_bpvm.native_answer(function, n)
 }

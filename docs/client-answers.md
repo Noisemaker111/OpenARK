@@ -127,7 +127,7 @@ something there. Where two would do, the function is left out.
 
 Two things the machine code cannot say are taken as given, and `/// Holds where ...` above a function names the one it leans on:
 a virtual call goes to the version of the class its pointer names, and a function's statics are already set up. A caller that has
-an object of a class made from that one must ask that class's version instead. An entry past a list's end reads as nothing. `native_own` in `stock_answers.blood` asks these first (`clouds_native_answer`, `client_rpc_native_answer` in `client_rpc_runtime.blood`, `blood_ark_functions.answer`, and `client_core_native_answer`/`client_core_native_answer2`/`client_core_native_answer3` in `client_core_runtime.blood`/`client_core_runtime2.blood`/`client_core_runtime3.blood`), then the script host: a new owner adds
+an object of a class made from that one must ask that class's version instead. An entry past a list's end reads as nothing. `native_own` in `stock_answers.blood` asks these first (`clouds_native_answer`, `client_rpc_native_answer` in `client_rpc_runtime.blood`, `blood_ark_functions.answer`, and `client_core_native_answer`..`client_core_native_answer7` in `client_core_runtime*.blood`), then the script host: a new owner adds
 a line there.
 
 ## Asking functions by name in bulk
