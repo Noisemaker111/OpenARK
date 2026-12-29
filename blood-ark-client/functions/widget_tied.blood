@@ -938,6 +938,11 @@ priv fn widget_tied_2(function: str, mut f: Frame) -> bool {
             f.put(["this#max"], "${this.room}")
             f.give(f.heard.thing(given))
         }
+        "FString::Chr" => {
+            let arg0 = f.number(["arg0"]).to_u16()
+            let given = FString.chr(arg0, mut f.heard)
+            f.give("${f.empty(given.count, "s;")}")
+        }
         "FTSFActivationProxy::AddRef" => {
             let this = FTSFActivationProxy { reference_count: f.number(["this.ReferenceCount"]).to_u32() }
             let given = FTSFActivationProxy.add_ref(mut this)
@@ -1271,11 +1276,6 @@ priv fn widget_tied_2(function: str, mut f: Frame) -> bool {
             f.put(["this.bIsPressed"], if this.b_is_pressed { "T" } else { "F" })
             f.give("-")
         }
-        "SCircularThrobber::ComputeDesiredSize" => {
-            let this = SCircularThrobber { radius: f.f32(["this.Radius"]) }
-            let given = SCircularThrobber.compute_desired_size(this)
-            f.give("(Vector2D X=${f.heard.f32(given.x)},Y=${f.heard.f32(given.y)})")
-        }
         _ => return false
     }
     true
@@ -1283,6 +1283,11 @@ priv fn widget_tied_2(function: str, mut f: Frame) -> bool {
 
 priv fn widget_tied_3(function: str, mut f: Frame) -> bool {
     match function {
+        "SCircularThrobber::ComputeDesiredSize" => {
+            let this = SCircularThrobber { radius: f.f32(["this.Radius"]) }
+            let given = SCircularThrobber.compute_desired_size(this)
+            f.give("(Vector2D X=${f.heard.f32(given.x)},Y=${f.heard.f32(given.y)})")
+        }
         "SColorBlock::ComputeDesiredSize" => {
             let this = SColorBlock { color_block_size_value_x: f.f32(["this.ColorBlockSize.Value.X"]), color_block_size_value_y: f.f32(["this.ColorBlockSize.Value.Y"]) }
             let given = SColorBlock.compute_desired_size(this, mut f.heard)
@@ -1759,12 +1764,6 @@ priv fn widget_tied_3(function: str, mut f: Frame) -> bool {
             f.put(["this.bIsHovered"], if this.b_is_hovered { "T" } else { "F" })
             f.give("-")
         }
-        "SWidget::ShouldBeEnabled" => {
-            let this = SWidget { enabled_state_value: f.bool(["this.EnabledState.Value"]) }
-            let arg0 = f.bool(["arg0"])
-            let given = SWidget.should_be_enabled(this, arg0, mut f.heard)
-            f.give(if given { "T" } else { "F" })
-        }
         _ => return false
     }
     true
@@ -1772,6 +1771,12 @@ priv fn widget_tied_3(function: str, mut f: Frame) -> bool {
 
 priv fn widget_tied_4(function: str, mut f: Frame) -> bool {
     match function {
+        "SWidget::ShouldBeEnabled" => {
+            let this = SWidget { enabled_state_value: f.bool(["this.EnabledState.Value"]) }
+            let arg0 = f.bool(["arg0"])
+            let given = SWidget.should_be_enabled(this, arg0, mut f.heard)
+            f.give(if given { "T" } else { "F" })
+        }
         "SWindow::IsVisible" => {
             let this = SWindow { native_window_object: f.thing(["this.NativeWindow.Object"]) }
             let given = SWindow.is_visible(this, mut f.heard)
@@ -2441,6 +2446,13 @@ priv fn widget_tied_4(function: str, mut f: Frame) -> bool {
             f.put(["this.MySpinBox.Object.MaxValue.bIsSet"], if this_my_spin_box_object.max_value_b_is_set { "T" } else { "F" })
             f.give("-")
         }
+        _ => return false
+    }
+    true
+}
+
+priv fn widget_tied_5(function: str, mut f: Frame) -> bool {
+    match function {
         "USpinBox::ClearMinValue" => {
             let this = USpinBox { b_override_min_value: f.bool(["this.bOverride_MinValue"]), my_spin_box_object: f.thing(["this.MySpinBox.Object"]) }
             let this_my_spin_box_object = SSpinBox_float { b_unlimited_spin_range: f.bool(["this.MySpinBox.Object.bUnlimitedSpinRange"]), min_value_value_b_is_set: f.bool(["this.MySpinBox.Object.MinValue.Value.bIsSet"]), min_value_getter_delegate_instance: f.thing(["this.MySpinBox.Object.MinValue.Getter.DelegateInstance"]), min_value_b_is_set: f.bool(["this.MySpinBox.Object.MinValue.bIsSet"]), min_slider_value_value_b_is_set: f.bool(["this.MySpinBox.Object.MinSliderValue.Value.bIsSet"]), max_slider_value_value_b_is_set: f.bool(["this.MySpinBox.Object.MaxSliderValue.Value.bIsSet"]) }
@@ -2452,13 +2464,6 @@ priv fn widget_tied_4(function: str, mut f: Frame) -> bool {
             f.put(["this.MySpinBox.Object.MinValue.bIsSet"], if this_my_spin_box_object.min_value_b_is_set { "T" } else { "F" })
             f.give("-")
         }
-        _ => return false
-    }
-    true
-}
-
-priv fn widget_tied_5(function: str, mut f: Frame) -> bool {
-    match function {
         "USpinBox::SetMaxSliderValue" => {
             let this = USpinBox { b_override_max_slider_value: f.bool(["this.bOverride_MaxSliderValue"]), max_slider_value: f.f32(["this.MaxSliderValue"]), my_spin_box_object: f.thing(["this.MySpinBox.Object"]) }
             let arg0 = f.f32(["arg0"])

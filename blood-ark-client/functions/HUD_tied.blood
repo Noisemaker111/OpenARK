@@ -602,6 +602,74 @@ priv fn HUD_tied_1(function: str, mut f: Frame) -> bool {
             f.put(["this.CurrentRadialSelector.SelectionTime"], f.heard.f32(this_current_radial_selector.selection_time))
             f.give("-")
         }
+        "AShooterHUD::ShowPinEntryUI" => {
+            let this = AShooterHUD { object_flags: f.number(["this.ObjectFlags"]).to_u32(), player_owner: f.thing(["this.PlayerOwner"]), pin_entry_ui_template_class: f.thing(["this.PinEntryUITemplate.Class"]) }
+            let arg0 = f.thing(["arg0"])
+            let arg1 = f.bool(["arg1"])
+            let arg2 = f.number(["arg2"]).to_i32()
+            let every_a_player_controller: Map<u64, APlayerController> = Map.new()
+            for who in f.holders() {
+                every_a_player_controller.insert(f.holder(who), APlayerController { class: f.thing(["$who.Class"]) })
+            }
+            let every_fu_object_item: Map<u64, FUObjectItem> = Map.new()
+            for who in f.holders() {
+                every_fu_object_item.insert(f.holder(who), FUObjectItem { object: f.thing(["$who.Object"]), serial_number: f.number(["$who.SerialNumber"]).to_i32() })
+            }
+            let every_s_widget: Map<u64, SWidget> = Map.new()
+            for who in f.holders() {
+                every_s_widget.insert(f.holder(who), SWidget { user_data: f.thing(["$who.UserData"]) })
+            }
+            let every_u_class: Map<u64, UClass> = Map.new()
+            for who in f.holders() {
+                every_u_class.insert(f.holder(who), UClass { super_struct: f.thing(["$who.SuperStruct"]) })
+            }
+            let every_u_game_viewport_client: Map<u64, UGameViewportClient> = Map.new()
+            for who in f.holders() {
+                every_u_game_viewport_client.insert(f.holder(who), UGameViewportClient { world: f.thing(["$who.World"]) })
+            }
+            let every_u_local_player: Map<u64, ULocalPlayer> = Map.new()
+            for who in f.holders() {
+                every_u_local_player.insert(f.holder(who), ULocalPlayer { object_flags: f.number(["$who.ObjectFlags"]).to_u32(), player_controller: f.thing(["$who.PlayerController"]), viewport_client: f.thing(["$who.ViewportClient"]) })
+            }
+            let every_u_object: Map<u64, UObject> = Map.new()
+            for who in f.holders() {
+                every_u_object.insert(f.holder(who), UObject { class: f.thing(["$who.Class"]) })
+            }
+            let every_u_primal_ui: Map<u64, UPrimalUI> = Map.new()
+            for who in f.holders() {
+                every_u_primal_ui.insert(f.holder(who), UPrimalUI { class: f.thing(["$who.Class"]), player_context_local_player_object_index: f.number(["$who.PlayerContext.LocalPlayer.ObjectIndex"]).to_i32(), player_context_local_player_object_serial_number: f.number(["$who.PlayerContext.LocalPlayer.ObjectSerialNumber"]).to_i32() })
+            }
+            let program = ArkProgram { g_engine: f.thing(["program.GEngine"]) }
+            let row1: Vec<u64> = []
+            for i in 0..f.count("program.GEngine.WorldList.Array") {
+                row1.push(f.thing(["program.GEngine.WorldList.Array.$i"]))
+            }
+            let program_g_engine = UEngine { game_viewport: f.thing(["program.GEngine.GameViewport"]), world_list_array: row1, world_list_array_count: f.number(["program.GEngine.WorldList.Array#num"]).to_i32() }
+            let program_g_engine_game_viewport = UShooterGameViewportClient { viewport_content_stack_count: f.number(["program.GEngine.GameViewport.ViewportContentStack#num"]).to_i32() }
+            let program_g_engine_game_viewport_viewport_content_stack_each_object_at: Vec<SWidget> = []
+            for i in 0..f.count("program.GEngine.GameViewport.ViewportContentStack") {
+                program_g_engine_game_viewport_viewport_content_stack_each_object_at.push(SWidget { user_data: f.thing(["program.GEngine.GameViewport.ViewportContentStack.$i.Object*.UserData"]) })
+            }
+            let program_g_engine_game_viewport_viewport_content_stack_each_object_at_user_data_at: Vec<UPrimalUI> = []
+            for i in 0..f.count("program.GEngine.GameViewport.ViewportContentStack") {
+                program_g_engine_game_viewport_viewport_content_stack_each_object_at_user_data_at.push(UPrimalUI { class: f.thing(["program.GEngine.GameViewport.ViewportContentStack.$i.Object*.UserData*.Class"]), player_context_local_player_object_index: f.number(["program.GEngine.GameViewport.ViewportContentStack.$i.Object*.UserData*.PlayerContext.LocalPlayer.ObjectIndex"]).to_i32(), player_context_local_player_object_serial_number: f.number(["program.GEngine.GameViewport.ViewportContentStack.$i.Object*.UserData*.PlayerContext.LocalPlayer.ObjectSerialNumber"]).to_i32() })
+            }
+            let program_g_engine_world_list_array_each_at: Vec<FWorldContext> = []
+            for i in 0..f.count("program.GEngine.WorldList.Array") {
+                program_g_engine_world_list_array_each_at.push(FWorldContext { game_viewport: f.thing(["program.GEngine.WorldList.Array.$i*.GameViewport"]), this_current_world: f.thing(["program.GEngine.WorldList.Array.$i*.ThisCurrentWorld"]) })
+            }
+            let program_g_engine_world_list_array_each_at_game_viewport_at: Vec<UShooterGameViewportClient> = []
+            for i in 0..f.count("program.GEngine.WorldList.Array") {
+                let row2: Vec<TSharedRef_SWidget_0> = []
+                for i2 in 0..f.count("program.GEngine.WorldList.Array.$i*.GameViewport*.ViewportContentStack") {
+                    row2.push(TSharedRef_SWidget_0 { object: f.thing(["program.GEngine.WorldList.Array.$i*.GameViewport*.ViewportContentStack.$i2.Object"]) })
+                }
+                program_g_engine_world_list_array_each_at_game_viewport_at.push(UShooterGameViewportClient { viewport_content_stack: row2, viewport_content_stack_count: f.number(["program.GEngine.WorldList.Array.$i*.GameViewport*.ViewportContentStack#num"]).to_i32() })
+            }
+            let this_outer = ULevel { object_flags: f.number(["this.Outer.ObjectFlags"]).to_u32(), owning_world: f.thing(["this.Outer.OwningWorld"]) }
+            AShooterHUD.show_pin_entry_ui(this, arg0, arg1, arg2, every_a_player_controller, every_fu_object_item, every_s_widget, every_u_class, every_u_game_viewport_client, every_u_local_player, every_u_object, every_u_primal_ui, program, program_g_engine, program_g_engine_game_viewport, program_g_engine_game_viewport_viewport_content_stack_each_object_at, program_g_engine_game_viewport_viewport_content_stack_each_object_at_user_data_at, program_g_engine_world_list_array_each_at, program_g_engine_world_list_array_each_at_game_viewport_at, this_outer, mut f.heard)
+            f.give("-")
+        }
         "AShooterHUD::TryCreateChatWidget" => {
             let this = AShooterHUD {  }
             let given = AShooterHUD.try_create_chat_widget(this)
@@ -621,6 +689,13 @@ priv fn HUD_tied_1(function: str, mut f: Frame) -> bool {
             f.put(["this.AllowedModes"], "${this.allowed_modes}")
             f.give("-")
         }
+        _ => return false
+    }
+    true
+}
+
+priv fn HUD_tied_2(function: str, mut f: Frame) -> bool {
+    match function {
         "FCanvas::SetRenderTargetRect" => {
             let this = FCanvas { view_rect_min_x: f.number(["this.ViewRect.Min.X"]).to_i32(), view_rect_min_y: f.number(["this.ViewRect.Min.Y"]).to_i32(), view_rect_max_x: f.number(["this.ViewRect.Max.X"]).to_i32(), view_rect_max_y: f.number(["this.ViewRect.Max.Y"]).to_i32() }
             let arg0 = FIntRect { min_x: f.number(["arg0.Min.X"]).to_i32(), min_y: f.number(["arg0.Min.Y"]).to_i32(), max_x: f.number(["arg0.Max.X"]).to_i32(), max_y: f.number(["arg0.Max.Y"]).to_i32() }
@@ -631,13 +706,6 @@ priv fn HUD_tied_1(function: str, mut f: Frame) -> bool {
             f.put(["this.ViewRect.Max.Y"], "${this.view_rect_max_y}")
             f.give("-")
         }
-        _ => return false
-    }
-    true
-}
-
-priv fn HUD_tied_2(function: str, mut f: Frame) -> bool {
-    match function {
         "FCanvasTextItem::EnableShadow" => {
             let this = FCanvasTextItem { shadow_color_r: f.f32(["this.ShadowColor.R"]), shadow_color_g: f.f32(["this.ShadowColor.G"]), shadow_color_b: f.f32(["this.ShadowColor.B"]), shadow_color_a: f.f32(["this.ShadowColor.A"]), shadow_offset_x: f.f32(["this.ShadowOffset.X"]), shadow_offset_y: f.f32(["this.ShadowOffset.Y"]) }
             let arg0 = FLinearColor { r: f.f32(["arg0.R"]), g: f.f32(["arg0.G"]), b: f.f32(["arg0.B"]), a: f.f32(["arg0.A"]) }
@@ -1188,6 +1256,42 @@ priv fn HUD_tied_2(function: str, mut f: Frame) -> bool {
             let given = UHUDCustomStatusWidget.get_hud_element_root_widget(arg0, arg0_at, arg0_at_my_hud, mut f.heard)
             f.give(f.heard.thing(given))
         }
+        "UHUDCustomStatusWidget::IsHUDElementVisible" => {
+            let row1: Vec<TSetElement_TPair_unsigned_int_UHUDCustomStatusWidget_FWidgetOwnerData> = []
+            for i in 0..f.count("this.WidgetOwners.Pairs.Elements.Data") {
+                row1.push(TSetElement_TPair_unsigned_int_UHUDCustomStatusWidget_FWidgetOwnerData { value_key: f.number(["this.WidgetOwners.Pairs.Elements.Data.$i.Value.Key"]).to_u32(), hash_next_id_index: f.number(["this.WidgetOwners.Pairs.Elements.Data.$i.HashNextId.Index"]).to_i32() })
+            }
+            let row2: Vec<FSetElementId> = []
+            for i in 0..f.count("this.WidgetOwners.Pairs.Hash.SecondaryData.Data") {
+                row2.push(FSetElementId { index: f.number(["this.WidgetOwners.Pairs.Hash.SecondaryData.Data.$i.Index"]).to_i32() })
+            }
+            let this = UHUDCustomStatusWidget { outer: f.thing(["this.Outer"]), player_context_local_player_object_index: f.number(["this.PlayerContext.LocalPlayer.ObjectIndex"]).to_i32(), player_context_local_player_object_serial_number: f.number(["this.PlayerContext.LocalPlayer.ObjectSerialNumber"]).to_i32(), widget_owners_pairs_elements_data: row1, widget_owners_pairs_hash_inline_data_0: f.number(["this.WidgetOwners.Pairs.Hash.InlineData.0"]).to_i32(), widget_owners_pairs_hash_secondary_data_data_: row2, widget_owners_pairs_hash_secondary_data_data: f.thing(["this.WidgetOwners.Pairs.Hash.SecondaryData.Data"]), widget_owners_pairs_hash_size: f.number(["this.WidgetOwners.Pairs.HashSize"]).to_i32() }
+            let arg0 = f.thing(["arg0"])
+            let arg1 = FHUDElement { type_: f.number(["arg1.Type"]).to_u8(), b_is_visible: f.bool(["arg1.bIsVisible"]), b_is_editor_only: f.bool(["arg1.bIsEditorOnly"]), label_count: f.number(["arg1.Label#num"]).to_i32(), size_x: f.f32(["arg1.Size.X"]), size_y: f.f32(["arg1.Size.Y"]) }
+            let every_fu_object_item: Map<u64, FUObjectItem> = Map.new()
+            for who in f.holders() {
+                every_fu_object_item.insert(f.holder(who), FUObjectItem { object: f.thing(["$who.Object"]), serial_number: f.number(["$who.SerialNumber"]).to_i32() })
+            }
+            let every_u_game_viewport_client: Map<u64, UGameViewportClient> = Map.new()
+            for who in f.holders() {
+                every_u_game_viewport_client.insert(f.holder(who), UGameViewportClient { world: f.thing(["$who.World"]) })
+            }
+            let every_u_local_player: Map<u64, ULocalPlayer> = Map.new()
+            for who in f.holders() {
+                every_u_local_player.insert(f.holder(who), ULocalPlayer { object_flags: f.number(["$who.ObjectFlags"]).to_u32(), player_controller: f.thing(["$who.PlayerController"]), viewport_client: f.thing(["$who.ViewportClient"]) })
+            }
+            let every_u_world: Map<u64, UWorld> = Map.new()
+            for who in f.holders() {
+                every_u_world.insert(f.holder(who), UWorld { world_type: f.number(["$who.WorldType"]).to_u8() })
+            }
+            let arg0_at = AActor { internal_index: f.number(["arg0*.InternalIndex"]).to_i32() }
+            let program = ArkProgram {}
+            let this_outer = UGameInstance { class: f.thing(["this.Outer.Class"]), world_context: f.thing(["this.Outer.WorldContext"]) }
+            let this_outer_world_context = FWorldContext { this_current_world: f.thing(["this.Outer.WorldContext.ThisCurrentWorld"]) }
+            let this_outer_world_context_this_current_world = UWorld { world_type: f.number(["this.Outer.WorldContext.ThisCurrentWorld.WorldType"]).to_u8() }
+            let given = UHUDCustomStatusWidget.is_hud_element_visible(this, arg0, arg1, every_fu_object_item, every_u_game_viewport_client, every_u_local_player, every_u_world, arg0_at, program, this_outer, this_outer_world_context, this_outer_world_context_this_current_world, mut f.heard)
+            f.give(if given { "T" } else { "F" })
+        }
         "UHUDCustomStatusWidget::SetHUDElementAnchor" => {
             let arg0 = FHUDElement { anchor_minimum_x: f.f32(["arg0.Anchor.Minimum.X"]), anchor_minimum_y: f.f32(["arg0.Anchor.Minimum.Y"]), anchor_maximum_x: f.f32(["arg0.Anchor.Maximum.X"]), anchor_maximum_y: f.f32(["arg0.Anchor.Maximum.Y"]) }
             let arg1 = FAnchors { minimum_x: f.f32(["arg1.Minimum.X"]), minimum_y: f.f32(["arg1.Minimum.Y"]), maximum_x: f.f32(["arg1.Maximum.X"]), maximum_y: f.f32(["arg1.Maximum.Y"]) }
@@ -1441,6 +1545,13 @@ priv fn HUD_tied_2(function: str, mut f: Frame) -> bool {
             f.put(["arg0*.Slot.OffsetAttr.bIsSet"], if arg0_at_slot.offset_attr_b_is_set { "T" } else { "F" })
             f.give("-")
         }
+        _ => return false
+    }
+    true
+}
+
+priv fn HUD_tied_3(function: str, mut f: Frame) -> bool {
+    match function {
         "UHUDElementBarWidget::UpdateBoostIconVisibility" => {
             let this = UHUDElementBarWidget {  }
             UHUDElementBarWidget.update_boost_icon_visibility(this, mut f.heard)
@@ -1477,13 +1588,6 @@ priv fn HUD_tied_2(function: str, mut f: Frame) -> bool {
             f.put(["this.ExtraProgressBar.MyWidget.WeakReferenceCount.ReferenceController.SharedReferenceCount"], "${this_extra_progress_bar_my_widget_weak_reference_count_reference_controller.shared_reference_count}")
             f.give("-")
         }
-        _ => return false
-    }
-    true
-}
-
-priv fn HUD_tied_3(function: str, mut f: Frame) -> bool {
-    match function {
         "UPlayerHUDUI::ShowExtraProgressBar" => {
             let this = UPlayerHUDUI { extra_progress_bar: f.thing(["this.ExtraProgressBar"]) }
             let arg0 = f.thing(["arg0"])

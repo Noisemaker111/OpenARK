@@ -2930,6 +2930,8 @@ class Reader:
                 return v
             if v.op in ("leaf", "elem") and v.a[-1].kind in ("data", "obj"):
                 return v
+            if v.op == "ptr" and v.a[0] == "stack":
+                return v
             if v.op == "ptr" and v.a[0] in s.heap_copy and not s.heap.get(v.a[0]):
                 return add(s.heap_copy[v.a[0]][0], const(v.a[1], 64))
             if v.op == "add":
@@ -3611,9 +3613,12 @@ class Reader:
         if cls.op == "leaf" and ".Class" in cls.a[1].paths or cls.op == "elem" and ".Class" in cls.a[-1].paths:
             base = cls.a[0]
             self.receiver_dependent |= base == "this"
+            cls_kind = self.kinds[base]
+            if cls_kind == "UObjectBase" and cls.op == "elem" and (own := self.weak(cls.a[1])):
+                cls_kind = own
             self.assumed.add("it is of its own class, with no script's class below it" if base == "this" else
-                             f"a `{self.kinds[base]}` is taken to be of that class itself: one of a class made from it may do something else")
-            cls = node("class", 64, self.kinds[base])
+                             f"a `{cls_kind}` is taken to be of that class itself: one of a class made from it may do something else")
+            cls = node("class", 64, cls_kind)
         if cls.op != "class" or name.op != "named" or name.a[1]:
             raise NotPlain(f"looks for a script's function it works out: {cls.op} {name.op} {name.a[-1]}")
         kind, name = cls.a[0], name.a[0]
@@ -4513,6 +4518,20 @@ class Reader:
             if allow_upgrade:
                 raise NotPlain("calls beyond a secondary virtual table")
             return None
+        # First check if `rcx` has a proven subclass fact (`Cast<T>` / `IsA`) whose vtable covers `disp`.
+        rcx_s, rcx_held = self.solid(self.reg(s, "rcx"))
+        self.told = {}
+        proven = []
+        for fact in (*rcx_held, *sorted(s.facts, key=lambda f: -f.n)):
+            for one, is_a in sorted(self.tests(fact), key=lambda t: t[1]):
+                if one is rcx_s and (tv := self.table_of(is_a)) is not None and _PLUS_OFF_RE.sub("", self.a.name_of(tv + disp)) == self.a.name_of(tv):
+                    proven.append(is_a)
+        if proven:
+            best = max(proven, key=lambda k: len(self.p.above(k)))
+            tv = self.table_of(best)
+            if allow_upgrade:
+                self.assumed.add(f"a `{best}` is taken to be of that class itself: one of a class made from it may do something else")
+            return (tv - BASE, disp)
         some = [k for k in self.p.below(kind) if (tv := self.table_of(k)) is not None and _PLUS_OFF_RE.sub("", self.a.name_of(tv + disp)) == self.a.name_of(tv)]
         top = [k for k in some if all(k in self.p.above(other) for other in some)]
         if top:
@@ -5241,6 +5260,10 @@ class Reader:
                 if n.a[-1].to:
                     kinds.add(n.a[-1].to)
                 continue
+            if n.op in ("leaf", "elem") and n.a[-1].paths[0] == ".InternalIndex":
+                if k := self.kinds.get(n.a[0]):
+                    kinds.add(k)
+                continue
             if n.op == "var":
                 # What a loop carries is of the class it was when the loop began, and of what each round leaves.
                 todo.extend(x for x in (n.a[0].first.get(n), n.a[0].next.get(n)) if x is not None)
@@ -5646,7 +5669,7 @@ class Reader:
             # A return of the tested pointer on its own null branch is zero
             # even if that pointer was itself chosen on several paths.
             check, left, right = base_p.a
-            if left.op == "ite" and not left.hole and check is same(left, const(0, left.w)):
+            if not left.hole and check is same(left, const(0, left.w)):
                 return self.fetch(add(right, more), n, self.where(s, no(check)))
             null1 = (left.op == "const" and 0 <= left.a[0] < 4096) or (left.op == "ptr" and left.a[0] in s.freed)
             null2 = (right.op == "const" and 0 <= right.a[0] < 4096) or (right.op == "ptr" and right.a[0] in s.freed)
@@ -5656,10 +5679,19 @@ class Reader:
                     return self.fetch(add(left, more), n, s)
                 if is_const(resolved_c, 0):
                     return self.fetch(add(right, more), n, s)
-                return ite(base_p.a[0], self.fetch(add(base_p.a[1], more), n, self.where(s, base_p.a[0])), self.fetch(add(base_p.a[2], more), n, self.where(s, no(base_p.a[0]))))
+                s1, s2 = self.where(s, base_p.a[0]), self.where(s, no(base_p.a[0]))
+                for f in s.facts:
+                    if f.op == "isa" and f.a[0] is base_p:
+                        s1.facts = add_fact(s1.facts, node("isa", 1, left, f.a[1]))
+                        s2.facts = add_fact(s2.facts, node("isa", 1, right, f.a[1]))
+                return ite(base_p.a[0], self.fetch(add(left, more), n, s1), self.fetch(add(right, more), n, s2))
             if null1 != null2:
                 live, fact = (base_p.a[2], no(base_p.a[0])) if null1 else (base_p.a[1], base_p.a[0])
-                return self.fetch(add(live, more), n, self.where(s, fact))
+                s1 = self.where(s, fact)
+                for f in s.facts:
+                    if f.op == "isa" and f.a[0] is base_p:
+                        s1.facts = add_fact(s1.facts, node("isa", 1, live, f.a[1]))
+                return self.fetch(add(live, more), n, s1)
         some, off = linear(p)
         if len(some) == 1 and next(iter(some)).op == "function":
             return self.events.field(next(iter(some)), off, n)
@@ -5797,12 +5829,19 @@ class Reader:
                 written_same = pt and any(not isinstance(b, tuple) and self.kinds.get(b) == pt for b, _ in s.mem)
                 if not pt or written_same:
                     s1, s2 = self.where(s, base_p.a[0]), self.where(s, no(base_p.a[0]))
+                    for f in s.facts:
+                        if f.op == "isa" and f.a[0] is base_p:
+                            s1.facts = add_fact(s1.facts, node("isa", 1, left, f.a[1]))
+                            s2.facts = add_fact(s2.facts, node("isa", 1, right, f.a[1]))
                     self.write_at(add(base_p.a[1], more), given_facts(v, s1.facts), s1, both(guard, base_p.a[0]))
                     self.write_at(add(base_p.a[2], more), given_facts(v, s2.facts), s2, both(guard, no(base_p.a[0])))
                     return
             if null1 != null2:
                 live, fact = (base_p.a[2], no(base_p.a[0])) if null1 else (base_p.a[1], base_p.a[0])
                 s1 = self.where(s, fact)
+                for f in s.facts:
+                    if f.op == "isa" and f.a[0] is base_p:
+                        s1.facts = add_fact(s1.facts, node("isa", 1, live, f.a[1]))
                 self.write_at(add(live, more), given_facts(v, s1.facts), s1, guard)
                 return
         for c, one in self.picks(at, n, s) or [(ONE, at)]:
@@ -5822,6 +5861,12 @@ class Reader:
             if at.op == "const" and len([1 for _, _, k, _ in self.a.by_name.get(re.sub(r"\+0x[0-9a-f]+$", "", self.a.name_of(at.a[0])), ()) if k == "data"]) == 1:
                 return self.store(s, "program", at.a[0] - BASE, v)
             if at.op == "const":
+                raw_at = at.a[0] - BASE
+                try:
+                    self.private_global(8 * raw_at, 8 * (raw_at + v.w // 8), "")
+                    return self.store(s, "program", raw_at, v)
+                except NotPlain:
+                    pass
                 raise NotPlain("writes the global " + re.sub(r"\+0x.*", "", self.a.name_of(at.a[0])))
             self.write_at(at, v, s)
 
