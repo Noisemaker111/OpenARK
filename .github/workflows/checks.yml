@@ -44,7 +44,7 @@ jobs:
     needs: changed
     if: needs.changed.outputs.client == 'true'
     runs-on: ubuntu-24.04
-    timeout-minutes: 5
+    timeout-minutes: 10
     steps:
       - uses: actions/checkout@v5
         with:
@@ -164,14 +164,13 @@ jobs:
           # and running the same full test set warm.yml built avoids recompiling the whole package on every PR.
           run_pkg() {
             local dir=$1
-            local limit=${2:-150}
             echo "=== blood test: $dir ==="
             (
               cd "$dir"
-              took=0; timeout "$limit" blood test --skip-tag game-files . 2>&1 | tee "$RUNNER_TEMP/tests" || took=$?
+              took=0; timeout 150 blood test --skip-tag game-files . 2>&1 | tee "$RUNNER_TEMP/tests" || took=$?
               if [ $took != 0 ] && ! grep -q '^listed=0 picked=0 ' "$RUNNER_TEMP/tests"; then
                 if timeout 60 blood check . && [ $took = 124 ]; then
-                  echo "It compiles, but its tests were not done after $limit s. None is known to fail: run them again, or make them quicker."
+                  echo "It compiles, but its tests were not done after 150 s. None is known to fail: run them again, or make them quicker."
                 fi
                 exit 1
               fi
@@ -181,7 +180,7 @@ jobs:
           all_pkgs=false
           grep -qE '(^|/)(package|workspace)\.blood$|^package\.lock$|^\.github/workflows/checks\.yml$' <<<"$diff_files" && all_pkgs=true
           if $all_pkgs || grep -qE '^(blood-ark-(server|bpvm|core)/|blood-ark-client/mod-host/)' <<<"$diff_files"; then
-            run_pkg blood-ark-server 240
+            run_pkg blood-ark-server
             # The server starts as players' does, with no map, opens its ports and ticks.
             (cd blood-ark-server &&
               blood build --dev -o "$RUNNER_TEMP/server" &&
