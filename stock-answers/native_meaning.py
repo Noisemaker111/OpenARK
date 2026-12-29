@@ -1001,10 +1001,25 @@ _PyBytes_AsString = ctypes.pythonapi.PyBytes_AsString
 _PyBytes_AsString.argtypes = [ctypes.py_object]
 _PyBytes_AsString.restype = ctypes.c_void_p
 _MNEMONICS = {}
-_MNEM_PFX = {}
 _PREFIXES = {0: b"\x00\x00\x00\x00"}
 _EMPTY_OPS = ()
 _CS_LAYOUT = None
+
+
+def _cs_field_ok(cls, fields, name, offset, size, signed=None, elem_type=None, length=None):
+    field_desc = getattr(cls, name, None)
+    field_type = fields.get(name)
+    if field_desc is None or field_type is None:
+        return False
+    if field_desc.offset != offset or ctypes.sizeof(field_type) != size:
+        return False
+    if signed is not None and (field_type(-1).value < 0) is not signed:
+        return False
+    if elem_type is not None and getattr(field_type, "_type_", None) is not elem_type:
+        return False
+    if length is not None and getattr(field_type, "_length_", None) != length:
+        return False
+    return True
 
 
 def _cs_layout(raw_ptr):
@@ -1016,16 +1031,40 @@ def _cs_layout(raw_ptr):
         return None
     from capstone import _cs_detail
     insn_view = ctypes.cast(raw_ptr, ctypes.POINTER(_cs_insn)).contents
+    if not insn_view.detail:
+        return None
     x86_cls = type(insn_view.detail.contents.arch.x86)
     op_cls = x86.X86Op
     mem_cls = x86.X86OpMem
     val_cls = op_cls._fields_[1][1]
-    if (_cs_insn.id.offset != 0 or _cs_insn.address.offset != 8 or _cs_insn.size.offset != 16
-            or x86_cls.prefix.offset != 0 or x86_cls.op_count.offset != 64
-            or op_cls.type.offset != 0 or op_cls.value.offset != 8 or op_cls.size.offset != 32
-            or val_cls.reg.offset != 0 or val_cls.imm.offset != 0 or val_cls.mem.offset != 0
-            or mem_cls.segment.offset != 0 or mem_cls.base.offset != 4 or mem_cls.index.offset != 8
-            or mem_cls.scale.offset != 12 or mem_cls.disp.offset != 16):
+    insn_fields = dict(_cs_insn._fields_)
+    x86_fields = dict(x86_cls._fields_)
+    op_fields = dict(op_cls._fields_)
+    val_fields = dict(val_cls._fields_)
+    mem_fields = dict(mem_cls._fields_)
+    op_stride = ctypes.sizeof(op_cls)
+    if not (
+        _cs_field_ok(_cs_insn, insn_fields, "address", 8, 8, signed=False)
+        and _cs_field_ok(_cs_insn, insn_fields, "size", 16, 2, signed=False)
+        and _cs_field_ok(_cs_insn, insn_fields, "mnemonic", _cs_insn.mnemonic.offset, 32,
+                         elem_type=ctypes.c_char, length=32)
+        and _cs_field_ok(x86_cls, x86_fields, "prefix", 0, 4,
+                         elem_type=ctypes.c_ubyte, length=4)
+        and _cs_field_ok(x86_cls, x86_fields, "op_count", 64, 1, signed=False)
+        and _cs_field_ok(op_cls, op_fields, "type", 0, 4, signed=False)
+        and _cs_field_ok(op_cls, op_fields, "value", 8, ctypes.sizeof(val_cls))
+        and _cs_field_ok(op_cls, op_fields, "size", 32, 1, signed=False)
+        and _cs_field_ok(val_cls, val_fields, "reg", 0, 4, signed=False)
+        and _cs_field_ok(val_cls, val_fields, "imm", 0, 8, signed=True)
+        and _cs_field_ok(val_cls, val_fields, "mem", 0, 24)
+        and _cs_field_ok(mem_cls, mem_fields, "segment", 0, 4, signed=False)
+        and _cs_field_ok(mem_cls, mem_fields, "base", 4, 4, signed=False)
+        and _cs_field_ok(mem_cls, mem_fields, "index", 8, 4, signed=False)
+        and _cs_field_ok(mem_cls, mem_fields, "scale", 12, 4, signed=True)
+        and _cs_field_ok(mem_cls, mem_fields, "disp", 16, 8, signed=True)
+        and op_stride >= 33
+        and getattr(x86_fields.get("operands"), "_type_", None) is op_cls
+    ):
         return None
     x86_off = _cs_detail.arch.offset
     _CS_LAYOUT = (
@@ -1037,8 +1076,8 @@ def _cs_layout(raw_ptr):
         x86_off + x86_cls.prefix.offset,
         x86_off + x86_cls.op_count.offset,
         x86_off + x86_cls.operands.offset,
-        ctypes.sizeof(op_cls),
-        struct.Struct("<I4xQH").unpack_from,
+        op_stride,
+        struct.Struct("<8xQH").unpack_from,
         struct.Struct("<I60xB").unpack_from,
         struct.Struct("<I4xIIIiqB").unpack_from,
         struct.Struct("<I").pack,
@@ -1106,7 +1145,7 @@ class _CapstoneStream:
         self._buf_len = total
         return addr, total
 
-    def _decode_one_mv(self, insn_mv, detail_mv, iid, addr, size):
+    def _decode_one_mv(self, insn_mv, detail_mv, addr, size):
         _, _, _, _, mnem_off, prefix_off, op_cnt_off, ops_off, op_stride, _, meta_unpack, op_unpack, pfx_pack = self._layout
         op_mem = x86.X86_OP_MEM
         op_new = DecodedOperand
@@ -1145,21 +1184,16 @@ class _CapstoneStream:
                                        mem_new(reg, base, index, scale, disp) if otype == op_mem else None))
                 off += op_stride
             ops = tuple(ops_list)
-        key = (iid, pfx_u32)
-        cached = _MNEM_PFX.get(key)
-        if cached is None:
-            raw_mnem = insn_mv[mnem_off:self._mnem_end].tobytes().split(b"\x00", 1)[0]
-            mnem = _MNEMONICS.get(raw_mnem)
-            if mnem is None:
-                mnem = sys.intern(raw_mnem.decode("ascii"))
-                _MNEMONICS[raw_mnem] = mnem
-            pfx_bytes = _PREFIXES.get(pfx_u32)
-            if pfx_bytes is None:
-                pfx_bytes = pfx_pack(pfx_u32)
-                _PREFIXES[pfx_u32] = pfx_bytes
-            cached = (mnem, pfx_bytes)
-            _MNEM_PFX[key] = cached
-        return DecodedInstruction(addr, size, cached[0], cached[1], ops, self.register_name)
+        raw_mnem = insn_mv[mnem_off:self._mnem_end].tobytes().split(b"\x00", 1)[0]
+        mnem = _MNEMONICS.get(raw_mnem)
+        if mnem is None:
+            mnem = sys.intern(raw_mnem.decode("ascii"))
+            _MNEMONICS[raw_mnem] = mnem
+        pfx_bytes = _PREFIXES.get(pfx_u32)
+        if pfx_bytes is None:
+            pfx_bytes = pfx_pack(pfx_u32)
+            _PREFIXES[pfx_u32] = pfx_bytes
+        return DecodedInstruction(addr, size, mnem, pfx_bytes, ops, self.register_name)
 
     def iter_from(self, code, start, at, stop_at=None):
         off = at - start
@@ -1186,11 +1220,11 @@ class _CapstoneStream:
             detail_mv = self._detail_mv
             decode_one = self._decode_one_mv
             while disasm_iter(csh, r_buf, r_size, r_addr, raw_ptr):
-                iid, addr, size = hdr_unpack(insn_mv, 0)
+                addr, size = hdr_unpack(insn_mv, 0)
                 if stop_at is not None and addr in stop_at:
                     self.hit_stop = True
                     break
-                yield decode_one(insn_mv, detail_mv, iid, addr, size)
+                yield decode_one(insn_mv, detail_mv, addr, size)
             return
         insn = self.insn
         reg_name = self.register_name
@@ -1260,9 +1294,9 @@ class _CapstoneStream:
         empty_ops = _EMPTY_OPS
         reg_name = self.register_name
         mnemonics = _MNEMONICS
-        mnem_pfx = _MNEM_PFX
-        mnem_pfx_get = mnem_pfx.get
+        mnemonics_get = mnemonics.get
         prefixes = _PREFIXES
+        prefixes_get = prefixes.get
         intern = sys.intern
         pop_todo = todo.pop
         push_todo = todo.append
@@ -1280,7 +1314,7 @@ class _CapstoneStream:
                 p_size.value = total - off
                 p_addr.value = at
                 while disasm_iter(csh, r_buf, r_size, r_addr, raw_ptr):
-                    iid, addr, size = hdr_unpack(insn_mv, 0)
+                    addr, size = hdr_unpack(insn_mv, 0)
                     if addr in insns:
                         stopped = True
                         break
@@ -1318,22 +1352,16 @@ class _CapstoneStream:
                                                    op_new(mem_cls, (reg, base, index, scale, disp)) if otype == op_mem else None)))
                             op_off += op_stride
                         ops = tuple(ops_list)
-                    key = (iid, pfx_u32)
-                    cached = mnem_pfx_get(key)
-                    if cached is None:
-                        raw_mnem = insn_mv[mnem_off:mnem_end].tobytes().split(b"\x00", 1)[0]
-                        mnem = mnemonics.get(raw_mnem)
-                        if mnem is None:
-                            mnem = intern(raw_mnem.decode("ascii"))
-                            mnemonics[raw_mnem] = mnem
-                        pfx_bytes = prefixes.get(pfx_u32)
-                        if pfx_bytes is None:
-                            pfx_bytes = pfx_pack(pfx_u32)
-                            prefixes[pfx_u32] = pfx_bytes
-                        cached = (mnem, pfx_bytes)
-                        mnem_pfx[key] = cached
-                    name = cached[0]
-                    insn = op_new(insn_cls, (addr, size, name, cached[1], ops, reg_name))
+                    raw_mnem = insn_mv[mnem_off:mnem_end].tobytes().split(b"\x00", 1)[0]
+                    name = mnemonics_get(raw_mnem)
+                    if name is None:
+                        name = intern(raw_mnem.decode("ascii"))
+                        mnemonics[raw_mnem] = name
+                    pfx_bytes = prefixes_get(pfx_u32)
+                    if pfx_bytes is None:
+                        pfx_bytes = pfx_pack(pfx_u32)
+                        prefixes[pfx_u32] = pfx_bytes
+                    insn = op_new(insn_cls, (addr, size, name, pfx_bytes, ops, reg_name))
                     insns[addr] = insn
                     here.append(insn)
                     if name == "ret" or name == "int3":
