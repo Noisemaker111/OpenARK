@@ -373,6 +373,105 @@ pub fn celt_imdct_overlap_add(spec: [f32], n: u64, mut overlap_buf: Vec<f32>) ->
     out
 }
 
+/// RFC 6716 Section 4.3.4.3 PRNG (`celt_lcg_rand`) for uncoded-band folding/anti-collapse.
+pub fn celt_lcg_rand(seed: u32) -> u32 {
+    ((1664525u64 * seed.to_u64() + 1013904223u64) & 0xffffffffu64).to_u32()
+}
+
+/// Finds the largest pulse count `k >= 1` whose combinatorial codebook size `V(n, k)` fits in `max_bits`
+/// (and `u32` range) for a PVQ sub-vector of length `n`.
+priv fn celt_pulses_for_bits(n: u64, max_bits: i32) -> (u64, u64) {
+    if n < 2u64 || max_bits <= 0i32 { return (0u64, 1u64) }
+    let cap_bits = std.num.min(max_bits, 30i32)
+    let limit = 1u64 << cap_bits.to_u64()
+    let best_k = 0u64
+    let best_v = 1u64
+    let k = 1u64
+    while k <= 32u64 {
+        let v = celt_pvq_v(n, k)
+        if v == 0u64 || v > limit { break }
+        best_k = k
+        best_v = v
+        k += 1u64
+    }
+    (best_k, best_v)
+}
+
+/// RFC 6716 Section 4.3.4 `alg_unquant` + recursive band split for a unit-norm band `spec[off..off+n]`.
+priv fn celt_decode_band_pvq(
+    mut ec: EcDec,
+    mut spec: Vec<f32>,
+    off: u64,
+    n: u64,
+    bits_q3: i32,
+    spread: i32,
+    mut rng: u32
+) {
+    if n == 0u64 { return }
+    let bits = bits_q3 >> 3i32
+    if bits <= 0i32 {
+        // Uncoded band: RFC 6716 noise-fill with unit L2 norm
+        let sum_sq = 0.0f32
+        for i in 0u64..n {
+            rng = celt_lcg_rand(rng)
+            let s = if (rng & 0x80000000u32) != 0u32 { -1.0f32 } else { 1.0f32 }
+            spec[off + i] = s
+            sum_sq += 1.0f32
+        }
+        let inv = 1.0f32 / std.f32.sqrt(sum_sq)
+        for i in 0u64..n { spec[off + i] = spec[off + i] * inv }
+        return
+    }
+    if n == 1u64 {
+        let sign = if ec.dec_bits(1u32) != 0u32 { -1.0f32 } else { 1.0f32 }
+        spec[off] = sign
+        return
+    }
+    // Split wide bands recursively (RFC 6716 `quant_band` split) so V(n, k) stays fast & in u32
+    if n >= 16u64 && bits >= 12i32 {
+        let half = n / 2u64
+        let q_bits = std.num.min(4i32, bits / 4i32)
+        let itheta_max = (1u32 << q_bits.to_u32()) + 1u32
+        let itheta = ec.dec_uint(itheta_max).to_f64() / (itheta_max - 1u32).to_f64()
+        let theta = itheta * 1.5707963267948966
+        let mid_g = std.f64.cos(theta).to_f32()
+        let side_g = std.f64.sin(theta).to_f32()
+        let rem_q3 = std.num.max(0i32, bits_q3 - (q_bits << 3i32))
+        let left_q3 = rem_q3 / 2i32
+        let right_q3 = rem_q3 - left_q3
+        celt_decode_band_pvq(mut ec, mut spec, off, half, left_q3, spread, mut rng)
+        celt_decode_band_pvq(mut ec, mut spec, off + half, n - half, right_q3, spread, mut rng)
+        for i in 0u64..half { spec[off + i] = spec[off + i] * mid_g }
+        for i in half..n { spec[off + i] = spec[off + i] * side_g }
+        return
+    }
+    let (k, v_nk) = celt_pulses_for_bits(n, bits)
+    if k == 0u64 || v_nk <= 1u64 {
+        spec[off] = 1.0f32
+        return
+    }
+    let idx = ec.dec_uint(v_nk.to_u32()).to_u64()
+    let pulses = celt_cwrsi(n, k, idx)
+    celt_renormalise(pulses.view_of(), mut spec, off)
+    celt_exp_rotation(mut spec, off, n, 1u64, k.to_i32(), spread)
+}
+
+/// 8x120-bin transient short-block IMDCT synthesis with Vorbis 120-sample overlap-add.
+pub fn celt_imdct_short_8x120(spec: [f32], mut overlap_buf: Vec<f32>) -> Vec<f32> {
+    let out = Vec.with_capacity<f32>(960u64)
+    let sub = Vec.with_capacity<f32>(120u64)
+    for _ in 0u64..120u64 { sub.push(0.0f32) }
+    for b in 0u64..8u64 {
+        // De-interleave 8 short MDCT blocks from the 960-bin transient spectrum
+        for k in 0u64..120u64 {
+            sub[k] = spec[k * 8u64 + b]
+        }
+        let seg = celt_imdct_overlap_add(sub.view_of(), 120u64, mut overlap_buf)
+        for i in 0u64..120u64 { out.push(seg[i]) }
+    }
+    out
+}
+
 /// Stateful pure-Blood 48 kHz CELT decoder for ARK's streaming Opus SoundWaves.
 pub struct CeltDecoder48k {
     pub channels: u32
@@ -383,6 +482,7 @@ pub struct CeltDecoder48k {
     pub pf_period: i32
     pub pf_gain: f32
     pub pf_tapset: i32
+    pub rng: u32
 }
 
 pub fn CeltDecoder48k.new(channels: u32) -> CeltDecoder48k {
@@ -410,52 +510,119 @@ pub fn CeltDecoder48k.new(channels: u32) -> CeltDecoder48k {
         pf_period: 0i32,
         pf_gain: 0.0f32,
         pf_tapset: 0i32,
+        rng: 0u32,
     }
 }
 
 /// Decodes one 20 ms (960-sample/channel) 48 kHz CELT frame into interleaved 16-bit PCM samples.
+/// Executes the full RFC 6716 pipeline: range decoder -> header/coarse energy -> bit allocation ->
+/// fine energy -> PVQ spherical band decoding + exp_rotation -> energy finalise -> denormalise ->
+/// long (960) or transient short (8x120) IMDCT + overlap-add -> comb_filter pitch postfilter -> de-emphasis.
 pub fn CeltDecoder48k.decode_frame_20ms(mut dec: CeltDecoder48k, frame: [u8]) -> Vec<i16> {
     let ch = dec.channels.to_u64()
-    let hdr = decode_celt_frame_header(frame, dec.channels, dec.prev_energy.clone())
-    dec.prev_energy = hdr.coarse_energy.clone()
+    let ec = EcDec.init(frame)
+    let total_bits = (frame.len() * 8u64).to_i32()
+    let (hdr, offsets) = decode_celt_frame_header_ec(mut ec, total_bits, dec.channels, dec.prev_energy.clone())
+    let energy = hdr.coarse_energy.clone()
     let pcm = Vec.with_capacity<i16>(960u64 * ch)
     if hdr.silence {
+        dec.prev_energy = move energy
         for c in 0u64..ch {
             for i in 0u64..120u64 { dec.overlap[c][i] = 0.0f32 }
         }
+        dec.pf_period = 0i32
+        dec.pf_gain = 0.0f32
+        dec.pf_tapset = 0i32
         for _ in 0u64..(960u64 * ch) { pcm.push(0i16) }
         return pcm
     }
 
-    // Reconstruct per-band spectral magnitude from decoded 21-band coarse+mean energy
-    let total_q3 = (hdr.total_bits - hdr.tell_after_header) << 3i32
-    let zeros: [i32; 21] = [0i32; 21]
-    let alloc = celt_compute_allocation(total_q3, zeros, hdr.alloc_trim, hdr.intensity, hdr.dual_stereo, dec.channels.to_i32())
+    // 1. Bit allocation & fine energy refinement
+    let total_q3 = std.num.max(0i32, (total_bits << 3i32) - ec.tell_frac() - 1i32)
+    let alloc = celt_compute_allocation(total_q3, offsets.view_of(), hdr.alloc_trim, hdr.intensity, hdr.dual_stereo, dec.channels.to_i32())
+    celt_unquant_fine_energy(mut ec, mut energy, alloc.fine_bits.view_of(), ch)
+
+    // 2. PVQ spherical band decoding (quant_all_bands) for all 21 bands
+    dec.rng = ec.rng
+    let spec0 = Vec.with_capacity<f32>(960u64)
+    let spec1 = Vec.with_capacity<f32>(960u64)
+    for _ in 0u64..960u64 {
+        spec0.push(0.0f32)
+        if ch >= 2u64 { spec1.push(0.0f32) }
+    }
+    for b in 0u64..21u64 {
+        let b0 = (CELT_EBANDS_48K[b] << 3i32).to_u64()
+        let b1 = (CELT_EBANDS_48K[b + 1u64] << 3i32).to_u64()
+        let width = b1 - b0
+        if width == 0u64 || b1 > 960u64 { continue }
+        let p_q3 = alloc.pulses[b]
+        let rem_bits = (total_bits << 3i32) - ec.tell_frac()
+        let use_q3 = std.num.max(0i32, std.num.min(p_q3, rem_bits))
+        if ch == 1u64 {
+            celt_decode_band_pvq(mut ec, mut spec0, b0, width, use_q3, hdr.spread, mut dec.rng)
+        } else if !hdr.dual_stereo && b.to_i32() >= hdr.intensity {
+            // Intensity stereo: decode mono shape and copy with optional inversion
+            celt_decode_band_pvq(mut ec, mut spec0, b0, width, use_q3, hdr.spread, mut dec.rng)
+            let inv_sign = if ec.tell() + 1i32 <= total_bits && ec.dec_bit_logp(1u32) != 0u32 { -1.0f32 } else { 1.0f32 }
+            for k in 0u64..width { spec1[b0 + k] = spec0[b0 + k] * inv_sign }
+        } else {
+            let half_q3 = use_q3 / 2i32
+            celt_decode_band_pvq(mut ec, mut spec0, b0, width, half_q3, hdr.spread, mut dec.rng)
+            celt_decode_band_pvq(mut ec, mut spec1, b0, width, use_q3 - half_q3, hdr.spread, mut dec.rng)
+        }
+    }
+
+    // 3. Final energy bit refinement
+    let bits_left = std.num.max(0i32, total_bits - ec.tell())
+    celt_unquant_energy_finalise(mut ec, mut energy, alloc.fine_bits.view_of(), alloc.fine_priority.view_of(), bits_left, ch)
+    dec.prev_energy = energy.clone()
+
+    // 4. Denormalise bands, IMDCT (960 long or 8x120 transient short), pitch postfilter, de-emphasis
     let chan_pcm = Vec.with_capacity<Vec<f32>>(ch)
     for c in 0u64..ch {
-        let spec = Vec.with_capacity<f32>(960u64)
-        for _ in 0u64..960u64 { spec.push(0.0f32) }
         for b in 0u64..21u64 {
-            let e_db6 = hdr.coarse_energy[c * 21u64 + b] + CELT_E_MEANS[b]
-            if e_db6 <= -20.0f32 || alloc.pulses[b] <= 0i32 { continue }
-            let amp = std.f64.pow(2.0, e_db6.to_f64()).to_f32()
+            let e_db6 = energy[c * 21u64 + b] + CELT_E_MEANS[b]
+            let amp = if e_db6 <= -24.0f32 { 0.0f32 } else { std.f64.pow(2.0, e_db6.to_f64()).to_f32() }
             let b0 = (CELT_EBANDS_48K[b] << 3i32).to_u64()
             let b1 = (CELT_EBANDS_48K[b + 1u64] << 3i32).to_u64()
-            let width = b1 - b0
-            if width > 0u64 && b1 <= 960u64 {
-                spec[b0] = amp / std.f32.sqrt(width.to_f32())
+            for k in b0..b1 {
+                if k < 960u64 {
+                    if c == 0u64 { spec0[k] = spec0[k] * amp } else { spec1[k] = spec1[k] * amp }
+                }
             }
         }
-        let time = celt_imdct_overlap_add(spec.view_of(), 960u64, mut dec.overlap[c])
-        // De-emphasis filter: y[n] = x[n] + 0.85 * y[n-1]
+        let time = if hdr.transient {
+            if c == 0u64 {
+                celt_imdct_short_8x120(spec0.view_of(), mut dec.overlap[c])
+            } else {
+                celt_imdct_short_8x120(spec1.view_of(), mut dec.overlap[c])
+            }
+        } else {
+            if c == 0u64 {
+                celt_imdct_overlap_add(spec0.view_of(), 960u64, mut dec.overlap[c])
+            } else {
+                celt_imdct_overlap_add(spec1.view_of(), 960u64, mut dec.overlap[c])
+            }
+        }
+        // Pitch postfilter (comb_filter with 1024-sample history)
+        let comb_buf = Vec.with_capacity<f32>(1024u64 + 960u64)
+        for i in 0u64..1024u64 { comb_buf.push(dec.pf_buf[c][i]) }
+        for i in 0u64..960u64 { comb_buf.push(time[i]) }
+        celt_comb_filter(mut comb_buf, 960u64, dec.pf_period, hdr.postfilter_period, dec.pf_gain, hdr.postfilter_gain, dec.pf_tapset, hdr.postfilter_tapset)
+        // Save last 1024 samples into pf_buf history
+        for i in 0u64..1024u64 { dec.pf_buf[c][i] = comb_buf[960u64 + i] }
+        // De-emphasis filter: y[n] = x[n] + 0.8500061 * y[n-1]
         let mem = dec.deemph_mem[c]
         for i in 0u64..960u64 {
-            mem = time[i] + 0.8500061f32 * mem
+            mem = comb_buf[1024u64 + i] + 0.8500061f32 * mem
             time[i] = mem
         }
         dec.deemph_mem[c] = mem
         chan_pcm.push(move time)
     }
+    dec.pf_period = hdr.postfilter_period
+    dec.pf_gain = hdr.postfilter_gain
+    dec.pf_tapset = hdr.postfilter_tapset
 
     for i in 0u64..960u64 {
         for c in 0u64..ch {

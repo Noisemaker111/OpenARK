@@ -239,7 +239,37 @@ test "end-to-end pure-Blood decode_ue4_opus_to_pcm on real ARK SoundWave" {
         assert(pcm.len() == hdr.true_sample_count.to_u64())
         let nonzero = 0u64
         for i in 0u64..pcm.len() { if pcm[i] != 0i16 { nonzero += 1u64 } }
-        dbg("OPUS PCM SYNTH: decoded ${pcm.len()} 48kHz PCM samples (${pcm.len() * 2u64} B, nonzero=$nonzero)")
+        dbg("OPUS PCM SYNTH (mono): decoded ${pcm.len()} 48kHz PCM samples (${pcm.len() * 2u64} B, nonzero=$nonzero)")
         assert(nonzero > 10000u64)
+
+        // Stereo 48 kHz streaming SoundWave test (tests dual-stereo + intensity stereo + comb filter)
+        let sp = "$root/ShooterGame/Content/Extinction/Sound/Music/GC_ARK_EXT_Endboss_Intro_STINGER_v1.uasset"
+        if std.sys.Fs.exists(sp) catch { std.sys.IoError { .. } => false } {
+            let sraw = std.sys.Fs.read(sp) catch { std.sys.IoError { .. } => return }
+            let smeta = decode_streamed_opus_soundwave(sraw.view_of())?
+            assert(smeta.header.sample_rate == 48000u32)
+            assert(smeta.header.channels == 2u32)
+            // Decode the first 10 RFC 6716 packets (30 x 20ms stereo frames = 0.6s)
+            let stream = sraw[smeta.bulk_base_offset..(smeta.bulk_base_offset + smeta.total_stream_bytes)]
+            let sdec = CeltDecoder48k.new(2u32)
+            let ppos = 17u64
+            let s_frames = 0u64
+            let s_nonzero = 0u64
+            for _ in 0u32..10u32 {
+                let plen = std.bytes.load_u16_le(stream, ppos).to_u64()
+                let pkt = stream[(ppos + 2u64)..(ppos + 2u64 + plen)]
+                let slices = split_opus_packet(pkt)?
+                for si in 0u64..slices.len() {
+                    let sl = slices[si]
+                    let fpcm = sdec.decode_frame_20ms(pkt[sl.offset..(sl.offset + sl.length)])
+                    assert(fpcm.len() == 1920u64)
+                    for k in 0u64..fpcm.len() { if fpcm[k] != 0i16 { s_nonzero += 1u64 } }
+                    s_frames += 1u64
+                }
+                ppos += 2u64 + plen
+            }
+            dbg("OPUS PCM SYNTH (stereo): decoded $s_frames 20ms stereo frames (${s_frames * 1920u64} samples, nonzero=$s_nonzero)")
+            assert(s_frames == 30u64 && s_nonzero > 10000u64)
+        }
     }
 }

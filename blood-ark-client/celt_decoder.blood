@@ -419,16 +419,16 @@ pub struct CeltFrameHeader {
 }
 
 /// Decodes the RFC 6716 Section 4.3.1-4.3.2 CELT frame header, postfilter parameters,
-/// transient/intra flags, and 21-band coarse energy from a 20 ms (LM=3) 48 kHz CELT frame.
-pub fn decode_celt_frame_header(frame: [u8], channels: u32, prev_energy: Vec<f32>) -> CeltFrameHeader {
-    let ec = EcDec.init(frame)
-    let total_bits = (frame.len() * 8u64).to_i32()
+/// transient/intra flags, 21-band coarse energy, and dynalloc offsets from an active `EcDec`.
+pub fn decode_celt_frame_header_ec(mut ec: EcDec, total_bits: i32, channels: u32, prev_energy: Vec<f32>) -> (CeltFrameHeader, Vec<i32>) {
     let ch = if channels >= 2u32 { 2u64 } else { 1u64 }
     let nb_bands = 21u64
     let energy = Vec.with_capacity<f32>(nb_bands * ch)
     for i in 0u64..(nb_bands * ch) {
         energy.push(if i < prev_energy.len() { prev_energy[i] } else { 0.0f32 })
     }
+    let offsets = Vec.with_capacity<i32>(nb_bands)
+    for _ in 0u64..nb_bands { offsets.push(0i32) }
 
     let silence = if ec.tell() + 1i32 <= total_bits {
         ec.dec_bit_logp(15u32) != 0u32
@@ -437,7 +437,7 @@ pub fn decode_celt_frame_header(frame: [u8], channels: u32, prev_energy: Vec<f32
     }
     if silence {
         for i in 0u64..(nb_bands * ch) { energy[i] = -28.0f32 }
-        return CeltFrameHeader {
+        return (CeltFrameHeader {
             silence: true,
             postfilter_period: 0i32,
             postfilter_gain: 0.0f32,
@@ -451,7 +451,7 @@ pub fn decode_celt_frame_header(frame: [u8], channels: u32, prev_energy: Vec<f32
             tell_after_header: ec.tell(),
             total_bits,
             coarse_energy: move energy,
-        }
+        }, move offsets)
     }
 
     // Postfilter (LM=3, start=0, total_bits - tell >= 16)
@@ -557,6 +557,7 @@ pub fn decode_celt_frame_header(frame: [u8], channels: u32, prev_energy: Vec<f32
             dynalloc_loop_logp = 1u32
         }
         if boost > 0i32 {
+            offsets[b] = boost
             dynalloc_logp = if dynalloc_logp > 2u32 { dynalloc_logp - 1u32 } else { 2u32 }
         }
     }
@@ -581,7 +582,7 @@ pub fn decode_celt_frame_header(frame: [u8], channels: u32, prev_energy: Vec<f32
         }
     }
 
-    CeltFrameHeader {
+    (CeltFrameHeader {
         silence: false,
         postfilter_period: pf_period,
         postfilter_gain: pf_gain,
@@ -595,5 +596,14 @@ pub fn decode_celt_frame_header(frame: [u8], channels: u32, prev_energy: Vec<f32
         tell_after_header: ec.tell(),
         total_bits,
         coarse_energy: move energy,
-    }
+    }, move offsets)
+}
+
+/// Decodes the RFC 6716 Section 4.3.1-4.3.2 CELT frame header, postfilter parameters,
+/// transient/intra flags, and 21-band coarse energy from a 20 ms (LM=3) 48 kHz CELT frame.
+pub fn decode_celt_frame_header(frame: [u8], channels: u32, prev_energy: Vec<f32>) -> CeltFrameHeader {
+    let ec = EcDec.init(frame)
+    let total_bits = (frame.len() * 8u64).to_i32()
+    let (hdr, _offsets) = decode_celt_frame_header_ec(mut ec, total_bits, channels, prev_energy)
+    hdr
 }
