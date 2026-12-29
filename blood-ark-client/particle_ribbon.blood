@@ -61,6 +61,7 @@ pub fn RibbonState.setup(e: ParticleEffect, high: ParticleLod) -> RibbonState {
     r.max_trails = max_t
     for i in 0u64..high.modules.len() {
         let m = e.modules[high.modules[i]]
+        if !m.on { continue }
         if m.kind == ParticleModuleKind.SpawnPerUnit && r.spawn_per_unit == RIBBON_NONE {
             r.spawn_per_unit = i
         } else if m.kind == ParticleModuleKind.TrailSource && r.source_mod == RIBBON_NONE {
@@ -266,9 +267,6 @@ priv fn ParticleFlow.ribbon_resolve_source(mut f: ParticleFlow, e: ParticleEffec
             f.ribbon.source_times[trail_idx] = src_f.data[found_p + PARTICLE_AGE]
             str_val = s.one(sm.val[0u64], f.time)
             return (true, pos, rot, up, tan, str_val)
-        } else if method == 2u8 {
-            // PET2SRCM_Actor: no actor in headless stock-answers; return false
-            return (false, pos, rot, up, tan, str_val)
         }
     }
     // Default: emitter/component itself (always world space for source tracking, 0x14300ac20)
@@ -532,8 +530,10 @@ priv fn ParticleFlow.ribbon_link_head(mut f: ParticleFlow, new_raw: u16, prev_he
             f.data[base + 5u64] = f.ribbon.trail_distance[tiu] / tiling_dist
         }
         if !movement && std.f32.abs(tan.x) < 0.0001f32 && std.f32.abs(tan.y) < 0.0001f32 && std.f32.abs(tan.z) < 0.0001f32 {
-            let dt_s = spawn_time - f.data[hp + f.type_data_at + 3u64]
-            trail_calc_tangent(mut f, p, hp, dt_s, p)
+            let inv_dt = 1.0f32 / (spawn_time - f.data[hp + f.type_data_at + 3u64])
+            let a = f.vec(p + PARTICLE_PLACE)
+            let b = f.vec(hp + PARTICLE_PLACE)
+            f.set(base + 10u64, particle_vec((a.x - b.x) * inv_dt, (a.y - b.y) * inv_dt, (a.z - b.z) * inv_dt))
         }
     } else {
         f.ribbon.trail_distance[tiu] = 0.0f32
@@ -580,14 +580,11 @@ priv fn ParticleFlow.ribbon_emit_one(mut f: ParticleFlow, e: ParticleEffect, mut
     if !movement && td.num[7u64] != 0.0f32 && td.num[8u64] == 0.0f32 && head != -1i32 {
         let hp = head.to_u64() * f.stride
         let h_nxt = trail_next(trail_flags(f, hp))
-        if h_nxt != TRAIL_NULL_IDX {
-            let np = h_nxt.to_u64() * f.stride
-            let dt_s = spawn_time - f.data[np + f.type_data_at + 3u64]
-            trail_calc_tangent(mut f, p, np, dt_s, hp)
-        } else {
-            let dt_s = spawn_time - f.data[hp + f.type_data_at + 3u64]
-            trail_calc_tangent(mut f, p, hp, dt_s, hp)
-        }
+        let ref_p = if h_nxt != TRAIL_NULL_IDX { h_nxt.to_u64() * f.stride } else { hp }
+        let inv_dt = 1.0f32 / (spawn_time - f.data[ref_p + f.type_data_at + 3u64])
+        let a = f.vec(p + PARTICLE_PLACE)
+        let b = f.vec(ref_p + PARTICLE_PLACE)
+        f.set(hp + f.type_data_at + 10u64, particle_vec((a.x - b.x) * inv_dt, (a.y - b.y) * inv_dt, (a.z - b.z) * inv_dt))
     }
     if !movement {
         f.ribbon.last_spawn_time[trail_idx.to_u64()] = spawn_time
@@ -639,11 +636,9 @@ priv fn ParticleFlow.ribbon_spawn(mut f: ParticleFlow, e: ParticleEffect, mut s:
             let lst_p = f.ribbon.last_pos[tiu]
             let cur_t = f.ribbon.cur_tan[tiu]
             let lst_t = f.ribbon.last_tan[tiu]
-            if f.ribbon.last_spawn_time[tiu] <= f.age && f.ribbon.last_spawn_time[tiu] != f.age && f.ribbon.running_time > 0.0f32 {
-                if f.ribbon.last_spawn_time[tiu] == 0.0f32 && is_first {
-                    lst_t = cur_p.minus(lst_p).times(1.0f32 / f.ribbon.running_time)
-                    f.ribbon.last_tan[tiu] = lst_t
-                }
+            if f.age < f.ribbon.last_spawn_time[tiu] && f.ribbon.running_time > 0.0f32 {
+                lst_t = cur_p.minus(lst_p).times(1.0f32 / f.ribbon.running_time)
+                f.ribbon.last_tan[tiu] = lst_t
             }
             // Previous tangent recalculation in Spawn_Source (0x143007200)
             if td.num[7u64] != 0.0f32 && td.num[8u64] == 0.0f32 && head != -1i32 {
