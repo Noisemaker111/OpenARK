@@ -1,0 +1,1346 @@
+/// Pure-Blood UE 4.5 / ARK client networking, channel, NetGUID, replication layout,
+/// handshake, and HMAC-SHA1 runtime.
+/// @derived ShooterGame.pdb UNetConnection, UNetDriver, UIpNetDriver, UChannel,
+/// UActorChannel, UControlChannel, UVoiceChannel, UPackageMapClient, FNetGUIDCache,
+/// FRepLayout, FObjectReplicator, UPendingNetGame, FBitReader, FSHA1, FNetControlMessage
+namespace blood_ark_client
+
+// ---------------------------------------------------------------------------
+// 1. Checked bit buffer & UE4 struct net serialization
+// ---------------------------------------------------------------------------
+
+/// Checked bit-level reader/buffer for UE4 bunches and replication payloads.
+pub struct NetBitStream {
+    pub bytes: Vec<u8>
+    pub bit_pos: u64
+    pub num_bits: u64
+    pub is_error: bool
+}
+
+pub fn NetBitStream.new() -> NetBitStream {
+    NetBitStream { bytes: [], bit_pos: 0u64, num_bits: 0u64, is_error: false }
+}
+
+/// @derived FBitReader::GetDataPosChecked
+pub fn NetBitStream.get_data_pos_checked(b: NetBitStream) -> u64 {
+    if b.bit_pos > b.num_bits { b.num_bits } else { b.bit_pos }
+}
+
+/// @derived FBitReader::AppendDataFromChecked
+pub fn NetBitStream.append_data_from_checked(mut b: NetBitStream, src: [u8], bit_count: u64) {
+    let needed_bytes = (bit_count + 7u64) / 8u64
+    if needed_bytes > src.len() { b.is_error = true; return }
+    for i in 0u64..bit_count {
+        let byte_idx = i / 8u64
+        let bit_idx = (i % 8u64).to_u8()
+        let bit = (src[byte_idx] >> bit_idx) & 1u8
+        let dst_byte = b.num_bits / 8u64
+        let dst_bit = (b.num_bits % 8u64).to_u8()
+        while b.bytes.len() <= dst_byte { b.bytes.push(0u8) }
+        if bit != 0u8 { b.bytes[dst_byte] = b.bytes[dst_byte] | (1u8 << dst_bit) }
+        b.num_bits += 1u64
+    }
+}
+
+pub fn NetBitStream.write_u32(mut b: NetBitStream, v: u32) {
+    let raw: Vec<u8> = [
+        (v & 0xFFu32).to_u8(),
+        ((v >> 8u32) & 0xFFu32).to_u8(),
+        ((v >> 16u32) & 0xFFu32).to_u8(),
+        ((v >> 24u32) & 0xFFu32).to_u8(),
+    ]
+    b.append_data_from_checked(raw.view_of(), 32u64)
+}
+
+pub fn NetBitStream.write_f32(mut b: NetBitStream, v: f32) {
+    b.write_u32(std.f32.to_bits(v))
+}
+
+pub fn NetBitStream.read_u32(mut b: NetBitStream) -> u32 {
+    if b.bit_pos + 32u64 > b.num_bits { b.is_error = true; return 0u32 }
+    let out = 0u32
+    for i in 0u32..32u32 {
+        let pos = b.bit_pos + i.to_u64()
+        let bit = ((b.bytes[pos / 8u64] >> (pos % 8u64).to_u8()) & 1u8).to_u32()
+        out = out | (bit << i)
+    }
+    b.bit_pos += 32u64
+    out
+}
+
+pub fn NetBitStream.read_f32(mut b: NetBitStream) -> f32 {
+    std.f32.from_bits(b.read_u32())
+}
+
+/// @derived UScriptStruct::TCppStructOps<FVector>::NetSerialize
+pub fn net_serialize_fvector(mut b: NetBitStream, x: f32, y: f32, z: f32, saving: bool) -> (f32, f32, f32) {
+    if saving {
+        b.write_f32(x); b.write_f32(y); b.write_f32(z)
+        return (x, y, z)
+    }
+    (b.read_f32(), b.read_f32(), b.read_f32())
+}
+
+/// @derived UScriptStruct::TCppStructOps<FVector2D>::NetSerialize
+pub fn net_serialize_fvector2d(mut b: NetBitStream, x: f32, y: f32, saving: bool) -> (f32, f32) {
+    if saving {
+        b.write_f32(x); b.write_f32(y)
+        return (x, y)
+    }
+    (b.read_f32(), b.read_f32())
+}
+
+/// @derived UScriptStruct::TCppStructOps<FQuat>::NetSerialize
+pub fn net_serialize_fquat(mut b: NetBitStream, x: f32, y: f32, z: f32, w: f32, saving: bool) -> (f32, f32, f32, f32) {
+    if saving {
+        b.write_f32(x); b.write_f32(y); b.write_f32(z); b.write_f32(w)
+        return (x, y, z, w)
+    }
+    (b.read_f32(), b.read_f32(), b.read_f32(), b.read_f32())
+}
+
+/// Quantizes a unit normal component in `[-1, 1]` to 16-bit signed fixed point (`WriteFixedCompressedFloat<1, 16>`).
+/// @derived UScriptStruct::TCppStructOps<FVector_NetQuantizeNormal>::NetSerialize
+pub fn net_serialize_quantize_normal(mut b: NetBitStream, x: f32, y: f32, z: f32, saving: bool) -> (f32, f32, f32) {
+    if saving {
+        let qx = std.num.clamp((x * 32767.0f32).to_i32(), -32767i32, 32767i32)
+        let qy = std.num.clamp((y * 32767.0f32).to_i32(), -32767i32, 32767i32)
+        let qz = std.num.clamp((z * 32767.0f32).to_i32(), -32767i32, 32767i32)
+        b.write_u32((qx & 0xFFFFi32).to_u32() | (((qy & 0xFFFFi32).to_u32()) << 16u32))
+        b.write_u32((qz & 0xFFFFi32).to_u32())
+        return (qx.to_f32() / 32767.0f32, qy.to_f32() / 32767.0f32, qz.to_f32() / 32767.0f32)
+    }
+    let w0 = b.read_u32()
+    let w1 = b.read_u32()
+    let sx = ((w0 & 0xFFFFu32).to_i32() << 16i32) >> 16i32
+    let sy = (((w0 >> 16u32) & 0xFFFFu32).to_i32() << 16i32) >> 16i32
+    let sz = ((w1 & 0xFFFFu32).to_i32() << 16i32) >> 16i32
+    (sx.to_f32() / 32767.0f32, sy.to_f32() / 32767.0f32, sz.to_f32() / 32767.0f32)
+}
+
+/// Replicated ARK item descriptor (`FItemNetInfo`).
+@derive(Copy, Eq, Show)
+pub struct NetItemInfo {
+    pub item_id_1: u32
+    pub item_id_2: u32
+    pub item_quantity: u32
+    pub item_durability: f32
+    pub item_rating: f32
+    pub item_quality: u8
+    pub is_blueprint: bool
+}
+
+/// @derived UScriptStruct::TCppStructOps<FItemNetInfo>::NetSerialize
+pub fn net_serialize_item_net_info(mut b: NetBitStream, info: NetItemInfo, saving: bool) -> NetItemInfo {
+    if saving {
+        b.write_u32(info.item_id_1)
+        b.write_u32(info.item_id_2)
+        b.write_u32(info.item_quantity)
+        b.write_f32(info.item_durability)
+        b.write_f32(info.item_rating)
+        let flags = info.item_quality.to_u32() | (if info.is_blueprint { 0x100u32 } else { 0u32 })
+        b.write_u32(flags)
+        return info
+    }
+    let item_id_1 = b.read_u32()
+    let item_id_2 = b.read_u32()
+    let item_quantity = b.read_u32()
+    let item_durability = b.read_f32()
+    let item_rating = b.read_f32()
+    let flags = b.read_u32()
+    NetItemInfo {
+        item_id_1, item_id_2, item_quantity, item_durability, item_rating,
+        item_quality: (flags & 0xFFu32).to_u8(),
+        is_blueprint: (flags & 0x100u32) != 0u32,
+    }
+}
+
+/// Dispatches custom struct net serialization by UE4 struct name.
+/// @derived FNetSerializeCB::NetSerializeStruct
+pub fn net_serialize_struct_cb(struct_name: str, mut b: NetBitStream, payload: [u8], saving: bool) -> bool {
+    if saving {
+        b.write_u32(payload.len().to_u32())
+        b.append_data_from_checked(payload, payload.len() * 8u64)
+        return !b.is_error && !struct_name.is_empty()
+    }
+    let len = b.read_u32().to_u64()
+    if b.is_error || b.bit_pos + len * 8u64 > b.num_bits { b.is_error = true; return false }
+    b.bit_pos += len * 8u64
+    !struct_name.is_empty()
+}
+
+// ---------------------------------------------------------------------------
+// 2. Pure-Blood SHA-1 & RFC 2104 HMAC-SHA1 (`FSHA1::HMACBuffer`)
+// ---------------------------------------------------------------------------
+
+priv fn sha1_rotl(v: u32, n: u32) -> u32 {
+    (v << n) | (v >> (32u32 - n))
+}
+
+/// Standard FIPS 180-4 SHA-1 digest (20 bytes).
+pub fn sha1_digest(data: [u8]) -> Vec<u8> {
+    let h0 = 0x67452301u32
+    let h1 = 0xEFCDAB89u32
+    let h2 = 0x98BADCFEu32
+    let h3 = 0x10325476u32
+    let h4 = 0xC3D2E1F0u32
+
+    let msg = Vec.with_capacity<u8>(data.len() + 72u64)
+    for i in 0u64..data.len() { msg.push(data[i]) }
+    msg.push(0x80u8)
+    while (msg.len() % 64u64) != 56u64 { msg.push(0u8) }
+    let bit_len = data.len() * 8u64
+    for s in 0u32..8u32 {
+        msg.push(((bit_len >> ((7u32 - s) * 8u32).to_u64()) & 0xFFu64).to_u8())
+    }
+
+    let w = Vec.filled<u32>(80u64, 0u32)
+    let off = 0u64
+    while off < msg.len() {
+        for i in 0u64..16u64 {
+            let p = off + i * 4u64
+            w[i] = (msg[p].to_u32() << 24u32) | (msg[p + 1u64].to_u32() << 16u32)
+                | (msg[p + 2u64].to_u32() << 8u32) | msg[p + 3u64].to_u32()
+        }
+        for i in 16u64..80u64 {
+            w[i] = sha1_rotl(w[i - 3u64] ^ w[i - 8u64] ^ w[i - 14u64] ^ w[i - 16u64], 1u32)
+        }
+        let a = h0; let b = h1; let c = h2; let d = h3; let e = h4
+        for i in 0u64..80u64 {
+            let (f, k) = if i < 20u64 {
+                ((b & c) | ((~b) & d), 0x5A827999u32)
+            } else if i < 40u64 {
+                (b ^ c ^ d, 0x6ED9EBA1u32)
+            } else if i < 60u64 {
+                ((b & c) | (b & d) | (c & d), 0x8F1BBCDCu32)
+            } else {
+                (b ^ c ^ d, 0xCA62C1D6u32)
+            }
+            let tmp = std.u32.wrapping_add(
+                std.u32.wrapping_add(std.u32.wrapping_add(sha1_rotl(a, 5u32), f), std.u32.wrapping_add(e, k)),
+                w[i],
+            )
+            e = d; d = c; c = sha1_rotl(b, 30u32); b = a; a = tmp
+        }
+        h0 = std.u32.wrapping_add(h0, a)
+        h1 = std.u32.wrapping_add(h1, b)
+        h2 = std.u32.wrapping_add(h2, c)
+        h3 = std.u32.wrapping_add(h3, d)
+        h4 = std.u32.wrapping_add(h4, e)
+        off += 64u64
+    }
+
+    let out = Vec.with_capacity<u8>(20u64)
+    for word in [h0, h1, h2, h3, h4] {
+        out.push(((word >> 24u32) & 0xFFu32).to_u8())
+        out.push(((word >> 16u32) & 0xFFu32).to_u8())
+        out.push(((word >> 8u32) & 0xFFu32).to_u8())
+        out.push((word & 0xFFu32).to_u8())
+    }
+    out
+}
+
+/// Computes RFC 2104 HMAC-SHA1 (20 bytes) used by UE4 handshake/token authentication.
+/// @derived FSHA1::HMACBuffer
+pub fn fsha1_hmac_buffer(key: [u8], data: [u8]) -> Vec<u8> {
+    let k_block = Vec.filled<u8>(64u64, 0u8)
+    if key.len() > 64u64 {
+        let hk = sha1_digest(key)
+        for i in 0u64..20u64 { k_block[i] = hk[i] }
+    } else {
+        for i in 0u64..key.len() { k_block[i] = key[i] }
+    }
+    let inner = Vec.with_capacity<u8>(64u64 + data.len())
+    for i in 0u64..64u64 { inner.push(k_block[i] ^ 0x36u8) }
+    for i in 0u64..data.len() { inner.push(data[i]) }
+    let inner_hash = sha1_digest(inner.view_of())
+
+    let outer = Vec.with_capacity<u8>(84u64)
+    for i in 0u64..64u64 { outer.push(k_block[i] ^ 0x5cu8) }
+    for i in 0u64..20u64 { outer.push(inner_hash[i]) }
+    sha1_digest(outer.view_of())
+}
+
+// ---------------------------------------------------------------------------
+// 3. FNetGUIDCache & UPackageMapClient
+// ---------------------------------------------------------------------------
+
+/// One entry in `FNetGUIDCache`: maps a `FNetworkGUID` to its path, outer GUID, and object handle.
+pub struct NetGuidEntry {
+    pub guid: u64
+    pub outer_guid: u64
+    pub path_name: str
+    pub object_id: u64
+    pub is_broken: bool
+    pub is_no_load: bool
+}
+
+/// UE4 `FNetGUIDCache`: odd GUIDs are dynamic actors/subobjects, even GUIDs are static cooked assets.
+pub struct NetGuidCache {
+    pub is_authority: bool
+    pub next_dynamic_guid: u64
+    pub next_static_guid: u64
+    pub by_guid: Map<u64, NetGuidEntry>
+    pub by_object: Map<u64, u64>
+    pub by_path: Map<str, u64>
+}
+
+pub fn NetGuidCache.new(is_authority: bool) -> NetGuidCache {
+    NetGuidCache {
+        is_authority,
+        next_dynamic_guid: 1u64,
+        next_static_guid: 2u64,
+        by_guid: Map.new(),
+        by_object: Map.new(),
+        by_path: Map.new(),
+    }
+}
+
+/// @derived FNetGUIDCache::IsDynamicObject
+pub fn NetGuidCache.is_dynamic_object(guid: u64) -> bool {
+    guid != 0u64 && (guid & 1u64) == 1u64
+}
+
+/// @derived FNetGUIDCache::RegisterNetGUID_Internal
+pub fn NetGuidCache.register_internal(mut c: NetGuidCache, guid: u64, entry: NetGuidEntry) {
+    if guid == 0u64 { return }
+    if entry.object_id != 0u64 { c.by_object.insert(entry.object_id, guid) }
+    if !entry.path_name.is_empty() { c.by_path.insert(entry.path_name.clone(), guid) }
+    c.by_guid.insert(guid, NetGuidEntry {
+        guid: entry.guid, outer_guid: entry.outer_guid, path_name: entry.path_name.clone(),
+        object_id: entry.object_id, is_broken: entry.is_broken, is_no_load: entry.is_no_load,
+    })
+}
+
+/// @derived FNetGUIDCache::AssignNewNetGUID_Server
+pub fn NetGuidCache.assign_new_server(mut c: NetGuidCache, object_id: u64, path_name: str, is_dynamic: bool) -> u64 {
+    if c.by_object.lookup(object_id) is .Some(existing) { return existing }
+    let guid = if is_dynamic {
+        let g = c.next_dynamic_guid; c.next_dynamic_guid += 2u64; g
+    } else {
+        let g = c.next_static_guid; c.next_static_guid += 2u64; g
+    }
+    c.register_internal(guid, NetGuidEntry {
+        guid, outer_guid: 0u64, path_name: path_name.clone(), object_id, is_broken: false, is_no_load: false,
+    })
+    guid
+}
+
+/// @derived FNetGUIDCache::RegisterNetGUID_Server
+pub fn NetGuidCache.register_server(mut c: NetGuidCache, guid: u64, object_id: u64, path_name: str) {
+    c.register_internal(guid, NetGuidEntry {
+        guid, outer_guid: 0u64, path_name: path_name.clone(), object_id, is_broken: false, is_no_load: false,
+    })
+}
+
+/// @derived FNetGUIDCache::RegisterNetGUID_Client
+pub fn NetGuidCache.register_client(mut c: NetGuidCache, guid: u64, object_id: u64, path_name: str) {
+    c.register_internal(guid, NetGuidEntry {
+        guid, outer_guid: 0u64, path_name: path_name.clone(), object_id, is_broken: false, is_no_load: false,
+    })
+}
+
+/// @derived FNetGUIDCache::RegisterNetGUIDFromPath_Client
+pub fn NetGuidCache.register_from_path_client(mut c: NetGuidCache, guid: u64, outer_guid: u64, path_name: str, no_load: bool) {
+    c.register_internal(guid, NetGuidEntry {
+        guid, outer_guid, path_name: path_name.clone(), object_id: 0u64, is_broken: false, is_no_load: no_load,
+    })
+}
+
+/// @derived FNetGUIDCache::GetObjectFromNetGUID
+pub fn NetGuidCache.get_object(c: NetGuidCache, guid: u64) -> Option<u64> {
+    let .Some(e) = c.by_guid.lookup(guid) else { return .None }
+    if e.is_broken || e.object_id == 0u64 { .None } else { .Some(e.object_id) }
+}
+
+/// @derived FNetGUIDCache::CleanReferences
+pub fn NetGuidCache.clean_references(mut c: NetGuidCache, dead_objects: Set<u64>) -> u64 {
+    let cleaned = 0u64
+    let guids = c.by_guid.keys()
+    for i in 0u64..guids.len() {
+        let g = guids[i]
+        if c.by_guid.lookup(g) is .Some(e) {
+            if dead_objects.contains(e.object_id) {
+                let _ = c.by_object.remove(e.object_id)
+                c.by_guid.insert(g, NetGuidEntry {
+                    guid: e.guid, outer_guid: e.outer_guid, path_name: e.path_name.clone(),
+                    object_id: 0u64, is_broken: e.is_broken, is_no_load: e.is_no_load,
+                })
+                cleaned += 1u64
+            }
+        }
+    }
+    cleaned
+}
+
+/// Client package map tracking exported/resolved GUIDs per connection.
+pub struct PackageMapClient {
+    pub guid_cache: NetGuidCache
+    pub acked_guids: Set<u64>
+    pub pending_exports: Vec<u64>
+    pub broken_guids: Set<u64>
+}
+
+pub fn PackageMapClient.new(is_authority: bool) -> PackageMapClient {
+    PackageMapClient {
+        guid_cache: NetGuidCache.new(is_authority),
+        acked_guids: Set.new(),
+        pending_exports: [],
+        broken_guids: Set.new(),
+    }
+}
+
+/// @derived UPackageMapClient::IsNetGUIDAuthority
+pub fn PackageMapClient.is_net_guid_authority(pm: PackageMapClient) -> bool { pm.guid_cache.is_authority }
+
+/// @derived UPackageMapClient::IsGUIDBroken
+pub fn PackageMapClient.is_guid_broken(pm: PackageMapClient, guid: u64) -> bool { pm.broken_guids.contains(guid) }
+
+/// @derived UPackageMapClient::GetObjectFromNetGUID
+pub fn PackageMapClient.get_object_from_net_guid(pm: PackageMapClient, guid: u64) -> Option<u64> {
+    if pm.is_guid_broken(guid) { return .None }
+    pm.guid_cache.get_object(guid)
+}
+
+/// @derived UPackageMapClient::HandleUnAssignedObject
+pub fn PackageMapClient.handle_unassigned_object(mut pm: PackageMapClient, object_id: u64, path_name: str, is_dynamic: bool) -> u64 {
+    if !pm.guid_cache.is_authority { return 0u64 }
+    pm.guid_cache.assign_new_server(object_id, path_name, is_dynamic)
+}
+
+/// @derived UPackageMapClient::ExportNetGUID
+pub fn PackageMapClient.export_net_guid(mut pm: PackageMapClient, guid: u64) -> bool {
+    if guid == 0u64 || pm.acked_guids.contains(guid) { return false }
+    pm.pending_exports.push(guid)
+    true
+}
+
+/// @derived UPackageMapClient::ExportNetGUIDHeader
+pub fn PackageMapClient.export_net_guid_header(mut pm: PackageMapClient, mut out: NetBitStream) -> u64 {
+    let count = pm.pending_exports.len()
+    out.write_u32(count.to_u32())
+    for i in 0u64..count { out.write_u32(pm.pending_exports[i].to_u32()) }
+    count
+}
+
+/// @derived UPackageMapClient::NotifyBunchCommit
+pub fn PackageMapClient.notify_bunch_commit(mut pm: PackageMapClient) -> u64 {
+    let n = pm.pending_exports.len()
+    for i in 0u64..n { let _ = pm.acked_guids.insert(pm.pending_exports[i]) }
+    pm.pending_exports = []
+    n
+}
+
+/// @derived UPackageMapClient::InternalWriteObject
+pub fn PackageMapClient.internal_write_object(mut pm: PackageMapClient, mut out: NetBitStream, object_id: u64, path_name: str, is_dynamic: bool) -> u64 {
+    let guid = pm.guid_cache.by_object.lookup(object_id) ?? pm.handle_unassigned_object(object_id, path_name, is_dynamic)
+    out.write_u32(guid.to_u32())
+    let _ = pm.export_net_guid(guid)
+    guid
+}
+
+/// @derived UPackageMapClient::ReceiveNetGUIDBunch
+pub fn PackageMapClient.receive_net_guid_bunch(mut pm: PackageMapClient, mut b: NetBitStream) -> u64 {
+    let count = b.read_u32().to_u64()
+    if b.is_error { return 0u64 }
+    let loaded = 0u64
+    for _ in 0u64..count {
+        let guid = b.read_u32().to_u64()
+        let outer = b.read_u32().to_u64()
+        if b.is_error { break }
+        pm.guid_cache.register_from_path_client(guid, outer, "guid_$guid", false)
+        loaded += 1u64
+    }
+    loaded
+}
+
+/// @derived UPackageMapClient::ResolvePathAndAssignNetGUID
+pub fn PackageMapClient.resolve_path_and_assign(mut pm: PackageMapClient, guid: u64, path_name: str, resolved_object_id: u64) -> bool {
+    if guid == 0u64 || resolved_object_id == 0u64 { let _ = pm.broken_guids.insert(guid); return false }
+    pm.guid_cache.register_client(guid, resolved_object_id, path_name)
+    true
+}
+
+/// @derived UPackageMapClient::LogDebugInfo
+pub fn PackageMapClient.log_debug_info(pm: PackageMapClient) -> str {
+    "PackageMapClient(guids=${pm.guid_cache.by_guid.len()}, acked=${pm.acked_guids.len()}, pending=${pm.pending_exports.len()}, broken=${pm.broken_guids.len()})"
+}
+
+// ---------------------------------------------------------------------------
+// 4. FRepLayout & FObjectReplicator
+// ---------------------------------------------------------------------------
+
+/// One property or array command in `FRepLayout`.
+pub struct RepCmd {
+    pub handle: u16
+    pub name: str
+    pub is_array: bool
+    pub condition: u8
+    pub enabled: bool
+}
+
+/// Per-object shadow state + changelist history for `FRepLayout`.
+pub struct RepLayoutState {
+    pub cmds: Vec<RepCmd>
+    pub shadow_values: Map<u16, u64>
+    pub shadow_arrays: Map<u16, Vec<u64>>
+    pub dirty_handles: Vec<u16>
+    pub changelist_history: Vec<Vec<u16>>
+    pub num_replicates: u64
+}
+
+pub fn RepLayoutState.new() -> RepLayoutState {
+    RepLayoutState {
+        cmds: [],
+        shadow_values: Map.new(),
+        shadow_arrays: Map.new(),
+        dirty_handles: [],
+        changelist_history: [],
+        num_replicates: 0u64,
+    }
+}
+
+/// @derived FRepLayout::AddArrayCmd
+pub fn RepLayoutState.add_array_cmd(mut r: RepLayoutState, handle: u16, name: str, condition: u8) {
+    r.cmds.push(RepCmd { handle, name: name.clone(), is_array: true, condition, enabled: true })
+}
+
+/// @derived FRepLayout::InitRepState
+pub fn RepLayoutState.init_rep_state(mut r: RepLayoutState) {
+    r.shadow_values = Map.new()
+    r.shadow_arrays = Map.new()
+    r.dirty_handles = []
+    r.changelist_history = []
+    for i in 0u64..r.cmds.len() {
+        let h = r.cmds[i].handle
+        if r.cmds[i].is_array { r.shadow_arrays.insert(h, []) } else { r.shadow_values.insert(h, 0u64) }
+    }
+}
+
+/// @derived FRepLayout::InitProperties
+pub fn RepLayoutState.init_properties(mut r: RepLayoutState, initial: Map<u16, u64>) {
+    let ks = initial.keys()
+    for i in 0u64..ks.len() {
+        let h = ks[i]
+        r.shadow_values.insert(h, initial.lookup(h) ?? 0u64)
+    }
+}
+
+/// @derived FRepLayout::ConstructProperties
+pub fn RepLayoutState.construct_properties(mut r: RepLayoutState, handles: [u16]) {
+    for i in 0u64..handles.len() {
+        let h = handles[i]
+        if !r.shadow_values.contains(h) { r.shadow_values.insert(h, 0u64) }
+    }
+}
+
+/// @derived FRepLayout::DestructProperties
+pub fn RepLayoutState.destruct_properties(mut r: RepLayoutState) {
+    r.shadow_values = Map.new()
+    r.shadow_arrays = Map.new()
+    r.dirty_handles = []
+}
+
+/// @derived FRepLayout::RebuildConditionalProperties
+pub fn RepLayoutState.rebuild_conditional_properties(mut r: RepLayoutState, active_mask: u32) -> u64 {
+    let active = 0u64
+    for i in 0u64..r.cmds.len() {
+        let cond = r.cmds[i].condition
+        let en = cond == 0u8 || ((active_mask >> cond.to_u32()) & 1u32) != 0u32
+        r.cmds[i].enabled = en
+        if en { active += 1u64 }
+    }
+    active
+}
+
+/// @derived FRepLayout::CompareProperties_Array_r
+pub fn rep_compare_array(a: [u64], b: [u64]) -> bool {
+    if a.len() != b.len() { return false }
+    for i in 0u64..a.len() { if a[i] != b[i] { return false } }
+    true
+}
+
+/// @derived FRepLayout::DiffProperties_DynamicArray_r
+pub fn rep_diff_dynamic_array(old_arr: [u64], new_arr: [u64]) -> Vec<u64> {
+    let changed = Vec.new<u64>()
+    for i in 0u64..new_arr.len() {
+        if i >= old_arr.len() || old_arr[i] != new_arr[i] { changed.push(i) }
+    }
+    changed
+}
+
+/// @derived FRepLayout::MergeDirtyList
+pub fn RepLayoutState.merge_dirty_list(mut r: RepLayoutState, incoming: [u16]) {
+    let seen: Set<u16> = Set.new()
+    for i in 0u64..r.dirty_handles.len() { let _ = seen.insert(r.dirty_handles[i]) }
+    for i in 0u64..incoming.len() {
+        if seen.insert(incoming[i]) { r.dirty_handles.push(incoming[i]) }
+    }
+}
+
+/// @derived FRepLayout::MergeDirtyList_DynamicArray_r
+pub fn rep_merge_dirty_array(a: [u64], b: [u64]) -> Vec<u64> {
+    let out = Vec.new<u64>()
+    let seen: Set<u64> = Set.new()
+    for i in 0u64..a.len() { if seen.insert(a[i]) { out.push(a[i]) } }
+    for i in 0u64..b.len() { if seen.insert(b[i]) { out.push(b[i]) } }
+    out.sort()
+    out
+}
+
+/// @derived FRepLayout::UpdateChangelistHistory
+pub fn RepLayoutState.update_changelist_history(mut r: RepLayoutState) {
+    if !r.dirty_handles.is_empty() {
+        r.changelist_history.push(r.dirty_handles.clone())
+        if r.changelist_history.len() > 64u64 {
+            let trimmed = Vec.new<Vec<u16>>()
+            for i in 1u64..r.changelist_history.len() { trimmed.push(r.changelist_history[i].clone()) }
+            r.changelist_history = move trimmed
+        }
+    }
+}
+
+/// @derived FRepLayout::WritePropertyHeader
+pub fn rep_write_property_header(mut out: NetBitStream, handle: u16) {
+    out.write_u32(handle.to_u32())
+}
+
+/// @derived FRepLayout::SendProperties_DynamicArray_r
+pub fn rep_send_dynamic_array(mut out: NetBitStream, arr: [u64]) {
+    out.write_u32(arr.len().to_u32())
+    for i in 0u64..arr.len() { out.write_u32(arr[i].to_u32()) }
+}
+
+/// @derived FRepLayout::ReceiveProperties_AnyArray_r
+pub fn rep_receive_any_array(mut b: NetBitStream) -> Vec<u64> {
+    let len = b.read_u32().to_u64()
+    let out = Vec.with_capacity<u64>(len)
+    if b.is_error { return out }
+    for _ in 0u64..len {
+        let v = b.read_u32().to_u64()
+        if b.is_error { break }
+        out.push(v)
+    }
+    out
+}
+
+/// @derived FRepLayout::SendProperties
+pub fn RepLayoutState.send_properties(mut r: RepLayoutState, mut out: NetBitStream) -> u64 {
+    let sent = 0u64
+    for i in 0u64..r.dirty_handles.len() {
+        let h = r.dirty_handles[i]
+        rep_write_property_header(mut out, h)
+        if r.shadow_arrays.lookup(h) is .Some(arr) {
+            rep_send_dynamic_array(mut out, arr.view_of())
+        } else {
+            out.write_u32((r.shadow_values.lookup(h) ?? 0u64).to_u32())
+        }
+        sent += 1u64
+    }
+    out.write_u32(0u32) // terminator handle
+    sent
+}
+
+/// @derived FRepLayout::ReplicateProperties
+pub fn RepLayoutState.replicate_properties(mut r: RepLayoutState, current: Map<u16, u64>, mut out: NetBitStream) -> u64 {
+    let dirty = Vec.new<u16>()
+    let ks = current.keys()
+    for i in 0u64..ks.len() {
+        let h = ks[i]
+        let v = current.lookup(h) ?? 0u64
+        let prev = r.shadow_values.lookup(h) ?? 0u64
+        if v != prev {
+            r.shadow_values.insert(h, v)
+            dirty.push(h)
+        }
+    }
+    r.merge_dirty_list(dirty.view_of())
+    r.send_properties(mut out)
+}
+
+/// @derived FRepLayout::PostReplicate
+pub fn RepLayoutState.post_replicate(mut r: RepLayoutState) {
+    r.update_changelist_history()
+    r.dirty_handles = []
+    r.num_replicates += 1u64
+}
+
+/// Per-object replicator attached to a `UActorChannel`.
+pub struct ObjectReplicator {
+    pub object_id: u64
+    pub rep_layout: RepLayoutState
+    pub queued_rpc_bunches: Vec<Vec<u8>>
+    pub active: bool
+}
+
+pub fn ObjectReplicator.new(object_id: u64) -> ObjectReplicator {
+    ObjectReplicator {
+        object_id,
+        rep_layout: RepLayoutState.new(),
+        queued_rpc_bunches: [],
+        active: true,
+    }
+}
+
+/// @derived FObjectReplicator::InitRecentProperties
+pub fn ObjectReplicator.init_recent_properties(mut rep: ObjectReplicator, initial: Map<u16, u64>) {
+    rep.rep_layout.init_rep_state()
+    rep.rep_layout.init_properties(initial)
+}
+
+/// @derived FObjectReplicator::QueueRemoteFunctionBunch
+pub fn ObjectReplicator.queue_remote_function_bunch(mut rep: ObjectReplicator, move payload: Vec<u8>) {
+    if rep.active { rep.queued_rpc_bunches.push(move payload) }
+}
+
+/// @derived FObjectReplicator::WritePropertyHeaderAndPayload
+pub fn ObjectReplicator.write_property_header_and_payload(mut out: NetBitStream, handle: u16, payload: [u8]) {
+    rep_write_property_header(mut out, handle)
+    out.write_u32(payload.len().to_u32())
+    out.append_data_from_checked(payload, payload.len() * 8u64)
+}
+
+/// @derived FObjectReplicator::SerializeCustomDeltaProperty
+pub fn ObjectReplicator.serialize_custom_delta_property(mut out: NetBitStream, handle: u16, delta_bytes: [u8]) -> bool {
+    ObjectReplicator.write_property_header_and_payload(mut out, handle, delta_bytes)
+    !out.is_error
+}
+
+/// @derived FObjectReplicator::StopReplicating
+pub fn ObjectReplicator.stop_replicating(mut rep: ObjectReplicator) {
+    rep.active = false
+    rep.queued_rpc_bunches = []
+    rep.rep_layout.destruct_properties()
+}
+
+// ---------------------------------------------------------------------------
+// 5. UChannel, UControlChannel, UVoiceChannel & UActorChannel
+// ---------------------------------------------------------------------------
+
+/// One sequenced bunch on a UE4 channel.
+pub struct NetBunch {
+    pub ch_index: u32
+    pub ch_sequence: u32
+    pub is_reliable: bool
+    pub is_open: bool
+    pub is_close: bool
+    pub payload: Vec<u8>
+}
+
+/// Base UE4 network channel (`UChannel`, `UControlChannel`, `UVoiceChannel`).
+pub struct NetChannel {
+    pub ch_index: u32
+    pub ch_type: str
+    pub open: bool
+    pub broken: bool
+    pub closing: bool
+    pub in_rec_seq: u32
+    pub out_rel_seq: u32
+    pub received_bunches: Vec<NetBunch>
+    pub sent_bunches: Vec<NetBunch>
+}
+
+pub fn NetChannel.new(ch_index: u32, ch_type: str) -> NetChannel {
+    NetChannel {
+        ch_index, ch_type: ch_type.clone(), open: true, broken: false, closing: false,
+        in_rec_seq: 0u32, out_rel_seq: 0u32, received_bunches: [], sent_bunches: [],
+    }
+}
+
+/// @derived UChannel::ReceivedBunch
+pub fn NetChannel.received_bunch(mut ch: NetChannel, move bunch: NetBunch) {
+    if !ch.open || ch.broken { return }
+    ch.received_bunches.push(move bunch)
+}
+
+/// @derived UChannel::ReceivedSequencedBunch
+pub fn NetChannel.received_sequenced_bunch(mut ch: NetChannel, move bunch: NetBunch) -> bool {
+    if !ch.open || ch.broken { return false }
+    if bunch.is_reliable {
+        if bunch.ch_sequence != ch.in_rec_seq + 1u32 { return false }
+        ch.in_rec_seq = bunch.ch_sequence
+    }
+    let close_now = bunch.is_close
+    ch.received_bunch(move bunch)
+    if close_now { ch.closing = true; ch.open = false }
+    true
+}
+
+/// @derived UChannel::SendBunch, UControlChannel::SendBunch
+pub fn NetChannel.send_bunch(mut ch: NetChannel, move payload: Vec<u8>, is_reliable: bool) -> u32 {
+    if !ch.open || ch.broken { return 0u32 }
+    if is_reliable { ch.out_rel_seq += 1u32 }
+    let seq = ch.out_rel_seq
+    ch.sent_bunches.push(NetBunch {
+        ch_index: ch.ch_index, ch_sequence: seq, is_reliable,
+        is_open: seq == 1u32, is_close: false, payload: move payload,
+    })
+    seq
+}
+
+/// @derived UChannel::Close
+pub fn NetChannel.close(mut ch: NetChannel) {
+    ch.closing = true
+    ch.open = false
+}
+
+/// @derived UChannel::CleanUp, UVoiceChannel::CleanUp
+pub fn NetChannel.clean_up(mut ch: NetChannel) {
+    ch.open = false
+    ch.closing = false
+    ch.received_bunches = []
+    ch.sent_bunches = []
+}
+
+/// @derived UChannel::ConditionalCleanUp
+pub fn NetChannel.conditional_clean_up(mut ch: NetChannel) -> bool {
+    if ch.open && !ch.closing && !ch.broken { return false }
+    ch.clean_up()
+    true
+}
+
+/// @derived UChannel::BeginDestroy
+pub fn NetChannel.begin_destroy(mut ch: NetChannel) {
+    ch.clean_up()
+}
+
+/// UE4 `UActorChannel`: manages replication of one actor and its subobjects.
+pub struct ActorNetChannel {
+    pub base: NetChannel
+    pub actor_id: u64
+    pub actor_guid: u64
+    pub dormant: bool
+    pub pending_destroy: bool
+    pub replicators: Map<u64, ObjectReplicator>
+    pub deleted_subobjects: Vec<u64>
+}
+
+/// @derived UActorChannel::Init
+pub fn ActorNetChannel.init(ch_index: u32) -> ActorNetChannel {
+    ActorNetChannel {
+        base: NetChannel.new(ch_index, "Actor"),
+        actor_id: 0u64,
+        actor_guid: 0u64,
+        dormant: false,
+        pending_destroy: false,
+        replicators: Map.new(),
+        deleted_subobjects: [],
+    }
+}
+
+/// @derived UActorChannel::SetChannelActor
+pub fn ActorNetChannel.set_channel_actor(mut ch: ActorNetChannel, actor_id: u64, actor_guid: u64) {
+    ch.actor_id = actor_id
+    ch.actor_guid = actor_guid
+    if actor_id != 0u64 && !ch.replicators.contains(actor_id) {
+        ch.replicators.insert(actor_id, ObjectReplicator.new(actor_id))
+    }
+}
+
+/// @derived UActorChannel::SetChannelActorForDestroy
+pub fn ActorNetChannel.set_channel_actor_for_destroy(mut ch: ActorNetChannel, actor_id: u64) {
+    ch.actor_id = actor_id
+    ch.pending_destroy = true
+}
+
+/// @derived UActorChannel::FindOrCreateReplicator
+pub fn ActorNetChannel.find_or_create_replicator(mut ch: ActorNetChannel, obj_id: u64) -> bool {
+    if ch.replicators.contains(obj_id) { return false }
+    ch.replicators.insert(obj_id, ObjectReplicator.new(obj_id))
+    true
+}
+
+/// @derived UActorChannel::GetActorReplicationData
+pub fn ActorNetChannel.get_actor_replication_data(ch: ActorNetChannel) -> (u64, u64, bool, u64) {
+    (ch.actor_id, ch.actor_guid, ch.dormant, ch.replicators.len())
+}
+
+/// @derived UActorChannel::ReplicateSubobject
+pub fn ActorNetChannel.replicate_subobject(mut ch: ActorNetChannel, subobj_id: u64, props: Map<u16, u64>, mut out: NetBitStream) -> u64 {
+    let _ = ch.find_or_create_replicator(subobj_id)
+    let .Some(rep) = ch.replicators.remove(subobj_id) else { return 0u64 }
+    let sent = rep.rep_layout.replicate_properties(props, mut out)
+    rep.rep_layout.post_replicate()
+    ch.replicators.insert(subobj_id, move rep)
+    sent
+}
+
+/// @derived UActorChannel::BecomeDormant
+pub fn ActorNetChannel.become_dormant(mut ch: ActorNetChannel) {
+    ch.dormant = true
+    ch.base.close()
+}
+
+/// @derived UActorChannel::BeginContentBlockForSubObjectDelete
+pub fn ActorNetChannel.begin_content_block_for_subobject_delete(mut out: NetBitStream, subobj_guid: u64) {
+    out.write_u32(0xDEAD_0001u32)
+    out.write_u32(subobj_guid.to_u32())
+}
+
+/// @derived UActorChannel::WriteContentBlockForSubObjectDelete
+pub fn ActorNetChannel.write_content_block_for_subobject_delete(mut ch: ActorNetChannel, mut out: NetBitStream, subobj_guid: u64) {
+    ActorNetChannel.begin_content_block_for_subobject_delete(mut out, subobj_guid)
+    ch.deleted_subobjects.push(subobj_guid)
+}
+
+/// @derived UActorChannel::Close
+pub fn ActorNetChannel.close(mut ch: ActorNetChannel) {
+    let ks = ch.replicators.keys()
+    for i in 0u64..ks.len() {
+        if ch.replicators.remove(ks[i]) is .Some(rep) {
+            rep.stop_replicating()
+            ch.replicators.insert(ks[i], move rep)
+        }
+    }
+    ch.base.close()
+}
+
+/// @derived UActorChannel::Serialize
+pub fn ActorNetChannel.serialize_summary(ch: ActorNetChannel) -> u64 {
+    ch.replicators.len() + ch.deleted_subobjects.len()
+}
+
+// ---------------------------------------------------------------------------
+// 6. Control Messages, UNetConnection, UNetDriver, UIpNetDriver & UPendingNetGame
+// ---------------------------------------------------------------------------
+
+/// @derived FNetControlMessageInfo::IsRegistered
+pub fn net_control_message_is_registered(msg_type: u8) -> bool {
+    msg_type <= 20u8
+}
+
+/// @derived FNetControlMessage<0>::Send, FNetControlMessage<4>::Send, FNetControlMessage<9>::Send, FNetControlMessage<16>::Send
+pub fn net_control_message_send(mut ch: NetChannel, msg_type: u8, payload: [u8]) -> u32 {
+    if !net_control_message_is_registered(msg_type) { return 0u32 }
+    let buf = Vec.with_capacity<u8>(1u64 + payload.len())
+    buf.push(msg_type)
+    for i in 0u64..payload.len() { buf.push(payload[i]) }
+    ch.send_bunch(move buf, true)
+}
+
+/// UE4 `UNetConnection`: packet framing, sequence/ACK tracking, channel table, and login state.
+pub struct NetConnection {
+    pub remote_addr: str
+    pub is_local: bool
+    pub state: u8 // 0=Invalid, 1=Closed, 2=Pending, 3=Open
+    pub max_packet: u32
+    pub in_packet_id: i32
+    pub out_packet_id: i32
+    pub out_ack_packet_id: i32
+    pub nak_count: u64
+    pub last_receive_time: f64
+    pub login_timeout: f64
+    pub player_controller_id: u64
+    pub send_buffer: NetBitStream
+    pub sent_packets: Vec<Vec<u8>>
+    pub channels: Map<u32, NetChannel>
+    pub package_map: PackageMapClient
+    pub muted_talkers: Set<u64>
+    pub flushed_dormant: Set<u64>
+}
+
+/// @derived UNetConnection::InitBase
+pub fn NetConnection.init_base(remote_addr: str, max_packet: u32) -> NetConnection {
+    NetConnection {
+        remote_addr: remote_addr.clone(),
+        is_local: false,
+        state: 2u8,
+        max_packet: if max_packet == 0u32 { 512u32 } else { max_packet },
+        in_packet_id: -1i32,
+        out_packet_id: 0i32,
+        out_ack_packet_id: -1i32,
+        nak_count: 0u64,
+        last_receive_time: 0.0f64,
+        login_timeout: 30.0f64,
+        player_controller_id: 0u64,
+        send_buffer: NetBitStream.new(),
+        sent_packets: [],
+        channels: Map.new(),
+        package_map: PackageMapClient.new(false),
+        muted_talkers: Set.new(),
+        flushed_dormant: Set.new(),
+    }
+}
+
+/// @derived UNetConnection::InitSendBuffer
+pub fn NetConnection.init_send_buffer(mut c: NetConnection) {
+    c.send_buffer = NetBitStream.new()
+}
+
+/// @derived UNetConnection::InitConnection
+pub fn NetConnection.init_connection(mut c: NetConnection, remote_addr: str, max_packet: u32) {
+    c.remote_addr = remote_addr.clone()
+    c.max_packet = if max_packet == 0u32 { 512u32 } else { max_packet }
+    c.state = 3u8
+    c.init_send_buffer()
+}
+
+/// @derived UNetConnection::InitLocalConnection
+pub fn NetConnection.init_local_connection(mut c: NetConnection) {
+    c.is_local = true
+    c.remote_addr = "127.0.0.1:7777"
+    c.state = 3u8
+    c.init_send_buffer()
+}
+
+/// @derived UNetConnection::AssertValid
+pub fn NetConnection.assert_valid(c: NetConnection) -> bool {
+    c.max_packet > 0u32 && c.state <= 3u8
+}
+
+/// @derived UNetConnection::CreateChannel
+pub fn NetConnection.create_channel(mut c: NetConnection, ch_type: str, ch_index: u32) -> bool {
+    if c.channels.contains(ch_index) { return false }
+    c.channels.insert(ch_index, NetChannel.new(ch_index, ch_type))
+    true
+}
+
+/// @derived UNetConnection::LowLevelDescribe
+pub fn NetConnection.low_level_describe(c: NetConnection) -> str { "IpNetConnection(${c.remote_addr})" }
+
+/// @derived UNetConnection::LowLevelGetRemoteAddress
+pub fn NetConnection.low_level_get_remote_address(c: NetConnection) -> str { c.remote_addr.clone() }
+
+/// @derived UNetConnection::LowLevelSend
+pub fn NetConnection.low_level_send(mut c: NetConnection, move packet: Vec<u8>) -> u64 {
+    let n = packet.len()
+    c.sent_packets.push(move packet)
+    c.out_packet_id += 1i32
+    n
+}
+
+/// @derived UNetConnection::WriteBitsToSendBuffer
+pub fn NetConnection.write_bits_to_send_buffer(mut c: NetConnection, data: [u8], bit_count: u64) -> bool {
+    if c.send_buffer.num_bits + bit_count > c.max_packet.to_u64() * 8u64 {
+        let flushed = c.send_buffer.bytes.clone()
+        let _ = c.low_level_send(move flushed)
+        c.init_send_buffer()
+    }
+    c.send_buffer.append_data_from_checked(data, bit_count)
+    !c.send_buffer.is_error
+}
+
+/// @derived UNetConnection::SendRawBunch
+pub fn NetConnection.send_raw_bunch(mut c: NetConnection, ch_index: u32, payload: [u8]) -> i32 {
+    let hdr = NetBitStream.new()
+    hdr.write_u32(ch_index)
+    hdr.write_u32(payload.len().to_u32())
+    hdr.append_data_from_checked(payload, payload.len() * 8u64)
+    let _ = c.write_bits_to_send_buffer(hdr.bytes.view_of(), hdr.num_bits)
+    c.out_packet_id
+}
+
+/// @derived UNetConnection::ReceivedRawPacket
+pub fn NetConnection.received_raw_packet(mut c: NetConnection, packet: [u8], now: f64) -> bool {
+    if packet.len() < 4u64 || c.state == 1u8 { return false }
+    let seq = std.bytes.load_u32_le(packet, 0u64).to_i32()
+    if seq <= c.in_packet_id { return false }
+    c.in_packet_id = seq
+    c.last_receive_time = now
+    true
+}
+
+/// @derived UNetConnection::ReceivedNak
+pub fn NetConnection.received_nak(mut c: NetConnection, nak_packet_id: i32) {
+    if nak_packet_id >= 0i32 { c.nak_count += 1u64 }
+}
+
+/// @derived UNetConnection::FlushDormancyForObject
+pub fn NetConnection.flush_dormancy_for_object(mut c: NetConnection, obj_id: u64) {
+    let _ = c.flushed_dormant.insert(obj_id)
+}
+
+/// @derived UNetConnection::HandleClientPlayer
+pub fn NetConnection.handle_client_player(mut c: NetConnection, pc_id: u64) {
+    c.player_controller_id = pc_id
+}
+
+/// @derived UNetConnection::Send_TokenHandover
+pub fn NetConnection.send_token_handover(mut c: NetConnection, token: [u8]) -> u32 {
+    if !c.channels.contains(0u32) { let _ = c.create_channel("Control", 0u32) }
+    let .Some(ch) = c.channels.remove(0u32) else { return 0u32 }
+    let seq = net_control_message_send(mut ch, 16u8, token)
+    c.channels.insert(0u32, move ch)
+    seq
+}
+
+/// @derived UNetConnection::ShouldReplicateVoicePacketFrom
+pub fn NetConnection.should_replicate_voice_packet_from(c: NetConnection, talker_id: u64) -> bool {
+    c.state == 3u8 && !c.muted_talkers.contains(talker_id)
+}
+
+/// @derived UNetConnection::TimeoutLoginMessage
+pub fn NetConnection.timeout_login_message(c: NetConnection, now: f64) -> bool {
+    c.state == 2u8 && (now - c.last_receive_time) > c.login_timeout
+}
+
+/// @derived UNetConnection::Tick
+pub fn NetConnection.tick(mut c: NetConnection, now: f64) {
+    if c.timeout_login_message(now) { c.close(); return }
+    if c.send_buffer.num_bits > 0u64 {
+        let pkt = c.send_buffer.bytes.clone()
+        let _ = c.low_level_send(move pkt)
+        c.init_send_buffer()
+    }
+}
+
+/// @derived UNetConnection::Close
+pub fn NetConnection.close(mut c: NetConnection) {
+    c.state = 1u8
+}
+
+/// @derived UNetConnection::CleanUp
+pub fn NetConnection.clean_up(mut c: NetConnection) {
+    c.close()
+    c.channels = Map.new()
+    c.sent_packets = []
+    c.init_send_buffer()
+}
+
+/// @derived UNetConnection::FinishDestroy
+pub fn NetConnection.finish_destroy(mut c: NetConnection) { c.clean_up() }
+
+/// @derived UNetConnection::Serialize
+pub fn NetConnection.serialize_channel_count(c: NetConnection) -> u64 { c.channels.len() }
+
+/// @derived UNetConnection::Exec
+pub fn NetConnection.exec(mut c: NetConnection, cmd: str) -> bool {
+    if cmd == "CLOSE" { c.close(); return true }
+    if cmd == "FLUSH" { c.tick(c.last_receive_time); return true }
+    false
+}
+
+/// UE4 `UNetDriver` / `UIpNetDriver`.
+pub struct NetDriver {
+    pub name: str
+    pub socket_subsystem: str
+    pub local_bind: str
+    pub socket_open: bool
+    pub is_server: bool
+    pub has_server_connection: bool
+    pub server_connection: NetConnection
+    pub client_connections: Vec<NetConnection>
+    pub struct_layouts: Map<str, RepLayoutState>
+    pub function_layouts: Map<str, RepLayoutState>
+    pub considered_actors: Vec<u64>
+    pub priority_actors: Vec<u64>
+}
+
+pub fn NetDriver.new(name: str) -> NetDriver {
+    NetDriver {
+        name: name.clone(),
+        socket_subsystem: "Steam",
+        local_bind: "0.0.0.0:0",
+        socket_open: false,
+        is_server: false,
+        has_server_connection: false,
+        server_connection: NetConnection.init_base("", 512u32),
+        client_connections: [],
+        struct_layouts: Map.new(),
+        function_layouts: Map.new(),
+        considered_actors: [],
+        priority_actors: [],
+    }
+}
+
+/// @derived UNetDriver::GetDescription
+pub fn NetDriver.get_description(d: NetDriver) -> str { "IpNetDriver(${d.name})" }
+
+/// @derived UNetDriver::GetSocketSubsystem, UIpNetDriver::GetSocketSubsystem
+pub fn NetDriver.get_socket_subsystem(d: NetDriver) -> str { d.socket_subsystem.clone() }
+
+/// @derived UNetDriver::IsAvailable
+pub fn NetDriver.is_available(d: NetDriver) -> bool { !d.socket_subsystem.is_empty() }
+
+/// @derived UNetDriver::IsNetResourceValid
+pub fn NetDriver.is_net_resource_valid(d: NetDriver) -> bool { d.socket_open }
+
+/// @derived UNetDriver::LowLevelGetNetworkNumber, UIpNetDriver::LowLevelGetNetworkNumber
+pub fn NetDriver.low_level_get_network_number(d: NetDriver) -> str { d.local_bind.clone() }
+
+/// @derived UIpNetDriver::CreateSocket
+pub fn NetDriver.create_socket(mut d: NetDriver, bind_addr: str) -> bool {
+    d.local_bind = bind_addr.clone()
+    d.socket_open = true
+    true
+}
+
+/// @derived UNetDriver::InitConnect
+pub fn NetDriver.init_connect(mut d: NetDriver, server_addr: str) -> bool {
+    let _ = d.create_socket("0.0.0.0:0")
+    d.is_server = false
+    d.server_connection = NetConnection.init_base(server_addr, 512u32)
+    d.server_connection.init_connection(server_addr, 512u32)
+    d.has_server_connection = true
+    true
+}
+
+/// @derived UNetDriver::InitListen
+pub fn NetDriver.init_listen(mut d: NetDriver, bind_addr: str) -> bool {
+    let _ = d.create_socket(bind_addr)
+    d.is_server = true
+    true
+}
+
+/// @derived UNetDriver::CreateChild
+pub fn NetDriver.create_child(mut d: NetDriver, addr: str) -> u64 {
+    let conn = NetConnection.init_base(addr, 512u32)
+    d.client_connections.push(move conn)
+    d.client_connections.len() - 1u64
+}
+
+/// @derived UNetDriver::GetStructRepLayout
+pub fn NetDriver.get_struct_rep_layout(mut d: NetDriver, struct_name: str) -> bool {
+    if !d.struct_layouts.contains(struct_name) {
+        d.struct_layouts.insert(struct_name.clone(), RepLayoutState.new())
+    }
+    true
+}
+
+/// @derived UNetDriver::GetFunctionRepLayout
+pub fn NetDriver.get_function_rep_layout(mut d: NetDriver, fn_name: str) -> bool {
+    if !d.function_layouts.contains(fn_name) {
+        d.function_layouts.insert(fn_name.clone(), RepLayoutState.new())
+    }
+    true
+}
+
+/// @derived UNetDriver::PrepareConsideredActors, FParallelNetConnectionTask::PreparePriorityLists
+pub fn NetDriver.prepare_considered_actors(mut d: NetDriver, actors: [u64]) -> u64 {
+    d.considered_actors = []
+    d.priority_actors = []
+    for i in 0u64..actors.len() {
+        if actors[i] != 0u64 {
+            d.considered_actors.push(actors[i])
+            d.priority_actors.push(actors[i])
+        }
+    }
+    d.considered_actors.len()
+}
+
+/// @derived UNetDriver::ReplicateClientActors
+pub fn NetDriver.replicate_client_actors(d: NetDriver) -> u64 { d.priority_actors.len() }
+
+/// @derived UNetDriver::ProcessRemoteFunction
+pub fn NetDriver.process_remote_function(mut d: NetDriver, fn_name: str, payload: [u8]) -> bool {
+    let _ = d.get_function_rep_layout(fn_name)
+    if d.has_server_connection {
+        let _ = d.server_connection.send_raw_bunch(2u32, payload)
+        return true
+    }
+    false
+}
+
+/// @derived UIpNetDriver::TickDispatch
+pub fn NetDriver.tick_dispatch(mut d: NetDriver, incoming_packet: [u8], now: f64) -> bool {
+    if !d.socket_open || !d.has_server_connection { return false }
+    d.server_connection.received_raw_packet(incoming_packet, now)
+}
+
+/// @derived UIpNetDriver::HandleSocketsCommand
+pub fn NetDriver.handle_sockets_command(d: NetDriver) -> str {
+    "Sockets: ${d.local_bind} open=${d.socket_open} clients=${d.client_connections.len()}"
+}
+
+/// @derived UNetDriver::DrawNetDriverDebug, UNetDriver::PrintDebugRelevantActors
+pub fn NetDriver.debug_summary(d: NetDriver) -> str {
+    "${d.get_description()} considered=${d.considered_actors.len()} priority=${d.priority_actors.len()}"
+}
+
+/// @derived UNetDriver::FinishDestroy
+pub fn NetDriver.finish_destroy(mut d: NetDriver) {
+    d.socket_open = false
+    d.has_server_connection = false
+    d.server_connection.clean_up()
+    d.client_connections = []
+}
+
+/// UE4 `UPendingNetGame`: manages client connection handshake (`Hello` -> `Welcome` -> `Join`).
+pub struct PendingNetGame {
+    pub url: str
+    pub driver: NetDriver
+    pub sent_hello: bool
+    pub received_welcome: bool
+    pub sent_join: bool
+    pub map_name: str
+    pub async_callbacks: Vec<str>
+    pub package_loaded: bool
+}
+
+pub fn PendingNetGame.new(url: str) -> PendingNetGame {
+    PendingNetGame {
+        url: url.clone(),
+        driver: NetDriver.new("PendingNetDriver"),
+        sent_hello: false,
+        received_welcome: false,
+        sent_join: false,
+        map_name: "",
+        async_callbacks: [],
+        package_loaded: false,
+    }
+}
+
+/// @derived UPendingNetGame::DoInitNetDriverInitialMessage
+pub fn PendingNetGame.do_init_initial_message(mut p: PendingNetGame) -> bool {
+    let _ = p.driver.init_connect(p.url.clone())
+    if p.driver.has_server_connection {
+        let _ = p.driver.server_connection.create_channel("Control", 0u32)
+        if p.driver.server_connection.channels.remove(0u32) is .Some(ch) {
+            let hello: Vec<u8> = [0u8, 1u8, 0u8, 0u8]
+            let _ = net_control_message_send(mut ch, 0u8, hello.view_of())
+            p.driver.server_connection.channels.insert(0u32, move ch)
+        }
+        p.sent_hello = true
+        return true
+    }
+    false
+}
+
+/// @derived UPendingNetGame::NotifyControlMessage
+pub fn PendingNetGame.notify_control_message(mut p: PendingNetGame, msg_type: u8, map_name: str) -> bool {
+    if msg_type == 1u8 { // NMT_Welcome
+        p.received_welcome = true
+        p.map_name = map_name.clone()
+        return true
+    }
+    false
+}
+
+/// @derived UPendingNetGame::SendJoin
+pub fn PendingNetGame.send_join(mut p: PendingNetGame) -> bool {
+    if !p.received_welcome || !p.driver.has_server_connection { return false }
+    if p.driver.server_connection.channels.remove(0u32) is .Some(ch) {
+        let _ = net_control_message_send(mut ch, 9u8, [])
+        p.driver.server_connection.channels.insert(0u32, move ch)
+    }
+    p.sent_join = true
+    true
+}
+
+/// @derived UPendingNetGame::Tick
+pub fn PendingNetGame.tick(mut p: PendingNetGame, now: f64) {
+    if p.driver.has_server_connection { p.driver.server_connection.tick(now) }
+}
+
+/// @derived UPendingNetGame::Serialize
+pub fn PendingNetGame.serialize_state(p: PendingNetGame) -> u8 {
+    (if p.sent_hello { 1u8 } else { 0u8 })
+        | (if p.received_welcome { 2u8 } else { 0u8 })
+        | (if p.sent_join { 4u8 } else { 0u8 })
+}
+
+/// @derived UPendingNetGame::FinishDestroy
+pub fn PendingNetGame.finish_destroy(mut p: PendingNetGame) {
+    p.driver.finish_destroy()
+    p.async_callbacks = []
+}
+
+/// @derived FAsyncPackage::AddCompletionCallback
+pub fn PendingNetGame.add_async_package_callback(mut p: PendingNetGame, cb_name: str) {
+    p.async_callbacks.push(cb_name.clone())
+}
+
+/// @derived UPackage::IsFullyLoaded
+pub fn PendingNetGame.is_package_fully_loaded(p: PendingNetGame) -> bool {
+    p.package_loaded
+}
