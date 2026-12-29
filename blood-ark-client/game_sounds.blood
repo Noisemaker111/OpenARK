@@ -124,8 +124,17 @@ pub fn read_recordings(to_read: std.sync.Channel<SoundToRead>, mixer: std.sync.M
     }
 }
 
+/// Unpacks either a streaming UE4 Opus (`UE4OPUS`) or embedded Ogg Vorbis `USoundWave`.
+/// @derived ShooterGame.pdb FOpusAudioInfo::StreamCompressedData, FAsyncAudioDecompressWorker::DoWork
 priv fn sound_recording(content: DropContent, path: str) -> Result<SoundSamples, str> needs { std.sys.Fs } {
     let raw = match drop_read(content, path) { .Ok(x) => x.clone(), .Err(e) => return .Err(e.clone()) }
+    if find_ue4_opus_magic(raw.view_of()) is .Some(_) {
+        let opus: Result<SoundSamples, str> = try {
+            let (hdr, pcm) = decode_ue4_opus_to_pcm(raw.view_of())?
+            .Ok(SoundSamples { rate: hdr.sample_rate, channels: hdr.channels.to_u64(), samples: move pcm })
+        } catch { Ue4Error { detail } => .Err("$path: $detail") }
+        return opus
+    }
     let read: Result<SoundSamples, str> = try { .Ok(read_sound_samples(raw.view_of())?) } catch { Ue4Error { detail } => .Err("$path: $detail") }
     read
 }
