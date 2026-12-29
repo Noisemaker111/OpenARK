@@ -93,6 +93,7 @@ Synthetic self-written fixtures are only for unit-level codec regression tests. 
 - Studio 3D & asset preview: `openark-blood-studio inspect-uasset <file.uasset>` and `openark-blood-studio render3d <out_dir> --asset <file.uasset>`
 - Standalone client asset decode: `blood-ark-client inspect <file.uasset>` (scene renders: `blood-ark-client island <out.png>` or `showcase <out.png>`)
 - Blueprint VM opcode census on cooked mods/maps: `blood-ark-bpvm census <file.uasset>`
+- [Script comparisons](docs/script-answers.md) use the compiled Blueprint reader to find dependencies in batches automatically.
 - Real `.ark` v9 world save parity: `blood-ark-server inspect-save <save.ark>`
 - Desktop app headless verification (no game launch): `openark-blood-ui --version`, `--status`, `--dry-run-launch`, `--dry-run-slice`, `--verify-fixes`, `--tiny-status`, `--screenshot-all <out_dir>`; `--tiny-install --tiny-dir <folder>` builds a real Tiny Install there without changing which ARK you play
 - Drive the desktop app like a user, no window: `OpenARK.exe --drive tree|state|act <click:<label|#id>|key:<name>|type:<text>|tree|state>... [--page p] [--live]` (nothing is launched or written; work it would have started comes back as `effects`)
