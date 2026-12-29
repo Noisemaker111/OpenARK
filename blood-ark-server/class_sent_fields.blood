@@ -13,10 +13,6 @@ priv struct SentWhen {
 /// @derived ShooterGameServer.pdb APrimalDinoCharacter::GetLifetimeReplicatedProps, the test around its tame fields
 priv const TAME: str = "bCanBeTamed|bCanBeRepaired|bIsTrapTamed"
 
-/// The class settings that are on unless a Blueprint turns them off.
-/// @derived recorded stock field lists of 42 creature classes whose Blueprints leave these alone; ShooterGameServer.pdb APrimalCharacter and APrimalDinoCharacter constructors
-priv const ON_BY_DEFAULT: str = " bCanBeTamed bUsesGender bCanBeTorpid bCanBeDragged bDeathUseRagdoll bAllowCharacterPainting "
-
 /// @derived UE4.5 FString::ParseIntoArray
 priv fn sent_when(when: str, fields: str) -> SentWhen {
     let (conditions, names) = (Vec.new<str>(), Vec.new<str>())
@@ -72,13 +68,13 @@ priv fn field_conditions() -> Vec<SentWhen> {
 }
 
 /// @derived ShooterGameServer.pdb APrimalDinoCharacter::GetLifetimeReplicatedProps reading the class default object
-priv fn class_allows(chain: Vec<ChainLink>, condition: str) -> bool {
+priv fn class_allows(chain: Vec<ChainLink>, native: ClassSettings, condition: str) -> bool {
     let choices = condition.split("|")
     for i in 0..choices.len() {
         let name: str = choices[i].clone()
         let wanted = !name.starts_with("!")
         if !wanted { name = name[1u64..name.len()].clone() }
-        if chain_bool(chain, name, ON_BY_DEFAULT.contains(" $name ")) == wanted { return true }
+        if chain_bool(chain, name, native.on(name)) == wanted { return true }
     }
     false
 }
@@ -88,10 +84,13 @@ priv fn class_allows(chain: Vec<ChainLink>, condition: str) -> bool {
 fn unsent_fields(chain: Vec<ChainLink>, layout: RepLayout) -> Vec<u64> {
     let out = Vec.new<u64>()
     if chain.is_empty() { return out }
+    // A raft inherits the creature layout, but its constructor prevents uploads.
+    // Read from the native base of the oldest Blueprint, before cooked overrides.
+    let native = native_settings(blueprint_super_name(chain[chain.len() - 1u64].pkg))
     let rows = field_conditions()
     for r in 0..rows.len() {
         let sent = true
-        for c in 0..rows[r].when.len() { if !class_allows(chain, rows[r].when[c]) { sent = false } }
+        for c in 0..rows[r].when.len() { if !class_allows(chain, native, rows[r].when[c]) { sent = false } }
         if sent { continue }
         for f in 0..rows[r].fields.len() {
             if layout.property_index(rows[r].fields[f]) is .Some(at) { out.push(at) }

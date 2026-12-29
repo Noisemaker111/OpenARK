@@ -32,14 +32,19 @@ fn native_class_of(roots: ArkMapRoots, package: str) -> str needs { std.sys.Fs }
     for _ in 0..12 {
         let .Some((raw, pkg)) = open_cooked_package(roots, cur) else { break }
         let parent = parent_blueprint_package(pkg)
-        if parent.is_empty() {
-            for i in 0..pkg.exports.len() {
-                let ex = pkg.exports[i]
-                if ex.super_index < 0i32 && pkg.name(ex.object_name).ends_with("_C") { return import_object_name(pkg, ex.super_index) }
-            }
-            break
-        }
+        if parent.is_empty() { return blueprint_super_name(pkg) }
         cur = parent
+    }
+    ""
+}
+
+/// The name imported by the generated class's SuperIndex, also available
+/// when the caller already holds the complete cooked class chain.
+/// @derived UE4.5 UStruct::SuperStruct in the Blueprint export table
+fn blueprint_super_name(pkg: blood_ark_core.UassetPackage) -> str {
+    for i in 0..pkg.exports.len() {
+        let ex = pkg.exports[i]
+        if ex.super_index < 0i32 && pkg.name(ex.object_name).ends_with("_C") { return import_object_name(pkg, ex.super_index) }
     }
     ""
 }
