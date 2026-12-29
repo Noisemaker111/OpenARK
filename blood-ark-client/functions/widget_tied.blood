@@ -783,6 +783,24 @@ priv fn widget_tied_2(function: str, mut f: Frame) -> bool {
             f.put(["this.TextPadding.Bottom"], f.heard.f32(this.text_padding_bottom))
             f.give(f.heard.thing(given))
         }
+        "FString::Append" => {
+            let row1: Vec<u16> = []
+            for i in 0..f.count("this") {
+                row1.push(f.number(["this.$i"]).to_u16())
+            }
+            let this = FString { items_: row1, data: f.thing(["this#data"]), count: f.number(["this#num"]).to_i32(), room: f.number(["this#max"]).to_i32() }
+            let arg0 = f.thing(["arg0"])
+            let arg1 = f.number(["arg1"]).to_i32()
+            let given = FString.append(mut this, arg0, arg1, mut f.heard)
+            f.grow_list("this", this.items_.len())
+            for i in 0..this.items_.len() {
+                f.put(["this.$i"], "${this.items_[i]}")
+            }
+            f.put(["this#data"], f.heard.thing(this.data))
+            f.put(["this#num"], "${this.count}")
+            f.put(["this#max"], "${this.room}")
+            f.give(f.heard.thing(given))
+        }
         "FTSFActivationProxy::AddRef" => {
             let this = FTSFActivationProxy { reference_count: f.number(["this.ReferenceCount"]).to_u32() }
             let given = FTSFActivationProxy.add_ref(mut this)
@@ -877,6 +895,12 @@ priv fn widget_tied_2(function: str, mut f: Frame) -> bool {
             }
             let given = FTextLayout.get_line_view_index_for_text_location(this, arg0, arg1, arg2, this_line_models_each_text_object_at)
             f.give("${given}")
+        }
+        "FTextLayout::GetWordAt" => {
+            let this = FTextLayout {  }
+            let arg0 = FTextLocation {  }
+            let given = FTextLayout.get_word_at(this, arg0)
+            f.give("(TextSelection LocationA=(TextLocation LineIndex=${given.location_a_line_index},Offset=${given.location_a_offset}),LocationB=(TextLocation LineIndex=${given.location_b_line_index},Offset=${given.location_b_offset}))")
         }
         "FTextLayout::GetWrappingDrawWidth" => {
             let this = FTextLayout { scale: f.f32(["this.Scale"]), wrapping_width: f.f32(["this.WrappingWidth"]), margin_left: f.f32(["this.Margin.Left"]), margin_right: f.f32(["this.Margin.Right"]) }
@@ -1140,6 +1164,13 @@ priv fn widget_tied_2(function: str, mut f: Frame) -> bool {
             let given = SCompoundWidget.compute_desired_size(this, this_child_slot_widget_object, mut f.heard)
             f.give("(Vector2D X=${f.heard.f32(given.x)},Y=${f.heard.f32(given.y)})")
         }
+        _ => return false
+    }
+    true
+}
+
+priv fn widget_tied_3(function: str, mut f: Frame) -> bool {
+    match function {
         "SConstraintCanvas::GetChildren" => {
             let this = SConstraintCanvas {  }
             let given = SConstraintCanvas.get_children(this)
@@ -1150,13 +1181,6 @@ priv fn widget_tied_2(function: str, mut f: Frame) -> bool {
             let given = SCustomButtonWidget.get_border(this, mut f.heard)
             f.give(f.heard.thing(given))
         }
-        _ => return false
-    }
-    true
-}
-
-priv fn widget_tied_3(function: str, mut f: Frame) -> bool {
-    match function {
         "SCustomButtonWidget::GetCombinedPadding" => {
             let this = SCustomButtonWidget { content_padding_value_left: f.f32(["this.ContentPadding.Value.Left"]), content_padding_value_top: f.f32(["this.ContentPadding.Value.Top"]), content_padding_value_right: f.f32(["this.ContentPadding.Value.Right"]), content_padding_value_bottom: f.f32(["this.ContentPadding.Value.Bottom"]), border_padding_left: f.f32(["this.BorderPadding.Left"]), border_padding_top: f.f32(["this.BorderPadding.Top"]), border_padding_right: f.f32(["this.BorderPadding.Right"]), border_padding_bottom: f.f32(["this.BorderPadding.Bottom"]), pressed_border_padding_left: f.f32(["this.PressedBorderPadding.Left"]), pressed_border_padding_top: f.f32(["this.PressedBorderPadding.Top"]), pressed_border_padding_right: f.f32(["this.PressedBorderPadding.Right"]), pressed_border_padding_bottom: f.f32(["this.PressedBorderPadding.Bottom"]), b_is_pressed: f.bool(["this.bIsPressed"]) }
             let given = SCustomButtonWidget.get_combined_padding(this, mut f.heard)
@@ -1616,6 +1640,13 @@ priv fn widget_tied_3(function: str, mut f: Frame) -> bool {
             let given = TShaderMap_FGlobalShaderType.get_shader_t_slate_element_ps_1_0_1_0_0(this, mut f.heard)
             f.give(f.heard.thing(given))
         }
+        _ => return false
+    }
+    true
+}
+
+priv fn widget_tied_4(function: str, mut f: Frame) -> bool {
+    match function {
         "TShaderMap<FGlobalShaderType>::GetShader<TSlateElementPS<1,1,0,0,0>_>" => {
             let row1: Vec<TSetElement_TPair_FShaderType_TRefCountPtr_FShader> = []
             for i in 0..f.count("this.Shaders.Pairs.Elements.Data") {
@@ -1642,13 +1673,6 @@ priv fn widget_tied_3(function: str, mut f: Frame) -> bool {
             let given = TShaderMap_FGlobalShaderType.get_shader_t_slate_element_ps_1_1_1_0_0(this, mut f.heard)
             f.give(f.heard.thing(given))
         }
-        _ => return false
-    }
-    true
-}
-
-priv fn widget_tied_4(function: str, mut f: Frame) -> bool {
-    match function {
         "TShaderMap<FGlobalShaderType>::GetShader<TSlateElementPS<2,0,1,0,0>_>" => {
             let row1: Vec<TSetElement_TPair_FShaderType_TRefCountPtr_FShader> = []
             for i in 0..f.count("this.Shaders.Pairs.Elements.Data") {
@@ -2016,6 +2040,13 @@ priv fn widget_tied_4(function: str, mut f: Frame) -> bool {
             if this_my_menu_anchor_object.ignore_clicks_outside != was_1 { f.put(["this.MyMenuAnchor.Object.IgnoreClicksOutside"], if this_my_menu_anchor_object.ignore_clicks_outside { "T" } else { "F" }) }
             f.give("-")
         }
+        "UMovieSceneBindings::SetRootMovieScene" => {
+            let this = UMovieSceneBindings { root_movie_scene: f.thing(["this.RootMovieScene"]) }
+            let arg0 = f.thing(["arg0"])
+            UMovieSceneBindings.set_root_movie_scene(mut this, arg0, mut f.heard)
+            f.put(["this.RootMovieScene"], f.heard.thing(this.root_movie_scene))
+            f.give("-")
+        }
         "UObjectBaseUtility::IsA<UMaterialInterface>" => {
             let this = UObjectBaseUtility { class: f.thing(["this.Class"]) }
             let given = UObjectBaseUtility.is_a_u_material_interface(this, mut f.heard)
@@ -2287,6 +2318,13 @@ priv fn widget_tied_4(function: str, mut f: Frame) -> bool {
             let given = UUserWidget.get_full_screen_alignment(this)
             f.give("(Vector2D X=${f.heard.f32(given.x)},Y=${f.heard.f32(given.y)})")
         }
+        _ => return false
+    }
+    true
+}
+
+priv fn widget_tied_5(function: str, mut f: Frame) -> bool {
+    match function {
         "UUserWidget::GetFullScreenZOrder" => {
             let this = UUserWidget { viewport_z_order: f.number(["this.ViewportZOrder"]).to_i32() }
             let given = UUserWidget.get_full_screen_z_order(this)
@@ -2324,13 +2362,6 @@ priv fn widget_tied_4(function: str, mut f: Frame) -> bool {
             let given = UUserWidget.get_owning_local_player(this, every_fu_object_item, every_u_game_viewport_client, every_u_local_player, program, mut f.heard)
             f.give(f.heard.thing(given))
         }
-        _ => return false
-    }
-    true
-}
-
-priv fn widget_tied_5(function: str, mut f: Frame) -> bool {
-    match function {
         "UUserWidget::GetOwningPlayer" => {
             let this = UUserWidget { player_context_local_player_object_index: f.number(["this.PlayerContext.LocalPlayer.ObjectIndex"]).to_i32(), player_context_local_player_object_serial_number: f.number(["this.PlayerContext.LocalPlayer.ObjectSerialNumber"]).to_i32() }
             let every_fu_object_item: Map<u64, FUObjectItem> = Map.new()
@@ -2415,6 +2446,23 @@ priv fn widget_tied_5(function: str, mut f: Frame) -> bool {
             let this_full_screen_widget_weak_reference_count_reference_controller = SharedPointerInternals_FReferenceControllerState { shared_reference_count: f.number(["this.FullScreenWidget.WeakReferenceCount.ReferenceController.SharedReferenceCount"]).to_i32() }
             let given = UUserWidget.is_added_to_viewport(this, this_full_screen_widget_weak_reference_count_reference_controller)
             f.give(if given { "T" } else { "F" })
+        }
+        "UUserWidget::OnAnimationFinishedPlaying" => {
+            let row1: Vec<u64> = []
+            for i in 0..f.count("this.StoppedSequencePlayers") {
+                row1.push(f.thing(["this.StoppedSequencePlayers.$i"]))
+            }
+            let this = UUserWidget { stopped_sequence_players: row1, stopped_sequence_players_data: f.thing(["this.StoppedSequencePlayers#data"]), stopped_sequence_players_count: f.number(["this.StoppedSequencePlayers#num"]).to_i32(), stopped_sequence_players_room: f.number(["this.StoppedSequencePlayers#max"]).to_i32() }
+            let arg0 = UUMGSequencePlayer {  }
+            UUserWidget.on_animation_finished_playing(mut this, arg0, mut f.heard)
+            f.grow_list("this.StoppedSequencePlayers", this.stopped_sequence_players.len())
+            for i in 0..this.stopped_sequence_players.len() {
+                f.put(["this.StoppedSequencePlayers.$i"], f.heard.thing(this.stopped_sequence_players[i]))
+            }
+            f.put(["this.StoppedSequencePlayers#data"], f.heard.thing(this.stopped_sequence_players_data))
+            f.put(["this.StoppedSequencePlayers#num"], "${this.stopped_sequence_players_count}")
+            f.put(["this.StoppedSequencePlayers#max"], "${this.stopped_sequence_players_room}")
+            f.give("-")
         }
         "UUserWidget::PostInitProperties" => {
             let this = UUserWidget { components_data: f.thing(["this.Components#data"]), components_count: f.number(["this.Components#num"]).to_i32(), components_room: f.number(["this.Components#max"]).to_i32() }
@@ -2512,6 +2560,12 @@ priv fn widget_tied_5(function: str, mut f: Frame) -> bool {
             let this_my_widget_weak_reference_count_reference_controller = SharedPointerInternals_FReferenceControllerState { shared_reference_count: f.number(["this.MyWidget.WeakReferenceCount.ReferenceController.SharedReferenceCount"]).to_i32() }
             let given = UWidget.is_hovered(this, this_my_gc_widget_object, this_my_gc_widget_weak_reference_count_reference_controller, this_my_widget_object, mut this_my_widget_weak_reference_count_reference_controller, mut f.heard)
             f.put(["this.MyWidget.WeakReferenceCount.ReferenceController.SharedReferenceCount"], "${this_my_widget_weak_reference_count_reference_controller.shared_reference_count}")
+            f.give(if given { "T" } else { "F" })
+        }
+        "UWidget::Modify" => {
+            let this = UWidget { slot: f.thing(["this.Slot"]) }
+            let arg0 = f.bool(["arg0"])
+            let given = UWidget.modify(this, arg0, mut f.heard)
             f.give(if given { "T" } else { "F" })
         }
         "UWidget::SetIsDesignTime" => {
