@@ -678,6 +678,17 @@ class Function:
                     stack.extend(x for x in n.a if hasattr(x, "op"))
             return seen
 
+        temp_cache = {}
+        def has_temp(n):
+            if n.w != 64:
+                return False
+            if n in temp_cache:
+                return temp_cache[n]
+            res = n.op == "ptr" and (n.a[0] == "stack" or n.a[0].startswith("heap")) or (
+                n.op in ("ite", "add") and any(hasattr(x, "op") and has_temp(x) for x in n.a))
+            temp_cache[n] = res
+            return res
+
         def block(told, ends, known):
             """Statements in ARK's order, each value that is needed twice named as soon as it is known."""
             out = []
@@ -687,7 +698,7 @@ class Function:
                 near = reach(rest, ends)
                 for n in order:
                     if n in near and (uses[n] > 1 or n in steps or n.op == "elem" and n.a[0] in put_bases) and level[n] <= known and n.op not in ("leaf", "const", "ptr", "ext", "cat", "not", "unk", "unseen", "var", "class", "function", "property", "struct", "struct_ops", "child", "property_class", "gmalloc", "block", "named", "pair", "sext") \
-                            and (n, view(n)) not in w.named:
+                            and not has_temp(n) and (n, view(n)) not in w.named:
                         text = getattr(w, view(n))(n)
                         self.lets += 1
                         out.append(f"let v{self.lets} = {bare(text)}")
@@ -951,7 +962,7 @@ class Function:
         escaped = name.replace("$", "$$")
         if not args and name.endswith(")"):
             return f'heard.call("{escaped}")'
-        return f'heard.call("{escaped}(' + ",".join("${" + self.shown(w, t, v) + "}" for t, v in args) + ')")'
+        return f'heard.call("{escaped}(' + ",".join("${" + self.shown(w, t, v, name.startswith(">")) + "}" for t, v in args) + ')")'
 
     def event(self, n):
         events = self.made.reader.events
@@ -980,6 +991,8 @@ class Function:
                     return "${if " + bare(w.as_kind(value, leaf)) + ' { "T" } else { "F" }}'
                 return "${" + w.as_kind(value, leaf) + "}"
             if path + "#num" in told:
+                if t == "FString" and path + "#data" in told and told[path + "#data"][1].op == "text":
+                    return "s" + quoted(told[path + "#data"][1].a[0]).replace("\\", "\\\\").replace('"', '\\"').replace("$", "$$") + ";"
                 if is_const(told[path + "#num"][1], 0):
                     return "s;" if t == "FString" else "[]"
                 raise NotPlain("hands an event a list")
@@ -994,7 +1007,12 @@ class Function:
                 yield name, decl.split(name + " : ")[0] if " : " in decl else decl.removesuffix(name).strip()
         return f'"@stack{0x10000 - at};{{' + ",".join(name + "=" + spelled(t, "." + name) for name, t in fields(kind) if name != "ReturnValue") + '}"'
 
-    def shown(self, w, t, v):
+    def has_temp_ptr(self, n):
+        if n.op == "ptr":
+            return n.a[0] == "stack" or n.a[0].startswith("heap")
+        return n.op in ("ite", "add") and any(hasattr(x, "op") and self.has_temp_ptr(x) for x in n.a)
+
+    def shown(self, w, t, v, private=False):
         if v.op in ("struct", "struct_ops", "child"):
             name, *_, (_, fields) = self.made.reader.events.structures[0][v.a[0]]
             if v.op == "child":
@@ -1016,10 +1034,18 @@ class Function:
         if v.op == "unseen":
             return '"~"'
         if v.op == "unk":
+            if private:
+                return '"~"'
             raise NotPlain("hands on something undefined")
         if t.endswith(("*", "&")) or t == "std::nullptr_t":
             if v.op == "ptr" and v.a[0] == "stack":
                 return f'"@stack{0x10000 - v.a[1]};"'
+            if v.op == "ptr" and v.a[0].startswith("heap"):
+                return '"@heap;"'
+            if v.op == "add" and v.a[0].op == "ptr" and v.a[0].a[0].startswith("heap"):
+                return '"@heap;"'
+            if v.op == "ite" and self.has_temp_ptr(v):
+                return f"(if {bare(w.b(v.a[0]))} {{ {self.shown(w, t, v.a[1], private)} }} else {{ {self.shown(w, t, v.a[2], private)} }})"
             return f"heard.thing({w.u(v)})"
         leaves = self.made.places.of(t)
         if len(leaves) != 1 or not simple(leaves[0]):
@@ -1031,6 +1057,9 @@ class Function:
             return f"heard.{k}({w.f(v)})"
         if k == "bool":
             return f'(if {w.as_kind(v, leaves[0])} {{ "T" }} else {{ "F" }})'
+        inner = v.a[0] if v.op == "ext" else v
+        if inner.op == "ptr" and (inner.a[0] == "stack" or inner.a[0].startswith("heap")):
+            return f'"@stack{0x10000 - inner.a[1]};"' if inner.a[0] == "stack" else '"@heap;"'
         return f'"${{{w.as_kind(v, leaves[0])}}}"'
 
     def shown_struct(self, w, t, v):
