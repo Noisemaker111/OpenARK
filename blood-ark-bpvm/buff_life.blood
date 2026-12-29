@@ -88,6 +88,9 @@ fn MemoryHost.know_buff_classes(mut host: MemoryHost) {
     for i in 0..pc_ones.len() { pc.defaults.push(PropertyEntry { name: pc_ones[i].clone(), val: .Float(1.0f32) }) }
     pc.defaults.push(PropertyEntry { name: "BPTimerServerMin", val: .Float(2.5f32) })
     pc.defaults.push(PropertyEntry { name: "BPTimerServerMax", val: .Float(5.0f32) })
+    pc.defaults.push(PropertyEntry { name: "BPTimerNonDedicatedMin", val: .Float(0.25f32) })
+    pc.defaults.push(PropertyEntry { name: "BPTimerNonDedicatedMax", val: .Float(0.5f32) })
+    pc.defaults.push(PropertyEntry { name: "ClientLocationInterpSpeed", val: .Float(5.0f32) })
     pc.defaults.push(PropertyEntry { name: "bCanBeDamaged", val: .Bool(true) })
     pc.defaults.push(PropertyEntry { name: "bCollectVictimItems", val: .Bool(true) })
     pc.defaults.push(PropertyEntry { name: "bDeathUseRagdoll", val: .Bool(true) })
