@@ -58,6 +58,19 @@ pub struct BuffExtraRules {
     /// Timeline template summary.
     pub timeline_length: f32
     pub timeline_validated_wired: bool
+    /// Companion, grappled-tether, shadow and buried/wander buff rules.
+    pub deactivated_sound_only_local: bool
+    pub disable_bloom: bool
+    pub force_allow_while_buried: bool
+    pub use_override_final_wander: bool
+    pub companion_view_dot: f32
+    pub cast_dynamic_shadow: bool
+    pub cast_static_shadow: bool
+    pub grappled_tether_limit_below: f32
+    pub grappled_force_fall_impulse: f32
+    pub grapple_velocity_max: f32
+    pub grapple_swing_speed: f32
+    pub grapple_dir_dot_delta: f32
 }
 
 /// Native defaults for `APrimalBuff` and `APrimalEmitterSpawnable`.
@@ -110,6 +123,18 @@ pub fn BuffExtraRules.native() -> BuffExtraRules {
         force_tick_pose_in_range: false,
         timeline_length: 0.0f32,
         timeline_validated_wired: false,
+        deactivated_sound_only_local: false,
+        disable_bloom: false,
+        force_allow_while_buried: false,
+        use_override_final_wander: false,
+        companion_view_dot: 0.0f32,
+        cast_dynamic_shadow: true,
+        cast_static_shadow: true,
+        grappled_tether_limit_below: 0.0f32,
+        grappled_force_fall_impulse: 0.0f32,
+        grapple_velocity_max: 0.0f32,
+        grapple_swing_speed: 0.0f32,
+        grapple_dir_dot_delta: 0.0f32,
     }
 }
 
@@ -123,6 +148,12 @@ pub struct BuffAssetRefs {
     pub float_tracks_count: u64
     pub linear_color_tracks_count: u64
     pub has_timeline_guid: bool
+    pub default_reaction_anim_tex: str
+    pub hud_overlay_tooltip_ext: str
+    pub final_boss_easy: str
+    pub final_boss_med: str
+    pub final_boss_hard: str
+    pub final_boss_flow_test: str
 }
 
 /// Loads `BuffExtraRules` from a cooked `APrimalBuff` / `APrimalEmitterSpawnable` class chain.
@@ -177,6 +208,18 @@ pub fn read_buff_extra_rules(chain: Vec<ChainLink>) -> BuffExtraRules {
         force_tick_pose_in_range: chain_mark(chain, "bForceTickPoseWithinRange", n.force_tick_pose_in_range),
         timeline_length: chain_f32(chain, "TimelineLength", 0i32, n.timeline_length),
         timeline_validated_wired: chain_mark(chain, "bValidatedAsWired", n.timeline_validated_wired),
+        deactivated_sound_only_local: chain_mark(chain, "bDeactivatedSoundOnlyLocal", n.deactivated_sound_only_local),
+        disable_bloom: chain_mark(chain, "bDisableBloom", n.disable_bloom),
+        force_allow_while_buried: chain_mark(chain, "bForceAllowWhileBuried", n.force_allow_while_buried),
+        use_override_final_wander: chain_mark(chain, "bUseBuffOverrideFinalWanderLocation", n.use_override_final_wander),
+        companion_view_dot: chain_f32(chain, "CompanionViewDot", 0i32, n.companion_view_dot),
+        cast_dynamic_shadow: chain_mark(chain, "bCastDynamicShadow", n.cast_dynamic_shadow),
+        cast_static_shadow: chain_mark(chain, "bCastStaticShadow", n.cast_static_shadow),
+        grappled_tether_limit_below: chain_f32(chain, "AtTetherLimitBelowDistFromEnd", 0i32, n.grappled_tether_limit_below),
+        grappled_force_fall_impulse: chain_f32(chain, "ForceFallingStateImpulse", 0i32, n.grappled_force_fall_impulse),
+        grapple_velocity_max: chain_f32(chain, "GrappleVelocityMAX", 0i32, n.grapple_velocity_max),
+        grapple_swing_speed: chain_f32(chain, "OwnerInput_SwingSpeed", 0i32, n.grapple_swing_speed),
+        grapple_dir_dot_delta: chain_f32(chain, "RequiredDirToSurfaceDotDeltaToUpdate", 0i32, n.grapple_dir_dot_delta),
     }
 }
 
@@ -196,6 +239,12 @@ pub fn read_buff_asset_refs(chain: Vec<ChainLink>) -> BuffAssetRefs {
         float_tracks_count: ft,
         linear_color_tracks_count: lct,
         has_timeline_guid: chain_value(chain, "TimelineGuid", 0i32).is_some(),
+        default_reaction_anim_tex: chain_object(chain, "DefaultReactionAnimtexture"),
+        hud_overlay_tooltip_ext: chain_object(chain, "HUDOverlayToolTipWidgetExtended"),
+        final_boss_easy: chain_object(chain, "FinalBossFightEasy"),
+        final_boss_med: chain_object(chain, "FinalBossFightMed"),
+        final_boss_hard: chain_object(chain, "FinalBossFightHard"),
+        final_boss_flow_test: chain_object(chain, "FinalBossFightFlowTest"),
     }
 }
 

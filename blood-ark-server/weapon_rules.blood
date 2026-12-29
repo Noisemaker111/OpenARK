@@ -65,6 +65,34 @@ pub struct WeaponRules {
     pub fire_shake_spread_exp: f32
     pub fire_shake_spread_mult_lt: f32
     pub fire_shake_spread_exp_lt: f32
+    /// Wave-2 grenade, alt-fire, projectile lock-on, placer, bow & camera-shake rules.
+    pub scope_crosshair_size: f32
+    pub use_lock_on: bool
+    pub alt_fire_does_melee: bool
+    pub can_alt_fire: bool
+    pub disable_weapon_crosshair: bool
+    pub melee_alt_on_normal_fire: bool
+    pub max_grenade_life: f32
+    pub grenade_use_bp_speed: bool
+    pub dont_cook_grenade: bool
+    pub use_hide_proj_anim_events: bool
+    pub laser_is_owner_weapon: bool
+    pub use_equip_no_ammo_anim: bool
+    pub use_unequip_no_ammo_anim: bool
+    pub use_fire_shake_scale: bool
+    pub reload_shake_speed_scale: f32
+    pub melee_shake_speed_scale: f32
+    pub server_max_proj_angle_error: f32
+    pub primary_fire_does_melee: bool
+    pub use_bp_spawn_melee_fx: bool
+    pub melee_hit_capture_dermis: bool
+    pub bp_client_check_can_fire: bool
+    pub direct_targeting_to_alt_fire: bool
+    pub direct_primary_to_alt_fire: bool
+    pub direct_targeting_to_primary: bool
+    pub attach_arrow_to_mesh_3p: bool
+    pub placer_use_anim_notify: bool
+    pub placer_consume_item_ammo: bool
 }
 
 /// Native defaults for `AShooterWeapon` and subclasses.
@@ -123,6 +151,33 @@ pub fn WeaponRules.native() -> WeaponRules {
         fire_shake_spread_exp: 1.0f32,
         fire_shake_spread_mult_lt: 1.0f32,
         fire_shake_spread_exp_lt: 1.0f32,
+        scope_crosshair_size: 1.0f32,
+        use_lock_on: false,
+        alt_fire_does_melee: false,
+        can_alt_fire: false,
+        disable_weapon_crosshair: false,
+        melee_alt_on_normal_fire: false,
+        max_grenade_life: 0.0f32,
+        grenade_use_bp_speed: false,
+        dont_cook_grenade: false,
+        use_hide_proj_anim_events: false,
+        laser_is_owner_weapon: false,
+        use_equip_no_ammo_anim: false,
+        use_unequip_no_ammo_anim: false,
+        use_fire_shake_scale: false,
+        reload_shake_speed_scale: 1.0f32,
+        melee_shake_speed_scale: 1.0f32,
+        server_max_proj_angle_error: 0.0f32,
+        primary_fire_does_melee: false,
+        use_bp_spawn_melee_fx: false,
+        melee_hit_capture_dermis: false,
+        bp_client_check_can_fire: false,
+        direct_targeting_to_alt_fire: false,
+        direct_primary_to_alt_fire: false,
+        direct_targeting_to_primary: false,
+        attach_arrow_to_mesh_3p: false,
+        placer_use_anim_notify: false,
+        placer_consume_item_ammo: false,
     }
 }
 
@@ -158,6 +213,24 @@ pub struct WeaponAssetRefs {
     pub max_pull_camera_shake: str
     pub trail_target_param: str
     pub has_fpv_immobilized_rot: bool
+    pub quick_throw_anim: str
+    pub prepare_throw_anim: str
+    pub overcook_hurt_anim: str
+    pub grenade_bone_name: str
+    pub fpv_muzzle_offset: Vec3
+    pub fpv_accessory_toggle: str
+    pub tpv_accessory_toggle: str
+    pub weapon_mesh_3p_fire_anim: str
+    pub equip_no_ammo_clip_anim: str
+    pub unequip_no_ammo_clip_anim: str
+    pub partial_reload_anim: str
+    pub weapon_break_anim: str
+    pub proj_attach_point_3p: str
+    pub mesh_1p_proj_bone_name: str
+    pub arrow_attach_point_3p: str
+    pub arrow_on_weapon_attach_3p: str
+    pub explosive_bone_name: str
+    pub item_attach_point_3p: str
 }
 
 /// Loads `WeaponRules` from a cooked `AShooterWeapon` class chain.
@@ -218,6 +291,33 @@ pub fn read_weapon_rules(chain: Vec<ChainLink>) -> WeaponRules {
         fire_shake_spread_exp: chain_f32(chain, "FireCameraShakeSpreadScaleExponent", 0i32, n.fire_shake_spread_exp),
         fire_shake_spread_mult_lt: chain_f32(chain, "FireCameraShakeSpreadScaleMultiplierLessThan", 0i32, n.fire_shake_spread_mult_lt),
         fire_shake_spread_exp_lt: chain_f32(chain, "FireCameraShakeSpreadScaleExponentLessThan", 0i32, n.fire_shake_spread_exp_lt),
+        scope_crosshair_size: chain_f32(chain, "ScopeCrosshairSize", 0i32, n.scope_crosshair_size),
+        use_lock_on: chain_mark(chain, "bUseLockOn", n.use_lock_on),
+        alt_fire_does_melee: chain_mark(chain, "bAltFireDoesMeleeAttack", n.alt_fire_does_melee),
+        can_alt_fire: chain_mark(chain, "bCanAltFire", n.can_alt_fire),
+        disable_weapon_crosshair: chain_mark(chain, "bDisableWeaponCrosshair", n.disable_weapon_crosshair),
+        melee_alt_on_normal_fire: chain_mark(chain, "bUseAltFireOnNormalFire", n.melee_alt_on_normal_fire),
+        max_grenade_life: chain_f32(chain, "MaxGrenadeLife", 0i32, n.max_grenade_life),
+        grenade_use_bp_speed: chain_mark(chain, "bUseBlueprintSpeed", n.grenade_use_bp_speed),
+        dont_cook_grenade: chain_mark(chain, "bDontCookGrenade", n.dont_cook_grenade),
+        use_hide_proj_anim_events: chain_mark(chain, "bUseHideProjectileAnimEvents", n.use_hide_proj_anim_events),
+        laser_is_owner_weapon: chain_mark(chain, "bIsOwnerWeapon", n.laser_is_owner_weapon),
+        use_equip_no_ammo_anim: chain_mark(chain, "bUseEquipNoAmmoClipAnim", n.use_equip_no_ammo_anim),
+        use_unequip_no_ammo_anim: chain_mark(chain, "bUseUnequipNoAmmoClipAnim", n.use_unequip_no_ammo_anim),
+        use_fire_shake_scale: chain_mark(chain, "bUseFireCameraShakeScale", n.use_fire_shake_scale),
+        reload_shake_speed_scale: chain_f32(chain, "ReloadCameraShakeSpeedScale", 0i32, n.reload_shake_speed_scale),
+        melee_shake_speed_scale: chain_f32(chain, "MeleeCameraShakeSpeedScale", 0i32, n.melee_shake_speed_scale),
+        server_max_proj_angle_error: chain_f32(chain, "ServerMaxProjectileAngleError", 0i32, n.server_max_proj_angle_error),
+        primary_fire_does_melee: chain_mark(chain, "bPrimaryFireDoesMeleeAttack", n.primary_fire_does_melee),
+        use_bp_spawn_melee_fx: chain_mark(chain, "bUseBPSpawnMeleeEffects", n.use_bp_spawn_melee_fx),
+        melee_hit_capture_dermis: chain_mark(chain, "bMeleeHitCaptureDermis", n.melee_hit_capture_dermis),
+        bp_client_check_can_fire: chain_mark(chain, "bBPDoClientCheckCanFire", n.bp_client_check_can_fire),
+        direct_targeting_to_alt_fire: chain_mark(chain, "bDirectTargetingToAltFire", n.direct_targeting_to_alt_fire),
+        direct_primary_to_alt_fire: chain_mark(chain, "bDirectPrimaryFireToAltFire", n.direct_primary_to_alt_fire),
+        direct_targeting_to_primary: chain_mark(chain, "bDirectTargetingToPrimaryFire", n.direct_targeting_to_primary),
+        attach_arrow_to_mesh_3p: chain_mark(chain, "bAttachArrowToWeaponMesh3P", n.attach_arrow_to_mesh_3p),
+        placer_use_anim_notify: chain_mark(chain, "bUseAnimNotifyToPlaceStructure", n.placer_use_anim_notify),
+        placer_consume_item_ammo: chain_mark(chain, "bPlacingStructureConsumeItemAmmo", n.placer_consume_item_ammo),
     }
 }
 
@@ -254,6 +354,24 @@ pub fn read_weapon_asset_refs(chain: Vec<ChainLink>) -> WeaponAssetRefs {
         max_pull_camera_shake: chain_object(chain, "MaxPullCameraShake"),
         trail_target_param: match chain_value(chain, "TrailTargetParam", 0i32) { .Some((c, .Name { v })) => chain[c].pkg.name(v), _ => "" },
         has_fpv_immobilized_rot: chain_value(chain, "FPVImmobilizedRotationOffset", 0i32).is_some(),
+        quick_throw_anim: chain_object(chain, "QuickThrowAnim"),
+        prepare_throw_anim: chain_object(chain, "PrepareThrowAnim"),
+        overcook_hurt_anim: chain_object(chain, "OvercookHurtAnim"),
+        grenade_bone_name: match chain_value(chain, "GrenadeBoneName", 0i32) { .Some((c, .Name { v })) => chain[c].pkg.name(v), _ => "" },
+        fpv_muzzle_offset: chain_vec3(chain, "FPVMuzzleLocationOffset"),
+        fpv_accessory_toggle: chain_object(chain, "FPVAccessoryToggleComponent"),
+        tpv_accessory_toggle: chain_object(chain, "TPVAccessoryToggleComponent"),
+        weapon_mesh_3p_fire_anim: chain_object(chain, "WeaponMesh3PFireAnim"),
+        equip_no_ammo_clip_anim: chain_object(chain, "EquipNoAmmoClipAnim"),
+        unequip_no_ammo_clip_anim: chain_object(chain, "UnequipNoAmmoClipAnim"),
+        partial_reload_anim: chain_object(chain, "PartialReloadAnim"),
+        weapon_break_anim: chain_object(chain, "WeaponBreakAnim"),
+        proj_attach_point_3p: match chain_value(chain, "ProjectileAttachPoint3P", 0i32) { .Some((c, .Name { v })) => chain[c].pkg.name(v), _ => "" },
+        mesh_1p_proj_bone_name: match chain_value(chain, "Mesh1PProjectileBoneName", 0i32) { .Some((c, .Name { v })) => chain[c].pkg.name(v), _ => "" },
+        arrow_attach_point_3p: match chain_value(chain, "ArrowAttachPoint3P", 0i32) { .Some((c, .Name { v })) => chain[c].pkg.name(v), _ => "" },
+        arrow_on_weapon_attach_3p: match chain_value(chain, "ArrowOnWeaponAttachPoint3P", 0i32) { .Some((c, .Name { v })) => chain[c].pkg.name(v), _ => "" },
+        explosive_bone_name: match chain_value(chain, "ExplosiveBoneName", 0i32) { .Some((c, .Name { v })) => chain[c].pkg.name(v), _ => "" },
+        item_attach_point_3p: match chain_value(chain, "ItemAttachPoint3P", 0i32) { .Some((c, .Name { v })) => chain[c].pkg.name(v), _ => "" },
     }
 }
 

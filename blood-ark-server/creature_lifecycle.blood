@@ -82,6 +82,43 @@ pub struct CreatureLifecycle {
     pub client_rot_interp_speed: f32
     pub snapshot_scale: f32
     pub tpv_camera_offset_mult: f32
+    /// Taming, claiming, water death, fleeing, dragging and IK/HUD metadata.
+    pub auto_tameable: bool
+    pub wild_baby_age_weight: f32
+    pub maintain_horiz_ground_vel: bool
+    pub slope_bias_max_capsule_pct: f32
+    pub only_tick_rendered_keep_dedi: bool
+    pub use_bp_notify_bumped: bool
+    pub deprecate_dino: bool
+    pub use_bp_custom_relevant: bool
+    pub check_bp_allow_claiming: bool
+    pub wild_allow_target_neutral_structs: bool
+    pub footsteps_max_range: f32
+    pub melee_blocked_by_stationary: bool
+    pub component_mass_scale: f32
+    pub unsubmerged_water_mode: u8
+    pub retain_carried_on_dismount: bool
+    pub max_drag_distance: f32
+    pub use_poop_anim_notify: bool
+    pub ragdoll_death_impulse_scaler: f32
+    pub ragdoll_retain_anims: bool
+    pub force_draw_hud: bool
+    pub draw_health_bar: bool
+    pub can_push_others: bool
+    pub break_flee_health_pct: f32
+    pub die_if_left_water: bool
+    pub effector_interp_speed: f32
+    pub require_accel_for_controller_rot: bool
+    pub use_custom_health_bar_color: bool
+    pub use_bp_override_floating_hud: bool
+    pub use_bp_tamed_tick: bool
+    pub use_bp_override_access_inv: bool
+    pub tpv_structure_placing_height_mult: f32
+    pub always_update_aim_offset: bool
+    pub dist_from_ground_start_ik: f32
+    pub dist_from_ground_start_ik_bias: f32
+    pub force_simple_ik: bool
+    pub leg_limit_ratio_cyl_height: f32
 }
 
 /// Native constructor defaults from `APrimalCharacter` and `APrimalDinoCharacter`.
@@ -155,6 +192,42 @@ pub fn CreatureLifecycle.native() -> CreatureLifecycle {
         client_rot_interp_speed: 10.0f32,
         snapshot_scale: 1.0f32,
         tpv_camera_offset_mult: 1.0f32,
+        auto_tameable: false,
+        wild_baby_age_weight: 0.0f32,
+        maintain_horiz_ground_vel: true,
+        slope_bias_max_capsule_pct: 0.0f32,
+        only_tick_rendered_keep_dedi: false,
+        use_bp_notify_bumped: false,
+        deprecate_dino: false,
+        use_bp_custom_relevant: false,
+        check_bp_allow_claiming: false,
+        wild_allow_target_neutral_structs: false,
+        footsteps_max_range: 0.0f32,
+        melee_blocked_by_stationary: false,
+        component_mass_scale: 1.0f32,
+        unsubmerged_water_mode: MODE_WALKING,
+        retain_carried_on_dismount: false,
+        max_drag_distance: 0.0f32,
+        use_poop_anim_notify: false,
+        ragdoll_death_impulse_scaler: 1.0f32,
+        ragdoll_retain_anims: false,
+        force_draw_hud: false,
+        draw_health_bar: false,
+        can_push_others: true,
+        break_flee_health_pct: 0.0f32,
+        die_if_left_water: false,
+        effector_interp_speed: 0.0f32,
+        require_accel_for_controller_rot: false,
+        use_custom_health_bar_color: false,
+        use_bp_override_floating_hud: false,
+        use_bp_tamed_tick: false,
+        use_bp_override_access_inv: false,
+        tpv_structure_placing_height_mult: 1.0f32,
+        always_update_aim_offset: false,
+        dist_from_ground_start_ik: 0.0f32,
+        dist_from_ground_start_ik_bias: 0.0f32,
+        force_simple_ik: false,
+        leg_limit_ratio_cyl_height: 0.0f32,
     }
 }
 
@@ -179,6 +252,16 @@ pub struct CreatureAssetRefs {
     pub targetable_damage_fx_phys_mat: str
     pub ik_legs_count: u64
     pub has_shape_color: bool
+    pub tamed_ai_controller_override: str
+    pub attack_los_socket_name: str
+    pub drag_bone_name: str
+    pub hide_bone_names_count: u64
+    pub sleep_consume_food_anim: str
+    pub jump_anim: str
+    pub start_riding_anim_override: str
+    pub stop_riding_anim_override: str
+    pub attack_offset: Vec3
+    pub floating_hud_world_offset: Vec3
 }
 
 /// Reads cooked water movement mode (`DefaultWaterMovementMode`), defaulting to `MODE_SWIMMING`.
@@ -263,6 +346,42 @@ pub fn read_creature_lifecycle(body: Vec<ChainLink>, movement: ClassSettings) ->
         client_rot_interp_speed: chain_f32(body, "ClientRotationInterpSpeed", 0i32, n.client_rot_interp_speed),
         snapshot_scale: chain_f32(body, "SnapshotScale", 0i32, n.snapshot_scale),
         tpv_camera_offset_mult: chain_f32(body, "TPVCameraOffsetMultiplier", 0i32, n.tpv_camera_offset_mult),
+        auto_tameable: chain_mark(body, "bAutoTameable", n.auto_tameable),
+        wild_baby_age_weight: chain_f32(body, "WildBabyAgeWeight", 0i32, n.wild_baby_age_weight),
+        maintain_horiz_ground_vel: movement.on("bMaintainHorizontalGroundVelocity"),
+        slope_bias_max_capsule_pct: chain_f32(body, "SlopeBiasForMaxCapsulePercent", 0i32, n.slope_bias_max_capsule_pct),
+        only_tick_rendered_keep_dedi: chain_mark(body, "bOnlyTickWhenRenderedDontDisableOnDedicatedServer", n.only_tick_rendered_keep_dedi),
+        use_bp_notify_bumped: chain_mark(body, "bUseBPNotifyBumpedByPawn", n.use_bp_notify_bumped),
+        deprecate_dino: chain_mark(body, "bDeprecateDino", n.deprecate_dino),
+        use_bp_custom_relevant: chain_mark(body, "bUseBPCustomIsRelevantForClient", n.use_bp_custom_relevant),
+        check_bp_allow_claiming: chain_mark(body, "bCheckBPAllowClaiming", n.check_bp_allow_claiming),
+        wild_allow_target_neutral_structs: chain_mark(body, "bWildAllowTargetingNeutralStructures", n.wild_allow_target_neutral_structs),
+        footsteps_max_range: chain_f32(body, "FootstepsMaxRange", 0i32, n.footsteps_max_range),
+        melee_blocked_by_stationary: chain_mark(body, "bMeleeSwingDamageBlockedByAllStationaryObjects", n.melee_blocked_by_stationary),
+        component_mass_scale: chain_f32(body, "ComponentMassScale", 0i32, n.component_mass_scale),
+        unsubmerged_water_mode: if chain_count(body, "UnSubmergedWaterMovementMode", 1i32) == 3i32 { MODE_SWIMMING } else { MODE_WALKING },
+        retain_carried_on_dismount: chain_mark(body, "bRetainCarriedCharacterOnDismount", n.retain_carried_on_dismount),
+        max_drag_distance: chain_f32(body, "MaxDragDistance", 0i32, n.max_drag_distance),
+        use_poop_anim_notify: chain_mark(body, "bUsePoopAnimationNotify", n.use_poop_anim_notify),
+        ragdoll_death_impulse_scaler: chain_f32(body, "RagdollDeathImpulseScaler", 0i32, n.ragdoll_death_impulse_scaler),
+        ragdoll_retain_anims: chain_mark(body, "bRagdollRetainAnimations", n.ragdoll_retain_anims),
+        force_draw_hud: chain_mark(body, "bForceDrawHUD", n.force_draw_hud),
+        draw_health_bar: chain_mark(body, "bDrawHealthBar", n.draw_health_bar),
+        can_push_others: chain_mark(body, "bCanPushOthers", n.can_push_others),
+        break_flee_health_pct: chain_f32(body, "BreakFleeHealthPercentage", 0i32, n.break_flee_health_pct),
+        die_if_left_water: chain_mark(body, "bDieIfLeftWater", n.die_if_left_water),
+        effector_interp_speed: chain_f32(body, "EffectorInterpSpeed", 0i32, n.effector_interp_speed),
+        require_accel_for_controller_rot: movement.on("bRequireAccelerationForUseControllerDesiredRotation"),
+        use_custom_health_bar_color: chain_mark(body, "bUseCustomHealthBarColor", n.use_custom_health_bar_color),
+        use_bp_override_floating_hud: chain_mark(body, "bUseBPOverrideFloatingHUDLocation", n.use_bp_override_floating_hud),
+        use_bp_tamed_tick: chain_mark(body, "bUseBPTamedTick", n.use_bp_tamed_tick),
+        use_bp_override_access_inv: chain_mark(body, "bUseBPOverrideAccessInventoryInput", n.use_bp_override_access_inv),
+        tpv_structure_placing_height_mult: chain_f32(body, "TPVStructurePlacingHeightMultiplier", 0i32, n.tpv_structure_placing_height_mult),
+        always_update_aim_offset: chain_mark(body, "bAlwaysUpdateAimOffsetInterpolation", n.always_update_aim_offset),
+        dist_from_ground_start_ik: chain_f32(body, "DistanceFromGroundToStartIK", 0i32, n.dist_from_ground_start_ik),
+        dist_from_ground_start_ik_bias: chain_f32(body, "DistanceFromGroundToStartIKBias", 0i32, n.dist_from_ground_start_ik_bias),
+        force_simple_ik: chain_mark(body, "bForceSimpleIK", n.force_simple_ik),
+        leg_limit_ratio_cyl_height: chain_f32(body, "LegLimitRatioFromCylinderHeight", 0i32, n.leg_limit_ratio_cyl_height),
     }
 }
 
@@ -291,6 +410,16 @@ pub fn read_creature_asset_refs(body: Vec<ChainLink>) -> CreatureAssetRefs {
         targetable_damage_fx_phys_mat: chain_object(body, "TargetableDamageFXDefaultPhysMaterial"),
         ik_legs_count: match chain_value(body, "IkLegs", 0i32) { .Some((_, .Array { items })) => items.len(), _ => 0u64 },
         has_shape_color: chain_value(body, "ShapeColor", 0i32).is_some(),
+        tamed_ai_controller_override: chain_object(body, "TamedAIControllerOverride"),
+        attack_los_socket_name: match chain_value(body, "AttackLineOfSightMeshSocketName", 0i32) { .Some((c, .Name { v })) => body[c].pkg.name(v), _ => "" },
+        drag_bone_name: match chain_value(body, "DragBoneName", 0i32) { .Some((c, .Name { v })) => body[c].pkg.name(v), _ => "" },
+        hide_bone_names_count: match chain_value(body, "HideBoneNames", 0i32) { .Some((_, .Array { items })) => items.len(), _ => 0u64 },
+        sleep_consume_food_anim: chain_object(body, "SleepConsumeFoodAnim"),
+        jump_anim: chain_object(body, "JumpAnim"),
+        start_riding_anim_override: chain_object(body, "StartRidingAnimOverride"),
+        stop_riding_anim_override: chain_object(body, "StopRidingAnimOverride"),
+        attack_offset: chain_vec3(body, "AttackOffset"),
+        floating_hud_world_offset: chain_vec3(body, "FloatingHUDTextWorldOffset"),
     }
 }
 

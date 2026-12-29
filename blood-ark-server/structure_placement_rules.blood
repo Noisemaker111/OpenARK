@@ -89,6 +89,45 @@ pub struct StructurePlacementRules {
     pub pause_anims: bool
     pub timeline_loop: bool
     pub text_horizontal_align: i32
+    /// Wave-2 structure, container, prevention-zone, pipe, elevator, ladder & actor rules.
+    pub prevent_toggle_activation: bool
+    pub use_bp_fuel_mult: bool
+    pub trace_thru_encroachment: bool
+    pub use_bp_updated_health: bool
+    pub use_bp_snap_rotation: bool
+    pub override_attached_max_support_2d: f32
+    pub hide_auto_activate_toggle: bool
+    pub is_ammo_container: bool
+    pub supply_crate_applied_buff: bool
+    pub arrow_size: f32
+    pub climbable: bool
+    pub is_flippable: bool
+    pub prevent_basing_allow_step_up: bool
+    pub force_allow_in_prevention_vols: bool
+    pub exclude_in_structures_radius: f32
+    pub dont_override_collision_profile: bool
+    pub is_water_pipe: bool
+    pub can_ever_affect_nav: bool
+    pub bp_draw_preview_hud: bool
+    pub absolute_take_anything_ground: bool
+    pub allow_in_regular_prevention: bool
+    pub disable_on_electric_storm: bool
+    pub prevent_attached_children: bool
+    pub net_priority: f32
+    pub door_force_open_out: bool
+    pub force_ground_for_foundation: bool
+    pub bp_container_active_health_dec: bool
+    pub sp_fuel_intervals_mult: f32
+    pub use_bp_override_target_loc: bool
+    pub use_bp_info_from_consumed_item: bool
+    pub use_bp_multi_use_center_text: bool
+    pub elevator_down_obstruction_len: f32
+    pub text_vertical_align: i32
+    pub elevator_use_bp_stopped: bool
+    pub use_alt_collision_channel: bool
+    pub force_floor_collision_group: bool
+    pub crop_allow_any_water_source: bool
+    pub ladder_can_retract: bool
 }
 
 /// Native defaults from `APrimalStructure` and subclasses.
@@ -171,6 +210,44 @@ pub fn StructurePlacementRules.native() -> StructurePlacementRules {
         pause_anims: false,
         timeline_loop: false,
         text_horizontal_align: 0i32,
+        prevent_toggle_activation: false,
+        use_bp_fuel_mult: false,
+        trace_thru_encroachment: false,
+        use_bp_updated_health: false,
+        use_bp_snap_rotation: false,
+        override_attached_max_support_2d: 0.0f32,
+        hide_auto_activate_toggle: false,
+        is_ammo_container: false,
+        supply_crate_applied_buff: false,
+        arrow_size: 1.0f32,
+        climbable: false,
+        is_flippable: false,
+        prevent_basing_allow_step_up: false,
+        force_allow_in_prevention_vols: false,
+        exclude_in_structures_radius: 0.0f32,
+        dont_override_collision_profile: false,
+        is_water_pipe: false,
+        can_ever_affect_nav: true,
+        bp_draw_preview_hud: false,
+        absolute_take_anything_ground: false,
+        allow_in_regular_prevention: false,
+        disable_on_electric_storm: false,
+        prevent_attached_children: false,
+        net_priority: 1.0f32,
+        door_force_open_out: false,
+        force_ground_for_foundation: false,
+        bp_container_active_health_dec: false,
+        sp_fuel_intervals_mult: 1.0f32,
+        use_bp_override_target_loc: false,
+        use_bp_info_from_consumed_item: false,
+        use_bp_multi_use_center_text: false,
+        elevator_down_obstruction_len: 0.0f32,
+        text_vertical_align: 0i32,
+        elevator_use_bp_stopped: false,
+        use_alt_collision_channel: false,
+        force_floor_collision_group: false,
+        crop_allow_any_water_source: false,
+        ladder_can_retract: false,
     }
 }
 
@@ -192,6 +269,14 @@ pub struct StructureAssetRefs {
     pub demolish_inventory_deposit_class: str
     pub has_placement_trace_rot: bool
     pub has_preview_camera_rot: bool
+    pub snap_structure_class: str
+    pub allow_saddle_dinos: Vec<str>
+    pub muzzle_flash_emitter: str
+    pub multi_use_hud_offset: Vec3
+    pub junction_cable_offset_start: Vec3
+    pub vector_tracks_count: u64
+    pub prevent_build_reasons_count: u64
+    pub has_arrow_color: bool
 }
 
 /// Loads `StructurePlacementRules` from a cooked structure class chain.
@@ -276,6 +361,44 @@ pub fn read_structure_placement_rules(chain: Vec<ChainLink>) -> StructurePlaceme
         pause_anims: chain_mark(chain, "bPauseAnims", n.pause_anims),
         timeline_loop: chain_mark(chain, "bLoop", n.timeline_loop),
         text_horizontal_align: chain_count(chain, "HorizontalAlignment", n.text_horizontal_align),
+        prevent_toggle_activation: chain_mark(chain, "bPreventToggleActivation", n.prevent_toggle_activation),
+        use_bp_fuel_mult: chain_mark(chain, "bUseBPGetFuelConsumptionMultiplier", n.use_bp_fuel_mult),
+        trace_thru_encroachment: chain_mark(chain, "bTraceThruEncroachmentPoints", n.trace_thru_encroachment),
+        use_bp_updated_health: chain_mark(chain, "bUseBPUpdatedHealth", n.use_bp_updated_health),
+        use_bp_snap_rotation: chain_mark(chain, "bUseBPAllowSnapRotationForStructure", n.use_bp_snap_rotation),
+        override_attached_max_support_2d: chain_f32(chain, "OverrideAttachedMaximumFoundationSupport2DBuildDistance", 0i32, n.override_attached_max_support_2d),
+        hide_auto_activate_toggle: chain_mark(chain, "bHideAutoActivateToggle", n.hide_auto_activate_toggle),
+        is_ammo_container: chain_mark(chain, "bIsAmmoContainer", n.is_ammo_container),
+        supply_crate_applied_buff: chain_mark(chain, "bAppliedBuff", n.supply_crate_applied_buff),
+        arrow_size: chain_f32(chain, "ArrowSize", 0i32, n.arrow_size),
+        climbable: chain_mark(chain, "bClimbable", n.climbable),
+        is_flippable: chain_mark(chain, "bIsFlippable", n.is_flippable),
+        prevent_basing_allow_step_up: chain_mark(chain, "bPreventCharacterBasingAllowSteppingUp", n.prevent_basing_allow_step_up),
+        force_allow_in_prevention_vols: chain_mark(chain, "bForceAllowInPreventionVolumes", n.force_allow_in_prevention_vols),
+        exclude_in_structures_radius: chain_f32(chain, "ExcludeInStructuresRadius", 0i32, n.exclude_in_structures_radius),
+        dont_override_collision_profile: chain_mark(chain, "bDontOverrideCollisionProfile", n.dont_override_collision_profile),
+        is_water_pipe: chain_mark(chain, "bIsWaterPipe", n.is_water_pipe),
+        can_ever_affect_nav: chain_mark(chain, "bCanEverAffectNavigation", n.can_ever_affect_nav),
+        bp_draw_preview_hud: chain_mark(chain, "bBlueprintDrawPreviewHUD", n.bp_draw_preview_hud),
+        absolute_take_anything_ground: chain_mark(chain, "bAbsoluteTakeAnythingAsGround", n.absolute_take_anything_ground),
+        allow_in_regular_prevention: chain_mark(chain, "bAllowInRegularStructurePreventionZones", n.allow_in_regular_prevention),
+        disable_on_electric_storm: chain_mark(chain, "bDisableStructureOnElectricStorm", n.disable_on_electric_storm),
+        prevent_attached_children: chain_mark(chain, "bPreventAttachedChildStructures", n.prevent_attached_children),
+        net_priority: chain_f32(chain, "NetPriority", 0i32, n.net_priority),
+        door_force_open_out: chain_mark(chain, "bForceDoorOpenOut", n.door_force_open_out),
+        force_ground_for_foundation: chain_mark(chain, "bForceGroundForFoundation", n.force_ground_for_foundation),
+        bp_container_active_health_dec: chain_mark(chain, "bBPOnContainerActiveHealthDecrease", n.bp_container_active_health_dec),
+        sp_fuel_intervals_mult: chain_f32(chain, "SinglePlayerFuelConsumptionIntervalsMultiplier", 0i32, n.sp_fuel_intervals_mult),
+        use_bp_override_target_loc: chain_mark(chain, "UseBPOverrideTargetLocation", n.use_bp_override_target_loc),
+        use_bp_info_from_consumed_item: chain_mark(chain, "bUseBPGetInfoFromConsumedItemForPlacedStructure", n.use_bp_info_from_consumed_item),
+        use_bp_multi_use_center_text: chain_mark(chain, "bUseBPGetMultiUseCenterText", n.use_bp_multi_use_center_text),
+        elevator_down_obstruction_len: chain_f32(chain, "DownObstructionTraceLength", 0i32, n.elevator_down_obstruction_len),
+        text_vertical_align: chain_count(chain, "VerticalAlignment", n.text_vertical_align),
+        elevator_use_bp_stopped: chain_mark(chain, "bUseBPElevatorStopped", n.elevator_use_bp_stopped),
+        use_alt_collision_channel: chain_mark(chain, "bStructureUseAltCollisionChannel", n.use_alt_collision_channel),
+        force_floor_collision_group: chain_mark(chain, "bForceFloorCollisionGroup", n.force_floor_collision_group),
+        crop_allow_any_water_source: chain_mark(chain, "bAllowAnyWaterSource", n.crop_allow_any_water_source),
+        ladder_can_retract: chain_mark(chain, "bCanRetract", n.ladder_can_retract),
     }
 }
 
@@ -299,6 +422,14 @@ pub fn read_structure_asset_refs(chain: Vec<ChainLink>) -> StructureAssetRefs {
         demolish_inventory_deposit_class: chain_object(chain, "DemolishInventoryDepositClass"),
         has_placement_trace_rot: chain_value(chain, "PlacementTraceRotOffset", 0i32).is_some(),
         has_preview_camera_rot: chain_value(chain, "PreviewCameraRotation", 0i32).is_some(),
+        snap_structure_class: chain_object(chain, "SnapStructureClass"),
+        allow_saddle_dinos: chain_packages(chain, "AllowSaddleDinoClasses"),
+        muzzle_flash_emitter: chain_object(chain, "MuzzleFlashEmitter"),
+        multi_use_hud_offset: chain_vec3(chain, "MultiUseHUDLocationOffset"),
+        junction_cable_offset_start: chain_vec3(chain, "JunctionCableBeamOffsetStart"),
+        vector_tracks_count: match chain_value(chain, "VectorTracks", 0i32) { .Some((_, .Array { items })) => items.len(), _ => 0u64 },
+        prevent_build_reasons_count: match chain_value(chain, "PreventBuildStructureReasonStringOverrides", 0i32) { .Some((_, .Array { items })) => items.len(), _ => 0u64 },
+        has_arrow_color: chain_value(chain, "ArrowColor", 0i32).is_some(),
     }
 }
 
