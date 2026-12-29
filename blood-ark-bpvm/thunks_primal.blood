@@ -710,18 +710,34 @@ pub fn call_primal_thunk(
             .None
         }
         // @derived ShooterGameServer.pdb UPrimalCharacterStatusComponent::CanLevelUp
+        // @derived ShooterGameServer.pdb UPrimalCharacterStatusComponent::CanLevelUp (0x57b820)
         "canlevelup" => {
             let si = stat_index_from_u8(arg_at(args, 0).as_u8())
+            let check_xp = arg_at(args, 1).as_bool()
             let ok = match target {
                 .Some(id) => {
                     let from_prop = host.held_at(id, "CanLevelUpValue", si.to_i32())
-                    if !(from_prop is .None) {
+                    let stat_ok = if !(from_prop is .None) {
                         from_prop.as_bool()
                     } else {
                         let st = host.take_or_init_status(id)
                         let res = st.allow_level_ups && si != STAT_TORPIDITY && si != 6u64
                         host.statuses.insert(id.id, move st)
                         res
+                    }
+                    if !stat_ok {
+                        false
+                    } else if check_xp && host.held_num(id, "ExperiencePoints") <= 0.0f32 {
+                        false
+                    } else {
+                        let owner: Option<ObjectId> = match host.held(id, "Owner").as_object() {
+                            .Some(o) => .Some(o)
+                            .None => host.owners.lookup(id.id)
+                        }
+                        match owner {
+                            .Some(own) => !host.held_flag(own, "bIsDead") && !host.held_flag(own, "bIsSleeping")
+                            .None => true
+                        }
                     }
                 }
                 .None => false
