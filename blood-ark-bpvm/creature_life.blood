@@ -71,10 +71,20 @@ pub fn ArkNativeHost.ring_creature_timer(mut host: ArkNativeHost, who: ObjectId)
 }
 
 /// Someone got on, or off.
-/// @derived ShooterGameServer.pdb APrimalDinoCharacter::SetRider, APrimalDinoCharacter::ClearRider PreviousRider, BPGetRiderSocket (0x006ee020)
-/// @runs APrimalDinoCharacter::BPNotifySetRider APrimalDinoCharacter::BPNotifyClearRider APrimalDinoCharacter::BPGetRiderSocket
+/// @derived ShooterGameServer.pdb APrimalDinoCharacter::SetRider, APrimalDinoCharacter::ClearRider PreviousRider, BPGetRiderSocket (0x006ee020), APrimalStructureSeating::BPSeatedPlayer (0x013a9320)
+/// @runs APrimalDinoCharacter::BPNotifySetRider APrimalDinoCharacter::BPNotifyClearRider APrimalDinoCharacter::BPGetRiderSocket APrimalStructureSeating::BPSeatedPlayer
 /// @runs APrimalBuff::DinoInstigatorReceivedRider APrimalBuff::DinoInstigatorClearedRider
 pub fn ArkNativeHost.creature_ridden(mut host: ArkNativeHost, who: ObjectId, rider: ObjectId, on: bool) {
+    if host.is_a(who, "PrimalStructureSeating") {
+        if on {
+            host.keep(who, "SeatedCharacter", .Object(.Some(rider)))
+            let _ = host.raise(who, "BPSeatedPlayer", [.Object(.Some(rider)), .Int(0i32)])
+        } else {
+            host.keep(who, "SeatedCharacter", .Object(.None))
+            let _ = host.raise(who, "BPReleasedPlayer", [.Object(.Some(rider)), .Int(0i32)])
+        }
+        return
+    }
     host.keep(who, "Rider", .Object(if on { .Some(rider) } else { .None }))
     host.keep(rider, "RidingDino", .Object(if on { .Some(who) } else { .None }))
     if on { let _ = host.raise(who, "BPGetRiderSocket", []) }

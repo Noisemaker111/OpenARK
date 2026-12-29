@@ -449,7 +449,8 @@ fn ArkNativeHost.with_item(mut host: ArkNativeHost, buff: ObjectId, item: Option
 }
 
 /// A new buff's first moment: its construction and start scripts, then what it does to its wearer.
-/// @derived ShooterGameServer.pdb AActor::ExecuteConstruction, APrimalBuff::BeginPlay (0x0042c2d0)
+/// @derived ShooterGameServer.pdb AActor::ExecuteConstruction, APrimalBuff::BeginPlay (0x0042c2d0), UpdateBuffPersistentData
+/// @runs APrimalBuff::UpdateBuffPersistentData
 pub fn ArkNativeHost.begin_buff(mut host: ArkNativeHost, buff: ObjectId) {
     // Asked about one script, what a buff it gives does by itself is another's.
     if host.lists_nobody { return }
@@ -463,6 +464,7 @@ pub fn ArkNativeHost.begin_buff(mut host: ArkNativeHost, buff: ObjectId) {
             let kept = host.memory.spawn_object("${kind}_${buff.id}", kind)
             host.keep(kept, "ForPrimalBuffClass", .Class(.Some(class)))
             host.keep(buff, "MyBuffPersistentData", .Object(.Some(kept)))
+            let _ = host.raise(buff, "UpdateBuffPersistentData", [])
         }
     }
     if !host.is_loading_save { host.keep(buff, "BuffStartTime", .Double(host.network_time_seconds())) }

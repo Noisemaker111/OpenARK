@@ -119,9 +119,13 @@ priv fn call_ark_ext4_dino_status_item(
             }
             .Some(.Str(fmt_fixed2(mx.to_f64())))
         }
-        // @derived ShooterGameServer.pdb UPrimalCharacterStatusComponent::GetDebugString (0x584540)
+        // @derived ShooterGameServer.pdb UPrimalCharacterStatusComponent::GetDebugString (0x584540), APrimalBuff::BPGetDebugInfoString (0x1393020)
+        // @runs APrimalBuff::BPGetDebugInfoString
         "getdebugstring" => {
             let .Some(id) = target else { return .Some(.Some(.Str(""))) }
+            if host.is_a(id, "PrimalBuff") {
+                return .Some(.Some(host.raise(id, "BPGetDebugInfoString", []) ?? .Str("")))
+            }
             let owner_name = match host.get_owner(id) {
                 .Some(o) => host.engine_name(o)
                 .None => "None"
@@ -272,7 +276,15 @@ priv fn call_ark_ext4_dino_status_item(
             }
             .Some(.Array(pcs))
         }
-        "unlockemote" | "startweaponswitch" | "clientsenditemnetexeccommandtoserver"
+        // @derived ShooterGameServer.pdb AShooterPlayerController::ClientSendItemNetExecCommandToServer, UPrimalItem::BPServerHandleItemNetExecCommand
+        // @runs UPrimalItem::BPServerHandleItemNetExecCommand
+        "clientsenditemnetexeccommandtoserver" => {
+            if arg_at(args, 0).as_object() is .Some(item_obj) {
+                let _ = host.raise(item_obj, "BPServerHandleItemNetExecCommand", [.Object(target), arg_at(args, 1), arg_at(args, 2)])
+            }
+            .None
+        }
+        "unlockemote" | "startweaponswitch"
         | "resetflexpipeglobalcooldown" => .None
         "isemoteunlocked" | "characteriscarriedaspassenger" => .Some(.Bool(false))
         // @derived ShooterGameServer.pdb AShooterPlayerController::IsInTribe (0xeafe80)

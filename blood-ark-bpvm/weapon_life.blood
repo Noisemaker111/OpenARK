@@ -33,10 +33,13 @@ pub fn ArkNativeHost.weapon_ticks(host: ArkNativeHost, weapon: ObjectId) -> bool
 }
 
 /// Makes the weapon of `class` that `item` is, in the hands of `by`, and lets its scripts start.
-/// @derived ShooterGameServer.pdb AShooterCharacter::GivePrimalItemWeapon, AShooterWeapon::ApplyPrimalItemSettingsToWeapon, AShooterWeapon::OnEquip (0x00f414b0) bUseBPStartEquippedNotify
+/// @derived ShooterGameServer.pdb AShooterCharacter::GivePrimalItemWeapon, AShooterWeapon::ApplyPrimalItemSettingsToWeapon, AShooterWeapon::OnEquip (0x00f414b0) bUseBPStartEquippedNotify, APrimalDinoCharacter::BP_ForceAllowMountedWeapon
 /// @runs AShooterWeapon::UserConstructionScript AShooterWeapon::BPPreInitializeComponents AShooterWeapon::BPPostInitializeComponents AShooterWeapon::ReceiveBeginPlay
-/// @runs AShooterWeapon::BPAppliedPrimalItemToWeapon AShooterWeapon::OnAttachedToPawn AShooterWeapon::BPStartEquippedNotify
+/// @runs AShooterWeapon::BPAppliedPrimalItemToWeapon AShooterWeapon::OnAttachedToPawn AShooterWeapon::BPStartEquippedNotify APrimalDinoCharacter::BP_ForceAllowMountedWeapon
 pub fn ArkNativeHost.wield_weapon(mut host: ArkNativeHost, class: str, at: Vec3, by: ObjectId, item: ObjectId, facts: Vec<PropertyEntry>) -> ObjectId {
+    if host.held(by, "RidingDino").as_object() is .Some(mount) {
+        let _ = host.raise(mount, "BP_ForceAllowMountedWeapon", [.Object(.Some(item))])
+    }
     let weapon = host.spawn_actor_at(class, at, .Some(by))
     host.keep(weapon, "Instigator", .Object(.Some(by)))
     host.keep(weapon, "MyPawn", .Object(.Some(by)))
