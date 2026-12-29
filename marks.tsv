@@ -426,6 +426,7 @@ exact	answering	AHazardTrigger::OnActivated
 exact	answering	AHazardTrigger::OnCharacterEnter
 exact	answering	AHazardTrigger::OnCharacterExit
 exact	answering	AHazardTrigger::OnDeactivated
+exact	answering	AHazardTrigger::OnTriggerBeginOverlap
 exact	answering	AHazardTrigger::OnTriggerEndOverlap
 exact	answering	AHazardTrigger_Slide::CanActivate
 exact	answering	AHazardTrigger_Slide::OnCharacterExit
@@ -2777,6 +2778,7 @@ exact	network	FBitReader::ReadBit
 exact	network	FBitReader::ReadInt
 exact	network	FBitWriter::Reset
 exact	network	FBitWriter::WriteIntWrapped
+exact	network	FBitWriterMark::Pop
 exact	network	FClassNetCacheMgr::GetClassNetCache
 exact	network	FCraftingResourceRequirement::NetSerialize
 exact	network	FDinoSetup::NetSerialize
@@ -3294,6 +3296,7 @@ exact	player	APrimalStructure::BPOverrideSnappedToTransform
 exact	player	APrimalStructure::BPPlacedStructure
 exact	player	APrimalStructure::BPPreventPlacementOnPawn
 exact	player	APrimalStructure::BPPreventPlacingOnFloorStructure
+exact	player	APrimalStructure::BPPreventPlacingStructureOntoMe
 exact	player	APrimalStructure::BPPreventUsingAsFloorForStructure
 exact	player	APrimalStructure::BPTreatAsFoundationForSnappedStructure
 exact	player	APrimalStructure::BP_CanPlaceCriticalShipStructure
@@ -3453,6 +3456,7 @@ exact	player	AShooterWeapon::BPToggleAccessory
 exact	player	AShooterWeapon::BPToggleAccessoryFailed
 exact	player	AShooterWeapon::BPTryFireWeapon
 exact	player	AShooterWeapon::BPWeaponCanFire
+exact	player	AShooterWeapon::BPWeaponDealDamage
 exact	player	AShooterWeapon::BPWeaponZoom
 exact	player	AShooterWeapon::BP_OnReloadNotify
 exact	player	AShooterWeapon::CanFire
@@ -3757,6 +3761,7 @@ exact	player	UPrimalItem::BPCanEquipItem
 exact	player	UPrimalItem::BPCanUnequipSaddleWithStructures
 exact	player	UPrimalItem::BPCanUse
 exact	player	UPrimalItem::BPClientHandleItemNetExecCommand
+exact	player	UPrimalItem::BPConsumeProjectileImpact
 exact	player	UPrimalItem::BPCrafted
 exact	player	UPrimalItem::BPDrawItemIcon
 exact	player	UPrimalItem::BPEquippedItemOnXPEarning
@@ -4575,7 +4580,9 @@ exact	screen	UUI_DinoOrderGroups::DinoCharSelected
 exact	screen	UUI_DinoOrderGroups::DinoClassSelected
 exact	screen	UUI_DyeItem::CanPaint
 exact	screen	UUI_DyeItem::GetSelectedDyeRegionButton
+exact	screen	UUI_DyeItem::GetTargetCharacter
 exact	screen	UUI_DyeItem::GetTargetDinoCharacter
+exact	screen	UUI_DyeItem::GetTargetStructure
 exact	screen	UUI_DyeItem::IsErasing
 exact	screen	UUI_DyeItem::IsGamepadMode
 exact	screen	UUI_DyeItem::IsPainting
@@ -4645,6 +4652,7 @@ exact	screen	UUI_ListSessions::GetSelectedMapType
 exact	screen	UUI_ListSessions::GetSelectedSlotButtonIndex
 exact	screen	UUI_ListSessions::GetSelectedSortType
 exact	screen	UUI_ListSessions::OnCheckBoxChecked
+exact	screen	UUI_ListTamedDinos::GetSelectedDinoForUpload
 exact	screen	UUI_ListTamedDinos::GetSelectedSlotButtonIndex
 exact	screen	UUI_MainMenu::ConfirmationDialogCancelled
 exact	screen	UUI_MainMenu::GetSelectedTCWidgetIndex
@@ -5443,6 +5451,7 @@ exact	shared	APrimalCharacter::ToggleUnderwaterWalking
 exact	shared	APrimalCharacter::TryGiveDefaultWeapon
 exact	shared	APrimalDinoAIController::AddToAggro
 exact	shared	APrimalDinoAIController::GetTarget
+exact	shared	APrimalDinoCharacter::AddDinoToActiveTamingArray
 exact	shared	APrimalDinoCharacter::BPAdjustAttackIndex
 exact	shared	APrimalDinoCharacter::BPBecomeAdult
 exact	shared	APrimalDinoCharacter::BPBecomeBaby
@@ -5504,7 +5513,7 @@ exact	shared	APrimalShip::GetCurrentSpeedForGear
 exact	shared	APrimalShip::GetShipForwardVector
 exact	shared	APrimalShip::TickCriticalShipStructures
 exact	shared	APrimalStructure::BPAllowSwitchToVariant
-there	shared	APrimalStructure::BPImpactEffect
+exact	shared	APrimalStructure::BPImpactEffect
 exact	shared	APrimalStructure::BPNotifyAmmoBoxReloadedStructure
 exact	shared	APrimalStructure::BPOnStructurePickup
 exact	shared	APrimalStructure::BPOnVariantSwitch
@@ -5917,6 +5926,7 @@ exact	shared	FStaticMeshLODResources::GetNumTriangles
 exact	shared	FStaticMeshVertexBuffer::GetFriendlyName
 exact	shared	FString::IsNumeric
 exact	shared	FString::RemoveFromEnd
+exact	shared	FString::RemoveSpacesInline
 exact	shared	FString::TrimToNullTerminator
 exact	shared	FStringAssetReference::GetCurrentTag
 exact	shared	FStringAssetReference::IsValid
