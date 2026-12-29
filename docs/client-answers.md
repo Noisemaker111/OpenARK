@@ -154,6 +154,8 @@ destination agree. With parameters, the innermost live ProcessEvent must name th
 both its argument block and the frame’s locals must fit the registered size on the stack.
 A parameterless event requires null locals. Other unknown pointers still fail.
 The nullptr_t type accepts only null. A restrict qualifier does not change pointer storage.
+The asker reads the stored bits of const and volatile members using their underlying type.
+Qualifiers inside template arguments remain part of the layout name.
 Unfilled metadata, missing layouts and reads of uninitialized arguments fail the question.
 The native asker checks all four property list heads during class registration. A populated
 head remains unreadable until the corresponding list has been reconstructed.
@@ -396,6 +398,19 @@ and any saved copies before the trace may report the unused slot as `~`.
 
 ```
 bash tools/native-answers.sh client /var/tmp/linked.tsv --linked --slate "$ARK_DIR/Engine" --application "$ARK_DIR" --batch client-answers/answers/native-linked.tsv
+```
+
+With `--linked`, a read or write can also lead to an object already allocated before the call.
+After rollback the asker checks the allocation size and its virtual table against the PDB. A known
+constructor type must agree with both. Otherwise exactly one complete layout must fit. For a
+registered object its class must also agree. The asker repeats the question with that object
+named from the start, using `@peerN;` for registered objects and `@indirectN;` with a named
+virtual table for other C++ objects. It records the original fields and changes separately.
+An ambiguous type, an access across the allocation boundary, unnamed field bytes or a partially
+initialized field still stops the question. Each replay can add up to 16 existing objects.
+
+```
+bash tools/native-answers.sh client /var/tmp/objects.tsv --components --linked --materials "$ARK_DIR" --null-rhi --slate "$ARK_DIR/Engine" --application "$ARK_DIR" --batch client-answers/answers/native-indirect.tsv
 ```
 
 ARK also constructs the engine, game mode, user settings and timer manager. Its own world-context
