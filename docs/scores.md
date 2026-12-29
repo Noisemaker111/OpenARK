@@ -43,7 +43,7 @@ In a T3 box run `bash tools/server-box.sh` instead, with the same arguments: the
 
 ## Everything the real server does
 
-Everything the real server does, and which of it the Blood server has: `blood run ark-server-list -- match [--missing] [--families] [--starts]`, from this checkout's source in under a second. `--starts` ranks the events nothing raises yet by how many scripts already proven equal to ARK's each would start, then by how many in all.
+Everything the real server does, and which of it the Blood server has: `blood run ark-server-list -- match [--missing] [--families] [--starts]`, from this checkout's source in under a second (it caches `blood lint --dead` spans under `/var/tmp/ark-server-list-dead` keyed by BLAKE3 of `blood --version` and all shipped server/bpvm/core/functions/mod-host files, so test-only edits skip the dead-code scan). `--starts` ranks the events nothing raises yet by how many scripts already proven equal to ARK's each would start, then by how many in all.
 `bash tools/ark-server-list.sh` makes the list anew in under a minute from ARK's own program, decompiled code and cooked content (the first run fetches 17 GB).
 Behaviour tree node classes are `tree node` entries, with how many creatures run each in `ark-server-list/tree-nodes.tsv`; a `/// @node BTTask_Wait UBTTask_Wait::ExecuteTask ...` line says our server runs a native class and which of ARK's functions prove it (`@node Blueprint` for the Blueprint ones).
 [The tree report](server-list.md) lists what each class lacks, most creatures first. A creature behaviour or mind also needs every listed script in its package to run and match ARK.

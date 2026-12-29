@@ -31,6 +31,161 @@ fn inactive_report(raw: str) -> Option<Inactive> fails { std.json.Bad } {
     .Some(Inactive { spans: move spans })
 }
 
+const DEAD_CACHE_DIR: str = "/var/tmp/ark-server-list-dead"
+const DEAD_CACHE_SCHEMA: str = "v1"
+
+struct ShippedFile {
+    shown: str
+    text: str
+}
+
+fn digest_hex(digest: [u8; 32]) -> str {
+    let digits = "0123456789abcdef"
+    let out = std.bytes.Bytes.with_capacity(64u64)
+    for i in 0..32u64 {
+        let b = digest[i].to_u64()
+        let hi = b / 16u64
+        let lo = b % 16u64
+        out.push_byte(digits.byte(hi))
+        out.push_byte(digits.byte(lo))
+    }
+    out.to_str() catch { std.Malformed { .. } => "" }
+}
+
+fn blood_version(repo: str) -> str needs { std.sys.Process } {
+    let cmd = std.sys.Command {
+        program: "blood",
+        args: ["--version"],
+        cwd: repo.clone(), stdout: .Capture, stderr: .Capture, timeout_ns: 15_000_000_000u64,
+    }
+    let out = std.sys.Process.run_status(cmd) catch { std.sys.IoError { .. } => return "" }
+    out.stdout.trim()
+}
+
+fn hash_file_entry(mut buf: std.bytes.Bytes, shown: str, content: str) {
+    buf.push_str(shown)
+    buf.push_byte(0u8)
+    buf.push_str("${content.len()}")
+    buf.push_byte(0u8)
+    buf.push_str(content)
+    buf.push_byte(0u8)
+}
+
+fn read_text_opt(path: str) -> Option<str> needs { std.sys.Fs } {
+    let text = std.sys.Fs.read_text(path) catch {
+        std.sys.IoError { .. } => return .None
+        std.Malformed { .. } => return .None
+    }
+    .Some(move text)
+}
+
+fn hash_extra_dir(repo: str, folder: str, mut buf: std.bytes.Bytes) needs { std.sys.Fs } {
+    let dir = std.path.join(repo, folder)
+    let files = std.sys.Fs.list(dir) catch { std.sys.IoError { .. } => return }
+    let names = Vec.with_capacity<str>(files.len())
+    for k in 0..files.len() {
+        let name = files[k].name
+        if name.ends_with(".blood") || name == "package.lock" { names.push(name.clone()) }
+    }
+    names.sort()
+    for k in 0..names.len() {
+        let shown = "$folder/${names[k]}"
+        if read_text_opt(std.path.join(dir, names[k])) is .Some(text) {
+            hash_file_entry(mut buf, shown, text)
+        }
+    }
+}
+
+fn dead_cache_key(repo: str, shipped: Vec<ShippedFile>) -> Option<str> needs { std.sys.Fs, std.sys.Process } {
+    let ver = blood_version(repo)
+    if ver.is_empty() { return .None }
+    let buf = std.bytes.Bytes.new()
+    buf.push_str(DEAD_CACHE_SCHEMA)
+    buf.push_byte(0u8)
+    buf.push_str(ver)
+    buf.push_byte(0u8)
+    for i in 0..shipped.len() {
+        hash_file_entry(mut buf, shipped[i].shown, shipped[i].text)
+    }
+    let pkg_dirs = ["blood-ark-server", "blood-ark-bpvm", "blood-ark-core"]
+    for i in 0..pkg_dirs.len() {
+        for meta in ["package.blood", "package.lock"] {
+            let shown = "${pkg_dirs[i]}/$meta"
+            if read_text_opt(std.path.join(repo, shown)) is .Some(text) {
+                hash_file_entry(mut buf, shown, text)
+            }
+        }
+    }
+    hash_extra_dir(repo, "blood-ark-server/functions", mut buf)
+    hash_extra_dir(repo, "blood-ark-client/mod-host", mut buf)
+    let digest = std.hash.blake3(buf.view_of())
+    let hex = digest_hex(digest)
+    if hex.is_empty() { .None } else { .Some(move hex) }
+}
+
+fn serialize_inactive(report: Inactive) -> std.bytes.Bytes {
+    let paths = report.spans.keys_view()
+    let sorted = Vec.with_capacity<str>(paths.len())
+    for i in 0..paths.len() { sorted.push(paths[i].clone()) }
+    sorted.sort()
+    let out = std.bytes.Bytes.new()
+    for i in 0..sorted.len() {
+        let path = sorted[i]
+        if report.spans.get_view(path) is .Some(ranges) {
+            for k in 0..ranges.len() {
+                let (start, count) = ranges[k]
+                out.push_str("$path\t$start\t$count\n")
+            }
+        }
+    }
+    move out
+}
+
+fn parse_inactive_cache(text: str) -> Option<Inactive> {
+    let spans = Map.new<str, Vec<(u64, u64)>>()
+    let lines = text.lines()
+    for i in 0..lines.len() {
+        let line = lines[i]
+        if line.is_empty() { continue }
+        let parts = line.split("\t")
+        if parts.len() != 3u64 || parts[0].is_empty() { return .None }
+        let start = std.num.parse_u64(parts[1]) catch { std.Malformed { .. } => return .None, std.Overflow { .. } => return .None }
+        let count = std.num.parse_u64(parts[2]) catch { std.Malformed { .. } => return .None, std.Overflow { .. } => return .None }
+        if count == 0u64 { return .None }
+        let path = parts[0].clone()
+        let ranges = spans.remove(path) ?? Vec.new<(u64, u64)>()
+        ranges.push((start, count))
+        spans.insert(move path, move ranges)
+    }
+    .Some(Inactive { spans: move spans })
+}
+
+fn read_dead_cache(key: str) -> Option<Inactive> needs { std.sys.Fs } {
+    let path = "$DEAD_CACHE_DIR/$key.tsv"
+    let .Some(text) = read_text_opt(path) else { return .None }
+    parse_inactive_cache(text)
+}
+
+fn write_dead_cache(key: str, report: Inactive) needs { std.sys.Fs } {
+    std.sys.Fs.make_dir_all(DEAD_CACHE_DIR) catch { std.sys.IoError { .. } => return }
+    let path = "$DEAD_CACHE_DIR/$key.tsv"
+    let tmp = "$path.part"
+    let data = serialize_inactive(report)
+    std.sys.Fs.write(tmp, std.bytes.Bytes.into_vec(move data)) catch { std.sys.IoError { .. } => return }
+    std.sys.Fs.rename(tmp, path) catch { std.sys.IoError { .. } => {} }
+}
+
+fn inactive_in_cached(repo: str, shipped: Vec<ShippedFile>) -> Inactive needs { std.sys.Fs, std.sys.Process } fails { ReadFault } {
+    let key = dead_cache_key(repo, shipped)
+    if key is .Some(k) {
+        if read_dead_cache(k) is .Some(cached) { return move cached }
+        let report = inactive_in(repo)?
+        write_dead_cache(k, report)
+        return move report
+    }
+    inactive_in(repo)?
+}
+
 fn inactive_in(repo: str) -> Inactive needs { std.sys.Process } fails { ReadFault } {
     let cmd = std.sys.Command {
         program: "blood",

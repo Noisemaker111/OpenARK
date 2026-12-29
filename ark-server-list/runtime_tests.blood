@@ -36,3 +36,18 @@ test "missing or truncated compiler evidence is not an empty dead list" {
         assert result.is_none()
     }
 }
+
+test "dead-spans cache roundtrips and rejects malformed lines" {
+    let input = r#"{"dead":{"dead_count":1,"dead":[{"file":"a.blood","line":2,"lines":3}],"test_only_count":1,"test_only":[{"file":"b.blood","line":10,"lines":1}]}}"#
+    let .Some(report) = (inactive_report(input) catch { _ => .None }) else { assert false; return }
+    let text = serialize_inactive(report).to_str() catch { std.Malformed { .. } => "" }
+    assert text == "a.blood\t1\t3\nb.blood\t9\t1\n"
+    let .Some(loaded) = parse_inactive_cache(text) else { assert false; return }
+    let .Some(a_ranges) = loaded.spans.get_view("a.blood") else { assert false; return }
+    assert a_ranges.len() == 1u64 && a_ranges[0] == (1u64, 3u64)
+    let .Some(b_ranges) = loaded.spans.get_view("b.blood") else { assert false; return }
+    assert b_ranges.len() == 1u64 && b_ranges[0] == (9u64, 1u64)
+    for bad in ["a.blood\t1", "a.blood\tx\t3", "a.blood\t1\t0", "\t1\t3"] {
+        assert parse_inactive_cache(bad).is_none()
+    }
+}
