@@ -4,16 +4,89 @@ from unittest import TestCase, main
 
 import unicorn as U
 
-from ark_image import Ark, BASE, HEAP, STACK, TRAPS, X, Layouts, Unanswered
-from native_calls import Calls, spills_only
+from ark_image import Ark, BASE, HEAP, STACK, STACK_SIZE, TRAPS, X, Layouts, Unanswered
+from native_calls import Calls, StackProbe, spills_only
 from native_program import Program, Signature, signature
 from native_level import singleton
 from native_results import returned_fields
 from native_questions import Ask
-from native_registry import Structs, properties
+from native_registry import Functions, Structs, properties
 
 
 class Objects(TestCase):
+    def test_static_stores_require_a_whole_unambiguous_variable(self):
+        frame = Ask.__new__(Ask)
+        p = frame.p = Program.__new__(Program)
+        a = frame.a = p.a = SimpleNamespace(data_from=BASE, unset_to=BASE+96, read=lambda at, n: bytes(n))
+        a.name_of_index = {0: "None", 7: "Class"}
+        a.layouts = SimpleNamespace(size=lambda t: 8)
+        p.variables = {8: ("ret", "FName"), 16: ("ret", "FName"), 24: None,
+                       32: ("overlap", "FName"), 36: None, 40: ("$S1", "unsigned int")}
+        at = BASE+16
+        self.assertEqual(p.variable_at(at+4, 4, frame.size), (2, 4, "FName"))
+        for start, n in [(0, 1), (14, 4), (24, 1), (32, 1), (40, 5), (40, 0), (95, 2)]:
+            self.assertIsNone(p.variable_at(BASE+start, n, frame.size))
+        first = {(at, 4): (7).to_bytes(4, "little")}
+        self.assertIsNone(frame.static_change(at, 4, first))
+        both = first | {(at+4, 4): bytes(4)}
+        self.assertEqual(frame.static_change(at, 4, both), (set(both), ".global.static2", "nNone;", "nClass;"))
+        self.assertIsNone(frame.static_change(at, 4, both | {(at+6, 4): bytes(4)}))
+
+    def test_void_result_uses_innermost_dispatch_not_frame_locals(self):
+        events = Functions.__new__(Functions)
+        node, call, params, local = HEAP, STACK+128, STACK+512, STACK+256
+        events.invoke, events.no_result, events.void_functions = BASE, 65535, {node: 8}
+        fields = {"Node": node, "Locals": local, "Func": BASE+8}
+        args = [node, call, call]
+        a = SimpleNamespace(get=lambda at, kind, key: fields[key], arg=args.__getitem__,
+                            layouts=SimpleNamespace(size=lambda t: 64))
+        dispatch = [(STACK, node, params)]
+        result = params+events.no_result
+
+        def valid(value=result, target=BASE, slot=3):
+            return events.empty_result(a, target, slot, value, dispatch)
+
+        self.assertTrue(valid())
+        self.assertTrue(valid(target=BASE+8, slot=2))
+        self.assertFalse(valid(target=BASE+8))
+        self.assertFalse(valid(slot=1))
+        self.assertFalse(valid(local+events.no_result))
+        self.assertFalse(valid(result+1))
+        dispatch.append((STACK, node+8, params))
+        self.assertFalse(valid())
+        dispatch.pop()
+        fields["Locals"] = STACK+STACK_SIZE-7
+        self.assertFalse(valid())
+        fields["Locals"] = local
+        dispatch.clear()
+        self.assertFalse(valid())
+        events.void_functions[node] = 0
+        fields["Locals"] = 0
+        self.assertTrue(valid(events.no_result))
+
+    def test_stack_omission_cannot_hide_one_byte_read_by_cpu_or_service(self):
+        a = Ark.__new__(Ark)
+        a.uc = U.Uc(U.UC_ARCH_X86, U.UC_MODE_64)
+        at = STACK+STACK_SIZE-0x11000
+        a.uc.mem_map(at, 4096)
+        a.uc.mem_map(BASE, 4096)
+        a.uc.reg_write(X.UC_X86_REG_RSP, at)
+        a.uc.mem_write(BASE, bytes.fromhex("0fb644242b"))
+        a.top, a.why = HEAP, None
+        calls = Calls(SimpleNamespace(a=a), SimpleNamespace(active=True))
+        a.uc.hook_add(U.UC_HOOK_MEM_READ | U.UC_HOOK_MEM_WRITE, calls.stack_access, begin=at, end=at+4095)
+        probe = a.stack_probe = StackProbe(0)
+        self.assertFalse(probe.omit(STACK+STACK_SIZE-0x10000, 4))
+        self.assertTrue(probe.omit(at+40, 4))
+        probe.write(at+40, 3)
+        self.assertFalse(probe.omit(at+40, 4))
+        with self.assertRaisesRegex(Unanswered, "unassigned"):
+            a.u32(at+40)
+        a.uc.emu_start(BASE, BASE+5)
+        self.assertIsInstance(a.why, Unanswered)
+        probe.write(at+43, 1)
+        self.assertEqual(a.u32(at+40), 0)
+
     def test_template_spacing_keeps_type_boundaries_and_rejects_ambiguity(self):
         layouts = Layouts.__new__(Layouts)
         layouts.types, layouts.places, layouts.text = {}, {}, ""

@@ -146,9 +146,11 @@ for these relationships. The asker rebuilds the pointers in its own heap before 
 layout or an unfilled field cannot stand in for an empty struct.
 The dispatcher's guarded name initializer runs once outside each question. The event depth starts at zero
 and must come back to zero. A frame's fresh local storage is distinct from the event's input parameters.
-For a parameterless void event the engine can pass its all-ones return offset relative to null locals.
-The trace records `@no result;` only when the live stack frame, registered node, zero parameter size,
-return offset and actual dispatch destination all agree. Other unknown pointers still fail.
+For a void event the engine passes its all-ones return offset relative to the original parameter block.
+The trace records `@no result;` only when the live frame, registered node, offset and actual dispatch
+destination agree. With parameters, the innermost live ProcessEvent must name the same function, and
+both its argument block and the frame’s locals must fit the registered size on the stack.
+A parameterless event requires null locals. Other unknown pointers still fail.
 The nullptr_t type accepts only null. A restrict qualifier does not change pointer storage.
 Unfilled metadata, missing layouts and reads of uninitialized arguments fail the question.
 The native asker checks all four property list heads during class registration. A populated
@@ -185,7 +187,12 @@ prove the register and all its saved copies unused. The static reader still requ
 A leaf that only copies
 its pointer input or a name's low word to the result records that single live input. A forwarding entry
 block that adjusts only the stack and receiver supplies no further register arguments beyond its own
-signature. The trace marks an omitted register with ~. Both scratch runs must still agree.
+signature. The trace marks an unused slot with ~. When the two scratch runs disagree on effects,
+the asker repeats both under a byte-level watch. A scalar can be absent when its register dies
+without a read or its stack slot still holds untouched scratch. A stale full-width image or stack
+pointer in a 32-bit integer slot also requires the watch. Any read of the watched bytes before
+they are overwritten, including a read by an emulator service, rejects the trial. Both runs
+must agree on the inputs, effects and executed edges.
 A shared body that only returns, clears the result or loads an immediate has no live inputs.
 Its trace names the folded group with empty parentheses. That says nothing about the formal argument
 counts of its aliases. A leaf copying only the second register into the result records a skipped
@@ -199,6 +206,11 @@ clear the global chunk that every weak reference uses. A temporary allocation fr
 returns stays in the trace through its free. Its discarded contents are private. The asker rejects
 a second free, a subsequent write or a return pointing into released storage. A write to a uniquely
 named scalar global records its value before and after the call using the PDB type and width.
+For split stores the asker reassembles the final value only when every byte of one typed
+variable was written. A gap, overlapping declaration, unknown payload or opaque field stops
+the question. Private variables with repeated names use their one-based position in the sorted
+PDB data records for this build. The frame uses `.global.staticN` for their fields and
+`@staticN+offset;` for their addresses. Pointer values keep their storage identity.
 
 Only a default allocator on the outer array qualifies it for the short array header. An inline
 allocator can itself contain a default allocator. The PDB gives the size of the entire inline array.
