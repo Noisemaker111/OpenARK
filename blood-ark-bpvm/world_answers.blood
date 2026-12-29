@@ -40,7 +40,11 @@ fn has_world_answer(lower: str) -> bool {
         | "stopcompanionmontage" | "playcompanionmontage" | "tick_companionevents" | "tick_updatecompanionstate"
         | "stopcompanionreaction" | "stopcompanionevent" | "setcinematicmodeadvanced" | "allowmissioncreation"
         | "getscreenpercentlocation" | "getallavailablemissions" | "getallmissiondispatcherpoints"
-        | "showmissionalert" | "hideitem" => true
+        | "showmissionalert" | "hideitem"
+        | "playweightedattackanimation" | "dealmeleedamage" | "dofireprojectilecustom"
+        | "tameddinocheckautoimprint" | "getplacementorigin" | "allowgrappling"
+        | "bpishidden" | "interruptlatching" | "dinoshouldermountedlaunch"
+        | "applyskin" | "removeskin" | "craftitem" | "useitemontoitem" | "addbufftogiveownercharacter" => true
         _ => false
     }
 }
@@ -1353,6 +1357,122 @@ fn ArkNativeHost.world_answer(mut host: ArkNativeHost, target: Option<ObjectId>,
         "showmissionalert" => .None
         "hideitem" => {
             if target is .Some(id) { host.keep(id, "bHideFromInventoryDisplay", .Bool(first.as_bool())) }
+            .None
+        }
+        // @derived ShooterGameServer.pdb APrimalDinoCharacter::PlayWeightedAttackAnimation (0x60e150)
+        "playweightedattackanimation" => {
+            if target is .Some(id) {
+                let idx = host.held(id, "CurrentAttackIndex").as_u8()
+                host.keep(id, "LastAttackTime", .Double(host.world_time_seconds()))
+                if host.held(id, "ActiveState").as_object() is .Some(st) {
+                    let _ = host.raise(st, "OnTickEvent", [.Float(0.033f32)])
+                    if (host.raise(st, "BPShouldEndAttack", []) ?? .Bool(false)).as_bool() {
+                        let _ = host.try_native(st, "FinishState", [])
+                    }
+                }
+                host.keep(id, "CurrentAttackIndex", .Byte(idx))
+            }
+            .None
+        }
+        // @derived ShooterGameServer.pdb UPrimalAIStateBPBase::DealMeleeDamage (0x3f65d0)
+        "dealmeleedamage" => {
+            if target is .Some(id) && first.as_object() is .Some(victim) {
+                let pawn = host.held(id, "Pawn").as_object()
+                let base_dmg = match pawn {
+                    .Some(p) => {
+                        let d = host.held_num(p, "MeleeDamageAmount")
+                        if d > 0.0f32 { d } else { 10.0f32 }
+                    }
+                    .None => 10.0f32
+                }
+                let _ = host.deal_blow(victim, base_dmg, Blow.plain(pawn))
+            }
+            .None
+        }
+        // @derived ShooterGameServer.pdb APrimalWeaponGrenade::DoFireProjectileCustom, BPTryFireWeapon
+        // @runs APrimalWeaponGrenade::DoFireProjectileCustom APrimalWeaponGrenade::BPTryFireWeapon
+        "dofireprojectilecustom" => {
+            if target is .Some(id) {
+                let _ = host.raise(id, "BPTryFireWeapon", [])
+                let _ = host.raise(id, "DoFireProjectileCustom", [first.clone(), arg_at(args, 1)])
+            }
+            .None
+        }
+        // @derived ShooterGameServer.pdb APrimalDinoCharacter::TamedDinoCheckAutoImprint (0x6a9720)
+        "tameddinocheckautoimprint" => {
+            let ok = match target { .Some(id) => host.held_flag(id, "bIsBaby") && host.held_num(id, "DinoImprintingQuality") < 1.0f32, .None => false }
+            .Some(.Bool(ok))
+        }
+        // @derived ShooterGameServer.pdb AShooterWeapon_Placer::GetPlacementOrigin (0xfaf050)
+        "getplacementorigin" => {
+            let loc = match target { .Some(id) => host.get_actor_location(id), .None => Vec3.zero() }
+            let rot = match target { .Some(id) => host.get_actor_rotation(id), .None => Rotator.zero() }
+            if !args.is_empty() { args[0] = .Vector(loc) }
+            if args.len() > 1u64 { args[1] = .Rotator(rot) }
+            .None
+        }
+        // @derived ShooterGameServer.pdb APrimalDinoCharacter::AllowGrappling
+        // @runs APrimalDinoCharacter::AllowGrappling
+        "allowgrappling" => {
+            let allow = match target {
+                .Some(id) => (host.raise(id, "AllowGrappling", []) ?? .Bool(!host.held_flag(id, "bPreventGrappling"))).as_bool()
+                .None => false
+            }
+            .Some(.Bool(allow))
+        }
+        // @derived ShooterGameServer.pdb APrimalDinoCharacter::BPIsHidden
+        // @runs APrimalDinoCharacter::BPIsHidden
+        "bpishidden" => {
+            let hidden = match target {
+                .Some(id) => (host.raise(id, "BPIsHidden", []) ?? .Bool(host.held_flag(id, "bHidden"))).as_bool()
+                .None => false
+            }
+            .Some(.Bool(hidden))
+        }
+        // @derived ShooterGameServer.pdb APrimalDinoCharacter::InterruptLatching
+        // @runs APrimalDinoCharacter::InterruptLatching
+        "interruptlatching" => {
+            if target is .Some(id) {
+                host.keep(id, "bIsLatching", .Bool(false))
+                let _ = host.raise(id, "InterruptLatching", [])
+            }
+            .None
+        }
+        // @derived ShooterGameServer.pdb APrimalDinoCharacter::DinoShoulderMountedLaunch
+        // @runs APrimalDinoCharacter::DinoShoulderMountedLaunch
+        "dinoshouldermountedlaunch" => {
+            if target is .Some(id) {
+                let _ = host.raise(id, "DinoShoulderMountedLaunch", [first.clone(), arg_at(args, 1)])
+            }
+            .None
+        }
+        // @derived ShooterGameServer.pdb UPrimalItem::ApplySkin, RemoveSkin, CraftItem, UseItemOntoItem, AddBuffToGiveOwnerCharacter
+        // @runs UPrimalItem::ApplyingSkinOntoItem UPrimalItem::RemovedSkinFromItem UPrimalItem::BPCrafted UPrimalItem::BPUsedOntoItem UPrimalItem::BPPostAddBuffToGiveOwnerCharacter
+        "applyskin" => {
+            if target is .Some(id) {
+                host.keep(id, "ItemSkinTemplate", first.clone())
+                let _ = host.raise(id, "ApplyingSkinOntoItem", [first.clone(), arg_at(args, 1)])
+            }
+            .None
+        }
+        "removeskin" => {
+            if target is .Some(id) {
+                let prev = host.held(id, "ItemSkinTemplate")
+                host.keep(id, "ItemSkinTemplate", .Class(.None))
+                let _ = host.raise(id, "RemovedSkinFromItem", [move prev])
+            }
+            .None
+        }
+        "craftitem" => {
+            if target is .Some(id) { let _ = host.raise(id, "BPCrafted", [first.clone()]) }
+            .None
+        }
+        "useitemontoitem" => {
+            if target is .Some(id) { let _ = host.raise(id, "BPUsedOntoItem", [first.clone(), arg_at(args, 1)]) }
+            .None
+        }
+        "addbufftogiveownercharacter" => {
+            if target is .Some(id) { let _ = host.raise(id, "BPPostAddBuffToGiveOwnerCharacter", [first.clone()]) }
             .None
         }
         _ => return .None

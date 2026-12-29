@@ -407,13 +407,22 @@ fn ArkNativeHost.body_answer(mut host: ArkNativeHost, id: ObjectId, lower: str, 
             .Some(.Float(host.deal_blow(id, first.as_f32(), Blow { kind, causer, from: Vec3.zero(), blast: false, event: .Some(move ev), instigator })))
         }
         // What it was at ends, and the other begins.
-        // @derived ShooterGameServer.pdb APrimalDinoCharacter::SetState ActiveState
-        // @runs UPrimalAIState::OnEndEvent UPrimalAIState::OnBeginEvent
+        // @derived ShooterGameServer.pdb APrimalDinoCharacter::SetState ActiveState, UPrimalAIStateBPBase::OnBegin, OnEnd, OnTick (0x3f5150)
+        // @runs UPrimalAIState::OnEndEvent UPrimalAIState::OnBeginEvent UPrimalAIStateBPBase::BPOnAttackStart UPrimalAIStateBPBase::BPOnAttackEnd UPrimalAIStateBPBase::OnTickEvent UPrimalAIStateBPBase::BPShouldEndAttack UPrimalAIStateDinoRangedState::BPRangedAttack
         "setstate" => {
             if !host.is_a(id, "PrimalDinoCharacter") { return .None }
-            if host.held(id, "ActiveState").as_object() is .Some(was) { let _ = host.raise(was, "OnEndEvent", []) }
+            if host.held(id, "ActiveState").as_object() is .Some(was) {
+                let _ = host.raise(was, "BPOnAttackEnd", [])
+                let _ = host.raise(was, "OnEndEvent", [])
+            }
             host.keep(id, "ActiveState", .Object(first.as_object()))
-            if first.as_object() is .Some(now) { let _ = host.raise(now, "OnBeginEvent", []) }
+            if first.as_object() is .Some(now) {
+                let _ = host.raise(now, "OnBeginEvent", [])
+                let _ = host.raise(now, "BPOnAttackStart", [])
+                if host.is_a(now, "PrimalAIStateDinoRangedState") {
+                    let _ = host.raise(now, "BPRangedAttack", [])
+                }
+            }
             .None
         }
         // @derived ShooterGameServer.pdb APrimalDinoCharacter::IsRiftDino

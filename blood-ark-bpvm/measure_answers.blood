@@ -216,11 +216,15 @@ fn ArkNativeHost.measure_answer(mut host: ArkNativeHost, id: ObjectId, lower: st
             .None
         }
         // @derived ShooterGameServer.pdb APrimalDinoCharacter::TamedProcessOrder TamedAggressionLevel, bPassiveFlee, AttackMyTargetForPlayerController
+        // @runs APrimalDinoCharacter::BP_OnTamedOrderReceived APrimalDinoCharacter::BP_OnTargetedByTamedOrder
         "tamedprocessorder" => {
             let order = arg_at(args, 1).as_u8()
             let forced = arg_at(args, 2).as_bool()
             let heard: Vec<Value> = [first.clone(), .Byte(order), .Bool(forced), arg_at(args, 3), .Bool(false)]
             let _ = host.raise_if(id, "bUseBP_OnTamedOrderReceived", "BP_OnTamedOrderReceived", heard.clone())
+            if arg_at(args, 3).as_object() is .Some(tgt) {
+                let _ = host.raise(tgt, "BP_OnTargetedByTamedOrder", [first.clone(), .Byte(order), .Bool(forced), .Object(.Some(id))])
+            }
             if !forced && first.as_object().is_none() { return .Some(.Some(.Bool(false))) }
             if host.raise_if(id, "bUseBPPreventOrderAllowed", "BPPreventOrderAllowed", heard.clone()) is .Some(no) { if no.as_bool() { return .Some(.Some(.Bool(false))) } }
             let _ = host.raise_if(id, "bUseBPOnTamedProcessOrder", "BPOnTamedProcessOrder", move heard)
