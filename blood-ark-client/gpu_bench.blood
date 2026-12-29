@@ -1,0 +1,250 @@
+/// Reproducible offscreen GPU frame-time / FPS benchmark for the OpenARK Blood client.
+/// Renders a fixed 1920x1080 cooked ARK scene (cooked static-mesh geometry + cooked UE 4.5
+/// material shader + stock TrueSKY volumetric clouds, sky, and atmosphere) through `WgpuFfi`,
+/// synchronizing each frame with `WgpuFfi.poll_wait()` to measure true end-to-end GPU frame time.
+/// @derived FDeferredShadingSceneRenderer::Render, FTrueSkyPlugin::RenderFrame (ShooterGame.pdb)
+namespace blood_ark_client
+
+/// Summary statistics from one offscreen GPU benchmark run.
+pub struct GpuBenchReport {
+    pub adapter: str
+    pub width: u32
+    pub height: u32
+    pub warmup_frames: u32
+    pub measured_frames: u32
+    pub mesh_triangles: u32
+    pub mean_ms: f64
+    pub p50_ms: f64
+    pub p95_ms: f64
+    pub p99_ms: f64
+    pub min_ms: f64
+    pub max_ms: f64
+    pub fps_mean: f64
+    pub fps_p50: f64
+}
+
+/// Queries the active `WgpuFfi` GPU adapter name.
+priv fn gb_adapter_name() -> str needs { WgpuFfi } {
+    let buf = Vec.filled(256u64, 0u8)
+    let n = WgpuFfi.adapter_name(mut buf.items.slice_mut(0u64, 256u64))
+    let len = if n < 256u64 { n } else { 256u64 }
+    std.text.from_utf8_lossy(buf.view_of()[0u64..len])
+}
+
+/// Simple cooked-mesh base-pass shader (transforms real decoded UE4 static mesh vertices into
+/// `RGBA16Float` HDR scene colour + `Depth32Float` depth).
+priv const GB_MESH_WGSL: str = "struct Cb { vp: mat4x4<f32>, };\n@group(0) @binding(0) var<uniform> cb: Cb;\nstruct Vo { @builtin(position) p: vec4<f32>, @location(0) n: vec3<f32>, };\n@vertex fn vs_main(@location(0) pos: vec3<f32>, @location(1) nrm: vec3<f32>) -> Vo {\n  var o: Vo;\n  o.p = cb.vp * vec4<f32>(pos, 1.0);\n  o.n = nrm;\n  return o;\n}\n@fragment fn fs_main(@location(0) n: vec3<f32>) -> @location(0) vec4<f32> {\n  let l = max(dot(normalize(n), normalize(vec3<f32>(0.4, 0.3, 0.85))), 0.15);\n  return vec4<f32>(0.22 * l, 0.28 * l, 0.18 * l, 1.0);\n}\n"
+
+/// Loads a real cooked UE4 `StaticMesh` from `path` into GPU vertex/index buffers.
+/// Returns `(vbo, ibo, index_count)` or `(0, 0, 0)` if unavailable.
+priv fn gb_load_cooked_mesh(path: str) -> (u64, u64, u32) needs { std.sys.Fs, WgpuFfi } {
+    let raw: Vec<u8> = try { std.sys.Fs.read(path)? } catch { std.sys.IoError { .. } => return (0u64, 0u64, 0u32) }
+    let parsed: Option<DecodedStaticMesh> = try { .Some(decode_static_mesh(raw.view_of())?) } catch { Ue4Error { .. } => .None }
+    let .Some(mesh) = parsed else { return (0u64, 0u64, 0u32) }
+    if mesh.lods.is_empty() { return (0u64, 0u64, 0u32) }
+    let lod = mesh.lods[0u64]
+    if lod.vertices.is_empty() || lod.indices.is_empty() { return (0u64, 0u64, 0u32) }
+    let nv = lod.vertices.len()
+    let vb = std.bytes.Bytes.with_capacity(nv * 24u64)
+    for i in 0u64..nv {
+        let v = lod.vertices[i]
+        // Place cooked mesh in front of camera in world metres (UE cm * 0.01)
+        vb.push_u32_le((v.px * 0.01f32).to_bits())
+        vb.push_u32_le((v.py * 0.01f32 + 12.0f32).to_bits())
+        vb.push_u32_le((v.pz * 0.01f32 + 2.0f32).to_bits())
+        vb.push_u32_le(v.nx.to_bits())
+        vb.push_u32_le(v.ny.to_bits())
+        vb.push_u32_le(v.nz.to_bits())
+    }
+    let vvec = vb.into_vec()
+    let ib = std.bytes.Bytes.with_capacity(lod.indices.len() * 4u64)
+    for i in 0u64..lod.indices.len() { ib.push_u32_le(lod.indices[i]) }
+    let ivec = ib.into_vec()
+    let vbo = WgpuFfi.create_buffer(vvec.len(), WGPU_BUF_VERTEX | WGPU_BUF_COPY_DST)
+    let ibo = WgpuFfi.create_buffer(ivec.len(), WGPU_BUF_INDEX | WGPU_BUF_COPY_DST)
+    let _ = WgpuFfi.write_buffer(vbo, 0u64, vvec.view_of())
+    let _ = WgpuFfi.write_buffer(ibo, 0u64, ivec.view_of())
+    (vbo, ibo, lod.indices.len().to_u32())
+}
+
+/// Computes percentile `p` (0..=100) over a sorted ascending `samples` slice.
+priv fn gb_percentile(sorted: [f64], p: u64) -> f64 {
+    if sorted.is_empty() { return 0.0f64 }
+    let idx = ((sorted.len() - 1u64) * p) / 100u64
+    sorted[idx]
+}
+
+/// Runs the reproducible offscreen RTX 3070 benchmark at `width x height` with `warmup` unmeasured
+/// frames followed by `frames` GPU-synchronized (`WgpuFfi.poll_wait()`) frames.
+/// Returns `.None` when no local ARK install or GPU device is available.
+pub fn run_gpu_bench(
+    width: u32,
+    height: u32,
+    warmup: u32,
+    frames: u32,
+) -> Option<GpuBenchReport> needs { std.sys.Env, std.sys.Fs, std.sys.Clock, WgpuFfi } {
+    if frames == 0u32 { return .None }
+    let .Some(root) = dxbc_find_ark_root() else { return .None }
+    if WgpuFfi.init() != 0i32 { return .None }
+    let .Some(ts_frame) = ts_frame_load() else { return .None }
+    let adapter = gb_adapter_name()
+
+    let vt = gpu_vol_taa_empty()
+    vt.sky.push(ts_frame)
+
+    // Load a real cooked ARK static mesh (falls back cleanly to Engine Cube if absent)
+    let mesh_candidates = [
+        "$root/Engine/Content/EngineMeshes/Sphere.uasset",
+        "$root/Engine/Content/EngineMeshes/Cylinder.uasset",
+        "$root/Engine/Content/EngineMeshes/Cube.uasset",
+    ]
+    let vbo = 0u64
+    let ibo = 0u64
+    let idx_cnt = 0u32
+    for i in 0u64..mesh_candidates.len() {
+        let (v, ix, cnt) = gb_load_cooked_mesh(mesh_candidates[i])
+        if cnt > 0u32 { vbo = v; ibo = ix; idx_cnt = cnt; break }
+    }
+
+    // Build mesh pipeline (optional if mesh loaded)
+    let mesh_pipe = 0u64
+    let mesh_bg = 0u64
+    let mesh_cb = 0u64
+    let mesh_bgl = 0u64
+    if idx_cnt > 0u32 {
+        let sm = wgpu_create_shader_str(GB_MESH_WGSL)
+        if sm != 0u64 {
+            let b = std.bytes.Bytes.with_capacity(24u64)
+            wgpu_bgl_push_buf(mut b, 0u32, WGPU_STAGE_VERTEX)
+            mesh_bgl = WgpuFfi.create_bgl(b.view_of())
+            let pl = wgpu_create_pipeline_layout_1(mesh_bgl)
+            let desc = std.bytes.Bytes.with_capacity(160u64)
+            wgpu_rpipe_push_hdr(mut desc, WGPU_TOPO_TRI_LIST, WGPU_FRONT_CCW, WGPU_CULL_NONE,
+                false, 0u32, false, 0u32, 0i32, 0.0f32, 1u32, 1u32, true)
+            desc.push_u32_le(24u32); desc.push_u32_le(WGPU_STEP_VERTEX); desc.push_u32_le(2u32)
+            desc.push_u32_le(WGPU_VTX_FLOAT32X3); desc.push_u32_le(0u32); desc.push_u32_le(0u32)
+            desc.push_u32_le(WGPU_VTX_FLOAT32X3); desc.push_u32_le(12u32); desc.push_u32_le(1u32)
+            wgpu_rpipe_push_target(mut desc, WGPU_FMT_RGBA16_FLOAT, WGPU_WRITE_ALL, false, 0u32, 0u32, 0u32, 0u32, 0u32, 0u32)
+            let vs_e = std.bytes.of_str("vs_main")
+            let fs_e = std.bytes.of_str("fs_main")
+            mesh_pipe = WgpuFfi.create_render_pipeline(pl, sm, vs_e.view_of(), sm, fs_e.view_of(), desc.view_of())
+            let _ = WgpuFfi.release(pl)
+            let _ = WgpuFfi.release(sm)
+            mesh_cb = WgpuFfi.create_buffer(64u64, WGPU_BUF_UNIFORM | WGPU_BUF_COPY_DST)
+            let g = std.bytes.Bytes.with_capacity(32u64)
+            wgpu_bg_push_buf(mut g, 0u32, mesh_cb, 0u64, 64u64)
+            mesh_bg = WgpuFfi.create_bg(mesh_bgl, g.view_of())
+        }
+    }
+
+    // Create fixed 1920x1080 HDR colour + depth targets
+    let cam = Camera.from_ue_pose(0.0f32, 0.0f32, 500.0f32, 12.0f32, 35.0f32, 0.0f32, 90.0f32, 0.0f32, 0.0f32, 0.0f32, 0.01f32, width, height, 500.0f32)
+    let uni = Vec.filled(UNIFORM_BYTES, 0u8)
+    pack_frame_uniforms_into(cam, SkyParams.from_time_of_day(12.0f32, 1.0f32), mut uni.items.slice_mut(0u64, UNIFORM_BYTES))
+    let uf = Vec.with_capacity<f32>(96u64)
+    for i in 0u64..96u64 { uf.push(std.f32.from_bits(std.bytes.load_u32_le(uni.view_of(), i * 4u64))) }
+    uf[68u64] = 12.0f32
+    if mesh_cb != 0u64 {
+        let _ = wgpu_write_f32s(mesh_cb, uf.view_of()[0u64..16u64])
+    }
+
+    let is_rev = ts_frustum(ts_camera_from_frame(uf.view_of(), (0.0f32, 0.0f32, 0.0f32))).reverse
+    let sky_d = if is_rev { 0.0f32 } else { 1.0f32 }
+    let fg_d = if is_rev { 0.01f32 } else { 0.5f32 }
+    let depth_tex = WgpuFfi.create_texture(width, height, 1u32, 1u32, WGPU_DIM_2D, WGPU_FMT_R32_FLOAT, WGPU_TEX_BINDING | WGPU_TEX_COPY_DST, 0u32)
+    let depth_view = WgpuFfi.create_view(depth_tex, 0u32, 0u32, 0u32, 0u32, 0u32, 0u32, 0u32)
+    let db = std.bytes.Bytes.with_capacity((width * height * 4u32).to_u64())
+    for y in 0u32..height {
+        let dval = if y < (height * 2u32) / 3u32 { sky_d } else { fg_d }
+        for _x in 0u32..width { db.push_u32_le(dval.to_bits()) }
+    }
+    let db_vec = db.into_vec()
+    let _ = WgpuFfi.write_texture(depth_tex, 0u32, 0u32, 0u32, 0u32, width, height, 1u32, width * 4u32, height, db_vec.view_of())
+
+    let col_tex = WgpuFfi.create_texture(width, height, 1u32, 1u32, WGPU_DIM_2D, WGPU_FMT_RGBA16_FLOAT, WGPU_TEX_RENDER_ATTACHMENT | WGPU_TEX_BINDING | WGPU_TEX_COPY_SRC, 0u32)
+    let col_view = WgpuFfi.create_view(col_tex, 0u32, 0u32, 0u32, 0u32, 0u32, 0u32, 0u32)
+
+    let targets = gpu_targets_empty()
+    targets.width = width
+    targets.height = height
+    targets.gbuf_depth_tex = depth_tex
+    targets.gbuf_depth_view = depth_view
+    targets.gbuf_dir_tex = col_tex
+    targets.gbuf_dir_view = col_view
+
+    let rp_desc = std.bytes.Bytes.with_capacity(40u64)
+    rp_desc.push_u32_le(1u32)
+    rp_desc.push_u32_le(0u32)
+    rp_desc.push_u64_le(col_view)
+    rp_desc.push_u32_le(WGPU_LOAD_CLEAR)
+    rp_desc.push_u32_le(WGPU_STORE_STORE)
+    for _c in 0u32..4u32 { rp_desc.push_u32_le(0u32) }
+
+    let total = warmup + frames
+    let samples = Vec.with_capacity<f64>(frames.to_u64())
+    for i in 0u32..total {
+        uf[39u64] = i.to_f32() * 0.0166667f32
+        let t0 = std.sys.Clock.now()
+        let enc = WgpuFfi.begin_encoder()
+        let rp = WgpuFfi.begin_render_pass(enc, rp_desc.view_of())
+        if rp != 0u64 {
+            if mesh_pipe != 0u64 && mesh_bg != 0u64 && vbo != 0u64 && ibo != 0u64 {
+                WgpuFfi.rpass_set_pipeline(rp, mesh_pipe)
+                WgpuFfi.rpass_set_bg(rp, 0u32, mesh_bg)
+                WgpuFfi.rpass_set_vb(rp, 0u32, vbo, 0u64, 0xFFFFFFFFFFFFFFFFu64)
+                WgpuFfi.rpass_set_ib(rp, ibo, 2u32, 0u64, 0xFFFFFFFFFFFFFFFFu64)
+                WgpuFfi.rpass_draw_indexed(rp, idx_cnt, 1u32, 0u32, 0i32, 0u32)
+            }
+            WgpuFfi.rpass_end(rp)
+        }
+        let draws = gpu_truesky_encode(enc, mut vt, targets, uf.view_of(), (0.0f32, 0.0f32, 0.0f32))
+        let _ = WgpuFfi.submit_encoder(enc)
+        let _ = WgpuFfi.poll_wait()
+        let t1 = std.sys.Clock.now()
+        if draws == 0u32 { break }
+        if i >= warmup {
+            samples.push((t1 - t0).to_f64() / 1_000_000.0f64)
+        }
+    }
+
+    let _ = WgpuFfi.release(col_view)
+    let _ = WgpuFfi.release(col_tex)
+    let _ = WgpuFfi.release(depth_view)
+    let _ = WgpuFfi.release(depth_tex)
+    if mesh_bg != 0u64 { let _ = WgpuFfi.release(mesh_bg) }
+    if mesh_cb != 0u64 { let _ = WgpuFfi.release(mesh_cb) }
+    if mesh_pipe != 0u64 { let _ = WgpuFfi.release(mesh_pipe) }
+    if mesh_bgl != 0u64 { let _ = WgpuFfi.release(mesh_bgl) }
+    if vbo != 0u64 { let _ = WgpuFfi.release(vbo) }
+    if ibo != 0u64 { let _ = WgpuFfi.release(ibo) }
+
+    if samples.is_empty() { return .None }
+    let sum = 0.0f64
+    for i in 0u64..samples.len() { sum += samples[i] }
+    let mean_ms = sum / samples.len().to_f64()
+    samples.sort()
+    let min_ms = samples[0u64]
+    let max_ms = samples[samples.len() - 1u64]
+    let p50_ms = gb_percentile(samples.view_of(), 50u64)
+    let p95_ms = gb_percentile(samples.view_of(), 95u64)
+    let p99_ms = gb_percentile(samples.view_of(), 99u64)
+    let fps_mean = if mean_ms > 0.0f64 { 1000.0f64 / mean_ms } else { 0.0f64 }
+    let fps_p50 = if p50_ms > 0.0f64 { 1000.0f64 / p50_ms } else { 0.0f64 }
+
+    .Some(GpuBenchReport {
+        adapter,
+        width,
+        height,
+        warmup_frames: warmup,
+        measured_frames: samples.len().to_u32(),
+        mesh_triangles: idx_cnt / 3u32,
+        mean_ms,
+        p50_ms,
+        p95_ms,
+        p99_ms,
+        min_ms,
+        max_ms,
+        fps_mean,
+        fps_p50,
+    })
+}

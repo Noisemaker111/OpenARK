@@ -28,6 +28,7 @@ pub struct TsFrame {
     shared: TsSkyShared
     passes: TsCloudPasses
     noise: TsNoiseTexture
+    rain_array: TsTextureArray
     moon: u64
     stars: TsStarField
     /// The raytrace's reflection of `CloudConstants`.
@@ -124,10 +125,15 @@ pub fn ts_frame_load() -> Option<TsFrame> needs { std.sys.Env, std.sys.Fs, WgpuF
         size,
     }
     let made = ts_edge_noise(fx, noise_settings, enc)
+    let rain_made = ts_rain_texture_array(fx, 64u32, 64u32, 8u32, enc)
     let _ = WgpuFfi.submit_encoder(enc)
     let .Some(noise) = made else {
         dbg("TrueSKY: the cloud noise could not be made")
         return .None
+    }
+    let rain_array = match rain_made {
+        .Some(r) => r
+        .None => TsTextureArray { tex: 0u64, view: 0u64, w: 0u32, h: 0u32, layers: 0u32 }
     }
 
     let .Some(fade_at) = ts_pass_at(fx, "sky/fade_3d_to_2d/p0") else { return .None }
@@ -153,7 +159,7 @@ pub fn ts_frame_load() -> Option<TsFrame> needs { std.sys.Env, std.sys.Fs, WgpuF
     let stars = ts_star_field(root, weather.sky)
     if stars.vertices == 0u32 { dbg("TrueSKY: the star catalogue (SimulSky_MD.dll) could not be read") }
     .Some(TsFrame {
-        weather, fx, tables, grid, shared, passes, noise, moon, stars, cloud_layout, fade, interp, mix, faded, light_2d, mixed,
+        weather, fx, tables, grid, shared, passes, noise, rain_array, moon, stars, cloud_layout, fade, interp, mix, faded, light_2d, mixed,
         sky: [], first_row: 0u32, clouds: [], view: [],
     })
 }

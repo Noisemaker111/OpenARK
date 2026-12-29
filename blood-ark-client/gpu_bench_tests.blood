@@ -1,0 +1,16 @@
+/// Runs the 1920x1080 offscreen RTX 3070 GPU frame-time / FPS benchmark on a real cooked ARK
+/// scene (cooked static mesh + TrueSKY volumetric clouds/sky/atmosphere) and validates positive
+/// finite frame timings.
+namespace blood_ark_client
+
+test "RTX 3070 1920x1080 offscreen cooked ARK + TrueSKY GPU benchmark reports valid FPS" {
+    provide { std.sys.Host, WgpuFfi } {
+        let .Some(_root) = dxbc_find_ark_root() else { return }
+        let .Some(r) = run_gpu_bench(1920u32, 1080u32, 10u32, 60u32) else { return }
+        dbg("GPU Bench [${r.adapter}] ${r.width}x${r.height} tris=${r.mesh_triangles} frames=${r.measured_frames}: mean=${r.mean_ms}ms (${r.fps_mean} FPS) p50=${r.p50_ms}ms (${r.fps_p50} FPS) p95=${r.p95_ms}ms p99=${r.p99_ms}ms min=${r.min_ms}ms max=${r.max_ms}ms")
+        assert(r.measured_frames == 60u32)
+        assert(r.mean_ms > 0.0f64 && r.mean_ms < 500.0f64)
+        assert(r.p50_ms >= r.min_ms && r.p99_ms >= r.p50_ms && r.max_ms >= r.p99_ms)
+        assert(r.fps_p50 > 2.0f64)
+    }
+}

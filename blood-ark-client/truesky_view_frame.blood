@@ -216,9 +216,8 @@ priv fn ts_clear_transmission(enc: u64, view: u64) needs { WgpuFfi } {
 }
 
 /// Records this view's TrueSKY passes into `enc`. `cloud_constants` is the weather stage's
-/// `CloudConstants` buffer. False when a pass was refused, or when it is raining: stock's rain
-/// raytrace needs the rain map, which no stage makes yet. Constants live in one buffer per pass,
-/// so record one view per submitted encoder.
+/// `CloudConstants` buffer. False when a pass was refused or projection depth direction mismatches.
+/// Constants live in one buffer per pass, so record one view per submitted encoder.
 /// @derived Engine/Binaries/ThirdParty/Simul/Win64/shaderbin/*.fxo (stock ShooterGame.exe RenderDoc frame)
 pub fn ts_view_record(
     mut f: TsViewFrame,
@@ -228,7 +227,6 @@ pub fn ts_view_record(
     textures: TsViewTextures,
     cloud_constants: [u8],
 ) -> bool needs { WgpuFfi } {
-    if sky.precipitation > 0.0f32 { return false }
     if ts_frustum(cam).reverse != f.reverse_depth { return false }
     ts_update_pixel_offset(mut f.history, cam, f.width, f.height, TS_DOWNSCALE)
     let mixed = ts_mixed_res(f.width, f.height, TS_DOWNSCALE, f.history)

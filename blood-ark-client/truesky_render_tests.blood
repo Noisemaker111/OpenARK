@@ -1,0 +1,147 @@
+/// Live RTX 3070 offscreen 3D render verification of TrueSKY sky, volumetric clouds, and
+/// time-of-day/weather through `gpu_truesky_encode` (`FTrueSkyPlugin::RenderFrame`).
+/// Renders real HDR `RGBA16Float` frames from cooked `theisland.umap` weather + `.fxo` shaders
+/// and reads back pixels to verify sky colour, cloud spatial variation, and depth occlusion.
+namespace blood_ark_client
+
+priv fn tsr_half(d: [u8], at: u64) -> f32 {
+    let bits = d[at].to_u32() | (d[at + 1u64].to_u32() << 8u32)
+    let exp = (bits >> 10u32) & 31u32
+    let man = bits & 1023u32
+    let size = if exp == 0u32 { man.to_f32() / 16777216.0f32 } else { std.f32.from_bits(((exp + 112u32) << 23u32) | (man << 13u32)) }
+    if (bits & 0x8000u32) != 0u32 { 0.0f32 - size } else { size }
+}
+
+/// Renders one TrueSKY HDR frame at `hours` and returns `(mean_r, mean_g, mean_b, spread_luma, nonzero_sky_px)`.
+priv fn tsr_render_sky_stats(
+    mut vt: GpuVolTaaState,
+    targets: GpuTargets,
+    cam: Camera,
+    hours: f32,
+    seconds: f32,
+) -> (f32, f32, f32, f32, u64) needs { std.sys.Env, std.sys.Fs, WgpuFfi } {
+    // Clear scene colour target to black before TrueSKY composite
+    let enc = WgpuFfi.begin_encoder()
+    let rp_desc = std.bytes.Bytes.with_capacity(40u64)
+    rp_desc.push_u32_le(1u32)
+    rp_desc.push_u32_le(0u32)
+    rp_desc.push_u64_le(targets.gbuf_dir_view)
+    rp_desc.push_u32_le(WGPU_LOAD_CLEAR)
+    rp_desc.push_u32_le(WGPU_STORE_STORE)
+    for _c in 0u32..4u32 { rp_desc.push_u32_le(0u32) }
+    let rp = WgpuFfi.begin_render_pass(enc, rp_desc.view_of())
+    if rp != 0u64 { WgpuFfi.rpass_end(rp) }
+
+    let uni = Vec.filled(UNIFORM_BYTES, 0u8)
+    pack_frame_uniforms_into(cam, SkyParams.from_time_of_day(hours, 1.0f32), mut uni.items.slice_mut(0u64, UNIFORM_BYTES))
+    let uf = Vec.with_capacity<f32>(96u64)
+    for i in 0u64..96u64 { uf.push(std.f32.from_bits(std.bytes.load_u32_le(uni.view_of(), i * 4u64))) }
+    uf[68u64] = hours
+    uf[39u64] = seconds
+
+    let draws = gpu_truesky_encode(enc, mut vt, targets, uf.view_of(), (0.0f32, 0.0f32, 0.0f32))
+    assert(draws == 13u32)
+    let _ = WgpuFfi.submit_encoder(enc)
+    let _ = WgpuFfi.poll_wait()
+
+    let px = ts_volume_read(TsVolume {
+        tex: targets.gbuf_dir_tex,
+        view: targets.gbuf_dir_view,
+        size: (targets.width, targets.height, 1u32),
+        bytes_per_texel: 8u32,
+    })
+    let sr = 0.0f64
+    let sg = 0.0f64
+    let sb = 0.0f64
+    let min_l = 1.0e9f32
+    let max_l = 0.0f32
+    let nonzero = 0u64
+    let sky_rows = (targets.height / 2u32).to_u64()
+    let w = targets.width.to_u64()
+    for y in 0u64..sky_rows {
+        for x in 0u64..w {
+            let at = (y * w + x) * 8u64
+            let r = tsr_half(px.view_of(), at)
+            let g = tsr_half(px.view_of(), at + 2u64)
+            let b = tsr_half(px.view_of(), at + 4u64)
+            if r == r && g == g && b == b {
+                sr += r.to_f64()
+                sg += g.to_f64()
+                sb += b.to_f64()
+                let lum = r * 0.2126f32 + g * 0.7152f32 + b * 0.0722f32
+                if lum > 0.0001f32 { nonzero += 1u64 }
+                if lum < min_l { min_l = lum }
+                if lum > max_l { max_l = lum }
+            }
+        }
+    }
+    let count = (sky_rows * w).to_f64()
+    ((sr / count).to_f32(), (sg / count).to_f32(), (sb / count).to_f32(), max_l - min_l, nonzero)
+}
+
+test "TrueSKY renders real sky and volumetric cloud pixels on RTX 3070 via gpu_truesky_encode" {
+    provide { std.sys.Host, WgpuFfi } {
+        let .Some(_root) = dxbc_find_ark_root() else { return }
+        if WgpuFfi.init() != 0i32 { return }
+        let .Some(frame) = ts_frame_load() else { return }
+        assert(frame.rain_array.view != 0u64)
+
+        let vt = gpu_vol_taa_empty()
+        vt.sky.push(frame)
+
+        let w = 256u32
+        let h = 144u32
+        // Look slightly upward toward the horizon and sky dome
+        let cam = Camera.from_ue_pose(0.0f32, 0.0f32, 500.0f32, 12.0f32, 35.0f32, 0.0f32, 90.0f32, 0.0f32, 0.0f32, 0.0f32, 0.01f32, w, h, 500.0f32)
+        let probe_uni = Vec.filled(UNIFORM_BYTES, 0u8)
+        pack_frame_uniforms_into(cam, SkyParams.from_time_of_day(12.0f32, 1.0f32), mut probe_uni.items.slice_mut(0u64, UNIFORM_BYTES))
+        let probe_uf = Vec.with_capacity<f32>(96u64)
+        for i in 0u64..96u64 { probe_uf.push(std.f32.from_bits(std.bytes.load_u32_le(probe_uni.view_of(), i * 4u64))) }
+        let is_rev = ts_frustum(ts_camera_from_frame(probe_uf.view_of(), (0.0f32, 0.0f32, 0.0f32))).reverse
+        let sky_d = if is_rev { 0.0f32 } else { 1.0f32 }
+        let fg_d = if is_rev { 0.01f32 } else { 0.5f32 }
+
+        let depth_tex = WgpuFfi.create_texture(w, h, 1u32, 1u32, WGPU_DIM_2D, WGPU_FMT_R32_FLOAT, WGPU_TEX_BINDING | WGPU_TEX_COPY_DST, 0u32)
+        let depth_view = WgpuFfi.create_view(depth_tex, 0u32, 0u32, 0u32, 0u32, 0u32, 0u32, 0u32)
+        let db = std.bytes.Bytes.with_capacity((w * h * 4u32).to_u64())
+        for y in 0u32..h {
+            let dval = if y < h / 2u32 { sky_d } else { fg_d }
+            for _x in 0u32..w { db.push_u32_le(dval.to_bits()) }
+        }
+        let db_vec = db.into_vec()
+        let _ = WgpuFfi.write_texture(depth_tex, 0u32, 0u32, 0u32, 0u32, w, h, 1u32, w * 4u32, h, db_vec.view_of())
+
+        let col_usage = WGPU_TEX_RENDER_ATTACHMENT | WGPU_TEX_BINDING | WGPU_TEX_COPY_SRC | WGPU_TEX_COPY_DST
+        let col_tex = WgpuFfi.create_texture(w, h, 1u32, 1u32, WGPU_DIM_2D, WGPU_FMT_RGBA16_FLOAT, col_usage, 0u32)
+        let col_view = WgpuFfi.create_view(col_tex, 0u32, 0u32, 0u32, 0u32, 0u32, 0u32, 0u32)
+
+        let targets = gpu_targets_empty()
+        targets.width = w
+        targets.height = h
+        targets.gbuf_depth_tex = depth_tex
+        targets.gbuf_depth_view = depth_view
+        targets.gbuf_dir_tex = col_tex
+        targets.gbuf_dir_view = col_view
+
+        let (nr, ng, nb, nspread, ncnt) = tsr_render_sky_stats(mut vt, targets, cam, 12.0f32, 1.0f32)
+        let (sr, sg, sb, sspread, scnt) = tsr_render_sky_stats(mut vt, targets, cam, 18.5f32, 2.0f32)
+        let (mr, mg, mb, _mspread, _mcnt) = tsr_render_sky_stats(mut vt, targets, cam, 23.5f32, 3.0f32)
+
+        let _ = WgpuFfi.release(col_view)
+        let _ = WgpuFfi.release(col_tex)
+        let _ = WgpuFfi.release(depth_view)
+        let _ = WgpuFfi.release(depth_tex)
+
+        // Noon sky is bright blue (B > R), non-zero across the sky dome, with volumetric cloud variation
+        assert(ncnt > (w * h / 4u32).to_u64())
+        assert(nr + ng + nb > 0.05f32)
+        assert(nb > nr)
+        assert(nspread > 0.01f32)
+        // Sunset is also lit and distinct from noon
+        assert(scnt > (w * h / 4u32).to_u64())
+        assert(sr + sg + sb > 0.005f32)
+        assert(sspread > 0.001f32)
+        // Midnight is significantly dimmer than midday
+        assert(mr + mg + mb < (nr + ng + nb) * 0.5f32)
+    }
+}

@@ -55,3 +55,32 @@ test "cooked ARK material shaders deserialize, translate to WGSL, and compile on
         if has_gpu { assert(total_gpu > 0u64) }
     }
 }
+
+test "all 4 TGenerateClutterCS global shaders translate and compile on RTX 3070" {
+    provide { std.sys.Host, WgpuFfi } {
+        let full = "C:/Program Files (x86)/Steam/steamapps/common/ARK"
+        let gsc = "$full/Engine/GlobalShaderCache-PCD3D_SM5.bin"
+        let exists = try { std.sys.Fs.exists(gsc)? } catch { std.sys.IoError { .. } => false }
+        if !exists { return }
+        let has_gpu = WgpuFfi.init() == 0i32
+        let names = [
+            "TGenerateClutterCS<false PP_COMMA() false>",
+            "TGenerateClutterCS<false PP_COMMA() true>",
+            "TGenerateClutterCS<true PP_COMMA() false>",
+            "TGenerateClutterCS<true PP_COMMA() true>",
+        ]
+        let bm = DxbcBindMap.default_map()
+        let ok = 0u64
+        for i in 0u64..names.len() {
+            let .Some(dx) = dxbc_find_in_global_cache(gsc, names[i]) else { continue }
+            let .Some((wgsl, _info)) = ts_dxbc_to_wgsl(dx.view_of(), bm) else { continue }
+            if has_gpu {
+                let m = wgpu_create_shader_str(wgsl)
+                assert(m != 0u64)
+                let _ = WgpuFfi.release(m)
+            }
+            ok += 1u64
+        }
+        assert(ok == 4u64)
+    }
+}
