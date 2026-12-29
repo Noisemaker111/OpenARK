@@ -580,6 +580,101 @@ priv fn particles_tied_1(function: str, mut f: Frame) -> bool {
             f.put(["this.UserSetTargetTangentArray#max"], "${this.user_set_target_tangent_array_room}")
             f.give("-")
         }
+        "FParticleBeam2EmitterInstance::SetupBeamModifierModules" => {
+            let row1: Vec<u64> = []
+            for i in 0..f.count("this.LOD_BeamModule_SourceModifier") {
+                row1.push(f.thing(["this.LOD_BeamModule_SourceModifier.$i"]))
+            }
+            let row2: Vec<u64> = []
+            for i in 0..f.count("this.LOD_BeamModule_TargetModifier") {
+                row2.push(f.thing(["this.LOD_BeamModule_TargetModifier.$i"]))
+            }
+            let this = FParticleBeam2EmitterInstance { lod_beam_module_source_modifier: row1, lod_beam_module_source_modifier_data: f.thing(["this.LOD_BeamModule_SourceModifier#data"]), lod_beam_module_source_modifier_count: f.number(["this.LOD_BeamModule_SourceModifier#num"]).to_i32(), lod_beam_module_source_modifier_room: f.number(["this.LOD_BeamModule_SourceModifier#max"]).to_i32(), lod_beam_module_target_modifier: row2, lod_beam_module_target_modifier_data: f.thing(["this.LOD_BeamModule_TargetModifier#data"]), lod_beam_module_target_modifier_count: f.number(["this.LOD_BeamModule_TargetModifier#num"]).to_i32(), lod_beam_module_target_modifier_room: f.number(["this.LOD_BeamModule_TargetModifier#max"]).to_i32() }
+            let this_sprite_template = UParticleSpriteEmitter { lod_levels_count: f.number(["this.SpriteTemplate.LODLevels#num"]).to_i32() }
+            let this_sprite_template_lod_levels_each_at: Vec<UParticleLODLevel> = []
+            for i in 0..f.count("this.SpriteTemplate.LODLevels") {
+                let row3: Vec<u64> = []
+                for i2 in 0..f.count("this.SpriteTemplate.LODLevels.$i*.Modules") {
+                    row3.push(f.thing(["this.SpriteTemplate.LODLevels.$i*.Modules.$i2"]))
+                }
+                this_sprite_template_lod_levels_each_at.push(UParticleLODLevel { modules: row3, modules_count: f.number(["this.SpriteTemplate.LODLevels.$i*.Modules#num"]).to_i32() })
+            }
+            FParticleBeam2EmitterInstance.setup_beam_modifier_modules(mut this, this_sprite_template, this_sprite_template_lod_levels_each_at, mut f.heard)
+            f.grow_list("this.LOD_BeamModule_SourceModifier", this.lod_beam_module_source_modifier.len())
+            for i in 0..this.lod_beam_module_source_modifier.len() {
+                f.put(["this.LOD_BeamModule_SourceModifier.$i"], f.heard.thing(this.lod_beam_module_source_modifier[i]))
+            }
+            f.grow_list("this.LOD_BeamModule_TargetModifier", this.lod_beam_module_target_modifier.len())
+            for i in 0..this.lod_beam_module_target_modifier.len() {
+                f.put(["this.LOD_BeamModule_TargetModifier.$i"], f.heard.thing(this.lod_beam_module_target_modifier[i]))
+            }
+            f.put(["this.LOD_BeamModule_SourceModifier#data"], f.heard.thing(this.lod_beam_module_source_modifier_data))
+            f.put(["this.LOD_BeamModule_SourceModifier#num"], "${this.lod_beam_module_source_modifier_count}")
+            f.put(["this.LOD_BeamModule_SourceModifier#max"], "${this.lod_beam_module_source_modifier_room}")
+            f.put(["this.LOD_BeamModule_TargetModifier#data"], f.heard.thing(this.lod_beam_module_target_modifier_data))
+            f.put(["this.LOD_BeamModule_TargetModifier#num"], "${this.lod_beam_module_target_modifier_count}")
+            f.put(["this.LOD_BeamModule_TargetModifier#max"], "${this.lod_beam_module_target_modifier_room}")
+            f.give("-")
+        }
+        "FParticleBeam2EmitterInstance::SetupBeamModules" => {
+            let row1: Vec<u64> = []
+            for i in 0..f.count("this.LOD_BeamTypeData") {
+                row1.push(f.thing(["this.LOD_BeamTypeData.$i"]))
+            }
+            let row2: Vec<u64> = []
+            for i in 0..f.count("this.LOD_BeamModule_Source") {
+                row2.push(f.thing(["this.LOD_BeamModule_Source.$i"]))
+            }
+            let row3: Vec<u64> = []
+            for i in 0..f.count("this.LOD_BeamModule_Target") {
+                row3.push(f.thing(["this.LOD_BeamModule_Target.$i"]))
+            }
+            let row4: Vec<u64> = []
+            for i in 0..f.count("this.LOD_BeamModule_Noise") {
+                row4.push(f.thing(["this.LOD_BeamModule_Noise.$i"]))
+            }
+            let this = FParticleBeam2EmitterInstance { beam_type_data: f.thing(["this.BeamTypeData"]), lod_beam_type_data: row1, lod_beam_type_data_data: f.thing(["this.LOD_BeamTypeData#data"]), lod_beam_type_data_count: f.number(["this.LOD_BeamTypeData#num"]).to_i32(), lod_beam_type_data_room: f.number(["this.LOD_BeamTypeData#max"]).to_i32(), lod_beam_module_source: row2, lod_beam_module_source_data: f.thing(["this.LOD_BeamModule_Source#data"]), lod_beam_module_source_count: f.number(["this.LOD_BeamModule_Source#num"]).to_i32(), lod_beam_module_source_room: f.number(["this.LOD_BeamModule_Source#max"]).to_i32(), lod_beam_module_target: row3, lod_beam_module_target_data: f.thing(["this.LOD_BeamModule_Target#data"]), lod_beam_module_target_count: f.number(["this.LOD_BeamModule_Target#num"]).to_i32(), lod_beam_module_target_room: f.number(["this.LOD_BeamModule_Target#max"]).to_i32(), lod_beam_module_noise: row4, lod_beam_module_noise_data: f.thing(["this.LOD_BeamModule_Noise#data"]), lod_beam_module_noise_count: f.number(["this.LOD_BeamModule_Noise#num"]).to_i32(), lod_beam_module_noise_room: f.number(["this.LOD_BeamModule_Noise#max"]).to_i32() }
+            let this_sprite_template = UParticleSpriteEmitter { lod_levels_count: f.number(["this.SpriteTemplate.LODLevels#num"]).to_i32() }
+            let this_sprite_template_lod_levels_each_at: Vec<UParticleLODLevel> = []
+            for i in 0..f.count("this.SpriteTemplate.LODLevels") {
+                let row5: Vec<u64> = []
+                for i2 in 0..f.count("this.SpriteTemplate.LODLevels.$i*.Modules") {
+                    row5.push(f.thing(["this.SpriteTemplate.LODLevels.$i*.Modules.$i2"]))
+                }
+                this_sprite_template_lod_levels_each_at.push(UParticleLODLevel { modules: row5, modules_count: f.number(["this.SpriteTemplate.LODLevels.$i*.Modules#num"]).to_i32() })
+            }
+            FParticleBeam2EmitterInstance.setup_beam_modules(mut this, this_sprite_template, this_sprite_template_lod_levels_each_at, mut f.heard)
+            f.grow_list("this.LOD_BeamTypeData", this.lod_beam_type_data.len())
+            for i in 0..this.lod_beam_type_data.len() {
+                f.put(["this.LOD_BeamTypeData.$i"], f.heard.thing(this.lod_beam_type_data[i]))
+            }
+            f.grow_list("this.LOD_BeamModule_Source", this.lod_beam_module_source.len())
+            for i in 0..this.lod_beam_module_source.len() {
+                f.put(["this.LOD_BeamModule_Source.$i"], f.heard.thing(this.lod_beam_module_source[i]))
+            }
+            f.grow_list("this.LOD_BeamModule_Target", this.lod_beam_module_target.len())
+            for i in 0..this.lod_beam_module_target.len() {
+                f.put(["this.LOD_BeamModule_Target.$i"], f.heard.thing(this.lod_beam_module_target[i]))
+            }
+            f.grow_list("this.LOD_BeamModule_Noise", this.lod_beam_module_noise.len())
+            for i in 0..this.lod_beam_module_noise.len() {
+                f.put(["this.LOD_BeamModule_Noise.$i"], f.heard.thing(this.lod_beam_module_noise[i]))
+            }
+            f.put(["this.BeamTypeData"], f.heard.thing(this.beam_type_data))
+            f.put(["this.LOD_BeamTypeData#data"], f.heard.thing(this.lod_beam_type_data_data))
+            f.put(["this.LOD_BeamTypeData#num"], "${this.lod_beam_type_data_count}")
+            f.put(["this.LOD_BeamTypeData#max"], "${this.lod_beam_type_data_room}")
+            f.put(["this.LOD_BeamModule_Source#data"], f.heard.thing(this.lod_beam_module_source_data))
+            f.put(["this.LOD_BeamModule_Source#num"], "${this.lod_beam_module_source_count}")
+            f.put(["this.LOD_BeamModule_Source#max"], "${this.lod_beam_module_source_room}")
+            f.put(["this.LOD_BeamModule_Target#data"], f.heard.thing(this.lod_beam_module_target_data))
+            f.put(["this.LOD_BeamModule_Target#num"], "${this.lod_beam_module_target_count}")
+            f.put(["this.LOD_BeamModule_Target#max"], "${this.lod_beam_module_target_room}")
+            f.put(["this.LOD_BeamModule_Noise#data"], f.heard.thing(this.lod_beam_module_noise_data))
+            f.put(["this.LOD_BeamModule_Noise#num"], "${this.lod_beam_module_noise_count}")
+            f.put(["this.LOD_BeamModule_Noise#max"], "${this.lod_beam_module_noise_room}")
+            f.give("-")
+        }
         "FParticleBeam2EmitterInstance::UpdateDynamicData" => {
             let this = FParticleBeam2EmitterInstance {  }
             let arg0 = f.thing(["arg0"])
@@ -917,6 +1012,13 @@ priv fn particles_tied_1(function: str, mut f: Frame) -> bool {
             FParticleEmitterInstance.tick_module_post_update(this, arg0, arg1, arg1_at, arg1_at_type_data_module, mut f.heard)
             f.give("-")
         }
+        _ => return false
+    }
+    true
+}
+
+priv fn particles_tied_2(function: str, mut f: Frame) -> bool {
+    match function {
         "FParticleMeshEmitterInstance::GetAllocatedSize" => {
             let this = FParticleMeshEmitterInstance { particle_data: f.thing(["this.ParticleData"]), particle_indices: f.thing(["this.ParticleIndices"]), particle_stride: f.number(["this.ParticleStride"]).to_i32(), active_particles: f.number(["this.ActiveParticles"]).to_i32(), max_active_particles: f.number(["this.MaxActiveParticles"]).to_i32() }
             let arg0 = f.number(["arg0"]).to_i32()
@@ -933,13 +1035,6 @@ priv fn particles_tied_1(function: str, mut f: Frame) -> bool {
             let given = FParticleMeshEmitterInstance.get_mesh_rotation_offset(this)
             f.give("${given}")
         }
-        _ => return false
-    }
-    true
-}
-
-priv fn particles_tied_2(function: str, mut f: Frame) -> bool {
-    match function {
         "FParticleMeshEmitterInstance::IsDynamicDataRequired" => {
             let this = FParticleMeshEmitterInstance { sprite_template: f.thing(["this.SpriteTemplate"]), component: f.thing(["this.Component"]), active_particles: f.number(["this.ActiveParticles"]).to_i32() }
             let arg0 = f.thing(["arg0"])
@@ -1367,7 +1462,7 @@ priv fn particles_tied_2(function: str, mut f: Frame) -> bool {
             for i in 0..f.count("this.Modules") {
                 row1.push(f.thing(["this.Modules.$i"]))
             }
-            let this = UParticleLODLevel { required_module: f.thing(["this.RequiredModule"]), modules: row1, modules_count: f.number(["this.Modules#num"]).to_i32(), type_data_module: f.thing(["this.TypeDataModule"]), spawn_module: f.thing(["this.SpawnModule"]) }
+            let this = UParticleLODLevel { required_module: f.thing(["this.RequiredModule"]), modules_: row1, modules_count: f.number(["this.Modules#num"]).to_i32(), type_data_module: f.thing(["this.TypeDataModule"]), spawn_module: f.thing(["this.SpawnModule"]) }
             let arg0 = f.number(["arg0"]).to_i32()
             let given = UParticleLODLevel.get_module_at_index(this, arg0)
             f.give(f.heard.thing(given))
@@ -1408,7 +1503,7 @@ priv fn particles_tied_2(function: str, mut f: Frame) -> bool {
                     for i3 in 0..f.count("this.Outer.Emitters.$i*.LODLevels.$i2*.Modules") {
                         row4.push(f.thing(["this.Outer.Emitters.$i*.LODLevels.$i2*.Modules.$i3"]))
                     }
-                    row3.push(UParticleLODLevel { required_module: f.thing(["this.Outer.Emitters.$i*.LODLevels.$i2*.RequiredModule"]), modules_: row4, modules_count: f.number(["this.Outer.Emitters.$i*.LODLevels.$i2*.Modules#num"]).to_i32(), type_data_module: f.thing(["this.Outer.Emitters.$i*.LODLevels.$i2*.TypeDataModule"]) })
+                    row3.push(UParticleLODLevel { required_module: f.thing(["this.Outer.Emitters.$i*.LODLevels.$i2*.RequiredModule"]), modules__: row4, modules_count: f.number(["this.Outer.Emitters.$i*.LODLevels.$i2*.Modules#num"]).to_i32(), type_data_module: f.thing(["this.Outer.Emitters.$i*.LODLevels.$i2*.TypeDataModule"]) })
                 }
                 let row5: Vec<UParticleModule> = []
                 for i2 in 0..f.count("this.Outer.Emitters.$i*.LODLevels") {
@@ -1517,6 +1612,13 @@ priv fn particles_tied_2(function: str, mut f: Frame) -> bool {
             let given = UParticleModuleLifetime_Seeded.required_bytes_per_instance(this, arg0)
             f.give("${given}")
         }
+        _ => return false
+    }
+    true
+}
+
+priv fn particles_tied_3(function: str, mut f: Frame) -> bool {
+    match function {
         "UParticleModuleLight::GetModuleType" => {
             let this = UParticleModuleLight {  }
             let given = UParticleModuleLight.get_module_type(this)
@@ -1527,13 +1629,6 @@ priv fn particles_tied_2(function: str, mut f: Frame) -> bool {
             let given = UParticleModuleLight_Seeded.get_random_seed_info(this)
             f.give(f.heard.thing(given))
         }
-        _ => return false
-    }
-    true
-}
-
-priv fn particles_tied_3(function: str, mut f: Frame) -> bool {
-    match function {
         "UParticleModuleLight_Seeded::RequiredBytesPerInstance" => {
             let this = UParticleModuleLight_Seeded { random_seed_info_random_seeds_count: f.number(["this.RandomSeedInfo.RandomSeeds#num"]).to_i32() }
             let arg0 = f.thing(["arg0"])
@@ -1853,7 +1948,7 @@ priv fn particles_tied_3(function: str, mut f: Frame) -> bool {
                     for i3 in 0..f.count("this.Emitters.$i*.LODLevels.$i2*.Modules") {
                         row4.push(f.thing(["this.Emitters.$i*.LODLevels.$i2*.Modules.$i3"]))
                     }
-                    row3.push(UParticleLODLevel { modules__: row4, modules_count: f.number(["this.Emitters.$i*.LODLevels.$i2*.Modules#num"]).to_i32() })
+                    row3.push(UParticleLODLevel { modules___: row4, modules_count: f.number(["this.Emitters.$i*.LODLevels.$i2*.Modules#num"]).to_i32() })
                 }
                 this_emitters_each_at.push(UParticleEmitter { lod_levels__: row2, lod_levels___: row3, lod_levels_count: f.number(["this.Emitters.$i*.LODLevels#num"]).to_i32() })
             }
@@ -1902,7 +1997,7 @@ priv fn particles_tied_3(function: str, mut f: Frame) -> bool {
                     for i3 in 0..f.count("this.Template.Emitters.$i*.LODLevels.$i2*.Modules") {
                         row4.push(f.thing(["this.Template.Emitters.$i*.LODLevels.$i2*.Modules.$i3"]))
                     }
-                    row3.push(UParticleLODLevel { modules___: row4, modules_count: f.number(["this.Template.Emitters.$i*.LODLevels.$i2*.Modules#num"]).to_i32() })
+                    row3.push(UParticleLODLevel { modules____: row4, modules_count: f.number(["this.Template.Emitters.$i*.LODLevels.$i2*.Modules#num"]).to_i32() })
                 }
                 this_template_emitters_each_at.push(UParticleEmitter { lod_levels____: row2, lod_levels_____: row3, lod_levels_count: f.number(["this.Template.Emitters.$i*.LODLevels#num"]).to_i32() })
             }
@@ -2295,7 +2390,7 @@ priv fn particles_tied_3(function: str, mut f: Frame) -> bool {
             for i in 0..f.count("arg1*.SkeletalMesh.RefSkeleton.NameToIndexMap.Pairs.Hash.SecondaryData.Data") {
                 row5.push(FSetElementId { index: f.number(["arg1*.SkeletalMesh.RefSkeleton.NameToIndexMap.Pairs.Hash.SecondaryData.Data.$i.Index"]).to_i32() })
             }
-            let arg1_at_skeletal_mesh = USkeletalMesh { ref_skeleton_name_to_index_map_pairs_elements_data_: row4, ref_skeleton_name_to_index_map_pairs_elements_data_data: f.thing(["arg1*.SkeletalMesh.RefSkeleton.NameToIndexMap.Pairs.Elements.Data#data"]), ref_skeleton_name_to_index_map_pairs_hash_inline_data_0: f.number(["arg1*.SkeletalMesh.RefSkeleton.NameToIndexMap.Pairs.Hash.InlineData.0"]).to_i32(), ref_skeleton_name_to_index_map_pairs_hash_secondary_data_data__: row5, ref_skeleton_name_to_index_map_pairs_hash_secondary_data_data: f.thing(["arg1*.SkeletalMesh.RefSkeleton.NameToIndexMap.Pairs.Hash.SecondaryData.Data"]), ref_skeleton_name_to_index_map_pairs_hash_size: f.number(["arg1*.SkeletalMesh.RefSkeleton.NameToIndexMap.Pairs.HashSize"]).to_i32() }
+            let arg1_at_skeletal_mesh = USkeletalMesh { ref_skeleton_name_to_index_map_pairs_elements_data__: row4, ref_skeleton_name_to_index_map_pairs_elements_data_data: f.thing(["arg1*.SkeletalMesh.RefSkeleton.NameToIndexMap.Pairs.Elements.Data#data"]), ref_skeleton_name_to_index_map_pairs_hash_inline_data_0: f.number(["arg1*.SkeletalMesh.RefSkeleton.NameToIndexMap.Pairs.Hash.InlineData.0"]).to_i32(), ref_skeleton_name_to_index_map_pairs_hash_secondary_data_data__: row5, ref_skeleton_name_to_index_map_pairs_hash_secondary_data_data: f.thing(["arg1*.SkeletalMesh.RefSkeleton.NameToIndexMap.Pairs.Hash.SecondaryData.Data"]), ref_skeleton_name_to_index_map_pairs_hash_size: f.number(["arg1*.SkeletalMesh.RefSkeleton.NameToIndexMap.Pairs.HashSize"]).to_i32() }
             let program = ArkProgram {}
             let given = USkeletalMeshSocket.get_socket_matrix_with_offset(this, mut arg0, arg1, arg2, arg3, every_fu_object_item, every_u_skinned_mesh_component, arg1_at, arg1_at_skeletal_mesh, program, mut f.heard)
             f.put(["arg0.M.0"], f.heard.f32(arg0.m_0))

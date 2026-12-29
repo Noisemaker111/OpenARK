@@ -269,6 +269,221 @@ pub fn FAnimMontageInstance.jump_to_section_name(mut this: FAnimMontageInstance,
     ((v1 && !(v6 || ((round1 & 0x80000000u64) != 0u64))) && v9)
 }
 
+/// @derived ShooterGame.exe FAnimMontageInstance::RefreshNextPrevSections
+/// Holds where the allocator is initialized.
+pub fn FAnimMontageInstance.refresh_next_prev_sections(mut this: FAnimMontageInstance, this_montage: UAnimMontage, mut heard: Heard) {
+    let was_next_sections_room = this.next_sections_room
+    let was_prev_sections_room = this.prev_sections_room
+    let round1: u64 = 0
+    let v1 = this_montage.composite_sections_count == 0i32
+    let v2 = (this_montage.composite_sections_count < 0i32) || v1
+    let v3 = was_next_sections_room == this_montage.composite_sections_count
+    let v4 = if v3 { was_next_sections_room.to_u32() } else { this_montage.composite_sections_count.to_u32() }
+    let v5 = v4 < this_montage.composite_sections_count.to_u32()
+    let v6 = this_montage.composite_sections_count < v4.to_i32()
+    let v7 = v4.wrapping_sub(this_montage.composite_sections_count.to_u32())
+    let v8 = (v7.to_i32().to_i64().to_u64() << 2u64) < 16384u64
+    let v9 = this_montage.composite_sections_count.to_u32().wrapping_add(((this_montage.composite_sections_count.to_u32() & 0x7fffffffu32) << 1u32))
+    let v10 = v9.to_i32() < v4.to_i32().wrapping_add(v4.to_i32())
+    let v11 = 64i32 < v7.to_i32()
+    let v12 = if v3 { (was_next_sections_room.to_u32() & 0x7fffffffu32) } else { (this_montage.composite_sections_count.to_u32() & 0x7fffffffu32) }
+    let v13 = if v11 { (this_montage.composite_sections_count.to_u32() & 0x7fffffffu32) } else { (if v1 { 0u32 } else { v12 }) }
+    let v14 = v4 == 0u32
+    let v15 = 4i32 < this_montage.composite_sections_count
+    let v16 = (((v9.wrapping_add((if ((v9 & 0x80000000u32) != 0u32) { -1i8 } else { 0i8 }).to_u8().to_u32()) >> 3u32) << 3u32).to_i32() >> 3i32).to_u32().wrapping_add(16u32).wrapping_add(this_montage.composite_sections_count.to_u32())
+    let v17 = v16.to_i32() < this_montage.composite_sections_count
+    let v18 = if v17 { 0x7fffffffu32 } else { (v16 & 0x7fffffffu32) }
+    let v19 = v4.wrapping_add(4u32)
+    let v20 = if v6 { (if v8 { (if v10 { v13 } else { v12 }) } else { v13 }) } else { (if v2 { 0u32 } else { (if v14 { (if v15 { v18 } else { (v19 & 0x7fffffffu32) }) } else { v18 }) }) }
+    let v21 = if v3 { (was_next_sections_room < 0i32) } else { (this_montage.composite_sections_count < 0i32) }
+    let v22 = if v11 { (this_montage.composite_sections_count < 0i32) } else { ((this_montage.composite_sections_count != 0i32) && v21) }
+    let v23 = !v17 && ((v16 & 0x80000000u32) != 0u32)
+    let v24 = if v14 { (if v15 { v23 } else { ((v19 & 0x80000000u32) != 0u32) }) } else { v23 }
+    let v25 = if v6 { (if v8 { (if v10 { v22 } else { v21 }) } else { v22 }) } else { (!v2 && v24) }
+    let v26 = this.next_sections_data == 0u64
+    let v27 = this_montage.composite_sections_count.to_i64().to_u64() == 0u64
+    let v28 = if v3 { v26 } else { (v26 || v27) }
+    let v29 = (this_montage.composite_sections_count.to_u32() & 0x7fffffffu32) == 0u32
+    let v30 = v12 == 0u32
+    let v31 = (if v11 { v29 } else { v30 }) && (v11 || !(v3 && (was_next_sections_room < 0i32)))
+    let v32 = !v17 && ((v16 & 0x7fffffffu32) == 0u32)
+    let v33 = if v6 { (if v8 { (if v10 { v31 } else { (v30 && !(v3 && (was_next_sections_room < 0i32))) }) } else { v31 }) } else { ((if v14 { (if v15 { v32 } else { ((v19 & 0x7fffffffu32) == 0u32) }) } else { v32 }) && (v2 || !v24)) }
+    let v34 = if v27 { 0u64 } else { this.next_sections_data }
+    let v35 = if v3 { this.next_sections_data } else { (if v26 { (if v1 { this.next_sections_data } else { v34 }) } else { v34 }) }
+    let v36 = if ((v20 | ((if v25 { 1u8 } else { 0u8 }).to_u32() << 31u32)).to_i32().to_i64().to_u64() == 0u64) { 0u64 } else { this.next_sections_data }
+    let v37 = was_prev_sections_room == this_montage.composite_sections_count
+    let v38 = if v37 { was_prev_sections_room.to_u32() } else { this_montage.composite_sections_count.to_u32() }
+    let v39 = v38 < this_montage.composite_sections_count.to_u32()
+    let v40 = this_montage.composite_sections_count < v38.to_i32()
+    let v41 = v38.wrapping_sub(this_montage.composite_sections_count.to_u32())
+    let v42 = (v41.to_i32().to_i64().to_u64() << 2u64) < 16384u64
+    let v43 = v9.to_i32() < v38.to_i32().wrapping_add(v38.to_i32())
+    let v44 = 64i32 < v41.to_i32()
+    let v45 = if v37 { (was_prev_sections_room.to_u32() & 0x7fffffffu32) } else { (this_montage.composite_sections_count.to_u32() & 0x7fffffffu32) }
+    let v46 = if v44 { (this_montage.composite_sections_count.to_u32() & 0x7fffffffu32) } else { (if v1 { 0u32 } else { v45 }) }
+    let v47 = v38 == 0u32
+    let v48 = v38.wrapping_add(4u32)
+    let v49 = if v40 { (if v42 { (if v43 { v46 } else { v45 }) } else { v46 }) } else { (if v2 { 0u32 } else { (if v47 { (if v15 { v18 } else { (v48 & 0x7fffffffu32) }) } else { v18 }) }) }
+    let v50 = if v37 { (was_prev_sections_room < 0i32) } else { (this_montage.composite_sections_count < 0i32) }
+    let v51 = if v44 { (this_montage.composite_sections_count < 0i32) } else { ((this_montage.composite_sections_count != 0i32) && v50) }
+    let v52 = if v47 { (if v15 { v23 } else { ((v48 & 0x80000000u32) != 0u32) }) } else { v23 }
+    let v53 = if v40 { (if v42 { (if v43 { v51 } else { v50 }) } else { v51 }) } else { (!v2 && v52) }
+    let v54 = this.prev_sections_data == 0u64
+    let v55 = if v37 { v54 } else { (v54 || v27) }
+    let v56 = v45 == 0u32
+    let v57 = (if v44 { v29 } else { v56 }) && (v44 || !(v37 && (was_prev_sections_room < 0i32)))
+    let v58 = if v40 { (if v42 { (if v43 { v57 } else { (v56 && !(v37 && (was_prev_sections_room < 0i32))) }) } else { v57 }) } else { ((if v47 { (if v15 { v32 } else { ((v48 & 0x7fffffffu32) == 0u32) }) } else { v32 }) && (v2 || !v52)) }
+    let v59 = if v27 { 0u64 } else { this.prev_sections_data }
+    let v60 = if v37 { this.prev_sections_data } else { (if v54 { (if v1 { this.prev_sections_data } else { v59 }) } else { v59 }) }
+    let v61 = if ((v49 | ((if v53 { 1u8 } else { 0u8 }).to_u32() << 31u32)).to_i32().to_i64().to_u64() == 0u64) { 0u64 } else { this.prev_sections_data }
+    if !v2 {
+        heard.call(">TArray<int%2cTSizedDefaultAllocator<32%3e %3e::Empty(${heard.thing(ark_place(1, 32))},${"${this_montage.composite_sections_count}"})")
+        if was_next_sections_room != this_montage.composite_sections_count {
+            heard.call(">TSizedHeapAllocator<32%2cFMemory%3e::ForAnyElementType::ResizeAllocation(${heard.thing(ark_place(1, 32))},${"${0i32}"},${"${this_montage.composite_sections_count}"},${"${4u64}"})")
+            if this.next_sections_data != 0u64 {
+                heard.call(">FMalloc::Realloc(${"@GMalloc;"},${heard.thing(this.next_sections_data)},${"${(this_montage.composite_sections_count.to_i64().to_u64() << 2u64)}"},${"${0u32}"})")
+            } else {
+                if this_montage.composite_sections_count != 0i32 {
+                    heard.call(">FMalloc::Realloc(${"@GMalloc;"},${heard.thing(this.next_sections_data)},${"${(this_montage.composite_sections_count.to_i64().to_u64() << 2u64)}"},${"${0u32}"})")
+                }
+            }
+        }
+        heard.call(">TArray<int%2cTSizedDefaultAllocator<32%3e %3e::AddUninitialized(${heard.thing(ark_place(1, 32))},${"${this_montage.composite_sections_count}"})")
+        if v5 {
+            heard.call(">TSizedHeapAllocator<32%2cFMemory%3e::ForAnyElementType::CalculateSlack(${heard.thing(ark_place(1, 32))},${"${this_montage.composite_sections_count}"},${"${v4.to_i32()}"},${"${4u64}"})")
+            heard.call(">DefaultCalculateSlack<int%3e(${"${this_montage.composite_sections_count}"},${"${v4.to_i32()}"},${"${4u64}"})")
+            heard.call(">TSizedHeapAllocator<32%2cFMemory%3e::ForAnyElementType::ResizeAllocation(${heard.thing(ark_place(1, 32))},${"${0i32}"},${"${(v20 | ((if v25 { 1u8 } else { 0u8 }).to_u32() << 31u32)).to_i32()}"},${"${4u64}"})")
+            if !v28 {
+                heard.call(">FMalloc::Realloc(${"@GMalloc;"},${heard.thing(v35)},${"${((v20 | ((if v25 { 1u8 } else { 0u8 }).to_u32() << 31u32)).to_i32().to_i64().to_u64() << 2u64)}"},${"${0u32}"})")
+            } else {
+                if !v33 {
+                    heard.call(">FMalloc::Realloc(${"@GMalloc;"},${heard.thing(v35)},${"${((v20 | ((if v25 { 1u8 } else { 0u8 }).to_u32() << 31u32)).to_i32().to_i64().to_u64() << 2u64)}"},${"${0u32}"})")
+                }
+            }
+        }
+        heard.call(">TArray<int%2cTSizedDefaultAllocator<32%3e %3e::Empty(${heard.thing(ark_place(1, 48))},${"${this_montage.composite_sections_count}"})")
+        if was_prev_sections_room != this_montage.composite_sections_count {
+            heard.call(">TSizedHeapAllocator<32%2cFMemory%3e::ForAnyElementType::ResizeAllocation(${heard.thing(ark_place(1, 48))},${"${0i32}"},${"${this_montage.composite_sections_count}"},${"${4u64}"})")
+            if this.prev_sections_data != 0u64 {
+                heard.call(">FMalloc::Realloc(${"@GMalloc;"},${heard.thing(this.prev_sections_data)},${"${(this_montage.composite_sections_count.to_i64().to_u64() << 2u64)}"},${"${0u32}"})")
+            } else {
+                if this_montage.composite_sections_count != 0i32 {
+                    heard.call(">FMalloc::Realloc(${"@GMalloc;"},${heard.thing(this.prev_sections_data)},${"${(this_montage.composite_sections_count.to_i64().to_u64() << 2u64)}"},${"${0u32}"})")
+                }
+            }
+        }
+        heard.call(">TArray<int%2cTSizedDefaultAllocator<32%3e %3e::AddUninitialized(${heard.thing(ark_place(1, 48))},${"${this_montage.composite_sections_count}"})")
+        if v39 {
+            heard.call(">TSizedHeapAllocator<32%2cFMemory%3e::ForAnyElementType::CalculateSlack(${heard.thing(ark_place(1, 48))},${"${this_montage.composite_sections_count}"},${"${v38.to_i32()}"},${"${4u64}"})")
+            heard.call(">DefaultCalculateSlack<int%3e(${"${this_montage.composite_sections_count}"},${"${v38.to_i32()}"},${"${4u64}"})")
+            heard.call(">TSizedHeapAllocator<32%2cFMemory%3e::ForAnyElementType::ResizeAllocation(${heard.thing(ark_place(1, 48))},${"${0i32}"},${"${(v49 | ((if v53 { 1u8 } else { 0u8 }).to_u32() << 31u32)).to_i32()}"},${"${4u64}"})")
+            if !v55 {
+                heard.call(">FMalloc::Realloc(${"@GMalloc;"},${heard.thing(v60)},${"${((v49 | ((if v53 { 1u8 } else { 0u8 }).to_u32() << 31u32)).to_i32().to_i64().to_u64() << 2u64)}"},${"${0u32}"})")
+            } else {
+                if !v58 {
+                    heard.call(">FMalloc::Realloc(${"@GMalloc;"},${heard.thing(v60)},${"${((v49 | ((if v53 { 1u8 } else { 0u8 }).to_u32() << 31u32)).to_i32().to_i64().to_u64() << 2u64)}"},${"${0u32}"})")
+                }
+            }
+        }
+        if 0i32 < this_montage.composite_sections_count {
+            round1 = 0u64
+            loop {
+                heard.call(">UAnimMontage::GetSectionIndex(${heard.thing(this.montage)},${heard.name((this_montage.composite_sections.get_cloned(round1.to_u32().to_i32().to_i64().to_u64()) ?? FCompositeSection {}).next_section_name)})")
+                if !(round1.to_u32().to_i32().wrapping_add(1i32) < this_montage.composite_sections_count) { break }
+                round1 = round1.wrapping_add(1u64)
+            }
+        }
+    }
+    this.next_sections_room = ((if v2 { (was_next_sections_room.to_u32() & 0x7fffffffu32) } else { (if v5 { v20 } else { v12 }) }) | ((if (if v2 { (was_next_sections_room < 0i32) } else { (if v5 { v25 } else { v21 }) }) { 1u8 } else { 0u8 }).to_u32() << 31u32)).to_i32()
+    this.prev_sections_room = ((if v2 { (was_prev_sections_room.to_u32() & 0x7fffffffu32) } else { (if v39 { v49 } else { v45 }) }) | ((if (if v2 { (was_prev_sections_room < 0i32) } else { (if v39 { v53 } else { v50 }) }) { 1u8 } else { 0u8 }).to_u32() << 31u32)).to_i32()
+    if !v2 {
+        this.next_sections_count = this_montage.composite_sections_count
+        this.prev_sections_count = this_montage.composite_sections_count
+        if v5 {
+            if v28 {
+                if v33 {
+                    if was_next_sections_room != this_montage.composite_sections_count {
+                        if v26 {
+                            if this_montage.composite_sections_count != 0i32 {
+                                if v27 {
+                                    this.next_sections_data = 0u64
+                                }
+                            }
+                        } else {
+                            if v27 {
+                                this.next_sections_data = 0u64
+                            }
+                        }
+                    }
+                } else {
+                    if (v20 | ((if v25 { 1u8 } else { 0u8 }).to_u32() << 31u32)).to_i32().to_i64().to_u64() == 0u64 {
+                        this.next_sections_data = 0u64
+                    }
+                }
+            } else {
+                if (v20 | ((if v25 { 1u8 } else { 0u8 }).to_u32() << 31u32)).to_i32().to_i64().to_u64() == 0u64 {
+                    this.next_sections_data = 0u64
+                }
+            }
+        } else {
+            if was_next_sections_room != this_montage.composite_sections_count {
+                if v26 {
+                    if this_montage.composite_sections_count != 0i32 {
+                        if v27 {
+                            this.next_sections_data = 0u64
+                        }
+                    }
+                } else {
+                    if v27 {
+                        this.next_sections_data = 0u64
+                    }
+                }
+            }
+        }
+        if v39 {
+            if v55 {
+                if v58 {
+                    if was_prev_sections_room != this_montage.composite_sections_count {
+                        if v54 {
+                            if this_montage.composite_sections_count != 0i32 {
+                                if v27 {
+                                    this.prev_sections_data = 0u64
+                                }
+                            }
+                        } else {
+                            if v27 {
+                                this.prev_sections_data = 0u64
+                            }
+                        }
+                    }
+                } else {
+                    if (v49 | ((if v53 { 1u8 } else { 0u8 }).to_u32() << 31u32)).to_i32().to_i64().to_u64() == 0u64 {
+                        this.prev_sections_data = 0u64
+                    }
+                }
+            } else {
+                if (v49 | ((if v53 { 1u8 } else { 0u8 }).to_u32() << 31u32)).to_i32().to_i64().to_u64() == 0u64 {
+                    this.prev_sections_data = 0u64
+                }
+            }
+        } else {
+            if was_prev_sections_room != this_montage.composite_sections_count {
+                if v54 {
+                    if this_montage.composite_sections_count != 0i32 {
+                        if v27 {
+                            this.prev_sections_data = 0u64
+                        }
+                    }
+                } else {
+                    if v27 {
+                        this.prev_sections_data = 0u64
+                    }
+                }
+            }
+        }
+    }
+}
+
 /// @derived ShooterGame.exe FAnimNode_ApplyAdditive::CacheBones
 /// Holds where a `FAnimNode_Base` is taken to be of that class itself: one of a class made from it may do something else.
 pub fn FAnimNode_ApplyAdditive.cache_bones(this: FAnimNode_ApplyAdditive, arg0: FAnimationCacheBonesContext, mut heard: Heard) {
