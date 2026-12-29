@@ -6,10 +6,11 @@ namespace blood_ark_bpvm
 pub const FIRST_NEW_ITEM: u64 = 0x8000_0000_0000_0000u64
 
 /// An item of `class` as its scripts see it, in the inventory of `owner`. `id` is its number there.
-/// @derived ShooterGameServer.pdb UPrimalItem::OwnerInventory, LastOwnerPlayer, ItemID, BPInitItemColors (0x013665a0); UActorComponent::GetOwner
-/// @runs UPrimalItem::BPInitItemColors
+/// @derived ShooterGameServer.pdb UPrimalItem::OwnerInventory, LastOwnerPlayer, ItemID, BPInitItemColors (0x013665a0), BPForceAllowRemoteAddToInventory (0x01365bf0), UPrimalInventoryComponent::BPPreInitDefaultInventory (0x0136c1f0); UActorComponent::GetOwner
+/// @runs UPrimalItem::BPInitItemColors UPrimalItem::BPForceAllowRemoteAddToInventory UPrimalInventoryComponent::BPPreInitDefaultInventory
 pub fn ArkNativeHost.hand_item(mut host: ArkNativeHost, class: str, id: (u32, u32), owner: ObjectId, facts: Vec<PropertyEntry>) -> ObjectId {
     let bag = host.spawn_actor_at("PrimalInventoryComponent", host.get_actor_location(owner), .Some(owner))
+    let _ = host.raise(bag, "BPPreInitDefaultInventory", [])
     let item = host.spawn_actor_at(class, host.get_actor_location(owner), .Some(owner))
     host.keep(item, "OwnerInventory", .Object(.Some(bag)))
     host.keep(item, "ItemID", .Struct { type_name: "ItemNetID", fields: [StructFieldEntry { name: "ItemID1", val: .Int(id.0.to_i32()) }, StructFieldEntry { name: "ItemID2", val: .Int(id.1.to_i32()) }] })
@@ -17,6 +18,7 @@ pub fn ArkNativeHost.hand_item(mut host: ArkNativeHost, class: str, id: (u32, u3
     host.item_object_links.insert(item.id, (bag, combine_item_id(id.0, id.1)))
     host.item_id_to_vm.insert(item_link_key(bag, combine_item_id(id.0, id.1)), item)
     host.show_weapon(item, facts)
+    let _ = host.raise_if(item, "bUseBPForceAllowRemoteAddToInventory", "BPForceAllowRemoteAddToInventory", [.Object(.Some(bag))])
     let colors = host.held(item, "ItemColorID")
     let _ = host.raise_if(item, "bUseBPInitItemColors", "BPInitItemColors", [if colors is .Array(_) { colors } else { .Array([]) }])
     item
@@ -121,10 +123,11 @@ pub fn ArkNativeHost.item_used(mut host: ArkNativeHost, item: ObjectId) {
 }
 
 /// `again` when the world only puts back what was worn before.
-/// @derived ShooterGameServer.pdb UPrimalItem::EquippedItem, EquippedWeapon bUseBlueprintEquippedNotifications, GWorldIsSaveGame, UPrimalItem::BPAddedAttachments, APrimalCharacter::BPAddedAttachmentsForItem, APrimalBuff::BPPreventEquipItem
-/// @runs UPrimalItem::BlueprintEquipped UPrimalItem::BPAddedAttachments APrimalCharacter::BPAddedAttachmentsForItem APrimalBuff::BPPreventEquipItem
+/// @derived ShooterGameServer.pdb UPrimalItem::EquippedItem, EquippedWeapon bUseBlueprintEquippedNotifications, GWorldIsSaveGame, UPrimalItem::BPAddedAttachments, APrimalCharacter::BPAddedAttachmentsForItem, UPrimalInventoryComponent::BPPreventEquipItem (0x0136c240), APrimalBuff::BPPreventEquipItem
+/// @runs UPrimalItem::BlueprintEquipped UPrimalItem::BPAddedAttachments APrimalCharacter::BPAddedAttachmentsForItem UPrimalInventoryComponent::BPPreventEquipItem APrimalBuff::BPPreventEquipItem
 pub fn ArkNativeHost.item_goes_on(mut host: ArkNativeHost, item: ObjectId, again: bool) {
     if host.held(item, "OwnerInventory").as_object() is .Some(bag) {
+        if host.raise(bag, "BPPreventEquipItem", [.Object(.Some(item))]) is .Some(no) && no.as_bool() { return }
         if host.get_owner(bag) is .Some(owner) {
             let buffs = host.active_buff_actors(owner)
             for i in 0..buffs.len() {

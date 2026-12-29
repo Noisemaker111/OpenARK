@@ -269,9 +269,24 @@ priv fn call_ark_ext2_math_actor(
         "dealdirectdamage" => .Some(.Bool(false))
         "setcastshadows" | "setownernosee" | "setemitterenable" | "setmotorstate" => .None
         "spawnfx" => .Some(.Object(.None))
+        // @derived ShooterGameServer.pdb ACharacter::SetBase, APrimalCharacter::BPCanBaseOnCharacter (0x139cb90), APrimalDinoCharacter::BP_OnBasedPawnRemovedNotify (0x013a2d70)
+        // @runs APrimalCharacter::BPCanBaseOnCharacter APrimalDinoCharacter::BP_OnBasedPawnRemovedNotify
         "setbase" => {
             if target is .Some(id) {
-                let _ = host.memory.try_set_property(id, "BasedOnActor", arg_at(args, 0))
+                let prev_base = host.held(id, "BasedOnActor").as_object()
+                let base_val = arg_at(args, 0)
+                if base_val.as_object() is .Some(base_obj) && host.is_a(id, "PrimalCharacter") {
+                    let base_actor: Option<ObjectId> = if host.is_a(base_obj, "PrimalCharacter") { .Some(base_obj) } else { host.get_owner(base_obj) }
+                    if base_actor is .Some(other) && host.is_a(other, "PrimalCharacter") {
+                        if host.raise_if(id, "bUseBPCanBaseOnCharacter", "BPCanBaseOnCharacter", [.Object(.Some(other))]) is .Some(ok) && !ok.as_bool() {
+                            return .None
+                        }
+                    }
+                }
+                if prev_base is .Some(old_b) && prev_base != base_val.as_object() && host.is_a(old_b, "PrimalDinoCharacter") {
+                    let _ = host.raise(old_b, "BP_OnBasedPawnRemovedNotify", [.Object(.Some(id))])
+                }
+                let _ = host.memory.try_set_property(id, "BasedOnActor", base_val)
             }
             .None
         }

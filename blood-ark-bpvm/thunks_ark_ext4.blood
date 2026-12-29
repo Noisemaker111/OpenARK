@@ -126,11 +126,11 @@ priv fn call_ark_ext4_dino_status_item(
             }
             .Some(.Str(fmt_fixed2(mx.to_f64())))
         }
-        // @derived ShooterGameServer.pdb UPrimalCharacterStatusComponent::GetDebugString (0x584540), APrimalBuff::BPGetDebugInfoString (0x1393020)
-        // @runs APrimalBuff::BPGetDebugInfoString
+        // @derived ShooterGameServer.pdb UPrimalCharacterStatusComponent::GetDebugString (0x584540), BPGetDebugInfoString (0x1393020)
+        // @runs APrimalBuff::BPGetDebugInfoString APrimalCharacter::BPGetDebugInfoString AShooterWeapon::BPGetDebugInfoString UPrimalAIState::BPGetDebugInfoString
         "getdebugstring" => {
             let .Some(id) = target else { return .Some(.Some(.Str(""))) }
-            if host.is_a(id, "PrimalBuff") {
+            if host.is_a(id, "PrimalBuff") || host.is_a(id, "PrimalCharacter") || host.is_a(id, "ShooterWeapon") || host.is_a(id, "PrimalAIState") {
                 return .Some(.Some(host.raise(id, "BPGetDebugInfoString", []) ?? .Str("")))
             }
             let owner_name = match host.get_owner(id) {

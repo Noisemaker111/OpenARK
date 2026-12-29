@@ -262,6 +262,10 @@ pub fn BpRuntimeSession.dispatch_harvest_quantity(
     base_quantity: f32,
     resource_item: Option<ObjectId>,
 ) -> f32 needs { BpAotBridge, std.sys.Clock } fails { VmError } {
+    if resource_item is .Some(hc) && sess.host.is_a(hc, "PrimalHarvestingComponent") {
+        let (_, gave) = sess.host.creature_harvests(actor, hc, base_quantity, .None, base_quantity.to_i32(), "")
+        return gave.to_f32()
+    }
     let args: Vec<Value> = [.Float(base_quantity), .Object(resource_item)]
     if sess.dispatch_event(actor, "BPModifyHarvestingQuantity", mut args)? is .Some(cr) {
         if !(cr.return_value is .None) {
