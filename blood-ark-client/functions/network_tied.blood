@@ -121,6 +121,21 @@ priv fn network_tied_1(function: str, mut f: Frame) -> bool {
             f.put(["this.Max"], "${this.max}")
             f.give("-")
         }
+        "FBitWriterMark::Pop" => {
+            let this = FBitWriterMark { overflowed: f.bool(["this.Overflowed"]), num: f.number(["this.Num"]).to_i64() }
+            let row1: Vec<u8> = []
+            for i in 0..f.count("arg0.Buffer") {
+                row1.push(f.number(["arg0.Buffer.$i"]).to_u8())
+            }
+            let arg0 = FBitWriter { ar_is_error: f.bool(["arg0.ArIsError"]), buffer_: row1, buffer_data: f.thing(["arg0.Buffer#data"]), num: f.number(["arg0.Num"]).to_i64() }
+            FBitWriterMark.pop(this, mut arg0, mut f.heard)
+            for i in 0..arg0.buffer_.len() {
+                f.put(["arg0.Buffer.$i"], "${arg0.buffer_[i]}")
+            }
+            f.put(["arg0.ArIsError"], if arg0.ar_is_error { "T" } else { "F" })
+            f.put(["arg0.Num"], "${arg0.num}")
+            f.give("-")
+        }
         "FCraftingResourceRequirement::NetSerialize" => {
             let this = FCraftingResourceRequirement { base_resource_requirement: f.f32(["this.BaseResourceRequirement"]), resource_item_type_class: f.thing(["this.ResourceItemType.Class"]), b_crafting_require_exact_resource_type: f.bool(["this.bCraftingRequireExactResourceType"]) }
             let arg0 = FArchive { ar_force_byte_swapping: f.bool(["arg0.ArForceByteSwapping"]) }

@@ -1148,7 +1148,21 @@ class Function:
                 raise NotPlain("hands an event a list")
             if t.startswith(("TSharedPtr<", "TSharedRef<", "TWeakPtr<")) and path + ".Object" in told:
                 return spelled(t, path + ".Object")
-            if re.fullmatch(r".+? ?(?:\[\d+\])+", t) or t.startswith(("TWeakObjectPtr<", "TSharedPtr<", "TWeakPtr<", "TSharedRef<")):
+            if t.startswith("TWeakObjectPtr<") and path + ".ObjectIndex" in told and path + ".ObjectSerialNumber" in told:
+                oil, oiv = told[path + ".ObjectIndex"]
+                snl, snv = told[path + ".ObjectSerialNumber"]
+                if oiv.op == "unk" or snv.op == "unk":
+                    raise NotPlain("hands on something undefined")
+                if is_const(oiv, 0) and is_const(snv, 0):
+                    return "@;"
+                oi, sn = bare(w.as_kind(oiv, oil)), bare(w.as_kind(snv, snl))
+                return '${heard.weak_ptr("' + t + '", ' + oi + ', ' + sn + ')}'
+            if arr := re.fullmatch(r"(.+?) ?((?:\[\d+\])+)", t):
+                many = 1
+                for n in re.findall(r"\d+", arr[2]):
+                    many *= int(n)
+                return "[" + ",".join(spelled(arr[1], f"{path}.{i}") for i in range(many)) + "]"
+            if t.startswith(("TWeakObjectPtr<", "TSharedPtr<", "TWeakPtr<", "TSharedRef<")):
                 raise NotPlain("hands an event a row or a shared pointer")
             return "(" + t.removeprefix("F") + " " + ",".join(name + "=" + spelled(of, f"{path}.{name}") for name, of in fields(t)) + ")"
 
@@ -1638,6 +1652,10 @@ class Made:
         if t.startswith(("TSharedPtr<", "TSharedRef<", "TWeakPtr<")) and path + ".Object" in leaves:
             # The frame says what it holds, not who else does.
             return self.spelled(t, path + ".Object", fn)
+        if t.startswith("TWeakObjectPtr<") and path + ".ObjectIndex" in leaves and path + ".ObjectSerialNumber" in leaves:
+            oi = "given." + self.field(fn.m.result, leaves[path + ".ObjectIndex"])
+            sn = "given." + self.field(fn.m.result, leaves[path + ".ObjectSerialNumber"])
+            return '${f.weak_ptr("' + t + '", ' + oi + ', ' + sn + ')}'
         if t.startswith(("TWeakObjectPtr<", "TSharedPtr<", "TWeakPtr<", "TSharedRef<")):
             raise NotPlain("gives a shared pointer")
         for name, (_, _, _, _, decl) in self.places.layouts.of(t)[1].items():

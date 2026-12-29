@@ -199,6 +199,8 @@ def joined(parts):
             last = out[-1] if out else None
             if last is not None and last.op == q.op == "const":
                 out[-1] = const(last.a[0] | q.a[0] << last.w, last.w + q.w)
+                if len(out) >= 2 and out[-2].op == "ext" and out[-2].a[0].op == "named" and out[-2].a[1] == 0 and out[-2].w == 32 and out[-1].w == 32:
+                    out[-2:] = [node("named", 64, out[-2].a[0].a[0], out[-1].a[0])]
             elif last is not None and last.op == q.op == "unk" and "xor" not in (last.a[:1] + q.a[:1]):
                 on = last.a and q.a and last.a[0] == q.a[0] and last.a[1] + last.w == q.a[1]
                 out[-1] = node("unk", last.w + q.w, *(last.a if on else ()))
@@ -849,6 +851,18 @@ class Places:
     def __init__(self, layouts):
         self.layouts, self.made, self.faces, self.max_ends = layouts, {}, {}, {}
 
+    def _lambda_type(self, t):
+        if t.startswith("<lambda_") and t.endswith(">") and not self.layouts.known(t):
+            if not hasattr(self, "_lambdas"):
+                seen = {}
+                for k in self.layouts.places:
+                    if "::<lambda_" in k:
+                        short = k.rsplit("::", 1)[-1]
+                        seen[short] = None if short in seen else k
+                self._lambdas = {k: v for k, v in seen.items() if v is not None}
+            return self._lambdas.get(t, t)
+        return t
+
     def size(self, t):
         if t.endswith(("*", "&")) or t == "std::nullptr_t":
             return 8
@@ -863,6 +877,7 @@ class Places:
                 return 16
         if t.startswith("TEnumAsByte<"):
             return 1
+        t = self._lambda_type(t)
         try:
             return SIZES.get(t) or self.layouts.size(t)
         except Unanswered:
@@ -933,6 +948,7 @@ class Places:
         t = t.strip()
         if t.startswith(("const ", "volatile ")):
             t = _CV_PREFIX_RE.sub("", t)
+        t = self._lambda_type(t)
         if "[" in t and (array := _ARRAY_DECL_RE.fullmatch(t)):
             each, count = array[1], 1
             for n in _DIGITS_RE.findall(array[2]):
@@ -1071,6 +1087,7 @@ class Loop:
     def __init__(self, head):
         self.head, self.places, self.pieces, self.steps = head, {}, set(), {}
         self.vars, self.first, self.next, self.ends, self.calls = {}, {}, {}, [], ()
+        self.isa, self.bad_isa = [], set()
 
 
 @functools.lru_cache(maxsize=1)
@@ -2381,6 +2398,11 @@ class Reader:
             if name in ("FName::ToString", "FName::AppendString"):
                 this_p, out = self.reg(s, "rcx"), self.reg(s, "rdx")
                 raw_name = self.fetch(this_p, 8, s)
+                if raw_name.op == "leaf" and raw_name.a[0] == "program" and raw_name.a[1].width == 64:
+                    try:
+                        raw_name = const(int.from_bytes(self.settled(BASE + raw_name.a[1].at // 8, 8), "little"), 64)
+                    except NotPlain:
+                        pass
                 if raw_name.op == "named":
                     text = raw_name.a[0] + (f"_{raw_name.a[1] - 1}" if raw_name.a[1] else "")
                 elif raw_name.op == "const":
@@ -2646,6 +2668,8 @@ class Reader:
         # Symbolic allocation size: allow access when `size` + `s.facts` provably cover `off + n`.
         size = getattr(self, "alloc_sizes", {}).get(base)
         if size is not None:
+            if self._min_size(size, s.facts) >= off + n:
+                return s.heap[base]
             some, k = linear(size)
             if len(some) == 1 and k >= 0:
                 (term, stride), = some.items()
@@ -2673,6 +2697,81 @@ class Reader:
                         elif f.op == "ult" and f.a[1] is inner and f.a[0].op == "const" and f.a[0].a[0] + 1 >= need:
                             return s.heap[base]
         raise NotPlain("unproven temporary allocation bounds")
+
+    @staticmethod
+    def _min_size(expr, facts, depth=0):
+        """Conservative non-negative lower bound on `expr` under `facts`."""
+        if depth > 6:
+            return 0
+        op = expr.op
+        if op == "const":
+            v = expr.a[0]
+            return 0 if v >> (expr.w - 1) else v
+        if op == "ite":
+            c, a, b = expr.a
+            if c in facts:
+                return Reader._min_size(a, facts, depth + 1)
+            if no(c) in facts:
+                return Reader._min_size(b, facts, depth + 1)
+            return min(Reader._min_size(a, add_fact(facts, c), depth + 1),
+                       Reader._min_size(b, add_fact(facts, no(c)), depth + 1))
+        if op == "cat":
+            parts = list(expr.a)
+            shift = 0
+            while len(parts) > 1 and is_const(parts[0], 0):
+                shift += parts.pop(0).w
+            while len(parts) > 1 and is_const(parts[-1], 0):
+                parts.pop()
+            if len(parts) == 1:
+                return Reader._min_size(parts[0], facts, depth + 1) << shift
+            return 0
+        if op == "sext":
+            return Reader._min_size(expr.a[0], facts, depth + 1)
+        if op == "mul":
+            a, b = expr.a
+            if b.op == "const" and not (b.a[0] >> (b.w - 1)):
+                return Reader._min_size(a, facts, depth + 1) * b.a[0]
+            if a.op == "const" and not (a.a[0] >> (a.w - 1)):
+                return Reader._min_size(b, facts, depth + 1) * a.a[0]
+            return 0
+        if op == "add":
+            a, b = expr.a
+            if b.op == "const":
+                sv = b.a[0] - (1 << b.w) if b.a[0] >> (b.w - 1) else b.a[0]
+                return max(0, Reader._min_size(a, facts, depth + 1) + sv)
+            if a.op == "const":
+                sv = a.a[0] - (1 << a.w) if a.a[0] >> (a.w - 1) else a.a[0]
+                return max(0, Reader._min_size(b, facts, depth + 1) + sv)
+            return Reader._min_size(a, facts, depth + 1) + Reader._min_size(b, facts, depth + 1)
+        if op == "sub" and expr.a[1].op == "const":
+            b = expr.a[1]
+            sv = b.a[0] - (1 << b.w) if b.a[0] >> (b.w - 1) else b.a[0]
+            return max(0, Reader._min_size(expr.a[0], facts, depth + 1) - sv)
+        lo = 0
+        for f in facts:
+            if f.op == "slt" and f.a[1] is expr and f.a[0].op == "const":
+                m = f.a[0].a[0]
+                m = m - (1 << f.a[0].w) if m >> (f.a[0].w - 1) else m
+                if m + 1 > lo:
+                    lo = m + 1
+            elif f.op == "not" and f.a[0].op == "slt" and f.a[0].a[0] is expr and f.a[0].a[1].op == "const":
+                m = f.a[0].a[1].a[0]
+                m = m - (1 << f.a[0].a[1].w) if m >> (f.a[0].a[1].w - 1) else m
+                if m > lo:
+                    lo = m
+            elif f.op == "ult" and f.a[1] is expr and f.a[0].op == "const":
+                if f.a[0].a[0] + 1 > lo:
+                    lo = f.a[0].a[0] + 1
+            elif f.op == "not" and f.a[0].op == "ult" and f.a[0].a[0] is expr and f.a[0].a[1].op == "const":
+                if f.a[0].a[1].a[0] > lo:
+                    lo = f.a[0].a[1].a[0]
+            elif f.op == "not" and f.a[0].op == "eq" and f.a[0].a[0] is expr and is_const(f.a[0].a[1], 0):
+                if 1 > lo:
+                    lo = 1
+            elif f.op == "eq" and f.a[0] is expr and f.a[1].op == "const" and not (f.a[1].a[0] >> (f.a[1].w - 1)):
+                if f.a[1].a[0] > lo:
+                    lo = f.a[1].a[0]
+        return lo
 
     def gmalloc_call(self, slot, s):
         """Virtual FMalloc calls have the allocator itself in the first register."""
@@ -2796,6 +2895,19 @@ class Reader:
             return out
         return holder, at, to_type, size, idx_of(terms, off, holder), idx_of(cnt_terms, cnt_off)
 
+    def flush_array_mem(self, s, at):
+        """Flush uncommitted element writes to `at` in `s.mem` into `s.calls` as `put` entries, or return `False`."""
+        keys = [k for k in s.mem if isinstance(k[0], tuple) and k[0][0] == at]
+        if not keys:
+            return True
+        for b, _ in keys:
+            if b[1].op == "pair" or not (b[0][0] == "*" or b[0].count("[]") == 1):
+                return False
+        for k in keys:
+            val = s.mem.pop(k)
+            s.calls += (("put", k[0][0], k[0][1], k[1], val),)
+        return True
+
     def array_copy_op(self, s, to, what, byte_cnt):
         """Return a `("move", ...)` or `("copy", ...)` call tuple for copying between `TArray`s, or `None`."""
         dst = self.array_op_index(to, byte_cnt, s)
@@ -2809,10 +2921,13 @@ class Reader:
             return None
         h_to, at_to, t_to, _, dst_idx, elem_cnt = dst
         h_wh, at_wh, t_wh, _, src_idx, _ = src
-        if t_to != t_wh or any(isinstance(b, tuple) and b[0] == at_to for b, _ in s.mem):
+        if t_to != t_wh:
             return None
-        if h_to is not h_wh and any(isinstance(b, tuple) and b[0] == at_wh for b, _ in s.mem):
+        if any(isinstance(b, tuple) and b[0] in (at_to, at_wh) and (b[1].op == "pair" or not (b[0][0] == "*" or b[0].count("[]") == 1)) for b, _ in s.mem):
             return None
+        self.flush_array_mem(s, at_to)
+        if h_to is not h_wh:
+            self.flush_array_mem(s, at_wh)
         self.kinds[at_to] = t_to
         self.lists[at_to] = h_to.a[0], h_to.a[-1]
         if h_to is h_wh:
@@ -2829,7 +2944,7 @@ class Reader:
         if dst is None:
             return None
         h_to, at_to, t_to, _, dst_idx, elem_cnt = dst
-        if any(isinstance(b, tuple) and b[0] == at_to for b, _ in s.mem):
+        if not self.flush_array_mem(s, at_to):
             return None
         self.kinds[at_to] = t_to
         self.lists[at_to] = h_to.a[0], h_to.a[-1]
@@ -4340,7 +4455,23 @@ class Reader:
                     raise NotPlain("a loop that stops coming back")
                 if begin.heap != ends[head][1].heap:
                     raise NotPlain("carries heap changes around a loop")
-                if not self.changed(loop, s, begin, ends[head][1]):
+                bad_isa = False
+                if loop.isa:
+                    back_s = ends[head][1]
+                    self.told = {}
+                    for v, place, lo, hi, cls in loop.isa:
+                        bv = ext(self.held(back_s, place), lo, hi - lo)
+                        if bv is v or is_const(bv, 0):
+                            continue
+                        sbv, held_b = self.solid(bv)
+                        if sbv is v:
+                            continue
+                        ok = any(one is sbv and (is_a == cls or cls in self.p.above(is_a))
+                                 for fact in (*held_b, *back_s.facts) for one, is_a in self.tests(fact))
+                        if not ok:
+                            loop.bad_isa.add((place, lo, hi, cls))
+                            bad_isa = True
+                if not self.changed(loop, s, begin, ends[head][1]) and not bad_isa:
                     break
             else:
                 raise NotPlain("a loop that never settles")
@@ -4404,7 +4535,12 @@ class Reader:
         """The state at the head of a loop: what changes from round to round under a name."""
         out = s.copy()
         out.calls, out.flags = (), None
-        loop.vars, loop.first = {}, {}
+        loop.vars, loop.first, loop.isa = {}, {}, []
+        self.told = {}
+        entry_isa = {}
+        for fact in s.facts:
+            for one, is_a in self.tests(fact):
+                entry_isa.setdefault(one, set()).add(is_a)
         for place, cuts in loop.places.items():
             was, parts = self.held(s, place), []
             cuts = sorted(cuts | seams(was))
@@ -4423,6 +4559,12 @@ class Reader:
                     continue
                 v = node("var", hi - lo, loop, place, lo)
                 loop.vars[v], loop.first[v] = place, now
+                if hi - lo == 64:
+                    snow = self.solid(now)[0]
+                    for cls in sorted(entry_isa.get(snow, ())):
+                        if (place, lo, hi, cls) not in loop.bad_isa:
+                            out.facts = out.facts | {node("isa", 1, v, cls)}
+                            loop.isa.append((v, place, lo, hi, cls))
                 parts.append(v)
             self.hold(out, place, cat(*parts))
         return out
@@ -5144,7 +5286,7 @@ class Reader:
             at = base + leaf.paths[0] + "[]"
         elif leaf.kind == "obj" and not rest and index is None:
             at = self.is_of(at, self.really(p, leaf.to, held, s), p)
-            if at.count(".") - leaf.paths[0].count(".") > 6:
+            if at.count(".") - leaf.paths[0].count(".") > 8:
                 raise NotPlain("an object of an object")
             self.addrs[at] = p
             return at, off
@@ -5610,11 +5752,20 @@ class Reader:
             v = sub(a, add(b, zext(self.condition("b", s), a.w)))
             s.flags = None
             return put(v)
-        if name in ("rol", "ror") and len(ops) > 1 and ops[1].type == x86.X86_OP_IMM:
+        if name in ("rol", "ror"):
             a = get(0)
-            k = (ops[1].imm if name == "ror" else -ops[1].imm) % a.w
+            by = get(1, 8) if len(ops) > 1 else const(1, 8)
             s.flags = None
-            return put(cat(ext(a, k, a.w - k), ext(a, 0, k)) if k else a)
+            if by.op == "const":
+                k = (by.a[0] if name == "ror" else -by.a[0]) % a.w
+                return put(cat(ext(a, k, a.w - k), ext(a, 0, k)) if k else a)
+            if a.w < 32:
+                raise NotPlain("rotates a narrow number by a variable")
+            k = zext(ext(by, 0, 6 if a.w == 64 else 5), a.w)
+            inv = sub(const(a.w, a.w), k)
+            rot = bitwise("or", node("shr", a.w, a, k), node("shl", a.w, a, inv)) if name == "ror" \
+                else bitwise("or", node("shl", a.w, a, k), node("shr", a.w, a, inv))
+            return put(ite(same(k, const(0, a.w)), a, rot))
         if name in ("mul", "imul") and len(ops) == 1:
             b = get(0)
             if b.w == 32:
