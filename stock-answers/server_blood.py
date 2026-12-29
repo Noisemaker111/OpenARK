@@ -1,6 +1,7 @@
 """Run the shared machine-code reader across the server list. No answer sheet filters the list."""
 import argparse
 from collections import Counter, defaultdict
+from itertools import groupby
 from pathlib import Path
 import re
 import shutil
@@ -175,6 +176,39 @@ SERVER_OUT = ROOT / "blood-ark-server" / "functions"
 SERVER_NAMESPACE = "blood_ark_server_functions"
 
 
+def share_traces(source):
+    """Emit repeated, closed sequences once, with the same Heard instance.
+
+    Use only whole lines of adjacent calls. A branch, write or local operand
+    ends a sequence. Only literals and lookups on Heard itself may move.
+    """
+    fixed = re.compile(r'\$\{(?:heard\.thing\(ark_place\(\d+, -?\d+\)\)|heard\.name\(0x[0-9a-f]+u64\)|"[^"$]*")\}')
+
+    def closed(line):
+        return line.startswith("heard.call(") and line.endswith(")") and "$" not in fixed.sub("", line)
+
+    runs = [(is_trace, tuple(lines)) for is_trace, lines in groupby(
+        source.splitlines(), lambda line: closed(line.lstrip()))]
+    counts = Counter(tuple(line.lstrip() for line in lines) for is_trace, lines in runs if is_trace)
+    helpers, lines = {}, []
+    for is_trace, run in runs:
+        if not is_trace:
+            lines.extend(run)
+            continue
+        key = tuple(line.lstrip() for line in run)
+        if counts[key] < 2 or len(key) == 1 and (counts[key] < 4 or "$" not in key[0]):
+            lines.extend(run)
+            continue
+        indent = run[0][:len(run[0]) - len(key[0])]
+        name = helpers.setdefault(key, f"setting_trace_{len(helpers)}")
+        lines.append(indent + name + "(mut heard)")
+    for calls, name in helpers.items():
+        lines.extend(["", f"priv fn {name}(mut heard: Heard) {{"])
+        lines.extend("    " + call for call in calls)
+        lines.append("}")
+    return "\n".join(lines) + "\n"
+
+
 def write_package(made, groups, out=SERVER_OUT):
     """Write the generated server Blood package beside `blood-ark-server`."""
     out.mkdir(parents=True, exist_ok=True)
@@ -184,6 +218,7 @@ def write_package(made, groups, out=SERVER_OUT):
     all_groups = dict(groups)
     inputs = extend(made, all_groups)
     generated = package(made, all_groups, namespace=SERVER_NAMESPACE, include_lookup=True, lookup_families=groups)
+    generated["setting_methods.blood"] = share_traces(generated["setting_methods.blood"])
     generated["setting_inputs.blood"] = inputs
     generated["arguments.blood"] = arguments()
     for name, text in generated.items():

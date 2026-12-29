@@ -4,10 +4,22 @@ import tempfile
 import unittest
 
 from ark_image import Layouts
-from server_blood import action_sheet, decode, write_support
+from server_blood import action_sheet, decode, share_traces, write_support
 
 
 class ServerActions(unittest.TestCase):
+    def test_shared_traces_preserve_each_branch_and_never_capture_locals(self):
+        sequence = ('    heard.call(">Start(${heard.thing(ark_place(1, 0))})")\n'
+                    '    heard.call(">End()")\n')
+        use = '    heard.call(">Use(${heard.thing(v1)})")\n'
+        source = "if enabled {\n" + sequence + use + "} else {\n" + sequence + use + "}\n"
+        result = share_traces(source)
+        self.assertEqual(result.count("priv fn setting_trace_"), 1)
+        self.assertEqual(result.count(use), 2)
+        before, helper = result.split("\npriv fn setting_trace_0(mut heard: Heard) {\n")
+        self.assertEqual(helper, sequence + "}\n")
+        self.assertEqual(before.replace("    setting_trace_0(mut heard)\n", sequence), source)
+
     def test_generated_server_frame_keeps_new_live_writes(self):
         with tempfile.TemporaryDirectory() as directory:
             write_support(Path(directory))

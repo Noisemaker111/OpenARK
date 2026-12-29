@@ -132,7 +132,7 @@ def extend(made, groups):
                 for kind, key, why in [line.split("\t")] if kind == "setting" and not why}
     existing = {f.m.name for f in made.functions}
     extra = []
-    methods, dependent = {}, {}
+    methods, dependent, aliases = {}, {}, {}
     stops = Counter()
     reader = made.reader
     names = [name for name, _ in discover(reader.p, settings, io.StringIO())
@@ -156,6 +156,12 @@ def extend(made, groups):
             continue
         extra.append(emitted_method(fn))
         methods[name] = (fn.m.kind, fields, len(fn.m.sig.params))
+        # A virtual call on a pointer argument can use the receiver's actual
+        # class only when the frame explicitly gives it that same identity.
+        slots = [i for i in reader.virtual_args if fn.m.sig.params[i].endswith("*")
+                 and fn.m.sig.params[i][:-1].strip() in reader.events.parents(fn.m.kind)]
+        if len(slots) == 1:
+            aliases[name] = slots[0]
         if reader.receiver_dependent:
             dependent[name] = fn.body
     if not methods:
@@ -165,6 +171,7 @@ def extend(made, groups):
     print("First stops:", stops.most_common(8))
     groups["setting_methods"] = extra
     calls = dispatch(made, methods, dependent, settings, extra)
+    calls += self_dispatch(made, methods, aliases, settings, extra)
     out = ['''namespace blood_ark_server_functions
 
 /// A reflected class may have no sparse constructor row, yet still have
@@ -270,3 +277,53 @@ pub fn setting_body(function: str, native: str) -> Option<str> {
     out.append("        _ => .Some(function.clone())\n    }\n}\n")
     print(count, "derived bodies,", blocked, "unresolved")
     return "\n".join(out)
+
+
+def self_dispatch(made, methods, aliases, settings, extra):
+    """Resolve virtual calls through an argument that is exactly this object.
+
+    Components can belong to a package listed under their actor's class.
+    Enumerate the symbol hierarchy, including those subobject classes.
+    """
+    reader = made.reader
+    slots = ["""/// @derived ShooterGameServer.exe arguments used for virtual dispatch
+pub fn setting_self_slot(function: str) -> Option<u64> {
+    match function {"""]
+    for name, slot in sorted(aliases.items()):
+        slots.append(f'        "{name}" => .Some({slot}u64)')
+    slots.append("        _ => .None\n    }\n}\n")
+    out = ["""/// @derived ShooterGameServer.exe virtual calls on a primary-base argument equal to this
+pub fn setting_self_body(function: str, native: str) -> Option<str> {
+    match (function, native) {"""]
+    generated, blocked = 0, 0
+    for name, slot in sorted(aliases.items()):
+        owner, fields, arity = methods[name]
+        shared = {}
+        for kind in [owner, *sorted(reader.p.below(owner))]:
+            if owner not in reader.events.parents(kind):
+                continue
+            arm = f'        ("{name}", "{kind[1:]}") => '
+            fn = made.add(name, receiver=kind if kind != owner else None, self_arg=slot)
+            if not fn:
+                blocked += 1
+                out.append(arm + ".None")
+                continue
+            actual = sorted(set(bound_inputs(fn, settings)))
+            # Share across classes only when the same named leaves at the
+            # same offsets feed identical code and frame operations.
+            binding = tuple(line.replace(f"let this = {fn.owner} {{", "let this = Self {")
+                            .replace(fn.full + "(", "Self.invoke(") for line in fn.binding)
+            key = (tuple(actual), tuple(fn.touched["this"]), fn.body, binding)
+            if key not in shared:
+                label = f"{name}@{kind}_self{slot}"
+                shared[key] = label
+                if actual != fields:
+                    methods[label] = kind, actual, arity
+                selected = emitted_method(fn)
+                selected.m.name = label
+                extra.append(selected)
+                generated += 1
+            out.append(arm + f'.Some("{shared[key]}")')
+    out.append("        _ => .None\n    }\n}\n")
+    print(generated, "bodies for", len(out) - blocked - 2, "self arguments,", blocked, "unresolved")
+    return "\n".join(slots + out)

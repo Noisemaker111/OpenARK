@@ -73,6 +73,8 @@ Only for memory, FFI or unsafe changes and releases, run `blood check --all-erro
 
 Run the offline server suite from `blood-ark-server/` with `BLOOD_TEST_PROFILE=1 blood test --skip-tag game-files .` to separate the cost of compiling regenerated methods from running the tests. The [push checks](.github/workflows/checks.yml) allow 150 seconds for the suite and also start the Blood server for five ticks.
 
+After regenerating the server, check [first-use names and calls through the receiver](docs/stock-answers.md#first-use-names-and-receiver-arguments) against ARK’s original calls and writes.
+
 What the server does today is in [docs/blood-ark-server.md](docs/blood-ark-server.md), what it still misses, ranked, in the [gap list](docs/blood-ark-server-gaps.md).
 
 ### 2. Windows native Blood build (`openark-blood-ui/`, Windows studio/client targets)

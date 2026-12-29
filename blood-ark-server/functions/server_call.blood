@@ -81,6 +81,74 @@ pub fn AActor.multicast_draw_debug_arrow(this: AActor, arg0: FVector, arg1: FVec
 /// @derived ShooterGameServer.exe AActor::MulticastDrawDebugArrow_Implementation
 pub fn AActor.multicast_draw_debug_arrow_implementation(this: AActor, arg0: FVector, arg1: FVector, arg2: f32, arg3: FLinearColor, arg4: f32, arg5: bool) {}
 
+/// @derived ShooterGameServer.exe AActor::MulticastDrawDebugCapsule
+/// Holds where a `AActor` is taken to be of that class itself: one of a class made from it may do something else.
+/// Holds where a `UNetDriver` is taken to be of that class itself: one of a class made from it may do something else.
+/// Holds where an actor speaks through the game's own net driver.
+/// Holds where it is of its own class, with no script's class below it.
+pub fn AActor.multicast_draw_debug_capsule(this: AActor, arg0: FVector, arg1: f32, arg2: f32, arg3: FRotator, arg4: FLinearColor, arg5: f32, arg6: bool, program: ArkProgram, this_outer: ULevel, this_outer_owning_world: UWorld, this_outer_owning_world_persistent_level: ULevel, mut heard: Heard) {
+    let v1 = ((this.object_flags & 0x10u32) != 0u32) || ((((this_outer.object_flags & 0x100u32) != 0u32) || ((this_outer.object_flags & 0x8000u32) != 0u32)) || (this_outer.owning_world == 0u64))
+    let v2 = ((this.object_flags & 0x10u32) != 0u32) && !program.g_is_garbage_collecting
+    let v3 = if program.g_allow_actor_script_execution_in_editor { !program.g_is_garbage_collecting } else { v2 }
+    heard.call(">UClass::FindFunctionByName(${heard.thing(ark_place(5, 0))},${heard.name(0x80000003u64)},${"~"})")
+    heard.call(">TSet<TPair<FName%2cUFunction *%3e%2cTDefaultMapKeyFuncs<FName%2cUFunction *%2c0%3e%2cFDefaultSetAllocator%3e::FindId(@map AActor;,@stack65624;,nMulticastDrawDebugCapsule;)")
+    heard.call(">folded-low32(nMulticastDrawDebugCapsule;)")
+    heard.call(">TSizedInlineAllocator<1%2c32%2cTSizedDefaultAllocator<32%3e %3e::ForElementType<FSetElementId%3e::GetInlineElements(@map AActor+56;)")
+    heard.call(">folded%5bTArray<FKey%2cTSizedDefaultAllocator<32%3e %3e::DebugGet/+61%5d(@map AActor;,74)")
+    heard.call(">AActor::ProcessEvent(${heard.thing(ark_place(1, 0))},${"@function AActor::MulticastDrawDebugCapsule;"},${"@stack65608;{Center=(Vector X=${heard.f32(arg0.x)},Y=${heard.f32(arg0.y)},Z=${heard.f32(arg0.z)}),HalfHeight=${heard.f32(arg1)},Radius=${heard.f32(arg2)},Rotation=(Rotator Pitch=${heard.f32(arg3.pitch)},Yaw=${heard.f32(arg3.yaw)},Roll=${heard.f32(arg3.roll)}),LineColor=(LinearColor R=${heard.f32(arg4.r)},G=${heard.f32(arg4.g)},B=${heard.f32(arg4.b)},A=${heard.f32(arg4.a)}),Duration=${heard.f32(arg5)},enableInShipping=${if arg6 { "T" } else { "F" }}}"})")
+    heard.call(">AActor::GetWorld(${heard.thing(ark_place(1, 0))})")
+    if !v1 {
+        heard.call(">AActor::GetWorld(${heard.thing(ark_place(1, 0))})")
+    }
+    if if v1 { v2 } else { (if (this_outer_owning_world.persistent_level == 0u64) { v3 } else { (if (this_outer_owning_world_persistent_level.actors_items_data_count == 0i32) { v3 } else { (if this_outer_owning_world.b_actors_initialized { !program.g_is_garbage_collecting } else { v3 }) }) }) } {
+        heard.call(">UObject::ProcessEvent(${heard.thing(ark_place(1, 0))},${"@function AActor::MulticastDrawDebugCapsule;"},${"@stack65608;{Center=(Vector X=${heard.f32(arg0.x)},Y=${heard.f32(arg0.y)},Z=${heard.f32(arg0.z)}),HalfHeight=${heard.f32(arg1)},Radius=${heard.f32(arg2)},Rotation=(Rotator Pitch=${heard.f32(arg3.pitch)},Yaw=${heard.f32(arg3.yaw)},Roll=${heard.f32(arg3.roll)}),LineColor=(LinearColor R=${heard.f32(arg4.r)},G=${heard.f32(arg4.g)},B=${heard.f32(arg4.b)},A=${heard.f32(arg4.a)}),Duration=${heard.f32(arg5)},enableInShipping=${if arg6 { "T" } else { "F" }}}"})")
+        if !((this.object_flags & 0x4000u32) != 0u32) {
+            heard.call(">AActor::GetFunctionCallspace(${heard.thing(ark_place(1, 0))},${"@function AActor::MulticastDrawDebugCapsule;"},${"@stack65608;{Center=(Vector X=${heard.f32(arg0.x)},Y=${heard.f32(arg0.y)},Z=${heard.f32(arg0.z)}),HalfHeight=${heard.f32(arg1)},Radius=${heard.f32(arg2)},Rotation=(Rotator Pitch=${heard.f32(arg3.pitch)},Yaw=${heard.f32(arg3.yaw)},Roll=${heard.f32(arg3.roll)}),LineColor=(LinearColor R=${heard.f32(arg4.r)},G=${heard.f32(arg4.g)},B=${heard.f32(arg4.b)},A=${heard.f32(arg4.a)}),Duration=${heard.f32(arg5)},enableInShipping=${if arg6 { "T" } else { "F" }}}"},${heard.thing(0u64)})")
+            if !program.g_allow_actor_script_execution_in_editor {
+                heard.call(">AActor::GetWorld(${heard.thing(ark_place(1, 0))})")
+                if !v1 {
+                    heard.call(">TEnumAsByte<enum ENetRole%3e::operator enum ENetRole(${heard.thing(ark_place(1, 304))})")
+                    if !((this.object_flags & 0x4000u32) != 0u32) {
+                        heard.call(">TEnumAsByte<enum ENetRole%3e::operator enum ENetRole(${heard.thing(ark_place(1, 149))})")
+                    }
+                }
+            }
+            if !program.g_allow_actor_script_execution_in_editor && (!v1 && (!((this.object_flags & 0x4000u32) != 0u32) && ((this.remote_role != 0u8) || this.b_force_allow_net_multicast))) {
+                heard.call(">AActor::CallRemoteFunction(${heard.thing(ark_place(1, 0))},${"@function AActor::MulticastDrawDebugCapsule;"},${"@stack65608;{Center=(Vector X=${heard.f32(arg0.x)},Y=${heard.f32(arg0.y)},Z=${heard.f32(arg0.z)}),HalfHeight=${heard.f32(arg1)},Radius=${heard.f32(arg2)},Rotation=(Rotator Pitch=${heard.f32(arg3.pitch)},Yaw=${heard.f32(arg3.yaw)},Roll=${heard.f32(arg3.roll)}),LineColor=(LinearColor R=${heard.f32(arg4.r)},G=${heard.f32(arg4.g)},B=${heard.f32(arg4.b)},A=${heard.f32(arg4.a)}),Duration=${heard.f32(arg5)},enableInShipping=${if arg6 { "T" } else { "F" }}}"},${heard.thing(0u64)},${heard.thing(0u64)})")
+                heard.call(">AActor::GetWorld(${heard.thing(ark_place(1, 0))})")
+            }
+            heard.call(">__chkstk(80)")
+            heard.call(">FFrame::FFrame(${"@stack65896;"},${heard.thing(ark_place(1, 0))},${"@function AActor::MulticastDrawDebugCapsule;"},${"@stack65984;"},${heard.thing(0u64)},${"@property AActor::MulticastDrawDebugCapsule.Center;"})")
+            heard.call(">TSizedHeapAllocator<32%2cFMemory%3e::ForElementType<unsigned int%3e::ForElementType<unsigned int%3e(@stack65800;)")
+            heard.call(">TSizedHeapAllocator<32%2cFMemory%3e::ForAnyElementType::ForAnyElementType(@stack65800;)")
+            heard.call(">MSVCR120%21memcpy(@stack65984;,@stack65608;,53)")
+            heard.call(">MSVCR120%21memset(@stack65931;,0,3)")
+            heard.call(">UFunction::Invoke(${"@function AActor::MulticastDrawDebugCapsule;"},${heard.thing(ark_place(1, 0))},${"@stack65896;"},${"@no result;"})")
+            heard.call(">AActor::execMulticastDrawDebugCapsule(${heard.thing(ark_place(1, 0))},${"@stack65896;"},${"@no result;"})")
+            heard.call(">folded%5bUProperty::CopyCompleteValueFromScriptVM/UProperty::CopyCompleteValueToScriptVM%5d(${"@property AActor::MulticastDrawDebugCapsule.Center;"},${"@stack69568;"},${"@stack65984;"})")
+            heard.call(">MSVCR120%21memcpy(${"@stack69568;"},${"@stack65984;"},${"${12u64}"})")
+            heard.call(">folded%5bUProperty::CopyCompleteValueFromScriptVM/UProperty::CopyCompleteValueToScriptVM%5d(${"@property AActor::MulticastDrawDebugCapsule.HalfHeight;"},${"@stack69592;"},${"@stack65972;"})")
+            heard.call(">MSVCR120%21memcpy(${"@stack69592;"},${"@stack65972;"},${"${4u64}"})")
+            heard.call(">folded%5bUProperty::CopyCompleteValueFromScriptVM/UProperty::CopyCompleteValueToScriptVM%5d(${"@property AActor::MulticastDrawDebugCapsule.Radius;"},${"@stack69408;"},${"@stack65968;"})")
+            heard.call(">MSVCR120%21memcpy(${"@stack69408;"},${"@stack65968;"},${"${4u64}"})")
+            heard.call(">folded%5bUProperty::CopyCompleteValueFromScriptVM/UProperty::CopyCompleteValueToScriptVM%5d(${"@property AActor::MulticastDrawDebugCapsule.Rotation;"},${"@stack69584;"},${"@stack65964;"})")
+            heard.call(">MSVCR120%21memcpy(${"@stack69584;"},${"@stack65964;"},${"${12u64}"})")
+            heard.call(">folded%5bUProperty::CopyCompleteValueFromScriptVM/UProperty::CopyCompleteValueToScriptVM%5d(${"@property AActor::MulticastDrawDebugCapsule.LineColor;"},${"@stack69512;"},${"@stack65952;"})")
+            heard.call(">MSVCR120%21memcpy(${"@stack69512;"},${"@stack65952;"},${"${16u64}"})")
+            heard.call(">folded%5bUProperty::CopyCompleteValueFromScriptVM/UProperty::CopyCompleteValueToScriptVM%5d(${"@property AActor::MulticastDrawDebugCapsule.Duration;"},${"@stack69424;"},${"@stack65936;"})")
+            heard.call(">MSVCR120%21memcpy(${"@stack69424;"},${"@stack65936;"},${"${4u64}"})")
+            heard.call(">folded%5bUProperty::CopyCompleteValueFromScriptVM/UProperty::CopyCompleteValueToScriptVM%5d(${"@property AActor::MulticastDrawDebugCapsule.enableInShipping;"},${"@stack69432;"},${"@stack65932;"})")
+            heard.call(">MSVCR120%21memcpy(${"@stack69432;"},${"@stack65932;"},${"${1u64}"})")
+            heard.call(">AActor::MulticastDrawDebugCapsule_Implementation(${heard.thing(ark_place(1, 0))},${"@stack69528;"},${heard.f32(arg1)},${heard.f32(arg2)},${"@stack69544;"},${"@stack69496;"},${heard.f32(arg5)},${(if arg6 { "T" } else { "F" })})")
+            heard.call(">__security_check_cookie(@symbol __security_cookie;)")
+            heard.call(">FFrame::~FFrame(@stack65896;)")
+            heard.call(">KERNEL32%21GetCurrentThreadId()")
+            heard.call(">TSizedHeapAllocator<32%2cFMemory%3e::ForElementType<unsigned int%3e::~ForElementType<unsigned int%3e(@stack65800;)")
+        }
+        heard.call(">__security_check_cookie(@symbol __security_cookie;)")
+    }
+}
+
 /// @derived ShooterGameServer.exe AActor::MulticastDrawDebugCapsuleWithExtents
 /// Holds where a `AActor` is taken to be of that class itself: one of a class made from it may do something else.
 /// Holds where a `UNetDriver` is taken to be of that class itself: one of a class made from it may do something else.
@@ -296,8 +364,138 @@ pub fn AActor.multicast_draw_debug_line_trace_hit_result_implementation(this: AA
 /// @derived ShooterGameServer.exe AActor::MulticastDrawDebugLine_Implementation
 pub fn AActor.multicast_draw_debug_line_implementation(this: AActor, arg0: FVector, arg1: FVector, arg2: FLinearColor, arg3: f32, arg4: f32, arg5: bool) {}
 
+/// @derived ShooterGameServer.exe AActor::MulticastDrawDebugPoint
+/// Holds where a `AActor` is taken to be of that class itself: one of a class made from it may do something else.
+/// Holds where a `UNetDriver` is taken to be of that class itself: one of a class made from it may do something else.
+/// Holds where an actor speaks through the game's own net driver.
+/// Holds where it is of its own class, with no script's class below it.
+pub fn AActor.multicast_draw_debug_point(this: AActor, arg0: FVector, arg1: f32, arg2: FLinearColor, arg3: f32, arg4: bool, program: ArkProgram, this_outer: ULevel, this_outer_owning_world: UWorld, this_outer_owning_world_persistent_level: ULevel, mut heard: Heard) {
+    let v1 = ((this.object_flags & 0x10u32) != 0u32) || ((((this_outer.object_flags & 0x100u32) != 0u32) || ((this_outer.object_flags & 0x8000u32) != 0u32)) || (this_outer.owning_world == 0u64))
+    let v2 = ((this.object_flags & 0x10u32) != 0u32) && !program.g_is_garbage_collecting
+    let v3 = if program.g_allow_actor_script_execution_in_editor { !program.g_is_garbage_collecting } else { v2 }
+    heard.call(">UClass::FindFunctionByName(${heard.thing(ark_place(5, 0))},${heard.name(0x80000007u64)},${"~"})")
+    heard.call(">TSet<TPair<FName%2cUFunction *%3e%2cTDefaultMapKeyFuncs<FName%2cUFunction *%2c0%3e%2cFDefaultSetAllocator%3e::FindId(@map AActor;,@stack65608;,nMulticastDrawDebugPoint;)")
+    heard.call(">folded-low32(nMulticastDrawDebugPoint;)")
+    heard.call(">TSizedInlineAllocator<1%2c32%2cTSizedDefaultAllocator<32%3e %3e::ForElementType<FSetElementId%3e::GetInlineElements(@map AActor+56;)")
+    heard.call(">folded%5bTArray<FKey%2cTSizedDefaultAllocator<32%3e %3e::DebugGet/+61%5d(@map AActor;,67)")
+    heard.call(">AActor::ProcessEvent(${heard.thing(ark_place(1, 0))},${"@function AActor::MulticastDrawDebugPoint;"},${"@stack65592;{Position=(Vector X=${heard.f32(arg0.x)},Y=${heard.f32(arg0.y)},Z=${heard.f32(arg0.z)}),Size=${heard.f32(arg1)},PointColor=(LinearColor R=${heard.f32(arg2.r)},G=${heard.f32(arg2.g)},B=${heard.f32(arg2.b)},A=${heard.f32(arg2.a)}),Duration=${heard.f32(arg3)},enableInShipping=${if arg4 { "T" } else { "F" }}}"})")
+    heard.call(">AActor::GetWorld(${heard.thing(ark_place(1, 0))})")
+    if !v1 {
+        heard.call(">AActor::GetWorld(${heard.thing(ark_place(1, 0))})")
+    }
+    if if v1 { v2 } else { (if (this_outer_owning_world.persistent_level == 0u64) { v3 } else { (if (this_outer_owning_world_persistent_level.actors_items_data_count == 0i32) { v3 } else { (if this_outer_owning_world.b_actors_initialized { !program.g_is_garbage_collecting } else { v3 }) }) }) } {
+        heard.call(">UObject::ProcessEvent(${heard.thing(ark_place(1, 0))},${"@function AActor::MulticastDrawDebugPoint;"},${"@stack65592;{Position=(Vector X=${heard.f32(arg0.x)},Y=${heard.f32(arg0.y)},Z=${heard.f32(arg0.z)}),Size=${heard.f32(arg1)},PointColor=(LinearColor R=${heard.f32(arg2.r)},G=${heard.f32(arg2.g)},B=${heard.f32(arg2.b)},A=${heard.f32(arg2.a)}),Duration=${heard.f32(arg3)},enableInShipping=${if arg4 { "T" } else { "F" }}}"})")
+        if !((this.object_flags & 0x4000u32) != 0u32) {
+            heard.call(">AActor::GetFunctionCallspace(${heard.thing(ark_place(1, 0))},${"@function AActor::MulticastDrawDebugPoint;"},${"@stack65592;{Position=(Vector X=${heard.f32(arg0.x)},Y=${heard.f32(arg0.y)},Z=${heard.f32(arg0.z)}),Size=${heard.f32(arg1)},PointColor=(LinearColor R=${heard.f32(arg2.r)},G=${heard.f32(arg2.g)},B=${heard.f32(arg2.b)},A=${heard.f32(arg2.a)}),Duration=${heard.f32(arg3)},enableInShipping=${if arg4 { "T" } else { "F" }}}"},${heard.thing(0u64)})")
+            if !program.g_allow_actor_script_execution_in_editor {
+                heard.call(">AActor::GetWorld(${heard.thing(ark_place(1, 0))})")
+                if !v1 {
+                    heard.call(">TEnumAsByte<enum ENetRole%3e::operator enum ENetRole(${heard.thing(ark_place(1, 304))})")
+                    if !((this.object_flags & 0x4000u32) != 0u32) {
+                        heard.call(">TEnumAsByte<enum ENetRole%3e::operator enum ENetRole(${heard.thing(ark_place(1, 149))})")
+                    }
+                }
+            }
+            if !program.g_allow_actor_script_execution_in_editor && (!v1 && (!((this.object_flags & 0x4000u32) != 0u32) && ((this.remote_role != 0u8) || this.b_force_allow_net_multicast))) {
+                heard.call(">AActor::CallRemoteFunction(${heard.thing(ark_place(1, 0))},${"@function AActor::MulticastDrawDebugPoint;"},${"@stack65592;{Position=(Vector X=${heard.f32(arg0.x)},Y=${heard.f32(arg0.y)},Z=${heard.f32(arg0.z)}),Size=${heard.f32(arg1)},PointColor=(LinearColor R=${heard.f32(arg2.r)},G=${heard.f32(arg2.g)},B=${heard.f32(arg2.b)},A=${heard.f32(arg2.a)}),Duration=${heard.f32(arg3)},enableInShipping=${if arg4 { "T" } else { "F" }}}"},${heard.thing(0u64)},${heard.thing(0u64)})")
+                heard.call(">AActor::GetWorld(${heard.thing(ark_place(1, 0))})")
+            }
+            heard.call(">__chkstk(64)")
+            heard.call(">FFrame::FFrame(${"@stack65880;"},${heard.thing(ark_place(1, 0))},${"@function AActor::MulticastDrawDebugPoint;"},${"@stack65952;"},${heard.thing(0u64)},${"@property AActor::MulticastDrawDebugPoint.Position;"})")
+            heard.call(">TSizedHeapAllocator<32%2cFMemory%3e::ForElementType<unsigned int%3e::ForElementType<unsigned int%3e(@stack65784;)")
+            heard.call(">TSizedHeapAllocator<32%2cFMemory%3e::ForAnyElementType::ForAnyElementType(@stack65784;)")
+            heard.call(">MSVCR120%21memcpy(@stack65952;,@stack65592;,37)")
+            heard.call(">MSVCR120%21memset(@stack65915;,0,3)")
+            heard.call(">UFunction::Invoke(${"@function AActor::MulticastDrawDebugPoint;"},${heard.thing(ark_place(1, 0))},${"@stack65880;"},${"@no result;"})")
+            heard.call(">AActor::execMulticastDrawDebugPoint(${heard.thing(ark_place(1, 0))},${"@stack65880;"},${"@no result;"})")
+            heard.call(">folded%5bUProperty::CopyCompleteValueFromScriptVM/UProperty::CopyCompleteValueToScriptVM%5d(${"@property AActor::MulticastDrawDebugPoint.Position;"},${"@stack69512;"},${"@stack65952;"})")
+            heard.call(">MSVCR120%21memcpy(${"@stack69512;"},${"@stack65952;"},${"${12u64}"})")
+            heard.call(">folded%5bUProperty::CopyCompleteValueFromScriptVM/UProperty::CopyCompleteValueToScriptVM%5d(${"@property AActor::MulticastDrawDebugPoint.Size;"},${"@stack69376;"},${"@stack65940;"})")
+            heard.call(">MSVCR120%21memcpy(${"@stack69376;"},${"@stack65940;"},${"${4u64}"})")
+            heard.call(">folded%5bUProperty::CopyCompleteValueFromScriptVM/UProperty::CopyCompleteValueToScriptVM%5d(${"@property AActor::MulticastDrawDebugPoint.PointColor;"},${"@stack69480;"},${"@stack65936;"})")
+            heard.call(">MSVCR120%21memcpy(${"@stack69480;"},${"@stack65936;"},${"${16u64}"})")
+            heard.call(">folded%5bUProperty::CopyCompleteValueFromScriptVM/UProperty::CopyCompleteValueToScriptVM%5d(${"@property AActor::MulticastDrawDebugPoint.Duration;"},${"@stack69392;"},${"@stack65920;"})")
+            heard.call(">MSVCR120%21memcpy(${"@stack69392;"},${"@stack65920;"},${"${4u64}"})")
+            heard.call(">folded%5bUProperty::CopyCompleteValueFromScriptVM/UProperty::CopyCompleteValueToScriptVM%5d(${"@property AActor::MulticastDrawDebugPoint.enableInShipping;"},${"@stack69400;"},${"@stack65916;"})")
+            heard.call(">MSVCR120%21memcpy(${"@stack69400;"},${"@stack65916;"},${"${1u64}"})")
+            heard.call(">AActor::MulticastDrawDebugPoint_Implementation(${heard.thing(ark_place(1, 0))},${"@stack69496;"},${heard.f32(arg1)},${"@stack69464;"},${heard.f32(arg3)},${(if arg4 { "T" } else { "F" })})")
+            heard.call(">__security_check_cookie(@symbol __security_cookie;)")
+            heard.call(">FFrame::~FFrame(@stack65880;)")
+            heard.call(">KERNEL32%21GetCurrentThreadId()")
+            heard.call(">TSizedHeapAllocator<32%2cFMemory%3e::ForElementType<unsigned int%3e::~ForElementType<unsigned int%3e(@stack65784;)")
+        }
+        heard.call(">__security_check_cookie(@symbol __security_cookie;)")
+    }
+}
+
 /// @derived ShooterGameServer.exe AActor::MulticastDrawDebugPoint_Implementation
 pub fn AActor.multicast_draw_debug_point_implementation(this: AActor, arg0: FVector, arg1: f32, arg2: FLinearColor, arg3: f32, arg4: bool) {}
+
+/// @derived ShooterGameServer.exe AActor::MulticastDrawDebugSphere
+/// Holds where a `AActor` is taken to be of that class itself: one of a class made from it may do something else.
+/// Holds where a `UNetDriver` is taken to be of that class itself: one of a class made from it may do something else.
+/// Holds where an actor speaks through the game's own net driver.
+/// Holds where it is of its own class, with no script's class below it.
+pub fn AActor.multicast_draw_debug_sphere(this: AActor, arg0: FVector, arg1: f32, arg2: i32, arg3: FLinearColor, arg4: f32, arg5: bool, program: ArkProgram, this_outer: ULevel, this_outer_owning_world: UWorld, this_outer_owning_world_persistent_level: ULevel, mut heard: Heard) {
+    let v1 = ((this.object_flags & 0x10u32) != 0u32) || ((((this_outer.object_flags & 0x100u32) != 0u32) || ((this_outer.object_flags & 0x8000u32) != 0u32)) || (this_outer.owning_world == 0u64))
+    let v2 = ((this.object_flags & 0x10u32) != 0u32) && !program.g_is_garbage_collecting
+    let v3 = if program.g_allow_actor_script_execution_in_editor { !program.g_is_garbage_collecting } else { v2 }
+    heard.call(">UClass::FindFunctionByName(${heard.thing(ark_place(5, 0))},${heard.name(0x80000008u64)},${"~"})")
+    heard.call(">TSet<TPair<FName%2cUFunction *%3e%2cTDefaultMapKeyFuncs<FName%2cUFunction *%2c0%3e%2cFDefaultSetAllocator%3e::FindId(@map AActor;,@stack65608;,nMulticastDrawDebugSphere;)")
+    heard.call(">folded-low32(nMulticastDrawDebugSphere;)")
+    heard.call(">TSizedInlineAllocator<1%2c32%2cTSizedDefaultAllocator<32%3e %3e::ForElementType<FSetElementId%3e::GetInlineElements(@map AActor+56;)")
+    heard.call(">folded%5bTArray<FKey%2cTSizedDefaultAllocator<32%3e %3e::DebugGet/+61%5d(@map AActor;,66)")
+    heard.call(">AActor::ProcessEvent(${heard.thing(ark_place(1, 0))},${"@function AActor::MulticastDrawDebugSphere;"},${"@stack65592;{Center=(Vector X=${heard.f32(arg0.x)},Y=${heard.f32(arg0.y)},Z=${heard.f32(arg0.z)}),Radius=${heard.f32(arg1)},Segments=${arg2},LineColor=(LinearColor R=${heard.f32(arg3.r)},G=${heard.f32(arg3.g)},B=${heard.f32(arg3.b)},A=${heard.f32(arg3.a)}),Duration=${heard.f32(arg4)},enableInShipping=${if arg5 { "T" } else { "F" }}}"})")
+    heard.call(">AActor::GetWorld(${heard.thing(ark_place(1, 0))})")
+    if !v1 {
+        heard.call(">AActor::GetWorld(${heard.thing(ark_place(1, 0))})")
+    }
+    if if v1 { v2 } else { (if (this_outer_owning_world.persistent_level == 0u64) { v3 } else { (if (this_outer_owning_world_persistent_level.actors_items_data_count == 0i32) { v3 } else { (if this_outer_owning_world.b_actors_initialized { !program.g_is_garbage_collecting } else { v3 }) }) }) } {
+        heard.call(">UObject::ProcessEvent(${heard.thing(ark_place(1, 0))},${"@function AActor::MulticastDrawDebugSphere;"},${"@stack65592;{Center=(Vector X=${heard.f32(arg0.x)},Y=${heard.f32(arg0.y)},Z=${heard.f32(arg0.z)}),Radius=${heard.f32(arg1)},Segments=${arg2},LineColor=(LinearColor R=${heard.f32(arg3.r)},G=${heard.f32(arg3.g)},B=${heard.f32(arg3.b)},A=${heard.f32(arg3.a)}),Duration=${heard.f32(arg4)},enableInShipping=${if arg5 { "T" } else { "F" }}}"})")
+        if !((this.object_flags & 0x4000u32) != 0u32) {
+            heard.call(">AActor::GetFunctionCallspace(${heard.thing(ark_place(1, 0))},${"@function AActor::MulticastDrawDebugSphere;"},${"@stack65592;{Center=(Vector X=${heard.f32(arg0.x)},Y=${heard.f32(arg0.y)},Z=${heard.f32(arg0.z)}),Radius=${heard.f32(arg1)},Segments=${arg2},LineColor=(LinearColor R=${heard.f32(arg3.r)},G=${heard.f32(arg3.g)},B=${heard.f32(arg3.b)},A=${heard.f32(arg3.a)}),Duration=${heard.f32(arg4)},enableInShipping=${if arg5 { "T" } else { "F" }}}"},${heard.thing(0u64)})")
+            if !program.g_allow_actor_script_execution_in_editor {
+                heard.call(">AActor::GetWorld(${heard.thing(ark_place(1, 0))})")
+                if !v1 {
+                    heard.call(">TEnumAsByte<enum ENetRole%3e::operator enum ENetRole(${heard.thing(ark_place(1, 304))})")
+                    if !((this.object_flags & 0x4000u32) != 0u32) {
+                        heard.call(">TEnumAsByte<enum ENetRole%3e::operator enum ENetRole(${heard.thing(ark_place(1, 149))})")
+                    }
+                }
+            }
+            if !program.g_allow_actor_script_execution_in_editor && (!v1 && (!((this.object_flags & 0x4000u32) != 0u32) && ((this.remote_role != 0u8) || this.b_force_allow_net_multicast))) {
+                heard.call(">AActor::CallRemoteFunction(${heard.thing(ark_place(1, 0))},${"@function AActor::MulticastDrawDebugSphere;"},${"@stack65592;{Center=(Vector X=${heard.f32(arg0.x)},Y=${heard.f32(arg0.y)},Z=${heard.f32(arg0.z)}),Radius=${heard.f32(arg1)},Segments=${arg2},LineColor=(LinearColor R=${heard.f32(arg3.r)},G=${heard.f32(arg3.g)},B=${heard.f32(arg3.b)},A=${heard.f32(arg3.a)}),Duration=${heard.f32(arg4)},enableInShipping=${if arg5 { "T" } else { "F" }}}"},${heard.thing(0u64)},${heard.thing(0u64)})")
+                heard.call(">AActor::GetWorld(${heard.thing(ark_place(1, 0))})")
+            }
+            heard.call(">__chkstk(64)")
+            heard.call(">FFrame::FFrame(${"@stack65880;"},${heard.thing(ark_place(1, 0))},${"@function AActor::MulticastDrawDebugSphere;"},${"@stack65952;"},${heard.thing(0u64)},${"@property AActor::MulticastDrawDebugSphere.Center;"})")
+            heard.call(">TSizedHeapAllocator<32%2cFMemory%3e::ForElementType<unsigned int%3e::ForElementType<unsigned int%3e(@stack65784;)")
+            heard.call(">TSizedHeapAllocator<32%2cFMemory%3e::ForAnyElementType::ForAnyElementType(@stack65784;)")
+            heard.call(">MSVCR120%21memcpy(@stack65952;,@stack65592;,41)")
+            heard.call(">MSVCR120%21memset(@stack65911;,0,3)")
+            heard.call(">UFunction::Invoke(${"@function AActor::MulticastDrawDebugSphere;"},${heard.thing(ark_place(1, 0))},${"@stack65880;"},${"@no result;"})")
+            heard.call(">AActor::execMulticastDrawDebugSphere(${heard.thing(ark_place(1, 0))},${"@stack65880;"},${"@no result;"})")
+            heard.call(">folded%5bUProperty::CopyCompleteValueFromScriptVM/UProperty::CopyCompleteValueToScriptVM%5d(${"@property AActor::MulticastDrawDebugSphere.Center;"},${"@stack69520;"},${"@stack65952;"})")
+            heard.call(">MSVCR120%21memcpy(${"@stack69520;"},${"@stack65952;"},${"${12u64}"})")
+            heard.call(">folded%5bUProperty::CopyCompleteValueFromScriptVM/UProperty::CopyCompleteValueToScriptVM%5d(${"@property AActor::MulticastDrawDebugSphere.Radius;"},${"@stack69528;"},${"@stack65940;"})")
+            heard.call(">MSVCR120%21memcpy(${"@stack69528;"},${"@stack65940;"},${"${4u64}"})")
+            heard.call(">folded%5bUProperty::CopyCompleteValueFromScriptVM/UProperty::CopyCompleteValueToScriptVM%5d(${"@property AActor::MulticastDrawDebugSphere.Segments;"},${"@stack69376;"},${"@stack65936;"})")
+            heard.call(">MSVCR120%21memcpy(${"@stack69376;"},${"@stack65936;"},${"${4u64}"})")
+            heard.call(">folded%5bUProperty::CopyCompleteValueFromScriptVM/UProperty::CopyCompleteValueToScriptVM%5d(${"@property AActor::MulticastDrawDebugSphere.LineColor;"},${"@stack69480;"},${"@stack65932;"})")
+            heard.call(">MSVCR120%21memcpy(${"@stack69480;"},${"@stack65932;"},${"${16u64}"})")
+            heard.call(">folded%5bUProperty::CopyCompleteValueFromScriptVM/UProperty::CopyCompleteValueToScriptVM%5d(${"@property AActor::MulticastDrawDebugSphere.Duration;"},${"@stack69392;"},${"@stack65916;"})")
+            heard.call(">MSVCR120%21memcpy(${"@stack69392;"},${"@stack65916;"},${"${4u64}"})")
+            heard.call(">folded%5bUProperty::CopyCompleteValueFromScriptVM/UProperty::CopyCompleteValueToScriptVM%5d(${"@property AActor::MulticastDrawDebugSphere.enableInShipping;"},${"@stack69400;"},${"@stack65912;"})")
+            heard.call(">MSVCR120%21memcpy(${"@stack69400;"},${"@stack65912;"},${"${1u64}"})")
+            heard.call(">AActor::MulticastDrawDebugSphere_Implementation(${heard.thing(ark_place(1, 0))},${"@stack69496;"},${heard.f32(arg1)},${"${arg2}"},${"@stack69464;"},${heard.f32(arg4)},${(if arg5 { "T" } else { "F" })})")
+            heard.call(">__security_check_cookie(@symbol __security_cookie;)")
+            heard.call(">FFrame::~FFrame(@stack65880;)")
+            heard.call(">KERNEL32%21GetCurrentThreadId()")
+            heard.call(">TSizedHeapAllocator<32%2cFMemory%3e::ForElementType<unsigned int%3e::~ForElementType<unsigned int%3e(@stack65784;)")
+        }
+        heard.call(">__security_check_cookie(@symbol __security_cookie;)")
+    }
+}
 
 /// @derived ShooterGameServer.exe AActor::MulticastDrawDebugSphere_Implementation
 pub fn AActor.multicast_draw_debug_sphere_implementation(this: AActor, arg0: FVector, arg1: f32, arg2: i32, arg3: FLinearColor, arg4: f32, arg5: bool) {}
@@ -882,6 +1080,81 @@ pub fn APlayerController.client_process_net_exec_command_unreliable_implementati
 pub fn APlayerController.client_process_net_exec_command_implementation(this: APlayerController, arg0: u64, arg1: u64, arg2: FNetExecParams, mut heard: Heard) {
     if arg0 != 0u64 {
         heard.call(">AActor::NetExecCommand(${heard.thing(arg0)},${heard.name(arg1)},${heard.thing(ark_place(18, 0))})")
+    }
+}
+
+/// @derived ShooterGameServer.exe APlayerController::ClientProcessSimpleNetExecCommandBP_Implementation
+/// Holds where a `AActor` is taken to be of that class itself: one of a class made from it may do something else.
+/// Holds where its statics are taken as set up, as they are from the second call on.
+pub fn APlayerController.client_process_simple_net_exec_command_bp_implementation(this: APlayerController, arg0: u64, arg1: u64, arg0_at: AActor, arg0_at_outer: ULevel, arg0_at_outer_owning_world: UWorld, arg0_at_outer_owning_world_persistent_level: ULevel, mut program: ArkProgram, mut heard: Heard) {
+    let v1 = arg0 == 0u64
+    let v2 = ((arg0_at.object_flags & 0x10u32) != 0u32) || ((((arg0_at_outer.object_flags & 0x100u32) != 0u32) || ((arg0_at_outer.object_flags & 0x8000u32) != 0u32)) || (arg0_at_outer.owning_world == 0u64))
+    let v3 = ((arg0_at.object_flags & 0x10u32) != 0u32) && !program.g_is_garbage_collecting
+    let v4 = if program.g_allow_actor_script_execution_in_editor { !program.g_is_garbage_collecting } else { v3 }
+    if arg0 != 0u64 {
+        heard.call(">AActor::BPClientHandleNetExecCommand(${heard.thing(arg0)},${heard.name(arg1)},${heard.thing(ark_place(3, 0))},${heard.thing(ark_place(1, 0))})")
+        heard.call(">FBPNetExecParams::operator%3d(${"@stack65680;"},${heard.thing(ark_place(3, 0))})")
+        heard.call(">TArray<wchar_t%2cTSizedDefaultAllocator<32%3e %3e::operator%3d(${"@stack65632;"},${heard.thing(ark_place(3, 1))})")
+        heard.call(">TSizedHeapAllocator<32%2cFMemory%3e::ForAnyElementType::ResizeAllocation(${"@stack65632;"},${"${0i32}"},${"${0i32}"},${"${2u64}"})")
+        heard.call(">MSVCR120%21memcpy(${heard.thing(0u64)},${heard.thing(0u64)},${"${0u64}"})")
+        heard.call(">UClass::FindFunctionByName(${heard.thing(ark_place(5, 0))},${heard.name(0x80000012u64)},${"~"})")
+        heard.call(">TSet<TPair<FName%2cUFunction *%3e%2cTDefaultMapKeyFuncs<FName%2cUFunction *%2c0%3e%2cFDefaultSetAllocator%3e::FindId(@map AActor;,@stack65720;,nBPClientHandleNetExecCommand;)")
+        heard.call(">folded-low32(nBPClientHandleNetExecCommand;)")
+        heard.call(">TSizedInlineAllocator<1%2c32%2cTSizedDefaultAllocator<32%3e %3e::ForElementType<FSetElementId%3e::GetInlineElements(@map AActor+56;)")
+        heard.call(">folded%5bTArray<FKey%2cTSizedDefaultAllocator<32%3e %3e::DebugGet/+61%5d(@map AActor;,185)")
+        heard.call(">AActor::ProcessEvent(${heard.thing(arg0)},${"@function AActor::BPClientHandleNetExecCommand;"},${"@stack65688;{CommandName=${heard.name(arg1)},ExecParams=(BPNetExecParams IntParam1=${0i32},IntParam2=${0i32},IntParam3=${0i32},FloatParam1=${heard.f32(0.0f32)},FloatParam2=${heard.f32(0.0f32)},FloatParam3=${heard.f32(0.0f32)},ObjParam1=${heard.thing(0u64)},ObjParam2=${heard.thing(0u64)},ObjParam3=${heard.thing(0u64)},StringParam1=s;),ForPC=${heard.thing(ark_place(1, 0))}}"})")
+        heard.call(">AActor::GetWorld(${heard.thing(arg0)})")
+        if !v2 {
+            heard.call(">AActor::GetWorld(${heard.thing(arg0)})")
+        }
+        if if v2 { v3 } else { (if (arg0_at_outer_owning_world.persistent_level == 0u64) { v4 } else { (if (arg0_at_outer_owning_world_persistent_level.actors_items_data_count == 0i32) { v4 } else { (if arg0_at_outer_owning_world.b_actors_initialized { !program.g_is_garbage_collecting } else { v4 }) }) }) } {
+            heard.call(">UObject::ProcessEvent(${heard.thing(arg0)},${"@function AActor::BPClientHandleNetExecCommand;"},${"@stack65688;{CommandName=${heard.name(arg1)},ExecParams=(BPNetExecParams IntParam1=${0i32},IntParam2=${0i32},IntParam3=${0i32},FloatParam1=${heard.f32(0.0f32)},FloatParam2=${heard.f32(0.0f32)},FloatParam3=${heard.f32(0.0f32)},ObjParam1=${heard.thing(0u64)},ObjParam2=${heard.thing(0u64)},ObjParam3=${heard.thing(0u64)},StringParam1=s;),ForPC=${heard.thing(ark_place(1, 0))}}"})")
+            heard.call(">__security_check_cookie(@symbol __security_cookie;)")
+        }
+    }
+    if arg0 != 0u64 {
+        program.exec_params_int_param1 = 0i32
+        program.exec_params_int_param2 = 0i32
+        program.exec_params_int_param3 = 0i32
+        program.exec_params_float_param1 = 0.0f32
+        program.exec_params_float_param2 = 0.0f32
+        program.exec_params_float_param3 = 0.0f32
+        program.exec_params_obj_param1 = 0u64
+        program.exec_params_obj_param2 = 0u64
+        program.exec_params_obj_param3 = 0u64
+        program.exec_params_string_param1_data = 0u64
+        program.exec_params_string_param1_count = 0i32
+        program.exec_params_string_param1_room = 0i32
+    }
+}
+
+/// @derived ShooterGameServer.exe APlayerController::ClientProcessSimpleNetExecCommandUnreliableBP_Implementation
+/// Holds where a `AActor` is taken to be of that class itself: one of a class made from it may do something else.
+/// Holds where its statics are taken as set up, as they are from the second call on.
+pub fn APlayerController.client_process_simple_net_exec_command_unreliable_bp_implementation(this: APlayerController, arg0: u64, arg1: u64, arg0_at: AActor, arg0_at_outer: ULevel, arg0_at_outer_owning_world: UWorld, arg0_at_outer_owning_world_persistent_level: ULevel, program: ArkProgram, mut heard: Heard) {
+    let v1 = ((arg0_at.object_flags & 0x10u32) != 0u32) || ((((arg0_at_outer.object_flags & 0x100u32) != 0u32) || ((arg0_at_outer.object_flags & 0x8000u32) != 0u32)) || (arg0_at_outer.owning_world == 0u64))
+    let v2 = ((arg0_at.object_flags & 0x10u32) != 0u32) && !program.g_is_garbage_collecting
+    let v3 = if program.g_allow_actor_script_execution_in_editor { !program.g_is_garbage_collecting } else { v2 }
+    if arg0 != 0u64 {
+        heard.call(">AActor::BPClientHandleNetExecCommand(${heard.thing(arg0)},${heard.name(arg1)},${heard.thing(ark_place(3, 2))},${heard.thing(ark_place(1, 0))})")
+        heard.call(">FBPNetExecParams::operator%3d(${"@stack65680;"},${heard.thing(ark_place(3, 2))})")
+        heard.call(">TArray<wchar_t%2cTSizedDefaultAllocator<32%3e %3e::operator%3d(${"@stack65632;"},${heard.thing(ark_place(3, 3))})")
+        heard.call(">TSizedHeapAllocator<32%2cFMemory%3e::ForAnyElementType::ResizeAllocation(${"@stack65632;"},${"${0i32}"},${"${0i32}"},${"${2u64}"})")
+        heard.call(">MSVCR120%21memcpy(${heard.thing(0u64)},${heard.thing(0u64)},${"${0u64}"})")
+        heard.call(">UClass::FindFunctionByName(${heard.thing(ark_place(5, 0))},${heard.name(0x80000012u64)},${"~"})")
+        heard.call(">TSet<TPair<FName%2cUFunction *%3e%2cTDefaultMapKeyFuncs<FName%2cUFunction *%2c0%3e%2cFDefaultSetAllocator%3e::FindId(@map AActor;,@stack65720;,nBPClientHandleNetExecCommand;)")
+        heard.call(">folded-low32(nBPClientHandleNetExecCommand;)")
+        heard.call(">TSizedInlineAllocator<1%2c32%2cTSizedDefaultAllocator<32%3e %3e::ForElementType<FSetElementId%3e::GetInlineElements(@map AActor+56;)")
+        heard.call(">folded%5bTArray<FKey%2cTSizedDefaultAllocator<32%3e %3e::DebugGet/+61%5d(@map AActor;,185)")
+        heard.call(">AActor::ProcessEvent(${heard.thing(arg0)},${"@function AActor::BPClientHandleNetExecCommand;"},${"@stack65688;{CommandName=${heard.name(arg1)},ExecParams=(BPNetExecParams IntParam1=${0i32},IntParam2=${0i32},IntParam3=${0i32},FloatParam1=${heard.f32(0.0f32)},FloatParam2=${heard.f32(0.0f32)},FloatParam3=${heard.f32(0.0f32)},ObjParam1=${heard.thing(0u64)},ObjParam2=${heard.thing(0u64)},ObjParam3=${heard.thing(0u64)},StringParam1=s;),ForPC=${heard.thing(ark_place(1, 0))}}"})")
+        heard.call(">AActor::GetWorld(${heard.thing(arg0)})")
+        if !v1 {
+            heard.call(">AActor::GetWorld(${heard.thing(arg0)})")
+        }
+        if if v1 { v2 } else { (if (arg0_at_outer_owning_world.persistent_level == 0u64) { v3 } else { (if (arg0_at_outer_owning_world_persistent_level.actors_items_data_count == 0i32) { v3 } else { (if arg0_at_outer_owning_world.b_actors_initialized { !program.g_is_garbage_collecting } else { v3 }) }) }) } {
+            heard.call(">UObject::ProcessEvent(${heard.thing(arg0)},${"@function AActor::BPClientHandleNetExecCommand;"},${"@stack65688;{CommandName=${heard.name(arg1)},ExecParams=(BPNetExecParams IntParam1=${0i32},IntParam2=${0i32},IntParam3=${0i32},FloatParam1=${heard.f32(0.0f32)},FloatParam2=${heard.f32(0.0f32)},FloatParam3=${heard.f32(0.0f32)},ObjParam1=${heard.thing(0u64)},ObjParam2=${heard.thing(0u64)},ObjParam3=${heard.thing(0u64)},StringParam1=s;),ForPC=${heard.thing(ark_place(1, 0))}}"})")
+            heard.call(">__security_check_cookie(@symbol __security_cookie;)")
+        }
     }
 }
 
@@ -8643,6 +8916,26 @@ pub fn AShooterPlayerController.client_finished_load_ark_items_implementation(th
     }
 }
 
+/// @derived ShooterGameServer.exe AShooterPlayerController::ClientGetMessageOfTheDay_Implementation
+/// Holds where a `IDelegateInstance` is taken to be of that class itself: one of a class made from it may do something else.
+/// Holds where the allocator is initialized.
+pub fn AShooterPlayerController.client_get_message_of_the_day_implementation(this: AShooterPlayerController, arg0: FString, mut heard: Heard) {
+    let v1 = arg0.count == 0i32
+    let v2 = arg0.count.to_i64().to_u64() == 0u64
+    heard.call(">TArray<wchar_t%2cTSizedDefaultAllocator<32%3e %3e::TArray<wchar_t%2cTSizedDefaultAllocator<32%3e %3e(${"@stack65560;"},${heard.thing(ark_place(16, 0))})")
+    heard.call(">TSizedHeapAllocator<32%2cFMemory%3e::ForAnyElementType::ResizeAllocation(${"@stack65560;"},${"${0i32}"},${"${arg0.count}"},${"${2u64}"})")
+    if arg0.count != 0i32 {
+        heard.call(">FMalloc::Realloc(${"@GMalloc;"},${heard.thing(0u64)},${"${(arg0.count.to_i64().to_u64() << 1u64)}"},${"${0u32}"})")
+    }
+    heard.call(">MSVCR120%21memcpy(${(if v1 { heard.thing(0u64) } else { (if v2 { heard.thing(0u64) } else { "@heap;" }) })},${heard.thing(arg0.data)},${"${arg0.count.to_i64().to_u64().wrapping_add(arg0.count.to_i64().to_u64())}"})")
+    heard.call(">TBaseDelegate_OneParam<void%2cFString%3e::ExecuteIfBound(${heard.thing(ark_place(1, 2480))},${"@stack65560;"})")
+    heard.call(">FDelegateBase<FWeakObjectPtr%3e::IsBound(${heard.thing(ark_place(1, 2480))})")
+    heard.call(">one of several functions with the same code()")
+    if !(v1 || v2) {
+        heard.call(">FMalloc::Free(${"@GMalloc;"},${(if v1 { heard.thing(0u64) } else { (if v2 { heard.thing(0u64) } else { "@heap;" }) })})")
+    }
+}
+
 /// @derived ShooterGameServer.exe AShooterPlayerController::ClientNotifyAdmin
 /// Holds where a `AShooterPlayerController` is taken to be of that class itself: one of a class made from it may do something else.
 /// Holds where a `UNetDriver` is taken to be of that class itself: one of a class made from it may do something else.
@@ -9466,8 +9759,8 @@ pub fn AShooterPlayerController.client_reset_respawning_flag(mut this: AShooterP
     let v9 = program.g_allow_actor_script_execution_in_editor || (v1 || (((this.object_flags & 0x4000u32) != 0u32) || (v5 && (v7 && ((this.player != 0u64) && !v8)))))
     let v10 = (this_outer_owning_world_persistent_level_actors_items_data_each_at.get_cloned(0u64) ?? APrimalWorldSettings {}).first_spawn_not_targetable_for_time
     let v11 = this_net_connection.driver == 0u64
-    heard.call(">folded%5bUObject::FindFunction/UObject::FindFunctionChecked%5d(${heard.thing(ark_place(1, 0))},${heard.name(0x80000048u64)})")
-    heard.call(">UClass::FindFunctionByName(${heard.thing(ark_place(5, 22))},${heard.name(0x80000048u64)},${"~"})")
+    heard.call(">folded%5bUObject::FindFunction/UObject::FindFunctionChecked%5d(${heard.thing(ark_place(1, 0))},${heard.name(0x80000049u64)})")
+    heard.call(">UClass::FindFunctionByName(${heard.thing(ark_place(5, 22))},${heard.name(0x80000049u64)},${"~"})")
     heard.call(">TSet<TPair<FName%2cUFunction *%3e%2cTDefaultMapKeyFuncs<FName%2cUFunction *%2c0%3e%2cFDefaultSetAllocator%3e::FindId(@map AShooterPlayerController;,@stack65624;,nClientResetRespawningFlag;)")
     heard.call(">folded-low32(nClientResetRespawningFlag;)")
     heard.call(">TSizedInlineAllocator<1%2c32%2cTSizedDefaultAllocator<32%3e %3e::ForElementType<FSetElementId%3e::GetInlineElements(@map AShooterPlayerController+56;)")
@@ -9585,8 +9878,8 @@ pub fn AShooterPlayerController.client_set_personal_dino_tame_count(mut this: AS
     let v8 = v6 || (!heard.is_a(this_player.class, "ULocalPlayer") || v6)
     let v9 = program.g_allow_actor_script_execution_in_editor || (v1 || (((this.object_flags & 0x4000u32) != 0u32) || (v5 && (v7 && ((this.player != 0u64) && !v8)))))
     let v10 = this_net_connection.driver == 0u64
-    heard.call(">folded%5bUObject::FindFunction/UObject::FindFunctionChecked%5d(${heard.thing(ark_place(1, 0))},${heard.name(0x80000049u64)})")
-    heard.call(">UClass::FindFunctionByName(${heard.thing(ark_place(5, 22))},${heard.name(0x80000049u64)},${"~"})")
+    heard.call(">folded%5bUObject::FindFunction/UObject::FindFunctionChecked%5d(${heard.thing(ark_place(1, 0))},${heard.name(0x8000004au64)})")
+    heard.call(">UClass::FindFunctionByName(${heard.thing(ark_place(5, 22))},${heard.name(0x8000004au64)},${"~"})")
     heard.call(">TSet<TPair<FName%2cUFunction *%3e%2cTDefaultMapKeyFuncs<FName%2cUFunction *%2c0%3e%2cFDefaultSetAllocator%3e::FindId(@map AShooterPlayerController;,@stack65624;,nClientSetPersonalDinoTameCount;)")
     heard.call(">folded-low32(nClientSetPersonalDinoTameCount;)")
     heard.call(">TSizedInlineAllocator<1%2c32%2cTSizedDefaultAllocator<32%3e %3e::ForElementType<FSetElementId%3e::GetInlineElements(@map AShooterPlayerController+56;)")
@@ -9695,8 +9988,8 @@ pub fn AShooterPlayerController.client_start_receiving_tribe_log(mut this: AShoo
     let v10 = was_current_tribe_log_room == 0i32
     let v11 = this.current_tribe_log_data == 0u64
     let v12 = this_net_connection.driver == 0u64
-    heard.call(">folded%5bUObject::FindFunction/UObject::FindFunctionChecked%5d(${heard.thing(ark_place(1, 0))},${heard.name(0x8000004au64)})")
-    heard.call(">UClass::FindFunctionByName(${heard.thing(ark_place(5, 22))},${heard.name(0x8000004au64)},${"~"})")
+    heard.call(">folded%5bUObject::FindFunction/UObject::FindFunctionChecked%5d(${heard.thing(ark_place(1, 0))},${heard.name(0x8000004bu64)})")
+    heard.call(">UClass::FindFunctionByName(${heard.thing(ark_place(5, 22))},${heard.name(0x8000004bu64)},${"~"})")
     heard.call(">TSet<TPair<FName%2cUFunction *%3e%2cTDefaultMapKeyFuncs<FName%2cUFunction *%2c0%3e%2cFDefaultSetAllocator%3e::FindId(@map AShooterPlayerController;,@stack65624;,nClientStartReceivingTribeLog;)")
     heard.call(">folded-low32(nClientStartReceivingTribeLog;)")
     heard.call(">TSizedInlineAllocator<1%2c32%2cTSizedDefaultAllocator<32%3e %3e::ForElementType<FSetElementId%3e::GetInlineElements(@map AShooterPlayerController+56;)")
@@ -9865,8 +10158,8 @@ pub fn AShooterPlayerController.client_stop_local_sound(this: AShooterPlayerCont
     let v7 = this_net_connection.driver == 0u64
     let v8 = v5 || (!heard.is_a(this_player.class, "ULocalPlayer") || v5)
     let v9 = this.pawn.wrapping_add(1080u64)
-    heard.call(">folded%5bUObject::FindFunction/UObject::FindFunctionChecked%5d(${heard.thing(ark_place(1, 0))},${heard.name(0x8000004bu64)})")
-    heard.call(">UClass::FindFunctionByName(${heard.thing(ark_place(5, 22))},${heard.name(0x8000004bu64)},${"~"})")
+    heard.call(">folded%5bUObject::FindFunction/UObject::FindFunctionChecked%5d(${heard.thing(ark_place(1, 0))},${heard.name(0x8000004cu64)})")
+    heard.call(">UClass::FindFunctionByName(${heard.thing(ark_place(5, 22))},${heard.name(0x8000004cu64)},${"~"})")
     heard.call(">TSet<TPair<FName%2cUFunction *%3e%2cTDefaultMapKeyFuncs<FName%2cUFunction *%2c0%3e%2cFDefaultSetAllocator%3e::FindId(@map AShooterPlayerController;,@stack65624;,nClientStopLocalSound;)")
     heard.call(">folded-low32(nClientStopLocalSound;)")
     heard.call(">TSizedInlineAllocator<1%2c32%2cTSizedDefaultAllocator<32%3e %3e::ForElementType<FSetElementId%3e::GetInlineElements(@map AShooterPlayerController+56;)")
@@ -10061,8 +10354,8 @@ pub fn AShooterPlayerController.client_update_item_durability(this: AShooterPlay
     let v9 = program.g_allow_actor_script_execution_in_editor || (v1 || (((this.object_flags & 0x4000u32) != 0u32) || (v5 && (v7 && ((this.player != 0u64) && !v8)))))
     let v10 = arg0 == 0u64
     let v11 = this_net_connection.driver == 0u64
-    heard.call(">folded%5bUObject::FindFunction/UObject::FindFunctionChecked%5d(${heard.thing(ark_place(1, 0))},${heard.name(0x8000004cu64)})")
-    heard.call(">UClass::FindFunctionByName(${heard.thing(ark_place(5, 22))},${heard.name(0x8000004cu64)},${"~"})")
+    heard.call(">folded%5bUObject::FindFunction/UObject::FindFunctionChecked%5d(${heard.thing(ark_place(1, 0))},${heard.name(0x8000004du64)})")
+    heard.call(">UClass::FindFunctionByName(${heard.thing(ark_place(5, 22))},${heard.name(0x8000004du64)},${"~"})")
     heard.call(">TSet<TPair<FName%2cUFunction *%3e%2cTDefaultMapKeyFuncs<FName%2cUFunction *%2c0%3e%2cFDefaultSetAllocator%3e::FindId(@map AShooterPlayerController;,@stack65640;,nClientUpdateItemDurability;)")
     heard.call(">folded-low32(nClientUpdateItemDurability;)")
     heard.call(">TSizedInlineAllocator<1%2c32%2cTSizedDefaultAllocator<32%3e %3e::ForElementType<FSetElementId%3e::GetInlineElements(@map AShooterPlayerController+56;)")
@@ -10318,8 +10611,8 @@ pub fn AShooterPlayerController.client_update_item_weapon_clip_ammo(this: AShoot
     let v9 = program.g_allow_actor_script_execution_in_editor || (v1 || (((this.object_flags & 0x4000u32) != 0u32) || (v5 && (v7 && ((this.player != 0u64) && !v8)))))
     let v10 = arg0 == 0u64
     let v11 = this_net_connection.driver == 0u64
-    heard.call(">folded%5bUObject::FindFunction/UObject::FindFunctionChecked%5d(${heard.thing(ark_place(1, 0))},${heard.name(0x8000004du64)})")
-    heard.call(">UClass::FindFunctionByName(${heard.thing(ark_place(5, 22))},${heard.name(0x8000004du64)},${"~"})")
+    heard.call(">folded%5bUObject::FindFunction/UObject::FindFunctionChecked%5d(${heard.thing(ark_place(1, 0))},${heard.name(0x8000004eu64)})")
+    heard.call(">UClass::FindFunctionByName(${heard.thing(ark_place(5, 22))},${heard.name(0x8000004eu64)},${"~"})")
     heard.call(">TSet<TPair<FName%2cUFunction *%3e%2cTDefaultMapKeyFuncs<FName%2cUFunction *%2c0%3e%2cFDefaultSetAllocator%3e::FindId(@map AShooterPlayerController;,@stack65640;,nClientUpdateItemWeaponClipAmmo;)")
     heard.call(">folded-low32(nClientUpdateItemWeaponClipAmmo;)")
     heard.call(">TSizedInlineAllocator<1%2c32%2cTSizedDefaultAllocator<32%3e %3e::ForElementType<FSetElementId%3e::GetInlineElements(@map AShooterPlayerController+56;)")
@@ -10452,16 +10745,16 @@ pub fn AShooterPlayerController.client_update_item_weapon_clip_ammo(this: AShoot
                     if !v39 {
                         heard.call(">AActor::GetWorld(${heard.thing(ark_place(1, 0))})")
                         heard.call(">UPrimalItem::ClientUpdatedWeaponClipAmmo(${heard.thing(v34)})")
-                        heard.call(">folded%5bUObject::FindFunction/UObject::FindFunctionChecked%5d(${heard.thing(v34)},${heard.name(0x8000004eu64)})")
+                        heard.call(">folded%5bUObject::FindFunction/UObject::FindFunctionChecked%5d(${heard.thing(v34)},${heard.name(0x8000004fu64)})")
                         if program.g_world_is_save_game {
                             if v26 {
-                                heard.call(">UClass::FindFunctionByName(${heard.thing(ark_place(5, 24))},${heard.name(0x8000004eu64)},${"~"})")
+                                heard.call(">UClass::FindFunctionByName(${heard.thing(ark_place(5, 24))},${heard.name(0x8000004fu64)},${"~"})")
                                 heard.call(">TSet<TPair<FName%2cUFunction *%3e%2cTDefaultMapKeyFuncs<FName%2cUFunction *%2c0%3e%2cFDefaultSetAllocator%3e::FindId(@map UPrimalItem;,@stack69608;,nClientUpdatedWeaponClipAmmo;)")
                                 heard.call(">folded-low32(nClientUpdatedWeaponClipAmmo;)")
                                 heard.call(">TSizedInlineAllocator<1%2c32%2cTSizedDefaultAllocator<32%3e %3e::ForElementType<FSetElementId%3e::GetInlineElements(@map UPrimalItem+56;)")
                                 heard.call(">folded%5bTArray<FKey%2cTSizedDefaultAllocator<32%3e %3e::DebugGet/+61%5d(@map UPrimalItem;,103)")
                             } else {
-                                heard.call(">UClass::FindFunctionByName(${heard.thing(ark_place(5, 24))},${heard.name(0x8000004eu64)},${"~"})")
+                                heard.call(">UClass::FindFunctionByName(${heard.thing(ark_place(5, 24))},${heard.name(0x8000004fu64)},${"~"})")
                                 heard.call(">TSet<TPair<FName%2cUFunction *%3e%2cTDefaultMapKeyFuncs<FName%2cUFunction *%2c0%3e%2cFDefaultSetAllocator%3e::FindId(@map UPrimalItem;,@stack69608;,nClientUpdatedWeaponClipAmmo;)")
                                 heard.call(">folded-low32(nClientUpdatedWeaponClipAmmo;)")
                                 heard.call(">TSizedInlineAllocator<1%2c32%2cTSizedDefaultAllocator<32%3e %3e::ForElementType<FSetElementId%3e::GetInlineElements(@map UPrimalItem+56;)")
@@ -10469,13 +10762,13 @@ pub fn AShooterPlayerController.client_update_item_weapon_clip_ammo(this: AShoot
                             }
                         } else {
                             if v30 {
-                                heard.call(">UClass::FindFunctionByName(${heard.thing(ark_place(5, 24))},${heard.name(0x8000004eu64)},${"~"})")
+                                heard.call(">UClass::FindFunctionByName(${heard.thing(ark_place(5, 24))},${heard.name(0x8000004fu64)},${"~"})")
                                 heard.call(">TSet<TPair<FName%2cUFunction *%3e%2cTDefaultMapKeyFuncs<FName%2cUFunction *%2c0%3e%2cFDefaultSetAllocator%3e::FindId(@map UPrimalItem;,@stack69608;,nClientUpdatedWeaponClipAmmo;)")
                                 heard.call(">folded-low32(nClientUpdatedWeaponClipAmmo;)")
                                 heard.call(">TSizedInlineAllocator<1%2c32%2cTSizedDefaultAllocator<32%3e %3e::ForElementType<FSetElementId%3e::GetInlineElements(@map UPrimalItem+56;)")
                                 heard.call(">folded%5bTArray<FKey%2cTSizedDefaultAllocator<32%3e %3e::DebugGet/+61%5d(@map UPrimalItem;,103)")
                             } else {
-                                heard.call(">UClass::FindFunctionByName(${heard.thing(ark_place(5, 24))},${heard.name(0x8000004eu64)},${"~"})")
+                                heard.call(">UClass::FindFunctionByName(${heard.thing(ark_place(5, 24))},${heard.name(0x8000004fu64)},${"~"})")
                                 heard.call(">TSet<TPair<FName%2cUFunction *%3e%2cTDefaultMapKeyFuncs<FName%2cUFunction *%2c0%3e%2cFDefaultSetAllocator%3e::FindId(@map UPrimalItem;,@stack69608;,nClientUpdatedWeaponClipAmmo;)")
                                 heard.call(">folded-low32(nClientUpdatedWeaponClipAmmo;)")
                                 heard.call(">TSizedInlineAllocator<1%2c32%2cTSizedDefaultAllocator<32%3e %3e::ForElementType<FSetElementId%3e::GetInlineElements(@map UPrimalItem+56;)")
@@ -10603,16 +10896,16 @@ pub fn AShooterPlayerController.client_update_item_weapon_clip_ammo_implementati
         if !v29 {
             heard.call(">AActor::GetWorld(${heard.thing(ark_place(1, 0))})")
             heard.call(">UPrimalItem::ClientUpdatedWeaponClipAmmo(${heard.thing(v24)})")
-            heard.call(">folded%5bUObject::FindFunction/UObject::FindFunctionChecked%5d(${heard.thing(v24)},${heard.name(0x8000004eu64)})")
+            heard.call(">folded%5bUObject::FindFunction/UObject::FindFunctionChecked%5d(${heard.thing(v24)},${heard.name(0x8000004fu64)})")
             if program.g_world_is_save_game {
                 if v16 {
-                    heard.call(">UClass::FindFunctionByName(${heard.thing(ark_place(5, 24))},${heard.name(0x8000004eu64)},${"~"})")
+                    heard.call(">UClass::FindFunctionByName(${heard.thing(ark_place(5, 24))},${heard.name(0x8000004fu64)},${"~"})")
                     heard.call(">TSet<TPair<FName%2cUFunction *%3e%2cTDefaultMapKeyFuncs<FName%2cUFunction *%2c0%3e%2cFDefaultSetAllocator%3e::FindId(@map UPrimalItem;,@stack65704;,nClientUpdatedWeaponClipAmmo;)")
                     heard.call(">folded-low32(nClientUpdatedWeaponClipAmmo;)")
                     heard.call(">TSizedInlineAllocator<1%2c32%2cTSizedDefaultAllocator<32%3e %3e::ForElementType<FSetElementId%3e::GetInlineElements(@map UPrimalItem+56;)")
                     heard.call(">folded%5bTArray<FKey%2cTSizedDefaultAllocator<32%3e %3e::DebugGet/+61%5d(@map UPrimalItem;,103)")
                 } else {
-                    heard.call(">UClass::FindFunctionByName(${heard.thing(ark_place(5, 24))},${heard.name(0x8000004eu64)},${"~"})")
+                    heard.call(">UClass::FindFunctionByName(${heard.thing(ark_place(5, 24))},${heard.name(0x8000004fu64)},${"~"})")
                     heard.call(">TSet<TPair<FName%2cUFunction *%3e%2cTDefaultMapKeyFuncs<FName%2cUFunction *%2c0%3e%2cFDefaultSetAllocator%3e::FindId(@map UPrimalItem;,@stack65704;,nClientUpdatedWeaponClipAmmo;)")
                     heard.call(">folded-low32(nClientUpdatedWeaponClipAmmo;)")
                     heard.call(">TSizedInlineAllocator<1%2c32%2cTSizedDefaultAllocator<32%3e %3e::ForElementType<FSetElementId%3e::GetInlineElements(@map UPrimalItem+56;)")
@@ -10620,13 +10913,13 @@ pub fn AShooterPlayerController.client_update_item_weapon_clip_ammo_implementati
                 }
             } else {
                 if v20 {
-                    heard.call(">UClass::FindFunctionByName(${heard.thing(ark_place(5, 24))},${heard.name(0x8000004eu64)},${"~"})")
+                    heard.call(">UClass::FindFunctionByName(${heard.thing(ark_place(5, 24))},${heard.name(0x8000004fu64)},${"~"})")
                     heard.call(">TSet<TPair<FName%2cUFunction *%3e%2cTDefaultMapKeyFuncs<FName%2cUFunction *%2c0%3e%2cFDefaultSetAllocator%3e::FindId(@map UPrimalItem;,@stack65704;,nClientUpdatedWeaponClipAmmo;)")
                     heard.call(">folded-low32(nClientUpdatedWeaponClipAmmo;)")
                     heard.call(">TSizedInlineAllocator<1%2c32%2cTSizedDefaultAllocator<32%3e %3e::ForElementType<FSetElementId%3e::GetInlineElements(@map UPrimalItem+56;)")
                     heard.call(">folded%5bTArray<FKey%2cTSizedDefaultAllocator<32%3e %3e::DebugGet/+61%5d(@map UPrimalItem;,103)")
                 } else {
-                    heard.call(">UClass::FindFunctionByName(${heard.thing(ark_place(5, 24))},${heard.name(0x8000004eu64)},${"~"})")
+                    heard.call(">UClass::FindFunctionByName(${heard.thing(ark_place(5, 24))},${heard.name(0x8000004fu64)},${"~"})")
                     heard.call(">TSet<TPair<FName%2cUFunction *%3e%2cTDefaultMapKeyFuncs<FName%2cUFunction *%2c0%3e%2cFDefaultSetAllocator%3e::FindId(@map UPrimalItem;,@stack65704;,nClientUpdatedWeaponClipAmmo;)")
                     heard.call(">folded-low32(nClientUpdatedWeaponClipAmmo;)")
                     heard.call(">TSizedInlineAllocator<1%2c32%2cTSizedDefaultAllocator<32%3e %3e::ForElementType<FSetElementId%3e::GetInlineElements(@map UPrimalItem+56;)")
@@ -10684,8 +10977,8 @@ pub fn AShooterPlayerController.client_receive_ping(this: AShooterPlayerControll
     let v7 = this_net_connection.driver == 0u64
     let v8 = v5 || (!heard.is_a(this_player.class, "ULocalPlayer") || v5)
     heard.call(">FReplicatePingData::FReplicatePingData(${"@stack65600;"})")
-    heard.call(">folded%5bUObject::FindFunction/UObject::FindFunctionChecked%5d(${heard.thing(ark_place(1, 0))},${heard.name(0x8000004fu64)})")
-    heard.call(">UClass::FindFunctionByName(${heard.thing(ark_place(5, 22))},${heard.name(0x8000004fu64)},${"~"})")
+    heard.call(">folded%5bUObject::FindFunction/UObject::FindFunctionChecked%5d(${heard.thing(ark_place(1, 0))},${heard.name(0x80000050u64)})")
+    heard.call(">UClass::FindFunctionByName(${heard.thing(ark_place(5, 22))},${heard.name(0x80000050u64)},${"~"})")
     heard.call(">TSet<TPair<FName%2cUFunction *%3e%2cTDefaultMapKeyFuncs<FName%2cUFunction *%2c0%3e%2cFDefaultSetAllocator%3e::FindId(@map AShooterPlayerController;,@stack65672;,nClient_ReceivePing;)")
     heard.call(">folded-low32(nClient_ReceivePing;)")
     heard.call(">TSizedInlineAllocator<1%2c32%2cTSizedDefaultAllocator<32%3e %3e::ForElementType<FSetElementId%3e::GetInlineElements(@map AShooterPlayerController+56;)")
@@ -10779,8 +11072,8 @@ pub fn AShooterPlayerController.client_receive_ping_response(this: AShooterPlaye
     let v7 = this_net_connection.driver == 0u64
     let v8 = v5 || (!heard.is_a(this_player.class, "ULocalPlayer") || v5)
     heard.call(">FReplicatePingData::FReplicatePingData(${"@stack65616;"})")
-    heard.call(">folded%5bUObject::FindFunction/UObject::FindFunctionChecked%5d(${heard.thing(ark_place(1, 0))},${heard.name(0x80000050u64)})")
-    heard.call(">UClass::FindFunctionByName(${heard.thing(ark_place(5, 22))},${heard.name(0x80000050u64)},${"~"})")
+    heard.call(">folded%5bUObject::FindFunction/UObject::FindFunctionChecked%5d(${heard.thing(ark_place(1, 0))},${heard.name(0x80000051u64)})")
+    heard.call(">UClass::FindFunctionByName(${heard.thing(ark_place(5, 22))},${heard.name(0x80000051u64)},${"~"})")
     heard.call(">TSet<TPair<FName%2cUFunction *%3e%2cTDefaultMapKeyFuncs<FName%2cUFunction *%2c0%3e%2cFDefaultSetAllocator%3e::FindId(@map AShooterPlayerController;,@stack65688;,nClient_ReceivePingResponse;)")
     heard.call(">folded-low32(nClient_ReceivePingResponse;)")
     heard.call(">TSizedInlineAllocator<1%2c32%2cTSizedDefaultAllocator<32%3e %3e::ForElementType<FSetElementId%3e::GetInlineElements(@map AShooterPlayerController+56;)")
@@ -10886,8 +11179,8 @@ pub fn AShooterPlayerController.rpc_stay_alive(this: AShooterPlayerController, p
     let v7 = v6 || (this.net_connection == 0u64)
     let v8 = this_net_connection.driver == 0u64
     let v9 = v6 || (!heard.is_a(this_player.class, "ULocalPlayer") || v6)
-    heard.call(">folded%5bUObject::FindFunction/UObject::FindFunctionChecked%5d(${heard.thing(ark_place(1, 0))},${heard.name(0x80000051u64)})")
-    heard.call(">UClass::FindFunctionByName(${heard.thing(ark_place(5, 22))},${heard.name(0x80000051u64)},${"~"})")
+    heard.call(">folded%5bUObject::FindFunction/UObject::FindFunctionChecked%5d(${heard.thing(ark_place(1, 0))},${heard.name(0x80000052u64)})")
+    heard.call(">UClass::FindFunctionByName(${heard.thing(ark_place(5, 22))},${heard.name(0x80000052u64)},${"~"})")
     heard.call(">TSet<TPair<FName%2cUFunction *%3e%2cTDefaultMapKeyFuncs<FName%2cUFunction *%2c0%3e%2cFDefaultSetAllocator%3e::FindId(@map AShooterPlayerController;,@stack65624;,nRPCStayAlive;)")
     heard.call(">folded-low32(nRPCStayAlive;)")
     heard.call(">TSizedInlineAllocator<1%2c32%2cTSizedDefaultAllocator<32%3e %3e::ForElementType<FSetElementId%3e::GetInlineElements(@map AShooterPlayerController+56;)")
@@ -10950,8 +11243,8 @@ pub fn AShooterPlayerController.rpc_stay_alive(this: AShooterPlayerController, p
                 heard.call(">AShooterPlayerController::execRPCStayAlive(${heard.thing(ark_place(1, 0))},${"@stack65848;"},${"@no result;"})")
                 heard.call(">AShooterPlayerController::RPCStayAlive_Implementation(${heard.thing(ark_place(1, 0))})")
                 heard.call(">AShooterPlayerController::ServerStayAlive(${heard.thing(ark_place(1, 0))})")
-                heard.call(">folded%5bUObject::FindFunction/UObject::FindFunctionChecked%5d(${heard.thing(ark_place(1, 0))},${heard.name(0x80000052u64)})")
-                heard.call(">UClass::FindFunctionByName(${heard.thing(ark_place(5, 22))},${heard.name(0x80000052u64)},${"~"})")
+                heard.call(">folded%5bUObject::FindFunction/UObject::FindFunctionChecked%5d(${heard.thing(ark_place(1, 0))},${heard.name(0x80000053u64)})")
+                heard.call(">UClass::FindFunctionByName(${heard.thing(ark_place(5, 22))},${heard.name(0x80000053u64)},${"~"})")
                 heard.call(">TSet<TPair<FName%2cUFunction *%3e%2cTDefaultMapKeyFuncs<FName%2cUFunction *%2c0%3e%2cFDefaultSetAllocator%3e::FindId(@map AShooterPlayerController;,@stack69448;,nServerStayAlive;)")
                 heard.call(">folded-low32(nServerStayAlive;)")
                 heard.call(">TSizedInlineAllocator<1%2c32%2cTSizedDefaultAllocator<32%3e %3e::ForElementType<FSetElementId%3e::GetInlineElements(@map AShooterPlayerController+56;)")
@@ -11004,8 +11297,8 @@ pub fn AShooterPlayerController.rpc_stay_alive_implementation(this: AShooterPlay
     let v2 = ((this.object_flags & 0x10u32) != 0u32) && !program.g_is_garbage_collecting
     let v3 = if program.g_allow_actor_script_execution_in_editor { !program.g_is_garbage_collecting } else { v2 }
     heard.call(">AShooterPlayerController::ServerStayAlive(${heard.thing(ark_place(1, 0))})")
-    heard.call(">folded%5bUObject::FindFunction/UObject::FindFunctionChecked%5d(${heard.thing(ark_place(1, 0))},${heard.name(0x80000052u64)})")
-    heard.call(">UClass::FindFunctionByName(${heard.thing(ark_place(5, 22))},${heard.name(0x80000052u64)},${"~"})")
+    heard.call(">folded%5bUObject::FindFunction/UObject::FindFunctionChecked%5d(${heard.thing(ark_place(1, 0))},${heard.name(0x80000053u64)})")
+    heard.call(">UClass::FindFunctionByName(${heard.thing(ark_place(5, 22))},${heard.name(0x80000053u64)},${"~"})")
     heard.call(">TSet<TPair<FName%2cUFunction *%3e%2cTDefaultMapKeyFuncs<FName%2cUFunction *%2c0%3e%2cFDefaultSetAllocator%3e::FindId(@map AShooterPlayerController;,@stack65672;,nServerStayAlive;)")
     heard.call(">folded-low32(nServerStayAlive;)")
     heard.call(">TSizedInlineAllocator<1%2c32%2cTSizedDefaultAllocator<32%3e %3e::ForElementType<FSetElementId%3e::GetInlineElements(@map AShooterPlayerController+56;)")
@@ -11068,8 +11361,8 @@ pub fn AShooterPlayerState.broadcast_death(this: AShooterPlayerState, arg0: u64,
     let v2 = ((this.object_flags & 0x10u32) != 0u32) || (v1 || (this_outer.owning_world == 0u64))
     let v3 = ((this.object_flags & 0x10u32) != 0u32) && !program.g_is_garbage_collecting
     let v4 = if program.g_allow_actor_script_execution_in_editor { !program.g_is_garbage_collecting } else { v3 }
-    heard.call(">folded%5bUObject::FindFunction/UObject::FindFunctionChecked%5d(${heard.thing(ark_place(1, 0))},${heard.name(0x80000054u64)})")
-    heard.call(">UClass::FindFunctionByName(${heard.thing(ark_place(5, 27))},${heard.name(0x80000054u64)},${"~"})")
+    heard.call(">folded%5bUObject::FindFunction/UObject::FindFunctionChecked%5d(${heard.thing(ark_place(1, 0))},${heard.name(0x80000055u64)})")
+    heard.call(">UClass::FindFunctionByName(${heard.thing(ark_place(5, 28))},${heard.name(0x80000055u64)},${"~"})")
     heard.call(">TSet<TPair<FName%2cUFunction *%3e%2cTDefaultMapKeyFuncs<FName%2cUFunction *%2c0%3e%2cFDefaultSetAllocator%3e::FindId(@map AShooterPlayerState;,@stack65640;,nBroadcastDeath;)")
     heard.call(">folded-low32(nBroadcastDeath;)")
     heard.call(">TSizedInlineAllocator<1%2c32%2cTSizedDefaultAllocator<32%3e %3e::ForElementType<FSetElementId%3e::GetInlineElements(@map AShooterPlayerState+56;)")
@@ -11214,6 +11507,605 @@ pub fn AShooterPlayerState.broadcast_death_implementation(this: AShooterPlayerSt
     }
 }
 
+/// @derived ShooterGameServer.exe AShooterPlayerState::ClientGetServerOptions_Implementation
+/// Holds where a `IDelegateInstance` is taken to be of that class itself: one of a class made from it may do something else.
+/// Holds where the allocator is initialized.
+pub fn AShooterPlayerState.client_get_server_options_implementation(this: AShooterPlayerState, arg0: FServerOptions, mut heard: Heard) {
+    let v1 = arg0.max_structures_in_range_count == 0i32
+    let v2 = arg0.max_structures_in_range_count.to_i64().to_u64() == 0u64
+    let v3 = arg0.difficulty_offset_count == 0i32
+    let v4 = arg0.difficulty_offset_count.to_i64().to_u64() == 0u64
+    let v5 = arg0.global_voice_chat_count == 0i32
+    let v6 = arg0.global_voice_chat_count.to_i64().to_u64() == 0u64
+    let v7 = arg0.proximity_chat_count == 0i32
+    let v8 = arg0.proximity_chat_count.to_i64().to_u64() == 0u64
+    let v9 = arg0.no_tribute_downloads_count == 0i32
+    let v10 = arg0.no_tribute_downloads_count.to_i64().to_u64() == 0u64
+    let v11 = arg0.allow_third_person_player_count == 0i32
+    let v12 = arg0.allow_third_person_player_count.to_i64().to_u64() == 0u64
+    let v13 = arg0.always_notify_player_left_count == 0i32
+    let v14 = arg0.always_notify_player_left_count.to_i64().to_u64() == 0u64
+    let v15 = arg0.dont_always_notify_player_joined_count == 0i32
+    let v16 = arg0.dont_always_notify_player_joined_count.to_i64().to_u64() == 0u64
+    let v17 = arg0.server_hardcore_count == 0i32
+    let v18 = arg0.server_hardcore_count.to_i64().to_u64() == 0u64
+    let v19 = arg0.server_pve_count == 0i32
+    let v20 = arg0.server_pve_count.to_i64().to_u64() == 0u64
+    let v21 = arg0.server_crosshair_count == 0i32
+    let v22 = arg0.server_crosshair_count.to_i64().to_u64() == 0u64
+    let v23 = arg0.server_force_no_hud_count == 0i32
+    let v24 = arg0.server_force_no_hud_count.to_i64().to_u64() == 0u64
+    let v25 = arg0.show_map_player_location_count == 0i32
+    let v26 = arg0.show_map_player_location_count.to_i64().to_u64() == 0u64
+    let v27 = arg0.server_password_count == 0i32
+    let v28 = arg0.server_password_count.to_i64().to_u64() == 0u64
+    let v29 = arg0.server_admin_password_count == 0i32
+    let v30 = arg0.server_admin_password_count.to_i64().to_u64() == 0u64
+    let v31 = arg0.spectator_password_count == 0i32
+    let v32 = arg0.spectator_password_count.to_i64().to_u64() == 0u64
+    let v33 = arg0.day_cycle_speed_scale_count == 0i32
+    let v34 = arg0.day_cycle_speed_scale_count.to_i64().to_u64() == 0u64
+    let v35 = arg0.day_time_speed_scale_count == 0i32
+    let v36 = arg0.day_time_speed_scale_count.to_i64().to_u64() == 0u64
+    let v37 = arg0.night_time_speed_scale_count == 0i32
+    let v38 = arg0.night_time_speed_scale_count.to_i64().to_u64() == 0u64
+    let v39 = arg0.dino_damage_multiplier_count == 0i32
+    let v40 = arg0.dino_damage_multiplier_count.to_i64().to_u64() == 0u64
+    let v41 = arg0.player_damage_multiplier_count == 0i32
+    let v42 = arg0.player_damage_multiplier_count.to_i64().to_u64() == 0u64
+    let v43 = arg0.structure_damage_multiplier_count == 0i32
+    let v44 = arg0.structure_damage_multiplier_count.to_i64().to_u64() == 0u64
+    let v45 = arg0.player_resistance_multiplier_count == 0i32
+    let v46 = arg0.player_resistance_multiplier_count.to_i64().to_u64() == 0u64
+    let v47 = arg0.dino_resistance_multiplier_count == 0i32
+    let v48 = arg0.dino_resistance_multiplier_count.to_i64().to_u64() == 0u64
+    let v49 = arg0.structure_resistance_multiplier_count == 0i32
+    let v50 = arg0.structure_resistance_multiplier_count.to_i64().to_u64() == 0u64
+    let v51 = arg0.xp_multiplier_count == 0i32
+    let v52 = arg0.xp_multiplier_count.to_i64().to_u64() == 0u64
+    let v53 = arg0.taming_speed_multiplier_count == 0i32
+    let v54 = arg0.taming_speed_multiplier_count.to_i64().to_u64() == 0u64
+    let v55 = arg0.harvest_amount_multiplier_count == 0i32
+    let v56 = arg0.harvest_amount_multiplier_count.to_i64().to_u64() == 0u64
+    let v57 = arg0.player_character_water_drain_multiplier_count == 0i32
+    let v58 = arg0.player_character_water_drain_multiplier_count.to_i64().to_u64() == 0u64
+    let v59 = arg0.player_character_food_drain_multiplier_count == 0i32
+    let v60 = arg0.player_character_food_drain_multiplier_count.to_i64().to_u64() == 0u64
+    let v61 = arg0.dino_character_food_drain_multiplier_count == 0i32
+    let v62 = arg0.dino_character_food_drain_multiplier_count.to_i64().to_u64() == 0u64
+    let v63 = arg0.player_character_stamina_drain_multiplier_count == 0i32
+    let v64 = arg0.player_character_stamina_drain_multiplier_count.to_i64().to_u64() == 0u64
+    let v65 = arg0.dino_character_stamina_drain_multiplier_count == 0i32
+    let v66 = arg0.dino_character_stamina_drain_multiplier_count.to_i64().to_u64() == 0u64
+    let v67 = arg0.player_character_health_recovery_multiplier_count == 0i32
+    let v68 = arg0.player_character_health_recovery_multiplier_count.to_i64().to_u64() == 0u64
+    let v69 = arg0.dino_character_health_recovery_multiplier_count == 0i32
+    let v70 = arg0.dino_character_health_recovery_multiplier_count.to_i64().to_u64() == 0u64
+    let v71 = arg0.dino_count_multiplier_count == 0i32
+    let v72 = arg0.dino_count_multiplier_count.to_i64().to_u64() == 0u64
+    let v73 = arg0.harvest_health_multiplier_count == 0i32
+    let v74 = arg0.harvest_health_multiplier_count.to_i64().to_u64() == 0u64
+    let v75 = arg0.pv_e_structure_decay_period_multiplier_count == 0i32
+    let v76 = arg0.pv_e_structure_decay_period_multiplier_count.to_i64().to_u64() == 0u64
+    let v77 = arg0.resources_respawn_period_multiplier_count == 0i32
+    let v78 = arg0.resources_respawn_period_multiplier_count.to_i64().to_u64() == 0u64
+    let v79 = arg0.enable_pv_p_gamma_count == 0i32
+    let v80 = arg0.enable_pv_p_gamma_count.to_i64().to_u64() == 0u64
+    let v81 = arg0.disable_structure_decay_pv_e_count == 0i32
+    let v82 = arg0.disable_structure_decay_pv_e_count.to_i64().to_u64() == 0u64
+    let v83 = arg0.allow_flyer_carry_pv_e_count == 0i32
+    let v84 = arg0.allow_flyer_carry_pv_e_count.to_i64().to_u64() == 0u64
+    heard.call(">FServerOptions::FServerOptions(${"@stack66224;"},${heard.thing(ark_place(16, 0))})")
+    heard.call(">TArray<wchar_t%2cTSizedDefaultAllocator<32%3e %3e::TArray<wchar_t%2cTSizedDefaultAllocator<32%3e %3e(${"@stack66224;"},${heard.thing(ark_place(16, 0))})")
+    heard.call(">TSizedHeapAllocator<32%2cFMemory%3e::ForAnyElementType::ResizeAllocation(${"@stack66224;"},${"${0i32}"},${"${arg0.max_structures_in_range_count}"},${"${2u64}"})")
+    if arg0.max_structures_in_range_count != 0i32 {
+        heard.call(">FMalloc::Realloc(${"@GMalloc;"},${heard.thing(0u64)},${"${(arg0.max_structures_in_range_count.to_i64().to_u64() << 1u64)}"},${"${0u32}"})")
+    }
+    heard.call(">MSVCR120%21memcpy(${(if v1 { heard.thing(0u64) } else { (if v2 { heard.thing(0u64) } else { "@heap;" }) })},${heard.thing(arg0.max_structures_in_range_data)},${"${arg0.max_structures_in_range_count.to_i64().to_u64().wrapping_add(arg0.max_structures_in_range_count.to_i64().to_u64())}"})")
+    heard.call(">TArray<wchar_t%2cTSizedDefaultAllocator<32%3e %3e::TArray<wchar_t%2cTSizedDefaultAllocator<32%3e %3e(${"@stack66208;"},${heard.thing(ark_place(16, 16))})")
+    heard.call(">TSizedHeapAllocator<32%2cFMemory%3e::ForAnyElementType::ResizeAllocation(${"@stack66208;"},${"${0i32}"},${"${arg0.difficulty_offset_count}"},${"${2u64}"})")
+    if arg0.difficulty_offset_count != 0i32 {
+        heard.call(">FMalloc::Realloc(${"@GMalloc;"},${heard.thing(0u64)},${"${(arg0.difficulty_offset_count.to_i64().to_u64() << 1u64)}"},${"${0u32}"})")
+    }
+    heard.call(">MSVCR120%21memcpy(${(if v3 { heard.thing(0u64) } else { (if v4 { heard.thing(0u64) } else { "@heap;" }) })},${heard.thing(arg0.difficulty_offset_data)},${"${arg0.difficulty_offset_count.to_i64().to_u64().wrapping_add(arg0.difficulty_offset_count.to_i64().to_u64())}"})")
+    heard.call(">TArray<wchar_t%2cTSizedDefaultAllocator<32%3e %3e::TArray<wchar_t%2cTSizedDefaultAllocator<32%3e %3e(${"@stack66192;"},${heard.thing(ark_place(16, 32))})")
+    heard.call(">TSizedHeapAllocator<32%2cFMemory%3e::ForAnyElementType::ResizeAllocation(${"@stack66192;"},${"${0i32}"},${"${arg0.global_voice_chat_count}"},${"${2u64}"})")
+    if arg0.global_voice_chat_count != 0i32 {
+        heard.call(">FMalloc::Realloc(${"@GMalloc;"},${heard.thing(0u64)},${"${(arg0.global_voice_chat_count.to_i64().to_u64() << 1u64)}"},${"${0u32}"})")
+    }
+    heard.call(">MSVCR120%21memcpy(${(if v5 { heard.thing(0u64) } else { (if v6 { heard.thing(0u64) } else { "@heap;" }) })},${heard.thing(arg0.global_voice_chat_data)},${"${arg0.global_voice_chat_count.to_i64().to_u64().wrapping_add(arg0.global_voice_chat_count.to_i64().to_u64())}"})")
+    heard.call(">TArray<wchar_t%2cTSizedDefaultAllocator<32%3e %3e::TArray<wchar_t%2cTSizedDefaultAllocator<32%3e %3e(${"@stack66176;"},${heard.thing(ark_place(16, 48))})")
+    heard.call(">TSizedHeapAllocator<32%2cFMemory%3e::ForAnyElementType::ResizeAllocation(${"@stack66176;"},${"${0i32}"},${"${arg0.proximity_chat_count}"},${"${2u64}"})")
+    if arg0.proximity_chat_count != 0i32 {
+        heard.call(">FMalloc::Realloc(${"@GMalloc;"},${heard.thing(0u64)},${"${(arg0.proximity_chat_count.to_i64().to_u64() << 1u64)}"},${"${0u32}"})")
+    }
+    heard.call(">MSVCR120%21memcpy(${(if v7 { heard.thing(0u64) } else { (if v8 { heard.thing(0u64) } else { "@heap;" }) })},${heard.thing(arg0.proximity_chat_data)},${"${arg0.proximity_chat_count.to_i64().to_u64().wrapping_add(arg0.proximity_chat_count.to_i64().to_u64())}"})")
+    heard.call(">TArray<wchar_t%2cTSizedDefaultAllocator<32%3e %3e::TArray<wchar_t%2cTSizedDefaultAllocator<32%3e %3e(${"@stack66160;"},${heard.thing(ark_place(16, 64))})")
+    heard.call(">TSizedHeapAllocator<32%2cFMemory%3e::ForAnyElementType::ResizeAllocation(${"@stack66160;"},${"${0i32}"},${"${arg0.no_tribute_downloads_count}"},${"${2u64}"})")
+    if arg0.no_tribute_downloads_count != 0i32 {
+        heard.call(">FMalloc::Realloc(${"@GMalloc;"},${heard.thing(0u64)},${"${(arg0.no_tribute_downloads_count.to_i64().to_u64() << 1u64)}"},${"${0u32}"})")
+    }
+    heard.call(">MSVCR120%21memcpy(${(if v9 { heard.thing(0u64) } else { (if v10 { heard.thing(0u64) } else { "@heap;" }) })},${heard.thing(arg0.no_tribute_downloads_data)},${"${arg0.no_tribute_downloads_count.to_i64().to_u64().wrapping_add(arg0.no_tribute_downloads_count.to_i64().to_u64())}"})")
+    heard.call(">TArray<wchar_t%2cTSizedDefaultAllocator<32%3e %3e::TArray<wchar_t%2cTSizedDefaultAllocator<32%3e %3e(${"@stack66144;"},${heard.thing(ark_place(16, 80))})")
+    heard.call(">TSizedHeapAllocator<32%2cFMemory%3e::ForAnyElementType::ResizeAllocation(${"@stack66144;"},${"${0i32}"},${"${arg0.allow_third_person_player_count}"},${"${2u64}"})")
+    if arg0.allow_third_person_player_count != 0i32 {
+        heard.call(">FMalloc::Realloc(${"@GMalloc;"},${heard.thing(0u64)},${"${(arg0.allow_third_person_player_count.to_i64().to_u64() << 1u64)}"},${"${0u32}"})")
+    }
+    heard.call(">MSVCR120%21memcpy(${(if v11 { heard.thing(0u64) } else { (if v12 { heard.thing(0u64) } else { "@heap;" }) })},${heard.thing(arg0.allow_third_person_player_data)},${"${arg0.allow_third_person_player_count.to_i64().to_u64().wrapping_add(arg0.allow_third_person_player_count.to_i64().to_u64())}"})")
+    heard.call(">TArray<wchar_t%2cTSizedDefaultAllocator<32%3e %3e::TArray<wchar_t%2cTSizedDefaultAllocator<32%3e %3e(${"@stack66128;"},${heard.thing(ark_place(16, 96))})")
+    heard.call(">TSizedHeapAllocator<32%2cFMemory%3e::ForAnyElementType::ResizeAllocation(${"@stack66128;"},${"${0i32}"},${"${arg0.always_notify_player_left_count}"},${"${2u64}"})")
+    if arg0.always_notify_player_left_count != 0i32 {
+        heard.call(">FMalloc::Realloc(${"@GMalloc;"},${heard.thing(0u64)},${"${(arg0.always_notify_player_left_count.to_i64().to_u64() << 1u64)}"},${"${0u32}"})")
+    }
+    heard.call(">MSVCR120%21memcpy(${(if v13 { heard.thing(0u64) } else { (if v14 { heard.thing(0u64) } else { "@heap;" }) })},${heard.thing(arg0.always_notify_player_left_data)},${"${arg0.always_notify_player_left_count.to_i64().to_u64().wrapping_add(arg0.always_notify_player_left_count.to_i64().to_u64())}"})")
+    heard.call(">TArray<wchar_t%2cTSizedDefaultAllocator<32%3e %3e::TArray<wchar_t%2cTSizedDefaultAllocator<32%3e %3e(${"@stack66112;"},${heard.thing(ark_place(16, 112))})")
+    heard.call(">TSizedHeapAllocator<32%2cFMemory%3e::ForAnyElementType::ResizeAllocation(${"@stack66112;"},${"${0i32}"},${"${arg0.dont_always_notify_player_joined_count}"},${"${2u64}"})")
+    if arg0.dont_always_notify_player_joined_count != 0i32 {
+        heard.call(">FMalloc::Realloc(${"@GMalloc;"},${heard.thing(0u64)},${"${(arg0.dont_always_notify_player_joined_count.to_i64().to_u64() << 1u64)}"},${"${0u32}"})")
+    }
+    heard.call(">MSVCR120%21memcpy(${(if v15 { heard.thing(0u64) } else { (if v16 { heard.thing(0u64) } else { "@heap;" }) })},${heard.thing(arg0.dont_always_notify_player_joined_data)},${"${arg0.dont_always_notify_player_joined_count.to_i64().to_u64().wrapping_add(arg0.dont_always_notify_player_joined_count.to_i64().to_u64())}"})")
+    heard.call(">TArray<wchar_t%2cTSizedDefaultAllocator<32%3e %3e::TArray<wchar_t%2cTSizedDefaultAllocator<32%3e %3e(${"@stack66096;"},${heard.thing(ark_place(16, 128))})")
+    heard.call(">TSizedHeapAllocator<32%2cFMemory%3e::ForAnyElementType::ResizeAllocation(${"@stack66096;"},${"${0i32}"},${"${arg0.server_hardcore_count}"},${"${2u64}"})")
+    if arg0.server_hardcore_count != 0i32 {
+        heard.call(">FMalloc::Realloc(${"@GMalloc;"},${heard.thing(0u64)},${"${(arg0.server_hardcore_count.to_i64().to_u64() << 1u64)}"},${"${0u32}"})")
+    }
+    heard.call(">MSVCR120%21memcpy(${(if v17 { heard.thing(0u64) } else { (if v18 { heard.thing(0u64) } else { "@heap;" }) })},${heard.thing(arg0.server_hardcore_data)},${"${arg0.server_hardcore_count.to_i64().to_u64().wrapping_add(arg0.server_hardcore_count.to_i64().to_u64())}"})")
+    heard.call(">TArray<wchar_t%2cTSizedDefaultAllocator<32%3e %3e::TArray<wchar_t%2cTSizedDefaultAllocator<32%3e %3e(${"@stack66080;"},${heard.thing(ark_place(16, 144))})")
+    heard.call(">TSizedHeapAllocator<32%2cFMemory%3e::ForAnyElementType::ResizeAllocation(${"@stack66080;"},${"${0i32}"},${"${arg0.server_pve_count}"},${"${2u64}"})")
+    if arg0.server_pve_count != 0i32 {
+        heard.call(">FMalloc::Realloc(${"@GMalloc;"},${heard.thing(0u64)},${"${(arg0.server_pve_count.to_i64().to_u64() << 1u64)}"},${"${0u32}"})")
+    }
+    heard.call(">MSVCR120%21memcpy(${(if v19 { heard.thing(0u64) } else { (if v20 { heard.thing(0u64) } else { "@heap;" }) })},${heard.thing(arg0.server_pve_data)},${"${arg0.server_pve_count.to_i64().to_u64().wrapping_add(arg0.server_pve_count.to_i64().to_u64())}"})")
+    heard.call(">TArray<wchar_t%2cTSizedDefaultAllocator<32%3e %3e::TArray<wchar_t%2cTSizedDefaultAllocator<32%3e %3e(${"@stack66064;"},${heard.thing(ark_place(16, 160))})")
+    heard.call(">TSizedHeapAllocator<32%2cFMemory%3e::ForAnyElementType::ResizeAllocation(${"@stack66064;"},${"${0i32}"},${"${arg0.server_crosshair_count}"},${"${2u64}"})")
+    if arg0.server_crosshair_count != 0i32 {
+        heard.call(">FMalloc::Realloc(${"@GMalloc;"},${heard.thing(0u64)},${"${(arg0.server_crosshair_count.to_i64().to_u64() << 1u64)}"},${"${0u32}"})")
+    }
+    heard.call(">MSVCR120%21memcpy(${(if v21 { heard.thing(0u64) } else { (if v22 { heard.thing(0u64) } else { "@heap;" }) })},${heard.thing(arg0.server_crosshair_data)},${"${arg0.server_crosshair_count.to_i64().to_u64().wrapping_add(arg0.server_crosshair_count.to_i64().to_u64())}"})")
+    heard.call(">TArray<wchar_t%2cTSizedDefaultAllocator<32%3e %3e::TArray<wchar_t%2cTSizedDefaultAllocator<32%3e %3e(${"@stack66048;"},${heard.thing(ark_place(16, 176))})")
+    heard.call(">TSizedHeapAllocator<32%2cFMemory%3e::ForAnyElementType::ResizeAllocation(${"@stack66048;"},${"${0i32}"},${"${arg0.server_force_no_hud_count}"},${"${2u64}"})")
+    if arg0.server_force_no_hud_count != 0i32 {
+        heard.call(">FMalloc::Realloc(${"@GMalloc;"},${heard.thing(0u64)},${"${(arg0.server_force_no_hud_count.to_i64().to_u64() << 1u64)}"},${"${0u32}"})")
+    }
+    heard.call(">MSVCR120%21memcpy(${(if v23 { heard.thing(0u64) } else { (if v24 { heard.thing(0u64) } else { "@heap;" }) })},${heard.thing(arg0.server_force_no_hud_data)},${"${arg0.server_force_no_hud_count.to_i64().to_u64().wrapping_add(arg0.server_force_no_hud_count.to_i64().to_u64())}"})")
+    heard.call(">TArray<wchar_t%2cTSizedDefaultAllocator<32%3e %3e::TArray<wchar_t%2cTSizedDefaultAllocator<32%3e %3e(${"@stack66032;"},${heard.thing(ark_place(16, 192))})")
+    heard.call(">TSizedHeapAllocator<32%2cFMemory%3e::ForAnyElementType::ResizeAllocation(${"@stack66032;"},${"${0i32}"},${"${arg0.show_map_player_location_count}"},${"${2u64}"})")
+    if arg0.show_map_player_location_count != 0i32 {
+        heard.call(">FMalloc::Realloc(${"@GMalloc;"},${heard.thing(0u64)},${"${(arg0.show_map_player_location_count.to_i64().to_u64() << 1u64)}"},${"${0u32}"})")
+    }
+    heard.call(">MSVCR120%21memcpy(${(if v25 { heard.thing(0u64) } else { (if v26 { heard.thing(0u64) } else { "@heap;" }) })},${heard.thing(arg0.show_map_player_location_data)},${"${arg0.show_map_player_location_count.to_i64().to_u64().wrapping_add(arg0.show_map_player_location_count.to_i64().to_u64())}"})")
+    heard.call(">TArray<wchar_t%2cTSizedDefaultAllocator<32%3e %3e::TArray<wchar_t%2cTSizedDefaultAllocator<32%3e %3e(${"@stack66016;"},${heard.thing(ark_place(16, 208))})")
+    heard.call(">TSizedHeapAllocator<32%2cFMemory%3e::ForAnyElementType::ResizeAllocation(${"@stack66016;"},${"${0i32}"},${"${arg0.server_password_count}"},${"${2u64}"})")
+    if arg0.server_password_count != 0i32 {
+        heard.call(">FMalloc::Realloc(${"@GMalloc;"},${heard.thing(0u64)},${"${(arg0.server_password_count.to_i64().to_u64() << 1u64)}"},${"${0u32}"})")
+    }
+    heard.call(">MSVCR120%21memcpy(${(if v27 { heard.thing(0u64) } else { (if v28 { heard.thing(0u64) } else { "@heap;" }) })},${heard.thing(arg0.server_password_data)},${"${arg0.server_password_count.to_i64().to_u64().wrapping_add(arg0.server_password_count.to_i64().to_u64())}"})")
+    heard.call(">TArray<wchar_t%2cTSizedDefaultAllocator<32%3e %3e::TArray<wchar_t%2cTSizedDefaultAllocator<32%3e %3e(${"@stack66000;"},${heard.thing(ark_place(16, 224))})")
+    heard.call(">TSizedHeapAllocator<32%2cFMemory%3e::ForAnyElementType::ResizeAllocation(${"@stack66000;"},${"${0i32}"},${"${arg0.server_admin_password_count}"},${"${2u64}"})")
+    if arg0.server_admin_password_count != 0i32 {
+        heard.call(">FMalloc::Realloc(${"@GMalloc;"},${heard.thing(0u64)},${"${(arg0.server_admin_password_count.to_i64().to_u64() << 1u64)}"},${"${0u32}"})")
+    }
+    heard.call(">MSVCR120%21memcpy(${(if v29 { heard.thing(0u64) } else { (if v30 { heard.thing(0u64) } else { "@heap;" }) })},${heard.thing(arg0.server_admin_password_data)},${"${arg0.server_admin_password_count.to_i64().to_u64().wrapping_add(arg0.server_admin_password_count.to_i64().to_u64())}"})")
+    heard.call(">TArray<wchar_t%2cTSizedDefaultAllocator<32%3e %3e::TArray<wchar_t%2cTSizedDefaultAllocator<32%3e %3e(${"@stack65984;"},${heard.thing(ark_place(16, 240))})")
+    heard.call(">TSizedHeapAllocator<32%2cFMemory%3e::ForAnyElementType::ResizeAllocation(${"@stack65984;"},${"${0i32}"},${"${arg0.spectator_password_count}"},${"${2u64}"})")
+    if arg0.spectator_password_count != 0i32 {
+        heard.call(">FMalloc::Realloc(${"@GMalloc;"},${heard.thing(0u64)},${"${(arg0.spectator_password_count.to_i64().to_u64() << 1u64)}"},${"${0u32}"})")
+    }
+    heard.call(">MSVCR120%21memcpy(${(if v31 { heard.thing(0u64) } else { (if v32 { heard.thing(0u64) } else { "@heap;" }) })},${heard.thing(arg0.spectator_password_data)},${"${arg0.spectator_password_count.to_i64().to_u64().wrapping_add(arg0.spectator_password_count.to_i64().to_u64())}"})")
+    heard.call(">TArray<wchar_t%2cTSizedDefaultAllocator<32%3e %3e::TArray<wchar_t%2cTSizedDefaultAllocator<32%3e %3e(${"@stack65968;"},${heard.thing(ark_place(16, 256))})")
+    heard.call(">TSizedHeapAllocator<32%2cFMemory%3e::ForAnyElementType::ResizeAllocation(${"@stack65968;"},${"${0i32}"},${"${arg0.day_cycle_speed_scale_count}"},${"${2u64}"})")
+    if arg0.day_cycle_speed_scale_count != 0i32 {
+        heard.call(">FMalloc::Realloc(${"@GMalloc;"},${heard.thing(0u64)},${"${(arg0.day_cycle_speed_scale_count.to_i64().to_u64() << 1u64)}"},${"${0u32}"})")
+    }
+    heard.call(">MSVCR120%21memcpy(${(if v33 { heard.thing(0u64) } else { (if v34 { heard.thing(0u64) } else { "@heap;" }) })},${heard.thing(arg0.day_cycle_speed_scale_data)},${"${arg0.day_cycle_speed_scale_count.to_i64().to_u64().wrapping_add(arg0.day_cycle_speed_scale_count.to_i64().to_u64())}"})")
+    heard.call(">TArray<wchar_t%2cTSizedDefaultAllocator<32%3e %3e::TArray<wchar_t%2cTSizedDefaultAllocator<32%3e %3e(${"@stack65952;"},${heard.thing(ark_place(16, 272))})")
+    heard.call(">TSizedHeapAllocator<32%2cFMemory%3e::ForAnyElementType::ResizeAllocation(${"@stack65952;"},${"${0i32}"},${"${arg0.day_time_speed_scale_count}"},${"${2u64}"})")
+    if arg0.day_time_speed_scale_count != 0i32 {
+        heard.call(">FMalloc::Realloc(${"@GMalloc;"},${heard.thing(0u64)},${"${(arg0.day_time_speed_scale_count.to_i64().to_u64() << 1u64)}"},${"${0u32}"})")
+    }
+    heard.call(">MSVCR120%21memcpy(${(if v35 { heard.thing(0u64) } else { (if v36 { heard.thing(0u64) } else { "@heap;" }) })},${heard.thing(arg0.day_time_speed_scale_data)},${"${arg0.day_time_speed_scale_count.to_i64().to_u64().wrapping_add(arg0.day_time_speed_scale_count.to_i64().to_u64())}"})")
+    heard.call(">TArray<wchar_t%2cTSizedDefaultAllocator<32%3e %3e::TArray<wchar_t%2cTSizedDefaultAllocator<32%3e %3e(${"@stack65936;"},${heard.thing(ark_place(16, 288))})")
+    heard.call(">TSizedHeapAllocator<32%2cFMemory%3e::ForAnyElementType::ResizeAllocation(${"@stack65936;"},${"${0i32}"},${"${arg0.night_time_speed_scale_count}"},${"${2u64}"})")
+    if arg0.night_time_speed_scale_count != 0i32 {
+        heard.call(">FMalloc::Realloc(${"@GMalloc;"},${heard.thing(0u64)},${"${(arg0.night_time_speed_scale_count.to_i64().to_u64() << 1u64)}"},${"${0u32}"})")
+    }
+    heard.call(">MSVCR120%21memcpy(${(if v37 { heard.thing(0u64) } else { (if v38 { heard.thing(0u64) } else { "@heap;" }) })},${heard.thing(arg0.night_time_speed_scale_data)},${"${arg0.night_time_speed_scale_count.to_i64().to_u64().wrapping_add(arg0.night_time_speed_scale_count.to_i64().to_u64())}"})")
+    heard.call(">TArray<wchar_t%2cTSizedDefaultAllocator<32%3e %3e::TArray<wchar_t%2cTSizedDefaultAllocator<32%3e %3e(${"@stack65920;"},${heard.thing(ark_place(16, 304))})")
+    heard.call(">TSizedHeapAllocator<32%2cFMemory%3e::ForAnyElementType::ResizeAllocation(${"@stack65920;"},${"${0i32}"},${"${arg0.dino_damage_multiplier_count}"},${"${2u64}"})")
+    if arg0.dino_damage_multiplier_count != 0i32 {
+        heard.call(">FMalloc::Realloc(${"@GMalloc;"},${heard.thing(0u64)},${"${(arg0.dino_damage_multiplier_count.to_i64().to_u64() << 1u64)}"},${"${0u32}"})")
+    }
+    heard.call(">MSVCR120%21memcpy(${(if v39 { heard.thing(0u64) } else { (if v40 { heard.thing(0u64) } else { "@heap;" }) })},${heard.thing(arg0.dino_damage_multiplier_data)},${"${arg0.dino_damage_multiplier_count.to_i64().to_u64().wrapping_add(arg0.dino_damage_multiplier_count.to_i64().to_u64())}"})")
+    heard.call(">TArray<wchar_t%2cTSizedDefaultAllocator<32%3e %3e::TArray<wchar_t%2cTSizedDefaultAllocator<32%3e %3e(${"@stack65904;"},${heard.thing(ark_place(16, 320))})")
+    heard.call(">TSizedHeapAllocator<32%2cFMemory%3e::ForAnyElementType::ResizeAllocation(${"@stack65904;"},${"${0i32}"},${"${arg0.player_damage_multiplier_count}"},${"${2u64}"})")
+    if arg0.player_damage_multiplier_count != 0i32 {
+        heard.call(">FMalloc::Realloc(${"@GMalloc;"},${heard.thing(0u64)},${"${(arg0.player_damage_multiplier_count.to_i64().to_u64() << 1u64)}"},${"${0u32}"})")
+    }
+    heard.call(">MSVCR120%21memcpy(${(if v41 { heard.thing(0u64) } else { (if v42 { heard.thing(0u64) } else { "@heap;" }) })},${heard.thing(arg0.player_damage_multiplier_data)},${"${arg0.player_damage_multiplier_count.to_i64().to_u64().wrapping_add(arg0.player_damage_multiplier_count.to_i64().to_u64())}"})")
+    heard.call(">TArray<wchar_t%2cTSizedDefaultAllocator<32%3e %3e::TArray<wchar_t%2cTSizedDefaultAllocator<32%3e %3e(${"@stack65888;"},${heard.thing(ark_place(16, 336))})")
+    heard.call(">TSizedHeapAllocator<32%2cFMemory%3e::ForAnyElementType::ResizeAllocation(${"@stack65888;"},${"${0i32}"},${"${arg0.structure_damage_multiplier_count}"},${"${2u64}"})")
+    if arg0.structure_damage_multiplier_count != 0i32 {
+        heard.call(">FMalloc::Realloc(${"@GMalloc;"},${heard.thing(0u64)},${"${(arg0.structure_damage_multiplier_count.to_i64().to_u64() << 1u64)}"},${"${0u32}"})")
+    }
+    heard.call(">MSVCR120%21memcpy(${(if v43 { heard.thing(0u64) } else { (if v44 { heard.thing(0u64) } else { "@heap;" }) })},${heard.thing(arg0.structure_damage_multiplier_data)},${"${arg0.structure_damage_multiplier_count.to_i64().to_u64().wrapping_add(arg0.structure_damage_multiplier_count.to_i64().to_u64())}"})")
+    heard.call(">TArray<wchar_t%2cTSizedDefaultAllocator<32%3e %3e::TArray<wchar_t%2cTSizedDefaultAllocator<32%3e %3e(${"@stack65872;"},${heard.thing(ark_place(16, 352))})")
+    heard.call(">TSizedHeapAllocator<32%2cFMemory%3e::ForAnyElementType::ResizeAllocation(${"@stack65872;"},${"${0i32}"},${"${arg0.player_resistance_multiplier_count}"},${"${2u64}"})")
+    if arg0.player_resistance_multiplier_count != 0i32 {
+        heard.call(">FMalloc::Realloc(${"@GMalloc;"},${heard.thing(0u64)},${"${(arg0.player_resistance_multiplier_count.to_i64().to_u64() << 1u64)}"},${"${0u32}"})")
+    }
+    heard.call(">MSVCR120%21memcpy(${(if v45 { heard.thing(0u64) } else { (if v46 { heard.thing(0u64) } else { "@heap;" }) })},${heard.thing(arg0.player_resistance_multiplier_data)},${"${arg0.player_resistance_multiplier_count.to_i64().to_u64().wrapping_add(arg0.player_resistance_multiplier_count.to_i64().to_u64())}"})")
+    heard.call(">TArray<wchar_t%2cTSizedDefaultAllocator<32%3e %3e::TArray<wchar_t%2cTSizedDefaultAllocator<32%3e %3e(${"@stack65856;"},${heard.thing(ark_place(16, 368))})")
+    heard.call(">TSizedHeapAllocator<32%2cFMemory%3e::ForAnyElementType::ResizeAllocation(${"@stack65856;"},${"${0i32}"},${"${arg0.dino_resistance_multiplier_count}"},${"${2u64}"})")
+    if arg0.dino_resistance_multiplier_count != 0i32 {
+        heard.call(">FMalloc::Realloc(${"@GMalloc;"},${heard.thing(0u64)},${"${(arg0.dino_resistance_multiplier_count.to_i64().to_u64() << 1u64)}"},${"${0u32}"})")
+    }
+    heard.call(">MSVCR120%21memcpy(${(if v47 { heard.thing(0u64) } else { (if v48 { heard.thing(0u64) } else { "@heap;" }) })},${heard.thing(arg0.dino_resistance_multiplier_data)},${"${arg0.dino_resistance_multiplier_count.to_i64().to_u64().wrapping_add(arg0.dino_resistance_multiplier_count.to_i64().to_u64())}"})")
+    heard.call(">TArray<wchar_t%2cTSizedDefaultAllocator<32%3e %3e::TArray<wchar_t%2cTSizedDefaultAllocator<32%3e %3e(${"@stack65840;"},${heard.thing(ark_place(16, 384))})")
+    heard.call(">TSizedHeapAllocator<32%2cFMemory%3e::ForAnyElementType::ResizeAllocation(${"@stack65840;"},${"${0i32}"},${"${arg0.structure_resistance_multiplier_count}"},${"${2u64}"})")
+    if arg0.structure_resistance_multiplier_count != 0i32 {
+        heard.call(">FMalloc::Realloc(${"@GMalloc;"},${heard.thing(0u64)},${"${(arg0.structure_resistance_multiplier_count.to_i64().to_u64() << 1u64)}"},${"${0u32}"})")
+    }
+    heard.call(">MSVCR120%21memcpy(${(if v49 { heard.thing(0u64) } else { (if v50 { heard.thing(0u64) } else { "@heap;" }) })},${heard.thing(arg0.structure_resistance_multiplier_data)},${"${arg0.structure_resistance_multiplier_count.to_i64().to_u64().wrapping_add(arg0.structure_resistance_multiplier_count.to_i64().to_u64())}"})")
+    heard.call(">TArray<wchar_t%2cTSizedDefaultAllocator<32%3e %3e::TArray<wchar_t%2cTSizedDefaultAllocator<32%3e %3e(${"@stack65824;"},${heard.thing(ark_place(16, 400))})")
+    heard.call(">TSizedHeapAllocator<32%2cFMemory%3e::ForAnyElementType::ResizeAllocation(${"@stack65824;"},${"${0i32}"},${"${arg0.xp_multiplier_count}"},${"${2u64}"})")
+    if arg0.xp_multiplier_count != 0i32 {
+        heard.call(">FMalloc::Realloc(${"@GMalloc;"},${heard.thing(0u64)},${"${(arg0.xp_multiplier_count.to_i64().to_u64() << 1u64)}"},${"${0u32}"})")
+    }
+    heard.call(">MSVCR120%21memcpy(${(if v51 { heard.thing(0u64) } else { (if v52 { heard.thing(0u64) } else { "@heap;" }) })},${heard.thing(arg0.xp_multiplier_data)},${"${arg0.xp_multiplier_count.to_i64().to_u64().wrapping_add(arg0.xp_multiplier_count.to_i64().to_u64())}"})")
+    heard.call(">TArray<wchar_t%2cTSizedDefaultAllocator<32%3e %3e::TArray<wchar_t%2cTSizedDefaultAllocator<32%3e %3e(${"@stack65808;"},${heard.thing(ark_place(16, 416))})")
+    heard.call(">TSizedHeapAllocator<32%2cFMemory%3e::ForAnyElementType::ResizeAllocation(${"@stack65808;"},${"${0i32}"},${"${arg0.taming_speed_multiplier_count}"},${"${2u64}"})")
+    if arg0.taming_speed_multiplier_count != 0i32 {
+        heard.call(">FMalloc::Realloc(${"@GMalloc;"},${heard.thing(0u64)},${"${(arg0.taming_speed_multiplier_count.to_i64().to_u64() << 1u64)}"},${"${0u32}"})")
+    }
+    heard.call(">MSVCR120%21memcpy(${(if v53 { heard.thing(0u64) } else { (if v54 { heard.thing(0u64) } else { "@heap;" }) })},${heard.thing(arg0.taming_speed_multiplier_data)},${"${arg0.taming_speed_multiplier_count.to_i64().to_u64().wrapping_add(arg0.taming_speed_multiplier_count.to_i64().to_u64())}"})")
+    heard.call(">TArray<wchar_t%2cTSizedDefaultAllocator<32%3e %3e::TArray<wchar_t%2cTSizedDefaultAllocator<32%3e %3e(${"@stack65792;"},${heard.thing(ark_place(16, 432))})")
+    heard.call(">TSizedHeapAllocator<32%2cFMemory%3e::ForAnyElementType::ResizeAllocation(${"@stack65792;"},${"${0i32}"},${"${arg0.harvest_amount_multiplier_count}"},${"${2u64}"})")
+    if arg0.harvest_amount_multiplier_count != 0i32 {
+        heard.call(">FMalloc::Realloc(${"@GMalloc;"},${heard.thing(0u64)},${"${(arg0.harvest_amount_multiplier_count.to_i64().to_u64() << 1u64)}"},${"${0u32}"})")
+    }
+    heard.call(">MSVCR120%21memcpy(${(if v55 { heard.thing(0u64) } else { (if v56 { heard.thing(0u64) } else { "@heap;" }) })},${heard.thing(arg0.harvest_amount_multiplier_data)},${"${arg0.harvest_amount_multiplier_count.to_i64().to_u64().wrapping_add(arg0.harvest_amount_multiplier_count.to_i64().to_u64())}"})")
+    heard.call(">TArray<wchar_t%2cTSizedDefaultAllocator<32%3e %3e::TArray<wchar_t%2cTSizedDefaultAllocator<32%3e %3e(${"@stack65776;"},${heard.thing(ark_place(16, 448))})")
+    heard.call(">TSizedHeapAllocator<32%2cFMemory%3e::ForAnyElementType::ResizeAllocation(${"@stack65776;"},${"${0i32}"},${"${arg0.player_character_water_drain_multiplier_count}"},${"${2u64}"})")
+    if arg0.player_character_water_drain_multiplier_count != 0i32 {
+        heard.call(">FMalloc::Realloc(${"@GMalloc;"},${heard.thing(0u64)},${"${(arg0.player_character_water_drain_multiplier_count.to_i64().to_u64() << 1u64)}"},${"${0u32}"})")
+    }
+    heard.call(">MSVCR120%21memcpy(${(if v57 { heard.thing(0u64) } else { (if v58 { heard.thing(0u64) } else { "@heap;" }) })},${heard.thing(arg0.player_character_water_drain_multiplier_data)},${"${arg0.player_character_water_drain_multiplier_count.to_i64().to_u64().wrapping_add(arg0.player_character_water_drain_multiplier_count.to_i64().to_u64())}"})")
+    heard.call(">TArray<wchar_t%2cTSizedDefaultAllocator<32%3e %3e::TArray<wchar_t%2cTSizedDefaultAllocator<32%3e %3e(${"@stack65760;"},${heard.thing(ark_place(16, 464))})")
+    heard.call(">TSizedHeapAllocator<32%2cFMemory%3e::ForAnyElementType::ResizeAllocation(${"@stack65760;"},${"${0i32}"},${"${arg0.player_character_food_drain_multiplier_count}"},${"${2u64}"})")
+    if arg0.player_character_food_drain_multiplier_count != 0i32 {
+        heard.call(">FMalloc::Realloc(${"@GMalloc;"},${heard.thing(0u64)},${"${(arg0.player_character_food_drain_multiplier_count.to_i64().to_u64() << 1u64)}"},${"${0u32}"})")
+    }
+    heard.call(">MSVCR120%21memcpy(${(if v59 { heard.thing(0u64) } else { (if v60 { heard.thing(0u64) } else { "@heap;" }) })},${heard.thing(arg0.player_character_food_drain_multiplier_data)},${"${arg0.player_character_food_drain_multiplier_count.to_i64().to_u64().wrapping_add(arg0.player_character_food_drain_multiplier_count.to_i64().to_u64())}"})")
+    heard.call(">TArray<wchar_t%2cTSizedDefaultAllocator<32%3e %3e::TArray<wchar_t%2cTSizedDefaultAllocator<32%3e %3e(${"@stack65744;"},${heard.thing(ark_place(16, 480))})")
+    heard.call(">TSizedHeapAllocator<32%2cFMemory%3e::ForAnyElementType::ResizeAllocation(${"@stack65744;"},${"${0i32}"},${"${arg0.dino_character_food_drain_multiplier_count}"},${"${2u64}"})")
+    if arg0.dino_character_food_drain_multiplier_count != 0i32 {
+        heard.call(">FMalloc::Realloc(${"@GMalloc;"},${heard.thing(0u64)},${"${(arg0.dino_character_food_drain_multiplier_count.to_i64().to_u64() << 1u64)}"},${"${0u32}"})")
+    }
+    heard.call(">MSVCR120%21memcpy(${(if v61 { heard.thing(0u64) } else { (if v62 { heard.thing(0u64) } else { "@heap;" }) })},${heard.thing(arg0.dino_character_food_drain_multiplier_data)},${"${arg0.dino_character_food_drain_multiplier_count.to_i64().to_u64().wrapping_add(arg0.dino_character_food_drain_multiplier_count.to_i64().to_u64())}"})")
+    heard.call(">TArray<wchar_t%2cTSizedDefaultAllocator<32%3e %3e::TArray<wchar_t%2cTSizedDefaultAllocator<32%3e %3e(${"@stack65728;"},${heard.thing(ark_place(16, 496))})")
+    heard.call(">TSizedHeapAllocator<32%2cFMemory%3e::ForAnyElementType::ResizeAllocation(${"@stack65728;"},${"${0i32}"},${"${arg0.player_character_stamina_drain_multiplier_count}"},${"${2u64}"})")
+    if arg0.player_character_stamina_drain_multiplier_count != 0i32 {
+        heard.call(">FMalloc::Realloc(${"@GMalloc;"},${heard.thing(0u64)},${"${(arg0.player_character_stamina_drain_multiplier_count.to_i64().to_u64() << 1u64)}"},${"${0u32}"})")
+    }
+    heard.call(">MSVCR120%21memcpy(${(if v63 { heard.thing(0u64) } else { (if v64 { heard.thing(0u64) } else { "@heap;" }) })},${heard.thing(arg0.player_character_stamina_drain_multiplier_data)},${"${arg0.player_character_stamina_drain_multiplier_count.to_i64().to_u64().wrapping_add(arg0.player_character_stamina_drain_multiplier_count.to_i64().to_u64())}"})")
+    heard.call(">TArray<wchar_t%2cTSizedDefaultAllocator<32%3e %3e::TArray<wchar_t%2cTSizedDefaultAllocator<32%3e %3e(${"@stack65712;"},${heard.thing(ark_place(16, 512))})")
+    heard.call(">TSizedHeapAllocator<32%2cFMemory%3e::ForAnyElementType::ResizeAllocation(${"@stack65712;"},${"${0i32}"},${"${arg0.dino_character_stamina_drain_multiplier_count}"},${"${2u64}"})")
+    if arg0.dino_character_stamina_drain_multiplier_count != 0i32 {
+        heard.call(">FMalloc::Realloc(${"@GMalloc;"},${heard.thing(0u64)},${"${(arg0.dino_character_stamina_drain_multiplier_count.to_i64().to_u64() << 1u64)}"},${"${0u32}"})")
+    }
+    heard.call(">MSVCR120%21memcpy(${(if v65 { heard.thing(0u64) } else { (if v66 { heard.thing(0u64) } else { "@heap;" }) })},${heard.thing(arg0.dino_character_stamina_drain_multiplier_data)},${"${arg0.dino_character_stamina_drain_multiplier_count.to_i64().to_u64().wrapping_add(arg0.dino_character_stamina_drain_multiplier_count.to_i64().to_u64())}"})")
+    heard.call(">TArray<wchar_t%2cTSizedDefaultAllocator<32%3e %3e::TArray<wchar_t%2cTSizedDefaultAllocator<32%3e %3e(${"@stack65696;"},${heard.thing(ark_place(16, 528))})")
+    heard.call(">TSizedHeapAllocator<32%2cFMemory%3e::ForAnyElementType::ResizeAllocation(${"@stack65696;"},${"${0i32}"},${"${arg0.player_character_health_recovery_multiplier_count}"},${"${2u64}"})")
+    if arg0.player_character_health_recovery_multiplier_count != 0i32 {
+        heard.call(">FMalloc::Realloc(${"@GMalloc;"},${heard.thing(0u64)},${"${(arg0.player_character_health_recovery_multiplier_count.to_i64().to_u64() << 1u64)}"},${"${0u32}"})")
+    }
+    heard.call(">MSVCR120%21memcpy(${(if v67 { heard.thing(0u64) } else { (if v68 { heard.thing(0u64) } else { "@heap;" }) })},${heard.thing(arg0.player_character_health_recovery_multiplier_data)},${"${arg0.player_character_health_recovery_multiplier_count.to_i64().to_u64().wrapping_add(arg0.player_character_health_recovery_multiplier_count.to_i64().to_u64())}"})")
+    heard.call(">TArray<wchar_t%2cTSizedDefaultAllocator<32%3e %3e::TArray<wchar_t%2cTSizedDefaultAllocator<32%3e %3e(${"@stack65680;"},${heard.thing(ark_place(16, 544))})")
+    heard.call(">TSizedHeapAllocator<32%2cFMemory%3e::ForAnyElementType::ResizeAllocation(${"@stack65680;"},${"${0i32}"},${"${arg0.dino_character_health_recovery_multiplier_count}"},${"${2u64}"})")
+    if arg0.dino_character_health_recovery_multiplier_count != 0i32 {
+        heard.call(">FMalloc::Realloc(${"@GMalloc;"},${heard.thing(0u64)},${"${(arg0.dino_character_health_recovery_multiplier_count.to_i64().to_u64() << 1u64)}"},${"${0u32}"})")
+    }
+    heard.call(">MSVCR120%21memcpy(${(if v69 { heard.thing(0u64) } else { (if v70 { heard.thing(0u64) } else { "@heap;" }) })},${heard.thing(arg0.dino_character_health_recovery_multiplier_data)},${"${arg0.dino_character_health_recovery_multiplier_count.to_i64().to_u64().wrapping_add(arg0.dino_character_health_recovery_multiplier_count.to_i64().to_u64())}"})")
+    heard.call(">TArray<wchar_t%2cTSizedDefaultAllocator<32%3e %3e::TArray<wchar_t%2cTSizedDefaultAllocator<32%3e %3e(${"@stack65664;"},${heard.thing(ark_place(16, 560))})")
+    heard.call(">TSizedHeapAllocator<32%2cFMemory%3e::ForAnyElementType::ResizeAllocation(${"@stack65664;"},${"${0i32}"},${"${arg0.dino_count_multiplier_count}"},${"${2u64}"})")
+    if arg0.dino_count_multiplier_count != 0i32 {
+        heard.call(">FMalloc::Realloc(${"@GMalloc;"},${heard.thing(0u64)},${"${(arg0.dino_count_multiplier_count.to_i64().to_u64() << 1u64)}"},${"${0u32}"})")
+    }
+    heard.call(">MSVCR120%21memcpy(${(if v71 { heard.thing(0u64) } else { (if v72 { heard.thing(0u64) } else { "@heap;" }) })},${heard.thing(arg0.dino_count_multiplier_data)},${"${arg0.dino_count_multiplier_count.to_i64().to_u64().wrapping_add(arg0.dino_count_multiplier_count.to_i64().to_u64())}"})")
+    heard.call(">TArray<wchar_t%2cTSizedDefaultAllocator<32%3e %3e::TArray<wchar_t%2cTSizedDefaultAllocator<32%3e %3e(${"@stack65648;"},${heard.thing(ark_place(16, 576))})")
+    heard.call(">TSizedHeapAllocator<32%2cFMemory%3e::ForAnyElementType::ResizeAllocation(${"@stack65648;"},${"${0i32}"},${"${arg0.harvest_health_multiplier_count}"},${"${2u64}"})")
+    if arg0.harvest_health_multiplier_count != 0i32 {
+        heard.call(">FMalloc::Realloc(${"@GMalloc;"},${heard.thing(0u64)},${"${(arg0.harvest_health_multiplier_count.to_i64().to_u64() << 1u64)}"},${"${0u32}"})")
+    }
+    heard.call(">MSVCR120%21memcpy(${(if v73 { heard.thing(0u64) } else { (if v74 { heard.thing(0u64) } else { "@heap;" }) })},${heard.thing(arg0.harvest_health_multiplier_data)},${"${arg0.harvest_health_multiplier_count.to_i64().to_u64().wrapping_add(arg0.harvest_health_multiplier_count.to_i64().to_u64())}"})")
+    heard.call(">TArray<wchar_t%2cTSizedDefaultAllocator<32%3e %3e::TArray<wchar_t%2cTSizedDefaultAllocator<32%3e %3e(${"@stack65632;"},${heard.thing(ark_place(16, 592))})")
+    heard.call(">TSizedHeapAllocator<32%2cFMemory%3e::ForAnyElementType::ResizeAllocation(${"@stack65632;"},${"${0i32}"},${"${arg0.pv_e_structure_decay_period_multiplier_count}"},${"${2u64}"})")
+    if arg0.pv_e_structure_decay_period_multiplier_count != 0i32 {
+        heard.call(">FMalloc::Realloc(${"@GMalloc;"},${heard.thing(0u64)},${"${(arg0.pv_e_structure_decay_period_multiplier_count.to_i64().to_u64() << 1u64)}"},${"${0u32}"})")
+    }
+    heard.call(">MSVCR120%21memcpy(${(if v75 { heard.thing(0u64) } else { (if v76 { heard.thing(0u64) } else { "@heap;" }) })},${heard.thing(arg0.pv_e_structure_decay_period_multiplier_data)},${"${arg0.pv_e_structure_decay_period_multiplier_count.to_i64().to_u64().wrapping_add(arg0.pv_e_structure_decay_period_multiplier_count.to_i64().to_u64())}"})")
+    heard.call(">TArray<wchar_t%2cTSizedDefaultAllocator<32%3e %3e::TArray<wchar_t%2cTSizedDefaultAllocator<32%3e %3e(${"@stack65616;"},${heard.thing(ark_place(16, 608))})")
+    heard.call(">TSizedHeapAllocator<32%2cFMemory%3e::ForAnyElementType::ResizeAllocation(${"@stack65616;"},${"${0i32}"},${"${arg0.resources_respawn_period_multiplier_count}"},${"${2u64}"})")
+    if arg0.resources_respawn_period_multiplier_count != 0i32 {
+        heard.call(">FMalloc::Realloc(${"@GMalloc;"},${heard.thing(0u64)},${"${(arg0.resources_respawn_period_multiplier_count.to_i64().to_u64() << 1u64)}"},${"${0u32}"})")
+    }
+    heard.call(">MSVCR120%21memcpy(${(if v77 { heard.thing(0u64) } else { (if v78 { heard.thing(0u64) } else { "@heap;" }) })},${heard.thing(arg0.resources_respawn_period_multiplier_data)},${"${arg0.resources_respawn_period_multiplier_count.to_i64().to_u64().wrapping_add(arg0.resources_respawn_period_multiplier_count.to_i64().to_u64())}"})")
+    heard.call(">TArray<wchar_t%2cTSizedDefaultAllocator<32%3e %3e::TArray<wchar_t%2cTSizedDefaultAllocator<32%3e %3e(${"@stack65600;"},${heard.thing(ark_place(16, 624))})")
+    heard.call(">TSizedHeapAllocator<32%2cFMemory%3e::ForAnyElementType::ResizeAllocation(${"@stack65600;"},${"${0i32}"},${"${arg0.enable_pv_p_gamma_count}"},${"${2u64}"})")
+    if arg0.enable_pv_p_gamma_count != 0i32 {
+        heard.call(">FMalloc::Realloc(${"@GMalloc;"},${heard.thing(0u64)},${"${(arg0.enable_pv_p_gamma_count.to_i64().to_u64() << 1u64)}"},${"${0u32}"})")
+    }
+    heard.call(">MSVCR120%21memcpy(${(if v79 { heard.thing(0u64) } else { (if v80 { heard.thing(0u64) } else { "@heap;" }) })},${heard.thing(arg0.enable_pv_p_gamma_data)},${"${arg0.enable_pv_p_gamma_count.to_i64().to_u64().wrapping_add(arg0.enable_pv_p_gamma_count.to_i64().to_u64())}"})")
+    heard.call(">TArray<wchar_t%2cTSizedDefaultAllocator<32%3e %3e::TArray<wchar_t%2cTSizedDefaultAllocator<32%3e %3e(${"@stack65584;"},${heard.thing(ark_place(16, 640))})")
+    heard.call(">TSizedHeapAllocator<32%2cFMemory%3e::ForAnyElementType::ResizeAllocation(${"@stack65584;"},${"${0i32}"},${"${arg0.disable_structure_decay_pv_e_count}"},${"${2u64}"})")
+    if arg0.disable_structure_decay_pv_e_count != 0i32 {
+        heard.call(">FMalloc::Realloc(${"@GMalloc;"},${heard.thing(0u64)},${"${(arg0.disable_structure_decay_pv_e_count.to_i64().to_u64() << 1u64)}"},${"${0u32}"})")
+    }
+    heard.call(">MSVCR120%21memcpy(${(if v81 { heard.thing(0u64) } else { (if v82 { heard.thing(0u64) } else { "@heap;" }) })},${heard.thing(arg0.disable_structure_decay_pv_e_data)},${"${arg0.disable_structure_decay_pv_e_count.to_i64().to_u64().wrapping_add(arg0.disable_structure_decay_pv_e_count.to_i64().to_u64())}"})")
+    heard.call(">TArray<wchar_t%2cTSizedDefaultAllocator<32%3e %3e::TArray<wchar_t%2cTSizedDefaultAllocator<32%3e %3e(${"@stack65568;"},${heard.thing(ark_place(16, 656))})")
+    heard.call(">TSizedHeapAllocator<32%2cFMemory%3e::ForAnyElementType::ResizeAllocation(${"@stack65568;"},${"${0i32}"},${"${arg0.allow_flyer_carry_pv_e_count}"},${"${2u64}"})")
+    if arg0.allow_flyer_carry_pv_e_count != 0i32 {
+        heard.call(">FMalloc::Realloc(${"@GMalloc;"},${heard.thing(0u64)},${"${(arg0.allow_flyer_carry_pv_e_count.to_i64().to_u64() << 1u64)}"},${"${0u32}"})")
+    }
+    heard.call(">MSVCR120%21memcpy(${(if v83 { heard.thing(0u64) } else { (if v84 { heard.thing(0u64) } else { "@heap;" }) })},${heard.thing(arg0.allow_flyer_carry_pv_e_data)},${"${arg0.allow_flyer_carry_pv_e_count.to_i64().to_u64().wrapping_add(arg0.allow_flyer_carry_pv_e_count.to_i64().to_u64())}"})")
+    heard.call(">TBaseDelegate_OneParam<void%2cFServerOptions%3e::ExecuteIfBound(${heard.thing(ark_place(1, 3184))},${"@stack66224;"})")
+    heard.call(">FDelegateBase<FWeakObjectPtr%3e::IsBound(${heard.thing(ark_place(1, 3184))})")
+    heard.call(">FServerOptions::~FServerOptions(${"@stack66224;"})")
+    if !(v83 || v84) {
+        heard.call(">FMalloc::Free(${"@GMalloc;"},${(if v83 { heard.thing(0u64) } else { (if v84 { heard.thing(0u64) } else { "@heap;" }) })})")
+    }
+    if !(v81 || v82) {
+        heard.call(">FMalloc::Free(${"@GMalloc;"},${(if v81 { heard.thing(0u64) } else { (if v82 { heard.thing(0u64) } else { "@heap;" }) })})")
+    }
+    if !(v79 || v80) {
+        heard.call(">FMalloc::Free(${"@GMalloc;"},${(if v79 { heard.thing(0u64) } else { (if v80 { heard.thing(0u64) } else { "@heap;" }) })})")
+    }
+    if !(v77 || v78) {
+        heard.call(">FMalloc::Free(${"@GMalloc;"},${(if v77 { heard.thing(0u64) } else { (if v78 { heard.thing(0u64) } else { "@heap;" }) })})")
+    }
+    if !(v75 || v76) {
+        heard.call(">FMalloc::Free(${"@GMalloc;"},${(if v75 { heard.thing(0u64) } else { (if v76 { heard.thing(0u64) } else { "@heap;" }) })})")
+    }
+    if !(v73 || v74) {
+        heard.call(">FMalloc::Free(${"@GMalloc;"},${(if v73 { heard.thing(0u64) } else { (if v74 { heard.thing(0u64) } else { "@heap;" }) })})")
+    }
+    if !(v71 || v72) {
+        heard.call(">FMalloc::Free(${"@GMalloc;"},${(if v71 { heard.thing(0u64) } else { (if v72 { heard.thing(0u64) } else { "@heap;" }) })})")
+    }
+    if !(v69 || v70) {
+        heard.call(">FMalloc::Free(${"@GMalloc;"},${(if v69 { heard.thing(0u64) } else { (if v70 { heard.thing(0u64) } else { "@heap;" }) })})")
+    }
+    if !(v67 || v68) {
+        heard.call(">FMalloc::Free(${"@GMalloc;"},${(if v67 { heard.thing(0u64) } else { (if v68 { heard.thing(0u64) } else { "@heap;" }) })})")
+    }
+    if !(v65 || v66) {
+        heard.call(">FMalloc::Free(${"@GMalloc;"},${(if v65 { heard.thing(0u64) } else { (if v66 { heard.thing(0u64) } else { "@heap;" }) })})")
+    }
+    if !(v63 || v64) {
+        heard.call(">FMalloc::Free(${"@GMalloc;"},${(if v63 { heard.thing(0u64) } else { (if v64 { heard.thing(0u64) } else { "@heap;" }) })})")
+    }
+    if !(v61 || v62) {
+        heard.call(">FMalloc::Free(${"@GMalloc;"},${(if v61 { heard.thing(0u64) } else { (if v62 { heard.thing(0u64) } else { "@heap;" }) })})")
+    }
+    if !(v59 || v60) {
+        heard.call(">FMalloc::Free(${"@GMalloc;"},${(if v59 { heard.thing(0u64) } else { (if v60 { heard.thing(0u64) } else { "@heap;" }) })})")
+    }
+    if !(v57 || v58) {
+        heard.call(">FMalloc::Free(${"@GMalloc;"},${(if v57 { heard.thing(0u64) } else { (if v58 { heard.thing(0u64) } else { "@heap;" }) })})")
+    }
+    if !(v55 || v56) {
+        heard.call(">FMalloc::Free(${"@GMalloc;"},${(if v55 { heard.thing(0u64) } else { (if v56 { heard.thing(0u64) } else { "@heap;" }) })})")
+    }
+    if !(v53 || v54) {
+        heard.call(">FMalloc::Free(${"@GMalloc;"},${(if v53 { heard.thing(0u64) } else { (if v54 { heard.thing(0u64) } else { "@heap;" }) })})")
+    }
+    if !(v51 || v52) {
+        heard.call(">FMalloc::Free(${"@GMalloc;"},${(if v51 { heard.thing(0u64) } else { (if v52 { heard.thing(0u64) } else { "@heap;" }) })})")
+    }
+    if !(v49 || v50) {
+        heard.call(">FMalloc::Free(${"@GMalloc;"},${(if v49 { heard.thing(0u64) } else { (if v50 { heard.thing(0u64) } else { "@heap;" }) })})")
+    }
+    if !(v47 || v48) {
+        heard.call(">FMalloc::Free(${"@GMalloc;"},${(if v47 { heard.thing(0u64) } else { (if v48 { heard.thing(0u64) } else { "@heap;" }) })})")
+    }
+    if !(v45 || v46) {
+        heard.call(">FMalloc::Free(${"@GMalloc;"},${(if v45 { heard.thing(0u64) } else { (if v46 { heard.thing(0u64) } else { "@heap;" }) })})")
+    }
+    if !(v43 || v44) {
+        heard.call(">FMalloc::Free(${"@GMalloc;"},${(if v43 { heard.thing(0u64) } else { (if v44 { heard.thing(0u64) } else { "@heap;" }) })})")
+    }
+    if !(v41 || v42) {
+        heard.call(">FMalloc::Free(${"@GMalloc;"},${(if v41 { heard.thing(0u64) } else { (if v42 { heard.thing(0u64) } else { "@heap;" }) })})")
+    }
+    if !(v39 || v40) {
+        heard.call(">FMalloc::Free(${"@GMalloc;"},${(if v39 { heard.thing(0u64) } else { (if v40 { heard.thing(0u64) } else { "@heap;" }) })})")
+    }
+    if !(v37 || v38) {
+        heard.call(">FMalloc::Free(${"@GMalloc;"},${(if v37 { heard.thing(0u64) } else { (if v38 { heard.thing(0u64) } else { "@heap;" }) })})")
+    }
+    if !(v35 || v36) {
+        heard.call(">FMalloc::Free(${"@GMalloc;"},${(if v35 { heard.thing(0u64) } else { (if v36 { heard.thing(0u64) } else { "@heap;" }) })})")
+    }
+    if !(v33 || v34) {
+        heard.call(">FMalloc::Free(${"@GMalloc;"},${(if v33 { heard.thing(0u64) } else { (if v34 { heard.thing(0u64) } else { "@heap;" }) })})")
+    }
+    if !(v31 || v32) {
+        heard.call(">FMalloc::Free(${"@GMalloc;"},${(if v31 { heard.thing(0u64) } else { (if v32 { heard.thing(0u64) } else { "@heap;" }) })})")
+    }
+    if !(v29 || v30) {
+        heard.call(">FMalloc::Free(${"@GMalloc;"},${(if v29 { heard.thing(0u64) } else { (if v30 { heard.thing(0u64) } else { "@heap;" }) })})")
+    }
+    if !(v27 || v28) {
+        heard.call(">FMalloc::Free(${"@GMalloc;"},${(if v27 { heard.thing(0u64) } else { (if v28 { heard.thing(0u64) } else { "@heap;" }) })})")
+    }
+    if !(v25 || v26) {
+        heard.call(">FMalloc::Free(${"@GMalloc;"},${(if v25 { heard.thing(0u64) } else { (if v26 { heard.thing(0u64) } else { "@heap;" }) })})")
+    }
+    if !(v23 || v24) {
+        heard.call(">FMalloc::Free(${"@GMalloc;"},${(if v23 { heard.thing(0u64) } else { (if v24 { heard.thing(0u64) } else { "@heap;" }) })})")
+    }
+    if !(v21 || v22) {
+        heard.call(">FMalloc::Free(${"@GMalloc;"},${(if v21 { heard.thing(0u64) } else { (if v22 { heard.thing(0u64) } else { "@heap;" }) })})")
+    }
+    if !(v19 || v20) {
+        heard.call(">FMalloc::Free(${"@GMalloc;"},${(if v19 { heard.thing(0u64) } else { (if v20 { heard.thing(0u64) } else { "@heap;" }) })})")
+    }
+    if !(v17 || v18) {
+        heard.call(">FMalloc::Free(${"@GMalloc;"},${(if v17 { heard.thing(0u64) } else { (if v18 { heard.thing(0u64) } else { "@heap;" }) })})")
+    }
+    if !(v15 || v16) {
+        heard.call(">FMalloc::Free(${"@GMalloc;"},${(if v15 { heard.thing(0u64) } else { (if v16 { heard.thing(0u64) } else { "@heap;" }) })})")
+    }
+    if !(v13 || v14) {
+        heard.call(">FMalloc::Free(${"@GMalloc;"},${(if v13 { heard.thing(0u64) } else { (if v14 { heard.thing(0u64) } else { "@heap;" }) })})")
+    }
+    if !(v11 || v12) {
+        heard.call(">FMalloc::Free(${"@GMalloc;"},${(if v11 { heard.thing(0u64) } else { (if v12 { heard.thing(0u64) } else { "@heap;" }) })})")
+    }
+    if !(v9 || v10) {
+        heard.call(">FMalloc::Free(${"@GMalloc;"},${(if v9 { heard.thing(0u64) } else { (if v10 { heard.thing(0u64) } else { "@heap;" }) })})")
+    }
+    if !(v7 || v8) {
+        heard.call(">FMalloc::Free(${"@GMalloc;"},${(if v7 { heard.thing(0u64) } else { (if v8 { heard.thing(0u64) } else { "@heap;" }) })})")
+    }
+    if !(v5 || v6) {
+        heard.call(">FMalloc::Free(${"@GMalloc;"},${(if v5 { heard.thing(0u64) } else { (if v6 { heard.thing(0u64) } else { "@heap;" }) })})")
+    }
+    if !(v3 || v4) {
+        heard.call(">FMalloc::Free(${"@GMalloc;"},${(if v3 { heard.thing(0u64) } else { (if v4 { heard.thing(0u64) } else { "@heap;" }) })})")
+    }
+    if !(v1 || v2) {
+        heard.call(">FMalloc::Free(${"@GMalloc;"},${(if v1 { heard.thing(0u64) } else { (if v2 { heard.thing(0u64) } else { "@heap;" }) })})")
+    }
+    heard.call(">FServerOptions::~FServerOptions(${heard.thing(ark_place(16, 0))})")
+    if arg0.allow_flyer_carry_pv_e_data != 0u64 {
+        heard.call(">FMalloc::Free(${"@GMalloc;"},${heard.thing(arg0.allow_flyer_carry_pv_e_data)})")
+    }
+    if arg0.disable_structure_decay_pv_e_data != 0u64 {
+        heard.call(">FMalloc::Free(${"@GMalloc;"},${heard.thing(arg0.disable_structure_decay_pv_e_data)})")
+    }
+    if arg0.enable_pv_p_gamma_data != 0u64 {
+        heard.call(">FMalloc::Free(${"@GMalloc;"},${heard.thing(arg0.enable_pv_p_gamma_data)})")
+    }
+    if arg0.resources_respawn_period_multiplier_data != 0u64 {
+        heard.call(">FMalloc::Free(${"@GMalloc;"},${heard.thing(arg0.resources_respawn_period_multiplier_data)})")
+    }
+    if arg0.pv_e_structure_decay_period_multiplier_data != 0u64 {
+        heard.call(">FMalloc::Free(${"@GMalloc;"},${heard.thing(arg0.pv_e_structure_decay_period_multiplier_data)})")
+    }
+    if arg0.harvest_health_multiplier_data != 0u64 {
+        heard.call(">FMalloc::Free(${"@GMalloc;"},${heard.thing(arg0.harvest_health_multiplier_data)})")
+    }
+    if arg0.dino_count_multiplier_data != 0u64 {
+        heard.call(">FMalloc::Free(${"@GMalloc;"},${heard.thing(arg0.dino_count_multiplier_data)})")
+    }
+    if arg0.dino_character_health_recovery_multiplier_data != 0u64 {
+        heard.call(">FMalloc::Free(${"@GMalloc;"},${heard.thing(arg0.dino_character_health_recovery_multiplier_data)})")
+    }
+    if arg0.player_character_health_recovery_multiplier_data != 0u64 {
+        heard.call(">FMalloc::Free(${"@GMalloc;"},${heard.thing(arg0.player_character_health_recovery_multiplier_data)})")
+    }
+    if arg0.dino_character_stamina_drain_multiplier_data != 0u64 {
+        heard.call(">FMalloc::Free(${"@GMalloc;"},${heard.thing(arg0.dino_character_stamina_drain_multiplier_data)})")
+    }
+    if arg0.player_character_stamina_drain_multiplier_data != 0u64 {
+        heard.call(">FMalloc::Free(${"@GMalloc;"},${heard.thing(arg0.player_character_stamina_drain_multiplier_data)})")
+    }
+    if arg0.dino_character_food_drain_multiplier_data != 0u64 {
+        heard.call(">FMalloc::Free(${"@GMalloc;"},${heard.thing(arg0.dino_character_food_drain_multiplier_data)})")
+    }
+    if arg0.player_character_food_drain_multiplier_data != 0u64 {
+        heard.call(">FMalloc::Free(${"@GMalloc;"},${heard.thing(arg0.player_character_food_drain_multiplier_data)})")
+    }
+    if arg0.player_character_water_drain_multiplier_data != 0u64 {
+        heard.call(">FMalloc::Free(${"@GMalloc;"},${heard.thing(arg0.player_character_water_drain_multiplier_data)})")
+    }
+    if arg0.harvest_amount_multiplier_data != 0u64 {
+        heard.call(">FMalloc::Free(${"@GMalloc;"},${heard.thing(arg0.harvest_amount_multiplier_data)})")
+    }
+    if arg0.taming_speed_multiplier_data != 0u64 {
+        heard.call(">FMalloc::Free(${"@GMalloc;"},${heard.thing(arg0.taming_speed_multiplier_data)})")
+    }
+    if arg0.xp_multiplier_data != 0u64 {
+        heard.call(">FMalloc::Free(${"@GMalloc;"},${heard.thing(arg0.xp_multiplier_data)})")
+    }
+    if arg0.structure_resistance_multiplier_data != 0u64 {
+        heard.call(">FMalloc::Free(${"@GMalloc;"},${heard.thing(arg0.structure_resistance_multiplier_data)})")
+    }
+    if arg0.dino_resistance_multiplier_data != 0u64 {
+        heard.call(">FMalloc::Free(${"@GMalloc;"},${heard.thing(arg0.dino_resistance_multiplier_data)})")
+    }
+    if arg0.player_resistance_multiplier_data != 0u64 {
+        heard.call(">FMalloc::Free(${"@GMalloc;"},${heard.thing(arg0.player_resistance_multiplier_data)})")
+    }
+    if arg0.structure_damage_multiplier_data != 0u64 {
+        heard.call(">FMalloc::Free(${"@GMalloc;"},${heard.thing(arg0.structure_damage_multiplier_data)})")
+    }
+    if arg0.player_damage_multiplier_data != 0u64 {
+        heard.call(">FMalloc::Free(${"@GMalloc;"},${heard.thing(arg0.player_damage_multiplier_data)})")
+    }
+    if arg0.dino_damage_multiplier_data != 0u64 {
+        heard.call(">FMalloc::Free(${"@GMalloc;"},${heard.thing(arg0.dino_damage_multiplier_data)})")
+    }
+    if arg0.night_time_speed_scale_data != 0u64 {
+        heard.call(">FMalloc::Free(${"@GMalloc;"},${heard.thing(arg0.night_time_speed_scale_data)})")
+    }
+    if arg0.day_time_speed_scale_data != 0u64 {
+        heard.call(">FMalloc::Free(${"@GMalloc;"},${heard.thing(arg0.day_time_speed_scale_data)})")
+    }
+    if arg0.day_cycle_speed_scale_data != 0u64 {
+        heard.call(">FMalloc::Free(${"@GMalloc;"},${heard.thing(arg0.day_cycle_speed_scale_data)})")
+    }
+    if arg0.spectator_password_data != 0u64 {
+        heard.call(">FMalloc::Free(${"@GMalloc;"},${heard.thing(arg0.spectator_password_data)})")
+    }
+    if arg0.server_admin_password_data != 0u64 {
+        heard.call(">FMalloc::Free(${"@GMalloc;"},${heard.thing(arg0.server_admin_password_data)})")
+    }
+    if arg0.server_password_data != 0u64 {
+        heard.call(">FMalloc::Free(${"@GMalloc;"},${heard.thing(arg0.server_password_data)})")
+    }
+    if arg0.show_map_player_location_data != 0u64 {
+        heard.call(">FMalloc::Free(${"@GMalloc;"},${heard.thing(arg0.show_map_player_location_data)})")
+    }
+    if arg0.server_force_no_hud_data != 0u64 {
+        heard.call(">FMalloc::Free(${"@GMalloc;"},${heard.thing(arg0.server_force_no_hud_data)})")
+    }
+    if arg0.server_crosshair_data != 0u64 {
+        heard.call(">FMalloc::Free(${"@GMalloc;"},${heard.thing(arg0.server_crosshair_data)})")
+    }
+    if arg0.server_pve_data != 0u64 {
+        heard.call(">FMalloc::Free(${"@GMalloc;"},${heard.thing(arg0.server_pve_data)})")
+    }
+    if arg0.server_hardcore_data != 0u64 {
+        heard.call(">FMalloc::Free(${"@GMalloc;"},${heard.thing(arg0.server_hardcore_data)})")
+    }
+    if arg0.dont_always_notify_player_joined_data != 0u64 {
+        heard.call(">FMalloc::Free(${"@GMalloc;"},${heard.thing(arg0.dont_always_notify_player_joined_data)})")
+    }
+    if arg0.always_notify_player_left_data != 0u64 {
+        heard.call(">FMalloc::Free(${"@GMalloc;"},${heard.thing(arg0.always_notify_player_left_data)})")
+    }
+    if arg0.allow_third_person_player_data != 0u64 {
+        heard.call(">FMalloc::Free(${"@GMalloc;"},${heard.thing(arg0.allow_third_person_player_data)})")
+    }
+    if arg0.no_tribute_downloads_data != 0u64 {
+        heard.call(">FMalloc::Free(${"@GMalloc;"},${heard.thing(arg0.no_tribute_downloads_data)})")
+    }
+    if arg0.proximity_chat_data != 0u64 {
+        heard.call(">FMalloc::Free(${"@GMalloc;"},${heard.thing(arg0.proximity_chat_data)})")
+    }
+    if arg0.global_voice_chat_data != 0u64 {
+        heard.call(">FMalloc::Free(${"@GMalloc;"},${heard.thing(arg0.global_voice_chat_data)})")
+    }
+    if arg0.difficulty_offset_data != 0u64 {
+        heard.call(">FMalloc::Free(${"@GMalloc;"},${heard.thing(arg0.difficulty_offset_data)})")
+    }
+    if arg0.max_structures_in_range_data != 0u64 {
+        heard.call(">FMalloc::Free(${"@GMalloc;"},${heard.thing(arg0.max_structures_in_range_data)})")
+    }
+}
+
 /// @derived ShooterGameServer.exe AShooterProjectile::ClientNetImpactFX_Implementation
 pub fn AShooterProjectile.client_net_impact_fx_implementation(this: AShooterProjectile, arg0: FHitResult, mut heard: Heard) {
     heard.call(">folded%5bAActor::GetNetMode/+68%5d()")
@@ -11289,8 +12181,8 @@ pub fn AShooterWeapon.client_set_clip_ammo(mut this: AShooterWeapon, arg0: i32, 
     let v7 = this.associated_primal_item == 0u64
     let v8 = this.owner == 0u64
     let v9 = this_owner.owner == 0u64
-    heard.call(">folded%5bUObject::FindFunction/UObject::FindFunctionChecked%5d(${heard.thing(ark_place(1, 0))},${heard.name(0x80000056u64)})")
-    heard.call(">UClass::FindFunctionByName(${heard.thing(ark_place(5, 29))},${heard.name(0x80000056u64)},${"~"})")
+    heard.call(">folded%5bUObject::FindFunction/UObject::FindFunctionChecked%5d(${heard.thing(ark_place(1, 0))},${heard.name(0x80000057u64)})")
+    heard.call(">UClass::FindFunctionByName(${heard.thing(ark_place(5, 30))},${heard.name(0x80000057u64)},${"~"})")
     heard.call(">TSet<TPair<FName%2cUFunction *%3e%2cTDefaultMapKeyFuncs<FName%2cUFunction *%2c0%3e%2cFDefaultSetAllocator%3e::FindId(@map AShooterWeapon;,@stack65640;,nClientSetClipAmmo;)")
     heard.call(">folded-low32(nClientSetClipAmmo;)")
     heard.call(">TSizedInlineAllocator<1%2c32%2cTSizedDefaultAllocator<32%3e %3e::ForElementType<FSetElementId%3e::GetInlineElements(@map AShooterWeapon+56;)")
@@ -11453,8 +12345,8 @@ pub fn AShooterWeapon.client_spawn_melee_effects(this: AShooterWeapon, arg0: FVe
     let v1 = ((this.object_flags & 0x10u32) != 0u32) || ((((this_outer.object_flags & 0x100u32) != 0u32) || ((this_outer.object_flags & 0x8000u32) != 0u32)) || (this_outer.owning_world == 0u64))
     let v2 = ((this.object_flags & 0x10u32) != 0u32) && !program.g_is_garbage_collecting
     let v3 = if program.g_allow_actor_script_execution_in_editor { !program.g_is_garbage_collecting } else { v2 }
-    heard.call(">folded%5bUObject::FindFunction/UObject::FindFunctionChecked%5d(${heard.thing(ark_place(1, 0))},${heard.name(0x80000057u64)})")
-    heard.call(">UClass::FindFunctionByName(${heard.thing(ark_place(5, 29))},${heard.name(0x80000057u64)},${"~"})")
+    heard.call(">folded%5bUObject::FindFunction/UObject::FindFunctionChecked%5d(${heard.thing(ark_place(1, 0))},${heard.name(0x80000058u64)})")
+    heard.call(">UClass::FindFunctionByName(${heard.thing(ark_place(5, 30))},${heard.name(0x80000058u64)},${"~"})")
     heard.call(">TSet<TPair<FName%2cUFunction *%3e%2cTDefaultMapKeyFuncs<FName%2cUFunction *%2c0%3e%2cFDefaultSetAllocator%3e::FindId(@map AShooterWeapon;,@stack65656;,nClientSpawnMeleeEffects;)")
     heard.call(">folded-low32(nClientSpawnMeleeEffects;)")
     heard.call(">TSizedInlineAllocator<1%2c32%2cTSizedDefaultAllocator<32%3e %3e::ForElementType<FSetElementId%3e::GetInlineElements(@map AShooterWeapon+56;)")
@@ -11522,8 +12414,8 @@ pub fn AShooterWeapon_Activated.client_activate_weapon(mut this: AShooterWeapon_
     let v6 = this_my_pawn.controller == 0u64
     let v7 = this_my_pawn_controller.remote_role == 2u8
     let v8 = if arg0 { 1u8 } else { 0u8 }
-    heard.call(">folded%5bUObject::FindFunction/UObject::FindFunctionChecked%5d(${heard.thing(ark_place(1, 0))},${heard.name(0x80000058u64)})")
-    heard.call(">UClass::FindFunctionByName(${heard.thing(ark_place(5, 30))},${heard.name(0x80000058u64)},${"~"})")
+    heard.call(">folded%5bUObject::FindFunction/UObject::FindFunctionChecked%5d(${heard.thing(ark_place(1, 0))},${heard.name(0x80000059u64)})")
+    heard.call(">UClass::FindFunctionByName(${heard.thing(ark_place(5, 31))},${heard.name(0x80000059u64)},${"~"})")
     heard.call(">TSet<TPair<FName%2cUFunction *%3e%2cTDefaultMapKeyFuncs<FName%2cUFunction *%2c0%3e%2cFDefaultSetAllocator%3e::FindId(@map AShooterWeapon_Activated;,@stack65624;,nClientActivateWeapon;)")
     heard.call(">folded-low32(nClientActivateWeapon;)")
     heard.call(">TSizedInlineAllocator<1%2c32%2cTSizedDefaultAllocator<32%3e %3e::ForElementType<FSetElementId%3e::GetInlineElements(@map AShooterWeapon_Activated+56;)")
@@ -11632,8 +12524,8 @@ pub fn AShooterWeapon_Activated.client_handle_activation(this: AShooterWeapon_Ac
     let v6 = this.my_pawn == 0u64
     let v7 = this_my_pawn.controller == 0u64
     let v8 = this_my_pawn_controller.remote_role == 2u8
-    heard.call(">folded%5bUObject::FindFunction/UObject::FindFunctionChecked%5d(${heard.thing(ark_place(1, 0))},${heard.name(0x80000059u64)})")
-    heard.call(">UClass::FindFunctionByName(${heard.thing(ark_place(5, 30))},${heard.name(0x80000059u64)},${"~"})")
+    heard.call(">folded%5bUObject::FindFunction/UObject::FindFunctionChecked%5d(${heard.thing(ark_place(1, 0))},${heard.name(0x8000005au64)})")
+    heard.call(">UClass::FindFunctionByName(${heard.thing(ark_place(5, 31))},${heard.name(0x8000005au64)},${"~"})")
     heard.call(">TSet<TPair<FName%2cUFunction *%3e%2cTDefaultMapKeyFuncs<FName%2cUFunction *%2c0%3e%2cFDefaultSetAllocator%3e::FindId(@map AShooterWeapon_Activated;,@stack65624;,nClientHandleActivation;)")
     heard.call(">folded-low32(nClientHandleActivation;)")
     heard.call(">TSizedInlineAllocator<1%2c32%2cTSizedDefaultAllocator<32%3e %3e::ForElementType<FSetElementId%3e::GetInlineElements(@map AShooterWeapon_Activated+56;)")
@@ -11687,8 +12579,8 @@ pub fn AShooterWeapon_Activated.client_handle_activation(this: AShooterWeapon_Ac
             }
             if (this.role == 1u8) && (v6 || (v7 || (v8 || (this_my_pawn_controller.role != 3u8)))) {
                 heard.call(">AShooterWeapon_Activated::HandleActivation(${heard.thing(ark_place(1, 0))},${(if this.b_is_activated { "T" } else { "F" })})")
-                heard.call(">folded%5bUObject::FindFunction/UObject::FindFunctionChecked%5d(${heard.thing(ark_place(1, 0))},${heard.name(0x8000005au64)})")
-                heard.call(">UClass::FindFunctionByName(${heard.thing(ark_place(5, 30))},${heard.name(0x8000005au64)},${"~"})")
+                heard.call(">folded%5bUObject::FindFunction/UObject::FindFunctionChecked%5d(${heard.thing(ark_place(1, 0))},${heard.name(0x8000005bu64)})")
+                heard.call(">UClass::FindFunctionByName(${heard.thing(ark_place(5, 31))},${heard.name(0x8000005bu64)},${"~"})")
                 heard.call(">TSet<TPair<FName%2cUFunction *%3e%2cTDefaultMapKeyFuncs<FName%2cUFunction *%2c0%3e%2cFDefaultSetAllocator%3e::FindId(@map AShooterWeapon_Activated;,@stack69544;,nHandleActivation;)")
                 heard.call(">folded-low32(nHandleActivation;)")
                 heard.call(">TSizedInlineAllocator<1%2c32%2cTSizedDefaultAllocator<32%3e %3e::ForElementType<FSetElementId%3e::GetInlineElements(@map AShooterWeapon_Activated+56;)")
@@ -11739,8 +12631,8 @@ pub fn AShooterWeapon_Activated.client_handle_activation_implementation(this: AS
     }
     if (this.role == 1u8) && (v1 || (v2 || (v3 || (this_my_pawn_controller.role != 3u8)))) {
         heard.call(">AShooterWeapon_Activated::HandleActivation(${heard.thing(ark_place(1, 0))},${(if this.b_is_activated { "T" } else { "F" })})")
-        heard.call(">folded%5bUObject::FindFunction/UObject::FindFunctionChecked%5d(${heard.thing(ark_place(1, 0))},${heard.name(0x8000005au64)})")
-        heard.call(">UClass::FindFunctionByName(${heard.thing(ark_place(5, 30))},${heard.name(0x8000005au64)},${"~"})")
+        heard.call(">folded%5bUObject::FindFunction/UObject::FindFunctionChecked%5d(${heard.thing(ark_place(1, 0))},${heard.name(0x8000005bu64)})")
+        heard.call(">UClass::FindFunctionByName(${heard.thing(ark_place(5, 31))},${heard.name(0x8000005bu64)},${"~"})")
         heard.call(">TSet<TPair<FName%2cUFunction *%3e%2cTDefaultMapKeyFuncs<FName%2cUFunction *%2c0%3e%2cFDefaultSetAllocator%3e::FindId(@map AShooterWeapon_Activated;,@stack65672;,nHandleActivation;)")
         heard.call(">folded-low32(nHandleActivation;)")
         heard.call(">TSizedInlineAllocator<1%2c32%2cTSizedDefaultAllocator<32%3e %3e::ForElementType<FSetElementId%3e::GetInlineElements(@map AShooterWeapon_Activated+56;)")
@@ -11766,8 +12658,8 @@ pub fn AShooterWeapon_FlameThrower.begin_shoot_fx(this: AShooterWeapon_FlameThro
     let v1 = ((this.object_flags & 0x10u32) != 0u32) || ((((this_outer.object_flags & 0x100u32) != 0u32) || ((this_outer.object_flags & 0x8000u32) != 0u32)) || (this_outer.owning_world == 0u64))
     let v2 = ((this.object_flags & 0x10u32) != 0u32) && !program.g_is_garbage_collecting
     let v3 = if program.g_allow_actor_script_execution_in_editor { !program.g_is_garbage_collecting } else { v2 }
-    heard.call(">folded%5bUObject::FindFunction/UObject::FindFunctionChecked%5d(${heard.thing(ark_place(1, 0))},${heard.name(0x8000005bu64)})")
-    heard.call(">UClass::FindFunctionByName(${heard.thing(ark_place(5, 31))},${heard.name(0x8000005bu64)},${"~"})")
+    heard.call(">folded%5bUObject::FindFunction/UObject::FindFunctionChecked%5d(${heard.thing(ark_place(1, 0))},${heard.name(0x8000005cu64)})")
+    heard.call(">UClass::FindFunctionByName(${heard.thing(ark_place(5, 32))},${heard.name(0x8000005cu64)},${"~"})")
     heard.call(">TSet<TPair<FName%2cUFunction *%3e%2cTDefaultMapKeyFuncs<FName%2cUFunction *%2c0%3e%2cFDefaultSetAllocator%3e::FindId(@map AShooterWeapon_FlameThrower;,@stack65624;,nBeginShootFX;)")
     heard.call(">folded-low32(nBeginShootFX;)")
     heard.call(">TSizedInlineAllocator<1%2c32%2cTSizedDefaultAllocator<32%3e %3e::ForElementType<FSetElementId%3e::GetInlineElements(@map AShooterWeapon_FlameThrower+56;)")
@@ -11827,8 +12719,8 @@ pub fn AShooterWeapon_Instant.net_simulate_force_shot(this: AShooterWeapon_Insta
     let v2 = ((this.object_flags & 0x10u32) != 0u32) || (v1 || (this_outer.owning_world == 0u64))
     let v3 = ((this.object_flags & 0x10u32) != 0u32) && !program.g_is_garbage_collecting
     let v4 = if program.g_allow_actor_script_execution_in_editor { !program.g_is_garbage_collecting } else { v3 }
-    heard.call(">folded%5bUObject::FindFunction/UObject::FindFunctionChecked%5d(${heard.thing(ark_place(1, 0))},${heard.name(0x8000005du64)})")
-    heard.call(">UClass::FindFunctionByName(${heard.thing(ark_place(5, 32))},${heard.name(0x8000005du64)},${"~"})")
+    heard.call(">folded%5bUObject::FindFunction/UObject::FindFunctionChecked%5d(${heard.thing(ark_place(1, 0))},${heard.name(0x8000005eu64)})")
+    heard.call(">UClass::FindFunctionByName(${heard.thing(ark_place(5, 33))},${heard.name(0x8000005eu64)},${"~"})")
     heard.call(">TSet<TPair<FName%2cUFunction *%3e%2cTDefaultMapKeyFuncs<FName%2cUFunction *%2c0%3e%2cFDefaultSetAllocator%3e::FindId(@map AShooterWeapon_Instant;,@stack65656;,nNetSimulateForceShot;)")
     heard.call(">folded-low32(nNetSimulateForceShot;)")
     heard.call(">TSizedInlineAllocator<1%2c32%2cTSizedDefaultAllocator<32%3e %3e::ForElementType<FSetElementId%3e::GetInlineElements(@map AShooterWeapon_Instant+56;)")
@@ -11912,8 +12804,8 @@ pub fn AShooterWeapon_Instant.simulate_instant_hit(this: AShooterWeapon_Instant,
     let v5 = this.my_pawn == 0u64
     let v6 = this_my_pawn.controller == 0u64
     let v7 = this_my_pawn_controller.remote_role == 2u8
-    heard.call(">folded%5bUObject::FindFunction/UObject::FindFunctionChecked%5d(${heard.thing(ark_place(1, 0))},${heard.name(0x8000005eu64)})")
-    heard.call(">UClass::FindFunctionByName(${heard.thing(ark_place(5, 32))},${heard.name(0x8000005eu64)},${"~"})")
+    heard.call(">folded%5bUObject::FindFunction/UObject::FindFunctionChecked%5d(${heard.thing(ark_place(1, 0))},${heard.name(0x8000005fu64)})")
+    heard.call(">UClass::FindFunctionByName(${heard.thing(ark_place(5, 33))},${heard.name(0x8000005fu64)},${"~"})")
     heard.call(">TSet<TPair<FName%2cUFunction *%3e%2cTDefaultMapKeyFuncs<FName%2cUFunction *%2c0%3e%2cFDefaultSetAllocator%3e::FindId(@map AShooterWeapon_Instant;,@stack65672;,nSimulateInstantHit;)")
     heard.call(">folded-low32(nSimulateInstantHit;)")
     heard.call(">TSizedInlineAllocator<1%2c32%2cTSizedDefaultAllocator<32%3e %3e::ForElementType<FSetElementId%3e::GetInlineElements(@map AShooterWeapon_Instant+56;)")
@@ -12065,8 +12957,8 @@ pub fn AShooterWeapon_PlacerTransGPS.client_show_transponders(mut this: AShooter
     let v7 = if arg0 { 1u8 } else { 0u8 }
     let v8 = this.owner == 0u64
     let v9 = this_owner.owner == 0u64
-    heard.call(">folded%5bUObject::FindFunction/UObject::FindFunctionChecked%5d(${heard.thing(ark_place(1, 0))},${heard.name(0x8000005fu64)})")
-    heard.call(">UClass::FindFunctionByName(${heard.thing(ark_place(5, 33))},${heard.name(0x8000005fu64)},${"~"})")
+    heard.call(">folded%5bUObject::FindFunction/UObject::FindFunctionChecked%5d(${heard.thing(ark_place(1, 0))},${heard.name(0x80000060u64)})")
+    heard.call(">UClass::FindFunctionByName(${heard.thing(ark_place(5, 34))},${heard.name(0x80000060u64)},${"~"})")
     heard.call(">TSet<TPair<FName%2cUFunction *%3e%2cTDefaultMapKeyFuncs<FName%2cUFunction *%2c0%3e%2cFDefaultSetAllocator%3e::FindId(@map AShooterWeapon_PlacerTransGPS;,@stack65624;,nClientShowTransponders;)")
     heard.call(">folded-low32(nClientShowTransponders;)")
     heard.call(">TSizedInlineAllocator<1%2c32%2cTSizedDefaultAllocator<32%3e %3e::ForElementType<FSetElementId%3e::GetInlineElements(@map AShooterWeapon_PlacerTransGPS+56;)")
@@ -12212,7 +13104,7 @@ pub fn ATestBeaconClient.client_ping(this: ATestBeaconClient, every_a_actor: Map
     let v3 = if program.g_allow_actor_script_execution_in_editor { !program.g_is_garbage_collecting } else { v2 }
     let v4 = this.role == 3u8
     let v5 = this_beacon_connection.driver == 0u64
-    heard.call(">UClass::FindFunctionByName(${heard.thing(ark_place(5, 34))},${heard.name(0x80000060u64)},${"~"})")
+    heard.call(">UClass::FindFunctionByName(${heard.thing(ark_place(5, 35))},${heard.name(0x80000061u64)},${"~"})")
     heard.call(">TSet<TPair<FName%2cUFunction *%3e%2cTDefaultMapKeyFuncs<FName%2cUFunction *%2c0%3e%2cFDefaultSetAllocator%3e::FindId(@map ATestBeaconClient;,@stack65560;,nClientPing;)")
     heard.call(">folded-low32(nClientPing;)")
     heard.call(">TSizedInlineAllocator<1%2c32%2cTSizedDefaultAllocator<32%3e %3e::ForElementType<FSetElementId%3e::GetInlineElements(@map ATestBeaconClient+56;)")
@@ -12315,7 +13207,7 @@ pub fn UInstancedStaticMeshComponent.multicast_show_instance(mut this: UInstance
     let v10 = if this.b_has_cached_owner { this.cached_owner } else { 0u64 }
     let v11 = ((this_cached_owner.object_flags & 0x10u32) != 0u32) || ((((this_cached_owner_outer.object_flags & 0x100u32) != 0u32) || ((this_cached_owner_outer.object_flags & 0x8000u32) != 0u32)) || (this_cached_owner_outer.owning_world == 0u64))
     let v12 = this.instance_attached_components_array.get_cloned(arg0.to_i64().to_u64()) ?? 0u64
-    heard.call(">UClass::FindFunctionByName(${heard.thing(ark_place(5, 36))},${heard.name(0x80000061u64)},${"~"})")
+    heard.call(">UClass::FindFunctionByName(${heard.thing(ark_place(5, 37))},${heard.name(0x80000062u64)},${"~"})")
     heard.call(">TSet<TPair<FName%2cUFunction *%3e%2cTDefaultMapKeyFuncs<FName%2cUFunction *%2c0%3e%2cFDefaultSetAllocator%3e::FindId(@map UInstancedStaticMeshComponent;,@stack65560;,nMulticastShowInstance;)")
     heard.call(">folded-low32(nMulticastShowInstance;)")
     heard.call(">TSizedInlineAllocator<1%2c32%2cTSizedDefaultAllocator<32%3e %3e::ForElementType<FSetElementId%3e::GetInlineElements(@map UInstancedStaticMeshComponent+56;)")
@@ -12918,8 +13810,8 @@ pub fn UPrimalInventoryComponent.client_item_message_notification(mut this: UPri
     let v9 = (if this.b_has_cached_owner { this.cached_owner.to_u32() } else { 0u32 }).wrapping_add(2u32)
     let v10 = this_cached_owner.controller == 0u64
     let v11 = heard.is_a(this_cached_owner_controller.class, "AShooterPlayerController")
-    heard.call(">folded%5bUObject::FindFunction/UObject::FindFunctionChecked%5d(${heard.thing(ark_place(1, 0))},${heard.name(0x80000063u64)})")
-    heard.call(">UClass::FindFunctionByName(${heard.thing(ark_place(5, 25))},${heard.name(0x80000063u64)},${"~"})")
+    heard.call(">folded%5bUObject::FindFunction/UObject::FindFunctionChecked%5d(${heard.thing(ark_place(1, 0))},${heard.name(0x80000064u64)})")
+    heard.call(">UClass::FindFunctionByName(${heard.thing(ark_place(5, 25))},${heard.name(0x80000064u64)},${"~"})")
     heard.call(">TSet<TPair<FName%2cUFunction *%3e%2cTDefaultMapKeyFuncs<FName%2cUFunction *%2c0%3e%2cFDefaultSetAllocator%3e::FindId(@map UPrimalInventoryComponent;,@stack65640;,nClientItemMessageNotification;)")
     heard.call(">folded-low32(nClientItemMessageNotification;)")
     heard.call(">TSizedInlineAllocator<1%2c32%2cTSizedDefaultAllocator<32%3e %3e::ForElementType<FSetElementId%3e::GetInlineElements(@map UPrimalInventoryComponent+56;)")
@@ -13267,8 +14159,8 @@ pub fn UPrimalInventoryComponent.client_update_free_crafting_mode(mut this: UPri
     let v8 = v7.wrapping_add(304u64)
     let v9 = this_cached_owner.owner == 0u64
     let v10 = this_cached_owner_owner.owner == 0u64
-    heard.call(">folded%5bUObject::FindFunction/UObject::FindFunctionChecked%5d(${heard.thing(ark_place(1, 0))},${heard.name(0x80000064u64)})")
-    heard.call(">UClass::FindFunctionByName(${heard.thing(ark_place(5, 25))},${heard.name(0x80000064u64)},${"~"})")
+    heard.call(">folded%5bUObject::FindFunction/UObject::FindFunctionChecked%5d(${heard.thing(ark_place(1, 0))},${heard.name(0x80000065u64)})")
+    heard.call(">UClass::FindFunctionByName(${heard.thing(ark_place(5, 25))},${heard.name(0x80000065u64)},${"~"})")
     heard.call(">TSet<TPair<FName%2cUFunction *%3e%2cTDefaultMapKeyFuncs<FName%2cUFunction *%2c0%3e%2cFDefaultSetAllocator%3e::FindId(@map UPrimalInventoryComponent;,@stack65624;,nClientUpdateFreeCraftingMode;)")
     heard.call(">folded-low32(nClientUpdateFreeCraftingMode;)")
     heard.call(">TSizedInlineAllocator<1%2c32%2cTSizedDefaultAllocator<32%3e %3e::ForElementType<FSetElementId%3e::GetInlineElements(@map UPrimalInventoryComponent+56;)")
@@ -13436,8 +14328,8 @@ pub fn UPrimalInventoryComponent.set_next_item_consumption_id(mut this: UPrimalI
     let v8 = v7.wrapping_add(304u64)
     let v9 = this_cached_owner.owner == 0u64
     let v10 = this_cached_owner_owner.owner == 0u64
-    heard.call(">folded%5bUObject::FindFunction/UObject::FindFunctionChecked%5d(${heard.thing(ark_place(1, 0))},${heard.name(0x80000065u64)})")
-    heard.call(">UClass::FindFunctionByName(${heard.thing(ark_place(5, 25))},${heard.name(0x80000065u64)},${"~"})")
+    heard.call(">folded%5bUObject::FindFunction/UObject::FindFunctionChecked%5d(${heard.thing(ark_place(1, 0))},${heard.name(0x80000066u64)})")
+    heard.call(">UClass::FindFunctionByName(${heard.thing(ark_place(5, 25))},${heard.name(0x80000066u64)},${"~"})")
     heard.call(">TSet<TPair<FName%2cUFunction *%3e%2cTDefaultMapKeyFuncs<FName%2cUFunction *%2c0%3e%2cFDefaultSetAllocator%3e::FindId(@map UPrimalInventoryComponent;,@stack65624;,nSetNextItemConsumptionID;)")
     heard.call(">folded-low32(nSetNextItemConsumptionID;)")
     heard.call(">TSizedInlineAllocator<1%2c32%2cTSizedDefaultAllocator<32%3e %3e::ForElementType<FSetElementId%3e::GetInlineElements(@map UPrimalInventoryComponent+56;)")
@@ -13607,8 +14499,8 @@ pub fn UPrimalInventoryComponent.set_next_item_spoiling_id(mut this: UPrimalInve
     let v8 = v7.wrapping_add(304u64)
     let v9 = this_cached_owner.owner == 0u64
     let v10 = this_cached_owner_owner.owner == 0u64
-    heard.call(">folded%5bUObject::FindFunction/UObject::FindFunctionChecked%5d(${heard.thing(ark_place(1, 0))},${heard.name(0x80000066u64)})")
-    heard.call(">UClass::FindFunctionByName(${heard.thing(ark_place(5, 25))},${heard.name(0x80000066u64)},${"~"})")
+    heard.call(">folded%5bUObject::FindFunction/UObject::FindFunctionChecked%5d(${heard.thing(ark_place(1, 0))},${heard.name(0x80000067u64)})")
+    heard.call(">UClass::FindFunctionByName(${heard.thing(ark_place(5, 25))},${heard.name(0x80000067u64)},${"~"})")
     heard.call(">TSet<TPair<FName%2cUFunction *%3e%2cTDefaultMapKeyFuncs<FName%2cUFunction *%2c0%3e%2cFDefaultSetAllocator%3e::FindId(@map UPrimalInventoryComponent;,@stack65624;,nSetNextItemSpoilingID;)")
     heard.call(">folded-low32(nSetNextItemSpoilingID;)")
     heard.call(">TSizedInlineAllocator<1%2c32%2cTSizedDefaultAllocator<32%3e %3e::ForElementType<FSetElementId%3e::GetInlineElements(@map UPrimalInventoryComponent+56;)")
@@ -13885,8 +14777,8 @@ pub fn UPrimalShipAbilityComponent.multicast_update_ability_state(mut this: UPri
     let v6 = this_cached_owner.role == 3u8
     let v7 = if this.b_has_cached_owner { this.cached_owner } else { 0u64 }
     let v8 = ((this_cached_owner.object_flags & 0x10u32) != 0u32) || ((((this_cached_owner_outer.object_flags & 0x100u32) != 0u32) || ((this_cached_owner_outer.object_flags & 0x8000u32) != 0u32)) || (this_cached_owner_outer.owning_world == 0u64))
-    heard.call(">folded%5bUObject::FindFunction/UObject::FindFunctionChecked%5d(${heard.thing(ark_place(1, 0))},${heard.name(0x80000067u64)})")
-    heard.call(">UClass::FindFunctionByName(${heard.thing(ark_place(5, 38))},${heard.name(0x80000067u64)},${"~"})")
+    heard.call(">folded%5bUObject::FindFunction/UObject::FindFunctionChecked%5d(${heard.thing(ark_place(1, 0))},${heard.name(0x80000068u64)})")
+    heard.call(">UClass::FindFunctionByName(${heard.thing(ark_place(5, 39))},${heard.name(0x80000068u64)},${"~"})")
     heard.call(">TSet<TPair<FName%2cUFunction *%3e%2cTDefaultMapKeyFuncs<FName%2cUFunction *%2c0%3e%2cFDefaultSetAllocator%3e::FindId(@map UPrimalShipAbilityComponent;,@stack65624;,nMulticast_UpdateAbilityState;)")
     heard.call(">folded-low32(nMulticast_UpdateAbilityState;)")
     heard.call(">TSizedInlineAllocator<1%2c32%2cTSizedDefaultAllocator<32%3e %3e::ForElementType<FSetElementId%3e::GetInlineElements(@map UPrimalShipAbilityComponent+56;)")

@@ -151,6 +151,8 @@ pub struct AMatineeActor {
 /// @derived ShooterGameServer.pdb AMissionDispatcher
 pub struct AMissionDispatcher {
     pub object_flags: u32 = 0
+    pub internal_index: i32 = 0
+    pub b_prevent_character_basing: bool = false
     pub b_blueprint_multi_use_entries: bool = false
     pub b_force_allow_net_multicast: bool = false
     pub remote_role: u8 = 0
@@ -164,8 +166,11 @@ pub struct AMissionDispatcher {
     pub b_uses_health: bool = false
     pub b_immune_to_auto_demolish: bool = false
     pub pickup_allowed_before_network_time: f64 = 0.0
+    pub saddle_dino_object_index: i32 = 0
+    pub saddle_dino_object_serial_number: i32 = 0
     pub linked_structures_count: i32 = 0
     pub b_attach_to_static_mesh_socket: bool = false
+    pub b_use_bp_prevent_character_basing: bool = false
     pub b_allow_concurrent_missions: bool = false
     pub b_use_bp_on_running_mission_deactivated: bool = false
     pub b_particle_system_active_only_when_mission_not_running: bool = false
@@ -182,6 +187,10 @@ pub struct AMissionType {
     pub object_flags: u32 = 0
     pub b_force_allow_net_multicast: bool = false
     pub remote_role: u8 = 0
+    pub target_player_level: i32 = 0
+    pub min_player_level: i32 = 0
+    pub max_player_level: i32 = 0
+    pub reward_xp_ratio: f32 = 0.0
     pub phases: Vec<FMissionPhase> = []
     pub phases_count: i32 = 0
     pub phase_data: Vec<FMissionPhaseData> = []
@@ -294,6 +303,8 @@ pub struct APrimalBotAIController {
 /// @derived ShooterGameServer.pdb APrimalBotCharacter
 pub struct APrimalBotCharacter {
     pub object_flags: u32 = 0
+    pub internal_index: i32 = 0
+    pub b_prevent_character_basing: bool = false
     pub b_prevent_saving: bool = false
     pub role: u8 = 0
     pub last_exit_stasis_time: f64 = 0.0
@@ -305,24 +316,36 @@ pub struct APrimalBotCharacter {
     pub based_movement_movement_base: u64 = 0
     pub buffs: Vec<u64> = []
     pub buffs_count: i32 = 0
+    pub start_dragging_time: f64 = 0.0
     pub b_is_sleeping: bool = false
     pub b_wants_to_run: bool = false
+    pub b_is_being_dragged: bool = false
     pub b_is_dragging: bool = false
     pub b_remote_running: bool = false
     pub b_can_run: bool = false
+    pub b_is_carried: bool = false
     pub b_ignore_all_immobilization_traps: bool = false
     pub b_force_trigger_ignored_traps: bool = false
+    pub b_is_immobilized: bool = false
     pub b_is_dead: bool = false
+    pub b_can_drag: bool = false
+    pub b_can_be_dragged: bool = false
     pub b_uses_running_animation: bool = false
     pub b_only_allow_running_while_flying: bool = false
     pub b_prevent_immobilization: bool = false
     pub b_is_water_dino: bool = false
     pub b_is_running_check_ignore_velocity: bool = false
     pub b_allow_running_while_swimming: bool = false
+    pub b_use_bp_notify_bumped_by_pawn: bool = false
+    pub b_use_bp_notify_bumped_pawn: bool = false
+    pub b_is_mounted: bool = false
     pub b_only_has_running_animation_when_walking: bool = false
     pub b_allow_run: bool = false
     pub immobilization_traps_to_ignore: Vec<TSubclassOf_APrimalStructure> = []
     pub immobilization_traps_to_ignore_count: i32 = 0
+    pub carrying_dino_object_index: i32 = 0
+    pub carrying_dino_object_serial_number: i32 = 0
+    pub b_in_ragdoll: bool = false
     pub b_prevent_running_while_walking: bool = false
     pub b_use_bp_get_gravity: bool = false
     pub b_flying_or_water_dino_prevent_backwards_run: bool = false
@@ -343,6 +366,8 @@ pub struct APrimalBotCharacter {
     pub hud_overlay_tool_tip_widget_class: u64 = 0
     pub rider_object_index: i32 = 0
     pub rider_object_serial_number: i32 = 0
+    pub carried_character_object_index: i32 = 0
+    pub carried_character_object_serial_number: i32 = 0
     pub attack_index_of_played_animation: u8 = 0
     pub b_is_flying: bool = false
     pub b_is_waking_tame: bool = false
@@ -350,6 +375,10 @@ pub struct APrimalBotCharacter {
     pub b_always_set_taming_team_on_item_add: bool = false
     pub b_is_female: bool = false
     pub b_can_be_tamed: bool = false
+    pub b_target_everything: bool = false
+    pub b_prevent_basing_when_untamed: bool = false
+    pub b_force_always_allow_basing: bool = false
+    pub b_supports_saddle_structures: bool = false
     pub b_is_baby: bool = false
     pub b_is_held_jump_slow_falling: bool = false
     pub b_use_bp_dino_tooltip_custom_progress_bar: bool = false
@@ -357,10 +386,12 @@ pub struct APrimalBotCharacter {
     pub taming_team_id: i32 = 0
     pub tamed_corpse_lifespan: f32 = 0.0
     pub corpse_lifespan_non_relevant: f32 = 0.0
+    pub saddle_struct_saddle: u64 = 0
     pub flying_run_speed_modifier: f32 = 0.0
     pub baby_scale: f32 = 0.0
     pub held_jump_slow_falling_gravity_z_scale: f32 = 0.0
     pub extra_running_speed_modifier: f32 = 0.0
+    pub b_use_bp_can_drag_character: bool = false
     pub b_no_kill_xp: bool = false
     pub b_is_ocean_manager_dino: bool = false
     pub b_use_wild_dino_map_multipliers: bool = false
@@ -445,6 +476,7 @@ pub struct APrimalBuff {
 /// @derived ShooterGameServer.pdb APrimalBuff_Companion
 pub struct APrimalBuff_Companion {
     pub object_flags: u32 = 0
+    pub class: u64 = 0
     pub b_blueprint_multi_use_entries: bool = false
     pub remote_role: u8 = 0
     pub owner: u64 = 0
@@ -522,7 +554,12 @@ pub struct APrimalCharacter {
     pub targeting_team: i32 = 0
     pub creation_time: f64 = 0.0
     pub root_component: u64 = 0
+    pub default_actor_location_x: f32 = 0.0
+    pub default_actor_location_y: f32 = 0.0
+    pub default_actor_location_z: f32 = 0.0
+    pub base_eye_height: f32 = 0.0
     pub player_state: u64 = 0
+    pub remote_view_pitch: u8 = 0
     pub controller: u64 = 0
     pub b_clear_on_consume: bool = false
     pub control_input_vector_x: f32 = 0.0
@@ -533,12 +570,14 @@ pub struct APrimalCharacter {
     pub based_movement_movement_base: u64 = 0
     pub left_dynamic_actor_base_time: f32 = 0.0
     pub b_is_prone: bool = false
+    pub b_pressed_jump: bool = false
     pub b_override_flying_velocity: bool = false
     pub effector_interp_speed: f32 = 0.0
     pub buffs: Vec<u64> = []
     pub buffs_: Vec<u64> = []
     pub buffs__: Vec<u64> = []
     pub buffs_count: i32 = 0
+    pub b_use_blueprint_jump_input_events: bool = false
     pub b_has_buff_pre_serialize_for_instigator: bool = false
     pub water_submerged_depth_threshold: f32 = 0.0
     pub prone_water_submerged_depth_threshold: f32 = 0.0
@@ -625,6 +664,7 @@ pub struct APrimalCharacter {
     pub run_min_velocity_rot_dot: f32 = 0.0
     pub b_use_bp_on_mass_teleport_event: bool = false
     pub b_use_blueprint_anim_notify_custom_state: bool = false
+    pub b_jump_on_release: bool = false
     pub b_use_bp_modify_saved_move_acceleration_post_rep: bool = false
     pub b_can_underwater_walk: bool = false
     pub b_underwater_walking_enabled: bool = false
@@ -692,6 +732,7 @@ pub struct APrimalDinoCharacter {
     pub jump_max_hold_time: f32 = 0.0
     pub buffs: Vec<u64> = []
     pub buffs_count: i32 = 0
+    pub b_use_blueprint_jump_input_events: bool = false
     pub start_dragging_time: f64 = 0.0
     pub b_is_sleeping: bool = false
     pub b_wants_to_run: bool = false
@@ -763,6 +804,7 @@ pub struct APrimalDinoCharacter {
     pub run_min_velocity_rot_dot: f32 = 0.0
     pub b_use_bp_on_mass_teleport_event: bool = false
     pub b_use_blueprint_anim_notify_custom_state: bool = false
+    pub b_jump_on_release: bool = false
     pub attack_infos: Vec<FDinoAttackInfo> = []
     pub attack_infos_data: u64 = 0
     pub attack_infos_: Vec<FDinoAttackInfo> = []
@@ -827,6 +869,12 @@ pub struct APrimalDinoCharacter {
     pub color_set_indices_3: u8 = 0
     pub color_set_indices_4: u8 = 0
     pub color_set_indices_5: u8 = 0
+    pub color_set_names_0: u64 = 0
+    pub color_set_names_1: u64 = 0
+    pub color_set_names_2: u64 = 0
+    pub color_set_names_3: u64 = 0
+    pub color_set_names_4: u64 = 0
+    pub color_set_names_5: u64 = 0
     pub target_object_index: i32 = 0
     pub target_object_serial_number: i32 = 0
     pub tamed_follow_target_object_index: i32 = 0
@@ -840,6 +888,7 @@ pub struct APrimalDinoCharacter {
     pub egg_laying_animation: u64 = 0
     pub untamed_running_speed_modifier: f32 = 0.0
     pub tamed_running_speed_modifier: f32 = 0.0
+    pub random_color_sets_male_class: u64 = 0
     pub rider_anim_override: u64 = 0
     pub latched_rider_anim_override: u64 = 0
     pub rider_move_anim_override: u64 = 0
@@ -951,14 +1000,47 @@ pub struct APrimalProjectileArrow {
     pub b_use_bp_ignore_radial_damage_victim: bool = false
 }
 
+/// @derived ShooterGameServer.pdb APrimalProjectileBoomerang
+pub struct APrimalProjectileBoomerang {
+    pub object_flags: u32 = 0
+    pub b_use_bp_ignore_radial_damage_victim: bool = false
+}
+
+/// @derived ShooterGameServer.pdb APrimalProjectileDilo
+pub struct APrimalProjectileDilo {
+    pub object_flags: u32 = 0
+    pub b_use_bp_ignore_radial_damage_victim: bool = false
+}
+
+/// @derived ShooterGameServer.pdb APrimalProjectileFlare
+pub struct APrimalProjectileFlare {
+    pub object_flags: u32 = 0
+    pub b_use_bp_ignore_radial_damage_victim: bool = false
+}
+
+/// @derived ShooterGameServer.pdb APrimalProjectileGrapplingHook
+pub struct APrimalProjectileGrapplingHook {
+    pub object_flags: u32 = 0
+    pub b_use_bp_ignore_radial_damage_victim: bool = false
+}
+
 /// @derived ShooterGameServer.pdb APrimalProjectileNetGun
 pub struct APrimalProjectileNetGun {
+    pub object_flags: u32 = 0
+    pub b_use_bp_ignore_radial_damage_victim: bool = false
     pub b_start_dissolve_fx: bool = false
+}
+
+/// @derived ShooterGameServer.pdb APrimalProjectileSpiderAcid
+pub struct APrimalProjectileSpiderAcid {
+    pub object_flags: u32 = 0
+    pub b_use_bp_ignore_radial_damage_victim: bool = false
 }
 
 /// @derived ShooterGameServer.pdb APrimalRaft
 pub struct APrimalRaft {
     pub object_flags: u32 = 0
+    pub internal_index: i32 = 0
     pub b_prevent_character_basing: bool = false
     pub b_blueprint_multi_use_entries: bool = false
     pub role: u8 = 0
@@ -968,15 +1050,21 @@ pub struct APrimalRaft {
     pub character_movement_object: u64 = 0
     pub buffs: Vec<u64> = []
     pub buffs_count: i32 = 0
+    pub start_dragging_time: f64 = 0.0
     pub b_is_sleeping: bool = false
     pub b_wants_to_run: bool = false
+    pub b_is_being_dragged: bool = false
     pub b_is_dragging: bool = false
     pub b_remote_running: bool = false
     pub b_can_run: bool = false
     pub b_use_bp_override_camera_target_origin_location: bool = false
+    pub b_is_carried: bool = false
     pub b_ignore_all_immobilization_traps: bool = false
     pub b_force_trigger_ignored_traps: bool = false
+    pub b_is_immobilized: bool = false
     pub b_is_dead: bool = false
+    pub b_can_drag: bool = false
+    pub b_can_be_dragged: bool = false
     pub b_uses_running_animation: bool = false
     pub b_only_allow_running_while_flying: bool = false
     pub b_orbit_camera: bool = false
@@ -987,10 +1075,16 @@ pub struct APrimalRaft {
     pub b_is_running_check_ignore_velocity: bool = false
     pub b_is_playing_low_health_anim: bool = false
     pub b_allow_running_while_swimming: bool = false
+    pub b_use_bp_notify_bumped_by_pawn: bool = false
+    pub b_use_bp_notify_bumped_pawn: bool = false
+    pub b_is_mounted: bool = false
     pub b_only_has_running_animation_when_walking: bool = false
     pub b_allow_run: bool = false
     pub immobilization_traps_to_ignore: Vec<TSubclassOf_APrimalStructure> = []
     pub immobilization_traps_to_ignore_count: i32 = 0
+    pub carrying_dino_object_index: i32 = 0
+    pub carrying_dino_object_serial_number: i32 = 0
+    pub b_in_ragdoll: bool = false
     pub b_prevent_running_while_walking: bool = false
     pub b_can_land_on_water: bool = false
     pub b_flying_or_water_dino_prevent_backwards_run: bool = false
@@ -1008,13 +1102,19 @@ pub struct APrimalRaft {
     pub hud_overlay_tool_tip_widget_class: u64 = 0
     pub rider_object_index: i32 = 0
     pub rider_object_serial_number: i32 = 0
+    pub carried_character_object_index: i32 = 0
+    pub carried_character_object_serial_number: i32 = 0
     pub b_is_charging: bool = false
     pub b_is_flying: bool = false
     pub b_is_waking_tame: bool = false
     pub b_has_rider: bool = false
     pub b_always_set_taming_team_on_item_add: bool = false
     pub b_can_be_tamed: bool = false
+    pub b_target_everything: bool = false
+    pub b_prevent_basing_when_untamed: bool = false
+    pub b_force_always_allow_basing: bool = false
     pub b_include_carry_weight_of_based_pawns: bool = false
+    pub b_supports_saddle_structures: bool = false
     pub b_is_baby: bool = false
     pub b_use_bp_dino_tooltip_custom_progress_bar: bool = false
     pub baby_age: f32 = 0.0
@@ -1022,10 +1122,12 @@ pub struct APrimalRaft {
     pub taming_team_id: i32 = 0
     pub tamed_corpse_lifespan: f32 = 0.0
     pub corpse_lifespan_non_relevant: f32 = 0.0
+    pub saddle_struct_saddle: u64 = 0
     pub flying_run_speed_modifier: f32 = 0.0
     pub baby_scale: f32 = 0.0
     pub extra_running_speed_modifier: f32 = 0.0
     pub b_is_carrying_passenger: bool = false
+    pub b_use_bp_can_drag_character: bool = false
     pub b_use_bp_modify_desired_rotation: bool = false
     pub b_is_ocean_manager_dino: bool = false
     pub b_use_bp_on_based_pawn_notifies: bool = false
@@ -1052,6 +1154,8 @@ pub struct APrimalRaft {
 /// @derived ShooterGameServer.pdb APrimalShip
 pub struct APrimalShip {
     pub object_flags: u32 = 0
+    pub internal_index: i32 = 0
+    pub class: u64 = 0
     pub b_prevent_character_basing: bool = false
     pub b_force_allow_net_multicast: bool = false
     pub remote_role: u8 = 0
@@ -1062,14 +1166,20 @@ pub struct APrimalShip {
     pub character_movement_object: u64 = 0
     pub buffs: Vec<u64> = []
     pub buffs_count: i32 = 0
+    pub start_dragging_time: f64 = 0.0
     pub b_is_sleeping: bool = false
     pub b_wants_to_run: bool = false
+    pub b_is_being_dragged: bool = false
     pub b_is_dragging: bool = false
     pub b_remote_running: bool = false
     pub b_can_run: bool = false
+    pub b_is_carried: bool = false
     pub b_ignore_all_immobilization_traps: bool = false
     pub b_force_trigger_ignored_traps: bool = false
+    pub b_is_immobilized: bool = false
     pub b_is_dead: bool = false
+    pub b_can_drag: bool = false
+    pub b_can_be_dragged: bool = false
     pub b_uses_running_animation: bool = false
     pub b_only_allow_running_while_flying: bool = false
     pub b_prevent_immobilization: bool = false
@@ -1078,10 +1188,16 @@ pub struct APrimalShip {
     pub b_is_water_dino: bool = false
     pub b_is_running_check_ignore_velocity: bool = false
     pub b_allow_running_while_swimming: bool = false
+    pub b_use_bp_notify_bumped_by_pawn: bool = false
+    pub b_use_bp_notify_bumped_pawn: bool = false
+    pub b_is_mounted: bool = false
     pub b_only_has_running_animation_when_walking: bool = false
     pub b_allow_run: bool = false
     pub immobilization_traps_to_ignore: Vec<TSubclassOf_APrimalStructure> = []
     pub immobilization_traps_to_ignore_count: i32 = 0
+    pub carrying_dino_object_index: i32 = 0
+    pub carrying_dino_object_serial_number: i32 = 0
+    pub b_in_ragdoll: bool = false
     pub b_prevent_running_while_walking: bool = false
     pub b_can_land_on_water: bool = false
     pub b_flying_or_water_dino_prevent_backwards_run: bool = false
@@ -1096,20 +1212,28 @@ pub struct APrimalShip {
     pub hud_overlay_tool_tip_widget_class: u64 = 0
     pub rider_object_index: i32 = 0
     pub rider_object_serial_number: i32 = 0
+    pub carried_character_object_index: i32 = 0
+    pub carried_character_object_serial_number: i32 = 0
     pub b_is_flying: bool = false
     pub b_is_waking_tame: bool = false
     pub b_has_rider: bool = false
     pub b_always_set_taming_team_on_item_add: bool = false
     pub b_can_be_tamed: bool = false
+    pub b_target_everything: bool = false
+    pub b_prevent_basing_when_untamed: bool = false
+    pub b_force_always_allow_basing: bool = false
+    pub b_supports_saddle_structures: bool = false
     pub b_is_baby: bool = false
     pub b_use_bp_dino_tooltip_custom_progress_bar: bool = false
     pub baby_age: f32 = 0.0
     pub taming_team_id: i32 = 0
     pub tamed_corpse_lifespan: f32 = 0.0
     pub corpse_lifespan_non_relevant: f32 = 0.0
+    pub saddle_struct_saddle: u64 = 0
     pub flying_run_speed_modifier: f32 = 0.0
     pub baby_scale: f32 = 0.0
     pub extra_running_speed_modifier: f32 = 0.0
+    pub b_use_bp_can_drag_character: bool = false
     pub b_is_ocean_manager_dino: bool = false
     pub swimming_run_speed_modifier: f32 = 0.0
     pub riding_swimming_run_speed_modifier: f32 = 0.0
@@ -1125,6 +1249,8 @@ pub struct APrimalShip {
 /// @derived ShooterGameServer.pdb APrimalStingerShip
 pub struct APrimalStingerShip {
     pub object_flags: u32 = 0
+    pub internal_index: i32 = 0
+    pub b_prevent_character_basing: bool = false
     pub b_force_allow_net_multicast: bool = false
     pub remote_role: u8 = 0
     pub role: u8 = 0
@@ -1134,13 +1260,19 @@ pub struct APrimalStingerShip {
     pub character_movement_object: u64 = 0
     pub buffs: Vec<u64> = []
     pub buffs_count: i32 = 0
+    pub start_dragging_time: f64 = 0.0
     pub b_is_sleeping: bool = false
     pub b_wants_to_run: bool = false
+    pub b_is_being_dragged: bool = false
     pub b_is_dragging: bool = false
     pub b_remote_running: bool = false
     pub b_can_run: bool = false
+    pub b_is_carried: bool = false
     pub b_is_carried_as_passenger: bool = false
+    pub b_is_immobilized: bool = false
     pub b_is_dead: bool = false
+    pub b_can_drag: bool = false
+    pub b_can_be_dragged: bool = false
     pub b_uses_running_animation: bool = false
     pub b_only_allow_running_while_flying: bool = false
     pub b_has_dynamic_base: bool = false
@@ -1150,10 +1282,14 @@ pub struct APrimalStingerShip {
     pub b_is_flyer_dino: bool = false
     pub b_is_running_check_ignore_velocity: bool = false
     pub b_allow_running_while_swimming: bool = false
+    pub b_use_bp_notify_bumped_by_pawn: bool = false
+    pub b_use_bp_notify_bumped_pawn: bool = false
+    pub b_is_mounted: bool = false
     pub b_only_has_running_animation_when_walking: bool = false
     pub b_allow_run: bool = false
     pub carrying_dino_object_index: i32 = 0
     pub carrying_dino_object_serial_number: i32 = 0
+    pub b_in_ragdoll: bool = false
     pub b_prevent_running_while_walking: bool = false
     pub b_can_land_on_water: bool = false
     pub b_flying_or_water_dino_prevent_backwards_run: bool = false
@@ -1167,16 +1303,23 @@ pub struct APrimalStingerShip {
     pub run_min_velocity_rot_dot: f32 = 0.0
     pub rider_object_index: i32 = 0
     pub rider_object_serial_number: i32 = 0
+    pub carried_character_object_index: i32 = 0
+    pub carried_character_object_serial_number: i32 = 0
     pub b_is_flying: bool = false
     pub b_has_rider: bool = false
+    pub b_target_everything: bool = false
     pub b_enable_tamed_wandering: bool = false
     pub b_enable_tamed_mating: bool = false
+    pub b_prevent_basing_when_untamed: bool = false
+    pub b_force_always_allow_basing: bool = false
+    pub b_supports_saddle_structures: bool = false
     pub b_is_baby: bool = false
     pub baby_age: f32 = 0.0
     pub target_object_index: i32 = 0
     pub target_object_serial_number: i32 = 0
     pub tamed_follow_target_object_index: i32 = 0
     pub tamed_follow_target_object_serial_number: i32 = 0
+    pub saddle_struct_saddle: u64 = 0
     pub flying_run_speed_modifier: f32 = 0.0
     pub baby_scale: f32 = 0.0
     pub extra_running_speed_modifier: f32 = 0.0
@@ -1184,6 +1327,7 @@ pub struct APrimalStingerShip {
     pub baby_max_cuddle_interval: f32 = 0.0
     pub baby_imprinting_quality_total_maturation_time: f32 = 0.0
     pub b_force_allow_ticking_this_frame: bool = false
+    pub b_use_bp_can_drag_character: bool = false
     pub b_no_kill_xp: bool = false
     pub b_use_wild_dino_map_multipliers: bool = false
     pub owner_mission: u64 = 0
@@ -1200,6 +1344,7 @@ pub struct APrimalStingerShip {
 /// @derived ShooterGameServer.pdb APrimalStructure
 pub struct APrimalStructure {
     pub object_flags: u32 = 0
+    pub internal_index: i32 = 0
     pub class: u64 = 0
     pub b_prevent_character_basing: bool = false
     pub b_blueprint_multi_use_entries: bool = false
@@ -1276,12 +1421,20 @@ pub struct APrimalStructure {
 
 /// @derived ShooterGameServer.pdb APrimalStructureBearTrap
 pub struct APrimalStructureBearTrap {
+    pub object_flags: u32 = 0
+    pub internal_index: i32 = 0
+    pub b_prevent_character_basing: bool = false
+    pub saddle_dino_object_index: i32 = 0
+    pub saddle_dino_object_serial_number: i32 = 0
+    pub b_use_bp_prevent_character_basing: bool = false
     pub current_trap_state: i8 = 0
 }
 
 /// @derived ShooterGameServer.pdb APrimalStructureBed
 pub struct APrimalStructureBed {
     pub object_flags: u32 = 0
+    pub internal_index: i32 = 0
+    pub b_prevent_character_basing: bool = false
     pub b_blueprint_multi_use_entries: bool = false
     pub tags: Vec<u64> = []
     pub tags_count: i32 = 0
@@ -1290,6 +1443,9 @@ pub struct APrimalStructureBed {
     pub b_allow_picking_up_structure_after_placement: bool = false
     pub b_uses_health: bool = false
     pub pickup_allowed_before_network_time: f64 = 0.0
+    pub saddle_dino_object_index: i32 = 0
+    pub saddle_dino_object_serial_number: i32 = 0
+    pub b_use_bp_prevent_character_basing: bool = false
     pub b_container_activated: bool = false
     pub b_fuel_allow_activation_when_no_power: bool = false
     pub b_has_fuel: bool = false
@@ -1313,6 +1469,7 @@ pub struct APrimalStructureBed {
 /// @derived ShooterGameServer.pdb APrimalStructureDoor
 pub struct APrimalStructureDoor {
     pub object_flags: u32 = 0
+    pub internal_index: i32 = 0
     pub class: u64 = 0
     pub b_prevent_character_basing: bool = false
     pub b_blueprint_multi_use_entries: bool = false
@@ -1338,10 +1495,13 @@ pub struct APrimalStructureDoor {
 /// @derived ShooterGameServer.pdb APrimalStructureElevatorPlatform
 pub struct APrimalStructureElevatorPlatform {
     pub object_flags: u32 = 0
+    pub internal_index: i32 = 0
     pub class: u64 = 0
+    pub b_prevent_character_basing: bool = false
     pub b_blueprint_multi_use_entries: bool = false
     pub b_can_be_damaged: bool = false
     pub targeting_team: i32 = 0
+    pub replicated_health: f32 = 0.0
     pub health: f32 = 0.0
     pub max_health: f32 = 0.0
     pub b_is_core_structure: bool = false
@@ -1351,12 +1511,18 @@ pub struct APrimalStructureElevatorPlatform {
     pub b_immune_to_auto_demolish: bool = false
     pub owning_player_id: i32 = 0
     pub pickup_allowed_before_network_time: f64 = 0.0
+    pub saddle_dino_object_index: i32 = 0
+    pub saddle_dino_object_serial_number: i32 = 0
     pub linked_structures_count: i32 = 0
     pub b_bp_override_allow_structure_access: bool = false
     pub b_attach_to_static_mesh_socket: bool = false
     pub tribe_group_structure_rank: u8 = 0
+    pub b_use_bp_prevent_character_basing: bool = false
     pub max_carry_weight: f32 = 0.0
+    pub b_is_activated: bool = false
+    pub current_state: u8 = 0
     pub current_lifted_weight: f32 = 0.0
+    pub replicated_z: f32 = 0.0
     pub b_is_locked: bool = false
     pub b_is_pin_locked: bool = false
     pub b_admin_only_access: bool = false
@@ -1365,6 +1531,8 @@ pub struct APrimalStructureElevatorPlatform {
 /// @derived ShooterGameServer.pdb APrimalStructureElevatorTrack
 pub struct APrimalStructureElevatorTrack {
     pub object_flags: u32 = 0
+    pub internal_index: i32 = 0
+    pub b_prevent_character_basing: bool = false
     pub b_blueprint_multi_use_entries: bool = false
     pub remote_role: u8 = 0
     pub owner: u64 = 0
@@ -1380,8 +1548,11 @@ pub struct APrimalStructureElevatorTrack {
     pub b_uses_health: bool = false
     pub b_immune_to_auto_demolish: bool = false
     pub pickup_allowed_before_network_time: f64 = 0.0
+    pub saddle_dino_object_index: i32 = 0
+    pub saddle_dino_object_serial_number: i32 = 0
     pub linked_structures_count: i32 = 0
     pub b_attach_to_static_mesh_socket: bool = false
+    pub b_use_bp_prevent_character_basing: bool = false
     pub b_container_activated: bool = false
     pub b_fuel_allow_activation_when_no_power: bool = false
     pub b_has_fuel: bool = false
@@ -1400,24 +1571,35 @@ pub struct APrimalStructureElevatorTrack {
 /// @derived ShooterGameServer.pdb APrimalStructureExplosive
 pub struct APrimalStructureExplosive {
     pub object_flags: u32 = 0
+    pub internal_index: i32 = 0
+    pub b_prevent_character_basing: bool = false
     pub b_ignore_destruction_effects: bool = false
     pub health: f32 = 0.0
     pub max_health: f32 = 0.0
     pub b_allow_picking_up_structure_after_placement: bool = false
     pub b_uses_health: bool = false
     pub pickup_allowed_before_network_time: f64 = 0.0
+    pub saddle_dino_object_index: i32 = 0
+    pub saddle_dino_object_serial_number: i32 = 0
+    pub b_use_bp_prevent_character_basing: bool = false
     pub b_was_just_placed: bool = false
 }
 
 /// @derived ShooterGameServer.pdb APrimalStructureExplosiveTransGPS
 pub struct APrimalStructureExplosiveTransGPS {
     pub object_flags: u32 = 0
+    pub internal_index: i32 = 0
+    pub b_prevent_character_basing: bool = false
     pub b_use_bp_post_loaded_from_save_game: bool = false
+    pub saddle_dino_object_index: i32 = 0
+    pub saddle_dino_object_serial_number: i32 = 0
+    pub b_use_bp_prevent_character_basing: bool = false
 }
 
 /// @derived ShooterGameServer.pdb APrimalStructureItemContainer
 pub struct APrimalStructureItemContainer {
     pub object_flags: u32 = 0
+    pub internal_index: i32 = 0
     pub class: u64 = 0
     pub b_prevent_character_basing: bool = false
     pub b_blueprint_multi_use_entries: bool = false
@@ -1480,7 +1662,9 @@ pub struct APrimalStructureItemContainer {
 /// @derived ShooterGameServer.pdb APrimalStructureItemContainer_CropPlot
 pub struct APrimalStructureItemContainer_CropPlot {
     pub object_flags: u32 = 0
+    pub internal_index: i32 = 0
     pub class: u64 = 0
+    pub b_prevent_character_basing: bool = false
     pub b_blueprint_multi_use_entries: bool = false
     pub role: u8 = 0
     pub b_can_be_damaged: bool = false
@@ -1489,6 +1673,7 @@ pub struct APrimalStructureItemContainer_CropPlot {
     pub targeting_team: i32 = 0
     pub tags: Vec<u64> = []
     pub tags_count: i32 = 0
+    pub replicated_health: f32 = 0.0
     pub health: f32 = 0.0
     pub max_health: f32 = 0.0
     pub b_use_bp_refreshed_structure_colors: bool = false
@@ -1502,10 +1687,13 @@ pub struct APrimalStructureItemContainer_CropPlot {
     pub b_immune_to_auto_demolish: bool = false
     pub owning_player_id: i32 = 0
     pub pickup_allowed_before_network_time: f64 = 0.0
+    pub saddle_dino_object_index: i32 = 0
+    pub saddle_dino_object_serial_number: i32 = 0
     pub linked_structures_count: i32 = 0
     pub b_bp_override_allow_structure_access: bool = false
     pub b_attach_to_static_mesh_socket: bool = false
     pub tribe_group_structure_rank: u8 = 0
+    pub b_use_bp_prevent_character_basing: bool = false
     pub b_container_activated: bool = false
     pub b_only_use_spoiling_multipliers_if_activated: bool = false
     pub b_fuel_allow_activation_when_no_power: bool = false
@@ -1530,6 +1718,7 @@ pub struct APrimalStructureItemContainer_CropPlot {
     pub b_has_fruit_items: bool = false
     pub current_crop_phase: u8 = 0
     pub planted_crop_class: u64 = 0
+    pub fertilizer_amount: i32 = 0
     pub water_amount: f32 = 0.0
     pub watering_item_templates: Vec<TSubclassOf_UPrimalItem> = []
     pub watering_item_templates_count: i32 = 0
@@ -1540,6 +1729,8 @@ pub struct APrimalStructureItemContainer_CropPlot {
 /// @derived ShooterGameServer.pdb APrimalStructureItemContainer_CropPlot_VisualItems
 pub struct APrimalStructureItemContainer_CropPlot_VisualItems {
     pub object_flags: u32 = 0
+    pub internal_index: i32 = 0
+    pub b_prevent_character_basing: bool = false
     pub b_blueprint_multi_use_entries: bool = false
     pub b_use_bp_force_allows_inventory_use: bool = false
     pub tags: Vec<u64> = []
@@ -1553,6 +1744,9 @@ pub struct APrimalStructureItemContainer_CropPlot_VisualItems {
     pub b_allow_picking_up_structure_after_placement: bool = false
     pub b_uses_health: bool = false
     pub pickup_allowed_before_network_time: f64 = 0.0
+    pub saddle_dino_object_index: i32 = 0
+    pub saddle_dino_object_serial_number: i32 = 0
+    pub b_use_bp_prevent_character_basing: bool = false
     pub b_container_activated: bool = false
     pub b_fuel_allow_activation_when_no_power: bool = false
     pub b_has_fuel: bool = false
@@ -1575,6 +1769,7 @@ pub struct APrimalStructureItemContainer_CropPlot_VisualItems {
 /// @derived ShooterGameServer.pdb APrimalStructureItemContainer_HordeCrate
 pub struct APrimalStructureItemContainer_HordeCrate {
     pub object_flags: u32 = 0
+    pub internal_index: i32 = 0
     pub b_prevent_character_basing: bool = false
     pub b_blueprint_multi_use_entries: bool = false
     pub b_can_be_damaged: bool = false
@@ -1596,6 +1791,8 @@ pub struct APrimalStructureItemContainer_HordeCrate {
 /// @derived ShooterGameServer.pdb APrimalStructureItemContainer_SupplyCrate
 pub struct APrimalStructureItemContainer_SupplyCrate {
     pub object_flags: u32 = 0
+    pub internal_index: i32 = 0
+    pub b_prevent_character_basing: bool = false
     pub b_can_be_damaged: bool = false
     pub health: f32 = 0.0
     pub max_health: f32 = 0.0
@@ -1605,8 +1802,11 @@ pub struct APrimalStructureItemContainer_SupplyCrate {
     pub b_uses_health: bool = false
     pub b_immune_to_auto_demolish: bool = false
     pub pickup_allowed_before_network_time: f64 = 0.0
+    pub saddle_dino_object_index: i32 = 0
+    pub saddle_dino_object_serial_number: i32 = 0
     pub linked_structures_count: i32 = 0
     pub b_attach_to_static_mesh_socket: bool = false
+    pub b_use_bp_prevent_character_basing: bool = false
     pub b_bp_notify_remote_viewer_change: bool = false
     pub required_level_to_access: i32 = 0
     pub max_level_to_access: i32 = 0
@@ -1615,7 +1815,9 @@ pub struct APrimalStructureItemContainer_SupplyCrate {
 /// @derived ShooterGameServer.pdb APrimalStructureItemContainer_VisualItems
 pub struct APrimalStructureItemContainer_VisualItems {
     pub object_flags: u32 = 0
+    pub internal_index: i32 = 0
     pub class: u64 = 0
+    pub b_prevent_character_basing: bool = false
     pub b_blueprint_multi_use_entries: bool = false
     pub role: u8 = 0
     pub b_can_be_damaged: bool = false
@@ -1633,10 +1835,13 @@ pub struct APrimalStructureItemContainer_VisualItems {
     pub b_immune_to_auto_demolish: bool = false
     pub owning_player_id: i32 = 0
     pub pickup_allowed_before_network_time: f64 = 0.0
+    pub saddle_dino_object_index: i32 = 0
+    pub saddle_dino_object_serial_number: i32 = 0
     pub linked_structures_count: i32 = 0
     pub b_bp_override_allow_structure_access: bool = false
     pub b_attach_to_static_mesh_socket: bool = false
     pub tribe_group_structure_rank: u8 = 0
+    pub b_use_bp_prevent_character_basing: bool = false
     pub b_container_activated: bool = false
     pub b_fuel_allow_activation_when_no_power: bool = false
     pub b_is_locked: bool = false
@@ -1660,9 +1865,14 @@ pub struct APrimalStructureItemContainer_VisualItems {
 /// @derived ShooterGameServer.pdb APrimalStructureKeypad
 pub struct APrimalStructureKeypad {
     pub object_flags: u32 = 0
+    pub internal_index: i32 = 0
+    pub b_prevent_character_basing: bool = false
     pub b_blueprint_multi_use_entries: bool = false
     pub tags: Vec<u64> = []
     pub tags_count: i32 = 0
+    pub saddle_dino_object_index: i32 = 0
+    pub saddle_dino_object_serial_number: i32 = 0
+    pub b_use_bp_prevent_character_basing: bool = false
     pub b_container_activated: bool = false
     pub b_fuel_allow_activation_when_no_power: bool = false
     pub b_has_fuel: bool = false
@@ -1680,6 +1890,8 @@ pub struct APrimalStructureKeypad {
 /// @derived ShooterGameServer.pdb APrimalStructureLadder
 pub struct APrimalStructureLadder {
     pub object_flags: u32 = 0
+    pub internal_index: i32 = 0
+    pub b_prevent_character_basing: bool = false
     pub b_blueprint_multi_use_entries: bool = false
     pub b_can_be_damaged: bool = false
     pub health: f32 = 0.0
@@ -1690,24 +1902,34 @@ pub struct APrimalStructureLadder {
     pub b_uses_health: bool = false
     pub b_immune_to_auto_demolish: bool = false
     pub pickup_allowed_before_network_time: f64 = 0.0
+    pub saddle_dino_object_index: i32 = 0
+    pub saddle_dino_object_serial_number: i32 = 0
     pub linked_structures_count: i32 = 0
     pub b_attach_to_static_mesh_socket: bool = false
+    pub b_use_bp_prevent_character_basing: bool = false
 }
 
 /// @derived ShooterGameServer.pdb APrimalStructureMovingContainer
 pub struct APrimalStructureMovingContainer {
     pub object_flags: u32 = 0
+    pub internal_index: i32 = 0
+    pub b_prevent_character_basing: bool = false
     pub b_blueprint_multi_use_entries: bool = false
     pub health: f32 = 0.0
     pub max_health: f32 = 0.0
     pub b_allow_picking_up_structure_after_placement: bool = false
     pub b_uses_health: bool = false
     pub pickup_allowed_before_network_time: f64 = 0.0
+    pub saddle_dino_object_index: i32 = 0
+    pub saddle_dino_object_serial_number: i32 = 0
+    pub b_use_bp_prevent_character_basing: bool = false
 }
 
 /// @derived ShooterGameServer.pdb APrimalStructurePortableLadder
 pub struct APrimalStructurePortableLadder {
     pub object_flags: u32 = 0
+    pub internal_index: i32 = 0
+    pub b_prevent_character_basing: bool = false
     pub b_blueprint_multi_use_entries: bool = false
     pub b_can_be_damaged: bool = false
     pub health: f32 = 0.0
@@ -1718,13 +1940,18 @@ pub struct APrimalStructurePortableLadder {
     pub b_uses_health: bool = false
     pub b_immune_to_auto_demolish: bool = false
     pub pickup_allowed_before_network_time: f64 = 0.0
+    pub saddle_dino_object_index: i32 = 0
+    pub saddle_dino_object_serial_number: i32 = 0
     pub linked_structures_count: i32 = 0
     pub b_attach_to_static_mesh_socket: bool = false
+    pub b_use_bp_prevent_character_basing: bool = false
 }
 
 /// @derived ShooterGameServer.pdb APrimalStructureSeaMine
 pub struct APrimalStructureSeaMine {
     pub object_flags: u32 = 0
+    pub internal_index: i32 = 0
+    pub b_prevent_character_basing: bool = false
     pub role: u8 = 0
     pub targeting_team: i32 = 0
     pub b_is_dead: bool = false
@@ -1733,12 +1960,16 @@ pub struct APrimalStructureSeaMine {
     pub b_allow_picking_up_structure_after_placement: bool = false
     pub b_uses_health: bool = false
     pub pickup_allowed_before_network_time: f64 = 0.0
+    pub saddle_dino_object_index: i32 = 0
+    pub saddle_dino_object_serial_number: i32 = 0
+    pub b_use_bp_prevent_character_basing: bool = false
     pub owner_targeting_team: i32 = 0
 }
 
 /// @derived ShooterGameServer.pdb APrimalStructureSeating
 pub struct APrimalStructureSeating {
     pub object_flags: u32 = 0
+    pub internal_index: i32 = 0
     pub b_prevent_character_basing: bool = false
     pub b_blueprint_multi_use_entries: bool = false
     pub b_can_be_damaged: bool = false
@@ -1771,16 +2002,8 @@ pub struct APrimalStructureSeating {
 /// @derived ShooterGameServer.pdb APrimalStructureSeatingMusic
 pub struct APrimalStructureSeatingMusic {
     pub object_flags: u32 = 0
-    pub health: f32 = 0.0
-    pub max_health: f32 = 0.0
-    pub b_allow_picking_up_structure_after_placement: bool = false
-    pub b_uses_health: bool = false
-    pub pickup_allowed_before_network_time: f64 = 0.0
-}
-
-/// @derived ShooterGameServer.pdb APrimalStructureSeating_DriverSeat
-pub struct APrimalStructureSeating_DriverSeat {
-    pub object_flags: u32 = 0
+    pub internal_index: i32 = 0
+    pub b_prevent_character_basing: bool = false
     pub health: f32 = 0.0
     pub max_health: f32 = 0.0
     pub b_allow_picking_up_structure_after_placement: bool = false
@@ -1788,6 +2011,22 @@ pub struct APrimalStructureSeating_DriverSeat {
     pub pickup_allowed_before_network_time: f64 = 0.0
     pub saddle_dino_object_index: i32 = 0
     pub saddle_dino_object_serial_number: i32 = 0
+    pub b_use_bp_prevent_character_basing: bool = false
+}
+
+/// @derived ShooterGameServer.pdb APrimalStructureSeating_DriverSeat
+pub struct APrimalStructureSeating_DriverSeat {
+    pub object_flags: u32 = 0
+    pub internal_index: i32 = 0
+    pub b_prevent_character_basing: bool = false
+    pub health: f32 = 0.0
+    pub max_health: f32 = 0.0
+    pub b_allow_picking_up_structure_after_placement: bool = false
+    pub b_uses_health: bool = false
+    pub pickup_allowed_before_network_time: f64 = 0.0
+    pub saddle_dino_object_index: i32 = 0
+    pub saddle_dino_object_serial_number: i32 = 0
+    pub b_use_bp_prevent_character_basing: bool = false
     pub last_attached_ship_object_index: i32 = 0
     pub last_attached_ship_object_serial_number: i32 = 0
     pub b_manual_placement_on_ship: bool = false
@@ -1797,6 +2036,8 @@ pub struct APrimalStructureSeating_DriverSeat {
 /// @derived ShooterGameServer.pdb APrimalStructureSign
 pub struct APrimalStructureSign {
     pub object_flags: u32 = 0
+    pub internal_index: i32 = 0
+    pub b_prevent_character_basing: bool = false
     pub health: f32 = 0.0
     pub max_health: f32 = 0.0
     pub b_use_bp_refreshed_structure_colors: bool = false
@@ -1805,6 +2046,9 @@ pub struct APrimalStructureSign {
     pub b_allow_picking_up_structure_after_placement: bool = false
     pub b_uses_health: bool = false
     pub pickup_allowed_before_network_time: f64 = 0.0
+    pub saddle_dino_object_index: i32 = 0
+    pub saddle_dino_object_serial_number: i32 = 0
+    pub b_use_bp_prevent_character_basing: bool = false
     pub sign_text: Vec<u16> = []
     pub sign_text_count: i32 = 0
 }
@@ -1812,17 +2056,36 @@ pub struct APrimalStructureSign {
 /// @derived ShooterGameServer.pdb APrimalStructureSkeletalDoor
 pub struct APrimalStructureSkeletalDoor {
     pub object_flags: u32 = 0
+    pub internal_index: i32 = 0
+    pub b_prevent_character_basing: bool = false
     pub health: f32 = 0.0
     pub max_health: f32 = 0.0
     pub b_allow_picking_up_structure_after_placement: bool = false
     pub b_uses_health: bool = false
     pub pickup_allowed_before_network_time: f64 = 0.0
+    pub saddle_dino_object_index: i32 = 0
+    pub saddle_dino_object_serial_number: i32 = 0
+    pub b_use_bp_prevent_character_basing: bool = false
+    pub b_prevent_basing_while_moving: bool = false
+    pub b_is_door_moving: bool = false
+}
+
+/// @derived ShooterGameServer.pdb APrimalStructureTripwire
+pub struct APrimalStructureTripwire {
+    pub object_flags: u32 = 0
+    pub internal_index: i32 = 0
+    pub b_prevent_character_basing: bool = false
+    pub saddle_dino_object_index: i32 = 0
+    pub saddle_dino_object_serial_number: i32 = 0
+    pub b_use_bp_prevent_character_basing: bool = false
 }
 
 /// @derived ShooterGameServer.pdb APrimalStructureTurret
 pub struct APrimalStructureTurret {
     pub object_flags: u32 = 0
+    pub internal_index: i32 = 0
     pub class: u64 = 0
+    pub b_prevent_character_basing: bool = false
     pub b_blueprint_multi_use_entries: bool = false
     pub role: u8 = 0
     pub custom_tag: u64 = 0
@@ -1854,6 +2117,7 @@ pub struct APrimalStructureTurret {
     pub prevent_saddle_dino_classes_count: i32 = 0
     pub allow_saddle_dino_classes: Vec<TSubclassOf_APrimalDinoCharacter> = []
     pub allow_saddle_dino_classes_count: i32 = 0
+    pub b_use_bp_prevent_character_basing: bool = false
     pub b_container_activated: bool = false
     pub b_fuel_allow_activation_when_no_power: bool = false
     pub b_powered_using_battery: bool = false
@@ -1879,12 +2143,17 @@ pub struct APrimalStructureTurret {
 /// @derived ShooterGameServer.pdb APrimalStructureTurretBallista
 pub struct APrimalStructureTurretBallista {
     pub object_flags: u32 = 0
+    pub internal_index: i32 = 0
+    pub b_prevent_character_basing: bool = false
     pub b_blueprint_multi_use_entries: bool = false
     pub health: f32 = 0.0
     pub max_health: f32 = 0.0
     pub b_allow_picking_up_structure_after_placement: bool = false
     pub b_uses_health: bool = false
     pub pickup_allowed_before_network_time: f64 = 0.0
+    pub saddle_dino_object_index: i32 = 0
+    pub saddle_dino_object_serial_number: i32 = 0
+    pub b_use_bp_prevent_character_basing: bool = false
     pub my_inventory_component: u64 = 0
     pub b_use_bp_set_player_constructor: bool = false
     pub seated_character_object_index: i32 = 0
@@ -1901,6 +2170,8 @@ pub struct APrimalStructureTurretBallista {
 /// @derived ShooterGameServer.pdb APrimalStructureTurretPlant
 pub struct APrimalStructureTurretPlant {
     pub object_flags: u32 = 0
+    pub internal_index: i32 = 0
+    pub b_prevent_character_basing: bool = false
     pub b_blueprint_multi_use_entries: bool = false
     pub tags: Vec<u64> = []
     pub tags_count: i32 = 0
@@ -1910,6 +2181,9 @@ pub struct APrimalStructureTurretPlant {
     pub b_allow_picking_up_structure_after_placement: bool = false
     pub b_uses_health: bool = false
     pub pickup_allowed_before_network_time: f64 = 0.0
+    pub saddle_dino_object_index: i32 = 0
+    pub saddle_dino_object_serial_number: i32 = 0
+    pub b_use_bp_prevent_character_basing: bool = false
     pub b_container_activated: bool = false
     pub b_fuel_allow_activation_when_no_power: bool = false
     pub b_has_fuel: bool = false
@@ -1928,6 +2202,8 @@ pub struct APrimalStructureTurretPlant {
 /// @derived ShooterGameServer.pdb APrimalStructureUnderwaterBase
 pub struct APrimalStructureUnderwaterBase {
     pub object_flags: u32 = 0
+    pub internal_index: i32 = 0
+    pub b_prevent_character_basing: bool = false
     pub b_blueprint_multi_use_entries: bool = false
     pub b_force_allow_net_multicast: bool = false
     pub remote_role: u8 = 0
@@ -1944,8 +2220,11 @@ pub struct APrimalStructureUnderwaterBase {
     pub b_uses_health: bool = false
     pub b_immune_to_auto_demolish: bool = false
     pub pickup_allowed_before_network_time: f64 = 0.0
+    pub saddle_dino_object_index: i32 = 0
+    pub saddle_dino_object_serial_number: i32 = 0
     pub linked_structures_count: i32 = 0
     pub b_attach_to_static_mesh_socket: bool = false
+    pub b_use_bp_prevent_character_basing: bool = false
     pub b_container_activated: bool = false
     pub b_fuel_allow_activation_when_no_power: bool = false
     pub b_has_fuel: bool = false
@@ -1965,6 +2244,8 @@ pub struct APrimalStructureUnderwaterBase {
 /// @derived ShooterGameServer.pdb APrimalStructureUnderwaterBubble
 pub struct APrimalStructureUnderwaterBubble {
     pub object_flags: u32 = 0
+    pub internal_index: i32 = 0
+    pub b_prevent_character_basing: bool = false
     pub b_blueprint_multi_use_entries: bool = false
     pub b_can_be_damaged: bool = false
     pub tags: Vec<u64> = []
@@ -1982,8 +2263,11 @@ pub struct APrimalStructureUnderwaterBubble {
     pub b_uses_health: bool = false
     pub b_immune_to_auto_demolish: bool = false
     pub pickup_allowed_before_network_time: f64 = 0.0
+    pub saddle_dino_object_index: i32 = 0
+    pub saddle_dino_object_serial_number: i32 = 0
     pub linked_structures_count: i32 = 0
     pub b_attach_to_static_mesh_socket: bool = false
+    pub b_use_bp_prevent_character_basing: bool = false
     pub b_container_activated: bool = false
     pub b_fuel_allow_activation_when_no_power: bool = false
     pub b_has_fuel: bool = false
@@ -2001,6 +2285,8 @@ pub struct APrimalStructureUnderwaterBubble {
 /// @derived ShooterGameServer.pdb APrimalStructureWaterPipe
 pub struct APrimalStructureWaterPipe {
     pub object_flags: u32 = 0
+    pub internal_index: i32 = 0
+    pub b_prevent_character_basing: bool = false
     pub b_blueprint_multi_use_entries: bool = false
     pub b_can_be_damaged: bool = false
     pub health: f32 = 0.0
@@ -2015,8 +2301,11 @@ pub struct APrimalStructureWaterPipe {
     pub b_uses_health: bool = false
     pub b_immune_to_auto_demolish: bool = false
     pub pickup_allowed_before_network_time: f64 = 0.0
+    pub saddle_dino_object_index: i32 = 0
+    pub saddle_dino_object_serial_number: i32 = 0
     pub linked_structures_count: i32 = 0
     pub b_attach_to_static_mesh_socket: bool = false
+    pub b_use_bp_prevent_character_basing: bool = false
 }
 
 /// @derived ShooterGameServer.pdb APrimalTargetableActor
@@ -2032,6 +2321,7 @@ pub struct APrimalTargetableActor {
 pub struct APrimalWeaponBoomerang {
     pub object_flags: u32 = 0
     pub b_prevent_saving: bool = false
+    pub b_can_be_damaged: bool = false
     pub weapon_config_b_never_reload: bool = false
     pub weapon_config_b_dont_take_ammo_on_reload: bool = false
     pub weapon_config_ammo_per_clip: i32 = 0
@@ -2043,7 +2333,9 @@ pub struct APrimalWeaponBoomerang {
     pub current_ammo: i32 = 0
     pub current_ammo_in_clip: i32 = 0
     pub b_use_auto_reload: bool = false
+    pub b_use_bp_should_deal_damage: bool = false
     pub b_allow_targeting: bool = false
+    pub b_only_damage_pawns: bool = false
     pub auto_reload_timer: f32 = 0.0
     pub b_force_reload_on_destruction: bool = false
     pub b_allow_full_clip_reload: bool = false
@@ -2064,6 +2356,7 @@ pub struct APrimalWeaponBow {
     pub object_flags: u32 = 0
     pub b_blueprint_multi_use_entries: bool = false
     pub b_prevent_saving: bool = false
+    pub b_can_be_damaged: bool = false
     pub associated_primal_item: u64 = 0
     pub weapon_config_b_never_reload: bool = false
     pub weapon_config_b_dont_take_ammo_on_reload: bool = false
@@ -2083,9 +2376,11 @@ pub struct APrimalWeaponBow {
     pub b_is_accessory_active: bool = false
     pub b_can_accessory_be_set_on: bool = false
     pub b_use_auto_reload: bool = false
+    pub b_use_bp_should_deal_damage: bool = false
     pub b_use_can_accessory_be_set_on: bool = false
     pub b_allow_targeting: bool = false
     pub b_allow_running: bool = false
+    pub b_only_damage_pawns: bool = false
     pub b_allow_running_while_firing: bool = false
     pub b_allow_running_while_reloading: bool = false
     pub b_allow_running_while_melee_attacking: bool = false
@@ -2112,11 +2407,14 @@ pub struct APrimalWeaponBow {
 /// @derived ShooterGameServer.pdb APrimalWeaponElectronicBinoculars
 pub struct APrimalWeaponElectronicBinoculars {
     pub object_flags: u32 = 0
+    pub b_can_be_damaged: bool = false
     pub next_allowed_melee_time: f64 = 0.0
     pub b_allow_targeting_while_reloading: bool = false
     pub current_state: u32 = 0
     pub current_ammo: i32 = 0
+    pub b_use_bp_should_deal_damage: bool = false
     pub b_allow_targeting: bool = false
+    pub b_only_damage_pawns: bool = false
     pub override_targeting_fov: f32 = 0.0
     pub b_allow_targeting_during_melee_swing: bool = false
     pub min_targeting_fov: f32 = 0.0
@@ -2125,8 +2423,12 @@ pub struct APrimalWeaponElectronicBinoculars {
 
 /// @derived ShooterGameServer.pdb APrimalWeaponGPS
 pub struct APrimalWeaponGPS {
+    pub object_flags: u32 = 0
+    pub b_can_be_damaged: bool = false
     pub melee_anim_pawn1_p: u64 = 0
     pub melee_anim_pawn3_p: u64 = 0
+    pub b_use_bp_should_deal_damage: bool = false
+    pub b_only_damage_pawns: bool = false
     pub melee_map_anim_pawn1_p: u64 = 0
     pub melee_map_anim_pawn3_p: u64 = 0
     pub melee_gps_anim_pawn1_p: u64 = 0
@@ -2143,12 +2445,15 @@ pub struct APrimalWeaponGPS {
 /// @derived ShooterGameServer.pdb APrimalWeaponGrapplingHook
 pub struct APrimalWeaponGrapplingHook {
     pub object_flags: u32 = 0
+    pub b_can_be_damaged: bool = false
     pub instigator: u64 = 0
     pub next_allowed_melee_time: f64 = 0.0
     pub b_allow_targeting_while_reloading: bool = false
     pub current_state: u32 = 0
     pub current_ammo: i32 = 0
+    pub b_use_bp_should_deal_damage: bool = false
     pub b_allow_targeting: bool = false
+    pub b_only_damage_pawns: bool = false
     pub instant_config_weapon_spread: f32 = 0.0
     pub instant_config_firing_spread_increment: f32 = 0.0
     pub instant_config_firing_spread_max: f32 = 0.0
@@ -2159,13 +2464,16 @@ pub struct APrimalWeaponGrapplingHook {
 /// @derived ShooterGameServer.pdb APrimalWeaponGrenade
 pub struct APrimalWeaponGrenade {
     pub object_flags: u32 = 0
+    pub b_can_be_damaged: bool = false
     pub next_allowed_melee_time: f64 = 0.0
     pub b_allow_targeting_while_reloading: bool = false
     pub b_bp_use_targeting_events: bool = false
     pub current_state: u32 = 0
     pub current_ammo: i32 = 0
+    pub b_use_bp_should_deal_damage: bool = false
     pub b_use_bp_is_valid_unstasis_actor: bool = false
     pub b_allow_targeting: bool = false
+    pub b_only_damage_pawns: bool = false
     pub b_use_bp_prevent_switching_weapon: bool = false
     pub instant_config_weapon_spread: f32 = 0.0
     pub instant_config_firing_spread_increment: f32 = 0.0
@@ -2179,17 +2487,21 @@ pub struct APrimalWeaponGrenade {
 /// @derived ShooterGameServer.pdb APrimalWeaponUncookGrenade
 pub struct APrimalWeaponUncookGrenade {
     pub object_flags: u32 = 0
+    pub b_can_be_damaged: bool = false
     pub next_allowed_melee_time: f64 = 0.0
     pub b_allow_targeting_while_reloading: bool = false
     pub current_state: u32 = 0
     pub current_ammo: i32 = 0
+    pub b_use_bp_should_deal_damage: bool = false
     pub b_allow_targeting: bool = false
+    pub b_only_damage_pawns: bool = false
     pub b_allow_targeting_during_melee_swing: bool = false
 }
 
 /// @derived ShooterGameServer.pdb APrimalWheeledVehicleCharacter
 pub struct APrimalWheeledVehicleCharacter {
     pub object_flags: u32 = 0
+    pub internal_index: i32 = 0
     pub b_prevent_character_basing: bool = false
     pub role: u8 = 0
     pub targeting_team: i32 = 0
@@ -2198,12 +2510,18 @@ pub struct APrimalWheeledVehicleCharacter {
     pub character_movement_object: u64 = 0
     pub buffs: Vec<u64> = []
     pub buffs_count: i32 = 0
+    pub start_dragging_time: f64 = 0.0
     pub b_is_sleeping: bool = false
     pub b_wants_to_run: bool = false
+    pub b_is_being_dragged: bool = false
     pub b_is_dragging: bool = false
     pub b_remote_running: bool = false
     pub b_can_run: bool = false
+    pub b_is_carried: bool = false
+    pub b_is_immobilized: bool = false
     pub b_is_dead: bool = false
+    pub b_can_drag: bool = false
+    pub b_can_be_dragged: bool = false
     pub b_uses_running_animation: bool = false
     pub b_only_allow_running_while_flying: bool = false
     pub b_orbit_camera: bool = false
@@ -2211,12 +2529,19 @@ pub struct APrimalWheeledVehicleCharacter {
     pub b_is_running_check_ignore_velocity: bool = false
     pub b_is_playing_low_health_anim: bool = false
     pub b_allow_running_while_swimming: bool = false
+    pub b_use_bp_notify_bumped_by_pawn: bool = false
+    pub b_use_bp_notify_bumped_pawn: bool = false
+    pub b_is_mounted: bool = false
     pub b_only_has_running_animation_when_walking: bool = false
     pub b_allow_run: bool = false
+    pub carrying_dino_object_index: i32 = 0
+    pub carrying_dino_object_serial_number: i32 = 0
+    pub b_in_ragdoll: bool = false
     pub b_prevent_running_while_walking: bool = false
     pub b_flying_or_water_dino_prevent_backwards_run: bool = false
     pub b_use_bp_can_be_base_for_character: bool = false
     pub running_speed_modifier: f32 = 0.0
+    pub drag_weight: f32 = 0.0
     pub client_rotation_interp_speed: f32 = 0.0
     pub current_aim_rot_yaw: f32 = 0.0
     pub my_character_status_component: u64 = 0
@@ -2225,11 +2550,22 @@ pub struct APrimalWheeledVehicleCharacter {
     pub run_min_velocity_rot_dot: f32 = 0.0
     pub rider_object_index: i32 = 0
     pub rider_object_serial_number: i32 = 0
+    pub carried_character_object_index: i32 = 0
+    pub carried_character_object_serial_number: i32 = 0
     pub b_is_charging: bool = false
     pub b_is_flying: bool = false
     pub b_has_rider: bool = false
+    pub b_target_everything: bool = false
+    pub b_prevent_basing_when_untamed: bool = false
+    pub b_force_always_allow_basing: bool = false
+    pub b_supports_saddle_structures: bool = false
+    pub b_is_baby: bool = false
+    pub baby_age: f32 = 0.0
     pub play_anim_below_health: u64 = 0
+    pub saddle_struct_saddle: u64 = 0
     pub flying_run_speed_modifier: f32 = 0.0
+    pub baby_scale: f32 = 0.0
+    pub b_use_bp_can_drag_character: bool = false
     pub b_use_bp_modify_desired_rotation: bool = false
     pub b_is_latched: bool = false
     pub b_allow_mounted_weaponry: bool = false
@@ -2284,14 +2620,17 @@ pub struct ASOTFNotification {
 pub struct AShooterCharacter {
     pub object_flags: u32 = 0
     pub outer: u64 = 0
+    pub b_stasised: bool = false
     pub b_force_allow_net_multicast: bool = false
     pub remote_role: u8 = 0
     pub owner: u64 = 0
     pub role: u8 = 0
+    pub b_pending_kill_pending: bool = false
     pub targeting_team: i32 = 0
     pub root_component: u64 = 0
     pub player_state: u64 = 0
     pub controller: u64 = 0
+    pub mesh_object: u64 = 0
     pub character_movement_object: u64 = 0
     pub b_is_crouched: bool = false
     pub b_is_prone: bool = false
@@ -2315,12 +2654,15 @@ pub struct AShooterCharacter {
     pub b_uses_running_animation: bool = false
     pub b_current_frame_anim_prevent_input: bool = false
     pub current_frame_anim_prevent_input: i32 = 0
+    pub b_sleeping_use_ragdoll: bool = false
     pub b_is_amphibious: bool = false
     pub b_use_amphibious_targeting: bool = false
     pub b_is_water_dino: bool = false
     pub b_is_running_check_ignore_velocity: bool = false
     pub b_is_playing_low_health_anim: bool = false
     pub b_allow_running_while_swimming: bool = false
+    pub b_use_bp_notify_bumped_by_pawn: bool = false
+    pub b_use_bp_notify_bumped_pawn: bool = false
     pub b_is_mounted: bool = false
     pub b_only_has_running_animation_when_walking: bool = false
     pub b_prevent_targeting_and_movement: bool = false
@@ -2329,15 +2671,22 @@ pub struct AShooterCharacter {
     pub carrying_dino_object_serial_number: i32 = 0
     pub b_in_ragdoll: bool = false
     pub b_can_land_on_water: bool = false
+    pub b_use_bp_on_anim_played_notify: bool = false
+    pub b_use_bp_allow_play_montage: bool = false
+    pub last_ik_update_time: f64 = 0.0
     pub running_speed_modifier: f32 = 0.0
+    pub death_anim: u64 = 0
     pub mounted_dino_object_index: i32 = 0
     pub mounted_dino_object_serial_number: i32 = 0
+    pub drag_weight: f32 = 0.0
     pub kill_xp_base: f32 = 0.0
     pub my_character_status_component: u64 = 0
     pub my_inventory_component: u64 = 0
     pub animations_prevent_input: Vec<u64> = []
     pub animations_prevent_input_count: i32 = 0
     pub max_cursor_hud_distance: f32 = 0.0
+    pub mesh_stop_force_updating_at_time: f64 = 0.0
+    pub reload_ballista_animation: u64 = 0
     pub current_voice_mode_as_u_int32: u32 = 0
     pub voice_mode_for_culling_tests: u32 = 0
     pub current_voice_mode: u32 = 0
@@ -2530,6 +2879,16 @@ pub struct AShooterHUD {
     pub last_torpidity_increase_time: f64 = 0.0
 }
 
+/// @derived ShooterGameServer.pdb AShooterPlayerCameraManager
+pub struct AShooterPlayerCameraManager {
+    pub class: u64 = 0
+    pub camera_cache_pov_location_x: f32 = 0.0
+    pub camera_cache_pov_location_y: f32 = 0.0
+    pub camera_cache_pov_location_z: f32 = 0.0
+    pub camera_cache_pov_rotation_pitch: f32 = 0.0
+    pub camera_cache_pov_rotation_yaw: f32 = 0.0
+}
+
 /// @derived ShooterGameServer.pdb AShooterPlayerController
 pub struct AShooterPlayerController {
     pub object_flags: u32 = 0
@@ -2539,10 +2898,15 @@ pub struct AShooterPlayerController {
     pub targeting_team: i32 = 0
     pub player_state: u64 = 0
     pub pawn: u64 = 0
+    pub control_rotation_pitch: f32 = 0.0
+    pub control_rotation_yaw: f32 = 0.0
     pub player: u64 = 0
     pub my_hud: u64 = 0
+    pub player_camera_manager: u64 = 0
+    pub b_cinematic_mode: bool = false
     pub b_is_admin: bool = false
     pub net_connection: u64 = 0
+    pub b_allow_game_actions: bool = false
     pub b_infinite_ammo: bool = false
     pub last_controlled_player_character_object_index: i32 = 0
     pub last_controlled_player_character_object_serial_number: i32 = 0
@@ -2603,6 +2967,8 @@ pub struct AShooterProjectile {
 
 /// @derived ShooterGameServer.pdb AShooterProjectile_Swarm
 pub struct AShooterProjectile_Swarm {
+    pub object_flags: u32 = 0
+    pub b_use_bp_ignore_radial_damage_victim: bool = false
     pub swarm_data: Vec<FBoid> = []
     pub swarm_data_data: u64 = 0
     pub swarm_data_count: i32 = 0
@@ -2617,6 +2983,7 @@ pub struct AShooterWeapon {
     pub remote_role: u8 = 0
     pub owner: u64 = 0
     pub role: u8 = 0
+    pub b_can_be_damaged: bool = false
     pub override_rider_anim_sequence_from: Vec<u64> = []
     pub override_rider_anim_sequence_from_count: i32 = 0
     pub override_rider_anim_sequence_to: Vec<u64> = []
@@ -2695,6 +3062,7 @@ pub struct AShooterWeapon_Activated {
     pub b_force_allow_net_multicast: bool = false
     pub remote_role: u8 = 0
     pub role: u8 = 0
+    pub b_can_be_damaged: bool = false
     pub next_allowed_melee_time: f64 = 0.0
     pub my_pawn: u64 = 0
     pub b_allow_targeting_while_reloading: bool = false
@@ -2715,17 +3083,24 @@ pub struct AShooterWeapon_Activated {
 /// @derived ShooterGameServer.pdb AShooterWeapon_ChainSaw
 pub struct AShooterWeapon_ChainSaw {
     pub object_flags: u32 = 0
+    pub b_can_be_damaged: bool = false
     pub next_allowed_melee_time: f64 = 0.0
     pub b_allow_targeting_while_reloading: bool = false
     pub current_state: u32 = 0
     pub current_ammo: i32 = 0
+    pub b_use_bp_should_deal_damage: bool = false
     pub b_allow_targeting: bool = false
+    pub b_only_damage_pawns: bool = false
     pub b_allow_targeting_during_melee_swing: bool = false
 }
 
 /// @derived ShooterGameServer.pdb AShooterWeapon_Climb
 pub struct AShooterWeapon_Climb {
+    pub object_flags: u32 = 0
+    pub b_can_be_damaged: bool = false
     pub my_pawn: u64 = 0
+    pub b_use_bp_should_deal_damage: bool = false
+    pub b_only_damage_pawns: bool = false
     pub b_climbing_left_arm: bool = false
     pub server_current_climbing_type: u8 = 0
     pub server_current_climbing_direction_x: f32 = 0.0
@@ -2738,11 +3113,14 @@ pub struct AShooterWeapon_FlameThrower {
     pub object_flags: u32 = 0
     pub b_force_allow_net_multicast: bool = false
     pub remote_role: u8 = 0
+    pub b_can_be_damaged: bool = false
     pub next_allowed_melee_time: f64 = 0.0
     pub b_allow_targeting_while_reloading: bool = false
     pub current_state: u32 = 0
     pub current_ammo: i32 = 0
+    pub b_use_bp_should_deal_damage: bool = false
     pub b_allow_targeting: bool = false
+    pub b_only_damage_pawns: bool = false
     pub instant_config_weapon_spread: f32 = 0.0
     pub instant_config_firing_spread_increment: f32 = 0.0
     pub instant_config_firing_spread_max: f32 = 0.0
@@ -2760,6 +3138,7 @@ pub struct AShooterWeapon_Instant {
     pub b_force_allow_net_multicast: bool = false
     pub remote_role: u8 = 0
     pub role: u8 = 0
+    pub b_can_be_damaged: bool = false
     pub next_allowed_melee_time: f64 = 0.0
     pub my_pawn: u64 = 0
     pub b_allow_targeting_while_reloading: bool = false
@@ -2787,12 +3166,17 @@ pub struct AShooterWeapon_Instant {
 
 /// @derived ShooterGameServer.pdb AShooterWeapon_InstantCharging
 pub struct AShooterWeapon_InstantCharging {
+    pub object_flags: u32 = 0
+    pub b_can_be_damaged: bool = false
+    pub b_use_bp_should_deal_damage: bool = false
+    pub b_only_damage_pawns: bool = false
     pub charge_start_time: f64 = 0.0
 }
 
 /// @derived ShooterGameServer.pdb AShooterWeapon_InstantPenetrating
 pub struct AShooterWeapon_InstantPenetrating {
     pub object_flags: u32 = 0
+    pub b_can_be_damaged: bool = false
     pub my_pawn: u64 = 0
     pub b_has_toggleable_accessory: bool = false
     pub b_use_bp_can_toggle_accessory: bool = false
@@ -2813,6 +3197,7 @@ pub struct AShooterWeapon_InstantPenetrating {
 /// @derived ShooterGameServer.pdb AShooterWeapon_Melee
 pub struct AShooterWeapon_Melee {
     pub object_flags: u32 = 0
+    pub b_can_be_damaged: bool = false
     pub next_allowed_melee_time: f64 = 0.0
     pub b_allow_targeting_while_reloading: bool = false
     pub current_state: u32 = 0
@@ -2836,8 +3221,13 @@ pub struct AShooterWeapon_Melee {
 /// @derived ShooterGameServer.pdb AShooterWeapon_MeleeLock
 pub struct AShooterWeapon_MeleeLock {
     pub object_flags: u32 = 0
+    pub b_can_be_damaged: bool = false
     pub b_use_bp_should_deal_damage: bool = false
     pub b_only_damage_pawns: bool = false
+    pub lock_value: f32 = 0.0
+    pub animation_rate_curve: u8 = 0
+    pub min_animation_rate: f32 = 0.0
+    pub max_animation_rate: f32 = 0.0
     pub min_pull_distance: f32 = 0.0
     pub max_pull_distance: f32 = 0.0
     pub target_angle: f32 = 0.0
@@ -2848,8 +3238,11 @@ pub struct AShooterWeapon_MeleeLock {
 /// @derived ShooterGameServer.pdb AShooterWeapon_Placer
 pub struct AShooterWeapon_Placer {
     pub object_flags: u32 = 0
+    pub b_can_be_damaged: bool = false
     pub b_hide_left_arm_fpv: bool = false
     pub current_ammo_in_clip: i32 = 0
+    pub b_use_bp_should_deal_damage: bool = false
+    pub b_only_damage_pawns: bool = false
     pub instant_config_weapon_spread: f32 = 0.0
     pub instant_config_firing_spread_increment: f32 = 0.0
     pub instant_config_firing_spread_max: f32 = 0.0
@@ -2864,13 +3257,17 @@ pub struct AShooterWeapon_PlacerTransGPS {
     pub remote_role: u8 = 0
     pub owner: u64 = 0
     pub role: u8 = 0
+    pub b_can_be_damaged: bool = false
     pub my_pawn: u64 = 0
+    pub b_use_bp_should_deal_damage: bool = false
+    pub b_only_damage_pawns: bool = false
     pub b_show_transponders_info: bool = false
 }
 
 /// @derived ShooterGameServer.pdb AShooterWeapon_Projectile
 pub struct AShooterWeapon_Projectile {
     pub object_flags: u32 = 0
+    pub b_can_be_damaged: bool = false
     pub next_allowed_melee_time: f64 = 0.0
     pub b_allow_targeting_while_reloading: bool = false
     pub b_bp_use_targeting_events: bool = false
@@ -2880,8 +3277,10 @@ pub struct AShooterWeapon_Projectile {
     pub b_use_bp_can_toggle_accessory: bool = false
     pub b_is_accessory_active: bool = false
     pub b_can_accessory_be_set_on: bool = false
+    pub b_use_bp_should_deal_damage: bool = false
     pub b_use_can_accessory_be_set_on: bool = false
     pub b_allow_targeting: bool = false
+    pub b_only_damage_pawns: bool = false
     pub b_use_bp_prevent_switching_weapon: bool = false
     pub instant_config_weapon_spread: f32 = 0.0
     pub instant_config_firing_spread_increment: f32 = 0.0
@@ -2891,6 +3290,14 @@ pub struct AShooterWeapon_Projectile {
     pub b_has_locked_target: bool = false
     pub lock_on_actor_object_index: i32 = 0
     pub lock_on_actor_object_serial_number: i32 = 0
+}
+
+/// @derived ShooterGameServer.pdb AShooterWeapon_Whip
+pub struct AShooterWeapon_Whip {
+    pub object_flags: u32 = 0
+    pub b_can_be_damaged: bool = false
+    pub b_use_bp_should_deal_damage: bool = false
+    pub b_only_damage_pawns: bool = false
 }
 
 /// @derived ShooterGameServer.pdb ATestBeaconClient
@@ -2905,16 +3312,46 @@ pub struct ATestBeaconClient {
 /// @derived ShooterGameServer.pdb AVRMainBoss_Character
 pub struct AVRMainBoss_Character {
     pub object_flags: u32 = 0
+    pub internal_index: i32 = 0
+    pub b_prevent_character_basing: bool = false
     pub b_prevent_saving: bool = false
     pub targeting_team: i32 = 0
+    pub controller: u64 = 0
+    pub buffs: Vec<u64> = []
+    pub buffs_count: i32 = 0
+    pub start_dragging_time: f64 = 0.0
     pub b_is_sleeping: bool = false
+    pub b_is_being_dragged: bool = false
+    pub b_is_carried: bool = false
+    pub b_is_immobilized: bool = false
     pub b_is_dead: bool = false
+    pub b_can_drag: bool = false
+    pub b_can_be_dragged: bool = false
+    pub b_use_bp_notify_bumped_by_pawn: bool = false
+    pub b_use_bp_notify_bumped_pawn: bool = false
+    pub b_is_mounted: bool = false
+    pub carrying_dino_object_index: i32 = 0
+    pub carrying_dino_object_serial_number: i32 = 0
+    pub b_in_ragdoll: bool = false
+    pub drag_weight: f32 = 0.0
+    pub my_character_status_component: u64 = 0
     pub hud_overlay_tool_tip_widget_class: u64 = 0
+    pub carried_character_object_index: i32 = 0
+    pub carried_character_object_serial_number: i32 = 0
     pub b_is_waking_tame: bool = false
     pub b_always_set_taming_team_on_item_add: bool = false
     pub b_can_be_tamed: bool = false
+    pub b_target_everything: bool = false
+    pub b_prevent_basing_when_untamed: bool = false
+    pub b_force_always_allow_basing: bool = false
+    pub b_supports_saddle_structures: bool = false
+    pub b_is_baby: bool = false
     pub b_use_bp_dino_tooltip_custom_progress_bar: bool = false
+    pub baby_age: f32 = 0.0
     pub taming_team_id: i32 = 0
+    pub saddle_struct_saddle: u64 = 0
+    pub baby_scale: f32 = 0.0
+    pub b_use_bp_can_drag_character: bool = false
     pub b_is_ocean_manager_dino: bool = false
     pub owner_mission: u64 = 0
     pub b_is_horde_dino: bool = false
@@ -2925,6 +3362,7 @@ pub struct ArkProgram {
     pub g_limit_structure_decays_per_frame: i32 = 1000
     pub g_cached_scalability_c_vars_detail_mode: i32 = -1
     pub override_cached_scalability_c_vars_detail_mode: i32 = -1
+    pub ghud_projection_force_center_screen: bool = false
     pub g_is_game_thread_id_initialized: bool = true
     pub g_is_console_server: bool = false
     pub g_is_garbage_collecting: bool = false
@@ -2935,6 +3373,9 @@ pub struct ArkProgram {
     pub g_engine: u64 = 0
     pub b_is_overriden: bool = false
     pub g_world_is_save_game: bool = false
+    pub g_force_camera_location_x: f32 = 0.0f32
+    pub g_force_camera_location_y: f32 = 0.0f32
+    pub g_force_camera_location_z: f32 = 0.0f32
     pub gu_object_array_obj_objects_objects: Vec<u64> = []
     pub gu_object_array_obj_objects_num_elements: i32 = 32768
     pub gu_object_array_master_serial_number_counter: i32 = 1048576
@@ -2947,6 +3388,26 @@ pub struct ArkProgram {
     pub saved_position: f32 = 0.0
     pub saved_owner: u64 = 0
     pub saved_interp_data: u64 = 0
+    pub static27144: u32 = 0
+    pub static27145: u64 = 0
+    pub static27146: u32 = 0
+    pub static27147: u64 = 0
+    pub static27173: u32 = 0
+    pub static27174: u64 = 0
+    pub static27711: u32 = 0
+    pub static27712: u64 = 0
+    pub exec_params_int_param1: i32 = 0
+    pub exec_params_int_param2: i32 = 0
+    pub exec_params_int_param3: i32 = 0
+    pub exec_params_float_param1: f32 = 0.0
+    pub exec_params_float_param2: f32 = 0.0
+    pub exec_params_float_param3: f32 = 0.0
+    pub exec_params_obj_param1: u64 = 0
+    pub exec_params_obj_param2: u64 = 0
+    pub exec_params_obj_param3: u64 = 0
+    pub exec_params_string_param1_data: u64 = 0
+    pub exec_params_string_param1_count: i32 = 0
+    pub exec_params_string_param1_room: i32 = 0
 }
 
 /// @derived ShooterGameServer.pdb FAbilityData
@@ -3359,7 +3820,11 @@ pub struct FNamedTeamDefinition {
 }
 
 /// @derived ShooterGameServer.pdb FNetExecParams
-pub struct FNetExecParams {}
+pub struct FNetExecParams {
+    pub int_param1: i32 = 0
+    pub int_param2: i32 = 0
+    pub float_param1: f32 = 0.0
+}
 
 /// @derived ShooterGameServer.pdb FNetworkGUID
 pub struct FNetworkGUID {}
@@ -3436,6 +3901,94 @@ pub struct FRotator {
     pub pitch: f32 = 0.0
     pub yaw: f32 = 0.0
     pub roll: f32 = 0.0
+}
+
+/// @derived ShooterGameServer.pdb FServerOptions
+pub struct FServerOptions {
+    pub max_structures_in_range_data: u64 = 0
+    pub max_structures_in_range_count: i32 = 0
+    pub difficulty_offset_data: u64 = 0
+    pub difficulty_offset_count: i32 = 0
+    pub global_voice_chat_data: u64 = 0
+    pub global_voice_chat_count: i32 = 0
+    pub proximity_chat_data: u64 = 0
+    pub proximity_chat_count: i32 = 0
+    pub no_tribute_downloads_data: u64 = 0
+    pub no_tribute_downloads_count: i32 = 0
+    pub allow_third_person_player_data: u64 = 0
+    pub allow_third_person_player_count: i32 = 0
+    pub always_notify_player_left_data: u64 = 0
+    pub always_notify_player_left_count: i32 = 0
+    pub dont_always_notify_player_joined_data: u64 = 0
+    pub dont_always_notify_player_joined_count: i32 = 0
+    pub server_hardcore_data: u64 = 0
+    pub server_hardcore_count: i32 = 0
+    pub server_pve_data: u64 = 0
+    pub server_pve_count: i32 = 0
+    pub server_crosshair_data: u64 = 0
+    pub server_crosshair_count: i32 = 0
+    pub server_force_no_hud_data: u64 = 0
+    pub server_force_no_hud_count: i32 = 0
+    pub show_map_player_location_data: u64 = 0
+    pub show_map_player_location_count: i32 = 0
+    pub server_password_data: u64 = 0
+    pub server_password_count: i32 = 0
+    pub server_admin_password_data: u64 = 0
+    pub server_admin_password_count: i32 = 0
+    pub spectator_password_data: u64 = 0
+    pub spectator_password_count: i32 = 0
+    pub day_cycle_speed_scale_data: u64 = 0
+    pub day_cycle_speed_scale_count: i32 = 0
+    pub day_time_speed_scale_data: u64 = 0
+    pub day_time_speed_scale_count: i32 = 0
+    pub night_time_speed_scale_data: u64 = 0
+    pub night_time_speed_scale_count: i32 = 0
+    pub dino_damage_multiplier_data: u64 = 0
+    pub dino_damage_multiplier_count: i32 = 0
+    pub player_damage_multiplier_data: u64 = 0
+    pub player_damage_multiplier_count: i32 = 0
+    pub structure_damage_multiplier_data: u64 = 0
+    pub structure_damage_multiplier_count: i32 = 0
+    pub player_resistance_multiplier_data: u64 = 0
+    pub player_resistance_multiplier_count: i32 = 0
+    pub dino_resistance_multiplier_data: u64 = 0
+    pub dino_resistance_multiplier_count: i32 = 0
+    pub structure_resistance_multiplier_data: u64 = 0
+    pub structure_resistance_multiplier_count: i32 = 0
+    pub xp_multiplier_data: u64 = 0
+    pub xp_multiplier_count: i32 = 0
+    pub taming_speed_multiplier_data: u64 = 0
+    pub taming_speed_multiplier_count: i32 = 0
+    pub harvest_amount_multiplier_data: u64 = 0
+    pub harvest_amount_multiplier_count: i32 = 0
+    pub player_character_water_drain_multiplier_data: u64 = 0
+    pub player_character_water_drain_multiplier_count: i32 = 0
+    pub player_character_food_drain_multiplier_data: u64 = 0
+    pub player_character_food_drain_multiplier_count: i32 = 0
+    pub dino_character_food_drain_multiplier_data: u64 = 0
+    pub dino_character_food_drain_multiplier_count: i32 = 0
+    pub player_character_stamina_drain_multiplier_data: u64 = 0
+    pub player_character_stamina_drain_multiplier_count: i32 = 0
+    pub dino_character_stamina_drain_multiplier_data: u64 = 0
+    pub dino_character_stamina_drain_multiplier_count: i32 = 0
+    pub player_character_health_recovery_multiplier_data: u64 = 0
+    pub player_character_health_recovery_multiplier_count: i32 = 0
+    pub dino_character_health_recovery_multiplier_data: u64 = 0
+    pub dino_character_health_recovery_multiplier_count: i32 = 0
+    pub dino_count_multiplier_data: u64 = 0
+    pub dino_count_multiplier_count: i32 = 0
+    pub harvest_health_multiplier_data: u64 = 0
+    pub harvest_health_multiplier_count: i32 = 0
+    pub pv_e_structure_decay_period_multiplier_data: u64 = 0
+    pub pv_e_structure_decay_period_multiplier_count: i32 = 0
+    pub resources_respawn_period_multiplier_data: u64 = 0
+    pub resources_respawn_period_multiplier_count: i32 = 0
+    pub enable_pv_p_gamma_data: u64 = 0
+    pub enable_pv_p_gamma_count: i32 = 0
+    pub disable_structure_decay_pv_e_data: u64 = 0
+    pub disable_structure_decay_pv_e_count: i32 = 0
+    pub allow_flyer_carry_pv_e_data: u64 = 0
+    pub allow_flyer_carry_pv_e_count: i32 = 0
 }
 
 /// @derived ShooterGameServer.pdb FSetElementId
@@ -3830,7 +4383,9 @@ pub struct TWeakObjectPtr_AShooterPlayerController_FWeakObjectPtr_FIndexToObject
 pub struct UActorComponent {
     pub object_flags: u32 = 0
     pub class: u64 = 0
+    pub b_has_been_created: bool = false
     pub b_always_replicate_property_conditional: bool = false
+    pub b_use_bp_on_component_destroyed: bool = false
     pub custom_tag: u64 = 0
     pub b_replicates: bool = false
 }
@@ -3854,6 +4409,7 @@ pub struct UAnimMontage {
     pub sequence_length: f32 = 0.0
     pub rate_scale: f32 = 0.0
     pub blend_out_time: f32 = 0.0
+    pub b_client_play_when_not_rendered: bool = false
 }
 
 /// @derived ShooterGameServer.pdb UAnimNotify
@@ -3868,7 +4424,43 @@ pub struct UAnimNotifyState {
 
 /// @derived ShooterGameServer.pdb UArrowComponent
 pub struct UArrowComponent {
+    pub component_to_world_rotation_x: f32 = 0.0
+    pub component_to_world_rotation_y: f32 = 0.0
+    pub component_to_world_rotation_z: f32 = 0.0
+    pub component_to_world_rotation_w: f32 = 0.0
+    pub component_to_world_translation_x: f32 = 0.0
+    pub component_to_world_translation_y: f32 = 0.0
+    pub component_to_world_translation_z: f32 = 0.0
+    pub component_to_world_translation_w: f32 = 0.0
+    pub component_to_world_scale3_d_x: f32 = 0.0
+    pub component_to_world_scale3_d_y: f32 = 0.0
+    pub component_to_world_scale3_d_z: f32 = 0.0
+    pub component_to_world_scale3_d_w: f32 = 0.0
+    pub b_absolute_location: bool = false
+    pub b_absolute_rotation: bool = false
+    pub b_absolute_scale: bool = false
+    pub attach_socket_name: u64 = 0
     pub arrow_size: f32 = 0.0
+}
+
+/// @derived ShooterGameServer.pdb UAtmosphericFogComponent
+pub struct UAtmosphericFogComponent {
+    pub component_to_world_rotation_x: f32 = 0.0
+    pub component_to_world_rotation_y: f32 = 0.0
+    pub component_to_world_rotation_z: f32 = 0.0
+    pub component_to_world_rotation_w: f32 = 0.0
+    pub component_to_world_translation_x: f32 = 0.0
+    pub component_to_world_translation_y: f32 = 0.0
+    pub component_to_world_translation_z: f32 = 0.0
+    pub component_to_world_translation_w: f32 = 0.0
+    pub component_to_world_scale3_d_x: f32 = 0.0
+    pub component_to_world_scale3_d_y: f32 = 0.0
+    pub component_to_world_scale3_d_z: f32 = 0.0
+    pub component_to_world_scale3_d_w: f32 = 0.0
+    pub b_absolute_location: bool = false
+    pub b_absolute_rotation: bool = false
+    pub b_absolute_scale: bool = false
+    pub attach_socket_name: u64 = 0
 }
 
 /// @derived ShooterGameServer.pdb UAudioComponent
@@ -3888,9 +4480,16 @@ pub struct UAudioComponent {
     pub component_to_world_scale3_d_y: f32 = 0.0
     pub component_to_world_scale3_d_z: f32 = 0.0
     pub component_to_world_scale3_d_w: f32 = 0.0
+    pub b_absolute_location: bool = false
+    pub b_absolute_rotation: bool = false
+    pub b_absolute_scale: bool = false
+    pub attach_socket_name: u64 = 0
     pub sound: u64 = 0
     pub b_preview_component: bool = false
 }
+
+/// @derived ShooterGameServer.pdb UBTDecorator_BlueprintBase
+pub struct UBTDecorator_BlueprintBase {}
 
 /// @derived ShooterGameServer.pdb UBeamWeaponComponent
 pub struct UBeamWeaponComponent {
@@ -3898,10 +4497,46 @@ pub struct UBeamWeaponComponent {
     pub b_has_cached_owner: bool = false
     pub cached_owner: u64 = 0
     pub world: u64 = 0
+    pub component_to_world_rotation_x: f32 = 0.0
+    pub component_to_world_rotation_y: f32 = 0.0
+    pub component_to_world_rotation_z: f32 = 0.0
+    pub component_to_world_rotation_w: f32 = 0.0
+    pub component_to_world_translation_x: f32 = 0.0
+    pub component_to_world_translation_y: f32 = 0.0
+    pub component_to_world_translation_z: f32 = 0.0
+    pub component_to_world_translation_w: f32 = 0.0
+    pub component_to_world_scale3_d_x: f32 = 0.0
+    pub component_to_world_scale3_d_y: f32 = 0.0
+    pub component_to_world_scale3_d_z: f32 = 0.0
+    pub component_to_world_scale3_d_w: f32 = 0.0
+    pub b_absolute_location: bool = false
+    pub b_absolute_rotation: bool = false
+    pub b_absolute_scale: bool = false
+    pub attach_socket_name: u64 = 0
     pub damage_type_class: u64 = 0
     pub start_time: f64 = 0.0
     pub is_firing: bool = false
     pub is_charging_up: bool = false
+}
+
+/// @derived ShooterGameServer.pdb UBillboardComponent
+pub struct UBillboardComponent {
+    pub component_to_world_rotation_x: f32 = 0.0
+    pub component_to_world_rotation_y: f32 = 0.0
+    pub component_to_world_rotation_z: f32 = 0.0
+    pub component_to_world_rotation_w: f32 = 0.0
+    pub component_to_world_translation_x: f32 = 0.0
+    pub component_to_world_translation_y: f32 = 0.0
+    pub component_to_world_translation_z: f32 = 0.0
+    pub component_to_world_translation_w: f32 = 0.0
+    pub component_to_world_scale3_d_x: f32 = 0.0
+    pub component_to_world_scale3_d_y: f32 = 0.0
+    pub component_to_world_scale3_d_z: f32 = 0.0
+    pub component_to_world_scale3_d_w: f32 = 0.0
+    pub b_absolute_location: bool = false
+    pub b_absolute_rotation: bool = false
+    pub b_absolute_scale: bool = false
+    pub attach_socket_name: u64 = 0
 }
 
 /// @derived ShooterGameServer.pdb UBodySetup
@@ -3913,9 +4548,22 @@ pub struct UBodySetup {
 
 /// @derived ShooterGameServer.pdb UBoxComponent
 pub struct UBoxComponent {
+    pub component_to_world_rotation_x: f32 = 0.0
+    pub component_to_world_rotation_y: f32 = 0.0
+    pub component_to_world_rotation_z: f32 = 0.0
+    pub component_to_world_rotation_w: f32 = 0.0
+    pub component_to_world_translation_x: f32 = 0.0
+    pub component_to_world_translation_y: f32 = 0.0
+    pub component_to_world_translation_z: f32 = 0.0
+    pub component_to_world_translation_w: f32 = 0.0
     pub component_to_world_scale3_d_x: f32 = 0.0
     pub component_to_world_scale3_d_y: f32 = 0.0
     pub component_to_world_scale3_d_z: f32 = 0.0
+    pub component_to_world_scale3_d_w: f32 = 0.0
+    pub b_absolute_location: bool = false
+    pub b_absolute_rotation: bool = false
+    pub b_absolute_scale: bool = false
+    pub attach_socket_name: u64 = 0
     pub box_extent_x: f32 = 0.0
     pub box_extent_y: f32 = 0.0
     pub box_extent_z: f32 = 0.0
@@ -3923,11 +4571,33 @@ pub struct UBoxComponent {
 
 /// @derived ShooterGameServer.pdb UBoxReflectionCaptureComponent
 pub struct UBoxReflectionCaptureComponent {
+    pub component_to_world_rotation_x: f32 = 0.0
+    pub component_to_world_rotation_y: f32 = 0.0
+    pub component_to_world_rotation_z: f32 = 0.0
+    pub component_to_world_rotation_w: f32 = 0.0
+    pub component_to_world_translation_x: f32 = 0.0
+    pub component_to_world_translation_y: f32 = 0.0
+    pub component_to_world_translation_z: f32 = 0.0
+    pub component_to_world_translation_w: f32 = 0.0
     pub component_to_world_scale3_d_x: f32 = 0.0
     pub component_to_world_scale3_d_y: f32 = 0.0
     pub component_to_world_scale3_d_z: f32 = 0.0
+    pub component_to_world_scale3_d_w: f32 = 0.0
+    pub b_absolute_location: bool = false
+    pub b_absolute_rotation: bool = false
+    pub b_absolute_scale: bool = false
+    pub attach_socket_name: u64 = 0
     pub box_transition_distance: f32 = 0.0
     pub preview_capture_box: u64 = 0
+}
+
+/// @derived ShooterGameServer.pdb UBrainComponent
+pub struct UBrainComponent {
+    pub messages_to_process_data: u64 = 0
+    pub messages_to_process_count: i32 = 0
+    pub messages_to_process_room: i32 = 0
+    pub message_observers: Vec<u64> = []
+    pub message_observers_count: i32 = 0
 }
 
 /// @derived ShooterGameServer.pdb UBrushComponent
@@ -3939,6 +4609,7 @@ pub struct UBrushComponent {
     pub component_to_world_translation_x: f32 = 0.0
     pub component_to_world_translation_y: f32 = 0.0
     pub component_to_world_translation_z: f32 = 0.0
+    pub component_to_world_translation_w: f32 = 0.0
     pub component_to_world_scale3_d_x: f32 = 0.0
     pub component_to_world_scale3_d_y: f32 = 0.0
     pub component_to_world_scale3_d_z: f32 = 0.0
@@ -3953,6 +4624,26 @@ pub struct UBrushComponent {
     pub pre_pivot_z: f32 = 0.0
 }
 
+/// @derived ShooterGameServer.pdb UCameraComponent
+pub struct UCameraComponent {
+    pub component_to_world_rotation_x: f32 = 0.0
+    pub component_to_world_rotation_y: f32 = 0.0
+    pub component_to_world_rotation_z: f32 = 0.0
+    pub component_to_world_rotation_w: f32 = 0.0
+    pub component_to_world_translation_x: f32 = 0.0
+    pub component_to_world_translation_y: f32 = 0.0
+    pub component_to_world_translation_z: f32 = 0.0
+    pub component_to_world_translation_w: f32 = 0.0
+    pub component_to_world_scale3_d_x: f32 = 0.0
+    pub component_to_world_scale3_d_y: f32 = 0.0
+    pub component_to_world_scale3_d_z: f32 = 0.0
+    pub component_to_world_scale3_d_w: f32 = 0.0
+    pub b_absolute_location: bool = false
+    pub b_absolute_rotation: bool = false
+    pub b_absolute_scale: bool = false
+    pub attach_socket_name: u64 = 0
+}
+
 /// @derived ShooterGameServer.pdb UCapsuleComponent
 pub struct UCapsuleComponent {
     pub component_to_world_rotation_x: f32 = 0.0
@@ -3962,9 +4653,15 @@ pub struct UCapsuleComponent {
     pub component_to_world_translation_x: f32 = 0.0
     pub component_to_world_translation_y: f32 = 0.0
     pub component_to_world_translation_z: f32 = 0.0
+    pub component_to_world_translation_w: f32 = 0.0
     pub component_to_world_scale3_d_x: f32 = 0.0
     pub component_to_world_scale3_d_y: f32 = 0.0
     pub component_to_world_scale3_d_z: f32 = 0.0
+    pub component_to_world_scale3_d_w: f32 = 0.0
+    pub b_absolute_location: bool = false
+    pub b_absolute_rotation: bool = false
+    pub b_absolute_scale: bool = false
+    pub attach_socket_name: u64 = 0
     pub capsule_half_height: f32 = 0.0
     pub capsule_radius: f32 = 0.0
 }
@@ -4036,6 +4733,26 @@ pub struct UCharacterMovementComponent {
 /// @derived ShooterGameServer.pdb UCheatManager
 pub struct UCheatManager {}
 
+/// @derived ShooterGameServer.pdb UChildActorComponent
+pub struct UChildActorComponent {
+    pub component_to_world_rotation_x: f32 = 0.0
+    pub component_to_world_rotation_y: f32 = 0.0
+    pub component_to_world_rotation_z: f32 = 0.0
+    pub component_to_world_rotation_w: f32 = 0.0
+    pub component_to_world_translation_x: f32 = 0.0
+    pub component_to_world_translation_y: f32 = 0.0
+    pub component_to_world_translation_z: f32 = 0.0
+    pub component_to_world_translation_w: f32 = 0.0
+    pub component_to_world_scale3_d_x: f32 = 0.0
+    pub component_to_world_scale3_d_y: f32 = 0.0
+    pub component_to_world_scale3_d_z: f32 = 0.0
+    pub component_to_world_scale3_d_w: f32 = 0.0
+    pub b_absolute_location: bool = false
+    pub b_absolute_rotation: bool = false
+    pub b_absolute_scale: bool = false
+    pub attach_socket_name: u64 = 0
+}
+
 /// @derived ShooterGameServer.pdb UChildConnection
 pub struct UChildConnection {
     pub state: u32 = 0
@@ -4045,6 +4762,47 @@ pub struct UChildConnection {
 pub struct UClass {
     pub class: u64 = 0
     pub super_struct: u64 = 0
+}
+
+/// @derived ShooterGameServer.pdb UControlPointMeshComponent
+pub struct UControlPointMeshComponent {
+    pub component_to_world_rotation_x: f32 = 0.0
+    pub component_to_world_rotation_y: f32 = 0.0
+    pub component_to_world_rotation_z: f32 = 0.0
+    pub component_to_world_rotation_w: f32 = 0.0
+    pub component_to_world_translation_x: f32 = 0.0
+    pub component_to_world_translation_y: f32 = 0.0
+    pub component_to_world_translation_z: f32 = 0.0
+    pub component_to_world_translation_w: f32 = 0.0
+    pub component_to_world_scale3_d_x: f32 = 0.0
+    pub component_to_world_scale3_d_y: f32 = 0.0
+    pub component_to_world_scale3_d_z: f32 = 0.0
+    pub component_to_world_scale3_d_w: f32 = 0.0
+    pub b_absolute_location: bool = false
+    pub b_absolute_rotation: bool = false
+    pub b_absolute_scale: bool = false
+    pub attach_socket_name: u64 = 0
+    pub static_mesh: u64 = 0
+}
+
+/// @derived ShooterGameServer.pdb UCustomMeshComponent
+pub struct UCustomMeshComponent {
+    pub component_to_world_rotation_x: f32 = 0.0
+    pub component_to_world_rotation_y: f32 = 0.0
+    pub component_to_world_rotation_z: f32 = 0.0
+    pub component_to_world_rotation_w: f32 = 0.0
+    pub component_to_world_translation_x: f32 = 0.0
+    pub component_to_world_translation_y: f32 = 0.0
+    pub component_to_world_translation_z: f32 = 0.0
+    pub component_to_world_translation_w: f32 = 0.0
+    pub component_to_world_scale3_d_x: f32 = 0.0
+    pub component_to_world_scale3_d_y: f32 = 0.0
+    pub component_to_world_scale3_d_z: f32 = 0.0
+    pub component_to_world_scale3_d_w: f32 = 0.0
+    pub b_absolute_location: bool = false
+    pub b_absolute_rotation: bool = false
+    pub b_absolute_scale: bool = false
+    pub attach_socket_name: u64 = 0
 }
 
 /// @derived ShooterGameServer.pdb UDecalComponent
@@ -4057,6 +4815,22 @@ pub struct UDecalComponent {
     pub cached_owner: u64 = 0
     pub b_render_state_created: bool = false
     pub world: u64 = 0
+    pub component_to_world_rotation_x: f32 = 0.0
+    pub component_to_world_rotation_y: f32 = 0.0
+    pub component_to_world_rotation_z: f32 = 0.0
+    pub component_to_world_rotation_w: f32 = 0.0
+    pub component_to_world_translation_x: f32 = 0.0
+    pub component_to_world_translation_y: f32 = 0.0
+    pub component_to_world_translation_z: f32 = 0.0
+    pub component_to_world_translation_w: f32 = 0.0
+    pub component_to_world_scale3_d_x: f32 = 0.0
+    pub component_to_world_scale3_d_y: f32 = 0.0
+    pub component_to_world_scale3_d_z: f32 = 0.0
+    pub component_to_world_scale3_d_w: f32 = 0.0
+    pub b_absolute_location: bool = false
+    pub b_absolute_rotation: bool = false
+    pub b_absolute_scale: bool = false
+    pub attach_socket_name: u64 = 0
     pub detail_mode: u8 = 0
 }
 
@@ -4081,6 +4855,15 @@ pub struct UDirectionalLightComponent {
     pub component_to_world_translation_x: f32 = 0.0
     pub component_to_world_translation_y: f32 = 0.0
     pub component_to_world_translation_z: f32 = 0.0
+    pub component_to_world_translation_w: f32 = 0.0
+    pub component_to_world_scale3_d_x: f32 = 0.0
+    pub component_to_world_scale3_d_y: f32 = 0.0
+    pub component_to_world_scale3_d_z: f32 = 0.0
+    pub component_to_world_scale3_d_w: f32 = 0.0
+    pub b_absolute_location: bool = false
+    pub b_absolute_rotation: bool = false
+    pub b_absolute_scale: bool = false
+    pub attach_socket_name: u64 = 0
 }
 
 /// @derived ShooterGameServer.pdb UDistributionFloatConstantCurve
@@ -4103,14 +4886,70 @@ pub struct UDistributionVectorUniformCurve {
     pub name: u64 = 0
 }
 
+/// @derived ShooterGameServer.pdb UDrawFrustumComponent
+pub struct UDrawFrustumComponent {
+    pub component_to_world_rotation_x: f32 = 0.0
+    pub component_to_world_rotation_y: f32 = 0.0
+    pub component_to_world_rotation_z: f32 = 0.0
+    pub component_to_world_rotation_w: f32 = 0.0
+    pub component_to_world_translation_x: f32 = 0.0
+    pub component_to_world_translation_y: f32 = 0.0
+    pub component_to_world_translation_z: f32 = 0.0
+    pub component_to_world_translation_w: f32 = 0.0
+    pub component_to_world_scale3_d_x: f32 = 0.0
+    pub component_to_world_scale3_d_y: f32 = 0.0
+    pub component_to_world_scale3_d_z: f32 = 0.0
+    pub component_to_world_scale3_d_w: f32 = 0.0
+    pub b_absolute_location: bool = false
+    pub b_absolute_rotation: bool = false
+    pub b_absolute_scale: bool = false
+    pub attach_socket_name: u64 = 0
+}
+
 /// @derived ShooterGameServer.pdb UDrawSphereComponent
 pub struct UDrawSphereComponent {
+    pub component_to_world_rotation_x: f32 = 0.0
+    pub component_to_world_rotation_y: f32 = 0.0
+    pub component_to_world_rotation_z: f32 = 0.0
+    pub component_to_world_rotation_w: f32 = 0.0
+    pub component_to_world_translation_x: f32 = 0.0
+    pub component_to_world_translation_y: f32 = 0.0
+    pub component_to_world_translation_z: f32 = 0.0
+    pub component_to_world_translation_w: f32 = 0.0
+    pub component_to_world_scale3_d_x: f32 = 0.0
+    pub component_to_world_scale3_d_y: f32 = 0.0
+    pub component_to_world_scale3_d_z: f32 = 0.0
+    pub component_to_world_scale3_d_w: f32 = 0.0
+    pub b_absolute_location: bool = false
+    pub b_absolute_rotation: bool = false
+    pub b_absolute_scale: bool = false
+    pub attach_socket_name: u64 = 0
     pub b_draw_only_if_selected: bool = false
     pub sphere_radius: f32 = 0.0
 }
 
 /// @derived ShooterGameServer.pdb UE4Function_Private::TFunctionRefAsserter<void___cdecl(void)>
 pub struct UE4Function_Private_TFunctionRefAsserter_void_cdecl_void {}
+
+/// @derived ShooterGameServer.pdb UEQSRenderingComponent
+pub struct UEQSRenderingComponent {
+    pub component_to_world_rotation_x: f32 = 0.0
+    pub component_to_world_rotation_y: f32 = 0.0
+    pub component_to_world_rotation_z: f32 = 0.0
+    pub component_to_world_rotation_w: f32 = 0.0
+    pub component_to_world_translation_x: f32 = 0.0
+    pub component_to_world_translation_y: f32 = 0.0
+    pub component_to_world_translation_z: f32 = 0.0
+    pub component_to_world_translation_w: f32 = 0.0
+    pub component_to_world_scale3_d_x: f32 = 0.0
+    pub component_to_world_scale3_d_y: f32 = 0.0
+    pub component_to_world_scale3_d_z: f32 = 0.0
+    pub component_to_world_scale3_d_w: f32 = 0.0
+    pub b_absolute_location: bool = false
+    pub b_absolute_rotation: bool = false
+    pub b_absolute_scale: bool = false
+    pub attach_socket_name: u64 = 0
+}
 
 /// @derived ShooterGameServer.pdb UEngine
 pub struct UEngine {
@@ -4129,6 +4968,22 @@ pub struct UExponentialHeightFogComponent {
     pub cached_owner: u64 = 0
     pub b_render_state_created: bool = false
     pub world: u64 = 0
+    pub component_to_world_rotation_x: f32 = 0.0
+    pub component_to_world_rotation_y: f32 = 0.0
+    pub component_to_world_rotation_z: f32 = 0.0
+    pub component_to_world_rotation_w: f32 = 0.0
+    pub component_to_world_translation_x: f32 = 0.0
+    pub component_to_world_translation_y: f32 = 0.0
+    pub component_to_world_translation_z: f32 = 0.0
+    pub component_to_world_translation_w: f32 = 0.0
+    pub component_to_world_scale3_d_x: f32 = 0.0
+    pub component_to_world_scale3_d_y: f32 = 0.0
+    pub component_to_world_scale3_d_z: f32 = 0.0
+    pub component_to_world_scale3_d_w: f32 = 0.0
+    pub b_absolute_location: bool = false
+    pub b_absolute_rotation: bool = false
+    pub b_absolute_scale: bool = false
+    pub attach_socket_name: u64 = 0
     pub detail_mode: u8 = 0
 }
 
@@ -4148,6 +5003,27 @@ pub struct UGameViewportClient {
     pub world: u64 = 0
 }
 
+/// @derived ShooterGameServer.pdb UGroundClutterComponent
+pub struct UGroundClutterComponent {
+    pub component_to_world_rotation_x: f32 = 0.0
+    pub component_to_world_rotation_y: f32 = 0.0
+    pub component_to_world_rotation_z: f32 = 0.0
+    pub component_to_world_rotation_w: f32 = 0.0
+    pub component_to_world_translation_x: f32 = 0.0
+    pub component_to_world_translation_y: f32 = 0.0
+    pub component_to_world_translation_z: f32 = 0.0
+    pub component_to_world_translation_w: f32 = 0.0
+    pub component_to_world_scale3_d_x: f32 = 0.0
+    pub component_to_world_scale3_d_y: f32 = 0.0
+    pub component_to_world_scale3_d_z: f32 = 0.0
+    pub component_to_world_scale3_d_w: f32 = 0.0
+    pub b_absolute_location: bool = false
+    pub b_absolute_rotation: bool = false
+    pub b_absolute_scale: bool = false
+    pub attach_socket_name: u64 = 0
+    pub static_mesh: u64 = 0
+}
+
 /// @derived ShooterGameServer.pdb UHexagonTradableOption
 pub struct UHexagonTradableOption {
     pub item_class_class: u64 = 0
@@ -4158,6 +5034,22 @@ pub struct UHexagonTradableOption {
 
 /// @derived ShooterGameServer.pdb UHierarchicalInstancedStaticMeshComponent
 pub struct UHierarchicalInstancedStaticMeshComponent {
+    pub component_to_world_rotation_x: f32 = 0.0
+    pub component_to_world_rotation_y: f32 = 0.0
+    pub component_to_world_rotation_z: f32 = 0.0
+    pub component_to_world_rotation_w: f32 = 0.0
+    pub component_to_world_translation_x: f32 = 0.0
+    pub component_to_world_translation_y: f32 = 0.0
+    pub component_to_world_translation_z: f32 = 0.0
+    pub component_to_world_translation_w: f32 = 0.0
+    pub component_to_world_scale3_d_x: f32 = 0.0
+    pub component_to_world_scale3_d_y: f32 = 0.0
+    pub component_to_world_scale3_d_z: f32 = 0.0
+    pub component_to_world_scale3_d_w: f32 = 0.0
+    pub b_absolute_location: bool = false
+    pub b_absolute_rotation: bool = false
+    pub b_absolute_scale: bool = false
+    pub attach_socket_name: u64 = 0
     pub static_mesh: u64 = 0
 }
 
@@ -4168,7 +5060,23 @@ pub struct UInstancedStaticMeshComponent {
     pub b_registered: bool = false
     pub b_has_cached_owner: bool = false
     pub cached_owner: u64 = 0
+    pub component_to_world_rotation_x: f32 = 0.0
+    pub component_to_world_rotation_y: f32 = 0.0
+    pub component_to_world_rotation_z: f32 = 0.0
+    pub component_to_world_rotation_w: f32 = 0.0
+    pub component_to_world_translation_x: f32 = 0.0
+    pub component_to_world_translation_y: f32 = 0.0
+    pub component_to_world_translation_z: f32 = 0.0
+    pub component_to_world_translation_w: f32 = 0.0
+    pub component_to_world_scale3_d_x: f32 = 0.0
+    pub component_to_world_scale3_d_y: f32 = 0.0
+    pub component_to_world_scale3_d_z: f32 = 0.0
+    pub component_to_world_scale3_d_w: f32 = 0.0
+    pub b_absolute_location: bool = false
+    pub b_absolute_rotation: bool = false
+    pub b_absolute_scale: bool = false
     pub mobility: u8 = 0
+    pub attach_socket_name: u64 = 0
     pub b_always_create_physics_state: bool = false
     pub b_light_as_if_static: bool = false
     pub body_instance_collision_enabled: u8 = 0
@@ -4187,8 +5095,126 @@ pub struct UInstancedStaticMeshComponent {
     pub instances_visibility_count: i32 = 0
 }
 
+/// @derived ShooterGameServer.pdb UInteractiveFoliageComponent
+pub struct UInteractiveFoliageComponent {
+    pub component_to_world_rotation_x: f32 = 0.0
+    pub component_to_world_rotation_y: f32 = 0.0
+    pub component_to_world_rotation_z: f32 = 0.0
+    pub component_to_world_rotation_w: f32 = 0.0
+    pub component_to_world_translation_x: f32 = 0.0
+    pub component_to_world_translation_y: f32 = 0.0
+    pub component_to_world_translation_z: f32 = 0.0
+    pub component_to_world_translation_w: f32 = 0.0
+    pub component_to_world_scale3_d_x: f32 = 0.0
+    pub component_to_world_scale3_d_y: f32 = 0.0
+    pub component_to_world_scale3_d_z: f32 = 0.0
+    pub component_to_world_scale3_d_w: f32 = 0.0
+    pub b_absolute_location: bool = false
+    pub b_absolute_rotation: bool = false
+    pub b_absolute_scale: bool = false
+    pub attach_socket_name: u64 = 0
+    pub static_mesh: u64 = 0
+}
+
+/// @derived ShooterGameServer.pdb ULandscapeComponent
+pub struct ULandscapeComponent {
+    pub component_to_world_rotation_x: f32 = 0.0
+    pub component_to_world_rotation_y: f32 = 0.0
+    pub component_to_world_rotation_z: f32 = 0.0
+    pub component_to_world_rotation_w: f32 = 0.0
+    pub component_to_world_translation_x: f32 = 0.0
+    pub component_to_world_translation_y: f32 = 0.0
+    pub component_to_world_translation_z: f32 = 0.0
+    pub component_to_world_translation_w: f32 = 0.0
+    pub component_to_world_scale3_d_x: f32 = 0.0
+    pub component_to_world_scale3_d_y: f32 = 0.0
+    pub component_to_world_scale3_d_z: f32 = 0.0
+    pub component_to_world_scale3_d_w: f32 = 0.0
+    pub b_absolute_location: bool = false
+    pub b_absolute_rotation: bool = false
+    pub b_absolute_scale: bool = false
+    pub attach_socket_name: u64 = 0
+}
+
+/// @derived ShooterGameServer.pdb ULandscapeGizmoRenderComponent
+pub struct ULandscapeGizmoRenderComponent {
+    pub component_to_world_rotation_x: f32 = 0.0
+    pub component_to_world_rotation_y: f32 = 0.0
+    pub component_to_world_rotation_z: f32 = 0.0
+    pub component_to_world_rotation_w: f32 = 0.0
+    pub component_to_world_translation_x: f32 = 0.0
+    pub component_to_world_translation_y: f32 = 0.0
+    pub component_to_world_translation_z: f32 = 0.0
+    pub component_to_world_translation_w: f32 = 0.0
+    pub component_to_world_scale3_d_x: f32 = 0.0
+    pub component_to_world_scale3_d_y: f32 = 0.0
+    pub component_to_world_scale3_d_z: f32 = 0.0
+    pub component_to_world_scale3_d_w: f32 = 0.0
+    pub b_absolute_location: bool = false
+    pub b_absolute_rotation: bool = false
+    pub b_absolute_scale: bool = false
+    pub attach_socket_name: u64 = 0
+}
+
 /// @derived ShooterGameServer.pdb ULandscapeHeightfieldCollisionComponent
-pub struct ULandscapeHeightfieldCollisionComponent {}
+pub struct ULandscapeHeightfieldCollisionComponent {
+    pub component_to_world_rotation_x: f32 = 0.0
+    pub component_to_world_rotation_y: f32 = 0.0
+    pub component_to_world_rotation_z: f32 = 0.0
+    pub component_to_world_rotation_w: f32 = 0.0
+    pub component_to_world_translation_x: f32 = 0.0
+    pub component_to_world_translation_y: f32 = 0.0
+    pub component_to_world_translation_z: f32 = 0.0
+    pub component_to_world_translation_w: f32 = 0.0
+    pub component_to_world_scale3_d_x: f32 = 0.0
+    pub component_to_world_scale3_d_y: f32 = 0.0
+    pub component_to_world_scale3_d_z: f32 = 0.0
+    pub component_to_world_scale3_d_w: f32 = 0.0
+    pub b_absolute_location: bool = false
+    pub b_absolute_rotation: bool = false
+    pub b_absolute_scale: bool = false
+    pub attach_socket_name: u64 = 0
+}
+
+/// @derived ShooterGameServer.pdb ULandscapeMeshCollisionComponent
+pub struct ULandscapeMeshCollisionComponent {
+    pub component_to_world_rotation_x: f32 = 0.0
+    pub component_to_world_rotation_y: f32 = 0.0
+    pub component_to_world_rotation_z: f32 = 0.0
+    pub component_to_world_rotation_w: f32 = 0.0
+    pub component_to_world_translation_x: f32 = 0.0
+    pub component_to_world_translation_y: f32 = 0.0
+    pub component_to_world_translation_z: f32 = 0.0
+    pub component_to_world_translation_w: f32 = 0.0
+    pub component_to_world_scale3_d_x: f32 = 0.0
+    pub component_to_world_scale3_d_y: f32 = 0.0
+    pub component_to_world_scale3_d_z: f32 = 0.0
+    pub component_to_world_scale3_d_w: f32 = 0.0
+    pub b_absolute_location: bool = false
+    pub b_absolute_rotation: bool = false
+    pub b_absolute_scale: bool = false
+    pub attach_socket_name: u64 = 0
+}
+
+/// @derived ShooterGameServer.pdb ULandscapeSplinesComponent
+pub struct ULandscapeSplinesComponent {
+    pub component_to_world_rotation_x: f32 = 0.0
+    pub component_to_world_rotation_y: f32 = 0.0
+    pub component_to_world_rotation_z: f32 = 0.0
+    pub component_to_world_rotation_w: f32 = 0.0
+    pub component_to_world_translation_x: f32 = 0.0
+    pub component_to_world_translation_y: f32 = 0.0
+    pub component_to_world_translation_z: f32 = 0.0
+    pub component_to_world_translation_w: f32 = 0.0
+    pub component_to_world_scale3_d_x: f32 = 0.0
+    pub component_to_world_scale3_d_y: f32 = 0.0
+    pub component_to_world_scale3_d_z: f32 = 0.0
+    pub component_to_world_scale3_d_w: f32 = 0.0
+    pub b_absolute_location: bool = false
+    pub b_absolute_rotation: bool = false
+    pub b_absolute_scale: bool = false
+    pub attach_socket_name: u64 = 0
+}
 
 /// @derived ShooterGameServer.pdb ULevel
 pub struct ULevel {
@@ -4212,16 +5238,97 @@ pub struct ULightComponent {
     pub component_to_world_translation_x: f32 = 0.0
     pub component_to_world_translation_y: f32 = 0.0
     pub component_to_world_translation_z: f32 = 0.0
+    pub component_to_world_translation_w: f32 = 0.0
+    pub component_to_world_scale3_d_x: f32 = 0.0
+    pub component_to_world_scale3_d_y: f32 = 0.0
+    pub component_to_world_scale3_d_z: f32 = 0.0
+    pub component_to_world_scale3_d_w: f32 = 0.0
+    pub b_absolute_location: bool = false
+    pub b_absolute_rotation: bool = false
+    pub b_absolute_scale: bool = false
+    pub attach_socket_name: u64 = 0
 }
 
 /// @derived ShooterGameServer.pdb ULightComponentBase
 pub struct ULightComponentBase {
+    pub component_to_world_rotation_x: f32 = 0.0
+    pub component_to_world_rotation_y: f32 = 0.0
+    pub component_to_world_rotation_z: f32 = 0.0
+    pub component_to_world_rotation_w: f32 = 0.0
+    pub component_to_world_translation_x: f32 = 0.0
+    pub component_to_world_translation_y: f32 = 0.0
+    pub component_to_world_translation_z: f32 = 0.0
+    pub component_to_world_translation_w: f32 = 0.0
+    pub component_to_world_scale3_d_x: f32 = 0.0
+    pub component_to_world_scale3_d_y: f32 = 0.0
+    pub component_to_world_scale3_d_z: f32 = 0.0
+    pub component_to_world_scale3_d_w: f32 = 0.0
+    pub b_absolute_location: bool = false
+    pub b_absolute_rotation: bool = false
+    pub b_absolute_scale: bool = false
+    pub attach_socket_name: u64 = 0
     pub detail_mode: u8 = 0
+}
+
+/// @derived ShooterGameServer.pdb ULineBatchComponent
+pub struct ULineBatchComponent {
+    pub component_to_world_rotation_x: f32 = 0.0
+    pub component_to_world_rotation_y: f32 = 0.0
+    pub component_to_world_rotation_z: f32 = 0.0
+    pub component_to_world_rotation_w: f32 = 0.0
+    pub component_to_world_translation_x: f32 = 0.0
+    pub component_to_world_translation_y: f32 = 0.0
+    pub component_to_world_translation_z: f32 = 0.0
+    pub component_to_world_translation_w: f32 = 0.0
+    pub component_to_world_scale3_d_x: f32 = 0.0
+    pub component_to_world_scale3_d_y: f32 = 0.0
+    pub component_to_world_scale3_d_z: f32 = 0.0
+    pub component_to_world_scale3_d_w: f32 = 0.0
+    pub b_absolute_location: bool = false
+    pub b_absolute_rotation: bool = false
+    pub b_absolute_scale: bool = false
+    pub attach_socket_name: u64 = 0
+}
+
+/// @derived ShooterGameServer.pdb UMaterialBillboardComponent
+pub struct UMaterialBillboardComponent {
+    pub component_to_world_rotation_x: f32 = 0.0
+    pub component_to_world_rotation_y: f32 = 0.0
+    pub component_to_world_rotation_z: f32 = 0.0
+    pub component_to_world_rotation_w: f32 = 0.0
+    pub component_to_world_translation_x: f32 = 0.0
+    pub component_to_world_translation_y: f32 = 0.0
+    pub component_to_world_translation_z: f32 = 0.0
+    pub component_to_world_translation_w: f32 = 0.0
+    pub component_to_world_scale3_d_x: f32 = 0.0
+    pub component_to_world_scale3_d_y: f32 = 0.0
+    pub component_to_world_scale3_d_z: f32 = 0.0
+    pub component_to_world_scale3_d_w: f32 = 0.0
+    pub b_absolute_location: bool = false
+    pub b_absolute_rotation: bool = false
+    pub b_absolute_scale: bool = false
+    pub attach_socket_name: u64 = 0
 }
 
 /// @derived ShooterGameServer.pdb UMeshComponent
 pub struct UMeshComponent {
     pub class: u64 = 0
+    pub component_to_world_rotation_x: f32 = 0.0
+    pub component_to_world_rotation_y: f32 = 0.0
+    pub component_to_world_rotation_z: f32 = 0.0
+    pub component_to_world_rotation_w: f32 = 0.0
+    pub component_to_world_translation_x: f32 = 0.0
+    pub component_to_world_translation_y: f32 = 0.0
+    pub component_to_world_translation_z: f32 = 0.0
+    pub component_to_world_translation_w: f32 = 0.0
+    pub component_to_world_scale3_d_x: f32 = 0.0
+    pub component_to_world_scale3_d_y: f32 = 0.0
+    pub component_to_world_scale3_d_z: f32 = 0.0
+    pub component_to_world_scale3_d_w: f32 = 0.0
+    pub b_absolute_location: bool = false
+    pub b_absolute_rotation: bool = false
+    pub b_absolute_scale: bool = false
+    pub attach_socket_name: u64 = 0
 }
 
 /// @derived ShooterGameServer.pdb UMovementComponent
@@ -4240,6 +5347,46 @@ pub struct UNavLinkCustomComponent {
     pub primary_component_tick_b_tick_even_when_paused: bool = false
 }
 
+/// @derived ShooterGameServer.pdb UNavLinkRenderingComponent
+pub struct UNavLinkRenderingComponent {
+    pub component_to_world_rotation_x: f32 = 0.0
+    pub component_to_world_rotation_y: f32 = 0.0
+    pub component_to_world_rotation_z: f32 = 0.0
+    pub component_to_world_rotation_w: f32 = 0.0
+    pub component_to_world_translation_x: f32 = 0.0
+    pub component_to_world_translation_y: f32 = 0.0
+    pub component_to_world_translation_z: f32 = 0.0
+    pub component_to_world_translation_w: f32 = 0.0
+    pub component_to_world_scale3_d_x: f32 = 0.0
+    pub component_to_world_scale3_d_y: f32 = 0.0
+    pub component_to_world_scale3_d_z: f32 = 0.0
+    pub component_to_world_scale3_d_w: f32 = 0.0
+    pub b_absolute_location: bool = false
+    pub b_absolute_rotation: bool = false
+    pub b_absolute_scale: bool = false
+    pub attach_socket_name: u64 = 0
+}
+
+/// @derived ShooterGameServer.pdb UNavMeshRenderingComponent
+pub struct UNavMeshRenderingComponent {
+    pub component_to_world_rotation_x: f32 = 0.0
+    pub component_to_world_rotation_y: f32 = 0.0
+    pub component_to_world_rotation_z: f32 = 0.0
+    pub component_to_world_rotation_w: f32 = 0.0
+    pub component_to_world_translation_x: f32 = 0.0
+    pub component_to_world_translation_y: f32 = 0.0
+    pub component_to_world_translation_z: f32 = 0.0
+    pub component_to_world_translation_w: f32 = 0.0
+    pub component_to_world_scale3_d_x: f32 = 0.0
+    pub component_to_world_scale3_d_y: f32 = 0.0
+    pub component_to_world_scale3_d_z: f32 = 0.0
+    pub component_to_world_scale3_d_w: f32 = 0.0
+    pub b_absolute_location: bool = false
+    pub b_absolute_rotation: bool = false
+    pub b_absolute_scale: bool = false
+    pub attach_socket_name: u64 = 0
+}
+
 /// @derived ShooterGameServer.pdb UNavMovementComponent
 pub struct UNavMovementComponent {
     pub updated_component: u64 = 0
@@ -4249,6 +5396,46 @@ pub struct UNavMovementComponent {
     pub nav_agent_props_agent_radius: f32 = 0.0
     pub nav_agent_props_agent_height: f32 = 0.0
     pub b_update_nav_agent_with_owners_collision: bool = false
+}
+
+/// @derived ShooterGameServer.pdb UNavTestRenderingComponent
+pub struct UNavTestRenderingComponent {
+    pub component_to_world_rotation_x: f32 = 0.0
+    pub component_to_world_rotation_y: f32 = 0.0
+    pub component_to_world_rotation_z: f32 = 0.0
+    pub component_to_world_rotation_w: f32 = 0.0
+    pub component_to_world_translation_x: f32 = 0.0
+    pub component_to_world_translation_y: f32 = 0.0
+    pub component_to_world_translation_z: f32 = 0.0
+    pub component_to_world_translation_w: f32 = 0.0
+    pub component_to_world_scale3_d_x: f32 = 0.0
+    pub component_to_world_scale3_d_y: f32 = 0.0
+    pub component_to_world_scale3_d_z: f32 = 0.0
+    pub component_to_world_scale3_d_w: f32 = 0.0
+    pub b_absolute_location: bool = false
+    pub b_absolute_rotation: bool = false
+    pub b_absolute_scale: bool = false
+    pub attach_socket_name: u64 = 0
+}
+
+/// @derived ShooterGameServer.pdb UNavigationGraphNodeComponent
+pub struct UNavigationGraphNodeComponent {
+    pub component_to_world_rotation_x: f32 = 0.0
+    pub component_to_world_rotation_y: f32 = 0.0
+    pub component_to_world_rotation_z: f32 = 0.0
+    pub component_to_world_rotation_w: f32 = 0.0
+    pub component_to_world_translation_x: f32 = 0.0
+    pub component_to_world_translation_y: f32 = 0.0
+    pub component_to_world_translation_z: f32 = 0.0
+    pub component_to_world_translation_w: f32 = 0.0
+    pub component_to_world_scale3_d_x: f32 = 0.0
+    pub component_to_world_scale3_d_y: f32 = 0.0
+    pub component_to_world_scale3_d_z: f32 = 0.0
+    pub component_to_world_scale3_d_w: f32 = 0.0
+    pub b_absolute_location: bool = false
+    pub b_absolute_rotation: bool = false
+    pub b_absolute_scale: bool = false
+    pub attach_socket_name: u64 = 0
 }
 
 /// @derived ShooterGameServer.pdb UNetConnection
@@ -4266,6 +5453,26 @@ pub struct UNetDriver {
 /// @derived ShooterGameServer.pdb UNewMissionModuleBase
 pub struct UNewMissionModuleBase {
     pub module_ended_before: bool = false
+}
+
+/// @derived ShooterGameServer.pdb UNiagaraComponent
+pub struct UNiagaraComponent {
+    pub component_to_world_rotation_x: f32 = 0.0
+    pub component_to_world_rotation_y: f32 = 0.0
+    pub component_to_world_rotation_z: f32 = 0.0
+    pub component_to_world_rotation_w: f32 = 0.0
+    pub component_to_world_translation_x: f32 = 0.0
+    pub component_to_world_translation_y: f32 = 0.0
+    pub component_to_world_translation_z: f32 = 0.0
+    pub component_to_world_translation_w: f32 = 0.0
+    pub component_to_world_scale3_d_x: f32 = 0.0
+    pub component_to_world_scale3_d_y: f32 = 0.0
+    pub component_to_world_scale3_d_z: f32 = 0.0
+    pub component_to_world_scale3_d_w: f32 = 0.0
+    pub b_absolute_location: bool = false
+    pub b_absolute_rotation: bool = false
+    pub b_absolute_scale: bool = false
+    pub attach_socket_name: u64 = 0
 }
 
 /// @derived ShooterGameServer.pdb UObject
@@ -4294,8 +5501,34 @@ pub struct UPaintingTexture {
 
 /// @derived ShooterGameServer.pdb UParticleSystemComponent
 pub struct UParticleSystemComponent {
+    pub component_to_world_rotation_x: f32 = 0.0
+    pub component_to_world_rotation_y: f32 = 0.0
+    pub component_to_world_rotation_z: f32 = 0.0
+    pub component_to_world_rotation_w: f32 = 0.0
+    pub component_to_world_translation_x: f32 = 0.0
+    pub component_to_world_translation_y: f32 = 0.0
+    pub component_to_world_translation_z: f32 = 0.0
+    pub component_to_world_translation_w: f32 = 0.0
+    pub component_to_world_scale3_d_x: f32 = 0.0
+    pub component_to_world_scale3_d_y: f32 = 0.0
+    pub component_to_world_scale3_d_z: f32 = 0.0
+    pub component_to_world_scale3_d_w: f32 = 0.0
+    pub b_absolute_location: bool = false
+    pub b_absolute_rotation: bool = false
+    pub b_absolute_scale: bool = false
+    pub attach_socket_name: u64 = 0
     pub instance_parameters: Vec<FParticleSysParam> = []
     pub instance_parameters_count: i32 = 0
+}
+
+/// @derived ShooterGameServer.pdb UPawnAction_BlueprintBase
+pub struct UPawnAction_BlueprintBase {
+    pub owner_component: u64 = 0
+}
+
+/// @derived ShooterGameServer.pdb UPawnActionsComponent
+pub struct UPawnActionsComponent {
+    pub controlled_pawn: u64 = 0
 }
 
 /// @derived ShooterGameServer.pdb UPhysicsAsset
@@ -4311,11 +5544,65 @@ pub struct UPhysicsAsset {
     pub body_setup_index_map_pairs_hash_size: i32 = 0
 }
 
-/// @derived ShooterGameServer.pdb UPlaneReflectionCaptureComponent
-pub struct UPlaneReflectionCaptureComponent {
+/// @derived ShooterGameServer.pdb UPhysicsConstraintComponent
+pub struct UPhysicsConstraintComponent {
+    pub component_to_world_rotation_x: f32 = 0.0
+    pub component_to_world_rotation_y: f32 = 0.0
+    pub component_to_world_rotation_z: f32 = 0.0
+    pub component_to_world_rotation_w: f32 = 0.0
+    pub component_to_world_translation_x: f32 = 0.0
+    pub component_to_world_translation_y: f32 = 0.0
+    pub component_to_world_translation_z: f32 = 0.0
+    pub component_to_world_translation_w: f32 = 0.0
+    pub component_to_world_scale3_d_x: f32 = 0.0
     pub component_to_world_scale3_d_y: f32 = 0.0
     pub component_to_world_scale3_d_z: f32 = 0.0
+    pub component_to_world_scale3_d_w: f32 = 0.0
+    pub b_absolute_location: bool = false
+    pub b_absolute_rotation: bool = false
+    pub b_absolute_scale: bool = false
+    pub attach_socket_name: u64 = 0
+}
+
+/// @derived ShooterGameServer.pdb UPhysicsThrusterComponent
+pub struct UPhysicsThrusterComponent {
+    pub component_to_world_rotation_x: f32 = 0.0
+    pub component_to_world_rotation_y: f32 = 0.0
+    pub component_to_world_rotation_z: f32 = 0.0
+    pub component_to_world_rotation_w: f32 = 0.0
+    pub component_to_world_translation_x: f32 = 0.0
+    pub component_to_world_translation_y: f32 = 0.0
+    pub component_to_world_translation_z: f32 = 0.0
+    pub component_to_world_translation_w: f32 = 0.0
+    pub component_to_world_scale3_d_x: f32 = 0.0
+    pub component_to_world_scale3_d_y: f32 = 0.0
+    pub component_to_world_scale3_d_z: f32 = 0.0
+    pub component_to_world_scale3_d_w: f32 = 0.0
+    pub b_absolute_location: bool = false
+    pub b_absolute_rotation: bool = false
+    pub b_absolute_scale: bool = false
+    pub attach_socket_name: u64 = 0
+}
+
+/// @derived ShooterGameServer.pdb UPlaneReflectionCaptureComponent
+pub struct UPlaneReflectionCaptureComponent {
+    pub component_to_world_rotation_x: f32 = 0.0
+    pub component_to_world_rotation_y: f32 = 0.0
+    pub component_to_world_rotation_z: f32 = 0.0
+    pub component_to_world_rotation_w: f32 = 0.0
+    pub component_to_world_translation_x: f32 = 0.0
+    pub component_to_world_translation_y: f32 = 0.0
+    pub component_to_world_translation_z: f32 = 0.0
+    pub component_to_world_translation_w: f32 = 0.0
+    pub component_to_world_scale3_d_x: f32 = 0.0
+    pub component_to_world_scale3_d_y: f32 = 0.0
+    pub component_to_world_scale3_d_z: f32 = 0.0
+    pub component_to_world_scale3_d_w: f32 = 0.0
+    pub b_absolute_location: bool = false
+    pub b_absolute_rotation: bool = false
+    pub b_absolute_scale: bool = false
     pub b_visible: bool = false
+    pub attach_socket_name: u64 = 0
     pub influence_radius_scale: f32 = 0.0
     pub preview_influence_radius: u64 = 0
 }
@@ -4327,11 +5614,44 @@ pub struct UPlayer {
 
 /// @derived ShooterGameServer.pdb UPointLightComponent
 pub struct UPointLightComponent {
+    pub component_to_world_rotation_x: f32 = 0.0
+    pub component_to_world_rotation_y: f32 = 0.0
+    pub component_to_world_rotation_z: f32 = 0.0
+    pub component_to_world_rotation_w: f32 = 0.0
     pub component_to_world_translation_x: f32 = 0.0
     pub component_to_world_translation_y: f32 = 0.0
     pub component_to_world_translation_z: f32 = 0.0
+    pub component_to_world_translation_w: f32 = 0.0
+    pub component_to_world_scale3_d_x: f32 = 0.0
+    pub component_to_world_scale3_d_y: f32 = 0.0
+    pub component_to_world_scale3_d_z: f32 = 0.0
+    pub component_to_world_scale3_d_w: f32 = 0.0
     pub b_requires_custom_location: bool = false
+    pub b_absolute_location: bool = false
+    pub b_absolute_rotation: bool = false
+    pub b_absolute_scale: bool = false
+    pub attach_socket_name: u64 = 0
     pub attenuation_radius: f32 = 0.0
+}
+
+/// @derived ShooterGameServer.pdb UPostProcessComponent
+pub struct UPostProcessComponent {
+    pub component_to_world_rotation_x: f32 = 0.0
+    pub component_to_world_rotation_y: f32 = 0.0
+    pub component_to_world_rotation_z: f32 = 0.0
+    pub component_to_world_rotation_w: f32 = 0.0
+    pub component_to_world_translation_x: f32 = 0.0
+    pub component_to_world_translation_y: f32 = 0.0
+    pub component_to_world_translation_z: f32 = 0.0
+    pub component_to_world_translation_w: f32 = 0.0
+    pub component_to_world_scale3_d_x: f32 = 0.0
+    pub component_to_world_scale3_d_y: f32 = 0.0
+    pub component_to_world_scale3_d_z: f32 = 0.0
+    pub component_to_world_scale3_d_w: f32 = 0.0
+    pub b_absolute_location: bool = false
+    pub b_absolute_rotation: bool = false
+    pub b_absolute_scale: bool = false
+    pub attach_socket_name: u64 = 0
 }
 
 /// @derived ShooterGameServer.pdb UPrimalAIState
@@ -4385,6 +5705,22 @@ pub struct UPrimalAbility {
 
 /// @derived ShooterGameServer.pdb UPrimalCableComponent
 pub struct UPrimalCableComponent {
+    pub component_to_world_rotation_x: f32 = 0.0
+    pub component_to_world_rotation_y: f32 = 0.0
+    pub component_to_world_rotation_z: f32 = 0.0
+    pub component_to_world_rotation_w: f32 = 0.0
+    pub component_to_world_translation_x: f32 = 0.0
+    pub component_to_world_translation_y: f32 = 0.0
+    pub component_to_world_translation_z: f32 = 0.0
+    pub component_to_world_translation_w: f32 = 0.0
+    pub component_to_world_scale3_d_x: f32 = 0.0
+    pub component_to_world_scale3_d_y: f32 = 0.0
+    pub component_to_world_scale3_d_z: f32 = 0.0
+    pub component_to_world_scale3_d_w: f32 = 0.0
+    pub b_absolute_location: bool = false
+    pub b_absolute_rotation: bool = false
+    pub b_absolute_scale: bool = false
+    pub attach_socket_name: u64 = 0
     pub num_segments: i32 = 0
     pub max_particle_speed: f32 = 0.0
     pub cable_width: f32 = 0.0
@@ -4646,6 +5982,8 @@ pub struct UPrimalGameData {
     pub sound_pin_rejected: u64 = 0
     pub engram_blueprint_entries_count: i32 = 0
     pub color_definitions: Vec<FColorDefinition> = []
+    pub color_definitions_: Vec<FColorDefinition> = []
+    pub color_definitions__: Vec<FColorDefinition> = []
     pub color_definitions_count: i32 = 0
     pub level_experience_ramps_0_experience_points_for_level: Vec<f32> = []
     pub level_experience_ramps_0_experience_points_for_level_: Vec<f32> = []
@@ -5135,13 +6473,19 @@ pub struct UPrimitiveComponent {
     pub component_to_world_translation_x: f32 = 0.0
     pub component_to_world_translation_y: f32 = 0.0
     pub component_to_world_translation_z: f32 = 0.0
+    pub component_to_world_translation_w: f32 = 0.0
     pub component_to_world_scale3_d_x: f32 = 0.0
     pub component_to_world_scale3_d_y: f32 = 0.0
     pub component_to_world_scale3_d_z: f32 = 0.0
+    pub component_to_world_scale3_d_w: f32 = 0.0
     pub b_requires_custom_location: bool = false
+    pub b_absolute_location: bool = false
+    pub b_absolute_rotation: bool = false
+    pub b_absolute_scale: bool = false
     pub b_visible: bool = false
     pub b_hidden_in_game: bool = false
     pub mobility: u8 = 0
+    pub attach_socket_name: u64 = 0
     pub detail_mode: u8 = 0
     pub attachment_changed_incrementer: i32 = 0
     pub component_velocity_x: f32 = 0.0
@@ -5177,6 +6521,26 @@ pub struct UProjectileMovementComponent {
     pub homing_target_component_offset_z: f32 = 0.0
 }
 
+/// @derived ShooterGameServer.pdb URadialForceComponent
+pub struct URadialForceComponent {
+    pub component_to_world_rotation_x: f32 = 0.0
+    pub component_to_world_rotation_y: f32 = 0.0
+    pub component_to_world_rotation_z: f32 = 0.0
+    pub component_to_world_rotation_w: f32 = 0.0
+    pub component_to_world_translation_x: f32 = 0.0
+    pub component_to_world_translation_y: f32 = 0.0
+    pub component_to_world_translation_z: f32 = 0.0
+    pub component_to_world_translation_w: f32 = 0.0
+    pub component_to_world_scale3_d_x: f32 = 0.0
+    pub component_to_world_scale3_d_y: f32 = 0.0
+    pub component_to_world_scale3_d_z: f32 = 0.0
+    pub component_to_world_scale3_d_w: f32 = 0.0
+    pub b_absolute_location: bool = false
+    pub b_absolute_rotation: bool = false
+    pub b_absolute_scale: bool = false
+    pub attach_socket_name: u64 = 0
+}
+
 /// @derived ShooterGameServer.pdb URadialSelectorHUD
 pub struct URadialSelectorHUD {
     pub num_divisions: i32 = 0
@@ -5207,10 +6571,74 @@ pub struct UReflectionCaptureComponent {
     pub component_to_world_scale3_d_y: f32 = 0.0
     pub component_to_world_scale3_d_z: f32 = 0.0
     pub component_to_world_scale3_d_w: f32 = 0.0
+    pub b_absolute_location: bool = false
+    pub b_absolute_rotation: bool = false
+    pub b_absolute_scale: bool = false
     pub b_visible: bool = false
     pub b_hidden_in_game: bool = false
+    pub attach_socket_name: u64 = 0
     pub ambient_shadow_near: f32 = 0.0
     pub b_capture_dirty: bool = false
+}
+
+/// @derived ShooterGameServer.pdb USceneCaptureComponent
+pub struct USceneCaptureComponent {
+    pub component_to_world_rotation_x: f32 = 0.0
+    pub component_to_world_rotation_y: f32 = 0.0
+    pub component_to_world_rotation_z: f32 = 0.0
+    pub component_to_world_rotation_w: f32 = 0.0
+    pub component_to_world_translation_x: f32 = 0.0
+    pub component_to_world_translation_y: f32 = 0.0
+    pub component_to_world_translation_z: f32 = 0.0
+    pub component_to_world_translation_w: f32 = 0.0
+    pub component_to_world_scale3_d_x: f32 = 0.0
+    pub component_to_world_scale3_d_y: f32 = 0.0
+    pub component_to_world_scale3_d_z: f32 = 0.0
+    pub component_to_world_scale3_d_w: f32 = 0.0
+    pub b_absolute_location: bool = false
+    pub b_absolute_rotation: bool = false
+    pub b_absolute_scale: bool = false
+    pub attach_socket_name: u64 = 0
+}
+
+/// @derived ShooterGameServer.pdb USceneCaptureComponent2D
+pub struct USceneCaptureComponent2D {
+    pub component_to_world_rotation_x: f32 = 0.0
+    pub component_to_world_rotation_y: f32 = 0.0
+    pub component_to_world_rotation_z: f32 = 0.0
+    pub component_to_world_rotation_w: f32 = 0.0
+    pub component_to_world_translation_x: f32 = 0.0
+    pub component_to_world_translation_y: f32 = 0.0
+    pub component_to_world_translation_z: f32 = 0.0
+    pub component_to_world_translation_w: f32 = 0.0
+    pub component_to_world_scale3_d_x: f32 = 0.0
+    pub component_to_world_scale3_d_y: f32 = 0.0
+    pub component_to_world_scale3_d_z: f32 = 0.0
+    pub component_to_world_scale3_d_w: f32 = 0.0
+    pub b_absolute_location: bool = false
+    pub b_absolute_rotation: bool = false
+    pub b_absolute_scale: bool = false
+    pub attach_socket_name: u64 = 0
+}
+
+/// @derived ShooterGameServer.pdb USceneCaptureComponentCube
+pub struct USceneCaptureComponentCube {
+    pub component_to_world_rotation_x: f32 = 0.0
+    pub component_to_world_rotation_y: f32 = 0.0
+    pub component_to_world_rotation_z: f32 = 0.0
+    pub component_to_world_rotation_w: f32 = 0.0
+    pub component_to_world_translation_x: f32 = 0.0
+    pub component_to_world_translation_y: f32 = 0.0
+    pub component_to_world_translation_z: f32 = 0.0
+    pub component_to_world_translation_w: f32 = 0.0
+    pub component_to_world_scale3_d_x: f32 = 0.0
+    pub component_to_world_scale3_d_y: f32 = 0.0
+    pub component_to_world_scale3_d_z: f32 = 0.0
+    pub component_to_world_scale3_d_w: f32 = 0.0
+    pub b_absolute_location: bool = false
+    pub b_absolute_rotation: bool = false
+    pub b_absolute_scale: bool = false
+    pub attach_socket_name: u64 = 0
 }
 
 /// @derived ShooterGameServer.pdb USceneComponent
@@ -5245,6 +6673,46 @@ pub struct USceneComponent {
     pub component_velocity_x: f32 = 0.0
     pub component_velocity_y: f32 = 0.0
     pub component_velocity_z: f32 = 0.0
+}
+
+/// @derived ShooterGameServer.pdb UShapeComponent
+pub struct UShapeComponent {
+    pub component_to_world_rotation_x: f32 = 0.0
+    pub component_to_world_rotation_y: f32 = 0.0
+    pub component_to_world_rotation_z: f32 = 0.0
+    pub component_to_world_rotation_w: f32 = 0.0
+    pub component_to_world_translation_x: f32 = 0.0
+    pub component_to_world_translation_y: f32 = 0.0
+    pub component_to_world_translation_z: f32 = 0.0
+    pub component_to_world_translation_w: f32 = 0.0
+    pub component_to_world_scale3_d_x: f32 = 0.0
+    pub component_to_world_scale3_d_y: f32 = 0.0
+    pub component_to_world_scale3_d_z: f32 = 0.0
+    pub component_to_world_scale3_d_w: f32 = 0.0
+    pub b_absolute_location: bool = false
+    pub b_absolute_rotation: bool = false
+    pub b_absolute_scale: bool = false
+    pub attach_socket_name: u64 = 0
+}
+
+/// @derived ShooterGameServer.pdb UShipModuleComponent
+pub struct UShipModuleComponent {
+    pub component_to_world_rotation_x: f32 = 0.0
+    pub component_to_world_rotation_y: f32 = 0.0
+    pub component_to_world_rotation_z: f32 = 0.0
+    pub component_to_world_rotation_w: f32 = 0.0
+    pub component_to_world_translation_x: f32 = 0.0
+    pub component_to_world_translation_y: f32 = 0.0
+    pub component_to_world_translation_z: f32 = 0.0
+    pub component_to_world_translation_w: f32 = 0.0
+    pub component_to_world_scale3_d_x: f32 = 0.0
+    pub component_to_world_scale3_d_y: f32 = 0.0
+    pub component_to_world_scale3_d_z: f32 = 0.0
+    pub component_to_world_scale3_d_w: f32 = 0.0
+    pub b_absolute_location: bool = false
+    pub b_absolute_rotation: bool = false
+    pub b_absolute_scale: bool = false
+    pub attach_socket_name: u64 = 0
 }
 
 /// @derived ShooterGameServer.pdb UShooterCharacterMovement
@@ -5284,6 +6752,26 @@ pub struct UShooterGameInstance {
 /// @derived ShooterGameServer.pdb UShooterGameViewportClient
 pub struct UShooterGameViewportClient {
     pub world: u64 = 0
+}
+
+/// @derived ShooterGameServer.pdb UShooterLaserBeamComponent
+pub struct UShooterLaserBeamComponent {
+    pub component_to_world_rotation_x: f32 = 0.0
+    pub component_to_world_rotation_y: f32 = 0.0
+    pub component_to_world_rotation_z: f32 = 0.0
+    pub component_to_world_rotation_w: f32 = 0.0
+    pub component_to_world_translation_x: f32 = 0.0
+    pub component_to_world_translation_y: f32 = 0.0
+    pub component_to_world_translation_z: f32 = 0.0
+    pub component_to_world_translation_w: f32 = 0.0
+    pub component_to_world_scale3_d_x: f32 = 0.0
+    pub component_to_world_scale3_d_y: f32 = 0.0
+    pub component_to_world_scale3_d_z: f32 = 0.0
+    pub component_to_world_scale3_d_w: f32 = 0.0
+    pub b_absolute_location: bool = false
+    pub b_absolute_rotation: bool = false
+    pub b_absolute_scale: bool = false
+    pub attach_socket_name: u64 = 0
 }
 
 /// @derived ShooterGameServer.pdb USkeletalMesh
@@ -5355,6 +6843,7 @@ pub struct USkeletalMeshComponent {
     pub anim_script_instance: u64 = 0
     pub local_atoms: Vec<FTransform> = []
     pub last_mesh_gameplay_relevant_time: f64 = 0.0
+    pub global_anim_rate_scale: f32 = 0.0
     pub b_has_valid_bodies: bool = false
     pub b_blend_physics: bool = false
     pub b_no_skeleton_update: bool = false
@@ -5432,12 +6921,65 @@ pub struct USkinnedMeshComponent {
     pub mesh_object: u64 = 0
 }
 
-/// @derived ShooterGameServer.pdb USphereComponent
-pub struct USphereComponent {
+/// @derived ShooterGameServer.pdb USkyLightComponent
+pub struct USkyLightComponent {
+    pub component_to_world_rotation_x: f32 = 0.0
+    pub component_to_world_rotation_y: f32 = 0.0
+    pub component_to_world_rotation_z: f32 = 0.0
+    pub component_to_world_rotation_w: f32 = 0.0
+    pub component_to_world_translation_x: f32 = 0.0
+    pub component_to_world_translation_y: f32 = 0.0
+    pub component_to_world_translation_z: f32 = 0.0
+    pub component_to_world_translation_w: f32 = 0.0
     pub component_to_world_scale3_d_x: f32 = 0.0
     pub component_to_world_scale3_d_y: f32 = 0.0
     pub component_to_world_scale3_d_z: f32 = 0.0
+    pub component_to_world_scale3_d_w: f32 = 0.0
+    pub b_absolute_location: bool = false
+    pub b_absolute_rotation: bool = false
+    pub b_absolute_scale: bool = false
+    pub attach_socket_name: u64 = 0
+}
+
+/// @derived ShooterGameServer.pdb USphereComponent
+pub struct USphereComponent {
+    pub component_to_world_rotation_x: f32 = 0.0
+    pub component_to_world_rotation_y: f32 = 0.0
+    pub component_to_world_rotation_z: f32 = 0.0
+    pub component_to_world_rotation_w: f32 = 0.0
+    pub component_to_world_translation_x: f32 = 0.0
+    pub component_to_world_translation_y: f32 = 0.0
+    pub component_to_world_translation_z: f32 = 0.0
+    pub component_to_world_translation_w: f32 = 0.0
+    pub component_to_world_scale3_d_x: f32 = 0.0
+    pub component_to_world_scale3_d_y: f32 = 0.0
+    pub component_to_world_scale3_d_z: f32 = 0.0
+    pub component_to_world_scale3_d_w: f32 = 0.0
+    pub b_absolute_location: bool = false
+    pub b_absolute_rotation: bool = false
+    pub b_absolute_scale: bool = false
+    pub attach_socket_name: u64 = 0
     pub sphere_radius: f32 = 0.0
+}
+
+/// @derived ShooterGameServer.pdb USphereReflectionCaptureComponent
+pub struct USphereReflectionCaptureComponent {
+    pub component_to_world_rotation_x: f32 = 0.0
+    pub component_to_world_rotation_y: f32 = 0.0
+    pub component_to_world_rotation_z: f32 = 0.0
+    pub component_to_world_rotation_w: f32 = 0.0
+    pub component_to_world_translation_x: f32 = 0.0
+    pub component_to_world_translation_y: f32 = 0.0
+    pub component_to_world_translation_z: f32 = 0.0
+    pub component_to_world_translation_w: f32 = 0.0
+    pub component_to_world_scale3_d_x: f32 = 0.0
+    pub component_to_world_scale3_d_y: f32 = 0.0
+    pub component_to_world_scale3_d_z: f32 = 0.0
+    pub component_to_world_scale3_d_w: f32 = 0.0
+    pub b_absolute_location: bool = false
+    pub b_absolute_rotation: bool = false
+    pub b_absolute_scale: bool = false
+    pub attach_socket_name: u64 = 0
 }
 
 /// @derived ShooterGameServer.pdb USplineComponent
@@ -5449,10 +6991,15 @@ pub struct USplineComponent {
     pub component_to_world_translation_x: f32 = 0.0
     pub component_to_world_translation_y: f32 = 0.0
     pub component_to_world_translation_z: f32 = 0.0
+    pub component_to_world_translation_w: f32 = 0.0
     pub component_to_world_scale3_d_x: f32 = 0.0
     pub component_to_world_scale3_d_y: f32 = 0.0
     pub component_to_world_scale3_d_z: f32 = 0.0
     pub component_to_world_scale3_d_w: f32 = 0.0
+    pub b_absolute_location: bool = false
+    pub b_absolute_rotation: bool = false
+    pub b_absolute_scale: bool = false
+    pub attach_socket_name: u64 = 0
     pub spline_info_points: Vec<FInterpCurvePoint_FVector> = []
     pub spline_info_points_count: i32 = 0
     pub spline_reparam_table_points: Vec<FInterpCurvePoint_float> = []
@@ -5469,7 +7016,16 @@ pub struct USpotLightComponent {
     pub component_to_world_translation_x: f32 = 0.0
     pub component_to_world_translation_y: f32 = 0.0
     pub component_to_world_translation_z: f32 = 0.0
+    pub component_to_world_translation_w: f32 = 0.0
+    pub component_to_world_scale3_d_x: f32 = 0.0
+    pub component_to_world_scale3_d_y: f32 = 0.0
+    pub component_to_world_scale3_d_z: f32 = 0.0
+    pub component_to_world_scale3_d_w: f32 = 0.0
     pub b_requires_custom_location: bool = false
+    pub b_absolute_location: bool = false
+    pub b_absolute_rotation: bool = false
+    pub b_absolute_scale: bool = false
+    pub attach_socket_name: u64 = 0
     pub attenuation_radius: f32 = 0.0
     pub inner_cone_angle: f32 = 0.0
     pub outer_cone_angle: f32 = 0.0
@@ -5492,6 +7048,10 @@ pub struct USpringArmComponent {
     pub component_to_world_scale3_d_y: f32 = 0.0
     pub component_to_world_scale3_d_z: f32 = 0.0
     pub component_to_world_scale3_d_w: f32 = 0.0
+    pub b_absolute_location: bool = false
+    pub b_absolute_rotation: bool = false
+    pub b_absolute_scale: bool = false
+    pub attach_socket_name: u64 = 0
     pub relative_socket_location_x: f32 = 0.0
     pub relative_socket_location_y: f32 = 0.0
     pub relative_socket_location_z: f32 = 0.0
@@ -5530,9 +7090,13 @@ pub struct UStaticMeshComponent {
     pub component_to_world_scale3_d_y: f32 = 0.0
     pub component_to_world_scale3_d_z: f32 = 0.0
     pub component_to_world_scale3_d_w: f32 = 0.0
+    pub b_absolute_location: bool = false
+    pub b_absolute_rotation: bool = false
+    pub b_absolute_scale: bool = false
     pub b_visible: bool = false
     pub b_hidden_in_game: bool = false
     pub mobility: u8 = 0
+    pub attach_socket_name: u64 = 0
     pub b_light_as_if_static: bool = false
     pub materials: Vec<u64> = []
     pub materials_count: i32 = 0
@@ -5560,12 +7124,60 @@ pub struct UStructurePaintingComponent {
     pub object_flags: u32 = 0
     pub internal_index: i32 = 0
     pub outer: u64 = 0
+    pub b_has_been_created: bool = false
+    pub b_use_bp_on_component_destroyed: bool = false
     pub b_has_cached_owner: bool = false
     pub cached_owner: u64 = 0
     pub world: u64 = 0
     pub painting_texture_object_index: i32 = 0
     pub painting_texture_object_serial_number: i32 = 0
     pub b_is_extra_dino_saddle_canvas: bool = false
+    pub server_queued_paint_items_data: u64 = 0
+    pub server_queued_paint_items_count: i32 = 0
+    pub server_queued_paint_items_room: i32 = 0
+    pub client_queued_paint_items_data: u64 = 0
+    pub client_queued_paint_items_count: i32 = 0
+    pub client_queued_paint_items_room: i32 = 0
+}
+
+/// @derived ShooterGameServer.pdb UTextRenderComponent
+pub struct UTextRenderComponent {
+    pub component_to_world_rotation_x: f32 = 0.0
+    pub component_to_world_rotation_y: f32 = 0.0
+    pub component_to_world_rotation_z: f32 = 0.0
+    pub component_to_world_rotation_w: f32 = 0.0
+    pub component_to_world_translation_x: f32 = 0.0
+    pub component_to_world_translation_y: f32 = 0.0
+    pub component_to_world_translation_z: f32 = 0.0
+    pub component_to_world_translation_w: f32 = 0.0
+    pub component_to_world_scale3_d_x: f32 = 0.0
+    pub component_to_world_scale3_d_y: f32 = 0.0
+    pub component_to_world_scale3_d_z: f32 = 0.0
+    pub component_to_world_scale3_d_w: f32 = 0.0
+    pub b_absolute_location: bool = false
+    pub b_absolute_rotation: bool = false
+    pub b_absolute_scale: bool = false
+    pub attach_socket_name: u64 = 0
+}
+
+/// @derived ShooterGameServer.pdb UVectorFieldComponent
+pub struct UVectorFieldComponent {
+    pub component_to_world_rotation_x: f32 = 0.0
+    pub component_to_world_rotation_y: f32 = 0.0
+    pub component_to_world_rotation_z: f32 = 0.0
+    pub component_to_world_rotation_w: f32 = 0.0
+    pub component_to_world_translation_x: f32 = 0.0
+    pub component_to_world_translation_y: f32 = 0.0
+    pub component_to_world_translation_z: f32 = 0.0
+    pub component_to_world_translation_w: f32 = 0.0
+    pub component_to_world_scale3_d_x: f32 = 0.0
+    pub component_to_world_scale3_d_y: f32 = 0.0
+    pub component_to_world_scale3_d_z: f32 = 0.0
+    pub component_to_world_scale3_d_w: f32 = 0.0
+    pub b_absolute_location: bool = false
+    pub b_absolute_rotation: bool = false
+    pub b_absolute_scale: bool = false
+    pub attach_socket_name: u64 = 0
 }
 
 /// @derived ShooterGameServer.pdb UWheeledVehicleMovementComponent
@@ -5593,6 +7205,26 @@ pub struct UWheeledVehicleMovementComponent4W {
     pub drag_area: f32 = 0.0
     pub max_engine_rpm: f32 = 0.0
     pub engine_setup_max_rpm: f32 = 0.0
+}
+
+/// @derived ShooterGameServer.pdb UWindDirectionalSourceComponent
+pub struct UWindDirectionalSourceComponent {
+    pub component_to_world_rotation_x: f32 = 0.0
+    pub component_to_world_rotation_y: f32 = 0.0
+    pub component_to_world_rotation_z: f32 = 0.0
+    pub component_to_world_rotation_w: f32 = 0.0
+    pub component_to_world_translation_x: f32 = 0.0
+    pub component_to_world_translation_y: f32 = 0.0
+    pub component_to_world_translation_z: f32 = 0.0
+    pub component_to_world_translation_w: f32 = 0.0
+    pub component_to_world_scale3_d_x: f32 = 0.0
+    pub component_to_world_scale3_d_y: f32 = 0.0
+    pub component_to_world_scale3_d_z: f32 = 0.0
+    pub component_to_world_scale3_d_w: f32 = 0.0
+    pub b_absolute_location: bool = false
+    pub b_absolute_rotation: bool = false
+    pub b_absolute_scale: bool = false
+    pub attach_socket_name: u64 = 0
 }
 
 /// @derived ShooterGameServer.pdb UWorld

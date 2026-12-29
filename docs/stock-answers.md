@@ -140,6 +140,16 @@ Without `--frames` this reports how many names the reader translates completely 
 
 With `--frames` the tool builds a temporary Blood package from the same generator and frame code as the client. Blood receives only the function name and inputs. The comparison checks the entire returned effect, including changes and calls in order. A missing question, incomplete path coverage or any difference leaves the function open. The value tests above still check each individual property. This private run awards no server list credit. A matching implementation alone cannot prove an entire call or that the server dispatches it.
 
+### First-use names and receiver arguments
+
+A server method can initialize a local static `FName` on its first call. The reader follows the flag test and the initializer when it can identify a single guard and a single name by their PDB data records. Both values belong to the frame. Compare their writes as well as the returned value and calls. A missing stack argument can appear as unseen in the trace only if the callee never consumes the missing bytes.
+
+A virtual call on a pointer argument can reach an override when that argument is the receiver itself. The generator identifies the argument from the virtual table load, checks the primary base chain, and translates the method again with that identity. Only an exact `@this;` in that argument position selects this version. A field or an observed call that mentions the receiver cannot select it. A failed translation for that receiver leaves the effect unanswered.
+
+When multiple methods emit the same consecutive calls, the server generator can put them in a shared Blood helper. The helper takes only the call log. A branch, write or local input ends the sequence. To verify that a generator change preserves every effect, compare the per-file verdicts, subjects and values before and after.
+
+From `blood-ark-server/`, run `ARK_DIR=/var/tmp/stock-answers/content blood test class_effects_tests.blood` after fetching the cooked files. This command needs the content installation root. The Python reader uses the separate program root above. Compare all three setting sheets and native actions after regeneration. Check the old per-subject results for losses, including previously answered calls that now have no result.
+
 ## Native tree calls
 
 `bash tools/native-answers.sh server /var/tmp/tree-native.tsv --program --filter UBT` asks the server image for the behaviour tree functions in its symbols. Keep that full working file private. Each function has a header, coverage and a contiguous batch of calls. The numbered cells carry the exact bytes of each argument or effect, two per cell. The shared decoder reads these without rounding.
