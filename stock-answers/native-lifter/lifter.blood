@@ -1,0 +1,507 @@
+namespace native_lifter
+
+fn is_lower_hex(b: u8) -> bool {
+    (b >= 48u8 && b <= 57u8) || (b >= 97u8 && b <= 102u8)
+}
+
+fn hex_val(b: u8) -> u64 {
+    if b >= 48u8 && b <= 57u8 {
+        (b - 48u8).to_u64()
+    } else {
+        (b - 97u8 + 10u8).to_u64()
+    }
+}
+
+fn is_digit(b: u8) -> bool {
+    b >= 48u8 && b <= 57u8
+}
+
+fn is_word(b: u8) -> bool {
+    (b >= 48u8 && b <= 57u8) || (b >= 65u8 && b <= 90u8) || (b >= 97u8 && b <= 122u8) || b == 95u8
+}
+
+fn is_ws(b: u8) -> bool {
+    b == 32u8 || b == 9u8 || b == 13u8 || b == 11u8 || b == 12u8
+}
+
+fn is_template_punct(b: u8) -> bool {
+    // '<' (60), '>' (62), ',' (44), '*' (42), '&' (38)
+    b == 60u8 || b == 62u8 || b == 44u8 || b == 42u8 || b == 38u8
+}
+
+fn match_bytes(data: [u8], pos: u64, end: u64, pat: [u8]) -> bool {
+    let plen = pat.len()
+    if pos + plen > end { return false }
+    let i = 0u64
+    while i < plen {
+        if data[pos + i] != pat[i] { return false }
+        i += 1u64
+    }
+    true
+}
+
+fn find_size_hex(data: [u8], start: u64, end: u64) -> i64 {
+    // Search for "// size 0x" (10 bytes: 47,47,32,115,105,122,101,32,48,120)
+    if end < start + 11u64 { return -1i64 }
+    let limit = end - 10u64
+    let i = start
+    while i <= limit {
+        if data[i] == 47u8 && data[i + 1u64] == 47u8 && data[i + 2u64] == 32u8 &&
+           data[i + 3u64] == 115u8 && data[i + 4u64] == 105u8 && data[i + 5u64] == 122u8 &&
+           data[i + 6u64] == 101u8 && data[i + 7u64] == 32u8 && data[i + 8u64] == 48u8 &&
+           data[i + 9u64] == 120u8 {
+            let p = i + 10u64
+            if p < end && is_lower_hex(data[p]) {
+                let v = 0u64
+                while p < end && is_lower_hex(data[p]) {
+                    v = (v << 4u64) | hex_val(data[p])
+                    p += 1u64
+                }
+                return v.to_i64()
+            }
+        }
+        i += 1u64
+    }
+    -1i64
+}
+
+fn is_vfptr(data: [u8], s: u64, e: u64) -> bool {
+    // "__vfptr" = 95,95,118,102,112,116,114
+    if e - s != 7u64 { return false }
+    data[s] == 95u8 && data[s + 1u64] == 95u8 && data[s + 2u64] == 118u8 &&
+    data[s + 3u64] == 102u8 && data[s + 4u64] == 112u8 && data[s + 5u64] == 116u8 &&
+    data[s + 6u64] == 114u8
+}
+
+/// Parses a function-pointer field name: `.*?\((?:\w+::)*\*(\w+)\)`
+/// Returns packed `(name_start << 32) | name_end`, or 0 if not matched.
+fn match_fnptr_name(data: [u8], ds: u64, de: u64) -> u64 {
+    let i = ds
+    while i < de {
+        if data[i] == 40u8 {
+            // '('
+            let p = i + 1u64
+            // Skip (?:\w+::)*
+            let scanning = true
+            while scanning {
+                let wstart = p
+                while p < de && is_word(data[p]) { p += 1u64 }
+                if p > wstart && p + 1u64 < de && data[p] == 58u8 && data[p + 1u64] == 58u8 {
+                    p += 2u64
+                } else {
+                    p = wstart
+                    scanning = false
+                }
+            }
+            if p < de && data[p] == 42u8 {
+                // '*'
+                p += 1u64
+                let ns = p
+                while p < de && is_word(data[p]) { p += 1u64 }
+                if p > ns && p < de && data[p] == 41u8 {
+                    // ')'
+                    return (ns << 32u64) | p
+                }
+            }
+        }
+        i += 1u64
+    }
+    0u64
+}
+
+/// Parses a regular field name: `.*?(\w+)(?:\[\d+\])*(?: : (\d+))?$`
+/// Writes `(name_start << 32) | name_end` and bitfield width (0 if none) into `out` at `idx`.
+/// Returns true if matched.
+fn match_plain_name(data: [u8], ds: u64, de: u64, mut out: [i64], idx: u64) -> bool {
+    let p = de
+    let bits = 0u64
+    // Check optional ` : (\d+)$`
+    let q = p
+    while q > ds && is_digit(data[q - 1u64]) { q -= 1u64 }
+    if q < p && q >= ds + 3u64 && data[q - 1u64] == 32u8 && data[q - 2u64] == 58u8 && data[q - 3u64] == 32u8 {
+        let k = q
+        let bv = 0u64
+        while k < p {
+            bv = bv * 10u64 + (data[k] - 48u8).to_u64()
+            k += 1u64
+        }
+        bits = bv
+        p = q - 3u64
+    }
+    // Skip zero or more `\[\d+\]` from the right
+    let more = true
+    while more {
+        if p > ds && data[p - 1u64] == 93u8 {
+            // ']'
+            let d = p - 1u64
+            let dend = d
+            while d > ds && is_digit(data[d - 1u64]) { d -= 1u64 }
+            if d < dend && d > ds && data[d - 1u64] == 91u8 {
+                // '['
+                p = d - 1u64
+            } else {
+                more = false
+            }
+        } else {
+            more = false
+        }
+    }
+    // Now match (\w+) ending at p. Because `.*?` is non-greedy, `(\w+)` starts at the
+    // beginning of the contiguous `\w+` run ending at `p`.
+    let ne = p
+    let ns = ne
+    while ns > ds && is_word(data[ns - 1u64]) { ns -= 1u64 }
+    if ns == ne { return false }
+    out[idx] = bits.to_i64()
+    out[idx + 1u64] = ((ns << 32u64) | ne).to_i64()
+    true
+}
+
+/// Parses one PDB type dump (`ark_image.type_from`) into flat `i64` records.
+///
+/// Output layout in `out`:
+///   out[0] = kind_end (first space on header line)
+///   out[1] = size (parsed hex after `// size 0x`, or -1 on error)
+///   out[2] = record_count
+/// Followed by `record_count` records of 8 `i64`s each starting at index 3:
+///   Tag 1 (field): [1, off, size, bit_off, bits, (name_s<<32)|name_e, (decl_s<<32)|decl_e, 0]
+///   Tag 2 (base):  [2, off, (base_s<<32)|base_e, 0, 0, 0, 0, 0]
+///   Tag 3 (enum):  [3, val, (name_s<<32)|name_e, 0, 0, 0, 0, 0]
+///
+/// Returns total `i64` slots needed (`3 + 8 * record_count`), or 0 on invalid header.
+/// If return value > `out.len()`, caller resizes `out` and retries.
+@export("ark_parse_type")
+pub fn parse_type(data: [u8], mut out: [i64]) -> u64 {
+    let n = data.len()
+    if n == 0u64 { return 0u64 }
+    // Find end of first line
+    let pos = 0u64
+    let h_end = 0u64
+    while h_end < n && data[h_end] != 10u8 { h_end += 1u64 }
+    let h_trim = if h_end > 0u64 && data[h_end - 1u64] == 13u8 { h_end - 1u64 } else { h_end }
+    // kind_end = first space on header line
+    let kind_end = 0u64
+    while kind_end < h_trim && data[kind_end] != 32u8 { kind_end += 1u64 }
+    let type_size = find_size_hex(data, 0u64, h_trim)
+    if type_size < 0i64 { return 0u64 }
+    let cap = out.len()
+    if cap >= 3u64 {
+        out[0u64] = kind_end.to_i64()
+        out[1u64] = type_size
+    }
+    let recs = 0u64
+    let w = 3u64
+    pos = if h_end < n { h_end + 1u64 } else { n }
+
+    while pos < n {
+        let ls = pos
+        let le = pos
+        while le < n && data[le] != 10u8 { le += 1u64 }
+        pos = if le < n { le + 1u64 } else { n }
+        let lt = if le > ls && data[le - 1u64] == 13u8 { le - 1u64 } else { le }
+        let llen = lt - ls
+        if llen < 4u64 || data[ls] != 32u8 || data[ls + 1u64] != 32u8 {
+            continue
+        }
+        let b2 = data[ls + 2u64]
+        let b3 = data[ls + 3u64]
+
+        // Case 1: Field line: `  0x([0-9a-f]+)(?:\.(\d+))? +\+0x([0-9a-f]+) +(.+);$`
+        if b2 == 48u8 && b3 == 120u8 {
+            if data[lt - 1u64] != 59u8 { continue } // must end with ';'
+            let p = ls + 4u64
+            let os = p
+            let off = 0u64
+            while p < lt && is_lower_hex(data[p]) {
+                off = (off << 4u64) | hex_val(data[p])
+                p += 1u64
+            }
+            if p == os { continue }
+            let bit_off = 0u64
+            if p < lt && data[p] == 46u8 {
+                p += 1u64
+                let bs = p
+                while p < lt && is_digit(data[p]) {
+                    bit_off = bit_off * 10u64 + (data[p] - 48u8).to_u64()
+                    p += 1u64
+                }
+                if p == bs { continue }
+            }
+            let sp1 = p
+            while p < lt && data[p] == 32u8 { p += 1u64 }
+            if p == sp1 { continue }
+            if p + 3u64 >= lt || data[p] != 43u8 || data[p + 1u64] != 48u8 || data[p + 2u64] != 120u8 {
+                continue
+            }
+            p += 3u64
+            let ss = p
+            let fsize = 0u64
+            while p < lt && is_lower_hex(data[p]) {
+                fsize = (fsize << 4u64) | hex_val(data[p])
+                p += 1u64
+            }
+            if p == ss { continue }
+            let sp2 = p
+            while p < lt && data[p] == 32u8 { p += 1u64 }
+            if p == sp2 { continue }
+            let ds = p
+            let de = lt - 1u64 // exclude trailing ';'
+            if de <= ds { continue }
+
+            let fnptr = match_fnptr_name(data, ds, de)
+            if fnptr != 0u64 {
+                let ns = fnptr >> 32u64
+                let ne = fnptr & 0xffffffffu64
+                if !is_vfptr(data, ns, ne) {
+                    if w + 8u64 <= cap {
+                        out[w] = 1i64
+                        out[w + 1u64] = off.to_i64()
+                        out[w + 2u64] = fsize.to_i64()
+                        out[w + 3u64] = bit_off.to_i64()
+                        out[w + 4u64] = 0i64
+                        out[w + 5u64] = fnptr.to_i64()
+                        out[w + 6u64] = ((ds << 32u64) | de).to_i64()
+                        out[w + 7u64] = 0i64
+                    }
+                    w += 8u64
+                    recs += 1u64
+                }
+            } else {
+                // Scratch slots for plain name check
+                if w + 8u64 <= cap {
+                    if match_plain_name(data, ds, de, mut out, w + 4u64) {
+                        let packed = out[w + 5u64].to_u64()
+                        let ns = packed >> 32u64
+                        let ne = packed & 0xffffffffu64
+                        if !is_vfptr(data, ns, ne) {
+                            out[w] = 1i64
+                            out[w + 1u64] = off.to_i64()
+                            out[w + 2u64] = fsize.to_i64()
+                            out[w + 3u64] = bit_off.to_i64()
+                            out[w + 6u64] = ((ds << 32u64) | de).to_i64()
+                            out[w + 7u64] = 0i64
+                            w += 8u64
+                            recs += 1u64
+                        }
+                    }
+                } else {
+                    // Just count record if buffer is full
+                    w += 8u64
+                    recs += 1u64
+                }
+            }
+            continue
+        }
+
+        // Case 2: Base line: `  // .+ : base (.+), at 0x([0-9a-f]+), size`
+        if b2 == 47u8 && b3 == 47u8 && llen >= 25u64 && data[ls + 4u64] == 32u8 {
+            // Find ", at 0x" then ", size"
+            let at_pos = 0u64
+            let j = ls + 6u64
+            while j + 13u64 <= lt {
+                // ", at 0x" = 44,32,97,116,32,48,120
+                if data[j] == 44u8 && data[j + 1u64] == 32u8 && data[j + 2u64] == 97u8 &&
+                   data[j + 3u64] == 116u8 && data[j + 4u64] == 32u8 && data[j + 5u64] == 48u8 &&
+                   data[j + 6u64] == 120u8 {
+                    // Check hex + ", size"
+                    let hp = j + 7u64
+                    let hs = hp
+                    let boff = 0u64
+                    while hp < lt && is_lower_hex(data[hp]) {
+                        boff = (boff << 4u64) | hex_val(data[hp])
+                        hp += 1u64
+                    }
+                    if hp > hs && hp + 6u64 <= lt &&
+                       data[hp] == 44u8 && data[hp + 1u64] == 32u8 && data[hp + 2u64] == 115u8 &&
+                       data[hp + 3u64] == 105u8 && data[hp + 4u64] == 122u8 && data[hp + 5u64] == 101u8 {
+                        at_pos = j
+                        // Find last " : base " before at_pos (greedy `.+` before ` : base `)
+                        // " : base " = 32,58,32,98,97,115,101,32 (8 bytes)
+                        let k = at_pos
+                        let base_s = 0u64
+                        while k > ls + 6u64 {
+                            k -= 1u64
+                            if k >= ls + 6u64 && k + 8u64 < at_pos &&
+                               data[k] == 32u8 && data[k + 1u64] == 58u8 && data[k + 2u64] == 32u8 &&
+                               data[k + 3u64] == 98u8 && data[k + 4u64] == 97u8 && data[k + 5u64] == 115u8 &&
+                               data[k + 6u64] == 101u8 && data[k + 7u64] == 32u8 {
+                                base_s = k + 8u64
+                                break
+                            }
+                        }
+                        if base_s > 0u64 && base_s < at_pos {
+                            if w + 8u64 <= cap {
+                                out[w] = 2i64
+                                out[w + 1u64] = boff.to_i64()
+                                out[w + 2u64] = ((base_s << 32u64) | at_pos).to_i64()
+                                out[w + 3u64] = 0i64
+                                out[w + 4u64] = 0i64
+                                out[w + 5u64] = 0i64
+                                out[w + 6u64] = 0i64
+                                out[w + 7u64] = 0i64
+                            }
+                            w += 8u64
+                            recs += 1u64
+                        }
+                        break
+                    }
+                }
+                j += 1u64
+            }
+            continue
+        }
+
+        // Case 3: Enum line: `  (\w+) = (-?\d+)$`
+        if is_word(b2) {
+            let p = ls + 2u64
+            let ns = p
+            while p < lt && is_word(data[p]) { p += 1u64 }
+            let ne = p
+            if p + 3u64 < lt && data[p] == 32u8 && data[p + 1u64] == 61u8 && data[p + 2u64] == 32u8 {
+                p += 3u64
+                let neg = false
+                if p < lt && data[p] == 45u8 {
+                    neg = true
+                    p += 1u64
+                }
+                let ds = p
+                let val = 0u64
+                while p < lt && is_digit(data[p]) {
+                    val = val * 10u64 + (data[p] - 48u8).to_u64()
+                    p += 1u64
+                }
+                if p > ds && p == lt {
+                    let sval = if neg { 0i64 - val.to_i64() } else { val.to_i64() }
+                    if w + 8u64 <= cap {
+                        out[w] = 3i64
+                        out[w + 1u64] = sval
+                        out[w + 2u64] = ((ns << 32u64) | ne).to_i64()
+                        out[w + 3u64] = 0i64
+                        out[w + 4u64] = 0i64
+                        out[w + 5u64] = 0i64
+                        out[w + 6u64] = 0i64
+                        out[w + 7u64] = 0i64
+                    }
+                    w += 8u64
+                    recs += 1u64
+                }
+            }
+        }
+    }
+
+    if cap >= 3u64 {
+        out[2u64] = recs.to_i64()
+    }
+    w
+}
+
+/// Applies `re.sub(r"\s*([<>,*&])\s*", r"\1", line)` to every `\n`-separated line in `data`.
+/// Output length is always <= `data.len()`. Returns bytes written to `out`.
+@export("ark_template_keys")
+pub fn template_keys(data: [u8], mut out: [u8]) -> u64 {
+    let n = data.len()
+    if out.len() < n { return 0u64 }
+    let i = 0u64
+    let w = 0u64
+    while i < n {
+        // Process one line [i .. le)
+        let le = i
+        while le < n && data[le] != 10u8 { le += 1u64 }
+        let p = i
+        while p < le {
+            let b = data[p]
+            if is_ws(b) {
+                // Check if whitespace run is immediately followed by template punctuation
+                let q = p
+                while q < le && is_ws(data[q]) { q += 1u64 }
+                if q < le && is_template_punct(data[q]) {
+                    // Drop leading whitespace before punct, emit punct, drop trailing whitespace
+                    out[w] = data[q]
+                    w += 1u64
+                    p = q + 1u64
+                    while p < le && is_ws(data[p]) { p += 1u64 }
+                } else {
+                    // Keep this whitespace run intact
+                    while p < q {
+                        out[w] = data[p]
+                        w += 1u64
+                        p += 1u64
+                    }
+                }
+            } else if is_template_punct(b) {
+                out[w] = b
+                w += 1u64
+                p += 1u64
+                while p < le && is_ws(data[p]) { p += 1u64 }
+            } else {
+                out[w] = b
+                w += 1u64
+                p += 1u64
+            }
+        }
+        if le < n {
+            out[w] = 10u8
+            w += 1u64
+            i = le + 1u64
+        } else {
+            i = n
+        }
+    }
+    w
+}
+
+/// Applies `re.sub(r"\b(?:enum|const|__ptr64)\b|\s+", "", line)` to every `\n`-separated line in `data`.
+/// Output length is always <= `data.len()`. Returns bytes written to `out`.
+@export("ark_layout_keys")
+pub fn layout_keys(data: [u8], mut out: [u8]) -> u64 {
+    let n = data.len()
+    if out.len() < n { return 0u64 }
+    let i = 0u64
+    let w = 0u64
+    while i < n {
+        let le = i
+        while le < n && data[le] != 10u8 { le += 1u64 }
+        let p = i
+        while p < le {
+            let b = data[p]
+            if is_ws(b) {
+                p += 1u64
+                continue
+            }
+            // Check word boundary before "enum", "const", "__ptr64"
+            let at_start = p == i || !is_word(data[p - 1u64])
+            if at_start {
+                if b == 101u8 && p + 4u64 <= le &&
+                   data[p + 1u64] == 110u8 && data[p + 2u64] == 117u8 && data[p + 3u64] == 109u8 &&
+                   (p + 4u64 == le || !is_word(data[p + 4u64])) {
+                    p += 4u64
+                    continue
+                }
+                if b == 99u8 && p + 5u64 <= le &&
+                   data[p + 1u64] == 111u8 && data[p + 2u64] == 110u8 && data[p + 3u64] == 115u8 &&
+                   data[p + 4u64] == 116u8 && (p + 5u64 == le || !is_word(data[p + 5u64])) {
+                    p += 5u64
+                    continue
+                }
+                if b == 95u8 && p + 7u64 <= le &&
+                   data[p + 1u64] == 95u8 && data[p + 2u64] == 112u8 && data[p + 3u64] == 116u8 &&
+                   data[p + 4u64] == 114u8 && data[p + 5u64] == 54u8 && data[p + 6u64] == 52u8 &&
+                   (p + 7u64 == le || !is_word(data[p + 7u64])) {
+                    p += 7u64
+                    continue
+                }
+            }
+            out[w] = b
+            w += 1u64
+            p += 1u64
+        }
+        if le < n {
+            out[w] = 10u8
+            w += 1u64
+            i = le + 1u64
+        } else {
+            i = n
+        }
+    }
+    w
+}

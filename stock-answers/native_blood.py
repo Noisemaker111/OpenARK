@@ -1863,6 +1863,12 @@ def reader_fingerprint(extra=()):
     code = hashlib.sha256()
     for module in READER_MODULES:
         code.update(hashlib.sha256((here / f"{module}.py").read_bytes()).digest())
+    lifter_dir = here / "native-lifter"
+    if lifter_dir.is_dir():
+        for path in sorted(lifter_dir.glob("*.blood")):
+            if path.is_file() and not path.name.endswith("_tests.blood"):
+                code.update(path.name.encode())
+                code.update(hashlib.sha256(path.read_bytes()).digest())
     code.update(image.BLOOD_RE_REV.encode())
     for path in (image.PROGRAM, image.PROGRAM.with_suffix(".pdb")):
         stamp = path.stat() if path.exists() else None
@@ -1950,6 +1956,7 @@ class Unread:
         if all(name in previous for name in names):
             return
         native_flow()  # Build and bind once before forking the reader pool.
+        image.native_lifter()
         import gc
         gc.collect()
         gc.freeze()
@@ -2197,6 +2204,10 @@ def parallel_meanings(made, names, unread, with_state=False):
         return results
 
     native_flow()  # Build and bind once before forking the reader pool.
+    image.native_lifter()
+    # Warm lazy signature/CodeView tables before fork so workers share them via CoW.
+    _ = made.reader.p.signatures
+    _ = made.reader.p.private
     image.KEEP.mkdir(parents=True, exist_ok=True)
     gc.collect()
     gc.freeze()

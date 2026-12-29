@@ -2248,23 +2248,31 @@ class Reader:
         self.events = Events(program)
         self.public_types = {}
         self.own_class = {BASE + at: kind for kind, some in self.a.class_pointers.items() for at in some}
-        # Some classes have a second UClass* slot inside their own `StaticClass()` body
-        # (e.g. UBoolProperty, UArrayProperty) that wasn't the majority slot across call sites.
+        # Single pass over `by_name` for StaticClass slots, `const` globals, and header-duplicated constants.
+        fixed = set()
+        class_pointers = self.a.class_pointers
+        class_flags = self.a.class_flags
+        own_class = self.own_class
+        read_mem = self.a.read
         for name, places in self.a.by_name.items():
             if name.endswith("::StaticClass") and "::" in name:
                 cls = name[:-13]
-                if cls in self.a.class_pointers or cls in self.a.class_flags:
+                if cls in class_pointers or cls in class_flags:
                     rva = places[0][0]
-                    raw = self.a.read(BASE + rva, 32)
+                    raw = read_mem(BASE + rva, 32)
                     idx = raw.find(b"\x48\x8b\x05")
                     if idx >= 0 and idx + 7 <= len(raw):
                         target = BASE + rva + idx + 7 + struct.unpack_from("<i", raw, idx + 3)[0]
-                        self.own_class.setdefault(target, cls)
-        # The compiler marks what the source calls `const` in the name.
-        self.fixed = {name for name, places in self.a.by_name.items() if any(k == "data" and m.startswith("?") and m.endswith("B") for _, _, k, m in places)}
-        # A header's own constants stand once in every file that takes it in, without a name anyone else could use.
-        self.fixed |= {name for name, places in self.a.by_name.items() if len(places) > 8 and all((n, k, m) == (16, "data", "") for _, n, k, m in places)}
-        self.starts, self.table_names = sorted(self.a.names), []
+                        own_class.setdefault(target, cls)
+            if len(places) > 8 and all(n == 16 and k == "data" and m == "" for _, n, k, m in places):
+                fixed.add(name)
+            else:
+                for _, _, k, m in places:
+                    if k == "data" and m and m[0] == "?" and m[-1] == "B":
+                        fixed.add(name)
+                        break
+        self.fixed = fixed
+        self.starts, self.table_names = self.a.sorted, []
         self.sizes = dict(program.max_size) if hasattr(program, "max_size") else {}
         if not self.sizes:
             for places in program.funcs.values():
