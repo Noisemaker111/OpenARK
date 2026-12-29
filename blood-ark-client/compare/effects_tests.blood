@@ -1,0 +1,30 @@
+namespace native_compare
+
+test "only verified helper calls may disappear" {
+    let labels: Set<str> = Set.new()
+    let _ = labels.insert("Get".clone())
+    let _ = labels.insert("folded%5bGet%5d".clone())
+    assert same_effects("F|.Y=T|>Get(@this;)|>Send(9)", "F|.Y=T|>Send(9)", labels)
+    assert same_effects("T|>folded%5bGet%5d(@this;)", "T|>one of several functions with the same code()", labels)
+    assert !same_effects("T", "T|>one of several functions with the same code()", labels)
+    for call in ["Get(@object4;)", "Get(@;)", "Send(@this;)", "KERNEL32%21Clock(1)", "folded%5bSend%5d()", "Get(x))", "Get(a)|.Y=T"] {
+        assert !same_effects("T|>$call", "T", labels)
+        assert !same_effects("T", "T|>$call", labels)
+    }
+    let want = "T|.Y=1|>Get(@this;)|>ProcessEvent(@this;,@stack9;{X=4})|>Send(@stack9;)"
+    let actual = "T|.Y=1|>ProcessEvent(@this;,@stack100;{X=4})|>Send(@stack100;)"
+    assert same_effects(want, actual, labels)
+    for wrong in [actual.replace("T|", "F|"), actual.replace(".Y=1|", ""), actual.replace("X=4", "X=5"),
+                  actual.replace("Send(@stack100;)", "Send(@stack101;)"), actual.replace("|>ProcessEvent(@this;,@stack100;{X=4})", ""),
+                  "T|.Y=1|>Send(@stack9;)|>ProcessEvent(@this;,@stack9;{X=4})"] {
+        assert !same_effects(want, wrong, labels)
+    }
+}
+
+test "native output cannot hide extra words in frame padding" {
+    assert unpack([1.0f32, 84.0f32, 0.0f32]) == .Some("T")
+    assert unpack([1.0f32, 84.0f32, 1.0f32]).is_none()
+    assert unpack([1.0f32, 340.0f32]).is_none()
+    assert unpack([1.0f32, 84.5f32]).is_none()
+    assert unpack([3.0f32, 84.0f32]).is_none()
+}

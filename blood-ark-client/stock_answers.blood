@@ -12,6 +12,7 @@ struct AnswerSheet {
     differ: Vec<u64>
     /// Every input whose answer differs, both answers beside it, one tab-separated line each.
     lines: Vec<str>
+    private_only: u64
 }
 
 /// A number as `answers/` has it: its 32 bits.
@@ -60,7 +61,25 @@ priv fn answer_like_ark(function: str, tables: TsLightTables, n: Vec<f32>) -> Op
     .None
 }
 
-priv fn AnswerSheet.compare(mut s: AnswerSheet, subject: str, names: Vec<str>, asked: Vec<f32>, answers: Vec<str>, ours: Vec<f32>) {
+priv fn AnswerSheet.compare(mut s: AnswerSheet, subject: str, names: Vec<str>, asked: Vec<f32>, answers: Vec<str>, ours: Vec<f32>, private_calls: Set<str>) {
+    if names[0] == "frame..." {
+        let want = answers.map { x => answer_number(x) }
+        let strict = want.len() == ours.len()
+        let same = 0u64
+        for i in 0..std.num.min(want.len(), ours.len()) { if want[i] == ours[i] { same += 1u64 } }
+        strict = strict && same == want.len()
+        if strict || native_compare.equivalent(want, ours, private_calls) {
+            if !strict { s.private_only += 1u64 }
+            s.same[0] += 1u64
+        } else {
+            s.differ[0] += 1u64
+            let question = blood_ark_bpvm.native_text(asked) ?? "invalid frame"
+            let expected = blood_ark_bpvm.native_text(want) ?? "invalid frame"
+            let actual = blood_ark_bpvm.native_text(ours) ?? "invalid frame"
+            s.lines.push("$subject\t$question\tARK $expected, ours $actual")
+        }
+        return
+    }
     let line = std.bytes.Bytes.new()
     let largest = 0.0f32
     // A last name `track...` stands for all the numbers that follow: they are bytes, not sizes to round by.
@@ -84,15 +103,6 @@ priv fn AnswerSheet.compare(mut s: AnswerSheet, subject: str, names: Vec<str>, a
         if line.len() < 600u64 { line.push_str("\t${s.outputs[i]}${if k > i { " number $k" } else { "" }}: ARK $ark, ours $mine") }
     }
     if line.is_empty() { return }
-    if names[0] == "frame..." {
-        let want = Vec.new<f32>()
-        for i in 0..answers.len() { want.push(answer_number(answers[i])) }
-        let question = blood_ark_bpvm.native_text(asked) ?? "invalid frame"
-        let expected = blood_ark_bpvm.native_text(want) ?? "invalid frame"
-        let actual = blood_ark_bpvm.native_text(ours) ?? "invalid frame"
-        s.lines.push("$subject\t$question\tARK $expected, ours $actual")
-        return
-    }
     let q = Vec.new<str>()
     for i in 0..sizes { q.push("${names[i]}=${asked[i]}") }
     s.lines.push("$subject\t${std.text.join(q, " ")}${line.to_str() catch { std.Malformed { .. } => "" }}")
@@ -115,6 +125,10 @@ pub fn cmd_stock_answers(args: Vec<str>) -> u8 needs { std.sys.Fs, std.sys.Stdio
 /// numbers as `ours.tsv` with the full lists: a line a question, in the order of the files, for the score to compare itself.
 priv fn compare_every(answers: str, lists: str, wanted: str) -> u64 needs { std.sys.Fs, std.sys.Stdio, std.sys.Env, WgpuFfi } fails { std.sys.IoError, std.Malformed } {
     let done = 0u64
+    let private_calls = native_compare.inventory()
+    let strict_frames = 0u64
+    let exact_frames = 0u64
+    let built_frames = 0u64
     let verdicts = std.bytes.Bytes.new()
     let numbers = std.bytes.Bytes.new()
     verdicts.push_str("function\tcolumn\tsame\tdiffer\tnot_asked\treason\tblocks_reached\tblocks_total\n")
@@ -141,7 +155,7 @@ priv fn compare_every(answers: str, lists: str, wanted: str) -> u64 needs { std.
             // `heard#1 heard#2 ...` are one thing told in as many numbers as it takes: a shorter answer ends in zeros.
             let columns = head[2].split(" ")
             let outputs = columns.filter { x => !x.contains("#") || x.ends_with("#1") }.map { x => x.replace("#1", "...") }
-            let s = AnswerSheet { function: function.clone(), outputs: outputs.clone(), same: Vec.filled(outputs.len(), 0u64), rounded: Vec.filled(outputs.len(), 0u64), differ: Vec.filled(outputs.len(), 0u64), lines: [] }
+            let s = AnswerSheet { function: function.clone(), outputs: outputs.clone(), same: Vec.filled(outputs.len(), 0u64), rounded: Vec.filled(outputs.len(), 0u64), differ: Vec.filled(outputs.len(), 0u64), lines: [], private_only: 0u64 }
             let names = head[1].split(" ")
             let asked = 0u64
             let answered: Set<str> = Set.new()
@@ -173,12 +187,19 @@ priv fn compare_every(answers: str, lists: str, wanted: str) -> u64 needs { std.
                     else if wire_answer(function, c[1], n) is .Some(x) { x }
                     else { answer_like_ark(function, tables, n) ?? break }
                 if outputs.len() < columns.len() { while ours.len() < columns.len() { ours.push(0.0f32) } }
-                s.compare(c[1], names, n, c[3].split(" "), ours)
+                s.compare(c[1], names, n, c[3].split(" "), ours, private_calls)
                 numbers.push_str("$function\t${std.text.join(ours.map { x => "$x" }, " ")}\n")
                 asked += 1u64
                 let _ = answered.insert(c[1].clone())
             }
             if incomplete { asked = 0u64 }
+            if frame && asked > 0u64 {
+                built_frames += 1u64
+                if s.lines.is_empty() {
+                    exact_frames += 1u64
+                    if s.private_only == 0u64 { strict_frames += 1u64 }
+                }
+            }
             let wrong: Set<str> = Set.new()
             for i in 0..s.lines.len() { let _ = wrong.insert(s.lines[i].split("\t")[0].clone()) }
             // The game's own files that one question says all there is to say of.
@@ -196,6 +217,9 @@ priv fn compare_every(answers: str, lists: str, wanted: str) -> u64 needs { std.
             }
             done += 1u64
         }
+    }
+    if built_frames > 0u64 {
+        std.sys.Stdio.write_out(std.bytes.of_str("Native functions with complete answers: $built_frames, strict $strict_frames, same effects $exact_frames\n").view_of())?
     }
     card.keep()?
     copies.keep()?
@@ -216,6 +240,7 @@ priv fn AnswerSheet.report(s: AnswerSheet, asked: u64, list: str) -> str {
     let out = std.bytes.Bytes.new()
     if asked == 0u64 { return "${s.function}: nothing of ours answers this yet\n" }
     out.push_str("${s.function}: asked $asked times, ${s.lines.len()} answers differ\n")
+    if s.private_only > 0u64 { out.push_str("  ${s.private_only} answers differ only in private calls or stack placement\n") }
     for i in 0..s.outputs.len() { out.push_str("  ${s.outputs[i]}: ${s.same[i]} same, ${s.rounded[i]} same but for rounding, ${s.differ[i]} differ\n") }
     // Spread over the list, so that they are of different kinds.
     let shown = std.num.min(5u64, s.lines.len())

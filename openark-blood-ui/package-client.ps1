@@ -44,7 +44,7 @@ foreach ($package in $packages) {
     & robocopy (Join-Path $repo $package) (Join-Path $BuildDir $package) /MIR /XD .blood /XF *.exe *.pdb *.png *.zip *.dll /NFL /NDL /NJH /NJS | Out-Null
     if ($LASTEXITCODE -ge 8) { throw "robocopy of $package failed with exit code $LASTEXITCODE" }
 }
-[System.IO.File]::WriteAllText((Join-Path $BuildDir "workspace.blood"), "Workspace {`n    members: [""blood-ark-client"", ""blood-ark-client/mod-host"", ""blood-ark-client/functions"", ""blood-ark-bpvm""]`n}`n", [System.Text.UTF8Encoding]::new($false))
+[System.IO.File]::WriteAllText((Join-Path $BuildDir "workspace.blood"), "Workspace {`n    members: [""blood-ark-client"", ""blood-ark-client/mod-host"", ""blood-ark-client/functions"", ""blood-ark-client/compare"", ""blood-ark-bpvm""]`n}`n", [System.Text.UTF8Encoding]::new($false))
 
 $origLoc = Get-Location
 try {
