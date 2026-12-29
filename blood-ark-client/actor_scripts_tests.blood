@@ -238,8 +238,14 @@ test "client scripts attach the Rock Drake's actual cooked animation class" {
         let name = s.host.memory.get_class_name(anim) ?? ""
         assert(name == "RockDrake_AnimBlueprint_C")
         assert(s.host.class_has_script(name, "BlueprintUpdateAnimation"))
+        let .Some(play) = s.playing.get_view(anim.id) else { assert false; return }
+        let ran = 0u64
+        for input in play.set {
+            if !input.handler.is_empty() && s.host.has_run(name, input.handler) { ran += 1u64 }
+        }
+        assert(ran > 0u64)
         s.close_actor(a.guid)
-        assert(s.host.animated.is_empty())
+        assert(s.host.animated.is_empty() && s.playing.is_empty())
     }
 }
 
@@ -319,6 +325,56 @@ test "client scripts select the attack and target from the creature's channel" {
     s.attack_animation(who, h)
     assert(s.host.held(who, "LastPlayedAttackAnimation") == blood_ark_bpvm.Value.Int(0i32))
     assert(s.host.held(who, "Target").as_object() == .Some(target))
+}
+
+test "client graph uses the bound handler's choice immediately and skips the inactive branch" {
+    let s = ClientScripts.new("")
+    s.host.memory.register_class(blood_ark_bpvm.ClassDef.new("Parent", .Some("AnimInstance")))
+    for name in ["Choose", "Left", "Right"] { copy_on(mut s, name, "Choice") }
+    let id = s.host.memory.spawn_object("Animation", "Parent")
+    let graph = AnimGraph { root: .Some(0u64), nodes: [
+        AnimNode { kind: "BlendListByBool", does: .PicksByBool, from: [.Some(1u64), .Some(2u64)], over_s: [0.0f32, 0.0f32],
+            steered: true, set: AnimSet { property: "Choose", handler: "Choose" } },
+        AnimNode { kind: "SequencePlayer", does: .PlaysSequence, steered: true, set: AnimSet { property: "Left", handler: "Left" } },
+        AnimNode { kind: "SequencePlayer", does: .PlaysSequence, steered: true, set: AnimSet { property: "Right", handler: "Right" } },
+    ] }
+    let play = PlayingGraph.of(graph)
+    play.begin(graph, AnimBook {})
+    for pick in [true, false] {
+        s.host.keep(id, "Choice", .Struct { type_name: "AnimNode_BlendListByBool", fields: [
+            blood_ark_bpvm.StructFieldEntry { name: "bActiveValue", val: .Bool(pick) },
+        ] })
+        play.step_with(graph, AnimBook {}, 0.1f32, mut s.host, id.id)
+        assert(play.set[0].picks == if pick { 1i64 } else { 0i64 })
+        assert(s.host.has_run("Parent", "Left"))
+        assert(s.host.has_run("Parent", "Right") == !pick)
+    }
+    assert(s.host.held(id, "Left").get_struct_field("bActiveValue").as_bool())
+    assert(!s.host.held(id, "Right").get_struct_field("bActiveValue").as_bool())
+}
+
+test "client graph checks transition handlers in order and stops at the first match" {
+    let s = ClientScripts.new("")
+    s.host.memory.register_class(blood_ark_bpvm.ClassDef.new("Parent", .Some("AnimInstance")))
+    for name in ["First", "Other"] { copy_on(mut s, name, "Test") }
+    let id = s.host.memory.spawn_object("Animation", "Parent")
+    s.host.keep(id, "Test", .Struct { type_name: "AnimNode_TransitionResult", fields: [
+        blood_ark_bpvm.StructFieldEntry { name: "bCanEnterTransition", val: .Bool(true) },
+    ] })
+    let graph = AnimGraph { root: .Some(0u64), nodes: [
+        AnimNode { kind: "StateMachine", does: .States, machine: .Some(0u64) },
+        AnimNode { kind: "TransitionResult", does: .Allows, steered: true, set: AnimSet { property: "First", handler: "First" } },
+        AnimNode { kind: "TransitionResult", does: .Allows, steered: true, set: AnimSet { property: "Other", handler: "Other" } },
+    ], machines: [AnimMachine { states: [
+        AnimState { exits: [AnimExit { asks: .Some(1u64), way: .Some(0u64), when: true },
+                            AnimExit { asks: .Some(2u64), way: .Some(1u64), when: true }] },
+        AnimState {}, AnimState {},
+    ], ways: [AnimWay { to: 1u64 }, AnimWay { to: 2u64 }] }] }
+    let play = PlayingGraph.of(graph)
+    play.begin(graph, AnimBook {})
+    play.step_with(graph, AnimBook {}, 0.1f32, mut s.host, id.id)
+    assert(play.states(graph)[0].1 == 1u64)
+    assert(s.host.has_run("Parent", "First") && !s.host.has_run("Parent", "Other"))
 }
 
 test "client scripts run character timers after the deadline without a ReceiveTick" {

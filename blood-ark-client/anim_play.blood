@@ -66,12 +66,17 @@ pub fn PlayingGraph.begin(mut p: PlayingGraph, g: AnimGraph, book: AnimBook) {
 /// Goes on by `dt` seconds.
 /// @derived ShooterGame.pdb UAnimInstance::UpdateAnimation
 pub fn PlayingGraph.step(mut p: PlayingGraph, g: AnimGraph, book: AnimBook, dt: f32) {
+    let source = SuppliedInputs {}
+    p.step_with(g, book, dt, mut source, 0u64)
+}
+
+fn PlayingGraph.step_with<T: AnimationInputs>(mut p: PlayingGraph, g: AnimGraph, book: AnimBook, dt: f32, mut source: T, id: u64) {
     p.ticks = []
     p.came = []
     p.dt = dt
     p.frame += 1u64
     for i in 0..p.groups.len() { p.groups[i] = AnimTogether {} }
-    p.moves(g, book, g.root, 1.0f32)
+    p.moves(g, book, mut source, id, g.root, 1.0f32)
     let alone = p.ticks.clone()
     for i in 0..p.groups.len() {
         let all = p.groups[i].ticks.clone()
@@ -158,7 +163,7 @@ fn AnimNode.picked(n: AnimNode, by: i64) -> u64 {
 
 /// A node of which `seen` is seen moves on, and with it what of those below it is seen.
 /// @derived ShooterGame.pdb FPoseLinkBase::Update
-priv fn PlayingGraph.moves(mut p: PlayingGraph, g: AnimGraph, book: AnimBook, at: Option<u64>, seen: f32) {
+priv fn PlayingGraph.moves<T: AnimationInputs>(mut p: PlayingGraph, g: AnimGraph, book: AnimBook, mut source: T, id: u64, at: Option<u64>, seen: f32) {
     let .Some(n) = at else { return }
     let x = g.nodes[n]
     let again = p.now[n].moved == p.frame
@@ -166,26 +171,27 @@ priv fn PlayingGraph.moves(mut p: PlayingGraph, g: AnimGraph, book: AnimBook, at
         p.now[n].moved = p.frame
         p.now[n].seen = seen
     }
+    if x.steered && !(x.does == .Keeps && again) { AnimationInputs.evaluate(mut source, id, mut p.set[n]) }
     match x.does {
-        .Keeps => if !again { p.moves(g, book, x.from[0], seen) }
+        .Keeps => if !again { p.moves(g, book, mut source, id, x.from[0], seen) }
         .PlaysSequence => if g.shown(book, n) is .Some(_) { p.ticks_later(x, n, seen) }
         .PlaysSpace => if g.shown_space(n) is .Some(_) { p.ticks_later(x, n, seen) }
         .Aims => {
             if g.shown_space(n) is .Some(_) { p.ticks_later(x, n, seen) }
-            p.moves(g, book, x.from[0], seen)
+            p.moves(g, book, mut source, id, x.from[0], seen)
         }
         .Adds => {
-            p.moves(g, book, x.from[0], seen)
+            p.moves(g, book, mut source, id, x.from[0], seen)
             let share = p.alpha(g, n)
-            if share > ANIM_WEIGHT_MIN { p.moves(g, book, x.from[1], share * seen) }
+            if share > ANIM_WEIGHT_MIN { p.moves(g, book, mut source, id, x.from[1], share * seen) }
         }
         .Mixes => {
             let share = p.alpha(g, n)
-            if share < 0.99999f32 { p.moves(g, book, x.from[0], (1.0f32 - share) * seen) }
-            if share > ANIM_WEIGHT_MIN { p.moves(g, book, x.from[1], share * seen) }
+            if share < 0.99999f32 { p.moves(g, book, mut source, id, x.from[0], (1.0f32 - share) * seen) }
+            if share > ANIM_WEIGHT_MIN { p.moves(g, book, mut source, id, x.from[1], share * seen) }
         }
-        .States => p.goes_on(g, book, n, seen)
-        _ => if x.picks() { p.slides(g, book, n, seen) } else { for i in 0..x.from.len() { p.moves(g, book, x.from[i], seen) } }
+        .States => p.goes_on(g, book, mut source, id, n, seen)
+        _ => if x.picks() { p.slides(g, book, mut source, id, n, seen) } else { for i in 0..x.from.len() { p.moves(g, book, mut source, id, x.from[i], seen) } }
     }
 }
 
@@ -228,7 +234,7 @@ priv fn PlayingGraph.ticked(mut p: PlayingGraph, g: AnimGraph, book: AnimBook, t
 
 /// Slides over to the pose that is picked now.
 /// @derived ShooterGame.pdb FAnimNode_BlendListBase::Update
-priv fn PlayingGraph.slides(mut p: PlayingGraph, g: AnimGraph, book: AnimBook, n: u64, seen: f32) {
+priv fn PlayingGraph.slides<T: AnimationInputs>(mut p: PlayingGraph, g: AnimGraph, book: AnimBook, mut source: T, id: u64, n: u64, seen: f32) {
     let x = g.nodes[n]
     if x.from.is_empty() { return }
     let picked = x.picked(p.set[n].picks)
@@ -247,31 +253,40 @@ priv fn PlayingGraph.slides(mut p: PlayingGraph, g: AnimGraph, book: AnimBook, n
     if sum > ANIM_WEIGHT_MIN && std.f32.abs(sum - 1.0f32) > ANIM_WEIGHT_MIN { for i in 0..x.from.len() { p.now[n].shares[i] = 1.0f32 / sum * p.now[n].shares[i] } }
     for i in 0..x.from.len() {
         let share = p.now[n].shares[i]
-        if share > ANIM_WEIGHT_MIN { p.moves(g, book, x.from[i], share * seen) }
+        if share > ANIM_WEIGHT_MIN { p.moves(g, book, mut source, id, x.from[i], share * seen) }
     }
 }
 
 /// The state that may follow, and the way there: through those that only lead on.
 /// @derived ShooterGame.pdb FAnimNode_StateMachine::FindValidTransition
-fn PlayingGraph.follows(p: PlayingGraph, m: AnimMachine, state: u64, mut been: Vec<u64>) -> Option<(u64, u64)> {
+fn PlayingGraph.follows(mut p: PlayingGraph, m: AnimMachine, state: u64, mut been: Vec<u64>) -> Option<(u64, u64)> {
+    let source = SuppliedInputs {}
+    p.transition(m, state, mut been, mut source, 0u64)
+}
+
+priv fn PlayingGraph.transition<T: AnimationInputs>(mut p: PlayingGraph, m: AnimMachine, state: u64, mut been: Vec<u64>, mut source: T, id: u64) -> Option<(u64, u64)> {
     if been.contains(state) { return .None }
     been.push(state)
     let s = m.states[state]
-    if s.asks is .Some(n) && !p.set[n].may { return .None }
+    if s.asks is .Some(n) {
+        AnimationInputs.evaluate(mut source, id, mut p.set[n])
+        if !p.set[n].may { return .None }
+    }
     for i in 0..s.exits.len() {
         let e = s.exits[i]
         let .Some(n) = e.asks else { continue }
         let .Some(way) = e.way else { continue }
+        AnimationInputs.evaluate(mut source, id, mut p.set[n])
         if p.set[n].may != e.when { continue }
         let to = m.ways[way].to
         if !m.states[to].passes { return .Some((to, way)) }
-        if p.follows(m, to, mut been) is .Some(x) { return .Some(x) }
+        if p.transition(m, to, mut been, mut source, id) is .Some(x) { return .Some(x) }
     }
     .None
 }
 
 /// @derived ShooterGame.pdb FAnimNode_StateMachine::Update, FAnimNode_StateMachine::UpdateTransitionStates
-priv fn PlayingGraph.goes_on(mut p: PlayingGraph, g: AnimGraph, book: AnimBook, n: u64, seen: f32) {
+priv fn PlayingGraph.goes_on<T: AnimationInputs>(mut p: PlayingGraph, g: AnimGraph, book: AnimBook, mut source: T, id: u64, n: u64, seen: f32) {
     let .Some(k) = g.nodes[n].machine else { return }
     let m = g.machines[k]
     if m.states.is_empty() { return }
@@ -279,7 +294,7 @@ priv fn PlayingGraph.goes_on(mut p: PlayingGraph, g: AnimGraph, book: AnimBook, 
     for _ in 0..std.num.max(g.nodes[n].most, 1u64) {
         let been: Vec<u64> = []
         let current = p.now[n].states.current
-        let .Some((to, by)) = p.follows(m, current, mut been) else { break }
+        let .Some((to, by)) = p.transition(m, current, mut been, mut source, id) else { break }
         let fades = p.now[n].states.fades.len()
         if fades > 0u64 { p.tell(m.ways[p.now[n].states.fades[fades - 1u64].way].breaks) }
         p.tell(m.states[current].ends)
@@ -305,12 +320,12 @@ priv fn PlayingGraph.goes_on(mut p: PlayingGraph, g: AnimGraph, book: AnimBook, 
             let (state, share) = two[j]
             if moved.contains(state) || m.states[state].passes { continue }
             moved.push(state)
-            p.moves(g, book, m.states[state].root, share)
+            p.moves(g, book, mut source, id, m.states[state].root, share)
         }
     }
     p.now[n].states.end(done)
     let current = p.now[n].states.current
-    if p.now[n].states.fades.is_empty() && !moved.contains(current) && !m.states[current].passes { p.moves(g, book, m.states[current].root, seen) }
+    if p.now[n].states.fades.is_empty() && !moved.contains(current) && !m.states[current].passes { p.moves(g, book, mut source, id, m.states[current].root, seen) }
 }
 
 /// The pose the graph makes, each bone on its parent.
