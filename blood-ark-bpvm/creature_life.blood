@@ -71,12 +71,13 @@ pub fn ArkNativeHost.ring_creature_timer(mut host: ArkNativeHost, who: ObjectId)
 }
 
 /// Someone got on, or off.
-/// @derived ShooterGameServer.pdb APrimalDinoCharacter::SetRider, APrimalDinoCharacter::ClearRider PreviousRider
-/// @runs APrimalDinoCharacter::BPNotifySetRider APrimalDinoCharacter::BPNotifyClearRider
+/// @derived ShooterGameServer.pdb APrimalDinoCharacter::SetRider, APrimalDinoCharacter::ClearRider PreviousRider, BPGetRiderSocket (0x006ee020)
+/// @runs APrimalDinoCharacter::BPNotifySetRider APrimalDinoCharacter::BPNotifyClearRider APrimalDinoCharacter::BPGetRiderSocket
 /// @runs APrimalBuff::DinoInstigatorReceivedRider APrimalBuff::DinoInstigatorClearedRider
 pub fn ArkNativeHost.creature_ridden(mut host: ArkNativeHost, who: ObjectId, rider: ObjectId, on: bool) {
     host.keep(who, "Rider", .Object(if on { .Some(rider) } else { .None }))
     host.keep(rider, "RidingDino", .Object(if on { .Some(who) } else { .None }))
+    if on { let _ = host.raise(who, "BPGetRiderSocket", []) }
     if !on { host.keep(who, "PreviousRider", .Object(.Some(rider))) }
     let _ = host.raise(who, if on { "BPNotifySetRider" } else { "BPNotifyClearRider" }, [.Object(.Some(rider))])
     // The buffs hear last, and only while it is still so.
@@ -140,8 +141,9 @@ pub fn ArkNativeHost.apply_network_mode(mut host: ArkNativeHost, who: ObjectId, 
 
 /// Nobody is near it any more, or somebody is again.
 /// @derived ShooterGameServer.pdb APrimalCharacter::Stasis bTriggerBPStasis, APrimalDinoCharacter::HandleUnstasised bTriggerBPUnstasis, APrimalStructure::Stasis (0x956780), APrimalStructure::Unstasis (0x958460)
-/// @runs APrimalCharacter::BPTriggerStasisEvent APrimalDinoCharacter::BPUnstasis APrimalStructure::BPTriggerStasisEvent APrimalStructure::BPUnstasis
+/// @runs APrimalCharacter::BPTriggerStasisEvent APrimalDinoCharacter::BPUnstasis APrimalStructure::BPTriggerStasisEvent APrimalStructure::BPUnstasis APrimalStructure::BPPreventStasis
 pub fn ArkNativeHost.creature_rests(mut host: ArkNativeHost, who: ObjectId, rests: bool) {
+    if rests && host.creature_stays_awake(who) { return }
     host.keep(who, "bStasised", .Bool(rests))
     if host.get_controller_of(who) is .Some(mind) { host.keep(mind, "bStasised", .Bool(rests)) }
     let _ = if rests { host.raise_if(who, "bTriggerBPStasis", "BPTriggerStasisEvent", []) } else { host.raise_if(who, "bTriggerBPUnstasis", "BPUnstasis", []) }
@@ -153,9 +155,10 @@ pub fn ArkNativeHost.creature_rests(mut host: ArkNativeHost, who: ObjectId, rest
 pub fn ArkNativeHost.creature_dies(mut host: ArkNativeHost, who: ObjectId) { let _ = host.raise(who, "BP_OnSetDeath", []) }
 
 /// Whether `rider` may get on: no buff of the rider's forbids it, and no buff of the creature's nor its class turns this one away.
-/// @derived ShooterGameServer.pdb APrimalDinoCharacter::CanRide (0x005fbd40) bPreventDinoRiding
-/// @runs APrimalDinoCharacter::BPPreventRiding APrimalBuff::BPPreventRidingInstigator
+/// @derived ShooterGameServer.pdb APrimalDinoCharacter::CanRide (0x005fbd40) bPreventDinoRiding, BPCanMountOnCharacter (0x013a3c40)
+/// @runs APrimalDinoCharacter::BPPreventRiding APrimalDinoCharacter::BPCanMountOnCharacter APrimalBuff::BPPreventRidingInstigator
 pub fn ArkNativeHost.creature_takes_rider(mut host: ArkNativeHost, who: ObjectId, rider: ObjectId) -> bool {
+    if host.raise_if(who, "bUseBPCanMountOnCharacter", "BPCanMountOnCharacter", [.Object(.Some(rider))]) is .Some(v) && !v.as_bool() { return false }
     if host.any_buff_has(rider, "bPreventDinoRiding") { return false }
     let on = host.active_buff_actors(who)
     for i in 0..on.len() { if host.raise(on[i], "BPPreventRidingInstigator", [.Object(.Some(rider))]) is .Some(v) { if v.as_bool() { return false } } }

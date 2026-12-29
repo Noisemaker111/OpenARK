@@ -372,7 +372,8 @@ const NOT_LOADED: str = "a buff whose class is not loaded"
 
 /// Puts a buff on a character, or does to the one they have what its class says a second one does. Gives the buff they
 /// end up with; nothing when they may not have it.
-/// @derived ShooterGameServer.pdb APrimalBuff::StaticAddBuff (0x0043c800), APrimalBuff::AddBuff (0x0043a5c0)
+/// @derived ShooterGameServer.pdb APrimalBuff::StaticAddBuff (0x0043c800), APrimalBuff::AddBuff (0x0043a5c0), APrimalCharacter::BPPreventTekArmorBuffs
+/// @runs APrimalCharacter::BPPreventTekArmorBuffs
 pub fn ArkNativeHost.add_buff(mut host: ArkNativeHost, class: str, who: ObjectId, item: Option<ObjectId>, causer: Option<ObjectId>) -> Option<ObjectId> {
     if class.is_empty() || !host.is_server || !host.is_valid_object(who) { return .None }
     if !host.memory.classes.contains(ascii_lower(class)) {
@@ -383,6 +384,7 @@ pub fn ArkNativeHost.add_buff(mut host: ArkNativeHost, class: str, who: ObjectId
     let banned = host.held_classes(host.singleton_day_cycle, "PreventBuffClassesInDayCycleLevel")
     for i in 0..banned.len() { if eq_ignore_ascii_case(banned[i], class) { return .None } }
     let own = host.default_object(class)
+    if host.held_flag(own, "bIsTekArmorBuff") && host.raise(who, "BPPreventTekArmorBuffs", []) is .Some(no) && no.as_bool() { return .None }
     if !host.may_have_buff(class, own, who, causer) { return .None }
     let on = host.active_buff_actors(who)
     for i in 0..on.len() {

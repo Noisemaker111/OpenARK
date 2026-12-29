@@ -34,8 +34,9 @@ pub fn ItemWords.said(w: ItemWords, counted: bool, short: bool) -> str {
 }
 
 /// The name of an item a script holds, as it stands. Nothing for one that also names its colour or what it is loaded with.
-/// @derived ShooterGameServer.pdb UPrimalItem::GetItemShortName (0x007c3740); UPrimalGameData ItemQualityDefinitions
-fn ArkNativeHost.short_name_of(host: ArkNativeHost, item: ObjectId) -> Option<str> {
+/// @derived ShooterGameServer.pdb UPrimalItem::GetItemShortName (0x007c3740), UPrimalItem::BPGetItemName (0x01366290); UPrimalGameData ItemQualityDefinitions
+/// @runs UPrimalItem::BPGetItemName
+fn ArkNativeHost.short_name_of(mut host: ArkNativeHost, item: ObjectId) -> Option<str> {
     if host.held_flag(item, "bAppendPrimaryColorToName") || host.held(item, "WeaponAmmoOverrideItemCDO").as_object().is_some() { return .None }
     let at = host.held(item, "ItemQualityIndex").as_i32()
     let quality = if host.held(host.singleton_game_data, "ItemQualityDefinitions") is .Array(all) {
@@ -46,5 +47,11 @@ fn ArkNativeHost.short_name_of(host: ArkNativeHost, item: ObjectId) -> Option<st
         engram: host.held_flag(item, "bIsEngram"), custom_recipe: host.held_flag(item, "bIsCustomRecipe"), tek: host.held_flag(item, "bTekItem"), skin: host.held_flag(item, "bIsItemSkin"),
         ranked: host.held_flag(item, "bUseItemStats") && !host.held_flag(item, "bNameForceNoStatQualityRank"), quality,
     }
-    .Some(words.said(false, true))
+    let base = words.said(false, true)
+    if host.held_flag(item, "bUseBPGetItemName") {
+        if host.raise(item, "BPGetItemName", [.Str(base.clone()), .Object(.None)]) is .Some(v) {
+            return .Some(v.as_str_value())
+        }
+    }
+    .Some(move base)
 }

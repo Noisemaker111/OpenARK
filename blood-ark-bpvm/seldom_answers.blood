@@ -26,7 +26,7 @@ fn has_seldom_answer(lower: str) -> bool {
         | "canspoil" | "canownergrappleswing" | "candragcharacter" | "canbestoredbyexosuit" | "canattachtoexosuit" | "canbegrappledagainstsurface"
         | "calculateandsetwonderingaistate" | "boidsetalive" | "bpvalidbonetounhide" | "bpgetbiometemperature" | "addtomeleeswinghurtlist"
         | "addrelevantpoiactor" | "activateweapon" | "syncgrappletetherlengths" | "getaveragetetherendlocation" | "isownerlookingatagainstsurface"
-        | "getplayerdata" | "applycolorstomesh" | "refreshbabyscaling" | "flocktickleaders" | "flocktickfollowersandfreeagents" | "generatecrateitems" | "explode" | "spawnnewaicontroller" | "setphysicsasset" | "firebeams" | "setunreplicatedeggdata" | "bpisspawnpointpreferred" | "bpisspawnpointallowed" | "updateanalogueinputmodifier" | "getdefaultitemslotclasses" | "gethelditemslots" | "net_setcompanionstate" | "getloadedstreaminglevelnames" | "getallmissiondispatchers" | "staticgetsnapshotpose" | "getpointcompanionworldorbitorigin" | "onplayerdeath" | "findclass" | "updateflockcomponentlocations" | "updateflockcomponentlocations_particleboids" | "multiactivatemissionactors" | "hasbestscoreformission" | "bpnetrefreshstructurecolors" | "canspawncustomdino"
+        | "getplayerdata" | "applycolorstomesh" | "refreshbabyscaling" | "flocktickleaders" | "flocktickfollowersandfreeagents" | "generatecrateitems" | "explode" | "spawnnewaicontroller" | "setphysicsasset" | "firebeams" | "setunreplicatedeggdata" | "bpisspawnpointpreferred" | "bpisspawnpointallowed" | "updateanalogueinputmodifier" | "getdefaultitemslotclasses" | "gethelditemslots" | "net_setcompanionstate" | "getloadedstreaminglevelnames" | "getallmissiondispatchers" | "staticgetsnapshotpose" | "getpointcompanionworldorbitorigin" | "onplayerdeath" | "findclass" | "updateflockcomponentlocations" | "updateflockcomponentlocations_particleboids" | "multiactivatemissionactors" | "hasbestscoreformission" | "bpnetrefreshstructurecolors" | "canspawncustomdino" | "removecustomitemdata" | "setallbodiessimulatephysics" | "netignoredestructionevents" | "setleftdynamicactorbasetime" | "hideactorcomponents" | "setmovementaccelerationvector" | "forcehudhidden" | "addspecialworldindicator" | "removespecialworldindicator" | "clientpermaattachconfirmationdialog" | "transferallitemstoinventorywithweightlimit" | "bponmissionprojectileexpoloded"
         | "serverrequeststructuresplacedonfloor" | "servertrypoop" | "getpointofinterestworldlocation" | "isvalidatedpincodeplayercontroller" | "getvolumezatposition2d" | "setdinosetuppointsperstat" | "initgrapplebuff" | "asyncloadassetfrompath" | "onjumped"
         | "isgrappledcharhardattached" | "getuntamedtargetingteam" | "getphysmattypefromhit" | "getmintetherlength" | "getlastinventoryretrievaltime" | "getgameworld" | "getallattachedchars" | "findsocketclosesttodirection" | "allowdinotame" | "vnewobjectfromblueprintouter" | "tinterpto" | "shouldtetherbreak" | "isvalidailocation" | "isrepairallowed" | "isfriendly" | "hasreachedmaxweight" | "getuniquename" | "getrootyawspeed" | "getkillxp" | "getgrappletetherroottag" | "getcapsuletoplocation" | "getactorenablecollision" | "getactorrelativescale3d" | "convertrotatorfromworldtolocal" | "conv_vector2dtostring" | "converttransformtorelative" | "mapanglerangetocurveclamped" | "calcxpratio" | "manualaddpointofinterestactor" | "addgrappletether" | "canpullchar" | "allowwakingtame" | "canorder" | "getdescriptivename" | "getexplorernoteentry" | "arevector2dsnearlyequal" | "bpisdinoidequal" | "bpflerpfastpure" | "conv_vectortovectornetquantizenormal" | "canconsumefuel" | "raceplayerdata_fixupcontrollers" | "getqualitylevelpostprocessing" => true
         _ => false
@@ -852,6 +852,78 @@ fn ArkNativeHost.seldom_answer(mut host: ArkNativeHost, id: ObjectId, lower: str
             let _ = host.raise(id, "BPRefreshedStructureColors", [])
             .None
         }
+        // @derived ShooterGameServer.pdb UPrimalItem::RemoveCustomItemData (0x82ac30) CustomItemDatas
+        "removecustomitemdata" => {
+            let want = first.as_str_value()
+            if host.held(id, "CustomItemDatas") is .Array(arr) {
+                let kept = Vec.new<Value>()
+                for i in 0..arr.len() {
+                    if !eq_ignore_ascii_case(arr[i].get_struct_field("CustomDataName").as_str_value(), want) {
+                        kept.push(arr[i].clone())
+                    }
+                }
+                host.keep(id, "CustomItemDatas", .Array(move kept))
+            }
+            .None
+        }
+        // @derived ShooterGameServer.pdb USkeletalMeshComponent::SetAllBodiesSimulatePhysics (0x26a9600)
+        "setallbodiessimulatephysics" => {
+            host.keep(id, "bSimulatePhysics", .Bool(first.as_bool()))
+            .None
+        }
+        // @derived ShooterGameServer.pdb APrimalStructureExplosive::NetIgnoreDestructionEvents_Implementation (0x9a94b0)
+        "netignoredestructionevents" => {
+            host.keep(id, "bIgnoreDestructionEvents", .Bool(true))
+            .None
+        }
+        // @derived ShooterGameServer.pdb APrimalDinoCharacter::SetLeftDynamicActorBaseTime (0x6ec3b0)
+        "setleftdynamicactorbasetime" => {
+            host.keep(id, "LeftDynamicActorBaseTime", .Float(first.as_f64().to_f32()))
+            .None
+        }
+        // @derived ShooterGameServer.pdb USceneCaptureComponent::HideActorComponents (0x266d3f0)
+        "hideactorcomponents" => {
+            if who is .Some(actor) {
+                let hidden: Vec<Value> = match host.held(id, "HiddenActors") { .Array(l) => l.clone(), _ => [] }
+                hidden.push(.Object(.Some(actor)))
+                host.keep(id, "HiddenActors", .Array(move hidden))
+            }
+            .None
+        }
+        // @derived ShooterGameServer.pdb APrimalDinoCharacter::SetMovementAccelerationVector (0x6d1b60)
+        "setmovementaccelerationvector" => {
+            if host.held(id, "CharacterMovement").as_object() is .Some(cm) {
+                host.keep(cm, "Acceleration", .Vector(first.as_vector()))
+            }
+            .None
+        }
+        // @derived ShooterGameServer.pdb AShooterHUD::ForceHUDHidden (0xdda390)
+        "forcehudhidden" => {
+            let hide = first.as_bool()
+            host.keep(id, "bForceHUDHidden", .Bool(hide))
+            host.keep(id, "bHudHidden", .Bool(hide))
+            .None
+        }
+        // @derived ShooterGameServer.pdb AMissionType_ModularMissionBase::AddSpecialWorldIndicator_Implementation (0x3a80a0)
+        "addspecialworldindicator" => {
+            let inds: Vec<Value> = match host.held(id, "SpecialWorldIndicators") { .Array(l) => l.clone(), _ => [] }
+            inds.push(first.clone())
+            host.keep(id, "SpecialWorldIndicators", .Array(move inds))
+            .None
+        }
+        // @derived ShooterGameServer.pdb AMissionType_ModularMissionBase::RemoveSpecialWorldIndicator_Implementation (0x3a8140)
+        "removespecialworldindicator" => {
+            if host.held(id, "SpecialWorldIndicators") is .Array(inds) {
+                let kept = Vec.new<Value>()
+                for i in 0..inds.len() {
+                    if !inds[i].ue_eq(first) { kept.push(inds[i].clone()) }
+                }
+                host.keep(id, "SpecialWorldIndicators", .Array(move kept))
+            }
+            .None
+        }
+        // @derived ShooterGameServer.pdb AShooterPlayerController::ClientPermaAttachConfirmationDialog_Implementation (0xeb0fb0), AMissionType_ModularMissionBase::BPOnMissionProjectileExpoloded_Implementation (0x3a7830), UPrimalInventoryComponent::TransferAllItemsToInventoryWithWeightLimit (0x799180)
+        "clientpermaattachconfirmationdialog" | "bponmissionprojectileexpoloded" | "transferallitemstoinventorywithweightlimit" => .None
         // @derived ShooterGameServer.pdb UVictoryCore::CanSpawnCustomDino (0x12af060)
         "canspawncustomdino" => {
             let world_ok = first.as_object().is_some()

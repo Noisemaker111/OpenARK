@@ -37,11 +37,13 @@ pub fn ArkNativeHost.minds_placing(host: ArkNativeHost, class: str) -> bool {
 }
 
 /// The last word on whether a piece may stand: above 0 it may, else why not. `so_far` is what the server's own rules said.
-/// @derived ShooterGameServer.pdb APrimalStructure::IsAllowedToBuild (0x008fae10) at 0x00906dc4 bUseBPIsAllowedToBuildEx; FinalStructurePlacement (0x009081a0) at 0x00909984
-/// @runs APrimalStructure::BPIsAllowedToBuild APrimalStructure::BPIsAllowedToBuildEx
+/// @derived ShooterGameServer.pdb APrimalStructure::IsAllowedToBuild (0x008fae10) at 0x00906dc4 bUseBPIsAllowedToBuildEx; FinalStructurePlacement (0x009081a0) at 0x00909984; BPOverrideCantBuildReasonString (0x01386b60)
+/// @runs APrimalStructure::BPIsAllowedToBuild APrimalStructure::BPIsAllowedToBuildEx APrimalStructure::BPOverrideCantBuildReasonString
 pub fn ArkNativeHost.piece_may_stand(mut host: ArkNativeHost, piece: ObjectId, where: PlacingData, so_far: i32, by: Option<ObjectId>) -> i32 {
     let choosing = host.held_flag(piece, "bFinalPlacementDontAdjustForMaxRange")
-    host.placement_reply(piece, where, so_far, by, true, choosing) ?? so_far
+    let res = host.placement_reply(piece, where, so_far, by, true, choosing) ?? so_far
+    if res <= 0i32 { let _ = host.raise(piece, "BPOverrideCantBuildReasonString", [.Int(res)]) }
+    res
 }
 
 /// The client can ask while previewing. No answer leaves the previous decision in force.
