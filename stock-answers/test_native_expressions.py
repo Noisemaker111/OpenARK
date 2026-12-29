@@ -34,3 +34,124 @@ class Expressions(TestCase):
         r.p.folded = {1: {("A __ptr64", "?A"), ("A", "")}, 2: {("A", "?A"), ("B", "")}}
         self.assertEqual(r.callee(1, None), ("A", "?A"))
         self.assertIsNone(r.p.single_symbol(2))
+
+
+class Allocations(TestCase):
+    def setUp(self):
+        nodes = mock.patch.object(nm.Node, "made", dict(nm.FIRST_NODES))
+        nodes.start()
+        self.addCleanup(nodes.stop)
+        self.r = nm.Reader.__new__(nm.Reader)
+        self.r.allocations = {}
+        self.s = nm.State()
+        self.s.calls, self.s.flags, self.s.facts = (), None, frozenset()
+        self.s.regs, self.s.mem, self.s.stack = {}, {}, {}
+
+    def call(self, op, *args, virtual=False):
+        registers = ("rcx", "rdx", "r8", "r9")
+        values = [nm.node("gmalloc", 64)] if virtual else []
+        values.extend(nm.const(v, 64) if isinstance(v, int) else v for v in args)
+        self.s.regs = dict(zip(registers, values))
+        if virtual:
+            self.r.gmalloc_call(getattr(nm.engine_calls, op.upper() + "_AT"), self.s)
+        else:
+            self.r.allocator(self.s, op, "FMemory::" + op)
+        return self.s.regs.get("rax")
+
+    def test_realloc_preserves_only_the_initialized_prefix(self):
+        first = self.call("Malloc", 8, 0)
+        value = nm.node("named", 32, "input")
+        self.r.store(self.s, first.a[0], 2, value)
+        second = self.call("Realloc", first, 4, 0, virtual=True)
+        third = self.call("Realloc", second, 9, 0)
+        self.assertIs(self.r.load(self.s, third.a[0], 2, 2), nm.ext(value, 0, 16))
+        for i in (0, 1, 4, 5, 8):
+            self.assertTrue(self.r.load(self.s, third.a[0], i, 1).hole)
+        self.assertEqual([name for name, _ in self.s.calls],
+                         [">FMemory::Malloc", ">FMalloc::Realloc", ">FMemory::Realloc"])
+        self.assertEqual(self.s.calls[1][1][1], ("void *", first))
+        self.assertIs(self.call("Realloc", third, 0, 0), nm.const(0, 64))
+        for block in (first, second, third):
+            with self.assertRaises(nm.NotPlain):
+                self.r.load(self.s, block.a[0], 0, 1)
+
+    def test_both_branches_must_initialize_a_byte(self):
+        block, _ = self.call("Malloc", 2, 0, virtual=True).a
+        self.r.store(self.s, block, 0, nm.const(7, 8))
+        other = self.s.copy()
+        self.r.store(other, block, 0, nm.const(0, 16))
+        cond = nm.node("named", 1, "condition")
+        joined = self.r.join(cond, self.s, other)
+        self.assertIs(self.r.load(joined, block, 0, 1), nm.ite(cond, nm.const(7, 8), nm.const(0, 8)))
+        self.assertTrue(self.r.load(joined, block, 1, 1).hole)
+
+    def test_unknown_extent_never_confers_a_readable_byte(self):
+        size = nm.node("named", 64, "length")
+        out = self.call("Realloc", 0, size, 0, virtual=True)
+        condition, empty, live = out.a
+        self.assertIs(condition, nm.same(size, nm.const(0, 64)))
+        self.assertIs(empty, nm.const(0, 64))
+        with self.assertRaises(nm.NotPlain):
+            self.r.load(self.s, live.a[0], 0, 1)
+        with self.assertRaises(nm.NotPlain):
+            self.r.store(self.s, live.a[0], 0, nm.const(1, 8))
+
+    def test_release_on_one_branch_does_not_keep_live_storage(self):
+        block = self.call("Malloc", 4, 0)
+        self.r.store(self.s, block.a[0], 0, nm.const(3, 32))
+        other = self.s.copy()
+        self.call("Free", block)
+        joined = self.r.join(nm.node("named", 1, "condition"), self.s, other)
+        with self.assertRaises(nm.NotPlain):
+            self.r.load(joined, block.a[0], 0, 4)
+
+    def test_zero_size_bounds_free_and_unresolved_storage(self):
+        p = self.call("Malloc", 0, 0)
+        self.r.store(self.s, p.a[0], 0, nm.const(1, 8))
+        for offset in (-1, 1):
+            with self.assertRaises(nm.NotPlain):
+                self.r.store(self.s, p.a[0], offset, nm.const(1, 8))
+        self.call("Free", p, virtual=True)
+        with self.assertRaises(nm.NotPlain):
+            self.call("Free", p)
+        with self.assertRaises(nm.NotPlain):
+            self.call("Realloc", nm.node("ptr", 64, "arg0", 0), 32, 0)
+        with self.assertRaises(nm.NotPlain):
+            self.call("Malloc", 8, 3)
+
+
+class SecondaryTables(TestCase):
+    def test_vtable_requires_a_unique_base_offset_and_symbol(self):
+        bases = [(0, "Parent"), (16, "IFace"), (16, "IBase")]
+        layouts = SimpleNamespace(known=lambda kind: True, of=lambda kind: (0, {}, bases))
+        r = nm.Reader.__new__(nm.Reader)
+        r.kinds = {"this": "Child"}
+        r.assumed, r.receiver_dependent = set(), False
+        r.a = SimpleNamespace(layouts=layouts, by_mangled={"??_7Child@@6BIFace@@@": 123})
+        self.assertIs(r.table("this", 128), nm.const(nm.BASE + 123, 64))
+        self.assertTrue(r.receiver_dependent)
+        self.assertTrue(r.table("this", 64).hole)
+        r.a.by_mangled["??_7Child@@6BIBase@@@"] = 456
+        self.assertTrue(r.table("this", 128).hole)
+        del r.a.by_mangled["??_7Child@@6BIBase@@@"]
+        bases.append((24, "IFace"))
+        self.assertTrue(r.table("this", 128).hole)
+
+
+class CallBranches(TestCase):
+    def test_repeated_ordered_trace_uses_the_selected_guard(self):
+        from native_blood import compact_calls
+        a, b, c = (nm.node("named", 1, name) for name in ("a", "b", "c"))
+        trace = ((">first", ()), (">second", ()), (">first", ()))
+        before = ((a, ((b, trace, ()),), ((c, (), trace),)),)
+        self.assertEqual(compact_calls(before), ((nm.ite(a, b, nm.no(c)), trace, ()),))
+        reversed_args = ((a, ((">first", (("bool", a),)),), ((">first", (("bool", b),)),)),)
+        self.assertEqual(compact_calls(reversed_args), reversed_args)
+
+    def test_no_speculation_through_undefined_guards_or_writes(self):
+        from native_blood import compact_calls
+        a = nm.node("named", 1, "a")
+        side_effect = (("put", "items", nm.const(0, 64), None, a),)
+        for test, seq in [(nm.node("unk", 1), ((">same", ()),)), (a, side_effect), (a, ((a, side_effect, ()),))]:
+            branch = ((test, seq, seq),)
+            self.assertEqual(compact_calls(branch), branch)

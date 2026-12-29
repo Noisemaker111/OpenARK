@@ -1078,11 +1078,17 @@ class Events:
 
 
 class State:
-    __slots__ = ("regs", "mem", "stack", "flags", "calls", "facts")
+    __slots__ = ("regs", "mem", "stack", "flags", "calls", "facts", "heap")
+
+    def __init__(self):
+        # Temporary blocks are independent of stack slots and of caller-owned
+        # objects. Each path owns its byte map, including which bytes it wrote.
+        self.heap = {}
 
     def copy(self):
         s = State()
         s.regs, s.mem, s.stack, s.flags, s.calls = dict(self.regs), dict(self.mem), dict(self.stack), self.flags, self.calls
+        s.heap = {key: data.copy() for key, data in self.heap.items()}
         s.facts = self.facts
         return s
 
@@ -1121,6 +1127,7 @@ class Reader:
         self.fixed |= {name for name, places in self.a.by_name.items() if len(places) > 8 and all((n, k, m) == (16, "data", "") for _, n, k, m in places)}
         self.starts, self.table_names = sorted(self.a.names), []
         self.sizes = {r: n for places in program.funcs.values() for r, n, _ in places}
+        self.fmemory_malloc = {r for r, *_ in self.a.by_name.get("FMemory::Malloc", ())}
         self.fmemory_free = {r for r, *_ in self.a.by_name.get("FMemory::Free", ())}
         self.fmemory_realloc = {r for r, *_ in self.a.by_name.get("FMemory::Realloc", ())}
 
@@ -1250,6 +1257,7 @@ class Reader:
         s.regs = {full: node("unk", w) for full, _, w in FULL.values() if w in (64, 128)}
         s.regs["rsp"] = node("ptr", 64, "stack", 0)
         s.mem, s.stack, s.flags, s.calls, s.facts = {}, {}, None, (), frozenset()
+        self.allocations = {}
         self.pointers = {}
         given = []
         if sig.member:
@@ -1409,20 +1417,10 @@ class Reader:
             return self.run_event(s)
         if name == "FFrame::StepExplicitProperty":
             return self.step_argument(s)
-        if rva in self.fmemory_free:
-            label = ">" + quoted(self.p.folded_name(rva)) if rva in self.p.folded else ">FMemory::Free"
-            s.calls += ((label, (("void *", self.reg(s, "rcx")),)),)
-            self.forget(s)
-            return s
-        if rva in self.fmemory_realloc:
-            count = self.reg(s, "rdx")
-            if is_const(count, 0):
-                label = ">" + quoted(self.p.folded_name(rva)) if rva in self.p.folded else ">FMemory::Realloc"
-                s.calls += ((label, (("void *", self.reg(s, "rcx")), ("unsigned __int64", count), ("unsigned int", ext(self.reg(s, "r8"), 0, 32)))),)
-                self.forget(s)
-                s.regs["rax"] = const(0, 64)
-                return s
-            raise NotPlain("calls FMalloc::Realloc")
+        if rva in self.fmemory_free or rva in self.fmemory_malloc or rva in self.fmemory_realloc:
+            op = "Free" if rva in self.fmemory_free else "Malloc" if rva in self.fmemory_malloc else "Realloc"
+            label = quoted(self.p.folded_name(rva)) if rva in self.p.folded else "FMemory::" + op
+            return self.allocator(s, op, label)
         if name == "UObjectBaseUtility::GetInterfaceAddress":
             obj, wanted = self.reg(s, "rcx"), self.reg(s, "rdx")
             if wanted.op == "class":
@@ -1533,29 +1531,69 @@ class Reader:
                 s.facts |= {node("isa", 1, self.solid(self.reg(s, "rcx"))[0], owner)}
         return self.whole(rva, s, self.reg(s, "rcx") if sig.member else None, last is None)
 
+    def allocator(self, s, op, label, member=False):
+        """Interpret the same heap operations as engine_calls, retaining the actual ABI arguments."""
+        regs = iter(("rcx", "rdx", "r8", "r9"))
+        args = []
+
+        def take(kind):
+            v = self.reg(s, next(regs))
+            if kind == "unsigned int":
+                v = ext(v, 0, 32)
+            args.append((kind, v))
+            return v
+
+        if member:
+            take("void *")
+        old = take("void *") if op in ("Free", "Realloc") else const(0, 64)
+        size = None
+        if op != "Free":
+            size = take("unsigned __int64")
+            alignment = take("unsigned int")
+            if op != "QuantizeSize" and (alignment.op != "const" or alignment.a[0] not in (0, 1, 2, 4, 8, 16)):
+                raise NotPlain("unresolved heap alignment")
+        s.calls += ((">" + label, tuple(args)),)
+        self.forget(s)
+        if op == "QuantizeSize":
+            s.regs["rax"] = size
+            return s
+        prior = {}
+        if old.op == "ptr" and old.a[0] in self.allocations:
+            if old.a[1] or old.a[0] not in s.heap:
+                raise NotPlain("invalid temporary allocation base")
+            prior = s.heap.pop(old.a[0])
+        elif not is_const(old, 0) and op == "Realloc" and not is_const(size, 0):
+            raise NotPlain("resizes caller-owned storage")
+        if op == "Free":
+            return s
+        if op == "Realloc" and is_const(size, 0):
+            s.regs["rax"] = const(0, 64)
+            return s
+        # Malloc(0) owns one byte. Realloc(0) returns null. Bytes past
+        # the surviving prefix have no value until the caller stores one.
+        base = f"heap{len(self.allocations)}"
+        extent = max(1, size.a[0]) if size.op == "const" else None
+        self.allocations[base] = extent
+        s.heap[base] = {i: v for i, v in prior.items() if extent is not None and i < extent}
+        result = node("ptr", 64, base, 0)
+        if op == "Realloc" and extent is None:
+            result = ite(same(size, const(0, 64)), const(0, 64), result)
+        s.regs["rax"] = result
+        return s
+
+    def temporary(self, s, base, off, n):
+        extent = self.allocations[base]
+        if base not in s.heap or extent is None or off < 0 or off + n > extent:
+            raise NotPlain("unproven temporary allocation bounds")
+        return s.heap[base]
+
     def gmalloc_call(self, slot, s):
-        """Calls through `GMalloc`'s virtual table (`QuantizeSize`, `Free`, `Realloc` to zero)."""
-        if slot == 0x10:
-            out = self.reg(s, "rdx")
-            s.calls += ((">FMalloc::QuantizeSize", (("void *", self.reg(s, "rcx")), ("unsigned __int64", out), ("unsigned int", ext(self.reg(s, "r8"), 0, 32)))),)
-            self.forget(s)
-            s.regs["rax"] = out
-            return s
-        if slot == engine_calls.FREE_AT:
-            s.calls += ((">FMalloc::Free", (("void *", self.reg(s, "rcx")), ("void *", self.reg(s, "rdx")))),)
-            self.forget(s)
-            return s
-        if slot == engine_calls.REALLOC_AT:
-            count = self.reg(s, "r8")
-            if is_const(count, 0):
-                s.calls += ((">FMalloc::Realloc", (("void *", self.reg(s, "rcx")), ("void *", self.reg(s, "rdx")), ("unsigned __int64", count), ("unsigned int", ext(self.reg(s, "r9"), 0, 32)))),)
-                self.forget(s)
-                s.regs["rax"] = const(0, 64)
-                return s
-            raise NotPlain("calls FMalloc::Realloc")
-        if slot == engine_calls.MALLOC_AT:
-            raise NotPlain("calls FMalloc::Malloc")
-        raise NotPlain(f"calls GMalloc+{slot:#x}")
+        """Virtual FMalloc calls have the allocator itself in the first register."""
+        op = {0x10: "QuantizeSize", engine_calls.FREE_AT: "Free",
+              engine_calls.REALLOC_AT: "Realloc", engine_calls.MALLOC_AT: "Malloc"}.get(slot)
+        if not op:
+            raise NotPlain(f"calls GMalloc+{slot:#x}")
+        return self.allocator(s, op, "FMalloc::" + op, member=True)
 
     def outside(self, to):
         """The name of a function of the system or of the C library, which the program only borrows."""
@@ -2118,7 +2156,7 @@ class Reader:
         if single := self.p.single_symbol(r):
             return single
         this, kinds = self.reg(s, "rcx"), set()
-        if this.op == "ptr" and this.a[0] != "stack":
+        if this.op == "ptr" and this.a[0] in self.kinds:
             kinds = self.p.receivers(self.kinds[this.a[0]], this.a[1])
         if not kinds:
             # The one world, its level, its mode and the engine every question is asked in are of the game's own classes.
@@ -2483,6 +2521,12 @@ class Reader:
         if re.sub(r"\+0x[0-9a-f]+$", "", self.a.name_of(va + disp)) == sym:
             return (va - BASE, disp)
         kind = sym.removesuffix("::`vftable'")
+        if self.table_of(kind) != va:
+            # An overrun of an interface table cannot be resolved through
+            # the primary table of a subclass.
+            if allow_upgrade:
+                raise NotPlain("calls beyond a secondary virtual table")
+            return None
         some = [k for k in self.p.below(kind) if (tv := self.table_of(k)) is not None and re.sub(r"\+0x[0-9a-f]+$", "", self.a.name_of(tv + disp)) == self.a.name_of(tv)]
         top = [k for k in some if all(k in self.p.above(other) for other in some)]
         if top:
@@ -2586,6 +2630,8 @@ class Reader:
             ends = self.round(fn, head, begin.copy(), stops, inside)
             if head not in ends:
                 raise NotPlain("a loop that stops coming back")
+            if begin.heap != ends[head][1].heap:
+                raise NotPlain("carries heap changes around a loop")
             if not self.changed(loop, s, begin, ends[head][1]):
                 break
         else:
@@ -2725,6 +2771,9 @@ class Reader:
         s.regs = {r: ite(c, v, b.regs[r]) for r, v in a.regs.items()}
         s.mem = {k: ite(c, a.mem.get(k) or self.initial(*k), b.mem.get(k) or self.initial(*k)) for k in {**a.mem, **b.mem}}
         s.stack = {k: ite(c, a.stack.get(k) or unwritten(8, "stack", 8 * k), b.stack.get(k) or unwritten(8, "stack", 8 * k)) for k in {**a.stack, **b.stack}}
+        for key in a.heap.keys() & b.heap.keys():
+            left, right = a.heap[key], b.heap[key]
+            s.heap[key] = {i: ite(c, left[i], right[i]) for i in left.keys() & right.keys()}
         s.flags = a.flags if a.flags == b.flags else ("one", (c, a.flags), b.flags) if a.flags and b.flags else None
         s.calls = both_calls(c, a.calls, b.calls)
         s.facts = a.facts & b.facts
@@ -2815,6 +2864,9 @@ class Reader:
         return ite(aliases[0][0], aliases[0][1], orig) if aliases else orig
 
     def load(self, s, base, off, n):
+        if base in self.allocations:
+            data = self.temporary(s, base, off, n)
+            return cat(*(data.get(i) or unwritten(8, base, 8 * i) for i in range(off, off + n)))
         if base == "stack":
             return cat(*(s.stack.get(off + i) or unwritten(8, "stack", 8 * (off + i)) for i in range(n)))
         if isinstance(base, tuple):
@@ -2823,7 +2875,7 @@ class Reader:
             out = []
             for leaf, lo, hi in self.pieces(base, off, n):
                 if leaf is None:
-                    out.append(self.table(base) if (lo, hi) == (0, 64) else node("unk", hi - lo))
+                    out.append(self.table(base, lo) if hi - lo == 64 else node("unk", hi - lo))
                     continue
                 now = s.mem.get((whole, leaf))
                 if now is not None:
@@ -2843,7 +2895,7 @@ class Reader:
         out = []
         for leaf, lo, hi in self.pieces(base, off, n):
             if leaf is None:
-                out.append(self.table(base) if (lo, hi) == (0, 64) and base != "result" else node("unk", hi - lo))
+                out.append(self.table(base, lo) if hi - lo == 64 and base != "result" else node("unk", hi - lo))
                 continue
             now = s.mem.get((base, leaf))
             if now is None:
@@ -2873,16 +2925,34 @@ class Reader:
         except (KeyError, Unanswered):
             return None
 
-    def table(self, base):
-        """The virtual functions of a thing's class, taken to be the class its pointer names."""
+    def table(self, base, bit=0):
+        """A secondary base has its own table and receives its own adjusted this pointer."""
         kind = self.kinds[base]
+        if not bit:
+            va = self.table_of(kind)
+        else:
+            if bit < 0 or bit % 8 or not self.a.layouts.known(kind):
+                return node("unk", 64)
+            bases = self.a.layouts.of(kind)[2]
+            # Require both directions to be unique. One interface may occur
+            # twice, and several ancestors may share one subobject.
+            tables = {self.a.by_mangled[symbol] for off, name in bases if off * 8 == bit
+                      and (symbol := f"??_7{kind}@@6B{name}@@@") in self.a.by_mangled
+                      and all(at == off for at, other in bases if name == other)}
+            if len(tables) != 1:
+                return node("unk", 64)
+            va = BASE + tables.pop()
         self.receiver_dependent |= base == "this"
         self.assumed.add(f"a `{kind}` is taken to be of that class itself: one of a class made from it may do something else")
-        va = self.table_of(kind)
         return const(va, 64) if va is not None else node("unk", 64)
 
     def store(self, s, base, off, v):
         n = v.w // 8
+        if base in self.allocations:
+            data = self.temporary(s, base, off, n)
+            for i in range(n):
+                data[off + i] = ext(v, 8 * i, 8)
+            return
         if isinstance(base, tuple):
             if base[1].op == "pair" or not (base[0][0] == "*" or base[0].count("[]") == 1):
                 raise NotPlain("writes into a list")
@@ -3173,7 +3243,7 @@ class Reader:
         rest = {x: k for x, k in some.items() if x is not p}
         if p.op == "ptr":
             if rest:
-                leaf = next((x for x in self.places.of(self.kinds[p.a[0]]) if x.at == 8 * off), None) if p.a[0] not in ("stack", "program") else None
+                leaf = next((x for x in self.places.of(self.kinds[p.a[0]]) if x.at == 8 * off), None) if p.a[0] in self.kinds and p.a[0] != "program" else None
                 if leaf and leaf.paths[0].endswith(".Hash.InlineData.0"):
                     # A map keeps its one place in itself only while it has no more than one.
                     return p.a[0], off
