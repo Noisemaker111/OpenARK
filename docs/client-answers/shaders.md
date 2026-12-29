@@ -36,3 +36,7 @@ same code.
 (`shader_map.blood`) and knows by which name ARK's program registers each type (`shader_types.blood`, written by
 `python3 tools/shader-types.py` from ARK's own start-up code). `bash tools/client-answers.sh GetShader` asks it all of ARK's lookups. The names
 it found are kept in `client-answers/shader-map.tsv` for GitHub, on the same terms as above.
+
+A native question that names the global shader cache uses the loaded map before the general member
+reader. A comparison of selected sheets can read the stamped names. Only the full set of lookups
+can replace them, so parallel comparisons cannot overwrite the list with one worker's subset.

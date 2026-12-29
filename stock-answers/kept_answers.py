@@ -360,6 +360,29 @@ def shelve(shelf, folder, kept, run_out, need_out, new):
             nf.write("MODS\n")
 
 
+def write_index(folder):
+    """Updates `index.tsv` by replacing entries for shelves that ran `shelve` and keeping skipped shelves as-is."""
+    folder = Path(folder)
+    updated_shelves = {}
+    for idx_path in sorted(folder.glob("index-*.tsv")):
+        shelf_num = int(idx_path.stem.split("-")[1])
+        updated_shelves[shelf_num] = idx_path.read_text(encoding="utf-8")
+        idx_path.unlink()
+    if updated_shelves:
+        files = Files(folder / "manifest.txt", folder / "mods.txt")
+        kept_lines = []
+        if (folder / "index.tsv").exists():
+            for line in (folder / "index.tsv").read_text(encoding="utf-8").splitlines(True):
+                if not line.strip():
+                    continue
+                pkg = line.split("\t", 1)[0]
+                if files.shelf(pkg) not in updated_shelves:
+                    kept_lines.append(line)
+        for shelf_num in sorted(updated_shelves):
+            kept_lines.append(updated_shelves[shelf_num])
+        (folder / "index.tsv").write_text("".join(kept_lines), encoding="utf-8")
+
+
 def merge(folder, last_verdicts, out_verdicts, fresh_paths, client_last=None, client_out=None):
     """Merges fresh verdicts over `last_verdicts` (and `client_last`), keeping only entries still in `list.tsv`,
     splitting client-only scripts into `client_out` when requested, and updates `index.tsv`."""
@@ -393,26 +416,7 @@ def merge(folder, last_verdicts, out_verdicts, fresh_paths, client_last=None, cl
         client_keys = sorted(k for k in by_key if k in client_listed)
         Path(client_out).parent.mkdir(parents=True, exist_ok=True)
         Path(client_out).write_text("".join(by_key[k] for k in client_keys), encoding="utf-8")
-
-    # Update `index.tsv` by replacing entries for shelves that ran `shelve` and keeping skipped shelves as-is.
-    updated_shelves = {}
-    for idx_path in sorted(folder.glob("index-*.tsv")):
-        shelf_num = int(idx_path.stem.split("-")[1])
-        updated_shelves[shelf_num] = idx_path.read_text(encoding="utf-8")
-        idx_path.unlink()
-    if updated_shelves:
-        files = Files(folder / "manifest.txt", folder / "mods.txt")
-        kept_lines = []
-        if (folder / "index.tsv").exists():
-            for line in (folder / "index.tsv").read_text(encoding="utf-8").splitlines(True):
-                if not line.strip():
-                    continue
-                pkg = line.split("\t", 1)[0]
-                if files.shelf(pkg) not in updated_shelves:
-                    kept_lines.append(line)
-        for shelf_num in sorted(updated_shelves):
-            kept_lines.append(updated_shelves[shelf_num])
-        (folder / "index.tsv").write_text("".join(kept_lines), encoding="utf-8")
+    write_index(folder)
 
 
 if __name__ == "__main__":
@@ -425,6 +429,8 @@ if __name__ == "__main__":
         touch(int(sys.argv[2]), sys.argv[3])
     elif cmd == "shelve":
         shelve(int(sys.argv[2]), sys.argv[3], sys.argv[4], sys.argv[5], sys.argv[6], sys.argv[7:])
+    elif cmd == "index":
+        write_index(sys.argv[2])
     elif cmd == "merge":
         merge(sys.argv[2], sys.argv[3], sys.argv[4], sys.argv[7:], client_last=sys.argv[5], client_out=sys.argv[6])
     else:

@@ -1,0 +1,32 @@
+name: setup-blood
+description: Restore cached Blood 0.0.19 toolchain and verified workspace packages (install/fetch only on cache miss).
+inputs:
+  fetch:
+    description: Restore/fetch workspace packages (.blood/pkgs)
+    default: "true"
+runs:
+  using: composite
+  steps:
+    - id: toolchain
+      uses: actions/cache@v4
+      with:
+        path: ~/.blood
+        key: blood-toolchain-0.0.19-linux
+    - shell: bash
+      run: |
+        command -v ld.lld || sudo ln -s "$(ls /usr/bin/ld.lld-* | tail -1)" /usr/local/bin/ld.lld
+        if [ ! -x "$HOME/.blood/bin/blood" ]; then
+          curl -fsSL --retry 6 --retry-all-errors https://raw.githubusercontent.com/anomalyco/blood/v0.0.19/tools/install/install.sh -o "$RUNNER_TEMP/blood.sh"
+          sh "$RUNNER_TEMP/blood.sh" --version 0.0.19
+        fi
+        echo "$HOME/.blood/bin" >> "$GITHUB_PATH"
+    - if: inputs.fetch == 'true'
+      id: pkgs
+      uses: actions/cache@v4
+      with:
+        path: .blood/pkgs
+        key: blood-pkgs-0.0.19-${{ hashFiles('package.lock') }}
+    - if: inputs.fetch == 'true' && steps.pkgs.outputs.cache-hit != 'true'
+      shell: bash
+      run: |
+        "$HOME/.blood/bin/blood" pkg fetch

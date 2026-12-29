@@ -114,21 +114,19 @@ jobs:
           path: programs/binary-decompile
           key: scripts-binary-decompile-v1
       - if: steps.bpvm-cache.outputs.cache-hit != 'true' || steps.openark-cache.outputs.cache-hit != 'true' || steps.bd-cache.outputs.cache-hit != 'true'
+        uses: ./.github/actions/setup-blood
+      - if: steps.bpvm-cache.outputs.cache-hit != 'true' || steps.openark-cache.outputs.cache-hit != 'true' || steps.bd-cache.outputs.cache-hit != 'true'
         run: |
-          command -v ld.lld || sudo ln -s "$(ls /usr/bin/ld.lld-* | tail -1)" /usr/local/bin/ld.lld
-          curl -fsSL --retry 6 --retry-all-errors https://raw.githubusercontent.com/anomalyco/blood/v0.0.19/tools/install/install.sh -o "$RUNNER_TEMP/blood.sh"
-          sh "$RUNNER_TEMP/blood.sh" --version 0.0.19
-          export PATH="$HOME/.blood/bin:$PATH"
           mkdir -p programs
-          build() { (cd "$1" && { blood pkg fetch || true; } && blood build --release -o "$GITHUB_WORKSPACE/programs/$2"); }
+          build() { (cd "$1" && blood build --release -o "$GITHUB_WORKSPACE/programs/$2"); }
           if [ ! -x programs/bpvm ]; then build blood-ark-bpvm bpvm; fi
           if [ ! -x programs/openark ]; then
             # From the root: the workspace in blood/ is the panel's alone.
-            blood pkg fetch && blood build --release blood/cli -o "$PWD/programs/openark"
+            blood build --release blood/cli -o "$PWD/programs/openark"
           fi
           if [ ! -x programs/binary-decompile ]; then
             git clone -q --depth 1 https://github.com/Noisemaker111/binary-decompile "$RUNNER_TEMP/binary-decompile"
-            build "$RUNNER_TEMP/binary-decompile" binary-decompile
+            (cd "$RUNNER_TEMP/binary-decompile" && { blood pkg fetch || true; } && blood build --release -o "$GITHUB_WORKSPACE/programs/binary-decompile")
           fi
       - uses: actions/upload-artifact@v4
         with:
@@ -211,10 +209,24 @@ jobs:
           pattern: part-*
           path: ${{ env.KEPT }}
           merge-multiple: true
-      - run: |
+      - name: Shelve ARK stock answers before running our interpreter
+        run: |
           chmod +x programs/*
           export PATH="$PWD/programs:$PATH" BPVM=$PWD/programs/bpvm STOCK_ANSWERS_CACHE=$CACHE
-          bash tools/script-answers.sh --kept "$KEPT" "${{ needs.plan.outputs.since }}" "${{ needs.plan.outputs.all }}"
+          bash tools/script-answers.sh --shelve "$KEPT" "${{ needs.plan.outputs.since }}" "${{ needs.plan.outputs.all }}"
+      # Persist the stock-answer cache BEFORE running bpvm so a Blood crash or timeout never discards emulator work.
+      - if: github.ref == 'refs/heads/main' && needs.plan.outputs.parts != '[]'
+        uses: actions/cache/save@v4
+        with:
+          path: |
+            ${{ env.KEPT }}/*.xz
+            ${{ env.KEPT }}/index.tsv
+          key: script-answers-${{ github.run_id }}
+      - name: Run our interpreter over reachable scripts and merge verdicts
+        run: |
+          chmod +x programs/*
+          export PATH="$PWD/programs:$PATH" BPVM=$PWD/programs/bpvm STOCK_ANSWERS_CACHE=$CACHE
+          bash tools/script-answers.sh --run-kept "$KEPT"
           programs/bpvm script-verdicts stock-answers/script-verdicts.tsv >"$RUNNER_TEMP/sum.txt"
           { echo '```'; cat "$RUNNER_TEMP/sum.txt"; echo '```'; } >>"$GITHUB_STEP_SUMMARY"
           head -1 "$RUNNER_TEMP/sum.txt"
@@ -223,13 +235,6 @@ jobs:
             { echo '### Client-only scripts'; echo '```'; head -30 "$RUNNER_TEMP/client-sum.txt"; echo '```'; } >>"$GITHUB_STEP_SUMMARY"
             head -1 "$RUNNER_TEMP/client-sum.txt"
           fi
-      - if: github.ref == 'refs/heads/main' && needs.plan.outputs.parts != '[]'
-        uses: actions/cache/save@v4
-        with:
-          path: |
-            ${{ env.KEPT }}/*.xz
-            ${{ env.KEPT }}/index.tsv
-          key: script-answers-${{ github.run_id }}
       - if: github.ref == 'refs/heads/main'
         run: |
           commit=$(git rev-parse HEAD)

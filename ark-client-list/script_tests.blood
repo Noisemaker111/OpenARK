@@ -218,3 +218,59 @@ test "a client use reply needs the controller while opening a menu needs an elig
     let _ = runs.insert("not APrimalStructureDoor::UserConstructionScript")
     assert(actor_starts(client, runs, "$rows$child").len() == 1u64)
 }
+
+test "custom montage bindings need the right flag on a playable primary mesh" {
+    let client = ark_server_list.Kept { names: [], bases: Map.new(), left_out: [], entries: [
+        client_entry("/Game/Dino::BlueprintAnimNotifyCustomEvent", "APrimalDinoCharacter", true),
+        client_entry("/Game/Dino::AllowPlayMontage", "APrimalDinoCharacter", true),
+        client_entry("/Game/Dino::BPOnAnimPlayedNotify", "APrimalDinoCharacter", true),
+        client_entry("/Game/Dino::BPAnimNotifyCustomState_End", "APrimalDinoCharacter", true),
+        client_entry("/Game/Survivor::BPAnimNotifyCustomState_Begin", "AShooterCharacter", true),
+        client_entry("/Game/Survivor::BlueprintAnimNotifyCustomEvent", "AShooterCharacter", true),
+    ] }
+    client.bases.insert("APrimalDinoCharacter", "APrimalCharacter")
+    client.bases.insert("AShooterCharacter", "APrimalCharacter")
+    client.bases.insert("APrimalCharacter", "AActor")
+    let dino = "/Game/Dino\tCharacterMesh0\t/Game/Graph\t/Game/Dino"
+    let survivor = "/Game/Survivor\tCharacterMesh0\t/Game/Graph\t/Game/Survivor"
+    let links = "$dino::BlueprintAnimNotifyCustomEvent\tbUseBlueprintAnimNotifyCustomEvent\n$dino::AllowPlayMontage\tbUseBPOnAnimPlayedNotify\n$dino::BPAnimNotifyCustomState_End\tbUseBlueprintAnimNotifyCustomState\n$survivor::BPAnimNotifyCustomState_Begin\tbUseBlueprintAnimNotifyCustomState\n$survivor::BlueprintAnimNotifyCustomEvent\tbUseBlueprintAnimNotifyCustomEvent\n/Game/Dino\tCharacterMesh0\t/Game/Graph\t/Game/Survivor::BPAnimNotifyCustomState_Begin\tbUseBlueprintAnimNotifyCustomState\n/Game/Dino\tWing\t/Game/Graph\t/Game/Dino::BPOnAnimPlayedNotify\tbUseBPOnAnimPlayedNotify\n"
+    let runs: Set<str> = Set.new()
+    ark_server_list.note_runs("/// @runs AActor::UserConstructionScript APrimalCharacter::AnimBlueprintGeneratedClass", mut runs)
+    assert(client_starts(client, runs, "", Set.new(), links, "", "", "").is_empty())
+    ark_server_list.note_runs("/// @runs APrimalCharacter::bUseBPOnAnimPlayedNotify APrimalCharacter::bUseBPAllowPlayMontage APrimalCharacter::bUseBlueprintAnimNotifyCustomEvent", mut runs)
+    ark_server_list.note_runs("/// @runs APrimalCharacter::bUseBlueprintAnimNotifyCustomState except AShooterCharacter", mut runs)
+    let starts = client_starts(client, runs, "", Set.new(), links, "", "", "")
+    assert(starts.len() == 3u64)
+    assert(starts.contains("/Game/Dino::BlueprintAnimNotifyCustomEvent"))
+    assert(starts.contains("/Game/Dino::BPAnimNotifyCustomState_End"))
+    assert(starts.contains("/Game/Survivor::BlueprintAnimNotifyCustomEvent"))
+}
+
+test "jump and movement starts require the input or wearer path, the matching flag and a related event owner" {
+    let client = ark_server_list.Kept { names: [], bases: Map.new(), left_out: [], entries: [
+        client_entry("/Game/Dino::BPOnStartJump", "APrimalDinoCharacter", true),
+        client_entry("/Game/Dino::BP_OnJumpReleased", "APrimalDinoCharacter", true),
+        client_entry("/Game/Dino::BPOnMovementModeChangedNotify", "APrimalDinoCharacter", true),
+        client_entry("/Game/Buff::BPPreventOnStartJump", "APrimalBuff", true),
+        client_entry("/Game/Buff::BPPreventInstigatorMovementMode", "APrimalBuff", true),
+        client_entry("/Game/Other::BPOnStopJump", "AActor", true),
+        client_entry("/Game/Other::BPOnMovementModeChangedNotify", "AActor", true),
+    ] }
+    client.bases.insert("APrimalDinoCharacter", "APrimalCharacter")
+    client.bases.insert("APrimalCharacter", "AActor")
+    let rows = "/Game/Dino\tbAllowRiding\t/Game/Dino::BPOnStartJump\n/Game/Dino\tbUseBlueprintJumpInputEvents\t/Game/Dino::BP_OnJumpReleased\n/Game/Dino\tbUseBPOnMovementModeChangedNotify\t/Game/Dino::BPOnMovementModeChangedNotify\n/Game/Buff\tbUseBPPreventOnStartJump\t/Game/Buff::BPPreventOnStartJump\n/Game/Buff\tbUseBPPreventInstigatorMovementMode\t/Game/Buff::BPPreventInstigatorMovementMode\n/Game/Dino\tbAllowRiding\t/Game/Other::BPOnStopJump\n/Game/Dino\tbUseBPOnMovementModeChangedNotify\t/Game/Other::BPOnMovementModeChangedNotify\n"
+    let runs: Set<str> = Set.new()
+    for hook in ["AActor::UserConstructionScript", "APrimalDinoCharacter::bAllowRiding", "APrimalCharacter::bUseBlueprintJumpInputEvents",
+        "APrimalBuff::bUseBPPreventInstigatorMovementMode", "APrimalBuff::bUseBPPreventOnStartJump"] { let _ = runs.insert(hook.clone()) }
+    assert(actor_starts(client, runs, rows).is_empty())
+    let _ = runs.insert("APrimalCharacter::bUseBPOnMovementModeChangedNotify")
+    assert(actor_starts(client, runs, rows).len() == 1u64)
+    let _ = runs.insert("APrimalBuff::bUsesInstigator")
+    assert(actor_starts(client, runs, rows).len() == 2u64)
+    let _ = runs.insert("APawn::InputDelegateBinding")
+    let all = actor_starts(client, runs, rows)
+    assert(all.len() == 5u64 && all.contains("/Game/Buff::BPPreventOnStartJump"))
+    assert(actor_starts(client, runs, rows.replace("bAllowRiding", "bUseBlueprintJumpInputEvents")).len() == 4u64)
+    let _ = runs.insert("not APrimalDinoCharacter::InputDelegateBinding")
+    assert(actor_starts(client, runs, rows).len() == 3u64)
+}

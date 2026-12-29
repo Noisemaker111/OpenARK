@@ -49,12 +49,34 @@ fn rep_bindings(text: str) -> Set<str> {
     bound
 }
 
+/// A callback enabled on a particular character, resolved by that character's cooked class.
+/// A survivor sends state marks to equipped items. A secondary mesh cannot receive a play request.
+fn character_callback(client: ark_server_list.Kept, runs: Set<str>, native: str, owner: str, event: str, flag: str) -> bool {
+    let expected = match event {
+        "BlueprintAnimNotifyCustomEvent" => "bUseBlueprintAnimNotifyCustomEvent"
+        "BPAnimNotifyCustomState_Begin" | "BPAnimNotifyCustomState_End" => "bUseBlueprintAnimNotifyCustomState"
+        "AllowPlayMontage" => "bUseBPAllowPlayMontage"
+        "BPOnAnimPlayedNotify" => "bUseBPOnAnimPlayedNotify"
+        _ => return false
+    }
+    if flag != expected || !runs.contains("APrimalCharacter::$flag") { return false }
+    let at = native.clone()
+    let defines = false
+    for _ in 0..64u64 {
+        if at == owner { defines = true }
+        if runs.contains("not $at::$flag") || runs.contains("not $at::AnimBlueprintGeneratedClass") { return false }
+        if at == "APrimalCharacter" { return defines && runs.contains("APrimalCharacter::AnimBlueprintGeneratedClass") }
+        at = client.bases.lookup(at) ?? break
+    }
+    false
+}
+
 /// A bound mesh belongs to an actor our client can construct. The application names the component,
 /// resolves the animation class and walks its parents to the package implementing the method.
 fn mesh_bindings(client: ark_server_list.Kept, runs: Set<str>, text: str, graphs: str) -> Set<str> {
     let found: Set<str> = Set.new()
     if text.is_empty() { return found }
-    let actors: Map<str, bool> = Map.new()
+    let actors: Map<str, (bool, str)> = Map.new()
     let checked: Set<str> = Set.new()
     for i in 0..client.entries.len() {
         let e = client.entries[i]
@@ -66,20 +88,26 @@ fn mesh_bindings(client: ark_server_list.Kept, runs: Set<str>, text: str, graphs
         for _ in 0..64u64 {
             if at == "APrimalCharacter" { character = true }
             if runs.contains("not $at::UserConstructionScript") { break }
-            if at == "AActor" && runs.contains("AActor::UserConstructionScript") { actors.insert(package.clone(), character); break }
+            if at == "AActor" && runs.contains("AActor::UserConstructionScript") { actors.insert(package.clone(), (character, e.native.clone())); break }
             at = client.bases.lookup(at) ?? break
         }
     }
     let attached: Set<str> = Set.new()
     for line in text.lines() {
         let c = line.split("\t")
-        if c.len() != 4u64 || c[1].is_empty() || !c[2].starts_with("/Game/") || !c[3].starts_with("/Game/") { continue }
-        let character = actors.lookup(c[0]) ?? continue
+        if (c.len() != 4u64 && c.len() != 5u64) || c[1].is_empty() || !c[2].starts_with("/Game/") || !c[3].starts_with("/Game/") { continue }
+        let (character, native) = actors.lookup(c[0]) ?? continue
         let parts = c[3].split("::")
         if parts.len() != 2u64 { continue }
         let event = parts[1]
+        let primary = character && c[1] == "CharacterMesh0"
+        if c.len() == 5u64 {
+            let (_, owner) = actors.lookup(parts[0]) ?? continue
+            if primary && character_callback(client, runs, native, owner, event, c[4]) { let _ = found.insert(c[3].clone()) }
+            continue
+        }
         if event == "BlueprintInitializeAnimation" || event == "BlueprintUpdateAnimation" ||
-            character && c[1] == "CharacterMesh0" && event.starts_with("AnimNotify_") && event.len() > 11u64 {
+            primary && event.starts_with("AnimNotify_") && event.len() > 11u64 {
             let _ = found.insert(c[3].clone())
             let _ = attached.insert(c[2].clone())
         }
@@ -146,10 +174,19 @@ fn actor_starts(client: ark_server_list.Kept, runs: Set<str>, text: str) -> Set<
         let flag = fields[1]
         let clock = event == "BuffTickClient" || event == "BPTimerNonDedicated"
         if clock && !runs.contains("AActor::ReceiveTick") { continue }
+        let jump = event == "BPOnStartJump" || event == "BPOnStopJump" || event == "BP_OnJumpPressed" ||
+            event == "BP_OnJumpReleased" || event == "BPPreventOnStartJump"
+        if jump && !runs.contains("APawn::InputDelegateBinding") { continue }
+        let attached = event == "BPPreventInstigatorMovementMode" || event == "BPOnInstigatorMovementModeChangedNotify" || event == "BPPreventOnStartJump"
+        if attached && !runs.contains("APrimalBuff::bUsesInstigator") { continue }
         let (base, hook) = if event == "BuffTickClient" && flag == "bUseBuffTickClient" { ("APrimalBuff", "NextBuffTickTimeClient") }
             else if event == "BPTimerNonDedicated" && flag == "bUseBPTimerNonDedicated" { ("APrimalCharacter", "NextBPTimerNonDedicated") }
             else if (event == "BPSetupForInstigator" || event == "BPPreSetupForInstigator") && flag == "bUseBPSetupForInstigator" { ("APrimalBuff", "bUseBPSetupForInstigator") }
             else if event == "BPDeactivated" && flag == "bUseBPDeactivated" { ("APrimalBuff", "bUseBPDeactivated") }
+            else if event == "BPOnMovementModeChangedNotify" && flag == "bUseBPOnMovementModeChangedNotify" { ("APrimalCharacter", flag.clone()) }
+            else if attached && flag == "bUse$event" { ("APrimalBuff", flag.clone()) }
+            else if (event == "BPOnStartJump" || event == "BPOnStopJump") && flag == "bAllowRiding" { ("APrimalDinoCharacter", flag.clone()) }
+            else if (event == "BP_OnJumpPressed" || event == "BP_OnJumpReleased") && flag == "bUseBlueprintJumpInputEvents" { ("APrimalCharacter", flag.clone()) }
             else if event == "BPClientDoMultiUse" && flag == "bBlueprintMultiUseEntries"
                 && runs.contains("AShooterPlayerController::ClientDoMultiUse") { ("AActor", "ClientMultiUse") }
             else if event == "BPGetMultiUseEntries" && flag == "bBlueprintMultiUseEntries" { ("AActor", "bBlueprintMultiUseEntries") }
@@ -158,15 +195,18 @@ fn actor_starts(client: ark_server_list.Kept, runs: Set<str>, text: str) -> Set<
         // supply a menu request. A server reply may target any open actor.
         let menu = event == "BPGetMultiUseEntries"
         let dispatched = !menu && runs.contains("$base::$hook")
+        let controlled = !jump || attached
         let at = actor.clone()
         let defines = false
         for _ in 0..64u64 {
             if runs.contains("not $at::UserConstructionScript") || runs.contains("not $at::$hook") || clock && runs.contains("not $at::ReceiveTick") { break }
             if at == owner { defines = true }
+            if jump && runs.contains("not $at::InputDelegateBinding") { break }
+            if at == "APrimalDinoCharacter" || at == "AShooterCharacter" { controlled = true }
             if menu && (at == "APrimalBuff" || at == "APrimalCharacter" || at == "APrimalStructure")
                 && runs.contains("$at::$hook") { dispatched = true }
             if at == base {
-                if dispatched && defines { let _ = roots.insert(fields[2].clone()) }
+                if controlled && dispatched && defines { let _ = roots.insert(fields[2].clone()) }
                 break
             }
             at = client.bases.lookup(at) ?? break

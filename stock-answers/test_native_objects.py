@@ -4,7 +4,7 @@ from unittest import TestCase, main
 
 import unicorn as U
 
-from ark_image import Ark, BASE, HEAP, Unanswered
+from ark_image import Ark, BASE, HEAP, Layouts, Unanswered
 from native_calls import spills_only
 from native_program import Program
 from native_level import singleton
@@ -13,6 +13,31 @@ from native_questions import Ask
 
 
 class Objects(TestCase):
+    def test_template_spacing_keeps_type_boundaries_and_rejects_ambiguity(self):
+        layouts = Layouts.__new__(Layouts)
+        layouts.types, layouts.places, layouts.text = {}, {}, ""
+        for name, size in [("Buffer<unsigned short>", 8), ("Map<Array<int> >", 20),
+                           ("View<Item const *,0>", 16), ("Double<One, Two>", 8),
+                           ("Double<One ,Two>", 12), ("Variants<T >", 4), ("Variants<T >", 16)]:
+            start = len(layouts.text)
+            layouts.text += f"struct {name}  // size 0x{size:x}\n"
+            layouts.places.setdefault(name, []).append((start, len(layouts.text)))
+        self.assertEqual(layouts.size("Buffer<unsigned_short>"), 8)
+        self.assertEqual(layouts.size("Map<Array<int>>"), 20)
+        self.assertEqual(layouts.size("View<Item const*, 0>"), 16)
+        self.assertEqual(layouts.size("Double<One, Two>"), 8)
+        for name in ("Buffer<unsignedshort>", "View<Item*,0>", "Double<One,Two>", "Variants<T>"):
+            with self.assertRaises(Unanswered):
+                layouts.size(name)
+
+    def test_cached_missing_type_cannot_hide_an_indirect_access(self):
+        a = Ark.__new__(Ark)
+        a.layouts = Layouts.__new__(Layouts)
+        a.layouts.types = {"": None}
+        a.lasting = []
+        a.objects = [(HEAP, 24, "", "temporary")]
+        self.assertEqual(a.label(HEAP+3), "temporary.0x3")
+
     def test_only_home_slot_saves(self):
         self.assertTrue(spills_only(bytes.fromhex("48894c2408 4c89442418 c3")))
         # Saving over the return address, using the wrong slot, loading an
