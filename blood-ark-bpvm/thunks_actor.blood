@@ -353,11 +353,14 @@ pub fn call_actor_thunk(
             }
             .Some(.Object(root))
         }
-        "k2_destroyactor" | "destroyactor" | "k2_destroycomponent" => {
-            let victim: Option<ObjectId> = if lower_name == "k2_destroycomponent" {
-                match arg_at(args, 0).as_object() { .Some(o) => .Some(o), .None => target }
-            } else { target }
-            if victim is .Some(id) { host.leave_world(id) }
+        "k2_destroyactor" | "destroyactor" => {
+            if target is .Some(id) { host.leave_world(id) }
+            .None
+        }
+        // @derived ShooterGameServer.pdb UActorComponent::K2_DestroyComponent(UObject* Object):
+        // destroys `this` (target component), NOT `Object` (arg 0, the owning actor), and does not fire AActor::ReceiveDestroyed.
+        "k2_destroycomponent" => {
+            if target is .Some(id) { host.destroy_actor(id) }
             .None
         }
         "hasauthority" => .Some(.Bool(host.is_server))
@@ -1293,6 +1296,10 @@ fn ArkNativeHost.material_at(host: ArkNativeHost, part: ObjectId, at: i32) -> Op
         }
         return .None
     }
+    if host.is_a(part, "TextRenderComponent") {
+        if at == 0i32 { return host.held(part, "TextMaterial").as_object() }
+        return .None
+    }
     if !host.is_a(part, "MeshComponent") { return .None }
     if host.held(part, "OverrideMaterials") is .Array(ov) && idx < ov.len() {
         if ov[idx].as_object() is .Some(m) { return .Some(m) }
@@ -1318,6 +1325,10 @@ fn ArkNativeHost.set_material(mut host: ArkNativeHost, part: ObjectId, at: i32, 
         while all.len() <= at.to_u64() { all.push(.Object(.None)) }
         all[at.to_u64()] = .Object(material)
         host_set_prop_quiet(mut host, part, "EmitterMaterials", .Array(move all))
+        return
+    }
+    if host.is_a(part, "TextRenderComponent") {
+        if at == 0i32 { host_set_prop_quiet(mut host, part, "TextMaterial", .Object(material)) }
         return
     }
     if !host.is_a(part, "MeshComponent") { return }
