@@ -222,6 +222,9 @@ def ask_one(ask, objects, fn, kind, props, setting, arguments=None, state=(), in
                     continue
                 if (addr := a.assets.get(ref)) and a.get(position, owner, name) == addr:
                     ask.roots[addr] = "asset " + quoted(ref.split("'")[1])
+        for ref, addr in a.assets.items():
+            if addr not in ask.roots and isinstance(ref, str) and cooked.class_package(ref):
+                ask.roots[addr] = "asset " + quoted(ref.split("'")[1])
         for field, v in state:
             member = "." + field
             if member in paths or not any(base == "this" and member in leaf.paths for base, leaf in fn.m.reads):

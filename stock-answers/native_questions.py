@@ -464,7 +464,7 @@ class Ask:
         if array := re.fullmatch(r"(.+?) [a-zA-Z_0-9]+((?:\[\d+\])+)", kind):
             base = array[1]
             n = self.size(base)
-            if not n or len(data) > 256 or len(data) % n:
+            if not n or len(data) > 512 or len(data) % n:
                 raise Unanswered("array type " + kind)
             return "[" + ",".join(self.aggregate(base, data[i:i+n]) for i in range(0,len(data),n)) + "]"
         if kind.startswith("TSharedRef<") and not any(data[:8]):
@@ -485,7 +485,7 @@ class Ask:
             return str(int.from_bytes(data, "little"))
         if width(kind) == len(data):
             return self.describe(kind, int.from_bytes(data, "little"))
-        if len(data) > 256 or not self.a.layouts.known(kind):
+        if len(data) > 512 or not self.a.layouts.known(kind):
             raise Unanswered("field type " + kind)
         parts = []
         for name, at, n, bit, count, t in self.fields(kind, 0, len(data)):
