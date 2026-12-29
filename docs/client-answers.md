@@ -463,6 +463,12 @@ initialized field still stops the question. Each replay can add up to 16 existin
 bash tools/native-answers.sh client /var/tmp/objects.tsv --components --linked --materials "$ARK_DIR" --null-rhi --slate "$ARK_DIR/Engine" --application "$ARK_DIR" --batch client-answers/answers/native-indirect.tsv
 ```
 
+Before asking measured questions, the shared harness also warms ARK's one-time guarded local static math and query constants (`FWindowsPlatformMath::InvSqrt`, `VectorNormalizeRotator`, `FTransform::GetRelativeTransform`, `FCollisionObjectQueryParams::IsValidObjectQuery`) and process-wide empty container globals (`FPackageName::TotalConversionMod`, `FPackageName::ActiveMods`, `actorCrossThreadProperties`) by invoking ARK's own real functions and dynamic initializers once at startup. With `--null-rhi`, `native_graphics.py` additionally zero-initializes the single-threaded RHI globals (`GRenderingThread`, `GRHIThread`, `RenderThreadSublistDispatchTask`, `GMinClipZ`, `GRHISupportsRHIThread`) and runs ARK's own dynamic initializers for `GWhiteTexture`, `GWhiteTextureCube`, and `GRenderTargetPool`.
+
+```
+ARK_CONTENT="$ARK_DIR/ShooterGame/Content" bash tools/native-answers.sh client /var/tmp/startup.tsv --components --linked --materials "$ARK_DIR" --null-rhi --slate "$ARK_DIR/Engine" --application "$ARK_DIR" --icu --batch client-answers/answers/native-startup.tsv
+```
+
 ARK also constructs the engine, game mode, user settings and timer manager. Its own world-context
 creation and assignment routines connect the engine to this world and game instance. On the client,
 a constructed viewport client points to that same world. The client also runs the text localization

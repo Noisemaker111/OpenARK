@@ -4,18 +4,22 @@
 AActor::AllowGrappling_Implementation
 AActor::GetIsMapActor
 AActor::GetOwner
+AActor::GetSkeletalMeshComponent
 AActor::GetWorld
 AActor::HasAuthority
 AActor::IsAShip
+AActor::IsActor
 AActor::IsPendingKillPending
 AActor::IsPrimalCharacter
 AActor::IsPrimalDino
 AActor::IsPrimalStructure
 AActor::IsShooterCharacter
+AActor::NetExecCommand
 AActor::ShouldTickIfViewportsOnly
 ABrush::IsStaticBrush
 ACharacter::GetMovementComponent
 ACharacter::ReplicateMovementToSimulatedClients_Implementation
+AController::IsInState
 ADayCycleManager::AdjustStructureItemInsulation_Implementation
 ADayCycleManager::BPAdjustTemperature_Implementation
 ADayCycleManager::BPAllowSpawningCrate_Implementation
@@ -37,7 +41,9 @@ AMissionType::BPOnMissionTriggerEndOverlap_Implementation
 AMissionType::BPStaticIsPlayerEligibleForMission_Implementation
 AMissionType::GetIntFromMissionType_Implementation
 AMissionType::StaticOnMissionDataInitialized_Implementation
+AMissionType_ModularMissionBase::DeactivateWarmerColderHUD_Implementation
 APlayerController::BaseGetPlayerCharacter
+APlayerController::ClientRepObjRef_Implementation
 APlayerController::GetCurrentMultiUseWheelCategory
 APlayerController::GetHUD
 APrimalBuff::BuffOverrideInventoryAccessInput_Implementation
@@ -58,12 +64,16 @@ APrimalBuff_Grappled::OnGrappleTetherBroken_Implementation
 APrimalBuff_Grappled::ShouldReturnToIdleGrappleState_Implementation
 APrimalCharacter::ClearRidingDinoAsPassenger
 APrimalCharacter::ClientNotifyLevelUp_Implementation
+APrimalCharacter::GetOtherActorToIgnore
+APrimalCharacter::GetOverridenMontage
 APrimalCharacter::GetPaintingMesh_Implementation
+APrimalCharacter::GetPrimalCharMovementMode
 APrimalCharacter::GetRole
 APrimalCharacter::IsConscious
 APrimalCharacter::IsDead
 APrimalCharacter::IsDraggingCharacter
 APrimalCharacter::IsMissionDino
+APrimalCharacter::IsOfTribe
 APrimalCharacter::IsSimulated
 APrimalCharacter::ServerCallAggressive_Implementation
 APrimalCharacter::ServerCallFollow_Implementation
@@ -74,12 +84,28 @@ APrimalCharacter::ServerCallSetAggressive_Implementation
 APrimalCharacter::ServerCallStay_Implementation
 APrimalCharacter::ServerGiveDefaultWeapon_Implementation
 APrimalDinoCharacter::BPFedWakingTameEvent_Implementation
+APrimalDinoCharacter::BPOnStartJump_Implementation
 APrimalDinoCharacter::BPPreOnSaddleStructuresAdded_Implementation
 APrimalDinoCharacter::CanNurseDino_Implementation
+APrimalDinoCharacter::GetHealthPercentage
 APrimalDinoCharacter::HandleMountedDinoAction_Implementation
 APrimalDinoCharacter::HasSelfBuried_Implementation
+APrimalDinoCharacter::IsMissionDino
+APrimalDinoCharacter::IsVehicle
 APrimalDinoCharacter::OnSpawnedForItem_Implementation
 APrimalDinoCharacter::PreventShowingDinoTooltip_Implementation
+APrimalRaft::IsVehicle
+APrimalShip::BPHandleDeathSink_Implementation
+APrimalShip::BP_ActivateShield_Implementation
+APrimalStingerShip::BP_OverrideFireAbilityB_Implementation
+APrimalStingerShip::BP_OverrideFireAbilityC_Implementation
+APrimalStingerShip::BP_OverrideFireAbilityD_Implementation
+APrimalStingerShip::BP_OverrideStopAbilityA_Implementation
+APrimalStingerShip::BP_OverrideStopAbilityB_Implementation
+APrimalStingerShip::BP_OverrideStopAbilityC_Implementation
+APrimalStingerShip::BP_OverrideStopAbilityD_Implementation
+APrimalStingerShip::OnShipDiedHandler_Implementation
+APrimalStingerShip::OnShipNotifyDamageHandler_Implementation
 APrimalStructure::BPApplyCustomDurabilityOnPickup_Implementation
 APrimalStructure::BPGetAmmoBoxReloadPercent_Implementation
 APrimalStructure::BPGetInfoFromConsumedItemForPlacedStructure_Implementation
@@ -98,17 +124,29 @@ APrimalStructureElevatorPlatform::HasReachedMaxWeight
 APrimalStructureItemContainer::IsValidForDinoFeedingContainer_Implementation
 APrimalStructureItemContainer_CropPlot::AreCropRequirementsMet
 APrimalStructureSeating::BPGetBestSeatNumber_Implementation
+APrimalStructureSeating_DriverSeat::CanPlaceDriverSeat
+APrimalTargetableActor::GetMaxHealth
+APrimalTargetableActor::IsOfTribe
+APrimalWeaponBoomerang::IsValidBoomerangAirborn
+ASOTFNotification::IsNotificationActive
 AShooterCharacter::BPGetPlayerHexagonCount_Implementation
+AShooterCharacter::CanProneInternal
+AShooterGameMode::AllowModifyStatusValue
+AShooterGameMode::OnLogout_Implementation
 AShooterGameSession::OnFoundSessionEvent
+AShooterGameState::AllowRemoveItems
+AShooterGameState::AllowStartSupplyCrateSpawns
 AShooterGameState::AllowTribeManagement
 AShooterGameState::IsClusterServer
 AShooterGameState::IsValidMassTeleportData
 AShooterHUD::IsChatBoxVisible
+AShooterHUD::IsUsingRadialSelector
 AShooterHUD::TryCreateChatWidget
 AShooterPlayerController::GetLinkedPlayerID64
 AShooterPlayerController::GetShooterHUD
 AShooterPlayerController::GetShooterPlayerState
 AShooterPlayerController::ServerStayAlive_Implementation
+AShooterPlayerState::IsInTribe
 AShooterWeapon::BPToggleAccessoryFailed_Implementation
 AShooterWeapon::CanPlayFireEffects
 AShooterWeapon::CanRun
@@ -121,15 +159,21 @@ AShooterWeapon_Projectile::Listener_LockOn_Stop_Implementation
 AShooterWeapon_Projectile::Listener_LockOn_Update_Implementation
 AWorldSettings::GetEffectiveTimeDilation
 Align<int%3e
+FArchive::HasExtraDataArchives
 FArchive::IsFilterEditorOnly
 FArchive::IsSaveData
 FArchive::IsSaveGame
 FArchive::Tell
 FArchive::TotalSize
 FArchiveAsync::TotalSize
+FAudioStreamingManager::BlockTillAllRequestsFinished
 FBitReader::AtEnd
 FBox2D::IsInside
 FByteBulkData::GetElementSize
+FDamageEvent::IsOfType
+FDateTime::GetDay
+FDateTime::GetMonth
+FDateTime::GetYear
 FDebugRenderSceneProxy::GetAllocatedSize
 FDelegateBase<FWeakObjectPtr%3e::GetDelegateInstance
 FDinoKey::operator%21%3d
@@ -138,25 +182,43 @@ FGenericPlatformString::IsValidChar<char%3e
 FGeometry::GetAccumulatedRenderTransform
 FGeometry::IsUnderLocation
 FIntegralCurve::GetNumKeys
+FItemStatInfo::GetItemStatModifier
+FJsonValue::TryGetString
 FLightSceneProxy::GetRadius
 FLineBatcherSceneProxy::GetAllocatedSize
 FMalloc::QuantizeSize
 FMaterial::GetTessellationMode
+FMaterialResource::IsUsedWithBeamTrails
+FMaterialResource::IsUsedWithParticleSprites
 FMath::FInterpTo
 FMulticastDelegateBase<FWeakObjectPtr%3e::GetInvocationList
 FNoncopyable::FNoncopyable
+FNullDynamicRHI::RHIComputeMemorySize
 FParticleEmitterInstance::IsDynamicDataRequired
 FPingData::IsValidPingData
+FPointDamageEvent::IsOfType
 FPointLightSceneProxyBase::GetRadius
+FPointerEvent::GetWheelDelta
 FPooledRenderTargetDesc::IsValid
 FPrimitiveSceneProxy::GetAllocatedSize
 FPrimitiveSceneProxy::IsShown
+FRadialDamageEvent::IsOfType
 FScene::GetFeatureLevel
+FScene::GetWorld
 FShader::Serialize
+FSlateApplication::GetApplicationScale
+FSlateApplication::GetDeltaTime
+FSlateApplication::GetTickCount
+FSlateApplication::IsExternalUIOpened
 FSlateApplication::MouseCaptorHelper::HasCaptureForPointerIndex
+FSlateBrush::GetResourceObject
+FSlateRect::IsEmpty
 FSlateWidgetStyle::operator%3d
 FSpotLightSceneProxy::GetSortPriority
+FStreamingManagerMesh::BlockTillAllRequestsFinished
+FStreamingManagerMesh::Exec
 FTickFunction::IsTickFunctionEnabled
+FTickFunction::IsTickFunctionRegistered
 FTimerHandle::IsValid
 FTransform::ContainsNaN
 FTransform::Equals
@@ -170,40 +232,63 @@ IDataListEntryInterface::GetObjectW
 IDataListProviderInterface::GetObjectW
 IPlatformFile::IsSandboxEnabled
 IPlatformFile::SendMessageToServer
+IStreamingManager::Exec
+IStreamingManager::GetNumWantingResources
+IStreamingManager::GetNumWantingResourcesID
 SButton::IsPressed
+SMultiLineEditableText::AnyTextSelected
 SWidget::IsHovered
+SharedPointerInternals::EnableSharedFromThis
 TArray<AActor *%2cTSizedDefaultAllocator<32%3e %3e::Find
 TArray<APlayerStart *%2cTSizedDefaultAllocator<32%3e %3e::Find
 TArray<APrimalStructure *%2cTSizedDefaultAllocator<32%3e %3e::Find
 TArray<APrimalStructureElevatorTrack *%2cTSizedDefaultAllocator<32%3e %3e::DebugGet
 TArray<FARKTributeDino%2cTSizedDefaultAllocator<32%3e %3e::DebugGet
+TArray<FARKTributeDinoListing%2cTSizedDefaultAllocator<32%3e %3e::DebugGet
+TArray<FAdminPlayerDataInfo%2cTSizedDefaultAllocator<32%3e %3e::DebugGet
+TArray<FAliveNameAndLocation%2cTSizedDefaultAllocator<32%3e %3e::DebugGet
+TArray<FAlivePlayerDataInfo%2cTSizedDefaultAllocator<32%3e %3e::DebugGet
 TArray<FArkTributePlayerData%2cTSizedDefaultAllocator<32%3e %3e::DebugGet
+TArray<FArkTributePlayerDataListing%2cTSizedDefaultAllocator<32%3e %3e::DebugGet
+TArray<FAvoidanceArea%2cTSizedDefaultAllocator<32%3e %3e::DebugGet
 TArray<FBiomeMiniMap%2cTSizedDefaultAllocator<32%3e %3e::DebugGet
 TArray<FBoneModifierRange%2cTSizedDefaultAllocator<32%3e %3e::DebugGet
+TArray<FCanvasUVTri%2cTSizedDefaultAllocator<32%3e %3e::DebugGet
 TArray<FColor%2cTSizedDefaultAllocator<32%3e %3e::DebugGet
 TArray<FCraftingResourceRequirement%2cTSizedDefaultAllocator<32%3e %3e::DebugGet
 TArray<FCustomItemByteArray%2cTSizedDefaultAllocator<32%3e %3e::DebugGet
 TArray<FCustomItemData%2cTSizedDefaultAllocator<32%3e %3e::DebugGet
 TArray<FDataSet%2cTSizedDefaultAllocator<32%3e %3e::DebugGet
 TArray<FDinoAncestorsEntry%2cTSizedDefaultAllocator<32%3e %3e::DebugGet
+TArray<FDinoOrderID%2cTSizedDefaultAllocator<32%3e %3e::DebugGet
 TArray<FHUDRichTextOverlayData%2cTSizedDefaultAllocator<32%3e %3e::DebugGet
+TArray<FHitResult%2cTSizedDefaultAllocator<32%3e %3e::DebugGet
 TArray<FItemNetInfo%2cTSizedDefaultAllocator<32%3e %3e::DebugGet
+TArray<FLeaderboardRow%2cTSizedDefaultAllocator<32%3e %3e::DebugGet
 TArray<FLocalizedSoundWaveAnimTexturePairArrays%2cTSizedDefaultAllocator<32%3e %3e::DebugGet
+TArray<FMissionAlertEntry%2cTSizedDefaultAllocator<32%3e %3e::DebugGet
 TArray<FMissionWorldIndicator%2cTSizedDefaultAllocator<32%3e %3e::DebugGet
 TArray<FMultiUseEntry%2cTSizedDefaultAllocator<32%3e %3e::DebugGet
 TArray<FName%2cTSizedDefaultAllocator<32%3e %3e::Contains
 TArray<FName%2cTSizedDefaultAllocator<32%3e %3e::DebugGet
 TArray<FName%2cTSizedDefaultAllocator<32%3e %3e::Find
+TArray<FOverlapInfo%2cTSizedDefaultAllocator<32%3e %3e::DebugGet
 TArray<FOverrideClutterLayer%2cTSizedDefaultAllocator<32%3e %3e::DebugGet
 TArray<FPostProcessSettingsMaterialAdjuster%2cTSizedDefaultAllocator<32%3e %3e::DebugGet
 TArray<FPrimalMapMarkerEntryData%2cTSizedDefaultAllocator<32%3e %3e::DebugGet
 TArray<FPrimalPlayerCharacterConfigStruct%2cTSizedDefaultAllocator<32%3e %3e::DebugGet
+TArray<FServerCustomFolder%2cTSizedDefaultAllocator<32%3e %3e::DebugGet
 TArray<FStringAssetReference%2cTSizedDefaultAllocator<32%3e %3e::DebugGet
+TArray<FSupplyCrateItemSet%2cTSizedDefaultAllocator<32%3e %3e::DebugGet
+TArray<FTamingDinoInfo%2cTSizedDefaultAllocator<32%3e %3e::DebugGet
 TArray<FTamingWaypointInfo%2cTSizedDefaultAllocator<32%3e %3e::DebugGet
 TArray<FTribeAlliance%2cTSizedDefaultAllocator<32%3e %3e::DebugGet
+TArray<FTribeRankGroup%2cTSizedDefaultAllocator<32%3e %3e::DebugGet
 TArray<FTribeWar%2cTSizedDefaultAllocator<32%3e %3e::DebugGet
 TArray<FVector%2cTSizedDefaultAllocator<32%3e %3e::Find
 TArray<IDataListEntryInterface *%2cTSizedDefaultAllocator<32%3e %3e::DebugGet
+TArray<TSparseArrayElementOrFreeListLink<TAlignedBytes<72%2c8%3e %3e%2cTSizedDefaultAllocator<32%3e %3e::DebugGet
+TArray<TSubclassOf<APrimalDinoCharacter%3e%2cTSizedDefaultAllocator<32%3e %3e::DebugGet
 TArray<UActorComponent *%2cTSizedDefaultAllocator<32%3e %3e::Find
 TArray<UClass *%2cTSizedDefaultAllocator<32%3e %3e::DebugGet
 TArray<UObject *%2cTSizedDefaultAllocator<32%3e %3e::DebugGet
@@ -213,16 +298,23 @@ TArray<int%2cTSizedDefaultAllocator<32%3e %3e::Contains
 TArray<int%2cTSizedDefaultAllocator<32%3e %3e::Find
 TArray<unsigned __int64%2cTSizedDefaultAllocator<32%3e %3e::DebugGet
 TArray<unsigned char%2cTSizedDefaultAllocator<32%3e %3e::DebugGet
+TArray<unsigned int%2cTSizedDefaultAllocator<32%3e %3e::DebugGet
+TArray<unsigned short%2cTSizedDefaultAllocator<32%3e %3e::DebugGet
 TArray<wchar_t%2cTSizedDefaultAllocator<32%3e %3e::Find
 TArray<wchar_t%2cTSizedDefaultAllocator<32%3e %3e::FindLast
+TBaseUObjectMethodDelegateInstance_NoParams<ABasePlayerController%2cvoid%3e::GetType
+TBaseUObjectMethodDelegateInstance_NoParams<UCharacterViewPanelWidget%2cvoid%3e::GetType
 TEnumAsByte<enum EComponentMobility::Type%3e::operator enum EComponentMobility::Type
 TEnumAsByte<enum EComponentMobility::Type%3e::operator%3d%3d
 TEnumAsByte<enum EMovementMode%3e::operator%3d%3d
 TEnumAsByte<enum ENetDormancy%3e::operator enum ENetDormancy
 TEnumAsByte<enum ENetRole%3e::operator enum ENetRole
 TEnumAsByte<enum ENetRole%3e::operator%3d%3d
+TEnumAsByte<enum EPhysicalSurface%3e::operator enum EPhysicalSurface
 TEnumAsByte<enum ESlateColorStylingMode::Type%3e::operator enum ESlateColorStylingMode::Type
+TEnumAsByte<enum ESlateVisibility::Type%3e::operator%3d%3d
 TEnumAsByte<enum EWorldType::Type%3e::operator%3d%3d
+TFixedAllocator<16%3e::ForElementType<FVertexFactory::FVertexStream%3e::GetInlineElements
 TMulticastScriptDelegate<FWeakObjectPtr%3e::IsBound
 TNumericLimits<unsigned char%3e::Max
 TPanelChildren<SBoxPanel::FSlot%3e::Num
@@ -232,6 +324,7 @@ TPanelChildren<SListPanel::FSlot%3e::Num
 TPanelChildren<SOverlay::FOverlaySlot%3e::Num
 TPanelChildren<SScrollBox::FSlot%3e::Num
 TPanelChildren<SSplitter::FSlot%3e::Num
+TPanelChildren<SUniformGridPanel::FSlot%3e::Num
 TPanelChildren<SWidgetSwitcher::FSlot%3e::Num
 TRefCountPtr<FRHIUniformBuffer%3e::operator FRHIUniformBuffer * __ptr64
 TRenderingCompositePassBase<1%2c1%3e::GetInput
@@ -245,6 +338,7 @@ TSizedHeapAllocator<32%2cFMemory%3e::ForAnyElementType::GetInitialCapacity
 TSizedInlineAllocator<1%2c32%2cTSizedDefaultAllocator<32%3e %3e::ForElementType<FSetElementId%3e::GetInlineElements
 TSizedInlineAllocator<128%2c32%2cTSizedDefaultAllocator<32%3e %3e::ForElementType<wchar_t%3e::GetInlineElements
 TSizedInlineAllocator<2%2c32%2cTSizedDefaultAllocator<32%3e %3e::ForElementType<TAlignedBytes<16%2c16%3e %3e::GetInlineElements
+TSizedInlineAllocator<4%2c32%2cTSizedDefaultAllocator<32%3e %3e::ForElementType<unsigned int%3e::GetInlineElements
 TSizedInlineAllocator<8%2c32%2cTSizedDefaultAllocator<32%3e %3e::ForElementType<FPlane%3e::GetInlineElements
 TSlateBaseNamedArgs<SBorder%3e::Me
 TSlateBaseNamedArgs<SRichTextBlock%3e::Me
@@ -256,16 +350,28 @@ UActorComponent::ShouldActivate
 UActorComponent::ShouldAddToActorComponents
 UBTNode::GetSpecialMemorySize
 UCameraModifier::GetTargetAlpha
+UCapsuleComponent::IsSymmetricCollision
 UChannel::ReadyForDormancy
 UCharacterMovementComponent::GetMaxAcceleration
 UCharacterMovementComponent::IsCrouching
 UCharacterMovementComponent::IsFalling
 UCharacterMovementComponent::IsFlyingOrControlledFalling
 UCharacterMovementComponent::IsMovingOnGround
+UCharacterMovementComponent::IsSwimming
 UCharacterMovementComponent::ServerMoveDualOnlyRotation_Validate
+UCharacterMovementComponent::ServerMoveDual_Validate
+UCharacterMovementComponent::ServerMoveOldWithRotation_Validate
+UCharacterMovementComponent::ServerMoveOld_Validate
 UCharacterMovementComponent::ServerMoveOnlyRotation_Validate
+UCharacterMovementComponent::ServerMove_Validate
 UComboBoxString::GetSelectedIndex
+UContextMenuItem_Spinner::GetValue
+UCustomButtonWidget::GetToggledState
+UDataListEntryButton_PrimalItem::IsCraftingBarVisible
+UDataListEntryButton_PrimalItem::IsRepairingBarVisible
 UDinoListButtonWidget::GetDinoInfo
+UDirectionalLightComponent::GetLightType
+UDirectionalLightComponent::IsUsedAsAtmosphereSunLight
 UDistributionFloatParameterBase::GetParamValue
 UDistributionVectorParameterBase::GetParamValue
 UEngine::GetAudioDevice
@@ -275,8 +381,14 @@ UGameInstance::GetWorld
 UGameViewportClient::GetGameInstance
 UGameViewportClient::GetWorld
 UHUDPingWidget::OnPingWidgetCreated_Implementation
+UInventoryStatsPanel::GetRemoteStatsPanel
 ULevelStreaming::GetWorld
 ULightComponent::CreateSceneProxy
+UMaterial::GetBlendMode_Internal
+UMaterial::GetDownsampleFactor_Internal
+UMaterial::GetPhysicalMaterial
+UMaterial::IsMasked_Internal
+UMaterial::IsSecondaryTarget_Internal
 UMaterialExpression::Compile
 UMaterialInstance::CanControlUsage
 UMaterialInterface::GetBlendMode_Internal
@@ -293,11 +405,15 @@ UNetConnection::GetAddrAsInt
 UNetConnection::GetUChildConnection
 UNetDriver::IsServer
 UObject::GetFunctionCallspace
+UObject::GetResourceSize
+UObject::IsActor
+UObject::NeedsLoadForClient
 UObjectBaseUtility::IsA
 UObjectBaseUtility::IsTemplate
 UObjectProperty::GetObjectPropertyValue
 UPanelWidget::GetChildrenCount
 UParticleSystemComponent::ShouldActivate
+UPartyBeaconState::GetMaxPlayersPerTeam
 UPawnAction::PerformAbort
 UPrimalCharacterStatusComponent::BPModifyMaxExperiencePoints_Implementation
 UPrimalCharacterStatusComponent::IsPrimalDinoStatusComponent
@@ -309,6 +425,7 @@ UPrimalInventoryComponent::InventoryCustomSortPredicate_Implementation
 UPrimalItem::AllowInventoryItem
 UPrimalItem::BPCanUnequipSaddleWithStructures_Implementation
 UPrimalItem::BPSupportUseOntoItem_Implementation
+UPrimalItem::CheckForInventoryDupes
 UPrimalItem::HandleShieldDamageBlocking_Implementation
 UPrimalItem::IsCustomContextMenuItemEnabled_Implementation
 UPrimalItem::OverrideCrouchingSound_Implementation
@@ -318,19 +435,28 @@ UPrimalUI::ClickedButton
 UPrimalUI::ConfirmationDialogAccepted
 UPrimalUI::ConfirmationDialogCancelled
 UPrimalWorldBuffCustomImplement::Tick_Implementation
+UPrimitiveComponent::CreateSceneProxy
+UPrimitiveComponent::GetBodySetup
 UReflectionCaptureComponent::GetInfluenceBoundingRadius
+USceneComponent::CanAttachAsChild
 USceneComponent::GetCollisionEnabled
 USceneComponent::IsSimulatingPhysics
 USceneComponent::IsSymmetricCollision
 USceneComponent::IsVisible
 USceneComponent::ShouldComponentAddToScene
+UScrollBox::GetScrollOffset
+UShooterCharacterMovement::IsUsingLadderPhysics
 USkeletalMeshComponent::GetAnimInstance
 USkeleton::GetRefLocalPoses
 USkinnedMeshComponent::GetNumMaterials
 USoundNodeGroupControl::GetMaxChildNodes
 USoundNodeRandom::GetMaxChildNodes
+USphereComponent::IsSymmetricCollision
+USplineMeshComponent::GetBodySetup
 UStaticMeshComponent::GetBodySetup
+UStaticMeshComponent::GetNumMaterials
 UStaticMeshComponent::SupportsStaticLighting
+UStruct::GetInheritanceSuper
 UStruct::IsChildOf
 UUI_DyeItem::IsErasing
 UUI_DyeItem::IsGamepadMode
@@ -343,32 +469,44 @@ UWidget::GetParent
 UWorld::GetAuthGameMode
 UWorld::GetDeltaSeconds
 UWorld::GetGameInstance
+UWorld::GetRealTimeSeconds
 UWorld::GetTimeSeconds
+UWorld::GetTimerManager
+UWorld::GetWorld
 UWorld::IsGameWorld
 UWorld::IsPlayInEditor
 UWorld::TimeSince
 fabsf
+folded%5b<lambda_6d3c6199d001ac1a2e8d09268124b2a2%3e::operator%28%29/+2%5d
 folded%5bAPawn::GetCharacterController/APawn::GetController%5d
 folded%5bAPrimalBuff::IsBuff/+759%5d
+folded%5bAPrimalStructure::GetPinCode/+21%5d
 folded%5bAPrimalStructure::IsValidSnapPointFrom_Implementation/APrimalStructure::IsValidSnapPointTo_Implementation%5d
 folded%5bAShooterCharacter::GetCurrentWeapon/AShooterCharacter::GetWeapon%5d
 folded%5bAShooterHUD::GetPlayerOwner/AShooterHUD::GetShooterPC%5d
 folded%5bAShooterWeapon::GetWeaponAttackPlayRate/+5%5d
 folded%5bATargetArea::Tick/+29%5d
 folded%5bAccountId::Name/+10%5d
+folded%5bCXAPOBase::CalcInputFrames/+6%5d
+folded%5bCastChecked<APawn%3e/+50%5d
 folded%5bCheckVA<char%3e/+23%5d
+folded%5bFDamageEvent::IsOfType/+4%5d
 folded%5bFDynamicMeshEmitterData::GetSource/+4%5d
 folded%5bFMessageSubscription::GetScopeRange/FPaintGeometry::GetLocalSize%5d
 folded%5bFModInfo::GetId/+10%5d
+folded%5bFOutputDeviceConsoleWindows::IsShown/FViewElementPDI::IsHitTesting%5d
 folded%5bFSocket::Recv/+2149%5d
+folded%5bIHUDInterface::DrawHUD/+410%5d
 folded%5bIsValidRef/+2%5d
 folded%5bOggClose/+1116%5d
+folded%5bPrimalRichStyle::GetStyleSet/+2%5d
 folded%5bSKeyInputWidget::TypeChar/+3%5d
 folded%5bTArray<AActor *%2cTSizedDefaultAllocator<32%3e %3e::Find/+27%5d
 folded%5bTArray<FAbilityData%2cTSizedDefaultAllocator<32%3e %3e::DebugGet/+17%5d
 folded%5bTArray<FAhoCorasickState%2cTSizedDefaultAllocator<32%3e %3e::DebugGet/+4%5d
 folded%5bTArray<FAppIDItem%2cTSizedDefaultAllocator<32%3e %3e::DebugGet/+9%5d
 folded%5bTArray<FAssetData%2cTSizedDefaultAllocator<32%3e %3e::DebugGet/+6%5d
+folded%5bTArray<FBoid%2cTSizedDefaultAllocator<32%3e %3e::DebugGet/TArray<FDebugTraceInfo%2cTSizedDefaultAllocator<32%3e %3e::DebugGet%5d
 folded%5bTArray<FDataSet%2cTSizedDefaultAllocator<32%3e %3e::DebugGet/+3%5d
 folded%5bTArray<FItemCount%2cTSizedDefaultAllocator<32%3e %3e::DebugGet/+31%5d
 folded%5bTArray<FKey%2cTSizedDefaultAllocator<32%3e %3e::DebugGet/+62%5d
@@ -382,9 +520,14 @@ folded%5bTArray<FSphere%2cTSizedDefaultAllocator<32%3e %3e::DebugGet/+78%5d
 folded%5bTArray<FVector%2cTSizedDefaultAllocator<32%3e %3e::DebugGet/+21%5d
 folded%5bTArray<bool%2cTSizedDefaultAllocator<32%3e %3e::DebugGet/+16%5d
 folded%5bTArray<int%2cTSizedDefaultAllocator<32%3e %3e::DebugGet/+20%5d
+folded%5bTFieldIterator<UProperty%3e::operator*/TFieldIterator<UProperty%3e::operator-%3e%5d
 folded%5bTOptional<FShortRect%3e::IsSet/+17%5d
+folded%5bUActorComponent::IsActive/UAudioComponent::IsPlaying%5d
+folded%5bUClass::GetSuperClass/+6%5d
 folded%5bUFoliageType_InstancedStaticMesh::GetStaticMesh/UWorld::GetGameInstance%5d
+folded%5bUMaterial::GetMaterialResource%5d
 folded%5bUPaintingCache::Init/+106%5d
+folded%5bUProperty::StaticClassCastFlags/+3%5d
 folded%5boperator new/+382%5d
 folded%5boperator%3d%3d/+3%5d
 operator%21%3d
