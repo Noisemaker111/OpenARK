@@ -20,7 +20,7 @@ from cooked import _bytes, asset, element_type, package_file
 from engine_calls import class_of, construct, name_bytes, register
 
 BPVM = Path(__file__).parent.parent / "blood-ark-bpvm"
-READER_CODE = hashlib.sha256(b"".join((BPVM / f"{name}.blood").read_bytes() for name in ("loader", "opcodes"))).hexdigest()[:16]
+READER_CODE = hashlib.sha256(b"".join((BPVM / f"{name}.blood").read_bytes() for name in ("loader", "opcodes", "main"))).hexdigest()[:16]
 NATIVE, OUT_PARMS = 0x400, 0x400000
 PARM, OUT, ZEROED, RETURNED, PLAIN, NOTHING_TO_FREE = 0x80, 0x100, 0x200, 0x400, 0x40000000, 0x1000000000
 NUMBERS = {"FloatProperty": ("float", 4), "IntProperty": ("int", 4), "DoubleProperty": ("double", 8), "ByteProperty": ("unsigned char", 1), "UInt32Property": ("unsigned int", 4),
@@ -112,22 +112,55 @@ class Blueprints:
 
     # ---- cooked files ------------------------------------------------------------------------------------------------
 
-    def of(self, package):
-        if package not in self.packages:
+    def read_packages(self, packages):
+        """One Blood reader for a bounded group. Keep the original rows for the interpreter."""
+        paths, fresh, ready = [], [], {}
+        for package in packages:
             f = package_file(package)
             if not f.exists():
-                raise Unanswered(f"no file of {package} in the cooked content here")
+                continue
             stamp = f.stat()
-            at = KEEP / "scripts" / hashlib.sha256(f"{f} {stamp.st_size} {stamp.st_mtime_ns} {READER_CODE}".encode()).hexdigest()
+            key = f"{package} {f} {stamp.st_size} {stamp.st_mtime_ns} {READER_CODE}"
+            at = KEEP / "scripts" / hashlib.sha256(key.encode()).hexdigest()
+            paths.append(package)
             if at.exists():
-                lines = pickle.loads(at.read_bytes())
+                ready[package] = pickle.loads(at.read_bytes())
             else:
-                lines = subprocess.run([str(self.reader), "in-memory", str(f)], capture_output=True, text=True).stdout.splitlines()[1:]
-                at.parent.mkdir(parents=True, exist_ok=True)
+                fresh.append((package, str(f), at))
+        if fresh:
+            args = [arg for package, file, _ in fresh for arg in (package, file)]
+            run = subprocess.run([str(self.reader), "script-inputs", *args], capture_output=True, text=True)
+            groups = []
+            for row in run.stdout.splitlines():
+                if row.startswith("package\t"):
+                    groups.append((row[8:], [], [], []))
+                elif not groups:
+                    raise Unanswered(f"missing package header for {fresh[0][0]}")
+                elif row.startswith("library\t"):
+                    groups[-1][1].append(row[8:])
+                elif row.startswith("near\t"):
+                    groups[-1][2].append(row[5:])
+                elif row.startswith("error\t"):
+                    raise Unanswered(f"the script reader on {fresh[len(groups)-1][0]}: {row[6:]}")
+                else:
+                    groups[-1][3].append(row)
+            if run.returncode or [g[0] for g in groups] != [f for _, f, _ in fresh]:
+                raise Unanswered(f"incomplete script reader output for {fresh[0][0]}: {run.stderr[-300:]}")
+            (KEEP / "scripts").mkdir(parents=True, exist_ok=True)
+            for (package, _, at), (_, libraries, nearby, lines) in zip(fresh, groups):
+                ready[package] = libraries, nearby, lines
                 part = at.with_suffix(f".{os.getpid()}")
-                part.write_bytes(pickle.dumps(lines))
+                part.write_bytes(pickle.dumps(ready[package]))
                 part.replace(at)
-            self.packages[package] = Package(package, lines)
+        for package in paths:
+            yield package, ready[package]
+
+    def of(self, package):
+        if package not in self.packages:
+            found = next(self.read_packages([package]), None)
+            if found is None:
+                raise Unanswered(f"no file of {package} in the cooked content here")
+            self.packages[package] = Package(package, found[1][2])
         return self.packages[package]
 
     def class_path(self, package):

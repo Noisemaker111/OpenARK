@@ -19,7 +19,7 @@ from unicorn import UcError
 import script_code as S
 import text_library
 from ark_image import BASE, HEAP, HEAP_SIZE, Unanswered
-from blueprints import OUT, PARM, RETURNED, Blueprints, reader
+from blueprints import OUT, PARM, RETURNED, Blueprints, Package, reader
 from cooked import ANIMATIONS, FROM_FILE, NAMED_WITH, apply, asset, class_package, element_type, package_file, put
 from engine_calls import BUILT_PARTS, class_of, construct, name_bytes, weak
 from kept_answers import client_only_set, script_inventory, scripts_by_class
@@ -1366,18 +1366,16 @@ def missing(classes):
     own |= {up for up in cooked.packages if cooked.packages[up] is not None}
     waiting = sorted(own)
     while waiting:
-        package = waiting.pop()
-        if package_file(package).exists():
-            # The functions of a class with nothing but functions run as part of the script that calls them.
-            for lib in {what.split(".")[0] for _, _, places in b.of(package).functions.values() for _, what in places if isinstance(what, str) and what.startswith("/Game/") and ".Default__" in what}:
+        batch = [waiting.pop() for _ in range(min(64, len(waiting)))]
+        for package, (libraries, nearby, lines) in b.read_packages(batch):
+            if package in moving:
+                b.packages[package] = Package(package, lines)
+            for lib in libraries:
                 here(lib)
                 if lib not in own and cooked.packages[lib] is not None:
                     own.add(lib)
                     waiting.append(lib)
-            # Classes, and the lists of names and structs somebody made in the editor, that scripts and variables speak of.
-            for _, _, places in b.of(package).functions.values():
-                near.update(what.split(".")[0] for _, what in places if isinstance(what, str) and what.startswith("/Game/") and (what.endswith("_C") or "/E_" in what))
-            near.update(of[4].split(".")[0] for variables in b.of(package).variables.values() for of in variables if of[4].startswith("/Game/"))
+            near.update(nearby)
             # And the classes a class's own values name: what it spawns, wears and hits with.
             near.update(class_package(r) for r in cooked.packages[package]["refs"] if NAMED_WITH.search(r.partition("'")[0]))
     near.update(path.split(".")[0] for package in moving if package_file(package).exists() for path in animations_named(b, cooked, package))

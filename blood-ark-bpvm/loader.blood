@@ -2007,3 +2007,43 @@ pub fn level_timers(data: [u8]) -> LevelTimers fails { LoaderError } {
     }
     LevelTimers { waits: move waits, rain_actor: move rain_actor }
 }
+
+/// The file discovery pass needs the object references, never the decoded byte array or name relocations.
+/// Visit functions backwards because a later definition of the same path replaces an earlier one in Package.
+/// @derived stock-answers/script_questions.py missing, stock-answers/blueprints.py Package
+pub fn script_inputs(package: str, lines: Vec<str>) -> Vec<str> {
+    let out: Vec<str> = []
+    let seen: Set<str> = Set.new()
+    let functions: Set<str> = Set.new()
+    for n in 0..lines.len() {
+        let line = lines[lines.len() - 1u64 - n]
+        if line.starts_with("variable\t") {
+            let fields = line.split("\t")
+            if fields.len() > 6u64 { script_input(mut out, mut seen, package, fields[6], true) }
+        } else if line.starts_with("function\t") {
+            let fields = line.split("\t")
+            if fields.len() < 7u64 { continue }
+            let key = if fields[1].starts_with("/") { fields[1].clone() } else { "$package.${fields[1]}" }
+            if !functions.insert(move key) { continue }
+            let places = fields[6].split("|")
+            for i in 0..places.len() {
+                let space = places[i].find(" ") catch { NotFound => continue }
+                let tag = places[i][space..places[i].len()]
+                if tag.starts_with(" object ") {
+                    script_input(mut out, mut seen, package, tag[8u64..tag.len()], false)
+                }
+            }
+        }
+    }
+    out
+}
+
+priv fn script_input(mut out: Vec<str>, mut seen: Set<str>, package: str, name: str, variable: bool) {
+    if name.is_empty() { return }
+    let path = if name.starts_with("/") { name.clone() } else { "$package.$name" }
+    if !path.starts_with("/Game/") { return }
+    let dot = path.find(".") catch { NotFound => path.len() }
+    let base = path[0u64..dot]
+    if !variable && path.contains(".Default__") && seen.insert("library\t$base") { out.push("library\t$base") }
+    if (variable || path.ends_with("_C") || path.contains("/E_")) && seen.insert("near\t$base") { out.push("near\t$base") }
+}
