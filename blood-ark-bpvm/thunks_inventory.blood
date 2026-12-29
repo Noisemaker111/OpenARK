@@ -267,9 +267,26 @@ pub fn call_inventory_thunk(
                 .Some(c) => c
                 .None => "PrimalItem"
             }
+            // AddItemObjectEx calls CreateItemFromNetInfo once on a temporary item to recalc spoiling,
+            // then AddItem calls CreateItemFromNetInfo again on a fresh item for the inventory.
+            let temp_obj = host.spawn_actor_at(item_cls, Vec3.zero(), .Some(inv_id))
+            host.set_owner(temp_obj, inv_id)
+            host.keep(temp_obj, "OwnerInventory", .Object(.Some(inv_id)))
+            if host.custom_item_data.get_view(obj_id.id) is .Some(cid_map) {
+                host.custom_item_data.insert(temp_obj.id, cid_map.to_owned())
+            }
+            let cids_prop = host.held(obj_id, "CustomItemDatas")
+            if !(cids_prop is .None) { host.keep(temp_obj, "CustomItemDatas", cids_prop.clone()) }
+            let _ = host.raise(temp_obj, "BPInitFromItemNetInfo", [])
+
             let new_obj = host.spawn_actor_at(item_cls, Vec3.zero(), .Some(inv_id))
             host.set_owner(new_obj, inv_id)
             host.keep(new_obj, "OwnerInventory", .Object(.Some(inv_id)))
+            if host.custom_item_data.get_view(temp_obj.id) is .Some(cid_map2) {
+                host.custom_item_data.insert(new_obj.id, cid_map2.to_owned())
+            }
+            let cids_prop2 = host.held(temp_obj, "CustomItemDatas")
+            if !(cids_prop2 is .None) { host.keep(new_obj, "CustomItemDatas", cids_prop2) }
             if host.lookup_item(obj_id) is .Some(existing) {
                 let cls = existing.class_name.clone()
                 let inv = host.take_or_init_inventory(inv_id)
@@ -281,9 +298,11 @@ pub fn call_inventory_thunk(
                     host.item_id_to_vm.insert(item_link_key(inv_id, stored_id), new_obj)
                 }
             }
-            // AddItemObjectEx calls CreateItemFromNetInfo once to recalc spoiling, then AddItem calls CreateItemFromNetInfo again.
             let _ = host.raise(new_obj, "BPInitFromItemNetInfo", [])
-            let _ = host.raise(new_obj, "BPInitFromItemNetInfo", [])
+            if host.held_flag(new_obj, "bUseBPInitializeItem") {
+                let _ = host.raise(new_obj, "BPPreInitializeItem", [.Object(.Some(inv_id))])
+                let _ = host.raise(new_obj, "BPPostInitializeItem", [.Object(.Some(inv_id))])
+            }
             if b_equip {
                 if host.raise(inv_id, "BPPreventEquipItem", [.Object(.Some(new_obj))]) is .Some(no) && no.as_bool() {
                     b_equip = false
