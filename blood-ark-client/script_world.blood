@@ -7,15 +7,21 @@ struct OverlapBinding {
     end_fn: str
     hit_fn: str
     matinee_fn: str
+    physics_vol_fn: str = ""
+    audio_finished_fn: str = ""
+    ticking_helper_fn: str = ""
 }
 
-/// Read OnComponentBeginOverlap, OnComponentEndOverlap, OnComponentHit, and OnMatineeUpdated delegates from cooked ComponentDelegateBinding exports.
+/// Read component delegate bindings (overlap, hit, matinee, physics volume, audio finished, ticking helper) from cooked ComponentDelegateBinding exports.
 /// @derived ShooterGame.pdb UComponentDelegateBinding::BindDynamicDelegates
 fn component_overlap_bindings(files: DropContent, package: str) -> Vec<OverlapBinding> needs { std.sys.Fs } {
     let begin_map: Map<str, str> = Map.new()
     let end_map: Map<str, str> = Map.new()
     let hit_map: Map<str, str> = Map.new()
     let matinee_map: Map<str, str> = Map.new()
+    let phys_vol_map: Map<str, str> = Map.new()
+    let audio_fin_map: Map<str, str> = Map.new()
+    let tick_helper_map: Map<str, str> = Map.new()
     let names = Vec.new<str>()
     let seen: Set<str> = Set.new()
     let .Ok(chain) = drop_chain(files, package) else { return [] }
@@ -26,7 +32,9 @@ fn component_overlap_bindings(files: DropContent, package: str) -> Vec<OverlapBi
                 let p = drop_inside(.Some(item.clone()))
                 let delegate = drop_text(drop_prop(p, "DelegatePropertyName"))
                 if delegate != "OnComponentBeginOverlap" && delegate != "OnComponentEndOverlap"
-                    && delegate != "OnComponentHit" && delegate != "OnMatineeUpdated" { continue }
+                    && delegate != "OnComponentHit" && delegate != "OnMatineeUpdated"
+                    && delegate != "PhysicsVolumeChangedDelegate" && delegate != "OnAudioFinished"
+                    && delegate != "OnTick" { continue }
                 let comp = drop_text(drop_prop(p, "ComponentPropertyName"))
                 let method = drop_text(drop_prop(p, "FunctionNameToBind"))
                 if comp.is_empty() || method.is_empty() { continue }
@@ -35,6 +43,9 @@ fn component_overlap_bindings(files: DropContent, package: str) -> Vec<OverlapBi
                 else if delegate == "OnComponentEndOverlap" && !end_map.contains(comp) { end_map.insert(comp, method) }
                 else if delegate == "OnComponentHit" && !hit_map.contains(comp) { hit_map.insert(comp, method) }
                 else if delegate == "OnMatineeUpdated" && !matinee_map.contains(comp) { matinee_map.insert(comp, method) }
+                else if delegate == "PhysicsVolumeChangedDelegate" && !phys_vol_map.contains(comp) { phys_vol_map.insert(comp, method) }
+                else if delegate == "OnAudioFinished" && !audio_fin_map.contains(comp) { audio_fin_map.insert(comp, method) }
+                else if delegate == "OnTick" && !tick_helper_map.contains(comp) { tick_helper_map.insert(comp, method) }
             }
         }
     }
@@ -46,6 +57,9 @@ fn component_overlap_bindings(files: DropContent, package: str) -> Vec<OverlapBi
             end_fn: end_map.lookup(comp) ?? "",
             hit_fn: hit_map.lookup(comp) ?? "",
             matinee_fn: matinee_map.lookup(comp) ?? "",
+            physics_vol_fn: phys_vol_map.lookup(comp) ?? "",
+            audio_finished_fn: audio_fin_map.lookup(comp) ?? "",
+            ticking_helper_fn: tick_helper_map.lookup(comp) ?? "",
         })
     }
     out
@@ -603,7 +617,7 @@ fn ClientScripts.actor_hit(mut s: ClientScripts, owner: blood_ark_bpvm.ObjectId,
 
 /// Notify actors of Matinee track updates, tick companion buff transforms, and run mission/rift/VFX client ticks each frame.
 /// @derived ShooterGame.pdb AMatineeActor::UpdateInterp, AActor::RecieveMatineeUpdated, APrimalBuff_Companion::Tick_UpdateCompanionTransform, ACharacter::OnLaunched, ALevelScriptActor::OnGameStateReady, ADayCycleManager::IsRainingAtLocation, ADayCycleManager::ShooterCharacterPossessed, ADestroyedMeshActor::SetFadingStaticMesh, APointOfInterestActor::CanBeViewed, APrimalStructure::BPNotifyPowerChanged, APrimalStructureItemContainer_VisualItems::BPUpdateItemVisuals, AMissionType::OnThrottledClientTick, AMissionType::GetPerPlayerWorldIndicators, AMissionType::GetCurrentWorldIndicators, AMissionType::BPGetMissionTimerText, AMissionType::OnMissionPhaseEnded, AMissionType::GetAllMissionTriggerKeys, UNewMissionModuleBase::HandleMissionGetPerPlayerIndicators, UNewMissionModuleBase::GetModuleRequirementsMessage, ULeaderboard::BPFormatLeaderboardRow, UPrimalItem::BPUsedOntoItem, UPrimalItem::BPGetCustomIconMaterialParent, UPrimalItem::SelectedCustomContextMenuItem, UPrimalInventoryComponent::BPAccessedInventory, AShooterWeapon::BPFiredWeapon, AShooterProjectile::BPAttachedRootComponent, APrimalRift::BPOnRiftCharging, BPOnRiftChargeChanged, BPOnRiftActivated, BPOnRiftDeactivated, AHexagonVFXActor::BeginMovingDirectlyToActor
-/// @runs AActor::RecieveMatineeUpdated AActor::BndEvt__*_ActorMatineeUpdated__DelegateSignature APrimalBuff_Companion::Tick_UpdateCompanionTransform ACharacter::OnLaunched ALevelScriptActor::OnGameStateReady ADayCycleManager::IsRainingAtLocation ADayCycleManager::ShooterCharacterPossessed ADayCycleManager::ShooterCharacterSpawned ADayCycleManager::BPOverrideGameStateMatineePlayRate ADayCycleManager::GetDayNumberString ADayCycleManager::GreaterRiftActivated ADayCycleManager::GreaterRiftDeactivated ADayCycleManager::GreaterRiftStartedCharging ADestroyedMeshActor::SetFadingStaticMesh APointOfInterestActor::CanBeViewed APointOfInterestActor::RefreshPointData APrimalStructure::BPNotifyPowerChanged APrimalStructure::GetAdditionalComponentForDyePreview APrimalStructure::OnStructurePlacementRefreshed APrimalStructure::BPPreventPlacingOnFloorStructure APrimalStructure::GetBedFilterClass APrimalStructureItemContainer_VisualItems::BPUpdateItemVisuals AMissionType::OnThrottledClientTick AMissionType::GetPerPlayerWorldIndicators AMissionType::GetCurrentWorldIndicators AMissionType::BPGetMissionTimerText AMissionType::OnMissionPhaseEnded AMissionType::GetAllMissionTriggerKeys UNewMissionModuleBase::HandleMissionGetPerPlayerIndicators UNewMissionModuleBase::GetModuleRequirementsMessage ULeaderboard::BPFormatLeaderboardRow UPrimalItem::BPUsedOntoItem UPrimalItem::BPGetCustomIconMaterialParent UPrimalItem::SelectedCustomContextMenuItem UPrimalItem::SkinEquippedBlueprintTick UPrimalItem::BPGetCustomDurabilityText UPrimalItem::OverrideCrouchingSound UPrimalItem::BPPreventEquip UPrimalItem::BPPreventWeaponEquip UPrimalItem::IsCustomContextMenuItemEnabled UPrimalInventoryComponent::BPAccessedInventory UPrimalInventoryComponent::BPPreventEquipItem UPrimalInventoryComponent::BPPreventEquipItemType AShooterWeapon::BPFiredWeapon AShooterWeapon::BPGetSeatingAnimation AShooterWeapon::OnInstigatorPlayDyingEvent AShooterProjectile::BPAttachedRootComponent AShooterProjectile::PreventExplosionEmitter AShooterProjectile::BPSpawnedFragments APrimalRift::BPOnRiftCharging APrimalRift::BPOnRiftChargeChanged APrimalRift::BPOnRiftActivated APrimalRift::BPOnRiftDeactivated AHexagonVFXActor::BeginMovingDirectlyToActor
+/// @runs AActor::RecieveMatineeUpdated AActor::BndEvt__*_ActorMatineeUpdated__DelegateSignature AActor::BndEvt__*_PhysicsVolumeChanged__DelegateSignature AActor::BndEvt__*_OnAudioFinished__DelegateSignature AActor::BndEvt__*_TickingHelperDelegate__DelegateSignature AActor::BndEvt__*_TargetingTeamChanged__DelegateSignature APrimalBuff_Companion::Tick_UpdateCompanionTransform ACharacter::OnLaunched ALevelScriptActor::OnGameStateReady ADayCycleManager::IsRainingAtLocation ADayCycleManager::ShooterCharacterPossessed ADayCycleManager::ShooterCharacterSpawned ADayCycleManager::BPOverrideGameStateMatineePlayRate ADayCycleManager::GetDayNumberString ADayCycleManager::GreaterRiftActivated ADayCycleManager::GreaterRiftDeactivated ADayCycleManager::GreaterRiftStartedCharging ADestroyedMeshActor::SetFadingStaticMesh APointOfInterestActor::CanBeViewed APointOfInterestActor::RefreshPointData APrimalStructure::BPNotifyPowerChanged APrimalStructure::GetAdditionalComponentForDyePreview APrimalStructure::OnStructurePlacementRefreshed APrimalStructure::BPPreventPlacingOnFloorStructure APrimalStructure::GetBedFilterClass APrimalStructureItemContainer_VisualItems::BPUpdateItemVisuals AMissionType::OnThrottledClientTick AMissionType::GetPerPlayerWorldIndicators AMissionType::GetCurrentWorldIndicators AMissionType::BPGetMissionTimerText AMissionType::OnMissionPhaseEnded AMissionType::GetAllMissionTriggerKeys UNewMissionModuleBase::HandleMissionGetPerPlayerIndicators UNewMissionModuleBase::GetModuleRequirementsMessage ULeaderboard::BPFormatLeaderboardRow UPrimalItem::BPUsedOntoItem UPrimalItem::BPGetCustomIconMaterialParent UPrimalItem::SelectedCustomContextMenuItem UPrimalItem::SkinEquippedBlueprintTick UPrimalItem::BPGetCustomDurabilityText UPrimalItem::OverrideCrouchingSound UPrimalItem::BPPreventEquip UPrimalItem::BPPreventWeaponEquip UPrimalItem::IsCustomContextMenuItemEnabled UPrimalInventoryComponent::BPAccessedInventory UPrimalInventoryComponent::BPPreventEquipItem UPrimalInventoryComponent::BPPreventEquipItemType AShooterWeapon::BPFiredWeapon AShooterWeapon::BPGetSeatingAnimation AShooterWeapon::OnInstigatorPlayDyingEvent AShooterProjectile::BPAttachedRootComponent AShooterProjectile::PreventExplosionEmitter AShooterProjectile::BPSpawnedFragments APrimalRift::BPOnRiftCharging APrimalRift::BPOnRiftChargeChanged APrimalRift::BPOnRiftActivated APrimalRift::BPOnRiftDeactivated AHexagonVFXActor::BeginMovingDirectlyToActor
 fn ClientScripts.tick_world_extras(mut s: ClientScripts, dt: f32) {
     if s.level_actor is .Some(lvl) && s.host.is_valid_object(lvl) && !s.host.held(lvl, "bGameStateReadyFiredClient").as_bool() {
         s.host.keep(lvl, "bGameStateReadyFiredClient", .Bool(true))
@@ -754,6 +768,17 @@ fn ClientScripts.tick_world_extras(mut s: ClientScripts, dt: f32) {
                     if !b.matinee_fn.is_empty() && s.host.is_valid_object(id) {
                         let _ = s.host.raise(id, b.matinee_fn, [])
                         if s.host.is_valid_object(id) { let _ = s.host.raise(id, "RecieveMatineeUpdated", []) }
+                    }
+                    if !b.physics_vol_fn.is_empty() && s.host.is_valid_object(id) && s.host.held(id, "bPhysicsVolumeChangedClient").as_bool() {
+                        s.host.keep(id, "bPhysicsVolumeChangedClient", .Bool(false))
+                        let _ = s.host.raise(id, b.physics_vol_fn, [.Object(.None)])
+                    }
+                    if !b.audio_finished_fn.is_empty() && s.host.is_valid_object(id) && s.host.held(id, "bAudioFinishedClient").as_bool() {
+                        s.host.keep(id, "bAudioFinishedClient", .Bool(false))
+                        let _ = s.host.raise(id, b.audio_finished_fn, [])
+                    }
+                    if !b.ticking_helper_fn.is_empty() && s.host.is_valid_object(id) {
+                        let _ = s.host.raise(id, b.ticking_helper_fn, [.Float(dt)])
                     }
                 }
             }

@@ -237,9 +237,9 @@ fn ScreenTree.pointer(mut tree: ScreenTree, mut host: blood_ark_bpvm.ArkNativeHo
     }
 }
 
-/// Dispatch bound slider, combo box, checkbox, and editable text box control events on the active screen widget.
-/// @derived ShooterGame.pdb USlider::HandleOnValueChanged, UComboBoxString::HandleSelectionChanged, UCheckBox::SlateOnCheckStateChangedCallback, UEditableTextBox::HandleOnTextChanged, UEditableTextBox::HandleOnTextCommitted
-/// @runs UUserWidget::BndEvt__*_OnFloatValueChangedEvent__DelegateSignature UUserWidget::BndEvt__*_OnSelectionChangedEvent__DelegateSignature UUserWidget::BndEvt__*_OnCheckBoxComponentStateChanged__DelegateSignature UUserWidget::BndEvt__*_OnEditableTextBoxChangedEvent__DelegateSignature UUserWidget::BndEvt__*_OnEditableTextBoxCommittedEvent__DelegateSignature
+/// Dispatch bound slider, spin box, combo box, checkbox, and editable text box control events on the active screen widget.
+/// @derived ShooterGame.pdb USlider::HandleOnValueChanged, USpinBox::HandleOnValueChanged, UComboBoxString::HandleSelectionChanged, UCheckBox::SlateOnCheckStateChangedCallback, UEditableTextBox::HandleOnTextChanged, UEditableTextBox::HandleOnTextCommitted
+/// @runs UUserWidget::BndEvt__*_OnFloatValueChangedEvent__DelegateSignature UUserWidget::BndEvt__*_OnSpinBoxValueChangedEvent__DelegateSignature UUserWidget::BndEvt__*_OnSelectionChangedEvent__DelegateSignature UUserWidget::BndEvt__*_OnCheckBoxComponentStateChanged__DelegateSignature UUserWidget::BndEvt__*_OnEditableTextBoxChangedEvent__DelegateSignature UUserWidget::BndEvt__*_OnEditableTextBoxCommittedEvent__DelegateSignature
 fn ScreenTree.slider_changed(tree: ScreenTree, mut host: blood_ark_bpvm.ArkNativeHost, node_id: u64, value: f32) {
     let method = tree.value_changes.lookup(node_id) ?? return
     for slot in tree.slots {
