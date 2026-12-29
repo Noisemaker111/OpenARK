@@ -1,5 +1,5 @@
 """Names the cooked files the questions need and this machine lacks, one a line, as Steam names them: every structure an
-item builds, the settings each uses, every buff, projectile, weapon and harvesting component of the list, and every parent of all these."""
+item builds, the settings each uses, creature controllers, every buff, projectile, weapon and harvesting component of the list, and every parent of all these."""
 from content_questions import LIST
 from cooked import CONTENT, Cooked, class_package
 
@@ -30,6 +30,8 @@ def missing():
     for package in every:
         here(package)
     names = lambda package, field: class_package(cooked.defaults(package).get((field, 0), {"value": ""})["value"] or "")
+    for controller in {names(p, "AIControllerClass") for p in every if "_Character_BP" in p and here(p)} - {""}:
+        here(controller)
     for built in {names(item, "StructureToBuild") for item in items if here(item)} - {""}:
         if here(built) and (settings := names(built, "StructureSettingsClass")):
             here(settings)

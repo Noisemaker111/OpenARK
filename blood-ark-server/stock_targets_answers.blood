@@ -5,6 +5,15 @@ namespace blood_ark_server
 const TARGET_WISH: str = "APrimalDinoAIController::GetTargetingDesire"
 const FIND_TARGET: str = "APrimalDinoAIController::FindTarget"
 
+/// The owner of a controller read must be the actual class loaded by
+/// load_dino_ai. The creature's class can inherit that choice from a parent.
+fn loaded_controller(roots: ArkMapRoots, creature: str, owner: str) -> bool needs { std.sys.Fs } {
+    if roots.content_root.is_empty() || owner.is_empty() || mind_of(roots, creature) != owner { return false }
+    let controller = Vec.new<ChainLink>()
+    push_class_chain(roots, owner, mut controller)
+    !controller.is_empty()
+}
+
 struct AskedHunters {
     rules: Vec<TeamRule> = Vec.new<TeamRule>()
     teams: Vec<str> = Vec.new<str>()
