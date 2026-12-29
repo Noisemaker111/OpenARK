@@ -21,7 +21,7 @@ pub fn AActor.multicast_draw_debug_arrow(this: AActor, arg0: FVector, arg1: FVec
     let v1 = ((this.object_flags & 0x10u32) != 0u32) || ((((this_outer.object_flags & 0x100u32) != 0u32) || ((this_outer.object_flags & 0x8000u32) != 0u32)) || (this_outer.owning_world == 0u64))
     let v2 = ((this.object_flags & 0x10u32) != 0u32) && !program.g_is_garbage_collecting
     let v3 = if program.g_allow_actor_script_execution_in_editor { !program.g_is_garbage_collecting } else { v2 }
-    heard.call(">UClass::FindFunctionByName(${heard.thing(ark_place(5, 0))},${heard.name(0x80000002u64)},${"~"})")
+    heard.call(">UClass::FindFunctionByName(${heard.thing(ark_place(5, 0))},${heard.name(0x80000000u64)},${"~"})")
     heard.call(">TSet<TPair<FName%2cUFunction *%3e%2cTDefaultMapKeyFuncs<FName%2cUFunction *%2c0%3e%2cFDefaultSetAllocator%3e::FindId(@map AActor;,@stack65624;,nMulticastDrawDebugArrow;)")
     heard.call(">folded-low32(nMulticastDrawDebugArrow;)")
     heard.call(">TSizedInlineAllocator<1%2c32%2cTSizedDefaultAllocator<32%3e %3e::ForElementType<FSetElementId%3e::GetInlineElements(@map AActor+56;)")
@@ -90,7 +90,7 @@ pub fn AActor.multicast_draw_debug_capsule(this: AActor, arg0: FVector, arg1: f3
     let v1 = ((this.object_flags & 0x10u32) != 0u32) || ((((this_outer.object_flags & 0x100u32) != 0u32) || ((this_outer.object_flags & 0x8000u32) != 0u32)) || (this_outer.owning_world == 0u64))
     let v2 = ((this.object_flags & 0x10u32) != 0u32) && !program.g_is_garbage_collecting
     let v3 = if program.g_allow_actor_script_execution_in_editor { !program.g_is_garbage_collecting } else { v2 }
-    heard.call(">UClass::FindFunctionByName(${heard.thing(ark_place(5, 0))},${heard.name(0x80000003u64)},${"~"})")
+    heard.call(">UClass::FindFunctionByName(${heard.thing(ark_place(5, 0))},${heard.name(0x80000001u64)},${"~"})")
     heard.call(">TSet<TPair<FName%2cUFunction *%3e%2cTDefaultMapKeyFuncs<FName%2cUFunction *%2c0%3e%2cFDefaultSetAllocator%3e::FindId(@map AActor;,@stack65624;,nMulticastDrawDebugCapsule;)")
     heard.call(">folded-low32(nMulticastDrawDebugCapsule;)")
     heard.call(">TSizedInlineAllocator<1%2c32%2cTSizedDefaultAllocator<32%3e %3e::ForElementType<FSetElementId%3e::GetInlineElements(@map AActor+56;)")
@@ -158,7 +158,7 @@ pub fn AActor.multicast_draw_debug_capsule_with_extents(this: AActor, arg0: FVec
     let v1 = ((this.object_flags & 0x10u32) != 0u32) || ((((this_outer.object_flags & 0x100u32) != 0u32) || ((this_outer.object_flags & 0x8000u32) != 0u32)) || (this_outer.owning_world == 0u64))
     let v2 = ((this.object_flags & 0x10u32) != 0u32) && !program.g_is_garbage_collecting
     let v3 = if program.g_allow_actor_script_execution_in_editor { !program.g_is_garbage_collecting } else { v2 }
-    heard.call(">UClass::FindFunctionByName(${heard.thing(ark_place(5, 0))},${heard.name(0x80000004u64)},${"~"})")
+    heard.call(">UClass::FindFunctionByName(${heard.thing(ark_place(5, 0))},${heard.name(0x80000002u64)},${"~"})")
     heard.call(">TSet<TPair<FName%2cUFunction *%3e%2cTDefaultMapKeyFuncs<FName%2cUFunction *%2c0%3e%2cFDefaultSetAllocator%3e::FindId(@map AActor;,@stack65624;,nMulticastDrawDebugCapsuleWithExtents;)")
     heard.call(">folded-low32(nMulticastDrawDebugCapsuleWithExtents;)")
     heard.call(">TSizedInlineAllocator<1%2c32%2cTSizedDefaultAllocator<32%3e %3e::ForElementType<FSetElementId%3e::GetInlineElements(@map AActor+56;)")
@@ -232,7 +232,7 @@ pub fn AActor.multicast_draw_debug_coordinate_system(this: AActor, arg0: FVector
     let v1 = ((this.object_flags & 0x10u32) != 0u32) || ((((this_outer.object_flags & 0x100u32) != 0u32) || ((this_outer.object_flags & 0x8000u32) != 0u32)) || (this_outer.owning_world == 0u64))
     let v2 = ((this.object_flags & 0x10u32) != 0u32) && !program.g_is_garbage_collecting
     let v3 = if program.g_allow_actor_script_execution_in_editor { !program.g_is_garbage_collecting } else { v2 }
-    heard.call(">UClass::FindFunctionByName(${heard.thing(ark_place(5, 0))},${heard.name(0x80000005u64)},${"~"})")
+    heard.call(">UClass::FindFunctionByName(${heard.thing(ark_place(5, 0))},${heard.name(0x80000003u64)},${"~"})")
     heard.call(">TSet<TPair<FName%2cUFunction *%3e%2cTDefaultMapKeyFuncs<FName%2cUFunction *%2c0%3e%2cFDefaultSetAllocator%3e::FindId(@map AActor;,@stack65608;,nMulticastDrawDebugCoordinateSystem;)")
     heard.call(">folded-low32(nMulticastDrawDebugCoordinateSystem;)")
     heard.call(">TSizedInlineAllocator<1%2c32%2cTSizedDefaultAllocator<32%3e %3e::ForElementType<FSetElementId%3e::GetInlineElements(@map AActor+56;)")
@@ -301,7 +301,7 @@ pub fn AActor.multicast_draw_debug_line(this: AActor, arg0: FVector, arg1: FVect
     let v1 = ((this.object_flags & 0x10u32) != 0u32) || ((((this_outer.object_flags & 0x100u32) != 0u32) || ((this_outer.object_flags & 0x8000u32) != 0u32)) || (this_outer.owning_world == 0u64))
     let v2 = ((this.object_flags & 0x10u32) != 0u32) && !program.g_is_garbage_collecting
     let v3 = if program.g_allow_actor_script_execution_in_editor { !program.g_is_garbage_collecting } else { v2 }
-    heard.call(">UClass::FindFunctionByName(${heard.thing(ark_place(5, 0))},${heard.name(0x80000006u64)},${"~"})")
+    heard.call(">UClass::FindFunctionByName(${heard.thing(ark_place(5, 0))},${heard.name(0x80000004u64)},${"~"})")
     heard.call(">TSet<TPair<FName%2cUFunction *%3e%2cTDefaultMapKeyFuncs<FName%2cUFunction *%2c0%3e%2cFDefaultSetAllocator%3e::FindId(@map AActor;,@stack65624;,nMulticastDrawDebugLine;)")
     heard.call(">folded-low32(nMulticastDrawDebugLine;)")
     heard.call(">TSizedInlineAllocator<1%2c32%2cTSizedDefaultAllocator<32%3e %3e::ForElementType<FSetElementId%3e::GetInlineElements(@map AActor+56;)")
@@ -373,7 +373,7 @@ pub fn AActor.multicast_draw_debug_point(this: AActor, arg0: FVector, arg1: f32,
     let v1 = ((this.object_flags & 0x10u32) != 0u32) || ((((this_outer.object_flags & 0x100u32) != 0u32) || ((this_outer.object_flags & 0x8000u32) != 0u32)) || (this_outer.owning_world == 0u64))
     let v2 = ((this.object_flags & 0x10u32) != 0u32) && !program.g_is_garbage_collecting
     let v3 = if program.g_allow_actor_script_execution_in_editor { !program.g_is_garbage_collecting } else { v2 }
-    heard.call(">UClass::FindFunctionByName(${heard.thing(ark_place(5, 0))},${heard.name(0x80000007u64)},${"~"})")
+    heard.call(">UClass::FindFunctionByName(${heard.thing(ark_place(5, 0))},${heard.name(0x80000005u64)},${"~"})")
     heard.call(">TSet<TPair<FName%2cUFunction *%3e%2cTDefaultMapKeyFuncs<FName%2cUFunction *%2c0%3e%2cFDefaultSetAllocator%3e::FindId(@map AActor;,@stack65608;,nMulticastDrawDebugPoint;)")
     heard.call(">folded-low32(nMulticastDrawDebugPoint;)")
     heard.call(">TSizedInlineAllocator<1%2c32%2cTSizedDefaultAllocator<32%3e %3e::ForElementType<FSetElementId%3e::GetInlineElements(@map AActor+56;)")
@@ -440,7 +440,7 @@ pub fn AActor.multicast_draw_debug_sphere(this: AActor, arg0: FVector, arg1: f32
     let v1 = ((this.object_flags & 0x10u32) != 0u32) || ((((this_outer.object_flags & 0x100u32) != 0u32) || ((this_outer.object_flags & 0x8000u32) != 0u32)) || (this_outer.owning_world == 0u64))
     let v2 = ((this.object_flags & 0x10u32) != 0u32) && !program.g_is_garbage_collecting
     let v3 = if program.g_allow_actor_script_execution_in_editor { !program.g_is_garbage_collecting } else { v2 }
-    heard.call(">UClass::FindFunctionByName(${heard.thing(ark_place(5, 0))},${heard.name(0x80000008u64)},${"~"})")
+    heard.call(">UClass::FindFunctionByName(${heard.thing(ark_place(5, 0))},${heard.name(0x80000006u64)},${"~"})")
     heard.call(">TSet<TPair<FName%2cUFunction *%3e%2cTDefaultMapKeyFuncs<FName%2cUFunction *%2c0%3e%2cFDefaultSetAllocator%3e::FindId(@map AActor;,@stack65608;,nMulticastDrawDebugSphere;)")
     heard.call(">folded-low32(nMulticastDrawDebugSphere;)")
     heard.call(">TSizedInlineAllocator<1%2c32%2cTSizedDefaultAllocator<32%3e %3e::ForElementType<FSetElementId%3e::GetInlineElements(@map AActor+56;)")
@@ -512,8 +512,8 @@ pub fn ADroppedItemEgg.net_spawn_dino_emitter(this: ADroppedItemEgg, program: Ar
     let v1 = ((this.object_flags & 0x10u32) != 0u32) || ((((this_outer.object_flags & 0x100u32) != 0u32) || ((this_outer.object_flags & 0x8000u32) != 0u32)) || (this_outer.owning_world == 0u64))
     let v2 = ((this.object_flags & 0x10u32) != 0u32) && !program.g_is_garbage_collecting
     let v3 = if program.g_allow_actor_script_execution_in_editor { !program.g_is_garbage_collecting } else { v2 }
-    heard.call(">folded%5bUObject::FindFunction/UObject::FindFunctionChecked%5d(${heard.thing(ark_place(1, 0))},${heard.name(0x8000000au64)})")
-    heard.call(">UClass::FindFunctionByName(${heard.thing(ark_place(5, 1))},${heard.name(0x8000000au64)},${"~"})")
+    heard.call(">folded%5bUObject::FindFunction/UObject::FindFunctionChecked%5d(${heard.thing(ark_place(1, 0))},${heard.name(0x80000008u64)})")
+    heard.call(">UClass::FindFunctionByName(${heard.thing(ark_place(5, 1))},${heard.name(0x80000008u64)},${"~"})")
     heard.call(">TSet<TPair<FName%2cUFunction *%3e%2cTDefaultMapKeyFuncs<FName%2cUFunction *%2c0%3e%2cFDefaultSetAllocator%3e::FindId(@map ADroppedItemEgg;,@stack65624;,nNetSpawnDinoEmitter;)")
     heard.call(">folded-low32(nNetSpawnDinoEmitter;)")
     heard.call(">TSizedInlineAllocator<1%2c32%2cTSizedDefaultAllocator<32%3e %3e::ForElementType<FSetElementId%3e::GetInlineElements(@map ADroppedItemEgg+56;)")
@@ -574,8 +574,8 @@ pub fn AHazardTrigger.client_activation(this: AHazardTrigger, arg0: bool, progra
     let v1 = ((this.object_flags & 0x10u32) != 0u32) || ((((this_outer.object_flags & 0x100u32) != 0u32) || ((this_outer.object_flags & 0x8000u32) != 0u32)) || (this_outer.owning_world == 0u64))
     let v2 = ((this.object_flags & 0x10u32) != 0u32) && !program.g_is_garbage_collecting
     let v3 = if program.g_allow_actor_script_execution_in_editor { !program.g_is_garbage_collecting } else { v2 }
-    heard.call(">folded%5bUObject::FindFunction/UObject::FindFunctionChecked%5d(${heard.thing(ark_place(1, 0))},${heard.name(0x8000000bu64)})")
-    heard.call(">UClass::FindFunctionByName(${heard.thing(ark_place(5, 3))},${heard.name(0x8000000bu64)},${"~"})")
+    heard.call(">folded%5bUObject::FindFunction/UObject::FindFunctionChecked%5d(${heard.thing(ark_place(1, 0))},${heard.name(0x80000009u64)})")
+    heard.call(">UClass::FindFunctionByName(${heard.thing(ark_place(5, 3))},${heard.name(0x80000009u64)},${"~"})")
     heard.call(">TSet<TPair<FName%2cUFunction *%3e%2cTDefaultMapKeyFuncs<FName%2cUFunction *%2c0%3e%2cFDefaultSetAllocator%3e::FindId(@map AHazardTrigger;,@stack65624;,nClientActivation;)")
     heard.call(">folded-low32(nClientActivation;)")
     heard.call(">TSizedInlineAllocator<1%2c32%2cTSizedDefaultAllocator<32%3e %3e::ForElementType<FSetElementId%3e::GetInlineElements(@map AHazardTrigger+56;)")
@@ -634,8 +634,8 @@ pub fn AMissionDispatcher.multi_set_particle_system_active(this: AMissionDispatc
     let v1 = ((this.object_flags & 0x10u32) != 0u32) || ((((this_outer.object_flags & 0x100u32) != 0u32) || ((this_outer.object_flags & 0x8000u32) != 0u32)) || (this_outer.owning_world == 0u64))
     let v2 = ((this.object_flags & 0x10u32) != 0u32) && !program.g_is_garbage_collecting
     let v3 = if program.g_allow_actor_script_execution_in_editor { !program.g_is_garbage_collecting } else { v2 }
-    heard.call(">folded%5bUObject::FindFunction/UObject::FindFunctionChecked%5d(${heard.thing(ark_place(1, 0))},${heard.name(0x8000000cu64)})")
-    heard.call(">UClass::FindFunctionByName(${heard.thing(ark_place(5, 4))},${heard.name(0x8000000cu64)},${"~"})")
+    heard.call(">folded%5bUObject::FindFunction/UObject::FindFunctionChecked%5d(${heard.thing(ark_place(1, 0))},${heard.name(0x8000000au64)})")
+    heard.call(">UClass::FindFunctionByName(${heard.thing(ark_place(5, 4))},${heard.name(0x8000000au64)},${"~"})")
     heard.call(">TSet<TPair<FName%2cUFunction *%3e%2cTDefaultMapKeyFuncs<FName%2cUFunction *%2c0%3e%2cFDefaultSetAllocator%3e::FindId(@map AMissionDispatcher;,@stack65624;,nMultiSetParticleSystemActive;)")
     heard.call(">folded-low32(nMultiSetParticleSystemActive;)")
     heard.call(">TSizedInlineAllocator<1%2c32%2cTSizedDefaultAllocator<32%3e %3e::ForElementType<FSetElementId%3e::GetInlineElements(@map AMissionDispatcher+56;)")
@@ -697,8 +697,8 @@ pub fn AMissionType.multi_mission_phase_ended(this: AMissionType, arg0: u64, arg
     let v1 = ((this.object_flags & 0x10u32) != 0u32) || ((((this_outer.object_flags & 0x100u32) != 0u32) || ((this_outer.object_flags & 0x8000u32) != 0u32)) || (this_outer.owning_world == 0u64))
     let v2 = ((this.object_flags & 0x10u32) != 0u32) && !program.g_is_garbage_collecting
     let v3 = if program.g_allow_actor_script_execution_in_editor { !program.g_is_garbage_collecting } else { v2 }
-    heard.call(">folded%5bUObject::FindFunction/UObject::FindFunctionChecked%5d(${heard.thing(ark_place(1, 0))},${heard.name(0x8000000du64)})")
-    heard.call(">UClass::FindFunctionByName(${heard.thing(ark_place(5, 5))},${heard.name(0x8000000du64)},${"~"})")
+    heard.call(">folded%5bUObject::FindFunction/UObject::FindFunctionChecked%5d(${heard.thing(ark_place(1, 0))},${heard.name(0x8000000bu64)})")
+    heard.call(">UClass::FindFunctionByName(${heard.thing(ark_place(5, 5))},${heard.name(0x8000000bu64)},${"~"})")
     heard.call(">TSet<TPair<FName%2cUFunction *%3e%2cTDefaultMapKeyFuncs<FName%2cUFunction *%2c0%3e%2cFDefaultSetAllocator%3e::FindId(@map AMissionType;,@stack65656;,nMultiMissionPhaseEnded;)")
     heard.call(">folded-low32(nMultiMissionPhaseEnded;)")
     heard.call(">TSizedInlineAllocator<1%2c32%2cTSizedDefaultAllocator<32%3e %3e::ForElementType<FSetElementId%3e::GetInlineElements(@map AMissionType+56;)")
@@ -762,8 +762,8 @@ pub fn AMissionType.multi_mission_phase_started(this: AMissionType, arg0: u64, a
     let v1 = ((this.object_flags & 0x10u32) != 0u32) || ((((this_outer.object_flags & 0x100u32) != 0u32) || ((this_outer.object_flags & 0x8000u32) != 0u32)) || (this_outer.owning_world == 0u64))
     let v2 = ((this.object_flags & 0x10u32) != 0u32) && !program.g_is_garbage_collecting
     let v3 = if program.g_allow_actor_script_execution_in_editor { !program.g_is_garbage_collecting } else { v2 }
-    heard.call(">folded%5bUObject::FindFunction/UObject::FindFunctionChecked%5d(${heard.thing(ark_place(1, 0))},${heard.name(0x8000000eu64)})")
-    heard.call(">UClass::FindFunctionByName(${heard.thing(ark_place(5, 5))},${heard.name(0x8000000eu64)},${"~"})")
+    heard.call(">folded%5bUObject::FindFunction/UObject::FindFunctionChecked%5d(${heard.thing(ark_place(1, 0))},${heard.name(0x8000000cu64)})")
+    heard.call(">UClass::FindFunctionByName(${heard.thing(ark_place(5, 5))},${heard.name(0x8000000cu64)},${"~"})")
     heard.call(">TSet<TPair<FName%2cUFunction *%3e%2cTDefaultMapKeyFuncs<FName%2cUFunction *%2c0%3e%2cFDefaultSetAllocator%3e::FindId(@map AMissionType;,@stack65656;,nMultiMissionPhaseStarted;)")
     heard.call(">folded-low32(nMultiMissionPhaseStarted;)")
     heard.call(">TSizedInlineAllocator<1%2c32%2cTSizedDefaultAllocator<32%3e %3e::ForElementType<FSetElementId%3e::GetInlineElements(@map AMissionType+56;)")
@@ -828,8 +828,8 @@ pub fn AMissionType.set_mission_music(mut this: AMissionType, arg0: u64, program
     let v2 = ((this.object_flags & 0x10u32) != 0u32) && !program.g_is_garbage_collecting
     let v3 = if program.g_allow_actor_script_execution_in_editor { !program.g_is_garbage_collecting } else { v2 }
     let v4 = if v1 { v2 } else { (if (this_outer_owning_world.persistent_level == 0u64) { v3 } else { (if (this_outer_owning_world_persistent_level.actors_items_data_count == 0i32) { v3 } else { (if this_outer_owning_world.b_actors_initialized { !program.g_is_garbage_collecting } else { v3 }) }) }) }
-    heard.call(">folded%5bUObject::FindFunction/UObject::FindFunctionChecked%5d(${heard.thing(ark_place(1, 0))},${heard.name(0x8000000fu64)})")
-    heard.call(">UClass::FindFunctionByName(${heard.thing(ark_place(5, 5))},${heard.name(0x8000000fu64)},${"~"})")
+    heard.call(">folded%5bUObject::FindFunction/UObject::FindFunctionChecked%5d(${heard.thing(ark_place(1, 0))},${heard.name(0x8000000du64)})")
+    heard.call(">UClass::FindFunctionByName(${heard.thing(ark_place(5, 5))},${heard.name(0x8000000du64)},${"~"})")
     heard.call(">TSet<TPair<FName%2cUFunction *%3e%2cTDefaultMapKeyFuncs<FName%2cUFunction *%2c0%3e%2cFDefaultSetAllocator%3e::FindId(@map AMissionType;,@stack65624;,nSetMissionMusic;)")
     heard.call(">folded-low32(nSetMissionMusic;)")
     heard.call(">TSizedInlineAllocator<1%2c32%2cTSizedDefaultAllocator<32%3e %3e::ForElementType<FSetElementId%3e::GetInlineElements(@map AMissionType+56;)")
@@ -895,8 +895,8 @@ pub fn AMissionType_ModularMissionBase.multi_mission_spawn_cosmetic_implementati
     let v3 = if program.g_allow_actor_script_execution_in_editor { !program.g_is_garbage_collecting } else { v2 }
     heard.call(">AMissionType_ModularMissionBase::MissionSpawnCosmetic(${heard.thing(ark_place(1, 0))},${heard.thing(arg0)},${heard.thing(arg1)},${"@stack65592;"},${heard.f32(arg3)})")
     heard.call(">folded%5bMissionType_ModularMissionBase_eventMissionSpawnCosmetic_Parms::MissionType_ModularMissionBase_eventMissionSpawnCosmetic_Parms/ShooterPlayerController_eventServerRequestInventoryUseItemWithTransform_Parms::ShooterPlayerController_eventServerRequestInventoryUseItemWithTransform_Parms%5d(${"@stack65768;"})")
-    heard.call(">folded%5bUObject::FindFunction/UObject::FindFunctionChecked%5d(${heard.thing(ark_place(1, 0))},${heard.name(0x80000010u64)})")
-    heard.call(">UClass::FindFunctionByName(${heard.thing(ark_place(5, 6))},${heard.name(0x80000010u64)},${"~"})")
+    heard.call(">folded%5bUObject::FindFunction/UObject::FindFunctionChecked%5d(${heard.thing(ark_place(1, 0))},${heard.name(0x8000000eu64)})")
+    heard.call(">UClass::FindFunctionByName(${heard.thing(ark_place(5, 6))},${heard.name(0x8000000eu64)},${"~"})")
     heard.call(">TSet<TPair<FName%2cUFunction *%3e%2cTDefaultMapKeyFuncs<FName%2cUFunction *%2c0%3e%2cFDefaultSetAllocator%3e::FindId(@map AMissionType_ModularMissionBase;,@stack65848;,nMissionSpawnCosmetic;)")
     heard.call(">folded-low32(nMissionSpawnCosmetic;)")
     heard.call(">TSizedInlineAllocator<1%2c32%2cTSizedDefaultAllocator<32%3e %3e::ForElementType<FSetElementId%3e::GetInlineElements(@map AMissionType_ModularMissionBase+56;)")
@@ -960,7 +960,7 @@ pub fn APartyBeaconClient.client_reservation_response(this: APartyBeaconClient, 
     let v3 = if program.g_allow_actor_script_execution_in_editor { !program.g_is_garbage_collecting } else { v2 }
     let v4 = this.role == 3u8
     let v5 = this_beacon_connection.driver == 0u64
-    heard.call(">UClass::FindFunctionByName(${heard.thing(ark_place(5, 7))},${heard.name(0x80000011u64)},${"~"})")
+    heard.call(">UClass::FindFunctionByName(${heard.thing(ark_place(5, 7))},${heard.name(0x8000000fu64)},${"~"})")
     heard.call(">TSet<TPair<FName%2cUFunction *%3e%2cTDefaultMapKeyFuncs<FName%2cUFunction *%2c0%3e%2cFDefaultSetAllocator%3e::FindId(@map APartyBeaconClient;,@stack65560;,nClientReservationResponse;)")
     heard.call(">folded-low32(nClientReservationResponse;)")
     heard.call(">TSizedInlineAllocator<1%2c32%2cTSizedDefaultAllocator<32%3e %3e::ForElementType<FSetElementId%3e::GetInlineElements(@map APartyBeaconClient+56;)")
@@ -1097,7 +1097,7 @@ pub fn APlayerController.client_process_simple_net_exec_command_bp_implementatio
         heard.call(">TArray<wchar_t%2cTSizedDefaultAllocator<32%3e %3e::operator%3d(${"@stack65632;"},${heard.thing(ark_place(3, 1))})")
         heard.call(">TSizedHeapAllocator<32%2cFMemory%3e::ForAnyElementType::ResizeAllocation(${"@stack65632;"},${"${0i32}"},${"${0i32}"},${"${2u64}"})")
         heard.call(">MSVCR120%21memcpy(${heard.thing(0u64)},${heard.thing(0u64)},${"${0u64}"})")
-        heard.call(">UClass::FindFunctionByName(${heard.thing(ark_place(5, 0))},${heard.name(0x80000012u64)},${"~"})")
+        heard.call(">UClass::FindFunctionByName(${heard.thing(ark_place(5, 0))},${heard.name(0x80000010u64)},${"~"})")
         heard.call(">TSet<TPair<FName%2cUFunction *%3e%2cTDefaultMapKeyFuncs<FName%2cUFunction *%2c0%3e%2cFDefaultSetAllocator%3e::FindId(@map AActor;,@stack65720;,nBPClientHandleNetExecCommand;)")
         heard.call(">folded-low32(nBPClientHandleNetExecCommand;)")
         heard.call(">TSizedInlineAllocator<1%2c32%2cTSizedDefaultAllocator<32%3e %3e::ForElementType<FSetElementId%3e::GetInlineElements(@map AActor+56;)")
@@ -1141,7 +1141,7 @@ pub fn APlayerController.client_process_simple_net_exec_command_unreliable_bp_im
         heard.call(">TArray<wchar_t%2cTSizedDefaultAllocator<32%3e %3e::operator%3d(${"@stack65632;"},${heard.thing(ark_place(3, 3))})")
         heard.call(">TSizedHeapAllocator<32%2cFMemory%3e::ForAnyElementType::ResizeAllocation(${"@stack65632;"},${"${0i32}"},${"${0i32}"},${"${2u64}"})")
         heard.call(">MSVCR120%21memcpy(${heard.thing(0u64)},${heard.thing(0u64)},${"${0u64}"})")
-        heard.call(">UClass::FindFunctionByName(${heard.thing(ark_place(5, 0))},${heard.name(0x80000012u64)},${"~"})")
+        heard.call(">UClass::FindFunctionByName(${heard.thing(ark_place(5, 0))},${heard.name(0x80000010u64)},${"~"})")
         heard.call(">TSet<TPair<FName%2cUFunction *%3e%2cTDefaultMapKeyFuncs<FName%2cUFunction *%2c0%3e%2cFDefaultSetAllocator%3e::FindId(@map AActor;,@stack65720;,nBPClientHandleNetExecCommand;)")
         heard.call(">folded-low32(nBPClientHandleNetExecCommand;)")
         heard.call(">TSizedInlineAllocator<1%2c32%2cTSizedDefaultAllocator<32%3e %3e::ForElementType<FSetElementId%3e::GetInlineElements(@map AActor+56;)")
@@ -1175,7 +1175,7 @@ pub fn APlayerController.client_rep_obj_ref(this: APlayerController, arg0: u64, 
     let v6 = v5 || (this.net_connection == 0u64)
     let v7 = this_net_connection.driver == 0u64
     let v8 = v5 || (!heard.is_a(this_player.class, "ULocalPlayer") || v5)
-    heard.call(">UClass::FindFunctionByName(${heard.thing(ark_place(5, 8))},${heard.name(0x80000013u64)},${"~"})")
+    heard.call(">UClass::FindFunctionByName(${heard.thing(ark_place(5, 8))},${heard.name(0x80000011u64)},${"~"})")
     heard.call(">TSet<TPair<FName%2cUFunction *%3e%2cTDefaultMapKeyFuncs<FName%2cUFunction *%2c0%3e%2cFDefaultSetAllocator%3e::FindId(@map APlayerController;,@stack65560;,nClientRepObjRef;)")
     heard.call(">folded-low32(nClientRepObjRef;)")
     heard.call(">TSizedInlineAllocator<1%2c32%2cTSizedDefaultAllocator<32%3e %3e::ForElementType<FSetElementId%3e::GetInlineElements(@map APlayerController+56;)")
@@ -1304,7 +1304,7 @@ pub fn APlayerController.client_voice_handshake_complete(mut this: APlayerContro
     let v8 = v6 || (!heard.is_a(this_player.class, "ULocalPlayer") || v6)
     let v9 = program.g_allow_actor_script_execution_in_editor || (v1 || (((this.object_flags & 0x4000u32) != 0u32) || (v5 && (v7 && ((this.player != 0u64) && !v8)))))
     let v10 = this_net_connection.driver == 0u64
-    heard.call(">UClass::FindFunctionByName(${heard.thing(ark_place(5, 8))},${heard.name(0x80000014u64)},${"~"})")
+    heard.call(">UClass::FindFunctionByName(${heard.thing(ark_place(5, 8))},${heard.name(0x80000012u64)},${"~"})")
     heard.call(">TSet<TPair<FName%2cUFunction *%3e%2cTDefaultMapKeyFuncs<FName%2cUFunction *%2c0%3e%2cFDefaultSetAllocator%3e::FindId(@map APlayerController;,@stack65560;,nClientVoiceHandshakeComplete;)")
     heard.call(">folded-low32(nClientVoiceHandshakeComplete;)")
     heard.call(">TSizedInlineAllocator<1%2c32%2cTSizedDefaultAllocator<32%3e %3e::ForElementType<FSetElementId%3e::GetInlineElements(@map APlayerController+56;)")
@@ -1398,8 +1398,8 @@ pub fn APrimalBuff.multi_sync_buff_lifetime(mut this: APrimalBuff, arg0: f32, pr
     let v4 = if v1 { v2 } else { (if (this_outer_owning_world.persistent_level == 0u64) { v3 } else { (if (this_outer_owning_world_persistent_level.actors_items_data_count == 0i32) { v3 } else { (if this_outer_owning_world.b_actors_initialized { !program.g_is_garbage_collecting } else { v3 }) }) }) }
     let v5 = this.role.to_u32().to_i32() < 3i32
     let v6 = 0.0f32 <= arg0
-    heard.call(">folded%5bUObject::FindFunction/UObject::FindFunctionChecked%5d(${heard.thing(ark_place(1, 0))},${heard.name(0x80000015u64)})")
-    heard.call(">UClass::FindFunctionByName(${heard.thing(ark_place(5, 10))},${heard.name(0x80000015u64)},${"~"})")
+    heard.call(">folded%5bUObject::FindFunction/UObject::FindFunctionChecked%5d(${heard.thing(ark_place(1, 0))},${heard.name(0x80000013u64)})")
+    heard.call(">UClass::FindFunctionByName(${heard.thing(ark_place(5, 10))},${heard.name(0x80000013u64)},${"~"})")
     heard.call(">TSet<TPair<FName%2cUFunction *%3e%2cTDefaultMapKeyFuncs<FName%2cUFunction *%2c0%3e%2cFDefaultSetAllocator%3e::FindId(@map APrimalBuff;,@stack65624;,nMulti_SyncBuffLifetime;)")
     heard.call(">folded-low32(nMulti_SyncBuffLifetime;)")
     heard.call(">TSizedInlineAllocator<1%2c32%2cTSizedDefaultAllocator<32%3e %3e::ForElementType<FSetElementId%3e::GetInlineElements(@map APrimalBuff+56;)")
@@ -1442,8 +1442,8 @@ pub fn APrimalBuff.multi_sync_buff_lifetime(mut this: APrimalBuff, arg0: f32, pr
                     if v6 {
                         heard.call(">APrimalBuff::OnBuffLifetimeUpdated(${heard.thing(ark_place(1, 0))})")
                         heard.call(">APrimalBuff::BP_OnBuffLifetimeUpdated(${heard.thing(ark_place(1, 0))})")
-                        heard.call(">folded%5bUObject::FindFunction/UObject::FindFunctionChecked%5d(${heard.thing(ark_place(1, 0))},${heard.name(0x80000016u64)})")
-                        heard.call(">UClass::FindFunctionByName(${heard.thing(ark_place(5, 10))},${heard.name(0x80000016u64)},${"~"})")
+                        heard.call(">folded%5bUObject::FindFunction/UObject::FindFunctionChecked%5d(${heard.thing(ark_place(1, 0))},${heard.name(0x80000014u64)})")
+                        heard.call(">UClass::FindFunctionByName(${heard.thing(ark_place(5, 10))},${heard.name(0x80000014u64)},${"~"})")
                         heard.call(">TSet<TPair<FName%2cUFunction *%3e%2cTDefaultMapKeyFuncs<FName%2cUFunction *%2c0%3e%2cFDefaultSetAllocator%3e::FindId(@map APrimalBuff;,@stack69576;,nBP_OnBuffLifetimeUpdated;)")
                         heard.call(">folded-low32(nBP_OnBuffLifetimeUpdated;)")
                         heard.call(">TSizedInlineAllocator<1%2c32%2cTSizedDefaultAllocator<32%3e %3e::ForElementType<FSetElementId%3e::GetInlineElements(@map APrimalBuff+56;)")
@@ -1494,8 +1494,8 @@ pub fn APrimalBuff.multi_sync_buff_lifetime_implementation(mut this: APrimalBuff
             if v2 {
                 heard.call(">APrimalBuff::OnBuffLifetimeUpdated(${heard.thing(ark_place(1, 0))})")
                 heard.call(">APrimalBuff::BP_OnBuffLifetimeUpdated(${heard.thing(ark_place(1, 0))})")
-                heard.call(">folded%5bUObject::FindFunction/UObject::FindFunctionChecked%5d(${heard.thing(ark_place(1, 0))},${heard.name(0x80000016u64)})")
-                heard.call(">UClass::FindFunctionByName(${heard.thing(ark_place(5, 10))},${heard.name(0x80000016u64)},${"~"})")
+                heard.call(">folded%5bUObject::FindFunction/UObject::FindFunctionChecked%5d(${heard.thing(ark_place(1, 0))},${heard.name(0x80000014u64)})")
+                heard.call(">UClass::FindFunctionByName(${heard.thing(ark_place(5, 10))},${heard.name(0x80000014u64)},${"~"})")
                 heard.call(">TSet<TPair<FName%2cUFunction *%3e%2cTDefaultMapKeyFuncs<FName%2cUFunction *%2c0%3e%2cFDefaultSetAllocator%3e::FindId(@map APrimalBuff;,@stack65720;,nBP_OnBuffLifetimeUpdated;)")
                 heard.call(">folded-low32(nBP_OnBuffLifetimeUpdated;)")
                 heard.call(">TSizedInlineAllocator<1%2c32%2cTSizedDefaultAllocator<32%3e %3e::ForElementType<FSetElementId%3e::GetInlineElements(@map APrimalBuff+56;)")
@@ -1532,8 +1532,8 @@ pub fn APrimalBuff.net_reset_buff_start(mut this: APrimalBuff, program: ArkProgr
     let v3 = if program.g_allow_actor_script_execution_in_editor { !program.g_is_garbage_collecting } else { v2 }
     let v4 = if v1 { v2 } else { (if (this_outer_owning_world.persistent_level == 0u64) { v3 } else { (if (this_outer_owning_world_persistent_level.actors_items_data_count == 0i32) { v3 } else { (if this_outer_owning_world.b_actors_initialized { !program.g_is_garbage_collecting } else { v3 }) }) }) }
     let v5 = this_outer_owning_world.game_state == 0u64
-    heard.call(">folded%5bUObject::FindFunction/UObject::FindFunctionChecked%5d(${heard.thing(ark_place(1, 0))},${heard.name(0x80000017u64)})")
-    heard.call(">UClass::FindFunctionByName(${heard.thing(ark_place(5, 10))},${heard.name(0x80000017u64)},${"~"})")
+    heard.call(">folded%5bUObject::FindFunction/UObject::FindFunctionChecked%5d(${heard.thing(ark_place(1, 0))},${heard.name(0x80000015u64)})")
+    heard.call(">UClass::FindFunctionByName(${heard.thing(ark_place(5, 10))},${heard.name(0x80000015u64)},${"~"})")
     heard.call(">TSet<TPair<FName%2cUFunction *%3e%2cTDefaultMapKeyFuncs<FName%2cUFunction *%2c0%3e%2cFDefaultSetAllocator%3e::FindId(@map APrimalBuff;,@stack65624;,nNetResetBuffStart;)")
     heard.call(">folded-low32(nNetResetBuffStart;)")
     heard.call(">TSizedInlineAllocator<1%2c32%2cTSizedDefaultAllocator<32%3e %3e::ForElementType<FSetElementId%3e::GetInlineElements(@map APrimalBuff+56;)")
@@ -1652,8 +1652,8 @@ pub fn APrimalBuff_Companion.client_allow_vr_teleport(mut this: APrimalBuff_Comp
     let v6 = program.g_allow_actor_script_execution_in_editor || (v1 || (((this.object_flags & 0x4000u32) != 0u32) || v5))
     let v7 = this.owner == 0u64
     let v8 = this_owner.owner == 0u64
-    heard.call(">folded%5bUObject::FindFunction/UObject::FindFunctionChecked%5d(${heard.thing(ark_place(1, 0))},${heard.name(0x80000018u64)})")
-    heard.call(">UClass::FindFunctionByName(${heard.thing(ark_place(5, 12))},${heard.name(0x80000018u64)},${"~"})")
+    heard.call(">folded%5bUObject::FindFunction/UObject::FindFunctionChecked%5d(${heard.thing(ark_place(1, 0))},${heard.name(0x80000016u64)})")
+    heard.call(">UClass::FindFunctionByName(${heard.thing(ark_place(5, 12))},${heard.name(0x80000016u64)},${"~"})")
     heard.call(">TSet<TPair<FName%2cUFunction *%3e%2cTDefaultMapKeyFuncs<FName%2cUFunction *%2c0%3e%2cFDefaultSetAllocator%3e::FindId(@map APrimalBuff_Companion;,@stack65624;,nClientAllowVRTeleport;)")
     heard.call(">folded-low32(nClientAllowVRTeleport;)")
     heard.call(">TSizedInlineAllocator<1%2c32%2cTSizedDefaultAllocator<32%3e %3e::ForElementType<FSetElementId%3e::GetInlineElements(@map APrimalBuff_Companion+56;)")
@@ -1800,8 +1800,8 @@ pub fn APrimalBuff_Companion.client_toggle_force_monologue(mut this: APrimalBuff
     let v6 = program.g_allow_actor_script_execution_in_editor || (v1 || (((this.object_flags & 0x4000u32) != 0u32) || v5))
     let v7 = this.owner == 0u64
     let v8 = this_owner.owner == 0u64
-    heard.call(">folded%5bUObject::FindFunction/UObject::FindFunctionChecked%5d(${heard.thing(ark_place(1, 0))},${heard.name(0x80000019u64)})")
-    heard.call(">UClass::FindFunctionByName(${heard.thing(ark_place(5, 12))},${heard.name(0x80000019u64)},${"~"})")
+    heard.call(">folded%5bUObject::FindFunction/UObject::FindFunctionChecked%5d(${heard.thing(ark_place(1, 0))},${heard.name(0x80000017u64)})")
+    heard.call(">UClass::FindFunctionByName(${heard.thing(ark_place(5, 12))},${heard.name(0x80000017u64)},${"~"})")
     heard.call(">TSet<TPair<FName%2cUFunction *%3e%2cTDefaultMapKeyFuncs<FName%2cUFunction *%2c0%3e%2cFDefaultSetAllocator%3e::FindId(@map APrimalBuff_Companion;,@stack65624;,nClientToggleForceMonologue;)")
     heard.call(">folded-low32(nClientToggleForceMonologue;)")
     heard.call(">TSizedInlineAllocator<1%2c32%2cTSizedDefaultAllocator<32%3e %3e::ForElementType<FSetElementId%3e::GetInlineElements(@map APrimalBuff_Companion+56;)")
@@ -1952,8 +1952,8 @@ pub fn APrimalBuff_MissionData.client_spawn_emitter(this: APrimalBuff_MissionDat
     let v5 = this.owner == 0u64
     let v6 = this_owner.owner == 0u64
     heard.call(">PrimalBuff_MissionData_eventClientSpawnEmitter_Parms::PrimalBuff_MissionData_eventClientSpawnEmitter_Parms(${"@stack65640;"})")
-    heard.call(">folded%5bUObject::FindFunction/UObject::FindFunctionChecked%5d(${heard.thing(ark_place(1, 0))},${heard.name(0x8000001au64)})")
-    heard.call(">UClass::FindFunctionByName(${heard.thing(ark_place(5, 13))},${heard.name(0x8000001au64)},${"~"})")
+    heard.call(">folded%5bUObject::FindFunction/UObject::FindFunctionChecked%5d(${heard.thing(ark_place(1, 0))},${heard.name(0x80000018u64)})")
+    heard.call(">UClass::FindFunctionByName(${heard.thing(ark_place(5, 13))},${heard.name(0x80000018u64)},${"~"})")
     heard.call(">TSet<TPair<FName%2cUFunction *%3e%2cTDefaultMapKeyFuncs<FName%2cUFunction *%2c0%3e%2cFDefaultSetAllocator%3e::FindId(@map APrimalBuff_MissionData;,@stack65720;,nClientSpawnEmitter;)")
     heard.call(">folded-low32(nClientSpawnEmitter;)")
     heard.call(">TSizedInlineAllocator<1%2c32%2cTSizedDefaultAllocator<32%3e %3e::ForElementType<FSetElementId%3e::GetInlineElements(@map APrimalBuff_MissionData+56;)")
@@ -2105,8 +2105,8 @@ pub fn APrimalBuff_MissionData.multi_clear_particle_indicator(this: APrimalBuff_
     let v4 = this.role == 3u8
     let v5 = this.owner == 0u64
     let v6 = this_owner.owner == 0u64
-    heard.call(">folded%5bUObject::FindFunction/UObject::FindFunctionChecked%5d(${heard.thing(ark_place(1, 0))},${heard.name(0x8000001bu64)})")
-    heard.call(">UClass::FindFunctionByName(${heard.thing(ark_place(5, 13))},${heard.name(0x8000001bu64)},${"~"})")
+    heard.call(">folded%5bUObject::FindFunction/UObject::FindFunctionChecked%5d(${heard.thing(ark_place(1, 0))},${heard.name(0x80000019u64)})")
+    heard.call(">UClass::FindFunctionByName(${heard.thing(ark_place(5, 13))},${heard.name(0x80000019u64)},${"~"})")
     heard.call(">TSet<TPair<FName%2cUFunction *%3e%2cTDefaultMapKeyFuncs<FName%2cUFunction *%2c0%3e%2cFDefaultSetAllocator%3e::FindId(@map APrimalBuff_MissionData;,@stack65624;,nMultiClearParticleIndicator;)")
     heard.call(">folded-low32(nMultiClearParticleIndicator;)")
     heard.call(">TSizedInlineAllocator<1%2c32%2cTSizedDefaultAllocator<32%3e %3e::ForElementType<FSetElementId%3e::GetInlineElements(@map APrimalBuff_MissionData+56;)")
@@ -2265,8 +2265,8 @@ pub fn APrimalCharacter.client_did_poop(this: APrimalCharacter, every_a_actor: M
     let v13 = if v4 { (if v5 { 0u64 } else { (if v9 { 0u64 } else { this_controller.player }) }) } else { 0u64 }
     let v14 = (this.role != 3u8) || v11
     let v15 = v14 || (!heard.is_a(this_controller_player.class, "ULocalPlayer") || v14)
-    heard.call(">folded%5bUObject::FindFunction/UObject::FindFunctionChecked%5d(${heard.thing(ark_place(1, 0))},${heard.name(0x8000001cu64)})")
-    heard.call(">UClass::FindFunctionByName(${heard.thing(ark_place(5, 14))},${heard.name(0x8000001cu64)},${"~"})")
+    heard.call(">folded%5bUObject::FindFunction/UObject::FindFunctionChecked%5d(${heard.thing(ark_place(1, 0))},${heard.name(0x8000001au64)})")
+    heard.call(">UClass::FindFunctionByName(${heard.thing(ark_place(5, 14))},${heard.name(0x8000001au64)},${"~"})")
     heard.call(">TSet<TPair<FName%2cUFunction *%3e%2cTDefaultMapKeyFuncs<FName%2cUFunction *%2c0%3e%2cFDefaultSetAllocator%3e::FindId(@map APrimalCharacter;,@stack65624;,nClientDidPoop;)")
     heard.call(">folded-low32(nClientDidPoop;)")
     heard.call(">TSizedInlineAllocator<1%2c32%2cTSizedDefaultAllocator<32%3e %3e::ForElementType<FSetElementId%3e::GetInlineElements(@map APrimalCharacter+56;)")
@@ -2528,8 +2528,8 @@ pub fn APrimalCharacter.client_failed_poop(this: APrimalCharacter, every_a_actor
     let v13 = if v4 { (if v5 { 0u64 } else { (if v9 { 0u64 } else { this_controller.player }) }) } else { 0u64 }
     let v14 = (this.role != 3u8) || v11
     let v15 = v14 || (!heard.is_a(this_controller_player.class, "ULocalPlayer") || v14)
-    heard.call(">folded%5bUObject::FindFunction/UObject::FindFunctionChecked%5d(${heard.thing(ark_place(1, 0))},${heard.name(0x8000001du64)})")
-    heard.call(">UClass::FindFunctionByName(${heard.thing(ark_place(5, 14))},${heard.name(0x8000001du64)},${"~"})")
+    heard.call(">folded%5bUObject::FindFunction/UObject::FindFunctionChecked%5d(${heard.thing(ark_place(1, 0))},${heard.name(0x8000001bu64)})")
+    heard.call(">UClass::FindFunctionByName(${heard.thing(ark_place(5, 14))},${heard.name(0x8000001bu64)},${"~"})")
     heard.call(">TSet<TPair<FName%2cUFunction *%3e%2cTDefaultMapKeyFuncs<FName%2cUFunction *%2c0%3e%2cFDefaultSetAllocator%3e::FindId(@map APrimalCharacter;,@stack65624;,nClientFailedPoop;)")
     heard.call(">folded-low32(nClientFailedPoop;)")
     heard.call(">TSizedInlineAllocator<1%2c32%2cTSizedDefaultAllocator<32%3e %3e::ForElementType<FSetElementId%3e::GetInlineElements(@map APrimalCharacter+56;)")
@@ -2789,8 +2789,8 @@ pub fn APrimalCharacter.client_notify_level_up(this: APrimalCharacter, every_a_a
     let v12 = if v4 { (if v5 { 0u64 } else { (if v9 { 0u64 } else { this_controller.player }) }) } else { 0u64 }
     let v13 = (this.role != 3u8) || v10
     let v14 = v13 || (!heard.is_a(this_controller_player.class, "ULocalPlayer") || v13)
-    heard.call(">folded%5bUObject::FindFunction/UObject::FindFunctionChecked%5d(${heard.thing(ark_place(1, 0))},${heard.name(0x8000001eu64)})")
-    heard.call(">UClass::FindFunctionByName(${heard.thing(ark_place(5, 14))},${heard.name(0x8000001eu64)},${"~"})")
+    heard.call(">folded%5bUObject::FindFunction/UObject::FindFunctionChecked%5d(${heard.thing(ark_place(1, 0))},${heard.name(0x8000001cu64)})")
+    heard.call(">UClass::FindFunctionByName(${heard.thing(ark_place(5, 14))},${heard.name(0x8000001cu64)},${"~"})")
     heard.call(">TSet<TPair<FName%2cUFunction *%3e%2cTDefaultMapKeyFuncs<FName%2cUFunction *%2c0%3e%2cFDefaultSetAllocator%3e::FindId(@map APrimalCharacter;,@stack65624;,nClientNotifyLevelUp;)")
     heard.call(">folded-low32(nClientNotifyLevelUp;)")
     heard.call(">TSizedInlineAllocator<1%2c32%2cTSizedDefaultAllocator<32%3e %3e::ForElementType<FSetElementId%3e::GetInlineElements(@map APrimalCharacter+56;)")
@@ -3014,8 +3014,8 @@ pub fn APrimalCharacter.net_did_land(this: APrimalCharacter, program: ArkProgram
     let v1 = ((this.object_flags & 0x10u32) != 0u32) || ((((this_outer.object_flags & 0x100u32) != 0u32) || ((this_outer.object_flags & 0x8000u32) != 0u32)) || (this_outer.owning_world == 0u64))
     let v2 = ((this.object_flags & 0x10u32) != 0u32) && !program.g_is_garbage_collecting
     let v3 = if program.g_allow_actor_script_execution_in_editor { !program.g_is_garbage_collecting } else { v2 }
-    heard.call(">folded%5bUObject::FindFunction/UObject::FindFunctionChecked%5d(${heard.thing(ark_place(1, 0))},${heard.name(0x8000001fu64)})")
-    heard.call(">UClass::FindFunctionByName(${heard.thing(ark_place(5, 14))},${heard.name(0x8000001fu64)},${"~"})")
+    heard.call(">folded%5bUObject::FindFunction/UObject::FindFunctionChecked%5d(${heard.thing(ark_place(1, 0))},${heard.name(0x8000001du64)})")
+    heard.call(">UClass::FindFunctionByName(${heard.thing(ark_place(5, 14))},${heard.name(0x8000001du64)},${"~"})")
     heard.call(">TSet<TPair<FName%2cUFunction *%3e%2cTDefaultMapKeyFuncs<FName%2cUFunction *%2c0%3e%2cFDefaultSetAllocator%3e::FindId(@map APrimalCharacter;,@stack65624;,nNetDidLand;)")
     heard.call(">folded-low32(nNetDidLand;)")
     heard.call(">TSizedInlineAllocator<1%2c32%2cTSizedDefaultAllocator<32%3e %3e::ForElementType<FSetElementId%3e::GetInlineElements(@map APrimalCharacter+56;)")
@@ -3086,8 +3086,8 @@ pub fn APrimalCharacter.net_play_sound_on_character(this: APrimalCharacter, arg0
     let v2 = ((this.object_flags & 0x10u32) != 0u32) || (v1 || (this_outer.owning_world == 0u64))
     let v3 = ((this.object_flags & 0x10u32) != 0u32) && !program.g_is_garbage_collecting
     let v4 = if program.g_allow_actor_script_execution_in_editor { !program.g_is_garbage_collecting } else { v3 }
-    heard.call(">folded%5bUObject::FindFunction/UObject::FindFunctionChecked%5d(${heard.thing(ark_place(1, 0))},${heard.name(0x80000020u64)})")
-    heard.call(">UClass::FindFunctionByName(${heard.thing(ark_place(5, 14))},${heard.name(0x80000020u64)},${"~"})")
+    heard.call(">folded%5bUObject::FindFunction/UObject::FindFunctionChecked%5d(${heard.thing(ark_place(1, 0))},${heard.name(0x8000001eu64)})")
+    heard.call(">UClass::FindFunctionByName(${heard.thing(ark_place(5, 14))},${heard.name(0x8000001eu64)},${"~"})")
     heard.call(">TSet<TPair<FName%2cUFunction *%3e%2cTDefaultMapKeyFuncs<FName%2cUFunction *%2c0%3e%2cFDefaultSetAllocator%3e::FindId(@map APrimalCharacter;,@stack65640;,nNetPlaySoundOnCharacter;)")
     heard.call(">folded-low32(nNetPlaySoundOnCharacter;)")
     heard.call(">TSizedInlineAllocator<1%2c32%2cTSizedDefaultAllocator<32%3e %3e::ForElementType<FSetElementId%3e::GetInlineElements(@map APrimalCharacter+56;)")
@@ -3167,8 +3167,8 @@ pub fn APrimalDinoCharacter.added_imprinting_quality(this: APrimalDinoCharacter,
     let v1 = ((this.object_flags & 0x10u32) != 0u32) || ((((this_outer.object_flags & 0x100u32) != 0u32) || ((this_outer.object_flags & 0x8000u32) != 0u32)) || (this_outer.owning_world == 0u64))
     let v2 = ((this.object_flags & 0x10u32) != 0u32) && !program.g_is_garbage_collecting
     let v3 = if program.g_allow_actor_script_execution_in_editor { !program.g_is_garbage_collecting } else { v2 }
-    heard.call(">folded%5bUObject::FindFunction/UObject::FindFunctionChecked%5d(${heard.thing(ark_place(1, 0))},${heard.name(0x80000021u64)})")
-    heard.call(">UClass::FindFunctionByName(${heard.thing(ark_place(5, 15))},${heard.name(0x80000021u64)},${"~"})")
+    heard.call(">folded%5bUObject::FindFunction/UObject::FindFunctionChecked%5d(${heard.thing(ark_place(1, 0))},${heard.name(0x8000001fu64)})")
+    heard.call(">UClass::FindFunctionByName(${heard.thing(ark_place(5, 15))},${heard.name(0x8000001fu64)},${"~"})")
     heard.call(">TSet<TPair<FName%2cUFunction *%3e%2cTDefaultMapKeyFuncs<FName%2cUFunction *%2c0%3e%2cFDefaultSetAllocator%3e::FindId(@map APrimalDinoCharacter;,@stack65624;,nAddedImprintingQuality;)")
     heard.call(">folded-low32(nAddedImprintingQuality;)")
     heard.call(">TSizedInlineAllocator<1%2c32%2cTSizedDefaultAllocator<32%3e %3e::ForElementType<FSetElementId%3e::GetInlineElements(@map APrimalDinoCharacter+56;)")
@@ -3256,8 +3256,8 @@ pub fn APrimalDinoCharacter.client_should_notify_landed(this: APrimalDinoCharact
     let v14 = this_owner.owner == 0u64
     let v15 = this.owner.wrapping_add(304u64)
     let v16 = if v5 { (if v6 { 0u64 } else { (if v7 { 0u64 } else { this_controller.player }) }) } else { 0u64 }
-    heard.call(">folded%5bUObject::FindFunction/UObject::FindFunctionChecked%5d(${heard.thing(ark_place(1, 0))},${heard.name(0x80000022u64)})")
-    heard.call(">UClass::FindFunctionByName(${heard.thing(ark_place(5, 15))},${heard.name(0x80000022u64)},${"~"})")
+    heard.call(">folded%5bUObject::FindFunction/UObject::FindFunctionChecked%5d(${heard.thing(ark_place(1, 0))},${heard.name(0x80000020u64)})")
+    heard.call(">UClass::FindFunctionByName(${heard.thing(ark_place(5, 15))},${heard.name(0x80000020u64)},${"~"})")
     heard.call(">TSet<TPair<FName%2cUFunction *%3e%2cTDefaultMapKeyFuncs<FName%2cUFunction *%2c0%3e%2cFDefaultSetAllocator%3e::FindId(@map APrimalDinoCharacter;,@stack65624;,nClientShouldNotifyLanded;)")
     heard.call(">folded-low32(nClientShouldNotifyLanded;)")
     heard.call(">TSizedInlineAllocator<1%2c32%2cTSizedDefaultAllocator<32%3e %3e::ForElementType<FSetElementId%3e::GetInlineElements(@map APrimalDinoCharacter+56;)")
@@ -3491,8 +3491,8 @@ pub fn APrimalDinoCharacter.fed_waking_tame_dino(mut this: APrimalDinoCharacter,
     let v2 = ((this.object_flags & 0x10u32) != 0u32) && !program.g_is_garbage_collecting
     let v3 = if program.g_allow_actor_script_execution_in_editor { !program.g_is_garbage_collecting } else { v2 }
     let v4 = if v1 { v2 } else { (if (this_outer_owning_world.persistent_level == 0u64) { v3 } else { (if (this_outer_owning_world_persistent_level.actors_items_data_count == 0i32) { v3 } else { (if this_outer_owning_world.b_actors_initialized { !program.g_is_garbage_collecting } else { v3 }) }) }) }
-    heard.call(">folded%5bUObject::FindFunction/UObject::FindFunctionChecked%5d(${heard.thing(ark_place(1, 0))},${heard.name(0x80000023u64)})")
-    heard.call(">UClass::FindFunctionByName(${heard.thing(ark_place(5, 15))},${heard.name(0x80000023u64)},${"~"})")
+    heard.call(">folded%5bUObject::FindFunction/UObject::FindFunctionChecked%5d(${heard.thing(ark_place(1, 0))},${heard.name(0x80000021u64)})")
+    heard.call(">UClass::FindFunctionByName(${heard.thing(ark_place(5, 15))},${heard.name(0x80000021u64)},${"~"})")
     heard.call(">TSet<TPair<FName%2cUFunction *%3e%2cTDefaultMapKeyFuncs<FName%2cUFunction *%2c0%3e%2cFDefaultSetAllocator%3e::FindId(@map APrimalDinoCharacter;,@stack65624;,nFedWakingTameDino;)")
     heard.call(">folded-low32(nFedWakingTameDino;)")
     heard.call(">TSizedInlineAllocator<1%2c32%2cTSizedDefaultAllocator<32%3e %3e::ForElementType<FSetElementId%3e::GetInlineElements(@map APrimalDinoCharacter+56;)")
@@ -3530,8 +3530,8 @@ pub fn APrimalDinoCharacter.fed_waking_tame_dino(mut this: APrimalDinoCharacter,
             heard.call(">AActor::GetWorld(${heard.thing(ark_place(1, 0))})")
             if this.b_use_bp_fed_waking_tame_event {
                 heard.call(">APrimalDinoCharacter::BPFedWakingTameEvent(${heard.thing(ark_place(1, 0))},${heard.thing(0u64)})")
-                heard.call(">folded%5bUObject::FindFunction/UObject::FindFunctionChecked%5d(${heard.thing(ark_place(1, 0))},${heard.name(0x80000024u64)})")
-                heard.call(">UClass::FindFunctionByName(${heard.thing(ark_place(5, 15))},${heard.name(0x80000024u64)},${"~"})")
+                heard.call(">folded%5bUObject::FindFunction/UObject::FindFunctionChecked%5d(${heard.thing(ark_place(1, 0))},${heard.name(0x80000022u64)})")
+                heard.call(">UClass::FindFunctionByName(${heard.thing(ark_place(5, 15))},${heard.name(0x80000022u64)},${"~"})")
                 heard.call(">TSet<TPair<FName%2cUFunction *%3e%2cTDefaultMapKeyFuncs<FName%2cUFunction *%2c0%3e%2cFDefaultSetAllocator%3e::FindId(@map APrimalDinoCharacter;,@stack69448;,nBPFedWakingTameEvent;)")
                 heard.call(">folded-low32(nBPFedWakingTameEvent;)")
                 heard.call(">TSizedInlineAllocator<1%2c32%2cTSizedDefaultAllocator<32%3e %3e::ForElementType<FSetElementId%3e::GetInlineElements(@map APrimalDinoCharacter+56;)")
@@ -3594,8 +3594,8 @@ pub fn APrimalDinoCharacter.fed_waking_tame_dino_implementation(mut this: APrima
     heard.call(">AActor::GetWorld(${heard.thing(ark_place(1, 0))})")
     if this.b_use_bp_fed_waking_tame_event {
         heard.call(">APrimalDinoCharacter::BPFedWakingTameEvent(${heard.thing(ark_place(1, 0))},${heard.thing(0u64)})")
-        heard.call(">folded%5bUObject::FindFunction/UObject::FindFunctionChecked%5d(${heard.thing(ark_place(1, 0))},${heard.name(0x80000024u64)})")
-        heard.call(">UClass::FindFunctionByName(${heard.thing(ark_place(5, 15))},${heard.name(0x80000024u64)},${"~"})")
+        heard.call(">folded%5bUObject::FindFunction/UObject::FindFunctionChecked%5d(${heard.thing(ark_place(1, 0))},${heard.name(0x80000022u64)})")
+        heard.call(">UClass::FindFunctionByName(${heard.thing(ark_place(5, 15))},${heard.name(0x80000022u64)},${"~"})")
         heard.call(">TSet<TPair<FName%2cUFunction *%3e%2cTDefaultMapKeyFuncs<FName%2cUFunction *%2c0%3e%2cFDefaultSetAllocator%3e::FindId(@map APrimalDinoCharacter;,@stack65672;,nBPFedWakingTameEvent;)")
         heard.call(">folded-low32(nBPFedWakingTameEvent;)")
         heard.call(">TSizedInlineAllocator<1%2c32%2cTSizedDefaultAllocator<32%3e %3e::ForElementType<FSetElementId%3e::GetInlineElements(@map APrimalDinoCharacter+56;)")
@@ -3655,8 +3655,8 @@ pub fn APrimalDinoCharacter.force_update_color_sets(mut this: APrimalDinoCharact
     let v9 = arg0.to_i64().to_u64() == 3u64
     let v10 = arg0.to_i64().to_u64() == 4u64
     let v11 = if v6 { (this.prevent_colorization_regions_0 == 0u8) } else { (if v7 { (this.prevent_colorization_regions_1 == 0u8) } else { (if v8 { (this.prevent_colorization_regions_2 == 0u8) } else { (if v9 { (this.prevent_colorization_regions_3 == 0u8) } else { ((if v10 { this.prevent_colorization_regions_4 } else { this.prevent_colorization_regions_5 }) == 0u8) }) }) }) }
-    heard.call(">folded%5bUObject::FindFunction/UObject::FindFunctionChecked%5d(${heard.thing(ark_place(1, 0))},${heard.name(0x80000025u64)})")
-    heard.call(">UClass::FindFunctionByName(${heard.thing(ark_place(5, 15))},${heard.name(0x80000025u64)},${"~"})")
+    heard.call(">folded%5bUObject::FindFunction/UObject::FindFunctionChecked%5d(${heard.thing(ark_place(1, 0))},${heard.name(0x80000023u64)})")
+    heard.call(">UClass::FindFunctionByName(${heard.thing(ark_place(5, 15))},${heard.name(0x80000023u64)},${"~"})")
     heard.call(">TSet<TPair<FName%2cUFunction *%3e%2cTDefaultMapKeyFuncs<FName%2cUFunction *%2c0%3e%2cFDefaultSetAllocator%3e::FindId(@map APrimalDinoCharacter;,@stack65624;,nForceUpdateColorSets;)")
     heard.call(">folded-low32(nForceUpdateColorSets;)")
     heard.call(">TSizedInlineAllocator<1%2c32%2cTSizedDefaultAllocator<32%3e %3e::ForElementType<FSetElementId%3e::GetInlineElements(@map APrimalDinoCharacter+56;)")
@@ -3802,8 +3802,8 @@ pub fn APrimalDinoCharacter.multicast_set_movement_speed_variables(mut this: APr
     let v3 = if program.g_allow_actor_script_execution_in_editor { !program.g_is_garbage_collecting } else { v2 }
     let v4 = if v1 { v2 } else { (if (this_outer_owning_world.persistent_level == 0u64) { v3 } else { (if (this_outer_owning_world_persistent_level.actors_items_data_count == 0i32) { v3 } else { (if this_outer_owning_world.b_actors_initialized { !program.g_is_garbage_collecting } else { v3 }) }) }) }
     let v5 = (this.character_movement_object == 0u64) || (this.character_movement_object == 3u64)
-    heard.call(">folded%5bUObject::FindFunction/UObject::FindFunctionChecked%5d(${heard.thing(ark_place(1, 0))},${heard.name(0x80000026u64)})")
-    heard.call(">UClass::FindFunctionByName(${heard.thing(ark_place(5, 15))},${heard.name(0x80000026u64)},${"~"})")
+    heard.call(">folded%5bUObject::FindFunction/UObject::FindFunctionChecked%5d(${heard.thing(ark_place(1, 0))},${heard.name(0x80000024u64)})")
+    heard.call(">UClass::FindFunctionByName(${heard.thing(ark_place(5, 15))},${heard.name(0x80000024u64)},${"~"})")
     heard.call(">TSet<TPair<FName%2cUFunction *%3e%2cTDefaultMapKeyFuncs<FName%2cUFunction *%2c0%3e%2cFDefaultSetAllocator%3e::FindId(@map APrimalDinoCharacter;,@stack65624;,nMulticastSetMovementSpeedVariables;)")
     heard.call(">folded-low32(nMulticastSetMovementSpeedVariables;)")
     heard.call(">TSizedInlineAllocator<1%2c32%2cTSizedDefaultAllocator<32%3e %3e::ForElementType<FSetElementId%3e::GetInlineElements(@map APrimalDinoCharacter+56;)")
@@ -3891,8 +3891,8 @@ pub fn APrimalDinoCharacter.notify_clients_embryo_terminated(mut this: APrimalDi
     let v7 = this.next_baby_dino_ancestors_data == 0u64
     let v8 = was_next_baby_dino_ancestors_male_room == 0i32
     let v9 = this.next_baby_dino_ancestors_male_data == 0u64
-    heard.call(">folded%5bUObject::FindFunction/UObject::FindFunctionChecked%5d(${heard.thing(ark_place(1, 0))},${heard.name(0x80000027u64)})")
-    heard.call(">UClass::FindFunctionByName(${heard.thing(ark_place(5, 15))},${heard.name(0x80000027u64)},${"~"})")
+    heard.call(">folded%5bUObject::FindFunction/UObject::FindFunctionChecked%5d(${heard.thing(ark_place(1, 0))},${heard.name(0x80000025u64)})")
+    heard.call(">UClass::FindFunctionByName(${heard.thing(ark_place(5, 15))},${heard.name(0x80000025u64)},${"~"})")
     heard.call(">TSet<TPair<FName%2cUFunction *%3e%2cTDefaultMapKeyFuncs<FName%2cUFunction *%2c0%3e%2cFDefaultSetAllocator%3e::FindId(@map APrimalDinoCharacter;,@stack65624;,nNotifyClientsEmbryoTerminated;)")
     heard.call(">folded-low32(nNotifyClientsEmbryoTerminated;)")
     heard.call(">TSizedInlineAllocator<1%2c32%2cTSizedDefaultAllocator<32%3e %3e::ForElementType<FSetElementId%3e::GetInlineElements(@map APrimalDinoCharacter+56;)")
@@ -4145,8 +4145,8 @@ pub fn APrimalDinoCharacter.play_hard_end_charging_shake(this: APrimalDinoCharac
     let v13 = if v4 { (if v5 { 0u64 } else { (if v9 { 0u64 } else { this_controller.player }) }) } else { 0u64 }
     let v14 = (this.role != 3u8) || v11
     let v15 = v14 || (!heard.is_a(this_controller_player.class, "ULocalPlayer") || v14)
-    heard.call(">folded%5bUObject::FindFunction/UObject::FindFunctionChecked%5d(${heard.thing(ark_place(1, 0))},${heard.name(0x80000028u64)})")
-    heard.call(">UClass::FindFunctionByName(${heard.thing(ark_place(5, 15))},${heard.name(0x80000028u64)},${"~"})")
+    heard.call(">folded%5bUObject::FindFunction/UObject::FindFunctionChecked%5d(${heard.thing(ark_place(1, 0))},${heard.name(0x80000026u64)})")
+    heard.call(">UClass::FindFunctionByName(${heard.thing(ark_place(5, 15))},${heard.name(0x80000026u64)},${"~"})")
     heard.call(">TSet<TPair<FName%2cUFunction *%3e%2cTDefaultMapKeyFuncs<FName%2cUFunction *%2c0%3e%2cFDefaultSetAllocator%3e::FindId(@map APrimalDinoCharacter;,@stack65624;,nPlayHardEndChargingShake;)")
     heard.call(">folded-low32(nPlayHardEndChargingShake;)")
     heard.call(">TSizedInlineAllocator<1%2c32%2cTSizedDefaultAllocator<32%3e %3e::ForElementType<FSetElementId%3e::GetInlineElements(@map APrimalDinoCharacter+56;)")
@@ -4457,8 +4457,8 @@ pub fn APrimalDinoCharacter.update_imprinting_quality(this: APrimalDinoCharacter
     let v69 = this_my_character_status_component.base_level_max_status_values_11 + ((if ((v68 == 0.0f32) || std.f32.is_nan(v68)) { 1.0f32 } else { v68 }) * (this_my_character_status_component.number_of_level_up_points_applied_11.to_u32().to_i32().to_f32() * (if (this_my_character_status_component.max_gained_per_level_up_value_is_percent_11 == 0u8) { this_my_character_status_component.amount_max_gained_per_level_up_value_11 } else { (this_my_character_status_component.amount_max_gained_per_level_up_value_11 * (this_my_character_status_component.base_level_max_status_values_11 + std.f32.from_bits(((if v67 { 16256u16 } else { 0u16 }).to_u32() << 16u32)))) })))
     let v70 = v69 + (v16 * (1.0f32 + v69))
     let v71 = if v67 { v70 } else { (1.0f32 * v69) }
-    heard.call(">folded%5bUObject::FindFunction/UObject::FindFunctionChecked%5d(${heard.thing(ark_place(1, 0))},${heard.name(0x80000029u64)})")
-    heard.call(">UClass::FindFunctionByName(${heard.thing(ark_place(5, 15))},${heard.name(0x80000029u64)},${"~"})")
+    heard.call(">folded%5bUObject::FindFunction/UObject::FindFunctionChecked%5d(${heard.thing(ark_place(1, 0))},${heard.name(0x80000027u64)})")
+    heard.call(">UClass::FindFunctionByName(${heard.thing(ark_place(5, 15))},${heard.name(0x80000027u64)},${"~"})")
     heard.call(">TSet<TPair<FName%2cUFunction *%3e%2cTDefaultMapKeyFuncs<FName%2cUFunction *%2c0%3e%2cFDefaultSetAllocator%3e::FindId(@map APrimalDinoCharacter;,@stack65624;,nUpdateImprintingQuality;)")
     heard.call(">folded-low32(nUpdateImprintingQuality;)")
     heard.call(">TSizedInlineAllocator<1%2c32%2cTSizedDefaultAllocator<32%3e %3e::ForElementType<FSetElementId%3e::GetInlineElements(@map APrimalDinoCharacter+56;)")
@@ -5975,8 +5975,8 @@ pub fn APrimalDinoCharacter.update_tribe_group_ranks(mut this: APrimalDinoCharac
     let v2 = ((this.object_flags & 0x10u32) != 0u32) && !program.g_is_garbage_collecting
     let v3 = if program.g_allow_actor_script_execution_in_editor { !program.g_is_garbage_collecting } else { v2 }
     let v4 = if v1 { v2 } else { (if (this_outer_owning_world.persistent_level == 0u64) { v3 } else { (if (this_outer_owning_world_persistent_level.actors_items_data_count == 0i32) { v3 } else { (if this_outer_owning_world.b_actors_initialized { !program.g_is_garbage_collecting } else { v3 }) }) }) }
-    heard.call(">folded%5bUObject::FindFunction/UObject::FindFunctionChecked%5d(${heard.thing(ark_place(1, 0))},${heard.name(0x8000002au64)})")
-    heard.call(">UClass::FindFunctionByName(${heard.thing(ark_place(5, 15))},${heard.name(0x8000002au64)},${"~"})")
+    heard.call(">folded%5bUObject::FindFunction/UObject::FindFunctionChecked%5d(${heard.thing(ark_place(1, 0))},${heard.name(0x80000028u64)})")
+    heard.call(">UClass::FindFunctionByName(${heard.thing(ark_place(5, 15))},${heard.name(0x80000028u64)},${"~"})")
     heard.call(">TSet<TPair<FName%2cUFunction *%3e%2cTDefaultMapKeyFuncs<FName%2cUFunction *%2c0%3e%2cFDefaultSetAllocator%3e::FindId(@map APrimalDinoCharacter;,@stack65624;,nUpdateTribeGroupRanks;)")
     heard.call(">folded-low32(nUpdateTribeGroupRanks;)")
     heard.call(">TSizedInlineAllocator<1%2c32%2cTSizedDefaultAllocator<32%3e %3e::ForElementType<FSetElementId%3e::GetInlineElements(@map APrimalDinoCharacter+56;)")
@@ -6048,8 +6048,8 @@ pub fn APrimalShip.multicast_spawn_vfx(this: APrimalShip, arg0: u64, arg1: FVect
     let v3 = if program.g_allow_actor_script_execution_in_editor { !program.g_is_garbage_collecting } else { v2 }
     let v4 = if v1 { v2 } else { (if (this_outer_owning_world.persistent_level == 0u64) { v3 } else { (if (this_outer_owning_world_persistent_level.actors_items_data_count == 0i32) { v3 } else { (if this_outer_owning_world.b_actors_initialized { !program.g_is_garbage_collecting } else { v3 }) }) }) }
     let v5 = arg0 == 0u64
-    heard.call(">folded%5bUObject::FindFunction/UObject::FindFunctionChecked%5d(${heard.thing(ark_place(1, 0))},${heard.name(0x8000002bu64)})")
-    heard.call(">UClass::FindFunctionByName(${heard.thing(ark_place(5, 16))},${heard.name(0x8000002bu64)},${"~"})")
+    heard.call(">folded%5bUObject::FindFunction/UObject::FindFunctionChecked%5d(${heard.thing(ark_place(1, 0))},${heard.name(0x80000029u64)})")
+    heard.call(">UClass::FindFunctionByName(${heard.thing(ark_place(5, 16))},${heard.name(0x80000029u64)},${"~"})")
     heard.call(">TSet<TPair<FName%2cUFunction *%3e%2cTDefaultMapKeyFuncs<FName%2cUFunction *%2c0%3e%2cFDefaultSetAllocator%3e::FindId(@map APrimalShip;,@stack65688;,nMulticast_SpawnVFX;)")
     heard.call(">folded-low32(nMulticast_SpawnVFX;)")
     heard.call(">TSizedInlineAllocator<1%2c32%2cTSizedDefaultAllocator<32%3e %3e::ForElementType<FSetElementId%3e::GetInlineElements(@map APrimalShip+56;)")
@@ -6148,8 +6148,8 @@ pub fn APrimalStructure.clear_custom_colors(mut this: APrimalStructure, program:
     let v2 = ((this.object_flags & 0x10u32) != 0u32) && !program.g_is_garbage_collecting
     let v3 = if program.g_allow_actor_script_execution_in_editor { !program.g_is_garbage_collecting } else { v2 }
     let v4 = if v1 { v2 } else { (if (this_outer_owning_world.persistent_level == 0u64) { v3 } else { (if (this_outer_owning_world_persistent_level.actors_items_data_count == 0i32) { v3 } else { (if this_outer_owning_world.b_actors_initialized { !program.g_is_garbage_collecting } else { v3 }) }) }) }
-    heard.call(">folded%5bUObject::FindFunction/UObject::FindFunctionChecked%5d(${heard.thing(ark_place(1, 0))},${heard.name(0x8000002cu64)})")
-    heard.call(">UClass::FindFunctionByName(${heard.thing(ark_place(5, 17))},${heard.name(0x8000002cu64)},${"~"})")
+    heard.call(">folded%5bUObject::FindFunction/UObject::FindFunctionChecked%5d(${heard.thing(ark_place(1, 0))},${heard.name(0x8000002au64)})")
+    heard.call(">UClass::FindFunctionByName(${heard.thing(ark_place(5, 17))},${heard.name(0x8000002au64)},${"~"})")
     heard.call(">TSet<TPair<FName%2cUFunction *%3e%2cTDefaultMapKeyFuncs<FName%2cUFunction *%2c0%3e%2cFDefaultSetAllocator%3e::FindId(@map APrimalStructure;,@stack65624;,nClearCustomColors;)")
     heard.call(">folded-low32(nClearCustomColors;)")
     heard.call(">TSizedInlineAllocator<1%2c32%2cTSizedDefaultAllocator<32%3e %3e::ForElementType<FSetElementId%3e::GetInlineElements(@map APrimalStructure+56;)")
@@ -6188,8 +6188,8 @@ pub fn APrimalStructure.clear_custom_colors(mut this: APrimalStructure, program:
                 heard.call(">folded%5bAActor::GetNetMode/+68%5d()")
                 if this.b_use_bp_refreshed_structure_colors {
                     heard.call(">APrimalStructure::BPRefreshedStructureColors(${heard.thing(ark_place(1, 0))})")
-                    heard.call(">folded%5bUObject::FindFunction/UObject::FindFunctionChecked%5d(${heard.thing(ark_place(1, 0))},${heard.name(0x8000002du64)})")
-                    heard.call(">UClass::FindFunctionByName(${heard.thing(ark_place(5, 17))},${heard.name(0x8000002du64)},${"~"})")
+                    heard.call(">folded%5bUObject::FindFunction/UObject::FindFunctionChecked%5d(${heard.thing(ark_place(1, 0))},${heard.name(0x8000002bu64)})")
+                    heard.call(">UClass::FindFunctionByName(${heard.thing(ark_place(5, 17))},${heard.name(0x8000002bu64)},${"~"})")
                     heard.call(">TSet<TPair<FName%2cUFunction *%3e%2cTDefaultMapKeyFuncs<FName%2cUFunction *%2c0%3e%2cFDefaultSetAllocator%3e::FindId(@map APrimalStructure;,@stack69688;,nBPRefreshedStructureColors;)")
                     heard.call(">folded-low32(nBPRefreshedStructureColors;)")
                     heard.call(">TSizedInlineAllocator<1%2c32%2cTSizedDefaultAllocator<32%3e %3e::ForElementType<FSetElementId%3e::GetInlineElements(@map APrimalStructure+56;)")
@@ -6236,8 +6236,8 @@ pub fn APrimalStructure.clear_custom_colors_implementation(mut this: APrimalStru
         heard.call(">folded%5bAActor::GetNetMode/+68%5d()")
         if this.b_use_bp_refreshed_structure_colors {
             heard.call(">APrimalStructure::BPRefreshedStructureColors(${heard.thing(ark_place(1, 0))})")
-            heard.call(">folded%5bUObject::FindFunction/UObject::FindFunctionChecked%5d(${heard.thing(ark_place(1, 0))},${heard.name(0x8000002du64)})")
-            heard.call(">UClass::FindFunctionByName(${heard.thing(ark_place(5, 17))},${heard.name(0x8000002du64)},${"~"})")
+            heard.call(">folded%5bUObject::FindFunction/UObject::FindFunctionChecked%5d(${heard.thing(ark_place(1, 0))},${heard.name(0x8000002bu64)})")
+            heard.call(">UClass::FindFunctionByName(${heard.thing(ark_place(5, 17))},${heard.name(0x8000002bu64)},${"~"})")
             heard.call(">TSet<TPair<FName%2cUFunction *%3e%2cTDefaultMapKeyFuncs<FName%2cUFunction *%2c0%3e%2cFDefaultSetAllocator%3e::FindId(@map APrimalStructure;,@stack65912;,nBPRefreshedStructureColors;)")
             heard.call(">folded-low32(nBPRefreshedStructureColors;)")
             heard.call(">TSizedInlineAllocator<1%2c32%2cTSizedDefaultAllocator<32%3e %3e::ForElementType<FSetElementId%3e::GetInlineElements(@map APrimalStructure+56;)")
@@ -6271,8 +6271,8 @@ pub fn APrimalStructure.multi_add_structures_placed_on_floor(this: APrimalStruct
     let v1 = ((this.object_flags & 0x10u32) != 0u32) || ((((this_outer.object_flags & 0x100u32) != 0u32) || ((this_outer.object_flags & 0x8000u32) != 0u32)) || (this_outer.owning_world == 0u64))
     let v2 = ((this.object_flags & 0x10u32) != 0u32) && !program.g_is_garbage_collecting
     let v3 = if program.g_allow_actor_script_execution_in_editor { !program.g_is_garbage_collecting } else { v2 }
-    heard.call(">folded%5bUObject::FindFunction/UObject::FindFunctionChecked%5d(${heard.thing(ark_place(1, 0))},${heard.name(0x8000002eu64)})")
-    heard.call(">UClass::FindFunctionByName(${heard.thing(ark_place(5, 17))},${heard.name(0x8000002eu64)},${"~"})")
+    heard.call(">folded%5bUObject::FindFunction/UObject::FindFunctionChecked%5d(${heard.thing(ark_place(1, 0))},${heard.name(0x8000002cu64)})")
+    heard.call(">UClass::FindFunctionByName(${heard.thing(ark_place(5, 17))},${heard.name(0x8000002cu64)},${"~"})")
     heard.call(">TSet<TPair<FName%2cUFunction *%3e%2cTDefaultMapKeyFuncs<FName%2cUFunction *%2c0%3e%2cFDefaultSetAllocator%3e::FindId(@map APrimalStructure;,@stack65624;,nMultiAddStructuresPlacedOnFloor;)")
     heard.call(">folded-low32(nMultiAddStructuresPlacedOnFloor;)")
     heard.call(">TSizedInlineAllocator<1%2c32%2cTSizedDefaultAllocator<32%3e %3e::ForElementType<FSetElementId%3e::GetInlineElements(@map APrimalStructure+56;)")
@@ -6332,8 +6332,8 @@ pub fn APrimalStructure.multi_refresh_variant_settings(this: APrimalStructure, a
     let v2 = ((this.object_flags & 0x10u32) != 0u32) || (v1 || (this_outer.owning_world == 0u64))
     let v3 = ((this.object_flags & 0x10u32) != 0u32) && !program.g_is_garbage_collecting
     let v4 = if program.g_allow_actor_script_execution_in_editor { !program.g_is_garbage_collecting } else { v3 }
-    heard.call(">folded%5bUObject::FindFunction/UObject::FindFunctionChecked%5d(${heard.thing(ark_place(1, 0))},${heard.name(0x8000002fu64)})")
-    heard.call(">UClass::FindFunctionByName(${heard.thing(ark_place(5, 17))},${heard.name(0x8000002fu64)},${"~"})")
+    heard.call(">folded%5bUObject::FindFunction/UObject::FindFunctionChecked%5d(${heard.thing(ark_place(1, 0))},${heard.name(0x8000002du64)})")
+    heard.call(">UClass::FindFunctionByName(${heard.thing(ark_place(5, 17))},${heard.name(0x8000002du64)},${"~"})")
     heard.call(">TSet<TPair<FName%2cUFunction *%3e%2cTDefaultMapKeyFuncs<FName%2cUFunction *%2c0%3e%2cFDefaultSetAllocator%3e::FindId(@map APrimalStructure;,@stack65624;,nMultiRefreshVariantSettings;)")
     heard.call(">folded-low32(nMultiRefreshVariantSettings;)")
     heard.call(">TSizedInlineAllocator<1%2c32%2cTSizedDefaultAllocator<32%3e %3e::ForElementType<FSetElementId%3e::GetInlineElements(@map APrimalStructure+56;)")
@@ -6408,8 +6408,8 @@ pub fn APrimalStructure.multi_set_pickup_allowed_before_network_time(mut this: A
     let v2 = ((this.object_flags & 0x10u32) != 0u32) && !program.g_is_garbage_collecting
     let v3 = if program.g_allow_actor_script_execution_in_editor { !program.g_is_garbage_collecting } else { v2 }
     let v4 = if v1 { v2 } else { (if (this_outer_owning_world.persistent_level == 0u64) { v3 } else { (if (this_outer_owning_world_persistent_level.actors_items_data_count == 0i32) { v3 } else { (if this_outer_owning_world.b_actors_initialized { !program.g_is_garbage_collecting } else { v3 }) }) }) }
-    heard.call(">folded%5bUObject::FindFunction/UObject::FindFunctionChecked%5d(${heard.thing(ark_place(1, 0))},${heard.name(0x80000030u64)})")
-    heard.call(">UClass::FindFunctionByName(${heard.thing(ark_place(5, 17))},${heard.name(0x80000030u64)},${"~"})")
+    heard.call(">folded%5bUObject::FindFunction/UObject::FindFunctionChecked%5d(${heard.thing(ark_place(1, 0))},${heard.name(0x8000002eu64)})")
+    heard.call(">UClass::FindFunctionByName(${heard.thing(ark_place(5, 17))},${heard.name(0x8000002eu64)},${"~"})")
     heard.call(">TSet<TPair<FName%2cUFunction *%3e%2cTDefaultMapKeyFuncs<FName%2cUFunction *%2c0%3e%2cFDefaultSetAllocator%3e::FindId(@map APrimalStructure;,@stack65624;,nMultiSetPickupAllowedBeforeNetworkTime;)")
     heard.call(">folded-low32(nMultiSetPickupAllowedBeforeNetworkTime;)")
     heard.call(">TSizedInlineAllocator<1%2c32%2cTSizedDefaultAllocator<32%3e %3e::ForElementType<FSetElementId%3e::GetInlineElements(@map APrimalStructure+56;)")
@@ -6477,8 +6477,8 @@ pub fn APrimalStructure.net_do_spawn_effects(this: APrimalStructure, program: Ar
     let v1 = ((this.object_flags & 0x10u32) != 0u32) || ((((this_outer.object_flags & 0x100u32) != 0u32) || ((this_outer.object_flags & 0x8000u32) != 0u32)) || (this_outer.owning_world == 0u64))
     let v2 = ((this.object_flags & 0x10u32) != 0u32) && !program.g_is_garbage_collecting
     let v3 = if program.g_allow_actor_script_execution_in_editor { !program.g_is_garbage_collecting } else { v2 }
-    heard.call(">folded%5bUObject::FindFunction/UObject::FindFunctionChecked%5d(${heard.thing(ark_place(1, 0))},${heard.name(0x80000031u64)})")
-    heard.call(">UClass::FindFunctionByName(${heard.thing(ark_place(5, 17))},${heard.name(0x80000031u64)},${"~"})")
+    heard.call(">folded%5bUObject::FindFunction/UObject::FindFunctionChecked%5d(${heard.thing(ark_place(1, 0))},${heard.name(0x8000002fu64)})")
+    heard.call(">UClass::FindFunctionByName(${heard.thing(ark_place(5, 17))},${heard.name(0x8000002fu64)},${"~"})")
     heard.call(">TSet<TPair<FName%2cUFunction *%3e%2cTDefaultMapKeyFuncs<FName%2cUFunction *%2c0%3e%2cFDefaultSetAllocator%3e::FindId(@map APrimalStructure;,@stack65624;,nNetDoSpawnEffects;)")
     heard.call(">folded-low32(nNetDoSpawnEffects;)")
     heard.call(">TSizedInlineAllocator<1%2c32%2cTSizedDefaultAllocator<32%3e %3e::ForElementType<FSetElementId%3e::GetInlineElements(@map APrimalStructure+56;)")
@@ -6545,8 +6545,8 @@ pub fn APrimalStructure.net_set_ignore_destruction_effects(mut this: APrimalStru
     let v2 = ((this.object_flags & 0x10u32) != 0u32) && !program.g_is_garbage_collecting
     let v3 = if program.g_allow_actor_script_execution_in_editor { !program.g_is_garbage_collecting } else { v2 }
     let v4 = if v1 { v2 } else { (if (this_outer_owning_world.persistent_level == 0u64) { v3 } else { (if (this_outer_owning_world_persistent_level.actors_items_data_count == 0i32) { v3 } else { (if this_outer_owning_world.b_actors_initialized { !program.g_is_garbage_collecting } else { v3 }) }) }) }
-    heard.call(">folded%5bUObject::FindFunction/UObject::FindFunctionChecked%5d(${heard.thing(ark_place(1, 0))},${heard.name(0x80000032u64)})")
-    heard.call(">UClass::FindFunctionByName(${heard.thing(ark_place(5, 17))},${heard.name(0x80000032u64)},${"~"})")
+    heard.call(">folded%5bUObject::FindFunction/UObject::FindFunctionChecked%5d(${heard.thing(ark_place(1, 0))},${heard.name(0x80000030u64)})")
+    heard.call(">UClass::FindFunctionByName(${heard.thing(ark_place(5, 17))},${heard.name(0x80000030u64)},${"~"})")
     heard.call(">TSet<TPair<FName%2cUFunction *%3e%2cTDefaultMapKeyFuncs<FName%2cUFunction *%2c0%3e%2cFDefaultSetAllocator%3e::FindId(@map APrimalStructure;,@stack65624;,nNetSetIgnoreDestructionEffects;)")
     heard.call(">folded-low32(nNetSetIgnoreDestructionEffects;)")
     heard.call(">TSizedInlineAllocator<1%2c32%2cTSizedDefaultAllocator<32%3e %3e::ForElementType<FSetElementId%3e::GetInlineElements(@map APrimalStructure+56;)")
@@ -6613,8 +6613,8 @@ pub fn APrimalStructure.update_tribe_group_structure_rank(mut this: APrimalStruc
     let v2 = ((this.object_flags & 0x10u32) != 0u32) && !program.g_is_garbage_collecting
     let v3 = if program.g_allow_actor_script_execution_in_editor { !program.g_is_garbage_collecting } else { v2 }
     let v4 = if v1 { v2 } else { (if (this_outer_owning_world.persistent_level == 0u64) { v3 } else { (if (this_outer_owning_world_persistent_level.actors_items_data_count == 0i32) { v3 } else { (if this_outer_owning_world.b_actors_initialized { !program.g_is_garbage_collecting } else { v3 }) }) }) }
-    heard.call(">folded%5bUObject::FindFunction/UObject::FindFunctionChecked%5d(${heard.thing(ark_place(1, 0))},${heard.name(0x80000033u64)})")
-    heard.call(">UClass::FindFunctionByName(${heard.thing(ark_place(5, 17))},${heard.name(0x80000033u64)},${"~"})")
+    heard.call(">folded%5bUObject::FindFunction/UObject::FindFunctionChecked%5d(${heard.thing(ark_place(1, 0))},${heard.name(0x80000031u64)})")
+    heard.call(">UClass::FindFunctionByName(${heard.thing(ark_place(5, 17))},${heard.name(0x80000031u64)},${"~"})")
     heard.call(">TSet<TPair<FName%2cUFunction *%3e%2cTDefaultMapKeyFuncs<FName%2cUFunction *%2c0%3e%2cFDefaultSetAllocator%3e::FindId(@map APrimalStructure;,@stack65624;,nUpdateTribeGroupStructureRank;)")
     heard.call(">folded-low32(nUpdateTribeGroupStructureRank;)")
     heard.call(">TSizedInlineAllocator<1%2c32%2cTSizedDefaultAllocator<32%3e %3e::ForElementType<FSetElementId%3e::GetInlineElements(@map APrimalStructure+56;)")
@@ -6691,8 +6691,8 @@ pub fn APrimalStructureElevatorTrack.client_has_platform(mut this: APrimalStruct
     let v6 = program.g_allow_actor_script_execution_in_editor || (v1 || (((this.object_flags & 0x4000u32) != 0u32) || v5))
     let v7 = this.owner == 0u64
     let v8 = this_owner.owner == 0u64
-    heard.call(">folded%5bUObject::FindFunction/UObject::FindFunctionChecked%5d(${heard.thing(ark_place(1, 0))},${heard.name(0x80000034u64)})")
-    heard.call(">UClass::FindFunctionByName(${heard.thing(ark_place(5, 18))},${heard.name(0x80000034u64)},${"~"})")
+    heard.call(">folded%5bUObject::FindFunction/UObject::FindFunctionChecked%5d(${heard.thing(ark_place(1, 0))},${heard.name(0x80000032u64)})")
+    heard.call(">UClass::FindFunctionByName(${heard.thing(ark_place(5, 18))},${heard.name(0x80000032u64)},${"~"})")
     heard.call(">TSet<TPair<FName%2cUFunction *%3e%2cTDefaultMapKeyFuncs<FName%2cUFunction *%2c0%3e%2cFDefaultSetAllocator%3e::FindId(@map APrimalStructureElevatorTrack;,@stack65624;,nClientHasPlatform;)")
     heard.call(">folded-low32(nClientHasPlatform;)")
     heard.call(">TSizedInlineAllocator<1%2c32%2cTSizedDefaultAllocator<32%3e %3e::ForElementType<FSetElementId%3e::GetInlineElements(@map APrimalStructureElevatorTrack+56;)")
@@ -6834,8 +6834,8 @@ pub fn APrimalStructureItemContainer.net_set_fuel_emitter(this: APrimalStructure
     let v2 = ((this.object_flags & 0x10u32) != 0u32) || (v1 || (this_outer.owning_world == 0u64))
     let v3 = ((this.object_flags & 0x10u32) != 0u32) && !program.g_is_garbage_collecting
     let v4 = if program.g_allow_actor_script_execution_in_editor { !program.g_is_garbage_collecting } else { v3 }
-    heard.call(">folded%5bUObject::FindFunction/UObject::FindFunctionChecked%5d(${heard.thing(ark_place(1, 0))},${heard.name(0x80000035u64)})")
-    heard.call(">UClass::FindFunctionByName(${heard.thing(ark_place(5, 19))},${heard.name(0x80000035u64)},${"~"})")
+    heard.call(">folded%5bUObject::FindFunction/UObject::FindFunctionChecked%5d(${heard.thing(ark_place(1, 0))},${heard.name(0x80000033u64)})")
+    heard.call(">UClass::FindFunctionByName(${heard.thing(ark_place(5, 19))},${heard.name(0x80000033u64)},${"~"})")
     heard.call(">TSet<TPair<FName%2cUFunction *%3e%2cTDefaultMapKeyFuncs<FName%2cUFunction *%2c0%3e%2cFDefaultSetAllocator%3e::FindId(@map APrimalStructureItemContainer;,@stack65624;,nNetSetFuelEmitter;)")
     heard.call(">folded-low32(nNetSetFuelEmitter;)")
     heard.call(">TSizedInlineAllocator<1%2c32%2cTSizedDefaultAllocator<32%3e %3e::ForElementType<FSetElementId%3e::GetInlineElements(@map APrimalStructureItemContainer+56;)")
@@ -6916,8 +6916,8 @@ pub fn APrimalStructureItemContainer.update_tribe_group_inventory_rank(this: APr
     let v2 = ((this.object_flags & 0x10u32) != 0u32) && !program.g_is_garbage_collecting
     let v3 = if program.g_allow_actor_script_execution_in_editor { !program.g_is_garbage_collecting } else { v2 }
     let v4 = if v1 { v2 } else { (if (this_outer_owning_world.persistent_level == 0u64) { v3 } else { (if (this_outer_owning_world_persistent_level.actors_items_data_count == 0i32) { v3 } else { (if this_outer_owning_world.b_actors_initialized { !program.g_is_garbage_collecting } else { v3 }) }) }) }
-    heard.call(">folded%5bUObject::FindFunction/UObject::FindFunctionChecked%5d(${heard.thing(ark_place(1, 0))},${heard.name(0x80000036u64)})")
-    heard.call(">UClass::FindFunctionByName(${heard.thing(ark_place(5, 19))},${heard.name(0x80000036u64)},${"~"})")
+    heard.call(">folded%5bUObject::FindFunction/UObject::FindFunctionChecked%5d(${heard.thing(ark_place(1, 0))},${heard.name(0x80000034u64)})")
+    heard.call(">UClass::FindFunctionByName(${heard.thing(ark_place(5, 19))},${heard.name(0x80000034u64)},${"~"})")
     heard.call(">TSet<TPair<FName%2cUFunction *%3e%2cTDefaultMapKeyFuncs<FName%2cUFunction *%2c0%3e%2cFDefaultSetAllocator%3e::FindId(@map APrimalStructureItemContainer;,@stack65624;,nUpdateTribeGroupInventoryRank;)")
     heard.call(">folded-low32(nUpdateTribeGroupInventoryRank;)")
     heard.call(">TSizedInlineAllocator<1%2c32%2cTSizedDefaultAllocator<32%3e %3e::ForElementType<FSetElementId%3e::GetInlineElements(@map APrimalStructureItemContainer+56;)")
@@ -6992,8 +6992,8 @@ pub fn APrimalStructureUnderwaterBase.set_porthole_locked(mut this: APrimalStruc
     let v4 = if v1 { v2 } else { (if (this_outer_owning_world.persistent_level == 0u64) { v3 } else { (if (this_outer_owning_world_persistent_level.actors_items_data_count == 0i32) { v3 } else { (if this_outer_owning_world.b_actors_initialized { !program.g_is_garbage_collecting } else { v3 }) }) }) }
     let v5 = this.porthole_locked.get_cloned(arg0.to_i64().to_u64()) ?? false
     let v6 = arg0 < this.portholes_count
-    heard.call(">folded%5bUObject::FindFunction/UObject::FindFunctionChecked%5d(${heard.thing(ark_place(1, 0))},${heard.name(0x80000037u64)})")
-    heard.call(">UClass::FindFunctionByName(${heard.thing(ark_place(5, 20))},${heard.name(0x80000037u64)},${"~"})")
+    heard.call(">folded%5bUObject::FindFunction/UObject::FindFunctionChecked%5d(${heard.thing(ark_place(1, 0))},${heard.name(0x80000035u64)})")
+    heard.call(">UClass::FindFunctionByName(${heard.thing(ark_place(5, 20))},${heard.name(0x80000035u64)},${"~"})")
     heard.call(">TSet<TPair<FName%2cUFunction *%3e%2cTDefaultMapKeyFuncs<FName%2cUFunction *%2c0%3e%2cFDefaultSetAllocator%3e::FindId(@map APrimalStructureUnderwaterBase;,@stack65640;,nSetPortholeLocked;)")
     heard.call(">folded-low32(nSetPortholeLocked;)")
     heard.call(">TSizedInlineAllocator<1%2c32%2cTSizedDefaultAllocator<32%3e %3e::ForElementType<FSetElementId%3e::GetInlineElements(@map APrimalStructureUnderwaterBase+56;)")
@@ -7128,8 +7128,8 @@ pub fn AShooterCharacter.client_clear_tribe_request(mut this: AShooterCharacter,
     let v14 = this_owner.owner == 0u64
     let v15 = this.owner.wrapping_add(304u64)
     let v16 = if v5 { (if v6 { 0u64 } else { (if v7 { 0u64 } else { this_controller.player }) }) } else { 0u64 }
-    heard.call(">folded%5bUObject::FindFunction/UObject::FindFunctionChecked%5d(${heard.thing(ark_place(1, 0))},${heard.name(0x80000038u64)})")
-    heard.call(">UClass::FindFunctionByName(${heard.thing(ark_place(5, 21))},${heard.name(0x80000038u64)},${"~"})")
+    heard.call(">folded%5bUObject::FindFunction/UObject::FindFunctionChecked%5d(${heard.thing(ark_place(1, 0))},${heard.name(0x80000036u64)})")
+    heard.call(">UClass::FindFunctionByName(${heard.thing(ark_place(5, 21))},${heard.name(0x80000036u64)},${"~"})")
     heard.call(">TSet<TPair<FName%2cUFunction *%3e%2cTDefaultMapKeyFuncs<FName%2cUFunction *%2c0%3e%2cFDefaultSetAllocator%3e::FindId(@map AShooterCharacter;,@stack65624;,nClientClearTribeRequest;)")
     heard.call(">folded-low32(nClientClearTribeRequest;)")
     heard.call(">TSizedInlineAllocator<1%2c32%2cTSizedDefaultAllocator<32%3e %3e::ForElementType<FSetElementId%3e::GetInlineElements(@map AShooterCharacter+56;)")
@@ -7386,8 +7386,8 @@ pub fn AShooterCharacter.client_receive_next_weapon_id(mut this: AShooterCharact
     let v14 = this_owner.owner == 0u64
     let v15 = this.owner.wrapping_add(304u64)
     let v16 = if v5 { (if v6 { 0u64 } else { (if v7 { 0u64 } else { this_controller.player }) }) } else { 0u64 }
-    heard.call(">folded%5bUObject::FindFunction/UObject::FindFunctionChecked%5d(${heard.thing(ark_place(1, 0))},${heard.name(0x80000039u64)})")
-    heard.call(">UClass::FindFunctionByName(${heard.thing(ark_place(5, 21))},${heard.name(0x80000039u64)},${"~"})")
+    heard.call(">folded%5bUObject::FindFunction/UObject::FindFunctionChecked%5d(${heard.thing(ark_place(1, 0))},${heard.name(0x80000037u64)})")
+    heard.call(">UClass::FindFunctionByName(${heard.thing(ark_place(5, 21))},${heard.name(0x80000037u64)},${"~"})")
     heard.call(">TSet<TPair<FName%2cUFunction *%3e%2cTDefaultMapKeyFuncs<FName%2cUFunction *%2c0%3e%2cFDefaultSetAllocator%3e::FindId(@map AShooterCharacter;,@stack65624;,nClientReceiveNextWeaponID;)")
     heard.call(">folded-low32(nClientReceiveNextWeaponID;)")
     heard.call(">TSizedInlineAllocator<1%2c32%2cTSizedDefaultAllocator<32%3e %3e::ForElementType<FSetElementId%3e::GetInlineElements(@map AShooterCharacter+56;)")
@@ -7649,8 +7649,8 @@ pub fn AShooterCharacter.client_set_expected_base(mut this: AShooterCharacter, a
     let v14 = this_owner.owner == 0u64
     let v15 = this.owner.wrapping_add(304u64)
     let v16 = if v5 { (if v6 { 0u64 } else { (if v7 { 0u64 } else { this_controller.player }) }) } else { 0u64 }
-    heard.call(">folded%5bUObject::FindFunction/UObject::FindFunctionChecked%5d(${heard.thing(ark_place(1, 0))},${heard.name(0x8000003au64)})")
-    heard.call(">UClass::FindFunctionByName(${heard.thing(ark_place(5, 21))},${heard.name(0x8000003au64)},${"~"})")
+    heard.call(">folded%5bUObject::FindFunction/UObject::FindFunctionChecked%5d(${heard.thing(ark_place(1, 0))},${heard.name(0x80000038u64)})")
+    heard.call(">UClass::FindFunctionByName(${heard.thing(ark_place(5, 21))},${heard.name(0x80000038u64)},${"~"})")
     heard.call(">TSet<TPair<FName%2cUFunction *%3e%2cTDefaultMapKeyFuncs<FName%2cUFunction *%2c0%3e%2cFDefaultSetAllocator%3e::FindId(@map AShooterCharacter;,@stack65624;,nClientSetExpectedBase;)")
     heard.call(">folded-low32(nClientSetExpectedBase;)")
     heard.call(">TSizedInlineAllocator<1%2c32%2cTSizedDefaultAllocator<32%3e %3e::ForElementType<FSetElementId%3e::GetInlineElements(@map AShooterCharacter+56;)")
@@ -7892,8 +7892,8 @@ pub fn AShooterCharacter.clients_spawn_hexagon_vfx(this: AShooterCharacter, arg0
     let v2 = ((this.object_flags & 0x10u32) != 0u32) || (v1 || (this_outer.owning_world == 0u64))
     let v3 = ((this.object_flags & 0x10u32) != 0u32) && !program.g_is_garbage_collecting
     let v4 = if program.g_allow_actor_script_execution_in_editor { !program.g_is_garbage_collecting } else { v3 }
-    heard.call(">folded%5bUObject::FindFunction/UObject::FindFunctionChecked%5d(${heard.thing(ark_place(1, 0))},${heard.name(0x8000003bu64)})")
-    heard.call(">UClass::FindFunctionByName(${heard.thing(ark_place(5, 21))},${heard.name(0x8000003bu64)},${"~"})")
+    heard.call(">folded%5bUObject::FindFunction/UObject::FindFunctionChecked%5d(${heard.thing(ark_place(1, 0))},${heard.name(0x80000039u64)})")
+    heard.call(">UClass::FindFunctionByName(${heard.thing(ark_place(5, 21))},${heard.name(0x80000039u64)},${"~"})")
     heard.call(">TSet<TPair<FName%2cUFunction *%3e%2cTDefaultMapKeyFuncs<FName%2cUFunction *%2c0%3e%2cFDefaultSetAllocator%3e::FindId(@map AShooterCharacter;,@stack65672;,nClientsSpawnHexagonVFX;)")
     heard.call(">folded-low32(nClientsSpawnHexagonVFX;)")
     heard.call(">TSizedInlineAllocator<1%2c32%2cTSizedDefaultAllocator<32%3e %3e::ForElementType<FSetElementId%3e::GetInlineElements(@map AShooterCharacter+56;)")
@@ -7979,8 +7979,8 @@ pub fn AShooterCharacter.game_state_handle_event(this: AShooterCharacter, arg0: 
     let v2 = ((this.object_flags & 0x10u32) != 0u32) && !program.g_is_garbage_collecting
     let v3 = if program.g_allow_actor_script_execution_in_editor { !program.g_is_garbage_collecting } else { v2 }
     let v4 = this_outer_owning_world.game_state == 0u64
-    heard.call(">folded%5bUObject::FindFunction/UObject::FindFunctionChecked%5d(${heard.thing(ark_place(1, 0))},${heard.name(0x8000003cu64)})")
-    heard.call(">UClass::FindFunctionByName(${heard.thing(ark_place(5, 21))},${heard.name(0x8000003cu64)},${"~"})")
+    heard.call(">folded%5bUObject::FindFunction/UObject::FindFunctionChecked%5d(${heard.thing(ark_place(1, 0))},${heard.name(0x8000003au64)})")
+    heard.call(">UClass::FindFunctionByName(${heard.thing(ark_place(5, 21))},${heard.name(0x8000003au64)},${"~"})")
     heard.call(">TSet<TPair<FName%2cUFunction *%3e%2cTDefaultMapKeyFuncs<FName%2cUFunction *%2c0%3e%2cFDefaultSetAllocator%3e::FindId(@map AShooterCharacter;,@stack65672;,nGameStateHandleEvent;)")
     heard.call(">folded-low32(nGameStateHandleEvent;)")
     heard.call(">TSizedInlineAllocator<1%2c32%2cTSizedDefaultAllocator<32%3e %3e::ForElementType<FSetElementId%3e::GetInlineElements(@map AShooterCharacter+56;)")
@@ -8131,8 +8131,8 @@ pub fn AShooterCharacter.sync_grap_hook_distance(mut this: AShooterCharacter, ar
     let v14 = this_owner.owner == 0u64
     let v15 = this.owner.wrapping_add(304u64)
     let v16 = if v5 { (if v6 { 0u64 } else { (if v7 { 0u64 } else { this_controller.player }) }) } else { 0u64 }
-    heard.call(">folded%5bUObject::FindFunction/UObject::FindFunctionChecked%5d(${heard.thing(ark_place(1, 0))},${heard.name(0x8000003eu64)})")
-    heard.call(">UClass::FindFunctionByName(${heard.thing(ark_place(5, 21))},${heard.name(0x8000003eu64)},${"~"})")
+    heard.call(">folded%5bUObject::FindFunction/UObject::FindFunctionChecked%5d(${heard.thing(ark_place(1, 0))},${heard.name(0x8000003cu64)})")
+    heard.call(">UClass::FindFunctionByName(${heard.thing(ark_place(5, 21))},${heard.name(0x8000003cu64)},${"~"})")
     heard.call(">TSet<TPair<FName%2cUFunction *%3e%2cTDefaultMapKeyFuncs<FName%2cUFunction *%2c0%3e%2cFDefaultSetAllocator%3e::FindId(@map AShooterCharacter;,@stack65624;,nSyncGrapHookDistance;)")
     heard.call(">folded-low32(nSyncGrapHookDistance;)")
     heard.call(">TSizedInlineAllocator<1%2c32%2cTSizedDefaultAllocator<32%3e %3e::ForElementType<FSetElementId%3e::GetInlineElements(@map AShooterCharacter+56;)")
@@ -8373,8 +8373,8 @@ pub fn AShooterPlayerController.client_add_floating_damage_text(this: AShooterPl
     let v6 = v5 || (this.net_connection == 0u64)
     let v7 = this_net_connection.driver == 0u64
     let v8 = v5 || (!heard.is_a(this_player.class, "ULocalPlayer") || v5)
-    heard.call(">folded%5bUObject::FindFunction/UObject::FindFunctionChecked%5d(${heard.thing(ark_place(1, 0))},${heard.name(0x8000003fu64)})")
-    heard.call(">UClass::FindFunctionByName(${heard.thing(ark_place(5, 22))},${heard.name(0x8000003fu64)},${"~"})")
+    heard.call(">folded%5bUObject::FindFunction/UObject::FindFunctionChecked%5d(${heard.thing(ark_place(1, 0))},${heard.name(0x8000003du64)})")
+    heard.call(">UClass::FindFunctionByName(${heard.thing(ark_place(5, 22))},${heard.name(0x8000003du64)},${"~"})")
     heard.call(">TSet<TPair<FName%2cUFunction *%3e%2cTDefaultMapKeyFuncs<FName%2cUFunction *%2c0%3e%2cFDefaultSetAllocator%3e::FindId(@map AShooterPlayerController;,@stack65656;,nClientAddFloatingDamageText;)")
     heard.call(">folded-low32(nClientAddFloatingDamageText;)")
     heard.call(">TSizedInlineAllocator<1%2c32%2cTSizedDefaultAllocator<32%3e %3e::ForElementType<FSetElementId%3e::GetInlineElements(@map AShooterPlayerController+56;)")
@@ -8527,8 +8527,8 @@ pub fn AShooterPlayerController.client_do_multi_use(this: AShooterPlayerControll
     let v14 = ((arg0_at_a_actor.object_flags & 0x10u32) != 0u32) || ((((arg0_at_a_actor_outer.object_flags & 0x100u32) != 0u32) || ((arg0_at_a_actor_outer.object_flags & 0x8000u32) != 0u32)) || (arg0_at_a_actor_outer.owning_world == 0u64))
     let v15 = ((arg0_at_a_actor.object_flags & 0x10u32) != 0u32) && !program.g_is_garbage_collecting
     let v16 = if program.g_allow_actor_script_execution_in_editor { !program.g_is_garbage_collecting } else { v15 }
-    heard.call(">folded%5bUObject::FindFunction/UObject::FindFunctionChecked%5d(${heard.thing(ark_place(1, 0))},${heard.name(0x80000040u64)})")
-    heard.call(">UClass::FindFunctionByName(${heard.thing(ark_place(5, 22))},${heard.name(0x80000040u64)},${"~"})")
+    heard.call(">folded%5bUObject::FindFunction/UObject::FindFunctionChecked%5d(${heard.thing(ark_place(1, 0))},${heard.name(0x8000003eu64)})")
+    heard.call(">UClass::FindFunctionByName(${heard.thing(ark_place(5, 22))},${heard.name(0x8000003eu64)},${"~"})")
     heard.call(">TSet<TPair<FName%2cUFunction *%3e%2cTDefaultMapKeyFuncs<FName%2cUFunction *%2c0%3e%2cFDefaultSetAllocator%3e::FindId(@map AShooterPlayerController;,@stack65640;,nClientDoMultiUse;)")
     heard.call(">folded-low32(nClientDoMultiUse;)")
     heard.call(">TSizedInlineAllocator<1%2c32%2cTSizedDefaultAllocator<32%3e %3e::ForElementType<FSetElementId%3e::GetInlineElements(@map AShooterPlayerController+56;)")
@@ -8617,7 +8617,7 @@ pub fn AShooterPlayerController.client_do_multi_use(this: AShooterPlayerControll
                     } else {
                         heard.call(">AActor::ClientMultiUse(${heard.thing(v13)},${heard.thing(ark_place(1, 0))},${"${arg1}"})")
                         if arg0_at_a_actor.b_blueprint_multi_use_entries {
-                            heard.call(">UClass::FindFunctionByName(${heard.thing(ark_place(5, 0))},${heard.name(0x80000041u64)},${"${arg1.to_u32()}"})")
+                            heard.call(">UClass::FindFunctionByName(${heard.thing(ark_place(5, 0))},${heard.name(0x8000003fu64)},${"${arg1.to_u32()}"})")
                             heard.call(">TSet<TPair<FName%2cUFunction *%3e%2cTDefaultMapKeyFuncs<FName%2cUFunction *%2c0%3e%2cFDefaultSetAllocator%3e::FindId(@map AActor;,@stack69528;,nBPClientDoMultiUse;)")
                             heard.call(">folded-low32(nBPClientDoMultiUse;)")
                             heard.call(">TSizedInlineAllocator<1%2c32%2cTSizedDefaultAllocator<32%3e %3e::ForElementType<FSetElementId%3e::GetInlineElements(@map AActor+56;)")
@@ -8678,7 +8678,7 @@ pub fn AShooterPlayerController.client_do_multi_use_implementation(this: AShoote
         } else {
             heard.call(">AActor::ClientMultiUse(${heard.thing(v5)},${heard.thing(ark_place(1, 0))},${"${arg1}"})")
             if arg0_at_a_actor.b_blueprint_multi_use_entries {
-                heard.call(">UClass::FindFunctionByName(${heard.thing(ark_place(5, 0))},${heard.name(0x80000041u64)},${"${arg1.to_u32()}"})")
+                heard.call(">UClass::FindFunctionByName(${heard.thing(ark_place(5, 0))},${heard.name(0x8000003fu64)},${"${arg1.to_u32()}"})")
                 heard.call(">TSet<TPair<FName%2cUFunction *%3e%2cTDefaultMapKeyFuncs<FName%2cUFunction *%2c0%3e%2cFDefaultSetAllocator%3e::FindId(@map AActor;,@stack65640;,nBPClientDoMultiUse;)")
                 heard.call(">folded-low32(nBPClientDoMultiUse;)")
                 heard.call(">TSizedInlineAllocator<1%2c32%2cTSizedDefaultAllocator<32%3e %3e::ForElementType<FSetElementId%3e::GetInlineElements(@map AActor+56;)")
@@ -8711,8 +8711,8 @@ pub fn AShooterPlayerController.client_draw_undermesh_sphere(this: AShooterPlaye
     let v6 = v5 || (this.net_connection == 0u64)
     let v7 = this_net_connection.driver == 0u64
     let v8 = v5 || (!heard.is_a(this_player.class, "ULocalPlayer") || v5)
-    heard.call(">folded%5bUObject::FindFunction/UObject::FindFunctionChecked%5d(${heard.thing(ark_place(1, 0))},${heard.name(0x80000042u64)})")
-    heard.call(">UClass::FindFunctionByName(${heard.thing(ark_place(5, 22))},${heard.name(0x80000042u64)},${"~"})")
+    heard.call(">folded%5bUObject::FindFunction/UObject::FindFunctionChecked%5d(${heard.thing(ark_place(1, 0))},${heard.name(0x80000040u64)})")
+    heard.call(">UClass::FindFunctionByName(${heard.thing(ark_place(5, 22))},${heard.name(0x80000040u64)},${"~"})")
     heard.call(">TSet<TPair<FName%2cUFunction *%3e%2cTDefaultMapKeyFuncs<FName%2cUFunction *%2c0%3e%2cFDefaultSetAllocator%3e::FindId(@map AShooterPlayerController;,@stack65624;,nClientDrawUndermeshSphere;)")
     heard.call(">folded-low32(nClientDrawUndermeshSphere;)")
     heard.call(">TSizedInlineAllocator<1%2c32%2cTSizedDefaultAllocator<32%3e %3e::ForElementType<FSetElementId%3e::GetInlineElements(@map AShooterPlayerController+56;)")
@@ -8812,8 +8812,8 @@ pub fn AShooterPlayerController.client_finished_load_ark_items(this: AShooterPla
     let v9 = program.g_allow_actor_script_execution_in_editor || (v1 || (((this.object_flags & 0x4000u32) != 0u32) || (v5 && (v7 && ((this.player != 0u64) && !v8)))))
     let v10 = arg0 == 0u64
     let v11 = this_net_connection.driver == 0u64
-    heard.call(">folded%5bUObject::FindFunction/UObject::FindFunctionChecked%5d(${heard.thing(ark_place(1, 0))},${heard.name(0x80000043u64)})")
-    heard.call(">UClass::FindFunctionByName(${heard.thing(ark_place(5, 22))},${heard.name(0x80000043u64)},${"~"})")
+    heard.call(">folded%5bUObject::FindFunction/UObject::FindFunctionChecked%5d(${heard.thing(ark_place(1, 0))},${heard.name(0x80000041u64)})")
+    heard.call(">UClass::FindFunctionByName(${heard.thing(ark_place(5, 22))},${heard.name(0x80000041u64)},${"~"})")
     heard.call(">TSet<TPair<FName%2cUFunction *%3e%2cTDefaultMapKeyFuncs<FName%2cUFunction *%2c0%3e%2cFDefaultSetAllocator%3e::FindId(@map AShooterPlayerController;,@stack65624;,nClientFinishedLoadArkItems;)")
     heard.call(">folded-low32(nClientFinishedLoadArkItems;)")
     heard.call(">TSizedInlineAllocator<1%2c32%2cTSizedDefaultAllocator<32%3e %3e::ForElementType<FSetElementId%3e::GetInlineElements(@map AShooterPlayerController+56;)")
@@ -8952,8 +8952,8 @@ pub fn AShooterPlayerController.client_notify_admin(mut this: AShooterPlayerCont
     let v8 = v6 || (!heard.is_a(this_player.class, "ULocalPlayer") || v6)
     let v9 = program.g_allow_actor_script_execution_in_editor || (v1 || (((this.object_flags & 0x4000u32) != 0u32) || (v5 && (v7 && ((this.player != 0u64) && !v8)))))
     let v10 = this_net_connection.driver == 0u64
-    heard.call(">folded%5bUObject::FindFunction/UObject::FindFunctionChecked%5d(${heard.thing(ark_place(1, 0))},${heard.name(0x80000044u64)})")
-    heard.call(">UClass::FindFunctionByName(${heard.thing(ark_place(5, 22))},${heard.name(0x80000044u64)},${"~"})")
+    heard.call(">folded%5bUObject::FindFunction/UObject::FindFunctionChecked%5d(${heard.thing(ark_place(1, 0))},${heard.name(0x80000042u64)})")
+    heard.call(">UClass::FindFunctionByName(${heard.thing(ark_place(5, 22))},${heard.name(0x80000042u64)},${"~"})")
     heard.call(">TSet<TPair<FName%2cUFunction *%3e%2cTDefaultMapKeyFuncs<FName%2cUFunction *%2c0%3e%2cFDefaultSetAllocator%3e::FindId(@map AShooterPlayerController;,@stack65624;,nClientNotifyAdmin;)")
     heard.call(">folded-low32(nClientNotifyAdmin;)")
     heard.call(">TSizedInlineAllocator<1%2c32%2cTSizedDefaultAllocator<32%3e %3e::ForElementType<FSetElementId%3e::GetInlineElements(@map AShooterPlayerController+56;)")
@@ -9051,8 +9051,8 @@ pub fn AShooterPlayerController.client_notify_paint_finished(mut this: AShooterP
     let v8 = v6 || (!heard.is_a(this_player.class, "ULocalPlayer") || v6)
     let v9 = program.g_allow_actor_script_execution_in_editor || (v1 || (((this.object_flags & 0x4000u32) != 0u32) || (v5 && (v7 && ((this.player != 0u64) && !v8)))))
     let v10 = this_net_connection.driver == 0u64
-    heard.call(">folded%5bUObject::FindFunction/UObject::FindFunctionChecked%5d(${heard.thing(ark_place(1, 0))},${heard.name(0x80000045u64)})")
-    heard.call(">UClass::FindFunctionByName(${heard.thing(ark_place(5, 22))},${heard.name(0x80000045u64)},${"~"})")
+    heard.call(">folded%5bUObject::FindFunction/UObject::FindFunctionChecked%5d(${heard.thing(ark_place(1, 0))},${heard.name(0x80000043u64)})")
+    heard.call(">UClass::FindFunctionByName(${heard.thing(ark_place(5, 22))},${heard.name(0x80000043u64)},${"~"})")
     heard.call(">TSet<TPair<FName%2cUFunction *%3e%2cTDefaultMapKeyFuncs<FName%2cUFunction *%2c0%3e%2cFDefaultSetAllocator%3e::FindId(@map AShooterPlayerController;,@stack65624;,nClientNotifyPaintFinished;)")
     heard.call(">folded-low32(nClientNotifyPaintFinished;)")
     heard.call(">TSizedInlineAllocator<1%2c32%2cTSizedDefaultAllocator<32%3e %3e::ForElementType<FSetElementId%3e::GetInlineElements(@map AShooterPlayerController+56;)")
@@ -9158,8 +9158,8 @@ pub fn AShooterPlayerController.client_notify_torpidity_increase(this: AShooterP
     let v9 = program.g_allow_actor_script_execution_in_editor || (v1 || (((this.object_flags & 0x4000u32) != 0u32) || (v5 && (v7 && ((this.player != 0u64) && !v8)))))
     let v10 = this.my_hud == 0u64
     let v11 = this_net_connection.driver == 0u64
-    heard.call(">folded%5bUObject::FindFunction/UObject::FindFunctionChecked%5d(${heard.thing(ark_place(1, 0))},${heard.name(0x80000046u64)})")
-    heard.call(">UClass::FindFunctionByName(${heard.thing(ark_place(5, 22))},${heard.name(0x80000046u64)},${"~"})")
+    heard.call(">folded%5bUObject::FindFunction/UObject::FindFunctionChecked%5d(${heard.thing(ark_place(1, 0))},${heard.name(0x80000044u64)})")
+    heard.call(">UClass::FindFunctionByName(${heard.thing(ark_place(5, 22))},${heard.name(0x80000044u64)},${"~"})")
     heard.call(">TSet<TPair<FName%2cUFunction *%3e%2cTDefaultMapKeyFuncs<FName%2cUFunction *%2c0%3e%2cFDefaultSetAllocator%3e::FindId(@map AShooterPlayerController;,@stack65624;,nClientNotifyTorpidityIncrease;)")
     heard.call(">folded-low32(nClientNotifyTorpidityIncrease;)")
     heard.call(">TSizedInlineAllocator<1%2c32%2cTSizedDefaultAllocator<32%3e %3e::ForElementType<FSetElementId%3e::GetInlineElements(@map AShooterPlayerController+56;)")
@@ -9291,8 +9291,8 @@ pub fn AShooterPlayerController.client_play_local_sound(this: AShooterPlayerCont
     let v18 = v17.wrapping_add(2756u64)
     let v19 = this_outer_owning_world.world_type == 1u8
     let v20 = program.g_engine == 0u64
-    heard.call(">folded%5bUObject::FindFunction/UObject::FindFunctionChecked%5d(${heard.thing(ark_place(1, 0))},${heard.name(0x80000047u64)})")
-    heard.call(">UClass::FindFunctionByName(${heard.thing(ark_place(5, 22))},${heard.name(0x80000047u64)},${"~"})")
+    heard.call(">folded%5bUObject::FindFunction/UObject::FindFunctionChecked%5d(${heard.thing(ark_place(1, 0))},${heard.name(0x80000045u64)})")
+    heard.call(">UClass::FindFunctionByName(${heard.thing(ark_place(5, 22))},${heard.name(0x80000045u64)},${"~"})")
     heard.call(">TSet<TPair<FName%2cUFunction *%3e%2cTDefaultMapKeyFuncs<FName%2cUFunction *%2c0%3e%2cFDefaultSetAllocator%3e::FindId(@map AShooterPlayerController;,@stack65640;,nClientPlayLocalSound;)")
     heard.call(">folded-low32(nClientPlayLocalSound;)")
     heard.call(">TSizedInlineAllocator<1%2c32%2cTSizedDefaultAllocator<32%3e %3e::ForElementType<FSetElementId%3e::GetInlineElements(@map AShooterPlayerController+56;)")
@@ -9759,8 +9759,8 @@ pub fn AShooterPlayerController.client_reset_respawning_flag(mut this: AShooterP
     let v9 = program.g_allow_actor_script_execution_in_editor || (v1 || (((this.object_flags & 0x4000u32) != 0u32) || (v5 && (v7 && ((this.player != 0u64) && !v8)))))
     let v10 = (this_outer_owning_world_persistent_level_actors_items_data_each_at.get_cloned(0u64) ?? APrimalWorldSettings {}).first_spawn_not_targetable_for_time
     let v11 = this_net_connection.driver == 0u64
-    heard.call(">folded%5bUObject::FindFunction/UObject::FindFunctionChecked%5d(${heard.thing(ark_place(1, 0))},${heard.name(0x80000049u64)})")
-    heard.call(">UClass::FindFunctionByName(${heard.thing(ark_place(5, 22))},${heard.name(0x80000049u64)},${"~"})")
+    heard.call(">folded%5bUObject::FindFunction/UObject::FindFunctionChecked%5d(${heard.thing(ark_place(1, 0))},${heard.name(0x80000046u64)})")
+    heard.call(">UClass::FindFunctionByName(${heard.thing(ark_place(5, 22))},${heard.name(0x80000046u64)},${"~"})")
     heard.call(">TSet<TPair<FName%2cUFunction *%3e%2cTDefaultMapKeyFuncs<FName%2cUFunction *%2c0%3e%2cFDefaultSetAllocator%3e::FindId(@map AShooterPlayerController;,@stack65624;,nClientResetRespawningFlag;)")
     heard.call(">folded-low32(nClientResetRespawningFlag;)")
     heard.call(">TSizedInlineAllocator<1%2c32%2cTSizedDefaultAllocator<32%3e %3e::ForElementType<FSetElementId%3e::GetInlineElements(@map AShooterPlayerController+56;)")
@@ -9878,8 +9878,8 @@ pub fn AShooterPlayerController.client_set_personal_dino_tame_count(mut this: AS
     let v8 = v6 || (!heard.is_a(this_player.class, "ULocalPlayer") || v6)
     let v9 = program.g_allow_actor_script_execution_in_editor || (v1 || (((this.object_flags & 0x4000u32) != 0u32) || (v5 && (v7 && ((this.player != 0u64) && !v8)))))
     let v10 = this_net_connection.driver == 0u64
-    heard.call(">folded%5bUObject::FindFunction/UObject::FindFunctionChecked%5d(${heard.thing(ark_place(1, 0))},${heard.name(0x8000004au64)})")
-    heard.call(">UClass::FindFunctionByName(${heard.thing(ark_place(5, 22))},${heard.name(0x8000004au64)},${"~"})")
+    heard.call(">folded%5bUObject::FindFunction/UObject::FindFunctionChecked%5d(${heard.thing(ark_place(1, 0))},${heard.name(0x80000047u64)})")
+    heard.call(">UClass::FindFunctionByName(${heard.thing(ark_place(5, 22))},${heard.name(0x80000047u64)},${"~"})")
     heard.call(">TSet<TPair<FName%2cUFunction *%3e%2cTDefaultMapKeyFuncs<FName%2cUFunction *%2c0%3e%2cFDefaultSetAllocator%3e::FindId(@map AShooterPlayerController;,@stack65624;,nClientSetPersonalDinoTameCount;)")
     heard.call(">folded-low32(nClientSetPersonalDinoTameCount;)")
     heard.call(">TSizedInlineAllocator<1%2c32%2cTSizedDefaultAllocator<32%3e %3e::ForElementType<FSetElementId%3e::GetInlineElements(@map AShooterPlayerController+56;)")
@@ -9988,8 +9988,8 @@ pub fn AShooterPlayerController.client_start_receiving_tribe_log(mut this: AShoo
     let v10 = was_current_tribe_log_room == 0i32
     let v11 = this.current_tribe_log_data == 0u64
     let v12 = this_net_connection.driver == 0u64
-    heard.call(">folded%5bUObject::FindFunction/UObject::FindFunctionChecked%5d(${heard.thing(ark_place(1, 0))},${heard.name(0x8000004bu64)})")
-    heard.call(">UClass::FindFunctionByName(${heard.thing(ark_place(5, 22))},${heard.name(0x8000004bu64)},${"~"})")
+    heard.call(">folded%5bUObject::FindFunction/UObject::FindFunctionChecked%5d(${heard.thing(ark_place(1, 0))},${heard.name(0x80000048u64)})")
+    heard.call(">UClass::FindFunctionByName(${heard.thing(ark_place(5, 22))},${heard.name(0x80000048u64)},${"~"})")
     heard.call(">TSet<TPair<FName%2cUFunction *%3e%2cTDefaultMapKeyFuncs<FName%2cUFunction *%2c0%3e%2cFDefaultSetAllocator%3e::FindId(@map AShooterPlayerController;,@stack65624;,nClientStartReceivingTribeLog;)")
     heard.call(">folded-low32(nClientStartReceivingTribeLog;)")
     heard.call(">TSizedInlineAllocator<1%2c32%2cTSizedDefaultAllocator<32%3e %3e::ForElementType<FSetElementId%3e::GetInlineElements(@map AShooterPlayerController+56;)")
@@ -10158,8 +10158,8 @@ pub fn AShooterPlayerController.client_stop_local_sound(this: AShooterPlayerCont
     let v7 = this_net_connection.driver == 0u64
     let v8 = v5 || (!heard.is_a(this_player.class, "ULocalPlayer") || v5)
     let v9 = this.pawn.wrapping_add(1080u64)
-    heard.call(">folded%5bUObject::FindFunction/UObject::FindFunctionChecked%5d(${heard.thing(ark_place(1, 0))},${heard.name(0x8000004cu64)})")
-    heard.call(">UClass::FindFunctionByName(${heard.thing(ark_place(5, 22))},${heard.name(0x8000004cu64)},${"~"})")
+    heard.call(">folded%5bUObject::FindFunction/UObject::FindFunctionChecked%5d(${heard.thing(ark_place(1, 0))},${heard.name(0x80000049u64)})")
+    heard.call(">UClass::FindFunctionByName(${heard.thing(ark_place(5, 22))},${heard.name(0x80000049u64)},${"~"})")
     heard.call(">TSet<TPair<FName%2cUFunction *%3e%2cTDefaultMapKeyFuncs<FName%2cUFunction *%2c0%3e%2cFDefaultSetAllocator%3e::FindId(@map AShooterPlayerController;,@stack65624;,nClientStopLocalSound;)")
     heard.call(">folded-low32(nClientStopLocalSound;)")
     heard.call(">TSizedInlineAllocator<1%2c32%2cTSizedDefaultAllocator<32%3e %3e::ForElementType<FSetElementId%3e::GetInlineElements(@map AShooterPlayerController+56;)")
@@ -10354,8 +10354,8 @@ pub fn AShooterPlayerController.client_update_item_durability(this: AShooterPlay
     let v9 = program.g_allow_actor_script_execution_in_editor || (v1 || (((this.object_flags & 0x4000u32) != 0u32) || (v5 && (v7 && ((this.player != 0u64) && !v8)))))
     let v10 = arg0 == 0u64
     let v11 = this_net_connection.driver == 0u64
-    heard.call(">folded%5bUObject::FindFunction/UObject::FindFunctionChecked%5d(${heard.thing(ark_place(1, 0))},${heard.name(0x8000004du64)})")
-    heard.call(">UClass::FindFunctionByName(${heard.thing(ark_place(5, 22))},${heard.name(0x8000004du64)},${"~"})")
+    heard.call(">folded%5bUObject::FindFunction/UObject::FindFunctionChecked%5d(${heard.thing(ark_place(1, 0))},${heard.name(0x8000004au64)})")
+    heard.call(">UClass::FindFunctionByName(${heard.thing(ark_place(5, 22))},${heard.name(0x8000004au64)},${"~"})")
     heard.call(">TSet<TPair<FName%2cUFunction *%3e%2cTDefaultMapKeyFuncs<FName%2cUFunction *%2c0%3e%2cFDefaultSetAllocator%3e::FindId(@map AShooterPlayerController;,@stack65640;,nClientUpdateItemDurability;)")
     heard.call(">folded-low32(nClientUpdateItemDurability;)")
     heard.call(">TSizedInlineAllocator<1%2c32%2cTSizedDefaultAllocator<32%3e %3e::ForElementType<FSetElementId%3e::GetInlineElements(@map AShooterPlayerController+56;)")
@@ -10611,8 +10611,8 @@ pub fn AShooterPlayerController.client_update_item_weapon_clip_ammo(this: AShoot
     let v9 = program.g_allow_actor_script_execution_in_editor || (v1 || (((this.object_flags & 0x4000u32) != 0u32) || (v5 && (v7 && ((this.player != 0u64) && !v8)))))
     let v10 = arg0 == 0u64
     let v11 = this_net_connection.driver == 0u64
-    heard.call(">folded%5bUObject::FindFunction/UObject::FindFunctionChecked%5d(${heard.thing(ark_place(1, 0))},${heard.name(0x8000004eu64)})")
-    heard.call(">UClass::FindFunctionByName(${heard.thing(ark_place(5, 22))},${heard.name(0x8000004eu64)},${"~"})")
+    heard.call(">folded%5bUObject::FindFunction/UObject::FindFunctionChecked%5d(${heard.thing(ark_place(1, 0))},${heard.name(0x8000004bu64)})")
+    heard.call(">UClass::FindFunctionByName(${heard.thing(ark_place(5, 22))},${heard.name(0x8000004bu64)},${"~"})")
     heard.call(">TSet<TPair<FName%2cUFunction *%3e%2cTDefaultMapKeyFuncs<FName%2cUFunction *%2c0%3e%2cFDefaultSetAllocator%3e::FindId(@map AShooterPlayerController;,@stack65640;,nClientUpdateItemWeaponClipAmmo;)")
     heard.call(">folded-low32(nClientUpdateItemWeaponClipAmmo;)")
     heard.call(">TSizedInlineAllocator<1%2c32%2cTSizedDefaultAllocator<32%3e %3e::ForElementType<FSetElementId%3e::GetInlineElements(@map AShooterPlayerController+56;)")
@@ -10745,16 +10745,16 @@ pub fn AShooterPlayerController.client_update_item_weapon_clip_ammo(this: AShoot
                     if !v39 {
                         heard.call(">AActor::GetWorld(${heard.thing(ark_place(1, 0))})")
                         heard.call(">UPrimalItem::ClientUpdatedWeaponClipAmmo(${heard.thing(v34)})")
-                        heard.call(">folded%5bUObject::FindFunction/UObject::FindFunctionChecked%5d(${heard.thing(v34)},${heard.name(0x8000004fu64)})")
+                        heard.call(">folded%5bUObject::FindFunction/UObject::FindFunctionChecked%5d(${heard.thing(v34)},${heard.name(0x8000004cu64)})")
                         if program.g_world_is_save_game {
                             if v26 {
-                                heard.call(">UClass::FindFunctionByName(${heard.thing(ark_place(5, 24))},${heard.name(0x8000004fu64)},${"~"})")
+                                heard.call(">UClass::FindFunctionByName(${heard.thing(ark_place(5, 24))},${heard.name(0x8000004cu64)},${"~"})")
                                 heard.call(">TSet<TPair<FName%2cUFunction *%3e%2cTDefaultMapKeyFuncs<FName%2cUFunction *%2c0%3e%2cFDefaultSetAllocator%3e::FindId(@map UPrimalItem;,@stack69608;,nClientUpdatedWeaponClipAmmo;)")
                                 heard.call(">folded-low32(nClientUpdatedWeaponClipAmmo;)")
                                 heard.call(">TSizedInlineAllocator<1%2c32%2cTSizedDefaultAllocator<32%3e %3e::ForElementType<FSetElementId%3e::GetInlineElements(@map UPrimalItem+56;)")
                                 heard.call(">folded%5bTArray<FKey%2cTSizedDefaultAllocator<32%3e %3e::DebugGet/+61%5d(@map UPrimalItem;,103)")
                             } else {
-                                heard.call(">UClass::FindFunctionByName(${heard.thing(ark_place(5, 24))},${heard.name(0x8000004fu64)},${"~"})")
+                                heard.call(">UClass::FindFunctionByName(${heard.thing(ark_place(5, 24))},${heard.name(0x8000004cu64)},${"~"})")
                                 heard.call(">TSet<TPair<FName%2cUFunction *%3e%2cTDefaultMapKeyFuncs<FName%2cUFunction *%2c0%3e%2cFDefaultSetAllocator%3e::FindId(@map UPrimalItem;,@stack69608;,nClientUpdatedWeaponClipAmmo;)")
                                 heard.call(">folded-low32(nClientUpdatedWeaponClipAmmo;)")
                                 heard.call(">TSizedInlineAllocator<1%2c32%2cTSizedDefaultAllocator<32%3e %3e::ForElementType<FSetElementId%3e::GetInlineElements(@map UPrimalItem+56;)")
@@ -10762,13 +10762,13 @@ pub fn AShooterPlayerController.client_update_item_weapon_clip_ammo(this: AShoot
                             }
                         } else {
                             if v30 {
-                                heard.call(">UClass::FindFunctionByName(${heard.thing(ark_place(5, 24))},${heard.name(0x8000004fu64)},${"~"})")
+                                heard.call(">UClass::FindFunctionByName(${heard.thing(ark_place(5, 24))},${heard.name(0x8000004cu64)},${"~"})")
                                 heard.call(">TSet<TPair<FName%2cUFunction *%3e%2cTDefaultMapKeyFuncs<FName%2cUFunction *%2c0%3e%2cFDefaultSetAllocator%3e::FindId(@map UPrimalItem;,@stack69608;,nClientUpdatedWeaponClipAmmo;)")
                                 heard.call(">folded-low32(nClientUpdatedWeaponClipAmmo;)")
                                 heard.call(">TSizedInlineAllocator<1%2c32%2cTSizedDefaultAllocator<32%3e %3e::ForElementType<FSetElementId%3e::GetInlineElements(@map UPrimalItem+56;)")
                                 heard.call(">folded%5bTArray<FKey%2cTSizedDefaultAllocator<32%3e %3e::DebugGet/+61%5d(@map UPrimalItem;,103)")
                             } else {
-                                heard.call(">UClass::FindFunctionByName(${heard.thing(ark_place(5, 24))},${heard.name(0x8000004fu64)},${"~"})")
+                                heard.call(">UClass::FindFunctionByName(${heard.thing(ark_place(5, 24))},${heard.name(0x8000004cu64)},${"~"})")
                                 heard.call(">TSet<TPair<FName%2cUFunction *%3e%2cTDefaultMapKeyFuncs<FName%2cUFunction *%2c0%3e%2cFDefaultSetAllocator%3e::FindId(@map UPrimalItem;,@stack69608;,nClientUpdatedWeaponClipAmmo;)")
                                 heard.call(">folded-low32(nClientUpdatedWeaponClipAmmo;)")
                                 heard.call(">TSizedInlineAllocator<1%2c32%2cTSizedDefaultAllocator<32%3e %3e::ForElementType<FSetElementId%3e::GetInlineElements(@map UPrimalItem+56;)")
@@ -10896,16 +10896,16 @@ pub fn AShooterPlayerController.client_update_item_weapon_clip_ammo_implementati
         if !v29 {
             heard.call(">AActor::GetWorld(${heard.thing(ark_place(1, 0))})")
             heard.call(">UPrimalItem::ClientUpdatedWeaponClipAmmo(${heard.thing(v24)})")
-            heard.call(">folded%5bUObject::FindFunction/UObject::FindFunctionChecked%5d(${heard.thing(v24)},${heard.name(0x8000004fu64)})")
+            heard.call(">folded%5bUObject::FindFunction/UObject::FindFunctionChecked%5d(${heard.thing(v24)},${heard.name(0x8000004cu64)})")
             if program.g_world_is_save_game {
                 if v16 {
-                    heard.call(">UClass::FindFunctionByName(${heard.thing(ark_place(5, 24))},${heard.name(0x8000004fu64)},${"~"})")
+                    heard.call(">UClass::FindFunctionByName(${heard.thing(ark_place(5, 24))},${heard.name(0x8000004cu64)},${"~"})")
                     heard.call(">TSet<TPair<FName%2cUFunction *%3e%2cTDefaultMapKeyFuncs<FName%2cUFunction *%2c0%3e%2cFDefaultSetAllocator%3e::FindId(@map UPrimalItem;,@stack65704;,nClientUpdatedWeaponClipAmmo;)")
                     heard.call(">folded-low32(nClientUpdatedWeaponClipAmmo;)")
                     heard.call(">TSizedInlineAllocator<1%2c32%2cTSizedDefaultAllocator<32%3e %3e::ForElementType<FSetElementId%3e::GetInlineElements(@map UPrimalItem+56;)")
                     heard.call(">folded%5bTArray<FKey%2cTSizedDefaultAllocator<32%3e %3e::DebugGet/+61%5d(@map UPrimalItem;,103)")
                 } else {
-                    heard.call(">UClass::FindFunctionByName(${heard.thing(ark_place(5, 24))},${heard.name(0x8000004fu64)},${"~"})")
+                    heard.call(">UClass::FindFunctionByName(${heard.thing(ark_place(5, 24))},${heard.name(0x8000004cu64)},${"~"})")
                     heard.call(">TSet<TPair<FName%2cUFunction *%3e%2cTDefaultMapKeyFuncs<FName%2cUFunction *%2c0%3e%2cFDefaultSetAllocator%3e::FindId(@map UPrimalItem;,@stack65704;,nClientUpdatedWeaponClipAmmo;)")
                     heard.call(">folded-low32(nClientUpdatedWeaponClipAmmo;)")
                     heard.call(">TSizedInlineAllocator<1%2c32%2cTSizedDefaultAllocator<32%3e %3e::ForElementType<FSetElementId%3e::GetInlineElements(@map UPrimalItem+56;)")
@@ -10913,13 +10913,13 @@ pub fn AShooterPlayerController.client_update_item_weapon_clip_ammo_implementati
                 }
             } else {
                 if v20 {
-                    heard.call(">UClass::FindFunctionByName(${heard.thing(ark_place(5, 24))},${heard.name(0x8000004fu64)},${"~"})")
+                    heard.call(">UClass::FindFunctionByName(${heard.thing(ark_place(5, 24))},${heard.name(0x8000004cu64)},${"~"})")
                     heard.call(">TSet<TPair<FName%2cUFunction *%3e%2cTDefaultMapKeyFuncs<FName%2cUFunction *%2c0%3e%2cFDefaultSetAllocator%3e::FindId(@map UPrimalItem;,@stack65704;,nClientUpdatedWeaponClipAmmo;)")
                     heard.call(">folded-low32(nClientUpdatedWeaponClipAmmo;)")
                     heard.call(">TSizedInlineAllocator<1%2c32%2cTSizedDefaultAllocator<32%3e %3e::ForElementType<FSetElementId%3e::GetInlineElements(@map UPrimalItem+56;)")
                     heard.call(">folded%5bTArray<FKey%2cTSizedDefaultAllocator<32%3e %3e::DebugGet/+61%5d(@map UPrimalItem;,103)")
                 } else {
-                    heard.call(">UClass::FindFunctionByName(${heard.thing(ark_place(5, 24))},${heard.name(0x8000004fu64)},${"~"})")
+                    heard.call(">UClass::FindFunctionByName(${heard.thing(ark_place(5, 24))},${heard.name(0x8000004cu64)},${"~"})")
                     heard.call(">TSet<TPair<FName%2cUFunction *%3e%2cTDefaultMapKeyFuncs<FName%2cUFunction *%2c0%3e%2cFDefaultSetAllocator%3e::FindId(@map UPrimalItem;,@stack65704;,nClientUpdatedWeaponClipAmmo;)")
                     heard.call(">folded-low32(nClientUpdatedWeaponClipAmmo;)")
                     heard.call(">TSizedInlineAllocator<1%2c32%2cTSizedDefaultAllocator<32%3e %3e::ForElementType<FSetElementId%3e::GetInlineElements(@map UPrimalItem+56;)")
@@ -10977,8 +10977,8 @@ pub fn AShooterPlayerController.client_receive_ping(this: AShooterPlayerControll
     let v7 = this_net_connection.driver == 0u64
     let v8 = v5 || (!heard.is_a(this_player.class, "ULocalPlayer") || v5)
     heard.call(">FReplicatePingData::FReplicatePingData(${"@stack65600;"})")
-    heard.call(">folded%5bUObject::FindFunction/UObject::FindFunctionChecked%5d(${heard.thing(ark_place(1, 0))},${heard.name(0x80000050u64)})")
-    heard.call(">UClass::FindFunctionByName(${heard.thing(ark_place(5, 22))},${heard.name(0x80000050u64)},${"~"})")
+    heard.call(">folded%5bUObject::FindFunction/UObject::FindFunctionChecked%5d(${heard.thing(ark_place(1, 0))},${heard.name(0x8000004du64)})")
+    heard.call(">UClass::FindFunctionByName(${heard.thing(ark_place(5, 22))},${heard.name(0x8000004du64)},${"~"})")
     heard.call(">TSet<TPair<FName%2cUFunction *%3e%2cTDefaultMapKeyFuncs<FName%2cUFunction *%2c0%3e%2cFDefaultSetAllocator%3e::FindId(@map AShooterPlayerController;,@stack65672;,nClient_ReceivePing;)")
     heard.call(">folded-low32(nClient_ReceivePing;)")
     heard.call(">TSizedInlineAllocator<1%2c32%2cTSizedDefaultAllocator<32%3e %3e::ForElementType<FSetElementId%3e::GetInlineElements(@map AShooterPlayerController+56;)")
@@ -11072,8 +11072,8 @@ pub fn AShooterPlayerController.client_receive_ping_response(this: AShooterPlaye
     let v7 = this_net_connection.driver == 0u64
     let v8 = v5 || (!heard.is_a(this_player.class, "ULocalPlayer") || v5)
     heard.call(">FReplicatePingData::FReplicatePingData(${"@stack65616;"})")
-    heard.call(">folded%5bUObject::FindFunction/UObject::FindFunctionChecked%5d(${heard.thing(ark_place(1, 0))},${heard.name(0x80000051u64)})")
-    heard.call(">UClass::FindFunctionByName(${heard.thing(ark_place(5, 22))},${heard.name(0x80000051u64)},${"~"})")
+    heard.call(">folded%5bUObject::FindFunction/UObject::FindFunctionChecked%5d(${heard.thing(ark_place(1, 0))},${heard.name(0x8000004eu64)})")
+    heard.call(">UClass::FindFunctionByName(${heard.thing(ark_place(5, 22))},${heard.name(0x8000004eu64)},${"~"})")
     heard.call(">TSet<TPair<FName%2cUFunction *%3e%2cTDefaultMapKeyFuncs<FName%2cUFunction *%2c0%3e%2cFDefaultSetAllocator%3e::FindId(@map AShooterPlayerController;,@stack65688;,nClient_ReceivePingResponse;)")
     heard.call(">folded-low32(nClient_ReceivePingResponse;)")
     heard.call(">TSizedInlineAllocator<1%2c32%2cTSizedDefaultAllocator<32%3e %3e::ForElementType<FSetElementId%3e::GetInlineElements(@map AShooterPlayerController+56;)")
@@ -11179,8 +11179,8 @@ pub fn AShooterPlayerController.rpc_stay_alive(this: AShooterPlayerController, p
     let v7 = v6 || (this.net_connection == 0u64)
     let v8 = this_net_connection.driver == 0u64
     let v9 = v6 || (!heard.is_a(this_player.class, "ULocalPlayer") || v6)
-    heard.call(">folded%5bUObject::FindFunction/UObject::FindFunctionChecked%5d(${heard.thing(ark_place(1, 0))},${heard.name(0x80000052u64)})")
-    heard.call(">UClass::FindFunctionByName(${heard.thing(ark_place(5, 22))},${heard.name(0x80000052u64)},${"~"})")
+    heard.call(">folded%5bUObject::FindFunction/UObject::FindFunctionChecked%5d(${heard.thing(ark_place(1, 0))},${heard.name(0x8000004fu64)})")
+    heard.call(">UClass::FindFunctionByName(${heard.thing(ark_place(5, 22))},${heard.name(0x8000004fu64)},${"~"})")
     heard.call(">TSet<TPair<FName%2cUFunction *%3e%2cTDefaultMapKeyFuncs<FName%2cUFunction *%2c0%3e%2cFDefaultSetAllocator%3e::FindId(@map AShooterPlayerController;,@stack65624;,nRPCStayAlive;)")
     heard.call(">folded-low32(nRPCStayAlive;)")
     heard.call(">TSizedInlineAllocator<1%2c32%2cTSizedDefaultAllocator<32%3e %3e::ForElementType<FSetElementId%3e::GetInlineElements(@map AShooterPlayerController+56;)")
@@ -11243,8 +11243,8 @@ pub fn AShooterPlayerController.rpc_stay_alive(this: AShooterPlayerController, p
                 heard.call(">AShooterPlayerController::execRPCStayAlive(${heard.thing(ark_place(1, 0))},${"@stack65848;"},${"@no result;"})")
                 heard.call(">AShooterPlayerController::RPCStayAlive_Implementation(${heard.thing(ark_place(1, 0))})")
                 heard.call(">AShooterPlayerController::ServerStayAlive(${heard.thing(ark_place(1, 0))})")
-                heard.call(">folded%5bUObject::FindFunction/UObject::FindFunctionChecked%5d(${heard.thing(ark_place(1, 0))},${heard.name(0x80000053u64)})")
-                heard.call(">UClass::FindFunctionByName(${heard.thing(ark_place(5, 22))},${heard.name(0x80000053u64)},${"~"})")
+                heard.call(">folded%5bUObject::FindFunction/UObject::FindFunctionChecked%5d(${heard.thing(ark_place(1, 0))},${heard.name(0x80000050u64)})")
+                heard.call(">UClass::FindFunctionByName(${heard.thing(ark_place(5, 22))},${heard.name(0x80000050u64)},${"~"})")
                 heard.call(">TSet<TPair<FName%2cUFunction *%3e%2cTDefaultMapKeyFuncs<FName%2cUFunction *%2c0%3e%2cFDefaultSetAllocator%3e::FindId(@map AShooterPlayerController;,@stack69448;,nServerStayAlive;)")
                 heard.call(">folded-low32(nServerStayAlive;)")
                 heard.call(">TSizedInlineAllocator<1%2c32%2cTSizedDefaultAllocator<32%3e %3e::ForElementType<FSetElementId%3e::GetInlineElements(@map AShooterPlayerController+56;)")
@@ -11297,8 +11297,8 @@ pub fn AShooterPlayerController.rpc_stay_alive_implementation(this: AShooterPlay
     let v2 = ((this.object_flags & 0x10u32) != 0u32) && !program.g_is_garbage_collecting
     let v3 = if program.g_allow_actor_script_execution_in_editor { !program.g_is_garbage_collecting } else { v2 }
     heard.call(">AShooterPlayerController::ServerStayAlive(${heard.thing(ark_place(1, 0))})")
-    heard.call(">folded%5bUObject::FindFunction/UObject::FindFunctionChecked%5d(${heard.thing(ark_place(1, 0))},${heard.name(0x80000053u64)})")
-    heard.call(">UClass::FindFunctionByName(${heard.thing(ark_place(5, 22))},${heard.name(0x80000053u64)},${"~"})")
+    heard.call(">folded%5bUObject::FindFunction/UObject::FindFunctionChecked%5d(${heard.thing(ark_place(1, 0))},${heard.name(0x80000050u64)})")
+    heard.call(">UClass::FindFunctionByName(${heard.thing(ark_place(5, 22))},${heard.name(0x80000050u64)},${"~"})")
     heard.call(">TSet<TPair<FName%2cUFunction *%3e%2cTDefaultMapKeyFuncs<FName%2cUFunction *%2c0%3e%2cFDefaultSetAllocator%3e::FindId(@map AShooterPlayerController;,@stack65672;,nServerStayAlive;)")
     heard.call(">folded-low32(nServerStayAlive;)")
     heard.call(">TSizedInlineAllocator<1%2c32%2cTSizedDefaultAllocator<32%3e %3e::ForElementType<FSetElementId%3e::GetInlineElements(@map AShooterPlayerController+56;)")
@@ -11361,8 +11361,8 @@ pub fn AShooterPlayerState.broadcast_death(this: AShooterPlayerState, arg0: u64,
     let v2 = ((this.object_flags & 0x10u32) != 0u32) || (v1 || (this_outer.owning_world == 0u64))
     let v3 = ((this.object_flags & 0x10u32) != 0u32) && !program.g_is_garbage_collecting
     let v4 = if program.g_allow_actor_script_execution_in_editor { !program.g_is_garbage_collecting } else { v3 }
-    heard.call(">folded%5bUObject::FindFunction/UObject::FindFunctionChecked%5d(${heard.thing(ark_place(1, 0))},${heard.name(0x80000055u64)})")
-    heard.call(">UClass::FindFunctionByName(${heard.thing(ark_place(5, 28))},${heard.name(0x80000055u64)},${"~"})")
+    heard.call(">folded%5bUObject::FindFunction/UObject::FindFunctionChecked%5d(${heard.thing(ark_place(1, 0))},${heard.name(0x80000052u64)})")
+    heard.call(">UClass::FindFunctionByName(${heard.thing(ark_place(5, 27))},${heard.name(0x80000052u64)},${"~"})")
     heard.call(">TSet<TPair<FName%2cUFunction *%3e%2cTDefaultMapKeyFuncs<FName%2cUFunction *%2c0%3e%2cFDefaultSetAllocator%3e::FindId(@map AShooterPlayerState;,@stack65640;,nBroadcastDeath;)")
     heard.call(">folded-low32(nBroadcastDeath;)")
     heard.call(">TSizedInlineAllocator<1%2c32%2cTSizedDefaultAllocator<32%3e %3e::ForElementType<FSetElementId%3e::GetInlineElements(@map AShooterPlayerState+56;)")
@@ -12181,8 +12181,8 @@ pub fn AShooterWeapon.client_set_clip_ammo(mut this: AShooterWeapon, arg0: i32, 
     let v7 = this.associated_primal_item == 0u64
     let v8 = this.owner == 0u64
     let v9 = this_owner.owner == 0u64
-    heard.call(">folded%5bUObject::FindFunction/UObject::FindFunctionChecked%5d(${heard.thing(ark_place(1, 0))},${heard.name(0x80000057u64)})")
-    heard.call(">UClass::FindFunctionByName(${heard.thing(ark_place(5, 30))},${heard.name(0x80000057u64)},${"~"})")
+    heard.call(">folded%5bUObject::FindFunction/UObject::FindFunctionChecked%5d(${heard.thing(ark_place(1, 0))},${heard.name(0x80000053u64)})")
+    heard.call(">UClass::FindFunctionByName(${heard.thing(ark_place(5, 28))},${heard.name(0x80000053u64)},${"~"})")
     heard.call(">TSet<TPair<FName%2cUFunction *%3e%2cTDefaultMapKeyFuncs<FName%2cUFunction *%2c0%3e%2cFDefaultSetAllocator%3e::FindId(@map AShooterWeapon;,@stack65640;,nClientSetClipAmmo;)")
     heard.call(">folded-low32(nClientSetClipAmmo;)")
     heard.call(">TSizedInlineAllocator<1%2c32%2cTSizedDefaultAllocator<32%3e %3e::ForElementType<FSetElementId%3e::GetInlineElements(@map AShooterWeapon+56;)")
@@ -12345,8 +12345,8 @@ pub fn AShooterWeapon.client_spawn_melee_effects(this: AShooterWeapon, arg0: FVe
     let v1 = ((this.object_flags & 0x10u32) != 0u32) || ((((this_outer.object_flags & 0x100u32) != 0u32) || ((this_outer.object_flags & 0x8000u32) != 0u32)) || (this_outer.owning_world == 0u64))
     let v2 = ((this.object_flags & 0x10u32) != 0u32) && !program.g_is_garbage_collecting
     let v3 = if program.g_allow_actor_script_execution_in_editor { !program.g_is_garbage_collecting } else { v2 }
-    heard.call(">folded%5bUObject::FindFunction/UObject::FindFunctionChecked%5d(${heard.thing(ark_place(1, 0))},${heard.name(0x80000058u64)})")
-    heard.call(">UClass::FindFunctionByName(${heard.thing(ark_place(5, 30))},${heard.name(0x80000058u64)},${"~"})")
+    heard.call(">folded%5bUObject::FindFunction/UObject::FindFunctionChecked%5d(${heard.thing(ark_place(1, 0))},${heard.name(0x80000054u64)})")
+    heard.call(">UClass::FindFunctionByName(${heard.thing(ark_place(5, 28))},${heard.name(0x80000054u64)},${"~"})")
     heard.call(">TSet<TPair<FName%2cUFunction *%3e%2cTDefaultMapKeyFuncs<FName%2cUFunction *%2c0%3e%2cFDefaultSetAllocator%3e::FindId(@map AShooterWeapon;,@stack65656;,nClientSpawnMeleeEffects;)")
     heard.call(">folded-low32(nClientSpawnMeleeEffects;)")
     heard.call(">TSizedInlineAllocator<1%2c32%2cTSizedDefaultAllocator<32%3e %3e::ForElementType<FSetElementId%3e::GetInlineElements(@map AShooterWeapon+56;)")
@@ -12414,8 +12414,8 @@ pub fn AShooterWeapon_Activated.client_activate_weapon(mut this: AShooterWeapon_
     let v6 = this_my_pawn.controller == 0u64
     let v7 = this_my_pawn_controller.remote_role == 2u8
     let v8 = if arg0 { 1u8 } else { 0u8 }
-    heard.call(">folded%5bUObject::FindFunction/UObject::FindFunctionChecked%5d(${heard.thing(ark_place(1, 0))},${heard.name(0x80000059u64)})")
-    heard.call(">UClass::FindFunctionByName(${heard.thing(ark_place(5, 31))},${heard.name(0x80000059u64)},${"~"})")
+    heard.call(">folded%5bUObject::FindFunction/UObject::FindFunctionChecked%5d(${heard.thing(ark_place(1, 0))},${heard.name(0x80000055u64)})")
+    heard.call(">UClass::FindFunctionByName(${heard.thing(ark_place(5, 29))},${heard.name(0x80000055u64)},${"~"})")
     heard.call(">TSet<TPair<FName%2cUFunction *%3e%2cTDefaultMapKeyFuncs<FName%2cUFunction *%2c0%3e%2cFDefaultSetAllocator%3e::FindId(@map AShooterWeapon_Activated;,@stack65624;,nClientActivateWeapon;)")
     heard.call(">folded-low32(nClientActivateWeapon;)")
     heard.call(">TSizedInlineAllocator<1%2c32%2cTSizedDefaultAllocator<32%3e %3e::ForElementType<FSetElementId%3e::GetInlineElements(@map AShooterWeapon_Activated+56;)")
@@ -12524,8 +12524,8 @@ pub fn AShooterWeapon_Activated.client_handle_activation(this: AShooterWeapon_Ac
     let v6 = this.my_pawn == 0u64
     let v7 = this_my_pawn.controller == 0u64
     let v8 = this_my_pawn_controller.remote_role == 2u8
-    heard.call(">folded%5bUObject::FindFunction/UObject::FindFunctionChecked%5d(${heard.thing(ark_place(1, 0))},${heard.name(0x8000005au64)})")
-    heard.call(">UClass::FindFunctionByName(${heard.thing(ark_place(5, 31))},${heard.name(0x8000005au64)},${"~"})")
+    heard.call(">folded%5bUObject::FindFunction/UObject::FindFunctionChecked%5d(${heard.thing(ark_place(1, 0))},${heard.name(0x80000056u64)})")
+    heard.call(">UClass::FindFunctionByName(${heard.thing(ark_place(5, 29))},${heard.name(0x80000056u64)},${"~"})")
     heard.call(">TSet<TPair<FName%2cUFunction *%3e%2cTDefaultMapKeyFuncs<FName%2cUFunction *%2c0%3e%2cFDefaultSetAllocator%3e::FindId(@map AShooterWeapon_Activated;,@stack65624;,nClientHandleActivation;)")
     heard.call(">folded-low32(nClientHandleActivation;)")
     heard.call(">TSizedInlineAllocator<1%2c32%2cTSizedDefaultAllocator<32%3e %3e::ForElementType<FSetElementId%3e::GetInlineElements(@map AShooterWeapon_Activated+56;)")
@@ -12579,8 +12579,8 @@ pub fn AShooterWeapon_Activated.client_handle_activation(this: AShooterWeapon_Ac
             }
             if (this.role == 1u8) && (v6 || (v7 || (v8 || (this_my_pawn_controller.role != 3u8)))) {
                 heard.call(">AShooterWeapon_Activated::HandleActivation(${heard.thing(ark_place(1, 0))},${(if this.b_is_activated { "T" } else { "F" })})")
-                heard.call(">folded%5bUObject::FindFunction/UObject::FindFunctionChecked%5d(${heard.thing(ark_place(1, 0))},${heard.name(0x8000005bu64)})")
-                heard.call(">UClass::FindFunctionByName(${heard.thing(ark_place(5, 31))},${heard.name(0x8000005bu64)},${"~"})")
+                heard.call(">folded%5bUObject::FindFunction/UObject::FindFunctionChecked%5d(${heard.thing(ark_place(1, 0))},${heard.name(0x80000057u64)})")
+                heard.call(">UClass::FindFunctionByName(${heard.thing(ark_place(5, 29))},${heard.name(0x80000057u64)},${"~"})")
                 heard.call(">TSet<TPair<FName%2cUFunction *%3e%2cTDefaultMapKeyFuncs<FName%2cUFunction *%2c0%3e%2cFDefaultSetAllocator%3e::FindId(@map AShooterWeapon_Activated;,@stack69544;,nHandleActivation;)")
                 heard.call(">folded-low32(nHandleActivation;)")
                 heard.call(">TSizedInlineAllocator<1%2c32%2cTSizedDefaultAllocator<32%3e %3e::ForElementType<FSetElementId%3e::GetInlineElements(@map AShooterWeapon_Activated+56;)")
@@ -12631,8 +12631,8 @@ pub fn AShooterWeapon_Activated.client_handle_activation_implementation(this: AS
     }
     if (this.role == 1u8) && (v1 || (v2 || (v3 || (this_my_pawn_controller.role != 3u8)))) {
         heard.call(">AShooterWeapon_Activated::HandleActivation(${heard.thing(ark_place(1, 0))},${(if this.b_is_activated { "T" } else { "F" })})")
-        heard.call(">folded%5bUObject::FindFunction/UObject::FindFunctionChecked%5d(${heard.thing(ark_place(1, 0))},${heard.name(0x8000005bu64)})")
-        heard.call(">UClass::FindFunctionByName(${heard.thing(ark_place(5, 31))},${heard.name(0x8000005bu64)},${"~"})")
+        heard.call(">folded%5bUObject::FindFunction/UObject::FindFunctionChecked%5d(${heard.thing(ark_place(1, 0))},${heard.name(0x80000057u64)})")
+        heard.call(">UClass::FindFunctionByName(${heard.thing(ark_place(5, 29))},${heard.name(0x80000057u64)},${"~"})")
         heard.call(">TSet<TPair<FName%2cUFunction *%3e%2cTDefaultMapKeyFuncs<FName%2cUFunction *%2c0%3e%2cFDefaultSetAllocator%3e::FindId(@map AShooterWeapon_Activated;,@stack65672;,nHandleActivation;)")
         heard.call(">folded-low32(nHandleActivation;)")
         heard.call(">TSizedInlineAllocator<1%2c32%2cTSizedDefaultAllocator<32%3e %3e::ForElementType<FSetElementId%3e::GetInlineElements(@map AShooterWeapon_Activated+56;)")
@@ -12658,8 +12658,8 @@ pub fn AShooterWeapon_FlameThrower.begin_shoot_fx(this: AShooterWeapon_FlameThro
     let v1 = ((this.object_flags & 0x10u32) != 0u32) || ((((this_outer.object_flags & 0x100u32) != 0u32) || ((this_outer.object_flags & 0x8000u32) != 0u32)) || (this_outer.owning_world == 0u64))
     let v2 = ((this.object_flags & 0x10u32) != 0u32) && !program.g_is_garbage_collecting
     let v3 = if program.g_allow_actor_script_execution_in_editor { !program.g_is_garbage_collecting } else { v2 }
-    heard.call(">folded%5bUObject::FindFunction/UObject::FindFunctionChecked%5d(${heard.thing(ark_place(1, 0))},${heard.name(0x8000005cu64)})")
-    heard.call(">UClass::FindFunctionByName(${heard.thing(ark_place(5, 32))},${heard.name(0x8000005cu64)},${"~"})")
+    heard.call(">folded%5bUObject::FindFunction/UObject::FindFunctionChecked%5d(${heard.thing(ark_place(1, 0))},${heard.name(0x80000058u64)})")
+    heard.call(">UClass::FindFunctionByName(${heard.thing(ark_place(5, 30))},${heard.name(0x80000058u64)},${"~"})")
     heard.call(">TSet<TPair<FName%2cUFunction *%3e%2cTDefaultMapKeyFuncs<FName%2cUFunction *%2c0%3e%2cFDefaultSetAllocator%3e::FindId(@map AShooterWeapon_FlameThrower;,@stack65624;,nBeginShootFX;)")
     heard.call(">folded-low32(nBeginShootFX;)")
     heard.call(">TSizedInlineAllocator<1%2c32%2cTSizedDefaultAllocator<32%3e %3e::ForElementType<FSetElementId%3e::GetInlineElements(@map AShooterWeapon_FlameThrower+56;)")
@@ -12719,8 +12719,8 @@ pub fn AShooterWeapon_Instant.net_simulate_force_shot(this: AShooterWeapon_Insta
     let v2 = ((this.object_flags & 0x10u32) != 0u32) || (v1 || (this_outer.owning_world == 0u64))
     let v3 = ((this.object_flags & 0x10u32) != 0u32) && !program.g_is_garbage_collecting
     let v4 = if program.g_allow_actor_script_execution_in_editor { !program.g_is_garbage_collecting } else { v3 }
-    heard.call(">folded%5bUObject::FindFunction/UObject::FindFunctionChecked%5d(${heard.thing(ark_place(1, 0))},${heard.name(0x8000005eu64)})")
-    heard.call(">UClass::FindFunctionByName(${heard.thing(ark_place(5, 33))},${heard.name(0x8000005eu64)},${"~"})")
+    heard.call(">folded%5bUObject::FindFunction/UObject::FindFunctionChecked%5d(${heard.thing(ark_place(1, 0))},${heard.name(0x8000005au64)})")
+    heard.call(">UClass::FindFunctionByName(${heard.thing(ark_place(5, 31))},${heard.name(0x8000005au64)},${"~"})")
     heard.call(">TSet<TPair<FName%2cUFunction *%3e%2cTDefaultMapKeyFuncs<FName%2cUFunction *%2c0%3e%2cFDefaultSetAllocator%3e::FindId(@map AShooterWeapon_Instant;,@stack65656;,nNetSimulateForceShot;)")
     heard.call(">folded-low32(nNetSimulateForceShot;)")
     heard.call(">TSizedInlineAllocator<1%2c32%2cTSizedDefaultAllocator<32%3e %3e::ForElementType<FSetElementId%3e::GetInlineElements(@map AShooterWeapon_Instant+56;)")
@@ -12804,8 +12804,8 @@ pub fn AShooterWeapon_Instant.simulate_instant_hit(this: AShooterWeapon_Instant,
     let v5 = this.my_pawn == 0u64
     let v6 = this_my_pawn.controller == 0u64
     let v7 = this_my_pawn_controller.remote_role == 2u8
-    heard.call(">folded%5bUObject::FindFunction/UObject::FindFunctionChecked%5d(${heard.thing(ark_place(1, 0))},${heard.name(0x8000005fu64)})")
-    heard.call(">UClass::FindFunctionByName(${heard.thing(ark_place(5, 33))},${heard.name(0x8000005fu64)},${"~"})")
+    heard.call(">folded%5bUObject::FindFunction/UObject::FindFunctionChecked%5d(${heard.thing(ark_place(1, 0))},${heard.name(0x8000005bu64)})")
+    heard.call(">UClass::FindFunctionByName(${heard.thing(ark_place(5, 31))},${heard.name(0x8000005bu64)},${"~"})")
     heard.call(">TSet<TPair<FName%2cUFunction *%3e%2cTDefaultMapKeyFuncs<FName%2cUFunction *%2c0%3e%2cFDefaultSetAllocator%3e::FindId(@map AShooterWeapon_Instant;,@stack65672;,nSimulateInstantHit;)")
     heard.call(">folded-low32(nSimulateInstantHit;)")
     heard.call(">TSizedInlineAllocator<1%2c32%2cTSizedDefaultAllocator<32%3e %3e::ForElementType<FSetElementId%3e::GetInlineElements(@map AShooterWeapon_Instant+56;)")
@@ -12957,8 +12957,8 @@ pub fn AShooterWeapon_PlacerTransGPS.client_show_transponders(mut this: AShooter
     let v7 = if arg0 { 1u8 } else { 0u8 }
     let v8 = this.owner == 0u64
     let v9 = this_owner.owner == 0u64
-    heard.call(">folded%5bUObject::FindFunction/UObject::FindFunctionChecked%5d(${heard.thing(ark_place(1, 0))},${heard.name(0x80000060u64)})")
-    heard.call(">UClass::FindFunctionByName(${heard.thing(ark_place(5, 34))},${heard.name(0x80000060u64)},${"~"})")
+    heard.call(">folded%5bUObject::FindFunction/UObject::FindFunctionChecked%5d(${heard.thing(ark_place(1, 0))},${heard.name(0x8000005cu64)})")
+    heard.call(">UClass::FindFunctionByName(${heard.thing(ark_place(5, 32))},${heard.name(0x8000005cu64)},${"~"})")
     heard.call(">TSet<TPair<FName%2cUFunction *%3e%2cTDefaultMapKeyFuncs<FName%2cUFunction *%2c0%3e%2cFDefaultSetAllocator%3e::FindId(@map AShooterWeapon_PlacerTransGPS;,@stack65624;,nClientShowTransponders;)")
     heard.call(">folded-low32(nClientShowTransponders;)")
     heard.call(">TSizedInlineAllocator<1%2c32%2cTSizedDefaultAllocator<32%3e %3e::ForElementType<FSetElementId%3e::GetInlineElements(@map AShooterWeapon_PlacerTransGPS+56;)")
@@ -13104,7 +13104,7 @@ pub fn ATestBeaconClient.client_ping(this: ATestBeaconClient, every_a_actor: Map
     let v3 = if program.g_allow_actor_script_execution_in_editor { !program.g_is_garbage_collecting } else { v2 }
     let v4 = this.role == 3u8
     let v5 = this_beacon_connection.driver == 0u64
-    heard.call(">UClass::FindFunctionByName(${heard.thing(ark_place(5, 35))},${heard.name(0x80000061u64)},${"~"})")
+    heard.call(">UClass::FindFunctionByName(${heard.thing(ark_place(5, 33))},${heard.name(0x8000005du64)},${"~"})")
     heard.call(">TSet<TPair<FName%2cUFunction *%3e%2cTDefaultMapKeyFuncs<FName%2cUFunction *%2c0%3e%2cFDefaultSetAllocator%3e::FindId(@map ATestBeaconClient;,@stack65560;,nClientPing;)")
     heard.call(">folded-low32(nClientPing;)")
     heard.call(">TSizedInlineAllocator<1%2c32%2cTSizedDefaultAllocator<32%3e %3e::ForElementType<FSetElementId%3e::GetInlineElements(@map ATestBeaconClient+56;)")
@@ -13207,7 +13207,7 @@ pub fn UInstancedStaticMeshComponent.multicast_show_instance(mut this: UInstance
     let v10 = if this.b_has_cached_owner { this.cached_owner } else { 0u64 }
     let v11 = ((this_cached_owner.object_flags & 0x10u32) != 0u32) || ((((this_cached_owner_outer.object_flags & 0x100u32) != 0u32) || ((this_cached_owner_outer.object_flags & 0x8000u32) != 0u32)) || (this_cached_owner_outer.owning_world == 0u64))
     let v12 = this.instance_attached_components_array.get_cloned(arg0.to_i64().to_u64()) ?? 0u64
-    heard.call(">UClass::FindFunctionByName(${heard.thing(ark_place(5, 37))},${heard.name(0x80000062u64)},${"~"})")
+    heard.call(">UClass::FindFunctionByName(${heard.thing(ark_place(5, 35))},${heard.name(0x8000005eu64)},${"~"})")
     heard.call(">TSet<TPair<FName%2cUFunction *%3e%2cTDefaultMapKeyFuncs<FName%2cUFunction *%2c0%3e%2cFDefaultSetAllocator%3e::FindId(@map UInstancedStaticMeshComponent;,@stack65560;,nMulticastShowInstance;)")
     heard.call(">folded-low32(nMulticastShowInstance;)")
     heard.call(">TSizedInlineAllocator<1%2c32%2cTSizedDefaultAllocator<32%3e %3e::ForElementType<FSetElementId%3e::GetInlineElements(@map UInstancedStaticMeshComponent+56;)")
@@ -13810,8 +13810,8 @@ pub fn UPrimalInventoryComponent.client_item_message_notification(mut this: UPri
     let v9 = (if this.b_has_cached_owner { this.cached_owner.to_u32() } else { 0u32 }).wrapping_add(2u32)
     let v10 = this_cached_owner.controller == 0u64
     let v11 = heard.is_a(this_cached_owner_controller.class, "AShooterPlayerController")
-    heard.call(">folded%5bUObject::FindFunction/UObject::FindFunctionChecked%5d(${heard.thing(ark_place(1, 0))},${heard.name(0x80000064u64)})")
-    heard.call(">UClass::FindFunctionByName(${heard.thing(ark_place(5, 25))},${heard.name(0x80000064u64)},${"~"})")
+    heard.call(">folded%5bUObject::FindFunction/UObject::FindFunctionChecked%5d(${heard.thing(ark_place(1, 0))},${heard.name(0x80000060u64)})")
+    heard.call(">UClass::FindFunctionByName(${heard.thing(ark_place(5, 25))},${heard.name(0x80000060u64)},${"~"})")
     heard.call(">TSet<TPair<FName%2cUFunction *%3e%2cTDefaultMapKeyFuncs<FName%2cUFunction *%2c0%3e%2cFDefaultSetAllocator%3e::FindId(@map UPrimalInventoryComponent;,@stack65640;,nClientItemMessageNotification;)")
     heard.call(">folded-low32(nClientItemMessageNotification;)")
     heard.call(">TSizedInlineAllocator<1%2c32%2cTSizedDefaultAllocator<32%3e %3e::ForElementType<FSetElementId%3e::GetInlineElements(@map UPrimalInventoryComponent+56;)")
@@ -14159,8 +14159,8 @@ pub fn UPrimalInventoryComponent.client_update_free_crafting_mode(mut this: UPri
     let v8 = v7.wrapping_add(304u64)
     let v9 = this_cached_owner.owner == 0u64
     let v10 = this_cached_owner_owner.owner == 0u64
-    heard.call(">folded%5bUObject::FindFunction/UObject::FindFunctionChecked%5d(${heard.thing(ark_place(1, 0))},${heard.name(0x80000065u64)})")
-    heard.call(">UClass::FindFunctionByName(${heard.thing(ark_place(5, 25))},${heard.name(0x80000065u64)},${"~"})")
+    heard.call(">folded%5bUObject::FindFunction/UObject::FindFunctionChecked%5d(${heard.thing(ark_place(1, 0))},${heard.name(0x80000061u64)})")
+    heard.call(">UClass::FindFunctionByName(${heard.thing(ark_place(5, 25))},${heard.name(0x80000061u64)},${"~"})")
     heard.call(">TSet<TPair<FName%2cUFunction *%3e%2cTDefaultMapKeyFuncs<FName%2cUFunction *%2c0%3e%2cFDefaultSetAllocator%3e::FindId(@map UPrimalInventoryComponent;,@stack65624;,nClientUpdateFreeCraftingMode;)")
     heard.call(">folded-low32(nClientUpdateFreeCraftingMode;)")
     heard.call(">TSizedInlineAllocator<1%2c32%2cTSizedDefaultAllocator<32%3e %3e::ForElementType<FSetElementId%3e::GetInlineElements(@map UPrimalInventoryComponent+56;)")
@@ -14328,8 +14328,8 @@ pub fn UPrimalInventoryComponent.set_next_item_consumption_id(mut this: UPrimalI
     let v8 = v7.wrapping_add(304u64)
     let v9 = this_cached_owner.owner == 0u64
     let v10 = this_cached_owner_owner.owner == 0u64
-    heard.call(">folded%5bUObject::FindFunction/UObject::FindFunctionChecked%5d(${heard.thing(ark_place(1, 0))},${heard.name(0x80000066u64)})")
-    heard.call(">UClass::FindFunctionByName(${heard.thing(ark_place(5, 25))},${heard.name(0x80000066u64)},${"~"})")
+    heard.call(">folded%5bUObject::FindFunction/UObject::FindFunctionChecked%5d(${heard.thing(ark_place(1, 0))},${heard.name(0x80000062u64)})")
+    heard.call(">UClass::FindFunctionByName(${heard.thing(ark_place(5, 25))},${heard.name(0x80000062u64)},${"~"})")
     heard.call(">TSet<TPair<FName%2cUFunction *%3e%2cTDefaultMapKeyFuncs<FName%2cUFunction *%2c0%3e%2cFDefaultSetAllocator%3e::FindId(@map UPrimalInventoryComponent;,@stack65624;,nSetNextItemConsumptionID;)")
     heard.call(">folded-low32(nSetNextItemConsumptionID;)")
     heard.call(">TSizedInlineAllocator<1%2c32%2cTSizedDefaultAllocator<32%3e %3e::ForElementType<FSetElementId%3e::GetInlineElements(@map UPrimalInventoryComponent+56;)")
@@ -14499,8 +14499,8 @@ pub fn UPrimalInventoryComponent.set_next_item_spoiling_id(mut this: UPrimalInve
     let v8 = v7.wrapping_add(304u64)
     let v9 = this_cached_owner.owner == 0u64
     let v10 = this_cached_owner_owner.owner == 0u64
-    heard.call(">folded%5bUObject::FindFunction/UObject::FindFunctionChecked%5d(${heard.thing(ark_place(1, 0))},${heard.name(0x80000067u64)})")
-    heard.call(">UClass::FindFunctionByName(${heard.thing(ark_place(5, 25))},${heard.name(0x80000067u64)},${"~"})")
+    heard.call(">folded%5bUObject::FindFunction/UObject::FindFunctionChecked%5d(${heard.thing(ark_place(1, 0))},${heard.name(0x80000063u64)})")
+    heard.call(">UClass::FindFunctionByName(${heard.thing(ark_place(5, 25))},${heard.name(0x80000063u64)},${"~"})")
     heard.call(">TSet<TPair<FName%2cUFunction *%3e%2cTDefaultMapKeyFuncs<FName%2cUFunction *%2c0%3e%2cFDefaultSetAllocator%3e::FindId(@map UPrimalInventoryComponent;,@stack65624;,nSetNextItemSpoilingID;)")
     heard.call(">folded-low32(nSetNextItemSpoilingID;)")
     heard.call(">TSizedInlineAllocator<1%2c32%2cTSizedDefaultAllocator<32%3e %3e::ForElementType<FSetElementId%3e::GetInlineElements(@map UPrimalInventoryComponent+56;)")
@@ -14661,8 +14661,8 @@ pub fn UPrimalInventoryComponent.update_tribe_group_inventory_rank(mut this: UPr
     let v4 = v2 || ((v3 & 0x2u32) != 0u32)
     let v5 = if was_b_has_cached_owner { this.cached_owner } else { 0u64 }
     let v6 = ((this_cached_owner.object_flags & 0x10u32) != 0u32) || ((((this_cached_owner_outer.object_flags & 0x100u32) != 0u32) || ((this_cached_owner_outer.object_flags & 0x8000u32) != 0u32)) || (this_cached_owner_outer.owning_world == 0u64))
-    heard.call(">folded%5bUObject::FindFunction/UObject::FindFunctionChecked%5d(${heard.thing(ark_place(1, 0))},${heard.name(0x80000036u64)})")
-    heard.call(">UClass::FindFunctionByName(${heard.thing(ark_place(5, 25))},${heard.name(0x80000036u64)},${"~"})")
+    heard.call(">folded%5bUObject::FindFunction/UObject::FindFunctionChecked%5d(${heard.thing(ark_place(1, 0))},${heard.name(0x80000034u64)})")
+    heard.call(">UClass::FindFunctionByName(${heard.thing(ark_place(5, 25))},${heard.name(0x80000034u64)},${"~"})")
     heard.call(">TSet<TPair<FName%2cUFunction *%3e%2cTDefaultMapKeyFuncs<FName%2cUFunction *%2c0%3e%2cFDefaultSetAllocator%3e::FindId(@map UPrimalInventoryComponent;,@stack65624;,nUpdateTribeGroupInventoryRank;)")
     heard.call(">folded-low32(nUpdateTribeGroupInventoryRank;)")
     heard.call(">TSizedInlineAllocator<1%2c32%2cTSizedDefaultAllocator<32%3e %3e::ForElementType<FSetElementId%3e::GetInlineElements(@map UPrimalInventoryComponent+56;)")
@@ -14777,8 +14777,8 @@ pub fn UPrimalShipAbilityComponent.multicast_update_ability_state(mut this: UPri
     let v6 = this_cached_owner.role == 3u8
     let v7 = if this.b_has_cached_owner { this.cached_owner } else { 0u64 }
     let v8 = ((this_cached_owner.object_flags & 0x10u32) != 0u32) || ((((this_cached_owner_outer.object_flags & 0x100u32) != 0u32) || ((this_cached_owner_outer.object_flags & 0x8000u32) != 0u32)) || (this_cached_owner_outer.owning_world == 0u64))
-    heard.call(">folded%5bUObject::FindFunction/UObject::FindFunctionChecked%5d(${heard.thing(ark_place(1, 0))},${heard.name(0x80000068u64)})")
-    heard.call(">UClass::FindFunctionByName(${heard.thing(ark_place(5, 39))},${heard.name(0x80000068u64)},${"~"})")
+    heard.call(">folded%5bUObject::FindFunction/UObject::FindFunctionChecked%5d(${heard.thing(ark_place(1, 0))},${heard.name(0x80000064u64)})")
+    heard.call(">UClass::FindFunctionByName(${heard.thing(ark_place(5, 37))},${heard.name(0x80000064u64)},${"~"})")
     heard.call(">TSet<TPair<FName%2cUFunction *%3e%2cTDefaultMapKeyFuncs<FName%2cUFunction *%2c0%3e%2cFDefaultSetAllocator%3e::FindId(@map UPrimalShipAbilityComponent;,@stack65624;,nMulticast_UpdateAbilityState;)")
     heard.call(">folded-low32(nMulticast_UpdateAbilityState;)")
     heard.call(">TSizedInlineAllocator<1%2c32%2cTSizedDefaultAllocator<32%3e %3e::ForElementType<FSetElementId%3e::GetInlineElements(@map UPrimalShipAbilityComponent+56;)")

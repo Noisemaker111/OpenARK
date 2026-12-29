@@ -1655,8 +1655,10 @@ pub struct APrimalStructureItemContainer {
     pub b_use_bp_set_player_constructor: bool = false
     pub b_bp_notify_remote_viewer_change: bool = false
     pub usable_priority: f32 = 0.0
+    pub validated_by_pin_code_player_controllers_data: u64 = 0
     pub validated_by_pin_code_player_controllers: Vec<TWeakObjectPtr_AShooterPlayerController_FWeakObjectPtr_FIndexToObject> = []
     pub validated_by_pin_code_player_controllers_count: i32 = 0
+    pub validated_by_pin_code_player_controllers_room: i32 = 0
 }
 
 /// @derived ShooterGameServer.pdb APrimalStructureItemContainer_CropPlot
@@ -1808,6 +1810,10 @@ pub struct APrimalStructureItemContainer_SupplyCrate {
     pub b_attach_to_static_mesh_socket: bool = false
     pub b_use_bp_prevent_character_basing: bool = false
     pub b_bp_notify_remote_viewer_change: bool = false
+    pub validated_by_pin_code_player_controllers_data: u64 = 0
+    pub validated_by_pin_code_player_controllers: Vec<TWeakObjectPtr_AShooterPlayerController_FWeakObjectPtr_FIndexToObject> = []
+    pub validated_by_pin_code_player_controllers_count: i32 = 0
+    pub validated_by_pin_code_player_controllers_room: i32 = 0
     pub required_level_to_access: i32 = 0
     pub max_level_to_access: i32 = 0
 }
@@ -2892,6 +2898,7 @@ pub struct AShooterPlayerCameraManager {
 /// @derived ShooterGameServer.pdb AShooterPlayerController
 pub struct AShooterPlayerController {
     pub object_flags: u32 = 0
+    pub internal_index: i32 = 0
     pub class: u64 = 0
     pub remote_role: u8 = 0
     pub role: u8 = 0
@@ -3379,6 +3386,14 @@ pub struct ArkProgram {
     pub gu_object_array_obj_objects_objects: Vec<u64> = []
     pub gu_object_array_obj_objects_num_elements: i32 = 32768
     pub gu_object_array_master_serial_number_counter: i32 = 1048576
+    pub cubed_scene_captures_to_update_data: u64 = 0
+    pub cubed_scene_captures_to_update: Vec<u64> = []
+    pub cubed_scene_captures_to_update_count: i32 = 0
+    pub cubed_scene_captures_to_update_room: i32 = 0
+    pub u_sky_light_component_sky_captures_to_update_data: u64 = 0
+    pub u_sky_light_component_sky_captures_to_update: Vec<u64> = []
+    pub u_sky_light_component_sky_captures_to_update_count: i32 = 0
+    pub u_sky_light_component_sky_captures_to_update_room: i32 = 0
     pub savedb_hidden: bool = false
     pub saved_movement_mode: u8 = 0
     pub gs_rand_seed: i32 = 0
@@ -3609,6 +3624,8 @@ pub struct FDinoAttackInfo {
     pub attack_animations: Vec<u64> = []
     pub attack_animations_: Vec<UAnimMontage> = []
     pub attack_animations_count: i32 = 0
+    pub attack_animation_weights: Vec<f32> = []
+    pub attack_animation_weights_count: i32 = 0
     pub attack_animations_time_from_end_to_consider_finished: Vec<f32> = []
     pub attack_animations_time_from_end_to_consider_finished_count: i32 = 0
     pub attack_state_type: u64 = 0
@@ -6623,6 +6640,8 @@ pub struct USceneCaptureComponent2D {
 
 /// @derived ShooterGameServer.pdb USceneCaptureComponentCube
 pub struct USceneCaptureComponentCube {
+    pub b_render_transform_dirty: bool = false
+    pub world: u64 = 0
     pub component_to_world_rotation_x: f32 = 0.0
     pub component_to_world_rotation_y: f32 = 0.0
     pub component_to_world_rotation_z: f32 = 0.0
@@ -6638,6 +6657,8 @@ pub struct USceneCaptureComponentCube {
     pub b_absolute_location: bool = false
     pub b_absolute_rotation: bool = false
     pub b_absolute_scale: bool = false
+    pub b_visible: bool = false
+    pub b_hidden_in_game: bool = false
     pub attach_socket_name: u64 = 0
 }
 
@@ -6938,7 +6959,12 @@ pub struct USkyLightComponent {
     pub b_absolute_location: bool = false
     pub b_absolute_rotation: bool = false
     pub b_absolute_scale: bool = false
+    pub b_visible: bool = false
     pub attach_socket_name: u64 = 0
+    pub b_affects_world: bool = false
+    pub b_lock_capture_data: bool = false
+    pub b_capture_dirty: bool = false
+    pub b_saved_construction_script_values_valid: bool = false
 }
 
 /// @derived ShooterGameServer.pdb USphereComponent

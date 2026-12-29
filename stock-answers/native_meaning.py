@@ -1892,6 +1892,7 @@ class Reader:
         self.lines, self.looping = {}, 0
         self.guarded, self.setting, self.statics, self.ready = {}, None, {}, set()
         self.name_guards = {}
+        self.name_statics, self.name_scopes, self.omitted = {}, set(), set()
         self.p, self.a = program, program.a
         self.places = Places(program.a.layouts)
         self.sections = self.constant_parts()
