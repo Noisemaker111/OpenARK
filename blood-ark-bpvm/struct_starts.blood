@@ -1011,6 +1011,10 @@ fn struct_start(kind: str, field: str) -> Option<Value> {
             "scale" => .Some(.Float(1.0f32))
             _ => .None
         }
+        "matrix2x2" => match field {
+            "m" => .Some(.Array([.Float(1.0f32), .Float(0.0f32), .Float(0.0f32), .Float(1.0f32)]))
+            _ => .None
+        }
         "grappleanchor" => match field {
             "anchoreditemindex" => .Some(.Int(-1i32))
             "anchoredbonename" => .Some(.Str("NONE"))
