@@ -175,6 +175,12 @@ priv fn timed_tied_1(function: str, mut f: Frame) -> bool {
             UE4Function_Private_TFunctionRefAsserter_void_cdecl_void.call(arg0)
             f.give("-")
         }
+        "UPrimalWorldBuffCustomImplement::Tick" => {
+            let this = UPrimalWorldBuffCustomImplement { object_flags: f.number(["this.ObjectFlags"]).to_u32() }
+            let arg0 = f.f32(["arg0"])
+            UPrimalWorldBuffCustomImplement.tick(this, arg0, mut f.heard)
+            f.give("-")
+        }
         "UShooterGameInstance::Tick" => {
             let this = UShooterGameInstance {  }
             let arg0 = f.f32(["arg0"])

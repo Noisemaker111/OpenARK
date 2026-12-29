@@ -1339,7 +1339,16 @@ class Reader:
             on.regs["rsp"] = at
             return on if is_const(ran, 1) else self.join(ran, on, s)
         else:
-            s.calls += ((">" + quoted(name), self.handed(sig, s, seen)),)
+            call = ((">" + quoted(name), self.handed(sig, s, seen)),)
+            # A conditional receiver can identify a shared body only on the
+            # non-null path. A constant-return leaf also runs without a receiver.
+            receiver = self.reg(s, "rcx")
+            if sig.member and rva in self.p.folded and self.solid(receiver)[1] and not self.p.common_call(rva):
+                ops = [(i.mnemonic, i.op_str) for i in self.p.md.disasm(self.a.read(to, self.sizes[rva]), to)]
+                shared = self.folded_slots(rva, ops, s)
+                if shared and not shared[1]:
+                    call = both_calls(same(receiver, const(0, 64)), (shared,), call)
+            s.calls += call
             owner = quoted(name).rpartition("::")[0]
             if sig.member and rva not in self.p.folded and self.is_object(owner):
                 s.facts |= {node("isa", 1, self.solid(self.reg(s, "rcx"))[0], owner)}
@@ -1568,16 +1577,40 @@ class Reader:
         s.calls += ((">__security_check_cookie(@symbol __security_cookie;)", ()),)
         return s
 
+    def original_instructions(self, name):
+        (rva, size, _), = self.p.variants(name)
+        code = bytearray(self.a.read(BASE + rva, size))
+        if name in self.a.first_bytes:
+            first = self.a.first_bytes[name][1]
+            code[:len(first)] = first
+        return self.p.md.disasm(bytes(code), BASE + rva)
+
+    @cached_property
+    def invoke_returns(self):
+        """Calls between dispatch through UFunction::Func and returning to ProcessEvent."""
+        offset = self.a.layouts.field("UFunction", "Func")[0]
+        ops = self.original_instructions("UFunction::Invoke")
+        for ins in ops:
+            if ins.mnemonic == "call" and ins.operands[0].type == x86.X86_OP_MEM and ins.disp == offset:
+                break
+        calls = []
+        for ins in ops:
+            if ins.mnemonic == "ret":
+                return tuple(calls)
+            if ins.mnemonic in ("nop", "mov", "xor", "add", "lea", "pop"):
+                continue
+            if (ins.mnemonic == "call" and ins.operands[0].type == x86.X86_OP_IMM
+                    and self.p.names.get(ins.operands[0].imm - BASE, (None,))[0] == "__security_check_cookie"):
+                calls.append((">__security_check_cookie(@symbol __security_cookie;)", ()))
+                continue
+            raise NotPlain("unknown instruction returning from UFunction::Invoke")
+        raise NotPlain("could not locate the return from UFunction::Invoke")
+
     def pushed(self, name):
         """How far a function's own frame reaches down, the pushed registers and what it takes: before any of its calls."""
         if name not in self.deep:
-            (rva, size, _), = self.p.variants(name)
-            code = bytearray(self.a.read(BASE + rva, size))
-            if name in self.a.first_bytes:
-                first = self.a.first_bytes[name][1]
-                code[:len(first)] = first
             down = 0
-            for i in self.p.md.disasm(bytes(code), BASE + rva):
+            for i in self.original_instructions(name):
                 down += 8 * (i.mnemonic == "push")
                 if i.mnemonic == "sub" and i.op_str.startswith("rsp, "):
                     self.deep[name] = down + i.operands[1].imm
@@ -1592,12 +1625,7 @@ class Reader:
     @cached_property
     def frame_offset(self):
         """Offset of `FFrame` above `UObject::ProcessEvent`'s `sub rsp` frame base (`0x50` client, `0x40` server)."""
-        (rva, size, _), = self.p.variants("UObject::ProcessEvent")
-        code = bytearray(self.a.read(BASE + rva, size))
-        if "UObject::ProcessEvent" in self.a.first_bytes:
-            first = self.a.first_bytes["UObject::ProcessEvent"][1]
-            code[:len(first)] = first
-        insns = list(self.p.md.disasm(bytes(code), BASE + rva))
+        insns = list(self.original_instructions("UObject::ProcessEvent"))
         rbp_off, seen_sub = 0, False
         for ins in insns[:24]:
             if ins.mnemonic == "sub" and ins.op_str.startswith("rsp, "):
@@ -1705,6 +1733,7 @@ class Reader:
         on.regs.update(rcx=this, rdx=ptr(frame), r8=result, rsp=ptr(low - 8 - self.pushed("UFunction::Invoke") - 8))
         self.frames[frame] = of, at, block_at
         on = self.whole(rva, on, this)
+        on.calls += self.invoke_returns
         say = lambda text: on.calls.__add__(((">" + text, ()),))
         on.calls = say(f"FFrame::~FFrame({stack(frame)})")
         on.calls = say(quoted("KERNEL32!GetCurrentThreadId") + "()")

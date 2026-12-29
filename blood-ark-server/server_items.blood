@@ -448,7 +448,8 @@ fn ArkServer.send_weapon_rpc(mut srv: ArkServer, pi: u64, func_name: str, args: 
     let weap_ch = srv.peers[pi].weapon_channel.ch_index
     let weap_guid = srv.peers[pi].weapon_guid
     if !weap_guid.is_valid() { return false }
-    srv.apply_native_outbound_rpc(["AShooterWeapon_PlacerTransGPS", "AShooterWeapon_Placer", "AShooterWeapon", "AActor"], weap_guid, func_name, args.clone())
+    let context = srv.outbound_context(srv.layout_weapon, srv.peers[pi].weapon_channel, srv.peers[pi], false)
+    srv.apply_native_outbound_rpc(["AShooterWeapon_PlacerTransGPS", "AShooterWeapon_Placer", "AShooterWeapon", "AActor"], weap_guid, func_name, args.clone(), context)
     let res: Option<(Bunch, Vec<NetworkGuid>)> = try {
         .Some(build_actor_rpc_bunch(
             weap_ch,
@@ -475,7 +476,8 @@ fn ArkServer.send_weapon_rpc(mut srv: ArkServer, pi: u64, func_name: str, args: 
 fn ArkServer.send_char_rpc(mut srv: ArkServer, pi: u64, func_name: str, args: Vec<RepPropValue>) -> bool {
     let char_ch = srv.peers[pi].char_channel.ch_index
     let char_guid = srv.peers[pi].char_guid
-    srv.apply_native_outbound_rpc(["AShooterCharacter", "APrimalCharacter", "AActor"], char_guid, func_name, args.clone())
+    let context = srv.outbound_context(srv.layout_char, srv.peers[pi].char_channel, srv.peers[pi], false)
+    srv.apply_native_outbound_rpc(["AShooterCharacter", "APrimalCharacter", "AActor"], char_guid, func_name, args.clone(), context)
     let res: Option<(Bunch, Vec<NetworkGuid>)> = try {
         .Some(build_actor_rpc_bunch(
             char_ch,
@@ -503,7 +505,8 @@ fn ArkServer.send_inv_rpc(mut srv: ArkServer, pi: u64, func_name: str, args: Vec
     let char_ch = srv.peers[pi].char_channel.ch_index
     let char_guid = srv.peers[pi].char_guid
     let inv_guid = srv.peers[pi].inv_comp_guid
-    srv.apply_native_outbound_rpc(["UPrimalInventoryComponent"], inv_guid, func_name, args.clone())
+    let context = srv.outbound_context(srv.layout_char, srv.peers[pi].char_channel, srv.peers[pi], true)
+    srv.apply_native_outbound_rpc(["UPrimalInventoryComponent"], inv_guid, func_name, args.clone(), context)
     let res: Option<(Bunch, Vec<NetworkGuid>)> = try {
         .Some(build_actor_rpc_bunch(
             char_ch,

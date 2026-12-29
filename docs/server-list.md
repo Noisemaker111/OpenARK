@@ -130,3 +130,9 @@ The questioner constructs each controller and its tree component. It checks chil
 Regenerate `ark-server-list/call-parts.tsv` with `/var/tmp/stock-answers/venv/bin/python stock-answers/call_parts.py` after rebuilding the server list or changing the native questioner's selection of call bodies. This uses the server symbols and the same function selection as the questions. Each open call names its implementation, any separate validation function and, for an outgoing call, the sender when it has a separate symbol.
 
 The match requires a complete native effect for every named part, including the ordered calls and writes. A body with no question, a difference, a missing answer or incomplete branch coverage keeps the call open. A gameplay comparison for one output of the same method cannot take the place of a full native effect. Without a row in the table the call remains unproven.
+
+### Outgoing events
+
+The server runs a generated sender once when it has one. This includes the decision to run the local implementation. The channel supplies the server and remote roles before the client swaps them. The world, clock, connection and inventory owner are inputs for that dispatch only. The existing network sender still builds and queues the bunch. Where the reader has only an implementation, the server can run that body but the sender comparison remains open.
+
+Run `blood test native_functions_tests.blood` in the server package. The tests cover a multicast rank update, the same update after the creature is marked for removal, and a controller call whose write belongs to the connected client. The action comparison checks calls in order, including any stack check in the executable between returning from a native event and destroying its frame. Neither check establishes delivery to a client.
