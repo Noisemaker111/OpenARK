@@ -1,0 +1,44 @@
+/// Wave 149 parity tests:
+/// - `UVictoryCore::GetDinoSetupCapsuleSize` (`0x12ac710`) resolves `DinoSetup` via `GetDinoStaticClass` and returns capsule dimensions.
+/// - `UCharacterMovementComponent` / `UShooterCharacterMovement` C++ constructor defaults (`GravityScale = 1.0`, `RotationRate = (0, 360, 0)`).
+namespace blood_ark_bpvm
+
+test "wave149_get_dino_setup_capsule_size" {
+    let host = ArkNativeHost.new()
+    host.lists_nobody = true
+    let unloaded = Value.Struct {
+        type_name: "DinoSetup",
+        fields: [
+            StructFieldEntry { name: "DinoType", val: .Class(.None) },
+            StructFieldEntry { name: "DinoSoftReference", val: .Str("/Game/Genesis2/Dinos/Summoner/Summoner_Character_BP.Summoner_Character_BP_C") },
+        ],
+    }
+    let args: Vec<Value> = [move unloaded, .Float(0.0f32), .Float(0.0f32)]
+    let got = host.call_native(.None, .Some("VictoryCore"), "GetDinoSetupCapsuleSize", mut args) catch { _ => .None }
+    assert(got == .Some(.Bool(false)))
+
+    let loaded = Value.Struct {
+        type_name: "DinoSetup",
+        fields: [
+            StructFieldEntry { name: "DinoType", val: .Class(.Some("Dodo_Character_BP_C")) },
+        ],
+    }
+    let args2: Vec<Value> = [move loaded, .Float(0.0f32), .Float(0.0f32)]
+    let got2 = host.call_native(.None, .Some("VictoryCore"), "GetDinoSetupCapsuleSize", mut args2) catch { _ => .None }
+    assert(got2 == .Some(.Bool(true)))
+    assert(args2[1] == .Float(250.0f32))
+    assert(args2[2] == .Float(400.0f32))
+}
+
+test "wave149_character_movement_constructor_defaults" {
+    let host = ArkNativeHost.new()
+    let cm = host.memory.spawn_object("Default__CharMoveComp", "ShooterCharacterMovement")
+    assert(host.held(cm, "GravityScale") == .Float(1.0f32))
+    let rr = host.held(cm, "RotationRate").as_rotator()
+    assert(rr.pitch == 0.0f32 && rr.yaw == 360.0f32 && rr.roll == 0.0f32)
+
+    let cdo = host.resolve_object("Default__PrimalDinoCharacter") ?? ObjectId { id: 0 }
+    assert(host.held(cdo, "ExtraMeleeDamageMultiplier") == .Float(1.0f32))
+    let .Some(cdo_cm) = host.held(cdo, "CharacterMovement").as_object() else { assert(false); return }
+    assert(host.held(cdo_cm, "RotationRate").as_rotator().yaw == 360.0f32)
+}

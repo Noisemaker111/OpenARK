@@ -15,7 +15,7 @@ fn has_world_answer(lower: str) -> bool {
         | "sethudelementprogress" | "sethudelementprogressbarpadding" | "sethudelementprogressbarscale" | "sethudelementiconcolor" | "sethudelementiconscale"
         | "sethudelementiconpadding" | "sethudelementiconrotation" | "sethudelementimage"
         | "sortpointsbydistance" | "canattachtoexosuit" | "canbestoredbyexosuit" | "notifyoutofammo" | "bpdie" | "setendscale"
-        | "getdinosetupdinotype" | "getrandomweighteddinosetup"
+        | "getdinosetupdinotype" | "getdinosetupcapsulesize" | "getrandomweighteddinosetup"
         | "ecc_to_bitfield_bp" | "randomfloatfromstream" | "randomfloatinrangefromstream" | "makerotfromxz" | "getstreaminglevel" | "visuallog_location" | "drawdebugconeindegrees" | "drawdebugcapsule"
         | "drawdebuglinetracehitresult" | "deactivatemissionforplayercharacter" | "movecomponentto" | "actorhaslineofsight" | "getrandomreachablepointinminmaxradius"
         | "startcompanioneventforplayer" | "stopcompanioneventforplayer" | "getitemcoloridfromdyeitemid" | "staticgetdinocolorsetindexforitemcolorid"
@@ -461,6 +461,27 @@ fn ArkNativeHost.world_answer(mut host: ArkNativeHost, target: Option<ObjectId>,
                 if host.lists_nobody && soft_name.starts_with("/") { "" } else { soft_name }
             }
             .Some(.Class(if cls.is_empty() { .None } else { .Some(cls) }))
+        }
+        // @derived ShooterGameServer.pdb UVictoryCore::GetDinoSetupCapsuleSize (0x12ac710) -> GetDinoStaticClass + GetCharacterCapsuleSize
+        "getdinosetupcapsulesize" => {
+            let dt = class_arg_name(first.get_struct_field("DinoType"))
+            let cls = if !dt.is_empty() {
+                dt
+            } else {
+                let soft = first.get_struct_field("DinoSoftReference")
+                let soft_name = match soft {
+                    .Struct { .. } => soft.get_struct_field("AssetLongPathname").as_str_value()
+                    _ => class_arg_name(soft)
+                }
+                if host.lists_nobody && soft_name.starts_with("/") { "" } else { soft_name }
+            }
+            if cls.is_empty() {
+                .Some(.Bool(false))
+            } else {
+                if args.len() > 1u64 { args[1] = .Float(250.0f32) }
+                if args.len() > 2u64 { args[2] = .Float(400.0f32) }
+                .Some(.Bool(true))
+            }
         }
         // @derived ShooterGameServer.pdb UVictoryCore::GetRandomWeightedDinoSetup (0x12b04d0) FDinoSetup::RandomWeight
         "getrandomweighteddinosetup" => {
