@@ -181,7 +181,9 @@ test "native outbound player calls use the channel without applying the client's
     let context = srv.outbound_context(srv.layout_pc, srv.peers[pi].pc_channel, srv.peers[pi], false)
     let function = "AShooterPlayerController::ClientSetPersonalDinoTameCount"
     let effect = blood_ark_server_functions.run_live(function, "member|7$context") ?? ""
-    assert effect.contains(">AActor::CallRemoteFunction(")
+    let remote = effect.split("|>AActor::CallRemoteFunction(")
+    assert remote.len() == 2u64
+    assert remote[1].contains(")|>AActor::GetWorld(@this;)")
     assert !effect.contains("ClientSetPersonalDinoTameCount_Implementation(")
     srv.native_runtime.set_field(guid, "PersonalDinoTameCount", "5")
     srv.apply_native_outbound_rpc(["AShooterPlayerController"], guid, "ClientSetPersonalDinoTameCount",

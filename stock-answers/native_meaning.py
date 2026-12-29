@@ -24,6 +24,7 @@ from native_calls import Calls
 from native_program import Signature, arguments, clean, demangle, signature
 from native_ranges import forwarding_slots
 from native_registry import registrations
+from native_interfaces import registered_interfaces
 from script_questions import quoted
 
 sys.setrecursionlimit(20000)
@@ -894,17 +895,24 @@ class Events:
             yield kind
             kind = next((base for at, base in self.a.layouts.of(kind)[2] if at == 0), None)
 
+    @cached_property
+    def interfaces(self):
+        return image.cached("native-interface-order", registered_interfaces)
+
     def find(self, kind, name):
-        """Each map the engine looks in, as `(class, whether it holds any)`, and where it finds it: `(class, number in it)`."""
+        """UClass::FindFunctionByName tries each class, then its own interfaces, before its parent."""
         looked = []
-        for of in self.parents(kind):
-            if of not in self.classes:
+        for owner in self.parents(kind):
+            if owner not in self.interfaces:
                 raise NotPlain("an event of a class nobody registers")
-            names = [n for n, *_ in self.classes[of]]
-            looked.append((of, bool(names)))
-            # A name is the same however it is written.
-            if (at := next((i for i, n in enumerate(names) if n.lower() == name.lower()), None)) is not None:
-                return looked, (of, at)
+            entries, _ = self.interfaces[owner]
+            for slot, of in enumerate([owner, *(row[0] for row in entries)]):
+                if of not in self.classes:
+                    raise NotPlain("an event of a class nobody registers")
+                names = [n for n, *_ in self.classes[of]]
+                looked.append((of, bool(names), slot != 0))
+                if (at := next((i for i, n in enumerate(names) if n.lower() == name.lower()), None)) is not None:
+                    return looked, (of, at)
         return looked, None
 
     def values(self, of, at):
@@ -1530,6 +1538,23 @@ class Reader:
                    memset=fills, memcpy=fills, memmove=fills, strncpy=strncpy_call, _isnan=odd_number, _finite=odd_number,
                    towupper=wchar_rule, towlower=wchar_rule, iswspace=wchar_rule).items()}}
 
+    @cached_property
+    def lookup_slots(self):
+        """FindId receives separate result addresses for the class and interface maps."""
+        name = "UClass::FindFunctionByName"
+        depth = self.pushed(name)
+        slots = []
+        for ins in self.original_instructions(name):
+            if ins.mnemonic != "lea" or len(ins.operands) != 2:
+                continue
+            dst, src = ins.operands
+            if (dst.type == x86.X86_OP_REG and dst.reg == x86.X86_REG_RDX
+                    and src.type == x86.X86_OP_MEM and src.mem.base == x86.X86_REG_RSP and not src.mem.index):
+                slots.append(src.mem.disp - depth)
+        if len(set(slots)) != 2 or len(slots) != 2:
+            raise NotPlain("cannot locate both function map result slots")
+        return slots
+
     def find_event(self, rva, s, last):
         """The engine looks for a script's function by name: in the class's own map, then in those above it."""
         cls, name = self.reg(s, "rcx"), self.reg(s, "rdx")
@@ -1561,10 +1586,10 @@ class Reader:
         s.calls += ((">UClass::FindFunctionByName", self.handed(sig, s, seen)),)
         looked, found = self.events.find(kind, name)
         key = quoted(name)
-        # The number found is put where the third argument was handed over.
-        out = f"@stack{0x10000 - (s.regs['rsp'].a[1] + 24)};"
         say = lambda what: s.calls.__add__(((">" + what, ()),))
-        for of, some in looked:
+        for of, some, interface in looked:
+            offset = self.lookup_slots[interface]
+            out = f"@stack{0x10000 - (s.regs['rsp'].a[1] + offset)};"
             s.calls = say(f"{self.FIND}(@map {of};,{out},n{key};)")
             if some:
                 s.calls = say(f"folded-low32(n{key};)")
@@ -1708,9 +1733,18 @@ class Reader:
         if "unk" in (away.op, here.op):
             raise NotPlain("an event whose place to run is undefined")
         if not is_const(away, 0):
-            self.assumed.add("what is to go over the connection is told to whoever listens, not sent")
-            told = ((">" + through(0x1f0)[1], (*block, nothing, nothing)),)
-            s.calls += told if is_const(away, 1) else ((away, told, ()),)
+            # ProcessEvent calls the receiver's virtual CallRemoteFunction
+            # before local invocation. Its owner and world lookups, and any
+            # writes to the receiver, are part of the same ordered effect.
+            remote, send = through(0x1f0)
+            sent = self.where(s.copy(), away)
+            sent.calls += ((">" + send, (*block, nothing, nothing)),)
+            sent.regs.update(rcx=this, rdx=what, r8=given, r9=const(0, 64), rsp=node("ptr", 64, "stack", own - 8))
+            self.store(sent, "stack", own + 32, const(0, 64))
+            sent = self.whole(remote, sent, this)
+            if sent is None:
+                raise NotPlain("remote event has no return")
+            s = sent if is_const(away, 1) else self.join(away, sent, s)
         self.forget(s)
         s.regs["rsp"] = node("ptr", 64, "stack", top)
         if is_const(here, 0):

@@ -104,3 +104,17 @@ test "an override may require fewer class settings than its parent" {
     pawn.values.insert("bCanBeDragged", .Flag { v: true })
     assert pawn.method_effect(method, "member|.bIsDead=F|.bIsSleeping=F") == .Some("F|>APrimalCharacter::IsConscious(@this;)")
 }
+
+test "an inherited event checks each declared interface before searching the next class" {
+    let dino = native_settings("PrimalDinoCharacter")
+    dino.values.insert("bBlueprintMultiUseEntries", .Flag { v: true })
+    let frame = "exec|@;|0|.Class=@class APrimalDinoCharacter;|.ObjectFlags=0|.Outer=@level;|.level.Actors=(TransArray Items=(Container Data=[@settings;],Capacity=1,Storage=@object1;),Owner=@level;)|.level.ObjectFlags=0|.level.OwningWorld=@world;|.world.PersistentLevel=@level;|.world.bActorsInitialized=T"
+    let result = dino.method_effect("AActor::ClientMultiUse", frame) ?? ""
+    let maps = result.split("::FindId(@map ")
+    let expected = ["APrimalDinoCharacter", "UDataListEntryInterface", "APrimalCharacter", "UHUDInterface", "UTargetableInterface", "ACharacter", "APawn", "UNavAgentInterface", "AActor"]
+    assert maps.len() == expected.len() + 1u64
+    for i in 0..expected.len() {
+        let slot = if expected[i].starts_with("U") { "@stack65568;" } else { "@stack65576;" }
+        assert maps[i + 1u64].starts_with("${expected[i]};,$slot,nBPClientDoMultiUse;)")
+    }
+}
