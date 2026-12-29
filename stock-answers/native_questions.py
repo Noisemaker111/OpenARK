@@ -23,6 +23,7 @@ def options():
     parser.add_argument("--limit", type=int)
     scope = parser.add_mutually_exclusive_group()
     scope.add_argument("--listed", action="store_true", help="recheck the entire list, including names with previous answers")
+    scope.add_argument("--batch", type=Path, help="re-ask the function headers in a sheet without reading its answers")
     scope.add_argument("--program", action="store_true", help="walk all named PDB functions, including those outside the player list")
     parser.add_argument("--filter", default="")
     parser.add_argument("--family", action="append", help="limit a batch to these list families")
@@ -314,6 +315,9 @@ class Ask:
             return "@class " + quoted(self.a.class_names[v]) + ";"
         if BASE <= v < image.TRAPS:
             symbol = self.a.name_of(v)
+            if symbol.startswith("0x") or "+0x" in symbol and not any(
+                    r <= v - BASE < r + n for r, n, _, _ in self.a.by_name.get(symbol.rsplit("+0x", 1)[0], ())):
+                raise Unanswered("image pointer outside a named symbol")
             if symbol.endswith("::`vcall'"):
                 thunks = sorted({r for r, _, k, _ in self.a.by_name[symbol] if k == "func"})
                 if len(thunks) > 1:
@@ -1199,7 +1203,13 @@ def main(args, destination=None, fill=0):
             for line in rows:
                 if line.startswith("# "):
                     known.add(space + line.split("\t")[0][2:])
-    eligible = [n for n in names if args.filter in n and (args.program or args.listed or n not in known)
+    if args.batch:
+        with args.batch.open() as rows:
+            requested = {space + line.split("\t")[0][2:] for line in rows if line.startswith("# ")}
+        if not requested or requested - names:
+            raise SystemExit("empty batch or names outside this list: " + ", ".join(sorted(requested - names)))
+        names = requested
+    eligible = [n for n in names if args.filter in n and (args.program or args.listed or args.batch or n not in known)
                 and (not args.family or family.get(n) in args.family)
                 and (not args.overloads or len(p.variants(n)) > 1)]
     wanted = list(ranked(p, eligible, {} if args.program else family))[:args.limit]

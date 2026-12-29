@@ -1,11 +1,11 @@
 """Observe calls in the shared x64 emulator. A block ends at a transfer, the next begins at its actual target."""
 from functools import lru_cache
 
-from iced_x86 import Decoder, FlowControl, InstructionInfoFactory, OpAccess, Register, RegisterExt
+from iced_x86 import Decoder, FlowControl, InstructionInfoFactory, Mnemonic, OpAccess, Register, RegisterExt
 from ark_image import BASE, TRAPS, XMM, X, Unanswered
 from script_questions import quoted
 from native_ranges import forwarding_slots
-from ark_image import HEAP, HEAP_SIZE
+from ark_image import HEAP, HEAP_SIZE, STACK, STACK_SIZE
 
 
 class Calls:
@@ -199,7 +199,7 @@ class Calls:
         except Unanswered as error:
             raise Unanswered(f"no call signature for {name}: {error}") from None
         self.entered.append((stack, address-BASE, self.a.arg(0) if sig.member else None))
-        args = self.arguments(sig, self.forwarded(*last), watched=True)
+        args = self.arguments(sig, self.forwarded(*last), watched=True, caller=last)
         self.heard.append(">" + quoted(name) + "(" + ",".join(args) + ")")
 
     @lru_cache(maxsize=8192)
@@ -317,7 +317,21 @@ class Calls:
         self.heard.append(f">folded-{kind}({arg})")
         return True
 
-    def arguments(self, sig, forwarded, *, watched=False):
+    @lru_cache(maxsize=8192)
+    def stack_argument(self, address, length, slot):
+        """Evidence that this small class travels indirectly, even though it fits in one register."""
+        reg = (Register.RCX, Register.RDX, Register.R8, Register.R9)[slot]
+        info = InstructionInfoFactory()
+        for op in reversed(list(Decoder(64, self.a.read(address, length)))[:-1]):
+            if op.is_invalid or op.flow_control != FlowControl.NEXT:
+                return False
+            if any(RegisterExt.full_register(r.register) == reg and r.access != OpAccess.READ
+                   for r in info.info(op).used_registers()):
+                return (op.mnemonic == Mnemonic.LEA and op.op0_register == reg
+                        and op.memory_base in (Register.RSP, Register.RBP) and not op.memory_index)
+        return False
+
+    def arguments(self, sig, forwarded, *, watched=False, caller=None):
         # Capture the actual ABI slots now, before the callee reuses any register.
         kinds = ["this *"] if sig.member else []
         if self.frame.storage(sig):
@@ -331,12 +345,21 @@ class Calls:
             n = self.frame.size(t)
             if n not in (1, 2, 4, 8):
                 t, n = t + " &", 8
+            stack = STACK <= value < STACK + STACK_SIZE
+            if stack and not t.endswith(("*", "&")) and self.a.layouts.known(t):
+                if not caller or i >= 4 or not self.stack_argument(*caller, i):
+                    raise Unanswered(f"unresolved stack argument {i} of {self.a.where()}")
+                # The caller took the address of its copy. Observe its storage identity,
+                # just like the ABI's larger by-value aggregates.
+                t, n = t + " &", 8
+            address = stack or BASE <= value < TRAPS
             value &= (1 << (8*n))-1
             # Optimisation can leave an old pointer in the register of an
             # unused scalar. Never publish the address as an integer.
-            if t in ("int", "unsigned int", "__int64", "unsigned __int64") and HEAP <= value < HEAP+HEAP_SIZE:
-                if any(p <= value < p+size for p, size, *_ in self.a.objects + self.a.lasting):
-                    why = f"heap address in scalar call argument {i} of {self.a.where()}"
+            if t in ("int", "unsigned int", "__int64", "unsigned __int64", "long", "unsigned long"):
+                if address or (HEAP <= value < HEAP+HEAP_SIZE and any(
+                        p <= value < p+size for p, size, *_ in self.a.objects + self.a.lasting)):
+                    why = f"address in scalar call argument {i} of {self.a.where()}"
                     if i >= 4 or not watched:
                         raise Unanswered(why)
                     # The trace is provisional until the executed instructions prove
