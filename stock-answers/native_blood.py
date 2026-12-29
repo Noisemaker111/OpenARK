@@ -362,7 +362,7 @@ class Function:
     def __init__(self, made, m):
         self.made, self.m = made, m
         self.method = snake(re.sub(r"^~", "destroy_", m.name.rsplit("::", 1)[-1].replace("#", " ")))
-        self.old, self.touched = {}, defaultdict(dict)
+        self.old, self.touched, self.embedded = {}, defaultdict(dict), set()
         self.nested = any("[]" in holder or holder in m.lists for holder, _ in m.lists.values())
         self.row_types = {}
         self.text = self.write()
@@ -444,11 +444,15 @@ class Function:
         """One thing out of a list or a table, or an empty one where it has none such."""
         kind = self.struct_of(base)
         none = f"{kind} {{}}" if kind[0].isupper() else "false" if kind == "bool" else f"0.0{kind}" if kind[0] == "f" else f"0{kind}"
-        if base in self.m.lists:
-            holder, held = self.m.lists[base]
+        prefix = base[:base.rindex("[]") + 2] if "[]" in base else ""
+        if base in self.m.lists or prefix in self.m.lists and index.op == "pair":
+            suffix = "" if base in self.m.lists else base[len(prefix):]
+            holder, held = self.m.lists[base if base in self.m.lists else prefix]
             if holder not in self.m.kinds:
                 raise NotPlain("a row handed over by where it begins")
-            field = Leaf(held.at, 0, f"Vec<{kind}>", (held.paths[0].replace("#data", "") + "[]",), base)
+            if suffix:
+                self.embedded.add(base)
+            field = Leaf(held.at, 0, f"Vec<{kind}>", (held.paths[0].replace("#data", "") + "[]" + suffix,), base)
             self.touched[holder][field] = True
             whose = self.base_name(holder)
             if index.op == "pair":
@@ -559,11 +563,25 @@ class Function:
         while todo:
             walk(todo.pop(0))
         lines = []
-        # A field that is read after it is written keeps what it held in a name of its own.
-        read = {n.a for n in order if n.op == "leaf"}
+        # A field that is read by another write or the return value keeps what it held in a name of its own.
+        # Everything in `told` (including loops) and `put_back` runs before `effects` mutates any field.
+        later_reads = defaultdict(set)
+        def mark_reads(root, tag):
+            stack, seen = [root], set()
+            while stack:
+                n = stack.pop()
+                if n in seen:
+                    continue
+                seen.add(n)
+                if n.op == "leaf":
+                    later_reads[n.a].add(tag)
+                stack.extend(x for x in n.a if hasattr(x, "op"))
+        for k, v in writes.items():
+            mark_reads(v, k)
+        if m.gives is not None:
+            mark_reads(m.gives, "gives")
         for (base, leaf), v in sorted(writes.items(), key=lambda x: (x[0][0], x[0][1].at)):
-            own = node("leaf", leaf.width if leaf.kind != "bool" else 1, base, leaf)
-            if (base, leaf) in read and base != "result" and (live or not self.only_keeps(own, base, leaf, writes, finals + list(roots(m.calls)))):
+            if base != "result" and any(tag != (base, leaf) for tag in later_reads.get((base, leaf), ())):
                 was = "was_" + (self.made.field(m.kinds[base], leaf) if not simple(leaf) else self.base_name(base))
                 k = 2
                 while was in self.old.values():
@@ -687,7 +705,7 @@ class Function:
         params = []
         self.params = []
         order = (["this"] if m.sig.member else []) + [f"arg{i}" for i in range(len(m.sig.params))]
-        for base in [*order, *sorted(b for b in self.touched if b not in order and b != "result" and b not in m.lists)]:
+        for base in [*order, *sorted(b for b in self.touched if b not in order and b != "result" and b not in m.lists and b not in self.embedded)]:
             changed = any(b == base for b, _ in writes) or any(b == base or m.lists.get(b, ("",))[0] == base for (b, _), _ in others) \
                 or any(b == base or m.lists.get(b, ("",))[0] == base for b, _ in self.loop_puts)
             name = self.base_name(base)
@@ -1005,7 +1023,7 @@ class Made:
             if fn.text.count("\n    let was_") > 84:
                 # Forty of these alone made the build need more than 16 GB.
                 raise NotPlain("replaces too many fields at once to be written as one function")
-            if fn.text.count("if ") > 700:
+            if fn.text.count("if ") > 650:
                 raise NotPlain("too many branches to be written as one function")
             # Keep only emitted code in a whole-program run. Setting readers can
             # inspect the returned function while they need its typed inputs.
@@ -1173,8 +1191,10 @@ class Made:
             if x.kind.startswith("Vec<"):
                 self.rows += 1
                 name = f"row{self.rows}"
-                path = where + x.paths[0][:-2]
-                self.row(fn, name, x.kind, x.to, path, path + ".$i", lines)
+                cut = x.paths[0].index("[]")
+                path = where + x.paths[0][:cut]
+                suffix = x.paths[0][cut + 2:]
+                self.row(fn, name, x.kind, x.to, path, path + ".$i" + suffix, lines)
                 parts.append(f"{field}: {name}")
             else:
                 parts.append(f"{field}: {self.get(where, x)}")
