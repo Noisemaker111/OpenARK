@@ -10,7 +10,7 @@ namespace blood_ark_bpvm
 pub fn has_primal_thunk(lower_name: str) -> bool {
     match lower_name {
         // PrimalCharacter & PrimalDinoCharacter
-        "bpistamed" | "istamed" | "bpisconscious" | "isconscious" | "isalive" | "isdead"
+        "bpistamed" | "istamed" | "bpisconscious" | "isconscious" | "isalive" | "isdead" | "die"
         | "iswildslow" | "isrunning" | "forceclearrider" | "getpassengers" | "playweaponanimation"
         | "getinstigatorplayercontroller" | "basegetallshootercharacters" | "getstructurecolor"
         | "getstringoption" | "spawndino"
@@ -86,7 +86,7 @@ pub fn has_primal_thunk(lower_name: str) -> bool {
         | "bpgetgamedata" | "getlevelexperienceramp" | "getdaycyclemanager" | "isdaytime"
         | "ispointunderwater"
         | "getremainingtime"
-        | "addcompanionreaction"
+        | "addcompanionreaction" | "canplaycompanionreaction"
         | "getabilityinfo" | "raceplayerdata_gettargetcheckpoint"
         // AIModule & PrimalDinoAIController
         | "finishexecute" | "finishabort" | "istaskexecuting" | "setfinishonmessage" | "setfinishonmessagewithid"
@@ -172,12 +172,13 @@ pub fn call_primal_thunk(
 ) -> Option<Option<Value>> {
     let v: Option<Value> = match lower_name {
         // --- PrimalCharacter & PrimalDinoCharacter ---
+        // @derived ShooterGameServer.pdb APrimalDinoCharacter::BPIsTamed TargetingTeam > 49999
         "bpistamed" | "istamed" => {
             let tamed = match target {
-                .Some(id) => match host.statuses.get_view(id.id) {
-                    .Some(st) => st.is_tamed
-                    .None => match host_get_prop_opt(host, id, "TargetingTeam") {
-                        .Some(pv) => pv.as_i32() >= 50_000i32
+                .Some(id) => match host_get_prop_opt(host, id, "TargetingTeam") {
+                    .Some(pv) => pv.as_i32() >= 50_000i32
+                    .None => match host.statuses.get_view(id.id) {
+                        .Some(st) => st.is_tamed
                         .None => false
                     }
                 }
@@ -215,12 +216,27 @@ pub fn call_primal_thunk(
             }
             .Some(.Bool(dead))
         }
+        // @derived ShooterGameServer.pdb APrimalCharacter::Die (0x4c35c0), CanDie (0x4c33f0)
+        // @runs APrimalCharacter::BP_OnSetDeath
+        "die" => {
+            let .Some(id) = target else { return .Some(.Some(.Bool(false))) }
+            if host.held_flag(id, "bIsDead") { return .Some(.Some(.Bool(false))) }
+            let role = match host_get_prop_opt(host, id, "Role") { .Some(v) => v.as_i32(), .None => 3i32 }
+            if role != 3i32 { return .Some(.Some(.Bool(false))) }
+            host_set_prop_quiet(mut host, id, "bIsDead", .Bool(true))
+            if host.statuses.remove(id.id) is .Some(st) {
+                st.current_values[STAT_HEALTH] = 0.0f32
+                host.statuses.insert(id.id, move st)
+            }
+            host.creature_dies(id)
+            .Some(.Bool(true))
+        }
         "iswildslow" => {
             let wild = match target {
-                .Some(id) => match host.statuses.get_view(id.id) {
-                    .Some(st) => !st.is_tamed
-                    .None => match host_get_prop_opt(host, id, "TargetingTeam") {
-                        .Some(pv) => pv.as_i32() < 50_000i32
+                .Some(id) => match host_get_prop_opt(host, id, "TargetingTeam") {
+                    .Some(pv) => pv.as_i32() < 50_000i32
+                    .None => match host.statuses.get_view(id.id) {
+                        .Some(st) => !st.is_tamed
                         .None => true
                     }
                 }
@@ -744,7 +760,8 @@ pub fn call_primal_thunk(
         }
         "setmultiusewheelcategory"
         | "load server settings" | "refresh settings on client" => .None
-        "bpclienthandlenetexeccommand" => .Some(.Bool(true))
+        // @derived ShooterGameServer.pdb AActor::BPClientHandleNetExecCommand BlueprintImplementableEvent default returns false
+        "bpclienthandlenetexeccommand" => .Some(.Bool(false))
         "getbuffpostprocessmaterial" => {
             let mat: Option<ObjectId> = match target {
                 .Some(id) => match host_get_prop_opt(host, id, "PostprocessMaterial") { .Some(pv) => pv.as_object(), .None => .None }
@@ -1283,10 +1300,14 @@ pub fn call_primal_thunk(
             for i in 0..cols.len() { out.push(.Byte(cols[i])) }
             .Some(.Array(move out))
         }
+        // @derived ShooterGameServer.pdb APrimalDinoCharacter::SpawnFromDinoData, SpawnFromDinoDataEx (0x6d9690)
         "spawnfromdinodata" => {
+            if args.len() > 4 { args[4] = .Bool(false) }
+            let cls = class_arg_name(arg_at(args, 0).get_struct_field("DinoClass"))
+            if cls.is_empty() || arg_at(args, 1).as_object().is_none() { return .Some(.Some(.Object(.None))) }
             let loc = arg_at(args, 2).as_vector()
             let rot = arg_at(args, 3).as_rotator()
-            let dino = host.spawn_actor_at("PrimalDinoCharacter", loc, .None)
+            let dino = host.spawn_actor_at(cls, loc, .None)
             host.set_actor_rotation(dino, rot)
             .Some(.Object(.Some(dino)))
         }
@@ -1350,6 +1371,32 @@ pub fn call_primal_thunk(
                 let _ = host.raise(id, "CanPlayCompanionReaction", [arg_at(args, 0)])
             }
             .None
+        }
+        // @derived ShooterGameServer.pdb APrimalBuff_Companion::CanPlayCompanionReaction_Implementation (0x45b6f0)
+        "canplaycompanionreaction" => {
+            let reaction = arg_at(args, 0)
+            let has_anim = reaction.get_struct_field("ReactionAnim").as_object().is_some()
+            let has_vfx = reaction.get_struct_field("ReactionVFX").as_object().is_some()
+            let has_sfx = false
+            if reaction.get_struct_field("ReactionSFXArray") is .Array(arr) {
+                if !arr.is_empty() && !arr[0].as_str_value().is_empty() { has_sfx = true }
+            }
+            if !has_sfx {
+                if reaction.get_struct_field("LocalizedSoundWaves") is .Array(arr) {
+                    if !arr.is_empty() {
+                        if arr[0].get_struct_field("SoundWavePaths") is .Array(paths) {
+                            if !paths.is_empty() && !paths[0].as_str_value().is_empty() { has_sfx = true }
+                        }
+                    }
+                }
+            }
+            let valid = has_anim || has_vfx || has_sfx
+            let ok = valid
+            if ok {
+                let cv = reaction.get_struct_field("ChanceToOccur")
+                if !(cv is .None) && cv.as_f32() <= 0.0f32 { ok = false }
+            }
+            .Some(.Bool(ok))
         }
         "getabilityinfo" => .None
         "getbiomezonevolume" => {

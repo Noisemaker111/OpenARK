@@ -72,9 +72,9 @@ pub fn has_actor_thunk(lower_name: str) -> bool {
         // Headless UMG widget thunks
         | "getowningplayer" | "construct" | "settext" | "gettext" | "setcolorandopacity"
         | "setbrushfromtexture" | "setbrushcolor" | "setischecked" | "setcheckedstate"
-        | "ischecked" | "setvalue" | "getvalue" | "setisenabled" | "getchildat"
+        | "ischecked" | "setvalue" | "getvalue" | "setisenabled" | "getchildat" | "ongraphicspresetvaluechanged"
         | "getchildrencount" | "addchild" | "clearchildren" | "removefromparent"
-        | "removefromviewport" | "addtoviewport" | "getowningplayerpawn" | "playanimation"
+        | "removefromviewport" | "addtoviewport" | "bpprocesssplitscreenandaddtoviewport" | "setfocustogameviewport" | "getowningplayerpawn" | "getpawn" | "getviewportscale" | "ishudvisible" | "drawtext" | "setmorphtarget" | "sethudelementlabelnumeric" | "playanimation"
         | "setpercent" | "setselectedoption" | "setselectedindex" | "getselectedindex"
         | "getoptionatindex" | "addoption" | "setscrolloffset" | "create" | "slotascanvasslot"
         | "setoffsets" | "setposition_canvas" | "setsize" | "getsize" | "setanchors"
@@ -788,9 +788,23 @@ pub fn call_actor_thunk(
         }
 
         // --- Mesh / Material / Particle / Audio / Light / Timeline / Anim / Matinee / Canvas ---
-        // @derived ShooterGameServer.exe UPrimitiveComponent::CreateDynamicMaterialInstance
+        // @derived ShooterGameServer.exe UKismetMaterialLibrary::execCreateDynamicMaterialInstance, UDecalComponent::CreateDynamicMaterialInstance, UPrimitiveComponent::CreateDynamicMaterialInstance
         "createdynamicmaterialinstance" | "getdynamicmaterial" => {
             let .Some(id) = target else { return .Some(.Some(Value.Object(.None))) }
+            if host.is_a(id, "KismetMaterialLibrary") {
+                let .Some(parent) = arg_at(args, 1).as_object() else { return .Some(.Some(Value.Object(.None))) }
+                let made = host.spawn_actor_at("MaterialInstanceDynamic", Vec3.zero(), arg_at(args, 0).as_object())
+                host_set_prop_quiet(mut host, made, "Parent", .Object(.Some(parent)))
+                return .Some(.Some(.Object(.Some(made))))
+            }
+            if host.is_a(id, "DecalComponent") || host.is_a(id, "DecalActor") {
+                let comp = if host.is_a(id, "DecalComponent") { id } else { host.held(id, "Decal").as_object() ?? id }
+                let parent = host.held(comp, "DecalMaterial").as_object()
+                let made = host.spawn_actor_at("MaterialInstanceDynamic", Vec3.zero(), .Some(comp))
+                if parent is .Some(p) { host_set_prop_quiet(mut host, made, "Parent", .Object(.Some(p))) }
+                host_set_prop_quiet(mut host, comp, "DecalMaterial", .Object(.Some(made)))
+                return .Some(.Some(.Object(.Some(made))))
+            }
             let at = arg_at(args, 0).as_i32()
             if arg_at(args, 1).as_object() is .Some(source) { host.set_material(id, at, .Some(source)) }
             let .Some(from) = host.material_at(id, at) else { return .Some(.Some(Value.Object(.None))) }
@@ -843,14 +857,46 @@ pub fn call_actor_thunk(
             }
             .Some(.Object(pc))
         }
+        // @derived ShooterGameServer.pdb UPrimalUI::RemoveFromViewport (0xa773f0)
+        // @runs UPrimalUI::RemovedFromViewport
+        "removefromviewport" => {
+            if target is .Some(id) {
+                host_set_prop_quiet(mut host, id, "bRemovedFromViewport", .Bool(true))
+                let _ = host.raise(id, "RemovedFromViewport", [])
+            }
+            .None
+        }
         "construct" | "setcolorandopacity" | "setbrushfromtexture" | "setbrushfrommaterial"
-        | "setbrushcolor" | "removefromparent" | "removefromviewport" | "addtoviewport"
+        | "setbrushcolor" | "removefromparent" | "addtoviewport" | "bpprocesssplitscreenandaddtoviewport" | "setfocustogameviewport"
         | "setposition_canvas" | "playanimation" | "setpercent" | "setselectedoption"
         | "setselectedindex" | "addoption" | "setscrolloffset" | "setanchors" | "setzorder"
         | "setalignment" | "setkeyboardfocus" | "setverticalalignment" | "sethorizontalalignment"
         | "setinputmode_gameonly" | "setinputmode_uionly" | "setinputmode_gameandui"
         | "setsliderbarcolor" | "sethudelementprogress" | "sethudelementprogresscolor"
-        | "sethudelementtitle" => .None
+        | "sethudelementtitle" | "sethudelementlabelnumeric" | "drawtext" | "setmorphtarget" => .None
+        // @derived ShooterGameServer.pdb AController::K2_GetPawn, UWidgetLayoutLibrary::GetViewportScale
+        "getpawn" => {
+            let pawn: Option<ObjectId> = match target {
+                .Some(id) => match host.get_controlled_pawn(id) {
+                    .Some(p) => .Some(p)
+                    .None => host.held(id, "Pawn").as_object()
+                }
+                .None => .None
+            }
+            .Some(.Object(pawn))
+        }
+        "getviewportscale" => .Some(.Float(1.0f32))
+        // @derived ShooterGameServer.pdb AShooterPlayerController::IsHudVisible (0xe65120)
+        "ishudvisible" => {
+            let vis = match target {
+                .Some(id) => match host.held(id, "MyHUD").as_object() {
+                    .Some(hud) => !host.held_flag(hud, "bHudHidden") && !host.held_flag(hud, "bExtraConsoleHideHUD")
+                    .None => false
+                }
+                .None => false
+            }
+            .Some(.Bool(vis))
+        }
         "setsize" => {
             if target is .Some(id) { host_set_prop_quiet(mut host, id, "Size", arg_at(args, 0)) }
             .None
@@ -869,10 +915,25 @@ pub fn call_actor_thunk(
             }
             .Some(move pos)
         }
+        // @derived ShooterGameServer.pdb UWidgetBlueprintLibrary::Handled, Unhandled -> FEventReply { NativeReply: FReply }
         "handled" | "unhandled" => {
+            let reply = Value.Struct {
+                type_name: "Reply",
+                fields: [
+                    StructFieldEntry { name: "DetectDragForMouseButton", val: .Struct { type_name: "Key", fields: [StructFieldEntry { name: "KeyName", val: .Name("None") }] } },
+                    StructFieldEntry { name: "bIsHandled", val: .Bool(lower_name == "handled") },
+                    StructFieldEntry { name: "bReleaseMouseCapture", val: .Bool(false) },
+                    StructFieldEntry { name: "bReleaseJoystickCapture", val: .Bool(false) },
+                    StructFieldEntry { name: "bAllJoysticks", val: .Bool(false) },
+                    StructFieldEntry { name: "bShouldReleaseMouseLock", val: .Bool(false) },
+                    StructFieldEntry { name: "bUseHighPrecisionMouse", val: .Bool(false) },
+                    StructFieldEntry { name: "bPreventThrottling", val: .Bool(false) },
+                    StructFieldEntry { name: "bEndDragDrop", val: .Bool(false) },
+                ],
+            }
             .Some(.Struct {
                 type_name: "EventReply",
-                fields: [StructFieldEntry { name: "bHandled", val: .Bool(lower_name == "handled") }],
+                fields: [StructFieldEntry { name: "NativeReply", val: move reply }],
             })
         }
         "makebrushfromtexture" => {
@@ -992,6 +1053,21 @@ pub fn call_actor_thunk(
             let widget = host.spawn_actor_at(cls, Vec3.zero(), owner)
             .Some(.Object(.Some(widget)))
         }
+        // @derived ShooterGameServer.pdb UUI_OptionsMenu::OnGraphicsPresetValueChanged (0x11d6fa0)
+        "ongraphicspresetvaluechanged" => {
+            if target is .Some(id) {
+                if !host.held_flag(id, "bIsLoadingSettings") && !host.held_flag(id, "bIsSettingGraphicsPresets") {
+                    if host.held(id, "GraphicsQualityComboBox").as_object() is .Some(cb) {
+                        let count = match host.held(cb, "DefaultOptions") { .Array(a) => a.len().to_i32(), _ => 0i32 }
+                        if count > 0i32 {
+                            host_set_prop_quiet(mut host, cb, "SelectedIndex", .Int(4i32))
+                            host_set_prop_quiet(mut host, id, "PreviousGraphicsQualitySelectionIdx", .Int(4i32))
+                        }
+                    }
+                }
+            }
+            .None
+        }
         "slotascanvasslot" => .Some(.Object(arg_at(args, 0).as_object()))
         _ => return .None
     }
@@ -1001,12 +1077,12 @@ pub fn call_actor_thunk(
 /// The material a part shows at one of its places: its own, or nothing. What its mesh would show there is not known here.
 /// @derived ShooterGameServer.exe UMeshComponent::GetMaterial, UMeshComponent::SetMaterial, UPrimitiveComponent::GetMaterial
 fn ArkNativeHost.material_at(host: ArkNativeHost, part: ObjectId, at: i32) -> Option<ObjectId> {
-    if at < 0i32 || !host.is_a(part, "MeshComponent") { return .None }
+    if at < 0i32 || (!host.is_a(part, "MeshComponent") && !host.is_a(part, "ParticleSystemComponent")) { return .None }
     match host.held(part, "Materials") { .Array(all) => if at.to_u64() < all.len() { all[at.to_u64()].as_object() } else { .None }, _ => .None }
 }
 
 fn ArkNativeHost.set_material(mut host: ArkNativeHost, part: ObjectId, at: i32, material: Option<ObjectId>) {
-    if at < 0i32 || at > 255i32 || !host.is_a(part, "MeshComponent") { return }
+    if at < 0i32 || at > 255i32 || (!host.is_a(part, "MeshComponent") && !host.is_a(part, "ParticleSystemComponent")) { return }
     let all = match host.held(part, "Materials") { .Array(v) => v.clone(), _ => Vec.new<Value>() }
     while all.len() <= at.to_u64() { all.push(.Object(.None)) }
     all[at.to_u64()] = .Object(material)

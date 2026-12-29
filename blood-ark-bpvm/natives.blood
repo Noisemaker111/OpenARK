@@ -629,7 +629,7 @@ priv fn call_math_native(host: MemoryHost, f: str, mut args: Vec<Value>) -> Opti
             let val = arg_at(args, 0).as_i32()
             let lo = arg_at(args, 1).as_i32()
             let hi = arg_at(args, 2).as_i32()
-            .Int(i32_min_val(i32_max_val(val, lo), hi))
+            .Int(if val < lo { lo } else if val < hi { val } else { hi })
         }
         "abs_int" => {
             let x = arg_at(args, 0).as_i32()
@@ -736,10 +736,22 @@ priv fn call_math_native(host: MemoryHost, f: str, mut args: Vec<Value>) -> Opti
             let x = arg_at(args, 0).as_f32()
             .Float(if x > 0.0f32 { 1.0f32 } else if x < 0.0f32 { -1.0f32 } else { 0.0f32 })
         }
-        // `FMath::RoundToInt`: half toward +infinity (`floor(x + 0.5)`)
-        "round" => .Int(std.f32.floor(arg_at(args, 0).as_f32() + 0.5f32).to_i32())
-        "ffloor" => .Int(std.f32.floor(arg_at(args, 0).as_f32()).to_i32())
-        "fceil" => .Int(std.f32.ceil(arg_at(args, 0).as_f32()).to_i32())
+        // @derived ShooterGameServer.pdb FMath::RoundToInt, FloorToInt, CeilToInt (_mm_cvtss_si32(2*x +/- 0.5) >> 1)
+        "round" => {
+            let x = arg_at(args, 0).as_f32()
+            let t = x + x + 0.5f32
+            .Int(if t.is_nan() || t >= 2147483648.0f32 || t < -2147483648.0f32 { -1073741824i32 } else { std.f32.floor(x + 0.5f32).to_i32() })
+        }
+        "ffloor" => {
+            let x = arg_at(args, 0).as_f32()
+            let t = x + x - 0.5f32
+            .Int(if t.is_nan() || t >= 2147483648.0f32 || t < -2147483648.0f32 { -1073741824i32 } else { std.f32.floor(x).to_i32() })
+        }
+        "fceil" => {
+            let x = arg_at(args, 0).as_f32()
+            let t = -0.5f32 - (x + x)
+            .Int(if t.is_nan() || t >= 2147483648.0f32 || t < -2147483648.0f32 { 1073741824i32 } else { std.f32.ceil(x).to_i32() })
+        }
         "ftrunc" => .Int(std.f32.trunc(arg_at(args, 0).as_f32()).to_i32())
         "fraction" => .Float(std.f32.fract(arg_at(args, 0).as_f32()))
         "inrange_floatfloat" => {
@@ -1175,7 +1187,8 @@ priv fn call_string_native(f: str, mut args: Vec<Value>) -> Option<Value> {
         "buildstring_name" | "buildstring_object" => {
             let s0 = arg_str_at(args, 0)
             let s1 = arg_str_at(args, 1)
-            let s2 = arg_str_at(args, 2)
+            let raw2 = arg_str_at(args, 2)
+            let s2 = if raw2.is_empty() { "None" } else { raw2 }
             let s3 = arg_str_at(args, 3)
             .Str("$s0$s1$s2$s3")
         }

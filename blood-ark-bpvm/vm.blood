@@ -1618,12 +1618,54 @@ priv fn build_struct_value(host: ArkNativeHost, struct_name: str, vals: Vec<Valu
     if eq_ignore_ascii_case(struct_name, "Quat") && vals.len() == 4 {
         return .Quat(Quat.new(vals[0].as_f32(), vals[1].as_f32(), vals[2].as_f32(), vals[3].as_f32()))
     }
+    if eq_ignore_ascii_case(struct_name, "Key") && vals.len() == 1 {
+        return .Struct { type_name: "Key", fields: [StructFieldEntry { name: "KeyName", val: vals[0].clone() }] }
+    }
     if eq_ignore_ascii_case(struct_name, "Transform") && vals.len() == 3 {
         return .Transform(Transform {
             rotation: vals[0].as_quat(),
             translation: vals[1].as_vector(),
             scale3d: vals[2].as_vector(),
         })
+    }
+    if eq_ignore_ascii_case(struct_name, "Vector2D") && vals.len() == 2 {
+        return .Struct { type_name: "Vector2D", fields: [StructFieldEntry { name: "X", val: vals[0].clone() }, StructFieldEntry { name: "Y", val: vals[1].clone() }] }
+    }
+    if eq_ignore_ascii_case(struct_name, "Margin") && vals.len() == 4 {
+        return .Struct { type_name: "Margin", fields: [
+            StructFieldEntry { name: "Left", val: vals[0].clone() },
+            StructFieldEntry { name: "Top", val: vals[1].clone() },
+            StructFieldEntry { name: "Right", val: vals[2].clone() },
+            StructFieldEntry { name: "Bottom", val: vals[3].clone() },
+        ] }
+    }
+    if eq_ignore_ascii_case(struct_name, "LinearColor") && vals.len() == 4 {
+        return .Struct { type_name: "LinearColor", fields: [
+            StructFieldEntry { name: "R", val: vals[0].clone() },
+            StructFieldEntry { name: "G", val: vals[1].clone() },
+            StructFieldEntry { name: "B", val: vals[2].clone() },
+            StructFieldEntry { name: "A", val: vals[3].clone() },
+        ] }
+    }
+    if eq_ignore_ascii_case(struct_name, "Color") && vals.len() == 4 {
+        return .Struct { type_name: "Color", fields: [
+            StructFieldEntry { name: "B", val: vals[0].clone() },
+            StructFieldEntry { name: "G", val: vals[1].clone() },
+            StructFieldEntry { name: "R", val: vals[2].clone() },
+            StructFieldEntry { name: "A", val: vals[3].clone() },
+        ] }
+    }
+    if eq_ignore_ascii_case(struct_name, "IntPoint") && vals.len() == 2 {
+        return .Struct { type_name: "IntPoint", fields: [StructFieldEntry { name: "X", val: vals[0].clone() }, StructFieldEntry { name: "Y", val: vals[1].clone() }] }
+    }
+    if eq_ignore_ascii_case(struct_name, "IntVector") && vals.len() == 3 {
+        return .Struct { type_name: "IntVector", fields: [StructFieldEntry { name: "X", val: vals[0].clone() }, StructFieldEntry { name: "Y", val: vals[1].clone() }, StructFieldEntry { name: "Z", val: vals[2].clone() }] }
+    }
+    if eq_ignore_ascii_case(struct_name, "Anchors") && vals.len() == 2 {
+        return .Struct { type_name: "Anchors", fields: [StructFieldEntry { name: "Minimum", val: vals[0].clone() }, StructFieldEntry { name: "Maximum", val: vals[1].clone() }] }
+    }
+    if eq_ignore_ascii_case(struct_name, "Key") && vals.len() == 1 {
+        return .Struct { type_name: "Key", fields: [StructFieldEntry { name: "KeyName", val: vals[0].clone() }] }
     }
     let fields: Vec<StructFieldEntry> = []
     let key = ascii_lower(struct_name)

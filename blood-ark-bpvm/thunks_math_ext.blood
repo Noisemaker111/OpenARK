@@ -963,10 +963,11 @@ pub fn call_math_ext_thunk(
         // --- KismetInputLibrary & KismetNodeHelperLibrary ---
         "equalequal_keykey" => .Some(.Bool(eq_ignore_ascii_case(key_name_str(arg_at(args, 0)), key_name_str(arg_at(args, 1)))))
         "notequal_keykey" => .Some(.Bool(!eq_ignore_ascii_case(key_name_str(arg_at(args, 0)), key_name_str(arg_at(args, 1)))))
+        // @derived ShooterGameServer.pdb UKismetInputLibrary::GetKey (0x25ab850), FKeyboardEvent default Key = SpaceBar
         "getkey" => {
             let k = arg_at(args, 0).get_struct_field("Key")
             if k is .None {
-                .Some(.Struct { type_name: "Key", fields: [StructFieldEntry { name: "KeyName", val: .Name("None") }] })
+                .Some(.Struct { type_name: "Key", fields: [StructFieldEntry { name: "KeyName", val: .Name("SpaceBar") }] })
             } else {
                 .Some(move k)
             }
