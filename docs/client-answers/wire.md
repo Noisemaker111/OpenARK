@@ -18,3 +18,13 @@ shows".
 The client takes in the values of every actor and part the server tells of (`net_values.blood`), and picks those it shows by
 name. The wire only names the Blueprint a thing is made from; which of ARK's classes that is a child of, the game's own files
 say (`net_classes.blood`). Values that come before that is looked up wait for it.
+
+For actor messages the bound passed to the wrapped integer reader is one past the field count.
+The count includes the fields added by cooked classes. Server requests still occupy their slots.
+
+Cooked client and multicast calls can use native types absent from the native wire table.
+Run `blood run blood-ark-client -- script-calls <packages> --types <Content>... > /tmp/script-types`
+with the package list used for the client script bindings. Pass that file to
+`client-answers/wire_tables.py /tmp/script-types` in the question environment. The generator asks
+ARK's registration routines for the enum sizes and nested structures in `wire_script_types.blood`.
+Run the same scan without `--types` to check which signatures the client can decode.

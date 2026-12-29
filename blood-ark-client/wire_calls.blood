@@ -1,14 +1,16 @@
 /// A call to the server as the client sends it, and one from the server as it takes it in.
 namespace blood_ark_client
 
-/// How many numbers a class of the game's own content has, where that is more than the class of ARK's it is made from: its own
-/// calls and values come after those.
+/// The exclusive bound for a field number is one past the total field count.
+/// @derived ShooterGame.pdb UActorChannel::WriteFieldHeaderAndPayload, FObjectReplicator::ReceivedBunch_WrappedNet
+fn field_limit(count: u32) -> u32 { count + 1u32 }
+
 /// @derived ShooterGame.pdb FClassNetCacheMgr::GetClassNetCache; cooked PlayerController_Blueprint, PlayerPawnTest
 fn wire_sizes(class: str, own: u32) -> u32 {
     match class {
         "AShooterPlayerController" => PC_CLASS_NET_CACHE_MAX_INDEX
         "AShooterCharacter" => CHAR_CLASS_NET_CACHE_MAX_INDEX
-        _ => own
+        _ => field_limit(own)
     }
 }
 
@@ -72,7 +74,12 @@ pub fn wire_hear(class: str, mut r: ClientBitReader, buf: [u8], mut known: WireI
     let bits = r.read_int_packed(buf)?.to_u64()
     let raw = r.read_bits(buf, bits)?
     let .Some(call) = c.numbered(field) else { return .None }
-    let new = call.new_item(raw.view_of(), bits, known)
+    .Some(call.read_body(raw.view_of(), bits, mut known)?)
+}
+
+/// Class defaults affect item serialization on both native and Blueprint calls.
+fn WireCall.read_body(call: WireCall, raw: [u8], bits: u64, mut known: WireItems) -> WireHeard fails { ClientNetError } {
+    let new = call.new_item(raw, bits, known)
     if new is .Some(object) {
         let ways = Vec.new<WireHeard>()
         let scores = false
@@ -80,19 +87,19 @@ pub fn wire_hear(class: str, mut r: ClientBitReader, buf: [u8], mut known: WireI
             let guess = WireItems { known: known.known.clone() }
             guess.known.push(WireItem { object, rounds: 0u32, hardness: 0.0f32, scores: way == 1u64 })
             let again = ClientBitReader.new(bits)
-            let read = call.read(mut again, raw.view_of(), guess) catch { ClientNetError { .. } => continue }
+            let read = call.read(mut again, raw, guess) catch { ClientNetError { .. } => continue }
             if !again.at_end() { continue }
             scores = way == 1u64
             ways.push(WireHeard { call: call.clone(), words: read })
         }
         if ways.len() != 1u64 { fail ClientNetError { detail: "${call.name}: how its item is written cannot be told" } }
         known.known.push(WireItem { object, rounds: 0u32, hardness: 0.0f32, scores })
-        return .Some(ways.pop() catch { NotFound => return .None })
+        return ways[0].clone()
     }
     let first = ClientBitReader.new(bits)
-    let words = call.read(mut first, raw.view_of(), known)?
+    let words = call.read(mut first, raw, known)?
     if !first.at_end() { fail ClientNetError { detail: "${call.name} has ${first.bits_left()} bits more than its words" } }
-    .Some(WireHeard { call, words })
+    WireHeard { call: call.clone(), words }
 }
 
 /// The item of a call whose class is not known yet, when that is all that keeps it from being read.

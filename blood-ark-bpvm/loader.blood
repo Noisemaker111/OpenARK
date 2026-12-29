@@ -31,6 +31,28 @@ pub struct ReplicatedField {
     pub notify: str
 }
 
+/// All declarations take a class field number, even when the client cannot receive them.
+pub struct ReplicatedMethod {
+    pub name: str
+    pub flags: u32
+    pub params: Option<Vec<ReplicatedField>>
+}
+
+/// @derived ShooterGame.pdb FRepLayout::InitFromFunction, CPF_Parm, CPF_ReturnParm
+priv fn net_params(pkg: ParsedPkg, fields: Map<i32, DecodedField>, first: i32) -> Option<Vec<ReplicatedField>> {
+    let out = Vec.new<ReplicatedField>()
+    let next = first
+    for _ in 0..fields.len() {
+        if next == 0i32 { break }
+        let f = fields.get_view(next) ?? return .None
+        next = f.next
+        if (f.prop_flags & CPF_PARM) == 0u64 || (f.prop_flags & CPF_RETURN_PARM) != 0u64 { continue }
+        if f.array_dim != 1i32 { return .None }
+        out.push(field_shape(pkg, fields, f))
+    }
+    if next != 0i32 { .None } else { .Some(move out) }
+}
+
 /// @derived UClass::SetUpRuntimeReplicationData, UProperty::Serialize, CPF_Net
 priv fn net_properties(pkg: ParsedPkg, fields: Map<i32, DecodedField>, first: i32) -> Vec<ReplicatedField> {
     let out = Vec.new<ReplicatedField>()
@@ -1676,13 +1698,15 @@ pub fn load_classes_of(data: [u8], package: str, mut host: MemoryHost) -> Loaded
                         fn_map.insert(list[j].0.clone(), list[j].1)
                     }
                 }
-                let net_functions = 0u32
+                let net_functions = Vec.new<ReplicatedMethod>()
                 for j in 0..df.func_map.len() {
                     let alias = ascii_lower(pkg_name(pkg, df.func_map[j].0))
                     let fn_exp = df.func_map[j].1
                     // An override keeps the field number of the first declaration.
                     // @derived ShooterGame.pdb UClass::SetUpRuntimeReplicationData, FUNC_Net
-                    if fields.get_view(fn_exp) is .Some(f) && f.super_struct == 0i32 && (f.func_flags & 0x40u32) != 0u32 { net_functions += 1u32 }
+                    if fields.get_view(fn_exp) is .Some(f) && f.super_struct == 0i32 && (f.func_flags & FUNC_NET) != 0u32 {
+                        net_functions.push(ReplicatedMethod { name: f.name.clone(), flags: f.func_flags, params: net_params(pkg, fields, f.children) })
+                    }
                     if !fn_map.contains(alias) {
                         if fn_id_by_export.lookup(fn_exp) is .Some(fid) {
                             fn_map.insert(move alias, fid)

@@ -86,8 +86,13 @@ fn ClientScripts.value(s: ClientScripts, t: WireType, v: WireValue) -> Option<bl
         .F64 => .Some(.Double(v.f64()))
         .Text => .Some(.Str(v.text.clone()))
         .Said => .Some(.Text(blood_ark_bpvm.FText.from_string(v.text)))
-        .Name => .Some(.Name(v.text.clone()))
+        .Name => .Some(.Name(v.script_name()))
         .Object => {
+            if t.class_ref {
+                if v.n == 0u64 { return .Some(.Class(.None)) }
+                if v.text.is_empty() || !s.host.memory.classes.contains(v.text.lower()) { return .None }
+                return .Some(.Class(.Some(v.text.clone())))
+            }
             if v.n == 0u64 { return .Some(.Object(.None)) }
             let object = s.actors.lookup(v.n.to_u32()) ?? return .None
             .Some(.Object(.Some(object)))
@@ -296,7 +301,7 @@ fn LiveUdpSession.step_scripts(mut sess: LiveUdpSession, content: str, dt: f32) 
                     let id = s.actors.lookup(guid) ?? continue
                     if !s.host.is_valid_object(id) { continue }
                     let local = guid == pc || sess.channel_actors.lookup(CLIENT_CH_SHOOTER_CHARACTER) == .Some(guid) || sess.player_status.mounted_dino_guid == guid
-                    s.actor_message(files, id, local, sess.guid_cache, bits, payload.view_of())
+                    s.actor_block(files, id, local, sess.guid_cache, bits, payload.view_of(), mut sess.rpc_events.items_known)
                 }
                 .Closed(guid) => { s.close_actor(guid) }
             }
