@@ -73,7 +73,8 @@ test "every cooked script in the two shipped lists is accounted for" {
 
 test "generated event dispatch stays within its class and exact binding kind" {
     assert(generated_event("BndEvt__Play_K2Node_ComponentBoundEvent_92_OnButtonClickedEvent__DelegateSignature") == "BndEvt__*_OnButtonClickedEvent__DelegateSignature")
-    assert(generated_event("BndEvt__Play_K2Node_ActorBoundEvent_92_OnButtonClickedEvent__DelegateSignature").is_empty())
+    assert(generated_event("BndEvt__Play_K2Node_ActorBoundEvent_92_PostprocessVolumeEnteredSignature__DelegateSignature") == "BndEvt__*_PostprocessVolumeEnteredSignature__DelegateSignature")
+    assert(generated_event("BndEvt__Play_K2Node_UnknownBoundEvent_92_OnButtonClickedEvent__DelegateSignature").is_empty())
     assert(generated_event("OnRep_State").is_empty() && generated_event("State").is_empty())
     assert(generated_event("InpAxisEvt_Forward_K2Node_InputAxisEvent_91").is_empty())
 }
