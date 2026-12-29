@@ -627,6 +627,8 @@ pub fn ArkNativeHost.new() -> ArkNativeHost {
     let mem = MemoryHost.new()
     mem.fail_on_assert = false
     mem.know_buff_classes()
+    mem.know_ship_ability_classes()
+    mem.know_player_data_classes()
     let tfs: Map<u64, Transform> = Map.new()
 
     let w_id = mem.spawn_object("PersistentLevel_World", "World")

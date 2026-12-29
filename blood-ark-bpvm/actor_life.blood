@@ -30,6 +30,9 @@ pub fn ArkNativeHost.begin_life(mut host: ArkNativeHost, who: ObjectId) -> bool 
     // Asked about one script, what a thing it made does by itself is another's.
     if host.lists_nobody { return true }
     if !host.begun.insert(who.id) { return true }
+    if host.is_a(who, "HordeCrateManager") { return host.begin_horde_manager(who, false) }
+    if host.is_a(who, "PrimalStructureItemContainer_HordeCrate") { return host.begin_horde_crate(who) }
+    if host.is_a(who, "MissionDispatcher") { return host.begin_mission_dispatcher(who) }
     host.construct_actor(who)
     host.begin_play(who)
 }
@@ -56,6 +59,7 @@ pub fn ArkNativeHost.begin_level(mut host: ArkNativeHost, actors: Vec<ObjectId>)
     for i in 0..actors.len() { let _ = host.raise_if(actors[i], "bBPPreInitializeComponents", "BPPreInitializeComponents", []) }
     for i in 0..actors.len() { let _ = host.raise_if(actors[i], "bBPPostInitializeComponents", "BPPostInitializeComponents", []) }
     for i in 0..actors.len() { if host.is_valid_object(actors[i]) && host.begun.insert(actors[i].id) { let _ = host.begin_play(actors[i]) } }
+    for i in 0..actors.len() { if host.is_valid_object(actors[i]) && host.is_a(actors[i], "LevelScriptActor") { host.notify_level_game_state_ready(actors[i]) } }
 }
 
 priv fn ArkNativeHost.begin_play(mut host: ArkNativeHost, who: ObjectId) -> bool {
@@ -79,6 +83,18 @@ priv fn ArkNativeHost.begin_play(mut host: ArkNativeHost, who: ObjectId) -> bool
     // @runs APrimalRift::ReceiveBeginPlay
     let _ = host.raise(who, "ReceiveBeginPlay", [])
     if host.is_a(who, "RiftSpawningVolume") { host.begin_rift_volume(who) }
+    if host.is_a(who, "ShooterCharacter") {
+        host.notify_day_cycle_character(who, false)
+        if host.held(who, "PlayerData").as_object() is .Some(pdata) {
+            host.apply_player_data(pdata, host.held(who, "PlayerState").as_object(), .Some(who), false)
+            let _ = host.update_player_data_progress(pdata, "", -1i32, -1i32, -1i32)
+        }
+    }
+    if host.held(who, "ShipAbilities") is .Array(abs) {
+        for i in 0..abs.len() {
+            if abs[i].as_object() is .Some(ab) { host.init_ship_ability(ab, who) }
+        }
+    }
     host.is_valid_object(who)
 }
 
@@ -109,7 +125,44 @@ pub fn ArkNativeHost.tick_actors(mut host: ArkNativeHost, dt: f32) {
     for i in 0..due.len() {
         if !host.is_valid_object(due[i]) { continue }
         left.push(due[i])
-        if host.is_server { host.actor_ticks(due[i], dt) }
+        if host.is_server {
+            if host.is_a(due[i], "PrimalStructureItemContainer_HordeCrate") { host.tick_horde_crate(due[i], dt) }
+            else if host.is_a(due[i], "PrimalStructureMovingContainer") { host.tick_moving_container(due[i], dt) }
+            else { host.actor_ticks(due[i], dt) }
+            if host.held(due[i], "Mesh").as_object() is .Some(mesh) && host.is_a(mesh, "SkeletalMeshComponent") {
+                host.drive_skeletal_mesh_component(mesh, .None, dt, false)
+            }
+            if host.is_a(due[i], "PrimalStructureSeating") {
+                let notify = host.held(due[i], "PendingAnimNotifyName").as_str_value()
+                if !notify.is_empty() {
+                    host.keep(due[i], "PendingAnimNotifyName", .Name(""))
+                    host.seating_notify_and_edit(due[i], notify, .None, "")
+                }
+            }
+            if host.held(due[i], "ShipAbilities") is .Array(abs) {
+                for k in 0..abs.len() {
+                    if abs[k].as_object() is .Some(ab) {
+                        if host.held_flag(ab, "bPendingActivate") {
+                            host.keep(ab, "bPendingActivate", .Bool(false))
+                            host.activate_ship_ability(ab)
+                        }
+                        host.tick_ship_ability(ab, dt)
+                        if host.held_flag(ab, "bPendingDeactivate") {
+                            host.keep(ab, "bPendingDeactivate", .Bool(false))
+                            host.deactivate_ship_ability(ab)
+                        }
+                    }
+                }
+            }
+            if host.held(due[i], "PendingMatineeActor").as_object() is .Some(mat) {
+                host.keep(due[i], "PendingMatineeActor", .Object(.None))
+                host.notify_actor_matinee_updated(due[i], mat)
+            }
+            if host.held_flag(due[i], "bPendingWorldEvents") {
+                host.keep(due[i], "bPendingWorldEvents", .Bool(false))
+                let _ = host.dispatch_actor_world_events(due[i], .None, 0u8)
+            }
+        }
         else if !host.paused && !host.is_dedicated_server && !(host.held(due[i], "bCanEverTick") is .Bool(false)) && !host.held_flag(due[i], "bTickFunctionDisabled") {
             let who = due[i]
             let _ = host.raise(who, "ReceiveTick", [.Float(dt)])
@@ -151,7 +204,12 @@ pub fn ArkNativeHost.tick_slowly(mut host: ArkNativeHost, dt: f32) {
     host.slow_tickers.some = host.still_here(host.slow_tickers.some)
     if !host.slow_tickers.one.is_empty() {
         host.slow_tickers.one_at = (host.slow_tickers.one_at + 1u64) % host.slow_tickers.one.len()
-        let _ = host.raise(host.slow_tickers.one[host.slow_tickers.one_at], "ThrottledTick", [])
+        let who = host.slow_tickers.one[host.slow_tickers.one_at]
+        if host.is_a(who, "MissionDispatcher") { host.tick_mission_dispatcher(who) }
+        else { let _ = host.raise(who, "ThrottledTick", []) }
+    }
+    if host.singleton_day_cycle.id != 0u64 && host.is_valid_object(host.singleton_day_cycle) {
+        let _ = host.query_day_cycle_environment(Vec3.zero(), .None)
     }
     if host.slow_tickers.some.is_empty() { return }
     let due = host.slow_tickers.some.clone()
@@ -190,6 +248,11 @@ pub fn ArkNativeHost.hears_its_end(host: ArkNativeHost, class: str) -> bool { ho
 /// @derived ShooterGameServer.pdb UWorld::DestroyActor, AActor::Destroyed ReceiveDestroyed, AActor::EndPlay ReceiveEndPlay EEndPlayReason::Destroyed
 /// @runs AActor::ReceiveDestroyed AActor::ReceiveEndPlay except AMissionType AMissionDispatcher APrimalStructureItemContainer_HordeCrate AHordeCrateManager AShooterGameMode APlayerController APrimalRift
 pub fn ArkNativeHost.leave_world(mut host: ArkNativeHost, who: ObjectId) {
+    if host.is_a(who, "PrimalStructureItemContainer_HordeCrate") {
+        let _ = host.begun.remove(who.id)
+        host.destroy_horde_crate(who)
+        return
+    }
     // Its own last script may ask for this again.
     if host.begun.remove(who.id) {
         if host.is_a(who, "MissionType") { host.listen_for_mission_events(who, false) }

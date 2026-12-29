@@ -1,0 +1,42 @@
+/// Skeletal mesh component, moving container structure, and seating structure lifecycle dispatchers.
+/// @derived ShooterGameServer.pdb USkeletalMeshComponent::BPOnComponentTick, AddedAsPrimalItemAttachment, BPOnComponentDestroyed; APrimalStructureMovingContainer::Tick; APrimalStructureSeating::BlueprintAnimNotifyCustomEvent, BPDefaultProcessEditText
+namespace blood_ark_bpvm
+
+/// Drives `USkeletalMeshComponent` attachment, component tick, and destruction callbacks.
+/// @derived ShooterGameServer.pdb USkeletalMeshComponent::AddedAsPrimalItemAttachment, BPOnComponentTick, BPOnComponentDestroyed
+/// @runs USkeletalMeshComponent::AddedAsPrimalItemAttachment USkeletalMeshComponent::BPOnComponentTick USkeletalMeshComponent::BPOnComponentDestroyed
+pub fn ArkNativeHost.drive_skeletal_mesh_component(mut host: ArkNativeHost, comp: ObjectId, item: Option<ObjectId>, dt: f32, destroy: bool) {
+    if !host.is_valid_object(comp) || !host.is_a(comp, "SkeletalMeshComponent") { return }
+    if item is .Some(it) {
+        let _ = host.raise(comp, "AddedAsPrimalItemAttachment", [.Object(.Some(it))])
+    }
+    if dt > 0.0f32 {
+        let _ = host.raise(comp, "BPOnComponentTick", [.Float(dt)])
+    }
+    if destroy {
+        let _ = host.raise(comp, "BPOnComponentDestroyed", [])
+    }
+}
+
+/// Ticks a moving container structure (`APrimalStructureMovingContainer`, e.g. Canoe / platform containers).
+/// @derived ShooterGameServer.pdb APrimalStructureMovingContainer::Tick
+/// @runs APrimalStructureMovingContainer::ReceiveTick
+pub fn ArkNativeHost.tick_moving_container(mut host: ArkNativeHost, container: ObjectId, dt: f32) {
+    if !host.is_valid_object(container) || !host.is_a(container, "PrimalStructureMovingContainer") { return }
+    if host.held_flag(container, "bAllowReceiveTickEventOnDedicatedServer") || !host.is_dedicated_server {
+        let _ = host.raise(container, "ReceiveTick", [.Float(dt)])
+    }
+}
+
+/// Dispatches animation notifies and custom text edits on seating structures (`APrimalStructureSeating`).
+/// @derived ShooterGameServer.pdb APrimalStructureSeating::BlueprintAnimNotifyCustomEvent, BPDefaultProcessEditText
+/// @runs APrimalStructureSeating::BlueprintAnimNotifyCustomEvent APrimalStructureSeating::BPDefaultProcessEditText
+pub fn ArkNativeHost.seating_notify_and_edit(mut host: ArkNativeHost, seat: ObjectId, notify_name: str, editor: Option<ObjectId>, text: str) {
+    if !host.is_valid_object(seat) || !host.is_a(seat, "PrimalStructureSeating") { return }
+    if !notify_name.is_empty() {
+        let _ = host.raise(seat, "BlueprintAnimNotifyCustomEvent", [.Name(notify_name.clone()), .Object(.None), .Object(.None), .Object(.None)])
+    }
+    if editor is .Some(pc) {
+        let _ = host.raise(seat, "BPDefaultProcessEditText", [.Object(.Some(pc)), .Str(text.clone())])
+    }
+}
