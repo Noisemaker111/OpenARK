@@ -51,20 +51,26 @@ pub fn ArkServer.config_scalar(srv: ArkServer, owner: str, name: str) -> Option<
     } else {
         host.ini.user_settings.lookup(at) ?? srv.script_settings.user_settings.lookup(at) ?? return .Some(initial)
     })
+    .Some(imported_scalar(kind, initial, raw) ?? initial)
+}
+
+/// A rejected numeric override leaves the prior value intact.
+/// @derived ShooterGameServer.pdb UNumericProperty::ImportText_Internal, UBoolProperty::ImportText_Internal
+fn imported_scalar(kind: str, initial: Setting, raw: str) -> Option<Setting> {
     match initial {
         .Flag { .. } => .Some(.Flag { v: blood_ark_bpvm.parse_ue_bool(raw) })
         .Number { .. } => {
-            let number = (rcon_parse_f64(raw.trim()) ?? return .Some(initial)).to_f32()
-            if std.f32.is_finite(number) { .Some(.Number { v: number }) } else { .Some(initial) }
+            let number = (rcon_parse_f64(raw.trim()) ?? return .None).to_f32()
+            if std.f32.is_finite(number) { .Some(.Number { v: number }) } else { .None }
         }
         .Whole { .. } => {
-            let n = std.num.parse_i64(raw.trim()) catch { std.Malformed { .. } => return .Some(initial), std.Overflow { .. } => return .Some(initial) }
+            let n = std.num.parse_i64(raw.trim()) catch { std.Malformed { .. } => return .None, std.Overflow { .. } => return .None }
             let fits = match kind {
                 "ByteProperty" => n >= 0i64 && n <= 255i64
                 "UInt32Property" => n >= 0i64 && n <= 4294967295i64
                 _ => n >= -2147483648i64 && n <= 2147483647i64
             }
-            if !fits { return .Some(initial) }
+            if !fits { return .None }
             .Some(.Whole { v: n.to_i32() })
         }
         .Text { .. } => .Some(.Text { v: raw.clone() })
