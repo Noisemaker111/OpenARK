@@ -1652,7 +1652,18 @@ priv fn call_ark_ext4_world_math_ui(
             if args.len() > 1u64 { args[1] = .Vector(Vec3.new(1.0f32, 0.0f32, 0.0f32)) }
             .None
         }
-        "pause" | "modifydinosetuptargetlevel" | "setattackcoordinator" | "setphysmaterialoverride"
+        // @derived ShooterGameServer.pdb UVictoryCore::ModifyDinoSetupTargetLevel (0x12b03d0)
+        "modifydinosetuptargetlevel" => {
+            let setup = arg_at(args, 0)
+            let mult = arg_at(args, 1).as_f32()
+            let min_lvl = arg_at(args, 2).as_i32()
+            let max_lvl = arg_at(args, 3).as_i32()
+            let lvl = (setup.get_struct_field("DinoLevel").as_i32().to_f32() * mult).to_i32()
+            if min_lvl > 0i32 && lvl < min_lvl { lvl = min_lvl }
+            if max_lvl > 0i32 && lvl > max_lvl { lvl = max_lvl }
+            .Some(setup.with_struct_field("DinoLevel", .Int(lvl)))
+        }
+        "pause" | "setattackcoordinator" | "setphysmaterialoverride"
         | "setallbodiesphysicsblendweight" | "setforcedisplaymissionareastructurenobuildzones"
         | "serverrequestdinocharstats" | "drawdebugavoidancearea" | "clampstats"
         | "clientnotifytameddino" | "pickupstructureanddependinglinkedstructures"
