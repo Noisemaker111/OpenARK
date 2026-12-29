@@ -34,4 +34,4 @@ Trunk is missing, and still expected to have:
 - answers ServerStopAltFire (crafting), shows Lystro_Character_BP_C, shows Sauropod_Character_BP_C, shows no other thing stock never shows (crafting), shows no other thing stock never shows (save-after), shows no other thing stock never shows (stay), state Argent_Character_BP_C/DinoCharacterStatus_BP_Argent_C1, state Lystro_Character_BP_C/DinoCharacterStatus_BP_Lystro_C1, state Sauropod_Character_BP_C, state Sauropod_Character_BP_C/DinoCharacterStatus_BP_Sauropod_C1, since a merge that is being looked for
 - sends nothing unreadable (mods), state Oviraptor_Character_BP_C, since a merge that is being looked for
 - state PlayerPawnTest_Male_C/PlayerCharacterStatus.HyperCharacterInsulationValue, state PlayerPawnTest_Male_C/PlayerCharacterStatus.HypoCharacterInsulationValue, since a merge that is being looked for
-- shows no other thing stock never shows (mods), shows no other thing stock never shows (walk), since a merge that is being looked for
+- shows no other thing stock never shows (mods), shows no other thing stock never shows (walk), since #1364
