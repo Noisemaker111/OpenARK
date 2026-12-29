@@ -21,7 +21,7 @@ ACTOR_AT, ACTOR_TURNED = (12.0, -34.0, 5.5), (15.0, 75.0, -20.0)
 
 def actors_listed():
     rows = (line.rstrip("\n").split("\t") for line in LIST.open() if not line.startswith("#"))
-    return [(r[1], r[2]) for r in rows if r[0] in STAND and r[2].startswith("A") and r[3] == "ARK" and not r[4]]
+    return [(r[1], r[2]) for r in rows if r[0] in STAND and r[2].startswith("A") and not r[4]]
 
 
 @family("parts", STANDS)

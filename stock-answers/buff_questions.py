@@ -18,7 +18,7 @@ def kept_kind(name):
 
 def buffs_listed():
     rows = (line.rstrip("\n").split("\t") for line in LIST.open() if not line.startswith("#"))
-    return [(r[1], r[2]) for r in rows if r[0] == "buff" and r[3] == "ARK" and not r[4]]
+    return [(r[1], r[2]) for r in rows if r[0] == "buff" and not r[4]]
 
 
 @family("buffs", "APrimalBuff::GetBuffType_Implementation")
