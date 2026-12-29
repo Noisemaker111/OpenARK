@@ -324,4 +324,18 @@ test "shared client and server VM operations match ARK" {
     let fcn_args: Vec<Value> = [.Name("TurretMesh")]
     let found_c = host.call_native(.Some(dino), .None, "FindComponentByName", mut fcn_args) catch { _ => .None }
     assert found_c == .Some(.Object(.Some(smc)))
+    // Wave 15-17: RotateDirToTargetWithAngleLimits, TrimArray_Vector, ClampLocation, AddItemObjectEx
+    let rdt_args: Vec<Value> = [.Vector(Vec3.new(1.0f32, 0.0f32, 0.0f32)), .Vector(Vec3.new(0.0f32, 1.0f32, 0.0f32)), .Rotator(Rotator.new(0.0f32, 45.0f32, 0.0f32)), .Bool(true)]
+    let rdt = host.call_native(.None, .None, "RotateDirToTargetWithAngleLimits", mut rdt_args) catch { _ => .None }
+    assert rdt is .Some(.Vector(rv)) && rv.x > 0.69f32 && rv.x < 0.72f32 && rv.y > 0.69f32 && rv.y < 0.72f32
+    let trim_args: Vec<Value> = [.Array([.Vector(Vec3.new(1.0f32, 0.0f32, 0.0f32)), .Vector(Vec3.new(2.0f32, 0.0f32, 0.0f32)), .Vector(Vec3.new(3.0f32, 0.0f32, 0.0f32))]), .Int(2i32), .Bool(true)]
+    let _ = host.call_native(.None, .None, "TrimArray_Vector", mut trim_args) catch { _ => .None }
+    assert trim_args[0u64] is .Array(ta) && ta.len() == 2u64
+    let cl_args: Vec<Value> = [.Vector(Vec3.new(50.0f32, -50.0f32, 5.0f32)), .Vector(Vec3.zero()), .Float(10.0f32)]
+    assert (host.call_native(.None, .None, "ClampLocation", mut cl_args) catch { _ => .None }) == .Some(.Vector(Vec3.new(10.0f32, -10.0f32, 5.0f32)))
+    let inv_c = host.spawn_actor_at("PrimalInventoryComponent", Vec3.zero(), .None)
+    let src_item = host.spawn_actor_at("PrimalItem", Vec3.zero(), .None)
+    let aio_args: Vec<Value> = [.Object(.Some(src_item))]
+    let dup_item = host.call_native(.Some(inv_c), .None, "AddItemObjectEx", mut aio_args) catch { _ => .None }
+    assert dup_item is .Some(.Object(.Some(new_id))) && new_id.id != src_item.id
 }
