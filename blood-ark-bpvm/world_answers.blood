@@ -2601,13 +2601,29 @@ fn ArkNativeHost.world_answer(mut host: ArkNativeHost, target: Option<ObjectId>,
             .Some(.Vector(out))
         }
         // @derived ShooterGameServer.pdb UVictoryCore::FindValidLocationInFrontOfTarget (0x127ad30)
+        // @derived ShooterGameServer.pdb UVictoryCore::FindValidLocationInFrontOfTarget: TargetLoc + TargetForward * (SrcRadius + TgtRadius + DistanceMargin)
         "findvalidlocationinfrontoftarget" => {
+            let src_char = arg_at(args, 1).as_object()
             let target_char = arg_at(args, 2).as_object()
             let margin = arg_at(args, 3).as_f32()
             match target_char {
                 .Some(tid) => {
                     let loc = host.get_actor_location(tid)
-                    if !args.is_empty() { args[0] = .Vector(Vec3.new(loc.x + margin, loc.y, loc.z)) }
+                    let fwd = rotator_axes(host.get_actor_rotation(tid)).0
+                    let src_r = match src_char {
+                        .Some(sid) => match host.held(sid, "CapsuleComponent").as_object() {
+                            .Some(sc) => host.shape_scale(sc) * host.held_or(sc, "CapsuleRadius", 22.0f32)
+                            .None => 0.0f32
+                        }
+                        .None => 0.0f32
+                    }
+                    let tgt_r = match host.held(tid, "CapsuleComponent").as_object() {
+                        .Some(tc) => host.shape_scale(tc) * host.held_or(tc, "CapsuleRadius", 22.0f32)
+                        .None => 0.0f32
+                    }
+                    let dist = src_r + tgt_r + margin
+                    let out = Vec3.new(loc.x + fwd.x * dist, loc.y + fwd.y * dist, loc.z + fwd.z * dist)
+                    if !args.is_empty() { args[0] = .Vector(out) }
                     .Some(.Bool(true))
                 }
                 .None => .Some(.Bool(false))

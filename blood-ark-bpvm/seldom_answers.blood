@@ -856,9 +856,10 @@ fn ArkNativeHost.seldom_answer(mut host: ArkNativeHost, id: ObjectId, lower: str
         "getactorenablecollision" => .Some(.Bool(host.held_flag(id, "bActorEnableCollision")))
         "getactorrelativescale3d" => .Some(.Vector(match host.held(id, "RootComponent").as_object() { .Some(c) => match host.held(c, "RelativeScale3D") { .Vector(v) => v, _ => Vec3.one() }, .None => Vec3.one() }))
         // @derived ShooterGameServer.pdb UVictoryCore::ConvertRotatorFromWorldToLocal
+        // @derived ShooterGameServer.pdb UVictoryCore::ConvertRotatorFromWorldToLocal (0x12dbf50): ToParentRotation * ConvertRot.Inverse()
         "convertrotatorfromworldtolocal" => {
-            let (on, of) = (rotator_to_quat(first.as_rotator()), rotator_to_quat(arg_at(args, 1).as_rotator()))
-            .Some(.Rotator(quat_to_rotator(quat_mul(turned_back(on), of))))
+            let (world_q, parent_q) = (rotator_to_quat(first.as_rotator()), rotator_to_quat(arg_at(args, 1).as_rotator()))
+            .Some(.Rotator(quat_to_rotator(quat_mul(parent_q, turned_back(world_q)))))
         }
         // @derived ShooterGameServer.pdb UKismetMathLibrary::execConvertTransformToRelative (0x29c8dc0), FTransform::GetRelativeTransformReverse (0x1ef28e0)
         "converttransformtorelative" => {
