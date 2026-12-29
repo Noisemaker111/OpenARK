@@ -1426,6 +1426,13 @@ pub fn ArkNativeHost.deal_blow(mut host: ArkNativeHost, victim: ObjectId, base_d
         }
     }
     host.buffs_feel_blow(victim, dmg, blow)
+    if dmg > 0.0f32 && !blow.kind.is_empty() && host.is_a(victim, "PrimalCharacter") {
+        let dt_cdo = host.default_object(blow.kind)
+        let buff_cls = class_arg_name(host.held(dt_cdo, "BuffToGiveVictimCharacter"))
+        if !buff_cls.is_empty() {
+            let _ = host.add_buff(buff_cls, victim, .None, blow.causer)
+        }
+    }
     if next_hp <= 0.0f32 && dmg > 0.0f32 && host.is_a(victim, "PrimalCharacter") && !host.held_flag(victim, "bIsDead") {
         let role = match host_get_prop_opt(host, victim, "Role") { .Some(v) => v.as_i32(), .None => 3i32 }
         if role == 3i32 {
@@ -1444,7 +1451,7 @@ pub fn ArkNativeHost.deal_blow(mut host: ArkNativeHost, victim: ObjectId, base_d
                 ] }
             }
             // @derived ShooterGameServer.pdb APrimalCharacter::Die (0x4c35c0), PlayDying (0x4c5600), APrimalDinoCharacter::PlayDying
-            // @runs APrimalCharacter::BPOnLethalDamage APrimalCharacter::BPPlayDying APrimalDinoCharacter::BlueprintPlayDying
+            // @runs APrimalCharacter::BPOnLethalDamage APrimalCharacter::BPPlayDying APrimalDinoCharacter::BlueprintPlayDying APrimalDinoCharacter::BPKilledSomethingEvent
             if host.held_flag(victim, "bUseBPOnLethalDamage") {
                 let prevent = match host.raise_whole(victim, "BPOnLethalDamage", [.Float(dmg), ev.clone(), .Object(.None), .Object(blow.causer), .Bool(false)]) {
                     .Some(r) => (r.out_params.lookup("bPreventDeath") ?? .Bool(false)).as_bool()
@@ -1453,6 +1460,9 @@ pub fn ArkNativeHost.deal_blow(mut host: ArkNativeHost, victim: ObjectId, base_d
                 if prevent { return dmg }
             }
             host_set_prop_quiet(mut host, victim, "bIsDead", .Bool(true))
+            if blow.causer is .Some(killer) && host.is_a(killer, "PrimalDinoCharacter") && host.held_flag(killer, "bUseBPKilledSomethingEvent") {
+                let _ = host.raise(killer, "BPKilledSomethingEvent", [.Object(.Some(victim))])
+            }
             host.creature_dies(victim)
             let _ = host.raise(victim, "BPPlayDying", [.Float(dmg), ev.clone(), .Object(.None), .Object(blow.causer)])
             let _ = host.raise(victim, "BlueprintPlayDying", [.Float(dmg), move ev, .Object(.None), .Object(blow.causer)])

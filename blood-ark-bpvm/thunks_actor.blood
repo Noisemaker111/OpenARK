@@ -540,7 +540,20 @@ pub fn call_actor_thunk(
         | "reregistercomponent"
         | "setrelativetransform" | "setattenuationradius"
         | "ignoreactorwhenmoving" | "setxscale" | "setyscale"
-        | "setaniminstanceclass" | "clientplaycamerashake" | "drawtexture" | "setmovementtether" => .None
+        | "setaniminstanceclass" | "clientplaycamerashake" | "drawtexture" => .None
+        // @derived ShooterGameServer.pdb APawn::SetMovementTether (0x261c4c0)
+        "setmovementtether" => {
+            if target is .Some(id) {
+                let tether_actor = arg_at(args, 0)
+                let radius = arg_at(args, 1).as_f32()
+                let height = arg_at(args, 2).as_f32()
+                host.keep(id, "TetherActor", tether_actor.clone())
+                host.keep(id, "TetherRadius", .Float(radius))
+                host.keep(id, "TetherHeight", .Float(if height <= 0.0f32 { radius } else { height }))
+                host.fire_delegate(id, "OnMovementTetherSet", [.Object(.Some(id)), tether_actor])
+            }
+            .None
+        }
         // @derived ShooterGameServer.pdb UPrimitiveComponent::SetCollisionProfileName BodyInstance
         "setcollisionprofilename" => {
             if target is .Some(id) {
@@ -906,9 +919,12 @@ pub fn call_actor_thunk(
         }
         // @derived ShooterGameServer.pdb UUserWidget::AddToViewport -> TakeWidget -> Construct
         // @runs UUserWidget::Construct
+        // @derived ShooterGameServer.pdb UPrimalUI::AddToViewport (0xa76c10)
+        // @runs UPrimalUI::AddedToViewport
         "addtoviewport" | "bpprocesssplitscreenandaddtoviewport" => {
             if target is .Some(id) {
                 let _ = host.raise(id, "Construct", [])
+                if host.is_a(id, "PrimalUI") { let _ = host.raise(id, "AddedToViewport", []) }
             }
             .None
         }

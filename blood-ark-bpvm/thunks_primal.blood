@@ -1656,13 +1656,17 @@ pub fn call_primal_thunk(
             }
             .None
         }
+        // @derived ShooterGameServer.pdb APrimalDinoAIController::SetTarget (0x5afe70)
+        // @runs APrimalDinoAIController::BPNotifyTargetSet
         "settarget" => {
             let tgt = arg_at(args, 0).as_object()
             if target is .Some(ai_id) {
                 let st = match host.ai_controllers.remove(ai_id.id) { .Some(ex) => ex, .None => AiControllerState.new() }
+                let changed = st.target != tgt
                 st.target = tgt
                 host.ai_controllers.insert(ai_id.id, move st)
                 bb_set_val(mut host, ai_id, "Target", .Object(tgt))
+                if changed { let _ = host.raise(ai_id, "BPNotifyTargetSet", []) }
             }
             .None
         }
